@@ -111,8 +111,8 @@ export default function createVitePlugins(mode: string, isBuild = false) {
       include: 'src/mock',
       // 所有浏览器构建不能打包 node:fs/node:path 及 rawResponse。
       exclude: isBuild || mode === 'pages'
-        ? ['**/nginx-browser.ts']
-        : ['**/nginx-browser.pages.ts'],
+        ? ['**/nginx-browser.ts', '**/archive-cases.local.ts']
+        : ['**/nginx-browser.pages.ts', mode === 'mock' ? '**/archive-cases.restricted.ts' : '**/archive-cases.local.ts'],
       infixName: false,
       basename: '/proxy',
       timeout: 120,

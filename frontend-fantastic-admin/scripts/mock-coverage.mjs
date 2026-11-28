@@ -5,17 +5,21 @@ import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 
 const verbs = new Map([
-  ['getRequest', 'GET'], ['getRawRequest', 'GET'], ['postRequest', 'POST'],
-  ['putRequest', 'PUT'], ['deleteRequest', 'DELETE'], ['patchRequest', 'PATCH'],
+  ['getRequest', 'GET'],
+  ['getRawRequest', 'GET'],
+  ['postRequest', 'POST'],
+  ['putRequest', 'PUT'],
+  ['deleteRequest', 'DELETE'],
+  ['patchRequest', 'PATCH'],
 ])
 const httpMethods = new Set(['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'])
 
 function files(directory) {
-  return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name)
     return entry.isDirectory()
       ? entry.name === '__tests__' ? [] : files(path)
-      : path.endsWith('.ts') && !/\.(test|spec|d)\.ts$/.test(path) ? [path] : []
+      : path.endsWith('.ts') && !/\.(?:test|spec|d)\.ts$/.test(path) ? [path] : []
   }).sort()
 }
 
@@ -34,7 +38,7 @@ export function routeKey(method, path) {
     return undefined
   }
   const normalized = path.replace(/\/$/, '').split('/').map(segment =>
-    /^:[\w]+$/.test(segment) || segment === '{}' ? '{}' : segment,
+    /^:\w+$/.test(segment) || segment === '{}' ? '{}' : segment,
   ).join('/')
   if (normalized.split('/').some(segment => segment !== '{}' && /[{}:*]/.test(segment))) {
     return undefined
@@ -47,7 +51,7 @@ export function extract(source, filename, kind) {
   const constants = new Map()
   const entries = []
   const unresolved = []
-  walk(ast, node => {
+  walk(ast, (node) => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
       const value = stringValue(node.initializer)
       if (value !== undefined && node.parent.flags & ts.NodeFlags.Const) {
@@ -79,7 +83,7 @@ export function extract(source, filename, kind) {
       unresolved.push({ file: filename, line, method: method ?? 'UNKNOWN' })
     }
   }
-  walk(ast, node => {
+  walk(ast, (node) => {
     if (kind === 'api' && ts.isCallExpression(node)) {
       const callee = node.expression
       if (ts.isIdentifier(callee) && verbs.has(callee.text)) {
@@ -117,10 +121,8 @@ export function compare(api, mock) {
     group.push(entry)
     requested.set(entry.key, group)
   }
-  const missing = [...requested].filter(([key]) => !registered.has(key))
-    .map(([key, locations]) => ({ key, locations }))
-  const duplicates = [...registered].filter(([, locations]) => locations.length > 1)
-    .map(([key, locations]) => ({ key, locations }))
+  const missing = [...requested].filter(([key]) => !registered.has(key)).map(([key, locations]) => ({ key, locations }))
+  const duplicates = [...registered].filter(([, locations]) => locations.length > 1).map(([key, locations]) => ({ key, locations }))
   return { requested: requested.size, covered: requested.size - missing.length, missing, duplicates, routes: [...requested].map(([key, locations]) => ({ key, locations })) }
 }
 
@@ -155,8 +157,8 @@ export function audit(root) {
   const requested = api.flatMap(item => item.entries)
   const registered = mock.flatMap(item => item.entries)
   const select = mode => registered.filter(item => mode === 'pages'
-    ? !item.file.endsWith('/nginx-browser.ts')
-    : !item.file.endsWith('/nginx-browser.pages.ts'))
+    ? !item.file.endsWith('/nginx-browser.ts') && !item.file.endsWith('/archive-cases.local.ts')
+    : !item.file.endsWith('/nginx-browser.pages.ts') && !item.file.endsWith('/archive-cases.restricted.ts'))
   return {
     modules: moduleFiles.map(file => name(file).split('/').pop().replace(/\.ts$/, '')),
     dev: compare(requested, select('dev')),

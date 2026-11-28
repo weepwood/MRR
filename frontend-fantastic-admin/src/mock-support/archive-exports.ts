@@ -1,10 +1,8 @@
 import type { createDemoRecords } from './records'
 import type { ArchiveExportJob, ArchiveExportPlan } from '@/api/modules/archive-export'
 import JSZip from 'jszip'
-import { getMedicalRecordTypeLabel } from '@/constants/medical-record-types'
 import { requiresSjhForBah, toMedicalRecordCodeSearchTerm } from '@/utils/medical-record-code'
-import { archiveImages } from './archive-images'
-import { pageSvg } from './image'
+import { materializeArchiveImage, syntheticArchiveImages } from './archive-images'
 import { demoError, demoOk } from './response'
 
 interface Image { id: number, bah: string, sjh: string, url: string }
@@ -27,9 +25,9 @@ export function createDemoArchiveExports(records: ReturnType<typeof createDemoRe
         id: row.id,
         bah: row.bah,
         sjh: row.sjh,
-        url: pageSvg(row.bah, row.id, getMedicalRecordTypeLabel(row.btype)),
+        url: materializeArchiveImage(row).img_url,
       })),
-      ...archiveImages.map(row => ({ id: row.id, bah: row.bah, sjh: row.sjh, url: row.img_url })),
+      ...syntheticArchiveImages().map(row => ({ id: row.id, bah: row.bah, sjh: row.sjh, url: materializeArchiveImage(row).img_url })),
     ]
   }
 

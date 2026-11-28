@@ -2,6 +2,7 @@
 
 当前状态以实际 Git SHA、工作树和 [统一任务池](../../ROADMAP.md) 为准。日常只更新任务池及关联验收证据，不在本文件累计逐轮日志。
 
+- [扫描文档增强第五批：受限CLAHE、混合样本与单页建议](print-advice-research-20261129.md)
 - [扫描文档增强第四批：背景归一化与CLAHE对照](print-background-research-20261129.md)
 - [扫描文档增强第三批与合成基准](print-enhancement-algorithms-20261129.md)
 - [档案袋 Mock、影像阅读及打印本地冻结验收](mock-data-governance-20261129.md)

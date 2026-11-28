@@ -9,7 +9,7 @@ import { Z_INDEX } from '@/constants/z-index'
 import { getTypeLabel } from '../../constants'
 import { buildPrintDocument, createPrintPlan, defaultPrintSettings, preparePrintImages } from '../../utils/print-document'
 import { defaultEnhancement, enhancementActive, toneMapping } from '../../utils/print-enhancement'
-import { prepareEnhancedPlan, supportsDirectPdf } from '../../utils/print-output'
+import { analyzeOriginalImage, prepareEnhancedPlan, supportsDirectPdf } from '../../utils/print-output'
 import { capturePrintLayout, MAX_PRINT_PRESETS, readPrintPresets, validatePresetName, writePrintPresets } from '../../utils/print-presets'
 
 const props = defineProps<{
@@ -123,6 +123,48 @@ const enhancementError = ref('')
 let controller: AbortController | undefined
 let releasePrepared: (() => void) | undefined
 const comparingOriginal = ref(false)
+const advice = ref<Awaited<ReturnType<typeof analyzeOriginalImage>> | null>(null)
+const adviceBusy = ref(false)
+const adviceError = ref('')
+let adviceController: AbortController | undefined
+function clearAdvice() {
+  adviceController?.abort()
+  adviceController = undefined
+  advice.value = null
+  adviceBusy.value = false
+  adviceError.value = ''
+}
+// Never reuse one page's advice for a changed selection or a closed dialog.
+watch(() => [open.value, items.value.length, items.value[0]?.id, items.value[0]?.imageUrl], clearAdvice, { flush: 'sync' })
+async function requestAdvice() {
+  if (!open.value || props.printing || items.value.length !== 1 || !items.value[0].imageUrl) { return }
+  clearAdvice()
+  const current = new AbortController()
+  adviceController = current
+  adviceBusy.value = true
+  const timeout = setTimeout(() => {
+    if (adviceController === current) {
+      clearAdvice()
+      adviceError.value = '分析超时，请手动调整或保持原图'
+    }
+  }, 15000)
+  try {
+    const result = await analyzeOriginalImage(items.value[0].imageUrl, current.signal)
+    if (adviceController === current && !current.signal.aborted) { advice.value = result }
+  }
+  catch {
+    if (adviceController === current && !current.signal.aborted) { adviceError.value = '无法分析原始影像，请手动调整或保持原图' }
+  }
+  finally {
+    clearTimeout(timeout)
+    if (adviceController === current) { adviceBusy.value = false; adviceController = undefined }
+  }
+}
+function applyAdvice() {
+  if (!open.value || props.printing || items.value.length !== 1 || !advice.value || adviceBusy.value) { return }
+  settings.enhancement = { ...advice.value.settings }
+}
+
 const plan = computed(() => {
   const source = sourcePlan.value
   if (!source || comparingOriginal.value || !enhancementActive(source.settings.enhancement)) { return source }
@@ -228,7 +270,7 @@ watch(viewport, (element) => {
 onMounted(() => {
   if (viewport.value) { available.value = { width: viewport.value.clientWidth, height: viewport.value.clientHeight } }
 })
-onUnmounted(() => { observer?.disconnect(); clearTimeout(loadTimer); controller?.abort(); releasePrepared?.() })
+onUnmounted(() => { clearAdvice(); observer?.disconnect(); clearTimeout(loadTimer); controller?.abort(); releasePrepared?.() })
 function remove(i: number) {
   items.value.splice(i, 1)
   index.value = Math.max(0, Math.min(index.value > i ? index.value - 1 : index.value, items.value.length - 1))
@@ -468,6 +510,26 @@ function confirm() {
                   </el-button>
                   <el-button size="small" @click="useTextPreset">
                     文字清晰
+                  </el-button>
+                </div>
+                <el-button size="small" :loading="adviceBusy" :disabled="items.length !== 1 || printing || preparing" @click="requestAdvice">
+                  分析原图并推荐参数
+                </el-button>
+                <p class="print-note">
+                  仅单张选页支持分析。基于缩小样本的启发式建议，无法可靠识别所有照片、浅色印章或细笔迹；不自动应用。
+                </p>
+                <p v-if="adviceError" class="print-note" role="alert">
+                  {{ adviceError }}
+                </p>
+                <div v-if="advice" class="print-advanced-content" role="status" aria-label="原图分析建议">
+                  <p class="print-note">
+                    {{ advice.reason }}
+                  </p>
+                  <p class="print-note">
+                    纸面背景归一化 {{ advice.settings.backgroundNormalize }} · 局部文字对比度 {{ advice.settings.localContrast }} · 彩色保留
+                  </p>
+                  <el-button size="small" :disabled="printing || preparing" @click="applyAdvice">
+                    应用建议（替换增强参数）
                   </el-button>
                 </div>
                 <el-checkbox v-if="enhancementActive(settings.enhancement)" v-model="comparingOriginal" :disabled="preparing || !prepared">

@@ -3,6 +3,7 @@ import type { PrintPlan } from './print-document'
 import { requireArchiveExportSize } from '@/utils/archive-export-budget'
 import { getTypeLabel } from '../constants'
 import { buildPdfBlob, fetchImageBlob, loadImageSource } from './client-pdf'
+import { advisePrintEnhancement, PRINT_ADVICE_EDGE } from './print-advice'
 import { createPrintPlan } from './print-document'
 import { enhancementActive, MAX_ENHANCE_PIXELS } from './print-enhancement'
 import { enhanceInWorker } from './print-enhancement-worker'
@@ -19,6 +20,27 @@ function context(canvas: HTMLCanvasElement) {
   ctx.fillStyle = '#fff'
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   return ctx
+}
+
+/** Explicit analysis of one original page, using the existing authorized source path. */
+export async function analyzeOriginalImage(imageUrl: string, signal: AbortSignal) {
+  check(signal)
+  const blob = await fetchImageBlob(imageUrl, signal)
+  requireArchiveExportSize(blob.size)
+  const decoded = await loadImageSource(blob)
+  const canvas = document.createElement('canvas')
+  try {
+    check(signal)
+    if (!decoded.width || !decoded.height || decoded.width * decoded.height > MAX_ENHANCE_PIXELS || Math.max(decoded.width, decoded.height) > 8192) { throw new Error('影像超出分析尺寸预算') }
+    const scale = Math.min(1, PRINT_ADVICE_EDGE / Math.max(decoded.width, decoded.height))
+    canvas.width = Math.max(1, Math.round(decoded.width * scale))
+    canvas.height = Math.max(1, Math.round(decoded.height * scale))
+    const ctx = context(canvas)
+    ctx.drawImage(decoded.source, 0, 0, canvas.width, canvas.height)
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height)
+    return advisePrintEnhancement(data.data, data.width, data.height)
+  }
+  finally { decoded.cleanup(); canvas.width = canvas.height = 0 }
 }
 
 /**

@@ -13,6 +13,7 @@ import { analyzeOriginalImage, prepareEnhancedPlan, supportsDirectPdf } from '..
 import { capturePrintLayout, MAX_PRINT_PRESETS, readPrintPresets, validatePresetName, writePrintPresets } from '../../utils/print-presets'
 import PrintImageCompare from './PrintImageCompare.vue'
 import PrintParameterControl from './PrintParameterControl.vue'
+import PrintToneLevels from './PrintToneLevels.vue'
 
 const props = defineProps<{
   images: GalleryImage[]
@@ -27,6 +28,10 @@ const open = defineModel<boolean>({ required: true })
 const originalItems = props.images.map(image => ({ ...image }))
 const items = ref(originalItems.slice())
 const settings = reactive<PrintSettings>(defaultPrintSettings())
+const defaultSettings = defaultPrintSettings()
+function setToneLevels([blackPoint, whitePoint]: [number, number]) {
+  settings.enhancement = { ...settings.enhancement, blackPoint, whitePoint }
+}
 const linked = ref(true)
 const marginPreset = ref(settings.margins.top)
 const advancedSections = ref<string[]>([])
@@ -479,7 +484,7 @@ function confirm() {
           <el-checkbox v-model="settings.borderEnabled">
             显示影像边框
           </el-checkbox>
-          <PrintParameterControl v-model="settings.borderWidth" label="边框宽度" unit="mm" :disabled="!settings.borderEnabled" :min="0" :max="10" :step="0.1" :precision="1" />
+          <PrintParameterControl v-model="settings.borderWidth" :default-value="defaultSettings.borderWidth" label="边框宽度" unit="mm" :disabled="!settings.borderEnabled" :min="0" :max="10" :step="0.1" :precision="1" />
           <el-collapse v-model="advancedSections" class="print-advanced-settings">
             <el-collapse-item title="页眉与页脚" name="header-footer">
               <div class="print-advanced-content">
@@ -512,9 +517,9 @@ function confirm() {
                       平铺
                     </el-radio-button>
                   </el-radio-group>
-                  <PrintParameterControl v-model="settings.watermarkOpacity" :min="5" :max="35" label="透明度" unit="%" />
-                  <PrintParameterControl v-model="settings.watermarkSize" :min="12" :max="40" label="字号" unit="pt" />
-                  <PrintParameterControl v-model="settings.watermarkAngle" :min="-60" :max="60" label="旋转角度" unit="°" />
+                  <PrintParameterControl v-model="settings.watermarkOpacity" :default-value="defaultSettings.watermarkOpacity" :min="5" :max="35" label="透明度" unit="%" />
+                  <PrintParameterControl v-model="settings.watermarkSize" :default-value="defaultSettings.watermarkSize" :min="12" :max="40" label="字号" unit="pt" />
+                  <PrintParameterControl v-model="settings.watermarkAngle" :default-value="defaultSettings.watermarkAngle" :min="-60" :max="60" label="旋转角度" unit="°" />
                 </template>
               </div>
             </el-collapse-item>
@@ -565,29 +570,34 @@ function confirm() {
                 <p class="print-note">
                   拖动滑块，松开后更新影像；也可直接输入精确数值。
                 </p>
-                <PrintParameterControl v-for="field in [{ key: 'brightness', label: '亮度', min: -50, max: 50, step: 1 }, { key: 'contrast', label: '对比度', min: -50, max: 50, step: 1 }, { key: 'gamma', label: '伽马', min: 0.5, max: 2, step: 0.1 }, { key: 'textDarken', label: '文字加深', min: 0, max: 100, step: 5 }, { key: 'cleanBackground', label: '背景净化', min: 0, max: 100, step: 5 }, { key: 'sharpness', label: '锐化', min: 0, max: 100, step: 5 }] as const" :key="field.key" v-model="settings.enhancement[field.key]" :label="field.label" :min="field.min" :max="field.max" :step="field.step" />
-                <h4 class="print-enhancement-subheading">
-                  专业色阶
-                </h4>
-                <svg viewBox="0 0 240 90" class="print-tone-curve" role="img" aria-label="亮度、对比度、黑白场及伽马映射曲线">
-                  <path d="M10 80H230 M10 80V10 M10 80L230 10" stroke="currentColor" opacity=".25" fill="none" />
-                  <polyline :points="toneCurve" fill="none" stroke="var(--color-primary)" stroke-width="2" />
-                </svg>
-                <PrintParameterControl v-model="settings.enhancement.blackPoint" :min="0" :max="settings.enhancement.whitePoint - 1" label="黑场" />
-                <PrintParameterControl v-model="settings.enhancement.whitePoint" :min="settings.enhancement.blackPoint + 1" :max="255" label="白场" />
-                <el-checkbox v-model="settings.enhancement.preserveColor" :disabled="settings.enhancement.mode !== 'color'">
-                  保护明显彩色印章与笔迹
-                </el-checkbox>
-                <PrintParameterControl v-model="settings.enhancement.backgroundNormalize" :min="0" :max="100" :step="5" label="纸面背景归一化" />
-                <p v-if="settings.enhancement.backgroundNormalize" class="print-note">
-                  估计纸面亮度并平滑提亮，保留灰阶。深色区域及照片不一定适用；与光照校正叠加可能过亮。
-                </p>
-                <PrintParameterControl v-model="settings.enhancement.illumination" :min="0" :max="100" :step="5" label="光照校正" />
-                <PrintParameterControl v-model="settings.enhancement.denoise" :min="0" :max="100" :step="5" label="中值降噪" />
-                <PrintParameterControl v-model="settings.enhancement.localContrast" :min="0" :max="100" :step="5" label="局部文字对比度" />
-                <PrintParameterControl v-if="settings.enhancement.mode === 'adaptive' || settings.enhancement.mode === 'sauvola' || settings.enhancement.illumination || settings.enhancement.localContrast" v-model="settings.enhancement.localRadius" :min="3" :max="127" label="局部窗口半径" />
-                <PrintParameterControl v-if="settings.enhancement.mode === 'sauvola'" v-model="settings.enhancement.sauvolaK" :min="0.05" :max="0.5" :step="0.05" :precision="2" label="Sauvola 系数" />
-                <PrintParameterControl v-if="settings.enhancement.mode === 'binary' || settings.enhancement.mode === 'adaptive'" v-model="settings.enhancement.threshold" :min="0" :max="255" label="二值化阈值" />
+                <section class="print-inspector-group" aria-label="基础调整">
+                  <h4>基础调整</h4>
+                  <PrintParameterControl v-for="field in [{ key: 'brightness', label: '亮度', min: -50, max: 50, step: 1 }, { key: 'contrast', label: '对比度', min: -50, max: 50, step: 1 }, { key: 'gamma', label: '伽马', min: 0.5, max: 2, step: 0.1 }, { key: 'textDarken', label: '文字加深', min: 0, max: 100, step: 5 }, { key: 'cleanBackground', label: '背景净化', min: 0, max: 100, step: 5 }, { key: 'sharpness', label: '锐化', min: 0, max: 100, step: 5 }] as const" :key="field.key" v-model="settings.enhancement[field.key]" :default-value="defaultSettings.enhancement[field.key]" :label="field.label" :min="field.min" :max="field.max" :step="field.step" />
+                </section>
+                <section class="print-inspector-group" aria-label="专业色阶">
+                  <h4>专业色阶</h4>
+                  <svg viewBox="0 0 240 90" class="print-tone-curve" role="img" aria-label="亮度、对比度、黑白场及伽马映射曲线">
+                    <path d="M10 80H230 M10 80V10 M10 80L230 10" stroke="currentColor" opacity=".25" fill="none" />
+                    <polyline :points="toneCurve" fill="none" stroke="var(--color-primary)" stroke-width="2" />
+                  </svg>
+                  <PrintToneLevels :black="settings.enhancement.blackPoint" :white="settings.enhancement.whitePoint" @update:levels="setToneLevels" />
+                </section>
+                <section class="print-inspector-group" aria-label="扫描文档增强">
+                  <h4>扫描文档增强</h4>
+                  <el-checkbox v-model="settings.enhancement.preserveColor" :disabled="settings.enhancement.mode !== 'color'">
+                    保护明显彩色印章与笔迹
+                  </el-checkbox>
+                  <PrintParameterControl v-model="settings.enhancement.backgroundNormalize" :default-value="defaultSettings.enhancement.backgroundNormalize" :min="0" :max="100" :step="5" label="纸面背景归一化" />
+                  <p v-if="settings.enhancement.backgroundNormalize" class="print-note">
+                    估计纸面亮度并平滑提亮，保留灰阶。深色区域及照片不一定适用；与光照校正叠加可能过亮。
+                  </p>
+                  <PrintParameterControl v-model="settings.enhancement.illumination" :default-value="defaultSettings.enhancement.illumination" :min="0" :max="100" :step="5" label="光照校正" />
+                  <PrintParameterControl v-model="settings.enhancement.denoise" :default-value="defaultSettings.enhancement.denoise" :min="0" :max="100" :step="5" label="中值降噪" />
+                  <PrintParameterControl v-model="settings.enhancement.localContrast" :default-value="defaultSettings.enhancement.localContrast" :min="0" :max="100" :step="5" label="局部文字对比度" />
+                  <PrintParameterControl v-if="settings.enhancement.mode === 'adaptive' || settings.enhancement.mode === 'sauvola' || settings.enhancement.illumination || settings.enhancement.localContrast" v-model="settings.enhancement.localRadius" :default-value="defaultSettings.enhancement.localRadius" :min="3" :max="127" label="局部窗口半径" />
+                  <PrintParameterControl v-if="settings.enhancement.mode === 'sauvola'" v-model="settings.enhancement.sauvolaK" :default-value="defaultSettings.enhancement.sauvolaK" :min="0.05" :max="0.5" :step="0.05" :precision="2" label="Sauvola 系数" />
+                  <PrintParameterControl v-if="settings.enhancement.mode === 'binary' || settings.enhancement.mode === 'adaptive'" v-model="settings.enhancement.threshold" :default-value="defaultSettings.enhancement.threshold" :min="0" :max="255" label="二值化阈值" />
+                </section>
                 <p class="print-note">
                   仅改变输出副本。二值化可能丢失浅色签名、印章及灰阶细节，请核对原图。
                 </p>
@@ -641,7 +651,7 @@ function confirm() {
 <style scoped>
 .print-studio {
   display: grid;
-  grid-template-columns: 216px minmax(0, 1fr) 304px;
+  grid-template-columns: 200px minmax(0, 1fr) 324px;
   height: 100%;
   min-height: 0;
   overflow: hidden;
@@ -711,7 +721,8 @@ function confirm() {
 .print-paper-frame { position: absolute; top: 0; left: 0; border: 0; transform-origin: top left; }
 .print-preview-status { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; align-items: center; justify-content: center; color: #475569; }
 .print-tone-curve { width: 100%; height: 90px; }
-.print-enhancement-subheading { font-size: 12px; font-weight: 500; }
+.print-inspector-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-top: 10px; border-top: 1px solid var(--divider); }
+.print-inspector-group h4 { margin: 0 0 2px; font-size: 12px; font-weight: 600; color: var(--mrr-card-foreground); }
 .print-processing-status { position: static; padding: 12px; text-align: center; }
 .print-navigation { display: flex; gap: 12px; align-items: center; justify-content: center; padding: 10px; font-variant-numeric: tabular-nums; }
 .print-settings-scroll { display: flex; flex: 1; flex-direction: column; gap: 7px; padding: 4px; scroll-padding: 4px; }

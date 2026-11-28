@@ -12,8 +12,8 @@ export interface PrintPreset { name: string, layout: Layout }
 // arbitrary extra fields, custom output text or system-watermark overrides.
 export function capturePrintLayout(settings: PrintSettings): Layout {
   const { pdfEncoding, paper, orientation, margins, perPage, autoRotate, align, pageNumbers, originalPages, header, borderEnabled, borderWidth, watermarkLayout, watermarkOpacity, watermarkSize, watermarkAngle } = settings
-  const { mode, brightness, contrast, gamma, textDarken, cleanBackground, sharpness, threshold, blackPoint, whitePoint, preserveColor, illumination, denoise, localRadius, sauvolaK } = settings.enhancement
-  return { enhancement: { mode, brightness, contrast, gamma, textDarken, cleanBackground, sharpness, threshold, blackPoint, whitePoint, preserveColor, illumination, denoise, localRadius, sauvolaK }, pdfEncoding, paper, orientation, margins: { top: margins.top, bottom: margins.bottom, left: margins.left, right: margins.right }, perPage, autoRotate, align, pageNumbers, originalPages, header, borderEnabled, borderWidth, watermarkLayout, watermarkOpacity, watermarkSize, watermarkAngle }
+  const { mode, brightness, contrast, gamma, textDarken, cleanBackground, sharpness, threshold, blackPoint, whitePoint, preserveColor, illumination, denoise, localContrast, localRadius, sauvolaK } = settings.enhancement
+  return { enhancement: { mode, brightness, contrast, gamma, textDarken, cleanBackground, sharpness, threshold, blackPoint, whitePoint, preserveColor, illumination, denoise, localContrast, localRadius, sauvolaK }, pdfEncoding, paper, orientation, margins: { top: margins.top, bottom: margins.bottom, left: margins.left, right: margins.right }, perPage, autoRotate, align, pageNumbers, originalPages, header, borderEnabled, borderWidth, watermarkLayout, watermarkOpacity, watermarkSize, watermarkAngle }
 }
 
 export function validatePresetName(value: string) {

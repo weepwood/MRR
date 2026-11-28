@@ -477,9 +477,13 @@ function confirm() {
                   <el-option label="彩色" value="color" />
                   <el-option label="灰度" value="gray" />
                   <el-option label="黑白二值化" value="binary" />
+                  <el-option label="Otsu 自动二值化" value="otsu" />
                   <el-option label="自适应二值化" value="adaptive" />
                   <el-option label="Sauvola 局部二值化" value="sauvola" />
                 </el-select>
+                <p v-if="settings.enhancement.mode === 'otsu'" class="print-note">
+                  适用于光照均匀、前景背景分离的文档；阴影纸面可能出现大面积黑底。
+                </p>
                 <label v-for="field in [{ key: 'brightness', label: '亮度', min: -50, max: 50, step: 1 }, { key: 'contrast', label: '对比度', min: -50, max: 50, step: 1 }, { key: 'gamma', label: '伽马', min: 0.5, max: 2, step: 0.1 }, { key: 'textDarken', label: '文字加深', min: 0, max: 100, step: 5 }, { key: 'cleanBackground', label: '背景净化', min: 0, max: 100, step: 5 }, { key: 'sharpness', label: '锐化', min: 0, max: 100, step: 5 }] as const" :key="field.key" class="print-field">
                   <span>{{ field.label }}</span><el-input-number v-model="settings.enhancement[field.key]" :aria-label="field.label" :min="field.min" :max="field.max" :step="field.step" :controls="false" />
                 </label>
@@ -497,7 +501,8 @@ function confirm() {
                 </el-checkbox>
                 <label class="print-field"><span>光照校正</span><el-input-number v-model="settings.enhancement.illumination" :min="0" :max="100" :step="5" :controls="false" aria-label="光照校正" /></label>
                 <label class="print-field"><span>中值降噪</span><el-input-number v-model="settings.enhancement.denoise" :min="0" :max="100" :step="5" :controls="false" aria-label="中值降噪" /></label>
-                <label v-if="settings.enhancement.mode === 'adaptive' || settings.enhancement.mode === 'sauvola' || settings.enhancement.illumination" class="print-field"><span>局部窗口半径</span><el-input-number v-model="settings.enhancement.localRadius" :min="3" :max="127" :controls="false" aria-label="局部窗口半径" /></label>
+                <label class="print-field"><span>局部文字对比度</span><el-input-number v-model="settings.enhancement.localContrast" :min="0" :max="100" :step="5" :controls="false" aria-label="局部文字对比度" /></label>
+                <label v-if="settings.enhancement.mode === 'adaptive' || settings.enhancement.mode === 'sauvola' || settings.enhancement.illumination || settings.enhancement.localContrast" class="print-field"><span>局部窗口半径</span><el-input-number v-model="settings.enhancement.localRadius" :min="3" :max="127" :controls="false" aria-label="局部窗口半径" /></label>
                 <label v-if="settings.enhancement.mode === 'sauvola'" class="print-field"><span>Sauvola 系数</span><el-input-number v-model="settings.enhancement.sauvolaK" :min="0.05" :max="0.5" :step="0.05" :precision="2" :controls="false" aria-label="Sauvola 系数" /></label>
                 <label v-if="settings.enhancement.mode === 'binary' || settings.enhancement.mode === 'adaptive'" class="print-field"><span>阈值</span><el-input-number v-model="settings.enhancement.threshold" :min="0" :max="255" :controls="false" aria-label="二值化阈值" /></label>
                 <p class="print-note">

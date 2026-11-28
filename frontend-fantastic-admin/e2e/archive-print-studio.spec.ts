@@ -338,3 +338,51 @@ test('直接 PDF 拒绝缺失客户端数量上限的规划响应', async ({ pag
   await expect(save).toBeEnabled()
   expect(downloads).toBe(0)
 })
+
+test('局部文字增强与Otsu模式通过同一Worker生成输出副本并可恢复原图', async ({ page }) => {
+  await page.goto('/archive?bah=00800001')
+  await expect(page.locator('.archive-image-position')).toHaveText('1 / 14 张')
+  await page.locator('.thumb-media').first().click({ modifiers: ['Meta'] })
+  await page.getByRole('button', { name: '打印选中页面（1）' }).click()
+  const dialog = page.getByRole('dialog', { name: '打印预览' })
+  const confirm = dialog.getByRole('button', { name: '确认打印' })
+  const image = page.frameLocator('.print-paper-frame').locator('img').first()
+  await expect(confirm).toBeEnabled()
+  const original = await image.getAttribute('src')
+  await dialog.getByRole('button', { name: '影像输出效果', exact: true }).click()
+  const contrast = dialog.getByRole('spinbutton', { name: '局部文字对比度' })
+  await contrast.fill('65')
+  await contrast.press('Tab')
+  await expect(image).toHaveAttribute('src', /^blob:/)
+  await expect(confirm).toBeEnabled()
+  const enhanced = await image.getAttribute('src')
+  await dialog.locator('.el-select__wrapper').filter({ has: page.getByRole('combobox', { name: '影像色彩模式', exact: true }) }).click()
+  await page.getByRole('option', { name: 'Otsu 自动二值化' }).click()
+  await expect(image).not.toHaveAttribute('src', enhanced!)
+  await expect(confirm).toBeEnabled()
+  const binary = await image.evaluate((el: HTMLImageElement) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = el.naturalWidth
+    canvas.height = el.naturalHeight
+    const ctx = canvas.getContext('2d')!
+    ctx.drawImage(el, 0, 0)
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+    let black = 0
+    let white = 0
+    let other = 0
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] === 0 && pixels[i + 1] === 0 && pixels[i + 2] === 0) { black++ }
+      else if (pixels[i] === 255 && pixels[i + 1] === 255 && pixels[i + 2] === 255) { white++ }
+      else { other++ }
+    }
+    return { black, white, other }
+  })
+  expect(binary.black).toBeGreaterThan(0)
+  expect(binary.white).toBeGreaterThan(0)
+  expect(binary.other).toBe(0)
+  await dialog.getByRole('button', { name: '原始影像', exact: true }).click()
+  await expect(image).toHaveAttribute('src', original!)
+  await expect(confirm).toBeEnabled()
+  await expect(contrast).toHaveValue('0')
+  await expect(page.locator('.thumb-media img').first()).toHaveAttribute('src', original!)
+})

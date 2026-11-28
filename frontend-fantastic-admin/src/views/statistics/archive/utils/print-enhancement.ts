@@ -1,5 +1,5 @@
 export interface PrintEnhancement {
-  mode: 'color' | 'gray' | 'binary' | 'adaptive' | 'sauvola'
+  mode: 'color' | 'gray' | 'binary' | 'otsu' | 'adaptive' | 'sauvola'
   brightness: number
   contrast: number
   gamma: number
@@ -12,16 +12,17 @@ export interface PrintEnhancement {
   preserveColor: boolean
   illumination: number
   denoise: number
+  localContrast: number
   localRadius: number
   sauvolaK: number
 }
 
 export function defaultEnhancement(): PrintEnhancement {
-  return { mode: 'color', brightness: 0, contrast: 0, gamma: 1, textDarken: 0, cleanBackground: 0, sharpness: 0, threshold: 170, blackPoint: 0, whitePoint: 255, preserveColor: true, illumination: 0, denoise: 0, localRadius: 15, sauvolaK: 0.2 }
+  return { mode: 'color', brightness: 0, contrast: 0, gamma: 1, textDarken: 0, cleanBackground: 0, sharpness: 0, threshold: 170, blackPoint: 0, whitePoint: 255, preserveColor: true, illumination: 0, denoise: 0, localContrast: 0, localRadius: 15, sauvolaK: 0.2 }
 }
 
 export function validateEnhancement(s: PrintEnhancement) {
-  if (!s || !['color', 'gray', 'binary', 'adaptive', 'sauvola'].includes(s.mode)) { throw new Error('影像增强模式无效') }
+  if (!s || !['color', 'gray', 'binary', 'otsu', 'adaptive', 'sauvola'].includes(s.mode)) { throw new Error('影像增强模式无效') }
   for (const [key, min, max] of [
     ['brightness', -50, 50],
     ['contrast', -50, 50],
@@ -34,6 +35,7 @@ export function validateEnhancement(s: PrintEnhancement) {
     ['whitePoint', 1, 255],
     ['illumination', 0, 100],
     ['denoise', 0, 100],
+    ['localContrast', 0, 100],
     ['localRadius', 3, 127],
     ['sauvolaK', 0.05, 0.5],
   ] as const) {
@@ -43,7 +45,7 @@ export function validateEnhancement(s: PrintEnhancement) {
 }
 
 export function enhancementActive(s: PrintEnhancement) {
-  return s.mode !== 'color' || !!(s.brightness || s.contrast || s.textDarken || s.cleanBackground || s.sharpness || s.gamma !== 1 || s.blackPoint !== 0 || s.whitePoint !== 255 || s.illumination || s.denoise)
+  return s.mode !== 'color' || !!(s.brightness || s.contrast || s.textDarken || s.cleanBackground || s.sharpness || s.gamma !== 1 || s.blackPoint !== 0 || s.whitePoint !== 255 || s.illumination || s.denoise || s.localContrast)
 }
 
 const clamp = (x: number) => Math.max(0, Math.min(255, x))
@@ -81,6 +83,38 @@ export function localMean(gray: Uint8Array, width: number, height: number, radiu
     for (let y = 0; y < height; y++) { out[y * width + x] = column[y] }
   }
   return out
+}
+
+/** Otsu between-class variance; undefined for a single occupied intensity. */
+export function otsuThreshold(histogram: Uint32Array) {
+  let count = 0
+  let total = 0
+  for (let i = 0; i < 256; i++) {
+    count += histogram[i]
+    total += histogram[i] * i
+  }
+  let lowerCount = 0
+  let lowerSum = 0
+  let best = -1
+  let threshold: number | undefined
+  for (let i = 0; i < 255; i++) {
+    lowerCount += histogram[i]
+    lowerSum += histogram[i] * i
+    const upperCount = count - lowerCount
+    if (!lowerCount || !upperCount) { continue }
+    const difference = lowerSum / lowerCount - (total - lowerSum) / upperCount
+    const variance = lowerCount * upperCount * difference * difference
+    if (variance > best) { best = variance; threshold = i }
+  }
+  return threshold
+}
+
+function sharpenedValue(gray: Uint8Array, width: number, height: number, i: number, strength: number) {
+  const center = gray[i]
+  if (!strength) { return center }
+  const x = i % width; const y = Math.floor(i / width)
+  const nearby = (gray[y * width + Math.max(0, x - 1)] + gray[y * width + Math.min(width - 1, x + 1)] + gray[Math.max(0, y - 1) * width + x] + gray[Math.min(height - 1, y + 1) * width + x]) / 4
+  return clamp(center + (center - nearby) * strength / 100)
 }
 
 /** Non-destructive output only. Operates on one bounded image, never on source bytes. */
@@ -140,16 +174,35 @@ export function enhancePixels(data: Uint8ClampedArray, width: number, height: nu
       gray[i] = luminance(data[i * 4], data[i * 4 + 1], data[i * 4 + 2])
     }
   }
+  if (s.localContrast) {
+    const background = localMean(gray, width, height, s.localRadius)
+    for (let i = 0; i < count; i++) {
+      if (protectedPixels?.[i]) { continue }
+      // Only deepen locally darker details. A dead zone limits amplification
+      // of small fluctuations; cap the maximum change to 24 gray levels.
+      const delta = Math.min(24, Math.max(0, background[i] - gray[i] - 4) / 2) * s.localContrast / 100
+      for (let c = 0; c < 3; c++) { data[i * 4 + c] = clamp(data[i * 4 + c] - delta) }
+      gray[i] = luminance(data[i * 4], data[i * 4 + 1], data[i * 4 + 2])
+    }
+  }
+  let automaticThreshold: number | undefined
+  if (s.mode === 'otsu') {
+    const histogram = new Uint32Array(256)
+    for (let i = 0; i < count; i++) { histogram[Math.round(sharpenedValue(gray, width, height, i, s.sharpness))]++ }
+    automaticThreshold = otsuThreshold(histogram)
+    if (automaticThreshold === undefined) { throw new Error('直方图无法区分前景与背景，请切换原图或其他模式') }
+  }
   const mean = s.mode === 'adaptive' || s.mode === 'sauvola' ? localMean(gray, width, height, s.localRadius) : null
   const second = s.mode === 'sauvola' ? localMean(gray, width, height, s.localRadius, true) : null
   for (let i = 0; i < count; i++) {
     if (protectedPixels?.[i]) { continue }
-    const x = i % width; const y = Math.floor(i / width)
     const center = gray[i]
-    const nearby = (gray[y * width + Math.max(0, x - 1)] + gray[y * width + Math.min(width - 1, x + 1)] + gray[Math.max(0, y - 1) * width + x] + gray[Math.min(height - 1, y + 1) * width + x]) / 4
-    const value = clamp(center + (center - nearby) * s.sharpness / 100)
+    const value = sharpenedValue(gray, width, height, i, s.sharpness)
     const p = i * 4
-    if (s.mode === 'binary' || s.mode === 'adaptive' || s.mode === 'sauvola') {
+    if (automaticThreshold !== undefined) {
+      data[p] = data[p + 1] = data[p + 2] = Math.round(value) <= automaticThreshold ? 0 : 255
+    }
+    else if (s.mode === 'binary' || s.mode === 'adaptive' || s.mode === 'sauvola') {
       const threshold = second && mean ? clamp(mean[i] * (1 + s.sauvolaK * (Math.sqrt(Math.max(0, second[i] - mean[i] ** 2)) / 128 - 1))) : mean ? clamp(mean[i] - (255 - s.threshold) / 5) : s.threshold
       data[p] = data[p + 1] = data[p + 2] = value < threshold ? 0 : 255
     }

@@ -647,3 +647,53 @@ for (const palette of ['mrr', 'gr8r']) {
     })
   }
 }
+
+test('打印标题与病案号同行，影像数量旁仅保留排序图标', async ({ page }, info) => {
+  await page.goto('/archive?bah=00800001')
+  await expect(page.locator('.archive-image-position')).toHaveText('1 / 14 张')
+  for (const index of [0, 2, 4, 6]) {
+    await page.locator('.thumb-media').nth(index).click({ modifiers: ['Meta'] })
+  }
+  await page.getByRole('button', { name: '打印选中页面（4）' }).click()
+  const dialog = page.getByRole('dialog', { name: '打印预览' })
+  const confirm = dialog.getByRole('button', { name: '确认打印' })
+  await expect(confirm).toBeEnabled()
+  const title = dialog.getByRole('heading', { name: '打印预览', exact: true })
+  const record = dialog.getByText('病案号 00800001', { exact: true })
+  const titleBox = (await title.boundingBox())!
+  const recordBox = (await record.boundingBox())!
+  expect(recordBox.x).toBeGreaterThan(titleBox.x + titleBox.width)
+  expect(Math.abs(recordBox.y - titleBox.y)).toBeLessThan(8)
+  const list = dialog.locator('.print-studio-list')
+  const count = list.getByText('4 张', { exact: true })
+  const sort = list.getByRole('button', { name: '排序', exact: true })
+  await expect(list.getByRole('button', { name: '上移影像' })).toHaveCount(0)
+  await expect(list.getByRole('button', { name: '下移影像' })).toHaveCount(0)
+  const countBox = (await count.boundingBox())!
+  const sortBox = (await sort.boundingBox())!
+  expect(sortBox.x).toBeGreaterThanOrEqual(countBox.x + countBox.width)
+  expect(Math.abs(sortBox.y + sortBox.height / 2 - countBox.y - countBox.height / 2)).toBeLessThan(3)
+  await expect(sort).toHaveText('')
+  const labels = () => list.locator('.print-thumbnail').evaluateAll(els => els.map(el => el.getAttribute('aria-label')))
+  const original = await labels()
+  await sort.click()
+  await page.getByText('反向顺序', { exact: true }).click()
+  expect(await labels()).toEqual([...original].reverse())
+  await expect(confirm).toBeEnabled()
+  await sort.click()
+  await page.getByText('原始病案顺序', { exact: true }).click()
+  expect(await labels()).toEqual(original)
+  await expect(confirm).toBeEnabled()
+  await sort.click()
+  await expect(page.getByText('按分类排序', { exact: true })).toBeVisible()
+  await page.getByText('按分类排序', { exact: true }).click()
+  await expect(confirm).toBeEnabled()
+  await expect(dialog.getByRole('button', { name: '下一打印页' })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: '上一打印页' })).toBeVisible()
+  await expect(page.getByText('按分类排序', { exact: true })).toBeHidden()
+  await page.screenshot({ path: info.outputPath('print-compact-header.png') })
+  await page.setViewportSize({ width: 820, height: 900 })
+  await expect.poll(() => list.locator('.print-section-heading').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await expect(sort).toBeVisible()
+  await page.screenshot({ path: info.outputPath('print-compact-header-narrow.png') })
+})

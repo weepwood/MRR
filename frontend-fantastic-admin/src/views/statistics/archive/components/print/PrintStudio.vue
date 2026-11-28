@@ -2,7 +2,7 @@
 import type { GalleryImage } from '../../types'
 import type { PrintPlan, PrintSettings } from '../../utils/print-document'
 import type { PrintPreset } from '../../utils/print-presets'
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Printer, X } from 'lucide-vue-next'
+import { ArrowDownWideNarrow, ArrowLeft, ArrowRight, Printer, X } from 'lucide-vue-next'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import { Z_INDEX } from '@/constants/z-index'
@@ -290,13 +290,6 @@ function remove(i: number) {
   items.value.splice(i, 1)
   index.value = Math.max(0, Math.min(index.value > i ? index.value - 1 : index.value, items.value.length - 1))
 }
-function move(delta: number) {
-  const to = index.value + delta
-  if (to < 0 || to >= items.value.length) { return }
-  const item = items.value.splice(index.value, 1)[0]
-  items.value.splice(to, 0, item)
-  index.value = to
-}
 function sortItems(byType = false) {
   const current = items.value[index.value]
   const originalOrder = (item: GalleryImage) => originalItems.findIndex(original => original === item || (original.id && original.id === item.id) || (original.filename === item.filename && Boolean(original.filename)))
@@ -335,33 +328,38 @@ function confirm() {
 </script>
 
 <template>
-  <MrrDialog v-model="open" title="打印预览" :description="images[0]?.bah ? `病案号 ${images[0].bah}` : '住院病案'" width="min(1320px, 96vw)" class="print-studio-dialog" :z-index="Z_INDEX.actionDialog" content-class="print-studio-body" :close-on-click-overlay="false" @closed="emit('close')">
+  <MrrDialog v-model="open" title="打印预览" width="min(1320px, 96vw)" class="print-studio-dialog" :z-index="Z_INDEX.actionDialog" content-class="print-studio-body" :close-on-click-overlay="false" @closed="emit('close')">
+    <template #header>
+      <div class="print-dialog-title">
+        <h2 class="mrr-overlay-title">
+          打印预览
+        </h2>
+        <span class="mrr-overlay-description">{{ images[0]?.bah ? `病案号 ${images[0].bah}` : '住院病案' }}</span>
+      </div>
+    </template>
     <div v-loading="printing" class="print-studio" @click.capture="blockWhilePrinting" @keydown.capture="blockWhilePrinting">
       <aside class="print-studio-list">
         <div class="print-section-heading">
-          <strong>待打印影像</strong><span>{{ items.length }} 张</span>
-        </div>
-        <div class="print-order">
-          <el-button size="small" :icon="ArrowUp" :disabled="index === 0" aria-label="上移影像" @click="move(-1)" />
-          <el-button size="small" :icon="ArrowDown" :disabled="index >= items.length - 1" aria-label="下移影像" @click="move(1)" />
-          <el-dropdown popper-class="print-studio-popper" trigger="click" @command="(command: string) => command === 'reverse' ? (items.reverse(), index = 0) : sortItems(command === 'type')">
-            <el-button size="small" :disabled="!items.length">
-              排序
-            </el-button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item command="original">
-                  原始病案顺序
-                </el-dropdown-item>
-                <el-dropdown-item command="type">
-                  按分类排序
-                </el-dropdown-item>
-                <el-dropdown-item command="reverse">
-                  反向顺序
-                </el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
+          <strong>待打印影像</strong>
+          <div class="print-list-tools">
+            <span>{{ items.length }} 张</span>
+            <el-dropdown popper-class="print-studio-popper" trigger="click" :disabled="items.length < 2 || printing" @command="(command: string) => command === 'reverse' ? (items.reverse(), index = 0) : sortItems(command === 'type')">
+              <el-button text size="small" class="print-sort-button" :icon="ArrowDownWideNarrow" :disabled="items.length < 2 || printing" aria-label="排序" title="排序" />
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="original">
+                    原始病案顺序
+                  </el-dropdown-item>
+                  <el-dropdown-item command="type">
+                    按分类排序
+                  </el-dropdown-item>
+                  <el-dropdown-item command="reverse">
+                    反向顺序
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </div>
         </div>
         <div class="print-thumbnail-list">
           <div v-for="(image, i) in items" :key="image.id || image.filename || image.imageUrl" class="print-thumbnail-row" :class="{ active: i === index }">
@@ -685,8 +683,10 @@ function confirm() {
 .print-thumbnail small,
 .print-footer { font-size: 12px; color: var(--text-secondary); }
 .print-preview > .print-section-heading { padding: 8px 16px; }
-.print-order { display: flex; flex: none; gap: 6px; margin: 0 0 4px; }
-.print-order > :deep(.el-button + .el-button) { margin-left: 0; }
+.print-dialog-title { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; min-width: 0; }
+.print-dialog-title .mrr-overlay-title { padding-right: 0; }
+.print-list-tools { display: flex; flex: none; gap: 4px; align-items: center; white-space: nowrap; }
+.print-sort-button { width: 26px; height: 26px; padding: 0; margin: 0; }
 
 /* The image list is a vertical scrolling column, not the preset toolbar. */
 .print-thumbnail-list {
@@ -765,7 +765,7 @@ function confirm() {
 .print-page-counter { min-width: 62px; text-align: center; }
 
 @media (max-width: 850px) {
-  .print-studio { grid-template-rows: minmax(200px, 1fr) minmax(180px, 36%); grid-template-columns: 140px minmax(0, 1fr); overflow: hidden; }
+  .print-studio { grid-template-rows: minmax(200px, 1fr) minmax(180px, 36%); grid-template-columns: 160px minmax(0, 1fr); overflow: hidden; }
   .print-settings { grid-column: 1 / -1; border-top: 1px solid var(--divider); }
   .print-preview { border-inline-end: 0; }
 }

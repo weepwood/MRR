@@ -11,6 +11,7 @@ import { buildPrintDocument, createPrintPlan, defaultPrintSettings, preparePrint
 import { defaultEnhancement, enhancementActive, toneMapping } from '../../utils/print-enhancement'
 import { analyzeOriginalImage, prepareEnhancedPlan, supportsDirectPdf } from '../../utils/print-output'
 import { capturePrintLayout, MAX_PRINT_PRESETS, readPrintPresets, validatePresetName, writePrintPresets } from '../../utils/print-presets'
+import PrintImageCompare from './PrintImageCompare.vue'
 
 const props = defineProps<{
   images: GalleryImage[]
@@ -123,6 +124,13 @@ const enhancementError = ref('')
 let controller: AbortController | undefined
 let releasePrepared: (() => void) | undefined
 const comparingOriginal = ref(false)
+const comparisonOpen = ref(false)
+const comparisonPair = computed(() => {
+  const original = items.value[index.value]?.imageUrl
+  const output = prepared.value?.[index.value]?.imageUrl
+  return original && output && !preparing.value && !comparingOriginal.value ? { original, output } : null
+})
+watch(comparisonPair, (pair) => { if (!pair) { comparisonOpen.value = false } }, { flush: 'sync' })
 const advice = ref<Awaited<ReturnType<typeof analyzeOriginalImage>> | null>(null)
 const adviceBusy = ref(false)
 const adviceError = ref('')
@@ -181,6 +189,7 @@ const processingKey = computed(() => {
 const processingProgress = ref(0)
 watch([processingKey, retry], () => {
   const source = sourcePlan.value
+  comparisonOpen.value = false
   comparingOriginal.value = false
   controller?.abort()
   releasePrepared?.()
@@ -209,7 +218,7 @@ watch([processingKey, retry], () => {
   }, 180)
 }, { immediate: true, flush: 'sync' })
 const pdfSupported = computed(() => !!plan.value && supportsDirectPdf(plan.value))
-const pdfReady = computed(() => props.canExportPdf && items.value.length <= 20 && !comparingOriginal.value && pdfSupported.value && loaded.value && !failed.value && !props.printing)
+const pdfReady = computed(() => props.canExportPdf && items.value.length <= 20 && !comparingOriginal.value && !comparisonOpen.value && pdfSupported.value && loaded.value && !failed.value && !props.printing)
 function exportPdf() {
   if (pdfReady.value && plan.value) { emit('pdf', plan.value) }
 }
@@ -315,7 +324,7 @@ function blockWhilePrinting(event: Event) {
   }
 }
 function confirm() {
-  if (plan.value && loaded.value && !failed.value && !props.printing && !comparingOriginal.value) { emit('print', plan.value) }
+  if (plan.value && loaded.value && !failed.value && !props.printing && !comparingOriginal.value && !comparisonOpen.value) { emit('print', plan.value) }
 }
 </script>
 
@@ -360,9 +369,17 @@ function confirm() {
       </aside>
       <section class="print-preview">
         <div class="print-section-heading">
-          <strong>纸张预览</strong><span>{{ settings.paper }} · {{ settings.orientation === 'portrait' ? '纵向' : '横向' }}</span>
+          <strong>{{ comparisonOpen ? '影像效果对照' : '纸张预览' }}</strong>
+          <el-button v-if="comparisonOpen" size="small" @click="comparisonOpen = false">
+            返回纸张预览
+          </el-button>
+          <el-button v-else-if="comparisonPair" size="small" :disabled="!loaded || failed || printing" @click="comparisonOpen = true">
+            效果对照
+          </el-button>
+          <span v-else>{{ settings.paper }} · {{ settings.orientation === 'portrait' ? '纵向' : '横向' }}</span>
         </div>
-        <div ref="viewport" class="print-paper-viewport">
+        <PrintImageCompare v-if="comparisonOpen && comparisonPair" :key="comparisonPair.output" v-bind="comparisonPair" :security-mark="securityMark" :security-opacity="securityOpacity" />
+        <div v-show="!comparisonOpen" ref="viewport" class="print-paper-viewport">
           <div v-if="plan" class="print-paper-shell" :style="{ width: `${paperWidth * scale}px`, height: `${paperHeight * scale}px` }">
             <iframe
               :key="previewRevision"
@@ -390,7 +407,7 @@ function confirm() {
           </div>
           <el-empty v-else :description="result.error" :image-size="72" />
         </div>
-        <div class="print-navigation">
+        <div v-show="!comparisonOpen" class="print-navigation">
           <el-button :icon="ArrowLeft" circle size="small" :disabled="sheet === 0" aria-label="上一打印页" @click="index = (sheet - 1) * settings.perPage" />
           <span class="print-page-counter">{{ plan ? sheet + 1 : 0 }} / {{ plan?.sheets.length || 0 }}</span>
           <el-button :icon="ArrowRight" circle size="small" :disabled="!plan || sheet >= plan.sheets.length - 1" aria-label="下一打印页" @click="index = (sheet + 1) * settings.perPage" />
@@ -612,7 +629,7 @@ function confirm() {
           <el-button v-if="canExportPdf" :disabled="!pdfReady" :title="items.length > 20 ? '直接 PDF 最多20张，请分批导出' : '300 DPI 排版 PDF'" @click="exportPdf">
             保存 PDF
           </el-button>
-          <el-button type="primary" :icon="Printer" :loading="printing" :disabled="!plan || !loaded || failed || comparingOriginal" @click="confirm">
+          <el-button type="primary" :icon="Printer" :loading="printing" :disabled="!plan || !loaded || failed || comparingOriginal || comparisonOpen" @click="confirm">
             确认打印
           </el-button>
         </div>

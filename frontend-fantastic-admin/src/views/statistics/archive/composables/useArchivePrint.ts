@@ -13,7 +13,7 @@ export function useArchivePrint(selectedImages?: Readonly<Ref<readonly GalleryIm
   let stopWaiting: (() => void) | undefined
   let cleanupPrint: (() => void) | undefined
 
-  function waitForImages(doc: Document): Promise<void> {
+  function waitForImages(doc: Document, expectedCount: number): Promise<void> {
     return new Promise((resolve, reject) => {
       const images = Array.from(doc.images)
       const listeners: Array<() => void> = []
@@ -32,7 +32,7 @@ export function useArchivePrint(selectedImages?: Readonly<Ref<readonly GalleryIm
       const failed = () => finish(new Error('影像未完整加载'))
       stopWaiting = () => finish(new DOMException('打印已取消', 'AbortError'))
       timer = setTimeout(failed, 5000)
-      if (!images.length) { failed(); return }
+      if (!images.length || images.length !== expectedCount) { failed(); return }
       for (const image of images) {
         if (image.complete) {
           if (image.naturalWidth <= 0) { failed(); return }
@@ -96,7 +96,7 @@ export function useArchivePrint(selectedImages?: Readonly<Ref<readonly GalleryIm
         : createPrintPlan(images, { ...defaultPrintSettings(), margins: { top: 0, bottom: 0, left: 0, right: 0 }, pageNumbers: false, borderEnabled: false })
       doc.write(buildPrintDocument(plan))
       doc.close()
-      await waitForImages(doc)
+      await waitForImages(doc, plan.images.length)
       if (disposed || !stillAllowed() || !iframe.isConnected) { cleanup(); return }
       preparePrintImages(doc, plan)
       win.addEventListener('afterprint', cleanup, { once: true })

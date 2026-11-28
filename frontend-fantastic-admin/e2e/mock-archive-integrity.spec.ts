@@ -85,14 +85,23 @@ test('真实Mock分类更新后新旧查询及原图一致，最后恢复初始�
       body: JSON.stringify({ btype }),
     })).json()
     const changed = initial.btype === 2 ? 3 : 2
+    let result: { saved: number, consistent: boolean } | undefined
+    let restoreVerified = false
     try {
       const saved = await update(changed)
       const modern = (await get('/img/search?bah=00800002')).data[0]
       const legacy = (await get('/img/00800002')).data[0]
       const raw = await (await fetch(`${api}/img/content/${initial.id}`)).text()
-      return { saved: saved.code, consistent: modern.btype === changed && legacy.btype === changed && modern.img_url === legacy.img_url && decodeURIComponent(modern.img_url.split(',')[1]) === raw }
+      result = { saved: saved.code, consistent: modern.btype === changed && legacy.btype === changed && modern.img_url === legacy.img_url && decodeURIComponent(modern.img_url.split(',')[1]) === raw }
     }
-    finally { await update(initial.btype) }
+    finally {
+      const restored = await update(initial.btype)
+      const [modern, legacy] = await Promise.all([get('/img/search?bah=00800002'), get('/img/00800002')])
+      const current = modern.data.find((row: { id: number }) => row.id === initial.id)
+      const old = legacy.data.find((row: { id: number }) => row.id === initial.id)
+      restoreVerified = restored.code === 200 && current?.btype === initial.btype && old?.btype === initial.btype && current.img_url === initial.img_url && old.img_url === initial.img_url
+    }
+    return { ...result, restoreVerified }
   }, baseApi)
-  expect(result).toEqual({ saved: 200, consistent: true })
+  expect(result).toEqual({ saved: 200, consistent: true, restoreVerified: true })
 })

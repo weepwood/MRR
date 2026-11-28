@@ -1,4 +1,6 @@
 import type { Locator } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import { inflateSync } from 'node:zlib'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 
@@ -6,6 +8,28 @@ async function settingsTab(dialog: Locator, name: string) {
   const radio = dialog.getByRole('radio', { name, exact: true })
   if (!await radio.isChecked()) { await radio.focus(); await radio.press('Space') }
   await expect(radio).toBeChecked()
+}
+
+// Inspect the actual downloaded single-page raster PDF, independent of app canvas state.
+async function readSinglePagePdf(path: string) {
+  const bytes = await readFile(path)
+  const text = bytes.toString('latin1')
+  expect(text.startsWith('%PDF-1.4')).toBe(true)
+  expect(text).toMatch(/%%EOF\s*$/)
+  expect(text).toContain('/Type /Pages /Count 1 ')
+  expect(text).toContain('/MediaBox [0 0 595.28 841.89]')
+  const match = /\/Subtype \/Image \/Width (\d+) \/Height (\d+) \/ColorSpace \/DeviceRGB \/BitsPerComponent 8 (?:\/Filter \/(FlateDecode) )? *\/Interpolate true \/Length (\d+) >>\nstream\n/.exec(text)
+  expect(match).not.toBeNull()
+  const [, w, h, filter, length] = match!
+  const width = Number(w); const height = Number(h)
+  expect([width, height]).toEqual([2480, 3508])
+  const start = match!.index + match![0].length
+  const end = start + Number(length)
+  expect(text.slice(end, end + 11)).toBe('\nendstream\n')
+  const stream = bytes.subarray(start, end)
+  const rgb = filter ? inflateSync(stream) : stream
+  expect(rgb.length).toBe(width * height * 3)
+  return { rgb, width, height }
 }
 
 test('打印工作台冻结选页、共享纸张排版并确认后才调用系统打印', async ({ page }, info) => {
@@ -284,6 +308,7 @@ test('增强影像可对照原图，直接 PDF 经过实际选页规划并下载
   expect(download.suggestedFilename()).toBe('00800001-00800001-测试患者甲.pdf')
   await download.saveAs(info.outputPath('enhanced-layout.pdf'))
   expect(await download.failure()).toBeNull()
+  await readSinglePagePdf(info.outputPath('enhanced-layout.pdf'))
   await expect(save).toBeEnabled()
   await settingsTab(dialog, '输出')
   await dialog.getByRole('button', { name: '页眉与页脚', exact: true }).click()
@@ -292,12 +317,32 @@ test('增强影像可对照原图，直接 PDF 经过实际选页规划并下载
   await pageNumber.press('Space')
   await expect(confirm).toBeEnabled()
   await expect(save).toBeEnabled()
+  const footerDownload = page.waitForEvent('download')
+  await save.click()
+  await (await footerDownload).saveAs(info.outputPath('footer-lossless.pdf'))
+  await expect(save).toBeEnabled()
+  const footerRaster = await readSinglePagePdf(info.outputPath('footer-lossless.pdf'))
+  // Page number lies in the rightmost 20 mm of the 7 mm footer, above the bottom margin.
+  let footerInk = 0
+  const px = 300 / 25.4
+  for (let y = Math.ceil((297 - 0.6 - 2 - 7) * px); y < Math.floor((297 - 0.6 - 2) * px); y++) {
+    for (let x = Math.ceil((210 - 2 - 20) * px); x < Math.floor((210 - 2) * px); x++) {
+      if (footerRaster.rgb[(y * footerRaster.width + x) * 3] < 100) { footerInk++ }
+    }
+  }
+  expect(footerInk).toBeGreaterThan(20)
   await dialog.getByRole('button', { name: '打印水印', exact: true }).click()
   await dialog.getByRole('textbox', { name: '附加水印文字' }).fill('合成测试水印')
   await expect(save).toBeEnabled()
   const decorated = page.waitForEvent('download')
   await save.click()
   await (await decorated).saveAs(info.outputPath('decorated-lossless.pdf'))
+  const decoratedRaster = await readSinglePagePdf(info.outputPath('decorated-lossless.pdf'))
+  let changed = 0
+  for (let i = 0; i < decoratedRaster.rgb.length; i += 3) {
+    if (Math.abs(decoratedRaster.rgb[i] - footerRaster.rgb[i]) >= 5) { changed++ }
+  }
+  expect(changed).toBeGreaterThan(100)
   await expect(save).toBeEnabled()
   const previewSources = await frame.locator('img').evaluateAll(images => images.map(image => image.getAttribute('src')))
   await page.evaluate(() => {
@@ -335,7 +380,10 @@ test('直接 PDF 在服务端规划拒绝时禁止下载', async ({ page }) => {
   await page.route('**/api/v1/archive-exports/plan/pdf/selection', async (route) => {
     await route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: 403, message: '测试拒绝导出' }) })
   })
+  const denied = page.waitForResponse(response => response.url().includes('/plan/pdf/selection') && response.request().method() === 'POST')
   await save.click()
+  expect((await denied).status()).toBe(403)
+  await expect(page.locator('.el-message--error')).toContainText(/403|拒绝导出/)
   await expect(save).toBeEnabled()
   expect(downloads).toBe(0)
 })
@@ -355,7 +403,9 @@ test('直接 PDF 拒绝缺失客户端数量上限的规划响应', async ({ pag
     contentType: 'application/json',
     body: JSON.stringify({ code: 200, data: { format: 'PDF', executionMode: 'CLIENT_PDF', selectedCount: 1, estimatedBytes: 1024, wholeArchive: false, totalCount: 14 } }),
   }))
+  const malformed = page.waitForResponse(response => response.url().includes('/plan/pdf/selection') && response.request().method() === 'POST')
   await save.click()
+  expect((await malformed).status()).toBe(200)
   await expect(page.getByText('本次选页不符合客户端 PDF 导出条件，请分批导出或使用原有导出功能')).toBeVisible({ timeout: 5000 })
   await expect(save).toBeEnabled()
   expect(downloads).toBe(0)
@@ -650,6 +700,7 @@ for (const palette of ['mrr', 'gr8r']) {
       await page.goto('/archive?bah=00800001')
       await expect(page.locator('.archive-image-position')).toHaveText('1 / 14 张')
       await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(scheme === 'dark')
+      await expect(page.locator('html')).toHaveAttribute('data-mrr-palette', palette)
       await page.locator('.thumb-media').first().click({ modifiers: ['Meta'] })
       await page.getByRole('button', { name: '打印选中页面（1）' }).click()
       const dialog = page.getByRole('dialog', { name: '打印预览' })
@@ -682,25 +733,30 @@ test('打印标题与病案号同行，影像数量旁仅保留排序图标', as
   await expect(confirm).toBeEnabled()
   const title = dialog.getByRole('heading', { name: '打印预览', exact: true })
   const record = dialog.getByText('病案号 00800001', { exact: true })
-  const titleBox = (await title.boundingBox())!
-  const recordBox = (await record.boundingBox())!
-  expect(recordBox.x).toBeGreaterThan(titleBox.x + titleBox.width)
-  expect(Math.abs(recordBox.y - titleBox.y)).toBeLessThan(8)
+  await expect(title).toBeVisible()
+  await expect(record).toBeVisible()
   const summary = dialog.locator('.print-header-summary')
   await expect(summary).toHaveText('共 4 张影像 · 4 页')
-  const summaryBox = (await summary.boundingBox())!
-  expect(summaryBox.x).toBeGreaterThan(recordBox.x + recordBox.width)
-  expect(Math.abs(summaryBox.y - recordBox.y)).toBeLessThan(3)
+  // Read all relative positions in one browser layout pass; a moving dialog
+  // can otherwise shift between separate boundingBox calls.
+  await expect.poll(() => dialog.locator('.print-dialog-title').evaluate((el) => {
+    const [title, record, summary] = Array.from(el.children, child => child.getBoundingClientRect())
+    return record.left > title.right && Math.abs(record.y - title.y) < 8
+      && summary.left > record.right && Math.abs(summary.y - record.y) < 3
+  })).toBe(true)
   await expect(dialog.locator('.print-footer')).not.toContainText('张影像 ·')
   const list = dialog.locator('.print-studio-list')
   const count = list.getByText('4 张', { exact: true })
   const sort = list.getByRole('button', { name: '排序', exact: true })
   await expect(list.getByRole('button', { name: '上移影像' })).toHaveCount(0)
   await expect(list.getByRole('button', { name: '下移影像' })).toHaveCount(0)
-  const countBox = (await count.boundingBox())!
-  const sortBox = (await sort.boundingBox())!
-  expect(sortBox.x).toBeGreaterThanOrEqual(countBox.x + countBox.width)
-  expect(Math.abs(sortBox.y + sortBox.height / 2 - countBox.y - countBox.height / 2)).toBeLessThan(3)
+  await expect(count).toBeVisible()
+  await expect(sort).toBeVisible()
+  await expect.poll(() => list.locator('.print-list-tools').evaluate((el) => {
+    const count = el.querySelector('span')!.getBoundingClientRect()
+    const sort = el.querySelector('button')!.getBoundingClientRect()
+    return sort.left >= count.right && Math.abs(sort.top + sort.height / 2 - count.top - count.height / 2) < 3
+  })).toBe(true)
   await expect(sort).toHaveText('')
   const labels = () => list.locator('.print-thumbnail').evaluateAll(els => els.map(el => el.getAttribute('aria-label')))
   const original = await labels()
@@ -716,6 +772,7 @@ test('打印标题与病案号同行，影像数量旁仅保留排序图标', as
   await expect(page.getByText('按分类排序', { exact: true })).toBeVisible()
   await page.getByText('按分类排序', { exact: true }).click()
   await expect(confirm).toBeEnabled()
+  expect(await labels()).toEqual([original[0], original[2], original[1], original[3]])
   await expect(dialog.getByRole('button', { name: '下一打印页' })).toBeVisible()
   await expect(dialog.getByRole('button', { name: '上一打印页' })).toBeVisible()
   await expect(page.getByText('按分类排序', { exact: true })).toBeHidden()

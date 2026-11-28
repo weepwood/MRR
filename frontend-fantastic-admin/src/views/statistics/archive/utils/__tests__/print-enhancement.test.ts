@@ -14,12 +14,20 @@ describe('print scan enhancement', () => {
     expect(() => validateEnhancement({ ...defaultEnhancement(), gamma: 0 })).toThrow()
     expect(() => enhancePixels(data, 2, 1, defaultEnhancement())).toThrow()
   })
+  it('rejects invalid individual dimensions before touching any pixels', () => {
+    const source = pixels([80, 180])
+    for (const [width, height] of [[-1, -2], [0.5, 4], [1, 2.5], [Infinity, 0], [0, 2]]) {
+      const data = source.slice()
+      expect(() => enhancePixels(data, width, height, { ...defaultEnhancement(), mode: 'binary' })).toThrow('影像尺寸')
+      expect(data).toEqual(source)
+    }
+  })
   it('converts color to gray, preserves alpha and deepens text without darkening white', () => {
-    const data = Uint8ClampedArray.from([50, 100, 200, 255])
+    const data = Uint8ClampedArray.from([50, 100, 200, 123])
     enhancePixels(data, 1, 1, { ...defaultEnhancement(), mode: 'gray' })
     expect(data[0]).toBe(data[1])
     expect(data[1]).toBe(data[2])
-    expect(data[3]).toBe(255)
+    expect(data[3]).toBe(123)
     const text = pixels([80, 210, 255])
     enhancePixels(text, 3, 1, { ...defaultEnhancement(), textDarken: 80 })
     expect(text[0]).toBeLessThan(80)
@@ -29,7 +37,7 @@ describe('print scan enhancement', () => {
     expect(background[0]).toBe(50)
     expect(background[4]).toBeGreaterThan(210)
   })
-  it('adjusts brightness, gamma and contrast and sharpens local edges', () => {
+  it('adjusts brightness and sharpens local edges', () => {
     const data = pixels([40, 120, 200])
     enhancePixels(data, 3, 1, { ...defaultEnhancement(), brightness: 10 })
     expect(data[4]).toBeGreaterThan(120)
@@ -119,6 +127,8 @@ describe('print scan enhancement', () => {
     expect(supportsDirectPdf(createPrintPlan(images, defaultPrintSettings()))).toBe(true)
     expect(supportsDirectPdf(createPrintPlan(images, { ...defaultPrintSettings(), pageNumbers: true }))).toBe(true)
     expect(supportsDirectPdf(createPrintPlan(images, { ...defaultPrintSettings(), showSystemWatermark: true }, 'system'))).toBe(true)
+    expect(supportsDirectPdf(createPrintPlan(Array.from({ length: 20 }, (_, id) => ({ ...images[0], id })), defaultPrintSettings()))).toBe(true)
+    expect(supportsDirectPdf(createPrintPlan(Array.from({ length: 21 }, (_, id) => ({ ...images[0], id })), defaultPrintSettings()))).toBe(false)
   })
   it('uses the same global tone mapping in the graph and pixel output', () => {
     const values = Array.from({ length: 256 }, (_, i) => i)

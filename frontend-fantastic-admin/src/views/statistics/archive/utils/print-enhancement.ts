@@ -174,7 +174,7 @@ function normalizeBackground(data: Uint8ClampedArray, gray: Uint8Array, width: n
 export function enhancePixels(data: Uint8ClampedArray, width: number, height: number, s: PrintEnhancement) {
   validateEnhancement(s)
   const count = width * height
-  if (!Number.isSafeInteger(count) || count <= 0 || count > MAX_ENHANCE_PIXELS || data.length !== count * 4) { throw new Error('影像尺寸超出增强预算') }
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || !Number.isSafeInteger(count) || count > MAX_ENHANCE_PIXELS || data.length !== count * 4) { throw new Error('影像尺寸超出增强预算') }
   if (!enhancementActive(s)) { return }
   const tone = Uint8ClampedArray.from({ length: 256 }, (_, value) => toneMapping(value, s))
   const gray = new Uint8Array(count)

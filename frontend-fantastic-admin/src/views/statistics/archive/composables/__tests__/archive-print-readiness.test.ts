@@ -80,6 +80,15 @@ describe('print readiness and cleanup', () => {
     expect(document.querySelector('iframe')).toBeNull()
     expect(vi.getTimerCount()).toBe(0)
   })
+  it('rejects a document whose loaded image count differs from the confirmed selection', async () => {
+    const p = printer([true])
+    const images = [...p.images, { id: 2, imageUrl: '/synthetic-2.jpg' }]
+    await p.task.printSelected(images, createPrintPlan(images, defaultPrintSettings()))
+    expect(p.win.print).not.toHaveBeenCalled()
+    expect(message.error).toHaveBeenCalledOnce()
+    expect(document.querySelector('iframe')).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
+  })
   it('does not print a cached broken page or silently omit it', async () => {
     const p = printer([true, false])
     await p.task.printSelected(p.images)

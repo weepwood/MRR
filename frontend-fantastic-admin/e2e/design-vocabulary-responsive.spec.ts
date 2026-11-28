@@ -23,7 +23,19 @@ for (const theme of ['mrr', 'gr8r'] as const) {
       for (const width of [1440, 1100, 760, 390]) {
         await page.setViewportSize({ width, height: 900 })
         await expect(layout).toHaveAttribute('data-mode', width < 1024 ? 'mobile' : 'pc')
-        await expect.poll(() => main.evaluate(el => el.clientWidth)).toBeGreaterThan(width < 1024 ? width - 2 : 700)
+        if (width < 1024) {
+          // Compare with the actual layout containing block, excluding the
+          // platform's reserved scrollbar gutter, not the nominal viewport.
+          await expect.poll(() => main.evaluate((el) => {
+            const body = document.body.getBoundingClientRect()
+            const bounds = el.getBoundingClientRect()
+            return Math.max(Math.abs(bounds.left - body.left), Math.abs(bounds.right - body.right))
+          })).toBeLessThanOrEqual(1)
+          await expect.poll(() => main.evaluate(el => el.clientWidth)).toBeGreaterThan(width - 32)
+        }
+        else {
+          await expect.poll(() => main.evaluate(el => el.clientWidth)).toBeGreaterThan(700)
+        }
         await expect.poll(() => list.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(2)
         if (width === 390) {
           await expect.poll(() => list.evaluate(el => el.clientWidth)).toBeGreaterThan(280)

@@ -174,6 +174,11 @@ test('窄屏最近查询浮层不改变卡片布局', async ({ page }, info) => 
   await trigger.click()
   const panel = page.getByRole('dialog', { name: '最近查询' })
   await expect(panel).toBeVisible()
+  await expect.poll(() => panel.evaluate((el) => {
+    const bounds = el.getBoundingClientRect()
+    const available = document.body.getBoundingClientRect()
+    return bounds.left >= available.left && bounds.right <= available.right
+  })).toBe(true)
   const bounds = (await panel.boundingBox())!
   expect(bounds.x).toBeGreaterThanOrEqual(0)
   expect(bounds.x + bounds.width).toBeLessThanOrEqual(375)

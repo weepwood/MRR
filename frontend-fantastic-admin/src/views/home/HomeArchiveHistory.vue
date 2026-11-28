@@ -9,6 +9,9 @@ const open = ref(false)
 const mounted = ref(false)
 const trigger = ref<{ $el?: HTMLElement }>()
 const panel = ref<HTMLElement>()
+const popperOptions = {
+  modifiers: [{ name: 'preventOverflow', options: { padding: 8, tether: false } }],
+}
 
 function prepareHistory() {
   mounted.value = true
@@ -40,7 +43,8 @@ function selectHistory(item: ArchiveSearchHistoryItem) {
     title="最近查询"
     :hide-after="0"
     placement="bottom-end"
-    width="min(380px, calc(100vw - 24px))"
+    :popper-options="popperOptions"
+    width="min(380px, calc(100% - 24px))"
     popper-class="mrr-light-popover home-archive-history-popper"
     :teleported="true"
     :show-arrow="false"
@@ -74,7 +78,7 @@ function selectHistory(item: ArchiveSearchHistoryItem) {
 <style scoped>
 /* Reuse the lightweight popover surface, retaining a bounded width. */
 :global(body .el-popover.el-popper.mrr-light-popover.home-archive-history-popper) {
-  width: min(380px, calc(100vw - 24px));
+  width: min(380px, calc(100% - 24px));
   min-width: 0;
   padding: var(--mrr-space-3);
 }
@@ -148,7 +152,7 @@ function selectHistory(item: ArchiveSearchHistoryItem) {
 }
 
 .home-archive-history-panel :deep(.recent-lookups__list) {
-  max-height: min(240px, 45vh);
+  max-height: min(160px, 45vh);
   overflow-y: auto;
 }
 

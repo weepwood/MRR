@@ -281,12 +281,19 @@ const toneCurve = computed(() => Array.from({ length: 65 }, (_, i) => {
 function resetEnhancement() { settings.enhancement = defaultEnhancement() }
 function useTextPreset() { settings.enhancement = { ...defaultEnhancement(), textDarken: 65, cleanBackground: 60, sharpness: 20 } }
 
-const sheet = computed(() => Math.floor(index.value / settings.perPage))
+// Pagination describes the selected layout, not the lifetime of the processed image URLs.
+const totalPages = computed(() => Math.ceil(items.value.length / settings.perPage))
+const sheet = computed(() => Math.max(0, Math.min(totalPages.value - 1, Math.floor(index.value / settings.perPage))))
 const html = computed(() => plan.value ? buildPrintDocument(plan.value, 0) : '')
 const fitScale = computed(() => plan.value ? Math.min(1, Math.max(0.1, (available.value.width - 24) / (plan.value.width * 96 / 25.4)), Math.max(0.1, (available.value.height - 24) / (plan.value.height * 96 / 25.4))) : 1)
 const scale = computed(() => fitScale.value * zoom.value)
-const pageNumber = computed(() => plan.value ? sheet.value + 1 : 0)
-function jumpPage(value: number | undefined) { if (value !== undefined && plan.value && !props.printing) { index.value = (Math.max(1, Math.min(plan.value.sheets.length, Math.round(value))) - 1) * settings.perPage } }
+const pageNumber = computed(() => totalPages.value ? sheet.value + 1 : 0)
+function jumpPage(value: number | undefined) {
+  if (value !== undefined && Number.isFinite(value) && sourcePlan.value && totalPages.value && !props.printing) {
+    const target = Math.max(1, Math.min(totalPages.value, Math.round(value)))
+    if (target !== pageNumber.value) { index.value = (target - 1) * settings.perPage }
+  }
+}
 const paperWidth = computed(() => (plan.value?.width || 210) * 96 / 25.4)
 const paperHeight = computed(() => (plan.value?.height || 297) * 96 / 25.4)
 
@@ -381,6 +388,7 @@ function confirm() {
           打印预览
         </h2>
         <span class="mrr-overlay-description">{{ images[0]?.bah ? `病案号 ${images[0].bah}` : '住院病案' }}</span>
+        <span class="mrr-overlay-description print-header-summary">共 {{ items.length }} 张影像 · {{ totalPages }} 页</span>
       </div>
     </template>
     <div v-loading="printing" class="print-studio" :class="{ 'list-hidden': !showList, 'settings-hidden': !showSettings }" @click.capture="blockWhilePrinting" @keydown.capture="blockWhilePrinting">
@@ -469,11 +477,11 @@ function confirm() {
           <el-empty v-else :description="result.error" :image-size="72" />
         </div>
         <div v-show="!comparisonOpen" class="print-navigation">
-          <el-button :icon="ArrowLeft" circle size="small" :disabled="sheet === 0" aria-label="上一打印页" @click="index = (sheet - 1) * settings.perPage" />
+          <el-button :icon="ArrowLeft" circle size="small" :disabled="!sourcePlan || printing || sheet === 0" aria-label="上一打印页" @click="jumpPage(pageNumber - 1)" />
           <div class="print-page-counter">
-            <el-input-number :model-value="pageNumber" :min="plan ? 1 : 0" :max="plan?.sheets.length || 0" :disabled="!plan || printing" :controls="false" size="small" aria-label="跳转打印页" @update:model-value="jumpPage" /><span>/ {{ plan?.sheets.length || 0 }}</span>
+            <el-input-number :model-value="pageNumber" :min="totalPages ? 1 : 0" :max="totalPages" :disabled="!sourcePlan || printing" :controls="false" size="small" aria-label="跳转打印页" @update:model-value="jumpPage" /><span>/ {{ totalPages }}</span>
           </div>
-          <el-button :icon="ArrowRight" circle size="small" :disabled="!plan || sheet >= plan.sheets.length - 1" aria-label="下一打印页" @click="index = (sheet + 1) * settings.perPage" />
+          <el-button :icon="ArrowRight" circle size="small" :disabled="!sourcePlan || printing || sheet >= totalPages - 1" aria-label="下一打印页" @click="jumpPage(pageNumber + 1)" />
           <el-button size="small" text @click="zoom = 1">
             适应页面
           </el-button>
@@ -725,7 +733,6 @@ function confirm() {
           </div>
           <span v-if="filenameError" role="alert">{{ filenameError }}</span>
           <span v-if="preparing" role="status">正在增强 {{ processingProgress }} / {{ items.length }} 张 · 暂停输出</span>
-          <span>共 {{ items.length }} 张影像 · {{ plan?.sheets.length || 0 }} 页</span>
         </div>
         <span v-if="failed" role="alert">部分影像加载失败</span>
         <div class="print-footer-actions">
@@ -786,6 +793,7 @@ function confirm() {
 .print-preview > .print-section-heading { padding: 8px 16px; }
 .print-dialog-title { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; min-width: 0; }
 .print-dialog-title .mrr-overlay-title { padding-right: 0; }
+.print-header-summary { white-space: nowrap; }
 .print-list-tools { display: flex; flex: none; gap: 4px; align-items: center; white-space: nowrap; }
 .print-sort-button { width: 26px; height: 26px; padding: 0; margin: 0; }
 

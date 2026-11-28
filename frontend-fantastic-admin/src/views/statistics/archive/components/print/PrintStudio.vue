@@ -2,16 +2,18 @@
 import type { GalleryImage } from '../../types'
 import type { PrintPlan, PrintSettings } from '../../utils/print-document'
 import type { PrintPreset } from '../../utils/print-presets'
-import { ArrowDownWideNarrow, ArrowLeft, ArrowRight, Printer, X } from 'lucide-vue-next'
+import { ArrowDownWideNarrow, ArrowLeft, ArrowRight, Ellipsis, GripVertical, PanelLeft, PanelRight, Pencil, Printer, X } from 'lucide-vue-next'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import { Z_INDEX } from '@/constants/z-index'
 import { getTypeLabel } from '../../constants'
-import { buildPrintDocument, createPrintPlan, defaultPrintSettings, preparePrintImages } from '../../utils/print-document'
+import { buildPrintDocument, createPrintPlan, defaultPrintSettings, preparePrintImages, PRINT_PAPERS } from '../../utils/print-document'
 import { defaultEnhancement, enhancementActive, toneMapping } from '../../utils/print-enhancement'
 import { analyzeOriginalImage, prepareEnhancedPlan, supportsDirectPdf } from '../../utils/print-output'
 import { capturePrintLayout, MAX_PRINT_PRESETS, readPrintPresets, validatePresetName, writePrintPresets } from '../../utils/print-presets'
+import { marginPresetValue, movePrintItem, PRINT_MARGIN_PRESETS, resolvePrintFilename } from '../../utils/print-ui'
 import PrintImageCompare from './PrintImageCompare.vue'
+import PrintMarginMap from './PrintMarginMap.vue'
 import PrintParameterControl from './PrintParameterControl.vue'
 import PrintToneLevels from './PrintToneLevels.vue'
 
@@ -33,10 +35,30 @@ function setToneLevels([blackPoint, whitePoint]: [number, number]) {
   settings.enhancement = { ...settings.enhancement, blackPoint, whitePoint }
 }
 const linked = ref(true)
-const marginPreset = ref(settings.margins.top)
+const marginPreset = computed(() => marginPresetValue(settings.margins))
+const settingsTab = ref<'layout' | 'image' | 'output'>('layout')
+const showList = ref(true)
+const showSettings = ref(true)
+const zoom = ref(1)
+const filename = ref(props.filename)
+const filenameEditing = ref(false)
+const filenameDraft = ref('')
+const filenameError = ref('')
+function editFilename() { filenameDraft.value = filename.value; filenameError.value = ''; filenameEditing.value = true }
+function saveFilename() {
+  try { filename.value = resolvePrintFilename(filenameDraft.value); filenameEditing.value = false; filenameError.value = '' }
+  catch (error) { filenameError.value = error instanceof Error ? error.message : '文件名无效' }
+}
+function cancelFilename() { filenameEditing.value = false; filenameError.value = '' }
+
 const advancedSections = ref<string[]>([])
+watch(settingsTab, (tab) => { if (tab === 'image' && !advancedSections.value.includes('enhancement')) { advancedSections.value = [...advancedSections.value, 'enhancement'] } })
 const presets = ref<PrintPreset[]>([])
 const activePreset = ref('')
+const presetModified = computed(() => {
+  const preset = presets.value.find(item => item.name === activePreset.value)
+  return Boolean(preset && JSON.stringify(preset.layout) !== JSON.stringify(capturePrintLayout(settings)))
+})
 const presetName = ref('')
 const presetEditing = ref(false)
 const deletePending = ref(false)
@@ -49,6 +71,12 @@ try {
 catch {
   presetsAvailable.value = false
   presetStatus.value = '无法读取打印预设，原有数据未修改'
+}
+function presetCommand(command: string) {
+  if (props.printing) { return }
+  if (command === 'save') { presetEditing.value = !presetEditing.value; deletePending.value = false }
+  else if (command === 'update') { updatePreset() }
+  else if (command === 'delete') { deletePending.value = true; presetEditing.value = false }
 }
 function presetMessage(message: string, error = false) {
   presetStatus.value = message
@@ -79,10 +107,9 @@ function restorePreset(name: string) {
   if (!preset) { return }
   try {
     const next = { ...settings, ...capturePrintLayout({ ...defaultPrintSettings(), ...preset.layout }) }
-    createPrintPlan(items.value, next, props.securityMark, props.securityOpacity, props.filename)
+    createPrintPlan(items.value, next, props.securityMark, props.securityOpacity, filename.value)
     Object.assign(settings, next)
     activePreset.value = name
-    marginPreset.value = next.margins.top
     linked.value = Object.values(next.margins).every(value => value === next.margins.top)
     presetMessage('已应用预设')
   }
@@ -106,6 +133,23 @@ function deletePreset() {
   catch { presetMessage('无法删除预设', true) }
 }
 const index = ref(0)
+const dragIndex = ref<number | null>(null)
+const dropIndex = ref<number | null>(null)
+function finishDrag() { dragIndex.value = null; dropIndex.value = null }
+function reorder(from: number, to: number) {
+  if (props.printing || from === to || from < 0 || to < 0 || from >= items.value.length || to >= items.value.length) { return }
+  const selected = items.value[index.value]
+  items.value = movePrintItem(items.value, from, to)
+  index.value = Math.max(0, items.value.indexOf(selected))
+}
+function startDrag(i: number, event: DragEvent) {
+  if (props.printing || items.value.length < 2) { event.preventDefault(); return }
+  dragIndex.value = i
+  if (event.dataTransfer) { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', 'print-order') }
+}
+function dragOver(i: number, event: DragEvent) { if (dragIndex.value !== null && !props.printing) { event.preventDefault(); dropIndex.value = i; if (event.dataTransfer) { event.dataTransfer.dropEffect = 'move' } } }
+function drop(i: number, event: DragEvent) { if (dragIndex.value !== null) { event.preventDefault(); reorder(dragIndex.value, i); finishDrag() } }
+
 const viewport = ref<HTMLElement>()
 const frame = ref<HTMLIFrameElement>()
 const available = ref({ width: 500, height: 600 })
@@ -117,7 +161,7 @@ let observer: ResizeObserver | undefined
 let loadTimer: ReturnType<typeof setTimeout> | undefined
 const result = computed(() => {
   try {
-    return { plan: createPrintPlan(items.value, settings, props.securityMark, props.securityOpacity, props.filename), error: '' }
+    return { plan: createPrintPlan(items.value, settings, props.securityMark, props.securityOpacity, filename.value), error: '' }
   }
   catch (error) {
     return { plan: null, error: error instanceof Error ? error.message : '打印参数无效' }
@@ -224,7 +268,7 @@ watch([processingKey, retry], () => {
   }, 180)
 }, { immediate: true, flush: 'sync' })
 const pdfSupported = computed(() => !!plan.value && supportsDirectPdf(plan.value))
-const pdfReady = computed(() => props.canExportPdf && items.value.length <= 20 && !comparingOriginal.value && !comparisonOpen.value && pdfSupported.value && loaded.value && !failed.value && !props.printing)
+const pdfReady = computed(() => props.canExportPdf && items.value.length <= 20 && !comparingOriginal.value && !comparisonOpen.value && !filenameEditing.value && pdfSupported.value && loaded.value && !failed.value && !props.printing)
 function exportPdf() {
   if (pdfReady.value && plan.value) { emit('pdf', plan.value) }
 }
@@ -239,7 +283,10 @@ function useTextPreset() { settings.enhancement = { ...defaultEnhancement(), tex
 
 const sheet = computed(() => Math.floor(index.value / settings.perPage))
 const html = computed(() => plan.value ? buildPrintDocument(plan.value, 0) : '')
-const scale = computed(() => plan.value ? Math.min(1, Math.max(0.1, (available.value.width - 24) / (plan.value.width * 96 / 25.4)), Math.max(0.1, (available.value.height - 24) / (plan.value.height * 96 / 25.4))) : 1)
+const fitScale = computed(() => plan.value ? Math.min(1, Math.max(0.1, (available.value.width - 24) / (plan.value.width * 96 / 25.4)), Math.max(0.1, (available.value.height - 24) / (plan.value.height * 96 / 25.4))) : 1)
+const scale = computed(() => fitScale.value * zoom.value)
+const pageNumber = computed(() => plan.value ? sheet.value + 1 : 0)
+function jumpPage(value: number | undefined) { if (value !== undefined && plan.value && !props.printing) { index.value = (Math.max(1, Math.min(plan.value.sheets.length, Math.round(value))) - 1) * settings.perPage } }
 const paperWidth = computed(() => (plan.value?.width || 210) * 96 / 25.4)
 const paperHeight = computed(() => (plan.value?.height || 297) * 96 / 25.4)
 
@@ -298,8 +345,7 @@ function sortItems(byType = false) {
 }
 
 function setMargin(value: number) {
-  marginPreset.value = value
-  for (const key of ['top', 'bottom', 'left', 'right'] as const) { settings.margins[key] = value }
+  settings.margins = { top: value, bottom: value, left: value, right: value }
 }
 function setSide(side: keyof PrintSettings['margins'], value: number | undefined) {
   if (value === undefined) { return }
@@ -308,9 +354,9 @@ function setSide(side: keyof PrintSettings['margins'], value: number | undefined
 }
 function reset() {
   Object.assign(settings, defaultPrintSettings())
-  marginPreset.value = settings.margins.top
   linked.value = true
   advancedSections.value = []
+  settingsTab.value = 'layout'
   activePreset.value = ''
   deletePending.value = false
   presetEditing.value = false
@@ -323,7 +369,7 @@ function blockWhilePrinting(event: Event) {
   }
 }
 function confirm() {
-  if (plan.value && loaded.value && !failed.value && !props.printing && !comparingOriginal.value && !comparisonOpen.value) { emit('print', plan.value) }
+  if (plan.value && loaded.value && !failed.value && !props.printing && !comparingOriginal.value && !comparisonOpen.value && !filenameEditing.value) { emit('print', plan.value) }
 }
 </script>
 
@@ -337,8 +383,8 @@ function confirm() {
         <span class="mrr-overlay-description">{{ images[0]?.bah ? `病案号 ${images[0].bah}` : '住院病案' }}</span>
       </div>
     </template>
-    <div v-loading="printing" class="print-studio" @click.capture="blockWhilePrinting" @keydown.capture="blockWhilePrinting">
-      <aside class="print-studio-list">
+    <div v-loading="printing" class="print-studio" :class="{ 'list-hidden': !showList, 'settings-hidden': !showSettings }" @click.capture="blockWhilePrinting" @keydown.capture="blockWhilePrinting">
+      <aside v-show="showList" class="print-studio-list">
         <div class="print-section-heading">
           <strong>待打印影像</strong>
           <div class="print-list-tools">
@@ -362,10 +408,13 @@ function confirm() {
           </div>
         </div>
         <div class="print-thumbnail-list">
-          <div v-for="(image, i) in items" :key="image.id || image.filename || image.imageUrl" class="print-thumbnail-row" :class="{ active: i === index }">
+          <div v-for="(image, i) in items" :key="image.id || image.filename || image.imageUrl" class="print-thumbnail-row" :class="{ 'active': i === index, 'on-sheet': Math.floor(i / settings.perPage) === sheet, 'drop-target': dropIndex === i && dragIndex !== i }" @dragover="dragOver(i, $event)" @drop="drop(i, $event)">
+            <button type="button" class="print-drag" :draggable="items.length > 1 && !printing" :disabled="items.length < 2 || printing" :aria-label="`排序影像 P${image.pages ?? i + 1}`" title="拖动排序；Alt+方向键移动" @dragstart="startDrag(i, $event)" @dragend="finishDrag" @keydown.alt.up.prevent="reorder(i, i - 1)" @keydown.alt.down.prevent="reorder(i, i + 1)">
+              <GripVertical :size="14" />
+            </button>
             <button type="button" class="print-thumbnail" :aria-current="i === index ? 'true' : undefined" :aria-label="`预览原始影像 P${image.pages ?? i + 1}`" @click="index = i">
-              <img :src="image.imageUrl" alt="" loading="lazy">
-              <span><b>P{{ image.pages ?? i + 1 }}</b><small>{{ getTypeLabel(image.btype) }}</small></span>
+              <img :src="image.imageUrl" alt="" loading="lazy" draggable="false">
+              <span><b>P{{ image.pages ?? i + 1 }}</b><small :title="getTypeLabel(image.btype)">{{ getTypeLabel(image.btype) }}</small><small v-if="settings.perPage > 1">打印页 {{ Math.floor(i / settings.perPage) + 1 }}</small></span>
             </button>
             <el-button text size="small" :icon="X" :aria-label="`移除原始影像 P${image.pages ?? i + 1}`" @click="remove(i)" />
           </div>
@@ -373,14 +422,22 @@ function confirm() {
       </aside>
       <section class="print-preview">
         <div class="print-section-heading">
-          <strong>{{ comparisonOpen ? '影像效果对照' : '纸张预览' }}</strong>
-          <el-button v-if="comparisonOpen" size="small" @click="comparisonOpen = false">
-            返回纸张预览
-          </el-button>
-          <el-button v-else-if="comparisonPair" size="small" :disabled="!loaded || failed || printing" @click="comparisonOpen = true">
-            效果对照
-          </el-button>
-          <span v-else>{{ settings.paper }} · {{ settings.orientation === 'portrait' ? '纵向' : '横向' }}</span>
+          <div class="print-preview-tools">
+            <el-button text size="small" :icon="PanelLeft" aria-label="切换影像列表" :aria-pressed="showList" @click="showList = !showList" /><strong>{{ comparisonOpen ? '影像效果对照' : '纸张预览' }}</strong>
+          </div>
+          <div class="print-preview-tools">
+            <el-button v-if="comparisonOpen" size="small" @click="comparisonOpen = false">
+              返回纸张预览
+            </el-button>
+            <el-button v-else-if="comparisonPair" size="small" :disabled="!loaded || failed || printing" @click="comparisonOpen = true">
+              效果对照
+            </el-button>
+            <span v-else>{{ settings.paper }} · {{ settings.orientation === 'portrait' ? '纵向' : '横向' }}</span>
+            <el-button v-if="enhancementActive(settings.enhancement) && prepared && !comparisonOpen" text size="small" aria-label="对照原图（仅预览）" :aria-pressed="comparingOriginal" @click="comparingOriginal = !comparingOriginal">
+              {{ comparingOriginal ? '返回增强' : '原图' }}
+            </el-button>
+            <el-button text size="small" :icon="PanelRight" aria-label="切换打印设置" :aria-pressed="showSettings" @click="showSettings = !showSettings" />
+          </div>
         </div>
         <PrintImageCompare v-if="comparisonOpen && comparisonPair" :key="comparisonPair.output" v-bind="comparisonPair" :security-mark="securityMark" :security-opacity="securityOpacity" />
         <div v-show="!comparisonOpen" ref="viewport" class="print-paper-viewport">
@@ -413,78 +470,111 @@ function confirm() {
         </div>
         <div v-show="!comparisonOpen" class="print-navigation">
           <el-button :icon="ArrowLeft" circle size="small" :disabled="sheet === 0" aria-label="上一打印页" @click="index = (sheet - 1) * settings.perPage" />
-          <span class="print-page-counter">{{ plan ? sheet + 1 : 0 }} / {{ plan?.sheets.length || 0 }}</span>
+          <div class="print-page-counter">
+            <el-input-number :model-value="pageNumber" :min="plan ? 1 : 0" :max="plan?.sheets.length || 0" :disabled="!plan || printing" :controls="false" size="small" aria-label="跳转打印页" @update:model-value="jumpPage" /><span>/ {{ plan?.sheets.length || 0 }}</span>
+          </div>
           <el-button :icon="ArrowRight" circle size="small" :disabled="!plan || sheet >= plan.sheets.length - 1" aria-label="下一打印页" @click="index = (sheet + 1) * settings.perPage" />
+          <el-button size="small" text @click="zoom = 1">
+            适应页面
+          </el-button>
+          <label class="print-zoom"><input v-model.number="zoom" type="range" min="1" max="3" step="0.25" aria-label="纸张预览缩放"><span>{{ Math.round(zoom * 100) }}%</span></label>
         </div>
       </section>
-      <aside class="print-settings">
+      <aside v-show="showSettings" class="print-settings">
         <div class="print-section-heading">
           <strong>打印设置</strong><el-button text size="small" @click="reset">
             恢复默认
           </el-button>
         </div>
-        <div class="print-settings-scroll">
-          <div class="print-preset-panel">
-            <el-select :model-value="activePreset" :disabled="!presetsAvailable" popper-class="print-studio-popper" placeholder="选择打印预设" aria-label="打印预设" @update:model-value="restorePreset">
-              <el-option v-for="preset in presets" :key="preset.name" :label="preset.name" :value="preset.name" />
-            </el-select>
-            <div class="print-presets">
-              <el-button size="small" :disabled="!presetsAvailable || presets.length >= MAX_PRINT_PRESETS" @click="presetEditing = !presetEditing; deletePending = false">
-                另存为
-              </el-button>
-              <el-button size="small" :disabled="!presetsAvailable || !activePreset" @click="updatePreset">
-                更新
-              </el-button>
-              <el-button size="small" :disabled="!presetsAvailable || !activePreset" @click="deletePending = true; presetEditing = false">
-                删除
-              </el-button>
-            </div>
-            <div v-if="presetEditing" class="print-preset-edit">
-              <el-input v-model="presetName" maxlength="32" placeholder="预设名称（勿填写患者信息）" aria-label="预设名称" @keydown.enter.prevent="savePreset" />
-              <el-button size="small" type="primary" @click="savePreset">
-                保存
-              </el-button>
-            </div>
-            <div v-if="deletePending" class="print-preset-edit">
-              <span class="print-note">删除「{{ activePreset }}」？</span>
-              <el-button size="small" type="danger" plain @click="deletePreset">
-                确认删除
-              </el-button>
-              <el-button size="small" text @click="deletePending = false">
-                取消
-              </el-button>
-            </div>
-            <p v-if="presetStatus" class="print-note" :role="presetError ? 'alert' : 'status'">
-              {{ presetStatus }}
-            </p>
-          </div>
-          <h3>纸张与排版</h3>
-          <label class="print-field"><span>纸张规格</span><el-select v-model="settings.paper" popper-class="print-studio-popper" aria-label="纸张规格"><el-option v-for="paper in ['A4', 'A3', 'A5', 'Letter']" :key="paper" :label="paper" :value="paper" /></el-select></label>
-          <label class="print-field"><span>方向</span><el-radio-group v-model="settings.orientation"><el-radio-button value="portrait">纵向</el-radio-button><el-radio-button value="landscape">横向</el-radio-button></el-radio-group></label>
-          <label class="print-field"><span>每页影像</span><el-radio-group v-model="settings.perPage"><el-radio-button :value="1">1 张</el-radio-button><el-radio-button :value="2">2 张</el-radio-button><el-radio-button :value="4">4 张</el-radio-button></el-radio-group></label>
-          <el-checkbox v-model="settings.autoRotate">
-            自动旋转影像
-          </el-checkbox>
-          <label class="print-field"><span>对齐方式</span><el-radio-group v-model="settings.align"><el-radio-button value="center">居中</el-radio-button><el-radio-button value="top">顶部</el-radio-button></el-radio-group></label>
-          <h3>页边距 <small>mm</small></h3>
-          <el-select popper-class="print-studio-popper" :model-value="marginPreset" aria-label="页边距预设" @update:model-value="setMargin">
-            <el-option v-for="item in [{ value: 0, label: '无 · 0 mm' }, { value: 2, label: '默认 · 2 mm' }, { value: 5, label: '窄 · 5 mm' }, { value: 10, label: '标准 · 10 mm' }, { value: 20, label: '宽 · 20 mm' }]" :key="item.value" v-bind="item" />
+        <div class="print-preset-panel">
+          <el-select :model-value="activePreset" :disabled="!presetsAvailable" popper-class="print-studio-popper" placeholder="选择打印预设" aria-label="打印预设" @update:model-value="restorePreset">
+            <el-option v-for="preset in presets" :key="preset.name" :label="preset.name" :value="preset.name" />
           </el-select>
-          <el-checkbox v-model="linked">
-            四边联动
-          </el-checkbox>
-          <div class="print-margin-grid">
-            <label v-for="side in [{ key: 'top', label: '上' }, { key: 'bottom', label: '下' }, { key: 'left', label: '左' }, { key: 'right', label: '右' }] as const" :key="side.key">
-              <span>{{ side.label }}</span><el-input-number :model-value="settings.margins[side.key]" :min="0" :max="50" :controls="false" :aria-label="`${side.label}边距`" @update:model-value="setSide(side.key, $event)" />
-            </label>
+          <div class="print-preset-actions">
+            <span v-if="presetModified" class="print-modified" role="status">已修改</span><el-dropdown trigger="click" popper-class="print-studio-popper" :disabled="!presetsAvailable || printing" @command="presetCommand">
+              <el-button text size="small" :icon="Ellipsis" aria-label="预设管理" :disabled="!presetsAvailable || printing" /><template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="save" :disabled="presets.length >= MAX_PRINT_PRESETS">
+                    另存为
+                  </el-dropdown-item><el-dropdown-item command="update" :disabled="!activePreset || !presetModified">
+                    更新
+                  </el-dropdown-item><el-dropdown-item command="delete" :disabled="!activePreset">
+                    删除
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
           </div>
-          <h3>打印边框</h3>
-          <el-checkbox v-model="settings.borderEnabled">
-            显示影像边框
-          </el-checkbox>
-          <PrintParameterControl v-model="settings.borderWidth" :default-value="defaultSettings.borderWidth" label="边框宽度" unit="mm" :disabled="!settings.borderEnabled" :min="0" :max="10" :step="0.1" :precision="1" />
-          <el-collapse v-model="advancedSections" class="print-advanced-settings">
-            <el-collapse-item title="页眉与页脚" name="header-footer">
+          <div v-if="presetEditing" class="print-preset-edit">
+            <el-input v-model="presetName" maxlength="32" placeholder="预设名称（勿填写患者信息）" aria-label="预设名称" @keydown.enter.prevent="savePreset" />
+            <el-button size="small" type="primary" @click="savePreset">
+              保存
+            </el-button>
+          </div>
+          <div v-if="deletePending" class="print-preset-edit">
+            <span class="print-note">删除「{{ activePreset }}」？</span>
+            <el-button size="small" type="danger" plain @click="deletePreset">
+              确认删除
+            </el-button>
+            <el-button size="small" text @click="deletePending = false">
+              取消
+            </el-button>
+          </div>
+          <p v-if="presetStatus" class="print-note" :role="presetError ? 'alert' : 'status'">
+            {{ presetStatus }}
+          </p>
+        </div>
+        <el-radio-group v-model="settingsTab" class="print-settings-tabs" aria-label="打印设置分区">
+          <el-radio-button value="layout">
+            排版
+          </el-radio-button><el-radio-button value="image">
+            影像
+          </el-radio-button><el-radio-button value="output">
+            输出
+          </el-radio-button>
+        </el-radio-group>
+        <div class="print-settings-scroll">
+          <div v-show="settingsTab === 'layout'" class="print-settings-section">
+            <h3>纸张与排版</h3>
+            <label class="print-field print-paper-size"><span>纸张规格</span><el-select v-model="settings.paper" popper-class="print-studio-popper" aria-label="纸张规格"><el-option v-for="paper in Object.keys(PRINT_PAPERS)" :key="paper" :label="`${paper} · ${PRINT_PAPERS[paper as keyof typeof PRINT_PAPERS].join(' × ')} mm`" :value="paper" /></el-select></label>
+            <span class="print-setting-label">方向</span><el-radio-group v-model="settings.orientation" class="print-visual-options" aria-label="打印方向">
+              <el-radio-button v-for="direction in (['portrait', 'landscape'] as const)" :key="direction" :value="direction">
+                <svg viewBox="0 0 48 32" aria-hidden="true"><rect :x="direction === 'portrait' ? 15 : 8" :y="direction === 'portrait' ? 2 : 7" :width="direction === 'portrait' ? 18 : 32" :height="direction === 'portrait' ? 28 : 18" rx="1" fill="none" stroke="currentColor" /></svg>{{ direction === 'portrait' ? '纵向' : '横向' }}
+              </el-radio-button>
+            </el-radio-group>
+            <span class="print-setting-label">每页影像</span><el-radio-group v-model="settings.perPage" class="print-visual-options" aria-label="每页影像">
+              <el-radio-button v-for="n in ([1, 2, 4] as const)" :key="n" :value="n">
+                <svg viewBox="0 0 48 32" aria-hidden="true"><svg :x="settings.orientation === 'portrait' ? 14 : 8" :y="settings.orientation === 'portrait' ? 2 : 6" :width="settings.orientation === 'portrait' ? 20 : 32" :height="settings.orientation === 'portrait' ? 28 : 20" viewBox="0 0 100 100" preserveAspectRatio="none"><rect x="2" y="2" width="96" height="96" rx="3" fill="none" stroke="currentColor" stroke-width="3" /><rect v-for="i in n" :key="i" :x="10 + ((n === 4 || (n === 2 && settings.orientation === 'landscape')) ? (i - 1) % 2 * 42 : 0)" :y="10 + (n === 4 ? Math.floor((i - 1) / 2) * 42 : n === 2 && settings.orientation === 'portrait' ? (i - 1) * 42 : 0)" :width="n === 4 || (n === 2 && settings.orientation === 'landscape') ? 38 : 80" :height="n === 4 || (n === 2 && settings.orientation === 'portrait') ? 38 : 80" fill="currentColor" opacity=".45" /></svg></svg>{{ n }} 张
+              </el-radio-button>
+            </el-radio-group>
+            <el-checkbox v-model="settings.autoRotate">
+              自动旋转影像
+            </el-checkbox>
+            <label class="print-field"><span>对齐方式</span><el-radio-group v-model="settings.align"><el-radio-button value="center">居中</el-radio-button><el-radio-button value="top">顶部</el-radio-button></el-radio-group></label>
+            <h3>页边距 <small>mm</small></h3>
+            <div class="print-margin-presets" role="group" aria-label="页边距预设">
+              <el-button v-for="value in PRINT_MARGIN_PRESETS" :key="value" size="small" :type="marginPreset === value ? 'primary' : 'default'" :aria-pressed="marginPreset === value" @click="setMargin(value)">
+                {{ value }}
+              </el-button>
+            </div>
+            <span class="print-note">{{ marginPreset === undefined ? '自定义边距' : `当前边距 ${marginPreset} mm` }}</span>
+            <PrintMarginMap :margins="settings.margins" :paper="settings.paper" :orientation="settings.orientation" :linked="linked" :disabled="printing" @change="settings.margins = $event" />
+            <el-checkbox v-model="linked">
+              四边联动
+            </el-checkbox>
+            <div class="print-margin-grid">
+              <label v-for="side in [{ key: 'top', label: '上' }, { key: 'bottom', label: '下' }, { key: 'left', label: '左' }, { key: 'right', label: '右' }] as const" :key="side.key">
+                <span>{{ side.label }}</span><el-input-number :model-value="settings.margins[side.key]" :min="0" :max="50" :controls="false" :aria-label="`${side.label}边距`" @update:model-value="setSide(side.key, $event)" />
+              </label>
+            </div>
+            <h3>打印边框</h3>
+            <el-checkbox v-model="settings.borderEnabled">
+              显示影像边框
+            </el-checkbox>
+            <PrintParameterControl v-model="settings.borderWidth" :default-value="defaultSettings.borderWidth" label="边框宽度" unit="mm" :disabled="!settings.borderEnabled" :min="0" :max="10" :step="0.1" :precision="1" />
+          </div>
+          <el-collapse v-show="settingsTab !== 'layout'" v-model="advancedSections" class="print-advanced-settings">
+            <el-collapse-item v-show="settingsTab === 'output'" title="页眉与页脚" name="header-footer">
               <div class="print-advanced-content">
                 <el-checkbox v-model="settings.pageNumbers">
                   显示打印页码
@@ -498,7 +588,7 @@ function confirm() {
                 <el-input v-model="settings.footer" maxlength="80" placeholder="自定义页脚（可选）" aria-label="自定义页脚" />
               </div>
             </el-collapse-item>
-            <el-collapse-item title="打印水印" name="watermark">
+            <el-collapse-item v-show="settingsTab === 'output'" title="打印水印" name="watermark">
               <div class="print-advanced-content">
                 <el-checkbox :model-value="Boolean(securityMark) && settings.showSystemWatermark" :disabled="!securityMark" @update:model-value="settings.showSystemWatermark = $event === true">
                   打印系统水印
@@ -521,7 +611,7 @@ function confirm() {
                 </template>
               </div>
             </el-collapse-item>
-            <el-collapse-item title="影像输出效果" name="enhancement">
+            <el-collapse-item v-show="settingsTab === 'image'" title="影像输出效果" name="enhancement">
               <div class="print-advanced-content">
                 <div class="print-presets">
                   <el-button size="small" @click="resetEnhancement">
@@ -551,9 +641,6 @@ function confirm() {
                     应用建议（替换增强参数）
                   </el-button>
                 </div>
-                <el-checkbox v-if="enhancementActive(settings.enhancement)" v-model="comparingOriginal" :disabled="preparing || !prepared">
-                  对照原图（仅预览）
-                </el-checkbox>
                 <el-select v-model="settings.enhancement.mode" aria-label="影像色彩模式" popper-class="print-studio-popper">
                   <el-option label="彩色" value="color" />
                   <el-option label="灰度" value="gray" />
@@ -601,7 +688,7 @@ function confirm() {
                 </p>
               </div>
             </el-collapse-item>
-            <el-collapse-item v-if="canExportPdf" title="电子文档输出" name="pdf-output">
+            <el-collapse-item v-if="canExportPdf" v-show="settingsTab === 'output'" title="电子文档输出" name="pdf-output">
               <div class="print-advanced-content">
                 <el-radio-group v-model="settings.pdfEncoding" aria-label="PDF 编码">
                   <el-radio-button value="lossless">
@@ -626,7 +713,18 @@ function confirm() {
     <template #footer>
       <div class="print-footer">
         <div class="print-output-summary">
-          <span class="print-output-filename" :title="`${filename}.pdf`">{{ filename }}.pdf</span>
+          <div v-if="filenameEditing" class="print-filename-edit">
+            <el-input v-model="filenameDraft" size="small" aria-label="输出文件名称" @keydown.enter.prevent="saveFilename" @keydown.esc.stop="cancelFilename" /><el-button size="small" @click="saveFilename">
+              确定名称
+            </el-button><el-button text size="small" @click="cancelFilename">
+              取消编辑
+            </el-button>
+          </div>
+          <div v-else class="print-filename-edit">
+            <span class="print-output-filename" :title="`${filename}.pdf`">{{ filename }}.pdf</span><el-button text size="small" :icon="Pencil" aria-label="修改输出文件名称" :disabled="printing" @click="editFilename" />
+          </div>
+          <span v-if="filenameError" role="alert">{{ filenameError }}</span>
+          <span v-if="preparing" role="status">正在增强 {{ processingProgress }} / {{ items.length }} 张 · 暂停输出</span>
           <span>共 {{ items.length }} 张影像 · {{ plan?.sheets.length || 0 }} 页</span>
         </div>
         <span v-if="failed" role="alert">部分影像加载失败</span>
@@ -637,7 +735,7 @@ function confirm() {
           <el-button v-if="canExportPdf" :disabled="!pdfReady" :title="items.length > 20 ? '直接 PDF 最多20张，请分批导出' : '300 DPI 排版 PDF'" @click="exportPdf">
             保存 PDF
           </el-button>
-          <el-button type="primary" :icon="Printer" :loading="printing" :disabled="!plan || !loaded || failed || comparingOriginal || comparisonOpen" @click="confirm">
+          <el-button type="primary" :icon="Printer" :loading="printing" :disabled="!plan || !loaded || failed || comparingOriginal || comparisonOpen || filenameEditing" @click="confirm">
             确认打印
           </el-button>
         </div>
@@ -666,6 +764,9 @@ function confirm() {
 
 .print-studio-list,
 .print-settings { gap: 6px; padding: 12px 16px; }
+.print-studio.list-hidden { grid-template-columns: minmax(0, 1fr) 324px; }
+.print-studio.settings-hidden { grid-template-columns: 200px minmax(0, 1fr); }
+.print-studio.list-hidden.settings-hidden { grid-template-columns: minmax(0, 1fr); }
 .print-preview { background: var(--surface-muted); border-inline: 1px solid var(--divider); }
 
 .print-section-heading {
@@ -699,14 +800,43 @@ function confirm() {
   overflow: hidden auto;
 }
 
-.print-preset-panel { display: flex; flex-direction: column; gap: 7px; }
+.print-preset-panel { position: relative; display: flex; flex: none; flex-wrap: wrap; gap: 6px; align-items: center; padding: 4px; }
+.print-preset-panel > :deep(.el-select) { flex: 1; min-width: 0; }
+.print-preset-actions { display: flex; gap: 4px; align-items: center; }
+
+.print-preset-panel > .print-note,
+.print-preset-panel > .print-preset-edit { flex-basis: 100%; }
+.print-modified { font-size: 11px; color: var(--text-secondary); white-space: nowrap; }
+.print-settings-tabs { display: flex; flex: none; padding: 0 4px; }
+.print-settings-tabs :deep(.el-radio-button) { flex: 1; }
+.print-settings-tabs :deep(.el-radio-button__inner) { width: 100%; }
+.print-settings-section { display: flex; flex-direction: column; gap: 7px; }
+.print-setting-label { font-size: 12px; }
+.print-visual-options { display: flex; }
+.print-visual-options :deep(.el-radio-button) { flex: 1; }
+.print-visual-options :deep(.el-radio-button__inner) { display: flex; flex-direction: column; gap: 4px; align-items: center; width: 100%; padding: 6px; }
+.print-visual-options svg { width: 40px; height: 28px; }
+.print-margin-presets { display: flex; gap: 4px; }
+.print-margin-presets > :deep(.el-button) { flex: 1; min-width: 0; padding: 4px; margin: 0; }
+.print-preview-tools { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.print-preview-tools :deep(.el-button) { margin: 0; }
+.print-drag { display: flex; flex: none; align-items: center; justify-content: center; width: 16px; padding: 0; color: var(--text-secondary); cursor: grab; background: transparent; border: 0; }
+.print-drag:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; border-radius: 3px; }
+.print-drag:disabled { cursor: default; opacity: 0.3; }
+.print-thumbnail-row.on-sheet:not(.active) { background: var(--surface-muted); }
+.print-thumbnail-row.drop-target { border-color: var(--color-primary); border-style: dashed; }
+.print-filename-edit { display: flex; gap: 4px; align-items: center; min-width: 0; }
+.print-filename-edit :deep(.el-button) { flex: none; margin: 0; }
+.print-filename-edit > :deep(.el-input) { flex: 1; min-width: 100px; }
+.print-zoom { display: flex; gap: 4px; align-items: center; font-size: 11px; }
+.print-zoom input { width: 64px; accent-color: var(--color-primary); }
+
 .print-presets { display: flex; gap: 6px; }
 .print-presets > :deep(.el-button) { flex: 1; }
 .print-preset-edit { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .print-preset-edit > :deep(.el-input) { flex: 1; min-width: 100px; }
 .print-preset-edit > :deep(.el-button) { margin: 0; }
 .print-presets > :deep(.el-button + .el-button) { margin-left: 0; }
-.print-settings-scroll { min-height: 0; overflow-y: auto; }
 .print-thumbnail-row { display: flex; flex: 0 0 auto; gap: 2px; align-items: center; min-width: 0; padding: 4px; border: 1px solid transparent; border-radius: var(--mrr-radius-md); }
 .print-thumbnail-row:hover { background: var(--surface-muted); }
 .print-thumbnail-row.active { background: var(--mrr-navigation-active); border-color: var(--color-primary); }
@@ -716,28 +846,30 @@ function confirm() {
 .print-thumbnail span { display: grid; gap: 3px; min-width: 0; }
 .print-thumbnail b { font-size: 13px; font-variant-numeric: tabular-nums; }
 .print-thumbnail small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.print-paper-viewport { display: grid; flex: 1; place-items: center; min-height: 0; overflow: auto; }
-.print-paper-shell { position: relative; flex: none; overflow: hidden; background: #fff; box-shadow: var(--mrr-shadow-md); }
+.print-paper-viewport { display: flex; flex: 1; min-height: 0; overflow: auto; }
+.print-paper-shell { position: relative; flex: none; margin: auto; overflow: hidden; background: #fff; box-shadow: var(--mrr-shadow-md); }
 .print-paper-frame { position: absolute; top: 0; left: 0; border: 0; transform-origin: top left; }
 .print-preview-status { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; align-items: center; justify-content: center; color: #475569; }
 .print-tone-curve { width: 100%; height: 90px; }
 .print-inspector-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-top: 10px; border-top: 1px solid var(--divider); }
 .print-inspector-group h4 { margin: 0 0 2px; font-size: 12px; font-weight: 600; color: var(--mrr-card-foreground); }
 .print-processing-status { position: static; padding: 12px; text-align: center; }
-.print-navigation { display: flex; gap: 12px; align-items: center; justify-content: center; padding: 10px; font-variant-numeric: tabular-nums; }
-.print-settings-scroll { display: flex; flex: 1; flex-direction: column; gap: 7px; padding: 4px; scroll-padding: 4px; }
+.print-navigation { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; padding: 10px; font-variant-numeric: tabular-nums; }
+.print-settings-scroll { display: flex; flex: 1; flex-direction: column; gap: 7px; min-height: 0; padding: 4px; overflow-y: auto; scroll-padding: 4px; }
 .print-settings h3 { padding-top: 10px; margin: 6px 0 1px; font-size: 13px; border-top: 1px solid var(--divider); }
 .print-settings h3:first-child { padding-top: 0; margin-top: 0; border: 0; }
 .print-field { display: flex; gap: 8px; align-items: center; justify-content: space-between; font-size: 12px; }
 
 .print-field > :deep(.el-select),
 .print-field > :deep(.el-input-number) { width: 124px; }
+.print-paper-size > :deep(.el-select) { flex: 1; width: auto; min-width: 0; }
+.print-paper-size > span { flex: none; }
 .print-settings-scroll > * { flex-shrink: 0; }
 
 /* Element Plus can replace the shared outer shadow with its inset-only
  * select focus style when component styles are loaded later. */
-.print-settings-scroll :deep(.el-select__wrapper.is-focused),
-.print-settings-scroll :deep(.el-select__wrapper:focus-within) {
+.print-settings :deep(.el-select__wrapper.is-focused),
+.print-settings :deep(.el-select__wrapper:focus-within) {
   box-shadow: 0 0 0 1px var(--mrr-ring) inset, var(--mrr-focus-ring);
 }
 
@@ -750,6 +882,9 @@ function confirm() {
 }
 .print-advanced-settings :deep(.el-collapse-item__header) { height: 38px; padding-inline: 4px; font-size: 13px; font-weight: 500; }
 .print-advanced-settings :deep(.el-collapse-item__content) { padding: 4px 4px 12px; }
+
+.print-advanced-settings :deep(.el-collapse-item__wrap),
+.print-advanced-settings :deep(.el-collapse-item__header) { background: transparent; }
 .print-advanced-content { display: flex; flex-direction: column; gap: 8px; }
 .print-margin-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .print-margin-grid label { display: flex; gap: 6px; align-items: center; font-size: 12px; }
@@ -762,12 +897,35 @@ function confirm() {
 .print-output-summary { display: flex; flex-direction: column; gap: 3px; min-width: 0; text-align: start; }
 .print-output-filename { overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 550; color: var(--mrr-card-foreground); white-space: nowrap; }
 .print-footer-actions { flex: none; }
-.print-page-counter { min-width: 62px; text-align: center; }
+.print-page-counter { display: flex; gap: 4px; align-items: center; white-space: nowrap; }
+.print-page-counter :deep(.el-input-number) { width: 48px; }
+.print-page-counter :deep(.el-input__wrapper) { padding: 0 4px; }
 
 @media (max-width: 850px) {
   .print-studio { grid-template-rows: minmax(200px, 1fr) minmax(180px, 36%); grid-template-columns: 160px minmax(0, 1fr); overflow: hidden; }
+  .print-studio.list-hidden { grid-template-columns: minmax(0, 1fr); }
+  .print-studio.settings-hidden { grid-template-rows: minmax(0, 1fr); grid-template-columns: 160px minmax(0, 1fr); }
+  .print-studio.list-hidden.settings-hidden { grid-template-columns: minmax(0, 1fr); }
   .print-settings { grid-column: 1 / -1; border-top: 1px solid var(--divider); }
   .print-preview { border-inline-end: 0; }
+}
+
+@media (max-width: 520px) {
+  .print-studio,
+  .print-studio.settings-hidden { grid-template-columns: minmax(0, 1fr); }
+  .print-studio:not(.list-hidden) { grid-template-rows: 112px minmax(100px, 1fr) minmax(180px, 38%); }
+  .print-studio:not(.list-hidden).settings-hidden { grid-template-rows: 122px minmax(0, 1fr); }
+  .print-studio.list-hidden.settings-hidden { grid-template-rows: minmax(0, 1fr); }
+  .print-studio-list { padding: 4px 8px; }
+  .print-thumbnail-list { flex-direction: row; overflow: auto hidden; }
+  .print-thumbnail-row { width: 136px; }
+  .print-thumbnail img { width: 32px; height: 44px; }
+  .print-settings { padding: 8px; }
+  .print-preview { min-width: 0; }
+  .print-footer { flex-wrap: wrap; }
+  .print-output-summary { flex-basis: 100%; }
+  .print-footer-actions { justify-content: flex-end; width: 100%; }
+  .print-filename-edit { flex-wrap: wrap; }
 }
 </style>
 

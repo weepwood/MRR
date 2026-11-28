@@ -74,6 +74,46 @@ describe('print scan enhancement', () => {
     expect(colored.slice(4, 8)).toEqual(mark)
     expect(() => validateEnhancement({ ...defaultEnhancement(), localContrast: 101 })).toThrow()
   })
+  it('normalizes uneven paper conservatively while retaining faint strokes and colored marks', () => {
+    const width = 256; const height = 64
+    const data = pixels(Array.from({ length: width * height }, (_, i) => {
+      const x = i % width; const y = Math.floor(i / width)
+      return 175 + Math.round(x * 60 / (width - 1)) - (y === 32 ? 20 : 0)
+    }))
+    const source = data.slice()
+    enhancePixels(data, width, height, { ...defaultEnhancement(), backgroundNormalize: 100 })
+    const at = (x: number, y: number) => (y * width + x) * 4
+    expect(data[at(32, 20)]).toBeGreaterThan(source[at(32, 20)])
+    expect(data[at(224, 20)] - data[at(32, 20)]).toBeLessThan(20)
+    expect(data[at(32, 20)] - data[at(32, 32)]).toBeGreaterThanOrEqual(19)
+    expect(data[at(224, 20)] - data[at(224, 32)]).toBeGreaterThanOrEqual(19)
+    const black = pixels([0, 0, 0])
+    enhancePixels(black, 3, 1, { ...defaultEnhancement(), backgroundNormalize: 100 })
+    expect(black).toEqual(pixels([0, 0, 0]))
+    const colored = Uint8ClampedArray.from([170, 170, 170, 255, 180, 50, 60, 255, 170, 170, 170, 255])
+    const mark = colored.slice(4, 8)
+    enhancePixels(colored, 3, 1, { ...defaultEnhancement(), backgroundNormalize: 100 })
+    expect(colored.slice(4, 8)).toEqual(mark)
+    expect(() => validateEnhancement({ ...defaultEnhancement(), backgroundNormalize: 101 })).toThrow()
+  })
+  it('keeps background normalization bounded on odd dimensions and dark or saturated pixels', () => {
+    const width = 259; const height = 131
+    const source = pixels(Array.from({ length: width * height }, (_, i) => 160 + Math.floor(i % width / 4)))
+    source.set([0, 0, 0, 123], 0)
+    source.set([240, 245, 250, 170], 4)
+    source.set([180, 30, 45, 90], 8)
+    const output = source.slice()
+    enhancePixels(output, width, height, { ...defaultEnhancement(), backgroundNormalize: 100 })
+    expect(output.slice(0, 4)).toEqual(source.slice(0, 4))
+    expect(output.slice(8, 12)).toEqual(source.slice(8, 12))
+    expect(output[7]).toBe(170)
+    expect(output[6] - output[4]).toBe(10)
+    for (let i = 0; i < output.length; i += 4) {
+      expect(output[i] - source[i]).toBeGreaterThanOrEqual(0)
+      expect(output[i] - source[i]).toBeLessThanOrEqual(70)
+      expect(output[i + 3]).toBe(source[i + 3])
+    }
+  })
   it('supports decorated PDF within the existing client count limit', () => {
     const images = [{ bah: 'synthetic', imageUrl: '/image.jpg' }]
     expect(supportsDirectPdf(createPrintPlan(images, defaultPrintSettings()))).toBe(true)

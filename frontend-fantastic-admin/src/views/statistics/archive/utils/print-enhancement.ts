@@ -12,13 +12,14 @@ export interface PrintEnhancement {
   preserveColor: boolean
   illumination: number
   denoise: number
+  backgroundNormalize: number
   localContrast: number
   localRadius: number
   sauvolaK: number
 }
 
 export function defaultEnhancement(): PrintEnhancement {
-  return { mode: 'color', brightness: 0, contrast: 0, gamma: 1, textDarken: 0, cleanBackground: 0, sharpness: 0, threshold: 170, blackPoint: 0, whitePoint: 255, preserveColor: true, illumination: 0, denoise: 0, localContrast: 0, localRadius: 15, sauvolaK: 0.2 }
+  return { mode: 'color', brightness: 0, contrast: 0, gamma: 1, textDarken: 0, cleanBackground: 0, sharpness: 0, threshold: 170, blackPoint: 0, whitePoint: 255, preserveColor: true, illumination: 0, denoise: 0, backgroundNormalize: 0, localContrast: 0, localRadius: 15, sauvolaK: 0.2 }
 }
 
 export function validateEnhancement(s: PrintEnhancement) {
@@ -35,6 +36,7 @@ export function validateEnhancement(s: PrintEnhancement) {
     ['whitePoint', 1, 255],
     ['illumination', 0, 100],
     ['denoise', 0, 100],
+    ['backgroundNormalize', 0, 100],
     ['localContrast', 0, 100],
     ['localRadius', 3, 127],
     ['sauvolaK', 0.05, 0.5],
@@ -45,7 +47,7 @@ export function validateEnhancement(s: PrintEnhancement) {
 }
 
 export function enhancementActive(s: PrintEnhancement) {
-  return s.mode !== 'color' || !!(s.brightness || s.contrast || s.textDarken || s.cleanBackground || s.sharpness || s.gamma !== 1 || s.blackPoint !== 0 || s.whitePoint !== 255 || s.illumination || s.denoise || s.localContrast)
+  return s.mode !== 'color' || !!(s.brightness || s.contrast || s.textDarken || s.cleanBackground || s.sharpness || s.gamma !== 1 || s.blackPoint !== 0 || s.whitePoint !== 255 || s.illumination || s.denoise || s.backgroundNormalize || s.localContrast)
 }
 
 const clamp = (x: number) => Math.max(0, Math.min(255, x))
@@ -117,6 +119,57 @@ function sharpenedValue(gray: Uint8Array, width: number, height: number, i: numb
   return clamp(center + (center - nearby) * strength / 100)
 }
 
+/**
+ * Estimate bright paper per tile, then interpolate the bounded correction.
+ * A percentile is less sensitive to sparse dark strokes than a mean.
+ * This is not a segmentation or a guarantee that every tile contains paper.
+ */
+function normalizeBackground(data: Uint8ClampedArray, gray: Uint8Array, width: number, height: number, protectedPixels: Uint8Array | null, strength: number) {
+  const cols = Math.ceil(width / 128)
+  const rows = Math.ceil(height / 128)
+  const lifts = new Float32Array(cols * rows)
+  const histogram = new Uint32Array(256)
+  for (let ty = 0; ty < rows; ty++) {
+    for (let tx = 0; tx < cols; tx++) {
+      histogram.fill(0)
+      let count = 0
+      for (let y = Math.floor(ty * height / rows); y < Math.floor((ty + 1) * height / rows); y++) {
+        for (let x = Math.floor(tx * width / cols); x < Math.floor((tx + 1) * width / cols); x++) {
+          const i = y * width + x
+          if (!protectedPixels?.[i]) { histogram[gray[i]]++; count++ }
+        }
+      }
+      if (!count) { continue }
+      let cumulative = 0
+      let paper = 0
+      for (; paper < 255; paper++) {
+        cumulative += histogram[paper]
+        if (cumulative >= count * 0.8) { break }
+      }
+      // Do not interpret very dark regions as paper. Taper near the cutoff.
+      lifts[ty * cols + tx] = Math.min(70, Math.max(0, 245 - paper)) * Math.max(0, Math.min(1, (paper - 100) / 40))
+    }
+  }
+  for (let y = 0; y < height; y++) {
+    const gy = Math.max(0, Math.min(rows - 1, (y + 0.5) * rows / height - 0.5))
+    const y0 = Math.floor(gy); const y1 = Math.min(rows - 1, y0 + 1); const fy = gy - y0
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x
+      if (protectedPixels?.[i]) { continue }
+      const gx = Math.max(0, Math.min(cols - 1, (x + 0.5) * cols / width - 0.5))
+      const x0 = Math.floor(gx); const x1 = Math.min(cols - 1, x0 + 1); const fx = gx - x0
+      const top = lifts[y0 * cols + x0] * (1 - fx) + lifts[y0 * cols + x1] * fx
+      const bottom = lifts[y1 * cols + x0] * (1 - fx) + lifts[y1 * cols + x1] * fx
+      const delta = (top * (1 - fy) + bottom * fy) * strength / 100 * Math.min(1, gray[i] / 80)
+      const p = i * 4
+      // A shared channel offset, limited by headroom, avoids channel clipping.
+      const lift = Math.min(delta, 255 - Math.max(data[p], data[p + 1], data[p + 2]))
+      for (let c = 0; c < 3; c++) { data[p + c] += lift }
+      gray[i] = luminance(data[p], data[p + 1], data[p + 2])
+    }
+  }
+}
+
 /** Non-destructive output only. Operates on one bounded image, never on source bytes. */
 export function enhancePixels(data: Uint8ClampedArray, width: number, height: number, s: PrintEnhancement) {
   validateEnhancement(s)
@@ -144,6 +197,7 @@ export function enhancePixels(data: Uint8ClampedArray, width: number, height: nu
     }
     gray[i] = luminance(data[p], data[p + 1], data[p + 2])
   }
+  if (s.backgroundNormalize) { normalizeBackground(data, gray, width, height, protectedPixels, s.backgroundNormalize) }
   if (s.illumination) {
     const background = localMean(gray, width, height, Math.max(31, s.localRadius))
     for (let i = 0; i < count; i++) {

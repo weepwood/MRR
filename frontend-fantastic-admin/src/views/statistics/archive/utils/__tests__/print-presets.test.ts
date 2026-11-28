@@ -38,19 +38,19 @@ describe('named print layouts', () => {
   })
   it('preserves only known enhancement fields in independent named presets', () => {
     const settings = defaultPrintSettings()
-    settings.enhancement = { ...settings.enhancement, mode: 'otsu', textDarken: 55, localContrast: 35 }
+    settings.enhancement = { ...settings.enhancement, mode: 'otsu', textDarken: 55, localContrast: 35, backgroundNormalize: 60 }
     Object.assign(settings.enhancement, { unexpected: 'private-test' })
     const layout = capturePrintLayout(settings)
     writePrintPresets(localStorage, [{ name: '扫描增强', layout }])
     settings.enhancement.textDarken = 0
-    expect(readPrintPresets(localStorage)[0].layout.enhancement).toMatchObject({ textDarken: 55, mode: 'otsu', localContrast: 35 })
+    expect(readPrintPresets(localStorage)[0].layout.enhancement).toMatchObject({ textDarken: 55, mode: 'otsu', localContrast: 35, backgroundNormalize: 60 })
     expect(localStorage.getItem(PRINT_PRESETS_KEY)).not.toContain('private-test')
   })
   it('migrates first-generation enhancement parameters without losing values', () => {
     const layout = capturePrintLayout(defaultPrintSettings())
-    const { blackPoint, whitePoint, preserveColor, illumination, denoise, localRadius, sauvolaK, localContrast, ...legacy } = layout.enhancement
+    const { blackPoint, whitePoint, preserveColor, illumination, denoise, localRadius, sauvolaK, localContrast, backgroundNormalize, ...legacy } = layout.enhancement
     localStorage.setItem(PRINT_PRESETS_KEY, JSON.stringify([{ name: '旧增强', layout: { ...layout, enhancement: { ...legacy, textDarken: 55 } } }]))
     const restored = readPrintPresets(localStorage)[0].layout.enhancement
-    expect(restored).toMatchObject({ blackPoint, whitePoint, preserveColor, illumination, denoise, localRadius, sauvolaK, localContrast, textDarken: 55 })
+    expect(restored).toMatchObject({ blackPoint, whitePoint, preserveColor, illumination, denoise, localRadius, sauvolaK, localContrast, backgroundNormalize, textDarken: 55 })
   })
 })

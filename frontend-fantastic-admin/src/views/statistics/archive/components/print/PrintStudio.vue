@@ -499,6 +499,10 @@ function confirm() {
                 <el-checkbox v-model="settings.enhancement.preserveColor" :disabled="settings.enhancement.mode !== 'color'">
                   保护明显彩色印章与笔迹
                 </el-checkbox>
+                <label class="print-field"><span>纸面背景归一化</span><el-input-number v-model="settings.enhancement.backgroundNormalize" :min="0" :max="100" :step="5" :controls="false" aria-label="纸面背景归一化" /></label>
+                <p v-if="settings.enhancement.backgroundNormalize" class="print-note">
+                  估计纸面亮度并平滑提亮，保留灰阶。深色区域及照片不一定适用；与光照校正叠加可能过亮。
+                </p>
                 <label class="print-field"><span>光照校正</span><el-input-number v-model="settings.enhancement.illumination" :min="0" :max="100" :step="5" :controls="false" aria-label="光照校正" /></label>
                 <label class="print-field"><span>中值降噪</span><el-input-number v-model="settings.enhancement.denoise" :min="0" :max="100" :step="5" :controls="false" aria-label="中值降噪" /></label>
                 <label class="print-field"><span>局部文字对比度</span><el-input-number v-model="settings.enhancement.localContrast" :min="0" :max="100" :step="5" :controls="false" aria-label="局部文字对比度" /></label>

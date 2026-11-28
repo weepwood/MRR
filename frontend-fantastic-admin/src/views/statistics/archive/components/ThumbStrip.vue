@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { GalleryImage, ViewMode } from '../types'
 import { useVirtualList } from '@vueuse/core'
-import { isMotionEnabled } from '@/utils/motion-preference'
 import { useThumbLayout } from '../composables/useThumbLayout'
 import { getTypeLabel } from '../constants'
+import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
 import { isFocusSelectSuppressed } from '../utils/viewer-close-focus-guard'
 import ArchiveEmptyIllustration from './ArchiveEmptyIllustration.vue'
 
@@ -16,7 +16,9 @@ const props = withDefaults(defineProps<{
   thumbnailSize?: number
   preloadCount?: number
   emptyKind?: 'loading' | 'filtered' | 'empty' | 'error' | 'idle'
+  showTypeCode?: boolean
 }>(), {
+  showTypeCode: false,
   thumbnailSize: 200,
   preloadCount: 20,
 })
@@ -24,6 +26,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   select: [index: number]
   toggle: [img: GalleryImage]
+  cardClick: [index: number, event: MouseEvent]
 }>()
 
 const thumbsContainer = ref<HTMLElement | null>(null)
@@ -50,17 +53,6 @@ const displayed = computed(() => isVirtual.value
   ? virtual.list.value
   : props.images.slice(0, visibleCount.value).map((data, index) => ({ data, index })))
 const virtualStyle = computed(() => isVirtual.value ? virtual.wrapperProps.value.style : undefined)
-const jumpNumber = ref<number | undefined>(props.selectedIndex + 1)
-const jumpValid = computed(() => Number.isInteger(jumpNumber.value) && jumpNumber.value! >= 1 && jumpNumber.value! <= props.images.length)
-watch(() => props.selectedIndex, (index) => { jumpNumber.value = index + 1 })
-watch(() => props.images.length, () => { jumpNumber.value = props.selectedIndex + 1 })
-
-function jumpToImage() {
-  if (jumpValid.value) {
-    selectItem(jumpNumber.value! - 1)
-  }
-}
-
 watch([thumbsContainer, isVirtual], ([container, enabled]) => {
   virtual.containerProps.ref.value = enabled ? container : null
   if (container) {
@@ -71,7 +63,7 @@ watch([thumbsContainer, isVirtual], ([container, enabled]) => {
       virtual.containerProps.onScroll()
     }
     if (props.images.length) {
-      scrollToIndex(props.selectedIndex, false)
+      scrollToIndex(props.selectedIndex)
     }
   })
 }, { flush: 'post' })
@@ -83,6 +75,21 @@ watch(() => props.images, (images) => {
 
 function selectItem(index: number) {
   emit('select', index)
+}
+
+function onCardClick(index: number, event: MouseEvent) {
+  emit('cardClick', index, event)
+  restoreReaderFocusAfterPointer(event)
+}
+
+// macOS Ctrl+left click arrives as contextmenu, with no click event.
+function onCardContextMenu(index: number, event: MouseEvent) {
+  if (!event.ctrlKey || event.button !== 0 || (event.target instanceof Element && event.target.closest('.thumb-check, .archive-wall-check'))) {
+    return
+  }
+  event.preventDefault()
+  emit('cardClick', index, event)
+  restoreReaderFocusAfterPointer(event, true)
 }
 
 function onCardFocus(index: number) {
@@ -99,9 +106,15 @@ function onCardFocus(index: number) {
 function toggleItem(img: GalleryImage, event: Event) {
   event.stopPropagation()
   emit('toggle', img)
+  if (event instanceof MouseEvent) { restoreReaderFocusAfterPointer(event) }
 }
 
-function onMetaClick(img: GalleryImage, event: MouseEvent) {
+function onMetaClick(img: GalleryImage, index: number, event: MouseEvent) {
+  if (event.ctrlKey || event.metaKey || event.shiftKey) {
+    event.stopPropagation()
+    onCardClick(index, event)
+    return
+  }
   // 缩略图模式下悬浮条整块可点：点页码/类型文字等同点勾选框；
   // 列表模式 meta 是行内文字，不拦截，保持「点整行 = 选中预览」的原行为。
   if (viewMode.value === 'thumb') {
@@ -142,9 +155,22 @@ function onToggleKeydown(img: GalleryImage, event: KeyboardEvent) {
   }
 }
 
-function scrollToIndex(index: number, smooth = true) {
+function scrollToIndex(index: number) {
   if (index < 0 || index >= props.images.length) {
     return
+  }
+  const focusedCard = document.activeElement instanceof HTMLElement
+    && thumbsContainer.value?.contains(document.activeElement)
+    && document.activeElement.matches('.thumb-item')
+    ? document.activeElement
+    : null
+  const alignKeyboardFocus = () => {
+    const target = thumbRefs.value[index]
+    if (focusedCard && target && props.selectedIndex === index
+      && (document.activeElement === focusedCard || (!focusedCard.isConnected && document.activeElement === document.body))
+      && document.activeElement !== target) {
+      target.focus({ preventScroll: true })
+    }
   }
   if (isVirtual.value) {
     const container = thumbsContainer.value
@@ -153,15 +179,12 @@ function scrollToIndex(index: number, smooth = true) {
     }
     const top = index * VIRTUAL_ROW_HEIGHT
     if (top < container.scrollTop || top + VIRTUAL_ROW_HEIGHT > container.scrollTop + container.clientHeight) {
-      const hadRowFocus = !!(document.activeElement instanceof HTMLElement && container.contains(document.activeElement) && document.activeElement.closest('.thumb-item'))
-      const centeredIndex = Math.max(0, index - Math.floor(container.clientHeight / VIRTUAL_ROW_HEIGHT / 2))
-      virtual.scrollTo(centeredIndex)
-      nextTick(() => {
-        if (hadRowFocus && document.activeElement === document.body && props.selectedIndex === index) {
-          thumbRefs.value[index]?.focus({ preventScroll: true })
-        }
-      })
+      const firstVisible = top < container.scrollTop
+        ? index
+        : Math.max(0, index - Math.max(0, Math.floor(container.clientHeight / VIRTUAL_ROW_HEIGHT) - 1))
+      virtual.scrollTo(firstVisible)
     }
+    nextTick(alignKeyboardFocus)
     return
   }
   if (index >= visibleCount.value) {
@@ -170,17 +193,21 @@ function scrollToIndex(index: number, smooth = true) {
   nextTick(() => {
     const container = thumbsContainer.value
     const target = thumbRefs.value[index]
-    if (!container || !target) {
+    if (!container || !target || props.selectedIndex !== index) {
       return
     }
-    const top = container.scrollTop + target.getBoundingClientRect().top - container.getBoundingClientRect().top - container.clientTop - (container.clientHeight - target.clientHeight) / 2
-    const scrollTop = Math.max(0, top)
-    if (smooth && isMotionEnabled() && 'scrollBehavior' in document.documentElement.style) {
-      container.scrollTo({ top: scrollTop, behavior: 'smooth' })
+    alignKeyboardFocus()
+    const targetRect = target.getBoundingClientRect()
+    const viewportTop = container.getBoundingClientRect().top + container.clientTop
+    if (targetRect.top >= viewportTop && targetRect.bottom <= viewportTop + container.clientHeight) {
+      return
     }
-    else {
-      container.scrollTop = scrollTop
-    }
+    // Only move enough to reveal the target. No animated travel or re-centering.
+    const viewportBottom = viewportTop + container.clientHeight
+    const delta = targetRect.top < viewportTop
+      ? targetRect.top - viewportTop
+      : targetRect.bottom - viewportBottom
+    container.scrollTop = Math.max(0, container.scrollTop + delta)
   })
 }
 
@@ -189,15 +216,6 @@ defineExpose({ resetVisible, scrollToIndex })
 
 <template>
   <section class="thumb-panel" :class="viewMode">
-    <div v-if="props.images.length" class="thumb-navigation">
-      <span class="thumb-position" aria-live="polite">{{ props.selectedIndex + 1 }} / {{ props.images.length }} 张</span>
-      <form class="thumb-jump" @submit.prevent="jumpToImage">
-        <el-input-number v-model="jumpNumber" :controls="false" :precision="0" :min="1" :max="props.images.length" aria-label="前往影像序号" size="small" />
-        <el-button native-type="submit" size="small" :disabled="!jumpValid">
-          前往
-        </el-button>
-      </form>
-    </div>
     <div ref="thumbsContainer" class="thumb-strip" :class="[viewMode, { 'is-virtual': isVirtual, 'is-empty': !props.images.length }]" @scroll.passive="isVirtual && virtual.containerProps.onScroll()">
       <div class="thumb-items" :class="{ 'thumb-items--virtual': isVirtual }" :style="virtualStyle">
         <div
@@ -209,33 +227,37 @@ defineExpose({ resetVisible, scrollToIndex })
           :style="viewMode === 'thumb' ? { width: `${thumbItemWidth}px` } : {}"
           role="button"
           :aria-current="index === props.selectedIndex ? 'true' : undefined"
-          :aria-label="`第 ${index + 1} 张影像，${getTypeLabel(img.btype)}`"
+          :aria-label="`第 ${index + 1} 张影像，${getTypeLabel(img.btype, props.showTypeCode)}`"
           tabindex="0"
           @focus="onCardFocus(index)"
-          @click="selectItem(index)"
-          @dblclick="toggleItem(img, $event)"
+          @click="onCardClick(index, $event)"
+          @contextmenu="onCardContextMenu(index, $event)"
+          @dblclick="!$event.ctrlKey && !$event.metaKey && !$event.shiftKey && toggleItem(img, $event)"
         >
-          <div
-            v-if="viewMode === 'thumb' && isImageFailed(img, index)"
-            class="thumb-image-placeholder"
-            role="img"
-            :aria-label="`第 ${index + 1} 张影像加载失败`"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9.88l-3.03-3.03a1 1 0 0 0-1.41 0l-1.2 1.2-3.34-3.34a1 1 0 0 0-1.41 0L4 15.82V5.5Zm0 13.14 6.32-6.32 3.34 3.34a1 1 0 0 0 1.41 0l1.2-1.2L20 18.2v.3a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v.14ZM15.5 9A1.5 1.5 0 1 0 15.5 6a1.5 1.5 0 0 0 0 3Z" fill="currentColor" />
-            </svg>
-            <span>加载失败</span>
+          <div v-if="viewMode === 'thumb'" class="thumb-media">
+            <div
+              v-if="isImageFailed(img, index)"
+              class="thumb-image-placeholder"
+              role="img"
+              :aria-label="`第 ${index + 1} 张影像加载失败`"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9.88l-3.03-3.03a1 1 0 0 0-1.41 0l-1.2 1.2-3.34-3.34a1 1 0 0 0-1.41 0L4 15.82V5.5Zm0 13.14 6.32-6.32 3.34 3.34a1 1 0 0 0 1.41 0l1.2-1.2L20 18.2v.3a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v.14ZM15.5 9A1.5 1.5 0 1 0 15.5 6a1.5 1.5 0 0 0 0 3Z" fill="currentColor" />
+              </svg>
+              <span>加载失败</span>
+            </div>
+            <img
+              v-else
+              :key="img.imageUrl"
+              :src="img.imageUrl"
+              :alt="`第 ${index + 1} 张影像缩略图`"
+              draggable="false"
+              loading="lazy"
+              @load="onImgLoad"
+              @error="onImageError(img, index)"
+            >
           </div>
-          <img
-            v-else-if="viewMode === 'thumb'"
-            :key="img.imageUrl"
-            :src="img.imageUrl"
-            :alt="`第 ${index + 1} 张影像缩略图`"
-            loading="lazy"
-            @load="onImgLoad"
-            @error="onImageError(img, index)"
-          >
-          <div class="thumb-meta" @click="onMetaClick(img, $event)">
+          <div class="thumb-meta" @click="onMetaClick(img, index, $event)">
             <!-- 勾选框放在页码前面：影像左上角不再压一块角标，meta 行就是「勾选 + 页码 + 类型」 -->
             <span
               class="thumb-check"
@@ -250,7 +272,7 @@ defineExpose({ resetVisible, scrollToIndex })
               <svg v-if="props.isSelected(img)" viewBox="0 0 16 16" width="10" height="10"><path d="M13.485 4.485a1 1 0 0 1 0 1.415l-6.5 6.5a1 1 0 0 1-1.414 0l-3-3a1 1 0 1 1 1.414-1.414L6.278 10.586l5.793-5.793a1 1 0 0 1 1.414 0z" fill="currentColor" /></svg>
             </span>
             <span class="thumb-page">P{{ img.pages ?? '-' }}</span>
-            <small>{{ getTypeLabel(img.btype) }}</small>
+            <small>{{ getTypeLabel(img.btype, props.showTypeCode) }}</small>
           </div>
         </div>
       </div>
@@ -272,33 +294,6 @@ defineExpose({ resetVisible, scrollToIndex })
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-}
-
-.thumb-navigation {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  gap: var(--mrr-space-1);
-  align-items: center;
-  justify-content: space-between;
-  min-width: 0;
-  padding: 0 0 var(--mrr-space-2);
-}
-
-.thumb-position {
-  font-size: var(--mrr-font-size-xs);
-  font-variant-numeric: tabular-nums;
-  color: var(--mrr-muted-foreground);
-}
-
-.thumb-jump {
-  display: flex;
-  gap: var(--mrr-space-1);
-  align-items: center;
-}
-
-.thumb-jump :deep(.el-input-number) {
-  width: 64px;
 }
 
 .thumb-items {
@@ -332,9 +327,8 @@ defineExpose({ resetVisible, scrollToIndex })
   padding: 8px;
   overflow-y: auto;
   scrollbar-gutter: stable;
+  scroll-behavior: auto;
   background: var(--surface-muted);
-  border: 1px solid var(--divider);
-  border-radius: var(--mrr-radius-card);
 }
 
 .thumb-strip.list {
@@ -364,12 +358,35 @@ defineExpose({ resetVisible, scrollToIndex })
   background: var(--surface);
   border: 1px solid var(--divider);
   border-radius: var(--mrr-radius-md);
-  transition: border-color var(--mrr-motion-feedback) var(--mrr-ease-out), box-shadow var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
+/* A single fixed-size indicator, shared by preview and keyboard focus. */
+.thumb-item::before {
+  position: absolute;
+  inset: -1px;
+  z-index: 1;
+  pointer-events: none;
+  content: "";
+  border: 2px solid var(--color-primary);
+  border-radius: inherit;
+  opacity: 0;
+  transition: none;
+}
+
+.thumb-item.active::before,
+.thumb-item:focus-visible::before {
+  opacity: 1;
+}
+
+/* The shared indicator communicates focus on the card. */
 .thumb-item:focus-visible {
-  outline: 2px solid var(--mrr-ring);
-  outline-offset: 1px;
+  outline: none;
+}
+
+@media (forced-colors: active) {
+  .thumb-item::before {
+    border-color: Highlight;
+  }
 }
 
 .thumb-check:focus-visible {
@@ -383,17 +400,37 @@ defineExpose({ resetVisible, scrollToIndex })
 
 /*
  * 两种「选中」用形态区分：
- * - checked（勾选待复制）→ 面：淡蓝底填充，外圈不加强调描边
- * - active（正在预览）→ 线：底色不变，主题色实线双圈描边
+ * - checked（勾选待复制）→ 面：淡蓝底填充 + 右上角圆点
+ * - active（正在预览）→ 线：底色不变，主题色单层描边，立即切换
  * 两者各设不同属性互不覆盖，叠加态自动 = 填充 + 实线圈。
  */
 .thumb-item.checked {
   background: var(--mrr-navigation-active);
 }
 
-.thumb-item.active {
-  border-color: var(--color-primary);
-  box-shadow: inset 0 0 0 1px var(--color-primary);
+/* A persistent selection dot, independent of the hover metadata and
+ * the current-page outline. It never intercepts image interaction. */
+.thumb-strip.thumb .thumb-item.checked::after {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 3;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  pointer-events: none;
+  content: "";
+  background: var(--color-primary);
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+}
+
+@media (forced-colors: active) {
+  .thumb-strip.thumb .thumb-item.checked::after {
+    forced-color-adjust: none;
+    background: Highlight;
+    border-color: Canvas;
+  }
 }
 
 /*
@@ -437,61 +474,47 @@ defineExpose({ resetVisible, scrollToIndex })
   box-shadow: none;
 }
 
-.thumb-item img,
-.thumb-image-placeholder {
+/* Reserve the same document frame before and after image decoding.
+ * Percentage padding works in the Chrome 86 baseline without aspect-ratio. */
+.thumb-media {
+  position: relative;
   box-sizing: border-box;
   width: 100%;
+  height: 0;
+  padding-top: 141.4%;
+}
+
+.thumb-media img,
+.thumb-image-placeholder {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
   border-radius: var(--mrr-radius-sm);
 }
 
-.thumb-item img {
+.thumb-media img {
   display: block;
-  height: auto;
   object-fit: contain;
   background: var(--surface-alt);
 }
 
-/* 未加载完成时显示低频微光占位（关动效时为静态占位底色），加载后由图像内容覆盖。
- * 同时给未就绪缩略图保底高度：height:auto 的空 img 会塌陷成 0 高，卡片会随加载跳动。 */
-.thumb-item img:not(.is-loaded) {
-  min-height: 96px;
-  background-image: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 45%) 50%, transparent 70%);
-  background-size: 220% 100%;
-  animation: var(--mrr-motion-decor, thumb-shimmer var(--mrr-motion-loop-soft, 1.5s) linear infinite);
-}
-
-@supports (aspect-ratio: 3 / 4) {
-  .thumb-item img:not(.is-loaded) {
-    min-height: 0;
-    aspect-ratio: 3 / 4;
-  }
-}
-
-@keyframes thumb-shimmer {
-  from { background-position: 180% 0; }
-  to { background-position: -80% 0; }
-}
-
+/* Static loading surface: decoding or lazy loading must not introduce
+ * moving highlights while the reader navigates between pages. */
 .thumb-image-placeholder {
   display: flex;
   flex-direction: column;
   gap: var(--mrr-space-2);
   align-items: center;
   justify-content: center;
-  min-height: 200px;
-  aspect-ratio: 3 / 4;
   padding: var(--mrr-space-3);
   font-size: 11px;
   color: var(--mrr-muted-foreground);
   text-align: center;
   background: var(--surface-alt);
   border: 1px dashed var(--divider);
-}
-
-@supports (aspect-ratio: 3 / 4) {
-  .thumb-image-placeholder {
-    min-height: 0;
-  }
 }
 
 .thumb-image-placeholder svg {
@@ -519,6 +542,22 @@ defineExpose({ resetVisible, scrollToIndex })
   padding: 4px 8px;
   background: rgb(15 23 42 / 72%);
   border-radius: var(--mrr-radius-sm);
+}
+
+/* No moving overlay in the reading surface. Keyboard focus and touch
+ * remain usable even when the mouse is outside the thumbnail. */
+@media (hover: hover) {
+  .thumb-strip.thumb .thumb-meta {
+    pointer-events: none;
+    opacity: 0;
+  }
+
+  .thumb-strip.thumb .thumb-item:hover .thumb-meta,
+  .thumb-strip.thumb .thumb-item:focus-visible .thumb-meta,
+  .thumb-strip.thumb .thumb-meta:focus-within {
+    pointer-events: auto;
+    opacity: 1;
+  }
 }
 
 /* 缩略图模式下整块悬浮条可点（见 onMetaClick），悬停微亮给出可点暗示 */

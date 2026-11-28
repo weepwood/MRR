@@ -2,6 +2,7 @@
 
 当前状态以实际 Git SHA、工作树和 [统一任务池](../../ROADMAP.md) 为准。日常只更新任务池及关联验收证据，不在本文件累计逐轮日志。
 
+- [档案袋 Mock、影像阅读及打印本地冻结验收](mock-data-governance-20261129.md)
 - [截至 0c520e7d 的完整交接历史](ai-handoff-history-20261126.md)（原始内容不变）
 - [V1.2 历史设计与优先级](v1.2-agents-history.md)
 - [V1.2 候选验收](v1.2-candidate-closure.md) / [发布准备](v1.2-release-preparation.md)

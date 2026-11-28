@@ -1,40 +1,14 @@
 import type { Ref } from 'vue'
 import type { GalleryImage } from '../types'
+import type { PrintPlan } from '../utils/print-document'
 import { ElMessage } from 'element-plus'
 import { getCurrentScope, onScopeDispose, ref } from 'vue'
 import { ARCHIVE_PRINT_MAX_IMAGES } from '@/utils/archive-export-budget'
+import { buildPrintDocument, createPrintPlan, defaultPrintSettings, preparePrintImages } from '../utils/print-document'
 import { useArchivePdfExport } from './useArchivePdfExport'
 
 export function useArchivePrint(selectedImages?: Readonly<Ref<readonly GalleryImage[]>>) {
   const printing = ref(false)
-  function escapeAttribute(value: string): string {
-    return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
-  }
-
-  function buildPrintHtml(images: GalleryImage[]): string {
-    const imagesHtml = images.map((img) => {
-      const src = escapeAttribute(img.imageUrl || '')
-      return `
-        <div class="print-page">
-          <img src="${src}" alt="" />
-        </div>`
-    }).join('')
-
-    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>影像打印</title>
-      <style>
-        /* 显式钉住 A4 竖版：纸型不受打印机默认值影响，vh 才有确定基准。 */
-        @page { size: A4 portrait; margin: 0; }
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { margin: 0; }
-        /* 高度刻意比整页少 2px：A4 页高是 1122.5px 非整数值，恰好 100vh 会被
-           Chromium 分页舍入切出半像素尾巴，产生贴底裁切和整页空白。 */
-        .print-page { break-after: page; page-break-after: always; break-inside: avoid; page-break-inside: avoid; display: flex; align-items: center; justify-content: center; height: calc(100vh - 2px); overflow: hidden; }
-        .print-page:last-child { break-after: auto; page-break-after: auto; }
-        .print-page img { max-width: 100%; max-height: calc(100vh - 2px); object-fit: contain; }
-        .print-page img.rotate-landscape { width: calc(100vh - 2px); height: 100vw; max-width: none; max-height: none; transform: rotate(-90deg); }
-      </style></head><body>${imagesHtml}</body></html>`
-  }
-
   let disposed = false
   let stopWaiting: (() => void) | undefined
   let cleanupPrint: (() => void) | undefined
@@ -80,8 +54,8 @@ export function useArchivePrint(selectedImages?: Readonly<Ref<readonly GalleryIm
     })
   }
 
-  async function printSelected(images: GalleryImage[]): Promise<void> {
-    if (disposed || printing.value || cleanupPrint) { return }
+  async function printSelected(images: GalleryImage[], confirmedPlan?: PrintPlan, stillAllowed: () => boolean = () => true): Promise<void> {
+    if (disposed || printing.value || cleanupPrint || !stillAllowed()) { return }
     if (!images.length) {
       ElMessage.warning('请先选择要打印的影像')
       return
@@ -100,9 +74,11 @@ export function useArchivePrint(selectedImages?: Readonly<Ref<readonly GalleryIm
       iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;'
       let cleanupTimer: ReturnType<typeof setTimeout> | undefined
       let win: Window | null = null
+      let restoreTitle: (() => void) | undefined
       const cleanup = () => {
         clearTimeout(cleanupTimer)
         stopWaiting?.()
+        restoreTitle?.()
         win?.removeEventListener('afterprint', cleanup)
         iframe.remove()
         if (cleanupPrint === cleanup) { cleanupPrint = undefined }
@@ -113,23 +89,37 @@ export function useArchivePrint(selectedImages?: Readonly<Ref<readonly GalleryIm
       const doc = win?.document
       if (!win || !doc) { throw new Error('无法创建打印窗口') }
       doc.open()
-      doc.write(buildPrintHtml(images))
+      // Revalidate the exact confirmed snapshot; never read a mutable selection
+      // after waiting for images. Preserve the original direct-call defaults.
+      const plan = confirmedPlan
+        ? createPrintPlan(images, confirmedPlan.settings, confirmedPlan.securityMark, confirmedPlan.securityOpacity, confirmedPlan.filename)
+        : createPrintPlan(images, { ...defaultPrintSettings(), margins: { top: 0, bottom: 0, left: 0, right: 0 }, pageNumbers: false, borderEnabled: false })
+      doc.write(buildPrintDocument(plan))
       doc.close()
       await waitForImages(doc)
-      if (disposed) { cleanup(); return }
-      // 横图逆时针转 90° 铺满竖版 A4（阅读时顺时针转纸）；宽高相等或竖图保持原样。
-      for (const image of doc.images) {
-        if (image.naturalWidth > image.naturalHeight) { image.classList.add('rotate-landscape') }
-      }
+      if (disposed || !stillAllowed() || !iframe.isConnected) { cleanup(); return }
+      preparePrintImages(doc, plan)
       win.addEventListener('afterprint', cleanup, { once: true })
       win.focus()
-      win.print()
+      // Some native Save-as-PDF dialogs use the top-level title instead
+      // of the iframe title. Set it only at the native boundary and restore
+      // on every cleanup path, without overriding a later route title.
+      if (confirmedPlan) {
+        const previous = document.title
+        document.title = plan.filename
+        restoreTitle = () => {
+          if (document.title === plan.filename) { document.title = previous }
+          restoreTitle = undefined
+        }
+      }
+      try { win.print() }
+      finally { restoreTitle?.() }
       // 保留原有打印返回后的2秒兜底；afterprint/离页/异常会提前清理。
       if (iframe.isConnected) { cleanupTimer = setTimeout(cleanup, 2000) }
     }
-    catch {
+    catch (error) {
       cleanupPrint?.()
-      if (!disposed) { ElMessage.error('影像未完整加载或打印未完成，请重试或减少选页分批打印') }
+      if (!disposed && stillAllowed() && !(error instanceof DOMException && error.name === 'AbortError')) { ElMessage.error('影像未完整加载或打印未完成，请重试或减少选页分批打印') }
     }
     finally {
       printing.value = false
@@ -145,6 +135,7 @@ export function useArchivePrint(selectedImages?: Readonly<Ref<readonly GalleryIm
   return {
     printing,
     printSelected,
+    cancelPrint: () => cleanupPrint?.(),
     ...useArchivePdfExport(selectedImages),
   }
 }

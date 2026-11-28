@@ -22,7 +22,9 @@ const props = withDefaults(defineProps<{
   selectionEnabled?: boolean
   savingType?: boolean
   loading?: boolean
+  showTypeCode?: boolean
 }>(), {
+  showTypeCode: false,
   cardWidth: 240,
   density: 'comfortable',
   showMeta: true,
@@ -34,6 +36,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   select: [index: number]
   toggle: [image: GalleryImage]
+  cardClick: [index: number, event: MouseEvent]
   saveType: [image: GalleryImage, type: number]
 }>()
 
@@ -164,14 +167,28 @@ function toggleImage(image: GalleryImage | undefined, index: number) {
   emit('toggle', image)
 }
 
+function onCardClick(index: number, event: MouseEvent) {
+  ensureVisible(index)
+  emit('cardClick', index, event)
+}
+
+// macOS Ctrl+left click arrives as contextmenu, with no click event.
+function onCardContextMenu(index: number, event: MouseEvent) {
+  if (!event.ctrlKey || event.button !== 0 || (event.target instanceof Element && event.target.closest('.thumb-check, .archive-wall-check'))) {
+    return
+  }
+  event.preventDefault()
+  emit('cardClick', index, event)
+}
+
+// Metadata is part of the card. Only the explicit checkbox toggles
+// without modifiers; a plain click on the card merely moves the anchor.
 function onMetaClick(image: GalleryImage | undefined, index: number, event: MouseEvent) {
-  // 悬浮条整块可点（与缩略图条一致）：点页码/类型文字等同点勾选框；
-  // 未开启选择时条只是展示，放行点击不做拦截。
-  if (!props.selectionEnabled || !image) {
+  if (!image) {
     return
   }
   event.stopPropagation()
-  toggleImage(image, index)
+  onCardClick(index, event)
 }
 
 function updateColumnCount() {
@@ -278,6 +295,7 @@ onUnmounted(() => {
     ref="wallScroller"
     v-loading="props.loading"
     class="archive-wall"
+    tabindex="-1"
     :style="wallStyle"
     aria-label="影像全景平铺"
   >
@@ -294,12 +312,14 @@ onUnmounted(() => {
         role="button"
         :aria-current="index === props.selectedIndex ? 'true' : undefined"
         :aria-pressed="props.selectionEnabled ? props.isSelected(image) : undefined"
-        :aria-label="`第 ${index + 1} 张影像，${getTypeLabel(image.btype)}。按 Enter 选中，点击图片查看大图`"
+        :aria-label="`第 ${index + 1} 张影像，${getTypeLabel(image.btype, props.showTypeCode)}。Ctrl 或 Command 点选，Shift 范围选中，空格查看大图`"
         tabindex="0"
         @focus="onCardFocus(index)"
+        @click="onCardClick(index, $event)"
+        @contextmenu="onCardContextMenu(index, $event)"
         @keydown="onItemKeydown(index, $event)"
       >
-        <div class="archive-wall-image-stage" @click="openImageViewer(index)">
+        <div class="archive-wall-image-stage">
           <div
             v-if="isImageFailed(image, index)"
             class="archive-wall-placeholder"
@@ -316,6 +336,7 @@ onUnmounted(() => {
             :key="image.imageUrl"
             :src="image.imageUrl"
             :alt="`第 ${index + 1} 张影像`"
+            draggable="false"
             loading="lazy"
             decoding="async"
             @load="onImgLoad"
@@ -345,7 +366,7 @@ onUnmounted(() => {
           </button>
           <template v-if="props.showMeta">
             <strong>P{{ image.pages ?? index + 1 }}</strong>
-            <span>{{ getTypeLabel(image.btype) }}</span>
+            <span>{{ getTypeLabel(image.btype, props.showTypeCode) }}</span>
           </template>
         </footer>
       </article>
@@ -394,6 +415,7 @@ onUnmounted(() => {
       :is-selected="props.isSelected(viewerImage)"
       :show-selection-status="props.selectionEnabled"
       :saving-type="props.savingType"
+      :show-type-code="props.showTypeCode"
       @save-type="(image, type) => emit('saveType', image, type)"
       @navigate="navigateViewer"
       @toggle="toggleViewerImage"
@@ -426,6 +448,8 @@ onUnmounted(() => {
   box-sizing: border-box;
   min-width: 0;
   overflow: hidden;
+  cursor: pointer;
+  user-select: none;
   outline: none;
   background: var(--surface);
   border: 1px solid var(--divider);
@@ -439,22 +463,37 @@ onUnmounted(() => {
   transform: var(--mrr-motion-decor, translateY(-1px));
 }
 
-/* 勾选态用「面」：淡蓝底填充，外圈不加强调描边 */
+/* The selected surface and corner dot are separate from keyboard focus. */
 .archive-wall-card.checked {
   background: var(--mrr-navigation-active);
 }
 
-/* 预览选中态用「线」：底色不变，主题色实线双圈描边；叠加态自动 = 填充 + 实线圈。
- * 键盘焦点不再单独画圈：方向键/Tab 走 @focus → selectImage，预览跟随焦点，
- * active 圈就是唯一的焦点指示（base 的 outline:none 保持）。 */
-.archive-wall-card.active {
-  border-color: var(--color-primary);
+.archive-wall-card.checked::after {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 3;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  pointer-events: none;
+  content: "";
+  background: var(--color-primary);
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+}
 
-  /* 平铺卡大且多为白底文档，1+1px 细圈贴在影像边缘不显眼：
-     内圈加粗到 3px，外圈再罩一层 18% 主题色柔光，远看也能定位预览卡 */
-  box-shadow:
-    inset 0 0 0 2px var(--color-primary),
-    0 0 0 3px hsl(var(--primary) / 18%);
+@media (forced-colors: active) {
+  .archive-wall-card.checked::after {
+    forced-color-adjust: none;
+    background: Highlight;
+    border-color: Canvas;
+  }
+}
+
+.archive-wall-card:focus-visible {
+  outline: 2px solid var(--mrr-ring);
+  outline-offset: 2px;
 }
 
 /* 勾选框与缩略图条同一形态：行内 16px，常驻只有白描边，悬停才填充白色，勾选后主题色实底。 */
@@ -489,6 +528,7 @@ onUnmounted(() => {
 }
 
 .archive-wall-check.checked {
+  color: var(--mrr-primary-foreground);
   background: var(--color-primary);
   border-color: var(--color-primary);
   box-shadow: none;
@@ -506,7 +546,7 @@ onUnmounted(() => {
   min-height: 0;
   aspect-ratio: 3 / 4;
   overflow: hidden;
-  cursor: zoom-in;
+  cursor: pointer;
   background: var(--surface-alt);
 }
 
@@ -571,6 +611,20 @@ onUnmounted(() => {
   padding: 4px 8px;
   background: rgb(15 23 42 / 72%);
   border-radius: var(--mrr-radius-sm);
+}
+
+@media (hover: hover) {
+  .archive-wall-meta {
+    pointer-events: none;
+    opacity: 0;
+  }
+
+  .archive-wall-card:hover .archive-wall-meta,
+  .archive-wall-card:focus-visible .archive-wall-meta,
+  .archive-wall-meta:focus-within {
+    pointer-events: auto;
+    opacity: 1;
+  }
 }
 
 /* 开启选择时整条可点（见 onMetaClick），悬停微亮给出可点暗示 */

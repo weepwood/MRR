@@ -548,6 +548,7 @@ async function smokePagesDemo() {
     const wholeZip = await JSZip.loadAsync(await readFile(await wholeZipDownload.path()))
     assert.equal(Object.keys(wholeZip.files).length, 15)
     assert.match(await wholeZip.file('image-91001.svg').async('string'), /合成影像 · 非真实病案/)
+    await exportsPage.locator('.thumb-item').first().hover()
     await exportsPage.locator('.thumb-check').first().click()
     const [selectedZipDownload] = await Promise.all([
       exportsPage.waitForEvent('download', { timeout: 20000 }),

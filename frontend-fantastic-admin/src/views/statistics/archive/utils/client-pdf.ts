@@ -3,6 +3,7 @@ import { imageFetchInit } from './image-fetch'
 
 export interface ClientPdfImage {
   blob: Blob
+  encoding?: 'jpeg' | 'flate' | 'raw'
   width: number
   height: number
 }
@@ -25,7 +26,7 @@ function requireNotAborted(signal?: AbortSignal) {
   if (signal?.aborted) { throw new DOMException('PDF 导出已取消', 'AbortError') }
 }
 
-async function fetchImageBlob(imageUrl: string, signal?: AbortSignal): Promise<Blob> {
+export async function fetchImageBlob(imageUrl: string, signal?: AbortSignal): Promise<Blob> {
   requireNotAborted(signal)
   // Pages CSP forbids network access, including fetch(data:). The synthetic SVG
   // is already inline; decode its bounded payload without a network request.
@@ -49,7 +50,7 @@ async function fetchImageBlob(imageUrl: string, signal?: AbortSignal): Promise<B
   return blob
 }
 
-async function loadImageSource(blob: Blob): Promise<{
+export async function loadImageSource(blob: Blob): Promise<{
   source: CanvasImageSource
   width: number
   height: number
@@ -125,7 +126,7 @@ async function convertToJpeg(blob: Blob): Promise<ClientPdfImage> {
   }
 }
 
-export function buildPdfBlob(images: ClientPdfImage[]): Blob {
+export function buildPdfBlob(images: ClientPdfImage[], paper?: { width: number, height: number }): Blob {
   if (!images.length) {
     throw new Error('没有可写入 PDF 的影像')
   }
@@ -185,10 +186,11 @@ export function buildPdfBlob(images: ClientPdfImage[]): Blob {
     const pageObjectId = 3 + index * 3
     const imageObjectId = pageObjectId + 1
     const contentObjectId = pageObjectId + 2
-    const page = image.width > image.height ? A4_LANDSCAPE : A4_PORTRAIT
+    const page = paper || (image.width > image.height ? A4_LANDSCAPE : A4_PORTRAIT)
+    const margin = paper ? 0 : PAGE_MARGIN
     const scale = Math.min(
-      (page.width - PAGE_MARGIN * 2) / image.width,
-      (page.height - PAGE_MARGIN * 2) / image.height,
+      (page.width - margin * 2) / image.width,
+      (page.height - margin * 2) / image.height,
     )
     const drawWidth = image.width * scale
     const drawHeight = image.height * scale
@@ -202,7 +204,7 @@ export function buildPdfBlob(images: ClientPdfImage[]): Blob {
     endObject()
 
     beginObject(imageObjectId)
-    appendText(`<< /Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Interpolate true /Length ${image.blob.size} >>\nstream\n`)
+    appendText(`<< /Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 ${image.encoding === 'flate' ? '/Filter /FlateDecode' : image.encoding === 'raw' ? '' : '/Filter /DCTDecode'} /Interpolate true /Length ${image.blob.size} >>\nstream\n`)
     appendBlob(image.blob)
     appendText('\nendstream\n')
     endObject()

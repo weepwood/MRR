@@ -2,15 +2,21 @@
 import type { ArchiveLocalPreferences, ArchiveTypeDisplayMode } from './archive/composables/useArchiveLocalPreferences'
 import type { ArchiveSearchHistoryItem } from './archive/composables/useArchiveSearchHistory'
 import type { GalleryImage, ViewMode } from './archive/types'
+import type { PrintPlan } from './archive/utils/print-document'
 import type { ArchiveExportJob } from '@/api/modules/archive-export'
 import type { IdCardArchiveCase } from '@/api/modules/search'
 import type { ArchivePreviewMode, EffectiveSystemSettings } from '@/utils/system-settings'
 import { ElMessage } from 'element-plus'
 import { FileText as Document, Download, Printer } from 'lucide-vue-next'
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { getSelectedImagesPdfExportPlan } from '@/api/modules/archive-export'
 import AppEmpty from '@/components/AppEmpty/index.vue'
+import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
+import { ARCHIVE_PRINT_MAX_IMAGES, requireArchiveExportBlob, requireArchiveExportSize } from '@/utils/archive-export-budget'
+import { formatArchiveWatermarkTime, resolveArchiveWatermarkUserId } from '@/utils/archive-watermark'
+import useAuth from '@/utils/composables/useAuth'
 import { describeIdCardInput, ID_CARD_PATTERN, normalizeIdCardInput } from '@/utils/identifier-input'
 import { getArchiveLookupValidationMessage, requiresSjhForBah } from '@/utils/medical-record-code'
 import {
@@ -28,6 +34,7 @@ import ArchiveSearchBar from './archive/components/ArchiveSearchBar.vue'
 import ArchiveWall from './archive/components/ArchiveWall.vue'
 import PatientCard from './archive/components/PatientCard.vue'
 import PreviewPanel from './archive/components/PreviewPanel.vue'
+import PrintStudio from './archive/components/print/PrintStudio.vue'
 import ThumbStrip from './archive/components/ThumbStrip.vue'
 import TypeFilterBar from './archive/components/TypeFilterBar.vue'
 import { useArchiveImages } from './archive/composables/useArchiveImages'
@@ -40,12 +47,16 @@ import {
 import { useArchivePrint } from './archive/composables/useArchivePrint'
 import { useArchiveSelectedZip } from './archive/composables/useArchiveSelectedZip'
 import { useSelection } from './archive/composables/useSelection'
-import { buildTypeStats } from './archive/constants'
+import { buildTypeStats, TYPE_OPTION_MAP } from './archive/constants'
+import { archivePrintFilename } from './archive/utils/print-filename'
+import { createPrintLayoutPdf, supportsDirectPdf } from './archive/utils/print-output'
 
 defineOptions({ name: 'StatisticsArchivePage' })
 
 const route = useRoute()
 const router = useRouter()
+const userStore = useUserStore()
+const { auth } = useAuth()
 
 const {
   images,
@@ -84,6 +95,16 @@ const {
 const archiveSettings = reactive<EffectiveSystemSettings>(createDefaultSystemSettings())
 const selectedType = ref<number | 'all'>('all')
 const selectedImageIndex = ref(0)
+const readyPositionKey = ref('')
+let positionLoadGeneration = 0
+interface PendingLocalPosition { key: string, generation: number, images: GalleryImage[], index: number, type: number | 'all' }
+const pendingLocalPosition = shallowRef<PendingLocalPosition | null>(null)
+
+function takePendingLocalPosition(): PendingLocalPosition | null {
+  const pending = pendingLocalPosition.value
+  pendingLocalPosition.value = null
+  return pending
+}
 const viewMode = ref<ViewMode>('thumb')
 let viewModeRevision = 0
 function selectViewMode(mode: ViewMode) {
@@ -112,6 +133,7 @@ const {
   isSelected,
   toggleSelect,
   toggleItems,
+  selectItems,
   keyOf,
 } = selection
 
@@ -122,6 +144,7 @@ const {
   pdfJobCancelling,
   pdfJobDownloading,
   printSelected,
+  cancelPrint,
   exportSelectedPdf,
   cancelPdfJob,
   downloadPreparedPdf,
@@ -130,7 +153,6 @@ const {
 
 const currentImage = computed(() => filteredImages.value[selectedImageIndex.value] || null)
 const previewList = computed(() => filteredImages.value.map(item => item.imageUrl || ''))
-const typeStats = computed(() => buildTypeStats(images.value))
 const patient = computed(() => patientList.value[0])
 const allImagesSelected = computed(() => images.value.length > 0 && images.value.every(isSelected))
 const allImagesIndeterminate = computed(() => images.value.some(isSelected) && !allImagesSelected.value)
@@ -142,6 +164,7 @@ const archiveDisplaySettings = computed(() => resolveArchiveDisplayPreferences(
   archiveSettings,
   archiveLocalPreferences.value,
 ))
+const typeStats = computed(() => buildTypeStats(images.value, archiveDisplaySettings.value.archiveShowTypeCode))
 const isWallLayout = computed(() => archiveDisplaySettings.value.archiveLayoutMode === 'wall' && images.value.length > 0)
 const archiveWorkspaceStyle = computed(() => ({
   '--archive-thumb-column-width': `${archiveDisplaySettings.value.archiveThumbnailSize + 18}px`,
@@ -364,7 +387,7 @@ async function loadArchiveSettings() {
 function handleRuntimeSettingsUpdated(event: Event) {
   const settings = (event as CustomEvent<EffectiveSystemSettings>).detail
   if (settings) {
-    applyArchiveSettings(settings)
+    applyArchiveSettings(settings, viewModeRevision === 0)
   }
 }
 
@@ -456,6 +479,8 @@ async function syncIdCardSearchFromRoute(idParam: string, bah: string, sjh: stri
       query: {
         id: resolvedToken,
         bah: selectedBah,
+        ...(route.query.page !== undefined ? { page: route.query.page } : {}),
+        ...(route.query.type !== undefined ? { type: route.query.type } : {}),
         ...(selectedSjh ? { sjh: selectedSjh } : {}),
       },
     })
@@ -465,7 +490,7 @@ async function syncIdCardSearchFromRoute(idParam: string, bah: string, sjh: stri
   await loadSelectedArchiveCase(selectedCase, forceRefresh)
 }
 
-async function syncSearchFromRoute(forceRefresh = false) {
+async function loadSearchFromRoute(forceRefresh = false) {
   const bah = sanitizeParam(route.query.bah)
   const sjh = sanitizeParam(route.query.sjh)
   const idToken = sanitizeParam(route.query.id)
@@ -485,6 +510,68 @@ async function syncSearchFromRoute(forceRefresh = false) {
   else {
     clearArchiveState()
   }
+}
+
+// Position is UI state only; the existing medical lookup and route guards still
+// determine which images can be loaded. Never use page/type in a data request.
+function positionRouteKey() {
+  return JSON.stringify([route.path, route.query.bah, route.query.sjh, route.query.id])
+}
+
+function applyPositionFromRoute() {
+  if (readyPositionKey.value !== positionRouteKey() || loading.value || idCardLoading.value || !images.value.length) {
+    return
+  }
+  const rawType = route.query.type
+  const type = typeof rawType === 'string' && /^\d+$/.test(rawType) ? Number(rawType) : NaN
+  const nextType = TYPE_OPTION_MAP.has(type) && images.value.some(item => Number(item.btype) === type) ? type : 'all'
+  const typeChanged = selectedType.value !== nextType
+  selectedType.value = nextType
+  const rawPage = route.query.page
+  const number = typeof rawPage === 'string' && /^\d+$/.test(rawPage) ? Number(rawPage) : 1
+  const page = Number.isSafeInteger(number) ? Math.max(1, Math.min(filteredImages.value.length, number)) : 1
+  // URL echoes must not reposition an already selected thumbnail.
+  if (!typeChanged && selectedImageIndex.value === page - 1) { return }
+  selectedImageIndex.value = page - 1
+  nextTick(() => thumbStripRef.value?.scrollToIndex(selectedImageIndex.value))
+}
+
+async function syncSearchFromRoute(forceRefresh = false) {
+  const generation = ++positionLoadGeneration
+  const key = positionRouteKey()
+  readyPositionKey.value = ''
+  pendingLocalPosition.value = null
+  await loadSearchFromRoute(forceRefresh)
+  if (generation === positionLoadGeneration && key === positionRouteKey()) {
+    readyPositionKey.value = key
+    const pending = takePendingLocalPosition()
+    if (pending && pending.key === key && pending.generation === generation && pending.images === images.value
+      && pending.index === selectedImageIndex.value && pending.type === selectedType.value) {
+      syncPositionToRoute()
+    }
+    else {
+      applyPositionFromRoute()
+    }
+  }
+}
+
+function syncPositionToRoute() {
+  // External ticket routes revalidate the session on every navigation. Keep
+  // ordinary in-session image browsing independent of that network request.
+  if (isExternalTicketMode.value || !filteredImages.value.length) {
+    return
+  }
+  const key = positionRouteKey()
+  if (readyPositionKey.value !== key || loading.value || idCardLoading.value) {
+    // Images can arrive before patient metadata. Preserve a user's early
+    // navigation only if this exact dataset and lookup generation survive.
+    pendingLocalPosition.value = { key, generation: positionLoadGeneration, images: images.value, index: selectedImageIndex.value, type: selectedType.value }
+    return
+  }
+  const page = selectedImageIndex.value + 1
+  const type = selectedType.value === 'all' ? undefined : String(selectedType.value)
+  const nextPage = page === 1 ? undefined : String(page)
+  void router.replace({ path: route.path, query: { ...route.query, page: nextPage, type }, hash: route.hash })
 }
 
 async function handleIdCardSearch() {
@@ -549,8 +636,11 @@ async function handleSearch() {
   }
 
   const location = { path: archivePath.value, query }
-  if (router.resolve(location).fullPath === route.fullPath) {
-    await loadImages()
+  if (bah === sanitizeParam(route.query.bah) && sjh === sanitizeParam(route.query.sjh) && !route.query.id) {
+    selectedType.value = 'all'
+    selectedImageIndex.value = 0
+    syncPositionToRoute()
+    await syncSearchFromRoute()
     return
   }
 
@@ -589,13 +679,64 @@ async function selectArchiveCase(archiveCase: IdCardArchiveCase) {
 }
 
 function selectImage(index: number) {
+  if (!Number.isInteger(index) || index < 0 || index >= filteredImages.value.length) { return }
   selectedImageIndex.value = index
-  thumbStripRef.value?.scrollToIndex(index, true)
+  thumbStripRef.value?.scrollToIndex(index)
+  syncPositionToRoute()
+}
+
+// The anchor belongs to the current ordered image set, never a previous
+// dossier, category, or stale response. Focus changes alone cannot move it.
+let selectionAnchor: { scope: GalleryImage[], index: number } | null = null
+
+function handleCardClick(index: number, event: MouseEvent) {
+  const scope = filteredImages.value
+  const image = scope[index]
+  if (!image) {
+    return
+  }
+  const additive = event.ctrlKey || event.metaKey
+  if (showSelectionStatus.value) {
+    if (event.shiftKey) {
+      const anchor = selectionAnchor?.scope === scope ? selectionAnchor.index : index
+      selectItems(scope.slice(Math.min(anchor, index), Math.max(anchor, index) + 1), scope, additive)
+      selectionAnchor = { scope, index: anchor }
+    }
+    else {
+      if (additive) {
+        toggleSelect(image)
+      }
+      selectionAnchor = { scope, index }
+    }
+  }
+  if (index !== selectedImageIndex.value) {
+    selectImage(index)
+  }
+}
+
+function toggleImageSelection(image: GalleryImage) {
+  if (!showSelectionStatus.value) {
+    return
+  }
+  // Virtual-list rows may wrap the source object. Resolve by stable image
+  // identity within the current dossier rather than comparing object proxies.
+  const key = keyOf(image)
+  const current = key && images.value.find(item => keyOf(item) === key)
+  if (!current) {
+    return
+  }
+  const scope = filteredImages.value
+  const index = scope.findIndex(item => keyOf(item) === key)
+  if (index >= 0) {
+    selectionAnchor = { scope, index }
+  }
+  toggleSelect(current)
 }
 
 function selectType(value: number | 'all') {
   selectedType.value = value
   selectedImageIndex.value = 0
+  syncPositionToRoute()
 }
 
 function imagesOfType(type: number) {
@@ -626,7 +767,7 @@ function toggleFilteredSelection() {
 
 function toggleCurrent() {
   if (currentImage.value) {
-    toggleSelect(currentImage.value)
+    toggleImageSelection(currentImage.value)
   }
 }
 
@@ -638,9 +779,103 @@ function handleSaveType(image: GalleryImage, type: number) {
   saveImageType(image, type)
 }
 
-function handlePrint() {
-  printSelected(selectedItems.value)
+const printOpen = ref(false)
+const printSnapshot = shallowRef<GalleryImage[]>([])
+const printSecurityMark = ref('')
+const printFilename = ref('')
+const studioExporting = ref(false)
+let studioPdfController: AbortController | undefined
+let printEpoch = -1
+let printLookup = -1
+
+function canPrint() {
+  return showSelectionStatus.value && userStore.isSessionVerified && auth('record:read') && userStore.sessionEpoch === printEpoch
+    && getImageLookupVersion() === printLookup && !loading.value && !idCardLoading.value
 }
+
+function closePrint() {
+  studioPdfController?.abort()
+  studioPdfController = undefined
+  studioExporting.value = false
+  printOpen.value = false
+  printSnapshot.value = []
+  printFilename.value = ''
+  cancelPrint()
+}
+
+function handlePrint() {
+  if (!showSelectionStatus.value || !userStore.isSessionVerified || !auth('record:read') || loading.value || idCardLoading.value || printing.value) { return }
+  if (!selectedItems.value.length || selectedItems.value.length > ARCHIVE_PRINT_MAX_IMAGES) {
+    ElMessage.warning(`请选择 1–${ARCHIVE_PRINT_MAX_IMAGES} 张影像，超出上限请分批打印`)
+    return
+  }
+  printSnapshot.value = selectedItems.value.map(image => ({ ...image }))
+  printFilename.value = archivePrintFilename(printSnapshot.value, patientList.value)
+  printEpoch = userStore.sessionEpoch
+  printLookup = getImageLookupVersion()
+  printSecurityMark.value = archiveSettings.archiveWatermarkEnabled
+    ? `${resolveArchiveWatermarkUserId(userStore.profile, userStore.account)} · ${formatArchiveWatermarkTime(new Date())}`
+    : ''
+  printOpen.value = true
+}
+
+watch(printOpen, (open) => { if (!open) { closePrint() } })
+
+async function confirmStudioPdf(plan: PrintPlan) {
+  const allowed = () => printOpen.value && canPrint() && auth('record:pdf:export')
+  if (!allowed() || studioExporting.value || printing.value || !supportsDirectPdf(plan)) { return }
+  const ids = plan.images.map(image => image.id)
+  if (ids.some(id => id === undefined) || new Set(ids).size !== ids.length || ids.some(id => !printSnapshot.value.some(image => image.id === id))) {
+    ElMessage.warning('打印影像清单无效，请重新打开工作台')
+    return
+  }
+  const current = new AbortController()
+  studioPdfController = current
+  studioExporting.value = true
+  const valid = () => !current.signal.aborted && studioPdfController === current && allowed()
+  try {
+    const response = await getSelectedImagesPdfExportPlan(ids as number[])
+    if (!valid()) { return }
+    const authorization = response?.data
+    if (!authorization || authorization.format !== 'PDF' || authorization.executionMode !== 'CLIENT_PDF'
+      || authorization.selectedCount !== ids.length || !Number.isSafeInteger(authorization.clientPdfMaxImages)
+      || authorization.clientPdfMaxImages < 1 || ids.length > Math.min(20, authorization.clientPdfMaxImages)) {
+      throw new Error('本次选页不符合客户端 PDF 导出条件，请分批导出或使用原有导出功能')
+    }
+    requireArchiveExportSize(authorization.estimatedBytes)
+    const blob = requireArchiveExportBlob(await createPrintLayoutPdf(plan, current.signal))
+    if (!valid()) { return }
+    const url = URL.createObjectURL(blob)
+    try {
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `${plan.filename}.pdf`
+      document.body.appendChild(link)
+      try { link.click() }
+      finally { link.remove() }
+      ElMessage.success('已生成排版 PDF')
+    }
+    finally { setTimeout(() => URL.revokeObjectURL(url), 1000) }
+  }
+  catch (error) {
+    if (valid()) { ElMessage.error(error instanceof Error ? error.message : 'PDF 导出失败') }
+  }
+  finally {
+    if (studioPdfController === current) {
+      studioPdfController = undefined
+      studioExporting.value = false
+    }
+  }
+}
+
+function confirmPrint(plan: PrintPlan) {
+  if (!printOpen.value || !canPrint() || studioExporting.value) { closePrint(); return }
+  void printSelected(plan.images, plan, () => printOpen.value && canPrint())
+}
+
+watch([images, () => route.query.bah, () => route.query.sjh, () => route.query.id, showSelectionStatus, () => userStore.sessionEpoch, () => userStore.isSessionVerified, () => auth('record:read'), () => auth('record:pdf:export'), () => archiveSettings.archiveWatermarkEnabled, () => archiveSettings.archiveWatermarkOpacity], () => {
+  if (printOpen.value) { closePrint() }
+}, { flush: 'sync' })
 
 async function handleDownloadAction() {
   const current = downloadJob.value
@@ -735,12 +970,13 @@ function isActivatableTarget(target: HTMLElement | null): boolean {
   if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
     return true
   }
-  return Boolean(target.closest('button, a, select, [role="checkbox"], [role="switch"], [contenteditable]'))
+  return Boolean(target.closest('button, a, select, [role="checkbox"], [role="switch"], [role="radio"], [role="combobox"], [role="menuitem"], [role="option"], [role="slider"], [contenteditable], .el-dialog, .el-message-box, .el-popover, .el-select__popper'))
 }
 
 function onKeydown(e: KeyboardEvent) {
+  if (printOpen.value) { return }
   // 带修饰键的组合（Ctrl+W / Ctrl+S 等）是浏览器/系统快捷键，不参与页面导航
-  if (e.ctrlKey || e.metaKey || e.altKey) {
+  if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) {
     return
   }
   const target = e.target as HTMLElement | null
@@ -815,18 +1051,21 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 watch(filteredImages, () => {
+  selectionAnchor = null
   if (selectedImageIndex.value >= filteredImages.value.length) {
     selectedImageIndex.value = 0
   }
   thumbStripRef.value?.resetVisible()
-  nextTick(() => thumbStripRef.value?.scrollToIndex(selectedImageIndex.value, false))
+  nextTick(() => thumbStripRef.value?.scrollToIndex(selectedImageIndex.value))
 })
 
 watch(
-  () => [route.query.bah, route.query.sjh, route.query.id],
+  [() => route.query.bah, () => route.query.sjh, () => route.query.id],
   () => void syncSearchFromRoute(),
   { immediate: true },
 )
+
+watch([() => route.query.page, () => route.query.type], applyPositionFromRoute)
 
 watch(
   [images, selectionStorageKey, () => archiveSettings.archiveRememberSelection],
@@ -857,6 +1096,7 @@ onUnmounted(() => {
 
 <template>
   <div class="archive-page" :class="`scrollbars-${archiveDisplaySettings.archiveScrollbarMode}`">
+    <PrintStudio v-if="printOpen" v-model="printOpen" :images="printSnapshot" :filename="printFilename" :security-mark="printSecurityMark" :security-opacity="archiveSettings.archiveWatermarkOpacity" :printing="printing || studioExporting" :can-export-pdf="auth('record:pdf:export')" @pdf="confirmStudioPdf" @print="confirmPrint" @close="closePrint" />
     <ArchiveMoreSettings
       class="archive-more-settings-float"
       :view-mode="viewMode"
@@ -871,6 +1111,7 @@ onUnmounted(() => {
       :wall-card-width="archiveDisplaySettings.archiveWallCardWidth"
       :wall-density="archiveDisplaySettings.archiveWallDensity"
       :wall-show-meta="archiveDisplaySettings.archiveWallShowMeta"
+      :show-type-code="archiveDisplaySettings.archiveShowTypeCode"
       :has-local-preferences="Object.keys(archiveLocalPreferences).length > 0"
       @update:view-mode="selectViewMode"
       @update:preview-mode="updateArchiveLocalPreferences({ archivePreviewMode: $event })"
@@ -883,6 +1124,7 @@ onUnmounted(() => {
       @update:layout-mode="updateArchiveLocalPreferences({ archiveLayoutMode: $event })"
       @update:wall-card-width="updateArchiveLocalPreferences({ archiveWallCardWidth: $event })"
       @update:wall-density="updateArchiveLocalPreferences({ archiveWallDensity: $event })"
+      @update:show-type-code="updateArchiveLocalPreferences({ archiveShowTypeCode: $event })"
       @update:wall-show-meta="updateArchiveLocalPreferences({ archiveWallShowMeta: $event })"
       @reset="resetArchiveLocalPreferences"
     />
@@ -907,11 +1149,13 @@ onUnmounted(() => {
           :card-width="archiveDisplaySettings.archiveWallCardWidth"
           :density="archiveDisplaySettings.archiveWallDensity"
           :show-meta="archiveDisplaySettings.archiveWallShowMeta"
+          :show-type-code="archiveDisplaySettings.archiveShowTypeCode"
           :selection-enabled="showSelectionStatus"
           :saving-type="savingType"
           :loading="loading"
           @select="selectImage"
-          @toggle="toggleSelect"
+          @card-click="handleCardClick"
+          @toggle="toggleImageSelection"
           @save-type="handleSaveType"
         />
 
@@ -999,6 +1243,9 @@ onUnmounted(() => {
             :show-back="showBackToStatisticsDetail"
             :can-refresh="showViewer"
             :show-history-trigger="showViewer"
+            :image-index="selectedImageIndex"
+            :image-total="filteredImages.length"
+            @jump="selectImage"
             @back="goBack"
             @refresh="handleRefresh"
             @search="handleSearch"
@@ -1138,9 +1385,11 @@ onUnmounted(() => {
             :selected-index="selectedImageIndex"
             :is-selected="isSelected"
             :thumbnail-size="archiveDisplaySettings.archiveThumbnailSize"
+            :show-type-code="archiveDisplaySettings.archiveShowTypeCode"
             :preload-count="archiveSettings.archivePreloadCount"
             @select="selectImage"
-            @toggle="toggleSelect"
+            @card-click="handleCardClick"
+            @toggle="toggleImageSelection"
           />
         </div>
 
@@ -1157,6 +1406,7 @@ onUnmounted(() => {
           :saving-type="savingType"
           :loading="loading || idCardLoading"
           :fit-mode="archiveDisplaySettings.archiveFitMode"
+          :show-type-code="archiveDisplaySettings.archiveShowTypeCode"
           :preview-scale="archiveDisplaySettings.archivePreviewScale"
           :empty-description="viewerEmptyDescription"
           :empty-kind="viewerEmptyKind"
@@ -1171,6 +1421,12 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+/* Only programmatically restored reader focus: keep real controls and
+ * the existing high-contrast focus indicators intact, including the viewer. */
+:global([data-mrr-reader-handoff]:focus) {
+  outline: none;
+}
+
 .archive-page {
   position: relative;
   box-sizing: border-box;
@@ -1360,7 +1616,6 @@ onUnmounted(() => {
   gap: var(--mrr-space-2);
   padding-top: var(--mrr-space-3);
   margin-top: auto;
-  border-top: 1px solid var(--divider);
 }
 
 /* flex 而非固定列：外部 / 兼容模式下按钮数量不同，余下按钮平分宽度。 */
@@ -1460,9 +1715,44 @@ onUnmounted(() => {
 }
 
 .viewer-layout {
+  position: relative;
   display: flex;
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
+}
+
+/* Open reading workspace: two column dividers instead of framed panels.
+ * The separator is decorative and does not consume layout or hit targets. */
+.viewer-layout::before,
+.viewer-layout::after {
+  position: absolute;
+  inset-block: 0;
+  z-index: 2;
+  width: 1px;
+  pointer-events: none;
+  content: "";
+  background: var(--divider);
+}
+
+.viewer-layout::before {
+  inset-inline-start: 0;
+}
+
+.viewer-layout::after {
+  inset-inline-end: 0;
+}
+
+@media (max-width: 1100px) {
+  .viewer-layout::before {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .viewer-layout::after {
+    display: none;
+  }
 }
 
 .empty-state {
@@ -1572,6 +1862,10 @@ onUnmounted(() => {
 
   .archive-workspace.has-viewer .archive-sidebar > :deep(.type-bar) {
     grid-column: 2;
+  }
+
+  .archive-workspace.has-viewer .archive-sidebar > :deep(.type-bar .type-tabs:not(.type-tabs--single-column)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .archive-bottom-actions {

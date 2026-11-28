@@ -13,8 +13,9 @@ export const TYPE_OPTION_MAP = new Map<number, TypeOption>(
 export const MIN_BAH_LENGTH = 1
 const ARCHIVE_IMAGE_VERSION_STORAGE_KEY = 'MRR-ADMIN:archive-image-versions'
 
-export function getTypeLabel(type?: number | string | null): string {
-  return type ? getMedicalRecordTypeLabel(type) : '未分类'
+export function getTypeLabel(type?: number | string | null, showCode = false): string {
+  const label = type ? getMedicalRecordTypeLabel(type) : '未分类'
+  return showCode ? label : label.replace(/^\d{2}-/, '')
 }
 
 export function normalizeText(value: unknown): string {
@@ -29,13 +30,13 @@ export function formatDate(value: string | undefined): string {
   return String(value).replace(/\//g, '-')
 }
 
-export function buildTypeStats(images: { btype?: number | null }[]): TypeStatItem[] {
+export function buildTypeStats(images: { btype?: number | null }[], showCode = false): TypeStatItem[] {
   const counts = new Map<number, number>()
   for (const item of images) {
     const type = Number(item.btype || 0)
     counts.set(type, (counts.get(type) || 0) + 1)
   }
-  return TYPE_OPTIONS.map(item => ({ ...item, count: counts.get(item.value) || 0 }))
+  return TYPE_OPTIONS.map(item => ({ ...item, label: getTypeLabel(item.value, showCode), count: counts.get(item.value) || 0 }))
 }
 
 /**

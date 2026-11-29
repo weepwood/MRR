@@ -163,6 +163,51 @@ test('超过打印上限时不创建工作台', async ({ page }) => {
   await expect(page.locator('.print-paper-frame')).toHaveCount(0)
 })
 
+test('合成长病案实际选页排版PDF保留影像身份与纸张内容', async ({ page }, info) => {
+  await page.goto('/archive?bah=00800999')
+  await expect(page.locator('.archive-image-position')).toHaveText('1 / 600 张')
+  await page.locator('.thumb-media').nth(0).click({ modifiers: ['Meta'] })
+  await page.locator('.thumb-media').nth(1).click({ modifiers: ['Meta'] })
+  await page.getByRole('button', { name: '打印选中页面（2）' }).click()
+  const dialog = page.getByRole('dialog', { name: '打印预览' })
+  await expect(dialog.locator('.print-header-summary')).toHaveText('共 2 张影像 · 2 页')
+  await settingsTab(dialog, '2 张')
+  await expect(dialog.locator('.print-header-summary')).toHaveText('共 2 张影像 · 1 页')
+  const save = dialog.getByRole('button', { name: '保存 PDF', exact: true })
+  await expect(save).toBeEnabled()
+  const frame = page.frameLocator('.print-paper-frame')
+  const sources = await frame.locator('img').evaluateAll(els => els.map(el => decodeURIComponent(el.getAttribute('src') || '')))
+  expect(sources).toEqual([expect.stringContaining('>P1</text>'), expect.stringContaining('>P2</text>')])
+  expect(sources.every(value => value.includes('BAH 00800999'))).toBe(true)
+  const planned = page.waitForResponse(response => response.url().includes('/plan/pdf/selection') && response.request().method() === 'POST')
+  const downloaded = page.waitForEvent('download')
+  await save.click()
+  const response = await planned
+  expect(response.ok()).toBe(true)
+  expect(response.request().postDataJSON().ids).toEqual(['990600001', '990600002'])
+  expect((await response.json()).data).toMatchObject({ format: 'PDF', executionMode: 'CLIENT_PDF', selectedCount: 2, totalCount: 600 })
+  const download = await downloaded
+  expect(download.suggestedFilename()).toBe('00800999-00800999-合成长病案.pdf')
+  const path = info.outputPath('long-dossier.pdf')
+  await download.saveAs(path)
+  expect(await download.failure()).toBeNull()
+  // Decode the actual generated lossless page and check the two known synthetic
+  // page colors in different halves, independently of preview DOM geometry.
+  const raster = await readSinglePagePdf(path)
+  const colors = [[15, 118, 110], [180, 83, 9]]
+  const counts = [0, 0]
+  for (let y = 0; y < raster.height; y++) {
+    const half = y < raster.height / 2 ? 0 : 1
+    const color = colors[half]
+    for (let x = 0; x < raster.width; x++) {
+      const i = (y * raster.width + x) * 3
+      if (color.every((channel, offset) => Math.abs(raster.rgb[i + offset] - channel) <= 2)) { counts[half]++ }
+    }
+  }
+  expect(counts[0]).toBeGreaterThan(1000)
+  expect(counts[1]).toBeGreaterThan(1000)
+})
+
 test('多个命名打印预设独立保存、恢复、更新和删除', async ({ page }) => {
   await page.goto('/archive?bah=00800001')
   await expect(page.locator('.archive-image-position')).toHaveText('1 / 14 张')

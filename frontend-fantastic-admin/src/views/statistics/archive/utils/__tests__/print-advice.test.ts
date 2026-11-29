@@ -25,7 +25,9 @@ describe('conservative scan advice', () => {
       const source = sample(kind)
       const snapshot = source.slice()
       expect(advisePrintEnhancement(source, width, height).settings).toEqual(defaultEnhancement())
-      expect(source).toEqual(snapshot)
+      // Compare every byte, without Vitest recursively walking numeric keys on a large typed array.
+      expect(source.length).toBe(snapshot.length)
+      expect(source.findIndex((value, index) => value !== snapshot[index])).toBe(-1)
     }
   })
   it('offers only optional bounded color-preserving settings for faint and uneven paper', () => {

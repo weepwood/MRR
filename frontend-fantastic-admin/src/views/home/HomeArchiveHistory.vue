@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ArchiveSearchHistoryItem } from '@/views/statistics/archive/composables/useArchiveSearchHistory'
-import { nextTick, ref } from 'vue'
+import { useWindowSize } from '@vueuse/core'
+import { computed, nextTick, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import ArchiveRecentLookups from '@/views/statistics/archive/components/ArchiveRecentLookups.vue'
 
@@ -9,8 +10,16 @@ const open = ref(false)
 const mounted = ref(false)
 const trigger = ref<{ $el?: HTMLElement }>()
 const panel = ref<HTMLElement>()
+// Use the actual client viewport, not the nominal width including a classic scrollbar.
+const { width: viewportWidth } = useWindowSize({ includeScrollbar: false })
+const popoverWidth = computed(() => Math.max(1, Math.min(380, viewportWidth.value - 24)))
 const popperOptions = {
-  modifiers: [{ name: 'preventOverflow', options: { padding: 8, tether: false } }],
+  strategy: 'fixed' as const,
+  modifiers: [
+    { name: 'preventOverflow', options: { padding: 8, tether: false } },
+    // Avoid right/bottom adaptive offsets measured against a different scroll gutter.
+    { name: 'computeStyles', options: { adaptive: false } },
+  ],
 }
 
 function prepareHistory() {
@@ -44,7 +53,8 @@ function selectHistory(item: ArchiveSearchHistoryItem) {
     :hide-after="0"
     placement="bottom-end"
     :popper-options="popperOptions"
-    width="min(380px, calc(100% - 24px))"
+    :width="popoverWidth"
+    append-to="body"
     popper-class="mrr-light-popover home-archive-history-popper"
     :teleported="true"
     :show-arrow="false"
@@ -78,7 +88,6 @@ function selectHistory(item: ArchiveSearchHistoryItem) {
 <style scoped>
 /* Reuse the lightweight popover surface, retaining a bounded width. */
 :global(body .el-popover.el-popper.mrr-light-popover.home-archive-history-popper) {
-  width: min(380px, calc(100% - 24px));
   min-width: 0;
   padding: var(--mrr-space-3);
 }

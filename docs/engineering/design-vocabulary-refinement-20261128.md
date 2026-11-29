@@ -222,3 +222,9 @@
 修复：HomeArchiveHistory采用现有Element Plus Popper preventOverflow（8px内距、解除tether），宽度改为可用百分比而非100vw，列表上限160px、保持全部六条记录和滚动/键盘访问。浮层E2E保留原视口边界，并增加实际body可用边界的最终定位检查。移动响应式E2E检查主内容左右边与body实际布局边缘误差≤1px，同时视口宽度损失小于32px以约束原生滚动槽；保留原桌面宽度、内容溢出与390px内容可达断言。不修改全局滚动槽或侧栏逻辑。装箱依据现有已记录的mobile-compact双列设计，检查两行不重叠、左右卡片不重叠、无横溢出及完整筛选/切换/表单操作；不改业务指标及布局实现。
 
 实际本地最终验收：vue-tsc、定向ESLint/Stylelint通过；五个相关spec及预热 Chromium 30/30（2 worker、零重试），原8失败用例全部本机通过，证据 /tmp/mrr-pr852-green-20261129。AI规格与代码自审，非独立审批。Linux远端真实滚动条、完整PR CI仍待复验，不宣称已满足合并门禁。没有修改打印分支7f70949e、main、医疗权限、生产环境及CI规则。仅将本批修复提交到原PR分支；失败则停止合并。
+
+## PR #852 第二轮正式CI修复（2026-11-29）
+
+固定375fbd49、运行46192047447：616通过、5最终失败（最近查询浮层裁切及四主题390px查询宽度314px<原要求），另1长按首次失败后通过。实际下载原失败截图确认左缘裁切。此前本机覆盖式滚动条未复现，新增单独Chromium spec，关闭hide-scrollbars、实际启用传统滚动条并断言存在非零槽位；本机390px可用375px、查询309px，RED实际失败（/tmp/mrr-852-r3-red）。修复限定640px以下查询卡内容内边距；历史浮层复用VueUse实际clientWidth及Element Plus Popper fixed、body teleport、非adaptive坐标，保留8px边界、160px历史滚动与键盘焦点。未修改全局滚动、权限或CI门禁。
+
+测试代码复核：新spec按真实滚动条测390px宽度、375px浮层左右边界/内部溢出、打开时resize及Escape；保留原四主题>320px标准和原浮层/几何断言。四主题测试隔离无关Mock UI设置，不注入mobile开关。偶发长按改为locator.hover稳定命中再真实mousedown，保留拖拽、实际顺序、取消、输入保护及持久化断言；根因推断为坐标/会话初始时序，尚未在本地复现旧长按失败。测试launchOptions初次放在describe不支持，独立spec修复，不修改全局浏览器配置。vue-tsc、定向ESLint/Stylelint通过，最终5个spec+预热25/25（双worker零重试，/tmp/mrr-852-r3-green）。AI规格/代码/测试自审，非独立审批；Linux正式CI仍待验，禁止合并失败候选。保护打印e6170157、原env.d.ts及9037用户预览；不修改main、生产及发布。

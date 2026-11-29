@@ -1,9 +1,11 @@
 import { expect, test } from '@playwright/test'
+import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 
 // 不写入移动适配选项，验证项目默认值而非测试专用覆盖值。
 for (const theme of ['mrr', 'gr8r'] as const) {
   for (const scheme of ['light', 'dark'] as const) {
     test(`${theme}/${scheme} 默认移动适配释放主内容区且保留桌面导航`, async ({ page }, testInfo) => {
+      await isolateLocalVisualSettings(page)
       await page.addInitScript(({ themePalette, colorScheme }) => {
         localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({ app: { themePalette, colorScheme, enableMotion: false } }))
       }, { themePalette: theme, colorScheme: scheme })

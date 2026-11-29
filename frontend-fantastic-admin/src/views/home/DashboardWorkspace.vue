@@ -1683,6 +1683,11 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
     padding: var(--mrr-space-3);
   }
 
+  /* Recover form width without changing the page shell or card grid. */
+  .dashboard-widget.is-action .dashboard-widget__content {
+    padding-inline: var(--mrr-space-2);
+  }
+
   .dashboard-grid {
     grid-template-columns: 1fr;
     grid-auto-rows: auto;

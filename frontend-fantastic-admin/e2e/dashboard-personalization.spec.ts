@@ -7,13 +7,15 @@ test('普通模式鼠标长按排序、取消及输入框保护', async ({ page 
   const records = page.locator('[data-widget-id="records"]')
   const stats = page.locator('[data-widget-id="statistics"]')
   const order = () => page.locator('.dashboard-grid > article').evaluateAll(els => els.map(el => (el as HTMLElement).dataset.widgetId))
+  await expect(records).toHaveAttribute('role', 'link')
+  await expect(stats).toHaveAttribute('role', 'link')
   const before = await order()
-  const source = (await records.locator('.dashboard-widget__icon').boundingBox())!
-  const target = (await stats.locator('.dashboard-widget__icon').boundingBox())!
-  await page.mouse.move(source.x + 15, source.y + 15)
+  // Locator hover waits for stable, hit-testable geometry before the raw pointer hold.
+  await records.locator('.dashboard-widget__icon').hover()
   await page.mouse.down()
   await expect(records).toHaveClass(/is-dragging/)
-  await page.mouse.move(target.x + 15, target.y + 15, { steps: 5 })
+  const target = (await stats.locator('.dashboard-widget__icon').boundingBox())!
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 5 })
   await expect(stats).toHaveClass(/is-drag-over/)
   await expect.poll(async () => (await order()).indexOf('records')).toBeGreaterThan((await order()).indexOf('statistics'))
   await page.mouse.up()
@@ -25,16 +27,14 @@ test('普通模式鼠标长按排序、取消及输入框保护', async ({ page 
   await page.reload()
   await expect.poll(order).toEqual(changed)
   const field = page.getByRole('textbox', { name: '病案号', exact: true })
-  const input = (await field.boundingBox())!
-  await page.mouse.move(input.x + 10, input.y + 10)
+  await field.hover()
   await page.mouse.down()
   await page.waitForTimeout(450)
   await expect(page.locator('.dashboard-widget.is-dragging')).toHaveCount(0)
   await page.mouse.up()
   await field.fill('123456')
   await expect(field).toHaveValue('123456')
-  const r = (await records.locator('.dashboard-widget__icon').boundingBox())!
-  await page.mouse.move(r.x + 15, r.y + 15)
+  await records.locator('.dashboard-widget__icon').hover()
   await page.mouse.down()
   await expect(records).toHaveClass(/is-dragging/)
   await page.keyboard.press('Escape')

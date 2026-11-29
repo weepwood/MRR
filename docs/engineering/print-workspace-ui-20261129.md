@@ -44,3 +44,7 @@
 分类写测试改为单独createServer(mode=mock、无代理、随机回环端口、独立临时cache、关闭open)，实际新旧API与原图写读，核验共享9000同一病案在写入期间及恢复后完整不变；finally恢复并检查完整记录，外层finally关闭服务并删除本次临时cache。保护9037、无真实病案或生产请求。保留原失败路径及数据契约，无新运行依赖、不修改生产源码。定向ESLint与两项最终浏览器测试2/2（双worker、零重试，/tmp/mrr-print-long-isolation-final-20261129）；首轮1通过1失败见/tmp/mrr-print-long-isolation-20261129。三层AI自审，非独立审批。
 
 上游#852正式E2E 623/623，governance/pr-gate通过；CI实际merge 906bdbe0d7ebf440f690a20f05bf9265ee7d2490，树a1fd8c1bb03d5400972507a51057679d13845feb，经仓库允许的squash合并为542b6ebc4b22102839f95150e845cb8c4666e858，实际远端树完全一致。未操作main或发布。后续以该已合并基线在独立worktree重放累计打印与Mock提交，核验实际树并执行正式CI。
+
+## 正式集成候选（2026-11-29）
+
+关联高风险变更提案#853，Related to #168（不关闭）。原本地079d5b4b累计14个提交在独立feat/v1.2-print-workspace-integration-20261129重放至已合并#852的542b6ebc，候选业务SHA 479b62b3386d5b4de3ee4db2f61bc21a82637ffa、树f13dc6cd097e70bd6125653c25067f0e3373730f与预计算三方树一致。70文件/20测试与冒烟文件/6074增559删，包含相互依赖的档案阅读、选页、打印、Mock及测试契约，保留14个逻辑提交而不混入上游153文件。无后端、数据库、依赖锁、CI配置或部署改动。版本基线、测试清单599文件无focused/disabled、main引用、工程文档检查通过；冻结锁文件离线安装、vue-tsc、Mock工具及静态契约检查通过，34文件241/241单测，五个spec+预热57/57（22项打印，双worker零重试，1.6min，/tmp/mrr-print-integration-542b6ebc）。本次仅补记验收文档，业务树不变；待正式PR CI验证最新SHA及实际合并树。规格/代码/测试三层AI自审非人工独立审批，尚未进行生产真实Chrome86、跨域源、医院打印机或完整发布验收；不宣称全部代码逐行独立审查。保护原079d5b4b及9037、其他工作区，正式发布与main不操作。

@@ -151,10 +151,18 @@ test('窄屏装箱切换、筛选和表单完整可达', async ({ page }) => {
   await expect(page.locator('.view-switcher .el-radio-button.is-active .el-radio-button__inner')).toHaveCSS('color', 'rgb(255, 255, 255)')
   const metrics = page.getByRole('region', { name: '装箱概况' })
   await expect(metrics.locator('.mrr-metric-card')).toHaveCount(4)
-  const cards = await metrics.locator('.mrr-metric-card').evaluateAll(elements => elements.map(el => el.getBoundingClientRect().top))
+  // The explicitly opted-in mobile-compact variant uses two balanced rows.
+  const cards = await metrics.locator('.mrr-metric-card').evaluateAll(elements => elements.map((el) => {
+    const { top, left, right, bottom } = el.getBoundingClientRect()
+    return { top, left, right, bottom }
+  }))
   expect(cards).toHaveLength(4)
-  // The current shared metric grid intentionally becomes a single column below 600px.
-  expect(cards.every((top, index) => index === 0 || top > cards[index - 1])).toBe(true)
+  expect(Math.abs(cards[0].top - cards[1].top)).toBeLessThanOrEqual(1)
+  expect(Math.abs(cards[2].top - cards[3].top)).toBeLessThanOrEqual(1)
+  expect(cards[2].top).toBeGreaterThanOrEqual(Math.max(cards[0].bottom, cards[1].bottom))
+  expect(cards[1].left).toBeGreaterThanOrEqual(cards[0].right)
+  expect(cards[3].left).toBeGreaterThanOrEqual(cards[2].right)
+  await expect.poll(() => metrics.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
   await expect(page.getByText('存放在其他箱子', { exact: true }).filter({ visible: true })).toBeVisible()
   await page.getByText('箱号视图', { exact: true }).click()
   await expect(page.getByRole('heading', { name: '箱号列表', level: 2 })).toBeVisible()

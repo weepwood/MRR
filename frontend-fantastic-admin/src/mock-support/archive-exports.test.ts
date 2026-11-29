@@ -24,6 +24,27 @@ describe('演示影像导出', () => {
     expect(api.create({ format: 'PDF', ids: [91001] }).code).toBe(503)
   })
 
+  it('长病案允许有限选页导出而拒绝整份、跨病案和未知记录', async () => {
+    const api = createDemoArchiveExports(createDemoRecords())
+    const ids = [990600600, 990600001]
+    const plan = data(api.plan('PDF', { ids }))
+    expect(plan.selectedCount).toBe(2)
+    expect(plan.totalCount).toBe(600)
+    expect(plan.executionMode).toBe('CLIENT_PDF')
+    expect(plan.estimatedBytes).toBeGreaterThan(0)
+    const images = data(api.pdfImages({ ids })).imageUrls
+    expect(images.map((url: string) => decodeURIComponent(url))).toEqual([expect.stringContaining('P600'), expect.stringContaining('P1')])
+    expect(api.plan('PDF', { bah: '00800999' }).code).toBe(400)
+    expect(api.plan('PDF', { ids: [990600600, 91001] }).code).toBe(400)
+    expect(api.plan('PDF', { ids: [990600601] }).code).toBe(400)
+    expect(api.plan('PDF', { ids: [990600600, 990600600] }).code).toBe(400)
+    expect(api.plan('PDF', { ids: Array.from({ length: 51 }, (_, i) => 990600001 + i) }).code).toBe(400)
+    const payload = data(await api.directZip({ ids }))
+    const zip = await JSZip.loadAsync(payload.base64, { base64: true })
+    expect(Object.keys(zip.files).sort()).toEqual(['README.txt', 'image-990600001.svg', 'image-990600600.svg'])
+    expect(await zip.file('image-990600600.svg')?.async('string')).toContain('P600')
+  })
+
   it('真实压缩包生成后才能标记成功；文件与任务长度、选页、区间一致', async () => {
     const api = createDemoArchiveExports(createDemoRecords())
     const params = { format: 'ZIP', ids: ['91002', '91001'], idempotencyKey: 'demo-test' }

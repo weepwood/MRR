@@ -2,7 +2,7 @@ import type { createDemoRecords } from './records'
 import type { ArchiveExportJob, ArchiveExportPlan } from '@/api/modules/archive-export'
 import JSZip from 'jszip'
 import { requiresSjhForBah, toMedicalRecordCodeSearchTerm } from '@/utils/medical-record-code'
-import { materializeArchiveImage, syntheticArchiveImages } from './archive-images'
+import { findLargeArchiveImage, getLargeArchiveImages, LARGE_ARCHIVE_BAH, materializeArchiveImage, syntheticArchiveImages } from './archive-images'
 import { demoError, demoOk } from './response'
 
 interface Image { id: number, bah: string, sjh: string, url: string }
@@ -39,7 +39,13 @@ export function createDemoArchiveExports(records: ReturnType<typeof createDemoRe
       if (!Array.isArray(params.ids) || !params.ids.length || params.ids.length > MAX_IMAGES) { return }
       const ids = params.ids.map(String)
       if (new Set(ids).size !== ids.length || ids.some(id => !/^[1-9]\d{0,8}$/.test(id))) { return }
-      const found = ids.map(id => all.find(row => String(row.id) === id))
+      const found = ids.map((id) => {
+        const existing = all.find(row => String(row.id) === id)
+        if (existing) { return existing }
+        // Resolve requested stress-fixture IDs on demand, without expanding ordinary exports.
+        const row = findLargeArchiveImage(Number(id))
+        return row ? { id: row.id, bah: row.bah, sjh: row.sjh, url: materializeArchiveImage(row).img_url } : undefined
+      })
       if (found.some(row => !row)) { return }
       const selected = found as Image[]
       if (selected.some(row => row.bah !== selected[0].bah || (bah && toMedicalRecordCodeSearchTerm(row.bah) !== bah) || (sjh && toMedicalRecordCodeSearchTerm(row.sjh) !== sjh))) { return }
@@ -47,6 +53,8 @@ export function createDemoArchiveExports(records: ReturnType<typeof createDemoRe
       return selected
     }
     if ((!bah && !sjh) || (requiresSjhForBah(bah) && !sjh)) { return }
+    // The 600-page stress dossier exceeds the existing whole-export limit.
+    if (bah === toMedicalRecordCodeSearchTerm(LARGE_ARCHIVE_BAH)) { return }
     const selected = all.filter(row => (!bah || toMedicalRecordCodeSearchTerm(row.bah) === bah) && (!sjh || toMedicalRecordCodeSearchTerm(row.sjh) === sjh))
     if (!selected.length || selected.length > MAX_IMAGES || selected.some(row => row.bah !== selected[0].bah)) { return }
     return selected
@@ -61,7 +69,7 @@ export function createDemoArchiveExports(records: ReturnType<typeof createDemoRe
       format,
       executionMode: format === 'ZIP' ? 'BACKEND_JOB' : 'CLIENT_PDF',
       selectedCount: count,
-      totalCount: allImages().filter(row => row.bah === images[0].bah).length,
+      totalCount: images[0].bah === LARGE_ARCHIVE_BAH ? getLargeArchiveImages().length : allImages().filter(row => row.bah === images[0].bah).length,
       clientPdfMaxImages: MAX_IMAGES,
       wholeArchive: params.ids === undefined && count === images.length,
       estimatedBytes: images.slice(0, count).reduce((n, image) => n + new TextEncoder().encode(decodeURIComponent(image.url.slice(prefix.length))).length, 0),

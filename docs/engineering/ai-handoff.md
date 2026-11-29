@@ -2,6 +2,13 @@
 
 当前状态以实际 Git SHA、工作树和 [统一任务池](../../ROADMAP.md) 为准。日常只更新任务池及关联验收证据，不在本文件累计逐轮日志。
 
+- [打印工作台第三批集中UI优化](print-workspace-ui-20261129.md)
+- [打印工作台阶段切换：冻结算法研发、优先UI交互](print-development-roadmap-20261129.md)
+- [扫描文档增强第六批：影像效果对照](print-comparison-20261129.md)
+- [扫描文档增强第五批：受限CLAHE、混合样本与单页建议](print-advice-research-20261129.md)
+- [扫描文档增强第四批：背景归一化与CLAHE对照](print-background-research-20261129.md)
+- [扫描文档增强第三批与合成基准](print-enhancement-algorithms-20261129.md)
+- [档案袋 Mock、影像阅读及打印本地冻结验收](mock-data-governance-20261129.md)
 - [截至 0c520e7d 的完整交接历史](ai-handoff-history-20261126.md)（原始内容不变）
 - [V1.2 历史设计与优先级](v1.2-agents-history.md)
 - [V1.2 候选验收](v1.2-candidate-closure.md) / [发布准备](v1.2-release-preparation.md)

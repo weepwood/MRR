@@ -23,6 +23,8 @@ defineOptions({ name: 'ArchiveHeader' })
 
 const props = withDefaults(defineProps<{
   loading?: boolean
+  imageIndex?: number
+  imageTotal?: number
   showBack?: boolean
   /** 尚未查询时没有可刷新的内容，「刷新」不显示。 */
   canRefresh?: boolean
@@ -33,6 +35,8 @@ const props = withDefaults(defineProps<{
   showHistoryTrigger?: boolean
 }>(), {
   loading: false,
+  imageIndex: 0,
+  imageTotal: 0,
   showBack: false,
   canRefresh: true,
   showHistoryTrigger: true,
@@ -42,10 +46,46 @@ const emit = defineEmits<{
   back: []
   refresh: []
   search: []
+  jump: [index: number]
 }>()
 const searchBah = defineModel<string>('searchBah', { default: '' })
 const searchSjh = defineModel<string>('searchSjh', { default: '' })
 const searchIdCard = defineModel<string>('searchIdCard', { default: '' })
+
+const editingPosition = ref(false)
+const positionDraft = ref('')
+const positionInput = ref<HTMLInputElement | null>(null)
+const positionButton = ref<HTMLButtonElement | null>(null)
+const positionInvalid = computed(() => !/^\d+$/.test(positionDraft.value)
+  || Number(positionDraft.value) < 1 || Number(positionDraft.value) > props.imageTotal)
+
+async function editPosition() {
+  positionDraft.value = String(props.imageIndex + 1)
+  editingPosition.value = true
+  await nextTick()
+  positionInput.value?.focus()
+  positionInput.value?.select()
+}
+
+function cancelPosition(restoreFocus = false) {
+  editingPosition.value = false
+  if (restoreFocus) {
+    void nextTick(() => positionButton.value?.focus({ preventScroll: true }))
+  }
+}
+
+function submitPosition() {
+  if (positionInvalid.value) {
+    positionInput.value?.select()
+    return
+  }
+  const index = Number(positionDraft.value) - 1
+  cancelPosition(true)
+  emit('jump', index)
+}
+
+// Do not carry a pending edit into a different image, filter or query.
+watch([() => props.imageIndex, () => props.imageTotal, () => props.loading], () => cancelPosition())
 
 const externalAccess = computed(() => isExternalArchiveAccessMode(archiveAccessMode.value))
 const userStore = useUserStore()
@@ -375,6 +415,34 @@ defineExpose({ openAllHistory })
             </div>
           </el-dialog>
         </template>
+        <span v-if="props.imageTotal > 0 && !props.loading" class="archive-image-position">
+          <input
+            v-if="editingPosition"
+            ref="positionInput"
+            v-model="positionDraft"
+            class="archive-position-input"
+            type="text"
+            inputmode="numeric"
+            autocomplete="off"
+            :style="{ width: `${Math.max(1, String(props.imageTotal).length) + 0.5}ch` }"
+            aria-label="前往影像序号"
+            :aria-invalid="positionInvalid"
+            :title="`请输入 1–${props.imageTotal} 的整数`"
+            @keydown.enter.prevent.stop="submitPosition"
+            @keydown.esc.prevent.stop="cancelPosition(true)"
+            @blur="cancelPosition()"
+          >
+          <button
+            v-else
+            ref="positionButton"
+            type="button"
+            class="archive-position-button"
+            aria-label="编辑当前影像序号"
+            :title="`第 ${props.imageIndex + 1} 张，点击输入序号`"
+            @click="editPosition"
+          >{{ props.imageIndex + 1 }}</button>
+          <span aria-live="polite"> / {{ props.imageTotal }} 张</span>
+        </span>
       </div>
     </div>
   </header>
@@ -394,14 +462,61 @@ defineExpose({ openAllHistory })
 }
 
 .archive-heading {
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   justify-content: space-between;
   padding: 2px;
 }
 
 .heading-actions {
   flex: none;
+  flex-wrap: wrap;
   gap: 2px;
+  max-width: 100%;
+}
+
+.heading-actions > :deep(.el-button) {
+  margin: 0;
+}
+
+.archive-image-position {
+  flex: none;
+  margin-inline-start: var(--mrr-space-1);
+  font-size: var(--mrr-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--mrr-muted-foreground);
+  white-space: nowrap;
+}
+
+.archive-position-button,
+.archive-position-input {
+  box-sizing: content-box;
+  padding: 0;
+  font: inherit;
+  font-variant-numeric: inherit;
+  color: inherit;
+  text-align: center;
+  background: transparent;
+  border: 0;
+  border-radius: 2px;
+}
+
+.archive-position-button {
+  cursor: text;
+}
+
+.archive-position-button:hover {
+  color: var(--color-primary);
+}
+
+.archive-position-button:focus-visible,
+.archive-position-input:focus {
+  outline: 1px solid var(--mrr-ring);
+  outline-offset: 2px;
+}
+
+.archive-position-input[aria-invalid="true"] {
+  outline-color: var(--el-color-danger);
 }
 
 .history-count {

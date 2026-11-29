@@ -15,8 +15,6 @@ export default defineFakeRoute([
   { url: '/api/v1/patients/import', method: 'POST', response: disabled },
   { url: '/api/v1/data-exchange/:dataset/import', method: 'POST', response: disabled },
   { url: '/api/v1/search/getBAHByEncryptID', response: disabled },
-  { url: '/api/v1/search/archive-cases', method: 'POST', response: disabled },
-  { url: '/api/v1/search/archive-cases', response: disabled },
   { url: '/api/v1/external/archive/session', method: 'POST', response: disabled },
   { url: '/api/v1/external/archive/context', response: disabled },
   { url: '/api/v1/external/archive/images', response: disabled },

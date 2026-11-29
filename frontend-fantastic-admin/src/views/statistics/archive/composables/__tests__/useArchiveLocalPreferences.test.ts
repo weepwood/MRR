@@ -37,6 +37,7 @@ describe('archive local preferences', () => {
       archiveWallCardWidth: 280,
       archiveWallDensity: 'spacious',
       archiveWallShowMeta: false,
+      archiveShowTypeCode: false,
     })
   })
 
@@ -98,5 +99,13 @@ describe('archive local preferences', () => {
     expect(resolveArchiveDisplayPreferences(createDefaultSystemSettings(), { archivePreviewScale: 1 }).archivePreviewScale).toBe(50)
     expect(resolveArchiveDisplayPreferences(createDefaultSystemSettings(), { archiveWallCardWidth: 999 }).archiveWallCardWidth).toBe(420)
     expect(resolveArchiveDisplayPreferences(createDefaultSystemSettings(), { archiveWallCardWidth: 1 }).archiveWallCardWidth).toBe(160)
+  })
+  it('defaults to names only and persists an explicit type-code preference', () => {
+    const settings = createDefaultSystemSettings()
+    expect(resolveArchiveDisplayPreferences(settings, {}).archiveShowTypeCode).toBe(false)
+    writeArchiveLocalPreferences({ archiveShowTypeCode: true })
+    expect(resolveArchiveDisplayPreferences(settings, readArchiveLocalPreferences()).archiveShowTypeCode).toBe(true)
+    writeArchiveLocalPreferences({ archiveShowTypeCode: false })
+    expect(readArchiveLocalPreferences().archiveShowTypeCode).toBe(false)
   })
 })

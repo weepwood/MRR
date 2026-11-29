@@ -12,6 +12,8 @@ test('演示档案实际下载整份ZIP、选页ZIP与PDF，文件可独立解�
   expect(Object.keys(wholeZip.files)).toHaveLength(15)
   expect(await wholeZip.file('image-91001.svg')?.async('string')).toContain('合成影像 · 非真实病案')
 
+  await page.locator('.thumb-item').first().hover()
+
   await page.locator('.thumb-check').first().click()
   const selection = page.waitForEvent('download')
   await actions.getByRole('button', { name: /导出选中 ZIP（1）/ }).click()

@@ -3,7 +3,8 @@ import type { GalleryImage } from '../types'
 import { ArrowLeft, ArrowRight } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { actionDialog } from '@/ui/components/ActionDialog'
-import { TYPE_OPTIONS } from '../constants'
+import { getTypeLabel, TYPE_OPTIONS } from '../constants'
+import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
 
 defineOptions({ name: 'PreviewActionBar' })
 
@@ -14,7 +15,9 @@ const props = withDefaults(defineProps<{
   isSelected?: boolean
   showSelectionStatus?: boolean
   savingType?: boolean
+  showTypeCode?: boolean
 }>(), {
+  showTypeCode: false,
   isSelected: false,
   showSelectionStatus: true,
   savingType: false,
@@ -26,6 +29,16 @@ const emit = defineEmits<{
   toggle: []
 }>()
 
+function navigate(delta: number, event: MouseEvent) {
+  emit('navigate', delta)
+  restoreReaderFocusAfterPointer(event)
+}
+
+function toggle(event: MouseEvent) {
+  emit('toggle')
+  restoreReaderFocusAfterPointer(event)
+}
+
 const pendingType = ref(0)
 
 const currentType = computed(() => Number(props.image?.btype || 0))
@@ -36,7 +49,7 @@ async function confirmType() {
   if (!image || type === currentType.value) {
     return
   }
-  const label = TYPE_OPTIONS.find(item => item.value === type)?.label || '所选分类'
+  const label = getTypeLabel(type, props.showTypeCode)
   try {
     await actionDialog.confirm(
       `确认将第 ${props.index + 1} 张影像的分类切换为“${label}”吗？`,
@@ -66,7 +79,7 @@ watch(() => props.image, () => {
       size="small"
       @change="confirmType"
     >
-      <el-option v-for="item in TYPE_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
+      <el-option v-for="item in TYPE_OPTIONS" :key="item.value" :label="getTypeLabel(item.value, props.showTypeCode)" :value="item.value" />
     </el-select>
 
     <div
@@ -74,10 +87,10 @@ watch(() => props.image, () => {
       :class="{ 'preview-controls--navigation-only': !props.showSelectionStatus }"
     >
       <div class="page-navigation" aria-label="影像翻页">
-        <el-button circle size="small" :icon="ArrowLeft" :disabled="props.index === 0" aria-label="上一张影像" @click="emit('navigate', -1)" />
-        <el-button circle size="small" :icon="ArrowRight" :disabled="props.index >= props.total - 1" aria-label="下一张影像" @click="emit('navigate', 1)" />
+        <el-button circle size="small" :icon="ArrowLeft" :disabled="props.index === 0" aria-label="上一张影像" @click="navigate(-1, $event)" />
+        <el-button circle size="small" :icon="ArrowRight" :disabled="props.index >= props.total - 1" aria-label="下一张影像" @click="navigate(1, $event)" />
       </div>
-      <el-button v-if="props.showSelectionStatus" size="small" type="primary" :plain="!props.isSelected" @click="emit('toggle')">
+      <el-button v-if="props.showSelectionStatus" size="small" type="primary" :plain="!props.isSelected" @click="toggle">
         P{{ props.image?.pages ?? '-' }} {{ props.isSelected ? '已选' : '选中' }}
       </el-button>
     </div>

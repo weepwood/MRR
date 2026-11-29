@@ -81,6 +81,8 @@ test('底部操作区：选中数量只显示一次，选择前三项导出禁�
   }
   await expect(actions.getByRole('button', { name: /下载病案/ })).toBeEnabled()
 
+  await page.locator('.thumb-item').first().hover()
+
   await page.locator('.thumb-check').first().click()
   await expect(actions.locator('.archive-selection-count')).toHaveText(/已选\s*1\s*张/)
   await expect(actions.getByRole('button', { name: /导出选中 ZIP（1）/ })).toBeEnabled()
@@ -154,6 +156,7 @@ test('异步导出下载拒绝过期内容版本，手动重试正确版本后�
   let saved = 0
   page.on('download', () => { saved++ })
   await page.goto('/archive?bah=00009401')
+  await page.locator('.thumb-item').first().hover()
   await page.locator('.thumb-check').first().click()
   await page.getByRole('button', { name: /导出选中 ZIP（1）/ }).click()
   await expect(page.getByText('导出文件已生成，但下载未完成：导出文件版本已变化，请刷新任务后重试', { exact: true })).toBeVisible()

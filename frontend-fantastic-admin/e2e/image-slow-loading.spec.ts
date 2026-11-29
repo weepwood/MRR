@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer'
 import { expect, test } from '@playwright/test'
+import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 
 const reply = (data: unknown) => ({ code: 200, message: 'success', data })
 
@@ -14,11 +15,13 @@ async function gateImageRoute(page: import('@playwright/test').Page, image = 'sc
   const gate = new Promise<void>((resolve) => {
     release = resolve
   })
+  let requested = 0
   await page.route(`**/mock/${image}`, async (route) => {
+    requested++
     await gate
     await route.fulfill({ status: 200, contentType: 'image/png', body: TINY_PNG })
   })
-  return () => release!()
+  return { release: () => release!(), requested: () => requested }
 }
 
 async function mockArchivePage(page: import('@playwright/test').Page, count = 1) {
@@ -41,43 +44,73 @@ async function mockArchivePage(page: import('@playwright/test').Page, count = 1)
 }
 
 test('慢速网络：预览图未就绪时显示加载占位与提示，就绪后自动退场', async ({ page }) => {
-  const release = await gateImageRoute(page)
-  await mockArchivePage(page)
-  await page.goto('/archive?bah=00009301')
-
-  const img = page.locator('.preview-stage img.preview-image').first()
-  const tip = page.locator('.img-loading-tip').first()
-  await expect(tip).toBeVisible()
-  await expect(tip).toContainText('影像加载中')
-  await expect(img).not.toHaveClass(/is-loaded/)
-
-  release()
-  await expect(img).toHaveClass(/is-loaded/)
-  await expect(tip).toBeHidden()
+  const { release, requested } = await gateImageRoute(page)
+  try {
+    await mockArchivePage(page)
+    await page.goto('/archive?bah=00009301')
+    const img = page.locator('.preview-stage img.preview-image').first()
+    const tip = page.locator('.img-loading-tip').first()
+    await expect.poll(requested).toBeGreaterThan(0)
+    await expect(tip).toBeVisible()
+    await expect(tip).toContainText('影像加载中')
+    await expect(img).not.toHaveClass(/is-loaded/)
+    release()
+    await expect(img).toHaveClass(/is-loaded/)
+    await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(1)
+    await expect(tip).toBeHidden()
+  }
+  finally { release() }
 })
 
-test('慢速网络：缩略图加载中带微光占位，就绪后打标退场', async ({ page }) => {
-  const release = await gateImageRoute(page)
-  await mockArchivePage(page)
-  await page.goto('/archive?bah=00009301')
-
-  const thumbImg = page.locator('.thumb-item img').first()
-  await expect(thumbImg).toBeVisible()
-  await expect(thumbImg).not.toHaveClass(/is-loaded/)
-  // 微光占位在 img 自身背景上：加载中能读到渐变
-  const shimmering = await thumbImg.evaluate(img => getComputedStyle(img).backgroundImage.includes('linear-gradient'))
-  expect(shimmering, '加载中的缩略图应有微光渐变背景').toBe(true)
-
-  release()
-  await expect(thumbImg).toHaveClass(/is-loaded/)
+test('慢速网络：缩略图静态占位保持尺寸，就绪后打标且无布局跳动', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({ app: { enableMotion: true } })))
+  const { release, requested } = await gateImageRoute(page)
+  try {
+    await mockArchivePage(page)
+    await page.goto('/archive?bah=00009301')
+    await expect(page.locator('html')).toHaveAttribute('data-motion', 'on')
+    expect(await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)).toBe(false)
+    const thumbImg = page.locator('.thumb-item img').first()
+    const card = page.locator('.thumb-item').first()
+    await expect.poll(requested).toBeGreaterThan(0)
+    await expect(thumbImg).toBeVisible()
+    await expect(thumbImg).not.toHaveClass(/is-loaded/)
+    const geometry = () => card.evaluate((el) => {
+      const img = el.querySelector('img')!
+      const style = getComputedStyle(img)
+      const box = img.getBoundingClientRect()
+      const frame = el.getBoundingClientRect()
+      return { width: box.width, height: box.height, cardHeight: frame.height, background: style.backgroundColor, gradient: style.backgroundImage, animation: style.animationName, fit: style.objectFit, decoded: img.naturalWidth }
+    })
+    const before = await geometry()
+    expect(before.decoded).toBe(0)
+    expect(before.width).toBeGreaterThan(0)
+    expect(Math.abs(before.height / before.width - 1.414)).toBeLessThan(0.02)
+    expect(before.background).not.toBe('rgba(0, 0, 0, 0)')
+    expect(before.gradient).toBe('none')
+    expect(before.animation).toBe('none')
+    expect(before.fit).toBe('contain')
+    release()
+    await expect(thumbImg).toHaveClass(/is-loaded/)
+    await expect.poll(() => thumbImg.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(1)
+    const after = await geometry()
+    expect(Math.abs(after.width - before.width)).toBeLessThanOrEqual(1)
+    expect(Math.abs(after.height - before.height)).toBeLessThanOrEqual(1)
+    expect(Math.abs(after.cardHeight - before.cardHeight)).toBeLessThanOrEqual(1)
+    expect(after.animation).toBe('none')
+    expect(after.gradient).toBe('none')
+    expect(after.fit).toBe('contain')
+  }
+  finally { release() }
 })
 
 test('慢速网络：从已加载影像切到下一张时恢复加载提示', async ({ page }) => {
   await page.route('**/mock/scan-1.png', route => route.fulfill({ status: 200, contentType: 'image/png', body: TINY_PNG }))
-  const release = await gateImageRoute(page, 'scan-2.png')
-  await mockArchivePage(page, 2)
+  const { release, requested } = await gateImageRoute(page, 'scan-2.png')
 
   try {
+    await mockArchivePage(page, 2)
     await page.goto('/archive?bah=00009301')
     const img = page.locator('.single-stage img.preview-image')
     const tip = page.locator('.single-stage .img-loading-tip')
@@ -86,6 +119,7 @@ test('慢速网络：从已加载影像切到下一张时恢复加载提示', as
 
     await page.locator('.thumb-item').nth(1).click()
     await expect(img).toHaveAttribute('src', /scan-2\.png/)
+    await expect.poll(requested).toBeGreaterThan(0)
     await expect(img).not.toHaveClass(/is-loaded/, { timeout: 3000 })
     await expect(tip).toBeVisible()
 

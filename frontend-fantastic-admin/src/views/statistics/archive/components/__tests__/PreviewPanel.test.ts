@@ -10,52 +10,61 @@ vi.mock('../PreviewViewerToolbar.vue', () => ({ default: { template: '<div />' }
 
 afterEach(() => vi.unstubAllGlobals())
 
-describe('连续影像观察器生命周期', () => {
-  it('切换列表重新观察当前节点，旧回调与卸载后的回调不得改变选中页', async () => {
-    const observers: Array<{ callback: IntersectionObserverCallback, observe: ReturnType<typeof vi.fn>, disconnect: ReturnType<typeof vi.fn> }> = []
-    class Observer {
-      observe = vi.fn()
-      disconnect = vi.fn()
-      constructor(callback: IntersectionObserverCallback) {
-        observers.push({ callback, observe: this.observe, disconnect: this.disconnect })
-      }
-    }
-    vi.stubGlobal('IntersectionObserver', Observer)
-    // jsdom lacks scrollIntoView; only the mounted page nodes need a harmless stand-in.
-    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
-    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() })
+describe('连续影像滚动同步', () => {
+  it('以视口中心识别超高影像，列表替换和卸载取消旧帧', async () => {
+    const frames = new Map<number, FrameRequestCallback>()
+    let frameId = 0
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frames.set(++frameId, callback)
+      return frameId
+    })
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id))
     const onSelect = vi.fn()
     const wrapper = shallowMount(PreviewPanel, {
-      props: { image: { imageUrl: '/a.png' } as GalleryImage, previewList: ['/a.png', '/b.png'], index: 0, total: 2, isSelected: false, displayMode: 'scroll', onSelect },
+      props: { image: { imageUrl: '/a.png' } as GalleryImage, previewList: ['/a.png', '/b.png', '/c.png'], index: 0, total: 3, isSelected: false, displayMode: 'scroll', onSelect },
       global: { directives: { loading: () => {} } },
     })
+    const runFrame = () => {
+      const callbacks = [...frames.values()]
+      frames.clear()
+      callbacks.forEach(callback => callback(0))
+    }
     try {
       await nextTick()
       await nextTick()
-      const first = observers.at(-1)!
-      expect(first.observe).toHaveBeenCalledTimes(2)
-      const oldTarget = wrapper.findAll('.continuous-page')[1].element
-      await wrapper.setProps({ previewList: ['/c.png', '/d.png', '/e.png'], total: 3 })
       await nextTick()
+      const stage = wrapper.get('.preview-stage')
+      const element = stage.element as HTMLElement
+      Object.defineProperty(element, 'clientHeight', { configurable: true, value: 300 })
+      vi.spyOn(element, 'getBoundingClientRect').mockReturnValue({ top: 0, bottom: 300 } as DOMRect)
+      wrapper.findAll('.continuous-page').forEach((page, index) => {
+        const el = page.element as HTMLElement
+        Object.defineProperty(el, 'clientHeight', { configurable: true, value: 1000 })
+        vi.spyOn(el, 'getBoundingClientRect').mockImplementation(() => ({ top: index * 1016 - element.scrollTop, bottom: index * 1016 + 1000 - element.scrollTop } as DOMRect))
+      })
+      element.scrollTop = 1200
+      await stage.trigger('scroll')
+      runFrame()
+      expect(onSelect.mock.calls).toEqual([[1]])
+      await wrapper.setProps({ index: 1 })
+      expect(element.scrollTop).toBe(1200)
+      element.scrollTop = 2300
+      await stage.trigger('scroll')
+      expect(frames.size).toBe(1)
+      await wrapper.setProps({ previewList: ['/d.png', '/e.png'], total: 2, index: 0 })
       await nextTick()
-      const current = observers.at(-1)!
-      expect(current).not.toBe(first)
-      expect(first.disconnect).toHaveBeenCalled()
-      expect(current.observe).toHaveBeenCalledTimes(3)
-      first.callback([{ isIntersecting: true, intersectionRatio: 1, target: oldTarget } as IntersectionObserverEntry], {} as IntersectionObserver)
-      expect(onSelect).not.toHaveBeenCalled()
-      const target = wrapper.findAll('.continuous-page')[2].element
-      current.callback([{ isIntersecting: true, intersectionRatio: 1, target } as IntersectionObserverEntry], {} as IntersectionObserver)
-      expect(onSelect.mock.calls).toEqual([[2]])
+      expect(frames.size).toBe(0)
+      runFrame()
+      expect(onSelect.mock.calls).toEqual([[1]])
+      element.scrollTop += 100
+      await stage.trigger('scroll')
       wrapper.unmount()
-      expect(current.disconnect).toHaveBeenCalled()
-      current.callback([{ isIntersecting: true, intersectionRatio: 1, target } as IntersectionObserverEntry], {} as IntersectionObserver)
-      expect(onSelect.mock.calls).toEqual([[2]])
+      expect(frames.size).toBe(0)
+      runFrame()
+      expect(onSelect.mock.calls).toEqual([[1]])
     }
     finally {
       if (wrapper.exists()) { wrapper.unmount() }
-      if (original) { Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original) }
-      else { Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView') }
     }
   })
 })

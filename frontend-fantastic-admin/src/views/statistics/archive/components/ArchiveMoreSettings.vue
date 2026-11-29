@@ -25,6 +25,7 @@ const props = defineProps<{
   wallCardWidth: number
   wallDensity: ArchiveWallDensity
   wallShowMeta: boolean
+  showTypeCode: boolean
   hasLocalPreferences: boolean
 }>()
 
@@ -41,6 +42,7 @@ const emit = defineEmits<{
   'update:wallCardWidth': [size: number]
   'update:wallDensity': [density: ArchiveWallDensity]
   'update:wallShowMeta': [enabled: boolean]
+  'update:showTypeCode': [enabled: boolean]
   'reset': []
 }>()
 
@@ -254,6 +256,15 @@ const mouseGestures: { keys: string[], label: string }[] = [
                 { label: '单栏', value: 'single-column' },
               ]"
               @update:model-value="emit('update:typeDisplayMode', $event as ArchiveTypeDisplayMode)"
+            />
+          </div>
+
+          <div class="settings-row">
+            <span>显示分类编号</span>
+            <el-switch
+              :model-value="props.showTypeCode"
+              aria-label="显示分类编号"
+              @update:model-value="emit('update:showTypeCode', $event === true)"
             />
           </div>
 

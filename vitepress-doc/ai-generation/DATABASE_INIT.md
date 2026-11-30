@@ -1,5 +1,7 @@
 # 数据库初始化指南
 
+> **本文件已废弃，内容与当前实现相反，不要照做。** 现行做法是 Flyway 在应用首次连接数据库时自动迁移（`spring.flyway.enabled=true`、`spring.sql.init.mode=never`），且文中引用的 `schema-postgresql.sql` 已于 2026-11-30 删除。正确入口见 `vitepress-doc/development/setup.md` 与 `docs/engineering/local-development.md`。
+
 ## 重要说明
 
 从 v2.0 开始,数据库 schema 初始化已改为**手动执行**,以避免 Spring Boot 自动初始化时的兼容性问题。

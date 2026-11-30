@@ -1,6 +1,6 @@
 # 管理员密码恢复
 
-风险 P1。事实来源：`AuthUserMapper#resetPassword`、`PasswordUtil`、`V20260719053000__user_credential_lifecycle.sql`、`UserController`。
+风险 P1。适用 1.2 及以后（引用 `V20261129001600__security_change_audit.sql`；1.0/1.1 没有 `mr_security_change_audit`，对应审计步骤以 `SECURITY_AUDIT` 日志为准）。事实来源：`AuthUserMapper#resetPassword`、`AuthServiceImpl#resetPassword`、`PasswordUtil`、`V20260719053000__user_credential_lifecycle.sql`、`UserController`。
 
 ## 背景
 
@@ -31,8 +31,9 @@
 
 1. 管理员登录 →「系统管理 → 用户管理」→ 目标账号 → 重置密码。
 2. 接口 `POST /api/v1/users/{id}/password/reset` 需再次验证**操作者本人**的管理员密码。
-3. 系统行为（与 `AuthUserMapper#resetPassword` 一致）：写入新 bcrypt、`must_change_password = true`、`temporary_password_expires_at = 当前时间 + N 小时`、`password_reset_at`、`password_reset_by`、`password_version + 1`，并记录 `USER_PASSWORD_RESET` 审计。
-4. 临时密码只在响应中返回一次，由操作人当面交付；账号首次登录被 `PasswordChangeRequiredInterceptor` 强制改密。
+3. 系统行为（与 `AuthUserMapper#resetPassword` 一致）：写入新 bcrypt、`must_change_password = true`、`temporary_password_expires_at = 当前时间 + N 小时`、`password_reset_at`、`password_reset_by`、`password_version + 1`。
+4. 审计落两处：事务内写入 `app.mr_security_change_audit`（`event_type = 'USER_PASSWORD_RESET'`，含 `actor_user_id` / `target_user_id`，见 `V20261129001600__security_change_audit.sql`），提交后再写 `SECURITY_AUDIT` 结构化日志（含 `passwordVersion` 和临时口令到期时间）。
+5. 临时密码只在响应中返回一次，由操作人当面交付；账号首次登录被 `PasswordChangeRequiredInterceptor` 强制改密。
 
 注意：接口拒绝"管理员重置自己"，且仅 `status = 'active'` 的账号可重置。因此**唯一管理员被锁定的场景，本路径不可用**，走下面的兜底。
 
@@ -74,6 +75,8 @@ SELECT username, role_code, status, must_change_password, password_version, pass
 
 5. 收尾：若 `pgcrypto` 不是既有依赖，确认无其他对象使用后 `DROP EXTENSION pgcrypto;`。
 
+**这条路径不产生应用审计。** 手工 SQL 不经过 `AuthServiceImpl`，因此 `app.mr_security_change_audit` 与 `SECURITY_AUDIT` 日志都不会有记录，且该表的 `actor_user_id` 有非空约束，无法补写"由谁执行"。执行人、时间、原因、影响账号必须写入运维变更记录，并在事后复核 `password_version` 与登录情况。
+
 ## 禁止做法
 
 - 把密码、哈希、临时口令提交到仓库、Issue、PR、截图或日志。
@@ -84,8 +87,9 @@ SELECT username, role_code, status, must_change_password, password_version, pass
 
 ## 验证清单
 
-- [ ] `git grep -n "2a\$12\$" -- backend-repo/src/main/resources` 无结果。
+- [ ] `git grep -n "2a\$12\$" -- backend-repo/src/main/resources` 无结果（基线迁移的种子哈希除外，见上文残余风险）。
 - [ ] 目标账号首次登录被强制改密，未改密前访问业务接口被拦截。
 - [ ] 恢复前签发的 JWT 在恢复后返回 401（`password_version` 已失效）。
-- [ ] `security_audit` 有本次操作记录；手动 SQL 路径在运维记录中留下操作人与时间。
+- [ ] 走应用路径时：`SELECT event_type, actor_user_id, target_user_id, observed_at FROM app.mr_security_change_audit WHERE event_type = 'USER_PASSWORD_RESET' ORDER BY observed_at DESC LIMIT 5;` 能看到本次记录。
+- [ ] 走手工 SQL 时：运维变更记录已写入操作人、时间、原因与账号；不要声称审计表有记录。
 - [ ] `pgcrypto` 扩展状态与清理结论已记录。

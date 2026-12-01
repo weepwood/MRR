@@ -79,7 +79,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: frontend-fantastic-admin/.node-version
-          cache: pnpm
+          cache: ${{ (inputs.full || inputs.live_checks || inputs.frontend_checks) && 'pnpm' || '' }}
+          package-manager-cache: false
           cache-dependency-path: frontend-fantastic-admin/pnpm-lock.yaml
       - uses: actions/setup-python@v7
         with:

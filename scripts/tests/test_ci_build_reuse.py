@@ -1,4 +1,5 @@
 from pathlib import Path
+from itertools import product
 import re
 import unittest
 
@@ -95,6 +96,40 @@ class CiBuildReuseTest(unittest.TestCase):
         self.assertEqual(2, len(re.findall(r"frontend_checks:\n\s+type: boolean\n\s+default: true\n", triggers)))
         frontend = package.split("- name: Test, build and embed frontend", 1)[1].split("- name:", 1)[0]
         self.assertIn("if: inputs.full || inputs.live_checks || inputs.frontend_checks", frontend)
+
+    def test_pnpm_cache_is_enabled_only_when_frontend_dependencies_are_installed(self):
+        package = (ROOT / ".github/workflows/windows-release-package.yml").read_text(encoding="utf-8")
+        setup = package.split("- uses: actions/setup-node@v7", 1)[1].split("\n      - ", 1)[0]
+        frontend = package.split("- name: Test, build and embed frontend", 1)[1].split("- name:", 1)[0]
+        cache = re.search(r"^\s+cache:\s*(.*?)\s*$", setup, re.MULTILINE).group(1)
+        frontend_if = re.search(r"^\s+if:\s*(.*?)\s*$", frontend, re.MULTILINE).group(1)
+
+        def resolve_condition(expression, inputs):
+            terms = [term.strip() for term in expression.split("||")]
+            self.assertTrue(all(re.fullmatch(r"inputs\.(?:full|live_checks|frontend_checks)", term)
+                                for term in terms), expression)
+            return any(inputs[term.removeprefix("inputs.")] for term in terms)
+
+        def resolve_cache(expression, inputs):
+            if expression == "pnpm":
+                return expression
+            conditional = re.fullmatch(
+                r"\$\{\{\s*\(\s*(.*?)\s*\)\s*&&\s*'pnpm'\s*\|\|\s*''\s*\}\}", expression
+            )
+            self.assertIsNotNone(conditional, expression)
+            return "pnpm" if resolve_condition(conditional.group(1), inputs) else ""
+
+        self.assertIn("node-version-file: frontend-fantastic-admin/.node-version", setup)
+        self.assertIn("cache-dependency-path: frontend-fantastic-admin/pnpm-lock.yaml", setup)
+        # setup-node v7 can otherwise auto-enable npm caching from a root package.json.
+        self.assertRegex(setup, r"(?m)^\s+package-manager-cache:\s*false\s*$")
+        self.assertIn("pnpm install --frozen-lockfile", frontend)
+        for full, live_checks, frontend_checks in product((False, True), repeat=3):
+            inputs = dict(full=full, live_checks=live_checks, frontend_checks=frontend_checks)
+            with self.subTest(**inputs):
+                frontend_required = full or live_checks or frontend_checks
+                self.assertEqual(frontend_required, resolve_condition(frontend_if, inputs))
+                self.assertEqual("pnpm" if frontend_required else "", resolve_cache(cache, inputs))
 
     def test_main_integration_skips_jacoco_but_full_candidate_keeps_coverage(self):
         package = (ROOT / ".github/workflows/windows-release-package.yml").read_text(encoding="utf-8")

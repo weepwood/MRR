@@ -139,7 +139,7 @@ cd backend-repo
 
 迁移目录为 `backend-repo/src/main/resources/db/migration`，命名 `VyyyyMMddHHmmss__description.sql`。
 
-不要用 `psql -f` 手工导入结构。绕过 Flyway 会让 `flyway_schema_history` 缺失或与实际结构不一致，后续迁移会失败、重复执行或被误判为需要 baseline；历史上 `backend-repo/src/main/resources/schema-postgresql.sql` 就是这样一份手工快照，已于 2026-11-30 删除。
+不要用 `psql -f` 手工导入结构。绕过 Flyway 会让 `flyway_schema_history` 缺失或与实际结构不一致，后续迁移会失败、重复执行或被误判为需要 baseline；历史上 `backend-repo/src/main/resources/schema-postgresql.sql` 就是这样一份手工快照，已移除。
 
 已进入 `main` 的迁移不可修改、重命名或删除，修正一律新增前向迁移。种子账号首次登录必须改密，凭据丢失时的恢复流程见 `docs/engineering/admin-password-recovery.md`。
 

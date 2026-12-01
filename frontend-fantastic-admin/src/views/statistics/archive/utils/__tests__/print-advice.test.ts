@@ -25,7 +25,8 @@ describe('conservative scan advice', () => {
       const source = sample(kind)
       const snapshot = source.slice()
       expect(advisePrintEnhancement(source, width, height).settings).toEqual(defaultEnhancement())
-      expect(source).toEqual(snapshot)
+      expect(source.byteLength).toBe(snapshot.byteLength)
+      expect(source.every((value, index) => value === snapshot[index])).toBe(true)
     }
   })
   it('offers only optional bounded color-preserving settings for faint and uneven paper', () => {

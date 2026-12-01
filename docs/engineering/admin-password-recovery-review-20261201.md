@@ -1,6 +1,6 @@
 # 管理员恢复手册：审查与验证
 
-状态：进行中，P1；关联 #870、PR #871。负责人 Codex；分支 `fix/v1.2-admin-credentials`；工作区 `D:/Project/MRR/.claude/worktrees/codex-870-recovery`；审查基线 `a1d75e727ba91c9eff3a3cebc49758279b21a467`。
+状态：本地修订和验证已完成，远端审查与合并状态以 PR 为准；P1，关联 #870、PR #871。负责人 Codex；分支 `fix/v1.2-admin-credentials`；工作区 `D:/Project/MRR/.claude/worktrees/codex-870-recovery`；审查基线 `a1d75e727ba91c9eff3a3cebc49758279b21a467`。
 
 ## 问题与范围
 

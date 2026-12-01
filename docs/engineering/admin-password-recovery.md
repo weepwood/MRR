@@ -4,26 +4,7 @@
 
 ## 背景
 
-2026-11-30 删除 `backend-repo/src/main/resources/reset-br-admin-password.sql`。该文件把 `br_admin` 的 bcrypt 哈希与明文口令写进源码，任何拿到仓库、构建产物或历史快照的人都能直接获得 `ADMIN` 角色。它不是运维工具，是凭据泄漏。
-
-仓库内不得再次出现固定密码、固定密码哈希、可预测的初始口令，或"执行即可登录"的脚本。恢复路径必须满足三个条件：密码现场生成、写入时强制改密、密码版本自增使旧令牌失效。
-
-## 现状：基线迁移内置的种子账号
-
-只删除 `reset-br-admin-password.sql` 不足以清除已知口令。`V20260715113552__baseline_schema.sql` 的 7.2 节同样写入了四个账号的固定 bcrypt 哈希（`br_admin` 与已删除文件中的哈希完全相同，其余为 `admin`、`doctor1`、`nurse1`）。已进 `main` 的迁移不可修改，因此现状是：
-
-- `V20260719174500__force_seed_account_password_change.sql` 已对"用户名 + 种子哈希同时匹配"的账号置 `must_change_password = TRUE`。**只有从未改过密码的种子账号受影响**，正式环境里已改过密码的账号不会被触碰。
-- 残余风险窗口：从安装完成到真正的管理员首次登录之间，任何能访问登录页的人都可以用公开的种子口令抢先登录并改成自己的密码，随后 `must_change_password` 被清除。医院内网环境下窗口窄但真实存在。
-- `V20260715113552` 的种子语句使用 `ON CONFLICT (username) DO UPDATE SET password_hash = EXCLUDED.password_hash`。Flyway 保证一次性执行，因此当前不可利用，但它意味着未来任何形式的重放都会把密码打回已知值。后续新基线不得沿用该写法。
-
-### 建议的前向修复（P1，需批准后实施）
-
-方向二选一，都改变首次安装行为，不得由实施者单方面决定：
-
-1. **迁移侧随机化**：新增前向迁移，仅当 `username` 与种子哈希同时匹配时，把密码改为不可知的随机值（`crypt(gen_random_uuid()::text, gen_salt('bf', 12))`），并保留 `must_change_password`。对已改密账号是空操作；对全新安装则彻底关闭抢先登录窗口，代价是首次启用必须走本文兜底流程。
-2. **安装侧生成**：在 Windows 首次安装脚本中生成随机管理员口令（与已有的随机 JWT/AES 密钥同一处置方式），写入受限权限文件并打印一次，同时让上述迁移只对"未被安装脚本处理过"的账号生效。
-
-推荐 2，因为不改变"装完即可用"的交付体验，且与 `#698` 的密钥处置一致；1 作为无部署链改动时的最小可行方案。
+仓库不应提供可直接使用的固定管理员恢复凭据。本手册采用现场生成密码、强制改密和递增密码版本的恢复方式。历史内容的处置、现场凭据轮换及已有会话失效须另行核验，不能因删除脚本而视为完成。
 
 ## 首选：系统内由另一位管理员重置
 
@@ -95,7 +76,7 @@ SELECT username, role_code, status, must_change_password, password_version, pass
 
 ## 验证清单
 
-- [ ] `git ls-files --error-unmatch backend-repo/src/main/resources/reset-br-admin-password.sql` 返回非零；历史迁移中的种子哈希仍需按独立提案处理，不能宣称历史凭据已清除。
+- [ ] `git ls-files --error-unmatch backend-repo/src/main/resources/reset-br-admin-password.sql` 返回非零；历史凭据处置和现场轮换须另行核验。
 - [ ] 目标账号首次登录被强制改密，未改密前访问业务接口被拦截。
 - [ ] 恢复前签发的 JWT 在恢复后返回 401（`password_version` 已失效）。
 - [ ] 走应用路径时：按目标用户 ID 查询 `app.mr_security_change_audit` 的 `USER_PASSWORD_RESET` 记录，并核对操作者与时间。

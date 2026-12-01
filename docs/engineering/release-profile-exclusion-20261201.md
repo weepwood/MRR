@@ -6,6 +6,10 @@ P1；关联 #879。负责人 Codex，分支 `codex/release-profile-exclusion`，
 
 原有 `local.config.exclude=true` 排除 local 配置，但未覆盖机器专用 profile。发布和本地工具使用此开关时，机器专用 profile 仍会被复制到构建输出。添加三种常见扩展名的排除，并扩展既有 `verify_local_config_excluded`，使复用包含这些条目的 JAR 时失败。标准配置与本地模板保留；默认未启用排除开关时的行为不变。
 
+## 开发镜像构建阻塞
+
+PR #880 的开发镜像检查两次因 Ubuntu 软件源 HTTP 连接超时而未能安装 `unzip`，后端与 Windows 检查通过。作为完成该 PR 实际镜像验证的必要前置，在开发镜像构建阶段仅将 Ubuntu 官方软件源切换为 HTTPS；保留包校验、Maven Wrapper 校验和原有构建/启动检查。已对 Dockerfile 的实际改写片段使用合成传统 sources.list 与 deb822 配置验证：三种 Ubuntu 地址变为 HTTPS、其他地址不变，缺少传统文件时仍正常；本机 Docker 引擎未启动，真实镜像和软件源可用性以新 SHA 的远端检查结果为准。
+
 ## 验证与限制
 
 - RED：原校验对三个合成机器 profile 未拒绝；干净隔离工作区的原 Maven 资源复制在开关开启时仍存在机器 profile。

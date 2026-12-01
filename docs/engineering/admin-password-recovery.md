@@ -30,7 +30,7 @@
 适用于还有至少一个可用 `ADMIN` 账号的情况。
 
 1. 管理员登录 →「系统管理 → 用户管理」→ 目标账号 → 重置密码。
-2. 接口 `POST /api/v1/users/{id}/password/reset` 需再次验证**操作者本人**的管理员密码。
+2. 接口 `POST /api/v1/auth/users/{id}/password/reset` 需再次验证**操作者本人**的管理员密码。
 3. 系统行为（与 `AuthUserMapper#resetPassword` 一致）：写入新 bcrypt、`must_change_password = true`、`temporary_password_expires_at = 当前时间 + N 小时`、`password_reset_at`、`password_reset_by`、`password_version + 1`。
 4. 审计落两处：事务内写入 `app.mr_security_change_audit`（`event_type = 'USER_PASSWORD_RESET'`，含 `actor_user_id` / `target_user_id`，见 `V20261129001600__security_change_audit.sql`），提交后再写 `SECURITY_AUDIT` 结构化日志（含 `passwordVersion` 和临时口令到期时间）。
 5. 临时密码只在响应中返回一次，由操作人当面交付；账号首次登录被 `PasswordChangeRequiredInterceptor` 强制改密。
@@ -39,31 +39,37 @@
 
 ## 兜底：已无可用管理员时的现场操作
 
-前置条件：维护窗口；数据库已备份；已确认目标账号名；具备 PostgreSQL 直连权限；操作人身份与时间写入运维记录。
+前置条件：维护窗口；数据库已备份；已确认目标为启用的管理员账号；具备 PostgreSQL 直连权限；操作人身份与时间写入运维记录。确认客户端命令历史、数据库语句日志及审计扩展不会保存下面输入的明文口令；如果无法确保不会记录明文，停止此路径并由运维人员确定安全恢复方式。
 
 1. 现场生成随机密码，不写入任何文件或聊天记录：
 
 ```powershell
--join ((48..57) + (65..90) + (97..122) | Get-Random -Count 24 | ForEach-Object { [char]$_ })
+$bytes = New-Object byte[] 24
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+([Convert]::ToBase64String($bytes)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
 ```
 
-2. 生成 bcrypt 并更新账号。必须使用 `bf` + cost 12，与 `PasswordUtil` 的 `BCryptPasswordEncoder(12)` 一致；`$2a$12$` 前缀可直接被 `BCrypt#matches` 校验。
+2. 先由数据库管理员确认 `pgcrypto` 尚未安装或已安装在 `public` schema，且具备所需权限；若已安装在其他 schema，不要移动扩展，应停止并确定该环境的限定函数名。生成 bcrypt 并更新账号，必须使用 `bf` + cost 12，与 `PasswordUtil` 的 `BCryptPasswordEncoder(12)` 一致；`$2a$12$` 前缀可直接被 `BCrypt#matches` 校验。
 
 ```sql
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
+BEGIN;
+CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public;
 
 UPDATE app.mr_auth_user
-   SET password_hash                = crypt('<现场输入的新密码>', gen_salt('bf', 12)),
+   SET password_hash                = public.crypt('<现场输入的新密码>', public.gen_salt('bf', 12)),
        must_change_password         = true,
        temporary_password_expires_at = NOW() + INTERVAL '24 hours',
        password_reset_at            = NOW(),
        password_version             = password_version + 1,
        updated_at                   = NOW()
  WHERE username = '<管理员账号>'
-   AND status = 'active';
+   AND status = 'active'
+   AND upper(role_code) = 'ADMIN'
+RETURNING id, username, role_code, status, password_version;
 ```
 
-3. 校验写入结果，`must_change_password` 必须为 `t`，`password_version` 必须比操作前大 1：
+3. 在同一会话和事务内确认更新恰好返回一行，再核对写入结果：`must_change_password` 必须为 `t`，`password_version` 必须比操作前大 1：
 
 ```sql
 SELECT username, role_code, status, must_change_password, password_version, password_reset_at
@@ -71,11 +77,13 @@ SELECT username, role_code, status, must_change_password, password_version, pass
  WHERE username = '<管理员账号>';
 ```
 
+核对全部通过后在同一会话执行 `COMMIT;`。如果返回零行、多行或出现错误，执行 `ROLLBACK;` 并核对账号及数据库状态；不要在未决定提交或回滚时离开事务。
+
 4. 用新密码登录 → 被强制改密 → 改密成功后 `must_change_password` 回落为 `f`、`password_changed_at` 写入、`password_version` 再 +1。
 
-5. 收尾：若 `pgcrypto` 不是既有依赖，确认无其他对象使用后 `DROP EXTENSION pgcrypto;`。
+5. 收尾：若本次安装了 `pgcrypto`，不要自动删除；由数据库管理员确认依赖与恢复策略后单独处理。
 
-**这条路径不产生应用审计。** 手工 SQL 不经过 `AuthServiceImpl`，因此 `app.mr_security_change_audit` 与 `SECURITY_AUDIT` 日志都不会有记录，且该表的 `actor_user_id` 有非空约束，无法补写"由谁执行"。执行人、时间、原因、影响账号必须写入运维变更记录，并在事后复核 `password_version` 与登录情况。
+**手工 SQL 不产生应用审计。** 此路径不经过 `AuthServiceImpl`，不会写入 `app.mr_security_change_audit` 或 `SECURITY_AUDIT` 日志；重置事件要求真实操作者，不得伪造应用审计。操作人、时间、原因和影响账号须按现场制度记录，记录中不得包含口令或哈希，并在事后复核 `password_version` 与登录情况。
 
 ## 禁止做法
 
@@ -87,9 +95,9 @@ SELECT username, role_code, status, must_change_password, password_version, pass
 
 ## 验证清单
 
-- [ ] `git grep -n "2a\$12\$" -- backend-repo/src/main/resources` 无结果（基线迁移的种子哈希除外，见上文残余风险）。
+- [ ] `git ls-files --error-unmatch backend-repo/src/main/resources/reset-br-admin-password.sql` 返回非零；历史迁移中的种子哈希仍需按独立提案处理，不能宣称历史凭据已清除。
 - [ ] 目标账号首次登录被强制改密，未改密前访问业务接口被拦截。
 - [ ] 恢复前签发的 JWT 在恢复后返回 401（`password_version` 已失效）。
-- [ ] 走应用路径时：`SELECT event_type, actor_user_id, target_user_id, observed_at FROM app.mr_security_change_audit WHERE event_type = 'USER_PASSWORD_RESET' ORDER BY observed_at DESC LIMIT 5;` 能看到本次记录。
-- [ ] 走手工 SQL 时：运维变更记录已写入操作人、时间、原因与账号；不要声称审计表有记录。
+- [ ] 走应用路径时：按目标用户 ID 查询 `app.mr_security_change_audit` 的 `USER_PASSWORD_RESET` 记录，并核对操作者与时间。
+- [ ] 走手工 SQL 时：运维变更记录已写入操作人、时间、原因与账号，且不含口令或哈希；不要声称应用审计表有记录。
 - [ ] `pgcrypto` 扩展状态与清理结论已记录。

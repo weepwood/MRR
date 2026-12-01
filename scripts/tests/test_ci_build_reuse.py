@@ -51,6 +51,15 @@ class CiBuildReuseTest(unittest.TestCase):
         release = (ROOT / ".github/workflows/windows-release-package.yml").read_text(encoding="utf-8")
         self.assertNotIn("pull_request:", release.split('permissions:', 1)[0])
 
+    def test_candidate_checks_backend_configuration_before_artifact_steps(self):
+        package = (ROOT / ".github/workflows/windows-release-package.yml").read_text(encoding="utf-8")
+        identity = package.split("- name: Verify backend build identity", 1)[1].split("- name:", 1)[0]
+        self.assertNotRegex(identity, r"(?m)^\s+if:")
+        self.assertIn("verify_local_config_excluded", identity)
+        self.assertIn('"${BACKEND_JAR}"', identity)
+        self.assertLess(package.index("verify_local_config_excluded"), package.index("- name: Share candidate files"))
+        self.assertLess(package.index("verify_local_config_excluded"), package.index("- name: Share only the candidate JAR"))
+
     def test_pr_mock_regression_and_full_candidate_are_distinct(self):
         quality = (ROOT / ".github/workflows/quality-gate.yml").read_text(encoding="utf-8")
         self.assertNotIn("pnpm test:e2e", quality)

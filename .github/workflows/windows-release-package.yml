@@ -142,6 +142,7 @@ jobs:
           unzip -p "${BACKEND_JAR}" META-INF/build-info.properties | grep -F "build.version=${PRODUCT_VERSION}"
           unzip -p "${BACKEND_JAR}" BOOT-INF/classes/git.properties > backend-git.properties
           grep -F "${SOURCE_SHA}" backend-git.properties || grep -F "${SOURCE_SHA:0:7}" backend-git.properties
+          python -c 'from pathlib import Path; from scripts.dev import verify_local_config_excluded; import sys; verify_local_config_excluded(Path(sys.argv[1]))' "${BACKEND_JAR}"
           echo "BACKEND_JAR=${BACKEND_JAR}" >> "${GITHUB_ENV}"
       - name: Coverage evidence for optional manual reports
         if: always() && inputs.full

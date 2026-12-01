@@ -8,7 +8,9 @@ P1；关联 #879。负责人 Codex，分支 `codex/release-profile-exclusion`，
 
 ## 开发镜像构建阻塞
 
-PR #880 的开发镜像检查两次因 Ubuntu 软件源 HTTP 连接超时而未能安装 `unzip`，后端与 Windows 检查通过。作为完成该 PR 实际镜像验证的必要前置，在开发镜像构建阶段仅将 Ubuntu 官方软件源切换为 HTTPS；保留包校验、Maven Wrapper 校验和原有构建/启动检查。已对 Dockerfile 的实际改写片段使用合成传统 sources.list 与 deb822 配置验证：三种 Ubuntu 地址变为 HTTPS、其他地址不变，缺少传统文件时仍正常；本机 Docker 引擎未启动，真实镜像和软件源可用性以新 SHA 的远端检查结果为准。
+PR #880 的开发镜像检查两次因 Ubuntu 软件源 HTTP 连接超时而无法安装 `unzip`；改用 HTTPS 后仍无法获取软件包。改为在构建阶段复用 JDK 的 `jar` 解压 Maven Wrapper 已校验的 ZIP，临时适配脚本只在 Wrapper 启动时进入 PATH，解压后补齐 Maven 启动脚本的执行位，随后删除。Wrapper 的固定 SHA-256 校验和实际镜像构建/启动门禁均保留。
+
+在隔离回环服务上使用合成 Maven ZIP 运行实际 Wrapper：正确校验和可启动，错误校验和及缺少 Maven 可执行文件均被拒绝；测试路径包含空格。本机 Docker 引擎未启动，真实镜像和实际 Maven 下载仍以新 SHA 的远端检查为准。
 
 ## 验证与限制
 

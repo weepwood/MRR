@@ -19,27 +19,20 @@ RUN pnpm build
 FROM eclipse-temurin:21-jdk AS backend-build
 WORKDIR /workspace/backend-repo
 ARG SOURCE_REVISION
-RUN set -eux; \
-    for source in /etc/apt/sources.list /etc/apt/sources.list.d/*.sources; do \
-        if [ -f "$source" ]; then \
-            sed -i \
-                -e 's|http://archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' \
-                -e 's|http://security.ubuntu.com/ubuntu|https://security.ubuntu.com/ubuntu|g' \
-                -e 's|http://ports.ubuntu.com/ubuntu-ports|https://ports.ubuntu.com/ubuntu-ports|g' "$source"; \
-        fi; \
-    done; \
-    apt-get update && apt-get install -y --no-install-recommends unzip; \
-    rm -rf /var/lib/apt/lists/*
 COPY backend-repo/mvnw ./mvnw
 COPY backend-repo/.mvn ./.mvn
 COPY backend-repo/pom.xml ./
+# The JDK extracts the Wrapper ZIP after its pinned checksum is verified.
+COPY backend-repo/scripts/maven-wrapper-unzip.sh /tmp/mrr-wrapper-bin/unzip
 # Retry only the pinned, checksum-verified Wrapper bootstrap, not build/test failures.
 RUN set -eu; \
+    chmod +x /tmp/mrr-wrapper-bin/unzip; \
     for attempt in 1 2 3; do \
-        if bash mvnw -q -B -ntp --version; then break; fi; \
+        if PATH="/tmp/mrr-wrapper-bin:$PATH" bash mvnw -q -B -ntp --version; then break; fi; \
         test "$attempt" -lt 3; \
         sleep "$((attempt * 3))"; \
     done; \
+    rm -rf /tmp/mrr-wrapper-bin; \
     bash mvnw -q -B -ntp dependency:go-offline
 COPY backend-repo/src ./src
 COPY --from=frontend-build /workspace/frontend-fantastic-admin/dist /workspace/frontend-dist

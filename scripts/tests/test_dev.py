@@ -34,12 +34,30 @@ class DevLifecycleTest(unittest.TestCase):
             stop.assert_called_once_with(start.return_value)
 
     def test_reused_jar_with_local_configuration_is_rejected(self):
+        for suffix in ("properties", "yml", "yaml"):
+            with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as folder:
+                jar = Path(folder) / "app.jar"
+                with ZipFile(jar, "w") as output:
+                    output.writestr(f"BOOT-INF/classes/application-local.{suffix}", "synthetic=true")
+                with self.assertRaisesRegex(RuntimeError, "Local configuration"):
+                    verify_local_config_excluded(jar)
+
+    def test_reused_jar_with_machine_profile_is_rejected(self):
+        for suffix in ("properties", "yml", "yaml"):
+            with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as folder:
+                jar = Path(folder) / "app.jar"
+                with ZipFile(jar, "w") as output:
+                    output.writestr(f"BOOT-INF/classes/application-mac.{suffix}", "synthetic=true")
+                with self.assertRaisesRegex(RuntimeError, "Local configuration"):
+                    verify_local_config_excluded(jar)
+
+    def test_reused_jar_allows_default_and_local_template_configuration(self):
         with tempfile.TemporaryDirectory() as folder:
-            jar = Path(folder) / 'app.jar'
-            with ZipFile(jar, 'w') as output:
-                output.writestr('BOOT-INF/classes/application-local.properties', 'synthetic=true')
-            with self.assertRaisesRegex(RuntimeError, 'Local configuration'):
-                verify_local_config_excluded(jar)
+            jar = Path(folder) / "app.jar"
+            with ZipFile(jar, "w") as output:
+                output.writestr("BOOT-INF/classes/application.properties", "synthetic=true")
+                output.writestr("BOOT-INF/classes/application-local.template.properties", "synthetic=true")
+            verify_local_config_excluded(jar)
 
     @unittest.skipUnless(os.name == 'nt', 'NTFS DACL requires Windows')
     def test_first_use_protects_new_directory(self):

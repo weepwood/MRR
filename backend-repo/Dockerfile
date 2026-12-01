@@ -19,8 +19,17 @@ RUN pnpm build
 FROM eclipse-temurin:21-jdk AS backend-build
 WORKDIR /workspace/backend-repo
 ARG SOURCE_REVISION
-RUN apt-get update && apt-get install -y --no-install-recommends unzip \
-    && rm -rf /var/lib/apt/lists/*
+RUN set -eux; \
+    for source in /etc/apt/sources.list /etc/apt/sources.list.d/*.sources; do \
+        if [ -f "$source" ]; then \
+            sed -i \
+                -e 's|http://archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' \
+                -e 's|http://security.ubuntu.com/ubuntu|https://security.ubuntu.com/ubuntu|g' \
+                -e 's|http://ports.ubuntu.com/ubuntu-ports|https://ports.ubuntu.com/ubuntu-ports|g' "$source"; \
+        fi; \
+    done; \
+    apt-get update && apt-get install -y --no-install-recommends unzip; \
+    rm -rf /var/lib/apt/lists/*
 COPY backend-repo/mvnw ./mvnw
 COPY backend-repo/.mvn ./.mvn
 COPY backend-repo/pom.xml ./

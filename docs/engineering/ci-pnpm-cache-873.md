@@ -1,6 +1,6 @@
 # #873：发布工作流 pnpm 缓存
 
-状态：进行中。负责人：Codex。分支：`codex/873-ci-cache`；独立工作区：`D:/Project/MRR/.claude/worktrees/codex-873-ci-cache`；基线：`origin/integration/v1.2` 的 `de4241bdec694cb04cce1270f92b134e20769640`。关联 [Issue #873](https://github.com/weepwood/MRR/issues/873)；尚未推送或创建此修复的 PR。
+状态：进行中。负责人：Codex。分支：`codex/873-ci-cache`；独立工作区：`D:/Project/MRR/.claude/worktrees/codex-873-ci-cache`；基线：`origin/integration/v1.2` 的 `de4241bdec694cb04cce1270f92b134e20769640`。关联 [Issue #873](https://github.com/weepwood/MRR/issues/873)；远端 PR 和 CI 状态以 GitHub 实际结果为准。
 
 ## 问题与范围
 

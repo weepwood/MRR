@@ -30,12 +30,23 @@ try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
 ([Convert]::ToBase64String($bytes)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
 ```
 
-2. 先由数据库管理员确认 `pgcrypto` 尚未安装或已安装在 `public` schema，且具备所需权限；若已安装在其他 schema，不要移动扩展，应停止并确定该环境的限定函数名。生成 bcrypt 并更新账号，必须使用 `bf` + cost 12，与 `PasswordUtil` 的 `BCryptPasswordEncoder(12)` 一致；`$2a$12$` 前缀可直接被 `BCrypt#matches` 校验。
+2. 先由数据库管理员确认 `pgcrypto` 尚未安装或已安装在 `public` schema，且具备所需权限；若已安装在其他 schema，不要移动扩展，应停止并确定该环境的限定函数名。然后在同一数据库会话中启动事务，读取并锁定目标账号：
 
 ```sql
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public;
 
+SELECT id, username, role_code, status, password_version
+  FROM app.mr_auth_user
+ WHERE username = '<管理员账号>'
+   AND status = 'active'
+   AND upper(role_code) = 'ADMIN'
+ FOR UPDATE;
+```
+
+3. 仅当查询恰好返回一行时，记录操作前的 `password_version`，再在同一会话和事务内执行下面的更新；否则执行 `ROLLBACK;` 并停止。生成 bcrypt 必须使用 `bf` + cost 12，与 `PasswordUtil` 的 `BCryptPasswordEncoder(12)` 一致；`$2a$12$` 前缀可直接被 `BCrypt#matches` 校验。
+
+```sql
 UPDATE app.mr_auth_user
    SET password_hash                = public.crypt('<现场输入的新密码>', public.gen_salt('bf', 12)),
        must_change_password         = true,
@@ -49,7 +60,7 @@ UPDATE app.mr_auth_user
 RETURNING id, username, role_code, status, password_version;
 ```
 
-3. 在同一会话和事务内确认更新恰好返回一行，再核对写入结果：`must_change_password` 必须为 `t`，`password_version` 必须比操作前大 1：
+4. 在同一会话和事务内确认更新恰好返回一行，再核对写入结果：`must_change_password` 必须为 `t`，`password_version` 必须比操作前大 1：
 
 ```sql
 SELECT username, role_code, status, must_change_password, password_version, password_reset_at
@@ -59,9 +70,9 @@ SELECT username, role_code, status, must_change_password, password_version, pass
 
 核对全部通过后在同一会话执行 `COMMIT;`。如果返回零行、多行或出现错误，执行 `ROLLBACK;` 并核对账号及数据库状态；不要在未决定提交或回滚时离开事务。
 
-4. 用新密码登录 → 被强制改密 → 改密成功后 `must_change_password` 回落为 `f`、`password_changed_at` 写入、`password_version` 再 +1。
+5. 用新密码登录 → 被强制改密 → 改密成功后 `must_change_password` 回落为 `f`、`password_changed_at` 写入、`password_version` 再 +1。
 
-5. 收尾：若本次安装了 `pgcrypto`，不要自动删除；由数据库管理员确认依赖与恢复策略后单独处理。
+6. 收尾：若本次安装了 `pgcrypto`，不要自动删除；由数据库管理员确认依赖与恢复策略后单独处理。
 
 **手工 SQL 不产生应用审计。** 此路径不经过 `AuthServiceImpl`，不会写入应用的账号变更审计或 `SECURITY_AUDIT` 日志；不得伪造应用审计。操作人、时间、原因和影响账号须按现场制度记录，记录中不得包含口令或哈希。
 

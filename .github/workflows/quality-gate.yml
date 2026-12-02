@@ -219,6 +219,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest scripts.tests.test_windows_one_click_manager -v
+      - run: python -m unittest scripts.tests.test_windows_admin_bootstrap -v
       - run: python -m unittest scripts.tests.test_dev -v
       - name: Parse development entry with PowerShell 5.1
         shell: powershell

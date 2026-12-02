@@ -25,6 +25,31 @@ import static org.assertj.core.api.Assertions.assertThat;
 class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
 
     @Test
+    @DisplayName("升级仅禁用公开种子凭据并撤销其旧令牌，保留已改密账号")
+    void upgradeDisablesPublishedSeedCredentialsWithoutChangingOtherAccounts() throws Exception {
+        String sourceUrl = postgresqlJdbcUrl();
+        String adminUrl = databaseUrl(sourceUrl, databaseName(sourceUrl));
+        String database = "mrr_seed_upgrade_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        createDatabase(adminUrl, database);
+        try {
+            String url = databaseUrl(sourceUrl, database);
+            assertThat(newFlyway(url, "20261129001600").migrate().success).isTrue();
+            try (Connection connection = connection(url); Statement sql = connection.createStatement()) {
+                sql.executeUpdate("UPDATE app.mr_auth_user SET password_hash='synthetic-changed', password_version=12 WHERE username='admin'");
+                String beforeVersion = singleString(sql, "SELECT password_version::text FROM app.mr_auth_user WHERE username='br_admin'");
+                assertThat(newFlyway(url).migrate().migrationsExecuted).isEqualTo(1);
+                assertThat(singleString(sql, "SELECT count(*)::text FROM app.mr_auth_user WHERE username IN ('br_admin','doctor1','nurse1') AND password_hash='!mrr-disabled-published-seed-v1!' AND must_change_password")).isEqualTo("3");
+                assertThat(singleString(sql, "SELECT password_version::text FROM app.mr_auth_user WHERE username='br_admin'")).isEqualTo(Integer.toString(Integer.parseInt(beforeVersion) + 1));
+                assertThat(singleString(sql, "SELECT count(*)::text FROM app.mr_auth_user WHERE username='admin' AND password_hash='synthetic-changed' AND password_version=12")).isEqualTo("1");
+                assertThat(singleString(sql, "SELECT count(*)::text FROM app.mr_security_change_audit WHERE event_type='SYSTEM_SEED_DISABLED' AND actor_user_id IS NULL")).isEqualTo("3");
+                assertThat(newFlyway(url).migrate().migrationsExecuted).isZero();
+            }
+        } finally {
+            dropDatabase(adminUrl, database);
+        }
+    }
+
+    @Test
     @DisplayName("空数据库完成全部迁移且第二次执行不重复修改数据")
     void migratesFreshDatabaseAndRerunsSafely() throws Exception {
         String sourceUrl = postgresqlJdbcUrl();
@@ -90,14 +115,14 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 }
 
                 var latest = newFlyway(url);
-                assertThat(latest.migrate().migrationsExecuted).isEqualTo(staged ? 3 : 12);
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(staged ? 4 : 13);
                 assertThat(latest.info().pending()).isEmpty();
                 assertThat(upgradeSnapshot(sql, true)).isEqualTo(before);
                 assertThat(migrationSnapshot(sql, preservedVersion)).isEqualTo(preservedChecksums);
                 assertThat(singleString(sql, "SELECT count(*) FROM app.mrr_data_quality_run WHERE triggered_by='synthetic-upgrade' AND NOT task_managed AND deadline_at IS NULL")).isEqualTo("3");
                 assertThat(singleString(sql, "SELECT count(*) FROM app.mr_scan WHERE bah='7000011' AND migration_status='migrating' AND migration_claim_id IS NULL")).isEqualTo("1");
                 assertThat(singleString(sql, "SELECT count(*) FROM app.medical_audit_event")).isEqualTo("0");
-                assertThat(singleString(sql, "SELECT count(*) FROM app.mr_security_change_audit")).isEqualTo("0");
+                assertThat(singleString(sql, "SELECT count(*) FROM app.mr_security_change_audit WHERE event_type='SYSTEM_SEED_DISABLED' AND actor_user_id IS NULL")).isEqualTo("4");
                 sql.executeUpdate("INSERT INTO app.mr_security_change_audit(event_type,actor_user_id,target_user_id) VALUES ('USER_DISABLED',101,102)");
                 org.assertj.core.api.Assertions.assertThatThrownBy(() ->
                     sql.executeUpdate("INSERT INTO app.mr_security_change_audit(event_type,actor_user_id,target_user_id) VALUES ('USER_DISABLED',NULL,102)"))

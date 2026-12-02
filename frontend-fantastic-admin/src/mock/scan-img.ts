@@ -1,8 +1,10 @@
 import { defineFakeRoute } from 'vite-plugin-fake-server/client'
 import { MEDICAL_RECORD_TYPES } from '@/constants/medical-record-types'
 import { requiresSjhForBah, toMedicalRecordCodeSearchTerm } from '@/utils/medical-record-code'
+import { ARCHIVE_BAH, archiveImages, findSyntheticArchiveImage, LARGE_ARCHIVE_BAH, lookupMockArchiveImages, materializeArchiveImage, syntheticArchiveImages, syntheticArchivePatients } from '../mock-support/archive-images'
 import { pageSvg } from '../mock-support/image'
 import { demoRecords } from '../mock-support/records'
+import { demoError, demoOk } from '../mock-support/response'
 
 /**
  * 影像查询页（/idcard/:idCard，views/scan-img）与影像档案袋（/archive，views/statistics/archive）的合成数据。
@@ -27,61 +29,13 @@ function ok<T>(data: T, message = '操作成功') {
 
 const MOCK_SCAN_IMG_ID_CARD = '000000200001010001'
 
-const records = [
-  { id: 9001, bah: '00800001', name: '测试患者甲', department: '心内科', admissionTime: '2019-03-12 09:00:00' },
-  { id: 9002, bah: '00800002', name: '测试患者甲', department: '普外科', admissionTime: '2020-06-08 14:30:00' },
-  // 区间外：页面应显示为禁用，不能用鼠标或键盘选中
-  { id: 9003, bah: '00900001', name: '测试患者甲', department: '骨科', admissionTime: '2021-01-20 10:15:00' },
-]
+const records = syntheticArchivePatients
 
-// 每份病案只使用前 4 个类型；其余类型计数为 0，用于验证禁用的类型按钮。
-const usedTypes = MEDICAL_RECORD_TYPES.slice(0, 4)
+// The legacy reader keeps its intentionally corrupt fifth thumbnail, while the
+// regular dossier uses the same canonical image identity and valid source.
 const BROKEN_IMAGE_URL = 'data:image/png;base64,broken'
 
-function buildImages(bah: string, recordIndex: number) {
-  const count = recordIndex === 0 ? 14 : 6
-  return Array.from({ length: count }, (_, index) => {
-    const page = index + 1
-    const type = usedTypes[index % usedTypes.length]
-    const isBroken = recordIndex === 0 && page === 5
-    return {
-      id: 90000 + recordIndex * 100 + page,
-      brxh: String(990000 + recordIndex),
-      bah,
-      sjh: `M${String(recordIndex + 1).padStart(3, '0')}`,
-      filename: `${String(page).padStart(4, '0')}.jpg`,
-      btype: type.value,
-      pages: page,
-      openerNo: 'scanner-mock',
-      uploadDate: '2026-07-13 08:00:00',
-      uploadFlag: 1,
-      img_url: isBroken ? BROKEN_IMAGE_URL : pageSvg(bah, page, type.label),
-    }
-  })
-}
-
-const imagesByBah = new Map(records.map((record, index) => [record.bah, buildImages(record.bah, index)]))
-
 // ==================== 影像档案袋 ====================
-const ARCHIVE_BAH = '00800001'
-
-const archiveImages = Array.from({ length: 14 }, (_, index) => {
-  const page = index + 1
-  const type = usedTypes[index % usedTypes.length]
-  return {
-    id: 91000 + page,
-    brxh: '991000',
-    bah: ARCHIVE_BAH,
-    sjh: '',
-    filename: `${String(page).padStart(4, '0')}.jpg`,
-    btype: type.value,
-    pages: page,
-    openerNo: 'scanner-mock',
-    uploadDate: '2026-07-13 08:00:00',
-    uploadFlag: 1,
-    img_url: pageSvg(ARCHIVE_BAH, page, type.label),
-  }
-})
 
 let archiveHistoryId = 1
 const archiveHistory: Array<{
@@ -98,16 +52,6 @@ const archiveHistory: Array<{
 
 function svgMarkup(bah: string, page: number, typeLabel: string) {
   return decodeURIComponent(pageSvg(bah, page, typeLabel).replace('data:image/svg+xml;charset=utf-8,', ''))
-}
-
-function sharedArchiveImages(bah: string, sjh: string) {
-  return demoRecords.scans.filter((scan) => {
-    return (!bah || toMedicalRecordCodeSearchTerm(scan.bah) === bah)
-      && (!sjh || toMedicalRecordCodeSearchTerm(scan.sjh) === sjh)
-  }).map(scan => ({
-    ...scan,
-    img_url: pageSvg(scan.bah, scan.id, MEDICAL_RECORD_TYPES.find(item => item.value === scan.btype)?.label ?? '未分类'),
-  }))
 }
 
 function lookupMeta(reasonCode?: string) {
@@ -127,11 +71,42 @@ export default defineFakeRoute([
       if (requiresSjhForBah(bah) && !sjh) {
         return { ...ok([]), meta: lookupMeta('NEEDS_SJH') }
       }
-      if (!sjh && bah === toMedicalRecordCodeSearchTerm(ARCHIVE_BAH)) {
-        return { ...ok(archiveImages), meta: lookupMeta() }
-      }
-      const images = sharedArchiveImages(bah, sjh)
+      const images = lookupMockArchiveImages(demoRecords.scans, bah, sjh)
       return { ...ok(images), meta: lookupMeta(images.length ? undefined : 'NO_MATCHING_IMAGES') }
+    },
+  },
+  {
+    url: '/api/v1/img/image/:bah/:brxh/:folder/:filename',
+    response: ({ params }) => {
+      const bah = String(params.bah)
+      if (requiresSjhForBah(bah)) { return demoError(400, '旧路径无法唯一识别该病案') }
+      const match = syntheticArchiveImages().filter(row => toMedicalRecordCodeSearchTerm(row.bah) === toMedicalRecordCodeSearchTerm(bah)
+        && row.brxh === String(params.brxh) && row.filename === String(params.filename) && String(params.folder) === '26.07.13')
+      return match.length === 1 ? demoOk({ svg: decodeURIComponent(materializeArchiveImage(match[0]).img_url.split(',')[1]) }) : demoError(404, '未找到唯一演示影像')
+    },
+  },
+  {
+    url: '/api/v1/img/image/:cx',
+    response: () => demoError(410, '旧 CX 路径不再提供影像，请使用扫描记录 ID'),
+  },
+  {
+    url: '/api/v1/img/oss-image/:id',
+    response: ({ params }) => {
+      const id = Number(params.id)
+      const scan = demoRecords.scans.find(row => row.id === id && row.uploadFlag !== 0) ?? findSyntheticArchiveImage(id)
+      return scan ? demoOk({ svg: svgMarkup(scan.bah, scan.pages, MEDICAL_RECORD_TYPES.find(type => type.value === scan.btype)?.label ?? '未分类') }) : demoError(404, '未找到有效演示影像')
+    },
+  },
+  {
+    url: '/api/v1/img/content/:id',
+    headers: { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'no-store' },
+    response: ({ params }, _req, res) => {
+      const scan = demoRecords.scans.find(row => row.id === Number(params.id) && row.uploadFlag !== 0) ?? findSyntheticArchiveImage(Number(params.id))
+      if (!scan) {
+        if (res) { res.statusCode = 404 }
+        return ''
+      }
+      return svgMarkup(scan.bah, scan.pages, MEDICAL_RECORD_TYPES.find(type => type.value === scan.btype)?.label ?? '未分类')
     },
   },
   {
@@ -148,6 +123,9 @@ export default defineFakeRoute([
     url: '/api/v1/search/patient/:bah',
     response: ({ params }) => {
       const bah = toMedicalRecordCodeSearchTerm(params.bah)
+      if (bah === toMedicalRecordCodeSearchTerm(LARGE_ARCHIVE_BAH)) {
+        return ok([{ id: 990600000, bah: LARGE_ARCHIVE_BAH, name: '合成长病案', department: '模拟科室', admissionTime: '2026-07-13 08:00:00' }])
+      }
       const patient = demoRecords.patients.find(item => toMedicalRecordCodeSearchTerm(item.bah) === bah)
       if (patient) {
         const { id, name, department, admissiontime } = patient
@@ -215,7 +193,9 @@ export default defineFakeRoute([
       if (!/^\d+$/.test(bah)) {
         return { code: 404, message: '模拟接口未定义', data: null }
       }
-      return ok(imagesByBah.get(bah) ?? [])
+      return ok(lookupMockArchiveImages(demoRecords.scans, bah, '').map(image =>
+        image.bah === ARCHIVE_BAH && image.pages === 5 ? { ...image, img_url: BROKEN_IMAGE_URL } : image,
+      ))
     },
   },
   {
@@ -229,12 +209,10 @@ export default defineFakeRoute([
         scan.btype = btype
         return ok(null, '图片类型已更新（模拟）')
       }
-      for (const list of [...imagesByBah.values(), archiveImages]) {
-        const target = list.find(item => item.id === id)
-        if (target && Number.isFinite(btype)) {
-          target.btype = btype
-          return ok(null, '图片类型已更新（模拟）')
-        }
+      const target = findSyntheticArchiveImage(id)
+      if (target && Number.isFinite(btype)) {
+        target.btype = btype
+        return ok(null, '图片类型已更新（模拟）')
       }
       return { code: 404, message: '模拟图片不存在', data: null }
     },

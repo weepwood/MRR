@@ -88,7 +88,7 @@ src/
 | 目录 | 职责 | 约束 |
 |------|------|------|
 | `api/modules/` | 每个后端领域一个文件 | 文件名与后端 API 对应，如 `records.ts` → `/api/v1/scan/*` |
-| `views/` | 每个路由一个目录 | 默认由 `router/routes.ts` 静态表注册 (`routeBaseOn: 'frontend'`)；切换为 `filesystem` 时才由 `vite-plugin-pages` 生成，目录名 kebab-case |
+| `views/` | 每个路由一个目录 | 由 `router/routes.ts` 显式注册，目录名 kebab-case；旧路由模式配置兼容归一为 frontend |
 | `components/` | 业务复用组件 | 每个组件一个目录，`index.vue` 为入口 |
 | `ui/components/` | Fa* 通用 UI 组件 | 遵循框架组件设计规范 |
 | `store/modules/` | 每个领域一个 Store | 组合式 API (`defineStore('name', () => {})`) |
@@ -367,7 +367,7 @@ export const useSomeStore = defineStore('some', () => {
 
 ### 6.1 路由定义 (`router/routes.ts`)
 
-默认配置为 `settings.app.routeBaseOn: 'frontend'`，路由以 `router/routes.ts` 的静态表为准；切换为 `'filesystem'` 时才由 `vite-plugin-pages` 依据 `src/views/` 生成（并过滤部分路径）。两种模式都在守卫中通过 `router.addRoute('layout', childRoute)` 动态注册。以下代码为节选，完整定义见 `router/routes.ts`。
+当前唯一受支持的注册方式为显式 `frontend` 路由表 `router/routes.ts`。历史 filesystem/backend 配置兼容归一为 frontend，守卫通过 `router.addRoute('layout', childRoute)` 动态注册已审核业务路由。以下代码为节选，完整定义见 `router/routes.ts`。
 
 ```typescript
 // 常量路由 (无需登录)
@@ -448,7 +448,7 @@ meta: {
 
 | 层级 | 目录 | 说明 | 示例 |
 |------|------|------|------|
-| **Ui** | `ui/components/` | 通用 UI 原子组件 (Fa*) | `FaButton`, `FaModal`, `FaCard` |
+| **Ui** | `ui/components/` | 通用 UI 原子组件 (Fa*) | `FaIcon`, `FaKbd`, `FaPinInput` |
 | **Shadcn** | `ui/shadcn/` | shadcn-vue 组件 | `Button`, `Dialog`, `Table` |
 | **业务** | `components/` | 领域相关复用组件 | `AccountForm/LoginForm.vue` |
 | **页面** | `views/` | 路由页面组件 | `records/index.vue` |
@@ -514,7 +514,7 @@ const canBatch = computed(() => authAll(['record:read', 'record:download']))
 
 判定规则：会话未验证（`isSessionVerified`）一律拒绝；`ADMIN` 角色直通；`settings.app.enablePermission` 关闭时放行；其余按 `src/utils/permission.ts` 的权限继承表判定。`auth()` 传数组为「满足任一」，`authAll()` 要求全部满足。
 
-页面级拦截在 `src/App.vue`：`isAuth` 先经 `canRenderArchiveRoute(...)` 放行外部调阅 / 遗留档案路由，否则执行 `route.matched.every(item => auth(item.meta.auth ?? ''))`，不满足时渲染 `FaNotAllowed`；菜单过滤在 `store/modules/menu.ts`。`src/ui/components/FaAuth/` 组件存在但目前没有被页面引用。
+页面级拦截在 `src/App.vue`：`isAuth` 先经 `canRenderArchiveRoute(...)` 放行外部调阅 / 遗留档案路由，否则执行 `route.matched.every(item => auth(item.meta.auth ?? ''))`，不满足时渲染 `FaNotAllowed`；菜单过滤在 `store/modules/menu.ts`。无调用的历史 FaAuth 包装已删除；权限仍由现有路由守卫与业务权限判断负责。
 
 前端只负责可见性，**后端是唯一授权边界**；`auth()` 的结果不得作为跳过服务端鉴权的依据。
 
@@ -574,10 +574,10 @@ UnoCSS 原子类 (首选) → scoped CSS → 全局 CSS
   <FaPageMain>
     <!-- 1. 摘要卡片 -->
     <div class="summary-grid grid grid-cols-4 gap-4 mb-4">
-      <FaCard v-for="item in summary" :key="item.label">
+      <el-card v-for="item in summary" :key="item.label" shadow="never">
         <div class="text-2xl font-bold">{{ item.value }}</div>
         <div class="text-sm text-gray-500">{{ item.label }}</div>
-      </FaCard>
+      </el-card>
     </div>
 
     <!-- 2. 搜索表单 -->
@@ -915,3 +915,13 @@ pnpm dev         # 启动开发服务器
 | UnoCSS | `https://unocss.dev/` |
 | Vite | `https://vite.dev/` |
 | 通用编码风格 | `.trae/rules/zh/coding-style.md` |
+
+
+### 独立候选跨浏览器矩阵
+
+常规 Chromium E2E 不变。候选阶段可执行：
+```sh
+pnpm exec playwright install chromium firefox webkit
+CI=true pnpm exec playwright test --config=playwright.cross-browser.config.ts
+```
+也可指定 `--project=chromium-matrix`、`--project=firefox`、`--project=webkit`，或手动触发 frontend-mock 工作流并设置 cross_browser=true（只运行 Firefox/WebKit 补充矩阵及共享预热）。测试覆盖 22 个明确业务入口、双主题、1440/390px 宽度，后两种引擎另复用十个现有业务与交互测试文件。使用合成认证/Mock 数据；不是医院现场、真实旧版浏览器或全数据状态视觉验收。可选报告目录 test-results-cross-browser 与 playwright-cross-browser-report；不纳入源码。默认不重试，不允许 focused tests；GitHub 保存 JUnit 与失败诊断，保留一天。

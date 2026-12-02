@@ -51,19 +51,19 @@ function handleCtrlClick() {
 </script>
 
 <template>
-  <FaTooltip side="bottom" :disabled="settingsStore.os === 'mac'">
+  <MrrTooltip placement="bottom" :disabled="settingsStore.os === 'mac'">
     <template #content>
       <div class="flex-col-center gap-2">
         <p>按住 <FaKbd>Ctrl</FaKbd> 键并点击</p>
         <p>可切换为浏览器原生刷新</p>
       </div>
     </template>
-    <FaButton variant="ghost" size="icon" aria-label="刷新页面" title="刷新页面" @click.exact="handleClick" @click.ctrl.exact="handleCtrlClick">
+    <el-button class="mrr-migrated-toolbar mrr-toolbar-icon" text aria-label="刷新页面" title="刷新页面" @click.exact="handleClick" @click.ctrl.exact="handleCtrlClick">
       <FaIcon
         name="i-lucide:refresh-cw"
         class="mrr-icon-interactive size-4"
         :class="{ 'mrr-icon-spin-once': isAnimating }"
       />
-    </FaButton>
-  </FaTooltip>
+    </el-button>
+  </MrrTooltip>
 </template>

@@ -12,16 +12,13 @@ import TurboConsole from 'unplugin-turbo-console/vite'
 import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 import components from 'unplugin-vue-components/vite'
 import { loadEnv } from 'vite'
-import AppLoading from 'vite-plugin-app-loading'
 import Archiver from 'vite-plugin-archiver'
 import banner from 'vite-plugin-banner'
 import { compression } from 'vite-plugin-compression2'
 import { envParse, parseLoadedEnv } from 'vite-plugin-env-parse'
 import { vitePluginFakeServer } from 'vite-plugin-fake-server'
-import Pages from 'vite-plugin-pages'
 import { createSvgIconsPlugin } from 'vite-plugin-svg-icons'
 import VueDevTools from 'vite-plugin-vue-devtools'
-import Layouts from 'vite-plugin-vue-meta-layouts'
 import { browserPolyfillTargets } from './browser-targets'
 
 export default function createVitePlugins(mode: string, isBuild = false) {
@@ -112,33 +109,14 @@ export default function createVitePlugins(mode: string, isBuild = false) {
     viteEnv.VITE_BUILD_MOCK && vitePluginFakeServer({
       logger: !isBuild,
       include: 'src/mock',
-      // Pages 浏览器产物不能打包 node:fs/node:path 及 rawResponse。
-      exclude: mode === 'pages'
-        ? ['**/nginx-browser.ts']
-        : ['**/nginx-browser.pages.ts'],
+      // 所有浏览器构建不能打包 node:fs/node:path 及 rawResponse。
+      exclude: isBuild || mode === 'pages'
+        ? ['**/nginx-browser.ts', '**/archive-cases.local.ts']
+        : ['**/nginx-browser.pages.ts', mode === 'mock' ? '**/archive-cases.restricted.ts' : '**/archive-cases.local.ts'],
       infixName: false,
       basename: '/proxy',
       timeout: 120,
       enableProd: isBuild,
-    }),
-
-    // https://github.com/dishait/vite-plugin-vue-meta-layouts
-    Layouts({
-      defaultLayout: 'index',
-    }),
-
-    // https://github.com/hannoeru/vite-plugin-pages
-    Pages({
-      dirs: 'src/views',
-      // 顶层 index 默认会被同步导入；统一设为异步，避免与手写首页路由
-      // 重复引用时破坏动态分包。
-      importMode: 'async',
-      exclude: [
-        '**/components/**/*.vue',
-        '**/__tests__/**',
-        '**/*.test.*',
-        '**/*.spec.*',
-      ],
     }),
 
     // https://github.com/nonzzz/vite-plugin-compression
@@ -153,8 +131,6 @@ export default function createVitePlugins(mode: string, isBuild = false) {
     viteEnv.VITE_BUILD_ARCHIVE && Archiver({
       archiveType: viteEnv.VITE_BUILD_ARCHIVE,
     }),
-
-    AppLoading('loading.html'),
 
     // https://github.com/unplugin/unplugin-turbo-console
     TurboConsole(),

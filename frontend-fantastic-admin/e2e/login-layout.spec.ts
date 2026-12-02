@@ -26,7 +26,8 @@ test.describe('登录页统一设计', () => {
     await expect(page.getByText('使用管理员分配的账号进入系统工作区。', { exact: true })).toHaveCount(0)
     await expect(page.getByRole('textbox', { name: '用户名' })).toBeVisible()
     await expect(page.getByLabel('密码', { exact: true })).toBeVisible()
-    await expect(page.getByRole('checkbox', { name: '记住用户名' })).toBeVisible()
+    await expect(page.locator('.remember-control .el-checkbox')).toBeVisible()
+    await expect(page.getByRole('checkbox', { name: '记住用户名' })).toBeEnabled()
     await expect(page.getByText('系统仅记住用户名，不保存密码；如需保存密码，请使用浏览器密码管理器。', { exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: '登录系统' })).toBeVisible()
     await expect(page.getByText('账号创建、角色调整或密码问题请联系系统管理员。', { exact: true })).toHaveCount(0)
@@ -437,6 +438,37 @@ test.describe('登录页统一设计', () => {
     expect(backward.some(frame => frame.enterX > 20 && frame.leaveX < -40)).toBe(true)
     await expect(page.locator('.register-form')).toHaveCount(0)
     await expect(card).toHaveCSS('height', '628px')
+  })
+
+  test('原生初始动画被取消后仍能完成真实登录注册切换采样', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.goto('/login')
+    await expect(page.locator('#login-account')).toBeVisible()
+    const shell = page.locator('.login-shell')
+    await shell.evaluate((element) => {
+      // Cancel an actual browser Animation when the helper reads finished.
+      // No changes to product animation or transition geometry.
+      const animation = element.animate([{ opacity: 1 }, { opacity: 1 }], { duration: 60_000 })
+      const getFinished = Object.getOwnPropertyDescriptor(Animation.prototype, 'finished')!.get!
+      Object.defineProperty(animation, 'finished', {
+        configurable: true,
+        get() {
+          const finished = getFinished.call(animation)
+          animation.cancel()
+          return finished
+        },
+      })
+    })
+    const { forward, backward, initial } = await sampleAuthModeSwitch(page)
+    expect(forward.some(frame => frame.enterX < -20 && frame.leaveX > 40)).toBe(true)
+    expect(backward.some(frame => frame.enterX > 20 && frame.leaveX < -40)).toBe(true)
+    for (const frame of [...forward, ...backward]) {
+      expect(frame.height).toBe(initial.height)
+      expect(frame.properties).toEqual(['transform', 'transform'])
+    }
+    await expect(page.locator('.register-form')).toHaveCount(0)
+    await expect(page.locator('#login-account')).toBeVisible()
   })
 
   test('竖屏登录与注册切换时卡片顶部保持稳定', async ({ page }) => {

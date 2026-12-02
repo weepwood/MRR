@@ -23,6 +23,8 @@ defineOptions({ name: 'ArchiveHeader' })
 
 const props = withDefaults(defineProps<{
   loading?: boolean
+  imageIndex?: number
+  imageTotal?: number
   showBack?: boolean
   /** 尚未查询时没有可刷新的内容，「刷新」不显示。 */
   canRefresh?: boolean
@@ -33,6 +35,8 @@ const props = withDefaults(defineProps<{
   showHistoryTrigger?: boolean
 }>(), {
   loading: false,
+  imageIndex: 0,
+  imageTotal: 0,
   showBack: false,
   canRefresh: true,
   showHistoryTrigger: true,
@@ -42,10 +46,46 @@ const emit = defineEmits<{
   back: []
   refresh: []
   search: []
+  jump: [index: number]
 }>()
 const searchBah = defineModel<string>('searchBah', { default: '' })
 const searchSjh = defineModel<string>('searchSjh', { default: '' })
 const searchIdCard = defineModel<string>('searchIdCard', { default: '' })
+
+const editingPosition = ref(false)
+const positionDraft = ref('')
+const positionInput = ref<HTMLInputElement | null>(null)
+const positionButton = ref<HTMLButtonElement | null>(null)
+const positionInvalid = computed(() => !/^\d+$/.test(positionDraft.value)
+  || Number(positionDraft.value) < 1 || Number(positionDraft.value) > props.imageTotal)
+
+async function editPosition() {
+  positionDraft.value = String(props.imageIndex + 1)
+  editingPosition.value = true
+  await nextTick()
+  positionInput.value?.focus()
+  positionInput.value?.select()
+}
+
+function cancelPosition(restoreFocus = false) {
+  editingPosition.value = false
+  if (restoreFocus) {
+    void nextTick(() => positionButton.value?.focus({ preventScroll: true }))
+  }
+}
+
+function submitPosition() {
+  if (positionInvalid.value) {
+    positionInput.value?.select()
+    return
+  }
+  const index = Number(positionDraft.value) - 1
+  cancelPosition(true)
+  emit('jump', index)
+}
+
+// Do not carry a pending edit into a different image, filter or query.
+watch([() => props.imageIndex, () => props.imageTotal, () => props.loading], () => cancelPosition())
 
 const externalAccess = computed(() => isExternalArchiveAccessMode(archiveAccessMode.value))
 const userStore = useUserStore()
@@ -299,8 +339,8 @@ defineExpose({ openAllHistory })
             </div>
           </el-popover>
 
-          <el-dialog v-model="allHistoryVisible" width="min(560px, calc(100vw - 32px))">
-            <template #header>
+          <el-dialog v-model="allHistoryVisible" title="查询记录" align-center width="560px">
+            <div class="history-dialog-content">
               <div class="history-dialog-header">
                 <div class="history-filter-actions" role="group" aria-label="筛选搜索记录">
                   <button
@@ -334,47 +374,75 @@ defineExpose({ openAllHistory })
                   </button>
                 </div>
               </div>
-            </template>
-            <Transition name="history-tab" mode="out-in">
-              <div v-if="activeHistory.length" :key="historyStatus" class="history-list history-dialog-list">
-                <div v-for="item in activeHistory" :key="item.key" class="history-item">
-                  <button class="history-main" type="button" @click="selectHistory(item)">
-                    <span class="history-main-content">
-                      <span class="history-primary">{{ item.bah ? `病案号 ${item.bah}` : `上架号 ${item.sjh}` }}</span>
-                      <span v-if="item.status === 'success'" class="history-secondary">上架号 {{ item.sjh || '-' }} · {{ item.imageCount }} 张影像 · 查询 {{ item.queryCount }} 次</span>
-                      <span v-else class="history-secondary">{{ item.failureReason }}</span>
-                    </span>
-                    <span class="history-main-trailing">
-                      <span v-if="item.status === 'failure'" class="history-status">查询失败</span>
-                      <time :datetime="new Date(item.searchedAt).toISOString()">{{ formatHistoryTime(item.searchedAt) }}</time>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    class="history-favorite-button"
-                    :class="{ 'is-favorite': item.favorite }"
-                    :aria-pressed="item.favorite"
-                    :aria-label="`${item.favorite ? '取消收藏' : '收藏'}${item.bah ? `病案号 ${item.bah}` : `上架号 ${item.sjh}`}`"
-                    @click.stop="toggleHistoryFavorite(item, $event)"
-                  >
-                    <span class="bookmark" aria-hidden="true">
-                      <svg class="bookmark-icon" viewBox="0 0 32 32" focusable="false">
-                        <path d="M27 4v27a1 1 0 0 1-1.625.781L16 24.281l-9.375 7.5A1 1 0 0 1 5 31V4a4 4 0 0 1 4-4h14a4 4 0 0 1 4 4z" />
-                      </svg>
-                    </span>
-                  </button>
+              <div class="history-dialog-results">
+                <div v-if="activeHistory.length" :key="historyStatus" class="history-list history-dialog-list">
+                  <div v-for="item in activeHistory" :key="item.key" class="history-item">
+                    <button class="history-main" type="button" @click="selectHistory(item)">
+                      <span class="history-main-content">
+                        <span class="history-primary">{{ item.bah ? `病案号 ${item.bah}` : `上架号 ${item.sjh}` }}</span>
+                        <span v-if="item.status === 'success'" class="history-secondary">上架号 {{ item.sjh || '-' }} · {{ item.imageCount }} 张影像 · 查询 {{ item.queryCount }} 次</span>
+                        <span v-else class="history-secondary">{{ item.failureReason }}</span>
+                      </span>
+                      <span class="history-main-trailing">
+                        <span v-if="item.status === 'failure'" class="history-status">查询失败</span>
+                        <time :datetime="new Date(item.searchedAt).toISOString()">{{ formatHistoryTime(item.searchedAt) }}</time>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      class="history-favorite-button"
+                      :class="{ 'is-favorite': item.favorite }"
+                      :aria-pressed="item.favorite"
+                      :aria-label="`${item.favorite ? '取消收藏' : '收藏'}${item.bah ? `病案号 ${item.bah}` : `上架号 ${item.sjh}`}`"
+                      @click.stop="toggleHistoryFavorite(item, $event)"
+                    >
+                      <span class="bookmark" aria-hidden="true">
+                        <svg class="bookmark-icon" viewBox="0 0 32 32" focusable="false">
+                          <path d="M27 4v27a1 1 0 0 1-1.625.781L16 24.281l-9.375 7.5A1 1 0 0 1 5 31V4a4 4 0 0 1 4-4h14a4 4 0 0 1 4 4z" />
+                        </svg>
+                      </span>
+                    </button>
+                  </div>
                 </div>
+                <AppEmpty
+                  v-else
+                  :key="historyStatus"
+                  size="compact"
+                  :icon="historyStatus === 'favorite' ? 'i-lucide:bookmark' : 'i-lucide:history'"
+                  :description="historyStatus === 'success' ? '暂无成功查询记录' : historyStatus === 'failure' ? '暂无失败查询记录' : '暂无收藏病案'"
+                />
               </div>
-              <AppEmpty
-                v-else
-                :key="historyStatus"
-                size="compact"
-                :icon="historyStatus === 'favorite' ? 'i-lucide:bookmark' : 'i-lucide:history'"
-                :description="historyStatus === 'success' ? '暂无成功查询记录' : historyStatus === 'failure' ? '暂无失败查询记录' : '暂无收藏病案'"
-              />
-            </Transition>
+            </div>
           </el-dialog>
         </template>
+        <span v-if="props.imageTotal > 0 && !props.loading" class="archive-image-position">
+          <input
+            v-if="editingPosition"
+            ref="positionInput"
+            v-model="positionDraft"
+            class="archive-position-input"
+            type="text"
+            inputmode="numeric"
+            autocomplete="off"
+            :style="{ width: `${Math.max(1, String(props.imageTotal).length) + 0.5}ch` }"
+            aria-label="前往影像序号"
+            :aria-invalid="positionInvalid"
+            :title="`请输入 1–${props.imageTotal} 的整数`"
+            @keydown.enter.prevent.stop="submitPosition"
+            @keydown.esc.prevent.stop="cancelPosition(true)"
+            @blur="cancelPosition()"
+          >
+          <button
+            v-else
+            ref="positionButton"
+            type="button"
+            class="archive-position-button"
+            aria-label="编辑当前影像序号"
+            :title="`第 ${props.imageIndex + 1} 张，点击输入序号`"
+            @click="editPosition"
+          >{{ props.imageIndex + 1 }}</button>
+          <span aria-live="polite"> / {{ props.imageTotal }} 张</span>
+        </span>
       </div>
     </div>
   </header>
@@ -394,14 +462,61 @@ defineExpose({ openAllHistory })
 }
 
 .archive-heading {
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   justify-content: space-between;
   padding: 2px;
 }
 
 .heading-actions {
   flex: none;
+  flex-wrap: wrap;
   gap: 2px;
+  max-width: 100%;
+}
+
+.heading-actions > :deep(.el-button) {
+  margin: 0;
+}
+
+.archive-image-position {
+  flex: none;
+  margin-inline-start: var(--mrr-space-1);
+  font-size: var(--mrr-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--mrr-muted-foreground);
+  white-space: nowrap;
+}
+
+.archive-position-button,
+.archive-position-input {
+  box-sizing: content-box;
+  padding: 0;
+  font: inherit;
+  font-variant-numeric: inherit;
+  color: inherit;
+  text-align: center;
+  background: transparent;
+  border: 0;
+  border-radius: 2px;
+}
+
+.archive-position-button {
+  cursor: text;
+}
+
+.archive-position-button:hover {
+  color: var(--color-primary);
+}
+
+.archive-position-button:focus-visible,
+.archive-position-input:focus {
+  outline: 1px solid var(--mrr-ring);
+  outline-offset: 2px;
+}
+
+.archive-position-input[aria-invalid="true"] {
+  outline-color: var(--el-color-danger);
 }
 
 .history-count {
@@ -505,7 +620,25 @@ defineExpose({ openAllHistory })
   display: grid;
   gap: var(--mrr-space-3);
   width: 100%;
-  padding-right: 16px;
+}
+
+.history-dialog-content {
+  display: grid;
+  gap: var(--mrr-space-3);
+  min-width: 0;
+}
+
+.history-dialog-results {
+  min-height: 144px;
+}
+
+.history-dialog-results :deep(.app-empty) {
+  min-height: 144px;
+  animation: none;
+}
+
+.history-dialog-results :deep(.app-empty-icon) {
+  animation: none;
 }
 
 .history-filter-button {
@@ -529,23 +662,6 @@ defineExpose({ openAllHistory })
     color var(--mrr-motion-feedback) var(--mrr-ease-out),
     background-color var(--mrr-motion-feedback) var(--mrr-ease-out),
     box-shadow var(--mrr-motion-feedback) var(--mrr-ease-out);
-}
-
-.history-tab-enter-active,
-.history-tab-leave-active {
-  transition:
-    opacity var(--mrr-motion-move) var(--mrr-ease-out),
-    transform var(--mrr-motion-move) var(--mrr-ease-out);
-}
-
-.history-tab-enter-from {
-  opacity: 0;
-  transform: var(--mrr-motion-decor, translateY(6px));
-}
-
-.history-tab-leave-to {
-  opacity: 0;
-  transform: var(--mrr-motion-decor, translateY(-4px));
 }
 
 .history-filter-button:hover {

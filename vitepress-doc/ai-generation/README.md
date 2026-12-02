@@ -1,5 +1,7 @@
 # MRR Backend
 
+> **本目录已归档。** 内容为早期 AI 生成的代码快照说明，不再维护；文中引用的脚本与表结构可能已删除或不一致。事实来源见 [ARCHIVED.md](./ARCHIVED.md)。
+
 后端服务基于 Spring Boot 4 + MyBatis + PostgreSQL，提供登录认证、权限管理、病案/影像查询、统计、日志和系统监控接口。
 
 ## 环境要求

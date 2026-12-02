@@ -41,7 +41,7 @@ class ArchiveExportJobOwnershipTest {
         job.setOutputBytes(10L);
         when(repository.findById(job.getId())).thenReturn(Optional.of(job));
         when(files.requireManagedFile(file.toString())).thenReturn(file);
-        var service = new ArchiveExportJobService(mock(ArchiveExportService.class), repository, files, properties, Runnable::run);
+        var service = new ArchiveExportJobService(mock(ArchiveExportService.class), repository, files, properties, Runnable::run, com.zjcxph.imgapi.support.ArchiveExportAccessFixtures.allow());
         assertThatThrownBy(() -> service.requireDownloadFile(session(1L, "synthetic-user"), job.getId()))
                 .isInstanceOf(BusinessException.class).hasMessageContaining("分批");
         assertThat(Files.size(file)).isEqualTo(11);
@@ -75,13 +75,29 @@ class ArchiveExportJobOwnershipTest {
     }
 
     @Test
-    void legacyTaskWithoutUserIdTemporarilyFallsBackToUsername() {
+    void legacyTaskWithoutUserIdDoesNotTrustReusedUsername() {
         ArchiveExportJobRepository repository = mock(ArchiveExportJobRepository.class);
         ArchiveExportJob job = job(null, "legacy-user");
         when(repository.findById("job-1")).thenReturn(Optional.of(job));
         ArchiveExportJobService service = service(repository);
 
-        assertThat(service.requireOwned(session(9L, "legacy-user"), "job-1")).isSameAs(job);
+        assertThatThrownBy(() -> service.requireOwned(session(9L, "legacy-user"), "job-1"))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("无权访问");
+        var admin = session(10L, "synthetic-admin");
+        admin.setRoleCode("ADMIN");
+        assertThat(service.requireOwned(admin, "job-1")).isSameAs(job);
+    }
+
+    @Test
+    void historicalFailureResponseDoesNotExposeOriginalException() {
+        var old=job(7L,"synthetic-user");
+        old.setErrorMessage("SYNTHETIC private patient and filesystem path");
+        assertThat(com.zjcxph.imgapi.dto.resp.ArchiveExportJobResponse.from(old).errorMessage())
+                .isEqualTo("病案导出失败，请使用任务编号联系管理员");
+        assertThat(old.getErrorMessage()).startsWith("SYNTHETIC");
+        old.setErrorMessage(com.zjcxph.imgapi.utils.ExportSizeLimitOutputStream.LIMIT_MESSAGE);
+        assertThat(com.zjcxph.imgapi.dto.resp.ArchiveExportJobResponse.from(old).errorMessage())
+                .isEqualTo(com.zjcxph.imgapi.utils.ExportSizeLimitOutputStream.LIMIT_MESSAGE);
     }
 
     private ArchiveExportJobService service(ArchiveExportJobRepository repository) {
@@ -90,7 +106,7 @@ class ArchiveExportJobOwnershipTest {
                 repository,
                 mock(ArchiveExportTempFileManager.class),
                 new ArchiveExportProperties(),
-                (Executor) Runnable::run);
+                (Executor) Runnable::run, com.zjcxph.imgapi.support.ArchiveExportAccessFixtures.allow());
     }
 
     private ArchiveExportJob job(Long ownerId, String username) {

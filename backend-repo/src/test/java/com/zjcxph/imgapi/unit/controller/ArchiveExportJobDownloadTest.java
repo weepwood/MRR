@@ -28,7 +28,7 @@ class ArchiveExportJobDownloadTest {
         files.initialize();
         var repository = mock(ArchiveExportJobRepository.class);
         var service = new ArchiveExportJobService(mock(com.zjcxph.imgapi.service.ArchiveExportService.class),
-                repository, files, props, Runnable::run);
+                repository, files, props, Runnable::run, com.zjcxph.imgapi.support.ArchiveExportAccessFixtures.allow());
         var controller = new ArchiveExportJobController(service, repository, mock(DeploymentReadinessService.class));
         var session = new AuthSession();
         session.setId(1L); session.setUsername("synthetic-user");
@@ -38,6 +38,8 @@ class ArchiveExportJobDownloadTest {
         job.setFormat("ZIP"); job.setFileName("synthetic.zip");
         var file = Files.write(directory.resolve("synthetic.zip"), new byte[]{1,2,3,4}).toRealPath();
         job.setFilePath(file.toString());
+        job.setOutputBytes(4L);
+        job.setSha256(org.apache.commons.codec.digest.DigestUtils.sha256Hex(new byte[]{1,2,3,4}));
         when(repository.findById(job.getId())).thenReturn(java.util.Optional.of(job));
         java.util.function.Supplier<MockHttpServletRequest> requests = () -> {
             var request = new MockHttpServletRequest("GET", "/download");

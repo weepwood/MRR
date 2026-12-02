@@ -3,6 +3,7 @@ import {
   getMedicalRecordTypeLabel,
   MEDICAL_RECORD_TYPES,
 } from '@/constants/medical-record-types'
+import { ARCHIVE_IMAGE_VERSIONS_STORAGE_KEY } from '@/utils/archive-local-state'
 
 export const TYPE_OPTIONS: TypeOption[] = MEDICAL_RECORD_TYPES.map(item => ({ ...item }))
 
@@ -11,10 +12,10 @@ export const TYPE_OPTION_MAP = new Map<number, TypeOption>(
 )
 
 export const MIN_BAH_LENGTH = 1
-const ARCHIVE_IMAGE_VERSION_STORAGE_KEY = 'MRR-ADMIN:archive-image-versions'
 
-export function getTypeLabel(type?: number | string | null): string {
-  return type ? getMedicalRecordTypeLabel(type) : '未分类'
+export function getTypeLabel(type?: number | string | null, showCode = false): string {
+  const label = type ? getMedicalRecordTypeLabel(type) : '未分类'
+  return showCode ? label : label.replace(/^\d{2}-/, '')
 }
 
 export function normalizeText(value: unknown): string {
@@ -29,13 +30,13 @@ export function formatDate(value: string | undefined): string {
   return String(value).replace(/\//g, '-')
 }
 
-export function buildTypeStats(images: { btype?: number | null }[]): TypeStatItem[] {
+export function buildTypeStats(images: { btype?: number | null }[], showCode = false): TypeStatItem[] {
   const counts = new Map<number, number>()
   for (const item of images) {
     const type = Number(item.btype || 0)
     counts.set(type, (counts.get(type) || 0) + 1)
   }
-  return TYPE_OPTIONS.map(item => ({ ...item, count: counts.get(item.value) || 0 }))
+  return TYPE_OPTIONS.map(item => ({ ...item, label: getTypeLabel(item.value, showCode), count: counts.get(item.value) || 0 }))
 }
 
 /**
@@ -63,7 +64,7 @@ function imageVersionKey(bah: string, sjh: string): string {
 
 function readImageVersions(): Record<string, number> {
   try {
-    const raw = localStorage.getItem(ARCHIVE_IMAGE_VERSION_STORAGE_KEY)
+    const raw = localStorage.getItem(ARCHIVE_IMAGE_VERSIONS_STORAGE_KEY)
     const parsed = raw ? JSON.parse(raw) : {}
     if (!parsed || typeof parsed !== 'object') {
       return {}
@@ -88,7 +89,7 @@ export function readArchiveImageVersion(bah: string, sjh: string): number | unde
 
 export function writeArchiveImageVersion(bah: string, sjh: string, version: number): void {
   try {
-    localStorage.setItem(ARCHIVE_IMAGE_VERSION_STORAGE_KEY, JSON.stringify({
+    localStorage.setItem(ARCHIVE_IMAGE_VERSIONS_STORAGE_KEY, JSON.stringify({
       ...readImageVersions(),
       [imageVersionKey(bah, sjh)]: version,
     }))

@@ -3,6 +3,7 @@ package com.zjcxph.imgapi.unit.security;
 import com.zjcxph.imgapi.common.AuthSession;
 import com.zjcxph.imgapi.config.ImageDeliveryProperties;
 import com.zjcxph.imgapi.controller.OperationsDiagnosticsController;
+import com.zjcxph.imgapi.controller.ArchiveManifestController;
 import com.zjcxph.imgapi.controller.QueryDiagnosticsController;
 import com.zjcxph.imgapi.handler.ResultHttpStatusAdvice;
 import com.zjcxph.imgapi.interceptors.AuthorizationInterceptor;
@@ -24,8 +25,113 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class DiagnosticEndpointPermissionsTest {
+    @Test
+    void windowsGatewayObservationRequiresManageAndNoStore() throws Exception {
+        var service=mock(com.zjcxph.imgapi.service.WindowsGatewayObservation.class);
+        var controller=new com.zjcxph.imgapi.controller.WindowsGatewayObservationController(service);
+        var handler=new HandlerMethod(controller,controller.getClass().getMethod("observe",jakarta.servlet.http.HttpServletResponse.class));
+        var auth=new AuthorizationInterceptor();
+        String path="/api/v1/operations/nginx/windows-observation";
+        for(var permissions:List.of(List.<String>of(),List.of("system:read"),List.of("log:read"))) {
+            var response=new MockHttpServletResponse();
+            assertThat(auth.preHandle(request("POST",path,permissions),response,handler)).isFalse();
+            assertThat(response.getStatus()).isEqualTo(403);
+        }
+        assertThat(auth.preHandle(request("POST",path,List.of("system:manage")),new MockHttpServletResponse(),handler)).isTrue();
+        verifyNoInteractions(service);
+        var response=new MockHttpServletResponse();
+        controller.observe(response);
+        verify(service).observe();
+        assertThat(response.getHeader("Cache-Control")).isEqualTo("private, no-store");
+    }
+
+    @Test
+    void nginxVersionRequiresManageAndListenerHintsReadOnly() throws Exception {
+        var service=mock(NginxConfigurationDiagnostics.class);
+        var controller=new com.zjcxph.imgapi.controller.NginxConfigurationDiagnosticsController(service);
+        var auth=new AuthorizationInterceptor();
+        var version=new HandlerMethod(controller,controller.getClass().getMethod("version",jakarta.servlet.http.HttpServletResponse.class));
+        var hints=new HandlerMethod(controller,controller.getClass().getMethod("listenerHints",jakarta.servlet.http.HttpServletResponse.class));
+        for(var permissions:List.of(List.<String>of(),List.of("system:read"),List.of("log:read"))) {
+            var response=new MockHttpServletResponse();
+            assertThat(auth.preHandle(request("POST","/api/v1/operations/nginx/version",permissions),response,version)).isFalse();
+            assertThat(response.getStatus()).isEqualTo(403);
+        }
+        assertThat(auth.preHandle(request("POST","/api/v1/operations/nginx/version",List.of("system:manage")),new MockHttpServletResponse(),version)).isTrue();
+        var denied=new MockHttpServletResponse();
+        assertThat(auth.preHandle(request("GET","/api/v1/operations/nginx/listener-hints",List.of("log:read")),denied,hints)).isFalse();
+        assertThat(auth.preHandle(request("GET","/api/v1/operations/nginx/listener-hints",List.of("system:read")),new MockHttpServletResponse(),hints)).isTrue();
+        verifyNoInteractions(service);
+        var response=new MockHttpServletResponse();
+        controller.version(response);
+        controller.listenerHints(response);
+        verify(service).version();verify(service).listenerHints();
+        assertThat(response.getHeader("Cache-Control")).isEqualTo("private, no-store");
+    }
+
+    @Test
+    void nginxLogsRequireSystemAndLogReadAndNeverCache() throws Exception {
+        var service=mock(NginxRuntimeObservation.class);
+        var controller=new com.zjcxph.imgapi.controller.NginxRuntimeObservationController(service);
+        var handler=new HandlerMethod(controller,controller.getClass().getMethod("logs",String.class,int.class,jakarta.servlet.http.HttpServletResponse.class));
+        var auth=new AuthorizationInterceptor();
+        String path="/api/v1/operations/nginx/logs";
+        for(var permissions:List.of(List.<String>of(),List.of("system:read"),List.of("system:manage"),List.of("log:read"))) {
+            var response=new MockHttpServletResponse();
+            assertThat(auth.preHandle(request("GET",path,permissions),response,handler)).isFalse();
+            assertThat(response.getStatus()).isEqualTo(403);
+        }
+        assertThat(auth.preHandle(request("GET",path,List.of("system:read","log:read")),new MockHttpServletResponse(),handler)).isTrue();
+        verifyNoInteractions(service);
+        var response=new MockHttpServletResponse();
+        controller.logs("access",50,response);
+        verify(service).logs("access",50);
+        assertThat(response.getHeader("Cache-Control")).isEqualTo("private, no-store");
+    }
+
+    @Test
+    void nginxCheckRequiresManageWithExistingReadInheritance() throws Exception {
+        var service = mock(NginxConfigurationDiagnostics.class);
+        var controller = new com.zjcxph.imgapi.controller.NginxConfigurationDiagnosticsController(service);
+        var handler = new HandlerMethod(controller,controller.getClass().getMethod("check",jakarta.servlet.http.HttpServletResponse.class));
+        var authorization = new AuthorizationInterceptor();
+        String path = "/api/v1/operations/nginx/check";
+        for (var permissions : List.of(List.<String>of(),List.of("system:read"),List.of("log:read"))) {
+            var response = new MockHttpServletResponse();
+            assertThat(authorization.preHandle(request("POST",path,permissions),response,handler)).isFalse();
+            assertThat(response.getStatus()).isEqualTo(403);
+        }
+        // Existing PermissionResolver hierarchy: system:manage includes system:read.
+        assertThat(authorization.preHandle(request("POST",path,List.of("system:manage")),
+                new MockHttpServletResponse(),handler)).isTrue();
+        assertThat(authorization.preHandle(request("POST",path,List.of("system:read","system:manage")),
+                new MockHttpServletResponse(),handler)).isTrue();
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void operationsHistoryRequiresReadPermissionAndNoStore() throws Exception {
+        var service = mock(OperationsHistoryService.class);
+        var controller = new com.zjcxph.imgapi.controller.OperationsHistoryController(service);
+        var handler = new HandlerMethod(controller, controller.getClass().getMethod("history",int.class,jakarta.servlet.http.HttpServletResponse.class));
+        var auth = new AuthorizationInterceptor();
+        var path = "/api/v1/operations/history";
+        var anonymous = new MockHttpServletResponse();
+        assertThat(auth.preHandle(new MockHttpServletRequest("GET",path),anonymous,handler)).isFalse();
+        assertThat(anonymous.getStatus()).isEqualTo(401);
+        var forbidden = new MockHttpServletResponse();
+        assertThat(auth.preHandle(request("GET",path,List.of("record:read")),forbidden,handler)).isFalse();
+        assertThat(forbidden.getStatus()).isEqualTo(403);
+        assertThat(auth.preHandle(request("GET",path,List.of("system:read")),new MockHttpServletResponse(),handler)).isTrue();
+        verifyNoInteractions(service);
+        var response = new MockHttpServletResponse();
+        controller.history(24,response);
+        verify(service).history(24);
+        assertThat(response.getHeader("Cache-Control")).isEqualTo("private, no-store");
+    }
+
     @Test void anonymousRequestGets401WithoutExistenceEvidence() throws Exception {
-        var login = new LoginInterceptor(mock(TokenBlacklist.class), mock(AuthUserMapper.class), mock(DeveloperModeService.class), mock(DeveloperApiAccessService.class));
+        var login = new LoginInterceptor(mock(AuthUserMapper.class), mock(DeveloperModeService.class), mock(DeveloperApiAccessService.class));
         var response = new MockHttpServletResponse();
         assertThat(login.preHandle(new MockHttpServletRequest("POST","/api/v1/operations/query-diagnostics"), response, new Object())).isFalse();
         assertThat(response.getStatus()).isEqualTo(401);
@@ -104,6 +210,212 @@ class DiagnosticEndpointPermissionsTest {
         properties.setMode(ImageDeliveryProperties.Mode.GATEWAY);
         assertThat(controller.overview().getData()).containsEntry("imageDeliveryMode", "gateway")
                 .doesNotContainKeys("sourceUrl", "secret", "cookie");
+    }
+
+    @Test
+    void contentVerificationRequiresBothPermissionsAndNoStore() throws Exception {
+        var service = mock(ImageSourceDiagnosticsService.class);
+        var controller = new OperationsDiagnosticsController(mock(OperationsDiagnosticsService.class),
+                mock(OperationsCenterService.class), service, mock(IntegrityDiagnosticsService.class),
+                mock(MaintenanceModeService.class), new ImageDeliveryProperties());
+        var mvc = MockMvcBuilders.standaloneSetup(controller)
+                .addInterceptors(new AuthorizationInterceptor()).build();
+        String path = "/api/v1/operations/image-content/verify";
+        for (var permissions : List.of(List.of("system:manage"), List.of("record:read"))) {
+            mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content("{\"imageId\":1}")
+                    .requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE,
+                        request(permissions).getAttribute(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE)))
+                    .andExpect(status().isForbidden());
+        }
+        verifyNoInteractions(service);
+        when(service.verifyContent(1)).thenReturn(java.util.Map.of("status", "VERIFIED"));
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content("{\"imageId\":1}")
+                .requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE,
+                    request(List.of("system:manage","record:read")).getAttribute(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE)))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Cache-Control", "private, no-store"))
+                .andExpect(jsonPath("$.data.status").value("VERIFIED"));
+    }
+
+    @Test
+    void persistentCircuitHistoryRequiresSystemReadAndNoStore() throws Exception {
+        var service=mock(StorageCircuitHistoryService.class);
+        var controller=new com.zjcxph.imgapi.controller.StorageCircuitHistoryController(service);
+        var handler=new HandlerMethod(controller,controller.getClass().getMethod("history",int.class,jakarta.servlet.http.HttpServletResponse.class));
+        var auth=new AuthorizationInterceptor();
+        String path="/api/v1/operations/storage-circuit-history";
+        var anonymous=new MockHttpServletResponse();
+        assertThat(auth.preHandle(new MockHttpServletRequest("GET",path),anonymous,handler)).isFalse();
+        assertThat(anonymous.getStatus()).isEqualTo(401);
+        var forbidden=new MockHttpServletResponse();
+        assertThat(auth.preHandle(request("GET",path,List.of("record:read")),forbidden,handler)).isFalse();
+        assertThat(forbidden.getStatus()).isEqualTo(403);
+        assertThat(auth.preHandle(request("GET",path,List.of("system:read")),new MockHttpServletResponse(),handler)).isTrue();
+        verifyNoInteractions(service);
+        var response=new MockHttpServletResponse();
+        controller.history(24,response);
+        verify(service).history(24);
+        assertThat(response.getHeader("Cache-Control")).isEqualTo("private, no-store");
+    }
+
+    @Test
+    void qualityCaseRecheckRequiresBothManagementPermissionsAndNoStore() throws Exception {
+        var service=mock(QualityCaseReviewService.class);
+        var controller=new com.zjcxph.imgapi.controller.QualityCaseReviewController(service);
+        var handler=new HandlerMethod(controller,controller.getClass().getMethod("recheck",long.class,jakarta.servlet.http.HttpServletResponse.class));
+        var auth=new AuthorizationInterceptor();
+        String path="/api/v1/system/data-quality/case-reviews/7/recheck";
+        for(var permissions:List.of(List.<String>of(),List.of("system:manage"),List.of("record:manage"))) {
+            var response=new MockHttpServletResponse();
+            assertThat(auth.preHandle(request("GET",path,permissions),response,handler)).isFalse();
+            assertThat(response.getStatus()).isEqualTo(403);
+        }
+        assertThat(auth.preHandle(request("GET",path,List.of("system:manage","record:manage")),new MockHttpServletResponse(),handler)).isTrue();
+        verifyNoInteractions(service);
+        var response=new MockHttpServletResponse();
+        controller.recheck(7,response);
+        verify(service).recheck(7);
+        assertThat(response.getHeader("Cache-Control")).isEqualTo("private, no-store");
+    }
+
+    @Test
+    void qualityCaseReviewRequiresBothManagementPermissions() throws Exception {
+        var service=mock(QualityCaseReviewService.class);
+        var controller=new com.zjcxph.imgapi.controller.QualityCaseReviewController(service);
+        var handler=new HandlerMethod(controller,controller.getClass().getMethod("decide",long.class,int.class,String.class,jakarta.servlet.http.HttpServletResponse.class));
+        var auth=new AuthorizationInterceptor();
+        String path="/api/v1/system/data-quality/case-reviews/issue/7";
+        for(var permissions:List.of(List.<String>of(),List.of("system:manage"),List.of("record:manage"))) {
+            var response=new MockHttpServletResponse();
+            assertThat(auth.preHandle(request("POST",path,permissions),response,handler)).isFalse();
+            assertThat(response.getStatus()).isEqualTo(403);
+        }
+        assertThat(auth.preHandle(request("POST",path,List.of("system:manage","record:manage")),new MockHttpServletResponse(),handler)).isTrue();
+        verifyNoInteractions(service);
+        var response=new MockHttpServletResponse();
+        controller.context(7,response);
+        verify(service).context(7);
+        assertThat(response.getHeader("Cache-Control")).isEqualTo("private, no-store");
+    }
+
+    @Test
+    void patientBearingRelationSearchAndDetailRequireBothReadPermissions() throws Exception {
+        var service = mock(DataRelationService.class);
+        var controller = new com.zjcxph.imgapi.controller.DataRelationController(service);
+        var auth = new AuthorizationInterceptor();
+        var handlers = List.of(
+                new HandlerMethod(controller, controller.getClass().getMethod("search", String.class, String.class, int.class)),
+                new HandlerMethod(controller, controller.getClass().getMethod("archiveRelation", long.class)));
+        var paths = List.of("/api/v1/system/data-relations/archives/search", "/api/v1/system/data-relations/archives/7");
+        for (int i = 0; i < handlers.size(); i++) {
+            var handler = handlers.get(i);
+            var path = paths.get(i);
+            var anonymous = new MockHttpServletResponse();
+            assertThat(auth.preHandle(new MockHttpServletRequest("GET", path), anonymous, handler)).isFalse();
+            assertThat(anonymous.getStatus()).isEqualTo(401);
+            for (var permissions : List.of(List.<String>of(), List.of("system:read"), List.of("record:read"), List.of("system:manage"))) {
+                var denied = new MockHttpServletResponse();
+                assertThat(auth.preHandle(request("GET", path, permissions), denied, handler)).isFalse();
+                assertThat(denied.getStatus()).isEqualTo(403);
+            }
+            assertThat(auth.preHandle(request("GET", path, List.of("system:read", "record:read")),
+                    new MockHttpServletResponse(), handler)).isTrue();
+            assertThat(auth.preHandle(request("GET", path, List.of("system:manage", "record:manage")),
+                    new MockHttpServletResponse(), handler)).isTrue();
+        }
+        var overview = new HandlerMethod(controller, controller.getClass().getMethod("overview"));
+        assertThat(auth.preHandle(request("GET", "/api/v1/system/data-relations/overview", List.of("system:read")),
+                new MockHttpServletResponse(), overview)).isTrue();
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void archiveScanPageRequiresBothReadPermissionsAndNoStore() throws Exception {
+        var service=mock(DataRelationService.class);
+        var controller=new com.zjcxph.imgapi.controller.DataRelationController(service);
+        var handler=new HandlerMethod(controller,controller.getClass().getMethod("activeScans",long.class,
+                Integer.class,Integer.class,int.class,jakarta.servlet.http.HttpServletResponse.class));
+        var auth=new AuthorizationInterceptor();
+        String path="/api/v1/system/data-relations/archives/7/scans";
+        for(var permissions:List.of(List.<String>of(),List.of("system:read"),List.of("record:read"))) {
+            var response=new MockHttpServletResponse();
+            assertThat(auth.preHandle(request("GET",path,permissions),response,handler)).isFalse();
+            assertThat(response.getStatus()).isEqualTo(403);
+        }
+        assertThat(auth.preHandle(request("GET",path,List.of("system:read","record:read")),
+                new MockHttpServletResponse(),handler)).isTrue();
+        verifyNoInteractions(service);
+        var response=new MockHttpServletResponse();
+        controller.activeScans(7,null,null,50,response);
+        verify(service).activeScanPage(7,null,null,50);
+        assertThat(response.getHeader("Cache-Control")).isEqualTo("private, no-store");
+    }
+
+    @Test
+    void manifestUsesDualPermissionsAndTrustedActor() throws Exception {
+        var service = mock(ArchiveManifestService.class);
+        var controller = new ArchiveManifestController(service);
+        String path = "/api/v1/operations/archive-manifests";
+        var handler = new HandlerMethod(controller, ArchiveManifestController.class.getMethod(
+                "start", long.class, jakarta.servlet.http.HttpServletResponse.class));
+        var authorization = new AuthorizationInterceptor();
+        for (var permissions : List.of(List.of("system:manage"), List.of("record:read"))) {
+            var response = new MockHttpServletResponse();
+            assertThat(authorization.preHandle(request("POST", path, permissions), response, handler)).isFalse();
+            assertThat(response.getStatus()).isEqualTo(403);
+        }
+        assertThat(authorization.preHandle(request("POST", path, List.of("system:manage","record:read")),
+                new MockHttpServletResponse(), handler)).isTrue();
+        assertThat(org.assertj.core.api.Assertions.catchThrowable(() ->
+                controller.start(9L, new MockHttpServletResponse())))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+        verifyNoInteractions(service);
+        var session = new AuthSession();
+        session.setId(7L);
+        com.zjcxph.imgapi.utils.AuthContext.setCurrentUser(session);
+        try {
+            var response = new MockHttpServletResponse();
+            controller.start(9L, response);
+            verify(service).start(9L, 7L);
+            assertThat(response.getHeader("Cache-Control")).isEqualTo("private, no-store");
+        } finally {
+            com.zjcxph.imgapi.utils.AuthContext.clear();
+        }
+    }
+
+    @Test
+    void repairOrderRequiresDualManagePermissionsAndTrustedActor() throws Exception {
+        var service = mock(com.zjcxph.imgapi.service.DataQualityRepairOrderService.class);
+        var controller = new com.zjcxph.imgapi.controller.DataQualityRepairOrderController(service);
+        var authorization = new AuthorizationInterceptor();
+        String base = "/api/v1/system/data-quality/repair-orders";
+        for (String action : List.of("propose","approve","apply","verify","cancel","compensate")) {
+            var handler = new HandlerMethod(controller, controller.getClass().getMethod(
+                    action, long.class, jakarta.servlet.http.HttpServletResponse.class));
+            String path = action.equals("propose") ? base : base+"/9/"+action;
+            for (var permissions : List.of(List.of("system:manage"), List.of("record:manage"),List.of("system:manage","record:read"))) {
+                var response = new MockHttpServletResponse();
+                assertThat(authorization.preHandle(request("POST",path,permissions),response,handler)).isFalse();
+                assertThat(response.getStatus()).isEqualTo(403);
+            }
+            assertThat(authorization.preHandle(request("POST",path,List.of("system:manage","record:manage")),
+                    new MockHttpServletResponse(),handler)).isTrue();
+        }
+        assertThat(org.assertj.core.api.Assertions.catchThrowable(() ->
+                controller.apply(9L,new MockHttpServletResponse())))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+        verifyNoInteractions(service);
+        var session=new AuthSession();
+        session.setId(7L);
+        com.zjcxph.imgapi.utils.AuthContext.setCurrentUser(session);
+        try {
+            var response=new MockHttpServletResponse();
+            controller.apply(9L,response);
+            verify(service).apply(9L,7L);
+            assertThat(response.getHeader("Cache-Control")).isEqualTo("private, no-store");
+        } finally {
+            com.zjcxph.imgapi.utils.AuthContext.clear();
+        }
     }
 
     private MockHttpServletRequest request(List<String> permissions) {

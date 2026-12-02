@@ -72,6 +72,14 @@ public interface AuthUserMapper {
             "where u.username = #{username}")
     AuthUser findByUsername(@Param("username") String username);
 
+    @Update("UPDATE app.mr_auth_user SET password_hash=#{passwordHash}, must_change_password=TRUE, " +
+            "temporary_password_expires_at=NULL, password_reset_at=CURRENT_TIMESTAMP, " +
+            "password_version=password_version+1, updated_at=CURRENT_TIMESTAMP " +
+            "WHERE id=#{id} AND username='br_admin' AND upper(role_code)='ADMIN' AND status='active' " +
+            "AND password_version=#{expectedVersion} AND password_hash='!mrr-disabled-published-seed-v1!'")
+    int bootstrapSeed(@Param("id") Long id, @Param("expectedVersion") int expectedVersion,
+                      @Param("passwordHash") String passwordHash);
+
     @Select("select " + USER_COLUMNS +
             "from mr_auth_user u left join mr_auth_role r on r.code = u.role_code " +
             "where u.id = #{id}")

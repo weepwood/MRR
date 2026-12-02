@@ -1,9 +1,10 @@
 import { useUserStore } from '@/store/modules/user'
+import { ARCHIVE_SEARCH_HISTORY_STORAGE_KEY } from '@/utils/archive-local-state'
 import { AUTH_STORAGE_KEYS } from '@/utils/auth-storage'
 import { normalizeMedicalRecordCode } from '@/utils/medical-record-code'
 
 /** Legacy shared storage is deleted, never read or migrated to an arbitrary user. */
-export const ARCHIVE_SEARCH_HISTORY_STORAGE_KEY = 'MRR-ADMIN:archive-search-history:v1'
+export { ARCHIVE_SEARCH_HISTORY_STORAGE_KEY }
 export const ARCHIVE_SEARCH_HISTORY_UPDATED_EVENT = 'mrr:archive-search-history-updated'
 export const ARCHIVE_SEARCH_HISTORY_DISPLAY_LIMIT = 20
 const MEMORY_LIMIT = 100

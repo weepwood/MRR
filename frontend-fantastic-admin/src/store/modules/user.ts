@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import apiUser from '@/api/modules/user'
 import router from '@/router'
 import {
+  AUTH_STORAGE_KEYS,
   clearAuthSessionStorage,
   readAuthStorage,
   writeAuthProfile,
@@ -36,6 +37,15 @@ export const useUserStore = defineStore('user', () => {
   const sessionEpoch = ref(0)
   let sessionGeneration = 0
   let profileGeneration = 0
+  // Storage events arrive asynchronously; check ownership before applying a response.
+  // A session that could not persist its token keeps the existing in-memory behavior.
+  let sharedTokenTracked = Boolean(initialSession.token)
+
+  function sharedSessionIsCurrent() {
+    if (!sharedTokenTracked) { return true }
+    try { return window.localStorage.getItem(AUTH_STORAGE_KEYS.token) === token.value }
+    catch { return true }
+  }
 
   const isLogin = computed(() => Boolean(token.value))
   const isSessionVerified = computed(() => isLogin.value && sessionStatus.value === 'verified')
@@ -78,6 +88,8 @@ export const useUserStore = defineStore('user', () => {
       profile: profile.value,
       permissions: permissions.value,
     })
+    try { sharedTokenTracked = window.localStorage.getItem(AUTH_STORAGE_KEYS.token) === nextToken }
+    catch { sharedTokenTracked = false }
   }
 
   async function login(data: { account: string, password: string }) {
@@ -135,6 +147,7 @@ export const useUserStore = defineStore('user', () => {
     sessionEpoch.value++
     sessionGeneration++
     profileGeneration++
+    sharedTokenTracked = false
     if (!options?.preserveStorage) { clearAuthSessionStorage() }
     token.value = ''
     account.value = ''
@@ -153,7 +166,7 @@ export const useUserStore = defineStore('user', () => {
     const request = ++profileGeneration
     const originalToken = token.value
     if (!originalToken) { return false }
-    const isCurrent = () => generation === sessionGeneration && request === profileGeneration && originalToken === token.value
+    const isCurrent = () => generation === sessionGeneration && request === profileGeneration && originalToken === token.value && sharedSessionIsCurrent()
     const res = await apiUser.permission(originalToken).catch((error) => {
       if (!isCurrent()) { return undefined }
       throw error
@@ -202,6 +215,7 @@ export const useUserStore = defineStore('user', () => {
   }
 
   function markPasswordChangeRequired() {
+    if (!sharedSessionIsCurrent()) { return }
     const nextProfile = { ...profile.value, mustChangePassword: true }
     sessionStatus.value = isLogin.value ? 'verified' : 'anonymous'
     persistProfile(nextProfile)

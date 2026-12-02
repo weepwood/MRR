@@ -1,6 +1,6 @@
 # 数据库初始化文档复核
 
-P2；关联 #870、PR #872。负责人 Codex，工作区 `D:/Project/MRR/.claude/worktrees/codex-872-flyway-review`，分支 `codex/872-flyway-review`，起点 `441bc89d`。本次仅核对历史文档与初始化入口，不修改 Flyway 迁移或现场数据库。
+P1（按数据库初始化和恢复审计的最高影响评估）；关联 #870、PR #872。负责人 Codex，工作区 `D:/Project/MRR/.claude/worktrees/codex-872-flyway-review`，分支 `codex/872-flyway-review`，起点 `441bc89d`。本次仅核对历史文档与初始化入口，不修改 Flyway 迁移或现场数据库。
 
 ## 已核实
 

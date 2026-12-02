@@ -5,8 +5,8 @@
 | 优先级 | 当前任务 | 状态 / 停止条件 |
 |---|---|---|
 | P1 | 1.2.0 正式发布 | 进行中：准备版本身份，依赖会话隐私修复及实际候选、main SHA、完整 Release 门禁；现场部署不在本次范围。关联 #855，见[发布准备](docs/engineering/v1.2-release-20261202.md)。 |
-| P1 | V1.2 主线整合 | 按维护者要求整合本地与远端 V1.2，并以实际候选审查及门禁决定是否合入 main；见[整合记录](docs/engineering/v1.2-main-integration-20261202.md)。 |
-| P1 | [#885 档案会话本地状态清理](docs/engineering/archive-session-privacy-20261202.md) | 已完成本地定向单测及合成浏览器退出、401 和晚到刷新验证；跨标签页并发与现场验证待办，远端以对应 PR 及 SHA 为准。 |
+| P1 | V1.2 主线整合 | 已由 #887 合入 main（`9e12efad`）；实际候选及合并后主线门禁通过。现场与正式发行验收继续独立跟踪，见[整合记录](docs/engineering/v1.2-main-integration-20261202.md)。 |
+| P1 | [#885 档案会话本地状态清理](docs/engineering/archive-session-privacy-20261202.md) | 目标范围已由 #886、#887 集成并关闭 #885；跨标签页资料竞态由 #890 跟踪，更广历史隔离保留 #480，现场验证待办。 |
 | P1 | [#883 登录错误日志脱敏](docs/engineering/login-error-redaction-20261202.md) | 两条合成请求失败路径已复现并验证修复；远端结果以 PR 对应 SHA 为准。 |
 | P1 | [#98 敏感下载缓存头](docs/engineering/sensitive-download-cache-20261202.md) | 三条下载成功响应已完成本地缓存头及权限、流式失败验证；远端以 PR 对应 SHA 为准，其余接口和现场网关仍待核对。 |
 | P1 | [#879 发布构建排除机器专用配置](docs/engineering/release-profile-exclusion-20261201.md) | 本地干净构建和合成 JAR 拒绝路径已验证；现有制品、历史记录及现场配置仍需单独处理，远端结果以 PR 对应 SHA 为准。 |

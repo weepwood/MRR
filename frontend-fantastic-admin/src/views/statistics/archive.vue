@@ -15,6 +15,7 @@ import AppEmpty from '@/components/AppEmpty/index.vue'
 import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { ARCHIVE_PRINT_MAX_IMAGES, requireArchiveExportBlob, requireArchiveExportSize } from '@/utils/archive-export-budget'
+import { ARCHIVE_SELECTION_STORAGE_PREFIX } from '@/utils/archive-local-state'
 import { formatArchiveWatermarkTime, resolveArchiveWatermarkUserId } from '@/utils/archive-watermark'
 import useAuth from '@/utils/composables/useAuth'
 import { describeIdCardInput, ID_CARD_PATTERN, normalizeIdCardInput } from '@/utils/identifier-input'
@@ -287,7 +288,7 @@ const selectionStorageKey = computed(() => {
   if (!bah && !sjh) {
     return ''
   }
-  return `MRR-ADMIN:archive-selection:${bah || 'none'}:${sjh || 'none'}`
+  return `${ARCHIVE_SELECTION_STORAGE_PREFIX}${bah || 'none'}:${sjh || 'none'}`
 })
 
 function sanitizeParam(val: unknown): string {

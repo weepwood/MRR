@@ -83,6 +83,8 @@ test.describe('登录状态迁移与自愈', () => {
       'permissions': '[]',
       'login_account': 'doctor',
       'mrr:archive:preference': 'keep-me',
+      'MRR-ADMIN:archive-selection:synthetic': '["1"]',
+      'MRR-ADMIN:archive-image-versions': '{"synthetic":1}',
     })
     await page.route('**/api/v1/auth/me', async (route) => {
       await route.fulfill({
@@ -101,12 +103,16 @@ test.describe('登录状态迁移与自愈', () => {
       profile: localStorage.getItem('mrr:auth:profile'),
       rememberedAccount: localStorage.getItem('mrr:login:remembered-account'),
       businessPreference: localStorage.getItem('mrr:archive:preference'),
+      selection: localStorage.getItem('MRR-ADMIN:archive-selection:synthetic'),
+      imageVersions: localStorage.getItem('MRR-ADMIN:archive-image-versions'),
     }))
     expect(state.token).toBeNull()
     expect(state.legacyToken).toBeNull()
     expect(state.profile).toBeNull()
     expect(state.rememberedAccount).toBe('doctor')
     expect(state.businessPreference).toBe('keep-me')
+    expect(state.selection).toBeNull()
+    expect(state.imageVersions).toBeNull()
   })
 
   test('认证服务 503 时保留候选 Token 并进入可恢复登录状态', async ({ page }) => {

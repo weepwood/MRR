@@ -1,6 +1,6 @@
 # 管理员密码恢复
 
-风险 P1。事实来源：`AuthUserMapper#resetPassword`、`PasswordUtil`、`V20260719053000__user_credential_lifecycle.sql`、`UserController`。
+风险 P1。适用 1.2 及以后（引用 `V20261129001600__security_change_audit.sql`；1.0/1.1 没有 `mr_security_change_audit`，对应审计步骤以 `SECURITY_AUDIT` 日志为准）。事实来源：`AuthUserMapper#resetPassword`、`AuthServiceImpl#resetPassword`、`PasswordUtil`、`V20260719053000__user_credential_lifecycle.sql`、`UserController`。
 
 ## 背景
 
@@ -12,8 +12,9 @@
 
 1. 管理员登录 →「系统管理 → 用户管理」→ 目标账号 → 重置密码。
 2. 接口 `POST /api/v1/auth/users/{id}/password/reset` 需再次验证**操作者本人**的管理员密码。
-3. 系统行为（与 `AuthUserMapper#resetPassword` 一致）：写入新 bcrypt、`must_change_password = true`、`temporary_password_expires_at = 当前时间 + N 小时`、`password_reset_at`、`password_reset_by`、`password_version + 1`，并记录 `USER_PASSWORD_RESET` 审计。
-4. 临时密码只在响应中返回一次，由操作人当面交付；账号首次登录被 `PasswordChangeRequiredInterceptor` 强制改密。
+3. 系统行为（与 `AuthUserMapper#resetPassword` 一致）：写入新 bcrypt、`must_change_password = true`、`temporary_password_expires_at = 当前时间 + N 小时`、`password_reset_at`、`password_reset_by`、`password_version + 1`。
+4. 审计落两处：事务内写入 `app.mr_security_change_audit`（`event_type = 'USER_PASSWORD_RESET'`，含 `actor_user_id` / `target_user_id`，见 `V20261129001600__security_change_audit.sql`），提交后再写 `SECURITY_AUDIT` 结构化日志（含 `passwordVersion` 和临时口令到期时间）。
+5. 临时密码只在响应中返回一次，由操作人当面交付；账号首次登录被 `PasswordChangeRequiredInterceptor` 强制改密。
 
 注意：接口拒绝"管理员重置自己"，且仅 `status = 'active'` 的账号可重置。因此**唯一管理员被锁定的场景，本路径不可用**，走下面的兜底。
 
@@ -74,7 +75,7 @@ SELECT username, role_code, status, must_change_password, password_version, pass
 
 6. 收尾：若本次安装了 `pgcrypto`，不要自动删除；由数据库管理员确认依赖与恢复策略后单独处理。
 
-**手工 SQL 不产生应用审计。** 此路径不经过 `AuthServiceImpl`，不会写入应用的账号变更审计或 `SECURITY_AUDIT` 日志；不得伪造应用审计。操作人、时间、原因和影响账号须按现场制度记录，记录中不得包含口令或哈希。
+**手工 SQL 不产生应用审计。** 此路径不经过 `AuthServiceImpl`，不会写入 `app.mr_security_change_audit` 或 `SECURITY_AUDIT` 日志；重置事件要求真实操作者，不得伪造应用审计。操作人、时间、原因和影响账号须按现场制度记录，记录中不得包含口令或哈希，并在事后复核 `password_version` 与登录情况。
 
 ## 禁止做法
 
@@ -89,5 +90,6 @@ SELECT username, role_code, status, must_change_password, password_version, pass
 - [ ] `git ls-files --error-unmatch backend-repo/src/main/resources/reset-br-admin-password.sql` 返回非零；历史凭据处置和现场轮换须另行核验。
 - [ ] 目标账号首次登录被强制改密，未改密前访问业务接口被拦截。
 - [ ] 恢复前签发的 JWT 在恢复后返回 401（`password_version` 已失效）。
-- [ ] 应用重置路径核对应用审计；手工 SQL 路径核对不含口令的运维变更记录，不声称应用审计存在。
+- [ ] 走应用路径时：按目标用户 ID 查询 `app.mr_security_change_audit` 的 `USER_PASSWORD_RESET` 记录，并核对操作者与时间。
+- [ ] 走手工 SQL 时：运维变更记录已写入操作人、时间、原因与账号，且不含口令或哈希；不要声称应用审计表有记录。
 - [ ] `pgcrypto` 扩展状态与清理结论已记录。

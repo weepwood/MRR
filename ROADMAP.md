@@ -5,7 +5,7 @@
 | 优先级 | 当前任务 | 状态 / 停止条件 |
 |---|---|---|
 | P1 | 1.2.0 正式发布 | 进行中：准备版本身份，依赖会话隐私修复及实际候选、main SHA、完整 Release 门禁；现场部署不在本次范围。关联 #855，见[发布准备](docs/engineering/v1.2-release-20261202.md)。 |
-| P1 | 种子凭据与首次管理员启用 | 修复候选待合并及最终门禁，关联 #870、#892，见[方案和验证](docs/engineering/seed-bootstrap-20261203.md)。 |
+| P1 | 种子凭据与首次管理员启用 | 已由 #892 合入 main，最终版本候选仍须验证；关联 #870，见[方案和验证](docs/engineering/seed-bootstrap-20261203.md)。 |
 | P1 | 跨标签页会话资料竞态 | 已由 #890 合入 main，定向测试与远端门禁通过；真实终端及更广历史隔离继续跟踪 #480，见[会话复核](docs/engineering/session-profile-race-20261202.md)。 |
 | P1 | V1.2 主线整合 | 已由 #887 合入 main（`9e12efad`）；实际候选及合并后主线门禁通过。现场与正式发行验收继续独立跟踪，见[整合记录](docs/engineering/v1.2-main-integration-20261202.md)。 |
 | P1 | [#885 档案会话本地状态清理](docs/engineering/archive-session-privacy-20261202.md) | 目标范围已由 #886、#887 集成并关闭 #885；跨标签页资料竞态修复见 #890，更广历史隔离保留 #480，现场验证待办。 |

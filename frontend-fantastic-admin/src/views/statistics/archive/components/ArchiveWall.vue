@@ -557,6 +557,24 @@ onUnmounted(() => {
   object-fit: contain;
 }
 
+/* Chrome 86 不支持 aspect-ratio，按卡片宽度预留相同的 3:4 影像区域。 */
+@supports not (aspect-ratio: 3 / 4) {
+  .archive-wall-image-stage {
+    display: block;
+    height: 0;
+    padding-top: 133.3333%;
+  }
+
+  .archive-wall-image-stage > img,
+  .archive-wall-image-stage > .archive-wall-placeholder {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+  }
+}
+
 /* 未加载完成时显示低频微光占位，加载后由图像内容覆盖（关动效时为静态占位底色） */
 .archive-wall-image-stage img:not(.is-loaded) {
   background-color: var(--surface-alt);

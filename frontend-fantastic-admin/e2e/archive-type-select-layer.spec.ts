@@ -562,6 +562,64 @@ test('平铺模式紧凑卡片保持比例、选中与全屏操作', async ({ pa
   await expect(page.locator('.archive-wall-card').nth(1)).toHaveClass(/active/)
 })
 
+test('不支持图片比例属性时平铺卡片仍保持尺寸和操作', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await mockArchivePage(page, 3)
+  await page.route('**/mock/scan-*.png', (route) => {
+    const url = route.request().url()
+    if (url.endsWith('scan-3.png')) {
+      return route.fulfill({ status: 404 })
+    }
+    const [width, height] = url.endsWith('scan-1.png') ? [40, 160] : [160, 40]
+    return route.fulfill({
+      contentType: 'image/svg+xml',
+      body: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="gray"/></svg>`,
+    })
+  })
+  let interceptedStyle = false
+  await page.route(url => url.pathname.endsWith('/ArchiveWall.vue') && url.searchParams.get('type') === 'style', async (route) => {
+    const response = await route.fetch()
+    const source = await response.text()
+    expect(source).toContain('aspect-ratio: 3 / 4;')
+    // 模拟旧引擎忽略 aspect-ratio，并让组件自身的不支持回退生效。
+    const body = source
+      .replace('aspect-ratio: 3 / 4;', 'aspect-ratio: auto;')
+      .replace('@supports not (aspect-ratio: 3 / 4)', '@supports (display: block)')
+    interceptedStyle = true
+    await route.fulfill({ response, body })
+  })
+  await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({
+    archiveLayoutMode: 'wall',
+    archiveWallCardWidth: 160,
+    archiveWallDensity: 'compact',
+  })))
+
+  await page.goto('/archive?bah=00009301')
+  const stages = page.locator('.archive-wall-image-stage')
+  await expect(stages).toHaveCount(3)
+  await expect(stages.nth(2).locator('.archive-wall-placeholder')).toBeVisible()
+  expect(interceptedStyle).toBe(true)
+  for (let index = 0; index < 3; index++) {
+    const stage = await stages.nth(index).boundingBox()
+    const child = await stages.nth(index).locator(':scope > *').boundingBox()
+    expect(stage).not.toBeNull()
+    expect(child).not.toBeNull()
+    expect(stage!.height / stage!.width).toBeCloseTo(4 / 3, 2)
+    expect(child!.width).toBeCloseTo(stage!.width, 0)
+    expect(child!.height).toBeCloseTo(stage!.height, 0)
+  }
+  const placeholder = stages.nth(2).locator('.archive-wall-placeholder')
+  const stageBox = await stages.nth(2).boundingBox()
+  const iconBox = await placeholder.locator('svg').boundingBox()
+  const textBox = await placeholder.locator('strong').boundingBox()
+  expect(Math.abs((iconBox!.y + textBox!.y + textBox!.height) / 2 - (stageBox!.y + stageBox!.height / 2))).toBeLessThan(2)
+  await stages.first().click()
+  await page.keyboard.press('Space')
+  await expect(page.locator('.el-image-viewer__wrapper')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.el-image-viewer__wrapper')).toBeHidden()
+})
+
 test('列表复选框可辨认且全屏工具栏键盘操作与窄屏布局独立', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({ app: { themePalette: 'mrr', colorScheme: 'light', enableMotion: false }, layout: { enableMobileAdaptation: true } })))

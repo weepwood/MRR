@@ -4,6 +4,7 @@
 
 | 优先级 | 当前任务 | 状态 / 停止条件 |
 |---|---|---|
+| P1 | 1.2.0 正式发布 | 进行中：准备版本身份，依赖会话隐私修复及实际候选、main SHA、完整 Release 门禁；现场部署不在本次范围。关联 #855，见[发布准备](docs/engineering/v1.2-release-20261202.md)。 |
 | P1 | V1.2 主线整合 | 按维护者要求整合本地与远端 V1.2，并以实际候选审查及门禁决定是否合入 main；见[整合记录](docs/engineering/v1.2-main-integration-20261202.md)。 |
 | P1 | [#885 档案会话本地状态清理](docs/engineering/archive-session-privacy-20261202.md) | 已完成本地定向单测及合成浏览器退出、401 和晚到刷新验证；跨标签页并发与现场验证待办，远端以对应 PR 及 SHA 为准。 |
 | P1 | [#883 登录错误日志脱敏](docs/engineering/login-error-redaction-20261202.md) | 两条合成请求失败路径已复现并验证修复；远端结果以 PR 对应 SHA 为准。 |

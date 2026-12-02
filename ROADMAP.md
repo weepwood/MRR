@@ -4,6 +4,7 @@
 
 | 优先级 | 当前任务 | 状态 / 停止条件 |
 |---|---|---|
+| P1 | [#883 登录错误日志脱敏](docs/engineering/login-error-redaction-20261202.md) | 两条合成请求失败路径已复现并验证修复；远端结果以 PR 对应 SHA 为准。 |
 | P1 | [#98 敏感下载缓存头](docs/engineering/sensitive-download-cache-20261202.md) | 三条下载成功响应已完成本地缓存头及权限、流式失败验证；远端以 PR 对应 SHA 为准，其余接口和现场网关仍待核对。 |
 | P1 | [#879 发布构建排除机器专用配置](docs/engineering/release-profile-exclusion-20261201.md) | 本地干净构建和合成 JAR 拒绝路径已验证；现有制品、历史记录及现场配置仍需单独处理，远端结果以 PR 对应 SHA 为准。 |
 | P1 | [#873：发布工作流 pnpm 缓存](docs/engineering/ci-pnpm-cache-873.md) | 进行中。负责人 Codex；分支 `codex/873-ci-cache`，独立工作区 `D:/Project/MRR/.claude/worktrees/codex-873-ci-cache`，基线 `de4241bd`。已本地修复并完成定向验证，依赖 #879 的产物配置排除；两类 Actions 路径和 `pr-gate` 以 PR 对应 SHA 的实际结果为准。 |

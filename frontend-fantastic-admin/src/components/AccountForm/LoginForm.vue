@@ -67,9 +67,10 @@ const onSubmit = form.handleSubmit(async (values) => {
     emits('onLogin', values.account.trim())
   }
   catch (error: any) {
-    console.error('Login failed:', error)
+    const status = error?.response?.status
+    console.error('Login failed:', Number.isInteger(status) && status >= 100 && status <= 599 ? status : 'network')
     ElMessage({
-      message: resolveMessage(error.response?.data, '登录失败，请重试'),
+      message: resolveMessage(error?.response?.data, '登录失败，请重试'),
       type: 'error',
       grouping: true,
       offset: 72,

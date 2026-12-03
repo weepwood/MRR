@@ -150,6 +150,17 @@ public class MigrationServiceImpl implements MigrationService {
     @org.springframework.beans.factory.annotation.Autowired
     private com.zjcxph.imgapi.service.OssCapabilityProbe capabilityProbe;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private MigrationExecutionFence executionFence;
+
+    private MigrationExecutionFence.Lease acquireFence(String operation){
+        // Directly constructed isolated service tests use fake mappers; Spring injects this in runtime.
+        return executionFence==null?null:executionFence.acquire(operation);
+    }
+    private static void checkFence(MigrationExecutionFence.Lease lease){if(lease!=null)lease.check();}
+    private static void closeFence(MigrationExecutionFence.Lease lease){if(lease!=null)lease.close();}
+    private static void closeAdmission(MigrationExecutionFence.Lease lease){if(lease!=null)lease.closeIfNotDispatched();}
+
     @PostConstruct
     public void recoverInterruptedMigrationState() {
         if(!recoverOnStartup){
@@ -171,38 +182,42 @@ public class MigrationServiceImpl implements MigrationService {
 
     @Override
     public OssUploadResult uploadSingleScan(Integer scanId) {
-        assertManualUploadAllowed();
-        Scan scan = scanMapper.findById(scanId);
-        if (scan == null) {
-            return new OssUploadResult(scanId, "failed", "扫描记录不存在: " + scanId);
+        try(var lease=acquireFence("manual")) {
+            checkFence(lease);
+            assertManualUploadAllowed();
+            Scan scan = scanMapper.findById(scanId);
+            if (scan == null) {
+                return new OssUploadResult(scanId, "failed", "扫描记录不存在: " + scanId);
+            }
+            OssUploadResult result = uploadLoadedScanInternal(scanId,scan,true,null,lease);
+            invalidateSummaryCaches();
+            return result;
         }
-        OssUploadResult result = uploadLoadedScanInternal(scanId, scan, true);
-        invalidateSummaryCaches();
-        return result;
     }
 
     @Override
     public OssUploadResult uploadLoadedScan(Scan scan) {
+        try(var lease=acquireFence("manual")) {
+            checkFence(lease);
+            assertManualUploadAllowed();
+            if (scan == null || scan.getId() == null) {
+                return new OssUploadResult(null, "failed", "扫描记录或 Scan ID 为空");
+            }
+            OssUploadResult result = uploadLoadedScanInternal(scan.getId(),scan,true,null,lease);
+            invalidateSummaryCaches();
+            return result;
+        }
+    }
+
+    private OssUploadResult uploadLoadedScanForJob(Scan scan,MigrationExecutionFence.Lease lease) {
         if (scan == null || scan.getId() == null) {
             return new OssUploadResult(null, "failed", "扫描记录或 Scan ID 为空");
         }
-        OssUploadResult result = uploadLoadedScanInternal(scan.getId(), scan, true);
-        invalidateSummaryCaches();
-        return result;
+        return uploadLoadedScanInternal(scan.getId(),scan,false,null,lease);
     }
 
-    private OssUploadResult uploadLoadedScanForJob(Scan scan) {
-        if (scan == null || scan.getId() == null) {
-            return new OssUploadResult(null, "failed", "扫描记录或 Scan ID 为空");
-        }
-        return uploadLoadedScanInternal(scan.getId(), scan, false);
-    }
-
-    private OssUploadResult uploadLoadedScanInternal(Integer scanId, Scan scan, boolean includeSignedUrl) {
-        return uploadLoadedScanInternal(scanId,scan,includeSignedUrl,null);
-    }
-
-    private OssUploadResult uploadLoadedScanInternal(Integer scanId,Scan scan,boolean includeSignedUrl,MigrationStageMetrics metrics) {
+    private OssUploadResult uploadLoadedScanInternal(Integer scanId,Scan scan,boolean includeSignedUrl,MigrationStageMetrics metrics,MigrationExecutionFence.Lease lease) {
+        checkFence(lease);
         if (scan.getOssUrl() != null && !scan.getOssUrl().isBlank()) {
             return skippedResult(scanId, scan.getOssUrl(), "已迁移过");
         }
@@ -250,12 +265,14 @@ public class MigrationServiceImpl implements MigrationService {
             }finally{if(metrics!=null)metrics.sourceReadNanos+=MigrationStageMetrics.elapsed(localStart);}
 
             synchronized(objectWriteLocks[Math.floorMod(ossKey.hashCode(),objectWriteLocks.length)]){
+                checkFence(lease);
                 long checkStart=System.nanoTime();
                 boolean exists, matches=false;
                 try{
                     exists=ossService.doesObjectExist(ossKey);
                     if(exists)matches=ossService.verifyUploadIntegrity(ossKey,md5);
                 }finally{if(metrics!=null)metrics.objectCheckNanos+=MigrationStageMetrics.elapsed(checkStart);}
+                checkFence(lease);
                 if (exists) {
                     if (!matches) {
                         long conflictStart=System.nanoTime();
@@ -266,8 +283,10 @@ public class MigrationServiceImpl implements MigrationService {
                     if(metrics!=null)metrics.reusedBytes+=fileSize;
                     logger.info("OSS object already exists and matches source: scanId={}", scanId);
                 } else if(metrics==null){
+                    checkFence(lease);
                     ossService.uploadFile(sourcePath,ossKey,md5);
                 } else {
+                    checkFence(lease);
                     metrics.putRequestedBytes+=fileSize;
                     long putStart=System.nanoTime();
                     try{
@@ -278,6 +297,7 @@ public class MigrationServiceImpl implements MigrationService {
                 }
             }
 
+            checkFence(lease);
             long databaseStart=System.nanoTime();
             try{
                 int updated;
@@ -315,14 +335,17 @@ public class MigrationServiceImpl implements MigrationService {
                     result.setOssUrl(ossService.generatePresignedUrl(ossKey));
                 } catch (Exception exception) {
                     logger.warn(
-                            "Scan {} migrated successfully, but presigned URL generation failed",
+                            "Scan {} migrated successfully, but presigned URL generation failed: type={}",
                             scanId,
-                            exception
+                            exception.getClass().getSimpleName()
                     );
                 }
             }
             return result;
+        } catch (MigrationExecutionFence.Unavailable lost) {
+            throw lost; // Never settle a claimed image under lost execution ownership.
         } catch (MigrationSourceResolver.SourceResolutionException exception) {
+            checkFence(lease);
             logger.warn("Migration source failed: scanId={}, type={}",scanId,exception.getClass().getSimpleName());
             long failureStart=System.nanoTime();
             try{
@@ -344,6 +367,7 @@ public class MigrationServiceImpl implements MigrationService {
             );
             }finally{if(metrics!=null)metrics.databaseNanos+=MigrationStageMetrics.elapsed(failureStart);}
         } catch (Exception exception) {
+            checkFence(lease);
             logger.warn("Migration upload failed: scanId={}, type={}",scanId,exception.getClass().getSimpleName());
             long failureStart=System.nanoTime();
             try{return failTemporarilyOrPermanently(scan,claimId,sourceDescription,currentAttempt,exception);}
@@ -359,27 +383,30 @@ public class MigrationServiceImpl implements MigrationService {
 
     @Override
     public List<OssUploadResult> uploadByBah(String bah) {
-        assertManualUploadAllowed();
-        List<Scan> scans = scanMapper.findByBah(MedicalRecordCodeUtils.normalizeOrEmpty(bah),
-                MedicalRecordCodeUtils.toSearchTerm(bah), MAX_MANUAL_BAH_FILES + 1);
-        List<OssUploadResult> results = new ArrayList<>();
+        try(var lease=acquireFence("manual")) {
+            checkFence(lease);
+            assertManualUploadAllowed();
+            List<Scan> scans = scanMapper.findByBah(MedicalRecordCodeUtils.normalizeOrEmpty(bah),
+                    MedicalRecordCodeUtils.toSearchTerm(bah), MAX_MANUAL_BAH_FILES + 1);
+            List<OssUploadResult> results = new ArrayList<>();
 
-        if (scans == null || scans.isEmpty()) {
-            results.add(new OssUploadResult(null, "failed", "未找到该病案号的扫描记录: " + bah));
+            if (scans == null || scans.isEmpty()) {
+                results.add(new OssUploadResult(null, "failed", "未找到该病案号的扫描记录: " + bah));
+                return results;
+            }
+            if (scans.size() > MAX_MANUAL_BAH_FILES) {
+                throw new IllegalArgumentException("该病案包含图片过多，请使用试迁移或批次迁移任务处理");
+            }
+
+            for (Scan scan : scans) {
+                if (scan.getUploadFlag() == null || scan.getUploadFlag() == 0) {
+                    continue;
+                }
+                results.add(uploadLoadedScanInternal(scan.getId(),scan,true,null,lease));
+            }
+            invalidateSummaryCaches();
             return results;
         }
-        if (scans.size() > MAX_MANUAL_BAH_FILES) {
-            throw new IllegalArgumentException("该病案包含图片过多，请使用试迁移或批次迁移任务处理");
-        }
-
-        for (Scan scan : scans) {
-            if (scan.getUploadFlag() == null || scan.getUploadFlag() == 0) {
-                continue;
-            }
-            results.add(uploadLoadedScanInternal(scan.getId(), scan, true));
-        }
-        invalidateSummaryCaches();
-        return results;
     }
 
     @Override
@@ -579,6 +606,18 @@ public class MigrationServiceImpl implements MigrationService {
             return active;
         }
 
+        var lease=acquireFence("job");
+        try{
+            checkFence(lease);
+            return createMigrationJobOwned(request,lease);
+        }finally{closeAdmission(lease);}
+    }
+
+    private MigrationJob createMigrationJobOwned(MigrationJobRequest request,MigrationExecutionFence.Lease lease){
+        var active=migrationJobMapper.findLatestActive();
+        if(active!=null){active.setReused(true);return active;}
+        if(lease!=null&&migrationJobMapper.hasUnsettledImageClaims())
+            throw new IllegalStateException("存在未确认图片领取，请先完成离线恢复");
         String mode = normalizeMode(request == null ? null : request.getMode());
         String folder = normalizeFolder(request == null ? null : request.getFolder());
         String unit = request == null ? null : trimToNull(request.getMigrationUnit());
@@ -586,10 +625,10 @@ public class MigrationServiceImpl implements MigrationService {
             if (request == null || !"archive".equals(unit) || folder != null || request.getLimit()!=null
                     || trimToNull(request.getMinSjh())!=null || trimToNull(request.getMaxSjh())!=null)
                 throw new IllegalArgumentException("自动迁移不接受手工批次、目录或范围限制");
-            return createAutomaticJob();
+            return createAutomaticJob(lease);
         }
         if ("archive".equals(unit)) {
-            return createArchiveMigrationJob(request, mode, folder);
+            return createArchiveMigrationJob(request, mode, folder,lease);
         }
         if (unit != null && !"scan".equals(unit)) throw new IllegalArgumentException("不支持的迁移单位");
         if (request != null && (trimToNull(request.getMinSjh()) != null || trimToNull(request.getMaxSjh()) != null))
@@ -636,7 +675,7 @@ public class MigrationServiceImpl implements MigrationService {
                 : "system");
 
         try {
-            migrationJobMapper.insert(job);
+            checkFence(lease);migrationJobMapper.insert(job);
         } catch (DataIntegrityViolationException exception) {
             MigrationJob existing = migrationJobMapper.findLatestActive();
             if (existing != null) {
@@ -646,11 +685,11 @@ public class MigrationServiceImpl implements MigrationService {
             throw exception;
         }
 
-        executeMigrationJobAsync(job.getId());
+        executeMigrationJobAsync(job.getId(),lease);
         return job;
     }
 
-    private MigrationJob createArchiveMigrationJob(MigrationJobRequest request, String mode, String folder) {
+    private MigrationJob createArchiveMigrationJob(MigrationJobRequest request,String mode,String folder,MigrationExecutionFence.Lease lease) {
         if (!"batch".equals(mode) || folder != null)
             throw new IllegalArgumentException("逐本迁移仅支持限定批次，不按图片目录拆分病案");
         int limit = (int) normalizeLimit(request.getLimit(), 100, 1000);
@@ -679,17 +718,17 @@ public class MigrationServiceImpl implements MigrationService {
         job.setProcessedImages(0L); job.setFailedImages(0L);
         job.setCreatedBy(AuthContext.getCurrentUser() != null ? AuthContext.getCurrentUser().getUsername() : "system");
         try {
-            migrationJobMapper.insert(job);
+            checkFence(lease);migrationJobMapper.insert(job);
         } catch (DataIntegrityViolationException conflict) {
             MigrationJob existing = migrationJobMapper.findLatestActive();
             if (existing != null) { existing.setReused(true); return existing; }
             throw conflict;
         }
-        executeMigrationJobAsync(job.getId());
+        executeMigrationJobAsync(job.getId(),lease);
         return job;
     }
 
-    private MigrationJob createAutomaticJob() {
+    private MigrationJob createAutomaticJob(MigrationExecutionFence.Lease lease) {
         if (migrationJobMapper.hasUnsettledImageClaims()) throw new IllegalStateException("存在未确认的图片领取，请先完成离线恢复");
         if (!canCreatePresignedUrl()) throw new IllegalStateException("OSS 尚未完成配置");
         Integer snapshot = scanMapper.findMigrationSnapshotMaxId();
@@ -713,13 +752,13 @@ public class MigrationServiceImpl implements MigrationService {
         job.setProcessedImages(0L);job.setFailedImages(0L);
         job.setMaxImagesPerSecond(Math.max(0,Math.min(100,automaticMaxImagesPerSecond)));job.setRate(BigDecimal.ZERO);
         job.setCreatedBy(AuthContext.getCurrentUser()!=null?AuthContext.getCurrentUser().getUsername():"system");
-        try { migrationJobMapper.insert(job); }
+        try { checkFence(lease);migrationJobMapper.insert(job); }
         catch(DataIntegrityViolationException conflict) {
             var active=migrationJobMapper.findLatestActive();
             if(active!=null){active.setReused(true);return active;}
             throw conflict;
         }
-        executeMigrationJobAsync(job.getId());
+        executeMigrationJobAsync(job.getId(),lease);
         return job;
     }
 
@@ -731,16 +770,24 @@ public class MigrationServiceImpl implements MigrationService {
 
     @Override
     public MigrationJob resumeMigrationJob(Long id) {
-        if(!canCreatePresignedUrl()) throw new IllegalStateException("请先检查 OSS 配置");
-        if(migrationJobMapper.hasUnsettledImageClaims())
-            throw new IllegalStateException("存在未确认的图片领取，请先确认执行器已停止并完成离线恢复");
-        if(migrationJobMapper.resumeAuto(id)!=1) throw new IllegalStateException("仅已安全暂停的自动任务可以继续");
-        try { migrationTaskExecutor.execute(() -> runMigrationJob(id)); }
-        catch(RejectedExecutionException ex) {
-            migrationJobMapper.restorePaused(id);
-            throw new IllegalStateException("执行器暂不可用，任务仍保留暂停状态",ex);
-        }
-        return migrationJobMapper.findById(id);
+        var lease=acquireFence("job");
+        try{
+            checkFence(lease);
+            if(!canCreatePresignedUrl()) throw new IllegalStateException("请先检查 OSS 配置");
+            if(migrationJobMapper.hasUnsettledImageClaims())
+                throw new IllegalStateException("存在未确认的图片领取，请先确认执行器已停止并完成离线恢复");
+            checkFence(lease);
+            if(migrationJobMapper.resumeAuto(id)!=1) throw new IllegalStateException("仅已安全暂停的自动任务可以继续");
+            try {
+                if(lease!=null)lease.dispatched();
+                migrationTaskExecutor.execute(() -> runMigrationJobOwned(id,lease));
+            } catch(RejectedExecutionException ex) {
+                try{migrationJobMapper.restorePaused(id);}
+                finally{closeFence(lease);}
+                throw new IllegalStateException("执行器暂不可用，任务仍保留暂停状态",ex);
+            }
+            return migrationJobMapper.findById(id);
+        }finally{closeAdmission(lease);}
     }
 
     @Override
@@ -842,6 +889,23 @@ public class MigrationServiceImpl implements MigrationService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public int retryFailedScans(List<Integer> scanIds) {
+        var lease=acquireFence("reset");
+        boolean deferred=false;
+        try{
+            checkFence(lease);
+            if(lease!=null&&TransactionSynchronizationManager.isSynchronizationActive()){
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization(){
+                    @Override public void afterCompletion(int status){closeFence(lease);}
+                });
+                deferred=true;
+            }
+            return retryFailedScansOwned(scanIds);
+        }finally{if(!deferred)closeFence(lease);}
+    }
+
+    private int retryFailedScansOwned(List<Integer> scanIds){
+        if(executionFence!=null&&migrationJobMapper.hasUnsettledImageClaims())
+            throw new IllegalStateException("存在未确认的图片领取，请先完成离线恢复");
         if (hasActiveMigrationJob()) {
             throw new IllegalStateException("迁移任务运行期间不能重置失败记录");
         }
@@ -875,12 +939,13 @@ public class MigrationServiceImpl implements MigrationService {
         return migrationJobMapper.findLatestActive() != null;
     }
 
-    private void executeMigrationJobAsync(Long jobId) {
+    private void executeMigrationJobAsync(Long jobId,MigrationExecutionFence.Lease lease) {
         try {
-            migrationTaskExecutor.execute(() -> runMigrationJob(jobId));
+            if(lease!=null)lease.dispatched();
+            migrationTaskExecutor.execute(() -> runMigrationJobOwned(jobId,lease));
         } catch (RejectedExecutionException exception) {
             logger.error("Migration executor rejected job {}", jobId, exception);
-            migrationJobMapper.complete(
+            try{migrationJobMapper.complete(
                     jobId,
                     "failed",
                     0,
@@ -889,13 +954,23 @@ public class MigrationServiceImpl implements MigrationService {
                     BigDecimal.ZERO,
                     "迁移执行器暂不可用，任务未启动，请稍后重新创建",
                     new Date()
-            );
+            );}finally{closeFence(lease);}
             invalidateSummaryCaches();
             throw new IllegalStateException("迁移执行器暂不可用，任务未启动，请稍后重试", exception);
         }
     }
 
     private void runMigrationJob(Long jobId) {
+        runMigrationJobOwned(jobId,acquireFence("job"));
+    }
+
+    private void runMigrationJobOwned(Long jobId,MigrationExecutionFence.Lease lease){
+        try{checkFence(lease);runMigrationJobInternal(jobId,lease);}
+        catch(MigrationExecutionFence.Unavailable lost){logger.warn("Migration execution ownership lost; offline recovery required");}
+        finally{closeFence(lease);}
+    }
+
+    private void runMigrationJobInternal(Long jobId,MigrationExecutionFence.Lease lease) {
         MigrationJob job = migrationJobMapper.findById(jobId);
         if (job == null) {
             logger.error("Migration job {} was not visible after creation", jobId);
@@ -913,6 +988,7 @@ public class MigrationServiceImpl implements MigrationService {
                 return;
             }
 
+            checkFence(lease);
             Date startedAt = new Date();
             if (migrationJobMapper.markRunning(jobId, startedAt) == 0) {
                 if (Boolean.TRUE.equals(migrationJobMapper.isCancelRequested(jobId))) {
@@ -925,11 +1001,11 @@ public class MigrationServiceImpl implements MigrationService {
 
             claimed = true;
             if ("auto".equals(job.getMode())) {
-                runAutomaticJob(job);
+                runAutomaticJob(job,lease);
                 return;
             }
             if ("archive".equals(job.getMigrationUnit())) {
-                runClaimedArchiveJob(job);
+                runClaimedArchiveJob(job,lease);
                 return;
             }
             int afterId = 0;
@@ -937,6 +1013,7 @@ public class MigrationServiceImpl implements MigrationService {
             boolean exhausted = false;
 
             while (processed < plannedTotal) {
+                checkFence(lease);
                 MigrationJob observed = migrationJobMapper.findById(jobId);
                 if (!isExecutingJob(observed)) {
                     invalidateSummaryCaches();
@@ -973,8 +1050,8 @@ public class MigrationServiceImpl implements MigrationService {
 
                     OssUploadResult result;
                     try {
-                        result = uploadLoadedScanForJob(scan);
-                    } catch (Exception exception) {
+                        result = uploadLoadedScanForJob(scan,lease);
+                    } catch (MigrationExecutionFence.Unavailable lost){throw lost;} catch (Exception exception) {
                         logger.error("Migration failed: scanId={}, type={}",scan.getId(),exception.getClass().getSimpleName());
                         result = new OssUploadResult(
                                 scan.getId(),
@@ -990,6 +1067,7 @@ public class MigrationServiceImpl implements MigrationService {
                     }
                 }
 
+                checkFence(lease);
                 if(migrationJobMapper.updateProgress(
                         jobId,
                         processed,
@@ -1023,8 +1101,11 @@ public class MigrationServiceImpl implements MigrationService {
                 status = failed > 0 ? "completed_with_errors" : "completed";
             }
 
+            checkFence(lease);
             settleClaimedJob(jobId, status, finalTotal, processed, failed, errorMessage);
+        } catch (MigrationExecutionFence.Unavailable lost){throw lost;
         } catch (Exception exception) {
+            checkFence(lease);
             logger.error("Migration job error: jobId={}, type={}",jobId,exception.getClass().getSimpleName());
             if (!claimed) {
                 // A rejected or uncertain claim cannot authorize terminal writes against another worker.
@@ -1041,7 +1122,7 @@ public class MigrationServiceImpl implements MigrationService {
 
     /** Single coordinator with at most four image workers; seek through the archive index in bounded chunks. The
      * history record is the durable cursor, and one book is open at any time. */
-    private void runAutomaticJob(MigrationJob job) {
+    private void runAutomaticJob(MigrationJob job,MigrationExecutionFence.Lease lease) {
         long id=job.getId(), processed=zero(job.getProcessedCount()), failed=zero(job.getFailedCount());
         long jobImages=zero(job.getProcessedImages()),jobFailures=zero(job.getFailedImages());
         long activeMillis=zero(job.getActiveProcessingMs()),jobBytes=zero(job.getProcessedBytes());
@@ -1059,6 +1140,7 @@ public class MigrationServiceImpl implements MigrationService {
             MigrationArchiveRecord last=migrationJobMapper.latestBookInRound(id,round);
             java.util.ArrayDeque<String> candidates=new java.util.ArrayDeque<>();
             while(true) {
+                checkFence(lease);
                 MigrationJob observed=migrationJobMapper.findById(id);
                 if(!isExecutingJob(observed))return;
                 if(Boolean.TRUE.equals(observed.getCancelRequested())||Boolean.TRUE.equals(observed.getPauseRequested())){
@@ -1075,6 +1157,7 @@ public class MigrationServiceImpl implements MigrationService {
                         last==null?null:last.getSjh(),last==null?0:last.getArchiveId(),JOB_BATCH_SIZE));
                     if(candidates.isEmpty()){
                         // A pause arriving while scanning must win over normal completion.
+                        checkFence(lease);
                         observed=migrationJobMapper.findById(id);
                         if(!isExecutingJob(observed))return;
                         if(Boolean.TRUE.equals(observed.getPauseRequested())||Boolean.TRUE.equals(observed.getCancelRequested())){
@@ -1087,11 +1170,13 @@ public class MigrationServiceImpl implements MigrationService {
                             // The one dedicated worker may wait, but checks control flags every <= 500ms.
                             long until=System.nanoTime()+wait*1_000_000L;
                             while(System.nanoTime()<until){
+                                checkFence(lease);
                                 observed=migrationJobMapper.findById(id);
                                 if(!isExecutingJob(observed))return;
                                 if(Boolean.TRUE.equals(observed.getCancelRequested())||Boolean.TRUE.equals(observed.getPauseRequested()))break;
                                 Thread.sleep(Math.min(500L,Math.max(1L,(until-System.nanoTime())/1_000_000L)));
                             }
+                            checkFence(lease);
                             if(migrationJobMapper.advanceRetryRound(id,round)!=1)continue;
                             round++;last=null;candidates.clear();
                             continue;
@@ -1139,6 +1224,7 @@ public class MigrationServiceImpl implements MigrationService {
                         }
                         try{
                             for(int slot=0;slot<workers&&offset<batch.size();slot++){
+                                checkFence(lease);
                                 observed=migrationJobMapper.findById(id);
                                 if(!isExecutingJob(observed)){executionLost=true;break;}
                                 if(Boolean.TRUE.equals(observed.getCancelRequested())||Boolean.TRUE.equals(observed.getPauseRequested())){
@@ -1150,7 +1236,8 @@ public class MigrationServiceImpl implements MigrationService {
                                     long permitted=lastStart+1_000_000_000L/maxRate;
                                     while(System.nanoTime()<permitted){
                                         Thread.sleep(Math.min(100L,Math.max(1L,(permitted-System.nanoTime())/1_000_000L)));
-                                        observed=migrationJobMapper.findById(id);
+                                        checkFence(lease);
+                                observed=migrationJobMapper.findById(id);
                                         if(!isExecutingJob(observed)){executionLost=true;break;}
                                         if(Boolean.TRUE.equals(observed.getCancelRequested())||Boolean.TRUE.equals(observed.getPauseRequested())){
                                             stopped=true;break;
@@ -1160,6 +1247,7 @@ public class MigrationServiceImpl implements MigrationService {
                                     if(stopped||executionLost)break;
                                 }
                                 // Recheck immediately before admitting another image.
+                                checkFence(lease);
                                 observed=migrationJobMapper.findById(id);
                                 if(!isExecutingJob(observed)){executionLost=true;break;}
                                 if(Boolean.TRUE.equals(observed.getCancelRequested())||Boolean.TRUE.equals(observed.getPauseRequested())){
@@ -1173,12 +1261,13 @@ public class MigrationServiceImpl implements MigrationService {
                                 metrics.rateWaitNanos+=waited;
                                 Scan scan=batch.get(offset++);
                                 cursor=scan.getId();
-                                if(imagePool==null)pending.add(java.util.concurrent.CompletableFuture.completedFuture(processImage(scan)));
-                                else pending.add(imagePool.submit(()->processImage(scan)));
+                                if(imagePool==null)pending.add(java.util.concurrent.CompletableFuture.completedFuture(processImage(scan,lease)));
+                                else pending.add(imagePool.submit(()->processImage(scan,lease)));
                             }
                         }catch(Exception error){dispatchFailure=error;}
                         // Never publish paused/failed/completed or return while a submitted image can still write.
                         var drained=drainImages(pending);
+                        checkFence(lease);
                         activeMillis+=pending.isEmpty()?0:Math.max(1,(System.nanoTime()-waveStart)/1_000_000L);
                         if(executionLost)return;
                         for(ImageAttempt attempt:drained.results()){
@@ -1232,6 +1321,7 @@ public class MigrationServiceImpl implements MigrationService {
                         "running",jobImages,jobFailures,processed,failed,activeMillis,jobBytes,metrics)!=1)return;
                     if(stopped)break;
                 }
+                checkFence(lease);
                 observed=migrationJobMapper.findById(id);
                 if(!isExecutingJob(observed))return;
                 if(stopped||Boolean.TRUE.equals(observed.getCancelRequested())||Boolean.TRUE.equals(observed.getPauseRequested())){
@@ -1249,13 +1339,23 @@ public class MigrationServiceImpl implements MigrationService {
                     jobImages,jobFailures,processed,failed,activeMillis,jobBytes,metrics)!=1)return;
                 last=migrationJobMapper.latestBookInRound(id,round);
             }
+        }catch(MigrationExecutionFence.Unavailable lost){throw lost;
         }catch(Exception error){
+            checkFence(lease);
             if(error instanceof InterruptedException)Thread.currentThread().interrupt();
             logger.error("Automatic migration stopped: jobId={},type={}",id,error.getClass().getSimpleName());
             // Do not release an uncertain image claim; use the existing offline recovery fence.
             try{migrationJobMapper.failAutomaticJob(id);}catch(RuntimeException ignored){logger.warn("Automatic task outcome requires offline reconciliation");}
         }finally{
-            if(imagePool!=null)imagePool.shutdown();
+            if(imagePool!=null){
+                // Also drain on exceptional coordinator exit (e.g. an Error while dispatching).
+                // Closing the execution lease before a worker exits would permit another writer.
+                imagePool.shutdown();
+                while(!imagePool.isTerminated()){
+                    try{imagePool.awaitTermination(1,java.util.concurrent.TimeUnit.SECONDS);}
+                    catch(InterruptedException ignored){coordinatorInterrupted=true;}
+                }
+            }
             if(coordinatorInterrupted)Thread.currentThread().interrupt();
             archiveSummaryCache=null;invalidateSummaryCaches();
         }
@@ -1264,10 +1364,10 @@ public class MigrationServiceImpl implements MigrationService {
     private record ImageAttempt(Scan scan,OssUploadResult result,MigrationStageMetrics metrics,Exception error){}
     private record DrainedImages(List<ImageAttempt> results,boolean interrupted,boolean unconfirmed){}
 
-    private ImageAttempt processImage(Scan scan){
+    private ImageAttempt processImage(Scan scan,MigrationExecutionFence.Lease lease){
         var delta=new MigrationStageMetrics();
         try{
-            var result=uploadLoadedScanInternal(scan.getId(),scan,false,delta);
+            var result=uploadLoadedScanInternal(scan.getId(),scan,false,delta,lease);
             delta.observedAttempts++;
             return new ImageAttempt(scan,result,delta,null);
         }catch(Exception error){return new ImageAttempt(scan,null,delta,error);}
@@ -1295,7 +1395,7 @@ public class MigrationServiceImpl implements MigrationService {
 
     /** Each planned archive is visited once; only individual image writes are committed.
      * The complete count is based on actual durable image references, not attempts. */
-    private void runClaimedArchiveJob(MigrationJob job) {
+    private void runClaimedArchiveJob(MigrationJob job,MigrationExecutionFence.Lease lease) {
         long id = job.getId(), total = job.getTotalCount(), processed = 0, failed = 0;
         long processedImages = 0, failedImages = 0;
         String currentSjh = null;
@@ -1305,6 +1405,7 @@ public class MigrationServiceImpl implements MigrationService {
             String[] plan = job.getArchivePlan().split(",");
             if (plan.length != total || plan.length > 1000) throw new IllegalStateException("逐本迁移计划无效");
             for (String entry : plan) {
+                checkFence(lease);
                 MigrationJob observed = migrationJobMapper.findById(id);
                 if (!isExecutingJob(observed)) return;
                 if (Boolean.TRUE.equals(observed.getCancelRequested())) { cancelled = true; break; }
@@ -1330,14 +1431,15 @@ public class MigrationServiceImpl implements MigrationService {
                             if (Boolean.TRUE.equals(observed.getCancelRequested())) { cancelled = true; break; }
                             cursor = scan.getId();
                             try {
-                                var result = uploadLoadedScanForJob(scan);
+                                var result = uploadLoadedScanForJob(scan,lease);
                                 if (!"success".equals(result.getStatus()) && !("skipped".equals(result.getStatus()) && result.getOssUrl() != null && !result.getOssUrl().isBlank())) failedImages++;
-                            } catch (Exception error) {
+                            } catch (MigrationExecutionFence.Unavailable lost){throw lost;} catch (Exception error) {
                                 failedImages++;
                                 logger.warn("Archive migration image failed: scanId={}, type={}", scan.getId(), error.getClass().getSimpleName());
                             }
                             processedImages++;
                         }
+                        checkFence(lease);
                         counts = scanMapper.countArchiveMigrationImages(archiveId, job.getMaxScanId());
                         imageTotal = number(counts,"total"); imageMigrated = number(counts,"migrated");
                         if (migrationJobMapper.updateArchiveProgress(id, processed, failed, calculateRate(processed,total),
@@ -1356,10 +1458,13 @@ public class MigrationServiceImpl implements MigrationService {
                         currentSjh, imageTotal, imageMigrated, processedImages, failedImages) != 1) return;
             }
             cancelled |= Boolean.TRUE.equals(migrationJobMapper.isCancelRequested(id));
+            checkFence(lease);
             settleClaimedJob(id, cancelled ? "cancelled" : failed > 0 ? "completed_with_errors" : "completed",
                     total, processed, failed, cancelled ? "已安全取消；下次从仍可领取的病案继续" :
                             failed > 0 ? "部分病案尚有未迁移图片，请核对等待重试、永久失败或编号异常" : null);
+        } catch (MigrationExecutionFence.Unavailable lost){throw lost;
         } catch (Exception error) {
+            checkFence(lease);
             logger.error("Archive migration job failed: jobId={}, type={}", id, error.getClass().getSimpleName());
             // The archive counter only includes books already settled. Do not replay uncertain uploads.
             settleClaimedJob(id, "failed", total, processed, failed, safeErrorMessage(error));
@@ -1531,6 +1636,8 @@ public class MigrationServiceImpl implements MigrationService {
     }
 
     private void assertManualUploadAllowed() {
+        if(executionFence!=null&&migrationJobMapper.hasUnsettledImageClaims())
+            throw new IllegalStateException("存在未确认的图片领取，请先完成离线恢复");
         if (hasActiveMigrationJob()) {
             throw new IllegalStateException("迁移任务运行期间不能执行手工上传，请先等待或安全取消任务");
         }

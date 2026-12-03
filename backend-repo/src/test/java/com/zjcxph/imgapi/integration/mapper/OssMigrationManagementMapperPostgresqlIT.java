@@ -81,6 +81,30 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
     }
 
     @Test
+    @org.springframework.transaction.annotation.Transactional(propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    void durableExecutionFenceSurvivesSessionDeathAndRequiresExplicitRecovery(){
+        var one=new com.zjcxph.imgapi.service.impl.MigrationExecutionFence(jdbcTemplate.getDataSource());
+        var two=new com.zjcxph.imgapi.service.impl.MigrationExecutionFence(jdbcTemplate.getDataSource());
+        var recovery=new com.zjcxph.imgapi.service.impl.MigrationMaintenanceRecovery(jdbcTemplate,migrationJobs,scanMapper,transactionManager);
+        try(var lease=one.acquire("manual")){
+            lease.check();
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->two.acquire("job")).isInstanceOf(IllegalStateException.class);
+            org.assertj.core.api.Assertions.assertThatThrownBy(recovery::recoverExclusive).isInstanceOf(IllegalStateException.class);
+            assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM app.migration_execution_fence",Long.class)).isEqualTo(1L);
+            int pid=jdbcTemplate.queryForObject("SELECT backend_pid FROM app.migration_execution_fence WHERE singleton",Integer.class);
+            assertThat(jdbcTemplate.queryForObject("SELECT pg_terminate_backend(?)",Boolean.class,pid)).isTrue();
+            org.assertj.core.api.Assertions.assertThatThrownBy(lease::check).isInstanceOf(IllegalStateException.class);
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->two.acquire("job")).isInstanceOf(IllegalStateException.class);
+        }
+        try{
+            assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM app.migration_execution_fence",Long.class)).isEqualTo(1L);
+            recovery.recoverExclusive();
+            try(var lease=two.acquire("job")){lease.check();}
+            assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM app.migration_execution_fence",Long.class)).isZero();
+        }finally{recovery.recoverExclusive();}
+    }
+
+    @Test
     void currentJobSnapshotContainsCancellationAndActiveStatus() {
         long id=jdbcTemplate.queryForObject("INSERT INTO app.migration_job(status,mode) VALUES ('running','folder') RETURNING id",Long.class);
         var running=migrationJobs.findById(id);
@@ -833,7 +857,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings={"pause","stop","permission"})
+    @org.junit.jupiter.params.provider.ValueSource(strings={"pause","stop","permission","lost"})
     @org.springframework.transaction.annotation.Transactional(propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     void parallelWaveDrainsBeforeTerminalControlAndNeverCrossesArchive(String action)throws Exception{
         long high=archiveFixture("940001","777001"),low=archiveFixture("940000","777000");
@@ -878,6 +902,8 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
         });
         var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(oss,scanMapper,migrationLogs,migrationJobs,source,Runnable::run,
             org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class));
+        var fence=new com.zjcxph.imgapi.service.impl.MigrationExecutionFence(jdbcTemplate.getDataSource());
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"executionFence",fence);
         org.springframework.test.util.ReflectionTestUtils.setField(service,"capabilityProbe",probe);
         org.springframework.test.util.ReflectionTestUtils.setField(service,"automaticImageConcurrency",2);
         assertThat((Integer)org.springframework.test.util.ReflectionTestUtils.invokeMethod(service,"effectiveImageConcurrency")).isEqualTo(1);
@@ -895,7 +921,31 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
             assertThat(entered.await(10,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
             var active=migrationJobs.findLatestActive();jobId=active.getId();
             assertThat(active.getImageConcurrency()).isEqualTo(2);
+            var other=new com.zjcxph.imgapi.service.impl.MigrationExecutionFence(jdbcTemplate.getDataSource());
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->other.acquire("manual")).isInstanceOf(IllegalStateException.class);
+            var recovery=new com.zjcxph.imgapi.service.impl.MigrationMaintenanceRecovery(jdbcTemplate,migrationJobs,scanMapper,transactionManager);
+            org.assertj.core.api.Assertions.assertThatThrownBy(recovery::recoverExclusive).isInstanceOf(IllegalStateException.class);
             assertThat(firstDone.await(5,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            if("lost".equals(action)){
+                int pid=jdbcTemplate.queryForObject("SELECT backend_pid FROM app.migration_execution_fence WHERE singleton",Integer.class);
+                assertThat(jdbcTemplate.queryForObject("SELECT pg_terminate_backend(?)",Boolean.class,pid)).isTrue();
+                release.countDown();
+                running.get(15,java.util.concurrent.TimeUnit.SECONDS);
+                assertThat(migrationJobs.findById(jobId).getStatus()).isEqualTo("running");
+                assertThat(scanMapper.findById(second).getOssUrl()).isNull();
+                assertThat(scanMapper.findById(second).getMigrationStatus()).isEqualTo("migrating");
+                assertThat(scanMapper.findById(third).getOssUrl()).isNull();
+                assertThat(scanMapper.findById(lower).getOssUrl()).isNull();
+                org.mockito.Mockito.verify(oss,org.mockito.Mockito.never()).uploadMeasured(
+                    org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.endsWith("second.jpg"),org.mockito.ArgumentMatchers.anyString());
+                assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM app.migration_execution_fence",Long.class)).isEqualTo(1L);
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->other.acquire("job")).isInstanceOf(IllegalStateException.class);
+                recovery.recoverExclusive();
+                assertThat(migrationJobs.findById(jobId).getStatus()).isEqualTo("paused");
+                assertThat(scanMapper.findById(second).getMigrationStatus()).isEqualTo("retry_wait");
+                assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM app.migration_execution_fence",Long.class)).isZero();
+                return;
+            }
             if("pause".equals(action))service.pauseMigrationJob(jobId);
             if("stop".equals(action))service.cancelMigrationJob(jobId);
             assertThat(migrationJobs.findById(jobId).getStatus()).isIn("running","cancelling");
@@ -903,6 +953,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
             assertThat(order).containsExactlyInAnyOrder(first,second);
             release.countDown();
             running.get(15,java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM app.migration_execution_fence",Long.class)).isZero();
             var settled=migrationJobs.findById(jobId);
             assertThat(settled.getStatus()).isEqualTo("stop".equals(action)?"cancelled":"paused");
             assertThat(settled.getProcessedImages()).isEqualTo(2L);
@@ -933,6 +984,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
             jdbcTemplate.update("DELETE FROM app.image_migration_log WHERE scan_id IN (?,?,?,?)",first,second,third,lower);
             jdbcTemplate.update("DELETE FROM app.mr_scan WHERE id IN (?,?,?,?)",first,second,third,lower);
             jdbcTemplate.update("DELETE FROM app.mr_archive WHERE id IN (?,?)",high,low);
+            jdbcTemplate.update("DELETE FROM app.migration_execution_fence WHERE singleton");
         }
     }
 

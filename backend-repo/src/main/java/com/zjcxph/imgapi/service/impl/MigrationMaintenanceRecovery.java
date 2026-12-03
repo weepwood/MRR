@@ -27,14 +27,20 @@ public final class MigrationMaintenanceRecovery {
         return transaction.execute(status->{
             jdbc.execute("SET LOCAL lock_timeout='2s'");
             jdbc.execute("SET LOCAL statement_timeout='25s'");
-            // Obtain both SQL write exclusions before any mutation. All external workers
+            Boolean locked=jdbc.queryForObject("SELECT pg_try_advisory_xact_lock(?,?)",Boolean.class,
+                MigrationExecutionFence.LOCK_NAMESPACE,MigrationExecutionFence.LOCK_ID);
+            if(!Boolean.TRUE.equals(locked))throw new MigrationExecutionFence.Unavailable();
+            // Obtain SQL write exclusions before any mutation. All external workers
             // must already be stopped by the operator; these locks cannot fence remote PUTs.
             jdbc.execute("LOCK TABLE app.migration_job, app.migration_archive_record, app.mr_scan IN SHARE ROW EXCLUSIVE MODE NOWAIT");
             int paused=jobs.pauseInterruptedAutomaticJobs();
             jobs.pauseRecoveredAutomaticBooks();
             int interrupted=jobs.interruptActiveJobs();
             jobs.settleOrphanBooks();
-            return new Recovered(paused+interrupted,scans.recoverInterruptedMigrations());
+            int released=scans.recoverInterruptedMigrations();
+            // Same transaction: never clear the durable guard if recovery rolls back.
+            jdbc.update("DELETE FROM app.migration_execution_fence WHERE singleton");
+            return new Recovered(paused+interrupted,released);
         });
     }
 }

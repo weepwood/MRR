@@ -176,6 +176,12 @@ public class OssServiceImpl implements OssService {
 
     @Override
     public String uploadFile(String localFilePath, String ossKey, String sourceMd5) {
+        uploadMeasured(localFilePath,ossKey,sourceMd5);
+        return ossKey;
+    }
+
+    @Override
+    public PutOutcome uploadMeasured(String localFilePath,String ossKey,String sourceMd5) {
         ensureClient();
         File file = new File(localFilePath);
         if (!file.exists() || !file.isFile()) {
@@ -208,11 +214,11 @@ public class OssServiceImpl implements OssService {
             }
 
             logger.info("OSS upload completed");
-            return ossKey;
+            return PutOutcome.WRITTEN;
         } catch (software.amazon.awssdk.services.s3.model.S3Exception e) {
             // Never downgrade a failed conditional PUT into an unconditional overwrite.
             if(ossProperties.isConditionalCreate()&&e.statusCode()==412){
-                if(verifyUploadIntegrity(ossKey,sourceMd5))return ossKey;
+                if(verifyUploadIntegrity(ossKey,sourceMd5))return PutOutcome.REUSED;
                 throw new ObjectConflictException();
             }
             if(ossProperties.isConditionalCreate()&&(e.statusCode()==400||e.statusCode()==405||e.statusCode()==501)){

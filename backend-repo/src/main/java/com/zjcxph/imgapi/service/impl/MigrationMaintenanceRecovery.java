@@ -29,10 +29,12 @@ public final class MigrationMaintenanceRecovery {
             jdbc.execute("SET LOCAL statement_timeout='25s'");
             // Obtain both SQL write exclusions before any mutation. All external workers
             // must already be stopped by the operator; these locks cannot fence remote PUTs.
-            jdbc.execute("LOCK TABLE app.migration_job, app.mr_scan IN SHARE ROW EXCLUSIVE MODE NOWAIT");
+            jdbc.execute("LOCK TABLE app.migration_job, app.migration_archive_record, app.mr_scan IN SHARE ROW EXCLUSIVE MODE NOWAIT");
+            int paused=jobs.pauseInterruptedAutomaticJobs();
+            jobs.pauseRecoveredAutomaticBooks();
             int interrupted=jobs.interruptActiveJobs();
             jobs.settleOrphanBooks();
-            return new Recovered(interrupted,scans.recoverInterruptedMigrations());
+            return new Recovered(paused+interrupted,scans.recoverInterruptedMigrations());
         });
     }
 }

@@ -5,6 +5,7 @@ export interface OssStorageTarget {
   endpoint: string
   bucket: string
   region: string
+  pathStyleAccess?: boolean
 }
 
 export interface OssCredentialStatus {

@@ -36,8 +36,8 @@ describe('oSS 凭据管理', () => {
     vm.form.accessKeySecret = 'synthetic-secret'
     vm.form.currentPassword = 'synthetic-password'
     await vm.submit()
-    expect(saveOssCredentials).toHaveBeenCalledWith({ ...target, accessKeyId: 'synthetic-id', accessKeySecret: 'synthetic-secret', currentPassword: 'synthetic-password' })
-    expect(vm.form).toEqual({ ...target, accessKeyId: '', accessKeySecret: '', currentPassword: '' })
+    expect(saveOssCredentials).toHaveBeenCalledWith({ ...target, pathStyleAccess: true, accessKeyId: 'synthetic-id', accessKeySecret: 'synthetic-secret', currentPassword: 'synthetic-password' })
+    expect(vm.form).toEqual({ ...target, pathStyleAccess: true, accessKeyId: '', accessKeySecret: '', currentPassword: '' })
     for (const value of ['synthetic-secret', 'synthetic-id', 'synthetic-password']) {
       expect(wrapper.text()).not.toContain(value)
     }
@@ -51,7 +51,7 @@ describe('oSS 凭据管理', () => {
     Object.assign(vm.form, { accessKeyId: 'synthetic-id', accessKeySecret: 'synthetic-secret', currentPassword: 'synthetic-password' })
     await vm.submit()
     await flushPromises()
-    expect(vm.form).toEqual({ ...target, accessKeyId: '', accessKeySecret: '', currentPassword: '' })
+    expect(vm.form).toEqual({ ...target, pathStyleAccess: true, accessKeyId: '', accessKeySecret: '', currentPassword: '' })
     expect(wrapper.text()).not.toContain('synthetic-secret')
     wrapper.unmount()
   })

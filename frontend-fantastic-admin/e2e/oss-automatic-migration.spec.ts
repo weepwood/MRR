@@ -33,7 +33,7 @@ test('自动迁移无需批次参数，暂停继续同一任务并查看完整�
     else if (path.endsWith('/jobs') && method === 'POST') {
       expect(route.request().postDataJSON()).toEqual({ mode: 'auto', migrationUnit: 'archive' })
       controls.push('start')
-      job = { id: 42, mode: 'auto', migrationUnit: 'archive', status: 'running', totalCount: 0, processedCount: 1, failedCount: 0, processedImages: 2, failedImages: 0, currentArchiveSjh: '09999', currentArchiveTotal: 2, currentArchiveMigrated: 0, startedAt: stamp, activeProcessingMs: 2000, processedBytes: 2097152, maxImagesPerSecond: 5, retryRound: 0, nextRetryAt: '2026-12-04T02:03:00+08:00' }
+      job = { id: 42, mode: 'auto', migrationUnit: 'archive', status: 'running', totalCount: 0, processedCount: 1, failedCount: 0, processedImages: 2, failedImages: 0, currentArchiveSjh: '09999', currentArchiveTotal: 2, currentArchiveMigrated: 0, startedAt: stamp, activeProcessingMs: 2000, processedBytes: 2097152, observedAttempts: 2, sourceReadNanos: 600000000, objectCheckNanos: 100000000, putNanos: 1000000000, databaseNanos: 200000000, rateWaitNanos: 100000000, sourceBytes: 2097152, putRequestedBytes: 1048576, putConfirmedBytes: 1048576, reusedBytes: 1048576, maxImagesPerSecond: 5, imageConcurrency: 2, retryRound: 0, nextRetryAt: '2026-12-04T02:03:00+08:00' }
       history = [completed]
       data = job
     }
@@ -53,6 +53,16 @@ test('自动迁移无需批次参数，暂停继续同一任务并查看完整�
   await expect(page.getByText('平均成功处理速度', { exact: true })).toBeVisible()
   await expect(page.getByText('1.00 张/s', { exact: true })).toBeVisible()
   await expect(page.getByText('5 张/s', { exact: true })).toBeVisible()
+  await expect(page.getByText('单本图片并发上限', { exact: true })).toBeVisible()
+  await expect(page.getByText('2 张', { exact: true }).first()).toBeVisible()
+  const stages = page.locator('details').filter({ hasText: '分阶段性能观测' })
+  await expect(stages.getByText('PUT 已确认写入', { exact: true })).toBeHidden()
+  await stages.locator('summary').click()
+  await expect(stages.getByText('最大已观测耗时：OSS PUT 调用', { exact: false })).toBeVisible()
+  await expect(stages.getByText('PUT 已确认写入', { exact: true })).toBeVisible()
+  await expect(stages.getByText('内容一致复用', { exact: true })).toBeVisible()
+  await expect(stages.getByText('1.00 MiB', { exact: true })).toHaveCount(3)
+  await stages.locator('summary').click()
   await page.getByRole('button', { name: '暂停迁移', exact: true }).click()
   await expect(page.getByRole('button', { name: '继续迁移', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '继续迁移', exact: true }).click()

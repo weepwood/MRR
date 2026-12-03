@@ -12,7 +12,7 @@ const loading = ref(false)
 const saving = ref(false)
 const failed = ref(false)
 const status = ref<OssCredentialStatus>()
-const form = reactive({ endpoint: '', bucket: '', region: '', accessKeyId: '', accessKeySecret: '', currentPassword: '' })
+const form = reactive({ endpoint: '', bucket: '', region: '', pathStyleAccess: true, accessKeyId: '', accessKeySecret: '', currentPassword: '' })
 const restartAvailable = ref(false)
 const restartPhase = ref<'idle' | 'confirm' | 'waiting' | 'timeout'>('idle')
 const restartPassword = ref('')
@@ -46,7 +46,7 @@ function reset() {
 async function open() {
   const generation = ++requestGeneration
   reset()
-  Object.assign(form, { endpoint: '', bucket: '', region: '' })
+  Object.assign(form, { endpoint: '', bucket: '', region: '', pathStyleAccess: true })
   status.value = undefined
   restartAvailable.value = false
   restartPhase.value = 'idle'
@@ -87,10 +87,10 @@ async function submit() {
   const generation = requestGeneration
   saving.value = true
   try {
-    const { endpoint, bucket, region, ...credentials } = form
-    await saveOssCredentials(status.value?.targetLocked ? credentials : { endpoint, bucket, region, ...credentials })
+    const { endpoint, bucket, region, pathStyleAccess, ...credentials } = form
+    await saveOssCredentials(status.value?.targetLocked ? credentials : { endpoint, bucket, region, pathStyleAccess, ...credentials })
     if (generation !== requestGeneration || !visible.value) { return }
-    status.value = { ...status.value!, enabled: true, saved: true, pendingRestart: true, targetLocked: true, target: { endpoint: form.endpoint, bucket: form.bucket, region: form.region } }
+    status.value = { ...status.value!, enabled: true, saved: true, pendingRestart: true, targetLocked: true, target: { endpoint: form.endpoint, bucket: form.bucket, region: form.region, pathStyleAccess: form.pathStyleAccess } }
     ElMessage.success('凭据已保存，重启服务后生效')
     void readRestartAvailability()
   }
@@ -238,16 +238,23 @@ defineExpose({ open })
             <p>{{ status?.targetLocked ? '存储目标已绑定；切换目标需单独迁移。' : '填写对象存储服务的连接信息；连接地址须在服务器允许列表内。' }}</p>
           </div>
           <el-form-item label="连接地址（Endpoint）">
-            <el-input v-model="form.endpoint" placeholder="https://oss-cn-hangzhou.aliyuncs.com" maxlength="512" :disabled="targetDisabled" />
+            <el-input v-model="form.endpoint" placeholder="https://oss.hospital.example:9443" maxlength="512" :disabled="targetDisabled" />
           </el-form-item>
           <div class="oss-field-grid">
             <el-form-item label="Bucket">
               <el-input v-model="form.bucket" placeholder="存储桶名称" maxlength="63" :disabled="targetDisabled" />
             </el-form-item>
             <el-form-item label="区域（Region）">
-              <el-input v-model="form.region" placeholder="cn-hangzhou" maxlength="64" :disabled="targetDisabled" />
+              <el-input v-model="form.region" placeholder="us-east-1" maxlength="64" :disabled="targetDisabled" />
             </el-form-item>
           </div>
+          <el-form-item label="寻址方式">
+            <el-select v-model="form.pathStyleAccess" :disabled="targetDisabled">
+              <el-option label="Path style（内网 IP / 端口常用）" :value="true" />
+              <el-option label="Virtual host（Bucket 子域名）" :value="false" />
+            </el-select>
+          </el-form-item>
+          <p class="oss-field-note">HTTP 仅在服务端明确允许时使用，建议 HTTPS。私有 CA 由服务器 JVM 信任库管理，不关闭证书验证。</p>
         </section>
         <section class="oss-config-section">
           <div class="oss-section-heading">
@@ -295,6 +302,7 @@ defineExpose({ open })
 </template>
 
 <style scoped>
+.oss-field-note { margin: 0; font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.6; }
 .oss-config-stack, .oss-config-form { display: flex; flex-direction: column; gap: var(--mrr-space-5, 20px); }
 .oss-config-notices { display: flex; flex-direction: column; gap: var(--mrr-space-3, 12px); }
 .oss-demo-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--mrr-space-2, 8px); font-size: 12px; color: var(--mrr-muted-foreground); }

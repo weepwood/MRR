@@ -363,7 +363,7 @@ class OssServiceImplTest {
             byte[] winner=content.get().clone();
             Path same=tempDir.resolve("same.jpg");Files.write(same,winner);
             String hash=client.calculateMd5(same.toString());
-            assertThat(client.uploadFile(same.toString(),key,hash)).isEqualTo(key);
+            assertThat(client.uploadMeasured(same.toString(),key,hash)).isEqualTo(com.zjcxph.imgapi.service.OssService.PutOutcome.REUSED);
             assertThat(content.get()).isEqualTo(winner);
             assertThat(gets.get()).isGreaterThanOrEqualTo(1);
             // A lying source-md5 header must not establish byte identity.

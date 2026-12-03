@@ -779,6 +779,16 @@ class MigrationServiceImplTest {
     }
 
     @Test
+    void actualListFailureBlocksAutomaticStartEvenWhenPresigningWorks(){
+        var probe=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.OssCapabilityProbe.class);
+        when(probe.readinessCheck()).thenReturn(new com.zjcxph.imgapi.service.OssCapabilityProbe.ReadCheck("failed","HTTP 403",null,7));
+        org.springframework.test.util.ReflectionTestUtils.setField(migrationService,"capabilityProbe",probe);
+        MigrationJobRequest request=new MigrationJobRequest();request.setMode("auto");request.setMigrationUnit("archive");
+        assertThatThrownBy(()->migrationService.createMigrationJob(request)).isInstanceOf(IllegalStateException.class);
+        verify(migrationJobMapper,never()).insert(any());
+    }
+
+    @Test
     @DisplayName("执行器拒绝长任务时把任务明确标记失败")
     void executorRejectionMarksJobFailed() {
         MigrationJobRequest request = new MigrationJobRequest();

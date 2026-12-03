@@ -54,7 +54,12 @@ class OssCredentialCipherTest {
         assertThat(cipher.decrypt(cipher.encrypt("id", "secret")).target()).isNull();
         assertThatThrownBy(() -> OssStorageTarget.parse("https://user@oss.example.test", "mrr-demo", "cn-hangzhou"))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> OssStorageTarget.parse("http://oss.example.test", "mrr-demo", "cn-hangzhou"))
-                .isInstanceOf(IllegalArgumentException.class);
+        var intranet=OssStorageTarget.parse("http://192.0.2.10:9000","mrr-demo","us-east-1",true);
+        assertThat(cipher.decrypt(cipher.encrypt("id","secret",intranet)).target()).isEqualTo(intranet);
+        assertThat(cipher.decrypt(value).target().pathStyleAccess()).isNull();
+        assertThat(OssStorageTarget.normalizeEndpoint("HTTPS://OSS.EXAMPLE.TEST:443/")).isEqualTo("https://oss.example.test");
+        assertThat(OssStorageTarget.normalizeEndpoint("http://[2001:db8::1]:9000")).isEqualTo("http://[2001:db8::1]:9000");
+        for(String invalid:java.util.List.of("ftp://oss.example.test","https://oss.example.test/medical","https://oss.example.test?q=1","https://oss.example.test:0","https://oss.example.test:65536"))
+            assertThatThrownBy(()->OssStorageTarget.normalizeEndpoint(invalid)).isInstanceOf(IllegalArgumentException.class);
     }
 }

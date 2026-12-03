@@ -26,6 +26,40 @@ public class OssCapabilityProbe {
     private final String testBucket;
     private final ReentrantLock lock = new ReentrantLock();
     private long lastStarted = -1;
+    private record CachedRead(ReadCheck check,long at) {}
+    private volatile CachedRead cachedRead;
+    public record ReadCheck(String status,String message,String checkedAt,long loadedGeneration) {}
+    private static final long READ_TTL=30_000_000_000L;
+
+    /** Shares the bounded read-only request with migration readiness. Never runs write probes. */
+    public ReadCheck readinessCheck() {
+        var settings=settings();
+        if(!settings.configured())return new ReadCheck("failed","运行配置未加载",null,settings.loadedGeneration());
+        var cached=cachedRead;
+        if(fresh(cached,settings.loadedGeneration()))return cached.check();
+        if(!lock.tryLock())return new ReadCheck("unknown","存储检测正在进行，请稍后检查",null,settings.loadedGeneration());
+        try{
+            cached=cachedRead;
+            if(fresh(cached,settings.loadedGeneration()))return cached.check();
+            Report report;
+            try(S3Client client=newClient()){
+                report=execute(client,provider.effectiveProperties().getBucket(),null,settings.loadedGeneration());
+            }catch(RuntimeException ex){
+                report=new Report("read",Instant.now().toString(),settings.loadedGeneration(),List.of(new Check("client","failed","连接配置或协议异常",0)),"not_applicable",null,0);
+            }
+            return rememberRead(report);
+        }finally{lock.unlock();}
+    }
+    private boolean fresh(CachedRead cached,long generation){
+        return cached!=null&&cached.check().loadedGeneration()==generation&&System.nanoTime()-cached.at()<READ_TTL;
+    }
+    private ReadCheck rememberRead(Report report){
+        Check check=report.checks().stream().filter(c->"list".equals(c.id())).findFirst()
+            .orElse(new Check("client","failed","连接配置或协议异常",0));
+        var result=new ReadCheck(check.status(),check.message(),report.checkedAt(),report.loadedGeneration());
+        cachedRead=new CachedRead(result,System.nanoTime());
+        return result;
+    }
 
     public OssCapabilityProbe(OssCredentialsProvider provider,
                               @Value("${mrr.oss.probe.test-bucket:}") String testBucket) {
@@ -49,6 +83,13 @@ public class OssCapabilityProbe {
                 provider.loadedGeneration(), p.isConditionalCreate(), p.isPathStyleAccess());
     }
 
+    /** No credential material is included. File-based credential rotations still require operator re-attestation. */
+    public boolean matchesVerifiedTarget(String identity,long generation){
+        var target=com.zjcxph.imgapi.security.OssStorageTarget.from(provider.effectiveProperties());
+        return target!=null&&generation>=0&&generation==provider.loadedGeneration()
+                &&target.verificationIdentity().equals(identity);
+    }
+
     public Report run(boolean write, boolean confirmed) {
         var settings = settings();
         if (!settings.configured()) throw new BusinessException(409, "当前运行配置尚未加载 OSS 凭据");
@@ -61,11 +102,17 @@ public class OssCapabilityProbe {
                 throw new BusinessException(429, "检测过于频繁，请稍后再试");
             lastStarted = now;
             try (S3Client client = newClient()) {
-                return execute(client, provider.effectiveProperties().getBucket(), write ? testBucket : null,
+                var report=execute(client, provider.effectiveProperties().getBucket(), write ? testBucket : null,
                         settings.loadedGeneration());
+                // A long write probe's initial list observation may already be stale when it ends.
+                // Refresh on the next readiness request instead of treating the whole write report as fresh.
+                if(write)cachedRead=null;else rememberRead(report);
+                return report;
             } catch (RuntimeException ex) {
-                return new Report(write?"write":"read", Instant.now().toString(),settings.loadedGeneration(),
+                var report=new Report(write?"write":"read", Instant.now().toString(),settings.loadedGeneration(),
                     List.of(new Check("client","failed","无法初始化或关闭检测客户端",0)),write?"unknown":"not_applicable",null,0);
+                if(write)cachedRead=null;else rememberRead(report);
+                return report;
             }
         } finally { lock.unlock(); }
     }

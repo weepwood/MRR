@@ -94,8 +94,8 @@ function browserPage(query: Record<string, unknown>) {
   return {
     configured: true,
     bucket: 'mrr-medical-records',
-    endpoint: 'oss-cn-hangzhou.aliyuncs.com',
-    region: 'cn-hangzhou',
+    endpoint: 'oss.hospital.example:9443',
+    region: 'us-east-1',
     rootPrefix: 'medical-records/',
     prefix,
     entries,
@@ -133,7 +133,7 @@ let mockCredentialSaved = false
 let mockPendingRestart = false
 let mockBootId = 1
 let mockRestartAt = 0
-const initialMockTarget = { endpoint: 'https://oss-cn-hangzhou.aliyuncs.com', bucket: 'mrr-medical-records', region: 'cn-hangzhou' }
+const initialMockTarget = { endpoint: 'https://oss.hospital.example:9443', bucket: 'mrr-medical-records', region: 'us-east-1', pathStyleAccess: true }
 let mockTarget = { ...initialMockTarget }
 
 export default defineFakeRoute([
@@ -205,9 +205,9 @@ export default defineFakeRoute([
       }
       if (!mockCredentialSaved) {
         if (typeof body?.endpoint !== 'string' || typeof body?.bucket !== 'string' || typeof body?.region !== 'string' || !body.endpoint.trim() || !body.bucket.trim() || !body.region.trim()) { return demoError(400, '存储目标不能为空') }
-        mockTarget = { endpoint: body.endpoint, bucket: body.bucket, region: body.region }
+        mockTarget = { endpoint: body.endpoint, bucket: body.bucket, region: body.region, pathStyleAccess: body.pathStyleAccess !== false }
       }
-      else if (body?.endpoint !== undefined || body?.bucket !== undefined || body?.region !== undefined) { return demoError(409, '存储目标已绑定，切换目标需单独迁移') }
+      else if (body?.endpoint !== undefined || body?.bucket !== undefined || body?.region !== undefined || body?.pathStyleAccess !== undefined) { return demoError(409, '存储目标已绑定，切换目标需单独迁移') }
       mockCredentialSaved = true
       mockPendingRestart = true
       return ok(null, '演示凭据已保存')
@@ -265,6 +265,7 @@ export default defineFakeRoute([
       return ok({
         ready: !active && sample.length > 0,
         ossConfigured: true,
+        ossConnection: { status: "passed", message: "演示：列表请求通过", checkedAt: new Date().toISOString(), loadedGeneration: 0 },
         sourcePathConfigured: true,
         sourcePathReadable: true,
         noActiveJob: !active,

@@ -89,19 +89,34 @@ public class OssCredentialVault {
         OssStorageTarget target = persisted;
         if (requested != null) {
             OssStorageTarget active = effective == null ? null : OssStorageTarget.from(effective);
-            if ((persisted != null && !persisted.equals(requested))
-                    || (effective != null && OssStorageTarget.anyConfigured(effective) && !requested.equals(active)))
+            if ((persisted != null && !persisted.compatibleWith(requested))
+                    || (effective != null && OssStorageTarget.anyConfigured(effective) && !requested.compatibleWith(active)))
                 throw new BusinessException(409, "存储目标已绑定，切换目标需单独迁移");
+            // Freeze legacy addressing mode on rotation rather than allowing a new network authority.
+            boolean priorMode=persisted!=null&&persisted.pathStyleAccess()!=null?persisted.pathStyleAccess():
+                    effective!=null&&effective.isPathStyleAccess();
+            if(persisted!=null&&requested.pathStyleAccess()!=null&&requested.pathStyleAccess()!=priorMode)
+                throw new BusinessException(409,"存储寻址方式已绑定");
+            if(requested.pathStyleAccess()==null)requested=requested.withPathStyle(priorMode);
             if (persisted == null && active == null) {
-                boolean allowed = java.util.Arrays.stream(allowedEndpoints.split(","))
+                var allowedAddresses = java.util.Arrays.stream(allowedEndpoints.split(","))
                         .map(String::trim).filter(value -> !value.isEmpty())
-                        .anyMatch(value -> value.equalsIgnoreCase(requested.endpoint())
-                                || ("https://" + value).equalsIgnoreCase(requested.endpoint()));
-                if (!allowed) throw new BusinessException(400, "连接地址未加入服务器允许列表");
+                        .map(value -> {
+                            try{return OssStorageTarget.normalizeEndpoint(value);}
+                            catch(IllegalArgumentException ignored){return "";}
+                        }).collect(java.util.stream.Collectors.toSet());
+                if (!allowedAddresses.contains(requested.endpoint())) throw new BusinessException(400, "连接地址未加入服务器允许列表");
+                if(!Boolean.TRUE.equals(requested.pathStyleAccess())){
+                    String authority;
+                    try{authority=requested.virtualHostEndpoint();}
+                    catch(IllegalArgumentException invalid){throw new BusinessException(400,"IP 地址请使用 Path style");}
+                    if(!allowedAddresses.contains(authority))throw new BusinessException(400,"Bucket 子域名未加入服务器允许列表");
+                }
                 Boolean existing = jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM app.mr_scan WHERE "
                         + "(oss_url IS NOT NULL AND oss_url <> '') OR UPPER(source_type) = 'OSS')", Boolean.class);
                 if (!Boolean.FALSE.equals(existing)) throw new BusinessException(409, "已有 OSS 影像引用，不能重新绑定存储目标");
             }
+            // An old client omitting path style cannot erase an authenticated addressing binding.
             target = requested;
         }
         String encrypted = current.encrypt(id, secret, target);

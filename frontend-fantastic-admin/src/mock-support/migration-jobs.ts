@@ -86,8 +86,20 @@ export function createMigrationJobs(scans: MockScanRecord[], journal: ReturnType
         job.processedImages = (job.processedImages ?? 0) + 1
         job.failedImages = (job.failedImages ?? 0) + unsuccessful
         if (job.mode === 'auto') {
+          const bytes = result.results.filter(item => item.status === 'success').reduce((total, item) => total + (item.fileSize ?? 0), 0)
           job.activeProcessingMs = (job.activeProcessingMs ?? 0) + interval
-          job.processedBytes = (job.processedBytes ?? 0) + result.results.filter(item => item.status === 'success').reduce((total, item) => total + (item.fileSize ?? 0), 0)
+          job.processedBytes = (job.processedBytes ?? 0) + bytes
+          // Synthetic demo timings; never actual hospital storage measurements.
+          job.observedAttempts = (job.observedAttempts ?? 0) + 1
+          job.sourceReadNanos = (job.sourceReadNanos ?? 0) + interval * 350000
+          job.objectCheckNanos = (job.objectCheckNanos ?? 0) + interval * 50000
+          job.putNanos = (job.putNanos ?? 0) + interval * 450000
+          job.databaseNanos = (job.databaseNanos ?? 0) + interval * 100000
+          job.rateWaitNanos = job.rateWaitNanos ?? 0
+          job.sourceBytes = (job.sourceBytes ?? 0) + bytes
+          job.putRequestedBytes = (job.putRequestedBytes ?? 0) + bytes
+          job.putConfirmedBytes = (job.putConfirmedBytes ?? 0) + bytes
+          job.reusedBytes = job.reusedBytes ?? 0
         }
         if (book) {
           book.totalCount = members.length
@@ -178,6 +190,7 @@ export function createMigrationJobs(scans: MockScanRecord[], journal: ReturnType
         activeProcessingMs: automatic ? 0 : undefined,
         processedBytes: automatic ? 0 : undefined,
         maxImagesPerSecond: automatic ? 0 : undefined,
+        imageConcurrency: automatic ? 1 : undefined,
         processedImages: archive ? 0 : undefined,
         failedImages: archive ? 0 : undefined,
         processedCount: 0,

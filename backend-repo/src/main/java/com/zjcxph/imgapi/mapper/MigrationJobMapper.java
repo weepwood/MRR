@@ -39,6 +39,9 @@ public interface MigrationJobMapper {
             "where id = #{id} and status = 'pending' and cancel_requested = false")
     int markRunning(@Param("id") Long id, @Param("startedAt") Date startedAt);
 
+    @Update("UPDATE app.migration_job SET image_concurrency=#{workers},updated_at=statement_timestamp() WHERE id=#{id} AND mode='auto' AND status IN ('running','cancelling')")
+    int setImageConcurrency(@Param("id") long id,@Param("workers") int workers);
+
     @Update("update migration_job set processed_count = #{processedCount}, failed_count = #{failedCount}, " +
             "rate = #{rate}, updated_at = NOW() where id = #{id} and status in ('running', 'cancelling')")
     int updateProgress(@Param("id") Long id,
@@ -87,6 +90,22 @@ public interface MigrationJobMapper {
 
     @Select("select cancel_requested from migration_job where id = #{id}")
     Boolean isCancelRequested(@Param("id") Long id);
+
+    // Called only under explicit exclusive offline maintenance with every old worker stopped.
+    @Update("""
+        UPDATE app.migration_job SET status='paused',pause_requested=false,pause_reason='OFFLINE_RECOVERY',
+          next_retry_at=NULL,completed_at=NULL,updated_at=statement_timestamp()
+        WHERE mode='auto' AND status IN ('pending','running') AND NOT cancel_requested
+        """)
+    int pauseInterruptedAutomaticJobs();
+
+    @Update("""
+        UPDATE app.migration_archive_record h SET status='paused',updated_at=statement_timestamp()
+        WHERE h.status='running' AND EXISTS(
+          SELECT 1 FROM app.migration_job j WHERE j.id=h.job_id AND j.mode='auto'
+          AND j.status='paused' AND j.pause_reason='OFFLINE_RECOVERY')
+        """)
+    int pauseRecoveredAutomaticBooks();
 
     @Update("update migration_job set status = 'interrupted', next_retry_at=NULL, completed_at = NOW(), " +
             "error_message = COALESCE(error_message, '应用重启导致任务中断，可重新创建迁移任务继续处理'), updated_at = NOW() " +
@@ -163,14 +182,25 @@ public interface MigrationJobMapper {
         )
         UPDATE app.migration_job j SET current_archive_sjh=changed.sjh,current_archive_total=#{total},
           current_archive_migrated=#{migrated},processed_images=#{jobImages},failed_images=#{jobFailures},
-          processed_count=#{processed},failed_count=#{failed},active_processing_ms=#{activeMillis},processed_bytes=#{jobBytes},updated_at=statement_timestamp()
+          processed_count=#{processed},failed_count=#{failed},active_processing_ms=#{activeMillis},processed_bytes=#{jobBytes},
+          observed_attempts=#{metrics.observedAttempts},
+          source_read_nanos=#{metrics.sourceReadNanos},
+          source_bytes=#{metrics.sourceBytes},
+          object_check_nanos=#{metrics.objectCheckNanos},
+          put_nanos=#{metrics.putNanos},
+          put_requested_bytes=#{metrics.putRequestedBytes},
+          put_confirmed_bytes=#{metrics.putConfirmedBytes},
+          reused_bytes=#{metrics.reusedBytes},
+          database_nanos=#{metrics.databaseNanos},
+          rate_wait_nanos=#{metrics.rateWaitNanos},updated_at=statement_timestamp()
         FROM changed WHERE j.id=#{jobId} AND j.status IN ('running','cancelling')
         """)
     int updateAutoBook(@Param("jobId") long jobId,@Param("recordId") long recordId,
         @Param("total") long total,@Param("migrated") long migrated,@Param("images") long images,
         @Param("failures") long failures,@Param("bytes") long bytes,@Param("bookStatus") String bookStatus,
         @Param("jobImages") long jobImages,@Param("jobFailures") long jobFailures,
-        @Param("processed") long processed,@Param("failed") long failed,@Param("activeMillis") long activeMillis,@Param("jobBytes") long jobBytes);
+        @Param("processed") long processed,@Param("failed") long failed,@Param("activeMillis") long activeMillis,@Param("jobBytes") long jobBytes,
+        @Param("metrics") com.zjcxph.imgapi.service.impl.MigrationStageMetrics metrics);
 
     @Update("""
         WITH stopped AS (

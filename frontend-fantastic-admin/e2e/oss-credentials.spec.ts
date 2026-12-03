@@ -27,7 +27,7 @@ test('管理员提交 OSS 凭据后清空输入并提示重启', async ({ page }
   await dialog.getByRole('button', { name: '保存配置' }).click()
   await expect(dialog.getByText('凭据已保存，重启服务后生效。')).toBeVisible()
   await expect(dialog.getByLabel('AccessKey Secret')).toHaveValue('')
-  expect(body).toEqual({ endpoint: 'https://oss.example.test', bucket: 'mrr-demo', region: 'cn-hangzhou', accessKeyId: 'synthetic-id', accessKeySecret: 'synthetic-secret', currentPassword: 'synthetic-password' })
+  expect(body).toEqual({ endpoint: 'https://oss.example.test', bucket: 'mrr-demo', region: 'cn-hangzhou', pathStyleAccess: true, accessKeyId: 'synthetic-id', accessKeySecret: 'synthetic-secret', currentPassword: 'synthetic-password' })
 })
 
 for (const viewport of [{ width: 1280, height: 720 }, { width: 1280, height: 500 }, { width: 390, height: 844 }]) {

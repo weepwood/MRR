@@ -19,6 +19,47 @@ import static org.mockito.Mockito.*;
 
 class OssCapabilityProbeTest {
     private static final String LIVE="medical-archives", TEST="isolated-probe";
+    @Test void actualLoopbackListResultIsCachedAndNoWriteIsIssued() throws Exception {
+        var requests=new java.util.concurrent.atomic.AtomicInteger();
+        var server=com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1",0),0);
+        server.createContext("/",exchange->{
+            requests.incrementAndGet();
+            byte[] response="<ListBucketResult xmlns='http://s3.amazonaws.com/doc/2006-03-01/'><Name>medical-archives</Name><Prefix>medical-records/</Prefix><MaxKeys>1</MaxKeys><IsTruncated>false</IsTruncated></ListBucketResult>".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            if(!"GET".equals(exchange.getRequestMethod())||!exchange.getRequestURI().getPath().equals("/medical-archives")){
+                exchange.sendResponseHeaders(400,-1);exchange.close();return;
+            }
+            exchange.getResponseHeaders().set("Content-Type","application/xml");
+            exchange.sendResponseHeaders(200,response.length);
+            try(var out=exchange.getResponseBody()){out.write(response);}
+        });
+        server.start();
+        try {
+            var provider=mock(OssCredentialsProvider.class);var props=new OssProperties();
+            props.setEndpoint("http://127.0.0.1:"+server.getAddress().getPort());props.setBucket(LIVE);props.setRegion("us-east-1");props.setPathStyleAccess(true);
+            when(provider.effectiveProperties()).thenReturn(props);
+            when(provider.credentials()).thenReturn(new OssCredentialCipher.Credentials("synthetic","synthetic"));
+            when(provider.loadedGeneration()).thenReturn(11L);
+            var probe=new OssCapabilityProbe(provider,"");
+            var first=probe.readinessCheck();assertThat(first.status()).isEqualTo("passed");
+            assertThat(probe.readinessCheck()).isEqualTo(first);assertThat(requests.get()).isEqualTo(1);
+            when(provider.loadedGeneration()).thenReturn(12L);
+            assertThat(probe.readinessCheck().loadedGeneration()).isEqualTo(12L);
+            assertThat(requests.get()).isEqualTo(2);
+        }finally{server.stop(0);}
+    }
+
+    @Test void verificationBindsTargetAndCredentialGeneration(){
+        var provider=mock(OssCredentialsProvider.class);var p=new OssProperties();
+        p.setEndpoint("https://oss.example.test:9443");p.setBucket(LIVE);p.setRegion("us-east-1");p.setPathStyleAccess(true);
+        when(provider.effectiveProperties()).thenReturn(p);when(provider.loadedGeneration()).thenReturn(8L);
+        var probe=new OssCapabilityProbe(provider,"");
+        String identity="https://oss.example.test:9443|"+LIVE+"|us-east-1|true";
+        assertThat(probe.matchesVerifiedTarget(identity,8)).isTrue();
+        assertThat(probe.matchesVerifiedTarget(identity,7)).isFalse();
+        p.setBucket(TEST);
+        assertThat(probe.matchesVerifiedTarget(identity,8)).isFalse();
+    }
+
     @Test void readonlyNeverReadsOrMutatesAnObject(){
         var client=mock(S3Client.class);
         when(client.listObjectsV2(any(ListObjectsV2Request.class))).thenReturn(ListObjectsV2Response.builder().build());

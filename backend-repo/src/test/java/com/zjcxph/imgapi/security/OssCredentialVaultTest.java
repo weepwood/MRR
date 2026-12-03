@@ -93,7 +93,7 @@ class OssCredentialVaultTest {
     }
     @Test
     void targetBindingRequiresAllowedEndpointAndNoExistingReferences() {
-        var target = OssStorageTarget.parse("oss.example.test", "mrr-demo", "cn-hangzhou");
+        var target = OssStorageTarget.parse("oss.example.test", "mrr-demo", "cn-hangzhou",true);
         var props = new com.zjcxph.imgapi.config.OssProperties();
         assertThatThrownBy(() -> vault.save("id", "secret", "synthetic-password", target, props))
                 .isInstanceOf(RuntimeException.class);
@@ -110,5 +110,30 @@ class OssCredentialVaultTest {
         verify(jdbc, times(2)).update(anyString(), args.capture());
         assertThat(vault.decryptForStartup(new OssCredentialVault.StoredCredential(
                 (String) args.getAllValues().getFirst()[0], 1)).target()).isEqualTo(target);
+    }
+    @Test
+    void privateEndpointAllowlistIncludesSchemeAndPortExactly(){
+        var props=new com.zjcxph.imgapi.config.OssProperties();
+        org.springframework.test.util.ReflectionTestUtils.setField(vault,"allowedEndpoints","http://192.0.2.10:9000");
+        for(String wrong:java.util.List.of("https://192.0.2.10:9000","http://192.0.2.10:9001","http://192.0.2.11:9000"))
+            assertThatThrownBy(()->vault.save("id","secret","synthetic-password",OssStorageTarget.parse(wrong,"mrr-demo","us-east-1",true),props)).isInstanceOf(RuntimeException.class);
+        verify(jdbc,never()).update(anyString(),any(Object[].class));
+        when(jdbc.queryForObject(anyString(),eq(Boolean.class))).thenReturn(false);
+        when(jdbc.update(anyString(),any(Object[].class))).thenReturn(1);
+        vault.save("id","secret","synthetic-password",OssStorageTarget.parse("http://192.0.2.10:9000","mrr-demo","us-east-1",true),props);
+        verify(jdbc,times(2)).update(anyString(),any(Object[].class));
+    }
+    @Test
+    void virtualHostRequiresSeparateExactAuthorityAndRejectsIp(){
+        var props=new com.zjcxph.imgapi.config.OssProperties();
+        var target=OssStorageTarget.parse("https://oss.example.test:9443","mrr-demo","us-east-1",false);
+        org.springframework.test.util.ReflectionTestUtils.setField(vault,"allowedEndpoints","https://oss.example.test:9443");
+        assertThatThrownBy(()->vault.save("id","secret","synthetic-password",target,props)).isInstanceOf(RuntimeException.class);
+        verify(jdbc,never()).update(anyString(),any(Object[].class));
+        org.springframework.test.util.ReflectionTestUtils.setField(vault,"allowedEndpoints","https://oss.example.test:9443,https://mrr-demo.oss.example.test:9443");
+        when(jdbc.queryForObject(anyString(),eq(Boolean.class))).thenReturn(false);
+        when(jdbc.update(anyString(),any(Object[].class))).thenReturn(1);
+        vault.save("id","secret","synthetic-password",target,props);
+        verify(jdbc,times(2)).update(anyString(),any(Object[].class));
     }
 }

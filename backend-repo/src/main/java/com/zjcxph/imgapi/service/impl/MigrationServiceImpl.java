@@ -110,10 +110,45 @@ public class MigrationServiceImpl implements MigrationService {
 
     @org.springframework.beans.factory.annotation.Value("${app.migration.auto.max-images-per-second:0}")
     private int automaticMaxImagesPerSecond;
+    @org.springframework.beans.factory.annotation.Value("${app.migration.auto.image-concurrency:1}")
+    private int automaticImageConcurrency=1;
+    @org.springframework.beans.factory.annotation.Value("${app.migration.auto.conditional-write-verified:false}")
+    private boolean conditionalWriteVerified;
+    @org.springframework.beans.factory.annotation.Value("${app.migration.auto.verified-target:}")
+    private String verifiedTarget="";
+    @org.springframework.beans.factory.annotation.Value("${app.migration.auto.verified-generation:-1}")
+    private long verifiedGeneration=-1;
+    @org.springframework.beans.factory.annotation.Value("${app.migration.max-source-bytes:134217728}")
+    private long maxSourceBytes=134217728L;
+    @org.springframework.beans.factory.annotation.Value("${app.migration.auto.temp-budget-bytes:536870912}")
+    private long autoTempBudgetBytes=536870912L;
+
+    // Operator attestation is required in addition to the active conditional-write configuration.
+    // A probe report from a different bucket is not proof of production atomicity.
+    private int effectiveImageConcurrency(){
+        int requested=Math.max(1,Math.min(4,automaticImageConcurrency));
+        if(requested==1||!conditionalWriteVerified||capabilityProbe==null)return 1;
+        var settings=capabilityProbe.settings();
+        if(!settings.configured()||!settings.conditionalCreate()||!capabilityProbe.matchesVerifiedTarget(verifiedTarget,verifiedGeneration)||maxSourceBytes<=0||autoTempBudgetBytes<maxSourceBytes)return 1;
+        return (int)Math.max(1,Math.min(requested,autoTempBudgetBytes/maxSourceBytes));
+    }
+
+    private boolean hasParallelDiskHeadroom(int workers){
+        if(workers<=1)return true;
+        try{
+            // A conservative admission check; per-file limit is the hard bound on live temporary bytes.
+            var tmp=java.nio.file.Path.of(System.getProperty("java.io.tmpdir"));
+            long usable=java.nio.file.Files.getFileStore(tmp).getUsableSpace();
+            return usable>=268435456L && maxSourceBytes <= (usable-268435456L)/workers;
+        }catch(java.io.IOException|RuntimeException unavailable){return false;}
+    }
+
     private static final int AUTO_MAX_RETRY_ROUNDS=3;
     private static final long AUTO_MAX_RETRY_WAIT_MILLIS=180_000L;
     @org.springframework.beans.factory.annotation.Autowired
     private MigrationMaintenanceRecovery maintenanceRecovery;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.zjcxph.imgapi.service.OssCapabilityProbe capabilityProbe;
 
     @PostConstruct
     public void recoverInterruptedMigrationState() {
@@ -164,6 +199,10 @@ public class MigrationServiceImpl implements MigrationService {
     }
 
     private OssUploadResult uploadLoadedScanInternal(Integer scanId, Scan scan, boolean includeSignedUrl) {
+        return uploadLoadedScanInternal(scanId,scan,includeSignedUrl,null);
+    }
+
+    private OssUploadResult uploadLoadedScanInternal(Integer scanId,Scan scan,boolean includeSignedUrl,MigrationStageMetrics metrics) {
         if (scan.getOssUrl() != null && !scan.getOssUrl().isBlank()) {
             return skippedResult(scanId, scan.getOssUrl(), "已迁移过");
         }
@@ -173,9 +212,15 @@ public class MigrationServiceImpl implements MigrationService {
         }
 
         String claimId=java.util.UUID.randomUUID().toString();
-        int claimed = scanMapper.markMigrationStarted(scan,claimId);
+        long phaseStart=System.nanoTime();
+        int claimed;
+        try{claimed=scanMapper.markMigrationStarted(scan,claimId);}
+        finally{if(metrics!=null)metrics.databaseNanos+=MigrationStageMetrics.elapsed(phaseStart);}
         if (claimed == 0) {
-            Scan latest = scanMapper.findById(scanId);
+            long lookupStart=System.nanoTime();
+            Scan latest;
+            try{latest=scanMapper.findById(scanId);}
+            finally{if(metrics!=null)metrics.databaseNanos+=MigrationStageMetrics.elapsed(lookupStart);}
             String existingOssKey = latest == null ? null : latest.getOssUrl();
             return skippedResult(
                     scanId,
@@ -192,51 +237,73 @@ public class MigrationServiceImpl implements MigrationService {
         int currentAttempt = (scan.getMigrationAttempts() == null ? 0 : scan.getMigrationAttempts()) + 1;
         String sourceDescription = sourceResolver.describe(scan);
 
-        try (MigrationSourceResolver.ResolvedSource source = sourceResolver.resolve(scan)) {
+        try (MigrationSourceResolver.ResolvedSource source = resolveMeasured(scan,metrics)) {
             sourceDescription = source.description();
             String sourcePath = source.path().toString();
-            String md5 = source.sourceMd5()!=null?source.sourceMd5():ossService.calculateMd5(sourcePath);
-            long fileSize = source.sourceSize()!=null?source.sourceSize():ossService.getFileSize(sourcePath);
+            long localStart=System.nanoTime();
+            String md5;
+            long fileSize;
+            try{
+                md5=source.sourceMd5()!=null?source.sourceMd5():ossService.calculateMd5(sourcePath);
+                fileSize=source.sourceSize()!=null?source.sourceSize():ossService.getFileSize(sourcePath);
+                if(metrics!=null)metrics.sourceBytes+=Math.max(0,fileSize);
+            }finally{if(metrics!=null)metrics.sourceReadNanos+=MigrationStageMetrics.elapsed(localStart);}
 
             synchronized(objectWriteLocks[Math.floorMod(ossKey.hashCode(),objectWriteLocks.length)]){
-                if (ossService.doesObjectExist(ossKey)) {
-                    if (!ossService.verifyUploadIntegrity(ossKey, md5)) {
-                        return failPermanently(
-                                scan,claimId,
-                                sourceDescription,
-                                "OBJECT_CONFLICT",
-                                "OSS 已存在同名对象，但内容校验不一致"
-                        );
+                long checkStart=System.nanoTime();
+                boolean exists, matches=false;
+                try{
+                    exists=ossService.doesObjectExist(ossKey);
+                    if(exists)matches=ossService.verifyUploadIntegrity(ossKey,md5);
+                }finally{if(metrics!=null)metrics.objectCheckNanos+=MigrationStageMetrics.elapsed(checkStart);}
+                if (exists) {
+                    if (!matches) {
+                        long conflictStart=System.nanoTime();
+                        try{return failPermanently(scan,claimId,sourceDescription,"OBJECT_CONFLICT",
+                            "OSS 已存在同名对象，但内容校验不一致");}
+                        finally{if(metrics!=null)metrics.databaseNanos+=MigrationStageMetrics.elapsed(conflictStart);}
                     }
+                    if(metrics!=null)metrics.reusedBytes+=fileSize;
                     logger.info("OSS object already exists and matches source: scanId={}", scanId);
+                } else if(metrics==null){
+                    ossService.uploadFile(sourcePath,ossKey,md5);
                 } else {
-                    ossService.uploadFile(sourcePath, ossKey, md5);
+                    metrics.putRequestedBytes+=fileSize;
+                    long putStart=System.nanoTime();
+                    try{
+                        var outcome=ossService.uploadMeasured(sourcePath,ossKey,md5);
+                        if(outcome==OssService.PutOutcome.WRITTEN)metrics.putConfirmedBytes+=fileSize;
+                        else if(outcome==OssService.PutOutcome.REUSED)metrics.reusedBytes+=fileSize;
+                    }finally{metrics.putNanos+=MigrationStageMetrics.elapsed(putStart);}
                 }
             }
 
-            int updated;
+            long databaseStart=System.nanoTime();
             try{
-                updated=scanMapper.completeClaimedMigration(scan,currentAttempt,claimId,ossKey,fileSize,md5);
-            }catch(RuntimeException uncertain){
-                // A lost commit response is not proof of rollback. Never overwrite a terminal row.
-                try{updated=scanMapper.confirmCompletedMigration(scan,ossKey,fileSize,md5);}
-                catch(RuntimeException unavailable){updated=0;}
-                if(updated!=1){
-                    logger.warn("Migration database outcome unknown: scanId={}",scanId);
-                    return new OssUploadResult(scanId,"failed","迁移提交结果未知，请核对当前记录");
+                int updated;
+                try{
+                    updated=scanMapper.completeClaimedMigration(scan,currentAttempt,claimId,ossKey,fileSize,md5);
+                }catch(RuntimeException uncertain){
+                    // A lost commit response is not proof of rollback. Never overwrite a terminal row.
+                    try{updated=scanMapper.confirmCompletedMigration(scan,ossKey,fileSize,md5);}
+                    catch(RuntimeException unavailable){updated=0;}
+                    if(updated!=1){
+                        logger.warn("Migration database outcome unknown: scanId={}",scanId);
+                        return new OssUploadResult(scanId,"failed","迁移提交结果未知，请核对当前记录");
+                    }
+                    logger.info("Migration completion reconciled after uncertain commit: scanId={}",scanId);
                 }
-                logger.info("Migration completion reconciled after uncertain commit: scanId={}",scanId);
-            }
-            if (updated != 1) {
-                // Keep the object for integrity-checked reconciliation; never delete a potentially shared object.
-                logger.warn("Migration object persisted but claim/source changed: scanId={}", scanId);
-                if(scanMapper.markMigrationRetryWait(scan,claimId,"MIGRATION_COMMIT_CONFLICT",Date.from(Instant.now().plusSeconds(60)))!=1)
-                    scanMapper.releaseChangedMigration(scan,claimId);
-                logMigration(scanId, sourceDescription, null, "failed", "MIGRATION_COMMIT_CONFLICT", fileSize, md5);
-                return new OssUploadResult(scanId,"failed","存储对象已处理，但数据库迁移状态未确认，请复核");
-            }
-            invalidateScanSourceCachesAfterCommit(scanId, scan.getArchiveId());
-            logMigration(scanId, sourceDescription, ossKey, "success", null, fileSize, md5);
+                if (updated != 1) {
+                    // Keep the object for integrity-checked reconciliation; never delete a potentially shared object.
+                    logger.warn("Migration object persisted but claim/source changed: scanId={}", scanId);
+                    if(scanMapper.markMigrationRetryWait(scan,claimId,"MIGRATION_COMMIT_CONFLICT",Date.from(Instant.now().plusSeconds(60)))!=1)
+                        scanMapper.releaseChangedMigration(scan,claimId);
+                    logMigration(scanId, sourceDescription, null, "failed", "MIGRATION_COMMIT_CONFLICT", fileSize, md5);
+                    return new OssUploadResult(scanId,"failed","存储对象已处理，但数据库迁移状态未确认，请复核");
+                }
+                invalidateScanSourceCachesAfterCommit(scanId, scan.getArchiveId());
+                logMigration(scanId, sourceDescription, ossKey, "success", null, fileSize, md5);
+            }finally{if(metrics!=null)metrics.databaseNanos+=MigrationStageMetrics.elapsed(databaseStart);}
 
             OssUploadResult result = new OssUploadResult();
             result.setScanId(scanId);
@@ -257,6 +324,8 @@ public class MigrationServiceImpl implements MigrationService {
             return result;
         } catch (MigrationSourceResolver.SourceResolutionException exception) {
             logger.warn("Migration source failed: scanId={}, type={}",scanId,exception.getClass().getSimpleName());
+            long failureStart=System.nanoTime();
+            try{
             if (exception.isPermanent()) {
                 return failPermanently(
                         scan,claimId,
@@ -273,15 +342,19 @@ public class MigrationServiceImpl implements MigrationService {
                     currentAttempt,
                     exception
             );
+            }finally{if(metrics!=null)metrics.databaseNanos+=MigrationStageMetrics.elapsed(failureStart);}
         } catch (Exception exception) {
             logger.warn("Migration upload failed: scanId={}, type={}",scanId,exception.getClass().getSimpleName());
-            return failTemporarilyOrPermanently(
-                    scan,claimId,
-                    sourceDescription,
-                    currentAttempt,
-                    exception
-            );
+            long failureStart=System.nanoTime();
+            try{return failTemporarilyOrPermanently(scan,claimId,sourceDescription,currentAttempt,exception);}
+            finally{if(metrics!=null)metrics.databaseNanos+=MigrationStageMetrics.elapsed(failureStart);}
         }
+    }
+
+    private MigrationSourceResolver.ResolvedSource resolveMeasured(Scan scan,MigrationStageMetrics metrics)throws java.io.IOException{
+        long started=System.nanoTime();
+        try{return sourceResolver.resolve(scan);}
+        finally{if(metrics!=null)metrics.sourceReadNanos+=MigrationStageMetrics.elapsed(started);}
     }
 
     @Override
@@ -371,10 +444,12 @@ public class MigrationServiceImpl implements MigrationService {
             readiness.getWarnings().add("已有迁移任务正在运行，请等待完成或安全取消后再创建新任务");
         }
 
-        boolean ossConfigured = canCreatePresignedUrl();
+        var connection=capabilityProbe==null?null:capabilityProbe.readinessCheck();
+        readiness.setOssConnection(connection);
+        boolean ossConfigured=canSignLocally()&&(connection==null||"passed".equals(connection.status()));
         readiness.setOssConfigured(ossConfigured);
         if (!ossConfigured) {
-            readiness.getWarnings().add("OSS 客户端未完成配置，无法创建签名 URL");
+            readiness.getWarnings().add("OSS 实际列表检测或签名配置未通过，请检查连接、凭据及受管前缀权限");
         }
 
         List<Scan> sample = statistics.getPendingCount() > 0
@@ -964,7 +1039,7 @@ public class MigrationServiceImpl implements MigrationService {
 
     private static long zero(Long value){return value==null?0:value;}
 
-    /** Single active worker; seek through the archive index in bounded chunks. The
+    /** Single coordinator with at most four image workers; seek through the archive index in bounded chunks. The
      * history record is the durable cursor, and one book is open at any time. */
     private void runAutomaticJob(MigrationJob job) {
         long id=job.getId(), processed=zero(job.getProcessedCount()), failed=zero(job.getFailedCount());
@@ -973,8 +1048,14 @@ public class MigrationServiceImpl implements MigrationService {
         int round=job.getRetryRound()==null?0:job.getRetryRound();
         int maxRate=job.getMaxImagesPerSecond()==null?0:job.getMaxImagesPerSecond();
         long lastStart=0;
+        int workers=effectiveImageConcurrency();
+        java.util.concurrent.ExecutorService imagePool=workers==1?null:
+            java.util.concurrent.Executors.newFixedThreadPool(workers, runnable->new Thread(runnable,"oss-migration-image"));
+        var metrics=new MigrationStageMetrics(job);
         int consecutiveFaults=0;
+        boolean coordinatorInterrupted=false;
         try {
+            if(migrationJobMapper.setImageConcurrency(id,workers)!=1)return;
             MigrationArchiveRecord last=migrationJobMapper.latestBookInRound(id,round);
             java.util.ArrayDeque<String> candidates=new java.util.ArrayDeque<>();
             while(true) {
@@ -1031,9 +1112,12 @@ public class MigrationServiceImpl implements MigrationService {
                 String previous=round>0?migrationJobMapper.previousBookStatus(id,book.getArchiveId(),round):null;
                 long images=book.getProcessedImages(),failures=book.getFailedImages(),bytes=book.getMigratedBytes();
                 int cursor=0;String pauseReason=null;boolean stopped=false;
-                long total=book.getTotalCount(),migrated=book.getMigratedCount();
+                // After a crash, a scan commit may have succeeded before history counters were checkpointed.
+                // Recount authoritative image rows before resuming; do not invent lost attempt/byte metrics.
+                var currentCounts=scanMapper.countArchiveMigrationImages(book.getArchiveId(),job.getMaxScanId());
+                long total=number(currentCounts,"total"),migrated=number(currentCounts,"migrated");
                 if(migrationJobMapper.updateAutoBook(id,book.getId(),total,migrated,images,failures,bytes,
-                    "running",jobImages,jobFailures,processed,failed,activeMillis,jobBytes)!=1)return;
+                    "running",jobImages,jobFailures,processed,failed,activeMillis,jobBytes,metrics)!=1)return;
                 while(Objects.equals(book.getSjh(),scanMapper.findMigrationArchiveSjh(book.getArchiveId()))) {
                     observed=migrationJobMapper.findById(id);
                     if(!isExecutingJob(observed))return;
@@ -1045,62 +1129,105 @@ public class MigrationServiceImpl implements MigrationService {
                     if(batch.isEmpty())break;
                     int dirty=0;
                     long lastUpdate=System.nanoTime();
-                    for(Scan scan:batch) {
-                        observed=migrationJobMapper.findById(id);
-                        if(!isExecutingJob(observed))return;
-                        if(Boolean.TRUE.equals(observed.getCancelRequested())||Boolean.TRUE.equals(observed.getPauseRequested())){
-                            stopped=true;break;
+                    for(int offset=0;offset<batch.size()&&!stopped;){
+                        long waveStart=System.nanoTime();
+                        var pending=new java.util.ArrayList<java.util.concurrent.Future<ImageAttempt>>(workers);
+                        Exception dispatchFailure=null;
+                        boolean executionLost=false;
+                        if(!hasParallelDiskHeadroom(workers)){
+                            pauseReason="DISK_SPACE";stopped=true;break;
                         }
-                        long workStarted=System.nanoTime();
-                        if(maxRate>0&&lastStart!=0){
-                            long permitted=lastStart+1_000_000_000L/maxRate;
-                            while(System.nanoTime()<permitted){
-                                Thread.sleep(Math.min(100L,Math.max(1L,(permitted-System.nanoTime())/1_000_000L)));
+                        try{
+                            for(int slot=0;slot<workers&&offset<batch.size();slot++){
                                 observed=migrationJobMapper.findById(id);
-                                if(!isExecutingJob(observed))return;
+                                if(!isExecutingJob(observed)){executionLost=true;break;}
                                 if(Boolean.TRUE.equals(observed.getCancelRequested())||Boolean.TRUE.equals(observed.getPauseRequested())){
                                     stopped=true;break;
                                 }
+                                long waited=0;
+                                if(maxRate>0&&lastStart!=0){
+                                    long waitStart=System.nanoTime();
+                                    long permitted=lastStart+1_000_000_000L/maxRate;
+                                    while(System.nanoTime()<permitted){
+                                        Thread.sleep(Math.min(100L,Math.max(1L,(permitted-System.nanoTime())/1_000_000L)));
+                                        observed=migrationJobMapper.findById(id);
+                                        if(!isExecutingJob(observed)){executionLost=true;break;}
+                                        if(Boolean.TRUE.equals(observed.getCancelRequested())||Boolean.TRUE.equals(observed.getPauseRequested())){
+                                            stopped=true;break;
+                                        }
+                                    }
+                                    waited=System.nanoTime()-waitStart;
+                                    if(stopped||executionLost)break;
+                                }
+                                // Recheck immediately before admitting another image.
+                                observed=migrationJobMapper.findById(id);
+                                if(!isExecutingJob(observed)){executionLost=true;break;}
+                                if(Boolean.TRUE.equals(observed.getCancelRequested())||Boolean.TRUE.equals(observed.getPauseRequested())){
+                                    stopped=true;break;
+                                }
+                                if(!Objects.equals(book.getSjh(),scanMapper.findMigrationArchiveSjh(book.getArchiveId()))){
+                                    // Finish the old wave, then settle the changed book as incomplete.
+                                    offset=batch.size();break;
+                                }
+                                lastStart=System.nanoTime();
+                                metrics.rateWaitNanos+=waited;
+                                Scan scan=batch.get(offset++);
+                                cursor=scan.getId();
+                                if(imagePool==null)pending.add(java.util.concurrent.CompletableFuture.completedFuture(processImage(scan)));
+                                else pending.add(imagePool.submit(()->processImage(scan)));
                             }
-                            if(stopped)break;
+                        }catch(Exception error){dispatchFailure=error;}
+                        // Never publish paused/failed/completed or return while a submitted image can still write.
+                        var drained=drainImages(pending);
+                        activeMillis+=pending.isEmpty()?0:Math.max(1,(System.nanoTime()-waveStart)/1_000_000L);
+                        if(executionLost)return;
+                        for(ImageAttempt attempt:drained.results()){
+                            metrics.merge(attempt.metrics());
+                            if(attempt.error()!=null){
+                                pauseReason=strongerPause(pauseReason,"UNCERTAIN_WRITE");
+                                continue;
+                            }
+                            Scan scan=attempt.scan();
+                            OssUploadResult result=attempt.result();
+                            images++;jobImages++;dirty++;
+                            boolean success="success".equals(result.getStatus());
+                            boolean already="skipped".equals(result.getStatus())&&trimToNull(result.getOssUrl())!=null;
+                            if(success||already){
+                                consecutiveFaults=0;
+                                migrated=Math.min(total,migrated+1);
+                                if(success){long count=zero(result.getFileSize());bytes+=count;jobBytes+=count;}
+                            }else{
+                                failures++;jobFailures++;
+                                Scan latest=scanMapper.findById(scan.getId());
+                                String code=latest==null?null:latest.getMigrationErrorCode();
+                                if(latest==null||"migrating".equals(latest.getMigrationStatus())||code==null)pauseReason=strongerPause(pauseReason,"UNCERTAIN_WRITE");
+                                else if("SOURCE_OR_OSS_PERMISSION".equals(code))pauseReason=strongerPause(pauseReason,"PERMISSION");
+                                else if("LOCAL_DISK_SPACE".equals(code))pauseReason=strongerPause(pauseReason,"DISK_SPACE");
+                                else if("OSS_CONDITIONAL_WRITE_REJECTED".equals(code))pauseReason=strongerPause(pauseReason,"CONDITIONAL_WRITE_REJECTED");
+                                else if(code.startsWith("SOURCE_OR_OSS_")||Set.of("SOURCE_EMPTY","SOURCE_LENGTH_MISMATCH","SOURCE_FORMAT_MISMATCH").contains(code)){
+                                    if(++consecutiveFaults>=5)pauseReason=strongerPause(pauseReason,"REPEATED_IO");
+                                }
+                                else consecutiveFaults=0;
+                            }
                         }
-                        lastStart=System.nanoTime();
-                        cursor=scan.getId();
-                        // Unexpected database/claim failures abort the worker, not the next 30M images.
-                        var result=uploadLoadedScanForJob(scan);
-                        activeMillis+=Math.max(1,(System.nanoTime()-workStarted)/1_000_000L);
-                        images++;jobImages++;dirty++;
-                        boolean success="success".equals(result.getStatus());
-                        boolean already="skipped".equals(result.getStatus())&&trimToNull(result.getOssUrl())!=null;
-                        if(success||already){
-                            consecutiveFaults=0;
-                            migrated=Math.min(total,migrated+1);
-                            if(success){long count=zero(result.getFileSize());bytes+=count;jobBytes+=count;}
-                        }else{
-                            failures++;jobFailures++;
-                            Scan latest=scanMapper.findById(scan.getId());
-                            String code=latest==null?null:latest.getMigrationErrorCode();
-                            if(latest==null||"migrating".equals(latest.getMigrationStatus())||code==null)pauseReason="UNCERTAIN_WRITE";
-                            else if("SOURCE_OR_OSS_PERMISSION".equals(code))pauseReason="PERMISSION";
-                            else if("LOCAL_DISK_SPACE".equals(code))pauseReason="DISK_SPACE";
-                            else if("OSS_CONDITIONAL_WRITE_REJECTED".equals(code))pauseReason="CONDITIONAL_WRITE_REJECTED";
-                            else if(code.startsWith("SOURCE_OR_OSS_")||Set.of("SOURCE_EMPTY","SOURCE_LENGTH_MISMATCH","SOURCE_FORMAT_MISMATCH").contains(code)){
-                                if(++consecutiveFaults>=5)pauseReason="REPEATED_IO";
-                            }
-                            else consecutiveFaults=0;
+                        if(dispatchFailure!=null||drained.interrupted()||drained.unconfirmed()){
+                            pauseReason=strongerPause(pauseReason,"UNCERTAIN_WRITE");stopped=true;
                         }
                         if(dirty>=10||pauseReason!=null||System.nanoTime()-lastUpdate>=2_000_000_000L){
-                            // Interim progress is based on confirmed per-image writes; reconcile exact counts at page/book boundaries.
                             if(migrationJobMapper.updateAutoBook(id,book.getId(),total,migrated,images,failures,bytes,
-                                "running",jobImages,jobFailures,processed,failed,activeMillis,jobBytes)!=1)return;
+                                "running",jobImages,jobFailures,processed,failed,activeMillis,jobBytes,metrics)!=1)return;
                             dirty=0;lastUpdate=System.nanoTime();
                         }
-                        if(pauseReason!=null){stopped=true;break;}
+                        if(pauseReason!=null)stopped=true;
+                        if(drained.interrupted()||dispatchFailure instanceof InterruptedException){
+                            // Restore the flag only after durable safe pause below, not before JDBC calls.
+                            coordinatorInterrupted=true;
+                        }
                     }
                     var counts=scanMapper.countArchiveMigrationImages(book.getArchiveId(),job.getMaxScanId());
                     total=number(counts,"total");migrated=number(counts,"migrated");
                     if(migrationJobMapper.updateAutoBook(id,book.getId(),total,migrated,images,failures,bytes,
-                        "running",jobImages,jobFailures,processed,failed,activeMillis,jobBytes)!=1)return;
+                        "running",jobImages,jobFailures,processed,failed,activeMillis,jobBytes,metrics)!=1)return;
                     if(stopped)break;
                 }
                 observed=migrationJobMapper.findById(id);
@@ -1117,7 +1244,7 @@ public class MigrationServiceImpl implements MigrationService {
                 else if(!"completed".equals(previous)&&complete)failed=Math.max(0,failed-1);
                 String state=complete?"completed":migrated>0?"partial":"failed";
                 if(migrationJobMapper.updateAutoBook(id,book.getId(),total,migrated,images,failures,bytes,state,
-                    jobImages,jobFailures,processed,failed,activeMillis,jobBytes)!=1)return;
+                    jobImages,jobFailures,processed,failed,activeMillis,jobBytes,metrics)!=1)return;
                 last=migrationJobMapper.latestBookInRound(id,round);
             }
         }catch(Exception error){
@@ -1125,7 +1252,43 @@ public class MigrationServiceImpl implements MigrationService {
             logger.error("Automatic migration stopped: jobId={},type={}",id,error.getClass().getSimpleName());
             // Do not release an uncertain image claim; use the existing offline recovery fence.
             try{migrationJobMapper.failAutomaticJob(id);}catch(RuntimeException ignored){logger.warn("Automatic task outcome requires offline reconciliation");}
-        }finally{archiveSummaryCache=null;invalidateSummaryCaches();}
+        }finally{
+            if(imagePool!=null)imagePool.shutdown();
+            if(coordinatorInterrupted)Thread.currentThread().interrupt();
+            archiveSummaryCache=null;invalidateSummaryCaches();
+        }
+    }
+
+    private record ImageAttempt(Scan scan,OssUploadResult result,MigrationStageMetrics metrics,Exception error){}
+    private record DrainedImages(List<ImageAttempt> results,boolean interrupted,boolean unconfirmed){}
+
+    private ImageAttempt processImage(Scan scan){
+        var delta=new MigrationStageMetrics();
+        try{
+            var result=uploadLoadedScanInternal(scan.getId(),scan,false,delta);
+            delta.observedAttempts++;
+            return new ImageAttempt(scan,result,delta,null);
+        }catch(Exception error){return new ImageAttempt(scan,null,delta,error);}
+    }
+
+    /** Drain without cancel(true): an interrupted Future is not evidence that its remote PUT ended. */
+    private static DrainedImages drainImages(List<java.util.concurrent.Future<ImageAttempt>> pending){
+        var results=new ArrayList<ImageAttempt>();
+        boolean interrupted=false,unconfirmed=false;
+        for(var future:pending){
+            for(;;){
+                try{results.add(future.get());break;}
+                catch(InterruptedException ignored){interrupted=true;}
+                catch(java.util.concurrent.ExecutionException error){unconfirmed=true;break;}
+            }
+        }
+        return new DrainedImages(results,interrupted,unconfirmed);
+    }
+
+    private static String strongerPause(String existing,String next){
+        if("UNCERTAIN_WRITE".equals(existing)||"UNCERTAIN_WRITE".equals(next))return "UNCERTAIN_WRITE";
+        if(existing==null||"REPEATED_IO".equals(existing))return next;
+        return existing;
     }
 
     /** Each planned archive is visited once; only individual image writes are committed.
@@ -1370,11 +1533,16 @@ public class MigrationServiceImpl implements MigrationService {
     }
 
     private boolean canCreatePresignedUrl() {
+        // Existing isolated unit fixtures construct the service directly. Spring always injects the probe.
+        return canSignLocally()&&(capabilityProbe==null||"passed".equals(capabilityProbe.readinessCheck().status()));
+    }
+
+    private boolean canSignLocally() {
         try {
             String probe = ossService.generatePresignedUrl(READINESS_PROBE_KEY);
             return probe != null && !probe.isBlank();
         } catch (Exception exception) {
-            logger.debug("OSS readiness probe failed: {}", exception.getMessage());
+            logger.debug("OSS readiness signing failed: type={}", exception.getClass().getSimpleName());
             return false;
         }
     }

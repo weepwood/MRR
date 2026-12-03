@@ -39,7 +39,7 @@ public class OssCredentialController {
             var stored = vault.loadForStartup();
             if (stored != null) {
                 var pending = vault.decryptForStartup(stored).target();
-                if (pending != null) target = pending;
+                if (pending != null) target = pending.pathStyleAccess()==null?pending.withPathStyle(properties.isPathStyleAccess()):pending;
                 saved = stored.generation();
             }
         }
@@ -47,7 +47,7 @@ public class OssCredentialController {
         result.put("saved", saved > 0);
         result.put("pendingRestart", saved > 0 && saved != provider.loadedGeneration());
         result.put("target", target == null ? Map.of("endpoint", java.util.Objects.toString(properties.getEndpoint(), ""),
-                "bucket", java.util.Objects.toString(properties.getBucket(), ""), "region", java.util.Objects.toString(properties.getRegion(), "")) : target);
+                "bucket", java.util.Objects.toString(properties.getBucket(), ""), "region", java.util.Objects.toString(properties.getRegion(), ""), "pathStyleAccess", properties.isPathStyleAccess()) : target);
         result.put("targetLocked", target != null || OssStorageTarget.anyConfigured(properties));
         return Result.success(result);
     }
@@ -58,12 +58,12 @@ public class OssCredentialController {
         response.setHeader("Cache-Control", "no-store");
         if (!safeTransport(request)) throw new BusinessException(403, "请通过 HTTPS 或本机地址配置 OSS 凭据");
         if (body == null) throw new BusinessException(400, "配置内容不能为空");
-        if (body.getEndpoint() == null && body.getBucket() == null && body.getRegion() == null) {
+        if (body.getEndpoint() == null && body.getBucket() == null && body.getRegion() == null && body.getPathStyleAccess()==null) {
             vault.save(body.getAccessKeyId(), body.getAccessKeySecret(), body.getCurrentPassword());
         } else {
             OssStorageTarget target;
-            try { target = OssStorageTarget.parse(body.getEndpoint(), body.getBucket(), body.getRegion()); }
-            catch (IllegalArgumentException ex) { throw new BusinessException(400, "OSS 存储目标格式无效，请填写 HTTPS 地址、Bucket 和区域"); }
+            try { target = OssStorageTarget.parse(body.getEndpoint(), body.getBucket(), body.getRegion(), body.getPathStyleAccess()); }
+            catch (IllegalArgumentException ex) { throw new BusinessException(400, "OSS 存储目标格式无效，请填写允许列表中的 HTTP/HTTPS 地址、Bucket 和区域"); }
             vault.save(body.getAccessKeyId(), body.getAccessKeySecret(), body.getCurrentPassword(), target, provider.effectiveProperties());
         }
         return Result.<Void>success(null).message("凭据已保存，重启后生效");
@@ -83,6 +83,9 @@ public class OssCredentialController {
     }
 
     public static final class WriteRequest {
+        private Boolean pathStyleAccess;
+        public Boolean getPathStyleAccess(){return pathStyleAccess;}
+        public void setPathStyleAccess(Boolean value){pathStyleAccess=value;}
         private String endpoint;
         private String bucket;
         private String region;

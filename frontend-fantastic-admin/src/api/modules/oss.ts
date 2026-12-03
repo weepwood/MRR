@@ -64,7 +64,18 @@ export interface MigrationJob {
   retryRound?: number
   nextRetryAt?: string | null
   activeProcessingMs?: number
+  observedAttempts?: number | null
+  sourceReadNanos?: number | null
+  sourceBytes?: number | null
+  objectCheckNanos?: number | null
+  putNanos?: number | null
+  putRequestedBytes?: number | null
+  putConfirmedBytes?: number | null
+  reusedBytes?: number | null
+  databaseNanos?: number | null
+  rateWaitNanos?: number | null
   processedBytes?: number
+  imageConcurrency?: number
   maxImagesPerSecond?: number
   processedImages?: number
   failedImages?: number
@@ -89,6 +100,7 @@ export interface MigrationJob {
 export interface MigrationReadiness {
   ready: boolean
   ossConfigured: boolean
+  ossConnection?: { status: string, message: string, checkedAt?: string | null, loadedGeneration: number }
   sourcePathConfigured: boolean
   sourcePathReadable: boolean
   noActiveJob: boolean

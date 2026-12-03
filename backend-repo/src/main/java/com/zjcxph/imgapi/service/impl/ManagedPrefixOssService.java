@@ -54,6 +54,11 @@ public class ManagedPrefixOssService implements OssService {
     }
 
     @Override
+    public PutOutcome uploadMeasured(String localFilePath,String ossKey,String sourceMd5) {
+        return executeRemote("upload",()->delegate.uploadMeasured(localFilePath,ossKey,sourceMd5));
+    }
+
+    @Override
     public String generatePresignedUrl(String ossKey) {
         return executeRemote("presign", () -> delegate.generatePresignedUrl(ossKey));
     }

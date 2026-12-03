@@ -24,11 +24,12 @@ public class OssCredentialsProvider {
             loadedGeneration = stored.generation();
             if (credentials.target() != null) {
                 var target = credentials.target();
-                if (OssStorageTarget.anyConfigured(properties) && !target.equals(OssStorageTarget.from(properties)))
+                if (OssStorageTarget.anyConfigured(properties) && !target.compatibleWith(OssStorageTarget.from(properties)))
                     throw new IllegalStateException("OSS 已保存目标与服务器配置不一致");
                 effectiveProperties.setEndpoint(target.endpoint());
                 effectiveProperties.setBucket(target.bucket());
                 effectiveProperties.setRegion(target.region());
+                if(target.pathStyleAccess()!=null)effectiveProperties.setPathStyleAccess(target.pathStyleAccess());
             }
         }
     }

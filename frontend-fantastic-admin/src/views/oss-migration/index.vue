@@ -52,6 +52,7 @@ import { actionDialog } from '@/ui/components/ActionDialog'
 import { pageRowOffset, tableSequenceColumn } from '@/utils/table-sequence'
 import { useMigrationPolling } from './composables/useMigrationPolling'
 import ArchiveMigrationHistory from './components/ArchiveMigrationHistory.vue'
+import MigrationStageMetrics from './components/MigrationStageMetrics.vue'
 import { migrationPerformance } from './migration-performance'
 
 defineOptions({ name: 'OssMigrationPage' })
@@ -134,6 +135,7 @@ const controlBusy = ref(false)
 const autoSession = computed(() => currentJob.value?.mode === 'auto')
 const pauseReasonLabels: Record<string,string> = {
   USER: '管理员已申请暂停',
+  OFFLINE_RECOVERY: '离线维护已恢复原任务；核对旧执行器已停止、在途对象已确认后再继续',
   PERMISSION: '来源或 OSS 权限异常，已停止领取',
   REPEATED_IO: '连续出现读取或上传异常，已自动暂停',
   UNCERTAIN_WRITE: '图片领取或写入结果未确认，需核对并完成离线恢复',
@@ -670,7 +672,7 @@ async function handleCancelJob() {
   }
   try {
     await actionDialog.confirm(
-      '会在当前图片处理及写入完成后停止。已经成功迁移的图片不会回滚，是否继续？',
+      '停止领取新图片，等待全部在途图片处理及写入完成后停止。已成功迁移的图片不会回滚，是否继续？',
       autoSession.value ? '停止自动迁移' : '安全取消迁移任务',
       { confirmButtonText: autoSession.value ? '确认停止' : '安全取消', cancelButtonText: '保持现状', type: 'warning' },
     )
@@ -1113,13 +1115,16 @@ onMounted(() => {
           <div><span>成功处理数据量</span><strong>{{ currentJob.processedBytes == null ? '—' : currentJob.processedBytes === 0 ? '0 B' : formatFileSize(currentJob.processedBytes) }}</strong></div>
           <div><span>有效处理时长</span><strong>{{ performance.activeDuration }}</strong></div>
           <div><span>当前病案预计剩余</span><strong>{{ performance.estimatedRemaining }}</strong></div>
-          <div><span>领取速率上限</span><strong>{{ currentJob.maxImagesPerSecond == null ? '—' : currentJob.maxImagesPerSecond ? `${currentJob.maxImagesPerSecond} 张/s` : '不限速（串行）' }}</strong></div>
+          <div><span>单本图片并发上限</span><strong>{{ currentJob.imageConcurrency == null ? '—' : currentJob.imageConcurrency > 1 ? `${currentJob.imageConcurrency} 张` : '串行（1 张）' }}</strong></div>
+          <div><span>领取速率上限</span><strong>{{ currentJob.maxImagesPerSecond == null ? '—' : currentJob.maxImagesPerSecond ? `${currentJob.maxImagesPerSecond} 张/s` : '不限速' }}</strong></div>
         </div>
-        <p v-if="autoSession" class="performance-note">平均值按有效图片处理时间计算（含限速等待，不含人工暂停和延迟重试等待）。处理数据量含校验复用的对象，并非实际网络流量；剩余时间仅估算当前病案。</p>
+        <p v-if="autoSession" class="performance-note">平均值按有效处理墙钟时间计算（含领取和限速等待，不含人工暂停和延迟重试等待）。处理数据量含校验复用的对象，并非实际网络流量；剩余时间仅估算当前病案。</p>
+        <MigrationStageMetrics v-if="autoSession" :job="currentJob" />
         <el-alert v-if="autoSession && currentJob.nextRetryAt && ['running','completed_with_errors'].includes(currentJob.status ?? '')"
           :title="currentJob.status === 'running' ? `等待延迟重试 · ${formatDate(currentJob.nextRetryAt)}` : `本轮达到安全上限，仍有待重试图片 · 最早可重试时间 ${formatDate(currentJob.nextRetryAt)}`"
           :description="currentJob.status === 'running' ? '到期后自动按上架号降序继续，无需新建任务。仍可暂停或停止。' : '下次开始迁移时重新检查可领取病案。'"
           type="warning" :closable="false" />
+        <el-alert v-if="autoSession && (currentJob.pauseRequested || currentJob.status === 'cancelling')" title="正在等待全部在途图片处理完成，不再领取新图片" type="info" :closable="false" />
         <el-alert v-if="autoSession && (currentJob.pauseRequested || currentJob.status === 'paused')" :title="pauseReasonLabels[currentJob.pauseReason || 'USER'] || '已暂停，需检查状态'" type="warning" :closable="false" />
         <el-alert
           v-if="currentJob.errorMessage"
@@ -1146,10 +1151,11 @@ onMounted(() => {
             </div>
           </template>
 
+          <p v-if="readiness?.ossConnection?.checkedAt" class="performance-note">最近 OSS 只读检测：{{ formatDate(readiness.ossConnection.checkedAt) }} · {{ readiness.ossConnection.message }}（不代表写入权限）</p>
           <div class="check-grid">
             <div class="check-item" :class="{ ok: readiness?.ossConfigured }">
-              <span>OSS 客户端</span>
-              <strong>{{ readiness?.ossConfigured ? '已配置' : '未通过' }}</strong>
+              <span>OSS 实际连接</span>
+              <strong>{{ readiness?.ossConfigured ? '列表通过' : readiness?.ossConnection?.status === 'unknown' ? '待确认' : '未通过' }}</strong>
             </div>
             <div class="check-item" :class="{ ok: readiness?.sourcePathReadable }">
               <span>Nginx 图片源</span>
@@ -1702,6 +1708,7 @@ onMounted(() => {
         <el-button v-if="jobDetailError" :loading="loading.detail" @click="reloadJobDetail">
           重新加载详情
         </el-button>
+        <MigrationStageMetrics v-if="jobDetail?.mode === 'auto'" :job="jobDetail" />
         <el-descriptions v-if="jobDetail" direction="vertical" class="mrr-detail-descriptions" :column="1" border>
           <el-descriptions-item label="任务 ID">
             {{ jobDetail.id }}

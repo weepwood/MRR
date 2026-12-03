@@ -2,7 +2,7 @@
   "manifestSchemaVersion": 1,
   "database": {
     "minimumCompatibleMigration": "20260715113552",
-    "maximumCompatibleMigration": "20261204050000",
+    "maximumCompatibleMigration": "20261204070000",
     "backwardCompatibleWithPreviousApplication": false
   },
   "applicationRollback": {

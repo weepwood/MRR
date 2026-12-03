@@ -23,6 +23,7 @@ import java.time.Duration;
 public class OssObjectReader {
 
     private final OssProperties properties;
+    private final com.zjcxph.imgapi.security.OssCredentialCipher.Credentials credentials;
     private volatile S3Client client;
     private volatile java.util.Map<String, Object> poolSample = java.util.Map.of();
 
@@ -44,6 +45,13 @@ public class OssObjectReader {
 
     public OssObjectReader(OssProperties properties) {
         this.properties = properties;
+        this.credentials = null;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public OssObjectReader(OssProperties properties, com.zjcxph.imgapi.security.OssCredentialsProvider provider) {
+        this.properties = properties;
+        this.credentials = provider.credentials();
     }
 
     public InputStream open(String objectKey) throws IOException {
@@ -90,8 +98,9 @@ public class OssObjectReader {
     }
 
     private S3Client buildClient() throws IOException {
-        String accessKeyId = require(properties.getAccessKeyId(), "OSS_ACCESS_KEY_ID");
-        String accessKeySecret = require(properties.getAccessKeySecret(), "OSS_ACCESS_KEY_SECRET");
+        var effective = credentials != null ? credentials : new com.zjcxph.imgapi.security.OssCredentialCipher.Credentials(properties.getAccessKeyId(), properties.getAccessKeySecret());
+        String accessKeyId = require(effective.id(), "OSS_ACCESS_KEY_ID");
+        String accessKeySecret = require(effective.secret(), "OSS_ACCESS_KEY_SECRET");
         String endpoint = require(properties.getEndpoint(), "OSS_ENDPOINT");
         String bucket = require(properties.getBucket(), "OSS_BUCKET");
         if (bucket.contains("/") || bucket.contains("\\")) {

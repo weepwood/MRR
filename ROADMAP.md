@@ -4,6 +4,7 @@
 
 | 优先级 | 当前任务 | 状态 / 停止条件 |
 |---|---|---|
+| P1 | OSS 凭据只写管理 | 进行中：独立凭据入口、权限及二次验证、加密与审计；关联 [#894](https://github.com/weepwood/MRR/issues/894)，见[实现与验收](docs/engineering/oss-credential-management-20261204.md)。 |
 | P1 | 1.2.0 正式发布 | 进行中：准备版本身份，依赖会话隐私修复及实际候选、main SHA、完整 Release 门禁；现场部署不在本次范围。关联 #855，见[发布准备](docs/engineering/v1.2-release-20261202.md)。 |
 | P1 | 种子凭据与首次管理员启用 | 已由 #892 合入 main，最终版本候选仍须验证；关联 #870，见[方案和验证](docs/engineering/seed-bootstrap-20261203.md)。 |
 | P1 | 跨标签页会话资料竞态 | 已由 #890 合入 main，定向测试与远端门禁通过；真实终端及更广历史隔离继续跟踪 #480，见[会话复核](docs/engineering/session-profile-race-20261202.md)。 |

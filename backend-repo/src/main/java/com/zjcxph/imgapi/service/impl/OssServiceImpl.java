@@ -62,19 +62,29 @@ public class OssServiceImpl implements OssService {
     private S3Client s3Client;
     private S3Presigner s3Presigner;
 
+    private final com.zjcxph.imgapi.security.OssCredentialCipher.Credentials credentials;
+
     public OssServiceImpl(OssProperties ossProperties) {
         this.ossProperties = ossProperties;
+        this.credentials = null;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public OssServiceImpl(OssProperties ossProperties, com.zjcxph.imgapi.security.OssCredentialsProvider provider) {
+        this.ossProperties = ossProperties;
+        this.credentials = provider.credentials();
     }
 
     @PostConstruct
     public void init() {
-        if (ossProperties.getAccessKeyId() == null || ossProperties.getAccessKeyId().isBlank()) {
+        var effective = credentials != null ? credentials : new com.zjcxph.imgapi.security.OssCredentialCipher.Credentials(ossProperties.getAccessKeyId(), ossProperties.getAccessKeySecret());
+        if (effective.id() == null || effective.id().isBlank()) {
             logger.warn("OSS accessKeyId is not configured. OSS operations will fail until configured.");
             return;
         }
 
-        String accessKeyId = ossProperties.getAccessKeyId();
-        String accessKeySecret = ossProperties.getAccessKeySecret();
+        String accessKeyId = effective.id();
+        String accessKeySecret = effective.secret();
         if (accessKeySecret == null || accessKeySecret.isBlank()) {
             logger.warn("OSS accessKeySecret is not configured. OSS operations will fail until configured.");
             return;

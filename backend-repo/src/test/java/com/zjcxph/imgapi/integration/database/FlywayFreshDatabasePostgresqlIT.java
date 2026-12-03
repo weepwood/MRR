@@ -37,7 +37,7 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             try (Connection connection = connection(url); Statement sql = connection.createStatement()) {
                 sql.executeUpdate("UPDATE app.mr_auth_user SET password_hash='synthetic-changed', password_version=12 WHERE username='admin'");
                 String beforeVersion = singleString(sql, "SELECT password_version::text FROM app.mr_auth_user WHERE username='br_admin'");
-                assertThat(newFlyway(url).migrate().migrationsExecuted).isEqualTo(1);
+                assertThat(newFlyway(url).migrate().migrationsExecuted).isEqualTo(2);
                 assertThat(singleString(sql, "SELECT count(*)::text FROM app.mr_auth_user WHERE username IN ('br_admin','doctor1','nurse1') AND password_hash='!mrr-disabled-published-seed-v1!' AND must_change_password")).isEqualTo("3");
                 assertThat(singleString(sql, "SELECT password_version::text FROM app.mr_auth_user WHERE username='br_admin'")).isEqualTo(Integer.toString(Integer.parseInt(beforeVersion) + 1));
                 assertThat(singleString(sql, "SELECT count(*)::text FROM app.mr_auth_user WHERE username='admin' AND password_hash='synthetic-changed' AND password_version=12")).isEqualTo("1");
@@ -115,7 +115,7 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 }
 
                 var latest = newFlyway(url);
-                assertThat(latest.migrate().migrationsExecuted).isEqualTo(staged ? 4 : 13);
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(staged ? 5 : 14);
                 assertThat(latest.info().pending()).isEmpty();
                 assertThat(upgradeSnapshot(sql, true)).isEqualTo(before);
                 assertThat(migrationSnapshot(sql, preservedVersion)).isEqualTo(preservedChecksums);

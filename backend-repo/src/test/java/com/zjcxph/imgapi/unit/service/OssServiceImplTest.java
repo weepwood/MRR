@@ -169,13 +169,21 @@ class OssServiceImplTest {
     }
 
     @Test
-    @DisplayName("优先用上传时保存的源文件 MD5 元数据校验同名对象")
+    @DisplayName("兼容模式也必须读取同名对象实际字节，不能仅信任 MD5 元数据")
     void verifiesExistingObjectWithSourceMd5Metadata() {
+        byte[] bytes={1,2,3};
+        String hash=org.apache.commons.codec.digest.DigestUtils.md5Hex(bytes);
         when(s3Client.headObject(any(HeadObjectRequest.class)))
-                .thenReturn(HeadObjectResponse.builder().metadata(Map.of("source-md5", "abc123")).build());
-
-        assertThat(ossService.verifyUploadIntegrity("medical-records/test.jpg", "abc123")).isTrue();
-        assertThat(ossService.verifyUploadIntegrity("medical-records/test.jpg", "different")).isFalse();
+                .thenReturn(HeadObjectResponse.builder().metadata(Map.of("source-md5",hash)).build());
+        when(s3Client.getObject(any(software.amazon.awssdk.services.s3.model.GetObjectRequest.class)))
+            .thenAnswer(call->new software.amazon.awssdk.core.ResponseInputStream<>(
+                software.amazon.awssdk.services.s3.model.GetObjectResponse.builder().build(),
+                new java.io.ByteArrayInputStream(bytes)));
+        assertThat(ossService.verifyUploadIntegrity("medical-records/test.jpg",hash)).isTrue();
+        bytes[0]=9;
+        assertThat(ossService.verifyUploadIntegrity("medical-records/test.jpg",hash)).isFalse();
+        assertThat(ossService.verifyUploadIntegrity("medical-records/test.jpg","different")).isFalse();
+        verify(s3Client,org.mockito.Mockito.times(2)).getObject(any(software.amazon.awssdk.services.s3.model.GetObjectRequest.class));
     }
 
     @Test
@@ -207,6 +215,20 @@ class OssServiceImplTest {
         assertThatThrownBy(()->ossService.uploadFile(file.toString(),"medical-records/test.jpg",md5))
             .isInstanceOf(IllegalStateException.class);
         verify(s3Client,org.mockito.Mockito.times(1)).putObject(any(PutObjectRequest.class),any(RequestBody.class));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints={400,409,501})
+    void unsupportedOrConcurrentConditionalWriteNeverDowngrades(int status)throws Exception{
+        Path file=tempDir.resolve("conditional.jpg");Files.write(file,new byte[]{1,2,3});
+        when(ossProperties.isConditionalCreate()).thenReturn(true);
+        when(s3Client.putObject(any(PutObjectRequest.class),any(RequestBody.class))).thenThrow(
+            S3Exception.builder().statusCode(status).build());
+        assertThatThrownBy(()->ossService.uploadFile(file.toString(),"medical-records/test.jpg","0123456789abcdef0123456789abcdef"))
+            .isInstanceOf(status==409?RuntimeException.class:OssServiceImpl.ConditionalWriteRejectedException.class);
+        var request=ArgumentCaptor.forClass(PutObjectRequest.class);
+        verify(s3Client,org.mockito.Mockito.times(1)).putObject(request.capture(),any(RequestBody.class));
+        assertThat(request.getValue().ifNoneMatch()).isEqualTo("*");
     }
 
     @Test

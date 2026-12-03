@@ -265,6 +265,44 @@ public class OssController {
         return Result.<MigrationJob>success("已提交安全取消请求").data(job);
     }
 
+    @PostMapping("/migration/jobs/{id}/pause")
+    @RequirePermissions({"record:manage"})
+    public Result<MigrationJob> pauseMigrationJob(@PathVariable Long id) {
+        try {var job=migrationService.pauseMigrationJob(id);com.zjcxph.imgapi.utils.MigrationLogPrivacy.sanitizeJob(job);return Result.success(job);}
+        catch(IllegalStateException e){return Result.fail(e.getMessage());}
+    }
+
+    @PostMapping("/migration/jobs/{id}/resume")
+    @RequirePermissions({"record:manage"})
+    public Result<MigrationJob> resumeMigrationJob(@PathVariable Long id) {
+        try {var job=migrationService.resumeMigrationJob(id);com.zjcxph.imgapi.utils.MigrationLogPrivacy.sanitizeJob(job);return Result.success(job);}
+        catch(IllegalStateException e){return Result.fail(e.getMessage());}
+    }
+
+    @GetMapping("/migration/archives")
+    @RequirePermissions({"record:read"})
+    public Result<PageResult<com.zjcxph.imgapi.entity.MigrationArchiveRecord>> archiveHistory(
+        @RequestParam(required=false) String status,@RequestParam(required=false) String code,
+        @RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="20") int size) {
+        PaginationUtils.validatePageParams(page,size);
+        return Result.success(migrationService.listArchiveHistory(status,code,page,size));
+    }
+
+    @GetMapping("/migration/archives/summary")
+    @RequirePermissions({"record:read"})
+    public Result<Map<String,Object>> archiveHistorySummary(){return Result.success(migrationService.archiveHistorySummary());}
+
+    @GetMapping("/migration/archives/next")
+    @RequirePermissions({"record:read"})
+    public Result<List<Map<String,Object>>> nextArchiveCandidates(){return Result.success(migrationService.nextArchiveCandidates());}
+
+    @GetMapping("/migration/archives/{id}/unmigrated")
+    @RequirePermissions({"record:read"})
+    public Result<Map<String,Object>> archiveUnmigrated(@PathVariable long id,
+        @RequestParam(defaultValue="0") int afterId,@RequestParam(defaultValue="20") int limit){
+        return Result.success(migrationService.archiveUnmigratedImages(id,afterId,limit));
+    }
+
     @Operation(summary = "重置失败记录为待迁移")
     @PostMapping("/migration/retry")
     @RequirePermissions({"record:manage"})

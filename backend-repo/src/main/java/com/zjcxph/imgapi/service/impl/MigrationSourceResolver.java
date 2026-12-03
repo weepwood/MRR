@@ -379,7 +379,10 @@ public class MigrationSourceResolver {
         }
     }
 
-    public record ResolvedSource(Path path, String description, boolean temporary) implements AutoCloseable {
+    public record ResolvedSource(Path path, String description, boolean temporary, String sourceMd5, Long sourceSize) implements AutoCloseable {
+        public ResolvedSource(Path path, String description, boolean temporary) {
+            this(path, description, temporary, null, null);
+        }
         @Override
         public void close() {
             if (temporary) {

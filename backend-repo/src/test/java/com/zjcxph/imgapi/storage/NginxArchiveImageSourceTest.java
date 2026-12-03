@@ -126,6 +126,49 @@ class NginxArchiveImageSourceTest {
         assertThat(captor.getValue().headers().firstValue("Authorization")).isPresent();
     }
 
+    @Test
+    @SuppressWarnings({"unchecked","rawtypes"})
+    void rejectsUnrequestedPartialResponse() throws Exception {
+        PathDO image=image();
+        when(imageUrlService.buildImageUrl(image)).thenReturn(IMAGE_URL);
+        HttpResponse<java.io.InputStream> response=mock(HttpResponse.class);
+        when(response.statusCode()).thenReturn(206);
+        var input=mock(java.io.InputStream.class);
+        when(response.body()).thenReturn(input);
+        doReturn(response).when(client).send(any(HttpRequest.class),any(HttpResponse.BodyHandler.class));
+        var source=new NginxArchiveImageSource(imageUrlService,imageProperties(),new ArchiveImageSourceProperties(),client);
+        org.assertj.core.api.Assertions.assertThatThrownBy(()->source.open(image))
+            .isInstanceOf(SourceHttpStatusException.class);
+        verify(input).close();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"empty","short","long","oversize","html"})
+    void migrationRejectsInvalidSourceBeforeUpload(String scenario)throws Exception{
+        var nginx=mock(NginxArchiveImageSource.class);
+        var resolver=new com.zjcxph.imgapi.service.impl.NginxOnlyMigrationSourceResolver(mock(com.zjcxph.imgapi.storage.ImageStorage.class),imageProperties(),nginx);
+        var scan=new com.zjcxph.imgapi.entity.Scan();
+        scan.setId(1234567);scan.setFilename("synthetic.jpg");
+        byte[] valid={(byte)255,(byte)216,(byte)255,(byte)217};
+        byte[] payload=switch(scenario){
+            case "empty"->new byte[0];
+            case "html"->"<html>login</html>".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            default->valid;
+        };
+        long declared=switch(scenario){case "short"->5;case "long"->3;case "oversize"->-1;default->payload.length;};
+        if(scenario.equals("oversize"))org.springframework.test.util.ReflectionTestUtils.setField(resolver,"maxSourceBytes",3L);
+        when(nginx.open(any(PathDO.class))).thenReturn(ImageReadStream.withLength(new ByteArrayInputStream(payload),declared));
+        String code=switch(scenario){case "empty"->"SOURCE_EMPTY";case "short","long"->"SOURCE_LENGTH_MISMATCH";case "oversize"->"SOURCE_SIZE_LIMIT";default->"SOURCE_FORMAT_MISMATCH";};
+        org.assertj.core.api.Assertions.assertThatThrownBy(()->resolver.resolve(scan))
+            .isInstanceOfSatisfying(com.zjcxph.imgapi.service.impl.MigrationSourceResolver.SourceResolutionException.class,e->{
+                assertThat(e.getCause().getMessage()).isEqualTo(code);
+                assertThat(e.isPermanent()).isEqualTo(scenario.equals("oversize")||scenario.equals("html"));
+            });
+        try(var files=java.nio.file.Files.list(java.nio.file.Path.of(System.getProperty("java.io.tmpdir"),"mrr-oss-migration"))){
+            assertThat(files.noneMatch(path->path.getFileName().toString().startsWith("scan-1234567-"))).isTrue();
+        }
+    }
+
     private ImageProperties imageProperties() {
         ImageProperties properties = new ImageProperties();
         properties.setUrl("http://127.0.0.1:8005/ba-img");

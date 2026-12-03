@@ -292,15 +292,61 @@ export default defineFakeRoute([
     method: 'post',
     response: ({ body }) => {
       const mode = String(body?.mode ?? '')
-      if (!['pilot', 'batch', 'full'].includes(mode)) {
+      if (!['pilot', 'batch', 'full', 'auto'].includes(mode)) {
         return demoError(400, '无效的演示迁移模式')
       }
       const job = demoMigrationJobs.create({
-        mode: mode as 'pilot' | 'batch' | 'full',
+        mode: mode as 'pilot' | 'batch' | 'full' | 'auto',
         folder: String(body?.folder ?? ''),
-        limit: boundedInt(body?.limit, 500, 10000),
+        migrationUnit: body?.migrationUnit === 'archive' ? 'archive' : 'scan',
+        minSjh: body?.minSjh == null ? undefined : String(body.minSjh),
+        maxSjh: body?.maxSjh == null ? undefined : String(body.maxSjh),
+        limit: mode === 'auto' ? undefined : body?.migrationUnit === 'archive' ? boundedInt(body?.limit, 100, 1000) : boundedInt(body?.limit, 500, 10000),
       })
       return job ? ok(job, '演示迁移任务已创建') : demoError(409, '当前范围没有可领取的演示记录')
+    },
+  },
+  {
+    url: '/api/v1/oss/migration/jobs/:id/pause',
+    method: 'post',
+    response: ({ params }) => {
+      const job = demoMigrationJobs.pause(Number(params.id))
+      return job ? ok(job) : demoError(409, '当前任务不可暂停')
+    },
+  },
+  {
+    url: '/api/v1/oss/migration/jobs/:id/resume',
+    method: 'post',
+    response: ({ params }) => {
+      const job = demoMigrationJobs.resume(Number(params.id))
+      return job ? ok(job) : demoError(409, '当前任务不可继续')
+    },
+  },
+  {
+    url: '/api/v1/oss/migration/archives',
+    method: 'get',
+    response: ({ query }) => {
+      demoMigrationJobs.advance()
+      return ok(demoPage(demoMigrationJobs.history(String(query?.status ?? ''),String(query?.code ?? '')),query?.page,query?.size))
+    },
+  },
+  {
+    url: '/api/v1/oss/migration/archives/summary',
+    method: 'get',
+    response: () => { demoMigrationJobs.advance(); return ok(demoMigrationJobs.summary()) },
+  },
+  {
+    url: '/api/v1/oss/migration/archives/next',
+    method: 'get',
+    response: () => { demoMigrationJobs.advance(); return ok(demoMigrationJobs.candidates()) },
+  },
+  {
+    url: '/api/v1/oss/migration/archives/:id/unmigrated',
+    method: 'get',
+    response: ({ params, query }) => {
+      demoMigrationJobs.advance()
+      const issues = demoMigrationJobs.issues(Number(params.id),Number(query?.afterId ?? 0),boundedInt(query?.limit,20,100))
+      return issues ? ok(issues) : demoError(404,'病案迁移记录不存在')
     },
   },
   {

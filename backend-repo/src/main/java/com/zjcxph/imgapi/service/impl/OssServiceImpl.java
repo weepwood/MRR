@@ -213,13 +213,26 @@ public class OssServiceImpl implements OssService {
             // Never downgrade a failed conditional PUT into an unconditional overwrite.
             if(ossProperties.isConditionalCreate()&&e.statusCode()==412){
                 if(verifyUploadIntegrity(ossKey,sourceMd5))return ossKey;
-                throw new IllegalStateException("OSS 已存在同名对象，但内容校验不一致");
+                throw new ObjectConflictException();
+            }
+            if(ossProperties.isConditionalCreate()&&(e.statusCode()==400||e.statusCode()==405||e.statusCode()==501)){
+                throw new ConditionalWriteRejectedException(e);
             }
             throw new RuntimeException("OSS upload failed",e);
         } catch (Exception exception) {
             logger.error("OSS upload failed: {}", exception.getClass().getSimpleName());
             throw new RuntimeException("OSS upload failed", exception);
         }
+    }
+
+    /** A configured conditional write was rejected. Do not silently retry without conditions. */
+    public static final class ConditionalWriteRejectedException extends IllegalStateException {
+        public ConditionalWriteRejectedException(Throwable cause){super("OSS 条件写入请求被拒绝",cause);}
+    }
+
+    /** Typed conflict survives the privacy decorator; never retry as ordinary network I/O. */
+    public static final class ObjectConflictException extends IllegalStateException {
+        public ObjectConflictException(){super("OSS 已存在同名对象，但内容校验不一致");}
     }
 
     @Override
@@ -383,8 +396,8 @@ public class OssServiceImpl implements OssService {
                 if (!matches) {
                     logger.error("OSS integrity metadata mismatch");
                 }
-                if(!matches||!ossProperties.isConditionalCreate())return matches;
-                // Conditional candidate does not trust metadata alone for existing bytes.
+                if(!matches)return false;
+                // Even compatibility mode must never trust a matching metadata value as proof of bytes.
             }
 
             try (InputStream inputStream = s3Client.getObject(GetObjectRequest.builder()

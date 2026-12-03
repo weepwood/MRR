@@ -490,4 +490,292 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
         assertThat(logs.getFirst().getMigrationStatus()).isEqualTo("failed");
         assertThat(total).isEqualTo(1L);
     }
+
+    @Test
+    void orderedArchivePlanNumericOrderSnapshotLimitAndDurableProgress() throws Exception {
+        // Synthetic records only; MybatisTest rolls back each fixture.
+        long high = archiveFixture("100000", "771001");
+        long mid = archiveFixture("09999", "771002");
+        long low = archiveFixture("1000", "771003");
+        long finished = archiveFixture("999999", "771004");
+        int first = archiveScan(high, "100000", "771001", "high-a.jpg", null);
+        int second = archiveScan(high, "100000", "771001", "high-b.jpg", null);
+        int third = archiveScan(mid, "09999", "771002", "mid-a.jpg", null);
+        int blocked = archiveScan(mid, "09999", "771002", "mid-failed.jpg", null);
+        jdbcTemplate.update("UPDATE app.mr_scan SET migration_status='failed' WHERE id=?", blocked);
+        archiveScan(low, "1000", "771003", "low.jpg", null);
+        archiveScan(finished, "999999", "771004", "done.jpg", "synthetic-existing");
+        int snapshot = scanMapper.findMigrationSnapshotMaxId();
+        int future = archiveScan(high, "100000", "771001", "future.jpg", null);
+        assertThat(scanMapper.findArchiveMigrationPlan(snapshot, "1000", "999999", 2))
+            .containsExactly(high + ":100000", mid + ":09999");
+        assertThat(scanMapper.findArchiveMigrationPlan(snapshot, "09999", "09999", 100))
+            .containsExactly(mid + ":09999");
+        assertThat(scanMapper.findPendingMigrationInArchive(high, "100000", 0, snapshot, 1))
+            .extracting(Scan::getId).containsExactly(first);
+        assertThat(scanMapper.findPendingMigrationInArchive(high, "100000", first, snapshot, 100))
+            .extracting(Scan::getId).containsExactly(second);
+        assertThat(scanMapper.findPendingMigrationInArchive(mid, "09999", 0, snapshot, 100))
+            .extracting(Scan::getId).containsExactly(third);
+
+        var oss=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.OssService.class);
+        var source=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.impl.MigrationSourceResolver.class);
+        org.mockito.Mockito.when(oss.generatePresignedUrl(org.mockito.ArgumentMatchers.anyString())).thenReturn("https://synthetic.example");
+        org.mockito.Mockito.when(source.canRead(org.mockito.ArgumentMatchers.any())).thenReturn(true);
+        var file=java.nio.file.Files.write(temporary.resolve("synthetic.jpg"),new byte[]{1,2,3});
+        var resolvedCtor=com.zjcxph.imgapi.service.impl.MigrationSourceResolver.ResolvedSource.class.getDeclaredConstructor(java.nio.file.Path.class,String.class,boolean.class);
+        resolvedCtor.setAccessible(true);
+        var order=new java.util.ArrayList<Integer>();
+        org.mockito.Mockito.when(source.resolve(org.mockito.ArgumentMatchers.any())).thenAnswer(call->{
+            Scan scan=call.getArgument(0); order.add(scan.getId());
+            return resolvedCtor.newInstance(file,"synthetic-source",false);
+        });
+        org.mockito.Mockito.when(source.describe(org.mockito.ArgumentMatchers.any())).thenReturn("synthetic-source");
+        org.mockito.Mockito.when(oss.calculateMd5(file.toString())).thenReturn("0123456789abcdef0123456789abcdef");
+        org.mockito.Mockito.when(oss.getFileSize(file.toString())).thenReturn(3L);
+        var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(oss,scanMapper,migrationLogs,migrationJobs,source,Runnable::run,
+            org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class));
+        var request=new com.zjcxph.imgapi.dto.req.MigrationJobRequest();
+        request.setMode("batch");request.setMigrationUnit("archive");request.setLimit(2);
+        request.setMinSjh("09999");request.setMaxSjh("100000");
+        // The new task takes its own snapshot, so the later image now participates.
+        var job=service.createMigrationJob(request);
+        var result=migrationJobs.findById(job.getId());
+        assertThat(result.getMigrationUnit()).isEqualTo("archive");
+        assertThat(result.getArchivePlan()).isEqualTo(high+":100000,"+mid+":09999");
+        assertThat(order).containsExactly(first,second,future,third);
+        assertThat(result.getStatus()).isEqualTo("completed_with_errors");
+        assertThat(result.getTotalCount()).isEqualTo(2L);
+        assertThat(result.getProcessedCount()).isEqualTo(2L);
+        assertThat(result.getFailedCount()).isEqualTo(1L);
+        assertThat(result.getProcessedImages()).isEqualTo(4L);
+        assertThat(result.getCurrentArchiveSjh()).isEqualTo("09999");
+        assertThat(result.getCurrentArchiveTotal()).isEqualTo(2L);
+        assertThat(result.getCurrentArchiveMigrated()).isEqualTo(1L);
+        assertThat(scanMapper.findArchiveMigrationPlan(result.getMaxScanId(),"1000","999999",100))
+            .containsExactly(low+":1000");
+    }
+
+    @Test
+    void archiveCancellationThenNewBatchResumesSameBookAcrossImagePages() throws Exception {
+        long high = archiveFixture("500001", "772001");
+        long low = archiveFixture("500000", "772002");
+        var highIds=new java.util.ArrayList<Integer>();
+        for(int i=0;i<102;i++) highIds.add(archiveScan(high,"500001","772001","page-"+i+".jpg",null));
+        int lower=archiveScan(low,"500000","772002","lower.jpg",null);
+        var oss=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.OssService.class);
+        var source=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.impl.MigrationSourceResolver.class);
+        org.mockito.Mockito.when(oss.generatePresignedUrl(org.mockito.ArgumentMatchers.anyString())).thenReturn("https://synthetic.example");
+        org.mockito.Mockito.when(source.canRead(org.mockito.ArgumentMatchers.any())).thenReturn(true);
+        var file=java.nio.file.Files.write(temporary.resolve("resume.jpg"),new byte[]{1,2,3});
+        var ctor=com.zjcxph.imgapi.service.impl.MigrationSourceResolver.ResolvedSource.class.getDeclaredConstructor(java.nio.file.Path.class,String.class,boolean.class);
+        ctor.setAccessible(true);
+        var order=new java.util.ArrayList<Integer>();
+        org.mockito.Mockito.when(source.resolve(org.mockito.ArgumentMatchers.any())).thenAnswer(call->{
+            Scan scan=call.getArgument(0);order.add(scan.getId());return ctor.newInstance(file,"synthetic-source",false);
+        });
+        org.mockito.Mockito.when(source.describe(org.mockito.ArgumentMatchers.any())).thenReturn("synthetic-source");
+        org.mockito.Mockito.when(oss.calculateMd5(file.toString())).thenReturn("0123456789abcdef0123456789abcdef");
+        org.mockito.Mockito.when(oss.getFileSize(file.toString())).thenReturn(3L);
+        org.mockito.Mockito.when(oss.uploadFile(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString())).thenAnswer(call->{
+            if(order.size()==1) assertThat(migrationJobs.requestCancel(migrationJobs.findLatestActive().getId())).isEqualTo(1);
+            return call.getArgument(1);
+        });
+        var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(oss,scanMapper,migrationLogs,migrationJobs,source,Runnable::run,
+            org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class));
+        var request=new com.zjcxph.imgapi.dto.req.MigrationJobRequest();
+        request.setMode("batch");request.setMigrationUnit("archive");request.setLimit(1);
+        request.setMinSjh("500000");request.setMaxSjh("500001");
+        var cancelled=migrationJobs.findById(service.createMigrationJob(request).getId());
+        assertThat(cancelled.getStatus()).isEqualTo("cancelled");
+        assertThat(cancelled.getProcessedCount()).isZero();
+        assertThat(cancelled.getCurrentArchiveMigrated()).isEqualTo(1L);
+        assertThat(order).containsExactly(highIds.getFirst());
+        var resumed=migrationJobs.findById(service.createMigrationJob(request).getId());
+        assertThat(resumed.getStatus()).isEqualTo("completed");
+        assertThat(resumed.getTotalCount()).isEqualTo(1L);
+        assertThat(resumed.getProcessedCount()).isEqualTo(1L);
+        assertThat(resumed.getProcessedImages()).isEqualTo(101L);
+        assertThat(resumed.getCurrentArchiveMigrated()).isEqualTo(102L);
+        assertThat(order).containsExactlyElementsOf(highIds);
+        assertThat(scanMapper.findById(lower).getOssUrl()).isNull();
+        assertThat(scanMapper.findArchiveMigrationPlan(resumed.getMaxScanId(),"500000","500001",100)).containsExactly(low+":500000");
+    }
+
+    @Test
+    void automaticSessionPausesResumesAcrossInternalBatchesAndPersistsHistory() throws Exception {
+        long high=archiveFixture("900000","773000");
+        int first=archiveScan(high,"900000","773000","first.jpg",null);
+        int second=archiveScan(high,"900000","773000","second.jpg",null);
+        int blocked=archiveScan(high,"900000","773000","failed.jpg",null);
+        jdbcTemplate.update("UPDATE app.mr_scan SET migration_status='failed' WHERE id=?",blocked);
+        var expected=new java.util.ArrayList<Integer>();
+        expected.add(first);expected.add(second);
+        for(int i=1;i<=102;i++){
+            String sjh=String.valueOf(900000-i),bah=String.valueOf(773000+i);
+            expected.add(archiveScan(archiveFixture(sjh,bah),sjh,bah,"page.jpg",null));
+        }
+        var oss=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.OssService.class);
+        var source=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.impl.MigrationSourceResolver.class);
+        org.mockito.Mockito.when(oss.generatePresignedUrl(org.mockito.ArgumentMatchers.anyString())).thenReturn("https://synthetic.example");
+        org.mockito.Mockito.when(source.canRead(org.mockito.ArgumentMatchers.any())).thenReturn(true);
+        var file=java.nio.file.Files.write(temporary.resolve("auto.jpg"),new byte[]{1,2,3});
+        var ctor=com.zjcxph.imgapi.service.impl.MigrationSourceResolver.ResolvedSource.class.getDeclaredConstructor(java.nio.file.Path.class,String.class,boolean.class);
+        ctor.setAccessible(true);
+        var order=new java.util.ArrayList<Integer>();
+        org.mockito.Mockito.when(source.resolve(org.mockito.ArgumentMatchers.any())).thenAnswer(call->{
+            Scan scan=call.getArgument(0);order.add(scan.getId());return ctor.newInstance(file,"synthetic-source",false);
+        });
+        org.mockito.Mockito.when(source.describe(org.mockito.ArgumentMatchers.any())).thenReturn("synthetic-source");
+        org.mockito.Mockito.when(oss.calculateMd5(file.toString())).thenReturn("0123456789abcdef0123456789abcdef");
+        org.mockito.Mockito.when(oss.getFileSize(file.toString())).thenReturn(3L);
+        org.mockito.Mockito.when(oss.uploadFile(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString())).thenAnswer(call->{
+            if(order.size()==1) assertThat(migrationJobs.requestPause(migrationJobs.findLatestActive().getId())).isEqualTo(1);
+            return call.getArgument(1);
+        });
+        var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(oss,scanMapper,migrationLogs,migrationJobs,source,Runnable::run,
+            org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class));
+        var request=new com.zjcxph.imgapi.dto.req.MigrationJobRequest();
+        request.setMode("auto");request.setMigrationUnit("archive");
+        var paused=migrationJobs.findById(service.createMigrationJob(request).getId());
+        assertThat(paused.getStatus()).isEqualTo("paused");
+        assertThat(paused.getProcessedImages()).isEqualTo(1L);
+        assertThat(paused.getProcessedCount()).isZero();
+        var open=migrationJobs.latestBook(paused.getId());
+        assertThat(open.getStatus()).isEqualTo("paused");
+        assertThat(open.getMigratedCount()).isEqualTo(1L);
+        assertThat(open.getCompletedAt()).isNull();
+        assertThat(service.createMigrationJob(request).getReused()).isTrue();
+        assertThat(service.nextArchiveCandidates()).hasSize(5);
+        assertThat(service.nextArchiveCandidates().getFirst()).containsEntry("sjh","899999");
+        int future=archiveScan(high,"900000","773000","future.jpg",null);
+        var resumed=service.resumeMigrationJob(paused.getId());
+        assertThat(resumed.getStatus()).isEqualTo("completed_with_errors");
+        assertThat(resumed.getProcessedCount()).isEqualTo(103L);
+        assertThat(resumed.getFailedCount()).isEqualTo(1L);
+        assertThat(resumed.getProcessedImages()).isEqualTo(104L);
+        assertThat(order).containsExactlyElementsOf(expected);
+        assertThat(scanMapper.findById(future).getOssUrl()).isNull();
+        var history=service.listArchiveHistory(null,"900000",1,20);
+        assertThat(history.getTotal()).isEqualTo(1);
+        var partial=history.getList().getFirst();
+        assertThat(partial.getId()).isEqualTo(open.getId());
+        assertThat(partial.getStartedAt()).isEqualTo(open.getStartedAt());
+        assertThat(partial.getEndedAt()).isNotNull();
+        assertThat(partial.getCompletedAt()).isNull();
+        assertThat(partial.getStatus()).isEqualTo("partial");
+        assertThat(partial.getMigratedCount()).isEqualTo(2);
+        assertThat(partial.getMigratedBytes()).isEqualTo(6);
+        assertThat(service.listArchiveHistory("completed",null,1,20).getTotal()).isEqualTo(102);
+        assertThat(migrationJobs.latestBook(paused.getId()).getCompletedAt()).isNotNull();
+        assertThat(service.archiveHistorySummary()).containsEntry("completed",102L).containsEntry("incomplete",1L);
+        assertThat((List<?>)service.archiveHistorySummary().get("daily")).hasSize(7);
+        var issues=service.archiveUnmigratedImages(partial.getId(),0,20);
+        assertThat((List<?>)issues.get("list")).hasSize(1);
+        assertThat(issues.get("nextAfterId")).isEqualTo(blocked);
+        assertThat(issues.get("hasMore")).isEqualTo(false);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints={403,503,501})
+    void automaticGlobalFaultPausesAndStopPreservesHistory(int httpStatus) throws Exception {
+        long high=archiveFixture("910000","774000");
+        for(int i=0;i<8;i++) archiveScan(high,"910000","774000","fault-"+i+".jpg",null);
+        int lower=archiveScan(archiveFixture("909999","774001"),"909999","774001","lower.jpg",null);
+        var oss=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.OssService.class);
+        var source=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.impl.MigrationSourceResolver.class);
+        org.mockito.Mockito.when(oss.generatePresignedUrl(org.mockito.ArgumentMatchers.anyString())).thenReturn("https://synthetic.example");
+        org.mockito.Mockito.when(source.canRead(org.mockito.ArgumentMatchers.any())).thenReturn(true);
+        var file=java.nio.file.Files.write(temporary.resolve("fault.jpg"),new byte[]{1,2,3});
+        org.mockito.Mockito.when(source.resolve(org.mockito.ArgumentMatchers.any())).thenReturn(
+            new com.zjcxph.imgapi.service.impl.MigrationSourceResolver.ResolvedSource(file,"synthetic-source",false));
+        org.mockito.Mockito.when(source.describe(org.mockito.ArgumentMatchers.any())).thenReturn("synthetic-source");
+        org.mockito.Mockito.when(oss.calculateMd5(file.toString())).thenReturn("0123456789abcdef0123456789abcdef");
+        org.mockito.Mockito.when(oss.getFileSize(file.toString())).thenReturn(3L);
+        var providerFailure=software.amazon.awssdk.services.s3.model.S3Exception.builder().statusCode(httpStatus).build();
+        Throwable cause=httpStatus==501?new com.zjcxph.imgapi.service.impl.OssServiceImpl.ConditionalWriteRejectedException(providerFailure):providerFailure;
+        org.mockito.Mockito.when(oss.uploadFile(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString()))
+            .thenThrow(new RuntimeException("opaque upload failure",cause));
+        var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(oss,scanMapper,migrationLogs,migrationJobs,source,Runnable::run,
+            org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class));
+        var request=new com.zjcxph.imgapi.dto.req.MigrationJobRequest();request.setMode("auto");request.setMigrationUnit("archive");
+        var paused=migrationJobs.findById(service.createMigrationJob(request).getId());
+        assertThat(paused.getStatus()).isEqualTo("paused");
+        assertThat(paused.getPauseReason()).isEqualTo(httpStatus==403?"PERMISSION":httpStatus==501?"CONDITIONAL_WRITE_REJECTED":"REPEATED_IO");
+        assertThat(paused.getProcessedImages()).isEqualTo(httpStatus==503?5L:1L);
+        assertThat(scanMapper.findById(lower).getOssUrl()).isNull();
+        var book=migrationJobs.latestBook(paused.getId());
+        assertThat(book.getStatus()).isEqualTo("paused");assertThat(book.getCompletedAt()).isNull();
+        var stopped=service.cancelMigrationJob(paused.getId());
+        assertThat(stopped.getStatus()).isEqualTo("cancelled");
+        assertThat(migrationJobs.latestBook(paused.getId()).getStatus()).isEqualTo("cancelled");
+        assertThat(migrationJobs.latestBook(paused.getId()).getEndedAt()).isNotNull();
+    }
+
+    @Test
+    void automaticDelayedRetryCompletesOriginalSessionWithoutDoubleCounting() throws Exception {
+        long high=archiveFixture("920000","775000");
+        long low=archiveFixture("919999","775001");
+        int transientId=archiveScan(high,"920000","775000","retry.jpg",null);
+        int already=archiveScan(high,"920000","775000","confirmed.jpg","synthetic-existing");
+        int lower=archiveScan(low,"919999","775001","lower.jpg",null);
+        var oss=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.OssService.class);
+        var source=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.impl.MigrationSourceResolver.class);
+        org.mockito.Mockito.when(oss.generatePresignedUrl(org.mockito.ArgumentMatchers.anyString())).thenReturn("https://synthetic.example");
+        org.mockito.Mockito.when(source.canRead(org.mockito.ArgumentMatchers.any())).thenReturn(true);
+        var file=java.nio.file.Files.write(temporary.resolve("retry.jpg"),new byte[]{1,2,3});
+        var order=new java.util.ArrayList<Integer>();
+        var starts=new java.util.ArrayList<Long>();
+        org.mockito.Mockito.when(source.resolve(org.mockito.ArgumentMatchers.any())).thenAnswer(call->{
+            Scan scan=call.getArgument(0);order.add(scan.getId());starts.add(System.nanoTime());
+            if(scan.getId()==lower){
+                // Simulate a short remaining cooldown, not a production retry delay.
+                jdbcTemplate.update("UPDATE app.mr_scan SET migration_next_retry_at=statement_timestamp()+interval '750 milliseconds' WHERE id=?",transientId);
+            }
+            return new com.zjcxph.imgapi.service.impl.MigrationSourceResolver.ResolvedSource(file,"synthetic-source",false);
+        });
+        org.mockito.Mockito.when(source.describe(org.mockito.ArgumentMatchers.any())).thenReturn("synthetic-source");
+        org.mockito.Mockito.when(oss.calculateMd5(file.toString())).thenReturn("0123456789abcdef0123456789abcdef");
+        org.mockito.Mockito.when(oss.getFileSize(file.toString())).thenReturn(3L);
+        org.mockito.Mockito.when(oss.uploadFile(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString())).thenAnswer(call->{
+            if(order.size()==1)throw new java.net.SocketTimeoutException("synthetic timeout");
+            return call.getArgument(1);
+        });
+        var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(oss,scanMapper,migrationLogs,migrationJobs,source,Runnable::run,
+            org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"automaticMaxImagesPerSecond",5);
+        var request=new com.zjcxph.imgapi.dto.req.MigrationJobRequest();request.setMode("auto");request.setMigrationUnit("archive");
+        var result=migrationJobs.findById(service.createMigrationJob(request).getId());
+        assertThat(result.getStatus()).isEqualTo("completed");
+        assertThat(result.getRetryRound()).isEqualTo(1);
+        assertThat(result.getNextRetryAt()).isNull();
+        assertThat(result.getProcessedCount()).isEqualTo(2L);
+        assertThat(result.getFailedCount()).isZero();
+        assertThat(result.getProcessedImages()).isEqualTo(3L);
+        assertThat(result.getFailedImages()).isEqualTo(1L);
+        assertThat(result.getProcessedBytes()).isEqualTo(6L);
+        assertThat(result.getActiveProcessingMs()).isPositive();
+        assertThat(result.getMaxImagesPerSecond()).isEqualTo(5);
+        assertThat(order).containsExactly(transientId,lower,transientId).doesNotContain(already);
+        assertThat(starts.get(1)-starts.get(0)).isGreaterThanOrEqualTo(170_000_000L);
+        assertThat(starts.get(2)-starts.get(1)).isGreaterThanOrEqualTo(700_000_000L);
+        var history=service.listArchiveHistory(null,"920000",1,20).getList();
+        assertThat(history).hasSize(2);
+        assertThat(history.get(0).getRetryRound()).isEqualTo(1);
+        assertThat(history.get(0).getStatus()).isEqualTo("completed");
+        assertThat(history.get(1).getStatus()).isEqualTo("partial");
+        assertThat(history.get(1).getCompletedAt()).isNull();
+        assertThat(history.get(0).getCompletedAt()).isNotNull();
+    }
+
+    private long archiveFixture(String sjh, String bah) {
+        return jdbcTemplate.queryForObject("INSERT INTO app.mr_archive(sjh,bah) VALUES (?,?) RETURNING id",Long.class,sjh,bah);
+    }
+
+    private int archiveScan(long archiveId,String sjh,String bah,String filename,String ossUrl) {
+        return jdbcTemplate.queryForObject("""
+            INSERT INTO app.mr_scan(archive_id,sjh,bah,brxh,filename,folder,uploadflag,source_type,source_ref,oss_url)
+            VALUES (?,?,?,?,?,'synthetic',1,'LOCAL',?,?) RETURNING id
+            """,Integer.class,archiveId,sjh,bah,bah,filename,filename,ossUrl);
+    }
 }

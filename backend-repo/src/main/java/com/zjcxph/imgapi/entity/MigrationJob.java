@@ -11,6 +11,23 @@ public class MigrationJob {
     private String status;
     private String mode;
     private String scopeValue;
+    private String migrationUnit;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String archivePlan;
+    private String minSjh;
+    private String maxSjh;
+    private String currentArchiveSjh;
+    private Long currentArchiveTotal;
+    private Long currentArchiveMigrated;
+    private Boolean pauseRequested;
+    private String pauseReason;
+    private Integer retryRound;
+    private Date nextRetryAt;
+    private Long activeProcessingMs;
+    private Long processedBytes;
+    private Integer maxImagesPerSecond;
+    private Long processedImages;
+    private Long failedImages;
     private Long requestedCount;
     private Integer maxScanId;
     private Boolean cancelRequested;

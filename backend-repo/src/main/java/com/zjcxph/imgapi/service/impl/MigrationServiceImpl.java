@@ -10,6 +10,7 @@ import com.zjcxph.imgapi.dto.resp.OssUploadResult;
 import com.zjcxph.imgapi.dto.resp.PageResult;
 import com.zjcxph.imgapi.entity.ImageMigrationLog;
 import com.zjcxph.imgapi.entity.MigrationJob;
+import com.zjcxph.imgapi.entity.MigrationArchiveRecord;
 import com.zjcxph.imgapi.entity.Scan;
 import com.zjcxph.imgapi.mapper.ImageMigrationLogMapper;
 import com.zjcxph.imgapi.mapper.MigrationJobMapper;
@@ -72,8 +73,12 @@ public class MigrationServiceImpl implements MigrationService {
     private final Executor migrationTaskExecutor;
     private final CacheManager cacheManager;
 
+    private final Object[] objectWriteLocks=java.util.stream.IntStream.range(0,256).mapToObj(i->new Object()).toArray();
     private final Object statisticsCacheLock = new Object();
     private final Object folderCacheLock = new Object();
+    private final Object archiveSummaryLock = new Object();
+    private volatile Map<String,Object> archiveSummaryCache;
+    private volatile long archiveSummaryAt;
     private final AtomicLong summaryGeneration = new AtomicLong();
     private volatile SummarySnapshot<MigrationStatisticsDTO> cachedStatistics;
     private volatile SummarySnapshot<List<Map<String, Object>>> cachedPendingFolders;
@@ -102,6 +107,11 @@ public class MigrationServiceImpl implements MigrationService {
 
     @org.springframework.beans.factory.annotation.Value("${app.migration.recover-on-startup:false}")
     private boolean recoverOnStartup;
+
+    @org.springframework.beans.factory.annotation.Value("${app.migration.auto.max-images-per-second:0}")
+    private int automaticMaxImagesPerSecond;
+    private static final int AUTO_MAX_RETRY_ROUNDS=3;
+    private static final long AUTO_MAX_RETRY_WAIT_MILLIS=180_000L;
     @org.springframework.beans.factory.annotation.Autowired
     private MigrationMaintenanceRecovery maintenanceRecovery;
 
@@ -185,21 +195,23 @@ public class MigrationServiceImpl implements MigrationService {
         try (MigrationSourceResolver.ResolvedSource source = sourceResolver.resolve(scan)) {
             sourceDescription = source.description();
             String sourcePath = source.path().toString();
-            String md5 = ossService.calculateMd5(sourcePath);
-            long fileSize = ossService.getFileSize(sourcePath);
+            String md5 = source.sourceMd5()!=null?source.sourceMd5():ossService.calculateMd5(sourcePath);
+            long fileSize = source.sourceSize()!=null?source.sourceSize():ossService.getFileSize(sourcePath);
 
-            if (ossService.doesObjectExist(ossKey)) {
-                if (!ossService.verifyUploadIntegrity(ossKey, md5)) {
-                    return failPermanently(
-                            scan,claimId,
-                            sourceDescription,
-                            "OBJECT_CONFLICT",
-                            "OSS 已存在同名对象，但内容校验不一致"
-                    );
+            synchronized(objectWriteLocks[Math.floorMod(ossKey.hashCode(),objectWriteLocks.length)]){
+                if (ossService.doesObjectExist(ossKey)) {
+                    if (!ossService.verifyUploadIntegrity(ossKey, md5)) {
+                        return failPermanently(
+                                scan,claimId,
+                                sourceDescription,
+                                "OBJECT_CONFLICT",
+                                "OSS 已存在同名对象，但内容校验不一致"
+                        );
+                    }
+                    logger.info("OSS object already exists and matches source: scanId={}", scanId);
+                } else {
+                    ossService.uploadFile(sourcePath, ossKey, md5);
                 }
-                logger.info("OSS object already exists and matches source: scanId={}", scanId);
-            } else {
-                ossService.uploadFile(sourcePath, ossKey, md5);
             }
 
             int updated;
@@ -249,8 +261,10 @@ public class MigrationServiceImpl implements MigrationService {
                 return failPermanently(
                         scan,claimId,
                         sourceDescription,
-                        "SOURCE_FILE_UNAVAILABLE",
-                        "源影像不存在或不可访问"
+                        exception.getCause() instanceof NginxOnlyMigrationSourceResolver.SourceValidationException validation
+                            ?validation.code():"SOURCE_FILE_UNAVAILABLE",
+                        exception.getCause() instanceof NginxOnlyMigrationSourceResolver.SourceValidationException validation
+                            ? "迁移诊断："+validation.code():"源影像不存在或不可访问"
                 );
             }
             return failTemporarilyOrPermanently(
@@ -492,6 +506,19 @@ public class MigrationServiceImpl implements MigrationService {
 
         String mode = normalizeMode(request == null ? null : request.getMode());
         String folder = normalizeFolder(request == null ? null : request.getFolder());
+        String unit = request == null ? null : trimToNull(request.getMigrationUnit());
+        if ("auto".equals(mode)) {
+            if (request == null || !"archive".equals(unit) || folder != null || request.getLimit()!=null
+                    || trimToNull(request.getMinSjh())!=null || trimToNull(request.getMaxSjh())!=null)
+                throw new IllegalArgumentException("自动迁移不接受手工批次、目录或范围限制");
+            return createAutomaticJob();
+        }
+        if ("archive".equals(unit)) {
+            return createArchiveMigrationJob(request, mode, folder);
+        }
+        if (unit != null && !"scan".equals(unit)) throw new IllegalArgumentException("不支持的迁移单位");
+        if (request != null && (trimToNull(request.getMinSjh()) != null || trimToNull(request.getMaxSjh()) != null))
+            throw new IllegalArgumentException("上架号范围仅支持逐本迁移");
         long requestedCount = resolveRequestedCount(
                 mode,
                 request == null ? null : request.getLimit(),
@@ -548,6 +575,171 @@ public class MigrationServiceImpl implements MigrationService {
         return job;
     }
 
+    private MigrationJob createArchiveMigrationJob(MigrationJobRequest request, String mode, String folder) {
+        if (!"batch".equals(mode) || folder != null)
+            throw new IllegalArgumentException("逐本迁移仅支持限定批次，不按图片目录拆分病案");
+        int limit = (int) normalizeLimit(request.getLimit(), 100, 1000);
+        String min = normalizeArchiveBound(request.getMinSjh());
+        String max = normalizeArchiveBound(request.getMaxSjh());
+        if (min != null && max != null && new java.math.BigInteger(min).compareTo(new java.math.BigInteger(max)) > 0)
+            throw new IllegalArgumentException("最小上架号不能大于最大上架号");
+        if (!canCreatePresignedUrl()) throw new IllegalStateException("OSS 尚未完成配置");
+        Integer snapshot = scanMapper.findMigrationSnapshotMaxId();
+        if (snapshot == null) return null;
+        List<String> plan = scanMapper.findArchiveMigrationPlan(snapshot, min, max, limit);
+        if (plan.isEmpty()) return null;
+        String[] first = plan.getFirst().split(":", 2);
+        long firstId = Long.parseLong(first[0]);
+        String sjh = first[1];
+        List<Scan> sample = scanMapper.findPendingMigrationInArchive(firstId, sjh, 0, snapshot, 20);
+        if (sample.isEmpty() || !(sourceResolver.isLocalBasePathReadable() || sample.stream().anyMatch(sourceResolver::canRead)))
+            throw new IllegalStateException("首本病案抽样未找到可读图片，请先检查 Nginx 来源");
+        MigrationJob job = new MigrationJob();
+        job.setStatus("pending"); job.setMode("batch"); job.setMigrationUnit("archive");
+        job.setArchivePlan(String.join(",", plan));
+        job.setMinSjh(min); job.setMaxSjh(max);
+        job.setRequestedCount((long) limit); job.setTotalCount((long) plan.size());
+        job.setMaxScanId(snapshot); job.setCancelRequested(false);
+        job.setProcessedCount(0L); job.setFailedCount(0L); job.setRate(BigDecimal.ZERO);
+        job.setProcessedImages(0L); job.setFailedImages(0L);
+        job.setCreatedBy(AuthContext.getCurrentUser() != null ? AuthContext.getCurrentUser().getUsername() : "system");
+        try {
+            migrationJobMapper.insert(job);
+        } catch (DataIntegrityViolationException conflict) {
+            MigrationJob existing = migrationJobMapper.findLatestActive();
+            if (existing != null) { existing.setReused(true); return existing; }
+            throw conflict;
+        }
+        executeMigrationJobAsync(job.getId());
+        return job;
+    }
+
+    private MigrationJob createAutomaticJob() {
+        if (migrationJobMapper.hasUnsettledImageClaims()) throw new IllegalStateException("存在未确认的图片领取，请先完成离线恢复");
+        if (!canCreatePresignedUrl()) throw new IllegalStateException("OSS 尚未完成配置");
+        Integer snapshot = scanMapper.findMigrationSnapshotMaxId();
+        if (snapshot == null) return null;
+        var samplePlan = scanMapper.findArchiveMigrationPlan(snapshot,null,null,3);
+        if (samplePlan.isEmpty()) return null;
+        boolean readable = sourceResolver.isLocalBasePathReadable();
+        if (!readable) {
+            for(String entry:samplePlan) {
+                String[] key=entry.split(":",2);
+                if(scanMapper.findPendingMigrationInArchive(Long.parseLong(key[0]),key[1],0,snapshot,5)
+                    .stream().anyMatch(sourceResolver::canRead)) { readable=true; break; }
+            }
+        }
+        if (!readable) throw new IllegalStateException("上架号靠前的病案抽样不可读，请先检查 Nginx 图片源");
+        MigrationJob job=new MigrationJob();
+        job.setStatus("pending");job.setMode("auto");job.setMigrationUnit("archive");
+        job.setMaxScanId(snapshot);job.setCancelRequested(false);job.setPauseRequested(false);
+        // No full-table count: total is unknown until the automatic session is exhausted.
+        job.setTotalCount(0L);job.setProcessedCount(0L);job.setFailedCount(0L);
+        job.setProcessedImages(0L);job.setFailedImages(0L);
+        job.setMaxImagesPerSecond(Math.max(0,Math.min(100,automaticMaxImagesPerSecond)));job.setRate(BigDecimal.ZERO);
+        job.setCreatedBy(AuthContext.getCurrentUser()!=null?AuthContext.getCurrentUser().getUsername():"system");
+        try { migrationJobMapper.insert(job); }
+        catch(DataIntegrityViolationException conflict) {
+            var active=migrationJobMapper.findLatestActive();
+            if(active!=null){active.setReused(true);return active;}
+            throw conflict;
+        }
+        executeMigrationJobAsync(job.getId());
+        return job;
+    }
+
+    @Override
+    public MigrationJob pauseMigrationJob(Long id) {
+        if(migrationJobMapper.requestPause(id)!=1) throw new IllegalStateException("仅运行中的自动任务可以暂停");
+        return migrationJobMapper.findById(id);
+    }
+
+    @Override
+    public MigrationJob resumeMigrationJob(Long id) {
+        if(!canCreatePresignedUrl()) throw new IllegalStateException("请先检查 OSS 配置");
+        if(migrationJobMapper.hasUnsettledImageClaims())
+            throw new IllegalStateException("存在未确认的图片领取，请先确认执行器已停止并完成离线恢复");
+        if(migrationJobMapper.resumeAuto(id)!=1) throw new IllegalStateException("仅已安全暂停的自动任务可以继续");
+        try { migrationTaskExecutor.execute(() -> runMigrationJob(id)); }
+        catch(RejectedExecutionException ex) {
+            migrationJobMapper.restorePaused(id);
+            throw new IllegalStateException("执行器暂不可用，任务仍保留暂停状态",ex);
+        }
+        return migrationJobMapper.findById(id);
+    }
+
+    @Override
+    public PageResult<MigrationArchiveRecord> listArchiveHistory(String status,String code,int page,int size) {
+        String state=trimToNull(status), query=trimToNull(code);
+        if(state!=null&&!Set.of("running","paused","completed","partial","failed","cancelled","interrupted").contains(state))
+            throw new IllegalArgumentException("无效的病案迁移状态");
+        if(query!=null&&query.length()>64)throw new IllegalArgumentException("编号过长");
+        int offset=PaginationUtils.calculateOffset(page,size);
+        return PageResult.of(migrationJobMapper.listBooks(state,query,size,offset),migrationJobMapper.countBooks(state,query),page,size);
+    }
+
+    @Override
+    public Map<String,Object> archiveHistorySummary() {
+        synchronized(archiveSummaryLock){
+            long now=System.currentTimeMillis();
+            if(archiveSummaryCache!=null&&now-archiveSummaryAt>=0&&now-archiveSummaryAt<15_000)
+                return archiveSummaryCache;
+            Map<String,Object> result=new java.util.HashMap<>(migrationJobMapper.bookSummary());
+            result.put("daily",migrationJobMapper.completedBookTrend());
+            archiveSummaryCache=Map.copyOf(result);archiveSummaryAt=now;
+            return archiveSummaryCache;
+        }
+    }
+
+    @Override
+    public List<Map<String,Object>> nextArchiveCandidates() {
+        var job=migrationJobMapper.findLatestActive();
+        Integer snapshot=job!=null?job.getMaxScanId():scanMapper.findMigrationSnapshotMaxId();
+        if(snapshot==null||(job!=null&&!"auto".equals(job.getMode())))return List.of();
+        List<String> plan;
+        if(job==null)plan=scanMapper.findArchiveMigrationPlan(snapshot,null,null,5);
+        else{
+            if(job.getNextRetryAt()!=null&&job.getNextRetryAt().after(new Date()))return List.of();
+            int round=job.getRetryRound()==null?0:job.getRetryRound();
+            var last=migrationJobMapper.latestBookInRound(job.getId(),round);
+            plan=scanMapper.findAutomaticArchivePlan(job.getId(),snapshot,round,last==null?null:last.getSjh(),last==null?0:last.getArchiveId(),5);
+        }
+        List<Map<String,Object>> rows=new ArrayList<>();
+        for(String entry:plan){
+            String[] key=entry.split(":",2);long archiveId=Long.parseLong(key[0]);
+            var counts=scanMapper.countArchiveMigrationImages(archiveId,snapshot);
+            rows.add(Map.of("sjh",key[1],"totalCount",number(counts,"total"),"migratedCount",number(counts,"migrated")));
+        }
+        return rows;
+    }
+
+    @Override
+    public Map<String,Object> archiveUnmigratedImages(long recordId,int afterId,int limit){
+        var book=migrationJobMapper.findBook(recordId);
+        if(book==null)throw new IllegalArgumentException("病案迁移记录不存在");
+        var job=migrationJobMapper.findById(book.getJobId());
+        if(job==null||job.getMaxScanId()==null)throw new IllegalStateException("迁移快照不可用");
+        int size=Math.max(1,Math.min(limit,100));
+        var scans=scanMapper.findUnmigratedBookImages(book.getArchiveId(),job.getMaxScanId(),Math.max(0,afterId),size+1);
+        boolean more=scans.size()>size;
+        List<Map<String,Object>> rows=new ArrayList<>();
+        for(Scan scan:scans.subList(0,Math.min(size,scans.size()))){
+            var safe=com.zjcxph.imgapi.utils.MigrationLogPrivacy.migrationRecord(scan);
+            Map<String,Object> row=new java.util.HashMap<>();
+            row.put("scanId",safe.getId());row.put("status",safe.getMigrationStatus());
+            row.put("errorCode",safe.getMigrationErrorCode());row.put("attempts",safe.getMigrationAttempts());
+            row.put("nextRetryAt",safe.getMigrationNextRetryAt());rows.add(row);
+        }
+        return Map.of("list",rows,"hasMore",more,"nextAfterId",rows.isEmpty()?Math.max(0,afterId):rows.getLast().get("scanId"));
+    }
+
+    private String normalizeArchiveBound(String value) {
+        String normalized = trimToNull(value);
+        if (normalized != null && !normalized.matches("[0-9]{1,64}"))
+            throw new IllegalArgumentException("上架号范围必须为 1 至 64 位数字");
+        return normalized;
+    }
+
     @Override
     public MigrationJob getMigrationJob(Long id) {
         return migrationJobMapper.findById(id);
@@ -567,7 +759,8 @@ public class MigrationServiceImpl implements MigrationService {
         if (job == null) {
             return null;
         }
-        migrationJobMapper.requestCancel(id);
+        if ("auto".equals(job.getMode())) migrationJobMapper.requestAutoStop(id);
+        else migrationJobMapper.requestCancel(id);
         return migrationJobMapper.findById(id);
     }
 
@@ -656,6 +849,14 @@ public class MigrationServiceImpl implements MigrationService {
             }
 
             claimed = true;
+            if ("auto".equals(job.getMode())) {
+                runAutomaticJob(job);
+                return;
+            }
+            if ("archive".equals(job.getMigrationUnit())) {
+                runClaimedArchiveJob(job);
+                return;
+            }
             int afterId = 0;
             boolean cancelled = false;
             boolean exhausted = false;
@@ -759,6 +960,245 @@ public class MigrationServiceImpl implements MigrationService {
             settleClaimedJob(jobId, cancelled ? "cancelled" : "failed", plannedTotal, processed, failed,
                     cancelled ? "管理员已请求安全取消，任务异常退出后已停止" : safeErrorMessage(exception));
         }
+    }
+
+    private static long zero(Long value){return value==null?0:value;}
+
+    /** Single active worker; seek through the archive index in bounded chunks. The
+     * history record is the durable cursor, and one book is open at any time. */
+    private void runAutomaticJob(MigrationJob job) {
+        long id=job.getId(), processed=zero(job.getProcessedCount()), failed=zero(job.getFailedCount());
+        long jobImages=zero(job.getProcessedImages()),jobFailures=zero(job.getFailedImages());
+        long activeMillis=zero(job.getActiveProcessingMs()),jobBytes=zero(job.getProcessedBytes());
+        int round=job.getRetryRound()==null?0:job.getRetryRound();
+        int maxRate=job.getMaxImagesPerSecond()==null?0:job.getMaxImagesPerSecond();
+        long lastStart=0;
+        int consecutiveFaults=0;
+        try {
+            MigrationArchiveRecord last=migrationJobMapper.latestBookInRound(id,round);
+            java.util.ArrayDeque<String> candidates=new java.util.ArrayDeque<>();
+            while(true) {
+                MigrationJob observed=migrationJobMapper.findById(id);
+                if(!isExecutingJob(observed))return;
+                if(Boolean.TRUE.equals(observed.getCancelRequested())||Boolean.TRUE.equals(observed.getPauseRequested())){
+                    migrationJobMapper.pauseAuto(id,"USER");return;
+                }
+                MigrationArchiveRecord book;
+                if(last!=null&&"paused".equals(last.getStatus())){
+                    if(migrationJobMapper.resumeBook(last.getId())!=1)continue;
+                    book=last;book.setStatus("running");
+                } else {
+                    if(last!=null&&"running".equals(last.getStatus()))
+                        throw new IllegalStateException("未确认的病案执行状态，需要离线恢复");
+                    if(candidates.isEmpty()) candidates.addAll(scanMapper.findAutomaticArchivePlan(id,job.getMaxScanId(),round,
+                        last==null?null:last.getSjh(),last==null?0:last.getArchiveId(),JOB_BATCH_SIZE));
+                    if(candidates.isEmpty()){
+                        // A pause arriving while scanning must win over normal completion.
+                        observed=migrationJobMapper.findById(id);
+                        if(!isExecutingJob(observed))return;
+                        if(Boolean.TRUE.equals(observed.getPauseRequested())||Boolean.TRUE.equals(observed.getCancelRequested())){
+                            migrationJobMapper.pauseAuto(id,"USER");return;
+                        }
+                        Date retry=scanMapper.findNextAutomaticRetry(job.getMaxScanId());
+                        long wait=retry==null?0:Math.max(0,retry.getTime()-System.currentTimeMillis());
+                        if(retry!=null&&round<AUTO_MAX_RETRY_ROUNDS&&wait<=AUTO_MAX_RETRY_WAIT_MILLIS){
+                            if(migrationJobMapper.waitForRetry(id,retry)!=1)continue;
+                            // The one dedicated worker may wait, but checks control flags every <= 500ms.
+                            long until=System.nanoTime()+wait*1_000_000L;
+                            while(System.nanoTime()<until){
+                                observed=migrationJobMapper.findById(id);
+                                if(!isExecutingJob(observed))return;
+                                if(Boolean.TRUE.equals(observed.getCancelRequested())||Boolean.TRUE.equals(observed.getPauseRequested()))break;
+                                Thread.sleep(Math.min(500L,Math.max(1L,(until-System.nanoTime())/1_000_000L)));
+                            }
+                            if(migrationJobMapper.advanceRetryRound(id,round)!=1)continue;
+                            round++;last=null;candidates.clear();
+                            continue;
+                        }
+                        if(retry!=null&&migrationJobMapper.waitForRetry(id,retry)!=1)continue;
+                        settleClaimedJob(id,failed>0||retry!=null?"completed_with_errors":"completed",processed,processed,failed,
+                            retry==null?null:"仍有延迟重试记录，已达到本轮安全等待或重试上限");
+                        return;
+                    }
+                    String[] entry=candidates.removeFirst().split(":",2);
+                    long archiveId=Long.parseLong(entry[0]);String sjh=entry[1];
+                    var counts=scanMapper.countArchiveMigrationImages(archiveId,job.getMaxScanId());
+                    if(migrationJobMapper.beginBook(id,archiveId,sjh,number(counts,"total"),number(counts,"migrated"))!=1)continue;
+                    book=migrationJobMapper.latestBookInRound(id,round);
+                    if(book==null||!Objects.equals(book.getArchiveId(),archiveId)||!"running".equals(book.getStatus()))
+                        throw new IllegalStateException("病案领取结果未确认");
+                }
+                String previous=round>0?migrationJobMapper.previousBookStatus(id,book.getArchiveId(),round):null;
+                long images=book.getProcessedImages(),failures=book.getFailedImages(),bytes=book.getMigratedBytes();
+                int cursor=0;String pauseReason=null;boolean stopped=false;
+                long total=book.getTotalCount(),migrated=book.getMigratedCount();
+                if(migrationJobMapper.updateAutoBook(id,book.getId(),total,migrated,images,failures,bytes,
+                    "running",jobImages,jobFailures,processed,failed,activeMillis,jobBytes)!=1)return;
+                while(Objects.equals(book.getSjh(),scanMapper.findMigrationArchiveSjh(book.getArchiveId()))) {
+                    observed=migrationJobMapper.findById(id);
+                    if(!isExecutingJob(observed))return;
+                    if(Boolean.TRUE.equals(observed.getCancelRequested())||Boolean.TRUE.equals(observed.getPauseRequested())){
+                        stopped=true;break;
+                    }
+                    var batch=scanMapper.findPendingMigrationInArchive(book.getArchiveId(),book.getSjh(),cursor,
+                        job.getMaxScanId(),JOB_BATCH_SIZE);
+                    if(batch.isEmpty())break;
+                    int dirty=0;
+                    long lastUpdate=System.nanoTime();
+                    for(Scan scan:batch) {
+                        observed=migrationJobMapper.findById(id);
+                        if(!isExecutingJob(observed))return;
+                        if(Boolean.TRUE.equals(observed.getCancelRequested())||Boolean.TRUE.equals(observed.getPauseRequested())){
+                            stopped=true;break;
+                        }
+                        long workStarted=System.nanoTime();
+                        if(maxRate>0&&lastStart!=0){
+                            long permitted=lastStart+1_000_000_000L/maxRate;
+                            while(System.nanoTime()<permitted){
+                                Thread.sleep(Math.min(100L,Math.max(1L,(permitted-System.nanoTime())/1_000_000L)));
+                                observed=migrationJobMapper.findById(id);
+                                if(!isExecutingJob(observed))return;
+                                if(Boolean.TRUE.equals(observed.getCancelRequested())||Boolean.TRUE.equals(observed.getPauseRequested())){
+                                    stopped=true;break;
+                                }
+                            }
+                            if(stopped)break;
+                        }
+                        lastStart=System.nanoTime();
+                        cursor=scan.getId();
+                        // Unexpected database/claim failures abort the worker, not the next 30M images.
+                        var result=uploadLoadedScanForJob(scan);
+                        activeMillis+=Math.max(1,(System.nanoTime()-workStarted)/1_000_000L);
+                        images++;jobImages++;dirty++;
+                        boolean success="success".equals(result.getStatus());
+                        boolean already="skipped".equals(result.getStatus())&&trimToNull(result.getOssUrl())!=null;
+                        if(success||already){
+                            consecutiveFaults=0;
+                            migrated=Math.min(total,migrated+1);
+                            if(success){long count=zero(result.getFileSize());bytes+=count;jobBytes+=count;}
+                        }else{
+                            failures++;jobFailures++;
+                            Scan latest=scanMapper.findById(scan.getId());
+                            String code=latest==null?null:latest.getMigrationErrorCode();
+                            if(latest==null||"migrating".equals(latest.getMigrationStatus())||code==null)pauseReason="UNCERTAIN_WRITE";
+                            else if("SOURCE_OR_OSS_PERMISSION".equals(code))pauseReason="PERMISSION";
+                            else if("LOCAL_DISK_SPACE".equals(code))pauseReason="DISK_SPACE";
+                            else if("OSS_CONDITIONAL_WRITE_REJECTED".equals(code))pauseReason="CONDITIONAL_WRITE_REJECTED";
+                            else if(code.startsWith("SOURCE_OR_OSS_")||Set.of("SOURCE_EMPTY","SOURCE_LENGTH_MISMATCH","SOURCE_FORMAT_MISMATCH").contains(code)){
+                                if(++consecutiveFaults>=5)pauseReason="REPEATED_IO";
+                            }
+                            else consecutiveFaults=0;
+                        }
+                        if(dirty>=10||pauseReason!=null||System.nanoTime()-lastUpdate>=2_000_000_000L){
+                            // Interim progress is based on confirmed per-image writes; reconcile exact counts at page/book boundaries.
+                            if(migrationJobMapper.updateAutoBook(id,book.getId(),total,migrated,images,failures,bytes,
+                                "running",jobImages,jobFailures,processed,failed,activeMillis,jobBytes)!=1)return;
+                            dirty=0;lastUpdate=System.nanoTime();
+                        }
+                        if(pauseReason!=null){stopped=true;break;}
+                    }
+                    var counts=scanMapper.countArchiveMigrationImages(book.getArchiveId(),job.getMaxScanId());
+                    total=number(counts,"total");migrated=number(counts,"migrated");
+                    if(migrationJobMapper.updateAutoBook(id,book.getId(),total,migrated,images,failures,bytes,
+                        "running",jobImages,jobFailures,processed,failed,activeMillis,jobBytes)!=1)return;
+                    if(stopped)break;
+                }
+                observed=migrationJobMapper.findById(id);
+                if(!isExecutingJob(observed))return;
+                if(stopped||Boolean.TRUE.equals(observed.getCancelRequested())||Boolean.TRUE.equals(observed.getPauseRequested())){
+                    migrationJobMapper.pauseAuto(id,pauseReason==null?"USER":pauseReason);return;
+                }
+                var counts=scanMapper.countArchiveMigrationImages(book.getArchiveId(),job.getMaxScanId());
+                total=number(counts,"total");migrated=number(counts,"migrated");
+                boolean complete=total>0&&migrated==total&&Objects.equals(book.getSjh(),scanMapper.findMigrationArchiveSjh(book.getArchiveId()));
+                // Retry attempts add a new immutable history row, not a duplicate distinct-book count.
+                if(previous==null){processed++;if(!complete)failed++;}
+                else if("completed".equals(previous)&&!complete)failed++;
+                else if(!"completed".equals(previous)&&complete)failed=Math.max(0,failed-1);
+                String state=complete?"completed":migrated>0?"partial":"failed";
+                if(migrationJobMapper.updateAutoBook(id,book.getId(),total,migrated,images,failures,bytes,state,
+                    jobImages,jobFailures,processed,failed,activeMillis,jobBytes)!=1)return;
+                last=migrationJobMapper.latestBookInRound(id,round);
+            }
+        }catch(Exception error){
+            if(error instanceof InterruptedException)Thread.currentThread().interrupt();
+            logger.error("Automatic migration stopped: jobId={},type={}",id,error.getClass().getSimpleName());
+            // Do not release an uncertain image claim; use the existing offline recovery fence.
+            try{migrationJobMapper.failAutomaticJob(id);}catch(RuntimeException ignored){logger.warn("Automatic task outcome requires offline reconciliation");}
+        }finally{archiveSummaryCache=null;invalidateSummaryCaches();}
+    }
+
+    /** Each planned archive is visited once; only individual image writes are committed.
+     * The complete count is based on actual durable image references, not attempts. */
+    private void runClaimedArchiveJob(MigrationJob job) {
+        long id = job.getId(), total = job.getTotalCount(), processed = 0, failed = 0;
+        long processedImages = 0, failedImages = 0;
+        String currentSjh = null;
+        long imageTotal = 0, imageMigrated = 0;
+        try {
+            boolean cancelled = false;
+            String[] plan = job.getArchivePlan().split(",");
+            if (plan.length != total || plan.length > 1000) throw new IllegalStateException("逐本迁移计划无效");
+            for (String entry : plan) {
+                MigrationJob observed = migrationJobMapper.findById(id);
+                if (!isExecutingJob(observed)) return;
+                if (Boolean.TRUE.equals(observed.getCancelRequested())) { cancelled = true; break; }
+                String[] planned = entry.split(":", 2);
+                long archiveId = Long.parseLong(planned[0]);
+                currentSjh = planned[1];
+                Map<String,Object> counts = scanMapper.countArchiveMigrationImages(archiveId, job.getMaxScanId());
+                imageTotal = number(counts, "total"); imageMigrated = number(counts, "migrated");
+                if (migrationJobMapper.updateArchiveProgress(id, processed, failed, calculateRate(processed,total),
+                        currentSjh, imageTotal, imageMigrated, processedImages, failedImages) != 1) return;
+                int cursor = 0;
+                if (currentSjh.trim().matches("[0-9]{4,64}") && Objects.equals(currentSjh, scanMapper.findMigrationArchiveSjh(archiveId))) {
+                    while (true) {
+                        observed = migrationJobMapper.findById(id);
+                        if (!isExecutingJob(observed)) return;
+                        if (Boolean.TRUE.equals(observed.getCancelRequested())) { cancelled = true; break; }
+                        List<Scan> batch = scanMapper.findPendingMigrationInArchive(archiveId, currentSjh, cursor,
+                                job.getMaxScanId(), JOB_BATCH_SIZE);
+                        if (batch.isEmpty()) break;
+                        for (Scan scan : batch) {
+                            observed = migrationJobMapper.findById(id);
+                            if (!isExecutingJob(observed)) return;
+                            if (Boolean.TRUE.equals(observed.getCancelRequested())) { cancelled = true; break; }
+                            cursor = scan.getId();
+                            try {
+                                var result = uploadLoadedScanForJob(scan);
+                                if (!"success".equals(result.getStatus()) && !("skipped".equals(result.getStatus()) && result.getOssUrl() != null && !result.getOssUrl().isBlank())) failedImages++;
+                            } catch (Exception error) {
+                                failedImages++;
+                                logger.warn("Archive migration image failed: scanId={}, type={}", scan.getId(), error.getClass().getSimpleName());
+                            }
+                            processedImages++;
+                        }
+                        counts = scanMapper.countArchiveMigrationImages(archiveId, job.getMaxScanId());
+                        imageTotal = number(counts,"total"); imageMigrated = number(counts,"migrated");
+                        if (migrationJobMapper.updateArchiveProgress(id, processed, failed, calculateRate(processed,total),
+                                currentSjh, imageTotal, imageMigrated, processedImages, failedImages) != 1) return;
+                        if (cancelled) break;
+                    }
+                }
+                if (cancelled) break;
+                counts = scanMapper.countArchiveMigrationImages(archiveId, job.getMaxScanId());
+                imageTotal = number(counts,"total"); imageMigrated = number(counts,"migrated");
+                // Empty/deleted archives and partial books are not reported as completed.
+                processed++;
+                if (imageTotal == 0 || imageMigrated != imageTotal
+                        || !Objects.equals(currentSjh, scanMapper.findMigrationArchiveSjh(archiveId))) failed++;
+                if (migrationJobMapper.updateArchiveProgress(id, processed, failed, calculateRate(processed,total),
+                        currentSjh, imageTotal, imageMigrated, processedImages, failedImages) != 1) return;
+            }
+            cancelled |= Boolean.TRUE.equals(migrationJobMapper.isCancelRequested(id));
+            settleClaimedJob(id, cancelled ? "cancelled" : failed > 0 ? "completed_with_errors" : "completed",
+                    total, processed, failed, cancelled ? "已安全取消；下次从仍可领取的病案继续" :
+                            failed > 0 ? "部分病案尚有未迁移图片，请核对等待重试、永久失败或编号异常" : null);
+        } catch (Exception error) {
+            logger.error("Archive migration job failed: jobId={}, type={}", id, error.getClass().getSimpleName());
+            // The archive counter only includes books already settled. Do not replay uncertain uploads.
+            settleClaimedJob(id, "failed", total, processed, failed, safeErrorMessage(error));
+        } finally { invalidateSummaryCaches(); }
     }
 
     /** A completion request is not a completion fact. Read back the durable terminal row;
@@ -867,6 +1307,26 @@ public class MigrationServiceImpl implements MigrationService {
     }
 
     private String classifyUploadError(Exception error) {
+        int depth=0;
+        for(Throwable cause=error;cause!=null&&depth++<16;cause=cause.getCause()){
+            if(cause instanceof NginxOnlyMigrationSourceResolver.SourceValidationException validation)return validation.code();
+            if(cause instanceof OssServiceImpl.ObjectConflictException)return "OBJECT_CONFLICT";
+            if(cause instanceof OssServiceImpl.ConditionalWriteRejectedException)return "OSS_CONDITIONAL_WRITE_REJECTED";
+            if(cause instanceof software.amazon.awssdk.services.s3.model.S3Exception s3){
+                int status=s3.statusCode();
+                if(status==401||status==403)return "SOURCE_OR_OSS_PERMISSION";
+                if(status==429||status>=500)return "SOURCE_OR_OSS_IO_FAILED";
+            }
+            if(cause instanceof com.zjcxph.imgapi.storage.SourceHttpStatusException http){
+                if(http.statusCode()==401||http.statusCode()==403)return "SOURCE_OR_OSS_PERMISSION";
+                if(http.statusCode()==429||http.statusCode()>=500)return "SOURCE_OR_OSS_IO_FAILED";
+            }
+            if(cause instanceof java.net.SocketTimeoutException)return "SOURCE_OR_OSS_TIMEOUT";
+            if(cause instanceof java.net.ConnectException)return "SOURCE_OR_OSS_CONNECTION";
+            if(cause instanceof java.nio.file.FileSystemException fs&&fs.getReason()!=null
+                &&fs.getReason().toLowerCase(Locale.ROOT).contains("no space"))return "LOCAL_DISK_SPACE";
+            if(cause.getCause()==cause)break;
+        }
         String message = safeErrorMessage(error).toLowerCase(Locale.ROOT);
         if (message.contains("同名对象") || message.contains("校验不一致")) {
             return "OBJECT_CONFLICT";

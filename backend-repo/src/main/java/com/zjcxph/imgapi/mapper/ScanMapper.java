@@ -25,7 +25,7 @@ public interface ScanMapper {
     String MIGRATION_ELIGIBLE_EXPRESSION = "(" + VALID_SJH_EXPRESSION + " AND " +
             "((migration_status IS NULL OR migration_status IN ('not_migrated', 'waiting_sjh')) " +
             "OR (migration_status = 'retry_wait' AND (migration_next_retry_at IS NULL " +
-            "OR NOT migration_next_retry_at > NOW()))))";
+            "OR NOT migration_next_retry_at > statement_timestamp()))))";
 
     @Select("SELECT * FROM mr_scan WHERE uploadflag != 0 AND (" +
             "BAH = #{normalizedCode} " +
@@ -243,6 +243,77 @@ public interface ScanMapper {
             "<if test='folder != null and folder != \"\"'>AND folder = #{folder}</if>" +
             "</script>")
     long countEligibleMigrations(@Param("maxScanId") int maxScanId, @Param("folder") String folder);
+
+    // Order the much smaller archive master, not the 30M-row image table.
+    // Numeric comparison is restricted to validated master codes and never changes stored codes.
+    // Keep the correlated scalar LIMIT 1: a decorrelated EXISTS can hash/scan the entire pending image set before LIMIT 100.
+    String ARCHIVE_NUMBER = "(CASE WHEN BTRIM(a.sjh) ~ '^[0-9]+$' THEN BTRIM(a.sjh)::numeric END)";
+    @Select("SELECT MAX(id) FROM app.mr_scan")
+    @org.apache.ibatis.annotations.Options(useCache=false, flushCache=org.apache.ibatis.annotations.Options.FlushCachePolicy.TRUE)
+    Integer findMigrationSnapshotMaxId();
+
+    @Select("SELECT a.id::text || ':' || a.sjh FROM app.mr_archive a WHERE LENGTH(BTRIM(a.sjh)) >= 4 " +
+        "AND " + ARCHIVE_NUMBER + " IS NOT NULL " +
+        "AND (CAST(#{minSjh,jdbcType=VARCHAR} AS numeric) IS NULL OR " + ARCHIVE_NUMBER + " >= CAST(#{minSjh,jdbcType=VARCHAR} AS numeric)) " +
+        "AND (CAST(#{maxSjh,jdbcType=VARCHAR} AS numeric) IS NULL OR " + ARCHIVE_NUMBER + " <= CAST(#{maxSjh,jdbcType=VARCHAR} AS numeric)) " +
+        "AND (SELECT 1 FROM app.mr_scan s WHERE s.archive_id=a.id AND s.id<=#{maxScanId} " +
+        "AND s.uploadflag<>0 AND (s.oss_url IS NULL OR s.oss_url='') AND " + MIGRATION_ELIGIBLE_EXPRESSION +
+        " AND app.numeric_code_key(s.sjh)=app.numeric_code_key(a.sjh) LIMIT 1) IS NOT NULL " +
+        "ORDER BY " + ARCHIVE_NUMBER + " DESC, a.id DESC LIMIT #{limit}")
+    List<String> findArchiveMigrationPlan(@Param("maxScanId") int maxScanId,
+        @Param("minSjh") String minSjh, @Param("maxSjh") String maxSjh, @Param("limit") int limit);
+
+    // Keyset scan across the archive master; never revisit a settled book in this session.
+    @Select("SELECT a.id::text || ':' || a.sjh FROM app.mr_archive a WHERE LENGTH(BTRIM(a.sjh)) >= 4 " +
+        "AND " + ARCHIVE_NUMBER + " IS NOT NULL " +
+        "AND (CAST(#{afterSjh,jdbcType=VARCHAR} AS numeric) IS NULL OR (" + ARCHIVE_NUMBER + ",a.id) < (CAST(#{afterSjh,jdbcType=VARCHAR} AS numeric),#{afterArchiveId})) " +
+        "AND NOT EXISTS (SELECT 1 FROM app.migration_archive_record h WHERE h.job_id=#{jobId} AND h.archive_id=a.id AND h.retry_round=#{round}) " +
+        "AND (SELECT 1 FROM app.mr_scan s WHERE s.archive_id=a.id AND s.id<=#{maxScanId} " +
+        "AND s.uploadflag<>0 AND (s.oss_url IS NULL OR s.oss_url='') AND " + MIGRATION_ELIGIBLE_EXPRESSION +
+        " AND (#{round}=0 OR (s.migration_status='retry_wait' AND COALESCE(s.migration_attempts,0)<3)) AND app.numeric_code_key(s.sjh)=app.numeric_code_key(a.sjh) LIMIT 1) IS NOT NULL " +
+        "ORDER BY " + ARCHIVE_NUMBER + " DESC,a.id DESC LIMIT #{limit}")
+    @org.apache.ibatis.annotations.Options(useCache=false, flushCache=org.apache.ibatis.annotations.Options.FlushCachePolicy.TRUE)
+    List<String> findAutomaticArchivePlan(@Param("jobId") long jobId, @Param("maxScanId") int maxScanId, @Param("round") int round,
+        @Param("afterSjh") String afterSjh, @Param("afterArchiveId") long afterArchiveId, @Param("limit") int limit);
+
+    // Existing migration_status index bounds this scan to delayed-retry rows.
+    @Select("""
+        SELECT MIN(COALESCE(s.migration_next_retry_at,statement_timestamp()))
+        FROM app.mr_scan s JOIN app.mr_archive a ON a.id=s.archive_id
+        WHERE s.migration_status='retry_wait' AND COALESCE(s.migration_attempts,0)<3
+          AND s.id<=#{snapshot} AND s.uploadflag<>0 AND (s.oss_url IS NULL OR s.oss_url='')
+          AND LENGTH(BTRIM(s.sjh))>=4 AND BTRIM(s.sjh)~'^[0-9]+$'
+          AND LENGTH(BTRIM(a.sjh))>=4 AND BTRIM(a.sjh)~'^[0-9]+$'
+          AND app.numeric_code_key(s.sjh)=app.numeric_code_key(a.sjh)
+        """)
+    @org.apache.ibatis.annotations.Options(useCache=false, flushCache=org.apache.ibatis.annotations.Options.FlushCachePolicy.TRUE)
+    java.util.Date findNextAutomaticRetry(@Param("snapshot") int snapshot);
+
+    @Select("SELECT sjh FROM app.mr_archive WHERE id=#{archiveId}")
+    String findMigrationArchiveSjh(@Param("archiveId") long archiveId);
+
+    @Select("SELECT * FROM app.mr_scan s WHERE s.archive_id=#{archiveId} AND s.id>#{afterId} AND s.id<=#{maxScanId} " +
+        "AND s.uploadflag<>0 AND (s.oss_url IS NULL OR s.oss_url='') AND " + MIGRATION_ELIGIBLE_EXPRESSION +
+        " AND app.numeric_code_key(s.sjh)=app.numeric_code_key(#{sjh}) " +
+        "AND EXISTS (SELECT 1 FROM app.mr_archive a WHERE a.id=s.archive_id AND a.sjh=#{sjh}) " +
+        "ORDER BY s.id LIMIT #{limit}")
+    List<Scan> findPendingMigrationInArchive(@Param("archiveId") long archiveId,
+        @Param("sjh") String sjh, @Param("afterId") int afterId, @Param("maxScanId") int maxScanId, @Param("limit") int limit);
+
+    @Select("""
+        SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE NULLIF(BTRIM(oss_url),'') IS NOT NULL) AS migrated
+        FROM app.mr_scan WHERE archive_id=#{archiveId} AND id<=#{maxScanId} AND uploadflag<>0
+        """)
+    Map<String,Object> countArchiveMigrationImages(@Param("archiveId") long archiveId, @Param("maxScanId") int maxScanId);
+
+    @Select("""
+        SELECT id,migration_status,migration_error_code,migration_attempts,migration_next_retry_at,sjh
+        FROM app.mr_scan WHERE archive_id=#{archiveId} AND id>#{afterId} AND id<=#{maxScanId}
+          AND uploadflag<>0 AND (oss_url IS NULL OR oss_url='')
+        ORDER BY id LIMIT #{limit}
+        """)
+    List<Scan> findUnmigratedBookImages(@Param("archiveId") long archiveId,@Param("maxScanId") int maxScanId,
+        @Param("afterId") int afterId,@Param("limit") int limit);
 
     @Update("UPDATE mr_scan SET migration_status = 'migrating', migration_claim_id=#{claimId}, " +
             "migration_attempts = COALESCE(migration_attempts, 0) + 1, " +

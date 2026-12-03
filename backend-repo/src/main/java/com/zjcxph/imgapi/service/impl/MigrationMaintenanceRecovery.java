@@ -30,7 +30,9 @@ public final class MigrationMaintenanceRecovery {
             // Obtain both SQL write exclusions before any mutation. All external workers
             // must already be stopped by the operator; these locks cannot fence remote PUTs.
             jdbc.execute("LOCK TABLE app.migration_job, app.mr_scan IN SHARE ROW EXCLUSIVE MODE NOWAIT");
-            return new Recovered(jobs.interruptActiveJobs(),scans.recoverInterruptedMigrations());
+            int interrupted=jobs.interruptActiveJobs();
+            jobs.settleOrphanBooks();
+            return new Recovered(interrupted,scans.recoverInterruptedMigrations());
         });
     }
 }

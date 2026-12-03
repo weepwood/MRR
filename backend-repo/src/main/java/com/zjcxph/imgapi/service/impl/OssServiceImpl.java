@@ -71,7 +71,7 @@ public class OssServiceImpl implements OssService {
 
     @org.springframework.beans.factory.annotation.Autowired
     public OssServiceImpl(OssProperties ossProperties, com.zjcxph.imgapi.security.OssCredentialsProvider provider) {
-        this.ossProperties = ossProperties;
+        this.ossProperties = provider.effectiveProperties();
         this.credentials = provider.credentials();
     }
 

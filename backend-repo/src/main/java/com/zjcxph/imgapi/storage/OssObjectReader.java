@@ -50,7 +50,7 @@ public class OssObjectReader {
 
     @org.springframework.beans.factory.annotation.Autowired
     public OssObjectReader(OssProperties properties, com.zjcxph.imgapi.security.OssCredentialsProvider provider) {
-        this.properties = properties;
+        this.properties = provider.effectiveProperties();
         this.credentials = provider.credentials();
     }
 

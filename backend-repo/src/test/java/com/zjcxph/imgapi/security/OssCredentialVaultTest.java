@@ -91,4 +91,24 @@ class OssCredentialVaultTest {
         String newCiphertext = (String) sqlArgs.getAllValues().getFirst()[0];
         assertThat(withoutPrevious.decryptForStartup(new OssCredentialVault.StoredCredential(newCiphertext, 2)).id()).isEqualTo("new-id");
     }
+    @Test
+    void targetBindingRequiresAllowedEndpointAndNoExistingReferences() {
+        var target = OssStorageTarget.parse("oss.example.test", "mrr-demo", "cn-hangzhou");
+        var props = new com.zjcxph.imgapi.config.OssProperties();
+        assertThatThrownBy(() -> vault.save("id", "secret", "synthetic-password", target, props))
+                .isInstanceOf(RuntimeException.class);
+        verify(jdbc, never()).update(anyString(), any(Object[].class));
+        org.springframework.test.util.ReflectionTestUtils.setField(vault, "allowedEndpoints", "oss.example.test");
+        when(jdbc.queryForObject(anyString(), eq(Boolean.class))).thenReturn(true);
+        assertThatThrownBy(() -> vault.save("id", "secret", "synthetic-password", target, props))
+                .isInstanceOf(RuntimeException.class);
+        verify(jdbc, never()).update(anyString(), any(Object[].class));
+        when(jdbc.queryForObject(anyString(), eq(Boolean.class))).thenReturn(false);
+        when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
+        vault.save("id", "secret", "synthetic-password", target, props);
+        var args = org.mockito.ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc, times(2)).update(anyString(), args.capture());
+        assertThat(vault.decryptForStartup(new OssCredentialVault.StoredCredential(
+                (String) args.getAllValues().getFirst()[0], 1)).target()).isEqualTo(target);
+    }
 }

@@ -498,7 +498,8 @@ public class LogInterceptor implements AsyncHandlerInterceptor {
     }
 
     private String getRequestBody(HttpServletRequest request) {
-        if (request.getRequestURI().startsWith("/api/v1/system/oss-credentials")) {
+        if (request.getRequestURI().startsWith("/api/v1/system/oss-credentials")
+                || request.getRequestURI().startsWith("/api/v1/system/backend-restart")) {
             return "[CREDENTIAL BODY OMITTED]";
         }
         if (request.getRequestURI().startsWith("/api/v1/classification/")

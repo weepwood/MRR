@@ -22,7 +22,7 @@ const credentialDialog = ref<InstanceType<typeof OssCredentialDialog>>()
       </template>
       <template #actions>
         <el-button v-if="isAdminUser()" @click="credentialDialog?.open()">
-          配置 OSS 凭据
+          配置 OSS 存储
         </el-button>
       </template>
     </MrrPageHeader>

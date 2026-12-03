@@ -24,21 +24,28 @@ public final class OssCredentialCipher {
     }
 
     public String encrypt(String id, String secret) {
+        return encrypt(id, secret, null);
+    }
+
+    public String encrypt(String id, String secret, OssStorageTarget target) {
         byte[] idBytes = id.getBytes(StandardCharsets.UTF_8);
         byte[] secretBytes = secret.getBytes(StandardCharsets.UTF_8);
         if (idBytes.length == 0 || secretBytes.length == 0 || idBytes.length > MAX_VALUE_BYTES || secretBytes.length > MAX_VALUE_BYTES)
             throw new IllegalArgumentException("OSS 凭据格式无效");
-        byte[] plain = ByteBuffer.allocate(8 + idBytes.length + secretBytes.length)
-                .putInt(idBytes.length).put(idBytes).putInt(secretBytes.length).put(secretBytes).array();
+        byte[] targetBytes = target == null ? new byte[0] : (target.endpoint() + "\n" + target.bucket() + "\n" + target.region()).getBytes(StandardCharsets.UTF_8);
+        byte version = target == null ? VERSION : (byte) 2;
+        byte[] plain = ByteBuffer.allocate(8 + idBytes.length + secretBytes.length + targetBytes.length)
+                .putInt(idBytes.length).put(idBytes).putInt(secretBytes.length).put(secretBytes).put(targetBytes).array();
         byte[] nonce = new byte[NONCE_LENGTH];
         random.nextBytes(nonce);
         try {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, nonce));
             cipher.updateAAD(AAD);
+            if (version == 2) cipher.updateAAD(new byte[]{2});
             byte[] encrypted = cipher.doFinal(plain);
             return Base64.getEncoder().encodeToString(ByteBuffer.allocate(1 + NONCE_LENGTH + encrypted.length)
-                    .put(VERSION).put(nonce).put(encrypted).array());
+                    .put(version).put(nonce).put(encrypted).array());
         } catch (GeneralSecurityException exception) {
             throw new IllegalStateException("OSS 凭据加密失败");
         } finally {
@@ -52,11 +59,12 @@ public final class OssCredentialCipher {
         byte[] plain = null;
         try {
             byte[] frame = Base64.getDecoder().decode(value);
-            if (frame.length < 1 + NONCE_LENGTH + 16 + 8 || frame[0] != VERSION) throw new IllegalArgumentException();
+            if (frame.length < 1 + NONCE_LENGTH + 16 + 8 || (frame[0] != VERSION && frame[0] != 2)) throw new IllegalArgumentException();
             byte[] nonce = java.util.Arrays.copyOfRange(frame, 1, 1 + NONCE_LENGTH);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, nonce));
             cipher.updateAAD(AAD);
+            if (frame[0] == 2) cipher.updateAAD(new byte[]{2});
             plain = cipher.doFinal(frame, 1 + NONCE_LENGTH, frame.length - 1 - NONCE_LENGTH);
             ByteBuffer buffer = ByteBuffer.wrap(plain);
             int idLength = buffer.getInt();
@@ -64,10 +72,20 @@ public final class OssCredentialCipher {
             byte[] id = new byte[idLength];
             buffer.get(id);
             int secretLength = buffer.getInt();
-            if (secretLength <= 0 || secretLength > MAX_VALUE_BYTES || secretLength != buffer.remaining()) throw new IllegalArgumentException();
+            if (secretLength <= 0 || secretLength > MAX_VALUE_BYTES || secretLength > buffer.remaining() || (frame[0] == VERSION && secretLength != buffer.remaining())) throw new IllegalArgumentException();
             byte[] secret = new byte[secretLength];
             buffer.get(secret);
-            try { return new Credentials(new String(id, StandardCharsets.UTF_8), new String(secret, StandardCharsets.UTF_8)); }
+            try {
+                OssStorageTarget target = null;
+                if (frame[0] == 2) {
+                    byte[] rest = new byte[buffer.remaining()];
+                    buffer.get(rest);
+                    String[] fields = new String(rest, StandardCharsets.UTF_8).split("\n", -1);
+                    if (fields.length != 3) throw new IllegalArgumentException();
+                    target = OssStorageTarget.parse(fields[0], fields[1], fields[2]);
+                }
+                return new Credentials(new String(id, StandardCharsets.UTF_8), new String(secret, StandardCharsets.UTF_8), target);
+            }
             finally { java.util.Arrays.fill(id, (byte) 0); java.util.Arrays.fill(secret, (byte) 0); }
         } catch (GeneralSecurityException | IllegalArgumentException | java.nio.BufferUnderflowException exception) {
             throw new IllegalStateException("OSS 凭据无法解密，请检查主密钥和备份");
@@ -76,7 +94,8 @@ public final class OssCredentialCipher {
         }
     }
 
-    public record Credentials(String id, String secret) {
+    public record Credentials(String id, String secret, OssStorageTarget target) {
+        public Credentials(String id, String secret) { this(id, secret, null); }
         @Override public String toString() { return "Credentials[REDACTED]"; }
     }
 }

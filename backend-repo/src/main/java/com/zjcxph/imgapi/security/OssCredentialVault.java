@@ -20,6 +20,8 @@ public class OssCredentialVault {
     private final boolean enabled;
     private final OssCredentialCipher current;
     private final OssCredentialCipher previous;
+    @Value("${mrr.oss.allowed-endpoints:}")
+    private String allowedEndpoints = "";
 
     public OssCredentialVault(JdbcTemplate jdbc, MedicalAccess access, AuthUserMapper users,
                               LoginRateLimiter limiter,
@@ -61,6 +63,12 @@ public class OssCredentialVault {
 
     @Transactional(rollbackFor = Exception.class)
     public void save(String id, String secret, String password) {
+        save(id, secret, password, null, null);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void save(String id, String secret, String password, OssStorageTarget requested,
+                     com.zjcxph.imgapi.config.OssProperties effective) {
         if (!enabled) throw new BusinessException(503, "服务器尚未启用 OSS 凭据管理");
         validate(id); validate(secret);
         if (password == null || password.isBlank() || password.length() > 512)
@@ -74,7 +82,29 @@ public class OssCredentialVault {
             limiter.recordAccountFailure(attemptKey);
             throw new BusinessException(403, "管理员密码验证失败");
         }
-        String encrypted = current.encrypt(id, secret);
+        // Serialize target binding and credential rotations, including old API clients.
+        jdbc.execute("LOCK TABLE app.mrr_oss_credential IN SHARE ROW EXCLUSIVE MODE");
+        StoredCredential stored = loadForStartup();
+        OssStorageTarget persisted = stored == null ? null : decryptForStartup(stored).target();
+        OssStorageTarget target = persisted;
+        if (requested != null) {
+            OssStorageTarget active = effective == null ? null : OssStorageTarget.from(effective);
+            if ((persisted != null && !persisted.equals(requested))
+                    || (effective != null && OssStorageTarget.anyConfigured(effective) && !requested.equals(active)))
+                throw new BusinessException(409, "存储目标已绑定，切换目标需单独迁移");
+            if (persisted == null && active == null) {
+                boolean allowed = java.util.Arrays.stream(allowedEndpoints.split(","))
+                        .map(String::trim).filter(value -> !value.isEmpty())
+                        .anyMatch(value -> value.equalsIgnoreCase(requested.endpoint())
+                                || ("https://" + value).equalsIgnoreCase(requested.endpoint()));
+                if (!allowed) throw new BusinessException(400, "连接地址未加入服务器允许列表");
+                Boolean existing = jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM app.mr_scan WHERE "
+                        + "(oss_url IS NOT NULL AND oss_url <> '') OR UPPER(source_type) = 'OSS')", Boolean.class);
+                if (!Boolean.FALSE.equals(existing)) throw new BusinessException(409, "已有 OSS 影像引用，不能重新绑定存储目标");
+            }
+            target = requested;
+        }
+        String encrypted = current.encrypt(id, secret, target);
         int updated = jdbc.update("INSERT INTO app.mrr_oss_credential(id,ciphertext,generation,updated_by) VALUES (1,?,1,?) " +
                 "ON CONFLICT(id) DO UPDATE SET ciphertext=EXCLUDED.ciphertext,generation=app.mrr_oss_credential.generation+1,updated_by=EXCLUDED.updated_by,updated_at=CURRENT_TIMESTAMP", encrypted, actor.getId());
         if (updated != 1) throw new IllegalStateException("OSS 凭据保存失败");

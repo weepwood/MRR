@@ -5,6 +5,7 @@ import com.zjcxph.imgapi.common.Result;
 import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.security.OssCredentialVault;
 import com.zjcxph.imgapi.security.OssCredentialsProvider;
+import com.zjcxph.imgapi.security.OssStorageTarget;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,8 +32,24 @@ public class OssCredentialController {
     public Result<Map<String, Object>> status(HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
         long saved = vault.latestGeneration();
-        return Result.success(Map.of("enabled", vault.isEnabled(), "saved", saved > 0,
-                "pendingRestart", saved > 0 && saved != provider.loadedGeneration()));
+        var result = new java.util.LinkedHashMap<String, Object>();
+        var properties = provider.effectiveProperties();
+        var target = OssStorageTarget.from(properties);
+        if (saved > 0) {
+            var stored = vault.loadForStartup();
+            if (stored != null) {
+                var pending = vault.decryptForStartup(stored).target();
+                if (pending != null) target = pending;
+                saved = stored.generation();
+            }
+        }
+        result.put("enabled", vault.isEnabled());
+        result.put("saved", saved > 0);
+        result.put("pendingRestart", saved > 0 && saved != provider.loadedGeneration());
+        result.put("target", target == null ? Map.of("endpoint", java.util.Objects.toString(properties.getEndpoint(), ""),
+                "bucket", java.util.Objects.toString(properties.getBucket(), ""), "region", java.util.Objects.toString(properties.getRegion(), "")) : target);
+        result.put("targetLocked", target != null || OssStorageTarget.anyConfigured(properties));
+        return Result.success(result);
     }
 
     @PostMapping
@@ -41,7 +58,14 @@ public class OssCredentialController {
         response.setHeader("Cache-Control", "no-store");
         if (!safeTransport(request)) throw new BusinessException(403, "请通过 HTTPS 或本机地址配置 OSS 凭据");
         if (body == null) throw new BusinessException(400, "配置内容不能为空");
-        vault.save(body.getAccessKeyId(), body.getAccessKeySecret(), body.getCurrentPassword());
+        if (body.getEndpoint() == null && body.getBucket() == null && body.getRegion() == null) {
+            vault.save(body.getAccessKeyId(), body.getAccessKeySecret(), body.getCurrentPassword());
+        } else {
+            OssStorageTarget target;
+            try { target = OssStorageTarget.parse(body.getEndpoint(), body.getBucket(), body.getRegion()); }
+            catch (IllegalArgumentException ex) { throw new BusinessException(400, "OSS 存储目标格式无效，请填写 HTTPS 地址、Bucket 和区域"); }
+            vault.save(body.getAccessKeyId(), body.getAccessKeySecret(), body.getCurrentPassword(), target, provider.effectiveProperties());
+        }
         return Result.<Void>success(null).message("凭据已保存，重启后生效");
     }
 
@@ -59,6 +83,15 @@ public class OssCredentialController {
     }
 
     public static final class WriteRequest {
+        private String endpoint;
+        private String bucket;
+        private String region;
+        public String getEndpoint() { return endpoint; }
+        public void setEndpoint(String value) { endpoint = value; }
+        public String getBucket() { return bucket; }
+        public void setBucket(String value) { bucket = value; }
+        public String getRegion() { return region; }
+        public void setRegion(String value) { region = value; }
         private String accessKeyId;
         private String accessKeySecret;
         private String currentPassword;

@@ -45,4 +45,16 @@ class OssCredentialCipherTest {
     void rejectsMissingOrWrongLengthMasterKey() {
         assertThatThrownBy(() -> new OssCredentialCipher(new byte[31])).isInstanceOf(IllegalArgumentException.class);
     }
+    @Test
+    void authenticatedTargetRoundTripsAndLegacyFramesStillRead() {
+        var cipher = new OssCredentialCipher(key);
+        var target = OssStorageTarget.parse("oss.example.test", "mrr-demo", "cn-hangzhou");
+        var value = cipher.encrypt("id", "secret", target);
+        assertThat(cipher.decrypt(value).target()).isEqualTo(target);
+        assertThat(cipher.decrypt(cipher.encrypt("id", "secret")).target()).isNull();
+        assertThatThrownBy(() -> OssStorageTarget.parse("https://user@oss.example.test", "mrr-demo", "cn-hangzhou"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> OssStorageTarget.parse("http://oss.example.test", "mrr-demo", "cn-hangzhou"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 }

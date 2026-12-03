@@ -39,4 +39,20 @@ class OssCredentialsProviderTest {
         assertThatThrownBy(() -> new OssCredentialsProvider(vault, new OssProperties()))
                 .isInstanceOf(IllegalStateException.class);
     }
+    @Test
+    void firstBoundTargetSharedWithoutMutatingOriginalServerProperties() {
+        var vault = mock(OssCredentialVault.class);
+        var stored = new OssCredentialVault.StoredCredential("opaque", 2);
+        var target = OssStorageTarget.parse("oss.example.test", "mrr-demo", "cn-hangzhou");
+        when(vault.loadForStartup()).thenReturn(stored);
+        when(vault.decryptForStartup(stored)).thenReturn(new OssCredentialCipher.Credentials("id", "secret", target));
+        var props = new OssProperties();
+        var provider = new OssCredentialsProvider(vault, props);
+        assertThat(provider.effectiveProperties().getEndpoint()).isEqualTo(target.endpoint());
+        assertThat(provider.effectiveProperties().getBucket()).isEqualTo(target.bucket());
+        assertThat(provider.effectiveProperties().getRegion()).isEqualTo(target.region());
+        assertThat(props.getEndpoint()).isNull();
+        props.setEndpoint("other.example.test");
+        assertThatThrownBy(() -> new OssCredentialsProvider(vault, props)).isInstanceOf(IllegalStateException.class);
+    }
 }

@@ -128,7 +128,70 @@ function migrationLogsResponse(query: Record<string, unknown>) {
   return ok(demoPage(demoMigrationJournal.list(query), query.page, query.size))
 }
 
+// 演示仅保存状态，不保留、记录或转发任何凭据。
+let mockCredentialSaved = false
+let mockPendingRestart = false
+let mockBootId = 1
+let mockRestartAt = 0
+const initialMockTarget = { endpoint: 'https://oss-cn-hangzhou.aliyuncs.com', bucket: 'mrr-medical-records', region: 'cn-hangzhou' }
+let mockTarget = { ...initialMockTarget }
+
 export default defineFakeRoute([
+  {
+    url: '/api/v1/system/backend-restart',
+    method: 'get',
+    response: () => {
+      if (mockRestartAt && Date.now() >= mockRestartAt) {
+        mockRestartAt = 0
+        mockBootId++
+        mockPendingRestart = false
+      }
+      return ok({ available: true, bootId: String(mockBootId), restarting: mockRestartAt > 0 })
+    },
+  },
+  {
+    url: '/api/v1/system/backend-restart',
+    method: 'post',
+    response: ({ body }) => {
+      if (!body?.confirmed || body?.currentPassword !== 'synthetic-password') { return demoError(403, '仅允许演示管理员密码') }
+      if (mockRestartAt) { return demoError(409, '已有重启请求') }
+      mockRestartAt = Date.now() + 2500
+      return ok({ bootId: String(mockBootId), accepted: true, uncertain: false })
+    },
+  },
+  {
+    url: '/api/v1/system/oss-credentials/mock-reset',
+    method: 'post',
+    response: () => {
+      mockCredentialSaved = false
+      mockPendingRestart = false
+      mockRestartAt = 0
+      mockTarget = { ...initialMockTarget }
+      return ok(null, '演示配置已重置')
+    },
+  },
+  {
+    url: '/api/v1/system/oss-credentials',
+    method: 'get',
+    response: () => ok({ enabled: true, saved: mockCredentialSaved, pendingRestart: mockPendingRestart, target: mockTarget, targetLocked: mockCredentialSaved }),
+  },
+  {
+    url: '/api/v1/system/oss-credentials',
+    method: 'post',
+    response: ({ body }) => {
+      if (body?.accessKeyId !== 'synthetic-id' || body?.accessKeySecret !== 'synthetic-secret' || body?.currentPassword !== 'synthetic-password') {
+        return demoError(400, '仅允许使用页面提示的演示凭据')
+      }
+      if (!mockCredentialSaved) {
+        if (typeof body?.endpoint !== 'string' || typeof body?.bucket !== 'string' || typeof body?.region !== 'string' || !body.endpoint.trim() || !body.bucket.trim() || !body.region.trim()) { return demoError(400, '存储目标不能为空') }
+        mockTarget = { endpoint: body.endpoint, bucket: body.bucket, region: body.region }
+      }
+      else if (body?.endpoint !== undefined || body?.bucket !== undefined || body?.region !== undefined) { return demoError(409, '存储目标已绑定，切换目标需单独迁移') }
+      mockCredentialSaved = true
+      mockPendingRestart = true
+      return ok(null, '演示凭据已保存')
+    },
+  },
   {
     url: '/api/v1/oss/browser/mock-content',
     headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },

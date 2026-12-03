@@ -9,7 +9,6 @@ import software.amazon.awssdk.http.apache.ApacheHttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3Configuration;
-import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
@@ -369,15 +368,7 @@ public class OssServiceImpl implements OssService {
     @Override
     @CacheEvict(value = "ossSignedUrl", key = "#ossKey")
     public void deleteObject(String ossKey) {
-        ensureClient();
-        try {
-            s3Client.deleteObject(DeleteObjectRequest.builder()
-                    .bucket(ossProperties.getBucket()).key(ossKey).build());
-            logger.info("OSS object deleted");
-        } catch (Exception exception) {
-            logger.error("OSS delete failed: {}", exception.getClass().getSimpleName());
-            throw new RuntimeException("OSS delete failed", exception);
-        }
+        throw new IllegalStateException("正式病案对象禁止通过应用删除");
     }
 
     @Override

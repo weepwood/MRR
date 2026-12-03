@@ -145,13 +145,10 @@ class OssServiceImplTest {
     }
 
     @Test
-    @DisplayName("删除使用当前桶与指定对象键")
-    void deleteObjectDoesNotThrow() {
-        ossService.deleteObject("scans/2026/delete-me.jpg");
-        ArgumentCaptor<DeleteObjectRequest> captor = ArgumentCaptor.forClass(DeleteObjectRequest.class);
-        verify(s3Client).deleteObject(captor.capture());
-        assertThat(captor.getValue().bucket()).isEqualTo("test-bucket");
-        assertThat(captor.getValue().key()).isEqualTo("scans/2026/delete-me.jpg");
+    @DisplayName("底层正式对象删除也禁止")
+    void deleteObjectIsDenied() {
+        assertThatThrownBy(()->ossService.deleteObject("medical-records/2026/delete-me.jpg")).isInstanceOf(IllegalStateException.class);
+        verify(s3Client,org.mockito.Mockito.never()).deleteObject(any(DeleteObjectRequest.class));
     }
 
     @Test

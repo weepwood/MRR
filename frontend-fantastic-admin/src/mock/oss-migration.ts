@@ -138,6 +138,27 @@ let mockTarget = { ...initialMockTarget }
 
 export default defineFakeRoute([
   {
+    url: '/api/v1/system/oss-capabilities',
+    method: 'get',
+    response: () => ok({ configured: true, writeEnabled: true, loadedGeneration: 0, conditionalCreate: false, pathStyleAccess: true }),
+  },
+  {
+    url: '/api/v1/system/oss-capabilities',
+    method: 'post',
+    response: ({ body }) => {
+      if (!['read','write'].includes(body?.mode) || (body.mode === 'write' && body.confirmed !== true)) { return demoError(400,'请确认隔离检测') }
+      const checks = [{ id:'list',status:'passed',message:'演示：正式 Bucket 列表请求成功（未读取病案）',elapsedMs:12 }]
+      if (body.mode === 'write') checks.push(
+        { id:'put',status:'passed',message:'演示：独立测试 Bucket 写入成功',elapsedMs:18 },
+        { id:'read',status:'passed',message:'演示：回读字节一致',elapsedMs:9 },
+        { id:'md5',status:'passed',message:'演示：服务拒绝错误摘要',elapsedMs:8 },
+        { id:'conditional',status:'unknown',message:'演示：尚未确认真实服务的条件写入能力',elapsedMs:10 },
+        { id:'cleanup',status:'passed',message:'演示：测试键当前对象已不可见',elapsedMs:14 },
+      )
+      return ok({ mode:body.mode,checkedAt:new Date().toISOString(),loadedGeneration:0,checks,cleanup:body.mode==='write'?'current_objects_absent':'not_applicable',probePrefix:body.mode==='write'?'mrr-capability-probe/synthetic-demo/':null,payloadBytes:body.mode==='write'?65536:0 })
+    },
+  },
+  {
     url: '/api/v1/system/backend-restart',
     method: 'get',
     response: () => {

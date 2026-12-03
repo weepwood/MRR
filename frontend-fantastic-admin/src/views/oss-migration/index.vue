@@ -40,6 +40,8 @@ import {
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
+import { isAdminUser } from '@/utils/session'
+import OssCapabilityDialog from '@/views/oss-browser/OssCapabilityDialog.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
@@ -125,6 +127,7 @@ const jobRowOffset = ref(0)
 const logRowOffset = ref(0)
 const jobPage = ref(1)
 const jobSize = ref(10)
+const capabilityDialog = ref<InstanceType<typeof OssCapabilityDialog>>()
 const currentJob = ref<MigrationJob>()
 const advancedVisible = ref(false)
 const controlBusy = ref(false)
@@ -1007,6 +1010,7 @@ onMounted(() => {
       description="统一通过 Nginx 获取原图，按上架号分组上传；缺少上架号的记录保留等待补齐。"
     >
       <template #actions>
+        <el-button v-if="isAdminUser()" @click="capabilityDialog?.open()">存储能力检测</el-button>
         <div class="refresh-state">
           <span>最后刷新：{{ formatDate(lastUpdatedAt) }}</span>
           <el-switch
@@ -1025,6 +1029,7 @@ onMounted(() => {
         </el-button>
       </template>
     </MrrPageHeader>
+    <OssCapabilityDialog v-if="isAdminUser()" ref="capabilityDialog" />
 
     <!-- 首次读取：页头保持可见，内容区用骨架屏，避免先显示 0 与空表格。 -->
     <AppLoading v-if="!initialLoadDone" type="stats" :cols="4" />

@@ -30,4 +30,11 @@ class OssPropertiesTest {
 
         assertTrue(properties.isPathStyleAccess());
     }
+    @Test
+    void configurationStringNeverContainsCredentials(){
+        OssProperties properties=new OssProperties();
+        properties.setAccessKeyId("synthetic-private-id");
+        properties.setAccessKeySecret("synthetic-private-secret");
+        assertFalse(properties.toString().contains("synthetic-private"));
+    }
 }

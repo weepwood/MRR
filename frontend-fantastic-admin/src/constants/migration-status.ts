@@ -4,6 +4,8 @@ export type MigrationTagType = 'success' | 'warning' | 'danger' | 'info' | 'prim
 export const MIGRATION_STATUS_LABELS: Record<string, { label: string, type: MigrationTagType }> = {
   pending: { label: '等待启动', type: 'warning' },
   running: { label: '迁移中', type: 'primary' },
+  paused: { label: '已暂停', type: 'warning' },
+  partial: { label: '未完整迁移', type: 'warning' },
   cancelling: { label: '正在取消', type: 'warning' },
   cancelled: { label: '已取消', type: 'info' },
   interrupted: { label: '已中断', type: 'warning' },

@@ -37,6 +37,14 @@ class LogInterceptorTest {
     }
 
     @Test
+    void ossCredentialEndpointNeverPersistsAnyRequestBody() throws Exception {
+        var log = captureSavedLog(jsonRequest("POST", "/api/v1/system/oss-credentials",
+                "{\"unknown\":\"synthetic-unexpected-secret\",\"accessKeyId\":\"synthetic-id\",\"accessKeySecret\":\"synthetic-secret\"}"));
+        assertThat(log.getRequestBody()).isEqualTo("[CREDENTIAL BODY OMITTED]");
+        assertThat(log.toString()).doesNotContain("synthetic-unexpected-secret", "synthetic-id", "synthetic-secret");
+    }
+
+    @Test
     void asyncHandoffPreservesOriginalTraceAndClearsThreadContext() throws Exception {
         var request = new MockHttpServletRequest("GET", "/api/v1/img/content/42");
         var response = new MockHttpServletResponse();

@@ -216,6 +216,15 @@ body .el-dialog.mrr-dialog-shell.mrr-dialog-shell--business {
   border-radius: var(--mrr-radius-dialog);
 }
 
+/* Native non-centered dialogs must budget their vertical margins as well as
+ * their content. Otherwise Element Plus's 15vh + 50px margins create a second
+ * scroll container outside the dialog and hide the action footer. */
+body .el-dialog:not(.mrr-dialog-shell):not(.is-align-center):not(.is-fullscreen),
+body .el-dialog.mrr-dialog-shell--business:not(.is-align-center):not(.is-fullscreen) {
+  margin: min(var(--el-dialog-margin-top, 15vh), 5vh) auto 12px;
+  max-height: calc(100vh - min(var(--el-dialog-margin-top, 15vh), 5vh) - 12px);
+}
+
 body .el-dialog.mrr-dialog-shell.mrr-dialog-shell--business {
   width: min(var(--el-dialog-width, 540px), calc(100vw - 24px));
 }

@@ -36,6 +36,7 @@ public class OssCredentialController {
     }
 
     @PostMapping
+    @RequirePermissions("system:manage")
     public Result<Void> update(@RequestBody WriteRequest body, HttpServletRequest request, HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
         if (!safeTransport(request)) throw new BusinessException(403, "请通过 HTTPS 或本机地址配置 OSS 凭据");

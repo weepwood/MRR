@@ -41,3 +41,9 @@ $ossVaultKey = [Convert]::ToBase64String($ossKeyBytes).TrimEnd('=').Replace('+',
 - 后端定向单元测试覆盖加密、防篡改、权限、错误口令、失败限流、旧密钥解密及新密钥写入。独立 PostgreSQL 16 验证了真实加密写入、审计、审计失败事务回滚以及新旧数据库迁移。
 - 独立 PostgreSQL 16 中启动完整 Spring Boot 应用，通过真实 HTTP 验证匿名请求返回 401、只读模式拒绝写入；在测试中模拟恢复可写后验证管理员错误口令拒绝、正确口令保存、状态不返回凭据及审计。前端类型检查、构建、弹窗单测及 Chrome 浏览器交互测试通过。浏览器测试使用模拟接口和合成数据，不证明端到端的真实 OSS 连接。
 - Windows 安装密钥模板测试及发布基线校验通过；未执行真实 Windows 安装或恢复演练、医院验收、真实 OSS 服务及 Chrome 86 验收。未做部署或正式发布，现有 1.2 本地预览不包含本次修改。
+
+## PR #895 本地接续复核
+
+- Mac 独立工作区 `/Volumes/data/Project/MRR-worktrees/pr-895-oss-credentials`，主线快进至 `f50b6811`，原 PR `cf4b90fc` 的 CI 单元测试 1372 项中 1 项失败：写接口未显式声明方法级权限。保留原权限，补充 `@RequirePermissions("system:manage")`，不修改测试门禁。
+- Java 21 下 `mvn -o -B -ntp -Dtest=ControllerAccessPolicyTest,OssCredentialControllerTest,OssCredentialCipherTest,OssCredentialVaultTest,OssCredentialsProviderTest,LogInterceptorTest test`：44 项通过，278 条 API 路由、1108 次授权探测；`python3 -m unittest scripts.tests.test_windows_secret_bootstrap -q`：5 项通过；`python3 scripts/release_baseline.py validate` 通过；`git diff --check` 通过。
+- 本轮为 AI 自审，未获得独立审批；原提交的 PostgreSQL、浏览器证据尚未在修复后的 SHA 上重新确认。必须等待新 SHA 的必需 CI 和高风险专项验收通过才允许合并；不进行生产部署。

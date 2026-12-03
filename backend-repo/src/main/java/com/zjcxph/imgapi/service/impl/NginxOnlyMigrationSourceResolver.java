@@ -30,7 +30,6 @@ import java.util.Locale;
 @Primary
 public class NginxOnlyMigrationSourceResolver extends MigrationSourceResolver {
 
-    private static final String TEMP_DIRECTORY_NAME = "mrr-oss-migration";
 
     private final NginxArchiveImageSource nginxSource;
 
@@ -51,8 +50,7 @@ public class NginxOnlyMigrationSourceResolver extends MigrationSourceResolver {
         Path directory = tempDirectory();
         Path tempFile;
         try {
-            Files.createDirectories(directory);
-            tempFile = Files.createTempFile(
+            tempFile = MigrationTempFiles.create(
                     directory,
                     "scan-" + scan.getId() + "-",
                     safeSuffix(scan.getFilename())
@@ -150,13 +148,7 @@ public class NginxOnlyMigrationSourceResolver extends MigrationSourceResolver {
         }
     }
 
-    private Path tempDirectory() {
-        String systemTemp = System.getProperty("java.io.tmpdir");
-        if (systemTemp == null || systemTemp.isBlank()) {
-            systemTemp = ".";
-        }
-        return Path.of(systemTemp, TEMP_DIRECTORY_NAME).toAbsolutePath().normalize();
-    }
+    private Path tempDirectory() {return MigrationTempFiles.directory();}
 
     private String safeSuffix(String filename) {
         String normalized = filename == null ? null : filename.trim();

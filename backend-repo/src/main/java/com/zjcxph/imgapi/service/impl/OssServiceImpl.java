@@ -16,7 +16,6 @@ import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
-import software.amazon.awssdk.services.s3.model.PutObjectResponse;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.model.S3Object;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
@@ -38,7 +37,6 @@ import org.springframework.stereotype.Service;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -59,6 +57,10 @@ public class OssServiceImpl implements OssService {
     private static final int MAX_CONTINUATION_TOKEN_LENGTH = 8_192;
 
     private final OssProperties ossProperties;
+    @org.springframework.beans.factory.annotation.Value("${app.migration.max-source-bytes:134217728}")
+    private long maxVerificationBytes=134217728L;
+    private static final Duration VERIFY_BODY_BUDGET=Duration.ofSeconds(120);
+
     private S3Client s3Client;
     private S3Presigner s3Presigner;
 
@@ -121,6 +123,10 @@ public class OssServiceImpl implements OssService {
                             .connectionTimeout(Duration.ofSeconds(30))
                             .socketTimeout(Duration.ofSeconds(60))
                             .maxConnections(50))
+                    // Migration owns retries; never invisibly replay a PUT with an unknown outcome.
+                    .overrideConfiguration(o->o.apiCallTimeout(Duration.ofSeconds(180))
+                        .apiCallAttemptTimeout(Duration.ofSeconds(120))
+                        .retryPolicy(software.amazon.awssdk.core.retry.RetryPolicy.none()))
                     .serviceConfiguration(s3Configuration)
                     .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED)
                     .responseChecksumValidation(ResponseChecksumValidation.WHEN_REQUIRED)
@@ -191,6 +197,8 @@ public class OssServiceImpl implements OssService {
             throw new IllegalArgumentException("Source MD5 must be a 32-character hexadecimal value");
         }
 
+        long size=file.length();
+        if(size<=0||size>maxVerificationBytes)throw new IllegalArgumentException("Source size exceeds verification budget");
         try {
             var builder = PutObjectRequest.builder()
                     .bucket(ossProperties.getBucket())
@@ -202,33 +210,28 @@ public class OssServiceImpl implements OssService {
             if(ossProperties.isConditionalCreate())builder.ifNoneMatch("*");
             PutObjectRequest putRequest=builder.build();
 
-            PutObjectResponse result = s3Client.putObject(putRequest, RequestBody.fromFile(file));
-            String etag = result.eTag();
-            if (etag != null) {
-                etag = etag.replace("\"", "").trim();
-                if (etag.equalsIgnoreCase(sourceMd5)) {
-                    logger.info("OSS upload verified by ETag");
-                } else {
-                    logger.info("OSS upload completed with Content-MD5 validation");
-                }
-            }
-
-            logger.info("OSS upload completed");
-            return PutOutcome.WRITTEN;
-        } catch (software.amazon.awssdk.services.s3.model.S3Exception e) {
+            s3Client.putObject(putRequest, RequestBody.fromFile(file));
+        } catch (S3Exception e) {
             // Never downgrade a failed conditional PUT into an unconditional overwrite.
             if(ossProperties.isConditionalCreate()&&e.statusCode()==412){
-                if(verifyUploadIntegrity(ossKey,sourceMd5))return PutOutcome.REUSED;
+                if(verifyStoredBytes(ossKey,sourceMd5,size))return PutOutcome.REUSED;
                 throw new ObjectConflictException();
             }
-            if(ossProperties.isConditionalCreate()&&(e.statusCode()==400||e.statusCode()==405||e.statusCode()==501)){
+            if(ossProperties.isConditionalCreate()&&(e.statusCode()==400||e.statusCode()==405||e.statusCode()==501))
                 throw new ConditionalWriteRejectedException(e);
-            }
             throw new RuntimeException("OSS upload failed",e);
         } catch (Exception exception) {
             logger.error("OSS upload failed: {}", exception.getClass().getSimpleName());
             throw new RuntimeException("OSS upload failed", exception);
         }
+        // No database success until exact length and actual downloaded bytes have been verified.
+        if(!verifyStoredBytes(ossKey,sourceMd5,size))throw new StoredIntegrityException();
+        logger.info("OSS upload acknowledged and read-back verified");
+        return PutOutcome.WRITTEN;
+    }
+
+    public static final class StoredIntegrityException extends IllegalStateException {
+        public StoredIntegrityException(){super("OSS 写入后内容完整性核对失败");}
     }
 
     /** A configured conditional write was rejected. Do not silently retry without conditions. */
@@ -406,18 +409,43 @@ public class OssServiceImpl implements OssService {
                 // Even compatibility mode must never trust a matching metadata value as proof of bytes.
             }
 
-            try (InputStream inputStream = s3Client.getObject(GetObjectRequest.builder()
-                    .bucket(ossProperties.getBucket()).key(ossKey).build())) {
-                String actualMd5 = DigestUtils.md5Hex(inputStream);
-                boolean matches = actualMd5.equalsIgnoreCase(expectedMd5);
-                if (!matches) {
-                    logger.error("OSS integrity verification failed");
-                }
-                return matches;
-            }
+            Long length=metadata.contentLength();
+            if(length!=null&&(length<=0||length>maxVerificationBytes))return false;
+            return verifyStoredBytes(ossKey,expectedMd5,length==null?-1:length);
         } catch (Exception exception) {
             logger.error("OSS integrity verification failed: {}", exception.getClass().getSimpleName());
             throw new RuntimeException("OSS integrity verification failed", exception);
+        }
+    }
+
+    /** Bound even when a server lies about Content-Length. Abort instead of draining rejected content. */
+    private boolean verifyStoredBytes(String key,String md5,long expectedSize){
+        long cap=expectedSize<0?maxVerificationBytes:Math.min(expectedSize,maxVerificationBytes);
+        if(cap<=0||expectedSize>maxVerificationBytes)return false;
+        long started=System.nanoTime();
+        try(var body=s3Client.getObject(GetObjectRequest.builder().bucket(ossProperties.getBucket()).key(key).build())){
+            boolean eof=false;
+            try{
+                Long declared=body.response().contentLength();
+                if(declared!=null&&(declared<=0||declared>cap||(expectedSize>=0&&declared!=expectedSize)))return false;
+                var digest=DigestUtils.getMd5Digest();
+                byte[] buffer=new byte[64*1024];
+                long count=0;
+                while(true){
+                    if(System.nanoTime()-started>=VERIFY_BODY_BUDGET.toNanos())
+                        throw new java.net.SocketTimeoutException("OSS verification body deadline");
+                    int n=body.read(buffer,0,count==cap?1:(int)Math.min(buffer.length,cap-count));
+                    if(n<0){eof=true;break;}
+                    if(n>cap-count)return false;
+                    digest.update(buffer,0,n);count+=n;
+                }
+                if(System.nanoTime()-started>=VERIFY_BODY_BUDGET.toNanos())
+                    throw new java.net.SocketTimeoutException("OSS verification body deadline");
+                return count>0&&(expectedSize<0||count==expectedSize)&&(declared==null||count==declared)
+                    &&Hex.encodeHexString(digest.digest()).equalsIgnoreCase(md5);
+            }finally{if(!eof)body.abort();}
+        }catch(Exception failure){
+            throw new RuntimeException("OSS read-back verification failed",failure);
         }
     }
 

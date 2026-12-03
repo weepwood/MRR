@@ -677,7 +677,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(ints={403,503,501})
+    @org.junit.jupiter.params.provider.ValueSource(ints={403,503,501,422})
     void automaticGlobalFaultPausesAndStopPreservesHistory(int httpStatus) throws Exception {
         long high=archiveFixture("910000","774000");
         for(int i=0;i<8;i++) archiveScan(high,"910000","774000","fault-"+i+".jpg",null);
@@ -693,7 +693,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
         org.mockito.Mockito.when(oss.calculateMd5(file.toString())).thenReturn("0123456789abcdef0123456789abcdef");
         org.mockito.Mockito.when(oss.getFileSize(file.toString())).thenReturn(3L);
         var providerFailure=software.amazon.awssdk.services.s3.model.S3Exception.builder().statusCode(httpStatus).build();
-        Throwable cause=httpStatus==501?new com.zjcxph.imgapi.service.impl.OssServiceImpl.ConditionalWriteRejectedException(providerFailure):providerFailure;
+        Throwable cause=httpStatus==501?new com.zjcxph.imgapi.service.impl.OssServiceImpl.ConditionalWriteRejectedException(providerFailure):httpStatus==422?new com.zjcxph.imgapi.service.impl.OssServiceImpl.StoredIntegrityException():providerFailure;
         org.mockito.Mockito.when(oss.uploadMeasured(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString()))
             .thenThrow(new RuntimeException("opaque upload failure",cause));
         var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(oss,scanMapper,migrationLogs,migrationJobs,source,Runnable::run,
@@ -701,8 +701,15 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
         var request=new com.zjcxph.imgapi.dto.req.MigrationJobRequest();request.setMode("auto");request.setMigrationUnit("archive");
         var paused=migrationJobs.findById(service.createMigrationJob(request).getId());
         assertThat(paused.getStatus()).isEqualTo("paused");
-        assertThat(paused.getPauseReason()).isEqualTo(httpStatus==403?"PERMISSION":httpStatus==501?"CONDITIONAL_WRITE_REJECTED":"REPEATED_IO");
+        assertThat(paused.getPauseReason()).isEqualTo(httpStatus==403?"PERMISSION":httpStatus==501?"CONDITIONAL_WRITE_REJECTED":httpStatus==422?"STORED_INTEGRITY":"REPEATED_IO");
         assertThat(paused.getProcessedImages()).isEqualTo(httpStatus==503?5L:1L);
+        if(httpStatus==422){
+            assertThat(paused.getPutConfirmedBytes()).isZero();
+            assertThat(paused.getProcessedBytes()).isZero();
+            assertThat(java.nio.file.Files.readAllBytes(file)).containsExactly(1,2,3);
+            assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM app.mr_scan WHERE archive_id=? AND migration_error_code='OSS_STORED_INTEGRITY' AND migration_status='failed' AND oss_url IS NULL",Long.class,high)).isEqualTo(1L);
+            org.mockito.Mockito.verify(oss,org.mockito.Mockito.never()).deleteObject(org.mockito.ArgumentMatchers.anyString());
+        }
         assertThat(scanMapper.findById(lower).getOssUrl()).isNull();
         var book=migrationJobs.latestBook(paused.getId());
         assertThat(book.getStatus()).isEqualTo("paused");assertThat(book.getCompletedAt()).isNull();

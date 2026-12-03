@@ -141,6 +141,8 @@ const pauseReasonLabels: Record<string,string> = {
   UNCERTAIN_WRITE: '图片领取或写入结果未确认，需核对并完成离线恢复',
   EXECUTOR_BUSY: '后台执行器暂不可用',
   DISK_SPACE: '本地临时存储空间不足',
+  STORED_INTEGRITY: 'OSS 写入后回读不一致，已暂停；请核对对象存储与源影像',
+  TEMP_UNSAFE: '迁移临时目录权限不安全，请运维检查',
   CONDITIONAL_WRITE_REJECTED: 'OSS 拒绝条件写入，请检查服务商及存储配置；不会降级为覆盖写入',
 }
 const autoJobRunning = computed(() => autoSession.value && ['pending','running','cancelling','paused'].includes(currentJob.value?.status ?? ''))

@@ -20,7 +20,7 @@ const metrics = computed(() => stageMetrics(props.job))
       <div class="stage-payload">
         <div v-for="item in metrics.payloads" :key="item.label"><span>{{ item.label }}</span><strong>{{ formatStageBytes(item.bytes) }}</strong></div>
       </div>
-      <p class="stage-note">各阶段占比按已观测阶段累计耗时之和计算；并发图片的耗时可能重叠，不等于任务墙钟时间。源读取包含临时文件写入和摘要计算；条件写入碰撞后的核对计入 PUT 调用耗时。图片数据库处理含领取、结果确认及日志，不含调度查询。载荷为应用层统计，不是网卡流量；请求失败、SDK 重试及丢失回执的实际传输量未知。复用不等于新增写入。</p>
+      <p class="stage-note">各阶段占比按已观测阶段累计耗时之和计算；并发图片的耗时可能重叠，不等于任务墙钟时间。源读取包含临时文件写入和摘要计算；PUT 调用耗时包含写入后的强制回读及条件碰撞核对；新版确认写入量仅在回读通过后累计，旧任务沿用历史统计口径。图片数据库处理含领取、结果确认及日志，不含调度查询。载荷为应用层统计，不是网卡流量；请求失败、SDK 重试及丢失回执的实际传输量未知。复用不等于新增写入。</p>
     </div>
     <p v-else class="stage-note empty-stage">暂无分阶段观测数据。旧任务没有观测记录，开始处理后将按已确认的检查点更新。</p>
   </details>

@@ -1202,7 +1202,9 @@ public class MigrationServiceImpl implements MigrationService {
                                 String code=latest==null?null:latest.getMigrationErrorCode();
                                 if(latest==null||"migrating".equals(latest.getMigrationStatus())||code==null)pauseReason=strongerPause(pauseReason,"UNCERTAIN_WRITE");
                                 else if("SOURCE_OR_OSS_PERMISSION".equals(code))pauseReason=strongerPause(pauseReason,"PERMISSION");
+                                else if("LOCAL_TEMP_UNSAFE".equals(code))pauseReason=strongerPause(pauseReason,"TEMP_UNSAFE");
                                 else if("LOCAL_DISK_SPACE".equals(code))pauseReason=strongerPause(pauseReason,"DISK_SPACE");
+                                else if("OSS_STORED_INTEGRITY".equals(code))pauseReason=strongerPause(pauseReason,"STORED_INTEGRITY");
                                 else if("OSS_CONDITIONAL_WRITE_REJECTED".equals(code))pauseReason=strongerPause(pauseReason,"CONDITIONAL_WRITE_REJECTED");
                                 else if(code.startsWith("SOURCE_OR_OSS_")||Set.of("SOURCE_EMPTY","SOURCE_LENGTH_MISMATCH","SOURCE_FORMAT_MISMATCH").contains(code)){
                                     if(++consecutiveFaults>=5)pauseReason=strongerPause(pauseReason,"REPEATED_IO");
@@ -1446,7 +1448,7 @@ public class MigrationServiceImpl implements MigrationService {
         Integer scanId=scan.getId();
         String errorCode = classifyUploadError(error);
         String message = "迁移失败："+errorCode;
-        if (currentAttempt >= MAX_ATTEMPTS || "OBJECT_CONFLICT".equals(errorCode)) {
+        if (currentAttempt >= MAX_ATTEMPTS || Set.of("OBJECT_CONFLICT","OSS_STORED_INTEGRITY").contains(errorCode)) {
             if(scanMapper.markMigrationFailed(scan,claimId,errorCode)!=1)return releaseChangedOrStale(scan,claimId);
             logMigration(scanId, sourceDescription, null, "failed", message, null, null);
             return new OssUploadResult(scanId, "failed", message);
@@ -1473,7 +1475,9 @@ public class MigrationServiceImpl implements MigrationService {
         int depth=0;
         for(Throwable cause=error;cause!=null&&depth++<16;cause=cause.getCause()){
             if(cause instanceof NginxOnlyMigrationSourceResolver.SourceValidationException validation)return validation.code();
+            if(cause instanceof MigrationTempFiles.UnsafeDirectory)return "LOCAL_TEMP_UNSAFE";
             if(cause instanceof OssServiceImpl.ObjectConflictException)return "OBJECT_CONFLICT";
+            if(cause instanceof OssServiceImpl.StoredIntegrityException)return "OSS_STORED_INTEGRITY";
             if(cause instanceof OssServiceImpl.ConditionalWriteRejectedException)return "OSS_CONDITIONAL_WRITE_REJECTED";
             if(cause instanceof software.amazon.awssdk.services.s3.model.S3Exception s3){
                 int status=s3.statusCode();
@@ -1484,7 +1488,7 @@ public class MigrationServiceImpl implements MigrationService {
                 if(http.statusCode()==401||http.statusCode()==403)return "SOURCE_OR_OSS_PERMISSION";
                 if(http.statusCode()==429||http.statusCode()>=500)return "SOURCE_OR_OSS_IO_FAILED";
             }
-            if(cause instanceof java.net.SocketTimeoutException)return "SOURCE_OR_OSS_TIMEOUT";
+            if(cause instanceof java.net.SocketTimeoutException||cause instanceof software.amazon.awssdk.core.exception.ApiCallTimeoutException||cause instanceof software.amazon.awssdk.core.exception.ApiCallAttemptTimeoutException)return "SOURCE_OR_OSS_TIMEOUT";
             if(cause instanceof java.net.ConnectException)return "SOURCE_OR_OSS_CONNECTION";
             if(cause instanceof java.nio.file.FileSystemException fs&&fs.getReason()!=null
                 &&fs.getReason().toLowerCase(Locale.ROOT).contains("no space"))return "LOCAL_DISK_SPACE";

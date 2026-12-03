@@ -39,6 +39,8 @@ const issueLabels: Record<string, string> = {
   SOURCE_FORMAT_MISMATCH: '源文件格式标识不匹配',
   SOURCE_SIZE_LIMIT: '超过单文件大小限制',
   OSS_CONDITIONAL_WRITE_REJECTED: 'OSS 拒绝条件写入',
+  OSS_STORED_INTEGRITY: '写入后回读完整性异常',
+  LOCAL_TEMP_UNSAFE: '临时目录权限不安全',
   OBJECT_CONFLICT: '同名对象内容不一致',
   SOURCE_FILE_UNAVAILABLE: '源文件不存在或不可读取',
   SOURCE_OR_OSS_PERMISSION: '来源或 OSS 权限异常',

@@ -191,17 +191,46 @@ class OssServiceImplTest {
     void uploadUsesPrecomputedMd5() throws Exception {
         Path file = tempDir.resolve("test.jpg");
         Files.write(file, new byte[]{1, 2, 3});
-        String md5 = "0123456789abcdef0123456789abcdef";
+        String md5 = org.apache.commons.codec.digest.DigestUtils.md5Hex(new byte[]{1,2,3});
         when(s3Client.putObject(any(PutObjectRequest.class), any(RequestBody.class)))
                 .thenReturn(PutObjectResponse.builder().eTag("etag").build());
+        when(s3Client.getObject(any(software.amazon.awssdk.services.s3.model.GetObjectRequest.class)))
+            .thenAnswer(call->body(new byte[]{1,2,3}));
 
         assertThat(ossService.uploadFile(file.toString(), "medical-records/test.jpg", md5))
                 .isEqualTo("medical-records/test.jpg");
         ArgumentCaptor<PutObjectRequest> captor = ArgumentCaptor.forClass(PutObjectRequest.class);
         verify(s3Client).putObject(captor.capture(), any(RequestBody.class));
-        assertThat(captor.getValue().contentMD5()).isEqualTo("ASNFZ4mrze8BI0VniavN7w==");
+        assertThat(captor.getValue().contentMD5()).isEqualTo(java.util.Base64.getEncoder().encodeToString(org.apache.commons.codec.digest.DigestUtils.md5(new byte[]{1,2,3})));
         assertThat(captor.getValue().metadata()).containsEntry("source-md5", md5);
         assertThat(captor.getValue().contentLength()).isEqualTo(3);
+    }
+
+    private static software.amazon.awssdk.core.ResponseInputStream<software.amazon.awssdk.services.s3.model.GetObjectResponse> body(byte[] data){
+        return new software.amazon.awssdk.core.ResponseInputStream<>(
+            software.amazon.awssdk.services.s3.model.GetObjectResponse.builder().build(),new java.io.ByteArrayInputStream(data));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"changed","short","long","empty"})
+    void acknowledgedPutWithInvalidReadbackCannotSucceed(String scenario)throws Exception{
+        byte[] original={1,2,3};
+        byte[] returned=switch(scenario){case "changed"->new byte[]{1,2,4};case "short"->new byte[]{1,2};case "long"->new byte[]{1,2,3,4};default->new byte[0];};
+        Path file=Files.write(tempDir.resolve("strict.jpg"),original);
+        String hash=org.apache.commons.codec.digest.DigestUtils.md5Hex(original);
+        when(s3Client.putObject(any(PutObjectRequest.class),any(RequestBody.class))).thenReturn(PutObjectResponse.builder().eTag(hash).build());
+        when(s3Client.getObject(any(software.amazon.awssdk.services.s3.model.GetObjectRequest.class))).thenAnswer(call->body(returned));
+        assertThatThrownBy(()->ossService.uploadMeasured(file.toString(),"medical-records/strict.jpg",hash))
+            .isInstanceOf(OssServiceImpl.StoredIntegrityException.class);
+        verify(s3Client,org.mockito.Mockito.times(1)).putObject(any(PutObjectRequest.class),any(RequestBody.class));
+        verify(s3Client,org.mockito.Mockito.never()).deleteObject(any(DeleteObjectRequest.class));
+    }
+
+    @Test void oversizedHeadStopsBeforeBodyRead(){
+        org.springframework.test.util.ReflectionTestUtils.setField(ossService,"maxVerificationBytes",3L);
+        when(s3Client.headObject(any(HeadObjectRequest.class))).thenReturn(HeadObjectResponse.builder().contentLength(4L).build());
+        assertThat(ossService.verifyUploadIntegrity("medical-records/test.jpg","0123456789abcdef0123456789abcdef")).isFalse();
+        verify(s3Client,org.mockito.Mockito.never()).getObject(any(software.amazon.awssdk.services.s3.model.GetObjectRequest.class));
     }
 
     @Test void conditionalCollisionNeverFallsBackToOverwrite()throws Exception{
@@ -210,8 +239,8 @@ class OssServiceImplTest {
         when(ossProperties.isConditionalCreate()).thenReturn(true);
         when(s3Client.putObject(any(PutObjectRequest.class),any(RequestBody.class))).thenThrow(
             software.amazon.awssdk.services.s3.model.S3Exception.builder().statusCode(412).build());
-        when(s3Client.headObject(any(HeadObjectRequest.class)))
-            .thenReturn(HeadObjectResponse.builder().metadata(Map.of("source-md5","different")).build());
+        when(s3Client.getObject(any(software.amazon.awssdk.services.s3.model.GetObjectRequest.class)))
+            .thenAnswer(call->body(new byte[]{4,5,6}));
         assertThatThrownBy(()->ossService.uploadFile(file.toString(),"medical-records/test.jpg",md5))
             .isInstanceOf(IllegalStateException.class);
         verify(s3Client,org.mockito.Mockito.times(1)).putObject(any(PutObjectRequest.class),any(RequestBody.class));
@@ -252,6 +281,7 @@ class OssServiceImplTest {
         AtomicReference<String> contentMd5 = new AtomicReference<>();
         AtomicReference<String> crc32 = new AtomicReference<>();
         AtomicReference<String> ifNoneMatch = new AtomicReference<>();
+        AtomicReference<byte[]> stored = new AtomicReference<>();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
             if ("HEAD".equals(exchange.getRequestMethod())) {
@@ -261,9 +291,13 @@ class OssServiceImplTest {
                 contentMd5.set(exchange.getRequestHeaders().getFirst("Content-MD5"));
                 crc32.set(exchange.getRequestHeaders().getFirst("x-amz-checksum-crc32"));
                 ifNoneMatch.set(exchange.getRequestHeaders().getFirst("If-None-Match"));
-                exchange.getRequestBody().readAllBytes();
+                byte[] data=exchange.getRequestBody().readAllBytes();
+                String encoding=exchange.getRequestHeaders().getFirst("Content-Encoding");
+                stored.set(encoding!=null&&encoding.contains("aws-chunked")?decodeAwsChunks(data):data);
                 exchange.getResponseHeaders().add("ETag", "\"etag-test\"");
                 exchange.sendResponseHeaders(200, -1);
+            } else if("GET".equals(exchange.getRequestMethod())&&stored.get()!=null){
+                byte[] data=stored.get();exchange.sendResponseHeaders(200,data.length);exchange.getResponseBody().write(data);
             } else {
                 exchange.sendResponseHeaders(405, -1);
             }

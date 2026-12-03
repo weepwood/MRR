@@ -164,7 +164,7 @@ class NginxArchiveImageSourceTest {
                 assertThat(e.getCause().getMessage()).isEqualTo(code);
                 assertThat(e.isPermanent()).isEqualTo(scenario.equals("oversize")||scenario.equals("html"));
             });
-        try(var files=java.nio.file.Files.list(java.nio.file.Path.of(System.getProperty("java.io.tmpdir"),"mrr-oss-migration"))){
+        try(var files=java.nio.file.Files.list(java.nio.file.Path.of(System.getProperty("java.io.tmpdir"),"mrr-oss-migration-private"))){
             assertThat(files.noneMatch(path->path.getFileName().toString().startsWith("scan-1234567-"))).isTrue();
         }
     }

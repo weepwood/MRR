@@ -223,6 +223,17 @@ describe('动效令牌与关闭策略', () => {
     expect(motionCss.match(/--mrr-motion-decor: none;/g) ?? []).toHaveLength(2)
   })
 
+  it('系统减少动效偏好有全局 CSS 兜底，覆盖各页自研 animation/transition', () => {
+    // JS 侧 isMotionEnabled() 只能管住脚本驱动的动效；纯 CSS 动画（如 scan-img 的
+    // .spinner）必须靠这条全局规则兜底，删掉它那些动画会在系统偏好下照常转。
+    const mediaStart = motionCss.indexOf('@media (prefers-reduced-motion: reduce)')
+    expect(mediaStart).toBeGreaterThan(-1)
+    const mediaBlock = motionCss.slice(mediaStart)
+    expect(mediaBlock).toContain('animation-duration: 1ms !important')
+    expect(mediaBlock).toContain('animation-iteration-count: 1 !important')
+    expect(mediaBlock).toContain('transition-duration: 0s !important')
+  })
+
   it('交互态上的位移与缩放必须走降级开关', () => {
     // 覆盖全仓（不只 motion.css）：新增装饰动效忘记套变量时会在这里失败。
     expect(scanInteractionTransforms()).toEqual([])

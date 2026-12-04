@@ -193,12 +193,14 @@ const asyncRoutes: Route.recordMainRaw[] = [
       {
         path: '/records',
         component: () => import('@/views/records/index.vue'),
-        meta: { title: '记录管理', icon: 'i-lucide:files', auth: ['record:read'], cache: true },
+        // 只缓存筛选状态，见 useListFilterCache，不缓存组件实例
+        meta: { title: '记录管理', icon: 'i-lucide:files', auth: ['record:read'], cache: false },
       },
       {
         path: '/patients',
         component: () => import('@/views/patients/index.vue'),
-        meta: { title: '患者管理', icon: 'i-lucide:users-round', auth: ['record:read'], cache: true },
+        // 只缓存筛选状态，见 useListFilterCache，不缓存组件实例
+        meta: { title: '患者管理', icon: 'i-lucide:users-round', auth: ['record:read'], cache: false },
       },
       {
         path: '/ocr-batches',
@@ -208,7 +210,8 @@ const asyncRoutes: Route.recordMainRaw[] = [
       {
         path: '/statistics',
         component: () => import('@/views/statistics/index.vue'),
-        meta: { title: '病案扫描统计', icon: 'i-lucide:chart-column', auth: ['statistics:read'], cache: true },
+        // 只缓存筛选状态，见 useListFilterCache，不缓存组件实例
+        meta: { title: '病案扫描统计', icon: 'i-lucide:chart-column', auth: ['statistics:read'], cache: false },
       },
       {
         path: '/statistics-detail',

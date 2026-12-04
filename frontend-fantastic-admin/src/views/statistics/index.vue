@@ -6,7 +6,7 @@ import {
   Download,
   RefreshCw as Refresh,
 } from 'lucide-vue-next'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   exportStatisticsCsv,
   getStatisticsDateSummary,
@@ -22,6 +22,7 @@ import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
+import { useListFilterCache } from '@/composables/useListFilterCache'
 import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import { pageRowOffset, tableSequenceColumn } from '@/utils/table-sequence'
 
@@ -86,6 +87,39 @@ const listSearchKeyword = ref('')
 const listSearchType = ref('')
 const listSearchDateRange = ref<string[] | null>([])
 const tableSort = ref({ prop: 'date', order: 'descending' })
+
+// KeepAlive 瘦身：本页不再缓存组件实例（routes meta.cache: false），只保存筛选状态。
+// setup 阶段读回上次的明细筛选（关键词/类型/日期范围/每页条数/排序），
+// onMounted 的 refreshAll 即按恢复条件加载概览与明细；筛选变化时自动保存。
+interface StatisticsFilterSnapshot {
+  keyword: string
+  type: string
+  dateRange: string[] | null
+  pageSize: number
+  sort: { prop: string, order: string }
+}
+const filterCache = useListFilterCache<StatisticsFilterSnapshot>('statistics')
+const cachedFilters = filterCache.restore()
+if (cachedFilters) {
+  listSearchKeyword.value = cachedFilters.keyword ?? ''
+  listSearchType.value = cachedFilters.type ?? ''
+  listSearchDateRange.value = cachedFilters.dateRange ? [...cachedFilters.dateRange] : []
+  if (Number.isSafeInteger(cachedFilters.pageSize) && cachedFilters.pageSize > 0) {
+    pageSize.value = cachedFilters.pageSize
+  }
+  if (cachedFilters.sort?.prop) {
+    tableSort.value = { ...cachedFilters.sort }
+  }
+}
+watch([listSearchKeyword, listSearchType, listSearchDateRange, pageSize, tableSort], () => {
+  filterCache.save({
+    keyword: listSearchKeyword.value,
+    type: listSearchType.value,
+    dateRange: listSearchDateRange.value ? [...listSearchDateRange.value] : null,
+    pageSize: pageSize.value,
+    sort: { ...tableSort.value },
+  })
+}, { deep: true })
 let listRequestId = 0
 const loadedFilters = ref<StatisticsFilterParams>()
 const canExportList = computed(() => {

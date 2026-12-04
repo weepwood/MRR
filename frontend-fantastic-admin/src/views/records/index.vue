@@ -2,7 +2,7 @@
 import type { ScanRecord } from '@/api/types'
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import { useMediaQuery } from '@vueuse/core'
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { batchDownloadRecords, getScanCursor } from '@/api/modules/records'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
@@ -15,6 +15,7 @@ import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
+import { useListFilterCache } from '@/composables/useListFilterCache'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { getMedicalRecordTypeLabel, MEDICAL_RECORD_TYPES } from '@/constants/medical-record-types'
 import { migrationStatusTag } from '@/constants/migration-status'
@@ -29,6 +30,7 @@ const downloading = ref(false)
 const detailVisible = ref(false)
 const currentRecord = ref<ScanRecord | null>(null)
 const selectedRows = ref<ScanRecord[]>([])
+const tableRef = ref<{ clearSelection: () => void } | null>(null)
 
 const error = ref('')
 
@@ -61,6 +63,26 @@ const pageNum = ref(1)
 const pageSize = ref(20)
 const query = reactive({ bah: '', brxh: '', sjh: '', openerNo: '', btype: '', legacyContains: false })
 const appliedQuery = ref({ ...query })
+
+// KeepAlive 瘦身：本页不再缓存组件实例（routes meta.cache: false），只保存筛选状态。
+// setup 阶段读回上次离开时的 query / appliedQuery / pageSize，重挂载后 onMounted 的
+// loadData 会按恢复后的已提交条件从第一批重新加载；游标栈（cursors）无法也不需要
+// 恢复——跨批位置属于一次查询的临时状态，重新进入页面从第一批看起即可。
+interface RecordsFilterSnapshot { query: typeof query, appliedQuery: typeof appliedQuery.value, pageSize: number }
+const filterCache = useListFilterCache<RecordsFilterSnapshot>('records')
+const cachedFilters = filterCache.restore()
+if (cachedFilters) {
+  Object.assign(query, cachedFilters.query)
+  appliedQuery.value = { ...cachedFilters.appliedQuery }
+  if (Number.isSafeInteger(cachedFilters.pageSize) && cachedFilters.pageSize > 0) {
+    pageSize.value = cachedFilters.pageSize
+  }
+}
+watch(
+  [() => ({ ...query }), appliedQuery, pageSize],
+  () => filterCache.save({ query: { ...query }, appliedQuery: { ...appliedQuery.value }, pageSize: pageSize.value }),
+  { deep: true },
+)
 const unapplied = computed(() => JSON.stringify(query) !== JSON.stringify(appliedQuery.value))
 const appliedSummary = computed(() => {
   const fields = [
@@ -82,7 +104,9 @@ async function loadData() {
   const current = ++version
   loading.value = true
   list.value = []
-  selectedRows.value = []
+  // 跨批选择口径（UX-03）：loadData 是同一查询内的翻批/重试/改批大小也会走的路径，
+  // 这里不清 selectedRows，配合 el-table 的 row-key + reserve-selection 跨批保留勾选；
+  // 只有「新查询」才清，见 handleSearch。
   error.value = ''
   hasMore.value = false
   nextCursor.value = undefined
@@ -96,7 +120,6 @@ async function loadData() {
     if (current !== version) { return }
     if (!Array.isArray(res.data?.list)) { throw new Error('记录响应格式异常，请重试') }
     list.value = res.data.list
-    selectedRows.value = []
     hasMore.value = res.data.hasMore
     nextCursor.value = res.data.nextCursorId
     cursors.value = cursors.value.slice(0, pageNum.value)
@@ -116,8 +139,23 @@ function reloadFirstBatch() {
   hasMore.value = false
   void loadData()
 }
-function handleSearch() { appliedQuery.value = { ...query }; reloadFirstBatch() }
-function resetFilters() { Object.assign(query, { bah: '', brxh: '', sjh: '', openerNo: '', btype: '', legacyContains: false }); handleSearch() }
+function clearSelectedRows() {
+  selectedRows.value = []
+  tableRef.value?.clearSelection()
+}
+function handleSearch() {
+  // 新查询口径：点「查询」意味着换了一组结果集，旧选择的行可能已不在结果中，
+  // 继续保留会让批量下载下到用户当前看不到的行，因此仅在此处（与 resetFilters）清空已选；
+  // 同一查询内的翻批不清空，见 loadData 注释。
+  clearSelectedRows()
+  appliedQuery.value = { ...query }
+  reloadFirstBatch()
+}
+function resetFilters() {
+  // 重置同样是新查询：经 handleSearch 统一清空已选，避免两处口径漂移。
+  Object.assign(query, { bah: '', brxh: '', sjh: '', openerNo: '', btype: '', legacyContains: false })
+  handleSearch()
+}
 const maxReachablePage = computed(() => pageNum.value + (hasMore.value && nextCursor.value != null ? 1 : 0))
 function jumpToPage(target: number) {
   if (loading.value || !Number.isSafeInteger(target) || target < 1 || target > maxReachablePage.value || target === pageNum.value) { return }
@@ -255,7 +293,10 @@ function typeLabel(value: unknown) {
             <span>第 <strong>{{ pageNum }}</strong> 批</span>
             <span>当前批 <strong>{{ list.length }}</strong> 条</span>
           </div>
-          <span class="records-batch-actions__count" role="status">已选 {{ selectedRows.length }} 条</span>
+          <span class="records-batch-actions__count" role="status">已选 {{ selectedRows.length }} 条（跨批）</span>
+          <el-button :disabled="!selectedRows.length" @click="clearSelectedRows">
+            清空已选
+          </el-button>
           <el-button type="primary" :loading="downloading" :disabled="loading || !selectedRows.length" @click="handleBatchDownload">
             <FaIcon name="i-lucide:download" aria-hidden="true" />
             批量下载
@@ -268,13 +309,15 @@ function typeLabel(value: unknown) {
       <AppEmpty v-else-if="!list.length" description="当前条件未找到扫描记录" action-text="重置条件" @action="resetFilters" />
       <el-table
         v-else
+        ref="tableRef"
         v-loading="loading"
         :data="list"
+        row-key="id"
         stripe
         class="records-table"
         @selection-change="handleSelectionChange"
       >
-        <el-table-column type="selection" width="48" />
+        <el-table-column type="selection" width="48" reserve-selection />
         <el-table-column v-bind="tableSequenceColumn(loadedRowOffset, list.length)" />
         <!-- 短字段使用稳定宽度，文件名及目录弹性分配余量，窄屏保留原生横向滚动。 -->
         <el-table-column prop="bah" label="病案号" width="128" show-overflow-tooltip />

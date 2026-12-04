@@ -15,6 +15,7 @@ import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useCrudList } from '@/composables/useCrudList'
+import { useListFilterCache } from '@/composables/useListFilterCache'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { useUserStore } from '@/store/modules/user'
 import useAuth from '@/utils/composables/useAuth'
@@ -87,6 +88,21 @@ const {
     }
   },
 })
+// KeepAlive 瘦身：本页不再缓存组件实例（routes meta.cache: false），只保存筛选状态。
+// useCrudList 返回后、onMounted 首次加载前，在 setup 阶段把上次的 keyword / pageSize
+// 写回 filters / size，首次 loadData 即按恢复条件加载；之后筛选或每页条数变化时自动保存。
+interface PatientsFilterSnapshot { query: { keyword: string }, pageSize: number }
+const filterCache = useListFilterCache<PatientsFilterSnapshot>('patients')
+const cachedFilters = filterCache.restore()
+if (cachedFilters) {
+  Object.assign(filters, cachedFilters.query)
+  if (Number.isSafeInteger(cachedFilters.pageSize) && cachedFilters.pageSize > 0) {
+    size.value = cachedFilters.pageSize
+  }
+}
+watch([() => ({ ...filters }), size], () => {
+  filterCache.save({ query: { keyword: filters.keyword }, pageSize: size.value })
+}, { deep: true })
 watch(canEditPatients, (allowed) => {
   if (!allowed) {
     editDialogVisible.value = false

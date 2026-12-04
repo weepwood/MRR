@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { AuthRole } from '@/api/types'
+import type { DialogDetail } from '@/ui/components/ActionDialog'
 import type { PermissionDefinition } from '@/utils/permission'
 import { ElMessage } from 'element-plus'
 import { computed, onMounted, reactive, ref } from 'vue'
@@ -11,6 +12,7 @@ import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import { confirmDanger } from '@/composables/useDangerConfirm'
 import { PERMISSION_DEFINITIONS, PERMISSION_HIERARCHY } from '@/utils/permission'
 
 defineOptions({ name: 'PermissionsPage' })
@@ -111,15 +113,20 @@ function roleHasPermission(role: AuthRole, permission: string): 'direct' | 'inhe
   return 'none'
 }
 
-function rolePermCount(role: AuthRole): number {
-  if (isAdminRole(role.code)) {
-    return permissionDefs.length
-  }
-  const resolved = new Set(splitPermissions(role.permissions))
+/** 含继承展开后的权限总数，与 rolePermCount 的非管理员口径一致。 */
+function resolvedPermCount(perms: string[]): number {
+  const resolved = new Set(perms)
   for (const permission of [...resolved]) {
     PERMISSION_HIERARCHY[permission]?.forEach(child => resolved.add(child))
   }
   return resolved.size
+}
+
+function rolePermCount(role: AuthRole): number {
+  if (isAdminRole(role.code)) {
+    return permissionDefs.length
+  }
+  return resolvedPermCount(splitPermissions(role.permissions))
 }
 
 function viewDirectPermsFor(role: AuthRole): string[] {
@@ -162,6 +169,31 @@ function removePermission(permission: string) {
 }
 
 async function saveEdit(code: string) {
+  // 权限变更属高风险：先弹危险级确认并列出关键变更，取消则保持编辑态、不发请求。
+  // 确认必须在 saving 置 true 之前完成，否则弹窗期间保存按钮会误入加载态。
+  const role = roles.value.find(item => item.code === code)
+  const details: DialogDetail[] = []
+  if (role) {
+    if (editForm.name && editForm.name !== (role.name ?? '')) {
+      details.push({ label: '角色名称', before: role.name || '（未命名）', after: editForm.name })
+    }
+    details.push({
+      label: '权限数量',
+      before: `${rolePermCount(role)} 项`,
+      after: `${resolvedPermCount(collapsePermissions(editForm.permissions))} 项`,
+    })
+  }
+  const confirmed = await confirmDanger(
+    `保存后，角色「${editForm.name || role?.name || code}」的权限变更将在相关用户重新登录后生效。`,
+    '确认保存权限变更',
+    {
+      confirmButtonText: '确认保存',
+      details: details.length ? details : undefined,
+      detailsCaption: details.length ? `共 ${details.length} 项关键变更` : undefined,
+    },
+  )
+  if (!confirmed) { return }
+
   saving.value = true
   try {
     const permissions = collapsePermissions(editForm.permissions)

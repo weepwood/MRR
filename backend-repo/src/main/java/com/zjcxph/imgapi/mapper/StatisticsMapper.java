@@ -115,4 +115,3 @@ public interface StatisticsMapper {
             "ORDER BY inpatientDepartment")
     List<String> findDistinctDepartments();
 }
-

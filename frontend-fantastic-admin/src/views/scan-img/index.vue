@@ -4,6 +4,9 @@ import { ElMessage } from 'element-plus'
 import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue'
 import { getImgApiByBah, updateImageType } from '@/api/modules/image'
 import { getBAHByIdCard } from '@/api/modules/search'
+import AppEmpty from '@/components/AppEmpty/index.vue'
+import AppError from '@/components/AppError/index.vue'
+import AppLoading from '@/components/AppLoading/index.vue'
 import { getMedicalRecordTypeLabel, MEDICAL_RECORD_TYPE_CODES } from '@/constants/medical-record-types'
 import { Z_INDEX } from '@/constants/z-index'
 import { isMotionEnabled } from '@/utils/motion-preference'
@@ -18,6 +21,10 @@ interface GalleryImage extends BAHImageData {
   cx?: string
   blobUrl?: string
   ossUrl?: string
+  // 加载失败必须显式标记：失败图若伪装成空白页，核对时会把损坏/缺失页误判为无内容（VIEWER-08）。
+  loadFailed?: boolean
+  // 重试计数拼进 el-image 的 key，递增即强制重挂组件重新加载，而不是只改回同一个 src。
+  loadRetryCount?: number
 }
 
 // ==================== 基础状态 ====================
@@ -26,7 +33,6 @@ const loading = ref(false)
 const errorMsg = ref('')
 const selectedType = ref<number | 'all'>('all')
 const searchBah = ref('')
-const downloading = ref(false)
 const initDone = ref(false)
 let disposed = false
 let imageRequestId = 0
@@ -72,9 +78,25 @@ const thumbsLayoutMode = ref<'grid-1' | 'grid-2' | 'grid-3'>('grid-1')
 // ==================== 类型选择器 ====================
 const showTypePicker = ref(false)
 const typeOptions = MEDICAL_RECORD_TYPE_CODES
+const typePickerToggleRef = ref<HTMLButtonElement | null>(null)
+const typePickerRef = ref<HTMLElement | null>(null)
 
 function hideTypePicker() { showTypePicker.value = false }
 function handleDocumentClick() { hideTypePicker() }
+
+// 浮层此前没有任何入口置 true，是不可达死代码；现在由信息条上的真实按钮切换。
+// 打开后把焦点移入第一个选项、Esc 关闭并归还焦点，否则键盘用户的 Tab 顺序仍留在主文档流（A11Y-01）。
+async function toggleTypePicker() {
+  showTypePicker.value = !showTypePicker.value
+  if (!showTypePicker.value) { return }
+  await nextTick()
+  typePickerRef.value?.querySelector<HTMLElement>('.type-option')?.focus()
+}
+
+function closeTypePickerWithFocusRestore() {
+  hideTypePicker()
+  typePickerToggleRef.value?.focus()
+}
 
 onMounted(() => { document.addEventListener('click', handleDocumentClick) })
 onUnmounted(() => { document.removeEventListener('click', handleDocumentClick) })
@@ -117,13 +139,13 @@ const currentPreviewImage = computed<GalleryImage | null>(() => filteredImages.v
 async function onViewerShow() {
   isPreviewOpen.value = true
   previewCurrentIndex.value = selectedImageIndex.value
-  await preloadAroundIndex(previewCurrentIndex.value, 3)
+  await preloadAroundIndex(previewCurrentIndex.value, 1)
 }
 
 async function onViewerSwitch(newIndex: number) {
   if (typeof newIndex === 'number' && Number.isFinite(newIndex)) {
     previewCurrentIndex.value = newIndex
-    await preloadAroundIndex(previewCurrentIndex.value, 3)
+    await preloadAroundIndex(previewCurrentIndex.value, 1)
   }
 }
 
@@ -260,8 +282,16 @@ function onKeyDown(e: KeyboardEvent) {
   }
 }
 
+// 滚轮切页只认 Ctrl/⌘+滚轮：普通滚轮在同页全屏预览里是缩放语义，无修饰直接切页会误翻页丢位置（VIEWER-04）。
+function shouldSwitchPageOnWheel(e: Pick<WheelEvent, 'ctrlKey' | 'metaKey'>) {
+  return e.ctrlKey || e.metaKey
+}
+
 let wheelSwitchLocked = false
 function onViewerWheel(e: WheelEvent) {
+  if (!shouldSwitchPageOnWheel(e)) { return }
+  // 只有切页分支才拦截默认行为：阻止 Ctrl+滚轮触发浏览器页面缩放，普通滚轮的滚动/缩放不受影响。
+  e.preventDefault()
   if (wheelSwitchLocked) { return }
   const delta = e.deltaY || 0
   if (delta === 0) { return }
@@ -313,10 +343,29 @@ function retryLoad() { loadImages() }
 
 // ==================== 图片事件 ====================
 function onImageLoad(event: Event) { (event.target as HTMLImageElement).style.opacity = '1' }
-function onImageError(event: Event) {
-  const target = event.target as HTMLImageElement
-  target.src = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgdmlld0JveD0iMCAwIDIwMCAyMDAiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZyI+PHJlY3Qgd2lkdGg9IjIwMCIgaGVpZ2h0PSIyMDAiIGZpbGw9IiNGNUY1RjUiLz48L3N2Zz4='
-  target.style.opacity = '0.5'
+
+// 缩略图失败只标记状态、由模板渲染显式失败占位，不再把 src 换成空白图伪装空白页（VIEWER-08）。
+function onThumbImageError(img: GalleryImage) { img.loadFailed = true }
+function onThumbImageLoad(img: GalleryImage, event: Event) {
+  img.loadFailed = false
+  onImageLoad(event)
+}
+function retryThumbImage(img: GalleryImage) {
+  img.loadFailed = false
+  img.loadRetryCount = (img.loadRetryCount || 0) + 1
+}
+
+// 主图失败态与重试：与缩略图同一套语义，失败展示 AppError、重试靠 key 递增强制重挂。
+const mainImageFailed = ref(false)
+const mainImageRetryCount = ref(0)
+function onMainImageError() { mainImageFailed.value = true }
+function onMainImageLoad(event: Event) {
+  mainImageFailed.value = false
+  onImageLoad(event)
+}
+function retryMainImage() {
+  mainImageFailed.value = false
+  mainImageRetryCount.value++
 }
 
 // ==================== 按需加载和预加载 ====================
@@ -332,6 +381,17 @@ function ensureCurrentImageBlob() {
 }
 
 const preloadedUrlSet = new Set<string>()
+// 预加载缓存必须有上限：只增不减会让长会话内存单调增长（VIEWER-05）。Set 保持插入序，超限删最早加入的即 LRU 近似。
+const PRELOADED_URL_LIMIT = 12
+function trackPreloadedUrl(url: string) {
+  preloadedUrlSet.add(url)
+  while (preloadedUrlSet.size > PRELOADED_URL_LIMIT) {
+    const oldest = preloadedUrlSet.values().next().value as string | undefined
+    if (oldest === undefined) { break }
+    preloadedUrlSet.delete(oldest)
+  }
+}
+
 async function preloadImageUrl(url: string) {
   try {
     if (!url || preloadedUrlSet.has(url)) { return }
@@ -351,12 +411,12 @@ async function preloadImageUrl(url: string) {
       }
       catch { resolve() }
     })
-    preloadedUrlSet.add(url)
+    trackPreloadedUrl(url)
   }
   catch {}
 }
 
-async function preloadAroundIndex(centerIndex: number, radius = 3) {
+async function preloadAroundIndex(centerIndex: number, radius = 1) {
   const total = filteredImages.value.length
   if (total === 0) { return }
   const start = Math.max(0, centerIndex - radius)
@@ -522,7 +582,11 @@ watch(thumbsLayoutMode, (mode) => {
   try { localStorage.setItem(LAYOUT_MODE_KEY, mode) }
   catch {}
 })
-watch(selectedImageIndex, () => { ensureCurrentImageBlob() })
+watch(selectedImageIndex, () => {
+  // 切到另一张图时主图失败态必须复位，否则新图会被上一张的失败占位误伤。
+  mainImageFailed.value = false
+  ensureCurrentImageBlob()
+})
 </script>
 
 <template>
@@ -652,14 +716,30 @@ watch(selectedImageIndex, () => { ensureCurrentImageBlob() })
                 @keydown.enter.prevent="selectImage(idx, 'click')"
                 @keydown.space.prevent="selectImage(idx, 'click')"
               >
+                <!-- 失败时渲染显式占位而不是空白图：点击/回车重试，靠 key 递增强制 el-image 重新加载 -->
+                <div
+                  v-if="img.loadFailed"
+                  class="thumb-load-failed"
+                  role="button"
+                  tabindex="0"
+                  aria-label="图片加载失败，点击重试"
+                  @click.stop="retryThumbImage(img)"
+                  @keydown.enter.prevent.stop="retryThumbImage(img)"
+                  @keydown.space.prevent.stop="retryThumbImage(img)"
+                >
+                  <i class="i-lucide:image-off thumb-load-failed-icon" aria-hidden="true" />
+                  <span>加载失败，点击重试</span>
+                </div>
                 <el-image
+                  v-else
+                  :key="`thumb-${img.id || img.cx || idx}-${img.loadRetryCount || 0}`"
                   :src="img.blobUrl || transparentPixel"
                   class="thumb-image"
                   fit="fill"
                   loading="lazy"
                   :preview-src-list="[]"
-                  @load="onImageLoad"
-                  @error="onImageError"
+                  @load="onThumbImageLoad(img, $event)"
+                  @error="onThumbImageError(img)"
                 />
                 <div class="thumb-meta">
                   P{{ img.pages }} - {{ getTypeName(img.btype) }}
@@ -698,9 +778,10 @@ watch(selectedImageIndex, () => { ensureCurrentImageBlob() })
           <!-- 主视图区域 -->
           <div class="main-view">
             <!-- 图片查看器容器 -->
-            <div ref="viewerContainer" class="viewer-source" @wheel.prevent="onViewerWheel">
+            <div ref="viewerContainer" class="viewer-source" @wheel="onViewerWheel">
               <el-image
-                v-if="currentImage"
+                v-if="currentImage && !mainImageFailed"
+                :key="`main-${currentImage.id || currentImage.cx || selectedImageIndex}-${mainImageRetryCount}`"
                 class="viewer-image-el"
                 :src="currentImage.blobUrl || transparentPixel"
                 fit="contain"
@@ -709,24 +790,41 @@ watch(selectedImageIndex, () => { ensureCurrentImageBlob() })
                 :z-index="Z_INDEX.viewer"
                 :hide-on-click-modal="false"
                 :preview-teleported="true"
+                @load="onMainImageLoad"
+                @error="onMainImageError"
                 @show="onViewerShow"
                 @switch="onViewerSwitch"
                 @close="onViewerClose"
               />
+              <!-- 主图加载失败：显式错误态 + 重试，不让损坏页静默空白 -->
+              <AppError
+                v-else-if="currentImage"
+                size="compact"
+                message="图片加载失败"
+                @retry="retryMainImage"
+              />
               <!-- 未选择病案时的占位 -->
-              <div v-else class="main-placeholder">
-                <div class="placeholder-icon">
-                  <i class="i-lucide:file-image text-[64px] text-[var(--el-text-color-placeholder)]" />
-                </div>
-                <p class="placeholder-text">
-                  {{ idSearchLoading ? '正在查询病案...' : (idSearchResults.length ? '请从左侧选择病案' : '未找到病案记录') }}
-                </p>
-              </div>
+              <AppEmpty
+                v-else
+                size="compact"
+                icon="i-lucide:file-image"
+                :description="idSearchLoading ? '正在查询病案...' : (idSearchResults.length ? '请从左侧选择病案' : '未找到病案记录')"
+              />
             </div>
             <!-- 图片信息显示和类型选择器 -->
             <div v-if="currentImage && !isPreviewOpen" class="main-meta">
               P{{ currentImage.pages }} - {{ getTypeName(currentImage.btype) }}
-              <div v-if="showTypePicker" class="type-picker" @click.stop>
+              <!-- 信息条整体 pointer-events:none 保持不挡图，仅按钮与浮层单独开启交互 -->
+              <button
+                ref="typePickerToggleRef"
+                type="button"
+                class="type-picker-toggle"
+                :aria-expanded="showTypePicker"
+                @click.stop="toggleTypePicker"
+              >
+                切换类型
+              </button>
+              <div v-if="showTypePicker" ref="typePickerRef" class="type-picker" @click.stop @keydown.esc.stop="closeTypePickerWithFocusRestore">
                 <div class="type-picker-title">
                   切换类型
                 </div>
@@ -747,36 +845,19 @@ watch(selectedImageIndex, () => { ensureCurrentImageBlob() })
           </div>
         </div>
 
-        <!-- 加载状态（图片加载中） -->
-        <div v-if="isLoading" class="loading">
-          <div class="spinner" />
-          <p>加载图片中...</p>
+        <!-- 加载状态（图片加载中）：接入全仓三件套，骨架在右栏内居中覆盖，不再自研转圈 -->
+        <div v-if="isLoading" class="loading-overlay">
+          <AppLoading type="card" :cols="2" />
         </div>
 
         <!-- 错误状态 -->
-        <div v-if="errorMsg" class="error">
-          <p>{{ errorMsg }}</p>
-          <el-button type="danger" class="retry-btn" :auto-insert-space="false" @click="retryLoad">
-            重试
-          </el-button>
-        </div>
+        <AppError v-if="errorMsg" :message="errorMsg" @retry="retryLoad" />
       </div>
     </div>
 
     <!-- 全屏预览时的图片信息显示 -->
     <div v-if="isPreviewOpen && (currentPreviewImage || currentImage)" class="fullscreen-caption">
       P{{ (currentPreviewImage || currentImage)!.pages }} - {{ getTypeName((currentPreviewImage || currentImage)!.btype) }}
-    </div>
-
-    <!-- 下载状态遮罩 -->
-    <div v-if="downloading" class="download-status">
-      <div class="download-status-content">
-        <div class="download-spinner-large" />
-        <p>正在下载病案压缩包...</p>
-        <p class="download-tip">
-          请稍候，文件较大可能需要一些时间
-        </p>
-      </div>
     </div>
   </div>
 </template>
@@ -787,7 +868,9 @@ watch(selectedImageIndex, () => { ensureCurrentImageBlob() })
   display: flex;
   flex-direction: column;
   width: 100%;
-  height: 100vh;
+
+  /* 高度跟随宿主 .query-results 提供的视口高度链，不再用 100vh 脱壳，避免壳内嵌时双滚动条（A11Y-04） */
+  height: 100%;
   margin: 0;
   overflow: hidden;
 }
@@ -1118,18 +1201,32 @@ watch(selectedImageIndex, () => { ensureCurrentImageBlob() })
   object-fit: contain;
 }
 
-/* 占位提示 */
-.main-placeholder {
+/* 缩略图加载失败占位：与缩略图同尺寸的显式失败态，键盘可达、可点击重试 */
+.thumb-load-failed {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--mrr-space-2);
   align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 80px;
+  padding: var(--mrr-space-3);
+  font-size: 12px;
+  color: var(--el-color-danger);
+  text-align: center;
+  cursor: pointer;
+  background: var(--el-color-danger-light-9);
+  border: 1px dashed var(--el-color-danger-light-5);
+  border-radius: max(0px, calc(var(--mrr-radius-sm) - 2px));
 }
 
-.placeholder-text {
-  margin: 0;
-  font-size: 14px;
-  color: var(--color-text-muted);
+.thumb-load-failed:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.thumb-load-failed-icon {
+  font-size: 24px;
 }
 
 /* ==================== 图片信息 ==================== */
@@ -1148,7 +1245,25 @@ watch(selectedImageIndex, () => { ensureCurrentImageBlob() })
   opacity: 0.9;
 }
 
-/* ==================== 类型选择器 ==================== */
+/* ==================== 类型选择器 ====================
+   信息条 pointer-events:none 不挡图，按钮与浮层单独开启交互，否则入口按钮点不动 */
+.type-picker-toggle {
+  padding: 2px var(--mrr-space-2);
+  margin-left: var(--mrr-space-2);
+  font: inherit;
+  color: inherit;
+  pointer-events: auto;
+  cursor: pointer;
+  background: rgb(255 255 255 / 18%);
+  border: 1px solid rgb(255 255 255 / 35%);
+  border-radius: var(--mrr-radius-sm);
+}
+
+.type-picker-toggle:focus-visible {
+  outline: 2px solid var(--mrr-primary-foreground);
+  outline-offset: 2px;
+}
+
 .type-picker {
   position: absolute;
   right: 0;
@@ -1156,6 +1271,7 @@ watch(selectedImageIndex, () => { ensureCurrentImageBlob() })
   min-width: 180px;
   padding: 8px;
   color: var(--mrr-primary-foreground);
+  pointer-events: auto;
   background: var(--color-bg-dark);
   border-radius: var(--mrr-radius-lg);
 
@@ -1210,87 +1326,17 @@ watch(selectedImageIndex, () => { ensureCurrentImageBlob() })
   opacity: 0.9;
 }
 
-/* ==================== 状态 ==================== */
-.loading {
+/* ==================== 状态 ====================
+   加载骨架的定位由这层覆盖容器承担，AppLoading 本身只负责骨架形态 */
+.loading-overlay {
   position: absolute;
   inset: 0;
   z-index: 5;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  color: var(--color-text-muted);
+  padding: var(--mrr-space-4);
   background: var(--color-bg-warm);
-}
-
-.spinner {
-  width: 40px;
-  height: 40px;
-  margin-bottom: 20px;
-  border: 4px solid var(--color-border);
-  border-top: 4px solid var(--el-color-primary);
-  border-radius: 50%;
-  animation: spin var(--mrr-motion-loop) linear infinite;
-}
-
-@keyframes spin {
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
-}
-
-.error {
-  padding: 40px;
-  color: var(--el-color-danger);
-  text-align: center;
-}
-
-.retry-btn {
-  margin-top: var(--mrr-space-4);
-}
-
-/* ==================== 下载状态 ==================== */
-.download-status {
-  position: fixed;
-  inset: 0;
-
-  /* 阻断遮罩低于 Element Plus 弹层，下载失败时的消息提示不会被盖住。 */
-  z-index: var(--mrr-z-blocking);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgb(0 0 0 / 45%);
-}
-
-.download-status-content {
-  width: 90%;
-  max-width: 400px;
-  padding: var(--mrr-space-8);
-  text-align: center;
-  background: var(--color-bg);
-  border-radius: var(--mrr-radius-card);
-  box-shadow: var(--mrr-shadow-lg);
-}
-
-.download-spinner-large {
-  width: 50px;
-  height: 50px;
-  margin: 0 auto 20px;
-  border: 4px solid var(--color-border);
-  border-top: 4px solid var(--el-color-primary);
-  border-radius: 50%;
-  animation: spin var(--mrr-motion-loop) linear infinite;
-}
-
-.download-status-content p {
-  margin: var(--mrr-space-3) 0;
-  font-size: 16px;
-  color: var(--color-text);
-}
-
-.download-tip {
-  margin-top: var(--mrr-space-4);
-  font-size: 14px !important;
-  color: var(--color-text-muted) !important;
 }
 
 /* ==================== 响应式 ==================== */

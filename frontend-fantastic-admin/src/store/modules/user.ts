@@ -2,6 +2,7 @@ import type { AuthProfile } from '@/utils/auth-storage'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import apiUser from '@/api/modules/user'
+import { clearListFilterCache } from '@/composables/useListFilterCache'
 import router from '@/router'
 import {
   AUTH_STORAGE_KEYS,
@@ -67,6 +68,7 @@ export const useUserStore = defineStore('user', () => {
     }
     sessionGeneration++
     profileGeneration++
+    clearListFilterCache()
     sessionEpoch.value++
     sessionStatus.value = 'candidate'
     const user = session.user || {}
@@ -144,6 +146,7 @@ export const useUserStore = defineStore('user', () => {
   }
 
   function clearSession(options?: { preserveStorage?: boolean }) {
+    clearListFilterCache()
     sessionEpoch.value++
     sessionGeneration++
     profileGeneration++

@@ -2,13 +2,16 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Page from './index.vue'
 
-const { getRoles, updateRole, success, error } = vi.hoisted(() => ({
+const { getRoles, updateRole, success, error, confirmDanger } = vi.hoisted(() => ({
+  confirmDanger: vi.fn(),
   getRoles: vi.fn(),
   updateRole: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
 }))
 vi.mock('@/api/modules/user', () => ({ default: { getRoles, updateRole } }))
+vi.mock('@/composables/useDangerConfirm', () => ({ confirmDanger }))
+vi.mock('@/store/modules/user', () => ({ useUserStore: () => ({ sessionEpoch: 1, isSessionVerified: true }) }))
 vi.mock('element-plus', () => ({ ElMessage: { success, error } }))
 
 const initial = { code: 'DOCTOR', name: '医生', description: '原始描述', permissions: 'record:read', sortOrder: 1, editVersion: 'a'.repeat(64) }
@@ -17,6 +20,7 @@ const newer = { ...initial, description: '另一管理员的修改', editVersion
 describe('角色编辑前置条件', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    confirmDanger.mockResolvedValue(true)
     getRoles.mockResolvedValue({ data: [initial] })
   })
 

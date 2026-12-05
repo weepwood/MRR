@@ -54,6 +54,11 @@ public class ManagedPrefixOssService implements OssService {
     }
 
     @Override
+    public PutOutcome uploadMeasured(String localFilePath,String ossKey,String sourceMd5) {
+        return executeRemote("upload",()->delegate.uploadMeasured(localFilePath,ossKey,sourceMd5));
+    }
+
+    @Override
     public String generatePresignedUrl(String ossKey) {
         return executeRemote("presign", () -> delegate.generatePresignedUrl(ossKey));
     }
@@ -81,13 +86,7 @@ public class ManagedPrefixOssService implements OssService {
 
     @Override
     public void deleteObject(String ossKey) {
-        String safeKey = validateBrowserObjectKey(ossKey);
-        // Deletion must never normalize an identifier into a different object.
-        if (!safeKey.equals(ossKey)) throw new IllegalArgumentException("OSS Object Key 不允许首尾空白");
-        executeRemote("delete", () -> {
-            delegate.deleteObject(safeKey);
-            return null;
-        });
+        throw new IllegalStateException("正式病案对象禁止通过应用删除");
     }
 
     @Override

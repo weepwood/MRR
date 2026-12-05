@@ -12,7 +12,9 @@ public class OssProperties {
 
     private String endpoint;
     private String bucket;
+    @lombok.ToString.Exclude
     private String accessKeyId;
+    @lombok.ToString.Exclude
     private String accessKeySecret;
     private String region;
     private String baseUrl;

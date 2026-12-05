@@ -43,6 +43,7 @@ test('缓存迁移页离开后60秒无轮询，返回恢复且保留手动刷新
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000))
   await page.clock.runFor(2000)
   await expect.poll(() => taskReads).toBeGreaterThan(0)
+  await page.getByRole('button', { name: '高级设置（试迁移 / 手动批次）', exact: true }).click()
   await page.getByText('限定批次', { exact: true }).click()
   await page.locator('.refresh-state .el-switch').click()
   await expect(page.getByRole('switch')).not.toBeChecked()

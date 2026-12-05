@@ -22,6 +22,14 @@ public interface OssService {
         return uploadFile(localFilePath, ossKey);
     }
 
+    enum PutOutcome { WRITTEN, REUSED, UNKNOWN }
+
+    /** Migration-only outcome. Legacy implementations cannot assert that PUT actually wrote bytes. */
+    default PutOutcome uploadMeasured(String localFilePath,String ossKey,String sourceMd5) {
+        uploadFile(localFilePath,ossKey,sourceMd5);
+        return PutOutcome.UNKNOWN;
+    }
+
     /**
      * Generate a pre-signed URL for private read access.
      * @param ossKey the OSS object key

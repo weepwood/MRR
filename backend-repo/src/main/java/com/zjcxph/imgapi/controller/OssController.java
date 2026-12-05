@@ -213,22 +213,12 @@ public class OssController {
         return Result.success(PageResult.of(logs, total, page, size));
     }
 
-    @Operation(summary = "删除 OSS 文件")
+    @Operation(summary = "正式 OSS 对象删除已禁用")
     @DeleteMapping("/{ossKey}")
     @RequirePermissions({"record:manage"})
-    public Result<String> deleteOssFile(
-            @PathVariable
-            @Parameter(description = "OSS 对象 Key")
-            String ossKey) {
-        try {
-            ossService.deleteObject(ossKey);
-            return Result.success("删除成功");
-        } catch (IllegalArgumentException invalid) {
-            return Result.fail(400, "OSS 文件标识无效");
-        } catch (Exception e) {
-            logger.error("删除 OSS 文件失败：errorType={}", e.getClass().getSimpleName());
-            return Result.fail("删除失败");
-        }
+    public Result<String> deleteOssFile(@PathVariable String ossKey) {
+        // Retain the legacy route but never delete an object that may have durable medical references.
+        return Result.fail(403, "正式病案对象禁止通过应用删除");
     }
 
     @Operation(summary = "创建分阶段迁移任务")
@@ -263,6 +253,44 @@ public class OssController {
         }
         com.zjcxph.imgapi.utils.MigrationLogPrivacy.sanitizeJob(job);
         return Result.<MigrationJob>success("已提交安全取消请求").data(job);
+    }
+
+    @PostMapping("/migration/jobs/{id}/pause")
+    @RequirePermissions({"record:manage"})
+    public Result<MigrationJob> pauseMigrationJob(@PathVariable Long id) {
+        try {var job=migrationService.pauseMigrationJob(id);com.zjcxph.imgapi.utils.MigrationLogPrivacy.sanitizeJob(job);return Result.success(job);}
+        catch(IllegalStateException e){return Result.fail(e.getMessage());}
+    }
+
+    @PostMapping("/migration/jobs/{id}/resume")
+    @RequirePermissions({"record:manage"})
+    public Result<MigrationJob> resumeMigrationJob(@PathVariable Long id) {
+        try {var job=migrationService.resumeMigrationJob(id);com.zjcxph.imgapi.utils.MigrationLogPrivacy.sanitizeJob(job);return Result.success(job);}
+        catch(IllegalStateException e){return Result.fail(e.getMessage());}
+    }
+
+    @GetMapping("/migration/archives")
+    @RequirePermissions({"record:read"})
+    public Result<PageResult<com.zjcxph.imgapi.entity.MigrationArchiveRecord>> archiveHistory(
+        @RequestParam(required=false) String status,@RequestParam(required=false) String code,
+        @RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="20") int size) {
+        PaginationUtils.validatePageParams(page,size);
+        return Result.success(migrationService.listArchiveHistory(status,code,page,size));
+    }
+
+    @GetMapping("/migration/archives/summary")
+    @RequirePermissions({"record:read"})
+    public Result<Map<String,Object>> archiveHistorySummary(){return Result.success(migrationService.archiveHistorySummary());}
+
+    @GetMapping("/migration/archives/next")
+    @RequirePermissions({"record:read"})
+    public Result<List<Map<String,Object>>> nextArchiveCandidates(){return Result.success(migrationService.nextArchiveCandidates());}
+
+    @GetMapping("/migration/archives/{id}/unmigrated")
+    @RequirePermissions({"record:read"})
+    public Result<Map<String,Object>> archiveUnmigrated(@PathVariable long id,
+        @RequestParam(defaultValue="0") int afterId,@RequestParam(defaultValue="20") int limit){
+        return Result.success(migrationService.archiveUnmigratedImages(id,afterId,limit));
     }
 
     @Operation(summary = "重置失败记录为待迁移")

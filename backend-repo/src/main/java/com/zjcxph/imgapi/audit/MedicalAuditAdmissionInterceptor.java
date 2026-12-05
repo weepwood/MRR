@@ -28,7 +28,7 @@ public class MedicalAuditAdmissionInterceptor implements AsyncHandlerInterceptor
             java.util.Map.entry("ArchiveExportController",Set.of("downloadZip","downloadPdf","downloadSelectedPdf")),
             java.util.Map.entry("ArchiveExportJobController",Set.of("download")),
             java.util.Map.entry("DataExchangeController",Set.of("exportPatients","exportStatistics","exportArchives","exportArchiveBoxes","exportScan")),
-            java.util.Map.entry("PatientController",Set.of("getByIdCard","exportExcel")),
+            java.util.Map.entry("PatientController",Set.of("getByIdCard","exportExcel","exportExcelByQuery")),
             java.util.Map.entry("SearchController",Set.of("getBAHByEncryptID","getBAHByEncryptIDLegacy","getArchiveCasesByIdCard","getArchiveCasesByToken","getBAHByiDCard","getBAHByIdCard")),
             java.util.Map.entry("StatisticsController",Set.of("exportCsv")),
             java.util.Map.entry("ImageAuditExportController",Set.of("export")),

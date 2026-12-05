@@ -45,7 +45,7 @@ test('点击号码只切换显示，复制是独立显式按钮', async ({ page 
   })
   await page.route('**/api/v1/patients**', async (route) => {
     const url = new URL(route.request().url())
-    if (url.pathname.endsWith('/api/v1/patients') && route.request().method() === 'GET') {
+    if (url.pathname.endsWith('/api/v1/patients/query') && route.request().method() === 'POST') {
       await route.fulfill({ json: reply({ list: [syntheticPatient, syntheticPatientWithoutIdCard], total: 2 }) })
     }
     else { await route.continue() }
@@ -94,7 +94,7 @@ test('只开启显示不开启复制时，不渲染复制入口', async ({ page 
   })
   await page.route('**/api/v1/patients**', async (route) => {
     const url = new URL(route.request().url())
-    if (url.pathname.endsWith('/api/v1/patients') && route.request().method() === 'GET') {
+    if (url.pathname.endsWith('/api/v1/patients/query') && route.request().method() === 'POST') {
       await route.fulfill({ json: reply({ list: [syntheticPatient], total: 1 }) })
     }
     else { await route.continue() }
@@ -122,7 +122,7 @@ test('只开启复制时号码不再是可点击控件，复制按钮单独提�
   })
   await page.route('**/api/v1/patients**', async (route) => {
     const url = new URL(route.request().url())
-    if (url.pathname.endsWith('/api/v1/patients') && route.request().method() === 'GET') {
+    if (url.pathname.endsWith('/api/v1/patients/query') && route.request().method() === 'POST') {
       await route.fulfill({ json: reply({ list: [syntheticPatient], total: 1 }) })
     }
     else { await route.continue() }
@@ -134,4 +134,23 @@ test('只开启复制时号码不再是可点击控件，复制按钮单独提�
   await expect(page.locator('.patients-table .id-card-toggle')).toHaveCount(0)
   await expect(page.locator('.patients-table .patient-id-card')).toContainText(/110\*+/)
   await expect(page.getByRole('button', { name: '复制身份证号' })).toBeVisible()
+})
+
+test('患者关键词只通过请求体提交且不进入URL', async ({ page }) => {
+  const keyword = '000000000000000000'
+  const sensitiveUrls: string[] = []
+  page.on('request', (request) => { if (request.url().includes(keyword)) { sensitiveUrls.push(request.url()) } })
+  await page.route('**/api/v1/patients/query', async (route) => {
+    expect(route.request().method()).toBe('POST')
+    expect(new URL(route.request().url()).search).toBe('')
+    await route.fulfill({ json: reply({ list: [syntheticPatient], total: 1 }) })
+  })
+  await page.goto('/patients')
+  await expect(page.getByRole('cell', { name: '合成患者', exact: true })).toBeVisible()
+  const request = page.waitForRequest(req => new URL(req.url()).pathname.endsWith('/api/v1/patients/query') && req.postDataJSON()?.keyword === keyword)
+  await page.getByRole('textbox', { name: '关键词' }).fill(keyword)
+  await page.getByRole('button', { name: '查询', exact: true }).click()
+  expect((await request).postDataJSON()).toMatchObject({ page: 1, keyword })
+  expect(page.url()).not.toContain(keyword)
+  expect(sensitiveUrls).toEqual([])
 })

@@ -183,7 +183,7 @@ MRR/
 - 执行分支清理前，先检查 `git worktree list --porcelain`、`git branch -vv`、各 worktree 的 `git status --short`、上游领先/落后和关联 PR 状态，并报告拟清理清单。
 - 不得仅因分支没有 worktree、落后 `main`、名称陌生或长期未更新就删除；须确认独有提交及 PR 状态。远程跟踪引用消失也不代表本地提交已安全保存。
 - 有未提交改动的 worktree 或分支必须保留并报告；不得为清理而自动 `reset`、`clean`、强制移除 worktree、覆盖文件或把改动混入无关 PR。不得擅自提交或 stash 用户改动。
-- PR 合并后，先确认 worktree 干净，再移除专属 worktree 和本地分支；普通情况使用 `git branch -d`。Squash/rebase 导致祖先检查不通过时，须以已合并 PR、对应 head SHA 和目标分支已包含的变更为证据，才可清理本地分支，并说明依据。默认不删除远程分支；仅在仓库策略或用户要求下处理。
+- PR 合并后，先确认 worktree 干净，再移除专属 worktree 和本地分支；普通情况使用 `git branch -d`。Squash/rebase 导致祖先检查不通过时，须以已合并 PR、对应 head SHA 和目标分支已包含的变更为证据，才可清理本地分支，并说明依据。2026-12-06 维护者授权将已合并来源远程分支、专属 worktree 和本地分支回收纳入每次 PR 的完成标准；保护 main、集成/发布分支、其他开放 PR 所依赖的分支及所有未验证提交。合并后在独立的主工作区执行 `python scripts/post_merge_cleanup.py <PR号>` 预演，确认清单和停止相关进程后使用 `--apply`（有专属 worktree 时附 `--idle-worktree <路径>`）；忽略文件也必须先核对、必要时本地归档，禁止强制清理。工具阻断时记录保留原因；跨集成历史须另行核对合并链。
 - `git fetch --prune` 只清理已不存在的远程跟踪引用；`git worktree prune` 只清理确认路径已不存在的孤立登记。执行前检查清理对象，不能把它们当作删除活跃 worktree 或远程分支的命令。
 - `main` 只允许快进同步到 `origin/main`，不得重置或强制更新。分支清理后复查 `main`、worktree 列表和剩余未提交改动，并在结果中列出删除项与保留原因。
 

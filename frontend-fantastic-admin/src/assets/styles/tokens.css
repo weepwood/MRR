@@ -18,14 +18,15 @@
    * （Chrome 实测该处 24 个字形全部命中 NSimSun）。
    * 中文字体排在 Consolas 之后、通用族之前：Consolas 无汉字，缺字时才不会又退回宋体。
    */
+  --mrr-font-sans: inter, "HarmonyOS Sans SC", -apple-system, blinkmacsystemfont, "Segoe UI", "Microsoft YaHei", sans-serif;
   --mrr-font-mono: ui-monospace, "SFMono-Regular", "Menlo", "Monaco", "Consolas", "Liberation Mono", "Microsoft YaHei", "HarmonyOS Sans SC", monospace;
 
   /* 页面宽度 */
   --mrr-content-fluid: 1720px;
   --mrr-content-standard: 1440px;
   --mrr-content-narrow: 1120px;
-  --mrr-page-gap: 24px;
-  --mrr-summary-min-height: 110px;
+  --mrr-page-gap: var(--mrr-space-5);
+  --mrr-summary-min-height: calc(2px + var(--mrr-space-4) * 2 + var(--mrr-font-size-title-compact) * 1.3 + 7px + var(--mrr-font-size-sm) * 1.6);
 
   /* 4px 基础间距 */
   --mrr-space-1: 4px;
@@ -110,9 +111,27 @@
   --mrr-font-size-lg: 16px;
   --mrr-font-size-title: 26px;
   --mrr-font-size-title-compact: 22px;
+  --mrr-font-size-metric: var(--mrr-font-size-title);
+  --mrr-font-weight-heading: 650;
+  --mrr-font-weight-label: 600;
+  --mrr-line-height-label: 1.5;
+  --mrr-metric-min-width: 220px;
+  --mrr-metric-wide-min-width: 260px;
+  --mrr-chart-axis-font-size: var(--mrr-font-size-xs);
+  --mrr-chart-legend-font-size: var(--mrr-font-size-xs);
+  --mrr-chart-loading-mask: rgb(255 255 255 / 72%);
 
   /* 控件尺寸 */
   --mrr-input-height: 33px;
+  --mrr-field-font-size: var(--mrr-font-size-sm);
+  --mrr-field-padding-x: 11px;
+  --mrr-field-padding-x-sm: 9px;
+  --mrr-field-padding-x-lg: 12px;
+  --mrr-textarea-min-height: 92px;
+  --mrr-textarea-padding-y: 9px;
+  --mrr-textarea-line-height: 1.55;
+  --mrr-field-focus-bg: var(--mrr-background);
+  --mrr-field-shadow: var(--mrr-shadow-xs);
   --mrr-control-height: var(--mrr-input-height);
   --mrr-control-height-compact: var(--mrr-control-height);
   --mrr-control-height-large: var(--mrr-control-height);
@@ -120,11 +139,12 @@
   --mrr-table-row-height: 46px;
 
   /*
-   * 按钮几何：项目并存两套按钮（Element Plus 的 .el-button 与 reka-ui 封装的
-   * .fa-button-control），两族必须读同一组数值，否则同一条工具栏里出现
+   * 按钮几何：统一 Element Plus 实现及其共享语义规格读取同一组数值，避免工具栏出现
    * 13/14px 字号、11/14/16px 内边距的混合排版，看起来像两个系统拼起来。
    * 修改按钮字号或内边距只改这里；主题若要换密度，在主题文件里覆盖同名令牌。
    */
+  --mrr-control-icon-size: 16px;
+  --mrr-button-icon-gap: 6px;
   --mrr-button-font-size: 13px;
   --mrr-button-padding-x: 14px;
   --mrr-button-font-size-sm: 12px;
@@ -155,6 +175,12 @@
   --mrr-secondary: hsl(var(--secondary));
   --mrr-secondary-foreground: hsl(var(--secondary-foreground));
   --mrr-muted: hsl(var(--muted));
+  --mrr-section-heading-bg: #f8fafc;
+  --mrr-segmented-track: #e4eaf2;
+  --mrr-segmented-selection: var(--mrr-card);
+  --mrr-switch-track: #8795a9;
+  --mrr-scroll-thumb: #b4bfcd;
+  --mrr-scroll-thumb-hover: #8795a9;
   --mrr-muted-foreground: hsl(var(--muted-foreground));
   --mrr-accent: hsl(var(--accent));
   --mrr-accent-foreground: hsl(var(--accent-foreground));
@@ -167,6 +193,7 @@
    * 若这里写成 color-mix()，Chrome 86 上整条声明失效会退化成 currentColor（墨色描边）。
    */
   --mrr-border-strong: rgb(15 23 42 / 16%);
+  --mrr-table-stripe-bg: var(--mrr-muted);
   --mrr-ring: color-mix(in srgb, var(--color-primary) 72%, hsl(var(--ring)));
   --mrr-primary: var(--color-primary);
   --mrr-primary-foreground: #fff;
@@ -273,13 +300,21 @@
   --color-border-strong: rgb(0 0 0 / 18%);
 
   &.dark {
+    --mrr-chart-loading-mask: rgb(16 20 28 / 72%);
+    --mrr-section-heading-bg: #1c202a;
+    --mrr-segmented-track: #252b37;
+    --mrr-segmented-selection: #394352;
+    --mrr-switch-track: #687588;
+    --mrr-scroll-thumb: #4d596b;
+    --mrr-scroll-thumb-hover: #78869b;
+
     color-scheme: dark;
 
     --scrollbar-color: 240 3.7% 15.9%;
     --mrr-input: color-mix(in srgb, var(--mrr-foreground) 15%, transparent);
     --mrr-border-strong: rgb(255 255 255 / 16%);
+    --mrr-table-stripe-bg: var(--mrr-background);
     --mrr-control-bg-disabled: color-mix(in srgb, var(--mrr-muted) 80%, black);
-    --mrr-control-border: var(--mrr-input);
     --mrr-control-border-hover: color-mix(in srgb, var(--mrr-foreground) 24%, var(--mrr-input));
     --mrr-destructive-muted: color-mix(in srgb, var(--mrr-destructive) 20%, var(--mrr-card));
     --mrr-navigation-bg-solid: #131821;
@@ -314,3 +349,9 @@
  * border-radius 决定，corner-shape 只改变圆角内部的曲率。开关与排除规则集中
  * 放在那个文件里，令牌层不再参与形状决策。
  */
+
+/* A bounded startup font fallback remains stable until the next document load. */
+:root[data-mrr-startup-font="system"] {
+  --mrr-font-sans: inter, -apple-system, blinkmacsystemfont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  --mrr-font-mono: ui-monospace, "SFMono-Regular", "Menlo", "Monaco", "Consolas", "Liberation Mono", "Microsoft YaHei", monospace;
+}

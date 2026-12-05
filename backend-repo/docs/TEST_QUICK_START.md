@@ -242,7 +242,7 @@ public void testDebug() {
 
 - [完整集成测试指南](./INTEGRATION_TEST_GUIDE.md)
 - [API 文档](http://localhost:18045/swagger-ui.html)
-- [数据库 Schema](../src/main/resources/schema-postgresql.sql)
+- [数据库迁移目录](../src/main/resources/db/migration)（结构与种子数据由 Flyway 管理，无手工 schema 文件）
 
 ## 💡 提示
 

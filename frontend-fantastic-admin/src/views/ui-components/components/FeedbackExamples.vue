@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ExampleId } from '../catalog'
-import { nextTick, ref, watch } from 'vue'
+import { nextTick, ref } from 'vue'
 
 defineProps<{ example: ExampleId }>()
 
@@ -9,17 +9,24 @@ const modalOpen = ref(false)
 const drawerOpen = ref(false)
 const message = ref('选择一个浮层查看实际效果。')
 const glassBlur = ref(true)
+const popover = ref<{ hide: () => void }>()
+const popoverPosition = {
+  modifiers: [
+    { name: 'flip', options: { fallbackPlacements: ['top-start'], flipVariations: false } },
+    { name: 'preventOverflow', options: { padding: 12, tether: false } },
+  ],
+}
 const modalTrigger = ref<{ $el: HTMLButtonElement }>()
 const drawerTrigger = ref<{ $el: HTMLButtonElement }>()
 
-// 浮层由 v-model 打开，页面负责把关闭后的焦点交还对应触发按钮。
-watch([modalOpen, drawerOpen], async ([modal, drawer], [previousModal, previousDrawer]) => {
+// Only restore focus after the actual close lifecycle. A newly opened overlay
+// owns focus; an earlier close must not pull focus out of it.
+async function restoreFocus(kind: 'modal' | 'drawer') {
   await nextTick()
-  const trigger = previousModal && !modal ? modalTrigger.value : previousDrawer && !drawer ? drawerTrigger.value : undefined
-  if (trigger?.$el.isConnected) {
-    trigger.$el.focus()
-  }
-}, { flush: 'post' })
+  if (modalOpen.value || drawerOpen.value) { return }
+  const trigger = kind === 'modal' ? modalTrigger.value : drawerTrigger.value
+  if (trigger?.$el.isConnected) { trigger.$el.focus() }
+}
 
 function confirm(kind: string) {
   modalOpen.value = false
@@ -52,35 +59,35 @@ function confirm(kind: string) {
       <p class="example-note">
         进度示例 64%
       </p>
-      <FaProgress :model-value="64" aria-label="演示任务进度 64%" />
+      <el-progress :percentage="64" :stroke-width="16" :show-text="false" class="mrr-compact-progress" aria-label="演示任务进度 64%" />
     </div>
   </div>
   <div v-else-if="example === 'overlays'" class="example-stack">
     <div class="example-row">
-      <FaButton ref="modalTrigger" variant="outline" @click="modalOpen = true">
+      <el-button ref="modalTrigger" class="mrr-button-flow" :auto-insert-space="false" @click="modalOpen = true">
         打开对话框
-      </FaButton>
-      <FaButton ref="drawerTrigger" variant="outline" @click="drawerOpen = true">
+      </el-button>
+      <el-button ref="drawerTrigger" class="mrr-button-flow" :auto-insert-space="false" @click="drawerOpen = true">
         打开抽屉
-      </FaButton>
-      <FaPopover side="bottom" align="start" :collision-padding="12">
-        <FaButton variant="outline">
-          打开气泡
-        </FaButton>
-        <template #panel>
-          <p>气泡用于补充轻量说明，点击外部或按 Escape 关闭。</p>
+      </el-button>
+      <el-popover ref="popover" role="dialog" trigger="click" placement="bottom-start" :popper-options="popoverPosition" :offset="4" :show-arrow="false" width="max-content" popper-class="mrr-light-popover">
+        <template #reference>
+          <el-button class="mrr-button-flow" :auto-insert-space="false" @keydown.esc="popover?.hide()">
+            打开气泡
+          </el-button>
         </template>
-      </FaPopover>
+        <p>气泡用于补充轻量说明，点击外部或按 Escape 关闭。</p>
+      </el-popover>
     </div>
     <p class="example-note" role="status">
       {{ message }}
     </p>
-    <FaModal v-model="modalOpen" title="对话框示例" description="预览标题、内容、操作与焦点。" show-cancel-button open-auto-focus class="gallery-demo-dialog" @confirm="confirm('对话框')">
+    <MrrDialog v-model="modalOpen" title="对话框示例" description="预览标题、内容、操作与焦点。" show-cancel-button class="gallery-demo-dialog" @closed="restoreFocus('modal')" @confirm="confirm('对话框')">
       <p>这是一个真实的对话框组件。可以确认、取消，或按 Escape 关闭。</p>
-    </FaModal>
-    <FaDrawer v-model="drawerOpen" title="抽屉示例" description="查看侧边详情与底部操作。" show-cancel-button open-auto-focus content-class="gallery-demo-drawer" @confirm="confirm('抽屉')">
+    </MrrDialog>
+    <MrrDrawer v-model="drawerOpen" title="抽屉示例" description="查看侧边详情与底部操作。" show-cancel-button content-class="gallery-demo-drawer" @closed="restoreFocus('drawer')" @confirm="confirm('抽屉')">
       <p>这是合成的详情内容，用于验收抽屉的阅读和关闭体验。</p>
-    </FaDrawer>
+    </MrrDrawer>
   </div>
   <div v-else class="example-stack">
     <p class="example-note">
@@ -102,7 +109,7 @@ function confirm(kind: string) {
       </div>
     </div>
     <div class="example-row">
-      <FaSwitch :id="`${example}-glass-switch`" v-model="glassBlur" />
+      <el-switch :id="`${example}-glass-switch`" v-model="glassBlur" />
       <label :for="`${example}-glass-switch`">启用毛玻璃（关闭则对比生产 UI 的不透明表面）</label>
     </div>
   </div>

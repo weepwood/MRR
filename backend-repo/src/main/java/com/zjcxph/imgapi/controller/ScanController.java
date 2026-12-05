@@ -260,6 +260,9 @@ public class ScanController {
         String fileName = "scan-batch-" + System.currentTimeMillis() + ".zip";
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName + "\"")
+                .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
+                .header(HttpHeaders.PRAGMA, "no-cache")
+                .header(HttpHeaders.EXPIRES, "0")
                 .contentType(MediaType.APPLICATION_OCTET_STREAM)
                 .body(body);
     }

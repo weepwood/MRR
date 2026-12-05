@@ -137,7 +137,9 @@ def verify_local_config_excluded(jar: Path) -> None:
     with ZipFile(jar) as archive:
         if any(name in archive.namelist() for name in (
                 'BOOT-INF/classes/application-local.properties',
-                'BOOT-INF/classes/application-local.yml', 'BOOT-INF/classes/application-local.yaml')):
+                'BOOT-INF/classes/application-local.yml', 'BOOT-INF/classes/application-local.yaml',
+                'BOOT-INF/classes/application-mac.properties',
+                'BOOT-INF/classes/application-mac.yml', 'BOOT-INF/classes/application-mac.yaml')):
             raise RuntimeError('Local configuration is embedded in the JAR. Rebuild with clean and local.config.exclude=true.')
 
 

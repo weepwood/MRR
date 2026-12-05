@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 
 const overviewUrl = '**/api/v1/operations/overview'
 const snapshotTime = '2026-11-02T01:00:00Z'
@@ -42,7 +43,11 @@ test('shows the first load failure and distinguishes current, maintenance and st
   await expect(dashboard.getByText('总览快照')).toHaveCount(0)
   await refresh.click()
   await expect(dashboard.getByText('当前允许业务写入。')).toBeVisible()
-  await expect(dashboard.getByText('等待 0 · 处理中 0')).toBeVisible()
+  const taskInfo = dashboard.getByRole('button', { name: '查看活跃导出任务说明' })
+  await expect(taskInfo).toBeVisible()
+  await taskInfo.hover()
+  await expect(page.getByText('等待 0 · 处理中 0', { exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
   await refresh.click()
   await expect(dashboard.getByText('主动维护已开启，业务写入暂停。')).toBeVisible()
   await refresh.click()
@@ -123,6 +128,33 @@ test('维护模式确认保留非空校验，按 Esc 退出确认不发送写请
   expect(disables).toBe(1)
 })
 
+test('维护状态读取失败时禁止变更，重新检查后恢复', async ({ page }) => {
+  let reads = 0
+  let writes = 0
+  await page.route(overviewUrl, route => route.fulfill({ json: { code: 200, data: snapshot('READ_WRITE') } }))
+  await page.route('**/api/v1/operations/readiness**', route => route.fulfill({ json: { code: 200, data: snapshot('READ_WRITE').readiness } }))
+  await page.route('**/api/v1/operations/maintenance', async (route) => {
+    reads++
+    if (reads === 1) {
+      await route.fulfill({ status: 503, json: { code: 503, message: '合成测试：维护状态读取失败' } })
+      return
+    }
+    await route.fulfill({ json: { code: 200, data: { enabled: false } } })
+  })
+  await page.route('**/api/v1/operations/maintenance/enable', async (route) => {
+    writes++
+    await route.fulfill({ json: { code: 200, data: { enabled: true } } })
+  })
+  await page.goto('/operations-center?tab=maintenance')
+  await expect(page.getByText('维护状态读取失败，请重新检查')).toBeVisible()
+  await expect(page.getByText('主动维护模式未启用', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '进入维护模式', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: '重新检查', exact: true }).click()
+  await expect(page.getByText('主动维护模式未启用', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '进入维护模式', exact: true })).toBeEnabled()
+  expect(writes).toBe(0)
+})
+
 test('shows configured delivery mode and read-only partition status, labels stale on failure', async ({ page }) => {
   await page.route(overviewUrl, route => route.fulfill({
     json: { code: 200, data: { ...snapshot('READ_WRITE'), imageDeliveryMode: 'gateway' } },
@@ -180,7 +212,7 @@ test('NAS 节点熔断和实际许可状态可见但不显示源地址', async (
   const dashboard = page.locator('.overview-dashboard')
   await expect(dashboard.getByText('NAS 节点运行状态', { exact: true })).toBeVisible()
   await expect(dashboard.getByText('全局许可 1 / 2')).toBeVisible()
-  await expect(dashboard.getByText('熔断冷却')).toBeVisible()
+  await expect(dashboard.getByText('熔断冷却', { exact: true })).toBeVisible()
   await expect(dashboard.getByText('探针进行中')).toBeVisible()
 })
 
@@ -215,4 +247,172 @@ test('存储异常事件展示有界累计及恢复建议', async ({ page }) => 
   await expect(dashboard.getByText('NAS 节点 1 · 进入熔断')).toBeVisible()
   await expect(dashboard.getByText('不要强制释放未关闭资源', { exact: false })).toBeVisible()
   await expect(dashboard.getByText('重启清空', { exact: false })).toBeVisible()
+})
+
+test('单张正文校验使用明确ID并区分无基线与完整校验', async ({ page }) => {
+  let requests = 0
+  await page.route('**/api/v1/operations/image-content/verify', async (route) => {
+    requests++
+    expect(route.request().method()).toBe('POST')
+    expect(route.request().postDataJSON()).toEqual({ imageId: 1 })
+    await route.fulfill({ json: { code: 200, data: { imageId: 1, status: 'READABLE_NO_BASELINE', bytesRead: 1024, checkedAt: snapshotTime, scope: 'SINGLE_IMAGE_BOUNDED' } } })
+  })
+  await page.goto('/operations-center?tab=image')
+  const button = page.getByRole('button', { name: '校验单张正文' })
+  await expect(button).toBeDisabled()
+  const id = page.getByRole('spinbutton')
+  await id.fill('1')
+  await button.click()
+  await expect(page.getByText('可读，缺少有效校验基线')).toBeVisible()
+  await expect(page.getByText('不代表整案完整性', { exact: false })).toBeVisible()
+  await id.fill('2')
+  await expect(page.getByText('可读，缺少有效校验基线')).toHaveCount(0)
+  expect(requests).toBe(1)
+})
+
+test('持久运行历史展示相邻采样变化、缺口及七天范围', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
+    layout: { enableMobileAdaptation: true },
+  })))
+  await page.goto('/operations-center')
+  await expect(page.getByRole('heading', { name: '运行历史与容量趋势' })).toBeVisible()
+  await expect(page.getByRole('img', { name: 'JVM 堆内存历史' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '相邻采样状态变化' })).toBeVisible()
+  await expect(page.getByText('正常读写 → 自动降级', { exact: false }).first()).toBeVisible()
+  const response = page.waitForResponse(r => r.url().includes('/operations/history') && r.url().includes('hours=168'))
+  await page.getByText('7 天', { exact: true }).click()
+  const result = (await (await response).json()).data
+  expect(result.hours).toBe(168)
+  expect(result.samples.length).toBeLessThan(2017)
+  await expect(page.getByRole('img', { name: '扫描表容量历史' })).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(() => page.locator('.overview-dashboard').evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+  await page.screenshot({ path: test.info().outputPath('operations-history.png'), fullPage: true })
+})
+
+test('历史未启用时不展示伪造的零值图表', async ({ page }) => {
+  await page.route('**/api/v1/operations/history?*', route => route.fulfill({ json: { code: 200, data: {
+    enabled: false,
+    hours: 24,
+    bucketSeconds: 300,
+    from: '2026-11-01T00:00:00Z',
+    to: '2026-11-02T00:00:00Z',
+    samples: [],
+  } } }))
+  await page.goto('/operations-center')
+  await expect(page.getByText('持久历史采集尚未启用')).toBeVisible()
+  await expect(page.getByRole('img', { name: 'JVM 堆内存历史' })).toHaveCount(0)
+})
+
+test('Nginx 默认关闭时禁止校验，显式检查仅发送固定请求', async ({ page }) => {
+  let calls = 0
+  await page.route('**/api/v1/operations/nginx', route => route.fulfill({ json: { code: 200, data: {
+    enabled: false,
+    state: 'DISABLED',
+    configBytes: null,
+    configModifiedAt: null,
+  } } }))
+  await page.route('**/api/v1/operations/nginx/check', (route) => {
+    calls++
+    expect(route.request().method()).toBe('POST')
+    expect(route.request().postData()).toBeNull()
+    return route.fulfill({ json: { code: 200, data: { status: 'FAILED', checkedAt: snapshotTime, exitCode: 1 } } })
+  })
+  await page.goto('/operations-center')
+  await expect(page.getByText('配置检查未启用', { exact: true })).toBeVisible()
+  const check = page.getByRole('button', { name: '校验配置语法' })
+  await expect(check).toBeDisabled()
+  expect(calls).toBe(0)
+  await page.unroute('**/api/v1/operations/nginx')
+  await page.route('**/api/v1/operations/nginx', route => route.fulfill({ json: { code: 200, data: {
+    enabled: true,
+    state: 'AVAILABLE',
+    configBytes: 1234,
+    configModifiedAt: snapshotTime,
+  } } }))
+  await page.getByRole('button', { name: '刷新配置状态' }).click()
+  await expect(check).toBeEnabled()
+  await check.click()
+  await expect(page.getByText('配置语法校验失败', { exact: true })).toBeVisible()
+  await expect(page.getByText('退出码 1', { exact: false })).toBeVisible()
+  expect(calls).toBe(1)
+  await page.route('**/api/v1/operations/nginx/version', (route) => {
+    expect(route.request().method()).toBe('POST')
+    expect(route.request().postData()).toBeNull()
+    return route.fulfill({ json: { code: 200, data: { state: 'AVAILABLE', version: '1.28.0', observedAt: snapshotTime } } })
+  })
+  await page.route('**/api/v1/operations/nginx/listener-hints', route => route.fulfill({ json: { code: 200, data: { state: 'TEXT_HINTS', ports: [80], observedAt: snapshotTime } } }))
+  await page.getByRole('button', { name: '读取安装版本' }).click()
+  await expect(page.getByText('安装程序版本 Nginx 1.28.0', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: '核对监听配置文本' }).click()
+  await expect(page.getByText('独立数值 listen 文本提示：80', { exact: false })).toBeVisible()
+  await expect(page.getByText('不是生效监听配置或端口状态', { exact: false })).toBeVisible()
+})
+
+test('持久存储熔断事件区分真实状态机事件与采样变化', async ({ page }) => {
+  await page.goto('/operations-center')
+  await expect(page.getByRole('heading', { name: '持久存储熔断事件' })).toBeVisible()
+  await expect(page.getByText('已采集 5 条事件。', { exact: false })).toBeVisible()
+  await expect(page.getByRole('cell', { name: '仅元数据成功', exact: true })).toBeVisible()
+  const response = page.waitForResponse(r => r.url().includes('/storage-circuit-history') && r.url().includes('hours=168'))
+  await page.getByText('近 7 天', { exact: true }).click()
+  expect((await (await response).json()).data.hours).toBe(168)
+  await expect(page.getByRole('cell', { name: '节点恢复', exact: true })).toBeVisible()
+})
+
+test('Nginx 按需观察进程并仅展示投影日志，切换类别清除旧结果', async ({ page }) => {
+  let reads = 0
+  await page.route('**/api/v1/operations/nginx/runtime', route => route.fulfill({ json: { code: 200, data: { state: 'PROCESS_MATCHED', observedAt: snapshotTime } } }))
+  await page.route('**/api/v1/operations/nginx/logs?*', (route) => {
+    reads++
+    const kind = new URL(route.request().url()).searchParams.get('kind')
+    return route.fulfill({ json: { code: 200, data: { state: 'AVAILABLE', kind, observedAt: snapshotTime, truncated: true, omitted: 1, entries: [kind === 'access' ? { time: snapshotTime, method: 'GET', status: 502, requestSeconds: 0.25, severity: null } : { time: '2026-11-02T01:00:00', method: null, status: null, requestSeconds: null, severity: 'error' }] } } })
+  })
+  await page.goto('/operations-center')
+  await expect(page.getByRole('heading', { name: 'Nginx 运行观察与脱敏日志' })).toBeVisible()
+  expect(reads).toBe(0)
+  await page.getByRole('button', { name: '核对本地进程' }).click()
+  await expect(page.getByText('PID 对应本地安装程序正在运行', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '读取脱敏日志' }).click()
+  await expect(page.getByRole('cell', { name: '502', exact: true })).toBeVisible()
+  await page.getByText('错误级别', { exact: true }).click()
+  await expect(page.getByRole('cell', { name: '502', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: '读取脱敏日志' }).click()
+  await expect(page.getByRole('cell', { name: 'error', exact: true })).toBeVisible()
+  expect(reads).toBe(2)
+  await page.route('**/api/v1/operations/nginx/windows-observation', (route) => {
+    expect(route.request().method()).toBe('POST')
+    expect(route.request().postData()).toBeNull()
+    return route.fulfill({ json: { code: 200, data: { state: 'OBSERVED', serviceState: 'RUNNING', listenerState: 'OBSERVED', ports: [80], observedAt: snapshotTime } } })
+  })
+  await page.getByRole('button', { name: '核对 Windows 服务与 TCP 监听' }).click()
+  await expect(page.getByText('MRR-Gateway 服务：运行中', { exact: true })).toBeVisible()
+  await expect(page.getByText('已核对 Nginx 进程的本地 TCP 监听：80', { exact: true })).toBeVisible()
+  await expect(page.getByText('不证明两者属于同一启动链', { exact: false })).toBeVisible()
+})
+
+test('运维排查入口连接存储历史、运行历史与专用分析页面', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const data = { ...snapshot('READ_WRITE'), nasRuntime: { inUse: 1, limit: 2, nodes: [{ ordinal: 1, state: 'OPEN', inUse: 1, limit: 1 }] } }
+  await page.route(overviewUrl, route => route.fulfill({ json: { code: 200, data } }))
+  await page.goto('/operations-center')
+  const grid = page.locator('.investigation-grid')
+  await expect(grid).toBeVisible()
+  await grid.screenshot({ path: testInfo.outputPath('investigation.png'), animations: 'disabled' })
+  await grid.getByRole('button', { name: /运行历史/ }).click()
+  await expect(page.getByRole('region', { name: '运行历史排查区' })).toBeFocused()
+  await page.getByRole('button', { name: '查看 NAS 历史事件' }).click()
+  const region = page.getByRole('region', { name: '存储事件排查区' })
+  await expect(region).toBeFocused()
+  await expect(region.getByRole('status')).toContainText('匹配 5 / 已加载 5')
+  await region.getByRole('combobox', { name: '存储历史事件类型' }).focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('option', { name: '节点恢复' }).click()
+  await expect(region.getByRole('status')).toContainText('匹配 1 / 已加载 5')
+  await region.getByRole('button', { name: '重置存储事件筛选' }).click()
+  await expect(region.getByRole('status')).toContainText('匹配 5 / 已加载 5')
+  await grid.getByRole('button', { name: /接口性能/ }).click()
+  await expect(page).toHaveURL(/response-analysis$/)
+  await expect(page.getByRole('heading', { name: '接口响应分析', exact: true })).toBeVisible()
 })

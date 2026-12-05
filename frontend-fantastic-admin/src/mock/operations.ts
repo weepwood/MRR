@@ -119,6 +119,50 @@ export default defineFakeRoute([
     }),
   },
   { url: '/api/v1/operations/overview', response: () => demoOk(overview()) },
+  { url: '/api/v1/operations/query-diagnostics', method: 'POST', response: () => demoError(503, '静态演示不执行真实数据库查询诊断') },
+  { url: '/api/v1/operations/nginx', response: () => demoOk({ enabled: false, state: 'DISABLED', configBytes: null, configModifiedAt: null }) },
+  { url: '/api/v1/operations/nginx/windows-observation', method: 'POST', response: () => demoOk({ state: 'DISABLED', serviceState: 'UNAVAILABLE', listenerState: 'UNAVAILABLE', ports: [], observedAt: new Date().toISOString() }) },
+  { url: '/api/v1/operations/nginx/runtime', response: () => demoOk({ state: 'DISABLED', observedAt: new Date().toISOString() }) },
+  { url: '/api/v1/operations/nginx/logs', response: ({ query }) => demoOk({ state: 'DISABLED', kind: query?.kind ?? 'access', observedAt: new Date().toISOString(), truncated: false, omitted: 0, entries: [] }) },
+  { url: '/api/v1/operations/nginx/listener-hints', response: () => demoOk({ state: 'DISABLED', ports: [], observedAt: new Date().toISOString() }) },
+  { url: '/api/v1/operations/nginx/version', method: 'POST', response: () => demoOk({ state: 'DISABLED', version: null, observedAt: new Date().toISOString() }) },
+  { url: '/api/v1/operations/nginx/check', method: 'POST', response: () => demoOk({ status: 'DISABLED', checkedAt: new Date().toISOString(), exitCode: null }) },
+  {
+    url: '/api/v1/operations/history',
+    response: ({ query }) => {
+      const hours = Number(query.hours ?? 24)
+      if (hours !== 24 && hours !== 168) { return demoError(400, '仅支持最近24小时或7天') }
+      const to = Date.now()
+      const from = to - hours * 3600000
+      const end = Math.floor(to / 300000) * 300000
+      const samples = Array.from({ length: hours * 12 }, (_, i) => {
+        const at = end - (hours * 12 - 1 - i) * 300000
+        const degraded = i % 96 >= 40 && i % 96 < 43
+        return { sampledAt: new Date(at).toISOString(), readinessCheckedAt: new Date(at - 15000).toISOString(), mode: degraded ? 'READ_ONLY_DEGRADED' : 'READ_WRITE', criticalFailures: degraded ? 1 : 0, heapUsedBytes: (180 + i % 90) * 1048576, heapMaxBytes: 512 * 1048576, scanTotalBytes: 20015456256, storageOpenNodes: degraded ? 1 : 0, storageWaiting: degraded ? 2 : 0 }
+      }).filter((_, i) => i % 71 !== 0)
+      return demoOk({ enabled: true, hours, bucketSeconds: 300, from: new Date(from).toISOString(), to: new Date(to).toISOString(), samples })
+    },
+  },
+  {
+    url: '/api/v1/operations/storage-circuit-history',
+    response: ({ query }) => {
+      const hours = Number(query?.hours ?? 24)
+      if (hours !== 24 && hours !== 168) { return demoError(400, '仅支持最近24小时或7天') }
+      // Synthetic state-machine observations, independent from sampled mode changes.
+      const at = Math.floor(Date.now() / 300000) * 300000 - 3600000
+      const circuitId = '00000000-0000-4000-8000-000000000001'
+      const events = ['OPENED', 'PROBE_STARTED', 'METADATA_ONLY', 'PROBE_STARTED', 'RECOVERED'].map((eventType, i) => ({
+        circuitId,
+        sequence: i + 1,
+        sourceKind: 'NAS',
+        nodeOrdinal: 1,
+        eventType,
+        occurredAt: new Date(at + i * 30000).toISOString(),
+        collectedAt: new Date(at + i * 30000 + 10000).toISOString(),
+      })).reverse()
+      return demoOk({ enabled: true, hours, truncated: false, events })
+    },
+  },
   { url: '/api/v1/operations/readiness', response: () => demoOk(readiness()) },
   { url: '/api/v1/operations/readiness/refresh', method: 'POST', response: () => demoOk(readiness()) },
   { url: '/api/v1/operations/maintenance', response: () => demoOk({ ...maintenance }) },
@@ -145,6 +189,13 @@ export default defineFakeRoute([
       previousCreatedAt = new Date().toISOString()
       return demoOk({ version: previousVersion, createdBy: 'demo-admin', saved: true })
     },
+  },
+  {
+    url: '/api/v1/operations/image-content/verify',
+    method: 'POST',
+    response: ({ body }) => Number(body?.imageId) === 1
+      ? demoOk({ imageId: 1, status: 'READABLE_NO_BASELINE', bytesRead: 1024, checkedAt: new Date().toISOString(), scope: 'SINGLE_IMAGE_BOUNDED' })
+      : { code: 404, message: '未找到合成样本', data: null },
   },
   {
     url: '/api/v1/operations/image-source',

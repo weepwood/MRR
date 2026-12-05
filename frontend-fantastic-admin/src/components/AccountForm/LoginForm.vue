@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { AuthProfile } from '@/utils/auth-storage'
-import { toTypedSchema } from '@vee-validate/zod'
 import { ElMessage } from 'element-plus'
 import { Eye, EyeOff, KeyRound as Key, UserRound as UserFilled } from 'lucide-vue-next'
 import { useForm } from 'vee-validate'
@@ -9,6 +8,7 @@ import * as z from 'zod'
 import apiUser from '@/api/modules/user'
 import { FormControl, FormField, FormItem, FormMessage } from '@/ui/shadcn/ui/form'
 import { readRememberedAccount, writeRememberedAccount } from '@/utils/auth-storage'
+import { toAccountSchema } from './account-schema'
 
 defineOptions({ name: 'LoginForm' })
 
@@ -33,7 +33,7 @@ function resolveMessage(payload: any, fallback: string): string {
 }
 
 const form = useForm({
-  validationSchema: toTypedSchema(z.object({
+  validationSchema: toAccountSchema(z.object({
     account: z.string().trim().min(1, '请输入用户名'),
     password: z.string().min(1, '请输入密码'),
     remember: z.boolean(),
@@ -67,9 +67,10 @@ const onSubmit = form.handleSubmit(async (values) => {
     emits('onLogin', values.account.trim())
   }
   catch (error: any) {
-    console.error('Login failed:', error)
+    const status = error?.response?.status
+    console.error('Login failed:', Number.isInteger(status) && status >= 100 && status <= 599 ? status : 'network')
     ElMessage({
-      message: resolveMessage(error.response?.data, '登录失败，请重试'),
+      message: resolveMessage(error?.response?.data, '登录失败，请重试'),
       type: 'error',
       grouping: true,
       offset: 72,
@@ -114,12 +115,13 @@ const onSubmit = form.handleSubmit(async (values) => {
                 <span class="input-icon">
                   <el-icon><UserFilled /></el-icon>
                 </span>
-                <FaInput
+                <el-input
                   id="login-account"
                   type="text"
                   placeholder="请输入系统用户名"
                   autocomplete="username"
                   class="w-full"
+                  :aria-invalid="errors.length > 0"
                   v-bind="componentField"
                 />
               </div>
@@ -138,12 +140,13 @@ const onSubmit = form.handleSubmit(async (values) => {
                 <span class="input-icon">
                   <el-icon><Key /></el-icon>
                 </span>
-                <FaInput
+                <el-input
                   id="login-password"
                   :type="showPassword ? 'text' : 'password'"
                   placeholder="请输入登录密码"
                   autocomplete="current-password"
                   class="w-full"
+                  :aria-invalid="errors.length > 0"
                   v-bind="componentField"
                 />
                 <button
@@ -162,12 +165,12 @@ const onSubmit = form.handleSubmit(async (values) => {
 
         <div class="form-options">
           <div class="remember-control">
-            <FormField v-slot="{ componentField }" type="checkbox" name="remember">
+            <FormField v-slot="{ value, setValue, handleBlur }" name="remember">
               <FormItem>
                 <FormControl>
-                  <FaCheckbox v-bind="componentField">
+                  <el-checkbox class="remember-checkbox" name="remember" :model-value="value" @update:model-value="val => setValue(val === true)" @blur="handleBlur">
                     记住用户名
-                  </FaCheckbox>
+                  </el-checkbox>
                 </FormControl>
               </FormItem>
             </FormField>
@@ -177,15 +180,16 @@ const onSubmit = form.handleSubmit(async (values) => {
       </div>
     </section>
 
-    <FaButton
+    <el-button
+      :auto-insert-space="false"
       :loading="loading"
-      size="lg"
+      size="large"
       class="login-submit-btn"
-      type="submit"
+      native-type="submit" type="primary"
     >
       <FaIcon v-if="!loading" name="i-lucide:log-in" />
       {{ buttonText }}
-    </FaButton>
+    </el-button>
   </form>
 </template>
 
@@ -338,33 +342,35 @@ const onSubmit = form.handleSubmit(async (values) => {
   pointer-events: none;
 }
 
-.input-shell :deep(.fa-input__wrapper),
-.input-shell :deep(input) {
-  width: 100%;
+/* One field surface, with the original login-specific icon gutters. */
+.input-shell :deep(.el-input__wrapper) {
+  box-sizing: border-box;
   height: var(--auth-input-height, var(--mrr-input-height));
-  padding-right: 14px;
-  padding-left: 42px;
-  font-size: 14px;
-  color: var(--mrr-foreground);
+  min-height: var(--auth-input-height, var(--mrr-input-height));
+  padding: 0 14px 0 42px;
   background: var(--mrr-control-bg);
-  border-color: var(--mrr-control-border);
   border-radius: var(--mrr-control-radius);
-  box-shadow: none;
+  box-shadow: 0 0 0 1px var(--mrr-control-border) inset;
 }
 
-.password-shell :deep(input) {
+.input-shell :deep(.el-input__inner) {
+  height: 100%;
+  padding: 0;
+  font-size: 14px;
+  color: var(--mrr-foreground);
+  background: transparent;
+}
+
+.password-shell :deep(.el-input__wrapper) {
   padding-right: 44px;
 }
 
-.input-shell:focus-within :deep(.fa-input__wrapper),
-.input-shell:focus-within :deep(input) {
-  border-color: var(--mrr-ring);
-  box-shadow: var(--mrr-focus-ring);
+.input-shell:focus-within :deep(.el-input__wrapper) {
+  box-shadow: 0 0 0 1px var(--mrr-ring) inset, var(--mrr-focus-ring);
 }
 
-.input-shell.invalid :deep(.fa-input__wrapper),
-.input-shell.invalid :deep(input) {
-  border-color: var(--mrr-destructive);
+.input-shell.invalid :deep(.el-input__wrapper) {
+  box-shadow: 0 0 0 1px var(--mrr-destructive) inset;
 }
 
 .password-toggle {
@@ -415,6 +421,54 @@ const onSubmit = form.handleSubmit(async (values) => {
 .remember-control {
   display: grid;
   gap: var(--mrr-space-1);
+}
+
+/* Preserve the existing compact, rounded login checkbox; business checkboxes
+ * continue to use the shared default appearance. */
+.remember-checkbox {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: fit-content;
+  height: 20px;
+  margin: 0;
+  font-weight: 400;
+  color: var(--mrr-muted-foreground);
+}
+
+.remember-control .remember-checkbox :deep(.el-checkbox__inner) {
+  width: 16px;
+  height: 16px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--mrr-muted-foreground);
+  background: transparent;
+  border-color: hsl(var(--primary));
+  border-radius: 8px;
+}
+
+.remember-control .remember-checkbox :deep(.is-checked .el-checkbox__inner) {
+  color: hsl(var(--primary-foreground));
+  background: hsl(var(--primary));
+  border-color: hsl(var(--primary));
+}
+
+.remember-checkbox :deep(.el-checkbox__inner::after) {
+  border-color: hsl(var(--primary-foreground));
+}
+
+.remember-checkbox :deep(.el-checkbox__input) {
+  display: flex;
+  align-items: center;
+  line-height: 1;
+}
+
+.remember-checkbox :deep(.el-checkbox__label) {
+  padding-left: 0;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  color: var(--mrr-muted-foreground);
 }
 
 /*

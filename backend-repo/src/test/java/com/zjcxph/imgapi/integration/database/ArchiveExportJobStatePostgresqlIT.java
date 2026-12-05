@@ -50,7 +50,23 @@ import static org.mockito.ArgumentMatchers.*;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 class ArchiveExportJobStatePostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired JdbcTemplate jdbc;
+    @Autowired com.zjcxph.imgapi.mapper.AuthUserMapper users;
+    @Autowired com.zjcxph.imgapi.mapper.AuthRoleMapper roles;
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
     @TempDir Path directory;
+
+    @Test
+    void legacyOwnerCannotLeakThroughIdempotencyOrListLookup() {
+        var repository = new ArchiveExportJobRepository(jdbc);
+        String id = insert(repository);
+        jdbc.update("UPDATE app.archive_export_job SET owner_user_id=NULL,idempotency_key='synthetic-legacy-key' WHERE id=CAST(? AS UUID)",id);
+        assertThat(repository.findByIdempotency(42L,"synthetic-export-user","synthetic-legacy-key")).isEmpty();
+        assertThat(repository.findActiveByOwner(42L,"synthetic-export-user","ZIP",20)).isEmpty();
+        jdbc.update("UPDATE app.archive_export_job SET owner_user_id=42 WHERE id=CAST(? AS UUID)",id);
+        assertThat(repository.findByIdempotency(42L,"renamed-user","synthetic-legacy-key")).get().extracting(ArchiveExportJob::getId).isEqualTo(id);
+        assertThat(repository.findActiveByOwner(42L,"renamed-user","ZIP",20)).extracting(ArchiveExportJob::getId).containsExactly(id);
+        assertThat(repository.findActiveByOwner(43L,"synthetic-export-user","ZIP",20)).isEmpty();
+    }
 
     @Test
     void cancellationAtEndOfWritingCannotPublishASuccessfulFile() throws Exception {
@@ -67,6 +83,82 @@ class ArchiveExportJobStatePostgresqlIT extends PostgresqlIntegrationTestSupport
 
         assertThat(repository.findById(id).orElseThrow().getStatus()).isEqualTo("CANCELLED");
         assertThat(directory.resolve(id + ".zip")).doesNotExist();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"ZIP", "PDF"})
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void committedCancellationIsObservedDuringWritingWithoutLocalSignal(String format) throws Exception {
+        var repository = spy(new ArchiveExportJobRepository(jdbc));
+        String id = insert(repository);
+        jdbc.update("UPDATE app.archive_export_job SET format=? WHERE id=CAST(? AS UUID)", format, id);
+        var exporter = exporter();
+        var observed = new java.util.concurrent.atomic.AtomicBoolean();
+        org.mockito.stubbing.Answer<Void> write = invocation -> {
+            var progress = invocation.<ArchiveExportService.ExportProgress>getArgument(2);
+            invocation.<OutputStream>getArgument(1).write(1);
+            // A separate repository writes the durable flag; no in-process worker signal is delivered.
+            assertThat(new ArchiveExportJobRepository(jdbc).requestCancel(id)).isEqualTo(1);
+            observed.set(progress.isCancelled());
+            if (observed.get()) throw new com.zjcxph.imgapi.exception.ArchiveExportCancelledException();
+            invocation.<OutputStream>getArgument(1).write(2);
+            return null;
+        };
+        doAnswer(write).when(exporter).writeBatchZip(any(),any(),any());
+        doAnswer(write).when(exporter).writeBatchPdf(any(),any(),any());
+        try {
+            ReflectionTestUtils.invokeMethod(service(repository, exporter), "runJob", id);
+            assertThat(observed.get()).as("durable cancellation observed before more output").isTrue();
+            var job=repository.findById(id).orElseThrow();
+            assertThat(job.getStatus()).isEqualTo("CANCELLED");
+            assertThat(job.getOutputBytes()).isZero();
+            assertThat(Path.of(job.getFilePath())).doesNotExist();
+            verify(repository,never()).markSuccess(anyString(),anyLong(),anyString(),any());
+        } finally {
+            jdbc.update("DELETE FROM app.archive_export_job WHERE id=CAST(? AS UUID)",id);
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"stale-cancel", "lost-claim", "pending-cancel"})
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void unclaimedCancellationCannotSettleActiveWorker(String scenario) throws Exception {
+        var repository = spy(new ArchiveExportJobRepository(jdbc));
+        String id = insert(repository);
+        var exporter = exporter();
+        try {
+            var independent = new ArchiveExportJobRepository(jdbc);
+            Runnable claim = () -> {
+                assertThat(independent.markProcessing(id,"synthetic.zip",null,LocalDateTime.now().plusHours(1))).isEqualTo(1);
+                independent.updateProgress(id,1);
+            };
+            var service = service(repository,exporter);
+            var session = new com.zjcxph.imgapi.common.AuthSession();
+            session.setId(1L); session.setUsername("synthetic-export-user");
+            session.setPermissions(List.of("record:read","record:download"));
+            if ("lost-claim".equals(scenario)) {
+                doAnswer(call -> { claim.run(); assertThat(independent.requestCancel(id)).isEqualTo(1); return 0; })
+                        .when(repository).markProcessing(eq(id),any(),any(),any());
+                ReflectionTestUtils.invokeMethod(service,"runJob",id);
+            } else {
+                if ("stale-cancel".equals(scenario)) doAnswer(call -> { claim.run(); return independent.requestCancel(id); })
+                        .when(repository).requestCancel(id);
+                service.cancel(session,id);
+            }
+            var current = independent.findById(id).orElseThrow();
+            assertThat(current.getCancelRequested()).isTrue();
+            if ("pending-cancel".equals(scenario)) {
+                assertThat(current.getStatus()).isEqualTo("CANCELLED");
+                assertThat(current.getCompletedAt()).isNotNull();
+            } else {
+                assertThat(current.getStatus()).isEqualTo("PROCESSING");
+                assertThat(current.getProcessedCount()).isEqualTo(1);
+                assertThat(current.getCompletedAt()).isNull();
+                assertThat(independent.markCancelled(id,LocalDateTime.now())).isEqualTo(1);
+                assertThat(independent.findById(id).orElseThrow().getStatus()).isEqualTo("CANCELLED");
+            }
+            verifyNoInteractions(exporter);
+        } finally { jdbc.update("DELETE FROM app.archive_export_job WHERE id=CAST(? AS UUID)",id); }
     }
 
     @Test
@@ -169,6 +261,172 @@ class ArchiveExportJobStatePostgresqlIT extends PostgresqlIntegrationTestSupport
         assertThat(directory.resolve(id + ".zip")).exists();
     }
 
+    @Test
+    void changedOutputLengthIsRejectedWithoutLeakingDownloadQuotaOrRewritingSuccess() throws Exception {
+        var repository = new ArchiveExportJobRepository(jdbc);
+        String id = insert(repository);
+        var exporter = exporter();
+        byte[] original = {1, 2, 3, 4};
+        doAnswer(invocation -> {
+            invocation.<OutputStream>getArgument(1).write(original);
+            return null;
+        }).when(exporter).writeBatchZip(any(), any(), any());
+        var service = service(repository, exporter);
+        ReflectionTestUtils.invokeMethod(service, "runJob", id);
+        var completed = repository.findById(id).orElseThrow();
+        assertThat(completed.getStatus()).isEqualTo("SUCCESS");
+        assertThat(completed.getOutputBytes()).isEqualTo(4L);
+        var session = new com.zjcxph.imgapi.common.AuthSession();
+        session.setId(1L);
+        session.setUsername("synthetic-export-user");
+        session.setPermissions(List.of("record:read", "record:download"));
+        Path output = Path.of(completed.getFilePath());
+        try (var lease = service.openDownload(session, id)) {
+            assertThat(lease.length()).isEqualTo(4L);
+        }
+        Files.write(output, new byte[]{1, 2});
+        for (int attempt = 0; attempt < 3; attempt++) {
+            assertThatThrownBy(() -> {
+                try (var ignored = service.openDownload(session, id)) { }
+            }).isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class)
+              .satisfies(error -> assertThat(((com.zjcxph.imgapi.exception.BusinessException) error).getCode()).isEqualTo(409));
+        }
+        assertThat(Files.readAllBytes(output)).containsExactly((byte)1, (byte)2);
+        var unchanged = repository.findById(id).orElseThrow();
+        assertThat(unchanged.getStatus()).isEqualTo("SUCCESS");
+        assertThat(unchanged.getSha256()).isEqualTo(completed.getSha256());
+        assertThat(unchanged.getOutputBytes()).isEqualTo(4L);
+        Files.write(output, original);
+        try (var lease = service.openDownload(session, id)) {
+            assertThat(lease.length()).isEqualTo(4L);
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"same-length", "missing-digest"})
+    void downloadRequiresVerifiedContentAndReleasesRejectedLease(String scenario) throws Exception {
+        var repository = new ArchiveExportJobRepository(jdbc);
+        String id = insert(repository);
+        var exporter = exporter();
+        byte[] original = {1, 2, 3, 4};
+        doAnswer(call -> { call.<OutputStream>getArgument(1).write(original); return null; })
+                .when(exporter).writeBatchZip(any(), any(), any());
+        var service = service(repository, exporter);
+        ReflectionTestUtils.invokeMethod(service, "runJob", id);
+        var job = repository.findById(id).orElseThrow();
+        assertThat(job.getStatus()).isEqualTo("SUCCESS");
+        var session = new com.zjcxph.imgapi.common.AuthSession();
+        session.setId(1L); session.setUsername("synthetic-export-user");
+        session.setPermissions(List.of("record:read", "record:download"));
+        Path output = Path.of(job.getFilePath());
+        if ("same-length".equals(scenario)) Files.write(output, new byte[]{4, 3, 2, 1});
+        else jdbc.update("UPDATE app.archive_export_job SET sha256=NULL WHERE id=CAST(? AS UUID)", id);
+        for (int attempt=0; attempt<3; attempt++) {
+            assertThatThrownBy(() -> { try (var ignored = service.openDownload(session,id)) { } })
+                    .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class)
+                    .satisfies(error -> assertThat(((com.zjcxph.imgapi.exception.BusinessException)error).getCode()).isEqualTo(409));
+        }
+        assertThat(repository.findById(id).orElseThrow().getStatus()).isEqualTo("SUCCESS");
+        assertThat(Files.size(output)).isEqualTo(4L);
+        Files.write(output, original);
+        jdbc.update("UPDATE app.archive_export_job SET sha256=? WHERE id=CAST(? AS UUID)",job.getSha256(),id);
+        try (var lease = service.openDownload(session,id)) {
+            byte[] actual = new byte[4];
+            assertThat(lease.read(actual,0,4)).isEqualTo(4);
+            assertThat(actual).isEqualTo(original);
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"ZIP,before", "PDF,before", "ZIP,during", "PDF,during", "ZIP,publish", "PDF,publish", "ZIP,allowed", "PDF,allowed", "ZIP,missing", "ZIP,disabled", "PDF,reset", "ZIP,lock", "PDF,database-error"})
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void workerRequiresCurrentOwnerAuthorization(String format, String stage) throws Exception {
+        var repository = spy(new ArchiveExportJobRepository(jdbc));
+        String id = insert(repository);
+        String role = "EX_" + UUID.randomUUID().toString().replace("-", "").substring(0,16);
+        String username = "synthetic-" + role;
+        jdbc.update("INSERT INTO app.mr_auth_role(code,name,permissions) VALUES (?,?, 'record:manage')",role,role);
+        long owner = jdbc.queryForObject("INSERT INTO app.mr_auth_user(username,display_name,password_hash,role_code,status,must_change_password,password_version) VALUES (?,?, 'synthetic',?,'active',false,1) RETURNING id",Long.class,username,username,role);
+        var exporter = exporter();
+        Runnable revoke = () -> jdbc.update("UPDATE app.mr_auth_role SET permissions='record:read' WHERE code=?",role);
+        var continuedAfterCheckpoint = new java.util.concurrent.atomic.AtomicBoolean();
+        try {
+            jdbc.update("UPDATE app.archive_export_job SET owner_user_id=?, format=? WHERE id=CAST(? AS UUID)", "missing".equals(stage)?null:owner,format,id);
+            if ("before".equals(stage)) revoke.run();
+            if ("disabled".equals(stage)) jdbc.update("UPDATE app.mr_auth_user SET status='disabled' WHERE id=?",owner);
+            if ("reset".equals(stage)) jdbc.update("UPDATE app.mr_auth_user SET must_change_password=true WHERE id=?",owner);
+            org.mockito.stubbing.Answer<Void> write = call -> {
+                call.<OutputStream>getArgument(1).write(1);
+                if ("during".equals(stage)) {
+                    revoke.run();
+                    // Current worker must stop at the first durable checkpoint.
+                    if (call.<ArchiveExportService.ExportProgress>getArgument(2).isCancelled())
+                        throw new com.zjcxph.imgapi.exception.ArchiveExportCancelledException();
+                    continuedAfterCheckpoint.set(true);
+                    call.<OutputStream>getArgument(1).write(2);
+                }
+                if ("publish".equals(stage)) revoke.run();
+                return null;
+            };
+            doAnswer(write).when(exporter).writeBatchZip(any(),any(),any());
+            doAnswer(write).when(exporter).writeBatchPdf(any(),any(),any());
+            var checkedUsers = users;
+            if ("database-error".equals(stage)) {
+                checkedUsers = mock(com.zjcxph.imgapi.mapper.AuthUserMapper.class);
+                when(checkedUsers.findSessionById(owner)).thenThrow(new org.springframework.dao.DataAccessResourceFailureException("synthetic unavailable"));
+            }
+            if ("lock".equals(stage)) {
+                var publicationRoles = mock(com.zjcxph.imgapi.mapper.AuthRoleMapper.class);
+                var publishing = new CountDownLatch(1);
+                var workerPid = new java.util.concurrent.atomic.AtomicInteger();
+                when(publicationRoles.lockAdminRole()).thenAnswer(call -> {
+                    workerPid.set(jdbc.queryForObject("SELECT pg_backend_pid()",Integer.class));
+                    publishing.countDown();
+                    return roles.lockAdminRole();
+                });
+                var workerService = service(repository, exporter, new com.zjcxph.imgapi.service.ArchiveExportExecutionAccess(users,publicationRoles,transactionManager));
+                try (var worker = Executors.newSingleThreadExecutor()) {
+                    var future = new AtomicReference<java.util.concurrent.Future<?>>();
+                    new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                        assertThat(roles.lockAdminRole()).isEqualTo("ADMIN");
+                        future.set(worker.submit(() -> ReflectionTestUtils.invokeMethod(workerService,"runJob",id)));
+                        try {
+                            assertThat(publishing.await(3,TimeUnit.SECONDS)).isTrue();
+                            long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(3);
+                            boolean blocked=false;
+                            while (System.nanoTime()<deadline) {
+                                blocked=Boolean.TRUE.equals(jdbc.queryForObject("SELECT cardinality(pg_blocking_pids(?)) > 0",Boolean.class,workerPid.get()));
+                                if (blocked) break;
+                                Thread.sleep(20);
+                            }
+                            assertThat(blocked).as("publication waits on actual role lock").isTrue();
+                            revoke.run();
+                        } catch (InterruptedException e) {Thread.currentThread().interrupt();throw new AssertionError(e);}
+                    });
+                    future.get().get(5,TimeUnit.SECONDS);
+                }
+            } else {
+                ReflectionTestUtils.invokeMethod(service(repository,exporter, new com.zjcxph.imgapi.service.ArchiveExportExecutionAccess(checkedUsers,roles,transactionManager)),"runJob",id);
+            }
+            assertThat(continuedAfterCheckpoint.get()).isFalse();
+            var job = repository.findById(id).orElseThrow();
+            if ("allowed".equals(stage)) {
+                assertThat(job.getStatus()).isEqualTo("SUCCESS");
+                assertThat(Path.of(job.getFilePath())).exists();
+            } else {
+                assertThat(job.getStatus()).isEqualTo("FAILED");
+                assertThat(job.getOutputBytes()).isZero();
+                if (job.getFilePath()!=null) assertThat(Path.of(job.getFilePath())).doesNotExist();
+                verify(repository,never()).markSuccess(anyString(),anyLong(),anyString(),any());
+                if (List.of("before","missing","disabled","reset","database-error").contains(stage)) verifyNoInteractions(exporter);
+            }
+        } finally {
+            jdbc.update("DELETE FROM app.archive_export_job WHERE id=CAST(? AS UUID)",id);
+            jdbc.update("DELETE FROM app.mr_auth_user WHERE id=?",owner);
+            jdbc.update("DELETE FROM app.mr_auth_role WHERE code=?",role);
+        }
+    }
+
     private ArchiveExportService exporter() {
         ArchiveExportService exporter = mock(ArchiveExportService.class);
         PathDO item = new PathDO();
@@ -178,11 +436,16 @@ class ArchiveExportJobStatePostgresqlIT extends PostgresqlIntegrationTestSupport
     }
 
     private ArchiveExportJobService service(ArchiveExportJobRepository repository, ArchiveExportService exporter) throws Exception {
+        return service(repository,exporter,com.zjcxph.imgapi.support.ArchiveExportAccessFixtures.allow());
+    }
+
+    private ArchiveExportJobService service(ArchiveExportJobRepository repository, ArchiveExportService exporter,
+            com.zjcxph.imgapi.service.ArchiveExportExecutionAccess access) throws Exception {
         ArchiveExportProperties properties = new ArchiveExportProperties();
         properties.setTempDirectory(directory.toString());
         var files = new ArchiveExportTempFileManager(properties);
         files.initialize();
-        return new ArchiveExportJobService(exporter, repository, files, properties, Runnable::run);
+        return new ArchiveExportJobService(exporter, repository, files, properties, Runnable::run, access);
     }
 
     @Test

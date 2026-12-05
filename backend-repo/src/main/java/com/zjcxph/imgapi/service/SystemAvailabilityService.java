@@ -2,8 +2,11 @@ package com.zjcxph.imgapi.service;
 
 import com.zjcxph.imgapi.repository.SystemAvailabilityRepository;
 import com.zjcxph.imgapi.repository.SystemAvailabilityRepository.Period;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -26,6 +29,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 @Service
 public class SystemAvailabilityService {
@@ -45,6 +50,25 @@ public class SystemAvailabilityService {
     private final int retentionDays;
     private final ZoneId zoneId;
     private final HttpClient httpClient;
+    private record RetentionSuccess(long timestamp, int deleted) {}
+    private final AtomicReference<RetentionSuccess> retentionSuccess = new AtomicReference<>(new RetentionSuccess(0, 0));
+    private final AtomicLong retentionFailures = new AtomicLong();
+    private final AtomicLong retentionDeleted = new AtomicLong();
+
+    @Autowired
+    public void registerRetentionMetrics(MeterRegistry registry) {
+        Gauge.builder("mrr.status.retention.enabled", this, service -> service.enabled ? 1 : 0)
+                .description("Availability retention scheduling enabled").register(registry);
+        Gauge.builder("mrr.status.retention.last.success.timestamp", retentionSuccess, value -> value.get().timestamp())
+                .description("Last successful retention batch Unix epoch seconds; zero before first success").register(registry);
+        Gauge.builder("mrr.status.retention.last.deleted", retentionSuccess, value -> value.get().deleted())
+                .description("Rows removed in last successful retention batch").register(registry);
+        Gauge.builder("mrr.status.retention.deleted", retentionDeleted, AtomicLong::get)
+                .description("Availability history rows removed since process start").register(registry);
+        Gauge.builder("mrr.status.retention.failures", retentionFailures, AtomicLong::get)
+                .description("Retention batch failures since process start").register(registry);
+    }
+
 
     public SystemAvailabilityService(
             SystemAvailabilityRepository repository,
@@ -78,7 +102,7 @@ public class SystemAvailabilityService {
         }
 
         try {
-            runHeartbeatCycle(true);
+            runHeartbeatCycle();
             logger.info("System availability history initialized");
         } catch (Exception exception) {
             logger.warn("Unable to initialize system availability history: {}", exception.getMessage());
@@ -96,7 +120,7 @@ public class SystemAvailabilityService {
         }
 
         try {
-            runHeartbeatCycle(false);
+            runHeartbeatCycle();
         } catch (Exception exception) {
             // 数据库不可用时无法即时写入 DOWN；恢复后会根据最后心跳缺口补录停机区间。
             logger.warn("Unable to persist system availability heartbeat: {}", exception.getMessage());
@@ -227,13 +251,26 @@ public class SystemAvailabilityService {
         );
     }
 
-    private void runHeartbeatCycle(boolean cleanupOldPeriods) {
+    /** Separate autocommit maintenance statement; a failed cleanup cannot roll back a heartbeat. */
+    @Scheduled(fixedDelayString = "${app.status.retention-cleanup-interval-ms:3600000}",
+            initialDelayString = "${app.status.retention-cleanup-initial-delay-ms:300000}")
+    public void cleanupHistory() {
+        if (!enabled) return;
+        try {
+            int deleted = repository.deleteEndedBefore(Instant.now().minus(retentionDays, ChronoUnit.DAYS));
+            retentionDeleted.addAndGet(deleted);
+            retentionSuccess.set(new RetentionSuccess(Instant.now().getEpochSecond(), deleted));
+            logger.info("Availability history retention batch completed: deleted={}", deleted);
+        } catch (Exception failure) {
+            retentionFailures.incrementAndGet();
+            logger.warn("Availability history retention batch failed: {}", failure.getClass().getSimpleName());
+        }
+    }
+
+    private void runHeartbeatCycle() {
         Instant now = Instant.now();
         reconcileHeartbeatGap(now);
         recordCurrentStatus(now, checkCurrentStatus());
-        if (cleanupOldPeriods) {
-            repository.deleteEndedBefore(now.minus(retentionDays, ChronoUnit.DAYS));
-        }
     }
 
     private void reconcileHeartbeatGap(Instant now) {

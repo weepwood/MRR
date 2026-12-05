@@ -150,7 +150,8 @@
     "overrides": {
       "qs": "^6.16.0",
       "node-plop>handlebars": "4.7.10",
-      "npm-run-all2>shell-quote": "1.12.0"
+      "npm-run-all2>shell-quote": "1.12.0",
+      "terser": "5.51.3"
     }
   },
   "config": {

@@ -22,6 +22,8 @@ import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, react
 import { getReviewImage } from '@/api/modules/classification'
 import {
   cancelMigrationJob,
+  pauseMigrationJob,
+  resumeMigrationJob,
   createMigrationJob,
   getMigrationJob,
   getMigrationJobs,
@@ -38,6 +40,8 @@ import {
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
+import { isAdminUser } from '@/utils/session'
+import OssCapabilityDialog from '@/views/oss-browser/OssCapabilityDialog.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
@@ -47,6 +51,9 @@ import { migrationStatusMeta as statusMeta } from '@/constants/migration-status'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { pageRowOffset, tableSequenceColumn } from '@/utils/table-sequence'
 import { useMigrationPolling } from './composables/useMigrationPolling'
+import ArchiveMigrationHistory from './components/ArchiveMigrationHistory.vue'
+import MigrationStageMetrics from './components/MigrationStageMetrics.vue'
+import { migrationPerformance } from './migration-performance'
 
 defineOptions({ name: 'OssMigrationPage' })
 
@@ -55,6 +62,9 @@ type RecordTab = 'pending' | 'waiting'
 
 interface JobFormState {
   mode: MigrationMode
+  migrationUnit: 'archive' | 'scan'
+  minSjh: string
+  maxSjh: string
   limit: number
   folder: string
   confirmation: string
@@ -72,7 +82,7 @@ interface RecordFilterState {
   limit: number
 }
 
-const ACTIVE_STATUSES = new Set(['pending', 'running', 'cancelling'])
+const ACTIVE_STATUSES = new Set(['pending', 'running', 'cancelling', 'paused'])
 const jobActions: MrrTableAction[] = [{
   key: 'detail',
   label: '查看任务详情',
@@ -97,6 +107,7 @@ const {
 } = useTableActionLayout(1, 1)
 
 const MODE_LABELS: Record<string, string> = {
+  auto: '自动迁移',
   pilot: '试迁移',
   batch: '限定批次',
   full: '全量迁移',
@@ -117,7 +128,29 @@ const jobRowOffset = ref(0)
 const logRowOffset = ref(0)
 const jobPage = ref(1)
 const jobSize = ref(10)
+const capabilityDialog = ref<InstanceType<typeof OssCapabilityDialog>>()
 const currentJob = ref<MigrationJob>()
+const advancedVisible = ref(false)
+const controlBusy = ref(false)
+const autoSession = computed(() => currentJob.value?.mode === 'auto')
+const pauseReasonLabels: Record<string,string> = {
+  USER: '管理员已申请暂停',
+  OFFLINE_RECOVERY: '离线维护已恢复原任务；核对旧执行器已停止、在途对象已确认后再继续',
+  PERMISSION: '来源或 OSS 权限异常，已停止领取',
+  REPEATED_IO: '连续出现读取或上传异常，已自动暂停',
+  UNCERTAIN_WRITE: '图片领取或写入结果未确认，需核对并完成离线恢复',
+  EXECUTOR_BUSY: '后台执行器暂不可用',
+  DISK_SPACE: '本地临时存储空间不足',
+  STORED_INTEGRITY: 'OSS 写入后回读不一致，已暂停；请核对对象存储与源影像',
+  TEMP_UNSAFE: '迁移临时目录权限不安全，请运维检查',
+  CONDITIONAL_WRITE_REJECTED: 'OSS 拒绝条件写入，请检查服务商及存储配置；不会降级为覆盖写入',
+}
+const autoJobRunning = computed(() => autoSession.value && ['pending','running','cancelling','paused'].includes(currentJob.value?.status ?? ''))
+const automaticStatus = computed(() => currentJob.value?.pauseRequested && currentJob.value?.status === 'running'
+  ? '正在安全暂停' : currentJob.value?.status === 'running' && currentJob.value.nextRetryAt
+    ? '等待重试' : statusMeta(currentJob.value?.status).label)
+const performance = computed(() => migrationPerformance(currentJob.value))
+
 const jobHistoryError = ref(false)
 const jobHistoryPage = ref<number>()
 const jobDetail = ref<MigrationJob>()
@@ -177,8 +210,11 @@ const loading = reactive({
 const initialLoadDone = ref(false)
 
 const jobForm = reactive<JobFormState>({
-  mode: 'pilot',
-  limit: 500,
+  mode: 'batch',
+  migrationUnit: 'archive',
+  minSjh: '',
+  maxSjh: '',
+  limit: 100,
   folder: '',
   confirmation: '',
 })
@@ -237,6 +273,7 @@ const hasActiveJob = computed(() => Boolean(
   currentJob.value && ACTIVE_STATUSES.has(currentJob.value.status ?? ''),
 ))
 const canStartJob = computed(() => Boolean(readiness.value?.ready && !hasActiveJob.value))
+const autoCanStart = computed(() => Boolean(canStartJob.value))
 const startDisabledReason = computed(() => {
   if (hasActiveJob.value) {
     return '已有迁移任务正在运行'
@@ -268,10 +305,21 @@ const currentRecordDescription = computed(() => recordTab.value === 'pending'
   ? '仅显示当前满足领取条件的记录，可用于小规模手工验证。'
   : '这些记录不会上传、不会失败；上架号补齐后会自动进入待迁移集合。')
 
-watch(() => jobForm.mode, (mode) => {
+const archiveMode = computed(() => jobForm.mode === 'batch' && jobForm.migrationUnit === 'archive')
+watch(() => [jobForm.mode, jobForm.migrationUnit] as const, ([mode]) => {
   jobForm.confirmation = ''
-  jobForm.limit = mode === 'pilot' ? 500 : 10000
+  jobForm.limit = archiveMode.value ? 100 : mode === 'pilot' ? 500 : 10000
+  if (archiveMode.value) { jobForm.folder = '' }
 })
+function unitLabel(job?: MigrationJob) { return job?.migrationUnit === 'archive' ? '本' : '张' }
+function jobScope(job?: MigrationJob) {
+  if (job?.mode === 'auto') { return '快照内可领取病案 · 上架号降序' }
+  if (job?.migrationUnit !== 'archive') { return job?.scopeValue || '全部目录' }
+  return job.minSjh || job.maxSjh ? `${job.minSjh || '不限'} – ${job.maxSjh || '不限'}` : '全部上架号'
+}
+function archiveImagePercent(job: MigrationJob) {
+  return job.currentArchiveTotal ? Math.min(100, Math.round((job.currentArchiveMigrated ?? 0) * 100 / job.currentArchiveTotal)) : 0
+}
 
 watch(recordTab, () => {
   selectedRecords.value = []
@@ -312,7 +360,9 @@ function formatFileSize(value?: number | null) {
   if (value < 1024 * 1024) {
     return `${(value / 1024).toFixed(1)} KB`
   }
-  return `${(value / 1024 / 1024).toFixed(1)} MB`
+  if (value < 1024 ** 3) { return `${(value / 1024 ** 2).toFixed(1)} MB` }
+  if (value < 1024 ** 4) { return `${(value / 1024 ** 3).toFixed(2)} GB` }
+  return `${(value / 1024 ** 4).toFixed(2)} TB`
 }
 
 function errorMessage(error: unknown, fallback: string) {
@@ -357,7 +407,12 @@ async function loadReadiness(showMessage = false) {
     readiness.value = response.data
     if (response.data?.activeJob) {
       currentJob.value = response.data.activeJob
-      startPolling()
+      if (currentJob.value.status !== 'paused') { startPolling() }
+    }
+    else if (currentJob.value?.status === 'paused' && currentJob.value.id != null) {
+      const id = currentJob.value.id
+      const current = await getMigrationJob(id)
+      if (currentJob.value?.id === id && currentJob.value.status === 'paused' && current.data?.id === id) { currentJob.value = current.data }
     }
     if (showMessage) {
       ElMessage.success('迁移前检查已重新执行')
@@ -515,6 +570,44 @@ function applyRecommendedMode() {
   }
 }
 
+async function handleStartAutomatic() {
+  if (!autoCanStart.value || loading.start) { return }
+  try {
+    await actionDialog.confirm(
+      '系统将自动从最大的有效上架号开始，逐本处理本轮快照内可领取病案，不限批次。已迁移图片自动跳过，原始影像保留。可随时安全暂停或停止。',
+      '开始自动迁移',
+      { confirmButtonText: '开始迁移', cancelButtonText: '取消', type: 'warning' },
+    )
+  }
+  catch { return }
+  loading.start = true
+  try {
+    const response = await createMigrationJob({ mode: 'auto', migrationUnit: 'archive' })
+    if (response.data) { currentJob.value = response.data; startPolling() }
+    ElMessage.success(response.message || '自动迁移已启动')
+    await refreshOverview()
+  }
+  catch (error) { ElMessage.error(errorMessage(error, '启动自动迁移失败')) }
+  finally { loading.start = false }
+}
+
+async function handleAutoControl(action: 'pause' | 'resume') {
+  const jobId = currentJob.value?.id
+  if (jobId == null || controlBusy.value) { return }
+  if (action === 'resume' && currentJob.value?.pauseReason && currentJob.value.pauseReason !== 'USER') {
+    try { await actionDialog.confirm('请确认已排除故障，且不存在未确认的图片领取。系统会重新校验并继续同一本病案。', '继续自动迁移', { confirmButtonText: '继续迁移', cancelButtonText: '取消', type: 'warning' }) }
+    catch { return }
+  }
+  controlBusy.value = true
+  try {
+    const response = action === 'pause' ? await pauseMigrationJob(jobId) : await resumeMigrationJob(jobId)
+    if (response.data?.id === jobId) { currentJob.value = response.data; startPolling() }
+    await refreshOverview()
+  }
+  catch (error) { ElMessage.error(errorMessage(error, '任务控制失败，请刷新状态后重试')) }
+  finally { controlBusy.value = false }
+}
+
 async function handleStartJob() {
   if (!canStartJob.value) {
     ElMessage.warning(startDisabledReason.value || '迁移前检查未通过')
@@ -525,11 +618,20 @@ async function handleStartJob() {
     return
   }
 
-  const scopeText = jobForm.folder ? `目录 ${jobForm.folder}` : '全部待迁移记录'
-  const countText = jobForm.mode === 'full' ? '当前快照内全部记录' : `最多 ${jobForm.limit} 条`
+  if (archiveMode.value) {
+    const min = jobForm.minSjh.trim()
+    const max = jobForm.maxSjh.trim()
+    const key = (v: string) => v.replace(/^0+(?=\d)/, '')
+    if ([min, max].some(v => v && !/^\d{1,64}$/.test(v)) || (min && max && (key(min).length > key(max).length || (key(min).length === key(max).length && key(min) > key(max))))) {
+      ElMessage.warning('请输入有效的上架号范围，最小值不能大于最大值')
+      return
+    }
+  }
+  const scopeText = archiveMode.value ? (jobForm.minSjh || jobForm.maxSjh ? `上架号 ${jobForm.minSjh || '不限'} – ${jobForm.maxSjh || '不限'}` : '全部上架号') : jobForm.folder ? `目录 ${jobForm.folder}` : '全部待迁移记录'
+  const countText = jobForm.mode === 'full' ? '当前快照内全部记录' : `最多 ${jobForm.limit} ${archiveMode.value ? '本' : '张'}`
   try {
     await actionDialog.confirm(
-      `将创建${modeLabel(jobForm.mode)}任务，范围为${scopeText}，处理${countText}。单个文件失败不会阻塞后续记录，是否开始？`,
+      `将创建${modeLabel(jobForm.mode)}任务，范围为${scopeText}，处理${countText}。${archiveMode.value ? '按上架号从大到小逐本处理，异常病案记录后继续下一本。' : '单个文件失败不会阻塞后续记录。'}是否开始？`,
       '确认创建迁移任务',
       { confirmButtonText: '创建任务', cancelButtonText: '取消', type: 'warning' },
     )
@@ -540,7 +642,10 @@ async function handleStartJob() {
 
   const payload: MigrationJobPayload = {
     mode: jobForm.mode,
-    folder: jobForm.folder || undefined,
+    migrationUnit: archiveMode.value ? 'archive' : 'scan',
+    minSjh: archiveMode.value ? jobForm.minSjh.trim() || undefined : undefined,
+    maxSjh: archiveMode.value ? jobForm.maxSjh.trim() || undefined : undefined,
+    folder: archiveMode.value ? undefined : jobForm.folder || undefined,
     limit: jobForm.mode === 'full' ? undefined : jobForm.limit,
     confirmation: jobForm.mode === 'full' ? jobForm.confirmation : undefined,
   }
@@ -569,9 +674,9 @@ async function handleCancelJob() {
   }
   try {
     await actionDialog.confirm(
-      '取消会在当前图片处理完成后停止。已经成功迁移的图片不会回滚，是否继续？',
-      '安全取消迁移任务',
-      { confirmButtonText: '安全取消', cancelButtonText: '继续运行', type: 'warning' },
+      '停止领取新图片，等待全部在途图片处理及写入完成后停止。已成功迁移的图片不会回滚，是否继续？',
+      autoSession.value ? '停止自动迁移' : '安全取消迁移任务',
+      { confirmButtonText: autoSession.value ? '确认停止' : '安全取消', cancelButtonText: '保持现状', type: 'warning' },
     )
   }
   catch {
@@ -584,7 +689,7 @@ async function handleCancelJob() {
     if (response.data) {
       currentJob.value = response.data
     }
-    ElMessage.success('已提交安全取消请求')
+    ElMessage.success(autoSession.value ? '已提交安全停止请求' : '已提交安全取消请求')
     startPolling()
   }
   catch (error: unknown) {
@@ -909,6 +1014,7 @@ onMounted(() => {
       description="统一通过 Nginx 获取原图，按上架号分组上传；缺少上架号的记录保留等待补齐。"
     >
       <template #actions>
+        <el-button v-if="isAdminUser()" @click="capabilityDialog?.open()">存储能力检测</el-button>
         <div class="refresh-state">
           <span>最后刷新：{{ formatDate(lastUpdatedAt) }}</span>
           <el-switch
@@ -927,6 +1033,7 @@ onMounted(() => {
         </el-button>
       </template>
     </MrrPageHeader>
+    <OssCapabilityDialog v-if="isAdminUser()" ref="capabilityDialog" />
 
     <!-- 首次读取：页头保持可见，内容区用骨架屏，避免先显示 0 与空表格。 -->
     <AppLoading v-if="!initialLoadDone" type="stats" :cols="4" />
@@ -952,6 +1059,83 @@ onMounted(() => {
         />
       </section>
 
+      <MrrSectionCard v-if="currentJob" class="current-job-card" :title="`当前任务 #${currentJob.id}`" :description="`${modeLabel(currentJob.mode)} · ${jobScope(currentJob)} · 创建者 ${currentJob.createdBy || '-'}`">
+        <template #actions>
+          <div class="header-actions">
+            <el-tag :type="statusMeta(currentJob.status).type">
+              {{ automaticStatus }}
+            </el-tag>
+            <el-button v-if="autoJobRunning && currentJob.status === 'running'" :loading="controlBusy" :disabled="currentJob.pauseRequested || loading.cancel" @click="handleAutoControl('pause')">暂停迁移</el-button>
+            <el-button v-if="autoJobRunning && currentJob.status === 'paused'" type="primary" :loading="controlBusy" :disabled="loading.cancel" @click="handleAutoControl('resume')">继续迁移</el-button>
+            <el-button :icon="Document" @click="showJobDetail(currentJob)">
+              查看详情
+            </el-button>
+            <el-button
+              v-if="hasActiveJob"
+              type="danger"
+              plain
+              :icon="CircleClose"
+              :loading="loading.cancel"
+              :disabled="controlBusy"
+              @click="handleCancelJob"
+            >
+              {{ autoSession ? '停止迁移' : '安全取消' }}
+            </el-button>
+          </div>
+        </template>
+
+        <el-progress
+          v-if="!autoSession || ['completed','completed_with_errors'].includes(currentJob.status ?? '')"
+          :percentage="jobPercentage"
+          :status="currentJob.status === 'failed' ? 'exception' : undefined"
+          :stroke-width="18"
+          text-inside
+        />
+        <div class="facts">
+          <span v-if="!autoSession">计划 {{ formatNumber(currentJob.totalCount) }} {{ unitLabel(currentJob) }}</span>
+          <span v-else>自动领取 · {{ (currentJob.retryRound ?? 0) > 0 ? `第 ${currentJob.retryRound} 轮重试` : '首次处理' }}</span>
+          <span>已处理 {{ formatNumber(currentJob.processedCount) }} {{ unitLabel(currentJob) }}</span>
+          <span v-if="currentJob.migrationUnit === 'archive'">完整迁移 {{ formatNumber((currentJob.processedCount ?? 0) - (currentJob.failedCount ?? 0)) }} 本</span>
+          <span>{{ currentJob.migrationUnit === 'archive' ? '未完整迁移' : '失败' }} {{ formatNumber(currentJob.failedCount) }} {{ unitLabel(currentJob) }}</span>
+          <span>快照上界 ID {{ currentJob.maxScanId ?? '-' }}</span>
+          <span>开始 {{ formatDate(currentJob.startedAt) }}</span>
+        </div>
+        <div v-if="currentJob.migrationUnit === 'archive'" class="archive-job-progress">
+          <div class="facts">
+            <strong>当前 / 最近病案 {{ currentJob.currentArchiveSjh || '尚未领取' }}</strong>
+            <span>已迁移 {{ formatNumber(currentJob.currentArchiveMigrated ?? 0) }} / {{ formatNumber(currentJob.currentArchiveTotal ?? 0) }} 张</span>
+          </div>
+          <el-progress :percentage="archiveImagePercent(currentJob)" :stroke-width="8" />
+          <div class="facts">
+            <span>本次处理 {{ formatNumber(currentJob.processedImages ?? 0) }} 次</span>
+            <span>未成功尝试 {{ formatNumber(currentJob.failedImages ?? 0) }} 次</span>
+          </div>
+        </div>
+        <div v-if="autoSession" class="auto-performance-grid" aria-label="迁移效率">
+          <div><span>平均成功处理速度</span><strong>{{ performance.imagesPerSecond == null ? '—' : `${performance.imagesPerSecond.toFixed(2)} 张/s` }}</strong></div>
+          <div><span>平均成功处理吞吐</span><strong>{{ performance.bytesPerSecond == null ? '—' : `${(performance.bytesPerSecond / 1048576).toFixed(2)} MB/s` }}</strong></div>
+          <div><span>成功处理数据量</span><strong>{{ currentJob.processedBytes == null ? '—' : currentJob.processedBytes === 0 ? '0 B' : formatFileSize(currentJob.processedBytes) }}</strong></div>
+          <div><span>有效处理时长</span><strong>{{ performance.activeDuration }}</strong></div>
+          <div><span>当前病案预计剩余</span><strong>{{ performance.estimatedRemaining }}</strong></div>
+          <div><span>单本图片并发上限</span><strong>{{ currentJob.imageConcurrency == null ? '—' : currentJob.imageConcurrency > 1 ? `${currentJob.imageConcurrency} 张` : '串行（1 张）' }}</strong></div>
+          <div><span>领取速率上限</span><strong>{{ currentJob.maxImagesPerSecond == null ? '—' : currentJob.maxImagesPerSecond ? `${currentJob.maxImagesPerSecond} 张/s` : '不限速' }}</strong></div>
+        </div>
+        <p v-if="autoSession" class="performance-note">平均值按有效处理墙钟时间计算（含领取和限速等待，不含人工暂停和延迟重试等待）。处理数据量含校验复用的对象，并非实际网络流量；剩余时间仅估算当前病案。</p>
+        <MigrationStageMetrics v-if="autoSession" :job="currentJob" />
+        <el-alert v-if="autoSession && currentJob.nextRetryAt && ['running','completed_with_errors'].includes(currentJob.status ?? '')"
+          :title="currentJob.status === 'running' ? `等待延迟重试 · ${formatDate(currentJob.nextRetryAt)}` : `本轮达到安全上限，仍有待重试图片 · 最早可重试时间 ${formatDate(currentJob.nextRetryAt)}`"
+          :description="currentJob.status === 'running' ? '到期后自动按上架号降序继续，无需新建任务。仍可暂停或停止。' : '下次开始迁移时重新检查可领取病案。'"
+          type="warning" :closable="false" />
+        <el-alert v-if="autoSession && (currentJob.pauseRequested || currentJob.status === 'cancelling')" title="正在等待全部在途图片处理完成，不再领取新图片" type="info" :closable="false" />
+        <el-alert v-if="autoSession && (currentJob.pauseRequested || currentJob.status === 'paused')" :title="pauseReasonLabels[currentJob.pauseReason || 'USER'] || '已暂停，需检查状态'" type="warning" :closable="false" />
+        <el-alert
+          v-if="currentJob.errorMessage"
+          :title="currentJob.errorMessage"
+          type="warning"
+          :closable="false"
+        />
+      </MrrSectionCard>
+
       <div class="primary-grid">
         <MrrSectionCard title="迁移前检查" description="只抽样检查配置和 Nginx 可读性，不上传文件、不更新迁移状态。">
           <template #actions>
@@ -969,10 +1153,11 @@ onMounted(() => {
             </div>
           </template>
 
+          <p v-if="readiness?.ossConnection?.checkedAt" class="performance-note">最近 OSS 只读检测：{{ formatDate(readiness.ossConnection.checkedAt) }} · {{ readiness.ossConnection.message }}（不代表写入权限）</p>
           <div class="check-grid">
             <div class="check-item" :class="{ ok: readiness?.ossConfigured }">
-              <span>OSS 客户端</span>
-              <strong>{{ readiness?.ossConfigured ? '已配置' : '未通过' }}</strong>
+              <span>OSS 实际连接</span>
+              <strong>{{ readiness?.ossConfigured ? '列表通过' : readiness?.ossConnection?.status === 'unknown' ? '待确认' : '未通过' }}</strong>
             </div>
             <div class="check-item" :class="{ ok: readiness?.sourcePathReadable }">
               <span>Nginx 图片源</span>
@@ -1016,8 +1201,24 @@ onMounted(() => {
           </ul>
         </MrrSectionCard>
 
-        <MrrSectionCard title="创建迁移任务" description="同一时刻只运行一个任务；创建时固定数据快照上界。">
-          <el-form label-position="top" class="mrr-edit-form migration-job-form">
+        <MrrSectionCard title="自动迁移" description="按上架号从大到小，自动逐本领取，无需设置批次。">
+          <div class="auto-migration-controls">
+            <div class="auto-mode-facts">
+              <span>迁移顺序<strong>上架号降序</strong></span>
+              <span>迁移范围<strong>本轮可领取病案</strong></span>
+              <span>原始影像<strong>保留</strong></span>
+            </div>
+            <el-button v-if="!hasActiveJob" type="primary" :icon="VideoPlay" :loading="loading.start" :disabled="!autoCanStart" @click="handleStartAutomatic">
+              开始迁移
+            </el-button>
+            <div v-else class="header-actions">
+              <el-tag :type="statusMeta(currentJob?.status).type">{{ automaticStatus }}</el-tag>
+              <span>同一时刻仅允许一个迁移任务</span>
+            </div>
+            <p v-if="!autoCanStart && !hasActiveJob" class="disabled-reason">{{ startDisabledReason || '请重新检查图片来源' }}</p>
+            <el-button text class="advanced-toggle" @click="advancedVisible = !advancedVisible">{{ advancedVisible ? '收起高级设置' : '高级设置（试迁移 / 手动批次）' }}</el-button>
+          </div>
+          <el-form v-show="advancedVisible" label-position="top" class="mrr-edit-form migration-job-form advanced-job-form">
             <el-form-item label="迁移阶段">
               <el-radio-group v-model="jobForm.mode">
                 <el-radio-button value="pilot">
@@ -1032,17 +1233,35 @@ onMounted(() => {
               </el-radio-group>
             </el-form-item>
 
-            <el-form-item v-if="jobForm.mode !== 'full'" label="最大处理数量">
+            <el-form-item v-if="jobForm.mode === 'batch'" label="迁移单位">
+              <el-radio-group v-model="jobForm.migrationUnit">
+                <el-radio-button value="archive">逐本病案</el-radio-button>
+                <el-radio-button value="scan">逐张图片</el-radio-button>
+              </el-radio-group>
+            </el-form-item>
+            <el-form-item v-if="archiveMode" label="迁移顺序">
+              <span>上架号从大到小</span>
+            </el-form-item>
+            <el-form-item v-if="jobForm.mode !== 'full'" :label="archiveMode ? '最大迁移病案数量（本）' : '最大处理数量（张）'">
               <el-input-number
                 v-model="jobForm.limit"
                 :min="1"
-                :max="jobForm.mode === 'pilot' ? 1000 : 100000"
-                :step="jobForm.mode === 'pilot' ? 100 : 1000"
+                :max="archiveMode || jobForm.mode === 'pilot' ? 1000 : 100000"
+                :step="archiveMode ? 10 : jobForm.mode === 'pilot' ? 100 : 1000"
                 controls-position="right"
               />
             </el-form-item>
 
-            <el-form-item label="目录范围（可选）">
+            <template v-if="archiveMode">
+              <el-form-item label="最小上架号（可选）">
+                <el-input v-model="jobForm.minSjh" maxlength="64" inputmode="numeric" clearable placeholder="不限" />
+              </el-form-item>
+              <el-form-item label="最大上架号（可选）">
+                <el-input v-model="jobForm.maxSjh" maxlength="64" inputmode="numeric" clearable placeholder="不限" />
+              </el-form-item>
+              <p class="disabled-reason">仅处理已关联病案且上架号有效的可领取影像；整本不按目录拆分。失败或待重试图片不会计为整本完成。</p>
+            </template>
+            <el-form-item v-else label="目录范围（可选）">
               <el-select
                 v-model="jobForm.folder"
                 clearable
@@ -1078,48 +1297,7 @@ onMounted(() => {
         </MrrSectionCard>
       </div>
 
-      <MrrSectionCard v-if="currentJob" class="current-job-card" :title="`当前任务 #${currentJob.id}`" :description="`${modeLabel(currentJob.mode)} · ${currentJob.scopeValue || '全部目录'} · 创建者 ${currentJob.createdBy || '-'}`">
-        <template #actions>
-          <div class="header-actions">
-            <el-tag :type="statusMeta(currentJob.status).type">
-              {{ statusMeta(currentJob.status).label }}
-            </el-tag>
-            <el-button :icon="Document" @click="showJobDetail(currentJob)">
-              查看详情
-            </el-button>
-            <el-button
-              v-if="hasActiveJob"
-              type="danger"
-              plain
-              :icon="CircleClose"
-              :loading="loading.cancel"
-              @click="handleCancelJob"
-            >
-              安全取消
-            </el-button>
-          </div>
-        </template>
-
-        <el-progress
-          :percentage="jobPercentage"
-          :status="currentJob.status === 'failed' ? 'exception' : undefined"
-          :stroke-width="18"
-          text-inside
-        />
-        <div class="facts">
-          <span>计划 {{ formatNumber(currentJob.totalCount) }}</span>
-          <span>已处理 {{ formatNumber(currentJob.processedCount) }}</span>
-          <span>失败 {{ formatNumber(currentJob.failedCount) }}</span>
-          <span>快照上界 ID {{ currentJob.maxScanId ?? '-' }}</span>
-          <span>开始 {{ formatDate(currentJob.startedAt) }}</span>
-        </div>
-        <el-alert
-          v-if="currentJob.errorMessage"
-          :title="currentJob.errorMessage"
-          type="warning"
-          :closable="false"
-        />
-      </MrrSectionCard>
+      <ArchiveMigrationHistory :refresh-key="lastUpdatedAt?.getTime() ?? 0" :active="pollingActive" />
 
       <el-card shadow="never" class="workspace-card">
         <el-tabs v-model="recordTab" class="workspace-tabs">
@@ -1283,7 +1461,7 @@ onMounted(() => {
         </div>
       </el-card>
 
-      <MrrDataTablePanel title="迁移任务历史" description="分页查看试迁移、批次迁移和全量迁移的执行结果。">
+      <MrrDataTablePanel title="迁移任务历史" description="分页查看自动迁移及高级任务的执行结果。">
         <template #actions>
           <el-button :icon="Refresh" :loading="loading.jobs" @click="loadJobs">
             刷新任务
@@ -1302,20 +1480,21 @@ onMounted(() => {
           <el-table-column prop="id" label="任务" width="80" />
           <el-table-column label="阶段" width="110">
             <template #default="{ row }">
-              {{ modeLabel(row.mode) }}
+              {{ modeLabel(row.mode) }}{{ row.migrationUnit === 'archive' ? ' · 逐本' : '' }}
             </template>
           </el-table-column>
-          <el-table-column prop="scopeValue" label="目录范围" min-width="140">
+          <el-table-column prop="scopeValue" label="迁移范围" min-width="140">
             <template #default="{ row }">
-              {{ row.scopeValue || '全部目录' }}
+              {{ jobScope(row) }}
             </template>
           </el-table-column>
-          <el-table-column prop="totalCount" label="计划" width="100" />
-          <el-table-column prop="processedCount" label="已处理" width="100" />
-          <el-table-column prop="failedCount" label="失败" width="90" />
+          <el-table-column label="计划" width="100"><template #default="{ row }">{{ row.mode === 'auto' && !['completed','completed_with_errors'].includes(row.status ?? '') ? '自动' : `${formatNumber(row.totalCount)} ${unitLabel(row)}` }}</template></el-table-column>
+          <el-table-column label="已处理" width="100"><template #default="{ row }">{{ formatNumber(row.processedCount) }} {{ unitLabel(row) }}</template></el-table-column>
+          <el-table-column label="失败/未完整" width="115"><template #default="{ row }">{{ formatNumber(row.failedCount) }} {{ unitLabel(row) }}</template></el-table-column>
           <el-table-column label="完成率" width="150">
             <template #default="{ row }">
-              <el-progress :percentage="Math.min(100, Number(row.rate || 0))" :stroke-width="8" />
+              <span v-if="row.mode === 'auto' && !['completed','completed_with_errors'].includes(row.status ?? '')">按需领取</span>
+              <el-progress v-else :percentage="Math.min(100, Number(row.rate || 0))" :stroke-width="8" />
             </template>
           </el-table-column>
           <el-table-column label="状态" min-width="144" class-name="mrr-table-status-column">
@@ -1531,6 +1710,7 @@ onMounted(() => {
         <el-button v-if="jobDetailError" :loading="loading.detail" @click="reloadJobDetail">
           重新加载详情
         </el-button>
+        <MigrationStageMetrics v-if="jobDetail?.mode === 'auto'" :job="jobDetail" />
         <el-descriptions v-if="jobDetail" direction="vertical" class="mrr-detail-descriptions" :column="1" border>
           <el-descriptions-item label="任务 ID">
             {{ jobDetail.id }}
@@ -1543,20 +1723,26 @@ onMounted(() => {
               {{ statusMeta(jobDetail.status).label }}
             </el-tag>
           </el-descriptions-item>
-          <el-descriptions-item label="目录范围">
-            {{ jobDetail.scopeValue || '全部目录' }}
+          <el-descriptions-item label="迁移范围">
+            {{ jobScope(jobDetail) }}
           </el-descriptions-item>
           <el-descriptions-item label="请求数量">
-            {{ formatNumber(jobDetail.requestedCount) }}
+            {{ jobDetail.mode === 'auto' ? '自动领取' : `${formatNumber(jobDetail.requestedCount)} ${unitLabel(jobDetail)}` }}
           </el-descriptions-item>
           <el-descriptions-item label="快照上界 ID">
             {{ jobDetail.maxScanId ?? '-' }}
           </el-descriptions-item>
           <el-descriptions-item label="处理进度">
-            {{ formatNumber(jobDetail.processedCount) }} / {{ formatNumber(jobDetail.totalCount) }}
+            {{ formatNumber(jobDetail.processedCount) }} {{ unitLabel(jobDetail) }}{{ jobDetail.mode !== 'auto' ? ` / ${formatNumber(jobDetail.totalCount)} ${unitLabel(jobDetail)}` : '（自动领取）' }}
           </el-descriptions-item>
-          <el-descriptions-item label="失败数量">
-            {{ formatNumber(jobDetail.failedCount) }}
+          <el-descriptions-item :label="jobDetail.migrationUnit === 'archive' ? '未完整病案' : '失败数量'">
+            {{ formatNumber(jobDetail.failedCount) }} {{ unitLabel(jobDetail) }}
+          </el-descriptions-item>
+          <el-descriptions-item v-if="jobDetail.migrationUnit === 'archive'" label="当前 / 最近病案">
+            {{ jobDetail.currentArchiveSjh || '-' }} · {{ formatNumber(jobDetail.currentArchiveMigrated ?? 0) }} / {{ formatNumber(jobDetail.currentArchiveTotal ?? 0) }} 张
+          </el-descriptions-item>
+          <el-descriptions-item v-if="jobDetail.migrationUnit === 'archive'" label="图片处理">
+            {{ formatNumber(jobDetail.processedImages ?? 0) }} 张 · 未成功 {{ formatNumber(jobDetail.failedImages ?? 0) }} 张
           </el-descriptions-item>
           <el-descriptions-item label="创建者">
             {{ jobDetail.createdBy || '-' }}
@@ -1580,6 +1766,20 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.auto-performance-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,140px),1fr)); gap: var(--mrr-space-3,12px); margin-top: var(--mrr-space-3,12px); }
+.auto-performance-grid > div { display: flex; flex-direction: column; gap: var(--mrr-space-1,4px); padding: var(--mrr-space-3,12px); background: var(--el-fill-color-light); border-radius: var(--mrr-radius-md); }
+.auto-performance-grid span,.performance-note { color: var(--el-text-color-secondary); font-size: var(--mrr-font-size-xs,12px); }
+.auto-performance-grid strong { font-size: var(--mrr-font-size-lg,18px); font-weight: 600; font-variant-numeric: tabular-nums; }
+.performance-note { line-height: 1.6; margin: var(--mrr-space-2,8px) 0; }
+
+.auto-migration-controls { display: flex; flex-direction: column; align-items: flex-start; gap: var(--mrr-space-3, 12px); }
+.auto-mode-facts { display: grid; width: 100%; gap: var(--mrr-space-2, 8px); }
+.auto-mode-facts span { display: flex; justify-content: space-between; align-items: baseline; gap: var(--mrr-space-3); color: var(--el-text-color-secondary); }
+.auto-mode-facts strong { color: var(--el-text-color-primary); font-weight: 500; }
+.advanced-toggle { padding-inline: 0; margin-left: 0; }
+.advanced-job-form { border-top: 1px solid var(--el-border-color-lighter); padding-top: var(--mrr-space-4); margin-top: var(--mrr-space-3); }
+
+.archive-job-progress { display: grid; gap: var(--mrr-space-3, 12px); margin-block: var(--mrr-space-4, 16px); padding: var(--mrr-space-4, 16px); border: 1px solid var(--mrr-border); border-radius: var(--mrr-radius-md); }
 .section-header,
 .header-actions,
 .result-meta,

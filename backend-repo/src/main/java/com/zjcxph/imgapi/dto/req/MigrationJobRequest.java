@@ -10,6 +10,11 @@ public class MigrationJobRequest {
     /** pilot / batch / full */
     private String mode = "pilot";
 
+    /** archive: 按上架号降序逐本；scan/null: 兼容原图片任务。 */
+    private String migrationUnit;
+    private String minSjh;
+    private String maxSjh;
+
     /** pilot、batch 模式的最大处理数量；full 模式忽略该值。 */
     private Integer limit;
 

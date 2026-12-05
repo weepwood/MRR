@@ -89,6 +89,7 @@ public class PatientController {
 
     @Operation(summary = "分页查询患者列表（请求体）")
     @PostMapping("/query")
+    @RequirePermissions({"record:read"})
     public Result<PageResult<Patient>> listPatients(@RequestBody PatientQuery request, HttpServletResponse response) {
         response.setHeader("Cache-Control", "private, no-store");
         return listPatients(request.page() == null ? 1 : request.page(),
@@ -259,6 +260,7 @@ public class PatientController {
 
     @Operation(summary = "导出患者列表为 Excel（请求体）")
     @PostMapping("/export/excel")
+    @RequirePermissions({"record:read"})
     public void exportExcelByQuery(@RequestBody PatientExportQuery request, HttpServletResponse response) throws IOException {
         exportExcel(request.keyword(), response);
     }

@@ -1,0 +1,93 @@
+package com.zjcxph.imgapi.integration.mapper;
+
+import com.zjcxph.imgapi.entity.Patient;
+import com.zjcxph.imgapi.entity.Statistics;
+import com.zjcxph.imgapi.entity.ArchiveBoxRecord;
+import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
+import com.zjcxph.imgapi.mapper.ArchiveBoxRecordMapper;
+import com.zjcxph.imgapi.mapper.SearchMapper;
+import com.zjcxph.imgapi.mapper.StatisticsMapper;
+import org.apache.ibatis.session.SqlSessionFactory;
+import org.junit.jupiter.api.Test;
+import org.mybatis.spring.boot.test.autoconfigure.MybatisTest;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.TestPropertySource;
+
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@MybatisTest
+@ImportAutoConfiguration(FlywayAutoConfiguration.class)
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@TestPropertySource(properties = {
+        "mybatis.mapper-locations=classpath*:mapper/*.xml",
+        "mybatis.configuration.map-underscore-to-camel-case=true"
+})
+class NumericCodeLookupPostgresqlIT extends PostgresqlIntegrationTestSupport {
+    @Autowired JdbcTemplate jdbc;
+    @Autowired SearchMapper search;
+    @Autowired StatisticsMapper statistics;
+    @Autowired ArchiveBoxRecordMapper boxes;
+    @Autowired SqlSessionFactory sqlSessionFactory;
+
+    @Test
+    void patientStatisticsAndScanUseTheSameComparisonKey() {
+        jdbc.update("INSERT INTO app.mr_patient(bah,name) VALUES (?,?), (?,?), (?,?)",
+                "00062731", "synthetic-key-a", " 62731 ", "synthetic-key-b",
+                "627310", "synthetic-key-unrelated");
+        jdbc.update("INSERT INTO app.mr_statistics(bah,date,pages) VALUES (?, ?, 1), (?, ?, 2), (?, ?, 3)",
+                "00062731", "2026-01-01", " 62731 ", "2026-01-02", "627310", "2026-01-03");
+        jdbc.update("INSERT INTO app.mr_scan(bah,sjh,filename,folder,uploadflag) VALUES (?, ?, ?, ?, 1), (?, ?, ?, ?, 1)",
+                "00062731", "62731-A", "synthetic-key-a.jpg", "synthetic-key",
+                " 62731 ", "62731-B", "synthetic-key-b.jpg", "synthetic-key");
+
+        assertThat(search.findPatientByBah("62731")).extracting(Patient::getName)
+                .containsExactlyInAnyOrder("synthetic-key-a", "synthetic-key-b");
+        // The statistics entity normalizes display codes; assert distinct records by date.
+        assertThat(statistics.findByBah("62731")).extracting(Statistics::getDate)
+                .containsExactly("2026-01-01", "2026-01-02");
+        assertThat(search.findSjhByBah("62731", "62731"))
+                .containsExactly("62731-A", "62731-B");
+        assertThat(search.findPatientByBah("62732")).isEmpty();
+    }
+
+    @Test
+    void archiveBoxRetainsExactAndNumericCompatibilityWithoutSubstringMatching() {
+        jdbc.update("INSERT INTO app.mr_archive_box_record(bah,sjh,box_no) VALUES (?, ?, ?), (?, ?, ?), (?, ?, ?)",
+                "00062741", "62741-A", "SYN-KEY",
+                "627410", "62741-B", "SYN-KEY",
+                null, "62741-C", "SYN-KEY");
+        jdbc.update("INSERT INTO app.mr_statistics(bah,sjh,date,pages) VALUES (?, ?, ?, 1)",
+                "00062741", "62741-C", "2026-01-01");
+
+        assertThat(boxes.findByRecordCode("62741", "62741"))
+                .extracting(ArchiveBoxRecord::getSjh)
+                .containsExactlyInAnyOrder("62741-A", "62741-C");
+        assertThat(boxes.findByRecordCode("62741-B", "62741-B"))
+                .extracting(ArchiveBoxRecord::getSjh).containsExactly("62741-B");
+    }
+
+    @Test
+    void actualMappedSqlCanUseBothExpressionIndexes() {
+        // Eligibility check only: disabling sequential scans makes it deterministic
+        // for tiny transactional fixtures. It does not measure production speed.
+        jdbc.execute("SET LOCAL enable_seqscan = off");
+        assertThat(plan(SearchMapper.class, "findPatientByBah"))
+                .contains("idx_mr_patient_bah_match_key");
+        assertThat(plan(StatisticsMapper.class, "findByBah"))
+                .contains("idx_mr_statistics_bah_match_key");
+    }
+
+    private String plan(Class<?> mapper, String method) {
+        var mapped = sqlSessionFactory.getConfiguration()
+                .getMappedStatement(mapper.getName() + "." + method);
+        var sql = mapped.getBoundSql(Map.of("normalizedBah", "62731", "searchCode", "62731"));
+        return String.join("\n", jdbc.queryForList("EXPLAIN " + sql.getSql(),
+                String.class, "62731", "62731"));
+    }
+}

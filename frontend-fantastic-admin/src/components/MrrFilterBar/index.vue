@@ -48,17 +48,34 @@ let generation = 0
 let last = 0
 let target = 0
 let state = { x: 0, v: 0 }
+/**
+ * 折叠面板上方的行间距（原本由父级 flex 的 row-gap 提供）现在放在面板子元素的
+ * margin-top 里，随高度一起被裁掉：高度归零时这一块对布局的贡献恰好为 0，
+ * 收起结束再切 `display:none` 就不会再跳 12px。测量目标高度要把它算进来。
+ */
+let inset = 0
 
 function cancelFrame() {
   if (frame !== undefined) { cancelAnimationFrame(frame) }
   frame = undefined
 }
 
+function measureInset() {
+  const content = advancedContent.value
+  inset = content ? Number.parseFloat(getComputedStyle(content).marginTop) || 0 : 0
+}
+
+/** Natural (fully expanded) viewport height, including the panel's own top margin. */
+function naturalHeight() {
+  return advancedContent.value ? advancedContent.value.getBoundingClientRect().height + inset : 0
+}
+
 function settleAdvanced() {
   cancelFrame()
   generation++
+  measureInset()
   advancedVisible.value = advancedExpanded.value
-  state = { x: advancedExpanded.value ? advancedContent.value?.getBoundingClientRect().height ?? 0 : 0, v: 0 }
+  state = { x: advancedExpanded.value ? naturalHeight() : 0, v: 0 }
   advancedViewport.value?.style.removeProperty('height')
   advancedViewport.value?.style.removeProperty('overflow')
 }
@@ -74,11 +91,15 @@ function tickAdvanced(time: number) {
     return
   }
   // A responsive reflow can change the natural target while opening.
-  if (advancedExpanded.value) { target = advancedContent.value?.getBoundingClientRect().height ?? target }
+  if (advancedExpanded.value) { target = naturalHeight() || target }
   state = advanceDisclosureSpring(state, target, Math.max(0, time - last) / 1000)
   last = time
   drawAdvanced()
-  if (Math.abs(state.x - target) < 0.5 && Math.abs(state.v) < 4) {
+  // Critically damped springs only *approach* the target; chasing the last
+  // fraction of a pixel stretched the collapse by ~150ms while nothing moved,
+  // which reads as a stall right before the panel vanishes. Close out as soon
+  // as the remaining distance is sub-pixel-ish.
+  if (Math.abs(state.x - target) <= 1 && Math.abs(state.v) <= 45) {
     settleAdvanced()
     return
   }
@@ -87,6 +108,7 @@ function tickAdvanced(time: number) {
 
 async function toggleAdvanced() {
   const viewport = advancedViewport.value
+  measureInset()
   const now = performance.now()
   if (frame !== undefined) {
     state = advanceDisclosureSpring(state, target, Math.max(0, now - last) / 1000)
@@ -110,7 +132,7 @@ async function toggleAdvanced() {
   }
   await nextTick()
   if (revision !== generation || !advancedViewport.value || !advancedContent.value) { return }
-  target = advancedExpanded.value ? advancedContent.value.getBoundingClientRect().height : 0
+  target = advancedExpanded.value ? naturalHeight() : 0
   advancedViewport.value.style.overflow = 'hidden'
   drawAdvanced()
   last = performance.now()
@@ -132,23 +154,32 @@ const columns = computed(() => {
   if (props.layout !== 'grid' || fieldsWidth.value <= 0) { return undefined }
   return fieldsWidth.value >= 760 ? 3 : fieldsWidth.value >= 480 ? 2 : 1
 })
+
+/**
+ * 「列表已应用 N 项高级条件」是折叠区下方的一行正文。它出现时筛选栏需要自己补一段
+ * 下边距：表格面板会把 `--mrr-embedded-filter-bottom-space` 清零（那 12px 由面板的
+ * 内容内边距提供），若不补，这行字会直接压在筛选栏的下边框上。
+ */
+const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvancedCount !== undefined && (props.appliedAdvancedCount > 0 || Boolean(props.advancedDirty)))
 </script>
 
 <template>
-  <div ref="root" class="mrr-filter-bar" :class="{ 'mrr-filter-bar--narrow': narrow, 'mrr-filter-bar--tiny': tiny, 'mrr-filter-bar--compact': props.compact, 'mrr-filter-bar--embedded': props.embedded, 'mrr-filter-bar--focus-ring': props.focusRing, 'mrr-filter-bar--labelled': props.labelled, 'mrr-filter-bar--grid': props.layout === 'grid' }">
-    <div ref="fields" class="mrr-filter-bar__fields" :data-grid-columns="columns">
-      <slot />
-    </div>
-    <div v-if="slots.actions || slots.advanced || slots.business" class="mrr-filter-bar__commands">
-      <div v-if="slots.actions || slots.advanced" class="mrr-filter-bar__actions">
-        <slot name="actions" />
-        <el-button v-if="slots.advanced" class="mrr-filter-bar__disclosure" native-type="button" :aria-controls="advancedId" :aria-expanded="advancedExpanded" @click="toggleAdvanced">
-          高级筛选<span v-if="props.advancedCount > 0">（已填写 {{ props.advancedCount }} 项）</span>
-          <FaIcon :name="advancedExpanded ? 'i-lucide:chevron-up' : 'i-lucide:chevron-down'" aria-hidden="true" />
-        </el-button>
+  <div ref="root" class="mrr-filter-bar" :class="{ 'mrr-filter-bar--narrow': narrow, 'mrr-filter-bar--tiny': tiny, 'mrr-filter-bar--compact': props.compact, 'mrr-filter-bar--embedded': props.embedded, 'mrr-filter-bar--focus-ring': props.focusRing, 'mrr-filter-bar--labelled': props.labelled, 'mrr-filter-bar--grid': props.layout === 'grid', 'mrr-filter-bar--has-summary': showSummary }">
+    <div class="mrr-filter-bar__row">
+      <div ref="fields" class="mrr-filter-bar__fields" :data-grid-columns="columns">
+        <slot />
       </div>
-      <div v-if="slots.business" class="mrr-filter-bar__business">
-        <slot name="business" />
+      <div v-if="slots.actions || slots.advanced || slots.business" class="mrr-filter-bar__commands">
+        <div v-if="slots.actions || slots.advanced" class="mrr-filter-bar__actions">
+          <slot name="actions" />
+          <el-button v-if="slots.advanced" class="mrr-filter-bar__disclosure" native-type="button" :aria-controls="advancedId" :aria-expanded="advancedExpanded" @click="toggleAdvanced">
+            高级筛选<span v-if="props.advancedCount > 0">（已填写 {{ props.advancedCount }} 项）</span>
+            <FaIcon :name="advancedExpanded ? 'i-lucide:chevron-up' : 'i-lucide:chevron-down'" aria-hidden="true" />
+          </el-button>
+        </div>
+        <div v-if="slots.business" class="mrr-filter-bar__business">
+          <slot name="business" />
+        </div>
       </div>
     </div>
     <div v-if="slots.advanced" v-show="advancedVisible" ref="advancedViewport" class="mrr-filter-bar__advanced-viewport">
@@ -156,7 +187,7 @@ const columns = computed(() => {
         <slot name="advanced" />
       </div>
     </div>
-    <p v-if="slots.advanced && props.appliedAdvancedCount !== undefined && (props.appliedAdvancedCount > 0 || props.advancedDirty)" class="mrr-filter-bar__summary" role="status">
+    <p v-if="showSummary" class="mrr-filter-bar__summary" role="status">
       列表已应用 {{ props.appliedAdvancedCount }} 项高级条件<span v-if="props.advancedDirty"> · 当前高级条件与列表结果不同</span>
     </p>
   </div>
@@ -165,10 +196,8 @@ const columns = computed(() => {
 <style scoped>
 .mrr-filter-bar {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--mrr-space-3) var(--mrr-space-2);
-  align-items: center;
-  justify-content: flex-start;
+  flex-direction: column;
+  align-items: stretch;
   min-width: 0;
   padding: var(--mrr-space-3) var(--mrr-card-inset);
   color: var(--mrr-card-foreground);
@@ -177,6 +206,17 @@ const columns = computed(() => {
   border-radius: var(--mrr-radius-card);
   box-shadow: var(--mrr-shadow-xs);
   transition: border-color var(--mrr-motion-feedback) var(--mrr-ease-out), box-shadow var(--mrr-motion-feedback) var(--mrr-ease-out);
+}
+
+/* 主行：条件与命令按钮共用一条换行流。高级筛选面板不进这条流——它与主行的
+ * 间距写在面板自己的内容里，收起时随高度一起被裁掉，避免末尾 12px 突然消失。 */
+.mrr-filter-bar__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-3) var(--mrr-space-2);
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 0;
 }
 
 .mrr-filter-bar--focus-ring:focus-within {
@@ -260,11 +300,21 @@ const columns = computed(() => {
 }
 
 .mrr-filter-bar__summary {
-  flex: 1 1 100%;
-  margin: 0;
+  width: 100%;
+  margin: var(--mrr-space-3) 0 0;
   font-size: var(--mrr-font-size-xs);
   line-height: var(--mrr-line-height-label);
   color: var(--mrr-muted-foreground);
+}
+
+/*
+ * 这行摘要出现时，筛选栏自己补回一段下边距。表格面板会把
+ * `--mrr-embedded-filter-bottom-space` 归零（那 12px 由面板的内容内边距提供），
+ * 不补的话摘要会直接压在筛选栏的下边框上，读起来像被裁掉了半行。
+ * 非 embedded 的筛选栏本来就有 12px padding-bottom，这里不再叠加。
+ */
+.mrr-filter-bar--has-summary.mrr-filter-bar--embedded {
+  --mrr-embedded-filter-bottom-space: var(--mrr-space-3);
 }
 
 .mrr-filter-bar :deep(.mrr-filter-field--option) {
@@ -310,10 +360,24 @@ const columns = computed(() => {
   color: var(--mrr-muted-foreground);
 }
 
-/* Preserve independent wrapping on desktop; keep both action groups together
- * on narrow containers whenever their intrinsic widths fit. */
+/*
+ * 条件与命令是两种语境，但「命令」本身是一个整体：查询、重置、高级筛选与行尾的
+ * 业务按钮（已选 N 条、批量下载）不该互相拆散。
+ *
+ * 这里原先是 display: contents，两个命令组各自成为主行的独立 flex 项，于是空间不足
+ * 时只有业务组一个人掉到第二行、左半行留空——看起来像界面丢了一块。改成一个能撑满
+ * 剩余宽度的整体后：主行放得下时业务组仍贴行尾（与改前完全一致），放不下时整组落到
+ * 第二行，查询在左、业务在右，两排都有意义。
+ *
+ * flex-wrap: nowrap 是关键——组内一旦允许换行，「已选 N 条」与按钮就会被拆到两行。
+ */
 .mrr-filter-bar__commands {
-  display: contents;
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  min-width: 0;
 }
 
 .mrr-filter-bar__actions,
@@ -361,8 +425,11 @@ const columns = computed(() => {
   border-color: var(--mrr-tone-primary-border);
 }
 
+/*
+ * 展开/收起的间距写成面板子元素自己的 margin-top，属于被裁剪的内容：viewport 自身
+ * 没有 padding，高度可以一路归零，折叠态对布局的贡献严格为 0，切 display:none 时不会跳动。
+ */
 .mrr-filter-bar__advanced-viewport {
-  flex: 1 1 100%;
   width: 100%;
   min-width: 0;
   max-width: 100%;
@@ -372,9 +439,16 @@ const columns = computed(() => {
   visibility: hidden;
 }
 
+/*
+ * 展开区与主行之间只留间距，不画分隔线：这一块仍是同一张筛选卡里的第二排字段，
+ * 一条横线会把它切成一独立区块，视觉上比它承载的信息更重。
+ *
+ * 间距只取一个 space-3（12px）：上（到主行）与下（到卡片边界，animation 之外的
+ * 内边距也是 12px）相等，也与主行字段自己折行时的 row-gap 相同。此前这里是
+ * margin 12 + padding 12 = 24，比下方宽出一倍，看着像两组不属于同一张卡的字段。
+ */
 .mrr-filter-bar__advanced {
-  padding-top: var(--mrr-space-3);
-  border-top: 1px solid var(--mrr-shell-divider);
+  margin-top: var(--mrr-space-3);
 }
 
 /* Explicit grid stays available for schema-driven or complex labelled fields. */
@@ -390,11 +464,6 @@ const columns = computed(() => {
   font-weight: var(--mrr-font-weight-label);
   line-height: var(--mrr-line-height-label);
   color: var(--mrr-card-foreground);
-}
-
-.mrr-filter-bar--grid {
-  flex-direction: column;
-  align-items: stretch;
 }
 
 .mrr-filter-bar--grid .mrr-filter-bar__fields {
@@ -422,7 +491,7 @@ const columns = computed(() => {
   justify-content: flex-end;
 }
 
-.mrr-filter-bar--narrow {
+.mrr-filter-bar--narrow .mrr-filter-bar__row {
   flex-direction: column;
   align-items: stretch;
 }
@@ -460,7 +529,9 @@ const columns = computed(() => {
 
 .mrr-filter-bar--narrow .mrr-filter-bar__commands,
 .mrr-filter-bar--grid .mrr-filter-bar__commands {
+  /* 纵向/网格布局里主行不再是「条件 + 命令」的换行流，这里不让命令组抢剩余高度。 */
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   gap: var(--mrr-space-2);
   align-items: center;

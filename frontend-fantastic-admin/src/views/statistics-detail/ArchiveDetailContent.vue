@@ -21,6 +21,7 @@ import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
+import { compareArchiveTypeLabels } from '@/constants/archive-types'
 import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import { copyText as copyToClipboard } from '@/utils/copy-text'
 import { downloadBlob } from '@/utils/file-download'
@@ -128,9 +129,16 @@ const typeOptions = computed(() => {
   return source
     .map(item => String(item?.type ?? '').trim())
     .filter(item => item && item.toUpperCase() !== 'NULL')
+    // type 是病案（档案袋）级类型（如「住院病案」「未扫描」），不是页面类型字典；
+    // 接口按分组插入顺序返回，这里统一按名称排序并把「未扫描」压到最后。
+    .sort(compareArchiveTypeLabels)
 })
 
 const currentSort = computed(() => sortOptions.find(item => item.key === sortKey.value) || sortOptions[0])
+
+// 高级筛选只收日期范围与排序；病案号、上架号是主行条件。计数只表示「填了几项」，
+// 不代表已提交（排序恒有值，不计入）。
+const advancedCount = computed(() => (filters.dateRange.length ? 1 : 0))
 
 interface SummaryCard {
   label: string
@@ -189,20 +197,6 @@ function archiveKey(item: ArchiveItem, index = 0) {
 
 function tableIndex(index: number) {
   return pageRowOffset(listData.value.page, listData.value.size) + index + 1
-}
-
-function typeTone(type: string | undefined) {
-  const value = String(type || '')
-  if (value.includes('首页')) {
-    return 'success'
-  }
-  if (value.includes('手术')) {
-    return 'warning'
-  }
-  if (value.includes('护理')) {
-    return 'primary'
-  }
-  return 'info'
 }
 
 async function loadSummary() {
@@ -372,7 +366,9 @@ function openArchive(item = selectedArchive.value) {
       from: 'statistics-detail',
       bah: item.bah,
       cid: item.cid || '',
-      type: item.type || '',
+      // 不带 type：影像档案袋的 type 参数是页面类型（btype，0～15），
+      // 而这里的 item.type 是病案级类型（住院病案），传过去会被误当成
+      // 「只看第 N 类页面」。档案袋默认展示全部类型。
       date: item.date || '',
       pages: String(item.pages ?? ''),
       openerNo: item.openerNo || '',
@@ -465,7 +461,20 @@ onBeforeUnmount(() => {
     </section>
 
     <MrrSectionCard class="archive-filter-card" title="档案筛选" description="可按患者姓名、病人 ID、住院科室、设备、负责人或日期定位档案袋">
-      <MrrFilterBar embedded :focus-ring="false">
+      <MrrFilterBar embedded :focus-ring="false" :advanced-count="advancedCount">
+        <el-input v-model="filters.keyword" class="filter-keyword mrr-filter-field--keyword" clearable aria-label="综合筛选" placeholder="姓名、ID、科室等"
+          @keyup.enter="handleSearch">
+          <template #prefix>
+            <FaIcon name="i-lucide:search" aria-hidden="true" />
+          </template>
+        </el-input>
+        <!-- 标签说明这是什么条件，placeholder 只补充格式或示例（DESIGN.md §4.3）。 -->
+        <el-select id="detail-filter-type" v-model="filters.type" class="filter-type mrr-single-select" clearable placeholder="" aria-label="病案类型" @change="handleSearch">
+          <template #prefix>
+            <label for="detail-filter-type" class="mrr-filter-prefix">病案类型</label>
+          </template>
+          <el-option v-for="item in typeOptions" :key="item" :label="item" :value="item" />
+        </el-select>
         <el-input id="detail-filter-bah" v-model="filters.bah" class="filter-bah mrr-filter-field--code" clearable aria-label="病案号" @keyup.enter="handleSearch">
           <template #prefix>
             <label for="detail-filter-bah" class="mrr-filter-prefix">病案号</label>
@@ -476,20 +485,17 @@ onBeforeUnmount(() => {
             <label for="detail-filter-sjh" class="mrr-filter-prefix">上架号</label>
           </template>
         </el-input>
-        <el-input v-model="filters.keyword" class="filter-keyword mrr-filter-field--keyword" clearable aria-label="综合筛选" placeholder="患者姓名、病人 ID、科室、设备或负责人"
-          @keyup.enter="handleSearch">
-          <template #prefix>
-            <FaIcon name="i-lucide:search" aria-hidden="true" />
-          </template>
-        </el-input>
-        <el-select v-model="filters.type" class="filter-type mrr-single-select" clearable aria-label="档案类型" placeholder="全部类型" @change="handleSearch">
-          <el-option v-for="item in typeOptions" :key="item" :label="item" :value="item" />
-        </el-select>
-        <el-date-picker v-model="filters.dateRange" class="filter-date mrr-filter-field--range" aria-label="归档日期范围" type="daterange" :popper-options="rangePickerPopperOptions" range-separator="至"
-          start-placeholder="归档开始日期" end-placeholder="归档结束日期" value-format="YYYY-MM-DD" />
-        <el-select v-model="sortKey" class="filter-sort mrr-single-select" aria-label="排序方式" @change="handleSearch">
-          <el-option v-for="item in sortOptions" :key="item.key" :label="item.label" :value="item.key" />
-        </el-select>
+        <!--
+          日期范围与排序收进折叠区：主行留综合搜索、病案类型与两个常用编号。
+          折叠区不清值、不提交；计数只提示填了几项。
+        -->
+        <template #advanced>
+          <el-date-picker v-model="filters.dateRange" class="filter-date mrr-filter-field--range" aria-label="归档日期范围" type="daterange" :popper-options="rangePickerPopperOptions" range-separator="至"
+            start-placeholder="归档开始日期" end-placeholder="归档结束日期" value-format="YYYY-MM-DD" />
+          <el-select v-model="sortKey" class="filter-sort mrr-single-select" aria-label="排序方式" @change="handleSearch">
+            <el-option v-for="item in sortOptions" :key="item.key" :label="item.label" :value="item.key" />
+          </el-select>
+        </template>
         <template #actions>
           <MrrFilterActionButton action="search" :pending="loading" :busy="loading" @click="handleSearch">
             查询
@@ -530,7 +536,8 @@ onBeforeUnmount(() => {
                 <span v-if="selectedArchiveKey === archiveKey(item, index)" class="folder-selected-label">
                   <i />已选中
                 </span>
-                <el-tag class="folder-type" size="small" :type="typeTone(item.type)" effect="plain">
+                <!-- 病案级类型（住院病案 / 未扫描），与影像的 01-病案首页 不是一套字典。 -->
+                <el-tag class="folder-type" size="small" type="info" effect="plain">
                   {{ normalizeText(item.type) }}
                 </el-tag>
               </header>
@@ -617,9 +624,9 @@ onBeforeUnmount(() => {
                 {{ formatDate(row.dischargeDate) }}
               </template>
             </el-table-column>
-            <el-table-column label="档案类型" min-width="132" class-name="mrr-table-status-column">
+            <el-table-column label="病案类型" min-width="132" class-name="mrr-table-status-column">
               <template #default="{ row }">
-                <el-tag size="small" :type="typeTone(row.type)">
+                <el-tag size="small" type="info">
                   {{ normalizeText(row.type) }}
                 </el-tag>
               </template>
@@ -680,6 +687,22 @@ onBeforeUnmount(() => {
 .archive-filter-card {
   --mrr-embedded-filter-bottom-space: 0px;
   --mrr-embedded-filter-divider-width: 0px;
+}
+
+/* 「病案类型」标签比默认 144px 字段宽，给值留出完整显示的空间。 */
+.archive-filter-card :deep(.filter-type) {
+  flex: 0 1 160px;
+  width: 160px;
+}
+
+/*
+ * 主行有四个条件：综合搜索、病案类型、病案号、上架号。综合搜索的默认基准 280px
+ * 在 1366 视口（内容区约 1052px）会把「查询 / 重置 / 高级筛选」挤到第二行，
+ * 这里压到 240px 作为基准，宽屏时仍可伸展到 360px。
+ */
+.archive-filter-card :deep(.filter-keyword) {
+  flex: 1 1 240px;
+  max-width: 360px;
 }
 
 .content-layout,

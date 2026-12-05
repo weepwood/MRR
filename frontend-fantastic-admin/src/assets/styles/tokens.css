@@ -283,6 +283,14 @@
   --mrr-shadow-lg: 0 24px 56px rgb(15 23 42 / 16%);
   --mrr-shadow-dialog: var(--mrr-shadow-lg);
 
+  /*
+   * 表格固定列的遮挡渐隐色。固定列盖住后面的列时，两者之间必须有一条可读边界：
+   * Element Plus 默认的内阴影只有 10px 宽、15% 透明度，落在 10px 的伪元素里几乎
+   * 看不出，右侧还有列这件事无从判断，被遮住的文字像是被渲染截断。
+   * 静态色值：Element Plus 变量桥接与 Chrome 86 回退分支都可能直接引用，不能写 color-mix()。
+   */
+  --mrr-fixed-column-fade: rgb(15 23 42 / 18%);
+
   /* focus-visible ring */
   --mrr-focus-ring: 0 0 0 3px color-mix(in srgb, var(--mrr-ring) 30%, transparent);
   --mrr-danger-focus-ring: 0 0 0 3px color-mix(in srgb, var(--mrr-destructive) 22%, transparent);
@@ -331,6 +339,9 @@
     --mrr-shadow-sm: 0 6px 16px rgb(0 0 0 / 24%);
     --mrr-shadow-md: 0 16px 36px rgb(0 0 0 / 32%);
     --mrr-shadow-lg: 0 28px 72px rgb(0 0 0 / 48%);
+
+    /* 暗色卡面本身接近黑，18% 的黑渐隐看不出来；压到 55% 才形成可读的遮挡提示。 */
+    --mrr-fixed-column-fade: rgb(0 0 0 / 55%);
     --color-text: rgb(255 255 255 / 95%);
     --color-text-muted: #aaa7a2;
     --color-text-placeholder: #706d69;

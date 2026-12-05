@@ -10,10 +10,8 @@ import java.util.List;
 
 public interface SearchMapper {
     String PATIENT_SELECT_COLUMNS = "id, idcard, bah, name, ruyuan, admissiontime, department, bingqu, chuangwei";
-    String BAH_SEARCH_EXPRESSION = "CASE WHEN bah ~ '^[0-9]+$' " +
-            "THEN COALESCE(NULLIF(LTRIM(bah, '0'), ''), '0') ELSE bah END";
-    String SCAN_BAH_SEARCH_EXPRESSION = "CASE WHEN BAH ~ '^[0-9]+$' " +
-            "THEN COALESCE(NULLIF(LTRIM(BAH, '0'), ''), '0') ELSE BAH END";
+    String BAH_SEARCH_EXPRESSION = "app.numeric_code_key(bah)";
+    String SCAN_BAH_SEARCH_EXPRESSION = "app.numeric_code_key(BAH)";
 
     /*
      * 通过身份证号查询病案号

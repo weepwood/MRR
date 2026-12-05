@@ -92,12 +92,13 @@ describe('扫描记录查询', () => {
     expect(wrapper.get('label[for="records-opener"]').text()).toBe('扫描人员')
     expect(wrapper.get('#records-btype').attributes('aria-label')).toBe('类型')
     await wrapper.get('#records-bah').setValue('00789508')
-    expect(wrapper.text()).toContain('已提交条件：全部记录')
+    // 没有已提交条件时不写「全部记录」占位，工具条只提示「条件已修改」。
+    expect(wrapper.find('.records-query-context__applied').exists()).toBe(false)
     expect(wrapper.text()).toContain('筛选条件已修改')
     await button(wrapper, '查询').trigger('click')
     await flushPromises()
     expect(getScanCursor).toHaveBeenLastCalledWith(expect.objectContaining({ bah: '00789508' }), 0, 20)
-    expect(wrapper.text()).toContain('已提交条件：病案号：00789508')
+    expect(wrapper.text()).toContain('病案号 00789508')
     expect(wrapper.text()).not.toContain('筛选条件已修改')
   })
 
@@ -112,7 +113,7 @@ describe('扫描记录查询', () => {
     await wrapper.get('.el-pagination__sizes select').setValue('50')
     await flushPromises()
     expect(getScanCursor).toHaveBeenLastCalledWith(expect.objectContaining({ bah: undefined }), 0, 50)
-    expect(wrapper.text()).toContain('已提交条件：全部记录')
+    expect(wrapper.find('.records-query-context__applied').exists()).toBe(false)
   })
 
   it('前往仅使用已知游标，越界不触发请求，切换条数重置历史', async () => {
@@ -145,7 +146,9 @@ describe('扫描记录查询', () => {
     expect(wrapper.get('.app-empty').text()).toContain('当前条件未找到扫描记录')
     await button(wrapper, '重置条件').trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('已提交条件：全部记录')
+    // 条件清空后连工具条一起消失，筛选栏与表头之间不留空行和分隔线。
+    expect(wrapper.find('.records-query-context').exists()).toBe(false)
+    expect(wrapper.find('.mrr-data-table-panel__toolbar').exists()).toBe(false)
     expect(getScanCursor).toHaveBeenLastCalledWith(expect.objectContaining({ bah: undefined }), 0, 20)
   })
 
@@ -159,7 +162,7 @@ describe('扫描记录查询', () => {
     await wrapper.get('#records-bah').setValue('00456')
     await wrapper.get('#records-bah').trigger('keyup.enter')
     await flushPromises()
-    expect(wrapper.text()).toContain('已提交条件：病案号：00456')
+    expect(wrapper.text()).toContain('病案号 00456')
     resolve(response([]))
     await flushPromises()
     expect(wrapper.find('.test-table').exists()).toBe(true)
@@ -257,7 +260,7 @@ describe('扫描记录查询', () => {
     const second = mountPage()
     await flushPromises()
     expect(getScanCursor).toHaveBeenLastCalledWith(expect.objectContaining({ bah: '00789508' }), 0, 50)
-    expect(second.text()).toContain('已提交条件：病案号：00789508')
+    expect(second.text()).toContain('病案号 00789508')
     expect((second.get('#records-bah').element as HTMLInputElement).value).toBe('00789508')
     second.unmount()
   })

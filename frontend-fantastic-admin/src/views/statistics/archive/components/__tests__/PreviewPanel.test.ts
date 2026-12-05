@@ -42,12 +42,15 @@ describe('连续影像滚动同步', () => {
         Object.defineProperty(el, 'clientHeight', { configurable: true, value: 1000 })
         vi.spyOn(el, 'getBoundingClientRect').mockImplementation(() => ({ top: index * 1016 - element.scrollTop, bottom: index * 1016 + 1000 - element.scrollTop } as DOMRect))
       })
+      // The images are already rendered while patient metadata is pending.
+      await wrapper.setProps({ loading: true })
       element.scrollTop = 1200
       await stage.trigger('scroll')
       runFrame()
       expect(onSelect.mock.calls).toEqual([[1]])
       await wrapper.setProps({ index: 1 })
       expect(element.scrollTop).toBe(1200)
+      await wrapper.setProps({ loading: false })
       element.scrollTop = 2300
       await stage.trigger('scroll')
       expect(frames.size).toBe(1)

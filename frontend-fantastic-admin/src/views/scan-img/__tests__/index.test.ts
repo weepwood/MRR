@@ -1,0 +1,125 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import ScanImgPage from '../index.vue'
+
+// 身份证查询命中区间内病案后会自动加载图片，借此走通页面的真实数据链路。
+const { getBAHByIdCard, getImgApiByBah } = vi.hoisted(() => ({
+  getBAHByIdCard: vi.fn(),
+  getImgApiByBah: vi.fn(),
+}))
+vi.mock('@/api/modules/search', () => ({ getBAHByIdCard }))
+vi.mock('@/api/modules/image', () => ({
+  getImgApiByBah,
+  updateImageType: vi.fn(),
+}))
+vi.mock('element-plus', () => ({
+  ElMessage: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }),
+}))
+
+const record = { id: 1, bah: '00790000', department: '内科', name: '测试', admissionTime: '2019-01-01T00:00:00' }
+const imageList = [
+  { id: 11, bah: '00790000', btype: 1, pages: 1, img_url: 'https://example.test/p1.jpg' },
+  { id: 12, bah: '00790000', btype: 1, pages: 2, img_url: 'https://example.test/p2.jpg' },
+  { id: 13, bah: '00790000', btype: 1, pages: 3, img_url: 'https://example.test/p3.jpg' },
+]
+
+// el-image 用原生 img 转发 load/error，父组件的失败/重试逻辑走的仍是组件事件契约。
+const ElImageStub = {
+  props: ['src'],
+  emits: ['load', 'error', 'show', 'switch', 'close'],
+  template: '<div class="el-image-stub"><img class="stub-img" :src="src" @load="$emit(\'load\', $event)" @error="$emit(\'error\', $event)"></div>',
+}
+
+function mountPage() {
+  return mount(ScanImgPage, {
+    // attach 到真实 document，焦点移入/归还的断言才有意义
+    attachTo: document.body,
+    props: { idCard: '110101199001011234' },
+    global: {
+      stubs: {
+        'el-image': ElImageStub,
+        'el-tooltip': { template: '<span><slot /></span>' },
+        'el-icon': { template: '<span><slot /></span>' },
+        'el-button': { emits: ['click'], template: '<button @click="$emit(\'click\')"><slot /></button>' },
+        'AppLoading': { template: '<div class="app-loading" />' },
+        'AppEmpty': { props: ['description'], template: '<div class="app-empty">{{ description }}</div>' },
+        'AppError': { props: ['message'], template: '<div class="app-error">{{ message }}<button class="app-error-retry" @click="$emit(\'retry\')">重试</button></div>' },
+      },
+    },
+  })
+}
+
+async function mountLoadedPage() {
+  const wrapper = mountPage()
+  await flushPromises()
+  await flushPromises()
+  expect(wrapper.findAll('.thumb-item')).toHaveLength(3)
+  return wrapper
+}
+
+function activeThumbIndex(wrapper: ReturnType<typeof mountPage>) {
+  return wrapper.findAll('.thumb-item').findIndex(item => item.classes().includes('active'))
+}
+
+describe('scan-img 查看器小修包', () => {
+  beforeEach(() => {
+    getBAHByIdCard.mockReset().mockResolvedValue({ data: [record] })
+    getImgApiByBah.mockReset().mockResolvedValue({ data: imageList })
+  })
+
+  it('普通滚轮不切页，Ctrl+滚轮才切到下一页', async () => {
+    const wrapper = await mountLoadedPage()
+    const viewer = wrapper.get('.viewer-source')
+    expect(activeThumbIndex(wrapper)).toBe(0)
+
+    await viewer.trigger('wheel', { deltaY: 120 })
+    expect(activeThumbIndex(wrapper)).toBe(0)
+
+    await viewer.trigger('wheel', { deltaY: 120, ctrlKey: true })
+    expect(activeThumbIndex(wrapper)).toBe(1)
+    wrapper.unmount()
+  })
+
+  it('缩略图加载失败进入显式失败态，点击重试后清除失败态并重挂图片', async () => {
+    const wrapper = await mountLoadedPage()
+    const firstThumb = wrapper.findAll('.thumb-item')[0]
+    await firstThumb.get('.stub-img').trigger('error')
+
+    const failed = wrapper.findAll('.thumb-item')[0].get('.thumb-load-failed')
+    expect(failed.text()).toContain('加载失败，点击重试')
+    expect(failed.attributes('role')).toBe('button')
+
+    await failed.trigger('click')
+    const retriedThumb = wrapper.findAll('.thumb-item')[0]
+    expect(retriedThumb.find('.thumb-load-failed').exists()).toBe(false)
+    expect(retriedThumb.find('.stub-img').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('主图加载失败显示 AppError，重试后恢复图片', async () => {
+    const wrapper = await mountLoadedPage()
+    await wrapper.get('.viewer-source .stub-img').trigger('error')
+
+    const error = wrapper.get('.viewer-source .app-error')
+    expect(error.text()).toContain('图片加载失败')
+
+    await error.get('.app-error-retry').trigger('click')
+    expect(wrapper.find('.viewer-source .app-error').exists()).toBe(false)
+    expect(wrapper.find('.viewer-source .stub-img').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('切换类型按钮打开浮层，Esc 关闭并把焦点还给按钮', async () => {
+    const wrapper = await mountLoadedPage()
+    const toggle = wrapper.get('.type-picker-toggle')
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.type-picker').exists()).toBe(true)
+
+    await wrapper.get('.type-picker').trigger('keydown.esc')
+    expect(wrapper.find('.type-picker').exists()).toBe(false)
+    expect(document.activeElement).toBe(toggle.element)
+    wrapper.unmount()
+  })
+})

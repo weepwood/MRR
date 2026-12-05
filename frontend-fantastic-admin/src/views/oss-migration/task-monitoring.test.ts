@@ -7,6 +7,8 @@ import * as api from '@/api/modules/oss'
 import Page from './index.vue'
 
 const { start, stop, error, pollingMode } = vi.hoisted(() => ({ start: vi.fn(), stop: vi.fn(), error: vi.fn(), pollingMode: { real: false } }))
+// Session and independently tested history panel are outside these page lifecycle fixtures.
+vi.mock('@/utils/session', () => ({ isAdminUser: () => false }))
 vi.mock('./composables/useMigrationPolling', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./composables/useMigrationPolling')>()
   return { useMigrationPolling: (...args: Parameters<typeof actual.useMigrationPolling>) => pollingMode.real
@@ -51,7 +53,7 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 const history = (id: number) => ({ data: { list: [{ id, status: 'completed' }], total: 20 } })
-const globalOptions = { directives: { loading: () => {} }, stubs: { 'el-card': true, 'el-icon': true, 'el-switch': true, 'el-button': true, 'el-tag': true, 'el-alert': true, 'el-progress': true, 'el-table': true, 'el-table-column': true, 'el-form': true, 'el-form-item': true, 'el-radio-group': true, 'el-radio-button': true, 'el-select': true, 'el-option': true, 'el-input': true, 'el-input-number': true, 'el-tabs': true, 'el-tab-pane': true, 'el-pagination': true, 'el-dialog': true, 'el-drawer': true, 'el-descriptions': true, 'el-descriptions-item': true, 'MrrMetricCard': true, 'MrrTableActions': true, 'MrrFilterActionButton': true } }
+const globalOptions = { directives: { loading: () => {} }, stubs: { 'el-card': true, 'el-icon': true, 'el-switch': true, 'el-button': true, 'el-tag': true, 'el-alert': true, 'el-progress': true, 'el-table': true, 'el-table-column': true, 'el-form': true, 'el-form-item': true, 'el-radio-group': true, 'el-radio-button': true, 'el-select': true, 'el-option': true, 'el-input': true, 'el-input-number': true, 'el-tabs': true, 'el-tab-pane': true, 'el-pagination': true, 'el-dialog': true, 'el-drawer': true, 'el-descriptions': true, 'el-descriptions-item': true, 'MrrMetricCard': true, 'MrrTableActions': true, 'MrrFilterActionButton': true, 'ArchiveMigrationHistory': true } }
 const wrappers: ReturnType<typeof shallowMount>[] = []
 async function setup() {
   const wrapper = shallowMount(Page, { global: globalOptions })

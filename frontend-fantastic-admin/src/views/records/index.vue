@@ -2,7 +2,7 @@
 import type { ScanRecord } from '@/api/types'
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import { useMediaQuery } from '@vueuse/core'
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { batchDownloadRecords, getScanCursor } from '@/api/modules/records'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
@@ -15,9 +15,11 @@ import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
+import { useListFilterCache } from '@/composables/useListFilterCache'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { getMedicalRecordTypeLabel, MEDICAL_RECORD_TYPES } from '@/constants/medical-record-types'
 import { migrationStatusTag } from '@/constants/migration-status'
+import { useUserStore } from '@/store/modules/user'
 import { notify } from '@/utils/notification'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 
@@ -28,7 +30,22 @@ const isNarrowScreen = useMediaQuery('(max-width: 760px)')
 const downloading = ref(false)
 const detailVisible = ref(false)
 const currentRecord = ref<ScanRecord | null>(null)
-const selectedRows = ref<ScanRecord[]>([])
+const selectedIds = ref<(string | number)[]>([])
+const MAX_BATCH_DOWNLOAD_COUNT = 200
+const selectionLimitExceeded = computed(() => selectedIds.value.length > MAX_BATCH_DOWNLOAD_COUNT)
+const tableRef = ref<{ clearSelection: () => void, toggleRowSelection: (row: ScanRecord, selected: boolean) => void } | null>(null)
+const userStore = useUserStore()
+const sessionEpoch = userStore.sessionEpoch
+let disposed = false
+function sessionIsCurrent() {
+  return !disposed && userStore.sessionEpoch === sessionEpoch
+}
+function recordId(row: ScanRecord): string | number | undefined {
+  const value: unknown = row.id
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) { return value }
+  if (typeof value === 'string' && /^\d+$/.test(value) && /[1-9]/.test(value)) { return value }
+}
+function isSelectable(row: ScanRecord) { return recordId(row) !== undefined }
 
 const error = ref('')
 
@@ -56,11 +73,39 @@ const {
 
 // 大表按稳定 ID 游标读取，显示已加载范围，不把估算当精确总数。
 const list = ref<ScanRecord[]>([])
+watch(tableRef, (table) => {
+  if (!table || !sessionIsCurrent()) { return }
+  const ids = new Set(selectedIds.value.map(String))
+  for (const row of list.value) {
+    const id = recordId(row)
+    if (id !== undefined && ids.has(String(id))) { table.toggleRowSelection(row, true) }
+  }
+}, { flush: 'post' })
 const loading = ref(false)
 const pageNum = ref(1)
 const pageSize = ref(20)
 const query = reactive({ bah: '', brxh: '', sjh: '', openerNo: '', btype: '', legacyContains: false })
 const appliedQuery = ref({ ...query })
+
+// KeepAlive 瘦身：本页不再缓存组件实例（routes meta.cache: false），只保存筛选状态。
+// setup 阶段读回上次离开时的 query / appliedQuery / pageSize，重挂载后 onMounted 的
+// loadData 会按恢复后的已提交条件从第一批重新加载；游标栈（cursors）无法也不需要
+// 恢复——跨批位置属于一次查询的临时状态，重新进入页面从第一批看起即可。
+interface RecordsFilterSnapshot { query: typeof query, appliedQuery: typeof appliedQuery.value, pageSize: number }
+const filterCache = useListFilterCache<RecordsFilterSnapshot>('records')
+const cachedFilters = filterCache.restore()
+if (cachedFilters) {
+  Object.assign(query, cachedFilters.query)
+  appliedQuery.value = { ...cachedFilters.appliedQuery }
+  if (Number.isSafeInteger(cachedFilters.pageSize) && cachedFilters.pageSize > 0) {
+    pageSize.value = cachedFilters.pageSize
+  }
+}
+watch(
+  [() => ({ ...query }), appliedQuery, pageSize],
+  () => filterCache.save({ query: { ...query }, appliedQuery: { ...appliedQuery.value }, pageSize: pageSize.value }),
+  { deep: true },
+)
 const unapplied = computed(() => JSON.stringify(query) !== JSON.stringify(appliedQuery.value))
 
 // 主行留三个最常查的编号（病案号、上架号）与类型；病人序号、扫描人员这类低频条件
@@ -93,10 +138,11 @@ const nextCursor = ref<number | undefined>()
 const hasMore = ref(false)
 let version = 0
 async function loadData() {
+  if (!sessionIsCurrent()) { return }
   const current = ++version
   loading.value = true
   list.value = []
-  selectedRows.value = []
+  // 勾选只保存记录 ID，不依赖会在加载/错误/空态中销毁的表格实例。
   error.value = ''
   hasMore.value = false
   nextCursor.value = undefined
@@ -107,20 +153,19 @@ async function loadData() {
     const res = submitted.legacyContains
       ? await getScanCursor(filters, cursor, pageSize.value, true)
       : await getScanCursor(filters, cursor, pageSize.value)
-    if (current !== version) { return }
+    if (current !== version || !sessionIsCurrent()) { return }
     if (!Array.isArray(res.data?.list)) { throw new Error('记录响应格式异常，请重试') }
     list.value = res.data.list
-    selectedRows.value = []
     hasMore.value = res.data.hasMore
     nextCursor.value = res.data.nextCursorId
     cursors.value = cursors.value.slice(0, pageNum.value)
     cursorRowOffsets.value = cursorRowOffsets.value.slice(0, pageNum.value)
   }
   catch (exception) {
-    if (current === version) { error.value = exception instanceof Error ? exception.message : '记录读取失败'; list.value = []; hasMore.value = false }
+    if (current === version && sessionIsCurrent()) { error.value = exception instanceof Error ? exception.message : '记录读取失败'; list.value = []; hasMore.value = false }
   }
   finally {
-    if (current === version) { loading.value = false }
+    if (current === version && sessionIsCurrent()) { loading.value = false }
   }
 }
 function reloadFirstBatch() {
@@ -130,8 +175,23 @@ function reloadFirstBatch() {
   hasMore.value = false
   void loadData()
 }
-function handleSearch() { appliedQuery.value = { ...query }; reloadFirstBatch() }
-function resetFilters() { Object.assign(query, { bah: '', brxh: '', sjh: '', openerNo: '', btype: '', legacyContains: false }); handleSearch() }
+function clearSelectedRows() {
+  selectedIds.value = []
+  tableRef.value?.clearSelection()
+}
+function handleSearch() {
+  // 新查询口径：点「查询」意味着换了一组结果集，旧选择的行可能已不在结果中，
+  // 继续保留会让批量下载下到用户当前看不到的行，因此仅在此处（与 resetFilters）清空已选；
+  // 同一查询内的翻批不清空，见 loadData 注释。
+  clearSelectedRows()
+  appliedQuery.value = { ...query }
+  reloadFirstBatch()
+}
+function resetFilters() {
+  // 重置同样是新查询：经 handleSearch 统一清空已选，避免两处口径漂移。
+  Object.assign(query, { bah: '', brxh: '', sjh: '', openerNo: '', btype: '', legacyContains: false })
+  handleSearch()
+}
 const maxReachablePage = computed(() => pageNum.value + (hasMore.value && nextCursor.value != null ? 1 : 0))
 function jumpToPage(target: number) {
   if (loading.value || !Number.isSafeInteger(target) || target < 1 || target > maxReachablePage.value || target === pageNum.value) { return }
@@ -145,10 +205,28 @@ function jumpToPage(target: number) {
   void loadData()
 }
 onMounted(loadData)
-onBeforeUnmount(() => { version++ })
+onBeforeUnmount(() => { disposed = true; version++ })
+watch(() => userStore.sessionEpoch, () => {
+  version++
+  clearSelectedRows()
+  list.value = []
+  currentRecord.value = null
+  detailVisible.value = false
+  loading.value = false
+  error.value = ''
+  Object.assign(query, { bah: '', brxh: '', sjh: '', openerNo: '', btype: '', legacyContains: false })
+  appliedQuery.value = { ...query }
+}, { flush: 'sync' })
 
 function handleSelectionChange(rows: ScanRecord[]) {
-  selectedRows.value = rows
+  if (loading.value || error.value || !sessionIsCurrent()) { return }
+  const visibleIds = new Set(list.value.map(recordId).filter(id => id !== undefined).map(String))
+  const selection = new Map(selectedIds.value.filter(id => !visibleIds.has(String(id))).map(id => [String(id), id]))
+  for (const row of rows) {
+    const id = recordId(row)
+    if (id !== undefined && visibleIds.has(String(id))) { selection.set(String(id), id) }
+  }
+  selectedIds.value = [...selection.values()]
 }
 
 function openDetail(row: ScanRecord) {
@@ -163,14 +241,20 @@ function handleRecordAction(action: string, row: ScanRecord) {
 }
 
 async function handleBatchDownload() {
-  if (!selectedRows.value.length) {
+  if (loading.value || error.value || downloading.value || !list.value.length || !sessionIsCurrent()) { return }
+  if (!selectedIds.value.length) {
     notify.warning('请先选择要下载的记录')
     return
   }
 
+  if (selectionLimitExceeded.value) {
+    notify.warning(`每次最多下载 ${MAX_BATCH_DOWNLOAD_COUNT} 条记录，请减少选择数量`)
+    return
+  }
   downloading.value = true
   try {
-    const result = await batchDownloadRecords(selectedRows.value.map(row => row.id!))
+    const result = await batchDownloadRecords([...selectedIds.value])
+    if (!sessionIsCurrent()) { return }
     const blob = result instanceof Blob ? result : result?.data
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
@@ -181,7 +265,7 @@ async function handleBatchDownload() {
     notify.success('批量下载已开始')
   }
   catch (error: any) {
-    notify.error(error?.message || '批量下载失败')
+    if (sessionIsCurrent()) { notify.error(error?.message || '批量下载失败') }
   }
   finally {
     downloading.value = false
@@ -272,8 +356,12 @@ function typeLabel(value: unknown) {
             靠行尾摆放（与数据交换页的导出按钮同一套写法），不跟「查询」抢主按钮。
           -->
           <template #business>
-            <span class="records-batch-actions__count" role="status">已选 {{ selectedRows.length }} 条</span>
-            <el-button type="primary" plain :loading="downloading" :disabled="loading || !selectedRows.length" @click="handleBatchDownload">
+            <span class="records-batch-actions__count" role="status" title="同一次查询内跨批选择；新查询清空已选">已选 {{ selectedIds.length }} 条</span>
+            <el-button :disabled="!selectedIds.length" @click="clearSelectedRows">
+              清空已选
+            </el-button>
+            <span v-if="selectionLimitExceeded" role="status">每次最多下载 {{ MAX_BATCH_DOWNLOAD_COUNT }} 条</span>
+            <el-button type="primary" plain :loading="downloading" :disabled="loading || !!error || !list.length || !selectedIds.length || selectionLimitExceeded" @click="handleBatchDownload">
               <FaIcon name="i-lucide:download" aria-hidden="true" />
               批量下载
             </el-button>
@@ -306,13 +394,16 @@ function typeLabel(value: unknown) {
       <AppEmpty v-else-if="!list.length" description="当前条件未找到扫描记录" action-text="重置条件" @action="resetFilters" />
       <el-table
         v-else
+        ref="tableRef"
         v-loading="loading"
         :data="list"
+        row-key="id"
         stripe
         class="records-table"
-        @selection-change="handleSelectionChange"
+        @select="handleSelectionChange"
+        @select-all="handleSelectionChange"
       >
-        <el-table-column type="selection" width="48" />
+        <el-table-column type="selection" width="48" :selectable="isSelectable" />
         <el-table-column v-bind="tableSequenceColumn(loadedRowOffset, list.length)" />
         <!-- 短字段使用稳定宽度，文件名及目录弹性分配余量，窄屏保留原生横向滚动。 -->
         <el-table-column prop="bah" label="病案号" width="128" show-overflow-tooltip />

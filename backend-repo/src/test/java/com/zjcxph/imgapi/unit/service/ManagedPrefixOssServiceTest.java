@@ -78,14 +78,14 @@ class ManagedPrefixOssServiceTest {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings={"unrelated-object.txt","private/secret.jpg","medical-records/../secret.jpg","medical-records/0012/"," medical-records/0012/file.jpg "})
-    void deleteCannotEscapeManagedExactFileKey(String key) {
-        assertThatThrownBy(()->service.deleteObject(key)).isInstanceOf(IllegalArgumentException.class);
+    void deleteRejectsAllKeys(String key) {
+        assertThatThrownBy(()->service.deleteObject(key)).isInstanceOf(IllegalStateException.class);
         org.mockito.Mockito.verifyNoInteractions(delegate);
     }
 
-    @Test void exactManagedDeleteKeepsExistingDelegation() {
-        service.deleteObject(MANAGED_KEY);
-        verify(delegate).deleteObject(MANAGED_KEY);
+    @Test void exactManagedDeleteIsAlsoDenied() {
+        assertThatThrownBy(()->service.deleteObject(MANAGED_KEY)).isInstanceOf(IllegalStateException.class);
+        org.mockito.Mockito.verifyNoInteractions(delegate);
     }
 
     @Test

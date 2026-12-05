@@ -37,7 +37,11 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             try (Connection connection = connection(url); Statement sql = connection.createStatement()) {
                 sql.executeUpdate("UPDATE app.mr_auth_user SET password_hash='synthetic-changed', password_version=12 WHERE username='admin'");
                 String beforeVersion = singleString(sql, "SELECT password_version::text FROM app.mr_auth_user WHERE username='br_admin'");
-                assertThat(newFlyway(url).migrate().migrationsExecuted).isEqualTo(1);
+                var latest = newFlyway(url);
+                assertThat(latest.info().pending()).extracting(info -> info.getVersion().getVersion())
+                        .contains("20261203020000", "20261204010000", "20261204080000");
+                int pending = latest.info().pending().length;
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(pending);
                 assertThat(singleString(sql, "SELECT count(*)::text FROM app.mr_auth_user WHERE username IN ('br_admin','doctor1','nurse1') AND password_hash='!mrr-disabled-published-seed-v1!' AND must_change_password")).isEqualTo("3");
                 assertThat(singleString(sql, "SELECT password_version::text FROM app.mr_auth_user WHERE username='br_admin'")).isEqualTo(Integer.toString(Integer.parseInt(beforeVersion) + 1));
                 assertThat(singleString(sql, "SELECT count(*)::text FROM app.mr_auth_user WHERE username='admin' AND password_hash='synthetic-changed' AND password_version=12")).isEqualTo("1");
@@ -115,9 +119,14 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 }
 
                 var latest = newFlyway(url);
-                assertThat(latest.migrate().migrationsExecuted).isEqualTo(staged ? 4 : 13);
+                var pending = latest.info().pending();
+                assertThat(pending).extracting(info -> info.getVersion().getVersion())
+                        .contains("20261204010000", "20261204020000", "20261204030000", "20261204040000",
+                                "20261204050000", "20261204060000", "20261204070000", "20261204080000");
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(pending.length);
                 assertThat(latest.info().pending()).isEmpty();
                 assertThat(upgradeSnapshot(sql, true)).isEqualTo(before);
+                assertLegacyMigrationDefaults(sql);
                 assertThat(migrationSnapshot(sql, preservedVersion)).isEqualTo(preservedChecksums);
                 assertThat(singleString(sql, "SELECT count(*) FROM app.mrr_data_quality_run WHERE triggered_by='synthetic-upgrade' AND NOT task_managed AND deadline_at IS NULL")).isEqualTo("3");
                 assertThat(singleString(sql, "SELECT count(*) FROM app.mr_scan WHERE bah='7000011' AND migration_status='migrating' AND migration_claim_id IS NULL")).isEqualTo("1");
@@ -171,9 +180,36 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 if (latest) row += " - ARRAY['task_managed','deadline_at','claimed_at','requested_by','cancelled_by']";
             }
             if (latest && "mr_scan".equals(table)) row += " - 'migration_claim_id'";
+            if (latest && "migration_job".equals(table)) row += " - ARRAY[" +
+                    "'migration_unit','archive_plan','min_sjh','max_sjh','current_archive_sjh'," +
+                    "'current_archive_total','current_archive_migrated','processed_images','failed_images'," +
+                    "'pause_requested','pause_reason','retry_round','next_retry_at','active_processing_ms'," +
+                    "'processed_bytes','max_images_per_second','observed_attempts','source_read_nanos'," +
+                    "'source_bytes','object_check_nanos','put_nanos','put_requested_bytes','put_confirmed_bytes'," +
+                    "'reused_bytes','database_nanos','rate_wait_nanos','image_concurrency']";
             snapshot.put(table, singleString(sql, "SELECT COALESCE(jsonb_agg(" + row + " ORDER BY (" + row + ")::text),'[]'::jsonb)::text FROM app." + table + " t" + filter));
         }
         return snapshot;
+    }
+
+    private static void assertLegacyMigrationDefaults(Statement sql) throws SQLException {
+        assertThat(singleString(sql, """
+                SELECT count(*) FROM app.migration_job
+                WHERE status='running' AND mode='folder' AND total_count=10 AND processed_count=3
+                  AND migration_unit='scan' AND NOT pause_requested AND retry_round=0
+                  AND active_processing_ms=0 AND processed_bytes=0 AND max_images_per_second=0
+                  AND image_concurrency=1
+                  AND archive_plan IS NULL AND min_sjh IS NULL AND max_sjh IS NULL
+                  AND current_archive_sjh IS NULL AND current_archive_total IS NULL
+                  AND current_archive_migrated IS NULL AND processed_images IS NULL AND failed_images IS NULL
+                  AND pause_reason IS NULL AND next_retry_at IS NULL
+                  AND observed_attempts IS NULL AND source_read_nanos IS NULL AND source_bytes IS NULL
+                  AND object_check_nanos IS NULL AND put_nanos IS NULL AND put_requested_bytes IS NULL
+                  AND put_confirmed_bytes IS NULL AND reused_bytes IS NULL AND database_nanos IS NULL
+                  AND rate_wait_nanos IS NULL
+                """)).isEqualTo("1");
+        assertThat(singleString(sql, "SELECT count(*) FROM app.migration_archive_record")).isEqualTo("0");
+        assertThat(singleString(sql, "SELECT count(*) FROM app.migration_execution_fence")).isEqualTo("0");
     }
 
     static String migrationSnapshot(Statement sql, String version) throws SQLException {

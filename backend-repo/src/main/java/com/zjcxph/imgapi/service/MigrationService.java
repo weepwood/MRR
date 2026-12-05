@@ -46,6 +46,13 @@ public interface MigrationService {
 
     MigrationJob cancelMigrationJob(Long id);
 
+    MigrationJob pauseMigrationJob(Long id);
+    MigrationJob resumeMigrationJob(Long id);
+    PageResult<com.zjcxph.imgapi.entity.MigrationArchiveRecord> listArchiveHistory(String status,String code,int page,int size);
+    Map<String,Object> archiveHistorySummary();
+    List<Map<String,Object>> nextArchiveCandidates();
+    Map<String,Object> archiveUnmigratedImages(long recordId,int afterId,int limit);
+
     int retryFailedScans(List<Integer> scanIds);
 
     boolean hasActiveMigrationJob();

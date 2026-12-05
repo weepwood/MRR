@@ -32,6 +32,12 @@ public class OssArchiveImageSource implements ArchiveImageSource {
                 properties.getOssMaxConcurrency(), properties.getAcquireTimeout());
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    public OssArchiveImageSource(OssObjectReader objectReader, ArchiveImageSourceProperties properties,
+                                 OssProperties ossProperties, com.zjcxph.imgapi.security.OssCredentialsProvider provider) {
+        this(objectReader, properties, provider.effectiveProperties());
+    }
+
     @Override
     public boolean supports(PathDO image) {
         if (image == null) {

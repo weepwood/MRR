@@ -3,7 +3,7 @@ import type { AuthRole } from '@/api/types'
 import type { DialogDetail } from '@/ui/components/ActionDialog'
 import type { PermissionDefinition } from '@/utils/permission'
 import { ElMessage } from 'element-plus'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import apiUser from '@/api/modules/user'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
@@ -13,6 +13,7 @@ import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import { confirmDanger } from '@/composables/useDangerConfirm'
+import { useUserStore } from '@/store/modules/user'
 import { PERMISSION_DEFINITIONS, PERMISSION_HIERARCHY } from '@/utils/permission'
 
 defineOptions({ name: 'PermissionsPage' })
@@ -20,6 +21,12 @@ defineOptions({ name: 'PermissionsPage' })
 const permissionDefs = PERMISSION_DEFINITIONS
 const loading = ref(false)
 const saving = ref(false)
+const confirming = ref(false)
+const userStore = useUserStore()
+const pageSessionEpoch = userStore.sessionEpoch
+let editGeneration = 0
+let disposed = false
+onBeforeUnmount(() => { disposed = true; editGeneration++ })
 const loadError = ref('')
 const roles = ref<AuthRole[]>([])
 const editingCode = ref<string | null>(null)
@@ -146,6 +153,8 @@ function isImpliedBy(permission: string): boolean {
 }
 
 function startEdit(role: AuthRole) {
+  if (saving.value || confirming.value || userStore.sessionEpoch !== pageSessionEpoch) { return }
+  editGeneration++
   editingCode.value = role.code ?? null
   editForm.name = role.name ?? ''
   editForm.description = role.description ?? ''
@@ -153,6 +162,8 @@ function startEdit(role: AuthRole) {
 }
 
 function cancelEdit() {
+  if (saving.value) { return }
+  editGeneration++
   editingCode.value = null
 }
 
@@ -169,61 +180,76 @@ function removePermission(permission: string) {
 }
 
 async function saveEdit(code: string) {
-  // 权限变更属高风险：先弹危险级确认并列出关键变更，取消则保持编辑态、不发请求。
-  // 确认必须在 saving 置 true 之前完成，否则弹窗期间保存按钮会误入加载态。
+  if (saving.value || confirming.value || disposed || editingCode.value !== code || !userStore.isSessionVerified || userStore.sessionEpoch !== pageSessionEpoch) { return }
   const role = roles.value.find(item => item.code === code)
+  if (!role || isAdminRole(code)) { return }
+  const generation = editGeneration
+  const sessionEpoch = userStore.sessionEpoch
+  const snapshot = { name: editForm.name, description: editForm.description, permissions: [...editForm.permissions] }
+  const permissions = collapsePermissions(snapshot.permissions)
+  const current = () => !disposed && userStore.isSessionVerified && userStore.sessionEpoch === sessionEpoch
+    && editGeneration === generation && editingCode.value === code
+  const unchanged = () => snapshot.name === editForm.name && snapshot.description === editForm.description
+    && JSON.stringify(snapshot.permissions) === JSON.stringify(editForm.permissions)
   const details: DialogDetail[] = []
-  if (role) {
-    if (editForm.name && editForm.name !== (role.name ?? '')) {
-      details.push({ label: '角色名称', before: role.name || '（未命名）', after: editForm.name })
-    }
-    details.push({
-      label: '权限数量',
-      before: `${rolePermCount(role)} 项`,
-      after: `${resolvedPermCount(collapsePermissions(editForm.permissions))} 项`,
-    })
+  if (snapshot.name !== (role.name ?? '')) {
+    details.push({ label: '角色名称', before: role.name || '（未命名）', after: snapshot.name || '（未命名）' })
   }
-  const confirmed = await confirmDanger(
-    `保存后，角色「${editForm.name || role?.name || code}」的权限变更将在相关用户重新登录后生效。`,
-    '确认保存权限变更',
-    {
-      confirmButtonText: '确认保存',
-      details: details.length ? details : undefined,
-      detailsCaption: details.length ? `共 ${details.length} 项关键变更` : undefined,
-    },
-  )
-  if (!confirmed) { return }
-
-  saving.value = true
+  if (snapshot.description !== (role.description ?? '')) {
+    details.push({ label: '描述', before: role.description || '（无）', after: snapshot.description || '（无）' })
+  }
+  details.push({
+    label: '权限数量',
+    before: `${rolePermCount(role)} 项`,
+    after: `${resolvedPermCount(permissions)} 项`,
+  })
+  const oldPerms = getDirectPerms(splitPermissions(role.permissions))
+  const newPerms = getDirectPerms(permissions)
+  const added = newPerms.filter(p => !oldPerms.includes(p)).map(permLabel)
+  const removed = oldPerms.filter(p => !newPerms.includes(p)).map(permLabel)
+  if (added.length) { details.push({ label: '新增直接权限', after: added.join('、') }) }
+  if (removed.length) { details.push({ label: '移除直接权限', before: removed.join('、'), after: '（已移除）' }) }
+  confirming.value = true
   try {
-    const permissions = collapsePermissions(editForm.permissions)
+    const confirmed = await confirmDanger(
+      `保存后将更新角色「${snapshot.name || role.name || code}」的权限，客户端可能需要重新登录或刷新权限信息。`,
+      '确认保存权限变更',
+      { confirmButtonText: '确认保存', details, detailsCaption: `共 ${details.length} 项关键变更` },
+    )
+    if (!confirmed || !current() || !unchanged()) { return }
+    saving.value = true
     await apiUser.updateRole(code, {
-      name: editForm.name || undefined,
-      description: editForm.description || undefined,
+      name: snapshot.name || undefined,
+      description: snapshot.description || undefined,
       permissions: permissions.length ? permissions.join(',') : undefined,
     })
-    ElMessage.success('角色更新成功，用户重新登录后生效')
+    if (!current()) { return }
+    ElMessage.success('角色更新成功')
     editingCode.value = null
     await loadPermissions()
   }
   catch (error: unknown) {
-    ElMessage.error((error as { message?: string })?.message || '角色更新失败')
+    if (current()) { ElMessage.error((error as { message?: string })?.message || '角色更新失败') }
   }
   finally {
+    confirming.value = false
     saving.value = false
   }
 }
 
 async function loadPermissions() {
+  if (disposed || userStore.sessionEpoch !== pageSessionEpoch) { return }
   loading.value = true
   loadError.value = ''
   try {
     const response = await apiUser.getRoles()
+    if (disposed || userStore.sessionEpoch !== pageSessionEpoch) { return }
     roles.value = Array.isArray((response as { data?: AuthRole[] }).data)
       ? (response as { data: AuthRole[] }).data
       : []
   }
   catch (error: unknown) {
+    if (disposed || userStore.sessionEpoch !== pageSessionEpoch) { return }
     const message = (error as { message?: string })?.message || '角色列表加载失败'
     loadError.value = message
     // 已有角色时（如保存后刷新失败）保留旧列表，仍用轻提示告知。
@@ -370,7 +396,7 @@ onMounted(loadPermissions)
                   <el-button size="small" @click="cancelEdit">
                     取消
                   </el-button>
-                  <el-button size="small" type="primary" :loading="saving" @click="saveEdit(role.code!)">
+                  <el-button size="small" type="primary" :loading="saving" :disabled="confirming" @click="saveEdit(role.code!)">
                     保存
                   </el-button>
                 </div>

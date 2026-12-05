@@ -4,14 +4,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearListFilterCache } from '@/composables/useListFilterCache'
 import RecordsPage from '../index.vue'
 
-const { getScanCursor, tableClearSelection } = vi.hoisted(() => ({ getScanCursor: vi.fn(), tableClearSelection: vi.fn() }))
+const { getScanCursor, tableClearSelection, tableToggleSelection } = vi.hoisted(() => ({ getScanCursor: vi.fn(), tableClearSelection: vi.fn(), tableToggleSelection: vi.fn() }))
+vi.mock('@/store/modules/user', () => ({ useUserStore: () => ({ sessionEpoch: 0 }) }))
 
 // el-table 桩：记录 row-key 等 props，提供可观测的 clearSelection，并可手动发 selection-change 模拟勾选。
 const ElTableStub = {
   props: ['data', 'rowKey'],
-  emits: ['selection-change'],
+  emits: ['select', 'select-all', 'selection-change'],
   template: '<div class="test-table"><slot /></div>',
-  methods: { clearSelection() { tableClearSelection() } },
+  methods: { clearSelection() { tableClearSelection() }, toggleRowSelection(row: unknown, selected: boolean) { tableToggleSelection(row, selected) } },
 }
 const ElTableColumnStub = {
   // reserveSelection 声明为 Boolean，裸属性 reserve-selection 才会按真实组件的 prop 类型转成 true。
@@ -71,11 +72,12 @@ describe('扫描记录查询', () => {
     // 筛选缓存是模块级状态，逐个用例清掉，避免上一个用例保存的筛选被下一个挂载恢复。
     clearListFilterCache()
     tableClearSelection.mockReset()
+    tableToggleSelection.mockReset()
     getScanCursor.mockReset().mockResolvedValue(response([row], true, 42))
   })
 
   async function selectRow(wrapper: ReturnType<typeof mountPage>, rows = [row]) {
-    await wrapper.findComponent(ElTableStub).vm.$emit('selection-change', rows)
+    await wrapper.findComponent(ElTableStub).vm.$emit('select', rows)
     await flushPromises()
   }
 
@@ -197,23 +199,24 @@ describe('扫描记录查询', () => {
     expect(wrapper.find('.test-table').exists()).toBe(true)
   })
 
-  it('表格以 id 为 row-key 且选择列保留跨批勾选', async () => {
+  it('表格以 id 为 row-key，跨批选择由页面管理', async () => {
     const wrapper = mountPage()
     await flushPromises()
     expect(wrapper.findComponent(ElTableStub).props('rowKey')).toBe('id')
     const selectionColumn = wrapper.findAllComponents(ElTableColumnStub).find(column => column.props('type') === 'selection')
-    expect(selectionColumn?.props('reserveSelection')).toBe(true)
+    expect(selectionColumn?.props('reserveSelection')).toBe(false)
   })
 
-  it('翻批后选择保留，计数文案标注跨批', async () => {
+  it('翻批后选择保留且重新挂载的表格恢复可见勾选', async () => {
     const wrapper = mountPage()
     await flushPromises()
     await selectRow(wrapper)
-    expect(wrapper.text()).toContain('已选 1 条（跨批）')
+    expect(wrapper.text()).toContain('已选 1 条')
     await button(wrapper, '下一页').trigger('click')
     await flushPromises()
     expect(getScanCursor).toHaveBeenLastCalledWith(expect.anything(), 42, 20)
-    expect(wrapper.text()).toContain('已选 1 条（跨批）')
+    expect(wrapper.text()).toContain('已选 1 条')
+    expect(tableToggleSelection).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }), true)
   })
 
   it('新查询（查询/重置）清空已选，翻批不清', async () => {
@@ -223,11 +226,11 @@ describe('扫描记录查询', () => {
     await wrapper.get('#records-bah').setValue('00123')
     await button(wrapper, '查询').trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('已选 0 条（跨批）')
+    expect(wrapper.text()).toContain('已选 0 条')
     await selectRow(wrapper)
     await button(wrapper, '重置').trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('已选 0 条（跨批）')
+    expect(wrapper.text()).toContain('已选 0 条')
   })
 
   it('「清空已选」按钮清状态并调用表格 clearSelection', async () => {
@@ -237,7 +240,7 @@ describe('扫描记录查询', () => {
     expect(tableClearSelection).not.toHaveBeenCalled()
     await button(wrapper, '清空已选').trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('已选 0 条（跨批）')
+    expect(wrapper.text()).toContain('已选 0 条')
     expect(tableClearSelection).toHaveBeenCalledTimes(1)
   })
 

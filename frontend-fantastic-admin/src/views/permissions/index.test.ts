@@ -17,6 +17,8 @@ const { getRoles, updateRole, confirmDanger, success, error } = vi.hoisted(() =>
 }))
 vi.mock('@/api/modules/user', () => ({ default: { getRoles, updateRole } }))
 vi.mock('@/composables/useDangerConfirm', () => ({ confirmDanger }))
+const session = vi.hoisted(() => ({ sessionEpoch: 1, isSessionVerified: true }))
+vi.mock('@/store/modules/user', () => ({ useUserStore: () => session }))
 vi.mock('element-plus', () => ({ ElMessage: { success, error } }))
 
 interface State {
@@ -47,6 +49,8 @@ beforeEach(() => {
   getRoles.mockReset().mockResolvedValue({ data: [role] })
   updateRole.mockReset().mockResolvedValue({ data: role })
   confirmDanger.mockReset()
+  session.sessionEpoch = 1
+  session.isSessionVerified = true
   success.mockClear()
   error.mockClear()
 })
@@ -62,7 +66,7 @@ describe('permissions saveEdit 二次确认', () => {
     state.editForm.name = '主治医生'
     await state.saveEdit('DOCTOR')
     expect(confirmDanger).toHaveBeenCalledExactlyOnceWith(
-      expect.stringContaining('重新登录后生效'),
+      expect.stringContaining('更新角色'),
       '确认保存权限变更',
       expect.objectContaining({ confirmButtonText: '确认保存' }),
     )
@@ -81,7 +85,7 @@ describe('permissions saveEdit 二次确认', () => {
       description: '临床医生',
       permissions: 'record:read',
     })
-    expect(success).toHaveBeenCalledWith('角色更新成功，用户重新登录后生效')
+    expect(success).toHaveBeenCalledWith('角色更新成功')
     expect(state.editingCode).toBeNull()
     expect(state.saving).toBe(false)
   })
@@ -99,5 +103,34 @@ describe('permissions saveEdit 二次确认', () => {
       // record:download 继承 record:read，展开后仍为 2 项。
       { label: '权限数量', before: '1 项', after: '2 项' },
     ]))
+  })
+  it('确认期间表单变化或会话更换不会发送旧确认的请求', async () => {
+    let resolve!: (value: boolean) => void
+    confirmDanger.mockImplementation(() => new Promise<boolean>((done) => { resolve = done }))
+    const state = await setup()
+    state.startEdit(role)
+    const first = state.saveEdit('DOCTOR')
+    state.editForm.permissions.push('record:download')
+    resolve(true)
+    await first
+    expect(updateRole).not.toHaveBeenCalled()
+    const second = state.saveEdit('DOCTOR')
+    session.sessionEpoch++
+    resolve(true)
+    await second
+    expect(updateRole).not.toHaveBeenCalled()
+  })
+
+  it('并发点击保存仅产生一个确认，取消后不写入', async () => {
+    let resolve!: (value: boolean) => void
+    confirmDanger.mockImplementation(() => new Promise<boolean>((done) => { resolve = done }))
+    const state = await setup()
+    state.startEdit(role)
+    const first = state.saveEdit('DOCTOR')
+    await state.saveEdit('DOCTOR')
+    expect(confirmDanger).toHaveBeenCalledTimes(1)
+    resolve(false)
+    await first
+    expect(updateRole).not.toHaveBeenCalled()
   })
 })

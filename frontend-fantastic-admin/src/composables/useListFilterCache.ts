@@ -8,11 +8,12 @@
  * 为什么不用 Pinia store：筛选状态是页面私有的临时 UI 状态，不跨页面共享、
  * 不需要响应式订阅或持久化，塞进全局 store 只会增加状态清理与会话隔离的负担；
  * 模块级 Map 的生命周期（刷新即失效）恰好与「离开页面再回来」的诉求一致。
- * 会话切换等场景由页面主动调用 clear 即可。
+ * 会话切换由 user store 同步清空并使旧组件持有的句柄失效。
  */
 
 // 模块级 Map：同一 key 后保存的快照覆盖先前的快照，不同 key 互不影响。
 const cache = new Map<string, unknown>()
+let generation = 0
 
 function clone<T>(value: T): T {
   if (typeof structuredClone === 'function') {
@@ -38,6 +39,7 @@ export function restoreListFilterCache<T extends object>(key: string): T | undef
 export function clearListFilterCache(key?: string): void {
   if (key === undefined) {
     cache.clear()
+    generation++
   }
   else {
     cache.delete(key)
@@ -46,9 +48,10 @@ export function clearListFilterCache(key?: string): void {
 
 /** 按 key 绑定的便捷封装，页面里以 useListFilterCache('records') 形式使用。 */
 export function useListFilterCache<T extends object>(key: string) {
+  const ownerGeneration = generation
   return {
-    save: (snapshot: T) => saveListFilterCache(key, snapshot),
-    restore: () => restoreListFilterCache<T>(key),
-    clear: () => clearListFilterCache(key),
+    save: (snapshot: T) => { if (ownerGeneration === generation) { saveListFilterCache(key, snapshot) } },
+    restore: () => ownerGeneration === generation ? restoreListFilterCache<T>(key) : undefined,
+    clear: () => { if (ownerGeneration === generation) { clearListFilterCache(key) } },
   }
 }

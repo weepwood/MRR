@@ -19,6 +19,7 @@ import { useListFilterCache } from '@/composables/useListFilterCache'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { getMedicalRecordTypeLabel, MEDICAL_RECORD_TYPES } from '@/constants/medical-record-types'
 import { migrationStatusTag } from '@/constants/migration-status'
+import { useUserStore } from '@/store/modules/user'
 import { notify } from '@/utils/notification'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 
@@ -29,8 +30,22 @@ const isNarrowScreen = useMediaQuery('(max-width: 760px)')
 const downloading = ref(false)
 const detailVisible = ref(false)
 const currentRecord = ref<ScanRecord | null>(null)
-const selectedRows = ref<ScanRecord[]>([])
-const tableRef = ref<{ clearSelection: () => void } | null>(null)
+const selectedIds = ref<(string | number)[]>([])
+const MAX_BATCH_DOWNLOAD_COUNT = 200
+const selectionLimitExceeded = computed(() => selectedIds.value.length > MAX_BATCH_DOWNLOAD_COUNT)
+const tableRef = ref<{ clearSelection: () => void, toggleRowSelection: (row: ScanRecord, selected: boolean) => void } | null>(null)
+const userStore = useUserStore()
+const sessionEpoch = userStore.sessionEpoch
+let disposed = false
+function sessionIsCurrent() {
+  return !disposed && userStore.sessionEpoch === sessionEpoch
+}
+function recordId(row: ScanRecord): string | number | undefined {
+  const value: unknown = row.id
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) { return value }
+  if (typeof value === 'string' && /^\d+$/.test(value) && /[1-9]/.test(value)) { return value }
+}
+function isSelectable(row: ScanRecord) { return recordId(row) !== undefined }
 
 const error = ref('')
 
@@ -58,6 +73,14 @@ const {
 
 // 大表按稳定 ID 游标读取，显示已加载范围，不把估算当精确总数。
 const list = ref<ScanRecord[]>([])
+watch(tableRef, (table) => {
+  if (!table || !sessionIsCurrent()) { return }
+  const ids = new Set(selectedIds.value.map(String))
+  for (const row of list.value) {
+    const id = recordId(row)
+    if (id !== undefined && ids.has(String(id))) { table.toggleRowSelection(row, true) }
+  }
+}, { flush: 'post' })
 const loading = ref(false)
 const pageNum = ref(1)
 const pageSize = ref(20)
@@ -101,12 +124,11 @@ const nextCursor = ref<number | undefined>()
 const hasMore = ref(false)
 let version = 0
 async function loadData() {
+  if (!sessionIsCurrent()) { return }
   const current = ++version
   loading.value = true
   list.value = []
-  // 跨批选择口径（UX-03）：loadData 是同一查询内的翻批/重试/改批大小也会走的路径，
-  // 这里不清 selectedRows，配合 el-table 的 row-key + reserve-selection 跨批保留勾选；
-  // 只有「新查询」才清，见 handleSearch。
+  // 勾选只保存记录 ID，不依赖会在加载/错误/空态中销毁的表格实例。
   error.value = ''
   hasMore.value = false
   nextCursor.value = undefined
@@ -117,7 +139,7 @@ async function loadData() {
     const res = submitted.legacyContains
       ? await getScanCursor(filters, cursor, pageSize.value, true)
       : await getScanCursor(filters, cursor, pageSize.value)
-    if (current !== version) { return }
+    if (current !== version || !sessionIsCurrent()) { return }
     if (!Array.isArray(res.data?.list)) { throw new Error('记录响应格式异常，请重试') }
     list.value = res.data.list
     hasMore.value = res.data.hasMore
@@ -126,10 +148,10 @@ async function loadData() {
     cursorRowOffsets.value = cursorRowOffsets.value.slice(0, pageNum.value)
   }
   catch (exception) {
-    if (current === version) { error.value = exception instanceof Error ? exception.message : '记录读取失败'; list.value = []; hasMore.value = false }
+    if (current === version && sessionIsCurrent()) { error.value = exception instanceof Error ? exception.message : '记录读取失败'; list.value = []; hasMore.value = false }
   }
   finally {
-    if (current === version) { loading.value = false }
+    if (current === version && sessionIsCurrent()) { loading.value = false }
   }
 }
 function reloadFirstBatch() {
@@ -140,7 +162,7 @@ function reloadFirstBatch() {
   void loadData()
 }
 function clearSelectedRows() {
-  selectedRows.value = []
+  selectedIds.value = []
   tableRef.value?.clearSelection()
 }
 function handleSearch() {
@@ -169,10 +191,28 @@ function jumpToPage(target: number) {
   void loadData()
 }
 onMounted(loadData)
-onBeforeUnmount(() => { version++ })
+onBeforeUnmount(() => { disposed = true; version++ })
+watch(() => userStore.sessionEpoch, () => {
+  version++
+  clearSelectedRows()
+  list.value = []
+  currentRecord.value = null
+  detailVisible.value = false
+  loading.value = false
+  error.value = ''
+  Object.assign(query, { bah: '', brxh: '', sjh: '', openerNo: '', btype: '', legacyContains: false })
+  appliedQuery.value = { ...query }
+}, { flush: 'sync' })
 
 function handleSelectionChange(rows: ScanRecord[]) {
-  selectedRows.value = rows
+  if (loading.value || error.value || !sessionIsCurrent()) { return }
+  const visibleIds = new Set(list.value.map(recordId).filter(id => id !== undefined).map(String))
+  const selection = new Map(selectedIds.value.filter(id => !visibleIds.has(String(id))).map(id => [String(id), id]))
+  for (const row of rows) {
+    const id = recordId(row)
+    if (id !== undefined && visibleIds.has(String(id))) { selection.set(String(id), id) }
+  }
+  selectedIds.value = [...selection.values()]
 }
 
 function openDetail(row: ScanRecord) {
@@ -187,14 +227,20 @@ function handleRecordAction(action: string, row: ScanRecord) {
 }
 
 async function handleBatchDownload() {
-  if (!selectedRows.value.length) {
+  if (loading.value || error.value || downloading.value || !list.value.length || !sessionIsCurrent()) { return }
+  if (!selectedIds.value.length) {
     notify.warning('请先选择要下载的记录')
     return
   }
 
+  if (selectionLimitExceeded.value) {
+    notify.warning(`每次最多下载 ${MAX_BATCH_DOWNLOAD_COUNT} 条记录，请减少选择数量`)
+    return
+  }
   downloading.value = true
   try {
-    const result = await batchDownloadRecords(selectedRows.value.map(row => row.id!))
+    const result = await batchDownloadRecords([...selectedIds.value])
+    if (!sessionIsCurrent()) { return }
     const blob = result instanceof Blob ? result : result?.data
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
@@ -205,7 +251,7 @@ async function handleBatchDownload() {
     notify.success('批量下载已开始')
   }
   catch (error: any) {
-    notify.error(error?.message || '批量下载失败')
+    if (sessionIsCurrent()) { notify.error(error?.message || '批量下载失败') }
   }
   finally {
     downloading.value = false
@@ -293,11 +339,12 @@ function typeLabel(value: unknown) {
             <span>第 <strong>{{ pageNum }}</strong> 批</span>
             <span>当前批 <strong>{{ list.length }}</strong> 条</span>
           </div>
-          <span class="records-batch-actions__count" role="status">已选 {{ selectedRows.length }} 条（跨批）</span>
-          <el-button :disabled="!selectedRows.length" @click="clearSelectedRows">
+          <span class="records-batch-actions__count" role="status" title="同一次查询内跨批选择；新查询清空已选">已选 {{ selectedIds.length }} 条</span>
+          <span v-if="selectionLimitExceeded" role="status">每次最多下载 {{ MAX_BATCH_DOWNLOAD_COUNT }} 条</span>
+          <el-button :disabled="!selectedIds.length" @click="clearSelectedRows">
             清空已选
           </el-button>
-          <el-button type="primary" :loading="downloading" :disabled="loading || !selectedRows.length" @click="handleBatchDownload">
+          <el-button type="primary" :loading="downloading" :disabled="loading || !!error || !list.length || !selectedIds.length || selectionLimitExceeded" @click="handleBatchDownload">
             <FaIcon name="i-lucide:download" aria-hidden="true" />
             批量下载
           </el-button>
@@ -315,9 +362,10 @@ function typeLabel(value: unknown) {
         row-key="id"
         stripe
         class="records-table"
-        @selection-change="handleSelectionChange"
+        @select="handleSelectionChange"
+        @select-all="handleSelectionChange"
       >
-        <el-table-column type="selection" width="48" reserve-selection />
+        <el-table-column type="selection" width="48" :selectable="isSelectable" />
         <el-table-column v-bind="tableSequenceColumn(loadedRowOffset, list.length)" />
         <!-- 短字段使用稳定宽度，文件名及目录弹性分配余量，窄屏保留原生横向滚动。 -->
         <el-table-column prop="bah" label="病案号" width="128" show-overflow-tooltip />

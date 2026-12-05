@@ -1268,10 +1268,10 @@ watch(selectedImageIndex, () => {
   position: absolute;
   right: 0;
   bottom: 36px;
-  pointer-events: auto;
   min-width: 180px;
   padding: 8px;
   color: var(--mrr-primary-foreground);
+  pointer-events: auto;
   background: var(--color-bg-dark);
   border-radius: var(--mrr-radius-lg);
 

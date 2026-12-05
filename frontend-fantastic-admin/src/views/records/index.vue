@@ -62,16 +62,30 @@ const pageSize = ref(20)
 const query = reactive({ bah: '', brxh: '', sjh: '', openerNo: '', btype: '', legacyContains: false })
 const appliedQuery = ref({ ...query })
 const unapplied = computed(() => JSON.stringify(query) !== JSON.stringify(appliedQuery.value))
-const appliedSummary = computed(() => {
-  const fields = [
-    ['病案号', appliedQuery.value.bah.trim()],
-    ['病人序号', appliedQuery.value.brxh.trim()],
-    ['上架号', appliedQuery.value.sjh.trim()],
-    ['扫描人员', appliedQuery.value.openerNo.trim()],
-    ['类型', appliedQuery.value.btype ? typeLabel(appliedQuery.value.btype) : ''],
-  ]
-  return fields.filter(([, value]) => value).map(([label, value]) => `${label}：${value}`).join('；') || '全部记录'
-})
+
+// 主行留三个最常查的编号（病案号、上架号）与类型；病人序号、扫描人员这类低频条件
+// 才折进高级筛选。计数只表示「填了几项」，不代表已提交（见 MrrFilterBar 的 props 注释）。
+const advancedKeys = ['brxh', 'openerNo'] as const
+function advancedSnapshot(values: typeof query) {
+  return [...advancedKeys.map(key => values[key].trim()), values.legacyContains ? '1' : '']
+}
+const advancedCount = computed(() => advancedSnapshot(query).filter(Boolean).length)
+const appliedAdvancedCount = computed(() => advancedSnapshot(appliedQuery.value).filter(Boolean).length)
+const advancedDirty = computed(() => JSON.stringify(advancedSnapshot(query)) !== JSON.stringify(advancedSnapshot(appliedQuery.value)))
+const appliedConditions = computed(() => ([
+  ['病案号', appliedQuery.value.bah.trim()],
+  ['病人序号', appliedQuery.value.brxh.trim()],
+  ['上架号', appliedQuery.value.sjh.trim()],
+  ['扫描人员', appliedQuery.value.openerNo.trim()],
+  ['类型', appliedQuery.value.btype ? typeLabel(appliedQuery.value.btype) : ''],
+] as const).filter(([, value]) => value))
+// 用「·」分隔而不是「；」+ 冒号：条件再写成「病案号：00789508；类型：门诊」会变成
+// 一层套一层的标签，念起来更绕；这一行也不再加「已提交」之类的前缀，直接就是条件本身。
+// 没有条件时不写「全部记录」占位：那一行只是在说「没筛选」，表格自己就是全部记录。
+const appliedSummary = computed(() => appliedConditions.value.map(([label, value]) => `${label} ${value}`).join(' · '))
+// 条件摘要与「改过但没提交」的提示共用一个工具条；两者都没有时整行不渲染，
+// 包括它下面那条分隔线——否则空行会横在筛选栏与表头之间，只制造噪音。
+const hasQueryContext = computed(() => appliedConditions.value.length > 0 || appliedQuery.value.legacyContains || unapplied.value)
 const cursors = ref<number[]>([0])
 const cursorRowOffsets = ref<number[]>([0])
 const loadedRowOffset = computed(() => cursorRowOffsets.value[pageNum.value - 1] ?? 0)
@@ -188,18 +202,14 @@ function typeLabel(value: unknown) {
 
     <MrrDataTablePanel title="扫描记录" description="按条件查询，结果按批次读取。">
       <template #filters>
-        <MrrFilterBar embedded :focus-ring="false" class="records-filter-bar">
+        <MrrFilterBar
+          embedded :focus-ring="false" class="records-filter-bar"
+          :advanced-count="advancedCount" :applied-advanced-count="appliedAdvancedCount" :advanced-dirty="advancedDirty"
+        >
           <div class="mrr-filter-field records-filter__field mrr-filter-field--code">
             <el-input id="records-bah" v-model="query.bah" clearable aria-label="病案号" @keyup.enter="handleSearch">
               <template #prefix>
                 <label for="records-bah" class="mrr-filter-prefix">病案号</label>
-              </template>
-            </el-input>
-          </div>
-          <div class="mrr-filter-field records-filter__field mrr-filter-field--code">
-            <el-input id="records-brxh" v-model="query.brxh" clearable aria-label="病人序号" @keyup.enter="handleSearch">
-              <template #prefix>
-                <label for="records-brxh" class="mrr-filter-prefix">病人序号</label>
               </template>
             </el-input>
           </div>
@@ -210,23 +220,44 @@ function typeLabel(value: unknown) {
               </template>
             </el-input>
           </div>
-          <div class="mrr-filter-field records-filter__field mrr-filter-field--code">
-            <el-input id="records-opener" v-model="query.openerNo" clearable aria-label="扫描人员" @keyup.enter="handleSearch">
+          <div class="mrr-filter-field records-filter__field records-filter__field--type">
+            <!--
+              标签说明这是什么条件，placeholder 只补充格式或示例（DESIGN.md §4.3）。
+              这里原先只有 placeholder「全部类型」，选中后字段名就消失了，与其余四个
+              带常驻标签的输入框不是一套；补上标签后 placeholder 与标签语义重复，故置空。
+            -->
+            <el-select id="records-btype" v-model="query.btype" class="mrr-single-select" clearable placeholder="" aria-label="类型">
               <template #prefix>
-                <label for="records-opener" class="mrr-filter-prefix">扫描人员</label>
+                <label for="records-btype" class="mrr-filter-prefix">类型</label>
               </template>
-            </el-input>
-          </div>
-          <div class="mrr-filter-field records-filter__field">
-            <el-select id="records-btype" v-model="query.btype" class="mrr-single-select" clearable aria-label="类型" placeholder="全部类型">
               <el-option v-for="item in typeOptions" :key="item.value" :label="item.label" :value="item.value" />
             </el-select>
           </div>
-          <div class="mrr-filter-field records-filter__field mrr-filter-field--option">
-            <el-checkbox id="records-legacy-contains" v-model="query.legacyContains" class="records-legacy-option">
-              兼容包含查询
-            </el-checkbox>
-          </div>
+          <!--
+            低频条件收进折叠区：主行留病案号、上架号与类型，病人序号、扫描人员与
+            「兼容包含查询」放在高级筛选里。折叠区不清值、不提交，计数只提示填了几项。
+          -->
+          <template #advanced>
+            <div class="mrr-filter-field records-filter__field mrr-filter-field--code">
+              <el-input id="records-brxh" v-model="query.brxh" clearable aria-label="病人序号" @keyup.enter="handleSearch">
+                <template #prefix>
+                  <label for="records-brxh" class="mrr-filter-prefix">病人序号</label>
+                </template>
+              </el-input>
+            </div>
+            <div class="mrr-filter-field records-filter__field mrr-filter-field--code">
+              <el-input id="records-opener" v-model="query.openerNo" clearable aria-label="扫描人员" @keyup.enter="handleSearch">
+                <template #prefix>
+                  <label for="records-opener" class="mrr-filter-prefix">扫描人员</label>
+                </template>
+              </el-input>
+            </div>
+            <div class="mrr-filter-field records-filter__field mrr-filter-field--option">
+              <el-checkbox id="records-legacy-contains" v-model="query.legacyContains" class="records-legacy-option">
+                兼容包含查询
+              </el-checkbox>
+            </div>
+          </template>
           <template #actions>
             <MrrFilterActionButton action="search" :pending="loading" :busy="loading" @click="handleSearch">
               查询
@@ -235,31 +266,38 @@ function typeLabel(value: unknown) {
               重置
             </MrrFilterActionButton>
           </template>
+          <!--
+            批量下载跟着「高级筛选」排在查询行末尾，与查询操作同一排，不再单独占表格
+            上方的一行。它是「对已选行做的事」，与查询不在一个语境，所以用描边按钮
+            靠行尾摆放（与数据交换页的导出按钮同一套写法），不跟「查询」抢主按钮。
+          -->
+          <template #business>
+            <span class="records-batch-actions__count" role="status">已选 {{ selectedRows.length }} 条</span>
+            <el-button type="primary" plain :loading="downloading" :disabled="loading || !selectedRows.length" @click="handleBatchDownload">
+              <FaIcon name="i-lucide:download" aria-hidden="true" />
+              批量下载
+            </el-button>
+          </template>
         </MrrFilterBar>
       </template>
 
-      <template #toolbar>
-        <div class="records-query-context" aria-live="polite">
-          <p><strong>已提交条件：</strong>{{ appliedSummary }}</p>
-          <p>匹配方式：{{ appliedQuery.legacyContains ? '兼容包含（较短关键词可能超时）' : '精确编号' }}</p>
-          <p v-if="unapplied" class="records-query-context__pending">
-            筛选条件已修改，点击“查询”后生效；翻批仍使用已提交条件。
-          </p>
-        </div>
+      <template v-if="hasQueryContext" #toolbar>
         <!--
-          批量下载作用于表格里勾选的行，放在表格工具条，紧挨着它操作的对象；
-          原来放在页头，与勾选框隔着指标卡和筛选栏，用户不容易把两者联系起来。
+          工具条只回答一个问题：这批数据是按什么条件查出来的，所以只留一行条件摘要。
+          没有条件时整行不渲染（连分隔线一起），不写「全部记录」占位——列表本来就是
+          已提交的那一批，一句「没筛选」既没信息量又占掉一行。匹配方式只在真影响行为的
+          兼容包含时以警示色出现在同一行；「精确编号」是默认值，写出来更没必要。批次与
+          条数在底部游标分页里已经有了（页脚「本页 N 条」+ 页码），不在这里重复。
+          批量下载在筛选栏，与查询同一排。
         -->
-        <div class="records-batch-actions">
-          <div class="records-batch-summary" role="status" aria-label="当前批次概况">
-            <span>第 <strong>{{ pageNum }}</strong> 批</span>
-            <span>当前批 <strong>{{ list.length }}</strong> 条</span>
-          </div>
-          <span class="records-batch-actions__count" role="status">已选 {{ selectedRows.length }} 条</span>
-          <el-button type="primary" :loading="downloading" :disabled="loading || !selectedRows.length" @click="handleBatchDownload">
-            <FaIcon name="i-lucide:download" aria-hidden="true" />
-            批量下载
-          </el-button>
+        <div class="records-query-context" aria-live="polite">
+          <p v-if="appliedConditions.length || appliedQuery.legacyContains" class="records-query-context__applied">
+            <strong v-if="appliedSummary">{{ appliedSummary }}</strong>
+            <span v-if="appliedQuery.legacyContains" class="records-query-context__mode" title="兼容包含查询：较短关键词可能超时">兼容包含</span>
+          </p>
+          <p v-if="unapplied" class="records-query-context__pending">
+            筛选条件已修改，点击“查询”后生效；翻批仍按上一次查询的条件。
+          </p>
         </div>
       </template>
 
@@ -396,58 +434,66 @@ function typeLabel(value: unknown) {
   gap: var(--mrr-space-1);
   min-width: 0;
   font-size: var(--mrr-font-size-sm);
-  line-height: 1.6;
+  line-height: 1.5;
   color: var(--mrr-muted-foreground);
-  overflow-wrap: anywhere;
+
+  /* break-word 而不是 anywhere：只在整词放不下时才断，不会把「01-病案首页」拦腰截断。 */
+  overflow-wrap: break-word;
 }
 
 .records-query-context p {
   margin: 0;
 }
 
-.records-batch-actions {
-  display: flex;
-  flex: 0 1 auto;
-  flex-wrap: wrap;
-  gap: var(--mrr-space-3);
-  align-items: center;
-}
-
-.records-batch-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--mrr-space-2);
-  align-items: baseline;
-  font-size: var(--mrr-font-size-sm);
-  font-variant-numeric: tabular-nums;
-  color: var(--mrr-muted-foreground);
-}
-
-.records-batch-summary strong {
+/* 一段普通行内文本：条件按词自然折行，兼容包含小标跟在末尾。
+ * 不用 flex——flex 会把每个条件当成独立块，短条件会被拆成参差的几行。 */
+.records-query-context__applied strong {
+  font-weight: var(--mrr-font-weight-label);
   color: var(--mrr-foreground);
 }
 
+/* 兼容包含会改变匹配语义、也可能超时：用警示色小标挂在这一行末尾。 */
+.records-query-context__mode {
+  display: inline-block;
+  padding: 0 6px;
+  margin-left: var(--mrr-space-2);
+  font-size: var(--mrr-font-size-xs);
+  line-height: 1.5;
+  color: var(--mrr-tone-warning);
+  white-space: nowrap;
+  background: var(--mrr-tone-warning-soft);
+  border: 1px solid var(--mrr-tone-warning-border);
+  border-radius: var(--mrr-radius-pill);
+}
+
+/* 批量下载与「已选 N 条」现在放在筛选栏的 #business 槽里（与查询同一排），
+ * 间距由该槽的 gap 提供，这里只负责文字样式。 */
 .records-batch-actions__count {
   font-size: var(--mrr-font-size-sm);
   font-variant-numeric: tabular-nums;
   color: var(--mrr-muted-foreground);
+  white-space: nowrap;
 }
 
-.records-query-context strong {
-  color: var(--mrr-foreground);
+/*
+ * 类型下拉带常驻标签后，标签占掉了值的一部分空间：默认 144px、--code 160px 都放不下
+ * 最长的「04-术后病程录」（需约 166px），值被截成「04-术后病…」。筛选条件被截断会让人
+ * 判断错当前条件，所以这里比同排的编号字段宽一档。
+ *
+ * 主行现在是病案号 160 + 上架号 160 + 类型 172 + 查询/重置/高级筛选 267 + 已选与
+ * 批量下载 162，加上间距共约 961px；1440 视口的内容区 1126px 仍能单行放下。窗口更窄
+ * （约 1300 以下）时命令组整体换到第二行：查询在左、已选与批量下载在右，
+ * 单独把业务组留下来那半行空白不会再出现（见 MrrFilterBar 的 __commands 注释）。
+ */
+.records-filter-bar :deep(.records-filter__field--type) {
+  flex: 0 1 172px;
+  width: 172px;
 }
 
 .records-query-context__pending {
   padding-left: var(--mrr-space-2);
   color: var(--mrr-foreground);
   border-left: 3px solid var(--mrr-tone-warning);
-}
-
-@media (max-width: 760px) {
-  .records-batch-actions {
-    justify-content: space-between;
-    width: 100%;
-  }
 }
 
 .text-muted {

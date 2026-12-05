@@ -22,7 +22,7 @@ async function statsRepro(page: Page) {
   await page.goto('/statistics')
   const table = page.locator('.el-table')
   await expect(table.getByText('SYN-BASE', { exact: true })).toBeVisible()
-  const filter = page.getByPlaceholder('搜索病案号 / 上架号 / 操作员')
+  const filter = page.getByRole('textbox', { name: '病案明细关键词' })
   await filter.fill('OLD')
   await filter.press('Enter')
   await expect.poll(() => Boolean(pending)).toBe(true)
@@ -75,7 +75,7 @@ test('统计查询失败后重试会保留表头和请求的排序', async ({ pa
   await expect(header).toHaveAttribute('aria-sort', 'descending')
 
   failNext = true
-  const filter = page.getByPlaceholder('搜索病案号 / 上架号 / 操作员')
+  const filter = page.getByRole('textbox', { name: '病案明细关键词' })
   await filter.fill('SYN-RETRY')
   await filter.press('Enter')
   await page.getByRole('button', { name: '重试', exact: true }).click()

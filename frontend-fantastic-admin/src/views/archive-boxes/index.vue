@@ -134,6 +134,9 @@ const {
   },
 })
 const boxKeyword = toRef(boxQuery, 'keyword')
+
+// 病案号、上架号、箱号是反查位置的三条主路径，全部留在主行；本页没有需要折叠的
+// 低频条件，因此不再渲染「高级筛选」。
 const loading = computed(() => activeView.value === 'records' ? recordsLoading.value : boxesLoading.value)
 const error = computed(() => activeView.value === 'records' ? recordsError.value : boxesError.value)
 let summaryGeneration = 0
@@ -519,6 +522,15 @@ onMounted(refreshAll)
                 </template>
               </el-input>
             </div>
+            <div class="mrr-filter-field archive-filter__field">
+              <!-- 标签说明这是什么条件，placeholder 只补充格式或示例（DESIGN.md §4.3）。 -->
+              <el-select id="archive-status" v-model="filters.status" class="mrr-single-select" clearable placeholder="" aria-label="装箱状态">
+                <template #prefix>
+                  <label for="archive-status" class="mrr-filter-prefix">状态</label>
+                </template>
+                <el-option v-for="item in statusOptions" :key="item.value" :label="item.label" :value="item.value" />
+              </el-select>
+            </div>
             <div class="mrr-filter-field archive-filter__field mrr-filter-field--code">
               <el-input id="archive-bah" v-model="filters.bah" clearable aria-label="病案号" @keyup.enter="handleSearch">
                 <template #prefix>
@@ -539,11 +551,6 @@ onMounted(refreshAll)
                   <label for="archive-box-number" class="mrr-filter-prefix">实际箱号</label>
                 </template>
               </el-input>
-            </div>
-            <div class="mrr-filter-field archive-filter__field">
-              <el-select id="archive-status" v-model="filters.status" class="mrr-single-select" clearable aria-label="装箱状态" placeholder="全部状态">
-                <el-option v-for="item in statusOptions" :key="item.value" :label="item.label" :value="item.value" />
-              </el-select>
             </div>
           </template>
           <div v-else class="mrr-filter-field archive-filter__keyword mrr-filter-field--keyword">
@@ -779,6 +786,16 @@ onMounted(refreshAll)
 .view-hint {
   font-size: var(--mrr-font-size-sm);
   color: var(--mrr-muted-foreground);
+}
+
+/*
+ * 装箱明细主行有综合搜索、状态、病案号、上架号、实际箱号五个条件。
+ * 综合搜索的默认基准 280px 会让主行在 1366 视口换行，这里压到 216px；
+ * 宽屏时仍可伸展到 360px。
+ */
+.archive-filter-bar :deep(.archive-filter__keyword) {
+  flex: 1 1 216px;
+  max-width: 360px;
 }
 
 .record-code,

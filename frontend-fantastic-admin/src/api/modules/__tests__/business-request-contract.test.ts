@@ -60,7 +60,7 @@ describe('实际业务 API 请求契约（仅传输替身）', () => {
     user.updateUser(9, update)
     user.disableUser(10)
     user.getRoles()
-    user.updateRole('READER', { name: '测试角色' })
+    user.updateRole('READER', { name: '测试角色', expectedVersion: '0'.repeat(64) })
     expect(http.getRequest.mock.calls).toEqual([
       ['/api/v1/auth/users', { params: { page: 1, size: 20, keyword: undefined, roleCode: undefined, status: undefined } }],
       ['/api/v1/auth/users', { params: { page: 3, size: 50, keyword: 'synthetic', roleCode: 'READER', status: 'pending' } }],
@@ -75,7 +75,7 @@ describe('实际业务 API 请求契约（仅传输替身）', () => {
     ])
     expect(http.putRequest.mock.calls).toEqual([
       ['/api/v1/auth/users/9', update],
-      ['/api/v1/auth/roles/READER', { name: '测试角色' }],
+      ['/api/v1/auth/roles/READER', { name: '测试角色', expectedVersion: '0'.repeat(64) }],
     ])
     expect(http.deleteRequest).toHaveBeenCalledExactlyOnceWith('/api/v1/auth/users/10')
   })

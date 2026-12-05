@@ -191,7 +191,7 @@ public class UserController {
     public Result<AuthRole> updateRole(@PathVariable String code,
                                        @Valid @RequestBody AuthRoleUpdateRequest request) {
         AuthRole role = authService.updateRole(
-                code, request.getName(), request.getDescription(), request.getPermissions(), request.getSortOrder());
+                code, request.getName(), request.getDescription(), request.getPermissions(), request.getSortOrder(), request.getExpectedVersion());
         return Result.<AuthRole>success("角色更新成功").data(role);
     }
 

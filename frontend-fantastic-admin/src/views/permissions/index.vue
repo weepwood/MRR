@@ -12,6 +12,7 @@ import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import { PERMISSION_DEFINITIONS, PERMISSION_HIERARCHY } from '@/utils/permission'
+import { getRequestErrorMessage } from '@/utils/request-error-message'
 
 defineOptions({ name: 'PermissionsPage' })
 
@@ -21,6 +22,8 @@ const saving = ref(false)
 const loadError = ref('')
 const roles = ref<AuthRole[]>([])
 const editingCode = ref<string | null>(null)
+const editVersion = ref<string | null>(null)
+const editConflict = ref(false)
 const defMap = new Map(permissionDefs.map(def => [def.value, def]))
 const editForm = reactive({
   name: '',
@@ -139,6 +142,13 @@ function isImpliedBy(permission: string): boolean {
 }
 
 function startEdit(role: AuthRole) {
+  if (saving.value) { return }
+  if (!role.editVersion) {
+    ElMessage.error('缺少角色编辑版本，请刷新页面后重试')
+    return
+  }
+  editConflict.value = false
+  editVersion.value = role.editVersion
   editingCode.value = role.code ?? null
   editForm.name = role.name ?? ''
   editForm.description = role.description ?? ''
@@ -146,7 +156,10 @@ function startEdit(role: AuthRole) {
 }
 
 function cancelEdit() {
+  if (saving.value) { return }
   editingCode.value = null
+  editVersion.value = null
+  editConflict.value = false
 }
 
 function addPermission(permission: string) {
@@ -162,24 +175,36 @@ function removePermission(permission: string) {
 }
 
 async function saveEdit(code: string) {
+  if (saving.value || editConflict.value || editingCode.value !== code || !editVersion.value) { return }
+  const expectedVersion = editVersion.value
   saving.value = true
   try {
     const permissions = collapsePermissions(editForm.permissions)
     await apiUser.updateRole(code, {
+      expectedVersion,
       name: editForm.name || undefined,
-      description: editForm.description || undefined,
-      permissions: permissions.length ? permissions.join(',') : undefined,
+      description: editForm.description,
+      permissions: permissions.join(','),
     })
     ElMessage.success('角色更新成功，用户重新登录后生效')
     editingCode.value = null
+    editVersion.value = null
     await loadPermissions()
   }
   catch (error: unknown) {
-    ElMessage.error((error as { message?: string })?.message || '角色更新失败')
+    const failure = error as { response?: { status?: number }, code?: number | string, status?: number | string }
+    editConflict.value = Number(failure?.response?.status ?? failure?.code ?? failure?.status) === 409
+    ElMessage.error(getRequestErrorMessage(error))
   }
   finally {
     saving.value = false
   }
+}
+
+async function reloadRoleEdit() {
+  if (saving.value) { return }
+  cancelEdit()
+  await loadPermissions()
 }
 
 async function loadPermissions() {
@@ -335,10 +360,13 @@ onMounted(loadPermissions)
                 </el-select>
 
                 <div class="edit-actions">
+                  <el-button v-if="editConflict" size="small" :disabled="saving" @click="reloadRoleEdit">
+                    放弃修改并刷新
+                  </el-button>
                   <el-button size="small" @click="cancelEdit">
                     取消
                   </el-button>
-                  <el-button size="small" type="primary" :loading="saving" @click="saveEdit(role.code!)">
+                  <el-button size="small" type="primary" :loading="saving" :disabled="editConflict" @click="saveEdit(role.code!)">
                     保存
                   </el-button>
                 </div>

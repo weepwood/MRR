@@ -9,7 +9,7 @@ const cases = [
   { route: 'audit-images', key: '访问类型', fixed: { '访问时间': 176, '用户': 132, '病案号': 128, '上架号': 128, '身份证号': 190, '客户端 IP': 148, '状态码': 92 }, elastic: { 访问类型: 160 } },
   { route: 'archive-boxes', key: '实际箱号', fixed: { 病案号: 124, 上架号: 124, 状态: 140, 原计划箱号: 144, 更新时间: 176 }, elastic: { 实际箱号: 144, 备注: 220 } },
   { route: 'ocr-batches', key: '待审核建议', fixed: { 状态: 124, 已识别: 88, 失败: 80, 自动归类: 96, 待审核建议: 112, 续跑起点: 120 }, elastic: { 批次: 200, 进度: 170, 等待原因: 150 } },
-  { route: 'statistics', key: '设备 ID（CID）', fixed: { 页数: 88 }, elastic: { '病案号': 136, '上架号': 136, '日期': 132, '类型': 120, '操作员': 112, '设备 ID（CID）': 150 } },
+  { route: 'statistics', key: '设备 ID（CID）', fixed: { 页数: 88 }, elastic: { '病案号': 136, '上架号': 136, '日期': 132, '病案类型': 120, '操作员': 112, '设备 ID（CID）': 150 } },
   { route: 'runtime-errors', key: '错误摘要', fixed: { '最后发生': 176, '错误编号': 184, 'Request ID': 176 }, elastic: { 模块: 132, 错误摘要: 300 } },
   { route: 'oss-migration', key: '下次可重试', fixed: { 病案号: 128, 上架号: 128 }, elastic: { 文件名: 180 } },
   { route: 'oss-migration', key: 'MD5', fixed: { MD5: 250 }, elastic: { 迁移来源: 200, 错误信息: 280 } },

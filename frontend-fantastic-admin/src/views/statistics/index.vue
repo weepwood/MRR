@@ -22,6 +22,7 @@ import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
+import { compareArchiveTypeLabels } from '@/constants/archive-types'
 import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import { pageRowOffset, tableSequenceColumn } from '@/utils/table-sequence'
 
@@ -140,11 +141,29 @@ const trendPageTotal = computed(() => sortedDateData.value.reduce(
 const averageDailyPages = computed(() => sortedDateData.value.length
   ? Math.round(trendPageTotal.value / sortedDateData.value.length)
   : 0)
+const averageDailyRecords = computed(() => sortedDateData.value.length
+  ? Math.round(trendRecordTotal.value / sortedDateData.value.length)
+  : 0)
+/* 峰值日按页数取，日期并列时取更早的一天，避免同值在不同刷新之间来回跳。 */
+const peakPageDay = computed(() => {
+  let peak: DateStatItem | undefined
+  let peakPages = -1
+  for (const item of sortedDateData.value) {
+    const pages = Number(item.totalPages ?? item.pages ?? 0)
+    if (pages > peakPages) {
+      peak = item
+      peakPages = pages
+    }
+  }
+  return peak ? { date: formatDate(peak.date), pages: peakPages } : undefined
+})
+// type 是病案（档案袋）级类型（如「住院病案」「未扫描」），不是页面类型字典；
+// 接口返回顺序不稳定，这里按名称排序并把「未扫描」压到最后。
 const typeOptions = computed(() => Array.from(new Set(
   (summaryData.value.byType ?? [])
     .map(item => String(item.type || '').trim())
     .filter(Boolean),
-)))
+)).sort(compareArchiveTypeLabels))
 const yearShortcuts = computed(() => {
   const currentYear = new Date().getFullYear()
   return Array.from({ length: 3 }, (_, index) => {
@@ -373,18 +392,23 @@ onMounted(refreshAll)
         </el-tag>
       </template>
       <template #summary>
-        <div class="mrr-stat-strip mrr-stat-strip--3" aria-label="全部已返回统计日摘要">
+        <!--
+          摘要只放顶部指标卡没有的信息：顶部是全库总量（总记录数 / 总扫描页数），
+          这里按逐日数据给均值与峰值。两者口径不同（逐日数据不含无日期记录），
+          同一屏重复同一个数字会让人分不清哪个才是准的，所以不再重复总量。
+        -->
+        <div class="mrr-stat-strip mrr-stat-strip--3" aria-label="已返回统计日的均值与峰值">
           <div class="mrr-stat-tile">
-            <span class="mrr-stat-tile__label">统计记录</span>
-            <strong class="mrr-stat-tile__value">{{ formatNumber(trendRecordTotal) }}</strong>
-          </div>
-          <div class="mrr-stat-tile">
-            <span class="mrr-stat-tile__label">统计页数</span>
-            <strong class="mrr-stat-tile__value">{{ formatNumber(trendPageTotal) }}</strong>
-          </div>
-          <div class="mrr-stat-tile">
-            <span class="mrr-stat-tile__label">日均页数</span>
+            <span class="mrr-stat-tile__label">统计日均页数</span>
             <strong class="mrr-stat-tile__value">{{ formatNumber(averageDailyPages) }}</strong>
+          </div>
+          <div class="mrr-stat-tile">
+            <span class="mrr-stat-tile__label">统计日均记录数</span>
+            <strong class="mrr-stat-tile__value">{{ formatNumber(averageDailyRecords) }}</strong>
+          </div>
+          <div class="mrr-stat-tile">
+            <span class="mrr-stat-tile__label">页数峰值日</span>
+            <strong class="mrr-stat-tile__value mrr-stat-tile__value--text">{{ peakPageDay ? peakPageDay.date : '—' }}</strong>
           </div>
         </div>
       </template>
@@ -427,7 +451,7 @@ onMounted(refreshAll)
         <MrrFilterBar class="list-search-bar" embedded :focus-ring="false">
           <el-input
             v-model="listSearchKeyword"
-            placeholder="搜索病案号 / 上架号 / 操作员"
+            placeholder="病案号 / 上架号 / 操作员"
             clearable
             class="search-keyword mrr-filter-field--keyword"
             aria-label="病案明细关键词"
@@ -437,14 +461,19 @@ onMounted(refreshAll)
               <FaIcon name="i-lucide:search" aria-hidden="true" />
             </template>
           </el-input>
+          <!-- 下拉选中后 placeholder 就消失了，必须有常驻标签说明这是哪个条件（DESIGN.md §4.3）。 -->
           <el-select
+            id="statistics-list-type"
             v-model="listSearchType"
-            placeholder="全部类型"
+            placeholder=""
             clearable
             class="search-type mrr-single-select"
-            aria-label="病案明细类型"
+            aria-label="病案类型"
             @change="handleListSearch"
           >
+            <template #prefix>
+              <label for="statistics-list-type" class="mrr-filter-prefix">病案类型</label>
+            </template>
             <el-option label="全部" value="" />
             <el-option
               v-for="item in typeOptions"
@@ -492,7 +521,7 @@ onMounted(refreshAll)
         <el-table-column prop="bah" label="病案号" min-width="136" sortable="custom" show-overflow-tooltip />
         <el-table-column prop="sjh" label="上架号" min-width="136" show-overflow-tooltip />
         <el-table-column prop="date" label="日期" min-width="132" sortable="custom" show-overflow-tooltip />
-        <el-table-column prop="type" label="类型" min-width="120" show-overflow-tooltip />
+        <el-table-column prop="type" label="病案类型" min-width="120" show-overflow-tooltip />
         <el-table-column prop="pages" label="页数" width="88" sortable="custom" />
         <el-table-column prop="openerNo" label="操作员" min-width="112" show-overflow-tooltip />
         <el-table-column prop="cid" label="设备 ID（CID）" min-width="150" show-overflow-tooltip />
@@ -517,6 +546,16 @@ onMounted(refreshAll)
 .statistics-range-metric :deep(.mrr-metric-card__value) {
   line-height: 1.4;
   white-space: pre-line;
+}
+
+/*
+ * 病案类型下拉带常驻标签（4 字）后，默认 144px 会把值压到只剩一两个字。这里取
+ * 172px，标签与「住院病案」这类值都能完整显示。同一行的搜索框是 flex: 1，
+ * 加宽后由它吸收差额，不会把查询按钮挤到第二行。
+ */
+.list-search-bar :deep(.search-type) {
+  flex: 0 1 172px;
+  width: 172px;
 }
 
 /*

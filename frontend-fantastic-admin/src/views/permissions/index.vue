@@ -220,8 +220,8 @@ async function saveEdit(code: string) {
     saving.value = true
     await apiUser.updateRole(code, {
       name: snapshot.name || undefined,
-      description: snapshot.description || undefined,
-      permissions: permissions.length ? permissions.join(',') : undefined,
+      description: snapshot.description,
+      permissions: permissions.join(','),
     })
     if (!current()) { return }
     ElMessage.success('角色更新成功')

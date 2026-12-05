@@ -90,6 +90,20 @@ describe('permissions saveEdit 二次确认', () => {
     expect(state.saving).toBe(false)
   })
 
+  it('清空全部权限和描述时显式发送空字符串，而非省略字段', async () => {
+    confirmDanger.mockResolvedValue(true)
+    const state = await setup()
+    state.startEdit(role)
+    state.editForm.description = ''
+    state.editForm.permissions = []
+    await state.saveEdit('DOCTOR')
+    expect(updateRole).toHaveBeenCalledExactlyOnceWith('DOCTOR', {
+      name: '医生',
+      description: '',
+      permissions: '',
+    })
+  })
+
   it('确认弹窗的 details 含角色名称变更与权限数量 before→after', async () => {
     confirmDanger.mockResolvedValue(false)
     const state = await setup()

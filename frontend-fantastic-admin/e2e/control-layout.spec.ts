@@ -118,6 +118,8 @@ for (const path of ['/logs', '/statistics-detail']) {
   test(`${path} 窄屏日期范围弹出层可完整选择日期`, async ({ page }) => {
     await prepare(page, 375)
     await page.goto(path)
+    // 统计明细把归档日期收进了高级筛选（§4.3），展开后日期控件才可见。
+    if (path === '/statistics-detail') { await page.getByRole('button', { name: /高级筛选/ }).click() }
     const editor = page.locator('.el-date-editor').first()
     await editor.click()
     const popup = page.locator('.el-picker__popper:visible')

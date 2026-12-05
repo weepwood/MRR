@@ -33,8 +33,10 @@ test('查看历史页不清除活动任务，历史失败可重试', async ({ pa
 
 test('详情失败不冒充完整信息，可重新加载', async ({ page }) => {
   let fail = true
+  let detailRequests = 0
   await page.route(/\/api\/v1\/oss\/migration\/jobs(?:\?|$)/, route => route.fulfill({ json: { code: 200, data: { list: [{ id: 1, status: 'completed', mode: 'pilot' }], total: 1 } } }))
   await page.route(/\/api\/v1\/oss\/migration\/jobs\/1$/, async (route) => {
+    detailRequests++
     if (fail) { fail = false; await route.fulfill({ status: 503, json: { code: 503 } }) }
     else { await route.fulfill({ json: { code: 200, data: { id: 1, status: 'completed', totalCount: 123, processedCount: 100 } } }) }
   })
@@ -45,7 +47,9 @@ test('详情失败不冒充完整信息，可重新加载', async ({ page }) => 
   await expect(drawer).toContainText('任务详情暂不可用')
   await expect(drawer.locator('.el-descriptions')).toHaveCount(0)
   await drawer.getByRole('button', { name: '重新加载详情' }).click()
-  await expect(drawer).toContainText('100 / 123')
+  await expect(drawer.getByRole('cell', { name: '100 张 / 123 张', exact: true })).toBeVisible()
+  await expect.poll(() => detailRequests).toBe(2)
+  await expect(drawer).toContainText('当前查看任务 #1')
   await expect(drawer).not.toContainText('任务详情暂不可用')
 })
 

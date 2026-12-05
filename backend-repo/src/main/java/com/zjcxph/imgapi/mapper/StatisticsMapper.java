@@ -13,8 +13,7 @@ import java.util.Map;
 
 public interface StatisticsMapper {
 
-    String BAH_SEARCH_EXPRESSION = "CASE WHEN bah ~ '^[0-9]+$' " +
-            "THEN COALESCE(NULLIF(LTRIM(bah, '0'), ''), '0') ELSE bah END";
+    String BAH_SEARCH_EXPRESSION = "app.numeric_code_key(bah)";
     String CANONICAL_BAH_EXPRESSION = "CASE WHEN bah ~ '^[0-9]{1,8}$' " +
             "THEN LPAD(bah, 8, '0') ELSE bah END";
 

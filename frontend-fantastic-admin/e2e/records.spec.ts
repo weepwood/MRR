@@ -85,14 +85,15 @@ test('编辑筛选不会把旧游标用于新条件，提交查询后从头读�
   await expect(page.locator('label[for="records-bah"]')).toBeVisible()
   await page.getByLabel('病案号', { exact: true }).fill('000456')
   await expect(page.getByText('筛选条件已修改', { exact: false })).toBeVisible()
-  await expect(page.locator('.records-query-context')).toContainText('已提交条件：全部记录')
+  // 没有已提交条件时不写「全部记录」占位，工具条里只剩这条「条件已修改」的提示。
+  await expect(page.locator('.records-query-context__applied')).toHaveCount(0)
   await page.getByRole('button', { name: '下一页', exact: true }).click()
   await expect.poll(() => requests.length).toBe(2)
   expect(requests[1]).toEqual({ afterId: '100', bah: undefined })
   await page.getByRole('button', { name: '查询', exact: true }).click()
   await expect.poll(() => requests.length).toBe(3)
   expect(requests[2]).toEqual({ afterId: '0', bah: '000456' })
-  await expect(page.locator('.records-query-context')).toContainText('病案号：000456')
+  await expect(page.locator('.records-query-context')).toContainText('病案号 000456')
   await expect(page.getByText('筛选条件已修改', { exact: false })).toHaveCount(0)
 })
 
@@ -106,6 +107,8 @@ test('兼容包含查询提交后重置游标并按同一条件翻批', async ({
   await page.goto('/records')
   await expect(page.getByRole('cell', { name: '001234', exact: true })).toBeVisible()
   expect(requests[0].legacy).toBe('false')
+  // 「兼容包含查询」是低频开关，收在高级筛选折叠区里，先展开再操作。
+  await page.getByRole('button', { name: /高级筛选/ }).click()
   const compatibility = page.getByRole('checkbox', { name: '兼容包含查询', exact: true })
   await compatibility.focus()
   await compatibility.press('Space')
@@ -137,7 +140,8 @@ for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('heading', { name: '扫描记录', exact: true })).toBeVisible()
     for (const width of [1366, 375]) {
       await page.setViewportSize({ width, height: 900 })
-      await expect(page.locator('.records-query-context')).toBeVisible()
+      // 无条件时工具条整行不渲染，这里确认筛选栏本身在宽窄屏都没有被挤变形。
+      await expect(page.locator('.records-filter-bar')).toBeVisible()
       await expect(page.locator('label[for="records-bah"]')).toBeVisible()
       await expect.poll(() => page.locator('.records-page').evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
     }

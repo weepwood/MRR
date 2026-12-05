@@ -28,7 +28,7 @@
         <!-- Dependency versions -->
         <mybatis.version>4.1.0</mybatis.version>
         <java-jwt.version>4.6.2</java-jwt.version>
-        <springdoc.version>3.2.0</springdoc.version>
+        <springdoc.version>3.2.1</springdoc.version>
         <itextpdf.version>9.8.1</itextpdf.version>
         <commons-codec.version>1.22.0</commons-codec.version>
         <aws-sdk.version>2.59.5</aws-sdk.version>
@@ -103,6 +103,12 @@
             <groupId>com.auth0</groupId>
             <artifactId>java-jwt</artifactId>
             <version>${java-jwt.version}</version>
+        </dependency>
+
+        <!-- Jackson 2 is retained for internal integrations while Spring Boot uses Jackson 3. -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.datatype</groupId>
+            <artifactId>jackson-datatype-jsr310</artifactId>
         </dependency>
 
         <!-- API Documentation -->

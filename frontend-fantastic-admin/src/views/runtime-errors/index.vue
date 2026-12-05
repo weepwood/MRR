@@ -190,6 +190,9 @@ const { clearResults, query, list, total, loadedRowOffset, loading, resultVersio
   },
 })
 
+// 高级筛选只收模块与级别；计数表示「填了几项」，不代表已提交。
+const advancedCount = computed(() => [query.module, query.level].filter(Boolean).length)
+
 async function loadOverview() {
   if (!canReadErrors.value || route.path !== '/runtime-errors') { return }
   const generation = ++overviewGeneration
@@ -392,8 +395,12 @@ function levelTagType(level: string) {
 
     <MrrDataTablePanel title="运行错误组" :loading="loading" :result-key="resultVersion" class="runtime-errors-panel">
       <template #filters>
-        <!-- 筛选栏对齐用户管理页模式：无可见标签，控件 aria-label + 自描述占位符 -->
-        <MrrFilterBar embedded :focus-ring="false">
+        <!--
+          筛选栏对齐用户管理页模式：搜索框用「图标 + placeholder」，下拉用框内常驻标签。
+          标签说明这是什么条件，placeholder 只补充格式或示例（DESIGN.md §4.3）——下拉选中后
+          占位文字会消失，没有常驻标签就看不出当前是哪个条件。
+        -->
+        <MrrFilterBar embedded :focus-ring="false" :advanced-count="advancedCount">
           <div class="runtime-errors-filter__field runtime-errors-filter__keyword mrr-filter-field--keyword">
             <el-input
               id="runtime-errors-keyword"
@@ -407,34 +414,46 @@ function levelTagType(level: string) {
             </el-input>
           </div>
           <div class="runtime-errors-filter__field runtime-errors-filter__select">
-            <el-select
-              id="runtime-errors-module"
-              v-model="query.module"
-              class="mrr-single-select"
-              clearable
-              filterable
-              allow-create
-              default-first-option
-              aria-label="模块"
-              placeholder="全部模块"
-              @change="handleSearch"
-            >
-              <el-option v-for="moduleName in moduleOptions" :key="moduleName" :label="moduleName" :value="moduleName" />
-            </el-select>
-          </div>
-          <div class="runtime-errors-filter__field runtime-errors-filter__select">
-            <el-select id="runtime-errors-level" v-model="query.level" class="mrr-single-select" clearable aria-label="级别" placeholder="全部级别">
-              <el-option label="ERROR" value="ERROR" />
-              <el-option label="WARN" value="WARN" />
-            </el-select>
-          </div>
-          <div class="runtime-errors-filter__field runtime-errors-filter__select">
-            <el-select id="runtime-errors-range" v-model="query.range" class="mrr-single-select" clearable aria-label="时间范围" placeholder="全部时间" @change="handleSearch">
+            <el-select id="runtime-errors-range" v-model="query.range" class="mrr-single-select" clearable placeholder="" aria-label="时间范围" @change="handleSearch">
+              <template #prefix>
+                <label for="runtime-errors-range" class="mrr-filter-prefix">时间</label>
+              </template>
               <el-option label="今天" value="today" />
               <el-option label="近 24 小时" value="24h" />
               <el-option label="近 7 天" value="7d" />
             </el-select>
           </div>
+          <!-- 模块与级别是低频条件，收进折叠区；折叠区不清值、不提交。 -->
+          <template #advanced>
+            <div class="runtime-errors-filter__field runtime-errors-filter__select">
+              <el-select
+                id="runtime-errors-module"
+                v-model="query.module"
+                class="mrr-single-select"
+                clearable
+                filterable
+                allow-create
+                default-first-option
+                aria-label="模块"
+                placeholder=""
+                @change="handleSearch"
+              >
+                <template #prefix>
+                  <label for="runtime-errors-module" class="mrr-filter-prefix">模块</label>
+                </template>
+                <el-option v-for="moduleName in moduleOptions" :key="moduleName" :label="moduleName" :value="moduleName" />
+              </el-select>
+            </div>
+            <div class="runtime-errors-filter__field runtime-errors-filter__select">
+              <el-select id="runtime-errors-level" v-model="query.level" class="mrr-single-select" clearable placeholder="" aria-label="级别">
+                <template #prefix>
+                  <label for="runtime-errors-level" class="mrr-filter-prefix">级别</label>
+                </template>
+                <el-option label="ERROR" value="ERROR" />
+                <el-option label="WARN" value="WARN" />
+              </el-select>
+            </div>
+          </template>
           <template #actions>
             <MrrFilterActionButton action="search" :pending="loading" :busy="loading" @click="handleSearch">
               查询

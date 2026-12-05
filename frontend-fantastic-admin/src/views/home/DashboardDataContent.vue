@@ -32,7 +32,7 @@ const timestamp = computed(() => props.state.at ? new Date(props.state.at).toLoc
       </div>
     </div>
     <div v-if="bars.length" class="dashboard-data__bars">
-      <span>记录数最多的类型（最多5类）</span>
+      <span>记录数最多的病案类型（最多5类）</span>
       <div v-for="bar in bars" :key="bar.label" class="dashboard-data__bar">
         <span>{{ bar.label }}</span>
         <div class="dashboard-data__track">

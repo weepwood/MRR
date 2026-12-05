@@ -98,7 +98,7 @@ const statisticsFields = [
   { name: 'cid', description: '扫描设备 ID' },
   { name: 'openerno', description: '负责人或操作人编号' },
   { name: 'date', description: '归档日期：YYYY-MM-DD' },
-  { name: 'type', description: '档案类型；空值按未扫描处理' },
+  { name: 'type', description: '病案类型；空值按未扫描处理' },
   { name: 'pages', description: '非负整数页数' },
   { name: 'sjh', description: '上架号；非空时作为更新依据' },
   { name: 'patientname', description: '患者姓名' },
@@ -346,7 +346,7 @@ function today() {
     </div>
 
     <div v-show="activeTab === 'statistics'" class="tab-content">
-      <MrrSectionCard title="统计数据条件导出" description="按病案号、上架号、档案类型、日期和综合关键字筛选。">
+      <MrrSectionCard title="统计数据条件导出" description="按病案号、上架号、病案类型、日期和综合关键字筛选。">
         <MrrFilterBar embedded :focus-ring="false">
           <el-input v-model="statisticsFilters.bah" class="mrr-filter-field--code" clearable aria-label="病案号">
             <template #prefix>
@@ -358,7 +358,7 @@ function today() {
               <span class="mrr-filter-prefix" aria-hidden="true">上架号</span>
             </template>
           </el-input>
-          <el-input v-model="statisticsFilters.type" clearable aria-label="档案类型" placeholder="档案类型" />
+          <el-input v-model="statisticsFilters.type" clearable aria-label="病案类型" placeholder="病案类型" />
           <el-input v-model="statisticsFilters.keyword" class="mrr-filter-field--keyword" clearable aria-label="患者、科室、设备或负责人" placeholder="患者、科室、设备或负责人" />
           <el-date-picker
             v-model="statisticsDateRange" class="mrr-filter-field--range"
@@ -423,7 +423,7 @@ function today() {
               <span class="mrr-filter-prefix" aria-hidden="true">患者 ID</span>
             </template>
           </el-input>
-          <el-input v-model="archiveFilters.type" clearable aria-label="档案类型" placeholder="档案类型" />
+          <el-input v-model="archiveFilters.type" clearable aria-label="病案类型" placeholder="病案类型" />
           <el-input v-model="archiveFilters.keyword" class="mrr-filter-field--keyword" clearable aria-label="患者姓名 / 科室 / 设备 / 操作人" placeholder="患者姓名 / 科室 / 设备 / 操作人" />
           <el-date-picker
             v-model="archiveDateRange" class="mrr-filter-field--range"
@@ -482,7 +482,14 @@ function today() {
               <span class="mrr-filter-prefix" aria-hidden="true">箱号</span>
             </template>
           </el-input>
-          <el-select v-model="archiveBoxFilters.status" class="mrr-single-select" clearable aria-label="全部状态" placeholder="全部状态">
+          <!--
+            标签说明这是什么条件，placeholder 只补充格式或示例（DESIGN.md §4.3）。
+            下拉选中后占位文字会消失，必须有常驻标签；aria-label 也应是字段名而不是占位文案。
+          -->
+          <el-select id="archive-box-filters-status" v-model="archiveBoxFilters.status" class="mrr-single-select" clearable placeholder="" aria-label="状态">
+            <template #prefix>
+              <label for="archive-box-filters-status" class="mrr-filter-prefix">状态</label>
+            </template>
             <el-option label="正常" value="NORMAL" />
             <el-option label="缺失" value="MISSING" />
             <el-option label="位置不一致" value="MISPLACED" />

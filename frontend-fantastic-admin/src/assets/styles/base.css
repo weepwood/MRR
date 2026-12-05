@@ -99,6 +99,17 @@ textarea {
   outline-offset: -2px;
 }
 
+/*
+ * 侧栏的滚动区域本身是键盘焦点停靠点（方向键滚动菜单），但浏览器默认焦点环画在
+ * 整个视口外沿：1px 系统蓝框包住整栏，读起来像「侧栏被选中」，与菜单项的 2px
+ * 导航焦点环不是一套。这里改成内收的导航语义色焦点环，只表示「可滚动区域获得焦点」。
+ */
+.sidebar-container .scroll-area-viewport:focus-visible {
+  outline: 2px solid var(--mrr-navigation-active-foreground);
+  outline-offset: -2px;
+  border-radius: var(--mrr-radius-md);
+}
+
 /* Shared leaf selection: semantic state, fixed geometry, no pointer-driven
  * rail or opacity animation. Used by shell links and local directory buttons. */
 .mrr-nav-leaf::after {

@@ -1,6 +1,7 @@
 import type { MockScanRecord } from '../mock-support/records'
 import type { MockUser } from '../mock-support/users'
 import { defineFakeRoute } from 'vite-plugin-fake-server/client'
+import { UNSCANNED_ARCHIVE_TYPE } from '@/constants/archive-types'
 import { MEDICAL_RECORD_TYPES } from '@/constants/medical-record-types'
 import { createCsvText } from '@/utils/file-download'
 import { demoClock } from '../mock-support/clock'
@@ -14,6 +15,8 @@ type QueryValue = string | string[] | undefined
 const typeNames: Record<number, string> = Object.fromEntries(
   [[0, '未分类'], ...MEDICAL_RECORD_TYPES.map(item => [item.value, item.label] as const)],
 )
+/** 演示环境里所有已入库档案的病案级类型（对应 mr_statistics.type）。 */
+const DEMO_ARCHIVE_TYPE = '住院病案'
 
 const mockTimestamp = demoClock.iso()
 const { patients, scans } = demoRecords
@@ -163,12 +166,14 @@ function filterScans(source: MockScanRecord[], filters: Record<string, unknown>)
 }
 
 function statisticsRows() {
+  // 统计行对应一个档案袋（mr_statistics），type 是病案级类型，不是 btype 的页面类型。
+  // 演示数据全部按住院病案登记；尚未扫描入库的档案用后端同款兜底值「未扫描」。
   return scans.map((item, index) => ({
     bah: item.bah,
     cid: `CID-${String(index + 1).padStart(5, '0')}`,
     openerNo: item.openerNo,
     date: item.uploadDate.slice(0, 10),
-    type: typeNames[item.btype],
+    type: item.uploadFlag === 0 ? UNSCANNED_ARCHIVE_TYPE : DEMO_ARCHIVE_TYPE,
     pages: item.pages,
     sjh: item.sjh,
   }))

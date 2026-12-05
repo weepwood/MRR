@@ -94,7 +94,7 @@ test('关系概览与统计图表在宽窄屏保留真实统计口径', async ({
   await page.goto('/statistics')
   const trend = page.locator('.mrr-chart-card').first()
   await expect(trend.locator('canvas').first()).toBeVisible()
-  await expect(trend.locator('[aria-label="全部已返回统计日摘要"]')).toBeVisible()
+  await expect(trend.locator('[aria-label="已返回统计日的均值与峰值"]')).toBeVisible()
   await expect(page.locator('.statistics-range-metric .mrr-metric-card__value')).toHaveCSS('white-space', 'pre-line')
   for (const width of [1440, 768, 375]) {
     await page.setViewportSize({ width, height: 900 })

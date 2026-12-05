@@ -10,7 +10,15 @@ $ErrorActionPreference = 'Stop'
 if ($Command -eq 'frontend') {
     Push-Location (Join-Path $PSScriptRoot '..\frontend-fantastic-admin')
     try {
-        & corepack pnpm dev:mock
+        $pin = (Get-Content package.json -Raw | ConvertFrom-Json).packageManager -replace '^pnpm@', ''
+        $native = Get-Command pnpm -ErrorAction SilentlyContinue
+        if ($native -and ((& pnpm --version | Select-Object -Last 1) -eq $pin)) {
+            & pnpm dev:mock
+        } elseif ((Get-Command corepack -ErrorAction SilentlyContinue) -and ((& corepack pnpm --version | Select-Object -Last 1) -eq $pin)) {
+            & corepack pnpm dev:mock
+        } else {
+            throw "Install pnpm $pin (Corepack optional)."
+        }
         exit $LASTEXITCODE
     } finally {
         Pop-Location

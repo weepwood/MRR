@@ -35,6 +35,8 @@
     "lint:stylelint:fix": "stylelint \"src/**/*.{css,scss,vue}\" --cache --fix",
     "lint:last-commit": "commitlint --from HEAD~1 --to HEAD",
     "preinstall": "node scripts/require-package-manager.mjs",
+    "hook:pre-commit": "node scripts/require-package-manager.mjs && lint-staged",
+    "hook:commit-msg": "node scripts/require-package-manager.mjs && commitlint --edit",
     "postinstall": "simple-git-hooks",
     "taze": "taze minor -wIr",
     "test": "vitest",
@@ -142,17 +144,9 @@
     "vue-tsc": "^3.3.14"
   },
   "simple-git-hooks": {
-    "pre-commit": "cd frontend-fantastic-admin && corepack pnpm lint-staged",
-    "commit-msg": "message_file=\"$(git rev-parse --path-format=absolute --git-path COMMIT_EDITMSG)\"; cd frontend-fantastic-admin && corepack pnpm commitlint --edit \"$message_file\"",
+    "pre-commit": "cd frontend-fantastic-admin && pnpm run hook:pre-commit",
+    "commit-msg": "message_file=\"$(git rev-parse --path-format=absolute --git-path COMMIT_EDITMSG)\"; cd frontend-fantastic-admin && pnpm run hook:commit-msg \"$message_file\"",
     "preserveUnused": true
-  },
-  "pnpm": {
-    "overrides": {
-      "qs": "^6.16.0",
-      "node-plop>handlebars": "4.7.10",
-      "npm-run-all2>shell-quote": "1.12.0",
-      "terser": "5.51.3"
-    }
   },
   "config": {
     "commitizen": {

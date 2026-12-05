@@ -50,6 +50,16 @@ def run(command: list[str], cwd: Path | None = None) -> str:
         return ""
 
 
+def resolve_pnpm_command(frontend: Path) -> list[str] | None:
+    """Prefer native pnpm; Corepack remains an optional compatibility fallback."""
+    native, corepack = shutil.which('pnpm'), shutil.which('corepack')
+    candidates = ([native] if native else None, [corepack, 'pnpm'] if corepack else None)
+    for command in candidates:
+        if command and check_version('pnpm', run(command + ['--version'], frontend))[0]:
+            return command
+    return None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scope", choices=("backend", "frontend", "all"), default="all")
@@ -64,16 +74,17 @@ def main() -> int:
         java = str(Path(java_home) / "bin" / ("java.exe" if os.name == "nt" else "java")) if java_home else "java"
         commands["java"] = [java, "-version"]
     if args.scope != "backend":
-        for tool in ("node", "pnpm"):
-            commands[tool] = ([shutil.which('corepack'), 'pnpm', '--version']
-                              if tool == 'pnpm' and shutil.which('corepack') else [shutil.which(tool) or tool, '--version'])
+        commands['node'] = [shutil.which('node') or 'node', '--version']
+        frontend = Path(__file__).resolve().parents[1] / 'frontend-fantastic-admin'
+        pnpm = resolve_pnpm_command(frontend)
+        commands['pnpm'] = pnpm + ['--version'] if pnpm else []
     valid = not problems
     if args.scope != 'frontend' and os.name != 'nt' and not shutil.which('unzip'):
         print('FAIL unzip is required for the checksum-pinned Maven ZIP')
         valid = False
     for tool, command in commands.items():
         directory = Path(__file__).resolve().parents[1] / "frontend-fantastic-admin" if tool in ("node", "pnpm") else None
-        ok, version = check_version(tool, run(command, directory))
+        ok, version = check_version(tool, run(command, directory) if command else "")
         print(f"{'PASS' if ok else 'FAIL'} {tool}: {version if version != '0.0.0' else 'missing'}")
         valid &= ok
     if args.integration:

@@ -92,7 +92,7 @@ mvn spring-boot:run -Dspring-boot.run.profiles=local
 
 # 前端
 cd ../frontend-fantastic-admin
-corepack pnpm@10.33.0 install --frozen-lockfile
+pnpm install --frozen-lockfile
 pnpm dev
 
 # 内部文档

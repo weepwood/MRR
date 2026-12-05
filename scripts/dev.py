@@ -20,6 +20,7 @@ import urllib.error
 import urllib.request
 from zipfile import ZipFile
 
+from scripts.engineering_preflight import resolve_pnpm_command
 from scripts.run_live_e2e import isolated_environment, free_port, stop_process, cleanup_resources
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -273,11 +274,11 @@ def up(args) -> None:
     if not java or not node:
         raise RuntimeError('Java 21 and the pinned Node.js are required. Run doctor.')
     if not args.skip_build:
-        corepack = shutil.which('corepack')
-        if not corepack:
-            raise RuntimeError('Corepack is required to run the packageManager-pinned pnpm.')
+        pnpm = resolve_pnpm_command(frontend)
+        if not pnpm:
+            raise RuntimeError('Install the packageManager-pinned pnpm or use optional Corepack. Run doctor.')
         wrapper = ROOT / 'backend-repo' / ('mvnw.cmd' if os.name == 'nt' else 'mvnw')
-        commands = [([corepack, 'pnpm', 'install', '--frozen-lockfile'], frontend),
+        commands = [(pnpm + ['install', '--frozen-lockfile'], frontend),
                     (([str(wrapper)] if os.name == 'nt' else ['bash', str(wrapper)]) +
                      ['-B', '-ntp', '-DskipTests', '-Dlocal.config.exclude=true', 'clean', 'package'], ROOT / 'backend-repo')]
         with (DIRECTORY / 'build.log').open('w', encoding='utf-8') as log:

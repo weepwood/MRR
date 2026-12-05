@@ -141,7 +141,7 @@ cd backend-repo
 
 不要用 `psql -f` 手工导入结构。绕过 Flyway 会让 `flyway_schema_history` 缺失或与实际结构不一致，后续迁移会失败、重复执行或被误判为需要 baseline；历史上 `backend-repo/src/main/resources/schema-postgresql.sql` 就是这样一份手工快照，已移除。
 
-已进入 `main` 的迁移不可修改、重命名或删除，修正一律新增前向迁移。种子账号首次登录必须改密，凭据丢失时的恢复流程见 `docs/engineering/admin-password-recovery.md`。
+已进入 `main` 的迁移不可修改、重命名或删除，修正一律新增前向迁移。已公开的种子口令不可用于登录；Windows 首次安装生成受保护的随机管理员临时口令，非安装器环境按管理员恢复流程初始化。首次登录必须改密，恢复流程见 `docs/engineering/admin-password-recovery.md`。
 
 ### 测试数据
 

@@ -22,6 +22,7 @@ import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.mapper.AuthRoleMapper;
 import com.zjcxph.imgapi.mapper.AuthUserMapper;
 import com.zjcxph.imgapi.security.LoginRateLimiter;
+import com.zjcxph.imgapi.security.PublishedSeedCredentials;
 import com.zjcxph.imgapi.service.AuthService;
 import com.zjcxph.imgapi.setting.RuntimeSettingStore;
 import com.zjcxph.imgapi.setting.SettingRegistry;
@@ -127,8 +128,9 @@ public class AuthServiceImpl implements AuthService {
         AuthUser user = authUserMapper.findByUsername(username);
         // 无论用户是否存在都执行一次 bcrypt，避免以响应耗时区分有效账号。
         String passwordHash = user != null ? user.getPasswordHash() : TIMING_EQUALIZER_HASH;
-        boolean passwordMatches = PasswordUtil.matches(password, passwordHash);
-        if (user == null || !passwordMatches) {
+        boolean disabledSeed = PublishedSeedCredentials.DISABLED_MARKER.equals(passwordHash);
+        boolean passwordMatches = PasswordUtil.matches(password, disabledSeed ? TIMING_EQUALIZER_HASH : passwordHash);
+        if (user == null || disabledSeed || !passwordMatches || PublishedSeedCredentials.isPublishedSeed(passwordHash)) {
             rateLimiter.recordLoginFailure(attemptKey);
             rateLimiter.recordAccountFailure(username);
             throw new IllegalArgumentException("用户名或密码错误");

@@ -49,7 +49,7 @@ class FlywayNativeBackupRehearsal extends PostgresqlIntegrationTestSupport {
                 try (Connection c = connection(restored); Statement sql = c.createStatement()) {
                     assertThat(upgradeSnapshot(sql, false)).isEqualTo(before);
                     assertThat(migrationSnapshot(sql, "20261123170000")).isEqualTo(history);
-                    assertThat(newFlyway(restored).migrate().migrationsExecuted).isEqualTo(11);
+                    assertThat(newFlyway(restored).migrate().migrationsExecuted).isEqualTo(13);
                     assertThat(upgradeSnapshot(sql, true)).isEqualTo(before);
                     assertThat(migrationSnapshot(sql, "20261123170000")).isEqualTo(history);
                     assertThat(newFlyway(restored).migrate().migrationsExecuted).isZero();

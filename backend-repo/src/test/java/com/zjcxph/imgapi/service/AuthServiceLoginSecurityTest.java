@@ -15,9 +15,13 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.nio.charset.StandardCharsets;
+import java.util.regex.Pattern;
+
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.mockStatic;
 
 @ExtendWith(MockitoExtension.class)
 class AuthServiceLoginSecurityTest {
@@ -61,6 +65,30 @@ class AuthServiceLoginSecurityTest {
         assertThatThrownBy(() -> service.login(request, "10.0.0.8"))
                 .isInstanceOf(BusinessException.class)
                 .hasMessage("账号已被停用，请联系管理员");
+    }
+
+    @Test
+    void publishedSeedCredentialCannotAuthenticateEvenWhenPasswordMatches() throws Exception {
+        String migration;
+        try (var resource = getClass().getResourceAsStream("/db/migration/V20260719174500__force_seed_account_password_change.sql")) {
+            if (resource == null) throw new IllegalStateException("Missing existing seed migration");
+            migration = new String(resource.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        var match = Pattern.compile("username = 'br_admin' AND password_hash = '([^']+)'").matcher(migration);
+        if (!match.find()) throw new IllegalStateException("Missing existing administrator seed");
+        AuthUser admin = disabledUser();
+        admin.setUsername("br_admin");
+        admin.setRoleCode("ADMIN");
+        admin.setStatus("active");
+        admin.setMustChangePassword(true);
+        admin.setPasswordHash(match.group(1));
+        when(authUserMapper.findByUsername("br_admin")).thenReturn(admin);
+        try (var passwords = mockStatic(PasswordUtil.class)) {
+            passwords.when(() -> PasswordUtil.matches("synthetic-input", admin.getPasswordHash())).thenReturn(true);
+            assertThatThrownBy(() -> service.login(request("br_admin", "synthetic-input"), "127.0.0.1"))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("用户名或密码错误");
+        }
     }
 
     private AuthUser disabledUser() {

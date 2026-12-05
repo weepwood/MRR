@@ -1,5 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useListFilterCache } from '@/composables/useListFilterCache'
 import { useUserStore } from '../user'
 
 const api = vi.hoisted(() => ({ login: vi.fn(), permission: vi.fn(), logout: vi.fn() }))
@@ -105,4 +106,20 @@ it('另一标签页切换令牌时仅清除本页，不删除共享存储新令�
   expect(store.token).toBe('')
   expect(store.profile).toEqual({})
   expect(storage.clear).not.toHaveBeenCalled()
+})
+
+it('更换账号和注销清除筛选缓存，并拒绝旧页面迟到写入', () => {
+  const store = useUserStore()
+  store.setSession({ token: 'a', user: user('alpha') })
+  const oldPage = useListFilterCache<{ keyword: string }>('patients')
+  oldPage.save({ keyword: 'SYNTHETIC-A' })
+  store.setSession({ token: 'b', user: user('beta') })
+  expect(oldPage.restore()).toBeUndefined()
+  oldPage.save({ keyword: 'SYNTHETIC-LATE-A' })
+  const newPage = useListFilterCache<{ keyword: string }>('patients')
+  expect(newPage.restore()).toBeUndefined()
+  newPage.save({ keyword: 'SYNTHETIC-B' })
+  store.clearSession()
+  expect(newPage.restore()).toBeUndefined()
+  expect(useListFilterCache('patients').restore()).toBeUndefined()
 })

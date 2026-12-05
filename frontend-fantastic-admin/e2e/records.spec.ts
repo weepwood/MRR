@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 
@@ -147,3 +148,42 @@ for (const theme of ['light', 'dark']) {
     }
   })
 }
+
+test('跨批选择在真实表格重建后仍精确反映下载 ID，新查询清空选择', async ({ page }) => {
+  await page.route('**/api/v1/scan/cursor/condition?**', async (route) => {
+    const after = new URL(route.request().url()).searchParams.get('afterId')
+    const second = after === '101'
+    await route.fulfill({ json: { code: 200, data: {
+      list: [{ id: second ? 202 : 101, bah: second ? 'SYN-B' : 'SYN-A', filename: 'synthetic.jpg' }],
+      hasMore: !second,
+      nextCursorId: second ? undefined : 101,
+      size: 20,
+    } } })
+  })
+  const downloads: unknown[] = []
+  await page.route('**/api/v1/scan/batch-download', async (route) => {
+    downloads.push(route.request().postDataJSON())
+    await route.fulfill({ contentType: 'application/zip', body: Buffer.from('synthetic') })
+  })
+  await page.goto('/records')
+  const table = page.locator('.records-table')
+  const count = page.locator('.records-batch-actions__count')
+  const select = (code: string) => table.locator('tbody tr').filter({ hasText: code }).locator('.el-checkbox')
+  await expect(table.getByText('SYN-A', { exact: true })).toBeVisible()
+  await select('SYN-A').click()
+  await expect(count).toHaveText('已选 1 条')
+  await page.getByRole('button', { name: '下一页', exact: true }).click()
+  await expect(table.getByText('SYN-B', { exact: true })).toBeVisible()
+  await select('SYN-B').click()
+  await expect(count).toHaveText('已选 2 条')
+  await page.getByRole('button', { name: '上一页', exact: true }).click()
+  await expect(table.getByText('SYN-A', { exact: true })).toBeVisible()
+  await expect(select('SYN-A').locator('.el-checkbox__input')).toHaveClass(/is-checked/)
+  await page.getByRole('button', { name: '批量下载' }).click()
+  await expect.poll(() => downloads).toEqual([{ ids: [101, 202] }])
+  await select('SYN-A').click()
+  await expect(count).toHaveText('已选 1 条')
+  await page.getByRole('button', { name: '查询', exact: true }).click()
+  await expect(count).toHaveText('已选 0 条')
+  await expect(page.getByRole('button', { name: '批量下载' })).toBeDisabled()
+})

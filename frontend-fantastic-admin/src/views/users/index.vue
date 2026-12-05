@@ -645,17 +645,28 @@ onMounted(loadData)
         <div class="users-toolbar">
           <MrrFilterBar class="users-filter-bar" embedded :focus-ring="false">
             <div class="users-filter__field users-filter__keyword mrr-filter-field--keyword">
-              <el-input id="users-filter-keyword" v-model="filters.keyword" aria-label="关键词" clearable placeholder="搜索用户名、显示名、联系方式或角色…" @keyup.enter="handleSearch">
+              <!--
+                搜索图标已经表明「这是搜索」，placeholder 只补可搜的字段（DESIGN.md §4.3：
+                标签说明这是什么条件，placeholder 只补充格式或示例），所以去掉重复的「搜索」。
+              -->
+              <el-input id="users-filter-keyword" v-model="filters.keyword" aria-label="关键词" clearable placeholder="用户名、显示名、联系方式或角色" @keyup.enter="handleSearch">
                 <template #prefix><FaIcon name="i-lucide:search" aria-hidden="true" /></template>
               </el-input>
             </div>
             <div class="users-filter__field users-filter__select">
-              <el-select id="users-filter-role" v-model="filters.roleCode" class="mrr-single-select" aria-label="角色" clearable placeholder="全部角色">
+              <!-- 下拉选中后 placeholder 就消失了，必须有常驻标签说明这是哪个条件。 -->
+              <el-select id="users-filter-role" v-model="filters.roleCode" class="mrr-single-select" aria-label="角色" clearable placeholder="">
+                <template #prefix>
+                  <label for="users-filter-role" class="mrr-filter-prefix">角色</label>
+                </template>
                 <el-option v-for="role in roles" :key="role.code" :label="role.name || role.code" :value="role.code!" />
               </el-select>
             </div>
             <div class="users-filter__field users-filter__select">
-              <el-select id="users-filter-status" v-model="filters.status" class="mrr-single-select" aria-label="账号状态" clearable placeholder="全部状态">
+              <el-select id="users-filter-status" v-model="filters.status" class="mrr-single-select" aria-label="账号状态" clearable placeholder="">
+                <template #prefix>
+                  <label for="users-filter-status" class="mrr-filter-prefix">状态</label>
+                </template>
                 <el-option v-for="option in statusOptions" :key="option.value" v-bind="option" />
               </el-select>
             </div>

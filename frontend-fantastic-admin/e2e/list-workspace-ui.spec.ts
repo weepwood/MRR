@@ -170,6 +170,7 @@ test('窄屏装箱切换、筛选和表单完整可达', async ({ page }) => {
   const lookup = page.waitForResponse(response => /\/api\/v1\/archive-box-records\?/.test(response.url()) && new URL(response.url()).searchParams.get('boxNo') === 'BOX-DEMO-01')
   await page.getByRole('button', { name: 'BOX-DEMO-01', exact: true }).click()
   await lookup
+  // 病案号、上架号、实际箱号都是主行条件，点击箱号回填后直接可见。
   await expect(page.getByRole('textbox', { name: '实际箱号', exact: true })).toHaveValue('BOX-DEMO-01')
   await expect(page.getByRole('cell', { name: '00000608', exact: true })).toBeVisible()
 

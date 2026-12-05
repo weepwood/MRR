@@ -4,7 +4,11 @@ export interface MedicalRecordTypeOption {
 }
 
 /**
- * 全局病案类型字典。
+ * 病案影像（页面）类型字典，对应 `mr_scan.btype`。
+ *
+ * 一份病案由多页影像组成，每一页登记 0～15 中的一个类型。它不是病案本身的
+ * 档案类型——病案级类型见 `archive-types.ts`（`mr_statistics.type` /
+ * `mr_archive.archive_type`，如「住院病案」）。
  *
  * 所有筛选项、图片类型修改、统计展示和 Mock 数据应复用此定义，
  * 避免不同页面出现名称或可选类型不一致。

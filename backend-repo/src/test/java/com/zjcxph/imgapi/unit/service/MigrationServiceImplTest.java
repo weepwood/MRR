@@ -16,6 +16,7 @@ import com.zjcxph.imgapi.mapper.MigrationJobMapper;
 import com.zjcxph.imgapi.mapper.ScanMapper;
 import com.zjcxph.imgapi.service.OssService;
 import com.zjcxph.imgapi.service.impl.MigrationServiceImpl;
+import com.zjcxph.imgapi.service.impl.MigrationExecutionFence;
 import com.zjcxph.imgapi.service.impl.MigrationSourceResolver;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -83,14 +84,28 @@ class MigrationServiceImplTest {
     @Mock
     private CacheManager cacheManager;
 
+    @Mock
+    private MigrationExecutionFence executionFence;
+    @Mock
+    private MigrationExecutionFence.Lease lease;
+
     @InjectMocks
     private MigrationServiceImpl migrationService;
 
     @TempDir
     Path tempDir;
 
+    @Test
+    void refusesMutationWithoutAcquiredFenceLease() {
+        when(executionFence.acquire("reset")).thenReturn(null);
+        assertThatThrownBy(() -> migrationService.retryFailedScans(List.of(1)))
+                .isInstanceOf(IllegalStateException.class);
+        verifyNoInteractions(scanMapper, migrationJobMapper, ossService);
+    }
+
     @BeforeEach
     void setUp() {
+        lenient().when(executionFence.acquire(anyString())).thenReturn(lease);
         lenient().when(ossService.generatePresignedUrl(anyString()))
                 .thenReturn("https://signed.example/image");
         lenient().when(sourceResolver.describe(any())).thenAnswer(invocation -> {
@@ -343,6 +358,53 @@ class MigrationServiceImplTest {
         verify(scanMapper).completeClaimedMigration(eq(scan),eq(1),anyString(),eq(ossKey),eq(3L),eq("0123456789abcdef0123456789abcdef"));
         verify(scanMapper, never()).markMigrationFailed(org.mockito.ArgumentMatchers.argThat(v->v!=null&&v.getId()==3),anyString(),anyString());
         verify(scanMapper, never()).markMigrationRetryWait(org.mockito.ArgumentMatchers.argThat(v->v!=null&&v.getId()==3),anyString(), anyString(), any());
+    }
+
+    @Test
+    void sameKeyInProcessCompetingSourcesNeverOverwriteAndReuseDownloadDigest() throws Exception {
+        Scan a=legacyScan(1,"00789508","605746",null);
+        Scan b=legacyScan(2,"00789508","605746",null);
+        b.setFilename(a.getFilename());
+        Path first=createFile("first.jpg",new byte[]{1,2,3});
+        Path second=createFile("second.jpg",new byte[]{4,5,6});
+        String hashA=org.apache.commons.codec.digest.DigestUtils.md5Hex(new byte[]{1,2,3});
+        String hashB=org.apache.commons.codec.digest.DigestUtils.md5Hex(new byte[]{4,5,6});
+        var barrier=new java.util.concurrent.CyclicBarrier(2);
+        when(sourceResolver.resolve(any(Scan.class))).thenAnswer(call->{
+            Scan scan=call.getArgument(0);
+            barrier.await(5,TimeUnit.SECONDS);
+            return new MigrationSourceResolver.ResolvedSource(scan.getId()==1?first:second,"synthetic",false,scan.getId()==1?hashA:hashB,3L);
+        });
+        var stored=new AtomicReference<String>();
+        when(ossService.doesObjectExist(anyString())).thenAnswer(call->stored.get()!=null);
+        when(ossService.uploadFile(anyString(),anyString(),anyString())).thenAnswer(call->{
+            Thread.sleep(50);
+            assertThat(stored.compareAndSet(null,call.getArgument(2))).isTrue();
+            return call.getArgument(1);
+        });
+        when(ossService.verifyUploadIntegrity(anyString(),anyString())).thenAnswer(call->stored.get().equals(call.getArgument(1)));
+        var pool=Executors.newFixedThreadPool(2);
+        try{
+            var one=pool.submit(()->migrationService.uploadLoadedScan(a));
+            var two=pool.submit(()->migrationService.uploadLoadedScan(b));
+            assertThat(List.of(one.get(10,TimeUnit.SECONDS).getStatus(),two.get(10,TimeUnit.SECONDS).getStatus()))
+                .containsExactlyInAnyOrder("success","failed");
+            verify(ossService,times(1)).uploadFile(anyString(),anyString(),anyString());
+            verify(ossService,never()).calculateMd5(anyString());
+            verify(ossService,never()).getFileSize(anyString());
+            verify(scanMapper,times(1)).markMigrationFailed(any(Scan.class),anyString(),eq("OBJECT_CONFLICT"));
+        }finally{pool.shutdownNow();}
+    }
+
+    @Test
+    void wrappedConditionalCollisionRemainsPermanentConflict()throws Exception{
+        Scan scan=legacyScan(1,"00789508","605746",null);
+        Path file=createFile("collision.jpg",new byte[]{1,2,3});
+        when(sourceResolver.resolve(scan)).thenReturn(new MigrationSourceResolver.ResolvedSource(file,"synthetic",false,"0123456789abcdef0123456789abcdef",3L));
+        when(ossService.uploadFile(anyString(),anyString(),anyString())).thenThrow(new RuntimeException("redacted",new com.zjcxph.imgapi.service.impl.OssServiceImpl.ObjectConflictException()));
+        assertThat(migrationService.uploadLoadedScan(scan).getStatus()).isEqualTo("failed");
+        verify(scanMapper).markMigrationFailed(eq(scan),anyString(),eq("OBJECT_CONFLICT"));
+        verify(scanMapper,never()).markMigrationRetryWait(any(Scan.class),anyString(),anyString(),any());
     }
 
     @Test
@@ -729,6 +791,16 @@ class MigrationServiceImplTest {
         assertThat(readiness.getSampleMissingCount()).isEqualTo(1);
         assertThat(readiness.getRecommendedMode()).isEqualTo("pilot");
         assertThat(readiness.getWarnings()).anyMatch(item -> item.contains("缺失"));
+    }
+
+    @Test
+    void actualListFailureBlocksAutomaticStartEvenWhenPresigningWorks(){
+        var probe=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.OssCapabilityProbe.class);
+        when(probe.readinessCheck()).thenReturn(new com.zjcxph.imgapi.service.OssCapabilityProbe.ReadCheck("failed","HTTP 403",null,7));
+        org.springframework.test.util.ReflectionTestUtils.setField(migrationService,"capabilityProbe",probe);
+        MigrationJobRequest request=new MigrationJobRequest();request.setMode("auto");request.setMigrationUnit("archive");
+        assertThatThrownBy(()->migrationService.createMigrationJob(request)).isInstanceOf(IllegalStateException.class);
+        verify(migrationJobMapper,never()).insert(any());
     }
 
     @Test

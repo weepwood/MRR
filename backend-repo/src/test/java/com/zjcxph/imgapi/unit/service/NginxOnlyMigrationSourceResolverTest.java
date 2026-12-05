@@ -42,7 +42,7 @@ class NginxOnlyMigrationSourceResolverTest {
     void materializesNginxStreamOnly() throws Exception {
         Scan scan = scan();
         when(nginxSource.open(any(PathDO.class)))
-                .thenReturn(new ByteArrayInputStream(new byte[]{1, 2, 3}));
+                .thenReturn(new ByteArrayInputStream(new byte[]{(byte)0xff,(byte)0xd8,(byte)0xff,(byte)0xd9}));
         MigrationSourceResolver resolver = new NginxOnlyMigrationSourceResolver(
                 imageStorage, imageProperties, nginxSource);
 
@@ -51,7 +51,9 @@ class NginxOnlyMigrationSourceResolverTest {
             materialized = resolved.path();
             assertThat(resolved.description()).isEqualTo("NGINX:scan:1");
             assertThat(resolved.temporary()).isTrue();
-            assertThat(Files.readAllBytes(materialized)).containsExactly(1, 2, 3);
+            assertThat(Files.readAllBytes(materialized)).containsExactly((byte)0xff,(byte)0xd8,(byte)0xff,(byte)0xd9);
+            assertThat(resolved.sourceSize()).isEqualTo(4L);
+            assertThat(resolved.sourceMd5()).isEqualTo(org.apache.commons.codec.digest.DigestUtils.md5Hex(Files.readAllBytes(materialized)));
         }
 
         assertThat(materialized).doesNotExist();
@@ -84,6 +86,13 @@ class NginxOnlyMigrationSourceResolverTest {
                 .isInstanceOfSatisfying(
                         MigrationSourceResolver.SourceResolutionException.class,
                         exception -> assertThat(exception.isPermanent()).isFalse());
+    }
+
+    @Test
+    void readinessRejectsHtmlInsteadOfTreatingAnyNonemptyBodyAsImage() throws Exception {
+        when(nginxSource.open(any(PathDO.class))).thenReturn(new ByteArrayInputStream("<html>login</html>".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        var resolver=new NginxOnlyMigrationSourceResolver(imageStorage,imageProperties,nginxSource);
+        assertThat(resolver.canRead(scan())).isFalse();
     }
 
     private Scan scan() {

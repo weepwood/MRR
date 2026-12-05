@@ -47,9 +47,10 @@ class OssControllerTest {
     @InjectMocks
     private OssController controller;
 
-    @Test void rawDeleteRejectsNonManagedObjectBeforeRemoteCall() {
+    @Test void rawDeleteRejectsAllObjectsBeforeRemoteCall() {
         var actual=new OssController(migrationService,new com.zjcxph.imgapi.service.impl.ManagedPrefixOssService(ossService),deliveryProperties);
-        assertThat(actual.deleteOssFile("synthetic-unrelated.txt").getCode()).isEqualTo(400);
+        assertThat(actual.deleteOssFile("synthetic-unrelated.txt").getCode()).isEqualTo(403);
+        assertThat(actual.deleteOssFile("medical-records/0012/file.jpg").getCode()).isEqualTo(403);
         org.mockito.Mockito.verifyNoInteractions(ossService);
     }
 

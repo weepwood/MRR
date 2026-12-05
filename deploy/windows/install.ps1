@@ -177,6 +177,7 @@ function Initialize-GeneratedSecrets {
     $generated = @()
     $placeholders = [ordered]@{
         'JWT_SECRET_KEY'                    = @('CHANGE_ME_WITH_A_LONG_RANDOM_VALUE', 48)
+        'mrr.oss.vault.key'                 = @('CHANGE_ME_OSS_VAULT_KEY', 32)
         'aes.secret.key'                    = @('CHANGE_ME_WITH_AT_LEAST_32_BYTES', 24)
         'mrr.integration.clients[0].secret' = @('CHANGE_ME_WITH_A_DIFFERENT_LONG_RANDOM_HMAC_SECRET', 48)
     }

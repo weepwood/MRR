@@ -6,8 +6,8 @@ import { ElImageViewer } from 'element-plus'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import { Z_INDEX } from '@/constants/z-index'
-import { isMotionEnabled } from '@/utils/motion-preference'
 import { suppressFocusSelect } from '../utils/viewer-close-focus-guard'
+import ArchiveEmptyIllustration from './ArchiveEmptyIllustration.vue'
 import PreviewActionBar from './PreviewActionBar.vue'
 import PreviewViewerToolbar from './PreviewViewerToolbar.vue'
 import 'element-plus/es/components/image-viewer/style/css'
@@ -26,7 +26,10 @@ const props = withDefaults(defineProps<{
   fitMode?: ArchiveFitMode
   previewScale?: number
   emptyDescription?: string
+  emptyKind?: 'loading' | 'filtered' | 'empty' | 'error' | 'idle'
+  showTypeCode?: boolean
 }>(), {
+  showTypeCode: false,
   savingType: false,
   showSelectionStatus: true,
   loading: false,
@@ -50,11 +53,13 @@ const isImageViewerOpen = ref(false)
 const imageViewerIndex = ref(0)
 const imageViewerRef = ref<{ setActiveItem: (index: number) => void } | null>(null)
 let touchStartX = 0
-let pageObserver: IntersectionObserver | null = null
+let scrollFrame: number | null = null
+let scrollGeneration = 0
+let programmaticTop: number | null = null
 /* 滚轮连续触发会一次跳多页：一次手势只允许切换一张（300ms 锁） */
 let wheelNavLockUntil = 0
-/* 滚动驱动的选中（IntersectionObserver）不回滚对齐，外部选中（点缩略图/键盘）才居中 */
-let scrollDrivenSelection = false
+/* Scroll-origin updates never seek back into the reading surface. */
+let scrollDrivenIndex: number | null = null
 
 const scrollPreviewStyle = computed(() => ({
   '--scroll-preview-scale': String(props.previewScale / 100),
@@ -111,12 +116,70 @@ function handleImageViewerSwitch(index: number) {
   handlePreviewSwitch(index)
 }
 
+function cancelScrollFrame() {
+  if (scrollFrame !== null) {
+    cancelAnimationFrame(scrollFrame)
+    scrollFrame = null
+  }
+}
+
 function syncCurrentPage(index: number) {
+  const container = previewScroller.value
   const target = pageRefs.value[index]
-  if (!target) {
+  if (!container || !target || !container.contains(target)) {
     return
   }
-  target.scrollIntoView({ behavior: isMotionEnabled() ? 'smooth' : 'auto', block: 'center' })
+  cancelScrollFrame()
+  const top = container.scrollTop + target.getBoundingClientRect().top
+    - container.getBoundingClientRect().top - container.clientTop
+    - (container.clientHeight - target.clientHeight) / 2
+  // Explicit navigation is a seek, not a sequence of intermediate selections.
+  // Only this scroll container moves; never scroll an ancestor page.
+  container.scrollTop = Math.max(0, top)
+  programmaticTop = container.scrollTop
+}
+
+function readVisibleIndex(container: HTMLElement) {
+  const center = container.getBoundingClientRect().top + container.clientTop + container.clientHeight / 2
+  // Articles are vertically ordered. Find the first bottom edge after the
+  // reading line in O(log n), including images taller than the viewport.
+  let low = 0
+  let high = props.previewList.length - 1
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2)
+    const page = pageRefs.value[middle]
+    if (!page) { return null }
+    if (page.getBoundingClientRect().bottom < center) { low = middle + 1 }
+    else { high = middle }
+  }
+  const page = pageRefs.value[low]
+  if (!page || !container.contains(page)) { return null }
+  const previous = pageRefs.value[low - 1]
+  // In the inter-page gap, use the nearest edge.
+  if (previous && center < page.getBoundingClientRect().top
+    && center - previous.getBoundingClientRect().bottom < page.getBoundingClientRect().top - center) {
+    return low - 1
+  }
+  return low
+}
+
+function scheduleVisiblePage() {
+  const container = previewScroller.value
+  if (displayMode.value !== 'scroll' || !container || props.loading || isImageViewerOpen.value || scrollFrame !== null) {
+    return
+  }
+  const generation = scrollGeneration
+  scrollFrame = requestAnimationFrame(() => {
+    scrollFrame = null
+    if (generation !== scrollGeneration || container !== previewScroller.value || displayMode.value !== 'scroll') { return }
+    if (programmaticTop !== null && Math.abs(container.scrollTop - programmaticTop) < 1) { return }
+    programmaticTop = null
+    const index = readVisibleIndex(container)
+    if (index !== null && index !== props.index) {
+      scrollDrivenIndex = index
+      emit('select', index)
+    }
+  })
 }
 
 function imageUnavailable(imageUrl: string | undefined) {
@@ -143,30 +206,15 @@ function onImgLoad(event: Event) {
   }
 }
 
-function observePages() {
-  pageObserver?.disconnect()
-  pageObserver = null
+function resetScrollTracking() {
+  const generation = ++scrollGeneration
+  cancelScrollFrame()
+  scrollDrivenIndex = null
+  programmaticTop = null
   nextTick(() => {
-    if (displayMode.value !== 'scroll' || !previewScroller.value || typeof IntersectionObserver === 'undefined') {
-      return
+    if (generation === scrollGeneration && displayMode.value === 'scroll') {
+      syncCurrentPage(props.index)
     }
-    pageObserver = new IntersectionObserver((entries) => {
-      const visiblePage = entries
-        .filter(entry => entry.isIntersecting)
-        .sort((first, second) => second.intersectionRatio - first.intersectionRatio)[0]
-      const index = Number((visiblePage?.target as HTMLElement | undefined)?.dataset.index)
-      if (Number.isInteger(index) && index !== props.index) {
-        // 用户手动滚动导致的选中变化：标记后跳过 watch 里的 scrollIntoView，避免打断滚动
-        scrollDrivenSelection = true
-        emit('select', index)
-      }
-    }, { root: previewScroller.value, threshold: 0.6 })
-    pageRefs.value.forEach((page) => {
-      if (page) {
-        pageObserver?.observe(page)
-      }
-    })
-    syncCurrentPage(props.index)
   })
 }
 
@@ -175,28 +223,31 @@ watch(() => props.index, (index) => {
     imageViewerIndex.value = index
     nextTick(() => imageViewerRef.value?.setActiveItem(index))
   }
-  if (displayMode.value === 'scroll') {
-    if (scrollDrivenSelection) {
-      // 滚动中观察器报上来的选中：页面已在正确位置，不做居中对齐
-      scrollDrivenSelection = false
-      return
-    }
+  const fromScroll = scrollDrivenIndex === index
+  scrollDrivenIndex = null
+  if (displayMode.value === 'scroll' && !fromScroll) {
     nextTick(() => syncCurrentPage(index))
   }
 })
 
-watch(displayMode, observePages)
+watch([displayMode, () => props.previewList, previewScroller], resetScrollTracking, { flush: 'post' })
+watch(() => props.previewList, (urls) => {
+  // Failed URLs from previous searches must not accumulate indefinitely.
+  const current = new Set(urls)
+  failedImageUrls.value = new Set([...failedImageUrls.value].filter(url => current.has(url)))
+  pageRefs.value.length = urls.length
+})
 
-onMounted(observePages)
+onMounted(resetScrollTracking)
 
 onUnmounted(() => {
-  pageObserver?.disconnect()
-  pageObserver = null
+  scrollGeneration++
+  cancelScrollFrame()
 })
 </script>
 
 <template>
-  <div v-loading="props.loading" class="preview-panel" @touchstart.passive="handleTouchStart" @touchend="handleTouchEnd">
+  <div v-loading="props.loading" class="preview-panel" tabindex="-1" role="region" aria-label="影像阅读区域" @touchstart.passive="handleTouchStart" @touchend="handleTouchEnd">
     <template v-if="props.image">
       <PreviewActionBar
         :image="props.image"
@@ -205,6 +256,7 @@ onUnmounted(() => {
         :is-selected="props.isSelected"
         :show-selection-status="props.showSelectionStatus"
         :saving-type="props.savingType"
+        :show-type-code="props.showTypeCode"
         @save-type="(image, type) => emit('saveType', image, type)"
         @navigate="emit('navigate', $event)"
         @toggle="emit('toggle')"
@@ -254,7 +306,7 @@ onUnmounted(() => {
         </template>
       </ElImageViewer>
 
-      <div v-if="displayMode === 'scroll'" ref="previewScroller" class="preview-stage" :style="scrollPreviewStyle">
+      <div v-if="displayMode === 'scroll'" ref="previewScroller" class="preview-stage" :style="scrollPreviewStyle" @scroll.passive="scheduleVisiblePage">
         <article
           v-for="(imageUrl, pageIndex) in props.previewList"
           :key="imageUrl || pageIndex"
@@ -284,7 +336,18 @@ onUnmounted(() => {
         </article>
       </div>
     </template>
-    <AppEmpty v-else icon="i-lucide:image-off" :description="props.emptyDescription" />
+    <div v-else class="archive-preview-empty" :aria-busy="props.loading">
+      <AppEmpty v-if="!props.loading" :icon="props.emptyKind === 'error' ? 'i-lucide:circle-alert' : 'i-lucide:image-off'" :description="props.emptyDescription">
+        <template v-if="props.emptyKind === 'empty' || props.emptyKind === 'filtered'" #illustration>
+          <ArchiveEmptyIllustration />
+        </template>
+        <template v-if="props.emptyKind === 'empty' || props.emptyKind === 'filtered'" #detail>
+          <p class="archive-preview-empty__hint">
+            {{ props.emptyKind === 'filtered' ? '切换影像类型以查看其他影像。' : '请核对查询条件，确认病案是否已扫描上架。' }}
+          </p>
+        </template>
+      </AppEmpty>
+    </div>
   </div>
 </template>
 
@@ -296,16 +359,64 @@ onUnmounted(() => {
   overflow: hidden;
 }
 
+/* The current thumbnail indicates the reading position. The programmatically
+ * focusable region is not a control and must not draw a workspace-sized ring
+ * after a direct pointer click or keyboard navigation. Forced colors retain
+ * the global system focus indicator; descendant controls are unaffected. */
+.preview-panel:focus {
+  outline: none;
+}
+
+.archive-preview-empty {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: var(--mrr-space-4);
+  overflow: auto;
+  background: var(--surface-alt);
+}
+
+.archive-preview-empty :deep(.app-empty) {
+  width: 100%;
+  max-width: 400px;
+  padding: var(--mrr-space-3);
+  margin: 0;
+  animation: none;
+}
+
+.archive-preview-empty :deep(.app-empty-text) {
+  margin: var(--mrr-space-3) 0 var(--mrr-space-1);
+  font-size: var(--mrr-font-size-lg);
+  font-weight: 600;
+  color: var(--mrr-foreground);
+}
+
+.archive-preview-empty__hint {
+  margin: 0;
+  font-size: var(--mrr-font-size-sm);
+  line-height: 1.6;
+  color: var(--mrr-muted-foreground);
+  text-align: center;
+}
+
+@media (max-width: 760px) {
+  .archive-preview-empty :deep(.archive-empty-art) {
+    width: 176px;
+  }
+}
+
 .preview-stage {
   box-sizing: border-box;
   width: 100%;
   height: 100%;
   min-height: 0;
-  padding: 24px;
+  padding: var(--mrr-space-3);
   overflow: auto;
   background: var(--surface-alt);
-  border: 1px solid var(--divider);
-  border-radius: var(--mrr-radius-card);
 }
 
 .single-stage {
@@ -316,20 +427,9 @@ onUnmounted(() => {
   overflow: hidden;
 }
 
-/*
- * 慢速网络下的图片加载占位：img 未加载完成时背景显示低频微光，
- * 内容加载完直接覆盖背景，无需响应式状态参与。
- */
+/* Keep the loading surface still during rapid page navigation. */
 .preview-image:not(.is-loaded) {
   background-color: var(--surface-alt);
-  background-image: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 45%) 50%, transparent 70%);
-  background-size: 220% 100%;
-  animation: var(--mrr-motion-decor, preview-shimmer var(--mrr-motion-loop-soft, 1.5s) linear infinite);
-}
-
-@keyframes preview-shimmer {
-  from { background-position: 180% 0; }
-  to { background-position: -80% 0; }
 }
 
 /* 加载提示与 img 相邻，img 完成加载（is-loaded）后相邻选择器自动失效隐藏 */
@@ -355,7 +455,7 @@ onUnmounted(() => {
   height: auto;
   margin: 0 auto;
   background: var(--el-bg-color);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 10%);
+  box-shadow: var(--mrr-shadow-xs);
 }
 
 .single-stage .fit-image {
@@ -401,7 +501,7 @@ onUnmounted(() => {
   margin: 0 auto;
   color: var(--text-secondary);
   text-align: center;
-  background: radial-gradient(circle at top, hsl(var(--primary) / 8%), transparent 48%), var(--surface);
+  background: var(--surface);
   border: 1px dashed var(--divider);
   border-radius: var(--mrr-radius-card);
 }
@@ -446,7 +546,7 @@ onUnmounted(() => {
 
 @media (max-width: 720px) {
   .preview-stage {
-    padding: 16px;
+    padding: var(--mrr-space-2);
   }
 
   .preview-image-placeholder {

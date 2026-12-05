@@ -1,4 +1,5 @@
 from pathlib import Path
+from itertools import product
 import re
 import unittest
 
@@ -24,6 +25,22 @@ class CiBuildReuseTest(unittest.TestCase):
                      "scripts/embed_frontend_in_jar.py", "scripts/release_baseline.py"):
             self.assertTrue(needs_release_build([path]), path)
 
+    def test_mock_regression_owner_and_draft_admission_are_explicit(self):
+        quality = (ROOT / ".github/workflows/quality-gate.yml").read_text(encoding="utf-8")
+        pages = (ROOT / ".github/workflows/deploy-pages-demo.yml").read_text(encoding="utf-8")
+        self.assertIn("ready_for_review", quality)
+        self.assertIn("converted_to_draft", quality)
+        self.assertIn("  e2e:", quality)
+        self.assertIn("  docs:", quality)
+        self.assertIn("candidate_deferred", quality)
+        self.assertNotIn("ci_targeted_e2e.py run", pages)
+        self.assertIn("smoke-pages-demo.mjs", pages)
+
+    def test_manual_integration_uses_distinct_check_name(self):
+        workflow = (ROOT / ".github/workflows/quality-gate.yml").read_text(encoding="utf-8")
+        summary = workflow.split("  pr-gate:", 1)[1]
+        self.assertIn("name: ${{ github.event_name == 'workflow_dispatch' && 'manual-integration-gate' || 'pr-gate' }}", summary)
+
     def test_pr_summary_always_runs_and_checks_selected_jobs(self):
         workflow = (ROOT / ".github/workflows/quality-gate.yml").read_text(encoding="utf-8")
         trigger = workflow.split("permissions:", 1)[0]
@@ -34,10 +51,20 @@ class CiBuildReuseTest(unittest.TestCase):
         release = (ROOT / ".github/workflows/windows-release-package.yml").read_text(encoding="utf-8")
         self.assertNotIn("pull_request:", release.split('permissions:', 1)[0])
 
-    def test_pull_requests_defer_browser_e2e_to_main_and_release_checks(self):
+    def test_candidate_checks_backend_configuration_before_artifact_steps(self):
+        package = (ROOT / ".github/workflows/windows-release-package.yml").read_text(encoding="utf-8")
+        identity = package.split("- name: Verify backend build identity", 1)[1].split("- name:", 1)[0]
+        self.assertNotRegex(identity, r"(?m)^\s+if:")
+        self.assertIn("verify_local_config_excluded", identity)
+        self.assertIn('"${BACKEND_JAR}"', identity)
+        self.assertLess(package.index("verify_local_config_excluded"), package.index("- name: Share candidate files"))
+        self.assertLess(package.index("verify_local_config_excluded"), package.index("- name: Share only the candidate JAR"))
+
+    def test_pr_mock_regression_and_full_candidate_are_distinct(self):
         quality = (ROOT / ".github/workflows/quality-gate.yml").read_text(encoding="utf-8")
         self.assertNotIn("pnpm test:e2e", quality)
-        self.assertIn("live_checks: ${{ github.event_name != 'pull_request' }}", quality)
+        self.assertIn("live_checks: ${{ github.event_name != 'pull_request' || needs.scope.outputs.candidate_deferred == 'true' }}", quality)
+        self.assertIn("python3 ../scripts/ci_targeted_e2e.py run", quality)
 
         package = (ROOT / ".github/workflows/windows-release-package.yml").read_text(encoding="utf-8")
         mock_e2e = package.split("- name: Full mock-backed browser tests", 1)[1].split("- name:", 1)[0]
@@ -49,7 +76,7 @@ class CiBuildReuseTest(unittest.TestCase):
     def test_pages_demo_pr_job_is_skipped_for_style_only_changes(self):
         workflow = (ROOT / ".github/workflows/deploy-pages-demo.yml").read_text(encoding="utf-8")
         self.assertIn("pages_demo_smoke: ${{ steps.select.outputs.pages_demo_smoke }}", workflow)
-        self.assertIn("if: always() && (github.event_name != 'pull_request' || needs.scope.outputs.pages_demo_smoke != 'false')",
+        self.assertIn("if: always() && (github.event_name != 'pull_request' || (needs.scope.result == 'success' && needs.scope.outputs.pages_demo_smoke != 'false'))",
                       workflow)
         self.assertIn("python3 -m scripts.ci_gate scope --mode pr", workflow)
         scope = workflow.split("  build:", 1)[0]
@@ -78,6 +105,40 @@ class CiBuildReuseTest(unittest.TestCase):
         self.assertEqual(2, len(re.findall(r"frontend_checks:\n\s+type: boolean\n\s+default: true\n", triggers)))
         frontend = package.split("- name: Test, build and embed frontend", 1)[1].split("- name:", 1)[0]
         self.assertIn("if: inputs.full || inputs.live_checks || inputs.frontend_checks", frontend)
+
+    def test_pnpm_cache_is_enabled_only_when_frontend_dependencies_are_installed(self):
+        package = (ROOT / ".github/workflows/windows-release-package.yml").read_text(encoding="utf-8")
+        setup = package.split("- uses: actions/setup-node@v7", 1)[1].split("\n      - ", 1)[0]
+        frontend = package.split("- name: Test, build and embed frontend", 1)[1].split("- name:", 1)[0]
+        cache = re.search(r"^\s+cache:\s*(.*?)\s*$", setup, re.MULTILINE).group(1)
+        frontend_if = re.search(r"^\s+if:\s*(.*?)\s*$", frontend, re.MULTILINE).group(1)
+
+        def resolve_condition(expression, inputs):
+            terms = [term.strip() for term in expression.split("||")]
+            self.assertTrue(all(re.fullmatch(r"inputs\.(?:full|live_checks|frontend_checks)", term)
+                                for term in terms), expression)
+            return any(inputs[term.removeprefix("inputs.")] for term in terms)
+
+        def resolve_cache(expression, inputs):
+            if expression == "pnpm":
+                return expression
+            conditional = re.fullmatch(
+                r"\$\{\{\s*\(\s*(.*?)\s*\)\s*&&\s*'pnpm'\s*\|\|\s*''\s*\}\}", expression
+            )
+            self.assertIsNotNone(conditional, expression)
+            return "pnpm" if resolve_condition(conditional.group(1), inputs) else ""
+
+        self.assertIn("node-version-file: frontend-fantastic-admin/.node-version", setup)
+        self.assertIn("cache-dependency-path: frontend-fantastic-admin/pnpm-lock.yaml", setup)
+        # setup-node v7 can otherwise auto-enable npm caching from a root package.json.
+        self.assertRegex(setup, r"(?m)^\s+package-manager-cache:\s*false\s*$")
+        self.assertIn("pnpm install --frozen-lockfile", frontend)
+        for full, live_checks, frontend_checks in product((False, True), repeat=3):
+            inputs = dict(full=full, live_checks=live_checks, frontend_checks=frontend_checks)
+            with self.subTest(**inputs):
+                frontend_required = full or live_checks or frontend_checks
+                self.assertEqual(frontend_required, resolve_condition(frontend_if, inputs))
+                self.assertEqual("pnpm" if frontend_required else "", resolve_cache(cache, inputs))
 
     def test_main_integration_skips_jacoco_but_full_candidate_keeps_coverage(self):
         package = (ROOT / ".github/workflows/windows-release-package.yml").read_text(encoding="utf-8")
@@ -117,6 +178,45 @@ class CiBuildReuseTest(unittest.TestCase):
             self.assertNotIn("pull_request:", trigger)
             self.assertNotIn("push:", trigger)
             self.assertIn("workflow_dispatch:", trigger)
+
+    def test_runtime_cache_does_not_replace_digest_validation(self):
+        self.assertTrue(needs_release_build(["quality/windows-runtime-sha256.txt"]))
+        manifest = (ROOT / "quality/windows-runtime-sha256.txt").read_text(encoding="utf-8")
+        self.assertEqual({"nginx.zip", "WinSW-x64.exe", "LICENSE.txt"},
+                         {line.split()[1] for line in manifest.splitlines()})
+        self.assertTrue(all(re.fullmatch(r"[0-9a-f]{64}  [A-Za-z0-9.-]+", line)
+                            for line in manifest.splitlines()))
+        package = (ROOT / ".github/workflows/windows-release-package.yml").read_text(encoding="utf-8")
+        cache = package.split("- name: Cache pinned Windows runtime downloads", 1)[1].split("- name:", 1)[0]
+        self.assertIn("hashFiles('quality/windows-runtime-sha256.txt')", cache)
+        self.assertNotIn("restore-keys", cache)
+        verify = package.split("- name: Verify pinned runtime on every cache hit or download and extract", 1)[1].split("- name:", 1)[0]
+        self.assertIn("if: inputs.full", verify)
+        self.assertNotIn("cache-hit", verify)
+        self.assertLess(verify.index("sha256sum --strict -c ../../quality/windows-runtime-sha256.txt"),
+                        verify.index("unzip -q"))
+
+    def test_shard_probe_is_opt_in_and_does_not_replace_required_mock_gate(self):
+        workflow = (ROOT / ".github/workflows/frontend-mock.yml").read_text(encoding="utf-8")
+        trigger = workflow.split("permissions:", 1)[0]
+        self.assertIn("workflow_dispatch:", trigger)
+        self.assertNotIn("pull_request:", trigger)
+        self.assertNotIn("push:", trigger)
+        self.assertRegex(trigger, r"shard_probe:\n(?:.*\n)*?\s+default: false")
+        probe = workflow.split("  chromium-shard-probe:", 1)[1]
+        self.assertIn("if: inputs.shard_probe == true", probe)
+        self.assertIn("shard: [1, 2]", probe)
+        self.assertIn("fail-fast: false", probe)
+        self.assertIn('--project=chromium --workers=2 --shard="${SHARD}/2"', probe)
+        self.assertIn("test-results/e2e-junit.xml", probe)
+        self.assertNotIn("continue-on-error", probe)
+
+    def test_mock_reports_preserve_identity_and_retry_evidence(self):
+        config = (ROOT / "frontend-fantastic-admin/playwright.config.ts").read_text(encoding="utf-8")
+        self.assertIn("['json', { outputFile: 'test-results/e2e-results.json' }]", config)
+        for name in ("quality-gate.yml", "windows-release-package.yml", "frontend-mock.yml"):
+            workflow = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+            self.assertIn("frontend-fantastic-admin/test-results/e2e-results.json", workflow)
 
     def test_monitoring_does_not_duplicate_application_compilation(self):
         workflow = (ROOT / ".github/workflows/monitoring-validation.yml").read_text(encoding="utf-8")

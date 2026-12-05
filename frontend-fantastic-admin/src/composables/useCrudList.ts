@@ -1,6 +1,7 @@
 import type { Ref } from 'vue'
 import type { ApiResult, PaginatedResult } from '@/api/types'
-import { getCurrentScope, onMounted, onScopeDispose, reactive, ref } from 'vue'
+import { getCurrentScope, onMounted, onScopeDispose, reactive, ref, watch } from 'vue'
+import { pageRowOffset } from '@/utils/table-sequence'
 
 /**
  * CRUD 列表通用 composable。
@@ -30,6 +31,7 @@ interface CrudListOptions<T, Q extends Record<string, any>> {
   defaultQuery: Q
   immediate?: boolean
   defaultPageSize?: number
+  session?: { key: () => string, allowed: () => boolean, onReset?: () => void, resetQuery?: Q }
 }
 
 interface CrudFetchContext {
@@ -46,6 +48,7 @@ type CrudFetchResult<T> = ApiResult<PaginatedResult<T>> | PaginatedResult<T> | u
 export function useCrudList<T, Q extends Record<string, any>>(opts: CrudListOptions<T, Q>) {
   const list = ref<T[]>([]) as Ref<T[]>
   const total = ref(0)
+  const loadedRowOffset = ref(0)
   const pageNum = ref(1)
   const pageSize = ref(opts.defaultPageSize ?? 20)
   const loading = ref(false)
@@ -66,11 +69,29 @@ export function useCrudList<T, Q extends Record<string, any>>(opts: CrudListOpti
     })
   }
 
+  function clearResults() {
+    generation++
+    list.value = []
+    total.value = 0
+    loadedRowOffset.value = 0
+    loading.value = false
+    pageNum.value = 1
+    pageSize.value = opts.defaultPageSize ?? 20
+    Object.keys(query).forEach(key => delete (query as any)[key])
+    Object.assign(query, opts.session?.resetQuery ?? opts.defaultQuery)
+    resultVersion.value++
+    opts.session?.onReset?.()
+  }
+
+  if (opts.session) {
+    watch([opts.session.key, opts.session.allowed], clearResults, { flush: 'sync' })
+  }
+
   async function loadData(options?: { silent?: boolean }) {
-    if (disposed) { return }
+    if (disposed || (opts.session && !opts.session.allowed())) { return }
     const silent = options?.silent === true
     const token = ++generation
-    const isCurrent = () => !disposed && token === generation
+    const isCurrent = () => !disposed && token === generation && (!opts.session || opts.session.allowed())
     if (!silent) { loading.value = true }
     try {
       const params = {
@@ -84,6 +105,7 @@ export function useCrudList<T, Q extends Record<string, any>>(opts: CrudListOpti
       if (res === undefined) { return }
       const pageData = ('data' in res ? res.data : res) as PaginatedResult<T> | undefined
       list.value = pageData?.list ?? []
+      loadedRowOffset.value = pageRowOffset(pageData?.page ?? params.page, pageData?.size ?? params.size)
       total.value = pageData?.total ?? 0
       if (!silent) { resultVersion.value += 1 }
     }
@@ -126,8 +148,10 @@ export function useCrudList<T, Q extends Record<string, any>>(opts: CrudListOpti
   }
 
   return {
+    clearResults,
     list,
     total,
+    loadedRowOffset,
     pageNum,
     pageSize,
     loading,

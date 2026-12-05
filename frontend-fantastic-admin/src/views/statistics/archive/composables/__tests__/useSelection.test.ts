@@ -13,4 +13,17 @@ describe('useSelection', () => {
 
     expect(selection.selectedIds.value).toEqual(new Set(['3']))
   })
+  it('replaces a range only inside the current category and supports additive ranges', () => {
+    const images = ref(Array.from({ length: 8 }, (_, index) => ({ id: index + 1 })))
+    const selection = useSelection(computed(() => images.value))
+    const scope = images.value.slice(0, 6)
+    selection.toggleSelect(images.value[7])
+    selection.toggleSelect(images.value[0])
+    selection.selectItems(scope.slice(2, 5), scope)
+    expect(selection.selectedIds.value).toEqual(new Set(['8', '3', '4', '5']))
+    selection.selectItems(scope.slice(3, 6), scope, true)
+    expect(selection.selectedIds.value).toEqual(new Set(['8', '3', '4', '5', '6']))
+    selection.selectItems(scope.slice(2, 3), scope)
+    expect(selection.selectedIds.value).toEqual(new Set(['8', '3']))
+  })
 })

@@ -1,0 +1,445 @@
+/* Element Plus owns focus, positioning and lifecycle. Shared business chrome
+ * is defined once for both native dialogs and the existing MrrDialog wrapper. */
+body .el-dialog {
+  overflow: hidden;
+  color: var(--mrr-card-foreground);
+  background: var(--mrr-card);
+  border: 1px solid var(--mrr-border);
+  border-radius: var(--mrr-radius-dialog);
+  box-shadow: var(--mrr-shadow-dialog);
+}
+
+body .el-overlay.mrr-dialog-mask {
+  background-color: rgb(0 0 0 / 50%);
+}
+
+body .el-overlay.mrr-dialog-mask.mrr-vscode-overlay {
+  background-color: rgb(15 23 42 / 40%);
+}
+
+body .el-overlay.mrr-dialog-mask.mrr-vscode-search-overlay {
+  background-color: rgb(15 23 42 / 28%);
+}
+
+body .el-dialog.mrr-dialog-shell,
+body .el-drawer.mrr-drawer-shell {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  font-size: 14px;
+  color: hsl(var(--foreground));
+  background: hsl(var(--background));
+}
+
+body .el-dialog.mrr-dialog-shell {
+  width: min(512px, 100%);
+  max-height: 90vh;
+  margin: 5vh auto 0;
+  border: 1px solid var(--mrr-border);
+  border-radius: var(--radius);
+}
+
+body .el-dialog.mrr-dialog-shell.is-align-center {
+  margin: auto;
+}
+
+body .el-dialog.mrr-dialog-shell.mrr-vscode-search {
+  width: min(640px, 100%);
+  background: var(--mrr-popover);
+  border-radius: var(--mrr-radius-dialog);
+}
+
+body .el-drawer.mrr-drawer-shell {
+  max-width: 384px;
+  border-radius: 0;
+  box-shadow: -1px 0 0 0 hsl(var(--border));
+}
+
+body .el-drawer.mrr-drawer-shell.mrr-settings-drawer {
+  max-width: 520px;
+  background: var(--mrr-popover);
+  border: 1px solid var(--mrr-border);
+  box-shadow: var(--mrr-shadow-lg);
+}
+
+body .mrr-dialog-shell > .mrr-dialog-header,
+body .mrr-drawer-shell > .mrr-drawer-header {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: 6px;
+  align-items: stretch;
+  padding: 16px;
+  margin: 0;
+  color: inherit;
+  border: 0;
+}
+
+body .mrr-drawer-shell > .mrr-drawer-header {
+  gap: 8px;
+}
+
+.mrr-drawer-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+
+.mrr-overlay-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: inherit;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+
+.mrr-drawer-heading .mrr-overlay-title {
+  line-height: 28px;
+  letter-spacing: normal;
+}
+
+.mrr-overlay-description {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: hsl(var(--muted-foreground));
+  overflow-wrap: anywhere;
+}
+
+body .mrr-dialog-shell > .mrr-dialog-header-hidden {
+  padding: 0;
+}
+
+body .mrr-vscode-search > .mrr-dialog-header {
+  padding: 0;
+}
+
+body .mrr-dialog-shell > .mrr-dialog-body,
+body .mrr-drawer-shell > .mrr-drawer-body {
+  position: relative;
+  flex: 1;
+  padding: 16px;
+  overflow-y: auto;
+  color: inherit;
+}
+
+body .mrr-dialog-shell > .mrr-dialog-body {
+  min-height: 160px;
+}
+
+body .mrr-dialog-shell.mrr-vscode-search > .mrr-dialog-body {
+  min-height: 0;
+  padding: 0;
+}
+
+body .mrr-dialog-shell > .mrr-overlay-footer,
+body .mrr-drawer-shell > .mrr-overlay-footer {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  justify-content: flex-end;
+  padding: 12px;
+  background: transparent;
+  border: 0;
+}
+
+body .mrr-vscode-search > .mrr-overlay-footer {
+  padding: 0;
+}
+
+body .mrr-dialog-shell > .mrr-overlay-border-bottom,
+body .mrr-drawer-shell > .mrr-overlay-border-bottom {
+  border-bottom: 1px solid var(--mrr-border);
+}
+
+body .mrr-dialog-shell > .mrr-overlay-border-top,
+body .mrr-drawer-shell > .mrr-overlay-border-top {
+  border-top: 1px solid var(--mrr-border);
+}
+
+body .mrr-dialog-shell .el-dialog__headerbtn,
+body .mrr-drawer-shell .el-drawer__close-btn {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  margin: 0;
+  font-size: 16px;
+  color: hsl(var(--muted-foreground));
+  border-radius: calc(var(--radius) - 4px);
+  opacity: 0.7;
+}
+
+@media (max-width: 767px) {
+  body .el-dialog.mrr-dialog-shell {
+    min-height: 100vh;
+    max-height: 100vh;
+    margin: 0 auto;
+  }
+}
+
+@media (max-width: 639px) {
+  body .el-dialog.mrr-dialog-shell {
+    border-radius: 0;
+  }
+
+  body .mrr-dialog-shell > .mrr-overlay-footer,
+  body .mrr-drawer-shell > .mrr-overlay-footer {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+}
+
+/* Standard business surface, whether the consumer uses ElDialog directly
+ * or MrrDialog. Preserve explicit widths and special-purpose custom shells. */
+body .el-dialog:not(.mrr-dialog-shell),
+body .el-dialog.mrr-dialog-shell.mrr-dialog-shell--business {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  max-width: calc(100vw - 24px);
+  min-height: 0;
+  max-height: calc(100vh - 24px);
+  padding: 0;
+  color: var(--mrr-card-foreground);
+  background: var(--mrr-card);
+  border-radius: var(--mrr-radius-dialog);
+}
+
+body .el-dialog.mrr-dialog-shell.mrr-dialog-shell--business {
+  width: min(var(--el-dialog-width, 540px), calc(100vw - 24px));
+}
+
+body .el-dialog.is-align-center:not(.mrr-dialog-shell),
+body .el-dialog.mrr-dialog-shell.mrr-dialog-shell--business.is-align-center {
+  margin: auto;
+}
+
+body .el-dialog:not(.mrr-dialog-shell) > .el-dialog__header,
+body .mrr-dialog-shell--business > .mrr-dialog-header:not(.mrr-dialog-header-hidden) {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 56px;
+  padding: var(--mrr-space-4) var(--mrr-space-5);
+  padding-inline-end: 52px;
+  margin: 0;
+  border-bottom: 1px solid var(--mrr-border);
+}
+
+body .el-dialog:not(.mrr-dialog-shell) .el-dialog__title,
+body .mrr-dialog-shell--business .mrr-overlay-title {
+  padding-right: var(--mrr-space-6);
+  font-size: var(--mrr-font-size-lg);
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--mrr-card-foreground);
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+
+body .el-dialog:not(.mrr-dialog-shell) > .el-dialog__body,
+body .mrr-dialog-shell--business > .mrr-dialog-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--mrr-space-5);
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: inherit;
+}
+
+body .el-dialog:not(.mrr-dialog-shell) > .el-dialog__footer,
+body .mrr-dialog-shell--business > .mrr-overlay-footer {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  justify-content: flex-end;
+  padding: var(--mrr-space-3) var(--mrr-space-5);
+  background: var(--mrr-card);
+  border-top: 1px solid var(--mrr-border);
+}
+
+body .el-dialog:not(.mrr-dialog-shell) > .el-dialog__footer > .el-button + .el-button,
+body .mrr-dialog-shell--business > .mrr-overlay-footer > .el-button + .el-button {
+  margin-inline-start: 0;
+}
+
+body .el-dialog:not(.mrr-dialog-shell) .el-dialog__headerbtn,
+body .mrr-dialog-shell--business .el-dialog__headerbtn {
+  position: absolute;
+  top: 50%;
+  right: var(--mrr-space-4);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  margin: 0;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--mrr-muted-foreground);
+  border-radius: var(--mrr-radius-sm);
+  opacity: 1;
+  transform: translateY(-50%);
+}
+
+body .el-dialog:not(.mrr-dialog-shell) .el-dialog__headerbtn .el-dialog__close,
+body .mrr-dialog-shell--business .el-dialog__headerbtn .el-dialog__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+  line-height: 1;
+  color: inherit;
+}
+
+body .el-dialog:not(.mrr-dialog-shell) .el-dialog__headerbtn:hover,
+body .mrr-dialog-shell--business .el-dialog__headerbtn:hover {
+  background: var(--mrr-muted);
+}
+
+body .el-dialog:not(.mrr-dialog-shell) .el-dialog__headerbtn:focus-visible,
+body .mrr-dialog-shell--business .el-dialog__headerbtn:focus-visible {
+  outline: 2px solid var(--mrr-ring);
+  outline-offset: -2px;
+}
+
+/* Diagnostic reports own their internal scroll area, not a second scrollbar. */
+body .el-dialog.query-diagnostics > .el-dialog__body {
+  display: flex;
+  overflow: hidden;
+}
+
+@media (max-width: 639px) {
+  body .el-dialog:not(.mrr-dialog-shell) > .el-dialog__header,
+  body .el-dialog:not(.mrr-dialog-shell) > .el-dialog__body,
+  body .el-dialog:not(.mrr-dialog-shell) > .el-dialog__footer,
+  body .mrr-dialog-shell--business > .mrr-dialog-header:not(.mrr-dialog-header-hidden),
+  body .mrr-dialog-shell--business > .mrr-dialog-body,
+  body .mrr-dialog-shell--business > .mrr-overlay-footer {
+    padding-inline: var(--mrr-space-4);
+  }
+
+  body .mrr-dialog-shell--business > .mrr-overlay-footer {
+    flex-flow: row wrap;
+    align-items: center;
+  }
+}
+
+body .mrr-dialog-shell--business > .mrr-dialog-header:not(.mrr-overlay-border-bottom),
+body .mrr-dialog-shell--business > .mrr-overlay-footer:not(.mrr-overlay-border-top) {
+  border: 0;
+}
+
+/* Read-only detail hierarchy: labels above values, no dense matrix of borders.
+ * Only the explicit detail role uses this; edit forms and specialist viewers are untouched. */
+body .el-descriptions.mrr-detail-descriptions .el-descriptions__table {
+  width: 100%;
+  table-layout: fixed;
+}
+
+body .el-descriptions.mrr-detail-descriptions .el-descriptions__label.el-descriptions__cell {
+  padding: var(--mrr-space-3) var(--mrr-space-3) var(--mrr-space-1);
+  font-size: var(--mrr-font-size-xs);
+  font-weight: var(--mrr-font-weight-label);
+  color: var(--mrr-muted-foreground);
+  background: transparent;
+  border: 0;
+}
+
+body .el-descriptions.mrr-detail-descriptions .el-descriptions__content.el-descriptions__cell {
+  padding: 0 var(--mrr-space-3) var(--mrr-space-3);
+  font-size: var(--mrr-font-size-sm);
+  line-height: 1.6;
+  vertical-align: top;
+  color: var(--mrr-card-foreground);
+  overflow-wrap: anywhere;
+  border: 0;
+  border-bottom: 1px solid var(--mrr-border);
+}
+
+body .el-descriptions.mrr-detail-descriptions .el-descriptions__content pre {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* Dense read-only monitoring fields, not editor controls or full detail dialogs. */
+body .el-descriptions.mrr-detail-descriptions--compact .el-descriptions__label.el-descriptions__cell {
+  padding: var(--mrr-space-2) var(--mrr-space-2) var(--mrr-space-1);
+}
+
+body .el-descriptions.mrr-detail-descriptions--compact .el-descriptions__content.el-descriptions__cell {
+  padding: 0 var(--mrr-space-2) var(--mrr-space-2);
+}
+
+/* Drawer positioning remains native; do not animate width/layout on rapid state changes. */
+body .el-drawer.mrr-drawer-shell:not(.is-dragging) {
+  transition: transform var(--mrr-motion-overlay) var(--mrr-ease-out);
+}
+
+body .mrr-dialog-mask.el-drawer-fade-enter-active,
+body .mrr-dialog-mask.el-drawer-fade-leave-active {
+  transition: background-color var(--mrr-motion-overlay) var(--mrr-ease-out);
+}
+
+/* Custom dialog headers retain their appearance; only the close hit area grows on touch. */
+@media (pointer: coarse) {
+  body .mrr-dialog-shell .el-dialog__headerbtn,
+  body .mrr-drawer-shell .el-drawer__close-btn,
+  body .el-dialog:not(.mrr-dialog-shell) .el-dialog__headerbtn,
+  body .mrr-dialog-shell--business .el-dialog__headerbtn {
+    top: var(--mrr-space-2);
+    right: var(--mrr-space-2);
+    width: 44px;
+    height: 44px;
+  }
+
+  body .mrr-dialog-shell .mrr-overlay-title,
+  body .mrr-drawer-shell .mrr-overlay-title,
+  body .el-dialog:not(.mrr-dialog-shell) .el-dialog__title {
+    padding-right: var(--mrr-space-8);
+  }
+}
+
+/* Custom header slots share the same close-button exclusion zone as titles. */
+@media (max-width: 639px) {
+  body .el-dialog:not(.mrr-dialog-shell) > .el-dialog__header,
+  body .mrr-dialog-shell--business > .mrr-dialog-header:not(.mrr-dialog-header-hidden) {
+    padding-inline-end: 52px;
+  }
+}
+
+@media (pointer: coarse) {
+  body .el-dialog:not(.mrr-dialog-shell) .el-dialog__headerbtn,
+  body .mrr-dialog-shell--business .el-dialog__headerbtn {
+    top: 50%;
+    right: 6px;
+    width: 44px;
+    height: 44px;
+  }
+}
+
+body .mrr-dialog-shell--business > .mrr-dialog-header-hidden .el-dialog__headerbtn {
+  top: 8px;
+  transform: none;
+}

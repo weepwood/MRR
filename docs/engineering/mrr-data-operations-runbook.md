@@ -79,6 +79,23 @@ powershell.exe -NoProfile -File deploy/windows/initialize-audit-key.ps1 -Secrets
 
 恢复演练：中断数据库→产生脱敏日志→轮转→重启后端→恢复数据库，确认事件只入库一次、错误聚合不重复、断点推进。再删除合成环境未确认来源，确认缺口持久化。旧格式文件必须显式登记，新的私有格式轮转文件可自动恢复。
 
+### 默认访问审计积压与故障处置（2026-11-27）
+
+普通 HTTP 访问审计与上述运行日志文件补录是不同链路。默认 `LogInterceptor.afterCompletion` 调用 `AsyncLogServiceImpl`，不保证医疗字节返回前持久化；不能以运行日志补录恢复普通访问审计。实验性 spool、medical admission 和外部 strict intent 继续冻结，不能在现场自行启用。
+
+| 环节 | 当前源码边界 |
+|---|---|
+| 异步执行器 | 核心2、最大5线程、500个队列位置；运行期间饱和仍由调用线程执行；关闭后拒绝提交不再静默丢弃，HTTP 完成回调计数并记录不含审计正文的错误日志。停机超时需单独验证。|
+| 内存写库缓冲 | 含在途最多1000条，50条一批；容量超限计数并告警，进程崩溃可丢失未落库记录。|
+| 数据库恢复 | 失败批次保留，先核对不确定提交；恢复阶段每次定时回调最多50条，固定延迟5秒（不含处理耗时），并非持续满速排空保证。|
+| 关闭 | 执行器等待预算15秒；WinSW stoptimeout 80秒不证明全部事件均落库，实际服务停止顺序、断流与超时需副本验证。|
+
+现场仅从服务主机本地读取既有 `/actuator/prometheus`（默认127.0.0.1:18046），核实是否实际出现 `mrr.audit.pending`、`mrr.audit.dropped`、`mrr.audit.requeued` 对应的 Prometheus 样本；点分隔为 Micrometer 名称，具体导出名称以实际响应为准。pending 只包含服务内部等待及在途条目，不包含执行器排队；dropped 仅统计已到达服务后因缓冲容量被拒绝的条目；requeued 是累计重排次数，同一事件可多次累计。三个值均不能作为跨重启完整性凭证。当前仓库通过实际 Micrometer 注册器确认三项 gauge 导出名为 mrr_audit_pending、mrr_audit_dropped、mrr_audit_requeued，application=mrr。HTTP 完成回调另登记 counter mrr.audit.submission.rejected，实际导出为 mrr_audit_submission_rejected_total，用于计数异步服务尚未接收的提交拒绝，不能解释为缓冲区容量丢弃或全部审计缺口。两类丢弃/拒绝值任一大于零即触发既有 MrrAuditDropped（同实例同时出现不重复告警）、MrrAuditBufferFull（等待及在途达到1000条告警）、MrrAuditMetricsMissing（后端可抓取但任一积压/丢弃指标连续1分钟缺失告警）；按目标实例识别盲区，不把累计 gauge 当作 counter，不将进程重启归零当作恢复。1000为当前默认实现物理容量边界，非院方可接受积压SLA，不适用于冻结的持久化实验；1分钟仅为采集缺失确认窗口。重排指标保留观察，不设未确认的重排告警阈值。指标缺失告警仍检查原有 pending/dropped 两项，以兼容旧部署；现场升级后须另核对新 counter 是否存在。健康 UP、缺失样本或两类丢弃/拒绝均为零都不证明审计无损；关闭时可能来不及抓取最后一次样本，因此还须检查停机错误日志。现场未配置采集时由已有监控平台或人工取证，禁止新增公开管理端口。当前仓库 Alertmanager 的 local-dashboard 接收器仅用于本地观察，未配置邮件、Webhook 或其他外发集成；现场须由获准人员设置实际通知渠道、使用非生产测试通知确认送达及接收责任人，不以告警规则测试通过代替通知链路验收。
+
+处置：发现丢弃、持续积压、采集缺失或异常停止时记录候选身份、时间、聚合指标和数据库可用性，交院方确认是否暂停相关调阅及写入；先恢复数据库可用性，观察积压排空并核对合成/受控事件，不盲目重启、不直接扩大线程或缓冲、不补造缺失审计。保留私有日志与已确认数据库记录，禁止把医疗正文复制到外部。院方需明确允许的审计缺口、恢复时限、峰值流量、留存及故障时业务拒绝策略，再确定具体告警阈值和可靠性改动。
+
+复用 a7ded32d 已有验收：LogInterceptorTest 22项、AsyncLogServiceImplTest 14项、AuditRecoveryPostgresqlIT 2项，全部通过且零跳过；至 fa5a09ef 的已提交后端生产、资源及测试源码无差异。随后在 bf580b33 实际 Spring 异步代理中，合成队列停机两种注册顺序均排空；关闭后提交曾正常返回但未写入且 dropped=0，数据库故障停机仍遗留一条内存记录。新增拒绝显式报告后，Java 定向41项通过（含真实异步代理、运行时满载调用线程执行、实际 Prometheus 导出及 HTTP 指标/MDC 清理）；新增告警时序验证通过。Alertmanager 0.28.1 官方校验工具确认原配置有效；仅在临时回环 Webhook 配置中缩短分组时间，合成三种告警触发/恢复共6项送达，未验证真实采集或医院接收端。仍不宣称 Windows 生产停止、崩溃或断连零丢失。
+
 ## 性能、备份与回滚
 
 记录管理页使用完整比较键与稳定 ID 游标，不同步 COUNT；旧 OFFSET/模糊接口为旧客户端保留。新接口超时3秒；无合适索引时可能超时，必须先在副本构建并验证表达式索引。
@@ -153,3 +170,50 @@ inspect-query-plans.sql 新增显式 compare_exact=1；compare_sjh=1 使用 SJH�
 本地接续：a7990828 实际 RED 25 项（1 失败、1 错误、0 跳过），9ffe44a1 修复后实际 GREEN 25 项全通过。每个缓存单独捕获 RuntimeException，继续后续失效，日志仅记录缓存名和异常类型；已成功的迁移不会因此进入 retry_wait，afterCommit 不再传播缓存运行时异常。零行更新不失效、回滚不触发提交失效。失败缓存仍可能保留旧数据，在途旧回填与批量遍历成本未解决；最新专项 CI、PG16 和现场证据待核验。详见 [交接索引](ai-handoff.md)。
 
 旧回填专项（82e03280 RED 6项/2失败，0c8beb34 GREEN 31项，扩展63项全通过）：五类原 Caffeine 缓存增加代际与每次查询视图，选择性失效和 evict/clear 与 put 原子排序，数据库查询不持锁。已在途调用可返回旧快照，但不能再写入缓存；无关已缓存值保持。并发旧填充、覆盖新值、别名及无关项已用真实缓存/确定性 latch 验证。未验证真实批量迁移吞吐、普通事务切面顺序与其他进程写路径；最新 P1 CI/PG16 待核验。
+
+
+## 外部专用账本最小准入契约（本地候选，2026-11-29）
+
+- 外部凭据成功事实与凭据原子提交；上下文/清单/影像/ZIP每次授权访问先写INTENT，失败503；Mapper语句超时3秒（不是整个请求或连接等待的硬时限）。流终态独立best-effort写入，失败记录类型化ERROR，不能让已发送数据回滚。安全注销继续执行，不强制追加成功事件才能撤销。
+- 常规访问最多一条准入及一条结果，额外凭据INTENT实验仍关闭；失败、终止与未配对并非成功。无新缓存/队列，无自动删除。现有内部访问日志丢失、缓冲及拒绝告警继续有效；不得以普通内部best-effort满足院方强制持久审计要求。内部特定披露另见下节直接准入账本。
+- 在授权维护窗口用只读聚合核对过去24小时计数、表及索引容量，以及超过1小时的近24小时未配对INTENT；下列仅为排查窗口，不是SLA/告警阈值，不导出用户、病案、路径或正文。真实外部负载、容量增长、备份、ACL、通知和保留期限需现场确认。未知事件不删除、不自动补造结果。
+
+```sql
+SELECT pg_total_relation_size('app.mr_external_archive_access_log') AS ledger_bytes;
+SELECT action,result,count(*)
+FROM app.mr_external_archive_access_log
+WHERE created_at >= now() - interval '24 hours'
+GROUP BY action,result ORDER BY action,result;
+SELECT i.action,count(*) AS unresolved
+FROM app.mr_external_archive_access_log i
+WHERE i.result='INTENT'
+  AND i.created_at >= now() - interval '24 hours'
+  AND i.created_at < now() - interval '1 hour'
+  AND NOT EXISTS (
+    SELECT 1 FROM app.mr_external_archive_access_log o
+    WHERE o.client_id=i.client_id AND o.request_id=i.request_id
+      AND o.action=i.action AND o.result IN ('SUCCESS','FAILED','DENIED')
+      AND o.created_at >= i.created_at
+  )
+GROUP BY i.action ORDER BY i.action;
+```
+
+大表扫描可能影响业务；使用只读会话、短statement_timeout和维护窗口，必要时先EXPLAIN，不在生产擅自运行。当前无请求ID索引及现场容量证据，不添加未经验证索引或自动轮询任务。
+
+
+## 内部敏感披露直接准入账本（本地候选，2026-11-29）
+原图、旧代理、签名地址、文件浏览器内容、ZIP/PDF/异步下载、医疗CSV/Excel、直接身份查询及审计导出，按MedicalAuditAdmissionInterceptor固定handler清单，在既有权限之后、来源打开或数据输出前，向app.medical_audit_event独立提交INTENT。失败503，保持no-store。直接路径不启动实验引擎/加密spool，原冻结开关保持关闭。完成观测独立写OUTCOME，HTTP_COMPLETED仅Servlet观测，不是业务成功、全量传输或客户端保存证明。未配对记录不补造、不重放，终态异常类型告警。原图每个请求及Range均独立计数，每次准入最多两行；普通列表及模板仍沿用既有尽力日志，注销/取消不增加强制准入。无请求正文、凭据、明文URI/query或患者数据；没有有效HMAC时目标REDACTED，POST正文不重建。3秒事务超时不是连接等待或整请求SLA。
+以下只读聚合用于授权维护窗口的容量检查；窗口仅排查建议，不是自动告警或保留期限。不输出身份和目标，不运行在未经授权的生产环境。
+
+```sql
+SELECT pg_total_relation_size('app.medical_audit_event') AS ledger_bytes;
+SELECT phase, observation, count(*) FROM app.medical_audit_event
+WHERE observed_at >= now() - interval '24 hours'
+GROUP BY phase, observation ORDER BY phase, observation;
+SELECT count(*) AS unresolved FROM app.medical_audit_event i
+WHERE i.phase='INTENT' AND i.observed_at >= now() - interval '24 hours'
+  AND i.observed_at < now() - interval '1 hour'
+  AND NOT EXISTS (SELECT 1 FROM app.medical_audit_event o
+                  WHERE o.correlation_id=i.correlation_id AND o.phase='OUTCOME');
+```
+发布前必须现场核对图像并发峰值、数据库提交和连接等待、每日增长、表/索引/WAL/备份容量、审计读取权限、保留期限、故障告警及拒绝医疗访问的可用性影响；不可因性能不达标擅自降级、删除或开启实验引擎。旧OSS删除无产品前端调用，受管Key范围校验并不代表可安全删除任何受管对象；对象引用、备份、授权维护与实际ACL仍需批准核验。

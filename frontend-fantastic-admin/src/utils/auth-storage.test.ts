@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   AUTH_STORAGE_KEYS,
   AUTH_STORAGE_SCHEMA_VERSION,
@@ -111,5 +111,66 @@ describe('auth storage migration and self-healing', () => {
 
     writeRememberedAccount('')
     expect(readRememberedAccount()).toBe('')
+  })
+
+  it('clears all archive case state without touching unrelated keys', () => {
+    const selection = 'MRR-ADMIN:archive-selection:'
+    localStorage.setItem(`${selection}synthetic-a`, '["1"]')
+    localStorage.setItem(`${selection}synthetic-b`, '["2"]')
+    localStorage.setItem('MRR-ADMIN:archive-image-versions', '{"synthetic-a":1}')
+    localStorage.setItem('MRR-ADMIN:archive-search-history:v1', '["synthetic"]')
+    localStorage.setItem('mrr:archive:preference', 'keep')
+
+    clearAuthSessionStorage()
+
+    expect(localStorage.getItem(`${selection}synthetic-a`)).toBeNull()
+    expect(localStorage.getItem(`${selection}synthetic-b`)).toBeNull()
+    expect(localStorage.getItem('MRR-ADMIN:archive-image-versions')).toBeNull()
+    expect(localStorage.getItem('MRR-ADMIN:archive-search-history:v1')).toBeNull()
+    expect(localStorage.getItem('mrr:archive:preference')).toBe('keep')
+  })
+
+  it('still clears fixed sensitive keys when storage cannot enumerate', () => {
+    const removed: string[] = []
+    const storage = {
+      get length(): number { throw new Error('blocked') },
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: (key: string) => { removed.push(key) },
+      key: () => null,
+      clear: () => {},
+    } satisfies Storage
+
+    expect(() => clearAuthSessionStorage(storage)).not.toThrow()
+    expect(removed).toContain('MRR-ADMIN:archive-image-versions')
+    expect(removed).toContain('MRR-ADMIN:archive-search-history:v1')
+  })
+
+  it('does not block logout when removing a storage key fails', () => {
+    const removeItem = vi.fn(() => { throw new Error('blocked') })
+    const storage = { length: 1, getItem: () => null, setItem: () => {}, removeItem, key: () => 'MRR-ADMIN:archive-selection:synthetic', clear: () => {} } satisfies Storage
+
+    expect(() => clearAuthSessionStorage(storage)).not.toThrow()
+    expect(removeItem).toHaveBeenCalledWith('MRR-ADMIN:archive-image-versions')
+  })
+
+  it('continues cleaning other selected cases if one deletion fails', () => {
+    const selection = 'MRR-ADMIN:archive-selection:'
+    const keys = [`${selection}synthetic-a`, `${selection}synthetic-b`]
+    const removed: string[] = []
+    const storage = {
+      length: keys.length,
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: (key: string) => {
+        if (key === keys[0]) { throw new Error('blocked') }
+        removed.push(key)
+      },
+      key: (index: number) => keys[index] ?? null,
+      clear: () => {},
+    } satisfies Storage
+
+    expect(() => clearAuthSessionStorage(storage)).not.toThrow()
+    expect(removed).toContain(keys[1])
   })
 })

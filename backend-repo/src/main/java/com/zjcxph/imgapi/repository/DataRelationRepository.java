@@ -58,16 +58,24 @@ public class DataRelationRepository {
         return jdbcTemplate.queryForObject("SELECT CASE WHEN c.reltuples<0 THEN NULL ELSE c.reltuples::bigint END FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='app' AND c.relname=?",Long.class,tableName);
     }
 
+    // Older runs may have stored exception messages rather than safe error classes.
+    public static final String SAFE_QUALITY_RUN_ERROR = """
+            CASE WHEN error_message IS NULL THEN NULL
+                 WHEN error_message = 'RUN_DEADLINE_EXPIRED'
+                      OR error_message ~ '^[A-Za-z][A-Za-z0-9_]{0,96}(Exception|Error)$'
+                 THEN error_message ELSE 'HISTORICAL_ERROR_REDACTED' END
+            """;
+
     public Map<String, Object> latestQualityRun() {
         List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
                 SELECT id, status, triggered_by AS "triggeredBy", check_count AS "checkCount",
                        total_issues AS "totalIssues", critical_count AS "criticalCount",
                        warning_count AS "warningCount", started_at AS "startedAt",
-                       completed_at AS "completedAt", error_message AS "errorMessage"
+                       completed_at AS "completedAt", %s AS "errorMessage"
                 FROM app.mrr_data_quality_run
                 ORDER BY id DESC
                 LIMIT 1
-                """);
+                """.formatted(SAFE_QUALITY_RUN_ERROR));
         return rows.isEmpty() ? null : rows.getFirst();
     }
 
@@ -253,6 +261,35 @@ public class DataRelationRepository {
                 """, Long.class, bah, sjh);
         summary.put("unlinked_candidate_count", unlinkedCandidates == null ? 0L : unlinkedCandidates);
         return summary;
+    }
+
+    public record ScanCursor(Integer pages, int id) {}
+    public record ScanPage(long archiveId, List<Map<String,Object>> rows, ScanCursor nextCursor) {}
+
+    @org.springframework.transaction.annotation.Transactional(readOnly=true, timeout=5)
+    public ScanPage activeScanPage(long archiveId, Integer afterPage, Integer afterId, int limit) {
+        String select = """
+                SELECT id,archive_id AS "archiveId",pages,btype,uploadflag AS "uploadFlag",
+                       migration_status AS "migrationStatus"
+                FROM app.mr_scan WHERE archive_id=? AND uploadflag<>0
+                """;
+        var rows = new java.util.ArrayList<Map<String,Object>>();
+        int wanted=limit+1;
+        if (afterId==null || afterPage!=null) {
+            rows.addAll(afterId==null
+                ? jdbcTemplate.queryForList(select+" AND pages IS NOT NULL ORDER BY pages,id LIMIT ?",archiveId,wanted)
+                : jdbcTemplate.queryForList(select+" AND pages IS NOT NULL AND (pages,id)>(?,?) ORDER BY pages,id LIMIT ?",archiveId,afterPage,afterId,wanted));
+        }
+        if (rows.size()<wanted) {
+            int remaining=wanted-rows.size();
+            int nullAfter=afterId!=null && afterPage==null ? afterId : 0;
+            rows.addAll(jdbcTemplate.queryForList(select+" AND pages IS NULL AND id>? ORDER BY id LIMIT ?",archiveId,nullAfter,remaining));
+        }
+        boolean more=rows.size()>limit;
+        if(more) rows.removeLast();
+        var last=rows.isEmpty()?null:rows.getLast();
+        var cursor=more ? new ScanCursor((Integer)last.get("pages"),((Number)last.get("id")).intValue()) : null;
+        return new ScanPage(archiveId,List.copyOf(rows),cursor);
     }
 
     public List<Map<String, Object>> scanSamples(long archiveId) {

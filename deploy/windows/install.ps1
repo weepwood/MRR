@@ -128,6 +128,45 @@ function New-RandomSecret {
     return ([Convert]::ToBase64String($bytes)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
 }
 
+function Get-MrrFreshInstallState {
+    param([string]$SecretsDir, [string]$SecretsFile)
+    $marker = Join-Path $SecretsDir '.admin-bootstrap-pending'
+    if (Test-Path -LiteralPath $marker) { return $true }
+    if (Test-Path -LiteralPath $SecretsFile) { return $false }
+    New-Item -ItemType File -Path $marker -ErrorAction Stop | Out-Null
+    return $true
+}
+
+function Initialize-MrrAdminBootstrap {
+    param(
+        [Parameter(Mandatory = $true)][string]$SecretsDir,
+        [Parameter(Mandatory = $true)][string]$SecretsFile,
+        [Parameter(Mandatory = $true)][bool]$FreshInstall
+    )
+
+    $config = Get-Content -LiteralPath $SecretsFile -Raw -Encoding UTF8
+    if ($config -match '(?m)^\s*mrr\.bootstrap\.admin-secret-file\s*=') { return }
+    $credentialFile = Join-Path $SecretsDir 'initial-admin-password.txt'
+    if (-not (Test-Path -LiteralPath $credentialFile)) {
+        if (-not $FreshInstall) { return }
+        # The parent ACL is already restricted. Do not overwrite an existing credential.
+        New-Item -ItemType File -Path $credentialFile -ErrorAction Stop | Out-Null
+        Set-MrrPrivatePathAcl -Path $credentialFile
+        Set-Content -LiteralPath $credentialFile -Value (New-RandomSecret -ByteCount 24) -Encoding UTF8
+    }
+    else {
+        Set-MrrPrivatePathAcl -Path $credentialFile
+    }
+    $credential = (Get-Content -LiteralPath $credentialFile -Raw -Encoding UTF8).Trim()
+    if ($credential -notmatch '^[A-Za-z0-9_-]{32}$') {
+        throw '初始管理员凭据文件不完整，请安全检查后重试；未启动服务。'
+    }
+    $uriPath = [IO.Path]::GetFullPath($credentialFile).Replace('\', '/')
+    if ($uriPath -match '[\r\n]') { throw '初始管理员凭据路径无效。' }
+    Add-Content -LiteralPath $SecretsFile -Value "`r`nmrr.bootstrap.admin-secret-file=$uriPath" -Encoding UTF8
+    Write-Host '已生成受保护的初始管理员凭据文件；首次改密后请安全删除。'
+}
+
 # 模板中的占位值是公开内容。应用内部密钥在安装时直接生成随机值，
 # 不依赖运维手工修改；数据库与影像源口令属于外部系统，仍须人工填写真实值。
 # 后端启动时同样会拒绝这些占位值（SecretPolicy），两道防线互不依赖。
@@ -281,6 +320,7 @@ Write-TemplateIfMissing `
 $secretsPath = Join-Path $Root 'secrets'
 Set-MrrPrivatePathAcl -Path $secretsPath
 $secretsFile = Join-Path $secretsPath 'application-secrets.properties'
+$freshSecretsFile = Get-MrrFreshInstallState -SecretsDir $secretsPath -SecretsFile $secretsFile
 if (Test-Path -LiteralPath $secretsFile) {
     Set-MrrPrivatePathAcl -Path $secretsFile
 }
@@ -289,6 +329,10 @@ Write-TemplateIfMissing `
     -Source (Join-Path $scriptDir 'templates\application-secrets.properties') `
     -Destination (Join-Path $Root 'secrets\application-secrets.properties') -PreserveExisting
 Initialize-GeneratedSecrets -Path (Join-Path $Root 'secrets\application-secrets.properties')
+Initialize-MrrAdminBootstrap -SecretsDir $secretsPath -SecretsFile $secretsFile -FreshInstall $freshSecretsFile
+if ($freshSecretsFile) {
+    Remove-Item -LiteralPath (Join-Path $secretsPath '.admin-bootstrap-pending') -ErrorAction Stop
+}
 Write-TemplateIfMissing `
     -Source (Join-Path $scriptDir 'templates\nginx.conf') `
     -Destination (Join-Path $Root 'config\nginx\nginx.conf') `
@@ -350,6 +394,9 @@ Write-Host ''
 Write-Host 'MRR Windows 运维环境安装完成。' -ForegroundColor Green
 Write-Host "1. 编辑 $Root\config\application-prod.properties"
 Write-Host "2. 编辑 $Root\secrets\application-secrets.properties（JWT/AES/HMAC 已随机生成；数据库与影像源口令须填写真实值，AES 密钥需同步给使用加密身份证查询的外部系统）"
+if (Test-Path -LiteralPath (Join-Path $secretsPath 'initial-admin-password.txt')) {
+    Write-Host "   首次安装的管理员临时口令位于受保护的 $Root\secrets\initial-admin-password.txt，首次登录后必须改密并安全删除文件。"
+}
 Write-Host "3. 将发布包放入 $Root\packages"
 Write-Host "4. 执行：$Root\ops\mrrctl.ps1 deploy <发布包路径>"
 Write-Host "5. 默认使用 JAR 内嵌前端；可执行 mrrctl.ps1 frontend external 临时切回外置前端。"

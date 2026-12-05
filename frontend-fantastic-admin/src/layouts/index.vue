@@ -17,6 +17,7 @@ const LinkView = defineAsyncComponent(() => import('./components/views/link.vue'
 const routeInfo = useRoute()
 const settingsStore = useSettingsStore()
 const keepAliveStore = useKeepAliveStore()
+const userStore = useUserStore()
 const menuStore = useMenuStore()
 const hotkeysIntroVisible = ref(false)
 
@@ -127,13 +128,13 @@ onBeforeUnmount(() => {
         <div class="main-container pb-[var(--g-main-container-padding-bottom)]">
           <Topbar />
           <div class="main">
-            <RouterView v-slot="{ Component, route }">
+            <RouterView v-if="userStore.isSessionVerified" :key="userStore.sessionEpoch" v-slot="{ Component, route }">
               <!-- 主内容不使用离场过渡，避免新旧页面在重页面切换时叠加闪烁。 -->
               <KeepAlive :include="keepAliveStore.list" :max="10">
                 <component :is="Component" v-show="!isLink" :key="route.name ?? route.path" />
               </KeepAlive>
             </RouterView>
-            <LinkView v-if="isLink" />
+            <LinkView v-if="userStore.isSessionVerified && isLink" />
           </div>
           <FaCopyright />
         </div>
@@ -150,6 +151,15 @@ onBeforeUnmount(() => {
   .wrapper .sidebar-container {
     visibility: hidden;
     transform: translateX(calc((var(--g-main-sidebar-width) + var(--g-sub-sidebar-width)) * -1));
+
+    /* Only the mobile drawer needs delayed visibility when closing.
+     * Desktop must not inherit a visibility delay when the startup shell is removed. */
+    transition:
+      width var(--mrr-motion-move) var(--mrr-ease-out),
+      top var(--mrr-motion-move) var(--mrr-ease-out),
+      transform var(--mrr-motion-overlay) var(--mrr-ease-out),
+      box-shadow var(--mrr-motion-overlay) var(--mrr-ease-out),
+      visibility 0s linear var(--mrr-motion-overlay);
 
     &.show {
       visibility: visible;
@@ -207,14 +217,13 @@ onBeforeUnmount(() => {
 
     /*
      * 桌面端收起/展开属于「展开收起」，走 move 档；移动端抽屉属于浮层，走 overlay 档。
-     * visibility 参与过渡（0 时长 + overlay 延迟），收起时元素先滑出再退出无障碍树。
+     * visibility 的延迟仅用于上方移动端抽屉，不参与桌面首屏揭示。
      */
     transition:
       width var(--mrr-motion-move) var(--mrr-ease-out),
       top var(--mrr-motion-move) var(--mrr-ease-out),
       transform var(--mrr-motion-overlay) var(--mrr-ease-out),
-      box-shadow var(--mrr-motion-overlay) var(--mrr-ease-out),
-      visibility 0s linear var(--mrr-motion-overlay);
+      box-shadow var(--mrr-motion-overlay) var(--mrr-ease-out);
   }
 
   .main-sidebar-container:not(.main-sidebar-leave-active) + .sub-sidebar-container {

@@ -20,6 +20,7 @@ export interface ArchiveLocalPreferences {
   archiveWallCardWidth?: number
   archiveWallDensity?: ArchiveWallDensity
   archiveWallShowMeta?: boolean
+  archiveShowTypeCode?: boolean
 }
 
 export interface ArchiveDisplayPreferences {
@@ -34,6 +35,7 @@ export interface ArchiveDisplayPreferences {
   archiveWallCardWidth: number
   archiveWallDensity: ArchiveWallDensity
   archiveWallShowMeta: boolean
+  archiveShowTypeCode: boolean
 }
 
 function parsePreferences(value: unknown): ArchiveLocalPreferences {
@@ -87,6 +89,7 @@ function parsePreferences(value: unknown): ArchiveLocalPreferences {
       || source.archiveWallDensity === 'spacious'
       ? source.archiveWallDensity
       : undefined,
+    archiveShowTypeCode: typeof source.archiveShowTypeCode === 'boolean' ? source.archiveShowTypeCode : undefined,
     archiveWallShowMeta: typeof source.archiveWallShowMeta === 'boolean'
       ? source.archiveWallShowMeta
       : undefined,
@@ -138,5 +141,6 @@ export function resolveArchiveDisplayPreferences(
     archiveWallCardWidth: preferences.archiveWallCardWidth ?? 240,
     archiveWallDensity: preferences.archiveWallDensity ?? 'comfortable',
     archiveWallShowMeta: preferences.archiveWallShowMeta ?? true,
+    archiveShowTypeCode: preferences.archiveShowTypeCode ?? false,
   }
 }

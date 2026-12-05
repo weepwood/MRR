@@ -176,14 +176,7 @@ export default defineFakeRoute([
   },
   {
     url: '/api/v1/search/getBAHByID/:idCard',
-    response: ({ params }) => {
-      const idCard = String(params.idCard)
-      if (idCard === MOCK_SCAN_IMG_ID_CARD) {
-        return ok(records)
-      }
-      // 其余身份证号返回空列表，用于验证"无病案"空态
-      return ok([])
-    },
+    response: () => ({ code: 410, message: '旧身份证查询已停用，请使用 POST', data: null }),
   },
   {
     url: '/api/v1/img/:bah',

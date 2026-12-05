@@ -6,13 +6,12 @@ import com.zjcxph.imgapi.dto.req.IdCardQueryRequest;
 import com.zjcxph.imgapi.dto.resp.IdCardArchiveSearchResponse;
 import com.zjcxph.imgapi.entity.Patient;
 import com.zjcxph.imgapi.service.SearchService;
-import com.zjcxph.imgapi.utils.AESUtil;
-import com.zjcxph.imgapi.utils.IdCardQueryTimestampValidator;
 import com.zjcxph.imgapi.utils.IdCardUrlTokenUtil;
 import com.zjcxph.imgapi.utils.IpUtil;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.ResponseEntity;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,7 +24,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -43,31 +41,6 @@ public class SearchController {
     @Value("${aes.secret.key}")
     private String secretKey;
 
-    /**
-     * 加密身份证查询允许的时间戳偏差（秒）。小于等于 0 表示关闭校验。
-     *
-     * <p>字段初始化值保证非 Spring 环境下（例如单元测试）仍采用安全默认值。
-     * 如需临时放宽以兼容调用方时钟偏差，可调整
-     * {@code aes.id-card-query.timestamp-tolerance-seconds}。</p>
-     */
-    @Value("${aes.id-card-query.timestamp-tolerance-seconds:300}")
-    private int timestampToleranceSeconds = IdCardQueryTimestampValidator.DEFAULT_TOLERANCE_SECONDS;
-
-    /**
-     * 是否允许旧版加密身份证查询（无时间戳）。
-     *
-     * <p>旧版接口的密文是「用户ID + 身份证号」的静态产物：同一组
-     * {@code EncryptID}/{@code iv}/{@code userId} 可以无限次重放，没有任何新鲜度约束，
-     * 一旦从日志、浏览器历史或截图中泄露即长期有效。新版接口把时间戳并入密钥派生，
-     * 超出窗口即失效。</p>
-     *
-     * <p>默认关闭：本仓库前端已全部改用新版接口，仓库内没有旧版的调用方。若现场
-     * 确有未升级的外部系统，可在 {@code application.properties} 打开
-     * {@code aes.id-card-query.legacy-encrypt-id-enabled=true} 临时兼容，并尽快完成改造。</p>
-     */
-    @Value("${aes.id-card-query.legacy-encrypt-id-enabled:false}")
-    private boolean legacyEncryptIdEnabled = false;
-
     public SearchController(SearchService searchService) {
         this.searchService = searchService;
     }
@@ -78,59 +51,21 @@ public class SearchController {
         return "hello world search, your IP is: " + IpUtil.getClientIp(request);
     }
 
-    @Operation(summary = "通过加密身份证号查询病案号（带时间戳）")
+    @Operation(summary = "旧加密身份证查询已退役")
     @GetMapping("/getBAHByEncryptID")
-    public Result<List<Patient>> getBAHByEncryptID(
-            @RequestParam String EncryptID,
-            @RequestParam String userId,
-            @RequestParam String iv,
-            @RequestParam String timestamp) {
-        try {
-            IdCardQueryTimestampValidator.validate(
-                    timestamp, timestampToleranceSeconds, Instant.now().getEpochSecond());
-            logger.info("Decrypt id-card for external userId={}", userId);
-            String decryptedIdCard = AESUtil.decryptIdCardWithTimestamp(EncryptID, iv, userId, timestamp, secretKey);
-            List<Patient> patients = searchService.getBAHByID(decryptedIdCard);
-            logger.info("Found {} records for decrypted id-card", patients.size());
-            return Result.success(patients);
-        } catch (IllegalArgumentException e) {
-            logger.warn("Encrypted id-card query rejected: {}", e.getMessage());
-            return Result.fail("加密身份证查询参数无效");
-        } catch (Exception e) {
-            logger.error("Encrypted id-card query failed: {}", e.getMessage());
-            return Result.fail("加密身份证查询失败");
-        }
+    public ResponseEntity<Result<List<Patient>>> getBAHByEncryptID() {
+        return retiredIdCardQuery();
     }
 
-    @Operation(
-            summary = "通过加密身份证号查询病案号（旧版，默认停用）",
-            description = "密文不含时间戳，可被无限重放，默认返回 410。"
-                    + "如确有未升级的外部系统，需显式开启 aes.id-card-query.legacy-encrypt-id-enabled。")
+    @Operation(summary = "旧无时间戳身份证查询已退役")
     @GetMapping("/getBAHByEncryptIDLegacy")
-    public Result<List<Patient>> getBAHByEncryptIDLegacy(
-            @RequestParam String EncryptID,
-            @RequestParam String userId,
-            @RequestParam String iv) {
-        if (!legacyEncryptIdEnabled) {
-            logger.warn("Legacy encrypted id-card endpoint rejected (disabled): external userId={}", userId);
-            return Result.fail(
-                    410,
-                    "旧版加密身份证查询已停用，请改用 /api/v1/search/getBAHByEncryptID（带 timestamp）");
-        }
-        logger.warn("Legacy encrypted id-card endpoint in use, please migrate caller: external userId={}", userId);
-        try {
-            logger.info("Decrypt legacy id-card for external userId={}", userId);
-            String decryptedIdCard = AESUtil.decryptIdCard(EncryptID, iv, userId, secretKey);
-            List<Patient> patients = searchService.getBAHByID(decryptedIdCard);
-            logger.info("Found {} records for decrypted legacy id-card", patients.size());
-            return Result.success(patients);
-        } catch (IllegalArgumentException e) {
-            logger.warn("Legacy encrypted id-card query rejected: {}", e.getMessage());
-            return Result.fail("加密身份证查询参数无效");
-        } catch (Exception e) {
-            logger.error("Legacy encrypted id-card query failed: {}", e.getMessage());
-            return Result.fail("加密身份证查询失败");
-        }
+    public ResponseEntity<Result<List<Patient>>> getBAHByEncryptIDLegacy() {
+        return retiredIdCardQuery();
+    }
+
+    private ResponseEntity<Result<List<Patient>>> retiredIdCardQuery() {
+        return ResponseEntity.status(410).header("Cache-Control", "private, no-store")
+                .body(Result.fail(410, "旧身份证查询已停用，请使用授权 POST 查询或外部调阅票据"));
     }
 
     @Operation(summary = "通过身份证号查询全部影像档案，并生成 URL 安全令牌")
@@ -182,12 +117,10 @@ public class SearchController {
     }
 
     @Deprecated
-    @Operation(summary = "通过身份证号查询病案号（已弃用，使用POST版本）")
+    @Operation(summary = "旧明文身份证路径已退役")
     @GetMapping("/getBAHByID/{idCard}")
-    public Result<List<Patient>> getBAHByiDCard(@PathVariable String idCard) {
-        List<Patient> patients = searchService.getBAHByID(idCard);
-        logger.info("Found {} records for id-card path lookup", patients.size());
-        return Result.success(patients);
+    public ResponseEntity<Result<List<Patient>>> getBAHByiDCard() {
+        return retiredIdCardQuery();
     }
 
     @Operation(summary = "通过身份证号查询病案号")

@@ -710,7 +710,7 @@ export default defineFakeRoute([
   },
   {
     url: '/api/v1/patients/idcard/:idCard',
-    response: ({ params }) => ok(patients.filter(item => item.idCard === String(params.idCard))),
+    response: () => ({ code: 410, message: '旧身份证查询已停用，请使用 POST', data: null }),
   },
   {
     url: '/api/v1/logs/search',

@@ -3,6 +3,7 @@ import { imageFetchInit } from './image-fetch'
 
 export interface ClientPdfImage {
   blob: Blob
+  encoding?: 'jpeg' | 'flate' | 'raw'
   width: number
   height: number
 }
@@ -21,28 +22,43 @@ function formatNumber(value: number): string {
   return Number(value.toFixed(2)).toString()
 }
 
-async function fetchImageBlob(imageUrl: string): Promise<Blob> {
+function requireNotAborted(signal?: AbortSignal) {
+  if (signal?.aborted) { throw new DOMException('PDF 导出已取消', 'AbortError') }
+}
+
+export async function fetchImageBlob(imageUrl: string, signal?: AbortSignal): Promise<Blob> {
+  requireNotAborted(signal)
+  // Pages CSP forbids network access, including fetch(data:). The synthetic SVG
+  // is already inline; decode its bounded payload without a network request.
+  const demoPrefix = 'data:image/svg+xml;charset=utf-8,'
+  if ((import.meta.env.MODE === 'pages' || import.meta.env.MODE === 'mock') && imageUrl.startsWith(demoPrefix)) {
+    if (imageUrl.length > 65536) { throw new Error('演示影像超出大小限制') }
+    return new Blob([decodeURIComponent(imageUrl.slice(demoPrefix.length))], { type: 'image/svg+xml' })
+  }
   const resolvedUrl = new URL(imageUrl, window.location.href)
-  const response = await fetch(resolvedUrl.toString(), imageFetchInit(resolvedUrl))
+  const response = await fetch(resolvedUrl.toString(), { ...imageFetchInit(resolvedUrl), signal })
 
   if (!response.ok) {
     throw new Error(`影像获取失败（HTTP ${response.status}）`)
   }
 
   const blob = await response.blob()
+  requireNotAborted(signal)
   if (!blob.size) {
     throw new Error('影像文件为空')
   }
   return blob
 }
 
-async function loadImageSource(blob: Blob): Promise<{
+export async function loadImageSource(blob: Blob): Promise<{
   source: CanvasImageSource
   width: number
   height: number
   cleanup: () => void
 }> {
-  if (typeof createImageBitmap === 'function') {
+  // Some Chromium builds reject SVG blobs in createImageBitmap. SVG is
+  // decoded through the ordinary image element, which also matches its preview.
+  if (typeof createImageBitmap === 'function' && blob.type !== 'image/svg+xml') {
     const bitmap = await createImageBitmap(blob)
     return {
       source: bitmap,
@@ -55,7 +71,8 @@ async function loadImageSource(blob: Blob): Promise<{
   const objectUrl = URL.createObjectURL(blob)
   const image = new Image()
   image.src = objectUrl
-  await image.decode()
+  try { await image.decode() }
+  catch (error) { URL.revokeObjectURL(objectUrl); throw error }
   return {
     source: image,
     width: image.naturalWidth,
@@ -109,7 +126,7 @@ async function convertToJpeg(blob: Blob): Promise<ClientPdfImage> {
   }
 }
 
-export function buildPdfBlob(images: ClientPdfImage[]): Blob {
+export function buildPdfBlob(images: ClientPdfImage[], paper?: { width: number, height: number }): Blob {
   if (!images.length) {
     throw new Error('没有可写入 PDF 的影像')
   }
@@ -169,10 +186,11 @@ export function buildPdfBlob(images: ClientPdfImage[]): Blob {
     const pageObjectId = 3 + index * 3
     const imageObjectId = pageObjectId + 1
     const contentObjectId = pageObjectId + 2
-    const page = image.width > image.height ? A4_LANDSCAPE : A4_PORTRAIT
+    const page = paper || (image.width > image.height ? A4_LANDSCAPE : A4_PORTRAIT)
+    const margin = paper ? 0 : PAGE_MARGIN
     const scale = Math.min(
-      (page.width - PAGE_MARGIN * 2) / image.width,
-      (page.height - PAGE_MARGIN * 2) / image.height,
+      (page.width - margin * 2) / image.width,
+      (page.height - margin * 2) / image.height,
     )
     const drawWidth = image.width * scale
     const drawHeight = image.height * scale
@@ -186,7 +204,7 @@ export function buildPdfBlob(images: ClientPdfImage[]): Blob {
     endObject()
 
     beginObject(imageObjectId)
-    appendText(`<< /Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Interpolate true /Length ${image.blob.size} >>\nstream\n`)
+    appendText(`<< /Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 ${image.encoding === 'flate' ? '/Filter /FlateDecode' : image.encoding === 'raw' ? '' : '/Filter /DCTDecode'} /Interpolate true /Length ${image.blob.size} >>\nstream\n`)
     appendBlob(image.blob)
     appendText('\nendstream\n')
     endObject()
@@ -212,16 +230,21 @@ export function buildPdfBlob(images: ClientPdfImage[]): Blob {
 export async function createPdfFromImageUrls(
   imageUrls: string[],
   onProgress?: (completed: number, total: number) => void,
+  signal?: AbortSignal,
 ): Promise<Blob> {
   const preparedImages: ClientPdfImage[] = []
   let preparedBytes = 0
   for (let index = 0; index < imageUrls.length; index += 1) {
-    const imageBlob = await fetchImageBlob(imageUrls[index])
+    requireNotAborted(signal)
+    const imageBlob = await fetchImageBlob(imageUrls[index], signal)
+    requireNotAborted(signal)
     const image = await convertToJpeg(imageBlob)
+    requireNotAborted(signal)
     preparedBytes += image.blob.size
     requireArchiveExportSize(preparedBytes)
     preparedImages.push(image)
     onProgress?.(index + 1, imageUrls.length)
   }
+  requireNotAborted(signal)
   return buildPdfBlob(preparedImages)
 }

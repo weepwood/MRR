@@ -4,16 +4,16 @@ defineOptions({
 })
 
 const visible = defineModel<boolean>({ default: false })
-const { product, template, dependencies, devDependencies } = __SYSTEM_INFO__
+const { product, template, runtimeDependencies } = __SYSTEM_INFO__
 const shortCommit = computed(() => product.gitCommit === 'unknown' ? 'unknown' : product.gitCommit.slice(0, 12))
 </script>
 
 <template>
-  <FaDrawer v-model="visible" title="系统信息" :footer="false">
-    <FaDivider>
+  <MrrDrawer v-model="visible" title="系统信息" :footer="false">
+    <el-divider class="mrr-system-divider">
       产品版本
-    </FaDivider>
-    <div class="space-y-2 text-sm">
+    </el-divider>
+    <div class="text-sm space-y-2">
       <div class="flex items-center justify-between gap-4 rounded-lg px-2 py-1.5 hover-bg-secondary">
         <span class="font-bold">MRR</span>
         <span class="font-sans">v{{ product.version }}</span>
@@ -32,10 +32,10 @@ const shortCommit = computed(() => product.gitCommit === 'unknown' ? 'unknown' :
       </div>
     </div>
 
-    <FaDivider>
+    <el-divider class="mrr-system-divider">
       数据库兼容性
-    </FaDivider>
-    <div class="space-y-2 text-sm">
+    </el-divider>
+    <div class="text-sm space-y-2">
       <div class="flex items-center justify-between gap-4 rounded-lg px-2 py-1.5 hover-bg-secondary">
         <span class="font-bold">最低迁移版本</span>
         <span class="font-mono">V{{ product.database.minimumCompatibleMigration }}</span>
@@ -59,19 +59,19 @@ const shortCommit = computed(() => product.gitCommit === 'unknown' ? 'unknown' :
       </div>
     </div>
 
-    <FaDivider>
+    <el-divider class="mrr-system-divider">
       前端工程信息
-    </FaDivider>
+    </el-divider>
     <div class="flex items-center justify-between rounded-lg px-2 py-1.5 text-sm hover-bg-secondary">
       <span class="font-bold">前端应用版本</span>
       <span class="font-sans">{{ template.version }}</span>
     </div>
 
-    <FaDivider>
-      生产环境依赖
-    </FaDivider>
+    <el-divider class="mrr-system-divider">
+      主要运行时依赖（声明版本范围）
+    </el-divider>
     <ul class="list-none text-sm">
-      <li v-for="(val, key) in dependencies" :key="key" class="flex items-center justify-between rounded-lg px-2 py-1.5 hover-bg-secondary">
+      <li v-for="(val, key) in runtimeDependencies" :key="key" class="flex items-center justify-between rounded-lg px-2 py-1.5 hover-bg-secondary">
         <div class="font-bold">
           {{ key }}
         </div>
@@ -80,19 +80,5 @@ const shortCommit = computed(() => product.gitCommit === 'unknown' ? 'unknown' :
         </div>
       </li>
     </ul>
-
-    <FaDivider>
-      开发环境依赖
-    </FaDivider>
-    <ul class="list-none text-sm">
-      <li v-for="(val, key) in devDependencies" :key="key" class="flex items-center justify-between rounded-lg px-2 py-1.5 hover-bg-secondary">
-        <div class="font-bold">
-          {{ key }}
-        </div>
-        <div class="font-sans">
-          {{ val }}
-        </div>
-      </li>
-    </ul>
-  </FaDrawer>
+  </MrrDrawer>
 </template>

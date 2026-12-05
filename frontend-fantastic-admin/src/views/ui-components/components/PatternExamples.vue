@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ExampleId } from '../catalog'
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import { tableSequenceColumn } from '@/utils/table-sequence'
 
 defineProps<{ example: ExampleId }>()
 
@@ -102,7 +103,7 @@ onBeforeUnmount(() => {
 <template>
   <div v-if="example === 'page-header'" class="example-stack">
     <div class="example-row">
-      <FaSwitch :id="`${id}-long-description`" v-model="longDescription" />
+      <el-switch :id="`${id}-long-description`" v-model="longDescription" />
       <label :for="`${id}-long-description`">使用长说明（检查折行）</label>
     </div>
     <!--
@@ -111,7 +112,7 @@ onBeforeUnmount(() => {
     -->
     <figure class="pattern-figure">
       <figcaption>
-        <strong>默认</strong>首页、监控、统计、运维诊断等「页头本身承载概览」的页面
+        <strong>统一规格 A</strong>系统与数据库监控
         <span v-if="headerHeights.default" class="pattern-measure">{{ headerHeights.default }}px</span>
       </figcaption>
       <div ref="defaultHeader" aria-hidden="true" class="pattern-sample">
@@ -120,15 +121,15 @@ onBeforeUnmount(() => {
     </figure>
     <figure class="pattern-figure">
       <figcaption>
-        <strong>紧凑 size="compact"</strong>查询列表、游标大表、存储浏览、审计、导入导出
+        <strong>统一规格 B</strong>记录管理
         <span v-if="headerHeights.compact" class="pattern-measure">{{ headerHeights.compact }}px</span>
       </figcaption>
       <div ref="compactHeader" aria-hidden="true" class="pattern-sample">
-        <MrrPageHeader size="compact" title="记录管理" :description="longDescription ? longText : shortText" />
+        <MrrPageHeader title="记录管理" :description="longDescription ? longText : shortText" />
       </div>
     </figure>
     <p class="example-note">
-      两种尺寸都按「标题在上、说明在下」显示；紧凑尺寸只改变卡片留白、字号与图标。当前为{{ titleStyle === 'plain' ? '页面同级风格，两种尺寸看起来相同' : '卡片风格' }}，可在「界面外观 → 页面标题风格」切换后对照。
+      所有业务页头采用同一尺寸，文案或操作换行时自然增高。当前为{{ titleStyle === 'plain' ? '页面同级风格' : '卡片风格' }}，可在「界面外观 → 页面标题风格」切换后对照。
     </p>
   </div>
 
@@ -145,7 +146,7 @@ onBeforeUnmount(() => {
         <MrrStatusTag status="failed" label="失败" />
       </div>
       <div class="example-row">
-        <FaSwitch :id="`${id}-live-switch`" v-model="liveOverride" />
+        <el-switch :id="`${id}-live-switch`" v-model="liveOverride" />
         <label :for="`${id}-live-switch`">「同步中」显式开启光圈（传 tone 时默认关闭）</label>
       </div>
       <p class="example-note">
@@ -159,10 +160,10 @@ onBeforeUnmount(() => {
       </h3>
       <div class="pattern-metric">
         <MrrMetricCard label="待复核影像" :value="pendingPages.toLocaleString('zh-CN')" suffix="页" note="合成数据，每次更新随机增加" icon="i-lucide:scan-eye" tone="amber" />
-        <FaButton variant="outline" @click="updateMetric">
+        <el-button class="mrr-button-flow" :auto-insert-space="false" @click="updateMetric">
           <FaIcon name="i-lucide:refresh-cw" aria-hidden="true" />
           模拟数据更新
-        </FaButton>
+        </el-button>
       </div>
       <p class="example-note" role="status">
         {{ metricMessage }}
@@ -175,18 +176,19 @@ onBeforeUnmount(() => {
       </h3>
       <MrrDataTablePanel title="刷新反馈示例" :count="tableRows.length || undefined" :loading="tableLoading" :result-key="resultVersion">
         <template #actions>
-          <FaButton variant="outline" size="sm" :disabled="tableLoading" @click="runQuery(600)">
+          <el-button class="mrr-button-flow" size="small" :auto-insert-space="false" :disabled="tableLoading" @click="runQuery(600)">
             模拟慢查询
-          </FaButton>
-          <FaButton variant="outline" size="sm" :disabled="tableLoading" @click="runQuery(120)">
+          </el-button>
+          <el-button class="mrr-button-flow" size="small" :auto-insert-space="false" :disabled="tableLoading" @click="runQuery(120)">
             模拟快查询
-          </FaButton>
-          <FaButton variant="ghost" size="sm" :disabled="tableLoading" @click="runQuery(600, true)">
+          </el-button>
+          <el-button class="mrr-button-flow" size="small" text :auto-insert-space="false" :disabled="tableLoading" @click="runQuery(600, true)">
             清空后首次加载
-          </FaButton>
+          </el-button>
         </template>
         <AppLoading v-if="tableLoading && !tableRows.length" type="table" :rows="4" :cols="3" />
         <el-table v-else :data="tableRows" row-key="id">
+          <el-table-column v-bind="tableSequenceColumn()" />
           <el-table-column label="批次编号" min-width="140">
             <template #default="{ row }">
               <span class="pattern-mono">{{ row.id }}</span>
@@ -197,7 +199,7 @@ onBeforeUnmount(() => {
               {{ row.pages.toLocaleString('zh-CN') }}
             </template>
           </el-table-column>
-          <el-table-column label="批次状态" min-width="120">
+          <el-table-column label="批次状态" min-width="120" class-name="mrr-table-status-column">
             <template #default="{ row }">
               <MrrStatusTag :status="row.status" :label="row.label" />
             </template>
@@ -219,10 +221,10 @@ onBeforeUnmount(() => {
         <span class="pattern-enter__block pattern-enter__block--body">主体</span>
       </div>
       <div class="example-row">
-        <FaButton variant="outline" @click="enterRun += 1">
+        <el-button class="mrr-button-flow" :auto-insert-space="false" @click="enterRun += 1">
           <FaIcon name="i-lucide:play" aria-hidden="true" />
           重播入场
-        </FaButton>
+        </el-button>
       </div>
       <p class="example-note">
         与 MrrPageShell 相同的关键帧和间隔：每块淡入并上移 4px，间隔 30ms，总长 240ms。切换页面时自动播放；本页本身在壳层内，嵌套壳层不重复播放，所以这里单独演示。

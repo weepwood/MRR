@@ -143,23 +143,25 @@ export function getDataRelationOverview() {
   return getRequest<DataRelationOverview>('/api/v1/system/data-relations/overview')
 }
 
-export function searchDataRelationArchives(type: string, value: string, limit = 20) {
+export function searchDataRelationArchives(type: string, value: string, limit = 20, signal?: AbortSignal) {
   return getRequest<ArchiveSearchResult[]>('/api/v1/system/data-relations/archives/search', {
     params: { type, value, limit },
+    signal,
+    skipGlobalError: true,
   })
 }
 
-export function getArchiveRelationDetail(archiveId: number) {
-  return getRequest<ArchiveRelationDetail>(`/api/v1/system/data-relations/archives/${archiveId}`)
+export function getArchiveRelationDetail(archiveId: number, signal?: AbortSignal) {
+  return getRequest<ArchiveRelationDetail>(`/api/v1/system/data-relations/archives/${archiveId}`, { signal, skipGlobalError: true })
 }
 
 export function getDataQualitySummary() {
   return getRequest<DataQualitySummary>('/api/v1/system/data-quality/summary')
 }
 
-export function getDataQualityIssues(limit = 200) {
+export function getDataQualityIssues(limit = 200, runId?: number) {
   return getRequest<DataQualityIssue[]>('/api/v1/system/data-quality/issues', {
-    params: { limit },
+    params: { limit, runId },
   })
 }
 
@@ -173,4 +175,19 @@ export function getDataQualityRepairPreview(issueId: number) {
 
 export function runDataQualityChecks() {
   return postRequest<DataQualitySummary>('/api/v1/system/data-quality/run')
+}
+
+export interface ArchiveScanCursor { pages: number | null, id: number }
+export interface ArchiveScanPage {
+  archiveId: number
+  rows: Record<string, unknown>[]
+  nextCursor: ArchiveScanCursor | null
+}
+
+export function getArchiveScanPage(archiveId: number, cursor: ArchiveScanCursor | null, signal?: AbortSignal) {
+  return getRequest<ArchiveScanPage>(`/api/v1/system/data-relations/archives/${archiveId}/scans`, {
+    params: { limit: 50, afterPage: cursor?.pages ?? undefined, afterId: cursor?.id },
+    signal,
+    skipGlobalError: true,
+  })
 }

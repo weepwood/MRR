@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope } from 'vue'
+import { createPrintPlan, defaultPrintSettings } from '../../utils/print-document'
 import { useArchivePrint } from '../useArchivePrint'
 
 const message = vi.hoisted(() => ({ error: vi.fn(), warning: vi.fn() }))
@@ -49,6 +50,17 @@ afterEach(() => {
 })
 
 describe('print readiness and cleanup', () => {
+  it('uses the confirmed filename in both native document titles and restores the application title', async () => {
+    const p = printer([true])
+    const original = document.title
+    const name = '00800001-00800001-测试甲'
+    const plan = createPrintPlan(p.images, defaultPrintSettings(), '', 14, name)
+    p.win.print.mockImplementation(() => { expect(document.title).toBe(name) })
+    await p.task.printSelected(p.images, plan)
+    expect(p.doc.write.mock.calls[0][0]).toContain(`<title>${name}</title>`)
+    expect(p.win.print).toHaveBeenCalledOnce()
+    expect(document.title).toBe(original)
+  })
   it('cleans a frame if document generation fails before waiting begins', async () => {
     const p = printer([true])
     p.doc.write.mockImplementation(() => { throw new Error('synthetic document failure') })
@@ -65,6 +77,15 @@ describe('print readiness and cleanup', () => {
     })
     await p.task.printSelected(p.images)
     expect(p.win.print).toHaveBeenCalledOnce()
+    expect(document.querySelector('iframe')).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+  it('rejects a document whose loaded image count differs from the confirmed selection', async () => {
+    const p = printer([true])
+    const images = [...p.images, { id: 2, imageUrl: '/synthetic-2.jpg' }]
+    await p.task.printSelected(images, createPrintPlan(images, defaultPrintSettings()))
+    expect(p.win.print).not.toHaveBeenCalled()
+    expect(message.error).toHaveBeenCalledOnce()
     expect(document.querySelector('iframe')).toBeNull()
     expect(vi.getTimerCount()).toBe(0)
   })
@@ -142,9 +163,9 @@ describe('print readiness and cleanup', () => {
     expect(html).toContain('rotate-landscape')
     expect(html).toContain('rotate(-90deg)')
     // 页容器高度必须留出余量并禁止拆分，否则恰好整页会被分页舍入切出空白页
-    expect(html).toContain('calc(100vh - 2px)')
+    expect(html).toContain('height:296.4mm')
     expect(html).toContain('break-inside: avoid')
-    expect(html).toContain('size: A4 portrait')
+    expect(html).toContain('size: 210mm 297mm')
     await vi.advanceTimersByTimeAsync(2000)
     expect(document.querySelector('iframe')).toBeNull()
   })
@@ -161,6 +182,26 @@ describe('print readiness and cleanup', () => {
     await vi.advanceTimersByTimeAsync(2000)
     expect(document.querySelector('iframe')).toBeNull()
     expect(vi.getTimerCount()).toBe(0)
+  })
+  it('does not invoke native printing when authorization changes during image loading', async () => {
+    const p = printer(['pending'])
+    let allowed = true
+    const pending = p.task.printSelected(p.images, undefined, () => allowed)
+    allowed = false
+    Object.defineProperty(p.pages[0], 'naturalWidth', { value: 100 })
+    p.pages[0].dispatchEvent(new Event('load'))
+    await pending
+    expect(p.win.print).not.toHaveBeenCalled()
+    expect(document.querySelector('iframe')).toBeNull()
+  })
+  it('cancels preparation without invoking native print or raising an error', async () => {
+    const p = printer(['pending'])
+    const pending = p.task.printSelected(p.images)
+    p.task.cancelPrint()
+    await pending
+    expect(p.win.print).not.toHaveBeenCalled()
+    expect(document.querySelector('iframe')).toBeNull()
+    expect(message.error).not.toHaveBeenCalled()
   })
   it('does not allocate a second frame for overlapping print requests', async () => {
     const p = printer(['pending'])

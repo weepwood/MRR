@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import process from 'node:process'
 import { chromium } from '@playwright/test'
+import JSZip from 'jszip'
 import { preview } from 'vite'
 
 async function smokePagesDemo() {
@@ -45,6 +46,51 @@ async function smokePagesDemo() {
     assert.equal(mockResponses.user?.data?.username, 'admin', '用户信息必须来自浏览器 Mock')
     assert.equal(mockResponses.scans?.data?.list?.length, 3, '扫描记录必须由浏览器 Mock 返回')
 
+    const publicConfig = await page.evaluate(async () => {
+      const get = path => fetch(`/proxy/api/v1/public/config/${path}`).then(response => response.json())
+      const [login, environment, docs, session] = await Promise.all([
+        get('login-page'),
+        get('client-environment'),
+        get('documentation'),
+        fetch('/proxy/api/v1/documentation/session', { method: 'POST' }).then(response => response.json()),
+      ])
+      return { login, environment, docs, session }
+    })
+    assert.equal(publicConfig.login.data.loginEnvironmentLabel, '静态演示环境')
+    assert.equal(publicConfig.login.data.systemAdminContactVisible, false)
+    assert.equal(publicConfig.environment.code, 503)
+    assert.equal(publicConfig.environment.data, undefined)
+    assert.deepEqual(publicConfig.docs.data, { documentationUserGuideUrl: '', documentationDeveloperUrl: '', documentationOperationsUrl: '' })
+    assert.equal(publicConfig.session.code, 503)
+    const uiSettings = await page.evaluate(() => fetch('/proxy/api/v1/settings/ui').then(response => response.json()))
+    assert.equal(uiSettings.code, 200)
+    assert.ok(Object.keys(uiSettings.data).every(key => key === 'adminAppSettings'), 'UI设置接口只暴露界面配置')
+    const queryDiagnostics = await page.evaluate(() => fetch('/proxy/api/v1/operations/query-diagnostics', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bah: 'synthetic' }) }).then(response => response.json()))
+    assert.equal(queryDiagnostics.code, 503, '静态演示不得伪造数据库诊断结果')
+    const demoBrowse = await page.evaluate(async () => {
+      const get = path => fetch(`/proxy/api/v1/system/database/browse/tables${path}`).then(response => response.json())
+      const tables = await get('')
+      const schema = await get('/scan')
+      const first = await get('/scan/rows?page=1&size=50')
+      const second = await get(`/scan/rows?page=2&size=50&cursor=${encodeURIComponent(first.data.nextCursor)}`)
+      const filtered = await get(`/scan/rows?filter=${encodeURIComponent('bah:EQ:26070000')}`)
+      const unknown = await get('/unknown')
+      return { tables, schema, first, second, filtered, unknown }
+    })
+    assert.equal(demoBrowse.tables.data.length, 2)
+    assert.equal(demoBrowse.schema.data.maxPageSize, 50)
+    assert.equal(demoBrowse.first.data.rows.length, 50)
+    assert.equal(demoBrowse.second.data.rows.length, 14)
+    assert.equal(new Set([...demoBrowse.first.data.rows, ...demoBrowse.second.data.rows].map(row => row.id)).size, 64)
+    assert.equal(demoBrowse.filtered.data.rows.length, 2)
+    assert.ok(demoBrowse.filtered.data.rows.every(row => row.bah === '26****00'))
+    assert.equal(demoBrowse.unknown.code, 404)
+    const denied = await page.evaluate(async () => {
+      const call = (path, method = 'GET') => fetch(`/proxy/api/v1/${path}`, { method }).then(response => response.json())
+      return Promise.all([call('external/archive/session', 'POST'), call('external/archive/context'), call('external/archive/images'), call('auth/users', 'POST'), call('auth/password/required-change', 'POST'), call('search/archive-cases', 'POST'), call('patients/1', 'PUT'), call('data-exchange/patients/import', 'POST')])
+    })
+    assert.ok(denied.every(result => result.code === 503 && result.data === undefined), '不得伪造真实认证或医疗写入成功')
+
     // Verify shared records through the actual static browser Mock.
     const relations = await page.evaluate(async () => {
       const get = path => fetch(`/proxy/api/v1/${path}`).then(response => response.json())
@@ -87,6 +133,30 @@ async function smokePagesDemo() {
       }
     }
 
+    // Patient analytics uses the same synthetic records as the list.
+    const patientAnalytics = await page.evaluate(async () => {
+      const get = path => fetch(`/proxy/api/v1/${path}`).then(response => response.json())
+      const [summary, missing, groups, confirmed, departments, invalidYear] = await Promise.all([
+        get('patients/analytics/summary'),
+        get('patients/analytics/missing-idcard?page=1&size=1'),
+        get('patients/analytics/multi-record-groups?page=1&size=20&includeSuspected=true'),
+        get('patients/analytics/multi-record-groups?page=1&size=20&includeSuspected=false'),
+        get('statistics/departments'),
+        get('patients/analytics/summary?year=1899'),
+      ])
+      return { summary, missing, groups, confirmed, departments, invalidYear }
+    })
+    assert.equal(patientAnalytics.summary.data.totalRecords, allPatients.length)
+    assert.equal(patientAnalytics.summary.data.missingIdCardRecords, allPatients.filter(row => !row.idCard).length)
+    assert.equal(patientAnalytics.missing.data.total, patientAnalytics.summary.data.missingIdCardRecords)
+    assert.equal(patientAnalytics.missing.data.list.length, 1)
+    assert.equal(patientAnalytics.groups.data.total, 2)
+    assert.equal(patientAnalytics.confirmed.data.total, 1)
+    assert.equal(patientAnalytics.confirmed.data.list[0].matchType, 'IDCARD')
+    assert.match(patientAnalytics.confirmed.data.list[0].maskedIdCard, /^000\*+\d{4}$/)
+    assert.deepEqual(patientAnalytics.departments.data, [...new Set(allPatients.map(row => row.department))].sort())
+    assert.equal(patientAnalytics.invalidYear.code, 400)
+
     // A historical year and type must produce the same rows in details,
     // daily aggregates and the actual downloadable CSV.
     const historical = await page.evaluate(async () => {
@@ -120,8 +190,11 @@ async function smokePagesDemo() {
     const migration = await page.evaluate(async () => {
       const get = path => fetch(`/proxy/api/v1/oss/migration/${path}`).then(response => response.json())
       const [stats, pending, waiting, folders, readiness] = await Promise.all([
-        get('statistics'), get('pending?limit=100'), get('management/waiting-sjh?limit=100'),
-        get('pending-folders'), get('readiness?sampleSize=2'),
+        get('statistics'),
+        get('pending?limit=100'),
+        get('management/waiting-sjh?limit=100'),
+        get('pending-folders'),
+        get('readiness?sampleSize=2'),
       ])
       return { stats, pending, waiting, folders, readiness }
     })
@@ -170,9 +243,13 @@ async function smokePagesDemo() {
     assert.ok(archiveAssets.loaded.every(Boolean), '档案袋影像必须在真实 Pages 浏览器中成功解码')
 
     const writes = await page.evaluate(async () => {
-      const req = (path, body) => fetch(`/proxy/api/v1/${path}`, body === undefined ? undefined : {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-      }).then(response => response.json())
+      const req = (path, body) => fetch(`/proxy/api/v1/${path}`, body === undefined
+        ? undefined
+        : {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          }).then(response => response.json())
       const before = await req('oss/migration/statistics')
       const upload = await req('oss/upload', { scanIds: [1, 1, 99999] })
       const scan = await req('scan/1')
@@ -216,7 +293,9 @@ async function smokePagesDemo() {
       const key = prefix + filename
       const get = (path, params) => fetch(`/proxy/api/v1/oss/browser${path}?${new URLSearchParams(params)}`).then(response => response.json())
       const [listing, signed, missing] = await Promise.all([
-        get('', { prefix }), get('/url', { key }), get('/url', { key: prefix + 'missing.jpg' }),
+        get('', { prefix }),
+        get('/url', { key }),
+        get('/url', { key: `${prefix}missing.jpg` }),
       ])
       const image = new Image()
       image.src = signed.data.ossUrl
@@ -232,7 +311,9 @@ async function smokePagesDemo() {
     const execution = await page.evaluate(async () => {
       const get = path => fetch(`/proxy/api/v1/${path}`).then(response => response.json())
       const post = (path, body) => fetch(`/proxy/api/v1/${path}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
       }).then(response => response.json())
       const before = await get('oss/migration/statistics')
       const scan = (await get('scan/13')).data
@@ -262,7 +343,8 @@ async function smokePagesDemo() {
 
     const boxes = await page.evaluate(async () => {
       const request = (path, method = 'GET', body) => fetch(`/proxy/api/v1/archive-box-records${path}`, {
-        method, ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+        method,
+        ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
       }).then(response => response.json())
       const before = await request('/summary')
       const rows = await request('?page=1&size=100')
@@ -289,9 +371,13 @@ async function smokePagesDemo() {
     assert.deepEqual(boxes.before.data, boxes.after.data)
 
     const ocr = await page.evaluate(async () => {
-      const request = (path, body) => fetch(`/proxy/api/v1/${path}`, body === undefined ? undefined : {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-      }).then(response => response.json())
+      const request = (path, body) => fetch(`/proxy/api/v1/${path}`, body === undefined
+        ? undefined
+        : {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          }).then(response => response.json())
       const before = await request('scan/3/ocr')
       const created = await request('archive-records/2/ocr/jobs', { idempotencyKey: 'pages-ocr' })
       const reused = await request('archive-records/2/ocr/jobs', { idempotencyKey: 'pages-ocr' })
@@ -300,13 +386,17 @@ async function smokePagesDemo() {
         await new Promise(resolve => setTimeout(resolve, 250))
         detail = await request(`ocr/jobs/${created.data.id}`)
       }
-      const [full, hidden, items, scan, list] = await Promise.all([
-        request('scan/3/ocr?full=true'), request('scan/3/ocr'),
-        request(`ocr/jobs/${created.data.id}/items`), request('scan/3'), request('archive-records/2/ocr/jobs'),
+      const [full, hidden, items, scan, list, suggestions] = await Promise.all([
+        request('scan/3/ocr?full=true'),
+        request('scan/3/ocr'),
+        request(`ocr/jobs/${created.data.id}/items`),
+        request('scan/3'),
+        request('archive-records/2/ocr/jobs'),
+        request(`classification/jobs/${created.data.id}/suggestions`),
       ])
       const another = await request('archive-records/6/ocr/jobs', { idempotencyKey: 'pages-cancel' })
       const cancelled = await request(`ocr/jobs/${another.data.id}/cancel`, {})
-      return { before, created, reused, detail, full, hidden, items, scan, list, cancelled }
+      return { before, created, reused, detail, full, hidden, items, scan, list, suggestions, cancelled }
     })
     assert.equal(ocr.before.data.status, 'PENDING')
     assert.equal(ocr.created.data.plannedCount, 2)
@@ -315,7 +405,12 @@ async function smokePagesDemo() {
     assert.equal(ocr.detail.data.processedCount, 2)
     assert.ok(ocr.full.data.text.includes('合成影像'))
     assert.equal(ocr.hidden.data.text, null)
-    assert.deepEqual(ocr.items.data.map(item => item.status), ['NO_MATCH', 'LOW_CONFIDENCE'])
+    assert.deepEqual(ocr.items.data.map(item => item.status), ['SUGGESTED', 'LOW_CONFIDENCE'])
+    assert.equal(ocr.suggestions.data.length, 1)
+    assert.equal(ocr.suggestions.data[0].scanId, 3)
+    assert.equal(ocr.suggestions.data[0].reviewStatus, 'PENDING')
+    assert.equal(ocr.suggestions.data[0].autoEligible, false)
+    assert.equal(ocr.items.data[0].suggestedType, ocr.suggestions.data[0].suggestedType)
     assert.equal(ocr.scan.data.btype, 0)
     assert.equal(ocr.list.data[0].id, ocr.created.data.id)
     assert.equal(ocr.cancelled.data.status, 'CANCELLED')
@@ -341,8 +436,23 @@ async function smokePagesDemo() {
     assert.match(page.url(), /\/MRR\/#\/records/, '刷新必须保留 hash 路由')
 
     // 演示模式退出登录：守卫不得用 Dev User 自动重新登录，登录页必须可以驻留。
-    await page.getByRole('button', { name: '账号菜单：Dev User' }).click({ timeout: 15_000 })
-    await page.getByRole('menuitem', { name: '退出登录' }).click({ timeout: 15_000 })
+    const openLogout = async () => {
+      await page.getByRole('button', { name: '账号菜单：Dev User' }).click({ timeout: 15_000 })
+      await page.getByRole('menuitem', { name: '退出登录' }).click({ timeout: 15_000 })
+      const dialog = page.getByRole('dialog', { name: '确认退出登录？' })
+      await dialog.waitFor({ state: 'visible', timeout: 15_000 })
+      return dialog
+    }
+    const initialToken = await page.evaluate(() => localStorage.getItem('mrr:auth:token'))
+    assert.ok(initialToken, '主动退出前必须存在演示会话')
+    let logoutDialog = await openLogout()
+    await logoutDialog.getByRole('button', { name: '取消', exact: true }).click({ timeout: 15_000 })
+    await logoutDialog.waitFor({ state: 'hidden', timeout: 15_000 })
+    assert.match(page.url(), /#\/records/, '取消退出必须保留当前页面')
+    assert.equal(await page.evaluate(() => localStorage.getItem('mrr:auth:token')), initialToken, '取消退出不能清除会话')
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('mrr:demo:logged-out')), null)
+    logoutDialog = await openLogout()
+    await logoutDialog.getByRole('button', { name: '退出登录', exact: true }).click({ timeout: 15_000 })
     await page.waitForURL(/#\/login/, { timeout: 15_000 })
     await page.waitForSelector('#login-account', { timeout: 15_000 })
     await page.waitForTimeout(1200)
@@ -377,16 +487,135 @@ async function smokePagesDemo() {
     assert.equal(download.suggestedFilename(), '存储说明.txt')
     assert.match(await readFile(await download.path(), 'utf8'), /MRR 文件浏览演示数据/)
 
+    // Verify all remaining demo routes in the built static application.
+    const finalContracts = await page.evaluate(async () => {
+      const call = (path, method = 'GET', body) => fetch(`/proxy/api/v1/${path}`, {
+        method,
+        ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+      }).then(response => response.json())
+      const templates = await Promise.all(['patients', 'statistics', 'archive-boxes', 'scan'].map(key => call(`data-exchange/${key}/template`)))
+      const exports = await Promise.all(['patients', 'statistics', 'archives', 'archive-boxes', 'scan'].map(key => call(`data-exchange/${key}/export/csv`)))
+      const excel = await call('patients/export/excel?keyword=26070000')
+      const audit = await call('logs/audit/images/export?scope=user&value=admin')
+      const legacy = await call('img/image/00800001/991000/26.07.13/0001.jpg')
+      const oss = await call('img/oss-image/1')
+      const invalid = await Promise.all([call('img/image/26070000/320001/26.07.13/0001.jpg'), call('img/oss-image/16'), call('img/image/obsolete')])
+      const before = await call('settings/schema')
+      const changed = await call('settings/loginMaxAttempts', 'PUT', { value: '7' })
+      const after = await call('settings/schema')
+      const bad = await call('settings', 'PUT', { loginMaxAttempts: '2', accessLogRetentionDays: '30' })
+      const unchanged = await call('settings/schema')
+      const restored = await call('settings/loginMaxAttempts', 'DELETE')
+      const final = await call('settings/schema')
+      const directoryChanged = await call('settings/imageDirectoryRoutingRules', 'PUT', { value: '[]' })
+      const directoryEmpty = await call('settings/schema')
+      const directoryRestored = await call('settings/imageDirectoryRoutingRules', 'DELETE')
+      const directoryFinal = await call('settings/schema')
+      return { templates, exports, excel, audit, legacy, oss, invalid, before, changed, after, bad, unchanged, restored, final, directoryChanged, directoryEmpty, directoryRestored, directoryFinal }
+    })
+    assert.ok(finalContracts.templates.every(r => r.code === 200 && r.data.text.startsWith('\uFEFF')))
+    assert.ok(finalContracts.exports.every(r => r.code === 200 && r.data.text.split('\r\n').length > 2))
+    const workbook = await JSZip.loadAsync(finalContracts.excel.data.base64, { base64: true })
+    const worksheet = await workbook.file('xl/worksheets/sheet1.xml').async('string')
+    assert.match(worksheet, /26070000/)
+    assert.doesNotMatch(worksheet, /26070001|00000020000101|<f>/)
+    assert.ok(finalContracts.audit.data.text.split('\r\n').slice(1, -1).every(row => row.split(',')[1] === 'admin'))
+    assert.match(finalContracts.legacy.data.svg, /合成影像/)
+    assert.match(finalContracts.oss.data.svg, /合成影像/)
+    assert.deepEqual(finalContracts.invalid.map(r => r.code), [400, 404, 410])
+    const setting = (result, key) => result.data.items.find(item => item.key === key)
+    assert.equal(finalContracts.before.data.items.length, 12)
+    assert.equal(finalContracts.changed.code, 200)
+    assert.equal(setting(finalContracts.after, 'loginMaxAttempts').effectiveValue, '7')
+    assert.equal(finalContracts.bad.code, 400)
+    assert.equal(setting(finalContracts.unchanged, 'accessLogRetentionDays').effectiveValue, setting(finalContracts.before, 'accessLogRetentionDays').effectiveValue)
+    assert.equal(finalContracts.restored.code, 200)
+    assert.equal(setting(finalContracts.final, 'loginMaxAttempts').overrideValue, null)
+    assert.equal(setting(finalContracts.final, 'loginMaxAttempts').effectiveValue, '5')
+    assert.equal(finalContracts.directoryChanged.code, 200)
+    assert.equal(setting(finalContracts.directoryEmpty, 'imageDirectoryRoutingRules').effectiveValue, '[]')
+    assert.equal(finalContracts.directoryRestored.code, 200)
+    assert.equal(setting(finalContracts.directoryFinal, 'imageDirectoryRoutingRules').effectiveValue, setting(finalContracts.before, 'imageDirectoryRoutingRules').defaultValue)
+
+    // Verify real downloads rather than treating a mock success envelope as a file.
+    const exportsPage = await browser.newPage()
+    exportsPage.on('pageerror', error => pageErrors.push(error.message))
+    await exportsPage.goto(`${appUrl}#/archive?bah=00800001`)
+    const exportActions = exportsPage.locator('.archive-bottom-actions')
+    const wholeButton = exportActions.getByRole('button', { name: /下载病案/ })
+    await wholeButton.waitFor({ timeout: 20000 })
+    const [wholeZipDownload] = await Promise.all([exportsPage.waitForEvent('download', { timeout: 20000 }), wholeButton.click()])
+    const wholeZip = await JSZip.loadAsync(await readFile(await wholeZipDownload.path()))
+    assert.equal(Object.keys(wholeZip.files).length, 15)
+    assert.match(await wholeZip.file('image-91001.svg').async('string'), /合成影像 · 非真实病案/)
+    await exportsPage.locator('.thumb-item').first().hover()
+    await exportsPage.locator('.thumb-check').first().click()
+    const [selectedZipDownload] = await Promise.all([
+      exportsPage.waitForEvent('download', { timeout: 20000 }),
+      exportActions.getByRole('button', { name: /导出选中 ZIP（1）/ }).click(),
+    ])
+    assert.equal(Object.keys((await JSZip.loadAsync(await readFile(await selectedZipDownload.path()))).files).length, 2)
+    const [pdfDownload] = await Promise.all([
+      exportsPage.waitForEvent('download', { timeout: 20000 }),
+      exportActions.getByRole('button', { name: /导出选中 PDF（1）/ }).click(),
+    ])
+    const pdfBytes = await readFile(await pdfDownload.path())
+    assert.equal(pdfBytes.subarray(0, 8).toString(), '%PDF-1.4')
+    assert.match(pdfBytes.toString('latin1'), /\/Type \/Pages \/Count 1/)
+    assert.match(pdfBytes.toString('latin1'), /%%EOF\s*$/)
+    await exportsPage.close()
+
+    // Exercise the independent workbench and real bundled binary Mock end to end.
+    const workbench = await browser.newPage()
+    workbench.on('pageerror', error => pageErrors.push(error.message))
+    await workbench.goto(`${appUrl}#/archive-workbench`)
+    const archiveInput = workbench.getByRole('textbox', { name: '病案查询值' })
+    await archiveInput.waitFor({ timeout: 20000 })
+    await archiveInput.fill('26070000')
+    await archiveInput.press('Enter')
+    const samples = workbench.getByRole('group', { name: '有效影像列表' })
+    await samples.getByRole('button').first().click({ timeout: 20000 })
+    const scanImage = workbench.getByAltText('待核对影像')
+    await scanImage.waitFor({ timeout: 20000 })
+    await workbench.waitForFunction(() => {
+      const img = document.querySelector('img[alt="待核对影像"]')
+      return img?.complete && img.naturalWidth > 0
+    })
+    assert.match(await scanImage.getAttribute('src'), /^blob:/)
+    await workbench.getByRole('button', { name: '识别文字', exact: true }).click()
+    await workbench.getByRole('region', { name: '影像文字识别' }).waitFor({ timeout: 15000 })
+    await workbench.close()
+
     // Use the actual bundled browser Mock, not Playwright page.route stubs.
     const opsPage = await browser.newPage()
     opsPage.on('pageerror', error => pageErrors.push(error.message))
     await opsPage.goto(`${appUrl}#/operations-center`)
     await opsPage.locator('.overview-dashboard').getByText('当前允许业务写入。').waitFor({ timeout: 20_000 })
+    await opsPage.getByRole('heading', { name: '运行历史与容量趋势' }).waitFor({ timeout: 20000 })
+    await opsPage.getByRole('img', { name: 'JVM 堆内存历史' }).waitFor({ timeout: 20000 })
+    await opsPage.getByText('配置检查未启用', { exact: true }).waitFor({ timeout: 20000 })
+    assert.equal(await opsPage.getByRole('button', { name: '校验配置语法' }).isDisabled(), true)
+    const history = await opsPage.evaluate(() => fetch('/proxy/api/v1/operations/history?hours=168').then(response => response.json()))
+    assert.equal(history.data.hours, 168)
+    await opsPage.getByRole('heading', { name: '持久存储熔断事件' }).waitFor({ timeout: 20000 })
+    const circuits = await opsPage.evaluate(() => fetch('/proxy/api/v1/operations/storage-circuit-history?hours=168').then(response => response.json()))
+    assert.equal(circuits.data.hours, 168)
+    assert.equal(circuits.data.events.length, 5)
+    assert.equal(circuits.data.events[0].eventType, 'RECOVERED')
+
+    assert.ok(history.data.samples.length > 0 && history.data.samples.length <= 2017)
+    const disabledCheck = await opsPage.evaluate(() => fetch('/proxy/api/v1/operations/nginx/check', { method: 'POST' }).then(response => response.json()))
+    assert.equal(disabledCheck.data.status, 'DISABLED')
+
     const simulated = await opsPage.evaluate(async () => {
       async function request(path, body) {
-        const options = body === undefined ? undefined : {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-        }
+        const options = body === undefined
+          ? undefined
+          : {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(body),
+            }
         return fetch(`/proxy/api/v1/${path}`, options).then(response => response.json())
       }
       const database = await request('system/database/overview')

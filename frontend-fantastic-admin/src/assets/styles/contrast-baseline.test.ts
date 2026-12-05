@@ -3,6 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { darkTheme, lightTheme } from '../../../themes'
+import { readElementPlusCss } from './read-element-plus-css'
 
 /*
  * 对比度基线锁定测试（DESIGN.md §2.2、§5.3、§10）。
@@ -24,7 +25,7 @@ const projectRoot = path.resolve(styleDir, '../../..')
 
 const read = (relative: string) => fs.readFileSync(path.join(projectRoot, relative), 'utf8')
 
-const elementPlusOverrides = read('src/assets/styles/element-plus-overrides.css')
+const elementPlusOverrides = readElementPlusCss()
 const formControls = read('src/assets/styles/components/form-controls.css')
 const browserCompatibility = read('src/assets/styles/browser-compatibility.css')
 const navSearch = read('src/layouts/components/Topbar/Toolbar/NavSearch/index.vue')
@@ -150,17 +151,21 @@ describe('占位符与提示文字（规则锁定）', () => {
     expect(elementPlusOverrides, 'select 未选提示（is-transparent）需同组覆盖').toMatch(/body \.el-select \.el-select__selected-item\.is-transparent,/)
   })
 
-  it('占位符（Fa 控件）不得在 muted 之上叠加透明度', () => {
-    const matched = formControls.match(/\.fa-input-control::placeholder[\s\S]{0,80}?\{([^}]*)\}/)
-    expect(matched, 'form-controls.css 缺少占位符规则').toBeTruthy()
-    expect(matched![1]).not.toMatch(/opacity/)
+  it('统一输入和文本域占位符不叠加透明度', () => {
+    const match = elementPlusOverrides.match(/body \.el-input__inner::placeholder,[\s\S]*?body \.el-select__placeholder\s*\{([^}]*)\}/)
+    expect(match).toBeTruthy()
+    expect(match![1]).toContain('var(--mrr-muted-foreground)')
+    expect(match![1]).not.toMatch(/opacity/)
   })
 
   it('顶栏搜索提示文字不得使用透明度弱化的 muted', () => {
     expect(navSearch, '/数字 透明度档会压到 2.4:1').not.toMatch(/muted-foreground\/\d+/)
     expect(navSearch).toMatch(/text-muted-foreground/)
     // group-hover 需要 .group 祖先，否则悬停变色是死代码
-    expect(navSearch).toMatch(/mx-2 px-3 group/)
+    expect(navSearch).toMatch(/mrr-toolbar-search group/)
+    const surface = ruleBody(formControls, '.el-button.mrr-toolbar-search')
+    expect(surface).toContain('padding-inline: 12px')
+    expect(surface).toContain('margin-inline: 8px')
   })
 
   it('置顶徽标文字必须用前景色，避免主色调淡底组合低于 4.5:1', () => {

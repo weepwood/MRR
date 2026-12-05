@@ -49,6 +49,23 @@ export function useSelection<T extends Selectable>(validItems: ComputedRef<T[]>)
     selectedIds.value = next
   }
 
+  /** Replace only the active filter's selection; leave other categories intact. */
+  function selectItems(items: T[], scope: T[], additive = false): void {
+    const next = new Set(selectedIds.value)
+    if (!additive) {
+      for (const item of scope) {
+        next.delete(keyOf(item))
+      }
+    }
+    for (const item of items) {
+      const key = keyOf(item)
+      if (key) {
+        next.add(key)
+      }
+    }
+    selectedIds.value = next
+  }
+
   function selectAllVisible(): void {
     if (selectedIds.value.size === validItems.value.length && validItems.value.length > 0) {
       selectedIds.value = new Set()
@@ -81,6 +98,7 @@ export function useSelection<T extends Selectable>(validItems: ComputedRef<T[]>)
     isSelected,
     toggleSelect,
     toggleItems,
+    selectItems,
     selectAllVisible,
     clear,
   }

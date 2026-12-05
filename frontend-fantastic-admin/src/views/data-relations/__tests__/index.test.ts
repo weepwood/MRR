@@ -15,7 +15,15 @@ const apiMocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/modules/data-relations', () => apiMocks)
+vi.mock('@/api/modules/classification', () => ({ getReviewImage: vi.fn() }))
+vi.mock('@/api/modules/repair-orders', () => ({ listRepairOrders: vi.fn(), getRepairEvents: vi.fn(), proposeRepairOrder: vi.fn(), actOnRepairOrder: vi.fn() }))
+vi.mock('@/api/modules/archive-manifest', () => ({ getLatestManifest: vi.fn(), getManifestHistory: vi.fn(), getManifestVersion: vi.fn(), getManifestIssues: vi.fn(), startManifest: vi.fn(), cancelManifest: vi.fn() }))
+const sessionMock = vi.hoisted(() => ({ roleCode: 'ADMIN', permissions: ['system:read', 'record:read'] }))
+vi.mock('@/store/modules/user', () => ({
+  useUserStore: () => ({ token: 'synthetic-session', isSessionVerified: true, profile: { roleCode: sessionMock.roleCode }, permissions: sessionMock.permissions }),
+}))
 vi.mock('element-plus', () => ({
+  ElMessageBox: { confirm: vi.fn() },
   ElMessage: {
     error: vi.fn(),
     info: vi.fn(),
@@ -74,8 +82,9 @@ const overview = {
   notes: ['mr_scan 覆盖率来自 PostgreSQL 统计信息'],
 }
 
-function mountPage() {
+function mountPage(archiveOnly = false) {
   return mount(DataRelationWorkbenchPage, {
+    props: { archiveOnly },
     global: {
       components: { MrrPageHeader, MrrPageShell },
       directives: {
@@ -83,6 +92,7 @@ function mountPage() {
       },
       stubs: {
         'FaIcon': true,
+        'RouterLink': true,
         'el-alert': {
           props: ['title'],
           template: '<div class="el-alert">{{ title }}</div>',
@@ -140,6 +150,8 @@ function mountPage() {
 
 describe('dataRelationWorkbenchPage', () => {
   beforeEach(() => {
+    sessionMock.roleCode = 'ADMIN'
+    sessionMock.permissions = ['system:read', 'record:read']
     Object.values(apiMocks).forEach(mock => mock.mockReset())
     apiMocks.getDataRelationOverview.mockResolvedValue({ code: 200, data: overview })
     apiMocks.getDataQualitySummary.mockResolvedValue({
@@ -168,13 +180,39 @@ describe('dataRelationWorkbenchPage', () => {
     })
   })
 
+  it('独立病案入口直接展示查询且不请求全局治理数据', async () => {
+    const wrapper = mountPage(true)
+    await flushPromises()
+    expect(wrapper.findComponent(MrrPageHeader).props('title')).toBe('病案工作台')
+    expect(wrapper.text()).toContain('查找病案')
+    expect(wrapper.text()).not.toContain('关系健康度')
+    expect(wrapper.text()).not.toContain('执行检查')
+    expect(apiMocks.getDataRelationOverview).not.toHaveBeenCalled()
+    expect(apiMocks.getDataQualitySummary).not.toHaveBeenCalled()
+    expect(apiMocks.getDataQualityIssues).not.toHaveBeenCalled()
+    expect(apiMocks.runDataQualityChecks).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('系统读取角色保留规则摘要但不请求或显示医疗样本', async () => {
+    sessionMock.roleCode = 'READER'
+    sessionMock.permissions = ['system:read']
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(apiMocks.getDataQualitySummary).toHaveBeenCalledTimes(1)
+    expect(apiMocks.getDataQualityIssues).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('查看异常样本需要病案读取权限')
+    expect(wrapper.text()).not.toContain('00789508')
+    wrapper.unmount()
+  })
+
   it('loads overview and latest quality results without starting a new check', async () => {
     const wrapper = mountPage()
     await flushPromises()
 
     expect(apiMocks.getDataRelationOverview).toHaveBeenCalledTimes(1)
     expect(apiMocks.getDataQualitySummary).toHaveBeenCalledTimes(1)
-    expect(apiMocks.getDataQualityIssues).toHaveBeenCalledWith(300)
+    expect(apiMocks.getDataQualityIssues).toHaveBeenCalledWith(300, 7)
     expect(apiMocks.runDataQualityChecks).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('数据关系工作台')
     expect(wrapper.text()).toContain('查找病案')
@@ -183,7 +221,7 @@ describe('dataRelationWorkbenchPage', () => {
     expect(wrapper.text()).toContain('98.75%')
     expect(wrapper.text()).toContain('200,000')
     expect(wrapper.text()).toContain('扫描记录')
-    expect(wrapper.find('.relation-card .mrr-status-tag--warning').text()).toBe('WARNING')
+    expect(wrapper.find('.relation-card .mrr-status-tag--warning').text()).toBe('警告')
     expect(wrapper.text()).toContain('患者记录')
     expect(wrapper.text()).toContain('扫描记录主档关联缺失（估算）')
   })
@@ -192,7 +230,7 @@ describe('dataRelationWorkbenchPage', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    expect(wrapper.text()).toContain('第一阶段仅提供只读检查和修复预览')
+    expect(wrapper.text()).toContain('关联检查、影像完整性观察与修复预览集中查看')
     expect(wrapper.text()).toContain('修复预览')
   })
 
@@ -240,7 +278,7 @@ describe('dataRelationWorkbenchPage', () => {
     apiMocks.getArchiveRelationDetail.mockResolvedValueOnce({ data: { archive: { id: 7 }, statistics: [], patients: [], boxes: [], scanSummary: {}, scanSamples: [], comparisons: [], warnings: [] } })
     await wrapper.findAll('button').find(button => button.text() === '重试')!.trigger('click')
     await flushPromises()
-    expect(apiMocks.getArchiveRelationDetail).toHaveBeenLastCalledWith(7)
+    expect(apiMocks.getArchiveRelationDetail).toHaveBeenLastCalledWith(7, expect.any(AbortSignal))
     expect(wrapper.text()).toContain('病案主档 #7')
   })
 
@@ -259,6 +297,71 @@ describe('dataRelationWorkbenchPage', () => {
     expect(wrapper.text()).not.toContain('病案主档候选')
     expect(wrapper.text()).toContain('病案查询失败')
     expect(wrapper.text()).not.toContain('当前条件未找到病案主档')
+  })
+
+  it('单候选检索独立结束，详情仍加载，重复点击不重发', async () => {
+    const wrapper = mountPage(true)
+    const vm = wrapper.vm as any
+    let resolveDetail!: (value: unknown) => void
+    apiMocks.searchDataRelationArchives.mockResolvedValueOnce({ data: [{ id: 1, matchType: 'EXACT' }] })
+    apiMocks.getArchiveRelationDetail.mockReturnValueOnce(new Promise((resolve) => { resolveDetail = resolve }))
+    vm.searchValue = '00001'
+    void vm.searchArchives()
+    await flushPromises()
+    expect(vm.searchLoading).toBe(false)
+    expect(vm.detailLoading).toBe(true)
+    const candidate = wrapper.get('.archive-candidate')
+    expect(candidate.attributes('aria-pressed')).toBe('true')
+    await candidate.trigger('click')
+    expect(apiMocks.getArchiveRelationDetail).toHaveBeenCalledTimes(1)
+    resolveDetail({ data: { archive: { id: 1 }, statistics: [], patients: [], boxes: [], scanSummary: {}, scanSamples: [], comparisons: [], warnings: [] } })
+    await flushPromises()
+    await candidate.trigger('click')
+    expect(apiMocks.getArchiveRelationDetail).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('编辑查询条件立即隐藏旧候选和详情，未提交的新条件不会触发请求', async () => {
+    const wrapper = mountPage(true)
+    const vm = wrapper.vm as any
+    let resolveSearch!: (value: unknown) => void
+    vm.searchValue = '00001'
+    apiMocks.searchDataRelationArchives.mockReturnValueOnce(new Promise((resolve) => { resolveSearch = resolve }))
+    void vm.searchArchives()
+    await flushPromises()
+    const signal = apiMocks.searchDataRelationArchives.mock.calls[0][3] as AbortSignal
+    vm.searchValue = '00002'
+    await flushPromises()
+    expect(signal.aborted).toBe(true)
+    expect(vm.searchLoading).toBe(false)
+    resolveSearch({ data: [{ id: 1, matchType: 'EXACT' }] })
+    await flushPromises()
+    expect(wrapper.find('.archive-candidate').exists()).toBe(false)
+    expect(apiMocks.getArchiveRelationDetail).not.toHaveBeenCalled()
+    expect(apiMocks.searchDataRelationArchives).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('清空检索取消在途详情，不允许迟到响应重新打开病案', async () => {
+    const wrapper = mountPage(true)
+    const vm = wrapper.vm as any
+    let resolveDetail!: (value: unknown) => void
+    vm.searchValue = '00001'
+    apiMocks.searchDataRelationArchives.mockResolvedValueOnce({ data: [{ id: 1, matchType: 'EXACT' }] })
+    apiMocks.getArchiveRelationDetail.mockReturnValueOnce(new Promise((resolve) => { resolveDetail = resolve }))
+    void vm.searchArchives()
+    await flushPromises()
+    const signal = apiMocks.getArchiveRelationDetail.mock.calls[0][1] as AbortSignal
+    vm.searchValue = ''
+    await flushPromises()
+    expect(signal.aborted).toBe(true)
+    expect(wrapper.find('.archive-candidate').exists()).toBe(false)
+    expect(vm.detailLoading).toBe(false)
+    resolveDetail({ data: { archive: { id: 1 }, statistics: [], patients: [], boxes: [], scanSummary: {}, scanSamples: [], comparisons: [], warnings: [] } })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('病案主档 #1')
+    expect(vm.relationDetail).toBeNull()
+    wrapper.unmount()
   })
 
   it('新查询使旧查询和旧病案详情失效，并区分无匹配结果', async () => {

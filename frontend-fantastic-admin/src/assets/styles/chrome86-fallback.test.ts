@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { readElementPlusCss } from './read-element-plus-css'
 
 /*
  * Chrome 86 的 color-mix 回退契约。
@@ -118,23 +119,17 @@ describe('chrome 86 color-mix 回退契约', () => {
   })
 
   it('表格表头与行悬停底色由变量级重设兜底', () => {
-    const css = read('assets/styles/element-plus-overrides.css')
+    const css = readElementPlusCss()
     expect(css).toMatch(/--el-table-header-bg-color:\s*color-mix\(/)
     expect(css).toMatch(/@supports not \(color: color-mix\([^)]*\)\) \{[^@]*--el-table-header-bg-color:\s*var\(--mrr-muted\)/)
   })
 
-  it('工作台 widget 着色底面带静态回退', () => {
-    const { covering } = notBlockAwareness('views/home/DashboardWorkspace.vue')
-    for (const selector of [
-      '.dashboard-widget--color-blue',
-      '.dashboard-widget--color-green',
-      '.dashboard-widget--color-orange',
-      '.dashboard-widget--color-red',
-      '.dashboard-widget__icon, .widget-manager-item__icon',
-      '.pin-badge',
-    ]) {
-      expect(covering.has(selector)).toBe(true)
-    }
+  it('工作台表面、图标与拖拽反馈直接使用旧浏览器可用的静态颜色', () => {
+    const css = read('views/home/DashboardWorkspace.vue')
+    expect(css).toMatch(/background:\s*linear-gradient\(rgba?\(var\(--widget-tint-rgb\), var\(--widget-tint-alpha\)\)/)
+    expect(css).not.toMatch(/--widget-(surface|border):\s*color-mix/)
+    expect(css).toMatch(/background:\s*var\(--widget-icon-surface/)
+    expect(css).toMatch(/\.dashboard-widget\.is-drag-over\s*\{[^}]*border-color:\s*var\(--widget-accent\)/)
   })
 
   it('帮助页文档卡与注册页审核条带静态回退', () => {
@@ -155,11 +150,38 @@ describe('chrome 86 color-mix 回退契约', () => {
     expect(mark.covering.has('.security-mark')).toBe(true)
   })
 
+  it('主按钮与危险按钮在旧浏览器保留可见描边和危险悬停底色', () => {
+    const { covering } = notBlockAwareness('assets/styles/element-plus/foundation-buttons.css')
+    expect(covering.has('.el-button--danger:not(.is-link):not(.is-text):not(.is-plain):not(.is-disabled):hover')).toBe(true)
+    expect(covering.has('body .el-button--primary.is-plain')).toBe(true)
+    expect(covering.has('body .el-button--primary.is-plain:not(.is-disabled):hover')).toBe(true)
+    expect(covering.has('body .el-button--danger.is-plain')).toBe(true)
+  })
+
+  it('导航模式示意图和影像分类选中态先有可用基线，再按能力增强', () => {
+    const settings = read('views/settings/components/AppConfigPanel.vue')
+    expect(settings).toMatch(/\.mode::after\s*\{[^}]*background: var\(--el-color-primary\);[^}]*opacity: 0\.6;/)
+    expect(settings).toMatch(/\.mode-container\s*\{[^}]*background: var\(--mrr-tone-primary-soft\);/)
+    expect(settings).toMatch(/@supports \(color: color-mix\([^)]*\)\)\s*\{\s*\.mode-container\s*\{/)
+    const types = read('views/statistics/archive/components/TypeFilterBar.vue')
+    expect(types).toMatch(/\.type-tab-entry\.active\s*\{[^}]*border-color: var\(--mrr-navigation-active-border\);/)
+    expect(types).not.toMatch(/\.type-tab-entry\.active\s*\{[^}]*color-mix\(/)
+  })
+
   it('焦点环不自己算混色，走已带回退的 --mrr-ring', () => {
     for (const file of ['components/MrrTableActions/index.vue', 'components/SystemAdminContactPopover/index.vue']) {
       const css = read(file)
       expect(css).toMatch(/outline:\s*2px solid var\(--mrr-ring\)/)
       expect(css).not.toMatch(/outline:\s*2px solid color-mix\(/)
     }
+  })
+})
+
+describe('分段标签的 Chrome 86 选择器契约', () => {
+  it('首尾标签使用等价显式选择器而非 :is()', () => {
+    const css = read('assets/styles/components/form-controls.css')
+    expect(css).toContain('.mrr-segmented-tabs > .el-tabs__header .el-tabs__item:nth-child(2),')
+    expect(css).toContain('.mrr-segmented-tabs > .el-tabs__header .el-tabs__item:last-child {')
+    expect(css.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/:is\(/)
   })
 })

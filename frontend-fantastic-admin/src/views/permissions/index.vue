@@ -15,6 +15,7 @@ import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import { confirmDanger } from '@/composables/useDangerConfirm'
 import { useUserStore } from '@/store/modules/user'
 import { PERMISSION_DEFINITIONS, PERMISSION_HIERARCHY } from '@/utils/permission'
+import { getRequestErrorMessage } from '@/utils/request-error-message'
 
 defineOptions({ name: 'PermissionsPage' })
 
@@ -30,6 +31,9 @@ onBeforeUnmount(() => { disposed = true; editGeneration++ })
 const loadError = ref('')
 const roles = ref<AuthRole[]>([])
 const editingCode = ref<string | null>(null)
+const editVersion = ref<string | null>(null)
+const editConflict = ref(false)
+let editBaseline: AuthRole | null = null
 const defMap = new Map(permissionDefs.map(def => [def.value, def]))
 const editForm = reactive({
   name: '',
@@ -154,7 +158,11 @@ function isImpliedBy(permission: string): boolean {
 
 function startEdit(role: AuthRole) {
   if (saving.value || confirming.value || userStore.sessionEpoch !== pageSessionEpoch) { return }
+  if (!role.editVersion) { ElMessage.error('缺少角色编辑版本，请刷新页面后重试'); return }
   editGeneration++
+  editVersion.value = role.editVersion
+  editBaseline = { ...role }
+  editConflict.value = false
   editingCode.value = role.code ?? null
   editForm.name = role.name ?? ''
   editForm.description = role.description ?? ''
@@ -165,6 +173,9 @@ function cancelEdit() {
   if (saving.value) { return }
   editGeneration++
   editingCode.value = null
+  editVersion.value = null
+  editBaseline = null
+  editConflict.value = false
 }
 
 function addPermission(permission: string) {
@@ -180,15 +191,16 @@ function removePermission(permission: string) {
 }
 
 async function saveEdit(code: string) {
-  if (saving.value || confirming.value || disposed || editingCode.value !== code || !userStore.isSessionVerified || userStore.sessionEpoch !== pageSessionEpoch) { return }
-  const role = roles.value.find(item => item.code === code)
-  if (!role || isAdminRole(code)) { return }
+  if (saving.value || confirming.value || editConflict.value || !editVersion.value || disposed || editingCode.value !== code || !userStore.isSessionVerified || userStore.sessionEpoch !== pageSessionEpoch) { return }
+  const role = editBaseline
+  if (!role || role.code !== code || isAdminRole(code)) { return }
+  const expectedVersion = editVersion.value
   const generation = editGeneration
   const sessionEpoch = userStore.sessionEpoch
   const snapshot = { name: editForm.name, description: editForm.description, permissions: [...editForm.permissions] }
   const permissions = collapsePermissions(snapshot.permissions)
   const current = () => !disposed && userStore.isSessionVerified && userStore.sessionEpoch === sessionEpoch
-    && editGeneration === generation && editingCode.value === code
+    && editGeneration === generation && editingCode.value === code && editVersion.value === expectedVersion
   const unchanged = () => snapshot.name === editForm.name && snapshot.description === editForm.description
     && JSON.stringify(snapshot.permissions) === JSON.stringify(editForm.permissions)
   const details: DialogDetail[] = []
@@ -219,6 +231,7 @@ async function saveEdit(code: string) {
     if (!confirmed || !current() || !unchanged()) { return }
     saving.value = true
     await apiUser.updateRole(code, {
+      expectedVersion,
       name: snapshot.name || undefined,
       description: snapshot.description,
       permissions: permissions.join(','),
@@ -226,15 +239,27 @@ async function saveEdit(code: string) {
     if (!current()) { return }
     ElMessage.success('角色更新成功')
     editingCode.value = null
+    editVersion.value = null
+    editBaseline = null
     await loadPermissions()
   }
   catch (error: unknown) {
-    if (current()) { ElMessage.error((error as { message?: string })?.message || '角色更新失败') }
+    if (current()) {
+      const failure = error as { response?: { status?: number }, code?: number | string, status?: number | string }
+      editConflict.value = Number(failure?.response?.status ?? failure?.code ?? failure?.status) === 409
+      ElMessage.error(getRequestErrorMessage(error))
+    }
   }
   finally {
     confirming.value = false
     saving.value = false
   }
+}
+
+async function reloadRoleEdit() {
+  if (saving.value || confirming.value || disposed || userStore.sessionEpoch !== pageSessionEpoch) { return }
+  cancelEdit()
+  await loadPermissions()
 }
 
 async function loadPermissions() {
@@ -393,10 +418,13 @@ onMounted(loadPermissions)
                 </el-select>
 
                 <div class="edit-actions">
+                  <el-button v-if="editConflict" size="small" :disabled="saving || confirming" @click="reloadRoleEdit">
+                    放弃修改并刷新
+                  </el-button>
                   <el-button size="small" @click="cancelEdit">
                     取消
                   </el-button>
-                  <el-button size="small" type="primary" :loading="saving" :disabled="confirming" @click="saveEdit(role.code!)">
+                  <el-button size="small" type="primary" :loading="saving" :disabled="confirming || editConflict" @click="saveEdit(role.code!)">
                     保存
                   </el-button>
                 </div>

@@ -509,12 +509,15 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public AuthRole updateRole(String code, String name, String description, String permissions, Integer sortOrder) {
+    public AuthRole updateRole(String code, String name, String description, String permissions, Integer sortOrder, String expectedVersion) {
         authRoleMapper.lockAdminRole();
         requireCurrentPermission(Permissions.ROLE_MANAGE);
         AuthRole role = authRoleMapper.findByCode(code);
         if (role == null) {
             throw new IllegalArgumentException("角色不存在: " + code);
+        }
+        if (expectedVersion == null || !expectedVersion.equals(role.getEditVersion())) {
+            throw new BusinessException(409, "角色已被其他操作修改，请刷新后重新编辑");
         }
         if (name != null) role.setName(name);
         if (description != null) role.setDescription(description);

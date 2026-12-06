@@ -1,0 +1,91 @@
+package com.zjcxph.imgapi.scheduler;
+
+import com.zjcxph.imgapi.mapper.LogMapper;
+import com.zjcxph.imgapi.setting.RuntimeSettingStore;
+import com.zjcxph.imgapi.setting.SettingRegistry;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import java.time.LocalDateTime;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.*;
+import static org.mockito.ArgumentMatchers.*;
+
+class LogRetentionCleanerTest {
+    private final LogMapper mapper=mock(LogMapper.class);
+    private final RuntimeSettingStore settings=mock(RuntimeSettingStore.class);
+    private final LogRetentionCleaner cleaner=new LogRetentionCleaner(mapper,settings);
+    private final LocalDateTime cutoff=LocalDateTime.of(2020,1,1,0,0);
+
+    @BeforeEach void setup(){
+        when(settings.booleanValue(SettingRegistry.ACCESS_LOG_RETENTION_ENABLED)).thenReturn(true);
+        when(settings.intValue(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(1095);
+        when(settings.intValue(SettingRegistry.ACCESS_LOG_CLEANUP_BATCH_SIZE)).thenReturn(100);
+        when(settings.intValue(SettingRegistry.ACCESS_LOG_CLEANUP_MAX_BATCHES)).thenReturn(2);
+    }
+
+    @Test void retainsConfirmedBatchesWhenLaterDeletionFails(){
+        when(mapper.deleteOlderThan(cutoff,100)).thenReturn(100).thenThrow(new IllegalStateException("synthetic-private-detail"));
+        var result=cleaner.cleanupNow(cutoff);
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getDeleted()).isEqualTo(100);
+        assertThat(result.getBatches()).isEqualTo(1);
+        assertThat(result.getMessage()).doesNotContain("synthetic-private-detail");
+        assertThat(result.isDeletionOutcomeUncertain()).isTrue();
+        assertThat(result.isRemainingCountKnown()).isFalse();
+        verify(mapper,never()).countOlderThan(any());
+    }
+
+    @Test void retainsConfirmedBatchesWhenRemainingCountFails(){
+        when(mapper.deleteOlderThan(cutoff,100)).thenReturn(100,0);
+        when(mapper.countOlderThan(cutoff)).thenThrow(new IllegalStateException("synthetic-private-detail"));
+        var result=cleaner.cleanupNow(cutoff);
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getDeleted()).isEqualTo(100);
+        assertThat(result.getBatches()).isEqualTo(1);
+        assertThat(result.getMessage()).doesNotContain("synthetic-private-detail");
+        assertThat(result.isDeletionOutcomeUncertain()).isFalse();
+        assertThat(result.isRemainingCountKnown()).isFalse();
+    }
+
+    @Test void capsBatchesAndReportsRemainingRows(){
+        when(mapper.deleteOlderThan(cutoff,100)).thenReturn(100);
+        when(mapper.countOlderThan(cutoff)).thenReturn(50);
+        var result=cleaner.cleanupNow(cutoff);
+        assertThat(result.isSuccess()).isTrue();
+        assertThat(result.getDeleted()).isEqualTo(200);
+        assertThat(result.getBatches()).isEqualTo(2);
+        assertThat(result.getRemainingOlderThanCutoff()).isEqualTo(50);
+        assertThat(result.isRemainingCountKnown()).isTrue();
+        verify(mapper,times(2)).deleteOlderThan(cutoff,100);
+    }
+
+    @Test void scheduledAndManualCleanupDoNotOverlap() throws Exception {
+        var entered=new CountDownLatch(1);
+        var release=new CountDownLatch(1);
+        when(mapper.deleteOlderThan(any(),eq(100))).thenAnswer(invocation->{
+            entered.countDown();
+            if(!release.await(5,TimeUnit.SECONDS))throw new IllegalStateException("test gate timeout");
+            return 0;
+        });
+        try(var pool=Executors.newSingleThreadExecutor()){
+            var scheduled=pool.submit(cleaner::cleanExpiredLogs);
+            try {
+                assertThat(entered.await(3,TimeUnit.SECONDS)).isTrue();
+                var result=cleaner.cleanupNow(cutoff);
+                assertThat(result.isSkipped()).isTrue();
+                verify(mapper,times(1)).deleteOlderThan(any(),eq(100));
+            } finally {release.countDown();}
+            scheduled.get(5,TimeUnit.SECONDS);
+            assertThat(cleaner.cleanupNow(cutoff).isSuccess()).isTrue();
+        }
+    }
+
+    @Test void disabledScheduledCleanupDoesNotDelete(){
+        when(settings.booleanValue(SettingRegistry.ACCESS_LOG_RETENTION_ENABLED)).thenReturn(false);
+        cleaner.cleanExpiredLogs();
+        verifyNoInteractions(mapper);
+    }
+}

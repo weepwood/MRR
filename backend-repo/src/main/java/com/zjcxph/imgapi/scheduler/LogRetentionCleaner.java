@@ -10,6 +10,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Component
 public class LogRetentionCleaner {
@@ -18,6 +19,7 @@ public class LogRetentionCleaner {
 
     private final LogMapper logMapper;
     private final RuntimeSettingStore settingStore;
+    private final AtomicBoolean cleaning = new AtomicBoolean(false);
 
     public LogRetentionCleaner(LogMapper logMapper, RuntimeSettingStore settingStore) {
         this.logMapper = logMapper;
@@ -99,6 +101,22 @@ public class LogRetentionCleaner {
      *         - batches: 实际执行的批次数量
      */
     private LogRetentionCleanupResult performCleanup(LocalDateTime providedCutoff, boolean forceWhenDisabled) {
+        if (!cleaning.compareAndSet(false, true)) {
+            LogRetentionCleanupResult busy = new LogRetentionCleanupResult();
+            busy.setExecutedAt(LocalDateTime.now());
+            busy.setSkipped(true);
+            busy.setSuccess(false);
+            busy.setMessage("log retention cleanup already running");
+            return busy;
+        }
+        try {
+            return performCleanupOwned(providedCutoff, forceWhenDisabled);
+        } finally {
+            cleaning.set(false);
+        }
+    }
+
+    private LogRetentionCleanupResult performCleanupOwned(LocalDateTime providedCutoff, boolean forceWhenDisabled) {
         // 初始化结果对象并填充基本配置信息
         boolean enabled = isCleanupEnabled();
         LogRetentionCleanupResult result = new LogRetentionCleanupResult();
@@ -134,11 +152,14 @@ public class LogRetentionCleaner {
         result.setCutoff(cutoff);
         int totalDeleted = 0;
         int batches = 0;
+        boolean deletionInFlight = false;
 
         try {
             // 分批删除过期日志，避免长时间锁表
             while (batches < maxBatches) {
+                deletionInFlight = true;
                 int deleted = logMapper.deleteOlderThan(cutoff, batchSize);
+                deletionInFlight = false;
                 if (deleted <= 0) {
                     break;
                 }
@@ -150,6 +171,7 @@ public class LogRetentionCleaner {
             int remaining = logMapper.countOlderThan(cutoff);
             result.setDeleted(totalDeleted);
             result.setRemainingOlderThanCutoff(remaining);
+            result.setRemainingCountKnown(true);
             result.setBatches(batches);
             result.setSuccess(true);
             if (totalDeleted > 0) {
@@ -178,10 +200,17 @@ public class LogRetentionCleaner {
                 );
             }
         } catch (Exception ex) {
-            // 捕获异常并记录失败信息
+            // Earlier acknowledged batches may already be committed. Never report them as zero
+            // or treat a lost acknowledgement as proof of rollback.
+            result.setDeleted(totalDeleted);
+            result.setBatches(batches);
+            result.setDeletionOutcomeUncertain(deletionInFlight);
             result.setSuccess(false);
-            result.setMessage("log retention cleanup failed: " + ex.getMessage());
-            logger.error("access_log retention cleanup failed, cutoff={}", cutoff, ex);
+            result.setMessage(deletionInFlight
+                    ? "log retention cleanup stopped; last deletion outcome unknown; verify before retry"
+                    : "log retention cleanup stopped; remaining count unavailable");
+            logger.error("access_log retention cleanup failed: type={}, confirmedDeleted={}, batches={}, deletionOutcomeUncertain={}",
+                    ex.getClass().getSimpleName(), totalDeleted, batches, deletionInFlight);
         }
 
         return result;

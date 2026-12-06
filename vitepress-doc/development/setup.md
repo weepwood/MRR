@@ -104,7 +104,7 @@ Environment variables: SPRING_DATASOURCE_PASSWORD=your_password; AES_SECRET_KEY=
 3. 打开终端，安装依赖
 
 ```bash
-corepack pnpm@10.33.0 install --frozen-lockfile
+pnpm install --frozen-lockfile
 ```
 
 ## 数据库设置
@@ -419,7 +419,7 @@ npm cache clean --force
 
 # 删除 node_modules
 rm -rf node_modules package-lock.json
-corepack pnpm@10.33.0 install --frozen-lockfile
+pnpm install --frozen-lockfile
 ```
 
 ### 数据库连接失败

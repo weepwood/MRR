@@ -379,9 +379,37 @@ class BackendMixedHttpPostgresqlIT extends PostgresqlIntegrationTestSupport {
             var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
             java.util.function.Function<String,HttpRequest> request = description -> HttpRequest.newBuilder(URI.create(base))
                     .timeout(Duration.ofSeconds(8)).header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
-                    .PUT(HttpRequest.BodyPublishers.ofString("{\"description\":\"" + description + "\"}")).build();
-            assertOk(client.send(request.apply("permitted"), HttpResponse.BodyHandlers.ofString()));
+                    .PUT(HttpRequest.BodyPublishers.ofString("{\"description\":\"" + description
+                            + "\",\"expectedVersion\":\"" + authRoles.findByCode(target).getEditVersion() + "\"}")).build();
+            var stale = HttpRequest.newBuilder(URI.create(base)).timeout(Duration.ofSeconds(8))
+                    .header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
+                    .PUT(HttpRequest.BodyPublishers.ofString("{\"description\":\"stale-write\",\"expectedVersion\":\"" + "0".repeat(64) + "\"}")).build();
+            var conflict = client.send(stale, HttpResponse.BodyHandlers.ofString());
+            assertThat(conflict.statusCode()).isEqualTo(409);
+            assertThat(authRoles.findByCode(target).getDescription()).isNotEqualTo("stale-write");
+            assertThat(jdbc.queryForObject("select count(*) from app.mr_security_change_audit where target_role_code=? and event_type='ROLE_UPDATED'", Integer.class, target)).isZero();
+            var missing = HttpRequest.newBuilder(URI.create(base)).timeout(Duration.ofSeconds(8))
+                    .header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
+                    .PUT(HttpRequest.BodyPublishers.ofString("{\"description\":\"missing-version\"}")).build();
+            assertThat(client.send(missing, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(400);
+            String originalVersion = authRoles.findByCode(target).getEditVersion();
+            var list = HttpRequest.newBuilder(URI.create(base.substring(0, base.lastIndexOf('/'))))
+                    .timeout(Duration.ofSeconds(8)).header("Authorization", "Bearer " + otherToken).GET().build();
+            var listed = client.send(list, HttpResponse.BodyHandlers.ofString());
+            assertOk(listed);
+            assertThat(listed.body()).contains("\"editVersion\":\"" + originalVersion + "\"");
+            var competing = HttpRequest.newBuilder(URI.create(base)).timeout(Duration.ofSeconds(8))
+                    .header("Authorization", "Bearer " + otherToken).header("Content-Type", "application/json")
+                    .PUT(HttpRequest.BodyPublishers.ofString("{\"permissions\":\"role:manage\",\"expectedVersion\":\""
+                            + originalVersion + "\"}")).build();
+            var original = request.apply("permitted");
+            assertOk(client.send(original, HttpResponse.BodyHandlers.ofString()));
             assertThat(authRoles.findByCode(target).getDescription()).isEqualTo("permitted");
+            assertThat(client.send(original, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(409);
+            assertThat(client.send(competing, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(409);
+            assertThat(authRoles.findByCode(target).getPermissions()).isEqualTo("role:read");
+            assertThat(authRoles.findByCode(target).getDescription()).isEqualTo("permitted");
+            assertThat(jdbc.queryForObject("select count(*) from app.mr_security_change_audit where target_role_code=? and event_type='ROLE_UPDATED'", Integer.class, target)).isEqualTo(1);
             var tx = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
             var response = tx.execute(status -> {
                 authRoles.lockAdminRole();
@@ -408,7 +436,8 @@ class BackendMixedHttpPostgresqlIT extends PostgresqlIntegrationTestSupport {
             if ("token".equals(revoked)) {
                 var other = HttpRequest.newBuilder(URI.create(base)).timeout(Duration.ofSeconds(8))
                         .header("Authorization","Bearer " + otherToken).header("Content-Type","application/json")
-                        .PUT(HttpRequest.BodyPublishers.ofString("{\"description\":\"other-session\"}")).build();
+                        .PUT(HttpRequest.BodyPublishers.ofString("{\"description\":\"other-session\",\"expectedVersion\":\""
+                                + authRoles.findByCode(target).getEditVersion() + "\"}")).build();
                 assertOk(client.send(other,HttpResponse.BodyHandlers.ofString()));
                 assertThat(authRoles.findByCode(target).getDescription()).isEqualTo("other-session");
             }

@@ -64,7 +64,7 @@ public interface AuthService {
 
     List<AuthRole> listRoles();
 
-    AuthRole updateRole(String code, String name, String description, String permissions, Integer sortOrder);
+    AuthRole updateRole(String code, String name, String description, String permissions, Integer sortOrder, String expectedVersion);
 
     AuthUserProfileDTO updateUser(Long id, AuthUserUpdateRequest request);
 

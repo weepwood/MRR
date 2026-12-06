@@ -268,6 +268,7 @@ export interface AuthUser {
 
 /** 认证角色（对齐后端 AuthRole） */
 export interface AuthRole {
+  editVersion?: string
   code?: string
   name?: string
   description?: string
@@ -277,6 +278,7 @@ export interface AuthRole {
 
 /** 角色更新请求 */
 export interface AuthRoleUpdatePayload {
+  expectedVersion: string
   name?: string
   description?: string
   permissions?: string

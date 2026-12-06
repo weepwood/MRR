@@ -101,7 +101,7 @@ public class NginxOnlyMigrationSourceResolver extends MigrationSourceResolver {
                 long expected=input instanceof ImageReadStream stream?stream.length():-1L;
                 if(maxSourceBytes<=0||expected==0||expected>maxSourceBytes)return false;
                 byte[] prefix=input.readNBytes(16);
-                if(prefix.length==0||prefix.length>maxSourceBytes||(expected>=0&&prefix.length>expected))return false;
+                if(prefix.length==0||prefix.length>maxSourceBytes||(expected>=0&&prefix.length!=Math.min(16L,expected)))return false;
                 validateHeader(safeSuffix(scan.getFilename()),prefix,prefix.length);
                 return true;
             }

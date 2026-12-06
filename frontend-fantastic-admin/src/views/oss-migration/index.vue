@@ -140,6 +140,7 @@ const pauseReasonLabels: Record<string, string> = {
   REPEATED_IO: '连续出现读取或上传异常，已自动暂停',
   UNCERTAIN_WRITE: '图片领取或写入结果未确认，需核对并完成离线恢复',
   EXECUTOR_BUSY: '后台执行器暂不可用',
+  INTERRUPTED: '后台执行器在等待重试时中断，任务已安全暂停',
   DISK_SPACE: '本地临时存储空间不足',
   STORED_INTEGRITY: 'OSS 写入后回读不一致，已暂停；请核对对象存储与源影像',
   TEMP_UNSAFE: '迁移临时目录权限不安全，请运维检查',

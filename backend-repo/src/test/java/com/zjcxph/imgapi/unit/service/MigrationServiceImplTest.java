@@ -838,6 +838,29 @@ class MigrationServiceImplTest {
         );
     }
 
+    @Test
+    void interruptionDuringAutomaticRetryWaitPausesBeforeRestoringInterruptFlag() {
+        MigrationJob job=new MigrationJob();
+        job.setId(10L);job.setMode("auto");job.setStatus("running");job.setMaxScanId(30);
+        when(migrationJobMapper.setImageConcurrency(10L,1)).thenReturn(1);
+        when(migrationJobMapper.findById(10L)).thenReturn(job);
+        when(scanMapper.findAutomaticArchivePlan(eq(10L),eq(30),eq(0),isNull(),eq(0L),anyInt())).thenReturn(List.of());
+        when(scanMapper.findNextAutomaticRetry(30)).thenReturn(new Date(System.currentTimeMillis()+60_000));
+        when(migrationJobMapper.waitForRetry(eq(10L),any(Date.class))).thenAnswer(invocation->{
+            Thread.currentThread().interrupt();return 1;
+        });
+        when(migrationJobMapper.pauseAuto(10L,"INTERRUPTED")).thenAnswer(invocation->{
+            assertThat(Thread.currentThread().isInterrupted()).isFalse();return 0;
+        });
+        try {
+            org.springframework.test.util.ReflectionTestUtils.invokeMethod(migrationService,"runAutomaticJob",job,lease);
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+            verify(migrationJobMapper).pauseAuto(10L,"INTERRUPTED");
+            verify(migrationJobMapper,never()).failAutomaticJob(10L);
+            verify(migrationJobMapper,never()).advanceRetryRound(anyLong(),anyInt());
+        } finally { Thread.interrupted(); }
+    }
+
     private Scan legacyScan(int id, String bah, String brxh, String sjh) {
         Scan scan = new Scan();
         scan.setId(id);

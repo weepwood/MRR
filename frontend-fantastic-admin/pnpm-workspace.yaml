@@ -3,28 +3,25 @@ strictPeerDependencies: false
 engineStrict: true
 verifyDepsBeforeRun: prompt
 
+# 定向安全修复；仅覆盖已审计的版本区间及父依赖。
 overrides:
-  qs: ^6.16.0
+  '@nuxt/schema@>=4.0.0 <4.6.4': 4.6.4
+  '@typescript-eslint/typescript-estree@8.71.2>minimatch': 11.0.10
+  baseline-browser-mapping@>=2.0.0 <2.11.0: 2.11.0
+  browserslist@>=4.0.0 <4.28.7: 4.28.7
+  cross-spawn@>=7.0.0 <7.1.1: 7.1.1
+  editorconfig>minimatch: 11.0.10
+  fast-uri@>=3.0.0 <3.1.9: 3.1.9
+  import-from-string>esbuild: 0.25.12
+  js-beautify>glob: 14.0.6
+  js-yaml@>=4.0.0 <4.3.2: 4.3.2
+  micromark-extension-math>katex: 0.18.10
+  minimatch@>=11.0.0 <11.0.10: 11.0.10
   node-plop>handlebars: 4.7.10
   npm-run-all2>shell-quote: 1.12.0
+  picomatch@>=4.0.0 <4.0.4: 4.0.4
+  qs: ^6.16.0
+  readdir-glob>minimatch: 11.0.10
+  svgo@>=4.0.0 <4.1.0: 4.1.0
   terser: 5.51.3
-  # 安全修复下限；仅限定受影响的版本区间，避免改写已安全的依赖分支。
-  "cross-spawn@>=7.0.0 <7.1.1": 7.1.1
-  "fast-uri@>=3.0.0 <3.1.9": 3.1.9
-  "js-yaml@>=4.0.0 <4.3.2": 4.3.2
-  "svgo@>=4.0.0 <4.1.0": 4.1.0
-  "browserslist@>=4.0.0 <4.28.7": 4.28.7
-  "baseline-browser-mapping@>=2.0.0 <2.11.0": 2.11.0
-  "picomatch@>=4.0.0 <4.0.4": 4.0.4
-  "@nuxt/schema@>=4.0.0 <4.6.4": 4.6.4
-  "minimatch@>=11.0.0 <11.0.10": 11.0.10
-  # Mock 工具的 esbuild API 仅用于受控的本地源码转译。
-  "import-from-string>esbuild": 0.25.12
-  "vite-plugin-fake-server>esbuild": 0.28.1
-  # Markdown lint 的数学解析；仅作用于该间接依赖。
-  "micromark-extension-math>katex": 0.18.10
-  # 对齐旧版 TypeScript ESLint 的 minimatch 解析路径。
-  "@typescript-eslint/typescript-estree@8.71.2>minimatch": 11.0.10
-  "js-beautify>glob": 14.0.6
-  "editorconfig>minimatch": 11.0.10
-  "readdir-glob>minimatch": 11.0.10
+  vite-plugin-fake-server>esbuild: 0.28.1

@@ -8,3 +8,14 @@ overrides:
   node-plop>handlebars: 4.7.10
   npm-run-all2>shell-quote: 1.12.0
   terser: 5.51.3
+  # 安全修复下限；仅限定受影响的版本区间，避免改写已安全的依赖分支。
+  "cross-spawn@>=7.0.0 <7.1.1": 7.1.1
+  "fast-uri@>=3.0.0 <3.1.9": 3.1.9
+  "js-yaml@>=4.0.0 <4.3.2": 4.3.2
+  "svgo@>=2.0.0 <2.8.4": 2.8.4
+  "svgo@>=4.0.0 <4.1.0": 4.1.0
+  "browserslist@>=4.0.0 <4.28.7": 4.28.7
+  "baseline-browser-mapping@>=2.0.0 <2.11.0": 2.11.0
+  "picomatch@>=4.0.0 <4.0.4": 4.0.4
+  "@nuxt/schema@>=4.0.0 <4.6.4": 4.6.4
+  "minimatch@>=11.0.0 <11.0.10": 11.0.10

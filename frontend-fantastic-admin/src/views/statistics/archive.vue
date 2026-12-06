@@ -18,6 +18,7 @@ import { ARCHIVE_PRINT_MAX_IMAGES, requireArchiveExportBlob, requireArchiveExpor
 import { ARCHIVE_SELECTION_STORAGE_PREFIX } from '@/utils/archive-local-state'
 import { formatArchiveWatermarkTime, resolveArchiveWatermarkUserId } from '@/utils/archive-watermark'
 import useAuth from '@/utils/composables/useAuth'
+import { downloadBlob } from '@/utils/file-download'
 import { describeIdCardInput, ID_CARD_PATTERN, normalizeIdCardInput } from '@/utils/identifier-input'
 import { getArchiveLookupValidationMessage, requiresSjhForBah } from '@/utils/medical-record-code'
 import {
@@ -846,17 +847,8 @@ async function confirmStudioPdf(plan: PrintPlan) {
     requireArchiveExportSize(authorization.estimatedBytes)
     const blob = requireArchiveExportBlob(await createPrintLayoutPdf(plan, current.signal))
     if (!valid()) { return }
-    const url = URL.createObjectURL(blob)
-    try {
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `${plan.filename}.pdf`
-      document.body.appendChild(link)
-      try { link.click() }
-      finally { link.remove() }
-      ElMessage.success('已生成排版 PDF')
-    }
-    finally { setTimeout(() => URL.revokeObjectURL(url), 1000) }
+    downloadBlob(blob, `${plan.filename}.pdf`, 1000)
+    ElMessage.success('已生成排版 PDF')
   }
   catch (error) {
     if (valid()) { ElMessage.error(error instanceof Error ? error.message : 'PDF 导出失败') }

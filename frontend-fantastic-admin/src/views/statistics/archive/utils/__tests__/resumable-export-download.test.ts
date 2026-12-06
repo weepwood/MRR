@@ -40,6 +40,7 @@ function mockBlobDownloadDom() {
 describe('resumable archive export download', () => {
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.useRealTimers()
     vi.clearAllMocks()
     delete (window as Window & { showSaveFilePicker?: unknown }).showSaveFilePicker
   })
@@ -65,6 +66,17 @@ describe('resumable archive export download', () => {
     api.downloadArchiveExportJob.mockResolvedValue(new Blob([new Uint8Array(10)]))
     await expect(downloadExportJobWithResume(job())).resolves.toBe('blob')
     expect(api.downloadArchiveExportJob).toHaveBeenCalledOnce()
+  })
+
+  it('releases the temporary download link and URL even when click throws', async () => {
+    mockBlobDownloadDom()
+    vi.useFakeTimers()
+    vi.mocked(HTMLAnchorElement.prototype.click).mockImplementationOnce(() => { throw new Error('synthetic click failure') })
+    api.downloadArchiveExportJob.mockResolvedValueOnce(new Blob([new Uint8Array(10)]))
+    await expect(downloadExportJobToBrowser(job())).rejects.toThrow('synthetic click failure')
+    expect(document.querySelector('a[href="blob:test"]')).toBeNull()
+    vi.runAllTimers()
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test')
   })
 
   it('accepts the exact 128 MiB boundary but rejects a mismatching response', async () => {

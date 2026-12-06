@@ -17,6 +17,7 @@ import {
   getPatientByBah,
 } from '@/api/modules/search'
 import useAuth from '@/utils/composables/useAuth'
+import { downloadBlob } from '@/utils/file-download'
 import {
   normalizeMedicalRecordCode,
   requiresSjhForBah,
@@ -36,17 +37,6 @@ const EXTERNAL_CASE_TOKEN = 'external-ticket'
 
 function asResult<T>(promise: Promise<unknown>): Promise<ApiResult<T>> {
   return promise as unknown as Promise<ApiResult<T>>
-}
-
-function saveBlob(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = fileName
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 function externalCaseToArchiveCase(item: ExternalArchiveCase): IdCardArchiveCase {
@@ -428,7 +418,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
         if (!(archiveBlob instanceof Blob) || archiveBlob.size <= 0) {
           throw new Error('服务器返回的 ZIP 文件为空')
         }
-        saveBlob(archiveBlob, `${bah || 'archive'}${sjh ? `-${sjh}` : ''}.zip`)
+        downloadBlob(archiveBlob, `${bah || 'archive'}${sjh ? `-${sjh}` : ''}.zip`, 1000)
         ElMessage.success('外部档案袋已开始下载')
       }
       catch (err: unknown) {

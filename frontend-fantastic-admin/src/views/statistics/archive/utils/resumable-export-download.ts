@@ -1,6 +1,7 @@
 import type { ArchiveExportJob } from '@/api/modules/archive-export'
 import { downloadArchiveExportJob } from '@/api/modules/archive-export'
 import { ArchiveExportBudgetError, ArchiveExportIntegrityError, requireArchiveExportSize } from '@/utils/archive-export-budget'
+import { downloadBlob } from '@/utils/file-download'
 import { isRequestCanceled } from '@/utils/request-retry'
 
 const DOWNLOAD_CHUNK_BYTES = 8 * 1024 * 1024
@@ -22,17 +23,6 @@ interface FilePickerWindow extends Window {
     suggestedName: string
     types?: Array<{ description: string, accept: Record<string, string[]> }>
   }) => Promise<FileSystemFileHandleLike>
-}
-
-function saveBlob(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = fileName
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 function uniqueFileName(job: ArchiveExportJob): string {
@@ -102,7 +92,7 @@ async function downloadAsBlob(job: ArchiveExportJob, fileName: string, isCurrent
   if (blob.size !== expectedBytes) {
     throw new Error(`导出文件长度不一致：期望 ${expectedBytes}，实际 ${blob.size}`)
   }
-  saveBlob(blob, fileName)
+  downloadBlob(blob, fileName, 1000)
   return 'blob'
 }
 

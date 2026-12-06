@@ -2,7 +2,7 @@
 import type { PatientRecord } from '@/api/modules/patients'
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import type { EffectiveSystemSettings } from '@/utils/system-settings'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { getPatients } from '@/api/modules/patients'
 import AppEmpty from '@/components/AppEmpty/index.vue'
@@ -20,7 +20,7 @@ import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { useUserStore } from '@/store/modules/user'
 import useAuth from '@/utils/composables/useAuth'
 import { copyText as copyToClipboard } from '@/utils/copy-text'
-import { loadEffectiveSystemSettings, SYSTEM_SETTINGS_UPDATED_EVENT } from '@/utils/system-settings'
+import { loadEffectiveSystemSettings, readLocalSystemSettings, SYSTEM_SETTINGS_STORAGE_KEY, SYSTEM_SETTINGS_UPDATED_EVENT } from '@/utils/system-settings'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 import PatientAnalyticsPanel from './components/PatientAnalyticsPanel.vue'
 import PatientEditDialog from './components/PatientEditDialog.vue'
@@ -32,6 +32,8 @@ const error = ref('')
 const revealedIdCards = ref(new Set<string>())
 const patientIdCardRevealEnabled = ref(false)
 const patientIdCardCopyEnabled = ref(false)
+let settingsRequestId = 0
+let disposed = false
 const editDialogVisible = ref(false)
 const editingPatient = ref<PatientRecord>()
 const analyticsRefreshKey = ref(0)
@@ -61,7 +63,7 @@ const {
     allowed: () => canReadPatients.value,
     onReset: () => {
       error.value = ''
-      revealedIdCards.value.clear()
+      invalidateIdCardSettings()
       editDialogVisible.value = false
       editingPatient.value = undefined
     },
@@ -110,7 +112,7 @@ watch(canEditPatients, (allowed) => {
   }
 }, { flush: 'sync' })
 watch([() => userStore.sessionEpoch, canReadPatients], ([, allowed]) => {
-  if (allowed) { void loadData() }
+  if (allowed) { void loadData(); void loadIdCardSettings() }
 })
 
 const patientActions: MrrTableAction[] = [
@@ -172,7 +174,7 @@ async function handleIdCardClick(value?: string) {
   // 点击号码只负责「查看 / 隐藏」这一个动作。
   // 复制是敏感动作：必须由独立的显式按钮发起（见模板中的复制按钮），
   // 静默把完整身份证号送进剪贴板（可被云剪贴板同步出内网）是隐私合规隐患。
-  if (!value || !patientIdCardRevealEnabled.value) {
+  if (disposed || !canReadPatients.value || !value || !patientIdCardRevealEnabled.value) {
     return
   }
   if (revealedIdCards.value.has(value)) {
@@ -184,7 +186,7 @@ async function handleIdCardClick(value?: string) {
 }
 
 async function handleIdCardCopy(value?: string) {
-  if (!value || !patientIdCardCopyEnabled.value) {
+  if (disposed || !canReadPatients.value || !value || !patientIdCardCopyEnabled.value) {
     return
   }
   await copyToClipboard(value, { success: '身份证号已复制' })
@@ -198,15 +200,37 @@ function applyIdCardSettings(settings: EffectiveSystemSettings) {
   }
 }
 
+function invalidateIdCardSettings() {
+  settingsRequestId++
+  patientIdCardRevealEnabled.value = false
+  patientIdCardCopyEnabled.value = false
+  revealedIdCards.value.clear()
+}
+
 async function loadIdCardSettings() {
+  if (disposed || !canReadPatients.value) { return }
+  const requestId = ++settingsRequestId
+  const epoch = userStore.sessionEpoch
   const { settings } = await loadEffectiveSystemSettings()
-  applyIdCardSettings(settings)
+  if (!disposed && canReadPatients.value && userStore.sessionEpoch === epoch && requestId === settingsRequestId) {
+    applyIdCardSettings(settings)
+  }
+}
+
+function acceptSettingsUpdate(settings: EffectiveSystemSettings | null) {
+  if (disposed || !canReadPatients.value) { return }
+  settingsRequestId++
+  if (settings) { applyIdCardSettings(settings) }
+  else { invalidateIdCardSettings() }
 }
 
 function handleSystemSettingsUpdated(event: Event) {
-  const settings = (event as CustomEvent<EffectiveSystemSettings>).detail
-  if (settings) {
-    applyIdCardSettings(settings)
+  acceptSettingsUpdate((event as CustomEvent<EffectiveSystemSettings>).detail ?? null)
+}
+
+function handleSettingsStorage(event: StorageEvent) {
+  if (event.key === SYSTEM_SETTINGS_STORAGE_KEY || event.key === null) {
+    acceptSettingsUpdate(readLocalSystemSettings())
   }
 }
 
@@ -214,9 +238,13 @@ onMounted(() => {
   void loadData()
   void loadIdCardSettings()
   window.addEventListener(SYSTEM_SETTINGS_UPDATED_EVENT, handleSystemSettingsUpdated)
+  window.addEventListener('storage', handleSettingsStorage)
 })
 
-onUnmounted(() => {
+onBeforeUnmount(() => {
+  disposed = true
+  invalidateIdCardSettings()
+  window.removeEventListener('storage', handleSettingsStorage)
   window.removeEventListener(SYSTEM_SETTINGS_UPDATED_EVENT, handleSystemSettingsUpdated)
 })
 </script>

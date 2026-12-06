@@ -228,9 +228,33 @@ export function readLocalSystemSettings(): EffectiveSystemSettings | null {
   }
 }
 
+// Distinguish explicit saved settings from background reads. A later-started read
+// may supersede an earlier read, but no in-flight read may undo an explicit save.
+let saveGeneration = 0
+let readSequence = 0
+let acceptedRead = 0
+let lastPublishedRaw: string | null | undefined
+let lastPublishedSettings: EffectiveSystemSettings | undefined
+let publicationGeneration = 0
+
+function readStoredRaw(): string | null | undefined {
+  try { return localStorage.getItem(SYSTEM_SETTINGS_STORAGE_KEY) }
+  catch { return undefined }
+}
+
 export function writeLocalSystemSettings(settings: EffectiveSystemSettings): void {
+  saveGeneration++
+  publishSystemSettings(settings)
+}
+
+function publishSystemSettings(settings: EffectiveSystemSettings): void {
+  publicationGeneration++
+  lastPublishedSettings = { ...settings }
+  const raw = JSON.stringify(settings)
+  lastPublishedRaw = readStoredRaw()
   try {
-    localStorage.setItem(SYSTEM_SETTINGS_STORAGE_KEY, JSON.stringify(settings))
+    localStorage.setItem(SYSTEM_SETTINGS_STORAGE_KEY, raw)
+    lastPublishedRaw = raw
   }
   catch {
     // 浏览器禁用本地存储时仍允许服务端配置继续工作。
@@ -247,6 +271,7 @@ export function writeLocalSystemSettings(settings: EffectiveSystemSettings): voi
  * 只读消费者（档案袋、水印、患者页、页面标题）只取 `settings`：服务器不可用时降级到本地缓存或默认值。
  * 可写配置页必须同时看 `serverReachable`：为 false 时 `settings` 只是回退值，不能作为可保存基线，
  * 否则一次保存会把缓存或默认值整批写回服务器（见设置页 useUnifiedSettings）。
+ * 已被更新操作取代的读取仅返回最新回退值，serverReachable=false，不能作为可保存基线。
  * `serverReachable` 为 true 而 `source` 不是 server，表示服务器可达但还没有任何设置（全新部署）。
  */
 export async function loadEffectiveSystemSettings(): Promise<{
@@ -254,17 +279,41 @@ export async function loadEffectiveSystemSettings(): Promise<{
   source: SettingsSource
   serverReachable: boolean
 }> {
-  const localSettings = readLocalSystemSettings()
+  const requestId = ++readSequence
+  const startSave = saveGeneration
+  const startAcceptedRead = acceptedRead
+  const startPublication = publicationGeneration
+  const startRaw = readStoredRaw()
   let serverReachable = false
+
+  function superseded() {
+    const raw = readStoredRaw()
+    const ownEarlierRead = acceptedRead > startAcceptedRead && raw === lastPublishedRaw
+    return startSave !== saveGeneration || requestId < acceptedRead
+      || (raw !== startRaw && !ownEarlierRead)
+  }
+
+  function fallback(reachable: boolean) {
+    const raw = readStoredRaw()
+    const latestPublication = publicationGeneration !== startPublication && raw === lastPublishedRaw
+      ? lastPublishedSettings
+      : undefined
+    const settings = latestPublication ?? readLocalSystemSettings()
+    return settings
+      ? { settings: { ...settings }, source: 'local' as const, serverReachable: reachable }
+      : { settings: createDefaultSystemSettings(), source: 'default' as const, serverReachable: reachable }
+  }
 
   try {
     const { getSystemSettings } = await import('@/api/modules/settings')
     const response = await getSystemSettings()
+    if (superseded()) { return fallback(false) }
     serverReachable = true
     const serverSettings = response.data as Record<string, unknown> | undefined
     if (serverSettings && Object.keys(serverSettings).length > 0) {
       const settings = parseSystemSettings(serverSettings)
-      writeLocalSystemSettings(settings)
+      acceptedRead = requestId
+      publishSystemSettings(settings)
       return { settings, source: 'server', serverReachable }
     }
   }
@@ -272,8 +321,7 @@ export async function loadEffectiveSystemSettings(): Promise<{
     // 服务端不可用时回退到本地配置；serverReachable 保持 false，由可写调用方决定是否允许保存。
   }
 
-  if (localSettings) { return { settings: localSettings, source: 'local', serverReachable } }
-  return { settings: createDefaultSystemSettings(), source: 'default', serverReachable }
+  return fallback(serverReachable && !superseded())
 }
 
 function applyRuntimeSettings(settings: EffectiveSystemSettings): void {

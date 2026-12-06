@@ -710,6 +710,17 @@ export default defineFakeRoute([
     },
   },
   {
+    url: '/api/v1/patients/query',
+    method: 'POST',
+    response: ({ body }) => {
+      const keyword = normalize(body?.keyword)
+      const filtered = patients.filter(item =>
+        !keyword || normalize(`${item.name} ${item.bah} ${item.idCard} ${item.department}`).includes(keyword),
+      )
+      return ok(paginate(filtered, String(body?.page ?? 1), String(body?.size ?? 20)))
+    },
+  },
+  {
     url: '/api/v1/patients/bah/:bah',
     response: ({ params }) => ok(patients.filter(item => item.bah === String(params.bah))),
   },

@@ -96,7 +96,7 @@ async function smokePagesDemo() {
       const get = path => fetch(`/proxy/api/v1/${path}`).then(response => response.json())
       const [scans, patients, summary, logs] = await Promise.all([
         get('scan/page?page=1&size=100'),
-        get('patients?page=1&size=100'),
+        fetch('/proxy/api/v1/patients/query', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ page: 1, size: 100 }) }).then(response => response.json()),
         get('statistics/summary'),
         get('logs/audit/images?page=1&size=100'),
       ])
@@ -519,7 +519,7 @@ async function smokePagesDemo() {
       }).then(response => response.json())
       const templates = await Promise.all(['patients', 'statistics', 'archive-boxes', 'scan'].map(key => call(`data-exchange/${key}/template`)))
       const exports = await Promise.all(['patients', 'statistics', 'archives', 'archive-boxes', 'scan'].map(key => call(`data-exchange/${key}/export/csv`)))
-      const excel = await call('patients/export/excel?keyword=26070000')
+      const excel = await call('patients/export/excel', 'POST', { keyword: '26070000' })
       const audit = await call('logs/audit/images/export?scope=user&value=admin')
       const legacy = await call('img/image/00800001/991000/26.07.13/0001.jpg')
       const oss = await call('img/oss-image/1')

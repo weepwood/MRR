@@ -85,6 +85,17 @@ public class PatientController {
         return Result.<PageResult<Patient>>success().data(PageResult.of(patients, total, page, size));
     }
 
+    public record PatientQuery(Integer page, Integer size, String keyword) {}
+
+    @Operation(summary = "分页查询患者列表（请求体）")
+    @PostMapping("/query")
+    @RequirePermissions({"record:read"})
+    public Result<PageResult<Patient>> listPatients(@RequestBody PatientQuery request, HttpServletResponse response) {
+        response.setHeader("Cache-Control", "private, no-store");
+        return listPatients(request.page() == null ? 1 : request.page(),
+                request.size() == null ? 20 : request.size(), request.keyword());
+    }
+
     @Operation(summary = "获取患者数据质量与年度病案统计")
     @GetMapping("/analytics/summary")
     public Result<PatientAnalyticsSummary> getAnalyticsSummary(
@@ -243,6 +254,15 @@ public class PatientController {
         } finally {
             workbook.dispose();
         }
+    }
+
+    public record PatientExportQuery(String keyword) {}
+
+    @Operation(summary = "导出患者列表为 Excel（请求体）")
+    @PostMapping("/export/excel")
+    @RequirePermissions({"record:read"})
+    public void exportExcelByQuery(@RequestBody PatientExportQuery request, HttpServletResponse response) throws IOException {
+        exportExcel(request.keyword(), response);
     }
 
     private String safeFileName(MultipartFile file) {

@@ -1,0 +1,61 @@
+package com.zjcxph.imgapi.unit.controller;
+
+import com.zjcxph.imgapi.common.AuthSession;
+import com.zjcxph.imgapi.controller.PatientController;
+import com.zjcxph.imgapi.entity.Patient;
+import com.zjcxph.imgapi.interceptors.AuthorizationInterceptor;
+import com.zjcxph.imgapi.mapper.SearchMapper;
+import com.zjcxph.imgapi.service.PatientAnalyticsService;
+import com.zjcxph.imgapi.service.PatientImportService;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.io.ByteArrayInputStream;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+class PatientKeywordProtocolTest {
+    private final SearchMapper mapper = mock(SearchMapper.class);
+    private final org.springframework.test.web.servlet.MockMvc mvc = MockMvcBuilders.standaloneSetup(
+            new PatientController(mapper, mock(PatientImportService.class), mock(PatientAnalyticsService.class)))
+            .addInterceptors(new AuthorizationInterceptor()).build();
+    private static final String KEYWORD = "000000000000000000";
+    private AuthSession actor(String permission) {
+        var actor = new AuthSession(); actor.setRoleCode("OPERATOR"); actor.setPermissions(List.of(permission)); return actor;
+    }
+    @Test
+    void bodyOnlyQueryPreservesPaginationAndPermission() throws Exception {
+        var body = "{\"page\":2,\"size\":10,\"keyword\":\" " + KEYWORD + " \"}";
+        var request = post("/api/v1/patients/query").contentType(MediaType.APPLICATION_JSON).content(body);
+        mvc.perform(request).andExpect(status().isUnauthorized());
+        mvc.perform(request.requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE,actor("search:read"))).andExpect(status().isForbidden());
+        verifyNoInteractions(mapper);
+        when(mapper.countAll(KEYWORD)).thenReturn(1);
+        when(mapper.findAllPaginated(10,10,KEYWORD)).thenReturn(List.of(new Patient()));
+        mvc.perform(request.requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE,actor("record:read")))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control","private, no-store"))
+                .andExpect(jsonPath("$.data.total").value(1)).andExpect(jsonPath("$.data.list.length()").value(1));
+        verify(mapper).findAllPaginated(10,10,KEYWORD);
+    }
+    @Test
+    void bodyOnlyExportPreservesWorkbookAndPermission() throws Exception {
+        var request = post("/api/v1/patients/export/excel").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"keyword\":\"" + KEYWORD + "\"}");
+        mvc.perform(request.requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE,actor("search:read"))).andExpect(status().isForbidden());
+        verifyNoInteractions(mapper);
+        Patient patient = new Patient(); patient.setName("Synthetic"); patient.setIdCard(KEYWORD);
+        when(mapper.countAll(KEYWORD)).thenReturn(1);
+        when(mapper.findAllPaginated(0,100001,KEYWORD)).thenReturn(List.of(patient));
+        var result = mvc.perform(request.requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE,actor("record:read")))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control","private, no-store"))
+                .andReturn().getResponse().getContentAsByteArray();
+        try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new ByteArrayInputStream(result))) {
+            assertThat(workbook.getSheetAt(0).getRow(1).getCell(3).getStringCellValue()).isEqualTo(KEYWORD);
+        }
+    }
+}

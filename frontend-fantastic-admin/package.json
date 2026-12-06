@@ -46,9 +46,9 @@
     "release": "bumpp"
   },
   "dependencies": {
-    "@vueuse/components": "^14.3.0",
-    "@vueuse/core": "^14.3.0",
-    "@vueuse/integrations": "^14.3.0",
+    "@vueuse/components": "^15.1.0",
+    "@vueuse/core": "^15.1.0",
+    "@vueuse/integrations": "^15.1.0",
     "axios": "^1.21.1",
     "clsx": "^2.1.1",
     "dayjs": "^1.11.23",

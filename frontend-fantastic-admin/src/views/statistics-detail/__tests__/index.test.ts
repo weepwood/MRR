@@ -1,7 +1,9 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { ElMessage } from 'element-plus'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, KeepAlive, reactive, ref } from 'vue'
 
+import { ARCHIVE_DEPARTMENT_THEME_LOCAL_KEY, ARCHIVE_DEPARTMENT_THEME_SETTING_KEY } from '@/utils/archive-department-theme'
 import { downloadBlob } from '@/utils/file-download'
 import StatisticsDetailPage from '../index.vue'
 
@@ -10,6 +12,10 @@ const api = vi.hoisted(() => ({
   getStatisticsList: vi.fn(),
   getStatisticsSummary: vi.fn(),
 }))
+
+const { session } = vi.hoisted(() => ({ session: { current: undefined as unknown as { sessionEpoch: number, isSessionVerified: boolean, allowed: boolean } } }))
+vi.mock('@/store/modules/user', () => ({ useUserStore: () => session.current }))
+vi.mock('@/utils/composables/useAuth', () => ({ default: () => ({ auth: () => session.current.allowed }) }))
 
 const settingsApi = vi.hoisted(() => ({
   getSystemSettings: vi.fn(),
@@ -81,6 +87,9 @@ function createArchiveResponse(count: number, size: number) {
 
 describe('statistics detail responsive pagination', () => {
   beforeEach(() => {
+    session.current = reactive({ sessionEpoch: 1, isSessionVerified: true, allowed: true })
+    vi.mocked(downloadBlob).mockClear()
+    localStorage.removeItem(ARCHIVE_DEPARTMENT_THEME_LOCAL_KEY)
     containerWidth = 1168
     observe = vi.fn()
     disconnect = vi.fn()
@@ -241,5 +250,105 @@ describe('statistics detail responsive pagination', () => {
 
     expect(api.getStatisticsList).toHaveBeenCalledOnce()
     expect(observe).not.toHaveBeenCalled()
+  })
+
+  it.each(['session', 'permission'])('清除失效会话 %s 的档案并拒绝迟到列表', async (kind) => {
+    api.getStatisticsList.mockResolvedValueOnce(createArchiveResponse(3, 18))
+    const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
+    await flushPromises()
+    expect(wrapper.findAll('.archive-folder-card')).toHaveLength(3)
+    let resolve!: (value: unknown) => void
+    api.getStatisticsList.mockReturnValueOnce(new Promise((yes) => { resolve = yes }))
+    triggerResize(1440)
+    if (kind === 'session') { session.current.sessionEpoch++ }
+    else { session.current.allowed = false }
+    resolve(createArchiveResponse(4, 20))
+    await flushPromises()
+    expect(wrapper.findAll('.archive-folder-card')).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  it.each(['session', 'permission', 'unmount'])('拒绝失效归属 %s 的迟到导出', async (kind) => {
+    let resolve!: (value: Blob) => void
+    api.exportStatisticsCsv.mockReturnValueOnce(new Promise((yes) => { resolve = yes }))
+    const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
+    await flushPromises()
+    await wrapper.get('.mrr-page-header__aside button').trigger('click')
+    expect(api.exportStatisticsCsv).toHaveBeenCalledOnce()
+    if (kind === 'session') { session.current.sessionEpoch++ }
+    else if (kind === 'permission') { session.current.allowed = false }
+    else { wrapper.unmount() }
+    resolve(new Blob(['synthetic']))
+    await flushPromises()
+    expect(downloadBlob).not.toHaveBeenCalled()
+    if (kind !== 'unmount') { wrapper.unmount() }
+  })
+
+  it('keepAlive 停用时停止观察和迟到导出，激活后重新加载', async () => {
+    const active = ref(true)
+    const Other = defineComponent({ render: () => h('div', 'other') })
+    const Host = defineComponent({ render: () => h(KeepAlive, null, { default: () => h(active.value ? StatisticsDetailPage : Other) }) })
+    api.getStatisticsList.mockResolvedValueOnce(createArchiveResponse(3, 18))
+    let resolve!: (value: Blob) => void
+    api.exportStatisticsCsv.mockReturnValueOnce(new Promise((yes) => { resolve = yes }))
+    const wrapper = mount(Host, { global: { stubs } })
+    await flushPromises()
+    expect(api.getStatisticsList).toHaveBeenCalledOnce()
+    await wrapper.get('.mrr-page-header__aside button').trigger('click')
+    active.value = false
+    await flushPromises()
+    expect(disconnect).toHaveBeenCalled()
+    const count = api.getStatisticsList.mock.calls.length
+    triggerResize(1440)
+    resolve(new Blob(['synthetic']))
+    await flushPromises()
+    expect(api.getStatisticsList).toHaveBeenCalledTimes(count)
+    expect(downloadBlob).not.toHaveBeenCalled()
+    active.value = true
+    await flushPromises()
+    expect(api.getStatisticsList).toHaveBeenCalledTimes(count + 1)
+    wrapper.unmount()
+  })
+
+  it('重复点击导出只产生一次请求', async () => {
+    let resolve!: (value: Blob) => void
+    api.exportStatisticsCsv.mockReturnValue(new Promise((yes) => { resolve = yes }))
+    const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
+    await flushPromises()
+    const button = wrapper.get('.mrr-page-header__aside button')
+    await button.trigger('click')
+    await button.trigger('click')
+    expect(api.exportStatisticsCsv).toHaveBeenCalledOnce()
+    resolve(new Blob(['synthetic']))
+    await flushPromises()
+    expect(downloadBlob).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
+  it('重新授权后加载新档案而不接受旧响应', async () => {
+    api.getStatisticsList.mockResolvedValueOnce(createArchiveResponse(3, 18))
+    const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
+    await flushPromises()
+    let resolve!: (value: unknown) => void
+    api.getStatisticsList.mockReturnValueOnce(new Promise((yes) => { resolve = yes })).mockResolvedValueOnce(createArchiveResponse(2, 20))
+    triggerResize(1440)
+    session.current.allowed = false
+    session.current.allowed = true
+    await flushPromises()
+    expect(wrapper.findAll('.archive-folder-card')).toHaveLength(2)
+    resolve(createArchiveResponse(4, 20))
+    await flushPromises()
+    expect(wrapper.findAll('.archive-folder-card')).toHaveLength(2)
+    wrapper.unmount()
+  })
+
+  it('卸载后迟到的科室配置不得写入缓存', async () => {
+    let resolve!: (value: unknown) => void
+    settingsApi.getSystemSettings.mockReturnValueOnce(new Promise((yes) => { resolve = yes }))
+    const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
+    await flushPromises()
+    wrapper.unmount()
+    resolve({ data: { [ARCHIVE_DEPARTMENT_THEME_SETTING_KEY]: '[]' } })
+    await flushPromises()
+    expect(localStorage.getItem(ARCHIVE_DEPARTMENT_THEME_LOCAL_KEY)).toBeNull()
   })
 })

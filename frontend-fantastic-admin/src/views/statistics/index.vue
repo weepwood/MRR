@@ -27,6 +27,7 @@ import { compareArchiveTypeLabels } from '@/constants/archive-types'
 import { useUserStore } from '@/store/modules/user'
 import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import useAuth from '@/utils/composables/useAuth'
+import { downloadBlob } from '@/utils/file-download'
 import { pageRowOffset, tableSequenceColumn } from '@/utils/table-sequence'
 
 defineOptions({ name: 'StatisticsPage' })
@@ -371,19 +372,8 @@ async function handleExportTable() {
     const blob = payload.type
       ? payload
       : new Blob([payload], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
     const date = new Date().toISOString().slice(0, 10)
-    link.href = url
-    link.download = `statistics-${scope}-${date}.csv`
-    try {
-      document.body.appendChild(link)
-      link.click()
-    }
-    finally {
-      link.remove()
-      window.setTimeout(() => URL.revokeObjectURL(url), 0)
-    }
+    downloadBlob(blob, `statistics-${scope}-${date}.csv`)
     ElMessage.success('表格导出成功')
   }
   catch (error: unknown) {

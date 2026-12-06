@@ -56,11 +56,14 @@ export function downloadBlob(blobValue: Blob | BlobPart, fileName: string) {
   anchor.href = url
   anchor.download = sanitizeFileName(fileName)
   anchor.rel = 'noopener'
-  document.body.appendChild(anchor)
-  anchor.click()
-  anchor.remove()
-
-  window.setTimeout(() => URL.revokeObjectURL(url), 0)
+  try {
+    document.body.appendChild(anchor)
+    anchor.click()
+  }
+  finally {
+    anchor.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 0)
+  }
 }
 
 export function createCsvText(

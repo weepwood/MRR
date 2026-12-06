@@ -84,7 +84,7 @@ check(
  *
  * 校验分两层：
  * 1. 源码层（阻断）：src/ 下的 CSS 与 <style> 块必须干净。这是本项目可控的部分。
- *    唯一允许的用法是收在 `@supports selector(...)` 内——该分支在 Chrome 86 上
+ *    允许的用法是收在明确不适用于 Chrome 86 的单项正向能力检测内（如 `@supports selector(:has(*))`）——该分支在 Chrome 86 上
  *    判定为 false 并被跳过，属于渐进增强。
  * 2. 产物层（分层处理）：构建产物中的 :has() 同样阻断；而 :is() / :where() /
  *    :not() 列表形态主要由工具链生成（Lightning CSS 对逻辑属性的 RTL 降级、
@@ -127,6 +127,59 @@ function stripAtSupportsBlocks(css) {
   return result
 }
 
+// Only an explicit positive, standalone probe for a known unsupported feature
+// proves that the body cannot apply there. Negation, unrelated property
+// checks and compound conditions must not hide unsupported selectors.
+function maskModernSelectorEnhancements(css) {
+  const probe = /^selector\(\s*:(?:has|is|where)\(\s*\*\s*\)\s*\)$/i
+  const listProbe = /^selector\(\s*:not\(\s*\*\s*,\s*\*\s*\)\s*\)$/i
+  const cornerShapeProbe = /^\(\s*corner-shape\s*:\s*squircle\s*\)$/i
+  const blank = value => value.replace(/[^\n]/g, ' ')
+  // Scan quoted strings and escapes without treating embedded braces as syntax.
+  function skipString(index) {
+    const quote = css[index]
+    for (let cursor = index + 1; cursor < css.length; cursor++) {
+      if (css[cursor] === '\\') { cursor++ }
+      else if (css[cursor] === quote) { return cursor }
+    }
+    return css.length - 1
+  }
+  function endOfBlock(open) {
+    let depth = 1
+    for (let cursor = open + 1; cursor < css.length; cursor++) {
+      const char = css[cursor]
+      if (char === '"' || char === '\'') { cursor = skipString(cursor) }
+      else if (char === '\\') { cursor++ }
+      else if (char === '{') { depth++ }
+      else if (char === '}' && --depth === 0) { return cursor }
+    }
+    return -1
+  }
+  let result = ''
+  let start = 0
+  for (let index = 0; index < css.length; index++) {
+    const char = css[index]
+    if (char === '"' || char === '\'') { index = skipString(index); continue }
+    if (char === '\\') { index++; continue }
+    if (!/^@supports\b/i.test(css.slice(index, index + 10))) { continue }
+    let open = index + 9
+    for (; open < css.length; open++) {
+      if (css[open] === '"' || css[open] === '\'') { open = skipString(open) }
+      else if (css[open] === '\\') { open++ }
+      else if (css[open] === '{') { break }
+    }
+    if (open === css.length) { break }
+    const condition = css.slice(index + 9, open).trim()
+    const close = probe.test(condition) || listProbe.test(condition) || cornerShapeProbe.test(condition) ? endOfBlock(open) : -1
+    // Preserve line numbers, and inspect the bodies of all other conditions.
+    const end = close >= 0 ? close + 1 : open
+    result += css.slice(start, index) + blank(css.slice(index, end))
+    start = end
+    index = end - 1
+  }
+  return result + css.slice(start)
+}
+
 const sourceChecks = [
   [/:has\(/, ':has()', 'Chrome 105+'],
   [/:is\(/, ':is()', 'Chrome 88+'],
@@ -167,7 +220,7 @@ const sourceBlocks = collectSourceStyleBlocks()
 check(sourceBlocks.length > 0, '未扫描到前端样式源码')
 
 for (const block of sourceBlocks) {
-  const scannable = stripAtSupportsBlocks(stripCssComments(block.css))
+  const scannable = maskModernSelectorEnhancements(stripCssComments(block.css))
   for (const [pattern, feature, baseline] of sourceChecks) {
     const matched = scannable.match(pattern)
     if (!matched) {
@@ -178,12 +231,13 @@ for (const block of sourceBlocks) {
       false,
       `源码使用了 Chrome 86 不支持的 ${feature}（需要 ${baseline}）：`
       + `${path.relative(projectRoot, block.file)} 附近第 ${line} 行。`
-      + '请改为显式类选择器或逗号选择器列表；若确为渐进增强，请包在 @supports selector() 内。',
+      + '请改为显式类选择器或逗号选择器列表；若确为渐进增强，请使用明确不适用于基线的单项正向能力检测。',
     )
   }
 }
 
 const ungatedCss = stripAtSupportsBlocks(stripCssComments(cssText))
+const selectorCss = maskModernSelectorEnhancements(stripCssComments(cssText))
 
 /*
  * 区间语法 (width <= 760px) 需要 Chrome 104+，@container 需要 Chrome 105+。
@@ -246,16 +300,16 @@ if (containerRangeHits.length > 0) {
 }
 
 check(
-  !/:has\(/.test(ungatedCss),
+  !/:has\(/.test(selectorCss),
   '生产 CSS 使用了 Chrome 86 不支持的 :has()（需要 Chrome 105+），且未包在 @supports selector() 内',
 )
 
 /* 产物中由工具链生成的 Selectors Level 4 用法：不阻断，但保持可见。 */
-const toolchainOccurrences = (ungatedCss.match(/:is\(|:where\(|:not\([^)]*,/g) || []).length
+const toolchainOccurrences = (selectorCss.match(/:is\(|:where\(|:not\([^)]*,/g) || []).length
 if (toolchainOccurrences > 0) {
   const affectedChunks = cssFiles
     .filter(file => /:is\(|:where\(|:not\([^)]*,/.test(
-      stripAtSupportsBlocks(fs.readFileSync(file, 'utf8')),
+      maskModernSelectorEnhancements(stripCssComments(fs.readFileSync(file, 'utf8'))),
     ))
     .map(file => path.relative(distDir, file))
   console.warn(

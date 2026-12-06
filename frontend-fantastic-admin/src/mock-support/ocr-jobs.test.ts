@@ -92,6 +92,24 @@ describe('demo OCR facts and jobs', () => {
     expect(store.review(99999, 'UNKNOWN', undefined, now + 2000).code).toBe(400)
   })
 
+  it.each(['classified', 'relinked', 'deleted'] as const)('影像状态变化 %s 后拒绝旧建议', (scenario) => {
+    const { scans } = createDemoRecords()
+    const store = createOcrStore(scans, true)
+    const now = 10000
+    const job = store.create(2, { scanId: 3, idempotencyKey: scenario }, now).data!
+    const suggestion = store.suggestions(job.id, now + 2000)![0]
+    const scan = scans.find(row => row.id === 3)!
+    if (scenario === 'classified') { scan.btype = 2 }
+    if (scenario === 'relinked') { scan.archiveId = 99 }
+    if (scenario === 'deleted') { scan.uploadFlag = 0 }
+    const snapshot = { ...scan }
+    const expected = scenario === 'deleted' ? 404 : 409
+    expect(store.review(suggestion.id, 'ACCEPT', undefined, now + 2000).code).toBe(expected)
+    expect(store.review(suggestion.id, 'OVERRIDE', 15, now + 2000).code).toBe(expected)
+    expect(scan).toEqual(snapshot)
+    expect(store.suggestions(job.id, now + 2000)![0].reviewStatus).toBe('PENDING')
+  })
+
   it('cancels queued work and demonstrates a failed page without fake text', () => {
     const { scans } = createDemoRecords()
     const store = createOcrStore(scans)

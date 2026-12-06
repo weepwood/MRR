@@ -1,0 +1,57 @@
+name: dependency-security
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 2 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.33.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend-fantastic-admin/.node-version
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Frontend lockfile audit
+        working-directory: frontend-fantastic-admin
+        run: pnpm audit --audit-level high --registry=https://registry.npmjs.org
+      - name: Documentation lockfile audit
+        working-directory: vitepress-doc
+        run: npm audit --package-lock-only --audit-level=high --registry=https://registry.npmjs.org
+      - name: Resolve and scan Maven dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          scan_dir="$(mktemp -d)"
+          trap 'rm -rf "$scan_dir"' EXIT
+          curl --fail --location --retry 2 --proto '=https' --tlsv1.2 \
+            https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64 \
+            --output "$scan_dir/osv-scanner"
+          printf '%s  %s\n' fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8 "$scan_dir/osv-scanner" | sha256sum -c
+          chmod +x "$scan_dir/osv-scanner"
+          bash backend-repo/mvnw -B -ntp -f backend-repo/pom.xml \
+            org.apache.maven.plugins:maven-dependency-plugin:3.9.0:tree \
+            -DoutputType=json -DoutputFile="$scan_dir/tree.json"
+          python scripts/maven_dependency_inventory.py create "$scan_dir/tree.json" "$scan_dir/resolved.cdx.json"
+          "$scan_dir/osv-scanner" scan source --all-packages --format json \
+            -L "$scan_dir/resolved.cdx.json" > "$scan_dir/osv.json"
+          python scripts/maven_dependency_inventory.py verify "$scan_dir/resolved.cdx.json" "$scan_dir/osv.json"

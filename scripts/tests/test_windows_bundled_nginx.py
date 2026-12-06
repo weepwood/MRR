@@ -14,7 +14,7 @@ class WindowsBundledNginxTest(unittest.TestCase):
         self.assertIsNotNone(nginx_version)
         self.assertGreaterEqual(
             tuple(map(int, nginx_version.group(1).split('.'))),
-            (1, 31, 7),  # CVE-2026-15176 and related October 2026 fixes
+            (1, 31, 10),  # November 2026 security fixes
         )
         self.assertRegex(workflow, r'WINSW_VERSION:\s*[0-9]+\.[0-9]+\.[0-9]+')
         self.assertIn('nginx/Windows-', workflow)

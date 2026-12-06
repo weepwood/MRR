@@ -1,7 +1,10 @@
-shamefullyHoist: true
+minimumReleaseAge: 10080
+trustPolicy: no-downgrade
 strictPeerDependencies: false
-engineStrict: true
+shamefullyHoist: true
+strictDepBuilds: true
 verifyDepsBeforeRun: prompt
+engineStrict: true
 
 # 定向安全修复；仅覆盖已审计的版本区间及父依赖。
 overrides:
@@ -25,3 +28,10 @@ overrides:
   svgo@>=4.0.0 <4.1.0: 4.1.0
   terser: 5.51.3
   vite-plugin-fake-server>esbuild: 0.28.1
+
+# Known hooks already skipped by the validated build. New hooks require review.
+ignoredBuiltDependencies:
+  - '@parcel/watcher'
+  - core-js
+  - esbuild
+  - simple-git-hooks

@@ -16,6 +16,7 @@ import com.zjcxph.imgapi.mapper.MigrationJobMapper;
 import com.zjcxph.imgapi.mapper.ScanMapper;
 import com.zjcxph.imgapi.service.OssService;
 import com.zjcxph.imgapi.service.impl.MigrationServiceImpl;
+import com.zjcxph.imgapi.service.impl.MigrationExecutionFence;
 import com.zjcxph.imgapi.service.impl.MigrationSourceResolver;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -83,14 +84,28 @@ class MigrationServiceImplTest {
     @Mock
     private CacheManager cacheManager;
 
+    @Mock
+    private MigrationExecutionFence executionFence;
+    @Mock
+    private MigrationExecutionFence.Lease lease;
+
     @InjectMocks
     private MigrationServiceImpl migrationService;
 
     @TempDir
     Path tempDir;
 
+    @Test
+    void refusesMutationWithoutAcquiredFenceLease() {
+        when(executionFence.acquire("reset")).thenReturn(null);
+        assertThatThrownBy(() -> migrationService.retryFailedScans(List.of(1)))
+                .isInstanceOf(IllegalStateException.class);
+        verifyNoInteractions(scanMapper, migrationJobMapper, ossService);
+    }
+
     @BeforeEach
     void setUp() {
+        lenient().when(executionFence.acquire(anyString())).thenReturn(lease);
         lenient().when(ossService.generatePresignedUrl(anyString()))
                 .thenReturn("https://signed.example/image");
         lenient().when(sourceResolver.describe(any())).thenAnswer(invocation -> {

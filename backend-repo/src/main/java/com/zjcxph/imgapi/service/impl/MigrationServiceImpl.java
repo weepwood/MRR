@@ -72,6 +72,7 @@ public class MigrationServiceImpl implements MigrationService {
     private final MigrationSourceResolver sourceResolver;
     private final Executor migrationTaskExecutor;
     private final CacheManager cacheManager;
+    private final MigrationExecutionFence executionFence;
 
     private final Object[] objectWriteLocks=java.util.stream.IntStream.range(0,256).mapToObj(i->new Object()).toArray();
     private final Object statisticsCacheLock = new Object();
@@ -95,7 +96,8 @@ public class MigrationServiceImpl implements MigrationService {
                                 MigrationJobMapper migrationJobMapper,
                                 MigrationSourceResolver sourceResolver,
                                 @Qualifier("migrationTaskExecutor") Executor migrationTaskExecutor,
-                                CacheManager cacheManager) {
+                                CacheManager cacheManager,
+                                MigrationExecutionFence executionFence) {
         this.ossService = ossService;
         this.scanMapper = scanMapper;
         this.migrationLogMapper = migrationLogMapper;
@@ -103,6 +105,7 @@ public class MigrationServiceImpl implements MigrationService {
         this.sourceResolver = sourceResolver;
         this.migrationTaskExecutor = migrationTaskExecutor;
         this.cacheManager = cacheManager;
+        this.executionFence = Objects.requireNonNull(executionFence, "executionFence");
     }
 
     @org.springframework.beans.factory.annotation.Value("${app.migration.recover-on-startup:false}")
@@ -150,16 +153,14 @@ public class MigrationServiceImpl implements MigrationService {
     @org.springframework.beans.factory.annotation.Autowired
     private com.zjcxph.imgapi.service.OssCapabilityProbe capabilityProbe;
 
-    @org.springframework.beans.factory.annotation.Autowired
-    private MigrationExecutionFence executionFence;
-
     private MigrationExecutionFence.Lease acquireFence(String operation){
-        // Directly constructed isolated service tests use fake mappers; Spring injects this in runtime.
-        return executionFence==null?null:executionFence.acquire(operation);
+        var lease=executionFence.acquire(operation);
+        if(lease==null)throw new MigrationExecutionFence.Unavailable();
+        return lease;
     }
-    private static void checkFence(MigrationExecutionFence.Lease lease){if(lease!=null)lease.check();}
-    private static void closeFence(MigrationExecutionFence.Lease lease){if(lease!=null)lease.close();}
-    private static void closeAdmission(MigrationExecutionFence.Lease lease){if(lease!=null)lease.closeIfNotDispatched();}
+    private static void checkFence(MigrationExecutionFence.Lease lease){lease.check();}
+    private static void closeFence(MigrationExecutionFence.Lease lease){lease.close();}
+    private static void closeAdmission(MigrationExecutionFence.Lease lease){lease.closeIfNotDispatched();}
 
     @PostConstruct
     public void recoverInterruptedMigrationState() {
@@ -616,7 +617,7 @@ public class MigrationServiceImpl implements MigrationService {
     private MigrationJob createMigrationJobOwned(MigrationJobRequest request,MigrationExecutionFence.Lease lease){
         var active=migrationJobMapper.findLatestActive();
         if(active!=null){active.setReused(true);return active;}
-        if(lease!=null&&migrationJobMapper.hasUnsettledImageClaims())
+        if(migrationJobMapper.hasUnsettledImageClaims())
             throw new IllegalStateException("存在未确认图片领取，请先完成离线恢复");
         String mode = normalizeMode(request == null ? null : request.getMode());
         String folder = normalizeFolder(request == null ? null : request.getFolder());
@@ -779,7 +780,7 @@ public class MigrationServiceImpl implements MigrationService {
             checkFence(lease);
             if(migrationJobMapper.resumeAuto(id)!=1) throw new IllegalStateException("仅已安全暂停的自动任务可以继续");
             try {
-                if(lease!=null)lease.dispatched();
+                lease.dispatched();
                 migrationTaskExecutor.execute(() -> runMigrationJobOwned(id,lease));
             } catch(RejectedExecutionException ex) {
                 try{migrationJobMapper.restorePaused(id);}
@@ -893,7 +894,7 @@ public class MigrationServiceImpl implements MigrationService {
         boolean deferred=false;
         try{
             checkFence(lease);
-            if(lease!=null&&TransactionSynchronizationManager.isSynchronizationActive()){
+            if(TransactionSynchronizationManager.isSynchronizationActive()){
                 TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization(){
                     @Override public void afterCompletion(int status){closeFence(lease);}
                 });
@@ -904,7 +905,7 @@ public class MigrationServiceImpl implements MigrationService {
     }
 
     private int retryFailedScansOwned(List<Integer> scanIds){
-        if(executionFence!=null&&migrationJobMapper.hasUnsettledImageClaims())
+        if(migrationJobMapper.hasUnsettledImageClaims())
             throw new IllegalStateException("存在未确认的图片领取，请先完成离线恢复");
         if (hasActiveMigrationJob()) {
             throw new IllegalStateException("迁移任务运行期间不能重置失败记录");
@@ -941,7 +942,7 @@ public class MigrationServiceImpl implements MigrationService {
 
     private void executeMigrationJobAsync(Long jobId,MigrationExecutionFence.Lease lease) {
         try {
-            if(lease!=null)lease.dispatched();
+            lease.dispatched();
             migrationTaskExecutor.execute(() -> runMigrationJobOwned(jobId,lease));
         } catch (RejectedExecutionException exception) {
             logger.error("Migration executor rejected job {}", jobId, exception);
@@ -1636,7 +1637,7 @@ public class MigrationServiceImpl implements MigrationService {
     }
 
     private void assertManualUploadAllowed() {
-        if(executionFence!=null&&migrationJobMapper.hasUnsettledImageClaims())
+        if(migrationJobMapper.hasUnsettledImageClaims())
             throw new IllegalStateException("存在未确认的图片领取，请先完成离线恢复");
         if (hasActiveMigrationJob()) {
             throw new IllegalStateException("迁移任务运行期间不能执行手工上传，请先等待或安全取消任务");

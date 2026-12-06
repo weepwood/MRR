@@ -8,14 +8,16 @@ const group = { boxNo: 'BOX-DEMO-01', recordCount: 1, abnormalCount: 1, updatedA
 async function mockLists(page: Page) {
   await page.route(/\/api\/v1\/(patients|archive-box-records)(?:\/|\?|$)/, async (route) => {
     const url = new URL(route.request().url())
-    if (route.request().method() !== 'GET') {
+    const patientQuery = url.pathname.endsWith('/patients/query')
+    if (route.request().method() !== (patientQuery ? 'POST' : 'GET')) {
       await route.abort()
       return
     }
     const detail = url.pathname.split('/').at(-1)
     let data: unknown
-    if (url.pathname.endsWith('/patients')) {
-      const empty = url.searchParams.get('keyword') === 'NO-MATCH'
+    if (patientQuery) {
+      expect(url.search).toBe('')
+      const empty = route.request().postDataJSON()?.keyword === 'NO-MATCH'
       data = { list: empty ? [] : [patient], total: empty ? 0 : 21 }
     }
     else if (url.pathname.endsWith('/patients/analytics/summary')) {
@@ -61,7 +63,8 @@ test('患者筛选只作用于患者列表，保留 Enter、重置和病案号',
   await expect(filter).toBeFocused()
   await expect(page.getByRole('link', { name: '00004217', exact: true })).toHaveAttribute('href', /bah=00004217/)
   await filter.fill('NO-MATCH')
-  const result = page.waitForResponse(response => /\/api\/v1\/patients\?/.test(response.url()) && new URL(response.url()).searchParams.get('keyword') === 'NO-MATCH')
+  const result = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/api/v1/patients/query')
+    && response.request().method() === 'POST' && response.request().postDataJSON()?.keyword === 'NO-MATCH')
   await filter.press('Enter')
   await result
   await expect(page.getByText('暂无患者记录')).toBeVisible()

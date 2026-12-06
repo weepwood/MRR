@@ -12,7 +12,7 @@ vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/api/modules/patients', () => ({ getPatients: vi.fn() }))
 vi.mock('@/utils/composables/useAuth', () => ({ default: () => ({ auth: () => store.current.isSessionVerified }) }))
 vi.mock('@/composables/useTableActionLayout', () => ({ useTableActionLayout: () => ({ maxInlineActions: ref(1), actionColumnWidth: ref(120) }) }))
-vi.mock('@/utils/system-settings', () => ({ loadEffectiveSystemSettings: vi.fn().mockResolvedValue({ settings: { patientIdCardRevealEnabled: false, patientIdCardCopyEnabled: false } }), SYSTEM_SETTINGS_UPDATED_EVENT: 'synthetic-settings' }))
+vi.mock('@/utils/system-settings', () => ({ loadEffectiveSystemSettings: vi.fn().mockResolvedValue({ settings: { patientIdCardRevealEnabled: false, patientIdCardCopyEnabled: false } }), SYSTEM_SETTINGS_UPDATED_EVENT: 'synthetic-settings', SYSTEM_SETTINGS_STORAGE_KEY: 'synthetic-settings-storage', readLocalSystemSettings: vi.fn(() => null) }))
 
 type Response = Awaited<ReturnType<typeof getPatients>>
 function response(id: number, page = 1): Response {
@@ -30,6 +30,9 @@ interface State {
   error: string
   loadedRowOffset: number
   page: number
+  patientIdCardRevealEnabled: boolean
+  patientIdCardCopyEnabled: boolean
+  loadIdCardSettings: () => Promise<void>
   loadData: () => Promise<void>
   handlePageChange: (p: number) => void
 }
@@ -89,5 +92,27 @@ describe('患者列表请求归属', () => {
     await task
     expect(vm.tableData).toEqual([])
     expect(vm.loading).toBe(false)
+  })
+  it('较新设置事件关闭显示及复制后，迟到页面请求不能重新启用', async () => {
+    const { vm } = await setup()
+    const pending = deferred<Awaited<ReturnType<typeof loadEffectiveSystemSettings>>>()
+    vi.mocked(loadEffectiveSystemSettings).mockReturnValueOnce(pending.promise)
+    const task = vm.loadIdCardSettings()
+    window.dispatchEvent(new CustomEvent('synthetic-settings', { detail: { patientIdCardRevealEnabled: false, patientIdCardCopyEnabled: false } }))
+    pending.resolve({ settings: { patientIdCardRevealEnabled: true, patientIdCardCopyEnabled: true } } as Awaited<ReturnType<typeof loadEffectiveSystemSettings>>)
+    await task
+    expect(vm.patientIdCardRevealEnabled).toBe(false)
+    expect(vm.patientIdCardCopyEnabled).toBe(false)
+  })
+  it('退出会话后清除显示及复制开关且忽略后续设置事件', async () => {
+    const { vm } = await setup()
+    const enabled = { patientIdCardRevealEnabled: true, patientIdCardCopyEnabled: true }
+    window.dispatchEvent(new CustomEvent('synthetic-settings', { detail: enabled }))
+    expect(vm.patientIdCardCopyEnabled).toBe(true)
+    store.current.isSessionVerified = false
+    expect(vm.patientIdCardRevealEnabled).toBe(false)
+    expect(vm.patientIdCardCopyEnabled).toBe(false)
+    window.dispatchEvent(new CustomEvent('synthetic-settings', { detail: enabled }))
+    expect(vm.patientIdCardCopyEnabled).toBe(false)
   })
 })

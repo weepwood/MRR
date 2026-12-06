@@ -42,7 +42,7 @@
     "test": "vitest",
     "test:run": "vitest --run",
     "test:coverage": "vitest run --coverage",
-    "test:compat:chrome86": "node ./scripts/verify-chrome86-build.mjs",
+    "test:compat:chrome86": "node --test ./scripts/verify-chrome86-build.test.mjs && node ./scripts/verify-chrome86-build.mjs",
     "test:e2e": "playwright test",
     "commit": "git cz",
     "release": "bumpp"

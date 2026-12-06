@@ -95,6 +95,30 @@ class NginxOnlyMigrationSourceResolverTest {
         assertThat(resolver.canRead(scan())).isFalse();
     }
 
+    @Test
+    void readinessRejectsKnownLengthPrematureEofEvenWithValidHeader() throws Exception {
+        byte[] header={(byte)0xff,(byte)0xd8,(byte)0xff,(byte)0xd9};
+        var stream=org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                com.zjcxph.imgapi.storage.ImageReadStream.class,"withLength",new ByteArrayInputStream(header),20L);
+        when(nginxSource.open(any(PathDO.class))).thenReturn((java.io.InputStream)stream);
+        var resolver=new NginxOnlyMigrationSourceResolver(imageStorage,imageProperties,nginxSource);
+        assertThat(resolver.canRead(scan())).isFalse();
+    }
+
+    @Test
+    void readinessAcceptsCompleteShortResponseAndBoundedLongPrefix() throws Exception {
+        byte[] header={(byte)0xff,(byte)0xd8,(byte)0xff,(byte)0xd9};
+        var shortStream=(java.io.InputStream)org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                com.zjcxph.imgapi.storage.ImageReadStream.class,"withLength",new ByteArrayInputStream(header),4L);
+        byte[] longer=java.util.Arrays.copyOf(header,32);
+        var longStream=(java.io.InputStream)org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                com.zjcxph.imgapi.storage.ImageReadStream.class,"withLength",new ByteArrayInputStream(longer),32L);
+        when(nginxSource.open(any(PathDO.class))).thenReturn(shortStream,longStream);
+        var resolver=new NginxOnlyMigrationSourceResolver(imageStorage,imageProperties,nginxSource);
+        assertThat(resolver.canRead(scan())).isTrue();
+        assertThat(resolver.canRead(scan())).isTrue();
+    }
+
     private Scan scan() {
         Scan scan = new Scan();
         scan.setId(1);

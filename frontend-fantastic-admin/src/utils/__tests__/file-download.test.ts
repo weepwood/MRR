@@ -71,6 +71,24 @@ describe('file download utilities', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test-download')
   })
 
+  it('preserves the explicit delayed cleanup window for archive downloads', () => {
+    vi.useFakeTimers()
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    downloadBlob(new Blob(['data']), 'archive.zip', 1000)
+    vi.advanceTimersByTime(999)
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(URL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:test-download')
+  })
+
+  it('releases the URL when creation of the anchor fails', () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'createElement').mockImplementationOnce(() => { throw new Error('synthetic create failure') })
+    expect(() => downloadBlob(new Blob(['data']), 'archive.zip')).toThrow('synthetic create failure')
+    vi.runAllTimers()
+    expect(URL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:test-download')
+  })
+
   it('点击异常也移除临时链接并释放 URL', () => {
     vi.useFakeTimers()
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => { throw new Error('synthetic') })

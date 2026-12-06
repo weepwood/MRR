@@ -2,6 +2,8 @@ import { useUserStore } from '@/store/modules/user'
 import { ARCHIVE_SEARCH_HISTORY_STORAGE_KEY } from '@/utils/archive-local-state'
 import { AUTH_STORAGE_KEYS } from '@/utils/auth-storage'
 import { normalizeMedicalRecordCode } from '@/utils/medical-record-code'
+import { checkSessionPermission } from '@/utils/permission'
+import { isSessionAccessDenied } from '@/utils/session-access-denied'
 
 /** Legacy shared storage is deleted, never read or migrated to an arbitrary user. */
 export { ARCHIVE_SEARCH_HISTORY_STORAGE_KEY }
@@ -35,6 +37,8 @@ export interface AddArchiveSearchHistoryInput {
 interface HistorySession {
   userId: number
   token: string
+  epoch: number
+  accessDenied: boolean
   items: ArchiveSearchHistoryItem[]
   revision: number
   favoriteRequests: Map<string, symbol>
@@ -53,12 +57,13 @@ export function captureArchiveSearchHistorySession(): HistorySession | null {
   const user = useUserStore()
   const userId = Number(user.profile.id)
   if (!user.isSessionVerified || !user.token || !Number.isSafeInteger(userId) || userId <= 0
+    || !checkSessionPermission(user.profile.roleCode, user.permissions, 'record:read')
     || (storedToken !== undefined && storedToken !== user.token)) {
     activeSession = null
     return null
   }
-  if (activeSession?.userId !== userId || activeSession.token !== user.token) {
-    activeSession = { userId, token: user.token, items: [], revision: 0, favoriteRequests: new Map() }
+  if (activeSession?.userId !== userId || activeSession.token !== user.token || activeSession.epoch !== user.sessionEpoch) {
+    activeSession = { userId, token: user.token, epoch: user.sessionEpoch, accessDenied: false, items: [], revision: 0, favoriteRequests: new Map() }
   }
   return activeSession
 }
@@ -113,8 +118,16 @@ function notifyUpdated() {
   if (typeof window !== 'undefined') { window.dispatchEvent(new Event(ARCHIVE_SEARCH_HISTORY_UPDATED_EVENT)) }
 }
 
+// Replace the session object so every request captured before denial becomes stale.
+// A later authorized list response may re-enable history for this same identity.
+function denyHistoryAccess(session: HistorySession) {
+  if (!isCurrent(session)) { return }
+  activeSession = { ...session, accessDenied: true, items: [], revision: 0, favoriteRequests: new Map() }
+  notifyUpdated()
+}
+
 function writeHistory(session: HistorySession, items: ArchiveSearchHistoryItem[]): ArchiveSearchHistoryItem[] {
-  if (!isCurrent(session)) { return [] }
+  if (!isCurrent(session) || session.accessDenied) { return [] }
   session.items = normalizeItems(items)
   session.revision++
   notifyUpdated()
@@ -123,14 +136,14 @@ function writeHistory(session: HistorySession, items: ArchiveSearchHistoryItem[]
 
 export function readArchiveSearchHistory(): ArchiveSearchHistoryItem[] {
   const session = captureArchiveSearchHistorySession()
-  if (!session) { return [] }
+  if (!session || session.accessDenied) { return [] }
   session.items = normalizeItems(session.items)
   return session.items.map(item => ({ ...item }))
 }
 
 function persistHistory(session: HistorySession, item: ArchiveSearchHistoryItem): void {
   void import('@/api/modules/archive-search-history').then(async ({ createArchiveSearchHistory }) => {
-    if (!isCurrent(session)) { return }
+    if (!isCurrent(session) || session.accessDenied) { return }
     const { data } = await createArchiveSearchHistory({
       bah: item.bah,
       sjh: item.sjh,
@@ -147,7 +160,10 @@ function persistHistory(session: HistorySession, item: ArchiveSearchHistoryItem)
         ? { ...history, id }
         : history))
     }
-  }).catch(() => { /* History failures must not interrupt record queries. */ })
+  }).catch((error: unknown) => {
+    if (isSessionAccessDenied(error)) { denyHistoryAccess(session) }
+    // Other history failures must not interrupt record queries.
+  })
 }
 
 export async function loadArchiveSearchHistory(): Promise<ArchiveSearchHistoryItem[]> {
@@ -166,15 +182,20 @@ export async function loadArchiveSearchHistory(): Promise<ArchiveSearchHistoryIt
       status: record.success === false ? 'failure' : 'success',
       searchedAt: new Date(String(record.searchedAt || '')).getTime(),
     })).filter((item): item is ArchiveSearchHistoryItem => Boolean(item))
+    session.accessDenied = false
     return writeHistory(session, serverHistory.sort((left, right) => right.searchedAt - left.searchedAt))
   }
-  catch {
+  catch (error: unknown) {
+    if (isSessionAccessDenied(error)) {
+      denyHistoryAccess(session)
+      return []
+    }
     return isCurrent(session) ? readArchiveSearchHistory() : []
   }
 }
 
 export function addArchiveSearchHistory(input: AddArchiveSearchHistoryInput, session = captureArchiveSearchHistorySession()): ArchiveSearchHistoryItem[] {
-  if (!isCurrent(session)) { return [] }
+  if (!isCurrent(session) || session.accessDenied) { return [] }
   const bah = normalizeMedicalRecordCode(input.bah)
   const sjh = normalizeMedicalRecordCode(input.sjh)
   if (!bah && !sjh) { return readArchiveSearchHistory() }
@@ -205,7 +226,7 @@ export function removeArchiveSearchHistory(key: string): ArchiveSearchHistoryIte
 
 export function toggleArchiveSearchHistoryFavorite(key: string): ArchiveSearchHistoryItem[] {
   const session = captureArchiveSearchHistorySession()
-  if (!session) { return [] }
+  if (!session || session.accessDenied) { return [] }
   const previous = readArchiveSearchHistory()
   const items = writeHistory(session, previous.map(item => item.key === key ? { ...item, favorite: !item.favorite } : item))
   const changed = items.find(item => item.key === key)
@@ -218,7 +239,11 @@ export function toggleArchiveSearchHistoryFavorite(key: string): ArchiveSearchHi
   session.favoriteRequests.set(key, operation)
   void import('@/api/modules/archive-search-history').then(async ({ updateArchiveSearchHistoryFavorite }) => {
     if (isCurrent(session)) { await updateArchiveSearchHistoryFavorite(changed.id!, changed.favorite, session.token) }
-  }).catch(() => {
+  }).catch((error: unknown) => {
+    if (isSessionAccessDenied(error)) {
+      denyHistoryAccess(session)
+      return
+    }
     if (isCurrent(session) && session.favoriteRequests.get(key) === operation) {
       const favorite = previous.find(item => item.key === key)?.favorite ?? false
       writeHistory(session, session.items.map(item => item.key === key ? { ...item, favorite } : item))

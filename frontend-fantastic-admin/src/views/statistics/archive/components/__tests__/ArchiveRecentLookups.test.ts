@@ -1,5 +1,5 @@
-import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { AUTH_STORAGE_KEYS } from '@/utils/auth-storage'
 import ArchiveRecentLookups from '../ArchiveRecentLookups.vue'
@@ -12,8 +12,10 @@ const history = vi.hoisted(() => ({
 }))
 vi.mock('@/views/statistics/archive/composables/useArchiveSearchHistory', () => history)
 
-const user = reactive({ token: 'current-test-session', isSessionVerified: true, profile: { id: 1 } })
+const user = reactive({ permissions: ['record:read'], sessionEpoch: 0, token: 'current-test-session', isSessionVerified: true, profile: { id: 1 } })
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => user }))
+
+enableAutoUnmount(afterEach)
 
 const stubs = { FaIcon: true }
 
@@ -37,6 +39,8 @@ describe('archive recent lookups', () => {
     user.token = 'current-test-session'
     user.isSessionVerified = true
     user.profile.id = 1
+    user.permissions = ['record:read']
+    user.sessionEpoch = 0
     history.loadArchiveSearchHistory.mockReset().mockResolvedValue([])
     history.readArchiveSearchHistory.mockReset().mockReturnValue([])
   })
@@ -131,6 +135,31 @@ describe('archive recent lookups', () => {
     finish([item({ bah: '00000417' })])
     await flushPromises()
 
+    expect(wrapper.find('.recent-lookups__item').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('refreshes the visible history when permission changes in the same session', async () => {
+    history.readArchiveSearchHistory.mockReturnValue([item({ bah: '00000417' })])
+    const wrapper = mount(ArchiveRecentLookups, { global: { stubs } })
+    await flushPromises()
+    expect(wrapper.find('.recent-lookups__item').exists()).toBe(true)
+    history.readArchiveSearchHistory.mockReturnValue([])
+    user.permissions = []
+    await flushPromises()
+    expect(wrapper.find('.recent-lookups__item').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('does not restore an outdated snapshot after a history update event', async () => {
+    let finish!: (value: ReturnType<typeof item>[]) => void
+    history.loadArchiveSearchHistory.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+    const wrapper = mount(ArchiveRecentLookups, { props: { load: true }, global: { stubs } })
+    await flushPromises()
+    expect(history.loadArchiveSearchHistory).toHaveBeenCalledOnce()
+    window.dispatchEvent(new Event(history.ARCHIVE_SEARCH_HISTORY_UPDATED_EVENT))
+    finish([item({ bah: '00000417' })])
+    await flushPromises()
     expect(wrapper.find('.recent-lookups__item').exists()).toBe(false)
     wrapper.unmount()
   })

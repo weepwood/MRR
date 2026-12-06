@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
+import process from 'node:process'
 
 const frontendRoot = process.cwd()
 const repositoryRoot = path.resolve(frontendRoot, '..')
@@ -23,6 +24,8 @@ function getChangedFiles() {
       headSha,
       '--',
       'frontend-fantastic-admin/src',
+      'frontend-fantastic-admin/scripts',
+      'frontend-fantastic-admin/e2e',
     ],
     { cwd: repositoryRoot },
   )

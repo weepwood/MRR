@@ -49,20 +49,21 @@ export function downloadResponseBlob(
   return fileName
 }
 
-export function downloadBlob(blobValue: Blob | BlobPart, fileName: string) {
+export function downloadBlob(blobValue: Blob | BlobPart, fileName: string, revokeDelayMs = 0) {
   const blob = blobValue instanceof Blob ? blobValue : new Blob([blobValue])
   const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = sanitizeFileName(fileName)
-  anchor.rel = 'noopener'
+  let anchor: HTMLAnchorElement | undefined
   try {
+    anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = sanitizeFileName(fileName)
+    anchor.rel = 'noopener'
     document.body.appendChild(anchor)
     anchor.click()
   }
   finally {
-    anchor.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 0)
+    try { anchor?.remove() }
+    finally { window.setTimeout(() => URL.revokeObjectURL(url), revokeDelayMs) }
   }
 }
 

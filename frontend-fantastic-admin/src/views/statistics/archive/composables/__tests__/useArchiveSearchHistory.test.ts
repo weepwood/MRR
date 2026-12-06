@@ -12,15 +12,15 @@ import {
 } from '../useArchiveSearchHistory'
 
 const { user, api } = vi.hoisted(() => ({
-  user: { token: 'synthetic-session-a', isSessionVerified: true, profile: { id: 1 } },
+  user: { token: 'synthetic-session-a', isSessionVerified: true, profile: { id: 1 }, permissions: ['record:read'], sessionEpoch: 0 },
   api: { getArchiveSearchHistory: vi.fn(), createArchiveSearchHistory: vi.fn(), updateArchiveSearchHistoryFavorite: vi.fn() },
 }))
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => user }))
 vi.mock('@/api/modules/archive-search-history', () => api)
 
 beforeEach(() => {
-  vi.clearAllMocks()
-  Object.assign(user, { token: 'synthetic-session-a', isSessionVerified: true, profile: { id: 1 } })
+  vi.resetAllMocks()
+  Object.assign(user, { token: 'synthetic-session-a', isSessionVerified: true, profile: { id: 1 }, permissions: ['record:read'], sessionEpoch: 0 })
   localStorage.setItem(AUTH_STORAGE_KEYS.token, user.token)
   api.getArchiveSearchHistory.mockResolvedValue({ data: [] })
   api.createArchiveSearchHistory.mockResolvedValue({ data: {} })
@@ -222,6 +222,85 @@ describe('archive local search history', () => {
     await flushPromises()
     expect(readArchiveSearchHistory().map(item => item.bah)).toEqual(['SYNTHETIC-NEW', 'SYNTHETIC-A'])
     expect(readArchiveSearchHistory().find(item => item.bah === 'SYNTHETIC-A')?.favorite).toBe(false)
+  })
+
+  it('clears memory and blocks history when the verified profile loses record permission', async () => {
+    addArchiveSearchHistory({ bah: 'SYNTHETIC-A' })
+    await flushPromises()
+    api.createArchiveSearchHistory.mockClear()
+    user.permissions = []
+    expect(readArchiveSearchHistory()).toEqual([])
+    expect(addArchiveSearchHistory({ bah: 'SYNTHETIC-DENIED' })).toEqual([])
+    expect(await loadArchiveSearchHistory()).toEqual([])
+    await flushPromises()
+    expect(api.createArchiveSearchHistory).not.toHaveBeenCalled()
+    expect(api.getArchiveSearchHistory).not.toHaveBeenCalled()
+  })
+
+  it('does not reuse a session with the same token after its epoch changes', () => {
+    addArchiveSearchHistory({ bah: 'SYNTHETIC-A' })
+    user.sessionEpoch++
+    expect(readArchiveSearchHistory()).toEqual([])
+  })
+
+  it.each([401, 403])('clears history on HTTP %i, blocks optimistic writes until a fresh authorized load', async (status) => {
+    addArchiveSearchHistory({ bah: 'SYNTHETIC-A' })
+    await flushPromises()
+    api.createArchiveSearchHistory.mockClear()
+    api.getArchiveSearchHistory.mockRejectedValueOnce({ response: { status } })
+    expect(await loadArchiveSearchHistory()).toEqual([])
+    expect(readArchiveSearchHistory()).toEqual([])
+    expect(addArchiveSearchHistory({ bah: 'SYNTHETIC-DENIED' })).toEqual([])
+    await flushPromises()
+    expect(api.createArchiveSearchHistory).not.toHaveBeenCalled()
+    api.getArchiveSearchHistory.mockResolvedValueOnce({ data: [{ id: 2, bah: 'SYNTHETIC-RESTORED', searchedAt: new Date().toISOString() }] })
+    expect((await loadArchiveSearchHistory()).map(item => item.bah)).toEqual(['SYNTHETIC-RESTORED'])
+    expect(addArchiveSearchHistory({ bah: 'SYNTHETIC-NEW' })[0]?.bah).toBe('SYNTHETIC-NEW')
+  })
+
+  it('preserves current memory on ordinary transport failures', async () => {
+    addArchiveSearchHistory({ bah: 'SYNTHETIC-A' })
+    api.getArchiveSearchHistory.mockRejectedValueOnce(new Error('synthetic network error'))
+    expect((await loadArchiveSearchHistory()).map(item => item.bah)).toEqual(['SYNTHETIC-A'])
+  })
+
+  it('clears history on creation or favorite authorization denial, including business codes', async () => {
+    api.createArchiveSearchHistory.mockRejectedValueOnce({ code: 403 })
+    addArchiveSearchHistory({ bah: 'SYNTHETIC-DENIED' })
+    await flushPromises()
+    expect(readArchiveSearchHistory()).toEqual([])
+    api.getArchiveSearchHistory.mockResolvedValueOnce({ data: [{ id: 1, bah: 'SYNTHETIC-A', searchedAt: new Date().toISOString() }] })
+    await loadArchiveSearchHistory()
+    api.updateArchiveSearchHistoryFavorite.mockRejectedValueOnce({ response: { status: 403 } })
+    toggleArchiveSearchHistoryFavorite(readArchiveSearchHistory()[0].key)
+    await flushPromises()
+    expect(readArchiveSearchHistory()).toEqual([])
+  })
+
+  it('does not repopulate memory from a read that started before access denial', async () => {
+    let finish!: (value: unknown) => void
+    api.getArchiveSearchHistory.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    const old = loadArchiveSearchHistory()
+    await flushPromises()
+    api.getArchiveSearchHistory.mockRejectedValueOnce({ response: { status: 403 } })
+    expect(await loadArchiveSearchHistory()).toEqual([])
+    finish({ data: [{ id: 1, bah: 'SYNTHETIC-STALE', searchedAt: new Date().toISOString() }] })
+    expect(await old).toEqual([])
+    expect(readArchiveSearchHistory()).toEqual([])
+  })
+
+  it('does not clear B history on a late A authorization denial', async () => {
+    let reject!: (error: unknown) => void
+    api.getArchiveSearchHistory.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail }))
+    const old = loadArchiveSearchHistory()
+    await flushPromises()
+    user.token = 'synthetic-session-b'
+    user.profile = { id: 2 }
+    localStorage.setItem(AUTH_STORAGE_KEYS.token, user.token)
+    addArchiveSearchHistory({ bah: 'SYNTHETIC-B' })
+    reject({ response: { status: 403 } })
+    expect(await old).toEqual([])
+    expect(readArchiveSearchHistory().map(item => item.bah)).toEqual(['SYNTHETIC-B'])
   })
 
   it('drops old history when another tab changes or removes the stored auth token', () => {

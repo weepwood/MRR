@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test'
+import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 
 test.use({ storageState: 'e2e/.auth/anonymous.json' })
 
 test('首次登录及刷新后，关闭手风琴时侧栏目录分别展开', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
   await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
     menu: { mode: 'single', subMenuUniqueOpened: false },
   })))

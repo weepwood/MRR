@@ -4,9 +4,11 @@
 
 | 优先级 | 当前任务 | 状态 / 停止条件 |
 |---|---|---|
-| P1 | OSS 凭据只写管理 | 待合并：独立凭据入口、权限及二次验证、加密与审计；PR #895 待门禁复验；关联 [#894](https://github.com/weepwood/MRR/issues/894)，见[实现与验收](docs/engineering/oss-credential-management-20261204.md)。 |
-| P1 | 1.2.1 发布收口 | 进行中：1.2.0 已发布；整合安全、配置与统计生命周期修复，验证 OSS 升级链、同一 SHA 完整门禁及制品。旧协议退役待 #715 现场兼容确认，现场部署另行验收。见[候选说明](release-notes/1.2.1.md)。 |
-| P1 | [#903 角色编辑并发前置条件](https://github.com/weepwood/MRR/issues/903) | 分支 `fix/903-role-edit-concurrency`，worktree `MRR-worktrees/role-edit-903`；锁内校验角色状态指纹，过期409、缺失400、不写审计；真实PG/HTTP 24/24、前端11/11、TypeScript/ESLint通过。与 #897 权限确认整合后复验，不在此候选绕过既有会话边界。 |
+| P1 | [V1.2.2 本地累计候选](docs/engineering/v1.2.2-local-candidate.md) | 8 个专项无冲突集成，追加工程 lint 范围治理；业务树 `bb6a1bf6` 前端1353/1353、后端1426/1426、生产构建与兼容门禁通过；第二轮 `a79772f3` 真实PG 353/353、两项JaCoCo及前端覆盖率门禁、定向Chromium12/12、固定SHA本地JAR与嵌入检查通过；业务树完整Chromium679/679（零重试、失败、跳过）、独立JAR真实E2E2/2、双文档站构建与20项文档测试通过；已完成累计自审。本地升版1.2.2，固定新SHA制品、正式Windows包及远端发布门禁待验，不推送、不发布。 |
+| P1 | OSS 凭据只写管理 | 已合并：PR #895（`2f78d0d7`）已进入 v1.2.1；独立凭据入口、权限及二次验证、加密与审计。真实 OSS、Windows 和医院部署验收独立跟踪 #350；关联 [#894](https://github.com/weepwood/MRR/issues/894)，见[实现与验收](docs/engineering/oss-credential-management-20261204.md)。 |
+| P1 | 1.2.1 发布收口 | 已发布：[v1.2.1](https://github.com/weepwood/MRR/releases/tag/v1.2.1) 固定主线 `04ca545a`（#922），2026-12-06 09:08 UTC；已核实 JAR、Windows ZIP、JAR SHA256 和候选清单存在，未重新下载校验或现场部署。旧协议退役待 #715 现场兼容确认，现场验收 #350。见[发布说明](release-notes/1.2.1.md)。 |
+| P1 | [#903 角色编辑并发前置条件](https://github.com/weepwood/MRR/issues/903) | 实现已由 #904（`80efe446`）合入 v1.2.1；锁内校验角色状态指纹，过期409、缺失400、不写审计；历史候选真实PG/HTTP 24/24、前端11/11、TypeScript/ESLint通过。Issue 仍开放，后续核对验收及现场状态，不重复开发。 |
+| P1 | [#715 身份证查询协议收敛](https://github.com/weepwood/MRR/issues/715) | 患者关键词及 Excel 请求体迁移已由 #906（`e7544048`）合入 v1.2.1；#902 草稿（`b6277508`）整合旧协议退役，基于 `04ca545a` 的本地 merge-tree 无冲突。草稿检查有跳过项，不等于完整门禁；#712/#722 保留至替代范围和现场调用方迁移批准，禁止提前启用410。 |
 | P1 | 种子凭据与首次管理员启用 | 已由 #892 合入 main，最终版本候选仍须验证；关联 #870，见[方案和验证](docs/engineering/seed-bootstrap-20261203.md)。 |
 | P1 | 跨标签页会话资料竞态 | 已由 #890 合入 main，定向测试与远端门禁通过；真实终端及更广历史隔离继续跟踪 #480，见[会话复核](docs/engineering/session-profile-race-20261202.md)。 |
 | P1 | V1.2 主线整合 | 已由 #887 合入 main（`9e12efad`）；实际候选及合并后主线门禁通过。现场与正式发行验收继续独立跟踪，见[整合记录](docs/engineering/v1.2-main-integration-20261202.md)。 |
@@ -21,6 +23,7 @@
 | P1 | 默认审计可靠性 | 明确医院审计保留、故障与容量要求；内存模式崩溃/满容量丢失风险不得隐瞒。已复核默认执行器500队列、1000含在途缓冲、失败恢复50条/5秒定时边界及现有监控规则缺项，复用38项历史定向测试（后端源码未变），补充[默认访问审计故障处置](docs/engineering/mrr-data-operations-runbook.md)；以实际Micrometer注册器确认3个gauge名称，复用现有Prometheus规则新增丢弃/默认缓冲满/按实例指标缺失3项告警，官方3.5.0 arm64工具SHA256核对通过，合成时序RED→GREEN、生产及本地配置校验28条规则通过，现有监控CI扩展至integration/v1.2并执行规则测试；实际配置复查确认Alertmanager的local-dashboard接收器无外发集成；规则CI通过不代表通知送达。bf580b33 实际 Spring 代理两种 Bean 注册顺序排队1条均正常排空；关闭后提交静默返回、落库0/pending0/dropped0，以及模拟数据库不可用停止仍pending1均已复现。新增异步日志执行器停机拒绝异常，保留运行期饱和 CallerRuns；HTTP 完成回调单独counter计数及不含正文错误日志，原HTTP指标/MDC不变，既有丢弃告警OR匹配新counter，同实例去重；Java RED 26项中3项失败/错误，最终41/41（含满队列与真实Spring代理/Micrometer采集）、promtool新增场景RED→GREEN，生产及本地配置28条规则有效、内部文档构建通过。Alertmanager 0.28.1官方校验通过，原配置接收三类合成告警但无外发；隔离回环Webhook触发/恢复6/6。停机最后样本未必可抓取，进程崩溃及未落库记录仍有丢失风险。实际现场采集、获准通知渠道与接收验证、停机丢失和院方告警阈值仍待核实。关键审计缺陷按真实要求最小修复，禁止扩张冻结引擎。 |
 | P1 | 迁移及外部调阅 | 保留UUID/来源/条件更新和[独占维护](docs/backend/migration-maintenance-batch13.md)，迁移活动任务轮询空响应、错误ID、缺失ID已复现（RED 3/21），按当前任务身份拒绝异常响应并保留已有状态，复用停止轮询及手动刷新恢复；OSS四个测试文件79/79、Chromium任务监控及缓存轮询4/4（含真实页面错误ID恢复和离页60秒无请求）、ESLint及vue-tsc通过；迁移记录和日志在途响应乱序及旧finally提前关闭加载已复现（RED 2/18），沿用历史读取代次与缓存暂停恢复，补3项回归（含离页旧错误/返回补读），OSS四文件82/82，相关Chromium四文件19/19及ESLint、vue-tsc通过；仅验证合成接口，不证明实际迁移数据完整。实际OSS/NAS、外部流终态和断流待验；无多实例生产需求不做自动跨主机接管。 |
 | P1 | [#872 数据库初始化文档复核](docs/engineering/flyway-init-review-20261201.md) | 复核历史页面构建边界及旧结构快照移除；依赖 #871 与缓存修复合入，并须对最终合并树完成数据库和文档验证。 |
+| P2 | [#893 侧栏目录展开回归隔离](docs/engineering/sidebar-login-menu-893.md) | 已验证全站设置可污染非手风琴用例，复用现有隔离 helper；受控RED、重复6/6、扩大Chromium7/7、组件4/4及ESLint通过。原CI失败根因与Chrome86仍待复核，保留Issue。 |
 | P2 | [影像平铺 Chrome 86 比例回退](docs/engineering/archive-wall-chrome86-20261202.md) | 本地旧引擎布局及隔离 Mock 交互验证通过；远端状态以对应 PR 和 SHA 为准，医院现场环境待验。 |
 | P1 | 打印工作台UI与交互优化 | [阶段切换与后续路线](docs/engineering/print-development-roadmap-20261129.md)：暂停新增图像算法、像素分析及扫描缺陷研究；首批数值交互已提交，第二批Inspector整行滑块、单项复位、双端点色阶及参数分组通过17项Chromium回归（经典/暖色明暗、宽窄布局）；第三批[工作台集中UI优化](docs/engineering/print-workspace-ui-20261129.md)：三级设置区、纸张可视化、边距拖动、影像排序、预览、预设及输出交互；保持算法研发暂停。历史第三至六批归档，正式发布仍冻结。 |
 | P3 | [打印建议测试耗时](docs/engineering/print-advice-test-runtime-20261201.md) | 本地定向修正与逐字节变异验证完成；远端门禁以对应 PR 与 SHA 为准。 |

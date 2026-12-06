@@ -4,7 +4,7 @@
 
 | 优先级 | 当前任务 | 状态 / 停止条件 |
 |---|---|---|
-| P1 | [V1.2.2 本地累计候选](docs/engineering/v1.2.2-local-candidate.md) | 8 个专项无冲突集成，追加工程 lint 范围治理；业务树 `bb6a1bf6` 前端1353/1353、后端1426/1426、生产构建与兼容门禁通过；第二轮 `a79772f3` 真实PG 353/353、两项JaCoCo及前端覆盖率门禁、定向Chromium12/12、固定SHA本地JAR与嵌入检查通过；完整E2E、最终版本制品及累计审查待完成，不推送、不发布。 |
+| P1 | [V1.2.2 本地累计候选](docs/engineering/v1.2.2-local-candidate.md) | 8 个专项无冲突集成，追加工程 lint 范围治理；业务树 `bb6a1bf6` 前端1353/1353、后端1426/1426、生产构建与兼容门禁通过；第二轮 `a79772f3` 真实PG 353/353、两项JaCoCo及前端覆盖率门禁、定向Chromium12/12、固定SHA本地JAR与嵌入检查通过；业务树完整Chromium679/679（零重试、失败、跳过）、独立JAR真实E2E2/2、双文档站构建与20项文档测试通过；已完成累计自审。本地升版1.2.2，固定新SHA制品、正式Windows包及远端发布门禁待验，不推送、不发布。 |
 | P1 | OSS 凭据只写管理 | 已合并：PR #895（`2f78d0d7`）已进入 v1.2.1；独立凭据入口、权限及二次验证、加密与审计。真实 OSS、Windows 和医院部署验收独立跟踪 #350；关联 [#894](https://github.com/weepwood/MRR/issues/894)，见[实现与验收](docs/engineering/oss-credential-management-20261204.md)。 |
 | P1 | 1.2.1 发布收口 | 已发布：[v1.2.1](https://github.com/weepwood/MRR/releases/tag/v1.2.1) 固定主线 `04ca545a`（#922），2026-12-06 09:08 UTC；已核实 JAR、Windows ZIP、JAR SHA256 和候选清单存在，未重新下载校验或现场部署。旧协议退役待 #715 现场兼容确认，现场验收 #350。见[发布说明](release-notes/1.2.1.md)。 |
 | P1 | [#903 角色编辑并发前置条件](https://github.com/weepwood/MRR/issues/903) | 实现已由 #904（`80efe446`）合入 v1.2.1；锁内校验角色状态指纹，过期409、缺失400、不写审计；历史候选真实PG/HTTP 24/24、前端11/11、TypeScript/ESLint通过。Issue 仍开放，后续核对验收及现场状态，不重复开发。 |

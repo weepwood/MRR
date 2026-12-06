@@ -26,6 +26,7 @@ let users: MockUser[] = [...baseUsers, ...createAdditionalMockUsers()]
 
 let roles = [
   {
+    editVersion: '1'.padStart(64, '0'),
     code: 'ADMIN',
     name: '管理员',
     description: '拥有全部系统权限',
@@ -33,6 +34,7 @@ let roles = [
     sortOrder: 1,
   },
   {
+    editVersion: '1'.padStart(64, '0'),
     code: 'AUDITOR',
     name: '审计员',
     description: '查看日志、审计与统计数据',
@@ -40,6 +42,7 @@ let roles = [
     sortOrder: 2,
   },
   {
+    editVersion: '1'.padStart(64, '0'),
     code: 'OPERATOR',
     name: '操作员',
     description: '维护扫描记录与查看统计',
@@ -486,8 +489,17 @@ export default defineFakeRoute([
     method: 'PUT',
     response: ({ params, body }) => {
       const code = String(params.code)
-      roles = roles.map(role => role.code === code ? { ...role, ...body, code } : role)
-      return ok(roles.find(role => role.code === code))
+      const role = roles.find(item => item.code === code)
+      if (!role) { return demoError(404, '角色不存在') }
+      if (!body?.expectedVersion) { return demoError(400, '缺少角色编辑版本，请刷新后重试') }
+      if (body.expectedVersion !== role.editVersion) { return demoError(409, '角色已被其他操作修改，请刷新后重新编辑') }
+      const next = { ...role, editVersion: (Number.parseInt(role.editVersion.slice(-8), 16) + 1).toString(16).padStart(64, '0') }
+      if (typeof body.name === 'string') { next.name = body.name }
+      if (typeof body.description === 'string') { next.description = body.description }
+      if (typeof body.permissions === 'string') { next.permissions = body.permissions }
+      if (typeof body.sortOrder === 'number') { next.sortOrder = body.sortOrder }
+      roles = roles.map(item => item.code === code ? next : item)
+      return ok(next)
     },
   },
   {

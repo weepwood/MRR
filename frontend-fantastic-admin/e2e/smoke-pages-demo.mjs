@@ -415,6 +415,30 @@ async function smokePagesDemo() {
     assert.equal(ocr.list.data[0].id, ocr.created.data.id)
     assert.equal(ocr.cancelled.data.status, 'CANCELLED')
 
+    // Reuse the generated suggestion so the built Pages runtime must share the actual scan and OCR stores.
+    const reviewed = await page.evaluate(async ({ id, suggestionId }) => {
+      const request = (path, body) => fetch(`/proxy/api/v1/${path}`, body === undefined
+        ? undefined
+        : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(response => response.json())
+      const fact = await request('scan/3/ocr?full=true')
+      const invalid = await request(`classification/suggestions/${suggestionId}/review`, { action: 'OVERRIDE', type: 999 })
+      const accepted = await request(`classification/suggestions/${suggestionId}/review`, { action: 'ACCEPT' })
+      const repeated = await request(`classification/suggestions/${suggestionId}/review`, { action: 'REJECT' })
+      const [scan, afterFact, suggestions] = await Promise.all([
+        request('scan/3'),
+        request('scan/3/ocr?full=true'),
+        request(`classification/jobs/${id}/suggestions`),
+      ])
+      return { fact, invalid, accepted, repeated, scan, afterFact, suggestions }
+    }, { id: ocr.created.data.id, suggestionId: ocr.suggestions.data[0].id })
+    assert.equal(reviewed.invalid.code, 400)
+    assert.equal(reviewed.accepted.code, 200)
+    assert.equal(reviewed.repeated.code, 409)
+    assert.equal(reviewed.scan.data.btype, ocr.suggestions.data[0].suggestedType)
+    assert.deepEqual(reviewed.afterFact.data, reviewed.fact.data)
+    assert.equal(reviewed.suggestions.data[0].reviewStatus, 'ACCEPTED')
+    assert.equal(reviewed.suggestions.data[0].autoEligible, false)
+
     const blocked = await page.evaluate(async () => {
       const path = '/proxy/api/v1/pages-smoke-unmocked'
       const fetchBlocked = await fetch(path, { method: 'POST', body: 'synthetic-demo-only' }).then(() => false, () => true)

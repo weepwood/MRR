@@ -220,7 +220,7 @@ mrr:login:remembered-account
 ## 开发命令
 
 ```bash
-corepack pnpm@10.33.0 install --frozen-lockfile
+pnpm install --frozen-lockfile
 pnpm dev
 pnpm dev:mock
 pnpm lint:tsc

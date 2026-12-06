@@ -133,25 +133,29 @@ export function createOcrStore(scans: readonly MockScanRecord[], enableSuggestio
     },
     review(id: number, action: string, type?: number, now = Date.now()) {
       advance(now)
-      const row = jobs.flatMap(work => work.suggestions).find(item => item.id === id)
-      const scan = scans.find(item => item.id === row?.scanId)
-      if (!row || !scan || row.reviewStatus !== 'PENDING' || scan.btype !== 0 || !scan.uploadFlag
-        || suggestionVersions.get(row.id) !== facts.get(scan.id)?.resultVersion) {
-        return demoError(409, '演示建议已失效或已审核')
+      if (!['ACCEPT', 'REJECT', 'OVERRIDE'].includes(action)) {
+        return demoError(400, '演示审核操作无效')
       }
+      const row = jobs.flatMap(work => work.suggestions).find(item => item.id === id)
+      if (!row) { return demoError(404, '分类建议不存在') }
+      if (row.reviewStatus !== 'PENDING') { return demoError(409, '演示建议已失效或已审核') }
       if (action === 'REJECT') {
         row.reviewStatus = 'REJECTED'
       }
-      else if (action === 'ACCEPT' || action === 'OVERRIDE') {
+      else {
         const target = action === 'ACCEPT' ? row.suggestedType : type
         if (target == null || !MEDICAL_RECORD_TYPE_CODES.includes(target)) {
           return demoError(400, '演示分类类型无效')
         }
+        const scan = scans.find(item => item.id === row.scanId)
+        if (!scan || !scan.uploadFlag) { return demoError(404, '影像不存在或已删除') }
+        const fact = facts.get(scan.id)
+        if (scan.btype !== 0 || !fact || scan.archiveId !== fact.archiveId
+          || suggestionVersions.get(row.id) !== fact.resultVersion || scan.checksumMd5 !== fact.contentHash) {
+          return demoError(409, '影像或类型已变化，请重新生成建议')
+        }
         scan.btype = target
         row.reviewStatus = action === 'ACCEPT' ? 'ACCEPTED' : 'OVERRIDDEN'
-      }
-      else {
-        return demoError(400, '演示审核操作无效')
       }
       return demoOk(null)
     },

@@ -60,7 +60,7 @@ $env:AES_SECRET_KEY
 ### 依赖冲突
 
 ```bash
-corepack pnpm@10.33.0 install --frozen-lockfile
+pnpm install --frozen-lockfile
 ```
 
 前端项目使用 pnpm，不使用 `npm install`，也不使用 `--legacy-peer-deps` 掩盖依赖问题。

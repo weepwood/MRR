@@ -158,6 +158,41 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
         }
     }
 
+    @Test
+    @DisplayName("从 v1.2.0 正式迁移基线升级八个 OSS 迁移并保留业务事实")
+    void upgradesExactV120ReleaseBaseline() throws Exception {
+        String sourceUrl = postgresqlJdbcUrl();
+        String adminUrl = databaseUrl(sourceUrl, databaseName(sourceUrl));
+        String database = "mrr_v120_upgrade_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        createDatabase(adminUrl, database);
+        try {
+            String url = databaseUrl(sourceUrl, database);
+            String version = "20261203020000";
+            assertThat(newFlyway(url, version).migrate().success).isTrue();
+            createProbeData(url);
+            try (Connection connection = connection(url); Statement sql = connection.createStatement()) {
+                sql.executeUpdate("INSERT INTO app.mr_archive(bah,sjh) VALUES ('7000011','7000012')");
+                sql.executeUpdate("INSERT INTO app.mr_scan(bah,sjh,filename,pages,uploadflag,folder,migration_status) VALUES ('7000011','7000012','synthetic.png',1,1,'synthetic','migrating')");
+                sql.executeUpdate("INSERT INTO app.migration_job(status,mode,total_count,processed_count) VALUES ('running','folder',10,3)");
+                String archive = singleString(sql, "SELECT to_jsonb(t)::text FROM app.mr_archive t WHERE bah='7000011'");
+                String scan = singleString(sql, "SELECT to_jsonb(t)::text FROM app.mr_scan t WHERE bah='7000011'");
+                String checksums = migrationSnapshot(sql, version);
+                var latest = newFlyway(url);
+                assertThat(latest.info().pending()).hasSize(8);
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(8);
+                assertThat(migrationSnapshot(sql, version)).isEqualTo(checksums);
+                assertThat(singleString(sql, "SELECT to_jsonb(t)::text FROM app.mr_archive t WHERE bah='7000011'")).isEqualTo(archive);
+                assertThat(singleString(sql, "SELECT to_jsonb(t)::text FROM app.mr_scan t WHERE bah='7000011'")).isEqualTo(scan);
+                assertLegacyMigrationDefaults(sql);
+                assertThat(latest.info().pending()).isEmpty();
+                assertThat(newFlyway(url).migrate().migrationsExecuted).isZero();
+                assertProbeDataPreserved(url);
+            }
+        } finally {
+            dropDatabase(adminUrl, database);
+        }
+    }
+
     static void createLegacyProbeData(Statement sql) throws SQLException {
         sql.executeUpdate("INSERT INTO app.mr_archive(bah,sjh) VALUES ('7000011','7000012')");
         sql.executeUpdate("INSERT INTO app.mr_scan(bah,sjh,filename,pages,uploadflag,folder,migration_status) VALUES ('7000011','7000012','synthetic.png',1,1,'synthetic','migrating')");

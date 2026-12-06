@@ -97,7 +97,7 @@
     "@vitejs/plugin-legacy": "^8.2.4",
     "@vitejs/plugin-vue": "^6.0.11",
     "@vitejs/plugin-vue-jsx": "^5.1.6",
-    "@vitest/coverage-v8": "3.2.6",
+    "@vitest/coverage-v8": "4.1.12",
     "@vue/test-utils": "^2.6.0",
     "@vue/tsconfig": "^0.9.1",
     "autoprefixer": "^10.4.27",
@@ -138,9 +138,9 @@
     "vite-plugin-compression2": "^2.5.4",
     "vite-plugin-env-parse": "^1.0.15",
     "vite-plugin-fake-server": "^2.2.4",
-    "vite-plugin-svg-icons": "^2.0.1",
+    "vite-plugin-svg-icons-ng": "1.10.0",
     "vite-plugin-vue-devtools": "^8.2.1",
-    "vitest": "3.2.6",
+    "vitest": "4.1.12",
     "vue-tsc": "^3.3.14"
   },
   "simple-git-hooks": {

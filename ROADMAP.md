@@ -5,7 +5,7 @@
 | 优先级 | 当前任务 | 状态 / 停止条件 |
 |---|---|---|
 | P1 | OSS 凭据只写管理 | 待合并：独立凭据入口、权限及二次验证、加密与审计；PR #895 待门禁复验；关联 [#894](https://github.com/weepwood/MRR/issues/894)，见[实现与验收](docs/engineering/oss-credential-management-20261204.md)。 |
-| P1 | 1.2.0 正式发布 | 进行中：准备版本身份，依赖会话隐私修复及实际候选、main SHA、完整 Release 门禁；现场部署不在本次范围。关联 #855，见[发布准备](docs/engineering/v1.2-release-20261202.md)。 |
+| P1 | 1.2.1 发布收口 | 进行中：1.2.0 已发布；整合安全、配置与统计生命周期修复，验证 OSS 升级链、同一 SHA 完整门禁及制品。旧协议退役待 #715 现场兼容确认，现场部署另行验收。见[候选说明](release-notes/1.2.1.md)。 |
 | P1 | [#903 角色编辑并发前置条件](https://github.com/weepwood/MRR/issues/903) | 分支 `fix/903-role-edit-concurrency`，worktree `MRR-worktrees/role-edit-903`；锁内校验角色状态指纹，过期409、缺失400、不写审计；真实PG/HTTP 24/24、前端11/11、TypeScript/ESLint通过。与 #897 权限确认整合后复验，不在此候选绕过既有会话边界。 |
 | P1 | 种子凭据与首次管理员启用 | 已由 #892 合入 main，最终版本候选仍须验证；关联 #870，见[方案和验证](docs/engineering/seed-bootstrap-20261203.md)。 |
 | P1 | 跨标签页会话资料竞态 | 已由 #890 合入 main，定向测试与远端门禁通过；真实终端及更广历史隔离继续跟踪 #480，见[会话复核](docs/engineering/session-profile-race-20261202.md)。 |

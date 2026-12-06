@@ -1,0 +1,82 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { getOssProbeSettings, runOssProbe } from '../oss-capabilities'
+import * as statistics from '../statistics'
+import * as system from '../system'
+
+const http = vi.hoisted(() => ({
+  getRequest: vi.fn(),
+  postRequest: vi.fn(),
+  get: vi.fn(),
+}))
+vi.mock('../../index', () => ({ ...http, default: { get: http.get } }))
+
+beforeEach(() => vi.resetAllMocks())
+
+describe('统计和运维 API 请求契约', () => {
+  it('保留统计筛选、分页、排序和请求取消信号', () => {
+    const params = { page: 2, size: 20, type: 'synthetic', sortBy: 'date', sortOrder: 'desc' }
+    const signal = new AbortController().signal
+    const dateFilter = { startDate: '2026-01-01', endDate: '2026-01-31', type: 'synthetic' }
+    statistics.getStatisticsList(params)
+    statistics.getStatisticsSummary(signal)
+    statistics.getStatisticsDateSummary()
+    statistics.getDashboardData()
+    statistics.getStatisticsByBah('000123')
+    statistics.getStatisticsByDate('2026-01-01')
+    statistics.getBAHStatistics()
+    statistics.getTypeStatistics()
+    statistics.getDateSummaryByCondition(dateFilter)
+    statistics.getDepartments()
+    expect(http.getRequest.mock.calls).toEqual([
+      ['/api/v1/statistics', { params }],
+      ['/api/v1/statistics/summary', { signal }],
+      ['/api/v1/statistics/date-summary'],
+      ['/api/v1/statistics/dashboard'],
+      ['/api/v1/statistics/bah/000123'],
+      ['/api/v1/statistics/date/2026-01-01'],
+      ['/api/v1/statistics/bah-summary'],
+      ['/api/v1/statistics/type-summary'],
+      ['/api/v1/statistics/date-summary/condition', { params: dateFilter }],
+      ['/api/v1/statistics/departments'],
+    ])
+  })
+
+  it('cSV 导出使用二进制响应并保持过滤条件', async () => {
+    const params = { bah: '000123', sjh: '000456', startDate: '2026-01-01' }
+    const blob = new Blob(['synthetic'], { type: 'text/csv' })
+    http.get.mockResolvedValue(blob)
+    expect(await statistics.exportStatisticsCsv(params)).toBe(blob)
+    expect(http.get).toHaveBeenCalledExactlyOnceWith('/api/v1/statistics/export/csv', { params, responseType: 'blob' })
+    expect(http.getRequest).not.toHaveBeenCalled()
+  })
+
+  it('健康检查可取消，其他诊断端点保持独立', () => {
+    const signal = new AbortController().signal
+    system.getSystemHealth(signal)
+    system.getSystemOverview()
+    system.getSystemRuntime()
+    system.getSystemMemory()
+    system.getSystemInfo()
+    system.getSystemProperties()
+    expect(http.getRequest.mock.calls).toEqual([
+      ['/api/v1/system/health', { signal }],
+      ['/api/v1/system/overview'],
+      ['/api/v1/system/runtime'],
+      ['/api/v1/system/memory'],
+      ['/api/v1/system/info'],
+      ['/api/v1/system/properties'],
+    ])
+  })
+
+  it('oSS 探测只在写模式确认写入，禁止自动重试', () => {
+    const path = '/api/v1/system/oss-capabilities'
+    getOssProbeSettings()
+    runOssProbe('read')
+    runOssProbe('write')
+    expect(http.getRequest).toHaveBeenCalledExactlyOnceWith(path, { skipGlobalError: true, retry: false, timeout: 5000 })
+    expect(http.postRequest.mock.calls).toEqual([
+      [path, { mode: 'read', confirmed: false }, { skipGlobalError: true, retry: false, timeout: 120000 }],
+      [path, { mode: 'write', confirmed: true }, { skipGlobalError: true, retry: false, timeout: 120000 }],
+    ])
+  })
+})

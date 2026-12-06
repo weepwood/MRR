@@ -10,7 +10,7 @@ RUN npm ci
 COPY vitepress-doc/ ./
 RUN npm run docs:build
 
-FROM nginx:1.27-alpine
+FROM nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
 COPY --from=docs-build /app/docs/.vitepress/dist-user /usr/share/nginx/html/docs
 COPY --from=docs-build /app/docs/.vitepress/dist-internal /usr/share/nginx/html/docs/internal
 COPY frontend-fantastic-admin/nginx.conf /etc/nginx/conf.d/default.conf

@@ -1,0 +1,205 @@
+{
+  "schemaVersion": 1,
+  "capturedAt": "2026-12-06",
+  "environment": {
+    "node": "24.15.0",
+    "pnpm": "10.33.0",
+    "provider": "v8",
+    "platform": "macOS local isolated worktrees"
+  },
+  "previousBaseline": {
+    "schemaVersion": 1,
+    "enforcementMode": "regression-gate",
+    "source": {
+      "commit": "7756c98d1834849f4b9811ac5b0c8d4b402fbb15",
+      "workflowRunId": 39125525630,
+      "capturedAt": "2026-10-18"
+    },
+    "maxRegressionPercentagePoints": 0.5,
+    "metrics": {
+      "lines": 19.78,
+      "statements": 19.78,
+      "functions": 73.39,
+      "branches": 75.49
+    }
+  },
+  "additionalTestPath": "frontend-fantastic-admin/src/api/modules/__tests__/statistics-system-contract.test.ts",
+  "notes": [
+    "Historical Vitest 4 run changes only Vitest and coverage-v8 package declarations and resolved lockfile; same product source and tests.",
+    "Current Vitest 3 enhanced run uses original main plus the exact candidate contract test.",
+    "New floor is actual candidate coverage, not lower historical Vitest 4 values; original tolerance remains unchanged.",
+    "Historical summaries were collected locally, not from a GitHub workflow. Node 26 historical attempt failed due to legacy test environment; exact Node 24 replay passed."
+  ],
+  "runs": [
+    {
+      "name": "historical-v3",
+      "source": "7756c98d1834849f4b9811ac5b0c8d4b402fbb15",
+      "vitest": "3.2.4",
+      "testFiles": 60,
+      "testsPassed": 347,
+      "summarySha256": "8c6771c8559930fc985084c6ece3d3462a022bee6346672b6bcdb1471a21bad3",
+      "metrics": {
+        "lines": {
+          "total": 34145,
+          "covered": 6746,
+          "skipped": 0,
+          "pct": 19.75
+        },
+        "statements": {
+          "total": 34145,
+          "covered": 6746,
+          "skipped": 0,
+          "pct": 19.75
+        },
+        "functions": {
+          "total": 921,
+          "covered": 677,
+          "skipped": 0,
+          "pct": 73.5
+        },
+        "branches": {
+          "total": 2161,
+          "covered": 1631,
+          "skipped": 0,
+          "pct": 75.47
+        }
+      }
+    },
+    {
+      "name": "historical-v4",
+      "source": "7756c98d1834849f4b9811ac5b0c8d4b402fbb15",
+      "vitest": "4.1.12",
+      "testFiles": 60,
+      "testsPassed": 347,
+      "summarySha256": "1e163b83f3cc44fb804978ebef396c7b1f18d4ac82e829b64bc4c87ff1fe3309",
+      "metrics": {
+        "lines": {
+          "total": 13801,
+          "covered": 2402,
+          "skipped": 0,
+          "pct": 17.4
+        },
+        "statements": {
+          "total": 15102,
+          "covered": 2580,
+          "skipped": 0,
+          "pct": 17.08
+        },
+        "functions": {
+          "total": 5049,
+          "covered": 619,
+          "skipped": 0,
+          "pct": 12.25
+        },
+        "branches": {
+          "total": 11789,
+          "covered": 1745,
+          "skipped": 0,
+          "pct": 14.8
+        }
+      }
+    },
+    {
+      "name": "current-v3-before-tests",
+      "source": "4a54d5a1ac1f5b760d79fa5b2ed82602ef13d420",
+      "vitest": "3.2.6",
+      "testFiles": 198,
+      "testsPassed": 1318,
+      "summarySha256": "31c8d67e8e43079d7e36670c90b0f1fe9e8b25584231164cb086da735e0b8e4c",
+      "metrics": {
+        "lines": {
+          "total": 48736,
+          "covered": 25399,
+          "skipped": 0,
+          "pct": 52.11
+        },
+        "statements": {
+          "total": 48736,
+          "covered": 25399,
+          "skipped": 0,
+          "pct": 52.11
+        },
+        "functions": {
+          "total": 2159,
+          "covered": 1564,
+          "skipped": 0,
+          "pct": 72.44
+        },
+        "branches": {
+          "total": 8922,
+          "covered": 7297,
+          "skipped": 0,
+          "pct": 81.78
+        }
+      }
+    },
+    {
+      "name": "current-v3-with-contract-tests",
+      "source": "4a54d5a1ac1f5b760d79fa5b2ed82602ef13d420",
+      "vitest": "3.2.6",
+      "testFiles": 199,
+      "testsPassed": 1322,
+      "summarySha256": "103dce5a2cd4ef7afcfeab486a7c9df5a3b9043552a1f913de7dda6e0f3f996a",
+      "metrics": {
+        "lines": {
+          "total": 48736,
+          "covered": 25443,
+          "skipped": 0,
+          "pct": 52.2
+        },
+        "statements": {
+          "total": 48736,
+          "covered": 25443,
+          "skipped": 0,
+          "pct": 52.2
+        },
+        "functions": {
+          "total": 2159,
+          "covered": 1583,
+          "skipped": 0,
+          "pct": 73.32
+        },
+        "branches": {
+          "total": 8942,
+          "covered": 7317,
+          "skipped": 0,
+          "pct": 81.82
+        }
+      }
+    },
+    {
+      "name": "candidate-v4",
+      "source": "d555fb670c4b1c8c98e4453519da642a10777ee5",
+      "vitest": "4.1.12",
+      "testFiles": 199,
+      "testsPassed": 1322,
+      "summarySha256": "6a902bc2e2c93afe90255ef9c283bb399a70d7bc7e7c8d083cbdd49dfc2261a1",
+      "metrics": {
+        "lines": {
+          "total": 22118,
+          "covered": 10124,
+          "skipped": 0,
+          "pct": 45.77
+        },
+        "statements": {
+          "total": 25618,
+          "covered": 11608,
+          "skipped": 0,
+          "pct": 45.31
+        },
+        "functions": {
+          "total": 7919,
+          "covered": 2664,
+          "skipped": 0,
+          "pct": 33.64
+        },
+        "branches": {
+          "total": 23030,
+          "covered": 8799,
+          "skipped": 0,
+          "pct": 38.2
+        }
+      }
+    }
+  ]
+}

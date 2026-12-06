@@ -35,6 +35,7 @@ jobs:
       base: ${{ steps.scope.outputs.base }}
       e2e: ${{ steps.scope.outputs.e2e }}
       docs: ${{ steps.scope.outputs.docs }}
+      security: ${{ steps.scope.outputs.security }}
       candidate_deferred: ${{ steps.scope.outputs.candidate_deferred }}
       candidate_required: ${{ steps.scope.outputs.candidate_required }}
       mock_full: ${{ steps.scope.outputs.mock_full }}
@@ -351,9 +352,14 @@ jobs:
       - run: npm test
       - run: npm run docs:build
 
+  security:
+    needs: scope
+    if: needs.scope.outputs.security == 'true'
+    uses: ./.github/workflows/dependency-security.yml
+
   pr-gate:
     name: ${{ github.event_name == 'workflow_dispatch' && 'manual-integration-gate' || 'pr-gate' }}
-    needs: [scope, frontend, backend, integration, windows, recovery, release, development, e2e, docs]
+    needs: [scope, frontend, backend, integration, windows, recovery, release, development, e2e, docs, security]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

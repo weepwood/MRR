@@ -12,7 +12,7 @@ from scripts.ci_build_scope import needs_release_build
 from scripts.ci_targeted_e2e import select_plan
 from scripts.frontend_test_scope import classify_paths as frontend_scope
 
-JOBS = ('frontend', 'backend', 'integration', 'windows', 'recovery', 'release', 'development', 'e2e', 'docs')
+JOBS = ('frontend', 'backend', 'integration', 'windows', 'recovery', 'release', 'development', 'e2e', 'docs', 'security')
 PAGES_DEMO_SMOKE_WORKFLOW = '.github/workflows/deploy-pages-demo.yml'
 # Narrow allowlist: a business view's index.vue can contain permissions,
 # patient identifiers, export or migration logic despite its harmless filename.
@@ -68,10 +68,22 @@ def classify_paths(paths, mode='pr') -> dict[str, bool]:
     development = any(p in DEVELOPMENT_INPUTS or p.startswith(('backend-repo/.mvn/', 'backend-repo/examples/', 'vitepress-doc/.vitepress/')) for p in paths)
     mock_full, mock_specs = select_plan(paths, critical=frontend.e2e_changed)
     docs = any(p.startswith("vitepress-doc/") or p in ("VERSION", "release-baseline.json") for p in paths)
+    security = any(
+        p in ('frontend-fantastic-admin/package.json', 'frontend-fantastic-admin/pnpm-lock.yaml',
+              'frontend-fantastic-admin/pnpm-workspace.yaml', 'frontend-fantastic-admin/.node-version',
+              'vitepress-doc/package.json', 'vitepress-doc/package-lock.json',
+              'backend-repo/pom.xml', 'backend-repo/mvnw', 'backend-repo/mvnw.cmd',
+              'backend-repo/Dockerfile', 'backend-repo/Dockerfile.dev',
+              'frontend-fantastic-admin/Dockerfile', 'docker-compose.yml', 'docker-compose.backend-dev.yml',
+              '.github/workflows/dependency-security.yml', '.github/workflows/quality-gate.yml',
+              '.github/dependabot.yml', 'scripts/ci_gate.py', 'scripts/maven_dependency_inventory.py',
+              'scripts/tests/test_maven_dependency_inventory.py', 'quality/windows-runtime-sha256.txt',
+              '.github/workflows/windows-release-package.yml', 'release-baseline.json', 'VERSION')
+        or p.startswith('backend-repo/.mvn/') for p in paths)
     # PR feedback owns mock regression; the complete release already includes it.
     scope = dict(development=development, frontend=frontend.frontend_changed, backend=backend.backend_changed or live or recovery or database_tools,
                  build=frontend.build_changed, postgres=backend.integration_changed or database_tools or live,
-                 e2e=mock_full or bool(mock_specs), docs=docs, candidate_deferred=False,
+                 e2e=mock_full or bool(mock_specs), docs=docs, security=security, candidate_deferred=False,
                  candidate_required=mode in ('pr', 'draft') and needs_release_build(paths),
                  pages_demo_smoke=pages_demo_smoke,
                  integration=live,

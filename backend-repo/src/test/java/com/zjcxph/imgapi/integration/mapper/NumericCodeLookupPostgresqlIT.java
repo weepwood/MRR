@@ -74,8 +74,16 @@ class NumericCodeLookupPostgresqlIT extends PostgresqlIntegrationTestSupport {
 
     @Test
     void actualMappedSqlCanUseBothExpressionIndexes() {
-        // Eligibility check only: disabling sequential scans makes it deterministic
-        // for tiny transactional fixtures. It does not measure production speed.
+        // A selective lookup needs a representative distribution; on an empty table
+        // PostgreSQL may rationally choose the date index to satisfy ORDER BY.
+        // Keep fixtures transactional and analyze the actual planner statistics.
+        jdbc.update("INSERT INTO app.mr_statistics(bah,date,pages) SELECT (9000000 + n)::text, '2026-01-01', 1 FROM generate_series(1, 5000) n");
+        jdbc.update("INSERT INTO app.mr_patient(bah,name) SELECT (9000000 + n)::text, 'synthetic-index-plan' FROM generate_series(1, 5000) n");
+        jdbc.update("INSERT INTO app.mr_statistics(bah,date,pages) VALUES ('00062731','2026-01-01',1)");
+        jdbc.update("INSERT INTO app.mr_patient(bah,name) VALUES ('00062731','synthetic-index-target')");
+        jdbc.execute("ANALYZE app.mr_statistics");
+        jdbc.execute("ANALYZE app.mr_patient");
+        // Eligibility check, not a production performance benchmark.
         jdbc.execute("SET LOCAL enable_seqscan = off");
         assertThat(plan(SearchMapper.class, "findPatientByBah"))
                 .contains("idx_mr_patient_bah_match_key");

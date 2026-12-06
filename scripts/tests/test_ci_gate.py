@@ -210,6 +210,16 @@ class CiGateTest(unittest.TestCase):
         ])
         self.assertTrue(scope['pages_demo_smoke'])
 
+    def test_security_audit_survives_release_scope_and_draft_deferral(self):
+        for mode in ('pr', 'draft', 'main', 'integration'):
+            for path in ('frontend-fantastic-admin/pnpm-lock.yaml',
+                         'vitepress-doc/package-lock.json', 'backend-repo/pom.xml',
+                         '.github/workflows/dependency-security.yml', 'release-baseline.json'):
+                with self.subTest(mode=mode, path=path):
+                    self.assertTrue(classify_paths([path], mode)['security'])
+        self.assertFalse(classify_paths(['README.md'])['security'])
+        self.assertFalse(classify_paths(['frontend-fantastic-admin/src/utils/date.ts'])['security'])
+
     def test_build_dependencies_require_production_build(self):
         scope = classify_paths(['frontend-fantastic-admin/pnpm-lock.yaml'])
         self.assertTrue(scope['frontend'])

@@ -6,7 +6,7 @@ import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import { useMediaQuery } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
 import { LayoutDashboard as DataBoard, Download, RefreshCw as Refresh } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 
 import { useRouter } from 'vue-router'
 import { exportStatisticsCsv, getStatisticsList, getStatisticsSummary } from '@/api/modules/statistics'
@@ -22,7 +22,9 @@ import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { compareArchiveTypeLabels } from '@/constants/archive-types'
+import { useUserStore } from '@/store/modules/user'
 import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
+import useAuth from '@/utils/composables/useAuth'
 import { copyText as copyToClipboard } from '@/utils/copy-text'
 import { downloadBlob } from '@/utils/file-download'
 import { formatMedicalRecordCode } from '@/utils/medical-record-code'
@@ -63,6 +65,11 @@ interface DetailQueryParams {
 }
 
 const router = useRouter()
+const userStore = useUserStore()
+const { auth } = useAuth()
+const pageSessionEpoch = userStore.sessionEpoch
+const canRead = computed(() => userStore.sessionEpoch === pageSessionEpoch && userStore.isSessionVerified && auth('statistics:read'))
+const exportLoading = ref(false)
 const loading = ref(false)
 const error = ref('')
 const summaryData = ref<StatisticsSummary>({ byType: [], total: {} })
@@ -106,7 +113,11 @@ const {
 
 let resizeObserver: ResizeObserver | null = null
 let archiveListRequestId = 0
+let summaryRequestId = 0
+let exportRequestId = 0
+let activationId = 0
 let isPageActive = false
+function isCurrentPage() { return isPageActive && canRead.value }
 
 const filters = reactive({
   keyword: '',
@@ -178,6 +189,7 @@ function formatDate(value: unknown) {
 }
 
 async function copyCode(text: string, label: string, originalText?: string) {
+  if (!isCurrentPage()) { return }
   await copyToClipboard(text, { success: `${label} ${originalText || text} 已复制` })
 }
 
@@ -200,12 +212,15 @@ function tableIndex(index: number) {
 }
 
 async function loadSummary() {
+  if (!isCurrentPage()) { return }
+  const requestId = ++summaryRequestId
+  const current = () => isCurrentPage() && requestId === summaryRequestId
   try {
     const res = await getStatisticsSummary()
-    summaryData.value = res.data ?? { byType: [], total: {} }
+    if (current()) { summaryData.value = res.data ?? { byType: [], total: {} } }
   }
   catch (err) {
-    console.error('加载统计摘要失败:', err)
+    if (current()) { console.error('加载统计摘要失败:', err) }
   }
 }
 
@@ -236,12 +251,14 @@ function buildQueryParams(): DetailQueryParams {
 }
 
 async function loadArchiveList() {
+  if (!isCurrentPage()) { return }
   const requestId = ++archiveListRequestId
+  const current = () => isCurrentPage() && requestId === archiveListRequestId
   loading.value = true
   error.value = ''
   try {
     const res = await getStatisticsList(buildQueryParams())
-    if (requestId !== archiveListRequestId) {
+    if (!current()) {
       return
     }
     const payload = res.data ?? {
@@ -263,16 +280,18 @@ async function loadArchiveList() {
     selectedArchiveKey.value = selectedArchive.value ? archiveKey(selectedArchive.value, 0) : ''
   }
   catch (err: unknown) {
-    if (requestId !== archiveListRequestId) {
+    if (!current()) {
       return
     }
     const msg = err instanceof Error ? err.message : '病案明细加载失败'
     error.value = msg
     ElMessage.error(error.value)
     listData.value = { total: 0, size: pageSize.value, totalPages: 0, page: 1, list: [] }
+    selectedArchive.value = null
+    selectedArchiveKey.value = ''
   }
   finally {
-    if (requestId === archiveListRequestId) {
+    if (current()) {
       loading.value = false
     }
   }
@@ -312,6 +331,7 @@ function updateArchivePageSize(containerWidth: number, reload = true) {
 }
 
 function handleArchiveShelfResize() {
+  if (!isCurrentPage()) { return }
   updateArchivePageSize(archiveShelfRef.value?.clientWidth ?? 0)
 }
 
@@ -326,9 +346,12 @@ function handleArchivePageChange() {
   if (!loading.value) { void loadArchiveList() }
 }
 watch(archiveDisplayMode, () => {
+  if (!isCurrentPage()) { return }
   updateArchivePageSize(archiveShelfRef.value?.clientWidth ?? 0)
 })
 function startArchiveResizeObserver() {
+  if (!isCurrentPage()) { return }
+  stopArchiveResizeObserver()
   if (typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(handleArchiveShelfResize)
     if (archiveShelfRef.value) {
@@ -343,6 +366,7 @@ function startArchiveResizeObserver() {
 }
 
 function selectArchive(item: ArchiveItem, index = 0) {
+  if (!isCurrentPage()) { return }
   selectedArchive.value = item
   selectedArchiveKey.value = archiveKey(item, index)
 }
@@ -356,6 +380,7 @@ function archiveRowClassName({ row, rowIndex }: { row: ArchiveItem, rowIndex: nu
 }
 
 function openArchive(item = selectedArchive.value) {
+  if (!isCurrentPage()) { return }
   if (!item?.bah) {
     ElMessage.warning('当前档案袋缺少病案号，无法打开影像')
     return
@@ -388,6 +413,7 @@ function goBackToStatistics() {
 }
 
 async function handleExportCsv() {
+  if (!isCurrentPage() || exportLoading.value) { return }
   const params: Record<string, string> = {}
   if (filters.keyword.trim()) {
     params.keyword = filters.keyword.trim()
@@ -405,8 +431,12 @@ async function handleExportCsv() {
     params.startDate = filters.dateRange[0]
     params.endDate = filters.dateRange[1]
   }
+  const requestId = ++exportRequestId
+  const current = () => isCurrentPage() && requestId === exportRequestId
+  exportLoading.value = true
   try {
     const response = await exportStatisticsCsv(params)
+    if (!current()) { return }
     const blob = response instanceof Blob ? response : response.data
     if (!(blob instanceof Blob)) {
       throw new TypeError('导出接口未返回有效文件')
@@ -415,26 +445,69 @@ async function handleExportCsv() {
     ElMessage.success('导出成功')
   }
   catch (error: unknown) {
-    ElMessage.error(`导出失败：${getRequestErrorMessage(error)}`)
+    if (current()) { ElMessage.error(`导出失败：${getRequestErrorMessage(error)}`) }
+  }
+  finally {
+    if (current()) { exportLoading.value = false }
   }
 }
 
-onMounted(async () => {
-  isPageActive = true
-  updateArchivePageSize(archiveShelfRef.value?.clientWidth ?? 0, false)
-  await refreshAll()
-  if (isPageActive) {
-    startArchiveResizeObserver()
-  }
-})
-
-onBeforeUnmount(() => {
-  isPageActive = false
-  archiveListRequestId += 1
+function stopArchiveResizeObserver() {
   resizeObserver?.disconnect()
   resizeObserver = null
   window.removeEventListener('resize', handleArchiveShelfResize)
-})
+}
+
+function invalidateRequests() {
+  activationId++
+  archiveListRequestId++
+  summaryRequestId++
+  exportRequestId++
+  loading.value = false
+  exportLoading.value = false
+  error.value = ''
+  summaryData.value = { byType: [], total: {} }
+  listData.value = { total: 0, size: pageSize.value, totalPages: 0, page: currentPage.value, list: [] }
+  selectedArchive.value = null
+  selectedArchiveKey.value = ''
+  stopArchiveResizeObserver()
+}
+
+async function refreshActivePage() {
+  if (!isCurrentPage()) { return }
+  const id = ++activationId
+  updateArchivePageSize(archiveShelfRef.value?.clientWidth ?? 0, false)
+  await refreshAll()
+  if (isCurrentPage() && id === activationId) { startArchiveResizeObserver() }
+}
+
+function activatePage() {
+  if (isPageActive) { return }
+  isPageActive = true
+  void refreshActivePage()
+}
+
+function deactivatePage() {
+  if (!isPageActive) { return }
+  isPageActive = false
+  invalidateRequests()
+}
+
+watch(canRead, (allowed) => {
+  if (allowed) { void refreshActivePage(); return }
+  invalidateRequests()
+  filters.keyword = ''
+  filters.bah = ''
+  filters.sjh = ''
+  filters.type = ''
+  filters.dateRange = []
+  currentPage.value = 1
+  sortKey.value = 'date-desc'
+}, { flush: 'sync' })
+onMounted(activatePage)
+onActivated(activatePage)
+onDeactivated(deactivatePage)
+onBeforeUnmount(deactivatePage)
 </script>
 
 <template>
@@ -444,7 +517,7 @@ onBeforeUnmount(() => {
       description="统一查看患者、住院、归档与扫描信息，支持筛选、排序、影像查看和整袋下载。"
     >
       <template #actions>
-        <el-button :icon="Download" @click="handleExportCsv">
+        <el-button :icon="Download" :loading="exportLoading" :disabled="!canRead" @click="handleExportCsv">
           导出 CSV
         </el-button>
         <el-button :icon="Refresh" :loading="loading" @click="refreshAll">

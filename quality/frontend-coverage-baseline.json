@@ -2,15 +2,22 @@
   "schemaVersion": 1,
   "enforcementMode": "regression-gate",
   "source": {
-    "commit": "7756c98d1834849f4b9811ac5b0c8d4b402fbb15",
-    "workflowRunId": 39125525630,
-    "capturedAt": "2026-10-18"
+    "commit": "d555fb670c4b1c8c98e4453519da642a10777ee5",
+    "workflowRunId": null,
+    "capturedAt": "2026-12-06",
+    "captureType": "local-reproducible-migration",
+    "evidence": "quality/frontend-coverage-migration-vitest4.json"
+  },
+  "measurement": {
+    "provider": "v8",
+    "vitest": "4.1.12",
+    "node": "24.15.0"
   },
   "maxRegressionPercentagePoints": 0.5,
   "metrics": {
-    "lines": 19.78,
-    "statements": 19.78,
-    "functions": 73.39,
-    "branches": 75.49
+    "lines": 45.77,
+    "statements": 45.31,
+    "functions": 33.64,
+    "branches": 38.2
   }
 }

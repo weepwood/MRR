@@ -210,7 +210,7 @@ class LastActiveAdminPostgresqlIT extends PostgresqlIntegrationTestSupport {
         var before = roleMapper.findByCode("DOCTOR");
         try {
             assertRevokedAdministratorCannotExecute(true, "ROLE_UPDATED", () ->
-                    service.updateRole("DOCTOR", null, "Synthetic edit", null, null), "当前账号没有操作权限");
+                    service.updateRole("DOCTOR", null, "Synthetic edit", null, null, roleMapper.findByCode("DOCTOR").getEditVersion()), "当前账号没有操作权限");
             assertThat(roleMapper.findByCode("DOCTOR").getDescription()).isEqualTo(before.getDescription());
         } finally {
             jdbc.update("update app.mr_auth_role set description = ? where code = 'DOCTOR'", before.getDescription());
@@ -234,9 +234,9 @@ class LastActiveAdminPostgresqlIT extends PostgresqlIntegrationTestSupport {
             request.setStatus("active");
             request.setDisplayName("Synthetic managed");
             assertThat(tx.execute(status -> service.updateUser(target, request)).getDisplayName()).isEqualTo("Synthetic managed");
-            assertThat(tx.execute(status -> service.updateRole(code, null, "Synthetic description", "user:manage", null)).getDescription()).isEqualTo("Synthetic description");
+            assertThat(tx.execute(status -> service.updateRole(code, null, "Synthetic description", "user:manage", null, roleMapper.findByCode(code).getEditVersion())).getDescription()).isEqualTo("Synthetic description");
             // The same request context retains a stale role:manage snapshot; the database no longer grants it.
-            assertThatThrownBy(() -> tx.execute(status -> service.updateRole(code, null, "Denied", null, null)))
+            assertThatThrownBy(() -> tx.execute(status -> service.updateRole(code, null, "Denied", null, null, roleMapper.findByCode(code).getEditVersion())))
                     .isInstanceOf(BusinessException.class).hasMessage("当前账号没有操作权限");
             assertThat(roleMapper.findByCode(code).getDescription()).isEqualTo("Synthetic description");
             Integer disabled = tx.execute(status -> service.disableUser(target));
@@ -261,13 +261,13 @@ class LastActiveAdminPostgresqlIT extends PostgresqlIntegrationTestSupport {
         try {
             installActor(secondId);
             Future<String> result = tx.execute(status -> {
-                service.updateRole(code, null, null, "role:read", null);
+                service.updateRole(code, null, null, "role:read", null, roleMapper.findByCode(code).getEditVersion());
                 Future<String> task = workers.submit(() -> {
                     installActor(firstId);
                     try {
                         return tx.execute(worker -> {
                             jdbc.queryForObject("select set_config('application_name', ?, true)", String.class, runId);
-                            service.updateRole(code, null, "Denied modification", null, null);
+                            service.updateRole(code, null, "Denied modification", null, null, roleMapper.findByCode(code).getEditVersion());
                             return "SUCCESS";
                         });
                     } catch (BusinessException denied) {
@@ -312,7 +312,7 @@ class LastActiveAdminPostgresqlIT extends PostgresqlIntegrationTestSupport {
             installActor(secondId);
             var tx = new TransactionTemplate(transactionManager);
             tx.executeWithoutResult(status -> {
-                service.updateRole(code, null, "Rolled back", "user:manage", null);
+                service.updateRole(code, null, "Rolled back", "user:manage", null, roleMapper.findByCode(code).getEditVersion());
                 assertThat(jdbc.queryForObject("select count(*) from app.mr_security_change_audit where event_type='ROLE_UPDATED' and target_role_code=? and actor_user_id=?", Integer.class, code, secondId)).isEqualTo(1);
                 assertThat(audit.list).noneMatch(event -> event.getMessage().contains("event=ROLE_UPDATED"));
                 status.setRollbackOnly();
@@ -321,7 +321,7 @@ class LastActiveAdminPostgresqlIT extends PostgresqlIntegrationTestSupport {
             assertThat(jdbc.queryForObject("select count(*) from app.mr_security_change_audit where target_role_code=?", Integer.class, code)).isZero();
             assertThat(audit.list).noneMatch(event -> event.getMessage().contains("event=ROLE_UPDATED"));
             tx.executeWithoutResult(status -> {
-                service.updateRole(code, null, "Committed", "role:manage", null);
+                service.updateRole(code, null, "Committed", "role:manage", null, roleMapper.findByCode(code).getEditVersion());
                 assertThat(audit.list).noneMatch(event -> event.getMessage().contains("event=ROLE_UPDATED"));
             });
             assertThat(roleMapper.findByCode(code).getPermissions()).isEqualTo("role:manage");

@@ -11,7 +11,7 @@
 ## 版本与构建输入
 
 - Java21；Maven 由 backend-repo/.mvn/wrapper/maven-wrapper.properties 固定并校验 SHA256。
-- Node 开发版本下限见前端 .node-version，允许范围见 package.json；pnpm 由 packageManager 固定，通过 Corepack 调用。
+- Node 开发版本下限见前端 .node-version，允许范围见 package.json；pnpm 由 packageManager 固定；优先使用本机可解析到该版本的 pnpm，Corepack 仅为可选兼容方式。
 - CI 和容器使用 Wrapper。Node Docker 镜像默认版本与 .node-version 一致，预检拒绝漂移。
 - 容器构建提前复制 pnpm-workspace.yaml，使用冻结锁文件，不依赖本地 .npmrc。
 - 镜像构建需要 MRR_GIT_COMMIT 为40位小写十六进制提交 SHA；前端和 JAR 均写入该身份。源码归档缺少该值直接失败。正式候选发布继续由现有工作流核对检出提交及制品身份。
@@ -27,7 +27,7 @@
 .\scripts\dev.ps1 frontend
 ```
 
-该命令直接在 `frontend-fantastic-admin` 启动现有 `pnpm dev:mock`，不会运行 Python 预检、安装依赖、构建后端或启动 Docker/PostgreSQL。首次使用先在前端目录执行一次 `corepack pnpm install --frozen-lockfile`；之后启动只依赖 Node.js、Corepack/pnpm 和已安装的前端依赖。需要真实接口时使用下方后端联调入口。
+该命令直接在 `frontend-fantastic-admin` 启动现有 `pnpm dev:mock`，不会运行 Python 预检、安装依赖、构建后端或启动 Docker/PostgreSQL。首次使用先在前端目录执行一次 `pnpm install --frozen-lockfile`；之后启动只依赖 Node.js、项目固定版本的 pnpm 和已安装的前端依赖。需要真实接口时使用下方后端联调入口。
 
 ### 完整本地环境
 
@@ -70,7 +70,7 @@ Java、Vite 和 PostgreSQL 均仅绑定本机；管理端口不公开。启动�
 
 ```powershell
 cd frontend-fantastic-admin
-corepack pnpm@10.33.0 install --frozen-lockfile  # 首次安装
+pnpm install --frozen-lockfile  # 首次安装
 pnpm dev
 ```
 

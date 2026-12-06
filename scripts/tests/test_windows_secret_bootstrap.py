@@ -39,11 +39,17 @@ class WindowsSecretBootstrapTest(unittest.TestCase):
 
         self.assertEqual(
             {key for key, _ in pairs},
-            {'JWT_SECRET_KEY', 'aes.secret.key', 'mrr.integration.clients[0].secret'},
+            {'JWT_SECRET_KEY', 'aes.secret.key', 'mrr.integration.clients[0].secret', 'mrr.oss.vault.key'},
         )
         for key, placeholder in pairs:
             with self.subTest(key=key):
                 self.assertIn(f'{key}={placeholder}', template, '安装脚本与模板的占位值已漂移')
+
+    def test_new_install_enables_oss_vault_with_a_generated_protection_key(self):
+        installer = INSTALLER.read_text(encoding='utf-8')
+        template = TEMPLATE.read_text(encoding='utf-8')
+        self.assertIn('mrr.oss.vault.enabled=true', template)
+        self.assertRegex(installer, r"'mrr\.oss\.vault\.key'\s*=\s*@\('CHANGE_ME_OSS_VAULT_KEY',\s*32\)")
 
     def test_generation_runs_after_template_is_written(self):
         installer = INSTALLER.read_text(encoding='utf-8')

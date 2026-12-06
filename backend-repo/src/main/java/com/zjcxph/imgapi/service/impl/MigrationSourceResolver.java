@@ -38,7 +38,6 @@ public class MigrationSourceResolver {
 
     private static final Logger logger = LoggerFactory.getLogger(MigrationSourceResolver.class);
     private static final Set<String> DIRECT_LOCAL_TYPES = Set.of("", "AUTO", "LOCAL", "OSS");
-    private static final String TEMP_DIRECTORY_NAME = "mrr-oss-migration";
     private static final Duration STALE_TEMP_AGE = Duration.ofHours(24);
     private static final int MAX_STARTUP_CLEANUP_FILES = 10_000;
 
@@ -53,7 +52,10 @@ public class MigrationSourceResolver {
     @PostConstruct
     public void cleanupStaleTemporaryFiles() {
         Path directory = tempDirectory();
-        if (!Files.isDirectory(directory)) {
+        if(!Files.exists(directory,java.nio.file.LinkOption.NOFOLLOW_LINKS))return;
+        try{MigrationTempFiles.validate(directory);}
+        catch(IOException|RuntimeException unsafe){
+            logger.warn("Migration temporary directory is unsafe; cleanup skipped");
             return;
         }
         Instant cutoff = Instant.now().minus(STALE_TEMP_AGE);
@@ -61,17 +63,18 @@ public class MigrationSourceResolver {
         try (Stream<Path> files = Files.list(directory)) {
             for (Path file : files.limit(MAX_STARTUP_CLEANUP_FILES).toList()) {
                 try {
-                    if (Files.isRegularFile(file)
-                            && Files.getLastModifiedTime(file).toInstant().isBefore(cutoff)
+                    if (file.getFileName().toString().matches("scan-[0-9]+-[0-9]+[.][a-z0-9]{1,10}")
+                            && Files.isRegularFile(file,java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                            && Files.getLastModifiedTime(file,java.nio.file.LinkOption.NOFOLLOW_LINKS).toInstant().isBefore(cutoff)
                             && Files.deleteIfExists(file)) {
                         deleted++;
                     }
                 } catch (IOException exception) {
-                    logger.debug("Unable to delete stale OSS migration temp file: {}", file, exception);
+                    logger.debug("Unable to delete stale migration temporary file: type={}",exception.getClass().getSimpleName());
                 }
             }
         } catch (IOException exception) {
-            logger.warn("Unable to inspect OSS migration temp directory: {}", directory, exception);
+            logger.warn("Unable to inspect migration temporary directory: type={}",exception.getClass().getSimpleName());
         }
         if (deleted > 0) {
             logger.info("Deleted {} stale OSS migration temporary files", deleted);
@@ -92,8 +95,7 @@ public class MigrationSourceResolver {
         Path directory = tempDirectory();
         Path tempFile;
         try {
-            Files.createDirectories(directory);
-            tempFile = Files.createTempFile(
+            tempFile = MigrationTempFiles.create(
                     directory,
                     "scan-" + scan.getId() + "-",
                     safeSuffix(scan.getFilename())
@@ -258,13 +260,7 @@ public class MigrationSourceResolver {
         return extension.matches("\\.[a-z0-9]{1,10}") ? extension : ".bin";
     }
 
-    private Path tempDirectory() {
-        String systemTemp = System.getProperty("java.io.tmpdir");
-        if (systemTemp == null || systemTemp.isBlank()) {
-            systemTemp = ".";
-        }
-        return Path.of(systemTemp, TEMP_DIRECTORY_NAME).toAbsolutePath().normalize();
-    }
+    private Path tempDirectory() {return MigrationTempFiles.directory();}
 
     private FailureNature classifyFailure(Throwable failure) {
         if (failure == null) {
@@ -348,7 +344,7 @@ public class MigrationSourceResolver {
         try {
             Files.deleteIfExists(path);
         } catch (IOException exception) {
-            logger.warn("Unable to delete OSS migration temporary file: {}", path, exception);
+            logger.warn("Unable to delete migration temporary file: type={}",exception.getClass().getSimpleName());
         }
     }
 
@@ -379,7 +375,10 @@ public class MigrationSourceResolver {
         }
     }
 
-    public record ResolvedSource(Path path, String description, boolean temporary) implements AutoCloseable {
+    public record ResolvedSource(Path path, String description, boolean temporary, String sourceMd5, Long sourceSize) implements AutoCloseable {
+        public ResolvedSource(Path path, String description, boolean temporary) {
+            this(path, description, temporary, null, null);
+        }
         @Override
         public void close() {
             if (temporary) {

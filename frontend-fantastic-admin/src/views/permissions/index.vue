@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { AuthRole } from '@/api/types'
+import type { DialogDetail } from '@/ui/components/ActionDialog'
 import type { PermissionDefinition } from '@/utils/permission'
 import { ElMessage } from 'element-plus'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import apiUser from '@/api/modules/user'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
@@ -11,16 +12,28 @@ import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import { confirmDanger } from '@/composables/useDangerConfirm'
+import { useUserStore } from '@/store/modules/user'
 import { PERMISSION_DEFINITIONS, PERMISSION_HIERARCHY } from '@/utils/permission'
+import { getRequestErrorMessage } from '@/utils/request-error-message'
 
 defineOptions({ name: 'PermissionsPage' })
 
 const permissionDefs = PERMISSION_DEFINITIONS
 const loading = ref(false)
 const saving = ref(false)
+const confirming = ref(false)
+const userStore = useUserStore()
+const pageSessionEpoch = userStore.sessionEpoch
+let editGeneration = 0
+let disposed = false
+onBeforeUnmount(() => { disposed = true; editGeneration++ })
 const loadError = ref('')
 const roles = ref<AuthRole[]>([])
 const editingCode = ref<string | null>(null)
+const editVersion = ref<string | null>(null)
+const editConflict = ref(false)
+let editBaseline: AuthRole | null = null
 const defMap = new Map(permissionDefs.map(def => [def.value, def]))
 const editForm = reactive({
   name: '',
@@ -111,15 +124,20 @@ function roleHasPermission(role: AuthRole, permission: string): 'direct' | 'inhe
   return 'none'
 }
 
-function rolePermCount(role: AuthRole): number {
-  if (isAdminRole(role.code)) {
-    return permissionDefs.length
-  }
-  const resolved = new Set(splitPermissions(role.permissions))
+/** 含继承展开后的权限总数，与 rolePermCount 的非管理员口径一致。 */
+function resolvedPermCount(perms: string[]): number {
+  const resolved = new Set(perms)
   for (const permission of [...resolved]) {
     PERMISSION_HIERARCHY[permission]?.forEach(child => resolved.add(child))
   }
   return resolved.size
+}
+
+function rolePermCount(role: AuthRole): number {
+  if (isAdminRole(role.code)) {
+    return permissionDefs.length
+  }
+  return resolvedPermCount(splitPermissions(role.permissions))
 }
 
 function viewDirectPermsFor(role: AuthRole): string[] {
@@ -139,6 +157,12 @@ function isImpliedBy(permission: string): boolean {
 }
 
 function startEdit(role: AuthRole) {
+  if (saving.value || confirming.value || userStore.sessionEpoch !== pageSessionEpoch) { return }
+  if (!role.editVersion) { ElMessage.error('缺少角色编辑版本，请刷新页面后重试'); return }
+  editGeneration++
+  editVersion.value = role.editVersion
+  editBaseline = { ...role }
+  editConflict.value = false
   editingCode.value = role.code ?? null
   editForm.name = role.name ?? ''
   editForm.description = role.description ?? ''
@@ -146,7 +170,12 @@ function startEdit(role: AuthRole) {
 }
 
 function cancelEdit() {
+  if (saving.value) { return }
+  editGeneration++
   editingCode.value = null
+  editVersion.value = null
+  editBaseline = null
+  editConflict.value = false
 }
 
 function addPermission(permission: string) {
@@ -162,36 +191,90 @@ function removePermission(permission: string) {
 }
 
 async function saveEdit(code: string) {
-  saving.value = true
+  if (saving.value || confirming.value || editConflict.value || !editVersion.value || disposed || editingCode.value !== code || !userStore.isSessionVerified || userStore.sessionEpoch !== pageSessionEpoch) { return }
+  const role = editBaseline
+  if (!role || role.code !== code || isAdminRole(code)) { return }
+  const expectedVersion = editVersion.value
+  const generation = editGeneration
+  const sessionEpoch = userStore.sessionEpoch
+  const snapshot = { name: editForm.name, description: editForm.description, permissions: [...editForm.permissions] }
+  const permissions = collapsePermissions(snapshot.permissions)
+  const current = () => !disposed && userStore.isSessionVerified && userStore.sessionEpoch === sessionEpoch
+    && editGeneration === generation && editingCode.value === code && editVersion.value === expectedVersion
+  const unchanged = () => snapshot.name === editForm.name && snapshot.description === editForm.description
+    && JSON.stringify(snapshot.permissions) === JSON.stringify(editForm.permissions)
+  const details: DialogDetail[] = []
+  if (snapshot.name !== (role.name ?? '')) {
+    details.push({ label: '角色名称', before: role.name || '（未命名）', after: snapshot.name || '（未命名）' })
+  }
+  if (snapshot.description !== (role.description ?? '')) {
+    details.push({ label: '描述', before: role.description || '（无）', after: snapshot.description || '（无）' })
+  }
+  details.push({
+    label: '权限数量',
+    before: `${rolePermCount(role)} 项`,
+    after: `${resolvedPermCount(permissions)} 项`,
+  })
+  const oldPerms = getDirectPerms(splitPermissions(role.permissions))
+  const newPerms = getDirectPerms(permissions)
+  const added = newPerms.filter(p => !oldPerms.includes(p)).map(permLabel)
+  const removed = oldPerms.filter(p => !newPerms.includes(p)).map(permLabel)
+  if (added.length) { details.push({ label: '新增直接权限', after: added.join('、') }) }
+  if (removed.length) { details.push({ label: '移除直接权限', before: removed.join('、'), after: '（已移除）' }) }
+  confirming.value = true
   try {
-    const permissions = collapsePermissions(editForm.permissions)
+    const confirmed = await confirmDanger(
+      `保存后将更新角色「${snapshot.name || role.name || code}」的权限，客户端可能需要重新登录或刷新权限信息。`,
+      '确认保存权限变更',
+      { confirmButtonText: '确认保存', details, detailsCaption: `共 ${details.length} 项关键变更` },
+    )
+    if (!confirmed || !current() || !unchanged()) { return }
+    saving.value = true
     await apiUser.updateRole(code, {
-      name: editForm.name || undefined,
-      description: editForm.description || undefined,
-      permissions: permissions.length ? permissions.join(',') : undefined,
+      expectedVersion,
+      name: snapshot.name || undefined,
+      description: snapshot.description,
+      permissions: permissions.join(','),
     })
-    ElMessage.success('角色更新成功，用户重新登录后生效')
+    if (!current()) { return }
+    ElMessage.success('角色更新成功')
     editingCode.value = null
+    editVersion.value = null
+    editBaseline = null
     await loadPermissions()
   }
   catch (error: unknown) {
-    ElMessage.error((error as { message?: string })?.message || '角色更新失败')
+    if (current()) {
+      const failure = error as { response?: { status?: number }, code?: number | string, status?: number | string }
+      editConflict.value = Number(failure?.response?.status ?? failure?.code ?? failure?.status) === 409
+      ElMessage.error(getRequestErrorMessage(error))
+    }
   }
   finally {
+    confirming.value = false
     saving.value = false
   }
 }
 
+async function reloadRoleEdit() {
+  if (saving.value || confirming.value || disposed || userStore.sessionEpoch !== pageSessionEpoch) { return }
+  cancelEdit()
+  await loadPermissions()
+}
+
 async function loadPermissions() {
+  if (disposed || userStore.sessionEpoch !== pageSessionEpoch) { return }
   loading.value = true
   loadError.value = ''
   try {
     const response = await apiUser.getRoles()
+    if (disposed || userStore.sessionEpoch !== pageSessionEpoch) { return }
     roles.value = Array.isArray((response as { data?: AuthRole[] }).data)
       ? (response as { data: AuthRole[] }).data
       : []
   }
   catch (error: unknown) {
+    if (disposed || userStore.sessionEpoch !== pageSessionEpoch) { return }
     const message = (error as { message?: string })?.message || '角色列表加载失败'
     loadError.value = message
     // 已有角色时（如保存后刷新失败）保留旧列表，仍用轻提示告知。
@@ -335,10 +418,13 @@ onMounted(loadPermissions)
                 </el-select>
 
                 <div class="edit-actions">
+                  <el-button v-if="editConflict" size="small" :disabled="saving || confirming" @click="reloadRoleEdit">
+                    放弃修改并刷新
+                  </el-button>
                   <el-button size="small" @click="cancelEdit">
                     取消
                   </el-button>
-                  <el-button size="small" type="primary" :loading="saving" @click="saveEdit(role.code!)">
+                  <el-button size="small" type="primary" :loading="saving" :disabled="confirming || editConflict" @click="saveEdit(role.code!)">
                     保存
                   </el-button>
                 </div>

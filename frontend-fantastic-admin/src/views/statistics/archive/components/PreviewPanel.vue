@@ -165,7 +165,10 @@ function readVisibleIndex(container: HTMLElement) {
 
 function scheduleVisiblePage() {
   const container = previewScroller.value
-  if (displayMode.value !== 'scroll' || !container || props.loading || isImageViewerOpen.value || scrollFrame !== null) {
+  // Images can render before patient metadata settles. Do not drop a scroll
+  // event on an already rendered list: the parent fences URL updates by lookup
+  // generation and image-array identity. List replacement cancels queued frames.
+  if (displayMode.value !== 'scroll' || !container || !props.previewList.length || isImageViewerOpen.value || scrollFrame !== null) {
     return
   }
   const generation = scrollGeneration

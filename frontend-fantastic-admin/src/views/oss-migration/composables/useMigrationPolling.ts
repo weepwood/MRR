@@ -4,7 +4,7 @@ import { useDocumentVisibility } from '@vueuse/core'
 import { onScopeDispose, ref, watch } from 'vue'
 import { getMigrationJob } from '@/api/modules/oss'
 
-const TERMINAL_STATUSES = new Set(['cancelled', 'interrupted', 'completed', 'completed_with_errors', 'failed'])
+const TERMINAL_STATUSES = new Set(['cancelled', 'interrupted', 'completed', 'completed_with_errors', 'failed', 'paused'])
 
 /** Own only this page's timers; API, permissions and backend task state stay unchanged. */
 export function useMigrationPolling(

@@ -6,7 +6,7 @@ import {
   Download,
   RefreshCw as Refresh,
 } from 'lucide-vue-next'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   exportStatisticsCsv,
   getStatisticsDateSummary,
@@ -22,11 +22,23 @@ import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
+import { useListFilterCache } from '@/composables/useListFilterCache'
 import { compareArchiveTypeLabels } from '@/constants/archive-types'
+import { useUserStore } from '@/store/modules/user'
 import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
+import useAuth from '@/utils/composables/useAuth'
 import { pageRowOffset, tableSequenceColumn } from '@/utils/table-sequence'
 
 defineOptions({ name: 'StatisticsPage' })
+
+const userStore = useUserStore()
+const { auth } = useAuth()
+const pageSessionEpoch = userStore.sessionEpoch
+const canRead = computed(() => userStore.sessionEpoch === pageSessionEpoch && userStore.isSessionVerified && auth('statistics:read'))
+let disposed = false
+let overviewRequestId = 0
+let exportRequestId = 0
+function isCurrentPage() { return !disposed && canRead.value }
 
 interface SummaryData {
   total?: { totalRecords?: number, totalPages?: number }
@@ -87,12 +99,46 @@ const listSearchKeyword = ref('')
 const listSearchType = ref('')
 const listSearchDateRange = ref<string[] | null>([])
 const tableSort = ref({ prop: 'date', order: 'descending' })
+
+// KeepAlive 瘦身：本页不再缓存组件实例（routes meta.cache: false），只保存筛选状态。
+// setup 阶段读回上次的明细筛选（关键词/类型/日期范围/每页条数/排序），
+// onMounted 的 refreshAll 即按恢复条件加载概览与明细；筛选变化时自动保存。
+interface StatisticsFilterSnapshot {
+  keyword: string
+  type: string
+  dateRange: string[] | null
+  pageSize: number
+  sort: { prop: string, order: string }
+}
+const filterCache = useListFilterCache<StatisticsFilterSnapshot>('statistics')
+const cachedFilters = canRead.value ? filterCache.restore() : undefined
+if (cachedFilters) {
+  listSearchKeyword.value = cachedFilters.keyword ?? ''
+  listSearchType.value = cachedFilters.type ?? ''
+  listSearchDateRange.value = cachedFilters.dateRange ? [...cachedFilters.dateRange] : []
+  if (Number.isSafeInteger(cachedFilters.pageSize) && cachedFilters.pageSize > 0) {
+    pageSize.value = cachedFilters.pageSize
+  }
+  if (cachedFilters.sort?.prop) {
+    tableSort.value = { ...cachedFilters.sort }
+  }
+}
+watch([listSearchKeyword, listSearchType, listSearchDateRange, pageSize, tableSort], () => {
+  if (!isCurrentPage()) { return }
+  filterCache.save({
+    keyword: listSearchKeyword.value,
+    type: listSearchType.value,
+    dateRange: listSearchDateRange.value ? [...listSearchDateRange.value] : null,
+    pageSize: pageSize.value,
+    sort: { ...tableSort.value },
+  })
+}, { deep: true })
 let listRequestId = 0
 const loadedFilters = ref<StatisticsFilterParams>()
 const canExportList = computed(() => {
   const loaded = loadedFilters.value
   const draft = buildStatisticsFilters()
-  return Boolean(!listLoading.value && loaded
+  return Boolean(isCurrentPage() && !listLoading.value && loaded
     && loaded.keyword === draft.keyword && loaded.type === draft.type
     && loaded.startDate === draft.startDate && loaded.endDate === draft.endDate)
 })
@@ -206,26 +252,34 @@ function buildStatisticsFilters(): StatisticsFilterParams {
 }
 
 async function loadOverview() {
+  if (!isCurrentPage()) { return }
+  const requestId = ++overviewRequestId
+  const current = () => isCurrentPage() && requestId === overviewRequestId
   overviewLoading.value = true
   try {
     const [summaryRes, dateRes] = await Promise.all([
       getStatisticsSummary(),
       getStatisticsDateSummary(),
     ])
+    if (!current()) { return }
     summaryData.value = summaryRes.data ?? { byType: [], total: {} }
     dateSummaryData.value = Array.isArray(dateRes.data) ? dateRes.data : []
   }
   catch (error: unknown) {
-    const message = error instanceof Error ? error.message : '未知错误'
-    ElMessage.error(`加载统计概览失败：${message}`)
+    if (current()) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      ElMessage.error(`加载统计概览失败：${message}`)
+    }
   }
   finally {
-    overviewLoading.value = false
+    if (current()) { overviewLoading.value = false }
   }
 }
 
 async function loadStatisticsList() {
+  if (!isCurrentPage()) { return }
   const requestId = ++listRequestId
+  const current = () => isCurrentPage() && requestId === listRequestId
   const filters = buildStatisticsFilters()
   loadedFilters.value = undefined
   listLoading.value = true
@@ -239,7 +293,7 @@ async function loadStatisticsList() {
       sortOrder: getBackendSortOrder(order),
       ...filters,
     })
-    if (requestId !== listRequestId) {
+    if (!current()) {
       return
     }
     const raw = res.data ?? { list: [], total: 0, page: 1, size: 20 }
@@ -253,13 +307,13 @@ async function loadStatisticsList() {
     loadedFilters.value = filters
   }
   catch (error: unknown) {
-    if (requestId === listRequestId) {
+    if (current()) {
       const message = error instanceof Error ? error.message : '未知错误'
       listError.value = `加载病案列表失败：${message}`
     }
   }
   finally {
-    if (requestId === listRequestId) {
+    if (current()) {
       listLoading.value = false
     }
   }
@@ -303,9 +357,12 @@ async function handleExportTable() {
   }
   const year = filters.startDate?.slice(0, 4)
   const scope = year && filters.startDate === `${year}-01-01` && filters.endDate === `${year}-12-31` ? year : 'all'
+  const requestId = ++exportRequestId
+  const current = () => isCurrentPage() && requestId === exportRequestId
   exportLoading.value = true
   try {
     const response = await exportStatisticsCsv(filters)
+    if (!current()) { return }
     const payload: unknown = response instanceof Blob ? response : response.data
     if (!(payload instanceof Blob)) {
       throw new TypeError('导出接口未返回有效文件')
@@ -319,21 +376,53 @@ async function handleExportTable() {
     const date = new Date().toISOString().slice(0, 10)
     link.href = url
     link.download = `statistics-${scope}-${date}.csv`
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 0)
+    try {
+      document.body.appendChild(link)
+      link.click()
+    }
+    finally {
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 0)
+    }
     ElMessage.success('表格导出成功')
   }
   catch (error: unknown) {
-    const message = error instanceof Error ? error.message : '未知错误'
-    ElMessage.error(`导出失败：${message}`)
+    if (current()) {
+      const message = error instanceof Error ? error.message : '未知错误'
+      ElMessage.error(`导出失败：${message}`)
+    }
   }
   finally {
-    exportLoading.value = false
+    if (current()) { exportLoading.value = false }
   }
 }
 
+function invalidateRequests() {
+  overviewRequestId++
+  listRequestId++
+  exportRequestId++
+  overviewLoading.value = false
+  listLoading.value = false
+  exportLoading.value = false
+  loadedFilters.value = undefined
+}
+
+watch(canRead, (allowed) => {
+  if (allowed) { void refreshAll(); return }
+  invalidateRequests()
+  filterCache.clear()
+  summaryData.value = { total: {}, byType: [] }
+  dateSummaryData.value = []
+  statisticsListData.value = { total: 0, size: 100, totalPages: 0, page: 1, list: [] }
+  listError.value = ''
+  currentPage.value = 1
+  pageSize.value = 100
+  listSearchKeyword.value = ''
+  listSearchType.value = ''
+  listSearchDateRange.value = []
+  tableSort.value = { prop: 'date', order: 'descending' }
+}, { flush: 'sync' })
+onBeforeUnmount(() => { disposed = true; invalidateRequests() })
 onMounted(refreshAll)
 </script>
 

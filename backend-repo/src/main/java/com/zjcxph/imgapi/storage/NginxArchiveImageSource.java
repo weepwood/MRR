@@ -96,7 +96,7 @@ public class NginxArchiveImageSource implements ArchiveImageSource {
             try {
                 HttpResponse<InputStream> response = client.send(
                         request.build(), TimedHttpBody.handler(orDefault(sourceProperties.getNginxReadTimeout(), Duration.ofSeconds(60))));
-                if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                if (response.statusCode() != 200) {
                     response.body().close();
                     throw new SourceHttpStatusException("Nginx", response.statusCode());
                 }

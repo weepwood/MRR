@@ -12,6 +12,7 @@ import java.util.List;
 public class MigrationReadinessDTO {
     private boolean ready;
     private boolean ossConfigured;
+    private com.zjcxph.imgapi.service.OssCapabilityProbe.ReadCheck ossConnection;
     private boolean sourcePathConfigured;
     private boolean sourcePathReadable;
     private boolean noActiveJob;

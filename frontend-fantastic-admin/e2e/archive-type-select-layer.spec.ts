@@ -1075,6 +1075,39 @@ test('缩略图直接定位不播放滚动动画，可见卡片保持原位', as
   expect(frames.positions.at(-1)).toBeGreaterThan(before)
 })
 
+test('患者元数据未完成时连续滚动仍同步页码，并在同一查询完成后写入URL', async ({ page }) => {
+  let release!: () => void
+  let requested = false
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  await page.route('**/api/v1/search/patient/00800001', async (route) => {
+    requested = true
+    await gate
+    await route.continue()
+  })
+  try {
+    await page.setViewportSize({ width: 1920, height: 650 })
+    await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({ archivePreviewMode: 'scroll', archivePreviewScale: 150 })))
+    await page.goto('/archive?bah=00800001')
+    await expect.poll(() => requested).toBe(true)
+    const stage = page.locator('.preview-stage')
+    await expect(stage.locator('.continuous-page')).toHaveCount(14)
+    await stage.evaluate((el) => {
+      const target = el.querySelector<HTMLElement>('[data-index="3"]')!
+      el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top + (target.clientHeight - el.clientHeight) / 2
+    })
+    // Header position is intentionally hidden while metadata loads; the active
+    // thumbnail must already follow the reading surface before releasing it.
+    await expect(page.locator('.thumb-item.active')).toHaveAttribute('aria-label', /^第 4 张影像，/)
+    expect(new URL(page.url()).searchParams.get('page')).toBeNull()
+    release()
+    await expect(page).toHaveURL(/page=4/)
+    await expect(page.locator('.archive-image-position')).toHaveText('4 / 14 张')
+  }
+  finally {
+    release()
+  }
+})
+
 test('患者元数据尚未完成时翻页，完成同一查询后保留定位', async ({ page }) => {
   let release!: () => void
   const gate = new Promise<void>((resolve) => { release = resolve })

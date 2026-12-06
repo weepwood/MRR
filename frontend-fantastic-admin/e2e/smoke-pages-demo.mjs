@@ -96,7 +96,7 @@ async function smokePagesDemo() {
       const get = path => fetch(`/proxy/api/v1/${path}`).then(response => response.json())
       const [scans, patients, summary, logs] = await Promise.all([
         get('scan/page?page=1&size=100'),
-        get('patients?page=1&size=100'),
+        fetch('/proxy/api/v1/patients/query', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ page: 1, size: 100 }) }).then(response => response.json()),
         get('statistics/summary'),
         get('logs/audit/images?page=1&size=100'),
       ])
@@ -415,6 +415,30 @@ async function smokePagesDemo() {
     assert.equal(ocr.list.data[0].id, ocr.created.data.id)
     assert.equal(ocr.cancelled.data.status, 'CANCELLED')
 
+    // Reuse the generated suggestion so the built Pages runtime must share the actual scan and OCR stores.
+    const reviewed = await page.evaluate(async ({ id, suggestionId }) => {
+      const request = (path, body) => fetch(`/proxy/api/v1/${path}`, body === undefined
+        ? undefined
+        : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(response => response.json())
+      const fact = await request('scan/3/ocr?full=true')
+      const invalid = await request(`classification/suggestions/${suggestionId}/review`, { action: 'OVERRIDE', type: 999 })
+      const accepted = await request(`classification/suggestions/${suggestionId}/review`, { action: 'ACCEPT' })
+      const repeated = await request(`classification/suggestions/${suggestionId}/review`, { action: 'REJECT' })
+      const [scan, afterFact, suggestions] = await Promise.all([
+        request('scan/3'),
+        request('scan/3/ocr?full=true'),
+        request(`classification/jobs/${id}/suggestions`),
+      ])
+      return { fact, invalid, accepted, repeated, scan, afterFact, suggestions }
+    }, { id: ocr.created.data.id, suggestionId: ocr.suggestions.data[0].id })
+    assert.equal(reviewed.invalid.code, 400)
+    assert.equal(reviewed.accepted.code, 200)
+    assert.equal(reviewed.repeated.code, 409)
+    assert.equal(reviewed.scan.data.btype, ocr.suggestions.data[0].suggestedType)
+    assert.deepEqual(reviewed.afterFact.data, reviewed.fact.data)
+    assert.equal(reviewed.suggestions.data[0].reviewStatus, 'ACCEPTED')
+    assert.equal(reviewed.suggestions.data[0].autoEligible, false)
+
     const blocked = await page.evaluate(async () => {
       const path = '/proxy/api/v1/pages-smoke-unmocked'
       const fetchBlocked = await fetch(path, { method: 'POST', body: 'synthetic-demo-only' }).then(() => false, () => true)
@@ -495,7 +519,7 @@ async function smokePagesDemo() {
       }).then(response => response.json())
       const templates = await Promise.all(['patients', 'statistics', 'archive-boxes', 'scan'].map(key => call(`data-exchange/${key}/template`)))
       const exports = await Promise.all(['patients', 'statistics', 'archives', 'archive-boxes', 'scan'].map(key => call(`data-exchange/${key}/export/csv`)))
-      const excel = await call('patients/export/excel?keyword=26070000')
+      const excel = await call('patients/export/excel', 'POST', { keyword: '26070000' })
       const audit = await call('logs/audit/images/export?scope=user&value=admin')
       const legacy = await call('img/image/00800001/991000/26.07.13/0001.jpg')
       const oss = await call('img/oss-image/1')

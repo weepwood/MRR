@@ -94,8 +94,8 @@ function browserPage(query: Record<string, unknown>) {
   return {
     configured: true,
     bucket: 'mrr-medical-records',
-    endpoint: 'oss-cn-hangzhou.aliyuncs.com',
-    region: 'cn-hangzhou',
+    endpoint: 'oss.hospital.example:9443',
+    region: 'us-east-1',
     rootPrefix: 'medical-records/',
     prefix,
     entries,
@@ -128,7 +128,91 @@ function migrationLogsResponse(query: Record<string, unknown>) {
   return ok(demoPage(demoMigrationJournal.list(query), query.page, query.size))
 }
 
+// 演示仅保存状态，不保留、记录或转发任何凭据。
+let mockCredentialSaved = false
+let mockPendingRestart = false
+let mockBootId = 1
+let mockRestartAt = 0
+const initialMockTarget = { endpoint: 'https://oss.hospital.example:9443', bucket: 'mrr-medical-records', region: 'us-east-1', pathStyleAccess: true }
+let mockTarget = { ...initialMockTarget }
+
 export default defineFakeRoute([
+  {
+    url: '/api/v1/system/oss-capabilities',
+    method: 'get',
+    response: () => ok({ configured: true, writeEnabled: true, loadedGeneration: 0, conditionalCreate: false, pathStyleAccess: true }),
+  },
+  {
+    url: '/api/v1/system/oss-capabilities',
+    method: 'post',
+    response: ({ body }) => {
+      if (!['read','write'].includes(body?.mode) || (body.mode === 'write' && body.confirmed !== true)) { return demoError(400,'请确认隔离检测') }
+      const checks = [{ id:'list',status:'passed',message:'演示：正式 Bucket 列表请求成功（未读取病案）',elapsedMs:12 }]
+      if (body.mode === 'write') checks.push(
+        { id:'put',status:'passed',message:'演示：独立测试 Bucket 写入成功',elapsedMs:18 },
+        { id:'read',status:'passed',message:'演示：回读字节一致',elapsedMs:9 },
+        { id:'md5',status:'passed',message:'演示：服务拒绝错误摘要',elapsedMs:8 },
+        { id:'conditional',status:'unknown',message:'演示：尚未确认真实服务的条件写入能力',elapsedMs:10 },
+        { id:'cleanup',status:'passed',message:'演示：测试键当前对象已不可见',elapsedMs:14 },
+      )
+      return ok({ mode:body.mode,checkedAt:new Date().toISOString(),loadedGeneration:0,checks,cleanup:body.mode==='write'?'current_objects_absent':'not_applicable',probePrefix:body.mode==='write'?'mrr-capability-probe/synthetic-demo/':null,payloadBytes:body.mode==='write'?65536:0 })
+    },
+  },
+  {
+    url: '/api/v1/system/backend-restart',
+    method: 'get',
+    response: () => {
+      if (mockRestartAt && Date.now() >= mockRestartAt) {
+        mockRestartAt = 0
+        mockBootId++
+        mockPendingRestart = false
+      }
+      return ok({ available: true, bootId: String(mockBootId), restarting: mockRestartAt > 0 })
+    },
+  },
+  {
+    url: '/api/v1/system/backend-restart',
+    method: 'post',
+    response: ({ body }) => {
+      if (!body?.confirmed || body?.currentPassword !== 'synthetic-password') { return demoError(403, '仅允许演示管理员密码') }
+      if (mockRestartAt) { return demoError(409, '已有重启请求') }
+      mockRestartAt = Date.now() + 2500
+      return ok({ bootId: String(mockBootId), accepted: true, uncertain: false })
+    },
+  },
+  {
+    url: '/api/v1/system/oss-credentials/mock-reset',
+    method: 'post',
+    response: () => {
+      mockCredentialSaved = false
+      mockPendingRestart = false
+      mockRestartAt = 0
+      mockTarget = { ...initialMockTarget }
+      return ok(null, '演示配置已重置')
+    },
+  },
+  {
+    url: '/api/v1/system/oss-credentials',
+    method: 'get',
+    response: () => ok({ enabled: true, saved: mockCredentialSaved, pendingRestart: mockPendingRestart, target: mockTarget, targetLocked: mockCredentialSaved }),
+  },
+  {
+    url: '/api/v1/system/oss-credentials',
+    method: 'post',
+    response: ({ body }) => {
+      if (body?.accessKeyId !== 'synthetic-id' || body?.accessKeySecret !== 'synthetic-secret' || body?.currentPassword !== 'synthetic-password') {
+        return demoError(400, '仅允许使用页面提示的演示凭据')
+      }
+      if (!mockCredentialSaved) {
+        if (typeof body?.endpoint !== 'string' || typeof body?.bucket !== 'string' || typeof body?.region !== 'string' || !body.endpoint.trim() || !body.bucket.trim() || !body.region.trim()) { return demoError(400, '存储目标不能为空') }
+        mockTarget = { endpoint: body.endpoint, bucket: body.bucket, region: body.region, pathStyleAccess: body.pathStyleAccess !== false }
+      }
+      else if (body?.endpoint !== undefined || body?.bucket !== undefined || body?.region !== undefined || body?.pathStyleAccess !== undefined) { return demoError(409, '存储目标已绑定，切换目标需单独迁移') }
+      mockCredentialSaved = true
+      mockPendingRestart = true
+      return ok(null, '演示凭据已保存')
+    },
+  },
   {
     url: '/api/v1/oss/browser/mock-content',
     headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
@@ -181,6 +265,7 @@ export default defineFakeRoute([
       return ok({
         ready: !active && sample.length > 0,
         ossConfigured: true,
+        ossConnection: { status: "passed", message: "演示：列表请求通过", checkedAt: new Date().toISOString(), loadedGeneration: 0 },
         sourcePathConfigured: true,
         sourcePathReadable: true,
         noActiveJob: !active,
@@ -229,15 +314,61 @@ export default defineFakeRoute([
     method: 'post',
     response: ({ body }) => {
       const mode = String(body?.mode ?? '')
-      if (!['pilot', 'batch', 'full'].includes(mode)) {
+      if (!['pilot', 'batch', 'full', 'auto'].includes(mode)) {
         return demoError(400, '无效的演示迁移模式')
       }
       const job = demoMigrationJobs.create({
-        mode: mode as 'pilot' | 'batch' | 'full',
+        mode: mode as 'pilot' | 'batch' | 'full' | 'auto',
         folder: String(body?.folder ?? ''),
-        limit: boundedInt(body?.limit, 500, 10000),
+        migrationUnit: body?.migrationUnit === 'archive' ? 'archive' : 'scan',
+        minSjh: body?.minSjh == null ? undefined : String(body.minSjh),
+        maxSjh: body?.maxSjh == null ? undefined : String(body.maxSjh),
+        limit: mode === 'auto' ? undefined : body?.migrationUnit === 'archive' ? boundedInt(body?.limit, 100, 1000) : boundedInt(body?.limit, 500, 10000),
       })
       return job ? ok(job, '演示迁移任务已创建') : demoError(409, '当前范围没有可领取的演示记录')
+    },
+  },
+  {
+    url: '/api/v1/oss/migration/jobs/:id/pause',
+    method: 'post',
+    response: ({ params }) => {
+      const job = demoMigrationJobs.pause(Number(params.id))
+      return job ? ok(job) : demoError(409, '当前任务不可暂停')
+    },
+  },
+  {
+    url: '/api/v1/oss/migration/jobs/:id/resume',
+    method: 'post',
+    response: ({ params }) => {
+      const job = demoMigrationJobs.resume(Number(params.id))
+      return job ? ok(job) : demoError(409, '当前任务不可继续')
+    },
+  },
+  {
+    url: '/api/v1/oss/migration/archives',
+    method: 'get',
+    response: ({ query }) => {
+      demoMigrationJobs.advance()
+      return ok(demoPage(demoMigrationJobs.history(String(query?.status ?? ''),String(query?.code ?? '')),query?.page,query?.size))
+    },
+  },
+  {
+    url: '/api/v1/oss/migration/archives/summary',
+    method: 'get',
+    response: () => { demoMigrationJobs.advance(); return ok(demoMigrationJobs.summary()) },
+  },
+  {
+    url: '/api/v1/oss/migration/archives/next',
+    method: 'get',
+    response: () => { demoMigrationJobs.advance(); return ok(demoMigrationJobs.candidates()) },
+  },
+  {
+    url: '/api/v1/oss/migration/archives/:id/unmigrated',
+    method: 'get',
+    response: ({ params, query }) => {
+      demoMigrationJobs.advance()
+      const issues = demoMigrationJobs.issues(Number(params.id),Number(query?.afterId ?? 0),boundedInt(query?.limit,20,100))
+      return issues ? ok(issues) : demoError(404,'病案迁移记录不存在')
     },
   },
   {

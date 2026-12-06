@@ -53,10 +53,36 @@ export interface OssBrowserPage {
 export interface MigrationJob {
   id?: number
   status?: string
-  mode?: 'pilot' | 'batch' | 'full' | string
+  mode?: 'pilot' | 'batch' | 'full' | 'auto' | string
   scopeValue?: string
+  migrationUnit?: 'scan' | 'archive'
+  minSjh?: string
+  maxSjh?: string
+  currentArchiveSjh?: string
+  currentArchiveTotal?: number
+  currentArchiveMigrated?: number
+  retryRound?: number
+  nextRetryAt?: string | null
+  activeProcessingMs?: number
+  observedAttempts?: number | null
+  sourceReadNanos?: number | null
+  sourceBytes?: number | null
+  objectCheckNanos?: number | null
+  putNanos?: number | null
+  putRequestedBytes?: number | null
+  putConfirmedBytes?: number | null
+  reusedBytes?: number | null
+  databaseNanos?: number | null
+  rateWaitNanos?: number | null
+  processedBytes?: number
+  imageConcurrency?: number
+  maxImagesPerSecond?: number
+  processedImages?: number
+  failedImages?: number
   requestedCount?: number
   maxScanId?: number
+  pauseRequested?: boolean
+  pauseReason?: string
   cancelRequested?: boolean
   totalCount?: number
   processedCount?: number
@@ -74,6 +100,7 @@ export interface MigrationJob {
 export interface MigrationReadiness {
   ready: boolean
   ossConfigured: boolean
+  ossConnection?: { status: string, message: string, checkedAt?: string | null, loadedGeneration: number }
   sourcePathConfigured: boolean
   sourcePathReadable: boolean
   noActiveJob: boolean
@@ -89,7 +116,10 @@ export interface MigrationReadiness {
 }
 
 export interface MigrationJobPayload {
-  mode: 'pilot' | 'batch' | 'full'
+  mode: 'pilot' | 'batch' | 'full' | 'auto'
+  migrationUnit?: 'scan' | 'archive'
+  minSjh?: string
+  maxSjh?: string
   limit?: number
   folder?: string
   confirmation?: string
@@ -170,11 +200,11 @@ export function getMigrationLogs(
 }
 
 export function createMigrationJob(payload: MigrationJobPayload) {
-  return postRequest<MigrationJob, MigrationJobPayload>('/api/v1/oss/migration/jobs', payload)
+  return postRequest<MigrationJob, MigrationJobPayload>('/api/v1/oss/migration/jobs', payload, { retry: false })
 }
 
 export function cancelMigrationJob(id: number) {
-  return postRequest<MigrationJob>(`/api/v1/oss/migration/jobs/${id}/cancel`)
+  return postRequest<MigrationJob>(`/api/v1/oss/migration/jobs/${id}/cancel`, undefined, { retry: false })
 }
 
 export function retryMigrationScans(scanIds: number[]) {
@@ -187,4 +217,53 @@ export function getMigrationJob(id: number) {
 
 export function getMigrationJobs(params: { page?: number, size?: number } = {}) {
   return getRequest<PaginatedResult<MigrationJob>>('/api/v1/oss/migration/jobs', { params })
+}
+
+export interface MigrationArchiveRecord {
+  id: number
+  jobId: number
+  retryRound?: number
+  archiveId: number
+  sjh: string
+  bah?: string
+  status: string
+  totalCount: number
+  migratedCount: number
+  initialMigratedCount: number
+  processedImages: number
+  failedImages: number
+  migratedBytes: number
+  startedAt: string
+  endedAt?: string | null
+  completedAt?: string | null
+  updatedAt?: string
+}
+export interface MigrationArchiveSummary {
+  completed: number
+  incomplete: number
+  today: number
+  images: number
+  bytes: number
+  daily?: { day: string, completed: number }[]
+}
+export function pauseMigrationJob(id: number) {
+  return postRequest<MigrationJob>(`/api/v1/oss/migration/jobs/${id}/pause`, undefined, { retry: false })
+}
+export function resumeMigrationJob(id: number) {
+  return postRequest<MigrationJob>(`/api/v1/oss/migration/jobs/${id}/resume`, undefined, { retry: false })
+}
+export function getMigrationArchiveHistory(params: { status?: string, code?: string, page?: number, size?: number } = {}, signal?: AbortSignal) {
+  return getRequest<PaginatedResult<MigrationArchiveRecord>>('/api/v1/oss/migration/archives', { params, signal, skipGlobalError: true })
+}
+export function getMigrationArchiveSummary(signal?: AbortSignal) {
+  return getRequest<MigrationArchiveSummary>('/api/v1/oss/migration/archives/summary', { signal, skipGlobalError: true })
+}
+
+export interface MigrationArchiveCandidate { sjh: string, totalCount: number, migratedCount: number }
+export interface MigrationArchiveIssue { scanId: number, status?: string | null, errorCode?: string | null, attempts?: number | null, nextRetryAt?: string | null }
+export function getNextMigrationArchives(signal?: AbortSignal) {
+  return getRequest<MigrationArchiveCandidate[]>('/api/v1/oss/migration/archives/next', { signal, skipGlobalError: true })
+}
+export function getMigrationArchiveIssues(id: number, afterId = 0, signal?: AbortSignal) {
+  return getRequest<{ list: MigrationArchiveIssue[], hasMore: boolean, nextAfterId: number }>(`/api/v1/oss/migration/archives/${id}/unmigrated`, { params: { afterId, limit: 20 }, signal, skipGlobalError: true })
 }

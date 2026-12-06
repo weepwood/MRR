@@ -5,6 +5,8 @@ import * as api from '@/api/modules/oss'
 import Page from './index.vue'
 
 const { confirm, success, warning, error } = vi.hoisted(() => ({ confirm: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn() }))
+// Session and independently tested history panel are outside these page lifecycle fixtures.
+vi.mock('@/utils/session', () => ({ isAdminUser: () => false }))
 vi.mock('element-plus', () => ({ ElMessage: { success, warning, error } }))
 vi.mock('@/ui/components/ActionDialog', () => ({ actionDialog: { confirm } }))
 vi.mock('./composables/useMigrationPolling', () => ({ useMigrationPolling: () => ({ startPolling: vi.fn(), stopPolling: vi.fn(), startOverviewRefresh: vi.fn(), stopOverviewRefresh: vi.fn() }) }))
@@ -24,7 +26,7 @@ function deferred<T>() {
   const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
   return { promise, resolve, reject }
 }
-const globalOptions = { directives: { loading: () => {} }, stubs: { 'el-card': true, 'el-icon': true, 'el-switch': true, 'el-button': true, 'el-tag': true, 'el-alert': true, 'el-progress': true, 'el-table': true, 'el-table-column': true, 'el-form': true, 'el-form-item': true, 'el-radio-group': true, 'el-radio-button': true, 'el-select': true, 'el-option': true, 'el-input': true, 'el-input-number': true, 'el-tabs': true, 'el-tab-pane': true, 'el-pagination': true, 'el-dialog': true, 'el-drawer': true, 'el-descriptions': true, 'el-descriptions-item': true, 'MrrMetricCard': true, 'MrrTableActions': true, 'MrrFilterActionButton': true } }
+const globalOptions = { directives: { loading: () => {} }, stubs: { 'el-card': true, 'el-icon': true, 'el-switch': true, 'el-button': true, 'el-tag': true, 'el-alert': true, 'el-progress': true, 'el-table': true, 'el-table-column': true, 'el-form': true, 'el-form-item': true, 'el-radio-group': true, 'el-radio-button': true, 'el-select': true, 'el-option': true, 'el-input': true, 'el-input-number': true, 'el-tabs': true, 'el-tab-pane': true, 'el-pagination': true, 'el-dialog': true, 'el-drawer': true, 'el-descriptions': true, 'el-descriptions-item': true, 'MrrMetricCard': true, 'MrrTableActions': true, 'MrrFilterActionButton': true, 'ArchiveMigrationHistory': true } }
 const wrappers: ReturnType<typeof shallowMount>[] = []
 function select(vm: State) {
   vm.selectedLogs = [1, 2, 1].map(scanId => ({ scanId, migrationStatus: 'failed' }))

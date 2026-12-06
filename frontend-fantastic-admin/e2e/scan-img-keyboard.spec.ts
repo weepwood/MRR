@@ -137,21 +137,18 @@ test('无病案时显示空态，不渲染可聚焦的病案项', async ({ page 
   await expect(page.getByText('请先选择左侧病案')).toBeVisible()
 })
 
-test('旧明文深链仍兼容POST，正常查询刷新与返回清除临时查询', async ({ page }) => {
+test('旧明文深链不自动查询，正常查询刷新与返回清除临时查询', async ({ page }) => {
   let lookups = 0
   page.on('request', (request) => {
     if (new URL(request.url()).pathname.includes('/api/v1/search/getBAHByID')) {
       lookups++
     }
   })
-  const legacyLookup = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/api/v1/search/getBAHByID'))
-  await page.goto(`/idcard/${ID_CARD}`)
-  expect((await legacyLookup).method()).toBe('POST')
-  await expect(page.getByText('查询出 3 份住院病案')).toBeVisible()
-  await page.getByRole('button', { name: '返回查询', exact: true }).click()
-  await expect(page.getByPlaceholder('请输入18位身份证号')).toHaveValue('')
+  await page.goto(`/idcard/${ID_CARD}?idCard=${ID_CARD}#legacy`)
   await expect(page).toHaveURL(/\/idcard$/)
-  expect(lookups).toBe(1)
+  await expect(page.getByPlaceholder('请输入18位身份证号')).toHaveValue('')
+  await expect(page.locator('.query-results')).toHaveCount(0)
+  expect(lookups).toBe(0)
 
   await submitIdCard(page, ID_CARD)
   await expect(page.getByText('查询出 3 份住院病案')).toBeVisible()
@@ -161,7 +158,7 @@ test('旧明文深链仍兼容POST，正常查询刷新与返回清除临时查�
   await expect(page.getByText('查询出 3 份住院病案')).toBeVisible()
   await page.reload()
   await expect(page.getByPlaceholder('请输入18位身份证号')).toHaveValue('')
-  expect(lookups).toBe(3)
+  expect(lookups).toBe(2)
 })
 
 test('返回查询后忽略迟到的身份证响应，不继续请求旧病案影像', async ({ page }) => {

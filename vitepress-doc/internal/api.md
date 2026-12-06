@@ -48,22 +48,13 @@ OpenAPI YAML：/v3/api-docs.yaml
 
 Windows 正式部署的新版 Nginx 模板通过 `auth_request` 调用 `/api/v1/documentation/access`，分别验证 `/docs/` 和 `/docs/internal/` 的文档会话范围。未携带有效会话时跳转到 `/help?docsAuth=required`，权限不足时返回 403。升级定制部署时先备份 `nginx.conf`，再手动合并新版文档鉴权配置。运行 `mrrctl.ps1 doctor` 检查缺失指令提示，然后分别验证两类文档的未登录跳转、权限拒绝和正常访问。
 
-## 加密身份证查询的时间戳约束
+## 身份证查询与旧协议退役（#715）
 
-`GET /api/v1/search/getBAHByEncryptID` 的 `timestamp` 不只是密钥派生材料，还参与**新鲜度校验**：请求时间与服务器时间的偏差超过 `aes.id-card-query.timestamp-tolerance-seconds`（默认 300 秒）时直接用 400 拒绝，以限制密文被无限期重放。该参数接受秒或毫秒时间戳。
+新调用只使用授权 POST JSON 请求体；扫描查询 `POST /api/v1/search/getBAHByID` 需要 `search:read`，患者精确查询 `POST /api/v1/patients/idcard` 需要 `record:read`。现有不透明档案 Token 与外部 HMAC Ticket 契约不变。禁止将明文身份证放入 URL 或持久化浏览器状态。
 
-- 关闭校验（`0` 或负数）仅用于临时兼容调用方时钟偏差，属于运维逃生阀，不应长期开启；
-- 校验只读取时间戳，不改变密钥派生输入，因此对调用方的加密实现**零影响**；
-- 解密或查询失败统一返回 `加密身份证查询失败`，不回显内部异常信息，避免形成区分性的错误响应；
-- 访问审计使用路由模板及字段白名单脱敏，不能等同原始URL和所有历史日志已清理。旧路径、浏览器历史、Referer和定制Nginx日志仍存在隐私风险。
+本退役候选中的三个旧 Search GET 和患者明文 GET 路径通过原鉴权后返回 HTTP 410、`private, no-store` 与迁移提示，不解密、不查库。旧 `/idcard/{idCard}` 浏览器路径跳转至 `/idcard`，清除查询串与 hash，不自动发起查询。既有历史日志不能由此清除。
 
-### 身份证查询兼容迁移
-
-新调用使用 JSON 请求体 `{"idCard":"合成测试号码"}`，禁止在 URL、查询串、持久化浏览器状态中传递明文；使用授权会话和 HTTPS（院内受控入口），不得以 POST 替代鉴权。既有患者精确查询新增 `POST /api/v1/patients/idcard`，权限仍为 record:read，合法15/18位格式，响应 private, no-store；旧 GET /api/v1/patients/idcard/{idCard} 保留原精确查找及响应形状，同样禁止缓存。此 POST 精确路径在只读模式可读，导入仍受限制。
-
-扫描页普通查询使用 `POST /api/v1/search/getBAHByID`（search:read），表单和结果在 /idcard 页面内存，返回/刷新/离页/账号变化不恢复普通查询。合法旧 /idcard/{idCard} 深链仍可查询，API 调用改用 POST，旧链接本身仍带明文，返回查询时替换为 /idcard；不能声称历史深链已脱敏。旧 Search GET、加密GET、现有 archive token 和外部 HMAC/Ticket 不退役、不改鉴权及默认关闭的无时间戳兼容开关。
-
-现场先盘点调用方/版本/协议/负责人，使用合成号码验证权限、等价结果、15/18位兼容、错误与回退，检查Nginx/应用访问日志是否只含模板和脱敏字段。真实路径、标识、凭据与原始日志仅留院内。旧接口退役需单独明确批准，不能以未检出仓库调用方推断院内零调用。回滚采用安全前向修复，不重新生成普通查询明文URL。
+**本候选仅在现场调用方迁移批准后启用。** 保留旧版部署直到确认外部调用方迁移，不重新引入明文 URL 或新客户端加密协议；现场验收由维护者独立完成。
 
 ## 患者列表与 Excel 请求体查询
 

@@ -25,6 +25,7 @@ import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -173,11 +174,11 @@ public class PatientController {
     }
 
     @Deprecated
-    @Operation(summary = "根据身份证号查询患者信息（兼容旧调用方，建议使用POST）")
+    @Operation(summary = "旧明文身份证路径已退役")
     @GetMapping("/idcard/{idCard}")
-    public Result<List<Patient>> getByIdCard(@PathVariable String idCard, HttpServletResponse response) {
-        response.setHeader("Cache-Control", "private, no-store");
-        return Result.<List<Patient>>success().data(searchMapper.findBAHByIDCard(idCard));
+    public ResponseEntity<Result<List<Patient>>> getByIdCard() {
+        return ResponseEntity.status(410).header("Cache-Control", "private, no-store")
+                .body(Result.fail(410, "旧身份证查询已停用，请使用 POST /api/v1/patients/idcard"));
     }
 
     @Operation(summary = "根据身份证号查询患者信息（请求体）")

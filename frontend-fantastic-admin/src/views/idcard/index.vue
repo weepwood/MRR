@@ -1,23 +1,14 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 
 const ScanImgPage = defineAsyncComponent(() => import('../scan-img/index.vue'))
 const userStore = useUserStore()
-const route = useRoute()
-const router = useRouter()
 const idCard = ref('')
 const activeId = ref('')
 
 const validId = (value: string) => /^\d{15}(?:\d{2}[\dX])?$/i.test(value)
 const isValid = computed(() => validId(idCard.value.trim()))
-
-// 保留已授权的旧深链；普通查询不再生成它。旧URL仍可能出现在历史/代理日志。
-watch(() => route.params.idCard, (value) => {
-  activeId.value = typeof value === 'string' && validId(value) ? value : ''
-  idCard.value = ''
-}, { immediate: true, flush: 'sync' })
 
 function handleSearch() {
   if (!isValid.value) {
@@ -30,11 +21,10 @@ function handleSearch() {
 function resetSearch() {
   activeId.value = ''
   idCard.value = ''
-  if (route.params.idCard) { void router.replace({ name: 'idcardSearch', query: {}, hash: '' }) }
 }
 
 // 账号切换/退出时同步销毁当前查询；刷新或离开路由也不会恢复身份证。
-watch(() => userStore.token, resetSearch, { flush: 'sync' })
+watch(() => userStore.sessionEpoch, resetSearch, { flush: 'sync' })
 </script>
 
 <template>

@@ -29,14 +29,12 @@ class PatientIdCardProtocolTest {
                     mock(PatientAnalyticsService.class))).build();
 
     @Test
-    void legacyPathStillQueriesPatientsAndForbidsCaching() throws Exception {
-        String synthetic = "000000000000000000";
-        when(mapper.findBAHByIDCard(synthetic)).thenReturn(List.of(new Patient()));
-        mvc.perform(get("/api/v1/patients/idcard/" + synthetic))
-                .andExpect(status().isOk())
+    void legacyPathNeverQueriesPatients() throws Exception {
+        mvc.perform(get("/api/v1/patients/idcard/synthetic-marker"))
+                .andExpect(status().isGone())
                 .andExpect(header().string("Cache-Control", "private, no-store"))
-                .andExpect(jsonPath("$.data.length()").value(1));
-        verify(mapper).findBAHByIDCard(synthetic);
+                .andExpect(jsonPath("$.code").value(410));
+        verifyNoInteractions(mapper);
     }
 
     @Test
@@ -73,6 +71,9 @@ class PatientIdCardProtocolTest {
         guarded.perform(get("/api/v1/patients/idcard/" + synthetic)
                         .requestAttr(com.zjcxph.imgapi.interceptors.AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE, denied))
                 .andExpect(status().isForbidden());
+        guarded.perform(get("/api/v1/patients/idcard/" + synthetic)
+                        .requestAttr(com.zjcxph.imgapi.interceptors.AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE, allowed))
+                .andExpect(status().isGone());
         verifyNoInteractions(mapper);
         when(mapper.findBAHByIDCard(synthetic)).thenReturn(List.of(new Patient()));
         guarded.perform(post("/api/v1/patients/idcard").contentType(MediaType.APPLICATION_JSON).content(body)

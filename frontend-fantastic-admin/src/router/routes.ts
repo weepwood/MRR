@@ -95,7 +95,7 @@ const constantRoutes: RouteRecordRaw[] = [
   {
     path: '/idcard/:idCard',
     name: 'scanImg',
-    component: () => import('@/views/idcard/index.vue'),
+    redirect: { name: 'idcardSearch', query: {}, hash: '' },
     meta: { title: '病案图像查询' },
   },
   publicStatusRoute,

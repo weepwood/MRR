@@ -35,6 +35,7 @@ const role: AuthRole = {
   description: '临床医生',
   permissions: 'record:read',
   sortOrder: 1,
+  editVersion: 'a'.repeat(64),
 }
 
 const wrappers: ReturnType<typeof shallowMount>[] = []
@@ -81,6 +82,7 @@ describe('permissions saveEdit 二次确认', () => {
     state.startEdit(role)
     await state.saveEdit('DOCTOR')
     expect(updateRole).toHaveBeenCalledExactlyOnceWith('DOCTOR', {
+      expectedVersion: role.editVersion,
       name: '医生',
       description: '临床医生',
       permissions: 'record:read',
@@ -98,6 +100,7 @@ describe('permissions saveEdit 二次确认', () => {
     state.editForm.permissions = []
     await state.saveEdit('DOCTOR')
     expect(updateRole).toHaveBeenCalledExactlyOnceWith('DOCTOR', {
+      expectedVersion: role.editVersion,
       name: '医生',
       description: '',
       permissions: '',

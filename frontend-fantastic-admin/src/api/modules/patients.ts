@@ -80,9 +80,9 @@ export interface PatientMultiRecordGroup {
   lastAdmissionDate?: string
 }
 
-/** GET /api/v1/patients — 分页查询患者列表 */
+/** POST /api/v1/patients/query — 关键词仅进入请求体 */
 export function getPatients(params: { page: number, size: number, keyword?: string }) {
-  return getRequest<PaginatedResult<PatientRecord>>('/api/v1/patients', { params })
+  return postRequest<PaginatedResult<PatientRecord>>('/api/v1/patients/query', params)
 }
 
 /** PUT /api/v1/patients/{id} — 更新患者信息 */
@@ -121,11 +121,10 @@ export function importPatients(file: File, dryRun: boolean) {
   })
 }
 
-/** GET /api/v1/patients/export/excel — 导出患者列表 */
+/** POST /api/v1/patients/export/excel — 导出患者列表 */
 export function exportPatientsExcel(keyword?: string) {
-  if (isDemoFileMode) { return getRequest<{ base64: string, name: string }>('/api/v1/patients/export/excel', { params: keyword ? { keyword } : undefined }).then(r => demoWorkbookBlob(r.data)) }
-  return api.get<Blob>('/api/v1/patients/export/excel', {
-    params: keyword ? { keyword } : undefined,
+  if (isDemoFileMode) { return postRequest<{ base64: string, name: string }>('/api/v1/patients/export/excel', keyword ? { keyword } : {}).then(r => demoWorkbookBlob(r.data)) }
+  return api.post<Blob>('/api/v1/patients/export/excel', keyword ? { keyword } : {}, {
     responseType: 'blob',
   })
 }

@@ -47,14 +47,14 @@ mvn spring-boot:run -Dspring-boot.run.profiles=local
 
 ```powershell
 cd frontend-fantastic-admin
-corepack pnpm install --frozen-lockfile
+pnpm install --frozen-lockfile
 ```
 
 轻量入口使用 Mock API，不启动后端、PostgreSQL 或 Docker。需要真实登录和接口联调时，再使用 `pnpm dev` 并启动后端。
 
 ```bash
 cd frontend-fantastic-admin
-corepack pnpm@10.33.0 install --frozen-lockfile
+pnpm install --frozen-lockfile
 pnpm dev
 ```
 

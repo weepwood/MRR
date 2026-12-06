@@ -1,0 +1,153 @@
+import { flushPromises, shallowMount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
+import { exportStatisticsCsv, getStatisticsDateSummary, getStatisticsList, getStatisticsSummary } from '@/api/modules/statistics'
+import { clearListFilterCache } from '@/composables/useListFilterCache'
+import Page from './index.vue'
+
+const { store, message } = vi.hoisted(() => ({ store: { current: undefined as unknown as { sessionEpoch: number, isSessionVerified: boolean, allowed: boolean } }, message: { error: vi.fn(), success: vi.fn() } }))
+vi.mock('@/store/modules/user', () => ({ useUserStore: () => store.current }))
+vi.mock('@/utils/composables/useAuth', () => ({ default: () => ({ auth: () => store.current.allowed }) }))
+vi.mock('element-plus', async importOriginal => ({ ...await importOriginal<typeof import('element-plus')>(), ElMessage: message }))
+vi.mock('@/api/modules/statistics', () => ({ getStatisticsSummary: vi.fn(), getStatisticsDateSummary: vi.fn(), getStatisticsList: vi.fn(), exportStatisticsCsv: vi.fn() }))
+vi.mock('@/components/charts', () => ({ MrrChartCard: {}, MrrDualAxisChart: {} }))
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((yes) => { resolve = yes })
+  return { promise, resolve }
+}
+type Summary = Awaited<ReturnType<typeof getStatisticsSummary>>
+type List = Awaited<ReturnType<typeof getStatisticsList>>
+const summary = (n: number) => ({ data: { total: { totalRecords: n, totalPages: n }, byType: [] } }) as Summary
+const list = (n: number) => ({ data: { list: [{ id: n }], total: 1, page: 1, size: 100 } }) as List
+interface State {
+  loadOverview: () => Promise<void>
+  loadStatisticsList: () => Promise<void>
+  handleExportTable: () => Promise<void>
+  summaryData: { total?: { totalRecords?: number } }
+  statisticsListData: { list: { id: number }[] }
+  overviewLoading: boolean
+  listLoading: boolean
+  exportLoading: boolean
+  canExportList: boolean
+  listSearchKeyword: string
+}
+const wrappers: ReturnType<typeof shallowMount>[] = []
+async function setup() {
+  const wrapper = shallowMount(Page, { global: { stubs: { 'el-button': true, 'el-table': true, 'el-table-column': true, 'el-pagination': true, 'el-input': true, 'el-select': true, 'el-option': true, 'el-tag': true, 'el-date-picker': true, 'FaIcon': true, 'MrrMetricCard': true } } })
+  wrappers.push(wrapper)
+  await flushPromises()
+  return { wrapper, vm: wrapper.vm as unknown as State }
+}
+beforeEach(() => {
+  vi.clearAllMocks()
+  const NativeURL = URL
+  vi.stubGlobal('URL', class extends NativeURL {
+    static createObjectURL = vi.fn(() => 'blob:synthetic')
+    static revokeObjectURL = vi.fn()
+  })
+  clearListFilterCache()
+  store.current = reactive({ sessionEpoch: 1, isSessionVerified: true, allowed: true })
+  vi.mocked(getStatisticsSummary).mockReset().mockResolvedValue(summary(1))
+  vi.mocked(getStatisticsDateSummary).mockReset().mockResolvedValue({ data: [] } as Awaited<ReturnType<typeof getStatisticsDateSummary>>)
+  vi.mocked(getStatisticsList).mockReset().mockResolvedValue(list(1))
+  vi.mocked(exportStatisticsCsv).mockReset()
+})
+afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+describe('统计页请求归属', () => {
+  it('旧概览不覆盖新概览且不提前结束加载', async () => {
+    const { vm } = await setup()
+    const old = deferred<Summary>()
+    const current = deferred<Summary>()
+    vi.mocked(getStatisticsSummary).mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise)
+    const a = vm.loadOverview()
+    const b = vm.loadOverview()
+    old.resolve(summary(2))
+    await a
+    expect(vm.overviewLoading).toBe(true)
+    expect(vm.summaryData.total?.totalRecords).toBe(1)
+    current.resolve(summary(3))
+    await b
+    expect(vm.summaryData.total?.totalRecords).toBe(3)
+    expect(vm.overviewLoading).toBe(false)
+  })
+  it.each(['session', 'permission'])('撤销归属 %s 清除旧数据并拒绝迟到响应', async (kind) => {
+    const { vm } = await setup()
+    const old = deferred<Summary>()
+    const rows = deferred<List>()
+    vi.mocked(getStatisticsSummary).mockReturnValueOnce(old.promise)
+    vi.mocked(getStatisticsList).mockReturnValueOnce(rows.promise)
+    vm.listSearchKeyword = 'synthetic-private'
+    const a = vm.loadOverview()
+    const b = vm.loadStatisticsList()
+    if (kind === 'session') { store.current.sessionEpoch++ }
+    else { store.current.allowed = false }
+    expect(vm.statisticsListData.list).toEqual([])
+    expect(vm.summaryData.total?.totalRecords).toBeUndefined()
+    expect(vm.listSearchKeyword).toBe('')
+    old.resolve(summary(8)); rows.resolve(list(9))
+    await Promise.all([a, b])
+    expect(vm.statisticsListData.list).toEqual([])
+    expect(vm.summaryData.total?.totalRecords).toBeUndefined()
+    expect(vm.canExportList).toBe(false)
+    expect(vm.overviewLoading || vm.listLoading).toBe(false)
+  })
+  it('重新授权启动新请求，旧响应仍然失效', async () => {
+    const { vm } = await setup()
+    const old = deferred<Summary>()
+    const rows = deferred<List>()
+    vi.mocked(getStatisticsSummary).mockReturnValueOnce(old.promise).mockResolvedValueOnce(summary(3))
+    vi.mocked(getStatisticsList).mockReturnValueOnce(rows.promise).mockResolvedValueOnce(list(3))
+    const a = vm.loadOverview()
+    const b = vm.loadStatisticsList()
+    store.current.allowed = false
+    store.current.allowed = true
+    await flushPromises()
+    old.resolve(summary(8))
+    rows.resolve(list(9))
+    await Promise.all([a, b])
+    expect(vm.summaryData.total?.totalRecords).toBe(3)
+    expect(vm.statisticsListData.list).toEqual([{ id: 3 }])
+    expect(vm.canExportList).toBe(true)
+  })
+  it('下载触发异常也会移除链接和释放临时URL', async () => {
+    const { vm } = await setup()
+    vi.mocked(exportStatisticsCsv).mockResolvedValueOnce({ data: new Blob(['synthetic']) } as Awaited<ReturnType<typeof exportStatisticsCsv>>)
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => { throw new Error('synthetic click failure') })
+    await vm.handleExportTable()
+    expect(document.querySelector('a[href="blob:synthetic"]')).toBeNull()
+    expect(message.error).toHaveBeenCalledTimes(1)
+    expect(vm.exportLoading).toBe(false)
+    await vi.waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:synthetic'))
+  })
+  it('当前授权下正常导出并释放临时URL', async () => {
+    const { vm } = await setup()
+    vi.mocked(exportStatisticsCsv).mockResolvedValueOnce({ data: new Blob(['synthetic']) } as Awaited<ReturnType<typeof exportStatisticsCsv>>)
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    await vm.handleExportTable()
+    expect(click).toHaveBeenCalledTimes(1)
+    expect(message.success).toHaveBeenCalledTimes(1)
+    expect(vm.exportLoading).toBe(false)
+    await vi.waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:synthetic'))
+  })
+  it.each(['session', 'permission', 'unmount'])('归属失效 %s 后禁止迟到CSV下载', async (kind) => {
+    const { wrapper, vm } = await setup()
+    const pending = deferred<Awaited<ReturnType<typeof exportStatisticsCsv>>>()
+    vi.mocked(exportStatisticsCsv).mockReturnValueOnce(pending.promise)
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const task = vm.handleExportTable()
+    expect(exportStatisticsCsv).toHaveBeenCalledTimes(1)
+    if (kind === 'session') { store.current.sessionEpoch++ }
+    else if (kind === 'permission') { store.current.allowed = false }
+    else { wrapper.unmount(); wrappers.splice(wrappers.indexOf(wrapper), 1) }
+    pending.resolve({ data: new Blob(['synthetic']) } as Awaited<ReturnType<typeof exportStatisticsCsv>>)
+    await task
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+    expect(click).not.toHaveBeenCalled()
+    expect(message.success).not.toHaveBeenCalled()
+    expect(message.error).not.toHaveBeenCalled()
+    expect(vm.exportLoading).toBe(false)
+  })
+})

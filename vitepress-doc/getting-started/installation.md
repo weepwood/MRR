@@ -146,7 +146,7 @@ java -jar target/imgapi-0.2.0.jar --spring.profiles.active=local
 
 ```bash
 cd frontend-fantastic-admin
-corepack pnpm@10.33.0 install --frozen-lockfile
+pnpm install --frozen-lockfile
 pnpm dev
 ```
 

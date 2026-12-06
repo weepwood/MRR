@@ -15,6 +15,7 @@ describe('file download utilities', () => {
   })
 
   afterEach(() => {
+    vi.restoreAllMocks()
     vi.useRealTimers()
     vi.unstubAllGlobals()
   })
@@ -66,6 +67,15 @@ describe('file download utilities', () => {
 
     expect(click).toHaveBeenCalledOnce()
     expect(URL.revokeObjectURL).not.toHaveBeenCalled()
+    vi.runAllTimers()
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test-download')
+  })
+
+  it('点击异常也移除临时链接并释放 URL', () => {
+    vi.useFakeTimers()
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => { throw new Error('synthetic') })
+    expect(() => downloadBlob(new Blob(['data']), 'report.csv')).toThrow('synthetic')
+    expect(document.querySelector('a[href="blob:test-download"]')).toBeNull()
     vi.runAllTimers()
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test-download')
   })

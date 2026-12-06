@@ -169,7 +169,7 @@ git switch main
 .\scripts\dev.ps1 frontend
 ```
 
-该入口直接启动 Vite Mock 模式，不需要 Python、Java、Docker 或 PostgreSQL。首次使用前，在 `frontend-fantastic-admin` 目录执行一次 `corepack pnpm install --frozen-lockfile`。需要真实后端接口时，再使用下面的 Docker 联调或完整本地开发入口。
+该入口直接启动 Vite Mock 模式，不需要 Python、Java、Docker 或 PostgreSQL。首次使用前，在 `frontend-fantastic-admin` 目录执行一次 `pnpm install --frozen-lockfile`。 本地可直接安装 pnpm；进入项目后以 `packageManager` 声明的版本为准，Corepack 可选。需要真实后端接口时，再使用下面的 Docker 联调或完整本地开发入口。
 
 ### 数据库
 
@@ -226,7 +226,7 @@ http://127.0.0.1:18046/actuator/health
 
 ```bash
 cd frontend-fantastic-admin
-corepack pnpm@10.33.0 install --frozen-lockfile
+pnpm install --frozen-lockfile
 pnpm dev
 ```
 

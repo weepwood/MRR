@@ -190,7 +190,7 @@ BOOT-INF/classes/git.properties
 
 ```bash
 cd frontend-fantastic-admin
-corepack pnpm@10.33.0 install --frozen-lockfile
+pnpm install --frozen-lockfile
 pnpm lint:tsc
 pnpm test:run
 pnpm build

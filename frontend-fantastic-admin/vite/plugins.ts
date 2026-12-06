@@ -17,7 +17,7 @@ import banner from 'vite-plugin-banner'
 import { compression } from 'vite-plugin-compression2'
 import { envParse, parseLoadedEnv } from 'vite-plugin-env-parse'
 import { vitePluginFakeServer } from 'vite-plugin-fake-server'
-import { createSvgIconsPlugin } from 'vite-plugin-svg-icons'
+import { createSvgIconsPlugin } from 'vite-plugin-svg-icons-ng'
 import VueDevTools from 'vite-plugin-vue-devtools'
 import { browserPolyfillTargets } from './browser-targets'
 
@@ -83,11 +83,12 @@ export default function createVitePlugins(mode: string, isBuild = false) {
 
     Unocss(),
 
-    // https://github.com/vbenjs/vite-plugin-svg-icons
+    // https://github.com/yangxu52/vite-plugin-svg-icons-ng
     createSvgIconsPlugin({
       iconDirs: [path.resolve(process.cwd(), 'src/assets/icons/')],
       symbolId: 'icon-[dir]-[name]',
-      svgoOptions: isBuild,
+      htmlMode: 'none',
+      failOnError: true,
     }),
 
     // 浏览器 Mock 未命中时禁止回落到真实网络，保留普通构建的连接行为。

@@ -12,10 +12,19 @@ overrides:
   "cross-spawn@>=7.0.0 <7.1.1": 7.1.1
   "fast-uri@>=3.0.0 <3.1.9": 3.1.9
   "js-yaml@>=4.0.0 <4.3.2": 4.3.2
-  "svgo@>=2.0.0 <2.8.4": 2.8.4
   "svgo@>=4.0.0 <4.1.0": 4.1.0
   "browserslist@>=4.0.0 <4.28.7": 4.28.7
   "baseline-browser-mapping@>=2.0.0 <2.11.0": 2.11.0
   "picomatch@>=4.0.0 <4.0.4": 4.0.4
   "@nuxt/schema@>=4.0.0 <4.6.4": 4.6.4
   "minimatch@>=11.0.0 <11.0.10": 11.0.10
+  # Mock 工具的 esbuild API 仅用于受控的本地源码转译。
+  "import-from-string>esbuild": 0.25.12
+  "vite-plugin-fake-server>esbuild": 0.28.1
+  # Markdown lint 的数学解析；仅作用于该间接依赖。
+  "micromark-extension-math>katex": 0.18.10
+  # 对齐旧版 TypeScript ESLint 的 minimatch 解析路径。
+  "@typescript-eslint/typescript-estree@8.71.2>minimatch": 11.0.10
+  "js-beautify>glob": 14.0.6
+  "editorconfig>minimatch": 11.0.10
+  "readdir-glob>minimatch": 11.0.10

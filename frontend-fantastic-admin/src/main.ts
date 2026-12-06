@@ -17,7 +17,7 @@ import uiProvider from './ui/provider'
 import '@/utils/systemCopyright'
 
 // 加载 svg 图标
-import 'virtual:svg-icons-register'
+import 'virtual:svg-icons/register'
 // UnoCSS
 import '@unocss/reset/tailwind-compat.css'
 import 'virtual:uno.css'

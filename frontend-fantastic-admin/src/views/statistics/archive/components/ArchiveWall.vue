@@ -2,19 +2,17 @@
 import type { ArchiveWallArrangement, ArchiveWallDensity } from '../composables/useArchiveLocalPreferences'
 import type { GalleryImage } from '../types'
 import type { ImageShape } from '../utils/image-geometry'
-import { ElImageViewer } from 'element-plus'
+import type { ReaderViewportSession } from '../utils/reader-viewport'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppEmpty from '@/components/AppEmpty/index.vue'
-import { Z_INDEX } from '@/constants/z-index'
 import { isMotionEnabled } from '@/utils/motion-preference'
 import { useViewerImageShape } from '../composables/useViewerImageShape'
 import { getTypeLabel } from '../constants'
 import { classifyImage, isLongImage } from '../utils/image-geometry'
+import { createWheelTurnGate } from '../utils/reader-viewport'
 import { isFocusSelectSuppressed, suppressFocusSelect } from '../utils/viewer-close-focus-guard'
-import LongImageReader from './LongImageReader.vue'
+import ArchiveFullscreenViewer from './ArchiveFullscreenViewer.vue'
 import PreviewActionBar from './PreviewActionBar.vue'
-import PreviewViewerToolbar from './PreviewViewerToolbar.vue'
-import 'element-plus/es/components/image-viewer/style/css'
 
 const props = withDefaults(defineProps<{
   images: GalleryImage[]
@@ -68,7 +66,8 @@ const displayedImages = computed(() => props.images.slice(0, visibleCount.value)
 const previewList = computed(() => props.images.map(image => image.imageUrl || ''))
 const viewerImage = computed(() => props.images[imageViewerIndex.value] || null)
 const viewerLongReader = computed(() => viewerImage.value && isLongImage(imageShapes.value[imageKey(viewerImage.value, imageViewerIndex.value)] || 'normal'))
-const useLongViewer = ref(true)
+const viewportSession: ReaderViewportSession = new Map()
+const wheelGate = createWheelTurnGate()
 const wallGap = computed(() => ({
   compact: 6,
   comfortable: 10,
@@ -110,6 +109,12 @@ function cardStyle(image: GalleryImage, index: number) {
 
 function isImageFailed(image: GalleryImage, index: number) {
   return !image.imageUrl || failedImageKeys.value.has(imageKey(image, index))
+}
+
+function retryImage(image: GalleryImage, index: number) {
+  const next = new Set(failedImageKeys.value)
+  next.delete(imageKey(image, index))
+  failedImageKeys.value = next
 }
 
 function markImageFailed(image: GalleryImage, index: number) {
@@ -159,7 +164,6 @@ function openImageViewer(index: number) {
   }
   selectImage(index)
   imageViewerIndex.value = index
-  useLongViewer.value = true
   isImageViewerOpen.value = true
 }
 
@@ -330,6 +334,7 @@ watch(() => props.images, () => {
   const keys = new Set(props.images.map(imageKey))
   imageShapes.value = Object.fromEntries(Object.entries(imageShapes.value).filter(([key]) => keys.has(key)))
   imageRatios.value = Object.fromEntries(Object.entries(imageRatios.value).filter(([key]) => keys.has(key)))
+  for (const key of viewportSession.keys()) { if (!keys.has(key)) { viewportSession.delete(key) } }
   for (const key of knownShapes) { if (!keys.has(key)) { knownShapes.delete(key) } }
   cardRefs.value = []
   nextTick(observeLoadSentinel)
@@ -396,13 +401,16 @@ onUnmounted(() => {
           <div
             v-if="isImageFailed(image, index)"
             class="archive-wall-placeholder"
-            role="img"
+            role="group"
             :aria-label="`第 ${index + 1} 张影像加载失败`"
           >
             <svg viewBox="0 0 48 48" aria-hidden="true">
               <path d="M8 11a3 3 0 0 1 3-3h26a3 3 0 0 1 3 3v19.76l-6.06-6.06a2 2 0 0 0-2.82 0l-2.4 2.4-6.68-6.68a2 2 0 0 0-2.82 0L8 31.64V11Zm0 26.28 12.64-12.64 6.68 6.68a2 2 0 0 0 2.82 0l2.4-2.4L40 36.4v.6a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3v.28ZM31 18a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" fill="currentColor" />
             </svg>
             <strong>加载失败</strong>
+            <el-button v-if="image.imageUrl" size="small" @click.stop="retryImage(image, index)" @keydown.stop>
+              重试
+            </el-button>
           </div>
           <img
             v-else
@@ -455,42 +463,18 @@ onUnmounted(() => {
       正在加载更多（{{ displayedImages.length }}/{{ props.images.length }}）
     </div>
 
-    <ElImageViewer
+    <ArchiveFullscreenViewer
       v-if="isImageViewerOpen"
       ref="imageViewerRef"
-      :url-list="previewList"
-      :initial-index="imageViewerIndex"
-      :infinite="false"
-      hide-on-click-modal
-      :z-index="Z_INDEX.viewer"
-      teleported
+      :urls="previewList"
+      :index="imageViewerIndex"
+      :is-long="Boolean(viewerLongReader)"
+      :session="viewportSession"
+      :wheel-gate="wheelGate"
       @close="closeImageViewer"
       @switch="handleImageViewerSwitch"
-    >
-      <!-- 底部工具条与右侧预览面板共用一份：页码放进胶囊内部，不再单独漂浮 -->
-      <template #toolbar="{ actions, reset, activeIndex }">
-        <el-button v-if="viewerLongReader" size="small" @click="useLongViewer = !useLongViewer">
-          {{ useLongViewer ? '普通预览' : '长图阅读' }}
-        </el-button>
-        <PreviewViewerToolbar
-          v-if="!viewerLongReader || !useLongViewer"
-          :actions="actions"
-          :reset="reset"
-          :active-index="activeIndex"
-          :total="previewList.length"
-        />
-      </template>
-      <LongImageReader
-        v-if="viewerLongReader && useLongViewer"
-        :key="previewList[imageViewerIndex]"
-        class="fullscreen-long-reader"
-        :src="previewList[imageViewerIndex]"
-        :alt="`第 ${imageViewerIndex + 1} 张长图影像`"
-        :can-previous="imageViewerIndex > 0"
-        :can-next="imageViewerIndex < props.images.length - 1"
-        @navigate="navigateLongViewer"
-      />
-    </ElImageViewer>
+      @navigate="navigateLongViewer"
+    />
 
     <!-- 全屏查看时同一套「分类切换 + 翻页 + 选中」工具条：平铺模式没有 PreviewPanel，
          这里必须自己挂一份，否则点开大图就只能看不能改。 -->

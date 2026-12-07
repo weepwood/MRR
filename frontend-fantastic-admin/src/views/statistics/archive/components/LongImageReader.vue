@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import type { createWheelTurnGate, ReaderViewportSession } from '../utils/reader-viewport'
 import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue'
+import { unit } from '../utils/reader-viewport'
 
-const props = defineProps<{ src: string, alt: string, fullscreenButton?: boolean, canPrevious?: boolean, canNext?: boolean }>()
+const props = withDefaults(defineProps<{ src: string, alt: string, fullscreenButton?: boolean, canPrevious?: boolean, canNext?: boolean, session?: ReaderViewportSession, active?: boolean, wheelGate?: ReturnType<typeof createWheelTurnGate> }>(), { active: true })
 const emit = defineEmits<{ fullscreen: [], navigate: [delta: number] }>()
 const readerRoot = ref<HTMLElement | null>(null)
 const viewport = ref<HTMLElement | null>(null)
@@ -13,9 +15,12 @@ const original = ref(false)
 const position = ref(0)
 const visibleFraction = ref(1)
 const failed = ref(false)
+const retryVersion = ref(0)
+let restoring = false
+let restoreGeneration = 0
 let observer: ResizeObserver | undefined
 let fullscreenHost: Element | null = null
-let gesture: { x: number, y: number, start: number, limit: number, pointerId?: number } | undefined
+let gesture: { x: number, y: number, start: number, limit: number, left: number, top: number, pointerId?: number } | undefined
 let edgeLockUntil = 0
 
 const horizontal = computed(() => dimensions.value.width > dimensions.value.height)
@@ -40,14 +45,48 @@ function updatePosition() {
   const visible = horizontal.value ? el.clientWidth : el.clientHeight
   const offset = horizontal.value ? el.scrollLeft : el.scrollTop
   visibleFraction.value = total ? Math.min(1, visible / total) : 1
-  position.value = total > visible ? Math.min(1, Math.max(0, offset / (total - visible))) : 0
+  position.value = total > visible ? unit(offset / (total - visible)) : 0
+  const bounds = image.value?.getBoundingClientRect()
+  const view = el.getBoundingClientRect()
+  if (props.active && !restoring && dimensions.value.width && bounds?.width && bounds.height && view.width && view.height) {
+    props.session?.set(props.src, {
+      scale: scale.value,
+      original: original.value,
+      x: unit((view.left + view.width / 2 - bounds.left) / bounds.width),
+      y: unit((view.top + view.height / 2 - bounds.top) / bounds.height),
+    })
+  }
+}
+
+async function restoreViewport() {
+  if (!props.active || !dimensions.value.width) { return }
+  const snapshot = props.session?.get(props.src)
+  if (!snapshot) { await nextTick(); updatePosition(); return }
+  const generation = ++restoreGeneration
+  restoring = true
+  original.value = snapshot.original
+  zoom.value = snapshot.scale / baseScale.value
+  await nextTick()
+  if (generation !== restoreGeneration || !props.active) { return }
+  const el = viewport.value
+  const bounds = image.value?.getBoundingClientRect()
+  if (el && bounds) {
+    const view = el.getBoundingClientRect()
+    el.scrollLeft += bounds.left + snapshot.x * bounds.width - view.left - view.width / 2
+    el.scrollTop += bounds.top + snapshot.y * bounds.height - view.top - view.height / 2
+  }
+  restoring = false
+  updatePosition()
 }
 
 function measure() {
   const el = viewport.value
   if (!el) { return }
-  viewportSize.value = { width: Math.max(0, el.clientWidth - 16), height: Math.max(0, el.clientHeight - 16) }
-  nextTick(updatePosition)
+  const width = Math.max(0, el.clientWidth - 16)
+  const height = Math.max(0, el.clientHeight - 16)
+  if (width === viewportSize.value.width && height === viewportSize.value.height) { return }
+  viewportSize.value = { width, height }
+  if (props.active && dimensions.value.width) { void restoreViewport() }
 }
 
 function onLoad() {
@@ -55,7 +94,7 @@ function onLoad() {
   if (!el?.naturalWidth) { return }
   dimensions.value = { width: el.naturalWidth, height: el.naturalHeight }
   measure()
-  nextTick(updatePosition)
+  void restoreViewport()
 }
 
 function setPosition(value: number) {
@@ -138,16 +177,18 @@ function onWheel(event: WheelEvent) {
   const { offset, limit } = axisMetrics()
   event.preventDefault()
   if ((delta > 0 && offset >= limit - 2) || (delta < 0 && offset <= 2)) {
-    turnAtEdge(delta)
+    const canTurn = delta > 0 ? props.canNext : props.canPrevious
+    if (canTurn && (!props.wheelGate || props.wheelGate.allow(Date.now()))) { turnAtEdge(delta) }
     return
   }
+  props.wheelGate?.observe(Date.now())
   if (horizontal.value) { el.scrollLeft += delta }
   else { el.scrollTop += delta }
 }
 
 function startGesture(x: number, y: number, pointerId?: number) {
   const { offset, limit } = axisMetrics()
-  gesture = { x, y, start: offset, limit, pointerId }
+  gesture = { x, y, start: offset, limit, left: viewport.value?.scrollLeft ?? 0, top: viewport.value?.scrollTop ?? 0, pointerId }
 }
 
 function finishGesture(x: number, y: number) {
@@ -184,9 +225,8 @@ function onPointerMove(event: PointerEvent) {
   const el = viewport.value
   if (!el || gesture?.pointerId !== event.pointerId) { return }
   const start = gesture
-  const delta = horizontal.value ? start.x - event.clientX : start.y - event.clientY
-  if (horizontal.value) { el.scrollLeft = start.start + delta }
-  else { el.scrollTop = start.start + delta }
+  el.scrollLeft = start.left + start.x - event.clientX
+  el.scrollTop = start.top + start.y - event.clientY
 }
 
 function cancelPointer(event: PointerEvent) {
@@ -214,6 +254,16 @@ function onKey(event: KeyboardEvent) {
   }
 }
 
+watch(() => props.active, (active) => {
+  if (active) { void restoreViewport() }
+  else { restoreGeneration++; restoring = false }
+}, { flush: 'post' })
+
+function retryImage() {
+  failed.value = false
+  retryVersion.value++
+}
+
 watch(() => props.src, () => {
   dimensions.value = { width: 0, height: 0 }
   failed.value = false
@@ -233,6 +283,7 @@ onMounted(() => {
   if (image.value?.complete) { onLoad() }
 })
 onBeforeUnmount(() => {
+  restoreGeneration++
   fullscreenHost?.classList.remove('mrr-viewer--long-reading')
   fullscreenHost = null
 })
@@ -261,10 +312,13 @@ onUnmounted(() => observer?.disconnect())
       </el-button>
     </div>
     <div ref="viewport" class="long-image-viewport" tabindex="0" aria-label="长图滚动区域" @scroll.passive="updatePosition" @wheel="onWheel" @keydown="onKey" @touchstart.passive="onTouchStart" @touchend="onTouchEnd" @touchcancel="gesture = undefined" @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="cancelPointer" @lostpointercapture="cancelPointer">
-      <p v-if="failed">
-        影像加载失败
-      </p>
-      <img v-else ref="image" :src="src" :alt="alt" :style="imageStyle" draggable="false" @load="onLoad" @error="failed = true">
+      <div v-if="failed" class="long-image-error" role="status">
+        <span>影像加载失败</span>
+        <el-button size="small" @click="retryImage">
+          重试当前影像
+        </el-button>
+      </div>
+      <img v-else :key="retryVersion" ref="image" :src="src" :alt="alt" :style="imageStyle" draggable="false" @load="onLoad" @error="failed = true">
     </div>
     <div v-if="dimensions.width" class="long-image-navigation">
       <div class="long-image-map" aria-hidden="true">
@@ -323,6 +377,13 @@ onUnmounted(() => observer?.disconnect())
   padding: 8px;
   overflow: auto;
   overscroll-behavior: contain;
+}
+
+.long-image-error {
+  display: grid;
+  gap: 12px;
+  margin: auto;
+  text-align: center;
 }
 
 .long-image-viewport > img {

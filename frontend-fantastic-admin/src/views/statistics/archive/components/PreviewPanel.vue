@@ -2,19 +2,18 @@
 import type { ArchiveFitMode } from '../composables/useArchiveLocalPreferences'
 import type { GalleryImage } from '../types'
 import type { ImageShape } from '../utils/image-geometry'
+import type { ReaderViewportSession } from '../utils/reader-viewport'
 import type { ArchivePreviewMode } from '@/utils/system-settings'
-import { ElImageViewer } from 'element-plus'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppEmpty from '@/components/AppEmpty/index.vue'
-import { Z_INDEX } from '@/constants/z-index'
 import { useViewerImageShape } from '../composables/useViewerImageShape'
 import { classifyImage, isLongImage } from '../utils/image-geometry'
+import { createWheelTurnGate } from '../utils/reader-viewport'
 import { suppressFocusSelect } from '../utils/viewer-close-focus-guard'
 import ArchiveEmptyIllustration from './ArchiveEmptyIllustration.vue'
+import ArchiveFullscreenViewer from './ArchiveFullscreenViewer.vue'
 import LongImageReader from './LongImageReader.vue'
 import PreviewActionBar from './PreviewActionBar.vue'
-import PreviewViewerToolbar from './PreviewViewerToolbar.vue'
-import 'element-plus/es/components/image-viewer/style/css'
 
 defineOptions({ name: 'PreviewPanel' })
 
@@ -59,7 +58,8 @@ const shapes = ref<Record<string, ImageShape>>({})
 const knownShapes = new Set<string>()
 const longReader = computed(() => isLongImage(shapes.value[props.image?.imageUrl || ''] || 'normal'))
 const viewerLongReader = computed(() => isLongImage(shapes.value[props.previewList[imageViewerIndex.value]] || 'normal'))
-const useLongViewer = ref(true)
+const viewportSession: ReaderViewportSession = new Map()
+const wheelGate = createWheelTurnGate()
 const imageViewerRef = ref<{ setActiveItem: (index: number) => void } | null>(null)
 let touchStartX = 0
 let scrollFrame: number | null = null
@@ -86,14 +86,12 @@ useViewerImageShape(
 )
 
 function handleWheelNav(event: WheelEvent) {
-  if (Date.now() < wheelNavLockUntil) {
-    return
-  }
   const delta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX
   if (!delta) {
     return
   }
   event.preventDefault()
+  if (!wheelGate.allow(Date.now())) { return }
   wheelNavLockUntil = Date.now() + 300
   emit('navigate', delta > 0 ? 1 : -1)
 }
@@ -123,7 +121,6 @@ function handlePreviewSwitch(index: number) {
 }
 
 function openImageViewer() {
-  useLongViewer.value = true
   imageViewerIndex.value = props.index
   isImageViewerOpen.value = true
 }
@@ -216,6 +213,13 @@ function imageUnavailable(imageUrl: string | undefined) {
   return !imageUrl || failedImageUrls.value.has(imageUrl)
 }
 
+function retryImage(imageUrl: string | undefined) {
+  if (!imageUrl) { return }
+  const next = new Set(failedImageUrls.value)
+  next.delete(imageUrl)
+  failedImageUrls.value = next
+}
+
 function markImageFailed(imageUrl: string | undefined) {
   if (!imageUrl) {
     return
@@ -270,6 +274,7 @@ watch(() => props.previewList, (urls) => {
   failedImageUrls.value = new Set([...failedImageUrls.value].filter(url => current.has(url)))
   pageRefs.value.length = urls.length
   shapes.value = Object.fromEntries(Object.entries(shapes.value).filter(([url]) => current.has(url)))
+  for (const url of viewportSession.keys()) { if (!current.has(url)) { viewportSession.delete(url) } }
   for (const url of knownShapes) { if (!current.has(url)) { knownShapes.delete(url) } }
 })
 
@@ -303,18 +308,24 @@ onUnmounted(() => {
         :src="props.image.imageUrl"
         :alt="`第 ${props.index + 1} 张长图影像`"
         fullscreen-button
+        :session="viewportSession"
+        :wheel-gate="wheelGate"
+        :active="!isImageViewerOpen"
         :can-previous="props.index > 0"
         :can-next="props.index < props.total - 1"
         @navigate="navigateLongImage"
         @fullscreen="openImageViewer"
       />
       <div v-else-if="displayMode === 'single'" class="preview-stage single-stage" :class="`is-fit-${props.fitMode}`" @wheel="handleWheelNav">
-        <div v-if="imageUnavailable(props.image.imageUrl)" class="preview-image-placeholder" role="img" :aria-label="`第 ${props.index + 1} 张影像加载失败`">
+        <div v-if="imageUnavailable(props.image.imageUrl)" class="preview-image-placeholder" role="group" :aria-label="`第 ${props.index + 1} 张影像加载失败`">
           <svg viewBox="0 0 48 48" aria-hidden="true">
             <path d="M8 11a3 3 0 0 1 3-3h26a3 3 0 0 1 3 3v19.76l-6.06-6.06a2 2 0 0 0-2.82 0l-2.4 2.4-6.68-6.68a2 2 0 0 0-2.82 0L8 31.64V11Zm0 26.28 12.64-12.64 6.68 6.68a2 2 0 0 0 2.82 0l2.4-2.4L40 36.4v.6a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3v.28ZM31 18a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" fill="currentColor" />
           </svg>
           <strong>影像加载失败</strong>
           <span>当前图片暂不可用，请检查影像服务或文件地址</span>
+          <el-button v-if="props.image.imageUrl" size="small" @click="retryImage(props.image.imageUrl)">
+            重试当前影像
+          </el-button>
         </div>
         <img
           v-else
@@ -330,41 +341,18 @@ onUnmounted(() => {
         <span class="img-loading-tip" aria-hidden="true">影像加载中…</span>
       </div>
 
-      <ElImageViewer
+      <ArchiveFullscreenViewer
         v-if="isImageViewerOpen"
         ref="imageViewerRef"
-        :url-list="props.previewList"
-        :initial-index="imageViewerIndex"
-        :infinite="false"
-        hide-on-click-modal
-        :z-index="Z_INDEX.viewer"
-        teleported
+        :urls="props.previewList"
+        :index="imageViewerIndex"
+        :is-long="Boolean(viewerLongReader)"
+        :session="viewportSession"
+        :wheel-gate="wheelGate"
         @close="closeImageViewer"
         @switch="handleImageViewerSwitch"
-      >
-        <template #toolbar="{ actions, reset, activeIndex }">
-          <el-button v-if="viewerLongReader" size="small" @click="useLongViewer = !useLongViewer">
-            {{ useLongViewer ? '普通预览' : '长图阅读' }}
-          </el-button>
-          <PreviewViewerToolbar
-            v-if="!viewerLongReader || !useLongViewer"
-            :actions="actions"
-            :reset="reset"
-            :active-index="activeIndex"
-            :total="props.previewList.length"
-          />
-        </template>
-        <LongImageReader
-          v-if="viewerLongReader && useLongViewer"
-          :key="props.previewList[imageViewerIndex]"
-          class="fullscreen-long-reader"
-          :src="props.previewList[imageViewerIndex]"
-          :alt="`第 ${imageViewerIndex + 1} 张长图影像`"
-          :can-previous="imageViewerIndex > 0"
-          :can-next="imageViewerIndex < props.previewList.length - 1"
-          @navigate="navigateLongImage"
-        />
-      </ElImageViewer>
+        @navigate="navigateLongImage"
+      />
 
       <div v-if="displayMode === 'scroll'" ref="previewScroller" class="preview-stage" :style="scrollPreviewStyle" @scroll.passive="scheduleVisiblePage">
         <article
@@ -375,12 +363,15 @@ onUnmounted(() => {
           :class="`is-fit-${props.fitMode}`"
           :data-index="pageIndex"
         >
-          <div v-if="imageUnavailable(imageUrl)" class="preview-image-placeholder continuous-placeholder" role="img" :aria-label="`第 ${pageIndex + 1} 张影像加载失败`">
+          <div v-if="imageUnavailable(imageUrl)" class="preview-image-placeholder continuous-placeholder" role="group" :aria-label="`第 ${pageIndex + 1} 张影像加载失败`">
             <svg viewBox="0 0 48 48" aria-hidden="true">
               <path d="M8 11a3 3 0 0 1 3-3h26a3 3 0 0 1 3 3v19.76l-6.06-6.06a2 2 0 0 0-2.82 0l-2.4 2.4-6.68-6.68a2 2 0 0 0-2.82 0L8 31.64V11Zm0 26.28 12.64-12.64 6.68 6.68a2 2 0 0 0 2.82 0l2.4-2.4L40 36.4v.6a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3v.28ZM31 18a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" fill="currentColor" />
             </svg>
             <strong>P{{ pageIndex + 1 }} 加载失败</strong>
             <span>当前图片暂不可用</span>
+            <el-button v-if="imageUrl" size="small" @click="retryImage(imageUrl)">
+              重试当前影像
+            </el-button>
           </div>
           <img
             v-else

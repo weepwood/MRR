@@ -48,7 +48,7 @@ defineExpose({ setActiveItem })
     @switch="emit('switch', $event)"
   >
     <template #toolbar="{ actions, reset, activeIndex, setActiveItem: seek }">
-      <FloatingViewerToolbar>
+      <FloatingViewerToolbar @collapse="$event && (adjustmentsOpen = false)">
         <el-button v-if="props.isLong" size="small" @click="useLongViewer = !useLongViewer">
           {{ useLongViewer ? '普通预览' : '长图阅读' }}
         </el-button>

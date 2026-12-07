@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { GalleryImage } from '../types'
 import { ArrowLeft, ArrowRight } from 'lucide-vue-next'
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { getTypeLabel, TYPE_OPTIONS } from '../constants'
+import { businessToolbarLift } from '../utils/floating-toolbar'
 import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
 
 defineOptions({ name: 'PreviewActionBar' })
@@ -39,6 +40,45 @@ function toggle(event: MouseEvent) {
   restoreReaderFocusAfterPointer(event)
 }
 
+const businessBar = ref<HTMLElement | null>(null)
+const toolbarLift = ref(0)
+let sizeObserver: ResizeObserver | undefined
+function updateToolbarLift() {
+  const el = businessBar.value
+  const reader = document.querySelector<HTMLElement>('.el-image-viewer__wrapper .mrr-floating-viewer-toolbar')
+  if (!el || !reader) { toolbarLift.value = 0; return }
+  const host = reader.closest<HTMLElement>('.el-image-viewer__wrapper')
+  if (!host) { toolbarLift.value = 0; return }
+  const inset = window.innerWidth <= 720 ? 8 : 16
+  const rect = el.getBoundingClientRect()
+  const bottom = window.innerHeight - inset
+  toolbarLift.value = businessToolbarLift({
+    left: reader.offsetLeft,
+    right: reader.offsetLeft + reader.offsetWidth,
+    top: reader.offsetTop,
+    bottom: reader.offsetTop + reader.offsetHeight,
+  }, {
+    left: rect.left,
+    right: rect.right,
+    top: bottom - el.offsetHeight,
+    bottom,
+  }, inset)
+}
+onMounted(() => {
+  document.addEventListener('mrr-toolbar-position', updateToolbarLift)
+  window.addEventListener('resize', updateToolbarLift)
+  if (typeof ResizeObserver !== 'undefined' && businessBar.value) {
+    sizeObserver = new ResizeObserver(updateToolbarLift)
+    sizeObserver.observe(businessBar.value)
+  }
+  updateToolbarLift()
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('mrr-toolbar-position', updateToolbarLift)
+  window.removeEventListener('resize', updateToolbarLift)
+  sizeObserver?.disconnect()
+})
+
 const pendingType = ref(0)
 
 const currentType = computed(() => Number(props.image?.btype || 0))
@@ -69,7 +109,7 @@ watch(() => props.image, () => {
 </script>
 
 <template>
-  <div class="preview-toolbar" :class="{ 'preview-toolbar--navigation-only': !props.showSelectionStatus }">
+  <div ref="businessBar" class="preview-toolbar" :style="{ '--viewer-toolbar-lift': `${toolbarLift}px` }" :class="{ 'preview-toolbar--navigation-only': !props.showSelectionStatus }">
     <el-select
       v-model="pendingType"
       class="preview-type-select"
@@ -109,7 +149,7 @@ watch(() => props.image, () => {
 .preview-toolbar {
   position: fixed;
   right: 16px;
-  bottom: 16px;
+  bottom: calc(16px + var(--viewer-toolbar-lift, 0px));
   z-index: calc(var(--mrr-z-viewer) + 1);
   display: grid;
   gap: var(--mrr-space-2);
@@ -166,7 +206,7 @@ watch(() => props.image, () => {
 @media (max-width: 720px) {
   .preview-toolbar {
     right: 8px;
-    bottom: 8px;
+    bottom: calc(8px + var(--viewer-toolbar-lift, 0px));
     width: min(180px, calc(100vw - 16px));
   }
 

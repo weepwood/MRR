@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import type { ToolbarPosition } from '../utils/floating-toolbar'
-import { RefreshLeft } from '@element-plus/icons-vue'
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { Minus, Plus, RefreshLeft } from '@element-plus/icons-vue'
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { isMotionEnabled } from '@/utils/motion-preference'
 import { normalizePosition, TOOLBAR_POSITION_KEY, toolbarBounds, toolbarPoint, toolbarPosition } from '../utils/floating-toolbar'
 
+const emit = defineEmits<{ collapse: [collapsed: boolean] }>()
 const grip = ref<HTMLButtonElement | null>(null)
 const dragging = ref(false)
+const collapsed = ref(false)
+let morph: Animation | undefined
+let morphGeneration = 0
 let host: HTMLElement | null = null
 let bar: HTMLElement | null = null
 let observer: ResizeObserver | undefined
@@ -23,7 +28,11 @@ function layout() {
   const point = toolbarPoint(saved ?? defaultPosition(), bounds())
   bar.style.left = `${point.x}px`
   bar.style.top = `${point.y}px`
-  host.dispatchEvent(new Event('mrr-toolbar-position'))
+  host.dispatchEvent(new Event('mrr-toolbar-position', { bubbles: true }))
+}
+function onResize() {
+  cancelMorph()
+  layout()
 }
 function persist() {
   try {
@@ -32,13 +41,61 @@ function persist() {
   }
   catch { /* storage may be unavailable */ }
 }
+function cancelMorph() {
+  morphGeneration++
+  morph?.cancel()
+  morph = undefined
+  bar?.classList.remove('is-toolbar-morphing')
+}
+
+async function toggleCollapsed() {
+  if (!bar || dragging.value) { return }
+  const before = { left: bar.offsetLeft, top: bar.offsetTop, width: bar.offsetWidth, height: bar.offsetHeight }
+  cancelMorph()
+  const generation = morphGeneration
+  collapsed.value = !collapsed.value
+  emit('collapse', collapsed.value)
+  await nextTick()
+  if (!bar || generation !== morphGeneration) { return }
+  layout()
+  const after = { left: bar.offsetLeft, top: bar.offsetTop, width: bar.offsetWidth, height: bar.offsetHeight }
+  if (!isMotionEnabled() || typeof bar.animate !== 'function' || !after.width || !after.height) { return }
+  const token = getComputedStyle(bar).getPropertyValue('--mrr-motion-move').trim()
+  const duration = token.endsWith('ms') ? Number.parseFloat(token) : Number.parseFloat(token) * 1000
+  if (duration === 0) { return }
+
+  // Animate the shell's geometry rather than scaling text and icon glyphs.
+  // Clip the changing interior during the short transition, keeping the
+  // normalized final position as the source of truth.
+  const frame = (geometry: typeof before) => ({
+    left: `${geometry.left}px`,
+    top: `${geometry.top}px`,
+    width: `${geometry.width}px`,
+    height: `${geometry.height}px`,
+  })
+  bar.classList.add('is-toolbar-morphing')
+  const animation = bar.animate([frame(before), frame(after)], {
+    duration: Number.isFinite(duration) ? duration : 180,
+    easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+  })
+  morph = animation
+  animation.onfinish = () => {
+    if (morph !== animation) { return }
+    morph = undefined
+    bar?.classList.remove('is-toolbar-morphing')
+    layout()
+  }
+}
+
 function reset() {
+  cancelMorph()
   saved = null
   persist()
   layout()
 }
 function start(event: PointerEvent) {
   if (!bar || !grip.value || event.button !== 0 || drag) { return }
+  cancelMorph()
   event.preventDefault()
   grip.value.focus({ preventScroll: true })
   grip.value.setPointerCapture(event.pointerId)
@@ -78,7 +135,7 @@ onMounted(() => {
   catch { saved = null }
   bar.classList.add('mrr-floating-viewer-toolbar')
   layout()
-  window.addEventListener('resize', layout)
+  window.addEventListener('resize', onResize)
   if (typeof ResizeObserver !== 'undefined') {
     observer = new ResizeObserver(layout)
     observer.observe(bar)
@@ -86,9 +143,11 @@ onMounted(() => {
   }
 })
 onBeforeUnmount(() => {
+  cancelMorph()
   observer?.disconnect()
-  window.removeEventListener('resize', layout)
+  window.removeEventListener('resize', onResize)
   bar?.classList.remove('mrr-floating-viewer-toolbar')
+  host?.dispatchEvent(new Event('mrr-toolbar-position', { bubbles: true }))
   bar?.style.removeProperty('left')
   bar?.style.removeProperty('top')
 })
@@ -100,15 +159,31 @@ onBeforeUnmount(() => {
       <circle v-for="i in 6" :key="i" :cx="(i % 2) * 6 + 5" :cy="Math.floor((i - 1) / 2) * 5 + 3" r="1.4" />
     </svg>
   </button>
-  <slot />
-  <button type="button" class="viewer-toolbar-reset" title="恢复工具栏默认位置" aria-label="恢复工具栏默认位置" @click.stop="reset" @keydown.space.stop @keydown.enter.stop>
+  <div v-show="!collapsed" class="viewer-toolbar-content">
+    <slot />
+  </div>
+  <button v-show="!collapsed" type="button" class="viewer-toolbar-reset" title="恢复工具栏默认位置" aria-label="恢复工具栏默认位置" @click.stop="reset" @keydown.space.stop @keydown.enter.stop>
     <el-icon><RefreshLeft /></el-icon>
+  </button>
+  <button type="button" class="viewer-toolbar-collapse" :title="collapsed ? '展开工具栏' : '收起工具栏'" :aria-label="collapsed ? '展开工具栏' : '收起工具栏'" :aria-expanded="!collapsed" @click.stop="toggleCollapsed" @keydown.space.stop @keydown.enter.stop>
+    <el-icon><component :is="collapsed ? Plus : Minus" /></el-icon>
   </button>
 </template>
 
 <style scoped>
+.viewer-toolbar-content {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-1);
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .viewer-toolbar-grip,
-.viewer-toolbar-reset {
+.viewer-toolbar-reset,
+.viewer-toolbar-collapse {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -132,18 +207,21 @@ onBeforeUnmount(() => {
   cursor: grabbing;
 }
 
-.viewer-toolbar-reset {
+.viewer-toolbar-reset,
+.viewer-toolbar-collapse {
   cursor: pointer;
 }
 
 .viewer-toolbar-grip:hover,
-.viewer-toolbar-reset:hover {
+.viewer-toolbar-reset:hover,
+.viewer-toolbar-collapse:hover {
   color: var(--text-primary);
   background: var(--mrr-control-bg-hover);
 }
 
 .viewer-toolbar-grip:focus-visible,
-.viewer-toolbar-reset:focus-visible {
+.viewer-toolbar-reset:focus-visible,
+.viewer-toolbar-collapse:focus-visible {
   outline: 2px solid var(--mrr-ring);
   outline-offset: 1px;
 }

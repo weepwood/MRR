@@ -622,3 +622,9 @@ body .mrr-floating-viewer-toolbar .el-image-viewer__actions__divider {
     max-width: calc(100% - 16px);
   }
 }
+
+/* Geometry transitions do not scale button glyphs or allow newly appearing
+ * content to overflow the shrinking/expanding shell. */
+body .mrr-floating-viewer-toolbar.is-toolbar-morphing {
+  overflow: hidden;
+}

@@ -732,7 +732,10 @@ test('列表复选框可辨认且全屏工具栏键盘操作与窄屏布局独�
   await expect.poll(async () => {
     const a = await controls.boundingBox()
     const b = await page.locator('.preview-toolbar').boundingBox()
-    return !!a && !!b && a.x >= 0 && a.x + a.width <= 375 && a.y + a.height <= b.y
+    if (!a || !b) { return false }
+    const inViewport = [a, b].every(rect => rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= 375 && rect.y + rect.height <= 900)
+    const separated = a.y + a.height <= b.y || b.y + b.height <= a.y || a.x + a.width <= b.x || b.x + b.width <= a.x
+    return inViewport && separated
   }).toBe(true)
   await page.screenshot({ path: testInfo.outputPath('viewer-narrow.png'), animations: 'disabled' })
   await page.keyboard.press('Escape')

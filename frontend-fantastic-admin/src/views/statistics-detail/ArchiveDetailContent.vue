@@ -95,8 +95,6 @@ const paginationLayout = computed(() => [
   ...(listData.value.total > pageSize.value ? ['jumper'] : []),
   ...(archiveDisplayMode.value === 'list' ? ['sizes'] : []),
 ].join(', '))
-const selectedArchive = ref<ArchiveItem | null>(null)
-const selectedArchiveKey = ref('')
 
 const archiveActions: MrrTableAction[] = [{
   key: 'view',
@@ -167,7 +165,7 @@ const summaryCards = computed<SummaryCard[]>(() => [
   { label: '档案袋总数（当前筛选）', value: formatSummaryValue(listData.value.total || 0), tone: 'blue', icon: 'i-lucide:folder-open' },
   { label: '病案数量（已归档）', value: formatSummaryValue(summaryData.value?.uniqueBAHCount ?? 0), tone: 'green', icon: 'i-lucide:contact-round' },
   { label: '总页数（累计）', value: formatSummaryValue(summaryData.value?.total?.totalPages ?? 0), tone: 'violet', icon: 'i-lucide:file-text' },
-  { label: '当前患者', value: selectedArchive.value?.patientName ? normalizeText(selectedArchive.value.patientName) : '未选择', tone: 'amber', icon: 'i-lucide:user-round' },
+  { label: '当前页影像页数', value: formatSummaryValue(listData.value.list.reduce((sum, item) => sum + Number(item.pages || 0), 0)), tone: 'amber', icon: 'i-lucide:files' },
 ])
 
 function normalizeText(value: unknown) {
@@ -275,8 +273,6 @@ async function loadArchiveList() {
       page: Number(payload.page || currentPage.value),
       list,
     }
-    selectedArchive.value = list[0] || null
-    selectedArchiveKey.value = selectedArchive.value ? archiveKey(selectedArchive.value, 0) : ''
   }
   catch (err: unknown) {
     if (!current()) {
@@ -286,8 +282,6 @@ async function loadArchiveList() {
     error.value = msg
     ElMessage.error(error.value)
     listData.value = { total: 0, size: pageSize.value, totalPages: 0, page: 1, list: [] }
-    selectedArchive.value = null
-    selectedArchiveKey.value = ''
   }
   finally {
     if (current()) {
@@ -364,21 +358,7 @@ function startArchiveResizeObserver() {
   handleArchiveShelfResize()
 }
 
-function selectArchive(item: ArchiveItem, index = 0) {
-  if (!isCurrentPage()) { return }
-  selectedArchive.value = item
-  selectedArchiveKey.value = archiveKey(item, index)
-}
-
-function selectArchiveFromList(item: ArchiveItem) {
-  selectArchive(item, listData.value.list.indexOf(item))
-}
-
-function archiveRowClassName({ row, rowIndex }: { row: ArchiveItem, rowIndex: number }) {
-  return selectedArchiveKey.value === archiveKey(row, rowIndex) ? 'archive-list-row-selected current-row' : ''
-}
-
-function openArchive(item = selectedArchive.value) {
+function openArchive(item: ArchiveItem) {
   if (!isCurrentPage()) { return }
   if (!item?.bah) {
     ElMessage.warning('当前档案袋缺少病案号，无法打开影像')
@@ -467,8 +447,6 @@ function invalidateRequests() {
   error.value = ''
   summaryData.value = { byType: [], total: {} }
   listData.value = { total: 0, size: pageSize.value, totalPages: 0, page: currentPage.value, list: [] }
-  selectedArchive.value = null
-  selectedArchiveKey.value = ''
   stopArchiveResizeObserver()
 }
 
@@ -598,33 +576,18 @@ onBeforeUnmount(deactivatePage)
         <AppEmpty v-else-if="!listData.list.length" description="暂无统计明细" />
         <div v-else-if="archiveDisplayMode === 'folder'" class="archive-grid">
           <article v-for="(item, index) in listData.list" :key="archiveKey(item, index)" class="archive-folder-card"
-            :class="{ 'is-selected': selectedArchiveKey === archiveKey(item, index) }"
             :data-department-name="normalizeText(item.inpatientDepartment)">
             <div class="folder-tab" aria-hidden="true" />
             <div class="folder-card-body">
               <header class="folder-top">
-                <span class="folder-index">#{{ tableIndex(index) }}</span>
-                <span v-if="selectedArchiveKey === archiveKey(item, index)" class="folder-selected-label">
-                  <i />已选中
-                </span>
-                <!-- 病案级类型（住院病案 / 未扫描），与影像的 01-病案首页 不是一套字典。 -->
+                <h3 class="folder-name">
+{{ normalizeText(item.patientName) === '-' ? '姓名未提供' : normalizeText(item.patientName) }}
+</h3>
+                <!-- 病案级类型，与影像页面类型字典独立。 -->
                 <el-tag class="folder-type" size="small" type="info" effect="plain">
                   {{ normalizeText(item.type) }}
                 </el-tag>
               </header>
-
-              <!--
-                选择档案用一个真实按钮承担，按钮的 ::after 铺满卡片，整卡仍可点击。
-                原先整张卡是 role="button"，里面又有「查看影像」与复制两类按钮，交互元素互相嵌套；
-                现在复制、查看影像与选择是并列的三个按钮，键盘依次可达，读屏各自读出名称。
-              -->
-              <h3 class="folder-name">
-                <button type="button" class="folder-select" :aria-pressed="selectedArchiveKey === archiveKey(item, index)"
-                  :aria-label="`选择患者 ${normalizeText(item.patientName)}，病案号 ${padTo8Digits(item.bah)}，上架号 ${padTo8Digits(item.sjh)}，${Number(item.pages || 0)} 页`"
-                  @click="selectArchive(item, index)">
-                  {{ normalizeText(item.patientName) === '-' ? '姓名未提供' : normalizeText(item.patientName) }}
-                </button>
-              </h3>
 
               <p class="folder-meta">
                 <span v-if="normalizeText(item.inpatientDepartment) === '-' && formatDate(item.dischargeDate) === '-'">科室、出院日期未提供</span>
@@ -636,7 +599,7 @@ onBeforeUnmount(deactivatePage)
               </p>
 
               <dl class="folder-codes">
-                <div class="folder-code">
+                <div class="folder-code folder-code--primary">
                   <dt>病案号</dt>
                   <dd>
                     <span class="folder-code-value">{{ padTo8Digits(item.bah) }}</span>
@@ -659,10 +622,13 @@ onBeforeUnmount(deactivatePage)
               </dl>
 
               <footer class="folder-footer">
-                <p class="folder-page-count">
-                  <strong>{{ Number(item.pages || 0).toLocaleString('zh-CN') }}</strong>
-                  <span>页影像</span>
-                </p>
+                <div class="folder-footer-meta">
+                  <span class="folder-index">#{{ tableIndex(index) }}</span>
+                  <p class="folder-page-count">
+                    <strong>{{ Number(item.pages || 0).toLocaleString('zh-CN') }}</strong>
+                    <span>页影像</span>
+                  </p>
+                </div>
                 <el-button class="folder-action" text type="primary" @click.stop="openArchive(item)">
                   查看影像
                   <span aria-hidden="true">→</span>
@@ -672,8 +638,7 @@ onBeforeUnmount(deactivatePage)
           </article>
         </div>
         <div v-else class="archive-list-wrap">
-          <el-table :data="listData.list" :row-class-name="archiveRowClassName" class="archive-list" row-key="id" stripe
-            @row-click="selectArchiveFromList">
+          <el-table :data="listData.list" class="archive-list" row-key="id" stripe>
             <el-table-column v-bind="tableSequenceColumn(pageRowOffset(listData.page, listData.size), listData.list.length)" />
             <el-table-column prop="patientName" label="患者姓名" min-width="112" show-overflow-tooltip>
               <template #default="{ row }">
@@ -805,7 +770,6 @@ onBeforeUnmount(deactivatePage)
 /* A short stationary tab retains the folder metaphor without stacked shadows. */
 .archive-folder-card {
   --folder-accent: var(--color-primary);
-  --folder-tint: var(--mrr-tone-primary-soft);
 
   position: relative;
   display: grid;
@@ -823,13 +787,14 @@ onBeforeUnmount(deactivatePage)
   pointer-events: none;
   background: var(--mrr-muted);
   border: 1px solid var(--mrr-border);
+  border-top: 2px solid var(--folder-strip, var(--folder-accent));
   border-radius: var(--mrr-radius-sm) var(--mrr-radius-sm) 0 0;
 }
 
 .folder-card-body {
   position: relative;
   display: grid;
-  grid-template-rows: auto auto auto 1fr auto;
+  grid-template-rows: auto auto 1fr auto;
   gap: var(--mrr-space-2);
   min-width: 0;
   padding: var(--mrr-card-inset-compact);
@@ -841,23 +806,9 @@ onBeforeUnmount(deactivatePage)
   transition: border-color var(--mrr-motion-feedback) var(--mrr-ease-out), box-shadow var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
-/* Department identity remains visible, but no longer fills a whole surface. */
-.folder-card-body::before {
-  position: absolute;
-  inset: 0 0 auto;
-  height: 2px;
-  content: "";
-  background: var(--folder-strip, var(--folder-accent));
-}
-
 .archive-folder-card:hover .folder-card-body {
   border-color: var(--mrr-border-strong);
   box-shadow: var(--mrr-shadow-sm);
-}
-
-.archive-folder-card.is-selected .folder-card-body {
-  border-color: var(--folder-accent);
-  box-shadow: var(--mrr-shadow-xs), 0 0 0 2px color-mix(in srgb, var(--folder-accent) 14%, transparent);
 }
 
 .folder-top,
@@ -876,68 +827,20 @@ onBeforeUnmount(deactivatePage)
   color: var(--text-secondary);
 }
 
-.folder-selected-label {
-  display: inline-flex;
-  gap: var(--mrr-space-1);
-  align-items: center;
-  padding: 2px var(--mrr-space-2);
-  font-size: var(--mrr-font-size-xs);
-  font-weight: 600;
-  color: var(--mrr-tone-primary-ink);
-  background: color-mix(in srgb, var(--folder-accent) 10%, transparent);
-  border-radius: var(--mrr-radius-pill);
-}
-
-.folder-selected-label i {
-  width: 6px;
-  height: 6px;
-  background: var(--folder-accent);
-  border-radius: 50%;
-}
-
 .folder-type {
-  position: relative;
-  z-index: 1;
+  flex: none;
   margin-left: auto;
 }
 
 .folder-name {
+  flex: 1 1 110px;
   min-width: 0;
   margin: 0;
-  font-size: var(--mrr-font-size-md);
+  font-size: var(--mrr-font-size-lg);
   font-weight: 650;
   line-height: 1.4;
-}
-
-/* 选择按钮外观与标题一致；::after 铺满卡面，承担整卡点击。 */
-.folder-select {
-  display: block;
-  max-width: 100%;
-  padding: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font: inherit;
   color: var(--text-primary);
-  text-align: left;
   overflow-wrap: anywhere;
-  white-space: normal;
-  cursor: pointer;
-  outline: none;
-  background: none;
-  border: 0;
-}
-
-.folder-select::after {
-  position: absolute;
-  inset: 0;
-  content: "";
-  border-radius: var(--mrr-radius-card);
-}
-
-/* 卡面 overflow: hidden，焦点轮廓画在内侧，避免被裁切。 */
-.folder-select:focus-visible::after {
-  outline: 2px solid var(--mrr-ring);
-  outline-offset: -2px;
 }
 
 .folder-meta {
@@ -953,8 +856,8 @@ onBeforeUnmount(deactivatePage)
 
 .folder-department {
   min-width: 0;
-  font-weight: 600;
-  color: var(--text-primary);
+  font-weight: 500;
+  color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
 
@@ -1002,10 +905,15 @@ onBeforeUnmount(deactivatePage)
   min-width: 0;
   font-family: var(--mrr-font-mono);
   font-size: var(--mrr-font-size-md);
-  font-weight: 600;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
   overflow-wrap: anywhere;
+}
+
+.folder-code--primary .folder-code-value {
+  font-size: var(--mrr-font-size-lg);
+  font-weight: 650;
 }
 
 .folder-copy {
@@ -1036,6 +944,13 @@ onBeforeUnmount(deactivatePage)
   outline-offset: 1px;
 }
 
+.folder-footer-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2);
+  align-items: baseline;
+}
+
 .folder-page-count {
   display: flex;
   gap: var(--mrr-space-1);
@@ -1045,10 +960,10 @@ onBeforeUnmount(deactivatePage)
 
 .folder-page-count strong {
   font-family: var(--mrr-font-mono);
-  font-size: var(--mrr-font-size-md);
-  font-weight: 650;
+  font-size: var(--mrr-font-size-sm);
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
-  color: var(--text-primary);
+  color: var(--text-secondary);
 }
 
 .folder-page-count span {
@@ -1070,19 +985,6 @@ onBeforeUnmount(deactivatePage)
 @media (max-width: 480px) {
   .archive-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* Static surfaces above work in Chrome 86; only mixed state colors need fallback. */
-@supports not (color: color-mix(in srgb, #000 50%, #fff)) {
-  .archive-folder-card.is-selected .folder-card-body {
-    outline: 2px solid var(--folder-accent);
-    outline-offset: 1px;
-    box-shadow: var(--mrr-shadow-xs);
-  }
-
-  .folder-selected-label {
-    background: var(--mrr-muted);
   }
 }
 </style>

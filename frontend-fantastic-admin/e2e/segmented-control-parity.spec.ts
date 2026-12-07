@@ -50,7 +50,7 @@ for (const palette of ['mrr', 'gr8r']) {
       await page.goto('/archive')
       await page.getByRole('button', { name: '更多显示设置' }).click()
       const settings = page.locator('.archive-more-settings')
-      await expect(settings.locator('.el-segmented')).toHaveCount(1)
+      await expect(settings.locator('.el-segmented')).toHaveCount(0)
       await expect(settings.getByRole('radiogroup', { name: '工作区布局' })).toBeVisible()
       await expect(settings.getByRole('region', { name: '布局与显示', exact: true })).toBeVisible()
       await chooseReadingSetting(page, '滚动条', '半隐藏')

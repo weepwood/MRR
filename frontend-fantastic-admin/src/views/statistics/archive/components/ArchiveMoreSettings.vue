@@ -211,23 +211,15 @@ const mouseGestures: { keys: string[], label: string }[] = [
               <div class="settings-group">
                 <div class="settings-row settings-row--stacked">
                   <span>工作区布局</span>
-                  <el-segmented
-                    class="layout-preview-segment"
-                    :model-value="props.layoutMode" aria-label="工作区布局"
-                    size="small"
-                    :options="[
-                      { label: '标准浏览', value: 'standard' },
-                      { label: '全景平铺', value: 'wall' },
-                    ]"
-                    @update:model-value="emit('update:layoutMode', $event as ArchiveLayoutMode)"
-                  >
-                    <template #default="{ item }">
-                      <span class="layout-option-preview">
-                        <MrrIllustration :variant="item.value === 'wall' ? 'wall' : 'standard'" />
-                        <span>{{ item.label }}</span>
+                  <el-radio-group class="settings-layout-cards" :model-value="props.layoutMode" aria-label="工作区布局" @update:model-value="emit('update:layoutMode', $event as ArchiveLayoutMode)">
+                    <el-radio v-for="option in [{ value: 'standard', label: '标准浏览', description: '分类、缩略图与单页阅读' }, { value: 'wall', label: '全景平铺', description: '集中浏览多张影像' }] as const" :key="option.value" :value="option.value" class="settings-layout-card">
+                      <MrrIllustration :variant="option.value" />
+                      <span class="settings-layout-copy">
+                        <strong>{{ option.label }}</strong>
+                        <small aria-hidden="true">{{ option.description }}</small>
                       </span>
-                    </template>
-                  </el-segmented>
+                    </el-radio>
+                  </el-radio-group>
                 </div>
 
                 <template v-if="props.layoutMode === 'standard'">
@@ -261,7 +253,7 @@ const mouseGestures: { keys: string[], label: string }[] = [
                 </template>
 
                 <template v-else>
-                  <div class="settings-row">
+                  <div class="settings-row settings-row--wide-choice">
                     <span>排列方式</span>
                     <el-radio-group class="reader-settings-radio" :model-value="props.wallArrangement" aria-label="排列方式" @update:model-value="emit('update:wallArrangement', $event as ArchiveWallArrangement)">
                       <el-radio value="uniform">
@@ -353,8 +345,8 @@ const mouseGestures: { keys: string[], label: string }[] = [
                     @update:model-value="emit('update:scrollbarMode', $event as ArchiveScrollbarMode)"
                   />
                 </div>
-                <p class="settings-note">
-                  半隐藏：悬停或键盘聚焦时显示。三种模式均可滚动，布局尺寸不变。
+                <p class="settings-note settings-context-note">
+                  {{ props.scrollbarMode === 'hidden' ? '隐藏滑块，仍可正常滚动。' : props.scrollbarMode === 'semi-hidden' ? '悬停或键盘聚焦时显示滑块。' : '始终显示滑块。' }} 切换方式不改变阅读区尺寸。
                 </p>
               </div>
             </section>
@@ -412,7 +404,7 @@ const mouseGestures: { keys: string[], label: string }[] = [
                 <p v-else class="settings-note">
                   单页及连续滚动设置适用于标准浏览布局。
                 </p>
-                <div class="settings-row">
+                <div class="settings-row settings-row--wide-choice">
                   <span>默认全屏阅读方式</span>
                   <el-radio-group class="reader-settings-radio" :model-value="readerPrefs.autoLong ? 'long' : 'whole'" aria-label="默认全屏阅读方式" @update:model-value="updateAutoLong">
                     <el-radio value="whole">
@@ -423,8 +415,8 @@ const mouseGestures: { keys: string[], label: string }[] = [
                     </el-radio>
                   </el-radio-group>
                 </div>
-                <p class="settings-note">
-                  整图预览优先显示完整影像，自动长图阅读按特殊比例启用滚动阅读。
+                <p class="settings-note settings-context-note">
+                  {{ readerPrefs.autoLong ? '特殊比例影像自动进入长图滚动阅读。' : '优先显示完整影像，可按需切换长图阅读。' }}
                 </p>
               </div>
             </section>
@@ -494,22 +486,22 @@ const mouseGestures: { keys: string[], label: string }[] = [
             <ReaderToolbarEditor ref="toolbarEditor" :items="readerPrefs.items" hide-heading hide-footer @apply="applyItems" @cancel="backToOverview" />
           </section>
           <section v-else class="settings-category settings-detail" aria-label="快捷键与操作说明">
-            <ul class="shortcut-list">
-              <li v-for="item in shortcuts" :key="item.label" class="shortcut-row">
-                <span class="shortcut-keys"><kbd v-for="key in item.keys" :key="key">{{ key }}</kbd></span>
-                <span class="shortcut-label">{{ item.label }}</span>
-              </li>
-            </ul>
-
-            <div class="shortcut-group-title">
-              鼠标手势
+            <div v-for="group in [{ name: '影像选择', items: shortcuts.slice(0, 3) }, { name: '阅读与导航', items: shortcuts.slice(3) }, { name: '鼠标手势', items: mouseGestures }]" :key="group.name" class="shortcut-section">
+              <h3 class="shortcut-group-title">
+                {{ group.name }}
+              </h3>
+              <ul class="shortcut-list">
+                <li v-for="item in group.items" :key="item.label" class="shortcut-row">
+                  <span class="shortcut-label">{{ item.label }}</span>
+                  <span class="shortcut-keys">
+                    <template v-for="(key, index) in item.keys" :key="key">
+                      <span v-if="index" class="shortcut-separator" aria-hidden="true">{{ item.keys[0] === '←' || item.keys[0] === '↑' ? '/' : '+' }}</span>
+                      <kbd>{{ key }}</kbd>
+                    </template>
+                  </span>
+                </li>
+              </ul>
             </div>
-            <ul class="shortcut-list">
-              <li v-for="item in mouseGestures" :key="item.label" class="shortcut-row">
-                <span class="shortcut-keys"><kbd v-for="key in item.keys" :key="key">{{ key }}</kbd></span>
-                <span class="shortcut-label">{{ item.label }}</span>
-              </li>
-            </ul>
           </section>
         </div>
       </section>
@@ -606,7 +598,7 @@ const mouseGestures: { keys: string[], label: string }[] = [
 
 .settings-overview {
   display: grid;
-  gap: var(--mrr-space-5);
+  gap: 18px;
   align-content: start;
 }
 
@@ -626,19 +618,27 @@ const mouseGestures: { keys: string[], label: string }[] = [
 .settings-category-header h3 {
   flex: 1;
   margin: 0;
-  font-size: var(--mrr-font-size-sm);
+  font-size: var(--mrr-font-size-md);
   font-weight: 600;
   color: var(--mrr-card-foreground);
 }
 
 .settings-category-header :deep(.el-button) {
+  height: 28px;
+  padding-inline: 4px;
   margin-left: auto;
+  font-weight: 400;
+  color: var(--mrr-muted-foreground);
+}
+
+.settings-category-header :deep(.el-button:hover) {
+  color: var(--mrr-primary);
 }
 
 .settings-group {
   display: grid;
-  gap: var(--mrr-space-2);
-  padding: var(--mrr-space-3) var(--mrr-space-4);
+  gap: 4px;
+  padding: 12px 16px;
   background: var(--mrr-muted);
   border-radius: var(--mrr-radius-card);
 }
@@ -719,6 +719,145 @@ const mouseGestures: { keys: string[], label: string }[] = [
   margin: 0;
 }
 
+.settings-row,
+.settings-slider-row {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+}
+
+.settings-row > span:first-child,
+.settings-slider-row > span:first-child {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.5;
+}
+
+.reader-settings-radio {
+  display: grid;
+  flex: 0 1 232px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+  align-items: center;
+  min-width: 0;
+}
+
+.reader-settings-radio :deep(.el-radio) {
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+}
+
+.reader-settings-radio :deep(.el-radio__label) {
+  padding-left: 6px;
+  font-size: var(--mrr-font-size-sm);
+  white-space: nowrap;
+}
+
+.reader-settings-select {
+  flex: 0 1 232px;
+  width: 232px;
+  min-width: 112px;
+}
+
+.settings-slider-row .mrr-settings-slider-control {
+  flex: 0 1 232px;
+  min-width: 0;
+}
+
+.settings-context-note {
+  padding-block: 0 6px;
+  line-height: 1.5;
+}
+
+:global(.reader-settings-select-popper.el-popper) {
+  z-index: calc(var(--mrr-z-action-dialog) + 1) !important;
+}
+
+.settings-row--stacked {
+  display: grid;
+  gap: var(--mrr-space-2);
+  justify-content: stretch;
+  padding-bottom: 6px;
+}
+
+.settings-layout-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: stretch;
+  width: 100%;
+}
+
+.settings-layout-card.el-radio {
+  display: flex;
+  flex-direction: row-reverse;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  height: auto;
+  min-height: 72px;
+  padding: 6px 10px;
+  margin: 0;
+  background: var(--mrr-card);
+  border: 1px solid var(--mrr-border);
+  border-radius: var(--mrr-radius-md);
+}
+
+.settings-layout-card.el-radio.is-checked {
+  border-color: var(--mrr-primary);
+}
+
+.settings-layout-card.el-radio:hover {
+  border-color: var(--mrr-border-strong);
+}
+
+.settings-layout-card.el-radio.is-checked:hover {
+  border-color: var(--mrr-primary);
+}
+
+.settings-layout-card:focus-within {
+  outline: 2px solid var(--mrr-ring);
+  outline-offset: 1px;
+}
+
+.settings-layout-card :deep(.el-radio__label) {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  padding: 0;
+  color: var(--mrr-card-foreground);
+  white-space: normal;
+}
+
+.settings-layout-card :deep(.mrr-illustration) {
+  flex: 0 0 72px;
+  width: 72px;
+  margin: 0;
+}
+
+.settings-layout-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.settings-layout-copy strong {
+  font-size: var(--mrr-font-size-sm);
+  font-weight: 600;
+}
+
+.settings-layout-copy small {
+  font-size: var(--mrr-font-size-xs);
+  color: var(--mrr-muted-foreground);
+}
+
 @media (max-width: 600px) {
   .settings-content {
     padding: 12px;
@@ -731,77 +870,49 @@ const mouseGestures: { keys: string[], label: string }[] = [
   .settings-footer {
     gap: 4px;
   }
-}
 
-.settings-row {
-  display: flex;
-  gap: var(--mrr-space-3);
-  align-items: center;
-  justify-content: space-between;
-}
+  .settings-layout-card :deep(.el-radio__label) {
+    flex-direction: column;
+    gap: 2px;
+    align-items: flex-start;
+  }
 
-.reader-settings-radio {
-  display: flex;
-  flex: 0 1 220px;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  justify-content: flex-end;
-  min-width: 0;
-}
+  .settings-layout-card :deep(.mrr-illustration) {
+    flex: none;
+    width: 64px;
+  }
 
-.reader-settings-radio :deep(.el-radio) {
-  height: 32px;
-  margin: 0;
-}
+  .settings-row,
+  .settings-slider-row {
+    gap: 8px;
+  }
 
-.reader-settings-radio :deep(.el-radio__label) {
-  padding-left: 6px;
-  font-size: var(--mrr-font-size-sm);
-}
+  .reader-settings-radio,
+  .reader-settings-select {
+    flex-basis: 156px;
+  }
 
-.reader-settings-select {
-  flex: 0 1 156px;
-  width: 156px;
-  min-width: 112px;
-}
+  .reader-settings-radio {
+    grid-template-columns: repeat(2, auto);
+    gap: 4px 10px;
+    justify-content: end;
+  }
 
-:global(.reader-settings-select-popper.el-popper) {
-  z-index: calc(var(--mrr-z-action-dialog) + 1) !important;
-}
+  .settings-row--wide-choice,
+  .settings-slider-row {
+    display: grid;
+    gap: 2px;
+    justify-content: stretch;
+  }
 
-.settings-row--stacked {
-  display: grid;
-  gap: var(--mrr-space-2);
-  justify-content: stretch;
-}
+  .settings-row--wide-choice .reader-settings-radio {
+    justify-content: start;
+  }
 
-.settings-row--stacked :deep(.el-segmented) {
-  width: 100%;
-}
-
-.archive-more-settings :deep(.el-segmented.layout-preview-segment) {
-  --el-segmented-item-selected-bg-color: var(--mrr-card);
-  --el-segmented-item-selected-color: var(--mrr-card-foreground);
-  --el-segmented-bg-color: var(--mrr-muted);
-
-  border-radius: var(--mrr-radius-lg);
-}
-
-.archive-more-settings :deep(.layout-preview-segment .el-segmented__item),
-.archive-more-settings :deep(.layout-preview-segment .el-segmented__item-selected) {
-  border-radius: var(--mrr-radius-md);
-}
-
-.archive-more-settings :deep(.layout-preview-segment .el-segmented__item-selected) {
-  box-shadow: inset 0 0 0 1px var(--mrr-primary);
-}
-
-.layout-option-preview {
-  display: grid;
-  gap: var(--mrr-space-1);
-  justify-items: center;
-  padding: var(--mrr-space-1);
-  white-space: nowrap;
+  .settings-layout-card.el-radio {
+    min-height: 108px;
+    padding: 6px 8px;
+  }
 }
 
 .settings-value {
@@ -813,17 +924,14 @@ const mouseGestures: { keys: string[], label: string }[] = [
   white-space: nowrap;
 }
 
-.settings-slider-row {
-  display: grid;
-  gap: 2px;
-}
-
 .shortcut-list {
   display: grid;
-  gap: var(--mrr-space-2);
-  padding: 0;
+  gap: 2px;
+  padding: 8px 12px;
   margin: 0;
   list-style: none;
+  background: var(--mrr-muted);
+  border-radius: var(--mrr-radius-card);
 }
 
 .shortcut-row {
@@ -831,12 +939,19 @@ const mouseGestures: { keys: string[], label: string }[] = [
   gap: var(--mrr-space-3);
   align-items: center;
   justify-content: space-between;
+  min-height: 32px;
 }
 
 .shortcut-keys {
   display: inline-flex;
   flex: none;
   gap: var(--mrr-space-1);
+  align-items: center;
+}
+
+.shortcut-separator {
+  font-size: var(--mrr-font-size-xs);
+  color: var(--mrr-muted-foreground);
 }
 
 .shortcut-keys kbd {
@@ -855,13 +970,19 @@ const mouseGestures: { keys: string[], label: string }[] = [
 .shortcut-label {
   min-width: 0;
   font-size: var(--mrr-font-size-sm);
-  color: var(--mrr-muted-foreground);
-  text-align: right;
+  line-height: 1.5;
+  color: var(--mrr-card-foreground);
+}
+
+.shortcut-section {
+  display: grid;
+  gap: 6px;
 }
 
 .shortcut-group-title {
-  margin-top: 2px;
-  font-size: var(--mrr-font-size-xs);
+  margin: 0;
+  font-size: var(--mrr-font-size-sm);
+  font-weight: 600;
   color: var(--mrr-muted-foreground);
 }
 </style>

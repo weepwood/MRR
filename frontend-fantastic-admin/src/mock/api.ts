@@ -1,13 +1,13 @@
 import type { MockScanRecord } from '../mock-support/records'
 import type { MockUser } from '../mock-support/users'
 import { defineFakeRoute } from 'vite-plugin-fake-server/client'
-import { UNSCANNED_ARCHIVE_TYPE } from '@/constants/archive-types'
 import { MEDICAL_RECORD_TYPES } from '@/constants/medical-record-types'
 import { createCsvText } from '@/utils/file-download'
 import { demoClock } from '../mock-support/clock'
 import { demoRecords, matchesLegacyScan } from '../mock-support/records'
 import { demoError, demoOk } from '../mock-support/response'
 import { registeredRuntimeSetting, runtimeSchema, validateRuntimeSetting } from '../mock-support/runtime-settings'
+import { demoStatisticsRows, filterDemoStatistics } from '../mock-support/statistics'
 import { createAdditionalMockUsers, createBaseMockUsers, filterMockUsers, orderMockUsers } from '../mock-support/users'
 
 type QueryValue = string | string[] | undefined
@@ -15,8 +15,6 @@ type QueryValue = string | string[] | undefined
 const typeNames: Record<number, string> = Object.fromEntries(
   [[0, '未分类'], ...MEDICAL_RECORD_TYPES.map(item => [item.value, item.label] as const)],
 )
-/** 演示环境里所有已入库档案的病案级类型（对应 mr_statistics.type）。 */
-const DEMO_ARCHIVE_TYPE = '住院病案'
 
 const mockTimestamp = demoClock.iso()
 const { patients, scans } = demoRecords
@@ -169,35 +167,11 @@ function filterScans(source: MockScanRecord[], filters: Record<string, unknown>)
 }
 
 function statisticsRows() {
-  // 统计行对应一个档案袋（mr_statistics），type 是病案级类型，不是 btype 的页面类型。
-  // 演示数据全部按住院病案登记；尚未扫描入库的档案用后端同款兜底值「未扫描」。
-  return scans.map((item, index) => ({
-    bah: item.bah,
-    cid: `CID-${String(index + 1).padStart(5, '0')}`,
-    openerNo: item.openerNo,
-    date: item.uploadDate.slice(0, 10),
-    type: item.uploadFlag === 0 ? UNSCANNED_ARCHIVE_TYPE : DEMO_ARCHIVE_TYPE,
-    pages: item.pages,
-    sjh: item.sjh,
-  }))
+  return demoStatisticsRows(demoRecords)
 }
 
 function filteredStatistics(query: Record<string, QueryValue>) {
-  const keyword = normalize(firstQuery(query.keyword))
-  const bah = normalize(firstQuery(query.bah))
-  const sjh = normalize(firstQuery(query.sjh))
-  const type = normalize(firstQuery(query.type))
-  const startDate = normalize(firstQuery(query.startDate))
-  const endDate = normalize(firstQuery(query.endDate))
-  return statisticsRows().filter((item) => {
-    if (keyword && !normalize(`${item.bah} ${item.sjh} ${item.type} ${item.openerNo}`).includes(keyword)) { return false }
-    if (bah && !normalize(item.bah).includes(bah)) { return false }
-    if (sjh && !normalize(item.sjh).includes(sjh)) { return false }
-    if (type && normalize(item.type) !== type) { return false }
-    if (startDate && item.date < startDate) { return false }
-    if (endDate && item.date > endDate) { return false }
-    return true
-  })
+  return filterDemoStatistics(demoRecords, Object.fromEntries(Object.entries(query).map(([key, value]) => [key, firstQuery(value)])))
 }
 
 function statisticsSummary() {
@@ -692,11 +666,10 @@ export default defineFakeRoute([
       'content-disposition': 'attachment; filename="mock-statistics.csv"',
     },
     response: ({ query }) => {
-      const header = 'bah,sjh,type,pages,date,openerNo'
-      const rows = filteredStatistics(query).map(item =>
-        [item.bah, item.sjh, item.type, item.pages, item.date, item.openerNo].join(','),
+      return createCsvText(
+        ['病案号', '病人姓名', '病人ID', '住院科室', '出院日期', '设备', '负责人', '归档日期', '类型', '页数', '上架号'],
+        filteredStatistics(query).map(row => [row.bah, row.patientName, row.patientId, row.inpatientDepartment, row.dischargeDate, row.cid, row.openerNo, row.date, row.type, row.pages, row.sjh]),
       )
-      return `\uFEFF${[header, ...rows].join('\n')}`
     },
   },
   {

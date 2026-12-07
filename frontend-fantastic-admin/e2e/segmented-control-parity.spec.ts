@@ -1,6 +1,7 @@
 import type { Locator } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { chooseReadingSetting } from './helpers/reading-settings'
 
 async function surface(group: Locator) {
   return group.evaluate((root) => {
@@ -39,30 +40,21 @@ for (const palette of ['mrr', 'gr8r']) {
       await expect(tabs).toHaveCSS('background-color', galleryStyle.track)
       await expect(tabs.locator('.el-tabs__active-bar')).toHaveCSS('background-color', galleryStyle.selected)
       await expect(tabs.locator('.el-tabs__active-bar')).toHaveCSS('border-radius', galleryStyle.selectionRadius)
-      await page.goto('/archive')
-      await page.getByRole('button', { name: '更多显示设置' }).click()
-      const settings = page.locator('.archive-more-settings')
-      const group = settings.locator('.el-segmented').filter({ has: page.getByRole('radio', { name: '半隐藏', exact: true }) })
-      await expect(group).toBeVisible()
-      expect(await surface(group)).toEqual(galleryStyle)
-      await checkSize(group, 40, 32)
-      await expect(settings.getByRole('region', { name: '布局与显示', exact: true })).toBeVisible()
-      const inline = settings.locator('.el-segmented').filter({ has: page.getByRole('radio', { name: '双栏', exact: true }) })
-      await checkSize(inline, 32, 26)
       expect(galleryStyle.itemRadii.every(radius => radius === galleryStyle.selectionRadius)).toBe(true)
-      const options = group.locator('.el-segmented__item')
-      const target = group.getByRole('radio', { name: '半隐藏', exact: true })
-      const hover = options.filter({ has: page.getByRole('radio', { name: '半隐藏', exact: true }) })
-      await group.getByRole('radio', { name: '隐藏', exact: true }).press('Space')
-      await expect(group.getByRole('radio', { name: '隐藏', exact: true })).toBeChecked()
+      const hover = gallery.locator('.el-segmented__item').filter({ has: page.getByRole('radio', { name: '半隐藏', exact: true }) })
+      await gallery.getByRole('radio', { name: '隐藏', exact: true }).press('Space')
       await hover.hover()
       await expect(hover).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
       await expect(hover).toHaveCSS('border-radius', galleryStyle.selectionRadius)
-      await group.screenshot({ path: info.outputPath('scrollbar-hover.png') })
-      await target.press('Space')
-      await expect(target).toBeChecked()
+      await gallery.screenshot({ path: info.outputPath('scrollbar-hover.png') })
+      await page.goto('/archive')
+      await page.getByRole('button', { name: '更多显示设置' }).click()
+      const settings = page.locator('.archive-more-settings')
+      await expect(settings.locator('.el-segmented')).toHaveCount(1)
+      await expect(settings.getByRole('radiogroup', { name: '工作区布局' })).toBeVisible()
+      await expect(settings.getByRole('region', { name: '布局与显示', exact: true })).toBeVisible()
+      await chooseReadingSetting(page, '滚动条', '半隐藏')
       await expect(page.locator('.archive-page')).toHaveClass(/scrollbars-semi-hidden/)
-      await expect(group.getByRole('radio', { name: '隐藏', exact: true })).not.toBeChecked()
     })
   }
 }

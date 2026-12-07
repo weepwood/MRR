@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { chooseReadingSetting } from './helpers/reading-settings'
 
 test.beforeEach(async ({ page }) => { await isolateLocalVisualSettings(page) })
 
@@ -706,9 +707,7 @@ test('列表复选框可辨认且全屏工具栏键盘操作与窄屏布局独�
   await mockArchivePage(page, 3)
   await page.goto('/archive?bah=00009301')
   await page.getByRole('button', { name: '更多显示设置' }).click()
-  const listMode = page.locator('.archive-more-settings').getByRole('radio', { name: '列表', exact: true })
-  await listMode.focus()
-  await listMode.press('Space')
+  await chooseReadingSetting(page, '缩略图展示', '列表')
   await expect(page.locator('.thumb-strip')).toHaveClass(/\blist\b/)
   await page.getByRole('button', { name: '完成', exact: true }).click()
   await expect(page.locator('.archive-reading-settings-dialog')).toBeHidden()
@@ -788,9 +787,7 @@ test('大病案列表复用虚拟滚动，远距定位与勾选保持独立', as
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/archive?bah=00800999')
   await page.getByRole('button', { name: '更多显示设置' }).click()
-  const listMode = page.locator('.archive-more-settings').getByRole('radio', { name: '列表', exact: true })
-  await listMode.focus()
-  await listMode.press('Space')
+  await chooseReadingSetting(page, '缩略图展示', '列表')
   await expect(page.locator('.thumb-strip')).toHaveClass(/\blist\b/)
   await page.getByRole('button', { name: '完成', exact: true }).click()
   await expect(page.locator('.archive-reading-settings-dialog')).toBeHidden()
@@ -1014,9 +1011,7 @@ test('缩略图预览与键盘焦点使用同一描边，连续切换后无残�
 test('列表内可见影像切换不触发额外滚动', async ({ page }) => {
   await page.goto('/archive?bah=00800999')
   await page.getByRole('button', { name: '更多显示设置' }).click()
-  const listMode = page.locator('.archive-more-settings').getByRole('radio', { name: '列表', exact: true })
-  await listMode.focus()
-  await listMode.press('Space')
+  await chooseReadingSetting(page, '缩略图展示', '列表')
   await page.getByRole('button', { name: '完成', exact: true }).click()
   await expect(page.locator('.archive-reading-settings-dialog')).toBeHidden()
   const list = page.locator('.thumb-strip')

@@ -233,9 +233,8 @@ const mouseGestures: { keys: string[], label: string }[] = [
                 <template v-if="props.layoutMode === 'standard'">
                   <div class="settings-row">
                     <span>缩略图展示</span>
-                    <el-segmented
-                      :model-value="props.viewMode" aria-label="缩略图展示"
-                      size="small"
+                    <el-select
+                      class="mrr-single-select reader-settings-select" size="small" popper-class="reader-settings-select-popper" :model-value="props.viewMode" aria-label="缩略图展示"
                       :options="[
                         { label: '缩略图', value: 'thumb' },
                         { label: '列表', value: 'list' },
@@ -262,10 +261,10 @@ const mouseGestures: { keys: string[], label: string }[] = [
                 </template>
 
                 <template v-else>
-                  <div class="settings-row settings-row--stacked">
+                  <div class="settings-row">
                     <span>排列方式</span>
-                    <el-segmented
-                      :model-value="props.wallArrangement" aria-label="排列方式"
+                    <el-select
+                      class="mrr-single-select reader-settings-select" size="small" popper-class="reader-settings-select-popper" :model-value="props.wallArrangement" aria-label="排列方式"
                       :options="[
                         { label: '整齐排列', value: 'uniform' },
                         { label: '自适应排列', value: 'adaptive' },
@@ -273,10 +272,10 @@ const mouseGestures: { keys: string[], label: string }[] = [
                       @update:model-value="emit('update:wallArrangement', $event as ArchiveWallArrangement)"
                     />
                   </div>
-                  <div class="settings-row settings-row--stacked">
+                  <div class="settings-row">
                     <span>平铺密度</span>
-                    <el-segmented
-                      :model-value="props.wallDensity" aria-label="平铺密度"
+                    <el-select
+                      class="mrr-single-select reader-settings-select" size="small" popper-class="reader-settings-select-popper" :model-value="props.wallDensity" aria-label="平铺密度"
                       :options="[
                         { label: '紧凑', value: 'compact' },
                         { label: '舒适', value: 'comfortable' },
@@ -314,9 +313,8 @@ const mouseGestures: { keys: string[], label: string }[] = [
 
                 <div class="settings-row">
                   <span>分类展示</span>
-                  <el-segmented
-                    :model-value="props.typeDisplayMode" aria-label="分类展示"
-                    size="small"
+                  <el-select
+                    class="mrr-single-select reader-settings-select" size="small" popper-class="reader-settings-select-popper" :model-value="props.typeDisplayMode" aria-label="分类展示"
                     :options="[
                       { label: '双栏', value: 'double-column' },
                       { label: '单栏', value: 'single-column' },
@@ -343,10 +341,10 @@ const mouseGestures: { keys: string[], label: string }[] = [
                   />
                 </div>
 
-                <div class="settings-row settings-row--stacked">
+                <div class="settings-row">
                   <span>阅读区滚动条</span>
-                  <el-segmented
-                    :model-value="props.scrollbarMode" aria-label="滚动条"
+                  <el-select
+                    class="mrr-single-select reader-settings-select" size="small" popper-class="reader-settings-select-popper" :model-value="props.scrollbarMode" aria-label="滚动条"
                     :options="[
                       { label: '隐藏', value: 'hidden' },
                       { label: '半隐藏', value: 'semi-hidden' },
@@ -354,10 +352,10 @@ const mouseGestures: { keys: string[], label: string }[] = [
                     ]"
                     @update:model-value="emit('update:scrollbarMode', $event as ArchiveScrollbarMode)"
                   />
-                  <p class="settings-note">
-                    半隐藏：悬停或键盘聚焦时显示。三种模式均可滚动，布局尺寸不变。
-                  </p>
                 </div>
+                <p class="settings-note">
+                  半隐藏：悬停或键盘聚焦时显示。三种模式均可滚动，布局尺寸不变。
+                </p>
               </div>
             </section>
             <section class="settings-category" aria-label="影像阅读">
@@ -372,9 +370,8 @@ const mouseGestures: { keys: string[], label: string }[] = [
                 <template v-if="props.layoutMode === 'standard'">
                   <div class="settings-row">
                     <span>预览方式</span>
-                    <el-segmented
-                      :model-value="props.previewMode" aria-label="预览方式"
-                      size="small"
+                    <el-select
+                      class="mrr-single-select reader-settings-select" size="small" popper-class="reader-settings-select-popper" :model-value="props.previewMode" aria-label="预览方式"
                       :options="[
                         { label: '单页', value: 'single' },
                         { label: '滚动', value: 'scroll' },
@@ -386,9 +383,8 @@ const mouseGestures: { keys: string[], label: string }[] = [
                   <!-- 适应方向只作用于单页预览；滚动模式按容器最大宽度等比显示，没有方向可调 -->
                   <div v-if="props.previewMode === 'single'" class="settings-row">
                     <span>适应方向</span>
-                    <el-segmented
-                      :model-value="props.fitMode" aria-label="适应方向"
-                      size="small"
+                    <el-select
+                      class="mrr-single-select reader-settings-select" size="small" popper-class="reader-settings-select-popper" :model-value="props.fitMode" aria-label="适应方向"
                       :options="[
                         { label: '高度', value: 'height' },
                         { label: '宽度', value: 'width' },
@@ -416,9 +412,9 @@ const mouseGestures: { keys: string[], label: string }[] = [
                 <p v-else class="settings-note">
                   单页及连续滚动设置适用于标准浏览布局。
                 </p>
-                <div class="settings-row settings-row--stacked">
+                <div class="settings-row">
                   <span>默认全屏阅读方式</span>
-                  <el-segmented :model-value="readerPrefs.autoLong ? 'long' : 'whole'" aria-label="默认全屏阅读方式" :options="[{ label: '整图预览', value: 'whole' }, { label: '自动长图阅读', value: 'long' }]" @update:model-value="updateAutoLong" />
+                  <el-select class="mrr-single-select reader-settings-select" size="small" popper-class="reader-settings-select-popper" :model-value="readerPrefs.autoLong ? 'long' : 'whole'" aria-label="默认全屏阅读方式" :options="[{ label: '整图预览', value: 'whole' }, { label: '自动长图阅读', value: 'long' }]" @update:model-value="updateAutoLong" />
                 </div>
                 <p class="settings-note">
                   整图预览优先显示完整影像，自动长图阅读按特殊比例启用滚动阅读。
@@ -436,7 +432,7 @@ const mouseGestures: { keys: string[], label: string }[] = [
               <div class="settings-group">
                 <div class="settings-row">
                   <span>排列方向</span>
-                  <el-segmented :model-value="readerPrefs.toolbar.direction" aria-label="工具栏排列方向" :options="[{ label: '横向', value: 'horizontal' }, { label: '纵向', value: 'vertical' }]" @update:model-value="updateDirection" />
+                  <el-select class="mrr-single-select reader-settings-select" size="small" popper-class="reader-settings-select-popper" :model-value="readerPrefs.toolbar.direction" aria-label="工具栏排列方向" :options="[{ label: '横向', value: 'horizontal' }, { label: '纵向', value: 'vertical' }]" @update:model-value="updateDirection" />
                 </div>
                 <div class="settings-row">
                   <span>工具栏位置</span>
@@ -728,6 +724,16 @@ const mouseGestures: { keys: string[], label: string }[] = [
   gap: var(--mrr-space-3);
   align-items: center;
   justify-content: space-between;
+}
+
+.reader-settings-select {
+  flex: 0 1 156px;
+  width: 156px;
+  min-width: 112px;
+}
+
+:global(.reader-settings-select-popper.el-popper) {
+  z-index: calc(var(--mrr-z-action-dialog) + 1) !important;
 }
 
 .settings-row--stacked {

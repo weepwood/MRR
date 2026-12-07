@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { chooseReadingSetting } from './helpers/reading-settings'
 
 test.beforeEach(async ({ page }, info) => {
   if (info.title.startsWith('默认全屏整图预览')) { return }
@@ -149,7 +150,7 @@ test('平铺排列方式可切换与持久化，超宽影像无额外左右留�
   await cards.nth(1).scrollIntoViewIfNeeded()
   await page.screenshot({ path: info.outputPath('adaptive-wall.png') })
   await page.getByRole('button', { name: '更多显示设置' }).click()
-  await page.getByRole('radiogroup', { name: '排列方式' }).getByText('整齐排列', { exact: true }).click()
+  await chooseReadingSetting(page, '排列方式', '整齐排列')
   await expect(page.locator('.archive-wall-card.shape-normal')).toHaveCount(8)
   const geometry = await stages.evaluateAll(nodes => nodes.map((node) => {
     const r = node.getBoundingClientRect()

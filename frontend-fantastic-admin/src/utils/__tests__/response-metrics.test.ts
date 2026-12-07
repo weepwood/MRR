@@ -74,7 +74,7 @@ describe('response metrics', () => {
     const queue = createResponseMetricQueue(sender, { installUnloadHandlers: false })
     const metric = createResponseMetric(baseInput) as FrontendResponseMetric
 
-    for (let index = 0; index < 20; index += 1) queue.enqueue(metric)
+    for (let index = 0; index < 20; index += 1) { queue.enqueue(metric) }
 
     await vi.waitFor(() => expect(sender).toHaveBeenCalledOnce())
     expect(sender).toHaveBeenCalledWith(Array.from({ length: 20 }).fill(metric))
@@ -123,13 +123,61 @@ describe('response metrics', () => {
     queue.enqueue(metric)
     await vi.waitFor(() => expect(sender).toHaveBeenCalledOnce())
 
-    for (let index = 0; index < 5; index += 1) queue.enqueue(metric)
+    for (let index = 0; index < 5; index += 1) { queue.enqueue(metric) }
     expect(queue.getStats()).toMatchObject({ queued: 3, dropped: 2 })
 
     resolveFirstSend?.()
     await vi.waitFor(() => expect(sender).toHaveBeenCalledTimes(3))
     expect(sender.mock.calls.every(([batch]) => batch.length <= 2)).toBe(true)
     queue.dispose()
+  })
+
+  it('schedules a new timed flush after a timer fires during an in-flight send', async () => {
+    vi.useFakeTimers()
+    let release!: () => void
+    const sender = vi.fn().mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve })).mockResolvedValue(undefined)
+    const queue = createResponseMetricQueue(sender, { batchSize: 2, flushIntervalMs: 50, installUnloadHandlers: false })
+    const metric = createResponseMetric(baseInput)!
+    try {
+      queue.enqueue(metric)
+      queue.enqueue(metric)
+      queue.enqueue(metric)
+      await vi.advanceTimersByTimeAsync(50)
+      release()
+      await queue.flush()
+      expect(sender).toHaveBeenCalledTimes(2)
+      queue.enqueue(metric)
+      await vi.advanceTimersByTimeAsync(50)
+      expect(sender).toHaveBeenCalledTimes(3)
+      expect(queue.getStats()).toEqual({ queued: 0, sent: 4, dropped: 0, failedAttempts: 0 })
+    }
+    finally {
+      queue.dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not retry a failed in-flight batch after disposal during backoff', async () => {
+    vi.useFakeTimers()
+    const sender = vi.fn().mockRejectedValue(new Error('offline'))
+    const onDrop = vi.fn()
+    const queue = createResponseMetricQueue(sender, { batchSize: 1, maxSendRetries: 2, retryDelayMs: 500, onDrop, installUnloadHandlers: false })
+    try {
+      queue.enqueue(createResponseMetric(baseInput)!)
+      const pending = queue.flush()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(sender).toHaveBeenCalledOnce()
+      queue.dispose()
+      await vi.advanceTimersByTimeAsync(1500)
+      await pending
+      expect(sender).toHaveBeenCalledOnce()
+      expect(queue.getStats()).toEqual({ queued: 0, sent: 0, dropped: 1, failedAttempts: 1 })
+      expect(onDrop).toHaveBeenCalledExactlyOnceWith({ count: 1, totalDropped: 1, reason: 'disposed' })
+    }
+    finally {
+      queue.dispose()
+      vi.useRealTimers()
+    }
   })
 
   it('uses the unload sender when the page closes', () => {

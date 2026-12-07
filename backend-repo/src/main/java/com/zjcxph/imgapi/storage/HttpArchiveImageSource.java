@@ -2,6 +2,7 @@ package com.zjcxph.imgapi.storage;
 
 import com.zjcxph.imgapi.config.ArchiveImageSourceProperties;
 import com.zjcxph.imgapi.entity.PathDO;
+import jakarta.annotation.PreDestroy;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
@@ -27,6 +28,7 @@ public class HttpArchiveImageSource implements ArchiveImageSource {
     private final SourcePermitGuard permitGuard;
     private final java.util.concurrent.ConcurrentHashMap<String, NetworkSourceCircuit> circuits = new java.util.concurrent.ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, HttpClient> clients = new ConcurrentHashMap<>();
+    private volatile boolean closed;
 
     public HttpArchiveImageSource(ArchiveImageSourceProperties properties) {
         this.properties = properties;
@@ -102,6 +104,7 @@ public class HttpArchiveImageSource implements ArchiveImageSource {
     }
 
     private ArchiveImageSourceProperties.HttpNode requireNode(PathDO image) throws IOException {
+        ensureOpen();
         ArchiveImageSourceProperties.HttpNode node = properties.getHttpNodes().get(image.getSourceNode());
         if (node == null || node.getBaseUrl() == null || node.getBaseUrl().isBlank()) {
             throw new IOException("HTTP 图片节点未配置: " + image.getSourceNode());
@@ -128,13 +131,27 @@ public class HttpArchiveImageSource implements ArchiveImageSource {
         return baseUri.resolve(safePath);
     }
 
-    private HttpClient client(String sourceNode, ArchiveImageSourceProperties.HttpNode node) {
+    private synchronized HttpClient client(String sourceNode, ArchiveImageSourceProperties.HttpNode node) throws IOException {
+        ensureOpen();
         Duration connectTimeout = orDefault(node.getConnectTimeout(), Duration.ofSeconds(5));
         String key = sourceNode + "|" + node.getBaseUrl().trim() + "|" + connectTimeout.toMillis();
         return clients.computeIfAbsent(key, ignored -> HttpClient.newBuilder()
                 .connectTimeout(connectTimeout)
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build());
+    }
+
+    private void ensureOpen() throws IOException {
+        if (closed) throw new IOException("HTTP 图片来源已关闭");
+    }
+
+    @PreDestroy
+    public synchronized void close() {
+        if (closed) return;
+        closed = true;
+        // Do not wait indefinitely for a consumer holding an open response body.
+        clients.values().forEach(HttpClient::shutdownNow);
+        clients.clear();
     }
 
     private void applyAuth(ArchiveImageSourceProperties.HttpNode node, HttpRequest.Builder request) {

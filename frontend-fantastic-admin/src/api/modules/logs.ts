@@ -68,9 +68,30 @@ export function getLogById(id: string | number, signal?: AbortSignal, authSessio
   return getRequest<LogRecord>(`/api/v1/logs/${id}`, { signal, authSessionToken, retry: false, skipGlobalError: true })
 }
 
-/** POST /api/v1/logs/retention/cleanup — 运行日志清理 */
-export function runLogRetentionCleanup(params?: Record<string, any>) {
-  return postRequest<void>('/api/v1/logs/retention/cleanup', null, { params })
+export interface LogRetentionCleanupResult {
+  enabled: boolean
+  skipped: boolean
+  /** Execution outcome, distinct from the outer API response code. */
+  success: boolean
+  message: string | null
+  retentionDays: number
+  batchSize: number
+  maxBatchesPerRun: number
+  executedAt: string | null
+  cutoff: string | null
+  /** Confirmed deletions only; not necessarily the total affected rows. */
+  deleted: number
+  /** Absent on older servers. Only explicit false establishes a known deletion outcome. */
+  deletionOutcomeUncertain?: boolean
+  remainingOlderThanCutoff: number
+  /** Only explicit true makes remainingOlderThanCutoff an observed count. */
+  remainingCountKnown?: boolean
+  batches: number
+}
+
+/** POST /api/v1/logs/retention/cleanup — 运行日志清理；不得自动重放不确定的写操作。 */
+export function runLogRetentionCleanup(params?: { cutoff?: string }) {
+  return postRequest<LogRetentionCleanupResult>('/api/v1/logs/retention/cleanup', null, { params, retry: false })
 }
 
 /** GET /api/v1/logs/retention/export — 导出待清理日志（blob 下载，不走 Result 包装） */

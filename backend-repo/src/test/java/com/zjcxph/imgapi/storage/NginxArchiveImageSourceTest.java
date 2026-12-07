@@ -39,6 +39,22 @@ class NginxArchiveImageSourceTest {
     private HttpClient client;
 
     @Test
+    void springDestructionShutsDownOwnedClientAndRejectsNewNetworkReads() throws Exception {
+        try (var context = new org.springframework.context.annotation.AnnotationConfigApplicationContext()) {
+            var source = new NginxArchiveImageSource(imageUrlService, imageProperties(),
+                    new ArchiveImageSourceProperties(), client);
+            context.registerBean(NginxArchiveImageSource.class, () -> source);
+            context.refresh();
+            context.close();
+            verify(client).shutdownNow();
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> source.open(image())).isInstanceOf(java.io.IOException.class);
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> source.size(image())).isInstanceOf(java.io.IOException.class);
+            source.close();
+            org.mockito.Mockito.verifyNoMoreInteractions(client);
+        }
+    }
+
+    @Test
     @SuppressWarnings({"unchecked", "rawtypes"})
     void readsLegacyImageFromConfiguredNginxServerWithBasicAuth() throws Exception {
         ImageProperties imageProperties = imageProperties();

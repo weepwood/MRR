@@ -35,6 +35,10 @@ class OcrShutdownProcessTest {
             context.getBean(OcrScheduler.class).dispatch();
             long next=Long.parseLong(engine.recognize("test",root.resolve("page.ocr"),5,4096,()->false).text());
             assertThat(next).isNotEqualTo(first);
+            var replacement=ProcessHandle.of(next).orElseThrow();
+            context.close();
+            replacement.onExit().get(2,TimeUnit.SECONDS);
+            assertThat(replacement.isAlive()).isFalse();
         } finally {engine.close();}
     }
     @Test void resetDoesNotWaitForCancellationLookupAndFencesLateProcessRegistration() throws Exception {
@@ -56,6 +60,61 @@ class OcrShutdownProcessTest {
                     .satisfies(failure->assertThat(((OcrFailure)failure.getCause()).code()).isEqualTo("CANCELLED"));
         } finally {resume.countDown();caller.shutdownNow();engine.close();}
     }
+    @Test void closeFencesRegistrationWaitingForCancellationLookup() throws Exception {
+        OcrEngine engine=engine("pass\n");
+        var entered=new CountDownLatch(1);
+        var resume=new CountDownLatch(1);
+        try(var caller=Executors.newSingleThreadExecutor()) {
+            var result=caller.submit(()->engine.recognize("test",root.resolve("page.ocr"),5,4096,()->{
+                entered.countDown();
+                try {if(!resume.await(5,TimeUnit.SECONDS)) throw new IllegalStateException("synthetic lookup timeout");}
+                catch(InterruptedException interrupted){Thread.currentThread().interrupt();return true;}
+                return false;
+            }));
+            try {
+                assertThat(entered.await(2,TimeUnit.SECONDS)).isTrue();
+                assertTimeoutClose(engine);
+            } finally {resume.countDown();}
+            assertThatThrownBy(()->result.get(2,TimeUnit.SECONDS))
+                    .isInstanceOf(ExecutionException.class).hasCauseInstanceOf(OcrFailure.class)
+                    .satisfies(failure->assertThat(((OcrFailure)failure.getCause()).code()).isEqualTo("ENGINE_EXIT"));
+            assertThat((java.util.Map<?,?>)org.springframework.test.util.ReflectionTestUtils.getField(engine,"workers")).isEmpty();
+        } finally {engine.close();}
+    }
+
+    private static void assertTimeoutClose(OcrEngine engine) {
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(Duration.ofSeconds(1),engine::close);
+    }
+
+    @Test void closedEngineNeverConstructsAnotherProcess() throws Exception {
+        OcrEngine engine=engine("pass\n");
+        engine.close();
+        engine.reset();
+        try (var builders=mockConstruction(ProcessBuilder.class)) {
+            assertThatThrownBy(()->engine.recognize("test",root.resolve("page.ocr"),5,4096,()->false))
+                    .isInstanceOfSatisfying(OcrFailure.class,e->assertThat(e.code()).isEqualTo("ENGINE_EXIT"));
+            assertThat(builders.constructed()).isEmpty();
+        } finally {engine.close();}
+    }
+
+    @Test void rejectedProtocolReaderReapsNewlyStartedProcess() throws Exception {
+        OcrEngine engine=engine("pass\n");
+        var readers=(ExecutorService)org.springframework.test.util.ReflectionTestUtils.getField(engine,"readers");
+        readers.shutdownNow();
+        Process process=mock(Process.class);
+        when(process.descendants()).thenAnswer(invocation->java.util.stream.Stream.empty());
+        try (var builders=mockConstruction(ProcessBuilder.class,(builder,context)->{
+            when(builder.environment()).thenReturn(new java.util.HashMap<>());
+            when(builder.start()).thenReturn(process);
+        })) {
+            assertThatThrownBy(()->engine.recognize("test",root.resolve("page.ocr"),5,4096,()->false))
+                    .isInstanceOfSatisfying(OcrFailure.class,e->assertThat(e.code()).isEqualTo("ENGINE_EXIT"));
+            assertThat(builders.constructed()).hasSize(1);
+            verify(process).destroyForcibly();
+            assertThat((java.util.Map<?,?>)org.springframework.test.util.ReflectionTestUtils.getField(engine,"workers")).isEmpty();
+        } finally {engine.close();}
+    }
+
     private OcrEngine engine(String script) throws Exception {
         Path executable=null;String configured=System.getenv("MRR_TEST_PYTHON");
         if(configured!=null) executable=Path.of(configured);

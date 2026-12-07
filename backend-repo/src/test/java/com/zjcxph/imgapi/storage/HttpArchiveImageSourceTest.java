@@ -15,6 +15,51 @@ import static org.assertj.core.api.Assertions.assertThat;
 class HttpArchiveImageSourceTest {
 
     @Test
+    void springDestructionTerminatesOwnedClientsAndRejectsFurtherReads() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        server.createContext("/", exchange -> {
+            requests.incrementAndGet();
+            try (exchange) {
+                exchange.sendResponseHeaders(200, 1);
+                exchange.getResponseBody().write(7);
+            }
+        });
+        server.start();
+        var context = new org.springframework.context.annotation.AnnotationConfigApplicationContext();
+        java.net.http.HttpClient owned = null;
+        try {
+            var properties = new ArchiveImageSourceProperties();
+            var node = new ArchiveImageSourceProperties.HttpNode();
+            node.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+            properties.setHttpNodes(Map.of("node", node));
+            context.registerBean(HttpArchiveImageSource.class, () -> new HttpArchiveImageSource(properties));
+            context.refresh();
+            var source = context.getBean(HttpArchiveImageSource.class);
+            var image = new PathDO();
+            image.setSourceType("HTTP"); image.setSourceNode("node"); image.setSourceRef("synthetic.png");
+            try (var input = source.open(image)) { assertThat(input.readAllBytes()).containsExactly((byte)7); }
+            var clients = (Map<?, ?>) org.springframework.test.util.ReflectionTestUtils.getField(source, "clients");
+            assertThat(clients).hasSize(1);
+            owned = (java.net.http.HttpClient) clients.values().iterator().next();
+            try (var input = source.open(image)) { assertThat(input.readAllBytes()).containsExactly((byte)7); }
+            assertThat(clients.values().iterator().next()).isSameAs(owned);
+            context.close();
+            assertThat(owned.awaitTermination(java.time.Duration.ofSeconds(2))).isTrue();
+            assertThat(clients).isEmpty();
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> source.open(image)).isInstanceOf(java.io.IOException.class);
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> source.size(image)).isInstanceOf(java.io.IOException.class);
+            source.close();
+            assertThat(requests.get()).isEqualTo(2);
+            assertThat(clients).isEmpty();
+        } finally {
+            context.close();
+            if (owned != null) owned.shutdownNow();
+            server.stop(0);
+        }
+    }
+
+    @Test
     void stalledBodyTimesOutAndNextRequestCanUseReleasedPermit() throws Exception {
         var release = new java.util.concurrent.CountDownLatch(1);
         var headerSent = new java.util.concurrent.CountDownLatch(1);

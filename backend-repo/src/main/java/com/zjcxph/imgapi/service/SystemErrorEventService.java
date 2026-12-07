@@ -4,7 +4,6 @@ import com.zjcxph.imgapi.utils.PaginationUtils;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.IThrowableProxy;
-import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 import com.zjcxph.imgapi.dto.resp.SystemErrorOverviewDTO;
 import com.zjcxph.imgapi.entity.SystemErrorEvent;
 import com.zjcxph.imgapi.mapper.SystemErrorEventMapper;
@@ -14,13 +13,11 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.atomic.AtomicLong;
 
 @Service
 public class SystemErrorEventService {
@@ -32,8 +29,11 @@ public class SystemErrorEventService {
     private static final String SELF_LOGGER_PREFIX = SystemErrorEventService.class.getName();
 
     private final SystemErrorEventMapper mapper;
-    private final BlockingQueue<SystemErrorEvent> pending = new ArrayBlockingQueue<>(MAX_QUEUE_SIZE);
-    private final AtomicLong droppedEvents = new AtomicLong();
+    private final Object queueLock = new Object();
+    // The head stays in the queue until the database acknowledges it.
+    private final Deque<SystemErrorEvent> pending = new ArrayDeque<>();
+    private long droppedEvents;
+    private boolean flushing;
     private final ThreadLocal<Boolean> persistenceInProgress = new ThreadLocal<>();
     private volatile boolean accepting = true;
 
@@ -92,40 +92,56 @@ public class SystemErrorEventService {
         event.setFingerprint(RuntimeErrorSanitizer.fingerprint(
                 event.getLevel(), event.getLoggerName(), event.getExceptionType(), event.getMessageSummary()
         ));
-        if (!pending.offer(event)) {
-            droppedEvents.incrementAndGet();
+        synchronized (queueLock) {
+            if (!accepting) return;
+            if (pending.size() >= MAX_QUEUE_SIZE) {
+                droppedEvents++;
+            } else {
+                pending.addLast(event);
+            }
         }
     }
 
     @Scheduled(fixedDelayString = "${app.runtime-errors.flush-interval-ms:2000}")
     public void flushPending() {
-        if (Boolean.TRUE.equals(persistenceInProgress.get())) {
-            return;
+        final int budget;
+        final long dropped;
+        synchronized (queueLock) {
+            if (!accepting || flushing) return;
+            flushing = true;
+            budget = Math.min(pending.size(), MAX_FLUSH_SIZE);
+            dropped = droppedEvents;
+            droppedEvents = 0;
         }
         persistenceInProgress.set(true);
         try {
-            long dropped = droppedEvents.getAndSet(0);
             if (dropped > 0) {
                 System.err.println("运行错误事件队列已满，丢弃事件数量: " + dropped);
             }
-
-            List<SystemErrorEvent> batch = new ArrayList<>(MAX_FLUSH_SIZE);
-            pending.drainTo(batch, MAX_FLUSH_SIZE);
-            for (int index = 0; index < batch.size(); index++) {
+            for (int index = 0; index < budget; index++) {
+                final SystemErrorEvent event;
+                synchronized (queueLock) {
+                    if (!accepting || pending.isEmpty()) break;
+                    event = pending.getFirst();
+                }
                 try {
-                    mapper.upsert(batch.get(index));
+                    // Never hold the queue lock during database I/O.
+                    mapper.upsert(event);
                 } catch (RuntimeException exception) {
-                    // 失败重试共享收据；数据库故障不应静默消耗内存队列。
-                    for (int remaining = index; remaining < batch.size(); remaining++) {
-                        if (!pending.offer(batch.get(remaining))) droppedEvents.incrementAndGet();
-                    }
-                    // 不输出异常消息，避免数据库连接串或配置细节进入控制台。
+                    // Preserve the original head and receipt for the next flush.
                     System.err.println("运行错误事件持久化失败: " + exception.getClass().getSimpleName());
-                    break; // 本轮停止，避免数据库中断时逐条等待连接超时。
+                    break;
+                }
+                synchronized (queueLock) {
+                    if (!accepting) break;
+                    pending.removeFirst();
                 }
             }
         } finally {
             persistenceInProgress.remove();
+            synchronized (queueLock) {
+                flushing = false;
+            }
         }
     }
 
@@ -190,9 +206,20 @@ public class SystemErrorEventService {
 
     @PreDestroy
     public void destroy() {
-        accepting = false;
-        // 内存队列不做持久化；进程关闭时未确认事件丢失，可人工查看脱敏日志文件 img-api.log 核对。
-        if (!pending.isEmpty()) System.err.println("运行错误事件未确认数量: " + pending.size() + "；可人工查看脱敏日志文件核对");
+        final int unconfirmed;
+        final long dropped;
+        synchronized (queueLock) {
+            if (!accepting) return;
+            accepting = false;
+            // Includes the in-flight head, whose database outcome may still be unknown.
+            unconfirmed = pending.size();
+            dropped = droppedEvents;
+            pending.clear();
+            droppedEvents = 0;
+        }
+        // Do not access the database or wait for the in-flight write during destruction.
+        if (unconfirmed > 0) System.err.println("运行错误事件关闭时未确认数量: " + unconfirmed + "；可人工查看脱敏日志文件核对");
+        if (dropped > 0) System.err.println("运行错误事件队列已满，丢弃事件数量: " + dropped);
     }
 
     private String resolveModule(String loggerName) {

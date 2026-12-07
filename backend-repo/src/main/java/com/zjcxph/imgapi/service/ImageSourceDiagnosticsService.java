@@ -5,6 +5,7 @@ import com.zjcxph.imgapi.entity.PathDO;
 import com.zjcxph.imgapi.mapper.ImageContentMapper;
 import com.zjcxph.imgapi.storage.ResolvedImageStorage;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
+import jakarta.annotation.PreDestroy;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -54,6 +55,11 @@ public class ImageSourceDiagnosticsService {
                 .connectTimeout(Duration.ofSeconds(3))
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        httpClient.shutdownNow();
     }
 
     /** Explicit single-image verification, not an archive-level integrity result. */

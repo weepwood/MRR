@@ -51,11 +51,39 @@ class ArchiveSearchHistoryServiceTest {
         assertEquals(request.getSearchedAt(), result.getSearchedAt());
     }
 
+    @Test void storesOnlyFixedFailureStatusRegardlessOfClientText() {
+        var request = new ArchiveSearchHistoryRequest();
+        request.setBah("SYNTHETIC-ONLY");
+        request.setFailureReason("SYNTHETIC INTERNAL DETAIL");
+        var failed = service.create(7L, request);
+        assertEquals("查询失败", failed.getFailureReason());
+        request.setSuccess(true);
+        var successful = service.create(7L, request);
+        assertEquals("", successful.getFailureReason());
+        var captured = ArgumentCaptor.forClass(ArchiveSearchHistory.class);
+        verify(mapper, times(2)).insert(captured.capture());
+        assertEquals(List.of("查询失败", ""), captured.getAllValues().stream()
+                .map(ArchiveSearchHistory::getFailureReason).toList());
+    }
+
     @Test void favoritesAndListingAreScopedToAuthenticatedOwner() {
         when(mapper.findByUserId(7L)).thenReturn(List.of());
         assertTrue(service.list(7L).isEmpty());
         assertFalse(service.updateFavorite(7L, 9L, true));
         verify(mapper).updateFavorite(9L, 7L, true);
+    }
+
+    @Test void pagedListingRejectsInvalidLimitsAndCursorBeforeReading() {
+        var at = LocalDateTime.of(2026, 1, 1, 0, 0);
+        assertThrows(IllegalArgumentException.class, () -> service.listPage(7L, 0, null, null));
+        assertThrows(IllegalArgumentException.class, () -> service.listPage(7L, 101, null, null));
+        assertThrows(IllegalArgumentException.class, () -> service.listPage(7L, null, at, 1L));
+        assertThrows(IllegalArgumentException.class, () -> service.listPage(7L, 100, null, 1L));
+        assertThrows(IllegalArgumentException.class, () -> service.listPage(7L, 100, at, 0L));
+        assertThrows(IllegalStateException.class, () -> service.listPage(null, 100, null, null));
+        verifyNoInteractions(mapper);
+        service.listPage(7L, 100, null, null);
+        verify(mapper).findPageByUserId(7L, 100, null, null);
     }
 
     @Test void missingIdentityNeverReachesMapper() {

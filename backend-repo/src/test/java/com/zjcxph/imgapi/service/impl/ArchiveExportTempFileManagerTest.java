@@ -120,6 +120,99 @@ class ArchiveExportTempFileManagerTest {
         }
     }
 
+    @Test
+    void duplicateJobCannotOverwriteAnActiveReservation() throws Exception {
+        var manager = new ArchiveExportTempFileManager(properties(20, 10));
+        manager.initialize();
+        try (var first = manager.reserve("job-0001", 1, "zip")) {
+            assertThatThrownBy(() -> {
+                try (var duplicate = manager.reserve("job-0001", 1, "pdf")) { }
+            }).isInstanceOf(BusinessException.class);
+            try (var second = manager.reserve("job-0002", 1, "pdf")) {
+                assertThatThrownBy(() -> manager.reserve("job-0003", 1, "zip"))
+                        .isInstanceOf(BusinessException.class);
+            }
+        }
+    }
+
+    @Test
+    void closedOrForeignReservationCannotOpenOutput() throws Exception {
+        var manager = new ArchiveExportTempFileManager(properties(30, 10));
+        var other = new ArchiveExportTempFileManager(properties(30, 10));
+        manager.initialize();
+        other.initialize();
+        var closed = manager.reserve("job-0001", 1, "zip");
+        closed.close();
+        try (var fresh = manager.reserve("job-0001", 1, "zip");
+             var foreign = other.reserve("job-0002", 1, "zip")) {
+            assertThatThrownBy(() -> {
+                try (var output = manager.openOutput(closed)) { }
+            }).isInstanceOf(IOException.class);
+            assertThatThrownBy(() -> {
+                try (var output = manager.openOutput(foreign)) { }
+            }).isInstanceOf(IOException.class);
+            assertThat(Files.exists(fresh.path())).isFalse();
+            assertThat(Files.exists(foreign.path())).isFalse();
+        }
+    }
+
+    @Test
+    void quotaExcludesOnlyTheExactReservedOutputNotOtherFilesWithTheSamePrefix() throws Exception {
+        var manager = new ArchiveExportTempFileManager(properties(20, 10));
+        manager.initialize();
+        Files.write(tempDir.resolve("job-0001.pdf"), new byte[5]);
+        try (var first = manager.reserve("job-0001", 1, "zip")) {
+            try (var output = manager.openOutput(first)) { output.write(new byte[2]); }
+            assertThatThrownBy(() -> manager.reserve("job-0002", 1, "zip"))
+                    .isInstanceOf(BusinessException.class).hasMessageContaining("临时文件配额不足");
+        }
+    }
+
+    @Test
+    void outputCannotBeReopenedAndTruncatedWithinOneReservation() throws Exception {
+        var manager = new ArchiveExportTempFileManager(properties(20, 10));
+        manager.initialize();
+        try (var reservation = manager.reserve("job-0001", 1, "zip")) {
+            try (var output = manager.openOutput(reservation)) { output.write(new byte[]{1, 2, 3}); }
+            assertThatThrownBy(() -> {
+                try (var output = manager.openOutput(reservation)) { }
+            }).isInstanceOf(IOException.class);
+            assertThat(Files.readAllBytes(reservation.path())).containsExactly(1, 2, 3);
+        }
+    }
+
+    @Test
+    void staleCloseCannotReleaseTheNextReservationForTheSameJob() throws Exception {
+        var manager = new ArchiveExportTempFileManager(properties(10, 10));
+        manager.initialize();
+        var first = manager.reserve("job-0001", 1, "zip");
+        first.close();
+        try (var next = manager.reserve("job-0001", 1, "zip")) {
+            first.close();
+            assertThatThrownBy(() -> manager.reserve("job-0002", 1, "zip"))
+                    .isInstanceOf(BusinessException.class);
+            try (var output = manager.openOutput(next)) { output.write(1); }
+            assertThat(Files.size(next.path())).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void activeDownloadPreventsTruncationOfItsFile() throws Exception {
+        var manager = new ArchiveExportTempFileManager(properties(20, 10));
+        manager.initialize();
+        Path path = Files.write(tempDir.resolve("job-0001.zip"), new byte[]{1, 2, 3}).toRealPath();
+        try (var lease = manager.openDownload(path.toString(), 1L);
+             var reservation = manager.reserve("job-0001", 1, "zip")) {
+            assertThatThrownBy(() -> {
+                try (var output = manager.openOutput(reservation)) { }
+            }).isInstanceOf(IOException.class);
+            assertThat(Files.readAllBytes(path)).containsExactly(1, 2, 3);
+            lease.close();
+            try (var output = manager.openOutput(reservation)) { output.write(4); }
+            assertThat(Files.readAllBytes(path)).containsExactly(4);
+        }
+    }
+
     private ArchiveExportProperties properties(long maxTotalBytes, long maxFileBytes) {
         ArchiveExportProperties properties = new ArchiveExportProperties();
         properties.setTempDirectory(tempDir.toString());

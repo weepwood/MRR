@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue'
 
 const props = defineProps<{ src: string, alt: string, fullscreenButton?: boolean, canPrevious?: boolean, canNext?: boolean }>()
 const emit = defineEmits<{ fullscreen: [], navigate: [delta: number] }>()
+const readerRoot = ref<HTMLElement | null>(null)
 const viewport = ref<HTMLElement | null>(null)
 const image = ref<HTMLImageElement | null>(null)
 const dimensions = ref({ width: 0, height: 0 })
@@ -13,6 +14,7 @@ const position = ref(0)
 const visibleFraction = ref(1)
 const failed = ref(false)
 let observer: ResizeObserver | undefined
+let fullscreenHost: Element | null = null
 let gesture: { x: number, y: number, start: number, limit: number, pointerId?: number } | undefined
 let edgeLockUntil = 0
 
@@ -219,6 +221,10 @@ watch(() => props.src, () => {
   reset()
 })
 onMounted(() => {
+  // Element Plus renders its canvas independently of the default slot.
+  // Scope the exclusive display mode to this viewer, including teleported hosts.
+  fullscreenHost = readerRoot.value?.closest('.el-image-viewer__wrapper') ?? null
+  fullscreenHost?.classList.add('mrr-viewer--long-reading')
   measure()
   if (typeof ResizeObserver !== 'undefined' && viewport.value) {
     observer = new ResizeObserver(measure)
@@ -226,11 +232,15 @@ onMounted(() => {
   }
   if (image.value?.complete) { onLoad() }
 })
+onBeforeUnmount(() => {
+  fullscreenHost?.classList.remove('mrr-viewer--long-reading')
+  fullscreenHost = null
+})
 onUnmounted(() => observer?.disconnect())
 </script>
 
 <template>
-  <section class="long-image-reader" aria-label="长图阅读" @wheel.stop @touchstart.stop @touchend.stop>
+  <section ref="readerRoot" class="long-image-reader" aria-label="长图阅读" @wheel.stop @touchstart.stop @touchend.stop>
     <div class="long-image-controls">
       <span class="long-image-mode">{{ horizontal ? '横向长图' : '纵向长图' }}</span>
       <el-button size="small" :disabled="!dimensions.width" @click="reset()">

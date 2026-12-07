@@ -532,6 +532,13 @@ body .el-form.mrr-edit-form--bounded .el-input-number {
   overflow-wrap: anywhere;
 }
 
+/* The default canvas remains mounted for Element Plus navigation/loading,
+ * but must not paint or intercept input while the long reader is active.
+ * Explicit host state avoids :has(), which Chrome 86 does not support. */
+body .el-image-viewer__wrapper.mrr-viewer--long-reading .el-image-viewer__canvas {
+  display: none;
+}
+
 /* The shared long reader occupies the canvas without covering viewer actions. */
 body .el-image-viewer__wrapper .fullscreen-long-reader {
   position: absolute;

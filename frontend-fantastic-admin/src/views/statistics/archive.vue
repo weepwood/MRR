@@ -55,6 +55,8 @@ import { createPrintLayoutPdf, supportsDirectPdf } from './archive/utils/print-o
 
 defineOptions({ name: 'StatisticsArchivePage' })
 
+const recentLookupLimit = 10
+
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
@@ -1298,7 +1300,7 @@ onUnmounted(() => {
               v-if="showSelectionStatus"
               class="archive-empty-recent"
               heading-tag="h3"
-              :limit="5"
+              :limit="recentLookupLimit"
               @select="selectRecentLookup"
             >
               <template #actions>
@@ -1312,7 +1314,7 @@ onUnmounted(() => {
                   <FaIcon name="i-lucide:history" class="archive-history-empty__icon" aria-hidden="true" />
                   <span class="archive-history-empty__copy">
                     <strong>暂无查询记录</strong>
-                    <span>最近 5 次成功查询会显示在这里</span>
+                    <span>最近 {{ recentLookupLimit }} 次成功查询会显示在这里</span>
                   </span>
                 </span>
               </template>
@@ -1688,9 +1690,11 @@ onUnmounted(() => {
 }
 
 .archive-workspace.is-empty {
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
   padding: 24px;
+  overflow-y: auto;
 }
 
 .is-empty .archive-sidebar {
@@ -1698,6 +1702,7 @@ onUnmounted(() => {
   gap: var(--mrr-space-5);
   width: min(100%, 560px);
   padding: var(--mrr-space-6);
+  margin-block: auto;
   background: var(--surface);
   border: 1px solid var(--divider);
   border-radius: var(--mrr-radius-2xl);
@@ -1763,6 +1768,11 @@ onUnmounted(() => {
 
 .archive-empty-recent :deep(.recent-lookups__head) {
   align-items: center;
+}
+
+.archive-empty-recent :deep(.recent-lookups__list) {
+  max-height: 320px;
+  overflow-y: auto;
 }
 
 .archive-history-link {

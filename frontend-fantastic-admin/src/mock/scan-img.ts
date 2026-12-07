@@ -1,6 +1,7 @@
 import { defineFakeRoute } from 'vite-plugin-fake-server/client'
 import { MEDICAL_RECORD_TYPES } from '@/constants/medical-record-types'
 import { requiresSjhForBah, toMedicalRecordCodeSearchTerm } from '@/utils/medical-record-code'
+import { createMockArchiveHistory } from '../mock-support/archive-history'
 import { ARCHIVE_BAH, archiveImages, findSyntheticArchiveImage, LARGE_ARCHIVE_BAH, lookupMockArchiveImages, materializeArchiveImage, syntheticArchiveImages, syntheticArchivePatients } from '../mock-support/archive-images'
 import { pageSvg } from '../mock-support/image'
 import { demoRecords } from '../mock-support/records'
@@ -37,18 +38,8 @@ const BROKEN_IMAGE_URL = 'data:image/png;base64,broken'
 
 // ==================== 影像档案袋 ====================
 
-let archiveHistoryId = 1
-const archiveHistory: Array<{
-  id: number
-  bah?: string
-  sjh?: string
-  success: boolean
-  imageCount: number
-  queryCount: number
-  failureReason?: string
-  favorite: boolean
-  searchedAt: string
-}> = []
+const archiveHistory = createMockArchiveHistory(demoRecords.scans)
+let archiveHistoryId = archiveHistory.length + 1
 
 function svgMarkup(bah: string, page: number, typeLabel: string) {
   return decodeURIComponent(pageSvg(bah, page, typeLabel).replace('data:image/svg+xml;charset=utf-8,', ''))
@@ -156,7 +147,8 @@ export default defineFakeRoute([
     response: ({ body }) => {
       const existing = archiveHistory.find(item => item.bah === body?.bah && item.sjh === body?.sjh && item.success === body?.success)
       if (existing) {
-        existing.queryCount += 1
+        existing.queryCount = existing.success ? existing.queryCount + 1 : 0
+        existing.imageCount = Number(body?.imageCount ?? existing.imageCount)
         existing.searchedAt = new Date().toISOString()
         return ok(existing)
       }

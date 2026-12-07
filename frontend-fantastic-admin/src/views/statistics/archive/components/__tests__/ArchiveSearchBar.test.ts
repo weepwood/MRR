@@ -23,7 +23,7 @@ describe('archive search bar', () => {
     expect(wrapper.get('input[name="archive-bah"]').attributes('aria-describedby')).toBeUndefined()
   })
 
-  it('shows visible labels and the lookup rules before the first search', () => {
+  it('shows visible labels and keeps lookup rules available to assistive technology', () => {
     const wrapper = mount(ArchiveSearchBar, { props: { labelled: true }, global: { stubs } })
 
     expect(wrapper.find('.search-card').classes()).toContain('is-labelled')
@@ -31,6 +31,7 @@ describe('archive search bar', () => {
       .toEqual(['病案号', '上架号', '身份证号'])
     const hint = wrapper.get('.search-hint')
     expect(hint.text()).toContain('10000000')
+    expect(hint.classes()).toContain('sr-only')
     for (const name of ['archive-bah', 'archive-sjh', 'archive-id-card']) {
       expect(wrapper.get(`input[name="${name}"]`).attributes('aria-describedby')).toBe(hint.attributes('id'))
     }

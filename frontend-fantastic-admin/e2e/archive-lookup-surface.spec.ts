@@ -12,9 +12,10 @@ test('居中检索入口层级清晰，空历史与窄屏布局不影响查询',
   const history = card.locator('.archive-history-empty')
   const idCard = card.locator('input[name="archive-id-card"]')
   await expect(heading).toBeVisible()
+  await expect(card.locator('.search-hint')).toHaveClass(/\bsr-only\b/)
   await expect(card.locator('.archive-title__icon')).toBeVisible()
   await expect(history).toContainText('暂无查询记录')
-  await expect(history).toContainText('最近 5 次成功查询')
+  await expect(history).toContainText('最近 10 次成功查询')
   await expect(card.getByRole('button', { name: '全部记录', exact: true })).toBeVisible()
   for (const width of [1440, 1100, 760, 390]) {
     await page.setViewportSize({ width, height: 900 })
@@ -35,4 +36,20 @@ test('居中检索入口层级清晰，空历史与窄屏布局不影响查询',
   }
   await card.getByRole('button', { name: '全部记录', exact: true }).click()
   await expect(page.getByRole('dialog', { name: '查询记录' })).toBeVisible()
+})
+
+test('默认 Mock 最近查询展示十条可打开的记录，剩余历史可在全部记录查看', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.goto('/archive')
+  const recent = page.locator('.archive-empty-recent')
+  const rows = recent.locator('.recent-lookups__item')
+  await expect(rows).toHaveCount(10)
+  await expect(recent.locator('.archive-history-empty')).toHaveCount(0)
+  await recent.getByRole('button', { name: '全部记录', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '查询记录' })
+  await expect(dialog.getByRole('button', { name: /成功查询/ })).toContainText('12')
+  await expect(dialog.getByRole('button', { name: /失败查询/ })).toContainText('2')
+  await dialog.locator('.el-dialog__headerbtn').click()
+  await rows.last().click()
+  await expect(page.locator('.preview-stage img.preview-image')).toBeVisible()
 })

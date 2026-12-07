@@ -161,7 +161,11 @@ public class DeploymentReadinessService {
 
     @PreDestroy
     public void shutdown() {
-        ossHealthExecutor.shutdownNow();
+        try {
+            ossHealthExecutor.shutdownNow();
+        } finally {
+            httpClient.shutdownNow();
+        }
     }
 
     private Map<String, Object> buildSnapshot() {

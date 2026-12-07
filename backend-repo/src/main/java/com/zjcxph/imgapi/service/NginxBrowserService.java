@@ -7,6 +7,7 @@ import com.zjcxph.imgapi.config.ImageProperties;
 import com.zjcxph.imgapi.dto.resp.NginxBrowserPageDTO;
 import com.zjcxph.imgapi.storage.TimedHttpBody;
 import org.springframework.beans.factory.annotation.Autowired;
+import jakarta.annotation.PreDestroy;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
@@ -75,6 +76,11 @@ public class NginxBrowserService {
         this.sourceProperties = sourceProperties;
         this.objectMapper = objectMapper;
         this.httpClient = httpClient;
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        httpClient.shutdownNow();
     }
 
     public List<NginxBrowserPageDTO.Server> listServers() {

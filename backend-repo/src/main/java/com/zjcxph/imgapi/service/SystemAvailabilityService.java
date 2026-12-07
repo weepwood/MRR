@@ -12,6 +12,7 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
+import jakarta.annotation.PreDestroy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -91,6 +92,11 @@ public class SystemAvailabilityService {
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(this.requestTimeout)
                 .build();
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        httpClient.shutdownNow();
     }
 
     @EventListener(ApplicationReadyEvent.class)

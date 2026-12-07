@@ -41,6 +41,32 @@ class ArchiveSearchHistoryControllerTest {
         assertEquals("SYNTHETIC-ONLY", result.getData().bah());
     }
 
+    @Test void historicalRawFailureDetailsAreNotReturnedOrMutated() {
+        var session = new AuthSession();
+        session.setId(7L);
+        AuthContext.setCurrentUser(session);
+        var failed = new ArchiveSearchHistory();
+        failed.setId(1L);
+        failed.setUserId(7L);
+        failed.setFailureReason("SYNTHETIC LEGACY DETAIL");
+        failed.setFavorite(true);
+        var successful = new ArchiveSearchHistory();
+        successful.setId(2L);
+        successful.setUserId(7L);
+        successful.setSuccess(true);
+        successful.setFailureReason("SYNTHETIC STALE DETAIL");
+        when(mapper.findByUserId(7L)).thenReturn(java.util.List.of(failed, successful));
+        var result = controller.list().getData();
+        assertEquals("查询失败", result.get(0).failureReason());
+        assertEquals("", result.get(1).failureReason());
+        assertEquals(1L, result.get(0).id());
+        assertTrue(result.get(0).favorite());
+        assertEquals("SYNTHETIC LEGACY DETAIL", failed.getFailureReason());
+        assertEquals("SYNTHETIC STALE DETAIL", successful.getFailureReason());
+        verify(mapper).findByUserId(7L);
+        verifyNoMoreInteractions(mapper);
+    }
+
     @Test void unauthenticatedAccessNeverReachesMapper() {
         assertThrows(IllegalStateException.class, controller::list);
         verifyNoInteractions(mapper);

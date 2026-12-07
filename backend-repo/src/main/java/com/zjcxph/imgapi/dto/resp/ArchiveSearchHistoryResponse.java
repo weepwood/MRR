@@ -10,7 +10,7 @@ public record ArchiveSearchHistoryResponse(
     public static ArchiveSearchHistoryResponse from(ArchiveSearchHistory history) {
         return new ArchiveSearchHistoryResponse(history.getId(), history.getUserId(), history.getBah(),
                 history.getSjh(), history.isSuccess(), history.getImageCount(), history.getQueryCount(),
-                history.getFailureReason(), history.isFavorite(), history.getSearchedAt(),
+                ArchiveSearchHistory.safeFailureReason(history.isSuccess()), history.isFavorite(), history.getSearchedAt(),
                 history.getCreatedAt(), history.getUpdatedAt());
     }
 }

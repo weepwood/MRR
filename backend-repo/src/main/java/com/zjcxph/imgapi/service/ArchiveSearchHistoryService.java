@@ -31,7 +31,7 @@ public class ArchiveSearchHistoryService {
         history.setSuccess(request.isSuccess());
         history.setImageCount(Math.max(0, request.getImageCount() == null ? 0 : request.getImageCount()));
         history.setQueryCount(request.isSuccess() ? Math.max(1, request.getQueryCount() == null ? 1 : request.getQueryCount()) : 0);
-        history.setFailureReason(request.getFailureReason());
+        history.setFailureReason(ArchiveSearchHistory.safeFailureReason(request.isSuccess()));
         history.setFavorite(request.isFavorite());
         history.setSearchedAt(request.getSearchedAt() == null ? LocalDateTime.now() : request.getSearchedAt());
         mapper.insert(history);

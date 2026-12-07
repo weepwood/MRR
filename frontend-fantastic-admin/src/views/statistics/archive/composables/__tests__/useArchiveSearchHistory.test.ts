@@ -95,6 +95,30 @@ describe('archive local search history', () => {
     expect(history.at(-1)?.bah).toBe('10000005')
   })
 
+  it('deduplicates before the display limit: a raw server row limit would starve other recent lookups', async () => {
+    const now = Date.now()
+    const repeated = Array.from({ length: 150 }, (_, index) => ({
+      id: 1000 - index,
+      bah: 'SYNTHETIC-REPEATED',
+      success: true,
+      searchedAt: new Date(now - (index + 1) * 1000).toISOString(),
+    }))
+    const distinct = Array.from({ length: 99 }, (_, index) => ({
+      id: 500 - index,
+      bah: `SYNTHETIC-DISTINCT-${index}`,
+      success: true,
+      searchedAt: new Date(now - (151 + index) * 1000).toISOString(),
+    }))
+    const rows = [...repeated, ...distinct]
+    api.getArchiveSearchHistory.mockResolvedValueOnce({ data: rows })
+    const complete = await loadArchiveSearchHistory()
+    expect(complete).toHaveLength(100)
+    expect(complete[0]?.id).toBe(1000)
+    expect(complete.at(-1)?.bah).toBe('SYNTHETIC-DISTINCT-98')
+    api.getArchiveSearchHistory.mockResolvedValueOnce({ data: rows.slice(0, 100) })
+    expect(await loadArchiveSearchHistory()).toHaveLength(1)
+  })
+
   it('removes one record or clears all records', () => {
     addArchiveSearchHistory({ bah: '12345678', sjh: '00000088', imageCount: 12 })
     addArchiveSearchHistory({ bah: '87654321', sjh: '00000099', imageCount: 8 })

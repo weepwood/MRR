@@ -879,3 +879,69 @@ test('全屏工具栏靠近边缘和中心释放时不自动吸附', async ({ pa
   await expect.poll(async () => (await bar.boundingBox())!.x).toBeCloseTo(saved.x, 0)
   await expect.poll(async () => (await bar.boundingBox())!.y).toBeCloseTo(saved.y, 0)
 })
+
+test('全屏工具栏快速拖放、释放事件补偿及捕获丢失后保留位置', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/archive?bah=00800003')
+  await page.locator('.single-stage .fit-image').click()
+  const bar = page.locator('.mrr-floating-viewer-toolbar')
+  const handle = page.getByRole('button', { name: '移动全屏工具栏' })
+  await expect(bar).toBeVisible()
+  await expect.poll(async () => (await bar.boundingBox())!.y).toBeCloseTo(16, 0)
+  const position = async () => (await bar.boundingBox())!
+  async function begin() {
+    const grip = (await handle.boundingBox())!
+    const x = grip.x + grip.width / 2
+    const y = grip.y + grip.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    return { x, y }
+  }
+  // A real one-step movement followed immediately by release.
+  for (const [dx, dy] of [[-180, 220], [240, 120], [-130, -100]]) {
+    const start = await position()
+    const point = await begin()
+    await page.mouse.move(point.x + dx, point.y + dy, { steps: 1 })
+    await page.mouse.up()
+    await expect.poll(async () => (await position()).x).toBeCloseTo(start.x + dx, 0)
+    await expect.poll(async () => (await position()).y).toBeCloseTo(start.y + dy, 0)
+  }
+  // Model coalescing: no intermediate pointermove reaches the toolbar.
+  // Only the terminal event carries the new pointer coordinates.
+  await handle.evaluate((el) => {
+    el.addEventListener('pointerdown', (event) => {
+      el.dataset.testPointer = String(event.pointerId)
+    }, { once: true })
+  })
+  const start = await position()
+  const point = await begin()
+  const pointerId = Number(await handle.getAttribute('data-test-pointer'))
+  await page.evaluate(({ pointerId, point }) => {
+    window.dispatchEvent(new PointerEvent('pointerup', {
+      pointerId,
+      pointerType: 'mouse',
+      clientX: point.x + 95,
+      clientY: point.y + 70,
+      button: 0,
+      buttons: 0,
+    }))
+  }, { pointerId, point })
+  await page.mouse.up()
+  await expect.poll(async () => (await position()).x).toBeCloseTo(start.x + 95, 0)
+  await expect.poll(async () => (await position()).y).toBeCloseTo(start.y + 70, 0)
+  // Unexpected capture loss must not roll back the drag.
+  const beforeLoss = await position()
+  const lossPoint = await begin()
+  await page.mouse.move(lossPoint.x - 30, lossPoint.y + 40)
+  await handle.evaluate((el, id) => { if (el.hasPointerCapture(id)) { el.releasePointerCapture(id) } }, pointerId)
+  await page.mouse.move(lossPoint.x - 90, lossPoint.y + 85)
+  await page.mouse.up()
+  await expect.poll(async () => (await position()).x).toBeCloseTo(beforeLoss.x - 90, 0)
+  await expect.poll(async () => (await position()).y).toBeCloseTo(beforeLoss.y + 85, 0)
+  const committed = await position()
+  await page.keyboard.press('Escape')
+  await page.locator('.single-stage .fit-image').click()
+  await expect.poll(async () => (await position()).x).toBeCloseTo(committed.x, 0)
+  await expect.poll(async () => (await position()).y).toBeCloseTo(committed.y, 0)
+})

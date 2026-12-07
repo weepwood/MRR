@@ -18,7 +18,7 @@ let host: HTMLElement | null = null
 let bar: HTMLElement | null = null
 let observer: ResizeObserver | undefined
 let saved: ToolbarPosition | null = null
-let drag: { id: number, x: number, y: number, left: number, top: number, prior: ToolbarPosition | null } | null = null
+let drag: { id: number, x: number, y: number, left: number, top: number } | null = null
 
 function bounds() {
   return toolbarBounds(host?.clientWidth ?? 0, host?.clientHeight ?? 0, bar?.offsetWidth ?? 0, bar?.offsetHeight ?? 0)
@@ -130,28 +130,56 @@ function start(event: PointerEvent) {
   if (!bar || !grip.value || event.button !== 0 || drag) { return }
   cancelMorph()
   event.preventDefault()
-  grip.value.focus({ preventScroll: true })
-  grip.value.setPointerCapture(event.pointerId)
-  drag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: bar.offsetLeft, top: bar.offsetTop, prior: saved }
+  const point = toolbarPoint(saved ?? defaultPosition(), bounds())
+  drag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: point.x, top: point.y }
   dragging.value = true
+  grip.value.focus({ preventScroll: true })
+  // Window capture listeners remain authoritative even if pointer capture is
+  // unavailable or lost while crossing another element.
+  try { grip.value.setPointerCapture(event.pointerId) }
+  catch { /* pointer may no longer be active */ }
 }
-function move(event: PointerEvent) {
+function updateDrag(event: PointerEvent) {
   if (!drag || drag.id !== event.pointerId) { return }
   saved = toolbarPosition(drag.left + event.clientX - drag.x, drag.top + event.clientY - drag.y, bounds())
   layout()
 }
-function end(event: PointerEvent, cancel = false) {
-  if (!drag || event.pointerId !== drag.id) { return }
-  if (cancel) { saved = drag.prior }
-  else if (bar) {
-    // Retain the exact drag position rather than quantizing rounded offsets
-    // or snapping to nearby anchors on release.
-    saved ??= toolbarPosition(bar.offsetLeft, bar.offsetTop, bounds())
-  }
+function finishDrag() {
+  if (!drag) { return }
+  const id = drag.id
+  // Clear the session first: releasing capture can synchronously notify
+  // other listeners. A late event must not undo the committed position.
   drag = null
   dragging.value = false
-  if (!cancel) { persist() }
+  persist()
   layout()
+  try {
+    if (grip.value?.hasPointerCapture(id)) { grip.value.releasePointerCapture(id) }
+  }
+  catch { /* capture already released */ }
+}
+function move(event: PointerEvent) {
+  if (!drag || drag.id !== event.pointerId) { return }
+  if (event.pointerType === 'mouse' && event.buttons === 0) {
+    // Release outside the browser may not deliver pointerup. Preserve the
+    // last observed drag point, not a subsequent hover position.
+    finishDrag()
+    return
+  }
+  updateDrag(event)
+}
+function end(event: PointerEvent) {
+  if (!drag || drag.id !== event.pointerId) { return }
+  // A fast move and release may be coalesced into a single final event.
+  // Commit its coordinates even when no pointermove reached the handle.
+  updateDrag(event)
+  finishDrag()
+}
+function cancel(event: PointerEvent) {
+  if (drag?.id === event.pointerId) { finishDrag() }
+}
+function visibilityChanged() {
+  if (document.hidden) { finishDrag() }
 }
 function keyboard(event: KeyboardEvent) {
   if (event.key === 'Home') { event.preventDefault(); event.stopPropagation(); reset(); return }
@@ -182,6 +210,11 @@ onMounted(() => {
   bar.classList.toggle('is-toolbar-collapsed', collapsed.value)
   void nextTick(layout)
   window.addEventListener('resize', onResize)
+  window.addEventListener('pointermove', move, true)
+  window.addEventListener('pointerup', end, true)
+  window.addEventListener('pointercancel', cancel, true)
+  window.addEventListener('blur', finishDrag)
+  document.addEventListener('visibilitychange', visibilityChanged)
   if (typeof ResizeObserver !== 'undefined') {
     observer = new ResizeObserver(layout)
     observer.observe(bar)
@@ -189,9 +222,15 @@ onMounted(() => {
   }
 })
 onBeforeUnmount(() => {
+  finishDrag()
   cancelMorph()
   observer?.disconnect()
   window.removeEventListener('resize', onResize)
+  window.removeEventListener('pointermove', move, true)
+  window.removeEventListener('pointerup', end, true)
+  window.removeEventListener('pointercancel', cancel, true)
+  window.removeEventListener('blur', finishDrag)
+  document.removeEventListener('visibilitychange', visibilityChanged)
   host?.classList.remove('mrr-unified-viewer')
   bar?.classList.remove('mrr-floating-viewer-toolbar', 'is-toolbar-vertical', 'is-toolbar-collapsed')
   host?.dispatchEvent(new Event('mrr-toolbar-position', { bubbles: true }))
@@ -201,7 +240,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <button ref="grip" type="button" class="viewer-toolbar-grip" :class="{ 'is-dragging': dragging }" title="拖动工具栏；方向键移动，Home 或双击复位" aria-label="移动全屏工具栏" @pointerdown.stop="start" @pointermove.stop="move" @pointerup.stop="end($event)" @pointercancel.stop="end($event, true)" @lostpointercapture="end($event, true)" @dblclick.stop.prevent="reset" @keydown="keyboard" @keydown.space.stop @keydown.enter.stop>
+  <button ref="grip" type="button" class="viewer-toolbar-grip" :class="{ 'is-dragging': dragging }" title="拖动工具栏；方向键移动，Home 复位" aria-label="移动全屏工具栏" @pointerdown.stop="start" @keydown="keyboard" @keydown.space.stop @keydown.enter.stop>
     <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
       <circle v-for="i in 6" :key="i" :cx="(i % 2) * 6 + 5" :cy="Math.floor((i - 1) / 2) * 5 + 3" r="1.4" />
     </svg>

@@ -9,14 +9,17 @@ import com.zjcxph.imgapi.service.ArchiveSearchHistoryService;
 import com.zjcxph.imgapi.utils.AuthContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @RestController
@@ -33,8 +36,18 @@ public class ArchiveSearchHistoryController {
 
     @Operation(summary = "获取当前用户的病案搜索记录")
     @GetMapping
-    public Result<List<ArchiveSearchHistoryResponse>> list() {
-        return Result.success(service.list(currentUserId()).stream().map(ArchiveSearchHistoryResponse::from).toList());
+    public Result<List<ArchiveSearchHistoryResponse>> list(
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime beforeSearchedAt,
+            @RequestParam(required = false) Long beforeId) {
+        Long owner = currentUserId();
+        try {
+            var rows = limit == null && beforeSearchedAt == null && beforeId == null
+                    ? service.list(owner) : service.listPage(owner, limit, beforeSearchedAt, beforeId);
+            return Result.success(rows.stream().map(ArchiveSearchHistoryResponse::from).toList());
+        } catch (IllegalArgumentException exception) {
+            return Result.fail(exception.getMessage());
+        }
     }
 
     @Operation(summary = "保存病案搜索记录")

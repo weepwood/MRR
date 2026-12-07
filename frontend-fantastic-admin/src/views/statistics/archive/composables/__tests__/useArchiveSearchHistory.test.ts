@@ -5,6 +5,7 @@ import {
   addArchiveSearchHistory,
   ARCHIVE_SEARCH_HISTORY_STORAGE_KEY,
   clearArchiveSearchHistory,
+  isArchiveSearchHistoryIncomplete,
   loadArchiveSearchHistory,
   readArchiveSearchHistory,
   removeArchiveSearchHistory,
@@ -95,28 +96,87 @@ describe('archive local search history', () => {
     expect(history.at(-1)?.bah).toBe('10000005')
   })
 
-  it('deduplicates before the display limit: a raw server row limit would starve other recent lookups', async () => {
+  function pageRows(length: number, offset = 0, repeated = true) {
     const now = Date.now()
-    const repeated = Array.from({ length: 150 }, (_, index) => ({
-      id: 1000 - index,
-      bah: 'SYNTHETIC-REPEATED',
+    return Array.from({ length }, (_, index) => ({
+      id: 10000 - offset - index,
+      bah: repeated ? 'SYNTHETIC-REPEATED' : `SYNTHETIC-${offset + index}`,
       success: true,
-      searchedAt: new Date(now - (index + 1) * 1000).toISOString(),
+      searchedAt: new Date(now - (offset + index + 1) * 1000).toISOString(),
     }))
-    const distinct = Array.from({ length: 99 }, (_, index) => ({
-      id: 500 - index,
-      bah: `SYNTHETIC-DISTINCT-${index}`,
-      success: true,
-      searchedAt: new Date(now - (151 + index) * 1000).toISOString(),
-    }))
-    const rows = [...repeated, ...distinct]
-    api.getArchiveSearchHistory.mockResolvedValueOnce({ data: rows })
+  }
+
+  it('deduplicates across bounded pages without starving distinct recent lookups', async () => {
+    const rows = [...pageRows(150), ...pageRows(99, 150, false)]
+    api.getArchiveSearchHistory.mockResolvedValueOnce({ data: rows.slice(0, 100) })
+      .mockResolvedValueOnce({ data: rows.slice(100, 200) })
+      .mockResolvedValueOnce({ data: rows.slice(200) })
     const complete = await loadArchiveSearchHistory()
     expect(complete).toHaveLength(100)
-    expect(complete[0]?.id).toBe(1000)
-    expect(complete.at(-1)?.bah).toBe('SYNTHETIC-DISTINCT-98')
-    api.getArchiveSearchHistory.mockResolvedValueOnce({ data: rows.slice(0, 100) })
+    expect(complete[0]?.id).toBe(10000)
+    expect(complete.at(-1)?.bah).toBe('SYNTHETIC-248')
+    expect(api.getArchiveSearchHistory).toHaveBeenCalledTimes(3)
+    expect(api.getArchiveSearchHistory).toHaveBeenNthCalledWith(1, user.token, { limit: 100 })
+    expect(api.getArchiveSearchHistory).toHaveBeenNthCalledWith(2, user.token, {
+      limit: 100,
+      beforeId: rows[99].id,
+      beforeSearchedAt: rows[99].searchedAt,
+    })
+    expect(isArchiveSearchHistoryIncomplete()).toBe(false)
+  })
+
+  it('stops at 100 unique items without fetching more rows', async () => {
+    api.getArchiveSearchHistory.mockResolvedValueOnce({ data: pageRows(100, 0, false) })
+    expect(await loadArchiveSearchHistory()).toHaveLength(100)
+    expect(api.getArchiveSearchHistory).toHaveBeenCalledTimes(1)
+    expect(isArchiveSearchHistoryIncomplete()).toBe(false)
+  })
+
+  it('marks a duplicate-dense 1000-row budget as incomplete and clears that state on fresh load', async () => {
+    for (let i = 0; i < 10; i++) {
+      api.getArchiveSearchHistory.mockResolvedValueOnce({ data: pageRows(100, i * 100) })
+    }
     expect(await loadArchiveSearchHistory()).toHaveLength(1)
+    expect(api.getArchiveSearchHistory).toHaveBeenCalledTimes(10)
+    expect(isArchiveSearchHistoryIncomplete()).toBe(true)
+    expect(await loadArchiveSearchHistory()).toEqual([])
+    expect(isArchiveSearchHistoryIncomplete()).toBe(false)
+  })
+
+  it('stops a legacy oversized response or repeated cursor and reports partial history', async () => {
+    api.getArchiveSearchHistory.mockResolvedValueOnce({ data: pageRows(101) })
+    expect(await loadArchiveSearchHistory()).toHaveLength(1)
+    expect(api.getArchiveSearchHistory).toHaveBeenCalledTimes(1)
+    expect(isArchiveSearchHistoryIncomplete()).toBe(true)
+    const rows = pageRows(100)
+    api.getArchiveSearchHistory.mockResolvedValueOnce({ data: rows }).mockResolvedValueOnce({ data: rows })
+    expect(await loadArchiveSearchHistory()).toHaveLength(1)
+    expect(api.getArchiveSearchHistory).toHaveBeenCalledTimes(3)
+    expect(isArchiveSearchHistoryIncomplete()).toBe(true)
+  })
+
+  it('does not publish a partial snapshot when a later page is denied', async () => {
+    api.getArchiveSearchHistory.mockResolvedValueOnce({ data: pageRows(100) })
+      .mockRejectedValueOnce({ response: { status: 403 } })
+    expect(await loadArchiveSearchHistory()).toEqual([])
+    expect(readArchiveSearchHistory()).toEqual([])
+    expect(isArchiveSearchHistoryIncomplete()).toBe(false)
+    expect(api.getArchiveSearchHistory).toHaveBeenCalledTimes(2)
+  })
+
+  it('abandons a late page after session change without publishing its rows', async () => {
+    let resolvePage: (value: unknown) => void = () => {}
+    api.getArchiveSearchHistory.mockResolvedValueOnce({ data: pageRows(100) })
+      .mockImplementationOnce(() => new Promise((resolve) => { resolvePage = resolve }))
+    const pending = loadArchiveSearchHistory()
+    await flushPromises()
+    expect(api.getArchiveSearchHistory).toHaveBeenCalledTimes(2)
+    expect(readArchiveSearchHistory()).toEqual([])
+    user.sessionEpoch++
+    resolvePage({ data: pageRows(20, 100, false) })
+    expect(await pending).toEqual([])
+    expect(readArchiveSearchHistory()).toEqual([])
+    expect(isArchiveSearchHistoryIncomplete()).toBe(false)
   })
 
   it('removes one record or clears all records', () => {

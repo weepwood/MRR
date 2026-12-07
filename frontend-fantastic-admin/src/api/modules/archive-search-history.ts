@@ -3,8 +3,14 @@ import { getRequest, postRequest, putRequest } from '../index'
 
 const BASE_URL = '/api/v1/archive-search-history'
 
-export function getArchiveSearchHistory(authSessionToken?: string) {
-  return getRequest<ArchiveSearchHistoryRecord[]>(BASE_URL, { skipGlobalError: true, authSessionToken })
+export interface ArchiveHistoryPage {
+  limit: number
+  beforeSearchedAt?: string
+  beforeId?: number
+}
+
+export function getArchiveSearchHistory(authSessionToken?: string, page?: ArchiveHistoryPage) {
+  return getRequest<ArchiveSearchHistoryRecord[]>(BASE_URL, { skipGlobalError: true, authSessionToken, params: page })
 }
 
 export function createArchiveSearchHistory(record: ArchiveSearchHistoryRecord, authSessionToken?: string) {

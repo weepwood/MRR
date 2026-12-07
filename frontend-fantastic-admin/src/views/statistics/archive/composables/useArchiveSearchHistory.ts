@@ -1,3 +1,4 @@
+import type { ArchiveHistoryPage } from '@/api/modules/archive-search-history'
 import { useUserStore } from '@/store/modules/user'
 import { ARCHIVE_SEARCH_HISTORY_STORAGE_KEY } from '@/utils/archive-local-state'
 import { AUTH_STORAGE_KEYS } from '@/utils/auth-storage'
@@ -10,6 +11,8 @@ export { ARCHIVE_SEARCH_HISTORY_STORAGE_KEY }
 export const ARCHIVE_SEARCH_HISTORY_UPDATED_EVENT = 'mrr:archive-search-history-updated'
 export const ARCHIVE_SEARCH_HISTORY_DISPLAY_LIMIT = 20
 const MEMORY_LIMIT = 100
+const HISTORY_PAGE_SIZE = 100
+const HISTORY_MAX_PAGES = 10
 const MEMORY_MAX_AGE = 30 * 24 * 60 * 60 * 1000
 export type ArchiveSearchHistoryStatus = 'success' | 'failure'
 
@@ -39,6 +42,7 @@ interface HistorySession {
   token: string
   epoch: number
   accessDenied: boolean
+  incomplete: boolean
   items: ArchiveSearchHistoryItem[]
   revision: number
   favoriteRequests: Map<string, symbol>
@@ -63,7 +67,7 @@ export function captureArchiveSearchHistorySession(): HistorySession | null {
     return null
   }
   if (activeSession?.userId !== userId || activeSession.token !== user.token || activeSession.epoch !== user.sessionEpoch) {
-    activeSession = { userId, token: user.token, epoch: user.sessionEpoch, accessDenied: false, items: [], revision: 0, favoriteRequests: new Map() }
+    activeSession = { userId, token: user.token, epoch: user.sessionEpoch, accessDenied: false, incomplete: false, items: [], revision: 0, favoriteRequests: new Map() }
   }
   return activeSession
 }
@@ -122,7 +126,7 @@ function notifyUpdated() {
 // A later authorized list response may re-enable history for this same identity.
 function denyHistoryAccess(session: HistorySession) {
   if (!isCurrent(session)) { return }
-  activeSession = { ...session, accessDenied: true, items: [], revision: 0, favoriteRequests: new Map() }
+  activeSession = { ...session, accessDenied: true, incomplete: false, items: [], revision: 0, favoriteRequests: new Map() }
   notifyUpdated()
 }
 
@@ -132,6 +136,11 @@ function writeHistory(session: HistorySession, items: ArchiveSearchHistoryItem[]
   session.revision++
   notifyUpdated()
   return session.items.map(item => ({ ...item }))
+}
+
+export function isArchiveSearchHistoryIncomplete(): boolean {
+  const session = captureArchiveSearchHistorySession()
+  return Boolean(session && !session.accessDenied && session.incomplete)
 }
 
 export function readArchiveSearchHistory(): ArchiveSearchHistoryItem[] {
@@ -173,17 +182,40 @@ export async function loadArchiveSearchHistory(): Promise<ArchiveSearchHistoryIt
   try {
     const { getArchiveSearchHistory } = await import('@/api/modules/archive-search-history')
     if (!isCurrent(session)) { return [] }
-    const { data } = await getArchiveSearchHistory(session.token)
-    if (!isCurrent(session)) { return [] }
-    // Keep newer local edits when a server snapshot began before them.
-    if (session.revision !== revision || !Array.isArray(data)) { return readArchiveSearchHistory() }
-    const serverHistory = data.map(record => normalizeHistoryItem({
-      ...record,
-      status: record.success === false ? 'failure' : 'success',
-      searchedAt: new Date(String(record.searchedAt || '')).getTime(),
-    })).filter((item): item is ArchiveSearchHistoryItem => Boolean(item))
+    let items: ArchiveSearchHistoryItem[] = []
+    let page: ArchiveHistoryPage = { limit: HISTORY_PAGE_SIZE }
+    let incomplete = false
+    const cursors = new Set<string>()
+    for (let index = 0; index < HISTORY_MAX_PAGES; index++) {
+      if (!isCurrent(session)) { return [] }
+      if (session.revision !== revision) { return readArchiveSearchHistory() }
+      const { data } = await getArchiveSearchHistory(session.token, page)
+      if (!isCurrent(session)) { return [] }
+      if (session.revision !== revision || !Array.isArray(data)) { return readArchiveSearchHistory() }
+      const rows = data.slice(0, HISTORY_PAGE_SIZE)
+      const normalized = rows.map(record => normalizeHistoryItem({
+        ...record,
+        status: record.success === false ? 'failure' : 'success',
+        searchedAt: new Date(String(record.searchedAt || '')).getTime(),
+      })).filter((item): item is ArchiveSearchHistoryItem => Boolean(item))
+      items = normalizeItems([...items, ...normalized].sort((left, right) => right.searchedAt - left.searchedAt))
+      // Older servers may ignore the opt-in limit. Never keep reading an oversized response.
+      if (data.length > HISTORY_PAGE_SIZE) { incomplete = true; break }
+      if (items.length >= MEMORY_LIMIT || rows.length < HISTORY_PAGE_SIZE) { break }
+      const last = rows.at(-1)
+      const beforeId = Number(last?.id)
+      const beforeSearchedAt = last?.searchedAt
+      if (!Number.isSafeInteger(beforeId) || beforeId <= 0 || typeof beforeSearchedAt !== 'string'
+        || !Number.isFinite(Date.parse(beforeSearchedAt))) { incomplete = true; break }
+      const key = JSON.stringify([beforeSearchedAt, beforeId])
+      if (cursors.has(key) || index === HISTORY_MAX_PAGES - 1) { incomplete = true; break }
+      cursors.add(key)
+      // Preserve the server's raw timestamp, including sub-millisecond precision.
+      page = { limit: HISTORY_PAGE_SIZE, beforeSearchedAt, beforeId }
+    }
     session.accessDenied = false
-    return writeHistory(session, serverHistory.sort((left, right) => right.searchedAt - left.searchedAt))
+    session.incomplete = incomplete
+    return writeHistory(session, items)
   }
   catch (error: unknown) {
     if (isSessionAccessDenied(error)) {

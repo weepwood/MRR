@@ -15,6 +15,7 @@ import {
   ARCHIVE_SEARCH_HISTORY_DISPLAY_LIMIT,
   ARCHIVE_SEARCH_HISTORY_STORAGE_KEY,
   ARCHIVE_SEARCH_HISTORY_UPDATED_EVENT,
+  isArchiveSearchHistoryIncomplete,
   loadArchiveSearchHistory,
   readArchiveSearchHistory,
   toggleArchiveSearchHistoryFavorite,
@@ -97,6 +98,7 @@ const accessModeLabel = computed(() => {
   return archiveAccessMode.value === 'archive-legacy' ? '开发者模式' : ''
 })
 const searchHistory = ref<ArchiveSearchHistoryItem[]>([])
+const historyIncomplete = ref(false)
 const historyVisible = ref(false)
 const allHistoryVisible = ref(false)
 const historyStatus = ref<'success' | 'failure' | 'favorite'>('success')
@@ -131,6 +133,7 @@ function formatHistoryTime(timestamp: number): string {
 function handleHistoryUpdated() {
   historyRevision++
   searchHistory.value = externalAccess.value ? [] : readArchiveSearchHistory()
+  historyIncomplete.value = !externalAccess.value && isArchiveSearchHistoryIncomplete()
 }
 
 function handleStorage(event: StorageEvent) {
@@ -231,6 +234,7 @@ function detachHistoryListeners() {
 
 async function syncHistoryAccess() {
   const generation = ++historyGeneration
+  historyIncomplete.value = false
   searchHistory.value = []
   historyVisible.value = false
   allHistoryVisible.value = false
@@ -248,10 +252,12 @@ async function syncHistoryAccess() {
   await nextTick()
   if (generation !== historyGeneration || externalAccess.value) { return }
   searchHistory.value = readArchiveSearchHistory()
+  historyIncomplete.value = isArchiveSearchHistoryIncomplete()
   const revision = historyRevision
   const history = await loadArchiveSearchHistory()
   if (generation === historyGeneration && revision === historyRevision && !externalAccess.value) {
     searchHistory.value = history
+    historyIncomplete.value = isArchiveSearchHistoryIncomplete()
   }
 }
 
@@ -304,6 +310,9 @@ defineExpose({ openAllHistory })
                 </div>
               </div>
 
+              <p v-if="historyIncomplete" role="status" class="history-read-notice">
+                读取范围受限，仅显示部分近期记录。
+              </p>
               <div v-if="displayedSuccessfulHistory.length" class="history-groups">
                 <section class="history-group">
                   <div class="history-group-heading">
@@ -339,7 +348,7 @@ defineExpose({ openAllHistory })
                   </div>
                 </section>
               </div>
-              <AppEmpty v-else size="compact" icon="i-lucide:history" description="暂无成功查询记录" />
+              <AppEmpty v-else size="compact" icon="i-lucide:history" :description="historyIncomplete ? '当前读取范围内无成功查询记录' : '暂无成功查询记录'" />
             </div>
           </el-popover>
 
@@ -378,6 +387,9 @@ defineExpose({ openAllHistory })
                   </button>
                 </div>
               </div>
+              <p v-if="historyIncomplete" role="status" class="history-read-notice">
+                读取范围受限，仅显示部分近期记录。
+              </p>
               <div class="history-dialog-results">
                 <div v-if="activeHistory.length" :key="historyStatus" class="history-list history-dialog-list">
                   <div v-for="item in activeHistory" :key="item.key" class="history-item">
@@ -413,7 +425,7 @@ defineExpose({ openAllHistory })
                   :key="historyStatus"
                   size="compact"
                   :icon="historyStatus === 'favorite' ? 'i-lucide:bookmark' : 'i-lucide:history'"
-                  :description="historyStatus === 'success' ? '暂无成功查询记录' : historyStatus === 'failure' ? '暂无失败查询记录' : '暂无收藏病案'"
+                  :description="historyIncomplete ? '当前读取范围内无对应记录' : historyStatus === 'success' ? '暂无成功查询记录' : historyStatus === 'failure' ? '暂无失败查询记录' : '暂无收藏病案'"
                 />
               </div>
             </div>
@@ -536,6 +548,12 @@ defineExpose({ openAllHistory })
   color: var(--el-color-primary);
   background: var(--el-color-primary-light-9);
   border-radius: var(--mrr-radius-pill);
+}
+
+.history-read-notice {
+  margin: 0;
+  font-size: var(--mrr-font-size-xs);
+  color: var(--mrr-muted-foreground);
 }
 
 .history-panel {

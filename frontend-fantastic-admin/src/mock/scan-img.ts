@@ -136,7 +136,19 @@ export default defineFakeRoute([
   },
   {
     url: '/api/v1/archive-search-history',
-    response: () => ok([...archiveHistory].sort((a, b) => b.searchedAt.localeCompare(a.searchedAt))),
+    response: ({ query }) => {
+      const sorted = [...archiveHistory].sort((a, b) => b.searchedAt.localeCompare(a.searchedAt) || b.id - a.id)
+      if (query?.limit === undefined) { return ok(sorted) }
+      const limit = Number(query.limit)
+      const before = query.beforeSearchedAt === undefined ? undefined : String(query.beforeSearchedAt)
+      const beforeId = query.beforeId === undefined ? undefined : Number(query.beforeId)
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100 || (before === undefined) !== (beforeId === undefined)
+        || (beforeId !== undefined && (!Number.isSafeInteger(beforeId) || beforeId <= 0))) {
+        return { code: 400, message: '查询历史分页参数无效', data: null }
+      }
+      return ok(sorted.filter(row => before === undefined || row.searchedAt < before
+        || (row.searchedAt === before && row.id < beforeId!)).slice(0, limit))
+    },
   },
   {
     url: '/api/v1/archive-search-history',

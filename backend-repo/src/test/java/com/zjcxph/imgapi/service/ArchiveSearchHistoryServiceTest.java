@@ -73,6 +73,19 @@ class ArchiveSearchHistoryServiceTest {
         verify(mapper).updateFavorite(9L, 7L, true);
     }
 
+    @Test void pagedListingRejectsInvalidLimitsAndCursorBeforeReading() {
+        var at = LocalDateTime.of(2026, 1, 1, 0, 0);
+        assertThrows(IllegalArgumentException.class, () -> service.listPage(7L, 0, null, null));
+        assertThrows(IllegalArgumentException.class, () -> service.listPage(7L, 101, null, null));
+        assertThrows(IllegalArgumentException.class, () -> service.listPage(7L, null, at, 1L));
+        assertThrows(IllegalArgumentException.class, () -> service.listPage(7L, 100, null, 1L));
+        assertThrows(IllegalArgumentException.class, () -> service.listPage(7L, 100, at, 0L));
+        assertThrows(IllegalStateException.class, () -> service.listPage(null, 100, null, null));
+        verifyNoInteractions(mapper);
+        service.listPage(7L, 100, null, null);
+        verify(mapper).findPageByUserId(7L, 100, null, null);
+    }
+
     @Test void missingIdentityNeverReachesMapper() {
         assertThrows(IllegalStateException.class, () -> service.list(null));
         assertThrows(IllegalStateException.class, () -> service.updateFavorite(null, 9L, true));

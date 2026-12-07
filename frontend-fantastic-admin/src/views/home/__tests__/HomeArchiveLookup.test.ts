@@ -25,6 +25,7 @@ vi.mock('@/utils/session', () => ({ hasPermission: () => session.permitted }))
 const history = vi.hoisted(() => ({
   ARCHIVE_SEARCH_HISTORY_STORAGE_KEY: 'test-history',
   ARCHIVE_SEARCH_HISTORY_UPDATED_EVENT: 'mrr:archive-search-history-updated',
+  isArchiveSearchHistoryIncomplete: vi.fn(() => false),
   loadArchiveSearchHistory: vi.fn(),
   readArchiveSearchHistory: vi.fn(),
 }))

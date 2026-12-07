@@ -20,6 +20,16 @@ public class ArchiveSearchHistoryService {
         return mapper.findByUserId(requireOwner(userId));
     }
 
+    public List<ArchiveSearchHistory> listPage(Long userId, Integer limit, LocalDateTime beforeSearchedAt, Long beforeId) {
+        Long owner = requireOwner(userId);
+        if (limit == null || limit < 1 || limit > 100
+                || (beforeSearchedAt == null) != (beforeId == null)
+                || (beforeId != null && beforeId <= 0)) {
+            throw new IllegalArgumentException("查询历史分页参数无效");
+        }
+        return mapper.findPageByUserId(owner, limit, beforeSearchedAt, beforeId);
+    }
+
     public ArchiveSearchHistory create(Long userId, ArchiveSearchHistoryRequest request) {
         if (request == null || (isBlank(request.getBah()) && isBlank(request.getSjh()))) {
             throw new IllegalArgumentException("病案号和上架号不能同时为空");

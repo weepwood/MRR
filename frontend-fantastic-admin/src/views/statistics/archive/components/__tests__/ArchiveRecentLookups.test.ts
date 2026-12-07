@@ -7,6 +7,7 @@ import ArchiveRecentLookups from '../ArchiveRecentLookups.vue'
 const history = vi.hoisted(() => ({
   ARCHIVE_SEARCH_HISTORY_STORAGE_KEY: 'legacy-test-history',
   ARCHIVE_SEARCH_HISTORY_UPDATED_EVENT: 'mrr:archive-search-history-updated',
+  isArchiveSearchHistoryIncomplete: vi.fn(() => false),
   loadArchiveSearchHistory: vi.fn(),
   readArchiveSearchHistory: vi.fn(),
 }))
@@ -41,6 +42,7 @@ describe('archive recent lookups', () => {
     user.profile.id = 1
     user.permissions = ['record:read']
     user.sessionEpoch = 0
+    history.isArchiveSearchHistoryIncomplete.mockReset().mockReturnValue(false)
     history.loadArchiveSearchHistory.mockReset().mockResolvedValue([])
     history.readArchiveSearchHistory.mockReset().mockReturnValue([])
   })
@@ -64,6 +66,19 @@ describe('archive recent lookups', () => {
 
     expect(history.loadArchiveSearchHistory).toHaveBeenCalledOnce()
     expect(wrapper.findAll('.recent-lookups__item')).toHaveLength(1)
+  })
+
+  it('reports partial history without falsely claiming that no records exist', async () => {
+    history.isArchiveSearchHistoryIncomplete.mockReturnValue(true)
+    const wrapper = mount(ArchiveRecentLookups, { global: { stubs } })
+    await flushPromises()
+    expect(wrapper.get('[role="status"]').text()).toContain('部分近期记录')
+    expect(wrapper.text()).not.toContain('还没有查询记录')
+    history.isArchiveSearchHistoryIncomplete.mockReturnValue(false)
+    window.dispatchEvent(new Event(history.ARCHIVE_SEARCH_HISTORY_UPDATED_EVENT))
+    await flushPromises()
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('还没有查询记录')
   })
 
   it('keeps favorites first, drops failures and respects the limit', async () => {

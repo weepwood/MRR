@@ -7,6 +7,7 @@ import { hasPermission } from '@/utils/session'
 import {
   ARCHIVE_SEARCH_HISTORY_STORAGE_KEY,
   ARCHIVE_SEARCH_HISTORY_UPDATED_EVENT,
+  isArchiveSearchHistoryIncomplete,
   loadArchiveSearchHistory,
   readArchiveSearchHistory,
 } from '@/views/statistics/archive/composables/useArchiveSearchHistory'
@@ -41,6 +42,7 @@ const userStore = useUserStore()
 let historyGeneration = 0
 let historyRevision = 0
 const history = ref<ArchiveSearchHistoryItem[]>([])
+const historyIncomplete = ref(false)
 const loading = ref(props.load)
 const headingId = `recent-lookups-${useId()}`
 
@@ -70,11 +72,13 @@ function itemLabel(item: ArchiveSearchHistoryItem) {
 function refreshFromSession() {
   historyRevision++
   history.value = readArchiveSearchHistory()
+  historyIncomplete.value = isArchiveSearchHistoryIncomplete()
 }
 
 async function syncHistoryAccess() {
   const generation = ++historyGeneration
   history.value = []
+  historyIncomplete.value = false
   loading.value = props.load && userStore.isSessionVerified
   // Invalidates the previous memory session before the store persists the next token.
   readArchiveSearchHistory()
@@ -91,6 +95,7 @@ async function syncHistoryAccess() {
     const items = await loadArchiveSearchHistory()
     if (generation === historyGeneration && revision === historyRevision) {
       history.value = items
+      historyIncomplete.value = isArchiveSearchHistoryIncomplete()
     }
   }
   finally {
@@ -132,6 +137,9 @@ onBeforeUnmount(() => {
       <slot name="actions" />
     </header>
 
+    <p v-if="historyIncomplete && !loading" role="status" class="recent-lookups__empty">
+      读取范围受限，仅显示部分近期记录。
+    </p>
     <ul v-if="loading" class="recent-lookups__list" aria-busy="true" aria-label="正在读取最近查询">
       <li v-for="index in 3" :key="index" class="recent-lookups__placeholder" />
     </ul>
@@ -150,7 +158,7 @@ onBeforeUnmount(() => {
         </button>
       </li>
     </ol>
-    <p v-else class="recent-lookups__empty">
+    <p v-else-if="!historyIncomplete" class="recent-lookups__empty">
       <slot name="empty">
         还没有查询记录，查询成功后最近 {{ props.limit }} 次会显示在这里。
       </slot>

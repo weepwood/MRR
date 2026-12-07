@@ -121,11 +121,13 @@ describe('chrome 86 color-mix 回退契约', () => {
     expect(css).toContain('--mrr-field-focus-ring: 0 0 0 2px var(--el-color-primary-light-8, #d3e0f9);')
   })
 
-  it('档案袋的三层表面与卡面都带静态回退', () => {
+  it('紧凑档案袋使用静态卡面，混色选中态带静态回退', () => {
+    const css = read('views/statistics-detail/ArchiveDetailContent.vue')
+    expect(css).toMatch(/\.folder-tab \{[^}]*background: var\(--mrr-muted\)/)
+    expect(css).toMatch(/\.folder-card-body \{[^}]*background: var\(--mrr-card\)/)
     const { covering } = notBlockAwareness('views/statistics-detail/ArchiveDetailContent.vue')
-    for (const selector of ['.folder-layer', '.folder-layer-back', '.folder-layer-middle', '.folder-card-body']) {
-      expect(covering.has(selector)).toBe(true)
-    }
+    expect(covering.has('.archive-folder-card.is-selected .folder-card-body')).toBe(true)
+    expect(covering.has('.folder-selected-label')).toBe(true)
   })
 
   it('热力图四档色阶在 86 上仍可分辨', () => {

@@ -9,13 +9,13 @@ import {
 
 describe('statistics detail archive layout', () => {
   it.each([
-    { width: 695, columns: 1 },
-    { width: 696, columns: 2 },
-    { width: 1051, columns: 2 },
-    { width: 1052, columns: 3 },
-    { width: 1407, columns: 3 },
-    { width: 1408, columns: 4 },
-    { width: 1764, columns: 5 },
+    { width: 611, columns: 1 },
+    { width: 612, columns: 2 },
+    { width: 923, columns: 2 },
+    { width: 924, columns: 3 },
+    { width: 1235, columns: 3 },
+    { width: 1236, columns: 4 },
+    { width: 1548, columns: 5 },
   ])('uses $columns columns at $width px', ({ width, columns }) => {
     expect(getArchiveColumnCount(width)).toBe(columns)
   })
@@ -25,7 +25,7 @@ describe('statistics detail archive layout', () => {
     { width: 1052, pageSize: 18 },
     { width: 1408, pageSize: 20 },
     { width: 1764, pageSize: 20 },
-    { width: 2056, pageSize: 20 },
+    { width: 2056, pageSize: 18 },
   ])('fills the last row at $width px with $pageSize records', ({ width, pageSize }) => {
     expect(getArchivePageSize(width)).toBe(pageSize)
   })
@@ -36,9 +36,9 @@ describe('statistics detail archive layout', () => {
     const sfc = fs.readFileSync(path.resolve(__dirname, '../ArchiveDetailContent.vue'), 'utf8')
     const grid = sfc.match(/\.archive-grid\s*\{[^}]*\}/)?.[0] ?? ''
 
-    expect(grid).toContain('minmax(min(100%, 340px), 1fr)')
-    expect(grid).toContain('gap: var(--mrr-space-4)')
-    expect(ARCHIVE_GRID_GAP).toBe(16)
+    expect(grid).toContain('minmax(min(100%, 300px), 1fr)')
+    expect(grid).toContain('gap: var(--mrr-space-3)')
+    expect(ARCHIVE_GRID_GAP).toBe(12)
   })
 
   it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])(

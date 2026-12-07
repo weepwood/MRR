@@ -223,7 +223,7 @@ describe('statistics detail responsive pagination', () => {
       .mockResolvedValueOnce(createArchiveResponse(21, 21))
 
     triggerResize(1440)
-    triggerResize(2500)
+    triggerResize(2200)
     await flushPromises()
 
     expect(wrapper.findAll('.archive-folder-card')).toHaveLength(21)

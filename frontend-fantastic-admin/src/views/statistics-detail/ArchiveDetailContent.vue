@@ -600,11 +600,10 @@ onBeforeUnmount(deactivatePage)
           <article v-for="(item, index) in listData.list" :key="archiveKey(item, index)" class="archive-folder-card"
             :class="{ 'is-selected': selectedArchiveKey === archiveKey(item, index) }"
             :data-department-name="normalizeText(item.inpatientDepartment)">
-            <div class="folder-layer folder-layer-back" />
-            <div class="folder-layer folder-layer-middle" />
+            <div class="folder-tab" aria-hidden="true" />
             <div class="folder-card-body">
               <header class="folder-top">
-                <span class="folder-index">NO. A{{ tableIndex(index) }}</span>
+                <span class="folder-index">#{{ tableIndex(index) }}</span>
                 <span v-if="selectedArchiveKey === archiveKey(item, index)" class="folder-selected-label">
                   <i />已选中
                 </span>
@@ -623,14 +622,17 @@ onBeforeUnmount(deactivatePage)
                 <button type="button" class="folder-select" :aria-pressed="selectedArchiveKey === archiveKey(item, index)"
                   :aria-label="`选择患者 ${normalizeText(item.patientName)}，病案号 ${padTo8Digits(item.bah)}，上架号 ${padTo8Digits(item.sjh)}，${Number(item.pages || 0)} 页`"
                   @click="selectArchive(item, index)">
-                  {{ normalizeText(item.patientName) }}
+                  {{ normalizeText(item.patientName) === '-' ? '姓名未提供' : normalizeText(item.patientName) }}
                 </button>
               </h3>
 
               <p class="folder-meta">
-                <span class="folder-department">{{ normalizeText(item.inpatientDepartment) }}</span>
-                <span class="folder-meta-dot" aria-hidden="true" />
-                <span>出院 <time class="folder-date">{{ formatDate(item.dischargeDate) }}</time></span>
+                <span v-if="normalizeText(item.inpatientDepartment) === '-' && formatDate(item.dischargeDate) === '-'">科室、出院日期未提供</span>
+                <template v-else>
+                  <span class="folder-department">{{ normalizeText(item.inpatientDepartment) === '-' ? '科室未提供' : normalizeText(item.inpatientDepartment) }}</span>
+                  <span class="folder-meta-dot" aria-hidden="true" />
+                  <span>出院 <time class="folder-date">{{ formatDate(item.dischargeDate) }}</time></span>
+                </template>
               </p>
 
               <dl class="folder-codes">
@@ -659,7 +661,7 @@ onBeforeUnmount(deactivatePage)
               <footer class="folder-footer">
                 <p class="folder-page-count">
                   <strong>{{ Number(item.pages || 0).toLocaleString('zh-CN') }}</strong>
-                  <span>页扫描影像</span>
+                  <span>页影像</span>
                 </p>
                 <el-button class="folder-action" text type="primary" @click.stop="openArchive(item)">
                   查看影像
@@ -782,8 +784,8 @@ onBeforeUnmount(deactivatePage)
 
 .archive-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
-  gap: var(--mrr-space-4);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: var(--mrr-space-3);
 }
 
 .archive-list-wrap,
@@ -800,6 +802,7 @@ onBeforeUnmount(deactivatePage)
   cursor: pointer;
 }
 
+/* A short stationary tab retains the folder metaphor without stacked shadows. */
 .archive-folder-card {
   --folder-accent: var(--color-primary);
   --folder-tint: var(--mrr-tone-primary-soft);
@@ -807,68 +810,54 @@ onBeforeUnmount(deactivatePage)
   position: relative;
   display: grid;
   min-width: 0;
-  padding: var(--mrr-space-3) var(--mrr-space-2) var(--mrr-space-2);
+  padding-top: var(--mrr-space-1);
   isolation: isolate;
 }
 
-/*
- * 叠层纸是档案袋隐喻（DESIGN.md §2.9 保留项），只留静态错位：悬停时只有卡面抬起，
- * 背后两张纸不再各自旋转位移，避免一屏 18 张卡同时“翻动”。
- */
-.folder-layer {
+.folder-tab {
   position: absolute;
+  top: 0;
+  left: var(--mrr-space-3);
+  width: 64px;
+  height: var(--mrr-space-2);
   pointer-events: none;
-  border: 1px solid color-mix(in srgb, var(--folder-accent) 18%, var(--divider));
-  border-radius: var(--mrr-radius-xl);
-}
-
-.folder-layer-back {
-  /* Lightning CSS can lower literal inset values for Chrome 86. */
-  inset: 4px 24px 16px 20px;
-  z-index: -2;
-  background: color-mix(in srgb, var(--folder-tint) 60%, var(--surface));
-  transform: rotate(-1.2deg);
-}
-
-.folder-layer-middle {
-  inset: 8px 12px 12px;
-  z-index: -1;
-  background: color-mix(in srgb, var(--folder-tint) 36%, var(--surface));
-  transform: rotate(0.7deg);
+  background: var(--mrr-muted);
+  border: 1px solid var(--mrr-border);
+  border-radius: var(--mrr-radius-sm) var(--mrr-radius-sm) 0 0;
 }
 
 .folder-card-body {
   position: relative;
   display: grid;
-  gap: var(--mrr-space-3);
-  padding: var(--mrr-space-5) var(--mrr-card-inset) var(--mrr-space-4);
+  grid-template-rows: auto auto auto 1fr auto;
+  gap: var(--mrr-space-2);
+  min-width: 0;
+  padding: var(--mrr-card-inset-compact);
   overflow: hidden;
-  background: var(--surface);
-  border: 1px solid var(--divider);
-  border-radius: var(--mrr-radius-xl);
+  background: var(--mrr-card);
+  border: 1px solid var(--mrr-border);
+  border-radius: var(--mrr-radius-card);
   box-shadow: var(--mrr-shadow-xs);
-  transition: transform var(--mrr-motion-move) var(--mrr-ease-out), border-color var(--mrr-motion-feedback) var(--mrr-ease-out), box-shadow var(--mrr-motion-feedback) var(--mrr-ease-out);
+  transition: border-color var(--mrr-motion-feedback) var(--mrr-ease-out), box-shadow var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
-/* 科室色条：静态身份信号，同一科室同一颜色；颜色由科室档案袋配色设置决定。 */
+/* Department identity remains visible, but no longer fills a whole surface. */
 .folder-card-body::before {
   position: absolute;
   inset: 0 0 auto;
-  height: 3px;
+  height: 2px;
   content: "";
   background: var(--folder-strip, var(--folder-accent));
 }
 
 .archive-folder-card:hover .folder-card-body {
-  border-color: color-mix(in srgb, var(--folder-accent) 40%, var(--divider));
+  border-color: var(--mrr-border-strong);
   box-shadow: var(--mrr-shadow-sm);
-  transform: var(--mrr-motion-decor, translateY(-2px));
 }
 
-/* 选中：主色描边 + 3px 外环（§5.2，外环只属于选中态）。 */
 .archive-folder-card.is-selected .folder-card-body {
   border-color: var(--folder-accent);
-  box-shadow: var(--mrr-shadow-sm), 0 0 0 3px color-mix(in srgb, var(--folder-accent) 18%, transparent);
+  box-shadow: var(--mrr-shadow-xs), 0 0 0 2px color-mix(in srgb, var(--folder-accent) 14%, transparent);
 }
 
 .folder-top,
@@ -885,7 +874,6 @@ onBeforeUnmount(deactivatePage)
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
-  letter-spacing: 0.04em;
 }
 
 .folder-selected-label {
@@ -916,9 +904,9 @@ onBeforeUnmount(deactivatePage)
 .folder-name {
   min-width: 0;
   margin: 0;
-  font-size: var(--mrr-font-size-lg);
+  font-size: var(--mrr-font-size-md);
   font-weight: 650;
-  line-height: 1.35;
+  line-height: 1.4;
 }
 
 /* 选择按钮外观与标题一致；::after 铺满卡面，承担整卡点击。 */
@@ -943,7 +931,7 @@ onBeforeUnmount(deactivatePage)
   position: absolute;
   inset: 0;
   content: "";
-  border-radius: var(--mrr-radius-xl);
+  border-radius: var(--mrr-radius-card);
 }
 
 /* 卡面 overflow: hidden，焦点轮廓画在内侧，避免被裁切。 */
@@ -985,10 +973,10 @@ onBeforeUnmount(deactivatePage)
 .folder-codes {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--mrr-space-3);
-  padding: var(--mrr-space-3) 0;
+  gap: var(--mrr-space-2);
+  padding: var(--mrr-space-2) 0 0;
   margin: 0;
-  border-block: 1px solid var(--divider);
+  border-top: 1px solid var(--mrr-border);
 }
 
 .folder-code {
@@ -1057,7 +1045,7 @@ onBeforeUnmount(deactivatePage)
 
 .folder-page-count strong {
   font-family: var(--mrr-font-mono);
-  font-size: var(--mrr-font-size-lg);
+  font-size: var(--mrr-font-size-md);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
@@ -1077,61 +1065,24 @@ onBeforeUnmount(deactivatePage)
 
 .folder-action span {
   margin-left: var(--mrr-space-1);
-  transition: transform var(--mrr-motion-move) var(--mrr-ease-out);
-}
-
-.archive-folder-card:hover .folder-action span {
-  transform: var(--mrr-motion-decor, translateX(3px));
 }
 
 @media (max-width: 480px) {
   .archive-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-
-  .folder-codes {
-    grid-template-columns: 1fr;
-  }
 }
 
-/*
- * Chrome 86 回退：档案袋是本站唯一用「表面」承载业务隐喻的地方，不能接受降级。
- *
- * 这里没有一处是「先静态值再 color-mix」的双声明——含 var() 的 color-mix 在 86 上
- * 通过解析、赢得级联，再到计算值阶段把属性打成 unset，前一条静态声明不会回来。
- * 因此回退只能写成独立的 @supports not 块：现代浏览器完全不读这里，86 读到的就是
- * 下面这些实色，三张纸重新分成「主题浅底 / 中性灰底 / 卡面白底」三个可辨层级。
- */
+/* Static surfaces above work in Chrome 86; only mixed state colors need fallback. */
 @supports not (color: color-mix(in srgb, #000 50%, #fff)) {
-  .folder-layer {
-    border: 1px solid var(--divider);
-  }
-
-  .folder-layer-back {
-    background: var(--folder-tint);
-  }
-
-  .folder-layer-middle {
-    background: var(--mrr-muted);
-  }
-
-  .folder-card-body {
-    background: var(--mrr-card);
-  }
-
-  .archive-folder-card:hover .folder-card-body {
-    border-color: var(--folder-accent);
-  }
-
-  /* 选中态原本靠 3px 半透明环加重；86 上换成 outline，1px 边色差不再独自承担选中识别。 */
   .archive-folder-card.is-selected .folder-card-body {
     outline: 2px solid var(--folder-accent);
-    outline-offset: 3px;
-    box-shadow: var(--mrr-shadow-sm);
+    outline-offset: 1px;
+    box-shadow: var(--mrr-shadow-xs);
   }
 
   .folder-selected-label {
-    background: var(--folder-tint);
+    background: var(--mrr-muted);
   }
 }
 </style>

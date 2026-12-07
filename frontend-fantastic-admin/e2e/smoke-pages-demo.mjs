@@ -690,6 +690,21 @@ async function smokePagesDemo() {
     await scenarioPage.goto(`${appUrl}#/`)
     const control = scenarioPage.getByRole('region', { name: '演示场景控制' })
     await control.waitFor({ timeout: 20000 })
+    // Verify the compact toolbar at actual viewport sizes; do not rely on utility class names.
+    for (const width of [1440, 1100, 760, 390]) {
+      await scenarioPage.setViewportSize({ width, height: 900 })
+      const layout = await control.evaluate((region) => {
+        const bounds = region.getBoundingClientRect()
+        const controls = [...region.querySelectorAll('.el-select, button')].map(element => element.getBoundingClientRect())
+        return { height: bounds.height, width: bounds.width, inside: controls.every(rect => rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1), aligned: controls.every(rect => Math.abs(rect.top - controls[0].top) <= 2) }
+      })
+      assert.ok(layout.inside, `演示场景控件在 ${width}px 不得溢出`)
+      if (width === 1440) {
+        assert.ok(layout.aligned, '桌面选择器及操作按钮应同行对齐')
+        assert.ok(layout.height <= 120, '桌面演示场景工具条应保持紧凑')
+      }
+    }
+    await scenarioPage.setViewportSize({ width: 1440, height: 900 })
     // Element Plus overlays its readonly combobox input with the selected label.
     // Click the visible label, which is the actual pointer target.
     await control.getByText('默认综合场景', { exact: true }).click()

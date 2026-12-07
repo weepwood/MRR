@@ -4,6 +4,7 @@ import com.zjcxph.imgapi.config.ArchiveImageSourceProperties;
 import com.zjcxph.imgapi.config.ImageProperties;
 import com.zjcxph.imgapi.entity.PathDO;
 import com.zjcxph.imgapi.service.ImageUrlService;
+import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -38,6 +39,7 @@ public class NginxArchiveImageSource implements ArchiveImageSource {
     private final SourcePermitGuard permitGuard;
     private final java.util.concurrent.ConcurrentHashMap<String, NetworkSourceCircuit> circuits = new java.util.concurrent.ConcurrentHashMap<>();
     private final HttpClient client;
+    private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
     @Autowired
     public NginxArchiveImageSource(ImageUrlService imageUrlService,
@@ -147,11 +149,17 @@ public class NginxArchiveImageSource implements ArchiveImageSource {
     }
 
     private URI requireUri(PathDO image) throws IOException {
+        if (closed.get()) throw new IOException("Nginx 图片来源已关闭");
         URI uri = resolveUri(image);
         if (uri == null) {
             throw new IOException("无法构建 Nginx 图片地址");
         }
         return uri;
+    }
+
+    @PreDestroy
+    public void close() {
+        if (closed.compareAndSet(false, true)) client.shutdownNow();
     }
 
     private URI resolveUri(PathDO image) throws IOException {

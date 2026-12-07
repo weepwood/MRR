@@ -233,14 +233,14 @@ const mouseGestures: { keys: string[], label: string }[] = [
                 <template v-if="props.layoutMode === 'standard'">
                   <div class="settings-row">
                     <span>缩略图展示</span>
-                    <el-select
-                      class="mrr-single-select reader-settings-select" size="small" popper-class="reader-settings-select-popper" :model-value="props.viewMode" aria-label="缩略图展示"
-                      :options="[
-                        { label: '缩略图', value: 'thumb' },
-                        { label: '列表', value: 'list' },
-                      ]"
-                      @update:model-value="emit('update:viewMode', $event as ViewMode)"
-                    />
+                    <el-radio-group class="reader-settings-radio" :model-value="props.viewMode" aria-label="缩略图展示" @update:model-value="emit('update:viewMode', $event as ViewMode)">
+                      <el-radio value="thumb">
+                        缩略图
+                      </el-radio>
+                      <el-radio value="list">
+                        列表
+                      </el-radio>
+                    </el-radio-group>
                   </div>
 
                   <div class="settings-slider-row">
@@ -263,14 +263,14 @@ const mouseGestures: { keys: string[], label: string }[] = [
                 <template v-else>
                   <div class="settings-row">
                     <span>排列方式</span>
-                    <el-select
-                      class="mrr-single-select reader-settings-select" size="small" popper-class="reader-settings-select-popper" :model-value="props.wallArrangement" aria-label="排列方式"
-                      :options="[
-                        { label: '整齐排列', value: 'uniform' },
-                        { label: '自适应排列', value: 'adaptive' },
-                      ]"
-                      @update:model-value="emit('update:wallArrangement', $event as ArchiveWallArrangement)"
-                    />
+                    <el-radio-group class="reader-settings-radio" :model-value="props.wallArrangement" aria-label="排列方式" @update:model-value="emit('update:wallArrangement', $event as ArchiveWallArrangement)">
+                      <el-radio value="uniform">
+                        整齐排列
+                      </el-radio>
+                      <el-radio value="adaptive">
+                        自适应排列
+                      </el-radio>
+                    </el-radio-group>
                   </div>
                   <div class="settings-row">
                     <span>平铺密度</span>
@@ -313,14 +313,14 @@ const mouseGestures: { keys: string[], label: string }[] = [
 
                 <div class="settings-row">
                   <span>分类展示</span>
-                  <el-select
-                    class="mrr-single-select reader-settings-select" size="small" popper-class="reader-settings-select-popper" :model-value="props.typeDisplayMode" aria-label="分类展示"
-                    :options="[
-                      { label: '双栏', value: 'double-column' },
-                      { label: '单栏', value: 'single-column' },
-                    ]"
-                    @update:model-value="emit('update:typeDisplayMode', $event as ArchiveTypeDisplayMode)"
-                  />
+                  <el-radio-group class="reader-settings-radio" :model-value="props.typeDisplayMode" aria-label="分类展示" @update:model-value="emit('update:typeDisplayMode', $event as ArchiveTypeDisplayMode)">
+                    <el-radio value="double-column">
+                      双栏
+                    </el-radio>
+                    <el-radio value="single-column">
+                      单栏
+                    </el-radio>
+                  </el-radio-group>
                 </div>
 
                 <div class="settings-row">
@@ -370,27 +370,27 @@ const mouseGestures: { keys: string[], label: string }[] = [
                 <template v-if="props.layoutMode === 'standard'">
                   <div class="settings-row">
                     <span>预览方式</span>
-                    <el-select
-                      class="mrr-single-select reader-settings-select" size="small" popper-class="reader-settings-select-popper" :model-value="props.previewMode" aria-label="预览方式"
-                      :options="[
-                        { label: '单页', value: 'single' },
-                        { label: '滚动', value: 'scroll' },
-                      ]"
-                      @update:model-value="emit('update:previewMode', $event as ArchivePreviewMode)"
-                    />
+                    <el-radio-group class="reader-settings-radio" :model-value="props.previewMode" aria-label="预览方式" @update:model-value="emit('update:previewMode', $event as ArchivePreviewMode)">
+                      <el-radio value="single">
+                        单页
+                      </el-radio>
+                      <el-radio value="scroll">
+                        滚动
+                      </el-radio>
+                    </el-radio-group>
                   </div>
 
                   <!-- 适应方向只作用于单页预览；滚动模式按容器最大宽度等比显示，没有方向可调 -->
                   <div v-if="props.previewMode === 'single'" class="settings-row">
                     <span>适应方向</span>
-                    <el-select
-                      class="mrr-single-select reader-settings-select" size="small" popper-class="reader-settings-select-popper" :model-value="props.fitMode" aria-label="适应方向"
-                      :options="[
-                        { label: '高度', value: 'height' },
-                        { label: '宽度', value: 'width' },
-                      ]"
-                      @update:model-value="emit('update:fitMode', $event as ArchiveFitMode)"
-                    />
+                    <el-radio-group class="reader-settings-radio" :model-value="props.fitMode" aria-label="适应方向" @update:model-value="emit('update:fitMode', $event as ArchiveFitMode)">
+                      <el-radio value="height">
+                        高度
+                      </el-radio>
+                      <el-radio value="width">
+                        宽度
+                      </el-radio>
+                    </el-radio-group>
                   </div>
 
                   <div v-if="props.previewMode === 'scroll'" class="settings-slider-row">
@@ -414,7 +414,14 @@ const mouseGestures: { keys: string[], label: string }[] = [
                 </p>
                 <div class="settings-row">
                   <span>默认全屏阅读方式</span>
-                  <el-select class="mrr-single-select reader-settings-select" size="small" popper-class="reader-settings-select-popper" :model-value="readerPrefs.autoLong ? 'long' : 'whole'" aria-label="默认全屏阅读方式" :options="[{ label: '整图预览', value: 'whole' }, { label: '自动长图阅读', value: 'long' }]" @update:model-value="updateAutoLong" />
+                  <el-radio-group class="reader-settings-radio" :model-value="readerPrefs.autoLong ? 'long' : 'whole'" aria-label="默认全屏阅读方式" @update:model-value="updateAutoLong">
+                    <el-radio value="whole">
+                      整图预览
+                    </el-radio>
+                    <el-radio value="long">
+                      自动长图阅读
+                    </el-radio>
+                  </el-radio-group>
                 </div>
                 <p class="settings-note">
                   整图预览优先显示完整影像，自动长图阅读按特殊比例启用滚动阅读。
@@ -432,7 +439,14 @@ const mouseGestures: { keys: string[], label: string }[] = [
               <div class="settings-group">
                 <div class="settings-row">
                   <span>排列方向</span>
-                  <el-select class="mrr-single-select reader-settings-select" size="small" popper-class="reader-settings-select-popper" :model-value="readerPrefs.toolbar.direction" aria-label="工具栏排列方向" :options="[{ label: '横向', value: 'horizontal' }, { label: '纵向', value: 'vertical' }]" @update:model-value="updateDirection" />
+                  <el-radio-group class="reader-settings-radio" :model-value="readerPrefs.toolbar.direction" aria-label="工具栏排列方向" @update:model-value="updateDirection">
+                    <el-radio value="horizontal">
+                      横向
+                    </el-radio>
+                    <el-radio value="vertical">
+                      纵向
+                    </el-radio>
+                  </el-radio-group>
                 </div>
                 <div class="settings-row">
                   <span>工具栏位置</span>
@@ -724,6 +738,25 @@ const mouseGestures: { keys: string[], label: string }[] = [
   gap: var(--mrr-space-3);
   align-items: center;
   justify-content: space-between;
+}
+
+.reader-settings-radio {
+  display: flex;
+  flex: 0 1 220px;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.reader-settings-radio :deep(.el-radio) {
+  height: 32px;
+  margin: 0;
+}
+
+.reader-settings-radio :deep(.el-radio__label) {
+  padding-left: 6px;
+  font-size: var(--mrr-font-size-sm);
 }
 
 .reader-settings-select {

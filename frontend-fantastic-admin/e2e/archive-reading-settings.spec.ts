@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
-import { chooseReadingSetting, expectReadingSetting, readingSelect } from './helpers/reading-settings'
+import { chooseReadingSetting, expectReadingSetting } from './helpers/reading-settings'
 
 test('单页分组、详情返回与取消、独立重置、自动保存和窄屏完整布局', async ({ page }, info) => {
   await isolateLocalVisualSettings(page)
@@ -16,7 +16,8 @@ test('单页分组、详情返回与取消、独立重置、自动保存和窄�
   await expect(overview).toBeVisible()
   await expect(overview.locator('.settings-category')).toHaveCount(4)
   await expect(overview.locator('.el-segmented')).toHaveCount(1)
-  await expect(overview.getByRole('combobox')).toHaveCount(7)
+  await expect(overview.getByRole('combobox')).toHaveCount(1)
+  await expect(overview.locator('.reader-settings-radio')).toHaveCount(6)
   await expect(dialog.getByRole('navigation', { name: '阅读设置分类' })).toHaveCount(0)
   await page.screenshot({ path: info.outputPath('reading-settings-desktop.png'), animations: 'disabled' })
   await chooseReadingSetting(page, '缩略图展示', '列表')
@@ -89,12 +90,9 @@ test('全屏共用设置窗口，设置按键不翻页，关闭后保留全屏�
   await more.click()
   await bar.getByRole('button', { name: '阅读设置', exact: true }).click()
   await expect(dialog).toBeVisible()
-  const direction = readingSelect(page, '工具栏排列方向')
-  await direction.focus()
-  await direction.press('ArrowDown')
-  await expect(direction).toHaveAttribute('aria-expanded', 'true')
-  await direction.press('ArrowDown')
-  await direction.press('Enter')
+  const direction = dialog.getByRole('radiogroup', { name: '工具栏排列方向' })
+  await direction.getByRole('radio', { name: '横向', exact: true }).focus()
+  await page.keyboard.press('ArrowRight')
   await expectReadingSetting(page, '工具栏排列方向', '纵向')
   await expect(bar).toHaveClass(/is-toolbar-vertical/)
   await expect(bar.locator('.viewer-progress')).toHaveText('1 / 8')

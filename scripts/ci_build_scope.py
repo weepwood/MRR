@@ -5,6 +5,7 @@ import argparse
 
 EXACT = {
     "release-baseline.json",
+    ".github/actions/setup-maven/action.yml", "scripts/tests/test_maven_ci_cache.py",
     "quality/windows-runtime-sha256.txt",
     ".github/workflows/quality-gate.yml",
     ".github/workflows/release-on-version-bump.yml",

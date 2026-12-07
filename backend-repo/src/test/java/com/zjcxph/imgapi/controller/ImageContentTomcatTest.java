@@ -86,6 +86,10 @@ class ImageContentTomcatTest {
                     HttpResponse.BodyHandlers.ofByteArray());
             assertThat(next.statusCode()).isEqualTo(200);
             assertThat(next.body()).hasSize(1);
+            // Receiving the advertised Content-Length is not a happens-before
+            // boundary for the asynchronous server-side try-with-resources close.
+            assertThat(probe.nextClosed.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(probe.active.get()).isFalse();
             assertThat(probe.closeCount.get()).isEqualTo(2);
         } finally {
             try { tomcat.stop(); } finally { tomcat.destroy(); mvc.close(); }
@@ -110,6 +114,7 @@ class ImageContentTomcatTest {
         final AtomicBoolean active = new AtomicBoolean();
         final CountDownLatch started = new CountDownLatch(1);
         final CountDownLatch closed = new CountDownLatch(1);
+        final CountDownLatch nextClosed = new CountDownLatch(1);
         final CountDownLatch failed = new CountDownLatch(1);
         final AtomicInteger readBytes = new AtomicInteger();
         final AtomicInteger closeCount = new AtomicInteger();
@@ -132,6 +137,7 @@ class ImageContentTomcatTest {
                     closeCount.incrementAndGet();
                     active.set(false);
                     if (large) closed.countDown();
+                    else nextClosed.countDown();
                 }
             };
             return ImageContentResponse.create(request, new ImageContent(input, "synthetic.bin",

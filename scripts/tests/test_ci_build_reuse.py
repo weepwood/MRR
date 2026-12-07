@@ -76,8 +76,8 @@ class CiBuildReuseTest(unittest.TestCase):
     def test_pages_demo_pr_job_is_skipped_for_style_only_changes(self):
         workflow = (ROOT / ".github/workflows/deploy-pages-demo.yml").read_text(encoding="utf-8")
         self.assertIn("pages_demo_smoke: ${{ steps.select.outputs.pages_demo_smoke }}", workflow)
-        self.assertIn("if: always() && (github.event_name != 'pull_request' || (needs.scope.result == 'success' && needs.scope.outputs.pages_demo_smoke != 'false'))",
-                      workflow)
+        self.assertIn("!cancelled() && needs.scope.result == 'success'", workflow)
+        self.assertIn("github.event_name != 'pull_request' || needs.scope.outputs.pages_demo_smoke != 'false'", workflow)
         self.assertIn("python3 -m scripts.ci_gate scope --mode pr", workflow)
         scope = workflow.split("  build:", 1)[0]
         self.assertIn("fetch-depth: 0", scope)

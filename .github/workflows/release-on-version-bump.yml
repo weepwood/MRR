@@ -68,8 +68,19 @@ jobs:
           BUILD_ATTEMPT: ${{ needs.qualify.outputs.attempt }}
         run: python -m scripts.release_candidate publish --directory release-assets --attempt "${BUILD_ATTEMPT}"
 
+  pages:
+    needs: publish
+    if: inputs.dry_run == false && github.ref == 'refs/heads/main' && needs.publish.result == 'success'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/deploy-pages-demo.yml
+    with:
+      source_sha: ${{ github.sha }}
+
   summary:
-    needs: [identity, qualify, publish]
+    needs: [identity, qualify, publish, pages]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -79,15 +90,16 @@ jobs:
           IDENTITY: ${{ needs.identity.result }}
           QUALIFY: ${{ needs.qualify.result }}
           PUBLISH: ${{ needs.publish.result }}
+          PAGES: ${{ needs.pages.result }}
           DRY_RUN: ${{ inputs.dry_run }}
           CANDIDATE: ${{ needs.qualify.outputs.artifact }}
         run: |
           {
             echo "Source commit: ${GITHUB_SHA}"
             echo "Dry run: ${DRY_RUN}"
-            echo "Identity: ${IDENTITY}; full validation: ${QUALIFY}; publish: ${PUBLISH}"
+            echo "Identity: ${IDENTITY}; full validation: ${QUALIFY}; publish: ${PUBLISH}; Pages: ${PAGES}"
             echo "Candidate: ${CANDIDATE}"
           } >> "${GITHUB_STEP_SUMMARY}"
           test "${IDENTITY}" = success
           test "${QUALIFY}" = success
-          if [ "${DRY_RUN}" = false ]; then test "${PUBLISH}" = success; fi
+          if [ "${DRY_RUN}" = false ]; then test "${PUBLISH}" = success; test "${PAGES}" = success; fi

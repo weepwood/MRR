@@ -53,7 +53,8 @@ def classify_paths(paths, mode='pr') -> dict[str, bool]:
     paths = [p.strip().replace('\\', '/').removeprefix('./') for p in paths if p.strip()]
     frontend, backend = frontend_scope(paths), backend_scope(paths)
     pages_demo_smoke = frontend.build_changed or any(
-        path in (PAGES_DEMO_SMOKE_WORKFLOW, 'VERSION', 'release-baseline.json',
+        path in (PAGES_DEMO_SMOKE_WORKFLOW, '.github/workflows/release-on-version-bump.yml',
+                 'scripts/pages_release.py', 'scripts/tests/test_pages_release.py', 'VERSION', 'release-baseline.json',
                  FRONTEND_ROOT + 'e2e/smoke-pages-demo.mjs')
         or (path.startswith(FRONTEND_ROOT) and not path.lower().endswith('.md')
             and not path.startswith((FRONTEND_ROOT + 'e2e/', FRONTEND_ROOT + 'e2e-live/'))
@@ -76,6 +77,7 @@ def classify_paths(paths, mode='pr') -> dict[str, bool]:
               'backend-repo/Dockerfile', 'backend-repo/Dockerfile.dev',
               'frontend-fantastic-admin/Dockerfile', 'docker-compose.yml', 'docker-compose.backend-dev.yml',
               '.github/workflows/dependency-security.yml', '.github/workflows/quality-gate.yml',
+              '.github/actions/setup-maven/action.yml', 'scripts/tests/test_maven_ci_cache.py',
               '.github/dependabot.yml', 'scripts/ci_gate.py', 'scripts/maven_dependency_inventory.py',
               'scripts/tests/test_maven_dependency_inventory.py', 'quality/windows-runtime-sha256.txt',
               '.github/workflows/windows-release-package.yml', 'release-baseline.json', 'VERSION')
@@ -101,7 +103,7 @@ def classify_paths(paths, mode='pr') -> dict[str, bool]:
         )
         if mode == 'main' and ordinary_frontend:
             # The PR still ran changed lint, type checking and frontend unit tests.
-            # Pages still builds/smokes on main; full application checks are deferred,
+            # Pages validates on PR and deploys after Release; full application checks are deferred,
             # not claimed as passed. Manual integration and release remain comprehensive.
             scope.update(frontend=False, backend=False, integration=False,
                          build=False, postgres=False, live=False)
@@ -133,12 +135,16 @@ def classify_paths(paths, mode='pr') -> dict[str, bool]:
 def validate_results(selected: dict, results: dict) -> None:
     if results.get('scope') != 'success':
         raise ValueError('Check scope did not complete successfully.')
+    blockers = []
     for job, required in selected.items():
         if type(required) is not bool:
-            raise ValueError(f'Invalid selection for {job}.')
+            blockers.append(f'Invalid selection for {job}.')
+            continue
         result = results.get(job)
         if result != 'success' and (required or result != 'skipped'):
-            raise ValueError(f'{job}: required={required}, result={result!r}.')
+            blockers.append(f'{job}: required={required}, result={result!r}.')
+    if blockers:
+        raise ValueError('Quality gate blockers:\n' + '\n'.join(blockers))
 
 
 def require_candidate_admission(deferred: str, required: str, release_selected: bool) -> None:
@@ -173,6 +179,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == 'check':
         needs = json.loads(args.needs.read_text(encoding='utf-8'))
+        if needs.get('scope', {}).get('result') != 'success':
+            raise ValueError('Check scope did not complete successfully; inspect the scope job first.')
         outputs = needs['scope']['outputs']
         selected = {}
         for job in JOBS:

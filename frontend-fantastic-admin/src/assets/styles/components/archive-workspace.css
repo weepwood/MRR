@@ -95,14 +95,3 @@ body.archive-immersive .archive-workspace {
     height: auto !important;
   }
 }
-
-@media (max-width: 520px) {
-  .archive-page .archive-header .archive-heading {
-    align-items: flex-start;
-  }
-
-  .archive-page .archive-header .heading-actions {
-    flex: 1 1 100%;
-    justify-content: flex-start;
-  }
-}

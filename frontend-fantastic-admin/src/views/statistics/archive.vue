@@ -9,7 +9,7 @@ import type { ArchiveExportJob } from '@/api/modules/archive-export'
 import type { IdCardArchiveCase } from '@/api/modules/search'
 import type { ArchivePreviewMode, EffectiveSystemSettings } from '@/utils/system-settings'
 import { ElMessage } from 'element-plus'
-import { FileText as Document, Download, Printer } from 'lucide-vue-next'
+import { FileText as Document, Download, Printer, Settings } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, onUnmounted, provide, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getSelectedImagesPdfExportPlan } from '@/api/modules/archive-export'
@@ -56,7 +56,7 @@ import { buildTypeStats, TYPE_OPTION_MAP } from './archive/constants'
 import { archivePrintFilename } from './archive/utils/print-filename'
 import { createPrintLayoutPdf, supportsDirectPdf } from './archive/utils/print-output'
 import { archiveScrollbarModeKey } from './archive/utils/reader-scrollbar'
-import { readingSettingsOpen } from './archive/utils/reader-settings'
+import { openReadingSettings, readingSettingsOpen } from './archive/utils/reader-settings'
 import './archive/reader-scrollbar.css'
 
 defineOptions({ name: 'StatisticsArchivePage' })
@@ -1167,7 +1167,6 @@ onUnmounted(() => {
   <div class="archive-page" :class="`scrollbars-${archiveDisplaySettings.archiveScrollbarMode}`">
     <PrintStudio v-if="printOpen" v-model="printOpen" :images="printSnapshot" :filename="printFilename" :security-mark="printSecurityMark" :security-opacity="archiveSettings.archiveWatermarkOpacity" :printing="printing || studioExporting" :can-export-pdf="auth('record:pdf:export')" @pdf="confirmStudioPdf" @print="confirmPrint" @close="closePrint" />
     <ArchiveMoreSettings
-      class="archive-more-settings-float"
       :view-mode="viewMode"
       :preview-mode="previewMode"
       :type-display-mode="typeDisplayMode"
@@ -1305,6 +1304,7 @@ onUnmounted(() => {
                 {{ pdfButtonLabel }}
               </el-button>
             </div>
+            <el-button class="archive-wall-settings-trigger" text size="small" :icon="Settings" aria-label="更多显示设置" title="病案阅读设置" @click="openReadingSettings()" />
           </div>
         </div>
       </section>
@@ -1524,15 +1524,6 @@ onUnmounted(() => {
   background: var(--surface-muted);
 }
 
-.archive-more-settings-float {
-  position: fixed;
-  top: calc(var(--g-header-actual-height) + var(--g-tabbar-actual-height) + 16px);
-  right: 16px;
-
-  /* 档案袋局部叠放：高于顶栏，低于 Element Plus 弹层；见 DESIGN.md §2.8。 */
-  z-index: calc(var(--mrr-z-header) + 10);
-}
-
 .archive-workspace {
   min-width: 0;
   height: 100%;
@@ -1625,6 +1616,12 @@ onUnmounted(() => {
 
 .archive-wall-toolbar-actions {
   flex: 0 1 auto;
+}
+
+.archive-wall-settings-trigger {
+  flex: none;
+  width: var(--mrr-control-height-compact);
+  padding: 0;
 }
 
 .archive-wall-type-select {
@@ -1919,11 +1916,6 @@ onUnmounted(() => {
 }
 
 @media (max-width: 1100px) {
-  .archive-more-settings-float {
-    top: calc(var(--g-header-actual-height) + var(--g-tabbar-actual-height) + 12px);
-    right: 12px;
-  }
-
   .archive-workspace.has-viewer,
   .archive-workspace.has-viewer.is-list-mode {
     grid-template-columns: 1fr;

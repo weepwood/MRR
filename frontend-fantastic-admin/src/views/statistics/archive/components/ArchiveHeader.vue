@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ArchiveSearchHistoryItem } from '../composables/useArchiveSearchHistory'
-import { CircleCheck, CircleX, Clock3 as Clock, RefreshCw as Refresh } from 'lucide-vue-next'
+import { CircleCheck, CircleX, Clock3 as Clock, RefreshCw as Refresh, Settings } from 'lucide-vue-next'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import { useUserStore } from '@/store/modules/user'
@@ -20,6 +20,8 @@ import {
   readArchiveSearchHistory,
   toggleArchiveSearchHistoryFavorite,
 } from '../composables/useArchiveSearchHistory'
+
+import { openReadingSettings } from '../utils/reader-settings'
 
 defineOptions({ name: 'ArchiveHeader' })
 
@@ -290,9 +292,7 @@ defineExpose({ openAllHistory })
         <span v-if="accessModeLabel" class="access-mode-label">{{ accessModeLabel }}</span>
       </div>
       <div class="heading-actions">
-        <el-button v-if="props.canRefresh" text size="small" :icon="Refresh" :loading="props.loading" @click="emit('refresh')">
-          刷新
-        </el-button>
+        <el-button v-if="props.canRefresh" class="archive-heading-action" text size="small" :icon="Refresh" :loading="props.loading" aria-label="刷新" title="刷新病案" @click="emit('refresh')" />
         <template v-if="!externalAccess">
           <el-popover
             v-if="props.showHistoryTrigger"
@@ -302,10 +302,7 @@ defineExpose({ openAllHistory })
             width="min(380px, calc(100vw - 24px))"
           >
             <template #reference>
-              <el-button text size="small" :icon="Clock">
-                最近查询
-                <span v-if="successfulHistory.length" class="history-count">{{ successfulHistory.length }}</span>
-              </el-button>
+              <el-button class="archive-heading-action" text size="small" :icon="Clock" aria-label="最近查询" :title="`最近查询（${successfulHistory.length} 条成功查询）`" :aria-expanded="historyVisible" @keydown.esc="historyVisible = false" />
             </template>
 
             <div class="history-panel">
@@ -442,6 +439,7 @@ defineExpose({ openAllHistory })
             </div>
           </el-dialog>
         </template>
+        <el-button class="archive-heading-action" text size="small" :icon="Settings" aria-label="更多显示设置" title="病案阅读设置" @click="openReadingSettings()" />
         <span v-if="props.imageTotal > 0 && !props.loading" class="archive-image-position">
           <input
             v-if="editingPosition"
@@ -500,10 +498,33 @@ defineExpose({ openAllHistory })
   flex-wrap: wrap;
   gap: 2px;
   max-width: 100%;
+  margin-inline-start: auto;
 }
 
-.heading-actions > :deep(.el-button) {
+.heading-actions > :deep(.archive-heading-action.el-button) {
+  box-sizing: border-box;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
   margin: 0;
+  color: var(--mrr-muted-foreground);
+  border-radius: var(--mrr-control-radius);
+}
+
+.heading-actions > :deep(.archive-heading-action.el-button:hover),
+.heading-actions > :deep(.archive-heading-action.el-button[aria-expanded="true"]) {
+  color: var(--mrr-card-foreground);
+  background: var(--mrr-navigation-rail-hover);
+}
+
+.heading-actions > :deep(.archive-heading-action .el-icon) {
+  font-size: 16px;
+}
+
+.heading-actions > :deep(.archive-heading-action:focus-visible) {
+  outline: 2px solid var(--mrr-ring);
+  outline-offset: -2px;
 }
 
 .archive-image-position {
@@ -544,21 +565,6 @@ defineExpose({ openAllHistory })
 
 .archive-position-input[aria-invalid="true"] {
   outline-color: var(--el-color-danger);
-}
-
-.history-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  margin-left: 4px;
-  font-size: 11px;
-  line-height: 18px;
-  color: var(--el-color-primary);
-  background: var(--el-color-primary-light-9);
-  border-radius: var(--mrr-radius-pill);
 }
 
 .history-read-notice {

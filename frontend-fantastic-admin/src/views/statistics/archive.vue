@@ -1534,38 +1534,45 @@ onUnmounted(() => {
 
 .archive-wall-shell {
   position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: var(--mrr-space-2);
   width: 100%;
+  min-width: 0;
   height: 100%;
   min-height: 0;
 }
 
+/* Keep the floating surface in layout flow: the image scroller ends above
+ * it, regardless of wrapping, selection counts or the current permissions. */
 .archive-wall-toolbar {
-  position: absolute;
-  bottom: 16px;
-  left: 50%;
   z-index: 20;
   box-sizing: border-box;
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2) var(--mrr-space-3);
   align-items: center;
   justify-content: space-between;
-  width: min(calc(100% - 32px), 1280px);
+  width: min(100%, 1280px);
+  min-width: 0;
   min-height: 56px;
-  padding: var(--mrr-space-2) 12px;
+  padding: var(--mrr-space-2) var(--mrr-space-3);
+  margin-inline: auto;
   background: var(--surface);
   border: 1px solid var(--divider);
   border-radius: var(--mrr-radius-xl);
   box-shadow: var(--mrr-shadow-md);
-  transform: translateX(-50%);
 }
 
 .archive-wall-summary {
   display: flex;
-  flex: none;
-  gap: var(--mrr-space-2);
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-1) var(--mrr-space-2);
   align-items: center;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--mrr-font-size-xs);
+  font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
 }
 
@@ -1582,27 +1589,46 @@ onUnmounted(() => {
 .archive-wall-toolbar-controls,
 .archive-wall-toolbar-actions {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2);
   align-items: center;
   min-width: 0;
+  max-width: 100%;
 }
 
 .archive-wall-toolbar-controls {
+  flex: 1 1 auto;
   justify-content: flex-end;
 }
 
+.archive-wall-toolbar-actions {
+  flex: 0 1 auto;
+}
+
 .archive-wall-type-select {
-  width: 168px;
+  flex: 0 1 168px;
+  min-width: 0;
 }
 
 .archive-wall-selected-count {
   flex: none;
-  font-size: 12px;
+  font-size: var(--mrr-font-size-xs);
+  font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.archive-wall-toolbar :deep(.el-button),
+.archive-wall-toolbar :deep(.el-select__wrapper) {
+  box-sizing: border-box;
+  height: var(--mrr-control-height-compact);
+  min-height: var(--mrr-control-height-compact);
+  margin: 0;
 }
 
 .archive-wall-toolbar :deep(.el-button) {
-  margin: 0;
+  max-width: 100%;
+  padding-inline: var(--mrr-space-2);
 }
 
 .archive-sidebar {
@@ -1870,26 +1896,6 @@ onUnmounted(() => {
   min-height: 240px;
 }
 
-@media (max-width: 1280px) {
-  .archive-wall-toolbar {
-    align-items: flex-start;
-  }
-
-  .archive-wall-toolbar-controls {
-    flex-wrap: wrap;
-  }
-
-  .archive-wall-summary {
-    flex-direction: column;
-    gap: 2px;
-    align-items: flex-start;
-  }
-
-  .archive-wall-summary span + span::before {
-    display: none;
-  }
-}
-
 @media (max-width: 1100px) {
   .archive-more-settings-float {
     top: calc(var(--g-header-actual-height) + var(--g-tabbar-actual-height) + 12px);
@@ -1925,17 +1931,13 @@ onUnmounted(() => {
     min-height: 0;
   }
 
-  .archive-wall-toolbar {
-    bottom: 10px;
-    flex-direction: column;
-    gap: var(--mrr-space-2);
-    align-items: stretch;
-    width: calc(100% - 20px);
+  .archive-wall-shell {
+    grid-template-rows: minmax(240px, 60vh) auto;
+    height: auto;
   }
 
-  .archive-wall-summary {
-    flex-flow: row wrap;
-    gap: 8px;
+  .archive-wall-toolbar {
+    align-items: stretch;
   }
 
   .archive-wall-toolbar-controls {
@@ -2004,11 +2006,11 @@ onUnmounted(() => {
 
 @media (max-width: 720px) {
   .archive-wall-toolbar-actions {
-    flex-wrap: wrap;
+    flex-basis: 100%;
   }
 
   .archive-wall-type-select {
-    width: 148px;
+    flex-basis: 148px;
   }
 }
 

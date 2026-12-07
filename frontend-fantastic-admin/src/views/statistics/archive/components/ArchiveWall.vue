@@ -429,7 +429,7 @@ onUnmounted(() => {
   width: 100%;
   height: 100%;
   min-height: 0;
-  padding: var(--mrr-space-3) var(--mrr-space-3) 92px;
+  padding: var(--mrr-space-3);
   overflow: auto;
   background: var(--surface-muted);
   border: 1px solid var(--divider);
@@ -541,8 +541,7 @@ onUnmounted(() => {
 
 .archive-wall-image-stage {
   position: relative;
-  display: grid;
-  place-items: center;
+  min-width: 0;
   min-height: 0;
   aspect-ratio: 3 / 4;
   overflow: hidden;
@@ -550,10 +549,19 @@ onUnmounted(() => {
   background: var(--surface-alt);
 }
 
-.archive-wall-image-stage img {
-  display: block;
+/* Keep intrinsic scan dimensions out of grid sizing. The image and fallback
+ * occupy the exact same reserved stage, even for very tall/wide scans. */
+.archive-wall-image-stage > img,
+.archive-wall-image-stage > .archive-wall-placeholder {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
   width: 100%;
   height: 100%;
+}
+
+.archive-wall-image-stage img {
+  display: block;
   object-fit: contain;
 }
 
@@ -681,7 +689,7 @@ onUnmounted(() => {
 /* stylelint-disable-next-line media-feature-range-notation -- Chrome 86 不支持范围媒体查询 */
 @media (max-width: 720px) {
   .archive-wall {
-    padding: 8px 8px 112px;
+    padding: 8px;
   }
 }
 </style>

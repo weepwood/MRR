@@ -13,7 +13,7 @@ const viewportSize = ref({ width: 0, height: 0 })
 const zoom = ref(1)
 const original = ref(false)
 const position = ref(0)
-const visibleFraction = ref(1)
+const mapWindow = ref({ x: 0, y: 0, w: 1, h: 1 })
 const failed = ref(false)
 const retryVersion = ref(0)
 let restoring = false
@@ -36,7 +36,17 @@ const imageStyle = computed(() => dimensions.value.width
       height: `${Math.max(1, dimensions.value.height * scale.value)}px`,
     }
   : undefined)
-const mapStyle = computed(() => ({ left: `${position.value * (1 - visibleFraction.value) * 100}%`, width: `${visibleFraction.value * 100}%` }))
+const mapStyle = computed(() => ({
+  left: `${mapWindow.value.x * 100}%`,
+  top: `${mapWindow.value.y * 100}%`,
+  width: `${mapWindow.value.w * 100}%`,
+  height: `${mapWindow.value.h * 100}%`,
+}))
+const mapSize = computed(() => {
+  const { width, height } = dimensions.value
+  const factor = Math.min(160 / Math.max(1, width), 64 / Math.max(1, height))
+  return { width: `${width * factor}px`, height: `${height * factor}px` }
+})
 
 function updatePosition() {
   const el = viewport.value
@@ -44,10 +54,19 @@ function updatePosition() {
   const total = horizontal.value ? el.scrollWidth : el.scrollHeight
   const visible = horizontal.value ? el.clientWidth : el.clientHeight
   const offset = horizontal.value ? el.scrollLeft : el.scrollTop
-  visibleFraction.value = total ? Math.min(1, visible / total) : 1
   position.value = total > visible ? unit(offset / (total - visible)) : 0
   const bounds = image.value?.getBoundingClientRect()
   const view = el.getBoundingClientRect()
+  if (bounds?.width && bounds.height) {
+    const x = unit((view.left + el.clientLeft - bounds.left) / bounds.width)
+    const y = unit((view.top + el.clientTop - bounds.top) / bounds.height)
+    mapWindow.value = {
+      x,
+      y,
+      w: Math.max(0, unit((view.left + el.clientLeft + el.clientWidth - bounds.left) / bounds.width) - x),
+      h: Math.max(0, unit((view.top + el.clientTop + el.clientHeight - bounds.top) / bounds.height) - y),
+    }
+  }
   if (props.active && !restoring && dimensions.value.width && bounds?.width && bounds.height && view.width && view.height) {
     props.session?.set(props.src, {
       scale: scale.value,
@@ -103,6 +122,32 @@ function setPosition(value: number) {
   const fraction = Math.min(1, Math.max(0, value))
   if (horizontal.value) { el.scrollLeft = fraction * (el.scrollWidth - el.clientWidth) }
   else { el.scrollTop = fraction * (el.scrollHeight - el.clientHeight) }
+  updatePosition()
+}
+
+function seekMap(event: PointerEvent) {
+  if (event.type === 'pointermove' && event.buttons !== 1) { return }
+  const target = event.currentTarget as HTMLElement
+  const rect = target.getBoundingClientRect()
+  const el = viewport.value
+  const bounds = image.value?.getBoundingClientRect()
+  if (!el || !bounds || !rect.width || !rect.height) { return }
+  if (event.type === 'pointerdown') { target.setPointerCapture(event.pointerId) }
+  const view = el.getBoundingClientRect()
+  el.scrollLeft += bounds.left + unit((event.clientX - rect.left) / rect.width) * bounds.width - view.left - el.clientWidth / 2
+  el.scrollTop += bounds.top + unit((event.clientY - rect.top) / rect.height) * bounds.height - view.top - el.clientHeight / 2
+  updatePosition()
+}
+
+function mapKey(event: KeyboardEvent) {
+  const el = viewport.value
+  if (!el || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) { return }
+  event.stopPropagation()
+  event.preventDefault()
+  if (event.key === 'ArrowLeft') { el.scrollLeft -= el.clientWidth / 4 }
+  if (event.key === 'ArrowRight') { el.scrollLeft += el.clientWidth / 4 }
+  if (event.key === 'ArrowUp') { el.scrollTop -= el.clientHeight / 4 }
+  if (event.key === 'ArrowDown') { el.scrollTop += el.clientHeight / 4 }
   updatePosition()
 }
 
@@ -321,9 +366,11 @@ onUnmounted(() => observer?.disconnect())
       <img v-else :key="retryVersion" ref="image" :src="src" :alt="alt" :style="imageStyle" draggable="false" @load="onLoad" @error="failed = true">
     </div>
     <div v-if="dimensions.width" class="long-image-navigation">
-      <div class="long-image-map" aria-hidden="true">
-        <img :src="src" alt="" draggable="false" :class="{ 'is-vertical': !horizontal }">
-        <span class="long-image-map-window" :style="mapStyle" />
+      <div class="long-image-map-slot">
+        <div class="long-image-map" :style="mapSize" tabindex="0" role="group" aria-label="二维影像导航，点击或使用方向键定位" @pointerdown.prevent.stop="seekMap" @pointermove.stop="seekMap" @keydown="mapKey">
+          <img :src="src" alt="" draggable="false">
+          <span class="long-image-map-window" :style="mapStyle" aria-hidden="true" />
+        </div>
       </div>
       <input type="range" min="0" max="1000" step="1" :value="Math.round(position * 1000)" aria-label="长图阅读位置" @input="seek">
       <span>{{ Math.round(position * 100) }}%</span>
@@ -400,35 +447,39 @@ onUnmounted(() => observer?.disconnect())
   cursor: grabbing;
 }
 
+.long-image-map-slot {
+  display: flex;
+  flex: 0 0 160px;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+}
+
 .long-image-map {
   position: relative;
-  flex: 0 0 160px;
-  height: 24px;
+  flex: none;
   overflow: hidden;
+  touch-action: none;
+  cursor: crosshair;
+  outline: 1px solid var(--divider);
   background: var(--surface);
-  border: 1px solid var(--divider);
-  border-radius: var(--mrr-radius-sm);
+}
+
+.long-image-map:focus-visible {
+  outline: 2px solid var(--mrr-ring);
 }
 
 .long-image-map > img {
+  display: block;
   width: 100%;
   height: 100%;
-  object-fit: contain;
-}
-
-.long-image-map > img.is-vertical {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 24px;
-  height: 160px;
-  transform: translate(-50%, -50%) rotate(-90deg);
+  pointer-events: none;
 }
 
 .long-image-map-window {
   position: absolute;
-  top: 0;
-  bottom: 0;
+  box-sizing: border-box;
+  pointer-events: none;
   background: rgb(37 99 235 / 14%);
   border: 1px solid var(--mrr-primary);
 }

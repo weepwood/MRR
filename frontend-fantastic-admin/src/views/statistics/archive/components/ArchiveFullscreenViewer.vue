@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { createWheelTurnGate, ReaderViewportSession } from '../utils/reader-viewport'
 import { ElImageViewer } from 'element-plus'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { Z_INDEX } from '@/constants/z-index'
 import LongImageReader from './LongImageReader.vue'
 import PreviewViewerToolbar from './PreviewViewerToolbar.vue'
+import ReaderDisplayTools from './ReaderDisplayTools.vue'
 import 'element-plus/es/components/image-viewer/style/css'
 
 const props = defineProps<{
@@ -18,6 +19,14 @@ const emit = defineEmits<{ close: [], switch: [index: number], navigate: [delta:
 const nativeViewer = ref<{ setActiveItem: (index: number) => void } | null>(null)
 const useLongViewer = ref(true)
 const retryVersion = ref(0)
+const adjustmentsOpen = ref(false)
+const magnifier = ref(false)
+const enhanced = ref(false)
+watch(() => props.urls[props.index], () => {
+  adjustmentsOpen.value = false
+  magnifier.value = false
+  enhanced.value = false
+})
 function setActiveItem(index: number) {
   if (index >= 0 && index < props.urls.length) { nativeViewer.value?.setActiveItem(index) }
 }
@@ -59,6 +68,12 @@ defineExpose({ setActiveItem })
           @seek="seek"
         />
       </template>
+      <el-button size="small" :aria-pressed="magnifier" @keydown.space.stop @keydown.enter.stop @click="magnifier = !magnifier">
+        放大镜
+      </el-button>
+      <el-button size="small" :aria-expanded="adjustmentsOpen" @keydown.space.stop @keydown.enter.stop @click="adjustmentsOpen = !adjustmentsOpen">
+        图像增强<span v-if="enhanced"> · 已启用</span>
+      </el-button>
     </template>
     <template #viewer-error>
       <div class="archive-viewer-error">
@@ -79,6 +94,13 @@ defineExpose({ setActiveItem })
       :can-previous="props.index > 0"
       :can-next="props.index < props.urls.length - 1"
       @navigate="emit('navigate', $event)"
+    />
+    <ReaderDisplayTools
+      :src="props.urls[props.index] || ''"
+      :open="adjustmentsOpen"
+      :magnifier="magnifier"
+      @close="adjustmentsOpen = false"
+      @changed="enhanced = $event"
     />
   </ElImageViewer>
 </template>

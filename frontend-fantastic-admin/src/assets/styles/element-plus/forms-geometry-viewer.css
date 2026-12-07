@@ -552,3 +552,26 @@ body .el-image-viewer__wrapper .fullscreen-long-reader {
     inset: 64px 48px 168px;
   }
 }
+
+/* Only the active image presentation is filtered, never the watermark,
+ * toolbar, original resource or export pipeline. */
+body .el-image-viewer__wrapper .el-image-viewer__img,
+body .el-image-viewer__wrapper .fullscreen-long-reader .long-image-viewport > img {
+  filter: var(--mrr-reader-filter, none);
+}
+
+/* Keep optional tools inside the viewer's compact toolbar at narrow widths. */
+@media (max-width: 720px) {
+  body .mrr-reader-tools-host .el-image-viewer__actions {
+    height: auto;
+    min-height: 44px;
+    border-radius: var(--mrr-radius-lg);
+  }
+
+  body .mrr-reader-tools-host .el-image-viewer__actions__inner {
+    flex-wrap: wrap;
+    justify-content: center;
+    height: auto;
+    padding-block: var(--mrr-space-1);
+  }
+}

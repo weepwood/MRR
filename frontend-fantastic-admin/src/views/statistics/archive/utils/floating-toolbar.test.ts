@@ -6,13 +6,14 @@ describe('floating viewer toolbar', () => {
     expect(normalizePosition({ x: '0', y: 1 })).toBeNull()
     expect(normalizePosition({ x: -3, y: 8 })).toEqual({ x: 0, y: 1 })
   })
-  it('snaps to edges and center while retaining free positioning', () => {
+  it('preserves free positions near edges and center, clamping only outside bounds', () => {
     const b = toolbarBounds(1000, 800, 400, 48)
     expect(b.bottom).toBe(736)
     expect(toolbarBounds(390, 844, 374, 90).bottom).toBe(746)
-    expect(toolbarPosition(18, 17, b, true)).toEqual({ x: 0, y: 0 })
-    expect(toolbarPosition(302, 10000, b, true)).toEqual({ x: 0.5, y: 1 })
-    const p = toolbarPosition(160, 220, b, true)
+    expect(toolbarPoint(toolbarPosition(18, 17, b), b)).toEqual({ x: 18, y: 17 })
+    expect(toolbarPoint(toolbarPosition(302, 10000, b), b)).toEqual({ x: 302, y: 736 })
+    expect(toolbarPosition(-100, -100, b)).toEqual({ x: 0, y: 0 })
+    const p = toolbarPosition(160, 220, b)
     expect(toolbarPoint(p, b)).toEqual({ x: 160, y: 220 })
     const resized = toolbarPoint(p, toolbarBounds(390, 844, 374, 90))
     expect(resized.x).toBe(8)

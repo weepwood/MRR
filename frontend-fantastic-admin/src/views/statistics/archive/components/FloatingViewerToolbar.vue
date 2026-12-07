@@ -143,7 +143,11 @@ function move(event: PointerEvent) {
 function end(event: PointerEvent, cancel = false) {
   if (!drag || event.pointerId !== drag.id) { return }
   if (cancel) { saved = drag.prior }
-  else if (bar) { saved = toolbarPosition(bar.offsetLeft, bar.offsetTop, bounds(), true) }
+  else if (bar) {
+    // Retain the exact drag position rather than quantizing rounded offsets
+    // or snapping to nearby anchors on release.
+    saved ??= toolbarPosition(bar.offsetLeft, bar.offsetTop, bounds())
+  }
   drag = null
   dragging.value = false
   if (!cancel) { persist() }

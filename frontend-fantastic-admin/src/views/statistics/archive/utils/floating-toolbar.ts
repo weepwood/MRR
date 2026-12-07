@@ -14,14 +14,13 @@ export function toolbarBounds(width: number, height: number, barWidth: number, b
 export function toolbarPoint(position: ToolbarPosition, bounds: ToolbarBounds) {
   return { x: bounds.left + position.x * (bounds.right - bounds.left), y: bounds.top + position.y * (bounds.bottom - bounds.top) }
 }
-export function toolbarPosition(x: number, y: number, bounds: ToolbarBounds, snap = false): ToolbarPosition {
-  function axis(value: number, min: number, max: number, anchors: number[]) {
+export function toolbarPosition(x: number, y: number, bounds: ToolbarBounds): ToolbarPosition {
+  function axis(value: number, min: number, max: number) {
     const clamped = Math.min(max, Math.max(min, value))
     if (max === min) { return 0 }
-    const near = snap ? anchors.find(anchor => Math.abs(min + anchor * (max - min) - clamped) <= 18) : undefined
-    return near ?? (clamped - min) / (max - min)
+    return (clamped - min) / (max - min)
   }
-  return { x: axis(x, bounds.left, bounds.right, [0, 0.5, 1]), y: axis(y, bounds.top, bounds.bottom, [0, 1]) }
+  return { x: axis(x, bounds.left, bounds.right), y: axis(y, bounds.top, bounds.bottom) }
 }
 
 export type ToolbarDirection = 'horizontal' | 'vertical'

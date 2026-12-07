@@ -419,7 +419,7 @@ test('窄屏全屏增强工具不溢出，方向键与退出互不冲突', async
   await expect(page.locator('.el-image-viewer__wrapper')).toBeHidden()
 })
 
-test('全屏工具栏自由拖动、吸附、位置记忆、跟随面板与复位', async ({ page }) => {
+test('全屏工具栏自由拖动、位置记忆、跟随面板与复位', async ({ page }) => {
   await isolateLocalVisualSettings(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({ archiveLayoutMode: 'standard' })))
@@ -838,4 +838,44 @@ test('更多菜单字体统一，导航紧凑，方向与收起仅在菜单中',
   await expect(bar).toHaveClass(/is-toolbar-vertical/)
   await clickTool(page, '收起工具栏')
   await expect(bar.getByRole('button', { name: '展开工具栏' })).toBeVisible()
+})
+
+test('全屏工具栏靠近边缘和中心释放时不自动吸附', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/archive?bah=00800003')
+  await page.locator('.single-stage .fit-image').click()
+  const bar = page.locator('.mrr-floating-viewer-toolbar')
+  const handle = page.getByRole('button', { name: '移动全屏工具栏' })
+  await expect(bar).toBeVisible()
+  await expect.poll(async () => (await bar.boundingBox())!.y).toBeCloseTo(16, 0)
+  const initial = (await bar.boundingBox())!
+  const targets = [
+    { x: 24, y: 25 },
+    { x: (1440 - initial.width) / 2 + 9, y: 250 },
+    { x: 1440 - initial.width - 25, y: 900 - initial.height - 24 },
+  ]
+  for (const target of targets) {
+    const start = (await bar.boundingBox())!
+    const grip = (await handle.boundingBox())!
+    const x = grip.x + grip.width / 2
+    const y = grip.y + grip.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + target.x - start.x, y + target.y - start.y, { steps: 5 })
+    await expect.poll(async () => (await bar.boundingBox())!.x).toBeCloseTo(target.x, 0)
+    await expect.poll(async () => (await bar.boundingBox())!.y).toBeCloseTo(target.y, 0)
+    const before = (await bar.boundingBox())!
+    await page.mouse.up()
+    const after = (await bar.boundingBox())!
+    expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1)
+    expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1)
+    expect(Math.abs(after.x - target.x)).toBeLessThanOrEqual(1)
+    expect(Math.abs(after.y - target.y)).toBeLessThanOrEqual(1)
+  }
+  const saved = (await bar.boundingBox())!
+  await page.keyboard.press('Escape')
+  await page.locator('.single-stage .fit-image').click()
+  await expect.poll(async () => (await bar.boundingBox())!.x).toBeCloseTo(saved.x, 0)
+  await expect.poll(async () => (await bar.boundingBox())!.y).toBeCloseTo(saved.y, 0)
 })

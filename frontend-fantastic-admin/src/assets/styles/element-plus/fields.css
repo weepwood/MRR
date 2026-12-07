@@ -212,7 +212,7 @@ body .el-select .el-select__wrapper.is-focused .el-select__caret {
   cursor: not-allowed;
   background: var(--mrr-control-bg-disabled);
   box-shadow: 0 0 0 1px var(--mrr-border) inset;
-  opacity: 0.62;
+  opacity: 1;
 }
 
 /* Disabled fields keep the same readable foreground as the surface. */
@@ -228,15 +228,23 @@ body .el-select .el-select__wrapper.is-focused .el-select__caret {
  * 多行输入直接用属性选择器，所有支持范围内浏览器一致生效。
  */
 @supports selector(:has(*)) {
-  .el-input__wrapper:has(.el-input__inner[readonly]) {
+  .el-input:not(.is-disabled) .el-input__wrapper:has(.el-input__inner[readonly]) {
     background: var(--mrr-muted);
     box-shadow: 0 0 0 1px var(--mrr-border) inset;
   }
+
+  .el-input:not(.is-disabled) .el-input__wrapper.is-focus:has(.el-input__inner[readonly]) {
+    box-shadow: 0 0 0 1px var(--mrr-ring) inset, var(--mrr-focus-ring);
+  }
 }
 
-.el-textarea__inner[readonly] {
+.el-textarea__inner[readonly]:not(:disabled) {
   background: var(--mrr-muted);
   box-shadow: 0 0 0 1px var(--mrr-border) inset;
+}
+
+.el-textarea__inner[readonly]:not(:disabled):focus {
+  box-shadow: 0 0 0 1px var(--mrr-ring) inset, var(--mrr-focus-ring);
 }
 
 .el-form-item.is-error .el-input__wrapper,
@@ -289,10 +297,18 @@ body .el-input-number .el-input__wrapper {
   background: var(--mrr-accent);
 }
 
-.el-input-group__append,
-.el-input-group__prepend {
+body .el-input-group__append,
+body .el-input-group__prepend {
   color: var(--mrr-muted-foreground);
   background: var(--mrr-muted);
   border-color: var(--mrr-border);
-  box-shadow: none;
+}
+
+/* Adjacent field supplies the internal edge; add only the three outer edges. */
+body .el-input-group__prepend {
+  box-shadow: 1px 0 0 var(--mrr-control-border) inset, 0 1px 0 var(--mrr-control-border) inset, 0 -1px 0 var(--mrr-control-border) inset;
+}
+
+body .el-input-group__append {
+  box-shadow: -1px 0 0 var(--mrr-control-border) inset, 0 1px 0 var(--mrr-control-border) inset, 0 -1px 0 var(--mrr-control-border) inset;
 }

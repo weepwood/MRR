@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import type { SelectionIntent } from '../composables/useSelection'
 import type { GalleryImage, ViewMode } from '../types'
 import { useVirtualList } from '@vueuse/core'
 import { useImageResourceWindow } from '../composables/useImageResourceWindow'
 import { useThumbLayout } from '../composables/useThumbLayout'
 import { getTypeLabel } from '../constants'
 import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
+import { handleSelectionControlKey } from '../utils/selection-shortcuts'
 import { isFocusSelectSuppressed } from '../utils/viewer-close-focus-guard'
 import ArchiveEmptyIllustration from './ArchiveEmptyIllustration.vue'
 
@@ -26,7 +28,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   select: [index: number]
-  toggle: [img: GalleryImage]
+  toggle: [img: GalleryImage, intent?: SelectionIntent]
   cardClick: [index: number, event: MouseEvent]
 }>()
 
@@ -146,15 +148,11 @@ function onImgLoad(event: Event) {
   }
 }
 
-/* 卡片上的 Enter/Space 由页面级快捷键统一接管（回车=勾选当前预览图、空格=开关全屏），
+/* 卡片上的 Enter/Space 由页面级快捷键统一接管（回车=选中，Shift+回车=取消当前预览图、空格=开关全屏），
  * 焦点跟随预览（@focus=selectItem），无需卡片本地处理；
- * 勾选框是独立控件，保留自己的 Enter/Space 语义。 */
+ * 勾选框是独立控件，Enter/Shift+Enter 明确选择，Space 切换。 */
 function onToggleKeydown(img: GalleryImage, event: KeyboardEvent) {
-  if (event.key === 'Enter' || event.key === ' ') {
-    event.preventDefault()
-    event.stopPropagation()
-    emit('toggle', img)
-  }
+  handleSelectionControlKey(event, intent => emit('toggle', img, intent))
 }
 
 function scrollToIndex(index: number) {
@@ -265,6 +263,7 @@ defineExpose({ resetVisible, scrollToIndex })
               class="thumb-check"
               :class="{ checked: props.isSelected(img) }"
               role="checkbox"
+              aria-keyshortcuts="Enter Shift+Enter Space"
               :aria-checked="props.isSelected(img)"
               :aria-label="`勾选第 ${index + 1} 张影像`"
               tabindex="0"

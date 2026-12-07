@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ArchiveWallArrangement, ArchiveWallDensity } from '../composables/useArchiveLocalPreferences'
+import type { SelectionIntent } from '../composables/useSelection'
 import type { GalleryImage } from '../types'
 import type { ImageShape } from '../utils/image-geometry'
 import type { ReaderViewportSession } from '../utils/reader-viewport'
@@ -11,6 +12,7 @@ import { useViewerImageShape } from '../composables/useViewerImageShape'
 import { getTypeLabel } from '../constants'
 import { classifyImage, isLongImage } from '../utils/image-geometry'
 import { createWheelTurnGate } from '../utils/reader-viewport'
+import { handleSelectionControlKey } from '../utils/selection-shortcuts'
 import { isFocusSelectSuppressed, suppressFocusSelect } from '../utils/viewer-close-focus-guard'
 import ArchiveFullscreenViewer from './ArchiveFullscreenViewer.vue'
 import PreviewActionBar from './PreviewActionBar.vue'
@@ -40,7 +42,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   select: [index: number]
-  toggle: [image: GalleryImage]
+  toggle: [image: GalleryImage, intent?: SelectionIntent]
   cardClick: [index: number, event: MouseEvent]
   saveType: [image: GalleryImage, type: number]
 }>()
@@ -207,20 +209,20 @@ function navigateLongViewer(delta: number) {
   navigateViewer(delta)
 }
 
-function toggleViewerImage() {
+function toggleViewerImage(intent?: SelectionIntent) {
   const image = viewerImage.value
   if (!image || !props.selectionEnabled) {
     return
   }
-  emit('toggle', image)
+  emit('toggle', image, intent)
 }
 
-function toggleImage(image: GalleryImage | undefined, index: number) {
+function toggleImage(image: GalleryImage | undefined, index: number, intent?: SelectionIntent) {
   if (!image || !props.selectionEnabled) {
     return
   }
   selectImage(index)
-  emit('toggle', image)
+  emit('toggle', image, intent)
 }
 
 function onCardClick(index: number, event: MouseEvent) {
@@ -286,7 +288,7 @@ function adjacentRow(index: number, direction: number) {
 }
 
 function onItemKeydown(index: number, event: KeyboardEvent) {
-  // Enter/Space 已由页面级快捷键统一接管（回车=勾选当前预览图、空格=开关全屏），
+  // Enter/Space 已由页面级快捷键统一接管（回车=选中，Shift+回车=取消当前预览图、空格=开关全屏），
   // 不能在这里拦冒泡；卡片只负责方向键/Home/End 的网格移动（拦截冒泡防止页面重复导航）。
   let nextIndex: number | null = null
   if (event.key === 'ArrowLeft') {
@@ -438,9 +440,11 @@ onUnmounted(() => {
             v-if="props.selectionEnabled"
             type="button"
             class="archive-wall-check"
+            aria-keyshortcuts="Enter Shift+Enter Space"
             :class="{ checked: props.isSelected(image) }"
             :aria-label="props.isSelected(image) ? `取消选择第 ${index + 1} 张影像` : `选择第 ${index + 1} 张影像`"
             :aria-pressed="props.isSelected(image)"
+            @keydown="handleSelectionControlKey($event, intent => toggleImage(image, index, intent))"
             @click.stop="toggleImage(image, index)"
           >
             <svg v-if="props.isSelected(image)" viewBox="0 0 16 16" width="10" height="10" aria-hidden="true">

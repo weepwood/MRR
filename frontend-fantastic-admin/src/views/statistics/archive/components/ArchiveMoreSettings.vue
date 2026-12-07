@@ -70,7 +70,9 @@ const activeView = ref<'display' | 'shortcuts'>('display')
 
 /* 与 archive.vue onKeydown 的全局快捷键保持一致，改动任一处须同步另一处。 */
 const shortcuts: { keys: string[], label: string }[] = [
-  { keys: ['Enter'], label: '勾选 / 取消当前预览的影像' },
+  { keys: ['Enter'], label: '选中当前影像（重复按下保持选中）' },
+  { keys: ['Shift', 'Enter'], label: '取消选中当前影像' },
+  { keys: ['Ctrl / ⌘', 'Z'], label: '阅读区域内撤销最近一次选中操作' },
   { keys: ['Space'], label: '开启或关闭全屏预览' },
   { keys: ['W'], label: '上一张' },
   { keys: ['S'], label: '下一张' },

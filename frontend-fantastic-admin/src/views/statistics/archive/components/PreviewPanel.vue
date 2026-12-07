@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ArchiveFitMode } from '../composables/useArchiveLocalPreferences'
+import type { SelectionIntent } from '../composables/useSelection'
 import type { GalleryImage } from '../types'
 import type { ImageShape } from '../utils/image-geometry'
 import type { ReaderViewportSession } from '../utils/reader-viewport'
@@ -44,7 +45,7 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
-  toggle: []
+  toggle: [intent?: SelectionIntent]
   saveType: [image: GalleryImage, type: number]
   navigate: [delta: number]
   select: [index: number]
@@ -325,7 +326,7 @@ onUnmounted(() => {
         :show-type-code="props.showTypeCode"
         @save-type="(image, type) => emit('saveType', image, type)"
         @navigate="emit('navigate', $event)"
-        @toggle="emit('toggle')"
+        @toggle="emit('toggle', $event)"
       />
 
       <LongImageReader
@@ -394,7 +395,7 @@ onUnmounted(() => {
             :show-type-code="props.showTypeCode"
             @save-type="(image, type) => emit('saveType', image, type)"
             @navigate="emit('navigate', $event)"
-            @toggle="emit('toggle')"
+            @toggle="emit('toggle', $event)"
           />
         </template>
       </ArchiveFullscreenViewer>

@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import type { SelectionIntent } from '../composables/useSelection'
 import type { GalleryImage } from '../types'
 import { ArrowLeft, ArrowRight, ListFilter, Square, SquareCheck } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { getTypeLabel, TYPE_OPTIONS } from '../constants'
 import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
+import { handleSelectionControlKey } from '../utils/selection-shortcuts'
 
 defineOptions({ name: 'PreviewActionBar' })
 
@@ -30,12 +32,16 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   saveType: [image: GalleryImage, type: number]
   navigate: [delta: number]
-  toggle: []
+  toggle: [intent?: SelectionIntent]
 }>()
 
 function navigate(delta: number, event: MouseEvent) {
   emit('navigate', delta)
   restoreReaderFocusAfterPointer(event)
+}
+
+function selectionKey(event: KeyboardEvent) {
+  handleSelectionControlKey(event, intent => emit('toggle', intent))
 }
 
 function toggle(event: MouseEvent) {
@@ -102,11 +108,11 @@ watch(() => props.image, () => {
         <el-button :circle="!props.inline" size="small" :icon="ArrowLeft" :disabled="props.index === 0" aria-label="上一张影像" @keydown.space.stop @keydown.enter.stop @click="navigate(-1, $event)" />
         <el-button :circle="!props.inline" size="small" :icon="ArrowRight" :disabled="props.index >= props.total - 1" aria-label="下一张影像" @keydown.space.stop @keydown.enter.stop @click="navigate(1, $event)" />
       </div>
-      <button v-if="props.item === 'selection'" type="button" class="viewer-action viewer-selection-action" :disabled="!props.showSelectionStatus || !props.image" :aria-pressed="props.isSelected" :aria-label="`P${props.image?.pages ?? '-'} ${props.isSelected ? '已选' : '选中'}`" :title="props.isSelected ? '取消选中影像' : '选中影像'" @keydown.space.stop @keydown.enter.stop @click="toggle">
+      <button v-if="props.item === 'selection'" type="button" class="viewer-action viewer-selection-action" :disabled="!props.showSelectionStatus || !props.image" :aria-pressed="props.isSelected" :aria-label="`P${props.image?.pages ?? '-'} ${props.isSelected ? '已选' : '选中'}`" aria-keyshortcuts="Enter Shift+Enter Space" title="Enter 选中 · Shift + Enter 取消 · 点击切换" @keydown="selectionKey" @click="toggle">
         <component :is="props.isSelected ? SquareCheck : Square" :size="18" />
         <span v-if="props.menu">{{ props.isSelected ? '取消选中影像' : '选中影像' }}</span>
       </button>
-      <el-button v-else-if="props.showSelectionStatus" size="small" type="primary" :plain="!props.isSelected" @keydown.space.stop @keydown.enter.stop @click="toggle">
+      <el-button v-else-if="props.showSelectionStatus" size="small" type="primary" :plain="!props.isSelected" aria-keyshortcuts="Enter Shift+Enter Space" title="Enter 选中 · Shift + Enter 取消 · 点击切换" @keydown="selectionKey" @click="toggle">
         P{{ props.image?.pages ?? '-' }} {{ props.isSelected ? '已选' : '选中' }}
       </el-button>
     </div>

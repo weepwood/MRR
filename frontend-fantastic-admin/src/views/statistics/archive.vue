@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ArchiveLocalPreferences, ArchiveTypeDisplayMode } from './archive/composables/useArchiveLocalPreferences'
 import type { ArchiveSearchHistoryItem } from './archive/composables/useArchiveSearchHistory'
+import type { SelectionIntent } from './archive/composables/useSelection'
 import type { GalleryImage, ViewMode } from './archive/types'
 import type { PrintPlan } from './archive/utils/print-document'
 import type { ArchiveExportJob } from '@/api/modules/archive-export'
@@ -136,6 +137,10 @@ const {
   selectedItems,
   isSelected,
   toggleSelect,
+  selectImage: selectCheckedImage,
+  deselectImage,
+  undoSelection,
+  clearUndo,
   toggleItems,
   selectItems,
   keyOf,
@@ -718,8 +723,8 @@ function handleCardClick(index: number, event: MouseEvent) {
   }
 }
 
-function toggleImageSelection(image: GalleryImage) {
-  if (!showSelectionStatus.value) {
+function toggleImageSelection(image: GalleryImage, intent: SelectionIntent = 'toggle') {
+  if (!showSelectionStatus.value || loading.value || idCardLoading.value) {
     return
   }
   // Virtual-list rows may wrap the source object. Resolve by stable image
@@ -734,7 +739,9 @@ function toggleImageSelection(image: GalleryImage) {
   if (index >= 0) {
     selectionAnchor = { scope, index }
   }
-  toggleSelect(current)
+  if (intent === 'select') { selectCheckedImage(current) }
+  else if (intent === 'deselect') { deselectImage(current) }
+  else { toggleSelect(current) }
 }
 
 function selectType(value: number | 'all') {
@@ -769,9 +776,9 @@ function toggleFilteredSelection() {
   toggleItems(filteredImages.value)
 }
 
-function toggleCurrent() {
+function toggleCurrent(intent: SelectionIntent = 'toggle') {
   if (currentImage.value) {
-    toggleImageSelection(currentImage.value)
+    toggleImageSelection(currentImage.value, intent)
   }
 }
 
@@ -965,13 +972,12 @@ function isActivatableTarget(target: HTMLElement | null): boolean {
   if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
     return true
   }
-  return Boolean(target.closest('button, a, select, [role="checkbox"], [role="switch"], [role="radio"], [role="combobox"], [role="menuitem"], [role="option"], [role="slider"], [contenteditable], .el-dialog, .el-message-box, .el-popover, .el-select__popper'))
+  return Boolean(target.closest('button, a, select, [role="checkbox"], [role="switch"], [role="radio"], [role="combobox"], [role="menuitem"], [role="option"], [role="slider"], [contenteditable], .el-dialog, .el-message-box, .el-popover, .el-select__popper, .reader-more-panel, .reader-adjustments'))
 }
 
 function onKeydown(e: KeyboardEvent) {
   if (printOpen.value) { return }
-  // 带修饰键的组合（Ctrl+W / Ctrl+S 等）是浏览器/系统快捷键，不参与页面导航
-  if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) {
+  if (e.defaultPrevented || e.isComposing || e.altKey) {
     return
   }
   const target = e.target as HTMLElement | null
@@ -983,9 +989,21 @@ function onKeydown(e: KeyboardEvent) {
   }
 
   const previewOpen = isImagePreviewOpen()
+  // Only undo inside the reader, not in text inputs or other app surfaces.
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+    if (showSelectionStatus.value && !e.repeat && !loading.value && !idCardLoading.value
+      && target?.closest('.preview-panel, .archive-wall, .thumb-item, .el-image-viewer__wrapper')) {
+      if (undoSelection()) {
+        e.preventDefault()
+        selectionAnchor = null
+      }
+    }
+    return
+  }
+  if (e.ctrlKey || e.metaKey) { return }
 
   // 全局统一快捷键（无论缩略图/平铺/全屏模式）：
-  // 空格 = 开启全屏预览，再按一次关闭；回车 = 勾选/取消当前预览的这张图。
+  // 空格 = 开启全屏预览，再按一次关闭；回车 = 选中；Shift+回车 = 取消当前预览图。
   if (e.key === ' ' || e.code === 'Space') {
     e.preventDefault()
     if (previewOpen) {
@@ -998,8 +1016,8 @@ function onKeydown(e: KeyboardEvent) {
   }
   if (e.key === 'Enter') {
     e.preventDefault()
-    if (showSelectionStatus.value) {
-      toggleCurrent()
+    if (showSelectionStatus.value && !e.repeat && !loading.value && !idCardLoading.value) {
+      toggleCurrent(e.shiftKey ? 'deselect' : 'select')
     }
     return
   }
@@ -1068,6 +1086,7 @@ watch(
 )
 
 watch(selectedIds, persistSelection)
+watch([selectionStorageKey, showSelectionStatus, () => userStore.sessionEpoch, () => userStore.isSessionVerified], clearUndo, { flush: 'sync' })
 
 watch(() => archiveSettings.archiveRememberSelection, (enabled) => {
   if (!enabled && selectionStorageKey.value) {
@@ -1185,7 +1204,7 @@ onUnmounted(() => {
               <el-button size="small" :type="filteredImagesSelected ? 'primary' : undefined" plain @click="toggleFilteredSelection">
                 {{ filteredImagesSelected ? '取消当前全选' : '全选当前类型' }}
               </el-button>
-              <span class="archive-wall-selected-count">已选 {{ selectedCount }} 张</span>
+              <span class="archive-wall-selected-count" aria-live="polite">已选 {{ selectedCount }} 张</span>
             </template>
 
             <div v-if="!isExternalTicketMode" class="archive-wall-toolbar-actions">
@@ -1333,7 +1352,7 @@ onUnmounted(() => {
           -->
           <div v-if="images.length > 0 && (showSelectionStatus || !isExternalTicketMode)" class="archive-bottom-actions">
             <div class="archive-selection-actions" role="group" :aria-label="`对已选 ${selectedCount} 张影像的操作`">
-              <span v-if="showSelectionStatus" class="archive-selection-count" :class="{ 'is-empty': !selectedCount }">
+              <span v-if="showSelectionStatus" class="archive-selection-count" aria-live="polite" :class="{ 'is-empty': !selectedCount }">
                 已选 <b>{{ selectedCount }}</b> 张
               </span>
               <el-button

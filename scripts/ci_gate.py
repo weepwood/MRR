@@ -53,7 +53,8 @@ def classify_paths(paths, mode='pr') -> dict[str, bool]:
     paths = [p.strip().replace('\\', '/').removeprefix('./') for p in paths if p.strip()]
     frontend, backend = frontend_scope(paths), backend_scope(paths)
     pages_demo_smoke = frontend.build_changed or any(
-        path in (PAGES_DEMO_SMOKE_WORKFLOW, 'VERSION', 'release-baseline.json',
+        path in (PAGES_DEMO_SMOKE_WORKFLOW, '.github/workflows/release-on-version-bump.yml',
+                 'scripts/pages_release.py', 'scripts/tests/test_pages_release.py', 'VERSION', 'release-baseline.json',
                  FRONTEND_ROOT + 'e2e/smoke-pages-demo.mjs')
         or (path.startswith(FRONTEND_ROOT) and not path.lower().endswith('.md')
             and not path.startswith((FRONTEND_ROOT + 'e2e/', FRONTEND_ROOT + 'e2e-live/'))

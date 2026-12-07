@@ -197,6 +197,9 @@ class CiGateTest(unittest.TestCase):
             'frontend-fantastic-admin/.env.pages.example',
             'frontend-fantastic-admin/e2e/smoke-pages-demo.mjs',
             '.github/workflows/deploy-pages-demo.yml',
+            '.github/workflows/release-on-version-bump.yml',
+            'scripts/pages_release.py',
+            'scripts/tests/test_pages_release.py',
             'VERSION',
             'release-baseline.json',
         ):

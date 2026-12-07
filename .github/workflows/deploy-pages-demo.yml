@@ -2,47 +2,62 @@ name: deploy-pages-demo
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      source_sha:
+        description: Exact commit of the newly published Release
+        required: true
+        type: string
   pull_request:
     paths:
       - '.github/workflows/deploy-pages-demo.yml'
-      - 'frontend-fantastic-admin/**'
-      - 'VERSION'
-      - 'release-baseline.json'
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/deploy-pages-demo.yml'
+      - '.github/workflows/release-on-version-bump.yml'
+      - 'scripts/pages_release.py'
+      - 'scripts/tests/test_pages_release.py'
       - 'frontend-fantastic-admin/**'
       - 'VERSION'
       - 'release-baseline.json'
 
-# PR 上连续推送时只保留最新一次运行；main 发布不中途取消，避免 Pages 部署半途而废。
+# PR 仅验证；正式 Release 与 main 手动恢复共用部署串行组，不中断在途部署。
 concurrency:
   group: github-pages-mrr-demo-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   scope:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
       pages_demo_smoke: ${{ steps.select.outputs.pages_demo_smoke }}
+      source_sha: ${{ steps.release.outputs.source_sha }}
+      version: ${{ steps.release.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Select Pages demo validation scope
+        if: github.event_name == 'pull_request'
         id: select
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 -m scripts.ci_gate scope --mode pr --base "${PR_BASE_SHA}" --head "${PR_HEAD_SHA}" --output "${GITHUB_OUTPUT}"
+      - name: Resolve latest published Release
+        if: github.event_name != 'pull_request'
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ inputs.source_sha }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          python3 -m scripts.pages_release resolve --sha "$EXPECTED_SHA" --output "$GITHUB_OUTPUT"
 
   build:
     needs: scope
-    if: always() && (github.event_name != 'pull_request' || (needs.scope.result == 'success' && needs.scope.outputs.pages_demo_smoke != 'false'))
+    if: >-
+      ${{ !cancelled() && needs.scope.result == 'success' &&
+          (github.event_name != 'pull_request' || needs.scope.outputs.pages_demo_smoke != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -53,6 +68,9 @@ jobs:
     steps:
       - name: 检出代码
         uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.scope.outputs.source_sha || github.sha }}
+          persist-credentials: false
 
       - name: 配置 pnpm
         uses: pnpm/action-setup@v6
@@ -73,7 +91,17 @@ jobs:
         run: cp .env.pages.example .env.pages
 
       - name: 构建静态演示版本
-        run: pnpm build:pages
+        env:
+          MRR_GIT_COMMIT: ${{ needs.scope.outputs.source_sha || github.sha }}
+          EXPECTED_VERSION: ${{ needs.scope.outputs.version }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$MRR_GIT_COMMIT"
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            test -n "$EXPECTED_VERSION"
+            test "$(tr -d '\r\n' < ../VERSION)" = "$EXPECTED_VERSION"
+          fi
+          pnpm build:pages
+          python3 -c 'import json, os; from pathlib import Path; Path("dist-pages/build-info.json").write_text(json.dumps({"version": Path("../VERSION").read_text().strip(), "source_sha": os.environ["MRR_GIT_COMMIT"], "mode": "mock"}) + "\n")'
 
       - name: 读取 Playwright 版本
         id: playwright
@@ -106,20 +134,63 @@ jobs:
           path: frontend-fantastic-admin/dist-pages
 
   deploy:
-    if: github.event_name != 'pull_request'
-    needs: build
+    needs: [scope, build]
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' &&
+          github.event_name != 'pull_request' && needs.scope.result == 'success' &&
+          needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Recheck latest Release before deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ needs.scope.outputs.source_sha }}
+        run: |
+          test -n "$EXPECTED_SHA"
+          python3 -m scripts.pages_release resolve --sha "$EXPECTED_SHA"
       - name: 配置 GitHub Pages
         uses: actions/configure-pages@v6
 
       - name: 发布 Pages 演示站
         id: deployment
         uses: actions/deploy-pages@v5
+
+      - name: Verify public Pages identity
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+          EXPECTED_VERSION: ${{ needs.scope.outputs.version }}
+          EXPECTED_SHA: ${{ needs.scope.outputs.source_sha }}
+        run: python3 -m scripts.pages_release verify --url "$PAGE_URL" --version "$EXPECTED_VERSION" --sha "$EXPECTED_SHA"
+
+  summary:
+    needs: [scope, build, deploy]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require deployment for a published Release
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          BUILD: ${{ needs.build.result }}
+          DEPLOY: ${{ needs.deploy.result }}
+          SMOKE: ${{ needs.scope.outputs.pages_demo_smoke }}
+        run: |
+          test "$SCOPE" = success
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            test "$DEPLOY" = skipped
+            if [ "$SMOKE" = false ]; then test "$BUILD" = skipped; else test "$BUILD" = success; fi
+          else
+            test "$BUILD" = success
+            test "$DEPLOY" = success
+          fi

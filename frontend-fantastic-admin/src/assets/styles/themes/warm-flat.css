@@ -114,6 +114,7 @@ html[data-mrr-palette="gr8r"],
 
   /* text / link 的左右留白两族都收在 8px，扁平风格里文字按钮不该有横向余量。 */
   --mrr-button-padding-x-text: 8px;
+  --mrr-button-outline-bg: var(--mrr-card);
 }
 
 /*
@@ -133,7 +134,6 @@ html[data-mrr-palette="gr8r"] .el-button,
 /* 禁用的默认按钮必须退出这条规则，否则发丝描边和白底会盖掉下面的禁用灰。 */
 html[data-mrr-palette="gr8r"] .el-button:not(.el-button--primary):not(.el-button--success):not(.el-button--warning):not(.el-button--danger):not(.el-button--info):not(.is-link):not(.is-text):not(.is-disabled),
 .mrr-local-warm-preview .el-button:not(.el-button--primary):not(.el-button--success):not(.el-button--warning):not(.el-button--danger):not(.el-button--info):not(.is-link):not(.is-text):not(.is-disabled) {
-  background: var(--mrr-card);
   border-color: var(--mrr-border-strong);
   box-shadow: none;
 }

@@ -20,6 +20,7 @@ createApp({
     const on = ref(false)
     const slider = ref(40)
     return () => h('main', { style: 'max-width:680px;margin:24px auto;padding:16px;display:grid;gap:16px;background:var(--mrr-card)' }, [
+      h('div', { 'data-testid': 'outline-variants', 'style': 'display:flex;flex-wrap:wrap;gap:8px' }, [h(ElButton, {}, () => '默认描边'), ...(['primary', 'success', 'warning', 'danger', 'info'] as const).map(type => h(ElButton, { type, plain: true }, () => type)), h(ElButton, { text: true }, () => '文字操作'), h(ElButton, { type: 'primary', link: true }, () => '链接操作'), h(ElButton, { type: 'primary' }, () => '主要操作')]),
       h('div', { 'data-testid': 'buttons' }, [
         h(ElButton, { type: 'primary', plain: true, disabled: true }, () => '禁用描边'),
         h(ElButton, { type: 'primary', link: true, disabled: true }, () => '禁用链接'),

@@ -44,7 +44,7 @@ html:root {
   line-height: 1;
   color: var(--mrr-foreground);
   white-space: nowrap;
-  background: var(--mrr-background);
+  background: var(--mrr-button-outline-bg);
   border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-control-radius);
   box-shadow: var(--mrr-shadow-xs);
@@ -120,7 +120,7 @@ html:root {
  * 少了它，禁用的默认按钮会拿到可用的白底与前景色，看起来仍可点击。 */
 .el-button:not(.el-button--primary):not(.el-button--success):not(.el-button--warning):not(.el-button--danger):not(.el-button--info):not(.is-link):not(.is-text):not(.is-disabled) {
   color: var(--mrr-foreground);
-  background: var(--mrr-background);
+  background: var(--mrr-button-outline-bg);
   border-color: var(--mrr-border);
 }
 
@@ -171,13 +171,13 @@ html:root {
 }
 
 body .el-button.is-plain {
-  background: transparent;
+  background: var(--mrr-button-outline-bg);
   box-shadow: none;
 }
 
 body .el-button--primary.is-plain {
   color: var(--mrr-primary);
-  background: transparent;
+  background: var(--mrr-button-outline-bg);
   border-color: color-mix(in srgb, var(--mrr-primary) 45%, var(--mrr-border));
 }
 
@@ -189,7 +189,7 @@ body .el-button--primary.is-plain:not(.is-disabled):hover {
 
 body .el-button--danger.is-plain {
   color: var(--mrr-destructive);
-  background: transparent;
+  background: var(--mrr-button-outline-bg);
   border-color: color-mix(in srgb, var(--mrr-destructive) 38%, var(--mrr-border));
 }
 
@@ -200,7 +200,7 @@ body .el-button--danger.is-plain:not(.is-disabled):hover {
 
 body .el-button--success.is-plain {
   color: var(--mrr-tone-success);
-  background: transparent;
+  background: var(--mrr-button-outline-bg);
   border-color: var(--mrr-tone-success-border);
 }
 
@@ -212,7 +212,7 @@ body .el-button--success.is-plain:not(.is-disabled):hover {
 
 body .el-button--warning.is-plain {
   color: var(--mrr-tone-warning);
-  background: transparent;
+  background: var(--mrr-button-outline-bg);
   border-color: var(--mrr-tone-warning-border);
 }
 
@@ -224,7 +224,7 @@ body .el-button--warning.is-plain:not(.is-disabled):hover {
 
 body .el-button--info.is-plain {
   color: var(--mrr-tone-neutral);
-  background: transparent;
+  background: var(--mrr-button-outline-bg);
   border-color: var(--mrr-tone-neutral-border);
 }
 

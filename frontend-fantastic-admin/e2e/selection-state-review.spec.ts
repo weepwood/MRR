@@ -17,6 +17,17 @@ for (const palette of ['mrr', 'gr8r'] as const) {
         return result
       })
       const problems: string[] = []
+      const variants = page.getByTestId('outline-variants')
+      const normal = await variants.getByRole('button', { name: '默认描边' }).evaluate(el => getComputedStyle(el).backgroundColor)
+      for (const name of ['primary', 'success', 'warning', 'danger', 'info']) {
+        const button = variants.getByRole('button', { name, exact: true })
+        const background = await button.evaluate(el => getComputedStyle(el).backgroundColor)
+        if (background !== normal) { problems.push(`${name} outline surface: ${background} != ${normal}`) }
+      }
+      for (const name of ['文字操作', '链接操作']) {
+        await expect(variants.getByRole('button', { name, exact: true })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      }
+      await expect(variants.getByRole('button', { name: '主要操作', exact: true })).toHaveCSS('background-color', colors.primary)
       for (const name of ['禁用描边', '禁用链接', '禁用文字']) {
         const button = page.getByRole('button', { name, exact: true })
         await expect(button).toBeDisabled()

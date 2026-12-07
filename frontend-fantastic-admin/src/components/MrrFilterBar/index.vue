@@ -414,7 +414,7 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
  * Keep native focus and disabled states; do not recolor dialog confirmations. */
 .mrr-filter-bar__business :deep(.el-button--primary.is-plain:not(.is-disabled)) {
   color: var(--mrr-tone-primary-ink);
-  background: var(--mrr-card);
+  background: var(--mrr-button-outline-bg);
   border-color: var(--mrr-border);
   box-shadow: var(--mrr-shadow-xs);
 }

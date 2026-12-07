@@ -155,6 +155,9 @@
   /* text / link / ghost 没有底与描边，左右留白收窄一档，与 Element Plus 对齐。 */
   --mrr-button-padding-x-text: 8px;
 
+  /* Same rest surface for neutral and semantic outline buttons. */
+  --mrr-button-outline-bg: var(--mrr-background);
+
   /* MRR 品牌色：运行时会按「主题主色」重新推导，这里的值对应默认主色 #2563EB 的明亮模式。 */
   --color-primary: #2563eb;
   --color-primary-hover: #1f55cc;

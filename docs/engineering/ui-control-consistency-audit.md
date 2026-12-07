@@ -65,3 +65,9 @@ UI-01/02：扩展真实页面字段、组合输入错误/焦点/禁用叠加、�
 - 兼容债务分类：1处依赖容器查询区间、39处产物高级选择器、10处源码硬编码动效时长仍为既有非阻断提示；90处直接混色声明已保存逐条清单（背景44、边框33、阴影11、文字2）。登录品牌区两处文字由 browser-compatibility.css 显式回退至 foreground。唯一无混色回退块的 views CSS 分块有3条工作台装饰声明（空态底色、已选色样底色及阴影）；源码保留空态虚线边、文本、色样边框及 aria-pressed，但未用实际 Chrome86 验证降级表现，不能认为所有装饰/状态在旧版视觉等价。其他分块存在回退块不意味着逐条覆盖。未为降低警告计数重写已通过的控件。
 - 本地证据目录 `~/Documents/MRR-local-artifacts/ui08-6b6e0d1a/`：full-e2e.log、full-e2e-report.json、ui08-status.json、color-mix-inventory.json、pages-visual/（metrics.json、settled-archive-boxes.json、24张PNG）；全量日志 SHA256 `34063cf670e008f4f48aecf4d94788d3ba236358cc5890b9a68ee785ca13ef7b`。第六批全量前端单元1369/1369、生产构建、Pages构建及冒烟、Chrome86静态门禁均已通过。
 - 结论：UI-01—UI-08 本地现代 Chromium/Mock 首轮治理与综合验收通过，可作为后续评审候选。真实 Chrome86、真实触屏设备、生产数据场景及全部历史像素快照比较仍未完成；不声称全站视觉无缺陷或旧浏览器完全兼容。未推送、未合并、未改变 VERSION、未发行。最终合并/发布及旧浏览器实机验收按后续明确授权进行。
+
+## 人工验收补充：描边按钮背景统一
+
+- 旧 Pages 用户管理实测查询/重置 `rgb(248, 250, 252)`，创建用户 `rgb(255, 255, 255)`；筛选栏 business 主色描边局部使用 card 底，而普通按钮使用 background。五种语义描边的独立真实 Chromium 测试在四套主题全部复现透明底与普通底不一致。
+- 新增 `--mrr-button-outline-bg` 单一底色令牌：经典沿用 background，暖色及局部暖色预览沿用 card；普通、五种语义描边、筛选 business 共用。保留主按钮实色、文字/链接透明、危险语义、hover、disabled 及 loading 行为。未改变业务流程。
+- 共享样式96/96；用户管理、选择控件、按钮迁移与状态回归20/20 Chromium及1项预热通过，零重试；Pages构建与本地实际用户管理底色复验通过。未重新执行全仓E2E或旧浏览器实机验收。

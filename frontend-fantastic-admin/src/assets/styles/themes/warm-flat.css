@@ -300,19 +300,6 @@ html[data-mrr-palette="gr8r"] .el-dialog:not(.mrr-dialog-shell) > .el-dialog__fo
 
 /* ===== 10. 分段控件与选项卡 ===== */
 
-/*
- * 分段控件从胶囊改为 6px 轨道：胶囊属于「圆润」语汇，与扁平主题的方角冲突。
- * 选中项用白底 + 发丝描边抬起，不使用主色填充，避免与主按钮抢注意力。
- */
-html[data-mrr-palette="gr8r"] body .el-segmented {
-  border-radius: var(--mrr-radius-sm);
-}
-
-html[data-mrr-palette="gr8r"] body .el-segmented .el-segmented__item-selected {
-  border-radius: var(--mrr-radius-sm);
-  box-shadow: var(--mrr-shadow-xs), 0 0 0 1px var(--mrr-border);
-}
-
 html[data-mrr-palette="gr8r"] .el-tabs__active-bar {
   height: 2px;
   border-radius: 2px;

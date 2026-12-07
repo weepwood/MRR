@@ -17,6 +17,7 @@ const validationError = computed(() => validationName.value.trim() ? '' : '请�
 const note = ref('这里是可编辑的示例说明。')
 const nativeNote = ref('这里是可编辑的示例说明。')
 const source = ref('local')
+const segmentChoice = ref('hidden')
 const nativeSource = ref('local')
 const version = ref<number>()
 const date = ref('2026-11-12')
@@ -138,6 +139,16 @@ const options = [{ label: '本地示例', value: 'local' }, { label: '归档示�
         </p>
       </el-tab-pane>
     </MrrSegmentedTabs>
+    <el-segmented
+      v-model="segmentChoice"
+      block
+      aria-label="分段选择示例"
+      :options="[
+        { label: '隐藏', value: 'hidden' },
+        { label: '半隐藏', value: 'semi-hidden' },
+        { label: '不隐藏', value: 'visible' },
+      ]"
+    />
     <div class="example-row">
       <MrrTooltip content="这是组件说明提示，支持键盘聚焦。">
         <el-button class="mrr-button-flow" :auto-insert-space="false">

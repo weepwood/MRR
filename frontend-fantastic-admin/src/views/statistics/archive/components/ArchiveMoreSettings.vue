@@ -96,7 +96,7 @@ const mouseGestures: { keys: string[], label: string }[] = [
           class="settings-view-switch"
           block
           size="small"
-          :model-value="activeView"
+          :model-value="activeView" aria-label="设置分类"
           :options="[
             { label: '显示设置', value: 'display' },
             { label: '操作说明', value: 'shortcuts' },
@@ -114,7 +114,7 @@ const mouseGestures: { keys: string[], label: string }[] = [
             <span>工作区布局</span>
             <el-segmented
               class="layout-preview-segment"
-              :model-value="props.layoutMode"
+              :model-value="props.layoutMode" aria-label="工作区布局"
               size="small"
               :options="[
                 { label: '标准浏览', value: 'standard' },
@@ -135,7 +135,7 @@ const mouseGestures: { keys: string[], label: string }[] = [
             <div class="settings-row">
               <span>缩略图展示</span>
               <el-segmented
-                :model-value="props.viewMode"
+                :model-value="props.viewMode" aria-label="缩略图展示"
                 size="small"
                 :options="[
                   { label: '缩略图', value: 'thumb' },
@@ -148,7 +148,7 @@ const mouseGestures: { keys: string[], label: string }[] = [
             <div class="settings-row">
               <span>预览方式</span>
               <el-segmented
-                :model-value="props.previewMode"
+                :model-value="props.previewMode" aria-label="预览方式"
                 size="small"
                 :options="[
                   { label: '单页', value: 'single' },
@@ -162,7 +162,7 @@ const mouseGestures: { keys: string[], label: string }[] = [
             <div v-if="props.previewMode === 'single'" class="settings-row">
               <span>适应方向</span>
               <el-segmented
-                :model-value="props.fitMode"
+                :model-value="props.fitMode" aria-label="适应方向"
                 size="small"
                 :options="[
                   { label: '高度', value: 'height' },
@@ -209,7 +209,7 @@ const mouseGestures: { keys: string[], label: string }[] = [
             <div class="settings-row settings-row--stacked">
               <span>平铺密度</span>
               <el-segmented
-                :model-value="props.wallDensity"
+                :model-value="props.wallDensity" aria-label="平铺密度"
                 size="small"
                 :options="[
                   { label: '紧凑', value: 'compact' },
@@ -249,7 +249,7 @@ const mouseGestures: { keys: string[], label: string }[] = [
           <div class="settings-row">
             <span>分类展示</span>
             <el-segmented
-              :model-value="props.typeDisplayMode"
+              :model-value="props.typeDisplayMode" aria-label="分类展示"
               size="small"
               :options="[
                 { label: '双栏', value: 'double-column' },
@@ -280,7 +280,7 @@ const mouseGestures: { keys: string[], label: string }[] = [
           <div class="settings-row settings-row--stacked">
             <span>滚动条</span>
             <el-segmented
-              :model-value="props.scrollbarMode"
+              :model-value="props.scrollbarMode" aria-label="滚动条"
               size="small"
               :options="[
                 { label: '隐藏', value: 'hidden' },

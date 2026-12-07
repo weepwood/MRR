@@ -23,6 +23,8 @@ export interface ArchiveLocalPreferences {
   archiveWallDensity?: ArchiveWallDensity
   archiveWallShowMeta?: boolean
   archiveShowTypeCode?: boolean
+  archiveNotifySelected?: boolean
+  archiveNotifyDeselected?: boolean
 }
 
 export interface ArchiveDisplayPreferences {
@@ -39,6 +41,8 @@ export interface ArchiveDisplayPreferences {
   archiveWallDensity: ArchiveWallDensity
   archiveWallShowMeta: boolean
   archiveShowTypeCode: boolean
+  archiveNotifySelected: boolean
+  archiveNotifyDeselected: boolean
 }
 
 function parsePreferences(value: unknown): ArchiveLocalPreferences {
@@ -93,6 +97,8 @@ function parsePreferences(value: unknown): ArchiveLocalPreferences {
       || source.archiveWallDensity === 'spacious'
       ? source.archiveWallDensity
       : undefined,
+    archiveNotifySelected: typeof source.archiveNotifySelected === 'boolean' ? source.archiveNotifySelected : undefined,
+    archiveNotifyDeselected: typeof source.archiveNotifyDeselected === 'boolean' ? source.archiveNotifyDeselected : undefined,
     archiveShowTypeCode: typeof source.archiveShowTypeCode === 'boolean' ? source.archiveShowTypeCode : undefined,
     archiveWallShowMeta: typeof source.archiveWallShowMeta === 'boolean'
       ? source.archiveWallShowMeta
@@ -147,5 +153,7 @@ export function resolveArchiveDisplayPreferences(
     archiveWallDensity: preferences.archiveWallDensity ?? 'comfortable',
     archiveWallShowMeta: preferences.archiveWallShowMeta ?? true,
     archiveShowTypeCode: preferences.archiveShowTypeCode ?? false,
+    archiveNotifySelected: preferences.archiveNotifySelected ?? false,
+    archiveNotifyDeselected: preferences.archiveNotifyDeselected ?? false,
   }
 }

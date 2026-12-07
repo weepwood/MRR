@@ -40,6 +40,8 @@ describe('archive local preferences', () => {
       archiveWallDensity: 'spacious',
       archiveWallShowMeta: false,
       archiveShowTypeCode: false,
+      archiveNotifySelected: false,
+      archiveNotifyDeselected: false,
     })
   })
 
@@ -112,5 +114,14 @@ describe('archive local preferences', () => {
     expect(resolveArchiveDisplayPreferences(settings, readArchiveLocalPreferences()).archiveShowTypeCode).toBe(true)
     writeArchiveLocalPreferences({ archiveShowTypeCode: false })
     expect(readArchiveLocalPreferences().archiveShowTypeCode).toBe(false)
+  })
+  it('persists separate opt-in selection feedback preferences, rejecting non-booleans', () => {
+    const settings = createDefaultSystemSettings()
+    expect(resolveArchiveDisplayPreferences(settings, {}).archiveNotifySelected).toBe(false)
+    expect(resolveArchiveDisplayPreferences(settings, {}).archiveNotifyDeselected).toBe(false)
+    writeArchiveLocalPreferences({ archiveNotifySelected: true, archiveNotifyDeselected: false })
+    expect(readArchiveLocalPreferences()).toMatchObject({ archiveNotifySelected: true, archiveNotifyDeselected: false })
+    localStorage.setItem(ARCHIVE_LOCAL_PREFERENCES_STORAGE_KEY, JSON.stringify({ archiveNotifySelected: 'true', archiveNotifyDeselected: 1 }))
+    expect(resolveArchiveDisplayPreferences(settings, readArchiveLocalPreferences())).toMatchObject({ archiveNotifySelected: false, archiveNotifyDeselected: false })
   })
 })

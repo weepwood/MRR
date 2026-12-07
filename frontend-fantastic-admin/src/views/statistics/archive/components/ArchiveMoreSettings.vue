@@ -28,6 +28,9 @@ const props = defineProps<{
   wallDensity: ArchiveWallDensity
   wallShowMeta: boolean
   showTypeCode: boolean
+  notifySelected: boolean
+  notifyDeselected: boolean
+  selectionEnabled: boolean
   hasLocalPreferences: boolean
 }>()
 
@@ -46,6 +49,8 @@ const emit = defineEmits<{
   'update:wallDensity': [density: ArchiveWallDensity]
   'update:wallShowMeta': [enabled: boolean]
   'update:showTypeCode': [enabled: boolean]
+  'update:notifySelected': [enabled: boolean]
+  'update:notifyDeselected': [enabled: boolean]
   'reset': []
 }>()
 
@@ -303,6 +308,20 @@ const mouseGestures: { keys: string[], label: string }[] = [
               @update:model-value="emit('update:scrollbarMode', $event as ArchiveScrollbarMode)"
             />
           </div>
+
+          <template v-if="props.selectionEnabled">
+            <div class="shortcut-group-title">
+              选中反馈
+            </div>
+            <div class="settings-row">
+              <span>选中时消息提示</span>
+              <el-switch :model-value="props.notifySelected" aria-label="选中时消息提示" @update:model-value="emit('update:notifySelected', $event === true)" />
+            </div>
+            <div class="settings-row">
+              <span>取消选中时消息提示</span>
+              <el-switch :model-value="props.notifyDeselected" aria-label="取消选中时消息提示" @update:model-value="emit('update:notifyDeselected', $event === true)" />
+            </div>
+          </template>
 
           <el-button text size="small" :disabled="!props.hasLocalPreferences" @click="emit('reset')">
             恢复系统默认

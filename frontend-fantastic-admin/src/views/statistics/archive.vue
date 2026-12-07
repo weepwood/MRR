@@ -22,6 +22,7 @@ import useAuth from '@/utils/composables/useAuth'
 import { downloadBlob } from '@/utils/file-download'
 import { describeIdCardInput, ID_CARD_PATTERN, normalizeIdCardInput } from '@/utils/identifier-input'
 import { getArchiveLookupValidationMessage, requiresSjhForBah } from '@/utils/medical-record-code'
+import { notify } from '@/utils/notification'
 import {
   createDefaultSystemSettings,
   loadEffectiveSystemSettings,
@@ -698,6 +699,35 @@ function selectImage(index: number) {
 // dossier, category, or stale response. Focus changes alone cannot move it.
 let selectionAnchor: { scope: GalleryImage[], index: number } | null = null
 
+// Only explicit user operations produce feedback; restore and pruning never do.
+let selectionMessage: ReturnType<typeof notify.info> | undefined
+function withSelectionFeedback(change: () => void) {
+  const { archiveNotifySelected, archiveNotifyDeselected } = archiveDisplaySettings.value
+  if (!archiveNotifySelected && !archiveNotifyDeselected) {
+    change()
+    return
+  }
+  const before = selectedIds.value
+  change()
+  const after = selectedIds.value
+  if (before === after) { return }
+  let added = 0
+  let removed = 0
+  for (const key of after) { if (!before.has(key)) { added++ } }
+  for (const key of before) { if (!after.has(key)) { removed++ } }
+  const parts: string[] = []
+  if (added && archiveNotifySelected) { parts.push(`已选中 ${added} 张影像`) }
+  if (removed && archiveNotifyDeselected) { parts.push(`已取消选中 ${removed} 张影像`) }
+  if (!parts.length) { return }
+  selectionMessage?.close()
+  const message = `${parts.join('，')} · 当前已选 ${after.size} 张`
+  selectionMessage = (added && archiveNotifySelected && !(removed && archiveNotifyDeselected) ? notify.success : notify.info)(message, { duration: 1500, grouping: false })
+}
+function dismissSelectionMessage() {
+  selectionMessage?.close()
+  selectionMessage = undefined
+}
+
 function handleCardClick(index: number, event: MouseEvent) {
   const scope = filteredImages.value
   const image = scope[index]
@@ -708,12 +738,12 @@ function handleCardClick(index: number, event: MouseEvent) {
   if (showSelectionStatus.value) {
     if (event.shiftKey) {
       const anchor = selectionAnchor?.scope === scope ? selectionAnchor.index : index
-      selectItems(scope.slice(Math.min(anchor, index), Math.max(anchor, index) + 1), scope, additive)
+      withSelectionFeedback(() => selectItems(scope.slice(Math.min(anchor, index), Math.max(anchor, index) + 1), scope, additive))
       selectionAnchor = { scope, index: anchor }
     }
     else {
       if (additive) {
-        toggleSelect(image)
+        withSelectionFeedback(() => toggleSelect(image))
       }
       selectionAnchor = { scope, index }
     }
@@ -739,9 +769,11 @@ function toggleImageSelection(image: GalleryImage, intent: SelectionIntent = 'to
   if (index >= 0) {
     selectionAnchor = { scope, index }
   }
-  if (intent === 'select') { selectCheckedImage(current) }
-  else if (intent === 'deselect') { deselectImage(current) }
-  else { toggleSelect(current) }
+  withSelectionFeedback(() => {
+    if (intent === 'select') { selectCheckedImage(current) }
+    else if (intent === 'deselect') { deselectImage(current) }
+    else { toggleSelect(current) }
+  })
 }
 
 function selectType(value: number | 'all') {
@@ -765,15 +797,15 @@ function isTypeIndeterminate(type: number) {
 }
 
 function toggleTypeSelection(type: number) {
-  toggleItems(imagesOfType(type))
+  withSelectionFeedback(() => toggleItems(imagesOfType(type)))
 }
 
 function toggleAllSelection() {
-  toggleItems(images.value)
+  withSelectionFeedback(() => toggleItems(images.value))
 }
 
 function toggleFilteredSelection() {
-  toggleItems(filteredImages.value)
+  withSelectionFeedback(() => toggleItems(filteredImages.value))
 }
 
 function toggleCurrent(intent: SelectionIntent = 'toggle') {
@@ -993,7 +1025,9 @@ function onKeydown(e: KeyboardEvent) {
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
     if (showSelectionStatus.value && !e.repeat && !loading.value && !idCardLoading.value
       && target?.closest('.preview-panel, .archive-wall, .thumb-item, .el-image-viewer__wrapper')) {
-      if (undoSelection()) {
+      let undone = false
+      withSelectionFeedback(() => { undone = undoSelection() })
+      if (undone) {
         e.preventDefault()
         selectionAnchor = null
       }
@@ -1086,7 +1120,7 @@ watch(
 )
 
 watch(selectedIds, persistSelection)
-watch([selectionStorageKey, showSelectionStatus, () => userStore.sessionEpoch, () => userStore.isSessionVerified], clearUndo, { flush: 'sync' })
+watch([selectionStorageKey, showSelectionStatus, () => userStore.sessionEpoch, () => userStore.isSessionVerified], () => { clearUndo(); dismissSelectionMessage() }, { flush: 'sync' })
 
 watch(() => archiveSettings.archiveRememberSelection, (enabled) => {
   if (!enabled && selectionStorageKey.value) {
@@ -1102,6 +1136,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  dismissSelectionMessage()
   document.body.classList.remove('archive-immersive')
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener(SYSTEM_SETTINGS_UPDATED_EVENT, handleRuntimeSettingsUpdated)
@@ -1127,6 +1162,9 @@ onUnmounted(() => {
       :wall-arrangement="archiveDisplaySettings.archiveWallArrangement"
       :wall-show-meta="archiveDisplaySettings.archiveWallShowMeta"
       :show-type-code="archiveDisplaySettings.archiveShowTypeCode"
+      :notify-selected="archiveDisplaySettings.archiveNotifySelected"
+      :notify-deselected="archiveDisplaySettings.archiveNotifyDeselected"
+      :selection-enabled="showSelectionStatus"
       :has-local-preferences="Object.keys(archiveLocalPreferences).length > 0"
       @update:view-mode="selectViewMode"
       @update:preview-mode="updateArchiveLocalPreferences({ archivePreviewMode: $event })"
@@ -1142,6 +1180,8 @@ onUnmounted(() => {
       @update:wall-arrangement="updateArchiveLocalPreferences({ archiveWallArrangement: $event })"
       @update:show-type-code="updateArchiveLocalPreferences({ archiveShowTypeCode: $event })"
       @update:wall-show-meta="updateArchiveLocalPreferences({ archiveWallShowMeta: $event })"
+      @update:notify-selected="updateArchiveLocalPreferences({ archiveNotifySelected: $event })"
+      @update:notify-deselected="updateArchiveLocalPreferences({ archiveNotifyDeselected: $event })"
       @reset="resetArchiveLocalPreferences"
     />
 

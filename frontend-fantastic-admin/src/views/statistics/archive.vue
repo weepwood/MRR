@@ -1235,6 +1235,7 @@ onUnmounted(() => {
             :loading="loading || idCardLoading"
             :show-back="showBackToStatisticsDetail"
             :can-refresh="showViewer"
+            :lookup-presentation="!showViewer"
             :show-history-trigger="showViewer"
             :image-index="selectedImageIndex"
             :image-total="filteredImages.length"
@@ -1301,9 +1302,19 @@ onUnmounted(() => {
               @select="selectRecentLookup"
             >
               <template #actions>
-                <el-button text size="small" @click="archiveHeaderRef?.openAllHistory()">
+                <el-button class="archive-history-link" text size="small" @click="archiveHeaderRef?.openAllHistory()">
                   全部记录
+                  <FaIcon name="i-lucide:chevron-right" aria-hidden="true" />
                 </el-button>
+              </template>
+              <template #empty>
+                <span class="archive-history-empty">
+                  <FaIcon name="i-lucide:history" class="archive-history-empty__icon" aria-hidden="true" />
+                  <span class="archive-history-empty__copy">
+                    <strong>暂无查询记录</strong>
+                    <span>最近 5 次成功查询会显示在这里</span>
+                  </span>
+                </span>
               </template>
             </ArchiveRecentLookups>
             <div v-else class="empty-state">
@@ -1683,8 +1694,10 @@ onUnmounted(() => {
 }
 
 .is-empty .archive-sidebar {
+  box-sizing: border-box;
+  gap: var(--mrr-space-5);
   width: min(100%, 560px);
-  padding: 24px;
+  padding: var(--mrr-space-6);
   background: var(--surface);
   border: 1px solid var(--divider);
   border-radius: var(--mrr-radius-2xl);
@@ -1697,14 +1710,107 @@ onUnmounted(() => {
   border: 0;
 }
 
+/* 只覆盖居中查询卡：标签/输入框对齐，阅读侧栏与首页嵌入版不受影响。 */
+.is-empty .archive-sidebar :deep(.archive-header) {
+  padding: 0;
+}
+
+.is-empty .archive-sidebar :deep(.archive-heading) {
+  padding: 0;
+}
+
+.is-empty .archive-sidebar :deep(.archive-title) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.is-empty .archive-sidebar :deep(.search-fields) {
+  gap: var(--mrr-space-4);
+}
+
+.is-empty .archive-sidebar :deep(.record-search-fields),
+.is-empty .archive-sidebar :deep(.id-card-search-fields) {
+  gap: var(--mrr-space-3);
+}
+
+.is-empty .archive-sidebar :deep(.search-field) {
+  gap: var(--mrr-space-1);
+}
+
+.is-empty .archive-sidebar :deep(.archive-identifier-input .el-input__wrapper) {
+  padding-inline-start: var(--mrr-space-3);
+}
+
+.is-empty .archive-sidebar :deep(.archive-identifier-input .el-input__inner::placeholder) {
+  letter-spacing: normal;
+}
+
+.is-empty .archive-sidebar :deep(.id-card-search-fields > .el-button) {
+  min-width: 96px;
+  padding-inline: var(--mrr-space-3);
+}
+
 .is-empty .empty-state {
   min-height: 120px;
 }
 
-/* 空态卡片里，最近查询与上方搜索区用一条分隔线区分，不再放插画。 */
+/* 最近查询是次级信息；一条分隔线配轻底空态，不增加嵌套边框。 */
 .archive-empty-recent {
+  gap: var(--mrr-space-2);
   padding-top: var(--mrr-space-4);
   border-top: 1px solid var(--divider);
+}
+
+.archive-empty-recent :deep(.recent-lookups__head) {
+  align-items: center;
+}
+
+.archive-history-link {
+  color: var(--el-color-primary);
+}
+
+.archive-history-empty {
+  display: flex;
+  gap: var(--mrr-space-3);
+  align-items: center;
+  padding: var(--mrr-space-3);
+  background: var(--mrr-muted);
+  border-radius: var(--mrr-radius-lg);
+}
+
+.archive-history-empty__icon {
+  flex: none;
+  font-size: var(--mrr-font-size-title-compact);
+  color: var(--mrr-muted-foreground);
+}
+
+.archive-history-empty__copy {
+  display: grid;
+  gap: var(--mrr-space-1);
+  min-width: 0;
+  font-size: var(--mrr-font-size-xs);
+  line-height: 1.5;
+}
+
+.archive-history-empty__copy strong {
+  font-size: var(--mrr-font-size-sm);
+  font-weight: 500;
+  color: var(--mrr-foreground);
+}
+
+@media (max-width: 520px) {
+  .is-empty .archive-sidebar {
+    padding: var(--mrr-space-4);
+  }
+
+  .is-empty .archive-sidebar :deep(.id-card-search-fields) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .is-empty .archive-sidebar :deep(.id-card-search-fields > .el-button) {
+    width: 100%;
+    min-width: 0;
+  }
 }
 
 .viewer-layout {

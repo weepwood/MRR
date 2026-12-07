@@ -30,6 +30,8 @@ const props = withDefaults(defineProps<{
   showBack?: boolean
   /** 尚未查询时没有可刷新的内容，「刷新」不显示。 */
   canRefresh?: boolean
+  /** 仅用于未查询的居中卡片，阅读侧栏保持紧凑。 */
+  lookupPresentation?: boolean
   /**
    * 空态卡片里已经内联了最近查询列表，此时隐藏这里的「最近查询」弹层入口；
    * 「查看全部」对话框仍保留，由页面通过 openAllHistory() 打开。
@@ -41,6 +43,7 @@ const props = withDefaults(defineProps<{
   imageTotal: 0,
   showBack: false,
   canRefresh: true,
+  lookupPresentation: false,
   showHistoryTrigger: true,
 })
 
@@ -274,8 +277,16 @@ defineExpose({ openAllHistory })
 <template>
   <header class="archive-header">
     <div class="archive-heading">
-      <div class="archive-title">
-        <h2>住院病案</h2>
+      <div class="archive-title" :class="{ 'archive-title--lookup': props.lookupPresentation }">
+        <span v-if="props.lookupPresentation" class="archive-title__icon" aria-hidden="true">
+          <FaIcon name="i-lucide:folder-search" />
+        </span>
+        <div class="archive-title__copy">
+          <h2>住院病案</h2>
+          <p v-if="props.lookupPresentation">
+            按编号或身份信息查找病案影像
+          </p>
+        </div>
         <span v-if="accessModeLabel" class="access-mode-label">{{ accessModeLabel }}</span>
       </div>
       <div class="heading-actions">
@@ -912,6 +923,39 @@ defineExpose({ openAllHistory })
   font-weight: 700;
   color: var(--text-primary);
   letter-spacing: -0.5px;
+}
+
+/* 查询入口的标题强调业务身份，阅读状态不引入额外高度。 */
+.archive-title--lookup {
+  gap: var(--mrr-space-3);
+}
+
+.archive-title__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  font-size: var(--mrr-font-size-title-compact);
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border-radius: var(--mrr-radius-lg);
+}
+
+.archive-title__copy {
+  min-width: 0;
+}
+
+.archive-title--lookup h2 {
+  font-size: var(--mrr-font-size-title-compact);
+  font-weight: 650;
+}
+
+.archive-title__copy p {
+  margin: var(--mrr-space-1) 0 0;
+  font-size: var(--mrr-font-size-xs);
+  line-height: 1.5;
+  color: var(--mrr-muted-foreground);
 }
 
 .access-mode-label {

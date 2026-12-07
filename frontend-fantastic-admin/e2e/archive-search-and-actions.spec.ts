@@ -42,6 +42,7 @@ test('未查询时：字段有可见标签与规则说明，不显示刷新，�
   await expect(page.getByRole('heading', { name: '住院病案' })).toBeVisible({ timeout: 20_000 })
   const searchCard = page.locator('.search-card')
   await expect(searchCard).toHaveClass(/is-labelled/)
+  await expect(page.locator('.archive-title__icon')).toBeVisible()
   await expect(searchCard.locator('.search-field__label')).toHaveText(['病案号', '上架号', '身份证号'])
   await expect(searchCard.locator('.search-hint')).toContainText('10000000')
   await expect(page.getByRole('button', { name: '刷新', exact: true })).toHaveCount(0)
@@ -63,6 +64,7 @@ test('未查询时：字段有可见标签与规则说明，不显示刷新，�
 
   // 查询后回到紧凑侧栏：标签与说明收起，刷新与最近查询弹层入口恢复。
   await expect(searchCard).not.toHaveClass(/is-labelled/)
+  await expect(page.locator('.archive-title__icon')).toHaveCount(0)
   await expect(searchCard.locator('.search-hint')).toHaveCount(0)
   await expect(page.getByRole('button', { name: '刷新', exact: true })).toBeVisible()
 })

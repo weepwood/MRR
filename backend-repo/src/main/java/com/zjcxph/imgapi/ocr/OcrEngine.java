@@ -18,6 +18,7 @@ public class OcrEngine {
     private final OcrRuntimeProperties properties;
     private final Map<Long, Worker> workers = new ConcurrentHashMap<>();
     private final AtomicLong generation = new AtomicLong();
+    private volatile boolean closed;
     private final ExecutorService readers = Executors.newCachedThreadPool(r -> {
         Thread thread = new Thread(r, "ocr-protocol"); thread.setDaemon(true); return thread;
     });
@@ -38,6 +39,7 @@ public class OcrEngine {
     }
 
     public OcrProtocol.Result recognize(String profile, Path input, int timeout, int maxOutput, BooleanSupplier cancelled) {
+        if (closed) throw new OcrFailure("ENGINE_EXIT");
         String fingerprint = fingerprint(profile);
         long thread = Thread.currentThread().threadId();
         long version = generation.get();
@@ -45,6 +47,7 @@ public class OcrEngine {
         Worker worker;
         // Only registration is serialized; reset must never wait for a page's inference timeout.
         synchronized (workers) {
+            if (closed) throw new OcrFailure("ENGINE_EXIT");
             if (version != generation.get()) throw new OcrFailure("CANCELLED");
             worker = workers.get(thread);
             if (worker == null || !worker.profile.equals(profile) || !worker.fingerprint.equals(fingerprint) || !worker.process.isAlive()) {
@@ -73,9 +76,9 @@ public class OcrEngine {
                     return OcrProtocol.parse(line, id);
                 } catch (TimeoutException ignored) { /* poll persisted cancellation */ }
             }
-        } catch (OcrFailure e) { current.close(); workers.remove(thread); throw e; }
+        } catch (OcrFailure e) { current.close(); workers.remove(thread, current); throw e; }
         catch (Exception e) {
-            current.close(); workers.remove(thread);
+            current.close(); workers.remove(thread, current);
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             if (e instanceof ExecutionException && e.getCause() instanceof OcrFailure failure) throw failure;
             throw new OcrFailure("ENGINE_EXIT");
@@ -84,6 +87,7 @@ public class OcrEngine {
 
     private Worker start(String profile, String fingerprint) {
         var p = properties.getProfiles().get(profile);
+        Worker started = null;
         try {
             ProcessBuilder builder = new ProcessBuilder(p.getExecutable(), "-X", "utf8", "-I", p.getScript(), "--models", p.getModelDirectory(),
                     "--input-root", Path.of(properties.getTempDirectory()).toAbsolutePath().normalize().toString(), "--threads", "2");
@@ -93,6 +97,7 @@ public class OcrEngine {
             if (systemRoot != null) builder.environment().put("SystemRoot", systemRoot);
             builder.environment().put("PYTHONIOENCODING", "utf-8");
             Worker worker = new Worker(profile, fingerprint, builder.start());
+            started = worker;
             readers.submit(() -> {
                 try (var stderr = worker.process.getErrorStream()) {
                     byte[] buffer = new byte[4096]; int n;
@@ -102,16 +107,40 @@ public class OcrEngine {
                 } catch (Exception ignored) { /* No raw process output leaves this boundary. */ }
             });
             return worker;
-        } catch (Exception e) { throw new OcrFailure("ENGINE_EXIT"); }
+        } catch (Exception e) {
+            // Registration of the protocol reader may fail after the process is already running.
+            if (started != null) started.close();
+            throw new OcrFailure("ENGINE_EXIT");
+        }
     }
 
     private record Worker(String profile, String fingerprint, Process process, AtomicLong output) {
         Worker(String profile, String fingerprint, Process process) { this(profile, fingerprint, process, new AtomicLong()); }
-        void close() { process.descendants().forEach(ProcessHandle::destroyForcibly); process.destroyForcibly(); }
+        void close() {
+            try { process.descendants().forEach(ProcessHandle::destroyForcibly); }
+            finally { process.destroyForcibly(); }
+        }
     }
     /** Release model memory on disable without closing the reusable protocol executor. */
     public void reset() {
-        synchronized (workers) { generation.incrementAndGet(); workers.values().forEach(Worker::close); workers.clear(); }
+        synchronized (workers) {
+            if (!closed) clearWorkers();
+        }
     }
-    @PreDestroy public void close() { reset(); readers.shutdownNow(); }
+
+    // Called only while holding the registration lock.
+    private void clearWorkers() {
+        generation.incrementAndGet();
+        workers.values().forEach(Worker::close);
+        workers.clear();
+    }
+
+    @PreDestroy public void close() {
+        synchronized (workers) {
+            if (closed) return;
+            closed = true;
+            try { clearWorkers(); }
+            finally { readers.shutdownNow(); }
+        }
+    }
 }

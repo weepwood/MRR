@@ -18,7 +18,6 @@ import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
-import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { compareArchiveTypeLabels } from '@/constants/archive-types'
@@ -533,53 +532,6 @@ onBeforeUnmount(deactivatePage)
       <MrrMetricCard v-for="item in summaryCards" :key="item.label" v-bind="item" />
     </section>
 
-    <MrrSectionCard class="archive-filter-card" title="档案筛选" description="可按患者姓名、病人 ID、住院科室、设备、负责人或日期定位档案袋">
-      <MrrFilterBar embedded :focus-ring="false" :advanced-count="advancedCount">
-        <el-input v-model="filters.keyword" class="filter-keyword mrr-filter-field--keyword" clearable aria-label="综合筛选" placeholder="姓名、ID、科室等"
-          @keyup.enter="handleSearch">
-          <template #prefix>
-            <FaIcon name="i-lucide:search" aria-hidden="true" />
-          </template>
-        </el-input>
-        <!-- 标签说明这是什么条件，placeholder 只补充格式或示例（DESIGN.md §4.3）。 -->
-        <el-select id="detail-filter-type" v-model="filters.type" class="filter-type mrr-single-select" clearable placeholder="" aria-label="病案类型" @change="handleSearch">
-          <template #prefix>
-            <label for="detail-filter-type" class="mrr-filter-prefix">病案类型</label>
-          </template>
-          <el-option v-for="item in typeOptions" :key="item" :label="item" :value="item" />
-        </el-select>
-        <el-input id="detail-filter-bah" v-model="filters.bah" class="filter-bah mrr-filter-field--code" clearable aria-label="病案号" @keyup.enter="handleSearch">
-          <template #prefix>
-            <label for="detail-filter-bah" class="mrr-filter-prefix">病案号</label>
-          </template>
-        </el-input>
-        <el-input id="detail-filter-sjh" v-model="filters.sjh" class="filter-sjh mrr-filter-field--code" clearable aria-label="上架号" @keyup.enter="handleSearch">
-          <template #prefix>
-            <label for="detail-filter-sjh" class="mrr-filter-prefix">上架号</label>
-          </template>
-        </el-input>
-        <!--
-          日期范围与排序收进折叠区：主行留综合搜索、病案类型与两个常用编号。
-          折叠区不清值、不提交；计数只提示填了几项。
-        -->
-        <template #advanced>
-          <el-date-picker v-model="filters.dateRange" class="filter-date mrr-filter-field--range" aria-label="归档日期范围" type="daterange" :popper-options="rangePickerPopperOptions" range-separator="至"
-            start-placeholder="归档开始日期" end-placeholder="归档结束日期" value-format="YYYY-MM-DD" />
-          <el-select v-model="sortKey" class="filter-sort mrr-single-select" aria-label="排序方式" @change="handleSearch">
-            <el-option v-for="item in sortOptions" :key="item.key" :label="item.label" :value="item.key" />
-          </el-select>
-        </template>
-        <template #actions>
-          <MrrFilterActionButton action="search" :pending="loading" :busy="loading" @click="handleSearch">
-            查询
-          </MrrFilterActionButton>
-          <MrrFilterActionButton action="reset" :pending="loading" :busy="loading" @click="resetSearch">
-            重置
-          </MrrFilterActionButton>
-        </template>
-      </MrrFilterBar>
-    </MrrSectionCard>
-
     <section class="content-layout">
       <MrrDataTablePanel title="档案列表" :loading="loading" :result-key="listData.list">
         <template #actions>
@@ -591,6 +543,53 @@ onBeforeUnmount(deactivatePage)
               列表
             </el-radio-button>
           </el-radio-group>
+        </template>
+
+        <template #filters>
+          <MrrFilterBar class="archive-filters" embedded :focus-ring="false" :advanced-count="advancedCount">
+            <el-input v-model="filters.keyword" class="filter-keyword mrr-filter-field--keyword" clearable aria-label="综合筛选" placeholder="姓名、ID、科室等"
+              @keyup.enter="handleSearch">
+              <template #prefix>
+                <FaIcon name="i-lucide:search" aria-hidden="true" />
+              </template>
+            </el-input>
+            <!-- 标签说明这是什么条件，placeholder 只补充格式或示例（DESIGN.md §4.3）。 -->
+            <el-select id="detail-filter-type" v-model="filters.type" class="filter-type mrr-single-select" clearable placeholder="" aria-label="病案类型" @change="handleSearch">
+              <template #prefix>
+                <label for="detail-filter-type" class="mrr-filter-prefix">病案类型</label>
+              </template>
+              <el-option v-for="item in typeOptions" :key="item" :label="item" :value="item" />
+            </el-select>
+            <el-input id="detail-filter-bah" v-model="filters.bah" class="filter-bah mrr-filter-field--code" clearable aria-label="病案号" @keyup.enter="handleSearch">
+              <template #prefix>
+                <label for="detail-filter-bah" class="mrr-filter-prefix">病案号</label>
+              </template>
+            </el-input>
+            <el-input id="detail-filter-sjh" v-model="filters.sjh" class="filter-sjh mrr-filter-field--code" clearable aria-label="上架号" @keyup.enter="handleSearch">
+              <template #prefix>
+                <label for="detail-filter-sjh" class="mrr-filter-prefix">上架号</label>
+              </template>
+            </el-input>
+            <!--
+              日期范围与排序收进折叠区：主行留综合搜索、病案类型与两个常用编号。
+              折叠区不清值、不提交；计数只提示填了几项。
+            -->
+            <template #advanced>
+              <el-date-picker v-model="filters.dateRange" class="filter-date mrr-filter-field--range" aria-label="归档日期范围" type="daterange" :popper-options="rangePickerPopperOptions" range-separator="至"
+                start-placeholder="归档开始日期" end-placeholder="归档结束日期" value-format="YYYY-MM-DD" />
+              <el-select v-model="sortKey" class="filter-sort mrr-single-select" aria-label="排序方式" @change="handleSearch">
+                <el-option v-for="item in sortOptions" :key="item.key" :label="item.label" :value="item.key" />
+              </el-select>
+            </template>
+            <template #actions>
+              <MrrFilterActionButton action="search" :pending="loading" :busy="loading" @click="handleSearch">
+                查询
+              </MrrFilterActionButton>
+              <MrrFilterActionButton action="reset" :pending="loading" :busy="loading" @click="resetSearch">
+                重置
+              </MrrFilterActionButton>
+            </template>
+          </MrrFilterBar>
         </template>
 
         <div ref="archiveShelfRef" class="archive-shelf">
@@ -757,13 +756,8 @@ onBeforeUnmount(deactivatePage)
 </template>
 
 <style scoped>
-.archive-filter-card {
-  --mrr-embedded-filter-bottom-space: 0px;
-  --mrr-embedded-filter-divider-width: 0px;
-}
-
 /* 「病案类型」标签比默认 144px 字段宽，给值留出完整显示的空间。 */
-.archive-filter-card :deep(.filter-type) {
+.archive-filters :deep(.filter-type) {
   flex: 0 1 160px;
   width: 160px;
 }
@@ -773,7 +767,7 @@ onBeforeUnmount(deactivatePage)
  * 在 1366 视口（内容区约 1052px）会把「查询 / 重置 / 高级筛选」挤到第二行，
  * 这里压到 240px 作为基准，宽屏时仍可伸展到 360px。
  */
-.archive-filter-card :deep(.filter-keyword) {
+.archive-filters :deep(.filter-keyword) {
   flex: 1 1 240px;
   max-width: 360px;
 }

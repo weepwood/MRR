@@ -32,7 +32,7 @@ public class ArchiveExportTempFileManager {
     private static final Logger logger = LoggerFactory.getLogger(ArchiveExportTempFileManager.class);
     private final AtomicLong cleanupFailures = new AtomicLong();
     private final ArchiveExportProperties properties;
-    private final Map<String, Long> reservations = new HashMap<>();
+    private final Map<String, Reservation> reservations = new HashMap<>();
     private final Map<Path, Integer> activeDownloads = new HashMap<>();
     private final Map<Long, Integer> userDownloads = new HashMap<>();
     private int downloadCount;
@@ -73,6 +73,9 @@ public class ArchiveExportTempFileManager {
     public synchronized Reservation reserve(String jobId, long estimatedBytes, String extension) throws IOException {
         requireSafeJobId(jobId);
         String safeExtension = requireExtension(extension);
+        if (reservations.containsKey(jobId)) {
+            throw new BusinessException(409, "导出任务已持有临时文件预留");
+        }
         if (estimatedBytes > properties.getMaxFileBytes()) {
             throw new BusinessException(413, "预计导出文件超过单文件配额");
         }
@@ -81,7 +84,7 @@ public class ArchiveExportTempFileManager {
         // 计算磁盘已用空间时必须排除这些文件，避免同一字节被重复计算。
         long requested = properties.getMaxFileBytes();
         long used = currentUsageBytesExcludingReservations();
-        long reserved = reservations.values().stream().mapToLong(Long::longValue).sum();
+        long reserved = reservations.values().stream().mapToLong(Reservation::reservedBytes).sum();
         long maxTotal = properties.getMaxTotalBytes();
         if (reserved > maxTotal
                 || requested > maxTotal - reserved
@@ -92,21 +95,25 @@ public class ArchiveExportTempFileManager {
         if (!path.startsWith(root) || Files.isSymbolicLink(path)) {
             throw new IOException("临时文件路径越过受控目录或指向符号链接");
         }
-        reservations.put(jobId, requested);
-        return new Reservation(jobId, path, requested);
+        Reservation reservation = new Reservation(jobId, path, requested);
+        reservations.put(jobId, reservation);
+        return reservation;
     }
 
-    public OutputStream openOutput(Reservation reservation) throws IOException {
-        if (reservation == null || !reservation.path().normalize().startsWith(root)
-                || Files.isSymbolicLink(reservation.path())) {
-            throw new IOException("临时文件预留无效");
+    public synchronized OutputStream openOutput(Reservation reservation) throws IOException {
+        if (reservation == null || reservations.get(reservation.jobId) != reservation
+                || reservation.outputOpened || !root.equals(reservation.path().getParent())
+                || Files.isSymbolicLink(reservation.path()) || activeDownloads.containsKey(reservation.path())) {
+            throw new IOException("临时文件预留无效或输出正在使用");
         }
         OutputStream delegate = Files.newOutputStream(
                 reservation.path(),
                 StandardOpenOption.CREATE,
                 StandardOpenOption.TRUNCATE_EXISTING,
-                StandardOpenOption.WRITE);
-        return new ExportSizeLimitOutputStream(delegate, properties.getMaxFileBytes());
+                StandardOpenOption.WRITE,
+                LinkOption.NOFOLLOW_LINKS);
+        reservation.outputOpened = true;
+        return new ExportSizeLimitOutputStream(delegate, reservation.reservedBytes());
     }
 
     public Path requireManagedFile(String filePath) throws IOException {
@@ -223,16 +230,17 @@ public class ArchiveExportTempFileManager {
     }
 
     private long currentUsageBytesExcludingReservations() throws IOException {
-        return calculateUsageBytes(Set.copyOf(reservations.keySet()));
+        return calculateUsageBytes(reservations.values().stream().map(Reservation::path)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet()));
     }
 
-    private long calculateUsageBytes(Set<String> excludedJobIds) throws IOException {
+    private long calculateUsageBytes(Set<Path> excludedPaths) throws IOException {
         try (var stream = Files.list(root)) {
             long total = 0;
             var paths = stream.iterator();
             while (paths.hasNext()) {
                 Path path = paths.next();
-                if (belongsToReservedJob(path, excludedJobIds)) {
+                if (excludedPaths.contains(path)) {
                     continue;
                 }
                 final BasicFileAttributes attributes;
@@ -256,18 +264,8 @@ public class ArchiveExportTempFileManager {
         }
     }
 
-    private boolean belongsToReservedJob(Path path, Set<String> jobIds) {
-        if (jobIds.isEmpty() || path.getFileName() == null) {
-            return false;
-        }
-        String fileName = path.getFileName().toString();
-        return jobIds.stream().anyMatch(jobId -> fileName.startsWith(jobId + "."));
-    }
-
-    private void release(String jobId) {
-        synchronized (this) {
-            reservations.remove(jobId);
-        }
+    private synchronized void release(Reservation reservation) {
+        reservations.remove(reservation.jobId, reservation);
     }
 
     private void requireSafeJobId(String jobId) throws IOException {
@@ -288,7 +286,7 @@ public class ArchiveExportTempFileManager {
         private final String jobId;
         private final Path path;
         private final long reservedBytes;
-        private boolean closed;
+        private boolean outputOpened;
 
         private Reservation(String jobId, Path path, long reservedBytes) {
             this.jobId = jobId;
@@ -306,10 +304,7 @@ public class ArchiveExportTempFileManager {
 
         @Override
         public void close() {
-            if (!closed) {
-                closed = true;
-                release(jobId);
-            }
+            release(this);
         }
     }
 }

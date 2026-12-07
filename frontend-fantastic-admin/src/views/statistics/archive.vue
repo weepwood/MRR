@@ -10,7 +10,7 @@ import type { IdCardArchiveCase } from '@/api/modules/search'
 import type { ArchivePreviewMode, EffectiveSystemSettings } from '@/utils/system-settings'
 import { ElMessage } from 'element-plus'
 import { FileText as Document, Download, Printer } from 'lucide-vue-next'
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, provide, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getSelectedImagesPdfExportPlan } from '@/api/modules/archive-export'
 import AppEmpty from '@/components/AppEmpty/index.vue'
@@ -55,7 +55,9 @@ import { useSelection } from './archive/composables/useSelection'
 import { buildTypeStats, TYPE_OPTION_MAP } from './archive/constants'
 import { archivePrintFilename } from './archive/utils/print-filename'
 import { createPrintLayoutPdf, supportsDirectPdf } from './archive/utils/print-output'
+import { archiveScrollbarModeKey } from './archive/utils/reader-scrollbar'
 import { readingSettingsOpen } from './archive/utils/reader-settings'
+import './archive/reader-scrollbar.css'
 
 defineOptions({ name: 'StatisticsArchivePage' })
 
@@ -176,6 +178,7 @@ const archiveDisplaySettings = computed(() => resolveArchiveDisplayPreferences(
   archiveSettings,
   archiveLocalPreferences.value,
 ))
+provide(archiveScrollbarModeKey, computed(() => archiveDisplaySettings.value.archiveScrollbarMode))
 const typeStats = computed(() => buildTypeStats(images.value, archiveDisplaySettings.value.archiveShowTypeCode))
 const isWallLayout = computed(() => archiveDisplaySettings.value.archiveLayoutMode === 'wall' && images.value.length > 0)
 const archiveWorkspaceStyle = computed(() => ({
@@ -1307,7 +1310,7 @@ onUnmounted(() => {
       </section>
 
       <template v-else>
-        <section class="archive-sidebar">
+        <section class="archive-sidebar archive-scroll-region">
           <ArchiveHeader
             ref="archiveHeaderRef"
             v-model:search-id-card="searchIdCard"
@@ -1519,66 +1522,6 @@ onUnmounted(() => {
   min-height: 0;
   padding: 8px;
   background: var(--surface-muted);
-}
-
-.archive-page.scrollbars-hidden :deep(.case-list),
-.archive-page.scrollbars-hidden :deep(.archive-sidebar),
-.archive-page.scrollbars-hidden :deep(.thumb-strip),
-.archive-page.scrollbars-hidden :deep(.preview-stage),
-.archive-page.scrollbars-hidden :deep(.archive-wall) {
-  scrollbar-width: none;
-}
-
-.archive-page.scrollbars-hidden :deep(.case-list::-webkit-scrollbar),
-.archive-page.scrollbars-hidden :deep(.archive-sidebar::-webkit-scrollbar),
-.archive-page.scrollbars-hidden :deep(.thumb-strip::-webkit-scrollbar),
-.archive-page.scrollbars-hidden :deep(.preview-stage::-webkit-scrollbar),
-.archive-page.scrollbars-hidden :deep(.archive-wall::-webkit-scrollbar) {
-  display: none;
-}
-
-.archive-page.scrollbars-semi-hidden :deep(.case-list),
-.archive-page.scrollbars-semi-hidden :deep(.archive-sidebar),
-.archive-page.scrollbars-semi-hidden :deep(.thumb-strip),
-.archive-page.scrollbars-semi-hidden :deep(.preview-stage),
-.archive-page.scrollbars-semi-hidden :deep(.archive-wall) {
-  scrollbar-gutter: stable both-edges;
-  scrollbar-color: transparent transparent;
-  scrollbar-width: thin;
-}
-
-.archive-page.scrollbars-semi-hidden :deep(.case-list::-webkit-scrollbar),
-.archive-page.scrollbars-semi-hidden :deep(.archive-sidebar::-webkit-scrollbar),
-.archive-page.scrollbars-semi-hidden :deep(.thumb-strip::-webkit-scrollbar),
-.archive-page.scrollbars-semi-hidden :deep(.preview-stage::-webkit-scrollbar),
-.archive-page.scrollbars-semi-hidden :deep(.archive-wall::-webkit-scrollbar) {
-  display: block;
-  width: 6px;
-  height: 6px;
-}
-
-.archive-page.scrollbars-semi-hidden :deep(.case-list::-webkit-scrollbar-thumb),
-.archive-page.scrollbars-semi-hidden :deep(.archive-sidebar::-webkit-scrollbar-thumb),
-.archive-page.scrollbars-semi-hidden :deep(.thumb-strip::-webkit-scrollbar-thumb),
-.archive-page.scrollbars-semi-hidden :deep(.preview-stage::-webkit-scrollbar-thumb),
-.archive-page.scrollbars-semi-hidden :deep(.archive-wall::-webkit-scrollbar-thumb) {
-  background: transparent;
-}
-
-.archive-page.scrollbars-semi-hidden :deep(.case-list:hover),
-.archive-page.scrollbars-semi-hidden :deep(.archive-sidebar:hover),
-.archive-page.scrollbars-semi-hidden :deep(.thumb-strip:hover),
-.archive-page.scrollbars-semi-hidden :deep(.preview-stage:hover),
-.archive-page.scrollbars-semi-hidden :deep(.archive-wall:hover) {
-  scrollbar-color: hsl(var(--scrollbar-color)) transparent;
-}
-
-.archive-page.scrollbars-semi-hidden :deep(.case-list:hover::-webkit-scrollbar-thumb),
-.archive-page.scrollbars-semi-hidden :deep(.archive-sidebar:hover::-webkit-scrollbar-thumb),
-.archive-page.scrollbars-semi-hidden :deep(.thumb-strip:hover::-webkit-scrollbar-thumb),
-.archive-page.scrollbars-semi-hidden :deep(.preview-stage:hover::-webkit-scrollbar-thumb),
-.archive-page.scrollbars-semi-hidden :deep(.archive-wall:hover::-webkit-scrollbar-thumb) {
-  background: hsl(var(--scrollbar-color));
 }
 
 .archive-more-settings-float {

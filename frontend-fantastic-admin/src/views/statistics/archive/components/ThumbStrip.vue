@@ -216,7 +216,7 @@ defineExpose({ resetVisible, scrollToIndex })
 
 <template>
   <section class="thumb-panel" :class="viewMode">
-    <div ref="thumbsContainer" class="thumb-strip" :class="[viewMode, { 'is-virtual': isVirtual, 'is-empty': !props.images.length }]" @scroll.passive="isVirtual && virtual.containerProps.onScroll()">
+    <div ref="thumbsContainer" class="thumb-strip archive-scroll-region" :class="[viewMode, { 'is-virtual': isVirtual, 'is-empty': !props.images.length }]" @scroll.passive="isVirtual && virtual.containerProps.onScroll()">
       <div class="thumb-items" :class="{ 'thumb-items--virtual': isVirtual }" :style="virtualStyle">
         <div
           v-for="{ data: img, index } in displayed"
@@ -327,7 +327,6 @@ defineExpose({ resetVisible, scrollToIndex })
   min-width: 0;
   padding: 8px;
   overflow-y: auto;
-  scrollbar-gutter: stable;
   scroll-behavior: auto;
   background: var(--surface-muted);
 }
@@ -356,8 +355,8 @@ defineExpose({ resetVisible, scrollToIndex })
 
   /* 双击卡片是「切换选中」手势，禁掉浏览器默认的文本选区（会把页码/类型名拖蓝） */
   user-select: none;
-  background: var(--surface);
-  border: 1px solid var(--divider);
+  background: var(--mrr-card);
+  border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-md);
 }
 

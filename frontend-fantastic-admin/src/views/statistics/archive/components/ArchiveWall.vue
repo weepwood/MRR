@@ -374,7 +374,7 @@ onUnmounted(() => {
   <section
     ref="wallScroller"
     v-loading="props.loading"
-    class="archive-wall"
+    class="archive-wall archive-scroll-region"
     tabindex="-1"
     :style="wallStyle"
     aria-label="影像全景平铺"
@@ -532,8 +532,8 @@ onUnmounted(() => {
   cursor: pointer;
   user-select: none;
   outline: none;
-  background: var(--surface);
-  border: 1px solid var(--divider);
+  background: var(--mrr-card);
+  border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-card);
   transition: border-color var(--mrr-motion-feedback) var(--mrr-ease-out), box-shadow var(--mrr-motion-feedback) var(--mrr-ease-out), transform var(--mrr-motion-press) var(--mrr-ease-out);
 }

@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import type { createWheelTurnGate, ReaderViewportSession } from '../utils/reader-viewport'
-import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue'
+import { archiveScrollbarModeKey } from '../utils/reader-scrollbar'
 import { unit } from '../utils/reader-viewport'
 
 const props = withDefaults(defineProps<{ src: string, alt: string, fullscreenButton?: boolean, canPrevious?: boolean, canNext?: boolean, session?: ReaderViewportSession, active?: boolean, wheelGate?: ReturnType<typeof createWheelTurnGate> }>(), { active: true })
 const emit = defineEmits<{ fullscreen: [], navigate: [delta: number] }>()
+const scrollbarMode = inject(archiveScrollbarModeKey, computed(() => 'hidden' as const))
 const readerRoot = ref<HTMLElement | null>(null)
 const viewport = ref<HTMLElement | null>(null)
 const image = ref<HTMLImageElement | null>(null)
@@ -358,7 +360,7 @@ onUnmounted(() => observer?.disconnect())
         全屏
       </el-button>
     </div>
-    <div ref="viewport" class="long-image-viewport" tabindex="0" aria-label="长图滚动区域" @scroll.passive="updatePosition" @wheel="onWheel" @keydown="onKey" @touchstart.passive="onTouchStart" @touchend="onTouchEnd" @touchcancel="gesture = undefined" @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="cancelPointer" @lostpointercapture="cancelPointer">
+    <div ref="viewport" class="long-image-viewport archive-scroll-region" :class="`scrollbars-${scrollbarMode}`" tabindex="0" aria-label="长图滚动区域" @scroll.passive="updatePosition" @wheel="onWheel" @keydown="onKey" @touchstart.passive="onTouchStart" @touchend="onTouchEnd" @touchcancel="gesture = undefined" @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="cancelPointer" @lostpointercapture="cancelPointer">
       <div v-if="failed" class="long-image-error" role="status">
         <span>影像加载失败</span>
         <el-button size="small" @click="retryImage">

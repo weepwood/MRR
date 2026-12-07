@@ -400,7 +400,7 @@ onUnmounted(() => {
         </template>
       </ArchiveFullscreenViewer>
 
-      <div v-if="displayMode === 'scroll'" ref="previewScroller" class="preview-stage" :style="scrollPreviewStyle" @scroll.passive="scheduleVisiblePage">
+      <div v-if="displayMode === 'scroll'" ref="previewScroller" class="preview-stage archive-scroll-region" :style="scrollPreviewStyle" @scroll.passive="scheduleVisiblePage">
         <article
           v-for="(imageUrl, pageIndex) in props.previewList"
           :key="imageUrl || pageIndex"

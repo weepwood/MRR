@@ -12,7 +12,7 @@ test('阅读设置双栏分类、独立重置、自动保存和窄屏完整布�
   const tab = (name: string) => nav.getByRole('button', { name, exact: true })
   await expect(dialog).toBeVisible()
   await expect(nav.getByRole('button')).toHaveCount(5)
-  await expect(tab('布局与显示')).toHaveAttribute('aria-current', 'page')
+  await expect(tab('布局与显示')).toHaveAttribute('aria-current', 'true')
   await page.screenshot({ path: info.outputPath('reading-settings-desktop.png'), animations: 'disabled' })
   await dialog.getByRole('radio', { name: '列表', exact: true }).press('Space')
   await dialog.getByRole('switch', { name: '显示分类编号' }).press('Space')
@@ -33,7 +33,7 @@ test('阅读设置双栏分类、独立重置、自动保存和窄屏完整布�
   await page.reload()
   await expect(page.locator('.thumb-strip')).toHaveClass(/list/)
   await trigger.click()
-  await expect(tab('快捷键')).toHaveAttribute('aria-current', 'page')
+  await expect(tab('快捷键')).toHaveAttribute('aria-current', 'true')
   await tab('操作反馈').click()
   await expect(dialog.getByRole('switch', { name: '选中时消息提示', exact: true })).toHaveAttribute('aria-checked', 'true')
   await dialog.getByRole('button', { name: '恢复本类默认' }).click()
@@ -91,4 +91,100 @@ test('全屏共用设置窗口，设置按键不翻页，关闭后保留全屏�
   await expect(bar.locator('.viewer-progress')).toHaveText('2 / 8')
   await page.keyboard.press('Escape')
   await expect(viewer).toBeHidden()
+})
+
+for (const palette of ['mrr', 'gr8r']) {
+  for (const scheme of ['light', 'dark']) {
+    test(`阅读设置导航与系统设置同源 ${palette}/${scheme}`, async ({ page }, info) => {
+      await isolateLocalVisualSettings(page)
+      await page.addInitScript(({ palette, scheme }) => {
+        localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({ app: { themePalette: palette, colorScheme: scheme, enableMotion: false } }))
+      }, { palette, scheme })
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.goto('/settings?section=system')
+      const readStyle = (el: Element) => {
+        const s = getComputedStyle(el)
+        const rail = getComputedStyle(el, '::after')
+        return { font: s.fontSize, weight: s.fontWeight, radius: s.borderRadius, background: s.backgroundColor, color: s.color, padding: s.padding, height: el.getBoundingClientRect().height, railWidth: rail.width, railHeight: rail.height, railColor: rail.backgroundColor }
+      }
+      const active = page.locator('.settings-nav [aria-current="true"]')
+      await expect(active).toBeVisible()
+      await page.mouse.move(1200, 800)
+      await active.evaluate(async (el) => { await Promise.all(el.getAnimations().map(animation => animation.finished.catch(() => {}))) })
+      const expected = await active.evaluate(readStyle)
+      await page.goto('/archive?bah=00800003')
+      await page.getByRole('button', { name: '更多显示设置' }).click()
+      const nav = page.getByRole('navigation', { name: '阅读设置分类' })
+      await expect(nav).toBeVisible()
+      for (const name of ['布局与显示', '影像阅读', '工具栏', '操作反馈', '快捷键']) {
+        const item = nav.getByRole('button', { name, exact: true })
+        await item.click()
+        await expect(item).toHaveAttribute('aria-current', 'true')
+        await page.mouse.move(1200, 800)
+        await expect.poll(() => item.evaluate(readStyle)).toEqual(expected)
+        await expect(nav.locator('[aria-current="true"]')).toHaveCount(1)
+      }
+      await nav.getByRole('button', { name: '布局与显示' }).click()
+      await page.locator('.archive-reading-settings-dialog').screenshot({ path: info.outputPath('reading-settings.png'), animations: 'disabled' })
+    })
+  }
+}
+
+test('滚动条三态保留相同尺寸、滚动位置和主题色，长图全屏实时继承', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('MRR-ADMIN:archive-local-preferences')) {
+      localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({ archiveScrollbarMode: 'hidden', archiveLayoutMode: 'standard' }))
+    }
+    localStorage.setItem('MRR-ADMIN:archive-fullscreen-auto-long', 'true')
+  })
+  await page.goto('/archive?bah=00800999')
+  const strip = page.locator('.thumb-strip')
+  await expect(strip).toBeVisible()
+  await expect.poll(() => strip.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true)
+  await strip.evaluate((el) => { el.scrollTop = 400 })
+  const dimensions = () => strip.evaluate(el => ({ width: el.clientWidth, height: el.clientHeight, top: el.scrollTop, scrollHeight: el.scrollHeight }))
+  const initial = await dimensions()
+  expect(initial.top).toBeGreaterThan(0)
+  const settings = page.getByRole('button', { name: '更多显示设置' })
+  const dialog = page.locator('.archive-reading-settings-dialog')
+  const selectMode = async (label: string) => {
+    await dialog.getByRole('radio', { name: label, exact: true }).press('Space')
+  }
+  await settings.click()
+  await selectMode('半隐藏')
+  expect(await dimensions()).toEqual(initial)
+  await selectMode('始终显示')
+  expect(await dimensions()).toEqual(initial)
+  const visibleColor = await strip.evaluate(el => getComputedStyle(el).getPropertyValue('--archive-scroll-thumb').trim())
+  expect(visibleColor).not.toBe('transparent')
+  await selectMode('隐藏')
+  expect(await dimensions()).toEqual(initial)
+  await expect.poll(() => strip.evaluate(el => getComputedStyle(el).getPropertyValue('--archive-scroll-thumb').trim())).toBe('transparent')
+  await selectMode('半隐藏')
+  await dialog.getByRole('button', { name: '完成', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await page.mouse.move(1, 1)
+  await expect.poll(() => strip.evaluate(el => getComputedStyle(el).getPropertyValue('--archive-scroll-thumb').trim())).toBe('transparent')
+  await strip.hover()
+  await expect.poll(() => strip.evaluate(el => getComputedStyle(el).getPropertyValue('--archive-scroll-thumb').trim())).toBe(visibleColor)
+  await strip.evaluate((el) => { el.scrollTop = 600 })
+  await expect.poll(() => strip.evaluate(el => el.scrollTop)).toBeGreaterThan(400)
+
+  await page.goto('/archive?bah=00800003')
+  await page.locator('.single-stage .fit-image').click()
+  const bar = page.locator('.mrr-floating-viewer-toolbar')
+  await bar.getByRole('button', { name: '下一张影像', exact: true }).click()
+  const viewport = page.locator('.fullscreen-long-reader .long-image-viewport')
+  await expect(viewport).toBeVisible()
+  await expect(viewport).toHaveClass(/scrollbars-semi-hidden/)
+  await bar.getByRole('button', { name: '更多工具', exact: true }).click()
+  await bar.getByRole('button', { name: '阅读设置', exact: true }).click()
+  await selectMode('始终显示')
+  await expect(viewport).toHaveClass(/scrollbars-visible/)
+  await dialog.getByRole('button', { name: '完成', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await expect(viewport).toBeVisible()
 })

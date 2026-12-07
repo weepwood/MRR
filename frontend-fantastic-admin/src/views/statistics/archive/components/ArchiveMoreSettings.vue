@@ -172,16 +172,19 @@ const mouseGestures: { keys: string[], label: string }[] = [
     <MrrDialog v-model="readingSettingsOpen" title="病案阅读设置" width="720px" class="archive-reading-settings-dialog" :z-index="Z_INDEX.actionDialog" :close-on-click-overlay="false" @opened="bindDialog" @closed="unbindDialog">
       <section class="archive-more-settings" aria-label="本地显示设置">
         <nav class="settings-nav" aria-label="阅读设置分类">
-          <button v-for="tab in tabs" :key="tab.id" type="button" :aria-current="readingSettingsTab === tab.id ? 'page' : undefined" @click="saveReadingSettingsTab(tab.id)">
-            <component :is="tab.icon" :size="17" />
-            {{ tab.name }}
+          <button v-for="tab in tabs" :key="tab.id" type="button" class="mrr-navigation-control mrr-nav-leaf mrr-directory-nav-item" :aria-current="readingSettingsTab === tab.id ? 'true' : undefined" @click="saveReadingSettingsTab(tab.id)">
+            <component :is="tab.icon" class="mrr-directory-nav-icon" aria-hidden="true" />
+            <strong class="mrr-directory-nav-label">{{ tab.name }}</strong>
           </button>
         </nav>
         <div ref="content" class="settings-content">
           <section :key="readingSettingsTab" class="settings-category" :aria-label="currentTab.name">
             <header class="settings-category-header">
-              <h3>{{ currentTab.name }}</h3>
-              <p>{{ currentTab.description }}</p>
+              <span class="settings-section-icon"><component :is="currentTab.icon" :size="20" aria-hidden="true" /></span>
+              <div>
+                <h3>{{ currentTab.name }}</h3>
+                <p>{{ currentTab.description }}</p>
+              </div>
             </header>
             <template v-if="readingSettingsTab === 'display'">
               <div class="settings-row settings-row--stacked">
@@ -220,19 +223,19 @@ const mouseGestures: { keys: string[], label: string }[] = [
                 </div>
 
                 <div class="settings-slider-row">
-                  <div class="settings-row">
-                    <span>缩略图宽度</span>
+                  <span>缩略图宽度</span>
+                  <div class="mrr-settings-slider-control">
+                    <el-slider
+                      :model-value="props.thumbnailSize"
+                      :min="160"
+                      :max="480"
+                      :step="10"
+                      :show-tooltip="false"
+                      aria-label="缩略图宽度"
+                      @update:model-value="updateThumbnailSize($event)"
+                    />
                     <span class="settings-value">{{ props.thumbnailSize }} px</span>
                   </div>
-                  <el-slider
-                    :model-value="props.thumbnailSize"
-                    :min="160"
-                    :max="480"
-                    :step="10"
-                    :show-tooltip="false"
-                    aria-label="缩略图宽度"
-                    @update:model-value="updateThumbnailSize($event)"
-                  />
                 </div>
               </template>
 
@@ -262,19 +265,19 @@ const mouseGestures: { keys: string[], label: string }[] = [
                 </div>
 
                 <div class="settings-slider-row">
-                  <div class="settings-row">
-                    <span>图片宽度</span>
+                  <span>图片宽度</span>
+                  <div class="mrr-settings-slider-control">
+                    <el-slider
+                      :model-value="props.wallCardWidth"
+                      :min="160"
+                      :max="420"
+                      :step="10"
+                      :show-tooltip="false"
+                      aria-label="平铺图片宽度"
+                      @update:model-value="updateWallCardWidth($event)"
+                    />
                     <span class="settings-value">{{ props.wallCardWidth }} px</span>
                   </div>
-                  <el-slider
-                    :model-value="props.wallCardWidth"
-                    :min="160"
-                    :max="420"
-                    :step="10"
-                    :show-tooltip="false"
-                    aria-label="平铺图片宽度"
-                    @update:model-value="updateWallCardWidth($event)"
-                  />
                 </div>
 
                 <div class="settings-row">
@@ -319,16 +322,19 @@ const mouseGestures: { keys: string[], label: string }[] = [
               </div>
 
               <div class="settings-row settings-row--stacked">
-                <span>滚动条</span>
+                <span>阅读区滚动条</span>
                 <el-segmented
                   :model-value="props.scrollbarMode" aria-label="滚动条"
                   :options="[
                     { label: '隐藏', value: 'hidden' },
                     { label: '半隐藏', value: 'semi-hidden' },
-                    { label: '不隐藏', value: 'visible' },
+                    { label: '始终显示', value: 'visible' },
                   ]"
                   @update:model-value="emit('update:scrollbarMode', $event as ArchiveScrollbarMode)"
                 />
+                <p class="settings-note">
+                  隐藏：不显示滑块；半隐藏：悬停或键盘聚焦时显示；始终显示：保持可见。三种模式均可正常滚动，不改变阅读区尺寸。
+                </p>
               </div>
             </template>
             <template v-else-if="readingSettingsTab === 'image'">
@@ -361,19 +367,19 @@ const mouseGestures: { keys: string[], label: string }[] = [
                 </div>
 
                 <div v-if="props.previewMode === 'scroll'" class="settings-slider-row">
-                  <div class="settings-row">
-                    <span>缩放大小</span>
+                  <span>缩放大小</span>
+                  <div class="mrr-settings-slider-control">
+                    <el-slider
+                      :model-value="props.previewScale"
+                      :min="50"
+                      :max="150"
+                      :step="5"
+                      :show-tooltip="false"
+                      aria-label="滚动预览缩放大小"
+                      @update:model-value="emit('update:previewScale', Array.isArray($event) ? $event[0] ?? props.previewScale : $event)"
+                    />
                     <span class="settings-value">{{ props.previewScale }}%</span>
                   </div>
-                  <el-slider
-                    :model-value="props.previewScale"
-                    :min="50"
-                    :max="150"
-                    :step="5"
-                    :show-tooltip="false"
-                    aria-label="滚动预览缩放大小"
-                    @update:model-value="emit('update:previewScale', Array.isArray($event) ? $event[0] ?? props.previewScale : $event)"
-                  />
                 </div>
               </template>
               <p v-else class="settings-note">
@@ -480,36 +486,10 @@ const mouseGestures: { keys: string[], label: string }[] = [
   flex-direction: column;
   gap: 4px;
   width: 160px;
-  padding: 12px 8px;
+  padding: var(--mrr-space-3);
   overflow: auto;
-  background: var(--mrr-muted);
-  border-right: 1px solid var(--divider);
-}
-
-.settings-nav button {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  min-height: 38px;
-  padding: 8px 10px;
-  font-size: var(--mrr-font-size-sm);
-  color: var(--text-secondary);
-  text-align: left;
-  white-space: nowrap;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: var(--mrr-control-radius);
-}
-
-.settings-nav button[aria-current="page"] {
-  font-weight: 600;
-  color: var(--mrr-primary);
-  background: var(--surface);
-}
-
-.settings-nav button:hover {
-  background: var(--mrr-control-bg-hover);
+  background: var(--mrr-card);
+  border-right: 1px solid var(--mrr-border);
 }
 
 .settings-content {
@@ -528,16 +508,30 @@ const mouseGestures: { keys: string[], label: string }[] = [
 }
 
 .settings-category-header {
+  display: flex;
+  gap: var(--mrr-space-3);
+  align-items: center;
+  margin-bottom: var(--mrr-space-2);
+}
+
+.settings-section-icon {
   display: grid;
-  gap: 4px;
-  margin-bottom: 6px;
+  flex: 0 0 40px;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  color: var(--mrr-navigation-active-foreground);
+  background: var(--mrr-muted);
+  border: 1px solid var(--mrr-border);
+  border-radius: var(--mrr-control-radius);
 }
 
 .settings-category-header h3 {
   margin: 0;
-  font-size: var(--mrr-font-size-md);
-  font-weight: 600;
-  color: var(--text-primary);
+  font-size: var(--mrr-font-size-lg);
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--mrr-card-foreground);
 }
 
 .settings-category-header p,
@@ -601,8 +595,7 @@ const mouseGestures: { keys: string[], label: string }[] = [
 
   .settings-nav button {
     flex: none;
-    min-height: 32px;
-    padding: 6px 8px;
+    width: auto;
   }
 
   .settings-content {
@@ -663,22 +656,17 @@ const mouseGestures: { keys: string[], label: string }[] = [
 }
 
 .settings-value {
+  min-width: 52px;
   font-size: var(--mrr-font-size-xs);
-  color: var(--mrr-muted-foreground);
-}
-
-.settings-value {
   font-variant-numeric: tabular-nums;
+  color: var(--mrr-muted-foreground);
+  text-align: right;
+  white-space: nowrap;
 }
 
 .settings-slider-row {
   display: grid;
   gap: 2px;
-}
-
-.settings-slider-row :deep(.el-slider) {
-  width: calc(100% - 16px);
-  margin: 0 auto;
 }
 
 .shortcut-list {

@@ -33,6 +33,10 @@ const available = computed(() => vertical.value
   ? windowSize.value.height - (windowSize.value.width <= 720 ? 16 : 32) - 196
   : windowSize.value.width - (windowSize.value.width <= 720 ? 16 : 32) - (pageWidth.value + 136))
 const items = computed(() => splitToolbarItems(configured.value, props.direction, available.value))
+const hiddenActiveTools = computed(() =>
+  (props.magnifier && items.value.overflow.includes('magnifier'))
+  || (props.enhanced && items.value.overflow.includes('enhance')),
+)
 const toolState = computed(() => ({
   longMode: props.longMode,
   isLong: props.isLong,
@@ -81,16 +85,23 @@ function positionMore() {
   if (!anchor || !root || !panel) { return }
   const inset = 8
   const gap = 8
+  const toolbar = toolbarRoot.value?.closest('.mrr-floating-viewer-toolbar')?.getBoundingClientRect() ?? root
   const w = panel.offsetWidth
+  const right = window.innerWidth - toolbar.right - gap - inset
+  const left = toolbar.left - gap - inset
+  const bottom = window.innerHeight - toolbar.bottom - gap - inset
+  const top = toolbar.top - gap - inset
+  const side = vertical.value && Math.max(right, left) >= w
+  // Prefer free space around the entire strip. In short viewports the body
+  // scrolls instead of covering the controls; only overlap if neither side
+  // can accommodate even the panel header and footer.
+  const freeHeight = side ? window.innerHeight - 2 * inset : Math.max(top, bottom)
+  panel.style.maxHeight = `${Math.min(560, freeHeight >= 160 ? freeHeight : window.innerHeight - 2 * inset)}px`
   const h = panel.offsetHeight
-  const right = window.innerWidth - anchor.right - gap - inset
-  const left = anchor.left - gap - inset
-  const bottom = window.innerHeight - anchor.bottom - gap - inset
-  const top = anchor.top - gap - inset
   let x = anchor.right - w
-  let y = bottom >= h || bottom >= top ? anchor.bottom + gap : anchor.top - h - gap
-  if (vertical.value && Math.max(right, left) >= w) {
-    x = right >= left ? anchor.right + gap : anchor.left - w - gap
+  let y = bottom >= h || bottom >= top ? toolbar.bottom + gap : toolbar.top - h - gap
+  if (side) {
+    x = right >= left ? toolbar.right + gap : toolbar.left - w - gap
     y = anchor.top
   }
   x = Math.max(inset, Math.min(window.innerWidth - w - inset, x))
@@ -203,7 +214,7 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
     </div>
     <button ref="moreButton" type="button" class="viewer-action reader-more-trigger" title="更多工具" aria-label="更多工具" :aria-expanded="moreOpen" @click.stop="moreOpen = !moreOpen" @keydown.space.stop @keydown.enter.stop @keydown.esc="escapeMore">
       <Ellipsis :size="20" />
-      <i v-if="enhanced || magnifier" class="reader-more-indicator" aria-hidden="true" />
+      <i v-if="hiddenActiveTools" class="reader-more-indicator" aria-hidden="true" />
     </button>
     <section v-if="moreOpen" ref="morePanel" class="reader-more-panel reader-more-popper" :class="{ 'reader-more-panel--customizing': customizing }" :aria-label="customizing ? '自定义工具栏' : '更多工具'" @keydown.stop @keydown.esc.prevent="closeWithFocus" @wheel.stop>
       <template v-if="!customizing">
@@ -239,27 +250,53 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
       <template v-else>
         <header class="reader-custom-header">
           <strong>自定义工具栏</strong>
-          <span>选择常驻功能，拖动或使用箭头排序。</span>
+          <span>选择常驻功能，拖动或使用箭头调整顺序。</span>
         </header>
-        <div class="reader-preset-list">
-          <button v-for="preset in TOOLBAR_PRESETS" :key="preset.name" type="button" @click="draft = [...preset.items]">
-            {{ preset.name }}
-          </button>
-        </div>
-        <div class="reader-custom-list">
-          <div v-for="(id, index) in draft" :key="id" class="reader-custom-row" :data-custom-id="id" draggable="true" @dragstart="dragged = id; $event.dataTransfer?.setData('text/plain', id)" @dragend="dragged = null" @dragover.prevent @drop.prevent="dropItem(id)">
-            <GripVertical :size="14" class="reader-custom-grip" aria-hidden="true" />
-            <label><input type="checkbox" :checked="true" @change="toggleItem(id, false)">{{ TOOLBAR_ITEMS.find(item => item.id === id)?.label }}</label>
-            <button type="button" :disabled="index === 0" :aria-label="`上移${TOOLBAR_ITEMS.find(item => item.id === id)?.label}`" @click="moveItem(id, -1)">
-              <ChevronUp :size="15" />
-            </button>
-            <button type="button" :disabled="index === draft.length - 1" :aria-label="`下移${TOOLBAR_ITEMS.find(item => item.id === id)?.label}`" @click="moveItem(id, 1)">
-              <ChevronDown :size="15" />
+        <div class="reader-custom-body">
+          <div class="reader-custom-heading">
+            布局预设
+          </div>
+          <div class="reader-preset-list">
+            <button v-for="preset in TOOLBAR_PRESETS" :key="preset.name" type="button" :aria-pressed="draft.join(',') === preset.items.join(',')" @click="draft = [...preset.items]">
+              {{ preset.name }}
             </button>
           </div>
-          <label v-for="item in TOOLBAR_ITEMS.filter(item => !draft.includes(item.id))" :key="item.id" class="reader-custom-unpinned">
-            <input type="checkbox" :checked="false" @change="toggleItem(item.id, true)">{{ item.label }}
-          </label>
+          <div class="reader-custom-heading">
+            常驻工具 <span>{{ draft.length }} 项</span>
+          </div>
+          <div class="reader-custom-list">
+            <div v-for="(id, index) in draft" :key="id" class="reader-custom-row" :data-custom-id="id" draggable="true" @dragstart="dragged = id; $event.dataTransfer?.setData('text/plain', id)" @dragend="dragged = null" @dragover.prevent @drop.prevent="dropItem(id)">
+              <GripVertical :size="14" class="reader-custom-grip" aria-hidden="true" />
+              <el-checkbox :model-value="true" @change="toggleItem(id, false)">
+                {{ TOOLBAR_ITEMS.find(item => item.id === id)?.label }}
+              </el-checkbox>
+              <div class="reader-custom-order">
+                <button type="button" :disabled="index === 0" :aria-label="`上移${TOOLBAR_ITEMS.find(item => item.id === id)?.label}`" @click="moveItem(id, -1)">
+                  <ChevronUp :size="15" />
+                </button>
+                <button type="button" :disabled="index === draft.length - 1" :aria-label="`下移${TOOLBAR_ITEMS.find(item => item.id === id)?.label}`" @click="moveItem(id, 1)">
+                  <ChevronDown :size="15" />
+                </button>
+              </div>
+            </div>
+            <div v-if="!draft.length" class="reader-custom-empty">
+              从下方添加工具
+            </div>
+          </div>
+          <div class="reader-custom-heading">
+            更多菜单 <span>{{ TOOLBAR_ITEMS.length - draft.length }} 项</span>
+          </div>
+          <div class="reader-custom-list">
+            <div v-for="item in TOOLBAR_ITEMS.filter(item => !draft.includes(item.id))" :key="item.id" class="reader-custom-row reader-custom-unpinned">
+              <span class="reader-custom-grip-spacer" aria-hidden="true" />
+              <el-checkbox :model-value="false" @change="toggleItem(item.id, true)">
+                {{ item.label }}
+              </el-checkbox>
+            </div>
+            <div v-if="draft.length === TOOLBAR_ITEMS.length" class="reader-custom-empty">
+              全部工具已加入常驻栏
+            </div>
+          </div>
         </div>
         <footer class="reader-custom-footer">
           <el-button size="small" @click="customizing = false">
@@ -383,7 +420,11 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
 }
 
 .reader-more-panel--customizing {
-  width: 292px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: 320px;
+  overflow: hidden;
 }
 
 .reader-menu-divider {
@@ -428,13 +469,39 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
 
 .reader-custom-header {
   display: grid;
+  flex: none;
   gap: 4px;
-  padding: 4px;
+  padding: 4px 8px 8px;
+}
+
+.reader-custom-header strong {
+  font-size: var(--mrr-font-size-sm);
+  font-weight: 600;
 }
 
 .reader-custom-header span {
   font-size: var(--mrr-font-size-xs);
   color: var(--text-secondary);
+}
+
+.reader-custom-body {
+  min-height: 0;
+  padding-inline: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.reader-custom-heading {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 4px 4px;
+  font-size: var(--mrr-font-size-xs);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.reader-custom-heading span {
+  font-variant-numeric: tabular-nums;
 }
 
 .reader-preset-list {
@@ -443,10 +510,9 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
   gap: 4px;
 }
 
-.reader-preset-list button,
-.reader-custom-row button {
-  padding: 5px;
-  font-size: var(--mrr-font-size-xs);
+.reader-preset-list button {
+  min-height: 30px;
+  padding: 4px;
   color: var(--text-primary);
   cursor: pointer;
   background: var(--surface);
@@ -454,28 +520,48 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
   border-radius: var(--mrr-control-radius);
 }
 
+.reader-preset-list button[aria-pressed="true"] {
+  color: var(--mrr-primary);
+  background: var(--mrr-control-bg-hover);
+  border-color: var(--mrr-primary);
+}
+
 .reader-custom-list {
   display: grid;
   gap: 2px;
-  margin-block: 4px;
 }
 
-.reader-custom-row,
-.reader-custom-unpinned {
+.reader-custom-row {
   display: flex;
-  gap: 4px;
+  gap: 6px;
   align-items: center;
-  min-height: 28px;
-  padding: 2px;
-  font-size: var(--mrr-font-size-sm);
+  min-height: 32px;
+  padding: 0 4px;
+  border-radius: var(--mrr-control-radius);
 }
 
-.reader-custom-row label {
-  display: flex;
+.reader-custom-row:hover {
+  background: var(--mrr-control-bg-hover);
+}
+
+.reader-custom-row :deep(.el-checkbox) {
   flex: 1;
-  gap: 4px;
-  align-items: center;
   min-width: 0;
+  height: 32px;
+  margin: 0;
+}
+
+.reader-custom-row :deep(.el-checkbox__label) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--mrr-font-size-sm);
+  white-space: nowrap;
+}
+
+.reader-custom-order {
+  display: flex;
+  flex: none;
+  gap: 2px;
 }
 
 .reader-custom-row button {
@@ -483,24 +569,45 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   padding: 0;
+  color: var(--text-secondary);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: var(--mrr-control-radius);
 }
 
 .reader-custom-row button:disabled {
   cursor: default;
-  opacity: 0.35;
+  opacity: 0.3;
+}
+
+.reader-custom-grip,
+.reader-custom-grip-spacer {
+  flex: none;
+  width: 14px;
+  color: var(--text-secondary);
 }
 
 .reader-custom-grip {
-  flex: none;
-  color: var(--text-secondary);
   cursor: grab;
+}
+
+.reader-custom-empty {
+  padding: 6px 4px;
+  font-size: var(--mrr-font-size-xs);
+  color: var(--text-secondary);
 }
 
 .reader-custom-footer {
   display: flex;
+  flex: none;
+  gap: 8px;
   justify-content: flex-end;
+  padding: 8px 4px 2px;
+  margin-top: 8px;
+  border-top: 1px solid var(--divider);
 }
 </style>

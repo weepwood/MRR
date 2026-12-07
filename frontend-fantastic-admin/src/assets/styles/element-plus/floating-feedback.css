@@ -125,6 +125,13 @@ body .el-notification {
   padding: var(--mrr-space-1);
 }
 
+/* The popper owns its surface. Do not paint a second rounded rectangle
+ * inside it; menu rows still own selected/hover/disabled feedback. */
+body .el-dropdown__popper .el-dropdown-menu {
+  background: transparent;
+  border-radius: inherit;
+}
+
 /* Element Plus component CSS is injected after this file, so keep the menu
  * contract more specific than its defaults. Select, pagination and action
  * menus then share one row height, inset, type size and radius. */

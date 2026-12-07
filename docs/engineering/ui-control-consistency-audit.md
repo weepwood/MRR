@@ -24,3 +24,12 @@ UI-01/02：扩展真实页面字段、组合输入错误/焦点/禁用叠加、�
 - EP switch 的键盘 Space 已改变 aria-checked 和 is-checked，原 `toBeChecked` 检查的是 native checked 属性，旧测试定位因此调整为 aria-checked + 可见根状态；不改 EP 实现。最终四组选择状态、四组字段及六个既有交互测试 14/14，零重试；共享样式全量 91/91，TypeScript、定向 ESLint/Stylelint、diff 检查通过。仍是现有 Chromium 与合成/Mock 页面，不代表真实 Chrome86 或全仓视觉审阅。
 
 - 实际页面补充回归：selection-control-visual、settings-control-visual、toolbar-control-visual 18/18 Chromium 用例通过，另 1 个 warmup 通过；含四主题、设置选项联动、圆角滑块、工具栏及账号键盘操作。未开启历史截图像素比较模式，结论限于这些现有交互/样式断言。
+
+## 第三批：抽屉、菜单表面与 Tooltip 关闭竞态（2026-12-08）
+
+- 基准 ff85aa9f。新增 `overlay-surface-review` 独立合成夹具（无产品 API），旧样式四组失败：其中两组完整记录原生 460px drawer 在 390px viewport 左溢出70px、原生 close 20px/封装16px 且无焦点 outline、原生 header margin-bottom 32px、菜单内层非透明；另外两组先被 Tooltip 关闭后重新出现所阻断。菜单内层与外壳在本次主题下色值可相同，透明化是表面所有权治理，不宣称已观察到色差。原生 Popover 箭头与主体背景实测相同，不改样式。
+- 原生 drawer 保留方向和调用方宽度/高度，max-width/height 100%，统一 card、阴影、header/body/footer、独立内容滚动；封装 drawer 保留不同表面与宽度角色。两类 close 28px、粗指针44px、focus-visible ring，保留标题排斥空间；不改 EP 焦点与遮罩机制。不全局重排 z-index（无新增层级缺陷证据）；现有 tooltip 高 z-index 策略待有真实叠层冲突再调整。
+- Tooltip：通过先 focus 打开，再 hover 排队延迟打开，立即 Escape，并观察后续450ms，四套主题均复现重开。EP hide 仅关闭当前状态，公开 onClose 使用同一 delayed-toggle 计时器取消 pending onOpen，MrrTooltip 使用 onClose(event)，不吞 Escape，不关闭 hover enterable。修复后四组通过。测试显式移开鼠标以区分单独焦点路径与混合触发路径。
+- 扩展窄屏内容滚动及 footer 留在 viewport、触屏 44px close 与标题不交叠（单次 DOM 几何采样，避免异步动画不同帧造成误报）、关闭后无可见 mask、Escape 焦点回归。最终独立 5/5，零重试；共享样式全量91/91、TypeScript、定向 ESLint/Stylelint 通过。触屏是 Chromium 模拟，不是真实手机。未全面复核所有自定义 Popover、嵌套浮层及真实 Chrome86。
+
+- 真实 Mock 页面补充回归：design-vocabulary-overlay、dialog-migration-visual、overlay-confirm-refine、tooltip-migration-visual 16/16 Chromium 用例与1项 warmup 通过，零重试。含实际设置抽屉、退出确认、粗指针及轻量浮层；未开启历史截图像素比较模式。

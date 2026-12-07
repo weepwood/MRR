@@ -1,0 +1,120 @@
+import { expect, test } from '@playwright/test'
+
+test.use({ storageState: { cookies: [], origins: [] } })
+
+for (const palette of ['mrr', 'gr8r'] as const) {
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`${palette}/${scheme} 抽屉和浮层表面归属`, async ({ page }) => {
+      await page.route('**/__overlay-surface-review?*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="/e2e/fixtures/overlay-surface-review.ts"></script></html>' }))
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.goto(`/__overlay-surface-review?palette=${palette}&scheme=${scheme}`)
+      await expect(page.locator('html')).toHaveAttribute('data-mrr-palette', palette)
+      const problems: string[] = []
+      for (const [label, title] of [['打开原生抽屉', '原生抽屉示例'], ['打开封装抽屉', '封装抽屉示例']]) {
+        const trigger = page.getByRole('button', { name: label, exact: true })
+        await trigger.click()
+        const drawer = page.getByRole('dialog', { name: title, exact: true })
+        await expect(drawer).toBeVisible()
+        const close = drawer.locator('.el-drawer__close-btn')
+        await close.focus()
+        await page.keyboard.press('Shift')
+        const geometry = await drawer.evaluate((el) => {
+          const shell = el.matches('.el-drawer') ? el : el.querySelector('.el-drawer')!
+          const b = shell.getBoundingClientRect()
+          const button = shell.querySelector('.el-drawer__close-btn')!
+          const c = button.getBoundingClientRect()
+          const s = getComputedStyle(button)
+          const header = shell.querySelector('.el-drawer__header')!
+          return { left: b.left, right: b.right, closeWidth: c.width, closeHeight: c.height, outline: s.outlineStyle, outlineWidth: s.outlineWidth, margin: getComputedStyle(header).marginBottom }
+        })
+        if (geometry.left < -1 || geometry.right > 391) { problems.push(`${title} overflow: ${JSON.stringify(geometry)}`) }
+        if (geometry.closeWidth < 28 || geometry.closeHeight < 28 || geometry.outline === 'none' || geometry.outlineWidth === '0px') { problems.push(`${title} close: ${JSON.stringify(geometry)}`) }
+        if (geometry.margin !== '0px') { problems.push(`${title} header gap: ${geometry.margin}`) }
+        if (title === '原生抽屉示例') {
+          const body = drawer.locator('.el-drawer__body')
+          const footer = drawer.getByRole('button', { name: '完成', exact: true })
+          await expect(footer).toBeInViewport()
+          expect(await body.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true)
+          await body.evaluate((el) => { el.scrollTop = el.scrollHeight })
+          expect(await body.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+          await expect(footer).toBeInViewport()
+        }
+
+        await page.keyboard.press('Escape')
+        await expect(drawer).toBeHidden()
+        await expect(page.locator('.el-overlay:visible')).toHaveCount(0)
+        await expect(trigger).toBeFocused()
+      }
+      await page.getByRole('button', { name: '打开菜单' }).click()
+      const menu = page.getByRole('menu')
+      await expect(menu).toBeVisible()
+      const menuBg = await menu.evaluate(el => getComputedStyle(el).backgroundColor)
+      if (menuBg !== 'rgba(0, 0, 0, 0)') { problems.push(`menu inner background: ${menuBg}`) }
+      await page.keyboard.press('Escape')
+      await expect(menu).toBeHidden()
+      const popTrigger = page.getByRole('button', { name: '打开气泡' })
+      await popTrigger.click()
+      const pop = page.locator('.el-popover.el-popper:visible').filter({ hasText: '合成气泡内容' })
+      await expect(pop).toBeVisible()
+      const surfaces = await pop.evaluate(el => ({ body: getComputedStyle(el).backgroundColor, arrow: getComputedStyle(el.querySelector('.el-popper__arrow')!, '::before').backgroundColor }))
+      if (surfaces.body !== surfaces.arrow) { problems.push(`popover arrow: ${JSON.stringify(surfaces)}`) }
+      await popTrigger.click()
+      await expect(pop).toBeHidden()
+      const tipTrigger = page.getByRole('button', { name: '提示触发器' })
+      await page.mouse.move(0, 0)
+      await tipTrigger.focus()
+      const tip = page.locator('.mrr-tooltip:visible').filter({ hasText: '合成提示内容' })
+      await expect(tip).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(tip).toBeHidden()
+      await expect(tipTrigger).toBeFocused()
+      await tipTrigger.blur()
+      await tipTrigger.focus()
+      await expect(tip).toBeVisible()
+      // A second hover schedules another delayed open while focus already owns
+      // the visible tooltip. Escape must cancel that pending delayed operation.
+      await tipTrigger.hover()
+      await page.keyboard.press('Escape')
+      await expect(tip).toBeHidden()
+      // Observe the entire delayed-open interval, not just the initial hide.
+      const reopened = await page.evaluate(() => new Promise<boolean>((resolve) => {
+        let visibleAgain = false
+        const interval = window.setInterval(() => {
+          visibleAgain ||= [...document.querySelectorAll('.mrr-tooltip')].some(el => getComputedStyle(el).display !== 'none' && el.getAttribute('aria-hidden') === 'false')
+        }, 16)
+        window.setTimeout(() => { clearInterval(interval); resolve(visibleAgain) }, 450)
+      }))
+      expect(reopened, 'Escape must cancel a queued hover reopen').toBe(false)
+      await page.mouse.move(0, 0)
+      await tipTrigger.blur()
+      expect(problems, problems.join('\n')).toEqual([])
+    })
+  }
+}
+
+test.describe('触屏抽屉', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+  test('关闭按钮的触屏热区及标题排斥区', async ({ page }) => {
+    await page.route('**/__overlay-surface-review?*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="/e2e/fixtures/overlay-surface-review.ts"></script></html>' }))
+    await page.goto('/__overlay-surface-review?palette=mrr&scheme=light')
+    expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true)
+    for (const [label, title] of [['打开原生抽屉', '原生抽屉示例'], ['打开封装抽屉', '封装抽屉示例']]) {
+      await page.getByRole('button', { name: label, exact: true }).tap()
+      const drawer = page.getByRole('dialog', { name: title, exact: true })
+      await expect(drawer).toBeVisible()
+      const close = drawer.locator('.el-drawer__close-btn')
+      await expect(close).toHaveCSS('width', '44px')
+      await expect(close).toHaveCSS('height', '44px')
+      // Read both rectangles in a single animation frame to avoid measuring
+      // opposite sides of the drawer's entering transform.
+      await expect.poll(() => drawer.evaluate((el) => {
+        const title = el.querySelector('.el-drawer__title, .mrr-overlay-title')!.getBoundingClientRect()
+        const button = el.querySelector('.el-drawer__close-btn')!.getBoundingClientRect()
+        return title.right - button.left
+      })).toBeLessThanOrEqual(1)
+      await close.tap()
+      await expect(drawer).toBeHidden()
+      await expect(page.locator('.el-overlay:visible')).toHaveCount(0)
+    }
+  })
+})

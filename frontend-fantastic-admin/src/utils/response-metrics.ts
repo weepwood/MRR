@@ -65,12 +65,8 @@ function roundDuration(value: number) {
 }
 
 function normalizePositiveInteger(value: number | undefined, fallback: number): number {
-  if (!Number.isFinite(value)) return fallback
+  if (!Number.isFinite(value)) { return fallback }
   return Math.max(1, Math.trunc(value as number))
-}
-
-function sleep(delayMs: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, Math.max(0, delayMs)))
 }
 
 export function createResponseMetric(input: ResponseMetricInput): QueuedResponseMetric | null {
@@ -113,6 +109,7 @@ export function createResponseMetricQueue(
   let metrics: QueuedResponseMetric[] = []
   let timer: ReturnType<typeof setTimeout> | undefined
   let pendingFlush: Promise<void> | undefined
+  let finishBackoff: (() => void) | undefined
   let disposed = false
   const stats = {
     sent: 0,
@@ -130,7 +127,7 @@ export function createResponseMetricQueue(
   }
 
   function recordDrop(count: number, reason: ResponseMetricDropReason) {
-    if (count <= 0) return
+    if (count <= 0) { return }
     stats.dropped += count
     options.onDrop?.({ count, totalDropped: stats.dropped, reason })
   }
@@ -143,13 +140,32 @@ export function createResponseMetricQueue(
   }
 
   function scheduleFlush() {
-    if (!disposed && timer === undefined && metrics.length > 0) {
-      timer = setTimeout(() => void flush(), flushIntervalMs)
+    if (!disposed && !pendingFlush && timer === undefined && metrics.length > 0) {
+      timer = setTimeout(() => {
+        timer = undefined
+        void flush()
+      }, flushIntervalMs)
     }
+  }
+
+  function waitForBackoff(delayMs: number): Promise<void> {
+    return new Promise((resolve) => {
+      const handle = setTimeout(finish, delayMs)
+      function finish() {
+        clearTimeout(handle)
+        finishBackoff = undefined
+        resolve()
+      }
+      finishBackoff = finish
+    })
   }
 
   async function sendBatch(batch: QueuedResponseMetric[]): Promise<void> {
     for (let attempt = 0; attempt <= maxSendRetries; attempt += 1) {
+      if (disposed) {
+        recordDrop(batch.length, 'disposed')
+        return
+      }
       try {
         await sender(batch)
         stats.sent += batch.length
@@ -157,24 +173,29 @@ export function createResponseMetricQueue(
       }
       catch {
         stats.failedAttempts += 1
+        if (disposed) {
+          recordDrop(batch.length, 'disposed')
+          return
+        }
         if (attempt >= maxSendRetries) {
           recordDrop(batch.length, 'send-failed')
           return
         }
-        await sleep(Math.min(10_000, retryDelayMs * 2 ** attempt))
+        await waitForBackoff(Math.min(10_000, retryDelayMs * 2 ** attempt))
       }
     }
   }
 
   async function flush(): Promise<void> {
-    if (disposed) return
-    if (pendingFlush) return pendingFlush
+    if (disposed) { return }
+    if (pendingFlush) { return pendingFlush }
 
     clearFlushTimer()
-    if (!metrics.length) return
+    if (!metrics.length) { return }
 
     pendingFlush = (async () => {
-      while (!disposed && metrics.length > 0) {
+      while (metrics.length > 0) {
+        if (disposed) { break }
         const batch = metrics.splice(0, batchSize)
         await sendBatch(batch)
       }
@@ -206,7 +227,7 @@ export function createResponseMetricQueue(
 
   function flushOnUnload() {
     clearFlushTimer()
-    if (!metrics.length) return
+    if (!metrics.length) { return }
 
     while (metrics.length > 0) {
       const batch = metrics.splice(0, batchSize)
@@ -218,14 +239,16 @@ export function createResponseMetricQueue(
         accepted = false
       }
 
-      if (accepted) stats.sent += batch.length
-      else recordDrop(batch.length, 'unload-failed')
+      if (accepted) {
+        stats.sent += batch.length
+      }
+      else { recordDrop(batch.length, 'unload-failed') }
     }
   }
 
   const handlePageHide = () => flushOnUnload()
   const handleVisibilityChange = () => {
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') flushOnUnload()
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') { flushOnUnload() }
   }
 
   if (installUnloadHandlers && typeof window !== 'undefined') {
@@ -234,14 +257,15 @@ export function createResponseMetricQueue(
   }
 
   function dispose() {
-    if (disposed) return
+    if (disposed) { return }
     disposed = true
+    finishBackoff?.()
     clearFlushTimer()
     if (installUnloadHandlers && typeof window !== 'undefined') {
       window.removeEventListener('pagehide', handlePageHide)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
-    if (metrics.length > 0) recordDrop(metrics.length, 'disposed')
+    if (metrics.length > 0) { recordDrop(metrics.length, 'disposed') }
     metrics = []
   }
 

@@ -139,6 +139,32 @@ for (const palette of ['mrr', 'gr8r']) {
       }))
       expect(colors.every(item => item.surface && item.radius)).toBe(true)
       await expect(dialog.getByRole('region', { name: '影像阅读', exact: true })).toBeVisible()
+      const toolbar = dialog.getByRole('region', { name: '工具栏', exact: true })
+      const custom = toolbar.getByRole('button', { name: /自定义工具栏/ })
+      const shortcuts = dialog.getByRole('button', { name: '快捷键与操作说明', exact: true })
+      await expect(toolbar.getByText('工具栏位置', { exact: true })).toHaveCount(0)
+      await expect(dialog.getByRole('button', { name: '恢复默认位置', exact: true })).toHaveCount(0)
+      const geometry = (el: Element) => {
+        const bounds = el.getBoundingClientRect()
+        const label = el.querySelector('.settings-entry-label')!.getBoundingClientRect()
+        const arrow = el.querySelector('.settings-entry-chevron')!.getBoundingClientRect()
+        return { left: bounds.left, width: bounds.width, height: bounds.height, labelInset: label.left - bounds.left, arrowInset: bounds.right - arrow.right, arrowColor: getComputedStyle(el.querySelector('.settings-entry-chevron')!).color }
+      }
+      await custom.scrollIntoViewIfNeeded()
+      const base = await custom.evaluate(el => getComputedStyle(el).backgroundColor)
+      const original = await custom.evaluate(geometry)
+      const parent = await toolbar.locator('.settings-group').boundingBox()
+      expect(Math.abs(original.left - parent!.x)).toBeLessThanOrEqual(1)
+      expect(Math.abs(original.width - parent!.width)).toBeLessThanOrEqual(1)
+      await custom.hover()
+      const hovered = await custom.evaluate(el => getComputedStyle(el).backgroundColor)
+      expect(hovered).not.toBe(base)
+      expect(await custom.evaluate(geometry)).toEqual(original)
+      await shortcuts.scrollIntoViewIfNeeded()
+      await shortcuts.hover()
+      await expect(shortcuts).toHaveCSS('background-color', hovered)
+      expect(await shortcuts.evaluate(geometry)).toEqual(original)
+      await dialog.screenshot({ path: info.outputPath('reading-settings-hover.png'), animations: 'disabled' })
       await dialog.screenshot({ path: info.outputPath('reading-settings.png'), animations: 'disabled' })
     })
   }
@@ -235,6 +261,14 @@ test('设置布局卡片直接选择、控制列对齐、条件说明及窄屏�
   await expect.poll(() => scroller.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   await page.locator('.settings-content').evaluate((el) => { el.scrollTop = 0 })
   await dialog.screenshot({ path: info.outputPath('settings-polished-narrow.png'), animations: 'disabled' })
+  const rows = dialog.locator('.settings-detail-entry')
+  const insets = await rows.evaluateAll(els => els.map((el) => {
+    const bounds = el.getBoundingClientRect()
+    const label = el.querySelector('.settings-entry-label')!.getBoundingClientRect()
+    const chevron = el.querySelector('.settings-entry-chevron')!.getBoundingClientRect()
+    return { left: label.left - bounds.left, right: bounds.right - chevron.right, height: bounds.height }
+  }))
+  expect(insets[0]).toEqual(insets[1])
   await dialog.getByRole('button', { name: '快捷键与操作说明' }).click()
   for (const name of ['影像选择', '阅读与导航', '鼠标手势']) {
     await expect(dialog.getByRole('heading', { name, exact: true })).toBeVisible()

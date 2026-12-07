@@ -12,7 +12,7 @@ import type { ToolbarDirection } from '../utils/floating-toolbar'
 import type { ReadingSettingsTab } from '../utils/reader-settings'
 import type { ToolbarItemId } from '../utils/toolbar-registry'
 import type { ArchivePreviewMode } from '@/utils/system-settings'
-import { Bell, ChevronLeft, ChevronRight, Image, Keyboard, LayoutPanelLeft, PanelTop, Settings } from 'lucide-vue-next'
+import { Bell, ChevronLeft, ChevronRight, Image, LayoutPanelLeft, PanelTop, Settings } from 'lucide-vue-next'
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrIllustration from '@/components/MrrIllustration/index.vue'
@@ -136,10 +136,6 @@ function updateAutoLong(value: unknown) {
 }
 function updateDirection(value: unknown) {
   readerPrefs.value.toolbar.direction = value as ToolbarDirection
-  writeReaderPreferences({ toolbar: { ...readerPrefs.value.toolbar } })
-}
-function resetPosition() {
-  readerPrefs.value.toolbar.position = null
   writeReaderPreferences({ toolbar: { ...readerPrefs.value.toolbar } })
 }
 function applyItems(items: ToolbarItemId[]) {
@@ -428,7 +424,7 @@ const mouseGestures: { keys: string[], label: string }[] = [
                   恢复默认
                 </el-button>
               </header>
-              <div class="settings-group">
+              <div class="settings-group settings-group--navigation">
                 <div class="settings-row">
                   <span>排列方向</span>
                   <el-radio-group class="reader-settings-radio" :model-value="readerPrefs.toolbar.direction" aria-label="工具栏排列方向" @update:model-value="updateDirection">
@@ -440,15 +436,9 @@ const mouseGestures: { keys: string[], label: string }[] = [
                     </el-radio>
                   </el-radio-group>
                 </div>
-                <div class="settings-row">
-                  <span>工具栏位置</span>
-                  <el-button size="small" @click="resetPosition">
-                    恢复默认位置
-                  </el-button>
-                </div>
                 <button ref="toolbarEntry" type="button" class="settings-detail-entry" @click="openDetail('toolbar')">
-                  <span>自定义工具栏</span>
-                  <span class="settings-entry-meta">{{ readerPrefs.items.length }} 项常驻<ChevronRight :size="16" aria-hidden="true" /></span>
+                  <span class="settings-entry-label">自定义工具栏</span>
+                  <span class="settings-entry-meta">{{ readerPrefs.items.length }} 项常驻<ChevronRight :size="16" class="settings-entry-chevron" aria-hidden="true" /></span>
                 </button>
               </div>
             </section>
@@ -477,9 +467,8 @@ const mouseGestures: { keys: string[], label: string }[] = [
               </div>
             </section>
             <button ref="shortcutEntry" type="button" class="settings-detail-entry settings-shortcuts-entry" @click="openDetail('shortcuts')">
-              <Keyboard :size="17" aria-hidden="true" />
-              <span>快捷键与操作说明</span>
-              <ChevronRight :size="16" aria-hidden="true" />
+              <span class="settings-entry-label">快捷键与操作说明</span>
+              <span class="settings-entry-meta"><ChevronRight :size="16" class="settings-entry-chevron" aria-hidden="true" /></span>
             </button>
           </div>
           <section v-else-if="detail === 'toolbar'" class="settings-detail" aria-label="自定义工具栏">
@@ -575,8 +564,7 @@ const mouseGestures: { keys: string[], label: string }[] = [
   border-radius: var(--mrr-control-radius);
 }
 
-.settings-back:hover,
-.settings-detail-entry:hover {
+.settings-back:hover {
   background: var(--mrr-control-bg-hover);
 }
 
@@ -636,11 +624,25 @@ const mouseGestures: { keys: string[], label: string }[] = [
 }
 
 .settings-group {
+  --settings-row-inset: 16px;
+
   display: grid;
   gap: 4px;
-  padding: 12px 16px;
+  padding: 12px var(--settings-row-inset);
   background: var(--mrr-muted);
   border-radius: var(--mrr-radius-card);
+}
+
+/* Navigation rows fill the entire group width. No nested floating hover
+   rectangle or differing label inset between embedded and standalone rows. */
+.settings-group--navigation {
+  gap: 0;
+  padding: 0;
+}
+
+.settings-group--navigation > .settings-row {
+  min-height: 48px;
+  padding: 6px var(--settings-row-inset);
 }
 
 .settings-detail-entry {
@@ -649,34 +651,48 @@ const mouseGestures: { keys: string[], label: string }[] = [
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  min-height: 36px;
-  padding: 4px 0;
+  min-height: 44px;
+  padding: 8px var(--settings-row-inset, 16px);
   font: inherit;
   color: var(--mrr-card-foreground);
   text-align: left;
   cursor: pointer;
-  background: transparent;
+  background: var(--mrr-muted);
   border: 0;
-  border-radius: var(--mrr-control-radius);
+  border-radius: 0 0 var(--mrr-radius-card) var(--mrr-radius-card);
+}
+
+.settings-detail-entry:hover {
+  background: var(--mrr-navigation-rail-hover);
+  background: color-mix(in srgb, var(--mrr-muted) 94%, var(--mrr-card-foreground));
+}
+
+.settings-detail-entry:focus-visible {
+  outline-offset: -2px;
+}
+
+.settings-entry-label {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.5;
 }
 
 .settings-entry-meta {
   display: flex;
-  gap: var(--mrr-space-1);
+  flex: none;
+  gap: var(--mrr-space-2);
   align-items: center;
   font-size: var(--mrr-font-size-xs);
   color: var(--mrr-muted-foreground);
 }
 
-.settings-shortcuts-entry {
-  justify-content: flex-start;
-  padding: 12px;
-  background: var(--mrr-muted);
-  border-radius: var(--mrr-radius-card);
+.settings-entry-chevron {
+  flex: none;
+  color: var(--mrr-muted-foreground);
 }
 
-.settings-shortcuts-entry > span {
-  flex: 1;
+.settings-shortcuts-entry {
+  border-radius: var(--mrr-radius-card);
 }
 
 .settings-note {
@@ -864,7 +880,17 @@ const mouseGestures: { keys: string[], label: string }[] = [
   }
 
   .settings-group {
+    --settings-row-inset: 12px;
+
     padding: var(--mrr-space-3);
+  }
+
+  .settings-group--navigation {
+    padding: 0;
+  }
+
+  .settings-shortcuts-entry {
+    --settings-row-inset: 12px;
   }
 
   .settings-footer {

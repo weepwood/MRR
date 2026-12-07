@@ -4,7 +4,7 @@ import { ChevronDown, ChevronUp, GripVertical } from 'lucide-vue-next'
 import { ref } from 'vue'
 import { normalizeToolbarItems, reorderToolbarItems, TOOLBAR_ITEMS, TOOLBAR_PRESETS } from '../utils/toolbar-registry'
 
-const props = defineProps<{ items: ToolbarItemId[] }>()
+const props = defineProps<{ items: ToolbarItemId[], hideHeading?: boolean, hideFooter?: boolean }>()
 const emit = defineEmits<{ apply: [items: ToolbarItemId[]], cancel: [] }>()
 const draft = ref<ToolbarItemId[]>([...props.items])
 const dragged = ref<ToolbarItemId | null>(null)
@@ -20,12 +20,13 @@ function dropItem(id: ToolbarItemId) {
   dragged.value = null
 }
 function applyCustomize() { emit('apply', normalizeToolbarItems(draft.value)) }
+defineExpose({ applyCustomize })
 </script>
 
 <template>
   <div class="reader-toolbar-editor">
     <header class="reader-custom-header">
-      <strong>自定义工具栏</strong>
+      <strong v-if="!props.hideHeading">自定义工具栏</strong>
       <span>选择常驻功能，拖动或使用箭头调整顺序。</span>
     </header>
     <div class="reader-custom-body">
@@ -74,7 +75,7 @@ function applyCustomize() { emit('apply', normalizeToolbarItems(draft.value)) }
         </div>
       </div>
     </div>
-    <footer class="reader-custom-footer">
+    <footer v-if="!props.hideFooter" class="reader-custom-footer">
       <el-button size="small" @click="emit('cancel')">
         取消
       </el-button>

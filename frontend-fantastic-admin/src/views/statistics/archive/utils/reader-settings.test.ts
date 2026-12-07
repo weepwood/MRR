@@ -1,23 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TOOLBAR_POSITION_KEY } from './floating-toolbar'
-import { FULLSCREEN_MODE_KEY, openReadingSettings, READER_PREFERENCES_CHANGED, readingSettingsOpen, readingSettingsTab, readReaderPreferences, saveReadingSettingsTab, TOOLBAR_ITEMS_KEY, writeReaderPreferences } from './reader-settings'
+import { FULLSCREEN_MODE_KEY, openReadingSettings, READER_PREFERENCES_CHANGED, readingSettingsOpen, readReaderPreferences, TOOLBAR_ITEMS_KEY, writeReaderPreferences } from './reader-settings'
 import { TOOLBAR_PRESETS } from './toolbar-registry'
 
 afterEach(() => {
   localStorage.clear()
   readingSettingsOpen.value = false
-  readingSettingsTab.value = 'display'
 })
 
 describe('reading settings preferences', () => {
-  it('remembers a valid category and rejects an unknown stored category', () => {
-    saveReadingSettingsTab('feedback')
+  it('opens settings regardless of obsolete category preference', () => {
+    localStorage.setItem('MRR-ADMIN:archive-reading-settings-tab', 'feedback')
     openReadingSettings()
     expect(readingSettingsOpen.value).toBe(true)
-    expect(readingSettingsTab.value).toBe('feedback')
-    localStorage.setItem('MRR-ADMIN:archive-reading-settings-tab', 'invalid')
-    openReadingSettings()
-    expect(readingSettingsTab.value).toBe('display')
   })
   it('reads existing fullscreen keys and migrates legacy coordinates', () => {
     localStorage.setItem(TOOLBAR_POSITION_KEY, JSON.stringify({ x: 0.4, y: 0.8 }))

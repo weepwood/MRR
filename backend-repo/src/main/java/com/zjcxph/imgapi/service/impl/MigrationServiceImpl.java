@@ -968,7 +968,12 @@ public class MigrationServiceImpl implements MigrationService {
     private void runMigrationJobOwned(Long jobId,MigrationExecutionFence.Lease lease){
         try{checkFence(lease);runMigrationJobInternal(jobId,lease);}
         catch(MigrationExecutionFence.Unavailable lost){logger.warn("Migration execution ownership lost; offline recovery required");}
-        finally{closeFence(lease);}
+        finally{
+            // Complete JDBC fence cleanup before returning the interrupt to the executor.
+            boolean interrupted=Thread.interrupted();
+            try{closeFence(lease);}
+            finally{if(interrupted)Thread.currentThread().interrupt();}
+        }
     }
 
     private void runMigrationJobInternal(Long jobId,MigrationExecutionFence.Lease lease) {
@@ -1175,7 +1180,16 @@ public class MigrationServiceImpl implements MigrationService {
                                 observed=migrationJobMapper.findById(id);
                                 if(!isExecutingJob(observed))return;
                                 if(Boolean.TRUE.equals(observed.getCancelRequested())||Boolean.TRUE.equals(observed.getPauseRequested()))break;
-                                Thread.sleep(Math.min(500L,Math.max(1L,(until-System.nanoTime())/1_000_000L)));
+                                try{Thread.sleep(Math.min(500L,Math.max(1L,(until-System.nanoTime())/1_000_000L)));}
+                                catch(InterruptedException interrupted){
+                                    // No image is in flight while waiting between retry rounds.
+                                    // Keep the durable cursor and counters; cancel still wins in pauseAuto.
+                                    coordinatorInterrupted=true;
+                                    checkFence(lease);
+                                    try{migrationJobMapper.pauseAuto(id,"INTERRUPTED");}
+                                    catch(RuntimeException uncertain){logger.warn("Automatic task pause requires offline reconciliation");}
+                                    return;
+                                }
                             }
                             checkFence(lease);
                             if(migrationJobMapper.advanceRetryRound(id,round)!=1)continue;

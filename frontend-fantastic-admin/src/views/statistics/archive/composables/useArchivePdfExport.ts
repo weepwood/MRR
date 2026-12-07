@@ -5,19 +5,13 @@ import { getCurrentScope, onScopeDispose, ref, watch } from 'vue'
 import { downloadSelectedImagesPdf, getSelectedImagesPdfExportPlan } from '@/api/modules/archive-export'
 import { requireArchiveExportBlob } from '@/utils/archive-export-budget'
 import useAuth from '@/utils/composables/useAuth'
+import { downloadBlob } from '@/utils/file-download'
 import { createPdfFromImageUrls } from '../utils/client-pdf'
 import { useArchiveExportJob } from './useArchiveExportJob'
 
 function saveBlob(blob: Blob, fileName: string) {
   requireArchiveExportBlob(blob)
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = fileName
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  downloadBlob(blob, fileName, 1000)
 }
 
 function selectionSignature(images: readonly GalleryImage[]): string {

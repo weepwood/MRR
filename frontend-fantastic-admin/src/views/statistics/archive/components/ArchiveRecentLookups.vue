@@ -3,6 +3,7 @@ import type { ArchiveSearchHistoryItem } from '@/views/statistics/archive/compos
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useUserStore } from '@/store/modules/user'
 import { AUTH_STORAGE_KEYS } from '@/utils/auth-storage'
+import { hasPermission } from '@/utils/session'
 import {
   ARCHIVE_SEARCH_HISTORY_STORAGE_KEY,
   ARCHIVE_SEARCH_HISTORY_UPDATED_EVENT,
@@ -38,6 +39,7 @@ const emit = defineEmits<{
 
 const userStore = useUserStore()
 let historyGeneration = 0
+let historyRevision = 0
 const history = ref<ArchiveSearchHistoryItem[]>([])
 const loading = ref(props.load)
 const headingId = `recent-lookups-${useId()}`
@@ -66,6 +68,7 @@ function itemLabel(item: ArchiveSearchHistoryItem) {
 }
 
 function refreshFromSession() {
+  historyRevision++
   history.value = readArchiveSearchHistory()
 }
 
@@ -83,9 +86,10 @@ async function syncHistoryAccess() {
   if (!loading.value) {
     return
   }
+  const revision = historyRevision
   try {
     const items = await loadArchiveSearchHistory()
-    if (generation === historyGeneration) {
+    if (generation === historyGeneration && revision === historyRevision) {
       history.value = items
     }
   }
@@ -102,7 +106,7 @@ function handleStorage(event: StorageEvent) {
   }
 }
 
-watch([() => userStore.token, () => userStore.isSessionVerified, () => userStore.profile.id], () => {
+watch([() => userStore.token, () => userStore.isSessionVerified, () => userStore.profile.id, () => userStore.sessionEpoch, () => hasPermission('record:read')], () => {
   void syncHistoryAccess()
 }, { flush: 'sync' })
 

@@ -6,6 +6,7 @@ import AppEmpty from '@/components/AppEmpty/index.vue'
 import { useUserStore } from '@/store/modules/user'
 import { AUTH_STORAGE_KEYS } from '@/utils/auth-storage'
 import { isMotionEnabled } from '@/utils/motion-preference'
+import { hasPermission } from '@/utils/session'
 import {
   archiveAccessMode,
   isExternalArchiveAccessMode,
@@ -101,6 +102,7 @@ const allHistoryVisible = ref(false)
 const historyStatus = ref<'success' | 'failure' | 'favorite'>('success')
 let historyListenersAttached = false
 let historyGeneration = 0
+let historyRevision = 0
 
 const displayedSuccessfulHistory = computed(() => searchHistory.value
   .filter(item => item.status === 'success')
@@ -127,6 +129,7 @@ function formatHistoryTime(timestamp: number): string {
 }
 
 function handleHistoryUpdated() {
+  historyRevision++
   searchHistory.value = externalAccess.value ? [] : readArchiveSearchHistory()
 }
 
@@ -245,13 +248,14 @@ async function syncHistoryAccess() {
   await nextTick()
   if (generation !== historyGeneration || externalAccess.value) { return }
   searchHistory.value = readArchiveSearchHistory()
+  const revision = historyRevision
   const history = await loadArchiveSearchHistory()
-  if (generation === historyGeneration && !externalAccess.value) {
+  if (generation === historyGeneration && revision === historyRevision && !externalAccess.value) {
     searchHistory.value = history
   }
 }
 
-watch([externalAccess, () => userStore.token, () => userStore.isSessionVerified, () => userStore.profile.id], () => { void syncHistoryAccess() }, { immediate: true, flush: 'sync' })
+watch([externalAccess, () => userStore.token, () => userStore.isSessionVerified, () => userStore.profile.id, () => userStore.sessionEpoch, () => hasPermission('record:read')], () => { void syncHistoryAccess() }, { immediate: true, flush: 'sync' })
 
 onUnmounted(() => {
   historyGeneration++

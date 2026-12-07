@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import type { CSSProperties } from 'vue'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { defaultReaderDisplay, magnifierGeometry, readerFilter } from '../utils/reader-display'
 
 const props = defineProps<{ src: string, open: boolean, magnifier: boolean }>()
 const emit = defineEmits<{ close: [], changed: [active: boolean] }>()
 const root = ref<HTMLElement | null>(null)
+const panel = ref<HTMLElement | null>(null)
+let panelObserver: ResizeObserver | undefined
 const settings = ref(defaultReaderDisplay())
 const original = ref(false)
 const filter = computed(() => readerFilter(settings.value, original.value))
@@ -60,6 +62,34 @@ function onPointerMove(event: PointerEvent) {
   })
 }
 
+function placePanel() {
+  const toolbar = host?.querySelector<HTMLElement>('.mrr-floating-viewer-toolbar')
+  const el = panel.value
+  if (!host || !toolbar || !el) { return }
+  const inset = 8
+  const gap = 8
+  const availableBottom = host.clientHeight - toolbar.offsetTop - toolbar.offsetHeight - gap - inset
+  const availableTop = toolbar.offsetTop - gap - inset
+  const below = availableBottom >= el.offsetHeight || availableBottom >= availableTop
+  const available = Math.max(0, below ? availableBottom : availableTop)
+  el.style.maxHeight = `${available}px`
+  const x = Math.max(inset, Math.min(host.clientWidth - el.offsetWidth - inset, toolbar.offsetLeft + toolbar.offsetWidth - el.offsetWidth))
+  const y = below ? toolbar.offsetTop + toolbar.offsetHeight + gap : toolbar.offsetTop - el.offsetHeight - gap
+  el.style.left = `${x}px`
+  el.style.top = `${Math.max(inset, y)}px`
+  el.style.right = 'auto'
+  el.style.bottom = 'auto'
+}
+watch(panel, (el) => {
+  panelObserver?.disconnect()
+  if (!el) { return }
+  void nextTick(placePanel)
+  if (typeof ResizeObserver !== 'undefined') {
+    panelObserver = new ResizeObserver(placePanel)
+    panelObserver.observe(el)
+  }
+})
+
 function applyFilter() {
   host?.style.setProperty('--mrr-reader-filter', filter.value)
   emit('changed', enhanced.value && !original.value)
@@ -71,6 +101,8 @@ watch(() => props.src, () => { reset(); clearLens() })
 onMounted(() => {
   host = root.value?.closest<HTMLElement>('.el-image-viewer__wrapper') ?? null
   host?.classList.add('mrr-reader-tools-host')
+  host?.addEventListener('mrr-toolbar-position', placePanel)
+  window.addEventListener('resize', placePanel)
   host?.addEventListener('pointermove', onPointerMove)
   host?.addEventListener('pointerleave', clearLens)
   host?.addEventListener('pointerdown', clearLens)
@@ -87,12 +119,15 @@ onBeforeUnmount(() => {
   host?.removeEventListener('wheel', clearLens, true)
   host?.style.removeProperty('--mrr-reader-filter')
   host?.classList.remove('mrr-reader-tools-host')
+  host?.removeEventListener('mrr-toolbar-position', placePanel)
+  window.removeEventListener('resize', placePanel)
+  panelObserver?.disconnect()
 })
 </script>
 
 <template>
   <div ref="root" class="reader-display-tools">
-    <section v-if="props.open" class="reader-adjustments" aria-label="影像显示增强" @keydown.stop @keydown.esc.prevent="emit('close')" @wheel.stop>
+    <section v-if="props.open" ref="panel" class="reader-adjustments" aria-label="影像显示增强" @keydown.stop @keydown.esc.prevent="emit('close')" @wheel.stop>
       <header>
         <strong>影像显示增强</strong>
         <el-button text size="small" @click="emit('close')">
@@ -147,6 +182,7 @@ onBeforeUnmount(() => {
   gap: 12px;
   width: min(300px, calc(100% - 48px));
   padding: 16px;
+  overflow-y: auto;
   color: var(--text-primary);
   pointer-events: auto;
   background: var(--surface);

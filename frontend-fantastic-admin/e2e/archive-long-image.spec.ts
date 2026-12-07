@@ -394,3 +394,59 @@ test('窄屏全屏增强工具不溢出，方向键与退出互不冲突', async
   await page.keyboard.press('Escape')
   await expect(page.locator('.el-image-viewer__wrapper')).toBeHidden()
 })
+
+test('全屏工具栏自由拖动、吸附、位置记忆、跟随面板与复位', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({ archiveLayoutMode: 'standard' })))
+  await page.goto('/archive?bah=00800003')
+  await page.locator('.single-stage .fit-image').click()
+  const bar = page.locator('.mrr-floating-viewer-toolbar')
+  const handle = page.getByRole('button', { name: '移动全屏工具栏' })
+  const box = async () => (await bar.boundingBox())!
+  await expect(bar).toBeVisible()
+  await expect.poll(async () => (await box()).y).toBeCloseTo(16, 0)
+  const origin = await box()
+  const grip = (await handle.boundingBox())!
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(grip.x + grip.width / 2 - 200, grip.y + grip.height / 2 + 280, { steps: 8 })
+  await page.mouse.up()
+  await expect.poll(async () => (await box()).y).toBeCloseTo(origin.y + 280, -1)
+  const moved = await box()
+  expect(moved.x).toBeLessThan(origin.x - 100)
+  await page.getByRole('button', { name: '图像增强', exact: true }).click()
+  const panel = page.getByRole('region', { name: '影像显示增强' })
+  await expect(panel).toBeVisible()
+  await expect.poll(async () => {
+    const b = await box()
+    const p = (await panel.boundingBox())!
+    return Math.abs(p.y - b.y - b.height - 8) < 3 || Math.abs(p.y + p.height + 8 - b.y) < 3
+  }).toBe(true)
+  await panel.getByRole('button', { name: '关闭', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await page.locator('.single-stage .fit-image').click()
+  await expect.poll(async () => (await box()).x).toBeCloseTo(moved.x, 0)
+  await expect.poll(async () => (await box()).y).toBeCloseTo(moved.y, 0)
+  await handle.focus()
+  await page.keyboard.press('ArrowDown')
+  await expect.poll(async () => (await box()).y).toBeCloseTo(moved.y + 16, 0)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(async () => {
+    const b = await box()
+    return b.x >= 7 && b.x + b.width <= 383 && b.y >= 7 && b.y + b.height <= 844
+  }).toBe(true)
+  await page.getByRole('button', { name: '恢复工具栏默认位置' }).click()
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('MRR-ADMIN:archive-viewer-toolbar-position'))).toBeNull()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect.poll(async () => (await box()).y).toBeCloseTo(16, 0)
+  await expect.poll(() => bar.evaluate((el) => {
+    const probe = document.createElement('span')
+    probe.style.borderRadius = 'var(--mrr-radius-xl)'
+    el.append(probe)
+    const radius = getComputedStyle(probe).borderRadius
+    probe.remove()
+    return getComputedStyle(el).borderRadius === radius
+  })).toBe(true)
+  await page.keyboard.press('Escape')
+})

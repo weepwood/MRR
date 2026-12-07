@@ -575,3 +575,50 @@ body .el-image-viewer__wrapper .fullscreen-long-reader .long-image-viewport > im
     padding-block: var(--mrr-space-1);
   }
 }
+
+/* Archive-only floating tool strip; use the same radius and surface tokens as
+ * the other MRR floating toolbars, rather than Element's fixed capsule. */
+body .el-image-viewer__actions.mrr-floating-viewer-toolbar {
+  bottom: auto;
+  z-index: 2;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  height: auto;
+  min-height: 44px;
+  padding: var(--mrr-space-2);
+  cursor: default;
+  border-radius: var(--mrr-radius-xl);
+  transform: none;
+}
+
+body .mrr-floating-viewer-toolbar .el-image-viewer__actions__inner {
+  flex-wrap: wrap;
+  gap: var(--mrr-space-1);
+  justify-content: center;
+  height: auto;
+  padding: 0;
+}
+
+body .mrr-floating-viewer-toolbar .viewer-action,
+body .mrr-floating-viewer-toolbar .viewer-page-button,
+body .mrr-floating-viewer-toolbar .el-button {
+  box-sizing: border-box;
+  height: 32px;
+  min-height: 32px;
+  margin: 0;
+  border-radius: var(--mrr-control-radius);
+}
+
+body .mrr-floating-viewer-toolbar .viewer-action {
+  width: 32px;
+}
+
+body .mrr-floating-viewer-toolbar .el-image-viewer__actions__divider {
+  margin: 0;
+}
+
+@media (max-width: 720px) {
+  body .el-image-viewer__actions.mrr-floating-viewer-toolbar {
+    max-width: calc(100% - 16px);
+  }
+}

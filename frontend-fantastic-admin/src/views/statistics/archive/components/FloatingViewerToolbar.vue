@@ -1,0 +1,150 @@
+<script setup lang="ts">
+import type { ToolbarPosition } from '../utils/floating-toolbar'
+import { RefreshLeft } from '@element-plus/icons-vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { normalizePosition, TOOLBAR_POSITION_KEY, toolbarBounds, toolbarPoint, toolbarPosition } from '../utils/floating-toolbar'
+
+const grip = ref<HTMLButtonElement | null>(null)
+const dragging = ref(false)
+let host: HTMLElement | null = null
+let bar: HTMLElement | null = null
+let observer: ResizeObserver | undefined
+let saved: ToolbarPosition | null = null
+let drag: { id: number, x: number, y: number, left: number, top: number, prior: ToolbarPosition | null } | null = null
+
+function bounds() {
+  return toolbarBounds(host?.clientWidth ?? 0, host?.clientHeight ?? 0, bar?.offsetWidth ?? 0, bar?.offsetHeight ?? 0)
+}
+function defaultPosition(): ToolbarPosition {
+  return { x: 0.5, y: (host?.clientWidth ?? 0) <= 720 ? 1 : 0 }
+}
+function layout() {
+  if (!bar || !host) { return }
+  const point = toolbarPoint(saved ?? defaultPosition(), bounds())
+  bar.style.left = `${point.x}px`
+  bar.style.top = `${point.y}px`
+  host.dispatchEvent(new Event('mrr-toolbar-position'))
+}
+function persist() {
+  try {
+    if (saved) { localStorage.setItem(TOOLBAR_POSITION_KEY, JSON.stringify(saved)) }
+    else { localStorage.removeItem(TOOLBAR_POSITION_KEY) }
+  }
+  catch { /* storage may be unavailable */ }
+}
+function reset() {
+  saved = null
+  persist()
+  layout()
+}
+function start(event: PointerEvent) {
+  if (!bar || !grip.value || event.button !== 0 || drag) { return }
+  event.preventDefault()
+  grip.value.focus({ preventScroll: true })
+  grip.value.setPointerCapture(event.pointerId)
+  drag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: bar.offsetLeft, top: bar.offsetTop, prior: saved }
+  dragging.value = true
+}
+function move(event: PointerEvent) {
+  if (!drag || drag.id !== event.pointerId) { return }
+  saved = toolbarPosition(drag.left + event.clientX - drag.x, drag.top + event.clientY - drag.y, bounds())
+  layout()
+}
+function end(event: PointerEvent, cancel = false) {
+  if (!drag || event.pointerId !== drag.id) { return }
+  if (cancel) { saved = drag.prior }
+  else if (bar) { saved = toolbarPosition(bar.offsetLeft, bar.offsetTop, bounds(), true) }
+  drag = null
+  dragging.value = false
+  if (!cancel) { persist() }
+  layout()
+}
+function keyboard(event: KeyboardEvent) {
+  if (event.key === 'Home') { event.preventDefault(); event.stopPropagation(); reset(); return }
+  const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key]
+  if (!delta || !bar) { return }
+  event.preventDefault()
+  event.stopPropagation()
+  const step = event.shiftKey ? 64 : 16
+  saved = toolbarPosition(bar.offsetLeft + delta[0] * step, bar.offsetTop + delta[1] * step, bounds())
+  persist()
+  layout()
+}
+onMounted(() => {
+  bar = grip.value?.closest<HTMLElement>('.el-image-viewer__actions') ?? null
+  host = bar?.closest<HTMLElement>('.el-image-viewer__wrapper') ?? null
+  if (!bar || !host) { return }
+  try { saved = normalizePosition(JSON.parse(localStorage.getItem(TOOLBAR_POSITION_KEY) || 'null')) }
+  catch { saved = null }
+  bar.classList.add('mrr-floating-viewer-toolbar')
+  layout()
+  window.addEventListener('resize', layout)
+  if (typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver(layout)
+    observer.observe(bar)
+    observer.observe(host)
+  }
+})
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  window.removeEventListener('resize', layout)
+  bar?.classList.remove('mrr-floating-viewer-toolbar')
+  bar?.style.removeProperty('left')
+  bar?.style.removeProperty('top')
+})
+</script>
+
+<template>
+  <button ref="grip" type="button" class="viewer-toolbar-grip" :class="{ 'is-dragging': dragging }" title="拖动工具栏；方向键移动，Home 或双击复位" aria-label="移动全屏工具栏" @pointerdown.stop="start" @pointermove.stop="move" @pointerup.stop="end($event)" @pointercancel.stop="end($event, true)" @lostpointercapture="end($event, true)" @dblclick.stop.prevent="reset" @keydown="keyboard" @keydown.space.stop @keydown.enter.stop>
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <circle v-for="i in 6" :key="i" :cx="(i % 2) * 6 + 5" :cy="Math.floor((i - 1) / 2) * 5 + 3" r="1.4" />
+    </svg>
+  </button>
+  <slot />
+  <button type="button" class="viewer-toolbar-reset" title="恢复工具栏默认位置" aria-label="恢复工具栏默认位置" @click.stop="reset" @keydown.space.stop @keydown.enter.stop>
+    <el-icon><RefreshLeft /></el-icon>
+  </button>
+</template>
+
+<style scoped>
+.viewer-toolbar-grip,
+.viewer-toolbar-reset {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 32px;
+  padding: 0;
+  font-size: 16px;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: var(--mrr-control-radius);
+}
+
+.viewer-toolbar-grip {
+  touch-action: none;
+  cursor: grab;
+}
+
+.viewer-toolbar-grip.is-dragging {
+  cursor: grabbing;
+}
+
+.viewer-toolbar-reset {
+  cursor: pointer;
+}
+
+.viewer-toolbar-grip:hover,
+.viewer-toolbar-reset:hover {
+  color: var(--text-primary);
+  background: var(--mrr-control-bg-hover);
+}
+
+.viewer-toolbar-grip:focus-visible,
+.viewer-toolbar-reset:focus-visible {
+  outline: 2px solid var(--mrr-ring);
+  outline-offset: 1px;
+}
+</style>

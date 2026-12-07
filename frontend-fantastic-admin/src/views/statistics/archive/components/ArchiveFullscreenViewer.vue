@@ -3,6 +3,7 @@ import type { createWheelTurnGate, ReaderViewportSession } from '../utils/reader
 import { ElImageViewer } from 'element-plus'
 import { ref, watch } from 'vue'
 import { Z_INDEX } from '@/constants/z-index'
+import FloatingViewerToolbar from './FloatingViewerToolbar.vue'
 import LongImageReader from './LongImageReader.vue'
 import PreviewViewerToolbar from './PreviewViewerToolbar.vue'
 import ReaderDisplayTools from './ReaderDisplayTools.vue'
@@ -47,33 +48,35 @@ defineExpose({ setActiveItem })
     @switch="emit('switch', $event)"
   >
     <template #toolbar="{ actions, reset, activeIndex, setActiveItem: seek }">
-      <el-button v-if="props.isLong" size="small" @click="useLongViewer = !useLongViewer">
-        {{ useLongViewer ? '普通预览' : '长图阅读' }}
-      </el-button>
-      <PreviewViewerToolbar
-        v-if="!props.isLong || !useLongViewer"
-        :actions="actions"
-        :reset="reset"
-        :active-index="activeIndex"
-        :total="props.urls.length"
-        @seek="seek"
-      />
-      <template v-else>
+      <FloatingViewerToolbar>
+        <el-button v-if="props.isLong" size="small" @click="useLongViewer = !useLongViewer">
+          {{ useLongViewer ? '普通预览' : '长图阅读' }}
+        </el-button>
         <PreviewViewerToolbar
-          navigation-only
+          v-if="!props.isLong || !useLongViewer"
           :actions="actions"
           :reset="reset"
           :active-index="activeIndex"
           :total="props.urls.length"
           @seek="seek"
         />
-      </template>
-      <el-button size="small" :aria-pressed="magnifier" @keydown.space.stop @keydown.enter.stop @click="magnifier = !magnifier">
-        放大镜
-      </el-button>
-      <el-button size="small" :aria-expanded="adjustmentsOpen" @keydown.space.stop @keydown.enter.stop @click="adjustmentsOpen = !adjustmentsOpen">
-        图像增强<span v-if="enhanced"> · 已启用</span>
-      </el-button>
+        <template v-else>
+          <PreviewViewerToolbar
+            navigation-only
+            :actions="actions"
+            :reset="reset"
+            :active-index="activeIndex"
+            :total="props.urls.length"
+            @seek="seek"
+          />
+        </template>
+        <el-button size="small" :aria-pressed="magnifier" @keydown.space.stop @keydown.enter.stop @click="magnifier = !magnifier">
+          放大镜
+        </el-button>
+        <el-button size="small" :aria-expanded="adjustmentsOpen" @keydown.space.stop @keydown.enter.stop @click="adjustmentsOpen = !adjustmentsOpen">
+          图像增强<span v-if="enhanced"> · 已启用</span>
+        </el-button>
+      </FloatingViewerToolbar>
     </template>
     <template #viewer-error>
       <div class="archive-viewer-error">

@@ -4,6 +4,7 @@ import type {
   ArchiveLayoutMode,
   ArchiveScrollbarMode,
   ArchiveTypeDisplayMode,
+  ArchiveWallArrangement,
   ArchiveWallDensity,
 } from '../composables/useArchiveLocalPreferences'
 import type { ViewMode } from '../types'
@@ -23,6 +24,7 @@ const props = defineProps<{
   departmentColorsEnabled: boolean
   layoutMode: ArchiveLayoutMode
   wallCardWidth: number
+  wallArrangement: ArchiveWallArrangement
   wallDensity: ArchiveWallDensity
   wallShowMeta: boolean
   showTypeCode: boolean
@@ -40,6 +42,7 @@ const emit = defineEmits<{
   'update:departmentColorsEnabled': [enabled: boolean]
   'update:layoutMode': [mode: ArchiveLayoutMode]
   'update:wallCardWidth': [size: number]
+  'update:wallArrangement': [arrangement: ArchiveWallArrangement]
   'update:wallDensity': [density: ArchiveWallDensity]
   'update:wallShowMeta': [enabled: boolean]
   'update:showTypeCode': [enabled: boolean]
@@ -79,7 +82,7 @@ const shortcuts: { keys: string[], label: string }[] = [
 ]
 
 const mouseGestures: { keys: string[], label: string }[] = [
-  { keys: ['滚轮'], label: '单页预览下切换上一张 / 下一张' },
+  { keys: ['滚轮'], label: '单页翻页；长图先滚动，边缘继续滚动翻页' },
   { keys: ['双击'], label: '勾选 / 取消该影像' },
 ]
 </script>
@@ -205,6 +208,17 @@ const mouseGestures: { keys: string[], label: string }[] = [
           </template>
 
           <template v-else>
+            <div class="settings-row settings-row--stacked">
+              <span>排列方式</span>
+              <el-segmented
+                :model-value="props.wallArrangement" aria-label="排列方式"
+                :options="[
+                  { label: '整齐排列', value: 'uniform' },
+                  { label: '自适应排列', value: 'adaptive' },
+                ]"
+                @update:model-value="emit('update:wallArrangement', $event as ArchiveWallArrangement)"
+              />
+            </div>
             <div class="settings-row settings-row--stacked">
               <span>平铺密度</span>
               <el-segmented

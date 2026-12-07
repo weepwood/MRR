@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 
-const props = defineProps<{ src: string, alt: string, fullscreenButton?: boolean }>()
-const emit = defineEmits<{ fullscreen: [] }>()
+const props = defineProps<{ src: string, alt: string, fullscreenButton?: boolean, canPrevious?: boolean, canNext?: boolean }>()
+const emit = defineEmits<{ fullscreen: [], navigate: [delta: number] }>()
 const viewport = ref<HTMLElement | null>(null)
 const image = ref<HTMLImageElement | null>(null)
 const dimensions = ref({ width: 0, height: 0 })
@@ -13,6 +13,8 @@ const position = ref(0)
 const visibleFraction = ref(1)
 const failed = ref(false)
 let observer: ResizeObserver | undefined
+let gesture: { x: number, y: number, start: number, limit: number, pointerId?: number } | undefined
+let edgeLockUntil = 0
 
 const horizontal = computed(() => dimensions.value.width > dimensions.value.height)
 const baseScale = computed(() => {
@@ -96,6 +98,23 @@ function reset(useOriginal = false) {
   })
 }
 
+function axisMetrics() {
+  const el = viewport.value
+  if (!el) { return { offset: 0, limit: 0 } }
+  return horizontal.value
+    ? { offset: el.scrollLeft, limit: Math.max(0, el.scrollWidth - el.clientWidth) }
+    : { offset: el.scrollTop, limit: Math.max(0, el.scrollHeight - el.clientHeight) }
+}
+
+function turnAtEdge(delta: number) {
+  if (!delta || !dimensions.value.width || Date.now() < edgeLockUntil) { return }
+  const { offset, limit } = axisMetrics()
+  const forward = delta > 0
+  if (forward ? offset < limit - 2 || !props.canNext : offset > 2 || !props.canPrevious) { return }
+  edgeLockUntil = Date.now() + 300
+  emit('navigate', forward ? 1 : -1)
+}
+
 function onWheel(event: WheelEvent) {
   event.stopPropagation()
   if (event.ctrlKey || event.metaKey) {
@@ -104,10 +123,76 @@ function onWheel(event: WheelEvent) {
     return
   }
   const el = viewport.value
-  if (horizontal.value && el && Math.abs(event.deltaY) > Math.abs(event.deltaX) && el.scrollWidth > el.clientWidth && el.scrollHeight <= el.clientHeight + 1) {
-    event.preventDefault()
-    el.scrollLeft += event.deltaY
+  if (!el) { return }
+  const horizontalGesture = Math.abs(event.deltaX) > Math.abs(event.deltaY)
+  const crossOverflow = horizontal.value
+    ? el.scrollHeight > el.clientHeight + 2
+    : el.scrollWidth > el.clientWidth + 2
+  // A zoomed image may scroll on both axes; only its long axis turns pages.
+  if (crossOverflow && horizontalGesture !== horizontal.value) { return }
+  const raw = horizontalGesture ? event.deltaX : event.deltaY
+  if (!raw) { return }
+  const delta = raw * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? (horizontal.value ? el.clientWidth : el.clientHeight) : 1)
+  const { offset, limit } = axisMetrics()
+  event.preventDefault()
+  if ((delta > 0 && offset >= limit - 2) || (delta < 0 && offset <= 2)) {
+    turnAtEdge(delta)
+    return
   }
+  if (horizontal.value) { el.scrollLeft += delta }
+  else { el.scrollTop += delta }
+}
+
+function startGesture(x: number, y: number, pointerId?: number) {
+  const { offset, limit } = axisMetrics()
+  gesture = { x, y, start: offset, limit, pointerId }
+}
+
+function finishGesture(x: number, y: number) {
+  const start = gesture
+  gesture = undefined
+  if (!start) { return }
+  const dx = start.x - x
+  const dy = start.y - y
+  const delta = horizontal.value ? dx : dy
+  const cross = horizontal.value ? dy : dx
+  if (Math.abs(delta) < 48 || Math.abs(delta) < Math.abs(cross)) { return }
+  const remaining = delta > 0 ? start.limit - start.start : start.start
+  if (Math.abs(delta) >= Math.max(0, remaining) + 48) { turnAtEdge(delta) }
+}
+
+function onTouchStart(event: TouchEvent) {
+  if (event.touches.length !== 1) { gesture = undefined; return }
+  const touch = event.touches[0]
+  startGesture(touch.clientX, touch.clientY)
+}
+
+function onTouchEnd(event: TouchEvent) {
+  const touch = event.changedTouches[0]
+  if (touch) { finishGesture(touch.clientX, touch.clientY) }
+}
+
+function onPointerDown(event: PointerEvent) {
+  if (event.pointerType !== 'mouse' || event.button !== 0 || event.target !== image.value) { return }
+  startGesture(event.clientX, event.clientY, event.pointerId)
+  viewport.value?.setPointerCapture(event.pointerId)
+}
+
+function onPointerMove(event: PointerEvent) {
+  const el = viewport.value
+  if (!el || gesture?.pointerId !== event.pointerId) { return }
+  const start = gesture
+  const delta = horizontal.value ? start.x - event.clientX : start.y - event.clientY
+  if (horizontal.value) { el.scrollLeft = start.start + delta }
+  else { el.scrollTop = start.start + delta }
+}
+
+function cancelPointer(event: PointerEvent) {
+  if (gesture?.pointerId === event.pointerId) { gesture = undefined }
+}
+
+function onPointerUp(event: PointerEvent) {
+  if (gesture?.pointerId === event.pointerId) { finishGesture(event.clientX, event.clientY) }
 }
 
 function onKey(event: KeyboardEvent) {
@@ -120,6 +205,8 @@ function onKey(event: KeyboardEvent) {
     if (event.key === 'Home' || event.key === 'End') { setPosition(event.key === 'Home' ? 0 : 1); return }
     const delta = ['ArrowLeft', 'ArrowUp', 'PageUp'].includes(event.key) ? -1 : 1
     const amount = event.key.startsWith('Page') ? 240 : 48
+    const { offset, limit } = axisMetrics()
+    if ((delta > 0 && offset >= limit - 2) || (delta < 0 && offset <= 2)) { turnAtEdge(delta); return }
     if (horizontal.value) { el.scrollLeft += delta * amount }
     else { el.scrollTop += delta * amount }
   }
@@ -128,6 +215,7 @@ function onKey(event: KeyboardEvent) {
 watch(() => props.src, () => {
   dimensions.value = { width: 0, height: 0 }
   failed.value = false
+  gesture = undefined
   reset()
 })
 onMounted(() => {
@@ -162,7 +250,7 @@ onUnmounted(() => observer?.disconnect())
         全屏
       </el-button>
     </div>
-    <div ref="viewport" class="long-image-viewport" tabindex="0" aria-label="长图滚动区域" @scroll.passive="updatePosition" @wheel="onWheel" @keydown="onKey">
+    <div ref="viewport" class="long-image-viewport" tabindex="0" aria-label="长图滚动区域" @scroll.passive="updatePosition" @wheel="onWheel" @keydown="onKey" @touchstart.passive="onTouchStart" @touchend="onTouchEnd" @touchcancel="gesture = undefined" @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="cancelPointer" @lostpointercapture="cancelPointer">
       <p v-if="failed">
         影像加载失败
       </p>
@@ -175,6 +263,7 @@ onUnmounted(() => observer?.disconnect())
       </div>
       <input type="range" min="0" max="1000" step="1" :value="Math.round(position * 1000)" aria-label="长图阅读位置" @input="seek">
       <span>{{ Math.round(position * 100) }}%</span>
+      <span class="long-image-edge-hint">{{ position >= 0.999 && props.canNext ? '继续滚动 · 下一张' : position <= 0.001 && props.canPrevious ? '反向滚动 · 上一张' : '边缘继续滚动翻页' }}</span>
     </div>
   </section>
 </template>
@@ -232,7 +321,12 @@ onUnmounted(() => observer?.disconnect())
   max-width: none;
   max-height: none;
   margin: auto;
+  cursor: grab;
   user-select: none;
+}
+
+.long-image-viewport > img:active {
+  cursor: grabbing;
 }
 
 .long-image-map {

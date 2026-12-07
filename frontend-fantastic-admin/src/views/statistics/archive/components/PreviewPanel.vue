@@ -98,6 +98,12 @@ function handleWheelNav(event: WheelEvent) {
   emit('navigate', delta > 0 ? 1 : -1)
 }
 
+function navigateLongImage(delta: number) {
+  if (Date.now() < wheelNavLockUntil) { return }
+  wheelNavLockUntil = Date.now() + 300
+  emit('navigate', delta)
+}
+
 function handleTouchStart(event: TouchEvent) {
   touchStartX = event.touches[0]?.clientX ?? 0
 }
@@ -297,6 +303,9 @@ onUnmounted(() => {
         :src="props.image.imageUrl"
         :alt="`第 ${props.index + 1} 张长图影像`"
         fullscreen-button
+        :can-previous="props.index > 0"
+        :can-next="props.index < props.total - 1"
+        @navigate="navigateLongImage"
         @fullscreen="openImageViewer"
       />
       <div v-else-if="displayMode === 'single'" class="preview-stage single-stage" :class="`is-fit-${props.fitMode}`" @wheel="handleWheelNav">
@@ -351,6 +360,9 @@ onUnmounted(() => {
           class="fullscreen-long-reader"
           :src="props.previewList[imageViewerIndex]"
           :alt="`第 ${imageViewerIndex + 1} 张长图影像`"
+          :can-previous="imageViewerIndex > 0"
+          :can-next="imageViewerIndex < props.previewList.length - 1"
+          @navigate="navigateLongImage"
         />
       </ElImageViewer>
 

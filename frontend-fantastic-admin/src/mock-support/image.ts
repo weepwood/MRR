@@ -32,7 +32,7 @@ export function specialPageSvg(bah: string, page: number, typeLabel: string) {
   const grid = page === 2 || page === 7
   const content = grid
     ? `<defs><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#f2c9c9" stroke-width="1"/></pattern></defs><rect x="20" y="80" width="${width - 40}" height="${height - 100}" fill="url(#grid)"/>${
-      Array.from({ length: Math.floor((width - 80) / 200) }, (_, i) => `<path d="M${40 + i * 200} 230 h35 l12 -18 12 18 h24 l10 25 12 -115 12 145 15 -55 h68" fill="none" stroke="#963e45" stroke-width="3"/>`).join('')}`
+      `<defs><pattern id="wave" width="200" height="400" patternUnits="userSpaceOnUse"><path d="M0 230 h35 l12 -18 12 18 h24 l10 25 12 -115 12 145 15 -55 h68" fill="none" stroke="#963e45" stroke-width="3"/></pattern></defs><rect x="20" y="80" width="${width - 40}" height="${height - 100}" fill="url(#wave)"/>`}`
     : Array.from({ length: Math.floor((height - 150) / 95) }, (_, i) => `<text x="40" y="${120 + i * 95}" font-size="25" fill="#334155">合成报告 · 项目 ${i + 1} · 仅用于布局验证</text><path d="M40 ${145 + i * 95}H${width - 40}" stroke="#d7dce2" stroke-width="2"/>`).join('')
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="#fff"/><rect x="3" y="3" width="${width - 6}" height="${height - 6}" fill="none" stroke="#0f766e" stroke-width="6"/><text x="24" y="48" font-size="30" fill="#0f766e">P${page} · ${label} · 合成影像 非真实病案</text>${content}<text x="24" y="${height - 12}" font-size="18" fill="#64748b">BAH ${bah} · ${width} × ${height} · END</text></svg>`
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`

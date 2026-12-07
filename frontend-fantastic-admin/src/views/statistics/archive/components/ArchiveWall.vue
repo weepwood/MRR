@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ArchiveWallDensity } from '../composables/useArchiveLocalPreferences'
+import type { ArchiveWallArrangement, ArchiveWallDensity } from '../composables/useArchiveLocalPreferences'
 import type { GalleryImage } from '../types'
 import type { ImageShape } from '../utils/image-geometry'
 import { ElImageViewer } from 'element-plus'
@@ -22,6 +22,7 @@ const props = withDefaults(defineProps<{
   isSelected: (image: GalleryImage) => boolean
   cardWidth?: number
   density?: ArchiveWallDensity
+  arrangement?: ArchiveWallArrangement
   showMeta?: boolean
   selectionEnabled?: boolean
   savingType?: boolean
@@ -31,6 +32,7 @@ const props = withDefaults(defineProps<{
   showTypeCode: false,
   cardWidth: 240,
   density: 'comfortable',
+  arrangement: 'adaptive',
   showMeta: true,
   selectionEnabled: true,
   savingType: false,
@@ -53,12 +55,14 @@ const failedImageKeys = ref<Set<string>>(new Set())
 const visibleCount = ref(Math.max(INITIAL_VISIBLE_COUNT, props.selectedIndex + 1))
 const columnCount = ref(1)
 const imageShapes = ref<Record<string, ImageShape>>({})
+const imageRatios = ref<Record<string, number>>({})
 const knownShapes = new Set<string>()
 const isImageViewerOpen = ref(false)
 const imageViewerIndex = ref(0)
 const imageViewerRef = ref<{ setActiveItem: (index: number) => void } | null>(null)
 let loadObserver: IntersectionObserver | null = null
 let resizeObserver: ResizeObserver | null = null
+let longNavigationLockUntil = 0
 
 const displayedImages = computed(() => props.images.slice(0, visibleCount.value))
 const previewList = computed(() => props.images.map(image => image.imageUrl || ''))
@@ -90,6 +94,20 @@ useViewerImageShape(
   recordShape,
 )
 
+function layoutShape(image: GalleryImage, index: number) {
+  return props.arrangement === 'uniform' ? 'normal' : imageShapes.value[imageKey(image, index)] || 'normal'
+}
+
+function cardStyle(image: GalleryImage, index: number) {
+  const shape = layoutShape(image, index)
+  const ratio = imageRatios.value[imageKey(image, index)]
+  return {
+    'gridColumn': shape === 'wide' ? `span ${Math.min(2, columnCount.value)}` : undefined,
+    '--wall-image-ratio': (shape === 'wide' || shape === 'ultrawide') && ratio ? String(ratio) : undefined,
+    '--wall-image-padding': (shape === 'wide' || shape === 'ultrawide') && ratio ? `${100 / ratio}%` : undefined,
+  }
+}
+
 function isImageFailed(image: GalleryImage, index: number) {
   return !image.imageUrl || failedImageKeys.value.has(imageKey(image, index))
 }
@@ -108,6 +126,9 @@ function onImgLoad(event: Event, image: GalleryImage, index: number) {
     const shape = classifyImage(target.naturalWidth, target.naturalHeight)
     const key = imageKey(image, index)
     recordShape(key, shape)
+    if ((shape === 'wide' || shape === 'ultrawide') && imageRatios.value[key] !== target.naturalWidth / target.naturalHeight) {
+      imageRatios.value[key] = target.naturalWidth / target.naturalHeight
+    }
   }
 }
 
@@ -172,6 +193,12 @@ function navigateViewer(delta: number) {
   imageViewerIndex.value = next
   selectImage(next)
   nextTick(() => imageViewerRef.value?.setActiveItem(next))
+}
+
+function navigateLongViewer(delta: number) {
+  if (Date.now() < longNavigationLockUntil) { return }
+  longNavigationLockUntil = Date.now() + 300
+  navigateViewer(delta)
 }
 
 function toggleViewerImage() {
@@ -302,6 +329,7 @@ watch(() => props.images, () => {
   failedImageKeys.value = new Set()
   const keys = new Set(props.images.map(imageKey))
   imageShapes.value = Object.fromEntries(Object.entries(imageShapes.value).filter(([key]) => keys.has(key)))
+  imageRatios.value = Object.fromEntries(Object.entries(imageRatios.value).filter(([key]) => keys.has(key)))
   for (const key of knownShapes) { if (!keys.has(key)) { knownShapes.delete(key) } }
   cardRefs.value = []
   nextTick(observeLoadSentinel)
@@ -350,10 +378,10 @@ onUnmounted(() => {
         class="archive-wall-card"
         :class="{
           active: index === props.selectedIndex,
-          [`shape-${imageShapes[imageKey(image, index)] || 'normal'}`]: true,
+          [`shape-${layoutShape(image, index)}`]: true,
           checked: props.selectionEnabled && props.isSelected(image),
         }"
-        :style="imageShapes[imageKey(image, index)] === 'wide' ? { gridColumn: `span ${Math.min(2, columnCount)}` } : undefined"
+        :style="cardStyle(image, index)"
         role="button"
         :aria-current="index === props.selectedIndex ? 'true' : undefined"
         :aria-pressed="props.selectionEnabled ? props.isSelected(image) : undefined"
@@ -458,6 +486,9 @@ onUnmounted(() => {
         class="fullscreen-long-reader"
         :src="previewList[imageViewerIndex]"
         :alt="`第 ${imageViewerIndex + 1} 张长图影像`"
+        :can-previous="imageViewerIndex > 0"
+        :can-next="imageViewerIndex < props.images.length - 1"
+        @navigate="navigateLongViewer"
       />
     </ElImageViewer>
 
@@ -612,12 +643,11 @@ onUnmounted(() => {
 }
 
 .shape-wide .archive-wall-image-stage {
-  aspect-ratio: 2 / 1;
+  aspect-ratio: var(--wall-image-ratio, 2 / 1);
 }
 
 .shape-ultrawide .archive-wall-image-stage {
-  max-height: 320px;
-  aspect-ratio: 5 / 1;
+  aspect-ratio: var(--wall-image-ratio, 5 / 1);
 }
 
 .shape-tall .archive-wall-image-stage {
@@ -649,8 +679,8 @@ onUnmounted(() => {
     padding-top: 133.3333%;
   }
 
-  .shape-wide .archive-wall-image-stage { padding-top: 50%; }
-  .shape-ultrawide .archive-wall-image-stage { padding-top: min(20%, 320px); }
+  .shape-wide .archive-wall-image-stage { padding-top: var(--wall-image-padding, 50%); }
+  .shape-ultrawide .archive-wall-image-stage { padding-top: var(--wall-image-padding, 20%); }
   .shape-tall .archive-wall-image-stage { padding-top: min(200%, 720px); }
 
   .archive-wall-image-stage > img,

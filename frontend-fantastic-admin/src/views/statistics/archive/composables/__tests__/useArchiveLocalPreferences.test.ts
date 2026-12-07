@@ -21,6 +21,7 @@ describe('archive local preferences', () => {
       archiveScrollbarMode: 'semi-hidden',
       archiveLayoutMode: 'wall',
       archiveWallCardWidth: 280,
+      archiveWallArrangement: 'uniform',
       archiveWallDensity: 'spacious',
       archiveWallShowMeta: false,
     })
@@ -35,6 +36,7 @@ describe('archive local preferences', () => {
       archiveDepartmentColorsEnabled: false,
       archiveLayoutMode: 'wall',
       archiveWallCardWidth: 280,
+      archiveWallArrangement: 'uniform',
       archiveWallDensity: 'spacious',
       archiveWallShowMeta: false,
       archiveShowTypeCode: false,
@@ -49,6 +51,7 @@ describe('archive local preferences', () => {
       archiveScrollbarMode: 'hidden',
       archiveLayoutMode: 'wall',
       archiveWallCardWidth: 999,
+      archiveWallArrangement: 'adaptive',
       archiveWallDensity: 'compact',
       archiveWallShowMeta: true,
     })
@@ -60,6 +63,7 @@ describe('archive local preferences', () => {
       archiveScrollbarMode: 'hidden',
       archiveLayoutMode: 'wall',
       archiveWallCardWidth: 420,
+      archiveWallArrangement: 'adaptive',
       archiveWallDensity: 'compact',
       archiveWallShowMeta: true,
     })
@@ -87,6 +91,7 @@ describe('archive local preferences', () => {
     expect(result.archiveLayoutMode).toBe('standard')
     expect(result.archiveWallCardWidth).toBe(240)
     expect(result.archiveWallDensity).toBe('comfortable')
+    expect(result.archiveWallArrangement).toBe('adaptive')
     expect(result.archiveWallShowMeta).toBe(true)
   })
 

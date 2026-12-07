@@ -6,6 +6,7 @@ export type ArchiveTypeDisplayMode = 'double-column' | 'single-column'
 export type ArchiveFitMode = 'height' | 'width'
 export type ArchiveScrollbarMode = 'hidden' | 'semi-hidden' | 'visible'
 export type ArchiveLayoutMode = 'standard' | 'wall'
+export type ArchiveWallArrangement = 'uniform' | 'adaptive'
 export type ArchiveWallDensity = 'compact' | 'comfortable' | 'spacious'
 
 export interface ArchiveLocalPreferences {
@@ -18,6 +19,7 @@ export interface ArchiveLocalPreferences {
   archiveDepartmentColorsEnabled?: boolean
   archiveLayoutMode?: ArchiveLayoutMode
   archiveWallCardWidth?: number
+  archiveWallArrangement?: ArchiveWallArrangement
   archiveWallDensity?: ArchiveWallDensity
   archiveWallShowMeta?: boolean
   archiveShowTypeCode?: boolean
@@ -33,6 +35,7 @@ export interface ArchiveDisplayPreferences {
   archiveDepartmentColorsEnabled: boolean
   archiveLayoutMode: ArchiveLayoutMode
   archiveWallCardWidth: number
+  archiveWallArrangement: ArchiveWallArrangement
   archiveWallDensity: ArchiveWallDensity
   archiveWallShowMeta: boolean
   archiveShowTypeCode: boolean
@@ -84,6 +87,7 @@ function parsePreferences(value: unknown): ArchiveLocalPreferences {
     archiveWallCardWidth: Number.isFinite(wallCardWidth)
       ? Math.min(420, Math.max(160, wallCardWidth))
       : undefined,
+    archiveWallArrangement: source.archiveWallArrangement === 'uniform' || source.archiveWallArrangement === 'adaptive' ? source.archiveWallArrangement : undefined,
     archiveWallDensity: source.archiveWallDensity === 'compact'
       || source.archiveWallDensity === 'comfortable'
       || source.archiveWallDensity === 'spacious'
@@ -139,6 +143,7 @@ export function resolveArchiveDisplayPreferences(
     archiveDepartmentColorsEnabled: preferences.archiveDepartmentColorsEnabled ?? false,
     archiveLayoutMode: preferences.archiveLayoutMode ?? 'standard',
     archiveWallCardWidth: preferences.archiveWallCardWidth ?? 240,
+    archiveWallArrangement: preferences.archiveWallArrangement ?? 'adaptive',
     archiveWallDensity: preferences.archiveWallDensity ?? 'comfortable',
     archiveWallShowMeta: preferences.archiveWallShowMeta ?? true,
     archiveShowTypeCode: preferences.archiveShowTypeCode ?? false,

@@ -81,3 +81,137 @@ test('全屏首次翻到未识别的超宽影像时自动开启长图阅读', as
   await page.keyboard.press('Escape')
   await expect(page.locator('.el-image-viewer__wrapper')).toBeHidden()
 })
+
+test('平铺排列方式可切换与持久化，超宽影像无额外左右留白', async ({ page }, info) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('wall-arrangement-seeded')) {
+      localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({ archiveLayoutMode: 'wall', archiveWallCardWidth: 160 }))
+      sessionStorage.setItem('wall-arrangement-seeded', '1')
+    }
+  })
+  await page.goto('/archive?bah=00800003')
+  const cards = page.locator('.archive-wall-card')
+  const stages = cards.locator('.archive-wall-image-stage')
+  await expect(cards).toHaveCount(8)
+  for (const [i, ratio] of [[1, 8], [3, 1600 / 900], [6, 12]]) {
+    await cards.nth(i).scrollIntoViewIfNeeded()
+    await expect.poll(async () => {
+      const rect = (await stages.nth(i).boundingBox())!
+      return Math.abs(rect.width / rect.height - ratio)
+    }).toBeLessThan(0.05)
+    await expect(stages.nth(i).locator('img')).toHaveCSS('object-fit', 'contain')
+  }
+  await cards.nth(1).scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('adaptive-wall.png') })
+  await page.getByRole('button', { name: '更多显示设置' }).click()
+  await page.getByRole('radiogroup', { name: '排列方式' }).getByText('整齐排列', { exact: true }).click()
+  await expect(page.locator('.archive-wall-card.shape-normal')).toHaveCount(8)
+  const geometry = await stages.evaluateAll(nodes => nodes.map((node) => {
+    const r = node.getBoundingClientRect()
+    return [r.width, r.height]
+  }))
+  for (const [w, h] of geometry) {
+    expect(w).toBeCloseTo(geometry[0][0], 0)
+    expect(h).toBeCloseTo(geometry[0][1], 0)
+    expect(h / w).toBeCloseTo(4 / 3, 2)
+  }
+  await page.getByRole('button', { name: '更多显示设置' }).click()
+  await page.reload()
+  await expect(page.locator('.archive-wall-card.shape-normal')).toHaveCount(8)
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('MRR-ADMIN:archive-local-preferences') || '{}').archiveWallArrangement)).toBe('uniform')
+  await page.screenshot({ path: info.outputPath('uniform-wall.png') })
+  await cards.nth(1).click()
+  await page.keyboard.press('Space')
+  await expect(page.locator('.fullscreen-long-reader')).toBeVisible()
+})
+
+test('单页长图滚轮先读完本页，边缘继续滚动双向翻页', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({ archiveLayoutMode: 'standard' })))
+  await page.goto('/archive?bah=00800003')
+  const thumbs = page.locator('.thumb-item')
+  await thumbs.nth(1).click()
+  const viewport = page.locator('.preview-panel .long-image-viewport')
+  await expect(viewport).toBeVisible()
+  await expect.poll(() => viewport.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true)
+  await viewport.hover()
+  await page.mouse.wheel(0, 100000)
+  await expect.poll(() => viewport.evaluate(el => el.scrollLeft >= el.scrollWidth - el.clientWidth - 2)).toBe(true)
+  await expect(viewport.locator('img')).toHaveAttribute('alt', /第 2 张/)
+  await page.mouse.wheel(0, 120)
+  await expect(page.locator('.single-stage .fit-image')).toHaveAttribute('alt', /第 3 张/)
+  await thumbs.nth(4).click()
+  await expect(viewport.locator('img')).toHaveAttribute('alt', /第 5 张/)
+  await expect.poll(() => viewport.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true)
+  // Wait for the original 300ms wheel-navigation guard via a real reading gesture.
+  await viewport.hover()
+  await page.mouse.wheel(0, 100000)
+  await expect.poll(() => viewport.evaluate(el => el.scrollTop >= el.scrollHeight - el.clientHeight - 2)).toBe(true)
+  await page.mouse.wheel(0, -100000)
+  await expect.poll(() => viewport.evaluate(el => el.scrollTop)).toBe(0)
+  await expect(viewport.locator('img')).toHaveAttribute('alt', /第 5 张/)
+  await expect(async () => {
+    await viewport.dispatchEvent('wheel', { deltaY: -120, cancelable: true, bubbles: true })
+    await expect(page.locator('.single-stage .fit-image')).toHaveAttribute('alt', /第 4 张/, { timeout: 500 })
+  }).toPass({ timeout: 3000 })
+})
+
+test('全景全屏长图拖动越过边缘时翻页且同步选中位置', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({ archiveLayoutMode: 'wall' })))
+  await page.goto('/archive?bah=00800003')
+  const cards = page.locator('.archive-wall-card')
+  await cards.nth(1).click()
+  await page.keyboard.press('Space')
+  const reader = page.locator('.fullscreen-long-reader')
+  const viewport = reader.locator('.long-image-viewport')
+  await expect(viewport).toBeVisible()
+  await expect.poll(() => viewport.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true)
+  await reader.getByRole('slider').fill('1000')
+  const rect = (await viewport.boundingBox())!
+  await page.mouse.move(rect.x + rect.width * 0.7, rect.y + rect.height * 0.5)
+  await page.mouse.down()
+  await page.mouse.move(rect.x + rect.width * 0.3, rect.y + rect.height * 0.5, { steps: 5 })
+  await page.mouse.up()
+  await expect(page.locator('.viewer-progress')).toHaveText('3 / 8')
+  await expect(cards.nth(2)).toHaveClass(/active/)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.el-image-viewer__wrapper')).toBeHidden()
+})
+
+test.describe('长图触屏边缘手势', () => {
+  test.use({ hasTouch: true, viewport: { width: 1100, height: 800 } })
+
+  test('抵达长图边缘后向外滑动可翻页，原地滑动不误翻', async ({ page }) => {
+    await isolateLocalVisualSettings(page)
+    await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({ archiveLayoutMode: 'standard' })))
+    await page.goto('/archive?bah=00800003')
+    await page.locator('.thumb-item').nth(1).click()
+    const viewport = page.locator('.preview-panel .long-image-viewport')
+    await expect(viewport).toBeVisible()
+    await expect.poll(() => viewport.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true)
+    const swipe = async (distance: number) => {
+      await viewport.evaluate((el, dx) => {
+        const r = el.getBoundingClientRect()
+        const makeTouch = (x: number) => new Touch({ identifier: 1, target: el, clientX: x, clientY: r.top + r.height / 2 })
+        const start = makeTouch(r.left + r.width / 2)
+        const end = makeTouch(start.clientX - dx)
+        el.dispatchEvent(new TouchEvent('touchstart', { touches: [start], bubbles: true }))
+        // Native touch scrolling can cancel pointer events without ending the touch gesture.
+        el.dispatchEvent(new PointerEvent('pointercancel', { pointerType: 'touch', pointerId: 2, bubbles: true }))
+        el.dispatchEvent(new TouchEvent('touchend', { changedTouches: [end], bubbles: true }))
+      }, distance)
+    }
+    await swipe(90)
+    await expect(viewport.locator('img')).toHaveAttribute('alt', /第 2 张/)
+    await page.locator('.preview-panel .long-image-reader').getByRole('slider').fill('1000')
+    await swipe(20)
+    await expect(viewport.locator('img')).toHaveAttribute('alt', /第 2 张/)
+    await swipe(90)
+    await expect(page.locator('.single-stage .fit-image')).toHaveAttribute('alt', /第 3 张/)
+  })
+})

@@ -673,12 +673,14 @@ onBeforeUnmount(deactivatePage)
           <el-table :data="listData.list" :row-class-name="archiveRowClassName" class="archive-list" row-key="id" stripe
             @row-click="selectArchiveFromList">
             <el-table-column v-bind="tableSequenceColumn(pageRowOffset(listData.page, listData.size), listData.list.length)" />
-            <el-table-column label="患者" min-width="150">
+            <el-table-column prop="patientName" label="患者姓名" min-width="112" show-overflow-tooltip>
               <template #default="{ row }">
-                <div class="archive-patient-cell">
-                  <strong>{{ normalizeText(row.patientName) }}</strong>
-                  <span>ID {{ normalizeText(row.patientId) }}</span>
-                </div>
+                {{ normalizeText(row.patientName) }}
+              </template>
+            </el-table-column>
+            <el-table-column prop="patientId" label="患者 ID" min-width="116" show-overflow-tooltip>
+              <template #default="{ row }">
+                {{ normalizeText(row.patientId) }}
               </template>
             </el-table-column>
             <el-table-column label="病案号" min-width="120">
@@ -792,28 +794,6 @@ onBeforeUnmount(deactivatePage)
 
 .archive-bah {
   color: var(--text-primary);
-}
-
-.archive-patient-cell {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-}
-
-.archive-patient-cell strong,
-.archive-patient-cell span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.archive-patient-cell strong {
-  color: var(--text-primary);
-}
-
-.archive-patient-cell span {
-  font-size: var(--mrr-font-size-xs);
-  color: var(--text-secondary);
 }
 
 :deep(.el-table__row) {

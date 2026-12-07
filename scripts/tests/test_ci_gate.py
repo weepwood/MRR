@@ -407,6 +407,24 @@ class CiGateTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_results({'frontend': False}, {'scope': 'failure', 'frontend': 'skipped'})
 
+    def test_shared_maven_setup_selects_full_candidate_and_security_scan(self):
+        for path in ('.github/actions/setup-maven/action.yml', 'scripts/tests/test_maven_ci_cache.py'):
+            with self.subTest(path=path):
+                scope = classify_paths([path])
+                self.assertTrue(scope['release'])
+                self.assertTrue(scope['security'])
+                self.assertTrue(scope['tooling'])
+
+    def test_gate_reports_all_blocking_results_without_allowing_any(self):
+        with self.assertRaises(ValueError) as raised:
+            validate_results({'frontend': True, 'backend': True, 'security': True, 'docs': False},
+                             {'scope': 'success', 'frontend': 'failure', 'backend': 'cancelled', 'docs': 'skipped'})
+        message = str(raised.exception)
+        self.assertIn("frontend: required=True, result='failure'", message)
+        self.assertIn("backend: required=True, result='cancelled'", message)
+        self.assertIn('security: required=True, result=None', message)
+        self.assertNotIn('docs:', message)
+
     def test_gate_accepts_only_intentionally_unselected_skips(self):
         validate_results({'frontend': True, 'backend': False},
                          {'scope': 'success', 'frontend': 'success', 'backend': 'skipped'})

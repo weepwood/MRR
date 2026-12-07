@@ -24,12 +24,9 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Setup Java
-        uses: actions/setup-java@v6
+        uses: ./.github/actions/setup-maven
         with:
-          distribution: temurin
-          java-version: '21'
-          cache: maven
-          cache-dependency-path: backend-repo/pom.xml
+          role: normalization
 
       - name: Compile backend
         shell: bash

@@ -161,11 +161,9 @@ jobs:
       MRR_TEST_POSTGRES_PASSWORD: imgapi
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: ./.github/actions/setup-maven
         with:
-          distribution: temurin
-          java-version: '21'
-          cache: maven
+          role: ${{ needs.scope.outputs.postgres == 'true' && 'verify-fast' || (needs.scope.outputs.recovery == 'true' && 'unit-package' || 'unit') }}
       # PR 与 main 集成不比较覆盖率（只在完整发布验收中阻断回退），这里关闭 JaCoCo 插桩以节省时间。
       - name: Unit tests
         if: needs.scope.outputs.postgres != 'true'

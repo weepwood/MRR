@@ -1,0 +1,47 @@
+name: Set up Java and Maven dependencies
+description: Isolate dependency caches by the Maven goals executed by the caller.
+inputs:
+  role:
+    description: Cache namespace for the caller's Maven lifecycle
+    required: true
+  cache-dependencies:
+    description: Restore and save Maven dependencies only when actually invoking Maven
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: '21'
+    - name: Cache pinned Maven Wrapper distribution
+      if: inputs.cache-dependencies == 'true'
+      uses: actions/cache@v6
+      with:
+        path: ~/.m2/wrapper/dists
+        key: mrr-maven-wrapper-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('backend-repo/.mvn/wrapper/maven-wrapper.properties') }}
+    # Never restore the legacy setup-java key: a successful dependency-tree scan
+    # previously won that immutable key before the full build saved its plugins.
+    # Restore only the same OS/architecture/JDK/lifecycle across product revisions.
+    - name: Cache Maven dependencies for this lifecycle
+      if: inputs.cache-dependencies == 'true'
+      id: dependencies
+      uses: actions/cache@v6
+      with:
+        path: ~/.m2/repository
+        key: mrr-maven-v2-${{ runner.os }}-${{ runner.arch }}-temurin21-${{ inputs.role }}-${{ hashFiles('backend-repo/.mvn/wrapper/maven-wrapper.properties') }}-${{ hashFiles('backend-repo/pom.xml') }}
+        restore-keys: |
+          mrr-maven-v2-${{ runner.os }}-${{ runner.arch }}-temurin21-${{ inputs.role }}-${{ hashFiles('backend-repo/.mvn/wrapper/maven-wrapper.properties') }}-
+    - name: Record cache scope (a hit is not an offline completeness guarantee)
+      if: inputs.cache-dependencies == 'true'
+      shell: bash
+      env:
+        ROLE: ${{ inputs.role }}
+        HIT: ${{ steps.dependencies.outputs.cache-hit }}
+      run: |
+        printf 'Maven dependency scope: %s; exact cache hit: %s\n' "$ROLE" "${HIT:-false}" >> "$GITHUB_STEP_SUMMARY"
+    - name: Bound transient Maven HTTP retries without replaying build goals
+      if: inputs.cache-dependencies == 'true'
+      shell: bash
+      run: |
+        printf 'MAVEN_ARGS=%s%s\n' "${MAVEN_ARGS:+$MAVEN_ARGS }" '-Daether.transport.http.retryHandler.count=4 -Daether.transport.http.retryHandler.interval=10000 -Daether.transport.http.retryHandler.intervalMax=60000' >> "$GITHUB_ENV"

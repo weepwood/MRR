@@ -61,11 +61,9 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Setup Java
-        uses: actions/setup-java@v6
+        uses: ./.github/actions/setup-maven
         with:
-          distribution: temurin
-          java-version: 21
-          cache: maven
+          role: package
 
       - name: Build Backend
         run: bash ./mvnw -B -ntp -DskipTests package

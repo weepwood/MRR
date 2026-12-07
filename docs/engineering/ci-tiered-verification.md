@@ -29,6 +29,16 @@ Pages 演示工作流在 PR 上按改动范围选择：仅明确列入展示层�
 
 恢复命令：`gh workflow run deploy-pages-demo.yml --ref main`。手动恢复只解析最新已公开的稳定 Release，不接受任意开发分支或未发行 SHA。线上身份见 `https://weepwood.github.io/MRR/build-info.json`（version、source_sha、mode=mock）；失败时查看部署 job，不把仅 build 成功解释为更新。V1.2.3 的旧发布工作流在此修复之前已按固定 SHA 启动，不会自动取得新调用逻辑，待该版本正式发布且修复合入后用上述手动入口补部署。
 
+
+### Maven 缓存与 CI 故障诊断（2026-12-07）
+
+- 实际证据：Pages 修复 PR #926 的 Quality Gate 47832947807 在解析 Spring Boot Maven Plugin 4.2.0 时收到 HTTP 429，随后候选和聚合门禁连锁失败；Pages PR 冒烟和 governance 成功。main run 47829708271 中，`security / audit` 13:22:36 UTC 先保存共享 Maven 依赖缓存（约 15.7 MB），`integration / build` 13:30:22 UTC 无法占用同一不可变键；较早成功的完整缓存约 145.9 MB。缓存大小是辅助证据，不能独立证明完整性。
+- 统一 `.github/actions/setup-maven/action.yml`：Temurin 21、独立 Wrapper 缓存、按 OS/架构/Wrapper/POM/实际 Maven 生命周期分离依赖缓存。inventory 不可写入 verify-full/verify-fast 等键，同类旧 POM 缓存可作为恢复前缀。禁止恢复遗留共享 setup-java Maven 键。仅消费既有 JAR 的 Windows 恢复及 live E2E 不恢复或保存 Maven 依赖。首次新键可能冷启动，缓存命中不代表所有插件可离线解析。
+- Maven 3.10.2 / Resolver 2.0.26 原生 HTTP 重试：最多 4 次重试、10 秒基础间隔、60 秒单次间隔上限（Resolver 对 429/502/503/504 默认处理）；不包装整个 Maven 生命周期，不吞掉永久错误，不禁用校验。隔离本地 HTTP fixture 使用缩短间隔验证 429 同一 POM 共 5 次请求、404 同一资源仅 1 次，二者最终均失败且未执行构建目标。
+- 共享 Maven action 及其合同测试的变更，必须同时选择完整候选、安全审计和 Python tooling；聚合门禁列出全部阻断项，仍拒绝缺失、失败、取消及非预期跳过。PR 正文编辑事件暂保留，因为 base 变更也属于 edited 事件，不能仅为减少运行次数删除安全覆盖。保留现有主线累计差异、发布前完整测试和分支保护。
+- 最近 60 次运行（2026-12-06 05:27 UTC 至 12-07 13:39 UTC）：38 成功、18 失败、3 取消、1 进行中；12 次失败属于 Dependabot。样本不代表长期 SLA；其中 47725495610 的 Dependabot 明确报告 jsdom update_not_possible，不把所有机器人失败归因于 CI 或限流。后续单独处理依赖兼容与历史告警。Runner 固定版本、成本统计和 flaky 治理留待独立证据驱动的变更。
+- 本地验收：缓存合同旧配置红灯；新增范围与聚合诊断测试旧行为 3 个断言失败，修复后全仓 321 项、313 通过、8 既有跳过；15 份工作流 actionlint、发布基线、工程文档及 diff 检查通过。远端新缓存真实写入/恢复及完整候选仍需验收；不以本地结果代替。V1.2.3 固定 SHA b5d13a12 的 Release 47831670467 独立进行，待正式发行后才合并新的发布编排并部署 Pages。
+
 Service 保守进入 PostgreSQL 范围，因为仅凭路径无法证明没有事务或 SQL 影响。风险选择不读取作者的 P3 标签来减少检查。未运行的测试不能作为成功证据。
 
 复用 `frontend_test_scope.py`、`backend_test_scope.py`；`ci_gate.py` 统一编排两者和 Windows/真实链路范围。git diff 关闭重命名折叠，删除、重命名前后的路径均参与分类。`pr-gate` 使用 always() 检查每个实际选中的 job，失败、取消、输出缺失或意外跳过均拒绝。整个必需 workflow 不使用顶层 paths 过滤。

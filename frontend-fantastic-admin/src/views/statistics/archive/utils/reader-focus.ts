@@ -8,6 +8,15 @@ function isVisible(element: HTMLElement) {
  * Return pointer-driven reading actions to the reader, not to document.body.
  * Keyboard and assistive-technology activation (click detail=0) retain focus.
  */
+export function focusReadingSurface(reader: HTMLElement) {
+  if (!reader.hasAttribute('data-mrr-reader-handoff')) {
+    reader.setAttribute('data-mrr-reader-handoff', '')
+    reader.addEventListener('blur', () => reader.removeAttribute('data-mrr-reader-handoff'), { once: true })
+  }
+  reader.focus({ preventScroll: true })
+  if (document.activeElement !== reader) { reader.removeAttribute('data-mrr-reader-handoff') }
+}
+
 export function restoreReaderFocusAfterPointer(event: MouseEvent, controlClick = false) {
   if ((!controlClick && event.detail <= 0) || !(event.currentTarget instanceof HTMLElement)) {
     return
@@ -29,12 +38,7 @@ export function restoreReaderFocusAfterPointer(event: MouseEvent, controlClick =
       // The active image already indicates reading position. Mark only this
       // pointer handoff; subsequent keyboard navigation must not draw a UA ring
       // around the whole workspace. Clear the marker when focus leaves.
-      reader.setAttribute('data-mrr-reader-handoff', '')
-      reader.addEventListener('blur', () => reader.removeAttribute('data-mrr-reader-handoff'), { once: true })
-      reader.focus({ preventScroll: true })
-      if (document.activeElement !== reader) {
-        reader.removeAttribute('data-mrr-reader-handoff')
-      }
+      focusReadingSurface(reader)
     }
   })
 }

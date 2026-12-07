@@ -12,6 +12,7 @@ import ReaderDisplayTools from './ReaderDisplayTools.vue'
 import 'element-plus/es/components/image-viewer/style/css'
 
 const props = defineProps<{
+  showTypeCode?: boolean
   urls: string[]
   index: number
   isLong: boolean
@@ -90,6 +91,7 @@ defineExpose({ setActiveItem })
     <template #toolbar="{ actions, reset, activeIndex, setActiveItem: seek }">
       <FloatingViewerToolbar v-slot="{ direction, collapsed, resetPosition, toggleDirection, toggleCollapsed }" @collapse="$event && (adjustmentsOpen = false)">
         <PreviewViewerToolbar
+          :show-type-code="props.showTypeCode"
           :direction="direction"
           :collapsed="collapsed"
           :auto-long="autoLong"

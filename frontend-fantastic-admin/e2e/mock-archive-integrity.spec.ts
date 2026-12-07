@@ -9,7 +9,7 @@ const SAMPLE = '000000200001010001'
 
 test('真实Mock新版和旧版档案查询共享记录身份，原图可解码', async ({ page }, info) => {
   await page.goto('/archive?bah=00800002')
-  const main = page.locator('.preview-stage img.preview-image')
+  const main = page.locator('.inline-image-viewport img.preview-image')
   await expect(main).toBeVisible()
   await expect.poll(() => main.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(595)
   await expect(page.locator('.thumb-check')).toHaveCount(6)
@@ -57,14 +57,14 @@ test('真实本地合成查询、病案切换及令牌刷新', async ({ page }, 
   await expect(list).toHaveCount(3)
   await list.filter({ hasText: '00800002' }).click()
   await expect(page.locator('.thumb-check')).toHaveCount(6)
-  await expect.poll(() => page.locator('.preview-stage img.preview-image').evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(595)
+  await expect.poll(() => page.locator('.inline-image-viewport img.preview-image').evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(595)
   await page.reload()
   await expect(list).toHaveCount(3)
   await expect(page.locator('.thumb-check')).toHaveCount(6)
   await page.screenshot({ path: info.outputPath('multi-dossier.png') })
   await page.goto('/archive?id=mock-only-expired')
   await expect(page.locator('.archive-case-card')).toHaveCount(0)
-  await expect(page.locator('.preview-stage img.preview-image')).toHaveCount(0)
+  await expect(page.locator('.inline-image-viewport img.preview-image')).toHaveCount(0)
 })
 
 test('本地令牌未知编号不签发，错误令牌不可恢复', async ({ page }) => {

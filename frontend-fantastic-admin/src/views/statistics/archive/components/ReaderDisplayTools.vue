@@ -4,7 +4,7 @@ import { X } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { defaultReaderDisplay, magnifierGeometry, readerFilter } from '../utils/reader-display'
 
-const props = defineProps<{ src: string, open: boolean, magnifier: boolean }>()
+const props = defineProps<{ src: string, open: boolean, magnifier: boolean, inline?: boolean }>()
 const emit = defineEmits<{ close: [], changed: [active: boolean] }>()
 const root = ref<HTMLElement | null>(null)
 const panel = ref<HTMLElement | null>(null)
@@ -32,7 +32,7 @@ function reset() {
 function onPointerMove(event: PointerEvent) {
   if (!props.magnifier || event.pointerType === 'touch' || event.buttons !== 0) { clearLens(); return }
   const target = event.target
-  if (!(target instanceof HTMLImageElement) || !target.matches('.el-image-viewer__img, .fullscreen-long-reader .long-image-viewport > img') || !target.naturalWidth) { clearLens(); return }
+  if (!(target instanceof HTMLImageElement) || !target.matches('.el-image-viewer__img, .fullscreen-long-reader .long-image-viewport > img, .inline-image-viewport > img') || !target.naturalWidth) { clearLens(); return }
   cancelAnimationFrame(frame)
   frame = requestAnimationFrame(() => {
     if (!host || !target.isConnected || !props.magnifier) { return }
@@ -114,7 +114,7 @@ watch(filter, applyFilter)
 watch(() => props.magnifier, clearLens)
 watch(() => props.src, () => { reset(); clearLens() })
 onMounted(() => {
-  host = root.value?.closest<HTMLElement>('.el-image-viewer__wrapper') ?? null
+  host = root.value?.closest<HTMLElement>(props.inline ? '.preview-panel' : '.el-image-viewer__wrapper') ?? null
   host?.classList.add('mrr-reader-tools-host')
   host?.addEventListener('mrr-toolbar-position', placePanel)
   window.addEventListener('resize', placePanel)

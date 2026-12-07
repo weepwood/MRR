@@ -48,7 +48,7 @@ test('慢速网络：预览图未就绪时显示加载占位与提示，就绪�
   try {
     await mockArchivePage(page)
     await page.goto('/archive?bah=00009301')
-    const img = page.locator('.preview-stage img.preview-image').first()
+    const img = page.locator('.inline-image-reader img.preview-image').first()
     const tip = page.locator('.img-loading-tip').first()
     await expect.poll(requested).toBeGreaterThan(0)
     await expect(tip).toBeVisible()
@@ -110,7 +110,7 @@ test('慢速网络：从已加载影像切到下一张时恢复加载提示', as
   const { release, requested } = await gateImageRoute(page, 'scan-2.png')
 
   try {
-    await mockArchivePage(page, 2)
+    await mockArchivePage(page, 3)
     await page.goto('/archive?bah=00009301')
     const img = page.locator('.single-stage img.preview-image')
     const tip = page.locator('.single-stage .img-loading-tip')
@@ -122,6 +122,15 @@ test('慢速网络：从已加载影像切到下一张时恢复加载提示', as
     await expect.poll(requested).toBeGreaterThan(0)
     await expect(img).not.toHaveClass(/is-loaded/, { timeout: 3000 })
     await expect(tip).toBeVisible()
+    const viewport = page.locator('.inline-image-viewport')
+    await expect(page.locator('.mrr-inline-toolbar').getByRole('button', { name: '放大影像' })).toBeDisabled()
+    await viewport.hover()
+    await page.mouse.wheel(0, 1200)
+    await expect(img).toHaveAttribute('src', /scan-2\.png/)
+    await page.keyboard.down('Shift')
+    await page.mouse.wheel(0, -1200)
+    await page.keyboard.up('Shift')
+    await expect(img).toHaveAttribute('src', /scan-2\.png/)
 
     release()
     await expect(img).toHaveClass(/is-loaded/)

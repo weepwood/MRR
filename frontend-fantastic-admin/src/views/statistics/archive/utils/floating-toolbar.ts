@@ -1,5 +1,6 @@
 export interface ToolbarPosition { x: number, y: number }
 export interface ToolbarBounds { left: number, top: number, right: number, bottom: number }
+export const INLINE_TOOLBAR_POSITION_KEY = 'MRR-ADMIN:archive-inline-toolbar-position'
 export const TOOLBAR_POSITION_KEY = 'MRR-ADMIN:archive-viewer-toolbar-position'
 export function normalizePosition(value: unknown): ToolbarPosition | null {
   if (!value || typeof value !== 'object') { return null }
@@ -36,4 +37,18 @@ export function normalizeToolbarPreferences(value: unknown): ToolbarPreferences 
     direction: source.direction === 'vertical' ? 'vertical' : 'horizontal',
     collapsed: source.collapsed === true,
   }
+}
+
+export type ToolbarGripSide = 'left' | 'right' | 'top' | 'bottom'
+/** Keep the external hit target inside the reading surface without moving the bar. */
+export function toolbarGripSide(direction: ToolbarDirection, host: { width: number, height: number }, rect: { x: number, y: number, width: number, height: number }): ToolbarGripSide {
+  const room: Record<ToolbarGripSide, number> = {
+    left: rect.x,
+    right: host.width - rect.x - rect.width,
+    top: rect.y,
+    bottom: host.height - rect.y - rect.height,
+  }
+  const order: ToolbarGripSide[] = direction === 'vertical' ? ['top', 'bottom', 'left', 'right'] : ['left', 'right', 'top', 'bottom']
+  return order.find(side => room[side] >= (side === 'left' || side === 'right' ? 30 : 34))
+    ?? order.reduce((best, side) => room[side] > room[best] ? side : best)
 }

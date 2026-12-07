@@ -374,7 +374,7 @@ onUnmounted(() => {
   <section
     ref="wallScroller"
     v-loading="props.loading"
-    class="archive-wall archive-scroll-region"
+    class="archive-wall archive-scroll-region mrr-focus-surface"
     tabindex="-1"
     :style="wallStyle"
     aria-label="影像全景平铺"
@@ -472,6 +472,7 @@ onUnmounted(() => {
     <ArchiveFullscreenViewer
       v-if="isImageViewerOpen"
       ref="imageViewerRef"
+      :show-type-code="props.showTypeCode"
       :urls="previewList"
       :index="imageViewerIndex"
       :is-long="Boolean(viewerLongReader)"

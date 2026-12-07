@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import type { ToolbarDirection, ToolbarPosition, ToolbarPreferences } from '../utils/floating-toolbar'
+import type { ToolbarDirection, ToolbarGripSide, ToolbarPosition, ToolbarPreferences } from '../utils/floating-toolbar'
 import { Plus } from '@element-plus/icons-vue'
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { isMotionEnabled } from '@/utils/motion-preference'
-import { normalizeToolbarPreferences, TOOLBAR_POSITION_KEY, toolbarBounds, toolbarPoint, toolbarPosition } from '../utils/floating-toolbar'
-import { READER_PREFERENCES_CHANGED } from '../utils/reader-settings'
+import { INLINE_TOOLBAR_POSITION_KEY, normalizeToolbarPreferences, TOOLBAR_POSITION_KEY, toolbarBounds, toolbarGripSide, toolbarPoint, toolbarPosition } from '../utils/floating-toolbar'
+import { focusReadingSurface } from '../utils/reader-focus'
+import { READER_PREFERENCES_CHANGED, readReaderPreferences, useToolbarAppearance } from '../utils/reader-settings'
 
+const props = defineProps<{ inline?: boolean }>()
 const emit = defineEmits<{ collapse: [collapsed: boolean] }>()
 const grip = ref<HTMLButtonElement | null>(null)
 const expandButton = ref<HTMLButtonElement | null>(null)
 const dragging = ref(false)
+const gripSide = ref<ToolbarGripSide>('left')
 const collapsed = ref(false)
 const direction = ref<ToolbarDirection>('horizontal')
+const { surfaceStyle } = useToolbarAppearance()
 let inner: HTMLElement | null = null
 let morph: Animation | undefined
 let morphGeneration = 0
@@ -21,17 +25,28 @@ let observer: ResizeObserver | undefined
 let saved: ToolbarPosition | null = null
 let drag: { id: number, x: number, y: number, left: number, top: number } | null = null
 
+function applyAppearance() {
+  if (!bar) { return }
+  for (const [key, value] of Object.entries(surfaceStyle.value)) { bar.style.setProperty(key, value) }
+}
+watch(surfaceStyle, applyAppearance)
+
 function bounds() {
   return toolbarBounds(host?.clientWidth ?? 0, host?.clientHeight ?? 0, bar?.offsetWidth ?? 0, bar?.offsetHeight ?? 0)
 }
 function defaultPosition(): ToolbarPosition {
-  return { x: 0.5, y: (host?.clientWidth ?? 0) <= 720 ? 1 : 0 }
+  return { x: 0.5, y: props.inline || (host?.clientWidth ?? 0) <= 720 ? 1 : 0 }
 }
 function layout() {
   if (!bar || !host || morph) { return }
   const point = toolbarPoint(saved ?? defaultPosition(), bounds())
   bar.style.left = `${point.x}px`
   bar.style.top = `${point.y}px`
+  gripSide.value = toolbarGripSide(direction.value, { width: host.clientWidth, height: host.clientHeight }, {
+    ...point,
+    width: bar.offsetWidth,
+    height: bar.offsetHeight,
+  })
   host.dispatchEvent(new Event('mrr-toolbar-position', { bubbles: true }))
 }
 function onResize() {
@@ -40,8 +55,8 @@ function onResize() {
 }
 function persist() {
   try {
-    if (!saved && !collapsed.value && direction.value === 'horizontal') { localStorage.removeItem(TOOLBAR_POSITION_KEY) }
-    else { localStorage.setItem(TOOLBAR_POSITION_KEY, JSON.stringify({ position: saved, direction: direction.value, collapsed: collapsed.value })) }
+    if (!saved && !collapsed.value && direction.value === 'horizontal') { localStorage.removeItem(props.inline ? INLINE_TOOLBAR_POSITION_KEY : TOOLBAR_POSITION_KEY) }
+    else { localStorage.setItem(props.inline ? INLINE_TOOLBAR_POSITION_KEY : TOOLBAR_POSITION_KEY, JSON.stringify({ position: saved, direction: direction.value, collapsed: collapsed.value })) }
   }
   catch { /* storage may be unavailable */ }
 }
@@ -118,6 +133,12 @@ function toggleCollapsed() {
 function toggleDirection() {
   void changePresentation(() => {
     direction.value = direction.value === 'horizontal' ? 'vertical' : 'horizontal'
+    const preferences = readReaderPreferences()
+    try {
+      localStorage.setItem(TOOLBAR_POSITION_KEY, JSON.stringify({ ...preferences.toolbar, direction: direction.value }))
+      localStorage.setItem(INLINE_TOOLBAR_POSITION_KEY, JSON.stringify({ ...preferences.inlineToolbar, direction: direction.value }))
+    }
+    catch { /* storage unavailable */ }
   })
 }
 
@@ -134,7 +155,9 @@ function start(event: PointerEvent) {
   const point = toolbarPoint(saved ?? defaultPosition(), bounds())
   drag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: point.x, top: point.y }
   dragging.value = true
-  grip.value.focus({ preventScroll: true })
+  // Pointer dragging should leave reading shortcuts active. Focusing the
+  // grip programmatically can inherit keyboard modality and keep it visible.
+  if (host) { focusReadingSurface(host) }
   // Window capture listeners remain authoritative even if pointer capture is
   // unavailable or lost while crossing another element.
   try { grip.value.setPointerCapture(event.pointerId) }
@@ -194,12 +217,12 @@ function keyboard(event: KeyboardEvent) {
   layout()
 }
 function syncReaderPreferences(event: Event) {
-  const value = (event as CustomEvent<{ toolbar?: ToolbarPreferences }>).detail?.toolbar
-  if (!value) { return }
+  const patch = (event as CustomEvent<{ toolbar?: ToolbarPreferences, inlineToolbar?: ToolbarPreferences }>).detail
+  const value = props.inline ? patch?.inlineToolbar : patch?.toolbar
+  if (!value && !patch?.toolbar) { return }
   cancelMorph()
-  saved = value.position
-  direction.value = value.direction
-  collapsed.value = value.collapsed
+  if (value) { saved = value.position; collapsed.value = value.collapsed }
+  direction.value = patch.toolbar?.direction ?? value?.direction ?? direction.value
   bar?.classList.toggle('is-toolbar-vertical', direction.value === 'vertical')
   bar?.classList.toggle('is-toolbar-collapsed', collapsed.value)
   void nextTick(layout)
@@ -207,18 +230,19 @@ function syncReaderPreferences(event: Event) {
 onMounted(() => {
   window.addEventListener(READER_PREFERENCES_CHANGED, syncReaderPreferences)
   bar = grip.value?.closest<HTMLElement>('.el-image-viewer__actions') ?? null
-  host = bar?.closest<HTMLElement>('.el-image-viewer__wrapper') ?? null
+  host = bar?.closest<HTMLElement>(props.inline ? '.preview-panel' : '.el-image-viewer__wrapper') ?? null
   if (!bar || !host) { return }
   inner = bar.querySelector<HTMLElement>('.el-image-viewer__actions__inner')
   try {
-    const preferences = normalizeToolbarPreferences(JSON.parse(localStorage.getItem(TOOLBAR_POSITION_KEY) || 'null'))
+    const preferences = normalizeToolbarPreferences(JSON.parse(localStorage.getItem(props.inline ? INLINE_TOOLBAR_POSITION_KEY : TOOLBAR_POSITION_KEY) || 'null'))
     saved = preferences.position
-    direction.value = preferences.direction
+    direction.value = readReaderPreferences().toolbar.direction
     collapsed.value = preferences.collapsed
   }
   catch { saved = null }
-  host.classList.add('mrr-unified-viewer')
+  if (!props.inline) { host.classList.add('mrr-unified-viewer', 'mrr-focus-surface') }
   bar.classList.add('mrr-floating-viewer-toolbar')
+  applyAppearance()
   bar.classList.toggle('is-toolbar-vertical', direction.value === 'vertical')
   bar.classList.toggle('is-toolbar-collapsed', collapsed.value)
   void nextTick(layout)
@@ -245,16 +269,18 @@ onBeforeUnmount(() => {
   window.removeEventListener('pointercancel', cancel, true)
   window.removeEventListener('blur', finishDrag)
   document.removeEventListener('visibilitychange', visibilityChanged)
-  host?.classList.remove('mrr-unified-viewer')
+  if (!props.inline) { host?.classList.remove('mrr-unified-viewer', 'mrr-focus-surface') }
   bar?.classList.remove('mrr-floating-viewer-toolbar', 'is-toolbar-vertical', 'is-toolbar-collapsed')
   host?.dispatchEvent(new Event('mrr-toolbar-position', { bubbles: true }))
   bar?.style.removeProperty('left')
   bar?.style.removeProperty('top')
+  bar?.style.removeProperty('--reader-surface-alpha')
+  bar?.style.removeProperty('--reader-surface-filter')
 })
 </script>
 
 <template>
-  <button ref="grip" type="button" class="viewer-toolbar-grip" :class="{ 'is-dragging': dragging }" title="拖动工具栏；方向键移动，Home 复位" aria-label="移动全屏工具栏" @pointerdown.stop="start" @keydown="keyboard" @keydown.space.stop @keydown.enter.stop>
+  <button ref="grip" type="button" class="viewer-toolbar-grip" :class="[`grip-${gripSide}`, { 'is-dragging': dragging }]" title="拖动工具栏；方向键移动，Home 复位" :aria-label="props.inline ? '移动阅读工具栏' : '移动全屏工具栏'" @pointerdown.stop="start" @keydown="keyboard" @keydown.space.stop @keydown.enter.stop>
     <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
       <circle v-for="i in 6" :key="i" :cx="(i % 2) * 6 + 5" :cy="Math.floor((i - 1) / 2) * 5 + 3" r="1.4" />
     </svg>
@@ -295,12 +321,59 @@ onBeforeUnmount(() => {
 }
 
 .viewer-toolbar-grip {
+  position: absolute;
+  z-index: 1;
   touch-action: none;
   cursor: grab;
+  opacity: 0;
+  transition: opacity var(--mrr-motion-feedback) var(--mrr-ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .viewer-toolbar-grip {
+    transition: none;
+  }
+}
+
+.viewer-toolbar-grip.grip-left {
+  top: 50%;
+  right: calc(100% + 2px);
+  transform: translateY(-50%);
+}
+
+.viewer-toolbar-grip.grip-right {
+  top: 50%;
+  left: calc(100% + 2px);
+  transform: translateY(-50%);
+}
+
+.viewer-toolbar-grip.grip-top {
+  bottom: calc(100% + 2px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.viewer-toolbar-grip.grip-bottom {
+  top: calc(100% + 2px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.viewer-toolbar-grip:hover,
+.viewer-toolbar-grip:focus-visible,
+.viewer-toolbar-grip.is-dragging {
+  opacity: 1;
 }
 
 .viewer-toolbar-grip.is-dragging {
   cursor: grabbing;
+  transition: none;
+}
+
+@media (hover: none) {
+  .viewer-toolbar-grip {
+    opacity: 1;
+  }
 }
 
 .viewer-toolbar-collapse {
@@ -308,9 +381,34 @@ onBeforeUnmount(() => {
 }
 
 .viewer-toolbar-grip:hover,
+.viewer-toolbar-grip:focus-visible,
+.viewer-toolbar-grip.is-dragging {
+  color: var(--text-primary);
+  background: var(--mrr-popover);
+  box-shadow: var(--mrr-shadow-xs);
+}
+
+@supports (backdrop-filter: blur(1px)) {
+  .viewer-toolbar-grip:hover,
+  .viewer-toolbar-grip:focus-visible,
+  .viewer-toolbar-grip.is-dragging {
+    background: hsl(var(--popover) / var(--reader-surface-alpha, 0.82));
+    backdrop-filter: var(--reader-surface-filter, blur(14px));
+  }
+}
+
+@media (forced-colors: active), (prefers-reduced-transparency: reduce) {
+  .viewer-toolbar-grip:hover,
+  .viewer-toolbar-grip:focus-visible,
+  .viewer-toolbar-grip.is-dragging {
+    background: var(--mrr-popover);
+    backdrop-filter: none;
+  }
+}
+
 .viewer-toolbar-collapse:hover {
   color: var(--text-primary);
-  background: var(--mrr-control-bg-hover);
+  background: var(--reader-hover-fill, var(--mrr-control-bg-hover));
 }
 
 .viewer-toolbar-grip:focus-visible,

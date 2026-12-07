@@ -51,7 +51,7 @@ test('影像分类下拉浮在预览工具栏之上，每一项都可点击', as
 
   const layers = await page.evaluate(() => {
     const popper = document.querySelector('.el-select__popper.preview-type-popper')
-    const toolbar = document.querySelector('.preview-toolbar')
+    const toolbar = document.querySelector('.mrr-floating-viewer-toolbar') || document.querySelector('.preview-toolbar')
     if (!popper || !toolbar) {
       return null
     }
@@ -111,7 +111,7 @@ test('确认分类变更弹窗浮在全屏影像与预览工具栏之上', async
     const dialog = document.querySelector('.el-dialog')
     const overlay = dialog?.closest('.el-overlay')
     const viewer = document.querySelector('.el-image-viewer__wrapper')
-    const toolbar = document.querySelector('.preview-toolbar')
+    const toolbar = document.querySelector('.mrr-floating-viewer-toolbar') || document.querySelector('.preview-toolbar')
     const toolbarRect = toolbar?.getBoundingClientRect()
     const toolbarHit = toolbarRect
       ? document.elementFromPoint(toolbarRect.left + toolbarRect.width / 2, toolbarRect.top + 20)
@@ -183,16 +183,16 @@ test('全屏查看的操作控件跟随主题配色，浅色主题下不再是�
   await mockArchivePage(page)
 
   const readControls = () => page.evaluate(() => {
-    const read = (selector: string) => {
+    const read = (selector: string, pseudo?: string) => {
       const element = document.querySelector(selector)
       if (!element) {
         return null
       }
-      const style = getComputedStyle(element)
+      const style = getComputedStyle(element, pseudo)
       return { background: style.backgroundColor, color: style.color }
     }
     return {
-      actions: read('.el-image-viewer__actions'),
+      actions: read('.el-image-viewer__actions', '::before'),
       inner: read('.el-image-viewer__actions__inner'),
       close: read('.el-image-viewer__close'),
       progress: read('.viewer-progress'),
@@ -923,6 +923,8 @@ test('鼠标翻页后恢复阅读快捷键，键盘聚焦按钮仍原生激活',
   await expect(page.getByRole('checkbox', { name: '勾选第 2 张影像' })).toHaveAttribute('aria-checked', 'false')
   await prev.focus()
   await page.keyboard.press('Tab')
+  await expect(toolbar.locator('.viewer-page-button')).toBeFocused()
+  await page.keyboard.press('Tab')
   await expect(next).toBeFocused()
   await expect(reader).not.toHaveAttribute('data-mrr-reader-handoff', '')
   expect(await next.evaluate(el => el.matches(':focus-visible'))).toBe(true)
@@ -1029,7 +1031,7 @@ test('列表内可见影像切换不触发额外滚动', async ({ page }) => {
 test('开放阅读区只保留分栏竖线，直接点击空白后按键不出现外框', async ({ page }, info) => {
   await page.goto('/archive?bah=00800999&page=175')
   const reader = page.getByRole('region', { name: '影像阅读区域' })
-  const stage = reader.locator('.preview-stage')
+  const stage = reader.locator('.inline-image-viewport')
   const thumbs = page.locator('.thumb-strip')
   const split = page.locator('.viewer-layout')
   const divider = (side: '::before' | '::after') => split.evaluate((el, pseudo) => {
@@ -1066,6 +1068,7 @@ test('开放阅读区只保留分栏竖线，直接点击空白后按键不出�
   await page.emulateMedia({ forcedColors: 'active' })
   await stage.click({ position: { x: 8, y: 8 } })
   await page.keyboard.press('ArrowRight')
+  await expect(reader).toBeFocused()
   await expect(reader).toHaveCSS('outline-style', 'solid')
 })
 
@@ -1377,7 +1380,9 @@ test('分类收纳到更多菜单时确认仍能保存当前影像', async ({ pa
   await expect(more).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(page.locator('.el-image-viewer__wrapper')).toBeHidden()
-  await expect(page.locator('.preview-type-select')).toContainText('检验单')
+  const inline = page.locator('.mrr-inline-toolbar')
+  await inline.getByRole('button', { name: '更多工具' }).click()
+  await expect(inline.locator('.reader-more-panel .preview-type-select')).toContainText('检验单')
 })
 
 test('阅读区域回车幂等选中、组合键取消、重复抑制与单步撤销', async ({ page }) => {
@@ -1385,7 +1390,10 @@ test('阅读区域回车幂等选中、组合键取消、重复抑制与单步�
   const reader = page.getByRole('region', { name: '影像阅读区域' })
   const check = (n: number) => page.getByRole('checkbox', { name: `勾选第 ${n} 张影像` })
   await expect(check(1)).toHaveAttribute('aria-checked', 'false')
+  await expect(reader.locator('.preview-image.is-loaded')).toBeVisible()
+  await expect(reader.locator('.el-loading-mask')).toBeHidden()
   await reader.focus()
+  await expect(reader).toBeFocused()
   await page.keyboard.press('Enter')
   await page.keyboard.press('Enter')
   await page.keyboard.down('Enter')

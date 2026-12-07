@@ -9,6 +9,7 @@ import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
 import { handleSelectionControlKey } from '../utils/selection-shortcuts'
 import { isFocusSelectSuppressed } from '../utils/viewer-close-focus-guard'
 import ArchiveEmptyIllustration from './ArchiveEmptyIllustration.vue'
+import ThumbnailViewportNavigator from './ThumbnailViewportNavigator.vue'
 
 defineOptions({ name: 'ThumbStrip' })
 
@@ -30,6 +31,7 @@ const emit = defineEmits<{
   select: [index: number]
   toggle: [img: GalleryImage, intent?: SelectionIntent]
   cardClick: [index: number, event: MouseEvent]
+  seekViewport: [src: string, x: number, y: number]
 }>()
 
 const thumbsContainer = ref<HTMLElement | null>(null)
@@ -256,6 +258,11 @@ defineExpose({ resetVisible, scrollToIndex })
               @load="onImgLoad"
               @error="onImageError(img, index)"
             >
+            <ThumbnailViewportNavigator
+              v-if="index === props.selectedIndex && img.imageUrl && !isImageFailed(img, index)"
+              :src="img.imageUrl"
+              @seek="(x, y) => emit('seekViewport', img.imageUrl || '', x, y)"
+            />
           </div>
           <div class="thumb-meta" @click="onMetaClick(img, index, $event)">
             <!-- 勾选框放在页码前面：影像左上角不再压一块角标，meta 行就是「勾选 + 页码 + 类型」 -->

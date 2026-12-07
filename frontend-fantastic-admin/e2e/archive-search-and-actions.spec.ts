@@ -61,7 +61,7 @@ test('未查询时：字段有可见标签与辅助规则说明，不显示刷�
 
   await rows.first().click()
   await expect.poll(() => new URL(page.url()).searchParams.get('bah')).toBe('00009401')
-  await expect(page.locator('.preview-stage img.preview-image')).toBeVisible()
+  await expect(page.locator('.inline-image-viewport img.preview-image')).toBeVisible()
 
   // 查询后回到紧凑侧栏：标签与说明收起，刷新与最近查询弹层入口恢复。
   await expect(searchCard).not.toHaveClass(/is-labelled/)

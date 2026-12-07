@@ -9,7 +9,7 @@ import type {
 } from '../composables/useArchiveLocalPreferences'
 import type { ViewMode } from '../types'
 import type { ToolbarDirection } from '../utils/floating-toolbar'
-import type { ReadingSettingsTab } from '../utils/reader-settings'
+import type { ReadingSettingsTab, ToolbarAppearance } from '../utils/reader-settings'
 import type { ToolbarItemId } from '../utils/toolbar-registry'
 import type { ArchivePreviewMode } from '@/utils/system-settings'
 import { Bell, ChevronLeft, ChevronRight, Image, LayoutPanelLeft, PanelTop } from 'lucide-vue-next'
@@ -17,7 +17,7 @@ import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrIllustration from '@/components/MrrIllustration/index.vue'
 import { Z_INDEX } from '@/constants/z-index'
-import { readingSettingsOpen, readReaderPreferences, writeReaderPreferences } from '../utils/reader-settings'
+import { DEFAULT_TOOLBAR_APPEARANCE, normalizeToolbarAppearance, readingSettingsOpen, readReaderPreferences, writeReaderPreferences } from '../utils/reader-settings'
 import { normalizeToolbarItems } from '../utils/toolbar-registry'
 import ReaderToolbarEditor from './ReaderToolbarEditor.vue'
 
@@ -138,6 +138,10 @@ function updateDirection(value: unknown) {
   readerPrefs.value.toolbar.direction = value as ToolbarDirection
   writeReaderPreferences({ toolbar: { ...readerPrefs.value.toolbar } })
 }
+function updateAppearance(patch: Partial<ToolbarAppearance>) {
+  readerPrefs.value.appearance = normalizeToolbarAppearance({ ...readerPrefs.value.appearance, ...patch })
+  writeReaderPreferences({ appearance: readerPrefs.value.appearance })
+}
 function applyItems(items: ToolbarItemId[]) {
   readerPrefs.value.items = items
   writeReaderPreferences({ items })
@@ -148,7 +152,8 @@ function resetCategory(tab: ReadingSettingsTab) {
   if (tab === 'toolbar') {
     readerPrefs.value.toolbar = { position: null, direction: 'horizontal', collapsed: false }
     readerPrefs.value.items = normalizeToolbarItems(null)
-    writeReaderPreferences({ toolbar: { ...readerPrefs.value.toolbar }, items: readerPrefs.value.items })
+    readerPrefs.value.appearance = { ...DEFAULT_TOOLBAR_APPEARANCE }
+    writeReaderPreferences({ toolbar: { ...readerPrefs.value.toolbar }, inlineToolbar: { position: null, direction: 'horizontal', collapsed: false }, items: readerPrefs.value.items, appearance: readerPrefs.value.appearance })
   }
   emit('resetCategory', tab)
 }
@@ -174,8 +179,10 @@ const shortcuts: { keys: string[], label: string }[] = [
 ]
 
 const mouseGestures: { keys: string[], label: string }[] = [
-  { keys: ['滚轮'], label: '单页翻页；长图先滚动，边缘继续滚动翻页' },
-  { keys: ['双击'], label: '勾选 / 取消该影像' },
+  { keys: ['滚轮'], label: '整图翻页；放大时移动影像；特殊长图末端继续滚动翻页' },
+  { keys: ['Shift', '滚轮'], label: '单页及全屏长图：以指针为中心缩放' },
+  { keys: ['拖动'], label: '移动放大影像；当前缩略图定位或拖动视口' },
+  { keys: ['双击'], label: '缩略图勾选 / 取消（二维导航区除外）' },
 ]
 </script>
 
@@ -434,6 +441,24 @@ const mouseGestures: { keys: string[], label: string }[] = [
                   </el-radio>
                 </el-radio-group>
               </div>
+              <div class="settings-row">
+                <span>毛玻璃效果</span>
+                <el-switch :model-value="readerPrefs.appearance.glass" aria-label="工具栏毛玻璃效果" @update:model-value="updateAppearance({ glass: $event === true })" />
+              </div>
+              <div class="settings-slider-row settings-appearance-row">
+                <span>背景不透明度</span>
+                <div class="mrr-settings-slider-control">
+                  <el-slider :model-value="readerPrefs.appearance.opacity" :min="70" :max="100" :step="1" :disabled="!readerPrefs.appearance.glass" :show-tooltip="false" aria-label="工具栏背景不透明度" @update:model-value="updateAppearance({ opacity: Number($event) })" />
+                  <span class="settings-value">{{ readerPrefs.appearance.opacity }}%</span>
+                </div>
+              </div>
+              <div class="settings-slider-row settings-appearance-row">
+                <span>模糊强度</span>
+                <div class="mrr-settings-slider-control">
+                  <el-slider :model-value="readerPrefs.appearance.blur" :min="0" :max="24" :step="1" :disabled="!readerPrefs.appearance.glass" :show-tooltip="false" aria-label="工具栏模糊强度" @update:model-value="updateAppearance({ blur: Number($event) })" />
+                  <span class="settings-value">{{ readerPrefs.appearance.blur }} px</span>
+                </div>
+              </div>
               <button ref="toolbarEntry" type="button" class="settings-detail-entry" @click="openDetail('toolbar')">
                 <span class="settings-entry-label">自定义工具栏</span>
                 <span class="settings-entry-meta">{{ readerPrefs.items.length }} 项常驻<ChevronRight :size="16" class="settings-entry-chevron" aria-hidden="true" /></span>
@@ -637,7 +662,8 @@ const mouseGestures: { keys: string[], label: string }[] = [
   padding: 0;
 }
 
-.settings-group--navigation > .settings-row {
+.settings-group--navigation > .settings-row,
+.settings-group--navigation > .settings-appearance-row {
   min-height: 48px;
   padding: 6px var(--settings-row-inset);
 }
@@ -661,7 +687,12 @@ const mouseGestures: { keys: string[], label: string }[] = [
 
 .settings-detail-entry:hover {
   background: var(--mrr-navigation-rail-hover);
-  background: color-mix(in srgb, var(--mrr-muted) 94%, var(--mrr-card-foreground));
+}
+
+@supports (background: color-mix(in srgb, white, black)) {
+  .settings-detail-entry:hover {
+    background: color-mix(in srgb, var(--mrr-muted) 94%, var(--mrr-card-foreground));
+  }
 }
 
 .settings-detail-entry:focus-visible {

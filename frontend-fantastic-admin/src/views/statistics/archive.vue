@@ -5,6 +5,7 @@ import type { SelectionIntent } from './archive/composables/useSelection'
 import type { GalleryImage, ViewMode } from './archive/types'
 import type { PrintPlan } from './archive/utils/print-document'
 import type { ReadingSettingsTab } from './archive/utils/reader-settings'
+import type { ViewportNavigation } from './archive/utils/reader-viewport'
 import type { ArchiveExportJob } from '@/api/modules/archive-export'
 import type { IdCardArchiveCase } from '@/api/modules/search'
 import type { ArchivePreviewMode, EffectiveSystemSettings } from '@/utils/system-settings'
@@ -57,6 +58,7 @@ import { archivePrintFilename } from './archive/utils/print-filename'
 import { createPrintLayoutPdf, supportsDirectPdf } from './archive/utils/print-output'
 import { archiveScrollbarModeKey } from './archive/utils/reader-scrollbar'
 import { openReadingSettings, readingSettingsOpen } from './archive/utils/reader-settings'
+import { viewportNavigationKey } from './archive/utils/reader-viewport'
 import './archive/reader-scrollbar.css'
 
 defineOptions({ name: 'StatisticsArchivePage' })
@@ -127,6 +129,8 @@ const archiveLocalPreferences = ref<ArchiveLocalPreferences>(readArchiveLocalPre
 const archiveHeaderRef = ref<InstanceType<typeof ArchiveHeader> | null>(null)
 const thumbStripRef = ref<InstanceType<typeof ThumbStrip> | null>(null)
 const previewPanelRef = ref<InstanceType<typeof PreviewPanel> | null>(null)
+const viewportNavigation = ref<ViewportNavigation | null>(null)
+provide(viewportNavigationKey, viewportNavigation)
 const archiveWallRef = ref<InstanceType<typeof ArchiveWall> | null>(null)
 
 const filteredImages = computed<GalleryImage[]>(() =>
@@ -1477,6 +1481,7 @@ onUnmounted(() => {
             :preload-count="archiveSettings.archivePreloadCount"
             @select="selectImage"
             @card-click="handleCardClick"
+            @seek-viewport="(src, x, y) => previewPanelRef?.seekViewport(src, x, y)"
             @toggle="toggleImageSelection"
           />
         </div>
@@ -1502,6 +1507,7 @@ onUnmounted(() => {
           @save-type="handleSaveType"
           @navigate="navigate"
           @select="selectImage"
+          @viewport="viewportNavigation = $event"
         />
       </template>
     </div>
@@ -1509,12 +1515,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-/* Only programmatically restored reader focus: keep real controls and
- * the existing high-contrast focus indicators intact, including the viewer. */
-:global([data-mrr-reader-handoff]:focus) {
-  outline: none;
-}
-
 .archive-page {
   position: relative;
   box-sizing: border-box;

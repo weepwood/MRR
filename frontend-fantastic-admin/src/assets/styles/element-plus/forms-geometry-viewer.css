@@ -556,7 +556,8 @@ body .el-image-viewer__wrapper .fullscreen-long-reader {
 /* Only the active image presentation is filtered, never the watermark,
  * toolbar, original resource or export pipeline. */
 body .el-image-viewer__wrapper .el-image-viewer__img,
-body .el-image-viewer__wrapper .fullscreen-long-reader .long-image-viewport > img {
+body .el-image-viewer__wrapper .fullscreen-long-reader .long-image-viewport > img,
+body .preview-panel .inline-image-viewport > img {
   filter: var(--mrr-reader-filter, none);
 }
 
@@ -770,7 +771,7 @@ body .mrr-floating-viewer-toolbar .reader-more-popper .viewer-action {
   padding-inline: 8px;
 }
 
-body .preview-type-popper.el-select__popper {
+body .preview-type-popper.el-select__popper:not(.reader-toolbar-category-popper) {
   min-width: 152px !important;
 }
 
@@ -799,4 +800,205 @@ body .mrr-floating-viewer-toolbar .reader-more-popper .viewer-action {
 
 body .mrr-floating-viewer-toolbar .reader-more-popper svg {
   flex: none;
+}
+
+/* Same toolbar shell, positioned relative to the inline reader instead of
+ * the document. The host size controls overflow allocation. */
+body .preview-panel .mrr-inline-toolbar {
+  position: absolute;
+  right: auto;
+  bottom: auto;
+  max-width: calc(100% - 16px);
+  color: var(--text-primary);
+  background: var(--mrr-popover);
+  border: 1px solid var(--mrr-border);
+  box-shadow: var(--mrr-shadow-md);
+}
+
+body .preview-panel .reader-adjustments {
+  z-index: 3;
+}
+
+body .preview-panel .reader-more-panel {
+  z-index: 4;
+}
+
+/* Archive toolbar material only. Apply the blur on a separate decorative
+ * layer, so the shell and its externally positioned menus retain their
+ * containing block, pointer hit targets and geometry. */
+body .el-image-viewer__actions.mrr-floating-viewer-toolbar {
+  --reader-hover-fill: hsl(var(--foreground) / 7%);
+  --reader-pressed-fill: hsl(var(--foreground) / 12%);
+  --reader-active-fill: hsl(var(--foreground) / 9%);
+
+  background: transparent;
+  border-color: transparent;
+}
+
+body .mrr-floating-viewer-toolbar::before {
+  position: absolute;
+
+  /* Absolute positioning uses the padding box. Extend to the outer border
+   * box so the clip, material, outline and shadow share the same corners. */
+  inset: -1px;
+  z-index: -1;
+  pointer-events: none;
+  content: "";
+  background: var(--mrr-popover);
+  background-clip: padding-box;
+  border: 1px solid var(--mrr-border);
+  border-radius: inherit;
+  clip-path: inset(0 round var(--mrr-radius-xl));
+}
+
+body .mrr-floating-viewer-toolbar .reader-more-popper,
+body .reader-toolbar-category-popper.el-select__popper {
+  color: var(--text-primary);
+  background: var(--mrr-popover);
+  background-clip: padding-box;
+  border: 1px solid var(--mrr-border);
+  border-radius: var(--mrr-radius-lg);
+  box-shadow: var(--mrr-shadow-md);
+}
+
+body .reader-toolbar-category-popper.el-select__popper {
+  --reader-hover-fill: hsl(var(--foreground) / 7%);
+  --reader-pressed-fill: hsl(var(--foreground) / 12%);
+  --reader-active-fill: hsl(var(--foreground) / 9%);
+}
+
+@supports (backdrop-filter: blur(1px)) {
+  body .mrr-floating-viewer-toolbar::before,
+  body .mrr-floating-viewer-toolbar .reader-more-popper,
+  body .reader-toolbar-category-popper.el-select__popper {
+    background: hsl(var(--popover) / var(--reader-surface-alpha, 0.82));
+    background-clip: padding-box;
+    backdrop-filter: var(--reader-surface-filter, blur(14px));
+  }
+}
+
+/* The overflow-menu trigger can be wider than the compact dropdown.
+ * Override the library's trigger-derived minimum only for this surface. */
+body .reader-toolbar-category-popper.el-select__popper .el-select-dropdown {
+  min-width: 0 !important;
+}
+
+body .reader-toolbar-category-popper.el-select__popper .el-popper__arrow {
+  display: none;
+}
+
+body .reader-toolbar-category-popper.el-select__popper .el-select-dropdown__list:not(.el-vl__window) {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 6px;
+}
+
+/* Show seven complete rows at the initial scroll position, rather than
+ * clipping the last label against the rounded lower edge. */
+body .reader-toolbar-category-popper .el-select-dropdown__wrap {
+  max-height: min(292px, calc(100vh - 112px));
+}
+
+/* Element Plus uses an overlay scrollbar, so reserve equal space on both
+ * sides rather than introducing a second native scrollbar gutter. */
+body .reader-toolbar-category-popper .el-scrollbar__bar.is-vertical {
+  right: 3px;
+  width: 4px;
+}
+
+body .reader-toolbar-category-popper .el-scrollbar__thumb {
+  background: hsl(var(--foreground) / 28%);
+}
+
+body .reader-toolbar-category-popper.el-select__popper .el-select-dropdown__item:not(.is-disabled):hover,
+body .reader-toolbar-category-popper.el-select__popper .el-select-dropdown__item.is-hovering {
+  color: var(--text-primary);
+  background: var(--reader-hover-fill);
+}
+
+body .reader-toolbar-category-popper.el-select__popper .el-select-dropdown__item.is-selected {
+  font-weight: 500;
+  color: var(--mrr-primary);
+  background: var(--reader-active-fill);
+}
+
+body .reader-toolbar-category-popper.el-select__popper .el-select-dropdown__item.is-selected.is-hovering {
+  outline: 0;
+  background: var(--reader-pressed-fill, var(--reader-active-fill));
+}
+
+/* Use a tint, not a second opaque card, over the material. Active states
+ * retain their indicators; press feedback changes no geometry. */
+body .mrr-floating-viewer-toolbar .viewer-action[aria-pressed="true"],
+body .mrr-floating-viewer-toolbar .viewer-action[aria-expanded="true"],
+body .mrr-floating-viewer-toolbar .reader-menu-button[aria-pressed="true"] {
+  color: var(--mrr-primary);
+  background: var(--reader-active-fill);
+}
+
+body .mrr-floating-viewer-toolbar .viewer-action:not(:disabled):hover,
+body .mrr-floating-viewer-toolbar .reader-menu-button:not(:disabled):hover,
+body .mrr-floating-viewer-toolbar .viewer-page-button:hover {
+  background: var(--reader-hover-fill);
+}
+
+body .mrr-floating-viewer-toolbar .viewer-action:not(:disabled):active,
+body .mrr-floating-viewer-toolbar .reader-menu-button:not(:disabled):active,
+body .mrr-floating-viewer-toolbar .viewer-page-button:active {
+  background: var(--reader-pressed-fill);
+}
+
+body .mrr-floating-viewer-toolbar .viewer-action[aria-pressed="true"]:hover,
+body .mrr-floating-viewer-toolbar .viewer-action[aria-expanded="true"]:hover {
+  background: var(--reader-pressed-fill);
+}
+
+body .mrr-floating-viewer-toolbar .viewer-page-input {
+  border-radius: var(--mrr-control-radius);
+}
+
+body .reader-toolbar-category-popper .el-select-dropdown__item {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-start;
+  height: 36px;
+  min-height: 36px;
+  padding-inline: 6px;
+  margin: 0;
+  font-size: var(--mrr-font-size-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: 36px;
+  text-align: left;
+  border-radius: var(--mrr-control-radius);
+}
+
+@media (forced-colors: active), (prefers-reduced-transparency: reduce) {
+  body .mrr-floating-viewer-toolbar::before,
+  body .mrr-floating-viewer-toolbar .reader-more-popper,
+  body .reader-toolbar-category-popper.el-select__popper {
+    background: var(--mrr-popover);
+    background-clip: padding-box;
+    backdrop-filter: none;
+  }
+}
+
+@media (forced-colors: active) {
+  body .mrr-floating-viewer-toolbar::before {
+    border-color: ButtonText;
+  }
+
+  body .mrr-floating-viewer-toolbar .viewer-action[aria-pressed="true"],
+  body .mrr-floating-viewer-toolbar .viewer-action[aria-expanded="true"],
+  body .reader-toolbar-category-popper.el-select__popper .el-select-dropdown__item.is-selected {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+}
+
+/* Default display-only filter; the active reader owns its runtime override. */
+body .el-image-viewer__wrapper,
+body .preview-panel {
+  --mrr-reader-filter: none;
 }

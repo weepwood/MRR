@@ -2,15 +2,21 @@
 import type { ToolbarDirection } from '../utils/floating-toolbar'
 import type { ToolbarItemId } from '../utils/toolbar-registry'
 import type { ToolCommand } from './ReaderToolbarTool.vue'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, ListFilter, Minus, PanelLeft, PanelTop, RotateCcw, ScanLine, Settings2 } from 'lucide-vue-next'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, ListFilter, Maximize, Minus, PanelLeft, PanelTop, RotateCcw, ScanLine, Settings, Settings2 } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
 import { openReadingSettings, READER_PREFERENCES_CHANGED, readReaderPreferences, writeReaderPreferences } from '../utils/reader-settings'
-import { normalizeToolbarItems, splitToolbarItems } from '../utils/toolbar-registry'
+import { normalizeToolbarItems, splitToolbarItems, toolbarAvailableSpace } from '../utils/toolbar-registry'
 import ReaderToolbarEditor from './ReaderToolbarEditor.vue'
 import ReaderToolbarTool from './ReaderToolbarTool.vue'
 
 const props = defineProps<{
+  showTypeCode?: boolean
+  inline?: boolean
+  scale?: number
+  ready?: boolean
+  canZoomIn?: boolean
+  canZoomOut?: boolean
   activeIndex: number
   total: number
   direction: ToolbarDirection
@@ -23,7 +29,7 @@ const props = defineProps<{
   enhanced: boolean
   adjustmentsOpen: boolean
 }>()
-const emit = defineEmits<{ seek: [index: number], command: [command: ToolCommand], resetPosition: [], toggleDirection: [], toggleCollapsed: [], toggleAutoLong: [], openMore: [] }>()
+const emit = defineEmits<{ seek: [index: number], command: [command: ToolCommand], resetPosition: [], toggleDirection: [], toggleCollapsed: [], toggleAutoLong: [], openMore: [], fullscreen: [] }>()
 const configured = ref<ToolbarItemId[]>(readReaderPreferences().items)
 function syncReaderPreferences(event: Event) {
   const items = (event as CustomEvent<{ items?: ToolbarItemId[] }>).detail?.items
@@ -32,17 +38,24 @@ function syncReaderPreferences(event: Event) {
 onMounted(() => window.addEventListener(READER_PREFERENCES_CHANGED, syncReaderPreferences))
 onBeforeUnmount(() => window.removeEventListener(READER_PREFERENCES_CHANGED, syncReaderPreferences))
 const windowSize = ref({ width: window.innerWidth, height: window.innerHeight })
+const toolbarRoot = ref<HTMLElement | null>(null)
+const hostSize = ref({ width: window.innerWidth, height: window.innerHeight })
+let hostObserver: ResizeObserver | undefined
 const vertical = computed(() => props.direction === 'vertical')
 const pageWidth = computed(() => Math.max(44, 16 + String(Math.max(1, props.total)).length * 16))
-const available = computed(() => vertical.value
-  ? windowSize.value.height - (windowSize.value.width <= 720 ? 16 : 32) - 196
-  : windowSize.value.width - (windowSize.value.width <= 720 ? 16 : 32) - (pageWidth.value + 136))
-const items = computed(() => splitToolbarItems(configured.value, props.direction, available.value))
+const available = computed(() => toolbarAvailableSpace(hostSize.value, props.direction, pageWidth.value, !!props.inline))
+const items = computed(() => splitToolbarItems(configured.value, props.direction, available.value, 4, props.showTypeCode))
 const hiddenActiveTools = computed(() =>
   (props.magnifier && items.value.overflow.includes('magnifier'))
   || (props.enhanced && items.value.overflow.includes('enhance')),
 )
 const toolState = computed(() => ({
+  showTypeCode: props.showTypeCode,
+  inline: props.inline,
+  scale: props.scale,
+  ready: props.ready,
+  canZoomIn: props.canZoomIn,
+  canZoomOut: props.canZoomOut,
   longMode: props.longMode,
   isLong: props.isLong,
   original: props.original,
@@ -52,22 +65,35 @@ const toolState = computed(() => ({
 }))
 function resize() {
   windowSize.value = { width: window.innerWidth, height: window.innerHeight }
+  const host = toolbarRoot.value?.closest<HTMLElement>(props.inline ? '.preview-panel' : '.el-image-viewer__wrapper')
+  hostSize.value = host ? { width: host.clientWidth, height: host.clientHeight } : windowSize.value
 }
-onMounted(() => window.addEventListener('resize', resize))
-onBeforeUnmount(() => window.removeEventListener('resize', resize))
+onMounted(() => {
+  resize()
+  window.addEventListener('resize', resize)
+  const host = toolbarRoot.value?.closest('.preview-panel')
+  if (props.inline && host && typeof ResizeObserver !== 'undefined') {
+    hostObserver = new ResizeObserver(resize)
+    hostObserver.observe(host)
+  }
+})
+onBeforeUnmount(() => { hostObserver?.disconnect(); window.removeEventListener('resize', resize) })
 
 const editingPage = ref(false)
 const pageInput = ref('')
 const pageField = ref<HTMLInputElement | null>(null)
+const pageButton = ref<HTMLButtonElement | null>(null)
 function startSeek() {
   pageInput.value = String(props.activeIndex + 1)
   editingPage.value = true
   void nextTick(() => { pageField.value?.focus(); pageField.value?.select() })
 }
-function commitSeek() {
+function finishSeek(commit = false, restoreFocus = false) {
+  if (!editingPage.value) { return }
   const page = Number(pageInput.value)
   editingPage.value = false
-  if (Number.isInteger(page) && page >= 1 && page <= props.total) { emit('seek', page - 1) }
+  if (commit && /^\d+$/.test(pageInput.value.trim()) && Number.isInteger(page) && page >= 1 && page <= props.total) { emit('seek', page - 1) }
+  if (restoreFocus) { void nextTick(() => pageButton.value?.focus({ preventScroll: true })) }
 }
 function turn(delta: number, event: MouseEvent) {
   const target = props.activeIndex + delta
@@ -79,7 +105,6 @@ const moreOpen = ref(false)
 const customizing = ref(false)
 const moreButton = ref<HTMLButtonElement | null>(null)
 const morePanel = ref<HTMLElement | null>(null)
-const toolbarRoot = ref<HTMLElement | null>(null)
 let menuObserver: ResizeObserver | undefined
 function positionMore() {
   const anchor = moreButton.value?.getBoundingClientRect()
@@ -89,17 +114,20 @@ function positionMore() {
   const inset = 8
   const gap = 8
   const toolbar = toolbarRoot.value?.closest('.mrr-floating-viewer-toolbar')?.getBoundingClientRect() ?? root
+  const host = props.inline ? toolbarRoot.value?.closest('.preview-panel')?.getBoundingClientRect() : null
+  const limits = host ?? { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight, width: window.innerWidth, height: window.innerHeight }
+  panel.style.maxWidth = `${Math.max(0, limits.width - 2 * inset)}px`
   const w = panel.offsetWidth
-  const right = window.innerWidth - toolbar.right - gap - inset
-  const left = toolbar.left - gap - inset
-  const bottom = window.innerHeight - toolbar.bottom - gap - inset
-  const top = toolbar.top - gap - inset
+  const right = limits.right - toolbar.right - gap - inset
+  const left = toolbar.left - limits.left - gap - inset
+  const bottom = limits.bottom - toolbar.bottom - gap - inset
+  const top = toolbar.top - limits.top - gap - inset
   const side = vertical.value && Math.max(right, left) >= w
   // Prefer free space around the entire strip. In short viewports the body
   // scrolls instead of covering the controls; only overlap if neither side
   // can accommodate even the panel header and footer.
-  const freeHeight = side ? window.innerHeight - 2 * inset : Math.max(top, bottom)
-  panel.style.maxHeight = `${Math.min(560, freeHeight >= 160 ? freeHeight : window.innerHeight - 2 * inset)}px`
+  const freeHeight = side ? limits.height - 2 * inset : Math.max(top, bottom)
+  panel.style.maxHeight = `${Math.min(560, freeHeight >= 160 ? freeHeight : limits.height - 2 * inset)}px`
   const h = panel.offsetHeight
   let x = anchor.right - w
   let y = bottom >= h || bottom >= top ? toolbar.bottom + gap : toolbar.top - h - gap
@@ -107,8 +135,8 @@ function positionMore() {
     x = right >= left ? toolbar.right + gap : toolbar.left - w - gap
     y = anchor.top
   }
-  x = Math.max(inset, Math.min(window.innerWidth - w - inset, x))
-  y = Math.max(inset, Math.min(window.innerHeight - h - inset, y))
+  x = Math.max(limits.left + inset, Math.min(limits.right - w - inset, x))
+  y = Math.max(limits.top + inset, Math.min(limits.bottom - h - inset, y))
   panel.style.left = `${x - root.left}px`
   panel.style.top = `${y - root.top}px`
 }
@@ -174,7 +202,7 @@ watch(moreOpen, (open) => {
   if (open) { emit('openMore') }
   else { customizing.value = false }
 })
-watch(() => props.activeIndex, closeMore)
+watch(() => props.activeIndex, () => { closeMore(); finishSeek() })
 watch(() => props.direction, closeMore)
 watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
 </script>
@@ -186,8 +214,8 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
         <component :is="vertical ? ChevronUp : ChevronLeft" :size="20" />
       </button>
       <span class="viewer-progress">
-        <input v-if="editingPage" ref="pageField" v-model="pageInput" class="viewer-page-input" inputmode="numeric" aria-label="跳转页码" @keydown.enter.stop.prevent="commitSeek" @keydown.esc.stop="editingPage = false" @keydown.stop @blur="editingPage = false">
-        <button v-else type="button" class="viewer-page-button" title="跳转页码" @click="startSeek" @keydown.space.stop @keydown.enter.stop>
+        <input v-if="editingPage" ref="pageField" v-model="pageInput" class="viewer-page-input" inputmode="numeric" aria-label="跳转页码" @keydown.enter.stop.prevent="finishSeek(true, true)" @keydown.esc.stop.prevent="finishSeek(false, true)" @keydown.stop @blur="finishSeek()">
+        <button v-else ref="pageButton" type="button" class="viewer-page-button" title="跳转页码" @click="startSeek" @keydown.space.stop @keydown.enter.stop>
           <span>{{ props.activeIndex + 1 }}</span><span class="reader-page-separator"> / </span><span>{{ props.total }}</span>
         </button>
       </span>
@@ -202,20 +230,33 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
         </template>
       </ReaderToolbarTool>
     </div>
+    <span v-if="props.inline" class="reader-inline-scale" title="当前影像缩放比例">{{ props.ready ? `${Math.round((props.scale ?? 1) * 100)}%` : '—' }}</span>
+    <button v-if="props.inline" type="button" class="viewer-action" title="全屏预览" aria-label="全屏" :disabled="!props.ready" @click="emit('fullscreen')" @keydown.space.stop @keydown.enter.stop>
+      <Maximize :size="18" />
+    </button>
     <button ref="moreButton" type="button" class="viewer-action reader-more-trigger" title="更多工具" aria-label="更多工具" :aria-expanded="moreOpen" @click.stop="moreOpen = !moreOpen" @keydown.space.stop @keydown.enter.stop @keydown.esc="escapeMore">
       <Ellipsis :size="20" />
       <i v-if="hiddenActiveTools" class="reader-more-indicator" aria-hidden="true" />
     </button>
     <section v-if="moreOpen" ref="morePanel" class="reader-more-panel reader-more-popper" :class="{ 'reader-more-panel--customizing': customizing }" :aria-label="customizing ? '自定义工具栏' : '更多工具'" @keydown.stop @keydown.esc.prevent="closeWithFocus" @wheel.stop>
       <template v-if="!customizing">
+        <div v-if="items.overflow.length || props.inline" class="reader-menu-heading">
+          影像工具
+        </div>
         <ReaderToolbarTool v-for="id in items.overflow" v-bind="toolState" :id="id" :key="id" menu @command="(id, event) => command(id, event, true)">
           <template #business="slotProps">
             <slot name="business" v-bind="slotProps" />
           </template>
         </ReaderToolbarTool>
-        <div class="reader-menu-divider" />
+        <button v-if="props.inline" type="button" class="reader-menu-button" :disabled="!props.ready" @click="command('original', $event, true)">
+          <ScanLine :size="16" />原始尺寸
+        </button>
+        <div v-if="items.overflow.length || props.inline" class="reader-menu-divider" />
+        <div class="reader-menu-heading">
+          工具栏与设置
+        </div>
         <button type="button" class="reader-menu-button" @click="openSettings">
-          <Settings2 :size="16" />阅读设置
+          <Settings :size="16" />阅读设置
         </button>
         <button type="button" class="reader-menu-button" @click="openCustomize">
           <Settings2 :size="16" />自定义工具栏
@@ -229,14 +270,14 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
         <button type="button" class="reader-menu-button" @click="closeMore(); emit('resetPosition')">
           <RotateCcw :size="16" />恢复工具栏默认位置
         </button>
-        <div class="reader-menu-divider" />
-        <div class="reader-menu-heading">
+        <div v-if="!props.inline" class="reader-menu-divider" />
+        <div v-if="!props.inline" class="reader-menu-heading">
           全屏默认阅读方式
         </div>
-        <button type="button" class="reader-menu-button" :aria-pressed="!props.autoLong" @click="props.autoLong && emit('toggleAutoLong'); closeWithFocus()">
+        <button v-if="!props.inline" type="button" class="reader-menu-button" :aria-pressed="!props.autoLong" @click="props.autoLong && emit('toggleAutoLong'); closeWithFocus()">
           <ScanLine :size="16" /><span>整图预览</span><Check v-if="!props.autoLong" class="reader-menu-check" :size="15" />
         </button>
-        <button type="button" class="reader-menu-button" :aria-pressed="props.autoLong" @click="!props.autoLong && emit('toggleAutoLong'); closeWithFocus()">
+        <button v-if="!props.inline" type="button" class="reader-menu-button" :aria-pressed="props.autoLong" @click="!props.autoLong && emit('toggleAutoLong'); closeWithFocus()">
           <ListFilter :size="16" /><span>自动长图阅读</span><Check v-if="props.autoLong" class="reader-menu-check" :size="15" />
         </button>
       </template>
@@ -298,6 +339,16 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
   cursor: pointer;
 }
 
+.viewer-page-button:hover {
+  background: var(--mrr-control-bg-hover);
+}
+
+.viewer-page-input:focus {
+  outline: 1px solid var(--mrr-ring);
+  outline-offset: -1px;
+  border-color: var(--mrr-primary);
+}
+
 .viewer-page-input {
   background: var(--surface);
   border: 1px solid var(--divider);
@@ -326,8 +377,27 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
   background: var(--divider);
 }
 
+.reader-inline-scale {
+  flex: none;
+  width: 44px;
+  font-size: var(--mrr-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.reader-unified-tools--vertical .reader-inline-scale {
+  width: 32px;
+  font-size: 10px;
+}
+
 .reader-more-trigger {
   position: relative;
+}
+
+.reader-more-trigger[aria-expanded="true"] {
+  color: var(--mrr-primary);
+  background: var(--mrr-control-bg-hover);
 }
 
 .reader-more-indicator {
@@ -397,7 +467,12 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
   color: var(--mrr-primary);
 }
 
-.reader-menu-button:hover {
+.reader-menu-button:not(:disabled):hover {
   background: var(--mrr-control-bg-hover);
+}
+
+.reader-menu-button:disabled {
+  cursor: default;
+  opacity: 0.45;
 }
 </style>

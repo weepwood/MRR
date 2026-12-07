@@ -249,7 +249,13 @@ defineExpose({ applyCustomize })
 .reader-custom-row:hover,
 .reader-custom-row:focus-within {
   background: var(--mrr-navigation-rail-hover);
-  background: color-mix(in srgb, var(--mrr-muted) 94%, var(--mrr-card-foreground));
+}
+
+@supports (background: color-mix(in srgb, white, black)) {
+  .reader-custom-row:hover,
+  .reader-custom-row:focus-within {
+    background: color-mix(in srgb, var(--mrr-muted) 94%, var(--mrr-card-foreground));
+  }
 }
 
 .reader-custom-row.is-dragging {

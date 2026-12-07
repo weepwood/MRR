@@ -91,7 +91,7 @@ onDeactivated(() => { active.value = false })
         <img :key="content" :src="content" :alt="entry.name" decoding="async" referrerpolicy="no-referrer" @error="imageFailed">
         <span class="expand-icon" aria-hidden="true"><Maximize2 :size="14" /></span>
       </button>
-      <pre v-else-if="state === 'text' && content.length" class="inline-text" tabindex="0" aria-label="文件文本">{{ content }}</pre>
+      <pre v-else-if="state === 'text' && content.length" class="inline-text mrr-focus-surface" tabindex="0" aria-label="文件文本">{{ content }}</pre>
       <div v-else class="preview-state" role="status">
         <span v-if="state === 'loading'">正在读取文件…</span>
         <template v-else-if="state === 'error'">
@@ -199,7 +199,6 @@ onDeactivated(() => { active.value = false })
   white-space: pre-wrap;
 }
 
-.inline-text:focus-visible,
 .inline-image:focus-visible {
   outline: 2px solid var(--mrr-ring);
   outline-offset: -2px;

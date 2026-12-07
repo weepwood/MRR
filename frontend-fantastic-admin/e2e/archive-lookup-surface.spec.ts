@@ -66,7 +66,7 @@ test('固定 Mock 最近查询展示十条可打开的记录，剩余历史可�
   await expect(dialog.getByRole('button', { name: /失败查询/ })).toContainText('2')
   await dialog.locator('.el-dialog__headerbtn').click()
   await rows.last().click()
-  await expect(page.locator('.preview-stage img.preview-image')).toBeVisible()
+  await expect(page.locator('.inline-image-viewport img.preview-image')).toBeVisible()
 })
 
 test('病案顶部图标工具栏紧凑对齐，设置入口随阅读布局切换', async ({ page }, info) => {

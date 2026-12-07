@@ -546,7 +546,7 @@ onUnmounted(pause)
     </MrrSectionCard>
 
     <div class="monitor-grid monitor-grid--details">
-      <MrrSectionCard id="monitor-issues" tabindex="-1" class="monitor-card" title="异常样本" description="最多显示最近 100 条">
+      <MrrSectionCard id="monitor-issues" tabindex="-1" class="monitor-card mrr-focus-surface" title="异常样本" description="最多显示最近 100 条">
         <el-alert v-if="!canReadQualitySamples" title="查看异常样本需要病案读取权限" type="info" :closable="false" />
         <AppLoading v-else-if="loading && !issuesReady" type="table" :rows="4" />
         <AppError v-else-if="!issuesReady" size="compact" message="尚未取得异常样本" @retry="loadAll()" />

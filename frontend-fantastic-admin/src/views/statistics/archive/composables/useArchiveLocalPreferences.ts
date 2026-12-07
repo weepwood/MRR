@@ -1,3 +1,4 @@
+import type { ViewMode } from '../types'
 import type { ArchivePreviewMode, EffectiveSystemSettings } from '@/utils/system-settings'
 
 export const ARCHIVE_LOCAL_PREFERENCES_STORAGE_KEY = 'MRR-ADMIN:archive-local-preferences'
@@ -10,6 +11,7 @@ export type ArchiveWallArrangement = 'uniform' | 'adaptive'
 export type ArchiveWallDensity = 'compact' | 'comfortable' | 'spacious'
 
 export interface ArchiveLocalPreferences {
+  archiveViewMode?: ViewMode
   archivePreviewMode?: ArchivePreviewMode
   archiveTypeDisplayMode?: ArchiveTypeDisplayMode
   archiveThumbnailSize?: number
@@ -56,6 +58,7 @@ function parsePreferences(value: unknown): ArchiveLocalPreferences {
   const wallCardWidth = Number(source.archiveWallCardWidth)
   const legacyAutoFit = typeof source.archiveAutoFit === 'boolean' ? source.archiveAutoFit : undefined
   return {
+    archiveViewMode: source.archiveViewMode === 'thumb' || source.archiveViewMode === 'list' ? source.archiveViewMode : undefined,
     archivePreviewMode: source.archivePreviewMode === 'scroll' || source.archivePreviewMode === 'single'
       ? source.archivePreviewMode
       : undefined,

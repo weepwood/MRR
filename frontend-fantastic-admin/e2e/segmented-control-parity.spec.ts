@@ -46,7 +46,7 @@ for (const palette of ['mrr', 'gr8r']) {
       await expect(group).toBeVisible()
       expect(await surface(group)).toEqual(galleryStyle)
       await checkSize(group, 40, 32)
-      await checkSize(settings.locator('.settings-view-switch'), 40, 32)
+      await expect(settings.getByRole('navigation', { name: '阅读设置分类' })).toBeVisible()
       const inline = settings.locator('.el-segmented').filter({ has: page.getByRole('radio', { name: '双栏', exact: true }) })
       await checkSize(inline, 32, 26)
       expect(galleryStyle.itemRadii.every(radius => radius === galleryStyle.selectionRadius)).toBe(true)

@@ -2,10 +2,12 @@
 import type { ToolbarDirection } from '../utils/floating-toolbar'
 import type { ToolbarItemId } from '../utils/toolbar-registry'
 import type { ToolCommand } from './ReaderToolbarTool.vue'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, GripVertical, ListFilter, Minus, PanelLeft, PanelTop, RotateCcw, ScanLine, Settings2 } from 'lucide-vue-next'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, ListFilter, Minus, PanelLeft, PanelTop, RotateCcw, ScanLine, Settings2 } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
-import { normalizeToolbarItems, reorderToolbarItems, splitToolbarItems, TOOLBAR_ITEMS, TOOLBAR_PRESETS } from '../utils/toolbar-registry'
+import { openReadingSettings, READER_PREFERENCES_CHANGED, readReaderPreferences, writeReaderPreferences } from '../utils/reader-settings'
+import { normalizeToolbarItems, splitToolbarItems } from '../utils/toolbar-registry'
+import ReaderToolbarEditor from './ReaderToolbarEditor.vue'
 import ReaderToolbarTool from './ReaderToolbarTool.vue'
 
 const props = defineProps<{
@@ -22,10 +24,13 @@ const props = defineProps<{
   adjustmentsOpen: boolean
 }>()
 const emit = defineEmits<{ seek: [index: number], command: [command: ToolCommand], resetPosition: [], toggleDirection: [], toggleCollapsed: [], toggleAutoLong: [], openMore: [] }>()
-const ITEMS_KEY = 'MRR-ADMIN:archive-viewer-toolbar-items'
-const configured = ref<ToolbarItemId[]>(normalizeToolbarItems(null))
-try { configured.value = normalizeToolbarItems(JSON.parse(localStorage.getItem(ITEMS_KEY) || 'null')) }
-catch { /* invalid preferences fall back to default */ }
+const configured = ref<ToolbarItemId[]>(readReaderPreferences().items)
+function syncReaderPreferences(event: Event) {
+  const items = (event as CustomEvent<{ items?: ToolbarItemId[] }>).detail?.items
+  if (items) { configured.value = normalizeToolbarItems(items) }
+}
+onMounted(() => window.addEventListener(READER_PREFERENCES_CHANGED, syncReaderPreferences))
+onBeforeUnmount(() => window.removeEventListener(READER_PREFERENCES_CHANGED, syncReaderPreferences))
 const windowSize = ref({ width: window.innerWidth, height: window.innerHeight })
 const vertical = computed(() => props.direction === 'vertical')
 const pageWidth = computed(() => Math.max(44, 16 + String(Math.max(1, props.total)).length * 16))
@@ -72,8 +77,6 @@ function turn(delta: number, event: MouseEvent) {
 
 const moreOpen = ref(false)
 const customizing = ref(false)
-const draft = ref<ToolbarItemId[]>([])
-const dragged = ref<ToolbarItemId | null>(null)
 const moreButton = ref<HTMLButtonElement | null>(null)
 const morePanel = ref<HTMLElement | null>(null)
 const toolbarRoot = ref<HTMLElement | null>(null)
@@ -145,31 +148,18 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outsideMore, t
 function closeMore() {
   moreOpen.value = false
   customizing.value = false
-  dragged.value = null
 }
-function openCustomize() {
-  draft.value = [...configured.value]
-  customizing.value = true
-}
-function toggleItem(id: ToolbarItemId, checked: boolean) {
-  draft.value = checked ? [...draft.value, id] : draft.value.filter(item => item !== id)
-}
-function moveItem(id: ToolbarItemId, delta: number) {
-  const index = draft.value.indexOf(id)
-  draft.value = reorderToolbarItems(draft.value, index, index + delta)
-}
-function dropItem(id: ToolbarItemId) {
-  if (dragged.value) {
-    draft.value = reorderToolbarItems(draft.value, draft.value.indexOf(dragged.value), draft.value.indexOf(id))
-  }
-  dragged.value = null
-}
-function applyCustomize() {
-  configured.value = normalizeToolbarItems(draft.value)
-  try { localStorage.setItem(ITEMS_KEY, JSON.stringify(configured.value)) }
-  catch { /* storage unavailable */ }
+function openCustomize() { customizing.value = true }
+function applyCustomize(items: ToolbarItemId[]) {
+  configured.value = normalizeToolbarItems(items)
+  writeReaderPreferences({ items: configured.value })
   closeMore()
   void nextTick(() => moreButton.value?.focus())
+}
+function openSettings() {
+  closeMore()
+  moreButton.value?.focus()
+  openReadingSettings()
 }
 function command(id: ToolCommand, event: MouseEvent, fromMenu = false) {
   if (fromMenu) { closeMore(); void nextTick(() => moreButton.value?.focus()) }
@@ -182,7 +172,7 @@ function closeWithFocus() {
 }
 watch(moreOpen, (open) => {
   if (open) { emit('openMore') }
-  else { customizing.value = false; dragged.value = null }
+  else { customizing.value = false }
 })
 watch(() => props.activeIndex, closeMore)
 watch(() => props.direction, closeMore)
@@ -224,6 +214,9 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
           </template>
         </ReaderToolbarTool>
         <div class="reader-menu-divider" />
+        <button type="button" class="reader-menu-button" @click="openSettings">
+          <Settings2 :size="16" />阅读设置
+        </button>
         <button type="button" class="reader-menu-button" @click="openCustomize">
           <Settings2 :size="16" />自定义工具栏
         </button>
@@ -248,64 +241,7 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
         </button>
       </template>
       <template v-else>
-        <header class="reader-custom-header">
-          <strong>自定义工具栏</strong>
-          <span>选择常驻功能，拖动或使用箭头调整顺序。</span>
-        </header>
-        <div class="reader-custom-body">
-          <div class="reader-custom-heading">
-            布局预设
-          </div>
-          <div class="reader-preset-list">
-            <button v-for="preset in TOOLBAR_PRESETS" :key="preset.name" type="button" :aria-pressed="draft.join(',') === preset.items.join(',')" @click="draft = [...preset.items]">
-              {{ preset.name }}
-            </button>
-          </div>
-          <div class="reader-custom-heading">
-            常驻工具 <span>{{ draft.length }} 项</span>
-          </div>
-          <div class="reader-custom-list">
-            <div v-for="(id, index) in draft" :key="id" class="reader-custom-row" :data-custom-id="id" draggable="true" @dragstart="dragged = id; $event.dataTransfer?.setData('text/plain', id)" @dragend="dragged = null" @dragover.prevent @drop.prevent="dropItem(id)">
-              <GripVertical :size="14" class="reader-custom-grip" aria-hidden="true" />
-              <el-checkbox :model-value="true" @change="toggleItem(id, false)">
-                {{ TOOLBAR_ITEMS.find(item => item.id === id)?.label }}
-              </el-checkbox>
-              <div class="reader-custom-order">
-                <button type="button" :disabled="index === 0" :aria-label="`上移${TOOLBAR_ITEMS.find(item => item.id === id)?.label}`" @click="moveItem(id, -1)">
-                  <ChevronUp :size="15" />
-                </button>
-                <button type="button" :disabled="index === draft.length - 1" :aria-label="`下移${TOOLBAR_ITEMS.find(item => item.id === id)?.label}`" @click="moveItem(id, 1)">
-                  <ChevronDown :size="15" />
-                </button>
-              </div>
-            </div>
-            <div v-if="!draft.length" class="reader-custom-empty">
-              从下方添加工具
-            </div>
-          </div>
-          <div class="reader-custom-heading">
-            更多菜单 <span>{{ TOOLBAR_ITEMS.length - draft.length }} 项</span>
-          </div>
-          <div class="reader-custom-list">
-            <div v-for="item in TOOLBAR_ITEMS.filter(item => !draft.includes(item.id))" :key="item.id" class="reader-custom-row reader-custom-unpinned">
-              <span class="reader-custom-grip-spacer" aria-hidden="true" />
-              <el-checkbox :model-value="false" @change="toggleItem(item.id, true)">
-                {{ item.label }}
-              </el-checkbox>
-            </div>
-            <div v-if="draft.length === TOOLBAR_ITEMS.length" class="reader-custom-empty">
-              全部工具已加入常驻栏
-            </div>
-          </div>
-        </div>
-        <footer class="reader-custom-footer">
-          <el-button size="small" @click="customizing = false">
-            取消
-          </el-button>
-          <el-button type="primary" size="small" @click="applyCustomize">
-            应用布局
-          </el-button>
-        </footer>
+        <ReaderToolbarEditor :items="configured" @apply="applyCustomize" @cancel="customizing = false" />
       </template>
     </section>
   </div>
@@ -461,153 +397,7 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
   color: var(--mrr-primary);
 }
 
-.reader-menu-button:hover,
-.reader-custom-row button:hover,
-.reader-preset-list button:hover {
+.reader-menu-button:hover {
   background: var(--mrr-control-bg-hover);
-}
-
-.reader-custom-header {
-  display: grid;
-  flex: none;
-  gap: 4px;
-  padding: 4px 8px 8px;
-}
-
-.reader-custom-header strong {
-  font-size: var(--mrr-font-size-sm);
-  font-weight: 600;
-}
-
-.reader-custom-header span {
-  font-size: var(--mrr-font-size-xs);
-  color: var(--text-secondary);
-}
-
-.reader-custom-body {
-  min-height: 0;
-  padding-inline: 4px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.reader-custom-heading {
-  display: flex;
-  justify-content: space-between;
-  padding: 8px 4px 4px;
-  font-size: var(--mrr-font-size-xs);
-  font-weight: 500;
-  color: var(--text-secondary);
-}
-
-.reader-custom-heading span {
-  font-variant-numeric: tabular-nums;
-}
-
-.reader-preset-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
-}
-
-.reader-preset-list button {
-  min-height: 30px;
-  padding: 4px;
-  color: var(--text-primary);
-  cursor: pointer;
-  background: var(--surface);
-  border: 1px solid var(--divider);
-  border-radius: var(--mrr-control-radius);
-}
-
-.reader-preset-list button[aria-pressed="true"] {
-  color: var(--mrr-primary);
-  background: var(--mrr-control-bg-hover);
-  border-color: var(--mrr-primary);
-}
-
-.reader-custom-list {
-  display: grid;
-  gap: 2px;
-}
-
-.reader-custom-row {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  min-height: 32px;
-  padding: 0 4px;
-  border-radius: var(--mrr-control-radius);
-}
-
-.reader-custom-row:hover {
-  background: var(--mrr-control-bg-hover);
-}
-
-.reader-custom-row :deep(.el-checkbox) {
-  flex: 1;
-  min-width: 0;
-  height: 32px;
-  margin: 0;
-}
-
-.reader-custom-row :deep(.el-checkbox__label) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: var(--mrr-font-size-sm);
-  white-space: nowrap;
-}
-
-.reader-custom-order {
-  display: flex;
-  flex: none;
-  gap: 2px;
-}
-
-.reader-custom-row button {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  color: var(--text-secondary);
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: var(--mrr-control-radius);
-}
-
-.reader-custom-row button:disabled {
-  cursor: default;
-  opacity: 0.3;
-}
-
-.reader-custom-grip,
-.reader-custom-grip-spacer {
-  flex: none;
-  width: 14px;
-  color: var(--text-secondary);
-}
-
-.reader-custom-grip {
-  cursor: grab;
-}
-
-.reader-custom-empty {
-  padding: 6px 4px;
-  font-size: var(--mrr-font-size-xs);
-  color: var(--text-secondary);
-}
-
-.reader-custom-footer {
-  display: flex;
-  flex: none;
-  gap: 8px;
-  justify-content: flex-end;
-  padding: 8px 4px 2px;
-  margin-top: 8px;
-  border-top: 1px solid var(--divider);
 }
 </style>

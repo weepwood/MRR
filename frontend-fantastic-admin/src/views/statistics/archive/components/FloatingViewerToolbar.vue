@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import type { ToolbarDirection, ToolbarPosition } from '../utils/floating-toolbar'
+import type { ToolbarDirection, ToolbarPosition, ToolbarPreferences } from '../utils/floating-toolbar'
 import { Plus } from '@element-plus/icons-vue'
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { isMotionEnabled } from '@/utils/motion-preference'
 import { normalizeToolbarPreferences, TOOLBAR_POSITION_KEY, toolbarBounds, toolbarPoint, toolbarPosition } from '../utils/floating-toolbar'
+import { READER_PREFERENCES_CHANGED } from '../utils/reader-settings'
 
 const emit = defineEmits<{ collapse: [collapsed: boolean] }>()
 const grip = ref<HTMLButtonElement | null>(null)
@@ -192,7 +193,19 @@ function keyboard(event: KeyboardEvent) {
   persist()
   layout()
 }
+function syncReaderPreferences(event: Event) {
+  const value = (event as CustomEvent<{ toolbar?: ToolbarPreferences }>).detail?.toolbar
+  if (!value) { return }
+  cancelMorph()
+  saved = value.position
+  direction.value = value.direction
+  collapsed.value = value.collapsed
+  bar?.classList.toggle('is-toolbar-vertical', direction.value === 'vertical')
+  bar?.classList.toggle('is-toolbar-collapsed', collapsed.value)
+  void nextTick(layout)
+}
 onMounted(() => {
+  window.addEventListener(READER_PREFERENCES_CHANGED, syncReaderPreferences)
   bar = grip.value?.closest<HTMLElement>('.el-image-viewer__actions') ?? null
   host = bar?.closest<HTMLElement>('.el-image-viewer__wrapper') ?? null
   if (!bar || !host) { return }
@@ -222,6 +235,7 @@ onMounted(() => {
   }
 })
 onBeforeUnmount(() => {
+  window.removeEventListener(READER_PREFERENCES_CHANGED, syncReaderPreferences)
   finishDrag()
   cancelMorph()
   observer?.disconnect()

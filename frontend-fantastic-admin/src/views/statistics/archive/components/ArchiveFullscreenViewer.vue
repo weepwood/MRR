@@ -2,8 +2,9 @@
 import type { createWheelTurnGate, ReaderViewportSession } from '../utils/reader-viewport'
 import type { ToolCommand } from './ReaderToolbarTool.vue'
 import { ElImageViewer } from 'element-plus'
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Z_INDEX } from '@/constants/z-index'
+import { READER_PREFERENCES_CHANGED, readingSettingsOpen, readReaderPreferences, writeReaderPreferences } from '../utils/reader-settings'
 import FloatingViewerToolbar from './FloatingViewerToolbar.vue'
 import LongImageReader from './LongImageReader.vue'
 import PreviewViewerToolbar from './PreviewViewerToolbar.vue'
@@ -21,17 +22,15 @@ const emit = defineEmits<{ close: [], switch: [index: number], navigate: [delta:
 const nativeViewer = ref<{ setActiveItem: (index: number) => void } | null>(null)
 // Whole-image preview is the safe default: geometry alone cannot determine
 // whether a scanned report should be read as a scrollable strip.
-const MODE_KEY = 'MRR-ADMIN:archive-fullscreen-auto-long'
-const autoLong = ref(false)
-try { autoLong.value = localStorage.getItem(MODE_KEY) === 'true' }
-catch { /* storage unavailable */ }
+const autoLong = ref(readReaderPreferences().autoLong)
 const pageMode = ref<boolean | null>(null)
-function toggleAutoLong() {
-  autoLong.value = !autoLong.value
-  pageMode.value = null
-  try { localStorage.setItem(MODE_KEY, String(autoLong.value)) }
-  catch { /* storage unavailable */ }
+function syncReaderPreferences(event: Event) {
+  const value = (event as CustomEvent<{ autoLong?: boolean }>).detail?.autoLong
+  if (value !== undefined) { autoLong.value = value; pageMode.value = null }
 }
+onMounted(() => window.addEventListener(READER_PREFERENCES_CHANGED, syncReaderPreferences))
+onBeforeUnmount(() => window.removeEventListener(READER_PREFERENCES_CHANGED, syncReaderPreferences))
+function toggleAutoLong() { writeReaderPreferences({ autoLong: !autoLong.value }) }
 const retryVersion = ref(0)
 const adjustmentsOpen = ref(false)
 const magnifier = ref(false)
@@ -81,6 +80,7 @@ defineExpose({ setActiveItem })
     :url-list="props.urls"
     :initial-index="props.index"
     :infinite="false"
+    :close-on-press-escape="!readingSettingsOpen"
     hide-on-click-modal
     :z-index="Z_INDEX.viewer"
     teleported

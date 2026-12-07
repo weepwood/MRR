@@ -4,6 +4,7 @@ import type { ArchiveSearchHistoryItem } from './archive/composables/useArchiveS
 import type { SelectionIntent } from './archive/composables/useSelection'
 import type { GalleryImage, ViewMode } from './archive/types'
 import type { PrintPlan } from './archive/utils/print-document'
+import type { ReadingSettingsTab } from './archive/utils/reader-settings'
 import type { ArchiveExportJob } from '@/api/modules/archive-export'
 import type { IdCardArchiveCase } from '@/api/modules/search'
 import type { ArchivePreviewMode, EffectiveSystemSettings } from '@/utils/system-settings'
@@ -54,6 +55,7 @@ import { useSelection } from './archive/composables/useSelection'
 import { buildTypeStats, TYPE_OPTION_MAP } from './archive/constants'
 import { archivePrintFilename } from './archive/utils/print-filename'
 import { createPrintLayoutPdf, supportsDirectPdf } from './archive/utils/print-output'
+import { readingSettingsOpen } from './archive/utils/reader-settings'
 
 defineOptions({ name: 'StatisticsArchivePage' })
 
@@ -367,7 +369,7 @@ async function confirmCancel(label: string): Promise<boolean> {
 function applyArchiveSettings(settings: EffectiveSystemSettings, applyDefaultView = true) {
   Object.assign(archiveSettings, settings)
   if (applyDefaultView) {
-    viewMode.value = settings.archiveDefaultView
+    viewMode.value = archiveLocalPreferences.value.archiveViewMode ?? settings.archiveDefaultView
   }
   previewMode.value = archiveDisplaySettings.value.archivePreviewMode
   typeDisplayMode.value = archiveDisplaySettings.value.archiveTypeDisplayMode
@@ -384,6 +386,21 @@ function resetArchiveLocalPreferences() {
   clearArchiveLocalPreferences()
   archiveLocalPreferences.value = {}
   selectViewMode(archiveSettings.archiveDefaultView)
+  previewMode.value = archiveDisplaySettings.value.archivePreviewMode
+  typeDisplayMode.value = archiveDisplaySettings.value.archiveTypeDisplayMode
+}
+
+function resetArchiveCategory(tab: ReadingSettingsTab) {
+  const keys: Partial<Record<ReadingSettingsTab, (keyof ArchiveLocalPreferences)[]>> = {
+    display: ['archiveViewMode', 'archiveLayoutMode', 'archiveTypeDisplayMode', 'archiveThumbnailSize', 'archiveScrollbarMode', 'archiveDepartmentColorsEnabled', 'archiveWallCardWidth', 'archiveWallArrangement', 'archiveWallDensity', 'archiveWallShowMeta', 'archiveShowTypeCode'],
+    image: ['archivePreviewMode', 'archiveFitMode', 'archivePreviewScale'],
+    feedback: ['archiveNotifySelected', 'archiveNotifyDeselected'],
+  }
+  const next = { ...archiveLocalPreferences.value }
+  for (const key of keys[tab] ?? []) { delete next[key] }
+  if (tab === 'display') { selectViewMode(archiveSettings.archiveDefaultView) }
+  archiveLocalPreferences.value = next
+  writeArchiveLocalPreferences(next)
   previewMode.value = archiveDisplaySettings.value.archivePreviewMode
   typeDisplayMode.value = archiveDisplaySettings.value.archiveTypeDisplayMode
 }
@@ -1008,7 +1025,7 @@ function isActivatableTarget(target: HTMLElement | null): boolean {
 }
 
 function onKeydown(e: KeyboardEvent) {
-  if (printOpen.value) { return }
+  if (printOpen.value || readingSettingsOpen.value) { return }
   if (e.defaultPrevented || e.isComposing || e.altKey) {
     return
   }
@@ -1165,8 +1182,7 @@ onUnmounted(() => {
       :notify-selected="archiveDisplaySettings.archiveNotifySelected"
       :notify-deselected="archiveDisplaySettings.archiveNotifyDeselected"
       :selection-enabled="showSelectionStatus"
-      :has-local-preferences="Object.keys(archiveLocalPreferences).length > 0"
-      @update:view-mode="selectViewMode"
+      @update:view-mode="selectViewMode($event); updateArchiveLocalPreferences({ archiveViewMode: $event })"
       @update:preview-mode="updateArchiveLocalPreferences({ archivePreviewMode: $event })"
       @update:type-display-mode="updateArchiveLocalPreferences({ archiveTypeDisplayMode: $event })"
       @update:fit-mode="updateArchiveLocalPreferences({ archiveFitMode: $event })"
@@ -1182,6 +1198,7 @@ onUnmounted(() => {
       @update:wall-show-meta="updateArchiveLocalPreferences({ archiveWallShowMeta: $event })"
       @update:notify-selected="updateArchiveLocalPreferences({ archiveNotifySelected: $event })"
       @update:notify-deselected="updateArchiveLocalPreferences({ archiveNotifyDeselected: $event })"
+      @reset-category="resetArchiveCategory"
       @reset="resetArchiveLocalPreferences"
     />
 

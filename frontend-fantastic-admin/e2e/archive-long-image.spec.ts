@@ -160,7 +160,8 @@ test('平铺排列方式可切换与持久化，超宽影像无额外左右留�
     expect(h).toBeCloseTo(geometry[0][1], 0)
     expect(h / w).toBeCloseTo(4 / 3, 2)
   }
-  await page.getByRole('button', { name: '更多显示设置' }).click()
+  await page.getByRole('button', { name: '完成', exact: true }).click()
+  await expect(page.locator('.archive-reading-settings-dialog')).toBeHidden()
   await page.reload()
   await expect(page.locator('.archive-wall-card.shape-normal')).toHaveCount(8)
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('MRR-ADMIN:archive-local-preferences') || '{}').archiveWallArrangement)).toBe('uniform')

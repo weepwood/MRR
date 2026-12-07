@@ -104,6 +104,14 @@ describe('chrome 86 color-mix 回退契约', () => {
     expect(offenders).toEqual([])
   })
 
+  it('搜索及主色状态表面在旧浏览器复用运行时静态色阶', () => {
+    const css = read('assets/styles/browser-compatibility.css')
+    expect([...css.matchAll(/--mrr-tone-primary-soft:\s*var\(--el-color-primary-light-9, #[a-f0-9]{6}\);/g)]).toHaveLength(2)
+    expect([...css.matchAll(/--mrr-tone-primary-border:\s*var\(--el-color-primary-light-7, #[a-f0-9]{6}\);/g)]).toHaveLength(2)
+    const search = read('assets/styles/components/glass-surface.css')
+    expect(search).toMatch(/\[data-index\] > a\.bg-accent \{[^}]*background-color: var\(--mrr-tone-primary-soft\);[^}]*border-color: var\(--mrr-tone-primary-border\);/)
+  })
+
   it('档案袋的三层表面与卡面都带静态回退', () => {
     const { covering } = notBlockAwareness('views/statistics-detail/ArchiveDetailContent.vue')
     for (const selector of ['.folder-layer', '.folder-layer-back', '.folder-layer-middle', '.folder-card-body']) {

@@ -340,20 +340,3 @@ html[data-mrr-palette="gr8r"] .menu-item-container.active,
 html[data-mrr-palette="gr8r"] .menu-item.active .menu-item-container {
   box-shadow: var(--mrr-shadow-xs);
 }
-
-/* ===== 13. 导航搜索浮层的悬停色 ===== */
-
-/*
- * 该浮层的悬停底色原本写死 rgb(37 99 235 / 6%)（冷蓝），在暖色主题下是唯一的冷色残留。
- * 改用调色板写入的静态 soft/border 令牌：已是实色，Chrome 86 也能解析。
- */
-html[data-mrr-palette="gr8r"] body .mrr-vscode-search [data-index]:hover > a {
-  background-color: var(--mrr-tone-primary-soft);
-  border-color: var(--mrr-tone-primary-border);
-}
-
-html[data-mrr-palette="gr8r"] body .mrr-vscode-search [data-index] > a.bg-accent {
-  color: var(--mrr-foreground);
-  background-color: var(--mrr-tone-primary-soft);
-  border-color: var(--mrr-tone-primary-border);
-}

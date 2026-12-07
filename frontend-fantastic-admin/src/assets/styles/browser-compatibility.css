@@ -43,6 +43,7 @@
    * 但取值里的 color-mix() 无法求值，最终在「计算值阶段」失效。
    * 此时属性值会变为 unset（而不是回退到 Element Plus 自带色阶），
    * 表现为 el-tag / el-alert 背景变透明，因此不能省略这一层回退。
+   * 主色例外：运行时已计算出静态 EP 色阶，优先复用以保留用户自定义色，缺失时使用默认值。
    */
   :root {
     --mrr-tone-success-soft: #e8f2ec;
@@ -50,7 +51,7 @@
     --mrr-tone-warning-soft: #f8efe6;
     --mrr-tone-info-soft: #f0f1f3;
     --mrr-tone-neutral-soft: #f0f1f3;
-    --mrr-tone-primary-soft: #e9effd;
+    --mrr-tone-primary-soft: var(--el-color-primary-light-9, #e9effd);
     --mrr-tone-teal-soft: #e7efee;
     --mrr-tone-violet-soft: #eee9fd;
     --mrr-tone-rose-soft: #fce9ee;
@@ -59,7 +60,7 @@
     --mrr-tone-warning-border: #dacbbd;
     --mrr-tone-info-border: #c9cfda;
     --mrr-tone-neutral-border: #c9cfda;
-    --mrr-tone-primary-border: #bacbee;
+    --mrr-tone-primary-border: var(--el-color-primary-light-7, #bacbee);
     --mrr-tone-violet-border: #cfc2f3;
     --el-color-success-light-3: #5ca676;
     --el-color-success-light-5: #8bc09e;
@@ -94,7 +95,7 @@
     --mrr-tone-warning-soft: #252222;
     --mrr-tone-info-soft: #1d2430;
     --mrr-tone-neutral-soft: #1d2430;
-    --mrr-tone-primary-soft: #172339;
+    --mrr-tone-primary-soft: var(--el-color-primary-light-9, #172339);
     --mrr-tone-teal-soft: #14252a;
     --mrr-tone-violet-soft: #201d33;
     --mrr-tone-rose-soft: #2b1a24;
@@ -103,7 +104,7 @@
     --mrr-tone-warning-border: #3a2c22;
     --mrr-tone-info-border: #2a3240;
     --mrr-tone-neutral-border: #2a3240;
-    --mrr-tone-primary-border: #1f3355;
+    --mrr-tone-primary-border: var(--el-color-primary-light-7, #1f3355);
     --mrr-tone-violet-border: #332b4a;
     --el-color-success-light-3: #16613a;
     --el-color-success-light-5: #164b31;

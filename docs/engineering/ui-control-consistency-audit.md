@@ -42,3 +42,10 @@ UI-01/02：扩展真实页面字段、组合输入错误/焦点/禁用叠加、�
 - 共享样式及 AppEmpty/MrrStatusTag/MrrDataTablePanel 单元测试107/107；TypeScript、定向 ESLint/Stylelint、diff 检查通过。真实 Chrome86 与全站像素对比仍未执行。
 
 - 真实 Mock 页面回归：pagination-spacing、business-table-style、table-control-overflow、public-status-controls、archive-empty-art 11/11 Chromium 用例及1项 warmup 通过，零重试；包含九个业务表格页面、320px 分页溢出、长状态标签与复制操作、空态恢复。
+
+## 第五批：主题令牌及搜索表面所有权（2026-12-08）
+
+- 基准 debbebce。实际 Mock 页面回归 `theme-surface-ownership.spec.ts` 以经典橙色预设 #C2410C 复现明暗主题搜索选中背景/描边仍固定蓝色（2/2 失败）；浅色无匹配文案因 secondary-foreground/50 计算对比度为3.41:1。暖色主题原本已有相同 primary-soft/border 覆盖，并非暖色选中态实际失败。
+- 搜索 hover/selected 统一消费现有 primary-soft/border 令牌，移除暗色与暖色重复覆盖；分隔线使用 border 令牌。搜索两种空态改为 muted-foreground，不再叠加50%透明度。两种 wrapper 均使用 mrr-dialog-mask + overlayClass，故删除 glass-surface.css 冗余遮罩规则，保留 overlay-shells.css 唯一所有者和原有40%/28%设计值。真实搜索遮罩28%实测不变。
+- Chrome86 color-mix 回退中主色 soft/border 改为运行时已生成的 EP light-9/light-7 静态色阶，保留默认十六进制兜底；暖色内联令牌仍优先。新增静态规则约束及所有权测试，未伪称真实 Chrome86 验收。旧版导航其他静态主色回退和低对比的 text-tertiary/text-hint 别名待独立测量，未全面修改所有色值。保留影像查看器等有意独立的黑色遮罩及绘制语义。
+- 共享样式与主题色单元测试115/115；TypeScript、定向 ESLint/Stylelint 通过。最终 theme-surface-ownership、appearance-theme-color、nav-search、dialog-migration-visual 共12/12 Chromium 用例及1项 warmup，零重试，四套主题空态对比度均≥4.5:1、选中底/边颜色与令牌一致，覆盖主色色阶切换、原有菜单权限及弹窗抽屉。尚未执行全站截图像素比对或完整全仓 E2E。

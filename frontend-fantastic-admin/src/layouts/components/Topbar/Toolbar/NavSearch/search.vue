@@ -258,7 +258,7 @@ function pageJump(path: listTypes['path'], link: listTypes['link']) {
         </div>
       </template>
       <template v-else-if="searchInput === ''">
-        <div class="h-full flex-col-center py-6 text-secondary-foreground/50">
+        <div class="h-full flex-col-center py-6 text-muted-foreground">
           <FaIcon name="i-lucide:smile" class="size-10" />
           <p class="m-2 text-base">
             输入你要搜索的导航
@@ -266,7 +266,7 @@ function pageJump(path: listTypes['path'], link: listTypes['link']) {
         </div>
       </template>
       <template v-else>
-        <div class="h-full flex-col-center py-6 text-secondary-foreground/50">
+        <div class="h-full flex-col-center py-6 text-muted-foreground">
           <FaIcon name="i-lucide:meh" class="size-10" />
           <p class="m-2 text-base">
             没有找到你想要的

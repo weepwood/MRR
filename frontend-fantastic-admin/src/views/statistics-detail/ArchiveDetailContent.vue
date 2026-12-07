@@ -583,10 +583,9 @@ onBeforeUnmount(deactivatePage)
                 <h3 class="folder-name">
 {{ normalizeText(item.patientName) === '-' ? '姓名未提供' : normalizeText(item.patientName) }}
 </h3>
-                <!-- 病案级类型，与影像页面类型字典独立。 -->
-                <el-tag class="folder-type" size="small" type="info" effect="plain">
-                  {{ normalizeText(item.type) }}
-                </el-tag>
+                <p class="folder-page-count">
+                  <span>{{ Number(item.pages || 0).toLocaleString('zh-CN') }} 页影像</span>
+                </p>
               </header>
 
               <p class="folder-meta">
@@ -599,7 +598,7 @@ onBeforeUnmount(deactivatePage)
               </p>
 
               <dl class="folder-codes">
-                <div class="folder-code folder-code--primary">
+                <div class="folder-code">
                   <dt>病案号</dt>
                   <dd>
                     <span class="folder-code-value">{{ padTo8Digits(item.bah) }}</span>
@@ -622,13 +621,7 @@ onBeforeUnmount(deactivatePage)
               </dl>
 
               <footer class="folder-footer">
-                <div class="folder-footer-meta">
-                  <span class="folder-index">#{{ tableIndex(index) }}</span>
-                  <p class="folder-page-count">
-                    <strong>{{ Number(item.pages || 0).toLocaleString('zh-CN') }}</strong>
-                    <span>页影像</span>
-                  </p>
-                </div>
+                <span class="folder-index">#{{ tableIndex(index) }}</span>
                 <el-button class="folder-action" text type="primary" @click.stop="openArchive(item)">
                   查看影像
                   <span aria-hidden="true">→</span>
@@ -795,9 +788,9 @@ onBeforeUnmount(deactivatePage)
   position: relative;
   display: grid;
   grid-template-rows: auto auto 1fr auto;
-  gap: var(--mrr-space-2);
+  gap: var(--mrr-space-3);
   min-width: 0;
-  padding: var(--mrr-card-inset-compact);
+  padding: var(--mrr-space-4);
   overflow: hidden;
   background: var(--mrr-card);
   border: 1px solid var(--mrr-border);
@@ -825,11 +818,6 @@ onBeforeUnmount(deactivatePage)
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
-}
-
-.folder-type {
-  flex: none;
-  margin-left: auto;
 }
 
 .folder-name {
@@ -876,8 +864,8 @@ onBeforeUnmount(deactivatePage)
 .folder-codes {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--mrr-space-2);
-  padding: var(--mrr-space-2) 0 0;
+  gap: var(--mrr-space-3);
+  padding: var(--mrr-space-3) 0 0;
   margin: 0;
   border-top: 1px solid var(--mrr-border);
 }
@@ -905,15 +893,10 @@ onBeforeUnmount(deactivatePage)
   min-width: 0;
   font-family: var(--mrr-font-mono);
   font-size: var(--mrr-font-size-md);
-  font-weight: 500;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
   overflow-wrap: anywhere;
-}
-
-.folder-code--primary .folder-code-value {
-  font-size: var(--mrr-font-size-lg);
-  font-weight: 650;
 }
 
 .folder-copy {
@@ -934,6 +917,20 @@ onBeforeUnmount(deactivatePage)
   transition: color var(--mrr-motion-feedback) var(--mrr-ease-out), background-color var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
+/* Preserve the reserved button slot; touch and keyboard users retain access. */
+@media (hover: hover) and (pointer: fine) {
+  .folder-copy {
+    pointer-events: none;
+    opacity: 0;
+  }
+
+  .folder-code:hover .folder-copy,
+  .folder-code:focus-within .folder-copy {
+    pointer-events: auto;
+    opacity: 1;
+  }
+}
+
 .folder-copy:hover {
   color: var(--folder-accent);
   background: var(--mrr-muted);
@@ -944,30 +941,12 @@ onBeforeUnmount(deactivatePage)
   outline-offset: 1px;
 }
 
-.folder-footer-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--mrr-space-2);
-  align-items: baseline;
-}
-
 .folder-page-count {
-  display: flex;
-  gap: var(--mrr-space-1);
-  align-items: baseline;
-  margin: 0;
-}
-
-.folder-page-count strong {
-  font-family: var(--mrr-font-mono);
+  flex: none;
+  margin: 0 0 0 auto;
   font-size: var(--mrr-font-size-sm);
-  font-weight: 500;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-}
-
-.folder-page-count span {
-  font-size: var(--mrr-font-size-xs);
   color: var(--text-secondary);
 }
 

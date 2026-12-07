@@ -24,6 +24,11 @@ describe('字段视觉令牌归属', () => {
     }
     expect(warm).not.toMatch(/\.el-(input__wrapper|select__wrapper|textarea__inner)\b/)
   })
+  it('计数装饰共享字段表面，多行计数在正常布局流中', () => {
+    expect(bridge).toMatch(/body \.el-input \.el-input__count \.el-input__count-inner,[\s\S]*?body \.el-textarea \.el-input__count \{\s*background: transparent;/)
+    expect(bridge).toMatch(/body \.el-textarea \.el-input__count\.is-outside \{[^}]*position: static;/)
+    expect(bridge).toMatch(/body \.el-input\.is-exceed \.el-input__count \.el-input__count-inner,[\s\S]*?color: var\(--mrr-destructive\)/)
+  })
   it('统一控件保留错误、只读、禁用及多行尺寸契约', () => {
     expect(bridge).toContain('.el-input.account-field-invalid .el-input__wrapper')
     expect(bridge).toContain('.el-textarea.account-field-invalid .el-textarea__inner')

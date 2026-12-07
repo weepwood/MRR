@@ -750,6 +750,7 @@ onMounted(refreshAll)
             :rows="4"
             maxlength="1000"
             show-word-limit
+            word-limit-position="outside"
             placeholder="记录错箱、冲突、查找过程或其他说明"
           />
         </el-form-item>

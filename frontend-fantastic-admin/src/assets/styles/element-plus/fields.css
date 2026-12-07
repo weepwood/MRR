@@ -107,6 +107,30 @@ body .el-input__count-inner {
   color: var(--mrr-muted-foreground);
 }
 
+/* The field owns its surface; the embedded counter must not paint an
+ * independent EP blank surface over hover, focus or palette colors. */
+body .el-input .el-input__count,
+body .el-input .el-input__count .el-input__count-inner,
+body .el-textarea .el-input__count {
+  background: transparent;
+}
+
+/* Multiline counters use the native outside position, in normal flow so
+ * the last line of text, resize handle and following fields cannot overlap. */
+body .el-textarea .el-input__count.is-outside {
+  position: static;
+  display: block;
+  padding-top: var(--mrr-space-1);
+  line-height: 1.5;
+  text-align: right;
+}
+
+/* Retain the semantic signal when a programmatic value exceeds maxlength. */
+body .el-input.is-exceed .el-input__count .el-input__count-inner,
+body .el-textarea.is-exceed .el-input__count {
+  color: var(--mrr-destructive);
+}
+
 body .el-alert .el-alert__title {
   color: var(--mrr-foreground);
 }

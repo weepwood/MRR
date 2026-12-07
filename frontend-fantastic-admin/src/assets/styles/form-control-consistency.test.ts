@@ -24,6 +24,14 @@ describe('字段视觉令牌归属', () => {
     }
     expect(warm).not.toMatch(/\.el-(input__wrapper|select__wrapper|textarea__inner)\b/)
   })
+  it('字段保留实色内描边并使用更柔和的独立聚焦光晕', () => {
+    expect(tokens).toContain('--mrr-field-focus-ring: 0 0 0 2px color-mix(in srgb, var(--mrr-ring) 18%, transparent)')
+    expect(bridge).not.toContain('inset, var(--mrr-focus-ring)')
+    expect(bridge).toContain('inset, var(--mrr-field-focus-ring)')
+    expect(controls).not.toContain('inset, var(--mrr-focus-ring)')
+    expect(controls).toContain('inset, var(--mrr-field-focus-ring)')
+    expect(tokens).toContain('--mrr-focus-ring: 0 0 0 3px')
+  })
   it('计数装饰共享字段表面，多行计数在正常布局流中', () => {
     expect(bridge).toMatch(/body \.el-input \.el-input__count \.el-input__count-inner,[\s\S]*?body \.el-textarea \.el-input__count \{\s*background: transparent;/)
     expect(bridge).toMatch(/body \.el-textarea \.el-input__count\.is-outside \{[^}]*position: static;/)

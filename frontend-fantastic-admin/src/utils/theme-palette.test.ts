@@ -76,6 +76,7 @@ describe('暖色扁平风格配色方案', () => {
       expect(variables['--g-main-sidebar-menu-active-color']).toBe(GR8R_COLORS[scheme].ink)
       // 焦点环必须是实色：Chrome 86 上 color-mix() 会让整条 box-shadow 失效。
       expect(variables['--mrr-focus-ring']).toMatch(/^0 0 0 3px #[0-9A-F]{6}$/)
+      expect(variables['--mrr-field-focus-ring']).toBe(`0 0 0 2px ${GR8R_COLORS[scheme].accent}2E`)
     }
     expect(gr8rCssVariables('light')['--mrr-navigation-active']).toBe(GR8R_COLORS.light.surface)
     expect(gr8rCssVariables('dark')['--mrr-navigation-active']).toBe(GR8R_COLORS.dark.raisedSurface)

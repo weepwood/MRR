@@ -21,10 +21,13 @@ for (const palette of ['mrr', 'gr8r'] as const) {
         return color
       })
       expect(focused).toContain(ring)
+      expect(focused).toMatch(/0px 0px 0px 2px(?:,|$)/)
+      expect(focused).not.toMatch(/0px 0px 0px 3px(?:,|$)/)
       for (const name of ['原生只读', '只读标记', '只读文本域']) {
         const field = page.getByLabel(name, { exact: true })
         await field.focus()
         await expect.poll(() => field.evaluate(el => getComputedStyle(el.closest('.el-input__wrapper') ?? el).boxShadow), { message: name }).toContain(ring)
+        await expect.poll(() => field.evaluate(el => getComputedStyle(el.closest('.el-input__wrapper') ?? el).boxShadow)).toMatch(/0px 0px 0px 2px(?:,|$)/)
       }
       for (const name of ['禁用输入', '禁用文本域', '禁用选择', '禁用数字']) {
         const field = page.getByRole(name === '禁用选择' ? 'combobox' : name === '禁用数字' ? 'spinbutton' : 'textbox', { name, exact: true })

@@ -118,6 +118,7 @@ describe('chrome 86 color-mix 回退契约', () => {
     expect(css).toContain('--mrr-navigation-active: var(--el-color-primary-light-8, #1c2d4d);')
     expect([...css.matchAll(/--mrr-navigation-active-border:\s*var\(--el-color-primary-light-7, #[a-f0-9]{6}\);/g)]).toHaveLength(2)
     expect(css).toContain('--mrr-focus-ring: 0 0 0 3px var(--el-color-primary-light-7, #bacbee);')
+    expect(css).toContain('--mrr-field-focus-ring: 0 0 0 2px var(--el-color-primary-light-8, #d3e0f9);')
   })
 
   it('档案袋的三层表面与卡面都带静态回退', () => {

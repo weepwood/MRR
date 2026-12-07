@@ -17,6 +17,7 @@
     --mrr-control-bg-hover: var(--mrr-muted);
     --mrr-control-border-hover: var(--mrr-border);
     --mrr-focus-ring: 0 0 0 3px var(--el-color-primary-light-7, #bacbee);
+    --mrr-field-focus-ring: 0 0 0 2px var(--el-color-primary-light-8, #d3e0f9);
     --mrr-danger-focus-ring: 0 0 0 3px rgb(209 60 60 / 22%);
     --mrr-warning-focus-ring: 0 0 0 3px rgb(180 95 6 / 22%);
   }

@@ -106,7 +106,7 @@
 }
 
 .el-input.mrr-readonly-field:not(.is-disabled) .el-input__wrapper.is-focus {
-  box-shadow: 0 0 0 1px var(--mrr-ring) inset, var(--mrr-focus-ring);
+  box-shadow: 0 0 0 1px var(--mrr-ring) inset, var(--mrr-field-focus-ring);
 }
 
 .el-textarea.mrr-textarea-rows .el-textarea__inner {
@@ -266,7 +266,7 @@ body .el-button.mrr-button-secondary.is-text.is-disabled:focus {
 }
 
 .el-select.mrr-single-select .el-select__wrapper.is-focused {
-  box-shadow: 0 0 0 1px var(--mrr-ring) inset, var(--mrr-focus-ring);
+  box-shadow: 0 0 0 1px var(--mrr-ring) inset, var(--mrr-field-focus-ring);
 }
 
 .el-select.mrr-single-select .el-select__wrapper.is-disabled {

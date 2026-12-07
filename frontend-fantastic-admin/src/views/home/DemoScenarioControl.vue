@@ -1,29 +1,33 @@
 <script setup lang="ts">
 import type { DemoScenario } from '@/mock-support/scenarios'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { ref } from 'vue'
 import { DEMO_SCENARIOS, pagesScenarioStorage, readScenario, writeScenario } from '@/mock-support/scenarios'
+import { actionDialog, ActionDialogCancelled } from '@/ui/components/ActionDialog'
 
 const selected = ref<DemoScenario>(readScenario(pagesScenarioStorage()))
 const busy = ref(false)
 
-async function applyScenario(value: DemoScenario) {
+async function applyScenario(value: DemoScenario, restore = false) {
   if (busy.value) { return }
   busy.value = true
   try {
-    await ElMessageBox.confirm('将重新加载本页的合成数据，当前演示业务修改和任务进度会丢失。不会修改生产数据或其他浏览器设置。', '切换演示场景', {
-      confirmButtonText: '确认重新加载',
-      cancelButtonText: '取消',
-      type: 'warning',
-    })
+    const label = DEMO_SCENARIOS.find(item => item.value === value)?.label ?? value
+    await actionDialog.confirm(
+      `将${restore ? '恢复为' : '切换为'}「${label}」。重新加载后，当前演示业务修改和任务进度会丢失。不会影响生产数据或其他浏览器设置。`,
+      restore ? '恢复默认场景' : '切换演示场景',
+      { confirmButtonText: '确认重新加载', cancelButtonText: '取消', type: 'warning' },
+    )
     if (!writeScenario(pagesScenarioStorage(), value)) {
       ElMessage.error('浏览器存储不可用，未切换演示场景')
       return
     }
     window.location.reload()
   }
-  catch {
-    // The confirmation was dismissed.
+  catch (error) {
+    if (!(error instanceof ActionDialogCancelled)) {
+      ElMessage.error('演示场景操作未能完成，请重试。')
+    }
   }
   finally {
     busy.value = false
@@ -50,10 +54,10 @@ async function applyScenario(value: DemoScenario) {
         <el-option v-for="item in DEMO_SCENARIOS" :key="item.value" :label="item.label" :value="item.value" />
       </el-select>
       <div class="demo-scenario__buttons">
-        <el-button type="primary" :loading="busy" @click="applyScenario(selected)">
+        <el-button type="primary" :disabled="busy" @click="applyScenario(selected)">
           应用场景
         </el-button>
-        <el-button :disabled="busy" @click="applyScenario('standard')">
+        <el-button :disabled="busy" @click="applyScenario('standard', true)">
           恢复默认
         </el-button>
       </div>

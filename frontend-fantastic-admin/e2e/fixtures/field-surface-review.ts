@@ -28,7 +28,7 @@ createApp({
       h(ElInput, { 'aria-label': '禁用输入', 'modelValue': '不可编辑', 'disabled': true }),
       h(ElInput, { 'aria-label': '禁用文本域', 'modelValue': '不可编辑', 'disabled': true, 'type': 'textarea' }),
       h(ElInput, { 'aria-label': '组合输入', 'modelValue': 'example' }, { prepend: () => 'https://', append: () => '.com' }),
-      h(ElSelect, { 'aria-label': '普通选择', 'modelValue': choice.value, 'onUpdate:modelValue': (v: string) => choice.value = v }, () => [h(ElOption, { label: '选项 A', value: 'A' }), h(ElOption, { label: '选项 B', value: 'B' })]),
+      h(ElSelect, { 'aria-label': '普通选择', 'modelValue': choice.value, 'onUpdate:modelValue': (v: string) => choice.value = v }, () => [h(ElOption, { label: '选项 A', value: 'A' }), h(ElOption, { label: '选项 B', value: 'B' }), h(ElOption, { label: '不可用选项', value: 'C', disabled: true })]),
       h(ElSelect, { 'aria-label': '禁用选择', 'modelValue': 'A', 'disabled': true }, () => [h(ElOption, { label: '选项 A', value: 'A' })]),
       h(ElInputNumber, { 'aria-label': '禁用数字', 'modelValue': 3, 'disabled': true }),
       h(ElDatePicker, { type: 'daterange', startPlaceholder: '开始日期', endPlaceholder: '结束日期' }),

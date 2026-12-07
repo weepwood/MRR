@@ -42,6 +42,37 @@ body .el-switch.is-checked .el-switch__action {
   background-color: var(--mrr-primary-foreground);
 }
 
+/* Disabled switches own a neutral surface, with state preserved by thumb
+ * position. Do not alpha-composite the whole control over its parent. */
+body .el-switch.is-disabled {
+  opacity: 1;
+}
+
+body .el-switch.is-disabled .el-switch__core {
+  background: var(--mrr-control-bg-disabled);
+  border-color: var(--mrr-border);
+}
+
+body .el-switch.is-disabled .el-switch__action {
+  background: var(--mrr-muted-foreground);
+}
+
+body .el-switch.is-disabled .el-switch__inner-wrapper {
+  color: var(--mrr-muted-foreground);
+}
+
+body .el-switch:not(.is-disabled) .el-switch__input:focus-visible ~ .el-switch__core {
+  outline: 2px solid var(--mrr-ring);
+  outline-offset: 2px;
+}
+
+/* The thumb is the visible focus target; the transparent wrapper is larger. */
+body .el-slider__runway:not(.is-disabled) .el-slider__button-wrapper:focus-visible .el-slider__button {
+  outline: 2px solid var(--mrr-ring);
+  outline-offset: 2px;
+  box-shadow: var(--mrr-focus-ring);
+}
+
 /* ===== Forms and tabs (dialog geometry owned by overlay-shells.css) ===== */
 
 /*

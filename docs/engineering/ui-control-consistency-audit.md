@@ -15,3 +15,12 @@
 ## 后续范围
 
 UI-01/02：扩展真实页面字段、组合输入错误/焦点/禁用叠加、日期及数字状态、最小宽度；UI-03：按钮与工具栏组合；UI-04：checkbox/radio/switch/slider；UI-05：drawer/menu/tooltip/popover、触屏与动效模式；UI-06：table/pagination/tag/status；UI-07：语义令牌与主题对比度；UI-08：真实页面综合视觉回归。继续优先测量现有实现、消除实际冲突，保留语义区分，不为视觉统一改变交互行为。保持本地开发，不推送、不发行。
+
+## 第二批：按钮组、选择状态及禁用选项（2026-12-08）
+
+- 基准 22632d94。合成控件新测试 `selection-state-review.spec.ts`：四个调色板/明暗组合旧样式均失败，接缝实测 2px，原因是 EP horizontal group 的 trailing -1px 与 MRR modifier 的 leading -1px 叠加。只为 mrr-joined-buttons 取消前者，内缘直角、外缘及单按钮原有行为不变。
+- 接缝修复后进一步采样：禁用文字/链接按钮 opacity=0.5，禁用开启开关 opacity=0.6 且主色轨道，普通 slider thumb 无 outline 或 shadow（EP wrapper outline:none）。四组均实测。使用现有 muted-foreground/disabled surface 令牌，不再叠加透明度；禁用 switch 保留 thumb 左右位置及 aria-checked，禁用内嵌提示色改为 muted-foreground；可用 switch/slider 保留键盘操作及统一 focus-visible ring。复选、单选的已选/禁用断言通过，未改动其样式。
+- 新增 inline-prompt 与 disabled option 回归后，修复前四组分别出现白色提示文字与禁用项鼠标 hover 的 accent 底色；修复使用实际 `.el-switch__inner-wrapper`、选择器 hover/selected 排除 disabled、禁用项中性色及原有选择标记。未改变选择状态或事件语义。未覆盖每一种自定义图标 slot、多选已选禁用项、所有 tooltip/popover 变体。
+- EP switch 的键盘 Space 已改变 aria-checked 和 is-checked，原 `toBeChecked` 检查的是 native checked 属性，旧测试定位因此调整为 aria-checked + 可见根状态；不改 EP 实现。最终四组选择状态、四组字段及六个既有交互测试 14/14，零重试；共享样式全量 91/91，TypeScript、定向 ESLint/Stylelint、diff 检查通过。仍是现有 Chromium 与合成/Mock 页面，不代表真实 Chrome86 或全仓视觉审阅。
+
+- 实际页面补充回归：selection-control-visual、settings-control-visual、toolbar-control-visual 18/18 Chromium 用例通过，另 1 个 warmup 通过；含四主题、设置选项联动、圆角滑块、工具栏及账号键盘操作。未开启历史截图像素比较模式，结论限于这些现有交互/样式断言。

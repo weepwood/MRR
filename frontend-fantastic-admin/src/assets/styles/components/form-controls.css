@@ -204,6 +204,12 @@ body .el-button.mrr-button-secondary.is-text.is-disabled:focus {
   float: none;
 }
 
+/* EP horizontal groups already overlap on the trailing edge. Only one
+ * side may own the 1px seam when the MRR modifier uses leading overlap. */
+.el-button-group.mrr-joined-buttons > .el-button:not(:last-child) {
+  margin-right: 0;
+}
+
 .el-button-group.mrr-joined-buttons > .el-button + .el-button {
   margin-left: -1px;
 }

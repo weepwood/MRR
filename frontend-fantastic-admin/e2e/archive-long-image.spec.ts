@@ -1,5 +1,18 @@
+import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+
+async function clickTool(page: Page, label: string) {
+  const bar = page.locator('.mrr-floating-viewer-toolbar')
+  const pinned = bar.locator('.reader-pinned-tools').getByRole('button', { name: label, exact: true })
+  if (await pinned.isVisible()) { await pinned.click(); return }
+  const more = bar.getByRole('button', { name: '更多工具', exact: true })
+  if (await more.getAttribute('aria-expanded') !== 'true') { await more.click() }
+  await expect(more).toHaveAttribute('aria-expanded', 'true')
+  await bar.locator('.reader-more-panel').getByRole('button', { name: label, exact: true }).click()
+  await expect(more).toHaveAttribute('aria-expanded', 'false')
+  await expect(bar.locator('.reader-more-panel')).toBeHidden()
+}
 
 test('特殊比例病案：平铺跨列、页序及全屏长图阅读', async ({ page }, info) => {
   await isolateLocalVisualSettings(page)
@@ -37,7 +50,7 @@ test('特殊比例病案：平铺跨列、页序及全屏长图阅读', async ({
   await reader.getByRole('slider', { name: '长图阅读位置' }).fill('500')
   await expect.poll(() => viewport.evaluate(el => Math.abs(el.scrollLeft / (el.scrollWidth - el.clientWidth) - 0.5))).toBeLessThan(0.02)
   await reader.screenshot({ path: info.outputPath('ecg-reader.png') })
-  await page.getByRole('button', { name: '普通预览' }).click()
+  await clickTool(page, '普通预览')
   await expect(reader).toHaveCount(0)
   await expect(page.locator('.el-image-viewer__img')).toBeVisible()
   await page.keyboard.press('Escape')
@@ -81,10 +94,10 @@ test('全屏首次翻到未识别的超宽影像时自动开启长图阅读', as
   await expect(reader.locator('.long-image-mode')).toHaveText('横向长图')
   const canvas = page.locator('.el-image-viewer__canvas')
   await expect(canvas).toBeHidden()
-  await page.getByRole('button', { name: '普通预览', exact: true }).click()
+  await clickTool(page, '普通预览')
   await expect(reader).toHaveCount(0)
   await expect(canvas).toBeVisible()
-  await page.getByRole('button', { name: '长图阅读', exact: true }).click()
+  await clickTool(page, '长图阅读')
   await expect(reader).toBeVisible()
   await expect(canvas).toBeHidden()
   await page.getByRole('button', { name: '下一张影像', exact: true }).click()
@@ -293,7 +306,7 @@ test('全屏增强仅修改显示，原图对照、复位和切页不泄漏状�
   await page.locator('.single-stage .fit-image').click()
   const native = page.locator('.el-image-viewer__img')
   const original = await native.getAttribute('src')
-  await page.getByRole('button', { name: '图像增强', exact: true }).click()
+  await clickTool(page, '图像增强')
   const panel = page.getByRole('region', { name: '影像显示增强' })
   await panel.getByRole('slider', { name: '亮度' }).fill('125')
   await panel.getByRole('slider', { name: '对比度' }).fill('120')
@@ -307,13 +320,15 @@ test('全屏增强仅修改显示，原图对照、复位和切页不泄漏状�
   await panel.getByRole('button', { name: '恢复增强' }).click()
   await expect(native).toHaveCSS('filter', /brightness\(1.25\)/)
   await panel.getByRole('button', { name: '关闭', exact: true }).click()
-  await expect(page.getByRole('button', { name: /图像增强.*已启用/ })).toBeVisible()
+  await page.getByRole('button', { name: '更多工具' }).click()
+  await expect(page.getByRole('button', { name: '图像增强', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: '更多工具' }).click()
   await page.getByRole('button', { name: '下一张影像', exact: true }).click()
   const reader = page.locator('.fullscreen-long-reader')
   const longImage = reader.locator('.long-image-viewport > img')
   await expect(longImage).toBeVisible()
   await expect(longImage).toHaveCSS('filter', 'none')
-  await page.getByRole('button', { name: '图像增强', exact: true }).click()
+  await clickTool(page, '图像增强')
   await panel.getByRole('slider', { name: '亮度' }).fill('80')
   await expect(longImage).toHaveCSS('filter', /brightness\(0.8\)/)
   await panel.getByRole('button', { name: '恢复默认' }).click()
@@ -332,13 +347,13 @@ test('普通全屏旋转后仍可局部放大，长图二维导航可定位', as
   await page.locator('.single-stage .fit-image').click()
   const native = page.locator('.el-image-viewer__img')
   await expect.poll(() => native.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
-  await page.getByRole('button', { name: '向右旋转' }).click()
-  await page.getByRole('button', { name: '放大镜', exact: true }).click()
+  await clickTool(page, '向右旋转')
+  await clickTool(page, '放大镜')
   await native.hover()
   const lens = page.locator('.reader-magnifier-lens')
   await expect(lens).toBeVisible()
   await expect(lens.locator('img')).toHaveAttribute('src', await native.getAttribute('src') ?? '')
-  await page.getByRole('button', { name: '放大镜', exact: true }).click()
+  await clickTool(page, '放大镜')
   await expect(lens).toHaveCount(0)
   await page.getByRole('button', { name: '下一张影像', exact: true }).click()
   const reader = page.locator('.fullscreen-long-reader')
@@ -356,7 +371,7 @@ test('普通全屏旋转后仍可局部放大，长图二维导航可定位', as
   await map.focus()
   await page.keyboard.press('ArrowLeft')
   await expect.poll(() => viewport.evaluate(el => el.scrollLeft)).toBeLessThan(before)
-  await page.getByRole('button', { name: '放大镜', exact: true }).click()
+  await clickTool(page, '放大镜')
   await viewport.hover()
   await expect(lens).toBeVisible()
   await page.screenshot({ path: info.outputPath('reader-professional-tools.png') })
@@ -379,7 +394,7 @@ test('窄屏全屏增强工具不溢出，方向键与退出互不冲突', async
       return box.left >= Math.max(0, r.left) - 1 && box.right <= Math.min(innerWidth, r.right) + 1
     })
   })).toBe(true)
-  await page.getByRole('button', { name: '图像增强', exact: true }).click()
+  await clickTool(page, '图像增强')
   const panel = page.getByRole('region', { name: '影像显示增强' })
   await expect(panel).toBeVisible()
   const rect = (await panel.boundingBox())!
@@ -415,7 +430,7 @@ test('全屏工具栏自由拖动、吸附、位置记忆、跟随面板与复�
   await expect.poll(async () => (await box()).y).toBeCloseTo(origin.y + 280, -1)
   const moved = await box()
   expect(moved.x).toBeLessThan(origin.x - 100)
-  await page.getByRole('button', { name: '图像增强', exact: true }).click()
+  await clickTool(page, '图像增强')
   const panel = page.getByRole('region', { name: '影像显示增强' })
   await expect(panel).toBeVisible()
   await expect.poll(async () => {
@@ -436,7 +451,7 @@ test('全屏工具栏自由拖动、吸附、位置记忆、跟随面板与复�
     const b = await box()
     return b.x >= 7 && b.x + b.width <= 383 && b.y >= 7 && b.y + b.height <= 844
   }).toBe(true)
-  await page.getByRole('button', { name: '恢复工具栏默认位置' }).click()
+  await clickTool(page, '恢复工具栏默认位置')
   await expect.poll(() => page.evaluate(() => localStorage.getItem('MRR-ADMIN:archive-viewer-toolbar-position'))).toBeNull()
   await page.setViewportSize({ width: 1440, height: 900 })
   await expect.poll(async () => (await box()).y).toBeCloseTo(16, 0)
@@ -470,10 +485,10 @@ test('全屏工具栏拖至真正底边，统一分类栏，收起展开保持�
   await page.mouse.up()
   await expect.poll(async () => { const b = await box(); return b.y + b.height }).toBeCloseTo(884, 0)
   await expect.poll(async () => { const b = await box(); return b.x + b.width }).toBeCloseTo(1424, 0)
-  await expect(bar.locator('.preview-toolbar--inline')).toBeVisible()
+  await expect(bar.locator('.reader-unified-tools')).toBeVisible()
   await expect(page.locator('.preview-toolbar:not(.preview-toolbar--inline)')).toHaveCount(0)
   const full = await box()
-  await page.getByRole('button', { name: '图像增强', exact: true }).click()
+  await clickTool(page, '图像增强')
   await expect(page.getByRole('region', { name: '影像显示增强' })).toBeVisible()
   // Make motion preference deterministic without affecting global settings.
   await page.emulateMedia({ reducedMotion: 'no-preference' })
@@ -508,7 +523,7 @@ test('全屏工具栏拖至真正底边，统一分类栏，收起展开保持�
   await expect.poll(async () => { const b = await box(); return b.y + b.height }).toBeCloseTo(836, 0)
   await expand.click()
   await expect.poll(async () => { const b = await box(); return b.y + b.height }).toBeCloseTo(836, 0)
-  await expect(bar.locator('.preview-toolbar--inline')).toBeVisible()
+  await expect(bar.locator('.reader-unified-tools')).toBeVisible()
   await expect(page.locator('.preview-toolbar:not(.preview-toolbar--inline)')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(page.locator('.el-image-viewer__wrapper')).toBeHidden()
@@ -528,7 +543,7 @@ test('纵向全屏工具栏统一翻页分类与选中，收起和方向刷新�
   await bar.getByRole('button', { name: '切换纵向工具栏' }).click()
   await expect(bar).toHaveClass(/is-toolbar-vertical/)
   await expect.poll(async () => { const b = (await bar.boundingBox())!; return b.height > b.width * 2 }).toBe(true)
-  await bar.getByRole('button', { name: '图像增强', exact: true }).click()
+  await clickTool(page, '图像增强')
   const panel = page.getByRole('region', { name: '影像显示增强' })
   await expect(panel).toBeVisible()
   await expect.poll(async () => {
@@ -601,4 +616,153 @@ test('工具栏快速反转动画不重排目标内部布局，结束后解除�
   await expect(bar.getByRole('button', { name: '收起工具栏' })).toBeVisible()
   await expect(bar.getByRole('button', { name: '下一张影像' })).toBeVisible()
   await expect.poll(() => bar.evaluate(el => el.getAnimations().filter(a => a.playState === 'running').length)).toBe(0)
+})
+
+test('工具栏固定坐标连续点击跨越普通图、横长图、竖长图和分类变化', async ({ page }, info) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => {
+    localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({ archiveLayoutMode: 'standard' }))
+    localStorage.setItem('MRR-ADMIN:archive-viewer-toolbar-items', JSON.stringify(['selection', 'zoom', 'fit', 'category', 'rotate', 'mode', 'enhance']))
+  })
+  await page.goto('/archive?bah=00800003')
+  await page.locator('.single-stage .fit-image').click()
+  const bar = page.locator('.mrr-floating-viewer-toolbar')
+  const progress = bar.locator('.viewer-progress')
+  const next = bar.getByRole('button', { name: '下一张影像', exact: true })
+  const prev = bar.getByRole('button', { name: '上一张影像', exact: true })
+  await expect(bar).toBeVisible()
+  await expect.poll(async () => (await bar.boundingBox())!.y).toBeCloseTo(16, 0)
+  await page.evaluate(() => document.fonts.ready)
+  await next.hover()
+  const first = (await next.boundingBox())!
+  const firstPrev = (await prev.boundingBox())!
+  const widths: number[] = []
+  let maxDrift = 0
+  const assertStable = async () => {
+    for (const [button, expected] of [[next, first], [prev, firstPrev]] as const) {
+      const box = (await button.boundingBox())!
+      maxDrift = Math.max(maxDrift, Math.abs(box.x - expected.x), Math.abs(box.y - expected.y))
+    }
+    widths.push((await bar.boundingBox())!.width)
+    expect(maxDrift).toBeLessThanOrEqual(1)
+  }
+  for (let pageIndex = 2; pageIndex <= 8; pageIndex++) {
+    await page.mouse.click(first.x + first.width / 2, first.y + first.height / 2)
+    await expect(progress).toHaveText(`${pageIndex} / 8`)
+    if ([2, 5, 7].includes(pageIndex)) {
+      await expect(page.locator('.fullscreen-long-reader')).toBeVisible()
+      await expect(bar.getByRole('button', { name: '向右旋转' })).toBeDisabled()
+    }
+    else { await expect(page.locator('.el-image-viewer__img')).toBeVisible() }
+    await assertStable()
+    const selection = bar.locator('.viewer-selection-action')
+    await selection.click()
+    await assertStable()
+  }
+  await expect(next).toBeDisabled()
+  for (let pageIndex = 7; pageIndex >= 1; pageIndex--) {
+    await page.mouse.click(firstPrev.x + firstPrev.width / 2, firstPrev.y + firstPrev.height / 2)
+    await expect(progress).toHaveText(`${pageIndex} / 8`)
+    await assertStable()
+  }
+  await expect(prev).toBeDisabled()
+  expect(new Set(widths).size).toBe(1)
+  await info.attach('navigation-drift', { body: JSON.stringify({ maxDrift, width: widths[0], transitions: 14 }), contentType: 'application/json' })
+})
+
+test('工具栏自定义预设、排序、应用与恢复，窄幅纵向分类侧向弹出', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/archive?bah=00800003')
+  await page.locator('.single-stage .fit-image').click()
+  const bar = page.locator('.mrr-floating-viewer-toolbar')
+  const more = bar.getByRole('button', { name: '更多工具', exact: true })
+  const pinned = bar.locator('.reader-pinned-tools')
+  const ids = () => pinned.locator('[data-tool-id]').evaluateAll(els => els.map(el => el.getAttribute('data-tool-id')))
+  await expect.poll(ids).toEqual(['selection', 'zoom', 'fit', 'category'])
+  await expect(pinned.getByRole('button', { name: '向右旋转' })).toHaveCount(0)
+  const customize = async () => {
+    await more.click()
+    await page.getByRole('button', { name: '自定义工具栏', exact: true }).click()
+    await expect(page.getByRole('region', { name: '自定义工具栏' })).toBeVisible()
+  }
+  await customize()
+  await page.getByRole('button', { name: '影像整理', exact: true }).click()
+  await page.getByRole('button', { name: '上移旋转影像' }).click()
+  await expect.poll(ids).toEqual(['selection', 'zoom', 'fit', 'category'])
+  await page.getByRole('button', { name: '应用布局' }).click()
+  await expect.poll(ids).toEqual(['selection', 'rotate', 'category'])
+  await expect(pinned.getByRole('button', { name: '向右旋转' })).toBeVisible()
+  await customize()
+  const rotateRow = page.locator('[data-custom-id="rotate"]')
+  const selectionRow = page.locator('[data-custom-id="selection"]')
+  await rotateRow.dragTo(selectionRow)
+  await expect.poll(() => page.locator('[data-custom-id]').evaluateAll(rows => rows.map(row => row.getAttribute('data-custom-id')))).toEqual(['rotate', 'selection', 'category'])
+  await page.getByRole('button', { name: '应用布局' }).click()
+  await expect.poll(ids).toEqual(['rotate', 'selection', 'category'])
+  await customize()
+  await page.getByRole('button', { name: '下移旋转影像' }).click()
+  await page.getByRole('button', { name: '应用布局' }).click()
+  await expect.poll(ids).toEqual(['selection', 'rotate', 'category'])
+  await customize()
+  await page.getByRole('button', { name: '极简阅读', exact: true }).click()
+  await page.getByRole('button', { name: '取消', exact: true }).click()
+  await expect.poll(ids).toEqual(['selection', 'rotate', 'category'])
+  await more.click()
+  await expect(bar.locator('.reader-more-panel')).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.el-image-viewer__wrapper')).toBeHidden()
+  await page.reload()
+  await page.locator('.single-stage .fit-image').click()
+  await expect.poll(ids).toEqual(['selection', 'rotate', 'category'])
+  await bar.getByRole('button', { name: '切换纵向工具栏' }).click()
+  await expect.poll(async () => (await bar.boundingBox())!.width).toBeLessThanOrEqual(52)
+  await expect.poll(ids).toEqual(['selection', 'rotate', 'category'])
+  await bar.locator('.preview-type-select').click()
+  const popper = page.locator('.el-select__popper.preview-type-popper')
+  await expect(popper).toBeVisible()
+  await expect(popper).toHaveAttribute('data-popper-placement', /^(left|right)-/)
+  expect((await popper.boundingBox())!.width).toBeGreaterThan(130)
+  await bar.locator('.preview-type-select').click()
+  await expect(popper).toBeHidden()
+  await customize()
+  await page.getByRole('button', { name: '标准阅读', exact: true }).click()
+  await page.getByRole('button', { name: '应用布局' }).click()
+  await expect.poll(ids).toEqual(['selection', 'zoom', 'fit', 'category'])
+  await page.setViewportSize({ width: 390, height: 350 })
+  await expect.poll(async () => {
+    const box = (await bar.boundingBox())!
+    return box.y >= 7 && box.y + box.height <= 343
+  }).toBe(true)
+  await expect.poll(ids).not.toContain('category')
+  await more.click()
+  await expect(bar.locator('.reader-more-panel .preview-type-select')).toBeVisible()
+  await page.screenshot({ path: 'test-results/reader-toolbar-custom-compact.png' })
+})
+
+test('600页病案页码位数变化不移动固定翻页按钮', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({ archiveLayoutMode: 'standard' })))
+  await page.goto('/archive?bah=00800999')
+  await page.locator('.single-stage .fit-image').click()
+  const bar = page.locator('.mrr-floating-viewer-toolbar')
+  const next = bar.getByRole('button', { name: '下一张影像', exact: true })
+  await expect(bar).toBeVisible()
+  await expect.poll(async () => (await bar.boundingBox())!.y).toBeCloseTo(16, 0)
+  await next.hover()
+  const initial = (await next.boundingBox())!
+  for (const index of [9, 99]) {
+    await bar.locator('.viewer-page-button').click()
+    const field = bar.getByRole('textbox', { name: '跳转页码' })
+    await field.fill(String(index))
+    await field.press('Enter')
+    await expect(bar.locator('.viewer-progress')).toHaveText(`${index} / 600`)
+    await page.mouse.click(initial.x + initial.width / 2, initial.y + initial.height / 2)
+    await expect(bar.locator('.viewer-progress')).toHaveText(`${index + 1} / 600`)
+    const current = (await next.boundingBox())!
+    expect(Math.abs(current.x - initial.x)).toBeLessThanOrEqual(1)
+    expect(Math.abs(current.y - initial.y)).toBeLessThanOrEqual(1)
+  }
 })

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { GalleryImage } from '../types'
-import { ArrowLeft, ArrowRight } from 'lucide-vue-next'
+import { ArrowLeft, ArrowRight, ListFilter, Square, SquareCheck } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { getTypeLabel, TYPE_OPTIONS } from '../constants'
@@ -10,6 +10,9 @@ defineOptions({ name: 'PreviewActionBar' })
 
 const props = withDefaults(defineProps<{
   inline?: boolean
+  item?: 'category' | 'selection'
+  compact?: boolean
+  menu?: boolean
   image: GalleryImage | null
   index: number
   total: number
@@ -70,28 +73,40 @@ watch(() => props.image, () => {
 </script>
 
 <template>
-  <div class="preview-toolbar" :class="{ 'preview-toolbar--inline': props.inline, 'preview-toolbar--navigation-only': !props.showSelectionStatus }">
+  <div :class="{ 'preview-toolbar': !props.item, 'preview-toolbar--inline': props.inline, 'preview-toolbar--single-item': props.item, 'preview-toolbar--navigation-only': !props.showSelectionStatus, 'preview-toolbar--compact': props.compact, 'preview-toolbar--menu': props.menu }">
     <el-select
+      v-if="!props.item || props.item === 'category'"
       v-model="pendingType"
       class="preview-type-select"
       popper-class="preview-type-popper"
-      aria-label="影像分类"
+      :aria-label="props.compact ? `影像分类：${getTypeLabel(currentType, props.showTypeCode)}` : '影像分类'"
+      :title="getTypeLabel(currentType, props.showTypeCode)"
+      :placement="props.compact ? 'right-start' : 'bottom-start'"
+      :fallback-placements="props.compact ? ['left-start', 'bottom-start', 'top-start'] : ['top-start', 'right-start', 'left-start']"
       :loading="props.savingType"
       size="small"
       @change="confirmType"
     >
-      <el-option v-for="item in TYPE_OPTIONS" :key="item.value" :label="getTypeLabel(item.value, props.showTypeCode)" :value="item.value" />
+      <template v-if="props.compact" #prefix>
+        <ListFilter :size="18" />
+      </template>
+      <el-option v-for="option in TYPE_OPTIONS" :key="option.value" :label="getTypeLabel(option.value, props.showTypeCode)" :value="option.value" />
     </el-select>
 
     <div
+      v-if="props.item !== 'category'"
       class="preview-controls"
       :class="{ 'preview-controls--navigation-only': !props.showSelectionStatus }"
     >
-      <div class="page-navigation" aria-label="影像翻页">
+      <div v-if="!props.item" class="page-navigation" aria-label="影像翻页">
         <el-button :circle="!props.inline" size="small" :icon="ArrowLeft" :disabled="props.index === 0" aria-label="上一张影像" @keydown.space.stop @keydown.enter.stop @click="navigate(-1, $event)" />
         <el-button :circle="!props.inline" size="small" :icon="ArrowRight" :disabled="props.index >= props.total - 1" aria-label="下一张影像" @keydown.space.stop @keydown.enter.stop @click="navigate(1, $event)" />
       </div>
-      <el-button v-if="props.showSelectionStatus" size="small" type="primary" :plain="!props.isSelected" @keydown.space.stop @keydown.enter.stop @click="toggle">
+      <button v-if="props.item === 'selection'" type="button" class="viewer-action viewer-selection-action" :disabled="!props.showSelectionStatus || !props.image" :aria-pressed="props.isSelected" :aria-label="`P${props.image?.pages ?? '-'} ${props.isSelected ? '已选' : '选中'}`" :title="props.isSelected ? '取消选中影像' : '选中影像'" @keydown.space.stop @keydown.enter.stop @click="toggle">
+        <component :is="props.isSelected ? SquareCheck : Square" :size="18" />
+        <span v-if="props.menu">{{ props.isSelected ? '取消选中影像' : '选中影像' }}</span>
+      </button>
+      <el-button v-else-if="props.showSelectionStatus" size="small" type="primary" :plain="!props.isSelected" @keydown.space.stop @keydown.enter.stop @click="toggle">
         P{{ props.image?.pages ?? '-' }} {{ props.isSelected ? '已选' : '选中' }}
       </el-button>
     </div>
@@ -178,7 +193,7 @@ watch(() => props.image, () => {
 
 /* The fullscreen variant is a group within the reading strip, not a second
  * independently positioned surface. */
-.preview-toolbar.preview-toolbar--inline {
+.preview-toolbar--inline {
   position: static;
   z-index: auto;
   display: flex;
@@ -206,5 +221,54 @@ watch(() => props.image, () => {
 
 .preview-toolbar--inline .preview-controls {
   width: auto;
+}
+
+.preview-toolbar--inline.preview-toolbar--single-item {
+  flex: none;
+  min-width: 0;
+}
+
+.preview-toolbar--single-item .preview-type-select {
+  flex: none;
+  width: 116px;
+}
+
+.preview-toolbar--compact .preview-type-select {
+  width: 32px;
+}
+
+.preview-toolbar--compact .preview-type-select :deep(.el-select__wrapper) {
+  display: flex;
+  justify-content: center;
+  padding: 0;
+}
+
+.preview-toolbar--compact .preview-type-select :deep(.el-select__selection),
+.preview-toolbar--compact .preview-type-select :deep(.el-select__suffix) {
+  position: absolute;
+  width: 1px;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.preview-toolbar--compact .preview-type-select :deep(.el-select__prefix) {
+  margin: 0;
+}
+
+.preview-toolbar--menu,
+.preview-toolbar--menu .preview-controls,
+.preview-toolbar--menu .preview-type-select {
+  width: 100%;
+}
+
+.preview-toolbar--menu .viewer-selection-action {
+  justify-content: flex-start;
+  width: 100%;
+  padding-inline: 8px;
+}
+
+.viewer-selection-action[aria-pressed="true"] {
+  color: var(--mrr-primary);
+  background: var(--mrr-control-bg-hover);
 }
 </style>

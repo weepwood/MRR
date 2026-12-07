@@ -1,0 +1,100 @@
+<script setup lang="ts">
+import type { Component } from 'vue'
+import type { ToolbarItemId } from '../utils/toolbar-registry'
+import { Fullscreen, Image, RotateCcw, RotateCw, Scan, ScanSearch, SlidersHorizontal, ZoomIn, ZoomOut } from 'lucide-vue-next'
+import { computed } from 'vue'
+import { TOOLBAR_ITEMS } from '../utils/toolbar-registry'
+
+export type ToolCommand = 'zoomIn' | 'zoomOut' | 'fit' | 'anticlockwise' | 'clockwise' | 'magnifier' | 'enhance' | 'mode'
+const props = defineProps<{
+  id: ToolbarItemId
+  menu?: boolean
+  vertical?: boolean
+  longMode: boolean
+  isLong: boolean
+  original: boolean
+  magnifier: boolean
+  enhanced: boolean
+  adjustmentsOpen: boolean
+}>()
+const emit = defineEmits<{ command: [command: ToolCommand, event: MouseEvent] }>()
+const spec = computed(() => TOOLBAR_ITEMS.find(item => item.id === props.id)!)
+const commands = computed<{ id: ToolCommand, label: string, icon: Component, disabled?: boolean, pressed?: boolean, expanded?: boolean }[]>(() => {
+  switch (props.id) {
+    case 'zoom': return [
+      { id: 'zoomOut' as const, label: '缩小', icon: ZoomOut },
+      { id: 'zoomIn' as const, label: '放大', icon: ZoomIn },
+    ]
+    case 'fit': return [{ id: 'fit' as const, label: props.original ? '适应窗口' : '按原始尺寸查看', icon: props.original ? Scan : Fullscreen }]
+    case 'rotate': return [
+      { id: 'anticlockwise' as const, label: '向左旋转', icon: RotateCcw, disabled: props.longMode },
+      { id: 'clockwise' as const, label: '向右旋转', icon: RotateCw, disabled: props.longMode },
+    ]
+    case 'magnifier': return [{ id: 'magnifier' as const, label: '放大镜', icon: ScanSearch, pressed: props.magnifier }]
+    case 'enhance': return [{ id: 'enhance' as const, label: '图像增强', icon: SlidersHorizontal, pressed: props.enhanced, expanded: props.adjustmentsOpen }]
+    case 'mode': return [{ id: 'mode' as const, label: props.longMode ? '普通预览' : '长图阅读', icon: Image, disabled: !props.isLong }]
+    default: return []
+  }
+})
+</script>
+
+<template>
+  <div class="reader-tool-item" :class="{ 'reader-tool-item--menu': props.menu, 'reader-tool-item--vertical': props.vertical && !props.menu }" :data-tool-id="props.id" :style="{ '--tool-slot': `${spec[props.vertical ? 'vertical' : 'horizontal']}px` }">
+    <slot v-if="props.id === 'category' || props.id === 'selection'" name="business" :item="props.id" :compact="!!props.vertical && !props.menu" :menu="!!props.menu" />
+    <template v-else>
+      <button v-for="command in commands" :key="command.id" type="button" class="viewer-action reader-tool-command" :disabled="command.disabled" :title="command.label" :aria-label="command.label" :aria-pressed="command.pressed" :aria-expanded="command.expanded" @keydown.space.stop @keydown.enter.stop @click="emit('command', command.id, $event)">
+        <component :is="command.icon" :size="18" />
+        <span v-if="props.menu">{{ command.label }}</span>
+        <i v-if="command.pressed" class="reader-tool-active-dot" aria-hidden="true" />
+      </button>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.reader-tool-item {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  width: var(--tool-slot);
+  min-width: 0;
+  height: 32px;
+}
+
+.reader-tool-item--vertical {
+  flex-direction: column;
+  width: 32px;
+  height: var(--tool-slot);
+}
+
+.reader-tool-item--menu {
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  height: auto;
+}
+
+.reader-tool-item--menu .reader-tool-command {
+  justify-content: flex-start;
+  width: 100%;
+  padding-inline: 8px;
+  font-size: var(--mrr-font-size-sm);
+}
+
+.reader-tool-command {
+  position: relative;
+  gap: 8px;
+}
+
+.reader-tool-active-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 5px;
+  height: 5px;
+  background: var(--mrr-primary);
+  border-radius: 50%;
+}
+</style>

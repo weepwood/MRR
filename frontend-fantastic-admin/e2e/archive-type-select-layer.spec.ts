@@ -462,11 +462,11 @@ test('平铺模式下的全屏查看同样带分类切换、翻页与选中工�
   await expect(toolbar.getByRole('button', { name: '下一张影像' })).toBeDisabled()
 
   // 选中：工具条上的「P2 选中」直接操作当前查看的这张
-  const selectButton = toolbar.locator('.preview-controls .el-button').last()
-  await expect(selectButton).toContainText('P2 选中')
+  const selectButton = toolbar.locator('.viewer-selection-action')
+  await expect(selectButton).toHaveAttribute('aria-label', 'P2 选中')
   await selectButton.click()
   await expect(secondCard).toHaveClass(/checked/)
-  await expect(selectButton).toContainText('已选')
+  await expect(selectButton).toHaveAttribute('aria-pressed', 'true')
 
   // 分类下拉：teleport 到 body 后仍要浮在工具条之上，选中项能点
   await toolbar.locator('.preview-type-select').click()
@@ -1347,4 +1347,27 @@ test('分类编号默认隐藏，显示设置实时生效并持久化，悬浮�
   expect(await wall.evaluate(dot)).toMatchObject({ width: '12px', radius: '50%' })
   await wall.locator('.archive-wall-image-stage').click({ modifiers: ['Meta'] })
   expect(await wall.evaluate(dot)).toMatchObject({ content: 'none' })
+})
+
+test('分类收纳到更多菜单时确认仍能保存当前影像', async ({ page }) => {
+  await mockArchivePage(page)
+  await page.addInitScript(() => {
+    localStorage.setItem('MRR-ADMIN:archive-viewer-toolbar-items', JSON.stringify(['selection']))
+  })
+  await page.goto('/archive?bah=00009301')
+  await page.locator('.single-stage .fit-image').click()
+  const bar = page.locator('.mrr-floating-viewer-toolbar')
+  await expect(bar.locator('.reader-pinned-tools .preview-type-select')).toHaveCount(0)
+  await bar.getByRole('button', { name: '更多工具' }).click()
+  const more = bar.locator('.reader-more-panel')
+  await more.locator('.preview-type-select').click()
+  await page.locator('.el-select__popper.preview-type-popper .el-select-dropdown__item', { hasText: '检验单' }).click()
+  await expect(page.locator('.el-dialog .el-button', { hasText: '确认切换' })).toBeVisible()
+  await page.locator('.el-dialog .el-button', { hasText: '确认切换' }).click()
+  await expect(more.locator('.preview-type-select')).toContainText('检验单')
+  await bar.getByRole('button', { name: '更多工具' }).click()
+  await expect(more).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.el-image-viewer__wrapper')).toBeHidden()
+  await expect(page.locator('.preview-type-select')).toContainText('检验单')
 })

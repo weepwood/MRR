@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { createWheelTurnGate, ReaderViewportSession } from '../utils/reader-viewport'
+import type { ToolCommand } from './ReaderToolbarTool.vue'
 import { ElImageViewer } from 'element-plus'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Z_INDEX } from '@/constants/z-index'
 import FloatingViewerToolbar from './FloatingViewerToolbar.vue'
 import LongImageReader from './LongImageReader.vue'
@@ -23,6 +24,32 @@ const retryVersion = ref(0)
 const adjustmentsOpen = ref(false)
 const magnifier = ref(false)
 const enhanced = ref(false)
+const nativeOriginal = ref(false)
+const longReader = ref<InstanceType<typeof LongImageReader> | null>(null)
+const longMode = computed(() => props.isLong && useLongViewer.value)
+const original = computed(() => longMode.value ? !!longReader.value?.original : nativeOriginal.value)
+function command(id: ToolCommand, actions: (action: 'zoomIn' | 'zoomOut' | 'anticlockwise' | 'clockwise') => void, reset: () => void) {
+  switch (id) {
+    case 'zoomIn':
+    case 'zoomOut':
+      if (longMode.value) { void longReader.value?.changeZoom(id === 'zoomIn' ? 1.2 : 1 / 1.2) }
+      else { actions(id) }
+      break
+    case 'fit':
+      if (longMode.value) { longReader.value?.reset(!original.value) }
+      else { reset(); nativeOriginal.value = !nativeOriginal.value }
+      break
+    case 'clockwise':
+    case 'anticlockwise':
+      if (!longMode.value) { actions(id) }
+      break
+    case 'mode':
+      if (props.isLong) { useLongViewer.value = !useLongViewer.value }
+      break
+    case 'magnifier': magnifier.value = !magnifier.value; break
+    case 'enhance': adjustmentsOpen.value = !adjustmentsOpen.value; break
+  }
+}
 watch(() => props.urls[props.index], () => {
   adjustmentsOpen.value = false
   magnifier.value = false
@@ -48,38 +75,26 @@ defineExpose({ setActiveItem })
     @switch="emit('switch', $event)"
   >
     <template #toolbar="{ actions, reset, activeIndex, setActiveItem: seek }">
-      <FloatingViewerToolbar @collapse="$event && (adjustmentsOpen = false)">
-        <div class="viewer-business-group">
-          <slot name="business" />
-        </div>
-        <i class="el-image-viewer__actions__divider" aria-hidden="true" />
-        <el-button v-if="props.isLong" size="small" @click="useLongViewer = !useLongViewer">
-          {{ useLongViewer ? '普通预览' : '长图阅读' }}
-        </el-button>
+      <FloatingViewerToolbar v-slot="{ direction, collapsed, resetPosition }" @collapse="$event && (adjustmentsOpen = false)">
         <PreviewViewerToolbar
-          v-if="!props.isLong || !useLongViewer"
-          :actions="actions"
-          :reset="reset"
+          :direction="direction"
+          :collapsed="collapsed"
           :active-index="activeIndex"
           :total="props.urls.length"
+          :is-long="props.isLong"
+          :long-mode="longMode"
+          :original="original"
+          :magnifier="magnifier"
+          :enhanced="enhanced"
+          :adjustments-open="adjustmentsOpen"
           @seek="seek"
-        />
-        <template v-else>
-          <PreviewViewerToolbar
-            navigation-only
-            :actions="actions"
-            :reset="reset"
-            :active-index="activeIndex"
-            :total="props.urls.length"
-            @seek="seek"
-          />
-        </template>
-        <el-button size="small" :aria-pressed="magnifier" @keydown.space.stop @keydown.enter.stop @click="magnifier = !magnifier">
-          放大镜
-        </el-button>
-        <el-button size="small" :aria-expanded="adjustmentsOpen" @keydown.space.stop @keydown.enter.stop @click="adjustmentsOpen = !adjustmentsOpen">
-          图像增强<span v-if="enhanced"> · 已启用</span>
-        </el-button>
+          @command="id => command(id, actions, reset)"
+          @reset-position="resetPosition"
+        >
+          <template #business="slotProps">
+            <slot name="business" v-bind="slotProps" />
+          </template>
+        </PreviewViewerToolbar>
       </FloatingViewerToolbar>
     </template>
     <template #viewer-error>
@@ -91,7 +106,8 @@ defineExpose({ setActiveItem })
       </div>
     </template>
     <LongImageReader
-      v-if="props.isLong && useLongViewer"
+      v-if="longMode"
+      ref="longReader"
       :key="props.urls[props.index]"
       class="fullscreen-long-reader"
       :src="props.urls[props.index]"

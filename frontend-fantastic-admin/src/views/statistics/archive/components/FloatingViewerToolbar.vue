@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ToolbarDirection, ToolbarPosition } from '../utils/floating-toolbar'
-import { Minus, Plus, RefreshLeft } from '@element-plus/icons-vue'
+import { Minus, Plus } from '@element-plus/icons-vue'
 import { PanelLeft, PanelTop } from 'lucide-vue-next'
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { isMotionEnabled } from '@/utils/motion-preference'
@@ -199,13 +199,10 @@ onBeforeUnmount(() => {
     </svg>
   </button>
   <div v-show="!collapsed" class="viewer-toolbar-content">
-    <slot />
+    <slot :direction="direction" :collapsed="collapsed" :reset-position="reset" />
   </div>
   <button v-show="!collapsed" type="button" class="viewer-toolbar-direction" :title="direction === 'horizontal' ? '切换纵向工具栏' : '切换横向工具栏'" :aria-label="direction === 'horizontal' ? '切换纵向工具栏' : '切换横向工具栏'" @click.stop="toggleDirection" @keydown.space.stop @keydown.enter.stop>
     <component :is="direction === 'horizontal' ? PanelLeft : PanelTop" :size="16" />
-  </button>
-  <button v-show="!collapsed" type="button" class="viewer-toolbar-reset" title="恢复工具栏默认位置" aria-label="恢复工具栏默认位置" @click.stop="reset" @keydown.space.stop @keydown.enter.stop>
-    <el-icon><RefreshLeft /></el-icon>
   </button>
   <button type="button" class="viewer-toolbar-collapse" :title="collapsed ? '展开工具栏' : '收起工具栏'" :aria-label="collapsed ? '展开工具栏' : '收起工具栏'" :aria-expanded="!collapsed" @click.stop="toggleCollapsed" @keydown.space.stop @keydown.enter.stop>
     <el-icon><component :is="collapsed ? Plus : Minus" /></el-icon>
@@ -224,7 +221,6 @@ onBeforeUnmount(() => {
 }
 
 .viewer-toolbar-grip,
-.viewer-toolbar-reset,
 .viewer-toolbar-direction,
 .viewer-toolbar-collapse {
   display: inline-flex;
@@ -250,14 +246,12 @@ onBeforeUnmount(() => {
   cursor: grabbing;
 }
 
-.viewer-toolbar-reset,
 .viewer-toolbar-direction,
 .viewer-toolbar-collapse {
   cursor: pointer;
 }
 
 .viewer-toolbar-grip:hover,
-.viewer-toolbar-reset:hover,
 .viewer-toolbar-direction:hover,
 .viewer-toolbar-collapse:hover {
   color: var(--text-primary);
@@ -265,7 +259,6 @@ onBeforeUnmount(() => {
 }
 
 .viewer-toolbar-grip:focus-visible,
-.viewer-toolbar-reset:focus-visible,
 .viewer-toolbar-direction:focus-visible,
 .viewer-toolbar-collapse:focus-visible {
   outline: 2px solid var(--mrr-ring);

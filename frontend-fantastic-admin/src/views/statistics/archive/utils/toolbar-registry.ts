@@ -1,0 +1,44 @@
+export const TOOLBAR_ITEMS = [
+  { id: 'selection', label: '选中影像', horizontal: 32, vertical: 32 },
+  { id: 'zoom', label: '缩放', horizontal: 68, vertical: 68 },
+  { id: 'fit', label: '适应窗口 / 原始尺寸', horizontal: 32, vertical: 32 },
+  { id: 'category', label: '影像分类', horizontal: 116, vertical: 32 },
+  { id: 'rotate', label: '旋转影像', horizontal: 68, vertical: 68 },
+  { id: 'magnifier', label: '放大镜', horizontal: 32, vertical: 32 },
+  { id: 'enhance', label: '图像增强', horizontal: 32, vertical: 32 },
+  { id: 'mode', label: '普通 / 长图阅读', horizontal: 32, vertical: 32 },
+] as const
+export type ToolbarItemId = typeof TOOLBAR_ITEMS[number]['id']
+export const TOOLBAR_PRESETS: { name: string, items: ToolbarItemId[] }[] = [
+  { name: '标准阅读', items: ['selection', 'zoom', 'fit', 'category'] },
+  { name: '极简阅读', items: ['selection'] },
+  { name: '影像整理', items: ['selection', 'category', 'rotate'] },
+  { name: '专业阅读', items: ['zoom', 'fit', 'rotate', 'magnifier', 'enhance', 'mode'] },
+]
+export function normalizeToolbarItems(value: unknown): ToolbarItemId[] {
+  if (!Array.isArray(value)) { return [...TOOLBAR_PRESETS[0].items] }
+  const valid = new Set<string>(TOOLBAR_ITEMS.map(item => item.id))
+  return [...new Set(value.filter((id): id is ToolbarItemId => typeof id === 'string' && valid.has(id)))]
+}
+/**
+ * Allocate a deterministic prefix of the configured tools to available space.
+ * Neither image metadata nor current tool state enters this calculation.
+ */
+export function splitToolbarItems(items: ToolbarItemId[], direction: 'horizontal' | 'vertical', available: number, gap = 4) {
+  const pinned: ToolbarItemId[] = []
+  let remaining = Math.max(0, available)
+  for (const id of items) {
+    const item = TOOLBAR_ITEMS.find(tool => tool.id === id)!
+    const cost = item[direction] + gap
+    if (remaining < cost) { break }
+    pinned.push(id)
+    remaining -= cost
+  }
+  return { pinned, overflow: TOOLBAR_ITEMS.map(item => item.id).filter(id => !pinned.includes(id)) }
+}
+export function reorderToolbarItems(items: ToolbarItemId[], from: number, to: number) {
+  if (from < 0 || to < 0 || from >= items.length || to >= items.length) { return [...items] }
+  const result = [...items]
+  result.splice(to, 0, result.splice(from, 1)[0])
+  return result
+}

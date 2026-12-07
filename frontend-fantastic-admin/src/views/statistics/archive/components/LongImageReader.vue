@@ -184,6 +184,8 @@ function reset(useOriginal = false) {
   })
 }
 
+defineExpose({ changeZoom, reset, original })
+
 function axisMetrics() {
   const el = viewport.value
   if (!el) { return { offset: 0, limit: 0 } }

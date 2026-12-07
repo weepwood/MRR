@@ -690,3 +690,86 @@ body .mrr-floating-viewer-toolbar.is-toolbar-morphing .viewer-toolbar-content {
     max-height: calc(100% - 16px);
   }
 }
+
+/* Fixed-size slots keep the navigation coordinate independent of image type,
+ * label length, selected state, and the current display filter. */
+body .mrr-floating-viewer-toolbar .viewer-toolbar-content {
+  flex: none;
+  flex-wrap: nowrap;
+  overflow: visible;
+}
+
+body .mrr-floating-viewer-toolbar .reader-unified-tools {
+  position: relative;
+  display: flex;
+  width: auto;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+body .mrr-floating-viewer-toolbar .viewer-action,
+body .reader-more-popper .viewer-action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--text-primary);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: var(--mrr-control-radius);
+}
+
+body .mrr-floating-viewer-toolbar .viewer-action:disabled,
+body .reader-more-popper .viewer-action:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+
+body .mrr-floating-viewer-toolbar .viewer-action:not(:disabled):hover,
+body .reader-more-popper .viewer-action:not(:disabled):hover {
+  background: var(--mrr-control-bg-hover);
+}
+
+body .mrr-floating-viewer-toolbar .viewer-action:focus-visible,
+body .reader-more-popper button:focus-visible,
+body .mrr-floating-viewer-toolbar .viewer-page-button:focus-visible {
+  outline: 2px solid var(--mrr-ring);
+  outline-offset: 1px;
+}
+
+body .el-image-viewer__actions.mrr-floating-viewer-toolbar.is-toolbar-vertical {
+  width: 48px;
+  padding-inline: 7px;
+}
+
+body .mrr-floating-viewer-toolbar.is-toolbar-vertical .viewer-toolbar-content {
+  width: 32px;
+  max-height: none;
+  overflow: visible;
+}
+
+body .mrr-floating-viewer-toolbar .reader-more-popper {
+  box-sizing: border-box;
+  max-width: calc(100vw - 24px);
+  padding: 8px;
+  background: var(--mrr-popover);
+  border: 1px solid var(--mrr-border);
+  border-radius: var(--mrr-radius-lg);
+  box-shadow: var(--mrr-shadow-md);
+}
+
+body .mrr-floating-viewer-toolbar .reader-more-popper .viewer-action {
+  justify-content: flex-start;
+  width: 100%;
+  padding-inline: 8px;
+}
+
+body .preview-type-popper.el-select__popper {
+  min-width: 152px !important;
+}

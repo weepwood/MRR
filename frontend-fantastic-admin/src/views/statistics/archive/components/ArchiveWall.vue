@@ -477,10 +477,13 @@ onUnmounted(() => {
       @switch="handleImageViewerSwitch"
       @navigate="navigateLongViewer"
     >
-      <template #business>
+      <template #business="{ item, compact, menu }">
         <PreviewActionBar
           v-if="viewerImage"
           inline
+          :item="item"
+          :compact="compact"
+          :menu="menu"
           :image="viewerImage"
           :index="imageViewerIndex"
           :total="props.images.length"

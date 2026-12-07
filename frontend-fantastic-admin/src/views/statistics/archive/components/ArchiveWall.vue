@@ -476,23 +476,24 @@ onUnmounted(() => {
       @close="closeImageViewer"
       @switch="handleImageViewerSwitch"
       @navigate="navigateLongViewer"
-    />
-
-    <!-- 全屏查看时同一套「分类切换 + 翻页 + 选中」工具条：平铺模式没有 PreviewPanel，
-         这里必须自己挂一份，否则点开大图就只能看不能改。 -->
-    <PreviewActionBar
-      v-if="isImageViewerOpen && viewerImage"
-      :image="viewerImage"
-      :index="imageViewerIndex"
-      :total="props.images.length"
-      :is-selected="props.isSelected(viewerImage)"
-      :show-selection-status="props.selectionEnabled"
-      :saving-type="props.savingType"
-      :show-type-code="props.showTypeCode"
-      @save-type="(image, type) => emit('saveType', image, type)"
-      @navigate="navigateViewer"
-      @toggle="toggleViewerImage"
-    />
+    >
+      <template #business>
+        <PreviewActionBar
+          v-if="viewerImage"
+          inline
+          :image="viewerImage"
+          :index="imageViewerIndex"
+          :total="props.images.length"
+          :is-selected="props.isSelected(viewerImage)"
+          :show-selection-status="props.selectionEnabled"
+          :saving-type="props.savingType"
+          :show-type-code="props.showTypeCode"
+          @save-type="(image, type) => emit('saveType', image, type)"
+          @navigate="navigateViewer"
+          @toggle="toggleViewerImage"
+        />
+      </template>
+    </ArchiveFullscreenViewer>
   </section>
 </template>
 

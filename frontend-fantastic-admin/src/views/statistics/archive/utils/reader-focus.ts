@@ -13,7 +13,8 @@ export function restoreReaderFocusAfterPointer(event: MouseEvent, controlClick =
     return
   }
   const source = event.currentTarget
-  const owner = source.closest('.archive-page')
+  const fullscreen = source.closest<HTMLElement>('.el-image-viewer__wrapper')
+  const owner = source.closest('.archive-page') || (fullscreen ? document.querySelector('.archive-page') : null)
   if (!owner) { return }
 
   void nextTick(() => {
@@ -22,7 +23,7 @@ export function restoreReaderFocusAfterPointer(event: MouseEvent, controlClick =
     // Never steal focus from a newly opened input, menu, or dialog.
     if (active && active !== document.body && !source.contains(active)) { return }
     if (Array.from(document.querySelectorAll<HTMLElement>('.el-dialog, .el-message-box')).some(isVisible)) { return }
-    const viewer = Array.from(document.querySelectorAll<HTMLElement>('.el-image-viewer__wrapper')).find(isVisible)
+    const viewer = fullscreen?.isConnected && isVisible(fullscreen) ? fullscreen : Array.from(document.querySelectorAll<HTMLElement>('.el-image-viewer__wrapper')).find(isVisible)
     const reader = viewer || owner.querySelector<HTMLElement>('.preview-panel, .archive-wall')
     if (reader && isVisible(reader)) {
       // The active image already indicates reading position. Mark only this

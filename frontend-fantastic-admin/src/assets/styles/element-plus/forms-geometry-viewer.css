@@ -628,3 +628,65 @@ body .mrr-floating-viewer-toolbar .el-image-viewer__actions__divider {
 body .mrr-floating-viewer-toolbar.is-toolbar-morphing {
   overflow: hidden;
 }
+
+/* Only the archive viewer replaces the native side arrows with the unified
+ * navigation group. Keep the original keyboard navigation engine. */
+body .mrr-unified-viewer .el-image-viewer__prev,
+body .mrr-unified-viewer .el-image-viewer__next {
+  display: none;
+}
+
+body .mrr-floating-viewer-toolbar .viewer-business-group {
+  display: flex;
+  flex: none;
+  max-width: 100%;
+}
+
+body .el-image-viewer__actions.mrr-floating-viewer-toolbar {
+  box-sizing: border-box;
+  max-height: calc(100% - 32px);
+}
+
+body .mrr-floating-viewer-toolbar.is-toolbar-vertical .el-image-viewer__actions__inner,
+body .mrr-floating-viewer-toolbar.is-toolbar-vertical .viewer-toolbar-content {
+  flex-flow: column nowrap;
+}
+
+body .mrr-floating-viewer-toolbar.is-toolbar-vertical .viewer-toolbar-content {
+  max-height: calc(100vh - 180px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+body .mrr-floating-viewer-toolbar.is-toolbar-vertical .preview-toolbar--inline {
+  flex-direction: column;
+}
+
+body .mrr-floating-viewer-toolbar.is-toolbar-vertical .preview-controls {
+  flex-direction: column;
+}
+
+body .mrr-floating-viewer-toolbar.is-toolbar-vertical .viewer-progress {
+  padding: 0;
+  border: 0;
+}
+
+body .mrr-floating-viewer-toolbar.is-toolbar-vertical .el-image-viewer__actions__divider {
+  width: 28px;
+  height: 1px;
+}
+
+body .mrr-floating-viewer-toolbar.is-toolbar-morphing .el-image-viewer__actions__inner {
+  flex: none;
+  max-width: none;
+}
+
+body .mrr-floating-viewer-toolbar.is-toolbar-morphing .viewer-toolbar-content {
+  pointer-events: none;
+}
+
+@media (max-width: 720px) {
+  body .el-image-viewer__actions.mrr-floating-viewer-toolbar {
+    max-height: calc(100% - 16px);
+  }
+}

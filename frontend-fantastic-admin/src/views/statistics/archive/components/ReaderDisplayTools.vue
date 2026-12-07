@@ -68,6 +68,20 @@ function placePanel() {
   if (!host || !toolbar || !el) { return }
   const inset = 8
   const gap = 8
+  // A tall strip generally has little vertical room. Anchor its popover to
+  // the inward-facing side, falling back to the existing vertical placement.
+  if (toolbar.classList.contains('is-toolbar-vertical')) {
+    const left = toolbar.offsetLeft - inset - gap
+    const right = host.clientWidth - toolbar.offsetLeft - toolbar.offsetWidth - inset - gap
+    if (Math.max(left, right) >= el.offsetWidth) {
+      el.style.maxHeight = `${host.clientHeight - 2 * inset}px`
+      el.style.left = `${right >= left ? toolbar.offsetLeft + toolbar.offsetWidth + gap : toolbar.offsetLeft - el.offsetWidth - gap}px`
+      el.style.top = `${Math.max(inset, Math.min(host.clientHeight - el.offsetHeight - inset, toolbar.offsetTop))}px`
+      el.style.right = 'auto'
+      el.style.bottom = 'auto'
+      return
+    }
+  }
   const availableBottom = host.clientHeight - toolbar.offsetTop - toolbar.offsetHeight - gap - inset
   const availableTop = toolbar.offsetTop - gap - inset
   const below = availableBottom >= el.offsetHeight || availableBottom >= availableTop

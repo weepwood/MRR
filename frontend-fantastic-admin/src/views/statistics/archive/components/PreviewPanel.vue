@@ -315,6 +315,7 @@ onUnmounted(() => {
   <div v-loading="props.loading" class="preview-panel" tabindex="-1" role="region" aria-label="影像阅读区域" @touchstart.passive="handleTouchStart" @touchend="handleTouchEnd">
     <template v-if="props.image">
       <PreviewActionBar
+        v-if="!isImageViewerOpen"
         :image="props.image"
         :index="props.index"
         :total="props.total"
@@ -377,7 +378,23 @@ onUnmounted(() => {
         @close="closeImageViewer"
         @switch="handleImageViewerSwitch"
         @navigate="navigateLongImage"
-      />
+      >
+        <template #business>
+          <PreviewActionBar
+            inline
+            :image="props.image"
+            :index="props.index"
+            :total="props.total"
+            :is-selected="props.isSelected"
+            :show-selection-status="props.showSelectionStatus"
+            :saving-type="props.savingType"
+            :show-type-code="props.showTypeCode"
+            @save-type="(image, type) => emit('saveType', image, type)"
+            @navigate="emit('navigate', $event)"
+            @toggle="emit('toggle')"
+          />
+        </template>
+      </ArchiveFullscreenViewer>
 
       <div v-if="displayMode === 'scroll'" ref="previewScroller" class="preview-stage" :style="scrollPreviewStyle" @scroll.passive="scheduleVisiblePage">
         <article

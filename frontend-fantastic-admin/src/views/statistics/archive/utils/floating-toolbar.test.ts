@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { businessToolbarLift, normalizePosition, toolbarBounds, toolbarPoint, toolbarPosition } from './floating-toolbar'
+import { normalizePosition, normalizeToolbarPreferences, toolbarBounds, toolbarPoint, toolbarPosition } from './floating-toolbar'
 
 describe('floating viewer toolbar', () => {
   it('rejects invalid storage and clamps normalized position', () => {
@@ -17,9 +17,9 @@ describe('floating viewer toolbar', () => {
     const resized = toolbarPoint(p, toolbarBounds(390, 844, 374, 90))
     expect(resized.x).toBe(8)
   })
-  it('only lifts the business toolbar when the reading toolbar overlaps', () => {
-    const business = { left: 800, top: 680, right: 984, bottom: 784 }
-    expect(businessToolbarLift({ left: 500, top: 736, right: 984, bottom: 784 }, business, 16)).toBe(56)
-    expect(businessToolbarLift({ left: 16, top: 736, right: 416, bottom: 784 }, business, 16)).toBe(0)
+  it('migrates legacy coordinates and validates persisted presentation', () => {
+    expect(normalizeToolbarPreferences({ x: 0.5, y: 1 })).toEqual({ position: { x: 0.5, y: 1 }, direction: 'horizontal', collapsed: false })
+    expect(normalizeToolbarPreferences({ position: null, direction: 'vertical', collapsed: true })).toEqual({ position: null, direction: 'vertical', collapsed: true })
+    expect(normalizeToolbarPreferences({ direction: 'invalid', collapsed: 'true' })).toEqual({ position: null, direction: 'horizontal', collapsed: false })
   })
 })

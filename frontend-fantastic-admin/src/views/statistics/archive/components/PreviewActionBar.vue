@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import type { GalleryImage } from '../types'
 import { ArrowLeft, ArrowRight } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { getTypeLabel, TYPE_OPTIONS } from '../constants'
-import { businessToolbarLift } from '../utils/floating-toolbar'
 import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
 
 defineOptions({ name: 'PreviewActionBar' })
 
 const props = withDefaults(defineProps<{
+  inline?: boolean
   image: GalleryImage | null
   index: number
   total: number
@@ -39,45 +39,6 @@ function toggle(event: MouseEvent) {
   emit('toggle')
   restoreReaderFocusAfterPointer(event)
 }
-
-const businessBar = ref<HTMLElement | null>(null)
-const toolbarLift = ref(0)
-let sizeObserver: ResizeObserver | undefined
-function updateToolbarLift() {
-  const el = businessBar.value
-  const reader = document.querySelector<HTMLElement>('.el-image-viewer__wrapper .mrr-floating-viewer-toolbar')
-  if (!el || !reader) { toolbarLift.value = 0; return }
-  const host = reader.closest<HTMLElement>('.el-image-viewer__wrapper')
-  if (!host) { toolbarLift.value = 0; return }
-  const inset = window.innerWidth <= 720 ? 8 : 16
-  const rect = el.getBoundingClientRect()
-  const bottom = window.innerHeight - inset
-  toolbarLift.value = businessToolbarLift({
-    left: reader.offsetLeft,
-    right: reader.offsetLeft + reader.offsetWidth,
-    top: reader.offsetTop,
-    bottom: reader.offsetTop + reader.offsetHeight,
-  }, {
-    left: rect.left,
-    right: rect.right,
-    top: bottom - el.offsetHeight,
-    bottom,
-  }, inset)
-}
-onMounted(() => {
-  document.addEventListener('mrr-toolbar-position', updateToolbarLift)
-  window.addEventListener('resize', updateToolbarLift)
-  if (typeof ResizeObserver !== 'undefined' && businessBar.value) {
-    sizeObserver = new ResizeObserver(updateToolbarLift)
-    sizeObserver.observe(businessBar.value)
-  }
-  updateToolbarLift()
-})
-onBeforeUnmount(() => {
-  document.removeEventListener('mrr-toolbar-position', updateToolbarLift)
-  window.removeEventListener('resize', updateToolbarLift)
-  sizeObserver?.disconnect()
-})
 
 const pendingType = ref(0)
 
@@ -109,7 +70,7 @@ watch(() => props.image, () => {
 </script>
 
 <template>
-  <div ref="businessBar" class="preview-toolbar" :style="{ '--viewer-toolbar-lift': `${toolbarLift}px` }" :class="{ 'preview-toolbar--navigation-only': !props.showSelectionStatus }">
+  <div class="preview-toolbar" :class="{ 'preview-toolbar--inline': props.inline, 'preview-toolbar--navigation-only': !props.showSelectionStatus }">
     <el-select
       v-model="pendingType"
       class="preview-type-select"
@@ -127,10 +88,10 @@ watch(() => props.image, () => {
       :class="{ 'preview-controls--navigation-only': !props.showSelectionStatus }"
     >
       <div class="page-navigation" aria-label="影像翻页">
-        <el-button circle size="small" :icon="ArrowLeft" :disabled="props.index === 0" aria-label="上一张影像" @click="navigate(-1, $event)" />
-        <el-button circle size="small" :icon="ArrowRight" :disabled="props.index >= props.total - 1" aria-label="下一张影像" @click="navigate(1, $event)" />
+        <el-button :circle="!props.inline" size="small" :icon="ArrowLeft" :disabled="props.index === 0" aria-label="上一张影像" @keydown.space.stop @keydown.enter.stop @click="navigate(-1, $event)" />
+        <el-button :circle="!props.inline" size="small" :icon="ArrowRight" :disabled="props.index >= props.total - 1" aria-label="下一张影像" @keydown.space.stop @keydown.enter.stop @click="navigate(1, $event)" />
       </div>
-      <el-button v-if="props.showSelectionStatus" size="small" type="primary" :plain="!props.isSelected" @click="toggle">
+      <el-button v-if="props.showSelectionStatus" size="small" type="primary" :plain="!props.isSelected" @keydown.space.stop @keydown.enter.stop @click="toggle">
         P{{ props.image?.pages ?? '-' }} {{ props.isSelected ? '已选' : '选中' }}
       </el-button>
     </div>
@@ -149,7 +110,7 @@ watch(() => props.image, () => {
 .preview-toolbar {
   position: fixed;
   right: 16px;
-  bottom: calc(16px + var(--viewer-toolbar-lift, 0px));
+  bottom: 16px;
   z-index: calc(var(--mrr-z-viewer) + 1);
   display: grid;
   gap: var(--mrr-space-2);
@@ -206,12 +167,44 @@ watch(() => props.image, () => {
 @media (max-width: 720px) {
   .preview-toolbar {
     right: 8px;
-    bottom: calc(8px + var(--viewer-toolbar-lift, 0px));
+    bottom: 8px;
     width: min(180px, calc(100vw - 16px));
   }
 
   .preview-controls {
     gap: 4px;
   }
+}
+
+/* The fullscreen variant is a group within the reading strip, not a second
+ * independently positioned surface. */
+.preview-toolbar.preview-toolbar--inline {
+  position: static;
+  z-index: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-1);
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  max-width: 100%;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.preview-toolbar--inline .preview-type-select {
+  width: 132px;
+  max-width: 100%;
+}
+
+.preview-toolbar--inline .preview-type-select :deep(.el-select__wrapper) {
+  height: 32px;
+  min-height: 32px;
+}
+
+.preview-toolbar--inline .preview-controls {
+  width: auto;
 }
 </style>

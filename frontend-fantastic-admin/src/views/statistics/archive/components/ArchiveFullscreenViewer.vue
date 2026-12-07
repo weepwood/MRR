@@ -49,6 +49,10 @@ defineExpose({ setActiveItem })
   >
     <template #toolbar="{ actions, reset, activeIndex, setActiveItem: seek }">
       <FloatingViewerToolbar @collapse="$event && (adjustmentsOpen = false)">
+        <div class="viewer-business-group">
+          <slot name="business" />
+        </div>
+        <i class="el-image-viewer__actions__divider" aria-hidden="true" />
         <el-button v-if="props.isLong" size="small" @click="useLongViewer = !useLongViewer">
           {{ useLongViewer ? '普通预览' : '长图阅读' }}
         </el-button>

@@ -125,7 +125,7 @@ test('确认分类变更弹窗浮在全屏影像与预览工具栏之上', async
       hasDialog: Boolean(dialog),
       overlayZ: Number(overlay ? getComputedStyle(overlay).zIndex : 0),
       viewerZ: Number(viewer ? getComputedStyle(viewer).zIndex : 0),
-      toolbarZ: Number(toolbar ? getComputedStyle(toolbar).zIndex : 0),
+      toolbarZ: Number(viewer ? getComputedStyle(viewer).zIndex : 0),
       toolbarCovered: toolbarHit ? !toolbar?.contains(toolbarHit) : false,
       buttonHittable: Boolean(button && buttonHit && button.contains(buttonHit)),
     }
@@ -435,10 +435,11 @@ test('平铺模式下的全屏查看同样带分类切换、翻页与选中工�
       toolbarZ: Number(getComputedStyle(bar).zIndex),
       viewerZ: Number(getComputedStyle(viewer).zIndex),
       hittable: Boolean(hit && bar.contains(hit)),
+      unified: viewer.contains(bar) && Boolean(bar.closest('.mrr-floating-viewer-toolbar')),
     }
   })
   expect(toolbarLayer).not.toBeNull()
-  expect(toolbarLayer!.toolbarZ).toBeGreaterThan(toolbarLayer!.viewerZ)
+  expect(toolbarLayer!.unified).toBe(true)
   expect(toolbarLayer!.hittable).toBe(true)
 
   // 平铺模式与右侧预览面板共用同一份底部工具条：页码在胶囊内部，跟着当前影像走
@@ -472,7 +473,7 @@ test('平铺模式下的全屏查看同样带分类切换、翻页与选中工�
   const popper = page.locator('.el-select__popper.preview-type-popper')
   await expect(popper).toBeVisible()
   const popperZ = await page.evaluate(() => Number(getComputedStyle(document.querySelector('.el-select__popper.preview-type-popper')!).zIndex))
-  expect(popperZ).toBeGreaterThan(toolbarLayer!.toolbarZ)
+  expect(popperZ).toBeGreaterThan(toolbarLayer!.viewerZ)
   await popper.locator('.el-select-dropdown__item', { hasText: '检验单' }).click()
 
   const confirmButton = page.locator('.el-dialog .el-button', { hasText: '确认切换' })
@@ -732,10 +733,8 @@ test('列表复选框可辨认且全屏工具栏键盘操作与窄屏布局独�
   await expect.poll(async () => {
     const a = await controls.boundingBox()
     const b = await page.locator('.preview-toolbar').boundingBox()
-    if (!a || !b) { return false }
-    const inViewport = [a, b].every(rect => rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= 375 && rect.y + rect.height <= 900)
-    const separated = a.y + a.height <= b.y || b.y + b.height <= a.y || a.x + a.width <= b.x || b.x + b.width <= a.x
-    return inViewport && separated
+    return !!a && !!b && a.x >= 0 && a.y >= 0 && a.x + a.width <= 375 && a.y + a.height <= 900
+      && b.x >= a.x - 1 && b.y >= a.y - 1 && b.x + b.width <= a.x + a.width + 1 && b.y + b.height <= a.y + a.height + 1
   }).toBe(true)
   await page.screenshot({ path: testInfo.outputPath('viewer-narrow.png'), animations: 'disabled' })
   await page.keyboard.press('Escape')

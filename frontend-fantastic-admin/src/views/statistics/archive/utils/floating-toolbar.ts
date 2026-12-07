@@ -24,17 +24,17 @@ export function toolbarPosition(x: number, y: number, bounds: ToolbarBounds, sna
   return { x: axis(x, bounds.left, bounds.right, [0, 0.5, 1]), y: axis(y, bounds.top, bounds.bottom, [0, 1]) }
 }
 
-/**
- * Move the fixed business strip only when its default rectangle intersects
- * the freely positioned reading toolbar. Restore it immediately otherwise.
- */
-export function businessToolbarLift(
-  reader: ToolbarBounds,
-  business: ToolbarBounds,
-  inset: number,
-  gap = 8,
-) {
-  const overlaps = reader.left < business.right + gap && reader.right > business.left - gap
-    && reader.top < business.bottom + gap && reader.bottom > business.top - gap
-  return overlaps ? Math.min(Math.max(0, business.top - inset), Math.max(0, business.bottom - reader.top + gap)) : 0
+export type ToolbarDirection = 'horizontal' | 'vertical'
+export interface ToolbarPreferences {
+  position: ToolbarPosition | null
+  direction: ToolbarDirection
+  collapsed: boolean
+}
+export function normalizeToolbarPreferences(value: unknown): ToolbarPreferences {
+  const source = value && typeof value === 'object' ? value as Partial<ToolbarPreferences> : {}
+  return {
+    position: normalizePosition(source.position ?? value),
+    direction: source.direction === 'vertical' ? 'vertical' : 'horizontal',
+    collapsed: source.collapsed === true,
+  }
 }

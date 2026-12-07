@@ -717,10 +717,12 @@ const mouseGestures: { keys: string[], label: string }[] = [
 }
 
 .settings-content :deep(.reader-toolbar-editor) {
-  margin-top: 6px;
+  --reader-editor-inset: 16px;
+  --reader-editor-row-height: 38px;
 }
 
 .settings-content :deep(.reader-custom-body) {
+  padding: 2px 0;
   overflow: visible;
 }
 

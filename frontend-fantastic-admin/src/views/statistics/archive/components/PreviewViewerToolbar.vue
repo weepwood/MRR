@@ -2,7 +2,7 @@
 import type { ToolbarDirection } from '../utils/floating-toolbar'
 import type { ToolbarItemId } from '../utils/toolbar-registry'
 import type { ToolCommand } from './ReaderToolbarTool.vue'
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, GripVertical } from 'lucide-vue-next'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, GripVertical, ListFilter, Minus, PanelLeft, PanelTop, RotateCcw, ScanLine, Settings2 } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
 import { normalizeToolbarItems, reorderToolbarItems, splitToolbarItems, TOOLBAR_ITEMS, TOOLBAR_PRESETS } from '../utils/toolbar-registry'
@@ -13,6 +13,7 @@ const props = defineProps<{
   total: number
   direction: ToolbarDirection
   collapsed?: boolean
+  autoLong: boolean
   isLong: boolean
   longMode: boolean
   original: boolean
@@ -20,16 +21,17 @@ const props = defineProps<{
   enhanced: boolean
   adjustmentsOpen: boolean
 }>()
-const emit = defineEmits<{ seek: [index: number], command: [command: ToolCommand], resetPosition: [] }>()
+const emit = defineEmits<{ seek: [index: number], command: [command: ToolCommand], resetPosition: [], toggleDirection: [], toggleCollapsed: [], toggleAutoLong: [], openMore: [] }>()
 const ITEMS_KEY = 'MRR-ADMIN:archive-viewer-toolbar-items'
 const configured = ref<ToolbarItemId[]>(normalizeToolbarItems(null))
 try { configured.value = normalizeToolbarItems(JSON.parse(localStorage.getItem(ITEMS_KEY) || 'null')) }
 catch { /* invalid preferences fall back to default */ }
 const windowSize = ref({ width: window.innerWidth, height: window.innerHeight })
 const vertical = computed(() => props.direction === 'vertical')
+const pageWidth = computed(() => Math.max(44, 16 + String(Math.max(1, props.total)).length * 16))
 const available = computed(() => vertical.value
-  ? windowSize.value.height - (windowSize.value.width <= 720 ? 16 : 32) - 268
-  : windowSize.value.width - (windowSize.value.width <= 720 ? 16 : 32) - 296)
+  ? windowSize.value.height - (windowSize.value.width <= 720 ? 16 : 32) - 196
+  : windowSize.value.width - (windowSize.value.width <= 720 ? 16 : 32) - (pageWidth.value + 136))
 const items = computed(() => splitToolbarItems(configured.value, props.direction, available.value))
 const toolState = computed(() => ({
   longMode: props.longMode,
@@ -167,7 +169,10 @@ function closeWithFocus() {
   closeMore()
   void nextTick(() => moreButton.value?.focus())
 }
-watch(moreOpen, (open) => { if (!open) { customizing.value = false; dragged.value = null } })
+watch(moreOpen, (open) => {
+  if (open) { emit('openMore') }
+  else { customizing.value = false; dragged.value = null }
+})
 watch(() => props.activeIndex, closeMore)
 watch(() => props.direction, closeMore)
 watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
@@ -175,7 +180,7 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
 
 <template>
   <div ref="toolbarRoot" class="preview-toolbar preview-toolbar--inline reader-unified-tools" :class="{ 'reader-unified-tools--vertical': vertical }" @wheel.stop>
-    <div class="reader-page-navigation" aria-label="影像翻页">
+    <div class="reader-page-navigation" :style="{ '--reader-page-width': `${pageWidth}px` }" aria-label="影像翻页">
       <button type="button" class="viewer-action" :disabled="props.activeIndex === 0" title="上一张影像 (←)" aria-label="上一张影像" @keydown.space.stop @keydown.enter.stop @click="turn(-1, $event)">
         <component :is="vertical ? ChevronUp : ChevronLeft" :size="20" />
       </button>
@@ -209,10 +214,26 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
         </ReaderToolbarTool>
         <div class="reader-menu-divider" />
         <button type="button" class="reader-menu-button" @click="openCustomize">
-          自定义工具栏
+          <Settings2 :size="16" />自定义工具栏
+        </button>
+        <button type="button" class="reader-menu-button" @click="closeMore(); emit('toggleDirection')">
+          <component :is="vertical ? PanelTop : PanelLeft" :size="16" />{{ vertical ? '切换横向工具栏' : '切换纵向工具栏' }}
+        </button>
+        <button type="button" class="reader-menu-button" @click="closeMore(); emit('toggleCollapsed')">
+          <Minus :size="16" />收起工具栏
         </button>
         <button type="button" class="reader-menu-button" @click="closeMore(); emit('resetPosition')">
-          恢复工具栏默认位置
+          <RotateCcw :size="16" />恢复工具栏默认位置
+        </button>
+        <div class="reader-menu-divider" />
+        <div class="reader-menu-heading">
+          全屏默认阅读方式
+        </div>
+        <button type="button" class="reader-menu-button" :aria-pressed="!props.autoLong" @click="props.autoLong && emit('toggleAutoLong'); closeWithFocus()">
+          <ScanLine :size="16" /><span>整图预览</span><Check v-if="!props.autoLong" class="reader-menu-check" :size="15" />
+        </button>
+        <button type="button" class="reader-menu-button" :aria-pressed="props.autoLong" @click="!props.autoLong && emit('toggleAutoLong'); closeWithFocus()">
+          <ListFilter :size="16" /><span>自动长图阅读</span><Check v-if="props.autoLong" class="reader-menu-check" :size="15" />
         </button>
       </template>
       <template v-else>
@@ -263,6 +284,10 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
   align-items: center;
 }
 
+.reader-page-navigation {
+  gap: 2px;
+}
+
 .reader-unified-tools--vertical,
 .reader-unified-tools--vertical .reader-page-navigation,
 .reader-unified-tools--vertical .reader-pinned-tools {
@@ -275,7 +300,7 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 88px;
+  width: var(--reader-page-width, 44px);
   height: 32px;
   font-size: var(--mrr-font-size-sm);
   font-variant-numeric: tabular-nums;
@@ -347,11 +372,14 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
   z-index: 4;
   box-sizing: border-box;
   display: grid;
-  gap: 4px;
-  width: 208px;
+  gap: 2px;
+  width: 224px;
   max-height: min(560px, calc(100vh - 24px));
   overflow-y: auto;
   overscroll-behavior: contain;
+  font-size: var(--mrr-font-size-sm);
+  font-weight: 400;
+  line-height: 1.45;
 }
 
 .reader-more-panel--customizing {
@@ -365,13 +393,31 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
 }
 
 .reader-menu-button {
-  padding: 8px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 32px;
+  padding: 4px 8px;
+  font: inherit;
   color: var(--text-primary);
   text-align: left;
+  white-space: nowrap;
   cursor: pointer;
   background: transparent;
   border: 0;
   border-radius: var(--mrr-control-radius);
+}
+
+.reader-menu-heading {
+  padding: 3px 8px;
+  font-size: var(--mrr-font-size-xs);
+  color: var(--text-secondary);
+}
+
+.reader-menu-check {
+  flex: none;
+  margin-left: auto;
+  color: var(--mrr-primary);
 }
 
 .reader-menu-button:hover,

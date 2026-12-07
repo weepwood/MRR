@@ -2,6 +2,15 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 
+test.beforeEach(async ({ page }, info) => {
+  if (info.title.startsWith('默认全屏整图预览')) { return }
+  await page.addInitScript(() => {
+    if (localStorage.getItem('MRR-ADMIN:archive-fullscreen-auto-long') === null) {
+      localStorage.setItem('MRR-ADMIN:archive-fullscreen-auto-long', 'true')
+    }
+  })
+})
+
 async function clickTool(page: Page, label: string) {
   const bar = page.locator('.mrr-floating-viewer-toolbar')
   const pinned = bar.locator('.reader-pinned-tools').getByRole('button', { name: label, exact: true })
@@ -10,7 +19,7 @@ async function clickTool(page: Page, label: string) {
   if (await more.getAttribute('aria-expanded') !== 'true') { await more.click() }
   await expect(more).toHaveAttribute('aria-expanded', 'true')
   await bar.locator('.reader-more-panel').getByRole('button', { name: label, exact: true }).click()
-  await expect(more).toHaveAttribute('aria-expanded', 'false')
+  if (label !== '收起工具栏') { await expect(more).toHaveAttribute('aria-expanded', 'false') }
   await expect(bar.locator('.reader-more-panel')).toBeHidden()
 }
 
@@ -502,7 +511,7 @@ test('全屏工具栏拖至真正底边，统一分类栏，收起展开保持�
       return animate(frames, options)
     }
   })
-  await page.getByRole('button', { name: '收起工具栏' }).click()
+  await clickTool(page, '收起工具栏')
   await expect(bar).toHaveAttribute('data-test-morph-frames', /"width":/)
   const expand = page.getByRole('button', { name: '展开工具栏' })
   await expect(expand).toHaveAttribute('aria-expanded', 'false')
@@ -516,7 +525,7 @@ test('全屏工具栏拖至真正底边，统一分类栏，收起展开保持�
   await expect.poll(async () => (await box()).width).toBeCloseTo(full.width, 0)
   await expect.poll(async () => { const b = await box(); return b.y + b.height }).toBeCloseTo(884, 0)
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.getByRole('button', { name: '收起工具栏' }).click()
+  await clickTool(page, '收起工具栏')
   await expect(expand).toBeVisible()
   await expect.poll(() => bar.evaluate(el => el.getAnimations().filter(a => a.playState === 'running').length)).toBe(0)
   await page.setViewportSize({ width: 390, height: 844 })
@@ -540,7 +549,7 @@ test('纵向全屏工具栏统一翻页分类与选中，收起和方向刷新�
   await expect(bar).toBeVisible()
   await expect(page.locator('.el-image-viewer__prev, .el-image-viewer__next').first()).toBeHidden()
   await expect(page.locator('.preview-toolbar:not(.preview-toolbar--inline)')).toHaveCount(0)
-  await bar.getByRole('button', { name: '切换纵向工具栏' }).click()
+  await clickTool(page, '切换纵向工具栏')
   await expect(bar).toHaveClass(/is-toolbar-vertical/)
   await expect.poll(async () => { const b = (await bar.boundingBox())!; return b.height > b.width * 2 }).toBe(true)
   await clickTool(page, '图像增强')
@@ -564,7 +573,7 @@ test('纵向全屏工具栏统一翻页分类与选中，收起和方向刷新�
   await bar.getByRole('button', { name: '移动全屏工具栏' }).focus()
   await page.keyboard.press('ArrowLeft')
   await page.keyboard.press('ArrowDown')
-  await bar.getByRole('button', { name: '收起工具栏' }).click()
+  await clickTool(page, '收起工具栏')
   const expand = bar.getByRole('button', { name: '展开工具栏' })
   await expect(expand).toBeVisible()
   await expect(bar.locator('.viewer-toolbar-content')).toBeHidden()
@@ -584,7 +593,7 @@ test('纵向全屏工具栏统一翻页分类与选中，收起和方向刷新�
     const b = (await bar.boundingBox())!
     return b.x >= 7 && b.y >= 7 && b.x + b.width <= 383 && b.y + b.height <= 533
   }).toBe(true)
-  await bar.getByRole('button', { name: '切换横向工具栏' }).click()
+  await clickTool(page, '切换横向工具栏')
   await expect(bar).not.toHaveClass(/is-toolbar-vertical/)
 })
 
@@ -604,6 +613,7 @@ test('工具栏快速反转动画不重排目标内部布局，结束后解除�
       return animate(frames, { ...(options as KeyframeAnimationOptions), duration: 500 })
     }
   })
+  await bar.getByRole('button', { name: '更多工具' }).click()
   await bar.getByRole('button', { name: '收起工具栏' }).dispatchEvent('click')
   await expect(bar).toHaveClass(/is-toolbar-morphing/)
   await bar.getByRole('button', { name: '展开工具栏' }).dispatchEvent('click')
@@ -613,7 +623,7 @@ test('工具栏快速反转动画不重排目标内部布局，结束后解除�
   expect(lockedWidth).not.toBe('')
   await expect.poll(() => inner.evaluate(el => el.style.width)).toBe('')
   await expect(bar).not.toHaveClass(/is-toolbar-morphing/)
-  await expect(bar.getByRole('button', { name: '收起工具栏' })).toBeVisible()
+  await expect(bar.getByRole('button', { name: '更多工具' })).toBeVisible()
   await expect(bar.getByRole('button', { name: '下一张影像' })).toBeVisible()
   await expect.poll(() => bar.evaluate(el => el.getAnimations().filter(a => a.playState === 'running').length)).toBe(0)
 })
@@ -716,7 +726,7 @@ test('工具栏自定义预设、排序、应用与恢复，窄幅纵向分类�
   await page.reload()
   await page.locator('.single-stage .fit-image').click()
   await expect.poll(ids).toEqual(['selection', 'rotate', 'category'])
-  await bar.getByRole('button', { name: '切换纵向工具栏' }).click()
+  await clickTool(page, '切换纵向工具栏')
   await expect.poll(async () => (await bar.boundingBox())!.width).toBeLessThanOrEqual(52)
   await expect.poll(ids).toEqual(['selection', 'rotate', 'category'])
   await bar.locator('.preview-type-select').click()
@@ -765,4 +775,67 @@ test('600页病案页码位数变化不移动固定翻页按钮', async ({ page 
     expect(Math.abs(current.x - initial.x)).toBeLessThanOrEqual(1)
     expect(Math.abs(current.y - initial.y)).toBeLessThanOrEqual(1)
   }
+})
+
+test('默认全屏整图预览、手动长图仅当前页，切换自动偏好后刷新保留', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => {
+    localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({ archiveLayoutMode: 'standard' }))
+  })
+  await page.goto('/archive?bah=00800003')
+  await page.locator('.single-stage .fit-image').click()
+  const bar = page.locator('.mrr-floating-viewer-toolbar')
+  const next = bar.getByRole('button', { name: '下一张影像' })
+  const native = page.locator('.el-image-viewer__img')
+  const long = page.locator('.fullscreen-long-reader')
+  await expect(native).toBeVisible()
+  await next.click()
+  await expect(bar.locator('.viewer-progress')).toHaveText('2 / 8')
+  await expect(native).toBeVisible()
+  await expect(long).toHaveCount(0)
+  await expect.poll(() => native.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBe(3200)
+  await clickTool(page, '长图阅读')
+  await expect(long).toBeVisible()
+  await next.click()
+  await expect(native).toBeVisible()
+  await bar.getByRole('button', { name: '上一张影像' }).click()
+  await expect(native).toBeVisible()
+  await expect(long).toHaveCount(0)
+  await clickTool(page, '自动长图阅读')
+  await expect(long).toBeVisible()
+  await page.reload()
+  await page.locator('.thumb-item').nth(1).click()
+  await page.locator('.preview-panel .long-image-reader').getByRole('button', { name: '全屏', exact: true }).click()
+  await expect(long).toBeVisible()
+  await clickTool(page, '整图预览')
+  await expect(native).toBeVisible()
+  await expect(long).toHaveCount(0)
+})
+
+test('更多菜单字体统一，导航紧凑，方向与收起仅在菜单中', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => {
+    localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({ archiveLayoutMode: 'standard' }))
+    localStorage.setItem('MRR-ADMIN:archive-viewer-toolbar-items', JSON.stringify(['zoom', 'fit', 'rotate', 'magnifier', 'enhance', 'mode']))
+  })
+  await page.goto('/archive?bah=00800003')
+  await page.locator('.single-stage .fit-image').click()
+  const bar = page.locator('.mrr-floating-viewer-toolbar')
+  await expect(bar.locator('.viewer-progress')).toHaveCSS('width', '44px')
+  await expect(bar.locator('.reader-page-navigation')).toHaveCSS('gap', '2px')
+  await expect(bar.getByRole('button', { name: '切换纵向工具栏' })).toHaveCount(0)
+  await expect(bar.getByRole('button', { name: '收起工具栏' })).toHaveCount(0)
+  await bar.getByRole('button', { name: '更多工具' }).click()
+  const menu = bar.locator('.reader-more-panel')
+  await expect(menu).toHaveCSS('font-size', '13px')
+  for (const label of ['自定义工具栏', '恢复工具栏默认位置', 'P1 选中', '收起工具栏', '切换纵向工具栏']) {
+    await expect(menu.getByRole('button', { name: label, exact: true })).toHaveCSS('font-size', '13px')
+  }
+  await page.screenshot({ path: 'test-results/reader-toolbar-polish-menu.png' })
+  await clickTool(page, '切换纵向工具栏')
+  await expect(bar).toHaveClass(/is-toolbar-vertical/)
+  await clickTool(page, '收起工具栏')
+  await expect(bar.getByRole('button', { name: '展开工具栏' })).toBeVisible()
 })

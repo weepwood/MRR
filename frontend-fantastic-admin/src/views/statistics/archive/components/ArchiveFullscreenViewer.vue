@@ -19,14 +19,26 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ close: [], switch: [index: number], navigate: [delta: number] }>()
 const nativeViewer = ref<{ setActiveItem: (index: number) => void } | null>(null)
-const useLongViewer = ref(true)
+// Whole-image preview is the safe default: geometry alone cannot determine
+// whether a scanned report should be read as a scrollable strip.
+const MODE_KEY = 'MRR-ADMIN:archive-fullscreen-auto-long'
+const autoLong = ref(false)
+try { autoLong.value = localStorage.getItem(MODE_KEY) === 'true' }
+catch { /* storage unavailable */ }
+const pageMode = ref<boolean | null>(null)
+function toggleAutoLong() {
+  autoLong.value = !autoLong.value
+  pageMode.value = null
+  try { localStorage.setItem(MODE_KEY, String(autoLong.value)) }
+  catch { /* storage unavailable */ }
+}
 const retryVersion = ref(0)
 const adjustmentsOpen = ref(false)
 const magnifier = ref(false)
 const enhanced = ref(false)
 const nativeOriginal = ref(false)
 const longReader = ref<InstanceType<typeof LongImageReader> | null>(null)
-const longMode = computed(() => props.isLong && useLongViewer.value)
+const longMode = computed(() => props.isLong && (pageMode.value ?? autoLong.value))
 const original = computed(() => longMode.value ? !!longReader.value?.original : nativeOriginal.value)
 function command(id: ToolCommand, actions: (action: 'zoomIn' | 'zoomOut' | 'anticlockwise' | 'clockwise') => void, reset: () => void) {
   switch (id) {
@@ -44,13 +56,14 @@ function command(id: ToolCommand, actions: (action: 'zoomIn' | 'zoomOut' | 'anti
       if (!longMode.value) { actions(id) }
       break
     case 'mode':
-      if (props.isLong) { useLongViewer.value = !useLongViewer.value }
+      if (props.isLong) { pageMode.value = !longMode.value }
       break
     case 'magnifier': magnifier.value = !magnifier.value; break
     case 'enhance': adjustmentsOpen.value = !adjustmentsOpen.value; break
   }
 }
 watch(() => props.urls[props.index], () => {
+  pageMode.value = null
   adjustmentsOpen.value = false
   magnifier.value = false
   enhanced.value = false
@@ -75,10 +88,11 @@ defineExpose({ setActiveItem })
     @switch="emit('switch', $event)"
   >
     <template #toolbar="{ actions, reset, activeIndex, setActiveItem: seek }">
-      <FloatingViewerToolbar v-slot="{ direction, collapsed, resetPosition }" @collapse="$event && (adjustmentsOpen = false)">
+      <FloatingViewerToolbar v-slot="{ direction, collapsed, resetPosition, toggleDirection, toggleCollapsed }" @collapse="$event && (adjustmentsOpen = false)">
         <PreviewViewerToolbar
           :direction="direction"
           :collapsed="collapsed"
+          :auto-long="autoLong"
           :active-index="activeIndex"
           :total="props.urls.length"
           :is-long="props.isLong"
@@ -90,6 +104,10 @@ defineExpose({ setActiveItem })
           @seek="seek"
           @command="id => command(id, actions, reset)"
           @reset-position="resetPosition"
+          @toggle-direction="toggleDirection"
+          @toggle-collapsed="toggleCollapsed"
+          @toggle-auto-long="toggleAutoLong"
+          @open-more="adjustmentsOpen = false"
         >
           <template #business="slotProps">
             <slot name="business" v-bind="slotProps" />

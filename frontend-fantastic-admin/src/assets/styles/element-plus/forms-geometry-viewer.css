@@ -773,3 +773,30 @@ body .mrr-floating-viewer-toolbar .reader-more-popper .viewer-action {
 body .preview-type-popper.el-select__popper {
   min-width: 152px !important;
 }
+
+/* Native viewer actions inherit Element's large icon font. Menus are text
+ * surfaces, so explicitly reset typography for the entire subtree. */
+body .mrr-floating-viewer-toolbar .reader-more-popper {
+  font-size: var(--mrr-font-size-sm);
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+body .mrr-floating-viewer-toolbar .reader-more-popper button {
+  font-family: inherit;
+  font-size: var(--mrr-font-size-sm);
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+body .mrr-floating-viewer-toolbar .reader-more-popper .viewer-action {
+  gap: 8px;
+  justify-content: flex-start;
+  height: 32px;
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+
+body .mrr-floating-viewer-toolbar .reader-more-popper svg {
+  flex: none;
+}

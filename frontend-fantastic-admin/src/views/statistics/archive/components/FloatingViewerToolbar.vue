@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import type { ToolbarDirection, ToolbarPosition } from '../utils/floating-toolbar'
-import { Minus, Plus } from '@element-plus/icons-vue'
-import { PanelLeft, PanelTop } from 'lucide-vue-next'
+import { Plus } from '@element-plus/icons-vue'
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { isMotionEnabled } from '@/utils/motion-preference'
 import { normalizeToolbarPreferences, TOOLBAR_POSITION_KEY, toolbarBounds, toolbarPoint, toolbarPosition } from '../utils/floating-toolbar'
 
 const emit = defineEmits<{ collapse: [collapsed: boolean] }>()
 const grip = ref<HTMLButtonElement | null>(null)
+const expandButton = ref<HTMLButtonElement | null>(null)
 const dragging = ref(false)
 const collapsed = ref(false)
 const direction = ref<ToolbarDirection>('horizontal')
@@ -108,6 +108,10 @@ function toggleCollapsed() {
   void changePresentation(() => {
     collapsed.value = !collapsed.value
     emit('collapse', collapsed.value)
+    void nextTick(() => {
+      if (collapsed.value) { expandButton.value?.focus({ preventScroll: true }) }
+      else { grip.value?.focus({ preventScroll: true }) }
+    })
   })
 }
 function toggleDirection() {
@@ -199,13 +203,10 @@ onBeforeUnmount(() => {
     </svg>
   </button>
   <div v-show="!collapsed" class="viewer-toolbar-content">
-    <slot :direction="direction" :collapsed="collapsed" :reset-position="reset" />
+    <slot :direction="direction" :collapsed="collapsed" :reset-position="reset" :toggle-direction="toggleDirection" :toggle-collapsed="toggleCollapsed" />
   </div>
-  <button v-show="!collapsed" type="button" class="viewer-toolbar-direction" :title="direction === 'horizontal' ? '切换纵向工具栏' : '切换横向工具栏'" :aria-label="direction === 'horizontal' ? '切换纵向工具栏' : '切换横向工具栏'" @click.stop="toggleDirection" @keydown.space.stop @keydown.enter.stop>
-    <component :is="direction === 'horizontal' ? PanelLeft : PanelTop" :size="16" />
-  </button>
-  <button type="button" class="viewer-toolbar-collapse" :title="collapsed ? '展开工具栏' : '收起工具栏'" :aria-label="collapsed ? '展开工具栏' : '收起工具栏'" :aria-expanded="!collapsed" @click.stop="toggleCollapsed" @keydown.space.stop @keydown.enter.stop>
-    <el-icon><component :is="collapsed ? Plus : Minus" /></el-icon>
+  <button v-if="collapsed" ref="expandButton" type="button" class="viewer-toolbar-collapse" title="展开工具栏" aria-label="展开工具栏" :aria-expanded="false" @click.stop="toggleCollapsed" @keydown.space.stop @keydown.enter.stop>
+    <el-icon><Plus /></el-icon>
   </button>
 </template>
 
@@ -221,7 +222,6 @@ onBeforeUnmount(() => {
 }
 
 .viewer-toolbar-grip,
-.viewer-toolbar-direction,
 .viewer-toolbar-collapse {
   display: inline-flex;
   flex: none;
@@ -246,20 +246,17 @@ onBeforeUnmount(() => {
   cursor: grabbing;
 }
 
-.viewer-toolbar-direction,
 .viewer-toolbar-collapse {
   cursor: pointer;
 }
 
 .viewer-toolbar-grip:hover,
-.viewer-toolbar-direction:hover,
 .viewer-toolbar-collapse:hover {
   color: var(--text-primary);
   background: var(--mrr-control-bg-hover);
 }
 
 .viewer-toolbar-grip:focus-visible,
-.viewer-toolbar-direction:focus-visible,
 .viewer-toolbar-collapse:focus-visible {
   outline: 2px solid var(--mrr-ring);
   outline-offset: 1px;

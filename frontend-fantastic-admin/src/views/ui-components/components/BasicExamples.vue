@@ -18,6 +18,8 @@ const note = ref('这里是可编辑的示例说明。')
 const nativeNote = ref('这里是可编辑的示例说明。')
 const source = ref('local')
 const segmentChoice = ref('hidden')
+const compactSegmentChoice = ref('compact')
+const largeSegmentChoice = ref('list')
 const nativeSource = ref('local')
 const version = ref<number>()
 const date = ref('2026-11-12')
@@ -139,6 +141,19 @@ const options = [{ label: '本地示例', value: 'local' }, { label: '归档示�
         </p>
       </el-tab-pane>
     </MrrSegmentedTabs>
+    <p class="example-note">
+      紧凑 32px
+    </p>
+    <el-segmented
+      v-model="compactSegmentChoice"
+      size="small"
+      block
+      aria-label="紧凑分段选择示例"
+      :options="[{ label: '紧凑', value: 'compact' }, { label: '舒适', value: 'comfortable' }]"
+    />
+    <p class="example-note">
+      标准 40px
+    </p>
     <el-segmented
       v-model="segmentChoice"
       block
@@ -148,6 +163,16 @@ const options = [{ label: '本地示例', value: 'local' }, { label: '归档示�
         { label: '半隐藏', value: 'semi-hidden' },
         { label: '不隐藏', value: 'visible' },
       ]"
+    />
+    <p class="example-note">
+      大号 44px
+    </p>
+    <el-segmented
+      v-model="largeSegmentChoice"
+      size="large"
+      block
+      aria-label="大号分段选择示例"
+      :options="[{ label: '列表', value: 'list' }, { label: '卡片', value: 'card' }]"
     />
     <div class="example-row">
       <MrrTooltip content="这是组件说明提示，支持键盘聚焦。">

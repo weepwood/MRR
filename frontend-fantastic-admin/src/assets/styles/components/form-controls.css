@@ -288,8 +288,21 @@ body .el-segmented {
   --el-segmented-item-hover-bg-color: var(--mrr-secondary);
   --el-segmented-item-active-bg-color: var(--mrr-border);
 
+  min-height: 40px;
   font-size: var(--mrr-font-size-sm);
   border-radius: var(--mrr-control-radius);
+}
+
+/* Size is the full track height, including symmetric inset. Content-rich
+ * options may grow naturally; ordinary labels never collapse the indicator. */
+body .el-segmented.el-segmented--small {
+  --el-segmented-padding: 3px;
+
+  min-height: 32px;
+}
+
+body .el-segmented.el-segmented--large {
+  min-height: 44px;
 }
 
 body .el-segmented .el-segmented__item,

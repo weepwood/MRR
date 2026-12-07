@@ -95,7 +95,6 @@ const mouseGestures: { keys: string[], label: string }[] = [
         <el-segmented
           class="settings-view-switch"
           block
-          size="small"
           :model-value="activeView" aria-label="设置分类"
           :options="[
             { label: '显示设置', value: 'display' },
@@ -210,7 +209,6 @@ const mouseGestures: { keys: string[], label: string }[] = [
               <span>平铺密度</span>
               <el-segmented
                 :model-value="props.wallDensity" aria-label="平铺密度"
-                size="small"
                 :options="[
                   { label: '紧凑', value: 'compact' },
                   { label: '舒适', value: 'comfortable' },
@@ -281,7 +279,6 @@ const mouseGestures: { keys: string[], label: string }[] = [
             <span>滚动条</span>
             <el-segmented
               :model-value="props.scrollbarMode" aria-label="滚动条"
-              size="small"
               :options="[
                 { label: '隐藏', value: 'hidden' },
                 { label: '半隐藏', value: 'semi-hidden' },
@@ -338,6 +335,8 @@ const mouseGestures: { keys: string[], label: string }[] = [
 .archive-more-settings {
   display: grid;
   gap: var(--mrr-space-3);
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
 }
 
 .settings-heading,

@@ -44,7 +44,12 @@ for (const [palette, theme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'lig
     }
     expect(requested.some(p => /\/api\/v1\/(?:statistics\/summary|system\/health)$/.test(p))).toBe(false)
     await page.setViewportSize({ width: 1440, height: 900 })
+    // Resize is committed in requestAnimationFrame. A hidden mobile drawer cannot receive focus.
+    await expect(page.locator('body')).toHaveAttribute('data-mode', 'pc')
+    await expect(account).toHaveAttribute('data-variant', 'sidebar')
+    await expect(account).toBeVisible()
     await account.focus()
+    await expect(account).toBeFocused()
     await account.press('Enter')
     const menu = page.locator('.mrr-account-menu:visible')
     await expect(menu.getByRole('menuitem', { name: '个人设置' })).toBeVisible()

@@ -6,6 +6,8 @@ import type { ReaderViewportSession } from '../utils/reader-viewport'
 import type { ArchivePreviewMode } from '@/utils/system-settings'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppEmpty from '@/components/AppEmpty/index.vue'
+import { useAdjacentImagePreload } from '../composables/useAdjacentImagePreload'
+import { useImageResourceWindow } from '../composables/useImageResourceWindow'
 import { useViewerImageShape } from '../composables/useViewerImageShape'
 import { classifyImage, isLongImage } from '../utils/image-geometry'
 import { createWheelTurnGate } from '../utils/reader-viewport'
@@ -51,6 +53,13 @@ const emit = defineEmits<{
 const displayMode = defineModel<ArchivePreviewMode>('displayMode', { default: 'single' })
 const previewScroller = ref<HTMLElement | null>(null)
 const pageRefs = ref<(HTMLElement | null)[]>([])
+const pageRatios = ref<Record<string, number>>({})
+const readyUrl = ref('')
+const shouldMountPage = useImageResourceWindow(previewScroller, () => props.previewList.length >= 100, '.continuous-page', '600px 0px')
+function pageSizeStyle(url: string) {
+  if (props.previewList.length < 100) { return undefined }
+  return { '--reader-page-ratio': String(pageRatios.value[url] || 0.75), '--reader-page-padding': `${100 / (pageRatios.value[url] || 0.75)}%` }
+}
 const failedImageUrls = ref<Set<string>>(new Set())
 const isImageViewerOpen = ref(false)
 const imageViewerIndex = ref(0)
@@ -61,6 +70,12 @@ const viewerLongReader = computed(() => isLongImage(shapes.value[props.previewLi
 const viewportSession: ReaderViewportSession = new Map()
 const wheelGate = createWheelTurnGate()
 const imageViewerRef = ref<{ setActiveItem: (index: number) => void } | null>(null)
+const schedulePreload = useAdjacentImagePreload(
+  () => props.previewList,
+  () => props.index,
+  () => displayMode.value === 'single' && !isImageViewerOpen.value && !!readyUrl.value && readyUrl.value === props.image?.imageUrl,
+)
+
 let touchStartX = 0
 let scrollFrame: number | null = null
 let scrollGeneration = 0
@@ -239,7 +254,16 @@ function onImgLoad(event: Event) {
     target.classList.add('is-loaded')
     const shape = classifyImage(target.naturalWidth, target.naturalHeight)
     const url = target.getAttribute('src')
-    if (url) { recordShape(url, shape) }
+    if (url) {
+      recordShape(url, shape)
+      if (props.previewList.length >= 100 && pageRatios.value[url] !== target.naturalWidth / target.naturalHeight) {
+        pageRatios.value[url] = target.naturalWidth / target.naturalHeight
+      }
+      if (url === props.image?.imageUrl && displayMode.value === 'single') {
+        readyUrl.value = url
+        schedulePreload()
+      }
+    }
   }
 }
 
@@ -273,6 +297,7 @@ watch(() => props.previewList, (urls) => {
   const current = new Set(urls)
   failedImageUrls.value = new Set([...failedImageUrls.value].filter(url => current.has(url)))
   pageRefs.value.length = urls.length
+  pageRatios.value = Object.fromEntries(Object.entries(pageRatios.value).filter(([url]) => current.has(url)))
   shapes.value = Object.fromEntries(Object.entries(shapes.value).filter(([url]) => current.has(url)))
   for (const url of viewportSession.keys()) { if (!current.has(url)) { viewportSession.delete(url) } }
   for (const url of knownShapes) { if (!current.has(url)) { knownShapes.delete(url) } }
@@ -360,7 +385,8 @@ onUnmounted(() => {
           :key="imageUrl || pageIndex"
           :ref="(element: any) => { pageRefs[pageIndex] = element }"
           class="continuous-page"
-          :class="`is-fit-${props.fitMode}`"
+          :class="[`is-fit-${props.fitMode}`, { 'is-resource-windowed': props.previewList.length >= 100 }]"
+          :style="pageSizeStyle(imageUrl)"
           :data-index="pageIndex"
         >
           <div v-if="imageUnavailable(imageUrl)" class="preview-image-placeholder continuous-placeholder" role="group" :aria-label="`第 ${pageIndex + 1} 张影像加载失败`">
@@ -374,7 +400,7 @@ onUnmounted(() => {
             </el-button>
           </div>
           <img
-            v-else
+            v-else-if="shouldMountPage(pageRefs[pageIndex])"
             class="preview-image fit-scroll-image"
             :class="`fit-${props.fitMode}`"
             :src="imageUrl"
@@ -383,6 +409,7 @@ onUnmounted(() => {
             @load="onImgLoad"
             @error="markImageFailed(imageUrl)"
           >
+          <div v-else class="continuous-resource-slot" aria-hidden="true" />
           <span class="img-loading-tip" aria-hidden="true">P{{ pageIndex + 1 }} 加载中…</span>
         </article>
       </div>
@@ -591,6 +618,29 @@ onUnmounted(() => {
   min-height: 200px;
   padding: 8px;
   margin-bottom: 16px;
+}
+
+/* Keep unloaded and loaded pages the same width and intrinsic ratio. */
+.continuous-resource-slot,
+.is-resource-windowed .fit-scroll-image {
+  width: calc(100% * var(--scroll-preview-scale));
+  aspect-ratio: var(--reader-page-ratio, 3 / 4);
+  margin-inline: auto;
+}
+
+.continuous-resource-slot {
+  background: var(--surface);
+}
+
+.is-resource-windowed .fit-scroll-image {
+  object-fit: contain;
+}
+
+@supports not (aspect-ratio: 1 / 1) {
+  .continuous-resource-slot {
+    height: 0;
+    padding-top: calc(var(--reader-page-padding, 133.3333%) * var(--scroll-preview-scale));
+  }
 }
 
 /* 全屏影像之上留一层悬浮工具条，样式与层级由 PreviewActionBar 自身维护。 */

@@ -6,6 +6,7 @@ import type { ReaderViewportSession } from '../utils/reader-viewport'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import { isMotionEnabled } from '@/utils/motion-preference'
+import { useImageResourceWindow } from '../composables/useImageResourceWindow'
 import { useViewerImageShape } from '../composables/useViewerImageShape'
 import { getTypeLabel } from '../constants'
 import { classifyImage, isLongImage } from '../utils/image-geometry'
@@ -49,6 +50,7 @@ const LOAD_MORE_COUNT = 40
 const wallScroller = ref<HTMLElement | null>(null)
 const loadSentinel = ref<HTMLElement | null>(null)
 const cardRefs = ref<(HTMLElement | null)[]>([])
+const shouldMountImage = useImageResourceWindow(wallScroller, () => props.images.length >= 100, '.archive-wall-card')
 const failedImageKeys = ref<Set<string>>(new Set())
 const visibleCount = ref(Math.max(INITIAL_VISIBLE_COUNT, props.selectedIndex + 1))
 const columnCount = ref(1)
@@ -413,7 +415,7 @@ onUnmounted(() => {
             </el-button>
           </div>
           <img
-            v-else
+            v-else-if="shouldMountImage(cardRefs[index])"
             :key="image.imageUrl"
             :src="image.imageUrl"
             :alt="`第 ${index + 1} 张影像`"

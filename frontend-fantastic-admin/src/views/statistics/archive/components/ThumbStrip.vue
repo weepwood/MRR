@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { GalleryImage, ViewMode } from '../types'
 import { useVirtualList } from '@vueuse/core'
+import { useImageResourceWindow } from '../composables/useImageResourceWindow'
 import { useThumbLayout } from '../composables/useThumbLayout'
 import { getTypeLabel } from '../constants'
 import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
@@ -33,6 +34,7 @@ const thumbsContainer = ref<HTMLElement | null>(null)
 const thumbRefs = ref<(HTMLElement | null)[]>([])
 const failedImageKeys = ref<Set<string>>(new Set())
 const viewMode = defineModel<ViewMode>('viewMode', { default: 'thumb' })
+const shouldMountImage = useImageResourceWindow(thumbsContainer, () => viewMode.value === 'thumb' && props.images.length >= 100, '.thumb-item', '400px')
 const thumbnailSize = toRef(props, 'thumbnailSize')
 const preloadCount = toRef(props, 'preloadCount')
 
@@ -247,7 +249,7 @@ defineExpose({ resetVisible, scrollToIndex })
               <span>加载失败</span>
             </div>
             <img
-              v-else
+              v-else-if="shouldMountImage(thumbRefs[index])"
               :key="img.imageUrl"
               :src="img.imageUrl"
               :alt="`第 ${index + 1} 张影像缩略图`"

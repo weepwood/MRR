@@ -9,16 +9,14 @@
   :root {
     --mrr-ring: var(--color-primary);
     --mrr-destructive-muted: var(--mrr-muted);
-    --mrr-navigation-active: #eaf0fe;
-    --mrr-navigation-active-border: rgb(37 99 235 / 22%);
+    --mrr-navigation-active: var(--el-color-primary-light-9, #eaf0fe);
+    --mrr-navigation-active-border: var(--el-color-primary-light-7, #bacbee);
     --mrr-navigation-active-foreground: var(--mrr-foreground);
-    --text-tertiary: var(--mrr-muted-foreground);
-    --text-hint: var(--mrr-muted-foreground);
     --mrr-control-bg-disabled: var(--mrr-muted);
     --mrr-control-bg: var(--mrr-muted);
     --mrr-control-bg-hover: var(--mrr-muted);
     --mrr-control-border-hover: var(--mrr-border);
-    --mrr-focus-ring: 0 0 0 3px rgb(37 99 235 / 30%);
+    --mrr-focus-ring: 0 0 0 3px var(--el-color-primary-light-7, #bacbee);
     --mrr-danger-focus-ring: 0 0 0 3px rgb(209 60 60 / 22%);
     --mrr-warning-focus-ring: 0 0 0 3px rgb(180 95 6 / 22%);
   }
@@ -30,8 +28,8 @@
     --mrr-control-bg-disabled: var(--mrr-muted);
     --mrr-control-border-hover: var(--mrr-border);
     --mrr-destructive-muted: var(--mrr-muted);
-    --mrr-navigation-active: #1c2d4d;
-    --mrr-navigation-active-border: rgb(96 165 250 / 36%);
+    --mrr-navigation-active: var(--el-color-primary-light-8, #1c2d4d);
+    --mrr-navigation-active-border: var(--el-color-primary-light-7, #1f3355);
     --mrr-navigation-active-foreground: var(--mrr-foreground);
   }
 

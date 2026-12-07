@@ -143,6 +143,14 @@ describe('对比度基线（颜色组合）', () => {
 })
 
 describe('占位符与提示文字（规则锁定）', () => {
+  it('三级及提示文字不在已降级的次要色上再次叠加透明度', () => {
+    const tokens = read('src/assets/styles/tokens.css')
+    for (const token of ['--text-secondary', '--text-tertiary', '--text-hint']) {
+      expect(tokens).toContain(`${token}: var(--mrr-muted-foreground);`)
+    }
+    expect(read('src/layouts/components/views/link.vue')).not.toContain('text-secondary-foreground/50')
+  })
+
   it('占位符（Element Plus 桥接）不得在 muted 之上叠加透明度', () => {
     const body = ruleBody(elementPlusOverrides, 'body .el-select__placeholder')
     expect(body, 'element-plus-overrides.css 缺少占位符规则').toBeTruthy()

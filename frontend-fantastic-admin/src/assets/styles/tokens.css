@@ -230,8 +230,11 @@
   /* 兼容既有页面的语义别名 */
   --text-primary: var(--mrr-foreground);
   --text-secondary: var(--mrr-muted-foreground);
-  --text-tertiary: color-mix(in srgb, var(--mrr-muted-foreground) 72%, transparent);
-  --text-hint: color-mix(in srgb, var(--mrr-muted-foreground) 56%, transparent);
+
+  /* Informational text must remain readable on every supported surface.
+   * Distinguish levels by size, weight and spacing, not compounded alpha. */
+  --text-tertiary: var(--mrr-muted-foreground);
+  --text-hint: var(--mrr-muted-foreground);
   --surface: var(--mrr-card);
   --surface-muted: var(--mrr-muted);
   --surface-alt: var(--mrr-secondary);

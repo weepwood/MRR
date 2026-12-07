@@ -148,10 +148,11 @@ describe('chrome 86 color-mix 回退契约', () => {
     expect(css).toMatch(/\.dashboard-widget\.is-drag-over\s*\{[^}]*border-color:\s*var\(--widget-accent\)/)
   })
 
-  it('帮助页文档卡与注册页审核条带静态回退', () => {
-    const help = notBlockAwareness('views/help/index.vue')
-    expect(help.covering.has('.documentation-card')).toBe(true)
-    expect(help.covering.has('.card-icon')).toBe(true)
+  it('帮助页文档卡复用静态语义表面，注册页审核条带静态回退', () => {
+    const help = read('views/help/index.vue')
+    expect(help).toContain('<MrrSectionCard')
+    expect(help).toContain('background: var(--card-icon-bg)')
+    expect(help).not.toContain('color-mix(')
 
     const register = notBlockAwareness('components/AccountForm/RegisterForm.vue')
     expect(register.covering.has('.review-flow')).toBe(true)

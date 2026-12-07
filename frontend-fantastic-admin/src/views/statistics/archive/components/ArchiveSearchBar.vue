@@ -12,13 +12,14 @@ import {
   archiveAccessMode,
   shouldShowArchiveSearchCard,
 } from '../access-mode'
+import { ARCHIVE_SEARCH_RULES } from './archive-search-rules'
 
 defineOptions({ name: 'ArchiveSearchBar' })
 
 const props = withDefaults(defineProps<{
   loading?: boolean
   /**
-   * 空态（尚未查询）使用：显示可见字段标签与查询规则说明。
+   * 空态（尚未查询）使用：显示可见字段标签，并保留无障碍查询规则说明。
    * 查询后的 320px 侧栏保持紧凑结构（标签容器 display: contents），号码宽度约束不变。
    */
   labelled?: boolean
@@ -157,8 +158,8 @@ function onFieldBlur() {
           </MrrFilterActionButton>
         </div>
       </div>
-      <p v-if="props.labelled" :id="hintId" class="search-hint" :class="{ 'sr-only': props.embedded }">
-        病案号或上架号填写其一即可；病案号大于等于 10000000 时须同时填写上架号。填写身份证号时优先按身份证查询，并列出该患者的全部病案。
+      <p v-if="props.labelled" :id="hintId" class="search-hint sr-only">
+        {{ ARCHIVE_SEARCH_RULES }}
       </p>
     </div>
   </section>
@@ -233,13 +234,6 @@ function onFieldBlur() {
   gap: var(--mrr-space-3);
 }
 
-.search-hint {
-  margin: 0;
-  font-size: var(--mrr-font-size-xs);
-  line-height: 1.6;
-  color: var(--mrr-muted-foreground);
-}
-
 .id-card-search-fields {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -250,6 +244,13 @@ function onFieldBlur() {
 .id-card-search-fields :deep(.el-button) {
   padding-right: 6px;
   padding-left: 6px;
+}
+
+/* 完整空态表单使用正常主操作宽度；已查询的窄侧栏和首页嵌入卡片保持原布局。 */
+.is-labelled:not(.is-embedded) .id-card-search-fields :deep(.el-button) {
+  min-width: 96px;
+  padding-right: var(--mrr-space-3);
+  padding-left: var(--mrr-space-3);
 }
 
 /* 身份证 18 位是病案号的两倍多字符，收一号字才装得下完整号码。 */

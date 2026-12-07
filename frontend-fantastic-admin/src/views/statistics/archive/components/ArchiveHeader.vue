@@ -3,6 +3,7 @@ import type { ArchiveSearchHistoryItem } from '../composables/useArchiveSearchHi
 import { CircleCheck, CircleX, Clock3 as Clock, RefreshCw as Refresh } from 'lucide-vue-next'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import AppEmpty from '@/components/AppEmpty/index.vue'
+import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
 import { useUserStore } from '@/store/modules/user'
 import { AUTH_STORAGE_KEYS } from '@/utils/auth-storage'
 import { isMotionEnabled } from '@/utils/motion-preference'
@@ -20,6 +21,7 @@ import {
   readArchiveSearchHistory,
   toggleArchiveSearchHistoryFavorite,
 } from '../composables/useArchiveSearchHistory'
+import { ARCHIVE_SEARCH_RULES } from './archive-search-rules'
 
 defineOptions({ name: 'ArchiveHeader' })
 
@@ -276,6 +278,7 @@ defineExpose({ openAllHistory })
     <div class="archive-heading">
       <div class="archive-title">
         <h2>住院病案</h2>
+        <MrrInfoTip v-if="!props.canRefresh && !externalAccess" label="查询规则" :content="ARCHIVE_SEARCH_RULES" placement="bottom" />
         <span v-if="accessModeLabel" class="access-mode-label">{{ accessModeLabel }}</span>
       </div>
       <div class="heading-actions">

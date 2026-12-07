@@ -1,6 +1,6 @@
 import type { MockScanRecord } from './records'
 import type { ArchiveSearchHistoryRecord } from '@/api/types'
-import { lookupMockArchiveImages, syntheticArchivePatients } from './archive-images'
+import { lookupMockArchiveImages, specialArchivePatient, syntheticArchivePatients } from './archive-images'
 import { demoClock } from './clock'
 
 type MockArchiveHistoryRecord = ArchiveSearchHistoryRecord & { id: number }
@@ -14,8 +14,9 @@ export function createMockArchiveHistory(scans: MockScanRecord[], clock = demoCl
     }
   }
   const candidates = [
+    { bah: specialArchivePatient.bah, sjh: '' },
     ...syntheticArchivePatients.map(patient => ({ bah: patient.bah, sjh: '' })),
-    ...[...sharedCases.values()].slice(1, 10),
+    ...[...sharedCases.values()].slice(1, 9),
   ]
   const records: MockArchiveHistoryRecord[] = []
   for (const candidate of candidates) {

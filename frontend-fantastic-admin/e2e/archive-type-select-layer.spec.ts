@@ -605,7 +605,8 @@ test('全景平铺完整容纳不同纵横比影像，工具栏控件等高且�
       expect(geometry.inside).toBe(true)
       expect(geometry.width).toBeCloseTo(geometry.stageWidth, 0)
       expect(geometry.height).toBeCloseTo(geometry.stageHeight, 0)
-      expect(geometry.stageHeight / geometry.stageWidth).toBeCloseTo(4 / 3, 2)
+      if (index === 0) { expect(geometry.stageHeight / geometry.stageWidth).toBeCloseTo(4 / 3, 2) }
+      else { expect(geometry.stageHeight).toBeLessThanOrEqual(index === 1 ? 720 : 320) }
       expect(geometry.fit).toBe('contain')
     }
     await expect.poll(() => toolbar.evaluate((el) => {
@@ -673,7 +674,8 @@ test('不支持图片比例属性时平铺卡片仍保持尺寸和操作', async
     const child = await stages.nth(index).locator(':scope > *').boundingBox()
     expect(stage).not.toBeNull()
     expect(child).not.toBeNull()
-    expect(stage!.height / stage!.width).toBeCloseTo(4 / 3, 2)
+    if (index === 2) { expect(stage!.height / stage!.width).toBeCloseTo(4 / 3, 2) }
+    else { expect(stage!.height).toBeLessThanOrEqual(index === 0 ? 720 : 320) }
     expect(child!.width).toBeCloseTo(stage!.width, 0)
     expect(child!.height).toBeCloseTo(stage!.height, 0)
   }

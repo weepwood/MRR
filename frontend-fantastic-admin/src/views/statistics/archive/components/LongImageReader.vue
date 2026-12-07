@@ -1,0 +1,275 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+
+const props = defineProps<{ src: string, alt: string, fullscreenButton?: boolean }>()
+const emit = defineEmits<{ fullscreen: [] }>()
+const viewport = ref<HTMLElement | null>(null)
+const image = ref<HTMLImageElement | null>(null)
+const dimensions = ref({ width: 0, height: 0 })
+const viewportSize = ref({ width: 0, height: 0 })
+const zoom = ref(1)
+const original = ref(false)
+const position = ref(0)
+const visibleFraction = ref(1)
+const failed = ref(false)
+let observer: ResizeObserver | undefined
+
+const horizontal = computed(() => dimensions.value.width > dimensions.value.height)
+const baseScale = computed(() => {
+  const { width, height } = dimensions.value
+  if (!width || !height) { return 1 }
+  return Math.min(1, Math.max(1, horizontal.value ? viewportSize.value.height : viewportSize.value.width) / (horizontal.value ? height : width))
+})
+const scale = computed(() => original.value ? 1 : baseScale.value * zoom.value)
+const imageStyle = computed(() => dimensions.value.width
+  ? {
+      width: `${Math.max(1, dimensions.value.width * scale.value)}px`,
+      height: `${Math.max(1, dimensions.value.height * scale.value)}px`,
+    }
+  : undefined)
+const mapStyle = computed(() => ({ left: `${position.value * (1 - visibleFraction.value) * 100}%`, width: `${visibleFraction.value * 100}%` }))
+
+function updatePosition() {
+  const el = viewport.value
+  if (!el) { return }
+  const total = horizontal.value ? el.scrollWidth : el.scrollHeight
+  const visible = horizontal.value ? el.clientWidth : el.clientHeight
+  const offset = horizontal.value ? el.scrollLeft : el.scrollTop
+  visibleFraction.value = total ? Math.min(1, visible / total) : 1
+  position.value = total > visible ? Math.min(1, Math.max(0, offset / (total - visible))) : 0
+}
+
+function measure() {
+  const el = viewport.value
+  if (!el) { return }
+  viewportSize.value = { width: Math.max(0, el.clientWidth - 16), height: Math.max(0, el.clientHeight - 16) }
+  nextTick(updatePosition)
+}
+
+function onLoad() {
+  const el = image.value
+  if (!el?.naturalWidth) { return }
+  dimensions.value = { width: el.naturalWidth, height: el.naturalHeight }
+  measure()
+  nextTick(updatePosition)
+}
+
+function setPosition(value: number) {
+  const el = viewport.value
+  if (!el) { return }
+  const fraction = Math.min(1, Math.max(0, value))
+  if (horizontal.value) { el.scrollLeft = fraction * (el.scrollWidth - el.clientWidth) }
+  else { el.scrollTop = fraction * (el.scrollHeight - el.clientHeight) }
+  updatePosition()
+}
+
+function seek(event: Event) {
+  setPosition(Number((event.target as HTMLInputElement).value) / 1000)
+}
+
+async function changeZoom(factor: number, event?: WheelEvent) {
+  const el = viewport.value
+  const before = image.value?.getBoundingClientRect()
+  if (!el || !before || !before.width || !before.height) { return }
+  const view = el.getBoundingClientRect()
+  const x = event?.clientX ?? view.left + view.width / 2
+  const y = event?.clientY ?? view.top + view.height / 2
+  const rx = Math.max(0, Math.min(1, (x - before.left) / before.width))
+  const ry = Math.max(0, Math.min(1, (y - before.top) / before.height))
+  const current = scale.value / baseScale.value
+  original.value = false
+  zoom.value = Math.max(0.25, Math.min(8, current * factor))
+  await nextTick()
+  const after = image.value?.getBoundingClientRect()
+  if (!after) { return }
+  el.scrollLeft += after.left + rx * after.width - x
+  el.scrollTop += after.top + ry * after.height - y
+  updatePosition()
+}
+
+function reset(useOriginal = false) {
+  original.value = useOriginal
+  zoom.value = 1
+  nextTick(() => {
+    if (viewport.value) { viewport.value.scrollTo(0, 0) }
+    updatePosition()
+  })
+}
+
+function onWheel(event: WheelEvent) {
+  event.stopPropagation()
+  if (event.ctrlKey || event.metaKey) {
+    event.preventDefault()
+    void changeZoom(event.deltaY < 0 ? 1.2 : 1 / 1.2, event)
+    return
+  }
+  const el = viewport.value
+  if (horizontal.value && el && Math.abs(event.deltaY) > Math.abs(event.deltaX) && el.scrollWidth > el.clientWidth && el.scrollHeight <= el.clientHeight + 1) {
+    event.preventDefault()
+    el.scrollLeft += event.deltaY
+  }
+}
+
+function onKey(event: KeyboardEvent) {
+  if (event.target !== viewport.value) { return }
+  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
+    event.stopPropagation()
+    event.preventDefault()
+    const el = viewport.value
+    if (!el) { return }
+    if (event.key === 'Home' || event.key === 'End') { setPosition(event.key === 'Home' ? 0 : 1); return }
+    const delta = ['ArrowLeft', 'ArrowUp', 'PageUp'].includes(event.key) ? -1 : 1
+    const amount = event.key.startsWith('Page') ? 240 : 48
+    if (horizontal.value) { el.scrollLeft += delta * amount }
+    else { el.scrollTop += delta * amount }
+  }
+}
+
+watch(() => props.src, () => {
+  dimensions.value = { width: 0, height: 0 }
+  failed.value = false
+  reset()
+})
+onMounted(() => {
+  measure()
+  if (typeof ResizeObserver !== 'undefined' && viewport.value) {
+    observer = new ResizeObserver(measure)
+    observer.observe(viewport.value)
+  }
+  if (image.value?.complete) { onLoad() }
+})
+onUnmounted(() => observer?.disconnect())
+</script>
+
+<template>
+  <section class="long-image-reader" aria-label="长图阅读" @wheel.stop @touchstart.stop @touchend.stop>
+    <div class="long-image-controls">
+      <span class="long-image-mode">{{ horizontal ? '横向长图' : '纵向长图' }}</span>
+      <el-button size="small" :disabled="!dimensions.width" @click="reset()">
+        适应短边
+      </el-button>
+      <el-button size="small" :disabled="!dimensions.width" @click="reset(true)">
+        原始尺寸
+      </el-button>
+      <el-button size="small" aria-label="缩小长图" @click="changeZoom(1 / 1.2)">
+        −
+      </el-button>
+      <span class="long-image-scale">{{ Math.round(scale * 100) }}%</span>
+      <el-button size="small" aria-label="放大长图" @click="changeZoom(1.2)">
+        +
+      </el-button>
+      <el-button v-if="props.fullscreenButton" size="small" @click="emit('fullscreen')">
+        全屏
+      </el-button>
+    </div>
+    <div ref="viewport" class="long-image-viewport" tabindex="0" aria-label="长图滚动区域" @scroll.passive="updatePosition" @wheel="onWheel" @keydown="onKey">
+      <p v-if="failed">
+        影像加载失败
+      </p>
+      <img v-else ref="image" :src="src" :alt="alt" :style="imageStyle" draggable="false" @load="onLoad" @error="failed = true">
+    </div>
+    <div v-if="dimensions.width" class="long-image-navigation">
+      <div class="long-image-map" aria-hidden="true">
+        <img :src="src" alt="" draggable="false" :class="{ 'is-vertical': !horizontal }">
+        <span class="long-image-map-window" :style="mapStyle" />
+      </div>
+      <input type="range" min="0" max="1000" step="1" :value="Math.round(position * 1000)" aria-label="长图阅读位置" @input="seek">
+      <span>{{ Math.round(position * 100) }}%</span>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.long-image-reader {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: var(--mrr-space-2);
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: var(--mrr-space-2);
+  overflow: hidden;
+  background: var(--surface-alt);
+  border-radius: var(--mrr-radius-md);
+}
+
+.long-image-controls,
+.long-image-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-1);
+  align-items: center;
+  min-width: 0;
+}
+
+.long-image-controls :deep(.el-button) {
+  margin: 0;
+}
+
+.long-image-mode,
+.long-image-scale,
+.long-image-navigation > span {
+  flex: none;
+  font-size: var(--mrr-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.long-image-viewport {
+  box-sizing: border-box;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  padding: 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.long-image-viewport > img {
+  display: block;
+  flex: none;
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  user-select: none;
+}
+
+.long-image-map {
+  position: relative;
+  flex: 0 0 160px;
+  height: 24px;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--divider);
+  border-radius: var(--mrr-radius-sm);
+}
+
+.long-image-map > img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.long-image-map > img.is-vertical {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 24px;
+  height: 160px;
+  transform: translate(-50%, -50%) rotate(-90deg);
+}
+
+.long-image-map-window {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgb(37 99 235 / 14%);
+  border: 1px solid var(--mrr-primary);
+}
+
+.long-image-navigation input {
+  flex: 1 1 80px;
+  min-width: 0;
+}
+</style>

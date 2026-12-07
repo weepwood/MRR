@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import type { ArchiveFitMode } from '../composables/useArchiveLocalPreferences'
 import type { GalleryImage } from '../types'
+import type { ImageShape } from '../utils/image-geometry'
 import type { ArchivePreviewMode } from '@/utils/system-settings'
 import { ElImageViewer } from 'element-plus'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import { Z_INDEX } from '@/constants/z-index'
+import { useViewerImageShape } from '../composables/useViewerImageShape'
+import { classifyImage, isLongImage } from '../utils/image-geometry'
 import { suppressFocusSelect } from '../utils/viewer-close-focus-guard'
 import ArchiveEmptyIllustration from './ArchiveEmptyIllustration.vue'
+import LongImageReader from './LongImageReader.vue'
 import PreviewActionBar from './PreviewActionBar.vue'
 import PreviewViewerToolbar from './PreviewViewerToolbar.vue'
 import 'element-plus/es/components/image-viewer/style/css'
@@ -51,6 +55,11 @@ const pageRefs = ref<(HTMLElement | null)[]>([])
 const failedImageUrls = ref<Set<string>>(new Set())
 const isImageViewerOpen = ref(false)
 const imageViewerIndex = ref(0)
+const shapes = ref<Record<string, ImageShape>>({})
+const knownShapes = new Set<string>()
+const longReader = computed(() => isLongImage(shapes.value[props.image?.imageUrl || ''] || 'normal'))
+const viewerLongReader = computed(() => isLongImage(shapes.value[props.previewList[imageViewerIndex.value]] || 'normal'))
+const useLongViewer = ref(true)
 const imageViewerRef = ref<{ setActiveItem: (index: number) => void } | null>(null)
 let touchStartX = 0
 let scrollFrame: number | null = null
@@ -64,6 +73,17 @@ let scrollDrivenIndex: number | null = null
 const scrollPreviewStyle = computed(() => ({
   '--scroll-preview-scale': String(props.previewScale / 100),
 }))
+
+function recordShape(url: string, shape: ImageShape) {
+  knownShapes.add(url)
+  if (isLongImage(shape) && shapes.value[url] !== shape) { shapes.value[url] = shape }
+}
+
+useViewerImageShape(
+  () => isImageViewerOpen.value ? props.previewList[imageViewerIndex.value] : undefined,
+  url => knownShapes.has(url),
+  recordShape,
+)
 
 function handleWheelNav(event: WheelEvent) {
   if (Date.now() < wheelNavLockUntil) {
@@ -97,6 +117,7 @@ function handlePreviewSwitch(index: number) {
 }
 
 function openImageViewer() {
+  useLongViewer.value = true
   imageViewerIndex.value = props.index
   isImageViewerOpen.value = true
 }
@@ -206,6 +227,9 @@ function onImgLoad(event: Event) {
   const target = event.target as HTMLImageElement
   if (target.naturalWidth > 0) {
     target.classList.add('is-loaded')
+    const shape = classifyImage(target.naturalWidth, target.naturalHeight)
+    const url = target.getAttribute('src')
+    if (url) { recordShape(url, shape) }
   }
 }
 
@@ -239,6 +263,8 @@ watch(() => props.previewList, (urls) => {
   const current = new Set(urls)
   failedImageUrls.value = new Set([...failedImageUrls.value].filter(url => current.has(url)))
   pageRefs.value.length = urls.length
+  shapes.value = Object.fromEntries(Object.entries(shapes.value).filter(([url]) => current.has(url)))
+  for (const url of knownShapes) { if (!current.has(url)) { knownShapes.delete(url) } }
 })
 
 onMounted(resetScrollTracking)
@@ -265,7 +291,15 @@ onUnmounted(() => {
         @toggle="emit('toggle')"
       />
 
-      <div v-if="displayMode === 'single'" class="preview-stage single-stage" :class="`is-fit-${props.fitMode}`" @wheel="handleWheelNav">
+      <LongImageReader
+        v-if="displayMode === 'single' && longReader && props.image.imageUrl"
+        :key="props.image.imageUrl"
+        :src="props.image.imageUrl"
+        :alt="`第 ${props.index + 1} 张长图影像`"
+        fullscreen-button
+        @fullscreen="openImageViewer"
+      />
+      <div v-else-if="displayMode === 'single'" class="preview-stage single-stage" :class="`is-fit-${props.fitMode}`" @wheel="handleWheelNav">
         <div v-if="imageUnavailable(props.image.imageUrl)" class="preview-image-placeholder" role="img" :aria-label="`第 ${props.index + 1} 张影像加载失败`">
           <svg viewBox="0 0 48 48" aria-hidden="true">
             <path d="M8 11a3 3 0 0 1 3-3h26a3 3 0 0 1 3 3v19.76l-6.06-6.06a2 2 0 0 0-2.82 0l-2.4 2.4-6.68-6.68a2 2 0 0 0-2.82 0L8 31.64V11Zm0 26.28 12.64-12.64 6.68 6.68a2 2 0 0 0 2.82 0l2.4-2.4L40 36.4v.6a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3v.28ZM31 18a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" fill="currentColor" />
@@ -300,13 +334,24 @@ onUnmounted(() => {
         @switch="handleImageViewerSwitch"
       >
         <template #toolbar="{ actions, reset, activeIndex }">
+          <el-button v-if="viewerLongReader" size="small" @click="useLongViewer = !useLongViewer">
+            {{ useLongViewer ? '普通预览' : '长图阅读' }}
+          </el-button>
           <PreviewViewerToolbar
+            v-if="!viewerLongReader || !useLongViewer"
             :actions="actions"
             :reset="reset"
             :active-index="activeIndex"
             :total="props.previewList.length"
           />
         </template>
+        <LongImageReader
+          v-if="viewerLongReader && useLongViewer"
+          :key="props.previewList[imageViewerIndex]"
+          class="fullscreen-long-reader"
+          :src="props.previewList[imageViewerIndex]"
+          :alt="`第 ${imageViewerIndex + 1} 张长图影像`"
+        />
       </ElImageViewer>
 
       <div v-if="displayMode === 'scroll'" ref="previewScroller" class="preview-stage" :style="scrollPreviewStyle" @scroll.passive="scheduleVisiblePage">

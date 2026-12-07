@@ -2,8 +2,8 @@ import { defineFakeRoute } from 'vite-plugin-fake-server/client'
 import { MEDICAL_RECORD_TYPES } from '@/constants/medical-record-types'
 import { requiresSjhForBah, toMedicalRecordCodeSearchTerm } from '@/utils/medical-record-code'
 import { createMockArchiveHistory } from '../mock-support/archive-history'
-import { ARCHIVE_BAH, archiveImages, findSyntheticArchiveImage, LARGE_ARCHIVE_BAH, lookupMockArchiveImages, materializeArchiveImage, syntheticArchiveImages, syntheticArchivePatients } from '../mock-support/archive-images'
-import { pageSvg } from '../mock-support/image'
+import { ARCHIVE_BAH, archiveImages, findSyntheticArchiveImage, LARGE_ARCHIVE_BAH, lookupMockArchiveImages, materializeArchiveImage, SPECIAL_ARCHIVE_BAH, specialArchivePatient, syntheticArchiveImages, syntheticArchivePatients } from '../mock-support/archive-images'
+import { pageSvg, specialPageSvg } from '../mock-support/image'
 import { demoRecords } from '../mock-support/records'
 import { demoError, demoOk } from '../mock-support/response'
 
@@ -42,7 +42,7 @@ const archiveHistory = createMockArchiveHistory(demoRecords.scans)
 let archiveHistoryId = archiveHistory.length + 1
 
 function svgMarkup(bah: string, page: number, typeLabel: string) {
-  return decodeURIComponent(pageSvg(bah, page, typeLabel).replace('data:image/svg+xml;charset=utf-8,', ''))
+  return decodeURIComponent((bah === SPECIAL_ARCHIVE_BAH ? specialPageSvg : pageSvg)(bah, page, typeLabel).replace('data:image/svg+xml;charset=utf-8,', ''))
 }
 
 function lookupMeta(reasonCode?: string) {
@@ -117,6 +117,7 @@ export default defineFakeRoute([
       if (bah === toMedicalRecordCodeSearchTerm(LARGE_ARCHIVE_BAH)) {
         return ok([{ id: 990600000, bah: LARGE_ARCHIVE_BAH, name: '合成长病案', department: '模拟科室', admissionTime: '2026-07-13 08:00:00' }])
       }
+      if (bah === toMedicalRecordCodeSearchTerm(SPECIAL_ARCHIVE_BAH)) { return ok([specialArchivePatient]) }
       const patient = demoRecords.patients.find(item => toMedicalRecordCodeSearchTerm(item.bah) === bah)
       if (patient) {
         const { id, name, department, admissiontime } = patient

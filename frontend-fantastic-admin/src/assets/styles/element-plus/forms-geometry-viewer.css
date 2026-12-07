@@ -531,3 +531,17 @@ body .el-form.mrr-edit-form--bounded .el-input-number {
   color: var(--mrr-muted-foreground);
   overflow-wrap: anywhere;
 }
+
+/* The shared long reader occupies the canvas without covering viewer actions. */
+body .el-image-viewer__wrapper .fullscreen-long-reader {
+  position: absolute;
+  inset: 84px 92px 120px;
+  width: auto;
+  height: auto;
+}
+
+@media (max-width: 720px) {
+  body .el-image-viewer__wrapper .fullscreen-long-reader {
+    inset: 64px 48px 168px;
+  }
+}

@@ -33,3 +33,12 @@ UI-01/02：扩展真实页面字段、组合输入错误/焦点/禁用叠加、�
 - 扩展窄屏内容滚动及 footer 留在 viewport、触屏 44px close 与标题不交叠（单次 DOM 几何采样，避免异步动画不同帧造成误报）、关闭后无可见 mask、Escape 焦点回归。最终独立 5/5，零重试；共享样式全量91/91、TypeScript、定向 ESLint/Stylelint 通过。触屏是 Chromium 模拟，不是真实手机。未全面复核所有自定义 Popover、嵌套浮层及真实 Chrome86。
 
 - 真实 Mock 页面补充回归：design-vocabulary-overlay、dialog-migration-visual、overlay-confirm-refine、tooltip-migration-visual 16/16 Chromium 用例与1项 warmup 通过，零重试。含实际设置抽屉、退出确认、粗指针及轻量浮层；未开启历史截图像素比较模式。
+
+## 第四批：分页禁用语义与标签尺寸（2026-12-08）
+
+- 基准 35ae0d83。新增 `data-display-review` 合成夹具，原生 EP 表格、固定列、分页、标签、进度及空态；使用真实调色板函数。首次夹具因受控分页缺少必要监听未渲染，改用 defaultPageSize/defaultCurrentPage 后重新建立有效基线，不将夹具错误归为产品缺陷。
+- 四组旧样式实测：无 background 的禁用页码 hover 获得 accent 底色和普通文字色、禁用 sizes wrapper hover 变色、分页 next 的 focus-visible 为原生1px；mrr 明暗两组小标签和普通标签均24px（gr8r 正常）。修复只排除 disabled hover、统一2px inset focus-visible、恢复 small min-height 20px，保留状态列24px独立约束及原生分页数据契约。
+- 四组修复后4/4，零重试。固定列/普通列选中单元格底色一致；分页 next Enter 能前进；普通与紧凑 exception 进度条颜色相同、原生与公共空态文字色相同、标签尺寸顺序正确。未发现需要修改这些其他组件的证据。测试未覆盖所有标签类型、所有自定义进度条及固定列滚动组合。
+- 共享样式及 AppEmpty/MrrStatusTag/MrrDataTablePanel 单元测试107/107；TypeScript、定向 ESLint/Stylelint、diff 检查通过。真实 Chrome86 与全站像素对比仍未执行。
+
+- 真实 Mock 页面回归：pagination-spacing、business-table-style、table-control-overflow、public-status-controls、archive-empty-art 11/11 Chromium 用例及1项 warmup 通过，零重试；包含九个业务表格页面、320px 分页溢出、长状态标签与复制操作、空态恢复。

@@ -257,7 +257,7 @@ body .el-pagination .el-pagination__sizes .el-select__wrapper.is-focused {
   box-shadow: inset 0 0 0 1px var(--mrr-ring), var(--mrr-focus-ring);
 }
 
-body .el-pagination .el-pagination__sizes .el-select__wrapper:hover {
+body .el-pagination .el-pagination__sizes .el-select__wrapper:not(.is-disabled):hover {
   background: var(--mrr-accent);
 }
 
@@ -479,10 +479,18 @@ body .el-pagination .el-pager li {
   border-radius: var(--mrr-radius-sm);
 }
 
-body .el-pagination button:not(:disabled):hover,
-body .el-pagination .el-pager li:hover {
+body .el-pagination button:not(:disabled):not(.is-disabled):hover,
+body .el-pagination .el-pager li:not(.is-disabled):hover {
   color: var(--mrr-foreground);
   background: var(--mrr-accent);
+}
+
+/* Pagination is a compact navigation control, but follows the same
+ * keyboard focus contract as the other interactive surfaces. */
+body .el-pagination button:not(:disabled):not(.is-disabled):focus-visible,
+body .el-pagination .el-pager li:not(.is-disabled):focus-visible {
+  outline: 2px solid var(--mrr-ring);
+  outline-offset: -2px;
 }
 
 /*
@@ -504,6 +512,12 @@ body .el-pagination .el-pager li.is-active {
   font-size: 12px;
   font-weight: 500;
   border-radius: var(--mrr-radius-sm);
+}
+
+/* Small tags remain compact; status-column badges have their own minimum
+ * height below to protect wrapping and readability. */
+.el-tag.el-tag--small {
+  min-height: 20px;
 }
 
 /* Shared ordinal column: no business identity semantics. */

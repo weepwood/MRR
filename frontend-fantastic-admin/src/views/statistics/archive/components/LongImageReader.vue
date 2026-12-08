@@ -174,6 +174,8 @@ function onLoad(event?: Event) {
 function setPosition(value: number) {
   const el = viewport.value
   if (!el) { return }
+  // Explicit keyboard/slider seeking wins over a still-pending initial restore.
+  invalidatePending()
   const fraction = Math.min(1, Math.max(0, value))
   if (horizontal.value) { el.scrollLeft = fraction * (el.scrollWidth - el.clientWidth) }
   else { el.scrollTop = fraction * (el.scrollHeight - el.clientHeight) }
@@ -183,7 +185,9 @@ function setPosition(value: number) {
 function seekPoint(x: number, y: number) {
   const el = viewport.value
   const bounds = image.value?.getBoundingClientRect()
-  if (!ready.value || restoring || zoomPending || !el || !bounds?.width || !bounds.height) { return }
+  if (!ready.value || !el || !bounds?.width || !bounds.height) { return }
+  // A deliberate map seek is newer than any pending viewport restoration.
+  invalidatePending()
   const view = el.getBoundingClientRect()
   el.scrollLeft += bounds.left + unit(x) * bounds.width - view.left - el.clientWidth / 2
   el.scrollTop += bounds.top + unit(y) * bounds.height - view.top - el.clientHeight / 2
@@ -201,6 +205,7 @@ function seekMap(event: PointerEvent) {
 function mapKey(event: KeyboardEvent) {
   const el = viewport.value
   if (!el || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) { return }
+  invalidatePending()
   event.stopPropagation()
   event.preventDefault()
   if (event.key === 'ArrowLeft') { el.scrollLeft -= el.clientWidth / 4 }
@@ -282,11 +287,12 @@ function turnAtEdge(delta: number) {
 
 function onWheel(event: WheelEvent) {
   event.stopPropagation()
-  if (!ready.value || restoring) {
+  if (!ready.value) {
     event.preventDefault()
     props.wheelGate?.observe(Date.now())
     return
   }
+  if (restoring) { invalidatePending() }
   if (event.shiftKey || event.ctrlKey || event.metaKey) {
     event.preventDefault()
     if (!event.deltaY && !event.deltaX) { return }
@@ -381,7 +387,8 @@ function onPointerDown(event: PointerEvent) {
   if (props.inline && event.button === 0 && event.target === viewport.value && viewport.value) {
     focusReadingSurface(viewport.value)
   }
-  if (!ready.value || restoring || zoomPending || gesture || (!props.inline && event.pointerType !== 'mouse') || event.button !== 0 || event.target !== image.value) { return }
+  if (!ready.value || gesture || (!props.inline && event.pointerType !== 'mouse') || event.button !== 0 || event.target !== image.value) { return }
+  if (restoring || zoomPending) { invalidatePending() }
   suppressClick = false
   const el = viewport.value
   if (props.inline && event.pointerType === 'mouse' && el && el.scrollWidth <= el.clientWidth + 2 && el.scrollHeight <= el.clientHeight + 2) { return }

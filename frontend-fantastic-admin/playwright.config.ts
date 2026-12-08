@@ -1,7 +1,24 @@
+import { readFileSync } from 'node:fs'
 import process from 'node:process'
 import { defineConfig, devices } from '@playwright/test'
 
-const baseURL = 'http://127.0.0.1:9000'
+// Give each worktree its own E2E port. Reusing an arbitrary local server can
+// silently test another checkout and produce false-positive results.
+const port = Number(process.env.MRR_E2E_PORT ?? 9000)
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  throw new Error(`Invalid MRR_E2E_PORT: ${process.env.MRR_E2E_PORT}`)
+}
+const baseURL = `http://127.0.0.1:${port}`
+const adminState = JSON.parse(readFileSync('e2e/.auth/admin.json', 'utf8'))
+const storageState = {
+  ...adminState,
+  // localStorage is origin-scoped; keep the synthetic admin session when a
+  // worktree uses a non-default E2E port.
+  origins: adminState.origins.map((entry: { origin: string }) => ({
+    ...entry,
+    origin: baseURL,
+  })),
+}
 
 export default defineConfig({
   testDir: './e2e',
@@ -27,7 +44,7 @@ export default defineConfig({
   },
   use: {
     baseURL,
-    storageState: 'e2e/.auth/admin.json',
+    storageState,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
@@ -48,11 +65,11 @@ export default defineConfig({
   ],
   webServer: {
     // E2E 使用真实路由认证流程和内置 Mock API，不启用自动注入 Dev User 的演示会话。
-    command: 'pnpm exec vite --mode mock --host 127.0.0.1 --port 9000',
+    command: `pnpm exec vite --mode mock --host 127.0.0.1 --port ${port} --strictPort`,
     env: {
       VITE_APP_DEMO_MODE: 'false',
     },
     url: baseURL,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: !process.env.CI && process.env.MRR_E2E_REUSE_SERVER === 'true',
   },
 })

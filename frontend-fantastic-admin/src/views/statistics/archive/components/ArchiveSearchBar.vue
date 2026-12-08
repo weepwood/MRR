@@ -164,8 +164,6 @@ function onFieldBlur() {
   </section>
 </template>
 
-<style src="./archive-identifier-input.css"></style>
-
 <style scoped>
 .search-card {
   display: grid;

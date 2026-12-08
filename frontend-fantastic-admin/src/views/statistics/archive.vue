@@ -1787,10 +1787,6 @@ onUnmounted(() => {
   gap: var(--mrr-space-1);
 }
 
-.is-empty .archive-sidebar :deep(.archive-identifier-input .el-input__wrapper) {
-  padding-inline-start: var(--mrr-space-3);
-}
-
 .is-empty .archive-sidebar :deep(.archive-identifier-input .el-input__inner::placeholder) {
   letter-spacing: normal;
 }

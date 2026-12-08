@@ -249,6 +249,7 @@ test('全景全屏长图拖动越过边缘时翻页且同步选中位置', async
   await expect(viewport).toBeVisible()
   await expect.poll(() => viewport.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true)
   await reader.getByRole('slider').fill('1000')
+  await expect.poll(() => viewport.evaluate(el => el.scrollLeft >= el.scrollWidth - el.clientWidth - 2)).toBe(true)
   const rect = (await viewport.boundingBox())!
   await page.mouse.move(rect.x + rect.width * 0.7, rect.y + rect.height * 0.5)
   await page.mouse.down()
@@ -531,7 +532,8 @@ test('全屏工具栏拖至真正底边，统一分类栏，收起展开保持�
   await page.mouse.move(1438, 898, { steps: 10 })
   await page.mouse.up()
   await expect.poll(async () => { const b = await box(); return b.y + b.height }).toBeCloseTo(884, 0)
-  await expect.poll(async () => { const b = await box(); return b.x + b.width }).toBeCloseTo(1424, 0)
+  const hostWidth = await page.locator('.el-image-viewer__wrapper').evaluate(el => el.clientWidth)
+  await expect.poll(async () => { const b = await box(); return b.x + b.width }).toBeCloseTo(hostWidth - 16, 0)
   await expect(bar.locator('.reader-unified-tools')).toBeVisible()
   await expect(page.locator('.preview-toolbar:not(.preview-toolbar--inline)')).toHaveCount(0)
   const full = await box()
@@ -894,10 +896,11 @@ test('全屏工具栏靠近边缘和中心释放时不自动吸附', async ({ pa
   await expect(bar).toBeVisible()
   await expect.poll(async () => (await bar.boundingBox())!.y).toBeCloseTo(16, 0)
   const initial = (await bar.boundingBox())!
+  const hostWidth = await page.locator('.el-image-viewer__wrapper').evaluate(el => el.clientWidth)
   const targets = [
     { x: 24, y: 25 },
-    { x: (1440 - initial.width) / 2 + 9, y: 250 },
-    { x: 1440 - initial.width - 25, y: 900 - initial.height - 24 },
+    { x: (hostWidth - initial.width) / 2 + 9, y: 250 },
+    { x: hostWidth - initial.width - 25, y: 900 - initial.height - 24 },
   ]
   for (const target of targets) {
     const start = (await bar.boundingBox())!
@@ -907,8 +910,9 @@ test('全屏工具栏靠近边缘和中心释放时不自动吸附', async ({ pa
     await page.mouse.move(x, y)
     await page.mouse.down()
     await page.mouse.move(x + target.x - start.x, y + target.y - start.y, { steps: 5 })
-    await expect.poll(async () => (await bar.boundingBox())!.x).toBeCloseTo(target.x, 0)
-    await expect.poll(async () => (await bar.boundingBox())!.y).toBeCloseTo(target.y, 0)
+    // CSS pixel coordinates can round by one pixel after pointer movement.
+    await expect.poll(async () => Math.abs((await bar.boundingBox())!.x - target.x)).toBeLessThanOrEqual(1)
+    await expect.poll(async () => Math.abs((await bar.boundingBox())!.y - target.y)).toBeLessThanOrEqual(1)
     const before = (await bar.boundingBox())!
     await page.mouse.up()
     const after = (await bar.boundingBox())!
@@ -1064,17 +1068,29 @@ test('普通与特殊比例单页 Shift 滚轮缩放，缩略图二维定位与�
     return { x, y, w: clamp((a.right - b.left) / b.width) - x, h: clamp((a.bottom - b.top) / b.height) - y, scale: b.width / el.querySelector('img')!.naturalWidth, left: el.scrollLeft, top: el.scrollTop }
   })
   await expect.poll(() => image.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+  await expect(page.locator('.mrr-inline-toolbar').getByRole('button', { name: '放大影像' })).toBeEnabled()
+  // The preview's loading mask fades out after image readiness; wait until
+  // the image is the actual hit target before sending a wheel gesture.
+  await expect(page.locator('.preview-panel .el-loading-mask')).toHaveCount(0)
   await expect(nav).toHaveCount(0)
   await expect(reader.locator('.long-image-navigation')).toHaveCount(0)
   await expect(viewport).toHaveCSS('overflow', 'hidden')
   const initial = await metric()
   const img = (await image.boundingBox())!
   const anchor = { x: img.x + img.width * 0.43, y: img.y + img.height * 0.46 }
+  await expect.poll(() => page.evaluate(({ x, y }) => {
+    const viewport = document.querySelector('.inline-image-reader .long-image-viewport')
+    const target = document.elementFromPoint(x, y)
+    return !!target && !!viewport?.contains(target)
+  }, anchor)).toBe(true)
   await page.mouse.move(anchor.x, anchor.y)
   await page.keyboard.down('Shift')
-  for (let i = 0; i < 5; i++) { await page.mouse.wheel(0, -120) }
-  await page.keyboard.up('Shift')
+  // A single coalesced wheel displacement is deterministic across headless
+  // Linux and desktop browsers; it represents five 120px wheel notches.
+  await page.mouse.wheel(0, -600)
+  // Keep the modifier held until the wheel event has actually been processed.
   await expect.poll(async () => (await metric()).scale).toBeGreaterThan(initial.scale * 2)
+  await page.keyboard.up('Shift')
   await expect(nav).toBeVisible()
   const zoomed = await image.boundingBox()
   expect(Math.abs((anchor.x - zoomed!.x) / zoomed!.width - 0.43)).toBeLessThan(0.03)

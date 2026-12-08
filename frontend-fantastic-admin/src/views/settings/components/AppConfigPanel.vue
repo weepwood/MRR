@@ -776,8 +776,20 @@ function handleReset() {
 
 .import-input { display: none; }
 
+.appearance-tabs > :deep(.el-tabs__header),
+.appearance-tabs > :deep(.el-tabs__header .el-tabs__nav-wrap),
+.appearance-tabs > :deep(.el-tabs__header .el-tabs__nav-scroll),
+.appearance-tabs > :deep(.el-tabs__header .el-tabs__nav) {
+  width: 100%;
+}
+
 .appearance-tabs > :deep(.el-tabs__header .el-tabs__nav) {
   border: 1px solid var(--mrr-border);
+}
+
+.appearance-tabs > :deep(.el-tabs__header .el-tabs__item) {
+  flex: 1 1 0;
+  padding-inline: 0;
 }
 
 .appearance-tabs--icons .appearance-tab-text {

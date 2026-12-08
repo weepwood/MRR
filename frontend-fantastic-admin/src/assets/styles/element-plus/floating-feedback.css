@@ -14,11 +14,17 @@ body .el-popover.el-popper.mrr-light-popover {
 }
 
 body .el-popper.mrr-tooltip {
-  z-index: 10000 !important;
-  padding: 6px 12px;
+  z-index: var(--mrr-z-overlay-top) !important;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 32px));
+  padding: 7px 10px;
   font-size: var(--mrr-font-size-xs);
-  line-height: 1.5;
+  font-weight: 400;
+  line-height: 1.55;
   overflow-wrap: anywhere;
+  border-radius: var(--mrr-radius-md);
+  box-shadow: var(--mrr-shadow-sm);
+  transition: opacity var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
 body .el-popover.el-popper.mrr-light-popover {

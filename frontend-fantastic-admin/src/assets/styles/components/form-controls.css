@@ -334,9 +334,8 @@ body .el-segmented .el-segmented__item-selected.is-focus-visible::before {
   outline-offset: -2px;
 }
 
-/* Native Element Plus tab bar is the shared moving selection surface.
- * Zero horizontal tab padding gives its native measurement the entire segment.
- * Labels carry their own spacing; focus and ARIA remain native. */
+/* One shared surface follows the active tab. Its position/width are measured
+ * from the real tab item; the initial frame and resize corrections stay still. */
 .mrr-segmented-tabs.el-tabs {
   flex-direction: column;
   min-width: 0;
@@ -345,8 +344,19 @@ body .el-segmented .el-segmented__item-selected.is-focus-visible::before {
 
 .mrr-segmented-tabs > .el-tabs__header { margin: 0; }
 
-.mrr-segmented-tabs > .el-tabs__header .el-tabs__nav-wrap,
+.mrr-segmented-tabs > .el-tabs__header .el-tabs__nav-wrap {
+  width: max-content;
+  max-width: 100%;
+  margin: 0;
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+
+.mrr-segmented-tabs > .el-tabs__header .el-tabs__nav-wrap::-webkit-scrollbar { display: none; }
+
 .mrr-segmented-tabs > .el-tabs__header .el-tabs__nav-scroll {
+  width: max-content;
+  max-width: 100%;
   margin: 0;
   overflow: visible;
 }
@@ -354,48 +364,73 @@ body .el-segmented .el-segmented__item-selected.is-focus-visible::before {
 .mrr-segmented-tabs > .el-tabs__header .el-tabs__nav-wrap::after { display: none; }
 
 .mrr-segmented-tabs > .el-tabs__header .el-tabs__nav {
+  /* Runtime geometry belongs to this track, not the global theme token set. */
+  --mrr-indicator-left: 0px;
+  --mrr-indicator-width: 0px;
+
   position: relative;
   float: none;
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  width: 100%;
+  width: max-content;
   min-width: 0;
+  max-width: 100%;
   padding: 4px;
   background: var(--mrr-segmented-track);
   border-radius: var(--mrr-control-radius);
   transform: none !important;
 }
 
-.mrr-segmented-tabs > .el-tabs__header .el-tabs__nav-wrap.is-scrollable { padding-inline: 0; }
-
-.mrr-segmented-tabs > .el-tabs__header .el-tabs__nav-prev,
-.mrr-segmented-tabs > .el-tabs__header .el-tabs__nav-next { display: none; }
-
-.mrr-segmented-tabs > .el-tabs__header .el-tabs__active-bar {
+.mrr-segmented-tabs > .el-tabs__header .el-tabs__nav::before {
   position: absolute;
   top: 4px;
-  bottom: auto;
+  bottom: 4px;
   left: 0;
   z-index: 0;
-  height: calc(100% - 8px);
+  box-sizing: border-box;
+  width: var(--mrr-indicator-width, 0);
   pointer-events: none;
+  content: "";
   background: var(--mrr-segmented-selection);
   border-radius: var(--mrr-radius-sm);
   box-shadow: inset 0 0 0 1px var(--mrr-border), var(--mrr-shadow-xs);
-  transition: transform var(--mrr-motion-move) var(--mrr-ease-out), width var(--mrr-motion-move) var(--mrr-ease-out);
+  transform: translateX(var(--mrr-indicator-left, 0));
+  transition:
+    transform var(--mrr-motion-move) var(--mrr-ease-out),
+    width var(--mrr-motion-move) var(--mrr-ease-out);
 }
+
+.mrr-segmented-tabs > .el-tabs__header .el-tabs__nav[data-indicator-still]::before {
+  transition: none;
+}
+
+.mrr-segmented-tabs > .el-tabs__header .el-tabs__nav:not([data-indicator-ready]) .el-tabs__item.is-active {
+  background: var(--mrr-segmented-selection);
+  box-shadow: inset 0 0 0 1px var(--mrr-border), var(--mrr-shadow-xs);
+}
+
+.mrr-segmented-tabs > .el-tabs__header .el-tabs__nav[data-indicator-ready] .el-tabs__item.is-active {
+  background: transparent;
+  box-shadow: none;
+}
+
+.mrr-segmented-tabs > .el-tabs__header .el-tabs__nav-wrap.is-scrollable { padding-inline: 0; }
+
+.mrr-segmented-tabs > .el-tabs__header .el-tabs__nav-prev,
+.mrr-segmented-tabs > .el-tabs__header .el-tabs__nav-next,
+.mrr-segmented-tabs > .el-tabs__header .el-tabs__active-bar { display: none; }
 
 .mrr-segmented-tabs > .el-tabs__header .el-tabs__item,
 .mrr-segmented-tabs > .el-tabs__header .el-tabs__item:nth-child(2),
 .mrr-segmented-tabs > .el-tabs__header .el-tabs__item:last-child {
   position: relative;
   z-index: 1;
-  flex: 1 1 0;
+  flex: 0 0 auto;
   width: auto;
   min-width: 0;
   height: var(--mrr-control-height);
-  padding: 0;
+  padding: 0 12px;
   font-size: var(--mrr-font-size-sm);
   font-weight: 500;
   line-height: 1.3;
@@ -409,8 +444,6 @@ body .el-segmented .el-segmented__item-selected.is-focus-visible::before {
 .mrr-segmented-tabs > .el-tabs__header .el-tabs__item.is-active {
   font-weight: 600;
   color: var(--mrr-card-foreground);
-  background: transparent;
-  box-shadow: none;
 }
 
 .mrr-segmented-tabs > .el-tabs__header .el-tabs__item:focus-visible {
@@ -418,7 +451,11 @@ body .el-segmented .el-segmented__item-selected.is-focus-visible::before {
   outline-offset: -2px;
 }
 
-.mrr-segmented-tabs > .el-tabs__content { padding-top: 8px; overflow: visible; }
+.mrr-segmented-tabs > .el-tabs__content {
+  width: 100%;
+  padding-top: 8px;
+  overflow: visible;
+}
 
 .mrr-segmented-label { display: flex; gap: 4px; align-items: center; justify-content: center; min-width: 0; }
 

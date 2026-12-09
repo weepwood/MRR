@@ -64,4 +64,20 @@ class ShelfRegistrationServiceTest {
                 .isInstanceOf(BusinessException.class).hasMessageContaining("关闭");
         verifyNoInteractions(jdbc);
     }
+
+    @Test void evidenceRejectsUnconfiguredSourceAndInvalidDigest() {
+        assertThatThrownBy(() -> service(true,"ledger").recordEvidence("123","unknown",0,"VACANT",ref,"a".repeat(64)))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("来源");
+        assertThatThrownBy(() -> service(true,"ledger").recordEvidence("123","ledger",0,"VACANT",ref,"invalid"))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("证据");
+        verifyNoInteractions(jdbc, access);
+    }
+
+    @Test void evidenceWriteRequiresCurrentAuthorization() {
+        when(access.requireCurrentWrite("system:manage","record:manage"))
+                .thenThrow(new BusinessException(403,"denied"));
+        assertThatThrownBy(() -> service(true,"ledger").recordEvidence("123","ledger",0,"VACANT",ref,"a".repeat(64)))
+                .isInstanceOf(BusinessException.class).hasMessage("denied");
+        verifyNoInteractions(jdbc);
+    }
 }

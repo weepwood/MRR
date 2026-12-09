@@ -13,6 +13,7 @@ import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /** Manual evidence attestation only. No automatic registration or medical-record writes. */
@@ -44,6 +45,8 @@ public class ShelfRegistrationService {
     public record Event(String shelfNumber, String sourceKey, int revision, String state,
                         String evidenceRef, String actorId, String recordedAt) {}
     public record History(boolean writable, List<Event> events, Integer nextBefore) {}
+    public record Evidence(String evidenceRef,String shelfNumber,String sourceKey,int revision,String state,
+                           String attestedBy) {}
 
     private static final String FIELDS =
             "shelf_number,source_key,revision,state,evidence_ref,actor_id,recorded_at";
@@ -89,18 +92,21 @@ public class ShelfRegistrationService {
         return new History(writable() && sources.contains(source),page,more?page.getLast().revision():null);
     }
 
-    @Transactional(timeout=5)
-    public Event append(String shelfNumber,String source,int expectedRevision,String state,String evidenceRef) {
+    private static boolean uuidSyntax(String ref) {
+        return ref != null && ref.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
+    }
+    private long validateTransition(String shelfNumber,String source,int expectedRevision,String state) {
         requireWritable();
         long number = shelf(shelfNumber);
         sourceSyntax(source);
         if (!sources.contains(source)) throw new BusinessException(400,"未配置可信登记来源");
         if (expectedRevision < 0 || expectedRevision == Integer.MAX_VALUE
-                || state == null || !Set.of("ALLOCATED","VACANT","REVOKED").contains(state)
-                || evidenceRef == null || !evidenceRef.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"))
-            throw new BusinessException(400,"无效登记参数或证据引用");
-        var actor = access.requireCurrentWrite("system:manage","record:manage");
-        requireWritable();
+                || state == null || !Set.of("ALLOCATED","VACANT","REVOKED").contains(state))
+            throw new BusinessException(400,"无效登记参数");
+        return number;
+    }
+
+    private Event requireTransition(long number,String source,int expectedRevision,String state) {
         var previous = jdbc.query("SELECT "+FIELDS+" FROM app.mrr_shelf_registration_event"
                 +" WHERE shelf_number=? AND source_key=? ORDER BY revision DESC LIMIT 1",
                 ShelfRegistrationService::map,number,source).stream().findFirst().orElse(null);
@@ -109,6 +115,44 @@ public class ShelfRegistrationService {
         boolean active = previous != null && !"REVOKED".equals(previous.state());
         if (active != "REVOKED".equals(state))
             throw new BusinessException(409,"登记必须先撤销才能重新确认");
+        return previous;
+    }
+
+    /** Internal-only manual attestation of a controlled artifact reference and digest.
+     * The external artifact has not been read or authenticated by this service.
+     */
+    @Transactional(timeout=5)
+    public Evidence recordEvidence(String shelfNumber,String source,int expectedRevision,String state,
+                                   String artifactRef,String sha256) {
+        long number = validateTransition(shelfNumber,source,expectedRevision,state);
+        if (!uuidSyntax(artifactRef) || sha256 == null || !sha256.matches("[0-9a-f]{64}"))
+            throw new BusinessException(400,"无效证据元数据");
+        var actor = access.requireCurrentWrite("system:manage","record:manage");
+        requireWritable();
+        requireTransition(number,source,expectedRevision,state);
+        String ref = UUID.randomUUID().toString();
+        int revision = expectedRevision+1;
+        jdbc.update("""
+                INSERT INTO app.mrr_shelf_evidence
+                    (evidence_ref,shelf_number,source_key,revision,state,artifact_ref,artifact_sha256,attested_by)
+                VALUES (?,?,?,?,?,?,?,?)
+                """,ref,number,source,revision,state,UUID.fromString(artifactRef),sha256,actor.getId());
+        return new Evidence(ref,Long.toString(number),source,revision,state,actor.getId().toString());
+    }
+
+    @Transactional(timeout=5)
+    public Event append(String shelfNumber,String source,int expectedRevision,String state,String evidenceRef) {
+        long number = validateTransition(shelfNumber,source,expectedRevision,state);
+        if (!uuidSyntax(evidenceRef))
+            throw new BusinessException(400,"无效证据引用");
+        var actor = access.requireCurrentWrite("system:manage","record:manage");
+        requireWritable();
+        var previous = requireTransition(number,source,expectedRevision,state);
+        boolean matches = Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM app.mrr_shelf_evidence
+                    WHERE evidence_ref=? AND shelf_number=? AND source_key=? AND revision=? AND state=?)
+                """,Boolean.class,evidenceRef,number,source,expectedRevision+1,state));
+        if (!matches) throw new BusinessException(409,"证据不存在或与本次登记不匹配");
         try {
             return jdbc.queryForObject("""
                     INSERT INTO app.mrr_shelf_registration_event

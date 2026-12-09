@@ -114,7 +114,21 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             actor.setId(42L);
             org.mockito.Mockito.when(access.requireCurrentWrite("system:manage","record:manage")).thenReturn(actor);
             var service = new com.zjcxph.imgapi.service.ShelfRegistrationService(jdbc,readiness,maintenance,access,true,"ledger,other");
-            String ref = "00000000-0000-4000-8000-000000000001";
+            String artifact = "00000000-0000-4000-8000-000000000001";
+            String digest = "a".repeat(64);
+            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                tx.execute(status -> service.append("123","ledger",0,"VACANT",artifact)))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("证据");
+            String ref = tx.execute(status -> service.recordEvidence("123","ledger",0,"VACANT",artifact,digest)).evidenceRef();
+            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                tx.execute(status -> service.append("124","ledger",0,"VACANT",ref)))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("证据");
+            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                tx.execute(status -> service.append("123","other",0,"VACANT",ref)))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("证据");
+            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                tx.execute(status -> service.append("123","ledger",0,"ALLOCATED",ref)))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("证据");
             var first = tx.execute(status -> service.append("000123","ledger",0,"VACANT",ref));
             assertThat(first.shelfNumber()).isEqualTo("123");
             assertThat(first.actorId()).isEqualTo("42");
@@ -125,12 +139,21 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             org.assertj.core.api.Assertions.assertThatThrownBy(() ->
                 tx.execute(status -> service.append("123","ledger",1,"ALLOCATED",ref)))
                 .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("撤销");
-            tx.execute(status -> service.append("123","ledger",1,"REVOKED",ref));
+            String revoke = tx.execute(status -> service.recordEvidence("123","ledger",1,"REVOKED",artifact,digest)).evidenceRef();
+            tx.execute(status -> service.append("123","ledger",1,"REVOKED",revoke));
             assertThat(jdbc.queryForObject("SELECT count(*) FROM app.v_mrr_shelf_registration_current",Long.class)).isZero();
-            tx.execute(status -> service.append("123","ledger",2,"ALLOCATED",ref));
-            tx.execute(status -> service.append("123","other",0,"VACANT",ref));
+            String allocated = tx.execute(status -> service.recordEvidence("123","ledger",2,"ALLOCATED",artifact,digest)).evidenceRef();
+            tx.execute(status -> service.append("123","ledger",2,"ALLOCATED",allocated));
+            String other = tx.execute(status -> service.recordEvidence("123","other",0,"VACANT",artifact,digest)).evidenceRef();
+            tx.execute(status -> service.append("123","other",0,"VACANT",other));
             assertThat(jdbc.queryForList("SELECT state FROM app.v_mrr_shelf_registration_current ORDER BY source_key",String.class))
                     .containsExactly("ALLOCATED","VACANT");
+            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                jdbc.update("DELETE FROM app.mrr_shelf_evidence WHERE evidence_ref=?",ref))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                jdbc.update("INSERT INTO app.mrr_shelf_registration_event(shelf_number,source_key,revision,state,evidence_ref,actor_id) VALUES (125,'ledger',1,'VACANT',?,42)",ref))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
             com.zjcxph.imgapi.utils.AuthContext.setCurrentUser(actor);
             try {
                 var history = service.history("123","ledger",0);
@@ -140,7 +163,9 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 org.mockito.Mockito.verify(access,org.mockito.Mockito.times(2)).require(42L,"system:manage","record:manage");
                 for (int i=3; i<53; i++) {
                     final int revision=i;
-                    tx.execute(status -> service.append("123","ledger",revision,revision%2==1?"REVOKED":"ALLOCATED",ref));
+                    String state = revision%2==1?"REVOKED":"ALLOCATED";
+                    String nextRef = tx.execute(status -> service.recordEvidence("123","ledger",revision,state,artifact,digest)).evidenceRef();
+                    tx.execute(status -> service.append("123","ledger",revision,state,nextRef));
                 }
                 var page=service.history("123","ledger",0);
                 assertThat(page.events()).hasSize(50);
@@ -151,6 +176,27 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             }
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.history("123","ledger",0))
                     .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("登录");
+        } finally {
+            dropDatabase(adminUrl,database);
+        }
+    }
+
+    @Test
+    @DisplayName("证据绑定迁移遇到旧无依据登记时失败并保留历史")
+    void shelfEvidenceMigrationRefusesUnboundHistory() throws Exception {
+        String adminUrl=postgresqlJdbcUrl();
+        String database="mrr_shelf_legacy_"+UUID.randomUUID().toString().replace("-","").substring(0,12);
+        createDatabase(adminUrl,database);
+        try {
+            String url=databaseUrl(adminUrl,database);
+            assertThat(newFlyway(url,"20261209190000").migrate().success).isTrue();
+            try (Connection conn=connection(url); Statement sql=conn.createStatement()) {
+                sql.executeUpdate("INSERT INTO app.mrr_shelf_registration_event(shelf_number,source_key,revision,state,evidence_ref,actor_id) VALUES (123,'ledger',1,'VACANT','unbound',42)");
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> newFlyway(url).migrate())
+                        .isInstanceOf(org.flywaydb.core.api.FlywayException.class);
+                assertThat(singleString(sql,"SELECT evidence_ref FROM app.mrr_shelf_registration_event")).isEqualTo("unbound");
+                assertThat(singleString(sql,"SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='app' AND c.relname='mrr_shelf_evidence'")).isEqualTo("0");
+            }
         } finally {
             dropDatabase(adminUrl,database);
         }
@@ -247,8 +293,8 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(latest.info().pending()).extracting(info -> info.getVersion().getVersion())
                         .containsExactly("20261204010000", "20261204020000", "20261204030000",
                                 "20261204040000", "20261204050000", "20261204060000",
-                                "20261204070000", "20261204080000", "20261209190000");
-                assertThat(latest.migrate().migrationsExecuted).isEqualTo(9);
+                                "20261204070000", "20261204080000", "20261209190000", "20261209200000");
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(10);
                 assertThat(singleString(sql, "SELECT count(*) FROM app.mrr_shelf_registration_event")).isEqualTo("0");
                 assertThat(singleString(sql, "SELECT count(*) FROM app.v_mrr_shelf_registration_current")).isEqualTo("0");
                 assertThat(migrationSnapshot(sql, version)).isEqualTo(checksums);

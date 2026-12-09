@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { simulateColorMixFallback } from './helpers/color-mix-fallback'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 
 test.beforeEach(async ({ page }) => {
@@ -121,5 +122,20 @@ test('热力图月份与格子对齐、键盘焦点可见', async ({ page }, tes
   await cell.focus()
   await expect(cell).toHaveCSS('outline-style', 'solid')
   await expect(page.locator('.heatmap-tooltip')).toBeVisible()
+  expect(await simulateColorMixFallback(page, ['.heatmap-cell', '.section-heading small'])).toBeGreaterThan(0)
+  await expect(cell).toHaveCSS('border-top-width', '1px')
+  await expect(cell).toHaveCSS('border-top-style', 'solid')
+  await expect(page.locator('.heatmap-tooltip')).toHaveCSS('background-color', /^(?!rgba\(0, 0, 0, 0\)$).+/)
+  const levelColors = await map.evaluate((el) => {
+    const levels = new Map<string, string>()
+    for (const cell of el.querySelectorAll('.heatmap-cell')) {
+      const level = [...cell.classList].find(name => /^level-\d$/.test(name))
+      if (level) { levels.set(level, getComputedStyle(cell).backgroundColor) }
+    }
+    return [...levels.values()]
+  })
+  expect(levelColors.length).toBeGreaterThan(1)
+  expect(new Set(levelColors).size).toBe(levelColors.length)
+  expect(levelColors).not.toContain('rgba(0, 0, 0, 0)')
   await map.screenshot({ path: testInfo.outputPath('heatmap.png'), animations: 'disabled' })
 })

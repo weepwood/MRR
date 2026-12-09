@@ -110,7 +110,7 @@ const settings = defineModel<EffectiveSystemSettings>({ required: true })
 /* Chrome 86 回退：警示区与危险区的边界色是「这里的设置有风险」的唯一提示。 */
 @supports not (color: color-mix(in srgb, #000 50%, #fff)) {
   .setting-row {
-    border-color: var(--mrr-tone-warning-border);
+    border: 1px solid var(--mrr-tone-warning-border);
   }
 
   .danger-row {

@@ -248,9 +248,9 @@ async function handlePrevious() {
  * 失效后会与页面底色融为一体。
  */
 @supports not (color: color-mix(in srgb, #000 50%, #fff)) {
-  .review-flow { background: var(--mrr-tone-info-soft); border-color: var(--mrr-tone-info-border); }
-  .review-flow__icon { background: var(--mrr-tone-info-soft); border-color: var(--mrr-tone-info-border); }
-  .review-flow__steps { border-top-color: var(--mrr-tone-info-border); }
+  .review-flow { background: var(--mrr-tone-info-soft); border: 1px solid var(--mrr-tone-info-border); }
+  .review-flow__icon { background: var(--mrr-tone-info-soft); border: 1px solid var(--mrr-tone-info-border); }
+  .review-flow__steps { border-top: 1px solid var(--mrr-tone-info-border); }
   .form-section { background: var(--mrr-muted); }
 }
 .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--mrr-space-3); }

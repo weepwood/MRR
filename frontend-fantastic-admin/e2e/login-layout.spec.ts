@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { sampleAuthModeSwitch } from './helpers/auth-mode-motion'
+import { simulateColorMixFallback } from './helpers/color-mix-fallback'
 
 test.use({ storageState: 'e2e/.auth/anonymous.json' })
 
@@ -522,4 +523,19 @@ test.describe('登录页统一设计', () => {
     expect(registered.documentHeight).toBeGreaterThanOrEqual(844)
     await expect(page.locator('.register-form')).toHaveCount(0)
   })
+})
+
+test('登录与注册在混色计算失效时保留完整边框', async ({ page }) => {
+  for (const mode of ['login', 'register']) {
+    await page.goto(`/login?mode=${mode}`)
+    const selectors = mode === 'login'
+      ? ['.login-notice', '.login-notice__icon']
+      : ['.review-flow', '.review-flow__icon', '.review-flow__steps']
+    await expect(page.locator(selectors[0]!)).toBeVisible()
+    expect(await simulateColorMixFallback(page, selectors)).toBeGreaterThan(0)
+    for (const selector of selectors) {
+      await expect(page.locator(selector)).toHaveCSS('border-top-width', '1px')
+      await expect(page.locator(selector)).toHaveCSS('border-top-style', 'solid')
+    }
+  }
 })

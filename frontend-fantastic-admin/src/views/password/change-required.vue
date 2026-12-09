@@ -176,7 +176,7 @@ async function submit() {
 @supports not (color: color-mix(in srgb, #000 50%, #fff)) {
   .security-mark {
     background: var(--mrr-tone-warning-soft);
-    border-color: var(--mrr-tone-warning-border);
+    border: 1px solid var(--mrr-tone-warning-border);
   }
 }
 .card-heading { margin: var(--mrr-space-5) 0; }

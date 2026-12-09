@@ -95,9 +95,7 @@ test('局部暗色状态矩阵不污染全局对话框和抽屉', async ({ page 
     const probe = document.createElement('span')
     probe.style.backgroundColor = 'var(--mrr-card)'
     document.body.appendChild(probe)
-    const card = getComputedStyle(probe).backgroundColor
-    probe.style.backgroundColor = 'hsl(var(--background))'
-    const result = { card, drawer: getComputedStyle(probe).backgroundColor, settings: localStorage.getItem('MRR-ADMIN:app-settings') }
+    const result = { card: getComputedStyle(probe).backgroundColor, settings: localStorage.getItem('MRR-ADMIN:app-settings') }
     probe.remove()
     return result
   })
@@ -107,7 +105,7 @@ test('局部暗色状态矩阵不污染全局对话框和抽屉', async ({ page 
     await expect(overlay).toBeVisible()
     const panel = page.locator(panelClass)
     await expect(panel).toBeVisible()
-    await expect(panel).toHaveCSS('background-color', panelClass === '.gallery-demo-dialog' ? before.card : before.drawer)
+    await expect(panel).toHaveCSS('background-color', before.card)
     expect(await panel.evaluate(el => el.closest('.local-theme-preview__surface'))).toBeNull()
     await page.keyboard.press('Escape')
     await expect(overlay).not.toBeVisible()

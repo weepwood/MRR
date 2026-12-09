@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { simulateColorMixFallback } from './helpers/color-mix-fallback'
 
 const developerModeStatusPattern = '**/api/v1/public/status/developer-mode'
 
@@ -18,6 +19,9 @@ test.describe('开发者模式标题标识', () => {
     await expect(badge).toBeVisible({ timeout: 20_000 })
     await expect(badge).toHaveText('开发者模式')
     await expect(badge).toHaveAttribute('title', '开发者模式已启用')
+    expect(await simulateColorMixFallback(page, ['.developer-mode-badge'])).toBeGreaterThan(0)
+    await expect(badge).toHaveCSS('border-top-width', '1px')
+    await expect(badge).toHaveCSS('border-top-style', 'solid')
     await expect(page.getByTestId('developer-mode-banner')).toHaveCount(0)
   })
 

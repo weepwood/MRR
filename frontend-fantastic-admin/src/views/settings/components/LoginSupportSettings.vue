@@ -125,7 +125,11 @@ const publicSupportReady = computed(() => Boolean(settings.value.systemAdminPhon
 .advanced-heading span { font-size: var(--mrr-font-size-xs); line-height: 1.6; color: var(--mrr-muted-foreground); }
 .feature-editor + .feature-editor { padding-top: var(--mrr-space-3); border-top: 1px solid var(--mrr-border); }
 .disabled { opacity: 0.62; }
-.login-preview { display: grid; gap: var(--mrr-space-2); background-color: var(--mrr-muted); background-image: radial-gradient(circle at 0 0, color-mix(in srgb, var(--mrr-primary) 10%, transparent), transparent 38%); }
+.login-preview { display: grid; gap: var(--mrr-space-2); background-color: var(--mrr-muted); }
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .login-preview { background-image: radial-gradient(circle at 0 0, color-mix(in srgb, var(--mrr-primary) 10%, transparent), transparent 38%); }
+}
 
 .login-preview > span,
 .login-preview > small { font-size: 10px; color: var(--mrr-primary); text-transform: uppercase; letter-spacing: 0.08em; }

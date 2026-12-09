@@ -207,6 +207,30 @@ defineExpose({ availableActions, inlineActions, overflowActions })
   background: color-mix(in srgb, var(--mrr-destructive) 10%, var(--mrr-card));
 }
 
+/* Chrome 86 回退：4 个 tone 变体的底色在 86 上会整条失效，行内按钮只剩 16px 图标，
+ * 可点区域与操作类型都不再可辨。复用 tones.css 的 tone-soft（已有静态定义）。 */
+@supports not (color: color-mix(in srgb, #000 50%, #fff)) {
+  .mrr-table-actions__button {
+    background: var(--mrr-muted);
+  }
+
+  .mrr-table-actions__button--primary {
+    background: var(--mrr-tone-primary-soft);
+  }
+
+  .mrr-table-actions__button--success {
+    background: var(--mrr-tone-success-soft);
+  }
+
+  .mrr-table-actions__button--warning {
+    background: var(--mrr-tone-warning-soft);
+  }
+
+  .mrr-table-actions__button--danger {
+    background: var(--mrr-tone-danger-soft);
+  }
+}
+
 .mrr-table-actions__button--more {
   color: var(--mrr-muted-foreground);
   background: transparent;
@@ -235,30 +259,6 @@ defineExpose({ availableActions, inlineActions, overflowActions })
 
 @keyframes mrr-table-actions-spin {
   to { transform: rotate(360deg); }
-}
-
-/* Chrome 86 回退：4 个 tone 变体的底色在 86 上会整条失效，行内按钮只剩 16px 图标，
- * 可点区域与操作类型都不再可辨。复用 tones.css 的 tone-soft（已有静态定义）。 */
-@supports not (color: color-mix(in srgb, #000 50%, #fff)) {
-  .mrr-table-actions__button {
-    background: var(--mrr-muted);
-  }
-
-  .mrr-table-actions__button--primary {
-    background: var(--mrr-tone-primary-soft);
-  }
-
-  .mrr-table-actions__button--success {
-    background: var(--mrr-tone-success-soft);
-  }
-
-  .mrr-table-actions__button--warning {
-    background: var(--mrr-tone-warning-soft);
-  }
-
-  .mrr-table-actions__button--danger {
-    background: var(--mrr-tone-danger-soft);
-  }
 }
 
 /* Quiet rows: same footprint and icon weight; destructive/approval colors remain semantic. */

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { simulateColorMixFallback } from './helpers/color-mix-fallback'
 
 test.use({ storageState: 'e2e/.auth/anonymous.json' })
 
@@ -52,6 +53,9 @@ test.describe('用户凭据生命周期', () => {
     // 时可能超过断言默认的 5s，故显式放宽到与同套件其他用例一致的量级。
     await expect(page).toHaveURL(/\/password\/change-required/, { timeout: 20_000 })
     await expect(page.getByRole('heading', { name: '首次登录，请设置新密码' })).toBeVisible({ timeout: 20_000 })
+    expect(await simulateColorMixFallback(page, ['.security-mark'])).toBeGreaterThan(0)
+    await expect(page.locator('.security-mark')).toHaveCSS('border-top-width', '1px')
+    await expect(page.locator('.security-mark')).toHaveCSS('border-top-style', 'solid')
 
     await page.getByPlaceholder('输入当前使用的初始密码').fill('TemporaryPassword123')
     await page.getByPlaceholder('至少 6 位，建议使用更长的易记口令').fill('A brand new password 123')

@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import postcss from 'postcss'
 import { describe, expect, it } from 'vitest'
 import { readElementPlusCss } from './read-element-plus-css'
 
@@ -96,7 +97,63 @@ function notBlockAwareness(file: string) {
   return { hasBlock: covering.size > 0, covering }
 }
 
+// A failed mixed shorthand loses width/style as well as color. Check actual
+// declarations, not merely the presence of a fallback block in the file.
+function uncoveredDirectMix(css: string): string[] {
+  const root = postcss.parse(css)
+  const hits: string[] = []
+  const probe = /^(not\s+)?\(\s*(?:color|background):\s*color-mix\(in srgb, [^)]*\)\s*\)$/i
+  const normalize = (selector: string) => selector.replace(/\s+/g, ' ').trim()
+  const fallbacks: Array<{ selectors: string[], property: string, offset: number }> = []
+  root.walkAtRules('supports', (at) => {
+    if (!probe.exec(at.params)?.[1] || at.parent?.type !== 'root') { return }
+    at.walkRules((rule) => {
+      if (rule.parent !== at) { return }
+      rule.walkDecls((decl) => {
+        if (decl.parent !== rule || decl.value.includes('color-mix(')) { return }
+        fallbacks.push({ selectors: rule.selectors.map(normalize), property: decl.prop, offset: decl.source?.start?.offset ?? 0 })
+      })
+    })
+  })
+  root.walkDecls((decl) => {
+    if (decl.prop.startsWith('--') || !decl.value.includes('color-mix(') || decl.parent?.type !== 'rule') { return }
+    const rule = decl.parent
+    let ancestor = rule.parent
+    while (ancestor) {
+      if (ancestor.type === 'atrule' && ancestor.name === 'supports' && probe.test(ancestor.params) && !probe.exec(ancestor.params)?.[1]) { return }
+      ancestor = ancestor.parent
+    }
+    const offset = decl.source?.start?.offset ?? 0
+    for (const selector of rule.selectors.map(normalize)) {
+      if (!fallbacks.some(f => f.offset > offset && f.property === decl.prop && f.selectors.includes(selector))) {
+        hits.push(`${selector} { ${decl.prop} }`)
+      }
+    }
+  })
+  return hits
+}
+
 describe('chrome 86 color-mix 回退契约', () => {
+  it('直接混色在逐选择器、逐属性层面具有能力增强或完整静态回退', () => {
+    const offenders = walk(srcRoot).flatMap((file) => {
+      const raw = fs.readFileSync(file, 'utf8')
+      const css = file.endsWith('.vue') ? [...raw.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(match => match[1]).join('\n') : raw
+      if (!css.includes('color-mix(')) { return [] }
+      return uncoveredDirectMix(css).map(hit => `${path.relative(srcRoot, file)}: ${hit}`)
+    })
+    expect(offenders).toEqual([])
+  })
+
+  it('不将颜色长属性、无关选择器、过早声明当作完整回退', () => {
+    const mixed = '.example { border: 1px solid color-mix(in srgb, var(--primary), transparent); }'
+    const fallback = (selector: string, declaration: string) => `@supports not (color: color-mix(in srgb, #000 50%, #fff)) { ${selector} { ${declaration}; } }`
+    expect(uncoveredDirectMix(mixed + fallback('.example', 'border-color: red'))).toHaveLength(1)
+    expect(uncoveredDirectMix(mixed + fallback('.other', 'border: 1px solid red'))).toHaveLength(1)
+    expect(uncoveredDirectMix(fallback('.example', 'border: 1px solid red') + mixed)).toHaveLength(1)
+    expect(uncoveredDirectMix(mixed + fallback('.example', 'border: 1px solid red'))).toEqual([])
+    expect(uncoveredDirectMix(`@supports (color: color-mix(in srgb, #000 50%, #fff)) { ${mixed} }`)).toEqual([])
+  })
+
   it('全仓不存在「先静态值再 color-mix」的假回退', () => {
     const offenders = walk(srcRoot)
       .flatMap(file => fakeFallbacks(path.relative(srcRoot, file).split(path.sep).join('/'))

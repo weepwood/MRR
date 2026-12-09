@@ -256,7 +256,7 @@ function formatDateKey(bucket: string) {
 @supports not (color: color-mix(in srgb, #000 50%, #fff)) {
   .section-heading small {
     background: var(--mrr-tone-primary-soft);
-    border-color: var(--mrr-tone-primary-border);
+    border: 1px solid var(--mrr-tone-primary-border);
   }
 }
 

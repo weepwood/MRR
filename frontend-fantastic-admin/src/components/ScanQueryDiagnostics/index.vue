@@ -4,6 +4,7 @@ import axios from 'axios'
 import { computed, onBeforeUnmount, onDeactivated, ref, useTemplateRef, watch } from 'vue'
 import { diagnoseQuery } from '@/api/modules/query-diagnostics'
 import AppEmpty from '@/components/AppEmpty/index.vue'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 import { ACTION_DIALOG_Z_INDEX } from '@/ui/components/ActionDialog'
 import useAuth from '@/utils/composables/useAuth'
 
@@ -239,15 +240,15 @@ onBeforeUnmount(resetReport)
 </script>
 
 <template>
-  <el-dialog
+  <MrrDialog
     v-model="visible"
     title="病案查询诊断"
     width="min(760px, calc(100% - 24px))"
     class="query-diagnostics"
-    modal-class="query-diagnostics-overlay"
+    overlay-class="query-diagnostics-overlay"
     align-center
     :z-index="ACTION_DIALOG_Z_INDEX"
-    append-to-body
+
     destroy-on-close
     @close="dismiss"
   >
@@ -370,7 +371,7 @@ onBeforeUnmount(resetReport)
         </el-button>
       </div>
     </template>
-  </el-dialog>
+  </MrrDialog>
 </template>
 
 <style scoped>
@@ -385,14 +386,14 @@ onBeforeUnmount(resetReport)
   animation-timing-function: var(--mrr-ease-out);
 }
 
-:global(.el-dialog.query-diagnostics) {
+:global(body .el-dialog.mrr-dialog-shell.mrr-dialog-shell--business.query-diagnostics) {
   box-sizing: border-box;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   height: min(42rem, calc(100vh - 24px));
 }
 
-:global(.query-diagnostics > .el-dialog__body) {
+:global(body .mrr-dialog-shell--business.query-diagnostics > .mrr-dialog-body) {
   display: flex;
   min-width: 0;
   min-height: 0;

@@ -9,6 +9,7 @@ import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
@@ -325,7 +326,7 @@ async function skipRollbackPage() {
       <ClassificationReview v-if="selectedJob" :job-id="selectedJob" />
     </MrrSectionCard>
 
-    <el-dialog v-model="rollbackOpen" align-center title="自动归类回退预览" width="min(900px, 95vw)">
+    <MrrDialog v-model="rollbackOpen" align-center title="自动归类回退预览" :destroy-on-close="false" width="min(900px, 95vw)">
       <el-alert
         type="warning"
         :closable="false"
@@ -335,7 +336,7 @@ async function skipRollbackPage() {
       <p v-if="rollbackMessage" class="ocr-batches__rollback-result" aria-live="polite">
         {{ rollbackMessage }}
       </p>
-      <el-table :data="rollbackRows">
+      <el-table class="ocr-batches__rollback-table" :data="rollbackRows">
         <el-table-column v-bind="tableSequenceColumn(0, rollbackRows.length)" />
         <el-table-column prop="scanId" label="影像 ID" /><el-table-column prop="newType" label="自动类型" /><el-table-column label="可回退">
           <template #default="{ row }">
@@ -352,7 +353,7 @@ async function skipRollbackPage() {
           回退本页可撤销项（最多 50 页）
         </el-button>
       </template>
-    </el-dialog>
+    </MrrDialog>
   </MrrPageShell>
 </template>
 
@@ -441,7 +442,7 @@ async function skipRollbackPage() {
   color: var(--mrr-foreground);
 }
 
-.el-dialog .el-table {
+.ocr-batches__rollback-table {
   margin-top: var(--mrr-space-3);
 }
 </style>

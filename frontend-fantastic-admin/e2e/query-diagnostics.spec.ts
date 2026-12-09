@@ -133,6 +133,8 @@ test('诊断弹窗按步骤中文化展示，样本用表格而不是原始 JSON
   await page.getByRole('button', { name: '排查本次查询' }).click()
 
   const dialog = page.getByRole('dialog', { name: '病案查询诊断' })
+  await expect(dialog.locator('.mrr-dialog-shell--business')).toBeVisible()
+  expect(await dialog.evaluate(el => el.closest('.el-overlay')?.parentElement === document.body)).toBe(true)
   await expect(dialog).toBeVisible()
   // 状态与标题都翻成中文，code 只作为次要线索保留
   await expect(dialog).toContainText('主档兼容匹配')

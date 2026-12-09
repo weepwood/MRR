@@ -107,3 +107,36 @@ test('批次首次加载、读取失败与空结果使用明确的独立反馈',
   await page.getByRole('button', { name: '重试', exact: true }).click()
   await expect(page.getByText('暂无批次记录，可在上方创建')).toBeVisible()
 })
+
+test('OCR 回退预览使用共享弹窗，关闭不发出回退请求', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const batch = { ...runningBatch, status: 'PAUSED', autoApply: true, autoAppliedCount: 1 }
+  let previews = 0
+  let writes = 0
+  await page.route('**/api/v1/ocr/batches**', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname.endsWith('/rollback/preview')) {
+      previews++
+      await route.fulfill({ json: reply([{ auditId: 1, scanId: 9201, newType: 2, typeVersion: 1, eligible: true }]) })
+    }
+    else if (url.pathname.endsWith('/rollback')) {
+      writes++
+      await route.fulfill({ json: reply({ reverted: 1, skipped: 0, nextAfterAuditId: 1 }) })
+    }
+    else {
+      await route.fulfill({ json: reply([batch]) })
+    }
+  })
+  await page.goto('/ocr-batches')
+  await page.getByRole('row', { name: /synthetic-running/ }).getByRole('button', { name: '更多操作' }).click()
+  await page.getByRole('menuitem', { name: '回退预览', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '自动归类回退预览' })
+  await expect(dialog.locator('.mrr-dialog-shell--business')).toBeVisible()
+  expect(await dialog.evaluate(el => el.closest('.el-overlay')?.parentElement === document.body)).toBe(true)
+  await expect(dialog.getByRole('cell', { name: '9201', exact: true })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: '回退本页可撤销项（最多 50 页）' })).toBeEnabled()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  expect(previews).toBe(1)
+  expect(writes).toBe(0)
+})

@@ -21,6 +21,8 @@ test('管理员提交 OSS 凭据后清空输入并提示重启', async ({ page }
   await page.goto('/oss-browser')
   await page.getByRole('button', { name: '配置 OSS 存储' }).click()
   const dialog = page.getByRole('dialog', { name: '配置 OSS 存储' })
+  await expect(dialog.locator('.mrr-dialog-shell--business')).toBeVisible()
+  expect(await dialog.evaluate(el => el.closest('.el-overlay')?.parentElement === document.body)).toBe(true)
   await dialog.getByLabel('AccessKey ID').fill('synthetic-id')
   await dialog.getByLabel('AccessKey Secret').fill('synthetic-secret')
   await dialog.getByLabel('当前管理员密码').fill('synthetic-password')

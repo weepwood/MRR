@@ -62,13 +62,7 @@ describe('唯一基础控件归属', () => {
     // after migrating the caller and verifying its behavior. Gallery comparisons
     // intentionally exercise both the underlying primitive and the wrapper.
     const pending: Record<string, Record<string, number>> = {
-      dialog: {
-        'components/ScanQueryDiagnostics/index.vue': 1,
-        'views/ocr-batches/index.vue': 1,
-        'views/oss-browser/OssCapabilityDialog.vue': 1,
-        'views/oss-browser/OssCredentialDialog.vue': 1,
-        'views/patients/components/PatientImportDialog.vue': 1,
-      },
+      dialog: {},
       drawer: {
         'views/data-relations/index.vue': 1,
         'views/oss-migration/index.vue': 1,

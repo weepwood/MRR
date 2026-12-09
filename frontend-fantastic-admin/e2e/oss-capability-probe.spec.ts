@@ -14,6 +14,8 @@ test('能力检测默认只读，写入必须确认，报告区分未确认结�
   await page.goto('/oss-browser')
   await page.getByRole('button', { name: '存储能力检测', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'OSS 存储能力检测' })
+  await expect(dialog.locator('.mrr-dialog-shell--business')).toBeVisible()
+  expect(await dialog.evaluate(el => el.closest('.el-overlay')?.parentElement === document.body)).toBe(true)
   await expect(dialog.getByRole('button', { name: '开始只读检测' })).toBeEnabled()
   await expect(dialog.getByRole('button', { name: '开始隔离写入检测' })).toBeDisabled()
   await dialog.getByRole('button', { name: '开始只读检测' }).click()

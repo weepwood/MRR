@@ -5,6 +5,7 @@ import { ElMessage } from 'element-plus'
 import { computed, onBeforeUnmount, onDeactivated, reactive, ref } from 'vue'
 import { getBackendRestartStatus, requestBackendRestart } from '@/api/modules/backend-restart'
 import { getOssCredentialStatus, resetOssStorageDemo, saveOssCredentials } from '@/api/modules/oss-credentials'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 
 const demoMode = import.meta.env.VITE_APP_DEMO_MODE
 const visible = ref(false)
@@ -17,6 +18,8 @@ const restartAvailable = ref(false)
 const restartPhase = ref<'idle' | 'confirm' | 'waiting' | 'timeout'>('idle')
 const restartPassword = ref('')
 const restartMessage = ref('')
+let requestGeneration = 0
+const secure = computed(() => window.isSecureContext || ['localhost', '127.0.0.1', '::1', '[::1]'].includes(window.location.hostname))
 const restartBusy = computed(() => restartPhase.value === 'waiting')
 const disabled = computed(() => !status.value?.enabled || !secure.value || saving.value || restartPhase.value !== 'idle')
 async function readRestartAvailability() {
@@ -34,8 +37,6 @@ async function readRestartAvailability() {
   catch { if (generation === requestGeneration) { restartAvailable.value = false } }
 }
 const targetDisabled = computed(() => disabled.value || !!status.value?.targetLocked)
-let requestGeneration = 0
-const secure = computed(() => window.isSecureContext || ['localhost', '127.0.0.1', '::1', '[::1]'].includes(window.location.hostname))
 
 function reset() {
   form.accessKeyId = ''
@@ -141,7 +142,8 @@ async function restart() {
   }
   finally { restartPassword.value = '' }
   const deadline = Date.now() + 180000
-  while (generation === requestGeneration && visible.value && Date.now() < deadline) {
+  while (Date.now() < deadline) {
+    if (generation !== requestGeneration || !visible.value) { return }
     await new Promise(resolve => window.setTimeout(resolve, 2000))
     if (generation !== requestGeneration || !visible.value) { return }
     try {
@@ -198,31 +200,45 @@ defineExpose({ open })
 </script>
 
 <template>
-  <el-dialog v-model="visible" align-center append-to-body title="配置 OSS 存储" width="min(640px, 94vw)" destroy-on-close :close-on-click-modal="!saving && !restartBusy" :close-on-press-escape="!saving && !restartBusy" :show-close="!saving && !restartBusy" @close="close">
-    <div v-if="loading" role="status">正在读取存储配置…</div>
+  <MrrDialog v-model="visible" align-center title="配置 OSS 存储" width="min(640px, 94vw)" destroy-on-close :close-on-click-overlay="!saving && !restartBusy" :close-on-press-escape="!saving && !restartBusy" :closable="!saving && !restartBusy" @close="close">
+    <div v-if="loading" role="status">
+      正在读取存储配置…
+    </div>
     <div v-else-if="failed" class="oss-config-stack">
       <el-alert title="无法读取 OSS 配置，请稍后重试。" type="error" :closable="false" />
-      <el-button @click="open">重新读取</el-button>
+      <el-button @click="open">
+        重新读取
+      </el-button>
     </div>
     <div v-else-if="status" class="oss-config-stack">
       <div v-if="!secure || !status.enabled || status.pendingRestart" class="oss-config-notices">
         <el-alert v-if="!secure" title="请使用 HTTPS 或本机地址配置凭据。" type="warning" :closable="false" />
         <el-alert v-else-if="!status.enabled" title="服务器尚未启用 OSS 凭据管理，请先配置凭据保护密钥。" type="warning" :closable="false" />
         <el-alert v-if="status.pendingRestart" title="凭据已保存，重启服务后生效。" type="success" :closable="false" />
-        <p v-if="status.pendingRestart && !restartAvailable && restartPhase === 'idle'" class="oss-section-hint">网页重启不可用时，请联系运维人员重启后端。</p>
+        <p v-if="status.pendingRestart && !restartAvailable && restartPhase === 'idle'" class="oss-section-hint">
+          网页重启不可用时，请联系运维人员重启后端。
+        </p>
       </div>
       <div v-if="demoMode" class="oss-demo-note">
         <span>模拟环境 · 请勿输入真实凭据</span>
         <div class="oss-demo-actions">
-          <el-button link type="primary" :disabled="disabled" @click="fillDemo">填入演示凭据</el-button>
-          <el-button v-if="status.targetLocked" link :disabled="saving || restartPhase !== 'idle'" @click="resetDemo">重置演示配置</el-button>
+          <el-button link type="primary" :disabled="disabled" @click="fillDemo">
+            填入演示凭据
+          </el-button>
+          <el-button v-if="status.targetLocked" link :disabled="saving || restartPhase !== 'idle'" @click="resetDemo">
+            重置演示配置
+          </el-button>
         </div>
       </div>
       <section v-if="restartPhase !== 'idle'" class="oss-config-section" aria-live="polite">
         <div class="oss-section-heading">
           <h3>{{ restartPhase === 'confirm' ? '确认重启后端' : '服务重启状态' }}</h3>
-          <p v-if="restartPhase === 'confirm'">后端请求将短暂中断；如有正在执行的写请求或后台任务，系统会拒绝重启。</p>
-          <p v-else>{{ restartMessage }}</p>
+          <p v-if="restartPhase === 'confirm'">
+            后端请求将短暂中断；如有正在执行的写请求或后台任务，系统会拒绝重启。
+          </p>
+          <p v-else>
+            {{ restartMessage }}
+          </p>
         </div>
         <el-form v-if="restartPhase === 'confirm'" label-position="top" @submit.prevent="restart">
           <el-form-item label="重启确认密码">
@@ -254,7 +270,9 @@ defineExpose({ open })
               <el-option label="Virtual host（Bucket 子域名）" :value="false" />
             </el-select>
           </el-form-item>
-          <p class="oss-field-note">HTTP 仅在服务端明确允许时使用，建议 HTTPS。私有 CA 由服务器 JVM 信任库管理，不关闭证书验证。</p>
+          <p class="oss-field-note">
+            HTTP 仅在服务端明确允许时使用，建议 HTTPS。私有 CA 由服务器 JVM 信任库管理，不关闭证书验证。
+          </p>
         </section>
         <section class="oss-config-section">
           <div class="oss-section-heading">
@@ -282,41 +300,58 @@ defineExpose({ open })
     <template #footer>
       <div class="oss-config-footer">
         <template v-if="restartPhase === 'confirm'">
-          <el-button @click="restartPassword = ''; restartPhase = 'idle'">取消重启</el-button>
-          <el-button type="danger" :disabled="!restartPassword" @click="restart">确认重启</el-button>
+          <el-button @click="restartPassword = ''; restartPhase = 'idle'">
+            取消重启
+          </el-button>
+          <el-button type="danger" :disabled="!restartPassword" @click="restart">
+            确认重启
+          </el-button>
         </template>
         <template v-else-if="restartPhase === 'waiting'">
-          <el-button :loading="true" disabled>等待服务恢复</el-button>
+          <el-button :loading="true" disabled>
+            等待服务恢复
+          </el-button>
         </template>
         <template v-else-if="restartPhase === 'timeout'">
-          <el-button @click="close">关闭</el-button>
+          <el-button @click="close">
+            关闭
+          </el-button>
         </template>
         <template v-else>
-          <el-button :disabled="saving" @click="close">取消</el-button>
-          <el-button v-if="status?.pendingRestart && restartAvailable" :disabled="saving || !secure" @click="restartPhase = 'confirm'">重启后端</el-button>
-          <el-button native-type="submit" form="oss-storage-config-form" type="primary" :loading="saving" :disabled="disabled || loading || failed">保存配置</el-button>
+          <el-button :disabled="saving" @click="close">
+            取消
+          </el-button>
+          <el-button v-if="status?.pendingRestart && restartAvailable" :disabled="saving || !secure" @click="restartPhase = 'confirm'">
+            重启后端
+          </el-button>
+          <el-button native-type="submit" form="oss-storage-config-form" type="primary" :loading="saving" :disabled="disabled || loading || failed">
+            保存配置
+          </el-button>
         </template>
       </div>
     </template>
-  </el-dialog>
+  </MrrDialog>
 </template>
 
 <style scoped>
-.oss-field-note { margin: 0; font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.6; }
-.oss-config-stack, .oss-config-form { display: flex; flex-direction: column; gap: var(--mrr-space-5, 20px); }
+.oss-field-note { margin: 0; font-size: 12px; line-height: 1.6; color: var(--el-text-color-secondary); }
+
+.oss-config-stack,
+.oss-config-form { display: flex; flex-direction: column; gap: var(--mrr-space-5, 20px); }
 .oss-config-notices { display: flex; flex-direction: column; gap: var(--mrr-space-3, 12px); }
-.oss-demo-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--mrr-space-2, 8px); font-size: 12px; color: var(--mrr-muted-foreground); }
-.oss-demo-actions { display: flex; align-items: center; gap: var(--mrr-space-2, 8px); }
+.oss-demo-note { display: flex; flex-wrap: wrap; gap: var(--mrr-space-2, 8px); align-items: center; justify-content: space-between; font-size: 12px; color: var(--mrr-muted-foreground); }
+.oss-demo-actions { display: flex; gap: var(--mrr-space-2, 8px); align-items: center; }
 .oss-demo-actions :deep(.el-button + .el-button) { margin-left: 0; }
 .oss-config-section { display: flex; flex-direction: column; gap: var(--mrr-space-3, 12px); min-width: 0; }
-.oss-config-section + .oss-config-section { border-top: 1px solid var(--el-border-color-lighter); padding-top: var(--mrr-space-5, 20px); }
+.oss-config-section + .oss-config-section { padding-top: var(--mrr-space-5, 20px); border-top: 1px solid var(--el-border-color-lighter); }
 .oss-section-heading { display: flex; flex-direction: column; gap: var(--mrr-space-1, 4px); }
 .oss-section-heading h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .oss-section-heading p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--mrr-muted-foreground); }
-.oss-config-form :deep(.el-form-item) { margin-bottom: 0; min-width: 0; }
+.oss-config-form :deep(.el-form-item) { min-width: 0; margin-bottom: 0; }
 .oss-field-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--mrr-space-4, 16px); }
-.oss-section-hint { margin: 0; font-size: 12px; color: var(--mrr-muted-foreground); line-height: 1.5; }
-.oss-config-footer { display: flex; justify-content: flex-end; gap: var(--mrr-space-2, 8px); }
+.oss-section-hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--mrr-muted-foreground); }
+.oss-config-footer { display: flex; gap: var(--mrr-space-2, 8px); justify-content: flex-end; }
 .oss-config-footer :deep(.el-button + .el-button) { margin-left: 0; }
+
 @media (max-width: 520px) { .oss-field-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>

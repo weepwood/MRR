@@ -40,6 +40,13 @@ class ToolchainContractTest(unittest.TestCase):
         install = source.index('RUN pnpm install --frozen-lockfile')
         self.assertIn('frontend-fantastic-admin/pnpm-workspace.yaml', source[:install])
         self.assertNotIn('frontend-fantastic-admin/.npmrc', source)
+        self.assertIn('COPY frontend-fantastic-admin/patches/ ./patches/', source[:install])
+        patch = ROOT / 'frontend-fantastic-admin/patches/element-plus@2.14.3.patch'
+        self.assertTrue(patch.is_file())
+        import hashlib
+        lockfile = (ROOT / 'frontend-fantastic-admin/pnpm-lock.yaml').read_text(encoding='utf-8')
+        self.assertIn(hashlib.sha256(patch.read_bytes()).hexdigest(), lockfile)
+
 
     def test_source_archive_requires_explicit_identity(self):
         source = (ROOT / 'backend-repo/Dockerfile').read_text(encoding='utf-8')

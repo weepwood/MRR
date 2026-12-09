@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { simulateColorMixFallback } from './helpers/color-mix-fallback'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 
 test.describe('系统设置搜索', () => {
@@ -10,16 +11,7 @@ test.describe('系统设置搜索', () => {
     await search.fill('  oss  ')
     const firstResult = page.getByRole('option', { name: /默认图片来源.*档案浏览/ })
     await expect(firstResult).toBeVisible()
-    const changed = await page.evaluate(() => {
-      let count = 0
-      for (const style of document.querySelectorAll('style')) {
-        const css = style.textContent || ''
-        if (!css.includes('.settings-search-empty') || !css.includes('.settings-search-popper')) { continue }
-        const next = css.replace(/@supports\s*\(color:\s*color-mix\(in srgb, #000 50%, #fff\)\)/g, '@supports (display: mrr-unsupported)')
-        if (next !== css) { style.textContent = next; count++ }
-      }
-      return count
-    })
+    const changed = await simulateColorMixFallback(page, ['.settings-search-empty', '.settings-search-popper'], { invalidateDeclarations: false, requireAllMarkers: true })
     expect(changed).toBeGreaterThan(0)
     const popper = page.locator('.settings-search-popper:visible')
     await expect.poll(() => popper.evaluate((el) => {

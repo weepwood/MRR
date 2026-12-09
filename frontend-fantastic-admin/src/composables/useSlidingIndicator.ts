@@ -14,6 +14,7 @@ export function useSlidingIndicator(
   getSelected: SelectedGetter,
   options: SlidingIndicatorOptions = {},
 ) {
+  let disposed = false
   let resizeObserver: ResizeObserver | undefined
   let observedTrack: HTMLElement | null = null
   let observedSelected: HTMLElement | null = null
@@ -54,23 +55,24 @@ export function useSlidingIndicator(
   }
 
   function handleObservedResize(entries: ResizeObserverEntry[]) {
+    if (disposed) { return }
+    // Consume every initial observation, even when an earlier entry resized.
+    let hasResized = false
+    for (const entry of entries) {
+      if (!initialObservations.delete(entry.target)) { hasResized = true }
+    }
     if (pendingSelected && pendingSelected.offsetWidth > 0 && entries.some(entry => entry.target === pendingSelected)) {
       const animate = pendingAnimate
-      for (const entry of entries) { initialObservations.delete(entry.target) }
       pendingSelected = null
       pendingAnimate = false
       place(animate)
       return
     }
-    const hasResized = entries.some((entry) => {
-      const isInitial = initialObservations.has(entry.target)
-      initialObservations.delete(entry.target)
-      return !isInitial
-    })
     if (hasResized) { place(false) }
   }
 
   function place(animate: boolean) {
+    if (disposed) { return }
     const track = getTrack()
     if (!track) { return }
     const selected = getSelected(track)
@@ -105,6 +107,7 @@ export function useSlidingIndicator(
   }
 
   function schedulePlace(animate: boolean) {
+    if (disposed) { return }
     if (placeFrame) { cancelAnimationFrame(placeFrame) }
     if (typeof requestAnimationFrame === 'undefined') {
       place(animate)
@@ -117,7 +120,7 @@ export function useSlidingIndicator(
   }
 
   function refresh(animate = true) {
-    void nextTick(() => schedulePlace(animate))
+    if (!disposed) { void nextTick(() => schedulePlace(animate)) }
   }
 
   function handleResize() {
@@ -126,6 +129,7 @@ export function useSlidingIndicator(
 
   onMounted(() => {
     void nextTick(() => {
+      if (disposed) { return }
       if (typeof ResizeObserver !== 'undefined') {
         resizeObserver = new ResizeObserver(handleObservedResize)
       }
@@ -135,6 +139,7 @@ export function useSlidingIndicator(
   })
 
   onBeforeUnmount(() => {
+    disposed = true
     resizeObserver?.disconnect()
     window.removeEventListener('resize', handleResize)
     if (placeFrame) { cancelAnimationFrame(placeFrame) }

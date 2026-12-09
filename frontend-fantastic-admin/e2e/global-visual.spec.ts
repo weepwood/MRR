@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
+import { simulateColorMixFallback } from './helpers/color-mix-fallback'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 
 test.beforeEach(async ({ page }) => { await isolateLocalVisualSettings(page) })
@@ -123,16 +124,7 @@ for (const theme of ['light', 'dark'] as const) {
 
     // Disable the positive capability branch in the actual dev stylesheet.
     // This exercises the authored static baseline, not a late CSS override.
-    const changed = await page.evaluate(() => {
-      let count = 0
-      for (const style of document.querySelectorAll('style')) {
-        const css = style.textContent || ''
-        if (!css.includes('--el-table-row-hover-bg-color: color-mix')) { continue }
-        const next = css.replace(/@supports\s*\(color:\s*color-mix\(in srgb, #000 50%, #fff\)\)/g, '@supports (display: mrr-unsupported)')
-        if (next !== css) { style.textContent = next; count++ }
-      }
-      return count
-    })
+    const changed = await simulateColorMixFallback(page, ['--el-table-row-hover-bg-color: color-mix'], { invalidateDeclarations: false, requireAllMarkers: true })
     expect(changed).toBeGreaterThan(0)
     const table = page.locator('.el-table').first()
     await expect(table).toBeVisible()

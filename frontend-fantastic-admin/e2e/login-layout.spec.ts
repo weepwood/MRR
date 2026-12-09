@@ -266,16 +266,7 @@ test.describe('登录页统一设计', () => {
 
     // Exercise the actual authored baseline by disabling only this component's
     // enhancement block. This is not a Chrome 86 engine emulation.
-    const changed = await page.evaluate(() => {
-      let count = 0
-      for (const style of document.querySelectorAll('style')) {
-        const css = style.textContent || ''
-        if (!css.includes('.brand-heading') || !css.includes('.environment-group')) { continue }
-        const next = css.replace(/@supports\s*\(color:\s*color-mix\(in srgb, #000 50%, #fff\)\)/g, '@supports (display: mrr-unsupported)')
-        if (next !== css) { style.textContent = next; count++ }
-      }
-      return count
-    })
+    const changed = await simulateColorMixFallback(page, ['.brand-heading', '.environment-group'], { invalidateDeclarations: false, requireAllMarkers: true })
     expect(changed).toBeGreaterThan(0)
     for (const [selector, property, token] of [
       ['.environment-group', 'background-color', '--mrr-card'],

@@ -258,3 +258,13 @@
 - OCR创建回执使用独立actionGeneration及发起时的archiveId；全文权限变化只影响读取，创建/取消进行中保留任务跟踪，不因权限切换的读代次而丢弃有效回执。创建/取消结果不明确独立显示待核对提示，普通全文读取不清除此提示，需显式刷新后重新核对。保留原目标/会话切换清理及服务端权限检查。分类建议按已核对服务端枚举使用MrrStatusTag：PENDING warning，ACCEPTED/OVERRIDDEN/已自动应用 success，REJECTED/SUPERSEDED/未知 neutral；不修改服务端状态，不把拒绝当成系统错误。
 - 新增7项单测（5项分类审核并发/权限/分页/拒绝/会话，2项OCR写入与全文权限变化），4文件28/28定向通过；6个spec Chromium同轮23/23，含实际ClassificationReview合成测试入口的提交互斥、失败后刷新恢复及拒绝状态。该入口仅在测试fixture，非新增生产入口。首轮类型检查发现表格插槽行需转换为ClassificationSuggestion，补齐转换后正式pnpm lint通过；完整Vitest 218文件1472/1472同轮通过。最终生产构建、Chrome86门禁11/11及dist静态检查通过（50处已匹配静态回退混色、39处Level4、1处依赖容器区间提示）。已有Vue测试替身警告、依赖兼容提示仍在。未逐一验证所有业务状态主题/视口、跨面板并发、真实Chrome86/医院或全量E2E、后端全套测试。
 - 下一期进入历史整合差异与重复实现审查、依赖/CI门禁及最终综合验收。不推送或发布。
+
+
+## 第十期 E：历史整合、重复实现及首批依赖构建门禁审查
+
+- 基线 64cbc653，84个本地提交、326文件+9908/-3074。累计diff --check通过，复核历史整合记录及恢复引用：33个归档引用对应25个不同提交头，其中6个为当前HEAD祖先；其余保留历史参考，不能据此认定遗漏合并。对CI观测、诊断HTTP、导出预约、HTTP影像客户端、日志保留、OCR进程、响应指标队列、运行错误队列、Tomcat关闭及首页视口共10个历史提交重新执行git apply --reverse --check，全部通过；不重复cherry-pick。PatientImportDialog仍仅测试引用，与此前不恢复入口的决定一致，保留其代码及测试，不启用或擅删。旧隐私协议、查询历史草稿及其他非祖先归档未重新全面语义审查。
+- 共享useSlidingIndicator发现挂载/刷新nextTick在卸载后仍可能注册监听、观察器或安排帧，新增disposed保护，拒绝迟到回调，保留现有取消帧机制；ResizeObserver混合批次完整消费首次通知，避免some短路遗漏。新增2项生命周期单测并扩展原混合批次断言。将global-visual/login-layout/settings-search三处混色分支切换代码归并到已有helper，保留原多标记全部匹配与仅分支切换模式，其他调用默认继续模拟声明失效。没有新建第二套页签或兼容性引擎。
+- CI增量lint原仅检查src/scripts/e2e且仅JS/TS/Vue，遗漏实验、live测试及配置。覆盖整个前端变更路径中受支持的ESLint文件类型，Stylelint仍遵循正式src范围；lint规则、依赖清单/锁文件/补丁和检查脚本变化选择完整eslint及src stylelint，删除配置也触发完整检查，普通源码仍增量。增加4项Node契约测试，在quality-gate既有frontend lint步骤执行，不改工作流触发条件或发布规则。该改动仅覆盖选中frontend job的路径，不宣称release/integration替代路径已全部补齐。
+- 发现后端Dockerfile前端冻结安装层遗漏Element Plus补丁目录，新增COPY patches在install前。扩展工具链契约检查复制顺序与补丁SHA256；隔离临时目录使用pnpm10.33.0 offline/frozen/lockfile-only/ignore-scripts复现缺少补丁ENOENT退出254、补齐后退出0。真实Docker服务不可用，未构建镜像；这不是完整依赖安装或容器验收。package.json、pnpm-workspace.yaml、pnpm-lock.yaml及补丁字节未改；不降低成熟期、安全审核或脚本策略。本地Node26.12.0，CI固定Node24.15.0，未实际运行CI runner。
+- 验证：页签及归属单测7/7，11个spec Chromium同轮54/54；新增独立lint选择测试4/4；全量Vitest218文件1474/1474，实际累计diff触发完整增量lint命令通过，正式pnpm lint、生产构建、Chrome86门禁11/11及dist检查通过（50处已匹配回退混色、39处Level4、1处容器查询提示不变）。Python仓库工具测试325项（317通过、8跳过），发布基线v1.2.4、679测试文件清单无focused/disabled、主线引用、工程文档与工具链配置均通过；工具测试中的发布文字为合成fixture，并未实际发布。真实Chrome86、全量浏览器、Docker镜像、Windows/医院及后端全套测试未完成，未进行联网依赖漏洞扫描。
+- 下一期继续核查release/integration替代路径的lint覆盖、补丁及供应链门禁和CI选择范围，然后最终综合浏览器验收；不重新启用旧工作树，不推送发布。

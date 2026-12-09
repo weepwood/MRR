@@ -19,8 +19,8 @@ class ResizeObserverMock {
     this.disconnected = true
   }
 
-  trigger() {
-    const entries = [...this.observed].map(target => ({
+  trigger(targets = [...this.observed]) {
+    const entries = targets.map(target => ({
       target,
       contentRect: target.getBoundingClientRect(),
     }) as ResizeObserverEntry)
@@ -58,6 +58,62 @@ afterEach(() => {
 })
 
 describe('useSlidingIndicator', () => {
+  it('卸载早于nextTick时不重新注册观察器和窗口监听', async () => {
+    const listener = vi.spyOn(window, 'addEventListener')
+    let refresh!: (animate?: boolean) => void
+    const Demo = defineComponent({
+      setup() {
+        const track = ref<HTMLElement>()
+        refresh = useSlidingIndicator(() => track.value, el => el.querySelector('button')).refresh
+        return { track }
+      },
+      template: '<div ref="track"><button>Tab</button></div>',
+    })
+    const wrapper = mount(Demo, { attachTo: document.body })
+    try {
+      refresh()
+      wrapper.unmount()
+      await nextTick()
+      await nextTick()
+      refresh()
+      await nextTick()
+      expect(ResizeObserverMock.instances).toHaveLength(0)
+      expect(listener.mock.calls.filter(([name]) => name === 'resize')).toHaveLength(0)
+      expect(frames.size).toBe(0)
+    }
+    finally { listener.mockRestore() }
+  })
+
+  it('挂载后排队刷新在卸载时取消，迟到观察器不得修改旧底板', async () => {
+    let refresh!: (animate?: boolean) => void
+    const Demo = defineComponent({
+      setup() {
+        const track = ref<HTMLElement>()
+        refresh = useSlidingIndicator(() => track.value, el => el.querySelector('button')).refresh
+        return { track }
+      },
+      template: '<div ref="track"><button>Tab</button></div>',
+    })
+    const wrapper = mount(Demo, { attachTo: document.body })
+    const track = wrapper.get('div').element as HTMLElement
+    const button = wrapper.get('button').element as HTMLElement
+    Object.defineProperty(button, 'offsetWidth', { value: 60, configurable: true })
+    await nextTick()
+    await nextTick()
+    flushFrames()
+    const observer = ResizeObserverMock.instances[0]
+    expect(track.style.getPropertyValue('--mrr-indicator-width')).toBe('60px')
+    refresh()
+    wrapper.unmount()
+    Object.defineProperty(button, 'offsetWidth', { value: 100, configurable: true })
+    observer.trigger([track, button])
+    await nextTick()
+    await nextTick()
+    expect(observer.disconnected).toBe(true)
+    expect(frames.size).toBe(0)
+    expect(track.style.getPropertyValue('--mrr-indicator-width')).toBe('60px')
+  })
+
   it('首次定位不播放动画，切换后跟随选项宽度，尺寸变化静默重算', async () => {
     let refresh: ((animate?: boolean) => void) | undefined
     const active = ref('first')
@@ -103,7 +159,12 @@ describe('useSlidingIndicator', () => {
     expect(observer.observed.has(track)).toBe(true)
     expect(observer.observed.has(first)).toBe(true)
 
-    observer.trigger() // consume the initial ResizeObserver notifications
+    observer.trigger([track])
+    observer.trigger([track, first]) // a resize must consume the later initial observation too
+    flushFrames()
+    observer.trigger([first])
+    expect(track.hasAttribute('data-indicator-still')).toBe(true)
+    flushFrames()
     await wrapper.get('[data-tab="second"]').trigger('click')
     await nextTick()
     await nextTick()

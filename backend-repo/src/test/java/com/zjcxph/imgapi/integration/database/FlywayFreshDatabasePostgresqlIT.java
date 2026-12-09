@@ -1432,6 +1432,142 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
         }
     }
 
+    @Test
+    @DisplayName("患者关联证据快照与数据库一对一约束")
+    void patientLinkEvidenceVersionAndUniqueReference() throws Exception {
+        String adminUrl = postgresqlJdbcUrl();
+        String database = "mrr_patient_evidence_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        createDatabase(adminUrl, database);
+        try {
+            String url = databaseUrl(adminUrl, database);
+            assertThat(newFlyway(url).migrate().success).isTrue();
+            var ds = new org.springframework.jdbc.datasource.DriverManagerDataSource(url, postgresqlUsername(), postgresqlPassword());
+            var jdbc = new org.springframework.jdbc.core.JdbcTemplate(ds);
+            long archive = jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000001','456') RETURNING id",Long.class);
+            int patient = jdbc.queryForObject("INSERT INTO app.mr_patient(bah,sjh,name) VALUES ('10000001','000456','Synthetic') RETURNING id",Integer.class);
+            String q = "SELECT * FROM app.archive_patient_link_evidence_v1(?)";
+            java.util.function.Supplier<java.util.Map<String,Object>> evidence=()->jdbc.queryForMap(q,patient);
+            assertThat(jdbc.queryForList(q,Integer.MAX_VALUE)).isEmpty();
+            var first=evidence.get();
+            assertThat(first).containsEntry("evidence_state","SNAPSHOT_CANDIDATE").containsEntry("candidate_archive_id",archive)
+                    .containsOnlyKeys("source_id","candidate_archive_id","evidence_state","evidence_fingerprint","rule_version");
+            String fingerprint=(String)first.get("evidence_fingerprint");
+            int implicit=jdbc.queryForObject("INSERT INTO app.mr_patient(bah) VALUES ('000456') RETURNING id",Integer.class);
+            assertThat(jdbc.queryForMap("SELECT * FROM app.archive_patient_reconciliation_v1(?,?,1)",(long)patient-1,(long)patient))
+                    .containsEntry("proposal_state","PATIENT_MULTIPLE_SOURCES").containsEntry("rule_version",2);
+            assertThat(evidence.get()).containsEntry("evidence_state","PATIENT_MULTIPLE_SOURCES").containsEntry("evidence_fingerprint",null);
+            jdbc.update("DELETE FROM app.mr_patient WHERE id=?",implicit);
+            assertThat(fingerprint).matches("[0-9a-f]{64}");
+            assertThat(jdbc.queryForObject("""
+                    SELECT EXISTS (SELECT 1 FROM pg_proc p
+                      CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl
+                      WHERE p.oid='app.archive_patient_link_evidence_v1(integer)'::regprocedure
+                        AND acl.grantee=0 AND acl.privilege_type='EXECUTE')
+                    """,Boolean.class)).isFalse();
+            assertThat(evidence.get()).isEqualTo(first);
+            jdbc.update("UPDATE app.mr_patient SET name='Synthetic revised' WHERE id=?",patient);
+            assertThat(evidence.get().get("evidence_fingerprint")).isNotEqualTo(fingerprint);
+            String revised=(String)evidence.get().get("evidence_fingerprint");
+            jdbc.update("UPDATE app.mr_archive SET patient_name='Synthetic archive' WHERE id=?",archive);
+            assertThat(evidence.get().get("evidence_fingerprint")).isNotEqualTo(revised);
+            String masterVersion=(String)evidence.get().get("evidence_fingerprint");
+            int stat=jdbc.queryForObject("INSERT INTO app.mr_statistics(bah,sjh) VALUES ('10000001','456') RETURNING id",Integer.class);
+            assertThat(evidence.get()).containsEntry("evidence_state","SNAPSHOT_CANDIDATE");
+            assertThat(evidence.get().get("evidence_fingerprint")).isNotEqualTo(masterVersion);
+            String statsVersion=(String)evidence.get().get("evidence_fingerprint");
+            jdbc.update("UPDATE app.mr_statistics SET patientname='Synthetic statistics' WHERE id=?",stat);
+            assertThat(evidence.get().get("evidence_fingerprint")).isNotEqualTo(statsVersion);
+            long box=jdbc.queryForObject("INSERT INTO app.mr_archive_box_record(sjh,box_no) VALUES ('456','SYNTHETIC') RETURNING id",Long.class);
+            jdbc.update("UPDATE app.mr_archive_box_record SET bah='10000002' WHERE id=?",box);
+            assertThat(evidence.get()).containsEntry("evidence_state","CROSS_SOURCE_CONFLICT").containsEntry("evidence_fingerprint",null);
+            jdbc.update("DELETE FROM app.mr_archive_box_record WHERE id=?",box);
+            int duplicate=jdbc.queryForObject("INSERT INTO app.mr_patient(bah,sjh) VALUES ('10000001','456') RETURNING id",Integer.class);
+            assertThat(evidence.get()).containsEntry("evidence_state","PATIENT_MULTIPLE_SOURCES").containsEntry("evidence_fingerprint",null);
+            jdbc.update("DELETE FROM app.mr_patient WHERE id=?",duplicate);
+            String beforeLedger=(String)evidence.get().get("evidence_fingerprint");
+            jdbc.update("""
+                    INSERT INTO app.mrr_shelf_evidence(evidence_ref,shelf_number,source_key,revision,state,artifact_ref,artifact_sha256,attested_by)
+                    VALUES ('00000000-0000-4000-8000-000000000041',456,'synthetic',1,'ALLOCATED',
+                            '00000000-0000-4000-8000-000000000042',repeat('a',64),42)
+                    """);
+            jdbc.update("""
+                    INSERT INTO app.mrr_shelf_registration_event(shelf_number,source_key,revision,state,evidence_ref,actor_id)
+                    VALUES (456,'synthetic',1,'ALLOCATED','00000000-0000-4000-8000-000000000041',42)
+                    """);
+            assertThat(evidence.get().get("evidence_fingerprint")).isNotEqualTo(beforeLedger);
+            String allocated=(String)evidence.get().get("evidence_fingerprint");
+            jdbc.update("""
+                    INSERT INTO app.mrr_shelf_evidence(evidence_ref,shelf_number,source_key,revision,state,artifact_ref,artifact_sha256,attested_by)
+                    VALUES ('00000000-0000-4000-8000-000000000043',456,'synthetic',2,'REVOKED',
+                            '00000000-0000-4000-8000-000000000044',repeat('b',64),42)
+                    """);
+            jdbc.update("""
+                    INSERT INTO app.mrr_shelf_registration_event(shelf_number,source_key,revision,state,previous_state,evidence_ref,actor_id)
+                    VALUES (456,'synthetic',2,'REVOKED','ALLOCATED','00000000-0000-4000-8000-000000000043',42)
+                    """);
+            assertThat(evidence.get()).containsEntry("evidence_state","SNAPSHOT_CANDIDATE");
+            assertThat(evidence.get().get("evidence_fingerprint")).isNotEqualTo(allocated).isNotEqualTo(beforeLedger);
+            jdbc.update("INSERT INTO app.mr_statistics(bah,sjh) SELECT '10000001','456' FROM generate_series(1,51)");
+            assertThat(evidence.get()).containsEntry("evidence_state","EVIDENCE_LIMIT_REACHED").containsEntry("evidence_fingerprint",null);
+            assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_patient WHERE id=?",Long.class,patient)).isNull();
+            // Test the constraint directly on synthetic rows, independent of candidate checks.
+            int other=jdbc.queryForObject("INSERT INTO app.mr_patient(bah) VALUES ('10000001') RETURNING id",Integer.class);
+            try (Connection owner=connection(url); Connection competitor=connection(url)) {
+                owner.setAutoCommit(false);
+                competitor.setAutoCommit(false);
+                try (var stmt=owner.prepareStatement("UPDATE app.mr_patient SET archive_id=? WHERE id=?");
+                     var rival=competitor.prepareStatement("UPDATE app.mr_patient SET archive_id=? WHERE id=?");
+                     var settings=competitor.createStatement()) {
+                    stmt.setLong(1,archive); stmt.setInt(2,patient);
+                    assertThat(stmt.executeUpdate()).isEqualTo(1);
+                    settings.execute("SET LOCAL lock_timeout='250ms'");
+                    rival.setLong(1,archive); rival.setInt(2,other);
+                    org.assertj.core.api.Assertions.assertThatThrownBy(rival::executeUpdate)
+                        .isInstanceOf(SQLException.class)
+                        .satisfies(ex -> assertThat(((SQLException)ex).getSQLState()).isEqualTo("55P03"));
+                    competitor.rollback();
+                    owner.commit();
+                    org.assertj.core.api.Assertions.assertThatThrownBy(rival::executeUpdate)
+                        .isInstanceOf(SQLException.class)
+                        .satisfies(ex -> assertThat(((SQLException)ex).getSQLState()).isEqualTo("23505"));
+                    competitor.rollback();
+                }
+            }
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->jdbc.update("UPDATE app.mr_patient SET archive_id=? WHERE id=?",archive,other))
+                    .isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
+            assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_patient WHERE id=?",Long.class,other)).isNull();
+            jdbc.update("UPDATE app.mr_patient SET archive_id=NULL WHERE id=?",patient);
+            jdbc.update("UPDATE app.mr_patient SET archive_id=? WHERE id=?",archive,other);
+            assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_patient WHERE id=?",Long.class,other)).isEqualTo(archive);
+        } finally {
+            dropDatabase(adminUrl,database);
+        }
+    }
+
+    @Test
+    @DisplayName("重复正式患者关联使升级失败且原始记录不变")
+    void patientUniqueMigrationRefusesExistingDuplicates() throws Exception {
+        String adminUrl=postgresqlJdbcUrl();
+        String database="mrr_patient_dup_"+UUID.randomUUID().toString().replace("-","").substring(0,12);
+        createDatabase(adminUrl,database);
+        try {
+            String url=databaseUrl(adminUrl,database);
+            assertThat(newFlyway(url,"20261210100000").migrate().success).isTrue();
+            var ds=new org.springframework.jdbc.datasource.DriverManagerDataSource(url,postgresqlUsername(),postgresqlPassword());
+            var jdbc=new org.springframework.jdbc.core.JdbcTemplate(ds);
+            Long archive=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('123') RETURNING id",Long.class);
+            jdbc.update("INSERT INTO app.mr_patient(bah,archive_id) VALUES ('123',?),('123',?)",archive,archive);
+            String before=jdbc.queryForObject("SELECT jsonb_agg(to_jsonb(p) ORDER BY id)::text FROM app.mr_patient p",String.class);
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->newFlyway(url).migrate())
+                .isInstanceOf(org.flywaydb.core.api.FlywayException.class);
+            assertThat(jdbc.queryForObject("SELECT jsonb_agg(to_jsonb(p) ORDER BY id)::text FROM app.mr_patient p",String.class)).isEqualTo(before);
+            assertThat(jdbc.queryForObject("SELECT to_regclass('app.idx_mr_patient_archive_id')::text",String.class)).isNotNull();
+            assertThat(jdbc.queryForObject("SELECT to_regclass('app.ux_mr_patient_archive_id')::text",String.class)).isNull();
+        } finally {
+            dropDatabase(adminUrl,database);
+        }
+    }
+
     @ParameterizedTest(name = "staged={0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("旧正式基线升级，保留原有业务数据及迁移校验信息")
@@ -1523,8 +1659,8 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(latest.info().pending()).extracting(info -> info.getVersion().getVersion())
                         .containsExactly("20261204010000", "20261204020000", "20261204030000",
                                 "20261204040000", "20261204050000", "20261204060000",
-                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000", "20261210040000", "20261210050000", "20261210060000", "20261210070000", "20261210080000", "20261210090000", "20261210100000");
-                assertThat(latest.migrate().migrationsExecuted).isEqualTo(24);
+                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000", "20261210040000", "20261210050000", "20261210060000", "20261210070000", "20261210080000", "20261210090000", "20261210100000", "20261210110000");
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(25);
                 assertThat(singleString(sql, "SELECT count(*) FROM app.mrr_shelf_registration_event")).isEqualTo("0");
                 assertThat(singleString(sql, "SELECT count(*) FROM app.v_mrr_shelf_registration_current")).isEqualTo("0");
                 assertThat(migrationSnapshot(sql, version)).isEqualTo(checksums);

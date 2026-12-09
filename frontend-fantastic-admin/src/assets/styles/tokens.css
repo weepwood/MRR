@@ -73,6 +73,9 @@
   --mrr-motion-stagger: 30ms;
   --mrr-motion-attention: 900ms;
 
+  /* 单次整圈刷新旋转：比循环快，保留可辨的方向。 */
+  --mrr-motion-spin-once: 700ms;
+
   /*
    * - busy-delay 200ms  刷新反馈（表格进度条、遮罩、变暗）的出现延迟，与路由进度条同值。
    *                     内网常见的 100ms 级响应不出现任何反馈，避免每次翻页都闪一下。

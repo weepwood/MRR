@@ -106,15 +106,6 @@ const MOTION_DECLARATION = /(?<![\w-])(transition|animation)(-timing-function|-d
 /** 去掉 var(...)（含一层嵌套括号），剩下的才是写死的字面量。 */
 const stripVars = (value: string) => value.replace(/var\([^()]*(?:\([^()]*\)[^()]*)*\)/g, '')
 
-/**
- * 允许写死时长的条目，必须写明理由。
- * 关闭信号（0s / 0ms / ≤1ms）不在此列，由规则直接放行。
- */
-const LITERAL_DURATION_ALLOWLIST = new Set([
-  // 刷新图标的一次性整圈旋转：按 loop（1s）显得拖沓，按 overlay（220ms）看不清旋转方向。
-  'assets/styles/motion.css · animation: mrr-icon-spin 700ms both;',
-])
-
 function scanMotionLiterals() {
   const easing: string[] = []
   const durations: string[] = []
@@ -134,7 +125,7 @@ function scanMotionLiterals() {
       for (const [, amount, unit] of literal.matchAll(/(?<![\w.(-])(\d+(?:\.\d+)?|\.\d+)(ms|s)(?![\w-])/g)) {
         const ms = Number(amount) * (unit === 's' ? 1000 : 1)
         const key = `${rel} · ${stripVars(normalized).replace(/\s+/g, ' ').replace(/ ;/, ';')}`
-        if (ms > 1 && !LITERAL_DURATION_ALLOWLIST.has(key)) {
+        if (ms > 1) {
           durations.push(key)
         }
       }

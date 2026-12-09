@@ -40,7 +40,7 @@ a:active .mrr-icon-interactive,
 }
 
 .mrr-icon-spin-once {
-  animation: mrr-icon-spin 700ms var(--mrr-ease-out) both;
+  animation: mrr-icon-spin var(--mrr-motion-spin-once) var(--mrr-ease-out) both;
 }
 
 .mrr-status-pop {

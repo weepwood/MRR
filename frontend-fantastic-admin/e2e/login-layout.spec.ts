@@ -263,6 +263,36 @@ test.describe('登录页统一设计', () => {
     await expect(panel).toBeVisible()
     expect(probeRequestCount).toBe(initialProbeRequestCount)
 
+    // Exercise the actual authored baseline by disabling only this component's
+    // enhancement block. This is not a Chrome 86 engine emulation.
+    const changed = await page.evaluate(() => {
+      let count = 0
+      for (const style of document.querySelectorAll('style')) {
+        const css = style.textContent || ''
+        if (!css.includes('.brand-heading') || !css.includes('.environment-group')) { continue }
+        const next = css.replace(/@supports\s*\(color:\s*color-mix\(in srgb, #000 50%, #fff\)\)/g, '@supports (display: mrr-unsupported)')
+        if (next !== css) { style.textContent = next; count++ }
+      }
+      return count
+    })
+    expect(changed).toBeGreaterThan(0)
+    for (const [selector, property, token] of [
+      ['.environment-group', 'background-color', '--mrr-card'],
+      ['.environment-group', 'border-top-color', '--mrr-border'],
+      ['.feature-list article', 'background-color', '--mrr-card'],
+      ['.brand-heading > span', 'color', '--mrr-foreground'],
+      ['.feature-icon', 'background-color', '--mrr-tone-primary-soft'],
+    ] as const) {
+      await expect.poll(() => page.locator(selector).first().evaluate((el, [property, token]) => {
+        const probe = document.createElement('span')
+        probe.style.setProperty(property, `var(${token})`)
+        el.appendChild(probe)
+        const expected = getComputedStyle(probe).getPropertyValue(property)
+        probe.remove()
+        return getComputedStyle(el).getPropertyValue(property) === expected
+      }, [property, token] as const)).toBe(true)
+    }
+
     await page.mouse.move(0, 0)
     await expect(panel).toBeHidden()
   })

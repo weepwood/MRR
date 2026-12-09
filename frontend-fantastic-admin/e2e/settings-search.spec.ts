@@ -10,6 +10,26 @@ test.describe('系统设置搜索', () => {
     await search.fill('  oss  ')
     const firstResult = page.getByRole('option', { name: /默认图片来源.*档案浏览/ })
     await expect(firstResult).toBeVisible()
+    const changed = await page.evaluate(() => {
+      let count = 0
+      for (const style of document.querySelectorAll('style')) {
+        const css = style.textContent || ''
+        if (!css.includes('.settings-search-empty') || !css.includes('.settings-search-popper')) { continue }
+        const next = css.replace(/@supports\s*\(color:\s*color-mix\(in srgb, #000 50%, #fff\)\)/g, '@supports (display: mrr-unsupported)')
+        if (next !== css) { style.textContent = next; count++ }
+      }
+      return count
+    })
+    expect(changed).toBeGreaterThan(0)
+    const popper = page.locator('.settings-search-popper:visible')
+    await expect.poll(() => popper.evaluate((el) => {
+      const probe = document.createElement('span')
+      probe.style.borderTopColor = 'var(--mrr-border)'
+      el.appendChild(probe)
+      const expected = getComputedStyle(probe).borderTopColor
+      probe.remove()
+      return getComputedStyle(el).borderTopColor === expected
+    })).toBe(true)
     await page.evaluate(() => document.documentElement.style.setProperty('--color-primary', '#16803c'))
     await expect(firstResult).toHaveCSS('border-top-color', 'rgb(22, 128, 60)')
     await expect(page.getByRole('heading', { name: '系统信息' })).toBeVisible()

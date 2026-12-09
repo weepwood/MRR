@@ -506,15 +506,15 @@ onBeforeUnmount(() => {
   transform: var(--mrr-motion-decor, translateY(-1px));
 }
 .environment-badge:focus-visible { outline: 2px solid var(--mrr-primary); outline-offset: 3px; }
-.environment-badge[aria-expanded='true'] { border-color: color-mix(in srgb, var(--mrr-primary) 58%, var(--mrr-border)); }
+.environment-badge[aria-expanded='true'] { border-color: var(--mrr-primary); }
 .environment-separator { color: var(--mrr-border-strong); }
 .environment-ip-label { font-size: 10px; font-weight: 600; color: var(--mrr-muted-foreground); }
 .environment-mono { font-family: inherit; font-size: 11px; }
 .status-dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; }
-.status-dot.tone-ok { background: var(--color-success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-success) 15%, transparent); }
-.status-dot.tone-warn { background: var(--color-warning); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-warning) 15%, transparent); }
-.status-dot.tone-danger { background: var(--color-danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-danger) 15%, transparent); }
-.status-dot.tone-neutral { background: var(--mrr-border-strong); box-shadow: 0 0 0 3px color-mix(in srgb, var(--mrr-border-strong) 18%, transparent); }
+.status-dot.tone-ok { background: var(--color-success); box-shadow: none; }
+.status-dot.tone-warn { background: var(--color-warning); box-shadow: none; }
+.status-dot.tone-danger { background: var(--color-danger); box-shadow: none; }
+.status-dot.tone-neutral { background: var(--mrr-border-strong); box-shadow: none; }
 .tone-text-ok { color: var(--color-success); }
 .tone-text-warn { color: var(--color-warning); }
 .tone-text-danger { color: var(--color-danger); }
@@ -527,7 +527,7 @@ onBeforeUnmount(() => {
 .environment-status { display: inline-flex; flex: 0 0 auto; gap: var(--mrr-space-2); align-items: center; padding: 6px 10px; font-size: 11px; font-weight: 700; background: var(--mrr-muted); border: 1px solid var(--mrr-border); border-radius: var(--mrr-radius-pill); }
 .environment-status .status-dot { width: 6px; height: 6px; }
 .environment-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--mrr-space-3); }
-.environment-group { min-width: 0; padding: var(--mrr-space-3); background: color-mix(in srgb, var(--mrr-card) 68%, transparent); border: 1px solid var(--mrr-border); border-color: color-mix(in srgb, var(--mrr-border) 72%, transparent); border-radius: var(--mrr-radius-md); }
+.environment-group { min-width: 0; padding: var(--mrr-space-3); background: var(--mrr-card); border: 1px solid var(--mrr-border); border-radius: var(--mrr-radius-md); }
 .environment-group--client { grid-column: 1 / -1; }
 .environment-group h3 { margin: 0 0 var(--mrr-space-3); font-size: var(--mrr-font-size-xs); font-weight: 750; color: var(--mrr-primary); letter-spacing: 0.08em; }
 .environment-group dl { display: grid; gap: 7px; margin: 0; }
@@ -546,7 +546,7 @@ onBeforeUnmount(() => {
 .environment-actions button { height: var(--mrr-control-height); padding: 0 12px; font-family: inherit; font-size: 11px; font-weight: 650; color: var(--mrr-muted-foreground); cursor: pointer; background: var(--mrr-card); border: 1px solid var(--mrr-border); border-radius: var(--mrr-control-radius); transition: color var(--mrr-motion-feedback) var(--mrr-ease-out), background-color var(--mrr-motion-feedback) var(--mrr-ease-out), border-color var(--mrr-motion-feedback) var(--mrr-ease-out); }
 .environment-actions button:hover:not(:disabled):not([aria-disabled="true"]) { color: var(--mrr-primary); background-color: var(--el-color-primary-light-9); border-color: var(--el-color-primary-light-5); }
 .environment-actions button[aria-disabled="true"] { cursor: default; opacity: 0.6; }
-.environment-actions button.is-primary { color: var(--mrr-primary); background: color-mix(in srgb, var(--mrr-primary) 8%, var(--mrr-card)); border-color: color-mix(in srgb, var(--mrr-primary) 32%, var(--mrr-border)); }
+.environment-actions button.is-primary { color: var(--mrr-primary); background: var(--mrr-tone-primary-soft); border-color: var(--mrr-tone-primary-border); }
 .environment-actions button.is-primary:hover:not(:disabled):not([aria-disabled="true"]) { color: var(--mrr-primary-foreground); background-color: var(--color-primary-hover); border-color: var(--color-primary-hover); }
 :global(.login-environment-popper.el-popover) { padding: 18px; color: var(--mrr-popover-foreground); background: var(--mrr-popover); border-color: var(--mrr-border); border-radius: var(--mrr-radius-lg); box-shadow: var(--mrr-shadow-lg); }
 .login-shell {
@@ -571,7 +571,7 @@ onBeforeUnmount(() => {
 
   /* 渐变层在 Chrome 86 会整条失效，实色底单独声明，避免品牌区与表单区失去分层。 */
   background-color: var(--mrr-muted);
-  background-image: radial-gradient(circle at 10% 0%, color-mix(in srgb, var(--mrr-primary) 14%, transparent), transparent 36%);
+  background-image: none;
   border-right: 1px solid var(--mrr-border);
 }
 .brand-panel::after {
@@ -582,24 +582,24 @@ onBeforeUnmount(() => {
   height: 280px;
   pointer-events: none;
   content: '';
-  border: 1px solid color-mix(in srgb, var(--mrr-primary) 14%, transparent);
+  border: 1px solid transparent;
   border-radius: 50%;
-  box-shadow: 0 0 0 38px color-mix(in srgb, var(--mrr-primary) 4%, transparent), 0 0 0 76px color-mix(in srgb, var(--mrr-primary) 3%, transparent);
+  box-shadow: none;
 }
 .brand-heading { position: relative; z-index: 1; max-width: 500px; }
-.brand-heading > span { font-size: 11px; font-weight: 750; color: color-mix(in srgb, var(--mrr-primary) 62%, var(--mrr-foreground)); text-transform: uppercase; letter-spacing: 0.1em; }
+.brand-heading > span { font-size: 11px; font-weight: 750; color: var(--mrr-foreground); text-transform: uppercase; letter-spacing: 0.1em; }
 .brand-heading h1 { margin: var(--mrr-space-3) 0 0; font-size: clamp(30px, 4vw, 42px); line-height: 1.14; letter-spacing: -0.035em; }
-.brand-heading small { display: block; margin-top: var(--mrr-space-2); font-size: 12px; color: color-mix(in srgb, var(--mrr-primary) 62%, var(--mrr-foreground)); }
+.brand-heading small { display: block; margin-top: var(--mrr-space-2); font-size: 12px; color: var(--mrr-foreground); }
 .brand-heading p { max-width: 440px; margin: var(--mrr-space-4) 0 0; font-size: 14px; line-height: 1.75; color: var(--mrr-foreground); opacity: 0.72; }
 .feature-list { position: relative; z-index: 1; display: grid; gap: var(--mrr-space-3); margin-top: var(--mrr-space-8); }
-.feature-list article { display: flex; gap: var(--mrr-space-3); align-items: flex-start; padding: var(--mrr-space-4); background: color-mix(in srgb, var(--mrr-card) 72%, transparent); border: 1px solid var(--mrr-border); border-radius: var(--mrr-radius-lg); }
+.feature-list article { display: flex; gap: var(--mrr-space-3); align-items: flex-start; padding: var(--mrr-space-4); background: var(--mrr-card); border: 1px solid var(--mrr-border); border-radius: var(--mrr-radius-lg); }
 
 /*
  * 图标盒与右侧「标题 + 说明」两行文案同高（20 + 2 + 18 = 40），刻度与
  * 账号信息卡 / 登录须知卡完全一致（LoginForm.vue 同名注释），两行文案
  * 必须写死行高，否则字号一动图标就不再对齐。
  */
-.feature-icon { display: grid; flex: 0 0 auto; width: 40px; height: 40px; font-size: 20px; color: var(--mrr-primary); background: color-mix(in srgb, var(--mrr-primary) 9%, var(--mrr-card)); border: 1px solid color-mix(in srgb, var(--mrr-primary) 18%, var(--mrr-border)); border-radius: var(--mrr-radius-md); place-items: center; }
+.feature-icon { display: grid; flex: 0 0 auto; width: 40px; height: 40px; font-size: 20px; color: var(--mrr-primary); background: var(--mrr-tone-primary-soft); border: 1px solid var(--mrr-tone-primary-border); border-radius: var(--mrr-radius-md); place-items: center; }
 .feature-list strong { display: block; font-size: 14px; line-height: 20px; }
 .feature-list p { margin: 2px 0 0; font-size: 12px; line-height: 18px; color: var(--mrr-muted-foreground); }
 .brand-footer { position: relative; z-index: 1; display: flex; gap: var(--mrr-space-2); align-items: center; margin-top: auto; padding-top: var(--mrr-space-6); font-size: 11px; color: var(--mrr-foreground); opacity: 0.72; }
@@ -637,6 +637,24 @@ onBeforeUnmount(() => {
 .auth-mode-stage > :deep(.auth-mode-forward-leave-active),
 .auth-mode-stage > :deep(.auth-mode-backward-leave-active) { position: absolute; top: var(--mrr-space-1); left: var(--mrr-space-1); width: calc(100% - var(--mrr-space-1) - var(--mrr-space-1)); pointer-events: none; }
 .copyright { width: 100%; padding: var(--mrr-space-4) 0 0; margin: 0; }
+
+/* Static colors remain readable on Chrome 86; blending is enhancement only. */
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .environment-badge[aria-expanded='true'] { border-color: color-mix(in srgb, var(--mrr-primary) 58%, var(--mrr-border)); }
+  .status-dot.tone-ok { box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-success) 15%, transparent); }
+  .status-dot.tone-warn { box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-warning) 15%, transparent); }
+  .status-dot.tone-danger { box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-danger) 15%, transparent); }
+  .status-dot.tone-neutral { box-shadow: 0 0 0 3px color-mix(in srgb, var(--mrr-border-strong) 18%, transparent); }
+  .environment-group { background: color-mix(in srgb, var(--mrr-card) 68%, transparent); border-color: color-mix(in srgb, var(--mrr-border) 72%, transparent); }
+  .environment-actions button.is-primary { background: color-mix(in srgb, var(--mrr-primary) 8%, var(--mrr-card)); border-color: color-mix(in srgb, var(--mrr-primary) 32%, var(--mrr-border)); }
+  .brand-panel { background-image: radial-gradient(circle at 10% 0%, color-mix(in srgb, var(--mrr-primary) 14%, transparent), transparent 36%); }
+  .brand-panel::after { border: 1px solid color-mix(in srgb, var(--mrr-primary) 14%, transparent); box-shadow: 0 0 0 38px color-mix(in srgb, var(--mrr-primary) 4%, transparent), 0 0 0 76px color-mix(in srgb, var(--mrr-primary) 3%, transparent); }
+  .brand-heading > span { color: color-mix(in srgb, var(--mrr-primary) 62%, var(--mrr-foreground)); }
+  .brand-heading small { color: color-mix(in srgb, var(--mrr-primary) 62%, var(--mrr-foreground)); }
+  .feature-list article { background: color-mix(in srgb, var(--mrr-card) 72%, transparent); }
+  .feature-icon { background: color-mix(in srgb, var(--mrr-primary) 9%, var(--mrr-card)); border: 1px solid color-mix(in srgb, var(--mrr-primary) 18%, var(--mrr-border)); }
+}
+
 .login-shell { animation: login-enter var(--mrr-motion-overlay) var(--mrr-ease-out) both; }
 @keyframes login-enter { from { opacity: 0; transform: var(--mrr-motion-decor, translateY(6px)); } to { opacity: 1; transform: none; } }
 :global(.auth-mode-forward-enter-active),
@@ -705,9 +723,4 @@ onBeforeUnmount(() => {
   :global(.auth-mode-backward-enter-from),
   :global(.auth-mode-backward-leave-to) { transform: none; }
 }
-
-/*
- * 环境信息浮层底色为不透明令牌色（毛玻璃已在生产 UI 下线），86 与现代浏览器表现一致，
- * 无需额外回退。
- */
 </style>

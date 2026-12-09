@@ -67,3 +67,12 @@ test('rejects negated corner-shape probe', () => {
   assert.equal(result.status, 1, result.output)
   assert.match(result.output, /源码使用了 Chrome 86 不支持的 :is/)
 })
+
+test('ignores zero and <=1ms lifecycle signals but reports a literal alongside a token', () => {
+  const signals = checkFixture('.fixture { transition-delay: 0s; animation-duration: 1ms; transition-duration: .01ms; }')
+  assert.equal(signals.status, 0, signals.output)
+  assert.doesNotMatch(signals.output, /直接写死时长/)
+  const mixed = checkFixture('.fixture { transition: opacity var(--mrr-motion-feedback), transform 200ms; }')
+  assert.equal(mixed.status, 0, mixed.output)
+  assert.match(mixed.output, /1 处 transition \/ animation 直接写死时长/)
+})

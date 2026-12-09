@@ -88,10 +88,18 @@ export interface FieldComparison {
   status: ComparisonStatus
 }
 
+export interface PatientRelationObservation {
+  state: 'LINKED' | 'UNLINKED' | 'CONFLICT'
+  patient: Record<string, unknown> | null
+  candidateTruncated: boolean
+}
+
 export interface ArchiveRelationDetail {
   archive: Record<string, unknown>
   statistics: Array<Record<string, unknown>>
   patients: Array<Record<string, unknown>>
+  /** Missing on older servers; never infer a link from BAH samples. */
+  patientRelation?: PatientRelationObservation
   boxes: Array<Record<string, unknown>>
   scanSummary: Record<string, unknown>
   scanSamples: Array<Record<string, unknown>>

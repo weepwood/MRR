@@ -121,6 +121,22 @@ class DataRelationOverviewPostgresqlIT extends PostgresqlIntegrationTestSupport 
         assertThat(service.searchArchives("SJH","7000300",20)).extracting(r->((Number)r.get("id")).longValue()).containsExactlyInAnyOrder(low,collision);
     }
 
+    @Test void exactPatientLinkAndUnlinkedSamplesAreDisjointEvenWithSameBah() {
+        long first=jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10004321','7043211') RETURNING id",Long.class);
+        long other=jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10004321','7043212') RETURNING id",Long.class);
+        int exact=jdbc.queryForObject("INSERT INTO app.mr_patient(bah,sjh,name,archive_id) VALUES ('10004321','7043211','Synthetic exact',?) RETURNING id",Integer.class,first);
+        int unrelated=jdbc.queryForObject("INSERT INTO app.mr_patient(bah,sjh,name,archive_id) VALUES ('10004321','7043212','Synthetic other',?) RETURNING id",Integer.class,other);
+        jdbc.update("INSERT INTO app.mr_patient(bah,name) SELECT '010004321','Synthetic candidate' FROM generate_series(1,51)");
+        var rows=repository.patientRelationRows(first);
+        assertThat(rows).hasSize(52).noneMatch(row->Objects.equals(row.get("id"),unrelated));
+        assertThat(rows.stream().filter(row->"ARCHIVE_ID".equals(row.get("relationMode"))))
+                .singleElement().satisfies(row->assertThat(row).containsEntry("id",exact).containsEntry("archiveId",Long.toString(first)));
+        var detail=service.getArchiveRelation(first);
+        assertThat((Map<String,Object>)detail.get("patientRelation")).containsEntry("state","LINKED").containsEntry("candidateTruncated",true);
+        assertThat((List<Map<String,Object>>)detail.get("patients")).hasSize(50).allSatisfy(row->assertThat(row.get("archiveId")).isNull());
+        assertThat((Map<String,Object>)service.getArchiveRelation(other).get("patientRelation")).containsEntry("state","LINKED");
+    }
+
     @Test void overviewUsesPostgresStatisticsAndMarksEveryRelationEstimate() {
         jdbc.update("INSERT INTO app.mr_scan(bah,filename,folder,uploadflag) VALUES ('321','synthetic-overview.jpg','synthetic',1)");
         jdbc.execute("ANALYZE app.mr_scan");

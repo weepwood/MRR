@@ -62,7 +62,9 @@ public class DataRelationController {
     @Operation(summary = "获取一份病案的跨表关系详情")
     @GetMapping("/archives/{archiveId}")
     @RequirePermissions({"system:read", "record:read"})
-    public Result<Map<String, Object>> archiveRelation(@PathVariable long archiveId) {
+    public Result<Map<String, Object>> archiveRelation(@PathVariable long archiveId,
+            jakarta.servlet.http.HttpServletResponse response) {
+        response.setHeader("Cache-Control","private, no-store");
         return Result.<Map<String, Object>>success("获取病案关系详情成功")
                 .data(dataRelationService.getArchiveRelation(archiveId));
     }

@@ -45,11 +45,26 @@ class DataRelationServiceImplTest {
     }
 
     @Test
+    void patientCoverageDoesNotPretendAllPatientsAreUnlinked() {
+        when(repository.archiveCoverage("mr_statistics")).thenReturn(Map.of());
+        when(repository.archiveCoverage("mr_archive_box_record")).thenReturn(Map.of());
+        when(repository.countTable("mr_patient")).thenReturn(200000L);
+        var result=service.getOverview();
+        var relations=(List<Map<String,Object>>)result.get("relations");
+        assertThat(relations.stream().filter(row->"mr_patient".equals(row.get("tableName"))))
+                .singleElement().satisfies(row->assertThat(row)
+                    .containsEntry("totalCount",200000L).containsEntry("linkedCount",null)
+                    .containsEntry("missingCount",null).containsEntry("coverage",null)
+                    .containsEntry("source","PATIENT_LINK_NOT_MEASURED")
+                    .containsEntry("status","UNKNOWN").containsEntry("coverageIncluded",false));
+    }
+
+    @Test
     void sameBahPatientSamplesDoNotBecomeEncounterFieldComparisons() {
         when(repository.findArchive(42L)).thenReturn(Map.of("id",42L,"bah","10000001","sjh","456","patientName","Synthetic"));
-        var samples=List.<Map<String,Object>>of(Map.of("id",1,"name","Synthetic other stay","bah","10000001"),
-                Map.of("id",2,"name","Synthetic","bah","10000001"));
-        when(repository.relatedPatients("10000001")).thenReturn(samples);
+        var samples=List.<Map<String,Object>>of(Map.of("id",1,"name","Synthetic other stay","bah","10000001","relationMode","LEGACY_BAH_EXACT"),
+                Map.of("id",2,"name","Synthetic","bah","10000001","relationMode","LEGACY_BAH_EXACT"));
+        when(repository.patientRelationRows(42L)).thenReturn(samples);
         when(repository.scanSummary(42L,"10000001","456")).thenReturn(Map.of());
         var result=service.getArchiveRelation(42L);
         assertThat(result.get("patients")).isEqualTo(samples);
@@ -57,6 +72,37 @@ class DataRelationServiceImplTest {
         assertThat(comparisons).noneMatch(row->"mr_patient".equals(row.get("source")));
         assertThat(comparisons).anyMatch(row->"mr_statistics".equals(row.get("source")));
         assertThat((List<String>)result.get("warnings")).anyMatch(w->w.contains("同病案号") && w.contains("不能确认"));
+    }
+
+    @Test
+    void exactPatientLinkIsIndependentOfCandidateLimitAndNeverUsesAnotherArchive() {
+        when(repository.findArchive(42L)).thenReturn(Map.of("id",42L,"bah","10000001","sjh","456"));
+        var exact=Map.<String,Object>of("id",1,"archiveId","42","relationMode","ARCHIVE_ID","bah","10000001");
+        var rows=new java.util.ArrayList<Map<String,Object>>();
+        for(int i=0;i<51;i++) rows.add(Map.of("id",100+i,"relationMode","LEGACY_BAH_EXACT"));
+        rows.add(exact);
+        rows.add(Map.of("id",999,"archiveId","43","relationMode","LEGACY_BAH_EXACT"));
+        when(repository.patientRelationRows(42L)).thenReturn(rows);
+        var result=service.getArchiveRelation(42L);
+        var relation=(Map<String,Object>)result.get("patientRelation");
+        assertThat(relation).containsEntry("state","LINKED").containsEntry("patient",exact)
+                .containsEntry("candidateTruncated",true);
+        assertThat((List<Map<String,Object>>)result.get("patients")).hasSize(50)
+                .noneMatch(row->row.get("archiveId")!=null);
+        assertThat((List<Map<String,Object>>)result.get("comparisons"))
+                .noneMatch(row->"mr_patient".equals(row.get("source")));
+    }
+
+    @Test
+    void duplicateOrMismatchedForeignKeyIsNotSelectedAndMissingLinkIsNotInvented() {
+        when(repository.findArchive(42L)).thenReturn(Map.of("id",42L,"bah","10000001"));
+        var exact=Map.<String,Object>of("id",1,"archiveId","42","relationMode","ARCHIVE_ID");
+        var other=Map.<String,Object>of("id",2,"archiveId","43","relationMode","ARCHIVE_ID");
+        when(repository.patientRelationRows(42L)).thenReturn(List.of(exact,other),List.of(other),List.of());
+        for (String state:List.of("CONFLICT","CONFLICT","UNLINKED")) {
+            var relation=(Map<String,Object>)service.getArchiveRelation(42L).get("patientRelation");
+            assertThat(relation).containsEntry("state",state).containsEntry("patient",null);
+        }
     }
 
     @Test

@@ -95,6 +95,21 @@ let sessionVersion = 0
 const relationDetail = ref<ArchiveRelationDetail | null>(null)
 // Older servers may still compare the first same-BAH patient sample. It is not confirmed for this encounter.
 const visibleComparisons = computed(() => (relationDetail.value?.comparisons ?? []).filter(row => row.source !== 'mr_patient'))
+const linkedPatient = computed(() => {
+  const observation = relationDetail.value?.patientRelation
+  const patient = observation?.patient
+  if (observation?.state !== 'LINKED' || !patient || patient.relationMode !== 'ARCHIVE_ID'
+    || typeof patient.archiveId !== 'string' || patient.archiveId !== String(relationDetail.value?.archive.id)) { return null }
+  return patient
+})
+const patientLinkLabel = computed(() => {
+  const observation = relationDetail.value?.patientRelation
+  if (linkedPatient.value) { return '已关联' }
+  if (observation?.state === 'UNLINKED' && observation.patient === null) { return '未关联' }
+  if (observation?.state === 'CONFLICT' || observation?.state === 'LINKED') { return '关联冲突' }
+  return '未知'
+})
+
 const issueSeverity = ref('ALL')
 const issueKeyword = ref('')
 const issueRule = ref('')
@@ -610,7 +625,7 @@ onMounted(() => {
               </div>
               <p>{{ relation.relation }}</p>
               <div class="coverage-row">
-                <strong>{{ relation.source === 'STATISTICS_UNAVAILABLE' ? '统计不可用' : relation.coverageIncluded ? formatPercent(relation.coverage) : '遗留关联' }}</strong>
+                <strong>{{ relation.source === 'STATISTICS_UNAVAILABLE' ? '统计不可用' : relation.source === 'PATIENT_LINK_NOT_MEASURED' ? '待核实' : relation.coverageIncluded ? formatPercent(relation.coverage) : '遗留关联' }}</strong>
                 <span v-if="relation.estimated">估算值</span>
               </div>
               <el-progress
@@ -790,8 +805,8 @@ onMounted(() => {
                   <strong class="mrr-stat-tile__value">{{ relationDetail.statistics.length }}</strong>
                 </div>
                 <div class="mrr-stat-tile">
-                  <span class="mrr-stat-tile__label">同BAH患者样本</span>
-                  <strong class="mrr-stat-tile__value">{{ relationDetail.patients.length }}</strong>
+                  <span class="mrr-stat-tile__label">患者外键关联</span>
+                  <strong class="mrr-stat-tile__value">{{ patientLinkLabel }}</strong>
                 </div>
                 <div class="mrr-stat-tile">
                   <span class="mrr-stat-tile__label">装箱记录</span>
@@ -871,25 +886,40 @@ onMounted(() => {
                     <el-table-column prop="pages" label="页数" width="90" />
                   </el-table>
                 </el-tab-pane>
-                <el-tab-pane :label="`同病案号患者样本 (${relationDetail.patients.length})`">
-                  <p class="mrr-muted-text">
-                    仅按 BAH 读取有限样本，不能确认本次住院，也不表示正式外键关联。
-                  </p>
-                  <el-table :data="relationDetail.patients" max-height="420">
-                    <el-table-column v-bind="tableSequenceColumn()" />
-                    <el-table-column prop="id" label="ID" width="90" />
-                    <el-table-column label="匹配范围" width="130">
-                      <template #default>
-                        同BAH样本
-                      </template>
-                    </el-table-column>
-                    <el-table-column prop="bah" label="BAH" width="120" />
-                    <el-table-column prop="name" label="姓名" width="120" />
-                    <el-table-column prop="idcard" label="患者标识" min-width="170" show-overflow-tooltip />
-                    <el-table-column prop="department" label="科室" min-width="130" />
-                    <el-table-column prop="bingqu" label="病区" min-width="120" />
-                    <el-table-column prop="chuangwei" label="床位" width="100" />
-                  </el-table>
+                <el-tab-pane label="患者住院记录">
+                  <MrrSectionCard title="患者外键关联" :description="linkedPatient ? '按 archive_id 精确读取；外键存在不等于权威材料或访问授权已核实。' : '不会使用同病案号样本补齐正式关联。'">
+                    <p v-if="!linkedPatient" class="mrr-muted-text" role="status">
+                      {{ patientLinkLabel === '未关联' ? '尚无患者外键关联' : patientLinkLabel === '关联冲突' ? '患者外键关联存在冲突，未选择任何患者记录' : '当前服务未提供可确认的外键关联状态' }}
+                    </p>
+                    <el-table v-else :data="[linkedPatient]" stripe>
+                      <el-table-column prop="id" label="来源 ID" width="100" />
+                      <el-table-column prop="bah" label="BAH" min-width="120" />
+                      <el-table-column prop="sjh" label="SJH" min-width="120" />
+                      <el-table-column prop="name" label="姓名" min-width="110" />
+                      <el-table-column prop="ruyuan" label="入院日期" min-width="120" />
+                      <el-table-column prop="department" label="科室" min-width="140" />
+                    </el-table>
+                  </MrrSectionCard>
+                  <MrrSectionCard :title="`同病案号患者样本 (${relationDetail.patients.length})`" description="仅按 BAH 读取有限样本，不能确认本次住院，也不表示正式外键关联。">
+                    <p v-if="relationDetail.patientRelation?.candidateTruncated" class="mrr-muted-text">
+                      样本达到50条上限，不代表全部候选。
+                    </p>
+                    <el-table :data="relationDetail.patients" max-height="420">
+                      <el-table-column v-bind="tableSequenceColumn()" />
+                      <el-table-column prop="id" label="ID" width="90" />
+                      <el-table-column label="匹配范围" width="130">
+                        <template #default>
+                          同BAH样本
+                        </template>
+                      </el-table-column>
+                      <el-table-column prop="bah" label="BAH" width="120" />
+                      <el-table-column prop="name" label="姓名" width="120" />
+                      <el-table-column prop="idcard" label="患者标识" min-width="170" show-overflow-tooltip />
+                      <el-table-column prop="department" label="科室" min-width="130" />
+                      <el-table-column prop="bingqu" label="病区" min-width="120" />
+                      <el-table-column prop="chuangwei" label="床位" width="100" />
+                    </el-table>
+                  </MrrSectionCard>
                 </el-tab-pane>
                 <el-tab-pane :label="`装箱记录 (${relationDetail.boxes.length})`">
                   <el-table :data="relationDetail.boxes" max-height="420">

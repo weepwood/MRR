@@ -285,24 +285,32 @@ public class DataRelationRepository {
                 """, bah, sjh, archiveId, archiveId, archiveId, DETAIL_SAMPLE_LIMIT);
     }
 
-    public List<Map<String, Object>> relatedPatients(String bah) {
-        if (bah == null) {
-            return List.of();
-        }
+    /** One statement snapshot; linked rows have their own bound and cannot be displaced by samples. */
+    public List<Map<String, Object>> patientRelationRows(long archiveId) {
         return jdbcTemplate.queryForList("""
-                WITH input AS (
-                    SELECT NULLIF(BTRIM(CAST(? AS text)), '') AS bah
+                WITH target AS (
+                    SELECT id, bah FROM app.mr_archive WHERE id = ?
+                ), linked AS (
+                    SELECT p.id, p.archive_id::text AS "archiveId", p.idcard, p.bah, p.sjh,
+                           p.admissiontime, p.department, p.name, p.ruyuan, p.bingqu, p.chuangwei,
+                           'ARCHIVE_ID' AS "relationMode"
+                    FROM app.mr_patient p JOIN target t ON p.archive_id = t.id
+                    ORDER BY p.id LIMIT 2
+                ), candidates AS (
+                    SELECT p.id, p.archive_id::text AS "archiveId", p.idcard, p.bah, p.sjh,
+                           p.admissiontime, p.department, p.name, p.ruyuan, p.bingqu, p.chuangwei,
+                           CASE WHEN BTRIM(COALESCE(p.bah, '')) = BTRIM(t.bah)
+                                THEN 'LEGACY_BAH_EXACT' ELSE 'LEGACY_BAH_FORMAT' END AS "relationMode"
+                    FROM app.mr_patient p CROSS JOIN target t
+                    WHERE p.archive_id IS NULL
+                      AND app.numeric_code_key(p.bah) = app.numeric_code_key(NULLIF(BTRIM(t.bah), ''))
+                    ORDER BY p.id DESC LIMIT ?
                 )
-                SELECT p.id, p.idcard, p.bah, p.admissiontime, p.department, p.name,
-                       p.ruyuan, p.bingqu, p.chuangwei,
-                       CASE WHEN BTRIM(COALESCE(p.bah, '')) = i.bah
-                            THEN 'LEGACY_BAH_EXACT' ELSE 'LEGACY_BAH_FORMAT' END AS "relationMode"
-                FROM app.mr_patient p
-                CROSS JOIN input i
-                WHERE app.numeric_code_key(p.bah) = app.numeric_code_key(i.bah)
-                ORDER BY p.id DESC
-                LIMIT ?
-                """, bah, DETAIL_SAMPLE_LIMIT);
+                SELECT * FROM linked
+                UNION ALL
+                SELECT * FROM candidates
+                ORDER BY id DESC
+                """, archiveId, DETAIL_SAMPLE_LIMIT + 1);
     }
 
     public List<Map<String, Object>> relatedBoxes(long archiveId, String bah, String sjh) {

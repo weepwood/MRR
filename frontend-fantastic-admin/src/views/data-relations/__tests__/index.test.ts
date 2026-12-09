@@ -292,6 +292,39 @@ describe('dataRelationWorkbenchPage', () => {
     wrapper.unmount()
   })
 
+  it('外键精确读取与候选分离，旧响应与冲突不会冒充已关联', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    const vm = wrapper.vm as any
+    const patient = { id: 9, archiveId: '9', relationMode: 'ARCHIVE_ID', name: 'Synthetic linked' }
+    const payload = {
+      archive: { id: 7, bah: '10000001' },
+      statistics: [],
+      patients: [{ id: 2, name: 'Synthetic candidate' }],
+      boxes: [],
+      scanSummary: {},
+      scanSamples: [],
+      comparisons: [],
+      warnings: [],
+    }
+    let archiveId = 7
+    for (const [observation, expected] of [
+      [undefined, '未知'],
+      [{ state: 'UNLINKED', patient: null, candidateTruncated: false }, '未关联'],
+      [{ state: 'LINKED', patient, candidateTruncated: true }, '已关联'],
+      [{ state: 'LINKED', patient: { ...patient, archiveId: '8' }, candidateTruncated: false }, '关联冲突'],
+      [{ state: 'CONFLICT', patient, candidateTruncated: false }, '关联冲突'],
+    ] as const) {
+      apiMocks.getArchiveRelationDetail.mockResolvedValueOnce({ data: { ...payload, archive: { ...payload.archive, id: archiveId }, patientRelation: observation } })
+      await vm.openArchive({ id: archiveId++, matchType: 'EXACT' })
+      await flushPromises()
+      expect(vm.patientLinkLabel).toBe(expected)
+      expect(vm.linkedPatient).toEqual(expected === '已关联' ? patient : null)
+      expect(wrapper.text()).toContain(expected)
+    }
+    wrapper.unmount()
+  })
+
   it('详情失败时不显示旧详情，并可重试当前病案', async () => {
     const wrapper = mountPage()
     await flushPromises()

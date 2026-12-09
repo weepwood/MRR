@@ -38,7 +38,7 @@ public class DataRelationServiceImpl implements DataRelationService {
                 "装箱记录",
                 "mr_archive_box_record.archive_id → mr_archive.id"
         ));
-        relations.add(legacyPatientCoverage());
+        relations.add(unmeasuredPatientCoverage());
 
         long linkedTotal = 0;
         long relationTotal = 0;
@@ -60,7 +60,7 @@ public class DataRelationServiceImpl implements DataRelationService {
         result.put("relationChecks", repository.latestRelationChecks());
         result.put("notes", List.of(
                 "mr_scan 覆盖率来自 PostgreSQL 统计信息，页面打开时不会全表扫描三千万级数据",
-                "mr_patient 当前没有 archive_id，只按 BAH 进行遗留兼容匹配，不把 patient_id 当身份证号猜测关联",
+                "mr_patient 已具备 archive_id；关联覆盖率尚未验收，不把 BAH 样本或 patient_id 猜测为正式关联",
                 "所有概览计数为统计估算，精确关联完整性以分批检查和外键验收为准"
         ));
         return result;
@@ -108,7 +108,21 @@ public class DataRelationServiceImpl implements DataRelationService {
         String bah = DataRelationComparisonUtils.normalizeText(archive.get("bah"));
         String sjh = DataRelationComparisonUtils.normalizeText(archive.get("sjh"));
         List<Map<String, Object>> statistics = repository.relatedStatistics(archiveId, bah, sjh);
-        List<Map<String, Object>> patients = repository.relatedPatients(bah);
+        List<Map<String, Object>> patientRows = repository.patientRelationRows(archiveId);
+        List<Map<String, Object>> linkedPatients = patientRows.stream()
+                .filter(row -> "ARCHIVE_ID".equals(row.get("relationMode"))).toList();
+        List<Map<String, Object>> candidates = patientRows.stream()
+                .filter(row -> row.get("archiveId") == null
+                        && ("LEGACY_BAH_EXACT".equals(row.get("relationMode"))
+                            || "LEGACY_BAH_FORMAT".equals(row.get("relationMode")))).toList();
+        boolean patientSampleTruncated = candidates.size() > 50;
+        List<Map<String, Object>> patients = candidates.stream().limit(50).toList();
+        Map<String, Object> patientRelation = new LinkedHashMap<>();
+        boolean validLinkedPatient = linkedPatients.size() == 1
+                && Long.toString(archiveId).equals(linkedPatients.getFirst().get("archiveId"));
+        patientRelation.put("state", linkedPatients.isEmpty() ? "UNLINKED" : validLinkedPatient ? "LINKED" : "CONFLICT");
+        patientRelation.put("patient", validLinkedPatient ? linkedPatients.getFirst() : null);
+        patientRelation.put("candidateTruncated", patientSampleTruncated);
         List<Map<String, Object>> boxes = repository.relatedBoxes(archiveId, bah, sjh);
         Map<String, Object> rawScanSummary = repository.scanSummary(archiveId, bah, sjh);
         Map<String, Object> scanSummary = normalizeScanSummary(rawScanSummary);
@@ -123,7 +137,11 @@ public class DataRelationServiceImpl implements DataRelationService {
         );
 
         List<String> warnings = new ArrayList<>();
-        warnings.add("患者记录仅为同病案号（BAH）有限样本，不能确认本次住院或正式外键关联，不参与主档字段对比");
+        warnings.add("未关联患者记录仅为同病案号（BAH）有限样本，不能确认本次住院，不参与主档字段对比");
+        if ("CONFLICT".equals(patientRelation.get("state"))) {
+            warnings.add("患者外键关联存在冲突，未选取任何患者作为本次住院记录");
+        }
+        if (patientSampleTruncated) warnings.add("未关联患者样本达到50条上限，不能据此判断全部候选");
         warnings.add("未关联扫描候选仅检查最近100万ID窗口；样本为0不能证明全库没有未关联记录");
         if (number(scanSummary.get("unlinkedCandidateCount")) > 0) {
             warnings.add("发现编号完全相同但 archive_id 为空的扫描记录，需要进入异常中心确认关联");
@@ -142,6 +160,7 @@ public class DataRelationServiceImpl implements DataRelationService {
         result.put("archive", archive);
         result.put("statistics", statistics);
         result.put("patients", patients);
+        result.put("patientRelation", patientRelation);
         result.put("boxes", boxes);
         result.put("scanSummary", scanSummary);
         result.put("scanSamples", scanSamples);
@@ -191,22 +210,25 @@ public class DataRelationServiceImpl implements DataRelationService {
         for (String key : List.of("coverage","totalCount","linkedCount","missingCount")) relation.put(key,null);
     }
 
-    private Map<String, Object> legacyPatientCoverage() {
+    private Map<String, Object> unmeasuredPatientCoverage() {
         Long estimatedTotal = repository.countTable("mr_patient");
         long total = estimatedTotal == null ? 0 : estimatedTotal;
         Map<String, Object> result = relationOverview(
                 "mr_patient",
                 "患者记录",
-                "mr_patient.bah ⇢ mr_archive（遗留关联）",
+                "mr_patient.archive_id → mr_archive.id（覆盖率待核实）",
                 total,
                 0,
                 false,
-                "LEGACY_BAH_ONLY",
+                "PATIENT_LINK_NOT_MEASURED",
                 false
         );
         result.put("estimated", true);
         result.put("totalCount", estimatedTotal);
-        result.put("status", "LEGACY");
+        result.put("status", "UNKNOWN");
+        result.put("linkedCount", null);
+        result.put("missingCount", null);
+        result.put("coverage", null);
         return result;
     }
 

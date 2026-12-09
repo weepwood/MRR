@@ -86,7 +86,7 @@ export default defineFakeRoute([
         generatedAt: hoursAgo(0),
         archiveCount: archives().length,
         healthScore: scans.length ? linked / scans.length * 100 : null,
-        relations: [coverage('mr_scan', '扫描记录', scans.length, linked), coverage('mr_patient', '患者记录', demoRecords.patients.length, demoRecords.patients.length)],
+        relations: [coverage('mr_scan', '扫描记录', scans.length, linked), { ...coverage('mr_patient', '患者记录', demoRecords.patients.length, 0), relation: '患者外键覆盖率待核实', linkedCount: null, missingCount: null, coverage: null, coverageIncluded: false, source: 'PATIENT_LINK_NOT_MEASURED', status: 'UNKNOWN' }],
         latestQualityRun: null,
         relationChecks: [],
         notes: ['合成演示数据，非生产统计'],
@@ -134,11 +134,13 @@ export default defineFakeRoute([
         return demoError(404, '演示病案不存在')
       }
       const scans = activeScans(archive.id)
-      const patients = demoRecords.patients.filter(p => p.id === archive.id).map(p => ({ id: p.id, name: p.name, bah: p.bah, department: p.department, relationMode: 'DEMO' }))
+      // This fixture has no authoritative patient foreign-key field. Never infer one from shared IDs.
+      const patients = demoRecords.patients.filter(p => key(p.bah) === key(archive.bah)).slice(0, 51).map(p => ({ id: p.id, name: p.name, bah: p.bah, department: p.department, archiveId: null, relationMode: 'DEMO_BAH_SAMPLE' }))
       return demoOk({
         archive,
         statistics: [],
-        patients,
+        patients: patients.slice(0, 50),
+        patientRelation: { state: 'UNLINKED', patient: null, candidateTruncated: patients.length > 50 },
         boxes: [],
         scanSummary: { activeCount: scans.length, unlinkedCandidateCount: 0 },
         scanSamples: scans.map(s => ({ id: s.id, archiveId: s.archiveId, uploadFlag: s.uploadFlag, pages: s.pages, filename: s.filename, btype: s.btype, migrationStatus: s.migrationStatus, hasOss: Boolean(s.ossUrl) })),

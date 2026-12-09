@@ -53,7 +53,9 @@ class DataRelationControllerTest {
         Map<String, Object> detail = Map.of("readOnly", true);
         when(dataRelationService.getArchiveRelation(42L)).thenReturn(detail);
 
-        Result<Map<String, Object>> result = controller.archiveRelation(42L);
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+        Result<Map<String, Object>> result = controller.archiveRelation(42L,response);
+        assertThat(response.getHeader("Cache-Control")).isEqualTo("private, no-store");
 
         assertThat(result.getData()).isSameAs(detail);
         verify(dataRelationService).getArchiveRelation(42L);

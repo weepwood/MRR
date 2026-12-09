@@ -27,6 +27,39 @@ export default antfu(
     rules: { 'test/no-import-node-test': 'off' },
   },
   {
+    // Executable Node ESM measurement entry points intentionally await at
+    // module scope and write their measurements to stdout.
+    files: [
+      'experiments/design-vocabulary/actual-measure.mjs',
+      'experiments/design-vocabulary/browser-check.mjs',
+      'experiments/design-vocabulary/motion-browser-check.mjs',
+      'experiments/design-vocabulary/motion-performance.mjs',
+      'experiments/design-vocabulary/workbench-measure.mjs',
+    ],
+    rules: {
+      'antfu/no-top-level-await': 'off',
+      'no-console': ['error', { allow: ['log', 'warn', 'error'] }],
+    },
+  },
+  {
+    // Match the pinned pnpm 10 policy, not a generic newer-version preset.
+    // Never let a lint autofix silently change supply-chain or shell policy.
+    files: ['pnpm-workspace.yaml'],
+    rules: {
+      'pnpm/yaml-enforce-settings': ['error', {
+        autofix: false,
+        settings: {
+          minimumReleaseAge: 10080,
+          trustPolicy: 'no-downgrade',
+          strictDepBuilds: true,
+          verifyDepsBeforeRun: 'prompt',
+          engineStrict: true,
+        },
+        requiredFields: ['overrides', 'patchedDependencies', 'ignoredBuiltDependencies'],
+      }],
+    },
+  },
+  {
     files: [
       'src/api/index.ts',
     ],

@@ -21,3 +21,8 @@
 - `node experiments/design-vocabulary/motion-browser-check.mjs`：连续反向时几何测量、减少动效动态切换和 pagehide 清理；`LAB_BASE_URL` 默认指向隔离集成端口 19382。
 - `node experiments/design-vocabulary/actual-measure.mjs`：仅对已启动的 V1.2 独立 Mock 实例测量记录表与影像工作台；可用 `LAB_AUTH` 指定合成会话文件、`LAB_BASE_URL` 指定端口、`LAB_OUTPUT` 指定截图目录。不能用于生产数据。
 - 真实触控补丁与对应 E2E 留在 R4 隔离集成 worktree，未覆盖并行分支。
+
+
+## 质量门禁
+
+独立实验入口使用 Node ESM 和原生 node:test，测量结果输出到 stdout 或 LAB_OUTPUT 指定路径。五个 CLI 入口允许顶层 await 和测量日志；其余源码仍遵守项目公共 lint 规则。运行性能采样前须启动独立 Mock 服务，不能指向生产环境。性能输出文件的父目录由脚本创建；采样在正常或异常结束后清理。CPU 降速与人为长任务用于实验比较，不是生产设备帧率保证。

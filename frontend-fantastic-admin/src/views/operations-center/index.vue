@@ -1000,10 +1000,9 @@ onMounted(async () => {
             <MrrMetricCard icon="i-lucide:triangle-alert" label="警告" value-tone="warning" :value="diagnosticRun.summary.warnings" />
           </section>
           <div class="diagnostic-list">
-            <el-card
+            <MrrSectionCard
               v-for="check in diagnosticRun.checks"
               :key="check.code"
-              shadow="never"
               class="check-card"
               :class="check.passed ? 'check-card--passed' : check.severity === 'CRITICAL' ? 'check-card--critical' : 'check-card--warning'"
             >
@@ -1030,7 +1029,7 @@ onMounted(async () => {
                 <summary>查看检测详情</summary>
                 <pre class="detail-json">{{ JSON.stringify(check.details, null, 2) }}</pre>
               </details>
-            </el-card>
+            </MrrSectionCard>
           </div>
         </template>
       </el-tab-pane>
@@ -1566,19 +1565,19 @@ onMounted(async () => {
  * 左侧状态条按检查结果着色：原来所有检查都是同一条灰边，几十项检查里要逐张看标签才知道哪项失败。
  * 状态仍由右侧文字标签表达，色条只是辅助扫读（DESIGN.md §1：状态不只靠颜色）。宽度与本页其他强调条一致取 3px。
  */
-.check-card {
+.mrr-section-card.check-card {
   border-left: 3px solid var(--mrr-border-strong);
 }
 
-.check-card--passed {
+.mrr-section-card.check-card--passed {
   border-left-color: var(--mrr-tone-success);
 }
 
-.check-card--warning {
+.mrr-section-card.check-card--warning {
   border-left-color: var(--mrr-tone-warning);
 }
 
-.check-card--critical {
+.mrr-section-card.check-card--critical {
   border-left-color: var(--mrr-tone-danger);
 }
 

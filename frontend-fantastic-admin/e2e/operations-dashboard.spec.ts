@@ -477,3 +477,35 @@ test('运维文本骨架保留占位，失败重试与真实空态分离', async
   await expect(error).toHaveCount(0)
   expect(reads).toBe(2)
 })
+
+test('体检分区卡保留三类状态强调条和详情展开', async ({ page }) => {
+  const checks = [
+    { code: 'synthetic-pass', name: '合成通过检查', passed: true, severity: 'WARNING', message: '合成通过', details: { observed: 'ok' } },
+    { code: 'synthetic-warning', name: '合成警告检查', passed: false, severity: 'WARNING', message: '合成警告', suggestion: '合成建议', details: { observed: 'warning' } },
+    { code: 'synthetic-critical', name: '合成严重检查', passed: false, severity: 'CRITICAL', message: '合成故障', suggestion: '合成建议', details: { observed: 'critical' } },
+  ]
+  await page.route('**/api/v1/operations/diagnostics/run', route => route.fulfill({ json: { code: 200, data: { startedAt: snapshotTime, completedAt: snapshotTime, mode: 'READ_WRITE', readOnly: false, summary: { total: 3, passed: 1, failed: 2, warnings: 1, critical: 1 }, checks } } }))
+  await page.goto('/operations-center?tab=diagnostics')
+  await page.getByRole('button', { name: '开始全面体检' }).click()
+  const cards = page.locator('.check-card')
+  await expect(cards).toHaveCount(3)
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    for (const [index, tone] of ['success', 'warning', 'danger'].entries()) {
+      const card = cards.nth(index)
+      await expect(card).toHaveClass(/mrr-section-card/)
+      await expect(card).toHaveCSS('border-left-width', '3px')
+      await expect(card.locator(`.mrr-status-tag--${tone}`)).toBeVisible()
+      await expect.poll(() => card.evaluate((el, tone) => {
+        const probe = document.createElement('span')
+        probe.style.color = `var(--mrr-tone-${tone})`
+        el.appendChild(probe)
+        const expected = getComputedStyle(probe).color
+        probe.remove()
+        return getComputedStyle(el).borderLeftColor === expected && el.scrollWidth <= el.clientWidth + 1
+      }, tone)).toBe(true)
+    }
+  }
+  await cards.last().getByText('查看检测详情', { exact: true }).click()
+  await expect(cards.last().locator('.detail-json')).toContainText('"observed": "critical"')
+})

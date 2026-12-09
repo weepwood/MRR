@@ -1306,7 +1306,7 @@ onMounted(() => {
 
       <ArchiveMigrationHistory :refresh-key="lastUpdatedAt?.getTime() ?? 0" :active="pollingActive" />
 
-      <el-card shadow="never" class="workspace-card">
+      <MrrSectionCard class="workspace-card">
         <el-tabs v-model="recordTab" class="workspace-tabs" @keydown="handleContentTabKey">
           <el-tab-pane label="迁移记录" name="pending">
             <template #label>
@@ -1464,7 +1464,7 @@ onMounted(() => {
             手工上传 {{ selectedPendingIds.length }} 条
           </el-button>
         </div>
-      </el-card>
+      </MrrSectionCard>
 
       <MrrDataTablePanel title="迁移任务历史" description="分页查看自动迁移及高级任务的执行结果。">
         <template #actions>
@@ -1904,7 +1904,7 @@ onMounted(() => {
   border-left: 3px solid var(--el-color-primary);
 }
 
-.workspace-card :deep(.el-card__body) {
+.mrr-section-card.workspace-card :deep(.el-card__body) {
   padding-top: var(--mrr-space-2);
 }
 

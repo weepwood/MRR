@@ -36,6 +36,19 @@ test('OSS标签按需执行有限只读检查并记录摘要', async ({ page }) 
   await expect(page.locator('.el-table__body-wrapper')).toContainText('OSS 目录可读性')
   await expect(page.locator('.el-table__body-wrapper')).toContainText('需关注')
   await expect(page.locator('.el-table__body-wrapper .mrr-status-tag--warning').filter({ hasText: '需关注' })).toBeVisible()
+  const history = page.locator('.mrr-section-card').filter({ has: page.getByRole('heading', { name: '本页请求记录', exact: true }) })
+  await expect(history).toBeVisible()
+  await expect(history.getByText('最多保留最近 30 条')).toBeVisible()
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 844 })
+    await expect.poll(() => history.evaluate((el) => {
+      const header = el.querySelector('.el-card__header')!
+      const body = el.querySelector('.el-card__body')!
+      return getComputedStyle(header).paddingLeft === getComputedStyle(body).paddingLeft && el.scrollWidth <= el.clientWidth + 1
+    })).toBe(true)
+  }
+  await history.getByRole('button', { name: '清空', exact: true }).click()
+  await expect(history.getByText('尚未发送测试请求')).toBeVisible()
 })
 
 test('切换标签页使在途结果失效，重新进入仍为未执行', async ({ page }) => {

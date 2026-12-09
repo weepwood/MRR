@@ -61,7 +61,14 @@ test('经典局部明暗配色与状态矩阵不污染全站', async ({ page }, 
   }))).toEqual(before)
   await preview.screenshot({ path: testInfo.outputPath('classic-dark.png'), animations: 'disabled' })
   await page.setViewportSize({ width: 375, height: 900 })
+  const theme = preview.getByRole('radiogroup', { name: '局部预览主题' })
+  await expect(theme.locator('.el-segmented__group')).toHaveClass(/el-segmented--vertical/)
+  await expect(theme.getByRole('radio', { name: '经典暗' })).toBeChecked()
   await expect.poll(() => preview.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(theme.locator('.el-segmented__group')).toHaveClass(/el-segmented--horizontal/)
+  await expect(theme.getByRole('radio', { name: '经典暗' })).toBeChecked()
+  await expect(preview.getByLabel('局部预览输入')).toHaveValue('保留状态')
 })
 
 test('管理员权限全宽分组且其他角色可编辑', async ({ page }, testInfo) => {
@@ -81,7 +88,23 @@ test('管理员权限全宽分组且其他角色可编辑', async ({ page }, tes
   await expect(tip).toBeHidden()
   await expect(permission).toBeFocused()
   await permission.blur()
-  await expect(grid.locator('.role-card:not(.admin)').first().getByRole('button', { name: '编辑' })).toBeEnabled()
+  await expect(admin).toHaveClass(/mrr-section-card/)
+  await expect.poll(() => admin.evaluate((el) => {
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--mrr-tone-primary-border)'
+    el.appendChild(probe)
+    const expected = getComputedStyle(probe).color
+    probe.remove()
+    return getComputedStyle(el).borderTopColor === expected
+  })).toBe(true)
+  const role = grid.locator('.role-card:not(.admin)').first()
+  await expect(role).toHaveClass(/mrr-section-card/)
+  const name = await role.locator('.role-name-row strong').textContent()
+  await role.getByRole('button', { name: '编辑' }).click()
+  await role.getByPlaceholder('角色名称').fill('合成未保存角色')
+  await role.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(role.locator('.role-name-row strong')).toHaveText(name!)
+  await expect(role.getByRole('button', { name: '编辑' })).toBeEnabled()
   await page.screenshot({ path: testInfo.outputPath('permissions.png'), animations: 'disabled' })
   await page.setViewportSize({ width: 375, height: 900 })
   await expect.poll(() => grid.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)

@@ -86,6 +86,22 @@ describe('唯一基础控件归属', () => {
     }
   })
 
+  it('业务卡片只由分区卡和指标卡持有原生容器', () => {
+    const expected = {
+      'components/MrrMetricCard/index.vue': 1,
+      'components/MrrSectionCard/index.vue': 1,
+    }
+    const actual: Record<string, number> = {}
+    for (const file of sources(root).filter(file => file.endsWith('.vue'))) {
+      const relative = path.relative(root, file).split(path.sep).join('/')
+      if (relative.startsWith('views/ui-components/')) { continue }
+      const source = fs.readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, '')
+      const count = [...source.matchAll(/<(?:el-card|ElCard)(?=[\s/>])/g)].length
+      if (count) { actual[relative] = count }
+    }
+    expect(actual).toEqual(expected)
+  })
+
   it('业务动态浮层不直接引用原生组件值（含导入别名）', () => {
     const allowed = new Set([
       'components/MrrDialog/index.vue',

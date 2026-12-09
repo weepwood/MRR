@@ -583,10 +583,9 @@ onMounted(() => {
         <AppLoading v-if="overviewLoading && !overview" type="card" :cols="3" />
         <div v-else v-loading="overviewLoading" class="overview-stack">
           <section class="relation-grid" aria-label="各数据表关联覆盖率">
-            <el-card
+            <MrrSectionCard
               v-for="relation in overview?.relations ?? []"
               :key="relation.tableName"
-              shadow="never"
               class="relation-card"
             >
               <div class="relation-card__header">
@@ -624,7 +623,7 @@ onMounted(() => {
                 </div>
               </dl>
               <small class="relation-card__provenance">来源：{{ relation.source }} · 统计时间：{{ formatDateTime(relation.analyzedAt) }}</small>
-            </el-card>
+            </MrrSectionCard>
           </section>
 
           <MrrSectionCard class="section-card" title="关联检查结果" description="最近一次运行中与 archive_id、孤立数据和编号冲突相关的检查">
@@ -747,7 +746,7 @@ onMounted(() => {
             </p>
             <AppError v-else-if="detailError" message="病案关系加载失败，请重试" @retry="retryArchive" />
             <template v-else-if="relationDetail">
-              <el-card shadow="never" class="section-card archive-header-card">
+              <MrrSectionCard class="section-card archive-header-card">
                 <div class="archive-header">
                   <div>
                     <span class="archive-header__id">病案主档 #{{ relationDetail.archive.id }}</span>
@@ -767,7 +766,7 @@ onMounted(() => {
                     </router-link>
                   </div>
                 </div>
-              </el-card>
+              </MrrSectionCard>
 
               <!-- 五个计数只是关系概况，用卡内摘要块；原来是五张带外框的 el-card，与下方真正的分区卡同一层级。 -->
               <section class="relation-count-grid mrr-stat-strip" aria-label="关联记录数">
@@ -1347,11 +1346,6 @@ p {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
 }
 
-.relation-card {
-  min-width: 0;
-  border-radius: var(--mrr-radius-card);
-}
-
 .relation-card__header {
   flex-wrap: wrap;
   align-items: flex-start;
@@ -1464,7 +1458,7 @@ p {
 }
 
 /* 当前对象的强调条与 OSS 迁移「当前任务」卡同宽（3px），两处语义相同：这张卡是当前焦点对象。 */
-.archive-header-card {
+.mrr-section-card.archive-header-card {
   border-left: 3px solid var(--el-color-primary);
 }
 

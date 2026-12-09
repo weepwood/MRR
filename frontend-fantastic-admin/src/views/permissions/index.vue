@@ -318,10 +318,9 @@ onMounted(loadPermissions)
           <span class="permission-section__count">{{ sortedRoles.length }} 个角色</span>
         </div>
         <div class="roles-grid">
-          <el-card
+          <MrrSectionCard
             v-for="role in sortedRoles"
             :key="role.code"
-            shadow="never"
             class="role-card"
             :class="{ admin: isAdminRole(role.code) }"
           >
@@ -431,7 +430,7 @@ onMounted(loadPermissions)
                 </div>
               </div>
             </template>
-          </el-card>
+          </MrrSectionCard>
         </div>
       </section>
 
@@ -509,11 +508,11 @@ onMounted(loadPermissions)
 
 .roles-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--mrr-space-4); align-items: start; }
 
-.role-card { align-self: start; border-radius: var(--mrr-radius-card); }
+.role-card { align-self: start; }
 
 .role-card :deep(.el-card__body) { display: grid; gap: var(--mrr-space-3); align-content: start; }
 
-.role-card.admin { grid-column: 1 / -1; border-color: var(--mrr-tone-primary-border); }
+.mrr-section-card.role-card.admin { grid-column: 1 / -1; border-color: var(--mrr-tone-primary-border); }
 
 .role-card.admin .permission-groups { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
 

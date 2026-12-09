@@ -26,5 +26,16 @@ for (const { path, selector } of [
     await expect(first).toHaveAttribute('aria-selected', 'true')
     await expect(tablist.locator('[aria-selected="true"]')).toHaveCount(1)
     await expect(first).toBeInViewport()
+    if (path === '/oss-migration') {
+      const card = page.locator('.workspace-card')
+      await expect(card).toHaveClass(/mrr-section-card/)
+      await expect(card.locator('.el-card__header')).toHaveCount(0)
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 900 })
+        await expect(card.locator('.el-card__body')).toHaveCSS('padding-top', '8px')
+        await expect.poll(() => card.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+        await expect(card.locator('.mrr-filter-bar')).toBeVisible()
+      }
+    }
   })
 }

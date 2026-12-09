@@ -1,9 +1,14 @@
 <script setup lang="ts">
 import type { ThemePaletteScheme } from '@/utils/theme-palette'
+import { useElementSize } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import { buildThemeColorScale, DEFAULT_THEME_COLOR, toCssVariables } from '@/utils/theme-color'
 import { GR8R_COLORS, gr8rCssVariables } from '@/utils/theme-palette'
 import { darkTheme, lightTheme } from '../../../../themes'
+
+const previewRoot = ref<HTMLElement>()
+const { width: previewWidth } = useElementSize(previewRoot)
+const compactThemeSelector = computed(() => previewWidth.value > 0 && previewWidth.value < 380)
 
 const scheme = ref<'follow' | ThemePaletteScheme | 'classic-light' | 'classic-dark'>('follow')
 const enabled = ref(true)
@@ -97,10 +102,10 @@ const previewStyle = computed(() => {
 </script>
 
 <template>
-  <section class="local-theme-preview" aria-label="局部主题与尺寸对照">
+  <section ref="previewRoot" class="local-theme-preview" aria-label="局部主题与尺寸对照">
     <div class="local-theme-preview__heading">
       <h3>局部主题与尺寸对照</h3>
-      <el-segmented v-model="scheme" aria-label="局部预览主题" size="small" :options="[{ label: '跟随全站', value: 'follow' }, { label: '经典亮', value: 'classic-light' }, { label: '经典暗', value: 'classic-dark' }, { label: '暖色亮', value: 'light' }, { label: '暖色暗', value: 'dark' }]" />
+      <el-segmented v-model="scheme" aria-label="局部预览主题" size="small" :direction="compactThemeSelector ? 'vertical' : 'horizontal'" :block="compactThemeSelector" :options="[{ label: '跟随全站', value: 'follow' }, { label: '经典亮', value: 'classic-light' }, { label: '经典暗', value: 'classic-dark' }, { label: '暖色亮', value: 'light' }, { label: '暖色暗', value: 'dark' }]" />
     </div>
     <div class="local-theme-preview__surface" :class="{ 'mrr-local-warm-preview': scheme === 'light' || scheme === 'dark' }" :style="previewStyle" :data-preview-scheme="scheme">
       <div class="example-row local-theme-preview__sizes">
@@ -167,6 +172,7 @@ const previewStyle = computed(() => {
 <style scoped>
 .local-theme-preview {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mrr-space-3);
   padding-top: var(--mrr-space-4);
   border-top: 1px solid var(--mrr-border);
@@ -188,6 +194,7 @@ const previewStyle = computed(() => {
 
 .local-theme-preview__surface {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mrr-space-3);
   min-width: 0;
   padding: var(--mrr-space-4);
@@ -207,6 +214,7 @@ const previewStyle = computed(() => {
 
 .local-theme-preview__matrix {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mrr-space-3);
   padding-top: var(--mrr-space-3);
   border-top: 1px solid var(--mrr-border);

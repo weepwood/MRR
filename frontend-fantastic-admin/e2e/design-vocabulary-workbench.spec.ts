@@ -77,6 +77,17 @@ test('仅具备系统读取权限时不出现影像定位入口与影像分区',
   await search.fill('26070000')
   await search.press('Enter')
   await expect(page.locator('.archive-header-card')).toBeVisible()
+  const header = page.locator('.archive-header-card')
+  await expect(header).toHaveClass(/mrr-section-card/)
+  await expect(header).toHaveCSS('border-left-width', '3px')
+  await expect.poll(() => header.evaluate((el) => {
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--el-color-primary)'
+    el.appendChild(probe)
+    const expected = getComputedStyle(probe).color
+    probe.remove()
+    return getComputedStyle(el).borderLeftColor === expected
+  })).toBe(true)
   await expect(page.getByRole('button', { name: '定位影像核对' })).toHaveCount(0)
   await expect(page.getByRole('region', { name: '影像核对分区' })).toHaveCount(0)
   await expect(page.getByRole('navigation', { name: '病案详情分区' }).getByRole('button', { name: '文件完整性' })).toHaveCount(0)

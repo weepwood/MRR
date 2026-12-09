@@ -88,6 +88,21 @@ test('关系概览与统计图表在宽窄屏保留真实统计口径', async ({
   await page.goto('/data-relations')
   const relation = page.getByRole('region', { name: '各数据表关联覆盖率' })
   await expect(relation.locator('.relation-card').first()).toBeVisible()
+  const cards = relation.locator('.relation-card')
+  await expect(cards.first()).toHaveClass(/mrr-section-card/)
+  for (const width of [1440, 768, 375]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(() => cards.evaluateAll((nodes, width) => nodes.every((el) => {
+      const body = el.querySelector('.el-card__body')!
+      const probe = document.createElement('div')
+      probe.style.paddingLeft = width <= 760 ? 'var(--mrr-card-inset-compact)' : 'var(--mrr-card-inset)'
+      el.appendChild(probe)
+      const inset = getComputedStyle(probe).paddingLeft
+      probe.remove()
+      return getComputedStyle(body).paddingLeft === inset && el.scrollWidth <= el.clientWidth + 1
+    }), width)).toBe(true)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
   const status = relation.locator('.mrr-status-tag').first()
   await expect(status).toHaveAttribute('title', /HEALTHY|WARNING|CRITICAL|LEGACY|UNKNOWN/)
   await expect(status).not.toHaveText(/^(?:HEALTHY|WARNING|CRITICAL|LEGACY|UNKNOWN)$/)

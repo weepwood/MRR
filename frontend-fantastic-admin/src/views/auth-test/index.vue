@@ -91,17 +91,11 @@ function record(event: AuthTestHistoryEvent) {
         <OssDiagnosticsTester v-if="activeTab === 'oss'" @record="record" />
       </el-tab-pane>
       <el-tab-pane name="history" label="请求记录">
-        <el-card shadow="never">
-          <template #header>
-            <div class="history-header">
-              <div>
-                <strong>本页请求记录</strong>
-                <span>最多保留最近 30 条</span>
-              </div>
-              <el-button text @click="history = []">
-                清空
-              </el-button>
-            </div>
+        <MrrSectionCard title="本页请求记录" description="最多保留最近 30 条">
+          <template #actions>
+            <el-button text @click="history = []">
+              清空
+            </el-button>
           </template>
           <el-table :data="history" empty-text="尚未发送测试请求">
             <el-table-column v-bind="tableSequenceColumn()" />
@@ -126,37 +120,14 @@ function record(event: AuthTestHistoryEvent) {
               </template>
             </el-table-column>
           </el-table>
-        </el-card>
+        </MrrSectionCard>
       </el-tab-pane>
     </el-tabs>
   </MrrPageShell>
 </template>
 
 <style scoped>
-.history-header {
-  display: flex;
-  gap: 16px;
-  align-items: flex-start;
-  justify-content: space-between;
-}
-
-.history-header span {
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
-}
-
-.history-header strong,
-.history-header span {
-  display: block;
-}
-
 .test-tabs :deep(.el-tabs__content) {
   overflow: visible;
-}
-
-@media (max-width: 720px) {
-  .history-header {
-    flex-direction: column;
-  }
 }
 </style>

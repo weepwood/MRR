@@ -1716,24 +1716,6 @@ onUnmounted(() => {
   margin: 0;
 }
 
-:global(body.archive-immersive .toolbar-container) {
-  display: none !important;
-}
-
-:global(body.archive-immersive .layout .wrapper .main-container) {
-  height: 100%;
-  min-height: 0;
-}
-
-:global(body.archive-immersive .layout .wrapper .main-container .main) {
-  flex: 1 1 0;
-  height: auto;
-  min-height: 0;
-  padding: 0 !important;
-  margin-top: var(--g-tabbar-actual-height) !important;
-  overflow: hidden;
-}
-
 .archive-workspace.is-empty {
   display: flex;
   align-items: flex-start;

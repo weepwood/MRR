@@ -59,6 +59,22 @@ describe('element Plus 样式模块级联契约', () => {
     expect(actions).not.toContain('mrr-table-actions__menu-item--')
   })
 
+  it('侧栏与沉浸式工作区不重复持有全局强制样式', () => {
+    const read = (name: string) => fs.readFileSync(path.join(dir, '../../', name), 'utf8')
+    for (const name of ['MainSidebar', 'SubSidebar']) {
+      expect(read(`layouts/components/${name}/index.vue`)).not.toContain('!important')
+    }
+    expect(read('views/statistics/archive.vue')).not.toContain(':global(body.archive-immersive')
+    const shell = read('assets/styles/components/archive-workspace.css')
+    const rules = postcss.parse(shell)
+    rules.walkRules((rule) => {
+      if (rule.selector.includes('.main-container') || rule.selector.includes('.toolbar-container')) {
+        rule.walkDecls(decl => expect(decl.important).toBeFalsy())
+      }
+    })
+    expect(shell).toContain('body.archive-immersive .toolbar-container')
+  })
+
   it('全局桥接先于共享组件和最终主题', () => {
     const entry = fs.readFileSync(path.join(dir, 'globals.css'), 'utf8')
     const order = ['tokens.css', 'browser-compatibility.css', 'element-plus-overrides.css', 'components/corner-shape.css', 'components/form-controls.css', 'themes/warm-flat.css'].map(name => entry.indexOf(`@import "./${name}";`))

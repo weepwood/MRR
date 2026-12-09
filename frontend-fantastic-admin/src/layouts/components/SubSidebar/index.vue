@@ -168,37 +168,37 @@ watch(() => menuStore.actived, (val, oldVal) => {
 
       .menu-item-container {
         min-height: 34px;
-        padding: 6px var(--mrr-space-3) !important;
+        padding: 6px var(--mrr-space-3);
         font-size: 13px;
         font-weight: 500;
-        color: var(--text-secondary) !important;
+        color: var(--text-secondary);
         border: 1px solid transparent;
         border-radius: var(--mrr-radius-md);
         transition: color var(--mrr-motion-feedback) var(--mrr-ease-out), background-color var(--mrr-motion-feedback) var(--mrr-ease-out), border-color var(--mrr-motion-feedback) var(--mrr-ease-out);
 
         &:hover {
-          color: var(--text-primary) !important;
+          color: var(--text-primary);
           background: var(--mrr-navigation-hover);
         }
 
         .menu-item-container-icon:not(.menu-leading-control-icon) {
           width: 17px;
           height: 17px;
-          font-size: 17px !important;
+          font-size: 17px;
         }
       }
 
       &.active .menu-item-container {
         font-weight: 600;
-        color: var(--mrr-navigation-active-foreground) !important;
-        background: var(--mrr-navigation-active) !important;
+        color: var(--mrr-navigation-active-foreground);
+        background: var(--mrr-navigation-active);
         border-color: var(--mrr-navigation-active-border);
       }
     }
 
     :deep(.sub-menu .menu-item-container) {
       width: calc(100% - var(--mrr-menu-branch-inset));
-      padding-inline: var(--mrr-menu-item-padding-start) var(--mrr-menu-item-padding-x) !important;
+      padding-inline: var(--mrr-menu-item-padding-start) var(--mrr-menu-item-padding-x);
       margin-inline-start: var(--mrr-menu-branch-inset);
     }
 
@@ -221,9 +221,9 @@ watch(() => menuStore.actived, (val, oldVal) => {
      * 改为「字重 + 上间距」建立分组边界，只有悬停和激活才出现底色。 */
     & > :deep(.menu-item > .menu-item-container) {
       min-height: 32px;
-      padding-inline: var(--mrr-space-3) !important;
+      padding-inline: var(--mrr-space-3);
       font-weight: 640;
-      color: var(--text-primary) !important;
+      color: var(--text-primary);
       background: transparent;
       border-color: transparent;
       border-radius: var(--mrr-radius-md);
@@ -242,14 +242,14 @@ watch(() => menuStore.actived, (val, oldVal) => {
     :deep(.sub-menu .menu-item-container) {
       min-height: 30px;
       font-weight: 500;
-      color: var(--text-secondary) !important;
+      color: var(--text-secondary);
       background: transparent;
     }
 
     :deep(.sub-menu .menu-item-container-icon) {
       width: 15px;
       height: 15px;
-      font-size: 15px !important;
+      font-size: 15px;
       opacity: 0.75;
       transition:
         color var(--mrr-motion-feedback) var(--mrr-ease-out),
@@ -261,15 +261,15 @@ watch(() => menuStore.actived, (val, oldVal) => {
     }
 
     :deep(.menu-item-container:hover) {
-      color: var(--text-primary) !important;
+      color: var(--text-primary);
       background: var(--mrr-navigation-hover);
     }
 
     :deep(.menu-item.active .menu-item-container),
     :deep(.sub-menu .menu-item.active .menu-item-container) {
       font-weight: 600;
-      color: var(--mrr-navigation-active-foreground) !important;
-      background: var(--mrr-navigation-active) !important;
+      color: var(--mrr-navigation-active-foreground);
+      background: var(--mrr-navigation-active);
       border-color: var(--mrr-navigation-active-border);
     }
 
@@ -296,7 +296,7 @@ watch(() => menuStore.actived, (val, oldVal) => {
     width: 36px;
     height: 36px;
     min-height: 36px;
-    padding: 0 !important;
+    padding: 0;
     margin-inline: auto;
     border-radius: var(--mrr-radius-md);
   }

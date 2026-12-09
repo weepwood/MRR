@@ -75,3 +75,36 @@ test('退出后晚到的影像刷新不重建本地病案状态', async ({ page 
   }
   finally { release(); releaseGuard() }
 })
+
+test('沉浸式父布局在桌面和窄屏切换后退出时恢复普通页面', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
+    app: { enableMotion: false },
+    menu: { mode: 'single' },
+    layout: { enableMobileAdaptation: true },
+  })))
+  await page.goto('/archive/embed?bah=00800001')
+  await expect(page.locator('body')).toHaveClass(/archive-immersive/)
+  const shell = page.locator('.layout .wrapper .main-container')
+  const main = shell.locator('.main')
+  await expect(shell).toBeVisible()
+  await expect(shell.locator('.toolbar-container')).toBeHidden()
+  await expect(main).toHaveCSS('padding-top', '0px')
+  await expect(main).toHaveCSS('overflow-y', 'hidden')
+  for (const width of [1100, 760, 390, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(main).toHaveCSS('overflow-y', width <= 1100 ? 'visible' : 'hidden')
+    await expect(shell).toHaveCSS('overflow-y', width <= 1100 ? 'visible' : 'hidden')
+    await expect(main).toHaveCSS('padding-top', '0px')
+    await expect(page.locator('.archive-page')).toBeVisible()
+  }
+  const nav = page.getByRole('navigation', { name: '次导航' })
+  const system = nav.getByRole('button', { name: '系统', exact: true })
+  const users = nav.getByRole('link', { name: '用户管理', exact: true })
+  if (!await users.isVisible()) { await system.click() }
+  await users.click()
+  await expect(page).toHaveURL(/\/users$/)
+  await expect(page.locator('body')).not.toHaveClass(/archive-immersive/)
+  await expect(shell.locator('.toolbar-container')).toBeVisible()
+  await expect.poll(() => main.evaluate(el => Number.parseFloat(getComputedStyle(el).paddingTop))).toBeGreaterThan(0)
+})

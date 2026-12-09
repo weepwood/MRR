@@ -7,6 +7,7 @@ import type {
   DashboardWidgetPreference,
   DashboardWidgetSize,
 } from './dashboard-widgets'
+import { useWindowSize } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
 import { computed, defineAsyncComponent, nextTick, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -49,6 +50,9 @@ const sizeOptions: Array<{ label: string, value: DashboardWidgetSize }> = [
   { label: '大', value: 'large' },
 ]
 
+const appearanceOptions = [...appearanceModes]
+const { width: viewportWidth } = useWindowSize({ includeScrollbar: false })
+const compactAppearance = computed(() => viewportWidth.value <= 480)
 const colorOptions = widgetPalette
 
 const baseWidgetDefinitions: DashboardWidgetDefinition[] = [
@@ -896,11 +900,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
         <div class="dashboard-appearance-controls">
           <div class="dashboard-appearance-row">
             <strong>首页配色</strong>
-            <el-radio-group :model-value="appearance.mode" aria-label="首页配色风格" @change="changeAppearanceMode">
-              <el-radio-button v-for="mode in appearanceModes" :key="mode.value" :value="mode.value">
-                {{ mode.label }}
-              </el-radio-button>
-            </el-radio-group>
+            <el-segmented :model-value="appearance.mode" aria-label="首页配色风格" :options="appearanceOptions" :direction="compactAppearance ? 'vertical' : 'horizontal'" :block="compactAppearance" @change="changeAppearanceMode" />
           </div>
           <div v-if="appearance.mode === 'tint' || appearance.mode === 'focus'" class="dashboard-appearance-row">
             <span>背景染色强度</span>
@@ -969,11 +969,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
           <el-input v-model="editorForm.description" type="textarea" :rows="4" maxlength="120" show-word-limit word-limit-position="outside" />
         </el-form-item>
         <el-form-item label="组件大小">
-          <el-radio-group v-model="editorForm.size">
-            <el-radio-button v-for="option in sizeOptions" :key="option.value" :value="option.value">
-              {{ option.label }}
-            </el-radio-button>
-          </el-radio-group>
+          <el-segmented v-model="editorForm.size" aria-label="组件大小" :options="sizeOptions" />
         </el-form-item>
         <el-form-item label="展示内容">
           <el-checkbox v-model="editorForm.showDescription">
@@ -1462,6 +1458,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   flex-wrap: wrap;
   gap: var(--mrr-space-3);
   align-items: center;
+  min-width: 0;
 }
 
 .dashboard-appearance-row :deep(.el-slider) {

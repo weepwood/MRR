@@ -1243,28 +1243,11 @@ onMounted(() => {
           </div>
           <el-form v-show="advancedVisible" label-position="top" class="mrr-edit-form migration-job-form advanced-job-form">
             <el-form-item label="迁移阶段">
-              <el-radio-group v-model="jobForm.mode">
-                <el-radio-button value="pilot">
-                  试迁移
-                </el-radio-button>
-                <el-radio-button value="batch">
-                  限定批次
-                </el-radio-button>
-                <el-radio-button value="full">
-                  全量迁移
-                </el-radio-button>
-              </el-radio-group>
+              <el-segmented v-model="jobForm.mode" aria-label="迁移阶段" :options="[{ label: '试迁移', value: 'pilot' }, { label: '限定批次', value: 'batch' }, { label: '全量迁移', value: 'full' }]" />
             </el-form-item>
 
             <el-form-item v-if="jobForm.mode === 'batch'" label="迁移单位">
-              <el-radio-group v-model="jobForm.migrationUnit">
-                <el-radio-button value="archive">
-                  逐本病案
-                </el-radio-button>
-                <el-radio-button value="scan">
-                  逐张图片
-                </el-radio-button>
-              </el-radio-group>
+              <el-segmented v-model="jobForm.migrationUnit" aria-label="迁移单位" :options="[{ label: '逐本病案', value: 'archive' }, { label: '逐张图片', value: 'scan' }]" />
             </el-form-item>
             <el-form-item v-if="archiveMode" label="迁移顺序">
               <span>上架号从大到小</span>

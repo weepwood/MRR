@@ -136,14 +136,7 @@ onBeforeUnmount(clear)
     </template>
     <template v-if="canLogs">
       <div class="runtime-actions">
-        <el-radio-group v-model="kind" :disabled="busy" aria-label="Nginx 日志类型">
-          <el-radio-button value="access">
-            访问摘要
-          </el-radio-button>
-          <el-radio-button value="error">
-            错误级别
-          </el-radio-button>
-        </el-radio-group>
+        <el-segmented v-model="kind" aria-label="Nginx 日志类型" :options="[{ label: '访问摘要', value: 'access' }, { label: '错误级别', value: 'error' }]" :disabled="busy" />
         <el-button :loading="busy" @click="load('logs')">
           读取脱敏日志
         </el-button>

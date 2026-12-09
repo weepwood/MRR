@@ -15,8 +15,7 @@ function card() {
     'AppError': { props: ['message'], template: '<p>{{ message }}</p>' },
     'el-button': { template: '<button><slot /></button>' },
     'el-tag': { template: '<span><slot /></span>' },
-    'el-radio-group': { emits: ['update:modelValue'], template: '<div><slot /><button @click="$emit(\'update:modelValue\',\'error\')">切换错误</button></div>' },
-    'el-radio-button': true,
+    'el-segmented': { emits: ['update:modelValue'], template: '<div><slot /><button @click="$emit(\'update:modelValue\',\'error\')">切换错误</button></div>' },
     'el-table': { name: 'LogTableStub', props: ['data'], template: '<div><slot /></div>' },
     'el-table-column': true,
   } } })

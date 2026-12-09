@@ -32,8 +32,7 @@ function card() {
     'AppEmpty': { props: ['description'], template: '<p>{{ description }}</p>' },
     'AppError': { props: ['message'], template: '<p>{{ message }}</p>' },
     'MrrChart': { name: 'MrrChart', props: ['option'], template: '<div class="chart-stub" />' },
-    'el-radio-group': { props: ['modelValue'], emits: ['update:modelValue'], template: '<div><slot /><button @click="$emit(\'update:modelValue\',168)">七天</button></div>' },
-    'el-radio-button': true,
+    'el-segmented': { props: ['modelValue'], emits: ['update:modelValue'], template: '<div><slot /><button @click="$emit(\'update:modelValue\',168)">七天</button></div>' },
     'el-button': { template: '<button><slot /></button>' },
     'el-skeleton': true,
   } } })

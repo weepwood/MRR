@@ -65,14 +65,7 @@ onBeforeUnmount(clear)
 <template>
   <MrrSectionCard v-if="allowed" title="持久存储熔断事件" description="已采集的真实熔断状态机事件，保留 7 天；进程退出、缓冲区覆盖或数据库异常可能导致缺失，不代表完整故障审计。">
     <div class="circuit-history-toolbar">
-      <el-radio-group v-model="hours" aria-label="熔断事件时间范围">
-        <el-radio-button :value="24">
-          近 24 小时
-        </el-radio-button>
-        <el-radio-button :value="168">
-          近 7 天
-        </el-radio-button>
-      </el-radio-group>
+      <el-segmented v-model="hours" aria-label="熔断事件时间范围" :options="[{ label: '近 24 小时', value: 24 }, { label: '近 7 天', value: 168 }]" />
       <el-button :loading="busy" @click="load">
         刷新事件
       </el-button>

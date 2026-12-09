@@ -126,3 +126,12 @@ P1 本地变更：新增 V20261209220000__scan_census_checkpoint.sql、ScanCensu
 - 内部状态查询和异常分页（每页最多100条）完成，未开放HTTP、前端、自动调度、病案级汇总或文件可读性检查；无真实三千万行扫描、执行计划、异常存储容量/保留政策、生产权限及资源竞争验证。只保存异常与累计计数，正常记录没有逐行历史快照。
 - Java21 + 隔离 PG16：FlywayFreshDatabasePostgresqlIT,DataRelationOverviewPostgresqlIT,DataRelationServiceImplTest,ShelfRegistrationServiceTest 共27项全通过，0失败/跳过。真实数据库场景含空表、稀疏/负/零主键、冻结上界、后插入记录排除、全部4条异常、正常及无效分计数、注入异常回滚、陈旧版本、暂停、重建服务续查、分页及取消；授权使用 Mock。诊断脚本原30影像、13编号分类及登记历史/竞争版本全部通过。迁移测试明确追加版本，未改既有迁移。
 - 回滚：未部署可撤销提交，部署后关闭执行并保留任务及异常历史，通过前向迁移修复。诊断脚本需要相应函数版本。下一阶段优先统一任务执行资源控制、异常摘要/筛选和只读接口，避免扩张登记子系统。
+
+## R4 第三批：统一批次准入与持久化冷却
+
+P1 本地变更：新增 CensusExecutionGate 和 V20261209230000__census_execution_budget.sql；影像、上架号普查的 advance 及原 DataQualityServiceImpl 的 managed run admit 共享双键 PostgreSQL 事务 advisory lock (1297240657,1)，未新增调度器或连接池。原质量任务 PENDING/RUNNING/CANCEL_REQUESTED 时禁止新普查批次，直到既有生命周期收口；历史 unmanaged 记录不参与准入。
+- 普查在 READ COMMITTED 事务内非阻塞取锁，下一条语句读取已提交质量任务状态；质量任务通过 INSERT SELECT WHERE pg_try_advisory_xact_lock 在同一事务内完成准入。双向竞争失败返回409，不推进普查或生成质量任务。锁随事务提交/回滚释放，不需要会话清理。现有质量任务仍依赖已有执行预算、过期恢复和取消逻辑；如遗留活跃状态未恢复则普查保守拒绝，不能声称对旧版本进程、直接SQL或外部任务具全局互斥保证。
+- 成功批次的共享冷却记录和普查结果同一事务提交；配置 app.data-quality.census-min-cooldown-ms 默认250，允许0（禁用冷却）、上限5000，非零时冷却=max(最小值,本批耗时ms)且不超过5000。冷却期间新普查返回429，质量任务仍可准入；失败不提交冷却，尚未接入自动失败退避。不是基于CPU/I/O/连接池实际压力的闭环限流。两个普查任务仍可分别创建/暂停，只限制实际推进；质量 cron 若恰遇普查批次会返回冲突，现有调度未增加重试。
+- 专项验证：Java21 + 隔离PG16，FlywayFreshDatabasePostgresqlIT,DataRelationOverviewPostgresqlIT,DataRelationServiceImplTest,ShelfRegistrationServiceTest,DataQualityServiceImplTest,DataQualityQueryTimeoutPostgresqlIT 合计58项通过，0失败/跳过。新集成用独立数据库连接持锁，证明三类任务准入均拒绝、锁释放后可推进、冷却跨类型生效、质量任务可在冷却期间提交且其PENDING阻止普查、取消后可继续。既有超时、连接获取预算和任务生命周期回归通过；授权使用Mock，不代表真实生产资源/权限验收。首次编译发现测试指标对象不能用try-with-resources，改为finally关闭后通过。
+- 当前仍无自动普查调度、HTTP接口、真实大表负载或生产操作，原开关保持默认关闭。下一步应在已有质量worker生命周期基础上设计受控单批调度、失败退避、任务所有者持续授权及接口，避免额外无限循环。
+- 回滚：未部署可撤销提交，部署后停用普查并保留任务历史和冷却表，前向调整准入。未修改既有迁移或病案数据。

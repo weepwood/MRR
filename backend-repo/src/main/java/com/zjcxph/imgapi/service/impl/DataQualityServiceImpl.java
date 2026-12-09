@@ -289,10 +289,11 @@ public class DataQualityServiceImpl implements DataQualityService {
             var ids = taskJdbc(deadline).query("""
                     INSERT INTO app.mrr_data_quality_run
                     (status, triggered_by, task_managed, deadline_at, claimed_at, requested_by)
-                    VALUES (?, ?, true, clock_timestamp() + make_interval(secs => ?),
-                        CASE WHEN ? = 'RUNNING' THEN clock_timestamp() ELSE NULL END, ?)
+                    SELECT ?, ?, true, clock_timestamp() + make_interval(secs => ?),
+                        CASE WHEN ? = 'RUNNING' THEN clock_timestamp() ELSE NULL END, ?
+                    WHERE %s
                     RETURNING id
-                    """, statement -> {
+                    """.formatted(com.zjcxph.imgapi.service.CensusExecutionGate.TRY_LOCK_SQL), statement -> {
                 QualityTaskConnections.applyTimeout(statement, deadline);
                 statement.setString(1, status);
                 statement.setString(2, normalizeTrigger(trigger));
@@ -300,6 +301,7 @@ public class DataQualityServiceImpl implements DataQualityService {
                 statement.setString(4, status);
                 statement.setObject(5, actor, java.sql.Types.BIGINT);
             }, (rs, n) -> rs.getLong(1));
+            if(ids.isEmpty()) throw new BusinessException(409,"其他数据治理批次正在执行");
             return ids.getFirst();
         } catch (DuplicateKeyException conflict) {
             throw new BusinessException(409, "已有活动数据质量检查");

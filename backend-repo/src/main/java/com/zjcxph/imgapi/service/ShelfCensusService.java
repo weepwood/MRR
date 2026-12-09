@@ -24,12 +24,13 @@ public class ShelfCensusService {
     private final DeploymentReadinessService readiness;
     private final MaintenanceModeService maintenance;
     private final boolean enabled;
+    private final CensusExecutionGate gate;
 
     public ShelfCensusService(JdbcTemplate jdbc,DataRelationRepository relations,MedicalAccess access,
-                              DeploymentReadinessService readiness,MaintenanceModeService maintenance,
+                              DeploymentReadinessService readiness,MaintenanceModeService maintenance,CensusExecutionGate gate,
                               @Value("${app.data-quality.shelf-census-enabled:false}") boolean enabled) {
         this.jdbc=jdbc; this.relations=relations; this.access=access;
-        this.readiness=readiness; this.maintenance=maintenance; this.enabled=enabled;
+        this.readiness=readiness; this.maintenance=maintenance; this.enabled=enabled;this.gate=gate;
     }
     public record Job(String id,String startSjh,String endSjh,int processed,int total,String status,String revision,int ruleVersion) {}
     public record Observation(String shelfNumber,String allocationState,String masterState,String statisticsState,
@@ -83,6 +84,7 @@ public class ShelfCensusService {
     @Transactional(timeout=5)
     public Job advance(long id,long expectedRevision) {
         long actor=actor();
+        long started=gate.acquire();
         var job=lockExpected(id,expectedRevision);
         if(!"READY".equals(job.status())) throw new BusinessException(409,"任务当前不能执行");
         if(job.ruleVersion()!=RULE_VERSION) throw new BusinessException(409,"普查规则已更新，请新建任务");
@@ -107,8 +109,10 @@ public class ShelfCensusService {
         }
         requireAvailable();
         int processed=job.processed()+size;
-        return jdbc.queryForObject("UPDATE app.mrr_shelf_census_job SET processed=?,status=?,revision=revision+1,updated_by=?,updated_at=clock_timestamp() WHERE id=? RETURNING "+FIELDS,
+        var result=jdbc.queryForObject("UPDATE app.mrr_shelf_census_job SET processed=?,status=?,revision=revision+1,updated_by=?,updated_at=clock_timestamp() WHERE id=? RETURNING "+FIELDS,
                 ShelfCensusService::map,processed,processed==job.total()?"COMPLETED":"READY",actor,id);
+        gate.completed(started);
+        return result;
     }
     @Transactional(timeout=5)
     public Job transition(long id,long expectedRevision,String action) {

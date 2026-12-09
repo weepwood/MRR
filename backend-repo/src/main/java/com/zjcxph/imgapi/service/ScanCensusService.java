@@ -26,11 +26,12 @@ public class ScanCensusService {
     private final DeploymentReadinessService readiness;
     private final MaintenanceModeService maintenance;
     private final boolean enabled;
+    private final CensusExecutionGate gate;
 
     public ScanCensusService(JdbcTemplate jdbc,MedicalAccess access,DeploymentReadinessService readiness,
-                             MaintenanceModeService maintenance,
+                             MaintenanceModeService maintenance,CensusExecutionGate gate,
                              @Value("${app.data-quality.scan-census-enabled:false}") boolean enabled) {
-        this.jdbc=jdbc;this.access=access;this.readiness=readiness;this.maintenance=maintenance;this.enabled=enabled;
+        this.jdbc=jdbc;this.access=access;this.readiness=readiness;this.maintenance=maintenance;this.enabled=enabled;this.gate=gate;
     }
     public record Job(String id,long upperId,long afterId,long processed,long anomalyCount,long inactiveCount,
                       long verifiedCount,String status,String revision,int ruleVersion) {}
@@ -87,6 +88,7 @@ public class ScanCensusService {
     public Job advance(long id,long expectedRevision,int batchSize) {
         if(batchSize<1 || batchSize>1000) throw new BusinessException(400,"单批影像数量必须为1至1000");
         long actor=actor();
+        long started=gate.acquire();
         var job=lockExpected(id,expectedRevision);
         if(!"READY".equals(job.status())) throw new BusinessException(409,"任务当前不能执行");
         if(job.ruleVersion()!=RULE_VERSION) throw new BusinessException(409,"普查规则已更新，请新建任务");
@@ -120,6 +122,7 @@ public class ScanCensusService {
                 RETURNING j.id,j.upper_id,j.after_id,j.processed,j.anomaly_count,j.inactive_count,j.verified_count,j.status,j.revision,j.rule_version
                 """,ScanCensusService::map,job.afterId(),job.upperId(),batchSize,id,batchSize,job.upperId(),actor,id,expectedRevision);
         requireAvailable();
+        gate.completed(started);
         return result;
     }
 

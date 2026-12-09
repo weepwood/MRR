@@ -221,8 +221,8 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             var actor=new com.zjcxph.imgapi.common.AuthSession(); actor.setId(42L);
             org.mockito.Mockito.when(access.requireCurrentWrite("system:manage","record:manage")).thenReturn(actor);
             var repository=new com.zjcxph.imgapi.repository.DataRelationRepository(jdbc);
-            var service=new com.zjcxph.imgapi.service.ShelfCensusService(jdbc,repository,access,readiness,maintenance,true);
-            var disabled=new com.zjcxph.imgapi.service.ShelfCensusService(jdbc,repository,access,readiness,maintenance,false);
+            var service=new com.zjcxph.imgapi.service.ShelfCensusService(jdbc,repository,access,readiness,maintenance,new com.zjcxph.imgapi.service.CensusExecutionGate(jdbc,0),true);
+            var disabled=new com.zjcxph.imgapi.service.ShelfCensusService(jdbc,repository,access,readiness,maintenance,new com.zjcxph.imgapi.service.CensusExecutionGate(jdbc,0),false);
             org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->disabled.create(1,55)))
                 .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("关闭");
             var job=tx.execute(t->service.create(1,55));
@@ -244,7 +244,7 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("版本");
             var paused=tx.execute(t->service.transition(id,1,"PAUSE"));
             assertThat(paused.status()).isEqualTo("PAUSED");
-            var restarted=new com.zjcxph.imgapi.service.ShelfCensusService(jdbc,repository,access,readiness,maintenance,true);
+            var restarted=new com.zjcxph.imgapi.service.ShelfCensusService(jdbc,repository,access,readiness,maintenance,new com.zjcxph.imgapi.service.CensusExecutionGate(jdbc,0),true);
             org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->restarted.advance(id,2)))
                 .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
             tx.execute(t->restarted.transition(id,2,"RESUME"));
@@ -294,8 +294,8 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             var access=org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class);
             var actor=new com.zjcxph.imgapi.common.AuthSession(); actor.setId(42L);
             org.mockito.Mockito.when(access.requireCurrentWrite("system:manage","record:manage")).thenReturn(actor);
-            var service=new com.zjcxph.imgapi.service.ScanCensusService(jdbc,access,readiness,maintenance,true);
-            var disabled=new com.zjcxph.imgapi.service.ScanCensusService(jdbc,access,readiness,maintenance,false);
+            var service=new com.zjcxph.imgapi.service.ScanCensusService(jdbc,access,readiness,maintenance,new com.zjcxph.imgapi.service.CensusExecutionGate(jdbc,0),true);
+            var disabled=new com.zjcxph.imgapi.service.ScanCensusService(jdbc,access,readiness,maintenance,new com.zjcxph.imgapi.service.CensusExecutionGate(jdbc,0),false);
             org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->disabled.create()))
                 .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("关闭");
             assertThat(tx.execute(t->service.create()).status()).isEqualTo("COMPLETED");
@@ -329,7 +329,7 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->service.advance(id,0,4)))
                 .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("版本");
             tx.execute(t->service.transition(id,1,"PAUSE"));
-            var restarted=new com.zjcxph.imgapi.service.ScanCensusService(jdbc,access,readiness,maintenance,true);
+            var restarted=new com.zjcxph.imgapi.service.ScanCensusService(jdbc,access,readiness,maintenance,new com.zjcxph.imgapi.service.CensusExecutionGate(jdbc,0),true);
             org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->restarted.advance(id,2,4)))
                 .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
             tx.execute(t->restarted.transition(id,2,"RESUME"));
@@ -356,6 +356,69 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             long secondId=Long.parseLong(second.id());
             assertThat(second.upperId()).isEqualTo(300);
             assertThat(tx.execute(t->restarted.transition(secondId,0,"CANCEL")).status()).isEqualTo("CANCELLED");
+        } finally {
+            dropDatabase(adminUrl,database);
+        }
+    }
+
+    @Test
+    @DisplayName("两类普查与已有质量任务共享数据库执行准入及冷却")
+    void censusGateSerializesAcrossConnectionsAndQualityAdmission() throws Exception {
+        String adminUrl=postgresqlJdbcUrl();
+        String database="mrr_census_gate_"+UUID.randomUUID().toString().replace("-","").substring(0,12);
+        createDatabase(adminUrl,database);
+        try {
+            String url=databaseUrl(adminUrl,database);
+            assertThat(newFlyway(url).migrate().success).isTrue();
+            var ds=new org.springframework.jdbc.datasource.DriverManagerDataSource(url,postgresqlUsername(),postgresqlPassword());
+            var jdbc=new org.springframework.jdbc.core.JdbcTemplate(ds);
+            var tx=new org.springframework.transaction.support.TransactionTemplate(
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(ds));
+            var gate=new com.zjcxph.imgapi.service.CensusExecutionGate(jdbc,5000);
+            var readiness=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.DeploymentReadinessService.class);
+            var maintenance=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.MaintenanceModeService.class);
+            var access=org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class);
+            var actor=new com.zjcxph.imgapi.common.AuthSession(); actor.setId(42L);
+            org.mockito.Mockito.when(access.requireCurrentWrite("system:manage","record:manage")).thenReturn(actor);
+            var shelf=new com.zjcxph.imgapi.service.ShelfCensusService(jdbc,new com.zjcxph.imgapi.repository.DataRelationRepository(jdbc),access,readiness,maintenance,gate,true);
+            var scan=new com.zjcxph.imgapi.service.ScanCensusService(jdbc,access,readiness,maintenance,gate,true);
+            jdbc.update("INSERT INTO app.mr_scan(bah,uploadflag) VALUES ('123',1)");
+            long shelfId=Long.parseLong(tx.execute(t->shelf.create(1,51)).id());
+            long scanId=Long.parseLong(tx.execute(t->scan.create()).id());
+            var metrics=new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+            try {
+                var quality=new com.zjcxph.imgapi.service.impl.DataQualityServiceImpl(jdbc,metrics);
+                try (Connection lock=ds.getConnection(); Statement sql=lock.createStatement()) {
+                    lock.setAutoCommit(false);
+                    sql.execute("SELECT pg_advisory_xact_lock(1297240657,1)");
+                    org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->shelf.advance(shelfId,0)))
+                        .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("其他数据治理");
+                    org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->scan.advance(scanId,0,1)))
+                        .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("其他数据治理");
+                    org.assertj.core.api.Assertions.assertThatThrownBy(()->quality.submitRun("synthetic-gate",42L))
+                        .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("其他数据治理");
+                    lock.rollback();
+                }
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_data_quality_run WHERE triggered_by='synthetic-gate'",Long.class)).isZero();
+                assertThat(tx.execute(t->shelf.advance(shelfId,0)).processed()).isEqualTo(50);
+                assertThat(jdbc.queryForObject("SELECT next_allowed_at > clock_timestamp() FROM app.mrr_census_execution_budget",Boolean.class)).isTrue();
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->scan.advance(scanId,0,1)))
+                    .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("冷却");
+                // Existing quality admission is allowed during a census cooldown, not during the batch.
+                quality.submitRun("synthetic-gate",42L);
+                long run=jdbc.queryForObject("SELECT id FROM app.mrr_data_quality_run WHERE triggered_by='synthetic-gate'",Long.class);
+                // Clear cooldown in isolated fixture to prove active quality job is independently fenced.
+                jdbc.update("UPDATE app.mrr_census_execution_budget SET next_allowed_at='-infinity'");
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->scan.advance(scanId,0,1)))
+                    .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("活动数据质量");
+                quality.cancelRun(run,42L);
+                assertThat(tx.execute(t->scan.advance(scanId,0,1)).processed()).isEqualTo(1);
+                assertThat(jdbc.queryForObject("SELECT next_allowed_at > clock_timestamp() FROM app.mrr_census_execution_budget",Boolean.class)).isTrue();
+                assertThat(jdbc.queryForObject("SELECT processed FROM app.mrr_shelf_census_job WHERE id=?",Integer.class,shelfId)).isEqualTo(50);
+                assertThat(jdbc.queryForObject("SELECT processed FROM app.mrr_scan_census_job WHERE id=?",Long.class,scanId)).isEqualTo(1);
+            } finally {
+                metrics.close();
+            }
         } finally {
             dropDatabase(adminUrl,database);
         }
@@ -452,8 +515,8 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(latest.info().pending()).extracting(info -> info.getVersion().getVersion())
                         .containsExactly("20261204010000", "20261204020000", "20261204030000",
                                 "20261204040000", "20261204050000", "20261204060000",
-                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000");
-                assertThat(latest.migrate().migrationsExecuted).isEqualTo(12);
+                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000");
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(13);
                 assertThat(singleString(sql, "SELECT count(*) FROM app.mrr_shelf_registration_event")).isEqualTo("0");
                 assertThat(singleString(sql, "SELECT count(*) FROM app.v_mrr_shelf_registration_current")).isEqualTo("0");
                 assertThat(migrationSnapshot(sql, version)).isEqualTo(checksums);

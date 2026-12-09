@@ -579,23 +579,25 @@ onBeforeUnmount(deactivatePage)
             :data-department-name="normalizeText(item.inpatientDepartment)">
             <div class="folder-tab" aria-hidden="true" />
             <div class="folder-card-body">
-              <header class="folder-top">
-                <h3 class="folder-name">
-{{ normalizeText(item.patientName) === '-' ? '姓名未提供' : normalizeText(item.patientName) }}
-</h3>
-                <p class="folder-page-count">
-                  <span>{{ Number(item.pages || 0).toLocaleString('zh-CN') }} 页影像</span>
-                </p>
-              </header>
+              <div class="folder-identity">
+                <header class="folder-top">
+                  <h3 class="folder-name">
+                    {{ normalizeText(item.patientName) === '-' ? '姓名未提供' : normalizeText(item.patientName) }}
+                  </h3>
+                  <p class="folder-page-count">
+                    <span>{{ Number(item.pages || 0).toLocaleString('zh-CN') }} 页影像</span>
+                  </p>
+                </header>
 
-              <p class="folder-meta">
-                <span v-if="normalizeText(item.inpatientDepartment) === '-' && formatDate(item.dischargeDate) === '-'">科室、出院日期未提供</span>
-                <template v-else>
-                  <span class="folder-department">{{ normalizeText(item.inpatientDepartment) === '-' ? '科室未提供' : normalizeText(item.inpatientDepartment) }}</span>
-                  <span class="folder-meta-dot" aria-hidden="true" />
-                  <span>出院 <time class="folder-date">{{ formatDate(item.dischargeDate) }}</time></span>
-                </template>
-              </p>
+                <p class="folder-meta">
+                  <span v-if="normalizeText(item.inpatientDepartment) === '-' && formatDate(item.dischargeDate) === '-'">科室、出院日期未提供</span>
+                  <template v-else>
+                    <span class="folder-department">{{ normalizeText(item.inpatientDepartment) === '-' ? '科室未提供' : normalizeText(item.inpatientDepartment) }}</span>
+                    <span class="folder-meta-dot" aria-hidden="true" />
+                    <span>出院 <time class="folder-date">{{ formatDate(item.dischargeDate) }}</time></span>
+                  </template>
+                </p>
+              </div>
 
               <dl class="folder-codes">
                 <div class="folder-code">
@@ -624,7 +626,7 @@ onBeforeUnmount(deactivatePage)
                 <span class="folder-index">#{{ tableIndex(index) }}</span>
                 <el-button class="folder-action" text type="primary" @click.stop="openArchive(item)">
                   查看影像
-                  <span aria-hidden="true">→</span>
+                  <FaIcon name="i-lucide:arrow-right" class="folder-action-icon" aria-hidden="true" />
                 </el-button>
               </footer>
             </div>
@@ -767,7 +769,9 @@ onBeforeUnmount(deactivatePage)
   position: relative;
   display: grid;
   min-width: 0;
-  padding-top: var(--mrr-space-1);
+
+  /* Expose a real folder tab, instead of a 4px sliver hidden by the card. */
+  padding-top: var(--mrr-space-2);
   isolation: isolate;
 }
 
@@ -776,7 +780,7 @@ onBeforeUnmount(deactivatePage)
   top: 0;
   left: var(--mrr-space-3);
   width: 64px;
-  height: var(--mrr-space-2);
+  height: var(--mrr-space-3);
   pointer-events: none;
   background: var(--mrr-muted);
   border: 1px solid var(--mrr-border);
@@ -787,7 +791,7 @@ onBeforeUnmount(deactivatePage)
 .folder-card-body {
   position: relative;
   display: grid;
-  grid-template-rows: auto auto 1fr auto;
+  grid-template-rows: auto 1fr auto;
   gap: var(--mrr-space-3);
   min-width: 0;
   padding: var(--mrr-space-4);
@@ -795,13 +799,15 @@ onBeforeUnmount(deactivatePage)
   background: var(--mrr-card);
   border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-card);
-  box-shadow: var(--mrr-shadow-xs);
-  transition: border-color var(--mrr-motion-feedback) var(--mrr-ease-out), box-shadow var(--mrr-motion-feedback) var(--mrr-ease-out);
+
+  /* The card is not a button; only its explicit actions provide hover feedback. */
+  box-shadow: none;
 }
 
-.archive-folder-card:hover .folder-card-body {
-  border-color: var(--mrr-border-strong);
-  box-shadow: var(--mrr-shadow-sm);
+.folder-identity {
+  display: grid;
+  gap: var(--mrr-space-2);
+  min-width: 0;
 }
 
 .folder-top,
@@ -815,7 +821,7 @@ onBeforeUnmount(deactivatePage)
 .folder-index {
   font-family: var(--mrr-font-mono);
   font-size: var(--mrr-font-size-xs);
-  font-weight: 600;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
 }
@@ -867,7 +873,7 @@ onBeforeUnmount(deactivatePage)
   gap: var(--mrr-space-3);
   padding: var(--mrr-space-3) 0 0;
   margin: 0;
-  border-top: 1px solid var(--mrr-border);
+  border-top: 1px solid var(--mrr-shell-divider);
 }
 
 .folder-code {
@@ -954,10 +960,13 @@ onBeforeUnmount(deactivatePage)
   position: relative;
   z-index: 1;
   margin-left: auto;
-  font-weight: 600;
+  font-weight: 500;
 }
 
-.folder-action span {
+.folder-action-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
   margin-left: var(--mrr-space-1);
 }
 

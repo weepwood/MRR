@@ -31,7 +31,7 @@ function toggleRecordNumber() {
 <template>
   <section v-if="props.patient || loading" v-loading="loading" class="patient-card">
     <div class="patient-card-body">
-      <div v-for="field in fields" :key="field.key" class="patient-field" :class="{ 'patient-field--time': field.key === 'admission-time' }">
+      <div v-for="field in fields" :key="field.key" class="patient-field" :class="`patient-field--${field.key}`">
         <button
           v-if="field.switchable"
           type="button"
@@ -71,7 +71,7 @@ function toggleRecordNumber() {
 .patient-card-body {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--mrr-space-3) var(--mrr-space-3);
+  gap: var(--mrr-space-3) var(--mrr-space-4);
 }
 
 .patient-field {
@@ -83,7 +83,8 @@ function toggleRecordNumber() {
 
 .field-label {
   font-size: var(--mrr-font-size-xs);
-  font-weight: var(--mrr-font-weight-label);
+  font-weight: 500;
+  line-height: 1.5;
   color: var(--mrr-muted-foreground);
 }
 
@@ -130,13 +131,23 @@ function toggleRecordNumber() {
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: var(--mrr-font-size-md);
-  font-weight: var(--mrr-font-weight-heading);
+  font-weight: 400;
+  line-height: 1.5;
   color: var(--text-primary);
   overflow-wrap: anywhere;
   white-space: normal;
 }
 
-.patient-field--time .field-value {
+.patient-field--name .field-value {
+  font-weight: var(--mrr-font-weight-heading);
+}
+
+.patient-field--record-number .field-value {
+  font-family: var(--mrr-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.patient-field--admission-time .field-value {
   font-variant-numeric: tabular-nums;
 }
 </style>

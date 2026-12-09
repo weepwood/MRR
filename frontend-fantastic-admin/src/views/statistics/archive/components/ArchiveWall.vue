@@ -536,13 +536,12 @@ onUnmounted(() => {
   background: var(--mrr-card);
   border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-card);
-  transition: border-color var(--mrr-motion-feedback) var(--mrr-ease-out), box-shadow var(--mrr-motion-feedback) var(--mrr-ease-out), transform var(--mrr-motion-press) var(--mrr-ease-out);
+  transition: border-color var(--mrr-motion-feedback) var(--mrr-ease-out), box-shadow var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
 .archive-wall-card:hover {
   border-color: var(--mrr-navigation-active-border);
   box-shadow: var(--mrr-shadow-sm);
-  transform: var(--mrr-motion-decor, translateY(-1px));
 }
 
 /* The selected surface and corner dot are separate from keyboard focus. */

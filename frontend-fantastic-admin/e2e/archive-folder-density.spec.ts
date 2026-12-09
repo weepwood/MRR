@@ -14,6 +14,17 @@ for (const palette of ['mrr', 'gr8r'] as const) {
       const cards = grid.locator('.archive-folder-card')
       await expect(cards.first()).toBeVisible()
       await expect(cards.first().locator('.folder-tab')).toHaveCount(1)
+      await expect.poll(() => cards.first().evaluate((el) => {
+        const tab = el.querySelector('.folder-tab')!.getBoundingClientRect()
+        const body = el.querySelector('.folder-card-body')!.getBoundingClientRect()
+        return body.top - tab.top
+      })).toBeCloseTo(8, 0)
+      const firstBody = cards.first().locator('.folder-card-body')
+      const border = await firstBody.evaluate(el => getComputedStyle(el).borderColor)
+      await cards.first().hover()
+      await expect(firstBody).toHaveCSS('box-shadow', 'none')
+      await expect(firstBody).toHaveCSS('border-color', border)
+      await expect(cards.first().locator('.folder-identity')).toHaveCSS('row-gap', '8px')
       await expect(grid.locator('.folder-layer')).toHaveCount(0)
       await expect(cards.first().locator('.folder-name')).toHaveText('演示患者甲')
       await expect(cards.first().locator('.folder-meta')).toContainText('心内科')

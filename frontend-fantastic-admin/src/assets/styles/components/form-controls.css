@@ -220,7 +220,7 @@ body .el-button.mrr-button-secondary.is-text.is-disabled:focus {
 
 /* Existing compact settings/preview sliders: preserve the 8px rail and
  * 20px thumb without changing the default business slider density. */
-.mrr-compact-slider.el-slider {
+body .mrr-compact-slider.el-slider {
   --el-slider-height: 8px;
   --el-slider-border-radius: 9999px;
   --el-slider-button-size: 20px;
@@ -234,8 +234,8 @@ body .el-button.mrr-button-secondary.is-text.is-disabled:focus {
   color: var(--mrr-foreground);
 }
 
-.mrr-compact-slider .el-slider__button {
-  background: hsl(var(--background));
+body .mrr-compact-slider .el-slider__button {
+  background: var(--mrr-card);
   border-radius: 9999px;
 }
 

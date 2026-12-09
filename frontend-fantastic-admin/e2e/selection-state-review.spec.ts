@@ -74,11 +74,54 @@ for (const palette of ['mrr', 'gr8r'] as const) {
         return core.querySelector('.el-switch__action')!.getBoundingClientRect().left - core.getBoundingClientRect().left
       })
       expect(await thumbOffset(on)).toBeGreaterThan(await thumbOffset(off))
+      for (const [name, height, diameter, checked] of [
+        ['可用开关', 22, 16, true],
+        ['紧凑开关', 18, 12, false],
+        ['大号开关', 26, 20, true],
+        ['禁用开启', 22, 16, true],
+        ['禁用关闭', 22, 16, false],
+      ] as const) {
+        const geometry = await page.getByRole('switch', { name, exact: true }).evaluate((el) => {
+          const core = el.closest('.el-switch')!.querySelector('.el-switch__core')!
+          const a = core.getBoundingClientRect()
+          const b = core.querySelector('.el-switch__action')!.getBoundingClientRect()
+          return { height: a.height, diameter: b.width, thumbHeight: b.height, top: b.top - a.top, bottom: a.bottom - b.bottom, left: b.left - a.left, right: a.right - b.right }
+        })
+        expect(geometry.height).toBe(height)
+        expect(geometry.diameter).toBe(diameter)
+        expect(geometry.thumbHeight).toBe(diameter)
+        expect(geometry.top).toBeCloseTo(3, 0)
+        expect(geometry.bottom).toBeCloseTo(3, 0)
+        expect(checked ? geometry.right : geometry.left).toBeCloseTo(3, 0)
+      }
+      await expect(checkbox.locator('..').locator('.el-checkbox__inner')).toHaveCSS('width', '16px')
+      const mixed = page.getByRole('checkbox', { name: '半选复选' })
+      await expect(mixed).toHaveJSProperty('indeterminate', true)
+      const mixedBar = await mixed.evaluate((el) => {
+        const inner = el.parentElement!.querySelector('.el-checkbox__inner')!
+        const css = getComputedStyle(inner, '::before')
+        return { top: css.top, height: css.height }
+      })
+      expect(mixedBar).toEqual({ top: '7px', height: '2px' })
       const slider = page.getByRole('slider', { name: '普通滑块' })
       await slider.focus()
       await slider.press('ArrowRight')
       await expect(slider).toHaveAttribute('aria-valuenow', '41')
       const thumb = slider.locator('.el-slider__button')
+      await expect(thumb).toHaveCSS('width', '18px')
+      await expect(thumb).toHaveCSS('height', '18px')
+      await expect(page.locator('.el-slider__runway').first()).toHaveCSS('height', '6px')
+      await thumb.hover()
+      await expect(thumb).toHaveCSS('transform', 'none')
+      const track = await page.locator('.el-slider__runway').first().boundingBox()
+      const handle = await thumb.boundingBox()
+      await page.mouse.move(handle!.x + handle!.width / 2, handle!.y + handle!.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(track!.x + track!.width * 0.8, track!.y + track!.height / 2, { steps: 6 })
+      await page.mouse.up()
+      await expect.poll(async () => Number(await slider.getAttribute('aria-valuenow'))).toBeGreaterThanOrEqual(79)
+      await expect.poll(async () => Number(await slider.getAttribute('aria-valuenow'))).toBeLessThanOrEqual(81)
+      await slider.focus()
       const focus = await thumb.evaluate(el => ({ outline: getComputedStyle(el).outlineStyle, shadow: getComputedStyle(el).boxShadow }))
       if (focus.outline === 'none' && focus.shadow === 'none') { problems.push('slider: no visible thumb focus') }
       expect(problems, problems.join('\n')).toEqual([])

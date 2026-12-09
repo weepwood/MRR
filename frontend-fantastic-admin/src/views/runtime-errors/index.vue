@@ -160,7 +160,7 @@ function rangeStart(range: string) {
 const { clearResults, query, list, total, loadedRowOffset, loading, resultVersion, pageNum: page, pageSize: size, loadData, handleSearch } = useCrudList<SystemErrorEvent, typeof defaultQuery>({
   session: { resetQuery: defaultQuery, key: () => userStore.token, allowed: () => canReadErrors.value, onReset: () => { resetOverview(); lastRefreshedAt.value = null; error.value = ''; linkedRequestId.value = ''; moduleGeneration++; moduleOptions.value = []; closeDetail() } },
   defaultQuery: { ...defaultQuery, keyword: linkedRequestId.value },
-  fetchApi: async ({ page, size, keyword, level, module, range }, { isCurrent, silent }) => {
+  fetchApi: async ({ page, size, keyword, level, module, range }, { isCurrent, silent, signal }) => {
     void loadOverview()
     try {
       const pageResult = await searchSystemErrors({
@@ -170,7 +170,7 @@ const { clearResults, query, list, total, loadedRowOffset, loading, resultVersio
         level: level || undefined,
         module: module.trim() || undefined,
         since: rangeStart(range),
-      }, userStore.token)
+      }, userStore.token, { signal, silent })
       if (isCurrent()) {
         error.value = ''
         lastRefreshedAt.value = new Date()

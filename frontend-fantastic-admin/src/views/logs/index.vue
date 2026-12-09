@@ -117,7 +117,7 @@ const { clearResults, list, total, loadedRowOffset, loading, resultVersion, page
   LogsQuery
 >({
   session: { resetQuery: defaultQuery, key: () => userStore.token, allowed: () => canReadLogs.value, onReset: () => { appliedAdvanced.value = null; error.value = ''; lastRefreshedAt.value = ''; linkedRequestId.value = ''; closeDetail() } },
-  fetchApi: async (params, { isCurrent, silent }) => {
+  fetchApi: async (params, { isCurrent, silent, signal }) => {
     const { page, size, keyword, username, clientIp, requestUri, method, responseStatus, timeRange } = params
     const apiParams: Parameters<typeof searchSystemLogs>[0] = { page, size }
     if (keyword?.trim()) apiParams.keyword = keyword.trim()
@@ -131,7 +131,7 @@ const { clearResults, list, total, loadedRowOffset, loading, resultVersion, page
       apiParams.endTime = timeRange[1]
     }
     try {
-      const response = await searchSystemLogs(apiParams, userStore.token)
+      const response = await searchSystemLogs(apiParams, userStore.token, { signal, silent })
       if (isCurrent()) {
         appliedAdvanced.value = advancedSnapshot(apiParams)
         error.value = ''

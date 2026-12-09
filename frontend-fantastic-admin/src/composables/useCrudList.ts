@@ -1,6 +1,6 @@
 import type { Ref } from 'vue'
 import type { ApiResult, PaginatedResult } from '@/api/types'
-import { getCurrentScope, onMounted, onScopeDispose, reactive, ref, watch } from 'vue'
+import { getCurrentInstance, getCurrentScope, onDeactivated, onMounted, onScopeDispose, reactive, ref, watch } from 'vue'
 import { pageRowOffset } from '@/utils/table-sequence'
 
 /**
@@ -36,6 +36,7 @@ interface CrudListOptions<T, Q extends Record<string, any>> {
 
 interface CrudFetchContext {
   isCurrent: () => boolean
+  signal: AbortSignal
   /**
    * 静默刷新（自动轮询）标记。静默请求失败时 fetchApi 可返回 undefined，
    * 列表保留现有数据不进入空态/错误态，轮询下一轮再尝试。
@@ -57,20 +58,46 @@ export function useCrudList<T, Q extends Record<string, any>>(opts: CrudListOpti
    * 用户发起的查询、翻页会让新结果逐行淡入；30 秒静默轮询不加，避免阅读时整表周期性闪动。
    */
   const resultVersion = ref(0)
-  const query = reactive({ ...opts.defaultQuery }) as Q
+  const query = reactive(snapshot(opts.defaultQuery)) as Q
   let generation = 0
   let disposed = false
+  type Params = Q & { page: number, size: number }
+  let submitted: Params | undefined
+  let pending: { controller: AbortController, silent: boolean } | undefined
+
+  // List queries are flat DTOs of scalar values and arrays (e.g. date ranges).
+  // Copy arrays as well so an in-place draft edit cannot change a submitted query.
+  function snapshot<P extends Record<string, any>>(params: P): P {
+    return Object.fromEntries(Object.entries(params).map(([key, value]) => [key, Array.isArray(value) ? [...value] : value])) as P
+  }
+
+  function invalidatePending() {
+    generation++
+    const old = pending
+    pending = undefined
+    old?.controller.abort()
+    loading.value = false
+  }
+
+  if (getCurrentInstance()) {
+    onDeactivated(() => {
+      // KeepAlive retains foreground page results, but an invisible polling
+      // request has no reason to keep consuming a connection.
+      if (pending?.silent) { invalidatePending() }
+    })
+  }
 
   if (getCurrentScope()) {
     onScopeDispose(() => {
       disposed = true
-      generation++
-      loading.value = false
+      invalidatePending()
+      submitted = undefined
     })
   }
 
   function clearResults() {
-    generation++
+    invalidatePending()
+    submitted = undefined
     list.value = []
     total.value = 0
     loadedRowOffset.value = 0
@@ -78,7 +105,7 @@ export function useCrudList<T, Q extends Record<string, any>>(opts: CrudListOpti
     pageNum.value = 1
     pageSize.value = opts.defaultPageSize ?? 20
     Object.keys(query).forEach(key => delete (query as any)[key])
-    Object.assign(query, opts.session?.resetQuery ?? opts.defaultQuery)
+    Object.assign(query, snapshot(opts.session?.resetQuery ?? opts.defaultQuery))
     resultVersion.value++
     opts.session?.onReset?.()
   }
@@ -90,16 +117,21 @@ export function useCrudList<T, Q extends Record<string, any>>(opts: CrudListOpti
   async function loadData(options?: { silent?: boolean }) {
     if (disposed || (opts.session && !opts.session.allowed())) { return }
     const silent = options?.silent === true
+    // Background refresh never submits a draft or supersedes a user action.
+    if (silent && (!submitted || pending)) { return }
+    const params = silent
+      ? snapshot(submitted!)
+      : snapshot({ ...query, page: pageNum.value, size: pageSize.value } as Params)
+    if (!silent) { submitted = snapshot(params) }
     const token = ++generation
-    const isCurrent = () => !disposed && token === generation && (!opts.session || opts.session.allowed())
+    const previous = pending
+    const controller = new AbortController()
+    pending = { controller, silent }
+    previous?.controller.abort()
+    const isCurrent = () => !disposed && token === generation && !controller.signal.aborted && (!opts.session || opts.session.allowed())
     if (!silent) { loading.value = true }
     try {
-      const params = {
-        ...query,
-        page: pageNum.value,
-        size: pageSize.value,
-      } as Q & { page: number, size: number }
-      const res = await opts.fetchApi(params, { isCurrent, silent })
+      const res = await opts.fetchApi(params, { isCurrent, silent, signal: controller.signal })
       if (!isCurrent()) { return }
       // 静默刷新失败（fetchApi 返回 undefined）：保留现有列表，等待下一轮轮询。
       if (res === undefined) { return }
@@ -114,7 +146,10 @@ export function useCrudList<T, Q extends Record<string, any>>(opts: CrudListOpti
       if (isCurrent() && !silent) { throw error }
     }
     finally {
-      if (isCurrent()) { loading.value = false }
+      if (isCurrent()) {
+        pending = undefined
+        loading.value = false
+      }
     }
   }
 
@@ -128,7 +163,7 @@ export function useCrudList<T, Q extends Record<string, any>>(opts: CrudListOpti
     Object.keys(query).forEach((key) => {
       delete (query as any)[key]
     })
-    Object.assign(query, opts.defaultQuery)
+    Object.assign(query, snapshot(opts.defaultQuery))
     return handleSearch()
   }
 

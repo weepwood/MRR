@@ -64,7 +64,9 @@ test('退出后晚到的影像刷新不重建本地病案状态', async ({ page 
     })
     await page.getByRole('dialog', { name: '确认退出登录？' }).getByRole('button', { name: '退出登录', exact: true }).click({ noWaitAfter: true })
     await guardPending
-    expect(await page.evaluate(() => localStorage.getItem('mrr:auth:token'))).toBeNull()
+    // A periodic developer-mode probe can hit the guard route before the
+    // logout confirmation finishes its leave transition. Wait for actual local invalidation.
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('mrr:auth:token'))).toBeNull()
     release()
     await settled
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))

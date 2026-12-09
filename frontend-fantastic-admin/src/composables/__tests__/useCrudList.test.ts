@@ -199,3 +199,83 @@ describe('已成功加载的序号偏移', () => {
     finally { scope.stop() }
   })
 })
+
+describe('静默轮询与已提交筛选快照', () => {
+  it('未提交的文字、日期数组和分页草稿不被轮询提交', async () => {
+    const fetchApi = vi.fn().mockResolvedValue(result('rows'))
+    const scope = effectScope()
+    const state = scope.run(() => useCrudList({ fetchApi, defaultQuery: { keyword: 'applied', dates: ['2026-01-01'] }, immediate: false }))!
+    try {
+      await state.loadData({ silent: true })
+      expect(fetchApi).not.toHaveBeenCalled()
+      await state.handlePageChange(3)
+      state.query.keyword = 'draft'
+      state.query.dates.push('2026-12-01')
+      state.pageNum.value = 4
+      await state.loadData({ silent: true })
+      expect(fetchApi.mock.lastCall?.[0]).toEqual({ keyword: 'applied', dates: ['2026-01-01'], page: 3, size: 20 })
+      expect(state.query.keyword).toBe('draft')
+      expect(state.resultVersion.value).toBe(1)
+      await state.handleSearch()
+      expect(fetchApi.mock.lastCall?.[0]).toEqual({ keyword: 'draft', dates: ['2026-01-01', '2026-12-01'], page: 1, size: 20 })
+      await state.resetFilters()
+      expect(state.query.dates).toEqual(['2026-01-01'])
+      expect(fetchApi.mock.lastCall?.[0]).toEqual({ keyword: 'applied', dates: ['2026-01-01'], page: 1, size: 20 })
+    }
+    finally { scope.stop() }
+  })
+
+  it('静默请求不打断显式查询，显式请求取消旧轮询且忽略迟到结果', async () => {
+    const foreground = deferred<ReturnType<typeof result>>()
+    const poll = deferred<ReturnType<typeof result>>()
+    const fetchApi = vi.fn().mockReturnValueOnce(foreground.promise).mockReturnValueOnce(poll.promise).mockResolvedValue(result('new'))
+    const scope = effectScope()
+    const state = scope.run(() => useCrudList({ fetchApi, defaultQuery: {}, immediate: false }))!
+    try {
+      const initial = state.loadData()
+      await state.loadData({ silent: true })
+      expect(fetchApi).toHaveBeenCalledTimes(1)
+      expect(state.loading.value).toBe(true)
+      foreground.resolve(result('initial'))
+      await initial
+      const old = state.loadData({ silent: true })
+      const signal = fetchApi.mock.lastCall?.[1].signal as AbortSignal
+      await state.loadData({ silent: true })
+      expect(fetchApi).toHaveBeenCalledTimes(2)
+      await state.handleSearch()
+      expect(signal.aborted).toBe(true)
+      poll.resolve(result('obsolete'))
+      await old
+      expect(state.list.value).toEqual(['new'])
+      expect(state.resultVersion.value).toBe(2)
+    }
+    finally { scope.stop() }
+  })
+
+  it('会话重置和销毁取消在途信号，清除旧提交快照', async () => {
+    const key = ref('a')
+    const old = deferred<ReturnType<typeof result>>()
+    const next = deferred<ReturnType<typeof result>>()
+    const fetchApi = vi.fn().mockReturnValueOnce(old.promise).mockReturnValueOnce(next.promise)
+    const scope = effectScope()
+    const state = scope.run(() => useCrudList({ fetchApi, defaultQuery: {}, immediate: false, session: { key: () => key.value, allowed: () => true } }))!
+    try {
+      const first = state.loadData()
+      const oldSignal = fetchApi.mock.lastCall?.[1].signal as AbortSignal
+      key.value = 'b'
+      expect(oldSignal.aborted).toBe(true)
+      await state.loadData({ silent: true })
+      expect(fetchApi).toHaveBeenCalledTimes(1)
+      const second = state.loadData()
+      const newSignal = fetchApi.mock.lastCall?.[1].signal as AbortSignal
+      scope.stop()
+      expect(newSignal.aborted).toBe(true)
+      old.resolve(result('old'))
+      next.resolve(result('next'))
+      await Promise.all([first, second])
+      expect(state.list.value).toEqual([])
+      expect(state.loading.value).toBe(false)
+    }
+    finally { scope.stop() }
+  })
+})

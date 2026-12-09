@@ -111,6 +111,7 @@ beforeEach(() => {
 
 afterEach(() => {
   while (wrappers.length) { wrappers.pop()?.unmount() }
+  vi.useRealTimers()
 })
 
 describe('运行错误中心', () => {
@@ -218,6 +219,23 @@ describe('运行错误中心', () => {
     expect(setupState(wrapper).list).toEqual([])
   })
 
+  it('自动刷新不提交未确认的关键字草稿', async () => {
+    vi.useFakeTimers({ shouldClearNativeTimers: true })
+    const wrapper = openPage()
+    await vi.advanceTimersByTimeAsync(0)
+    const state = setupState(wrapper)
+    const query = state.query as { keyword: string }
+    query.keyword = 'applied-synthetic'
+    await (state.handleSearch as () => Promise<void>)()
+    query.keyword = 'draft-synthetic'
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(api.searchSystemErrors.mock.lastCall?.[0]).toMatchObject({ keyword: 'applied-synthetic', page: 1 })
+    expect(api.searchSystemErrors.mock.lastCall?.[2]).toMatchObject({ silent: true })
+    expect(query.keyword).toBe('draft-synthetic')
+    await (state.handleSearch as () => Promise<void>)()
+    expect(api.searchSystemErrors.mock.lastCall?.[0]).toMatchObject({ keyword: 'draft-synthetic', page: 1 })
+  })
+
   it('首次进入追踪链接时直接检索 Request ID', async () => {
     routeState.route!.query = { requestId: 'req-from-logs-001' }
     const wrapper = openPage()
@@ -225,12 +243,12 @@ describe('运行错误中心', () => {
     expect(api.searchSystemErrors).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       page: 1,
       keyword: 'req-from-logs-001',
-    }), 'demo-token')
+    }), 'demo-token', expect.objectContaining({ signal: expect.any(AbortSignal), silent: false }))
 
     await wrapper.get('[data-action="reset"]').trigger('click')
     await flushPromises()
     expect(routeState.route!.query.requestId).toBeUndefined()
-    expect(api.searchSystemErrors).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, keyword: undefined }), 'demo-token')
+    expect(api.searchSystemErrors).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, keyword: undefined }), 'demo-token', expect.objectContaining({ signal: expect.any(AbortSignal), silent: false }))
   })
 
   it('新的追踪检索清除缓存筛选，旧请求晚返回时保留当前结果', async () => {
@@ -247,7 +265,7 @@ describe('运行错误中心', () => {
       level: undefined,
       module: undefined,
       since: undefined,
-    }, 'demo-token')
+    }, 'demo-token', expect.objectContaining({ signal: expect.any(AbortSignal), silent: false }))
     finishOld({ data: { list: [{ ...rowFixture, errorId: 'ERR-SYNTHETIC-OLD' }], total: 50 } })
     await flushPromises()
     expect(wrapper.get('.rows').text()).toBe(rowFixture.errorId)
@@ -261,7 +279,7 @@ describe('运行错误中心', () => {
     expect(wrapper.get('.query-error').text()).toContain('temporary synthetic failure')
     await button(wrapper, '刷新').trigger('click')
     await flushPromises()
-    expect(api.searchSystemErrors).toHaveBeenLastCalledWith(expect.objectContaining({ keyword: 'req-synthetic-001' }), 'demo-token')
+    expect(api.searchSystemErrors).toHaveBeenLastCalledWith(expect.objectContaining({ keyword: 'req-synthetic-001' }), 'demo-token', expect.objectContaining({ signal: expect.any(AbortSignal), silent: false }))
     expect(wrapper.get('.rows').text()).toBe(rowFixture.errorId)
   })
 
@@ -281,12 +299,12 @@ describe('运行错误中心', () => {
 
     await wrapper.find('[title="点击仅看 ERROR 错误组"]').trigger('click')
     await flushPromises()
-    expect(api.searchSystemErrors).toHaveBeenLastCalledWith(expect.objectContaining({ level: 'ERROR' }), 'demo-token')
+    expect(api.searchSystemErrors).toHaveBeenLastCalledWith(expect.objectContaining({ level: 'ERROR' }), 'demo-token', expect.objectContaining({ signal: expect.any(AbortSignal), silent: false }))
 
     await wrapper.find('[title="点击仅看 ERROR 错误组"]').trigger('click')
     await flushPromises()
     // 取消后条件清空，loadData 把空串规范化为 undefined（不发送该参数）
-    expect(api.searchSystemErrors).toHaveBeenLastCalledWith(expect.objectContaining({ level: undefined }), 'demo-token')
+    expect(api.searchSystemErrors).toHaveBeenLastCalledWith(expect.objectContaining({ level: undefined }), 'demo-token', expect.objectContaining({ signal: expect.any(AbortSignal), silent: false }))
   })
 
   it('时间范围筛选映射为 since 参数，取消后不再发送', async () => {
@@ -314,10 +332,10 @@ describe('运行错误中心', () => {
     const state = setupState(wrapper)
 
     await (state.filterByModule as (module?: string) => void)('handler')
-    expect(api.searchSystemErrors).toHaveBeenLastCalledWith(expect.objectContaining({ module: 'handler' }), 'demo-token')
+    expect(api.searchSystemErrors).toHaveBeenLastCalledWith(expect.objectContaining({ module: 'handler' }), 'demo-token', expect.objectContaining({ signal: expect.any(AbortSignal), silent: false }))
 
     await (state.filterByModule as (module?: string) => void)('handler')
-    expect(api.searchSystemErrors).toHaveBeenLastCalledWith(expect.objectContaining({ module: undefined }), 'demo-token')
+    expect(api.searchSystemErrors).toHaveBeenLastCalledWith(expect.objectContaining({ module: undefined }), 'demo-token', expect.objectContaining({ signal: expect.any(AbortSignal), silent: false }))
   })
 
   it('模块下拉挂载时拉取去重模块名，失败静默保留手输能力', async () => {
@@ -343,12 +361,12 @@ describe('运行错误中心', () => {
     queryState.module = 'storage'
     await handleSearch()
     await flushPromises()
-    expect(api.searchSystemErrors).toHaveBeenLastCalledWith(expect.objectContaining({ module: 'storage' }), 'demo-token')
+    expect(api.searchSystemErrors).toHaveBeenLastCalledWith(expect.objectContaining({ module: 'storage' }), 'demo-token', expect.objectContaining({ signal: expect.any(AbortSignal), silent: false }))
 
     queryState.module = ''
     await handleSearch()
     await flushPromises()
-    expect(api.searchSystemErrors).toHaveBeenLastCalledWith(expect.objectContaining({ module: undefined }), 'demo-token')
+    expect(api.searchSystemErrors).toHaveBeenLastCalledWith(expect.objectContaining({ module: undefined }), 'demo-token', expect.objectContaining({ signal: expect.any(AbortSignal), silent: false }))
   })
 
   it('承接日志管理页跳转：requestId 查询参数自动填入关键字检索', async () => {
@@ -358,7 +376,7 @@ describe('运行错误中心', () => {
 
     routeState.route!.query = { requestId: 'req-from-logs-001' }
     await flushPromises()
-    expect(api.searchSystemErrors).toHaveBeenLastCalledWith(expect.objectContaining({ keyword: 'req-from-logs-001' }), 'demo-token')
+    expect(api.searchSystemErrors).toHaveBeenLastCalledWith(expect.objectContaining({ keyword: 'req-from-logs-001' }), 'demo-token', expect.objectContaining({ signal: expect.any(AbortSignal), silent: false }))
   })
 
   it('旧详情成功或失败不能覆盖新记录，也不能提前结束新记录加载', async () => {

@@ -93,10 +93,13 @@ public class ArchiveReconciliationService {
     public Map<String,Object> support(long archiveId) {
         authorize();
         var rows=jdbc.queryForList("""
-                SELECT master_id::text AS master_id,support_state,linked_count_lower_bound,
-                    consistent_source_count_lower_bound,supporting_source_count_lower_bound
-                FROM app.archive_statistics_support_v1(?)
-                """,archiveId);
+                SELECT s.master_id::text AS master_id,s.support_state,s.linked_count_lower_bound,
+                    s.consistent_source_count_lower_bound,s.supporting_source_count_lower_bound,
+                    c.selection_state,c.candidate_statistics_id::text AS candidate_statistics_id,
+                    c.rule_version AS selection_rule_version
+                FROM app.archive_statistics_support_v1(?) s
+                JOIN app.archive_statistics_candidate_v1(?) c ON c.master_id=s.master_id
+                """,archiveId,archiveId);
         if(rows.isEmpty()) throw new BusinessException(404,"当前主档不存在");
         return rows.getFirst();
     }

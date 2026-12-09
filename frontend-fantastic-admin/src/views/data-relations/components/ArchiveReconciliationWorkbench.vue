@@ -69,6 +69,10 @@ const labels: Record<string, string> = {
   NO_IDENTITY_CONSISTENT_SOURCE: '未发现编号一致来源',
   SINGLE_SOURCE_SUPPORT_OBSERVED: '观察到单一统计来源支持',
   NO_SINGLE_SOURCE_SUPPORT_OBSERVED: '未发现单一统计来源支持',
+  SINGLE_SOURCE_CANDIDATE: '唯一整行来源候选',
+  MULTIPLE_LINKED_SOURCES: '多条已关联来源待核实',
+  MULTIPLE_OBSERVED_SOURCES: '多条观测来源待核实',
+  INVALID_STATISTICS: '统计来源格式无效',
   EXISTING_MASTER_REVIEW: '已有主档，融合待核实',
   CREATE_EVIDENCE_REQUIRED: '建档候选，需要补充证据',
   IDENTITY_REVIEW_REQUIRED: '身份需要核实',
@@ -83,7 +87,7 @@ const labels: Record<string, string> = {
 function label(value?: string | null) { return value ? labels[value] ?? censusLabel(value) : '—' }
 function tone(value?: string | null) {
   if (['EVIDENCE_CONFLICT', 'BLOCKED', 'CONFLICT_REVIEW', 'INVALID_SOURCE_REVIEW'].includes(value ?? '')) { return 'danger' }
-  if (['EXISTING_MASTER_REVIEW', 'CREATE_EVIDENCE_REQUIRED', 'IDENTITY_REVIEW_REQUIRED', 'FILL_REVIEW'].includes(value ?? '')) { return 'warning' }
+  if (['EXISTING_MASTER_REVIEW', 'CREATE_EVIDENCE_REQUIRED', 'IDENTITY_REVIEW_REQUIRED', 'FILL_REVIEW', 'SINGLE_SOURCE_CANDIDATE', 'MULTIPLE_LINKED_SOURCES', 'MULTIPLE_OBSERVED_SOURCES', 'INVALID_STATISTICS'].includes(value ?? '')) { return 'warning' }
   return ['DIFFERENT', 'INVALID_SOURCE', 'INVALID_CODE', 'NO_SINGLE_SOURCE_SUPPORT_OBSERVED', 'REVIEW_REQUIRED', 'MASTER_CANDIDATE_REVIEW', 'SHELF_ONLY_CANDIDATE', 'NO_MATCH'].includes(value ?? '') ? 'warning' : censusTone(value)
 }
 function closeDetail() {
@@ -276,6 +280,13 @@ onBeforeUnmount(reset)
             <span>已关联统计数下界：{{ support.linked_count_lower_bound }}</span>
             <span>身份一致来源数下界：{{ support.consistent_source_count_lower_bound }}</span>
             <span>支持来源数下界：{{ support.supporting_source_count_lower_bound }}</span>
+            <template v-if="support.selection_state">
+              <MrrStatusTag :label="label(support.selection_state)" :tone="tone(support.selection_state)" />
+              <span>候选统计记录 ID：{{ support.candidate_statistics_id ?? '—' }}</span>
+              <p class="reconciliation-note">
+                候选不代表已确认的权威来源，仅核查当前统计、装箱及编号登记证据，不授权写入或关联。
+              </p>
+            </template>
           </template>
         </div>
       </template>

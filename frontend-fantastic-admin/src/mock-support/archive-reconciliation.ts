@@ -12,6 +12,7 @@ const sources: ReconciliationRow[] = [
   { id: '1', current_archive_id: masters[3].id, candidate_archive_id: masters[2].id, identity_state: 'COMPLETE', resolution_state: 'UNIQUE_MATCH', link_state: 'LINKED_WRONG_TARGET', proposal_state: 'REVIEW_REQUIRED', candidate_count_lower_bound: 1, rule_version: 1, patient_id_state: 'MATCH', patient_name_state: 'DIFFERENT', inpatient_department_state: 'MASTER_EMPTY', device_id_state: 'BOTH_EMPTY', operator_no_state: 'MATCH', archive_type_state: 'SOURCE_EMPTY', archive_date_state: 'MATCH', discharge_date_state: 'INVALID_SOURCE', page_count_state: 'MATCH' },
   { id: '2', current_archive_id: null, candidate_archive_id: null, identity_state: 'COMPLETE', resolution_state: 'NO_MATCH', link_state: 'UNLINKED', proposal_state: 'MASTER_CANDIDATE_REVIEW', candidate_count_lower_bound: 0, rule_version: 1 },
   { id: '3', current_archive_id: masters[4].id, candidate_archive_id: masters[4].id, identity_state: 'COMPLETE', resolution_state: 'UNIQUE_MATCH', link_state: 'LINKED_MATCH', proposal_state: 'ALREADY_LINKED', candidate_count_lower_bound: 1, rule_version: 1 },
+  { id: '4', current_archive_id: masters[5].id, candidate_archive_id: masters[5].id, identity_state: 'COMPLETE', resolution_state: 'UNIQUE_MATCH', link_state: 'LINKED_MATCH', proposal_state: 'ALREADY_LINKED', candidate_count_lower_bound: 1, rule_version: 1 },
 ]
 const boxes: ReconciliationRow[] = [{ id: '1', current_archive_id: null, candidate_archive_id: null, identity_state: 'SHELF_ONLY', resolution_state: 'SHELF_ONLY_CANDIDATE', link_state: 'UNLINKED', proposal_state: 'REVIEW_REQUIRED', candidate_count_lower_bound: 1, rule_version: 1 }]
 const rowsByKind: Record<ReconciliationKind, ReconciliationRow[]> = { MASTER: masters, STATISTICS: sources, BOX: boxes }
@@ -29,7 +30,19 @@ export function demoReconciliationRows(query: Record<string, unknown>) {
 }
 export function demoStatisticsSupport(id: string) {
   if (!masters.some(row => row.id === id)) { return demoError(404, '当前主档不存在') }
-  return demoOk({ master_id: id, support_state: id === masters[0].id ? 'NO_IDENTITY_CONSISTENT_SOURCE' : 'NO_SINGLE_SOURCE_SUPPORT_OBSERVED', linked_count_lower_bound: 2, consistent_source_count_lower_bound: id === masters[0].id ? 0 : 2, supporting_source_count_lower_bound: 0 })
+  const single = id === masters[5].id
+  const limited = id === masters[4].id
+  const uncertain = id === masters[0].id || id === masters[1].id
+  return demoOk({
+    master_id: id,
+    support_state: uncertain ? 'NO_IDENTITY_CONSISTENT_SOURCE' : limited ? 'LIMIT_REACHED' : 'NO_SINGLE_SOURCE_SUPPORT_OBSERVED',
+    linked_count_lower_bound: limited ? 51 : single ? 1 : 2,
+    consistent_source_count_lower_bound: uncertain ? 0 : limited ? 51 : single ? 1 : 2,
+    supporting_source_count_lower_bound: 0,
+    selection_state: uncertain ? 'IDENTITY_REVIEW_REQUIRED' : limited ? 'LIMIT_REACHED' : single ? 'SINGLE_SOURCE_CANDIDATE' : 'MULTIPLE_LINKED_SOURCES',
+    candidate_statistics_id: single ? '4' : null,
+    selection_rule_version: 1,
+  })
 }
 
 export function demoFusionPreview(kind: string, id: string) {
@@ -45,7 +58,7 @@ export function demoFusionPreview(kind: string, id: string) {
       candidate_archive_id: row.candidate_archive_id ?? null,
       identity_state: row.identity_state,
       resolution_state: row.resolution_state,
-      plan_state: kind === 'BOX' ? 'IDENTITY_REVIEW_REQUIRED' : limited ? 'LIMIT_REACHED' : blocked ? 'EVIDENCE_CONFLICT' : 'CREATE_EVIDENCE_REQUIRED',
+      plan_state: kind === 'BOX' ? 'IDENTITY_REVIEW_REQUIRED' : limited ? 'LIMIT_REACHED' : blocked ? 'EVIDENCE_CONFLICT' : id === '4' ? 'EXISTING_MASTER_REVIEW' : 'CREATE_EVIDENCE_REQUIRED',
       allocation_state: kind === 'BOX' ? 'NOT_CHECKED' : 'UNKNOWN',
       statistics_count_lower_bound: kind === 'BOX' ? null : limited ? 51 : 1,
       box_count_lower_bound: kind === 'BOX' ? null : 0,

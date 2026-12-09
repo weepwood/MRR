@@ -32,6 +32,9 @@ export interface StatisticsSupport {
   linked_count_lower_bound: number
   consistent_source_count_lower_bound: number
   supporting_source_count_lower_bound: number
+  selection_state?: string
+  candidate_statistics_id?: string | null
+  selection_rule_version?: number
 }
 export type FusionSourceKind = Exclude<ReconciliationKind, 'MASTER'>
 export interface FusionPreview {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ArchiveSearchHistoryItem } from '../composables/useArchiveSearchHistory'
-import { CircleCheck, CircleX, Clock3 as Clock, RefreshCw as Refresh } from 'lucide-vue-next'
+import { CircleCheck, CircleX, Clock3 as Clock, RefreshCw as Refresh, Settings } from 'lucide-vue-next'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
@@ -21,6 +21,7 @@ import {
   readArchiveSearchHistory,
   toggleArchiveSearchHistoryFavorite,
 } from '../composables/useArchiveSearchHistory'
+import { openReadingSettings } from '../utils/reader-settings'
 import { ARCHIVE_SEARCH_RULES } from './archive-search-rules'
 
 defineOptions({ name: 'ArchiveHeader' })
@@ -32,6 +33,8 @@ const props = withDefaults(defineProps<{
   showBack?: boolean
   /** 尚未查询时没有可刷新的内容，「刷新」不显示。 */
   canRefresh?: boolean
+  /** 仅用于未查询的居中卡片，阅读侧栏保持紧凑。 */
+  lookupPresentation?: boolean
   /**
    * 空态卡片里已经内联了最近查询列表，此时隐藏这里的「最近查询」弹层入口；
    * 「查看全部」对话框仍保留，由页面通过 openAllHistory() 打开。
@@ -43,6 +46,7 @@ const props = withDefaults(defineProps<{
   imageTotal: 0,
   showBack: false,
   canRefresh: true,
+  lookupPresentation: false,
   showHistoryTrigger: true,
 })
 
@@ -276,15 +280,23 @@ defineExpose({ openAllHistory })
 <template>
   <header class="archive-header">
     <div class="archive-heading">
-      <div class="archive-title">
-        <h2>住院病案</h2>
-        <MrrInfoTip v-if="!props.canRefresh && !externalAccess" label="查询规则" :content="ARCHIVE_SEARCH_RULES" placement="bottom" />
+      <div class="archive-title" :class="{ 'archive-title--lookup': props.lookupPresentation }">
+        <span v-if="props.lookupPresentation" class="archive-title__icon" aria-hidden="true">
+          <FaIcon name="i-lucide:folder-search" />
+        </span>
+        <div class="archive-title__copy">
+          <div class="archive-title__heading">
+            <h2>住院病案</h2>
+            <MrrInfoTip v-if="!props.canRefresh && !externalAccess" label="查询规则" :content="ARCHIVE_SEARCH_RULES" placement="bottom" />
+          </div>
+          <p v-if="props.lookupPresentation">
+            按编号或身份信息查找病案影像
+          </p>
+        </div>
         <span v-if="accessModeLabel" class="access-mode-label">{{ accessModeLabel }}</span>
       </div>
       <div class="heading-actions">
-        <el-button v-if="props.canRefresh" text size="small" :icon="Refresh" :loading="props.loading" @click="emit('refresh')">
-          刷新
-        </el-button>
+        <el-button v-if="props.canRefresh" class="archive-heading-action" text size="small" :icon="Refresh" :loading="props.loading" aria-label="刷新" title="刷新病案" @click="emit('refresh')" />
         <template v-if="!externalAccess">
           <el-popover
             v-if="props.showHistoryTrigger"
@@ -294,10 +306,7 @@ defineExpose({ openAllHistory })
             width="min(380px, calc(100vw - 24px))"
           >
             <template #reference>
-              <el-button text size="small" :icon="Clock">
-                最近查询
-                <span v-if="successfulHistory.length" class="history-count">{{ successfulHistory.length }}</span>
-              </el-button>
+              <el-button class="archive-heading-action" text size="small" :icon="Clock" aria-label="最近查询" :title="`最近查询（${successfulHistory.length} 条成功查询）`" :aria-expanded="historyVisible" @keydown.esc="historyVisible = false" />
             </template>
 
             <div class="history-panel">
@@ -434,6 +443,7 @@ defineExpose({ openAllHistory })
             </div>
           </el-dialog>
         </template>
+        <el-button class="archive-heading-action" text size="small" :icon="Settings" aria-label="更多显示设置" title="病案阅读设置" @click="openReadingSettings()" />
         <span v-if="props.imageTotal > 0 && !props.loading" class="archive-image-position">
           <input
             v-if="editingPosition"
@@ -492,10 +502,33 @@ defineExpose({ openAllHistory })
   flex-wrap: wrap;
   gap: 2px;
   max-width: 100%;
+  margin-inline-start: auto;
 }
 
-.heading-actions > :deep(.el-button) {
+.heading-actions > :deep(.archive-heading-action.el-button) {
+  box-sizing: border-box;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
   margin: 0;
+  color: var(--mrr-muted-foreground);
+  border-radius: var(--mrr-control-radius);
+}
+
+.heading-actions > :deep(.archive-heading-action.el-button:hover),
+.heading-actions > :deep(.archive-heading-action.el-button[aria-expanded="true"]) {
+  color: var(--mrr-card-foreground);
+  background: var(--mrr-navigation-rail-hover);
+}
+
+.heading-actions > :deep(.archive-heading-action .el-icon) {
+  font-size: 16px;
+}
+
+.heading-actions > :deep(.archive-heading-action:focus-visible) {
+  outline: 2px solid var(--mrr-ring);
+  outline-offset: -2px;
 }
 
 .archive-image-position {
@@ -536,21 +569,6 @@ defineExpose({ openAllHistory })
 
 .archive-position-input[aria-invalid="true"] {
   outline-color: var(--el-color-danger);
-}
-
-.history-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  margin-left: 4px;
-  font-size: 11px;
-  line-height: 18px;
-  color: var(--el-color-primary);
-  background: var(--el-color-primary-light-9);
-  border-radius: var(--mrr-radius-pill);
 }
 
 .history-read-notice {
@@ -915,6 +933,45 @@ defineExpose({ openAllHistory })
   font-weight: 700;
   color: var(--text-primary);
   letter-spacing: -0.5px;
+}
+
+/* 查询入口的标题强调业务身份，阅读状态不引入额外高度。 */
+.archive-title--lookup {
+  gap: var(--mrr-space-3);
+}
+
+.archive-title__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  font-size: var(--mrr-font-size-title-compact);
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border-radius: var(--mrr-radius-lg);
+}
+
+.archive-title__copy {
+  min-width: 0;
+}
+
+.archive-title__heading {
+  display: flex;
+  gap: var(--mrr-space-2);
+  align-items: center;
+}
+
+.archive-title--lookup h2 {
+  font-size: var(--mrr-font-size-title-compact);
+  font-weight: 650;
+}
+
+.archive-title__copy p {
+  margin: var(--mrr-space-1) 0 0;
+  font-size: var(--mrr-font-size-xs);
+  line-height: 1.5;
+  color: var(--mrr-muted-foreground);
 }
 
 .access-mode-label {

@@ -63,8 +63,8 @@ function toggleRecordNumber() {
 <style scoped>
 .patient-card {
   padding: var(--mrr-space-3);
-  background: var(--surface);
-  border: 1px solid var(--divider);
+  background: var(--mrr-card);
+  border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-card);
 }
 

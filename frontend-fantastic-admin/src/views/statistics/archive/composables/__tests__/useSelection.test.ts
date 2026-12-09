@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useSelection } from '../useSelection'
 
 describe('useSelection', () => {
@@ -25,5 +25,46 @@ describe('useSelection', () => {
     expect(selection.selectedIds.value).toEqual(new Set(['8', '3', '4', '5', '6']))
     selection.selectItems(scope.slice(2, 3), scope)
     expect(selection.selectedIds.value).toEqual(new Set(['8', '3']))
+  })
+  it('explicit selection is idempotent and no-op preserves identity and undo', () => {
+    const images = ref([{ id: 1 }, { id: 2 }])
+    const selection = useSelection(computed(() => images.value))
+    expect(selection.selectImage(images.value[0])).toBe(true)
+    const selected = selection.selectedIds.value
+    expect(selection.selectImage(images.value[0])).toBe(false)
+    expect(selection.selectedIds.value).toBe(selected)
+    expect(selection.deselectImage(images.value[1])).toBe(false)
+    expect(selection.undoSelection()).toBe(true)
+    expect(selection.selectedCount.value).toBe(0)
+    expect(selection.undoSelection()).toBe(false)
+    selection.selectImage(images.value[0])
+    selection.deselectImage(images.value[0])
+    expect(selection.deselectImage(images.value[0])).toBe(false)
+    expect(selection.undoSelection()).toBe(true)
+    expect(selection.selectedIds.value).toEqual(new Set(['1']))
+  })
+
+  it('undo cannot restore selection across list replacement or external restore', async () => {
+    const images = ref([{ id: 1 }, { id: 2 }])
+    const selection = useSelection(computed(() => images.value))
+    selection.selectImage(images.value[0])
+    images.value = [{ id: 1 }, { id: 3 }]
+    expect(selection.undoSelection()).toBe(false)
+    await nextTick()
+    selection.deselectImage(images.value[0])
+    selection.selectedIds.value = new Set(['3'])
+    expect(selection.undoSelection()).toBe(false)
+    expect(selection.selectedIds.value).toEqual(new Set(['3']))
+  })
+
+  it('undo restores the last batch only and never records a no-op', () => {
+    const images = ref([{ id: 1 }, { id: 2 }, { id: 3 }])
+    const selection = useSelection(computed(() => images.value))
+    selection.selectImage(images.value[0])
+    selection.toggleItems(images.value.slice(1))
+    selection.selectImage(images.value[2])
+    expect(selection.undoSelection()).toBe(true)
+    expect(selection.selectedIds.value).toEqual(new Set(['1']))
+    expect(selection.undoSelection()).toBe(false)
   })
 })

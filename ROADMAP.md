@@ -4,6 +4,8 @@
 
 | 优先级 | 当前任务 | 状态 / 停止条件 |
 |---|---|---|
+| P3 | [特殊比例影像与阅读器专项](docs/engineering/archive-long-image-20261208.md) | 本地完成：特殊比例平铺、长图阅读、边缘翻页、双排列、全屏互斥、视口恢复、显示增强与二维导航；新增大病案图片资源窗口及邻页预加载，600 页压力、统一浮动工具栏、毛玻璃、二维视口、焦点及分类布局均已完成本地专项，用户授权纳入 v1.2.4 候选；正式状态以 PR、主线门禁及 Release 为准。 |
+| P3 | [影像档案袋查询入口视觉优化](docs/engineering/archive-lookup-surface-20261208.md) | 本地完成，追加隐藏规则说明、10 条最近查询和 14 条关联 Mock 历史；26 项单测、10 项 Chromium 用例、类型检查及定向 lint 通过；用户授权纳入 v1.2.4 候选，正式状态以 PR 和 Release 为准。 |
 | P1 | [V1.2.2 发布收口](docs/engineering/v1.2.2-local-candidate.md) | 已正式发布：main/tag `e5db3fcd`，PR #923，Release run 47726356101 完整门禁与 Windows 恢复通过，正式 JAR/ZIP 已下载并校验；现场 #350 继续独立跟踪。 |
 | P1 | [#480 历史响应最小化及容量治理](docs/engineering/archive-history-response-minimization-480.md) | 本地修复失败正文写入与投影；第二轮兼容式游标分页，每页100、每刷新10页上限及部分提示；后端53/53、隔离PG 1/1（249行无重漏）、前端37文件287/287、2万合成行使用既有索引。无迁移、未推送；旧无界调用退役、独立记录工作台、专用403浏览器及现场验收仍待推进。 |
 | P1 | OSS 凭据只写管理 | 已合并：PR #895（`2f78d0d7`）已进入 v1.2.1；独立凭据入口、权限及二次验证、加密与审计。真实 OSS、Windows 和医院部署验收独立跟踪 #350；关联 [#894](https://github.com/weepwood/MRR/issues/894)，见[实现与验收](docs/engineering/oss-credential-management-20261204.md)。 |

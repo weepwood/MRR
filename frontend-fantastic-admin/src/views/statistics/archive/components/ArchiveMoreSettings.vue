@@ -4,13 +4,22 @@ import type {
   ArchiveLayoutMode,
   ArchiveScrollbarMode,
   ArchiveTypeDisplayMode,
+  ArchiveWallArrangement,
   ArchiveWallDensity,
 } from '../composables/useArchiveLocalPreferences'
 import type { ViewMode } from '../types'
+import type { ToolbarDirection } from '../utils/floating-toolbar'
+import type { ReadingSettingsTab, ToolbarAppearance } from '../utils/reader-settings'
+import type { ToolbarItemId } from '../utils/toolbar-registry'
 import type { ArchivePreviewMode } from '@/utils/system-settings'
-import { Ellipsis as MoreFilled } from 'lucide-vue-next'
-import { ref } from 'vue'
+import { Bell, ChevronLeft, ChevronRight, Image, LayoutPanelLeft, PanelTop } from 'lucide-vue-next'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrIllustration from '@/components/MrrIllustration/index.vue'
+import { Z_INDEX } from '@/constants/z-index'
+import { DEFAULT_TOOLBAR_APPEARANCE, normalizeToolbarAppearance, readingSettingsOpen, readReaderPreferences, writeReaderPreferences } from '../utils/reader-settings'
+import { normalizeToolbarItems } from '../utils/toolbar-registry'
+import ReaderToolbarEditor from './ReaderToolbarEditor.vue'
 
 const props = defineProps<{
   viewMode: ViewMode
@@ -23,10 +32,13 @@ const props = defineProps<{
   departmentColorsEnabled: boolean
   layoutMode: ArchiveLayoutMode
   wallCardWidth: number
+  wallArrangement: ArchiveWallArrangement
   wallDensity: ArchiveWallDensity
   wallShowMeta: boolean
   showTypeCode: boolean
-  hasLocalPreferences: boolean
+  notifySelected: boolean
+  notifyDeselected: boolean
+  selectionEnabled: boolean
 }>()
 
 const emit = defineEmits<{
@@ -40,10 +52,14 @@ const emit = defineEmits<{
   'update:departmentColorsEnabled': [enabled: boolean]
   'update:layoutMode': [mode: ArchiveLayoutMode]
   'update:wallCardWidth': [size: number]
+  'update:wallArrangement': [arrangement: ArchiveWallArrangement]
   'update:wallDensity': [density: ArchiveWallDensity]
   'update:wallShowMeta': [enabled: boolean]
   'update:showTypeCode': [enabled: boolean]
+  'update:notifySelected': [enabled: boolean]
+  'update:notifyDeselected': [enabled: boolean]
   'reset': []
+  'resetCategory': [tab: ReadingSettingsTab]
 }>()
 
 function updateThumbnailSize(value: number | number[]) {
@@ -62,12 +78,96 @@ function updateWallShowMeta(value: unknown) {
   emit('update:wallShowMeta', value === true)
 }
 
-/** 弹层内的两页：显示设置本体，以及列举快捷键的操作说明。 */
-const activeView = ref<'display' | 'shortcuts'>('display')
+type Detail = 'toolbar' | 'shortcuts'
+const detail = ref<Detail | null>(null)
+const readerPrefs = ref(readReaderPreferences())
+const content = ref<HTMLElement | null>(null)
+const backButton = ref<HTMLButtonElement | null>(null)
+const toolbarEntry = ref<HTMLButtonElement | null>(null)
+const toolbarEditor = ref<InstanceType<typeof ReaderToolbarEditor> | null>(null)
+const shortcutEntry = ref<HTMLButtonElement | null>(null)
+let overviewScroll = 0
+function openDetail(page: Detail) {
+  overviewScroll = content.value?.scrollTop ?? 0
+  detail.value = page
+  void nextTick(() => {
+    if (content.value) { content.value.scrollTop = 0 }
+    backButton.value?.focus({ preventScroll: true })
+  })
+}
+function backToOverview() {
+  const entry = detail.value === 'toolbar' ? toolbarEntry : shortcutEntry
+  detail.value = null
+  void nextTick(() => {
+    entry.value?.focus({ preventScroll: true })
+    if (content.value) { content.value.scrollTop = overviewScroll }
+  })
+}
+let dialog: HTMLElement | null = null
+function isolateReaderKeys(event: KeyboardEvent) {
+  // Element's native viewer handles arrows/Space at document level.
+  // Keep Tab/Escape available to the dialog's focus trap.
+  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(event.key)) { event.stopPropagation() }
+}
+function bindDialog() {
+  dialog?.removeEventListener('keydown', isolateReaderKeys)
+  dialog = content.value?.closest<HTMLElement>('.el-dialog') ?? null
+  dialog?.addEventListener('keydown', isolateReaderKeys)
+}
+function unbindDialog() {
+  dialog?.removeEventListener('keydown', isolateReaderKeys)
+  dialog = null
+}
+watch(readingSettingsOpen, (open) => {
+  if (open) {
+    readerPrefs.value = readReaderPreferences()
+    detail.value = null
+    overviewScroll = 0
+    void nextTick(() => {
+      if (content.value) { content.value.scrollTop = 0 }
+      bindDialog()
+    })
+  }
+})
+onBeforeUnmount(() => { readingSettingsOpen.value = false; unbindDialog() })
+function updateAutoLong(value: unknown) {
+  readerPrefs.value.autoLong = value === 'long'
+  writeReaderPreferences({ autoLong: readerPrefs.value.autoLong })
+}
+function updateDirection(value: unknown) {
+  readerPrefs.value.toolbar.direction = value as ToolbarDirection
+  writeReaderPreferences({ toolbar: { ...readerPrefs.value.toolbar } })
+}
+function updateAppearance(patch: Partial<ToolbarAppearance>) {
+  readerPrefs.value.appearance = normalizeToolbarAppearance({ ...readerPrefs.value.appearance, ...patch })
+  writeReaderPreferences({ appearance: readerPrefs.value.appearance })
+}
+function applyItems(items: ToolbarItemId[]) {
+  readerPrefs.value.items = items
+  writeReaderPreferences({ items })
+  backToOverview()
+}
+function resetCategory(tab: ReadingSettingsTab) {
+  if (tab === 'image') { updateAutoLong('whole') }
+  if (tab === 'toolbar') {
+    readerPrefs.value.toolbar = { position: null, direction: 'horizontal', collapsed: false }
+    readerPrefs.value.items = normalizeToolbarItems(null)
+    readerPrefs.value.appearance = { ...DEFAULT_TOOLBAR_APPEARANCE }
+    writeReaderPreferences({ toolbar: { ...readerPrefs.value.toolbar }, inlineToolbar: { position: null, direction: 'horizontal', collapsed: false }, items: readerPrefs.value.items, appearance: readerPrefs.value.appearance })
+  }
+  emit('resetCategory', tab)
+}
+function resetAll() {
+  resetCategory('image')
+  resetCategory('toolbar')
+  emit('reset')
+}
 
 /* 与 archive.vue onKeydown 的全局快捷键保持一致，改动任一处须同步另一处。 */
 const shortcuts: { keys: string[], label: string }[] = [
-  { keys: ['Enter'], label: '勾选 / 取消当前预览的影像' },
+  { keys: ['Enter'], label: '选中当前影像（重复按下保持选中）' },
+  { keys: ['Shift', 'Enter'], label: '取消选中当前影像' },
+  { keys: ['Ctrl / ⌘', 'Z'], label: '阅读区域内撤销最近一次选中操作' },
   { keys: ['Space'], label: '开启或关闭全屏预览' },
   { keys: ['W'], label: '上一张' },
   { keys: ['S'], label: '下一张' },
@@ -79,350 +179,815 @@ const shortcuts: { keys: string[], label: string }[] = [
 ]
 
 const mouseGestures: { keys: string[], label: string }[] = [
-  { keys: ['滚轮'], label: '单页预览下切换上一张 / 下一张' },
-  { keys: ['双击'], label: '勾选 / 取消该影像' },
+  { keys: ['滚轮'], label: '整图翻页；放大时移动影像；特殊长图末端继续滚动翻页' },
+  { keys: ['Shift', '滚轮'], label: '单页及全屏长图：以指针为中心缩放' },
+  { keys: ['拖动'], label: '移动放大影像；当前缩略图定位或拖动视口' },
+  { keys: ['双击'], label: '缩略图勾选 / 取消（二维导航区除外）' },
 ]
 </script>
 
 <template>
-  <div class="archive-more-settings-root">
-    <el-popover placement="bottom-end" :width="292" trigger="click" popper-class="archive-more-settings-popper">
-      <template #reference>
-        <el-button circle :icon="MoreFilled" aria-label="更多显示设置" title="更多显示设置" />
-      </template>
+  <MrrDialog v-model="readingSettingsOpen" :title="detail === 'toolbar' ? '自定义工具栏' : detail === 'shortcuts' ? '快捷键与操作说明' : '病案阅读设置'" width="620px" class="archive-reading-settings-dialog" :z-index="Z_INDEX.actionDialog" :close-on-click-overlay="false" @opened="bindDialog" @closed="unbindDialog">
+    <template #header>
+      <div class="settings-window-heading">
+        <button v-if="detail" ref="backButton" type="button" class="settings-back" aria-label="返回阅读设置" title="返回阅读设置" @click="backToOverview">
+          <ChevronLeft :size="20" aria-hidden="true" />
+        </button>
+        <h2 class="mrr-overlay-title">
+          {{ detail === 'toolbar' ? '自定义工具栏' : detail === 'shortcuts' ? '快捷键与操作说明' : '病案阅读设置' }}
+        </h2>
+      </div>
+    </template>
+    <section class="archive-more-settings" aria-label="本地显示设置">
+      <div ref="content" class="settings-content">
+        <div v-if="!detail" class="settings-overview">
+          <section class="settings-category" aria-label="布局与显示">
+            <header class="settings-category-header">
+              <LayoutPanelLeft :size="17" aria-hidden="true" />
+              <h3>布局与显示</h3>
+              <el-button text size="small" aria-label="恢复布局与显示默认" @click="resetCategory('display')">
+                恢复默认
+              </el-button>
+            </header>
+            <div class="settings-group">
+              <div class="settings-row settings-row--stacked">
+                <span>工作区布局</span>
+                <el-radio-group class="settings-layout-cards" :model-value="props.layoutMode" aria-label="工作区布局" @update:model-value="emit('update:layoutMode', $event as ArchiveLayoutMode)">
+                  <el-radio v-for="option in [{ value: 'standard', label: '标准浏览', description: '分类、缩略图与单页阅读' }, { value: 'wall', label: '全景平铺', description: '集中浏览多张影像' }] as const" :key="option.value" :value="option.value" class="settings-layout-card">
+                    <MrrIllustration :variant="option.value" />
+                    <span class="settings-layout-copy">
+                      <strong>{{ option.label }}</strong>
+                      <small aria-hidden="true">{{ option.description }}</small>
+                    </span>
+                  </el-radio>
+                </el-radio-group>
+              </div>
 
-      <section class="archive-more-settings" aria-label="本地显示设置">
-        <el-segmented
-          class="settings-view-switch"
-          block
-          size="small"
-          :model-value="activeView"
-          :options="[
-            { label: '显示设置', value: 'display' },
-            { label: '操作说明', value: 'shortcuts' },
-          ]"
-          @update:model-value="activeView = $event as 'display' | 'shortcuts'"
-        />
+              <template v-if="props.layoutMode === 'standard'">
+                <div class="settings-row">
+                  <span>缩略图展示</span>
+                  <el-radio-group class="reader-settings-radio" :model-value="props.viewMode" aria-label="缩略图展示" @update:model-value="emit('update:viewMode', $event as ViewMode)">
+                    <el-radio value="thumb">
+                      缩略图
+                    </el-radio>
+                    <el-radio value="list">
+                      列表
+                    </el-radio>
+                  </el-radio-group>
+                </div>
 
-        <template v-if="activeView === 'display'">
-          <div class="settings-heading">
-            <strong>显示设置</strong>
-            <span>仅保存到当前浏览器</span>
-          </div>
-
-          <div class="settings-row settings-row--stacked">
-            <span>工作区布局</span>
-            <el-segmented
-              class="layout-preview-segment"
-              :model-value="props.layoutMode"
-              size="small"
-              :options="[
-                { label: '标准浏览', value: 'standard' },
-                { label: '全景平铺', value: 'wall' },
-              ]"
-              @update:model-value="emit('update:layoutMode', $event as ArchiveLayoutMode)"
-            >
-              <template #default="{ item }">
-                <span class="layout-option-preview">
-                  <MrrIllustration :variant="item.value === 'wall' ? 'wall' : 'standard'" />
-                  <span>{{ item.label }}</span>
-                </span>
+                <div class="settings-slider-row">
+                  <span>缩略图宽度</span>
+                  <div class="mrr-settings-slider-control">
+                    <el-slider
+                      :model-value="props.thumbnailSize"
+                      :min="160"
+                      :max="480"
+                      :step="10"
+                      :show-tooltip="false"
+                      aria-label="缩略图宽度"
+                      @update:model-value="updateThumbnailSize($event)"
+                    />
+                    <span class="settings-value">{{ props.thumbnailSize }} px</span>
+                  </div>
+                </div>
               </template>
-            </el-segmented>
-          </div>
 
-          <template v-if="props.layoutMode === 'standard'">
-            <div class="settings-row">
-              <span>缩略图展示</span>
-              <el-segmented
-                :model-value="props.viewMode"
-                size="small"
-                :options="[
-                  { label: '缩略图', value: 'thumb' },
-                  { label: '列表', value: 'list' },
-                ]"
-                @update:model-value="emit('update:viewMode', $event as ViewMode)"
-              />
-            </div>
+              <template v-else>
+                <div class="settings-row settings-row--wide-choice">
+                  <span>排列方式</span>
+                  <el-radio-group class="reader-settings-radio" :model-value="props.wallArrangement" aria-label="排列方式" @update:model-value="emit('update:wallArrangement', $event as ArchiveWallArrangement)">
+                    <el-radio value="uniform">
+                      整齐排列
+                    </el-radio>
+                    <el-radio value="adaptive">
+                      自适应排列
+                    </el-radio>
+                  </el-radio-group>
+                </div>
+                <div class="settings-row">
+                  <span>平铺密度</span>
+                  <el-select
+                    class="mrr-single-select reader-settings-select" size="small" popper-class="reader-settings-select-popper" :model-value="props.wallDensity" aria-label="平铺密度"
+                    :options="[
+                      { label: '紧凑', value: 'compact' },
+                      { label: '舒适', value: 'comfortable' },
+                      { label: '宽松', value: 'spacious' },
+                    ]"
+                    @update:model-value="emit('update:wallDensity', $event as ArchiveWallDensity)"
+                  />
+                </div>
 
-            <div class="settings-row">
-              <span>预览方式</span>
-              <el-segmented
-                :model-value="props.previewMode"
-                size="small"
-                :options="[
-                  { label: '单页', value: 'single' },
-                  { label: '滚动', value: 'scroll' },
-                ]"
-                @update:model-value="emit('update:previewMode', $event as ArchivePreviewMode)"
-              />
-            </div>
+                <div class="settings-slider-row">
+                  <span>图片宽度</span>
+                  <div class="mrr-settings-slider-control">
+                    <el-slider
+                      :model-value="props.wallCardWidth"
+                      :min="160"
+                      :max="420"
+                      :step="10"
+                      :show-tooltip="false"
+                      aria-label="平铺图片宽度"
+                      @update:model-value="updateWallCardWidth($event)"
+                    />
+                    <span class="settings-value">{{ props.wallCardWidth }} px</span>
+                  </div>
+                </div>
 
-            <!-- 适应方向只作用于单页预览；滚动模式按容器最大宽度等比显示，没有方向可调 -->
-            <div v-if="props.previewMode === 'single'" class="settings-row">
-              <span>适应方向</span>
-              <el-segmented
-                :model-value="props.fitMode"
-                size="small"
-                :options="[
-                  { label: '高度', value: 'height' },
-                  { label: '宽度', value: 'width' },
-                ]"
-                @update:model-value="emit('update:fitMode', $event as ArchiveFitMode)"
-              />
-            </div>
+                <div class="settings-row">
+                  <span>图片信息</span>
+                  <el-switch
+                    :model-value="props.wallShowMeta"
+                    aria-label="显示平铺图片页码和分类"
+                    @update:model-value="updateWallShowMeta($event)"
+                  />
+                </div>
+              </template>
 
-            <div v-if="props.previewMode === 'scroll'" class="settings-slider-row">
               <div class="settings-row">
-                <span>缩放大小</span>
-                <span class="settings-value">{{ props.previewScale }}%</span>
+                <span>分类展示</span>
+                <el-radio-group class="reader-settings-radio" :model-value="props.typeDisplayMode" aria-label="分类展示" @update:model-value="emit('update:typeDisplayMode', $event as ArchiveTypeDisplayMode)">
+                  <el-radio value="double-column">
+                    双栏
+                  </el-radio>
+                  <el-radio value="single-column">
+                    单栏
+                  </el-radio>
+                </el-radio-group>
               </div>
-              <el-slider
-                :model-value="props.previewScale"
-                :min="50"
-                :max="150"
-                :step="5"
-                tooltip-class="archive-preview-scale-tooltip"
-                aria-label="滚动预览缩放大小"
-                @update:model-value="emit('update:previewScale', Array.isArray($event) ? $event[0] ?? props.previewScale : $event)"
-              />
-            </div>
 
-            <div class="settings-slider-row">
               <div class="settings-row">
-                <span>缩略图宽度</span>
-                <span class="settings-value">{{ props.thumbnailSize }} px</span>
+                <span>显示分类编号</span>
+                <el-switch
+                  :model-value="props.showTypeCode"
+                  aria-label="显示分类编号"
+                  @update:model-value="emit('update:showTypeCode', $event === true)"
+                />
               </div>
-              <el-slider
-                :model-value="props.thumbnailSize"
-                :min="160"
-                :max="480"
-                :step="10"
-                tooltip-class="archive-thumbnail-slider-tooltip"
-                aria-label="缩略图宽度"
-                @update:model-value="updateThumbnailSize($event)"
-              />
-            </div>
-          </template>
 
-          <template v-else>
-            <div class="settings-row settings-row--stacked">
-              <span>平铺密度</span>
-              <el-segmented
-                :model-value="props.wallDensity"
-                size="small"
-                :options="[
-                  { label: '紧凑', value: 'compact' },
-                  { label: '舒适', value: 'comfortable' },
-                  { label: '宽松', value: 'spacious' },
-                ]"
-                @update:model-value="emit('update:wallDensity', $event as ArchiveWallDensity)"
-              />
-            </div>
-
-            <div class="settings-slider-row">
               <div class="settings-row">
-                <span>图片宽度</span>
-                <span class="settings-value">{{ props.wallCardWidth }} px</span>
+                <span>科室颜色</span>
+                <el-switch
+                  :model-value="props.departmentColorsEnabled"
+                  aria-label="按科室显示病案背景色"
+                  @update:model-value="updateDepartmentColorsEnabled($event)"
+                />
               </div>
-              <el-slider
-                :model-value="props.wallCardWidth"
-                :min="160"
-                :max="420"
-                :step="10"
-                tooltip-class="archive-wall-width-tooltip"
-                aria-label="平铺图片宽度"
-                @update:model-value="updateWallCardWidth($event)"
-              />
+
+              <div class="settings-row">
+                <span>阅读区滚动条</span>
+                <el-select
+                  class="mrr-single-select reader-settings-select" size="small" popper-class="reader-settings-select-popper" :model-value="props.scrollbarMode" aria-label="滚动条"
+                  :options="[
+                    { label: '隐藏', value: 'hidden' },
+                    { label: '半隐藏', value: 'semi-hidden' },
+                    { label: '始终显示', value: 'visible' },
+                  ]"
+                  @update:model-value="emit('update:scrollbarMode', $event as ArchiveScrollbarMode)"
+                />
+              </div>
+              <p class="settings-note settings-context-note">
+                {{ props.scrollbarMode === 'hidden' ? '隐藏滑块，仍可正常滚动。' : props.scrollbarMode === 'semi-hidden' ? '悬停或键盘聚焦时显示滑块。' : '始终显示滑块。' }} 切换方式不改变阅读区尺寸。
+              </p>
             </div>
+          </section>
+          <section class="settings-category" aria-label="影像阅读">
+            <header class="settings-category-header">
+              <Image :size="17" aria-hidden="true" />
+              <h3>影像阅读</h3>
+              <el-button text size="small" aria-label="恢复影像阅读默认" @click="resetCategory('image')">
+                恢复默认
+              </el-button>
+            </header>
+            <div class="settings-group">
+              <template v-if="props.layoutMode === 'standard'">
+                <div class="settings-row">
+                  <span>预览方式</span>
+                  <el-radio-group class="reader-settings-radio" :model-value="props.previewMode" aria-label="预览方式" @update:model-value="emit('update:previewMode', $event as ArchivePreviewMode)">
+                    <el-radio value="single">
+                      单页
+                    </el-radio>
+                    <el-radio value="scroll">
+                      滚动
+                    </el-radio>
+                  </el-radio-group>
+                </div>
 
-            <div class="settings-row">
-              <span>图片信息</span>
-              <el-switch
-                :model-value="props.wallShowMeta"
-                aria-label="显示平铺图片页码和分类"
-                @update:model-value="updateWallShowMeta($event)"
-              />
+                <!-- 适应方向只作用于单页预览；滚动模式按容器最大宽度等比显示，没有方向可调 -->
+                <div v-if="props.previewMode === 'single'" class="settings-row">
+                  <span>适应方向</span>
+                  <el-radio-group class="reader-settings-radio" :model-value="props.fitMode" aria-label="适应方向" @update:model-value="emit('update:fitMode', $event as ArchiveFitMode)">
+                    <el-radio value="height">
+                      高度
+                    </el-radio>
+                    <el-radio value="width">
+                      宽度
+                    </el-radio>
+                  </el-radio-group>
+                </div>
+
+                <div v-if="props.previewMode === 'scroll'" class="settings-slider-row">
+                  <span>缩放大小</span>
+                  <div class="mrr-settings-slider-control">
+                    <el-slider
+                      :model-value="props.previewScale"
+                      :min="50"
+                      :max="150"
+                      :step="5"
+                      :show-tooltip="false"
+                      aria-label="滚动预览缩放大小"
+                      @update:model-value="emit('update:previewScale', Array.isArray($event) ? $event[0] ?? props.previewScale : $event)"
+                    />
+                    <span class="settings-value">{{ props.previewScale }}%</span>
+                  </div>
+                </div>
+              </template>
+              <p v-else class="settings-note">
+                单页及连续滚动设置适用于标准浏览布局。
+              </p>
+              <div class="settings-row settings-row--wide-choice">
+                <span>默认全屏阅读方式</span>
+                <el-radio-group class="reader-settings-radio" :model-value="readerPrefs.autoLong ? 'long' : 'whole'" aria-label="默认全屏阅读方式" @update:model-value="updateAutoLong">
+                  <el-radio value="whole">
+                    整图预览
+                  </el-radio>
+                  <el-radio value="long">
+                    自动长图阅读
+                  </el-radio>
+                </el-radio-group>
+              </div>
+              <p class="settings-note settings-context-note">
+                {{ readerPrefs.autoLong ? '特殊比例影像自动进入长图滚动阅读。' : '优先显示完整影像，可按需切换长图阅读。' }}
+              </p>
             </div>
-          </template>
-
-          <div class="settings-row">
-            <span>分类展示</span>
-            <el-segmented
-              :model-value="props.typeDisplayMode"
-              size="small"
-              :options="[
-                { label: '双栏', value: 'double-column' },
-                { label: '单栏', value: 'single-column' },
-              ]"
-              @update:model-value="emit('update:typeDisplayMode', $event as ArchiveTypeDisplayMode)"
-            />
+          </section>
+          <section class="settings-category" aria-label="工具栏">
+            <header class="settings-category-header">
+              <PanelTop :size="17" aria-hidden="true" />
+              <h3>工具栏</h3>
+              <el-button text size="small" aria-label="恢复工具栏默认" @click="resetCategory('toolbar')">
+                恢复默认
+              </el-button>
+            </header>
+            <div class="settings-group settings-group--navigation">
+              <div class="settings-row">
+                <span>排列方向</span>
+                <el-radio-group class="reader-settings-radio" :model-value="readerPrefs.toolbar.direction" aria-label="工具栏排列方向" @update:model-value="updateDirection">
+                  <el-radio value="horizontal">
+                    横向
+                  </el-radio>
+                  <el-radio value="vertical">
+                    纵向
+                  </el-radio>
+                </el-radio-group>
+              </div>
+              <div class="settings-row">
+                <span>毛玻璃效果</span>
+                <el-switch :model-value="readerPrefs.appearance.glass" aria-label="工具栏毛玻璃效果" @update:model-value="updateAppearance({ glass: $event === true })" />
+              </div>
+              <div class="settings-slider-row settings-appearance-row">
+                <span>背景不透明度</span>
+                <div class="mrr-settings-slider-control">
+                  <el-slider :model-value="readerPrefs.appearance.opacity" :min="70" :max="100" :step="1" :disabled="!readerPrefs.appearance.glass" :show-tooltip="false" aria-label="工具栏背景不透明度" @update:model-value="updateAppearance({ opacity: Number($event) })" />
+                  <span class="settings-value">{{ readerPrefs.appearance.opacity }}%</span>
+                </div>
+              </div>
+              <div class="settings-slider-row settings-appearance-row">
+                <span>模糊强度</span>
+                <div class="mrr-settings-slider-control">
+                  <el-slider :model-value="readerPrefs.appearance.blur" :min="0" :max="24" :step="1" :disabled="!readerPrefs.appearance.glass" :show-tooltip="false" aria-label="工具栏模糊强度" @update:model-value="updateAppearance({ blur: Number($event) })" />
+                  <span class="settings-value">{{ readerPrefs.appearance.blur }} px</span>
+                </div>
+              </div>
+              <button ref="toolbarEntry" type="button" class="settings-detail-entry" @click="openDetail('toolbar')">
+                <span class="settings-entry-label">自定义工具栏</span>
+                <span class="settings-entry-meta">{{ readerPrefs.items.length }} 项常驻<ChevronRight :size="16" class="settings-entry-chevron" aria-hidden="true" /></span>
+              </button>
+            </div>
+          </section>
+          <section class="settings-category" aria-label="操作反馈">
+            <header class="settings-category-header">
+              <Bell :size="17" aria-hidden="true" />
+              <h3>操作反馈</h3>
+              <el-button text size="small" aria-label="恢复操作反馈默认" @click="resetCategory('feedback')">
+                恢复默认
+              </el-button>
+            </header>
+            <div class="settings-group">
+              <template v-if="props.selectionEnabled">
+                <div class="settings-row">
+                  <span>选中时消息提示</span>
+                  <el-switch :model-value="props.notifySelected" aria-label="选中时消息提示" @update:model-value="emit('update:notifySelected', $event === true)" />
+                </div>
+                <div class="settings-row">
+                  <span>取消选中时消息提示</span>
+                  <el-switch :model-value="props.notifyDeselected" aria-label="取消选中时消息提示" @update:model-value="emit('update:notifyDeselected', $event === true)" />
+                </div>
+              </template>
+              <p v-else class="settings-note">
+                当前账号未启用影像选择操作。
+              </p>
+            </div>
+          </section>
+          <button ref="shortcutEntry" type="button" class="settings-detail-entry settings-shortcuts-entry" @click="openDetail('shortcuts')">
+            <span class="settings-entry-label">快捷键与操作说明</span>
+            <span class="settings-entry-meta"><ChevronRight :size="16" class="settings-entry-chevron" aria-hidden="true" /></span>
+          </button>
+        </div>
+        <section v-else-if="detail === 'toolbar'" class="settings-detail" aria-label="自定义工具栏">
+          <ReaderToolbarEditor ref="toolbarEditor" :items="readerPrefs.items" hide-heading hide-footer @apply="applyItems" @cancel="backToOverview" />
+        </section>
+        <section v-else class="settings-category settings-detail" aria-label="快捷键与操作说明">
+          <div v-for="group in [{ name: '影像选择', items: shortcuts.slice(0, 3) }, { name: '阅读与导航', items: shortcuts.slice(3) }, { name: '鼠标手势', items: mouseGestures }]" :key="group.name" class="shortcut-section">
+            <h3 class="shortcut-group-title">
+              {{ group.name }}
+            </h3>
+            <ul class="shortcut-list">
+              <li v-for="item in group.items" :key="item.label" class="shortcut-row">
+                <span class="shortcut-label">{{ item.label }}</span>
+                <span class="shortcut-keys">
+                  <template v-for="(key, index) in item.keys" :key="key">
+                    <span v-if="index" class="shortcut-separator" aria-hidden="true">{{ item.keys[0] === '←' || item.keys[0] === '↑' ? '/' : '+' }}</span>
+                    <kbd>{{ key }}</kbd>
+                  </template>
+                </span>
+              </li>
+            </ul>
           </div>
-
-          <div class="settings-row">
-            <span>显示分类编号</span>
-            <el-switch
-              :model-value="props.showTypeCode"
-              aria-label="显示分类编号"
-              @update:model-value="emit('update:showTypeCode', $event === true)"
-            />
-          </div>
-
-          <div class="settings-row">
-            <span>科室颜色</span>
-            <el-switch
-              :model-value="props.departmentColorsEnabled"
-              aria-label="按科室显示病案背景色"
-              @update:model-value="updateDepartmentColorsEnabled($event)"
-            />
-          </div>
-
-          <div class="settings-row settings-row--stacked">
-            <span>滚动条</span>
-            <el-segmented
-              :model-value="props.scrollbarMode"
-              size="small"
-              :options="[
-                { label: '隐藏', value: 'hidden' },
-                { label: '半隐藏', value: 'semi-hidden' },
-                { label: '不隐藏', value: 'visible' },
-              ]"
-              @update:model-value="emit('update:scrollbarMode', $event as ArchiveScrollbarMode)"
-            />
-          </div>
-
-          <el-button text size="small" :disabled="!props.hasLocalPreferences" @click="emit('reset')">
-            恢复系统默认
+        </section>
+      </div>
+    </section>
+    <template #footer>
+      <div v-if="!detail" class="settings-footer">
+        <el-button text size="small" @click="resetAll">
+          恢复全部默认
+        </el-button>
+        <span class="settings-saved">自动保存至当前浏览器</span>
+        <el-button type="primary" size="small" @click="readingSettingsOpen = false">
+          完成
+        </el-button>
+      </div>
+      <div v-else-if="detail === 'toolbar'" class="settings-footer">
+        <span class="settings-saved">应用后保存</span>
+        <div class="settings-detail-actions">
+          <el-button size="small" @click="backToOverview">
+            取消
           </el-button>
-        </template>
-
-        <template v-else>
-          <div class="settings-heading">
-            <strong>操作说明</strong>
-            <span>键盘快捷键与鼠标手势</span>
-          </div>
-
-          <ul class="shortcut-list">
-            <li v-for="item in shortcuts" :key="item.label" class="shortcut-row">
-              <span class="shortcut-keys"><kbd v-for="key in item.keys" :key="key">{{ key }}</kbd></span>
-              <span class="shortcut-label">{{ item.label }}</span>
-            </li>
-          </ul>
-
-          <div class="shortcut-group-title">
-            鼠标手势
-          </div>
-          <ul class="shortcut-list">
-            <li v-for="item in mouseGestures" :key="item.label" class="shortcut-row">
-              <span class="shortcut-keys"><kbd v-for="key in item.keys" :key="key">{{ key }}</kbd></span>
-              <span class="shortcut-label">{{ item.label }}</span>
-            </li>
-          </ul>
-        </template>
-      </section>
-    </el-popover>
-  </div>
+          <el-button type="primary" size="small" @click="toolbarEditor?.applyCustomize()">
+            应用布局
+          </el-button>
+        </div>
+      </div>
+      <div v-else class="settings-footer">
+        <span class="settings-saved">键盘与鼠标操作说明</span>
+        <el-button size="small" @click="backToOverview">
+          返回设置
+        </el-button>
+      </div>
+    </template>
+  </MrrDialog>
 </template>
 
 <style scoped>
-:global(.archive-more-settings-popper) {
-  z-index: calc(var(--mrr-z-header) + 20) !important;
+:global(.archive-reading-settings-dialog.el-dialog) {
+  height: min(680px, calc(100vh - 24px));
 }
 
-:global(.archive-thumbnail-slider-tooltip),
-:global(.archive-preview-scale-tooltip),
-:global(.archive-wall-width-tooltip) {
-  z-index: calc(var(--mrr-z-header) + 21) !important;
+:global(body .archive-reading-settings-dialog > .mrr-dialog-body) {
+  display: flex;
+  padding: 0;
+  overflow: hidden;
 }
 
 .archive-more-settings {
-  display: grid;
-  gap: var(--mrr-space-3);
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
 }
 
-.settings-heading,
-.settings-row {
+.settings-window-heading {
   display: flex;
-  gap: var(--mrr-space-3);
+  gap: var(--mrr-space-2);
+  align-items: center;
+}
+
+.settings-back {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  color: var(--text-secondary);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: var(--mrr-control-radius);
+}
+
+.settings-back:hover {
+  background: var(--mrr-control-bg-hover);
+}
+
+.settings-back:focus-visible,
+.settings-detail-entry:focus-visible {
+  outline: 2px solid var(--mrr-ring);
+  outline-offset: 1px;
+}
+
+.settings-content {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 16px 24px;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+.settings-overview {
+  display: grid;
+  gap: 18px;
+  align-content: start;
+}
+
+.settings-category {
+  display: grid;
+  gap: var(--mrr-space-2);
+  align-content: start;
+}
+
+.settings-category-header {
+  display: flex;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  color: var(--mrr-muted-foreground);
+}
+
+.settings-category-header h3 {
+  flex: 1;
+  margin: 0;
+  font-size: var(--mrr-font-size-md);
+  font-weight: 600;
+  color: var(--mrr-card-foreground);
+}
+
+.settings-category-header :deep(.el-button) {
+  height: 28px;
+  padding-inline: 4px;
+  margin-left: auto;
+  font-weight: 400;
+  color: var(--mrr-muted-foreground);
+}
+
+.settings-category-header :deep(.el-button:hover) {
+  color: var(--mrr-primary);
+}
+
+.settings-group {
+  --settings-row-inset: 16px;
+
+  display: grid;
+  gap: 4px;
+  padding: 12px var(--settings-row-inset);
+  background: var(--mrr-muted);
+  border-radius: var(--mrr-radius-card);
+}
+
+/* Navigation rows fill the entire group width. No nested floating hover
+   rectangle or differing label inset between embedded and standalone rows. */
+.settings-group--navigation {
+  gap: 0;
+  padding: 0;
+}
+
+.settings-group--navigation > .settings-row,
+.settings-group--navigation > .settings-appearance-row {
+  min-height: 48px;
+  padding: 6px var(--settings-row-inset);
+}
+
+.settings-detail-entry {
+  display: flex;
+  gap: var(--mrr-space-2);
   align-items: center;
   justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px var(--settings-row-inset, 16px);
+  font: inherit;
+  color: var(--mrr-card-foreground);
+  text-align: left;
+  cursor: pointer;
+  background: var(--mrr-muted);
+  border: 0;
+  border-radius: 0 0 var(--mrr-radius-card) var(--mrr-radius-card);
+}
+
+.settings-detail-entry:hover {
+  background: var(--mrr-navigation-rail-hover);
+}
+
+@supports (background: color-mix(in srgb, white, black)) {
+  .settings-detail-entry:hover {
+    background: color-mix(in srgb, var(--mrr-muted) 94%, var(--mrr-card-foreground));
+  }
+}
+
+.settings-detail-entry:focus-visible {
+  outline-offset: -2px;
+}
+
+.settings-entry-label {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.5;
+}
+
+.settings-entry-meta {
+  display: flex;
+  flex: none;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  font-size: var(--mrr-font-size-xs);
+  color: var(--mrr-muted-foreground);
+}
+
+.settings-entry-chevron {
+  flex: none;
+  color: var(--mrr-muted-foreground);
+}
+
+.settings-shortcuts-entry {
+  border-radius: var(--mrr-radius-card);
+}
+
+.settings-note {
+  margin: 0;
+  font-size: var(--mrr-font-size-xs);
+  color: var(--text-secondary);
+}
+
+.settings-footer {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.settings-saved {
+  font-size: var(--mrr-font-size-xs);
+  color: var(--text-secondary);
+}
+
+.settings-content :deep(.reader-toolbar-editor) {
+  --reader-editor-inset: 16px;
+  --reader-editor-row-height: 38px;
+}
+
+.settings-content :deep(.reader-custom-body) {
+  padding: 2px 0;
+  overflow: visible;
+}
+
+.settings-detail-actions {
+  display: flex;
+  flex: none;
+  gap: var(--mrr-space-2);
+  margin-left: auto;
+}
+
+.settings-detail-actions :deep(.el-button) {
+  margin: 0;
+}
+
+.settings-row,
+.settings-slider-row {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+}
+
+.settings-row > span:first-child,
+.settings-slider-row > span:first-child {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.5;
+}
+
+.reader-settings-radio {
+  display: grid;
+  flex: 0 1 232px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+  align-items: center;
+  min-width: 0;
+}
+
+.reader-settings-radio :deep(.el-radio) {
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+}
+
+.reader-settings-radio :deep(.el-radio__label) {
+  padding-left: 6px;
+  font-size: var(--mrr-font-size-sm);
+  white-space: nowrap;
+}
+
+.reader-settings-select {
+  flex: 0 1 232px;
+  width: 232px;
+  min-width: 112px;
+}
+
+.settings-slider-row .mrr-settings-slider-control {
+  flex: 0 1 232px;
+  min-width: 0;
+}
+
+.settings-context-note {
+  padding-block: 0 6px;
+  line-height: 1.5;
+}
+
+:global(.reader-settings-select-popper.el-popper) {
+  z-index: calc(var(--mrr-z-action-dialog) + 1) !important;
 }
 
 .settings-row--stacked {
   display: grid;
   gap: var(--mrr-space-2);
   justify-content: stretch;
+  padding-bottom: 6px;
 }
 
-.settings-row--stacked :deep(.el-segmented) {
+.settings-layout-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: stretch;
   width: 100%;
 }
 
-.archive-more-settings :deep(.el-segmented.layout-preview-segment) {
-  --el-segmented-item-selected-bg-color: var(--mrr-card);
-  --el-segmented-item-selected-color: var(--mrr-card-foreground);
-  --el-segmented-bg-color: var(--mrr-muted);
-
-  border-radius: var(--mrr-radius-lg);
-}
-
-.archive-more-settings :deep(.layout-preview-segment .el-segmented__item),
-.archive-more-settings :deep(.layout-preview-segment .el-segmented__item-selected) {
+.settings-layout-card.el-radio {
+  display: flex;
+  flex-direction: row-reverse;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  height: auto;
+  min-height: 72px;
+  padding: 6px 10px;
+  margin: 0;
+  background: var(--mrr-card);
+  border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-md);
 }
 
-.archive-more-settings :deep(.layout-preview-segment .el-segmented__item-selected) {
-  box-shadow: inset 0 0 0 1px var(--mrr-primary);
+.settings-layout-card.el-radio.is-checked {
+  border-color: var(--mrr-primary);
 }
 
-.layout-option-preview {
+.settings-layout-card.el-radio:hover {
+  border-color: var(--mrr-border-strong);
+}
+
+.settings-layout-card.el-radio.is-checked:hover {
+  border-color: var(--mrr-primary);
+}
+
+.settings-layout-card:focus-within {
+  outline: 2px solid var(--mrr-ring);
+  outline-offset: 1px;
+}
+
+.settings-layout-card :deep(.el-radio__label) {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  padding: 0;
+  color: var(--mrr-card-foreground);
+  white-space: normal;
+}
+
+.settings-layout-card :deep(.mrr-illustration) {
+  flex: 0 0 72px;
+  width: 72px;
+  margin: 0;
+}
+
+.settings-layout-copy {
   display: grid;
-  gap: var(--mrr-space-1);
-  justify-items: center;
-  padding: var(--mrr-space-1);
-  white-space: nowrap;
+  gap: 3px;
+  min-width: 0;
+  line-height: 1.4;
 }
 
-.settings-heading strong {
-  font-size: var(--mrr-font-size-md);
-  color: var(--text-primary);
+.settings-layout-copy strong {
+  font-size: var(--mrr-font-size-sm);
+  font-weight: 600;
 }
 
-.settings-heading span,
-.settings-value {
+.settings-layout-copy small {
   font-size: var(--mrr-font-size-xs);
   color: var(--mrr-muted-foreground);
 }
 
+@media (max-width: 600px) {
+  .settings-content {
+    padding: 12px;
+  }
+
+  .settings-group {
+    --settings-row-inset: 12px;
+
+    padding: var(--mrr-space-3);
+  }
+
+  .settings-group--navigation {
+    padding: 0;
+  }
+
+  .settings-shortcuts-entry {
+    --settings-row-inset: 12px;
+  }
+
+  .settings-footer {
+    gap: 4px;
+  }
+
+  .settings-layout-card :deep(.el-radio__label) {
+    flex-direction: column;
+    gap: 2px;
+    align-items: flex-start;
+  }
+
+  .settings-layout-card :deep(.mrr-illustration) {
+    flex: none;
+    width: 64px;
+  }
+
+  .settings-row,
+  .settings-slider-row {
+    gap: 8px;
+  }
+
+  .reader-settings-radio,
+  .reader-settings-select {
+    flex-basis: 156px;
+  }
+
+  .reader-settings-radio {
+    grid-template-columns: repeat(2, auto);
+    gap: 4px 10px;
+    justify-content: end;
+  }
+
+  .settings-row--wide-choice,
+  .settings-slider-row {
+    display: grid;
+    gap: 2px;
+    justify-content: stretch;
+  }
+
+  .settings-row--wide-choice .reader-settings-radio {
+    justify-content: start;
+  }
+
+  .settings-layout-card.el-radio {
+    min-height: 108px;
+    padding: 6px 8px;
+  }
+}
+
 .settings-value {
+  min-width: 52px;
+  font-size: var(--mrr-font-size-xs);
   font-variant-numeric: tabular-nums;
-}
-
-.settings-slider-row {
-  display: grid;
-  gap: 2px;
-}
-
-.settings-slider-row :deep(.el-slider) {
-  width: calc(100% - 16px);
-  margin: 0 auto;
-}
-
-.archive-more-settings > .el-button {
-  justify-self: start;
-  padding: 0;
-}
-
-.settings-view-switch {
-  width: 100%;
+  color: var(--mrr-muted-foreground);
+  text-align: right;
+  white-space: nowrap;
 }
 
 .shortcut-list {
   display: grid;
-  gap: var(--mrr-space-2);
-  padding: 0;
+  gap: 2px;
+  padding: 8px 12px;
   margin: 0;
   list-style: none;
+  background: var(--mrr-muted);
+  border-radius: var(--mrr-radius-card);
 }
 
 .shortcut-row {
@@ -430,12 +995,19 @@ const mouseGestures: { keys: string[], label: string }[] = [
   gap: var(--mrr-space-3);
   align-items: center;
   justify-content: space-between;
+  min-height: 32px;
 }
 
 .shortcut-keys {
   display: inline-flex;
   flex: none;
   gap: var(--mrr-space-1);
+  align-items: center;
+}
+
+.shortcut-separator {
+  font-size: var(--mrr-font-size-xs);
+  color: var(--mrr-muted-foreground);
 }
 
 .shortcut-keys kbd {
@@ -453,14 +1025,20 @@ const mouseGestures: { keys: string[], label: string }[] = [
 
 .shortcut-label {
   min-width: 0;
-  font-size: var(--mrr-font-size-xs);
-  color: var(--mrr-muted-foreground);
-  text-align: right;
+  font-size: var(--mrr-font-size-sm);
+  line-height: 1.5;
+  color: var(--mrr-card-foreground);
+}
+
+.shortcut-section {
+  display: grid;
+  gap: 6px;
 }
 
 .shortcut-group-title {
-  margin-top: 2px;
-  font-size: var(--mrr-font-size-xs);
+  margin: 0;
+  font-size: var(--mrr-font-size-sm);
+  font-weight: 600;
   color: var(--mrr-muted-foreground);
 }
 </style>

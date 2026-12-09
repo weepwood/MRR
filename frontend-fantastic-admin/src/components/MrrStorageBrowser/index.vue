@@ -408,7 +408,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="explorer-layout">
-        <section ref="filePane" v-loading="loading" class="file-pane" tabindex="-1" aria-label="目录内容" :aria-busy="loading" @keydown="onNavigationKey">
+        <section ref="filePane" v-loading="loading" class="file-pane mrr-focus-surface" tabindex="-1" aria-label="目录内容" :aria-busy="loading" @keydown="onNavigationKey">
           <div v-if="!visibleEntries.length" class="empty-pane">
             <AppEmpty
               v-if="!loading && !error"
@@ -699,7 +699,6 @@ onBeforeUnmount(() => {
 
 .crumb-button:focus-visible,
 .file-tile:focus-visible,
-.file-pane:focus-visible,
 .entry-name:focus-visible,
 .sort-button:focus-visible {
   outline: 2px solid var(--mrr-ring);

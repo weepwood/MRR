@@ -817,17 +817,17 @@ onMounted(() => {
                   关联记录
                 </el-button>
               </nav>
-              <section v-if="archiveOnly && selectedArchive && hasPermission('system:read') && hasPermission('record:read')" data-archive-section="images" tabindex="-1" aria-label="影像核对分区">
+              <section v-if="archiveOnly && selectedArchive && hasPermission('system:read') && hasPermission('record:read')" class="mrr-focus-surface" data-archive-section="images" tabindex="-1" aria-label="影像核对分区">
                 <ArchiveScanInspector :key="`scan-${selectedArchive.id}`" :archive-id="selectedArchive.id" />
               </section>
-              <section v-if="selectedArchive && hasPermission('system:read') && hasPermission('record:read')" data-archive-section="manifest" tabindex="-1" aria-label="文件完整性分区">
+              <section v-if="selectedArchive && hasPermission('system:read') && hasPermission('record:read')" class="mrr-focus-surface" data-archive-section="manifest" tabindex="-1" aria-label="文件完整性分区">
                 <ArchiveManifestCard :key="selectedArchive.id" :archive-id="selectedArchive.id" />
               </section>
-              <section v-if="selectedArchive && canRepair" data-archive-section="repairs" tabindex="-1" aria-label="修复工单分区">
+              <section v-if="selectedArchive && canRepair" class="mrr-focus-surface" data-archive-section="repairs" tabindex="-1" aria-label="修复工单分区">
                 <RepairOrderPanel :key="`repair-${selectedArchive.id}`" :archive-id="selectedArchive.id" />
               </section>
 
-              <MrrSectionCard data-archive-section="comparison" tabindex="-1" class="section-card" title="跨表字段对比" description="区分完全一致、仅前导零差异、字段缺失和真实冲突">
+              <MrrSectionCard data-archive-section="comparison" tabindex="-1" class="section-card mrr-focus-surface" title="跨表字段对比" description="区分完全一致、仅前导零差异、字段缺失和真实冲突">
                 <el-table :data="relationDetail.comparisons" stripe>
                   <el-table-column v-bind="tableSequenceColumn()" />
                   <el-table-column prop="field" label="字段" width="120" />
@@ -842,7 +842,7 @@ onMounted(() => {
                 </el-table>
               </MrrSectionCard>
 
-              <el-tabs data-archive-section="records" tabindex="-1" class="detail-tabs" type="border-card">
+              <el-tabs data-archive-section="records" tabindex="-1" class="detail-tabs mrr-focus-surface" type="border-card">
                 <el-tab-pane :label="`统计记录 (${relationDetail.statistics.length})`">
                   <el-table :data="relationDetail.statistics" max-height="420">
                     <el-table-column v-bind="tableSequenceColumn()" />
@@ -973,7 +973,7 @@ onMounted(() => {
           </MrrSectionCard>
 
           <el-alert v-if="!canReadQualitySamples" title="查看异常样本需要病案读取权限" type="info" :closable="false" />
-          <section v-else ref="sampleRegion" class="quality-samples-region" tabindex="-1" aria-label="异常样本检查区">
+          <section v-else ref="sampleRegion" class="quality-samples-region mrr-focus-surface" tabindex="-1" aria-label="异常样本检查区">
             <MrrSectionCard v-loading="qualityLoading" class="section-card" title="异常样本" description="当前显示最近一次检查保存的有界样本，不直接返回全量异常">
               <template #actions>
                 <el-button :loading="qualityLoading" @click="retryQualityData">
@@ -1270,8 +1270,7 @@ p {
   border-color: var(--mrr-primary);
 }
 
-.archive-candidate:focus-visible,
-[data-archive-section]:focus-visible {
+.archive-candidate:focus-visible {
   outline: 2px solid var(--mrr-ring);
   outline-offset: -2px;
 }
@@ -1519,11 +1518,6 @@ p {
 .quality-samples-region {
   min-width: 0;
   scroll-margin-top: 12px;
-}
-
-.quality-samples-region:focus-visible {
-  outline: 2px solid var(--mrr-ring);
-  outline-offset: 2px;
 }
 
 .issue-sample-count {

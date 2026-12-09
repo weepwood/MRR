@@ -136,7 +136,7 @@ test('短上架号和带前导零的上架号各自命中原始病案', async ({
     await expect.poll(() => observedShelfCodes.at(-1)).toBe(sjh)
     await expect.poll(() => new URL(page.url()).searchParams.get('sjh')).toBe(sjh)
     await expect(shelf).toHaveValue(sjh)
-    await expect(page.locator('.preview-stage img.preview-image')).toBeVisible()
+    await expect(page.locator('.inline-image-viewport img.preview-image')).toBeVisible()
   }
 
   await page.goto('/archive?sjh=1234')

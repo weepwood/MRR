@@ -17,7 +17,7 @@ for (const [palette, theme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'lig
     await expect(thumbs.locator('svg.archive-empty-art--thumb')).toBeVisible()
     await expect(page.getByRole('button', { name: '排查本次查询' })).toBeVisible()
     await expect(page.getByRole('textbox', { name: '本次请求追踪编号' })).toHaveValue('synthetic-empty')
-    await expect(page.locator('.preview-stage img,.thumb-item,.archive-bottom-actions')).toHaveCount(0)
+    await expect(page.locator('.preview-panel img,.thumb-item,.archive-bottom-actions')).toHaveCount(0)
     for (const width of [1920, 1440, 1024, 375]) {
       await page.setViewportSize({ width, height: 900 })
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1)
@@ -34,7 +34,7 @@ for (const [palette, theme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'lig
     await page.setViewportSize({ width: 1440, height: 900 })
     result = true
     await page.getByRole('button', { name: '重新查询', exact: true }).click()
-    await expect(page.locator('.preview-stage img.preview-image')).toBeVisible()
+    await expect(page.locator('.inline-image-viewport img.preview-image')).toBeVisible()
     await expect(page.locator('.archive-empty-art')).toHaveCount(0)
     await expect(page.locator('.thumb-item')).toHaveCount(1)
   })

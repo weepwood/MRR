@@ -18,6 +18,7 @@
 @import "./tones.css";
 @import "./browser-compatibility.css";
 @import "./base.css";
+@import "./components/archive-identifier-input.css";
 @import "./element-plus-overrides.css";
 @import "./components/corner-shape.css";
 @import "./components/form-controls.css";

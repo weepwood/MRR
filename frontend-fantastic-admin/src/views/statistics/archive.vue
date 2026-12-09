@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import type { ArchiveLocalPreferences, ArchiveTypeDisplayMode } from './archive/composables/useArchiveLocalPreferences'
 import type { ArchiveSearchHistoryItem } from './archive/composables/useArchiveSearchHistory'
+import type { SelectionIntent } from './archive/composables/useSelection'
 import type { GalleryImage, ViewMode } from './archive/types'
 import type { PrintPlan } from './archive/utils/print-document'
+import type { ReadingSettingsTab } from './archive/utils/reader-settings'
+import type { ViewportNavigation } from './archive/utils/reader-viewport'
 import type { ArchiveExportJob } from '@/api/modules/archive-export'
 import type { IdCardArchiveCase } from '@/api/modules/search'
 import type { ArchivePreviewMode, EffectiveSystemSettings } from '@/utils/system-settings'
 import { ElMessage } from 'element-plus'
-import { FileText as Document, Download, Printer } from 'lucide-vue-next'
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
+import { FileText as Document, Download, Printer, Settings } from 'lucide-vue-next'
+import { computed, nextTick, onMounted, onUnmounted, provide, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getSelectedImagesPdfExportPlan } from '@/api/modules/archive-export'
 import AppEmpty from '@/components/AppEmpty/index.vue'
@@ -21,6 +24,7 @@ import useAuth from '@/utils/composables/useAuth'
 import { downloadBlob } from '@/utils/file-download'
 import { describeIdCardInput, ID_CARD_PATTERN, normalizeIdCardInput } from '@/utils/identifier-input'
 import { getArchiveLookupValidationMessage, requiresSjhForBah } from '@/utils/medical-record-code'
+import { notify } from '@/utils/notification'
 import {
   createDefaultSystemSettings,
   loadEffectiveSystemSettings,
@@ -52,8 +56,14 @@ import { useSelection } from './archive/composables/useSelection'
 import { buildTypeStats, TYPE_OPTION_MAP } from './archive/constants'
 import { archivePrintFilename } from './archive/utils/print-filename'
 import { createPrintLayoutPdf, supportsDirectPdf } from './archive/utils/print-output'
+import { archiveScrollbarModeKey } from './archive/utils/reader-scrollbar'
+import { openReadingSettings, readingSettingsOpen } from './archive/utils/reader-settings'
+import { viewportNavigationKey } from './archive/utils/reader-viewport'
+import './archive/reader-scrollbar.css'
 
 defineOptions({ name: 'StatisticsArchivePage' })
+
+const recentLookupLimit = 10
 
 const route = useRoute()
 const router = useRouter()
@@ -119,6 +129,8 @@ const archiveLocalPreferences = ref<ArchiveLocalPreferences>(readArchiveLocalPre
 const archiveHeaderRef = ref<InstanceType<typeof ArchiveHeader> | null>(null)
 const thumbStripRef = ref<InstanceType<typeof ThumbStrip> | null>(null)
 const previewPanelRef = ref<InstanceType<typeof PreviewPanel> | null>(null)
+const viewportNavigation = ref<ViewportNavigation | null>(null)
+provide(viewportNavigationKey, viewportNavigation)
 const archiveWallRef = ref<InstanceType<typeof ArchiveWall> | null>(null)
 
 const filteredImages = computed<GalleryImage[]>(() =>
@@ -134,6 +146,10 @@ const {
   selectedItems,
   isSelected,
   toggleSelect,
+  selectImage: selectCheckedImage,
+  deselectImage,
+  undoSelection,
+  clearUndo,
   toggleItems,
   selectItems,
   keyOf,
@@ -166,6 +182,7 @@ const archiveDisplaySettings = computed(() => resolveArchiveDisplayPreferences(
   archiveSettings,
   archiveLocalPreferences.value,
 ))
+provide(archiveScrollbarModeKey, computed(() => archiveDisplaySettings.value.archiveScrollbarMode))
 const typeStats = computed(() => buildTypeStats(images.value, archiveDisplaySettings.value.archiveShowTypeCode))
 const isWallLayout = computed(() => archiveDisplaySettings.value.archiveLayoutMode === 'wall' && images.value.length > 0)
 const archiveWorkspaceStyle = computed(() => ({
@@ -359,7 +376,7 @@ async function confirmCancel(label: string): Promise<boolean> {
 function applyArchiveSettings(settings: EffectiveSystemSettings, applyDefaultView = true) {
   Object.assign(archiveSettings, settings)
   if (applyDefaultView) {
-    viewMode.value = settings.archiveDefaultView
+    viewMode.value = archiveLocalPreferences.value.archiveViewMode ?? settings.archiveDefaultView
   }
   previewMode.value = archiveDisplaySettings.value.archivePreviewMode
   typeDisplayMode.value = archiveDisplaySettings.value.archiveTypeDisplayMode
@@ -376,6 +393,21 @@ function resetArchiveLocalPreferences() {
   clearArchiveLocalPreferences()
   archiveLocalPreferences.value = {}
   selectViewMode(archiveSettings.archiveDefaultView)
+  previewMode.value = archiveDisplaySettings.value.archivePreviewMode
+  typeDisplayMode.value = archiveDisplaySettings.value.archiveTypeDisplayMode
+}
+
+function resetArchiveCategory(tab: ReadingSettingsTab) {
+  const keys: Partial<Record<ReadingSettingsTab, (keyof ArchiveLocalPreferences)[]>> = {
+    display: ['archiveViewMode', 'archiveLayoutMode', 'archiveTypeDisplayMode', 'archiveThumbnailSize', 'archiveScrollbarMode', 'archiveDepartmentColorsEnabled', 'archiveWallCardWidth', 'archiveWallArrangement', 'archiveWallDensity', 'archiveWallShowMeta', 'archiveShowTypeCode'],
+    image: ['archivePreviewMode', 'archiveFitMode', 'archivePreviewScale'],
+    feedback: ['archiveNotifySelected', 'archiveNotifyDeselected'],
+  }
+  const next = { ...archiveLocalPreferences.value }
+  for (const key of keys[tab] ?? []) { delete next[key] }
+  if (tab === 'display') { selectViewMode(archiveSettings.archiveDefaultView) }
+  archiveLocalPreferences.value = next
+  writeArchiveLocalPreferences(next)
   previewMode.value = archiveDisplaySettings.value.archivePreviewMode
   typeDisplayMode.value = archiveDisplaySettings.value.archiveTypeDisplayMode
 }
@@ -691,6 +723,35 @@ function selectImage(index: number) {
 // dossier, category, or stale response. Focus changes alone cannot move it.
 let selectionAnchor: { scope: GalleryImage[], index: number } | null = null
 
+// Only explicit user operations produce feedback; restore and pruning never do.
+let selectionMessage: ReturnType<typeof notify.info> | undefined
+function withSelectionFeedback(change: () => void) {
+  const { archiveNotifySelected, archiveNotifyDeselected } = archiveDisplaySettings.value
+  if (!archiveNotifySelected && !archiveNotifyDeselected) {
+    change()
+    return
+  }
+  const before = selectedIds.value
+  change()
+  const after = selectedIds.value
+  if (before === after) { return }
+  let added = 0
+  let removed = 0
+  for (const key of after) { if (!before.has(key)) { added++ } }
+  for (const key of before) { if (!after.has(key)) { removed++ } }
+  const parts: string[] = []
+  if (added && archiveNotifySelected) { parts.push(`已选中 ${added} 张影像`) }
+  if (removed && archiveNotifyDeselected) { parts.push(`已取消选中 ${removed} 张影像`) }
+  if (!parts.length) { return }
+  selectionMessage?.close()
+  const message = `${parts.join('，')} · 当前已选 ${after.size} 张`
+  selectionMessage = (added && archiveNotifySelected && !(removed && archiveNotifyDeselected) ? notify.success : notify.info)(message, { duration: 1500, grouping: false })
+}
+function dismissSelectionMessage() {
+  selectionMessage?.close()
+  selectionMessage = undefined
+}
+
 function handleCardClick(index: number, event: MouseEvent) {
   const scope = filteredImages.value
   const image = scope[index]
@@ -701,12 +762,12 @@ function handleCardClick(index: number, event: MouseEvent) {
   if (showSelectionStatus.value) {
     if (event.shiftKey) {
       const anchor = selectionAnchor?.scope === scope ? selectionAnchor.index : index
-      selectItems(scope.slice(Math.min(anchor, index), Math.max(anchor, index) + 1), scope, additive)
+      withSelectionFeedback(() => selectItems(scope.slice(Math.min(anchor, index), Math.max(anchor, index) + 1), scope, additive))
       selectionAnchor = { scope, index: anchor }
     }
     else {
       if (additive) {
-        toggleSelect(image)
+        withSelectionFeedback(() => toggleSelect(image))
       }
       selectionAnchor = { scope, index }
     }
@@ -716,8 +777,8 @@ function handleCardClick(index: number, event: MouseEvent) {
   }
 }
 
-function toggleImageSelection(image: GalleryImage) {
-  if (!showSelectionStatus.value) {
+function toggleImageSelection(image: GalleryImage, intent: SelectionIntent = 'toggle') {
+  if (!showSelectionStatus.value || loading.value || idCardLoading.value) {
     return
   }
   // Virtual-list rows may wrap the source object. Resolve by stable image
@@ -732,7 +793,11 @@ function toggleImageSelection(image: GalleryImage) {
   if (index >= 0) {
     selectionAnchor = { scope, index }
   }
-  toggleSelect(current)
+  withSelectionFeedback(() => {
+    if (intent === 'select') { selectCheckedImage(current) }
+    else if (intent === 'deselect') { deselectImage(current) }
+    else { toggleSelect(current) }
+  })
 }
 
 function selectType(value: number | 'all') {
@@ -756,20 +821,20 @@ function isTypeIndeterminate(type: number) {
 }
 
 function toggleTypeSelection(type: number) {
-  toggleItems(imagesOfType(type))
+  withSelectionFeedback(() => toggleItems(imagesOfType(type)))
 }
 
 function toggleAllSelection() {
-  toggleItems(images.value)
+  withSelectionFeedback(() => toggleItems(images.value))
 }
 
 function toggleFilteredSelection() {
-  toggleItems(filteredImages.value)
+  withSelectionFeedback(() => toggleItems(filteredImages.value))
 }
 
-function toggleCurrent() {
+function toggleCurrent(intent: SelectionIntent = 'toggle') {
   if (currentImage.value) {
-    toggleImageSelection(currentImage.value)
+    toggleImageSelection(currentImage.value, intent)
   }
 }
 
@@ -963,13 +1028,12 @@ function isActivatableTarget(target: HTMLElement | null): boolean {
   if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
     return true
   }
-  return Boolean(target.closest('button, a, select, [role="checkbox"], [role="switch"], [role="radio"], [role="combobox"], [role="menuitem"], [role="option"], [role="slider"], [contenteditable], .el-dialog, .el-message-box, .el-popover, .el-select__popper'))
+  return Boolean(target.closest('button, a, select, [role="checkbox"], [role="switch"], [role="radio"], [role="combobox"], [role="menuitem"], [role="option"], [role="slider"], [contenteditable], .el-dialog, .el-message-box, .el-popover, .el-select__popper, .reader-more-panel, .reader-adjustments'))
 }
 
 function onKeydown(e: KeyboardEvent) {
-  if (printOpen.value) { return }
-  // 带修饰键的组合（Ctrl+W / Ctrl+S 等）是浏览器/系统快捷键，不参与页面导航
-  if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) {
+  if (printOpen.value || readingSettingsOpen.value) { return }
+  if (e.defaultPrevented || e.isComposing || e.altKey) {
     return
   }
   const target = e.target as HTMLElement | null
@@ -981,9 +1045,23 @@ function onKeydown(e: KeyboardEvent) {
   }
 
   const previewOpen = isImagePreviewOpen()
+  // Only undo inside the reader, not in text inputs or other app surfaces.
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+    if (showSelectionStatus.value && !e.repeat && !loading.value && !idCardLoading.value
+      && target?.closest('.preview-panel, .archive-wall, .thumb-item, .el-image-viewer__wrapper')) {
+      let undone = false
+      withSelectionFeedback(() => { undone = undoSelection() })
+      if (undone) {
+        e.preventDefault()
+        selectionAnchor = null
+      }
+    }
+    return
+  }
+  if (e.ctrlKey || e.metaKey) { return }
 
   // 全局统一快捷键（无论缩略图/平铺/全屏模式）：
-  // 空格 = 开启全屏预览，再按一次关闭；回车 = 勾选/取消当前预览的这张图。
+  // 空格 = 开启全屏预览，再按一次关闭；回车 = 选中；Shift+回车 = 取消当前预览图。
   if (e.key === ' ' || e.code === 'Space') {
     e.preventDefault()
     if (previewOpen) {
@@ -996,8 +1074,8 @@ function onKeydown(e: KeyboardEvent) {
   }
   if (e.key === 'Enter') {
     e.preventDefault()
-    if (showSelectionStatus.value) {
-      toggleCurrent()
+    if (showSelectionStatus.value && !e.repeat && !loading.value && !idCardLoading.value) {
+      toggleCurrent(e.shiftKey ? 'deselect' : 'select')
     }
     return
   }
@@ -1066,6 +1144,7 @@ watch(
 )
 
 watch(selectedIds, persistSelection)
+watch([selectionStorageKey, showSelectionStatus, () => userStore.sessionEpoch, () => userStore.isSessionVerified], () => { clearUndo(); dismissSelectionMessage() }, { flush: 'sync' })
 
 watch(() => archiveSettings.archiveRememberSelection, (enabled) => {
   if (!enabled && selectionStorageKey.value) {
@@ -1081,6 +1160,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  dismissSelectionMessage()
   document.body.classList.remove('archive-immersive')
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener(SYSTEM_SETTINGS_UPDATED_EVENT, handleRuntimeSettingsUpdated)
@@ -1091,7 +1171,6 @@ onUnmounted(() => {
   <div class="archive-page" :class="`scrollbars-${archiveDisplaySettings.archiveScrollbarMode}`">
     <PrintStudio v-if="printOpen" v-model="printOpen" :images="printSnapshot" :filename="printFilename" :security-mark="printSecurityMark" :security-opacity="archiveSettings.archiveWatermarkOpacity" :printing="printing || studioExporting" :can-export-pdf="auth('record:pdf:export')" @pdf="confirmStudioPdf" @print="confirmPrint" @close="closePrint" />
     <ArchiveMoreSettings
-      class="archive-more-settings-float"
       :view-mode="viewMode"
       :preview-mode="previewMode"
       :type-display-mode="typeDisplayMode"
@@ -1103,10 +1182,13 @@ onUnmounted(() => {
       :layout-mode="archiveDisplaySettings.archiveLayoutMode"
       :wall-card-width="archiveDisplaySettings.archiveWallCardWidth"
       :wall-density="archiveDisplaySettings.archiveWallDensity"
+      :wall-arrangement="archiveDisplaySettings.archiveWallArrangement"
       :wall-show-meta="archiveDisplaySettings.archiveWallShowMeta"
       :show-type-code="archiveDisplaySettings.archiveShowTypeCode"
-      :has-local-preferences="Object.keys(archiveLocalPreferences).length > 0"
-      @update:view-mode="selectViewMode"
+      :notify-selected="archiveDisplaySettings.archiveNotifySelected"
+      :notify-deselected="archiveDisplaySettings.archiveNotifyDeselected"
+      :selection-enabled="showSelectionStatus"
+      @update:view-mode="selectViewMode($event); updateArchiveLocalPreferences({ archiveViewMode: $event })"
       @update:preview-mode="updateArchiveLocalPreferences({ archivePreviewMode: $event })"
       @update:type-display-mode="updateArchiveLocalPreferences({ archiveTypeDisplayMode: $event })"
       @update:fit-mode="updateArchiveLocalPreferences({ archiveFitMode: $event })"
@@ -1117,8 +1199,12 @@ onUnmounted(() => {
       @update:layout-mode="updateArchiveLocalPreferences({ archiveLayoutMode: $event })"
       @update:wall-card-width="updateArchiveLocalPreferences({ archiveWallCardWidth: $event })"
       @update:wall-density="updateArchiveLocalPreferences({ archiveWallDensity: $event })"
+      @update:wall-arrangement="updateArchiveLocalPreferences({ archiveWallArrangement: $event })"
       @update:show-type-code="updateArchiveLocalPreferences({ archiveShowTypeCode: $event })"
       @update:wall-show-meta="updateArchiveLocalPreferences({ archiveWallShowMeta: $event })"
+      @update:notify-selected="updateArchiveLocalPreferences({ archiveNotifySelected: $event })"
+      @update:notify-deselected="updateArchiveLocalPreferences({ archiveNotifyDeselected: $event })"
+      @reset-category="resetArchiveCategory"
       @reset="resetArchiveLocalPreferences"
     />
 
@@ -1141,6 +1227,7 @@ onUnmounted(() => {
           :is-selected="isSelected"
           :card-width="archiveDisplaySettings.archiveWallCardWidth"
           :density="archiveDisplaySettings.archiveWallDensity"
+          :arrangement="archiveDisplaySettings.archiveWallArrangement"
           :show-meta="archiveDisplaySettings.archiveWallShowMeta"
           :show-type-code="archiveDisplaySettings.archiveShowTypeCode"
           :selection-enabled="showSelectionStatus"
@@ -1180,7 +1267,7 @@ onUnmounted(() => {
               <el-button size="small" :type="filteredImagesSelected ? 'primary' : undefined" plain @click="toggleFilteredSelection">
                 {{ filteredImagesSelected ? '取消当前全选' : '全选当前类型' }}
               </el-button>
-              <span class="archive-wall-selected-count">已选 {{ selectedCount }} 张</span>
+              <span class="archive-wall-selected-count" aria-live="polite">已选 {{ selectedCount }} 张</span>
             </template>
 
             <div v-if="!isExternalTicketMode" class="archive-wall-toolbar-actions">
@@ -1221,12 +1308,13 @@ onUnmounted(() => {
                 {{ pdfButtonLabel }}
               </el-button>
             </div>
+            <el-button class="archive-wall-settings-trigger" text size="small" :icon="Settings" aria-label="更多显示设置" title="病案阅读设置" @click="openReadingSettings()" />
           </div>
         </div>
       </section>
 
       <template v-else>
-        <section class="archive-sidebar">
+        <section class="archive-sidebar archive-scroll-region">
           <ArchiveHeader
             ref="archiveHeaderRef"
             v-model:search-id-card="searchIdCard"
@@ -1235,6 +1323,7 @@ onUnmounted(() => {
             :loading="loading || idCardLoading"
             :show-back="showBackToStatisticsDetail"
             :can-refresh="showViewer"
+            :lookup-presentation="!showViewer"
             :show-history-trigger="showViewer"
             :image-index="selectedImageIndex"
             :image-total="filteredImages.length"
@@ -1297,13 +1386,23 @@ onUnmounted(() => {
               v-if="showSelectionStatus"
               class="archive-empty-recent"
               heading-tag="h3"
-              :limit="5"
+              :limit="recentLookupLimit"
               @select="selectRecentLookup"
             >
               <template #actions>
-                <el-button text size="small" @click="archiveHeaderRef?.openAllHistory()">
+                <el-button class="archive-history-link" text size="small" @click="archiveHeaderRef?.openAllHistory()">
                   全部记录
+                  <FaIcon name="i-lucide:chevron-right" aria-hidden="true" />
                 </el-button>
+              </template>
+              <template #empty>
+                <span class="archive-history-empty">
+                  <FaIcon name="i-lucide:history" class="archive-history-empty__icon" aria-hidden="true" />
+                  <span class="archive-history-empty__copy">
+                    <strong>暂无查询记录</strong>
+                    <span>最近 {{ recentLookupLimit }} 次成功查询会显示在这里</span>
+                  </span>
+                </span>
               </template>
             </ArchiveRecentLookups>
             <div v-else class="empty-state">
@@ -1317,7 +1416,7 @@ onUnmounted(() => {
           -->
           <div v-if="images.length > 0 && (showSelectionStatus || !isExternalTicketMode)" class="archive-bottom-actions">
             <div class="archive-selection-actions" role="group" :aria-label="`对已选 ${selectedCount} 张影像的操作`">
-              <span v-if="showSelectionStatus" class="archive-selection-count" :class="{ 'is-empty': !selectedCount }">
+              <span v-if="showSelectionStatus" class="archive-selection-count" aria-live="polite" :class="{ 'is-empty': !selectedCount }">
                 已选 <b>{{ selectedCount }}</b> 张
               </span>
               <el-button
@@ -1382,6 +1481,7 @@ onUnmounted(() => {
             :preload-count="archiveSettings.archivePreloadCount"
             @select="selectImage"
             @card-click="handleCardClick"
+            @seek-viewport="(src, x, y) => previewPanelRef?.seekViewport(src, x, y)"
             @toggle="toggleImageSelection"
           />
         </div>
@@ -1407,6 +1507,7 @@ onUnmounted(() => {
           @save-type="handleSaveType"
           @navigate="navigate"
           @select="selectImage"
+          @viewport="viewportNavigation = $event"
         />
       </template>
     </div>
@@ -1414,12 +1515,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-/* Only programmatically restored reader focus: keep real controls and
- * the existing high-contrast focus indicators intact, including the viewer. */
-:global([data-mrr-reader-handoff]:focus) {
-  outline: none;
-}
-
 .archive-page {
   position: relative;
   box-sizing: border-box;
@@ -1427,75 +1522,6 @@ onUnmounted(() => {
   min-height: 0;
   padding: 8px;
   background: var(--surface-muted);
-}
-
-.archive-page.scrollbars-hidden :deep(.case-list),
-.archive-page.scrollbars-hidden :deep(.archive-sidebar),
-.archive-page.scrollbars-hidden :deep(.thumb-strip),
-.archive-page.scrollbars-hidden :deep(.preview-stage),
-.archive-page.scrollbars-hidden :deep(.archive-wall) {
-  scrollbar-width: none;
-}
-
-.archive-page.scrollbars-hidden :deep(.case-list::-webkit-scrollbar),
-.archive-page.scrollbars-hidden :deep(.archive-sidebar::-webkit-scrollbar),
-.archive-page.scrollbars-hidden :deep(.thumb-strip::-webkit-scrollbar),
-.archive-page.scrollbars-hidden :deep(.preview-stage::-webkit-scrollbar),
-.archive-page.scrollbars-hidden :deep(.archive-wall::-webkit-scrollbar) {
-  display: none;
-}
-
-.archive-page.scrollbars-semi-hidden :deep(.case-list),
-.archive-page.scrollbars-semi-hidden :deep(.archive-sidebar),
-.archive-page.scrollbars-semi-hidden :deep(.thumb-strip),
-.archive-page.scrollbars-semi-hidden :deep(.preview-stage),
-.archive-page.scrollbars-semi-hidden :deep(.archive-wall) {
-  scrollbar-gutter: stable both-edges;
-  scrollbar-color: transparent transparent;
-  scrollbar-width: thin;
-}
-
-.archive-page.scrollbars-semi-hidden :deep(.case-list::-webkit-scrollbar),
-.archive-page.scrollbars-semi-hidden :deep(.archive-sidebar::-webkit-scrollbar),
-.archive-page.scrollbars-semi-hidden :deep(.thumb-strip::-webkit-scrollbar),
-.archive-page.scrollbars-semi-hidden :deep(.preview-stage::-webkit-scrollbar),
-.archive-page.scrollbars-semi-hidden :deep(.archive-wall::-webkit-scrollbar) {
-  display: block;
-  width: 6px;
-  height: 6px;
-}
-
-.archive-page.scrollbars-semi-hidden :deep(.case-list::-webkit-scrollbar-thumb),
-.archive-page.scrollbars-semi-hidden :deep(.archive-sidebar::-webkit-scrollbar-thumb),
-.archive-page.scrollbars-semi-hidden :deep(.thumb-strip::-webkit-scrollbar-thumb),
-.archive-page.scrollbars-semi-hidden :deep(.preview-stage::-webkit-scrollbar-thumb),
-.archive-page.scrollbars-semi-hidden :deep(.archive-wall::-webkit-scrollbar-thumb) {
-  background: transparent;
-}
-
-.archive-page.scrollbars-semi-hidden :deep(.case-list:hover),
-.archive-page.scrollbars-semi-hidden :deep(.archive-sidebar:hover),
-.archive-page.scrollbars-semi-hidden :deep(.thumb-strip:hover),
-.archive-page.scrollbars-semi-hidden :deep(.preview-stage:hover),
-.archive-page.scrollbars-semi-hidden :deep(.archive-wall:hover) {
-  scrollbar-color: hsl(var(--scrollbar-color)) transparent;
-}
-
-.archive-page.scrollbars-semi-hidden :deep(.case-list:hover::-webkit-scrollbar-thumb),
-.archive-page.scrollbars-semi-hidden :deep(.archive-sidebar:hover::-webkit-scrollbar-thumb),
-.archive-page.scrollbars-semi-hidden :deep(.thumb-strip:hover::-webkit-scrollbar-thumb),
-.archive-page.scrollbars-semi-hidden :deep(.preview-stage:hover::-webkit-scrollbar-thumb),
-.archive-page.scrollbars-semi-hidden :deep(.archive-wall:hover::-webkit-scrollbar-thumb) {
-  background: hsl(var(--scrollbar-color));
-}
-
-.archive-more-settings-float {
-  position: fixed;
-  top: calc(var(--g-header-actual-height) + var(--g-tabbar-actual-height) + 16px);
-  right: 16px;
-
-  /* 档案袋局部叠放：高于顶栏，低于 Element Plus 弹层；见 DESIGN.md §2.8。 */
-  z-index: calc(var(--mrr-z-header) + 10);
 }
 
 .archive-workspace {
@@ -1521,38 +1547,45 @@ onUnmounted(() => {
 
 .archive-wall-shell {
   position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: var(--mrr-space-2);
   width: 100%;
+  min-width: 0;
   height: 100%;
   min-height: 0;
 }
 
+/* Keep the floating surface in layout flow: the image scroller ends above
+ * it, regardless of wrapping, selection counts or the current permissions. */
 .archive-wall-toolbar {
-  position: absolute;
-  bottom: 16px;
-  left: 50%;
   z-index: 20;
   box-sizing: border-box;
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2) var(--mrr-space-3);
   align-items: center;
   justify-content: space-between;
-  width: min(calc(100% - 32px), 1280px);
+  width: min(100%, 1280px);
+  min-width: 0;
   min-height: 56px;
-  padding: var(--mrr-space-2) 12px;
+  padding: var(--mrr-space-2) var(--mrr-space-3);
+  margin-inline: auto;
   background: var(--surface);
   border: 1px solid var(--divider);
   border-radius: var(--mrr-radius-xl);
   box-shadow: var(--mrr-shadow-md);
-  transform: translateX(-50%);
 }
 
 .archive-wall-summary {
   display: flex;
-  flex: none;
-  gap: var(--mrr-space-2);
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-1) var(--mrr-space-2);
   align-items: center;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--mrr-font-size-xs);
+  font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
 }
 
@@ -1569,27 +1602,52 @@ onUnmounted(() => {
 .archive-wall-toolbar-controls,
 .archive-wall-toolbar-actions {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2);
   align-items: center;
   min-width: 0;
+  max-width: 100%;
 }
 
 .archive-wall-toolbar-controls {
+  flex: 1 1 auto;
   justify-content: flex-end;
 }
 
+.archive-wall-toolbar-actions {
+  flex: 0 1 auto;
+}
+
+.archive-wall-settings-trigger {
+  flex: none;
+  width: var(--mrr-control-height-compact);
+  padding: 0;
+}
+
 .archive-wall-type-select {
-  width: 168px;
+  flex: 0 1 168px;
+  min-width: 0;
 }
 
 .archive-wall-selected-count {
   flex: none;
-  font-size: 12px;
+  font-size: var(--mrr-font-size-xs);
+  font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.archive-wall-toolbar :deep(.el-button),
+.archive-wall-toolbar :deep(.el-select__wrapper) {
+  box-sizing: border-box;
+  height: var(--mrr-control-height-compact);
+  min-height: var(--mrr-control-height-compact);
+  margin: 0;
 }
 
 .archive-wall-toolbar :deep(.el-button) {
-  margin: 0;
+  max-width: 100%;
+  padding-inline: var(--mrr-space-2);
 }
 
 .archive-sidebar {
@@ -1677,14 +1735,19 @@ onUnmounted(() => {
 }
 
 .archive-workspace.is-empty {
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
   padding: 24px;
+  overflow-y: auto;
 }
 
 .is-empty .archive-sidebar {
+  box-sizing: border-box;
+  gap: var(--mrr-space-5);
   width: min(100%, 560px);
-  padding: 24px;
+  padding: var(--mrr-space-6);
+  margin-block: auto;
   background: var(--surface);
   border: 1px solid var(--divider);
   border-radius: var(--mrr-radius-2xl);
@@ -1697,14 +1760,108 @@ onUnmounted(() => {
   border: 0;
 }
 
+/* 只覆盖居中查询卡：标签/输入框对齐，阅读侧栏与首页嵌入版不受影响。 */
+.is-empty .archive-sidebar :deep(.archive-header) {
+  padding: 0;
+}
+
+.is-empty .archive-sidebar :deep(.archive-heading) {
+  padding: 0;
+}
+
+.is-empty .archive-sidebar :deep(.archive-title) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.is-empty .archive-sidebar :deep(.search-fields) {
+  gap: var(--mrr-space-4);
+}
+
+.is-empty .archive-sidebar :deep(.record-search-fields),
+.is-empty .archive-sidebar :deep(.id-card-search-fields) {
+  gap: var(--mrr-space-3);
+}
+
+.is-empty .archive-sidebar :deep(.search-field) {
+  gap: var(--mrr-space-1);
+}
+
+.is-empty .archive-sidebar :deep(.archive-identifier-input .el-input__inner::placeholder) {
+  letter-spacing: normal;
+}
+
+.is-empty .archive-sidebar :deep(.id-card-search-fields > .el-button) {
+  min-width: 96px;
+  padding-inline: var(--mrr-space-3);
+}
+
 .is-empty .empty-state {
   min-height: 120px;
 }
 
-/* 空态卡片里，最近查询与上方搜索区用一条分隔线区分，不再放插画。 */
+/* 最近查询是次级信息；一条分隔线配轻底空态，不增加嵌套边框。 */
 .archive-empty-recent {
+  gap: var(--mrr-space-2);
   padding-top: var(--mrr-space-4);
   border-top: 1px solid var(--divider);
+}
+
+.archive-empty-recent :deep(.recent-lookups__head) {
+  align-items: center;
+}
+
+.archive-empty-recent :deep(.recent-lookups__list) {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.archive-history-link {
+  color: var(--el-color-primary);
+}
+
+.archive-history-empty {
+  display: flex;
+  gap: var(--mrr-space-3);
+  align-items: center;
+  padding: var(--mrr-space-3);
+  background: var(--mrr-muted);
+  border-radius: var(--mrr-radius-lg);
+}
+
+.archive-history-empty__icon {
+  flex: none;
+  font-size: var(--mrr-font-size-title-compact);
+  color: var(--mrr-muted-foreground);
+}
+
+.archive-history-empty__copy {
+  display: grid;
+  gap: var(--mrr-space-1);
+  min-width: 0;
+  font-size: var(--mrr-font-size-xs);
+  line-height: 1.5;
+}
+
+.archive-history-empty__copy strong {
+  font-size: var(--mrr-font-size-sm);
+  font-weight: 500;
+  color: var(--mrr-foreground);
+}
+
+@media (max-width: 520px) {
+  .is-empty .archive-sidebar {
+    padding: var(--mrr-space-4);
+  }
+
+  .is-empty .archive-sidebar :deep(.id-card-search-fields) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .is-empty .archive-sidebar :deep(.id-card-search-fields > .el-button) {
+    width: 100%;
+    min-width: 0;
+  }
 }
 
 .viewer-layout {
@@ -1754,32 +1911,7 @@ onUnmounted(() => {
   min-height: 240px;
 }
 
-@media (max-width: 1280px) {
-  .archive-wall-toolbar {
-    align-items: flex-start;
-  }
-
-  .archive-wall-toolbar-controls {
-    flex-wrap: wrap;
-  }
-
-  .archive-wall-summary {
-    flex-direction: column;
-    gap: 2px;
-    align-items: flex-start;
-  }
-
-  .archive-wall-summary span + span::before {
-    display: none;
-  }
-}
-
 @media (max-width: 1100px) {
-  .archive-more-settings-float {
-    top: calc(var(--g-header-actual-height) + var(--g-tabbar-actual-height) + 12px);
-    right: 12px;
-  }
-
   .archive-workspace.has-viewer,
   .archive-workspace.has-viewer.is-list-mode {
     grid-template-columns: 1fr;
@@ -1809,17 +1941,13 @@ onUnmounted(() => {
     min-height: 0;
   }
 
-  .archive-wall-toolbar {
-    bottom: 10px;
-    flex-direction: column;
-    gap: var(--mrr-space-2);
-    align-items: stretch;
-    width: calc(100% - 20px);
+  .archive-wall-shell {
+    grid-template-rows: minmax(240px, 60vh) auto;
+    height: auto;
   }
 
-  .archive-wall-summary {
-    flex-flow: row wrap;
-    gap: 8px;
+  .archive-wall-toolbar {
+    align-items: stretch;
   }
 
   .archive-wall-toolbar-controls {
@@ -1888,11 +2016,11 @@ onUnmounted(() => {
 
 @media (max-width: 720px) {
   .archive-wall-toolbar-actions {
-    flex-wrap: wrap;
+    flex-basis: 100%;
   }
 
   .archive-wall-type-select {
-    width: 148px;
+    flex-basis: 148px;
   }
 }
 

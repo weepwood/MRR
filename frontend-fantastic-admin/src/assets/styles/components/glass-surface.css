@@ -1,8 +1,8 @@
 /*
  * 实用浮层表面（外观设置面板 / 遮罩 / 导航搜索）。
- * 毛玻璃与背景模糊（backdrop-filter）已在生产 UI 整体下线：所有浮层表面均为
+ * 常规生产浮层不启用毛玻璃与背景模糊（backdrop-filter）：浮层表面均为
  * 不透明令牌色，遮罩只保留半透明压暗、不再模糊底层内容（包括侧栏）。
- * 该效果仅保留在「UI 组件」展示页作为演示（views/ui-components）。
+ * 病案阅读工具栏独立提供可选材质；本文件的导航及设置浮层不受影响。
  */
 body .mrr-vscode-glass {
   color: var(--mrr-foreground);

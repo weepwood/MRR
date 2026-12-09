@@ -278,3 +278,28 @@ textarea {
 .mrr-tabular-number {
   font-variant-numeric: tabular-nums;
 }
+
+/* Large reading/scroll surfaces are focus destinations, not selected controls.
+ * Older browsers keep the theme ring on focus; focus-visible browsers show it
+ * only for keyboard navigation. Never suppress descendant control focus. */
+.mrr-focus-surface:focus {
+  outline: 1px solid var(--mrr-ring);
+  outline-offset: -2px;
+}
+
+@supports selector(:focus-visible) {
+  .mrr-focus-surface:focus:not(:focus-visible) {
+    outline: none;
+  }
+}
+
+.mrr-focus-surface[data-mrr-reader-handoff]:focus {
+  outline: none;
+}
+
+@media (forced-colors: active) {
+  .mrr-focus-surface:focus {
+    outline: 2px solid Highlight !important;
+    outline-offset: -2px;
+  }
+}

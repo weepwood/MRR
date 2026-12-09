@@ -165,15 +165,13 @@ function onFieldBlur() {
   </section>
 </template>
 
-<style src="./archive-identifier-input.css"></style>
-
 <style scoped>
 .search-card {
   display: grid;
   gap: var(--mrr-space-3);
   padding: var(--mrr-card-inset-compact);
-  background: var(--surface);
-  border: 1px solid var(--divider);
+  background: var(--mrr-card);
+  border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-card);
 }
 

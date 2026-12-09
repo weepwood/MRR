@@ -1,6 +1,8 @@
 import type { ComputedRef } from 'vue'
 import { computed, ref, watch } from 'vue'
 
+export type SelectionIntent = 'select' | 'deselect' | 'toggle'
+
 export interface Selectable {
   id?: number | string
   filename?: string
@@ -21,16 +23,39 @@ export function useSelection<T extends Selectable>(validItems: ComputedRef<T[]>)
     return selectedIds.value.has(keyOf(item))
   }
 
-  function toggleSelect(item: T): void {
-    const key = keyOf(item)
-    const next = new Set(selectedIds.value)
-    if (next.has(key)) {
-      next.delete(key)
-    }
-    else {
-      next.add(key)
-    }
+  // One bounded undo entry. Reference checks invalidate it on an external
+  // restore/refresh or a different dossier, even if image IDs are reused.
+  let lastChange: { before: Set<string>, after: Set<string>, scope: T[] } | null = null
+
+  function commit(next: Set<string>) {
+    const before = selectedIds.value
+    if (before.size === next.size && [...next].every(key => before.has(key))) { return false }
     selectedIds.value = next
+    lastChange = { before, after: selectedIds.value, scope: validItems.value }
+    return true
+  }
+
+  function setSelected(item: T, selected: boolean) {
+    const key = keyOf(item)
+    if (!key || isSelected(item) === selected) { return false }
+    const next = new Set(selectedIds.value)
+    if (selected) { next.add(key) }
+    else { next.delete(key) }
+    return commit(next)
+  }
+
+  function selectImage(item: T) { return setSelected(item, true) }
+  function deselectImage(item: T) { return setSelected(item, false) }
+  function toggleSelect(item: T) { return setSelected(item, !isSelected(item)) }
+
+  function clearUndo() { lastChange = null }
+
+  function undoSelection() {
+    const change = lastChange
+    clearUndo()
+    if (!change || change.scope !== validItems.value || change.after !== selectedIds.value) { return false }
+    selectedIds.value = change.before
+    return true
   }
 
   function toggleItems(items: T[]): void {
@@ -46,7 +71,7 @@ export function useSelection<T extends Selectable>(validItems: ComputedRef<T[]>)
     else {
       keys.forEach(key => next.add(key))
     }
-    selectedIds.value = next
+    commit(next)
   }
 
   /** Replace only the active filter's selection; leave other categories intact. */
@@ -63,25 +88,26 @@ export function useSelection<T extends Selectable>(validItems: ComputedRef<T[]>)
         next.add(key)
       }
     }
-    selectedIds.value = next
+    commit(next)
   }
 
   function selectAllVisible(): void {
     if (selectedIds.value.size === validItems.value.length && validItems.value.length > 0) {
-      selectedIds.value = new Set()
+      commit(new Set())
     }
     else {
-      selectedIds.value = new Set(validItems.value.map(keyOf))
+      commit(new Set(validItems.value.map(keyOf)))
     }
   }
 
   function clear(): void {
-    selectedIds.value = new Set()
+    commit(new Set())
   }
 
   const selectedItems = computed(() => validItems.value.filter(isSelected))
 
   watch(validItems, () => {
+    clearUndo()
     const validKeys = new Set(validItems.value.map(keyOf))
     const filtered = new Set([...selectedIds.value].filter(k => validKeys.has(k)))
     if (filtered.size !== selectedIds.value.size) {
@@ -96,7 +122,11 @@ export function useSelection<T extends Selectable>(validItems: ComputedRef<T[]>)
     selectedItems,
     keyOf,
     isSelected,
+    selectImage,
+    deselectImage,
     toggleSelect,
+    undoSelection,
+    clearUndo,
     toggleItems,
     selectItems,
     selectAllVisible,

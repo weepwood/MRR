@@ -1,0 +1,54 @@
+/* Keep native scrolling, thumb dragging and keyboard access. All display
+ * modes use the same gutter; only thumb paint changes. The explicit WebKit
+ * geometry is the Chrome 86 fallback, not a second scrollbar implementation. */
+.archive-scroll-region {
+  --archive-scroll-thumb: var(--mrr-scroll-thumb);
+  --archive-scroll-thumb-hover: var(--mrr-scroll-thumb-hover);
+
+  scrollbar-gutter: stable;
+  scrollbar-color: var(--archive-scroll-thumb) transparent;
+  scrollbar-width: thin;
+}
+
+.scrollbars-hidden .archive-scroll-region,
+.archive-scroll-region.scrollbars-hidden,
+.scrollbars-semi-hidden .archive-scroll-region,
+.archive-scroll-region.scrollbars-semi-hidden {
+  --archive-scroll-thumb: transparent;
+  --archive-scroll-thumb-hover: transparent;
+}
+
+.scrollbars-semi-hidden .archive-scroll-region:hover,
+.scrollbars-semi-hidden .archive-scroll-region:focus-within,
+.archive-scroll-region.scrollbars-semi-hidden:hover,
+.archive-scroll-region.scrollbars-semi-hidden:focus-within {
+  --archive-scroll-thumb: var(--mrr-scroll-thumb);
+  --archive-scroll-thumb-hover: var(--mrr-scroll-thumb-hover);
+}
+
+@supports not (scrollbar-color: auto) {
+  .archive-scroll-region::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .archive-scroll-region::-webkit-scrollbar-track,
+  .archive-scroll-region::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  .archive-scroll-region::-webkit-scrollbar-thumb {
+    background: var(--archive-scroll-thumb);
+    border-radius: var(--mrr-radius-pill);
+  }
+
+  .archive-scroll-region::-webkit-scrollbar-thumb:hover {
+    background: var(--archive-scroll-thumb-hover);
+  }
+}
+
+@media (forced-colors: active) {
+  .archive-scroll-region {
+    scrollbar-color: auto;
+  }
+}

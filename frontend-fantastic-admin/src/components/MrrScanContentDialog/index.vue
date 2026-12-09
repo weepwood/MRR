@@ -272,7 +272,7 @@ onBeforeUnmount(() => { observer?.disconnect(); clear() })
           </el-button>
         </div>
       </div>
-      <div ref="viewport" class="scan-viewport" :class="{ 'is-pannable': viewMode !== 'window' || zoom > 100, 'is-dragging': dragging }" tabindex="0" role="region" aria-label="原图滚动查看区" @wheel="wheelZoom" @keydown="keyboardView" @pointerdown="beginPan" @pointermove="movePan" @pointerup="stopPan" @pointercancel="stopPan" @lostpointercapture="stopPan">
+      <div ref="viewport" class="scan-viewport mrr-focus-surface" :class="{ 'is-pannable': viewMode !== 'window' || zoom > 100, 'is-dragging': dragging }" tabindex="0" role="region" aria-label="原图滚动查看区" @wheel="wheelZoom" @keydown="keyboardView" @pointerdown="beginPan" @pointermove="movePan" @pointerup="stopPan" @pointercancel="stopPan" @lostpointercapture="stopPan">
         <div class="scan-canvas" :style="geometry ? { minWidth: `${geometry.boxWidth + 24}px`, minHeight: `${geometry.boxHeight + 24}px` } : undefined">
           <div ref="imageBox" class="scan-image-box" :style="geometry ? { width: `${geometry.boxWidth}px`, height: `${geometry.boxHeight}px` } : undefined">
             <img :key="source" :src="source" alt="待核对影像" class="scan-content" :class="{ 'scan-content--positioned': geometry }" :style="geometry ? { width: `${geometry.width}px`, height: `${geometry.height}px`, transform: `translate(-50%, -50%) rotate(${rotation}deg)` } : undefined" draggable="false" @load="decoded" @error="decodeFailed">
@@ -392,11 +392,6 @@ onBeforeUnmount(() => { observer?.disconnect(); clear() })
 .scan-viewport.is-dragging {
   cursor: grabbing;
   user-select: none;
-}
-
-.scan-viewport:focus-visible {
-  outline: 2px solid var(--el-color-primary);
-  outline-offset: -2px;
 }
 
 .scan-canvas {

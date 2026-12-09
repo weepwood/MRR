@@ -282,6 +282,58 @@ body .el-button.mrr-button-secondary.is-text.is-disabled:focus {
   color: var(--mrr-muted-foreground);
 }
 
+/* Native segmented radio controls and segmented tabs share the same track,
+ * selection and corner tokens; keep the native radio and moving indicator. */
+body .el-segmented {
+  --el-segmented-bg-color: var(--mrr-segmented-track);
+  --el-segmented-color: var(--mrr-muted-foreground);
+  --el-segmented-padding: 4px;
+  --el-segmented-item-selected-bg-color: var(--mrr-segmented-selection);
+  --el-segmented-item-selected-color: var(--mrr-card-foreground);
+  --el-segmented-item-hover-color: var(--mrr-foreground);
+  --el-segmented-item-hover-bg-color: var(--mrr-secondary);
+  --el-segmented-item-active-bg-color: var(--mrr-border);
+
+  min-height: 40px;
+  font-size: var(--mrr-font-size-sm);
+  border-radius: var(--mrr-control-radius);
+}
+
+/* Size is the full track height, including symmetric inset. Content-rich
+ * options may grow naturally; ordinary labels never collapse the indicator. */
+body .el-segmented.el-segmented--small {
+  --el-segmented-padding: 3px;
+
+  min-height: 32px;
+}
+
+body .el-segmented.el-segmented--large {
+  min-height: 44px;
+}
+
+body .el-segmented .el-segmented__item,
+body .el-segmented .el-segmented__item-selected {
+  border-radius: var(--mrr-radius-sm);
+}
+
+body .el-segmented .el-segmented__item {
+  font-weight: 500;
+}
+
+body .el-segmented .el-segmented__item.is-selected:not(.is-disabled) {
+  font-weight: 600;
+}
+
+body .el-segmented .el-segmented__item-selected {
+  box-shadow: inset 0 0 0 1px var(--mrr-border), var(--mrr-shadow-xs);
+  transition: transform var(--mrr-motion-move) var(--mrr-ease-out), width var(--mrr-motion-move) var(--mrr-ease-out), height var(--mrr-motion-move) var(--mrr-ease-out);
+}
+
+body .el-segmented .el-segmented__item-selected.is-focus-visible::before {
+  outline-color: var(--mrr-ring);
+  outline-offset: -2px;
+}
+
 /* Native Element Plus tab bar is the shared moving selection surface.
  * Zero horizontal tab padding gives its native measurement the entire segment.
  * Labels carry their own spacing; focus and ARIA remain native. */

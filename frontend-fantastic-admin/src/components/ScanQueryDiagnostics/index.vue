@@ -251,7 +251,7 @@ onBeforeUnmount(resetReport)
     destroy-on-close
     @close="dismiss"
   >
-    <div ref="reportBody" class="diagnostics-body" role="region" aria-label="诊断报告" tabindex="0">
+    <div ref="reportBody" class="diagnostics-body mrr-focus-surface" role="region" aria-label="诊断报告" tabindex="0">
       <div class="diagnostics-meta">
         <div class="diagnostics-query">
           <span class="meta-label">查询对象</span>
@@ -410,11 +410,6 @@ onBeforeUnmount(resetReport)
   overflow: auto;
   scroll-behavior: auto;
   overscroll-behavior: contain;
-}
-
-.diagnostics-body:focus-visible {
-  outline: 2px solid var(--el-color-primary);
-  outline-offset: -2px;
 }
 
 .diagnostics-meta {

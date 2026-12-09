@@ -33,7 +33,9 @@
   min-width: 0;
   padding: var(--mrr-space-3) var(--mrr-space-4);
   background: var(--mrr-muted);
-  border: 1px solid var(--mrr-border);
+
+  /* 摘要块属于已有卡片，实色分组即可；透明描边保持原有尺寸。 */
+  border: 1px solid transparent;
   border-radius: var(--mrr-radius-lg);
 }
 

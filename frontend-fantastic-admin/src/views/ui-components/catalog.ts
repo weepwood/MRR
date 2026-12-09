@@ -9,7 +9,7 @@ export const categories = [
 
 export const examples = [
   { id: 'buttons', category: 'basic', title: '按钮与操作', description: '比较主次、尺寸，以及禁用和加载状态。', components: ['ElButton', 'ElButtonGroup', 'ElRadioGroup'] },
-  { id: 'navigation', category: 'basic', title: '页签与提示', description: '切换内容分区，查看键盘提示和悬停说明。', components: ['ElTabs', 'ElTooltip', 'FaKbd'] },
+  { id: 'navigation', category: 'basic', title: '页签与提示', description: '切换内容分区，查看键盘提示和悬停说明。', components: ['ElTabs', 'ElSegmented', 'ElTooltip', 'FaKbd'] },
   { id: 'special-controls', category: 'basic', title: '专用交互与紧凑操作', description: '验证滚动边界、动态内容与验证码部分输入；仅使用本地合成值。', components: ['FaScrollArea', 'FaPinInput', 'ElButton mrr-embedded-icon-action'] },
   { id: 'page-header', category: 'basic', title: '页头尺寸', description: '所有业务页使用相同尺寸；对照长说明折行。', components: ['MrrPageHeader'] },
   { id: 'fields', category: 'form', title: '输入与筛选', description: '统一输入控件，检查可见标签、只读、禁用与校验反馈；选择、日期与数量均可操作。', components: ['ElInput', 'ElSelect', 'ElFormItem', 'ElDatePicker', 'ElInputNumber'] },

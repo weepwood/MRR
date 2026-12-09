@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { ReconciliationKind, ReconciliationRow, StatisticsSupport } from '@/api/modules/archive-reconciliation'
-import { getReconciliationRows, getStatisticsSupport } from '@/api/modules/archive-reconciliation'
+import type { FusionPreview, ReconciliationKind, ReconciliationRow, StatisticsSupport } from '@/api/modules/archive-reconciliation'
+import { getFusionPreview, getReconciliationRows, getStatisticsSupport } from '@/api/modules/archive-reconciliation'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import MrrCursorPagination from '@/components/MrrCursorPagination/index.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
@@ -24,6 +24,12 @@ const errorText = ref('')
 const selected = ref<ReconciliationRow>()
 const detailOpen = computed({ get: () => !!selected.value, set: (value: boolean) => { if (!value) { closeDetail() } } })
 const support = ref<StatisticsSupport>()
+const fusion = ref<FusionPreview>()
+const detailMode = ref<'difference' | 'fusion'>('difference')
+const fusionLimited = computed(() => {
+  const summary = fusion.value?.summary
+  return !!summary && (summary.plan_state === 'LIMIT_REACHED' || summary.allocation_state === 'LIMIT_REACHED' || (summary.statistics_count_lower_bound ?? 0) >= 51 || (summary.box_count_lower_bound ?? 0) >= 51)
+})
 const supportBusy = ref(false)
 const supportError = ref('')
 let generation = 0
@@ -63,9 +69,21 @@ const labels: Record<string, string> = {
   NO_IDENTITY_CONSISTENT_SOURCE: '未发现编号一致来源',
   SINGLE_SOURCE_SUPPORT_OBSERVED: '观察到单一统计来源支持',
   NO_SINGLE_SOURCE_SUPPORT_OBSERVED: '未发现单一统计来源支持',
+  EXISTING_MASTER_REVIEW: '已有主档，融合待核实',
+  CREATE_EVIDENCE_REQUIRED: '建档候选，需要补充证据',
+  IDENTITY_REVIEW_REQUIRED: '身份需要核实',
+  EVIDENCE_CONFLICT: '证据存在冲突',
+  KEEP_MATCH: '建议保持一致字段',
+  FILL_REVIEW: '补齐候选待核实',
+  CONFLICT_REVIEW: '字段冲突待核实',
+  INVALID_SOURCE_REVIEW: '无效来源待核实',
+  NO_SOURCE_VALUE: '未发现可用来源值',
+  BLOCKED: '预演受阻',
 }
 function label(value?: string | null) { return value ? labels[value] ?? censusLabel(value) : '—' }
 function tone(value?: string | null) {
+  if (['EVIDENCE_CONFLICT', 'BLOCKED', 'CONFLICT_REVIEW', 'INVALID_SOURCE_REVIEW'].includes(value ?? '')) { return 'danger' }
+  if (['EXISTING_MASTER_REVIEW', 'CREATE_EVIDENCE_REQUIRED', 'IDENTITY_REVIEW_REQUIRED', 'FILL_REVIEW'].includes(value ?? '')) { return 'warning' }
   return ['DIFFERENT', 'INVALID_SOURCE', 'INVALID_CODE', 'NO_SINGLE_SOURCE_SUPPORT_OBSERVED', 'REVIEW_REQUIRED', 'MASTER_CANDIDATE_REVIEW', 'SHELF_ONLY_CANDIDATE', 'NO_MATCH'].includes(value ?? '') ? 'warning' : censusTone(value)
 }
 function closeDetail() {
@@ -73,6 +91,8 @@ function closeDetail() {
   detailController?.abort()
   selected.value = undefined
   support.value = undefined
+  fusion.value = undefined
+  detailMode.value = 'difference'
   supportBusy.value = false
   supportError.value = ''
 }
@@ -119,19 +139,32 @@ async function load(target = 1) {
   finally { if (version === generation) { busy.value = false } }
 }
 function refresh() { reset(); void load() }
-async function inspect(row: ReconciliationRow) {
+async function inspect(row: ReconciliationRow, mode: 'difference' | 'fusion' = 'difference') {
   if (!props.active || !allowed.value || denied.value || busy.value) { return }
   closeDetail()
   selected.value = row
-  if (kind.value !== 'MASTER') { return }
+  detailMode.value = mode
+  const sourceKind = kind.value
+  if (sourceKind !== 'MASTER' && mode !== 'fusion') { return }
   const version = detailGeneration
   detailController = new AbortController()
   supportBusy.value = true
   try {
-    const { data } = await getStatisticsSupport(row.id, detailController.signal)
-    if (version !== detailGeneration || !allowed.value || !props.active) { return }
-    if (!data || data.master_id !== row.id) { throw new Error('来源证据结果不可用') }
-    support.value = data
+    if (sourceKind === 'MASTER') {
+      const { data } = await getStatisticsSupport(row.id, detailController.signal)
+      if (version !== detailGeneration || !allowed.value || !props.active) { return }
+      if (!data || data.master_id !== row.id) { throw new Error('来源证据结果不可用') }
+      support.value = data
+    }
+    else {
+      const { data } = await getFusionPreview(sourceKind, row.id, detailController.signal)
+      if (version !== detailGeneration || !allowed.value || !props.active) { return }
+      if (!data || data.summary?.source_id !== row.id || !Array.isArray(data.fields) || data.fields.length !== fieldNames.length
+        || fieldNames.some(([key]) => data.fields.filter(field => `${field.field_name}_state` === key).length !== 1)) {
+        throw new Error('融合预演结果不可用')
+      }
+      fusion.value = data
+    }
   }
   catch (error) {
     if (version !== detailGeneration) { return }
@@ -210,10 +243,13 @@ onBeforeUnmount(reset)
             </template>
           </el-table-column>
           <el-table-column label="候选数下界" prop="candidate_count_lower_bound" width="110" />
-          <el-table-column v-if="kind !== 'BOX'" label="操作" width="110">
+          <el-table-column label="操作" :width="kind === 'STATISTICS' ? 180 : 110">
             <template #default="{ row }">
-              <el-button link type="primary" :disabled="busy" @click="inspect(row as ReconciliationRow)">
+              <el-button v-if="kind !== 'BOX'" link type="primary" :disabled="busy" @click="inspect(row as ReconciliationRow)">
                 {{ kind === 'MASTER' ? '来源证据' : '字段差异' }}
+              </el-button>
+              <el-button v-if="kind !== 'MASTER'" link type="primary" :disabled="busy" @click="inspect(row as ReconciliationRow, 'fusion')">
+                融合预演
               </el-button>
             </template>
           </el-table-column>
@@ -226,7 +262,7 @@ onBeforeUnmount(reset)
       </template>
     </div>
   </MrrSectionCard>
-  <MrrDialog v-if="selected && active && allowed && !denied" v-model="detailOpen" :title="kind === 'MASTER' ? '统计来源证据' : '统计字段差异'" width="620px">
+  <MrrDialog v-if="selected && active && allowed && !denied" v-model="detailOpen" :title="kind === 'MASTER' ? '统计来源证据' : detailMode === 'fusion' ? '主数据融合预演' : '统计字段差异'" :width="detailMode === 'fusion' ? '760px' : '620px'">
     <div class="reconciliation-body">
       <strong>{{ kind === 'MASTER' ? '主档' : '来源' }} ID {{ selected.id }}</strong>
       <template v-if="kind === 'MASTER'">
@@ -240,6 +276,61 @@ onBeforeUnmount(reset)
             <span>已关联统计数下界：{{ support.linked_count_lower_bound }}</span>
             <span>身份一致来源数下界：{{ support.consistent_source_count_lower_bound }}</span>
             <span>支持来源数下界：{{ support.supporting_source_count_lower_bound }}</span>
+          </template>
+        </div>
+      </template>
+      <template v-else-if="detailMode === 'fusion'">
+        <p class="reconciliation-note">
+          仅核查当前统计、装箱和编号登记证据，不含影像及 HIS。所有建议均需核实，不代表建档、关联或字段写入授权。
+        </p>
+        <el-alert v-if="supportError" :title="supportError" type="error" :closable="false" />
+        <div v-loading="supportBusy" :aria-busy="supportBusy" class="reconciliation-body">
+          <template v-if="fusion">
+            <MrrStatusTag :label="label(fusion.summary.plan_state)" :tone="tone(fusion.summary.plan_state)" />
+            <el-descriptions :column="2" border size="small">
+              <el-descriptions-item label="候选主档">
+                {{ fusion.summary.candidate_archive_id ?? '—' }}
+              </el-descriptions-item>
+              <el-descriptions-item label="编号登记">
+                {{ label(fusion.summary.allocation_state) }}
+              </el-descriptions-item>
+              <el-descriptions-item label="身份信息">
+                {{ label(fusion.summary.identity_state) }}
+              </el-descriptions-item>
+              <el-descriptions-item label="候选判断">
+                {{ label(fusion.summary.resolution_state) }}
+              </el-descriptions-item>
+              <el-descriptions-item label="统计来源数下界">
+                {{ fusion.summary.statistics_count_lower_bound ?? '—' }}
+              </el-descriptions-item>
+              <el-descriptions-item label="装箱来源数下界">
+                {{ fusion.summary.box_count_lower_bound ?? '—' }}
+              </el-descriptions-item>
+              <el-descriptions-item label="冲突证据数下界">
+                {{ fusion.summary.conflicting_count_lower_bound ?? '—' }}
+              </el-descriptions-item>
+              <el-descriptions-item label="仅上架号证据数下界">
+                {{ fusion.summary.shelf_only_count_lower_bound ?? '—' }}
+              </el-descriptions-item>
+            </el-descriptions>
+            <el-alert v-if="fusionLimited" title="达到检查上限，结果不代表完整证据" type="warning" :closable="false" />
+            <el-table :data="fusion.fields" size="small" row-key="field_name">
+              <el-table-column label="字段">
+                <template #default="{ row }">
+                  {{ fieldNames.find(([key]) => key === `${row.field_name}_state`)?.[1] ?? row.field_name }}
+                </template>
+              </el-table-column>
+              <el-table-column label="处理建议" min-width="140">
+                <template #default="{ row }">
+                  <MrrStatusTag :label="label(row.field_action)" :tone="tone(row.field_action)" />
+                </template>
+              </el-table-column>
+              <el-table-column label="不同有效值数下界" min-width="140">
+                <template #default="{ row }">
+                  {{ row.distinct_value_count_lower_bound ?? '—' }}
+                </template>
+              </el-table-column>
+            </el-table>
           </template>
         </div>
       </template>

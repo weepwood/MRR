@@ -1,6 +1,6 @@
 import type { ArchiveSearchResult, RelationCoverage } from '@/api/modules/data-relations'
 import { defineFakeRoute } from 'vite-plugin-fake-server/client'
-import { demoReconciliationRows, demoStatisticsSupport } from '../mock-support/archive-reconciliation'
+import { demoFusionPreview, demoReconciliationRows, demoStatisticsSupport } from '../mock-support/archive-reconciliation'
 import { demoCensusCommand, demoCensusCreate, demoCensusJobs, demoCensusRecheck, demoCensusReview, demoCensusReviewDecision, demoCensusRows, demoCensusShelfGroups, demoCensusShelfIssues, demoCensusSummary } from '../mock-support/census'
 import { demoRecords } from '../mock-support/records'
 import { boundedInt, demoError, demoOk, hoursAgo } from '../mock-support/response'
@@ -60,6 +60,7 @@ const demoOrders = [{ id: 1, issueId: 2, scanId: 3, entityType: 'mr_scan', entit
 export default defineFakeRoute([
   { url: '/api/v1/system/data-relations/reconciliation/rows', response: ({ query }) => demoReconciliationRows(query ?? {}) },
   { url: '/api/v1/system/data-relations/reconciliation/master/:id/support', response: ({ params }) => demoStatisticsSupport(String(params.id)) },
+  { url: '/api/v1/system/data-relations/reconciliation/sources/:kind/:id/fusion-preview', response: ({ params }) => demoFusionPreview(String(params.kind), String(params.id)) },
   { url: '/api/v1/system/data-relations/census/rechecks/:kind/:job/:entity', response: ({ params }) => demoCensusRecheck(String(params.kind), String(params.job), String(params.entity)) },
   { url: '/api/v1/system/data-relations/census/reviews/:kind/:job/:entity', response: ({ params, query }) => demoCensusReview(String(params.kind), String(params.job), String(params.entity), query ?? {}) },
   { url: '/api/v1/system/data-relations/census/reviews/:kind/:job/:entity', method: 'POST', response: ({ params, body }) => demoCensusReviewDecision(String(params.kind), String(params.job), String(params.entity), body ?? {}) },

@@ -152,7 +152,7 @@ class InternalDisclosureAuditPostgresqlIT extends PostgresqlIntegrationTestSuppo
         var mvc=MockMvcBuilders.standaloneSetup(new ArchiveReconciliationController(service))
             .addInterceptors(new AuthorizationInterceptor(),gate).build();
         String base="/api/v1/system/data-relations/reconciliation";
-        for(String path:java.util.List.of(base+"/rows?kind=MASTER",base+"/master/42/support")) {
+        for(String path:java.util.List.of(base+"/rows?kind=MASTER",base+"/master/42/support",base+"/sources/STATISTICS/42/fusion-preview")) {
             String trace="synthetic-"+UUID.randomUUID();
             var actor=new AuthSession();actor.setId(ACTOR);actor.setPermissions(java.util.List.of("system:manage"));
             mvc.perform(get(path).requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE,actor).requestAttr("requestId",trace))
@@ -170,6 +170,10 @@ class InternalDisclosureAuditPostgresqlIT extends PostgresqlIntegrationTestSuppo
                 when(service.support(42)).thenAnswer(call->{
                     assertThat(jdbc.queryForList("SELECT phase FROM app.medical_audit_event WHERE request_id=?",String.class,trace)).containsExactly("INTENT");
                     return java.util.Map.of("master_id","42");
+                });
+                when(service.fusionPreview("STATISTICS",42)).thenAnswer(call->{
+                    assertThat(jdbc.queryForList("SELECT phase FROM app.medical_audit_event WHERE request_id=?",String.class,trace)).containsExactly("INTENT");
+                    return new ArchiveReconciliationService.FusionPreview(java.util.Map.of("source_id","42"),java.util.List.of());
                 });
                 mvc.perform(admitted(get(path),trace)).andExpect(status().isOk()).andExpect(header().string("Cache-Control","private, no-store"));
                 assertThat(jdbc.queryForList("SELECT phase FROM app.medical_audit_event WHERE request_id=? ORDER BY phase",String.class,trace)).containsExactly("INTENT","OUTCOME");

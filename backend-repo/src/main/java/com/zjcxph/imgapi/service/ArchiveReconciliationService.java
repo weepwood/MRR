@@ -68,6 +68,28 @@ public class ArchiveReconciliationService {
         var result=List.copyOf(rows.subList(0,Math.min(limit,rows.size())));
         return new Page(result,Long.toString(upper),rows.size()>limit?String.valueOf(result.getLast().get("id")):null);
     }
+    public record FusionPreview(Map<String,Object> summary,List<Map<String,Object>> fields) {}
+    public FusionPreview fusionPreview(String kind,long id) {
+        if(!"STATISTICS".equals(kind) && !"BOX".equals(kind))
+            throw new BusinessException(400,"无效融合来源");
+        authorize();
+        var rows=jdbc.queryForList("""
+                SELECT source_id::text AS source_id,candidate_archive_id::text AS candidate_archive_id,
+                    identity_state,resolution_state,plan_state,allocation_state,statistics_count_lower_bound,
+                    box_count_lower_bound,conflicting_count_lower_bound,shelf_only_count_lower_bound,
+                    field_name,field_action,distinct_value_count_lower_bound,rule_version
+                FROM app.archive_fusion_preview_v1(?,?) ORDER BY field_name
+                """,kind,id);
+        if(rows.isEmpty()) throw new BusinessException(404,"当前来源记录不存在");
+        var summary=new java.util.LinkedHashMap<>(rows.getFirst());
+        summary.keySet().removeAll(java.util.Set.of("field_name","field_action","distinct_value_count_lower_bound"));
+        var fields=rows.stream().map(row->{
+            Map<String,Object> field=new java.util.LinkedHashMap<>();
+            for(String key:List.of("field_name","field_action","distinct_value_count_lower_bound")) field.put(key,row.get(key));
+            return field;
+        }).toList();
+        return new FusionPreview(summary,fields);
+    }
     public Map<String,Object> support(long archiveId) {
         authorize();
         var rows=jdbc.queryForList("""

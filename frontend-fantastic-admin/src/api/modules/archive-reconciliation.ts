@@ -33,10 +33,35 @@ export interface StatisticsSupport {
   consistent_source_count_lower_bound: number
   supporting_source_count_lower_bound: number
 }
+export type FusionSourceKind = Exclude<ReconciliationKind, 'MASTER'>
+export interface FusionPreview {
+  summary: {
+    source_id: string
+    candidate_archive_id: string | null
+    identity_state: string
+    resolution_state: string
+    plan_state: string
+    allocation_state: string
+    statistics_count_lower_bound: number | null
+    box_count_lower_bound: number | null
+    conflicting_count_lower_bound: number | null
+    shelf_only_count_lower_bound: number | null
+    rule_version: number
+  }
+  fields: {
+    field_name: string
+    field_action: string
+    distinct_value_count_lower_bound: number | null
+  }[]
+}
 const base = '/api/v1/system/data-relations/reconciliation'
 export function getReconciliationRows(kind: ReconciliationKind, after?: string, upper?: string, signal?: AbortSignal) {
   return getRequest<ReconciliationPage>(`${base}/rows`, { params: { kind, after, upper, limit: 50 }, signal, skipGlobalError: true })
 }
 export function getStatisticsSupport(id: string, signal?: AbortSignal) {
   return getRequest<StatisticsSupport>(`${base}/master/${id}/support`, { signal, skipGlobalError: true })
+}
+
+export function getFusionPreview(kind: FusionSourceKind, id: string, signal?: AbortSignal) {
+  return getRequest<FusionPreview>(`${base}/sources/${kind}/${id}/fusion-preview`, { signal, skipGlobalError: true })
 }

@@ -1132,6 +1132,117 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
         }
     }
 
+    @Test
+    @DisplayName("建档及融合预演保留来源差异，阻止编号冲突及超限")
+    void archiveFusionPreviewNeverAuthorizesWrites() throws Exception {
+        String adminUrl=postgresqlJdbcUrl();
+        String database="mrr_fusion_"+UUID.randomUUID().toString().replace("-","").substring(0,12);
+        createDatabase(adminUrl,database);
+        try {
+            String url=databaseUrl(adminUrl,database);
+            assertThat(newFlyway(url).migrate().success).isTrue();
+            var ds=new org.springframework.jdbc.datasource.DriverManagerDataSource(url,postgresqlUsername(),postgresqlPassword());
+            var jdbc=new org.springframework.jdbc.core.JdbcTemplate(ds);
+            long master=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('123') RETURNING id",Long.class);
+            int first=jdbc.queryForObject("INSERT INTO app.mr_statistics(bah,archive_id,patientname,inpatientdepartment,pages) VALUES ('000123',?,'Synthetic A','Synthetic B',10) RETURNING id",Integer.class,master);
+            jdbc.update("INSERT INTO app.mr_statistics(bah,archive_id,patientname,inpatientdepartment,pages) VALUES ('123',?,'Other','Synthetic B',10)",master);
+            jdbc.update("UPDATE app.mr_archive SET inpatient_department=NULL WHERE id=?",master);
+            String sql="SELECT * FROM app.archive_fusion_preview_v1('STATISTICS',?)";
+            var preview=jdbc.queryForList(sql,first);
+            assertThat(preview).hasSize(9).allSatisfy(r->{
+                assertThat(r).containsEntry("plan_state","EXISTING_MASTER_REVIEW").containsEntry("statistics_count_lower_bound",2)
+                    .containsEntry("candidate_archive_id",master).containsEntry("allocation_state","UNKNOWN");
+            });
+            java.util.function.Function<String,String> action=field->jdbc.queryForObject(
+                "SELECT field_action FROM app.archive_fusion_preview_v1('STATISTICS',?) WHERE field_name=?",String.class,first,field);
+            assertThat(action.apply("patient_name")).isEqualTo("CONFLICT_REVIEW");
+            assertThat(action.apply("inpatient_department")).isEqualTo("FILL_REVIEW");
+            assertThat(action.apply("page_count")).isEqualTo("KEEP_MATCH");
+            assertThat(action.apply("device_id")).isEqualTo("NO_SOURCE_VALUE");
+            jdbc.update("INSERT INTO app.mr_statistics(bah,archive_id,date) VALUES ('123',?,'invalid-date')",master);
+            assertThat(action.apply("archive_date")).isEqualTo("INVALID_SOURCE_REVIEW");
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->jdbc.update(
+                "INSERT INTO app.mr_statistics(bah,archive_id,pages) VALUES ('123',?,-1)",master))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+            assertThat(jdbc.queryForObject("""
+                SELECT app.archive_statistics_field_states_v1(
+                    jsonb_populate_record(NULL::app.mr_statistics,jsonb_build_object('pages',-1)),a)->>'page_count'
+                FROM app.mr_archive a WHERE id=?
+                """,String.class,master)).isEqualTo("INVALID_SOURCE");
+            var access=org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class);
+            var service=new com.zjcxph.imgapi.service.ArchiveReconciliationService(jdbc,access);
+            var tx=new org.springframework.transaction.support.TransactionTemplate(new org.springframework.jdbc.datasource.DataSourceTransactionManager(ds));
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->service.fusionPreview("STATISTICS",first)))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("登录");
+            var actor=new com.zjcxph.imgapi.common.AuthSession();actor.setId(42L);
+            com.zjcxph.imgapi.utils.AuthContext.setCurrentUser(actor);
+            try {
+                var result=tx.execute(t->service.fusionPreview("STATISTICS",first));
+                assertThat(result.summary()).containsEntry("source_id",Integer.toString(first))
+                    .containsEntry("candidate_archive_id",Long.toString(master)).doesNotContainKeys("bah","sjh","patient_name");
+                assertThat(result.fields()).hasSize(9).allSatisfy(f->assertThat(f).containsOnlyKeys("field_name","field_action","distinct_value_count_lower_bound"));
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->service.fusionPreview("STATISTICS",Integer.MAX_VALUE)))
+                    .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("不存在");
+                org.mockito.Mockito.doThrow(new com.zjcxph.imgapi.exception.BusinessException(403,"denied"))
+                    .when(access).require(42L,"system:manage","record:manage");
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->service.fusionPreview("STATISTICS",first)))
+                    .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("denied");
+            } finally {
+                com.zjcxph.imgapi.utils.AuthContext.clear();
+            }
+
+            assertThat(jdbc.queryForObject("SELECT inpatient_department FROM app.mr_archive WHERE id=?",String.class,master)).isNull();
+            long box=jdbc.queryForObject("INSERT INTO app.mr_archive_box_record(bah,box_no) VALUES ('789','SYNTHETIC') RETURNING id",Long.class);
+            assertThat(jdbc.queryForList("SELECT * FROM app.archive_fusion_preview_v1('BOX',?)",box))
+                .hasSize(9).allSatisfy(r->assertThat(r).containsEntry("plan_state","CREATE_EVIDENCE_REQUIRED").containsEntry("field_action","NO_SOURCE_VALUE"));
+            jdbc.update("""
+                INSERT INTO app.mrr_shelf_evidence(evidence_ref,shelf_number,source_key,revision,state,artifact_ref,artifact_sha256,attested_by)
+                VALUES ('00000000-0000-4000-8000-000000000011',789,'synthetic',1,'VACANT',
+                        '00000000-0000-4000-8000-000000000012',repeat('a',64),42)
+                """);
+            jdbc.update("""
+                INSERT INTO app.mrr_shelf_registration_event(shelf_number,source_key,revision,state,evidence_ref,actor_id)
+                VALUES (789,'synthetic',1,'VACANT','00000000-0000-4000-8000-000000000011',42)
+                """);
+            assertThat(jdbc.queryForList("SELECT * FROM app.archive_fusion_preview_v1('BOX',?)",box))
+                .hasSize(9).allSatisfy(r->assertThat(r).containsEntry("plan_state","EVIDENCE_CONFLICT")
+                    .containsEntry("allocation_state","VACANT").containsEntry("field_action","BLOCKED")
+                    .containsEntry("distinct_value_count_lower_bound",null));
+
+            long high=jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000001','456') RETURNING id",Long.class);
+            long shelfOnly=jdbc.queryForObject("INSERT INTO app.mr_archive_box_record(sjh,box_no) VALUES ('456','SYNTHETIC') RETURNING id",Long.class);
+            assertThat(jdbc.queryForList("SELECT * FROM app.archive_fusion_preview_v1('BOX',?)",shelfOnly))
+                .allSatisfy(r->assertThat(r).containsEntry("plan_state","IDENTITY_REVIEW_REQUIRED").containsEntry("field_action","BLOCKED"));
+            int highStats=jdbc.queryForObject("INSERT INTO app.mr_statistics(bah,sjh,archive_id) VALUES ('10000001','456',?) RETURNING id",Integer.class,high);
+            assertThat(jdbc.queryForList(sql,highStats)).hasSize(9).allSatisfy(r->assertThat(r)
+                .containsEntry("plan_state","EXISTING_MASTER_REVIEW").containsEntry("shelf_only_count_lower_bound",1));
+            // The legacy box trigger re-resolves on insert. Change the BAH on the
+            // shelf-only claim through normal DML; the same shelf still resolves
+            // to the old master but the two sources now disagree on identity.
+            jdbc.update("UPDATE app.mr_archive_box_record SET bah='10000002' WHERE id=?",shelfOnly);
+            assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_archive_box_record WHERE id=?",Long.class,shelfOnly)).isEqualTo(high);
+            assertThat(jdbc.queryForList(sql,highStats)).hasSize(9).allSatisfy(r->assertThat(r)
+                .containsEntry("plan_state","EVIDENCE_CONFLICT").containsEntry("conflicting_count_lower_bound",1)
+                .containsEntry("field_action","BLOCKED"));
+            jdbc.update("UPDATE app.mr_archive_box_record SET bah=NULL WHERE id=?",shelfOnly);
+            long invalidBox=jdbc.queryForObject("INSERT INTO app.mr_archive_box_record(bah,box_no) VALUES ('INVALID','SYNTHETIC') RETURNING id",Long.class);
+            assertThat(jdbc.queryForList("SELECT * FROM app.archive_fusion_preview_v1('BOX',?)",invalidBox))
+                .hasSize(9).allSatisfy(r->assertThat(r).containsEntry("identity_state","INVALID_CODE")
+                    .containsEntry("plan_state","IDENTITY_REVIEW_REQUIRED").containsEntry("field_action","BLOCKED"));
+            jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000002','123')");
+            assertThat(jdbc.queryForList(sql,first)).allSatisfy(r->assertThat(r).containsEntry("plan_state","IDENTITY_REVIEW_REQUIRED").containsEntry("field_action","BLOCKED"));
+            // Independently verify the limit branch on an unambiguous identity.
+            jdbc.update("INSERT INTO app.mr_statistics(bah,sjh,archive_id) SELECT '10000001','456',? FROM generate_series(1,51)",high);
+            assertThat(jdbc.queryForList(sql,highStats)).hasSize(9).allSatisfy(r->assertThat(r)
+                .containsEntry("plan_state","LIMIT_REACHED").containsEntry("statistics_count_lower_bound",51).containsEntry("field_action","BLOCKED"));
+            assertThat(jdbc.queryForList(sql,Integer.MAX_VALUE)).isEmpty();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mr_archive WHERE bah='789'",Long.class)).isZero();
+            assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_archive_box_record WHERE id=?",Long.class,box)).isNull();
+        } finally {
+            dropDatabase(adminUrl,database);
+        }
+    }
+
     @ParameterizedTest(name = "staged={0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("旧正式基线升级，保留原有业务数据及迁移校验信息")
@@ -1223,8 +1334,8 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(latest.info().pending()).extracting(info -> info.getVersion().getVersion())
                         .containsExactly("20261204010000", "20261204020000", "20261204030000",
                                 "20261204040000", "20261204050000", "20261204060000",
-                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000", "20261210040000", "20261210050000", "20261210060000", "20261210070000");
-                assertThat(latest.migrate().migrationsExecuted).isEqualTo(21);
+                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000", "20261210040000", "20261210050000", "20261210060000", "20261210070000", "20261210080000");
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(22);
                 assertThat(singleString(sql, "SELECT count(*) FROM app.mrr_shelf_registration_event")).isEqualTo("0");
                 assertThat(singleString(sql, "SELECT count(*) FROM app.v_mrr_shelf_registration_current")).isEqualTo("0");
                 assertThat(migrationSnapshot(sql, version)).isEqualTo(checksums);

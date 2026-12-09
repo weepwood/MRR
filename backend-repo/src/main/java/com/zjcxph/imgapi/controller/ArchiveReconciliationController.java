@@ -20,6 +20,12 @@ public class ArchiveReconciliationController {
         response.setHeader("Cache-Control","private, no-store");
         return Result.success(service.page(kind,after,upper,limit));
     }
+    @GetMapping("/sources/{kind}/{id}/fusion-preview")
+    public Result<ArchiveReconciliationService.FusionPreview> fusionPreview(@PathVariable String kind,
+            @PathVariable long id,HttpServletResponse response) {
+        response.setHeader("Cache-Control","private, no-store");
+        return Result.success(service.fusionPreview(kind,id));
+    }
     @GetMapping("/master/{id}/support")
     public Result<Map<String,Object>> support(@PathVariable long id,HttpServletResponse response) {
         response.setHeader("Cache-Control","private, no-store");

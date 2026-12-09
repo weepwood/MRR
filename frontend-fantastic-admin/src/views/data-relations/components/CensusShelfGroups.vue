@@ -9,7 +9,7 @@ import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { censusLabel, censusTone } from './census-labels'
 
 const props = defineProps<{ jobId: string, canLocate: boolean }>()
-const emit = defineEmits<{ denied: [], locate: [shelf: string] }>()
+const emit = defineEmits<{ denied: [], locate: [shelf: string], review: [scan: number] }>()
 const result = ref<CensusShelfGroups>()
 const selected = ref<CensusShelfGroup>()
 const issues = ref<CensusObservation[]>([])
@@ -139,6 +139,13 @@ onBeforeUnmount(() => { groupRequest?.abort(); issueRequest?.abort() })
           <el-table-column label="编号候选" min-width="160">
             <template #default="{ row }">
               {{ censusLabel(row.candidate_state) }}
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="90">
+            <template #default="{ row }">
+              <el-button link type="primary" :disabled="issueBusy" @click="emit('review', row.scan_id)">
+                复核
+              </el-button>
             </template>
           </el-table-column>
           <el-table-column label="观测时间" min-width="170">

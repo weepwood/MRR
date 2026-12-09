@@ -95,3 +95,82 @@ test('影像异常归集保留无法归集组，定位仅打开候选列表', as
   expect(searched).toBe('100001')
   expect(detailRequests).toBe(0)
 })
+
+test('历史异常复核：确认、重开、暂缓与正常空号只读', async ({ page }) => {
+  test.setTimeout(90000)
+  await page.goto('/data-relations')
+  await page.getByRole('tab', { name: '历史普查', exact: true }).click()
+  const pane = page.getByRole('tabpanel').filter({ visible: true })
+  await pane.getByRole('row').filter({ has: page.getByRole('cell', { name: '100001 – 100006', exact: true }) }).getByRole('button', { name: '查看', exact: true }).click()
+  await expect(pane.getByRole('heading', { name: '任务 #1', exact: true })).toBeVisible()
+  const dialog = page.getByRole('dialog', { name: '历史异常复核' })
+  // Explicit vacant number has no reviewable anomaly.
+  const vacant = pane.getByRole('row').filter({ has: page.getByRole('cell', { name: '100002', exact: true }) })
+  await vacant.getByRole('button', { name: '复核', exact: true }).click()
+  await expect(dialog.getByText('此观测无待复核信号', { exact: false })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: '确认历史异常', exact: true })).toBeDisabled()
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+  const gap = pane.getByRole('row').filter({ has: page.getByRole('cell', { name: '100001', exact: true }) })
+  await gap.getByRole('button', { name: '复核', exact: true }).click()
+  await expect(dialog.getByText('暂无人工决策')).toBeVisible()
+  await dialog.getByRole('button', { name: '确认历史异常', exact: true }).click()
+  await expect(dialog.getByRole('button', { name: '重新核实', exact: true })).toBeEnabled()
+  await expect(dialog.getByText('已确认历史观测', { exact: true })).toHaveCount(2)
+  await dialog.getByRole('button', { name: '重新核实', exact: true }).click()
+  await dialog.getByRole('button', { name: '暂缓处理', exact: true }).click()
+  await expect(dialog.getByRole('button', { name: '重新核实', exact: true })).toBeEnabled()
+  await expect(dialog.getByText('已暂缓', { exact: true })).toHaveCount(2)
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await gap.getByRole('button', { name: '复核', exact: true }).click()
+  await expect(dialog.getByText('版本 3', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('操作者 ID 42', { exact: false })).toHaveCount(3)
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await pane.getByText('影像普查', { exact: true }).click()
+  await expect(pane.getByRole('heading', { name: '任务 #2', exact: true })).toBeVisible()
+  await pane.getByText('按上架号归集', { exact: true }).click()
+  await pane.getByRole('row').filter({ has: page.getByRole('cell', { name: '无法安全归集', exact: true }) }).getByRole('button', { name: '异常明细' }).click()
+  await pane.getByRole('row').filter({ has: page.getByRole('cell', { name: '3', exact: true }) }).getByRole('button', { name: '复核', exact: true }).click()
+  await expect(dialog.getByText('影像 ID 3', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('暂无人工决策')).toBeVisible()
+  await dialog.getByRole('button', { name: '确认历史异常', exact: true }).click()
+  await expect(dialog.getByRole('button', { name: '重新核实', exact: true })).toBeEnabled()
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+})
+
+test('复核写入拒绝时重新读取，权限失效时关闭并清除工作台', async ({ page }) => {
+  test.setTimeout(90000)
+  let writes = 0
+  let reads = 0
+  const route = '**/api/v1/system/data-relations/census/reviews/SHELF/1/100001*'
+  await page.route(route, async (request) => {
+    if (request.request().method() === 'POST') {
+      writes++
+      expect(request.request().postDataJSON()).toEqual({ expectedRevision: 0, action: 'CONFIRM' })
+      await request.fulfill({ status: 409, json: { code: 409, message: '复核版本已变化，请刷新' } })
+      return
+    }
+    reads++
+    if (reads > 2) {
+      await request.fulfill({ status: 403, json: { code: 403, message: '没有操作权限' } })
+      return
+    }
+    await request.fulfill({ json: { code: 200, data: { writable: true, reviewable: true, status: reads === 1 ? 'OPEN' : 'DEFERRED', revision: reads === 1 ? 0 : 1, events: reads === 1 ? [] : [{ revision: 1, status: 'DEFERRED', actorId: '43', occurredAt: '2026-12-09T00:00:00Z' }], nextBefore: null } } })
+  })
+  await page.goto('/data-relations')
+  await page.getByRole('tab', { name: '历史普查', exact: true }).click()
+  const pane = page.getByRole('tabpanel').filter({ visible: true })
+  await pane.getByRole('row').filter({ has: page.getByRole('cell', { name: '100001 – 100006', exact: true }) }).getByRole('button', { name: '查看', exact: true }).click()
+  await expect(pane.getByRole('heading', { name: '任务 #1', exact: true })).toBeVisible()
+  const dialog = page.getByRole('dialog', { name: '历史异常复核' })
+  const gap = pane.getByRole('row').filter({ has: page.getByRole('cell', { name: '100001', exact: true }) })
+  await gap.getByRole('button', { name: '复核', exact: true }).click()
+  await dialog.getByRole('button', { name: '确认历史异常', exact: true }).click()
+  await expect(dialog.getByText('复核版本已变化，请刷新')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: '重新核实' })).toBeEnabled()
+  expect(writes).toBe(1)
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await gap.getByRole('button', { name: '复核', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await expect(pane.getByText('普查访问权限不足')).toBeVisible()
+  await expect(gap).toHaveCount(0)
+})

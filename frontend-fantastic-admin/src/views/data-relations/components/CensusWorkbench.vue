@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CensusAction, CensusJob, CensusKind, CensusObservation, CensusSummary } from '@/api/modules/census'
+import type { CensusAction, CensusJob, CensusKind, CensusObservation, CensusReviewTarget, CensusSummary } from '@/api/modules/census'
 import { advanceCensusJob, createCensusJob, getCensusIssues, getCensusMatrix, getCensusSummary, listCensusJobs, transitionCensusJob } from '@/api/modules/census'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
@@ -14,10 +14,12 @@ import { getRequestErrorMessage } from '@/utils/request-error-message'
 import { hasPermission } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { candidateFilters, censusLabel, censusTone, linkFilters, shelfFilters } from './census-labels'
+import CensusReviewDialog from './CensusReviewDialog.vue'
 import CensusShelfGroups from './CensusShelfGroups.vue'
 
 const props = defineProps<{ active: boolean }>()
 const emit = defineEmits<{ locate: [shelf: string] }>()
+const reviewTarget = ref<CensusReviewTarget>()
 const scanMode = ref<'ISSUES' | 'GROUPS'>('ISSUES')
 const canLocate = computed(() => hasPermission('record:read') && hasPermission('system:read'))
 const allowed = computed(() => hasPermission('system:manage') && hasPermission('record:manage'))
@@ -66,7 +68,12 @@ const current = computed(() => summary.value?.job)
 const progress = computed(() => current.value?.total ? Math.min(100, current.value.processed / current.value.total * 100) : 0)
 const activeJob = computed(() => selected.value?.status === 'READY' || selected.value?.status === 'PAUSED')
 const numberText = (n?: number) => n == null ? '—' : n.toLocaleString('zh-CN')
+function openReview(entity: string | number) {
+  if (!props.active || !allowed.value || denied.value || !selected.value || commandBusy.value || detailBusy.value) { return }
+  reviewTarget.value = { kind: kind.value, job: selected.value.id, entity: String(entity) }
+}
 function clearDetail() {
+  reviewTarget.value = undefined
   detailVersion++
   detailAbort?.abort()
   selected.value = undefined
@@ -377,7 +384,7 @@ async function command(action: CensusAction | 'ADVANCE') {
             按上架号归集
           </el-radio-button>
         </el-radio-group>
-        <CensusShelfGroups v-if="kind === 'SCAN' && scanMode === 'GROUPS' && current && !detailBusy" :key="`${selected.id}-${current.revision}`" :job-id="selected.id" :can-locate="canLocate && !commandBusy" @denied="deny" @locate="emit('locate', $event)" />
+        <CensusShelfGroups v-if="kind === 'SCAN' && scanMode === 'GROUPS' && current && !detailBusy" :key="`${selected.id}-${current.revision}`" :job-id="selected.id" :can-locate="canLocate && !commandBusy" @denied="deny" @locate="emit('locate', $event)" @review="openReview" />
         <template v-if="kind === 'SHELF' || scanMode === 'ISSUES'">
           <MrrFilterBar embedded>
             <el-select v-if="kind === 'SHELF'" v-model="filter" aria-label="矩阵状态筛选" :disabled="commandBusy">
@@ -404,10 +411,13 @@ async function command(action: CensusAction | 'ADVANCE') {
                 </div>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="100">
+            <el-table-column label="操作" width="145">
               <template #default="{ row }">
                 <el-button link type="primary" :disabled="commandBusy || !canLocate" @click="emit('locate', row.shelf_number)">
                   定位病案
+                </el-button>
+                <el-button link type="primary" :disabled="commandBusy || detailBusy" @click="openReview(row.shelf_number)">
+                  复核
                 </el-button>
               </template>
             </el-table-column>
@@ -429,6 +439,13 @@ async function command(action: CensusAction | 'ADVANCE') {
                 {{ censusLabel(row.candidate_state) }}
               </template>
             </el-table-column>
+            <el-table-column label="操作" width="90">
+              <template #default="{ row }">
+                <el-button link type="primary" :disabled="commandBusy || detailBusy" @click="openReview(row.scan_id)">
+                  复核
+                </el-button>
+              </template>
+            </el-table-column>
             <el-table-column label="观测时间" min-width="170">
               <template #default="{ row }">
                 {{ formatDateTime(row.observed_at) }}
@@ -444,6 +461,7 @@ async function command(action: CensusAction | 'ADVANCE') {
       </div>
     </MrrSectionCard>
     <AppEmpty v-else-if="!listBusy && !listError && !denied" description="选择或创建普查任务后查看观测结果" />
+    <CensusReviewDialog v-if="reviewTarget && active && allowed && !denied" :target="reviewTarget" @close="reviewTarget = undefined" @denied="deny" />
     <MrrDialog v-model="createOpen" title="创建普查任务" :closable="!commandBusy" :close-on-click-overlay="false" :close-on-press-escape="!commandBusy">
       <div class="census-detail">
         <p>{{ kind === 'SHELF' ? '指定已知编号范围，不推断未分配区间。' : '按创建时影像主键上界分批检查，不修改影像。' }}</p>

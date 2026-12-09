@@ -96,3 +96,32 @@ export function getCensusShelfGroups(id: string, after?: string, signal?: AbortS
 export function getCensusShelfIssues(id: string, shelf: string, after?: string, signal?: AbortSignal) {
   return getRequest<CensusPage<CensusObservation>>(`${base}/scan/${id}/shelf-groups/${shelf}/issues`, { params: { after, limit: 50 }, signal, skipGlobalError: true })
 }
+
+export type CensusReviewAction = 'CONFIRM' | 'DEFER' | 'REOPEN'
+export interface CensusReviewEvent {
+  revision: number
+  status: 'OPEN' | 'CONFIRMED' | 'DEFERRED'
+  actorId: string
+  occurredAt: string
+}
+export interface CensusReviewContext {
+  writable: boolean
+  reviewable: boolean
+  status: CensusReviewEvent['status']
+  revision: number
+  events: CensusReviewEvent[]
+  nextBefore: number | null
+}
+export interface CensusReviewTarget {
+  kind: CensusKind
+  job: string
+  entity: string
+}
+export function getCensusReview(target: CensusReviewTarget, before = 0, signal?: AbortSignal) {
+  const { kind, job, entity } = target
+  return getRequest<CensusReviewContext>(`${base}/reviews/${kind}/${job}/${entity}`, { params: { before }, signal, skipGlobalError: true })
+}
+export function decideCensusReview(target: CensusReviewTarget, expectedRevision: number, action: CensusReviewAction) {
+  const { kind, job, entity } = target
+  return postRequest<CensusReviewEvent>(`${base}/reviews/${kind}/${job}/${entity}`, { expectedRevision, action }, { skipGlobalError: true })
+}

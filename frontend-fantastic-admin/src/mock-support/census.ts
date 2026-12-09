@@ -157,3 +157,44 @@ export function demoCensusShelfIssues(id: string, shelf: string, query: Record<s
   if (!job) { return demoError(404, '演示任务不存在') }
   return page(scanRows(job).filter(r => demoObservedShelf(r) === shelf && r.scan_id! > Number(query.after ?? -2147483649)), r => String(r.scan_id), 50)
 }
+
+// Sparse synthetic review events; never mutate the underlying observation.
+const reviewEvents = new Map<string, import('@/api/modules/census').CensusReviewEvent[]>()
+function reviewObservation(kind: string, id: string, entity: string) {
+  const job = jobs.find(j => j.kind === kind && j.id === id)
+  if (!job) { return undefined }
+  return kind === 'SCAN' ? scanRows(job).find(r => String(r.scan_id) === entity) : shelfRows(job).find(r => r.shelf_number === entity)
+}
+function reviewable(kind: string, row: CensusObservation) {
+  if (kind === 'SCAN') { return true }
+  return row.allocation_state !== 'VACANT' || row.master_state !== 'ABSENT'
+    || row.statistics_state !== 'NO_MATCH_OBSERVED' || row.box_state !== 'NO_MATCH_OBSERVED'
+    || !!row.box_exception_observed
+}
+export function demoCensusReview(kind: string, job: string, entity: string, query: Record<string, unknown>) {
+  const observation = reviewObservation(kind, job, entity)
+  if (!observation) { return demoError(404, '历史观测不存在') }
+  const events = reviewEvents.get(JSON.stringify([kind, job, entity])) ?? []
+  const before = Number(query.before ?? 0)
+  const history = events.filter(e => !before || e.revision < before)
+  return demoOk({ writable: true, reviewable: reviewable(kind, observation), status: events[0]?.status ?? 'OPEN', revision: events[0]?.revision ?? 0, events: history.slice(0, 50), nextBefore: history.length > 50 ? history[49].revision : null })
+}
+export function demoCensusReviewDecision(kind: string, job: string, entity: string, body: Record<string, unknown>) {
+  const observation = reviewObservation(kind, job, entity)
+  if (!observation) { return demoError(404, '历史观测不存在') }
+  if (!reviewable(kind, observation)) { return demoError(409, '当前观测无待复核信号') }
+  const key = JSON.stringify([kind, job, entity])
+  const events = reviewEvents.get(key) ?? []
+  const revision = events[0]?.revision ?? 0
+  const current = events[0]?.status ?? 'OPEN'
+  if (body.expectedRevision !== revision) { return demoError(409, '复核版本已变化，请刷新') }
+  const status = body.action === 'CONFIRM' && current === 'OPEN'
+    ? 'CONFIRMED'
+    : body.action === 'DEFER' && current === 'OPEN'
+      ? 'DEFERRED'
+      : body.action === 'REOPEN' && current !== 'OPEN' ? 'OPEN' : null
+  if (!status) { return demoError(409, '当前复核状态不允许此操作') }
+  const event = { revision: revision + 1, status, actorId: '42', occurredAt: hoursAgo(0) } as const
+  reviewEvents.set(key, [event, ...events])
+  return demoOk(event)
+}

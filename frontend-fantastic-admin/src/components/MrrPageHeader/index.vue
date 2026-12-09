@@ -55,14 +55,11 @@ const props = defineProps<{
   width: 32px;
   height: 32px;
   font-size: 16px;
-  color: var(--mrr-primary);
+  color: var(--mrr-tone-primary-ink);
 
-  /*
-   * 实色浅底 + 细描边，与分区卡图标同一做法；DESIGN.md 约定页头不叠加渐变与阴影。
-   * 直接用品牌色 tone 令牌：调色板对浅底 / 描边强度的调整会一并生效，Chrome 86 也有静态回退。
-   */
+  /* 非交互图标底座用淡色分组，不重复描边。 */
   background: var(--mrr-tone-primary-soft);
-  border: 1px solid var(--mrr-tone-primary-border);
+  border: 1px solid transparent;
   border-radius: var(--mrr-radius-md);
 }
 

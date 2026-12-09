@@ -15,35 +15,39 @@ withDefaults(defineProps<{
 <template>
   <div
     class="app-loading mrr-fade-enter"
+    role="status"
+    aria-live="polite"
     aria-busy="true"
     aria-label="内容加载中"
   >
-    <template v-if="type === 'table'">
-      <!-- 表头单独一行、颜色更浅，骨架的轮廓与真实表格一致，结果到达时不跳版。 -->
-      <div class="skeleton-head">
-        <div v-for="j in cols" :key="j" class="skeleton-cell" />
-      </div>
-      <div v-for="i in rows" :key="i" class="skeleton-row" :style="{ '--skeleton-index': i - 1 }">
-        <div v-for="j in cols" :key="j" class="skeleton-cell" />
-      </div>
-    </template>
-    <template v-else-if="type === 'card'">
-      <div class="skeleton-cards">
-        <div v-for="i in cols" :key="i" class="skeleton-card" :style="{ '--skeleton-index': i - 1 }">
-          <div class="skeleton-card-img" />
-          <div class="skeleton-card-line skeleton-card-line--short" />
-          <div class="skeleton-card-line" />
+    <div aria-hidden="true">
+      <template v-if="type === 'table'">
+        <!-- 表头单独一行、颜色更浅，骨架的轮廓与真实表格一致，结果到达时不跳版。 -->
+        <div class="skeleton-head">
+          <div v-for="j in cols" :key="j" class="skeleton-cell" />
         </div>
-      </div>
-    </template>
-    <template v-else-if="type === 'stats'">
-      <div class="skeleton-stats">
-        <div v-for="i in cols" :key="i" class="skeleton-stat" :style="{ '--skeleton-index': i - 1 }">
-          <div class="skeleton-stat-label" />
-          <div class="skeleton-stat-value" />
+        <div v-for="i in rows" :key="i" class="skeleton-row" :style="{ '--skeleton-index': i - 1 }">
+          <div v-for="j in cols" :key="j" class="skeleton-cell" />
         </div>
-      </div>
-    </template>
+      </template>
+      <template v-else-if="type === 'card'">
+        <div class="skeleton-cards">
+          <div v-for="i in cols" :key="i" class="skeleton-card" :style="{ '--skeleton-index': i - 1 }">
+            <div class="skeleton-card-img" />
+            <div class="skeleton-card-line skeleton-card-line--short" />
+            <div class="skeleton-card-line" />
+          </div>
+        </div>
+      </template>
+      <template v-else-if="type === 'stats'">
+        <div class="skeleton-stats">
+          <div v-for="i in cols" :key="i" class="skeleton-stat" :style="{ '--skeleton-index': i - 1 }">
+            <div class="skeleton-stat-label" />
+            <div class="skeleton-stat-value" />
+          </div>
+        </div>
+      </template>
+    </div>
   </div>
 </template>
 

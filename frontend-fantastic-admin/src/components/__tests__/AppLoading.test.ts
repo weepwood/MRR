@@ -1,8 +1,17 @@
-import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { describe, expect, it } from 'vitest'
 import AppLoading from '../AppLoading/index.vue'
 
-describe('AppLoading', () => {
+describe('appLoading', () => {
+  it('以 polite status 播报加载状态，骨架装饰不进入读屏树', () => {
+    const root = mount(AppLoading).get('.app-loading')
+    expect(root.attributes('role')).toBe('status')
+    expect(root.attributes('aria-live')).toBe('polite')
+    expect(root.attributes('aria-busy')).toBe('true')
+    expect(root.attributes('aria-label')).toBe('内容加载中')
+    expect(root.find('[aria-hidden="true"]').exists()).toBe(true)
+  })
+
   it('renders table skeleton with default 5 rows', () => {
     const wrapper = mount(AppLoading, { props: { type: 'table' } })
     expect(wrapper.findAll('.skeleton-row')).toHaveLength(5)

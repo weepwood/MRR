@@ -145,3 +145,14 @@ P1 本地变更：新增 CensusAutoWorker 与 V20261210000000__census_auto_execu
 - Java21 + 隔离PG16：FlywayFreshDatabasePostgresqlIT,DataRelationOverviewPostgresqlIT,DataRelationServiceImplTest,ShelfRegistrationServiceTest,DataQualityServiceImplTest 共48项通过，0失败/跳过。新增测试通过Spring事务代理、真实SQL与合成数据验证全局关闭、手动任务、维护模式、原调度入口、独立连接持锁竞争不计失败、轮流推进、所有者拒绝暂停、5次注入失败及退避、暂停保留检查点、恢复完成。授权层用Mock模拟撤权，尚未进行真实HTTP权限与全应用启动验收。
 - 未接入HTTP、前端或生产，尚无实际三千万行吞吐、数据库压力反馈、自适应缩批、原质量cron冲突后的补偿重试及任务永久失败历史。新增默认关闭的开关只供后续集成，当前不应直接启用生产。下一步转向只读结果查询、异常统计与安全接口。
 - 回滚：未部署可撤销提交；部署后关闭自动执行并保留历史，以前向迁移修复。未修改已有迁移或业务数据。
+
+## R5 首批：普查只读查询与分类投影
+
+新增 CensusQueryController / CensusQueryService，沿用 /api/v1/system/data-relations/census：
+- GET /jobs?kind=SCAN|SHELF&before=&limit=，按任务ID降序游标分页，返回进度、状态、规则版本、失败原因及时间。
+- GET /scan/{id}/summary 与 /shelf/{id}/summary，分别展示影像异常二维分类计数与上架号各数据维度观测统计；GET /scan/{id}/issues 支持 link/candidate 分类筛选；GET /shelf/{id}/matrix 支持明确的状态筛选与编号升序游标。分页上限100，ID及上架号等可能超JS精确范围的编号以字符串返回（影像ID为int）。缺失任务拒绝，不返回假空列表。
+- V20261210010000__census_query_projection.sql 新增影像分类累积表和两种异常筛选索引。影像批次将异常明细、分类增量、计数与检查点一起提交，摘要不对百万异常或业务影像原表全量COUNT。旧任务若先前未累积分类，按分类总数和异常总数核对覆盖，明确 categoryCoverageComplete=false，不补造分类或当作零；未实现旧任务回填。新索引仅针对治理表，正式部署前确认表规模与迁移窗口。
+- 上架号统计仅聚合固定任务最多10万观测行，5秒只读事务、4秒语句超时；摘要使用REPEATABLE READ保持计数一致。筛选为闭集，参数绑定；矩阵保留独立证据维度，GAP_UNVERIFIED只表示登记未知且主档未发现，VACANT_REGISTERED仅表示登记为空号，不代表其他来源已核实，ALLOCATED_MASTER_ABSENT仅表示分配声明与主档观测不一致。患者及影像状态仍为局部观察，未接入跨任务影像病案聚合。筛选可重叠，不能直接相加为唯一病案数。
+- 所有5条GET要求 system:manage 和 record:manage，服务层重新检查授权，响应 private,no-store；纳入既有医疗披露审计强制 INTENT/OUTCOME，审计不可用拒绝披露。无新增写接口、无前端修改、无生产访问；查询仅持久化任务结果，并非实时扫描。
+- Java21 + 隔离PG16：FlywayFreshDatabasePostgresqlIT,InternalDisclosureAuditPostgresqlIT,DiagnosticEndpointPermissionsTest,DataRelationOverviewPostgresqlIT,DataQualityServiceImplTest 共60项通过，0失败/跳过。新增真实数据库场景验证多批次分类累计、历史覆盖不足、两个游标方向、筛选、非法分类和匿名拒绝；新增MockMvc+真实审计表场景验证缺权限403、审计写失败503且不调用服务、成功先持久化INTENT后披露且OUTCOME保存、no-store。医疗授权及部分HTTP业务服务使用Mock，未完成全应用真实授权与性能验收。
+- 下一步接入现有工作台，优先实现任务列表、摘要、矩阵及异常分页，并补齐受控操作API；不自动开启生产普查。

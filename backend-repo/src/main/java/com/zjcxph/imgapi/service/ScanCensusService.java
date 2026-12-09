@@ -129,7 +129,12 @@ public class ScanCensusService {
                     INSERT INTO app.mrr_scan_census_issue(job_id,scan_id,link_state,candidate_state,observed_at)
                     SELECT ?,scan_id,link_state,candidate_state,statement_timestamp()
                     FROM page WHERE link_state NOT IN ('INACTIVE','LINKED_MATCH')
-                    RETURNING scan_id
+                    RETURNING job_id,scan_id,link_state,candidate_state
+                ), categories AS (
+                    INSERT INTO app.mrr_scan_census_category AS c(job_id,link_state,candidate_state,observed_count)
+                    SELECT job_id,link_state,candidate_state,count(*) FROM issues GROUP BY job_id,link_state,candidate_state
+                    ON CONFLICT(job_id,link_state,candidate_state) DO UPDATE
+                    SET observed_count=c.observed_count+EXCLUDED.observed_count
                 ), delta AS (
                     SELECT summary.*, (SELECT count(*) FROM issues) AS anomalies,
                            CASE WHEN scanned<? THEN ? ELSE last_id END AS next_id

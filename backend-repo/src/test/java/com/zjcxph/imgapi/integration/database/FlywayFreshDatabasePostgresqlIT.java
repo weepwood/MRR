@@ -520,6 +520,75 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
         }
     }
 
+    @Test
+    @DisplayName("普查查询投影保留分类覆盖边界与游标，统计不扫描影像原表")
+    void censusQueryProjectionPreservesCoverageAndFilters() throws Exception {
+        String adminUrl=postgresqlJdbcUrl();
+        String database="mrr_census_query_"+UUID.randomUUID().toString().replace("-","").substring(0,12);
+        createDatabase(adminUrl,database);
+        try {
+            String url=databaseUrl(adminUrl,database);
+            assertThat(newFlyway(url).migrate().success).isTrue();
+            var ds=new org.springframework.jdbc.datasource.DriverManagerDataSource(url,postgresqlUsername(),postgresqlPassword());
+            var jdbc=new org.springframework.jdbc.core.JdbcTemplate(ds);
+            var tx=new org.springframework.transaction.support.TransactionTemplate(
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(ds));
+            var gate=new com.zjcxph.imgapi.service.CensusExecutionGate(jdbc,0);
+            var readiness=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.DeploymentReadinessService.class);
+            var maintenance=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.MaintenanceModeService.class);
+            var access=org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class);
+            var actor=new com.zjcxph.imgapi.common.AuthSession(); actor.setId(42L);
+            org.mockito.Mockito.when(access.requireCurrentWrite("system:manage","record:manage")).thenReturn(actor);
+            var shelf=new com.zjcxph.imgapi.service.ShelfCensusService(jdbc,new com.zjcxph.imgapi.repository.DataRelationRepository(jdbc),access,readiness,maintenance,gate,true);
+            var scan=new com.zjcxph.imgapi.service.ScanCensusService(jdbc,access,readiness,maintenance,gate,true);
+            var query=new com.zjcxph.imgapi.service.CensusQueryService(jdbc,access,shelf,scan);
+            jdbc.update("INSERT INTO app.mr_scan(bah,uploadflag) VALUES ('123',1),('456',1),('789',0),('10000000',1)");
+            long scanId=Long.parseLong(tx.execute(t->scan.create()).id());
+            tx.execute(t->scan.advance(scanId,0,2));
+            tx.execute(t->scan.advance(scanId,1,2));
+            long shelfId=Long.parseLong(tx.execute(t->shelf.create(8,12)).id());
+            tx.execute(t->shelf.advance(shelfId,0));
+            long nextShelfId=Long.parseLong(tx.execute(t->shelf.create(100,101)).id());
+            com.zjcxph.imgapi.utils.AuthContext.setCurrentUser(actor);
+            try {
+                var scanSummary=tx.execute(t->query.scanSummary(scanId));
+                assertThat(scanSummary.categoryCoverageComplete()).isTrue();
+                assertThat(scanSummary.classifiedAnomalies()).isEqualTo(3);
+                assertThat(scanSummary.categories()).hasSize(2);
+                assertThat(scanSummary.job().inactiveCount()).isEqualTo(1);
+                var issues=tx.execute(t->query.scanIssues(scanId,null,"UNLINKED","NO_CANDIDATE",1));
+                assertThat(issues.rows()).hasSize(1);
+                assertThat(issues.nextCursor()).isNotNull();
+                assertThat(tx.execute(t->query.scanIssues(scanId,Integer.valueOf(issues.nextCursor()),"UNLINKED","NO_CANDIDATE",1)).rows()).hasSize(1);
+                var jobs=tx.execute(t->query.jobs("SHELF",null,1));
+                assertThat(jobs.rows().getFirst()).containsEntry("id",Long.toString(nextShelfId));
+                assertThat(tx.execute(t->query.jobs("SHELF",Long.valueOf(jobs.nextCursor()),1)).rows().getFirst()).containsEntry("id",Long.toString(shelfId));
+                var matrix=tx.execute(t->query.shelfMatrix(shelfId,0,"GAP_UNVERIFIED",3));
+                assertThat(matrix.rows()).extracting(r->r.get("shelf_number")).containsExactly("8","9","10");
+                assertThat(matrix.nextCursor()).isEqualTo("10");
+                assertThat(tx.execute(t->query.shelfMatrix(shelfId,10,"GAP_UNVERIFIED",3)).rows()).extracting(r->r.get("shelf_number")).containsExactly("11","12");
+                assertThat(tx.execute(t->query.shelfMatrix(shelfId,0,"VACANT_REGISTERED",10)).rows()).isEmpty();
+                assertThat(tx.execute(t->query.shelfSummary(shelfId)).categories()).hasSize(7);
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->query.jobs("SCAN;DROP TABLE",null,1)))
+                    .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->query.scanIssues(scanId,null,"unknown",null,10)))
+                    .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+                // Simulate an old job whose category counters predate this migration.
+                jdbc.update("DELETE FROM app.mrr_scan_census_category WHERE job_id=?",scanId);
+                var uncovered=tx.execute(t->query.scanSummary(scanId));
+                assertThat(uncovered.categoryCoverageComplete()).isFalse();
+                assertThat(uncovered.job().anomalyCount()).isEqualTo(3);
+                assertThat(uncovered.classifiedAnomalies()).isZero();
+            } finally {
+                com.zjcxph.imgapi.utils.AuthContext.clear();
+            }
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->query.jobs("SHELF",null,1)))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("登录");
+        } finally {
+            dropDatabase(adminUrl,database);
+        }
+    }
+
     @ParameterizedTest(name = "staged={0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("旧正式基线升级，保留原有业务数据及迁移校验信息")
@@ -611,8 +680,8 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(latest.info().pending()).extracting(info -> info.getVersion().getVersion())
                         .containsExactly("20261204010000", "20261204020000", "20261204030000",
                                 "20261204040000", "20261204050000", "20261204060000",
-                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000");
-                assertThat(latest.migrate().migrationsExecuted).isEqualTo(14);
+                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000");
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(15);
                 assertThat(singleString(sql, "SELECT count(*) FROM app.mrr_shelf_registration_event")).isEqualTo("0");
                 assertThat(singleString(sql, "SELECT count(*) FROM app.v_mrr_shelf_registration_current")).isEqualTo("0");
                 assertThat(migrationSnapshot(sql, version)).isEqualTo(checksums);

@@ -239,6 +239,20 @@ body .el-dialog.mrr-dialog-shell.mrr-dialog-shell--business {
   width: min(var(--el-dialog-width, 540px), calc(100vw - 24px));
 }
 
+/* Opt-in long detail surface: async content states share one viewport.
+ * Keep content-sized forms and confirmations unchanged. */
+body .el-dialog.mrr-dialog-shell.mrr-dialog-shell--business.mrr-dialog-shell--detail {
+  height: min(820px, calc(100vh - 48px));
+  max-height: calc(100vh - 48px);
+}
+
+@media (max-width: 760px) {
+  body .el-dialog.mrr-dialog-shell.mrr-dialog-shell--business.mrr-dialog-shell--detail {
+    height: min(820px, calc(100vh - 32px));
+    max-height: calc(100vh - 32px);
+  }
+}
+
 body .el-dialog.is-align-center:not(.mrr-dialog-shell),
 body .el-dialog.mrr-dialog-shell.mrr-dialog-shell--business.is-align-center {
   margin: auto;

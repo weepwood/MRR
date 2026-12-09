@@ -468,8 +468,8 @@ onMounted(loadData)
       <template #pagination><el-pagination v-model:current-page="pageNum" v-model:page-size="pageSize" :page-sizes="[10, 20, 50, 100]" :total="total" layout="total, prev, pager, next, jumper, sizes" @size-change="handleSizeChange" @current-change="handlePageChange" /></template>
     </MrrDataTablePanel>
 
-    <MrrDialog v-model="detailVisible" align-center title="审计详情" width="min(820px, 92vw)" class="audit-detail" :destroy-on-close="false" :footer="false">
-      <AppLoading v-if="detailLoading" />
+    <MrrDialog v-model="detailVisible" align-center title="审计详情" sizing="detail" width="min(820px, 92vw)" class="audit-detail" :destroy-on-close="false" :footer="false">
+      <AppLoading v-if="detailLoading" :cols="isNarrowScreen ? 1 : 2" :rows="isNarrowScreen ? 6 : 8" />
       <AppError v-else-if="detailError" :message="detailError" @retry="retryDetail" />
       <el-descriptions v-else-if="currentLog" direction="vertical" class="mrr-detail-descriptions" :column="isNarrowScreen ? 1 : 2" border>
         <el-descriptions-item label="Request ID">{{ currentLog.requestId || '-' }}</el-descriptions-item>

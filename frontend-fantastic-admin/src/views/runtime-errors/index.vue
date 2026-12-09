@@ -526,13 +526,13 @@ function levelTagType(level: string) {
       </template>
     </MrrDataTablePanel>
 
-    <MrrDialog v-model="detailVisible" align-center title="运行错误详情" width="880px" :destroy-on-close="false" :footer="false" @closed="restoreDetailFocus">
+    <MrrDialog v-model="detailVisible" align-center title="运行错误详情" sizing="detail" width="880px" :destroy-on-close="false" :footer="false" @closed="restoreDetailFocus">
       <div v-if="current && canReadAccessLogs && current?.requestId" class="detail-links">
         <el-button size="small" @click="openAccessLog(current?.requestId)">
           查看访问记录
         </el-button>
       </div>
-      <AppLoading v-if="detailLoading" type="card" :cols="1" />
+      <AppLoading v-if="detailLoading" :cols="isNarrowScreen ? 1 : 2" :rows="isNarrowScreen ? 6 : 10" />
       <AppError v-else-if="detailError" :message="detailError" @retry="retryDetail" />
       <div v-else-if="current" class="error-detail-content">
         <h3 class="error-detail-heading">事件概况</h3>

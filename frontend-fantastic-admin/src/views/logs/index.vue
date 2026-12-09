@@ -434,7 +434,7 @@ function statusTagType(status: string | number) {
       </template>
     </MrrDataTablePanel>
 
-    <MrrDialog v-model="detailVisible" align-center title="接口访问审计详情" width="min(900px, 92vw)" class="log-detail" :destroy-on-close="false" :footer="false">
+    <MrrDialog v-model="detailVisible" align-center title="接口访问审计详情" sizing="detail" width="min(900px, 92vw)" class="log-detail" :destroy-on-close="false" :footer="false">
       <AppLoading v-if="detailLoading" :cols="isNarrowScreen ? 1 : 2" :rows="isNarrowScreen ? 6 : 10" />
       <AppError v-else-if="detailError" :message="detailError" @retry="retryDetail" />
       <el-descriptions v-else-if="currentLog" direction="vertical" class="mrr-detail-descriptions" :column="isNarrowScreen ? 1 : 2" border>
@@ -511,32 +511,7 @@ function statusTagType(status: string | number) {
   vertical-align: middle;
 }
 
-/* Reserve the final detail viewport before the asynchronous request completes.
- * Loading/error/loaded content must not resize or recenter the dialog.
- * Ordinary content-sized MrrDialog consumers retain their existing sizing. */
-:global(.log-detail.el-dialog) {
-  display: flex;
-  flex-direction: column;
-  height: min(820px, calc(100vh - 48px));
-  max-height: calc(100vh - 48px);
-}
-
-:global(.log-detail .el-dialog__header) {
-  flex: 0 0 auto;
-}
-
-:global(.log-detail .el-dialog__body) {
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-
 @media (max-width: 760px) {
-  :global(.log-detail.el-dialog) {
-    height: min(820px, calc(100vh - 32px));
-    max-height: calc(100vh - 32px);
-  }
-
   :global(.log-detail .el-descriptions__label) {
     width: 38%;
   }

@@ -14,6 +14,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 /** Explicit single-batch execution; no business-table mutation. */
 @Service
@@ -75,13 +76,24 @@ public class ShelfCensusService {
     @Transactional(timeout=5)
     public Job create(long from,long to) { return create(from,to,false); }
     @Transactional(timeout=5)
-    public Job create(long from,long to,boolean automatic) {
+    public Job create(long from,long to,boolean automatic) { return create(from,to,automatic,null); }
+    @Transactional(timeout=5)
+    public Job create(long from,long to,boolean automatic,UUID creationKey) {
         if(from<=0 || to<from || to-from>=100000)
             throw new BusinessException(400,"普查区间必须为正整数且最多100000个编号");
         long actor=actor();
+        if(creationKey!=null) {
+            var previous=jdbc.query("SELECT "+FIELDS+" FROM app.mrr_shelf_census_job WHERE requested_by=? AND creation_key=?",ShelfCensusService::map,actor,creationKey);
+            if(!previous.isEmpty()) {
+                var job=previous.getFirst();
+                if(job.autoRun()!=automatic || !job.startSjh().equals(Long.toString(from)) || !job.endSjh().equals(Long.toString(to)))
+                    throw new BusinessException(409,"创建请求参数已变化");
+                return job;
+            }
+        }
         try {
-            return jdbc.queryForObject("INSERT INTO app.mrr_shelf_census_job(start_sjh,end_sjh,requested_by,updated_by,rule_version,auto_run) VALUES (?,?,?,?,?,?) RETURNING "+FIELDS,
-                    ShelfCensusService::map,from,to,actor,actor,RULE_VERSION,automatic);
+            return jdbc.queryForObject("INSERT INTO app.mrr_shelf_census_job(start_sjh,end_sjh,requested_by,updated_by,rule_version,auto_run,creation_key) VALUES (?,?,?,?,?,?,?) RETURNING "+FIELDS,
+                    ShelfCensusService::map,from,to,actor,actor,RULE_VERSION,automatic,creationKey);
         } catch(DuplicateKeyException conflict) {
             throw new BusinessException(409,"已有未结束的上架号普查");
         }

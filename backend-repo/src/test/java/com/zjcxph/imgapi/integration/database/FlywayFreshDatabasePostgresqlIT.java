@@ -589,6 +589,64 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
         }
     }
 
+    @Test
+    @DisplayName("普查创建幂等键绑定操作者及参数，完成后重放不创建新任务")
+    void censusCreationIdempotencyAndVersionControl() throws Exception {
+        String adminUrl=postgresqlJdbcUrl();
+        String database="mrr_census_cmd_"+UUID.randomUUID().toString().replace("-","").substring(0,12);
+        createDatabase(adminUrl,database);
+        try {
+            String url=databaseUrl(adminUrl,database);
+            assertThat(newFlyway(url).migrate().success).isTrue();
+            var ds=new org.springframework.jdbc.datasource.DriverManagerDataSource(url,postgresqlUsername(),postgresqlPassword());
+            var jdbc=new org.springframework.jdbc.core.JdbcTemplate(ds);
+            var tx=new org.springframework.transaction.support.TransactionTemplate(
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(ds));
+            var gate=new com.zjcxph.imgapi.service.CensusExecutionGate(jdbc,0);
+            var readiness=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.DeploymentReadinessService.class);
+            var maintenance=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.MaintenanceModeService.class);
+            var access=org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class);
+            var actor=new com.zjcxph.imgapi.common.AuthSession();actor.setId(42L);
+            org.mockito.Mockito.when(access.requireCurrentWrite("system:manage","record:manage")).thenReturn(actor);
+            var shelf=new com.zjcxph.imgapi.service.ShelfCensusService(jdbc,new com.zjcxph.imgapi.repository.DataRelationRepository(jdbc),access,readiness,maintenance,gate,true);
+            var scan=new com.zjcxph.imgapi.service.ScanCensusService(jdbc,access,readiness,maintenance,gate,true);
+            var key=UUID.randomUUID();
+            var shelfJob=tx.execute(t->shelf.create(1,2,false,key));
+            long shelfId=Long.parseLong(shelfJob.id());
+            assertThat(tx.<com.zjcxph.imgapi.service.ShelfCensusService.Job>execute(t->shelf.create(1,2,false,key))).isEqualTo(shelfJob);
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->shelf.create(1,3,false,key)))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("参数");
+            var complete=tx.execute(t->shelf.advance(shelfId,0));
+            assertThat(complete.status()).isEqualTo("COMPLETED");
+            assertThat(tx.<com.zjcxph.imgapi.service.ShelfCensusService.Job>execute(t->shelf.create(1,2,false,key))).isEqualTo(complete);
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->shelf.advance(shelfId,0)))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("版本");
+            jdbc.update("INSERT INTO app.mr_scan(bah,uploadflag) VALUES ('123',1),('456',1)");
+            var scanJob=tx.execute(t->scan.create(false,key));
+            long scanId=Long.parseLong(scanJob.id());
+            assertThat(tx.<com.zjcxph.imgapi.service.ScanCensusService.Job>execute(t->scan.create(false,key))).isEqualTo(scanJob);
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->scan.create(true,key)))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("参数");
+            var paused=tx.execute(t->scan.transition(scanId,0,"PAUSE"));
+            assertThat(paused.status()).isEqualTo("PAUSED");
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->scan.transition(scanId,0,"RESUME")))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("版本");
+            tx.execute(t->scan.transition(scanId,1,"RESUME"));
+            var done=tx.execute(t->scan.advance(scanId,2,10));
+            assertThat(done.status()).isEqualTo("COMPLETED");
+            assertThat(tx.<com.zjcxph.imgapi.service.ScanCensusService.Job>execute(t->scan.create(false,key))).isEqualTo(done);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_scan_census_job",Long.class)).isEqualTo(1L);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_shelf_census_job",Long.class)).isEqualTo(1L);
+            var another=new com.zjcxph.imgapi.common.AuthSession();another.setId(43L);
+            org.mockito.Mockito.when(access.requireCurrentWrite("system:manage","record:manage")).thenReturn(another);
+            var other=tx.execute(t->scan.create(false,key));
+            assertThat(other.id()).isNotEqualTo(scanJob.id());
+            assertThat(jdbc.queryForObject("SELECT requested_by FROM app.mrr_scan_census_job WHERE id=?",Long.class,Long.parseLong(other.id()))).isEqualTo(43L);
+        } finally {
+            dropDatabase(adminUrl,database);
+        }
+    }
+
     @ParameterizedTest(name = "staged={0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("旧正式基线升级，保留原有业务数据及迁移校验信息")
@@ -680,8 +738,8 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(latest.info().pending()).extracting(info -> info.getVersion().getVersion())
                         .containsExactly("20261204010000", "20261204020000", "20261204030000",
                                 "20261204040000", "20261204050000", "20261204060000",
-                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000");
-                assertThat(latest.migrate().migrationsExecuted).isEqualTo(15);
+                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000");
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(16);
                 assertThat(singleString(sql, "SELECT count(*) FROM app.mrr_shelf_registration_event")).isEqualTo("0");
                 assertThat(singleString(sql, "SELECT count(*) FROM app.v_mrr_shelf_registration_current")).isEqualTo("0");
                 assertThat(migrationSnapshot(sql, version)).isEqualTo(checksums);

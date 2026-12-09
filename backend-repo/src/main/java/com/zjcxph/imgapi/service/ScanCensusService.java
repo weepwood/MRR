@@ -14,6 +14,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 /** Bounded execution of versioned scan-link observations. No repair. */
 @Service
@@ -75,15 +76,25 @@ public class ScanCensusService {
     @Transactional(timeout=5)
     public Job create() { return create(false); }
     @Transactional(timeout=5)
-    public Job create(boolean automatic) {
+    public Job create(boolean automatic) { return create(automatic,null); }
+    @Transactional(timeout=5)
+    public Job create(boolean automatic,UUID creationKey) {
         long actor=actor();
+        if(creationKey!=null) {
+            var previous=jdbc.query("SELECT "+FIELDS+" FROM app.mrr_scan_census_job WHERE requested_by=? AND creation_key=?",ScanCensusService::map,actor,creationKey);
+            if(!previous.isEmpty()) {
+                var job=previous.getFirst();
+                if(job.autoRun()!=automatic) throw new BusinessException(409,"创建请求参数已变化");
+                return job;
+            }
+        }
         long upper=jdbc.queryForObject("SELECT coalesce((SELECT id::bigint FROM app.mr_scan ORDER BY id DESC LIMIT 1),?)",Long.class,BEFORE_FIRST_ID);
         try {
             return jdbc.queryForObject("""
-                    INSERT INTO app.mrr_scan_census_job(upper_id,rule_version,status,requested_by,updated_by,auto_run)
-                    VALUES (?,?,?,?,?,?) RETURNING
+                    INSERT INTO app.mrr_scan_census_job(upper_id,rule_version,status,requested_by,updated_by,auto_run,creation_key)
+                    VALUES (?,?,?,?,?,?,?) RETURNING
                     """+FIELDS,ScanCensusService::map,upper,RULE_VERSION,
-                    upper==BEFORE_FIRST_ID?"COMPLETED":"READY",actor,actor,automatic);
+                    upper==BEFORE_FIRST_ID?"COMPLETED":"READY",actor,actor,automatic,creationKey);
         } catch(DuplicateKeyException conflict) {
             throw new BusinessException(409,"已有未结束的影像普查");
         }

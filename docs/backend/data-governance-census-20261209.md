@@ -156,3 +156,13 @@ P1 本地变更：新增 CensusAutoWorker 与 V20261210000000__census_auto_execu
 - 所有5条GET要求 system:manage 和 record:manage，服务层重新检查授权，响应 private,no-store；纳入既有医疗披露审计强制 INTENT/OUTCOME，审计不可用拒绝披露。无新增写接口、无前端修改、无生产访问；查询仅持久化任务结果，并非实时扫描。
 - Java21 + 隔离PG16：FlywayFreshDatabasePostgresqlIT,InternalDisclosureAuditPostgresqlIT,DiagnosticEndpointPermissionsTest,DataRelationOverviewPostgresqlIT,DataQualityServiceImplTest 共60项通过，0失败/跳过。新增真实数据库场景验证多批次分类累计、历史覆盖不足、两个游标方向、筛选、非法分类和匿名拒绝；新增MockMvc+真实审计表场景验证缺权限403、审计写失败503且不调用服务、成功先持久化INTENT后披露且OUTCOME保存、no-store。医疗授权及部分HTTP业务服务使用Mock，未完成全应用真实授权与性能验收。
 - 下一步接入现有工作台，优先实现任务列表、摘要、矩阵及异常分页，并补齐受控操作API；不自动开启生产普查。
+
+## R5 第二批：普查任务操作接口与创建幂等
+
+新增 CensusCommandController，沿用 /api/v1/system/data-relations/census：
+- POST /scan/jobs 接收 creationKey(UUID字符串)、automatic；POST /shelf/jobs 另接收 from/to（十进制字符串）。创建时明确选择自动执行，默认手动。原各执行开关保持默认关闭。
+- POST /scan/{id}/advance 接收 revision（十进制字符串）和可选 batchSize（默认250）；POST /shelf/{id}/advance 接收 revision；POST /scan/{id}/transition/{operation} 与 /shelf/{id}/transition/{operation} 接收 revision，operation 仅 PAUSE/RESUME/CANCEL。继续复用已有批次锁、事务、授权、状态与版本约束，不新增修复或登记写入。
+- 新增 V20261210020000__census_creation_idempotency.sql：两类任务独立保存 nullable creation_key UUID，按创建者+键唯一，既有内部任务不补造键。当前授权检查通过后重放原键返回原任务当前状态（包括已结束），不同范围或自动选项拒绝；不同创建者隔离。授权事务锁与唯一索引保护并发，竞争返回409时应原键重试或刷新，不更换键盲目重建。单批和状态转换使用预期版本拒绝重复执行，不承诺原响应重放。
+- 所有6条POST要求 system:manage 与 record:manage，复用 MedicalAccess.requireCurrentWrite、医疗披露审计 INTENT/OUTCOME、private,no-store。审计准入失败时拒绝调用业务服务；不保存原始请求体。已提交业务结果遇到响应丢失应查询当前任务；审计结果写失败不撤销已提交的业务事务。关闭执行/维护模式时既有服务也拒绝状态写入，自动任务同时停止推进；恢复操作需满足原开关和授权。
+- 测试：Java21 + 隔离PG16，FlywayFreshDatabasePostgresqlIT,InternalDisclosureAuditPostgresqlIT,DiagnosticEndpointPermissionsTest,DataRelationOverviewPostgresqlIT,DataQualityServiceImplTest 共62项通过，0失败/跳过。验证创建重放、完成后重放、参数变更冲突、创建者隔离、陈旧版本拒绝、权限403、审计失败503且业务未调用、成功INTENT/OUTCOME、非法版本400和no-store。首次测试编译的AssertJ泛型重载歧义已通过显式类型参数修复。服务授权Mock及部分HTTP服务Mock，未完成真实账号和并发HTTP端到端验收。
+- 本轮未修改前端、未访问生产库、未开启自动执行。下一阶段直接接入现有数据关联工作台（任务列表、进度、创建及暂停/恢复/取消、异常矩阵和筛选），结合mock与本地实际页面验收；病案级影像聚合仍待实施。

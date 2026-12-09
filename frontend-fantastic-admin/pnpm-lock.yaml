@@ -5,26 +5,31 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  qs: ^6.16.0
+  '@nuxt/schema@>=4.0.0 <4.6.4': 4.6.4
+  '@typescript-eslint/typescript-estree@8.71.2>minimatch': 11.0.10
+  baseline-browser-mapping@>=2.0.0 <2.11.0: 2.11.0
+  browserslist@>=4.0.0 <4.28.7: 4.28.7
+  cross-spawn@>=7.0.0 <7.1.1: 7.1.1
+  editorconfig>minimatch: 11.0.10
+  fast-uri@>=3.0.0 <3.1.9: 3.1.9
+  import-from-string>esbuild: 0.25.12
+  js-beautify>glob: 14.0.6
+  js-yaml@>=4.0.0 <4.3.2: 4.3.2
+  micromark-extension-math>katex: 0.18.10
+  minimatch@>=11.0.0 <11.0.10: 11.0.10
   node-plop>handlebars: 4.7.10
   npm-run-all2>shell-quote: 1.12.0
-  terser: 5.51.3
-  cross-spawn@>=7.0.0 <7.1.1: 7.1.1
-  fast-uri@>=3.0.0 <3.1.9: 3.1.9
-  js-yaml@>=4.0.0 <4.3.2: 4.3.2
-  svgo@>=4.0.0 <4.1.0: 4.1.0
-  browserslist@>=4.0.0 <4.28.7: 4.28.7
-  baseline-browser-mapping@>=2.0.0 <2.11.0: 2.11.0
   picomatch@>=4.0.0 <4.0.4: 4.0.4
-  '@nuxt/schema@>=4.0.0 <4.6.4': 4.6.4
-  minimatch@>=11.0.0 <11.0.10: 11.0.10
-  import-from-string>esbuild: 0.25.12
-  vite-plugin-fake-server>esbuild: 0.28.1
-  micromark-extension-math>katex: 0.18.10
-  '@typescript-eslint/typescript-estree@8.71.2>minimatch': 11.0.10
-  js-beautify>glob: 14.0.6
-  editorconfig>minimatch: 11.0.10
+  qs: ^6.16.0
   readdir-glob>minimatch: 11.0.10
+  svgo@>=4.0.0 <4.1.0: 4.1.0
+  terser: 5.51.3
+  vite-plugin-fake-server>esbuild: 0.28.1
+
+patchedDependencies:
+  element-plus@2.14.3:
+    hash: 083f50f122b953040df9e0f44911c653a293825d44deba422cf81f6126b34e75
+    path: patches/element-plus@2.14.3.patch
 
 importers:
 
@@ -59,7 +64,7 @@ importers:
         version: 6.1.0
       element-plus:
         specifier: ^2.14.3
-        version: 2.14.3(vue@3.5.45(typescript@6.0.3))
+        version: 2.14.3(patch_hash=083f50f122b953040df9e0f44911c653a293825d44deba422cf81f6126b34e75)(vue@3.5.45(typescript@6.0.3))
       eruda:
         specifier: ^3.4.3
         version: 3.4.3
@@ -10638,7 +10643,7 @@ snapshots:
 
   electron-to-chromium@1.5.485: {}
 
-  element-plus@2.14.3(vue@3.5.45(typescript@6.0.3)):
+  element-plus@2.14.3(patch_hash=083f50f122b953040df9e0f44911c653a293825d44deba422cf81f6126b34e75)(vue@3.5.45(typescript@6.0.3)):
     dependencies:
       '@ctrl/tinycolor': 4.2.0
       '@element-plus/icons-vue': 2.3.2(vue@3.5.45(typescript@6.0.3))

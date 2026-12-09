@@ -35,3 +35,7 @@ ignoredBuiltDependencies:
   - core-js
   - esbuild
   - simple-git-hooks
+
+# Temporary version-scoped overlay ownership fix; remove after upstream regression passes.
+patchedDependencies:
+  element-plus@2.14.3: patches/element-plus@2.14.3.patch

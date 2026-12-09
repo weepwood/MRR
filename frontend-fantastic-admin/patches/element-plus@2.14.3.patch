@@ -1,0 +1,208 @@
+diff --git a/es/hooks/use-lockscreen/index.mjs b/es/hooks/use-lockscreen/index.mjs
+index b34452c2ffe05d9dbbf33da27010fe41d86f997d..8b064b7d570bed2bb6b73688926314c6787c8a95 100644
+--- a/es/hooks/use-lockscreen/index.mjs
++++ b/es/hooks/use-lockscreen/index.mjs
+@@ -9,42 +9,71 @@ import { computed, isRef, onScopeDispose, watch } from "vue";
+ * When the trigger became true, it assumes modal is now opened and vice versa.
+ * @param trigger {Ref<boolean>}
+ */
++// MRR: share lock ownership across overlays, including pending exits.
++const bodyLocks = new WeakMap();
+ const useLockscreen = (trigger, options = {}) => {
+ 	if (!isRef(trigger)) throwError("[useLockscreen]", "You need to pass a ref param to this function");
+ 	const ns = options.ns || useNamespace("popup");
+ 	const hiddenCls = computed(() => ns.bm("parent", "hidden"));
+-	let scrollBarWidth = 0;
+-	let withoutHiddenClass = false;
+-	let bodyWidth = "0";
+-	let cleaned = false;
+-	const cleanup = () => {
+-		if (cleaned) return;
+-		cleaned = true;
+-		setTimeout(() => {
+-			if (typeof document === "undefined") return;
+-			if (withoutHiddenClass && document) {
+-				document.body.style.width = bodyWidth;
+-				removeClass(document.body, hiddenCls.value);
++	let lease;
++	let releaseTimer;
++	const cancelRelease = () => {
++		if (releaseTimer !== undefined) clearTimeout(releaseTimer);
++		releaseTimer = undefined;
++	};
++	const acquire = () => {
++		cancelRelease();
++		if (lease || typeof document === "undefined" || !document.body) return;
++		const body = document.body;
++		const cls = hiddenCls.value;
++		let state = bodyLocks.get(body);
++		if (!state) {
++			state = { count: 0, classes: new Map(), width: body.style.width, widthPriority: body.style.getPropertyPriority("width"), compensated: false };
++			bodyLocks.set(body, state);
++		}
++		let entry = state.classes.get(cls);
++		if (!entry) {
++			entry = { count: 0, owned: !hasClass(body, cls) };
++			state.classes.set(cls, entry);
++			if (entry.owned) {
++				if (state.count === 0) {
++					const scrollBarWidth = getScrollBarWidth(ns.namespace.value);
++					const bodyHasOverflow = document.documentElement.clientHeight < body.scrollHeight;
++					const bodyOverflowY = getStyle(body, "overflowY");
++					if (scrollBarWidth > 0 && (bodyHasOverflow || bodyOverflowY === "scroll")) {
++						body.style.width = `calc(100% - ${scrollBarWidth}px)`;
++						state.compensated = true;
++					}
++				}
++				addClass(body, cls);
+ 			}
+-		}, 200);
++		}
++		entry.count++;
++		state.count++;
++		lease = { body, cls, state, entry };
+ 	};
+-	watch(trigger, (val) => {
+-		if (!val) {
+-			cleanup();
+-			return;
++	const release = () => {
++		cancelRelease();
++		if (!lease) return;
++		const { body, cls, state, entry } = lease;
++		lease = undefined;
++		if (--entry.count === 0) {
++			if (entry.owned) removeClass(body, cls);
++			state.classes.delete(cls);
+ 		}
+-		cleaned = false;
+-		withoutHiddenClass = !hasClass(document.body, hiddenCls.value);
+-		if (withoutHiddenClass) {
+-			bodyWidth = document.body.style.width;
+-			addClass(document.body, hiddenCls.value);
++		if (--state.count === 0) {
++			if (state.compensated) {
++				if (state.width) body.style.setProperty("width", state.width, state.widthPriority);
++				else body.style.removeProperty("width");
++			}
++			bodyLocks.delete(body);
+ 		}
+-		scrollBarWidth = getScrollBarWidth(ns.namespace.value);
+-		const bodyHasOverflow = document.documentElement.clientHeight < document.body.scrollHeight;
+-		const bodyOverflowY = getStyle(document.body, "overflowY");
+-		if (scrollBarWidth > 0 && (bodyHasOverflow || bodyOverflowY === "scroll") && withoutHiddenClass) document.body.style.width = `calc(100% - ${scrollBarWidth}px)`;
+-	});
+-	onScopeDispose(() => cleanup());
++	};
++	watch(trigger, (val) => {
++		if (val) acquire();
++		else if (lease && releaseTimer === undefined) releaseTimer = setTimeout(release, 200);
++	}, { immediate: true });
++	onScopeDispose(release);
+ };
+ //#endregion
+ export { useLockscreen };
+diff --git a/lib/hooks/use-lockscreen/index.js b/lib/hooks/use-lockscreen/index.js
+index 0c27044788863ba7e6b7366ff2b87f0efe7dc04d..d020a58dd3eb76d8ac7924681cbdb526c5c206b9 100644
+--- a/lib/hooks/use-lockscreen/index.js
++++ b/lib/hooks/use-lockscreen/index.js
+@@ -11,42 +11,71 @@ let vue = require("vue");
+ * When the trigger became true, it assumes modal is now opened and vice versa.
+ * @param trigger {Ref<boolean>}
+ */
++// MRR: share lock ownership across overlays, including pending exits.
++const bodyLocks = new WeakMap();
+ const useLockscreen = (trigger, options = {}) => {
+ 	if (!(0, vue.isRef)(trigger)) require_error.throwError("[useLockscreen]", "You need to pass a ref param to this function");
+ 	const ns = options.ns || require_index.useNamespace("popup");
+ 	const hiddenCls = (0, vue.computed)(() => ns.bm("parent", "hidden"));
+-	let scrollBarWidth = 0;
+-	let withoutHiddenClass = false;
+-	let bodyWidth = "0";
+-	let cleaned = false;
+-	const cleanup = () => {
+-		if (cleaned) return;
+-		cleaned = true;
+-		setTimeout(() => {
+-			if (typeof document === "undefined") return;
+-			if (withoutHiddenClass && document) {
+-				document.body.style.width = bodyWidth;
+-				require_style.removeClass(document.body, hiddenCls.value);
++	let lease;
++	let releaseTimer;
++	const cancelRelease = () => {
++		if (releaseTimer !== undefined) clearTimeout(releaseTimer);
++		releaseTimer = undefined;
++	};
++	const acquire = () => {
++		cancelRelease();
++		if (lease || typeof document === "undefined" || !document.body) return;
++		const body = document.body;
++		const cls = hiddenCls.value;
++		let state = bodyLocks.get(body);
++		if (!state) {
++			state = { count: 0, classes: new Map(), width: body.style.width, widthPriority: body.style.getPropertyPriority("width"), compensated: false };
++			bodyLocks.set(body, state);
++		}
++		let entry = state.classes.get(cls);
++		if (!entry) {
++			entry = { count: 0, owned: !require_style.hasClass(body, cls) };
++			state.classes.set(cls, entry);
++			if (entry.owned) {
++				if (state.count === 0) {
++					const scrollBarWidth = require_scroll.getScrollBarWidth(ns.namespace.value);
++					const bodyHasOverflow = document.documentElement.clientHeight < body.scrollHeight;
++					const bodyOverflowY = require_style.getStyle(body, "overflowY");
++					if (scrollBarWidth > 0 && (bodyHasOverflow || bodyOverflowY === "scroll")) {
++						body.style.width = `calc(100% - ${scrollBarWidth}px)`;
++						state.compensated = true;
++					}
++				}
++				require_style.addClass(body, cls);
+ 			}
+-		}, 200);
++		}
++		entry.count++;
++		state.count++;
++		lease = { body, cls, state, entry };
+ 	};
+-	(0, vue.watch)(trigger, (val) => {
+-		if (!val) {
+-			cleanup();
+-			return;
++	const release = () => {
++		cancelRelease();
++		if (!lease) return;
++		const { body, cls, state, entry } = lease;
++		lease = undefined;
++		if (--entry.count === 0) {
++			if (entry.owned) require_style.removeClass(body, cls);
++			state.classes.delete(cls);
+ 		}
+-		cleaned = false;
+-		withoutHiddenClass = !require_style.hasClass(document.body, hiddenCls.value);
+-		if (withoutHiddenClass) {
+-			bodyWidth = document.body.style.width;
+-			require_style.addClass(document.body, hiddenCls.value);
++		if (--state.count === 0) {
++			if (state.compensated) {
++				if (state.width) body.style.setProperty("width", state.width, state.widthPriority);
++				else body.style.removeProperty("width");
++			}
++			bodyLocks.delete(body);
+ 		}
+-		scrollBarWidth = require_scroll.getScrollBarWidth(ns.namespace.value);
+-		const bodyHasOverflow = document.documentElement.clientHeight < document.body.scrollHeight;
+-		const bodyOverflowY = require_style.getStyle(document.body, "overflowY");
+-		if (scrollBarWidth > 0 && (bodyHasOverflow || bodyOverflowY === "scroll") && withoutHiddenClass) document.body.style.width = `calc(100% - ${scrollBarWidth}px)`;
+-	});
+-	(0, vue.onScopeDispose)(() => cleanup());
++	};
++	(0, vue.watch)(trigger, (val) => {
++		if (val) acquire();
++		else if (lease && releaseTimer === undefined) releaseTimer = setTimeout(release, 200);
++	}, { immediate: true });
++	(0, vue.onScopeDispose)(release);
+ };
+ //#endregion
+ exports.useLockscreen = useLockscreen;

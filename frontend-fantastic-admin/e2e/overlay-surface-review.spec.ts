@@ -170,19 +170,18 @@ for (const preference of ['normal', 'reduced', 'off'] as const) {
       await page.waitForTimeout(450)
       await expect(panel).toBeVisible()
       await expect(page.locator('.el-overlay:visible')).toHaveCount(1)
+      await expect(page.locator('body')).toHaveClass(/el-popup-parent--hidden/)
       await page.keyboard.press('Escape')
       await expect(panel).toBeHidden()
       await expect(page.locator('.el-overlay:visible')).toHaveCount(0)
       await expect(trigger).toBeFocused()
-      // Scroll-lock ownership under interruption is tracked separately below.
+      await expect(page.locator('body')).not.toHaveClass(/el-popup-parent--hidden/)
     }
   })
 }
 
-// Known dependency defect: EP 2.14.3 useLockscreen's delayed cleanup reads
-// mutable ownership, so a reopen within 200ms can strand the original lock.
-// Keep the reproduction executable and visibly marked as an expected failure.
-test('原生抽屉快速重开后释放滚动锁（已知依赖缺陷）', async ({ page }) => {
+// Regression for the version-scoped EP lock ownership patch.
+test('原生抽屉快速重开后释放滚动锁', async ({ page }) => {
   await page.route('**/__overlay-surface-review?*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="/e2e/fixtures/overlay-surface-review.ts"></script></html>' }))
   await page.goto('/__overlay-surface-review?palette=mrr&scheme=light&motion=on')
   const trigger = page.getByRole('button', { name: '打开原生抽屉', exact: true })
@@ -198,9 +197,30 @@ test('原生抽屉快速重开后释放滚动锁（已知依赖缺陷）', async
   })
   await page.waitForTimeout(450)
   await expect(panel).toBeVisible()
+  await expect(page.locator('body')).toHaveClass(/el-popup-parent--hidden/)
   await page.keyboard.press('Escape')
   await expect(panel).toBeHidden()
   await expect(trigger).toBeFocused()
-  test.fail(true, 'EP 2.14.3 useLockscreen delayed cleanup loses ownership after rapid reopen; remove marker when dependency fix is validated')
   await expect(page.locator('body')).not.toHaveClass(/el-popup-parent--hidden/, { timeout: 1000 })
+})
+
+test('同时打开两个浮层，先退出任意一个都不提前释放滚动锁', async ({ page }) => {
+  await page.route('**/__overlay-surface-review?*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="/e2e/fixtures/overlay-surface-review.ts"></script></html>' }))
+  for (const first of ['native', 'dialog']) {
+    await page.goto('/__overlay-surface-review?palette=mrr&scheme=light&motion=on')
+    await expect(page.getByRole('button', { name: '打开原生抽屉', exact: true })).toBeVisible()
+    const toggle = (target: string, open: boolean) => page.evaluate(({ target, open }) => window.dispatchEvent(new CustomEvent('mrr-review-toggle', { detail: { target, open } })), { target, open })
+    await toggle('native', true)
+    await expect(page.getByRole('dialog', { name: '原生抽屉示例', exact: true })).toBeVisible()
+    await toggle('dialog', true)
+    await expect(page.getByRole('dialog', { name: '封装弹窗示例', exact: true })).toBeVisible()
+    await expect(page.locator('.el-overlay:visible')).toHaveCount(2)
+    await toggle(first, false)
+    await expect(page.locator('.el-overlay:visible')).toHaveCount(1)
+    await page.waitForTimeout(250)
+    await expect(page.locator('body')).toHaveClass(/el-popup-parent--hidden/)
+    await toggle(first === 'native' ? 'dialog' : 'native', false)
+    await expect(page.locator('.el-overlay:visible')).toHaveCount(0)
+    await expect(page.locator('body')).not.toHaveClass(/el-popup-parent--hidden/)
+  }
 })

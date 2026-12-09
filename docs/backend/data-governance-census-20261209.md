@@ -80,3 +80,12 @@ P1 本地变更提案：新增 Flyway 迁移 `V20261209190000__shelf_registratio
 - Flyway 生命周期测试新增空台账断言，并精确更新 v1.2.0 升级迁移清单（原8个 OSS 迁移 + 新增1个登记迁移），保留既有业务快照和校验和验证。首次测试因旧固定数量断言失败，已修订为明确版本序列，不放宽数据保护断言。
 - 回滚：未部署的本地提交可撤销；部署后遵循前向迁移策略，停用写入入口并保留证据表及历史，禁止删除已应用迁移或清空台账。生产变更、性能及安全门禁需另行验证。
 - 最终 Flyway 定向复验：Java 21、隔离 PostgreSQL 16、`mvn -o -B -ntp -Dtest=FlywayFreshDatabasePostgresqlIT test`，5项全部通过、0失败、0跳过；完整应用测试与生产验收仍未执行。
+
+## R2 第三批：上架号登记内部 Java 服务
+
+P1 本地变更：新增 ShelfRegistrationService，复用 MedicalAccess.requireCurrentWrite 和已有维护/降级状态；不新增 HTTP 入口或数据库迁移。
+- 配置 app.data-quality.shelf-registration-enabled 默认 false；app.data-quality.shelf-registration-sources 默认空白，逗号分隔的受控来源键。仅部署方可配置，不等同于已验证的外部数据源。登记为人工证据声明，UUID 引用格式不代表证据真实存在。
+- 写入必须在事务中执行，检查双权限、当前授权账号与版本，授权后再检查维护状态。操作者由会话授权返回值决定。单次写入仅追加登记事件，事件本身保留审计字段；不更新病案主档或影像。数据库唯一约束拒绝竞争版本。撤销后才可重新确认；历史通过版本游标每页最多50条读取，允许读取已停用来源的历史。
+- 暂不开放 Controller、前端、外部证据导入、自动空号推断；HTTP 路径的敏感字段脱敏、披露审计和来源/证据真实性验证须在接入前完成。维护状态检查复用既有机制，不声称已实现跨事务维护模式围栏。
+- 测试：Java 21，隔离 PostgreSQL 16，mvn -o -B -ntp -Dtest=FlywayFreshDatabasePostgresqlIT,ShelfRegistrationServiceTest test，12项通过、0失败、0跳过（6单元+6数据库生命周期/服务测试）。真实 JDBC 测试包含编号规范化、操作者、陈旧版本、非法直接改判、撤销、独立来源冲突及53条历史的分页；授权服务使用 Mock，不等同于真实 HTTP 撤权并发验收。未访问医院数据库。
+- 回滚：撤销本地提交或保持默认关闭；已迁移登记历史必须保留。待完成 HTTP 安全评审和正式证据管理后才开放写入口。

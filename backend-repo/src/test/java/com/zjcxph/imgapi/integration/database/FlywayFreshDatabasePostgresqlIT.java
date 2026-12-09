@@ -94,6 +94,68 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
         }
     }
 
+    @Test
+    @DisplayName("上架号登记服务使用真实 PostgreSQL 保存版本与会话操作者")
+    void shelfRegistrationServicePersistsEvidence() throws Exception {
+        String adminUrl = postgresqlJdbcUrl();
+        String database = "mrr_shelf_service_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        createDatabase(adminUrl, database);
+        try {
+            String url = databaseUrl(adminUrl, database);
+            assertThat(newFlyway(url).migrate().success).isTrue();
+            var ds = new org.springframework.jdbc.datasource.DriverManagerDataSource(url, postgresqlUsername(), postgresqlPassword());
+            var jdbc = new org.springframework.jdbc.core.JdbcTemplate(ds);
+            var tx = new org.springframework.transaction.support.TransactionTemplate(
+                    new org.springframework.jdbc.datasource.DataSourceTransactionManager(ds));
+            var readiness = org.mockito.Mockito.mock(com.zjcxph.imgapi.service.DeploymentReadinessService.class);
+            var maintenance = org.mockito.Mockito.mock(com.zjcxph.imgapi.service.MaintenanceModeService.class);
+            var access = org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class);
+            var actor = new com.zjcxph.imgapi.common.AuthSession();
+            actor.setId(42L);
+            org.mockito.Mockito.when(access.requireCurrentWrite("system:manage","record:manage")).thenReturn(actor);
+            var service = new com.zjcxph.imgapi.service.ShelfRegistrationService(jdbc,readiness,maintenance,access,true,"ledger,other");
+            String ref = "00000000-0000-4000-8000-000000000001";
+            var first = tx.execute(status -> service.append("000123","ledger",0,"VACANT",ref));
+            assertThat(first.shelfNumber()).isEqualTo("123");
+            assertThat(first.actorId()).isEqualTo("42");
+            assertThat(first.revision()).isEqualTo(1);
+            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                tx.execute(status -> service.append("123","ledger",0,"VACANT",ref)))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("版本");
+            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                tx.execute(status -> service.append("123","ledger",1,"ALLOCATED",ref)))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("撤销");
+            tx.execute(status -> service.append("123","ledger",1,"REVOKED",ref));
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app.v_mrr_shelf_registration_current",Long.class)).isZero();
+            tx.execute(status -> service.append("123","ledger",2,"ALLOCATED",ref));
+            tx.execute(status -> service.append("123","other",0,"VACANT",ref));
+            assertThat(jdbc.queryForList("SELECT state FROM app.v_mrr_shelf_registration_current ORDER BY source_key",String.class))
+                    .containsExactly("ALLOCATED","VACANT");
+            com.zjcxph.imgapi.utils.AuthContext.setCurrentUser(actor);
+            try {
+                var history = service.history("123","ledger",0);
+                assertThat(history.events()).extracting(com.zjcxph.imgapi.service.ShelfRegistrationService.Event::state)
+                        .containsExactly("ALLOCATED","REVOKED","VACANT");
+                assertThat(service.history("123","ledger",3).events()).hasSize(2);
+                org.mockito.Mockito.verify(access,org.mockito.Mockito.times(2)).require(42L,"system:manage","record:manage");
+                for (int i=3; i<53; i++) {
+                    final int revision=i;
+                    tx.execute(status -> service.append("123","ledger",revision,revision%2==1?"REVOKED":"ALLOCATED",ref));
+                }
+                var page=service.history("123","ledger",0);
+                assertThat(page.events()).hasSize(50);
+                assertThat(page.nextBefore()).isEqualTo(4);
+                assertThat(service.history("123","ledger",page.nextBefore()).events()).hasSize(3);
+            } finally {
+                com.zjcxph.imgapi.utils.AuthContext.clear();
+            }
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.history("123","ledger",0))
+                    .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("登录");
+        } finally {
+            dropDatabase(adminUrl,database);
+        }
+    }
+
     @ParameterizedTest(name = "staged={0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("旧正式基线升级，保留原有业务数据及迁移校验信息")

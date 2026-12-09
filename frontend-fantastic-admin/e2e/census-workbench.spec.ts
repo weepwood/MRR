@@ -57,3 +57,41 @@ test('历史普查：筛选独立观测、创建任务、暂停恢复与批次�
   await expect(pane.getByText('已取消', { exact: true })).toBeVisible()
   await page.screenshot({ path: test.info().outputPath('census-workbench.png'), fullPage: true })
 })
+
+test('影像异常归集保留无法归集组，定位仅打开候选列表', async ({ page }) => {
+  test.setTimeout(90000)
+  let searched = ''
+  let detailRequests = 0
+  await page.route('**/api/v1/system/data-relations/archives/search?*', async (route) => {
+    const url = new URL(route.request().url())
+    searched = url.searchParams.get('value') ?? ''
+    expect(url.searchParams.get('type')).toBe('SJH')
+    await route.fulfill({ json: { code: 200, data: [{ id: 1, bah: searched, sjh: null, patientName: '演示患者甲', scanCount: 2, matchType: 'IMPLICIT_SHELF' }] } })
+  })
+  await page.route('**/api/v1/system/data-relations/archives/1', async (route) => {
+    detailRequests++
+    await route.continue()
+  })
+  await page.goto('/data-relations')
+  await page.getByRole('tab', { name: '历史普查', exact: true }).click()
+  const pane = page.getByRole('tabpanel').filter({ visible: true })
+  await pane.getByText('影像普查', { exact: true }).click()
+  await expect(pane.getByRole('heading', { name: '任务 #2', exact: true })).toBeVisible()
+  await expect(pane.getByText('错误关联', { exact: true }).first()).toBeVisible()
+  await pane.getByText('按上架号归集', { exact: true }).click()
+  const unknown = pane.getByRole('row').filter({ has: page.getByRole('cell', { name: '无法安全归集', exact: true }) })
+  await expect(unknown).toBeVisible()
+  await expect(unknown.getByRole('button', { name: '定位病案' })).toHaveCount(0)
+  await unknown.getByRole('button', { name: '异常明细' }).click()
+  await expect(pane.getByRole('heading', { name: '无法安全归集 · 异常明细' })).toBeVisible()
+  const group = pane.getByRole('row').filter({ has: page.getByRole('cell', { name: '100001', exact: true }) })
+  await group.getByRole('button', { name: '异常明细' }).click()
+  await expect(pane.getByRole('heading', { name: '上架号 100001 · 异常明细' })).toBeVisible()
+  await expect(pane.getByText('本页 2 条异常', { exact: true })).toBeVisible()
+  await group.getByRole('button', { name: '定位病案' }).click()
+  await expect(page.getByRole('tab', { name: '病案工作台', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('textbox', { name: '病案查询值' })).toHaveValue('100001')
+  await expect(page.getByText('低位病案号匹配', { exact: true })).toBeVisible()
+  expect(searched).toBe('100001')
+  expect(detailRequests).toBe(0)
+})

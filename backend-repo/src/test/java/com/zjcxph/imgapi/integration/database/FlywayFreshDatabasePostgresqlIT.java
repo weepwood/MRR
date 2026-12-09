@@ -556,6 +556,37 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(scanSummary.classifiedAnomalies()).isEqualTo(3);
                 assertThat(scanSummary.categories()).hasSize(2);
                 assertThat(scanSummary.job().inactiveCount()).isEqualTo(1);
+                var groups=tx.execute(t->query.scanShelfGroups(scanId,-1,2));
+                assertThat(groups.totalAnomalies()).isEqualTo(3);
+                assertThat(groups.attributed()).isEqualTo(2);
+                assertThat(groups.unresolved()).isEqualTo(1);
+                assertThat(groups.unclassified()).isZero();
+                assertThat(groups.jobComplete()).isTrue();
+                assertThat(groups.page().rows()).extracting(r->r.get("observed_shelf")).containsExactly("0","123");
+                assertThat(groups.page().nextCursor()).isEqualTo("123");
+                assertThat(tx.execute(t->query.scanShelfGroups(scanId,123,2)).page().rows().getFirst())
+                    .containsEntry("observed_shelf","456").containsEntry("observed_count",1L);
+                assertThat(tx.execute(t->query.scanShelfIssues(scanId,0,null,50)).rows().getFirst())
+                    .containsEntry("candidate_state","IDENTITY_INSUFFICIENT");
+                assertThat(tx.execute(t->query.scanShelfIssues(scanId,123,null,50)).rows()).hasSize(1);
+                // Attribution is historical, not a lookup of subsequently changed source codes.
+                jdbc.update("UPDATE app.mr_scan SET bah='999' WHERE bah='123'");
+                assertThat(tx.execute(t->query.scanShelfIssues(scanId,123,null,50)).rows()).hasSize(1);
+                assertThat(tx.execute(t->query.scanShelfIssues(scanId,999,null,50)).rows()).isEmpty();
+                assertThat(jdbc.queryForList("""
+                    SELECT app.scan_census_observed_shelf_v1(b,s,l,c) FROM (VALUES
+                    ('000123',NULL,'UNLINKED','NO_CANDIDATE'),
+                    ('10000000','000123','UNLINKED','UNIQUE_CANDIDATE'),
+                    ('123','456','UNLINKED','CODE_CONFLICT'),
+                    ('123',NULL,'UNLINKED','AMBIGUOUS'),
+                    ('123',NULL,'LINKED_CODE_CONFLICT','UNIQUE_CANDIDATE'),
+                    ('123',NULL,'ACTIVITY_UNKNOWN','NOT_EVALUATED'),
+                    ('10000000','9223372036854775808','UNLINKED','NO_CANDIDATE'),
+                    ('10000000','9223372036854775807','UNLINKED','NO_CANDIDATE'),
+                    ('0',NULL,'UNLINKED','NO_CANDIDATE')
+                    ) AS t(b,s,l,c)
+                    """,Long.class)).containsExactly(123L,123L,0L,0L,0L,0L,0L,Long.MAX_VALUE,0L);
+
                 var issues=tx.execute(t->query.scanIssues(scanId,null,"UNLINKED","NO_CANDIDATE",1));
                 assertThat(issues.rows()).hasSize(1);
                 assertThat(issues.nextCursor()).isNotNull();
@@ -579,6 +610,11 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(uncovered.categoryCoverageComplete()).isFalse();
                 assertThat(uncovered.job().anomalyCount()).isEqualTo(3);
                 assertThat(uncovered.classifiedAnomalies()).isZero();
+                jdbc.update("DELETE FROM app.mrr_scan_census_shelf WHERE job_id=?",scanId);
+                jdbc.update("UPDATE app.mrr_scan_census_job SET attributed_count=0,unresolved_count=0 WHERE id=?",scanId);
+                jdbc.update("UPDATE app.mrr_scan_census_issue SET observed_shelf=NULL WHERE job_id=?",scanId);
+                assertThat(tx.execute(t->query.scanShelfGroups(scanId,-1,50)).unclassified()).isEqualTo(3);
+
             } finally {
                 com.zjcxph.imgapi.utils.AuthContext.clear();
             }
@@ -642,6 +678,54 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             var other=tx.execute(t->scan.create(false,key));
             assertThat(other.id()).isNotEqualTo(scanJob.id());
             assertThat(jdbc.queryForObject("SELECT requested_by FROM app.mrr_scan_census_job WHERE id=?",Long.class,Long.parseLong(other.id()))).isEqualTo(43L);
+        } finally {
+            dropDatabase(adminUrl,database);
+        }
+    }
+
+    @Test
+    @DisplayName("同一高位病案号分离归集，归集写入失败回滚全部投影")
+    void scanShelfProjectionSeparatesEncountersAndRollsBack() throws Exception {
+        String adminUrl=postgresqlJdbcUrl();
+        String database="mrr_shelf_group_"+UUID.randomUUID().toString().replace("-","").substring(0,12);
+        createDatabase(adminUrl,database);
+        try {
+            String url=databaseUrl(adminUrl,database);
+            assertThat(newFlyway(url).migrate().success).isTrue();
+            var ds=new org.springframework.jdbc.datasource.DriverManagerDataSource(url,postgresqlUsername(),postgresqlPassword());
+            var jdbc=new org.springframework.jdbc.core.JdbcTemplate(ds);
+            var tx=new org.springframework.transaction.support.TransactionTemplate(new org.springframework.jdbc.datasource.DataSourceTransactionManager(ds));
+            var readiness=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.DeploymentReadinessService.class);
+            var maintenance=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.MaintenanceModeService.class);
+            var access=org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class);
+            var actor=new com.zjcxph.imgapi.common.AuthSession();actor.setId(42L);
+            org.mockito.Mockito.when(access.requireCurrentWrite("system:manage","record:manage")).thenReturn(actor);
+            var service=new com.zjcxph.imgapi.service.ScanCensusService(jdbc,access,readiness,maintenance,new com.zjcxph.imgapi.service.CensusExecutionGate(jdbc,0),true);
+            tx.executeWithoutResult(t->{
+                jdbc.execute("SET LOCAL session_replication_role = replica");
+                jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10004000','7000400'),('10004000','7000401')");
+                jdbc.update("INSERT INTO app.mr_scan(bah,sjh,uploadflag) VALUES ('10004000','7000400',1),('10004000','07000400',1),('10004000','7000401',1),('10004000',NULL,1),('123','456',1)");
+            });
+            long id=Long.parseLong(tx.execute(t->service.create()).id());
+            jdbc.execute("CREATE FUNCTION app.synthetic_group_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic group failure'; END $$");
+            jdbc.execute("CREATE TRIGGER synthetic_group_failure BEFORE INSERT ON app.mrr_scan_census_shelf FOR EACH ROW EXECUTE FUNCTION app.synthetic_group_failure()");
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->service.advance(id,0,2)))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+            for(String table:java.util.List.of("mrr_scan_census_issue","mrr_scan_census_category","mrr_scan_census_shelf")) {
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM app."+table,Long.class)).isZero();
+            }
+            assertThat(jdbc.queryForObject("SELECT processed FROM app.mrr_scan_census_job WHERE id=?",Long.class,id)).isZero();
+            jdbc.execute("DROP TRIGGER synthetic_group_failure ON app.mrr_scan_census_shelf");
+            tx.execute(t->service.advance(id,0,2));
+            tx.execute(t->service.advance(id,1,2));
+            tx.execute(t->service.advance(id,2,2));
+            var groups=jdbc.queryForList("SELECT observed_shelf,observed_count FROM app.mrr_scan_census_shelf WHERE job_id=? ORDER BY observed_shelf",id);
+            assertThat(groups).hasSize(3);
+            assertThat(groups.get(0)).containsEntry("observed_shelf",0L).containsEntry("observed_count",2L);
+            assertThat(groups.get(1)).containsEntry("observed_shelf",7000400L).containsEntry("observed_count",2L);
+            assertThat(groups.get(2)).containsEntry("observed_shelf",7000401L).containsEntry("observed_count",1L);
+            assertThat(jdbc.queryForMap("SELECT attributed_count,unresolved_count,anomaly_count FROM app.mrr_scan_census_job WHERE id=?",id))
+                .containsEntry("attributed_count",3L).containsEntry("unresolved_count",2L).containsEntry("anomaly_count",5L);
         } finally {
             dropDatabase(adminUrl,database);
         }
@@ -738,8 +822,8 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(latest.info().pending()).extracting(info -> info.getVersion().getVersion())
                         .containsExactly("20261204010000", "20261204020000", "20261204030000",
                                 "20261204040000", "20261204050000", "20261204060000",
-                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000");
-                assertThat(latest.migrate().migrationsExecuted).isEqualTo(16);
+                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000");
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(17);
                 assertThat(singleString(sql, "SELECT count(*) FROM app.mrr_shelf_registration_event")).isEqualTo("0");
                 assertThat(singleString(sql, "SELECT count(*) FROM app.v_mrr_shelf_registration_current")).isEqualTo("0");
                 assertThat(migrationSnapshot(sql, version)).isEqualTo(checksums);

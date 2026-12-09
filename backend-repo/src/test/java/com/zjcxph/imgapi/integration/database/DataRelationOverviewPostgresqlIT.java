@@ -103,6 +103,24 @@ class DataRelationOverviewPostgresqlIT extends PostgresqlIntegrationTestSupport 
         assertThat(first).isNotEqualTo(other);
     }
 
+    @Test void shelfSearchIncludesImplicitLowNumbersWithoutHidingConflicts() {
+        jdbc.execute("SET LOCAL session_replication_role = replica");
+        long low=jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('07000300',NULL) RETURNING id",Long.class);
+        long high=jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10003000','7000301') RETURNING id",Long.class);
+        long other=jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10003000','7000302') RETURNING id",Long.class);
+        jdbc.execute("SET LOCAL session_replication_role = origin");
+        assertThat(service.searchArchives("SJH","7000300",20)).singleElement().satisfies(r->{
+            assertThat(((Number)r.get("id")).longValue()).isEqualTo(low);
+            assertThat(r.get("matchType")).isEqualTo("IMPLICIT_SHELF");
+        });
+        assertThat(service.searchArchives("SJH","7000301",20)).extracting(r->((Number)r.get("id")).longValue()).containsExactly(high);
+        assertThat(service.searchArchives("SJH","7000302",20)).extracting(r->((Number)r.get("id")).longValue()).containsExactly(other);
+        jdbc.execute("SET LOCAL session_replication_role = replica");
+        long collision=jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10003001','7000300') RETURNING id",Long.class);
+        jdbc.execute("SET LOCAL session_replication_role = origin");
+        assertThat(service.searchArchives("SJH","7000300",20)).extracting(r->((Number)r.get("id")).longValue()).containsExactlyInAnyOrder(low,collision);
+    }
+
     @Test void overviewUsesPostgresStatisticsAndMarksEveryRelationEstimate() {
         jdbc.update("INSERT INTO app.mr_scan(bah,filename,folder,uploadflag) VALUES ('321','synthetic-overview.jpg','synthetic',1)");
         jdbc.execute("ANALYZE app.mr_scan");

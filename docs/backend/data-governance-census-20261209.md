@@ -175,3 +175,11 @@ P1 本地变更：新增 CensusAutoWorker 与 V20261210000000__census_auto_execu
 - 新增 Mock 合成任务及各接口，支持创建幂等、版本、状态转换及筛选分页，模拟写入仅在演示进程内存，不连接真实数据，不模拟后台自动扫描。严格Mock覆盖 dev/pages 均255/255。
 - 验证：vue-tsc、变更范围 ESLint、Stylelint 通过；现有数据关联5个测试文件50项全部通过。Chromium 在独立9177端口实际跑通完整流程（1项专项通过）：待核实断号筛选、非法区间拒绝、创建60编号、暂停恢复、50+10分批、两页50/10观测、影像异常筛选、取消确认与撤销确认。首次测试暴露组件类型契约、样式检查、动态路由静态覆盖、父页面测试CSS导入与异步控件等待问题，已修复并复测。浏览器验收为Mock，不等同真实HTTP联调或全面视觉验收。
 - 未启用生产开关、未访问生产数据、未发布。后续优先补真实HTTP与授权场景、影像异常病案级汇总、异常复核及修复闭环、真实负载与容量验证。
+
+## R5.3：影像异常按观测上架号归集与定位
+
+接续已有未提交的归集实现，新增 V20261210030000__scan_census_shelf_projection.sql，按批次同一SQL保存影像异常归集键、计数和检查点。低位病案号作为上架号，高位病案号使用明确上架号；编号冲突、歧义、无效状态及超出正bigint范围的编号不归集。observed_shelf=0 为无法安全归集，NULL 为历史未归集；两者不能混同。归集是历史源编号观测，不是已确认主档关系。旧任务不回读当前影像伪造历史归集。
+- 新增两个只读接口 /scan/{id}/shelf-groups 与 /scan/{id}/shelf-groups/{shelf}/issues，沿用双管理权限、强制披露审计及游标分页；增量累计异常数量、未关联、无主档候选数，分类可以重叠；不扫全量异常表统计。任务未完成或历史未归集时明确提示覆盖不足。
+- 修正原工作台 SJH 检索遗漏低位隐式上架号的问题；保留冲突候选，新增 IMPLICIT_SHELF 匹配标识。历史矩阵和归集视图定位时仅打开当前候选列表，不自动打开唯一候选；仍要求原 system:read/record:read 权限。前端无法归集组不提供病案定位。未跨任务聚合，不能据此推断实时缺失或文件完整性。
+- 验证：隔离PG16、Java21，FlywayFreshDatabasePostgresqlIT,DataRelationOverviewPostgresqlIT,InternalDisclosureAuditPostgresqlIT,DiagnosticEndpointPermissionsTest,DataQualityServiceImplTest,DataRelationServiceImplTest 共71项通过，0失败/跳过。覆盖同一高位病案号多次住院、归集写入失败整批回滚、历史归集不可被当前编号改变、旧任务未归集、隐式编号与冲突候选检索、两个新GET的权限和审计失败拒绝。前端vue-tsc、变更范围ESLint/Stylelint、Mock dev/pages均257/257，原工作台50项单元测试通过；独立Mock Chromium两项E2E通过，包括无法归集组明细、按编号明细、定位仅查询候选而不自动读取病案详情。首次新增E2E因相对定位器使用错误失败，修正定位器后通过。
+- 未访问生产库、未打开执行开关、未发布。真实账号端到端、生产索引计划和大规模异常容量仍待验收。后续优先异常复核与修复工单联动，不自动修改历史业务数据。

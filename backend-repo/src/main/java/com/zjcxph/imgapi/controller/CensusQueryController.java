@@ -33,6 +33,16 @@ public class CensusQueryController {
             @RequestParam(defaultValue="50") int limit,HttpServletResponse response){
         noStore(response);return Result.success(service.scanIssues(id,after,link,candidate,limit));
     }
+    @GetMapping("/scan/{id}/shelf-groups")
+    public Result<CensusQueryService.ShelfGroups> scanShelfGroups(@PathVariable long id,
+            @RequestParam(defaultValue="-1") long after,@RequestParam(defaultValue="50") int limit,HttpServletResponse response){
+        noStore(response);return Result.success(service.scanShelfGroups(id,after,limit));
+    }
+    @GetMapping("/scan/{id}/shelf-groups/{shelf}/issues")
+    public Result<CensusQueryService.Page> scanShelfIssues(@PathVariable long id,@PathVariable long shelf,
+            @RequestParam(required=false) Integer after,@RequestParam(defaultValue="50") int limit,HttpServletResponse response){
+        noStore(response);return Result.success(service.scanShelfIssues(id,shelf,after,limit));
+    }
     @GetMapping("/shelf/{id}/matrix")
     public Result<CensusQueryService.Page> shelfMatrix(@PathVariable long id,@RequestParam(defaultValue="0") long after,
             @RequestParam(defaultValue="ALL") String filter,@RequestParam(defaultValue="50") int limit,HttpServletResponse response){

@@ -77,7 +77,7 @@ export interface ArchiveSearchResult {
   archiveType?: string | null
   pageCount?: number | null
   scanCount?: number
-  matchType: 'EXACT' | 'FORMAT_ONLY'
+  matchType: 'EXACT' | 'FORMAT_ONLY' | 'IMPLICIT_SHELF'
 }
 
 export interface FieldComparison {

@@ -385,7 +385,7 @@ async function loadDashboard() {
   }
 }
 
-async function searchArchives() {
+async function searchArchives(openSingle = true) {
   const value = searchValue.value.trim()
   if (!value) {
     ElMessage.warning('请输入查询值')
@@ -403,7 +403,7 @@ async function searchArchives() {
     if (current !== searchVersion) return
     searchResults.value = response.data ?? []
     searchCompleted.value = true
-    if (searchResults.value.length === 1) {
+    if (openSingle && searchResults.value.length === 1) {
       void openArchive(searchResults.value[0])
     }
   }
@@ -511,6 +511,15 @@ async function locateIssueArchive(issue: DataQualityIssue) {
   searchValue.value = sjh || bah
   activeTab.value = 'archive'
   await searchArchives()
+}
+
+async function locateCensusShelf(shelf: string) {
+  if (!canRepair.value || !hasPermission('record:read') || !hasPermission('system:read')) return
+  searchType.value = 'SJH'
+  searchValue.value = shelf
+  activeTab.value = 'archive'
+  // Historical observations are not current verified identities. Require explicit selection.
+  await searchArchives(false)
 }
 
 function handleIssueAction(action: string, issue: DataQualityIssue) {
@@ -682,10 +691,10 @@ onMounted(() => {
                 </div>
                 <div class="mrr-filter-field mrr-filter-field--keyword">
                   <label for="relation-search-value">查询值</label>
-                  <el-input id="relation-search-value" ref="archiveSearchInput" v-model="searchValue" aria-label="病案查询值" clearable :placeholder="searchPrompt" @keyup.enter="searchArchives" />
+                  <el-input id="relation-search-value" ref="archiveSearchInput" v-model="searchValue" aria-label="病案查询值" clearable :placeholder="searchPrompt" @keyup.enter="searchArchives()" />
                 </div>
                 <template #actions>
-                  <MrrFilterActionButton type="primary" action="search" feedback="request" :pending="searchLoading" :busy="searchLoading" @click="searchArchives">
+                  <MrrFilterActionButton type="primary" action="search" feedback="request" :pending="searchLoading" :busy="searchLoading" @click="searchArchives()">
                     查询
                   </MrrFilterActionButton>
                 </template>
@@ -693,7 +702,7 @@ onMounted(() => {
             </MrrSectionCard>
             <MrrSectionCard v-if="archiveOnly && (searchLoading || searchCompleted || searchError)" body-padding="compact" title="病案主档候选" :description="searchCompleted ? `本次返回 ${searchResults.length} 条，最多 20 条` : '按编号检索后选择病案'">
               <AppLoading v-if="searchLoading" />
-              <AppError v-else-if="searchError" message="病案查询失败，请重试" @retry="searchArchives" />
+              <AppError v-else-if="searchError" message="病案查询失败，请重试" @retry="searchArchives()" />
               <AppEmpty v-else-if="!searchResults.length" size="compact" :description="searchCompleted ? '当前条件未找到病案主档' : '等待检索'" />
               <div v-else class="archive-candidates">
                 <button v-for="candidate in searchResults" :key="candidate.id" type="button" class="archive-candidate" :aria-pressed="selectedArchive?.id === candidate.id" :aria-label="`查看病案主档 ${candidate.id} 的关系`" @click="openArchive(candidate)">
@@ -701,7 +710,7 @@ onMounted(() => {
                   <span>{{ candidate.patientName || '未记录姓名' }} · {{ candidate.department || '—' }}</span>
                   <small>上架号 {{ candidate.sjh || '—' }} · {{ candidate.scanCount ?? '未知' }} 张扫描</small>
                   <el-tag size="small" effect="plain" :type="candidate.matchType === 'EXACT' ? 'success' : 'warning'">
-                    {{ candidate.matchType === 'EXACT' ? '精确匹配' : '格式差异' }}
+                    {{ candidate.matchType === 'EXACT' ? '精确匹配' : candidate.matchType === 'IMPLICIT_SHELF' ? '低位病案号匹配' : '格式差异' }}
                   </el-tag>
                 </button>
               </div>
@@ -717,7 +726,7 @@ onMounted(() => {
 
           <MrrResizeHandle v-if="archiveOnly" ref="railDivider" v-model="railWidth" class="archive-rail-divider" :min="220" :max="360" :default-width="260" label="调整检索栏宽度" controls="archive-search-pane" />
 
-          <MrrSectionCard v-if="!archiveOnly && searchResults.length" class="section-card" title="病案主档候选" description="精确匹配优先；仅前导零差异标记为格式差异（FORMAT_ONLY）">
+          <MrrSectionCard v-if="!archiveOnly && searchResults.length" class="section-card" title="病案主档候选" description="精确匹配优先；低位病案号也作为上架号候选，存在冲突时需核对。">
             <el-table :data="searchResults" row-key="id" :current-row-key="selectedArchive?.id" highlight-current-row @row-click="openArchive">
               <el-table-column v-bind="tableSequenceColumn()" />
               <el-table-column prop="id" label="主档 ID" width="120" />
@@ -729,7 +738,7 @@ onMounted(() => {
               <el-table-column label="匹配方式" min-width="180" class-name="mrr-table-status-column">
                 <template #default="{ row }">
                   <el-tag :type="row.matchType === 'EXACT' ? 'success' : 'warning'">
-                    {{ row.matchType === 'EXACT' ? '精确匹配（EXACT）' : row.matchType === 'FORMAT_ONLY' ? '格式差异（FORMAT_ONLY）' : row.matchType }}
+                    {{ row.matchType === 'EXACT' ? '精确匹配（EXACT）' : row.matchType === 'FORMAT_ONLY' ? '格式差异（FORMAT_ONLY）' : row.matchType === 'IMPLICIT_SHELF' ? '低位病案号匹配' : row.matchType }}
                   </el-tag>
                 </template>
               </el-table-column>
@@ -740,7 +749,7 @@ onMounted(() => {
               </el-table-column>
             </el-table>
           </MrrSectionCard>
-          <AppError v-else-if="!archiveOnly && searchError" message="病案查询失败，请重试" @retry="searchArchives" />
+          <AppError v-else-if="!archiveOnly && searchError" message="病案查询失败，请重试" @retry="searchArchives()" />
           <AppEmpty v-else-if="!archiveOnly && searchCompleted && !searchLoading" icon="i-lucide:search-x" description="当前条件未找到病案主档" />
 
           <div ref="detailRegion" v-loading="detailLoading" class="archive-detail-stack" :aria-busy="detailLoading">
@@ -924,7 +933,7 @@ onMounted(() => {
       </el-tab-pane>
 
       <el-tab-pane v-if="!archiveOnly && canRepair" label="历史普查" name="census" lazy>
-        <CensusWorkbench :active="activeTab === 'census'" />
+        <CensusWorkbench :active="activeTab === 'census'" @locate="locateCensusShelf" />
       </el-tab-pane>
       <el-tab-pane v-if="!archiveOnly && canRepair" label="修复工单" name="repairs">
         <RepairOrderPanel v-if="activeTab === 'repairs'" />

@@ -137,23 +137,39 @@ public class ScanCensusService {
                            count(*) FILTER (WHERE link_state='LINKED_MATCH') AS verified
                     FROM page
                 ), issues AS (
-                    INSERT INTO app.mrr_scan_census_issue(job_id,scan_id,link_state,candidate_state,observed_at)
-                    SELECT ?,scan_id,link_state,candidate_state,statement_timestamp()
-                    FROM page WHERE link_state NOT IN ('INACTIVE','LINKED_MATCH')
-                    RETURNING job_id,scan_id,link_state,candidate_state
+                    INSERT INTO app.mrr_scan_census_issue(job_id,scan_id,link_state,candidate_state,observed_at,observed_shelf)
+                    SELECT ?,p.scan_id,p.link_state,p.candidate_state,statement_timestamp(),
+                        app.scan_census_observed_shelf_v1(s.bah,s.sjh,p.link_state,p.candidate_state)
+                    FROM page p JOIN app.mr_scan s ON s.id=p.scan_id
+                    WHERE p.link_state NOT IN ('INACTIVE','LINKED_MATCH')
+                    RETURNING job_id,scan_id,link_state,candidate_state,observed_shelf
                 ), categories AS (
                     INSERT INTO app.mrr_scan_census_category AS c(job_id,link_state,candidate_state,observed_count)
                     SELECT job_id,link_state,candidate_state,count(*) FROM issues GROUP BY job_id,link_state,candidate_state
                     ON CONFLICT(job_id,link_state,candidate_state) DO UPDATE
                     SET observed_count=c.observed_count+EXCLUDED.observed_count
+                ), shelves AS (
+                    INSERT INTO app.mrr_scan_census_shelf AS g(job_id,observed_shelf,observed_count,unlinked_count,no_candidate_count)
+                    SELECT job_id,observed_shelf,count(*),
+                        count(*) FILTER (WHERE link_state='UNLINKED'),
+                        count(*) FILTER (WHERE candidate_state='NO_CANDIDATE')
+                    FROM issues GROUP BY job_id,observed_shelf
+                    ON CONFLICT(job_id,observed_shelf) DO UPDATE
+                    SET observed_count=g.observed_count+EXCLUDED.observed_count,
+                        unlinked_count=g.unlinked_count+EXCLUDED.unlinked_count,
+                        no_candidate_count=g.no_candidate_count+EXCLUDED.no_candidate_count
                 ), delta AS (
                     SELECT summary.*, (SELECT count(*) FROM issues) AS anomalies,
+                           (SELECT count(*) FROM issues WHERE observed_shelf>0) AS attributed,
+                           (SELECT count(*) FROM issues WHERE observed_shelf=0) AS unresolved,
                            CASE WHEN scanned<? THEN ? ELSE last_id END AS next_id
                     FROM summary
                 )
                 UPDATE app.mrr_scan_census_job j
                 SET after_id=d.next_id, processed=j.processed+d.scanned,
-                    anomaly_count=j.anomaly_count+d.anomalies,inactive_count=j.inactive_count+d.inactive,
+                    anomaly_count=j.anomaly_count+d.anomalies,
+                    attributed_count=j.attributed_count+d.attributed,unresolved_count=j.unresolved_count+d.unresolved,
+                    inactive_count=j.inactive_count+d.inactive,
                     verified_count=j.verified_count+d.verified,
                     status=CASE WHEN d.next_id=j.upper_id THEN 'COMPLETED' ELSE 'READY' END,
                     consecutive_failures=0,last_failure=NULL,next_attempt_at='-infinity',

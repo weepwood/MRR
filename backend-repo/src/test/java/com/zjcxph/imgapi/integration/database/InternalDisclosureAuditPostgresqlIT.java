@@ -112,6 +112,41 @@ class InternalDisclosureAuditPostgresqlIT extends PostgresqlIntegrationTestSuppo
         }
     }
 
+    @Test void censusShelfGroupDisclosureIsAuditedBeforeQuery() throws Exception {
+        var query=mock(CensusQueryService.class);
+        var mvc=MockMvcBuilders.standaloneSetup(new CensusQueryController(query))
+            .addInterceptors(new AuthorizationInterceptor(),gate).build();
+        var paths=java.util.List.of("/api/v1/system/data-relations/census/scan/42/shelf-groups",
+            "/api/v1/system/data-relations/census/scan/42/shelf-groups/123/issues");
+        for(String path:paths) {
+            String trace="synthetic-"+UUID.randomUUID();
+            var actor=new AuthSession(); actor.setId(ACTOR); actor.setPermissions(java.util.List.of("system:manage"));
+            mvc.perform(get(path).requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE,actor).requestAttr("requestId",trace))
+                .andExpect(status().isForbidden());
+            verifyNoInteractions(query);
+            try {
+                jdbc.execute("ALTER TABLE app.medical_audit_event ADD CONSTRAINT ck_test_census_group_reject CHECK(actor_id<>987654321) NOT VALID");
+                mvc.perform(admitted(get(path),trace)).andExpect(status().isServiceUnavailable());
+                verifyNoInteractions(query);
+                jdbc.execute("ALTER TABLE app.medical_audit_event DROP CONSTRAINT ck_test_census_group_reject");
+                when(query.scanShelfGroups(42,-1,50)).thenAnswer(call->{
+                    assertThat(jdbc.queryForList("SELECT phase FROM app.medical_audit_event WHERE request_id=?",String.class,trace)).containsExactly("INTENT");
+                    return new CensusQueryService.ShelfGroups(new CensusQueryService.Page(java.util.List.of(),null),0,0,0,0,true);
+                });
+                when(query.scanShelfIssues(42,123,null,50)).thenAnswer(call->{
+                    assertThat(jdbc.queryForList("SELECT phase FROM app.medical_audit_event WHERE request_id=?",String.class,trace)).containsExactly("INTENT");
+                    return new CensusQueryService.Page(java.util.List.of(),null);
+                });
+                mvc.perform(admitted(get(path),trace)).andExpect(status().isOk()).andExpect(header().string("Cache-Control","private, no-store"));
+                assertThat(jdbc.queryForList("SELECT phase FROM app.medical_audit_event WHERE request_id=? ORDER BY phase",String.class,trace)).containsExactly("INTENT","OUTCOME");
+            } finally {
+                jdbc.execute("ALTER TABLE app.medical_audit_event DROP CONSTRAINT IF EXISTS ck_test_census_group_reject");
+                jdbc.update("DELETE FROM app.medical_audit_event WHERE request_id=?",trace);
+                reset(query);
+            }
+        }
+    }
+
     @Test void censusCommandRequiresAuditAndVersionedBody() throws Exception {
         String trace="synthetic-"+UUID.randomUUID();
         var scan=mock(ScanCensusService.class);

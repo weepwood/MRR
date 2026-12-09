@@ -130,3 +130,30 @@ export function demoCensusCommand(kind: CensusKind, id: string, action: string, 
   job.updated_at = hoursAgo(0)
   return demoOk(commandJob(job))
 }
+
+// Demonstration only: assign stable synthetic keys to the already observed issues.
+function demoObservedShelf(row: CensusObservation) {
+  return row.scan_id === 3 ? '0' : String(100001 + Math.floor((row.scan_id! - 1) / 2))
+}
+export function demoCensusShelfGroups(id: string, query: Record<string, unknown>) {
+  const job = jobs.find(j => j.kind === 'SCAN' && j.id === id)
+  if (!job) { return demoError(404, '演示任务不存在') }
+  const rows = scanRows(job)
+  const counts = new Map<string, { observed_shelf: string, observed_count: number, unlinked_count: number, no_candidate_count: number }>()
+  for (const row of rows) {
+    const shelf = demoObservedShelf(row)
+    const group = counts.get(shelf) ?? { observed_shelf: shelf, observed_count: 0, unlinked_count: 0, no_candidate_count: 0 }
+    group.observed_count++
+    if (row.link_state === 'UNLINKED') { group.unlinked_count++ }
+    if (row.candidate_state === 'NO_CANDIDATE') { group.no_candidate_count++ }
+    counts.set(shelf, group)
+  }
+  const unresolved = counts.get('0')?.observed_count ?? 0
+  const filtered = [...counts.values()].filter(r => Number(r.observed_shelf) > Number(query.after ?? -1)).sort((a, b) => Number(a.observed_shelf) - Number(b.observed_shelf))
+  return demoOk({ page: page(filtered, r => r.observed_shelf, 50).data, totalAnomalies: rows.length, attributed: rows.length - unresolved, unresolved, unclassified: 0, jobComplete: job.status === 'COMPLETED' })
+}
+export function demoCensusShelfIssues(id: string, shelf: string, query: Record<string, unknown>) {
+  const job = jobs.find(j => j.kind === 'SCAN' && j.id === id)
+  if (!job) { return demoError(404, '演示任务不存在') }
+  return page(scanRows(job).filter(r => demoObservedShelf(r) === shelf && r.scan_id! > Number(query.after ?? -2147483649)), r => String(r.scan_id), 50)
+}

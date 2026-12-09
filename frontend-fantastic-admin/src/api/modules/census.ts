@@ -75,3 +75,24 @@ export function transitionCensusJob(kind: CensusKind, id: string, action: Census
     ? postRequest(`${base}/scan/${id}/transition/${action}`, { revision }, { skipGlobalError: true })
     : postRequest(`${base}/shelf/${id}/transition/${action}`, { revision }, { skipGlobalError: true })
 }
+
+export interface CensusShelfGroup {
+  observed_shelf: string
+  observed_count: number
+  unlinked_count: number
+  no_candidate_count: number
+}
+export interface CensusShelfGroups {
+  page: CensusPage<CensusShelfGroup>
+  totalAnomalies: number
+  attributed: number
+  unresolved: number
+  unclassified: number
+  jobComplete: boolean
+}
+export function getCensusShelfGroups(id: string, after?: string, signal?: AbortSignal) {
+  return getRequest<CensusShelfGroups>(`${base}/scan/${id}/shelf-groups`, { params: { after, limit: 50 }, signal, skipGlobalError: true })
+}
+export function getCensusShelfIssues(id: string, shelf: string, after?: string, signal?: AbortSignal) {
+  return getRequest<CensusPage<CensusObservation>>(`${base}/scan/${id}/shelf-groups/${shelf}/issues`, { params: { after, limit: 50 }, signal, skipGlobalError: true })
+}

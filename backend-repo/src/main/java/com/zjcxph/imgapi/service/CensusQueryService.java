@@ -25,6 +25,7 @@ public class CensusQueryService {
     }
     public record Page(List<Map<String,Object>> rows,String nextCursor) {}
     public record ScanSummary(ScanCensusService.Job job,List<Map<String,Object>> categories,long classifiedAnomalies,boolean categoryCoverageComplete) {}
+    public record ShelfGroups(Page page,long totalAnomalies,long attributed,long unresolved,long unclassified,boolean jobComplete) {}
     public record ShelfSummary(ShelfCensusService.Job job,List<Map<String,Object>> categories) {}
     private static final Set<String> LINK=Set.of("ACTIVITY_UNKNOWN","UNLINKED","ORPHAN","LINKED_WRONG_TARGET","LINKED_CODE_CONFLICT","LINKED_UNVERIFIED");
     private static final Set<String> CANDIDATE=Set.of("NOT_EVALUATED","IDENTITY_INSUFFICIENT","NO_CANDIDATE","AMBIGUOUS","CODE_CONFLICT","UNIQUE_CANDIDATE");
@@ -97,6 +98,36 @@ public class CensusQueryService {
         args.add(limit+1);
         return page(jdbc.queryForList(sql+" ORDER BY scan_id LIMIT ?",args.toArray()),limit,"scan_id");
     }
+    /** Independent attribution coverage; never re-read current scan codes to explain history. */
+    @Transactional(readOnly=true,timeout=5,isolation=Isolation.REPEATABLE_READ)
+    public ShelfGroups scanShelfGroups(long id,long after,int limit) {
+        limit(limit);
+        if(after < -1) throw new BusinessException(400,"无效归集游标");
+        authorize();
+        var job=scan.status(id);
+        var counts=jdbc.queryForMap("SELECT attributed_count,unresolved_count FROM app.mrr_scan_census_job WHERE id=?",id);
+        long attributed=((Number)counts.get("attributed_count")).longValue();
+        long unresolved=((Number)counts.get("unresolved_count")).longValue();
+        var groups=page(jdbc.queryForList("""
+                SELECT observed_shelf::text AS observed_shelf,observed_count,unlinked_count,no_candidate_count
+                FROM app.mrr_scan_census_shelf WHERE job_id=? AND observed_shelf>?
+                ORDER BY app.mrr_scan_census_shelf.observed_shelf LIMIT ?
+                """,id,after,limit+1),limit,"observed_shelf");
+        return new ShelfGroups(groups,job.anomalyCount(),attributed,unresolved,
+                job.anomalyCount()-attributed-unresolved,"COMPLETED".equals(job.status()));
+    }
+
+    public Page scanShelfIssues(long id,long observedShelf,Integer after,int limit) {
+        limit(limit);
+        if(observedShelf<0) throw new BusinessException(400,"无效归集编号");
+        authorize();scan.status(id);
+        return page(jdbc.queryForList("""
+                SELECT scan_id,link_state,candidate_state,observed_at::text AS observed_at
+                FROM app.mrr_scan_census_issue WHERE job_id=? AND observed_shelf=? AND scan_id>?
+                ORDER BY scan_id LIMIT ?
+                """,id,observedShelf,after==null?-2147483649L:after.longValue(),limit+1),limit,"scan_id");
+    }
+
     public Page shelfMatrix(long id,long after,String filter,int limit) {
         limit(limit);
         if(after<0 || filter==null || !SHELF_FILTERS.contains(filter)) throw new BusinessException(400,"无效矩阵筛选条件");

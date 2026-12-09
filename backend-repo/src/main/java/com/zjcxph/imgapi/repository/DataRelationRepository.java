@@ -115,6 +115,16 @@ public class DataRelationRepository {
         if (!List.of("bah", "sjh").contains(column)) {
             throw new IllegalArgumentException("unsupported code column: " + column);
         }
+        // Low-number BAH is also a claimed shelf number, even if explicit SJH is absent
+        // or contradictory. Preserve competing candidates instead of guessing.
+        String implicitShelf = "sjh".equals(column) ? """
+                OR (app.numeric_code_key(i.code) ~ '^[0-9]{1,7}$'
+                    AND app.numeric_code_key(a.bah)=app.numeric_code_key(i.code))
+                """ : "";
+        String implicitMatch = "sjh".equals(column) ? """
+                WHEN app.numeric_code_key(a.sjh) IS DISTINCT FROM app.numeric_code_key(i.code)
+                    THEN 'IMPLICIT_SHELF'
+                """ : "";
         String sql = """
                 WITH input AS (
                     SELECT NULLIF(BTRIM(CAST(? AS text)), '') AS code
@@ -125,15 +135,16 @@ public class DataRelationRepository {
                        a.discharge_date AS "dischargeDate", a.archive_type AS "archiveType",
                        a.page_count AS "pageCount", a.scan_count AS "scanCount",
                        CASE WHEN BTRIM(COALESCE(a.%1$s, '')) = i.code
-                            THEN 'EXACT' ELSE 'FORMAT_ONLY' END AS "matchType"
+                            THEN 'EXACT' %3$s ELSE 'FORMAT_ONLY' END AS "matchType"
                 FROM app.v_archive_summary a
                 CROSS JOIN input i
                 WHERE BTRIM(COALESCE(a.%1$s, '')) = i.code
                    OR app.numeric_code_key(a.%1$s) = app.numeric_code_key(i.code)
+                   %2$s
                 ORDER BY CASE WHEN BTRIM(COALESCE(a.%1$s, '')) = i.code THEN 0 ELSE 1 END,
                          a.id DESC
                 LIMIT ?
-                """.formatted(column);
+                """.formatted(column,implicitShelf,implicitMatch);
         return jdbcTemplate.queryForList(sql, value, limit);
     }
 

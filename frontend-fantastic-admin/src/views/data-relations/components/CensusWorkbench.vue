@@ -14,8 +14,12 @@ import { getRequestErrorMessage } from '@/utils/request-error-message'
 import { hasPermission } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { candidateFilters, censusLabel, censusTone, linkFilters, shelfFilters } from './census-labels'
+import CensusShelfGroups from './CensusShelfGroups.vue'
 
 const props = defineProps<{ active: boolean }>()
+const emit = defineEmits<{ locate: [shelf: string] }>()
+const scanMode = ref<'ISSUES' | 'GROUPS'>('ISSUES')
+const canLocate = computed(() => hasPermission('record:read') && hasPermission('system:read'))
 const allowed = computed(() => hasPermission('system:manage') && hasPermission('record:manage'))
 const kind = ref<CensusKind>('SHELF')
 const jobs = ref<CensusJob[]>([])
@@ -92,6 +96,7 @@ function reset() {
   filter.value = 'ALL'
   link.value = ''
   candidate.value = ''
+  scanMode.value = 'ISSUES'
 }
 function deny() {
   reset()
@@ -364,60 +369,78 @@ async function command(action: CensusAction | 'ADVANCE') {
           </el-table-column>
           <el-table-column prop="observed_count" label="数量" width="110" />
         </el-table>
-        <MrrFilterBar embedded>
-          <el-select v-if="kind === 'SHELF'" v-model="filter" aria-label="矩阵状态筛选" :disabled="commandBusy">
-            <el-option v-for="(label, key) in shelfFilters" :key="key" :label="label" :value="key" />
-          </el-select>
-          <template v-else>
-            <el-select v-model="link" aria-label="影像关联状态" :disabled="commandBusy">
-              <el-option label="全部关联状态" value="" />
-              <el-option v-for="value in linkFilters" :key="value" :label="censusLabel(value)" :value="value" />
+        <el-radio-group v-if="kind === 'SCAN'" v-model="scanMode" :disabled="commandBusy || detailBusy" aria-label="影像异常视图">
+          <el-radio-button value="ISSUES">
+            逐条异常
+          </el-radio-button>
+          <el-radio-button value="GROUPS">
+            按上架号归集
+          </el-radio-button>
+        </el-radio-group>
+        <CensusShelfGroups v-if="kind === 'SCAN' && scanMode === 'GROUPS' && current && !detailBusy" :key="`${selected.id}-${current.revision}`" :job-id="selected.id" :can-locate="canLocate && !commandBusy" @denied="deny" @locate="emit('locate', $event)" />
+        <template v-if="kind === 'SHELF' || scanMode === 'ISSUES'">
+          <MrrFilterBar embedded>
+            <el-select v-if="kind === 'SHELF'" v-model="filter" aria-label="矩阵状态筛选" :disabled="commandBusy">
+              <el-option v-for="(label, key) in shelfFilters" :key="key" :label="label" :value="key" />
             </el-select>
-            <el-select v-model="candidate" aria-label="影像候选状态" :disabled="commandBusy">
-              <el-option label="全部候选状态" value="" />
-              <el-option v-for="value in candidateFilters" :key="value" :label="censusLabel(value)" :value="value" />
-            </el-select>
-          </template>
-        </MrrFilterBar>
-        <el-table v-if="kind === 'SHELF'" :data="rows" row-key="shelf_number" empty-text="当前筛选暂无已观测记录">
-          <el-table-column prop="shelf_number" label="上架号" min-width="130" />
-          <el-table-column v-for="[key, label] in matrixColumns" :key="key" :label="label" min-width="150">
-            <template #default="{ row }">
-              <MrrStatusTag :label="censusLabel(row[key])" :tone="censusTone(row[key])" />
-              <div v-if="key === 'box_state' && row.box_exception_observed" class="census-warning">
-                观察到装箱异常
-              </div>
+            <template v-else>
+              <el-select v-model="link" aria-label="影像关联状态" :disabled="commandBusy">
+                <el-option label="全部关联状态" value="" />
+                <el-option v-for="value in linkFilters" :key="value" :label="censusLabel(value)" :value="value" />
+              </el-select>
+              <el-select v-model="candidate" aria-label="影像候选状态" :disabled="commandBusy">
+                <el-option label="全部候选状态" value="" />
+                <el-option v-for="value in candidateFilters" :key="value" :label="censusLabel(value)" :value="value" />
+              </el-select>
             </template>
-          </el-table-column>
-          <el-table-column label="观测时间" min-width="170">
-            <template #default="{ row }">
-              {{ formatDateTime(row.observed_at) }}
+          </MrrFilterBar>
+          <el-table v-if="kind === 'SHELF'" :data="rows" row-key="shelf_number" empty-text="当前筛选暂无已观测记录">
+            <el-table-column prop="shelf_number" label="上架号" min-width="130" />
+            <el-table-column v-for="[key, label] in matrixColumns" :key="key" :label="label" min-width="150">
+              <template #default="{ row }">
+                <MrrStatusTag :label="censusLabel(row[key])" :tone="censusTone(row[key])" />
+                <div v-if="key === 'box_state' && row.box_exception_observed" class="census-warning">
+                  观察到装箱异常
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="100">
+              <template #default="{ row }">
+                <el-button link type="primary" :disabled="commandBusy || !canLocate" @click="emit('locate', row.shelf_number)">
+                  定位病案
+                </el-button>
+              </template>
+            </el-table-column>
+            <el-table-column label="观测时间" min-width="170">
+              <template #default="{ row }">
+                {{ formatDateTime(row.observed_at) }}
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-table v-else :data="rows" row-key="scan_id" empty-text="当前筛选暂无已观测异常">
+            <el-table-column prop="scan_id" label="影像 ID" width="130" />
+            <el-table-column label="关联状态" min-width="160">
+              <template #default="{ row }">
+                <MrrStatusTag :label="censusLabel(row.link_state)" :tone="censusTone(row.link_state)" />
+              </template>
+            </el-table-column>
+            <el-table-column label="编号候选" min-width="160">
+              <template #default="{ row }">
+                {{ censusLabel(row.candidate_state) }}
+              </template>
+            </el-table-column>
+            <el-table-column label="观测时间" min-width="170">
+              <template #default="{ row }">
+                {{ formatDateTime(row.observed_at) }}
+              </template>
+            </el-table-column>
+          </el-table>
+          <MrrCursorPagination :page="rowPage" :max-reachable-page="rowCursors.length" :loading="detailBusy || commandBusy" :can-previous="rowPage > 1" :can-next="!!rowNext" @jump="loadDetail($event)">
+            <template #summary>
+              本页 {{ rows.length }} 条观测
             </template>
-          </el-table-column>
-        </el-table>
-        <el-table v-else :data="rows" row-key="scan_id" empty-text="当前筛选暂无已观测异常">
-          <el-table-column prop="scan_id" label="影像 ID" width="130" />
-          <el-table-column label="关联状态" min-width="160">
-            <template #default="{ row }">
-              <MrrStatusTag :label="censusLabel(row.link_state)" :tone="censusTone(row.link_state)" />
-            </template>
-          </el-table-column>
-          <el-table-column label="编号候选" min-width="160">
-            <template #default="{ row }">
-              {{ censusLabel(row.candidate_state) }}
-            </template>
-          </el-table-column>
-          <el-table-column label="观测时间" min-width="170">
-            <template #default="{ row }">
-              {{ formatDateTime(row.observed_at) }}
-            </template>
-          </el-table-column>
-        </el-table>
-        <MrrCursorPagination :page="rowPage" :max-reachable-page="rowCursors.length" :loading="detailBusy || commandBusy" :can-previous="rowPage > 1" :can-next="!!rowNext" @jump="loadDetail($event)">
-          <template #summary>
-            本页 {{ rows.length }} 条观测
-          </template>
-        </MrrCursorPagination>
+          </MrrCursorPagination>
+        </template>
       </div>
     </MrrSectionCard>
     <AppEmpty v-else-if="!listBusy && !listError && !denied" description="选择或创建普查任务后查看观测结果" />

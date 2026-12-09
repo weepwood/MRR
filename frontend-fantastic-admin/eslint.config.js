@@ -22,6 +22,11 @@ export default antfu(
     },
   },
   {
+    // Standalone CLI verification uses Node's test runner, not Vitest.
+    files: ['scripts/*.test.mjs', 'experiments/design-vocabulary/*.test.mjs'],
+    rules: { 'test/no-import-node-test': 'off' },
+  },
+  {
     files: [
       'src/api/index.ts',
     ],

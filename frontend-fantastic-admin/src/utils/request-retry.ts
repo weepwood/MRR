@@ -38,7 +38,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function clampRetryCount(value: unknown): number {
   const parsed = Number(value)
-  if (!Number.isFinite(parsed)) return DEFAULT_MAX_RETRY_COUNT
+  if (!Number.isFinite(parsed)) { return DEFAULT_MAX_RETRY_COUNT }
   return Math.min(ABSOLUTE_MAX_RETRY_COUNT, Math.max(0, Math.trunc(parsed)))
 }
 
@@ -55,7 +55,7 @@ function isRetryableMethod(config: AxiosRequestConfig | undefined): boolean {
 }
 
 function getHeaderValue(headers: unknown, name: string): string | undefined {
-  if (!isRecord(headers)) return undefined
+  if (!isRecord(headers)) { return undefined }
 
   const getter = headers.get
   if (typeof getter === 'function') {
@@ -69,16 +69,16 @@ function getHeaderValue(headers: unknown, name: string): string | undefined {
 }
 
 export function parseRetryAfterMs(value: unknown, now = Date.now()): number | undefined {
-  if (typeof value !== 'string' && typeof value !== 'number') return undefined
+  if (typeof value !== 'string' && typeof value !== 'number') { return undefined }
   const text = String(value).trim()
-  if (!text) return undefined
+  if (!text) { return undefined }
 
   if (/^\d+(?:\.\d+)?$/.test(text)) {
     return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, Math.round(Number(text) * 1000)))
   }
 
   const retryAt = Date.parse(text)
-  if (!Number.isFinite(retryAt)) return undefined
+  if (!Number.isFinite(retryAt)) { return undefined }
   return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, retryAt - now))
 }
 
@@ -98,7 +98,7 @@ function calculateRetryDelayMs(
   if (status === 429 || status === 503) {
     const retryAfter = getHeaderValue(error.response?.headers, 'retry-after')
     const retryAfterMs = parseRetryAfterMs(retryAfter, now)
-    if (retryAfterMs !== undefined) return retryAfterMs
+    if (retryAfterMs !== undefined) { return retryAfterMs }
   }
   return calculateBackoffMs(attempt, random)
 }
@@ -145,21 +145,25 @@ export function getRequestRetryDecision(
 }
 
 export function waitForRetryDelay(delayMs: number, signal?: RetryAbortSignal): Promise<boolean> {
-  if (signal?.aborted) return Promise.resolve(false)
+  if (signal?.aborted) { return Promise.resolve(false) }
 
   return new Promise((resolve) => {
     let settled = false
-    const finish = (canRetry: boolean) => {
-      if (settled) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    function handleAbort() {
+      finish(false)
+    }
+    function finish(canRetry: boolean) {
+      if (settled) { return }
       settled = true
+      clearTimeout(timer)
       signal?.removeEventListener?.('abort', handleAbort)
       resolve(canRetry)
     }
-    const handleAbort = () => {
-      clearTimeout(timer)
-      finish(false)
-    }
-    const timer = setTimeout(() => finish(true), Math.max(0, delayMs))
+    timer = setTimeout(finish, Math.max(0, delayMs), true)
     signal?.addEventListener?.('abort', handleAbort, { once: true })
+    // Axios accepts generic AbortSignal implementations. Recheck after
+    // registration so cancellation during subscription cannot be missed.
+    if (signal?.aborted) { handleAbort() }
   })
 }

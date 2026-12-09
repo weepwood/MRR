@@ -26,7 +26,7 @@ const DEFAULT_TTL_MS = 2000
 const DEFAULT_MAX_ENTRIES = 100
 
 function sanitizeRequestId(value: string | undefined): string | undefined {
-  const sanitized = value?.trim().replace(/[^a-zA-Z0-9._:-]/g, '').slice(0, 64)
+  const sanitized = value?.trim().replace(/[^\w.:-]/g, '').slice(0, 64)
   return sanitized || undefined
 }
 
@@ -49,14 +49,14 @@ export function createErrorDedupeCache(options: ErrorDedupeOptions = {}): ErrorD
 
   function cleanupExpired(currentTime = now()) {
     for (const [key, entry] of entries) {
-      if (currentTime - entry.shownAt >= ttlMs) entries.delete(key)
+      if (currentTime - entry.shownAt >= ttlMs) { entries.delete(key) }
     }
   }
 
   function evictOldestIfNeeded() {
     while (entries.size >= maxEntries) {
       const oldestKey = entries.keys().next().value
-      if (oldestKey === undefined) break
+      if (oldestKey === undefined) { break }
       entries.delete(oldestKey)
     }
   }
@@ -78,7 +78,7 @@ export function createErrorDedupeCache(options: ErrorDedupeOptions = {}): ErrorD
   }
 
   const timer = typeof setInterval === 'function'
-    ? setInterval(() => cleanupExpired(), cleanupIntervalMs)
+    ? setInterval(cleanupExpired, cleanupIntervalMs)
     : undefined
 
   function clear() {
@@ -86,7 +86,7 @@ export function createErrorDedupeCache(options: ErrorDedupeOptions = {}): ErrorD
   }
 
   function dispose() {
-    if (timer !== undefined) clearInterval(timer)
+    if (timer !== undefined) { clearInterval(timer) }
     clear()
   }
 

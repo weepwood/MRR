@@ -169,3 +169,11 @@
 - 首轮浏览器发现真实交互缺陷：打印嵌套命令菜单 Escape 误关闭父弹窗，首页焦点交接期间 Escape 不关闭菜单。因此新增小型共享 MrrCommandMenu 而非仅依赖 CSS。打开期间注册捕获阶段监听，当前触发器/菜单/所在弹窗焦点处理 Escape，关闭并恢复原按钮，不阻止无关控件的 Escape；关闭、停用和卸载注销监听。保留原生点击外部关闭与命令行为。新增归属门禁：原生 Dropdown 只允许账号、虚拟上下文和公共命令菜单持有，展厅除外；静态检查不证明任意动态别名。新增组件自动导入类型声明随提交保存。
 - 验证：57文件427/427定向单测（最终复验），归属25项，TypeScript、定向ESLint/Stylelint通过。Chromium 7个spec首轮51/53（上述两个实际Escape问题），修复后直接复验发现首页旧退场测试仍按已迁移的原生.el-dialog__title取标题，改为真实公共.mrr-overlay-title，保留逐帧540px宽度及标题断言。最终完整同轮53/53通过，包含首页图标列、两分隔线、焦点交接、表格方向键和禁用保护、打印菜单层级及父弹窗保持、预设保存/更新/删除、实际PDF下载、四主题账号与标签页右键定位。未逐帧采样所有菜单入退场、未验证真实触屏44px行为或所有动态菜单；未全量生产构建、全量单测、真实Chrome86或医院现场验收。不改后端、数据库、权限或输出算法。
 - 下一期转入全仓代码质量治理：先采集当前 lint 和构建基线、区分生成文件/历史债务/真实缺陷、按模块分批修复，避免全仓盲目格式化；随后执行综合验收。
+
+
+## 第八期 A：前端代码质量基线及生产源码债务清理
+
+- 基线 078f1ac2，73 个本地提交、249 个累计变更文件。全前端 ESLint 无缓存基线 2990 errors / 14 warnings：实验脚本2613、src356、mock coverage测试16、pnpm配置2、vitest配置2、合成会话fixture末尾换行1。按项目正式 src Stylelint 范围247个文件，12项错误全部位于 MigrationStageMetrics.vue。JSON formatter 可能输出到stderr，采用实际报告解析，不将空stdout误判为通过。
+- 仅对报告命中的业务文件和测试进行定向修复，复核签名常量、OSS mock迁移状态、API参数、认证及存储调用的差异；未改变密码签名算法、后端接口、数据库、权限及迁移执行策略。request-retry 的等待清理改为单一完成路径，提前取消不创建定时器、正常完成注销监听、注册后复查 aborted，覆盖 Axios 通用 signal 在订阅期间取消；新增3项单测。修复重复Vue导入。独立 Node CLI 测试需保留 node:test，首次 ESLint autofix 错改为 Vitest 导致独立测试失败，恢复原runner并限定 scripts/*.test.mjs 与 design-vocabulary/*.test.mjs 的 test/no-import-node-test 例外，保留字面量源码fixture的局部规则说明。未关闭全局规则。合成认证fixture只补末尾换行。OSS指标组件仅调整声明顺序及模板格式。
+- 最终全前端 ESLint 2613 errors / 0 warnings（减少377项错误、14项警告）；剩余2611项为独立实验脚本，2项为pnpm策略要求 minimumReleaseAgeExcludePrune 和 shellEmulator（未自动修改供应链配置）。生产src、常规测试脚本及其他文件0 errors/0 warnings，正式src Stylelint 247文件0错误。全仓 ESLint 尚未通过，下一批治理实验脚本及独立验证pnpm策略；未删除实验资产。未进行全面失效CSS或累计249文件语义审计。
+- 验证：完整 Vitest 216文件1448/1448，独立 mock覆盖测试5/5，dev/pages 静态API路由各244/244，TypeScript及正式生产构建通过，Chrome86构建校验10/10及dist静态检查通过；保留既有提示（依赖@container1处、Selectors Level4 39处、未包支持探测的color-mix 78处、硬编码动效时长10处），不能据此宣称真实Chrome86运行无问题。15/15 Chromium同轮通过（OSS自动迁移/失败重置/能力检测/轮询、认证自愈及病案会话隔离），最终仅余模板格式和过期lint注释清理，未重新构建最终格式变更。未执行全量E2E、后端完整测试及真实医院现场验收。

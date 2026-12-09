@@ -16,7 +16,8 @@ export function stageMetrics(job?: MigrationJob) {
   if (!stages.every(item => valid(item.value))) { return undefined }
   const sum = stages.reduce((total, item) => total + item.value!, 0)
   const rows = stages.map(item => ({
-    label: item.label, ms: item.value! / 1e6,
+    label: item.label,
+    ms: item.value! / 1e6,
     share: sum > 0 ? item.value! / sum * 100 : 0,
   }))
   const max = rows.reduce((a, b) => a.ms >= b.ms ? a : b)

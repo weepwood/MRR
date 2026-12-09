@@ -7,7 +7,7 @@ import { demoRecords } from './records'
 import { boundedInt } from './response'
 
 const interval = 1000
-type ArchiveGroup = { sjh: string, archiveId: number, ids: number[] }
+interface ArchiveGroup { sjh: string, archiveId: number, ids: number[] }
 
 function archiveGroups(scans: MockScanRecord[], eligible: MockScanRecord[], minSjh?: string, maxSjh?: string) {
   const key = (v: string) => v.trim().replace(/^0+(?=\d)/, '')
@@ -21,10 +21,9 @@ function archiveGroups(scans: MockScanRecord[], eligible: MockScanRecord[], minS
     group.ids.push(scan.id)
     groups.set(scan.archiveId, group)
   }
-  return [...groups.values()].sort((a,b) => compare(b.sjh,a.sjh) || b.archiveId-a.archiveId)
+  return [...groups.values()].sort((a, b) => compare(b.sjh, a.sjh) || b.archiveId - a.archiveId)
 }
-function groupIds(groups: ArchiveGroup[]) { return groups.flatMap(group => group.ids.sort((a,b) => a-b)) }
-
+function groupIds(groups: ArchiveGroup[]) { return groups.flatMap(group => group.ids.sort((a, b) => a - b)) }
 
 export function createMigrationJobs(scans: MockScanRecord[], journal: ReturnType<typeof createMigrationJournal>) {
   const jobs: MigrationJob[] = []
@@ -44,8 +43,8 @@ export function createMigrationJobs(scans: MockScanRecord[], journal: ReturnType
     while (work && now >= work.nextAt) {
       if (work.waitUntil != null) {
         const at = work.waitUntil
-        const eligible = migrationSnapshot(scans,at).pending.filter(scan => scan.id <= work!.snapshot && scan.migrationStatus === 'retry_wait' && (scan.migrationAttempts ?? 0) < 3)
-        const groups = archiveGroups(scans,eligible)
+        const eligible = migrationSnapshot(scans, at).pending.filter(scan => scan.id <= work!.snapshot && scan.migrationStatus === 'retry_wait' && (scan.migrationAttempts ?? 0) < 3)
+        const groups = archiveGroups(scans, eligible)
         job.retryRound = (job.retryRound ?? 0) + 1
         job.nextRetryAt = undefined
         work.waitUntil = undefined
@@ -70,10 +69,21 @@ export function createMigrationJobs(scans: MockScanRecord[], journal: ReturnType
       let book = group && job.mode === 'auto' ? history.find(item => item.jobId === job.id && item.archiveId === group.archiveId && (item.retryRound ?? 0) === (job.retryRound ?? 0)) : undefined
       if (group && job.mode === 'auto' && !book) {
         book = {
-          id: nextBookId++, jobId: job.id!, retryRound: job.retryRound ?? 0, archiveId: group.archiveId, sjh: group.sjh, bah: members[0]?.bah,
-          status: 'running', totalCount: members.length, migratedCount: members.filter(scan => scan.ossUrl).length,
-          initialMigratedCount: members.filter(scan => scan.ossUrl).length, processedImages: 0, failedImages: 0,
-          migratedBytes: 0, startedAt: new Date(at).toISOString(), updatedAt: new Date(at).toISOString(),
+          id: nextBookId++,
+          jobId: job.id!,
+          retryRound: job.retryRound ?? 0,
+          archiveId: group.archiveId,
+          sjh: group.sjh,
+          bah: members[0]?.bah,
+          status: 'running',
+          totalCount: members.length,
+          migratedCount: members.filter(scan => scan.ossUrl).length,
+          initialMigratedCount: members.filter(scan => scan.ossUrl).length,
+          processedImages: 0,
+          failedImages: 0,
+          migratedBytes: 0,
+          startedAt: new Date(at).toISOString(),
+          updatedAt: new Date(at).toISOString(),
         }
         history.unshift(book)
       }
@@ -122,7 +132,7 @@ export function createMigrationJobs(scans: MockScanRecord[], journal: ReturnType
             if (incomplete) { job.failedCount = (job.failedCount ?? 0) + 1 }
           }
           else if (previous.status === 'completed' && incomplete) { job.failedCount = (job.failedCount ?? 0) + 1 }
-          else if (previous.status !== 'completed' && !incomplete) { job.failedCount = Math.max(0,(job.failedCount ?? 0) - 1) }
+          else if (previous.status !== 'completed' && !incomplete) { job.failedCount = Math.max(0, (job.failedCount ?? 0) - 1) }
           work.groupCursor++
         }
       }
@@ -133,10 +143,12 @@ export function createMigrationJobs(scans: MockScanRecord[], journal: ReturnType
       job.rate = job.mode === 'auto' ? 0 : Math.round((job.processedCount ?? 0) * 100 / (job.totalCount ?? 1))
       job.updatedAt = new Date(at).toISOString()
       if (work.cursor === ids.length) {
-        const retryDates = job.mode === 'auto' ? scans.filter(scan =>
-          scan.id <= work!.snapshot && scan.archiveId != null && scan.uploadFlag !== 0 && !scan.ossUrl
-          && /^\d{4,}$/.test(scan.sjh.trim()) && scan.migrationStatus === 'retry_wait' && (scan.migrationAttempts ?? 0) < 3
-        ).map(scan => Math.max(at,scan.migrationNextRetryAt ? Date.parse(scan.migrationNextRetryAt) : at)).filter(Number.isFinite) : []
+        const retryDates = job.mode === 'auto'
+          ? scans.filter(scan =>
+              scan.id <= work!.snapshot && scan.archiveId != null && scan.uploadFlag !== 0 && !scan.ossUrl
+              && /^\d{4,}$/.test(scan.sjh.trim()) && scan.migrationStatus === 'retry_wait' && (scan.migrationAttempts ?? 0) < 3,
+            ).map(scan => Math.max(at, scan.migrationNextRetryAt ? Date.parse(scan.migrationNextRetryAt) : at)).filter(Number.isFinite)
+          : []
         const next = retryDates.length ? Math.min(...retryDates) : undefined
         if (next != null && (job.retryRound ?? 0) < 3 && next - at <= 180000) {
           work.waitUntil = next
@@ -173,7 +185,7 @@ export function createMigrationJobs(scans: MockScanRecord[], journal: ReturnType
       if (automatic && (!archive || payload.limit != null || payload.folder || payload.minSjh || payload.maxSjh)) { return undefined }
       if (archive && ((!automatic && payload.mode !== 'batch') || payload.folder)) { return undefined }
       const limit = automatic ? scans.length : archive ? boundedInt(payload.limit, 100, 1000) : payload.mode === 'full' ? scans.length : boundedInt(payload.limit, 500, 10000)
-      const groups = archive ? archiveGroups(scans,eligible,payload.minSjh,payload.maxSjh).slice(0,limit) : undefined
+      const groups = archive ? archiveGroups(scans, eligible, payload.minSjh, payload.maxSjh).slice(0, limit) : undefined
       const ids = groups ? groupIds(groups) : eligible.slice(0, limit).map(scan => scan.id)
       if (!ids.length) { return undefined }
       const job: MigrationJob = {
@@ -218,7 +230,7 @@ export function createMigrationJobs(scans: MockScanRecord[], journal: ReturnType
       if (!work || work.job.id !== id || work.job.status !== 'paused') { return undefined }
       work.job.status = 'running'
       work.job.pauseReason = undefined
-      work.nextAt = work.waitUntil != null ? Math.max(work.waitUntil,now + interval) : now + interval
+      work.nextAt = work.waitUntil != null ? Math.max(work.waitUntil, now + interval) : now + interval
       if (work.waitUntil != null) { work.job.nextRetryAt = new Date(work.waitUntil).toISOString() }
       const book = history.find(item => item.jobId === id && item.status === 'paused')
       if (book) { book.status = 'running' }
@@ -226,25 +238,25 @@ export function createMigrationJobs(scans: MockScanRecord[], journal: ReturnType
     },
     history(status?: string, code?: string) {
       const key = (v?: string) => (v ?? '').trim().replace(/^0+(?=\d)/, '')
-      return history.filter(row => (!status || row.status === status) && (!code || [row.sjh,row.bah].some(v => key(v) === key(code)))).map(row => ({ ...row }))
+      return history.filter(row => (!status || row.status === status) && (!code || [row.sjh, row.bah].some(v => key(v) === key(code)))).map(row => ({ ...row }))
     },
     candidates(now = Date.now()) {
       const active = work
       if (active && active.job.mode !== 'auto') { return [] }
       if (active?.waitUntil != null) { return [] }
       if (active?.groups) {
-        return active.groups.slice(active.groupCursor + (history.some(row => row.jobId === active.job.id && ['running','paused'].includes(row.status)) ? 1 : 0), active.groupCursor + 6).slice(0,5).map(group => {
+        return active.groups.slice(active.groupCursor + (history.some(row => row.jobId === active.job.id && ['running', 'paused'].includes(row.status)) ? 1 : 0), active.groupCursor + 6).slice(0, 5).map((group) => {
           const members = scans.filter(scan => scan.archiveId === group.archiveId && scan.uploadFlag !== 0)
           return { sjh: group.sjh, totalCount: members.length, migratedCount: members.filter(scan => scan.ossUrl).length }
         })
       }
       const groups = new Map<number, string>()
-      for (const scan of migrationSnapshot(scans,now).pending) {
+      for (const scan of migrationSnapshot(scans, now).pending) {
         if (scan.archiveId == null) { continue }
         const canonical = scans.find(item => item.archiveId === scan.archiveId && /^\d{4,}$/.test(item.sjh))?.sjh
-        if (canonical && canonical === scan.sjh) { groups.set(scan.archiveId,canonical) }
+        if (canonical && canonical === scan.sjh) { groups.set(scan.archiveId, canonical) }
       }
-      return [...groups.entries()].sort((a,b) => b[1].length - a[1].length || b[1].localeCompare(a[1]) || b[0]-a[0]).slice(0,5).map(([id,sjh]) => {
+      return [...groups.entries()].sort((a, b) => b[1].length - a[1].length || b[1].localeCompare(a[1]) || b[0] - a[0]).slice(0, 5).map(([id, sjh]) => {
         const members = scans.filter(scan => scan.archiveId === id && scan.uploadFlag !== 0)
         return { sjh, totalCount: members.length, migratedCount: members.filter(scan => scan.ossUrl).length }
       })
@@ -252,18 +264,18 @@ export function createMigrationJobs(scans: MockScanRecord[], journal: ReturnType
     issues(recordId: number, afterId = 0, limit = 20) {
       const row = history.find(item => item.id === recordId)
       if (!row) { return undefined }
-      const all = scans.filter(scan => scan.archiveId === row.archiveId && scan.uploadFlag && !scan.ossUrl && scan.id > afterId).sort((a,b) => a.id-b.id)
-      const list = all.slice(0,limit).map(scan => ({ scanId: scan.id, status: scan.migrationStatus, errorCode: scan.migrationErrorCode, attempts: scan.migrationAttempts, nextRetryAt: scan.migrationNextRetryAt }))
+      const all = scans.filter(scan => scan.archiveId === row.archiveId && scan.uploadFlag && !scan.ossUrl && scan.id > afterId).sort((a, b) => a.id - b.id)
+      const list = all.slice(0, limit).map(scan => ({ scanId: scan.id, status: scan.migrationStatus, errorCode: scan.migrationErrorCode, attempts: scan.migrationAttempts, nextRetryAt: scan.migrationNextRetryAt }))
       return { list, hasMore: all.length > limit, nextAfterId: list.at(-1)?.scanId ?? afterId }
     },
     summary(now = Date.now()) {
       const day = new Date(now).toLocaleDateString('en-CA')
       return {
         completed: history.filter(row => row.status === 'completed').length,
-        incomplete: history.filter(row => ['partial','failed'].includes(row.status)).length,
+        incomplete: history.filter(row => ['partial', 'failed'].includes(row.status)).length,
         today: history.filter(row => row.completedAt && new Date(row.completedAt).toLocaleDateString('en-CA') === day).length,
-        images: history.reduce((sum,row) => sum+row.processedImages,0),
-        bytes: history.reduce((sum,row) => sum+row.migratedBytes,0),
+        images: history.reduce((sum, row) => sum + row.processedImages, 0),
+        bytes: history.reduce((sum, row) => sum + row.migratedBytes, 0),
         daily: Array.from({ length: 7 }, (_, index) => {
           const date = new Date(now)
           date.setDate(date.getDate() - 6 + index)
@@ -277,7 +289,7 @@ export function createMigrationJobs(scans: MockScanRecord[], journal: ReturnType
       if (!work || work.job.id !== id) { return undefined }
       const job = work.job
       job.status = 'cancelled'
-      const book = history.find(item => item.jobId === id && ['running','paused'].includes(item.status))
+      const book = history.find(item => item.jobId === id && ['running', 'paused'].includes(item.status))
       if (book) { book.status = 'cancelled'; book.endedAt = new Date(now).toISOString(); book.updatedAt = book.endedAt }
       job.cancelRequested = true
       job.nextRetryAt = undefined

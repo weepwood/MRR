@@ -14,7 +14,8 @@ describe('external archive signature', () => {
 
   it('calculates the SHA-256 hash of the exact raw request body', async () => {
     await expect(sha256Hex(rawBody))
-      .resolves.toBe('bc55bf7f1b857edbc1fd47cb30e8bec473a854d3a04bdbc144e6192248279973')
+      .resolves
+      .toBe('bc55bf7f1b857edbc1fd47cb30e8bec473a854d3a04bdbc144e6192248279973')
   })
 
   it('builds the canonical text in the backend-defined order', () => {

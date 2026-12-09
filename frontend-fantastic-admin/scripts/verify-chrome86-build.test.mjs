@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-// eslint-disable-next-line test/no-import-node-test -- Executed by the dependency-free Node CLI gate.
+
 import { test } from 'node:test'
 
 function checkFixture(sourceCss, productCss = '.fixture { color: red }') {

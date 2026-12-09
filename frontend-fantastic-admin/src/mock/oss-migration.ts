@@ -146,16 +146,18 @@ export default defineFakeRoute([
     url: '/api/v1/system/oss-capabilities',
     method: 'post',
     response: ({ body }) => {
-      if (!['read','write'].includes(body?.mode) || (body.mode === 'write' && body.confirmed !== true)) { return demoError(400,'请确认隔离检测') }
-      const checks = [{ id:'list',status:'passed',message:'演示：正式 Bucket 列表请求成功（未读取病案）',elapsedMs:12 }]
-      if (body.mode === 'write') checks.push(
-        { id:'put',status:'passed',message:'演示：独立测试 Bucket 写入成功',elapsedMs:18 },
-        { id:'read',status:'passed',message:'演示：回读字节一致',elapsedMs:9 },
-        { id:'md5',status:'passed',message:'演示：服务拒绝错误摘要',elapsedMs:8 },
-        { id:'conditional',status:'unknown',message:'演示：尚未确认真实服务的条件写入能力',elapsedMs:10 },
-        { id:'cleanup',status:'passed',message:'演示：测试键当前对象已不可见',elapsedMs:14 },
-      )
-      return ok({ mode:body.mode,checkedAt:new Date().toISOString(),loadedGeneration:0,checks,cleanup:body.mode==='write'?'current_objects_absent':'not_applicable',probePrefix:body.mode==='write'?'mrr-capability-probe/synthetic-demo/':null,payloadBytes:body.mode==='write'?65536:0 })
+      if (!['read', 'write'].includes(body?.mode) || (body.mode === 'write' && body.confirmed !== true)) { return demoError(400, '请确认隔离检测') }
+      const checks = [{ id: 'list', status: 'passed', message: '演示：正式 Bucket 列表请求成功（未读取病案）', elapsedMs: 12 }]
+      if (body.mode === 'write') {
+        checks.push(
+          { id: 'put', status: 'passed', message: '演示：独立测试 Bucket 写入成功', elapsedMs: 18 },
+          { id: 'read', status: 'passed', message: '演示：回读字节一致', elapsedMs: 9 },
+          { id: 'md5', status: 'passed', message: '演示：服务拒绝错误摘要', elapsedMs: 8 },
+          { id: 'conditional', status: 'unknown', message: '演示：尚未确认真实服务的条件写入能力', elapsedMs: 10 },
+          { id: 'cleanup', status: 'passed', message: '演示：测试键当前对象已不可见', elapsedMs: 14 },
+        )
+      }
+      return ok({ mode: body.mode, checkedAt: new Date().toISOString(), loadedGeneration: 0, checks, cleanup: body.mode === 'write' ? 'current_objects_absent' : 'not_applicable', probePrefix: body.mode === 'write' ? 'mrr-capability-probe/synthetic-demo/' : null, payloadBytes: body.mode === 'write' ? 65536 : 0 })
     },
   },
   {
@@ -265,7 +267,7 @@ export default defineFakeRoute([
       return ok({
         ready: !active && sample.length > 0,
         ossConfigured: true,
-        ossConnection: { status: "passed", message: "演示：列表请求通过", checkedAt: new Date().toISOString(), loadedGeneration: 0 },
+        ossConnection: { status: 'passed', message: '演示：列表请求通过', checkedAt: new Date().toISOString(), loadedGeneration: 0 },
         sourcePathConfigured: true,
         sourcePathReadable: true,
         noActiveJob: !active,
@@ -349,7 +351,7 @@ export default defineFakeRoute([
     method: 'get',
     response: ({ query }) => {
       demoMigrationJobs.advance()
-      return ok(demoPage(demoMigrationJobs.history(String(query?.status ?? ''),String(query?.code ?? '')),query?.page,query?.size))
+      return ok(demoPage(demoMigrationJobs.history(String(query?.status ?? ''), String(query?.code ?? '')), query?.page, query?.size))
     },
   },
   {
@@ -367,8 +369,8 @@ export default defineFakeRoute([
     method: 'get',
     response: ({ params, query }) => {
       demoMigrationJobs.advance()
-      const issues = demoMigrationJobs.issues(Number(params.id),Number(query?.afterId ?? 0),boundedInt(query?.limit,20,100))
-      return issues ? ok(issues) : demoError(404,'病案迁移记录不存在')
+      const issues = demoMigrationJobs.issues(Number(params.id), Number(query?.afterId ?? 0), boundedInt(query?.limit, 20, 100))
+      return issues ? ok(issues) : demoError(404, '病案迁移记录不存在')
     },
   },
   {

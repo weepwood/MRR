@@ -1,5 +1,5 @@
-import type { Tabbar } from '#/global'
 import type { RouteLocationNormalized } from 'vue-router'
+import type { Tabbar } from '#/global'
 
 export const useTabbarStore = defineStore(
   // 唯一ID

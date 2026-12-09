@@ -55,10 +55,10 @@ export const DEFAULT_LOGIN_PAGE_SETTINGS: LoginPageSettings = {
 }
 
 function parseBoolean(value: unknown, fallback: boolean): boolean {
-  if (typeof value === 'boolean') return value
+  if (typeof value === 'boolean') { return value }
   const normalized = String(value ?? '').trim().toLowerCase()
-  if (['true', '1', 'yes', 'on', 'enabled'].includes(normalized)) return true
-  if (['false', '0', 'no', 'off', 'disabled'].includes(normalized)) return false
+  if (['true', '1', 'yes', 'on', 'enabled'].includes(normalized)) { return true }
+  if (['false', '0', 'no', 'off', 'disabled'].includes(normalized)) { return false }
   return fallback
 }
 

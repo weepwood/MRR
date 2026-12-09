@@ -148,12 +148,20 @@ function handleContextKey(event: KeyboardEvent, tab: Tabbar.recordRaw) {
   }
 }
 
+// The dropdown becomes visible before Element Plus transfers focus to its
+// menu (after the enter transition). Escape must also work in that interval.
 function restoreContextFocus(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
-    contextMenu.value?.handleClose()
-    contextAnchor.value?.focus({ preventScroll: true })
-  }
+  if (event.key !== 'Escape') { return }
+  event.preventDefault()
+  event.stopPropagation()
+  contextMenu.value?.handleClose()
+  if (contextAnchor.value?.isConnected) { contextAnchor.value.focus({ preventScroll: true }) }
 }
+function onContextVisibleChange(visible: boolean) {
+  if (visible) { document.addEventListener('keydown', restoreContextFocus, true) }
+  else { document.removeEventListener('keydown', restoreContextFocus, true) }
+}
+onBeforeUnmount(() => onContextVisibleChange(false))
 
 const visibleTabIndex = ref<number[]>([])
 function getVisibleTabs() {
@@ -288,10 +296,10 @@ onUnmounted(() => {
     <el-dropdown
       ref="contextMenu" class="mrr-context-anchor" virtual-triggering :virtual-ref="contextReference"
       trigger="contextmenu" :trigger-keys="[]" placement="right-start" :show-arrow="false"
-      :popper-options="contextPosition" popper-class="mrr-context-menu"
+      :popper-options="contextPosition" popper-class="mrr-context-menu" @visible-change="onContextVisibleChange"
     >
       <template #dropdown>
-        <el-dropdown-menu @keydown="restoreContextFocus">
+        <el-dropdown-menu>
           <template v-for="(group, index) in contextGroups" :key="index">
             <li v-if="index > 0" role="separator" class="mrr-context-separator" />
             <el-dropdown-item v-for="item in group" :key="item.label" :disabled="item.disabled" @click="item.handle()">

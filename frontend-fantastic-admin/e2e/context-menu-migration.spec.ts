@@ -115,6 +115,13 @@ for (const theme of ['light', 'dark'] as const) {
       await page.keyboard.press('Escape')
       await expect(menu).toBeHidden()
       await expect(remaining).toBeFocused()
+      // Simulate the visibility/focus handoff interval explicitly: the anchor
+      // can still own focus while the menu is already visible.
+      await remaining.press('Shift+F10')
+      await expect(menu).toBeVisible()
+      await remaining.press('Escape')
+      await expect(menu).toBeHidden()
+      await expect(remaining).toBeFocused()
     }
   })
 }

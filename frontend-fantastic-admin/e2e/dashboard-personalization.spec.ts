@@ -58,8 +58,15 @@ for (const [palette, theme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'lig
     await page.locator('.dashboard-header').hover()
     await page.getByRole('button', { name: '管理模块' }).click()
     const manager = page.getByRole('dialog', { name: '管理小组件' })
+    await expect(manager.locator('.mrr-dialog-shell--business')).toBeVisible()
+    expect(await manager.evaluate(el => el.closest('.el-overlay')?.parentElement === document.body)).toBe(true)
     await manager.locator('.widget-manager-item').filter({ hasText: '影像档案袋' }).getByRole('button', { name: '编辑' }).click()
     const editor = page.getByRole('dialog', { name: '编辑小组件' })
+    // The close guard returns from editor to manager rather than closing
+    // the whole dialog. Reopen the editor to verify the retained subtree.
+    await editor.locator('.el-dialog__headerbtn').click()
+    await expect(manager).toBeVisible()
+    await manager.locator('.widget-manager-item').filter({ hasText: '影像档案袋' }).getByRole('button', { name: '编辑' }).click()
     const icons = editor.getByRole('group', { name: '图标颜色' })
     const surfaces = editor.getByRole('group', { name: '卡片底色' })
     await expect(icons.getByRole('button')).toHaveCount(12)

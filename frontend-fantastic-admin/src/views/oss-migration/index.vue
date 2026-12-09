@@ -39,6 +39,7 @@ import {
 } from '@/api/modules/oss'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
@@ -1692,7 +1693,7 @@ onMounted(() => {
       </MrrDataTablePanel>
     </template>
 
-    <el-dialog v-model="migrationPreviewVisible" align-center title="当前影像预览" width="min(900px, 92vw)">
+    <MrrDialog v-model="migrationPreviewVisible" align-center title="当前影像预览" width="min(900px, 92vw)" :destroy-on-close="false" :footer="false">
       <p class="text-sm text-gray-500">
         按当前有效 Scan ID 重新授权读取，不代表历史迁移时的字节快照。
       </p>
@@ -1700,9 +1701,9 @@ onMounted(() => {
         <el-alert v-if="migrationPreviewError" :title="migrationPreviewError" type="warning" :closable="false" />
         <img v-if="migrationPreviewUrl" :src="migrationPreviewUrl" alt="当前影像" style="max-width: 100%; max-height: 65vh; object-fit: contain;">
       </div>
-    </el-dialog>
+    </MrrDialog>
 
-    <el-dialog v-model="uploadResultVisible" align-center title="手工上传结果" width="min(900px, 92vw)">
+    <MrrDialog v-model="uploadResultVisible" align-center title="手工上传结果" width="min(900px, 92vw)" :destroy-on-close="false" :footer="false">
       <div v-if="uploadResult" class="upload-summary">
         <el-tag type="info">
           总数 {{ uploadResult.total ?? uploadResult.results.length }}
@@ -1738,7 +1739,7 @@ onMounted(() => {
           </template>
         </el-table-column>
       </el-table>
-    </el-dialog>
+    </MrrDialog>
 
     <el-drawer v-model="jobDrawerVisible" title="迁移任务详情" size="460px">
       <p v-if="jobDetailId != null">

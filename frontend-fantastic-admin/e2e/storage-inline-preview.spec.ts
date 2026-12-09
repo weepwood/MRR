@@ -23,6 +23,16 @@ for (const fixture of cases) {
     await preview.getByRole('button', { name: /查看大图/ }).click()
     const dialog = page.getByRole('dialog')
     await expect(dialog.getByRole('img', { name: fixture.image })).toBeVisible()
+    await expect(dialog.locator('.mrr-dialog-shell--business')).toBeVisible()
+    expect(await dialog.evaluate(el => el.closest('.el-overlay')?.parentElement === document.body)).toBe(true)
+    await expect(dialog.locator('.el-dialog__footer')).toHaveCount(0)
+    // The nested image viewer is still available above the shared dialog.
+    await dialog.getByRole('img', { name: fixture.image }).click()
+    const viewer = page.locator('.el-image-viewer__wrapper')
+    await expect(viewer).toBeVisible()
+    await viewer.locator('.el-image-viewer__close').click()
+    await expect(viewer).toBeHidden()
+    await expect(dialog.getByRole('img', { name: fixture.image })).toBeVisible()
     await dialog.locator('.el-dialog__headerbtn').click()
     await expect(dialog).toBeHidden()
 

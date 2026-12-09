@@ -1,0 +1,63 @@
+import type { Locator } from '@playwright/test'
+import { expect, test } from '@playwright/test'
+
+async function assertSharedDialog(dialog: Locator) {
+  await expect(dialog.locator('.mrr-dialog-shell--business')).toBeVisible()
+  expect(await dialog.evaluate(el => el.closest('.el-overlay')?.parentElement === document.body)).toBe(true)
+  await expect(dialog.locator('.el-dialog__footer')).toHaveCount(0)
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.route(/\/api\/v1\/oss\/migration\/readiness(?:\?|$)/, route => route.fulfill({ json: { code: 200, data: { ready: true, noActiveJob: true, ossConfigured: true, sourcePathReadable: true, warnings: [] } } }))
+  await page.route(/\/api\/v1\/oss\/migration\/jobs(?:\?|$)/, route => route.fulfill({ json: { code: 200, data: { list: [], total: 0 } } }))
+})
+
+test('迁移影像预览共用弹窗，关闭释放影像，重开不复用旧 URL', async ({ page }) => {
+  await page.route(/\/api\/v1\/oss\/migration\/management\/logs(?:\?|$)/, route => route.fulfill({ json: { code: 200, data: { list: [{ id: 101, scanId: 101, migrationStatus: 'success', localPath: 'SYNTHETIC' }], total: 1 } } }))
+  await page.route('**/api/v1/img/content/101', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="blue"/></svg>' }))
+  await page.goto('/oss-migration')
+  const trigger = page.getByRole('button', { name: '查看当前影像', exact: true })
+  await trigger.click()
+  const dialog = page.getByRole('dialog', { name: '当前影像预览', exact: true })
+  await assertSharedDialog(dialog)
+  const img = dialog.getByRole('img', { name: '当前影像', exact: true })
+  await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(40)
+  const oldUrl = await img.getAttribute('src')
+  expect(oldUrl).toMatch(/^blob:/)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(img).toHaveCount(0)
+  expect(await page.evaluate(async (url) => {
+    try { await fetch(url!); return false }
+    catch { return true }
+  }, oldUrl)).toBe(true)
+  await trigger.click()
+  await expect(img).toBeVisible()
+  expect(await img.getAttribute('src')).not.toBe(oldUrl)
+  await dialog.locator('.el-dialog__headerbtn').click()
+  await expect(dialog).toBeHidden()
+})
+
+test('手工上传结果共用弹窗，不新增提交按钮或重复上传', async ({ page }) => {
+  let requests = 0
+  await page.route('**/api/v1/oss/upload/bah/123456', (route) => {
+    requests++
+    return route.fulfill({ json: { code: 200, data: { total: 1, success: 1, failed: 0, waitingSjh: 0, results: [{ scanId: 101, status: 'success', fileSize: 1024 }] } } })
+  })
+  await page.goto('/oss-migration')
+  await page.getByPlaceholder('输入病案号', { exact: true }).fill('123456')
+  await page.getByRole('button', { name: '上传整份病案', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '手工上传结果', exact: true })
+  await assertSharedDialog(dialog)
+  await expect(dialog.getByText('成功或跳过 1', { exact: true })).toBeVisible()
+  await expect(dialog.getByRole('cell', { name: '101', exact: true })).toBeVisible()
+  await page.setViewportSize({ width: 375, height: 850 })
+  await expect.poll(() => dialog.locator('.el-dialog').evaluate((el) => {
+    const rect = el.getBoundingClientRect()
+    return rect.left >= 0 && rect.right <= innerWidth + 1
+  })).toBe(true)
+  await dialog.locator('.el-dialog__headerbtn').click()
+  await expect(dialog).toBeHidden()
+  expect(requests).toBe(1)
+})

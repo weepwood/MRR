@@ -10,6 +10,7 @@ import type {
 import { ElMessage } from 'element-plus'
 import { computed, defineAsyncComponent, nextTick, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import { useUserStore } from '@/store/modules/user'
@@ -886,7 +887,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
       </div>
     </Teleport>
 
-    <el-dialog v-model="settingsDialogVisible" align-center :title="settingsDialogTitle" :width="settingsFromManager ? '860px' : '540px'" :before-close="beforeSettingsClose" class="dashboard-settings-dialog">
+    <MrrDialog v-model="settingsDialogVisible" align-center :title="settingsDialogTitle" :width="settingsFromManager ? '860px' : '540px'" :before-close="beforeSettingsClose" class="dashboard-settings-dialog" :destroy-on-close="false">
       <div v-show="settingsView === 'manager'" class="widget-manager-view">
         <p class="dialog-description">
           选择首页模块，默认按功能分区配色；可以独立设置图标、底色、大小和置顶状态。配置只保存在当前浏览器和当前账号下。
@@ -1045,7 +1046,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
           </el-button>
         </template>
       </template>
-    </el-dialog>
+    </MrrDialog>
   </MrrPageShell>
 </template>
 

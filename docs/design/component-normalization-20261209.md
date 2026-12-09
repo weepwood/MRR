@@ -12,7 +12,7 @@
 
 | 阶段 | 基线 | 本轮状态 / 下一步 |
 | --- | --- | --- |
-| 1 普通弹窗 | ElDialog 17，MrrDialog 12 | 累计迁移 8 处；当前 ElDialog 9 / MrrDialog 20 |
+| 1 普通弹窗 | ElDialog 17，MrrDialog 12 | 累计迁移 12 处；当前 ElDialog 5 / MrrDialog 24 |
 | 2 抽屉和确认框 | ElDrawer 3，MrrDrawer 2；ElMessageBox.confirm 3，actionDialog.confirm 29 | 审核宽度/销毁策略、确认取消异常、权限/重复提交和请求队列 |
 | 3 Tooltip | ElTooltip 6，MrrTooltip 7 | 优先 MrrTableActions，保留禁用原因可见、启用按钮键盘焦点、Escape 与触屏；存储/阅读器特殊提示单独验证 |
 | 4 页签/分段 | ElTabs 6，MrrSegmentedTabs 3，ElSegmented 7，ElRadioGroup 21 | 先按内容页签/单值选择/卡片单选分类；共享选中层几何、动效及键盘契约，不强行把 radio 变成 tab |
@@ -37,3 +37,10 @@
 - 不改变日志及审计请求归属、AbortController、迟到响应拒绝、会话/权限/路由变化立即清除、运行错误响应式焦点恢复；不扩大历史查询权限，不改变查询历史存储、筛选与收藏。原有长文本、窄屏和业务内容局部 CSS 保留。归属门禁移除五处直接调用。
 - 当前剩余 9 处：存储预览、查询诊断、首页设置、OCR 回退预览、OSS 能力检测、OSS 凭据、OSS 迁移预览及上传结果（2 处）、患者导入。下一批优先非敏感预览与首页设置，逐处审查 before-close、特殊层级、滚动及销毁行为，最后处理敏感凭据与长任务。
 - 验证：50 个定向单测文件 408/408（含归属门禁 17 项），TypeScript、定向 ESLint 与 diff 检查通过；Chromium 完整专项 32/32，包括日志/影像审计宽窄屏长文本、错误重试及身份校验、查询历史隐私与筛选、历史配色恢复不自动写入。新增实际 body 挂载和共享 shell 断言，未对每个新迁移弹窗进行四主题逐帧采样，也未重新生产构建、全量单测或真实 Chrome86/医院验收。Vite 未来加载器提示仍存在。仅本地开发。
+
+
+## 第一期 C：存储与迁移预览、首页设置
+
+- 基线 f99a9268。四处原生弹窗迁移至 MrrDialog：存储图片预览、首页小组件管理/编辑、OSS 当前影像预览及手工上传结果。三个纯预览/结果场景 footer=false；存储预览保留 destroy-on-close=true，其余显式 false。保留原宽度、业务内容及关闭保护，统一 body 挂载及业务壳层。
+- 保留首页管理/编辑关闭拦截、焦点恢复、存储嵌套图片查看、OSS 请求归属与即时 Blob URL 释放，不改变上传逻辑。归属门禁移除四处原生 Dialog，保留同文件其他组件清单。剩余查询诊断、OCR 回退预览、OSS 能力检测、OSS 凭据、患者导入五处。
+- 验证：11 文件 123/123 单测，Chromium 32/32 与新增 OSS 2/2 分轮通过，四主题、嵌套大图、关闭拦截、Blob URL、375px 窄屏及 Mock 上传一次；TypeScript、定向 ESLint 通过。未生产构建或医院现场验收。上一轮提交连接超时未完成，经本轮重新核对完整工作区、原测试日志及基线后独立补提交。

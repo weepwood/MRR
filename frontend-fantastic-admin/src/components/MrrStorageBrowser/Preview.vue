@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import AppError from '@/components/AppError/index.vue'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 
 const props = defineProps<{
   name?: string
@@ -15,7 +16,7 @@ const title = computed(() => props.name ? `预览 · ${props.name}` : '图片预
 </script>
 
 <template>
-  <el-dialog v-model="visible" align-center :title="title" width="min(920px, 92vw)" destroy-on-close>
+  <MrrDialog v-model="visible" align-center :title="title" width="min(920px, 92vw)" destroy-on-close :footer="false">
     <div v-loading="loading" class="preview-content" :aria-busy="loading">
       <el-image
         v-if="url"
@@ -33,7 +34,7 @@ const title = computed(() => props.name ? `预览 · ${props.name}` : '图片预
       </el-image>
       <AppError v-else-if="failed" size="compact" message="图片读取失败" retry-text="重新加载" @retry="emit('retry')" />
     </div>
-  </el-dialog>
+  </MrrDialog>
 </template>
 
 <style scoped>

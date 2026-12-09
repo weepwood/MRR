@@ -19,16 +19,48 @@ for (const [palette, theme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'lig
     await expect(dialog).toBeVisible()
     await expect(dialog.locator('input[type="password"]')).toHaveCount(3)
     await expect(dialog.locator('.password-settings__title')).toHaveCSS('font-size', '16px')
-    await dialog.getByRole('button', { name: '保存', exact: true }).click()
-    await expect(dialog.getByText('请输入原密码', { exact: true })).toBeVisible()
     const footer = dialog.locator('.el-dialog__footer.mrr-overlay-footer')
     const save = footer.getByRole('button', { name: '保存', exact: true })
     await expect(footer).toHaveCount(1)
     await expect(footer).toHaveCSS('border-top-width', '1px')
     await expect(dialog.locator('.password-settings__actions')).toHaveCount(0)
     expect(await save.evaluate((el: HTMLButtonElement) => el.form?.id === el.getAttribute('form') && !!el.form?.closest('.password-settings'))).toBe(true)
-    for (const width of [1440, 375]) {
+    const inputs = dialog.locator('input[type="password"]')
+    const messages = dialog.locator('.password-settings__message')
+    const geometry = () => dialog.locator('.el-dialog').evaluate((el) => {
+      const rect = (node: Element) => {
+        const r = node.getBoundingClientRect()
+        return [r.x, r.y, r.width, r.height]
+      }
+      return [el, ...el.querySelectorAll('.password-settings__field-head, .el-input__wrapper, .mrr-overlay-footer')].flatMap(rect)
+    })
+    for (const width of [1440, 375, 320]) {
       await page.setViewportSize({ width, height: 850 })
+      await inputs.nth(0).fill('Old-Synthetic-123')
+      await inputs.nth(1).fill('New-Synthetic-456')
+      await inputs.nth(2).fill('New-Synthetic-456')
+      await expect(messages).toHaveCount(0)
+      const baseline = await geometry()
+      for (let i = 0; i < 3; i++) { await inputs.nth(i).fill('') }
+      await save.click()
+      await expect(messages).toHaveCount(3)
+      await expect(dialog.getByText('请输入原密码', { exact: true })).toBeVisible()
+      await expect.poll(async () => Math.max(...(await geometry()).map((v, i) => Math.abs(v - baseline[i]!)))).toBeLessThanOrEqual(1)
+      // The complete message fits in the label row at supported viewport sizes.
+      await expect.poll(() => messages.evaluateAll(nodes => nodes.every((el) => {
+        const text = el.getBoundingClientRect()
+        const label = el.parentElement!.querySelector('.password-settings__label')!.getBoundingClientRect()
+        const input = el.closest('.password-settings__field')!.querySelector('.el-input__wrapper')!.getBoundingClientRect()
+        return text.left >= label.right - 1 && Math.abs(text.right - input.right) <= 1 && text.bottom <= input.top + 1 && el.scrollWidth <= el.clientWidth + 1
+      }))).toBe(true)
+      await inputs.nth(0).fill('Old-Synthetic-123')
+      await inputs.nth(1).fill('Old-Synthetic-123')
+      await inputs.nth(2).fill('Mismatch-789')
+      await save.click()
+      await expect(dialog.getByText('新密码不能与原密码相同', { exact: true })).toBeVisible()
+      await expect(dialog.getByText('两次输入的密码不一致', { exact: true })).toBeVisible()
+      await expect.poll(async () => Math.max(...(await geometry()).map((v, i) => Math.abs(v - baseline[i]!)))).toBeLessThanOrEqual(1)
+      await expect.poll(() => messages.evaluateAll(nodes => nodes.every(el => el.scrollWidth <= el.clientWidth + 1))).toBe(true)
       const rect = await dialog.locator('.el-dialog').count() ? await dialog.locator('.el-dialog').boundingBox() : await dialog.boundingBox()
       expect(rect!.x).toBeGreaterThanOrEqual(0)
       expect(rect!.x + rect!.width).toBeLessThanOrEqual(width + 1)

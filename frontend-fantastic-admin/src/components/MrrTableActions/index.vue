@@ -240,11 +240,6 @@ defineExpose({ availableActions, inlineActions, overflowActions })
   color: var(--el-color-success) !important;
 }
 
-.mrr-table-actions__menu-icon {
-  flex: 0 0 auto;
-  font-size: 17px;
-}
-
 .mrr-table-actions__menu-loading {
   margin-left: auto;
   animation: mrr-table-actions-spin var(--mrr-motion-loop) linear infinite;

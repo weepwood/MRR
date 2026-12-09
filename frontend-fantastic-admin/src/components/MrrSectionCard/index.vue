@@ -185,10 +185,5 @@ const hasHeader = computed(() => Boolean(
   }
 }
 
-/* Chrome 86 回退：卡头底色是分区标题与正文的分界，缺了标题行会与内容连成一片。 */
-@supports not (color: color-mix(in srgb, #000 50%, #fff)) {
-  .mrr-section-card :deep(.el-card__header) {
-    background: var(--mrr-card);
-  }
-}
+/* Header color is a static theme token; no color-mix fallback needed. */
 </style>

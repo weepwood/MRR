@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import postcss from 'postcss'
 import { describe, expect, it } from 'vitest'
 import { readElementPlusCss } from './read-element-plus-css'
 
@@ -24,6 +25,27 @@ describe('element Plus 样式模块级联契约', () => {
       expect(glass).not.toContain(`.${name}`)
     }
     expect(warm).not.toContain('.mrr-vscode-search [data-index]')
+  })
+
+  it('表格、分页及阅读器的重复根规则不再分散于同一媒体层', () => {
+    const read = (name: string) => fs.readFileSync(path.join(dir, 'element-plus', name), 'utf8')
+    const data = read('data-display.css')
+    const viewer = read('forms-geometry-viewer.css')
+    expect(data.match(/^body \.el-table \{/gm)).toHaveLength(1)
+    expect(data.match(/^body \.el-pagination \.el-pagination__sizes \.el-select__wrapper \{/gm)).toHaveLength(1)
+    for (const selector of [
+      'body .el-image-viewer__actions.mrr-floating-viewer-toolbar',
+      'body .mrr-floating-viewer-toolbar.is-toolbar-vertical .viewer-toolbar-content',
+      'body .mrr-floating-viewer-toolbar .reader-more-popper',
+      'body .mrr-floating-viewer-toolbar .reader-more-popper .viewer-action',
+    ]) {
+      expect(postcss.parse(viewer).nodes.filter(node => node.type === 'rule' && node.selector === selector)).toHaveLength(1)
+    }
+    const material = postcss.parse(viewer).nodes.find(node => node.type === 'rule' && node.selector === 'body .preview-panel .mrr-inline-toolbar.mrr-floating-viewer-toolbar')
+    expect(material?.toString()).toContain('background: transparent')
+    expect(material?.toString()).toContain('border-color: transparent')
+    expect(viewer).not.toContain('@supports not (color: color-mix')
+    expect(read('foundation-buttons.css')).toContain('@supports not (color: color-mix')
   })
 
   it('全局桥接先于共享组件和最终主题', () => {

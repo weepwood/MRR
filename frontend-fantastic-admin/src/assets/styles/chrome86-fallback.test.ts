@@ -140,7 +140,10 @@ describe('chrome 86 color-mix 回退契约', () => {
   it('表格表头与行悬停底色由变量级重设兜底', () => {
     const css = readElementPlusCss()
     expect(css).toMatch(/--el-table-header-bg-color:\s*color-mix\(/)
-    expect(css).toMatch(/@supports not \(color: color-mix\([^)]*\)\) \{[^@]*--el-table-header-bg-color:\s*var\(--mrr-muted\)/)
+    const table = read('assets/styles/element-plus/data-display.css')
+    expect(table).toMatch(/body \.el-table \{[^}]*--el-table-header-bg-color:\s*var\(--mrr-muted\)/)
+    expect(table).toMatch(/@supports \(color: color-mix\([^)]*\)\) \{[^@]*--el-table-row-hover-bg-color:\s*color-mix\(/)
+    expect(read('assets/styles/element-plus/forms-geometry-viewer.css')).not.toContain('--el-table-header-bg-color')
   })
 
   it('工作台表面、图标与拖拽反馈直接使用旧浏览器可用的静态颜色', () => {

@@ -313,7 +313,7 @@ body .el-button--info.is-plain:not(.is-disabled):hover {
   }
 
   body .el-button--primary.is-plain {
-    border-color: var(--mrr-tone-primary-border);
+    border-color: var(--mrr-primary);
   }
 
   body .el-button--primary.is-plain:not(.is-disabled):hover {
@@ -322,7 +322,7 @@ body .el-button--info.is-plain:not(.is-disabled):hover {
   }
 
   body .el-button--danger.is-plain {
-    border-color: var(--mrr-tone-danger-border);
+    border-color: var(--mrr-destructive);
   }
 
   body .el-button--danger.is-plain:not(.is-disabled):hover,

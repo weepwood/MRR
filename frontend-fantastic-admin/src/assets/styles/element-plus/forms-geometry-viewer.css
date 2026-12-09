@@ -257,51 +257,6 @@ body .el-descriptions__table {
 }
 
 /*
- * Chrome 86 回退：Element Plus 桥接层的分层实色底。
- *
- * 表格表头与行悬停走的是自定义属性（--el-table-header-bg-color 等），这些属性本身
- * 在 86 能解析，但取值里的 color-mix() 在计算值阶段失效，最终 background 取 unset：
- * 46px 大表会失去表头分区、逐行核对时容易串行。这里做变量级重设，改一处即生效。
- * plain 按钮的悬停填充同理——失效后既无底色也无边框变化，等于没有悬停反馈。
- */
-@supports not (color: color-mix(in srgb, #000 50%, #fff)) {
-  /* 卡头底色是标题与正文的分界，丢了会和内容连成一片。 */
-  body .el-card__header {
-    background: var(--mrr-card);
-  }
-
-  body .el-table {
-    --el-table-header-bg-color: var(--mrr-muted);
-    --el-table-row-hover-bg-color: var(--mrr-muted);
-  }
-
-  .el-button--danger:not(.is-link):not(.is-text):not(.is-plain):not(.is-disabled):hover {
-    background: var(--mrr-tone-danger-soft);
-  }
-
-  body .el-button--primary.is-plain {
-    border-color: var(--mrr-primary);
-  }
-
-  body .el-button--primary.is-plain:not(.is-disabled):hover {
-    background: var(--mrr-tone-primary-soft);
-    border-color: var(--mrr-primary);
-  }
-
-  body .el-button--danger.is-plain {
-    border-color: var(--mrr-destructive);
-  }
-
-  body .el-button--danger.is-plain:not(.is-disabled):hover {
-    border-color: var(--mrr-destructive);
-  }
-
-  .el-button--danger:focus-visible {
-    border-color: var(--mrr-destructive);
-  }
-}
-
-/*
  * 圆角桥接：Element Plus 的按需样式可能在全局样式之后注入。
  * 通过控件级变量与更具体的选择器保持尺寸变体，同时保留组合控件的接缝。
  * 不在内部内容节点（如 el-tag__content）画背景或圆角。
@@ -709,14 +664,22 @@ body .preview-panel .inline-image-viewport > img {
 /* Archive-only floating tool strip; use the same radius and surface tokens as
  * the other MRR floating toolbars, rather than Element's fixed capsule. */
 body .el-image-viewer__actions.mrr-floating-viewer-toolbar {
+  --reader-hover-fill: hsl(var(--foreground) / 7%);
+  --reader-pressed-fill: hsl(var(--foreground) / 12%);
+  --reader-active-fill: hsl(var(--foreground) / 9%);
+
   bottom: auto;
   z-index: 2;
+  box-sizing: border-box;
   width: max-content;
   max-width: calc(100% - 32px);
   height: auto;
   min-height: 44px;
+  max-height: calc(100% - 32px);
   padding: var(--mrr-space-2);
   cursor: default;
+  background: transparent;
+  border-color: transparent;
   border-radius: var(--mrr-radius-xl);
   transform: none;
 }
@@ -750,6 +713,7 @@ body .mrr-floating-viewer-toolbar .el-image-viewer__actions__divider {
 @media (max-width: 720px) {
   body .el-image-viewer__actions.mrr-floating-viewer-toolbar {
     max-width: calc(100% - 16px);
+    max-height: calc(100% - 16px);
   }
 }
 
@@ -772,20 +736,9 @@ body .mrr-floating-viewer-toolbar .viewer-business-group {
   max-width: 100%;
 }
 
-body .el-image-viewer__actions.mrr-floating-viewer-toolbar {
-  box-sizing: border-box;
-  max-height: calc(100% - 32px);
-}
-
 body .mrr-floating-viewer-toolbar.is-toolbar-vertical .el-image-viewer__actions__inner,
 body .mrr-floating-viewer-toolbar.is-toolbar-vertical .viewer-toolbar-content {
   flex-flow: column nowrap;
-}
-
-body .mrr-floating-viewer-toolbar.is-toolbar-vertical .viewer-toolbar-content {
-  max-height: calc(100vh - 180px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 
 body .mrr-floating-viewer-toolbar.is-toolbar-vertical .preview-toolbar--inline {
@@ -813,12 +766,6 @@ body .mrr-floating-viewer-toolbar.is-toolbar-morphing .el-image-viewer__actions_
 
 body .mrr-floating-viewer-toolbar.is-toolbar-morphing .viewer-toolbar-content {
   pointer-events: none;
-}
-
-@media (max-width: 720px) {
-  body .el-image-viewer__actions.mrr-floating-viewer-toolbar {
-    max-height: calc(100% - 16px);
-  }
 }
 
 /* Fixed-size slots keep the navigation coordinate independent of image type,
@@ -882,22 +829,7 @@ body .mrr-floating-viewer-toolbar.is-toolbar-vertical .viewer-toolbar-content {
   width: 32px;
   max-height: none;
   overflow: visible;
-}
-
-body .mrr-floating-viewer-toolbar .reader-more-popper {
-  box-sizing: border-box;
-  max-width: calc(100vw - 24px);
-  padding: 8px;
-  background: var(--mrr-popover);
-  border: 1px solid var(--mrr-border);
-  border-radius: var(--mrr-radius-lg);
-  box-shadow: var(--mrr-shadow-md);
-}
-
-body .mrr-floating-viewer-toolbar .reader-more-popper .viewer-action {
-  justify-content: flex-start;
-  width: 100%;
-  padding-inline: 8px;
+  overscroll-behavior: contain;
 }
 
 body .preview-type-popper.el-select__popper:not(.reader-toolbar-category-popper) {
@@ -907,9 +839,16 @@ body .preview-type-popper.el-select__popper:not(.reader-toolbar-category-popper)
 /* Native viewer actions inherit Element's large icon font. Menus are text
  * surfaces, so explicitly reset typography for the entire subtree. */
 body .mrr-floating-viewer-toolbar .reader-more-popper {
+  box-sizing: border-box;
+  max-width: calc(100vw - 24px);
+  padding: 8px;
   font-size: var(--mrr-font-size-sm);
   font-weight: 400;
   line-height: 1.45;
+  background: var(--mrr-popover);
+  border: 1px solid var(--mrr-border);
+  border-radius: var(--mrr-radius-lg);
+  box-shadow: var(--mrr-shadow-md);
 }
 
 body .mrr-floating-viewer-toolbar .reader-more-popper button {
@@ -922,6 +861,7 @@ body .mrr-floating-viewer-toolbar .reader-more-popper button {
 body .mrr-floating-viewer-toolbar .reader-more-popper .viewer-action {
   gap: 8px;
   justify-content: flex-start;
+  width: 100%;
   height: 32px;
   padding-inline: 8px;
   white-space: nowrap;
@@ -944,6 +884,14 @@ body .preview-panel .mrr-inline-toolbar {
   box-shadow: var(--mrr-shadow-md);
 }
 
+/* Once the inline viewer acquires the shared floating material, only its
+ * decorative pseudo-element paints the surface. Keep the shell transparent
+ * without relying on a later equal-specificity rule. */
+body .preview-panel .mrr-inline-toolbar.mrr-floating-viewer-toolbar {
+  background: transparent;
+  border-color: transparent;
+}
+
 body .preview-panel .reader-adjustments {
   z-index: 3;
 }
@@ -955,15 +903,6 @@ body .preview-panel .reader-more-panel {
 /* Archive toolbar material only. Apply the blur on a separate decorative
  * layer, so the shell and its externally positioned menus retain their
  * containing block, pointer hit targets and geometry. */
-body .el-image-viewer__actions.mrr-floating-viewer-toolbar {
-  --reader-hover-fill: hsl(var(--foreground) / 7%);
-  --reader-pressed-fill: hsl(var(--foreground) / 12%);
-  --reader-active-fill: hsl(var(--foreground) / 9%);
-
-  background: transparent;
-  border-color: transparent;
-}
-
 body .mrr-floating-viewer-toolbar::before {
   position: absolute;
 

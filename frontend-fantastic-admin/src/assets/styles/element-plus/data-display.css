@@ -12,13 +12,13 @@ body .el-card {
 }
 
 /*
- * 新旧卡片同口径：旧页面直接使用 el-card，新页面使用 MrrSectionCard。
+ * 底层卡片及展厅对照示例的公共卡头基线。
  * 卡头留白、底色与 MrrSectionCard 对齐（后者用更高优先级的作用域选择器，不受影响），
  * 页面自己用 :deep(.el-card__header) 定制的卡头仍以页面为准。
  */
 body .el-card__header {
   padding: var(--mrr-space-4) var(--mrr-card-inset);
-  background: color-mix(in srgb, var(--mrr-muted) 18%, var(--mrr-card));
+  background: var(--mrr-section-heading-bg);
   border-bottom-color: var(--mrr-border);
 }
 
@@ -42,10 +42,11 @@ body .el-empty__description p {
 body .el-table {
   --el-table-bg-color: var(--mrr-card);
   --el-table-tr-bg-color: var(--mrr-card);
-  --el-table-header-bg-color: color-mix(in srgb, var(--mrr-muted) 64%, var(--mrr-card));
-  --el-table-row-hover-bg-color: color-mix(in srgb, var(--mrr-muted) 72%, var(--mrr-card));
+  --el-table-header-bg-color: var(--mrr-muted);
+  --el-table-row-hover-bg-color: var(--mrr-muted);
   --el-table-border-color: var(--mrr-border);
   --el-table-current-row-bg-color: var(--mrr-tone-primary-soft);
+  --el-fill-color-lighter: var(--mrr-table-stripe-bg);
 
   /*
    * 固定列的遮挡提示改由下面的渐隐规则绘制，这里把 Element Plus 的内阴影关掉：
@@ -64,12 +65,10 @@ body .el-table {
 
 /* Subtle stripe uses the same semantic surface, including fixed cells.
  * No changes to column widths, selection priority or pagination. */
-body .el-table {
-  --el-fill-color-lighter: var(--mrr-table-stripe-bg);
-}
-
 @supports (color: color-mix(in srgb, #000 50%, #fff)) {
   body .el-table {
+    --el-table-header-bg-color: color-mix(in srgb, var(--mrr-muted) 64%, var(--mrr-card));
+    --el-table-row-hover-bg-color: color-mix(in srgb, var(--mrr-muted) 72%, var(--mrr-card));
     --el-fill-color-lighter: color-mix(in srgb, var(--mrr-table-stripe-bg) 55%, var(--mrr-card));
   }
 }
@@ -249,7 +248,10 @@ body .el-pagination .el-pagination__total {
 }
 
 body .el-pagination .el-pagination__sizes .el-select__wrapper {
+  gap: 4px;
   min-height: var(--el-pagination-button-height);
+  padding: 0 4px;
+  font-size: var(--mrr-font-size-xs);
   background: transparent;
   box-shadow: none;
 }
@@ -357,12 +359,6 @@ body .el-pagination .el-pager li {
 /* Native size selector: intrinsic selected text, no reserved empty 128px field. */
 body .el-pagination .el-pagination__sizes .el-select {
   width: max-content;
-}
-
-body .el-pagination .el-pagination__sizes .el-select__wrapper {
-  gap: 4px;
-  padding: 0 4px;
-  font-size: var(--mrr-font-size-xs);
 }
 
 body .el-pagination .el-pagination__sizes .el-select__selection {

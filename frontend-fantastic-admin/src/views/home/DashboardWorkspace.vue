@@ -1418,7 +1418,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   min-height: 260px;
   padding: var(--mrr-space-6);
   text-align: center;
-  background: color-mix(in srgb, var(--mrr-muted) 22%, transparent);
+  background: var(--mrr-muted);
   border: 1px dashed var(--mrr-border);
   border-radius: var(--mrr-radius-card);
 }
@@ -1623,8 +1623,19 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
 }
 
 .color-picker-option.is-selected {
-  background: color-mix(in srgb, var(--swatch-color, var(--mrr-primary)) 7%, var(--mrr-card));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--swatch-color, var(--mrr-primary)) 16%, transparent);
+  background: var(--mrr-card);
+  box-shadow: 0 0 0 1px var(--swatch-color, var(--mrr-primary));
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .dashboard-empty {
+    background: color-mix(in srgb, var(--mrr-muted) 22%, transparent);
+  }
+
+  .color-picker-option.is-selected {
+    background: color-mix(in srgb, var(--swatch-color, var(--mrr-primary)) 7%, var(--mrr-card));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--swatch-color, var(--mrr-primary)) 16%, transparent);
+  }
 }
 
 .widget-editor-form {

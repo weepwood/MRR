@@ -185,3 +185,10 @@
 - 项目锁定 pnpm 10.33.0。核对 https://pnpm.io/10.x/settings 与已安装 eslint-plugin-pnpm 的规则 schema：v10设置文档未列 minimumReleaseAgeExcludePrune，shellEmulator 默认 false，开启会改变脚本执行器。不为满足通用预设而新增不适用配置或改变脚本执行语义。仅针对 pnpm-workspace.yaml 重定义现有规则的精确检查：minimumReleaseAge=10080、trustPolicy=no-downgrade、strictDepBuilds=true、verifyDepsBeforeRun=prompt、engineStrict=true，并要求 overrides/patches/已审核构建名单字段存在；关闭该规则自动写入而非关闭规则。四组负向 lintText 检查（年龄=0、信任策略off、构建限制false、引擎限制false）均被拒绝；未修改实际 pnpm-workspace.yaml、package.json、pnpm-lock.yaml 或依赖版本，不宣称已验证任意供应链风险或实际Windows shell。
 - 验证：无缓存全前端 ESLint 942文件0错误0警告，正式 pnpm lint（TypeScript、ESLint、src Stylelint）退出0，独立 Node 模型/动效测试12/12、Mock覆盖测试5/5。隔离127.0.0.1:9140 mock服务上依次执行 browser-check、motion-browser-check、motion-performance、actual-measure、workbench-measure 五个脚本均退出0；服务按本轮进程清理。覆盖四主题/四宽度、反向动效、减少动效切换、pagehide、CPU 1/4/6倍降速与注入长任务、真实业务UI的合成数据测量。注入长任务仍产生约116.6–116.7ms长帧，三个降速级别最终剩余动画0/待处理false/速度0，不能据此承诺生产设备不卡顿。脚本中的工作台warningCount为业务观测指标，不是 lint 警告。
 - 全前端 lint 债务阶段性清零，相比第八期A治理前共消除2990 errors/14 warnings。本轮只修改独立实验与lint配置，未重新运行全部Vitest、生产构建或完整E2E（第八期A有前一基线证据）。未审计后端质量门禁。后续进入失效/重复CSS、特异性与Chrome86装饰降级审查，然后累计提交语义审查及综合验收。
+
+
+## 第九期 A：CSS 重复规则及跨模块回退归属
+
+- 基线 0616a5e2。八个 EP 桥接模块按 PostCSS 独立选择器及媒体上下文审查，原有七组重复规则合并；保留组合选择器及真实媒体差异。按钮回退仅由 foundation-buttons 持有，保持原来后加载规则的实际主色/危险描边；表格底色及斑马纹在 data-display 提供静态基线及正向能力增强。卡头使用已有静态 heading token，删除不必要的回退；菜单图标删除被覆盖的17px声明。首页空态及颜色选择器静态基线+正向混色增强。浮动工具栏的几何、纵向滚动、更多菜单及材质声明合并，不改业务逻辑。
+- 回归发现提前合并材质声明造成内嵌工具栏外壳边框被后续定位规则覆盖；采用明确的内嵌共享浮动材质选择器保证外壳透明、伪元素单独画边框，并新增解析树门禁。首轮 E2E 90/93，明暗玻璃两项为本轮回归已修复，另一个平铺卡片连续Enter时序失败复验未重现，不宣称根因已修复；三项单独复验3/3，累计93个不同用例分轮通过。覆盖表格静态回退模拟、分页、四主题首页、阅读器横纵切换/缩放/全景/分类/玻璃/拖动/模拟触控。现代浏览器强制兼容分支不等于真实Chrome86。
+- 定向单测17文件139/139，最终CSS子集13文件111/111，正式pnpm lint、最终生产构建及Chrome86静态门禁10/10均通过（本轮重新确认上一轮末尾尚未确认的最终日志）。未受支持检测保护的直接color-mix声明78→74，依赖容器区间1、Level4选择器39及硬编码动效10仍有提示。未执行最终全量Vitest/E2E及真实医院验收。下一批审查高优先级和局部混色的有效降级；不机械降低全部选择器权重。

@@ -120,5 +120,35 @@ for (const theme of ['light', 'dark'] as const) {
       return { text: style.color, background: style.backgroundColor }
     })
     expect(contrast(colors.text, colors.background)).toBeGreaterThanOrEqual(4.5)
+
+    // Disable the positive capability branch in the actual dev stylesheet.
+    // This exercises the authored static baseline, not a late CSS override.
+    const changed = await page.evaluate(() => {
+      let count = 0
+      for (const style of document.querySelectorAll('style')) {
+        const css = style.textContent || ''
+        if (!css.includes('--el-table-row-hover-bg-color: color-mix')) { continue }
+        const next = css.replace(/@supports\s*\(color:\s*color-mix\(in srgb, #000 50%, #fff\)\)/g, '@supports (display: mrr-unsupported)')
+        if (next !== css) { style.textContent = next; count++ }
+      }
+      return count
+    })
+    expect(changed).toBeGreaterThan(0)
+    const table = page.locator('.el-table').first()
+    await expect(table).toBeVisible()
+    await expect.poll(() => table.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return style.getPropertyValue('--el-table-row-hover-bg-color').trim() === style.getPropertyValue('--mrr-muted').trim()
+    })).toBe(true)
+    const cell = table.locator('.el-table__body tr').first().locator('td').first()
+    await cell.hover()
+    await expect.poll(() => cell.evaluate((el) => {
+      const probe = document.createElement('span')
+      probe.style.backgroundColor = 'var(--mrr-muted)'
+      el.appendChild(probe)
+      const expected = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      return getComputedStyle(el).backgroundColor === expected
+    })).toBe(true)
   })
 }

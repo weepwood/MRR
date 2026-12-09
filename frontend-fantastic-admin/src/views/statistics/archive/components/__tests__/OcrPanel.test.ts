@@ -24,7 +24,7 @@ function panel() {
       stubs: {
         'el-config-provider': { template: '<div><slot /></div>' },
         'el-button': { template: '<button><slot /></button>' },
-        'ElDrawer': { props: ['modelValue'], template: '<div v-if="modelValue"><slot /></div>' },
+        'MrrDrawer': { props: ['modelValue', 'footer', 'size', 'destroyOnClose'], template: '<div v-if="modelValue"><slot /></div>' },
         'el-alert': { props: ['title'], template: '<p>{{ title }}</p>' },
         'el-input': {
           props: ['modelValue', 'type', 'readonly'],

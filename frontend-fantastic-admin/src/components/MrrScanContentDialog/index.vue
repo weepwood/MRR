@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ElDialog } from 'element-plus'
 import { Maximize, Minus, Plus, RotateCcw, RotateCw, Scan, StretchHorizontal } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { getReviewImage } from '@/api/modules/classification'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 
 const props = withDefaults(defineProps<{ scanId: number | null, inline?: boolean, focused?: boolean }>(), { inline: false })
 const emit = defineEmits<{ close: [] }>()
@@ -234,8 +234,8 @@ onBeforeUnmount(() => { observer?.disconnect(); clear() })
 
 <template>
   <component
-    :is="inline ? 'section' : ElDialog"
-    v-bind="inline ? { 'aria-label': '原图核对', 'class': 'scan-inline' } : { modelValue: scanId !== null, title: `影像核对 #${scanId ?? ''}`, width: 'min(880px, 94vw)', appendToBody: true, destroyOnClose: true }"
+    :is="inline ? 'section' : MrrDialog"
+    v-bind="inline ? { 'aria-label': '原图核对', 'class': 'scan-inline' } : { modelValue: scanId !== null, title: `影像核对 #${scanId ?? ''}`, width: 'min(880px, 94vw)', sizing: 'detail', footer: false, destroyOnClose: true }"
     @update:model-value="!$event && close()"
   >
     <AppLoading v-if="loading" />

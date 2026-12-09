@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { OcrFact } from '@/api/modules/ocr'
-import { ElDrawer, ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { cancelOcrJob, createOcrJob, getOcrFact, getOcrJobs } from '@/api/modules/ocr'
+import MrrDrawer from '@/components/MrrDrawer/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import { Z_INDEX } from '@/constants/z-index'
 import useAuth from '@/utils/composables/useAuth'
@@ -161,7 +162,7 @@ watch(() => job.value?.status, (status) => {
     <el-button v-if="auth('ocr:read') && (!inline || (!externalTrigger && !open))" size="small" @click="open = true">
       识别文字
     </el-button>
-    <component :is="inline ? 'section' : ElDrawer" v-if="!inline || open" v-bind="inline ? { 'aria-label': '影像文字识别', 'class': 'ocr-inline' } : { modelValue: open, title: '影像文字识别', size: 'min(960px, 95vw)', appendToBody: true }" @update:model-value="open = $event">
+    <component :is="inline ? 'section' : MrrDrawer" v-if="!inline || open" v-bind="inline ? { 'aria-label': '影像文字识别', 'class': 'ocr-inline' } : { modelValue: open, title: '影像文字识别', size: 'min(960px, 95vw)', footer: false, destroyOnClose: false }" @update:model-value="open = $event">
       <div v-if="inline" class="ocr-inline-heading">
         <strong>影像文字识别</strong>
         <el-button size="small" @click="open = false">

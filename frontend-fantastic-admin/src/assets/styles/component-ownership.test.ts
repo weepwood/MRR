@@ -86,6 +86,24 @@ describe('唯一基础控件归属', () => {
     }
   })
 
+  it('业务动态浮层不直接引用原生组件值（含导入别名）', () => {
+    const allowed = new Set([
+      'components/MrrDialog/index.vue',
+      'components/MrrDrawer/index.vue',
+      'components/MrrTooltip/index.vue',
+    ])
+    const direct = sources(root).filter((file) => {
+      if (!/\.(?:vue|ts|tsx)$/.test(file) || file.endsWith('.d.ts')) { return false }
+      const relative = path.relative(root, file).split(path.sep).join('/')
+      if (allowed.has(relative) || relative.startsWith('views/ui-components/')) { return false }
+      const source = fs.readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->|\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+      // Check native identifiers as well as tags, so :is and imported aliases
+      // cannot silently bypass the static tag inventory.
+      return /\b(?:ElDialog|ElDrawer|ElTooltip)\b/.test(source)
+    })
+    expect(direct.map(file => path.relative(root, file))).toEqual([])
+  })
+
   it('业务状态标签归属收口，普通标签只保留经审计的用途', () => {
     const expected: Record<string, number> = {
       'components/MrrDataTablePanel/index.vue': 1, // Result count

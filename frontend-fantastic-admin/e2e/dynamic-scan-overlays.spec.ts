@@ -1,0 +1,91 @@
+import { expect, test } from '@playwright/test'
+
+test.use({ storageState: { cookies: [], origins: [] } })
+
+for (const [palette, scheme, width] of [['mrr', 'light', 1440], ['gr8r', 'dark', 390]] as const) {
+  test(`${palette}/${scheme} 动态 OCR 抽屉关闭恢复焦点，迟到文本不可复现`, async ({ page }) => {
+    await page.route('**/__dynamic-scan-overlays?*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="/e2e/fixtures/dynamic-scan-overlays.ts"></script></html>' }))
+    let release!: () => void
+    let requests = 0
+    await page.route('**/api/v1/scan/11/ocr?*', async (route) => {
+      requests++
+      const first = requests === 1
+      if (first) { await new Promise<void>((resolve) => { release = resolve }) }
+      await route.fulfill({ json: { code: 200, data: { scanId: 11, archiveId: 1, status: 'SUCCEEDED', text: first ? '旧合成识别文本' : '新合成识别文本' } } })
+    })
+    await page.route('**/api/v1/archive-records/1/ocr/jobs', route => route.fulfill({ json: { code: 200, data: [] } }))
+    await page.route('**/api/v1/response-metrics/frontend/batch', route => route.fulfill({ json: { code: 200, data: null } }))
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto(`/__dynamic-scan-overlays?palette=${palette}&scheme=${scheme}`)
+    const trigger = page.getByRole('button', { name: '识别文字', exact: true })
+    const drawer = page.getByRole('dialog', { name: '影像文字识别', exact: true })
+    await trigger.click()
+    await expect(drawer).toHaveClass(/mrr-drawer-shell--sized/)
+    await expect(drawer.locator('.el-drawer__footer')).toHaveCount(0)
+    expect(await drawer.evaluate(el => el.closest('.el-overlay')?.parentElement === document.body)).toBe(true)
+    await expect.poll(async () => Math.abs((await drawer.boundingBox())!.width - Math.min(960, width * 0.95))).toBeLessThanOrEqual(1)
+    await expect.poll(() => requests).toBe(1)
+    await expect(drawer.getByText('正在读取', { exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(drawer).toBeHidden()
+    await expect(trigger).toBeFocused()
+    await trigger.click()
+    const text = drawer.getByRole('textbox', { name: '识别原文，可选择复制' })
+    await expect(text).toHaveValue('新合成识别文本')
+    const finished = page.waitForEvent('requestfinished', request => request.url().includes('/api/v1/scan/11/ocr?'))
+    release()
+    await finished
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+    await expect(text).toHaveValue('新合成识别文本')
+    await page.evaluate(() => window.dispatchEvent(new Event('mrr-test-revoke')))
+    await expect(drawer).toHaveCount(0)
+    await expect(page.getByRole('textbox', { name: '识别原文，可选择复制' })).toHaveCount(0)
+    await expect.poll(() => page.locator('body').evaluate(el => !el.classList.contains('el-popup-parent--hidden'))).toBe(true)
+  })
+}
+
+for (const [palette, scheme, width] of [['mrr', 'dark', 390], ['gr8r', 'light', 1366]] as const) {
+  test(`${palette}/${scheme} 动态原图弹窗会话切换取消请求并清除旧影像`, async ({ page }) => {
+    await page.route('**/__dynamic-scan-overlays?*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="/e2e/fixtures/dynamic-scan-overlays.ts"></script></html>' }))
+    let release!: () => void
+    let requests = 0
+    await page.route('**/api/v1/img/content/11', async (route) => {
+      const first = ++requests === 1
+      if (first) { await new Promise<void>((resolve) => { release = resolve }) }
+      const w = first ? 400 : 595
+      await route.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="842"><rect width="${w}" height="842" fill="white"/></svg>` }).catch(() => {})
+    })
+    await page.route('**/api/v1/response-metrics/frontend/batch', route => route.fulfill({ json: { code: 200, data: null } }))
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto(`/__dynamic-scan-overlays?palette=${palette}&scheme=${scheme}`)
+    const trigger = page.getByRole('button', { name: '打开影像核对', exact: true })
+    const dialog = page.getByRole('dialog', { name: '影像核对 #11', exact: true })
+    const closed = page.getByTestId('scan-close-count')
+    await trigger.click()
+    await expect(dialog.locator('.mrr-dialog-shell--detail')).toBeVisible()
+    await expect(dialog.getByRole('status', { name: '内容加载中' })).toBeVisible()
+    await expect.poll(() => requests).toBe(1)
+    const aborted = page.waitForEvent('requestfailed', request => request.url().endsWith('/api/v1/img/content/11'))
+    await page.evaluate(() => window.dispatchEvent(new Event('mrr-test-replace-token')))
+    await aborted
+    await expect(dialog).toHaveCount(0)
+    await expect(closed).toHaveText('1')
+    await expect.poll(() => page.locator('body').evaluate(el => !el.classList.contains('el-popup-parent--hidden'))).toBe(true)
+    release()
+    await trigger.click()
+    const img = dialog.getByAltText('待核对影像')
+    await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth === 595)).toBe(true)
+    const url = await img.getAttribute('src')
+    await page.evaluate(() => window.dispatchEvent(new Event('mrr-test-replace-token')))
+    // A repeated event with an unchanged token is not a session change.
+    await expect(dialog).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(closed).toHaveText('2')
+    await expect(trigger).toBeFocused()
+    expect(await page.evaluate(async (source) => {
+      try { await fetch(source!); return false }
+      catch { return true }
+    }, url)).toBe(true)
+  })
+}

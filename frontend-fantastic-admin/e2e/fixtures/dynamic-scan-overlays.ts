@@ -1,0 +1,39 @@
+import { ElButton } from 'element-plus'
+import { createPinia } from 'pinia'
+import { createApp, h, ref } from 'vue'
+import MrrScanContentDialog from '../../src/components/MrrScanContentDialog/index.vue'
+import { useUserStore } from '../../src/store/modules/user'
+import { applyThemePalette } from '../../src/utils/theme-palette'
+import OcrPanel from '../../src/views/statistics/archive/components/OcrPanel.vue'
+import '@unocss/reset/tailwind-compat.css'
+import 'virtual:uno.css'
+import 'element-plus/dist/index.css'
+import 'element-plus/theme-chalk/dark/css-vars.css'
+import '../../src/assets/styles/globals.css'
+import '../../src/assets/styles/motion.css'
+
+const params = new URLSearchParams(location.search)
+const scheme = params.get('scheme') === 'dark' ? 'dark' : 'light'
+document.documentElement.classList.toggle('dark', scheme === 'dark')
+applyThemePalette(document.documentElement, params.get('palette'), scheme)
+document.documentElement.dataset.motion = 'on'
+
+const pinia = createPinia()
+const user = useUserStore(pinia)
+// Synthetic fixture only; production authorization and API are not altered.
+user.setSession({ token: 'synthetic-overlay-test', user: { username: 'synthetic', roleCode: 'ADMIN', permissions: [] } })
+
+createApp({
+  setup() {
+    const scan = ref<number | null>(null)
+    const closeCount = ref(0)
+    window.addEventListener('mrr-test-revoke', () => { user.sessionStatus = 'anonymous' })
+    window.addEventListener('mrr-test-replace-token', () => { user.token = 'synthetic-new-session' })
+    return () => h('main', { style: 'display:grid;gap:16px;padding:24px;max-width:600px' }, [
+      h(ElButton, { onClick: () => { scan.value = 11 } }, () => '打开影像核对'),
+      h('output', { 'data-testid': 'scan-close-count' }, String(closeCount.value)),
+      scan.value !== null ? h(MrrScanContentDialog, { scanId: scan.value, onClose: () => { scan.value = null; closeCount.value++ } }) : null,
+      h(OcrPanel, { scanId: 11, expectedArchiveId: 1, unclassified: true }),
+    ])
+  },
+}).use(pinia).mount('#app')

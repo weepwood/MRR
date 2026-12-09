@@ -731,6 +731,99 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
         }
     }
 
+    @Test
+    @DisplayName("普查复核绑定历史观测、版本及当前权限，不修改业务事实")
+    void censusReviewRetainsEvidenceAndDecisionHistory() throws Exception {
+        String adminUrl=postgresqlJdbcUrl();
+        String database="mrr_census_review_"+UUID.randomUUID().toString().replace("-","").substring(0,12);
+        createDatabase(adminUrl,database);
+        try {
+            String url=databaseUrl(adminUrl,database);
+            assertThat(newFlyway(url).migrate().success).isTrue();
+            var ds=new org.springframework.jdbc.datasource.DriverManagerDataSource(url,postgresqlUsername(),postgresqlPassword());
+            var jdbc=new org.springframework.jdbc.core.JdbcTemplate(ds);
+            var tx=new org.springframework.transaction.support.TransactionTemplate(new org.springframework.jdbc.datasource.DataSourceTransactionManager(ds));
+            var gate=new com.zjcxph.imgapi.service.CensusExecutionGate(jdbc,0);
+            var readiness=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.DeploymentReadinessService.class);
+            var maintenance=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.MaintenanceModeService.class);
+            var access=org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class);
+            var actor=new com.zjcxph.imgapi.common.AuthSession();actor.setId(42L);
+            org.mockito.Mockito.when(access.requireCurrentWrite("system:manage","record:manage")).thenReturn(actor);
+            var shelf=new com.zjcxph.imgapi.service.ShelfCensusService(jdbc,new com.zjcxph.imgapi.repository.DataRelationRepository(jdbc),access,readiness,maintenance,gate,true);
+            var scan=new com.zjcxph.imgapi.service.ScanCensusService(jdbc,access,readiness,maintenance,gate,true);
+            var review=new com.zjcxph.imgapi.service.CensusReviewService(jdbc,access,readiness,maintenance,true);
+            var disabled=new com.zjcxph.imgapi.service.CensusReviewService(jdbc,access,readiness,maintenance,false);
+            int scanId=jdbc.queryForObject("INSERT INTO app.mr_scan(bah,uploadflag) VALUES ('123',1) RETURNING id",Integer.class);
+            long job=Long.parseLong(tx.execute(t->scan.create()).id());
+            tx.execute(t->scan.advance(job,0,10));
+            jdbc.update("""
+                INSERT INTO app.mrr_shelf_evidence(evidence_ref,shelf_number,source_key,revision,state,artifact_ref,artifact_sha256,attested_by)
+                VALUES ('00000000-0000-4000-8000-000000000001',124,'synthetic',1,'VACANT',
+                        '00000000-0000-4000-8000-000000000002',repeat('a',64),42)
+                """);
+            jdbc.update("""
+                INSERT INTO app.mrr_shelf_registration_event(shelf_number,source_key,revision,state,evidence_ref,actor_id)
+                VALUES (124,'synthetic',1,'VACANT','00000000-0000-4000-8000-000000000001',42)
+                """);
+            long shelfJob=Long.parseLong(tx.execute(t->shelf.create(123,124)).id());
+            tx.execute(t->shelf.advance(shelfJob,0));
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->disabled.decide("SCAN",job,scanId,0,"CONFIRM")))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("关闭");
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->review.decide("SCAN",job,scanId+1L,0,"CONFIRM")))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("不存在");
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->review.decide("SCAN",job,scanId,0,"RESOLVE")))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+            var confirmed=tx.execute(t->review.decide("SCAN",job,scanId,0,"CONFIRM"));
+            assertThat(confirmed.status()).isEqualTo("CONFIRMED");
+            assertThat(confirmed.actorId()).isEqualTo("42");
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->review.decide("SCAN",job,scanId,0,"DEFER")))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("版本");
+            tx.execute(t->review.decide("SCAN",job,scanId,1,"REOPEN"));
+            tx.execute(t->review.decide("SCAN",job,scanId,2,"DEFER"));
+            tx.execute(t->review.decide("SHELF",shelfJob,123,0,"CONFIRM"));
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->review.decide("SHELF",shelfJob,124,0,"CONFIRM")))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("无待复核");
+            org.mockito.Mockito.when(access.requireCurrentWrite("system:manage","record:manage"))
+                .thenThrow(new com.zjcxph.imgapi.exception.BusinessException(403,"denied"));
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->review.decide("SCAN",job,scanId,3,"REOPEN")))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("denied");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_census_review_event",Long.class)).isEqualTo(4);
+            com.zjcxph.imgapi.utils.AuthContext.setCurrentUser(actor);
+            try {
+                var context=tx.execute(t->review.context("SCAN",job,scanId,0));
+                assertThat(context.revision()).isEqualTo(3);
+                assertThat(context.status()).isEqualTo("DEFERRED");
+                assertThat(context.events()).extracting(com.zjcxph.imgapi.service.CensusReviewService.Event::status)
+                    .containsExactly("DEFERRED","OPEN","CONFIRMED");
+                assertThat(tx.execute(t->review.context("SCAN",job,scanId,3)).events()).hasSize(2);
+                assertThat(tx.execute(t->review.context("SHELF",shelfJob,123,0)).status()).isEqualTo("CONFIRMED");
+                var vacant=tx.execute(t->review.context("SHELF",shelfJob,124,0));
+                assertThat(vacant.revision()).isZero();
+                assertThat(vacant.reviewable()).isFalse();
+            } finally {
+                com.zjcxph.imgapi.utils.AuthContext.clear();
+            }
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->jdbc.update("DELETE FROM app.mrr_census_review_event"))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->jdbc.update("INSERT INTO app.mrr_census_review_event(job_id,scan_id,revision,status,actor_id) VALUES (?,?,1,'CONFIRMED',42)",job,scanId+1))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+            assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,scanId)).isNull();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_scan_census_issue WHERE job_id=?",Long.class,job)).isEqualTo(1);
+            // A newer run does not silently inherit a decision about the older observation.
+            org.mockito.Mockito.doReturn(actor).when(access).requireCurrentWrite("system:manage","record:manage");
+            long next=Long.parseLong(tx.execute(t->scan.create()).id());
+            tx.execute(t->scan.advance(next,0,10));
+            com.zjcxph.imgapi.utils.AuthContext.setCurrentUser(actor);
+            try {
+                assertThat(tx.execute(t->review.context("SCAN",next,scanId,0)).revision()).isZero();
+            } finally {
+                com.zjcxph.imgapi.utils.AuthContext.clear();
+            }
+        } finally {
+            dropDatabase(adminUrl,database);
+        }
+    }
+
     @ParameterizedTest(name = "staged={0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("旧正式基线升级，保留原有业务数据及迁移校验信息")
@@ -822,8 +915,8 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(latest.info().pending()).extracting(info -> info.getVersion().getVersion())
                         .containsExactly("20261204010000", "20261204020000", "20261204030000",
                                 "20261204040000", "20261204050000", "20261204060000",
-                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000");
-                assertThat(latest.migrate().migrationsExecuted).isEqualTo(17);
+                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000", "20261210040000");
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(18);
                 assertThat(singleString(sql, "SELECT count(*) FROM app.mrr_shelf_registration_event")).isEqualTo("0");
                 assertThat(singleString(sql, "SELECT count(*) FROM app.v_mrr_shelf_registration_current")).isEqualTo("0");
                 assertThat(migrationSnapshot(sql, version)).isEqualTo(checksums);

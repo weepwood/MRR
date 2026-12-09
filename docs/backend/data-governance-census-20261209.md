@@ -183,3 +183,13 @@ P1 本地变更：新增 CensusAutoWorker 与 V20261210000000__census_auto_execu
 - 修正原工作台 SJH 检索遗漏低位隐式上架号的问题；保留冲突候选，新增 IMPLICIT_SHELF 匹配标识。历史矩阵和归集视图定位时仅打开当前候选列表，不自动打开唯一候选；仍要求原 system:read/record:read 权限。前端无法归集组不提供病案定位。未跨任务聚合，不能据此推断实时缺失或文件完整性。
 - 验证：隔离PG16、Java21，FlywayFreshDatabasePostgresqlIT,DataRelationOverviewPostgresqlIT,InternalDisclosureAuditPostgresqlIT,DiagnosticEndpointPermissionsTest,DataQualityServiceImplTest,DataRelationServiceImplTest 共71项通过，0失败/跳过。覆盖同一高位病案号多次住院、归集写入失败整批回滚、历史归集不可被当前编号改变、旧任务未归集、隐式编号与冲突候选检索、两个新GET的权限和审计失败拒绝。前端vue-tsc、变更范围ESLint/Stylelint、Mock dev/pages均257/257，原工作台50项单元测试通过；独立Mock Chromium两项E2E通过，包括无法归集组明细、按编号明细、定位仅查询候选而不自动读取病案详情。首次新增E2E因相对定位器使用错误失败，修正定位器后通过。
 - 未访问生产库、未打开执行开关、未发布。真实账号端到端、生产索引计划和大规模异常容量仍待验收。后续优先异常复核与修复工单联动，不自动修改历史业务数据。
+
+## R6.1 首批：历史普查观测的人工复核
+
+P1 本地变更：新增 V20261210040000__census_review_events.sql、CensusReviewService、CensusReviewController。既有 QualityCaseReviewService 仅支持特定采样异常 issue/run，不能直接把普查观测冒充其样本；沿用其版本与决策历史模式，不新增修复工单引擎。
+- 复核事件按需写入，复合外键严格绑定 (job_id,scan_id) 或 (job_id,shelf_number)，两种来源互斥，唯一索引确保同一证据版本不可重复；事件表拒绝 UPDATE/DELETE/TRUNCATE。未复核为虚拟 OPEN/revision=0，无需为数百万异常预生成案件。允许 CONFIRM/DEFER/REOPEN；只表示对该次历史观测的人工决策，不代表当前异常已证实仍存在或修复成功。不同任务不自动继承，不提供 RESOLVE；后续需增加当前身份复验及跨任务证据关联后才能标记已解决/重新出现。状态转换和版本连续性由服务控制，DB唯一及外键不单独验证所有转换，数据库所有者仍具DDL权限。
+- 上架号观测按明确待核实/冲突/缺关联信号判断可复核性；正常登记空号且无其他冲突不允许确认。未知登记、未观察到匹配只能复核其观察事实，不等于确认缺失。影像复核只针对已保存异常。没有修改原始业务数据、覆盖历史观测或自动创建修复单。
+- GET/POST /api/v1/system/data-relations/census/reviews/{kind}/{job}/{entity}，kind=SCAN/SHELF，读取当前状态及50条事件历史（before版本游标），写入显式 expectedRevision 与 action。默认关闭 app.data-quality.census-review-enabled，双管理权限，写入复用 MedicalAccess.requireCurrentWrite、维护/降级检查、证据行锁、版本校验、短事务超时；GET也重新校验当前账号权限。两接口纳入既有强制披露审计 INTENT/OUTCOME，private,no-store；不保存自由文本或任意医疗信息。
+- Java21 + 隔离PG16：FlywayFreshDatabasePostgresqlIT,DataRelationOverviewPostgresqlIT,InternalDisclosureAuditPostgresqlIT,DiagnosticEndpointPermissionsTest,QualityCaseReviewPostgresqlIT 共53项通过，0失败/跳过。新增真实数据库测试验证禁用写入、缺失观测、禁止直接解决、确认/重开/暂缓、陈旧版本拒绝、正常空号不可复核、授权拒绝、历史顺序与游标、事件不可删除、外键、原数据不变、新任务不继承。新增MockMvc+真实审计表验证GET/POST双权限403、审计不可用503且不调用服务、成功INTENT/OUTCOME、缺版本400。授权服务/HTTP业务服务部分使用Mock，未完成真实用户并发HTTP与端到端撤权验收。
+- 尚无前端复核操作、跨任务稳定案件去重、当前事实重新核查、工单联动、复核事件保留政策及生产容量验证。新增外键会阻止普通删除已被复核引用的观测，后续保留治理必须显式处理；禁止为清理历史绕过约束。未访问生产，未推送发布。下一步接入工作台复核入口和历史，再做当前记录复验及复用原修复工单的安全衔接。
+- 回滚：未部署可撤销；部署后关闭复核写入，保留审计和事件，以前向迁移调整。

@@ -8,6 +8,8 @@ import MrrDialog from '@/components/MrrDialog/index.vue'
 
 const props = withDefaults(defineProps<{ scanId: number | null, inline?: boolean, focused?: boolean }>(), { inline: false })
 const emit = defineEmits<{ close: [] }>()
+const userStore = useUserStore()
+let sessionInvalidated = false
 const source = ref('')
 const loading = ref(false)
 const failed = ref(false)
@@ -193,7 +195,7 @@ function clear() {
 async function load() {
   clear()
   const id = props.scanId
-  if (!id || id <= 0) {
+  if (sessionInvalidated || !userStore.isSessionVerified || !id || id <= 0) {
     return
   }
   const current = generation
@@ -228,7 +230,13 @@ function close() {
 }
 
 watch(() => props.scanId, () => { void load() }, { immediate: true })
-watch(() => useUserStore().token, close, { flush: 'sync' })
+// A same-token relogin still creates a new session. Do not let an old
+// mounted viewer acquire its images again before its parent removes it.
+watch([() => userStore.token, () => userStore.sessionEpoch, () => userStore.isSessionVerified], () => {
+  if (sessionInvalidated) { return }
+  sessionInvalidated = true
+  close()
+}, { flush: 'sync' })
 onBeforeUnmount(() => { observer?.disconnect(); clear() })
 </script>
 

@@ -13,6 +13,7 @@ import ClassificationReview from './ClassificationReview.vue'
 const props = defineProps<{ scanId: number, imageUrl?: string, unclassified: boolean, expectedArchiveId?: number, inline?: boolean, externalTrigger?: boolean }>()
 const emit = defineEmits<{ openChange: [open: boolean] }>()
 const { auth } = useAuth()
+const userStore = useUserStore()
 const { job, error: pollingError, tracking, follow, stop } = useOcrJob()
 const open = ref(false)
 const fact = ref<OcrFact | null>(null)
@@ -23,6 +24,13 @@ const canRead = computed(() => auth('ocr:read'))
 const canText = computed(() => auth('ocr:text-read'))
 const loadError = ref('')
 let generation = 0
+let readController: AbortController | undefined
+function invalidateRead() {
+  generation++
+  const old = readController
+  readController = undefined
+  old?.abort()
+}
 let actionGeneration = 0
 const running = computed(() => !!job.value && ['PENDING', 'RUNNING', 'CANCEL_REQUESTED'].includes(job.value.status))
 const canStart = computed(() => !!fact.value && !loading.value && !busy.value && !tracking.value && !running.value && !cancelBusy.value && !loadError.value && !pollingError.value)
@@ -54,20 +62,23 @@ const factStatus = computed<{ label: string, tone: 'info' | 'success' | 'warning
 
 async function load(resume = false) {
   if (!open.value || !canRead.value) { return }
-  const version = ++generation
+  invalidateRead()
+  const version = generation
+  const request = new AbortController()
+  readController = request
   loading.value = true
   if (resume) { stop(); job.value = null; pollingError.value = '' }
   fact.value = null
   loadError.value = ''
   try {
-    const result = await getOcrFact(props.scanId, canText.value)
+    const result = await getOcrFact(props.scanId, canText.value, request.signal)
     if (version !== generation) { return }
     if (result.data && (result.data.scanId !== props.scanId || (props.expectedArchiveId != null && result.data.archiveId !== props.expectedArchiveId))) {
       throw new Error('OCR identity mismatch')
     }
     fact.value = result.data ? { ...result.data, text: canText.value ? result.data.text : null } : null
     if (resume && fact.value) {
-      const jobs = await getOcrJobs(fact.value.archiveId)
+      const jobs = await getOcrJobs(fact.value.archiveId, request.signal)
       if (version !== generation) { return }
       if (!Array.isArray(jobs.data)) { throw new Error('Invalid OCR job list') }
       if (jobs.data[0]) {
@@ -79,7 +90,7 @@ async function load(resume = false) {
   catch {
     if (version === generation) { loadError.value = '无法读取文字识别结果' }
   }
-  finally { if (version === generation) { loading.value = false } }
+  finally { if (version === generation) { loading.value = false; readController = undefined } }
 }
 
 async function run(wholeArchive = false) {
@@ -121,10 +132,10 @@ watch(open, (value) => {
   if (value) {
     if (auth('ocr:read')) { void load(true) }
   }
-  else { generation++; actionGeneration++; stop(); fact.value = null; job.value = null; busy.value = false; loading.value = false; cancelBusy.value = false; pollingError.value = ''; loadError.value = '' }
-})
+  else { invalidateRead(); actionGeneration++; stop(); fact.value = null; job.value = null; busy.value = false; loading.value = false; cancelBusy.value = false; pollingError.value = ''; loadError.value = '' }
+}, { flush: 'sync' })
 watch(() => [props.scanId, props.expectedArchiveId], () => {
-  generation++
+  invalidateRead()
   actionGeneration++
   stop()
   job.value = null
@@ -136,7 +147,7 @@ watch(() => [props.scanId, props.expectedArchiveId], () => {
   if (open.value && auth('ocr:read')) { void load(true) }
 })
 function clearSession() {
-  generation++
+  invalidateRead()
   actionGeneration++
   stop()
   open.value = false
@@ -150,7 +161,7 @@ function clearSession() {
 }
 watch(canRead, (allowed) => { if (!allowed) { clearSession() } }, { flush: 'sync' })
 watch(canText, () => { if (open.value && canRead.value) { void load(true) } }, { flush: 'sync' })
-watch(() => useUserStore().token, clearSession, { flush: 'sync' })
+watch([() => userStore.token, () => userStore.sessionEpoch], clearSession, { flush: 'sync' })
 onBeforeUnmount(clearSession)
 watch(() => job.value?.status, (status) => {
   if (status && !['PENDING', 'RUNNING', 'CANCEL_REQUESTED'].includes(status) && open.value) { void load() }

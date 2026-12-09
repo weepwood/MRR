@@ -14,7 +14,7 @@ vi.mock('@/api/modules/ocr', () => api)
 const permissions = reactive({ read: true, text: true })
 vi.mock('@/utils/composables/useAuth', () => ({ default: () => ({ auth: (p: string) => p === 'ocr:read' ? permissions.read : p === 'ocr:text-read' ? permissions.text : true }) }))
 vi.mock('../ClassificationReview.vue', () => ({ default: { template: '<div />' } }))
-const session = reactive({ token: 'synthetic-a' })
+const session = reactive({ token: 'synthetic-a', sessionEpoch: 1 })
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => session }))
 
 function panel() {
@@ -151,10 +151,50 @@ describe('病案工作台 OCR 身份隔离', () => {
     permissions.text = false
     await flushPromises()
     expect(wrapper.find('textarea').exists()).toBe(false)
-    expect(api.getOcrFact).toHaveBeenLastCalledWith(11, false)
+    expect(api.getOcrFact).toHaveBeenLastCalledWith(11, false, expect.any(AbortSignal))
     permissions.read = false
     await flushPromises()
     expect(wrapper.text()).toBe('')
+    wrapper.unmount()
+  })
+
+  it('关闭、同token会话替换取消OCR读取，迟到响应不能恢复旧文字', async () => {
+    let resolve!: (value: unknown) => void
+    api.getOcrFact.mockImplementationOnce(() => new Promise(r => resolve = r))
+    api.getOcrFact.mockResolvedValueOnce({ data: { scanId: 11, archiveId: 1, status: 'SUCCEEDED', text: '新合成文本' } })
+    api.getOcrJobs.mockResolvedValue({ data: [] })
+    const wrapper = panel()
+    await wrapper.get('button').trigger('click')
+    const signal = api.getOcrFact.mock.lastCall?.[2] as AbortSignal
+    ;(wrapper.vm as any).togglePanel()
+    expect(signal.aborted).toBe(true)
+    ;(wrapper.vm as any).togglePanel()
+    await flushPromises()
+    resolve({ data: { scanId: 11, archiveId: 1, status: 'SUCCEEDED', text: '旧合成文本' } })
+    await flushPromises()
+    expect(wrapper.get('textarea').element.value).toBe('新合成文本')
+    session.sessionEpoch++
+    await flushPromises()
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('撤销全文权限取消旧全文读取，重新请求仅元数据', async () => {
+    let resolve!: (value: unknown) => void
+    api.getOcrFact.mockImplementationOnce(() => new Promise(r => resolve = r))
+    api.getOcrFact.mockResolvedValueOnce({ data: { scanId: 11, archiveId: 1, status: 'SUCCEEDED', text: null } })
+    api.getOcrJobs.mockResolvedValue({ data: [] })
+    const wrapper = panel()
+    await wrapper.get('button').trigger('click')
+    const signal = api.getOcrFact.mock.lastCall?.[2] as AbortSignal
+    permissions.text = false
+    expect(signal.aborted).toBe(true)
+    await flushPromises()
+    expect(api.getOcrFact).toHaveBeenLastCalledWith(11, false, expect.any(AbortSignal))
+    resolve({ data: { scanId: 11, archiveId: 1, status: 'SUCCEEDED', text: '旧全文' } })
+    await flushPromises()
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('旧全文')
     wrapper.unmount()
   })
 

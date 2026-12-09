@@ -132,17 +132,18 @@ describe('实际业务 API 请求契约（仅传输替身）', () => {
   })
 
   it('oCR 默认不请求全文，任务创建保留选中影像与独立请求标识', () => {
+    const signal = new AbortController().signal
     ocr.getOcrFact(7)
-    ocr.getOcrFact(7, true)
+    ocr.getOcrFact(7, true, signal)
     ocr.createOcrJob(8, 7)
-    ocr.getOcrJob('synthetic-job')
-    ocr.getOcrJobs(8)
+    ocr.getOcrJob('synthetic-job', signal)
+    ocr.getOcrJobs(8, signal)
     ocr.cancelOcrJob('synthetic-job')
     expect(http.getRequest.mock.calls).toEqual([
-      ['/api/v1/scan/7/ocr', { params: { full: false } }],
-      ['/api/v1/scan/7/ocr', { params: { full: true } }],
-      ['/api/v1/ocr/jobs/synthetic-job'],
-      ['/api/v1/archive-records/8/ocr/jobs'],
+      ['/api/v1/scan/7/ocr', { params: { full: false }, signal: undefined, skipGlobalError: true }],
+      ['/api/v1/scan/7/ocr', { params: { full: true }, signal, skipGlobalError: true }],
+      ['/api/v1/ocr/jobs/synthetic-job', { signal, skipGlobalError: true }],
+      ['/api/v1/archive-records/8/ocr/jobs', { signal, skipGlobalError: true }],
     ])
     expect(http.postRequest.mock.calls).toEqual([
       ['/api/v1/archive-records/8/ocr/jobs', { scanId: 7, idempotencyKey: expect.stringMatching(/^ocr-123456-[a-z0-9]+$/) }],

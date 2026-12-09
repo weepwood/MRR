@@ -34,6 +34,39 @@ describe('oCR task polling', () => {
     scope.stop()
   })
 
+  it('aborts reads on page visibility change and disposal without accepting stale jobs', async () => {
+    const { useOcrJob } = await import('../useOcrJob')
+    let hidden = false
+    const original = Object.getOwnPropertyDescriptor(document, 'hidden')
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+    let resolveOld!: (value: unknown) => void
+    getJob.mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve }))
+    getJob.mockReturnValueOnce(new Promise(() => {}))
+    const scope = effectScope()
+    try {
+      const poll = scope.run(() => useOcrJob())!
+      poll.follow('current', 1)
+      const old = getJob.mock.lastCall?.[1] as AbortSignal
+      hidden = true
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(old.aborted).toBe(true)
+      hidden = false
+      document.dispatchEvent(new Event('visibilitychange'))
+      const current = getJob.mock.lastCall?.[1] as AbortSignal
+      expect(current).not.toBe(old)
+      resolveOld({ data: { id: 'current', archiveId: 1, status: 'SUCCESS' } })
+      await flushPromises()
+      expect(poll.job.value).toBeNull()
+      scope.stop()
+      expect(current.aborted).toBe(true)
+    }
+    finally {
+      scope.stop()
+      if (original) { Object.defineProperty(document, 'hidden', original) }
+      else { Reflect.deleteProperty(document, 'hidden') }
+    }
+  })
+
   it('stops requesting when finished and discards an obsolete response', async () => {
     const { useOcrJob } = await import('../useOcrJob')
     vi.useFakeTimers()
@@ -43,7 +76,9 @@ describe('oCR task polling', () => {
     const scope = effectScope()
     const poll = scope.run(() => useOcrJob())!
     poll.follow('old')
+    const signal = getJob.mock.lastCall?.[1] as AbortSignal
     poll.follow('new')
+    expect(signal.aborted).toBe(true)
     await flushPromises()
     resolveOld({ data: { id: 'old', status: 'RUNNING' } })
     await flushPromises()

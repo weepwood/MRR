@@ -29,6 +29,9 @@ createApp({
     const closeCount = ref(0)
     window.addEventListener('mrr-test-revoke', () => { user.sessionStatus = 'anonymous' })
     window.addEventListener('mrr-test-replace-token', () => { user.token = 'synthetic-new-session' })
+    window.addEventListener('mrr-test-replace-session', () => {
+      user.setSession({ token: user.token, user: { username: 'synthetic-replacement', roleCode: 'ADMIN', permissions: [] } })
+    })
     return () => h('main', { style: 'display:grid;gap:16px;padding:24px;max-width:600px' }, [
       h(ElButton, { onClick: () => { scan.value = 11 } }, () => '打开影像核对'),
       h('output', { 'data-testid': 'scan-close-count' }, String(closeCount.value)),

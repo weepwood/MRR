@@ -167,7 +167,9 @@ body .el-table .el-table__body tr.current-row:hover > td.el-table__cell {
   background: var(--el-table-current-row-bg-color);
 }
 
-.el-table__empty-block {
+/* Element Plus injects its table CSS on demand; keep this minimum above
+ * the late-loaded `.el-table__empty-block { min-height: 60px }` rule. */
+body .el-table__empty-block {
   min-height: 220px;
 }
 

@@ -38,3 +38,33 @@ test "$before" = "$("${psql[@]}" -qAtc 'SELECT md5(string_agg(row_to_json(s)::te
 test "$(run_page 100 10101 50000 | wc -l | tr -d ' ')" = 10000
 test "$(run_page 10100 10101 50000 | wc -l | tr -d ' ')" = 1
 echo "PASS: 30 classifications, cursor coverage, upper bound, empty page, bounded size, invalid input, unchanged source rows (PostgreSQL 16)"
+
+# Same isolated database, additional master records and synthetic verified allocation evidence.
+"${psql[@]}" -q -f "$root/mrr-db/diagnostics/tests/shelf-number-census-fixture.sql"
+shelf_query="$root/mrr-db/diagnostics/shelf-number-census.sql"
+allocations='[{"shelf_number":"120","state":"ALLOCATED"},{"shelf_number":"121","state":"VACANT"},{"shelf_number":"123","state":"ALLOCATED"},{"shelf_number":"124","state":"VACANT"},{"shelf_number":"126","state":"VACANT"},{"shelf_number":"000126","state":"ALLOCATED"},{"shelf_number":"127","state":"ALLOCATED"},{"shelf_number":"129","state":"VACANT"},{"shelf_number":"130","state":"ALLOCATED"},{"shelf_number":"132","state":"ALLOCATED"}]'
+run_shelf() {
+  "${psql[@]}" -U census_reader -qAt -F $'\t' -v start_sjh="$1" -v end_sjh="$2" -v allocation_json="$3" -f "$shelf_query"
+}
+# Existing fixture has a conflicting master at 123; isolate that evidence from this case.
+"${psql[@]}" -q -c "DELETE FROM app.mr_archive WHERE id=10"
+master_before="$("${psql[@]}" -qAtc 'SELECT md5(string_agg(row_to_json(a)::text, chr(10) ORDER BY id)) FROM app.mr_archive a')"
+{ run_shelf 120 125 "$allocations"; run_shelf 126 132 "$allocations"; } > "$work/shelf.tsv"
+diff -u "$root/mrr-db/diagnostics/tests/shelf-number-census-expected.tsv" "$work/shelf.tsv"
+test "$(run_shelf 10000001 10000002 '[]' | wc -l | tr -d ' ')" = 2
+test "$(run_shelf 9223372036854775807 9223372036854775807 '[]' | wc -l | tr -d ' ')" = 1
+for invalid in '[]' '[{"shelf_number":"x","state":"ALLOCATED"}]' '[{"shelf_number":"120","state":"MAYBE"}]' '[{"shelf_number":"120"}]' '{}'; do
+  if [[ "$invalid" == '[]' ]]; then
+    if run_shelf 1 10001 "$invalid" >/dev/null 2>&1; then echo "Oversized range accepted" >&2; exit 1; fi
+    if run_shelf 2 1 "$invalid" >/dev/null 2>&1; then echo "Reversed range accepted" >&2; exit 1; fi
+  elif run_shelf 120 132 "$invalid" >/dev/null 2>&1; then
+    echo "Invalid allocation evidence accepted" >&2; exit 1
+  fi
+done
+test "$(run_shelf 120 120 '[{"shelf_number":"120","state":"ALLOCATED"},{"shelf_number":"000120","state":"ALLOCATED"}]')" = "$(printf '120\tALLOCATED\tABSENT\tMASTER_MISSING')"
+test "$(run_shelf 20000000 20009999 '[]' | wc -l | tr -d ' ')" = 10000
+if run_shelf 0 1 '[]' >/dev/null 2>&1; then echo "Nonpositive range accepted" >&2; exit 1; fi
+if run_shelf 120 132 '[{"shelf_number":"9223372036854775808","state":"ALLOCATED"}]' >/dev/null 2>&1; then echo "Overflow evidence accepted" >&2; exit 1; fi
+if run_shelf 120 132 '[{"shelf_number":120,"state":"ALLOCATED"}]' >/dev/null 2>&1; then echo "Untyped evidence accepted" >&2; exit 1; fi
+test "$master_before" = "$("${psql[@]}" -qAtc 'SELECT md5(string_agg(row_to_json(a)::text, chr(10) ORDER BY id)) FROM app.mr_archive a')"
+echo "PASS: 13 shelf classifications, range limits, conflicting registration, high number boundary, malformed evidence (PostgreSQL 16)"

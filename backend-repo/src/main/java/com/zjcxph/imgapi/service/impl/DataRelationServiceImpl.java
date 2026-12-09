@@ -117,14 +117,13 @@ public class DataRelationServiceImpl implements DataRelationService {
         List<Map<String, Object>> comparisons = buildComparisons(
                 archive,
                 statistics,
-                patients,
                 boxes,
                 scanSamples,
                 scanSummary
         );
 
         List<String> warnings = new ArrayList<>();
-        warnings.add("mr_patient 尚无 archive_id，患者记录仅通过 BAH 兼容匹配，结果不能视为数据库外键关系");
+        warnings.add("患者记录仅为同病案号（BAH）有限样本，不能确认本次住院或正式外键关联，不参与主档字段对比");
         warnings.add("未关联扫描候选仅检查最近100万ID窗口；样本为0不能证明全库没有未关联记录");
         if (number(scanSummary.get("unlinkedCandidateCount")) > 0) {
             warnings.add("发现编号完全相同但 archive_id 为空的扫描记录，需要进入异常中心确认关联");
@@ -252,28 +251,23 @@ public class DataRelationServiceImpl implements DataRelationService {
     private List<Map<String, Object>> buildComparisons(
             Map<String, Object> archive,
             List<Map<String, Object>> statistics,
-            List<Map<String, Object>> patients,
             List<Map<String, Object>> boxes,
             List<Map<String, Object>> scans,
             Map<String, Object> scanSummary
     ) {
         List<Map<String, Object>> comparisons = new ArrayList<>();
         Map<String, Object> statisticsRow = firstOrEmpty(statistics);
-        Map<String, Object> patientRow = firstOrEmpty(patients);
         Map<String, Object> boxRow = firstOrEmpty(boxes);
         Map<String, Object> scanRow = firstOrEmpty(scans);
 
         comparisons.add(DataRelationComparisonUtils.compareCode("BAH", archive.get("bah"), "mr_statistics", statisticsRow.get("bah")));
-        comparisons.add(DataRelationComparisonUtils.compareCode("BAH", archive.get("bah"), "mr_patient", patientRow.get("bah")));
         comparisons.add(DataRelationComparisonUtils.compareCode("BAH", archive.get("bah"), "mr_archive_box_record", boxRow.get("bah")));
         comparisons.add(DataRelationComparisonUtils.compareCode("BAH", archive.get("bah"), "mr_scan", scanRow.get("bah")));
         comparisons.add(DataRelationComparisonUtils.compareCode("SJH", archive.get("sjh"), "mr_statistics", statisticsRow.get("sjh")));
         comparisons.add(DataRelationComparisonUtils.compareCode("SJH", archive.get("sjh"), "mr_archive_box_record", boxRow.get("sjh")));
         comparisons.add(DataRelationComparisonUtils.compareCode("SJH", archive.get("sjh"), "mr_scan", scanRow.get("sjh")));
         comparisons.add(DataRelationComparisonUtils.compareText("患者姓名", archive.get("patientName"), "mr_statistics", statisticsRow.get("patientName")));
-        comparisons.add(DataRelationComparisonUtils.compareText("患者姓名", archive.get("patientName"), "mr_patient", patientRow.get("name")));
         comparisons.add(DataRelationComparisonUtils.compareText("科室", archive.get("department"), "mr_statistics", statisticsRow.get("department")));
-        comparisons.add(DataRelationComparisonUtils.compareText("科室", archive.get("department"), "mr_patient", patientRow.get("department")));
         comparisons.add(DataRelationComparisonUtils.compareNumber("页数", archive.get("pageCount"), "mr_scan.activeCount", scanSummary.get("activeCount")));
         return comparisons;
     }

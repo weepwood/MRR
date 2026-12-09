@@ -27,6 +27,7 @@ function panel(issueId = 20) {
         'el-button': { template: '<button><slot /></button>' },
         'el-alert': true,
         'el-tag': true,
+        'MrrStatusTag': { props: ['label'], template: '<span>{{ label }}</span>' },
         'el-table': true,
         'el-table-column': true,
         'el-timeline': true,
@@ -89,6 +90,27 @@ describe('修复工单异常重开', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('装箱 #9007199254740993')
     expect(wrapper.text()).not.toContain('影像 #')
+    expect(api.actOnRepairOrder).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('患者工单按独立来源展示且不允许通用操作', async () => {
+    const patient = { ...proposed, scanId: null, issueId: null, entityType: 'mr_patient', entityId: '7', status: 'APPROVED', proposedBy: 11, approvedBy: 13, reopenedFrom: null }
+    api.listRepairOrders.mockResolvedValue({ data: { enabled: true, actorId: 13, orders: [patient] } })
+    api.getRepairEvents.mockResolvedValue({ data: [{ id: 1, action: 'APPROVED', actorId: 13 }] })
+    const wrapper = panel()
+    await flushPromises()
+    const vm = wrapper.vm as any
+    await vm.select(patient)
+    expect(wrapper.text()).toContain('患者住院记录 #7')
+    expect(wrapper.text()).toContain('技术复核通过')
+    expect(wrapper.text()).toContain('专用流程')
+    for (const status of ['PROPOSED', 'APPROVED', 'APPLIED', 'VERIFIED']) {
+      expect(vm.actions({ ...patient, status })).toEqual([])
+    }
+    expect(vm.actions({ ...patient, entityType: 'future_type' })).toEqual([])
+    await vm.change('apply', patient)
+    expect(confirm).not.toHaveBeenCalled()
     expect(api.actOnRepairOrder).not.toHaveBeenCalled()
     wrapper.unmount()
   })

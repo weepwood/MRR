@@ -45,6 +45,21 @@ class DataRelationServiceImplTest {
     }
 
     @Test
+    void sameBahPatientSamplesDoNotBecomeEncounterFieldComparisons() {
+        when(repository.findArchive(42L)).thenReturn(Map.of("id",42L,"bah","10000001","sjh","456","patientName","Synthetic"));
+        var samples=List.<Map<String,Object>>of(Map.of("id",1,"name","Synthetic other stay","bah","10000001"),
+                Map.of("id",2,"name","Synthetic","bah","10000001"));
+        when(repository.relatedPatients("10000001")).thenReturn(samples);
+        when(repository.scanSummary(42L,"10000001","456")).thenReturn(Map.of());
+        var result=service.getArchiveRelation(42L);
+        assertThat(result.get("patients")).isEqualTo(samples);
+        var comparisons=(List<Map<String,Object>>)result.get("comparisons");
+        assertThat(comparisons).noneMatch(row->"mr_patient".equals(row.get("source")));
+        assertThat(comparisons).anyMatch(row->"mr_statistics".equals(row.get("source")));
+        assertThat((List<String>)result.get("warnings")).anyMatch(w->w.contains("同病案号") && w.contains("不能确认"));
+    }
+
+    @Test
     void searchesArchiveByNumericArchiveId() {
         List<Map<String, Object>> rows = List.of(Map.of("id", 42L));
         when(repository.searchByArchiveId(42L)).thenReturn(rows);

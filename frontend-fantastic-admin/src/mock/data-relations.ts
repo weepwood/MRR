@@ -143,7 +143,7 @@ export default defineFakeRoute([
         scanSummary: { activeCount: scans.length, unlinkedCandidateCount: 0 },
         scanSamples: scans.map(s => ({ id: s.id, archiveId: s.archiveId, uploadFlag: s.uploadFlag, pages: s.pages, filename: s.filename, btype: s.btype, migrationStatus: s.migrationStatus, hasOss: Boolean(s.ossUrl) })),
         migrationSummary: {},
-        comparisons: patients.map(p => ({ field: 'BAH', canonicalValue: archive.bah, source: 'mr_patient', sourceValue: p.bah, status: 'EXACT' })),
+        comparisons: [],
         warnings: ['合成演示记录，不能用于真实关联修复'],
         readOnly: true,
       })

@@ -72,17 +72,28 @@ function clearAudit() {
   auditMore.value = false
   auditAppend = false
 }
-const recurrence = computed(() => orders.value.find(row => row.status === 'VERIFIED' && row.issueId != null && row.issueId !== props.issueId))
+const recurrence = computed(() => orders.value.find(row => isLegacyRepair(row) && row.status === 'VERIFIED' && row.issueId != null && row.issueId !== props.issueId))
 const canPropose = computed(() => enabled.value && props.deterministic && props.issueId && !orders.value.some(row =>
   !['CANCELLED', 'COMPENSATED', 'SUPERSEDED'].includes(row.status) && row.id !== recurrence.value?.id))
 
+function isLegacyRepair(row: RepairOrder) {
+  return row.entityType === 'mr_archive_box_record' || row.entityType === 'mr_scan' || (row.entityType == null && row.scanId != null)
+}
 function entityLabel(row: RepairOrder) {
-  const kind = row.entityType === 'mr_archive_box_record' ? '装箱' : '影像'
+  const kind = row.entityType === 'mr_patient' ? '患者住院记录' : row.entityType === 'mr_archive_box_record' ? '装箱' : isLegacyRepair(row) ? '影像' : '未知记录类型'
   return `${kind} #${row.entityId ?? row.scanId ?? '—'}`
+}
+function originLabel(row: RepairOrder) {
+  if (row.entityType === 'mr_patient') { return '患者材料复核' }
+  if (!isLegacyRepair(row)) { return '未知来源' }
+  return row.censusJobId ? `普查 #${row.censusJobId}` : '质量检查'
+}
+function orderStatusLabel(row: RepairOrder) {
+  return row.entityType === 'mr_patient' && row.status === 'APPROVED' ? '技术复核通过' : labels[row.status] || row.status
 }
 
 function actions(row: RepairOrder): RepairAction[] {
-  if (!enabled.value || !actor.value) {
+  if (!enabled.value || !actor.value || !isLegacyRepair(row)) {
     return []
   }
   if (row.status === 'PROPOSED') {
@@ -268,7 +279,7 @@ onBeforeUnmount(clear)
       <el-table-column prop="id" label="工单" width="90" />
       <el-table-column label="证据来源" min-width="120">
         <template #default="{ row }">
-          {{ row.censusJobId ? `普查 #${row.censusJobId}` : '质量检查' }}
+          {{ originLabel(row as RepairOrder) }}
         </template>
       </el-table-column>
       <el-table-column label="关联记录" min-width="140">
@@ -282,9 +293,9 @@ onBeforeUnmount(clear)
         </template>
       </el-table-column>
       <el-table-column prop="targetArchiveId" label="目标主档" min-width="120" />
-      <el-table-column label="状态" width="110" class-name="mrr-table-status-column">
+      <el-table-column label="状态" min-width="125" class-name="mrr-table-status-column">
         <template #default="{ row }">
-          <MrrStatusTag :tone="repairStatusTone(row.status)" :label="labels[row.status] || row.status" />
+          <MrrStatusTag :tone="repairStatusTone(row.status)" :label="orderStatusLabel(row as RepairOrder)" />
         </template>
       </el-table-column>
       <el-table-column label="操作" min-width="220">
@@ -309,9 +320,12 @@ onBeforeUnmount(clear)
     <section v-if="selected" class="repair-audit" aria-label="工单事务审计" :aria-busy="auditBusy">
       <div class="repair-audit-heading">
         <h3>工单 #{{ selected.id }} · 事务审计</h3>
-        <MrrStatusTag :tone="repairStatusTone(selected.status)" :label="labels[selected.status] || selected.status" />
+        <MrrStatusTag :tone="repairStatusTone(selected.status)" :label="orderStatusLabel(selected)" />
       </div>
       <p>{{ entityLabel(selected) }} · 目标主档 #{{ selected.targetArchiveId }}</p>
+      <p v-if="!isLegacyRepair(selected)" class="repair-audit-note">
+        此类型须使用专用流程；当前仅展示工单与审计，技术复核不等于正式关联授权。
+      </p>
       <p v-if="selected.reopenedFrom">
         前序工单 #{{ selected.reopenedFrom }} · 新工单独立审批
       </p>
@@ -335,7 +349,7 @@ onBeforeUnmount(clear)
       </p>
       <el-timeline v-if="events.length">
         <el-timeline-item v-for="event in events" :key="event.id" :timestamp="formatDateTime(event.createdAt)">
-          {{ labels[event.action] || event.action }} · 操作者 #{{ event.actorId }}
+          {{ selected.entityType === 'mr_patient' && event.action === 'APPROVED' ? '技术复核通过' : labels[event.action] || event.action }} · 操作者 #{{ event.actorId }}
           <div v-if="['APPLIED', 'VERIFIED', 'COMPENSATED'].includes(event.action)" class="repair-audit-note">
             {{ archiveLabel(event.beforeArchiveId) }} → {{ archiveLabel(event.afterArchiveId) }}
           </div>

@@ -93,6 +93,8 @@ let overviewVersion = 0
 let qualityVersion = 0
 let sessionVersion = 0
 const relationDetail = ref<ArchiveRelationDetail | null>(null)
+// Older servers may still compare the first same-BAH patient sample. It is not confirmed for this encounter.
+const visibleComparisons = computed(() => (relationDetail.value?.comparisons ?? []).filter(row => row.source !== 'mr_patient'))
 const issueSeverity = ref('ALL')
 const issueKeyword = ref('')
 const issueRule = ref('')
@@ -782,13 +784,13 @@ onMounted(() => {
               </MrrSectionCard>
 
               <!-- 五个计数只是关系概况，用卡内摘要块；原来是五张带外框的 el-card，与下方真正的分区卡同一层级。 -->
-              <section class="relation-count-grid mrr-stat-strip" aria-label="关联记录数">
+              <section class="relation-count-grid mrr-stat-strip" aria-label="记录观测概况">
                 <div class="mrr-stat-tile">
                   <span class="mrr-stat-tile__label">统计记录</span>
                   <strong class="mrr-stat-tile__value">{{ relationDetail.statistics.length }}</strong>
                 </div>
                 <div class="mrr-stat-tile">
-                  <span class="mrr-stat-tile__label">患者记录</span>
+                  <span class="mrr-stat-tile__label">同BAH患者样本</span>
                   <strong class="mrr-stat-tile__value">{{ relationDetail.patients.length }}</strong>
                 </div>
                 <div class="mrr-stat-tile">
@@ -841,8 +843,8 @@ onMounted(() => {
                 <RepairOrderPanel :key="`repair-${selectedArchive.id}`" :archive-id="selectedArchive.id" />
               </section>
 
-              <MrrSectionCard data-archive-section="comparison" tabindex="-1" class="section-card mrr-focus-surface" title="跨表字段对比" description="区分完全一致、仅前导零差异、字段缺失和真实冲突">
-                <el-table :data="relationDetail.comparisons" stripe>
+              <MrrSectionCard data-archive-section="comparison" tabindex="-1" class="section-card mrr-focus-surface" title="跨表字段对比" description="区分完全一致、仅前导零差异、字段缺失和真实冲突；不将同BAH患者样本用于字段判断">
+                <el-table :data="visibleComparisons" stripe>
                   <el-table-column v-bind="tableSequenceColumn()" />
                   <el-table-column prop="field" label="字段" width="120" />
                   <el-table-column prop="canonicalValue" label="mr_archive" min-width="150" />
@@ -869,11 +871,18 @@ onMounted(() => {
                     <el-table-column prop="pages" label="页数" width="90" />
                   </el-table>
                 </el-tab-pane>
-                <el-tab-pane :label="`患者记录 (${relationDetail.patients.length})`">
+                <el-tab-pane :label="`同病案号患者样本 (${relationDetail.patients.length})`">
+                  <p class="mrr-muted-text">
+                    仅按 BAH 读取有限样本，不能确认本次住院，也不表示正式外键关联。
+                  </p>
                   <el-table :data="relationDetail.patients" max-height="420">
                     <el-table-column v-bind="tableSequenceColumn()" />
                     <el-table-column prop="id" label="ID" width="90" />
-                    <el-table-column prop="relationMode" label="关联方式" width="130" />
+                    <el-table-column label="匹配范围" width="130">
+                      <template #default>
+                        同BAH样本
+                      </template>
+                    </el-table-column>
                     <el-table-column prop="bah" label="BAH" width="120" />
                     <el-table-column prop="name" label="姓名" width="120" />
                     <el-table-column prop="idcard" label="患者标识" min-width="170" show-overflow-tooltip />

@@ -267,6 +267,31 @@ describe('dataRelationWorkbenchPage', () => {
     expect(wrapper.text()).not.toContain('病案主档 #1')
   })
 
+  it('同BAH患者样本不作为单次住院的正式关联或字段冲突', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    const vm = wrapper.vm as any
+    apiMocks.getArchiveRelationDetail.mockResolvedValueOnce({ data: {
+      archive: { id: 7, bah: '10000001' },
+      statistics: [],
+      patients: [{ id: 1 }, { id: 2 }],
+      boxes: [],
+      scanSummary: {},
+      scanSamples: [],
+      comparisons: [
+        { field: '患者姓名', source: 'mr_patient', status: 'DIFFERENT' },
+        { field: 'BAH', source: 'mr_statistics', status: 'EXACT' },
+      ],
+      warnings: [],
+    } })
+    await vm.openArchive({ id: 7, matchType: 'EXACT' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('同病案号患者样本 (2)')
+    expect(wrapper.text()).toContain('不能确认本次住院')
+    expect(vm.visibleComparisons).toEqual([{ field: 'BAH', source: 'mr_statistics', status: 'EXACT' }])
+    wrapper.unmount()
+  })
+
   it('详情失败时不显示旧详情，并可重试当前病案', async () => {
     const wrapper = mountPage()
     await flushPromises()

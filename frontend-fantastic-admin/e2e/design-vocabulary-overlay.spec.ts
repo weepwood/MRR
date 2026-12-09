@@ -1,6 +1,19 @@
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 
+async function expectMenuGeometry(menu: import('@playwright/test').Locator, itemSelector: string) {
+  await expect.poll(() => menu.evaluate((el, selector) => {
+    const shell = el.getBoundingClientRect()
+    const rows = [...el.querySelectorAll(selector)]
+    const item = rows[0]
+    if (!item) { return 999 }
+    const row = item.getBoundingClientRect()
+    const radius = Number.parseFloat(getComputedStyle(el).borderTopLeftRadius)
+    const inner = Number.parseFloat(getComputedStyle(item).borderTopLeftRadius)
+    return Math.abs(inner - Math.max(0, radius - (row.left - shell.left)))
+  }, itemSelector)).toBeLessThanOrEqual(1)
+}
+
 for (const [palette, theme] of [['mrr', 'light'], ['gr8r', 'dark']] as const) {
   test(`${palette}/${theme} 实际浮层与长文本视觉`, async ({ page }, info) => {
     await isolateLocalVisualSettings(page)
@@ -15,6 +28,7 @@ for (const [palette, theme] of [['mrr', 'light'], ['gr8r', 'dark']] as const) {
     await account.click()
     const menu = page.locator('.el-popper.mrr-account-menu:visible')
     await expect(menu).toBeVisible()
+    await expectMenuGeometry(menu, '.el-dropdown-menu__item')
     await menu.screenshot({ path: info.outputPath('account.png') })
     await page.keyboard.press('Escape')
     await expect(account).toBeFocused()
@@ -22,12 +36,14 @@ for (const [palette, theme] of [['mrr', 'light'], ['gr8r', 'dark']] as const) {
     await tab.locator('.tab-content').click({ button: 'right' })
     const context = page.locator('.el-popper.mrr-context-menu:visible')
     await expect(context).toBeVisible()
+    await expectMenuGeometry(context, '.el-dropdown-menu__item')
     await context.screenshot({ path: info.outputPath('context.png') })
     await page.keyboard.press('Escape')
     await page.goto('/records')
     await page.locator('.records-filter-bar .el-select__wrapper').click()
     const options = page.locator('.el-select__popper:visible').last()
     await expect(options).toBeVisible()
+    await expectMenuGeometry(options, '.el-select-dropdown__item')
     await options.screenshot({ path: info.outputPath('select.png') })
     await page.keyboard.press('Escape')
     await page.goto('/runtime-errors')

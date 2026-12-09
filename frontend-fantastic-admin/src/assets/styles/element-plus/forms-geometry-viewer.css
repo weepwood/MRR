@@ -989,7 +989,12 @@ body .mrr-floating-viewer-toolbar .viewer-page-input {
   border-radius: var(--mrr-control-radius);
 }
 
-body .reader-toolbar-category-popper .el-select-dropdown__item {
+/* Reader category list uses its own 4px flex gap, not the standard menu row margin. */
+body .reader-toolbar-category-popper.el-select__popper .el-select-dropdown__list:not(.el-vl__window) .el-select-dropdown__item + .el-select-dropdown__item {
+  margin-top: 0;
+}
+
+body .reader-toolbar-category-popper.el-select__popper .el-select-dropdown__list:not(.el-vl__window) .el-select-dropdown__item {
   display: flex;
   flex: none;
   align-items: center;

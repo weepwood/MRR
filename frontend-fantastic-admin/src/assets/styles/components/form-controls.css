@@ -282,27 +282,34 @@ body .el-button.mrr-button-secondary.is-text.is-disabled:focus {
   color: var(--mrr-muted-foreground);
 }
 
-/* Native segmented radio controls and segmented tabs share the same track,
- * selection and corner tokens; keep the native radio and moving indicator. */
+/* Segmented controls share one track geometry. A borderless track with inset d
+ * derives the inner radius from its actual outer radius; retain native motion. */
+body .el-segmented,
+.mrr-segmented-tabs > .el-tabs__header .el-tabs__nav {
+  --mrr-segment-inset: var(--mrr-space-1);
+  --mrr-segment-radius: var(--mrr-radius-lg);
+  --mrr-segment-inner-radius: max(0px, calc(var(--mrr-segment-radius) - var(--mrr-segment-inset)));
+}
+
 body .el-segmented {
   --el-segmented-bg-color: var(--mrr-segmented-track);
   --el-segmented-color: var(--mrr-muted-foreground);
-  --el-segmented-padding: 4px;
+  --el-segmented-padding: var(--mrr-segment-inset);
   --el-segmented-item-selected-bg-color: var(--mrr-segmented-selection);
   --el-segmented-item-selected-color: var(--mrr-card-foreground);
-  --el-segmented-item-hover-color: var(--mrr-foreground);
-  --el-segmented-item-hover-bg-color: var(--mrr-secondary);
+  --el-segmented-item-hover-color: var(--mrr-muted-foreground);
+  --el-segmented-item-hover-bg-color: transparent;
   --el-segmented-item-active-bg-color: var(--mrr-border);
 
   min-height: 40px;
   font-size: var(--mrr-font-size-sm);
-  border-radius: var(--mrr-control-radius);
+  border-radius: var(--mrr-segment-radius);
 }
 
 /* Size is the full track height, including symmetric inset. Content-rich
  * options may grow naturally; ordinary labels never collapse the indicator. */
 body .el-segmented.el-segmented--small {
-  --el-segmented-padding: 3px;
+  --mrr-segment-inset: 3px;
 
   min-height: 32px;
 }
@@ -313,7 +320,7 @@ body .el-segmented.el-segmented--large {
 
 body .el-segmented .el-segmented__item,
 body .el-segmented .el-segmented__item-selected {
-  border-radius: var(--mrr-radius-sm);
+  border-radius: var(--mrr-segment-inner-radius);
 }
 
 body .el-segmented .el-segmented__item {
@@ -361,9 +368,9 @@ body .el-segmented .el-segmented__item-selected.is-focus-visible::before {
   align-items: center;
   width: 100%;
   min-width: 0;
-  padding: 4px;
+  padding: var(--mrr-segment-inset);
   background: var(--mrr-segmented-track);
-  border-radius: var(--mrr-control-radius);
+  border-radius: var(--mrr-segment-radius);
   transform: none !important;
 }
 
@@ -374,14 +381,14 @@ body .el-segmented .el-segmented__item-selected.is-focus-visible::before {
 
 .mrr-segmented-tabs > .el-tabs__header .el-tabs__active-bar {
   position: absolute;
-  top: 4px;
+  top: var(--mrr-segment-inset);
   bottom: auto;
   left: 0;
   z-index: 0;
-  height: calc(100% - 8px);
+  height: calc(100% - 2 * var(--mrr-segment-inset));
   pointer-events: none;
   background: var(--mrr-segmented-selection);
-  border-radius: var(--mrr-radius-sm);
+  border-radius: var(--mrr-segment-inner-radius);
   box-shadow: inset 0 0 0 1px var(--mrr-border), var(--mrr-shadow-xs);
   transition: transform var(--mrr-motion-move) var(--mrr-ease-out), width var(--mrr-motion-move) var(--mrr-ease-out);
 }
@@ -402,7 +409,7 @@ body .el-segmented .el-segmented__item-selected.is-focus-visible::before {
   color: var(--mrr-muted-foreground);
   white-space: nowrap;
   background: transparent;
-  border-radius: var(--mrr-radius-sm);
+  border-radius: var(--mrr-segment-inner-radius);
   transition: color var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
@@ -413,14 +420,28 @@ body .el-segmented .el-segmented__item-selected.is-focus-visible::before {
   box-shadow: none;
 }
 
+/* No competing hover fill or text tint; selection and keyboard focus remain distinct. */
+.mrr-segmented-tabs > .el-tabs__header .el-tabs__item:not(.is-active):not(.is-disabled):hover {
+  color: var(--mrr-muted-foreground);
+  background: transparent;
+}
+
+@media (forced-colors: active) {
+  body .el-segmented .el-segmented__item.is-selected,
+  .mrr-segmented-tabs > .el-tabs__header .el-tabs__item.is-active {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 .mrr-segmented-tabs > .el-tabs__header .el-tabs__item:focus-visible {
   outline: 2px solid var(--mrr-ring);
   outline-offset: -2px;
 }
 
-.mrr-segmented-tabs > .el-tabs__content { padding-top: 8px; overflow: visible; }
+.mrr-segmented-tabs > .el-tabs__content { padding-top: var(--mrr-space-2); overflow: visible; }
 
-.mrr-segmented-label { display: flex; gap: 4px; align-items: center; justify-content: center; min-width: 0; }
+.mrr-segmented-label { display: flex; gap: var(--mrr-space-1); align-items: center; justify-content: center; min-width: 0; }
 
 /* Shared navigation buttons: Element Plus owns the native button and
  * activation; these variants retain the original shell geometry. */

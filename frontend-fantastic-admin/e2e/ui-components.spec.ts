@@ -29,6 +29,33 @@ test('目录支持搜索、分类、无匹配恢复与重置', async ({ page }) 
   await expect(page.getByRole('main', { name: '组件预览' }).locator('article')).toHaveCount(examples.length)
 })
 
+test('按钮间距统一，状态选择器紧凑并共用分段控件', async ({ page }) => {
+  await openGallery(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.getByLabel('查找组件', { exact: true }).fill('按钮与操作')
+  const group = page.getByRole('radiogroup', { name: '按钮示例状态', exact: true })
+  await expect(group).toHaveClass(/el-segmented/)
+  await expect(group).toHaveCSS('height', '32px')
+  await expect.poll(async () => (await group.boundingBox())!.width).toBeLessThan(200)
+  const rows = page.locator('[data-testid="el-button-parity"], [data-testid="el-size-parity"]')
+  await expect.poll(() => rows.evaluateAll(elements => elements.every((row) => {
+    const gap = Number.parseFloat(getComputedStyle(row).columnGap)
+    const rects = [...row.children].map(el => el.getBoundingClientRect())
+    return rects.slice(1).every((rect, i) => Math.abs(rect.left - rects[i].right - gap) <= 1)
+  }))).toBe(true)
+  await group.getByText('禁用', { exact: true }).click()
+  await expect(group.getByRole('radio', { name: '禁用' })).toBeChecked()
+  await expect(page.getByTestId('role-primary')).toBeDisabled()
+  await group.getByRole('radio', { name: '禁用' }).press('ArrowRight')
+  await expect(group.getByRole('radio', { name: '加载' })).toBeChecked()
+  await expect(page.getByTestId('role-primary')).toBeDisabled()
+  await page.getByLabel('查找组件', { exact: true }).fill('加载、空态与错误')
+  const feedback = page.getByRole('radiogroup', { name: '内容示例状态' })
+  await expect(feedback).toHaveClass(/el-segmented/)
+  await feedback.getByText('无数据', { exact: true }).click()
+  await expect(page.getByRole('button', { name: '恢复示例' })).toBeVisible()
+})
+
 test('真实控件可编辑，禁用和加载按钮不可执行，示例不写业务数据', async ({ page }) => {
   await openGallery(page)
   const writes: string[] = []

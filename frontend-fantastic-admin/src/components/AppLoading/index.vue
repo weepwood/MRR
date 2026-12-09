@@ -15,6 +15,8 @@ withDefaults(defineProps<{
 <template>
   <div
     class="app-loading mrr-fade-enter"
+    role="status"
+    aria-live="polite"
     aria-busy="true"
     aria-label="内容加载中"
   >
@@ -28,7 +30,7 @@ withDefaults(defineProps<{
       </div>
     </div>
     <template v-else-if="type === 'card'">
-      <div class="skeleton-cards">
+      <div class="skeleton-cards" aria-hidden="true">
         <div v-for="i in cols" :key="i" class="skeleton-card" :style="{ '--skeleton-index': i - 1 }">
           <div class="skeleton-card-img" />
           <div class="skeleton-card-line skeleton-card-line--short" />
@@ -37,7 +39,7 @@ withDefaults(defineProps<{
       </div>
     </template>
     <template v-else-if="type === 'stats'">
-      <div class="skeleton-stats">
+      <div class="skeleton-stats" aria-hidden="true">
         <div v-for="i in cols" :key="i" class="skeleton-stat" :style="{ '--skeleton-index': i - 1 }">
           <div class="skeleton-stat-label" />
           <div class="skeleton-stat-value" />

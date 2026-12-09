@@ -25,7 +25,7 @@ describe('字段视觉令牌归属', () => {
     expect(warm).not.toMatch(/\.el-(input__wrapper|select__wrapper|textarea__inner)\b/)
   })
   it('字段保留实色内描边并使用更柔和的独立聚焦光晕', () => {
-    expect(tokens).toContain('--mrr-field-focus-ring: 0 0 0 2px color-mix(in srgb, var(--mrr-ring) 18%, transparent)')
+    expect(tokens).toContain('--mrr-field-focus-ring: 0 0 0 2px color-mix(in srgb, var(--mrr-ring) 12%, transparent)')
     expect(bridge).not.toContain('inset, var(--mrr-focus-ring)')
     expect(bridge).toContain('inset, var(--mrr-field-focus-ring)')
     expect(controls).not.toContain('inset, var(--mrr-focus-ring)')

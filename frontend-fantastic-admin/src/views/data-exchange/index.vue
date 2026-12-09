@@ -299,6 +299,7 @@ function today() {
     <el-segmented
       v-model="activeTab"
       class="dataset-switch"
+      size="large"
       :options="datasetTabs"
       block
       aria-label="数据集切换"

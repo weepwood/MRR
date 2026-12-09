@@ -16,7 +16,41 @@ for (const theme of ['light', 'dark'] as const) {
     await page.goto('/users')
     const tabs = page.locator('.tabbar .tab')
     const first = tabs.filter({ hasText: '用户管理' })
+    const indicatorTrack = page.locator('.tabbar .tab-container')
+    async function expectIndicator(activeTab: typeof first) {
+      await expect(indicatorTrack).toHaveAttribute('data-indicator-ready', '')
+      await expect.poll(async () => {
+        const [trackBox, tabBox, indicator] = await Promise.all([
+          indicatorTrack.boundingBox(),
+          activeTab.boundingBox(),
+          indicatorTrack.evaluate(el => ({
+            left: Number.parseFloat(getComputedStyle(el).getPropertyValue('--mrr-indicator-left')),
+            width: Number.parseFloat(getComputedStyle(el).getPropertyValue('--mrr-indicator-width')),
+            height: Number.parseFloat(getComputedStyle(el, '::before').height),
+          })),
+        ])
+        if (!trackBox || !tabBox) { return false }
+        return Math.abs(indicator.left - (tabBox.x - trackBox.x)) <= 1
+          && Math.abs(indicator.width - tabBox.width) <= 1
+          && Math.abs(indicator.height - tabBox.height) <= 1
+      }).toBe(true)
+      const [trackBox, tabBox, indicator] = await Promise.all([
+        indicatorTrack.boundingBox(),
+        activeTab.boundingBox(),
+        indicatorTrack.evaluate(el => ({
+          left: Number.parseFloat(getComputedStyle(el).getPropertyValue('--mrr-indicator-left')),
+          width: Number.parseFloat(getComputedStyle(el).getPropertyValue('--mrr-indicator-width')),
+          height: Number.parseFloat(getComputedStyle(el, '::before').height),
+        })),
+      ])
+      expect(trackBox).not.toBeNull()
+      expect(tabBox).not.toBeNull()
+      expect(Math.abs(indicator.left - (tabBox!.x - trackBox!.x))).toBeLessThanOrEqual(1)
+      expect(Math.abs(indicator.width - tabBox!.width)).toBeLessThanOrEqual(1)
+      expect(Math.abs(indicator.height - tabBox!.height)).toBeLessThanOrEqual(1)
+    }
     await expect(first).toBeVisible()
+    await expectIndicator(first)
     await first.locator('.tab-content').click({ button: 'right', position: { x: 30, y: 15 } })
     const menu = page.getByRole('menu').filter({ hasText: '关闭其他标签页' }).filter({ visible: true }).last()
     await expect(menu).toBeVisible()
@@ -29,6 +63,9 @@ for (const theme of ['light', 'dark'] as const) {
     await records.click()
     await expect(page).toHaveURL(/\/records$/)
     await expect(first).toBeVisible()
+    const recordsTab = tabs.filter({ hasText: '记录管理' })
+    await expect(recordsTab).toHaveClass(/actived/)
+    await expectIndicator(recordsTab)
     const tabGeometry = await first.evaluate((el) => {
       const outer = el.querySelector('.tab-background')!
       const inner = el.querySelector('.action-icon')!
@@ -88,6 +125,13 @@ for (const theme of ['light', 'dark'] as const) {
       await remaining.press('Shift+F10')
       await expect(menu).toBeVisible()
       await page.keyboard.press('Escape')
+      await expect(menu).toBeHidden()
+      await expect(remaining).toBeFocused()
+      // Simulate the visibility/focus handoff interval explicitly: the anchor
+      // can still own focus while the menu is already visible.
+      await remaining.press('Shift+F10')
+      await expect(menu).toBeVisible()
+      await remaining.press('Escape')
       await expect(menu).toBeHidden()
       await expect(remaining).toBeFocused()
     }

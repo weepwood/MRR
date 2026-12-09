@@ -101,12 +101,15 @@ onBeforeUnmount(() => clearTimeout(closeTimer))
   background: transparent;
   border: 0;
   border-radius: var(--mrr-radius-pill);
-  transition: color var(--mrr-motion-feedback) var(--mrr-ease-out, ease);
+  transition:
+    color var(--mrr-motion-feedback) var(--mrr-ease-out),
+    background-color var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
 .mrr-info-tip:hover,
 .mrr-info-tip:focus-visible {
-  color: var(--color-primary);
+  color: var(--mrr-accent-foreground);
+  background: var(--mrr-accent);
 }
 
 /* 焦点只用 outline（DESIGN.md §5.2）；--mrr-ring 依赖 color-mix()，Chrome 86 下无效，这里用主色。 */
@@ -117,7 +120,8 @@ onBeforeUnmount(() => clearTimeout(closeTimer))
 
 /* Tooltip is teleported; scoped selector still follows the actual slot node. */
 .mrr-info-tip-content {
-  max-width: min(320px, calc(100vw - 48px));
+  max-width: min(320px, calc(100vw - 32px));
+  line-height: 1.6;
   overflow-wrap: anywhere;
   white-space: normal;
 }

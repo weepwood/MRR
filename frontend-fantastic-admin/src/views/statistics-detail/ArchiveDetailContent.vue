@@ -513,14 +513,7 @@ onBeforeUnmount(deactivatePage)
     <section class="content-layout">
       <MrrDataTablePanel title="档案列表" :loading="loading" :result-key="listData.list">
         <template #actions>
-          <el-radio-group v-model="archiveDisplayMode" aria-label="档案展示方式">
-            <el-radio-button value="folder">
-              档案袋
-            </el-radio-button>
-            <el-radio-button value="list">
-              列表
-            </el-radio-button>
-          </el-radio-group>
+          <el-segmented v-model="archiveDisplayMode" aria-label="档案展示方式" size="small" :options="[{ label: '档案袋', value: 'folder' }, { label: '列表', value: 'list' }]" />
         </template>
 
         <template #filters>

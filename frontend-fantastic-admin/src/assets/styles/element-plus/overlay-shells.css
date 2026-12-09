@@ -52,6 +52,8 @@ body .el-dialog.mrr-dialog-shell.mrr-vscode-search {
 
 body .el-drawer.mrr-drawer-shell {
   max-width: 384px;
+  color: var(--mrr-card-foreground);
+  background: var(--mrr-card);
   border-radius: 0;
   box-shadow: -1px 0 0 0 hsl(var(--border));
 }
@@ -77,15 +79,12 @@ body .mrr-drawer-shell > .mrr-drawer-header {
   border: 0;
 }
 
-body .mrr-drawer-shell > .mrr-drawer-header {
-  gap: 8px;
-}
-
 .mrr-drawer-heading {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 4px;
-  width: 100%;
+  min-width: 0;
 }
 
 .mrr-overlay-title {
@@ -99,7 +98,9 @@ body .mrr-drawer-shell > .mrr-drawer-header {
 }
 
 .mrr-drawer-heading .mrr-overlay-title {
-  line-height: 28px;
+  font-size: var(--mrr-font-size-lg);
+  font-weight: 650;
+  line-height: 1.5;
   letter-spacing: normal;
 }
 
@@ -250,7 +251,7 @@ body .mrr-dialog-shell--business > .mrr-dialog-header:not(.mrr-dialog-header-hid
 
 body .el-dialog:not(.mrr-dialog-shell) .el-dialog__title,
 body .mrr-dialog-shell--business .mrr-overlay-title {
-  padding-right: var(--mrr-space-6);
+  min-width: 0;
   font-size: var(--mrr-font-size-lg);
   font-weight: 650;
   line-height: 1.4;
@@ -279,7 +280,7 @@ body .mrr-dialog-shell--business > .mrr-overlay-footer {
   align-items: center;
   justify-content: flex-end;
   padding: var(--mrr-space-3) var(--mrr-space-5);
-  background: var(--mrr-card);
+  background: transparent;
   border-top: 1px solid var(--mrr-border);
 }
 
@@ -410,9 +411,13 @@ body .el-drawer:not(.mrr-drawer-shell) {
   box-shadow: var(--mrr-shadow-dialog);
 }
 
-body .el-drawer:not(.mrr-drawer-shell) > .el-drawer__header {
+body .el-drawer:not(.mrr-drawer-shell) > .el-drawer__header,
+body .mrr-drawer-shell > .mrr-drawer-header {
+  display: flex;
   flex: 0 0 auto;
-  gap: var(--mrr-space-2);
+  flex-direction: row;
+  gap: var(--mrr-space-3);
+  align-items: center;
   min-height: 56px;
   padding: var(--mrr-space-3) var(--mrr-space-5);
   margin: 0;
@@ -427,7 +432,8 @@ body .el-drawer:not(.mrr-drawer-shell) .el-drawer__title {
   overflow-wrap: anywhere;
 }
 
-body .el-drawer:not(.mrr-drawer-shell) > .el-drawer__body {
+body .el-drawer:not(.mrr-drawer-shell) > .el-drawer__body,
+body .mrr-drawer-shell > .mrr-drawer-body {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
@@ -435,20 +441,31 @@ body .el-drawer:not(.mrr-drawer-shell) > .el-drawer__body {
   overscroll-behavior: contain;
 }
 
-body .el-drawer:not(.mrr-drawer-shell) > .el-drawer__footer {
+body .el-drawer:not(.mrr-drawer-shell) > .el-drawer__footer,
+body .mrr-drawer-shell > .mrr-overlay-footer {
+  display: flex;
   flex: 0 0 auto;
+  flex-flow: row wrap;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  justify-content: flex-end;
   padding: var(--mrr-space-3) var(--mrr-space-5);
   border-top: 1px solid var(--mrr-border);
 }
 
-body .mrr-drawer-shell > .mrr-drawer-header {
-  min-height: 56px;
-  padding-inline-end: 56px;
+body .el-drawer > .el-drawer__footer > .el-button + .el-button {
+  margin-inline-start: 0;
 }
 
-body .mrr-drawer-shell > .mrr-drawer-body {
-  min-height: 0;
-  overscroll-behavior: contain;
+@media (max-width: 639px) {
+  body .el-drawer:not(.mrr-drawer-shell) > .el-drawer__header,
+  body .el-drawer:not(.mrr-drawer-shell) > .el-drawer__body,
+  body .el-drawer:not(.mrr-drawer-shell) > .el-drawer__footer,
+  body .mrr-drawer-shell > .mrr-drawer-header,
+  body .mrr-drawer-shell > .mrr-drawer-body,
+  body .mrr-drawer-shell > .mrr-overlay-footer {
+    padding-inline: var(--mrr-space-4);
+  }
 }
 
 /* Close chrome must remain readable and keyboard-visible in both shells. */
@@ -470,11 +487,10 @@ body .el-drawer .el-drawer__close-btn {
   opacity: 1;
 }
 
+/* The close button participates in the header layout rather than
+ * reserving a second absolute-position exclusion zone. */
 body .mrr-drawer-shell .el-drawer__close-btn {
-  position: absolute;
-  top: var(--mrr-space-3);
-  right: var(--mrr-space-3);
-  z-index: 1;
+  position: static;
 }
 
 body .el-drawer .el-drawer__close-btn:hover {
@@ -491,15 +507,6 @@ body .el-drawer .el-drawer__close-btn:focus-visible {
   body .el-drawer .el-drawer__close-btn {
     width: 44px;
     height: 44px;
-  }
-
-  body .mrr-drawer-shell > .mrr-drawer-header {
-    padding-inline-end: 64px;
-  }
-
-  body .mrr-drawer-shell .el-drawer__close-btn {
-    top: var(--mrr-space-2);
-    right: var(--mrr-space-2);
   }
 }
 
@@ -523,12 +530,6 @@ body .mrr-dialog-mask.el-drawer-fade-leave-active {
     width: 44px;
     height: 44px;
   }
-
-  body .mrr-dialog-shell .mrr-overlay-title,
-  body .mrr-drawer-shell .mrr-overlay-title,
-  body .el-dialog:not(.mrr-dialog-shell) .el-dialog__title {
-    padding-right: var(--mrr-space-8);
-  }
 }
 
 /* Custom header slots share the same close-button exclusion zone as titles. */
@@ -540,6 +541,11 @@ body .mrr-dialog-mask.el-drawer-fade-leave-active {
 }
 
 @media (pointer: coarse) {
+  body .el-dialog:not(.mrr-dialog-shell) > .el-dialog__header,
+  body .mrr-dialog-shell--business > .mrr-dialog-header:not(.mrr-dialog-header-hidden) {
+    padding-inline-end: 62px;
+  }
+
   body .el-dialog:not(.mrr-dialog-shell) .el-dialog__headerbtn,
   body .mrr-dialog-shell--business .el-dialog__headerbtn {
     top: 50%;

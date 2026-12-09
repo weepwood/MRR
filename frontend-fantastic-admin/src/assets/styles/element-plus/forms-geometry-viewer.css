@@ -5,9 +5,35 @@
   box-shadow: none;
 }
 
-/* 跟随全局圆角：默认档仍是 4px，滑块拉到 0 时与其他控件一起变成直角。 */
-.el-checkbox__inner {
-  border-radius: max(0px, calc(var(--mrr-radius-sm) - 2px));
+/* Leave label and hit-area layout to Element Plus. Center the visible
+ * indicators independently of font metrics or size. */
+body .el-checkbox .el-checkbox__inner,
+body .el-radio .el-radio__inner {
+  width: 16px;
+  height: 16px;
+}
+
+body .el-checkbox.el-checkbox--small .el-checkbox__inner,
+body .el-radio.el-radio--small .el-radio__inner {
+  width: 14px;
+  height: 14px;
+}
+
+body .el-checkbox .el-checkbox__input.is-indeterminate .el-checkbox__inner::before {
+  top: 50%;
+  right: 25%;
+  left: 25%;
+  transform: translateY(-50%);
+}
+
+body .el-checkbox .el-checkbox__inner::after {
+  transition: transform var(--mrr-motion-feedback) var(--mrr-ease-out);
+}
+
+body .el-radio .el-radio__inner::after {
+  width: 6px;
+  height: 6px;
+  transition: transform var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
 .el-checkbox__input.is-checked .el-checkbox__inner,
@@ -23,9 +49,33 @@
   box-shadow: var(--mrr-focus-ring);
 }
 
+/* A single geometry contract, including inline-label switches. The native
+ * track is allowed to grow with its text; only the thumb inset is fixed. */
+body .el-switch {
+  --mrr-switch-height: 22px;
+  --mrr-switch-width: 40px;
+  --mrr-switch-thumb: 16px;
+  --mrr-switch-inset: 2px;
+}
+
+body .el-switch.el-switch--small {
+  --mrr-switch-height: 18px;
+  --mrr-switch-width: 32px;
+  --mrr-switch-thumb: 12px;
+}
+
+body .el-switch.el-switch--large {
+  --mrr-switch-height: 26px;
+  --mrr-switch-width: 48px;
+  --mrr-switch-thumb: 20px;
+}
+
 body .el-switch .el-switch__core {
+  min-width: var(--mrr-switch-width);
+  height: var(--mrr-switch-height);
   background: var(--mrr-switch-track);
   border-color: transparent;
+  border-radius: 9999px;
   box-shadow: none;
   transition: background-color var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
@@ -34,8 +84,26 @@ body .el-switch.is-checked .el-switch__core {
   background: var(--mrr-primary);
 }
 
-body .el-switch .el-switch__action {
+body .el-switch .el-switch__core .el-switch__action {
+  left: var(--mrr-switch-inset);
+  width: var(--mrr-switch-thumb);
+  height: var(--mrr-switch-thumb);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 16%);
   transition: left var(--mrr-motion-move) var(--mrr-ease-out);
+}
+
+body .el-switch.is-checked .el-switch__core .el-switch__action {
+  left: calc(100% - var(--mrr-switch-thumb) - var(--mrr-switch-inset));
+}
+
+body .el-switch .el-switch__core .el-switch__inner {
+  height: var(--mrr-switch-thumb);
+  padding-inline: calc(var(--mrr-switch-thumb) + 5px) 5px;
+  transition: none;
+}
+
+body .el-switch.is-checked .el-switch__core .el-switch__inner {
+  padding-inline: 5px calc(var(--mrr-switch-thumb) + 5px);
 }
 
 body .el-switch.is-checked .el-switch__action {
@@ -64,6 +132,36 @@ body .el-switch.is-disabled .el-switch__inner-wrapper {
 body .el-switch:not(.is-disabled) .el-switch__input:focus-visible ~ .el-switch__core {
   outline: 2px solid var(--mrr-ring);
   outline-offset: 2px;
+}
+
+/* Preserve the native transparent hit area, drag mechanics and range
+ * sliders. Only the visible rail and thumb are restyled. */
+body .el-slider {
+  --el-slider-height: 6px;
+  --el-slider-button-size: 18px;
+  --el-slider-button-wrapper-offset: -15px;
+  --el-slider-border-radius: 9999px;
+  --el-slider-main-bg-color: var(--mrr-primary);
+  --el-slider-runway-bg-color: var(--mrr-border);
+  --el-slider-disabled-color: var(--mrr-muted-foreground);
+}
+
+body .el-slider .el-slider__button {
+  background: var(--mrr-card);
+  border-width: 1px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 14%);
+  transition: border-color var(--mrr-motion-feedback) var(--mrr-ease-out);
+}
+
+body .el-slider .el-slider__button:hover,
+body .el-slider .el-slider__button.hover,
+body .el-slider .el-slider__button.dragging {
+  transform: none;
+}
+
+body .el-slider .el-slider__runway.is-disabled .el-slider__button {
+  background: var(--mrr-control-bg-disabled);
+  box-shadow: none;
 }
 
 /* The thumb is the visible focus target; the transparent wrapper is larger. */

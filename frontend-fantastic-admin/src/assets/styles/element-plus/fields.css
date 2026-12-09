@@ -42,26 +42,42 @@
   border-radius: var(--mrr-radius-lg);
 }
 
-/* 用 .el-select .el-select__wrapper 提高优先级：EP 按需样式注入晚于本文件，
- * 单类选择器会被其自带的 4px 圆角与 --el-fill-color-blank 底色覆盖，导致控件
- * 不响应 --mrr-control-radius / --mrr-control-bg 令牌（与输入框底色不一致）。 */
-.el-select .el-select__wrapper {
-  padding-block: 4px;
+/* Element Plus injects component styles on demand. Use a single field
+ * geometry contract with enough specificity to survive that order. Keep
+ * min-height rather than height so multiple-value tags may wrap naturally. */
+body .el-select .el-select__wrapper {
+  box-sizing: border-box;
+  gap: 6px;
+  min-height: var(--mrr-input-height);
+  padding: 2px var(--mrr-field-padding-x);
+  font-size: var(--mrr-field-font-size);
   background: var(--mrr-control-bg);
   border-radius: var(--mrr-control-radius);
+  box-shadow: 0 0 0 1px var(--mrr-control-border) inset, var(--mrr-field-shadow);
+}
+
+body .el-select.el-select--small .el-select__wrapper {
+  padding-inline: var(--mrr-field-padding-x-sm);
+  border-radius: var(--mrr-radius-sm);
+}
+
+body .el-select.el-select--large .el-select__wrapper {
+  padding-inline: var(--mrr-field-padding-x-lg);
+  border-radius: var(--mrr-radius-lg);
 }
 
 .el-input__wrapper:hover,
-.el-select__wrapper:hover,
-.el-textarea__inner:hover {
+.el-textarea__inner:hover,
+body .el-select .el-select__wrapper:not(.is-disabled):hover,
+body .el-select .el-select__wrapper.is-hovering:not(.is-disabled) {
   background: var(--mrr-control-bg-hover);
   box-shadow: 0 0 0 1px var(--mrr-control-border-hover) inset, var(--mrr-field-shadow);
 }
 
 .el-input__wrapper.is-focus,
-.el-select__wrapper.is-focused,
 .el-date-editor.el-input__wrapper.is-active,
-.el-date-editor.el-input__wrapper:focus-within {
+.el-date-editor.el-input__wrapper:focus-within,
+body .el-select .el-select__wrapper.is-focused:not(.is-disabled) {
   background: var(--mrr-field-focus-bg);
   box-shadow: 0 0 0 1px var(--mrr-ring) inset, var(--mrr-field-focus-ring);
 }
@@ -173,7 +189,15 @@ body .el-select .el-select__wrapper.is-focused .el-select__caret {
   color: var(--mrr-foreground);
 }
 
-.el-select__wrapper.is-focused .el-select__caret {
+/* Native is-reverse follows the actual popup, not merely keyboard focus. */
+body .el-select .el-select__caret {
+  flex: 0 0 var(--mrr-control-icon-size);
+  width: var(--mrr-control-icon-size);
+  height: var(--mrr-control-icon-size);
+  font-size: var(--mrr-control-icon-size);
+}
+
+body .el-select .el-select__caret.is-reverse {
   transform: rotate(180deg);
 }
 
@@ -204,7 +228,7 @@ body .el-select .el-select__wrapper.is-focused .el-select__caret {
 }
 
 .el-input.is-disabled .el-input__wrapper,
-.el-select .el-select__wrapper.is-disabled,
+body .el-select .el-select__wrapper.is-disabled,
 .el-select__wrapper.is-disabled,
 .el-textarea.is-disabled .el-textarea__inner,
 .el-input-number.is-disabled {
@@ -248,16 +272,16 @@ body .el-select .el-select__wrapper.is-focused .el-select__caret {
 }
 
 .el-form-item.is-error .el-input__wrapper,
-.el-form-item.is-error .el-select__wrapper,
+body .el-form-item.is-error .el-select .el-select__wrapper,
 .el-input__wrapper.is-error,
-.el-select__wrapper.is-error,
+body .el-select .el-select__wrapper.is-error,
 .el-form-item.is-error .el-textarea__inner {
   background: var(--mrr-background);
   box-shadow: 0 0 0 1px var(--mrr-destructive) inset, var(--mrr-danger-focus-ring);
 }
 
 .el-input__wrapper.is-warning,
-.el-select__wrapper.is-warning {
+body .el-select .el-select__wrapper.is-warning {
   box-shadow: 0 0 0 1px var(--color-warning) inset, var(--mrr-warning-focus-ring);
 }
 

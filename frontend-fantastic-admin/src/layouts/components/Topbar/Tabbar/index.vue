@@ -3,6 +3,7 @@ import type { DropdownInstance } from 'element-plus'
 import type { Tabbar } from '#/global'
 import { useMagicKeys } from '@vueuse/core'
 import hotkeys from 'hotkeys-js'
+import { useSlidingIndicator } from '@/composables/useSlidingIndicator'
 import { useSlots } from '@/slots'
 import { notify } from '@/utils/notification'
 
@@ -26,6 +27,16 @@ const activedTabId = computed(() => tabbar.getId())
 const tabsRef = useTemplateRef('tabsRef')
 const tabContainerRef = useTemplateRef('tabContainerRef')
 const tabRef = useTemplateRef<HTMLElement[]>('tabRef')
+const { refresh: refreshTabIndicator } = useSlidingIndicator(
+  () => tabContainerRef.value?.$el as HTMLElement | undefined,
+  track => track.querySelector<HTMLElement>('.tab.actived'),
+  { observeTrack: false },
+)
+watch(
+  [activedTabId, () => tabbarStore.list.map(item => item.tabId).join('\u0000')],
+  () => { void refreshTabIndicator(true) },
+  { flush: 'post' },
+)
 
 // 只在导航发生时同步标签。原实现 deep 监听整个 route 对象，会递归遍历
 // matched 中的路由记录、组件定义与 meta，每次响应式变动都要走一遍。
@@ -137,12 +148,20 @@ function handleContextKey(event: KeyboardEvent, tab: Tabbar.recordRaw) {
   }
 }
 
+// The dropdown becomes visible before Element Plus transfers focus to its
+// menu (after the enter transition). Escape must also work in that interval.
 function restoreContextFocus(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
-    contextMenu.value?.handleClose()
-    contextAnchor.value?.focus({ preventScroll: true })
-  }
+  if (event.key !== 'Escape') { return }
+  event.preventDefault()
+  event.stopPropagation()
+  contextMenu.value?.handleClose()
+  if (contextAnchor.value?.isConnected) { contextAnchor.value.focus({ preventScroll: true }) }
 }
+function onContextVisibleChange(visible: boolean) {
+  if (visible) { document.addEventListener('keydown', restoreContextFocus, true) }
+  else { document.removeEventListener('keydown', restoreContextFocus, true) }
+}
+onBeforeUnmount(() => onContextVisibleChange(false))
 
 const visibleTabIndex = ref<number[]>([])
 function getVisibleTabs() {
@@ -172,6 +191,7 @@ watch(() => keys.alt, (val) => {
 })
 
 onMounted(() => {
+  void refreshTabIndicator(false)
   hotkeys('alt+left,alt+right,alt+w,alt+1,alt+2,alt+3,alt+4,alt+5,alt+6,alt+7,alt+8,alt+9,alt+0', (e, handle) => {
     if (settingsStore.settings.tabbar.enable && settingsStore.settings.tabbar.enableHotkeys) {
       e.preventDefault()
@@ -276,10 +296,10 @@ onUnmounted(() => {
     <el-dropdown
       ref="contextMenu" class="mrr-context-anchor" virtual-triggering :virtual-ref="contextReference"
       trigger="contextmenu" :trigger-keys="[]" placement="right-start" :show-arrow="false"
-      :popper-options="contextPosition" popper-class="mrr-context-menu"
+      :popper-options="contextPosition" popper-class="mrr-context-menu" @visible-change="onContextVisibleChange"
     >
       <template #dropdown>
-        <el-dropdown-menu @keydown="restoreContextFocus">
+        <el-dropdown-menu>
           <template v-for="(group, index) in contextGroups" :key="index">
             <li v-if="index > 0" role="separator" class="mrr-context-separator" />
             <el-dropdown-item v-for="item in group" :key="item.label" :disabled="item.disabled" @click="item.handle()">
@@ -316,17 +336,54 @@ onUnmounted(() => {
       white-space: nowrap;
 
       .tab-container {
+        /* Runtime geometry belongs to this track, not the global theme token set. */
+        --mrr-indicator-left: 0px;
+        --mrr-indicator-width: 0px;
+        --tab-radius: var(--mrr-radius-lg);
+
+        position: relative;
         display: inline-flex;
         gap: var(--mrr-space-1);
         align-items: center;
         height: 100%;
         padding: 5px 0;
+        isolation: isolate;
+
+        &::before {
+          position: absolute;
+          top: 5px;
+          bottom: 5px;
+          left: 0;
+          z-index: 0;
+          box-sizing: border-box;
+          width: var(--mrr-indicator-width, 0);
+          pointer-events: none;
+          content: "";
+          background: var(--mrr-card);
+          border: 1px solid var(--mrr-border);
+          border-radius: var(--tab-radius);
+          box-shadow: none;
+          transform: translateX(var(--mrr-indicator-left, 0));
+          transition:
+            transform var(--mrr-motion-move) var(--mrr-ease-out),
+            width var(--mrr-motion-move) var(--mrr-ease-out);
+        }
+
+        &[data-indicator-still]::before {
+          transition: none;
+        }
+
+        &[data-indicator-ready] .tab.actived .tab-background {
+          background: transparent;
+          border-color: transparent;
+          box-shadow: none;
+        }
 
         .tab {
-          --tab-radius: var(--mrr-radius-lg);
           --tab-action-inset: 7px;
 
           position: relative;
+          z-index: 1;
           display: inline-flex;
           width: 146px;
           height: 34px;

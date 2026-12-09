@@ -246,6 +246,11 @@ function resetExamples() {
   align-items: center;
 }
 
+/* Flex gaps own spacing; native sibling margins must not add a second gap. */
+.gallery-preview :deep(.example-row > .el-button + .el-button) {
+  margin-left: 0;
+}
+
 .gallery-preview :deep(.example-stack) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

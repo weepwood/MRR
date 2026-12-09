@@ -283,20 +283,8 @@ html[data-mrr-palette="gr8r"] body .el-dialog {
   box-shadow: var(--mrr-shadow-dialog);
 }
 
-html[data-mrr-palette="gr8r"] .el-dialog:not(.mrr-dialog-shell) > .el-dialog__header {
-  padding: 16px 20px 12px;
-}
-
-html[data-mrr-palette="gr8r"] .el-dialog:not(.mrr-dialog-shell) > .el-dialog__body {
-  padding: 16px 20px;
-}
-
-html[data-mrr-palette="gr8r"] .el-dialog:not(.mrr-dialog-shell) > .el-dialog__footer {
-  padding: 12px 20px;
-
-  /* 跟随对话框自身的浮层表面：暗色浮层比卡面亮一档，用卡面色会在底部切出一条深色带。 */
-  background: var(--mrr-popover);
-}
+/* Business overlay geometry and footer surfaces belong to overlay-shells.css.
+ * Theme changes are supplied by the shared palette tokens. */
 
 /* ===== 10. 分段控件与选项卡 ===== */
 

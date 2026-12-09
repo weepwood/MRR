@@ -37,17 +37,7 @@ const options = [{ label: '本地示例', value: 'local' }, { label: '归档示�
 
 <template>
   <div v-if="example === 'buttons'" class="example-stack">
-    <el-radio-group v-model="buttonState" aria-label="按钮示例状态">
-      <el-radio-button value="normal">
-        默认
-      </el-radio-button>
-      <el-radio-button value="disabled">
-        禁用
-      </el-radio-button>
-      <el-radio-button value="loading">
-        加载
-      </el-radio-button>
-    </el-radio-group>
+    <el-segmented v-model="buttonState" aria-label="按钮示例状态" size="small" :options="[{ label: '默认', value: 'normal' }, { label: '禁用', value: 'disabled' }, { label: '加载', value: 'loading' }]" />
     <div class="example-row">
       <el-button class="mrr-button-flow" type="primary" :auto-insert-space="false" data-testid="role-primary" :disabled="buttonState === 'disabled'" :loading="buttonState === 'loading'" :aria-busy="(buttonState === 'loading') || undefined" @click="clicks++">
         <template #loading>
@@ -141,39 +131,29 @@ const options = [{ label: '本地示例', value: 'local' }, { label: '归档示�
         </p>
       </el-tab-pane>
     </MrrSegmentedTabs>
-    <p class="example-note">
-      紧凑 32px
-    </p>
-    <el-segmented
-      v-model="compactSegmentChoice"
-      size="small"
-      block
-      aria-label="紧凑分段选择示例"
-      :options="[{ label: '紧凑', value: 'compact' }, { label: '舒适', value: 'comfortable' }]"
-    />
-    <p class="example-note">
-      标准 40px
-    </p>
-    <el-segmented
-      v-model="segmentChoice"
-      block
-      aria-label="分段选择示例"
-      :options="[
-        { label: '隐藏', value: 'hidden' },
-        { label: '半隐藏', value: 'semi-hidden' },
-        { label: '不隐藏', value: 'visible' },
-      ]"
-    />
-    <p class="example-note">
-      大号 44px
-    </p>
-    <el-segmented
-      v-model="largeSegmentChoice"
-      size="large"
-      block
-      aria-label="大号分段选择示例"
-      :options="[{ label: '列表', value: 'list' }, { label: '卡片', value: 'card' }]"
-    />
+    <div class="segmented-examples" aria-label="分段控件尺寸示例">
+      <div class="segmented-example">
+        <span class="example-note">紧凑 32px</span>
+        <el-segmented
+          v-model="compactSegmentChoice" size="small" aria-label="紧凑分段选择示例"
+          :options="[{ label: '紧凑', value: 'compact' }, { label: '舒适', value: 'comfortable' }]"
+        />
+      </div>
+      <div class="segmented-example">
+        <span class="example-note">标准 36px</span>
+        <el-segmented
+          v-model="segmentChoice" aria-label="分段选择示例"
+          :options="[{ label: '隐藏', value: 'hidden' }, { label: '半隐藏', value: 'semi-hidden' }, { label: '不隐藏', value: 'visible' }]"
+        />
+      </div>
+      <div class="segmented-example">
+        <span class="example-note">大号 40px</span>
+        <el-segmented
+          v-model="largeSegmentChoice" size="large" aria-label="大号分段选择示例"
+          :options="[{ label: '列表', value: 'list' }, { label: '卡片', value: 'card' }]"
+        />
+      </div>
+    </div>
     <div class="example-row">
       <MrrTooltip content="这是组件说明提示，支持键盘聚焦。">
         <el-button class="mrr-button-flow" :auto-insert-space="false">
@@ -303,6 +283,22 @@ const options = [{ label: '本地示例', value: 'local' }, { label: '归档示�
 </template>
 
 <style scoped>
+.segmented-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-4) var(--mrr-space-6);
+  align-items: flex-start;
+}
+
+.segmented-example {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mrr-space-2);
+  align-items: flex-start;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .selection-matrix {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));

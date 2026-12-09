@@ -18,6 +18,7 @@ import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import { useCrudList } from '@/composables/useCrudList'
 import { useUserStore } from '@/store/modules/user'
 import useAuth from '@/utils/composables/useAuth'
+import { requiresSjhForBah, toMedicalRecordCodeSearchTerm } from '@/utils/medical-record-code'
 import { handleContentTabKey } from '@/utils/segmented-tabs'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 
@@ -95,6 +96,11 @@ const {
 const includeSuspected = toRef(multiQuery, 'includeSuspected')
 const multiExplanationId = useId()
 
+// The statistics response only carries BAH, not a verified encounter selector.
+function canOpenArchiveByBah(bah: unknown) {
+  return /^[1-9]\d*$/.test(toMedicalRecordCodeSearchTerm(bah)) && !requiresSjhForBah(bah)
+}
+
 let summaryGeneration = 0
 let disposed = false
 watch([session.key, allowed], () => {
@@ -157,13 +163,13 @@ onMounted(reloadAll)
         icon="i-lucide:users-round"
         label="患者数据行"
         :value="summary.totalRecords"
-        :note="`去重病案号 ${summary.totalArchives} 个`"
+        :note="`不同病案号 ${summary.totalArchives} 个（历史口径）`"
       />
       <MrrMetricCard
         icon="i-lucide:calendar-days"
-        :label="`${currentYear} 年病案`"
+        :label="`${summary.year} 年不同病案号`"
         :value="summary.yearArchives"
-        note="按入院日期去重统计"
+        note="按入院日期统计 BAH，非住院份数"
       />
       <MrrMetricCard
         icon="i-lucide:id-card"
@@ -175,7 +181,7 @@ onMounted(reloadAll)
       />
       <MrrMetricCard
         icon="i-lucide:files"
-        label="同一患者多病案"
+        label="证件号多BAH分组"
         :value="summary.confirmedMultiRecordGroups"
         :note="`另有疑似 ${summary.suspectedMultiRecordGroups} 组`"
       />
@@ -188,23 +194,23 @@ onMounted(reloadAll)
 
       <el-tab-pane name="missing">
         <template #label>
-          身份证为空病案（{{ summary?.missingIdCardRecords ?? (missingError ? '—' : missingTotal) }}）
+          身份证为空记录（{{ summary?.missingIdCardRecords ?? (missingError ? '—' : missingTotal) }}）
         </template>
-        <MrrDataTablePanel title="缺少身份证号的病案">
+        <MrrDataTablePanel title="缺少身份证号的患者记录">
           <AppError v-if="missingError" :message="missingError" @retry="loadMissingRecords" />
           <el-table v-else v-loading="missingLoading" :data="missingRecords" stripe>
             <el-table-column v-bind="tableSequenceColumn(missingRowOffset, missingRecords.length)" />
             <el-table-column prop="bah" label="病案号" min-width="140">
               <template #default="{ row }">
                 <router-link
-                  v-if="row.bah"
+                  v-if="canOpenArchiveByBah(row.bah)"
                   :to="{ path: '/archive', query: { bah: row.bah, from: 'patients' } }"
                   target="_blank"
                   class="record-link"
                 >
                   {{ row.bah }}
                 </router-link>
-                <span v-else>—</span>
+                <span v-else :title="row.bah ? '仅凭此编号不能定位唯一病案，需核对上架号' : undefined">{{ row.bah || '—' }}</span>
               </template>
             </el-table-column>
             <el-table-column prop="name" label="姓名" min-width="100" />
@@ -230,13 +236,13 @@ onMounted(reloadAll)
 
       <el-tab-pane name="multi">
         <template #label>
-          同一患者多病案（{{ multiError ? '—' : multiTotal }}）
+          多病案号分组（{{ multiError ? '—' : multiTotal }}）
         </template>
-        <MrrDataTablePanel title="多病案分组">
+        <MrrDataTablePanel title="多病案号分组">
           <template #filters>
             <MrrFilterBar embedded :focus-ring="false" class="multi-filter" role="group" aria-label="多病案识别依据" :aria-describedby="multiExplanationId">
               <el-switch v-model="includeSuspected" class="mrr-filter-field--option" aria-label="包含仅姓名相同的疑似分组" active-text="包含仅姓名相同的疑似分组" />
-              <span :id="multiExplanationId" class="mrr-filter-field--option multi-filter__hint">身份证号一致为高可信；仅姓名相同可能是同名患者，需要人工核对。</span>
+              <span :id="multiExplanationId" class="mrr-filter-field--option multi-filter__hint">按不同 BAH 字符串分组，不代表住院次数；同证件号仍需核实，姓名相同可能是同名患者，需要人工核对。</span>
             </MrrFilterBar>
           </template>
           <AppError v-if="multiError" :message="multiError" @retry="loadMultiGroups" />
@@ -255,19 +261,21 @@ onMounted(reloadAll)
                 {{ row.maskedIdCard || '—' }}
               </template>
             </el-table-column>
-            <el-table-column prop="archiveCount" label="病案数" width="90" />
+            <el-table-column prop="archiveCount" label="不同BAH数" width="110" />
             <el-table-column label="病案号" min-width="280">
               <template #default="{ row }">
                 <div class="archive-tags">
-                  <router-link
-                    v-for="archiveNumber in row.archiveNumbers"
-                    :key="archiveNumber"
-                    :to="{ path: '/archive', query: { bah: archiveNumber, from: 'patients' } }"
-                    target="_blank"
-                    class="record-link"
-                  >
-                    {{ archiveNumber }}
-                  </router-link>
+                  <template v-for="archiveNumber in row.archiveNumbers" :key="archiveNumber">
+                    <router-link
+                      v-if="canOpenArchiveByBah(archiveNumber)"
+                      :to="{ path: '/archive', query: { bah: archiveNumber, from: 'patients' } }"
+                      target="_blank"
+                      class="record-link"
+                    >
+                      {{ archiveNumber }}
+                    </router-link>
+                    <span v-else title="仅凭此编号不能定位唯一病案，需核对上架号">{{ archiveNumber }}</span>
+                  </template>
                 </div>
               </template>
             </el-table-column>

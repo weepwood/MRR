@@ -69,10 +69,10 @@ test('患者筛选只作用于患者列表，保留 Enter、重置和病案号',
   await result
   await expect(page.getByText('暂无患者记录')).toBeVisible()
   await expect(page.getByRole('tabpanel', { name: '患者表格' }).locator('.el-pagination')).toHaveCount(0)
-  await page.getByRole('tab', { name: /身份证为空病案/ }).click()
+  await page.getByRole('tab', { name: /身份证为空记录/ }).click()
   await expect(filter).toBeHidden()
   await expect(page.getByRole('cell', { name: '00004217', exact: true })).toBeVisible()
-  await page.getByRole('tab', { name: /同一患者多病案/ }).click()
+  await page.getByRole('tab', { name: /多病案号分组/ }).click()
   await expect(filter).toBeHidden()
   await expect(page.getByText('仅姓名相同', { exact: true })).toBeVisible()
   const multi = page.getByRole('group', { name: '多病案识别依据' })
@@ -146,8 +146,8 @@ test('患者缺失证号查询失败不显示假零，重试恢复', async ({ pa
     json: { code: 500, message: '合成测试：缺失证号查询失败' },
   }), { times: 1 })
   await page.goto('/patients')
-  await page.getByRole('tab', { name: /身份证为空病案/ }).click()
-  const panel = page.getByRole('tabpanel', { name: /身份证为空病案/ })
+  await page.getByRole('tab', { name: /身份证为空记录/ }).click()
+  const panel = page.getByRole('tabpanel', { name: /身份证为空记录/ })
   await expect(panel.getByRole('alert')).toBeVisible()
   await panel.getByRole('button', { name: '重试' }).click()
   await expect(panel.getByRole('cell', { name: patient.bah, exact: true })).toBeVisible()

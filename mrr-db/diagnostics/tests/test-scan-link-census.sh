@@ -18,6 +18,7 @@ trap cleanup EXIT
 psql=("$pgbin/psql" -X -h "$work" -p 55439 -d postgres -v ON_ERROR_STOP=1)
 "${psql[@]}" -q -f "$root/mrr-db/diagnostics/tests/scan-link-census-fixture.sql"
 "${psql[@]}" -q -f "$root/backend-repo/src/main/resources/db/migration/V20260721122000__add_medical_record_code_match_key.sql"
+"${psql[@]}" -q -f "$root/backend-repo/src/main/resources/db/migration/V20261209220000__scan_census_checkpoint.sql"
 "${psql[@]}" -q -c 'CREATE ROLE census_reader LOGIN; GRANT USAGE ON SCHEMA app TO census_reader; GRANT SELECT ON app.mr_archive, app.mr_scan TO census_reader;'
 before="$("${psql[@]}" -qAtc 'SELECT md5(string_agg(row_to_json(s)::text, chr(10) ORDER BY id)) FROM app.mr_scan s')"
 query="$root/mrr-db/diagnostics/scan-link-census.sql"

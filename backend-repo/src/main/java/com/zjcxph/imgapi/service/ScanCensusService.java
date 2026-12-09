@@ -1,0 +1,167 @@
+package com.zjcxph.imgapi.service;
+
+import com.zjcxph.imgapi.exception.BusinessException;
+import com.zjcxph.imgapi.security.MedicalAccess;
+import com.zjcxph.imgapi.utils.AuthContext;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.List;
+import java.util.Set;
+
+/** Manual bounded execution of versioned scan-link observations. No repair or scheduler. */
+@Service
+public class ScanCensusService {
+    private static final int RULE_VERSION=1;
+    private static final long BEFORE_FIRST_ID=-2147483649L;
+    private static final String FIELDS="id,upper_id,after_id,processed,anomaly_count,inactive_count,verified_count,status,revision,rule_version";
+    private final JdbcTemplate jdbc;
+    private final MedicalAccess access;
+    private final DeploymentReadinessService readiness;
+    private final MaintenanceModeService maintenance;
+    private final boolean enabled;
+
+    public ScanCensusService(JdbcTemplate jdbc,MedicalAccess access,DeploymentReadinessService readiness,
+                             MaintenanceModeService maintenance,
+                             @Value("${app.data-quality.scan-census-enabled:false}") boolean enabled) {
+        this.jdbc=jdbc;this.access=access;this.readiness=readiness;this.maintenance=maintenance;this.enabled=enabled;
+    }
+    public record Job(String id,long upperId,long afterId,long processed,long anomalyCount,long inactiveCount,
+                      long verifiedCount,String status,String revision,int ruleVersion) {}
+    public record Issue(int scanId,String linkState,String candidateState,String observedAt) {}
+    public record Page(List<Issue> rows,Integer nextAfter) {}
+    private static Job map(ResultSet rs,int n) throws SQLException {
+        return new Job(rs.getString("id"),rs.getLong("upper_id"),rs.getLong("after_id"),
+                rs.getLong("processed"),rs.getLong("anomaly_count"),rs.getLong("inactive_count"),
+                rs.getLong("verified_count"),rs.getString("status"),rs.getString("revision"),rs.getInt("rule_version"));
+    }
+    private void requireAvailable() {
+        if(!enabled || readiness.isReadOnly() || maintenance.isEnabled())
+            throw new BusinessException(503,"影像普查已关闭或系统只读");
+    }
+    private long actor() {
+        if(!TransactionSynchronizationManager.isActualTransactionActive())
+            throw new IllegalStateException("影像普查写入需要事务");
+        requireAvailable();
+        jdbc.execute("SET LOCAL lock_timeout = '1s'");
+        jdbc.execute("SET LOCAL statement_timeout = '4s'");
+        var actor=access.requireCurrentWrite("system:manage","record:manage");
+        requireAvailable();
+        return actor.getId();
+    }
+    private Job get(long id,boolean lock) {
+        if(id<=0) throw new BusinessException(400,"无效普查任务");
+        return jdbc.query("SELECT "+FIELDS+" FROM app.mrr_scan_census_job WHERE id=?"+(lock?" FOR UPDATE":""),
+                ScanCensusService::map,id).stream().findFirst()
+                .orElseThrow(()->new BusinessException(404,"普查任务不存在"));
+    }
+    private Job lockExpected(long id,long revision) {
+        var job=get(id,true);
+        if(revision<0 || !Long.toString(revision).equals(job.revision()))
+            throw new BusinessException(409,"普查任务版本已变化，请刷新");
+        return job;
+    }
+
+    @Transactional(timeout=5)
+    public Job create() {
+        long actor=actor();
+        long upper=jdbc.queryForObject("SELECT coalesce((SELECT id::bigint FROM app.mr_scan ORDER BY id DESC LIMIT 1),?)",Long.class,BEFORE_FIRST_ID);
+        try {
+            return jdbc.queryForObject("""
+                    INSERT INTO app.mrr_scan_census_job(upper_id,rule_version,status,requested_by,updated_by)
+                    VALUES (?,?,?,?,?) RETURNING
+                    """+FIELDS,ScanCensusService::map,upper,RULE_VERSION,
+                    upper==BEFORE_FIRST_ID?"COMPLETED":"READY",actor,actor);
+        } catch(DuplicateKeyException conflict) {
+            throw new BusinessException(409,"已有未结束的影像普查");
+        }
+    }
+
+    @Transactional(timeout=5)
+    public Job advance(long id,long expectedRevision,int batchSize) {
+        if(batchSize<1 || batchSize>1000) throw new BusinessException(400,"单批影像数量必须为1至1000");
+        long actor=actor();
+        var job=lockExpected(id,expectedRevision);
+        if(!"READY".equals(job.status())) throw new BusinessException(409,"任务当前不能执行");
+        if(job.ruleVersion()!=RULE_VERSION) throw new BusinessException(409,"普查规则已更新，请新建任务");
+        // Classification, issue insertion, counters and cursor update share a transaction.
+        // A short batch exhausts the observed range, including holes in the integer PK.
+        var result=jdbc.queryForObject("""
+                WITH page AS MATERIALIZED (
+                    SELECT * FROM app.scan_link_census_v1(?,?,?)
+                ), summary AS (
+                    SELECT count(*) AS scanned, max(scan_id)::bigint AS last_id,
+                           count(*) FILTER (WHERE link_state='INACTIVE') AS inactive,
+                           count(*) FILTER (WHERE link_state='LINKED_MATCH') AS verified
+                    FROM page
+                ), issues AS (
+                    INSERT INTO app.mrr_scan_census_issue(job_id,scan_id,link_state,candidate_state,observed_at)
+                    SELECT ?,scan_id,link_state,candidate_state,statement_timestamp()
+                    FROM page WHERE link_state NOT IN ('INACTIVE','LINKED_MATCH')
+                    RETURNING scan_id
+                ), delta AS (
+                    SELECT summary.*, (SELECT count(*) FROM issues) AS anomalies,
+                           CASE WHEN scanned<? THEN ? ELSE last_id END AS next_id
+                    FROM summary
+                )
+                UPDATE app.mrr_scan_census_job j
+                SET after_id=d.next_id, processed=j.processed+d.scanned,
+                    anomaly_count=j.anomaly_count+d.anomalies,inactive_count=j.inactive_count+d.inactive,
+                    verified_count=j.verified_count+d.verified,
+                    status=CASE WHEN d.next_id=j.upper_id THEN 'COMPLETED' ELSE 'READY' END,
+                    revision=j.revision+1,updated_by=?,updated_at=clock_timestamp()
+                FROM delta d WHERE j.id=? AND j.revision=? AND j.status='READY'
+                RETURNING j.id,j.upper_id,j.after_id,j.processed,j.anomaly_count,j.inactive_count,j.verified_count,j.status,j.revision,j.rule_version
+                """,ScanCensusService::map,job.afterId(),job.upperId(),batchSize,id,batchSize,job.upperId(),actor,id,expectedRevision);
+        requireAvailable();
+        return result;
+    }
+
+    @Transactional(timeout=5)
+    public Job transition(long id,long expectedRevision,String action) {
+        long actor=actor();
+        var job=lockExpected(id,expectedRevision);
+        String next=switch(action==null?"":action) {
+            case "PAUSE" -> "READY".equals(job.status())?"PAUSED":null;
+            case "RESUME" -> "PAUSED".equals(job.status())?"READY":null;
+            case "CANCEL" -> Set.of("READY","PAUSED").contains(job.status())?"CANCELLED":null;
+            default -> throw new BusinessException(400,"无效普查操作");
+        };
+        if(next==null) throw new BusinessException(409,"任务当前不能执行此操作");
+        requireAvailable();
+        return jdbc.queryForObject("UPDATE app.mrr_scan_census_job SET status=?,revision=revision+1,updated_by=?,updated_at=clock_timestamp() WHERE id=? RETURNING "+FIELDS,
+                ScanCensusService::map,next,actor,id);
+    }
+
+    private void requireRead() {
+        var session=AuthContext.getCurrentUser();
+        if(session==null || session.getId()==null) throw new BusinessException(401,"请先登录");
+        access.require(session.getId(),"system:manage","record:manage");
+    }
+    @Transactional(readOnly=true,timeout=5)
+    public Job status(long id) {
+        requireRead();
+        return get(id,false);
+    }
+    @Transactional(readOnly=true,timeout=5)
+    public Page issues(long id,Integer after,int limit) {
+        if(limit<1 || limit>100) throw new BusinessException(400,"无效异常分页参数");
+        requireRead();
+        get(id,false);
+        var rows=jdbc.query("""
+                SELECT scan_id,link_state,candidate_state,observed_at
+                FROM app.mrr_scan_census_issue WHERE job_id=? AND scan_id>?
+                ORDER BY scan_id LIMIT ?
+                """,(rs,n)->new Issue(rs.getInt(1),rs.getString(2),rs.getString(3),rs.getString(4)),
+                id,after==null?BEFORE_FIRST_ID:after.longValue(),limit+1);
+        boolean more=rows.size()>limit;
+        var page=List.copyOf(rows.subList(0,Math.min(limit,rows.size())));
+        return new Page(page,more?page.getLast().scanId():null);
+    }
+}

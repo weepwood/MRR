@@ -3,7 +3,9 @@ import { getRequest, postRequest } from '../index'
 export type RepairAction = 'approve' | 'apply' | 'verify' | 'cancel' | 'compensate'
 export interface RepairOrder {
   id: number
-  issueId: number
+  issueId: number | null
+  censusJobId?: string | null
+  censusReviewEventId?: string | null
   scanId: number | null
   entityType?: string
   entityId?: string

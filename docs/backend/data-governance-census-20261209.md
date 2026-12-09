@@ -209,3 +209,12 @@ P1 本地变更：新增 V20261210040000__census_review_events.sql、CensusRevie
 - 前端在历史异常复核弹窗增加「检查当前数据」，显式触发、只读状态仍允许尝试复验，展示对照表、时间及证据边界；重试时清空旧结果，撤权/关闭时取消读取并忽略过期响应。执行开关由服务端控制。Mock使用合成数据，不执行真实检查。
 - 测试：Java21+隔离PG16，FlywayFreshDatabasePostgresqlIT,DataRelationOverviewPostgresqlIT,InternalDisclosureAuditPostgresqlIT,DiagnosticEndpointPermissionsTest,QualityCaseReviewPostgresqlIT 共55项通过，0失败/跳过；覆盖关联恢复、编号变化、无效/有效性未知、历史证据不足、记录不存在、上架号状态变化、历史原值保留、权限拒绝、禁用开关及审计不可用拒绝披露。授权和部分HTTP业务服务采用Mock。前端类型/变更范围ESLint/Stylelint通过，50项单元回归，Mock覆盖dev/pages 260/260，独立9177 Chromium 5项E2E通过，含只读复验、对照显示、历史状态不改变和503清除旧结果。未单独覆盖真实权限撤销、候选歧义专项用例或生产性能。
 - 无新增迁移，不访问生产库，不开启生产复验，未推送发布。下一步安全衔接原修复工单，先核查已有工单证据契约、建立可验证的当前记录身份及申请入口，避免重复修复引擎。
+
+## R6.4 首批：普查证据接入原修复工单
+
+新增 V20261210050000__repair_order_census_origin.sql、CensusRepairController，扩展 DataQualityRepairOrderService 原工单来源，不创建虚假质量检查样本、不增加修复引擎。旧工单 issue_id 来源不变；新来源 issue_id=NULL，census_job_id 与 scan_id 外键绑定原观测，复合外键绑定同一任务、影像的复核事件，来源互斥。事件状态及当前复核版本由服务校验。原活动工单唯一索引同时保护新旧来源，不允许普查自动重开或替换已验证工单。
+- GET/POST /api/v1/system/data-relations/census/scan/{job}/issues/{scanId}/repair：仅支持完成的规则版本1普查、历史未关联影像、有正数观测上架号、当前仍未关联且历史复核已确认。预览在短只读 REPEATABLE READ 事务中重新检查原普查分类和原工单候选规则，返回字符串编号、目标主档ID、复核版本及绑定当前源行版本/指纹、目标指纹和复核事件的确认令牌；令牌用于并发证据校验，不是授权凭证。提交时在写事务内重新校验，不接受客户端指定目标，复用现有工单指纹及审计事件，申请不修改业务数据。
+- 默认关闭 app.data-quality.census-repair-enabled，同时要求原 repair-enabled、非维护/非只读、双管理权限。新GET/POST纳入强制披露 INTENT/OUTCOME，private,no-store。审批与执行使用原独立审批人机制、记录锁/主档表短 NOWAIT 锁、原指纹校验，并额外重新核对当前复核事件、观测上架号及普查分类；执行后要求 LINKED_MATCH。复验仍校验来源；撤回复核后会阻止继续审批/执行/验证，取消及补偿沿用原限制。没有保证补偿总能成功，原关联触发器仍可能阻止补偿。工单 VERIFIED 不自动更改历史复核。
+- 历史上架号不是完整身份指纹；当前预览只绑定新鲜的当前证据，不能证明历史记录未被替换。只支持安全候选交集，不自动修复编号冲突、已有错误关联、缺失主档、跨任务复发、统计/装箱普查异常。未实现申请前端、按普查来源筛选工单或自动关闭异常。原工单列表兼容 nullable issueId，增加证据来源列，并禁止把新来源误当旧采样复发。
+- Java21+隔离PG16：FlywayFreshDatabasePostgresqlIT,DataQualityRepairOrderPostgresqlIT,RepairOrderTransactionPostgresqlIT,MedicalWriteAuthorizationPostgresqlIT,InternalDisclosureAuditPostgresqlIT,DiagnosticEndpointPermissionsTest 共61项通过，0失败/跳过。真实合成数据测试验证默认关闭、未复核拒绝、旧预览拒绝、重复工单、独立审批、撤回复核拒绝、重新申请、执行/复验、历史复核不变、无伪造样本、跨编号模式歧义拒绝。新接口MockMvc+真实审计表验证权限拒绝、审计失败拒绝、INTENT/OUTCOME及no-store；新增服务测试使用Mock授权，旧真实授权专项回归通过。前端vue-tsc、变更范围ESLint、5文件50项单元回归通过；未进行新入口浏览器端到端验收。初始组合测试命令被安全检查拦截，未执行；改用隔离测试库和独立合成记录后完成验证。
+- 回滚：未部署可撤销；部署后先关闭普查工单申请和执行，保留工单来源及审计历史，前向迁移处理，不直接恢复 issue_id NOT NULL 而丢失新来源。未访问生产库、未推送发布。下一阶段优先接入复核弹窗的候选预览、显式确认、提交与原工单导航，补足真实账号授权/并发测试及修复后证据复验。

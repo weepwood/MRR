@@ -72,7 +72,7 @@ function clearAudit() {
   auditMore.value = false
   auditAppend = false
 }
-const recurrence = computed(() => orders.value.find(row => row.status === 'VERIFIED' && row.issueId !== props.issueId))
+const recurrence = computed(() => orders.value.find(row => row.status === 'VERIFIED' && row.issueId != null && row.issueId !== props.issueId))
 const canPropose = computed(() => enabled.value && props.deterministic && props.issueId && !orders.value.some(row =>
   !['CANCELLED', 'COMPENSATED', 'SUPERSEDED'].includes(row.status) && row.id !== recurrence.value?.id))
 
@@ -266,6 +266,11 @@ onBeforeUnmount(clear)
     <el-table v-if="orders.length" :data="orders" row-key="id" highlight-current-row @row-click="select">
       <el-table-column v-bind="tableSequenceColumn()" />
       <el-table-column prop="id" label="工单" width="90" />
+      <el-table-column label="证据来源" min-width="120">
+        <template #default="{ row }">
+          {{ row.censusJobId ? `普查 #${row.censusJobId}` : '质量检查' }}
+        </template>
+      </el-table-column>
       <el-table-column label="关联记录" min-width="140">
         <template #default="{ row }">
           {{ entityLabel(row as RepairOrder) }}

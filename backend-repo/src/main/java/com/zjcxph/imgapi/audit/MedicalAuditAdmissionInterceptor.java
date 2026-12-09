@@ -37,7 +37,8 @@ public class MedicalAuditAdmissionInterceptor implements AsyncHandlerInterceptor
             java.util.Map.entry("CensusQueryController",Set.of("jobs","scanSummary","shelfSummary","scanIssues","shelfMatrix","scanShelfGroups","scanShelfIssues")),
             java.util.Map.entry("CensusCommandController",Set.of("createScan","createShelf","advanceScan","advanceShelf","transitionScan","transitionShelf")),
             java.util.Map.entry("CensusReviewController",Set.of("context","decide")),
-            java.util.Map.entry("CensusRecheckController",Set.of("recheck")));
+            java.util.Map.entry("CensusRecheckController",Set.of("recheck")),
+            java.util.Map.entry("CensusRepairController",Set.of("preview","propose")));
     private static final org.slf4j.Logger logger=org.slf4j.LoggerFactory.getLogger(MedicalAuditAdmissionInterceptor.class);
     private record Disclosure(String correlation,long actor,String trace,String method,String route,String target){}
     private final ObjectProvider<MedicalAuditAdmission> provider;

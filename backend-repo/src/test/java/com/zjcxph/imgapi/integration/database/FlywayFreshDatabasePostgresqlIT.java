@@ -900,6 +900,89 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
         }
     }
 
+    @Test
+    @DisplayName("普查证据申请原工单，拒绝过期预览及撤回复核，复用审批执行复验")
+    void censusRepairReusesExistingOrderLifecycle() throws Exception {
+        String adminUrl=postgresqlJdbcUrl();
+        String database="mrr_census_repair_"+UUID.randomUUID().toString().replace("-","").substring(0,12);
+        createDatabase(adminUrl,database);
+        try {
+            String url=databaseUrl(adminUrl,database);
+            assertThat(newFlyway(url).migrate().success).isTrue();
+            var ds=new org.springframework.jdbc.datasource.DriverManagerDataSource(url,postgresqlUsername(),postgresqlPassword());
+            var jdbc=new org.springframework.jdbc.core.JdbcTemplate(ds);
+            var tx=new org.springframework.transaction.support.TransactionTemplate(new org.springframework.jdbc.datasource.DataSourceTransactionManager(ds));
+            var readiness=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.DeploymentReadinessService.class);
+            var maintenance=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.MaintenanceModeService.class);
+            var access=org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class);
+            var actor=new com.zjcxph.imgapi.common.AuthSession();actor.setId(42L);
+            org.mockito.Mockito.when(access.requireCurrentWrite("system:manage","record:manage")).thenReturn(actor);
+            var scan=new com.zjcxph.imgapi.service.ScanCensusService(jdbc,access,readiness,maintenance,new com.zjcxph.imgapi.service.CensusExecutionGate(jdbc,0),true);
+            var review=new com.zjcxph.imgapi.service.CensusReviewService(jdbc,access,readiness,maintenance,true);
+            var quality=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.DataQualityService.class);
+            var repair=new com.zjcxph.imgapi.service.DataQualityRepairOrderService(jdbc,quality,readiness,maintenance,true,access);
+            int scanId=jdbc.queryForObject("INSERT INTO app.mr_scan(bah,uploadflag,filename) VALUES ('123',1,'synthetic') RETURNING id",Integer.class);
+            int secondId=jdbc.queryForObject("INSERT INTO app.mr_scan(bah,uploadflag,filename) VALUES ('456',1,'synthetic') RETURNING id",Integer.class);
+            long job=Long.parseLong(tx.execute(t->scan.create()).id());
+            tx.execute(t->scan.advance(job,0,10));
+            long target=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('123') RETURNING id",Long.class);
+            jdbc.update("INSERT INTO app.mr_archive(bah) VALUES ('456')");
+            com.zjcxph.imgapi.utils.AuthContext.setCurrentUser(actor);
+            try {
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->repair.previewCensus(job,scanId)))
+                    .hasMessageContaining("关闭");
+                org.springframework.test.util.ReflectionTestUtils.setField(repair,"censusRepairEnabled",true);
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->repair.previewCensus(job,scanId)))
+                    .hasMessageContaining("先确认");
+                tx.execute(t->review.decide("SCAN",job,scanId,0,"CONFIRM"));
+                var preview=tx.execute(t->repair.previewCensus(job,scanId));
+                assertThat(preview.targetArchiveId()).isEqualTo(Long.toString(target));
+                jdbc.update("UPDATE app.mr_scan SET filename='changed.synthetic' WHERE id=?",scanId);
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->repair.proposeCensus(job,scanId,preview.confirmationToken(),42)))
+                    .hasMessageContaining("变化");
+                var fresh=tx.execute(t->repair.previewCensus(job,scanId));
+                var order=tx.execute(t->repair.proposeCensus(job,scanId,fresh.confirmationToken(),42));
+                assertThat(order.issueId()).isNull();
+                assertThat(order.censusJobId()).isEqualTo(Long.toString(job));
+                assertThat(order.censusReviewEventId()).isNotBlank();
+                assertThat(order.status()).isEqualTo("PROPOSED");
+                assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,scanId)).isNull();
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->repair.proposeCensus(job,scanId,fresh.confirmationToken(),42)))
+                    .hasMessageContaining("有效修复工单");
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->repair.approve(order.id(),42)))
+                    .hasMessageContaining("不同");
+                tx.execute(t->review.decide("SCAN",job,scanId,1,"REOPEN"));
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->repair.approve(order.id(),43)))
+                    .hasMessageContaining("先确认");
+                tx.execute(t->repair.cancel(order.id(),42));
+                tx.execute(t->review.decide("SCAN",job,scanId,2,"CONFIRM"));
+                var again=tx.execute(t->repair.previewCensus(job,scanId));
+                var next=tx.execute(t->repair.proposeCensus(job,scanId,again.confirmationToken(),42));
+                assertThat(next.censusReviewEventId()).isNotEqualTo(order.censusReviewEventId());
+                assertThat(tx.execute(t->repair.approve(next.id(),43)).status()).isEqualTo("APPROVED");
+                assertThat(tx.execute(t->repair.apply(next.id(),43)).status()).isEqualTo("APPLIED");
+                assertThat(tx.execute(t->repair.verify(next.id(),44)).status()).isEqualTo("VERIFIED");
+                assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,scanId)).isEqualTo(target);
+                assertThat(tx.execute(t->review.context("SCAN",job,scanId,0)).status()).isEqualTo("CONFIRMED");
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_data_quality_issue",Long.class)).isZero();
+                assertThat(jdbc.queryForList("SELECT action FROM app.mrr_data_quality_repair_event WHERE order_id=? ORDER BY id",String.class,next.id()))
+                    .containsExactly("PROPOSED","APPROVED","APPLIED","VERIFIED");
+                tx.execute(t->review.decide("SCAN",job,secondId,0,"CONFIRM"));
+                var secondPreview=tx.execute(t->repair.previewCensus(job,secondId));
+                var second=tx.execute(t->repair.proposeCensus(job,secondId,secondPreview.confirmationToken(),42));
+                tx.execute(t->repair.approve(second.id(),43));
+                jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000123','456')");
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->repair.apply(second.id(),43)))
+                    .hasMessageContaining("普查修复规则");
+                assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,secondId)).isNull();
+            } finally {
+                com.zjcxph.imgapi.utils.AuthContext.clear();
+            }
+        } finally {
+            dropDatabase(adminUrl,database);
+        }
+    }
+
     @ParameterizedTest(name = "staged={0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("旧正式基线升级，保留原有业务数据及迁移校验信息")
@@ -991,8 +1074,8 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(latest.info().pending()).extracting(info -> info.getVersion().getVersion())
                         .containsExactly("20261204010000", "20261204020000", "20261204030000",
                                 "20261204040000", "20261204050000", "20261204060000",
-                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000", "20261210040000");
-                assertThat(latest.migrate().migrationsExecuted).isEqualTo(18);
+                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000", "20261210040000", "20261210050000");
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(19);
                 assertThat(singleString(sql, "SELECT count(*) FROM app.mrr_shelf_registration_event")).isEqualTo("0");
                 assertThat(singleString(sql, "SELECT count(*) FROM app.v_mrr_shelf_registration_current")).isEqualTo("0");
                 assertThat(migrationSnapshot(sql, version)).isEqualTo(checksums);

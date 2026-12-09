@@ -20,6 +20,8 @@ public class DataQualityRepairOrderService {
     private final MaintenanceModeService maintenance;
     private final boolean enabled;
     private final MedicalAccess medicalAccess;
+    @Value("${app.data-quality.census-repair-enabled:false}")
+    private boolean censusRepairEnabled;
 
     public DataQualityRepairOrderService(JdbcTemplate jdbc, DataQualityService quality,
             DeploymentReadinessService readiness, MaintenanceModeService maintenance,
@@ -32,8 +34,8 @@ public class DataQualityRepairOrderService {
         this.medicalAccess = medicalAccess;
     }
 
-    public record Order(long id, long issueId, Integer scanId, long targetArchiveId,
-                        String status, long proposedBy, Long approvedBy, Long reopenedFrom, String entityType, String entityId) {}
+    public record Order(long id, Long issueId, Integer scanId, long targetArchiveId,
+                        String status, long proposedBy, Long approvedBy, Long reopenedFrom, String entityType, String entityId, String censusJobId, String censusReviewEventId) {}
     // Fixed allowlist; table identifiers never originate from an HTTP parameter.
     private enum Scope {
         SCAN("mr_scan","SCAN_ARCHIVE_LINK_MISSING_ESTIMATED","app.mr_scan","uploadflag"),
@@ -70,7 +72,7 @@ public class DataQualityRepairOrderService {
     public Workbench list(Long archiveId, Long issueId, Long before, long actor) {
         if (actor<=0 || (archiveId!=null && archiveId<=0) || (issueId!=null && issueId<=0) || (before!=null && before<=0))
             throw new BusinessException(400,"无效查询参数");
-        StringBuilder sql=new StringBuilder("SELECT id,issue_id,scan_id,target_archive_id,status,proposed_by,approved_by,reopened_from,entity_type,entity_id FROM app.mrr_data_quality_repair_order WHERE true");
+        StringBuilder sql=new StringBuilder("SELECT id,issue_id,scan_id,target_archive_id,status,proposed_by,approved_by,reopened_from,entity_type,entity_id,census_job_id,census_review_event_id FROM app.mrr_data_quality_repair_order WHERE true");
         java.util.ArrayList<Object> args=new java.util.ArrayList<>();
         if (archiveId!=null) { sql.append(" AND target_archive_id=?"); args.add(archiveId); }
         if (issueId!=null) {
@@ -88,8 +90,8 @@ public class DataQualityRepairOrderService {
         }
         if (before!=null) { sql.append(" AND id<?"); args.add(before); }
         sql.append(" ORDER BY id DESC LIMIT 50");
-        List<Order> orders=jdbc.query(sql.toString(),(rs,n)->new Order(rs.getLong(1),rs.getLong(2),rs.getObject(3,Integer.class),
-                rs.getLong(4),rs.getString(5),rs.getLong(6),rs.getObject(7,Long.class),rs.getObject(8,Long.class),rs.getString(9),rs.getString(10)),args.toArray());
+        List<Order> orders=jdbc.query(sql.toString(),(rs,n)->new Order(rs.getLong(1),rs.getObject(2,Long.class),rs.getObject(3,Integer.class),
+                rs.getLong(4),rs.getString(5),rs.getLong(6),rs.getObject(7,Long.class),rs.getObject(8,Long.class),rs.getString(9),rs.getString(10),rs.getString(11),rs.getString(12)),args.toArray());
         return new Workbench(enabled && !readiness.isReadOnly() && !maintenance.isEnabled(),actor,orders);
     }
 
@@ -151,6 +153,102 @@ public class DataQualityRepairOrderService {
         return get(id);
     }
 
+    public record CensusPreview(String jobId,String scanId,String observedShelf,String targetArchiveId,
+                                int reviewRevision,String confirmationToken) {}
+    private record CensusOrigin(long eventId,int revision,long shelf) {}
+    private record CensusProposal(CensusOrigin origin,Source source,Candidate candidate,CensusPreview preview) {}
+
+    private void requireCensusEnabled() {
+        if(!censusRepairEnabled || !enabled || readiness.isReadOnly() || maintenance.isEnabled())
+            throw new BusinessException(503,"普查工单申请已关闭或系统只读");
+    }
+    private CensusOrigin censusOrigin(long job,int scanId,boolean lock) {
+        if(job<=0 || scanId<=0) throw new BusinessException(400,"无效普查工单范围");
+        var rows=jdbc.queryForList("""
+                SELECT h.observed_shelf,h.link_state,j.rule_version,j.status
+                FROM app.mrr_scan_census_issue h JOIN app.mrr_scan_census_job j ON j.id=h.job_id
+                WHERE h.job_id=? AND h.scan_id=?
+                """+(lock?" FOR UPDATE OF h NOWAIT":""),job,scanId);
+        if(rows.isEmpty()) throw new BusinessException(404,"历史影像异常不存在");
+        var h=rows.getFirst();
+        if(!"COMPLETED".equals(h.get("status")) || !Integer.valueOf(1).equals(h.get("rule_version"))
+                || !"UNLINKED".equals(h.get("link_state")) || !(h.get("observed_shelf") instanceof Long shelf) || shelf<=0)
+            throw conflict("仅支持已完成普查中有明确上架号的未关联影像");
+        var events=jdbc.queryForList("""
+                SELECT id,revision,status FROM app.mrr_census_review_event
+                WHERE job_id=? AND scan_id=? ORDER BY revision DESC LIMIT 1
+                """,job,scanId);
+        if(events.isEmpty() || !"CONFIRMED".equals(events.getFirst().get("status")))
+            throw conflict("须先确认历史异常");
+        var event=events.getFirst();
+        return new CensusOrigin(((Number)event.get("id")).longValue(),((Number)event.get("revision")).intValue(),shelf);
+    }
+    private void requireCensusCandidate(int scanId,long shelf,boolean applied) {
+        var rows=jdbc.queryForList("""
+                SELECT c.link_state,c.candidate_state,
+                    app.scan_census_observed_shelf_v1(s.bah,s.sjh,c.link_state,c.candidate_state) AS shelf
+                FROM app.scan_link_census_v1(?::bigint-1,?::bigint,1) c
+                JOIN app.mr_scan s ON s.id=c.scan_id
+                """,scanId,scanId);
+        if(rows.size()!=1 || !Objects.equals(rows.getFirst().get("shelf"),shelf)
+                || !"UNIQUE_CANDIDATE".equals(rows.getFirst().get("candidate_state"))
+                || !(applied?"LINKED_MATCH":"UNLINKED").equals(rows.getFirst().get("link_state")))
+            throw conflict("当前上架号、关联状态或唯一候选不满足普查修复规则");
+    }
+    private static String confirmationToken(long job,int scanId,CensusOrigin origin,Source source,Candidate candidate) {
+        try {
+            String value=job+":"+scanId+":"+origin.eventId()+":"+origin.revision()+":"+origin.shelf()+":"
+                +source.revision()+":"+source.fingerprint()+":"+candidate.archiveId()+":"+candidate.fingerprint();
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch(java.security.NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
+    }
+    private CensusProposal censusProposal(long job,int scanId,boolean lock) {
+        var origin=censusOrigin(job,scanId,lock);
+        if(lock) lockArchive();
+        var source=source(Scope.SCAN,scanId,lock);
+        if(source.archiveId()!=null) throw conflict("记录已有主档关联");
+        requireCensusCandidate(scanId,origin.shelf(),false);
+        // Retain the original repair engine's stricter candidate checks as well.
+        var candidate=uniqueCandidate(source);
+        var preview=new CensusPreview(Long.toString(job),Integer.toString(scanId),Long.toString(origin.shelf()),
+                Long.toString(candidate.archiveId()),origin.revision(),confirmationToken(job,scanId,origin,source,candidate));
+        return new CensusProposal(origin,source,candidate,preview);
+    }
+    @Transactional(readOnly=true,timeout=5,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public CensusPreview previewCensus(long job,int scanId) {
+        var actor=com.zjcxph.imgapi.utils.AuthContext.getCurrentUser();
+        if(actor==null || actor.getId()==null) throw new BusinessException(401,"请先登录");
+        medicalAccess.require(actor.getId(),"system:manage","record:manage");
+        requireCensusEnabled();
+        jdbc.execute("SET LOCAL statement_timeout='4s'");
+        return censusProposal(job,scanId,false).preview();
+    }
+    @Transactional(timeout=5)
+    public Order proposeCensus(long job,int scanId,String token,long actor) {
+        requireCensusEnabled();
+        guard(actor);
+        jdbc.execute("SET LOCAL statement_timeout='4s'");
+        jdbc.execute("SET LOCAL lock_timeout='1s'");
+        if(token==null || !token.matches("[0-9a-f]{64}")) throw new BusinessException(400,"需要当前候选确认令牌");
+        var proposal=censusProposal(job,scanId,true);
+        if(!proposal.preview().confirmationToken().equals(token)) throw conflict("当前候选或复核证据已变化，请重新预览");
+        // No automatic recurrence or supersession from a census observation.
+        if(Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM app.mrr_data_quality_repair_order
+                WHERE entity_type='mr_scan' AND entity_id=? AND status IN ('PROPOSED','APPROVED','APPLIED','VERIFIED'))
+                """,Boolean.class,scanId))) throw conflict("该记录已有有效修复工单");
+        requireCensusEnabled();
+        Long id=jdbc.queryForObject("""
+                INSERT INTO app.mrr_data_quality_repair_order(scan_id,target_archive_id,source_fingerprint,target_fingerprint,
+                    status,proposed_by,entity_type,entity_id,census_job_id,census_review_event_id)
+                VALUES (?,?,?,?,'PROPOSED',?,'mr_scan',?,?,?) RETURNING id
+                """,Long.class,scanId,proposal.candidate().archiveId(),proposal.source().fingerprint(),
+                proposal.candidate().fingerprint(),actor,scanId,job,proposal.origin().eventId());
+        audit(id,actor,"PROPOSED",null,null);
+        return get(id);
+    }
+
     @Transactional(timeout = 5)
     public Order approve(long id, long actor) {
         guard(actor);
@@ -182,6 +280,10 @@ public class DataQualityRepairOrderService {
         var after = source(scope,entity);
         if (!Objects.equals(after.archiveId(), o.targetArchiveId()) || !after.fingerprint().equals(s.sourceFingerprint()))
             throw conflict("实际执行结果与审批不一致");
+        if(o.censusJobId()!=null) {
+            var origin=censusOrigin(Long.parseLong(o.censusJobId()),o.scanId(),true);
+            requireCensusCandidate(o.scanId(),origin.shelf(),true);
+        }
         jdbc.update("UPDATE app.mrr_data_quality_repair_order SET status='APPLIED',applied_revision=?,updated_at=clock_timestamp() WHERE id=?", after.revision(), id);
         audit(id, actor, "APPLIED", null, o.targetArchiveId());
         return get(id);
@@ -248,12 +350,13 @@ public class DataQualityRepairOrderService {
         jdbc.execute("LOCK TABLE app.mr_archive IN SHARE MODE NOWAIT");
     }
 
-    private Source source(Scope scope,long entity) {
+    private Source source(Scope scope,long entity) { return source(scope,entity,true); }
+    private Source source(Scope scope,long entity,boolean lock) {
         return jdbc.query("""
                 SELECT archive_id,encode(sha256(convert_to((to_jsonb(s)-'archive_id')::text,'UTF8')),'hex') AS fingerprint,
                        s.xmin::text AS revision,bah,sjh,%s AS active
-                FROM %s s WHERE id=? FOR UPDATE NOWAIT
-                """.formatted(scope.active,scope.table), (rs,n) -> new Source(rs.getObject("archive_id",Long.class),rs.getString("fingerprint"),
+                FROM %s s WHERE id=? %s
+                """.formatted(scope.active,scope.table,lock?"FOR UPDATE NOWAIT":""), (rs,n) -> new Source(rs.getObject("archive_id",Long.class),rs.getString("fingerprint"),
                 rs.getString("revision"),rs.getString("bah"),rs.getString("sjh"),rs.getObject("active",Integer.class)),entity)
                 .stream().findFirst().orElseThrow(() -> conflict("关联记录不存在"));
     }
@@ -288,6 +391,13 @@ public class DataQualityRepairOrderService {
         Source row=source(scope,scope.parse(o.entityId()));
         if (!row.fingerprint().equals(s.sourceFingerprint()) || !Objects.equals(row.archiveId(),applied?o.targetArchiveId():null)
                 || (applied && !row.revision().equals(s.appliedRevision()))) throw conflict("关联记录已变化");
+        if(o.censusJobId()!=null) {
+            if(!applied) requireCensusEnabled();
+            var origin=censusOrigin(Long.parseLong(o.censusJobId()),o.scanId(),true);
+            if(!Long.toString(origin.eventId()).equals(o.censusReviewEventId()))
+                throw conflict("历史复核证据已变化");
+            requireCensusCandidate(o.scanId(),origin.shelf(),applied);
+        }
         Candidate c=uniqueCandidate(row);
         if (c.archiveId()!=o.targetArchiveId() || !c.fingerprint().equals(s.targetFingerprint())) throw conflict("目标主档已变化");
     }
@@ -297,8 +407,8 @@ public class DataQualityRepairOrderService {
                 SELECT *, approved_at > clock_timestamp()-interval '24 hours' AS fresh
                 FROM app.mrr_data_quality_repair_order WHERE id=?
                 """+(lock?" FOR UPDATE NOWAIT":""),(rs,n)->new State(
-                new Order(rs.getLong("id"),rs.getLong("issue_id"),rs.getObject("scan_id",Integer.class),rs.getLong("target_archive_id"),
-                        rs.getString("status"),rs.getLong("proposed_by"),rs.getObject("approved_by",Long.class),rs.getObject("reopened_from",Long.class),rs.getString("entity_type"),rs.getString("entity_id")),
+                new Order(rs.getLong("id"),rs.getObject("issue_id",Long.class),rs.getObject("scan_id",Integer.class),rs.getLong("target_archive_id"),
+                        rs.getString("status"),rs.getLong("proposed_by"),rs.getObject("approved_by",Long.class),rs.getObject("reopened_from",Long.class),rs.getString("entity_type"),rs.getString("entity_id"),rs.getString("census_job_id"),rs.getString("census_review_event_id")),
                 rs.getString("source_fingerprint"),rs.getString("target_fingerprint"),rs.getString("applied_revision"),rs.getBoolean("fresh")),id)
                 .stream().findFirst().orElseThrow(()->new BusinessException(404,"工单不存在"));
     }

@@ -147,6 +147,53 @@ class InternalDisclosureAuditPostgresqlIT extends PostgresqlIntegrationTestSuppo
         }
     }
 
+    @Test void censusRepairAdmissionRequiresPermissionsAndAudit() throws Exception {
+        String trace="synthetic-"+UUID.randomUUID();
+        var repair=mock(DataQualityRepairOrderService.class);
+        var mvc=MockMvcBuilders.standaloneSetup(new CensusRepairController(repair))
+            .addInterceptors(new AuthorizationInterceptor(),gate).build();
+        String path="/api/v1/system/data-relations/census/scan/42/issues/123/repair";
+        String token="a".repeat(64);
+        String body="{\"confirmationToken\":\""+token+"\"}";
+        var actor=new AuthSession();actor.setId(ACTOR);actor.setPermissions(java.util.List.of("system:manage"));
+        mvc.perform(get(path).requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE,actor).requestAttr("requestId",trace))
+            .andExpect(status().isForbidden());
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body)
+            .requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE,actor).requestAttr("requestId",trace))
+            .andExpect(status().isForbidden());
+        verifyNoInteractions(repair);
+        try {
+            jdbc.execute("ALTER TABLE app.medical_audit_event ADD CONSTRAINT ck_test_census_repair_reject CHECK(actor_id<>987654321) NOT VALID");
+            mvc.perform(admitted(get(path),trace)).andExpect(status().isServiceUnavailable());
+            mvc.perform(admitted(post(path).contentType(MediaType.APPLICATION_JSON).content(body),trace))
+                .andExpect(status().isServiceUnavailable());
+            verifyNoInteractions(repair);
+            jdbc.execute("ALTER TABLE app.medical_audit_event DROP CONSTRAINT ck_test_census_repair_reject");
+            when(repair.previewCensus(42,123)).thenAnswer(call->{
+                assertThat(jdbc.queryForList("SELECT phase FROM app.medical_audit_event WHERE request_id=?",String.class,trace+"-get")).containsExactly("INTENT");
+                return new DataQualityRepairOrderService.CensusPreview("42","123","456","789",1,token);
+            });
+            when(repair.proposeCensus(42,123,token,ACTOR)).thenAnswer(call->{
+                assertThat(jdbc.queryForList("SELECT phase FROM app.medical_audit_event WHERE request_id=?",String.class,trace+"-post")).containsExactly("INTENT");
+                return new DataQualityRepairOrderService.Order(1L,null,123,789L,"PROPOSED",ACTOR,null,null,"mr_scan","123","42","1");
+            });
+            mvc.perform(admitted(get(path),trace+"-get")).andExpect(status().isOk()).andExpect(header().string("Cache-Control","private, no-store"));
+            com.zjcxph.imgapi.utils.AuthContext.setCurrentUser(actor);
+            try {
+                mvc.perform(admitted(post(path).contentType(MediaType.APPLICATION_JSON).content(body),trace+"-post"))
+                    .andExpect(status().isOk()).andExpect(header().string("Cache-Control","private, no-store"));
+            } finally {
+                com.zjcxph.imgapi.utils.AuthContext.clear();
+            }
+            for(String suffix:java.util.List.of("-get","-post"))
+                assertThat(jdbc.queryForList("SELECT phase FROM app.medical_audit_event WHERE request_id=? ORDER BY phase",String.class,trace+suffix))
+                    .containsExactly("INTENT","OUTCOME");
+        } finally {
+            jdbc.execute("ALTER TABLE app.medical_audit_event DROP CONSTRAINT IF EXISTS ck_test_census_repair_reject");
+            jdbc.update("DELETE FROM app.medical_audit_event WHERE request_id IN (?,?,?)",trace,trace+"-get",trace+"-post");
+        }
+    }
+
     @Test void censusRecheckDisclosureRequiresAudit() throws Exception {
         String trace="synthetic-"+UUID.randomUUID();
         var service=mock(CensusRecheckService.class);

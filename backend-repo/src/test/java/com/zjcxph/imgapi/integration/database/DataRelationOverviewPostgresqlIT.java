@@ -47,6 +47,62 @@ class DataRelationOverviewPostgresqlIT extends PostgresqlIntegrationTestSupport 
         assertThatThrownBy(()->service.activeScanPage(archive,null,null,101)).isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
     }
 
+    @Test void shelfReconciliationSeparatesMissingMasterUnlinkedAndPatientLevelEvidence() {
+        // Reproduce legacy dirty rows without invoking repair triggers, only in the rollback-only test transaction.
+        jdbc.execute("SET LOCAL session_replication_role = replica");
+        long first=jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('7000123',NULL) RETURNING id",Long.class);
+        long high=jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10001234','7000124') RETURNING id",Long.class);
+        jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10001234','7000125')");
+        jdbc.update("INSERT INTO app.mr_statistics(bah,sjh,archive_id) VALUES ('07000123',NULL,NULL),('10001234','7000124',?),('10001234',NULL,NULL),('7000126',NULL,NULL)",high);
+        jdbc.update("INSERT INTO app.mr_patient(bah,name) VALUES ('10001234','synthetic')");
+        jdbc.update("INSERT INTO app.mr_archive_box_record(bah,sjh,archive_id,status) VALUES ('7000123','7000123',?,'MISSING')",first);
+        jdbc.update("INSERT INTO app.mr_scan(bah,archive_id,uploadflag) VALUES ('7000123',?,1),('10001234',NULL,1)",first);
+        jdbc.execute("SET LOCAL session_replication_role = origin");
+        jdbc.update("""
+                INSERT INTO app.mrr_shelf_evidence(evidence_ref,shelf_number,source_key,revision,state,artifact_ref,artifact_sha256,attested_by)
+                VALUES ('00000000-0000-4000-8000-000000000009',7000127,'synthetic',1,'VACANT',
+                        '00000000-0000-4000-8000-000000000001',repeat('a',64),42)
+                """);
+        jdbc.update("""
+                INSERT INTO app.mrr_shelf_registration_event(shelf_number,source_key,revision,state,evidence_ref,actor_id)
+                VALUES (7000127,'synthetic',1,'VACANT','00000000-0000-4000-8000-000000000009',42)
+                """);
+        var rows=service.reconcileShelves(7000123,7000127);
+        assertThat(rows).hasSize(5);
+        assertThat(rows.get(0)).containsEntry("master_state","PRESENT").containsEntry("statistics_state","UNLINKED_CANDIDATE")
+            .containsEntry("box_state","LINKED_MATCH").containsEntry("box_exception_observed",true)
+            .containsEntry("scan_state","LINKED_ACTIVE_OBSERVED");
+        assertThat(rows.get(1)).containsEntry("statistics_state","LINKED_MATCH").containsEntry("patient_state","BAH_MATCH_OBSERVED")
+            .containsEntry("scan_state","NO_LINKED_ACTIVE_OBSERVED");
+        assertThat(rows.get(2)).containsEntry("statistics_state","NO_MATCH_OBSERVED").containsEntry("patient_state","BAH_MATCH_OBSERVED");
+        assertThat(rows.get(3)).containsEntry("master_state","ABSENT").containsEntry("statistics_state","MASTER_UNRESOLVED")
+            .containsEntry("scan_state","NOT_CHECKED").containsEntry("patient_state","NOT_CHECKED");
+        assertThat(rows.get(4)).containsEntry("master_state","ABSENT").containsEntry("statistics_state","NO_MATCH_OBSERVED")
+            .containsEntry("allocation_state","VACANT");
+        assertThatThrownBy(()->service.reconcileShelves(1,51)).isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+        assertThatThrownBy(()->service.reconcileShelves(2,1)).isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+    }
+
+    @Test void shelfReconciliationPreservesConflictsAndExplicitlyMarksSaturation() {
+        jdbc.execute("SET LOCAL session_replication_role = replica");
+        long first=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('7000200') RETURNING id",Long.class);
+        long other=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('7000201') RETURNING id",Long.class);
+        jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('7000202',NULL),('10002222','7000202'),('7000203',NULL),('7000204',NULL)");
+        jdbc.update("INSERT INTO app.mr_statistics(bah,archive_id) VALUES ('7000200',?),('7000201',?)",other,other);
+        jdbc.update("INSERT INTO app.mr_statistics(bah,sjh) VALUES ('7000202','7000202'),('7000203','9999999')");
+        jdbc.update("INSERT INTO app.mr_statistics(bah) SELECT '7000204' FROM generate_series(1,51)");
+        jdbc.execute("SET LOCAL session_replication_role = origin");
+        var rows=service.reconcileShelves(7000200,7000204);
+        assertThat(rows.get(0)).containsEntry("statistics_state","LINK_TARGET_CONFLICT");
+        assertThat(rows.get(1)).containsEntry("statistics_state","CODE_CONFLICT");
+        assertThat(rows.get(2)).containsEntry("master_state","CONFLICT").containsEntry("statistics_state","MASTER_UNRESOLVED").containsEntry("patient_state","NOT_CHECKED");
+        assertThat(rows.get(3)).containsEntry("statistics_state","CODE_CONFLICT");
+        assertThat(rows.get(4)).containsEntry("statistics_state","LIMIT_REACHED");
+        assertThat(rows).allSatisfy(row->assertThat(row).doesNotContainKeys("bah","archive_id","patient_name","filename","evidence_ref"));
+        assertThat(service.reconcileShelves(Long.MAX_VALUE,Long.MAX_VALUE)).hasSize(1);
+        assertThat(first).isNotEqualTo(other);
+    }
+
     @Test void overviewUsesPostgresStatisticsAndMarksEveryRelationEstimate() {
         jdbc.update("INSERT INTO app.mr_scan(bah,filename,folder,uploadflag) VALUES ('321','synthetic-overview.jpg','synthetic',1)");
         jdbc.execute("ANALYZE app.mr_scan");

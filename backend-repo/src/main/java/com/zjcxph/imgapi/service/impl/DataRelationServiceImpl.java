@@ -84,6 +84,14 @@ public class DataRelationServiceImpl implements DataRelationService {
     }
 
     @Override
+    @org.springframework.transaction.annotation.Transactional(readOnly=true,timeout=5)
+    public List<Map<String,Object>> reconcileShelves(long from,long to) {
+        if(from<=0 || to<from || to-from>=50)
+            throw new BusinessException(400,"上架号区间必须为正整数且最多50个编号");
+        return repository.reconcileShelves(from,to);
+    }
+
+    @Override
     public DataRelationRepository.ScanPage activeScanPage(long archiveId,Integer afterPage,Integer afterId,int limit) {
         if(archiveId<=0 || limit<1 || limit>100 || (afterId!=null && afterId<=0) || (afterPage!=null && afterId==null))
             throw new BusinessException(400,"无效影像分页参数");

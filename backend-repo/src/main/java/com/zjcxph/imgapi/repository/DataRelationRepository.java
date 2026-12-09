@@ -137,6 +137,102 @@ public class DataRelationRepository {
         return jdbcTemplate.queryForList(sql, value, limit);
     }
 
+    /**
+     * One snapshot, bounded shelf interval. No free-form table names, no scan-table
+     * expression scan. The scan state only concerns observed active linked rows.
+     */
+    public List<Map<String,Object>> reconcileShelves(long from,long to) {
+        if(from<=0 || to<from || to-from>=50) throw new IllegalArgumentException("invalid shelf interval");
+        return jdbcTemplate.queryForList("""
+                WITH numbers AS (
+                    SELECT n AS shelf_number,n::text AS shelf_key
+                    FROM generate_series(?::bigint,?::bigint) n
+                ), master AS MATERIALIZED (
+                    SELECT n.*, CASE WHEN c.n=0 THEN 'ABSENT'
+                         WHEN c.n>1 OR c.invalid_identity THEN 'CONFLICT' ELSE 'PRESENT' END AS master_state,
+                         CASE WHEN c.n=1 AND NOT c.invalid_identity THEN c.id END AS archive_id,
+                         CASE WHEN c.n=1 AND NOT c.invalid_identity THEN c.bah_key END AS bah_key
+                    FROM numbers n
+                    LEFT JOIN LATERAL (
+                        SELECT count(*) AS n,min(id) AS id,min(bah_key) AS bah_key,
+                            bool_or(bah_key IS NULL OR bah_key !~ '^[0-9]+$'
+                                OR (length(bah_key)<8 AND sjh_key IS NOT NULL AND sjh_key<>bah_key)) AS invalid_identity
+                        FROM (
+                            (SELECT id,app.numeric_code_key(bah) AS bah_key,app.numeric_code_key(sjh) AS sjh_key
+                             FROM app.mr_archive WHERE n.shelf_number<10000000
+                               AND app.numeric_code_key(bah)=n.shelf_key LIMIT 2)
+                            UNION
+                            (SELECT id,app.numeric_code_key(bah),app.numeric_code_key(sjh)
+                             FROM app.mr_archive WHERE app.numeric_code_key(sjh)=n.shelf_key LIMIT 2)
+                        ) candidates
+                    ) c ON true
+                )
+                SELECT m.shelf_key AS shelf_number,m.master_state,
+                       CASE WHEN a.n=0 THEN 'UNKNOWN' WHEN a.n>=51 THEN 'LIMIT_REACHED'
+                            WHEN a.states>1 THEN 'CONFLICT' ELSE a.state END AS allocation_state,
+                       st.relation_state AS statistics_state,bx.relation_state AS box_state,
+                       bx.exception_observed AS box_exception_observed,
+                       CASE WHEN m.archive_id IS NULL THEN 'NOT_CHECKED'
+                            WHEN EXISTS(SELECT 1 FROM app.mr_patient p
+                                WHERE app.numeric_code_key(p.bah)=m.bah_key) THEN 'BAH_MATCH_OBSERVED'
+                            ELSE 'NO_BAH_MATCH_OBSERVED' END AS patient_state,
+                       CASE WHEN m.archive_id IS NULL THEN 'NOT_CHECKED'
+                            WHEN EXISTS(SELECT 1 FROM app.mr_scan s
+                                WHERE s.archive_id=m.archive_id AND s.uploadflag<>0) THEN 'LINKED_ACTIVE_OBSERVED'
+                            ELSE 'NO_LINKED_ACTIVE_OBSERVED' END AS scan_state,
+                       statement_timestamp()::text AS observed_at
+                FROM master m
+                LEFT JOIN LATERAL (
+                    SELECT count(*) AS n,count(DISTINCT state) AS states,min(state) AS state
+                    FROM (SELECT state FROM app.v_mrr_shelf_registration_current
+                          WHERE shelf_number=m.shelf_number LIMIT 51) limited
+                ) a ON true
+                %s
+                %s
+                ORDER BY m.shelf_number
+                """.formatted(shelfSourceSql(false),shelfSourceSql(true)),from,to);
+    }
+
+    // Closed source selection. Each indexed branch is limited; duplicate rows from
+    // the same source are collapsed before classification, and saturation is explicit.
+    private static String shelfSourceSql(boolean box) {
+        String table=box?"app.mr_archive_box_record":"app.mr_statistics";
+        String exception=box?"(status IS DISTINCT FROM 'NORMAL')":"false";
+        String alias=box?"bx":"st";
+        return """
+                LEFT JOIN LATERAL (
+                    SELECT CASE WHEN count(*)>=51 THEN 'LIMIT_REACHED'
+                         WHEN count(*)=0 THEN 'NO_MATCH_OBSERVED'
+                         WHEN bool_or(identity_conflict) THEN 'CODE_CONFLICT'
+                         WHEN m.archive_id IS NULL THEN 'MASTER_UNRESOLVED'
+                         WHEN bool_or(archive_id IS NOT NULL AND archive_id<>m.archive_id) THEN 'LINK_TARGET_CONFLICT'
+                         WHEN bool_or(archive_id IS NULL) THEN 'UNLINKED_CANDIDATE'
+                         ELSE 'LINKED_MATCH' END AS relation_state,
+                         coalesce(bool_or(exception),false) AS exception_observed
+                    FROM (
+                        SELECT *, (bah_key IS NULL OR bah_key !~ '^[0-9]+$'
+                            OR CASE WHEN length(bah_key)<8 THEN bah_key<>m.shelf_key
+                                    OR (sjh_key IS NOT NULL AND sjh_key<>bah_key)
+                                    ELSE sjh_key IS DISTINCT FROM m.shelf_key END
+                            OR (m.bah_key IS NOT NULL AND bah_key IS DISTINCT FROM m.bah_key)) AS identity_conflict
+                        FROM (
+                            (SELECT id,archive_id,app.numeric_code_key(bah) AS bah_key,
+                                 app.numeric_code_key(sjh) AS sjh_key,%2$s AS exception
+                             FROM %1$s WHERE m.shelf_number<10000000
+                                AND app.numeric_code_key(bah)=m.shelf_key LIMIT 51)
+                            UNION
+                            (SELECT id,archive_id,app.numeric_code_key(bah),app.numeric_code_key(sjh),%2$s
+                             FROM %1$s WHERE app.numeric_code_key(sjh)=m.shelf_key LIMIT 51)
+                            UNION
+                            (SELECT id,archive_id,app.numeric_code_key(bah),app.numeric_code_key(sjh),%2$s
+                             FROM %1$s WHERE archive_id=m.archive_id LIMIT 51)
+                            LIMIT 51
+                        ) candidates
+                    ) observed
+                ) %3$s ON true
+                """.formatted(table,exception,alias);
+    }
+
     public Map<String, Object> findArchive(long archiveId) {
         List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
                 SELECT id, bah, sjh, patient_id AS "patientId", patient_name AS "patientName",

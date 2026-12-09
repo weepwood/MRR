@@ -1,5 +1,6 @@
 import type { ArchiveSearchResult, RelationCoverage } from '@/api/modules/data-relations'
 import { defineFakeRoute } from 'vite-plugin-fake-server/client'
+import { demoCensusCommand, demoCensusCreate, demoCensusJobs, demoCensusRows, demoCensusSummary } from '../mock-support/census'
 import { demoRecords } from '../mock-support/records'
 import { boundedInt, demoError, demoOk, hoursAgo } from '../mock-support/response'
 
@@ -56,6 +57,17 @@ function manifestVersion(version: number) {
 
 const demoOrders = [{ id: 1, issueId: 2, scanId: 3, entityType: 'mr_scan', entityId: '3', targetArchiveId: 2, status: 'PROPOSED', proposedBy: 2, approvedBy: null }]
 export default defineFakeRoute([
+  { url: '/api/v1/system/data-relations/census/jobs', response: ({ query }) => demoCensusJobs(query ?? {}) },
+  { url: '/api/v1/system/data-relations/census/scan/:id/summary', response: ({ params }) => demoCensusSummary('SCAN', String(params.id)) },
+  { url: '/api/v1/system/data-relations/census/scan/:id/issues', response: ({ params, query }) => demoCensusRows('SCAN', String(params.id), query ?? {}) },
+  { url: '/api/v1/system/data-relations/census/scan/jobs', method: 'POST', response: ({ body }) => demoCensusCreate('SCAN', body ?? {}) },
+  { url: '/api/v1/system/data-relations/census/scan/:id/advance', method: 'POST', response: ({ params, body }) => demoCensusCommand('SCAN', String(params.id), 'ADVANCE', body ?? {}) },
+  { url: '/api/v1/system/data-relations/census/scan/:id/transition/:operation', method: 'POST', response: ({ params, body }) => demoCensusCommand('SCAN', String(params.id), String(params.operation), body ?? {}) },
+  { url: '/api/v1/system/data-relations/census/shelf/:id/summary', response: ({ params }) => demoCensusSummary('SHELF', String(params.id)) },
+  { url: '/api/v1/system/data-relations/census/shelf/:id/matrix', response: ({ params, query }) => demoCensusRows('SHELF', String(params.id), query ?? {}) },
+  { url: '/api/v1/system/data-relations/census/shelf/jobs', method: 'POST', response: ({ body }) => demoCensusCreate('SHELF', body ?? {}) },
+  { url: '/api/v1/system/data-relations/census/shelf/:id/advance', method: 'POST', response: ({ params, body }) => demoCensusCommand('SHELF', String(params.id), 'ADVANCE', body ?? {}) },
+  { url: '/api/v1/system/data-relations/census/shelf/:id/transition/:operation', method: 'POST', response: ({ params, body }) => demoCensusCommand('SHELF', String(params.id), String(params.operation), body ?? {}) },
   {
     url: '/api/v1/system/data-relations/overview',
     response: () => {

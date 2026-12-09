@@ -166,3 +166,12 @@ P1 本地变更：新增 CensusAutoWorker 与 V20261210000000__census_auto_execu
 - 所有6条POST要求 system:manage 与 record:manage，复用 MedicalAccess.requireCurrentWrite、医疗披露审计 INTENT/OUTCOME、private,no-store。审计准入失败时拒绝调用业务服务；不保存原始请求体。已提交业务结果遇到响应丢失应查询当前任务；审计结果写失败不撤销已提交的业务事务。关闭执行/维护模式时既有服务也拒绝状态写入，自动任务同时停止推进；恢复操作需满足原开关和授权。
 - 测试：Java21 + 隔离PG16，FlywayFreshDatabasePostgresqlIT,InternalDisclosureAuditPostgresqlIT,DiagnosticEndpointPermissionsTest,DataRelationOverviewPostgresqlIT,DataQualityServiceImplTest 共62项通过，0失败/跳过。验证创建重放、完成后重放、参数变更冲突、创建者隔离、陈旧版本拒绝、权限403、审计失败503且业务未调用、成功INTENT/OUTCOME、非法版本400和no-store。首次测试编译的AssertJ泛型重载歧义已通过显式类型参数修复。服务授权Mock及部分HTTP服务Mock，未完成真实账号和并发HTTP端到端验收。
 - 本轮未修改前端、未访问生产库、未开启自动执行。下一阶段直接接入现有数据关联工作台（任务列表、进度、创建及暂停/恢复/取消、异常矩阵和筛选），结合mock与本地实际页面验收；病案级影像聚合仍待实施。
+
+## R8 第一批：历史普查工作台接入
+
+在现有 /data-relations 页面加入仅双管理权限可见的「历史普查」页签，独立病案工作台不显示。CensusWorkbench 复用 MrrSectionCard、MrrMetricCard、MrrStatusTag、MrrFilterBar、MrrCursorPagination、MrrDialog；新增类型化 census API 客户端及中文状态映射。
+- 两种任务列表、选择、摘要分类、上架号完整性矩阵、影像双维筛选、游标分页，创建/执行单批/暂停/恢复/取消确认。编号及任务版本采用字符串，创建区间 BigInt 校验，重试同一创建参数复用请求键（页面组件存活期间），状态操作提交已读取版本，不乐观修改状态；失败后重新读取服务端状态。换会话/撤权清空数据，离开页签取消读取并忽略过期响应。自动执行显式选择，成功创建后恢复默认手动。
+- 显式刷新，无高频轮询；上架号按固定区间显示进度，影像只显示检查数量、固定主键上界与异常数，不用主键范围假冒记录总数。历史分类覆盖不足明确提示，未观察到不等于确认缺失，患者号匹配和影像已关联观察不代表完整性。执行开关仍由后端控制，目前前端尚无独立能力探测；关停时操作由后端拒绝并提示。
+- 新增 Mock 合成任务及各接口，支持创建幂等、版本、状态转换及筛选分页，模拟写入仅在演示进程内存，不连接真实数据，不模拟后台自动扫描。严格Mock覆盖 dev/pages 均255/255。
+- 验证：vue-tsc、变更范围 ESLint、Stylelint 通过；现有数据关联5个测试文件50项全部通过。Chromium 在独立9177端口实际跑通完整流程（1项专项通过）：待核实断号筛选、非法区间拒绝、创建60编号、暂停恢复、50+10分批、两页50/10观测、影像异常筛选、取消确认与撤销确认。首次测试暴露组件类型契约、样式检查、动态路由静态覆盖、父页面测试CSS导入与异步控件等待问题，已修复并复测。浏览器验收为Mock，不等同真实HTTP联调或全面视觉验收。
+- 未启用生产开关、未访问生产数据、未发布。后续优先补真实HTTP与授权场景、影像异常病案级汇总、异常复核及修复闭环、真实负载与容量验证。

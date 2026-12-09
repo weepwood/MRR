@@ -43,6 +43,7 @@ import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 import ArchiveManifestCard from './ArchiveManifestCard.vue'
 import ArchiveScanInspector from './components/ArchiveScanInspector.vue'
+import CensusWorkbench from './components/CensusWorkbench.vue'
 import QualityCaseReview from './components/QualityCaseReview.vue'
 import RepairOrderPanel from './RepairOrderPanel.vue'
 
@@ -922,6 +923,9 @@ onMounted(() => {
         </div>
       </el-tab-pane>
 
+      <el-tab-pane v-if="!archiveOnly && canRepair" label="历史普查" name="census" lazy>
+        <CensusWorkbench :active="activeTab === 'census'" />
+      </el-tab-pane>
       <el-tab-pane v-if="!archiveOnly && canRepair" label="修复工单" name="repairs">
         <RepairOrderPanel v-if="activeTab === 'repairs'" />
         <QualityCaseReview v-if="activeTab === 'repairs'" />

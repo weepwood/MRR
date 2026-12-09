@@ -202,6 +202,80 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
         }
     }
 
+    @Test
+    @DisplayName("上架号普查批次原子保存、失败回滚和重建服务续查")
+    void shelfCensusCheckpointSurvivesFailureAndRestart() throws Exception {
+        String adminUrl=postgresqlJdbcUrl();
+        String database="mrr_census_"+UUID.randomUUID().toString().replace("-","").substring(0,12);
+        createDatabase(adminUrl,database);
+        try {
+            String url=databaseUrl(adminUrl,database);
+            assertThat(newFlyway(url).migrate().success).isTrue();
+            var ds=new org.springframework.jdbc.datasource.DriverManagerDataSource(url,postgresqlUsername(),postgresqlPassword());
+            var jdbc=new org.springframework.jdbc.core.JdbcTemplate(ds);
+            var tx=new org.springframework.transaction.support.TransactionTemplate(
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(ds));
+            var readiness=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.DeploymentReadinessService.class);
+            var maintenance=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.MaintenanceModeService.class);
+            var access=org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class);
+            var actor=new com.zjcxph.imgapi.common.AuthSession(); actor.setId(42L);
+            org.mockito.Mockito.when(access.requireCurrentWrite("system:manage","record:manage")).thenReturn(actor);
+            var repository=new com.zjcxph.imgapi.repository.DataRelationRepository(jdbc);
+            var service=new com.zjcxph.imgapi.service.ShelfCensusService(jdbc,repository,access,readiness,maintenance,true);
+            var disabled=new com.zjcxph.imgapi.service.ShelfCensusService(jdbc,repository,access,readiness,maintenance,false);
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->disabled.create(1,55)))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("关闭");
+            var job=tx.execute(t->service.create(1,55));
+            long id=Long.parseLong(job.id());
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->service.create(100,200)))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("未结束");
+            jdbc.execute("CREATE FUNCTION app.synthetic_census_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.shelf_number=25 THEN RAISE EXCEPTION 'synthetic failure'; END IF; RETURN NEW; END $$");
+            jdbc.execute("CREATE TRIGGER synthetic_census_failure BEFORE INSERT ON app.mrr_shelf_census_observation FOR EACH ROW EXECUTE FUNCTION app.synthetic_census_failure()");
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->service.advance(id,0)))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_shelf_census_observation",Long.class)).isZero();
+            assertThat(jdbc.queryForObject("SELECT processed FROM app.mrr_shelf_census_job WHERE id=?",Integer.class,id)).isZero();
+            assertThat(jdbc.queryForObject("SELECT revision FROM app.mrr_shelf_census_job WHERE id=?",Long.class,id)).isZero();
+            jdbc.execute("DROP TRIGGER synthetic_census_failure ON app.mrr_shelf_census_observation");
+            var first=tx.execute(t->service.advance(id,0));
+            assertThat(first.processed()).isEqualTo(50);
+            assertThat(first.status()).isEqualTo("READY");
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->service.advance(id,0)))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("版本");
+            var paused=tx.execute(t->service.transition(id,1,"PAUSE"));
+            assertThat(paused.status()).isEqualTo("PAUSED");
+            var restarted=new com.zjcxph.imgapi.service.ShelfCensusService(jdbc,repository,access,readiness,maintenance,true);
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->restarted.advance(id,2)))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+            tx.execute(t->restarted.transition(id,2,"RESUME"));
+            var complete=tx.execute(t->restarted.advance(id,3));
+            assertThat(complete.status()).isEqualTo("COMPLETED");
+            assertThat(complete.processed()).isEqualTo(55);
+            assertThat(jdbc.queryForList("SELECT shelf_number FROM app.mrr_shelf_census_observation WHERE job_id=? ORDER BY shelf_number",Long.class,id))
+                .containsExactlyElementsOf(java.util.stream.LongStream.rangeClosed(1,55).boxed().toList());
+            com.zjcxph.imgapi.utils.AuthContext.setCurrentUser(actor);
+            try {
+                var page=restarted.observations(id,0,50);
+                assertThat(page.rows()).hasSize(50);
+                assertThat(page.nextAfter()).isEqualTo("50");
+                assertThat(restarted.observations(id,50,50).rows()).hasSize(5);
+                assertThat(restarted.status(id)).isEqualTo(complete);
+            } finally {
+                com.zjcxph.imgapi.utils.AuthContext.clear();
+            }
+            var second=tx.execute(t->restarted.create(Long.MAX_VALUE,Long.MAX_VALUE));
+            long secondId=Long.parseLong(second.id());
+            assertThat(tx.execute(t->restarted.advance(secondId,0)).processed()).isEqualTo(1);
+            var third=tx.execute(t->restarted.create(100,200));
+            long thirdId=Long.parseLong(third.id());
+            assertThat(tx.execute(t->restarted.transition(thirdId,0,"CANCEL")).status()).isEqualTo("CANCELLED");
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->restarted.advance(thirdId,1)))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+        } finally {
+            dropDatabase(adminUrl,database);
+        }
+    }
+
     @ParameterizedTest(name = "staged={0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("旧正式基线升级，保留原有业务数据及迁移校验信息")
@@ -293,8 +367,8 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(latest.info().pending()).extracting(info -> info.getVersion().getVersion())
                         .containsExactly("20261204010000", "20261204020000", "20261204030000",
                                 "20261204040000", "20261204050000", "20261204060000",
-                                "20261204070000", "20261204080000", "20261209190000", "20261209200000");
-                assertThat(latest.migrate().migrationsExecuted).isEqualTo(10);
+                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000");
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(11);
                 assertThat(singleString(sql, "SELECT count(*) FROM app.mrr_shelf_registration_event")).isEqualTo("0");
                 assertThat(singleString(sql, "SELECT count(*) FROM app.v_mrr_shelf_registration_current")).isEqualTo("0");
                 assertThat(migrationSnapshot(sql, version)).isEqualTo(checksums);

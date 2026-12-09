@@ -1,0 +1,155 @@
+package com.zjcxph.imgapi.service;
+
+import com.zjcxph.imgapi.exception.BusinessException;
+import com.zjcxph.imgapi.repository.DataRelationRepository;
+import com.zjcxph.imgapi.security.MedicalAccess;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.List;
+import java.util.Set;
+
+/** Explicit single-batch execution; no automatic worker or business-table mutation. */
+@Service
+public class ShelfCensusService {
+    private final JdbcTemplate jdbc;
+    private final DataRelationRepository relations;
+    private final MedicalAccess access;
+    private final DeploymentReadinessService readiness;
+    private final MaintenanceModeService maintenance;
+    private final boolean enabled;
+
+    public ShelfCensusService(JdbcTemplate jdbc,DataRelationRepository relations,MedicalAccess access,
+                              DeploymentReadinessService readiness,MaintenanceModeService maintenance,
+                              @Value("${app.data-quality.shelf-census-enabled:false}") boolean enabled) {
+        this.jdbc=jdbc; this.relations=relations; this.access=access;
+        this.readiness=readiness; this.maintenance=maintenance; this.enabled=enabled;
+    }
+    public record Job(String id,String startSjh,String endSjh,int processed,int total,String status,String revision,int ruleVersion) {}
+    public record Observation(String shelfNumber,String allocationState,String masterState,String statisticsState,
+                              String boxState,boolean boxExceptionObserved,String patientState,String scanState,String observedAt) {}
+    public record Page(List<Observation> rows,String nextAfter) {}
+    private static final int RULE_VERSION=1;
+    private static final String FIELDS="id,start_sjh,end_sjh,processed,status,revision,rule_version";
+    private static Job map(ResultSet rs,int n) throws SQLException {
+        long start=rs.getLong("start_sjh"),end=rs.getLong("end_sjh");
+        return new Job(rs.getString("id"),Long.toString(start),Long.toString(end),rs.getInt("processed"),
+                Math.toIntExact(end-start+1),rs.getString("status"),rs.getString("revision"),rs.getInt("rule_version"));
+    }
+    private void requireAvailable() {
+        if(!enabled || readiness.isReadOnly() || maintenance.isEnabled())
+            throw new BusinessException(503,"上架号普查已关闭或系统只读");
+    }
+    private long actor() {
+        if(!TransactionSynchronizationManager.isActualTransactionActive())
+            throw new IllegalStateException("普查写入需要事务");
+        requireAvailable();
+        jdbc.execute("SET LOCAL lock_timeout = '1s'");
+        jdbc.execute("SET LOCAL statement_timeout = '4s'");
+        var actor=access.requireCurrentWrite("system:manage","record:manage");
+        requireAvailable();
+        return actor.getId();
+    }
+    private Job get(long id,boolean lock) {
+        if(id<=0) throw new BusinessException(400,"无效普查任务");
+        return jdbc.query("SELECT "+FIELDS+" FROM app.mrr_shelf_census_job WHERE id=?"+(lock?" FOR UPDATE":""),
+                ShelfCensusService::map,id).stream().findFirst()
+                .orElseThrow(()->new BusinessException(404,"普查任务不存在"));
+    }
+    private Job lockExpected(long id,long revision) {
+        var job=get(id,true);
+        if(revision<0 || !Long.toString(revision).equals(job.revision()))
+            throw new BusinessException(409,"普查任务版本已变化，请刷新");
+        return job;
+    }
+    @Transactional(timeout=5)
+    public Job create(long from,long to) {
+        if(from<=0 || to<from || to-from>=100000)
+            throw new BusinessException(400,"普查区间必须为正整数且最多100000个编号");
+        long actor=actor();
+        try {
+            return jdbc.queryForObject("INSERT INTO app.mrr_shelf_census_job(start_sjh,end_sjh,requested_by,updated_by,rule_version) VALUES (?,?,?,?,?) RETURNING "+FIELDS,
+                    ShelfCensusService::map,from,to,actor,actor,RULE_VERSION);
+        } catch(DuplicateKeyException conflict) {
+            throw new BusinessException(409,"已有未结束的上架号普查");
+        }
+    }
+    @Transactional(timeout=5)
+    public Job advance(long id,long expectedRevision) {
+        long actor=actor();
+        var job=lockExpected(id,expectedRevision);
+        if(!"READY".equals(job.status())) throw new BusinessException(409,"任务当前不能执行");
+        if(job.ruleVersion()!=RULE_VERSION) throw new BusinessException(409,"普查规则已更新，请新建任务");
+        long from=Long.parseLong(job.startSjh())+job.processed();
+        int size=Math.min(50,job.total()-job.processed());
+        long to=from+(size-1L);
+        var rows=relations.reconcileShelves(from,to);
+        if(rows.size()!=size) throw new IllegalStateException("普查批次覆盖不完整");
+        for(int i=0;i<size;i++) {
+            var row=rows.get(i);
+            long number=from+i;
+            if(!Long.toString(number).equals(row.get("shelf_number")))
+                throw new IllegalStateException("普查批次编号不连续");
+            jdbc.update("""
+                    INSERT INTO app.mrr_shelf_census_observation
+                    (job_id,shelf_number,allocation_state,master_state,statistics_state,box_state,
+                     box_exception_observed,patient_state,scan_state,observed_at)
+                    VALUES (?,?,?,?,?,?,?,?,?,?::timestamptz)
+                    """,id,number,row.get("allocation_state"),row.get("master_state"),row.get("statistics_state"),
+                    row.get("box_state"),row.get("box_exception_observed"),row.get("patient_state"),row.get("scan_state"),
+                    row.get("observed_at"));
+        }
+        requireAvailable();
+        int processed=job.processed()+size;
+        return jdbc.queryForObject("UPDATE app.mrr_shelf_census_job SET processed=?,status=?,revision=revision+1,updated_by=?,updated_at=clock_timestamp() WHERE id=? RETURNING "+FIELDS,
+                ShelfCensusService::map,processed,processed==job.total()?"COMPLETED":"READY",actor,id);
+    }
+    @Transactional(timeout=5)
+    public Job transition(long id,long expectedRevision,String action) {
+        long actor=actor();
+        var job=lockExpected(id,expectedRevision);
+        String next=switch(action==null?"":action) {
+            case "PAUSE" -> "READY".equals(job.status())?"PAUSED":null;
+            case "RESUME" -> "PAUSED".equals(job.status())?"READY":null;
+            case "CANCEL" -> Set.of("READY","PAUSED").contains(job.status())?"CANCELLED":null;
+            default -> throw new BusinessException(400,"无效普查操作");
+        };
+        if(next==null) throw new BusinessException(409,"任务当前不能执行此操作");
+        requireAvailable();
+        return jdbc.queryForObject("UPDATE app.mrr_shelf_census_job SET status=?,revision=revision+1,updated_by=?,updated_at=clock_timestamp() WHERE id=? RETURNING "+FIELDS,
+                ShelfCensusService::map,next,actor,id);
+    }
+
+    private void requireRead() {
+        var session=com.zjcxph.imgapi.utils.AuthContext.getCurrentUser();
+        if(session==null || session.getId()==null) throw new BusinessException(401,"请先登录");
+        access.require(session.getId(),"system:manage","record:manage");
+    }
+    @Transactional(readOnly=true,timeout=5)
+    public Job status(long id) {
+        requireRead();
+        return get(id,false);
+    }
+    @Transactional(readOnly=true,timeout=5)
+    public Page observations(long id,long after,int limit) {
+        if(after<0 || limit<1 || limit>100) throw new BusinessException(400,"无效观测分页参数");
+        requireRead();
+        get(id,false);
+        var rows=jdbc.query("""
+                SELECT shelf_number,allocation_state,master_state,statistics_state,box_state,
+                       box_exception_observed,patient_state,scan_state,observed_at
+                FROM app.mrr_shelf_census_observation WHERE job_id=? AND shelf_number>?
+                ORDER BY shelf_number LIMIT ?
+                """,(rs,n)->new Observation(rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4),
+                    rs.getString(5),rs.getBoolean(6),rs.getString(7),rs.getString(8),rs.getString(9)),id,after,limit+1);
+        boolean more=rows.size()>limit;
+        var page=List.copyOf(rows.subList(0,Math.min(limit,rows.size())));
+        return new Page(page,more?page.getLast().shelfNumber():null);
+    }
+}

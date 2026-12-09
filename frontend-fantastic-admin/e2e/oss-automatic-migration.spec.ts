@@ -4,10 +4,21 @@ import { expect, test } from '@playwright/test'
 test('自动迁移无需批次参数，暂停继续同一任务并查看完整迁移时间', async ({ page }) => {
   const stamp = '2026-12-04T02:00:00+08:00'
   const completed: MigrationArchiveRecord = {
-    id: 100, jobId: 42, archiveId: 9, sjh: '100000', bah: '771001',
-    status: 'completed', totalCount: 2, migratedCount: 2, initialMigratedCount: 0,
-    processedImages: 2, failedImages: 0, migratedBytes: 6, startedAt: stamp,
-    endedAt: '2026-12-04T02:01:00+08:00', completedAt: '2026-12-04T02:01:00+08:00',
+    id: 100,
+    jobId: 42,
+    archiveId: 9,
+    sjh: '100000',
+    bah: '771001',
+    status: 'completed',
+    totalCount: 2,
+    migratedCount: 2,
+    initialMigratedCount: 0,
+    processedImages: 2,
+    failedImages: 0,
+    migratedBytes: 6,
+    startedAt: stamp,
+    endedAt: '2026-12-04T02:01:00+08:00',
+    completedAt: '2026-12-04T02:01:00+08:00',
   }
   let job: MigrationJob | undefined
   let history: MigrationArchiveRecord[] = []
@@ -74,6 +85,11 @@ test('自动迁移无需批次参数，暂停继续同一任务并查看完整�
   await page.getByRole('button', { name: '刷新病案', exact: true }).click()
   await page.getByRole('button', { name: '100000', exact: true }).click()
   await expect(page.getByRole('heading', { name: '病案迁移详情', exact: true })).toBeVisible()
+  const drawer = page.getByRole('dialog', { name: '病案迁移详情', exact: true })
+  await expect(drawer).toHaveClass(/mrr-drawer-shell/)
+  expect(await drawer.evaluate(el => el.closest('.el-overlay')?.parentElement === document.body)).toBe(true)
+  await expect(drawer.locator('.el-drawer__footer')).toHaveCount(0)
+  await expect.poll(async () => Math.abs((await drawer.boundingBox())!.width - Math.min(460, page.viewportSize()!.width))).toBeLessThanOrEqual(1)
   await expect(page.getByText('当前未迁移图片', { exact: true })).toBeVisible()
   await expect(page.getByText('完整迁移时间', { exact: true }).last()).toBeVisible()
   expect(controls).toEqual(['start', 'pause', 'resume', 'stop'])

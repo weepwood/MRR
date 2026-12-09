@@ -63,11 +63,7 @@ describe('唯一基础控件归属', () => {
     // intentionally exercise both the underlying primitive and the wrapper.
     const pending: Record<string, Record<string, number>> = {
       dialog: {},
-      drawer: {
-        'views/data-relations/index.vue': 1,
-        'views/oss-migration/index.vue': 1,
-        'views/oss-migration/components/ArchiveMigrationHistory.vue': 1,
-      },
+      drawer: {},
       tooltip: {
         'components/MrrStorageBrowser/index.vue': 1,
         'components/MrrTableActions/index.vue': 1,
@@ -94,6 +90,11 @@ describe('唯一基础控件归属', () => {
       }
       expect(actual, `${kind}: 移除已迁移条目，不新增原生旁路`).toEqual(entries)
     }
+  })
+
+  it('业务确认框不绕过共享 ActionDialog 队列', () => {
+    const direct = sources(root).filter(file => /\.(?:vue|ts|tsx)$/.test(file) && /\bElMessageBox\s*\./.test(fs.readFileSync(file, 'utf8')))
+    expect(direct.map(file => path.relative(root, file))).toEqual([])
   })
 
   it('提示与轻量气泡不恢复旧浮层实现', () => {

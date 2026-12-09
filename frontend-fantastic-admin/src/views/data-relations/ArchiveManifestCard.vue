@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { ManifestComparison, ManifestIssue, ManifestObservation, ManifestReport } from '@/api/modules/archive-manifest'
-import { ElMessageBox } from 'element-plus'
 import { cancelManifest, getLatestManifest, getManifestComparison, getManifestHistory, getManifestIssues, getManifestReport, getManifestVersion, resumeManifest, startManifest } from '@/api/modules/archive-manifest'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import MrrScanContentDialog from '@/components/MrrScanContentDialog/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import { actionDialog, ActionDialogCancelled } from '@/ui/components/ActionDialog'
 import { formatDateTime } from '@/utils/display-format'
 import { downloadBlob } from '@/utils/file-download'
 import { hasPermission } from '@/utils/session'
@@ -206,9 +206,12 @@ async function load(mode: 'refresh' | 'start' | 'cancel' | 'resume' | 'history' 
     if (mode === 'resume' && canResume.value && newest.value) {
       const version = newest.value.version
       try {
-        await ElMessageBox.confirm(`继续版本 #${version} 的固定成员校验？保留已处理结果，从持久游标恢复；最多恢复三次，不修改影像或病案事实。`, '恢复失败任务', { type: 'warning', confirmButtonText: '确认恢复', cancelButtonText: '返回' })
+        await actionDialog.confirm(`继续版本 #${version} 的固定成员校验？保留已处理结果，从持久游标恢复；最多恢复三次，不修改影像或病案事实。`, '恢复失败任务', { type: 'warning', confirmButtonText: '确认恢复', cancelButtonText: '返回' })
       }
-      catch { return }
+      catch (error) {
+        if (error instanceof ActionDialogCancelled) { return }
+        throw error
+      }
       if (current !== generation || archiveId !== props.archiveId) { return }
       await resumeManifest(archiveId, version)
     }

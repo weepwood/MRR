@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { QualityRecheck, QualityReview, ReviewAction, ReviewContext, ReviewEvent } from '@/api/modules/quality-case-review'
-import { ElMessageBox } from 'element-plus'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { decideQualityReview, getQualityReview, getQualityReviewEvents, listQualityReviews, recheckQualityReview } from '@/api/modules/quality-case-review'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import { actionDialog, ActionDialogCancelled } from '@/ui/components/ActionDialog'
 import { formatDateTime } from '@/utils/display-format'
 import { hasPermission } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
@@ -131,7 +131,7 @@ async function decide(action: ReviewAction) {
   const revision = context.value?.review?.revision ?? 0
   busy.value = true
   try {
-    await ElMessageBox.confirm('仅记录对本次检查样本的人工决策，不修改病案、不隐藏原异常，也不证明异常已经恢复。', actionLabels[action], { type: 'warning' })
+    await actionDialog.confirm('仅记录对本次检查样本的人工决策，不修改病案、不隐藏原异常，也不证明异常已经恢复。', actionLabels[action], { type: 'warning' })
     if (current !== generation || !allowed.value || props.issueId !== issue) { return }
     await decideQualityReview(issue, revision, action)
     if (current !== generation) { return }
@@ -140,7 +140,7 @@ async function decide(action: ReviewAction) {
     await load()
   }
   catch (error) {
-    if (error !== 'cancel' && error !== 'close') { handleFailure(current, error) }
+    if (!(error instanceof ActionDialogCancelled)) { handleFailure(current, error) }
   }
   finally {
     if (current === generation) { busy.value = false }

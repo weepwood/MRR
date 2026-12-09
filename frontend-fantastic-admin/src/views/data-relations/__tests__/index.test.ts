@@ -23,7 +23,6 @@ vi.mock('@/store/modules/user', () => ({
   useUserStore: () => ({ token: 'synthetic-session', isSessionVerified: true, profile: { roleCode: sessionMock.roleCode }, permissions: sessionMock.permissions }),
 }))
 vi.mock('element-plus', () => ({
-  ElMessageBox: { confirm: vi.fn() },
   ElMessage: {
     error: vi.fn(),
     info: vi.fn(),
@@ -116,7 +115,7 @@ function mountPage(archiveOnly = false) {
           props: ['label'],
           template: '<div>{{ label }}<slot /></div>',
         },
-        'el-drawer': {
+        'MrrDrawer': {
           props: ['modelValue'],
           template: '<aside v-if="modelValue"><slot /></aside>',
         },

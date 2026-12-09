@@ -40,6 +40,7 @@ import {
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
+import MrrDrawer from '@/components/MrrDrawer/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
@@ -1741,7 +1742,7 @@ onMounted(() => {
       </el-table>
     </MrrDialog>
 
-    <el-drawer v-model="jobDrawerVisible" title="迁移任务详情" size="460px">
+    <MrrDrawer v-model="jobDrawerVisible" :footer="false" :destroy-on-close="false" title="迁移任务详情" size="460px">
       <p v-if="jobDetailId != null">
         当前查看任务 #{{ jobDetailId }}
       </p>
@@ -1801,7 +1802,7 @@ onMounted(() => {
           </el-descriptions-item>
         </el-descriptions>
       </div>
-    </el-drawer>
+    </MrrDrawer>
   </MrrPageShell>
 </template>
 

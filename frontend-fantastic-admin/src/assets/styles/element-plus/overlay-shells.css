@@ -68,6 +68,12 @@ body .el-drawer.mrr-drawer-shell {
   box-shadow: var(--mrr-shadow-dialog);
 }
 
+/* Explicit business widths keep the caller's existing geometry and clamp
+ * to the viewport; the default and settings drawer retain their own caps. */
+body .el-drawer.mrr-drawer-shell.mrr-drawer-shell--sized {
+  max-width: 100%;
+}
+
 body .el-drawer.mrr-drawer-shell.mrr-settings-drawer {
   max-width: 520px;
   background: var(--mrr-popover);

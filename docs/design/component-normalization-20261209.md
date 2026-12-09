@@ -13,7 +13,7 @@
 | 阶段 | 基线 | 本轮状态 / 下一步 |
 | --- | --- | --- |
 | 1 普通弹窗 | ElDialog 17，MrrDialog 12 | 17 处原生静态调用全部收口；当前 ElDialog 0 / MrrDialog 29（不含底层 owner、展厅） |
-| 2 抽屉和确认框 | ElDrawer 3，MrrDrawer 2；ElMessageBox.confirm 3，actionDialog.confirm 29 | 审核宽度/销毁策略、确认取消异常、权限/重复提交和请求队列 |
+| 2 抽屉和确认框 | ElDrawer 3，MrrDrawer 2；ElMessageBox.confirm 3，actionDialog.confirm 29 | 已收口 3/3 抽屉、3/3 确认框；原生静态旁路门禁清零 |
 | 3 Tooltip | ElTooltip 6，MrrTooltip 7 | 优先 MrrTableActions，保留禁用原因可见、启用按钮键盘焦点、Escape 与触屏；存储/阅读器特殊提示单独验证 |
 | 4 页签/分段 | ElTabs 6，MrrSegmentedTabs 3，ElSegmented 7，ElRadioGroup 21 | 先按内容页签/单值选择/卡片单选分类；共享选中层几何、动效及键盘契约，不强行把 radio 变成 tab |
 | 5 状态与反馈 | ElTag 90，MrrStatusTag 16；ElEmpty 1，AppEmpty 46；ElSkeleton 5，AppLoading 36 | 仅业务状态收口至统一语义色；分类/方法/HTTP 状态码按真实含义保留，失败不伪装空态；骨架匹配最终布局 |
@@ -83,3 +83,11 @@
 - 实际同一累计业务树：pnpm run test:run 215 文件 1430/1430；pnpm run build 成功（含 TypeScript）；pnpm run test:compat:chrome86 10 项脚本测试和生产构建静态校验成功；python3 -m unittest discover -s scripts/tests -p test_ci_run_report.py 4/4；pnpm 10.33.0 安装锁文件与仓库锁文件一致。Chromium 使用隔离端口 9137，4 workers，9 个专项 spec 72/72（退场连续性、三详情几何、浮层、个人设置、改密、确认、OSS 预览/凭据、查询诊断），不等同全站 E2E。
 - 全仓 lint 未通过：整理后 ESLint 3013 errors / 111 warnings（整理前 3014 / 111），Stylelint 52 errors / 0 warnings。按报告文件路径与累计变更文件交叉检查，ESLint 涉及变更文件的仅 pnpm-workspace.yaml；修正键顺序后剩余两条配置规则要求 minimumReleaseAgeExcludePrune、shellEmulator，而缓存主线已缺这两项，保留现有安全与 shell 策略不擅自变更；Stylelint 报错文件不在累计变更清单内。未全仓自动格式化，未对全部遗留 lint 逐条进行基线复现。后续独立治理并验证，不能将本地测试通过等同发布门禁通过。
 - 构建仍有 Vite 未来加载器/分块提示；Chrome86 静态提示 1 处 container 区间、39 处 Level4 选择器、78 处 color-mix 和 10 处硬编码时长，须区分依赖和真实无回退场景。真实 Chrome86、医院现场、后端构建、完整 E2E 未执行；未拉取远端最新状态，未发布。下一步抽屉/确认框、Tooltip 与剩余同语义组件治理。
+
+
+## 第二期：抽屉和确认框归一化
+
+- 基线 adcbc4fe；风险 P2，涉及修复操作确认的 P1 契约沿用既有服务端授权与业务身份围栏，不修改后端、数据库、权限、API 或执行语义。三处只读/工作抽屉（数据关系修复预览、OSS 迁移任务详情、病案迁移详情）统一使用 MrrDrawer；新增可选 size 参数，显式尺寸允许 460px/520px 并限制到窗口宽度，原 384px 默认与 520px 设置抽屉样式不变。保留原 destroy-on-close=false、无页脚、请求清理、业务内容；统一 body 挂载及公共关闭按钮。
+- 三处原生 ElMessageBox.confirm（Manifest 恢复、修复工单操作、异常人工决策）统一使用 actionDialog.confirm。保留文案、操作按钮、警告类型、提交锁及 generation/权限检查；只将 ActionDialogCancelled 当作正常取消，其他异常进入原错误路径。旧确认不能绕过病案/异常切换与权限撤销。嵌套确认使用共享高层级，关闭后父抽屉仍持有滚动锁。不新增确认队列实现或改动底层补丁。
+- 静态归属门禁：drawer 清单清空，增加 ElMessageBox 直接方法调用检查；非展厅业务 Vue 中只剩 MrrDrawer 自己使用 ElDrawer；不是动态别名调用的全量审计。剩余 6 处 Tooltip 待迁移。此次定向 ESLint 修复包含 ArchiveMigrationHistory.vue 和对应 E2E 的既有格式问题，未全仓格式化。
+- 验证：25 个文件 242/242 定向单测（含三项新迟到确认用例、归属 18 项、队列原契约），Chromium 34/34（六个 spec：业务抽屉、修复工单取消/审批/执行/复验、异常决策嵌套层级和滚动锁、四主题及窄屏、快速重开/焦点恢复），TypeScript、定向 ESLint、公共 overlay-shells Stylelint、diff 检查通过。Manifest 恢复确认仅本轮单元测试覆盖；未逐个采样三个业务抽屉的全部动效、未执行全量单测/生产构建/真实 Chrome86/医院现场或真实 OSS 写入；历史全仓 lint 债务仍未收口。回滚使用本次提交 revert，不需要数据迁移。

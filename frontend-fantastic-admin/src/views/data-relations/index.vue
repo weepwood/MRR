@@ -27,6 +27,7 @@ import {
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
+import MrrDrawer from '@/components/MrrDrawer/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrIllustration from '@/components/MrrIllustration/index.vue'
@@ -1047,7 +1048,7 @@ onMounted(() => {
       </el-tab-pane>
     </el-tabs>
 
-    <el-drawer v-model="previewVisible" title="只读修复预览" size="min(520px, 100%)">
+    <MrrDrawer v-model="previewVisible" :footer="false" :destroy-on-close="false" title="只读修复预览" size="min(520px, 100%)">
       <div v-loading="previewLoading" class="preview-content">
         <AppError v-if="previewError" message="修复预览读取失败" @retry="retryPreview" />
         <template v-else-if="repairPreview">
@@ -1091,7 +1092,7 @@ onMounted(() => {
           <RepairOrderPanel v-if="canRepair && repairPreview.issue.id" :key="repairPreview.issue.id" :issue-id="repairPreview.issue.id" :deterministic="repairPreview.deterministic && ((issueCode(repairPreview.issue) === 'SCAN_ARCHIVE_LINK_MISSING_ESTIMATED' && issueEntityType(repairPreview.issue) === 'mr_scan') || (issueCode(repairPreview.issue) === 'BOX_ARCHIVE_LINK_MISSING' && issueEntityType(repairPreview.issue) === 'mr_archive_box_record'))" />
         </template>
       </div>
-    </el-drawer>
+    </MrrDrawer>
   </MrrPageShell>
 </template>
 

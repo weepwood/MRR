@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ActionDialogCancelled } from '@/ui/components/ActionDialog'
 import RepairOrderPanel from '../RepairOrderPanel.vue'
 
 const api = vi.hoisted(() => ({
@@ -10,7 +11,7 @@ const api = vi.hoisted(() => ({
 }))
 const confirm = vi.hoisted(() => vi.fn())
 vi.mock('@/api/modules/repair-orders', () => api)
-vi.mock('element-plus', () => ({ ElMessageBox: { confirm } }))
+vi.mock('@/ui/components/ActionDialog', async importOriginal => ({ ...await importOriginal<typeof import('@/ui/components/ActionDialog')>(), actionDialog: { confirm } }))
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => ({ token: 'synthetic' }) }))
 const verified = { id: 1, issueId: 10, scanId: 4, targetArchiveId: 2, status: 'VERIFIED', proposedBy: 11, approvedBy: 12 }
 const proposed = { ...verified, id: 2, issueId: 20, status: 'PROPOSED', proposedBy: 13, approvedBy: null, reopenedFrom: 1 }
@@ -46,7 +47,7 @@ describe('修复工单异常重开', () => {
     const wrapper = panel()
     await flushPromises()
     const button = wrapper.findAll('button').find(b => b.text() === '重新提交工单')!
-    confirm.mockRejectedValueOnce('cancel')
+    confirm.mockRejectedValueOnce(new ActionDialogCancelled('cancel'))
     await button.trigger('click')
     await flushPromises()
     expect(api.proposeRepairOrder).not.toHaveBeenCalled()
@@ -57,6 +58,23 @@ describe('修复工单异常重开', () => {
     expect(api.proposeRepairOrder).toHaveBeenCalledExactlyOnceWith(20)
     expect(wrapper.text()).toContain('前序工单 #1')
     expect(wrapper.text()).not.toContain('重新提交工单')
+    expect(api.actOnRepairOrder).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('切换异常后迟到的共享确认不提交旧工单', async () => {
+    const wrapper = panel()
+    await flushPromises()
+    let resolve!: () => void
+    confirm.mockImplementationOnce(() => new Promise<void>((r) => { resolve = r }))
+    await wrapper.findAll('button').find(b => b.text() === '重新提交工单')!.trigger('click')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledTimes(1)
+    await wrapper.setProps({ issueId: 21 })
+    await flushPromises()
+    resolve()
+    await flushPromises()
+    expect(api.proposeRepairOrder).not.toHaveBeenCalled()
     expect(api.actOnRepairOrder).not.toHaveBeenCalled()
     wrapper.unmount()
   })

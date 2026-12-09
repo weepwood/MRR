@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { RepairAction, RepairEvent, RepairOrder } from '@/api/modules/repair-orders'
-import { ElMessageBox } from 'element-plus'
 import { actOnRepairOrder, getRepairEvents, listRepairOrders, proposeRepairOrder } from '@/api/modules/repair-orders'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import MrrIllustration from '@/components/MrrIllustration/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import { actionDialog, ActionDialogCancelled } from '@/ui/components/ActionDialog'
 import { formatDateTime } from '@/utils/display-format'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
@@ -208,10 +208,11 @@ async function change(action: RepairAction | 'propose', row?: RepairOrder) {
       ? (recurrence.value ? `为异常 #${issue} 重新提交工单，必须是复验后新成功检查发现的同一记录缺失关联；保留旧工单与审计，新工单独立审批，不修改病案。` : `为异常 #${issue} 提交唯一关联候选，提交本身不会修改病案。`)
       : `工单 #${row?.id}：${row ? entityLabel(row) : '—'}，目标主档 #${row?.targetArchiveId}。后端将重新检查身份、状态和关联事实。`
     try {
-      await ElMessageBox.confirm(message, label, { type: action === 'apply' || action === 'compensate' ? 'warning' : 'info', confirmButtonText: label, cancelButtonText: '返回' })
+      await actionDialog.confirm(message, label, { type: action === 'apply' || action === 'compensate' ? 'warning' : 'info', confirmButtonText: label, cancelButtonText: '返回' })
     }
-    catch {
-      return
+    catch (error) {
+      if (error instanceof ActionDialogCancelled) { return }
+      throw error
     }
     if (current !== generation) {
       return

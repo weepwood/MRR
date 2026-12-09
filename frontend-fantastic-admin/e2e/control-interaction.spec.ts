@@ -11,6 +11,54 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole('button', { name: '确认查询' })).toBeVisible()
 })
 
+for (const palette of ['mrr', 'gr8r']) {
+  for (const scheme of ['light', 'dark']) {
+    test(`${palette}/${scheme} 原生图标按钮尺寸与加载占位一致`, async ({ page }) => {
+      await page.evaluate(({ palette, scheme }) => {
+        document.documentElement.dataset.mrrPalette = palette
+        document.documentElement.classList.toggle('dark', scheme === 'dark')
+        document.documentElement.dataset.motion = 'off'
+      }, { palette, scheme })
+      for (const size of ['small', 'default', 'large']) {
+        const row = page.locator(`[data-button-geometry="${size}"]`)
+        const measure = (id: string) => row.getByTestId(id).evaluate((button) => {
+          const icon = button.querySelector(':scope > .el-icon')!
+          const css = getComputedStyle(icon)
+          const box = button.getBoundingClientRect()
+          const rect = icon.getBoundingClientRect()
+          const text = document.createRange()
+          text.selectNodeContents(button.querySelector(':scope > span')!)
+          const label = text.getBoundingClientRect()
+          return { width: box.width, height: box.height, icon: Number.parseFloat(css.width), gap: label.left - rect.right, center: rect.top + rect.height / 2 - box.top - box.height / 2 }
+        })
+        const native = await measure(`native-icon-${size}`)
+        const flow = await measure(`flow-icon-${size}`)
+        const loading = await measure(`loading-icon-${size}`)
+        expect(native.icon).toBe(16)
+        expect(native.gap).toBeCloseTo(6, 0)
+        expect(flow).toEqual(native)
+        expect(loading.width).toBe(native.width)
+        expect(loading.height).toBe(native.height)
+        expect(loading.icon).toBe(16)
+        expect(Math.abs(native.center)).toBeLessThanOrEqual(1)
+        await expect(row.getByTestId(`loading-icon-${size}`)).toBeDisabled()
+        for (const name of [`圆形 ${size}`, `方形 ${size}`]) {
+          const button = row.getByRole('button', { name, exact: true })
+          const metrics = await button.evaluate((el) => {
+            const box = el.getBoundingClientRect()
+            const icon = el.querySelector('.el-icon')!.getBoundingClientRect()
+            return { width: box.width, height: box.height, icon: icon.width, dx: icon.left + icon.width / 2 - box.left - box.width / 2, dy: icon.top + icon.height / 2 - box.top - box.height / 2 }
+          })
+          expect(metrics.width).toBe(metrics.height)
+          expect(metrics.icon).toBe(16)
+          expect(Math.abs(metrics.dx)).toBeLessThanOrEqual(1)
+          expect(Math.abs(metrics.dy)).toBeLessThanOrEqual(1)
+        }
+      }
+    })
+  }
+}
+
 test('共享按钮焦点、加载语义和重复操作', async ({ page }) => {
   const button = page.getByRole('button', { name: '确认查询' })
   await button.focus()

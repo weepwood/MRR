@@ -136,6 +136,14 @@
   padding: 0;
 }
 
+.el-button.mrr-button-square.el-button--small {
+  width: var(--mrr-control-height-compact);
+}
+
+.el-button.mrr-button-square.el-button--large {
+  width: var(--mrr-control-height-large);
+}
+
 .el-button.mrr-button-round {
   border-radius: 9999px;
 }

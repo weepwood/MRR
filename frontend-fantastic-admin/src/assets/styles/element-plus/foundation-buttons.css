@@ -64,6 +64,20 @@ html:root {
   justify-content: center;
 }
 
+/* Native icon and loading slots participate in the same flex geometry as
+ * custom slot icons. Element Plus adds a second margin to the following span;
+ * the button's own gap already accounts for that distance. */
+body .el-button > .el-icon {
+  flex: 0 0 var(--mrr-control-icon-size);
+  width: var(--mrr-control-icon-size);
+  height: var(--mrr-control-icon-size);
+  font-size: var(--mrr-control-icon-size);
+}
+
+body .el-button > .el-icon + span {
+  margin-inline-start: 0;
+}
+
 .el-button svg,
 .el-button [class^="i-"],
 .el-button [class*=" i-"] {

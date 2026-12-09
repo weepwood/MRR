@@ -84,7 +84,7 @@ for (const palette of ['mrr', 'gr8r'] as const) {
         const form = page.getByRole('dialog').locator('form')
         await expect(form.getByPlaceholder('请输入原密码')).toBeVisible()
         await page.mouse.move(0, 0)
-        await compare(form, `${palette}-${theme}-1440-password`, 'input, button[type="submit"]')
+        await compare(page.getByRole('dialog').locator('.el-dialog'), `${palette}-${theme}-1440-password-shared-footer`, 'input, button[type="submit"]')
         if (!capture) {
           await expect(form.locator('.fa-input-control, .fa-button-control')).toHaveCount(0)
           await expect(form.locator('.el-input')).toHaveCount(3)
@@ -120,7 +120,8 @@ test('修改密码校验、失败恢复、成功退出及复选框禁用保持�
   const old = form.getByPlaceholder('请输入原密码')
   const next = form.getByPlaceholder('请输入 6 到 64 位新密码')
   const confirmation = form.getByPlaceholder('请确认新密码')
-  const submit = form.getByRole('button', { name: '保存', exact: true })
+  const submit = page.getByRole('dialog').locator('.mrr-overlay-footer').getByRole('button', { name: '保存', exact: true })
+  expect(await submit.evaluate((el: HTMLButtonElement) => el.form?.id === el.getAttribute('form') && !!el.form?.closest('.password-settings'))).toBe(true)
   await old.fill('Old-Synthetic-123')
   await next.fill('New-Synthetic-456')
   await confirmation.fill('Mismatch-789')

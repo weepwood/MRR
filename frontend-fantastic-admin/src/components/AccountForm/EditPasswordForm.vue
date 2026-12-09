@@ -9,9 +9,11 @@ defineOptions({
   name: 'EditPasswordForm',
 })
 
+defineProps<{ formId: string }>()
+
 const userStore = useUserStore()
 
-const loading = ref(false)
+const loading = defineModel<boolean>('loading', { default: false })
 
 const form = useForm({
   validationSchema: toAccountSchema(
@@ -34,15 +36,9 @@ const form = useForm({
   },
 })
 const submitValidated = form.handleSubmit(async (values) => {
-  loading.value = true
-  try {
-    await userStore.editPassword(values)
-    notify.success('密码修改成功，请使用新密码重新登录')
-    await userStore.requestLogout()
-  }
-  finally {
-    loading.value = false
-  }
+  await userStore.editPassword(values)
+  notify.success('密码修改成功，请使用新密码重新登录')
+  await userStore.requestLogout()
 })
 
 // Guard the whole validation/request lifecycle, including repeated Enter before
@@ -50,13 +46,15 @@ const submitValidated = form.handleSubmit(async (values) => {
 let submitting = false
 async function onSubmit(event: SubmitEvent) {
   event.preventDefault()
-  if (submitting) { return }
+  if (submitting || loading.value) { return }
   submitting = true
+  loading.value = true
   try {
     await submitValidated(event)
   }
   finally {
     submitting = false
+    loading.value = false
   }
 }
 </script>
@@ -71,7 +69,7 @@ async function onSubmit(event: SubmitEvent) {
         新密码长度为 6 到 64 位，建议使用较长且容易记忆的口令。
       </p>
     </div>
-    <form @submit="onSubmit">
+    <form :id="formId" @submit="onSubmit">
       <FormField v-slot="{ componentField, errors }" name="password">
         <FormItem class="password-settings__field space-y-0">
           <div class="password-settings__label">
@@ -111,11 +109,6 @@ async function onSubmit(event: SubmitEvent) {
           </Transition>
         </FormItem>
       </FormField>
-      <div class="password-settings__actions">
-        <el-button :auto-insert-space="false" :loading="loading" native-type="submit" type="primary">
-          保存
-        </el-button>
-      </div>
     </form>
   </div>
 </template>
@@ -159,16 +152,5 @@ async function onSubmit(event: SubmitEvent) {
 .password-settings__label {
   font-size: var(--mrr-font-size-sm);
   font-weight: 500;
-}
-
-.password-settings__actions {
-  display: flex;
-  justify-content: flex-end;
-  padding-top: var(--mrr-space-3);
-  border-top: 1px solid var(--mrr-border);
-}
-
-.password-settings__actions .el-button {
-  min-width: 80px;
 }
 </style>

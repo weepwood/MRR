@@ -68,3 +68,10 @@
 - OSS 凭据文件原有六项 lint 错误随迁移处理：声明前移、循环使用时间截止条件并显式保留 generation/visible 守卫；不改变重启等待上限、提交次数或密码即时清理。格式化涉及该文件与能力检测的既有样式，无新增设计令牌。
 - 归属门禁 dialog 待迁移清单清空，扫描确认非展厅 Vue 源码仅 MrrDialog 底层直接使用 ElDialog。累计 17/17 原生静态调用完成；不代表动态组件及 render 函数均已审计。剩余原生 Drawer 3、Tooltip 6、ElMessageBox.confirm 3，下一阶段先收口抽屉与确认框。
 - 验证：18 个定向文件 125/125；新增患者导入 1/1（复验连同归属 17/17），共 126 个不同单测通过；Chromium 31/31 原专项及新增 OCR 1/1 分轮通过，共 32 个不同用例；诊断三规格/减少动效/焦点/取消、OSS 写入确认、合成凭据清理、重启一次和三规格长表单、OCR 关闭不写入均覆盖。TypeScript 最终复验、定向 ESLint/Stylelint 通过。未全量单测或重新生产构建、真实 Chrome86/医院/OSS 验收；未逐帧测量能力/凭据状态切换，不宣称所有异步布局已稳定。
+
+
+### 个人设置：公共页脚归属修复
+
+- 基线 d7acb7fb。个人设置虽使用 MrrDialog，却以 footer=false 禁用公共页脚，EditPasswordForm 在正文 padding 内自行绘制 border-top，导致分割线未贯穿弹窗。改由 profile.vue 持有 MrrDialog 和公共 footer slot，表单仅负责字段与校验。通过 useId 生成实例唯一 form ID，外部原生 submit 按钮关联表单，loading 双向传递，保留同步重复提交防护、Enter、失败恢复、成功退出和原关闭限制。保留 460px 内容自适应尺寸及保存按钮最小宽度，不添加负 margin，不修改公共样式。
+- 检查其他 footer=false 静态调用：存在只读详情、预览、快捷键及专用交互区域，未机械启用页脚；这些场景不视为已逐一验证。
+- 验证：Chromium 19/19，四主题及 1440/375px 的 footer 1px 上边框、左右边缘误差 <=1px、原生 form 关联及保存按钮可见；密码校验、失败恢复、重复 Enter 不重复请求、成功退出、原账户菜单关闭行为通过。18 文件 146/146 定向单测、TypeScript、ESLint、Stylelint 通过。个人密码视觉对照使用新的 shared-footer 证据键（旧几何基准不再适用）；本轮未执行外部旧截图基准对照、生产构建、真实医院验收。仅本地开发。

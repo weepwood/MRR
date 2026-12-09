@@ -21,11 +21,23 @@ for (const [palette, theme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'lig
     await expect(dialog.locator('.password-settings__title')).toHaveCSS('font-size', '16px')
     await dialog.getByRole('button', { name: '保存', exact: true }).click()
     await expect(dialog.getByText('请输入原密码', { exact: true })).toBeVisible()
+    const footer = dialog.locator('.el-dialog__footer.mrr-overlay-footer')
+    const save = footer.getByRole('button', { name: '保存', exact: true })
+    await expect(footer).toHaveCount(1)
+    await expect(footer).toHaveCSS('border-top-width', '1px')
+    await expect(dialog.locator('.password-settings__actions')).toHaveCount(0)
+    expect(await save.evaluate((el: HTMLButtonElement) => el.form?.id === el.getAttribute('form') && !!el.form?.closest('.password-settings'))).toBe(true)
     for (const width of [1440, 375]) {
       await page.setViewportSize({ width, height: 850 })
       const rect = await dialog.locator('.el-dialog').count() ? await dialog.locator('.el-dialog').boundingBox() : await dialog.boundingBox()
       expect(rect!.x).toBeGreaterThanOrEqual(0)
       expect(rect!.x + rect!.width).toBeLessThanOrEqual(width + 1)
+      await expect.poll(() => footer.evaluate((el) => {
+        const shell = el.closest('.el-dialog')!.getBoundingClientRect()
+        const edge = el.getBoundingClientRect()
+        return Math.max(Math.abs(edge.left - shell.left), Math.abs(edge.right - shell.right))
+      })).toBeLessThanOrEqual(1)
+      await expect(save).toBeInViewport()
       await page.screenshot({ path: info.outputPath(`profile-${width}.png`) })
     }
     await dialog.locator('.el-dialog__headerbtn').click()

@@ -63,7 +63,12 @@ export default defineFakeRoute([
         return { ...ok([]), meta: lookupMeta('NEEDS_SJH') }
       }
       const images = lookupMockArchiveImages(demoRecords.scans, bah, sjh)
-      return { ...ok(images), meta: lookupMeta(images.length ? undefined : 'NO_MATCHING_IMAGES') }
+      // Explicit synthetic dossier fixtures share this defined identity contract with archive-cases.local.
+      const linked = images.length && !sjh
+        ? syntheticArchivePatients.find(item =>
+            toMedicalRecordCodeSearchTerm(item.bah) === bah && images.every(image => toMedicalRecordCodeSearchTerm(image.bah) === bah))
+        : undefined
+      return { ...ok(images), meta: { ...lookupMeta(images.length ? undefined : 'NO_MATCHING_IMAGES'), ...(linked ? { linkedArchiveId: String(linked.id), lookupStrategy: 'ARCHIVE_ID_EXACT' } : {}) } }
     },
   },
   {

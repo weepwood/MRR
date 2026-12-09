@@ -191,8 +191,16 @@ public class ImageController {
     }
 
     private Map<String, Object> lookupMeta(ArchiveLookupResult result) {
-        return Map.of("lookupStrategy", result.strategy().name(), "reasonCode",
-                result.resultCount() == 0 ? "NO_MATCHING_IMAGES" : result.fallbackReason().name());
+        Map<String,Object> meta = new HashMap<>();
+        meta.put("lookupStrategy",result.strategy().name());
+        meta.put("reasonCode",result.resultCount() == 0 ? "NO_MATCHING_IMAGES" : result.fallbackReason().name());
+        if (result.archiveId()!=null && result.resultCount()>0
+                && (result.strategy()==ArchiveLookupResult.Strategy.ARCHIVE_ID_EXACT
+                    || result.strategy()==ArchiveLookupResult.Strategy.ARCHIVE_ID_COMPAT)
+                && result.scans().stream().allMatch(scan->result.archiveId().equals(scan.getArchiveId()))) {
+            meta.put("linkedArchiveId",result.archiveId().toString());
+        }
+        return meta;
     }
 
     @Operation(summary = "获取病案号下的对应单张图片")

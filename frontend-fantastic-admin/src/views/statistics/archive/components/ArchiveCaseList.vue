@@ -3,6 +3,7 @@ import type { IdCardArchiveCase } from '@/api/modules/search'
 import type { ArchiveDepartmentTheme } from '@/utils/archive-department-theme'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getSystemSettings } from '@/api/modules/settings'
+import { selectableArchiveCases } from '@/utils/archive-case-selection'
 import {
   ARCHIVE_DEPARTMENT_THEME_SETTING_KEY,
   ARCHIVE_DEPARTMENT_THEME_UPDATED_EVENT,
@@ -21,6 +22,7 @@ const props = defineProps<{
   activeSjh?: string
   maskedIdCard?: string
   loading?: boolean
+  external?: boolean
   departmentColorsEnabled?: boolean
 }>()
 
@@ -28,7 +30,7 @@ const emit = defineEmits<{
   select: [archiveCase: IdCardArchiveCase]
 }>()
 
-const caseCountLabel = computed(() => `${props.cases.length} 份病案`)
+const caseCountLabel = computed(() => `${props.cases.length} 条记录`)
 const departmentThemes = ref<ArchiveDepartmentTheme[]>(loadArchiveDepartmentThemesFromLocal())
 
 function normalizeDate(value: unknown) {
@@ -40,8 +42,14 @@ function inpatientLocation(item: IdCardArchiveCase) {
   return [item.department, item.bingqu, item.chuangwei].filter(Boolean).join(' · ') || '住院位置未知'
 }
 
+const selectableCases = computed(() => new Set(selectableArchiveCases(props.cases, props.external)))
+
+function selectable(item: IdCardArchiveCase) {
+  return selectableCases.value.has(item)
+}
+
 function isActive(item: IdCardArchiveCase) {
-  return normalizeMedicalRecordCode(item.bah) === normalizeMedicalRecordCode(props.activeBah)
+  return selectable(item) && normalizeMedicalRecordCode(item.bah) === normalizeMedicalRecordCode(props.activeBah)
     && normalizeMedicalRecordCode(item.sjh) === normalizeMedicalRecordCode(props.activeSjh)
 }
 
@@ -96,12 +104,14 @@ onBeforeUnmount(() => window.removeEventListener(ARCHIVE_DEPARTMENT_THEME_UPDATE
         class="case-item"
         :class="{ active: isActive(item) }"
         :style="departmentStyle(item.department)"
+        :disabled="!selectable(item)"
         :aria-current="isActive(item) ? 'true' : undefined"
         @click="emit('select', item)"
       >
         <span class="case-main">
           <strong>{{ item.name || '未知患者' }}</strong>
           <small>{{ inpatientLocation(item) }}</small>
+          <small v-if="!external">{{ !selectable(item) ? '待核实住院关系' : item.relationState === 'LINKED' ? '外键关联' : '低位编号候选' }}</small>
           <small>入院：{{ normalizeDate(item.ruyuan || item.admissionTime) }}</small>
         </span>
         <span class="case-codes">
@@ -169,7 +179,12 @@ onBeforeUnmount(() => window.removeEventListener(ARCHIVE_DEPARTMENT_THEME_UPDATE
   transition: border-color var(--mrr-motion-feedback) var(--mrr-ease-out), background-color var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
-.case-item:hover {
+.case-item:disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+
+.case-item:not(:disabled):hover {
   border-color: var(--mrr-navigation-active-border);
 }
 

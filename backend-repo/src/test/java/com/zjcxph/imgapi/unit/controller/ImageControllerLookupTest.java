@@ -92,7 +92,8 @@ class ImageControllerLookupTest {
                 .thenReturn(lookupResult);
         when(imageUrlService.toDtoList(anyList())).thenReturn(List.of());
 
-        controller.searchByCode("10000000", "456", null, request, response);
+        var result=controller.searchByCode("10000000", "456", null, request, response);
+        org.assertj.core.api.Assertions.assertThat(result.getMeta()).containsEntry("linkedArchiveId","42");
 
         verify(archiveAccessService).verifyAndRecord(null, "10000000", "456", request);
         verify(scanService).getImageLookupByCode("", "", "456", "456");
@@ -114,7 +115,8 @@ class ImageControllerLookupTest {
                 .thenReturn(lookupResult);
         when(imageUrlService.toDtoList(anyList())).thenReturn(List.of());
 
-        controller.getDataByBAH("789508", response);
+        var result=controller.getDataByBAH("789508", response);
+        org.assertj.core.api.Assertions.assertThat(result.getMeta()).doesNotContainKey("linkedArchiveId");
 
         verify(response).setHeader("X-MRR-Lookup-Strategy", MR_SCAN_FALLBACK.name());
         verify(response).setHeader("X-MRR-Fallback-Reason", "ARCHIVE_NOT_FOUND");

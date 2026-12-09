@@ -16,12 +16,14 @@ import {
   getArchiveCasesByToken,
   getPatientByBah,
 } from '@/api/modules/search'
+import { canSelectArchiveCase } from '@/utils/archive-case-selection'
 import useAuth from '@/utils/composables/useAuth'
 import { downloadBlob } from '@/utils/file-download'
 import {
   normalizeMedicalRecordCode,
   requiresSjhForBah,
   resolveArchiveLookup,
+  toMedicalRecordCodeSearchTerm,
 } from '@/utils/medical-record-code'
 import { getRequestErrorMessage } from '@/utils/request-error-message'
 import { archiveAccessMode } from '../access-mode'
@@ -140,7 +142,10 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     try {
       const res = await asResult<PatientInfo[]>(getPatientByBah(bah))
       if (version !== queryVersion) { return }
-      patientList.value = Array.isArray(res?.data) ? res.data : []
+      patientList.value = Array.isArray(res?.data) && res.data.length === 1
+        && toMedicalRecordCodeSearchTerm(res.data[0]?.bah) === toMedicalRecordCodeSearchTerm(bah)
+        ? res.data
+        : []
     }
     catch {
       if (version !== queryVersion) { return }
@@ -167,6 +172,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
   async function loadImages(forceRefresh = false, archiveCase?: IdCardArchiveCase): Promise<void> {
     if (disposed) { return }
     const version = resetImageLookup()
+    patientList.value = []
     const historySession = captureArchiveSearchHistorySession()
     const lookup = resolveArchiveLookup(searchBah.value, searchSjh.value)
     const { bah, sjh } = lookup
@@ -194,12 +200,21 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
 
     // 外部 Ticket 授权以 bah + sjh 精确匹配。普通档案查询会对小于
     // 10000000 的 bah 省略 sjh，但那会使外部接口无法匹配已授权的组合。
-    const requestBah = externalSession ? bah : lookup.requestBah || ''
+    const requestBah = externalSession || (archiveCase && requiresSjhForBah(bah)) ? bah : lookup.requestBah || ''
     const requestSjh = externalSession ? sjh : lookup.requestSjh || ''
     if (externalSession && !findExternalCase(bah, sjh)) {
       images.value = []
       patientList.value = []
       errorMsg.value = '当前外部会话未授权访问该病案'
+      return
+    }
+
+    if (!externalSession && archiveCase && (!canSelectArchiveCase(archiveCase)
+      || toMedicalRecordCodeSearchTerm(archiveCase.bah) !== toMedicalRecordCodeSearchTerm(bah)
+      || toMedicalRecordCodeSearchTerm(archiveCase.sjh) !== toMedicalRecordCodeSearchTerm(sjh))) {
+      images.value = []
+      lookupReason.value = 'INVALID_INPUT'
+      errorMsg.value = '当前住院记录待核实，不能直接定位影像'
       return
     }
 
@@ -224,6 +239,15 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
       lookupReason.value = res?.meta?.reasonCode || ''
       if (!Array.isArray(res?.data)) { throw new TypeError('服务响应格式异常，请联系管理员并提供追踪编号') }
       const rawList = res.data
+      if (!externalSession && archiveCase && (!canSelectArchiveCase(archiveCase)
+        || rawList.some(item => toMedicalRecordCodeSearchTerm(item.bah) !== toMedicalRecordCodeSearchTerm(bah)
+          || (requiresSjhForBah(bah) && toMedicalRecordCodeSearchTerm(item.sjh) !== toMedicalRecordCodeSearchTerm(sjh))))) {
+        throw new Error('影像与当前住院编号不一致，请重新核实')
+      }
+      if (!externalSession && archiveCase?.relationState === 'LINKED' && rawList.length
+        && res.meta?.linkedArchiveId !== archiveCase.archiveId) {
+        throw new Error('影像外键关联尚未确认或与当前住院不符，请重新核实')
+      }
       let cacheBuster = readArchiveImageVersion(requestBah, requestSjh)
       if (forceRefresh) {
         cacheBuster = Date.now()
@@ -242,7 +266,12 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
         ),
       }))
       const patientBah = normalizeMedicalRecordCode(rawList[0]?.bah || bah)
-      await loadPatient(patientBah, requestSjh || sjh)
+      if (externalSession || !archiveCase) {
+        if (rawList.length) { await loadPatient(patientBah, requestSjh || sjh) }
+      }
+      else if (rawList.length && archiveCase.relationState === 'LINKED') {
+        setPatientFromArchiveCase(archiveCase)
+      }
       if (version !== queryVersion) { return }
 
       if (!externalSession) {
@@ -288,7 +317,6 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     finally {
       if (version === queryVersion) {
         loading.value = false
-        if (archiveCase) { setPatientFromArchiveCase(archiveCase) }
       }
     }
   }

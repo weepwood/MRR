@@ -46,30 +46,45 @@ class SearchServiceImplTest {
     }
 
     @Test
-    @DisplayName("身份证档案查询 — 返回入院日期、病区和床位")
+    @DisplayName("身份证档案查询 — 仅精确外键返回可定位的高位住院")
     void getArchiveCasesByID_includesWardFields() {
-        Patient patient = new Patient();
+        var patient = new com.zjcxph.imgapi.entity.PatientArchiveSource();
         patient.setId(1);
-        patient.setIdCard("110101199001011234");
-        patient.setBah("789508");
-        patient.setName("张三");
+        patient.setBah("10000001");
+        patient.setSjh("20000001");
+        patient.setMasterBah("10000001");
+        patient.setMasterSjh("20000001");
+        patient.setArchiveId(42L);
         patient.setRuyuan(LocalDate.of(2026, 7, 16));
-        patient.setAdmissiontime("2026-07-16 09:30:00");
-        patient.setDepartment("内科");
-        patient.setBingqu("内科一病区");
-        patient.setChuangwei("08床");
-
-        when(searchMapper.findBAHByIDCard("110101199001011234")).thenReturn(List.of(patient));
-        when(searchMapper.findSjhByBah("789508", "789508")).thenReturn(List.of("10001"));
-
-        List<IdCardArchiveSearchResponse.ArchiveCase> result =
-                searchService.getArchiveCasesByID("110101199001011234");
-
-        assertThat(result).singleElement().satisfies(archiveCase -> {
-            assertThat(archiveCase.getRuyuan()).isEqualTo(LocalDate.of(2026, 7, 16));
-            assertThat(archiveCase.getBingqu()).isEqualTo("内科一病区");
-            assertThat(archiveCase.getChuangwei()).isEqualTo("08床");
-        });
+        patient.setBingqu("Synthetic ward");
+        patient.setChuangwei("08");
+        var unlinked = new com.zjcxph.imgapi.entity.PatientArchiveSource();
+        unlinked.setId(2);
+        unlinked.setBah("10000001");
+        unlinked.setSjh("20000002");
+        var low = new com.zjcxph.imgapi.entity.PatientArchiveSource();
+        low.setId(3);
+        low.setBah("00000123");
+        var conflict = new com.zjcxph.imgapi.entity.PatientArchiveSource();
+        conflict.setId(4);
+        conflict.setBah("10000001");
+        conflict.setSjh("20000003");
+        conflict.setArchiveId(43L);
+        conflict.setMasterBah("10000001");
+        conflict.setMasterSjh("20000004");
+        when(searchMapper.findArchiveSourcesByIdCard("110101199001011234"))
+                .thenReturn(List.of(patient,unlinked,low,conflict));
+        var result=searchService.getArchiveCasesByID("110101199001011234");
+        assertThat(result).extracting(IdCardArchiveSearchResponse.ArchiveCase::getRelationState)
+                .containsExactly("LINKED","REVIEW_REQUIRED","LEGACY_LOW","REVIEW_REQUIRED");
+        assertThat(result.getFirst().getArchiveId()).isEqualTo("42");
+        assertThat(result.getFirst().getSjh()).isEqualTo("20000001");
+        assertThat(result.getFirst().getRuyuan()).isEqualTo(LocalDate.of(2026, 7, 16));
+        assertThat(result.getFirst().getBingqu()).isEqualTo("Synthetic ward");
+        assertThat(result.get(1).getArchiveId()).isNull();
+        assertThat(result.get(3).getArchiveId()).isNull();
+        org.mockito.Mockito.verify(searchMapper).findArchiveSourcesByIdCard("110101199001011234");
+        org.mockito.Mockito.verifyNoMoreInteractions(searchMapper);
     }
 
     @Test

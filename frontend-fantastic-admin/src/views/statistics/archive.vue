@@ -17,6 +17,7 @@ import { getSelectedImagesPdfExportPlan } from '@/api/modules/archive-export'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
+import { canSelectArchiveCase, chooseArchiveCase } from '@/utils/archive-case-selection'
 import { ARCHIVE_PRINT_MAX_IMAGES, requireArchiveExportBlob, requireArchiveExportSize } from '@/utils/archive-export-budget'
 import { ARCHIVE_SELECTION_STORAGE_PREFIX } from '@/utils/archive-local-state'
 import { formatArchiveWatermarkTime, resolveArchiveWatermarkUserId } from '@/utils/archive-watermark'
@@ -315,11 +316,6 @@ function sanitizeParam(val: unknown): string {
   return text.startsWith(':') ? '' : text
 }
 
-function caseMatches(item: IdCardArchiveCase, bah: string, sjh: string) {
-  return sanitizeParam(item.bah) === bah
-    && sanitizeParam(item.sjh) === sjh
-}
-
 function formatBytes(value: number | undefined): string {
   const bytes = Number(value || 0)
   if (!Number.isFinite(bytes) || bytes <= 0) {
@@ -498,10 +494,9 @@ async function syncIdCardSearchFromRoute(idParam: string, bah: string, sjh: stri
     return
   }
 
-  const selectedCase = archiveCases.value.find(item => caseMatches(item, bah, sjh))
-    || archiveCases.value[0]
+  const selectedCase = chooseArchiveCase(archiveCases.value, bah, sjh, isExternalTicketMode.value)
   if (!selectedCase) {
-    clearArchiveState(errorMsg.value || '未查询到该患者的影像病案')
+    clearArchiveState('当前住院记录未能唯一定位，请核实编号或选择可用记录')
     return
   }
 
@@ -623,19 +618,19 @@ async function handleIdCardSearch() {
   if (version !== getImageLookupVersion() || result === undefined) {
     return
   }
-  const firstCase = result?.cases?.[0]
-  if (!result?.token || !firstCase) {
+  const firstCase = chooseArchiveCase(result?.cases || [])
+  if (!result?.token || !result.cases?.length) {
     clearArchiveState(errorMsg.value || '未查询到该患者的影像病案')
     return
   }
 
-  const bah = sanitizeParam(firstCase.bah)
-  const sjh = sanitizeParam(firstCase.sjh)
+  const bah = sanitizeParam(firstCase?.bah)
+  const sjh = sanitizeParam(firstCase?.sjh)
   await router.push({
     path: archivePath.value,
     query: {
       id: result.token,
-      bah,
+      ...(bah ? { bah } : {}),
       ...(sjh ? { sjh } : {}),
     },
   })
@@ -691,6 +686,8 @@ async function handleRefresh() {
 }
 
 async function selectArchiveCase(archiveCase: IdCardArchiveCase) {
+  if (!canSelectArchiveCase(archiveCase, isExternalTicketMode.value)
+    || chooseArchiveCase(archiveCases.value, sanitizeParam(archiveCase.bah), sanitizeParam(archiveCase.sjh), isExternalTicketMode.value) !== archiveCase) { return }
   const token = idCardToken.value || sanitizeParam(route.query.id)
   if (!token) {
     return
@@ -1347,6 +1344,7 @@ onUnmounted(() => {
             :active-bah="searchBah"
             :active-sjh="searchSjh"
             :masked-id-card="maskedIdCard"
+            :external="isExternalTicketMode"
             :department-colors-enabled="archiveDisplaySettings.archiveDepartmentColorsEnabled"
             :loading="idCardLoading"
             @select="selectArchiveCase"

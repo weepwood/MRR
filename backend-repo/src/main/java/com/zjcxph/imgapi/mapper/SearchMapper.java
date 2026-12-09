@@ -20,6 +20,15 @@ public interface SearchMapper {
             "order by admissiontime desc nulls last, ruyuan desc nulls last, id desc")
     List<Patient> findBAHByIDCard(String idCard);
 
+    @Select("""
+            SELECT p.id,p.bah,p.sjh,p.name,p.ruyuan,p.admissiontime,p.department,p.bingqu,p.chuangwei,
+                   p.archive_id AS "archiveId",a.bah AS "masterBah",a.sjh AS "masterSjh"
+            FROM app.mr_patient p LEFT JOIN app.mr_archive a ON a.id=p.archive_id
+            WHERE p.idcard=#{idCard}
+            ORDER BY p.admissiontime DESC NULLS LAST,p.ruyuan DESC NULLS LAST,p.id DESC
+            """)
+    List<com.zjcxph.imgapi.entity.PatientArchiveSource> findArchiveSourcesByIdCard(@Param("idCard") String idCard);
+
     @Select("select " + PATIENT_SELECT_COLUMNS + " from mr_patient where id = #{id}")
     Patient findPatientById(@Param("id") Integer id);
 

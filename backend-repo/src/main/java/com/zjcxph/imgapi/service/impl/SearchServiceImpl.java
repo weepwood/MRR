@@ -7,8 +7,6 @@ import com.zjcxph.imgapi.service.SearchService;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
 import org.springframework.stereotype.Service;
 
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 
 @Service
@@ -27,34 +25,33 @@ public class SearchServiceImpl implements SearchService {
 
     @Override
     public List<IdCardArchiveSearchResponse.ArchiveCase> getArchiveCasesByID(String idCard) {
-        List<IdCardArchiveSearchResponse.ArchiveCase> cases = new ArrayList<>();
-        for (Patient patient : searchMapper.findBAHByIDCard(idCard)) {
+        return searchMapper.findArchiveSourcesByIdCard(idCard).stream().map(patient -> {
             String bah = MedicalRecordCodeUtils.normalizeOrEmpty(patient.getBah());
-            if (bah.isBlank()) {
-                continue;
-            }
+            String bahKey = MedicalRecordCodeUtils.toSearchTerm(bah);
+            String shelfKey = MedicalRecordCodeUtils.toSearchTerm(patient.getSjh());
+            String masterBah = MedicalRecordCodeUtils.normalizeOrEmpty(patient.getMasterBah());
+            String masterSjh = MedicalRecordCodeUtils.normalizeOrEmpty(patient.getMasterSjh());
+            String masterShelfKey = MedicalRecordCodeUtils.toSearchTerm(masterSjh);
+            boolean high = MedicalRecordCodeUtils.requiresSjhForBah(bah);
+            boolean validBah = bahKey.matches("[1-9][0-9]{0,7}");
+            boolean linked = patient.getArchiveId() != null && validBah
+                    && bahKey.equals(MedicalRecordCodeUtils.toSearchTerm(masterBah))
+                    && (high ? positiveShelf(shelfKey) && shelfKey.equals(masterShelfKey)
+                             : (shelfKey.isEmpty() || shelfKey.equals(bahKey))
+                               && (masterShelfKey.isEmpty() || masterShelfKey.equals(bahKey)));
+            // No scan expansion; even a supplied source shelf is not an independently verified link.
+            boolean legacyLow = patient.getArchiveId() == null && validBah && !high
+                    && (shelfKey.isEmpty() || shelfKey.equals(bahKey));
+            var result = toArchiveCase(patient, linked ? masterBah : bah,
+                    linked ? masterSjh : MedicalRecordCodeUtils.normalizeOrEmpty(patient.getSjh()));
+            result.setRelationState(linked ? "LINKED" : legacyLow ? "LEGACY_LOW" : "REVIEW_REQUIRED");
+            if (linked) result.setArchiveId(patient.getArchiveId().toString());
+            return result;
+        }).toList();
+    }
 
-            List<String> rawShelfNumbers = searchMapper.findSjhByBah(
-                    bah,
-                    MedicalRecordCodeUtils.toSearchTerm(bah)
-            );
-            LinkedHashSet<String> shelfNumbers = new LinkedHashSet<>();
-            for (String shelfNumber : rawShelfNumbers) {
-                String normalized = MedicalRecordCodeUtils.normalizeOrEmpty(shelfNumber);
-                if (!normalized.isBlank()) {
-                    shelfNumbers.add(normalized);
-                }
-            }
-
-            if (shelfNumbers.isEmpty()) {
-                cases.add(toArchiveCase(patient, bah, ""));
-            } else {
-                for (String sjh : shelfNumbers) {
-                    cases.add(toArchiveCase(patient, bah, sjh));
-                }
-            }
-        }
-        return cases;
+    private static boolean positiveShelf(String key) {
+        return key.matches("[1-9][0-9]{0,7}");
     }
 
     @Override

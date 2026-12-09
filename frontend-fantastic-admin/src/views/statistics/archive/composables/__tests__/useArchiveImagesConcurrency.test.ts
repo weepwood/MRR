@@ -223,17 +223,53 @@ describe('archive query results', () => {
   it('keeps patient details with the latest selected archive', async () => {
     let resolveOld: (value: unknown) => void = () => {}
     query.mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve }))
-      .mockResolvedValueOnce({ data: [] })
+      .mockResolvedValueOnce({ data: [{ id: 2, bah: '456' }], meta: { linkedArchiveId: '2' } })
     const scope = effectScope()
     const archive = scope.run(() => useArchiveImages({ externalSession: ref(null) }))!
     archive.searchBah.value = '123'
-    const previous = archive.loadImages(false, { bah: '123', sjh: '', name: '合成患者甲' })
+    const previous = archive.loadImages(false, { bah: '123', sjh: '', name: '合成患者甲', relationState: 'LINKED', archiveId: '1' })
     archive.searchBah.value = '456'
-    await archive.loadImages(false, { bah: '456', sjh: '', name: '合成患者乙' })
+    await archive.loadImages(false, { bah: '456', sjh: '', name: '合成患者乙', relationState: 'LINKED', archiveId: '2' })
     resolveOld({ data: [] })
     await previous
 
     expect(archive.patientList.value).toMatchObject([{ bah: '456', name: '合成患者乙' }])
+    scope.stop()
+  })
+  it('blocks an unresolved high BAH before querying images and rejects cross-encounter responses', async () => {
+    const scope = effectScope()
+    const archive = scope.run(() => useArchiveImages({ externalSession: ref(null) }))!
+    archive.searchBah.value = '10000001'
+    archive.searchSjh.value = '20000001'
+    const item = { bah: '10000001', sjh: '20000001', name: 'Synthetic linked', archiveId: '1', relationState: 'LINKED' as const }
+    await archive.loadImages(false, { ...item, relationState: 'REVIEW_REQUIRED' })
+    expect(query).not.toHaveBeenCalled()
+    query.mockResolvedValueOnce({ data: [{ id: 1, bah: '10000001', sjh: '20000002' }] })
+    await archive.loadImages(false, item)
+    expect(query).toHaveBeenCalledWith('10000001', '20000001', false, undefined)
+    expect(archive.images.value).toEqual([])
+    expect(archive.patientList.value).toEqual([])
+    query.mockResolvedValueOnce({ data: [] })
+    await archive.loadImages(false, item)
+    expect(archive.patientList.value).toEqual([])
+    query.mockResolvedValueOnce({ data: [{ id: 2, bah: '10000001', sjh: '20000001' }], meta: { linkedArchiveId: '2' } })
+    await archive.loadImages(false, item)
+    expect(archive.images.value).toEqual([])
+    expect(archive.patientList.value).toEqual([])
+    query.mockResolvedValueOnce({ data: [{ id: 2, bah: '10000001', sjh: '20000001' }], meta: { linkedArchiveId: '1' } })
+    await archive.loadImages(false, item)
+    expect(archive.patientList.value).toMatchObject([{ name: 'Synthetic linked' }])
+    scope.stop()
+  })
+  it('never selects the first patient from an ambiguous ordinary BAH response', async () => {
+    query.mockResolvedValue({ data: [{ id: 1, bah: '123' }] })
+    patient.mockResolvedValue({ data: [{ bah: '123' }, { bah: '123' }] } as any)
+    const scope = effectScope()
+    const archive = scope.run(() => useArchiveImages({ externalSession: ref(null) }))!
+    archive.searchBah.value = '123'
+    await archive.loadImages()
+    expect(archive.images.value).toHaveLength(1)
+    expect(archive.patientList.value).toEqual([])
     scope.stop()
   })
   it('shows malformed responses as failures instead of claiming there are no images', async () => {

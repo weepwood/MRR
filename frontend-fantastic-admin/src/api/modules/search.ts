@@ -9,6 +9,8 @@ export interface PatientSearchRecord extends BAHRecord {
 
 export interface IdCardArchiveCase {
   patientRecordId?: number
+  relationState?: 'LINKED' | 'LEGACY_LOW' | 'REVIEW_REQUIRED'
+  archiveId?: string
   bah?: string
   sjh?: string
   name?: string

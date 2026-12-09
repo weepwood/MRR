@@ -33,6 +33,9 @@ public class IdCardArchiveSearchResponse {
         private String department;
         private String bingqu;
         private String chuangwei;
+        /** Observed identity relation, never an authorization grant. */
+        private String relationState;
+        private String archiveId;
 
         public ArchiveCase(Integer patientRecordId, String bah, String sjh, String name,
                            LocalDate ruyuan, String admissionTime, String department,

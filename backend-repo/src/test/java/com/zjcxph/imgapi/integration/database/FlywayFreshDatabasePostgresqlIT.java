@@ -72,6 +72,10 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             assertThat(firstMigration.migrationsExecuted).isPositive();
             assertThat(flyway.info().applied()).isNotEmpty();
             assertThat(flyway.info().pending()).isEmpty();
+            try (Connection connection = connection(targetUrl); Statement sql = connection.createStatement()) {
+                assertThat(singleString(sql, "SELECT count(*) FROM app.mrr_shelf_registration_event")).isEqualTo("0");
+                assertThat(singleString(sql, "SELECT count(*) FROM app.v_mrr_shelf_registration_current")).isEqualTo("0");
+            }
             assertCoreSchemaAndTables(targetUrl);
             createProbeData(targetUrl);
 
@@ -159,7 +163,7 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
     }
 
     @Test
-    @DisplayName("从 v1.2.0 正式迁移基线升级八个 OSS 迁移并保留业务事实")
+    @DisplayName("从 v1.2.0 正式迁移基线升级 OSS 与上架号登记迁移并保留业务事实")
     void upgradesExactV120ReleaseBaseline() throws Exception {
         String sourceUrl = postgresqlJdbcUrl();
         String adminUrl = databaseUrl(sourceUrl, databaseName(sourceUrl));
@@ -178,8 +182,13 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 String scan = singleString(sql, "SELECT to_jsonb(t)::text FROM app.mr_scan t WHERE bah='7000011'");
                 String checksums = migrationSnapshot(sql, version);
                 var latest = newFlyway(url);
-                assertThat(latest.info().pending()).hasSize(8);
-                assertThat(latest.migrate().migrationsExecuted).isEqualTo(8);
+                assertThat(latest.info().pending()).extracting(info -> info.getVersion().getVersion())
+                        .containsExactly("20261204010000", "20261204020000", "20261204030000",
+                                "20261204040000", "20261204050000", "20261204060000",
+                                "20261204070000", "20261204080000", "20261209190000");
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(9);
+                assertThat(singleString(sql, "SELECT count(*) FROM app.mrr_shelf_registration_event")).isEqualTo("0");
+                assertThat(singleString(sql, "SELECT count(*) FROM app.v_mrr_shelf_registration_current")).isEqualTo("0");
                 assertThat(migrationSnapshot(sql, version)).isEqualTo(checksums);
                 assertThat(singleString(sql, "SELECT to_jsonb(t)::text FROM app.mr_archive t WHERE bah='7000011'")).isEqualTo(archive);
                 assertThat(singleString(sql, "SELECT to_jsonb(t)::text FROM app.mr_scan t WHERE bah='7000011'")).isEqualTo(scan);

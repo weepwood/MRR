@@ -68,3 +68,28 @@ if run_shelf 120 132 '[{"shelf_number":"9223372036854775808","state":"ALLOCATED"
 if run_shelf 120 132 '[{"shelf_number":120,"state":"ALLOCATED"}]' >/dev/null 2>&1; then echo "Untyped evidence accepted" >&2; exit 1; fi
 test "$master_before" = "$("${psql[@]}" -qAtc 'SELECT md5(string_agg(row_to_json(a)::text, chr(10) ORDER BY id)) FROM app.mr_archive a')"
 echo "PASS: 13 shelf classifications, range limits, conflicting registration, high number boundary, malformed evidence (PostgreSQL 16)"
+
+# Registry migration and evidence-to-census integration, isolated synthetic DB only.
+"${psql[@]}" -q -f "$root/backend-repo/src/main/resources/db/migration/V20261209190000__shelf_registration_evidence.sql"
+"${psql[@]}" -q -f "$root/mrr-db/diagnostics/tests/shelf-registry-test.sql"
+"${psql[@]}" -q -c 'GRANT SELECT ON app.v_mrr_shelf_registration_current TO census_reader'
+registered="$("${psql[@]}" -U census_reader -qAtc "SELECT coalesce(jsonb_agg(jsonb_build_object('shelf_number', shelf_number::text, 'state', state)), '[]'::jsonb) FROM app.v_mrr_shelf_registration_current WHERE shelf_number BETWEEN 120 AND 126")"
+test "$(run_shelf 120 121 "$registered")" = "$(printf '120\tUNKNOWN\tABSENT\tGAP_UNVERIFIED\n121\tALLOCATED\tABSENT\tMASTER_MISSING')"
+test "$(run_shelf 126 126 "$registered")" = "$(printf '126\tCONFLICT\tABSENT\tALLOCATION_CONFLICT')"
+if "${psql[@]}" -U census_reader -qc "INSERT INTO app.mrr_shelf_registration_event (shelf_number,source_key,revision,state,evidence_ref,actor_id) VALUES (122,'ledger',1,'VACANT','fixture',1)" >/dev/null 2>&1; then
+  echo "Read-only role may register evidence" >&2; exit 1
+fi
+echo "PASS: registration history, revocation, predecessor checks, append-only protection, read-only rejection, census integration (PostgreSQL 16)"
+
+# Competing revisions: exactly one append can succeed, regardless of scheduling.
+append="INSERT INTO app.mrr_shelf_registration_event (shelf_number,source_key,revision,state,previous_state,evidence_ref,actor_id) VALUES (126,'allocation-ledger',2,'REVOKED','ALLOCATED','competing',1)"
+("${psql[@]}" -q -c "$append" >"$work/race-a.log" 2>&1 && echo ok >"$work/race-a.status" || echo rejected >"$work/race-a.status") &
+a=$!
+("${psql[@]}" -q -c "$append" >"$work/race-b.log" 2>&1 && echo ok >"$work/race-b.status" || echo rejected >"$work/race-b.status") &
+b=$!
+wait "$a"; wait "$b"
+test "$(cat "$work"/race-*.status | sort)" = "$(printf 'ok\nrejected')"
+grep -q 'duplicate key' "$work"/race-*.log
+test "$("${psql[@]}" -qAtc "SELECT count(*) FROM app.mrr_shelf_registration_event WHERE shelf_number=126 AND source_key='allocation-ledger' AND revision=2")" = 1
+test "$("${psql[@]}" -qAtc "SELECT state FROM app.v_mrr_shelf_registration_current WHERE shelf_number=126")" = VACANT
+echo "PASS: competing revision append, exactly one winner, conflict resolved only by explicit revocation"

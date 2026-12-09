@@ -158,6 +158,8 @@ tokens.css（语义令牌，唯一数值源）
 
 实际公式与上下限见 tokens.css，不复制成新常量。
 
+圆角嵌套、图标底座比例、内缩间距与视觉验收的专项候选见[圆角与嵌套几何设计规范](../docs/design/radius-geometry-standard.md)。该方案复用现有令牌，未修改运行时规则。
+
 **G2 连续圆角**（`app.radiusShape = squircle`，`corner-shape: squircle`）只改圆角内侧曲率，不改大小，Chrome/Edge 139+ 之外自动降级为圆弧。它只适用于圆角矩形。开关、滑块、正圆、胶囊，以及由正圆零件组成的复合控件，通过 `--mrr-corner: round` 连同子树退出。新增同类元素沿用 `*-dot` / `*avatar*` / `*swatch` / `*spinner` / `*-marker` 命名，或加 `data-corner="round"`。开关使用唯一 `.el-switch`，迁移期间滑块 `.el-slider/.fa-slider` 均需登记。详见 [corner-shape.css](src/assets/styles/components/corner-shape.css)。
 
 <a id="elevation--depth"></a>

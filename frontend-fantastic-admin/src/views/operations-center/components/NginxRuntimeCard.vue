@@ -112,9 +112,7 @@ onBeforeUnmount(clear)
       <el-button :loading="busy" @click="load('runtime')">
         核对本地进程
       </el-button>
-      <el-tag v-if="runtime" type="info">
-        {{ labels[runtime.state] ?? '未知状态' }}
-      </el-tag>
+      <MrrStatusTag v-if="runtime" tone="info" :label="labels[runtime.state] ?? '未知状态'" />
       <span v-if="runtime">{{ formatDateTime(runtime.observedAt) }}</span>
     </div>
     <template v-if="canManage">

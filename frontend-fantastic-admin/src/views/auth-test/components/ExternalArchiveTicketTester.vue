@@ -156,9 +156,9 @@ function formatJson(value: unknown): string {
   }
 }
 
-function responseType(value: AuthTestResult | null) {
+function responseTone(value: AuthTestResult | null) {
   if (!value) {
-    return 'info'
+    return 'neutral'
   }
   if (value.status >= 200 && value.status < 300) {
     return 'success'
@@ -550,23 +550,17 @@ onMounted(() => {
         <el-table-column prop="clientId" label="Client ID" min-width="180" />
         <el-table-column label="启用" width="90" class-name="mrr-table-status-column">
           <template #default="{ row }">
-            <el-tag :type="row.enabled ? 'success' : 'danger'" effect="plain">
-              {{ row.enabled ? '是' : '否' }}
-            </el-tag>
+            <MrrStatusTag :tone="row.enabled ? 'success' : 'danger'" :label="row.enabled ? '是' : '否'" />
           </template>
         </el-table-column>
         <el-table-column label="Secret" width="110" class-name="mrr-table-status-column">
           <template #default="{ row }">
-            <el-tag :type="row.secretConfigured ? 'success' : 'danger'" effect="plain">
-              {{ row.secretConfigured ? '已配置' : '未配置' }}
-            </el-tag>
+            <MrrStatusTag :tone="row.secretConfigured ? 'success' : 'danger'" :label="row.secretConfigured ? '已配置' : '未配置'" />
           </template>
         </el-table-column>
         <el-table-column label="当前 IP" width="110" class-name="mrr-table-status-column">
           <template #default="{ row }">
-            <el-tag :type="row.requestIpAllowed ? 'success' : 'danger'" effect="plain">
-              {{ row.requestIpAllowed ? '允许' : '拒绝' }}
-            </el-tag>
+            <MrrStatusTag :tone="row.requestIpAllowed ? 'success' : 'danger'" :label="row.requestIpAllowed ? '允许' : '拒绝'" />
           </template>
         </el-table-column>
         <el-table-column label="IP 白名单" min-width="220">
@@ -747,9 +741,7 @@ onMounted(() => {
 
     <MrrSectionCard title="票据响应与处理建议" description="成功后打开 launchUrl；失败时显示可执行的下一步">
       <template #actions>
-        <el-tag :type="responseType(result)" effect="plain">
-          {{ result?.status ?? '未发送' }}
-        </el-tag>
+        <MrrStatusTag :tone="responseTone(result)" :label="String(result?.status ?? '未发送')" />
       </template>
 
       <el-alert

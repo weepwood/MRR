@@ -109,9 +109,7 @@ onBeforeUnmount(clear)
         </el-table-column>
         <el-table-column label="事件" min-width="145" class-name="mrr-table-status-column">
           <template #default="{ row }">
-            <el-tag :type="row.eventType === 'OPENED' ? 'danger' : row.eventType === 'RECOVERED' ? 'success' : 'warning'">
-              {{ labels[row.eventType as keyof typeof labels] }}
-            </el-tag>
+            <MrrStatusTag :tone="row.eventType === 'OPENED' ? 'danger' : row.eventType === 'RECOVERED' ? 'success' : 'warning'" :label="labels[row.eventType as keyof typeof labels]" />
           </template>
         </el-table-column>
         <el-table-column label="运行实例 / 序号" min-width="150">

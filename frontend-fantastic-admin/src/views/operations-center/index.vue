@@ -37,6 +37,7 @@ import AppLoading from '@/components/AppLoading/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import { httpStatusTone } from '@/constants/http-status'
 import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { formatDateTime as formatTime } from '@/utils/display-format'
@@ -329,22 +330,6 @@ function statusType(status: string): 'success' | 'danger' | 'warning' | 'info' {
     return 'danger'
   }
   if (status === 'PROCESSING' || status === 'PENDING') {
-    return 'warning'
-  }
-  return 'info'
-}
-
-function responseType(status?: string): 'success' | 'danger' | 'warning' | 'info' {
-  if (!status) {
-    return 'info'
-  }
-  if (status.startsWith('2') || status.startsWith('3')) {
-    return 'success'
-  }
-  if (status.startsWith('5')) {
-    return 'danger'
-  }
-  if (status.startsWith('4')) {
     return 'warning'
   }
   return 'info'
@@ -680,9 +665,7 @@ onMounted(async () => {
       description="集中发现问题、执行维护、跳转处理、重新验证并保留操作记录。"
     >
       <template #badge>
-        <el-tag v-if="activeTab !== 'overview' && readiness && !operationPending && (activeTab !== 'maintenance' || maintenance)" :type="modeType(readiness.mode)" effect="dark" size="large">
-          {{ modeLabel(readiness.mode) }}
-        </el-tag>
+        <MrrStatusTag v-if="activeTab !== 'overview' && readiness && !operationPending && (activeTab !== 'maintenance' || maintenance)" :tone="modeType(readiness.mode)" :label="modeLabel(readiness.mode)" />
       </template>
       <template #actions>
         <el-button v-if="canManage" :loading="loading.report" @click="downloadDiagnosticReport">
@@ -795,9 +778,7 @@ onMounted(async () => {
                         <strong>{{ check.name }}</strong>
                         <p>{{ check.message }}</p>
                       </div>
-                      <el-tag :type="check.severity === 'CRITICAL' ? 'danger' : 'warning'">
-                        {{ check.severity === 'CRITICAL' ? '严重' : '警告' }}
-                      </el-tag>
+                      <MrrStatusTag :tone="check.severity === 'CRITICAL' ? 'danger' : 'warning'" :label="check.severity === 'CRITICAL' ? '严重' : '警告'" />
                       <el-button v-if="canManage" text type="primary" @click="selectTab('diagnostics')">
                         查看体检
                       </el-button>
@@ -814,9 +795,7 @@ onMounted(async () => {
                     <el-table-column prop="name" label="检查项" />
                     <el-table-column label="状态" width="100" class-name="mrr-table-status-column">
                       <template #default="{ row }">
-                        <el-tag :type="row.passed ? 'success' : row.severity === 'CRITICAL' ? 'danger' : 'warning'">
-                          {{ row.passed ? '通过' : '未通过' }}
-                        </el-tag>
+                        <MrrStatusTag :tone="row.passed ? 'success' : row.severity === 'CRITICAL' ? 'danger' : 'warning'" :label="row.passed ? '通过' : '未通过'" />
                       </template>
                     </el-table-column>
                   </el-table>
@@ -899,9 +878,7 @@ onMounted(async () => {
               <div v-else class="issue-list">
                 <div v-for="node in overview.nasRuntime.nodes" :key="node.ordinal" class="issue-row">
                   <div><strong>节点 {{ node.ordinal }}</strong><p>实际占用 {{ node.inUse }} / {{ node.limit }}</p></div>
-                  <el-tag :type="node.state === 'OPEN' ? 'danger' : node.state === 'CLOSED' ? 'info' : 'warning'">
-                    {{ ({ CLOSED: '未熔断', OPEN: '熔断冷却', HALF_OPEN_READY: '等待探针', HALF_OPEN_ACTIVE: '探针进行中' })[node.state] }}
-                  </el-tag>
+                  <MrrStatusTag :tone="node.state === 'OPEN' ? 'danger' : node.state === 'CLOSED' ? 'info' : 'warning'" :label="({ CLOSED: '未熔断', OPEN: '熔断冷却', HALF_OPEN_READY: '等待探针', HALF_OPEN_ACTIVE: '探针进行中' })[node.state]" />
                 </div>
               </div>
               <el-button text type="primary" @click="focusInvestigation('storage', 'NAS')">
@@ -940,9 +917,7 @@ onMounted(async () => {
                     <el-button text type="primary" @click="focusInvestigation('storage', source.kind)">
                       查看 {{ source.kind }} 历史事件
                     </el-button>
-                    <el-tag v-for="node in source.nodes" :key="node.ordinal" :type="node.state === 'OPEN' ? 'danger' : node.state.startsWith('HALF_OPEN') ? 'warning' : 'info'">
-                      节点 {{ node.ordinal }} · {{ circuitLabels[node.state] || '未知' }}
-                    </el-tag>
+                    <MrrStatusTag v-for="node in source.nodes" :key="node.ordinal" :tone="node.state === 'OPEN' ? 'danger' : node.state.startsWith('HALF_OPEN') ? 'warning' : 'info'" :label="`节点 ${node.ordinal} · ${circuitLabels[node.state] || '未知'}`" />
                   </div>
                 </div>
               </div>
@@ -984,9 +959,7 @@ onMounted(async () => {
                     <strong>{{ event.kind }} 节点 {{ event.ordinal }} · {{ storageEventLabels[event.type] }}</strong>
                     <p>{{ formatTime(event.at) }} · {{ storageEventAdvice[event.type] }}</p>
                   </div>
-                  <el-tag :type="event.type === 'OPENED' ? 'danger' : event.type === 'RECOVERED' ? 'success' : 'warning'">
-                    {{ storageEventLabels[event.type] }}
-                  </el-tag>
+                  <MrrStatusTag :tone="event.type === 'OPENED' ? 'danger' : event.type === 'RECOVERED' ? 'success' : 'warning'" :label="storageEventLabels[event.type]" />
                 </div>
               </div>
               <p class="overview-hint">
@@ -1047,9 +1020,7 @@ onMounted(async () => {
                   </div>
                 </div>
                 <div class="check-actions">
-                  <el-tag :type="check.passed ? 'success' : check.severity === 'CRITICAL' ? 'danger' : 'warning'">
-                    {{ check.passed ? '通过' : check.severity }}
-                  </el-tag>
+                  <MrrStatusTag :tone="check.passed ? 'success' : check.severity === 'CRITICAL' ? 'danger' : 'warning'" :label="check.passed ? '通过' : check.severity" />
                   <el-button v-if="!check.passed && check.actionPath" size="small" @click="navigate(check.actionPath)">
                     {{ check.actionLabel }}
                   </el-button>
@@ -1092,9 +1063,7 @@ onMounted(async () => {
         <MrrSectionCard v-if="contentVerification || contentError" title="单张正文校验" description="最多读取 8 MiB（另读 1 字节判断超限），仅反映本次受控来源，不代表整案完整性。">
           <el-alert v-if="contentError" type="error" :title="contentError" :closable="false" />
           <template v-else-if="contentVerification">
-            <el-tag :type="contentVerification.status === 'VERIFIED' ? 'success' : 'warning'">
-              {{ contentStatusLabels[contentVerification.status] || '未知结果' }}
-            </el-tag>
+            <MrrStatusTag :tone="contentVerification.status === 'VERIFIED' ? 'success' : 'warning'" :label="contentStatusLabels[contentVerification.status] || '未知结果'" />
             <p class="overview-hint">
               读取 {{ formatNumber(contentVerification.bytesRead) }} 字节 · {{ formatTime(contentVerification.checkedAt) }}
             </p>
@@ -1212,9 +1181,7 @@ onMounted(async () => {
           <el-table-column prop="error_message" label="失败原因" min-width="180" show-overflow-tooltip />
           <el-table-column label="状态" width="110" fixed="right" class-name="mrr-table-status-column">
             <template #default="scope">
-              <el-tag :type="statusType(scope.row.status)">
-                {{ scope.row.status }}
-              </el-tag>
+              <MrrStatusTag :tone="statusType(scope.row.status)" :label="scope.row.status" />
             </template>
           </el-table-column>
         </el-table>
@@ -1325,9 +1292,7 @@ onMounted(async () => {
           <div class="issue-list maintenance-checks">
             <div v-for="check in readiness?.checks || []" :key="check.code" class="issue-row">
               <div><strong>{{ check.name }}</strong><p>{{ check.message }}</p></div>
-              <el-tag :type="check.passed ? 'success' : check.severity === 'CRITICAL' ? 'danger' : 'warning'">
-                {{ check.passed ? '通过' : check.severity }}
-              </el-tag>
+              <MrrStatusTag :tone="check.passed ? 'success' : check.severity === 'CRITICAL' ? 'danger' : 'warning'" :label="check.passed ? '通过' : check.severity" />
             </div>
           </div>
         </MrrSectionCard>
@@ -1361,9 +1326,7 @@ onMounted(async () => {
           <el-table-column prop="error_message" label="错误" min-width="180" show-overflow-tooltip />
           <el-table-column label="结果" width="100" fixed="right" class-name="mrr-table-status-column">
             <template #default="scope">
-              <el-tag :type="responseType(scope.row.response_status)">
-                {{ scope.row.response_status || '-' }}
-              </el-tag>
+              <MrrStatusTag :tone="httpStatusTone(scope.row.response_status)" :label="String(scope.row.response_status || '-')" />
             </template>
           </el-table-column>
         </el-table>
@@ -1558,7 +1521,7 @@ onMounted(async () => {
   overflow-wrap: anywhere;
 }
 
-.issue-row > .el-tag,
+.issue-row > .mrr-status-tag,
 .issue-row > .el-button {
   flex: none;
 }

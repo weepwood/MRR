@@ -86,6 +86,32 @@ describe('唯一基础控件归属', () => {
     }
   })
 
+  it('已审计的业务状态页面只保留分类、计数与权限等普通标签', () => {
+    const scopes = [
+      'views/logs/',
+      'views/audit-images/',
+      'views/runtime-errors/',
+      'views/operations-center/',
+      'views/auth-test/',
+    ]
+    const expected: Record<string, number> = {
+      'views/logs/index.vue': 1,
+      'views/audit-images/index.vue': 1,
+      'views/audit-images/components/AuditAnalytics.vue': 2,
+      'views/operations-center/index.vue': 5,
+      'views/operations-center/DeliveryStatusCard.vue': 1,
+      'views/auth-test/index.vue': 1,
+    }
+    const actual: Record<string, number> = {}
+    for (const file of sources(root).filter(file => file.endsWith('.vue'))) {
+      const relative = path.relative(root, file).split(path.sep).join('/')
+      if (!scopes.some(prefix => relative.startsWith(prefix)) && relative !== 'views/oss-browser/OssCapabilityDialog.vue') { continue }
+      const count = [...fs.readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, '').matchAll(/<(?:el-tag|ElTag)(?=[\s/>])/g)].length
+      if (count) { actual[relative] = count }
+    }
+    expect(actual).toEqual(expected)
+  })
+
   it('空态与加载反馈不重新引入原生业务旁路', () => {
     const direct = sources(root).filter(file => file.endsWith('.vue') && !file.includes('/views/ui-components/') && /<(?:el-empty|ElEmpty|el-skeleton|ElSkeleton)(?=[\s/>])/.test(fs.readFileSync(file, 'utf8')))
     expect(direct.map(file => path.relative(root, file))).toEqual([])

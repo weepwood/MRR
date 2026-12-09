@@ -24,10 +24,10 @@ const labels: Record<string, string> = {
   cleanup: '测试对象清理',
 }
 const states = {
-  passed: { label: '通过', type: 'success' as const },
-  failed: { label: '失败', type: 'danger' as const },
-  unknown: { label: '未确认', type: 'warning' as const },
-  skipped: { label: '未执行', type: 'info' as const },
+  passed: { label: '通过', tone: 'success' as const },
+  failed: { label: '失败', tone: 'danger' as const },
+  unknown: { label: '未确认', tone: 'warning' as const },
+  skipped: { label: '未执行', tone: 'neutral' as const },
 }
 const canWrite = computed(() => !!settings.value?.writeEnabled && secure.value && !loading.value && !running.value)
 async function open() {
@@ -127,9 +127,7 @@ defineExpose({ open })
         <div v-for="check in report.checks" :key="check.id" class="probe-check">
           <div><strong>{{ labels[check.id] || check.id }}</strong><p>{{ check.message }}</p></div>
           <div class="probe-check-state">
-            <el-tag :type="states[check.status]?.type || 'info'" size="small">
-              {{ states[check.status]?.label || '未确认' }}
-            </el-tag><small>{{ check.status === 'skipped' ? '—' : `${check.elapsedMs} ms` }}</small>
+            <MrrStatusTag :tone="states[check.status]?.tone || 'neutral'" :label="states[check.status]?.label || '未确认'" /><small>{{ check.status === 'skipped' ? '—' : `${check.elapsedMs} ms` }}</small>
           </div>
         </div>
         <p v-if="report.probePrefix" class="probe-note">

@@ -111,9 +111,7 @@ function record(event: AuthTestHistoryEvent) {
             <el-table-column prop="path" label="路径" min-width="260" show-overflow-tooltip />
             <el-table-column label="状态" width="90" class-name="mrr-table-status-column">
               <template #default="{ row }">
-                <el-tag :type="row.status >= 200 && row.status < 300 ? 'success' : 'danger'" effect="plain">
-                  {{ row.status }}
-                </el-tag>
+                <MrrStatusTag :tone="row.status >= 200 && row.status < 300 ? 'success' : 'danger'" :label="String(row.status)" />
               </template>
             </el-table-column>
             <el-table-column label="耗时" width="110">
@@ -123,9 +121,7 @@ function record(event: AuthTestHistoryEvent) {
             </el-table-column>
             <el-table-column label="检查结论" width="100" class-name="mrr-table-status-column">
               <template #default="{ row }">
-                <el-tag v-if="row.outcome" :type="row.outcome === 'passed' ? 'success' : row.outcome === 'warning' ? 'warning' : 'danger'" effect="plain">
-                  {{ row.outcome === 'passed' ? '通过' : row.outcome === 'warning' ? '需关注' : '未通过' }}
-                </el-tag>
+                <MrrStatusTag v-if="row.outcome" :tone="row.outcome === 'passed' ? 'success' : row.outcome === 'warning' ? 'warning' : 'danger'" :label="row.outcome === 'passed' ? '通过' : row.outcome === 'warning' ? '需关注' : '未通过'" />
                 <span v-else>—</span>
               </template>
             </el-table-column>

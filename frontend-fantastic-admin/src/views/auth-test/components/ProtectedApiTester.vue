@@ -68,9 +68,9 @@ function formatJson(value: unknown): string {
   }
 }
 
-function responseType(value: AuthTestResult | null) {
+function responseTone(value: AuthTestResult | null) {
   if (!value) {
-    return 'info'
+    return 'neutral'
   }
   if (value.status >= 200 && value.status < 300) {
     return 'success'
@@ -156,9 +156,7 @@ function useCurrentToken() {
 
     <MrrSectionCard title="接口响应" description="保留 HTTP 状态、响应头和业务响应体">
       <template #actions>
-        <el-tag :type="responseType(result)" effect="plain">
-          {{ result?.status ?? '未发送' }}
-        </el-tag>
+        <MrrStatusTag :tone="responseTone(result)" :label="String(result?.status ?? '未发送')" />
       </template>
       <div class="response-summary">
         <span>状态文本</span>

@@ -79,9 +79,7 @@ onMounted(refresh)
         {{ count(partition.copyLag) }}
       </el-descriptions-item>
       <el-descriptions-item label="默认分区">
-        <el-tag :type="partition.defaultPartitionHasRows === true ? 'warning' : 'info'">
-          {{ state(partition.defaultPartitionHasRows, '有数据', '无数据') }}
-        </el-tag>
+        <MrrStatusTag :tone="partition.defaultPartitionHasRows === true ? 'warning' : 'info'" :label="state(partition.defaultPartitionHasRows, '有数据', '无数据')" />
       </el-descriptions-item>
       <el-descriptions-item label="切换后旧表">
         {{ state(partition.legacyTablePresent, '仍保留', '不存在') }}

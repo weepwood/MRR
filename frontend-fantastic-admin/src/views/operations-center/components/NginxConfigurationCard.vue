@@ -130,9 +130,7 @@ onBeforeUnmount(clear)
 <template>
   <MrrSectionCard v-if="canRead" title="Nginx 配置检查" description="仅固定本地安装路径与语法校验；不修改配置、不重载或启停服务。">
     <div class="nginx-actions">
-      <el-tag v-if="status" :type="status.state === 'AVAILABLE' ? 'success' : 'info'">
-        {{ statusLabels[status.state] }}
-      </el-tag>
+      <MrrStatusTag v-if="status" :tone="status.state === 'AVAILABLE' ? 'success' : 'info'" :label="statusLabels[status.state]" />
       <el-button :loading="busy" :disabled="checking" @click="load">
         刷新配置状态
       </el-button>

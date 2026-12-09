@@ -19,6 +19,7 @@ import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import MrrUserSearchSelect from '@/components/MrrUserSearchSelect/index.vue'
 import { useCrudList } from '@/composables/useCrudList'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
+import { httpStatusTone } from '@/constants/http-status'
 import { useUserStore } from '@/store/modules/user'
 import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import useVisibleInterval from '@/utils/composables/useVisibleInterval'
@@ -270,15 +271,6 @@ function methodTagType(method: string) {
   if (method === 'PUT' || method === 'PATCH') return 'warning'
   return 'info'
 }
-
-function statusTagType(status: string | number) {
-  const code = Number(status)
-  if (Number.isNaN(code)) return 'info'
-  if (code >= 500) return 'danger'
-  if (code >= 400) return 'warning'
-  if (code >= 200) return 'success'
-  return 'info'
-}
 </script>
 
 <template>
@@ -399,7 +391,7 @@ function statusTagType(status: string | number) {
         </el-table-column>
         <el-table-column prop="responseStatus" label="状态码" width="92" class-name="mrr-table-status-column">
           <template #default="{ row }">
-            <el-tag :type="statusTagType(row.responseStatus)">{{ row.responseStatus || '-' }}</el-tag>
+            <MrrStatusTag :tone="httpStatusTone(row.responseStatus)" :label="String(row.responseStatus || '-')" />
           </template>
         </el-table-column>
         <el-table-column prop="executeTime" label="耗时" width="100" align="right">

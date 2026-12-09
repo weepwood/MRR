@@ -92,9 +92,9 @@ function formatJson(value: unknown): string {
   }
 }
 
-function responseType(value: AuthTestResult | null) {
+function responseTone(value: AuthTestResult | null) {
   if (!value) {
-    return 'info'
+    return 'neutral'
   }
   return value.status >= 200 && value.status < 300 ? 'success' : 'danger'
 }
@@ -239,9 +239,7 @@ async function copyToken() {
   <div class="tester-grid">
     <MrrSectionCard title="用户名密码登录" description="POST /api/v1/auth/login">
       <template #actions>
-        <el-tag :type="loginSucceeded ? 'success' : 'info'" effect="plain">
-          {{ loginSucceeded ? '已取得 Token' : '等待测试' }}
-        </el-tag>
+        <MrrStatusTag :tone="loginSucceeded ? 'success' : 'info'" :label="loginSucceeded ? '已取得 Token' : '等待测试'" />
       </template>
 
       <el-form label-position="top">
@@ -270,9 +268,7 @@ async function copyToken() {
 
       <div class="response-summary">
         <span>HTTP 状态</span>
-        <el-tag :type="responseType(result)" effect="plain">
-          {{ result?.status ?? '—' }}
-        </el-tag>
+        <MrrStatusTag :tone="responseTone(result)" :label="String(result?.status ?? '—')" />
         <span>耗时</span>
         <strong>{{ result ? `${result.durationMs} ms` : '—' }}</strong>
       </div>

@@ -361,7 +361,7 @@ function summaryDisplay(row: SystemErrorEvent) {
   return summary
 }
 
-function levelTagType(level: string) {
+function levelTone(level: string) {
   return level === 'ERROR' ? 'danger' : 'warning'
 }
 </script>
@@ -480,7 +480,7 @@ function levelTagType(level: string) {
         </el-table-column>
         <el-table-column prop="level" label="级别" width="90" class-name="mrr-table-status-column">
           <template #default="{ row }">
-            <el-tag :type="levelTagType(row.level)">{{ row.level }}</el-tag>
+            <MrrStatusTag :tone="levelTone(row.level)" :label="row.level" />
           </template>
         </el-table-column>
         <el-table-column prop="module" label="模块" min-width="132">
@@ -544,7 +544,7 @@ function levelTagType(level: string) {
             </el-button>
           </el-descriptions-item>
           <el-descriptions-item label="级别">
-            <el-tag :type="levelTagType(current.level)">{{ current.level }}</el-tag>
+            <MrrStatusTag :tone="levelTone(current.level)" :label="current.level" />
           </el-descriptions-item>
           <el-descriptions-item label="累计次数">{{ current.occurrenceCount }}</el-descriptions-item>
           <el-descriptions-item label="模块">{{ current.module || '-' }}</el-descriptions-item>

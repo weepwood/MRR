@@ -78,9 +78,7 @@ onBeforeUnmount(() => { generation++ })
         <p>{{ check.description }}</p>
         <code>GET {{ check.path }}</code>
         <div class="check-result" role="status" aria-live="polite">
-          <el-tag v-if="running === check.id" type="info">
-            检查中
-          </el-tag>
+          <MrrStatusTag v-if="running === check.id" tone="info" label="检查中" />
           <template v-else-if="results[check.id]">
             <strong class="outcome" :data-outcome="results[check.id]!.outcome">
               {{ labels[results[check.id]!.outcome] }}

@@ -22,6 +22,7 @@ test('运行错误详情拒绝错位响应、可重试且关闭后清除旧详�
   await dialog.getByRole('button', { name: /重试/ }).click()
   await expect(dialog.getByText('合成异常摘要：无真实运行堆栈')).toBeVisible()
   await expect(dialog.getByText('DEMO-ERR-001', { exact: true })).toBeVisible()
+  await expect(dialog.locator('.mrr-status-tag--danger')).toHaveText('ERROR')
   await page.keyboard.press('Escape')
   await expect(dialog).not.toBeVisible()
   await page.getByRole('row').filter({ hasText: 'DEMO-ERR-002' }).getByRole('button', { name: '详情', exact: true }).click()

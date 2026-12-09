@@ -20,6 +20,7 @@ import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import MrrUserSearchSelect from '@/components/MrrUserSearchSelect/index.vue'
 import { useCrudList } from '@/composables/useCrudList'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
+import { httpStatusTone } from '@/constants/http-status'
 import { useUserStore } from '@/store/modules/user'
 import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import { checkSessionPermission } from '@/utils/permission'
@@ -392,15 +393,6 @@ function formatDateTime(value: unknown) {
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('zh-CN', { hour12: false })
 }
 
-function statusTagType(status: string | number) {
-  const code = Number(status)
-  if (Number.isNaN(code)) return 'info'
-  if (code >= 500) return 'danger'
-  if (code >= 400) return 'warning'
-  if (code >= 200 && code < 400) return 'success'
-  return 'info'
-}
-
 function actionLabel(value?: string) {
   return actionOptions.find(item => item.value === value)?.label || value || '-'
 }
@@ -453,7 +445,7 @@ onMounted(loadData)
         <el-table-column label="身份证号" width="190" show-overflow-tooltip><template #default="{ row }"><span class="audit-mono">{{ auditIdentifiers(row).idCard }}</span></template></el-table-column>
         <el-table-column prop="auditDescription" label="访问类型" min-width="160" class-name="mrr-table-status-column"><template #default="{ row }"><el-tag effect="plain">{{ row.auditDescription || actionLabel(row.auditAction) }}</el-tag></template></el-table-column>
         <el-table-column prop="clientIp" label="客户端 IP" width="148" show-overflow-tooltip><template #default="{ row }"><span class="audit-mono">{{ row.clientIp || '-' }}</span></template></el-table-column>
-        <el-table-column prop="responseStatus" label="状态码" width="92" class-name="mrr-table-status-column"><template #default="{ row }"><el-tag :type="statusTagType(row.responseStatus)">{{ row.responseStatus || '-' }}</el-tag></template></el-table-column>
+        <el-table-column prop="responseStatus" label="状态码" width="92" class-name="mrr-table-status-column"><template #default="{ row }"><MrrStatusTag :tone="httpStatusTone(row.responseStatus)" :label="String(row.responseStatus || '-')" /></template></el-table-column>
         <el-table-column prop="executeTime" label="耗时(ms)" width="105" align="right" />
         <el-table-column label="操作" :width="detailActionColumnWidth" fixed="right" align="center">
           <template #default="{ row }">

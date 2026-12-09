@@ -35,6 +35,7 @@ test('OSS标签按需执行有限只读检查并记录摘要', async ({ page }) 
   await page.getByRole('tab', { name: '请求记录', exact: true }).click()
   await expect(page.locator('.el-table__body-wrapper')).toContainText('OSS 目录可读性')
   await expect(page.locator('.el-table__body-wrapper')).toContainText('需关注')
+  await expect(page.locator('.el-table__body-wrapper .mrr-status-tag--warning').filter({ hasText: '需关注' })).toBeVisible()
 })
 
 test('切换标签页使在途结果失效，重新进入仍为未执行', async ({ page }) => {

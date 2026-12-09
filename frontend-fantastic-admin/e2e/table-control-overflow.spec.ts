@@ -74,3 +74,20 @@ test('超长未知迁移状态保留完整标签，长 Request ID 保留复制�
     return text.scrollWidth > text.clientWidth && button.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1
   })).toBe(true)
 })
+
+test('HTTP 传输结果状态颜色统一，未知值不冒充成功', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  const samples = [200, 304, 403, 503, 0, 600]
+  await page.route('**/api/v1/logs/search**', route => route.fulfill({ json: {
+    code: 200,
+    data: { list: samples.map((responseStatus, index) => ({ id: index + 1, requestId: `synthetic-${index}`, username: 'synthetic', method: 'GET', requestUri: `/test/${index}`, responseStatus, accessTime: '2026-11-26T10:00:00' })), total: samples.length, page: 1, size: 20 },
+  } }))
+  await page.goto('/logs')
+  for (const [index, tone] of ['success', 'success', 'warning', 'danger', 'neutral', 'neutral'].entries()) {
+    const row = page.getByRole('row').filter({ hasText: `/test/${index}` })
+    const tag = row.locator('.mrr-status-tag')
+    await expect(tag).toHaveText(String(samples[index] || '-'))
+    await expect(tag).toHaveClass(new RegExp(`mrr-status-tag--${tone}`))
+    await expect(row.locator('.el-tag')).toHaveText('GET')
+  }
+})

@@ -42,6 +42,7 @@ import { hasPermission } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 import ArchiveManifestCard from './ArchiveManifestCard.vue'
+import ArchiveReconciliationWorkbench from './components/ArchiveReconciliationWorkbench.vue'
 import ArchiveScanInspector from './components/ArchiveScanInspector.vue'
 import CensusWorkbench from './components/CensusWorkbench.vue'
 import QualityCaseReview from './components/QualityCaseReview.vue'
@@ -932,6 +933,9 @@ onMounted(() => {
         </div>
       </el-tab-pane>
 
+      <el-tab-pane v-if="!archiveOnly && canRepair" label="主数据对账" name="reconciliation" lazy>
+        <ArchiveReconciliationWorkbench :active="activeTab === 'reconciliation'" />
+      </el-tab-pane>
       <el-tab-pane v-if="!archiveOnly && canRepair" label="历史普查" name="census" lazy>
         <CensusWorkbench :active="activeTab === 'census'" @locate="locateCensusShelf" />
       </el-tab-pane>

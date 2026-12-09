@@ -236,3 +236,11 @@ P1 本地前向迁移 V20261210070000__archive_source_reconciliation.sql。目�
 - archive_statistics_support_v1：按单主档利用archive_id索引读取最多51条当前关联统计记录；独立解析确认编号一致后，判断是否至少一条统计记录支持全部当前非空主档元数据。未发现单一支持来源并非证明过去使用MAX拼接或主档错误（可能有人工修订、其他来源、来源删除或未关联）；支持也不是权威事实证明。达到51行返回LIMIT_REACHED、计数下界，不作完整性结论；未涵盖未关联来源。新增两个独立只读psql诊断脚本，10s语句/1s锁超时，不返回字段原值；内部ID仍需受控授权。无HTTP/前端入口。物理I/O与生产执行计划尚待验证。
 - 验证：Java21+隔离PG16，FlywayFreshDatabasePostgresqlIT、DataRelationOverviewPostgresqlIT、DataQualityRepairOrderPostgresqlIT 共32项通过，0失败/跳过。新增合成测试使用正常写入及字段比较的独立合成值，覆盖日期格式匹配、差异、非法日期/负页数、单一来源不支持/支持、51条上限、游标、建档/关联候选、仅SJH、错误关联、非法参数、原数据保留及旧迁移兼容。首次组合命令被安全检查拦截，未执行；随后不绕过数据库触发器，使用正常合成数据验证。新对账ORPHAN、历史统计未关联、多来源权威冲突、真实业务只读角色权限及性能未单独验收。代码自审非独立审批。
 - 回滚：未部署可撤销；部署后不调用新增函数即无行为变化；需要清理则前向迁移按依赖顺序移除新增函数。未访问生产数据库、未发布。下一阶段先建立主档候选及来源冲突清单的实际受控查询入口，再推进统计写入的字段融合预演；待医院确认权威来源、编号唯一性与阈值后才切换正式写入规则。
+
+## M2.2：主数据对账工作台接入
+
+P1 本地变更：新增 ArchiveReconciliationService/Controller，GET /api/v1/system/data-relations/reconciliation/rows 与 /master/{id}/support；复用 M1/M2 SQL 契约，不新增迁移、写入路径或自动融合。
+- 双管理权限、当前权限复核、强制披露 INTENT/OUTCOME、private,no-store；只读 REPEATABLE READ 事务，5秒事务/4秒SQL/1秒锁超时。固定 MASTER/STATISTICS/BOX 三来源，1..100页大小，参数化游标。首次读取主键上下界，后续沿用上界；不把主键范围当记录总数。极小 bigint 主键无法由现有排他游标完整覆盖时首次读取明确拒绝，不静默漏读；不同页面是不同当前观测，不保证跨页快照一致。ID以字符串返回，字段比较仅返回九个状态，不披露原始患者属性。
+- 现有数据关联增加仅双管理权限可见的「主数据对账」懒加载页签，复用 MrrSectionCard/MrrStatusTag/MrrCursorPagination/MrrDialog。当前/候选主档分别展示；主档来源证据按需查询，统计字段差异查看独立候选；仅SJH及建档候选不提供写入按钮。切换来源/页签/账号时取消读取与清理上下文；403清空当前结果，防止旧响应回填。Mock为独立合成数据，特意覆盖超过JS安全整数的ID和53条主档分页。
+- 验证：Java21+隔离PG16，FlywayFreshDatabasePostgresqlIT、DataRelationOverviewPostgresqlIT、DataQualityRepairOrderPostgresqlIT、InternalDisclosureAuditPostgresqlIT、DiagnosticEndpointPermissionsTest 共63项通过，0失败/跳过。新增服务测试覆盖上界、游标、字符串ID、候选字段最小化、权限拒绝、支持查询；MockMvc结合真实审计账本验证两入口403/503、先INTENT后披露及no-store。部分权限与业务服务采用Mock。前端vue-tsc、变更范围ESLint/Stylelint通过，Mock dev/pages各262/262静态匹配，原工作台5文件50项单测通过，独立9177 Chromium新增2项通过，验证大整数显示、50+3条分页、返回上一页、来源证据、差异状态、候选缺失、装箱候选及403清空。初次类型检查发现readonly数组与表格契约不一致，另有样式缩进检查失败，修复后复验通过。测试生成的无关env声明已恢复。
+- 自审范围：当前实现是逐页诊断，不是全量统计、任务化普查或跨页历史快照；尚无按异常分类的全局过滤/聚合、实际候选字段值核实入口、真实HTTP端到端/真实账号权限或生产执行计划验收。未新增迁移、不访问生产、不修改业务数据、不切换原写入触发器、不推送发布。下一步优先 M3/M4 建档/字段融合预演，明确权威来源、并发及证据契约，再考虑受控写入。回滚为移除新页签/API，已有只读SQL保留。

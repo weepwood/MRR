@@ -1,0 +1,32 @@
+import type { ReconciliationKind, ReconciliationRow } from '@/api/modules/archive-reconciliation'
+import { demoError, demoOk } from './response'
+
+const masters: ReconciliationRow[] = Array.from({ length: 53 }, (_, index) => ({
+  id: String(BigInt('9007199254740993') + BigInt(index)),
+  identity_state: index === 1 ? 'IDENTITY_INSUFFICIENT' : 'COMPLETE',
+  resolution_state: index === 0 ? 'AMBIGUOUS' : index === 1 ? 'IDENTITY_INSUFFICIENT' : 'UNIQUE_MATCH',
+  candidate_count_lower_bound: index === 0 ? 2 : index === 1 ? 0 : 1,
+  rule_version: 1,
+}))
+const sources: ReconciliationRow[] = [
+  { id: '1', current_archive_id: masters[3].id, candidate_archive_id: masters[2].id, identity_state: 'COMPLETE', resolution_state: 'UNIQUE_MATCH', link_state: 'LINKED_WRONG_TARGET', proposal_state: 'REVIEW_REQUIRED', candidate_count_lower_bound: 1, rule_version: 1, patient_id_state: 'MATCH', patient_name_state: 'DIFFERENT', inpatient_department_state: 'MASTER_EMPTY', device_id_state: 'BOTH_EMPTY', operator_no_state: 'MATCH', archive_type_state: 'SOURCE_EMPTY', archive_date_state: 'MATCH', discharge_date_state: 'INVALID_SOURCE', page_count_state: 'MATCH' },
+  { id: '2', current_archive_id: null, candidate_archive_id: null, identity_state: 'COMPLETE', resolution_state: 'NO_MATCH', link_state: 'UNLINKED', proposal_state: 'MASTER_CANDIDATE_REVIEW', candidate_count_lower_bound: 0, rule_version: 1 },
+]
+const boxes: ReconciliationRow[] = [{ id: '1', current_archive_id: null, candidate_archive_id: null, identity_state: 'SHELF_ONLY', resolution_state: 'SHELF_ONLY_CANDIDATE', link_state: 'UNLINKED', proposal_state: 'REVIEW_REQUIRED', candidate_count_lower_bound: 1, rule_version: 1 }]
+const rowsByKind: Record<ReconciliationKind, ReconciliationRow[]> = { MASTER: masters, STATISTICS: sources, BOX: boxes }
+export function demoReconciliationRows(query: Record<string, unknown>) {
+  const kind = String(query.kind ?? '') as ReconciliationKind
+  if (!Object.hasOwn(rowsByKind, kind)) { return demoError(400, '无效对账来源') }
+  const all = rowsByKind[kind]
+  const upperId = String(query.upper ?? all[all.length - 1]?.id)
+  const after = String(query.after ?? '-9223372036854775808')
+  const limit = Number(query.limit ?? 50)
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !/^-?\d+$/.test(after) || !/^-?\d+$/.test(upperId)) { return demoError(400, '无效对账分页范围') }
+  const eligible = all.filter(row => BigInt(row.id) > BigInt(after) && BigInt(row.id) <= BigInt(upperId))
+  const rows = eligible.slice(0, limit)
+  return demoOk({ rows, upperId, nextCursor: eligible.length > limit ? rows[rows.length - 1].id : null })
+}
+export function demoStatisticsSupport(id: string) {
+  if (!masters.some(row => row.id === id)) { return demoError(404, '当前主档不存在') }
+  return demoOk({ master_id: id, support_state: id === masters[0].id ? 'NO_IDENTITY_CONSISTENT_SOURCE' : 'NO_SINGLE_SOURCE_SUPPORT_OBSERVED', linked_count_lower_bound: 2, consistent_source_count_lower_bound: id === masters[0].id ? 0 : 2, supporting_source_count_lower_bound: 0 })
+}

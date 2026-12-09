@@ -1093,6 +1093,40 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             org.assertj.core.api.Assertions.assertThatThrownBy(()->jdbc.queryForList("SELECT * FROM app.archive_source_reconciliation_v1('BOX',0,7,1001)")).isInstanceOf(org.springframework.dao.DataAccessException.class);
             assertThat(jdbc.queryForObject("SELECT patient_name FROM app.mr_archive WHERE id=?",String.class,master)).isEqualTo("Synthetic A");
             assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_statistics WHERE id=?",Long.class,first)).isEqualTo(master);
+            var access=org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class);
+            var service=new com.zjcxph.imgapi.service.ArchiveReconciliationService(jdbc,access);
+            var tx=new org.springframework.transaction.support.TransactionTemplate(new org.springframework.jdbc.datasource.DataSourceTransactionManager(ds));
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->service.page("MASTER",null,null,1)))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("登录");
+            var actor=new com.zjcxph.imgapi.common.AuthSession();actor.setId(42L);
+            com.zjcxph.imgapi.utils.AuthContext.setCurrentUser(actor);
+            try {
+                var page=tx.execute(t->service.page("MASTER",null,null,1));
+                assertThat(page.rows()).hasSize(1);
+                assertThat(page.rows().getFirst().get("id")).isInstanceOf(String.class);
+                assertThat(page.nextCursor()).isEqualTo(page.rows().getFirst().get("id"));
+                long newMaster=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('999') RETURNING id",Long.class);
+                var next=tx.execute(t->service.page("MASTER",Long.valueOf(page.nextCursor()),Long.valueOf(page.upperId()),100));
+                assertThat(next.upperId()).isEqualTo(page.upperId());
+                assertThat(next.nextCursor()).isNull();
+                assertThat(next.rows()).noneMatch(r->Long.toString(newMaster).equals(r.get("id")));
+                var stats=tx.execute(t->service.page("STATISTICS",null,null,1));
+                assertThat(stats.rows().getFirst()).containsEntry("current_archive_id",Long.toString(master))
+                    .containsEntry("candidate_archive_id",Long.toString(replacement)).containsEntry("link_state","LINKED_WRONG_TARGET");
+                assertThat(stats.rows().getFirst()).containsKey("patient_name_state").doesNotContainKeys("patient_name","bah","sjh","candidate_field_states");
+                var boxesPage=tx.execute(t->service.page("BOX",null,null,100));
+                assertThat(boxesPage.rows()).hasSize(2);
+                assertThat(tx.<java.util.Map<String,Object>>execute(t->service.support(master))).containsEntry("master_id",Long.toString(master));
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->service.page("MASTER",1L,null,50)))
+                    .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+                org.mockito.Mockito.doThrow(new com.zjcxph.imgapi.exception.BusinessException(403,"denied"))
+                    .when(access).require(42L,"system:manage","record:manage");
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->service.support(master)))
+                    .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("denied");
+            } finally {
+                com.zjcxph.imgapi.utils.AuthContext.clear();
+            }
+
         } finally {
             dropDatabase(adminUrl,database);
         }

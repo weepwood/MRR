@@ -15,6 +15,7 @@ const apiMocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/modules/data-relations', () => apiMocks)
+vi.mock('../components/ArchiveReconciliationWorkbench.vue', () => ({ default: { template: '<div>主数据对账</div>' } }))
 vi.mock('../components/CensusWorkbench.vue', () => ({ default: { template: '<div>历史普查工作台</div>' } }))
 vi.mock('@/api/modules/classification', () => ({ getReviewImage: vi.fn() }))
 vi.mock('@/api/modules/repair-orders', () => ({ listRepairOrders: vi.fn(), getRepairEvents: vi.fn(), proposeRepairOrder: vi.fn(), actOnRepairOrder: vi.fn() }))

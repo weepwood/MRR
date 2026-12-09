@@ -55,7 +55,7 @@ body .el-drawer.mrr-drawer-shell {
   color: var(--mrr-card-foreground);
   background: var(--mrr-card);
   border-radius: 0;
-  box-shadow: -1px 0 0 0 hsl(var(--border));
+  box-shadow: var(--mrr-shadow-dialog);
 }
 
 body .el-drawer.mrr-drawer-shell.mrr-settings-drawer {

@@ -83,6 +83,11 @@ for (const [palette, scheme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'li
       await trigger.click()
       const dialog = page.getByRole('dialog', { name: title, exact: true })
       await expect(dialog).toBeVisible()
+      await expect(dialog.locator('.mrr-dialog-shell--business')).toBeVisible()
+      expect(await dialog.evaluate(el => el.closest('.el-overlay')?.parentElement === document.body)).toBe(true)
+      if (target === 'records') {
+        await expect(dialog.locator('.el-dialog__footer')).toHaveCount(0)
+      }
       await expect(page.locator('.el-overlay:visible.dialog-fade-enter-active')).toHaveCount(0)
       const result = await sampleClose(dialog, 'header')
       const visible = result.frames.filter(frame => frame.display !== 'none' && frame.height > 0)

@@ -23,6 +23,7 @@ import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
@@ -701,15 +702,15 @@ onMounted(refreshAll)
       </template>
     </MrrDataTablePanel>
 
-    <el-dialog
+    <MrrDialog
       v-model="dialogVisible"
       align-center
       :title="dialogTitle"
       width="min(620px, calc(100% - 24px))"
       destroy-on-close
-      :close-on-click-modal="!submitting"
+      :close-on-click-overlay="!submitting"
       :close-on-press-escape="!submitting"
-      :show-close="!submitting"
+      :closable="!submitting"
       @close="dialogVisible = false"
       @closed="afterEditClosed"
     >
@@ -761,7 +762,7 @@ onMounted(refreshAll)
           保存
         </el-button>
       </template>
-    </el-dialog>
+    </MrrDialog>
   </MrrPageShell>
 </template>
 

@@ -38,7 +38,7 @@ const wrappers: ReturnType<typeof shallowMount>[] = []
 function setup() {
   const wrapper = shallowMount(Dialog, {
     props: { modelValue: true, patient: patient(1) },
-    global: { stubs: { 'el-form': Form, 'el-dialog': { template: '<div><slot /><slot name="footer" /></div>' }, 'el-alert': true, 'el-form-item': true, 'el-button': true } },
+    global: { stubs: { 'el-form': Form, 'MrrDialog': { template: '<div><slot /><slot name="footer" /></div>' }, 'el-alert': true, 'el-form-item': true, 'el-button': true } },
   })
   wrappers.push(wrapper)
   return { wrapper, vm: wrapper.vm as unknown as State }

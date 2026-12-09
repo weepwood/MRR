@@ -9,6 +9,7 @@ import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrCursorPagination from '@/components/MrrCursorPagination/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
@@ -463,7 +464,7 @@ function typeLabel(value: unknown) {
       </template>
     </MrrDataTablePanel>
 
-    <el-dialog v-model="detailVisible" align-center title="记录详情" width="720px" :close-on-click-modal="false">
+    <MrrDialog v-model="detailVisible" align-center title="记录详情" width="720px" :footer="false" :destroy-on-close="false" :close-on-click-overlay="false">
       <el-descriptions v-if="currentRecord" direction="vertical" class="mrr-detail-descriptions" :column="isNarrowScreen ? 1 : 2" border>
         <el-descriptions-item label="病案号">
           {{ currentRecord.bah || '-' }}
@@ -507,7 +508,7 @@ function typeLabel(value: unknown) {
           {{ currentRecord.checksumMd5 || '-' }}
         </el-descriptions-item>
       </el-descriptions>
-    </el-dialog>
+    </MrrDialog>
   </MrrPageShell>
 </template>
 

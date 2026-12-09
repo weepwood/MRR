@@ -57,6 +57,59 @@ describe('唯一基础控件归属', () => {
     expect(fs.readFileSync(path.join(root, 'components/MrrDrawer/index.vue'), 'utf8')).toContain('<el-drawer')
   })
 
+  it('业务浮层原生旁路只能出现在迁移清单，禁止新增分叉', () => {
+    // Transitional inventory, not permanent exceptions. Remove entries only
+    // after migrating the caller and verifying its behavior. Gallery comparisons
+    // intentionally exercise both the underlying primitive and the wrapper.
+    const pending: Record<string, Record<string, number>> = {
+      dialog: {
+        'components/MrrStorageBrowser/Preview.vue': 1,
+        'components/ScanQueryDiagnostics/index.vue': 1,
+        'views/audit-images/index.vue': 1,
+        'views/home/DashboardWorkspace.vue': 1,
+        'views/logs/index.vue': 1,
+        'views/ocr-batches/index.vue': 1,
+        'views/oss-browser/OssCapabilityDialog.vue': 1,
+        'views/oss-browser/OssCredentialDialog.vue': 1,
+        'views/oss-migration/index.vue': 2,
+        'views/patients/components/PatientImportDialog.vue': 1,
+        'views/runtime-errors/index.vue': 1,
+        'views/settings/components/DepartmentThemeSettings.vue': 1,
+        'views/statistics/archive/components/ArchiveHeader.vue': 1,
+      },
+      drawer: {
+        'views/data-relations/index.vue': 1,
+        'views/oss-migration/index.vue': 1,
+        'views/oss-migration/components/ArchiveMigrationHistory.vue': 1,
+      },
+      tooltip: {
+        'components/MrrStorageBrowser/index.vue': 1,
+        'components/MrrTableActions/index.vue': 1,
+        'views/home/DashboardWorkspace.vue': 1,
+        'views/permissions/index.vue': 1,
+        'views/scan-img/index.vue': 2,
+      },
+    }
+    const owners: Record<string, string> = {
+      dialog: 'components/MrrDialog/index.vue',
+      drawer: 'components/MrrDrawer/index.vue',
+      tooltip: 'components/MrrTooltip/index.vue',
+    }
+    const vueSources = sources(root).filter(file => file.endsWith('.vue'))
+    for (const [kind, entries] of Object.entries(pending)) {
+      const actual: Record<string, number> = {}
+      for (const file of vueSources) {
+        const relative = path.relative(root, file).split(path.sep).join('/')
+        if (relative === owners[kind] || relative.startsWith('views/ui-components/')) { continue }
+        const source = fs.readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, '')
+        const pascal = kind.charAt(0).toUpperCase() + kind.slice(1)
+        const count = [...source.matchAll(new RegExp(`<(?:el-${kind}|El${pascal})(?=[\\s/>])`, 'g'))].length
+        if (count) { actual[relative] = count }
+      }
+      expect(actual, `${kind}: 移除已迁移条目，不新增原生旁路`).toEqual(entries)
+    }
+  })
+
   it('提示与轻量气泡不恢复旧浮层实现', () => {
     for (const component of ['FaTooltip', 'FaPopover']) {
       expect(fs.existsSync(path.join(root, 'ui/components', component))).toBe(false)

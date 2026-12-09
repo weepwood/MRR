@@ -53,7 +53,7 @@ interface State {
 }
 const wrappers: ReturnType<typeof shallowMount>[] = []
 async function setup() {
-  const wrapper = shallowMount(Page, { global: { stubs: { 'el-button': true, 'el-dialog': true, 'el-form': true, 'el-form-item': true, 'el-table': true, 'el-table-column': true, 'el-pagination': true, 'el-segmented': true, 'el-input': true, 'el-select': true, 'el-option': true, 'el-tag': true, 'FaIcon': true, 'MrrMetricCard': true } } })
+  const wrapper = shallowMount(Page, { global: { stubs: { 'el-button': true, 'MrrDialog': true, 'el-form': true, 'el-form-item': true, 'el-table': true, 'el-table-column': true, 'el-pagination': true, 'el-segmented': true, 'el-input': true, 'el-select': true, 'el-option': true, 'el-tag': true, 'FaIcon': true, 'MrrMetricCard': true } } })
   wrappers.push(wrapper)
   await flushPromises()
   return wrapper.vm as unknown as State

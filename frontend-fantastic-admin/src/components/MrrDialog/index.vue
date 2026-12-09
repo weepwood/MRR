@@ -23,6 +23,7 @@ const props = withDefaults(defineProps<{
   closeOnClickOverlay?: boolean
   closeOnPressEscape?: boolean
   showCancelButton?: boolean
+  destroyOnClose?: boolean
 }>(), {
   alignCenter: true,
   appearance: 'business',
@@ -33,6 +34,7 @@ const props = withDefaults(defineProps<{
   closable: true,
   closeOnClickOverlay: true,
   closeOnPressEscape: true,
+  destroyOnClose: true,
 })
 const emit = defineEmits<{ confirm: [], opened: [], closed: [] }>()
 const open = defineModel<boolean>({ default: false })
@@ -47,7 +49,7 @@ function confirm() {
     v-model="open"
     v-bind="$attrs"
     append-to-body
-    destroy-on-close
+    :destroy-on-close="destroyOnClose"
     :title="title"
     :class="cn('mrr-dialog-shell', { 'mrr-dialog-shell--business': appearance === 'business' }, props.class)"
     :width="width"

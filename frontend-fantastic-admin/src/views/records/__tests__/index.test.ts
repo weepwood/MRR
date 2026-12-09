@@ -47,7 +47,7 @@ function mountPage() {
         'el-checkbox': { props: ['modelValue'], template: '<input type="checkbox" :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)">' },
         'el-option': { props: ['value', 'label'], template: '<option :value="value">{{ label }}</option>' },
         'el-table-column': ElTableColumnStub,
-        'el-dialog': true,
+        'MrrDialog': true,
         'el-icon': true,
         'el-tag': true,
         'el-descriptions': true,

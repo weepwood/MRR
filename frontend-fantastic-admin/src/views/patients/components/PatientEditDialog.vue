@@ -4,6 +4,7 @@ import type { PatientRecord, PatientUpdatePayload } from '@/api/modules/patients
 import { ElMessage } from 'element-plus'
 import { onScopeDispose, reactive, ref, watch } from 'vue'
 import { updatePatient } from '@/api/modules/patients'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 import { useUserStore } from '@/store/modules/user'
 import useAuth from '@/utils/composables/useAuth'
 
@@ -168,15 +169,15 @@ onScopeDispose(() => { invalidate(); fillForm() })
 </script>
 
 <template>
-  <el-dialog
+  <MrrDialog
     align-center
     :model-value="modelValue"
     title="编辑患者信息"
     width="min(720px, 92vw)"
     destroy-on-close
-    :close-on-click-modal="false"
+    :close-on-click-overlay="false"
     :close-on-press-escape="!saving"
-    :show-close="!saving"
+    :closable="!saving"
     @close="closeDialog"
     @closed="afterDialogClosed"
   >
@@ -244,7 +245,7 @@ onScopeDispose(() => { invalidate(); fillForm() })
         保存修改
       </el-button>
     </template>
-  </el-dialog>
+  </MrrDialog>
 </template>
 
 <style scoped>

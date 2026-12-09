@@ -254,7 +254,12 @@ onBeforeUnmount(() => clearTimeout(hoverTimer))
 }
 
 .saas-popup-menu {
+  --popup-inset: var(--mrr-space-1);
+  --popup-border: 1px;
+  --popup-radius: var(--mrr-radius-lg);
+
   max-width: 100vw;
+  padding: var(--popup-inset);
   color: var(--mrr-popover-foreground);
 
   /*
@@ -263,13 +268,22 @@ onBeforeUnmount(() => clearTimeout(hoverTimer))
    * 「UI 组件」展示页演示）。
    */
   background: var(--mrr-popover);
-  border: 1px solid var(--mrr-border);
-  border-radius: var(--mrr-radius-lg);
+  border: var(--popup-border) solid var(--mrr-border);
+  border-radius: var(--popup-radius);
   box-shadow: var(--mrr-shadow-md);
+}
+
+/* The popup owns the outer inset. Avoid the inline sidebar's second gutter. */
+.saas-popup-menu :deep(.menu-item) {
+  padding: 0;
+}
+
+.saas-popup-menu :deep(.menu-item + .menu-item) {
+  margin-top: 2px;
 }
 
 .saas-popup-menu :deep(.menu-item-container) {
   min-height: 34px;
-  border-radius: var(--mrr-radius-md);
+  border-radius: max(0px, calc(var(--popup-radius) - var(--popup-border) - var(--popup-inset)));
 }
 </style>

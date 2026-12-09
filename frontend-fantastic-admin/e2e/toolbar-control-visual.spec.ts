@@ -28,6 +28,13 @@ for (const palette of ['mrr', 'gr8r'] as const) {
           return { name: node.getAttribute('aria-label') || node.textContent?.trim(), x: b.x, y: b.y, width: b.width, height: b.height, font: s.fontSize, weight: s.fontWeight, radius: s.borderRadius, color: s.color, background: s.backgroundColor, border: s.borderColor }
         }))
         expect(controls.length).toBeGreaterThan(2)
+        const group = page.locator('.toolbar-action-group')
+        await expect(group).toHaveCSS('column-gap', '4px')
+        await expect.poll(() => group.evaluate((el) => {
+          const controls = [...el.querySelectorAll('button.mrr-migrated-toolbar')].filter(node => node.getBoundingClientRect().width > 0)
+          return controls.slice(1).every((node, i) => Math.abs(node.getBoundingClientRect().left - controls[i]!.getBoundingClientRect().right - 4) <= 1)
+        })).toBe(true)
+        await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1)
         if (!capture) { expect(await buttons.evaluateAll(nodes => nodes.filter(node => node.matches('.fa-button-control')).length)).toBe(0) }
         if (evidence) {
           await fs.mkdir(evidence, { recursive: true })

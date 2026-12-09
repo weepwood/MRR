@@ -14,6 +14,24 @@ for (const [palette, theme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'lig
     await page.goto('/')
     const card = (id: string) => page.locator(`[data-widget-id="${id}"]`)
     await expect(card('archive').locator('.home-lookup')).toBeVisible()
+    const archive = card('archive')
+    await page.mouse.move(0, 0)
+    const initialBorder = await archive.evaluate(el => getComputedStyle(el).borderColor)
+    await archive.hover()
+    await expect(archive).toHaveCSS('border-color', initialBorder)
+    await expect(archive).toHaveCSS('box-shadow', 'none')
+    await expect.poll(() => archive.evaluate((el) => {
+      const s = getComputedStyle(el)
+      const probe = document.createElement('div')
+      probe.style.borderRadius = 'var(--mrr-radius-card)'
+      el.appendChild(probe)
+      const expected = getComputedStyle(probe).borderRadius
+      probe.remove()
+      return s.borderRadius === expected
+    })).toBe(true)
+    await card('statistics').hover()
+    await expect(card('statistics').locator('.dashboard-widget__arrow')).toHaveCSS('transform', 'none')
+
     const account = page.locator('.account-area .account-trigger')
     await expect(account).toHaveAttribute('data-variant', 'sidebar')
     await expect(account).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')

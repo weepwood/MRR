@@ -14,7 +14,7 @@ const settingsStore = useSettingsStore()
 </script>
 
 <template>
-  <div class="flex items-center">
+  <div class="toolbar-action-group">
     <NavSearch v-if="settingsStore.settings.toolbar.navSearch" />
     <Fullscreen v-if="settingsStore.settings.toolbar.fullscreen" />
     <PageReload v-if="settingsStore.settings.toolbar.pageReload" />
@@ -23,3 +23,15 @@ const settingsStore = useSettingsStore()
     <component :is="useSlots('toolbar-end')" />
   </div>
 </template>
+
+<style scoped>
+.toolbar-action-group {
+  display: flex;
+  gap: var(--mrr-space-1);
+  align-items: center;
+}
+
+.toolbar-action-group :deep(.mrr-toolbar-search) {
+  margin-inline: 0;
+}
+</style>

@@ -1146,6 +1146,8 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   --widget-border: var(--mrr-border);
   --widget-icon-size: 48px;
   --widget-glyph-size: 24px;
+  --widget-inset: var(--mrr-space-4);
+  --widget-heading-gap: var(--mrr-space-4);
 
   display: flex;
   flex-direction: column;
@@ -1156,8 +1158,8 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   cursor: pointer;
   background: linear-gradient(rgb(var(--widget-tint-rgb), var(--widget-tint-alpha)), rgb(var(--widget-tint-rgb), var(--widget-tint-alpha))) var(--widget-surface);
   border: 1px solid var(--widget-border);
-  border-radius: var(--mrr-radius-xl);
-  box-shadow: var(--mrr-shadow-xs);
+  border-radius: var(--mrr-radius-card);
+  box-shadow: none;
   transition:
     background-color var(--mrr-motion-feedback) var(--mrr-ease-out),
     border-color var(--mrr-motion-feedback) var(--mrr-ease-out),
@@ -1188,9 +1190,9 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   }
 }
 
-.dashboard-widget:hover {
+.dashboard-widget[role="link"]:hover {
   border-color: var(--mrr-border-strong);
-  box-shadow: var(--mrr-shadow-sm);
+  box-shadow: var(--mrr-shadow-xs);
 }
 
 .dashboard-widget:active:not(.is-editing) {
@@ -1279,13 +1281,16 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
 
 .dashboard-widget__content {
   min-width: 0;
-  padding: 0 var(--mrr-space-4) var(--mrr-space-4);
+  padding: 0 var(--widget-inset) var(--widget-inset);
   cursor: default;
 }
 .dashboard-widget.has-content:not(.is-editing) { cursor: default; }
 .dashboard-widget.has-content:active:not(.is-editing) { transform: none; }
-.dashboard-widget.is-compact .dashboard-widget__header { gap: var(--mrr-space-2); padding: var(--mrr-space-2); }
-.dashboard-widget.is-compact .dashboard-widget__content { padding: 0 var(--mrr-space-2) var(--mrr-space-2); }
+
+.dashboard-widget.is-compact {
+  --widget-inset: var(--mrr-space-2);
+  --widget-heading-gap: var(--mrr-space-2);
+}
 .widget-editor-preview { display: grid; gap: var(--mrr-space-2); padding: var(--mrr-space-3); margin-bottom: var(--mrr-space-4); background: linear-gradient(rgb(var(--widget-tint-rgb), var(--widget-tint-alpha)), rgb(var(--widget-tint-rgb), var(--widget-tint-alpha))) var(--widget-surface, var(--mrr-card)); border: 1px solid var(--mrr-border); border-radius: var(--mrr-radius-lg); }
 .widget-editor-preview p { margin: 0; font-size: var(--mrr-font-size-xs); color: var(--mrr-muted-foreground); }
 
@@ -1304,10 +1309,10 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   display: grid;
   flex: 1;
   grid-template-columns: var(--widget-icon-size) minmax(0, 1fr) auto;
-  gap: var(--mrr-space-4);
+  gap: var(--widget-heading-gap);
   align-items: center;
   min-width: 0;
-  padding: var(--mrr-space-4);
+  padding: var(--widget-inset);
   user-select: none;
   -webkit-touch-callout: none;
 }
@@ -1326,7 +1331,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   border-radius: var(--mrr-radius-md);
 }
 
-/* 悬停时图标块与箭头同步染上强调色：一张卡只有一个「可进入」信号，但它会随指针亮起。 */
+/* Icon is a stable semantic surface; the navigation arrow is the entry cue. */
 .dashboard-widget__icon {
   width: var(--widget-icon-size);
   height: var(--widget-icon-size);
@@ -1391,13 +1396,12 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   flex: 0 0 auto;
   font-size: 16px;
   color: var(--mrr-muted-foreground);
-  transition: opacity var(--mrr-motion-feedback) var(--mrr-ease-out), color var(--mrr-motion-feedback) var(--mrr-ease-out), transform var(--mrr-motion-feedback) var(--mrr-ease-out);
+  transition: opacity var(--mrr-motion-feedback) var(--mrr-ease-out), color var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
 .dashboard-widget:hover .dashboard-widget__arrow,
 .dashboard-widget:focus-visible .dashboard-widget__arrow {
   color: var(--widget-accent);
-  transform: var(--mrr-motion-decor, translateX(2px));
 }
 
 .dashboard-widget__description {
@@ -1417,7 +1421,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   text-align: center;
   background: color-mix(in srgb, var(--mrr-muted) 22%, transparent);
   border: 1px dashed var(--mrr-border);
-  border-radius: var(--mrr-radius-xl);
+  border-radius: var(--mrr-radius-card);
 }
 
 .dashboard-empty > :first-child {
@@ -1699,11 +1703,8 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   .dashboard-widget {
     --widget-icon-size: 44px;
     --widget-glyph-size: 22px;
-  }
-
-  .dashboard-widget__header {
-    gap: var(--mrr-space-3);
-    padding: var(--mrr-space-3);
+    --widget-inset: var(--mrr-space-3);
+    --widget-heading-gap: var(--mrr-space-3);
   }
 
   /* Recover form width without changing the page shell or card grid. */

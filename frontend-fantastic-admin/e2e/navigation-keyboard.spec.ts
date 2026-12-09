@@ -86,6 +86,16 @@ test('收起侧栏的浮层支持键盘进入、退出及鼠标悬停', async ({
   await expect(group).toHaveAttribute('aria-expanded', 'true')
   await expect(users).toBeFocused()
   await expect(users).toHaveCSS('outline-style', 'solid')
+  const popup = page.locator('.saas-popup-menu:visible')
+  await expect.poll(() => popup.evaluate((el) => {
+    const outer = el.getBoundingClientRect()
+    const row = el.querySelector('.menu-item-container')!
+    const inner = row.getBoundingClientRect()
+    const inset = inner.left - outer.left
+    const radius = Number.parseFloat(getComputedStyle(el).borderTopLeftRadius)
+    const rowRadius = Number.parseFloat(getComputedStyle(row).borderTopLeftRadius)
+    return { inset: Math.round(inset), delta: Math.round(Math.abs(rowRadius - Math.max(0, radius - inset))) }
+  })).toEqual({ inset: 5, delta: 0 })
   await page.keyboard.press('Escape')
   await expect(group).toBeFocused()
   await expect(group).toHaveAttribute('aria-expanded', 'false')

@@ -317,12 +317,15 @@ onUnmounted(() => {
 
       .tab-container {
         display: inline-flex;
-        gap: 4px;
+        gap: var(--mrr-space-1);
         align-items: center;
         height: 100%;
         padding: 5px 0;
 
         .tab {
+          --tab-radius: var(--mrr-radius-lg);
+          --tab-action-inset: 7px;
+
           position: relative;
           display: inline-flex;
           width: 146px;
@@ -347,7 +350,7 @@ onUnmounted(() => {
             pointer-events: none;
             background: transparent;
             border: 1px solid transparent;
-            border-radius: var(--mrr-radius-md);
+            border-radius: var(--tab-radius);
             transition: background-color var(--mrr-motion-feedback) var(--mrr-ease-out), border-color var(--mrr-motion-feedback) var(--mrr-ease-out), box-shadow var(--mrr-motion-feedback) var(--mrr-ease-out);
           }
 
@@ -393,7 +396,7 @@ onUnmounted(() => {
             .action-icon,
             .hotkey-number {
               position: absolute;
-              inset-inline-end: 7px;
+              inset-inline-end: var(--tab-action-inset);
               top: 50%;
               z-index: 2;
               display: grid;
@@ -406,7 +409,7 @@ onUnmounted(() => {
               cursor: pointer;
               background: transparent;
               border: 0;
-              border-radius: var(--mrr-radius-sm);
+              border-radius: max(0px, calc(var(--tab-radius) - var(--tab-action-inset)));
               opacity: 0;
               transform: translateY(-50%);
               transition: color var(--mrr-motion-feedback) var(--mrr-ease-out), background-color var(--mrr-motion-feedback) var(--mrr-ease-out), opacity var(--mrr-motion-feedback) var(--mrr-ease-out);
@@ -485,7 +488,7 @@ onUnmounted(() => {
             .tab-background {
               background: var(--mrr-card);
               border-color: var(--mrr-border);
-              box-shadow: var(--mrr-shadow-xs);
+              box-shadow: none;
             }
 
             .title {

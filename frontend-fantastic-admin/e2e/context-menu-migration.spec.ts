@@ -29,6 +29,18 @@ for (const theme of ['light', 'dark'] as const) {
     await records.click()
     await expect(page).toHaveURL(/\/records$/)
     await expect(first).toBeVisible()
+    const tabGeometry = await first.evaluate((el) => {
+      const outer = el.querySelector('.tab-background')!
+      const inner = el.querySelector('.action-icon')!
+      const a = outer.getBoundingClientRect()
+      const b = inner.getBoundingClientRect()
+      const r = Number.parseFloat(getComputedStyle(outer).borderTopRightRadius)
+      const ir = Number.parseFloat(getComputedStyle(inner).borderTopRightRadius)
+      return { top: b.top - a.top, right: a.right - b.right, delta: Math.abs(ir - Math.max(0, r - (a.right - b.right))) }
+    })
+    expect(tabGeometry.top).toBeCloseTo(7, 0)
+    expect(tabGeometry.right).toBeCloseTo(7, 0)
+    expect(tabGeometry.delta).toBeLessThanOrEqual(1)
     const content = first.locator('.tab-content')
     const box = await content.boundingBox()
     await content.click({ button: 'right', position: { x: 30, y: 15 } })

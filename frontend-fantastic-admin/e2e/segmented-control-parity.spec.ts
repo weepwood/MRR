@@ -38,8 +38,33 @@ for (const palette of ['mrr', 'gr8r']) {
       await checkSize(page.locator('.el-segmented--large'), 44, 36)
       const tabs = page.locator('.mrr-segmented-tabs .el-tabs__nav')
       await expect(tabs).toHaveCSS('background-color', galleryStyle.track)
-      await expect(tabs.locator('.el-tabs__active-bar')).toHaveCSS('background-color', galleryStyle.selected)
-      await expect(tabs.locator('.el-tabs__active-bar')).toHaveCSS('border-radius', galleryStyle.selectionRadius)
+      // The visible shared tab indicator is a pseudo-element; the native bar is hidden.
+      await expect(tabs).toHaveAttribute('data-indicator-ready', '')
+      await expect.poll(() => tabs.evaluate(el => getComputedStyle(el, '::before').backgroundColor)).toBe(galleryStyle.selected)
+      await expect.poll(() => tabs.evaluate(el => getComputedStyle(el, '::before').borderRadius)).toBe(galleryStyle.selectionRadius)
+      for (const width of [1440, 760, 390]) {
+        await page.setViewportSize({ width, height: 900 })
+        await expect.poll(() => page.locator('.segmented-example .el-segmented').evaluateAll(controls => controls.every((control) => {
+          const r = control.getBoundingClientRect()
+          const items = [...control.querySelectorAll('.el-segmented__item')]
+          const inset = Number.parseFloat(getComputedStyle(control).paddingLeft)
+          return !control.classList.contains('is-block') && r.width <= 260
+            && Math.abs(r.width - items.reduce((sum, item) => sum + item.getBoundingClientRect().width, 0) - inset * 2) <= 2
+        }))).toBe(true)
+        await expect.poll(() => tabs.locator('.el-tabs__item').evaluateAll(items => items.every((item) => {
+          const css = getComputedStyle(item)
+          return css.paddingLeft === '12px' && css.paddingRight === '12px'
+        }))).toBe(true)
+      }
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const widthBefore = await gallery.boundingBox()
+      await gallery.locator('.el-segmented__item').filter({ has: page.getByRole('radio', { name: '半隐藏', exact: true }) }).click()
+      await expect.poll(() => gallery.evaluate((el) => {
+        const selected = el.querySelector('.el-segmented__item-selected')!.getBoundingClientRect()
+        const item = el.querySelector('.el-segmented__item.is-selected')!.getBoundingClientRect()
+        return Math.abs(selected.x - item.x) <= 1 && Math.abs(selected.width - item.width) <= 1
+      })).toBe(true)
+      expect((await gallery.boundingBox())!.width).toBeCloseTo(widthBefore!.width, 1)
       expect(galleryStyle.itemRadii.every(radius => radius === galleryStyle.selectionRadius)).toBe(true)
       const hover = gallery.locator('.el-segmented__item').filter({ has: page.getByRole('radio', { name: '半隐藏', exact: true }) })
       await gallery.getByRole('radio', { name: '隐藏', exact: true }).press('Space')

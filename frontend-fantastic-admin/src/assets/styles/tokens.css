@@ -179,7 +179,7 @@
   --mrr-secondary-foreground: hsl(var(--secondary-foreground));
   --mrr-muted: hsl(var(--muted));
   --mrr-section-heading-bg: #f8fafc;
-  --mrr-segmented-track: #e4eaf2;
+  --mrr-segmented-track: #edf0f4;
   --mrr-segmented-selection: var(--mrr-card);
   --mrr-switch-track: #8795a9;
   --mrr-scroll-thumb: #b4bfcd;
@@ -319,7 +319,7 @@
   &.dark {
     --mrr-chart-loading-mask: rgb(16 20 28 / 72%);
     --mrr-section-heading-bg: #1c202a;
-    --mrr-segmented-track: #252b37;
+    --mrr-segmented-track: #252b34;
     --mrr-segmented-selection: #394352;
     --mrr-switch-track: #687588;
     --mrr-scroll-thumb: #4d596b;

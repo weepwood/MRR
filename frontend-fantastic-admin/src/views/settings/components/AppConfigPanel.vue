@@ -784,6 +784,8 @@ function handleReset() {
 }
 
 .appearance-tabs > :deep(.el-tabs__header .el-tabs__nav) {
+  --mrr-segmented-item-padding: 0px;
+
   border: 1px solid var(--mrr-border);
 }
 

@@ -11,7 +11,7 @@ const settings = defineModel<EffectiveSystemSettings>({ required: true })
       <div class="group-heading">
         <strong data-settings-search-target="image-source" tabindex="-1">默认图片来源</strong><p>设置影像档案袋优先从本地图片服务器或 OSS 读取。</p>
       </div>
-      <el-segmented v-model="settings.imageSource" :options="[{ label: '本地图片', value: 'local' }, { label: 'OSS 图片', value: 'oss' }]" class="full-width image-source-select" />
+      <el-segmented v-model="settings.imageSource" :options="[{ label: '本地图片', value: 'local' }, { label: 'OSS 图片', value: 'oss' }]" block class="full-width image-source-select" />
       <el-alert class="image-source-hint" type="info" :closable="false" show-icon :title="settings.imageSource === 'local' ? '默认从本地图片服务器读取。' : '优先从 OSS 读取；签名失败时自动回退本地图片。'" />
     </div>
     <div class="setting-group">
@@ -20,10 +20,10 @@ const settings = defineModel<EffectiveSystemSettings>({ required: true })
       </div>
       <div class="control-grid">
         <el-form-item label="影像列表">
-          <el-segmented v-model="settings.archiveDefaultView" :options="[{ label: '缩略图', value: 'thumb' }, { label: '列表', value: 'list' }]" class="full-width" />
+          <el-segmented v-model="settings.archiveDefaultView" :options="[{ label: '缩略图', value: 'thumb' }, { label: '列表', value: 'list' }]" block class="full-width" />
         </el-form-item>
         <el-form-item label="预览模式">
-          <el-segmented v-model="settings.archivePreviewMode" :options="[{ label: '单页', value: 'single' }, { label: '连续滚动', value: 'scroll' }]" class="full-width" />
+          <el-segmented v-model="settings.archivePreviewMode" :options="[{ label: '单页', value: 'single' }, { label: '连续滚动', value: 'scroll' }]" block class="full-width" />
         </el-form-item>
         <el-form-item label="缩略图宽度">
           <div class="mrr-settings-slider-control">

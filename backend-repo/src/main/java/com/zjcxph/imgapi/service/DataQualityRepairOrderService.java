@@ -22,6 +22,8 @@ public class DataQualityRepairOrderService {
     private final MedicalAccess medicalAccess;
     @Value("${app.data-quality.census-repair-enabled:false}")
     private boolean censusRepairEnabled;
+    @Value("${app.data-quality.patient-review-enabled:false}")
+    private boolean patientReviewEnabled;
 
     public DataQualityRepairOrderService(JdbcTemplate jdbc, DataQualityService quality,
             DeploymentReadinessService readiness, MaintenanceModeService maintenance,
@@ -249,14 +251,109 @@ public class DataQualityRepairOrderService {
         return get(id);
     }
 
+    // Internal review only. No controller entry or link execution is provided in this phase.
+    private record PatientEvidence(long targetId,String fingerprint,int ruleVersion) {}
+    private record PatientReviewOrigin(java.util.UUID ref,String fingerprint,int ruleVersion) {}
+
+    private void requirePatientReview(long actor) {
+        guard(actor);
+        if (!patientReviewEnabled) throw new BusinessException(503,"患者关联复核已关闭");
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()
+                || !"read committed".equals(jdbc.queryForObject("SHOW transaction_isolation",String.class))) {
+            throw conflict("患者复核需要 READ COMMITTED 事务");
+        }
+    }
+
+    private void lockPatientEvidence() {
+        jdbc.execute("SET LOCAL statement_timeout='4s'");
+        jdbc.execute("SET LOCAL lock_timeout='1s'");
+        // Freeze every writer in the bounded evidence domain, including new competing rows.
+        // Never wait for a long import or hold these locks across human interaction.
+        jdbc.execute("LOCK TABLE app.mr_archive, app.mr_patient, app.mr_statistics, "
+                +"app.mr_archive_box_record, app.mrr_shelf_registration_event IN SHARE MODE NOWAIT");
+    }
+
+    private PatientEvidence patientEvidence(int patientId,long expectedTarget) {
+        var rows=jdbc.queryForList("SELECT * FROM app.archive_patient_link_evidence_v1(?)",patientId);
+        if (rows.size()!=1) throw conflict("患者关联候选不存在");
+        var row=rows.getFirst();
+        if (!"SNAPSHOT_CANDIDATE".equals(row.get("evidence_state"))
+                || !(row.get("candidate_archive_id") instanceof Number target)
+                || target.longValue()!=expectedTarget
+                || !Integer.valueOf(1).equals(row.get("rule_version"))
+                || !(row.get("evidence_fingerprint") instanceof String fingerprint)
+                || !fingerprint.matches("[0-9a-f]{64}")) {
+            throw conflict("当前患者关联候选不满足复核条件，请重新检查");
+        }
+        return new PatientEvidence(target.longValue(),fingerprint,1);
+    }
+
+    private static void requirePatientReviewRef(long target,java.util.UUID ref) {
+        if (target<=0 || ref==null || new java.util.UUID(0,0).equals(ref))
+            throw new BusinessException(400,"需要有效目标及复核引用");
+    }
+
+    @Transactional(timeout = 5)
+    public Order proposePatientReview(int patientId,long expectedTarget,java.util.UUID reviewRef,long actor) {
+        requirePatientReview(actor);
+        requirePatientReviewRef(expectedTarget,reviewRef);
+        if (patientId<=0) throw new BusinessException(400,"无效患者记录");
+        lockPatientEvidence();
+        var evidence=patientEvidence(patientId,expectedTarget);
+        if (Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM app.mrr_data_quality_repair_order
+                WHERE entity_type='mr_patient' AND entity_id=? AND status IN ('PROPOSED','APPROVED','APPLIED','VERIFIED'))
+                """,Boolean.class,patientId))) throw conflict("该记录已有有效修复工单");
+        String sourceFingerprint=jdbc.queryForObject("""
+                SELECT encode(sha256(convert_to((to_jsonb(p)-'archive_id')::text,'UTF8')),'hex')
+                FROM app.mr_patient p WHERE id=?
+                """,String.class,patientId);
+        Long id=jdbc.queryForObject("""
+                INSERT INTO app.mrr_data_quality_repair_order(target_archive_id,source_fingerprint,target_fingerprint,
+                    status,proposed_by,entity_type,entity_id,patient_review_ref,patient_evidence_fingerprint,patient_evidence_rule_version)
+                VALUES (?,?,?,'PROPOSED',?,'mr_patient',?,?,?,?) RETURNING id
+                """,Long.class,evidence.targetId(),sourceFingerprint,target(expectedTarget).fingerprint(),
+                actor,patientId,reviewRef,evidence.fingerprint(),evidence.ruleVersion());
+        audit(id,actor,"PROPOSED",null,null);
+        return get(id);
+    }
+
+    @Transactional(timeout = 5)
+    public Order approvePatientReview(long id,long expectedTarget,java.util.UUID reviewRef,long actor) {
+        requirePatientReview(actor);
+        requirePatientReviewRef(expectedTarget,reviewRef);
+        State s=state(id,true);
+        require(s,"PROPOSED");
+        if (!isPatient(s)) throw conflict("仅支持患者复核工单");
+        if (s.order().proposedBy()==actor) throw conflict("审批人与提交人必须不同");
+        if (s.order().targetArchiveId()!=expectedTarget) throw conflict("目标候选不一致");
+        PatientReviewOrigin origin=jdbc.queryForObject("""
+                SELECT patient_review_ref,patient_evidence_fingerprint,patient_evidence_rule_version
+                FROM app.mrr_data_quality_repair_order WHERE id=?
+                """,(rs,n)->new PatientReviewOrigin(rs.getObject(1,java.util.UUID.class),rs.getString(2),rs.getInt(3)),id);
+        if (origin==null || !reviewRef.equals(origin.ref())) throw conflict("复核引用不一致");
+        lockPatientEvidence();
+        var current=patientEvidence(Integer.parseInt(s.order().entityId()),expectedTarget);
+        if (current.ruleVersion()!=origin.ruleVersion() || !current.fingerprint().equals(origin.fingerprint()))
+            throw conflict("患者关联证据已变化，请取消后重新申请");
+        return markApproved(id,actor);
+    }
+
+    private static boolean isPatient(State s) { return "mr_patient".equals(s.order().entityType()); }
+
     @Transactional(timeout = 5)
     public Order approve(long id, long actor) {
         guard(actor);
         State s = state(id, true);
         require(s, "PROPOSED");
+        if (isPatient(s)) throw conflict("请使用专用患者复核流程");
         if (s.order().proposedBy() == actor) throw conflict("审批人与提交人必须不同");
         lockArchive();
         recheck(s, false);
+        return markApproved(id,actor);
+    }
+
+    private Order markApproved(long id,long actor) {
         jdbc.update("""
                 UPDATE app.mrr_data_quality_repair_order SET status='APPROVED',approved_by=?,approved_at=clock_timestamp(),updated_at=clock_timestamp()
                 WHERE id=?
@@ -269,6 +366,7 @@ public class DataQualityRepairOrderService {
     public Order apply(long id, long actor) {
         guard(actor);
         State s = state(id, true);
+        if (isPatient(s)) throw conflict("患者正式关联尚未开放");
         require(s, "APPROVED");
         if (!s.fresh() || !Objects.equals(s.order().approvedBy(), actor)) throw conflict("审批已过期或执行者不是审批人");
         lockArchive();

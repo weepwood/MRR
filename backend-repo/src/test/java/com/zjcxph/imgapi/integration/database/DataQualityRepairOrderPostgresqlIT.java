@@ -181,6 +181,54 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
         assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_archive_box_record WHERE id=?",Long.class,box)).isNull();
     }
 
+    @Test
+    void patientReviewReusesOrdersButCannotApplyMedicalLink() {
+        long archive=jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000001','456') RETURNING id",Long.class);
+        int patient=jdbc.queryForObject("INSERT INTO app.mr_patient(bah,sjh,name) VALUES ('10000001','000456','Synthetic') RETURNING id",Integer.class);
+        var reviewRef=java.util.UUID.randomUUID();
+        var service=service(true);
+        assertThatThrownBy(()->service.proposePatientReview(patient,archive,reviewRef,11L)).hasMessageContaining("关闭");
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"patientReviewEnabled",true);
+        assertThatThrownBy(()->service.proposePatientReview(patient,archive+1,reviewRef,11L)).hasMessageContaining("候选");
+        var order=service.proposePatientReview(patient,archive,reviewRef,11L);
+        assertThat(order.entityType()).isEqualTo("mr_patient");
+        assertThat(order.entityId()).isEqualTo(Integer.toString(patient));
+        assertThat(order.issueId()).isNull();
+        assertThat(order.scanId()).isNull();
+        assertThat(order.censusJobId()).isNull();
+        assertThat(order.status()).isEqualTo("PROPOSED");
+        assertThatThrownBy(()->service.proposePatientReview(patient,archive,reviewRef,11L)).hasMessageContaining("有效修复工单");
+        assertThatThrownBy(()->service.approve(order.id(),12L)).hasMessageContaining("患者复核");
+        assertThatThrownBy(()->service.approvePatientReview(order.id(),archive,reviewRef,11L)).hasMessageContaining("不同");
+        assertThatThrownBy(()->service.approvePatientReview(order.id(),archive,java.util.UUID.randomUUID(),12L)).hasMessageContaining("复核引用");
+        assertThat(service.approvePatientReview(order.id(),archive,reviewRef,12L).status()).isEqualTo("APPROVED");
+        assertThatThrownBy(()->service.apply(order.id(),12L)).hasMessageContaining("正式关联尚未开放");
+        assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_patient WHERE id=?",Long.class,patient)).isNull();
+        assertThat(service.events(order.id(),0)).extracting(DataQualityRepairOrderService.Event::action).containsExactly("PROPOSED","APPROVED");
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"patientReviewEnabled",false);
+        assertThat(service.cancel(order.id(),12L).status()).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void patientReviewRejectsStaleEvidenceAndKeepsOriginalSource() {
+        long archive=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('123') RETURNING id",Long.class);
+        int patient=jdbc.queryForObject("INSERT INTO app.mr_patient(bah,name) VALUES ('123','Synthetic') RETURNING id",Integer.class);
+        var ref=java.util.UUID.randomUUID();
+        var service=service(true);
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"patientReviewEnabled",true);
+        var order=service.proposePatientReview(patient,archive,ref,11L);
+        jdbc.update("UPDATE app.mr_patient SET name='Changed synthetic' WHERE id=?",patient);
+        assertThatThrownBy(()->service.approvePatientReview(order.id(),archive,ref,12L)).hasMessageContaining("证据已变化");
+        assertThat(service.get(order.id()).status()).isEqualTo("PROPOSED");
+        assertThat(service.events(order.id(),0)).extracting(DataQualityRepairOrderService.Event::action).containsExactly("PROPOSED");
+        assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_patient WHERE id=?",Long.class,patient)).isNull();
+        service.cancel(order.id(),11L);
+        var next=service.proposePatientReview(patient,archive,ref,11L);
+        jdbc.update("INSERT INTO app.mr_patient(bah) VALUES ('000123')");
+        assertThatThrownBy(()->service.approvePatientReview(next.id(),archive,ref,12L)).hasMessageContaining("候选");
+        assertThat(service.get(next.id()).status()).isEqualTo("PROPOSED");
+    }
+
     private long boxIssue(long entity,String check,String type,String bah) {
         long run=jdbc.queryForObject("INSERT INTO app.mrr_data_quality_run(status,triggered_by) VALUES ('SUCCESS','test') RETURNING id",Long.class);
         return jdbc.queryForObject("""

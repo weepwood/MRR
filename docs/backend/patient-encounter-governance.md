@@ -53,3 +53,17 @@ P1.3 患者来源SJH可选录入/导入，保留旧文件格式兼容，核实�
 - 扩展回归 /tmp/mrr-patient-evidence-final.iOhU9u/maven.log：33单测+59集成=92/92（权限、患者编辑/导入、Flyway、原修复工单、审计、数据关系、数据交换）。包括两连接竞争：未提交时第二连接lock_timeout，提交后唯一违反；空值可多行、释放后可关联；重复正式关联升级拒绝，原始行快照和旧索引不变；证据稳定/变化、统计及装箱冲突、登记撤销、超限、无PUBLIC执行权限。所有写入均为隔离PG16合成测试数据。
 - 自审新增隐式上架号碰撞修正及UTC序列化后，组合测试启动命令被安全检查拒绝，核查未执行；重新使用已核实的隔离测试集群运行Flyway及权限专项：/tmp/mrr-patient-evidence-final.iOhU9u/review.log，18单测+24集成=42/42，零失败/错误/跳过，BUILD SUCCESS，集群已停止。包含新增隐式竞争用例；92项完整回归是在最终修订之前，未声称完整最终回归。无前端变更，未重复前端测试。
 - P1.4-B 尚未实现。正式写入前须扩展既有工单类型与来源契约，绑定快照版本及人工权威证据，审批、执行、复验和补偿在统一事务围栏内重读并处理并发、撤权、异常及审计；不能把本函数输出当作完整证据或授权。待核实真实角色及摘要执行授权、统计/装箱/扫描/HIS权威语义、实际索引构建锁窗口、代表性性能及现场验收；未访问生产、未历史回填、未发布。
+
+## P1.4-B1 患者关联工单申请与独立复核（P1 本地提案）
+
+扩展原工单而不是新增工单系统。患者来源独立 origin：内部外部复核引用 UUID（仅不透明引用，不证明材料真实）、候选证据指纹及规则版本；保留原 source/target 指纹、事件审计与活跃实体唯一性。不伪造质检运行或普查来源。申请必须指定当前候选目标及复核引用；审批人必须不同且明确提交相同引用和目标，重新检查完整有限证据。禁止走普通质检申请/审批路径，默认关闭 app.data-quality.patient-review-enabled（同时受原开关、双权限、只读维护保护）。内部服务方法暂不开放HTTP或UI。审批仅表示技术复核，不等于临床权威或可执行授权。取消复用原状态机，数据库约束禁止患者工单进入 APPLIED/VERIFIED/COMPENSATED 等状态；本批绝不修改医疗表数据。
+
+申请/审批使用事务READ COMMITTED、短 NOWAIT SHARE 锁（主档、患者、统计、装箱、登记事件）冻结有限证据的写入域后读取；锁前检查权限，保持与原工单一致的工单行/主档顺序。会阻塞冲突的批量导入或登记，失败则重新查询；仅短事务，不跨人工等待。未来执行需要独立检查并使用合适的写锁级别及版本策略。所有原始患者字段与指纹不返回客户端或日志。真实运行角色、原始材料验证、扫描/HIS证据与权威规则仍未解决。前向迁移与旧工单兼容，回滚禁用开关、保留审计；未部署可撤销提交。仅隔离PG16合成测试；发布前补P1 Issue及现场验证。
+
+### P1.4-B1 实施证据（2026-12-09）
+
+基线7702821f，单工作区。新增 V20261210120000__patient_repair_review_origin.sql，扩展原工单 origin/实体约束，患者内部复核引用UUID（非零）、证据SHA-256与规则版本，禁止混用质检/普查来源；患者工单仅允许PROPOSED/APPROVED/CANCELLED，禁止已执行、复验、补偿及旧工单复发语义。既有原工单事件审计及活跃实体唯一索引保留。DataQualityRepairOrderService 新增内部 proposePatientReview/approvePatientReview，默认关闭独立开关，同时要求原权限与维护模式门禁；普通approve拒绝患者，apply明确拒绝患者正式关联。取消使用原流程。内部审批必须不同人员、同一目标及引用、当前快照版本相等。复用现有审批事件事务。READ COMMITTED与实际事务检查；五张证据表SHARE NOWAIT短锁防止同一时刻插入/修改候选及登记；无长期锁。未绑定可验证的权威材料对象、未覆盖扫描/HIS、未提供预览确认令牌或HTTP/UI；不能将内部UUID或APPROVED当作临床确认或可执行授权。后续须在展示/审批时绑定经核实材料及证据版本，重新设计执行后快照和补偿；现有仅预关联函数不能直接复用于执行后复验。表级锁会与导入及其他写入竞争，须现场评估并保持短锁或进一步收敛锁域。
+
+- RED /tmp/mrr-patient-review-red.log，缺少内部工单方法导致编译失败；GREEN /tmp/mrr-patient-review.0VcQ4V/maven.log，18单测+34集成=52/52。
+- 最终 /tmp/mrr-patient-review-final.2PPeyV/maven.log，隔离PG16.16/Java21，./mvnw -B -ntp -Dtest=DiagnosticEndpointPermissionsTest,PatientServiceTest,PatientImportServiceTest -Dit.test=DataQualityRepairOrderPostgresqlIT,RepairOrderTransactionPostgresqlIT,FlywayFreshDatabasePostgresqlIT,InternalDisclosureAuditPostgresqlIT,DataExchangeValidationPostgresqlIT,DataRelationOverviewPostgresqlIT verify，33单测+63集成=96/96，零失败/错误/跳过，BUILD SUCCESS，集群已停止。验证默认关闭、候选不一致、重复工单、同人审批、复核引用不一致、证据修改/竞争来源、取消、旧入口禁止患者审批/执行、DB禁止已执行状态和空指纹；真实Spring事务代理及独立连接对五表持有写锁，审批拒绝且原工单不变；模拟申请/审批审计失败事务整体回滚。既有迁移、扫描/装箱工单、数据交换、权限和披露审计回归均通过。角色依赖为Mock，非真实角色或独立临床审批。
+- 本批未修改前端、未开放新的HTTP入口、未改患者/主档业务记录，未访问生产、未回填、未推送。P1.4-B2 仍需核实权威材料来源、请求身份与真实角色、执行/复验/补偿语义、并发性能、锁窗口、正式API审计及界面状态区分。远端P1 Issue和现场独立验收待补。

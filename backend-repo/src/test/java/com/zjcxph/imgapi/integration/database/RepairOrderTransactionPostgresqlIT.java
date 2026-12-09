@@ -29,7 +29,7 @@ import static org.mockito.Mockito.mock;
 
 // This cached Spring context only tests repair transactions; it must not claim
 // quality jobs belonging to independent JVM/other integration test fixtures.
-@MybatisTest(properties={"app.data-quality.repair-enabled=true","app.data-quality.async-enabled=false"})
+@MybatisTest(properties={"app.data-quality.repair-enabled=true","app.data-quality.async-enabled=false","app.data-quality.patient-review-enabled=true"})
 @ImportAutoConfiguration(FlywayAutoConfiguration.class)
 @AutoConfigureTestDatabase(replace=AutoConfigureTestDatabase.Replace.NONE)
 @Import({DataQualityRepairOrderService.class,RepairOrderTransactionPostgresqlIT.Dependencies.class})
@@ -41,10 +41,13 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
 
     static class TestJdbc extends JdbcTemplate {
         boolean failAudit;
+        String failReviewAction;
         TestJdbc(DataSource source) { super(source); }
         @Override public int update(String sql,Object... args) {
             if (failAudit && sql.contains("INSERT INTO app.mrr_data_quality_repair_event") && "APPLIED".equals(args[2]))
                 throw new IllegalStateException("synthetic audit failure");
+            if (failReviewAction!=null && sql.contains("INSERT INTO app.mrr_data_quality_repair_event") && failReviewAction.equals(args[2]))
+                throw new IllegalStateException("synthetic review audit failure");
             return super.update(sql,args);
         }
     }
@@ -58,6 +61,52 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
         @Bean DeploymentReadinessService readiness() { return mock(DeploymentReadinessService.class); }
         @Bean MaintenanceModeService maintenance() { return mock(MaintenanceModeService.class); }
         @Bean com.zjcxph.imgapi.security.MedicalAccess medicalAccess() { return mock(com.zjcxph.imgapi.security.MedicalAccess.class); }
+    }
+
+    @Test
+    void patientReviewTransactionFencesWritersAndRollsBackAuditFailure() throws Exception {
+        assertThat(AopUtils.isAopProxy(service)).isTrue();
+        long archive=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('7654318') RETURNING id",Long.class);
+        int patient=jdbc.queryForObject("INSERT INTO app.mr_patient(bah,name) VALUES ('7654318','Synthetic') RETURNING id",Integer.class);
+        var ref=java.util.UUID.randomUUID();
+        try {
+            jdbc.failReviewAction="PROPOSED";
+            assertThatThrownBy(()->service.proposePatientReview(patient,archive,ref,11L))
+                .hasMessageContaining("synthetic review audit failure");
+            jdbc.failReviewAction=null;
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_data_quality_repair_order WHERE entity_type='mr_patient' AND entity_id=?",Long.class,patient)).isZero();
+            long order=service.proposePatientReview(patient,archive,ref,11L).id();
+            for(String table:new String[]{"mr_archive","mr_patient","mr_statistics","mr_archive_box_record","mrr_shelf_registration_event"}) {
+                try(Connection writer=dataSource.getConnection()) {
+                    writer.setAutoCommit(false);
+                    try(var stmt=writer.createStatement()) {
+                        stmt.execute("LOCK TABLE app."+table+" IN ROW EXCLUSIVE MODE");
+                        assertThatThrownBy(()->service.approvePatientReview(order,archive,ref,12L))
+                            .isInstanceOf(DataAccessException.class);
+                    } finally {writer.rollback();}
+                }
+                assertThat(service.get(order).status()).isEqualTo("PROPOSED");
+            }
+            jdbc.failReviewAction="APPROVED";
+            assertThatThrownBy(()->service.approvePatientReview(order,archive,ref,12L)).hasMessageContaining("synthetic review audit failure");
+            jdbc.failReviewAction=null;
+            assertThat(service.get(order).status()).isEqualTo("PROPOSED");
+            assertThat(service.events(order,0)).extracting(DataQualityRepairOrderService.Event::action).containsExactly("PROPOSED");
+            assertThat(service.approvePatientReview(order,archive,ref,12L).status()).isEqualTo("APPROVED");
+            assertThatThrownBy(()->jdbc.update("UPDATE app.mrr_data_quality_repair_order SET status='APPLIED',applied_revision='synthetic' WHERE id=?",order))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+            assertThatThrownBy(()->jdbc.update("UPDATE app.mrr_data_quality_repair_order SET patient_evidence_fingerprint=NULL WHERE id=?",order))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+            assertThat(service.get(order).status()).isEqualTo("APPROVED");
+            assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_patient WHERE id=?",Long.class,patient)).isNull();
+            assertThat(service.events(order,0)).extracting(DataQualityRepairOrderService.Event::action).containsExactly("PROPOSED","APPROVED");
+        } finally {
+            jdbc.failReviewAction=null;
+            jdbc.update("DELETE FROM app.mrr_data_quality_repair_event WHERE order_id IN (SELECT id FROM app.mrr_data_quality_repair_order WHERE entity_type='mr_patient' AND entity_id=?)",patient);
+            jdbc.update("DELETE FROM app.mrr_data_quality_repair_order WHERE entity_type='mr_patient' AND entity_id=?",patient);
+            jdbc.update("DELETE FROM app.mr_patient WHERE id=?",patient);
+            jdbc.update("DELETE FROM app.mr_archive WHERE id=?",archive);
+        }
     }
 
     @Test

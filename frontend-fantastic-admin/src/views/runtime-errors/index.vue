@@ -19,6 +19,7 @@ import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrMetricCard from '@/components/MrrMetricCard/index.vue'
@@ -525,7 +526,7 @@ function levelTagType(level: string) {
       </template>
     </MrrDataTablePanel>
 
-    <el-dialog v-model="detailVisible" align-center title="运行错误详情" width="880px" @closed="restoreDetailFocus">
+    <MrrDialog v-model="detailVisible" align-center title="运行错误详情" width="880px" :destroy-on-close="false" :footer="false" @closed="restoreDetailFocus">
       <div v-if="current && canReadAccessLogs && current?.requestId" class="detail-links">
         <el-button size="small" @click="openAccessLog(current?.requestId)">
           查看访问记录
@@ -571,7 +572,7 @@ function levelTagType(level: string) {
           <pre class="detail-pre">{{ current.stackTrace || '该事件没有异常堆栈。' }}</pre>
         </section>
       </div>
-    </el-dialog>
+    </MrrDialog>
   </MrrPageShell>
 </template>
 

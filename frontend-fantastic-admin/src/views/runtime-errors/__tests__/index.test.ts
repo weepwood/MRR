@@ -74,7 +74,7 @@ const stubs = {
   'el-table': { props: ['data'], template: '<div class="rows">{{ (data || []).map(row => row.errorId).join(",") }}<slot /></div>' },
   'el-table-column': true,
   'el-pagination': true,
-  'el-dialog': { props: ['modelValue', 'title'], template: '<div v-if="modelValue" class="dialog"><slot /></div>' },
+  'MrrDialog': { props: ['modelValue', 'title'], template: '<div v-if="modelValue" class="dialog"><slot /></div>' },
   'el-descriptions': { template: '<div class="descriptions"><slot /></div>' },
   'el-descriptions-item': { props: ['label'], template: '<div class="desc-item" :data-label="label"><slot /></div>' },
 }

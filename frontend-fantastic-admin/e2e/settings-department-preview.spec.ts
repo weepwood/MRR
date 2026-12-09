@@ -40,3 +40,33 @@ test('科室接口失败明确显示参考色板，不生成虚假科室记录',
   await expect(page.locator('.theme-editor-row')).toHaveCount(0)
   await expect(page.getByRole('button', { name: '保存科室配色' })).toBeDisabled()
 })
+
+test('历史配色使用共享弹窗，关闭和恢复草稿不自动写入', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:archive-department-theme-history', JSON.stringify([
+    { savedAt: '2026-01-08T09:00:00.000Z', themes: [{ department: '内科', folderColor: '#d9e5f2', stripColor: '#577ba1' }] },
+  ])))
+  await page.route('**/api/v1/statistics/departments', route => route.fulfill({ json: { code: 200, data: ['内科'] } }))
+  let writes = 0
+  page.on('request', (request) => {
+    if (request.method() !== 'GET' && /\/api\/v1\/settings/.test(request.url())) { writes++ }
+  })
+  await page.goto('/settings?section=department')
+  const trigger = page.getByRole('button', { name: '历史配色', exact: true })
+  await trigger.click()
+  const dialog = page.getByRole('dialog', { name: '历史配色', exact: true })
+  await expect(dialog.locator('.mrr-dialog-shell--business')).toBeVisible()
+  expect(await dialog.evaluate(el => el.closest('.el-overlay')?.parentElement === document.body)).toBe(true)
+  await expect(dialog.getByText('1 个科室配色')).toBeVisible()
+  await page.setViewportSize({ width: 375, height: 850 })
+  await expect.poll(() => dialog.locator('.el-dialog').evaluate((el) => {
+    const rect = el.getBoundingClientRect()
+    return rect.left >= 0 && rect.right <= innerWidth + 1
+  })).toBe(true)
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await trigger.click()
+  await dialog.getByRole('button', { name: '恢复', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('button', { name: '保存科室配色', exact: true })).toBeEnabled()
+  expect(writes).toBe(0)
+})

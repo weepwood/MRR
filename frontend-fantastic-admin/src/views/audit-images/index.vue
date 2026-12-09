@@ -11,6 +11,7 @@ import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
@@ -467,7 +468,7 @@ onMounted(loadData)
       <template #pagination><el-pagination v-model:current-page="pageNum" v-model:page-size="pageSize" :page-sizes="[10, 20, 50, 100]" :total="total" layout="total, prev, pager, next, jumper, sizes" @size-change="handleSizeChange" @current-change="handlePageChange" /></template>
     </MrrDataTablePanel>
 
-    <el-dialog v-model="detailVisible" align-center title="审计详情" width="min(820px, 92vw)" class="audit-detail">
+    <MrrDialog v-model="detailVisible" align-center title="审计详情" width="min(820px, 92vw)" class="audit-detail" :destroy-on-close="false" :footer="false">
       <AppLoading v-if="detailLoading" />
       <AppError v-else-if="detailError" :message="detailError" @retry="retryDetail" />
       <el-descriptions v-else-if="currentLog" direction="vertical" class="mrr-detail-descriptions" :column="isNarrowScreen ? 1 : 2" border>
@@ -485,7 +486,7 @@ onMounted(loadData)
         <el-descriptions-item label="Referer" :span="isNarrowScreen ? 1 : 2">{{ currentLog.referer || '-' }}</el-descriptions-item>
         <el-descriptions-item label="查询参数" :span="isNarrowScreen ? 1 : 2">{{ currentLog.queryString || '-' }}</el-descriptions-item>
       </el-descriptions>
-    </el-dialog>
+    </MrrDialog>
   </MrrPageShell>
 </template>
 

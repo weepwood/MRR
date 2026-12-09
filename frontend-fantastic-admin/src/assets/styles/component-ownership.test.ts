@@ -65,17 +65,12 @@ describe('唯一基础控件归属', () => {
       dialog: {
         'components/MrrStorageBrowser/Preview.vue': 1,
         'components/ScanQueryDiagnostics/index.vue': 1,
-        'views/audit-images/index.vue': 1,
         'views/home/DashboardWorkspace.vue': 1,
-        'views/logs/index.vue': 1,
         'views/ocr-batches/index.vue': 1,
         'views/oss-browser/OssCapabilityDialog.vue': 1,
         'views/oss-browser/OssCredentialDialog.vue': 1,
         'views/oss-migration/index.vue': 2,
         'views/patients/components/PatientImportDialog.vue': 1,
-        'views/runtime-errors/index.vue': 1,
-        'views/settings/components/DepartmentThemeSettings.vue': 1,
-        'views/statistics/archive/components/ArchiveHeader.vue': 1,
       },
       drawer: {
         'views/data-relations/index.vue': 1,

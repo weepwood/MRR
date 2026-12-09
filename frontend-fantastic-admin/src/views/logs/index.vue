@@ -10,6 +10,7 @@ import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
@@ -433,7 +434,7 @@ function statusTagType(status: string | number) {
       </template>
     </MrrDataTablePanel>
 
-    <el-dialog v-model="detailVisible" align-center title="接口访问审计详情" width="min(900px, 92vw)" class="log-detail">
+    <MrrDialog v-model="detailVisible" align-center title="接口访问审计详情" width="min(900px, 92vw)" class="log-detail" :destroy-on-close="false" :footer="false">
       <AppLoading v-if="detailLoading" />
       <AppError v-else-if="detailError" :message="detailError" @retry="retryDetail" />
       <el-descriptions v-else-if="currentLog" direction="vertical" class="mrr-detail-descriptions" :column="isNarrowScreen ? 1 : 2" border>
@@ -491,7 +492,7 @@ function statusTagType(status: string | number) {
           <span class="detail-value">{{ currentLog.userAgent || '-' }}</span>
         </el-descriptions-item>
       </el-descriptions>
-    </el-dialog>
+    </MrrDialog>
   </MrrPageShell>
 </template>
 

@@ -3,6 +3,7 @@ import type { ArchiveSearchHistoryItem } from '../composables/useArchiveSearchHi
 import { CircleCheck, CircleX, Clock3 as Clock, RefreshCw as Refresh, Settings } from 'lucide-vue-next'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import AppEmpty from '@/components/AppEmpty/index.vue'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
 import { useUserStore } from '@/store/modules/user'
 import { AUTH_STORAGE_KEYS } from '@/utils/auth-storage'
@@ -364,7 +365,7 @@ defineExpose({ openAllHistory })
             </div>
           </el-popover>
 
-          <el-dialog v-model="allHistoryVisible" title="查询记录" align-center width="560px">
+          <MrrDialog v-model="allHistoryVisible" title="查询记录" align-center width="560px" :destroy-on-close="false" :footer="false">
             <div class="history-dialog-content">
               <div class="history-dialog-header">
                 <div class="history-filter-actions" role="group" aria-label="筛选搜索记录">
@@ -441,7 +442,7 @@ defineExpose({ openAllHistory })
                 />
               </div>
             </div>
-          </el-dialog>
+          </MrrDialog>
         </template>
         <el-button class="archive-heading-action" text size="small" :icon="Settings" aria-label="更多显示设置" title="病案阅读设置" @click="openReadingSettings()" />
         <span v-if="props.imageTotal > 0 && !props.loading" class="archive-image-position">

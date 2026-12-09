@@ -10,6 +10,7 @@ for (const palette of ['mrr', 'gr8r'] as const) {
       await page.goto(`/__overlay-surface-review?palette=${palette}&scheme=${scheme}`)
       await expect(page.locator('html')).toHaveAttribute('data-mrr-palette', palette)
       const problems: string[] = []
+      const drawerSurfaces: string[] = []
       for (const [label, title] of [['打开原生抽屉', '原生抽屉示例'], ['打开封装抽屉', '封装抽屉示例']]) {
         const trigger = page.getByRole('button', { name: label, exact: true })
         await trigger.click()
@@ -29,6 +30,28 @@ for (const palette of ['mrr', 'gr8r'] as const) {
         })
         if (geometry.left < -1 || geometry.right > 391) { problems.push(`${title} overflow: ${JSON.stringify(geometry)}`) }
         if (geometry.closeWidth < 28 || geometry.closeHeight < 28 || geometry.outline === 'none' || geometry.outlineWidth === '0px') { problems.push(`${title} close: ${JSON.stringify(geometry)}`) }
+        const layout = await drawer.evaluate((el) => {
+          const shell = el.matches('.el-drawer') ? el : el.querySelector('.el-drawer')!
+          const header = shell.querySelector('.el-drawer__header')!
+          const body = shell.querySelector('.el-drawer__body')!
+          const footer = shell.querySelector('.el-drawer__footer')!
+          const title = shell.querySelector('.el-drawer__title, .mrr-overlay-title')!
+          const button = shell.querySelector('.el-drawer__close-btn')!
+          const a = title.getBoundingClientRect()
+          const b = button.getBoundingClientRect()
+          return {
+            insets: [header, body, footer].map(e => getComputedStyle(e).paddingLeft),
+            titleSize: getComputedStyle(title).fontSize,
+            titleOverlap: a.right - b.left,
+            footerVisible: footer.getBoundingClientRect().bottom <= innerHeight + 1,
+            background: getComputedStyle(shell).backgroundColor,
+          }
+        })
+        expect(layout.insets).toEqual(['16px', '16px', '16px'])
+        expect(layout.titleSize).toBe('16px')
+        expect(layout.titleOverlap).toBeLessThanOrEqual(1)
+        expect(layout.footerVisible).toBe(true)
+        drawerSurfaces.push(layout.background)
         if (geometry.margin !== '0px') { problems.push(`${title} header gap: ${geometry.margin}`) }
         if (title === '原生抽屉示例') {
           const body = drawer.locator('.el-drawer__body')
@@ -45,6 +68,7 @@ for (const palette of ['mrr', 'gr8r'] as const) {
         await expect(page.locator('.el-overlay:visible')).toHaveCount(0)
         await expect(trigger).toBeFocused()
       }
+      expect(new Set(drawerSurfaces).size).toBe(1)
       await page.getByRole('button', { name: '打开菜单' }).click()
       const menu = page.getByRole('menu')
       await expect(menu).toBeVisible()

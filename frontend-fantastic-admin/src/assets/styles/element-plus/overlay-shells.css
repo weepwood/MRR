@@ -9,6 +9,16 @@ body .el-dialog {
   box-shadow: var(--mrr-shadow-dialog);
 }
 
+/* Element Plus waits for the root animationend before applying v-show's
+ * display:none. Without a retained final frame, both the mask and its
+ * positioned content revert to opacity:1 for a painted frame on close.
+ * Keep the native transition lifecycle (including custom dialog sizing).
+ */
+body .el-overlay.dialog-fade-leave-active,
+body .el-overlay.dialog-fade-leave-active .el-overlay-dialog {
+  animation-fill-mode: forwards;
+}
+
 body .el-overlay.mrr-dialog-mask {
   background-color: rgb(0 0 0 / 50%);
 }

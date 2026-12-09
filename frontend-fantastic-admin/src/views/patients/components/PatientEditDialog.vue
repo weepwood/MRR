@@ -36,10 +36,10 @@ const allowed = () => userStore.isSessionVerified && auth('record:read') && auth
 let generation = 0
 let editEpoch: number | undefined
 
-function invalidate() {
+function invalidate(resetSaving = true) {
   generation++
   editEpoch = undefined
-  saving.value = false
+  if (resetSaving) { saving.value = false }
 }
 const form = reactive<PatientEditForm>({
   bah: '',
@@ -84,8 +84,16 @@ function normalizeOptional(value: string) {
 }
 
 function closeDialog() {
-  invalidate()
+  // Invalidate writes immediately, but do not repaint the departing form.
+  invalidate(false)
   emit('update:modelValue', false)
+}
+
+function afterDialogClosed() {
+  // A cancelled leave must never clear a newly opened draft.
+  if (props.modelValue) { return }
+  invalidate()
+  fillForm()
 }
 
 async function submit() {
@@ -133,13 +141,20 @@ async function submit() {
 
 watch(
   () => [props.modelValue, props.patient] as const,
-  ([visible, patient]) => {
-    invalidate()
+  ([visible, patient], previous) => {
     if (visible && allowed()) {
+      invalidate()
       editEpoch = userStore.sessionEpoch
       fillForm(patient)
     }
-    else { fillForm() }
+    else if (!allowed() || patient !== previous?.[1]) {
+      // Authorization/identity changes are not visual close requests.
+      invalidate()
+      fillForm()
+    }
+    else {
+      invalidate(false)
+    }
   },
   { immediate: true, flush: 'sync' },
 )
@@ -149,7 +164,7 @@ watch([() => userStore.sessionEpoch, allowed], () => {
   fillForm()
 }, { flush: 'sync' })
 
-onScopeDispose(invalidate)
+onScopeDispose(() => { invalidate(); fillForm() })
 </script>
 
 <template>
@@ -163,6 +178,7 @@ onScopeDispose(invalidate)
     :close-on-press-escape="!saving"
     :show-close="!saving"
     @close="closeDialog"
+    @closed="afterDialogClosed"
   >
     <el-alert
       title="保存后会立即更新患者列表和统计结果"

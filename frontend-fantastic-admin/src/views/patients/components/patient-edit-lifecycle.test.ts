@@ -31,6 +31,8 @@ const Form = defineComponent({
 interface State {
   submit: () => Promise<void>
   saving: boolean
+  form: { bah: string }
+  afterDialogClosed: () => void
 }
 const wrappers: ReturnType<typeof shallowMount>[] = []
 function setup() {
@@ -50,6 +52,26 @@ beforeEach(() => {
 afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()) })
 
 describe('患者编辑提交归属', () => {
+  it('普通关闭立即禁止写入，但隐藏后才清空表单', async () => {
+    const { vm, wrapper } = setup()
+    await wrapper.setProps({ modelValue: false })
+    expect(vm.form.bah).toBe('synthetic-1')
+    await vm.submit()
+    expect(updatePatient).not.toHaveBeenCalled()
+    vm.afterDialogClosed()
+    expect(vm.form.bah).toBe('')
+  })
+
+  it('会话失效立即清空，迟到的关闭回调不会清掉新草稿', async () => {
+    const { vm, wrapper } = setup()
+    await wrapper.setProps({ modelValue: false })
+    store.current.sessionEpoch++
+    expect(vm.form.bah).toBe('')
+    await wrapper.setProps({ modelValue: true, patient: patient(2) })
+    vm.afterDialogClosed()
+    expect(vm.form.bah).toBe('synthetic-2')
+  })
+
   it('异步校验期间重复提交只执行一次写入', async () => {
     const { vm } = setup()
     const validation = deferred<boolean>()

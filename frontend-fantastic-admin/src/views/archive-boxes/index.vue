@@ -435,7 +435,9 @@ function handleBoxSizeChange() {
   void changeBoxSize(boxSize.value)
 }
 
-watch(dialogVisible, (visible) => { if (!visible) { resetForm() } }, { flush: 'sync' })
+function afterEditClosed() {
+  if (!dialogVisible.value) { resetForm() }
+}
 watch(activeView, () => { viewGeneration++ }, { flush: 'sync' })
 function invalidateWrites() {
   operationGeneration++
@@ -708,6 +710,8 @@ onMounted(refreshAll)
       :close-on-click-modal="!submitting"
       :close-on-press-escape="!submitting"
       :show-close="!submitting"
+      @close="dialogVisible = false"
+      @closed="afterEditClosed"
     >
       <el-form :disabled="submitting" label-position="top" class="mrr-edit-form mrr-edit-form--paired">
         <el-form-item label="病案号">

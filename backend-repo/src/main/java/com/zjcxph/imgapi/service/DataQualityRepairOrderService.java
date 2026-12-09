@@ -270,7 +270,8 @@ public class DataQualityRepairOrderService {
         // Freeze every writer in the bounded evidence domain, including new competing rows.
         // Never wait for a long import or hold these locks across human interaction.
         jdbc.execute("LOCK TABLE app.mr_archive, app.mr_patient, app.mr_statistics, "
-                +"app.mr_archive_box_record, app.mrr_shelf_registration_event IN SHARE MODE NOWAIT");
+                +"app.mr_archive_box_record, app.mrr_shelf_registration_event, "
+                +"app.mrr_patient_review_revocation IN SHARE MODE NOWAIT");
     }
 
     private PatientEvidence patientEvidence(int patientId,long expectedTarget) {
@@ -293,6 +294,56 @@ public class DataQualityRepairOrderService {
             throw new BusinessException(400,"需要有效目标及复核引用");
     }
 
+    // An attestation records a human claim; it does not authenticate the external artifact.
+    @Transactional(timeout = 5)
+    public java.util.UUID attestPatientReviewMaterial(int patientId,long expectedTarget,
+            java.util.UUID artifactRef,String artifactSha256,long actor) {
+        requirePatientReview(actor);
+        requirePatientReviewRef(expectedTarget,artifactRef);
+        if (patientId<=0 || artifactSha256==null || !artifactSha256.matches("[0-9a-f]{64}"))
+            throw new BusinessException(400,"无效患者复核材料");
+        lockPatientEvidence();
+        var evidence=patientEvidence(patientId,expectedTarget);
+        var id=java.util.UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO app.mrr_patient_review_material(id,patient_id,target_archive_id,evidence_fingerprint,
+                    evidence_rule_version,artifact_ref,artifact_sha256,attested_by)
+                VALUES (?,?,?,?,?,?,?,?)
+                """,id,patientId,expectedTarget,evidence.fingerprint(),evidence.ruleVersion(),artifactRef,artifactSha256,actor);
+        return id;
+    }
+
+    @Transactional(timeout = 5)
+    public void revokePatientReviewMaterial(java.util.UUID materialId,long actor) {
+        // Revocation remains available when the patient review feature is disabled.
+        guard(actor);
+        requirePatientReviewRef(1,materialId);
+        int updated=jdbc.update("""
+                INSERT INTO app.mrr_patient_review_revocation(material_id,revoked_by)
+                SELECT id,? FROM app.mrr_patient_review_material WHERE id=?
+                ON CONFLICT(material_id) DO NOTHING
+                """,actor,materialId);
+        if (updated!=1) throw conflict("复核材料不存在或已撤销");
+    }
+
+    private void requireCurrentPatientMaterial(java.util.UUID ref,int patientId,long targetId,
+            long attester,PatientEvidence evidence) {
+        var rows=jdbc.queryForList("""
+                SELECT m.attested_by,m.evidence_fingerprint,m.evidence_rule_version,
+                    EXISTS(SELECT 1 FROM app.mrr_patient_review_revocation r WHERE r.material_id=m.id) AS revoked
+                FROM app.mrr_patient_review_material m
+                WHERE m.id=? AND m.patient_id=? AND m.target_archive_id=?
+                """,ref,patientId,targetId);
+        if (rows.size()!=1) throw conflict("复核材料未登记或不属于当前患者和目标");
+        var material=rows.getFirst();
+        if (((Number)material.get("attested_by")).longValue()!=attester)
+            throw conflict("申请人必须为材料核实人");
+        if (Boolean.TRUE.equals(material.get("revoked"))) throw conflict("复核材料已撤销");
+        if (!Integer.valueOf(evidence.ruleVersion()).equals(material.get("evidence_rule_version"))
+                || !evidence.fingerprint().equals(material.get("evidence_fingerprint")))
+            throw conflict("患者关联证据已变化，请重新核实材料");
+    }
+
     @Transactional(timeout = 5)
     public Order proposePatientReview(int patientId,long expectedTarget,java.util.UUID reviewRef,long actor) {
         requirePatientReview(actor);
@@ -300,6 +351,7 @@ public class DataQualityRepairOrderService {
         if (patientId<=0) throw new BusinessException(400,"无效患者记录");
         lockPatientEvidence();
         var evidence=patientEvidence(patientId,expectedTarget);
+        requireCurrentPatientMaterial(reviewRef,patientId,expectedTarget,actor,evidence);
         if (Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS(SELECT 1 FROM app.mrr_data_quality_repair_order
                 WHERE entity_type='mr_patient' AND entity_id=? AND status IN ('PROPOSED','APPROVED','APPLIED','VERIFIED'))
@@ -310,10 +362,11 @@ public class DataQualityRepairOrderService {
                 """,String.class,patientId);
         Long id=jdbc.queryForObject("""
                 INSERT INTO app.mrr_data_quality_repair_order(target_archive_id,source_fingerprint,target_fingerprint,
-                    status,proposed_by,entity_type,entity_id,patient_review_ref,patient_evidence_fingerprint,patient_evidence_rule_version)
-                VALUES (?,?,?,'PROPOSED',?,'mr_patient',?,?,?,?) RETURNING id
+                    status,proposed_by,entity_type,entity_id,patient_review_ref,patient_evidence_fingerprint,
+                    patient_evidence_rule_version,patient_material_ref)
+                VALUES (?,?,?,'PROPOSED',?,'mr_patient',?,?,?,?,?) RETURNING id
                 """,Long.class,evidence.targetId(),sourceFingerprint,target(expectedTarget).fingerprint(),
-                actor,patientId,reviewRef,evidence.fingerprint(),evidence.ruleVersion());
+                actor,patientId,reviewRef,evidence.fingerprint(),evidence.ruleVersion(),reviewRef);
         audit(id,actor,"PROPOSED",null,null);
         return get(id);
     }
@@ -328,14 +381,17 @@ public class DataQualityRepairOrderService {
         if (s.order().proposedBy()==actor) throw conflict("审批人与提交人必须不同");
         if (s.order().targetArchiveId()!=expectedTarget) throw conflict("目标候选不一致");
         PatientReviewOrigin origin=jdbc.queryForObject("""
-                SELECT patient_review_ref,patient_evidence_fingerprint,patient_evidence_rule_version
+                SELECT patient_material_ref,patient_evidence_fingerprint,patient_evidence_rule_version
                 FROM app.mrr_data_quality_repair_order WHERE id=?
                 """,(rs,n)->new PatientReviewOrigin(rs.getObject(1,java.util.UUID.class),rs.getString(2),rs.getInt(3)),id);
-        if (origin==null || !reviewRef.equals(origin.ref())) throw conflict("复核引用不一致");
+        if (origin==null || origin.ref()==null) throw conflict("旧工单未绑定复核材料，请取消后重新申请");
+        if (!reviewRef.equals(origin.ref())) throw conflict("复核引用不一致");
         lockPatientEvidence();
         var current=patientEvidence(Integer.parseInt(s.order().entityId()),expectedTarget);
         if (current.ruleVersion()!=origin.ruleVersion() || !current.fingerprint().equals(origin.fingerprint()))
             throw conflict("患者关联证据已变化，请取消后重新申请");
+        requireCurrentPatientMaterial(reviewRef,Integer.parseInt(s.order().entityId()),expectedTarget,
+                s.order().proposedBy(),current);
         return markApproved(id,actor);
     }
 

@@ -68,7 +68,7 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
         assertThat(AopUtils.isAopProxy(service)).isTrue();
         long archive=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('7654318') RETURNING id",Long.class);
         int patient=jdbc.queryForObject("INSERT INTO app.mr_patient(bah,name) VALUES ('7654318','Synthetic') RETURNING id",Integer.class);
-        var ref=java.util.UUID.randomUUID();
+        var ref=service.attestPatientReviewMaterial(patient,archive,java.util.UUID.randomUUID(),"a".repeat(64),11L);
         try {
             jdbc.failReviewAction="PROPOSED";
             assertThatThrownBy(()->service.proposePatientReview(patient,archive,ref,11L))
@@ -76,7 +76,7 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
             jdbc.failReviewAction=null;
             assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_data_quality_repair_order WHERE entity_type='mr_patient' AND entity_id=?",Long.class,patient)).isZero();
             long order=service.proposePatientReview(patient,archive,ref,11L).id();
-            for(String table:new String[]{"mr_archive","mr_patient","mr_statistics","mr_archive_box_record","mrr_shelf_registration_event"}) {
+            for(String table:new String[]{"mr_archive","mr_patient","mr_statistics","mr_archive_box_record","mrr_shelf_registration_event","mrr_patient_review_revocation"}) {
                 try(Connection writer=dataSource.getConnection()) {
                     writer.setAutoCommit(false);
                     try(var stmt=writer.createStatement()) {

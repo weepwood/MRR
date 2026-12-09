@@ -190,18 +190,21 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
         assertThatThrownBy(()->service.proposePatientReview(patient,archive,reviewRef,11L)).hasMessageContaining("关闭");
         org.springframework.test.util.ReflectionTestUtils.setField(service,"patientReviewEnabled",true);
         assertThatThrownBy(()->service.proposePatientReview(patient,archive+1,reviewRef,11L)).hasMessageContaining("候选");
-        var order=service.proposePatientReview(patient,archive,reviewRef,11L);
+        assertThatThrownBy(()->service.proposePatientReview(patient,archive,reviewRef,11L)).hasMessageContaining("材料");
+        var material=service.attestPatientReviewMaterial(patient,archive,java.util.UUID.randomUUID(),"a".repeat(64),11L);
+        assertThatThrownBy(()->service.proposePatientReview(patient,archive,material,12L)).hasMessageContaining("核实人");
+        var order=service.proposePatientReview(patient,archive,material,11L);
         assertThat(order.entityType()).isEqualTo("mr_patient");
         assertThat(order.entityId()).isEqualTo(Integer.toString(patient));
         assertThat(order.issueId()).isNull();
         assertThat(order.scanId()).isNull();
         assertThat(order.censusJobId()).isNull();
         assertThat(order.status()).isEqualTo("PROPOSED");
-        assertThatThrownBy(()->service.proposePatientReview(patient,archive,reviewRef,11L)).hasMessageContaining("有效修复工单");
+        assertThatThrownBy(()->service.proposePatientReview(patient,archive,material,11L)).hasMessageContaining("有效修复工单");
         assertThatThrownBy(()->service.approve(order.id(),12L)).hasMessageContaining("患者复核");
-        assertThatThrownBy(()->service.approvePatientReview(order.id(),archive,reviewRef,11L)).hasMessageContaining("不同");
+        assertThatThrownBy(()->service.approvePatientReview(order.id(),archive,material,11L)).hasMessageContaining("不同");
         assertThatThrownBy(()->service.approvePatientReview(order.id(),archive,java.util.UUID.randomUUID(),12L)).hasMessageContaining("复核引用");
-        assertThat(service.approvePatientReview(order.id(),archive,reviewRef,12L).status()).isEqualTo("APPROVED");
+        assertThat(service.approvePatientReview(order.id(),archive,material,12L).status()).isEqualTo("APPROVED");
         assertThatThrownBy(()->service.apply(order.id(),12L)).hasMessageContaining("正式关联尚未开放");
         assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_patient WHERE id=?",Long.class,patient)).isNull();
         assertThat(service.events(order.id(),0)).extracting(DataQualityRepairOrderService.Event::action).containsExactly("PROPOSED","APPROVED");
@@ -216,17 +219,37 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
         var ref=java.util.UUID.randomUUID();
         var service=service(true);
         org.springframework.test.util.ReflectionTestUtils.setField(service,"patientReviewEnabled",true);
-        var order=service.proposePatientReview(patient,archive,ref,11L);
+        var material=service.attestPatientReviewMaterial(patient,archive,ref,"a".repeat(64),11L);
+        var order=service.proposePatientReview(patient,archive,material,11L);
         jdbc.update("UPDATE app.mr_patient SET name='Changed synthetic' WHERE id=?",patient);
-        assertThatThrownBy(()->service.approvePatientReview(order.id(),archive,ref,12L)).hasMessageContaining("证据已变化");
+        assertThatThrownBy(()->service.approvePatientReview(order.id(),archive,material,12L)).hasMessageContaining("证据已变化");
         assertThat(service.get(order.id()).status()).isEqualTo("PROPOSED");
         assertThat(service.events(order.id(),0)).extracting(DataQualityRepairOrderService.Event::action).containsExactly("PROPOSED");
         assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_patient WHERE id=?",Long.class,patient)).isNull();
         service.cancel(order.id(),11L);
-        var next=service.proposePatientReview(patient,archive,ref,11L);
+        assertThatThrownBy(()->service.proposePatientReview(patient,archive,material,11L)).hasMessageContaining("证据已变化");
+        var renewed=service.attestPatientReviewMaterial(patient,archive,ref,"b".repeat(64),11L);
+        var next=service.proposePatientReview(patient,archive,renewed,11L);
         jdbc.update("INSERT INTO app.mr_patient(bah) VALUES ('000123')");
-        assertThatThrownBy(()->service.approvePatientReview(next.id(),archive,ref,12L)).hasMessageContaining("候选");
+        assertThatThrownBy(()->service.approvePatientReview(next.id(),archive,renewed,12L)).hasMessageContaining("候选");
         assertThat(service.get(next.id()).status()).isEqualTo("PROPOSED");
+    }
+
+    @Test
+    void revokedPatientMaterialCannotAuthorizeReview() {
+        long archive=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('123') RETURNING id",Long.class);
+        int patient=jdbc.queryForObject("INSERT INTO app.mr_patient(bah) VALUES ('123') RETURNING id",Integer.class);
+        var service=service(true);
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"patientReviewEnabled",true);
+        assertThatThrownBy(()->service.attestPatientReviewMaterial(patient,archive,java.util.UUID.randomUUID(),"invalid",11L)).hasMessageContaining("材料");
+        var ref=service.attestPatientReviewMaterial(patient,archive,java.util.UUID.randomUUID(),"a".repeat(64),11L);
+        var order=service.proposePatientReview(patient,archive,ref,11L);
+        service.revokePatientReviewMaterial(ref,13L);
+        assertThatThrownBy(()->service.approvePatientReview(order.id(),archive,ref,12L)).hasMessageContaining("撤销");
+        assertThat(service.get(order.id()).status()).isEqualTo("PROPOSED");
+        service.cancel(order.id(),11L);
+        assertThatThrownBy(()->service.proposePatientReview(patient,archive,ref,11L)).hasMessageContaining("撤销");
+        assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_patient WHERE id=?",Long.class,patient)).isNull();
     }
 
     private long boxIssue(long entity,String check,String type,String bah) {

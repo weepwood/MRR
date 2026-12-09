@@ -1568,6 +1568,85 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
         }
     }
 
+    @Test
+    @DisplayName("患者复核材料升级保留旧工单且禁止未绑定申请和篡改证据")
+    void patientReviewMaterialMigrationPreservesLegacyAndBindsOrigins() throws Exception {
+        String adminUrl=postgresqlJdbcUrl();
+        String database="mrr_patient_material_"+UUID.randomUUID().toString().replace("-","").substring(0,12);
+        createDatabase(adminUrl,database);
+        try {
+            String url=databaseUrl(adminUrl,database);
+            assertThat(newFlyway(url,"20261210120000").migrate().success).isTrue();
+            var ds=new org.springframework.jdbc.datasource.DriverManagerDataSource(url,postgresqlUsername(),postgresqlPassword());
+            var jdbc=new org.springframework.jdbc.core.JdbcTemplate(ds);
+            String oldInsert="""
+                INSERT INTO app.mrr_data_quality_repair_order(target_archive_id,source_fingerprint,target_fingerprint,
+                    status,proposed_by,entity_type,entity_id,patient_review_ref,patient_evidence_fingerprint,patient_evidence_rule_version)
+                VALUES (999,repeat('a',64),repeat('b',64),'PROPOSED',11,'mr_patient',?, ?,repeat('c',64),1) RETURNING id
+                """;
+            long legacy=jdbc.queryForObject(oldInsert,Long.class,123,UUID.randomUUID());
+            String before=jdbc.queryForObject("SELECT to_jsonb(o)::text FROM app.mrr_data_quality_repair_order o WHERE id=?",String.class,legacy);
+            long archive=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('789') RETURNING id",Long.class);
+            int patient=jdbc.queryForObject("INSERT INTO app.mr_patient(bah,name) VALUES ('000789','Synthetic') RETURNING id",Integer.class);
+            String pre="SELECT * FROM app.archive_patient_link_evidence_v1(?)";
+            var originalSnapshot=jdbc.queryForMap(pre,patient);
+            assertThat(originalSnapshot).containsEntry("evidence_state","SNAPSHOT_CANDIDATE");
+            assertThat(newFlyway(url).migrate().success).isTrue();
+            assertThat(jdbc.queryForMap(pre,patient)).isEqualTo(originalSnapshot);
+            String linked="SELECT * FROM app.archive_patient_link_snapshot_v1(?,?)";
+            assertThat(jdbc.queryForMap(linked,patient,archive)).containsEntry("evidence_state","LINKED_REVIEW_REQUIRED")
+                    .containsEntry("evidence_fingerprint",null);
+            jdbc.update("UPDATE app.mr_patient SET archive_id=? WHERE id=?",archive,patient);
+            var after=jdbc.queryForMap(linked,patient,archive);
+            assertThat(after).containsEntry("evidence_state","LINKED_SNAPSHOT_CANDIDATE").containsEntry("candidate_archive_id",archive);
+            assertThat(after.get("evidence_fingerprint")).isNotEqualTo(originalSnapshot.get("evidence_fingerprint"));
+            assertThat(jdbc.queryForMap(linked,patient,archive)).isEqualTo(after);
+            assertThat(jdbc.queryForMap(pre,patient)).containsEntry("evidence_fingerprint",null);
+            assertThat(jdbc.queryForMap(linked,patient,archive+1)).containsEntry("evidence_fingerprint",null);
+            jdbc.update("UPDATE app.mr_archive SET patient_name='Synthetic revised' WHERE id=?",archive);
+            assertThat(jdbc.queryForMap(linked,patient,archive).get("evidence_fingerprint")).isNotEqualTo(after.get("evidence_fingerprint"));
+            jdbc.update("INSERT INTO app.mr_patient(bah) VALUES ('789')");
+            assertThat(jdbc.queryForMap(linked,patient,archive)).containsEntry("evidence_state","LINKED_REVIEW_REQUIRED")
+                    .containsEntry("evidence_fingerprint",null);
+            assertThat(jdbc.queryForObject("SELECT (to_jsonb(o)-'patient_material_ref')::text FROM app.mrr_data_quality_repair_order o WHERE id=?",String.class,legacy)).isEqualTo(before);
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->jdbc.queryForObject(oldInsert,Long.class,124,UUID.randomUUID()))
+                    .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->jdbc.update("UPDATE app.mrr_data_quality_repair_order SET status='APPROVED',approved_by=12,approved_at=clock_timestamp() WHERE id=?",legacy))
+                    .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+            assertThat(jdbc.update("UPDATE app.mrr_data_quality_repair_order SET status='CANCELLED' WHERE id=?",legacy)).isEqualTo(1);
+            var material=UUID.randomUUID();
+            jdbc.update("""
+                INSERT INTO app.mrr_patient_review_material(id,patient_id,target_archive_id,evidence_fingerprint,
+                    evidence_rule_version,artifact_ref,artifact_sha256,attested_by)
+                VALUES (?,123,999,repeat('c',64),1,?,repeat('d',64),11)
+                """,material,UUID.randomUUID());
+            String boundInsert="""
+                INSERT INTO app.mrr_data_quality_repair_order(target_archive_id,source_fingerprint,target_fingerprint,
+                    status,proposed_by,entity_type,entity_id,patient_review_ref,patient_evidence_fingerprint,
+                    patient_evidence_rule_version,patient_material_ref)
+                VALUES (?,repeat('a',64),repeat('b',64),'PROPOSED',?,'mr_patient',?,?,?,1,?) RETURNING id
+                """;
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->jdbc.queryForObject(boundInsert,Long.class,999L,12L,123L,material,"c".repeat(64),material))
+                    .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->jdbc.queryForObject(boundInsert,Long.class,1000L,11L,123L,material,"c".repeat(64),material))
+                    .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->jdbc.queryForObject(boundInsert,Long.class,999L,11L,123L,material,"f".repeat(64),material))
+                    .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+            long order=jdbc.queryForObject(boundInsert,Long.class,999L,11L,123L,material,"c".repeat(64),material);
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->jdbc.update("UPDATE app.mrr_data_quality_repair_order SET patient_material_ref=NULL WHERE id=?",order))
+                    .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->jdbc.update("UPDATE app.mrr_patient_review_material SET artifact_sha256=repeat('e',64) WHERE id=?",material))
+                    .isInstanceOf(org.springframework.dao.DataAccessException.class);
+            jdbc.update("INSERT INTO app.mrr_patient_review_revocation(material_id,revoked_by) VALUES (?,13)",material);
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->jdbc.update("DELETE FROM app.mrr_patient_review_revocation WHERE material_id=?",material))
+                    .isInstanceOf(org.springframework.dao.DataAccessException.class);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_patient_review_revocation WHERE material_id=?",Long.class,material)).isEqualTo(1L);
+            assertThat(jdbc.queryForObject("SELECT status FROM app.mrr_data_quality_repair_order WHERE id=?",String.class,order)).isEqualTo("PROPOSED");
+        } finally {
+            dropDatabase(adminUrl,database);
+        }
+    }
+
     @ParameterizedTest(name = "staged={0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("旧正式基线升级，保留原有业务数据及迁移校验信息")
@@ -1659,8 +1738,8 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(latest.info().pending()).extracting(info -> info.getVersion().getVersion())
                         .containsExactly("20261204010000", "20261204020000", "20261204030000",
                                 "20261204040000", "20261204050000", "20261204060000",
-                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000", "20261210040000", "20261210050000", "20261210060000", "20261210070000", "20261210080000", "20261210090000", "20261210100000", "20261210110000", "20261210120000");
-                assertThat(latest.migrate().migrationsExecuted).isEqualTo(26);
+                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000", "20261210040000", "20261210050000", "20261210060000", "20261210070000", "20261210080000", "20261210090000", "20261210100000", "20261210110000", "20261210120000", "20261210130000");
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(27);
                 assertThat(singleString(sql, "SELECT count(*) FROM app.mrr_shelf_registration_event")).isEqualTo("0");
                 assertThat(singleString(sql, "SELECT count(*) FROM app.v_mrr_shelf_registration_current")).isEqualTo("0");
                 assertThat(migrationSnapshot(sql, version)).isEqualTo(checksums);

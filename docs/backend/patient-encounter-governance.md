@@ -67,3 +67,19 @@ P1.3 患者来源SJH可选录入/导入，保留旧文件格式兼容，核实�
 - RED /tmp/mrr-patient-review-red.log，缺少内部工单方法导致编译失败；GREEN /tmp/mrr-patient-review.0VcQ4V/maven.log，18单测+34集成=52/52。
 - 最终 /tmp/mrr-patient-review-final.2PPeyV/maven.log，隔离PG16.16/Java21，./mvnw -B -ntp -Dtest=DiagnosticEndpointPermissionsTest,PatientServiceTest,PatientImportServiceTest -Dit.test=DataQualityRepairOrderPostgresqlIT,RepairOrderTransactionPostgresqlIT,FlywayFreshDatabasePostgresqlIT,InternalDisclosureAuditPostgresqlIT,DataExchangeValidationPostgresqlIT,DataRelationOverviewPostgresqlIT verify，33单测+63集成=96/96，零失败/错误/跳过，BUILD SUCCESS，集群已停止。验证默认关闭、候选不一致、重复工单、同人审批、复核引用不一致、证据修改/竞争来源、取消、旧入口禁止患者审批/执行、DB禁止已执行状态和空指纹；真实Spring事务代理及独立连接对五表持有写锁，审批拒绝且原工单不变；模拟申请/审批审计失败事务整体回滚。既有迁移、扫描/装箱工单、数据交换、权限和披露审计回归均通过。角色依赖为Mock，非真实角色或独立临床审批。
 - 本批未修改前端、未开放新的HTTP入口、未改患者/主档业务记录，未访问生产、未回填、未推送。P1.4-B2 仍需核实权威材料来源、请求身份与真实角色、执行/复验/补偿语义、并发性能、锁窗口、正式API审计及界面状态区分。远端P1 Issue和现场独立验收待补。
+
+## P1.4-B2-A 复核材料绑定与撤销（P1 本地提案）
+
+本批解决B1任意UUID无法核实材料的问题，沿用登记证据账本模式：只保存人工核实声明的材料UUID/SHA-256、来源行ID、目标主档ID、当前内部快照指纹及规则版本、核实人及时间。材料与撤销事件仅追加；不保存原始文档，不声称验证了外部文件真实性。材料登记人必须是工单申请人，独立审批人重新核对同一材料引用、来源目标、快照版本及未撤销状态。材料可被有权限人员撤销；已撤销的申请/复核不再有效，不自动修改历史工单状态或医疗记录。已批准但撤销的历史工单仍需取消，不能执行。采用复合外键确保工单绑定精确材料，历史无材料工单保留且只允许取消，拒绝新建未绑定工单。既有扫描/装箱/普查工单不变。
+
+仅内部服务，默认关闭，保持既有双权限、READ COMMITTED及短NOWAIT锁；复核冻结撤销表以阻止并发撤销。材料登记及撤销为单一追加记录，不提供外部上传或HTTP。B2后续正式执行、复验、补偿、界面状态及真实权威核验仍待实施，当前数据库禁止正式关联。测试合成数据及真实代理事务；无生产、无回填、无发布。回滚先关闭开关，保留审计与材料元数据，未部署可撤销本地提交。
+
+### P1.4-B2-A 实施证据（2026-12-09）
+
+基线a0e376ef，单工作区。新增 V20261210130000__patient_review_material_binding.sql。材料登记/撤销两张窄表，仅保存不透明材料引用和摘要、核实人/撤销人、时间及目标与证据版本；不保存原始文档，不对外声明文件已实际鉴真。复合外键同时绑定材料ID、患者行、病案、指纹、规则版本、申请人；旧无材料工单历史不改写、只可取消，新增未绑定工单拒绝；患者工单证据来源不可改写，材料及撤销仅追加。服务端生成登记ID，申请人与登记人一致，审批人独立，批准前验证未撤销、目标及当前证据。撤销仍受原双权限/写入门禁，独立患者复核开关关闭后可撤销；不自动改变已批准工单状态，仍须取消。复核事务增加撤销表 SHARE NOWAIT 短锁，防止并发撤销；直接SQL角色隔离尚待部署验证，不宣称数据库可以核实人员或文档真实性。原HTTP/UI不新增写入口，数据库与服务继续禁止正式关联执行。
+
+同一迁移引入内部 archive_patient_link_snapshot_v1(patient_id,expected_archive_id)，原 archive_patient_link_evidence_v1 委托新函数的未关联模式，保留原有指纹计算及规则版本。已关联模式仅接受当前唯一正确关联且无有限证据冲突/超限，产生关联后快照；含实际 archive_id 与 xmin，不能直接与关联前指纹比较。未来正式写入事务须保存关联后指纹、校验其他事实不变，后续复验比较后置快照。函数公共执行权限撤销；运行角色需要对两个内部函数最小执行权限。快照仍不覆盖扫描/HIS全部权威证据，不能单独授权。
+
+- RED /tmp/mrr-patient-material-red.log，新契约方法缺失导致编译失败。首轮 /tmp/mrr-patient-material.89zDiD/maven.log，18单测+37集成=55/55。
+- 最终 /tmp/mrr-patient-material-final.weuqiq/maven.log，隔离PG16.16/Java21：./mvnw -B -ntp -Dtest=DiagnosticEndpointPermissionsTest,PatientServiceTest,PatientImportServiceTest -Dit.test=DataQualityRepairOrderPostgresqlIT,RepairOrderTransactionPostgresqlIT,FlywayFreshDatabasePostgresqlIT,InternalDisclosureAuditPostgresqlIT,DataExchangeValidationPostgresqlIT,DataRelationOverviewPostgresqlIT verify，33单测+65集成=98/98，零失败/错误/跳过，BUILD SUCCESS，集群已停止。新增材料不存在/核实人错误/无效摘要/撤销/证据变化、旧工单升级前后完整快照、复合外键错误申请人/目标/指纹拒绝、材料及撤销不可覆盖、来源不可改写、关联前指纹迁移兼容、关联后快照稳定/目标错误/新竞争来源/主档变化测试。真实Spring事务代理及独立连接增加撤销表锁竞争测试；原审计事务回滚及扫描、装箱、患者编辑导入、数据库迁移回归通过。测试仅合成材料、模拟权限，未进行实际医院文档鉴真及真实角色验证。
+- 本批未访问生产、未开放患者正式关联、未执行历史回填、未修改前端、未推送发布。下一步须先确认可核实权威材料来源及核验程序，完成预览到人工确认绑定、正式执行后快照、撤权与补偿、性能及真实角色验收；表级锁对导入并发的成本待验证。未部署可撤销提交，已部署禁用独立开关并保留材料、审计，不删除历史；远端P1 Issue及现场验收待补。

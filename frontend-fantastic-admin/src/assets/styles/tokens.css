@@ -125,6 +125,7 @@
   --mrr-input-height: 33px;
   --mrr-field-font-size: var(--mrr-font-size-sm);
   --mrr-field-padding-x: 11px;
+  --mrr-field-icon-gap: 6px;
   --mrr-field-padding-x-sm: 9px;
   --mrr-field-padding-x-lg: 12px;
   --mrr-textarea-min-height: 92px;

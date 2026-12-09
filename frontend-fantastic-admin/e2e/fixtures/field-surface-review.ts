@@ -21,6 +21,12 @@ createApp({
     const open = ref(false)
     const choice = ref('A')
     return () => h('main', { style: 'max-width:760px;margin:20px auto;padding:16px;display:grid;gap:12px;background:var(--mrr-card)' }, [
+      ...(['small', 'default', 'large'] as const).map(size => h('div', { 'data-geometry-row': size, 'style': 'display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:center;gap:8px' }, [
+        h(ElInput, { 'aria-label': `几何输入 ${size}`, 'modelValue': '2026', size, 'clearable': true }),
+        h(ElSelect, { 'aria-label': `几何选择 ${size}`, 'modelValue': '2026', size, 'style': 'width:100%' }, () => h(ElOption, { label: '2026', value: '2026' })),
+        h(ElDatePicker, { 'aria-label': `几何日期 ${size}`, 'modelValue': '2026-12-09', 'valueFormat': 'YYYY-MM-DD', size, 'style': 'width:100%' }),
+        h(ElInputNumber, { 'aria-label': `几何数字 ${size}`, 'modelValue': 2026, size, 'controlsPosition': 'right', 'style': 'width:100%' }),
+      ])),
       h(ElInput, { 'aria-label': '普通输入', 'modelValue': '示例' }),
       h(ElInput, { 'aria-label': '原生只读', 'modelValue': '可复制', 'readonly': true }),
       h(ElInput, { 'aria-label': '只读标记', 'modelValue': '可复制', 'readonly': true, 'class': 'mrr-readonly-field' }),

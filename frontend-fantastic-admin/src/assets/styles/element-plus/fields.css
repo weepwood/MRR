@@ -182,6 +182,17 @@ body .el-select .el-select__wrapper.is-focused .el-select__caret {
   color: var(--mrr-foreground);
 }
 
+/* Match the native calendar/prefix icon to the select caret, independent
+ * of EP size variants. The identifier field keeps its dedicated compact layout.
+ * Do not resize custom prefix content (badges, buttons or text). */
+body .el-input:not(.archive-identifier-input) .el-input__prefix-inner > .el-icon {
+  flex: 0 0 var(--mrr-control-icon-size);
+  width: var(--mrr-control-icon-size);
+  height: var(--mrr-control-icon-size);
+  margin-inline-end: var(--mrr-field-icon-gap);
+  font-size: var(--mrr-control-icon-size);
+}
+
 /* Native is-reverse follows the actual popup, not merely keyboard focus. */
 body .el-select .el-select__caret {
   flex: 0 0 var(--mrr-control-icon-size);

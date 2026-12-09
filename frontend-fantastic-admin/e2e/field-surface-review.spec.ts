@@ -8,6 +8,38 @@ for (const palette of ['mrr', 'gr8r'] as const) {
       await page.route('**/__field-surface-review?*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="/e2e/fixtures/field-surface-review.ts"></script></html>' }))
       await page.goto(`/__field-surface-review?palette=${palette}&scheme=${dark ? 'dark' : 'light'}`)
       await expect(page.locator('html')).toHaveAttribute('data-mrr-palette', palette)
+      for (const size of ['small', 'default', 'large']) {
+        const row = page.locator(`[data-geometry-row="${size}"]`)
+        const metrics = await row.evaluate((el) => {
+          const fields = [...el.children].map((field) => {
+            const surface = field.querySelector('.el-select__wrapper,.el-input__wrapper')!
+            const text = field.querySelector('.el-select__selected-item,.el-input__inner')!
+            const box = surface.getBoundingClientRect()
+            const content = text.getBoundingClientRect()
+            return { height: box.height, center: content.top + content.height / 2 - box.top - box.height / 2, font: getComputedStyle(text).fontSize, radius: getComputedStyle(surface).borderRadius }
+          })
+          const icons = [...el.querySelectorAll('.el-input__prefix .el-icon,.el-select__caret')].map((icon) => {
+            const box = icon.getBoundingClientRect()
+            const surface = icon.closest('.el-select__wrapper,.el-input__wrapper')!.getBoundingClientRect()
+            return { width: box.width, height: box.height, center: box.top + box.height / 2 - surface.top - surface.height / 2 }
+          })
+          return { fields, icons }
+        })
+        expect(metrics.fields).toHaveLength(4)
+        for (const field of metrics.fields) {
+          expect(field.height).toBe(metrics.fields[0].height)
+          expect(field.radius).toBe(metrics.fields[0].radius)
+          expect(field.font).toBe(metrics.fields[0].font)
+          expect(Math.abs(field.center)).toBeLessThanOrEqual(1)
+        }
+        expect(metrics.icons).toHaveLength(2)
+        for (const icon of metrics.icons) {
+          expect(icon.width).toBe(16)
+          expect(icon.height).toBe(16)
+          expect(Math.abs(icon.center)).toBeLessThanOrEqual(1)
+        }
+        await expect(row.locator('.el-input__prefix .el-icon')).toHaveCSS('margin-right', '6px')
+      }
       const ordinary = page.getByLabel('普通输入', { exact: true })
       await ordinary.focus()
       const wrapper = ordinary.locator('..')

@@ -623,6 +623,11 @@ onUnmounted(() => observer?.disconnect())
   min-height: 0;
   padding: 8px;
   overflow: auto;
+
+  /* A reserved classic scrollbar gutter can make scrollWidth - clientWidth
+     larger than the reachable scrollLeft in Chromium. The reader needs exact
+     native scroll bounds for seeking and edge navigation. */
+  scrollbar-gutter: auto;
   overscroll-behavior: contain;
 }
 

@@ -52,6 +52,8 @@ test('特殊比例病案：平铺跨列、页序及全屏长图阅读', async ({
   await viewport.focus()
   await page.keyboard.press('End')
   await expect.poll(() => viewport.evaluate(el => el.scrollLeft > 0 && el.scrollLeft >= el.scrollWidth - el.clientWidth - 2)).toBe(true)
+  await expect(reader.getByRole('slider', { name: '长图阅读位置' })).toHaveValue('1000')
+  await expect(reader.locator('.long-image-edge-hint')).toHaveText('继续滚动 · 下一张')
   await reader.getByRole('button', { name: '放大影像' }).click()
   await expect.poll(() => reader.locator('.long-image-scale').textContent()).not.toBe('100%')
   await reader.getByRole('button', { name: '原始尺寸' }).click()

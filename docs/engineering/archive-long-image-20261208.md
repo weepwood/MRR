@@ -213,3 +213,11 @@
 - 阅读视口在异步初始恢复未完成时，显式 seek/滚轮/指针操作可能被旧恢复结果覆盖。显式输入现在使待恢复失效，保留最新用户意图。
 - 修正浏览器回归：工具栏几何基于 host.clientWidth（Linux scrollbar gutter）；滚轮用合并位移模拟，且等待真实 ready/zoom 完成再释放 Shift；拖拽翻页等待滚动到真实边缘；回车选择测试等待每步焦点和状态，验证 Enter 幂等。
 - 本地复验：Vitest 210 文件、1403 测试通过；TypeScript、生产构建、Chrome 86 静态兼容检查、变更文件 ESLint/Stylelint、release baseline、工程文档与测试库存检查通过。重点 E2E 已有 86 项通过，随后对 8 个相关规格做完整回归复验中；最终主线门禁仍是发布依据。
+
+
+## PR #927 普通滚动条下的长图滚动边界修复（2026-12-09）
+
+- 基线 `5edbe78d`；远端 E2E 733 通过、2 失败，两项均无法到达横向长图末端。下载错误上下文复核，6 次失败的滑块均停在 995/1000、99%，未出现下一张提示。
+- macOS 默认覆盖式滚动条下原两项用例通过；使用 Chromium `--disable-features=OverlayScrollbar` 和 `--show-scrollbars` 复现两项原始失败（零重试）。最小实验：稳定滚动槽下 scrollWidth=3216、clientWidth=589、offsetWidth=600，真实最大 scrollLeft=2616，计算上限=2627，偏差11px。
+- 仅长图阅读视口使用 `scrollbar-gutter: auto`，保留全局滚动条策略与原有滚动范围断言；新增滑块值1000及下一张提示断言，不放宽容差。普通滚动条模式完整 archive-long-image 规格 33 项加预热 1 项全部通过（34/34，1.3分钟，零重试）；定向 ESLint、Stylelint、vue-tsc、git diff --check 通过。
+- 未执行新提交的完整远端质量门禁或医院现场验收；最终发布仍须通过同 SHA 质量门禁及发布流程。

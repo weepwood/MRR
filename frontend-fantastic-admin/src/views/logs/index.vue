@@ -435,7 +435,7 @@ function statusTagType(status: string | number) {
     </MrrDataTablePanel>
 
     <MrrDialog v-model="detailVisible" align-center title="接口访问审计详情" width="min(900px, 92vw)" class="log-detail" :destroy-on-close="false" :footer="false">
-      <AppLoading v-if="detailLoading" />
+      <AppLoading v-if="detailLoading" :cols="isNarrowScreen ? 1 : 2" :rows="isNarrowScreen ? 6 : 10" />
       <AppError v-else-if="detailError" :message="detailError" @retry="retryDetail" />
       <el-descriptions v-else-if="currentLog" direction="vertical" class="mrr-detail-descriptions" :column="isNarrowScreen ? 1 : 2" border>
         <el-descriptions-item label="日志 ID">{{ currentLog.id || '-' }}</el-descriptions-item>
@@ -511,10 +511,13 @@ function statusTagType(status: string | number) {
   vertical-align: middle;
 }
 
-/* Keep the close control accessible while long audit payloads scroll within the dialog. */
+/* Reserve the final detail viewport before the asynchronous request completes.
+ * Loading/error/loaded content must not resize or recenter the dialog.
+ * Ordinary content-sized MrrDialog consumers retain their existing sizing. */
 :global(.log-detail.el-dialog) {
   display: flex;
   flex-direction: column;
+  height: min(820px, calc(100vh - 48px));
   max-height: calc(100vh - 48px);
 }
 
@@ -530,6 +533,7 @@ function statusTagType(status: string | number) {
 
 @media (max-width: 760px) {
   :global(.log-detail.el-dialog) {
+    height: min(820px, calc(100vh - 32px));
     max-height: calc(100vh - 32px);
   }
 

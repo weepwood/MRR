@@ -451,6 +451,12 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
   margin-top: var(--mrr-space-3);
 }
 
+/* Labelled inline fields and their actions share the input baseline, not
+ * the center of the label+input stack. Grid mode keeps its own alignment. */
+.mrr-filter-bar--labelled:not(.mrr-filter-bar--grid):not(.mrr-filter-bar--narrow) .mrr-filter-bar__row {
+  align-items: flex-end;
+}
+
 /* Explicit grid stays available for schema-driven or complex labelled fields. */
 .mrr-filter-bar--labelled :deep(.mrr-filter-field) {
   display: grid;

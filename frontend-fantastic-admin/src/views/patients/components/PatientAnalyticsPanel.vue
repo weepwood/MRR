@@ -4,7 +4,7 @@ import type {
   PatientMultiRecordGroup,
   PatientRecord,
 } from '@/api/modules/patients'
-import { onMounted, onScopeDispose, ref, toRef, watch } from 'vue'
+import { onMounted, onScopeDispose, ref, toRef, useId, watch } from 'vue'
 import {
   getMissingIdCardPatients,
   getPatientAnalyticsSummary,
@@ -13,6 +13,7 @@ import {
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
+import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 
 import { useCrudList } from '@/composables/useCrudList'
 import { useUserStore } from '@/store/modules/user'
@@ -92,6 +93,7 @@ const {
   },
 })
 const includeSuspected = toRef(multiQuery, 'includeSuspected')
+const multiExplanationId = useId()
 
 let summaryGeneration = 0
 let disposed = false
@@ -231,11 +233,11 @@ onMounted(reloadAll)
           同一患者多病案（{{ multiError ? '—' : multiTotal }}）
         </template>
         <MrrDataTablePanel title="多病案分组">
-          <template #toolbar>
-            <div class="multi-toolbar">
-              <el-switch v-model="includeSuspected" aria-label="包含仅姓名相同的疑似分组" active-text="包含仅姓名相同的疑似分组" />
-              <span>身份证号一致为高可信；仅姓名相同可能是同名患者，需要人工核对。</span>
-            </div>
+          <template #filters>
+            <MrrFilterBar embedded :focus-ring="false" class="multi-filter" role="group" aria-label="多病案识别依据" :aria-describedby="multiExplanationId">
+              <el-switch v-model="includeSuspected" class="mrr-filter-field--option" aria-label="包含仅姓名相同的疑似分组" active-text="包含仅姓名相同的疑似分组" />
+              <span :id="multiExplanationId" class="mrr-filter-field--option multi-filter__hint">身份证号一致为高可信；仅姓名相同可能是同名患者，需要人工核对。</span>
+            </MrrFilterBar>
           </template>
           <AppError v-if="multiError" :message="multiError" @retry="loadMultiGroups" />
           <el-table v-else v-loading="multiLoading" :data="multiGroups" stripe>
@@ -307,17 +309,18 @@ onMounted(reloadAll)
   color: var(--mrr-navigation-active-foreground);
 }
 
-.multi-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--mrr-space-3);
-  align-items: center;
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
+.multi-filter__hint {
+  font-size: var(--mrr-font-size-xs);
+  line-height: 1.5;
+  color: var(--mrr-muted-foreground);
+  overflow-wrap: anywhere;
 }
 
-.multi-toolbar :deep(.el-switch__label) {
+.multi-filter :deep(.el-switch__label) {
+  min-width: 0;
+  height: auto;
   color: var(--mrr-card-foreground);
+  white-space: normal;
 }
 
 .record-link {
@@ -349,13 +352,6 @@ onMounted(reloadAll)
     text-align: center;
     overflow-wrap: anywhere;
     white-space: normal;
-  }
-}
-
-@media (max-width: 720px) {
-  .multi-toolbar {
-    flex-direction: column;
-    align-items: flex-start;
   }
 }
 </style>

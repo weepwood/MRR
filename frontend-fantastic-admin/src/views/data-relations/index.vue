@@ -670,23 +670,25 @@ onMounted(() => {
         <div class="archive-stack" :class="{ 'archive-stack--workspace': archiveOnly }" :style="archiveOnly ? { '--archive-rail-width': `${railWidth}px` } : undefined">
           <div :id="archiveOnly ? 'archive-search-pane' : undefined" class="archive-search-rail" :class="{ 'archive-search-rail--legacy': !archiveOnly }" role="region" aria-label="病案检索及候选">
             <MrrSectionCard :body-padding="archiveOnly ? 'compact' : 'normal'" title="查找病案" description="选择编号类型，查询病案主档及其跨表关系。">
-              <div class="search-row">
-                <div class="search-field search-field--type">
+              <MrrFilterBar embedded labelled :focus-ring="false" :layout="archiveOnly ? 'grid' : 'inline'" class="archive-search-filter">
+                <div class="mrr-filter-field mrr-filter-field--code">
                   <label for="relation-search-type">查询类型</label>
-                  <el-select id="relation-search-type" v-model="searchType" class="search-type" aria-label="查询类型">
+                  <el-select id="relation-search-type" v-model="searchType" aria-label="查询类型">
                     <el-option label="病案主档 ID" value="ARCHIVE_ID" />
                     <el-option label="病案号 BAH" value="BAH" />
                     <el-option label="上架号 SJH" value="SJH" />
                   </el-select>
                 </div>
-                <div class="search-field search-field--value">
+                <div class="mrr-filter-field mrr-filter-field--keyword">
                   <label for="relation-search-value">查询值</label>
                   <el-input id="relation-search-value" ref="archiveSearchInput" v-model="searchValue" aria-label="病案查询值" clearable :placeholder="searchPrompt" @keyup.enter="searchArchives" />
                 </div>
-                <MrrFilterActionButton type="primary" action="search" :pending="searchLoading" :busy="searchLoading" @click="searchArchives">
-                  查询
-                </MrrFilterActionButton>
-              </div>
+                <template #actions>
+                  <MrrFilterActionButton type="primary" action="search" feedback="request" :pending="searchLoading" :busy="searchLoading" @click="searchArchives">
+                    查询
+                  </MrrFilterActionButton>
+                </template>
+              </MrrFilterBar>
             </MrrSectionCard>
             <MrrSectionCard v-if="archiveOnly && (searchLoading || searchCompleted || searchError)" body-padding="compact" title="病案主档候选" :description="searchCompleted ? `本次返回 ${searchResults.length} 条，最多 20 条` : '按编号检索后选择病案'">
               <AppLoading v-if="searchLoading" />
@@ -1102,7 +1104,6 @@ onMounted(() => {
   min-width: 0;
 }
 
-.search-row,
 .archive-header,
 .relation-card__header,
 .coverage-row {
@@ -1228,13 +1229,18 @@ p {
   min-width: 0;
 }
 
-.archive-search-rail:not(.archive-search-rail--legacy) .search-row {
-  flex-direction: column;
-  align-items: stretch;
+/* The surrounding section card owns the surface and inset. */
+.archive-search-filter {
+  --mrr-embedded-filter-bottom-space: 0px;
+  --mrr-embedded-filter-divider-width: 0px;
 }
 
-.archive-search-rail:not(.archive-search-rail--legacy) .search-field {
-  flex: 0 1 auto;
+.archive-search-rail:not(.archive-search-rail--legacy) .archive-search-filter :deep(.mrr-filter-bar__actions) {
+  width: 100%;
+}
+
+.archive-search-rail:not(.archive-search-rail--legacy) .archive-search-filter :deep(.mrr-filter-bar__actions > .el-button) {
+  width: 100%;
 }
 
 .archive-candidates {
@@ -1423,35 +1429,6 @@ p {
   border-radius: var(--mrr-radius-card);
 }
 
-.search-row {
-  flex-wrap: wrap;
-  align-items: flex-end;
-}
-
-.search-field {
-  display: grid;
-  gap: var(--mrr-space-1);
-  min-width: 0;
-}
-
-.search-field label {
-  font-size: var(--mrr-font-size-xs);
-  font-weight: 600;
-  color: var(--mrr-foreground);
-}
-
-.search-field--type {
-  flex: 0 1 180px;
-}
-
-.search-field--value {
-  flex: 1 1 240px;
-}
-
-.search-type {
-  width: 100%;
-}
-
 .archive-detail-status {
   margin: 0;
   color: var(--mrr-muted-foreground);
@@ -1524,16 +1501,6 @@ p {
 }
 
 @media (max-width: 760px) {
-  .search-row {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .search-field--type,
-  .search-field--value {
-    flex: 0 1 auto;
-  }
-
   .relation-grid,
   .relation-count-grid {
     grid-template-columns: 1fr;
@@ -1555,10 +1522,6 @@ p {
   .archive-stack--workspace .relation-count-grid .mrr-stat-tile__label {
     overflow-wrap: anywhere;
     white-space: normal;
-  }
-
-  .search-type {
-    width: 100%;
   }
 }
 </style>

@@ -155,6 +155,9 @@
   /* text / link / ghost 没有底与描边，左右留白收窄一档，与 Element Plus 对齐。 */
   --mrr-button-padding-x-text: 8px;
 
+  /* Same rest surface for neutral and semantic outline buttons. */
+  --mrr-button-outline-bg: var(--mrr-background);
+
   /* MRR 品牌色：运行时会按「主题主色」重新推导，这里的值对应默认主色 #2563EB 的明亮模式。 */
   --color-primary: #2563eb;
   --color-primary-hover: #1f55cc;
@@ -230,8 +233,11 @@
   /* 兼容既有页面的语义别名 */
   --text-primary: var(--mrr-foreground);
   --text-secondary: var(--mrr-muted-foreground);
-  --text-tertiary: color-mix(in srgb, var(--mrr-muted-foreground) 72%, transparent);
-  --text-hint: color-mix(in srgb, var(--mrr-muted-foreground) 56%, transparent);
+
+  /* Informational text must remain readable on every supported surface.
+   * Distinguish levels by size, weight and spacing, not compounded alpha. */
+  --text-tertiary: var(--mrr-muted-foreground);
+  --text-hint: var(--mrr-muted-foreground);
   --surface: var(--mrr-card);
   --surface-muted: var(--mrr-muted);
   --surface-alt: var(--mrr-secondary);
@@ -293,6 +299,9 @@
 
   /* focus-visible ring */
   --mrr-focus-ring: 0 0 0 3px color-mix(in srgb, var(--mrr-ring) 30%, transparent);
+
+  /* Field focus keeps its solid inset border; the outer halo is secondary. */
+  --mrr-field-focus-ring: 0 0 0 2px color-mix(in srgb, var(--mrr-ring) 18%, transparent);
   --mrr-danger-focus-ring: 0 0 0 3px color-mix(in srgb, var(--mrr-destructive) 22%, transparent);
   --mrr-warning-focus-ring: 0 0 0 3px color-mix(in srgb, var(--color-warning) 22%, transparent);
 

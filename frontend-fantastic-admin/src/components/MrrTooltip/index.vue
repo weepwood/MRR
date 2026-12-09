@@ -18,7 +18,8 @@ const tooltip = ref<TooltipInstance>()
 
 function dismiss(event: KeyboardEvent) {
   // Do not consume Escape: an enclosing dialog may also need it.
-  if (event.key === 'Escape') { tooltip.value?.hide() }
+  // onClose cancels the pending delayed onOpen as well as the visible tip.
+  if (event.key === 'Escape') { tooltip.value?.onClose(event) }
 }
 function listen() {
   document.addEventListener('keydown', dismiss)

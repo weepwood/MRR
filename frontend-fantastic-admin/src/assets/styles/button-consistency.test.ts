@@ -91,6 +91,17 @@ describe('唯一按钮实现的令牌契约', () => {
     expect(outline).toContain(':not(.is-disabled)')
   })
 
+  it('普通描边、语义描边与筛选业务按钮共用静置底色令牌', () => {
+    expect(tokensCss).toContain('--mrr-button-outline-bg: var(--mrr-background)')
+    expect(themeCss).toContain('--mrr-button-outline-bg: var(--mrr-card)')
+    expect(blockOf(elementPlusCss, '.el-button')).toContain('background: var(--mrr-button-outline-bg)')
+    for (const type of ['primary', 'success', 'warning', 'danger', 'info']) {
+      expect(blockOf(elementPlusCss, `body .el-button--${type}.is-plain`)).toContain('background: var(--mrr-button-outline-bg)')
+    }
+    const filter = read('../../components/MrrFilterBar/index.vue')
+    expect(blockOf(filter, '.mrr-filter-bar__business :deep(.el-button--primary.is-plain:not(.is-disabled))')).toContain('background: var(--mrr-button-outline-bg)')
+  })
+
   it('按钮组共享描边并保留单按钮外缘', () => {
     expect(blockOf(formControlsCss, '.el-button-group.mrr-joined-buttons > .el-button + .el-button')).toContain('margin-left: -1px')
     expect(blockOf(formControlsCss, '.el-button-group.mrr-joined-buttons > .el-button:only-child')).toContain('border-radius: var(--mrr-control-radius)')

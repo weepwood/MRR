@@ -125,6 +125,13 @@ body .el-notification {
   padding: var(--mrr-space-1);
 }
 
+/* The popper owns its surface. Do not paint a second rounded rectangle
+ * inside it; menu rows still own selected/hover/disabled feedback. */
+body .el-dropdown__popper .el-dropdown-menu {
+  background: transparent;
+  border-radius: inherit;
+}
+
 /* Element Plus component CSS is injected after this file, so keep the menu
  * contract more specific than its defaults. Select, pagination and action
  * menus then share one row height, inset, type size and radius. */
@@ -141,23 +148,34 @@ body .el-dropdown__popper .el-dropdown-menu__item {
   transition: color var(--mrr-motion-feedback) var(--mrr-ease-out), background-color var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
-body .el-select-dropdown .el-select-dropdown__item:hover,
-body .el-select-dropdown .el-select-dropdown__item.is-hovering,
+body .el-select-dropdown .el-select-dropdown__item:not(.is-disabled):hover,
+body .el-select-dropdown .el-select-dropdown__item:not(.is-disabled).is-hovering,
 body .el-dropdown__popper .el-dropdown-menu__item:not(.is-disabled):focus,
 body .el-dropdown__popper .el-dropdown-menu__item:not(.is-disabled):hover {
   color: var(--mrr-accent-foreground);
   background: var(--mrr-accent);
 }
 
-body .el-select-dropdown .el-select-dropdown__item.is-selected {
+body .el-select-dropdown .el-select-dropdown__item.is-selected:not(.is-disabled) {
   font-weight: 600;
   color: var(--mrr-tone-primary-ink);
   background: var(--mrr-tone-primary-soft);
 }
 
-body .el-select-dropdown .el-select-dropdown__item.is-selected.is-hovering {
+body .el-select-dropdown .el-select-dropdown__item.is-selected.is-hovering:not(.is-disabled) {
   outline: 1px solid var(--mrr-border-strong);
   outline-offset: -1px;
+}
+
+/* An unavailable option retains its selected marker, if any, but never
+ * acquires the interactive hover surface or primary foreground. */
+body .el-select-dropdown .el-select-dropdown__item.is-disabled {
+  color: var(--mrr-muted-foreground);
+  background: transparent;
+}
+
+body .el-select-dropdown .el-select-dropdown__item.is-selected.is-disabled::after {
+  background-color: var(--mrr-muted-foreground);
 }
 
 body .el-date-table td.available:not(.current):not(.disabled) .el-date-table-cell__text {

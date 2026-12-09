@@ -129,11 +129,6 @@ function invalidateArchiveSearch() {
   searchCompleted.value = false
   detailError.value = false
 }
-function clearArchiveSearch() {
-  invalidateArchiveSearch()
-  searchValue.value = ''
-  focusSearch()
-}
 watch([searchType, () => searchValue.value.trim()], invalidateArchiveSearch, { flush: 'sync' })
 
 function resetPage() {
@@ -690,9 +685,6 @@ onMounted(() => {
                 <MrrFilterActionButton type="primary" action="search" :pending="searchLoading" :busy="searchLoading" @click="searchArchives">
                   查询
                 </MrrFilterActionButton>
-                <el-button v-if="searchValue || searchLoading || searchCompleted || searchError" @click="clearArchiveSearch">
-                  清空检索
-                </el-button>
               </div>
             </MrrSectionCard>
             <MrrSectionCard v-if="archiveOnly && (searchLoading || searchCompleted || searchError)" body-padding="compact" title="病案主档候选" :description="searchCompleted ? `本次返回 ${searchResults.length} 条，最多 20 条` : '按编号检索后选择病案'">

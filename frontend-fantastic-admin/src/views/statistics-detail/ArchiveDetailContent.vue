@@ -18,7 +18,6 @@ import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
-import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { compareArchiveTypeLabels } from '@/constants/archive-types'
@@ -96,8 +95,6 @@ const paginationLayout = computed(() => [
   ...(listData.value.total > pageSize.value ? ['jumper'] : []),
   ...(archiveDisplayMode.value === 'list' ? ['sizes'] : []),
 ].join(', '))
-const selectedArchive = ref<ArchiveItem | null>(null)
-const selectedArchiveKey = ref('')
 
 const archiveActions: MrrTableAction[] = [{
   key: 'view',
@@ -168,7 +165,7 @@ const summaryCards = computed<SummaryCard[]>(() => [
   { label: '档案袋总数（当前筛选）', value: formatSummaryValue(listData.value.total || 0), tone: 'blue', icon: 'i-lucide:folder-open' },
   { label: '病案数量（已归档）', value: formatSummaryValue(summaryData.value?.uniqueBAHCount ?? 0), tone: 'green', icon: 'i-lucide:contact-round' },
   { label: '总页数（累计）', value: formatSummaryValue(summaryData.value?.total?.totalPages ?? 0), tone: 'violet', icon: 'i-lucide:file-text' },
-  { label: '当前患者', value: selectedArchive.value?.patientName ? normalizeText(selectedArchive.value.patientName) : '未选择', tone: 'amber', icon: 'i-lucide:user-round' },
+  { label: '当前页影像页数', value: formatSummaryValue(listData.value.list.reduce((sum, item) => sum + Number(item.pages || 0), 0)), tone: 'amber', icon: 'i-lucide:files' },
 ])
 
 function normalizeText(value: unknown) {
@@ -276,8 +273,6 @@ async function loadArchiveList() {
       page: Number(payload.page || currentPage.value),
       list,
     }
-    selectedArchive.value = list[0] || null
-    selectedArchiveKey.value = selectedArchive.value ? archiveKey(selectedArchive.value, 0) : ''
   }
   catch (err: unknown) {
     if (!current()) {
@@ -287,8 +282,6 @@ async function loadArchiveList() {
     error.value = msg
     ElMessage.error(error.value)
     listData.value = { total: 0, size: pageSize.value, totalPages: 0, page: 1, list: [] }
-    selectedArchive.value = null
-    selectedArchiveKey.value = ''
   }
   finally {
     if (current()) {
@@ -365,21 +358,7 @@ function startArchiveResizeObserver() {
   handleArchiveShelfResize()
 }
 
-function selectArchive(item: ArchiveItem, index = 0) {
-  if (!isCurrentPage()) { return }
-  selectedArchive.value = item
-  selectedArchiveKey.value = archiveKey(item, index)
-}
-
-function selectArchiveFromList(item: ArchiveItem) {
-  selectArchive(item, listData.value.list.indexOf(item))
-}
-
-function archiveRowClassName({ row, rowIndex }: { row: ArchiveItem, rowIndex: number }) {
-  return selectedArchiveKey.value === archiveKey(row, rowIndex) ? 'archive-list-row-selected current-row' : ''
-}
-
-function openArchive(item = selectedArchive.value) {
+function openArchive(item: ArchiveItem) {
   if (!isCurrentPage()) { return }
   if (!item?.bah) {
     ElMessage.warning('当前档案袋缺少病案号，无法打开影像')
@@ -468,8 +447,6 @@ function invalidateRequests() {
   error.value = ''
   summaryData.value = { byType: [], total: {} }
   listData.value = { total: 0, size: pageSize.value, totalPages: 0, page: currentPage.value, list: [] }
-  selectedArchive.value = null
-  selectedArchiveKey.value = ''
   stopArchiveResizeObserver()
 }
 
@@ -533,53 +510,6 @@ onBeforeUnmount(deactivatePage)
       <MrrMetricCard v-for="item in summaryCards" :key="item.label" v-bind="item" />
     </section>
 
-    <MrrSectionCard class="archive-filter-card" title="档案筛选" description="可按患者姓名、病人 ID、住院科室、设备、负责人或日期定位档案袋">
-      <MrrFilterBar embedded :focus-ring="false" :advanced-count="advancedCount">
-        <el-input v-model="filters.keyword" class="filter-keyword mrr-filter-field--keyword" clearable aria-label="综合筛选" placeholder="姓名、ID、科室等"
-          @keyup.enter="handleSearch">
-          <template #prefix>
-            <FaIcon name="i-lucide:search" aria-hidden="true" />
-          </template>
-        </el-input>
-        <!-- 标签说明这是什么条件，placeholder 只补充格式或示例（DESIGN.md §4.3）。 -->
-        <el-select id="detail-filter-type" v-model="filters.type" class="filter-type mrr-single-select" clearable placeholder="" aria-label="病案类型" @change="handleSearch">
-          <template #prefix>
-            <label for="detail-filter-type" class="mrr-filter-prefix">病案类型</label>
-          </template>
-          <el-option v-for="item in typeOptions" :key="item" :label="item" :value="item" />
-        </el-select>
-        <el-input id="detail-filter-bah" v-model="filters.bah" class="filter-bah mrr-filter-field--code" clearable aria-label="病案号" @keyup.enter="handleSearch">
-          <template #prefix>
-            <label for="detail-filter-bah" class="mrr-filter-prefix">病案号</label>
-          </template>
-        </el-input>
-        <el-input id="detail-filter-sjh" v-model="filters.sjh" class="filter-sjh mrr-filter-field--code" clearable aria-label="上架号" @keyup.enter="handleSearch">
-          <template #prefix>
-            <label for="detail-filter-sjh" class="mrr-filter-prefix">上架号</label>
-          </template>
-        </el-input>
-        <!--
-          日期范围与排序收进折叠区：主行留综合搜索、病案类型与两个常用编号。
-          折叠区不清值、不提交；计数只提示填了几项。
-        -->
-        <template #advanced>
-          <el-date-picker v-model="filters.dateRange" class="filter-date mrr-filter-field--range" aria-label="归档日期范围" type="daterange" :popper-options="rangePickerPopperOptions" range-separator="至"
-            start-placeholder="归档开始日期" end-placeholder="归档结束日期" value-format="YYYY-MM-DD" />
-          <el-select v-model="sortKey" class="filter-sort mrr-single-select" aria-label="排序方式" @change="handleSearch">
-            <el-option v-for="item in sortOptions" :key="item.key" :label="item.label" :value="item.key" />
-          </el-select>
-        </template>
-        <template #actions>
-          <MrrFilterActionButton action="search" :pending="loading" :busy="loading" @click="handleSearch">
-            查询
-          </MrrFilterActionButton>
-          <MrrFilterActionButton action="reset" :pending="loading" :busy="loading" @click="resetSearch">
-            重置
-          </MrrFilterActionButton>
-        </template>
-      </MrrFilterBar>
-    </MrrSectionCard>
-
     <section class="content-layout">
       <MrrDataTablePanel title="档案列表" :loading="loading" :result-key="listData.list">
         <template #actions>
@@ -593,45 +523,78 @@ onBeforeUnmount(deactivatePage)
           </el-radio-group>
         </template>
 
+        <template #filters>
+          <MrrFilterBar class="archive-filters" embedded :focus-ring="false" :advanced-count="advancedCount">
+            <el-input v-model="filters.keyword" class="filter-keyword mrr-filter-field--keyword" clearable aria-label="综合筛选" placeholder="姓名、ID、科室等"
+              @keyup.enter="handleSearch">
+              <template #prefix>
+                <FaIcon name="i-lucide:search" aria-hidden="true" />
+              </template>
+            </el-input>
+            <!-- 标签说明这是什么条件，placeholder 只补充格式或示例（DESIGN.md §4.3）。 -->
+            <el-select id="detail-filter-type" v-model="filters.type" class="filter-type mrr-single-select" clearable placeholder="" aria-label="病案类型" @change="handleSearch">
+              <template #prefix>
+                <label for="detail-filter-type" class="mrr-filter-prefix">病案类型</label>
+              </template>
+              <el-option v-for="item in typeOptions" :key="item" :label="item" :value="item" />
+            </el-select>
+            <el-input id="detail-filter-bah" v-model="filters.bah" class="filter-bah mrr-filter-field--code" clearable aria-label="病案号" @keyup.enter="handleSearch">
+              <template #prefix>
+                <label for="detail-filter-bah" class="mrr-filter-prefix">病案号</label>
+              </template>
+            </el-input>
+            <el-input id="detail-filter-sjh" v-model="filters.sjh" class="filter-sjh mrr-filter-field--code" clearable aria-label="上架号" @keyup.enter="handleSearch">
+              <template #prefix>
+                <label for="detail-filter-sjh" class="mrr-filter-prefix">上架号</label>
+              </template>
+            </el-input>
+            <!--
+              日期范围与排序收进折叠区：主行留综合搜索、病案类型与两个常用编号。
+              折叠区不清值、不提交；计数只提示填了几项。
+            -->
+            <template #advanced>
+              <el-date-picker v-model="filters.dateRange" class="filter-date mrr-filter-field--range" aria-label="归档日期范围" type="daterange" :popper-options="rangePickerPopperOptions" range-separator="至"
+                start-placeholder="归档开始日期" end-placeholder="归档结束日期" value-format="YYYY-MM-DD" />
+              <el-select v-model="sortKey" class="filter-sort mrr-single-select" aria-label="排序方式" @change="handleSearch">
+                <el-option v-for="item in sortOptions" :key="item.key" :label="item.label" :value="item.key" />
+              </el-select>
+            </template>
+            <template #actions>
+              <MrrFilterActionButton action="search" :pending="loading" :busy="loading" @click="handleSearch">
+                查询
+              </MrrFilterActionButton>
+              <MrrFilterActionButton action="reset" :pending="loading" :busy="loading" @click="resetSearch">
+                重置
+              </MrrFilterActionButton>
+            </template>
+          </MrrFilterBar>
+        </template>
+
         <div ref="archiveShelfRef" class="archive-shelf">
         <AppLoading v-if="loading" type="table" :rows="8" />
         <AppError v-else-if="error" :message="error" @retry="loadArchiveList" />
         <AppEmpty v-else-if="!listData.list.length" description="暂无统计明细" />
         <div v-else-if="archiveDisplayMode === 'folder'" class="archive-grid">
           <article v-for="(item, index) in listData.list" :key="archiveKey(item, index)" class="archive-folder-card"
-            :class="{ 'is-selected': selectedArchiveKey === archiveKey(item, index) }"
             :data-department-name="normalizeText(item.inpatientDepartment)">
-            <div class="folder-layer folder-layer-back" />
-            <div class="folder-layer folder-layer-middle" />
+            <div class="folder-tab" aria-hidden="true" />
             <div class="folder-card-body">
               <header class="folder-top">
-                <span class="folder-index">NO. A{{ tableIndex(index) }}</span>
-                <span v-if="selectedArchiveKey === archiveKey(item, index)" class="folder-selected-label">
-                  <i />已选中
-                </span>
-                <!-- 病案级类型（住院病案 / 未扫描），与影像的 01-病案首页 不是一套字典。 -->
-                <el-tag class="folder-type" size="small" type="info" effect="plain">
-                  {{ normalizeText(item.type) }}
-                </el-tag>
+                <h3 class="folder-name">
+{{ normalizeText(item.patientName) === '-' ? '姓名未提供' : normalizeText(item.patientName) }}
+</h3>
+                <p class="folder-page-count">
+                  <span>{{ Number(item.pages || 0).toLocaleString('zh-CN') }} 页影像</span>
+                </p>
               </header>
 
-              <!--
-                选择档案用一个真实按钮承担，按钮的 ::after 铺满卡片，整卡仍可点击。
-                原先整张卡是 role="button"，里面又有「查看影像」与复制两类按钮，交互元素互相嵌套；
-                现在复制、查看影像与选择是并列的三个按钮，键盘依次可达，读屏各自读出名称。
-              -->
-              <h3 class="folder-name">
-                <button type="button" class="folder-select" :aria-pressed="selectedArchiveKey === archiveKey(item, index)"
-                  :aria-label="`选择患者 ${normalizeText(item.patientName)}，病案号 ${padTo8Digits(item.bah)}，上架号 ${padTo8Digits(item.sjh)}，${Number(item.pages || 0)} 页`"
-                  @click="selectArchive(item, index)">
-                  {{ normalizeText(item.patientName) }}
-                </button>
-              </h3>
-
               <p class="folder-meta">
-                <span class="folder-department">{{ normalizeText(item.inpatientDepartment) }}</span>
-                <span class="folder-meta-dot" aria-hidden="true" />
-                <span>出院 <time class="folder-date">{{ formatDate(item.dischargeDate) }}</time></span>
+                <span v-if="normalizeText(item.inpatientDepartment) === '-' && formatDate(item.dischargeDate) === '-'">科室、出院日期未提供</span>
+                <template v-else>
+                  <span class="folder-department">{{ normalizeText(item.inpatientDepartment) === '-' ? '科室未提供' : normalizeText(item.inpatientDepartment) }}</span>
+                  <span class="folder-meta-dot" aria-hidden="true" />
+                  <span>出院 <time class="folder-date">{{ formatDate(item.dischargeDate) }}</time></span>
+                </template>
               </p>
 
               <dl class="folder-codes">
@@ -658,10 +621,7 @@ onBeforeUnmount(deactivatePage)
               </dl>
 
               <footer class="folder-footer">
-                <p class="folder-page-count">
-                  <strong>{{ Number(item.pages || 0).toLocaleString('zh-CN') }}</strong>
-                  <span>页扫描影像</span>
-                </p>
+                <span class="folder-index">#{{ tableIndex(index) }}</span>
                 <el-button class="folder-action" text type="primary" @click.stop="openArchive(item)">
                   查看影像
                   <span aria-hidden="true">→</span>
@@ -671,15 +631,16 @@ onBeforeUnmount(deactivatePage)
           </article>
         </div>
         <div v-else class="archive-list-wrap">
-          <el-table :data="listData.list" :row-class-name="archiveRowClassName" class="archive-list" row-key="id" stripe
-            @row-click="selectArchiveFromList">
+          <el-table :data="listData.list" class="archive-list" row-key="id" stripe>
             <el-table-column v-bind="tableSequenceColumn(pageRowOffset(listData.page, listData.size), listData.list.length)" />
-            <el-table-column label="患者" min-width="150">
+            <el-table-column prop="patientName" label="患者姓名" min-width="112" show-overflow-tooltip>
               <template #default="{ row }">
-                <div class="archive-patient-cell">
-                  <strong>{{ normalizeText(row.patientName) }}</strong>
-                  <span>ID {{ normalizeText(row.patientId) }}</span>
-                </div>
+                {{ normalizeText(row.patientName) }}
+              </template>
+            </el-table-column>
+            <el-table-column prop="patientId" label="患者 ID" min-width="116" show-overflow-tooltip>
+              <template #default="{ row }">
+                {{ normalizeText(row.patientId) }}
               </template>
             </el-table-column>
             <el-table-column label="病案号" min-width="120">
@@ -757,13 +718,8 @@ onBeforeUnmount(deactivatePage)
 </template>
 
 <style scoped>
-.archive-filter-card {
-  --mrr-embedded-filter-bottom-space: 0px;
-  --mrr-embedded-filter-divider-width: 0px;
-}
-
 /* 「病案类型」标签比默认 144px 字段宽，给值留出完整显示的空间。 */
-.archive-filter-card :deep(.filter-type) {
+.archive-filters :deep(.filter-type) {
   flex: 0 1 160px;
   width: 160px;
 }
@@ -773,7 +729,7 @@ onBeforeUnmount(deactivatePage)
  * 在 1366 视口（内容区约 1052px）会把「查询 / 重置 / 高级筛选」挤到第二行，
  * 这里压到 240px 作为基准，宽屏时仍可伸展到 360px。
  */
-.archive-filter-card :deep(.filter-keyword) {
+.archive-filters :deep(.filter-keyword) {
   flex: 1 1 240px;
   max-width: 360px;
 }
@@ -786,8 +742,8 @@ onBeforeUnmount(deactivatePage)
 
 .archive-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
-  gap: var(--mrr-space-4);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: var(--mrr-space-3);
 }
 
 .archive-list-wrap,
@@ -800,101 +756,52 @@ onBeforeUnmount(deactivatePage)
   color: var(--text-primary);
 }
 
-.archive-patient-cell {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-}
-
-.archive-patient-cell strong,
-.archive-patient-cell span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.archive-patient-cell strong {
-  color: var(--text-primary);
-}
-
-.archive-patient-cell span {
-  font-size: var(--mrr-font-size-xs);
-  color: var(--text-secondary);
-}
-
 :deep(.el-table__row) {
   cursor: pointer;
 }
 
+/* A short stationary tab retains the folder metaphor without stacked shadows. */
 .archive-folder-card {
   --folder-accent: var(--color-primary);
-  --folder-tint: var(--mrr-tone-primary-soft);
 
   position: relative;
   display: grid;
   min-width: 0;
-  padding: var(--mrr-space-3) var(--mrr-space-2) var(--mrr-space-2);
+  padding-top: var(--mrr-space-1);
   isolation: isolate;
 }
 
-/*
- * 叠层纸是档案袋隐喻（DESIGN.md §2.9 保留项），只留静态错位：悬停时只有卡面抬起，
- * 背后两张纸不再各自旋转位移，避免一屏 18 张卡同时“翻动”。
- */
-.folder-layer {
+.folder-tab {
   position: absolute;
+  top: 0;
+  left: var(--mrr-space-3);
+  width: 64px;
+  height: var(--mrr-space-2);
   pointer-events: none;
-  border: 1px solid color-mix(in srgb, var(--folder-accent) 18%, var(--divider));
-  border-radius: var(--mrr-radius-xl);
-}
-
-.folder-layer-back {
-  /* Lightning CSS can lower literal inset values for Chrome 86. */
-  inset: 4px 24px 16px 20px;
-  z-index: -2;
-  background: color-mix(in srgb, var(--folder-tint) 60%, var(--surface));
-  transform: rotate(-1.2deg);
-}
-
-.folder-layer-middle {
-  inset: 8px 12px 12px;
-  z-index: -1;
-  background: color-mix(in srgb, var(--folder-tint) 36%, var(--surface));
-  transform: rotate(0.7deg);
+  background: var(--mrr-muted);
+  border: 1px solid var(--mrr-border);
+  border-top: 2px solid var(--folder-strip, var(--folder-accent));
+  border-radius: var(--mrr-radius-sm) var(--mrr-radius-sm) 0 0;
 }
 
 .folder-card-body {
   position: relative;
   display: grid;
+  grid-template-rows: auto auto 1fr auto;
   gap: var(--mrr-space-3);
-  padding: var(--mrr-space-5) var(--mrr-card-inset) var(--mrr-space-4);
+  min-width: 0;
+  padding: var(--mrr-space-4);
   overflow: hidden;
-  background: var(--surface);
-  border: 1px solid var(--divider);
-  border-radius: var(--mrr-radius-xl);
+  background: var(--mrr-card);
+  border: 1px solid var(--mrr-border);
+  border-radius: var(--mrr-radius-card);
   box-shadow: var(--mrr-shadow-xs);
-  transition: transform var(--mrr-motion-move) var(--mrr-ease-out), border-color var(--mrr-motion-feedback) var(--mrr-ease-out), box-shadow var(--mrr-motion-feedback) var(--mrr-ease-out);
-}
-
-/* 科室色条：静态身份信号，同一科室同一颜色；颜色由科室档案袋配色设置决定。 */
-.folder-card-body::before {
-  position: absolute;
-  inset: 0 0 auto;
-  height: 3px;
-  content: "";
-  background: var(--folder-strip, var(--folder-accent));
+  transition: border-color var(--mrr-motion-feedback) var(--mrr-ease-out), box-shadow var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
 .archive-folder-card:hover .folder-card-body {
-  border-color: color-mix(in srgb, var(--folder-accent) 40%, var(--divider));
+  border-color: var(--mrr-border-strong);
   box-shadow: var(--mrr-shadow-sm);
-  transform: var(--mrr-motion-decor, translateY(-2px));
-}
-
-/* 选中：主色描边 + 3px 外环（§5.2，外环只属于选中态）。 */
-.archive-folder-card.is-selected .folder-card-body {
-  border-color: var(--folder-accent);
-  box-shadow: var(--mrr-shadow-sm), 0 0 0 3px color-mix(in srgb, var(--folder-accent) 18%, transparent);
 }
 
 .folder-top,
@@ -911,71 +818,17 @@ onBeforeUnmount(deactivatePage)
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
-  letter-spacing: 0.04em;
-}
-
-.folder-selected-label {
-  display: inline-flex;
-  gap: var(--mrr-space-1);
-  align-items: center;
-  padding: 2px var(--mrr-space-2);
-  font-size: var(--mrr-font-size-xs);
-  font-weight: 600;
-  color: var(--mrr-tone-primary-ink);
-  background: color-mix(in srgb, var(--folder-accent) 10%, transparent);
-  border-radius: var(--mrr-radius-pill);
-}
-
-.folder-selected-label i {
-  width: 6px;
-  height: 6px;
-  background: var(--folder-accent);
-  border-radius: 50%;
-}
-
-.folder-type {
-  position: relative;
-  z-index: 1;
-  margin-left: auto;
 }
 
 .folder-name {
+  flex: 1 1 110px;
   min-width: 0;
   margin: 0;
   font-size: var(--mrr-font-size-lg);
   font-weight: 650;
-  line-height: 1.35;
-}
-
-/* 选择按钮外观与标题一致；::after 铺满卡面，承担整卡点击。 */
-.folder-select {
-  display: block;
-  max-width: 100%;
-  padding: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font: inherit;
+  line-height: 1.4;
   color: var(--text-primary);
-  text-align: left;
   overflow-wrap: anywhere;
-  white-space: normal;
-  cursor: pointer;
-  outline: none;
-  background: none;
-  border: 0;
-}
-
-.folder-select::after {
-  position: absolute;
-  inset: 0;
-  content: "";
-  border-radius: var(--mrr-radius-xl);
-}
-
-/* 卡面 overflow: hidden，焦点轮廓画在内侧，避免被裁切。 */
-.folder-select:focus-visible::after {
-  outline: 2px solid var(--mrr-ring);
-  outline-offset: -2px;
 }
 
 .folder-meta {
@@ -991,8 +844,8 @@ onBeforeUnmount(deactivatePage)
 
 .folder-department {
   min-width: 0;
-  font-weight: 600;
-  color: var(--text-primary);
+  font-weight: 500;
+  color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
 
@@ -1012,9 +865,9 @@ onBeforeUnmount(deactivatePage)
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--mrr-space-3);
-  padding: var(--mrr-space-3) 0;
+  padding: var(--mrr-space-3) 0 0;
   margin: 0;
-  border-block: 1px solid var(--divider);
+  border-top: 1px solid var(--mrr-border);
 }
 
 .folder-code {
@@ -1040,7 +893,7 @@ onBeforeUnmount(deactivatePage)
   min-width: 0;
   font-family: var(--mrr-font-mono);
   font-size: var(--mrr-font-size-md);
-  font-weight: 600;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
   overflow-wrap: anywhere;
@@ -1064,6 +917,20 @@ onBeforeUnmount(deactivatePage)
   transition: color var(--mrr-motion-feedback) var(--mrr-ease-out), background-color var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
+/* Preserve the reserved button slot; touch and keyboard users retain access. */
+@media (hover: hover) and (pointer: fine) {
+  .folder-copy {
+    pointer-events: none;
+    opacity: 0;
+  }
+
+  .folder-code:hover .folder-copy,
+  .folder-code:focus-within .folder-copy {
+    pointer-events: auto;
+    opacity: 1;
+  }
+}
+
 .folder-copy:hover {
   color: var(--folder-accent);
   background: var(--mrr-muted);
@@ -1075,22 +942,11 @@ onBeforeUnmount(deactivatePage)
 }
 
 .folder-page-count {
-  display: flex;
-  gap: var(--mrr-space-1);
-  align-items: baseline;
-  margin: 0;
-}
-
-.folder-page-count strong {
-  font-family: var(--mrr-font-mono);
-  font-size: var(--mrr-font-size-lg);
-  font-weight: 650;
+  flex: none;
+  margin: 0 0 0 auto;
+  font-size: var(--mrr-font-size-sm);
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
-  color: var(--text-primary);
-}
-
-.folder-page-count span {
-  font-size: var(--mrr-font-size-xs);
   color: var(--text-secondary);
 }
 
@@ -1103,61 +959,11 @@ onBeforeUnmount(deactivatePage)
 
 .folder-action span {
   margin-left: var(--mrr-space-1);
-  transition: transform var(--mrr-motion-move) var(--mrr-ease-out);
-}
-
-.archive-folder-card:hover .folder-action span {
-  transform: var(--mrr-motion-decor, translateX(3px));
 }
 
 @media (max-width: 480px) {
   .archive-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .folder-codes {
-    grid-template-columns: 1fr;
-  }
-}
-
-/*
- * Chrome 86 回退：档案袋是本站唯一用「表面」承载业务隐喻的地方，不能接受降级。
- *
- * 这里没有一处是「先静态值再 color-mix」的双声明——含 var() 的 color-mix 在 86 上
- * 通过解析、赢得级联，再到计算值阶段把属性打成 unset，前一条静态声明不会回来。
- * 因此回退只能写成独立的 @supports not 块：现代浏览器完全不读这里，86 读到的就是
- * 下面这些实色，三张纸重新分成「主题浅底 / 中性灰底 / 卡面白底」三个可辨层级。
- */
-@supports not (color: color-mix(in srgb, #000 50%, #fff)) {
-  .folder-layer {
-    border: 1px solid var(--divider);
-  }
-
-  .folder-layer-back {
-    background: var(--folder-tint);
-  }
-
-  .folder-layer-middle {
-    background: var(--mrr-muted);
-  }
-
-  .folder-card-body {
-    background: var(--mrr-card);
-  }
-
-  .archive-folder-card:hover .folder-card-body {
-    border-color: var(--folder-accent);
-  }
-
-  /* 选中态原本靠 3px 半透明环加重；86 上换成 outline，1px 边色差不再独自承担选中识别。 */
-  .archive-folder-card.is-selected .folder-card-body {
-    outline: 2px solid var(--folder-accent);
-    outline-offset: 3px;
-    box-shadow: var(--mrr-shadow-sm);
-  }
-
-  .folder-selected-label {
-    background: var(--folder-tint);
   }
 }
 </style>

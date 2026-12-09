@@ -15,6 +15,17 @@ describe('element Plus 样式模块级联契约', () => {
     expect(readElementPlusCss()).not.toContain('@import')
   })
 
+  it('导航搜索和设置遮罩只在浮层模块绘制', () => {
+    const shell = fs.readFileSync(path.join(dir, 'element-plus/overlay-shells.css'), 'utf8')
+    const glass = fs.readFileSync(path.join(dir, 'components/glass-surface.css'), 'utf8')
+    const warm = fs.readFileSync(path.join(dir, 'themes/warm-flat.css'), 'utf8')
+    for (const name of ['mrr-vscode-overlay', 'mrr-vscode-search-overlay']) {
+      expect(shell).toContain(`.mrr-dialog-mask.${name} {`)
+      expect(glass).not.toContain(`.${name}`)
+    }
+    expect(warm).not.toContain('.mrr-vscode-search [data-index]')
+  })
+
   it('全局桥接先于共享组件和最终主题', () => {
     const entry = fs.readFileSync(path.join(dir, 'globals.css'), 'utf8')
     const order = ['tokens.css', 'browser-compatibility.css', 'element-plus-overrides.css', 'components/corner-shape.css', 'components/form-controls.css', 'themes/warm-flat.css'].map(name => entry.indexOf(`@import "./${name}";`))

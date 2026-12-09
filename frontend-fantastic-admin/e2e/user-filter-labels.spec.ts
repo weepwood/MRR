@@ -211,6 +211,9 @@ for (const palette of ['mrr', 'gr8r']) {
       const bar = page.locator('.users-filter-bar')
       const create = bar.getByRole('button', { name: '创建用户', exact: true })
       await expect(create).toHaveClass(/is-plain/)
+      const reset = bar.getByRole('button', { name: '重置', exact: true })
+      await expect(reset).toBeEnabled()
+      await expect.poll(() => create.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(await reset.evaluate(el => getComputedStyle(el).backgroundColor))
       for (const width of [1920, 1440, 375, 320]) {
         await page.setViewportSize({ width, height: 900 })
         await expect.poll(() => bar.evaluate((el) => {

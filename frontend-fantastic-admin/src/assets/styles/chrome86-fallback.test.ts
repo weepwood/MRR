@@ -104,11 +104,30 @@ describe('chrome 86 color-mix 回退契约', () => {
     expect(offenders).toEqual([])
   })
 
-  it('档案袋的三层表面与卡面都带静态回退', () => {
-    const { covering } = notBlockAwareness('views/statistics-detail/ArchiveDetailContent.vue')
-    for (const selector of ['.folder-layer', '.folder-layer-back', '.folder-layer-middle', '.folder-card-body']) {
-      expect(covering.has(selector)).toBe(true)
-    }
+  it('搜索及主色状态表面在旧浏览器复用运行时静态色阶', () => {
+    const css = read('assets/styles/browser-compatibility.css')
+    expect([...css.matchAll(/--mrr-tone-primary-soft:\s*var\(--el-color-primary-light-9, #[a-f0-9]{6}\);/g)]).toHaveLength(2)
+    expect([...css.matchAll(/--mrr-tone-primary-border:\s*var\(--el-color-primary-light-7, #[a-f0-9]{6}\);/g)]).toHaveLength(2)
+    const search = read('assets/styles/components/glass-surface.css')
+    expect(search).toMatch(/\[data-index\] > a\.bg-accent \{[^}]*background-color: var\(--mrr-tone-primary-soft\);[^}]*border-color: var\(--mrr-tone-primary-border\);/)
+  })
+
+  it('旧浏览器导航及焦点环复用运行时主色色阶', () => {
+    const css = read('assets/styles/browser-compatibility.css')
+    expect(css).toContain('--mrr-navigation-active: var(--el-color-primary-light-9, #eaf0fe);')
+    expect(css).toContain('--mrr-navigation-active: var(--el-color-primary-light-8, #1c2d4d);')
+    expect([...css.matchAll(/--mrr-navigation-active-border:\s*var\(--el-color-primary-light-7, #[a-f0-9]{6}\);/g)]).toHaveLength(2)
+    expect(css).toContain('--mrr-focus-ring: 0 0 0 3px var(--el-color-primary-light-7, #bacbee);')
+    expect(css).toContain('--mrr-field-focus-ring: 0 0 0 2px var(--el-color-primary-light-8, #d3e0f9);')
+  })
+
+  it('档案袋使用静态卡面和科室色页签，不需要选中混色回退', () => {
+    const css = read('views/statistics-detail/ArchiveDetailContent.vue')
+    expect(css).toMatch(/\.folder-tab \{[^}]*background: var\(--mrr-muted\)/)
+    expect(css).toMatch(/\.folder-card-body \{[^}]*background: var\(--mrr-card\)/)
+    expect(css).toContain('border-top: 2px solid var(--folder-strip, var(--folder-accent))')
+    expect(css).not.toContain('color-mix(')
+    expect(css).not.toContain('folder-selected-label')
   })
 
   it('热力图四档色阶在 86 上仍可分辨', () => {
@@ -132,10 +151,11 @@ describe('chrome 86 color-mix 回退契约', () => {
     expect(css).toMatch(/\.dashboard-widget\.is-drag-over\s*\{[^}]*border-color:\s*var\(--widget-accent\)/)
   })
 
-  it('帮助页文档卡与注册页审核条带静态回退', () => {
-    const help = notBlockAwareness('views/help/index.vue')
-    expect(help.covering.has('.documentation-card')).toBe(true)
-    expect(help.covering.has('.card-icon')).toBe(true)
+  it('帮助页文档卡复用静态语义表面，注册页审核条带静态回退', () => {
+    const help = read('views/help/index.vue')
+    expect(help).toContain('<MrrSectionCard')
+    expect(help).toContain('background: var(--card-icon-bg)')
+    expect(help).not.toContain('color-mix(')
 
     const register = notBlockAwareness('components/AccountForm/RegisterForm.vue')
     expect(register.covering.has('.review-flow')).toBe(true)

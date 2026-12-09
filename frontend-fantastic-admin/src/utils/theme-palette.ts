@@ -262,6 +262,8 @@ export function gr8rCssVariables(scheme: ThemePaletteScheme): Record<string, str
     '--mrr-ring': c.accent,
     // 焦点环提供实色版本：Chrome 86 上 color-mix() 会让整条 box-shadow 失效。
     '--mrr-focus-ring': `0 0 0 3px ${focusRing}`,
+    // Eight-digit hex is supported by Chrome 86; alpha remains relative to the actual surface.
+    '--mrr-field-focus-ring': `0 0 0 2px ${c.accent}2E`,
     '--mrr-accent-tone': c.violet,
     // 扁平层级：投影只做方向性提示，分层交给 1px 描边与表面亮度差。
     '--mrr-shell-shadow': dark ? '0 1px 2px rgb(0 0 0 / 30%)' : '0 1px 2px rgb(28 25 20 / 4%)',

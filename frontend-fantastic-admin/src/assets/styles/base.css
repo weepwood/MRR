@@ -259,7 +259,6 @@ textarea {
   .tab.actived .tab-background,
   .type-tab-entry.active,
   .archive-wall-card.active,
-  .archive-folder-card.is-selected .folder-card-body,
   .dashboard-widget.is-drag-over {
     outline: 2px solid Highlight;
     outline-offset: -2px;

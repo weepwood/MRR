@@ -11,17 +11,7 @@ body .mrr-vscode-glass {
   box-shadow: var(--mrr-shadow-lg);
 }
 
-body .mrr-vscode-overlay,
-body .el-overlay.mrr-vscode-overlay {
-  background-color: rgb(15 23 42 / 40%);
-}
-
-/* 导航搜索浮层与遮罩同样保持实底、无模糊。 */
-body .mrr-vscode-search-overlay,
-body .el-overlay.mrr-vscode-search-overlay {
-  background-color: rgb(15 23 42 / 28%);
-}
-
+/* Modal mask paint is owned by element-plus/overlay-shells.css. */
 body .mrr-vscode-search {
   background-color: var(--mrr-popover);
   border-color: var(--mrr-border);
@@ -69,32 +59,22 @@ body .mrr-vscode-search [data-index] > a {
 }
 
 body .mrr-vscode-search [data-index]:hover > a {
-  background-color: rgb(37 99 235 / 6%);
-  border-color: rgb(37 99 235 / 10%);
+  background-color: var(--mrr-tone-primary-soft);
+  border-color: var(--mrr-tone-primary-border);
 }
 
 body .mrr-vscode-search [data-index] > a.bg-accent {
   color: var(--mrr-foreground);
-  background-color: rgb(37 99 235 / 10%);
-  border-color: rgb(37 99 235 / 18%);
+  background-color: var(--mrr-tone-primary-soft);
+  border-color: var(--mrr-tone-primary-border);
 }
 
 body .mrr-vscode-search [data-index] > a > div:last-child {
-  border-color: rgb(127 140 160 / 20%);
+  border-color: var(--mrr-border);
 }
 
 :root.dark body .mrr-vscode-search {
   outline-color: rgb(255 255 255 / 5%);
-}
-
-:root.dark body .mrr-vscode-search [data-index]:hover > a {
-  background-color: rgb(96 165 250 / 9%);
-  border-color: rgb(96 165 250 / 15%);
-}
-
-:root.dark body .mrr-vscode-search [data-index] > a.bg-accent {
-  background-color: rgb(96 165 250 / 14%);
-  border-color: rgb(96 165 250 / 24%);
 }
 
 @media (max-width: 640px) {

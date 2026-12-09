@@ -964,7 +964,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
           <el-input v-model="editorForm.title" maxlength="30" show-word-limit />
         </el-form-item>
         <el-form-item label="组件说明">
-          <el-input v-model="editorForm.description" type="textarea" :rows="4" maxlength="120" show-word-limit />
+          <el-input v-model="editorForm.description" type="textarea" :rows="4" maxlength="120" show-word-limit word-limit-position="outside" />
         </el-form-item>
         <el-form-item label="组件大小">
           <el-radio-group v-model="editorForm.size">

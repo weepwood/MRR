@@ -607,10 +607,27 @@ onBeforeUnmount(() => {
 .form-panel__content { display: flex; flex-direction: column; justify-content: flex-start; gap: var(--mrr-space-4); min-width: 0; }
 
 /* 切换器与下方表单卡同处一列，圆角必须同源，否则两层外框对不齐。 */
-.auth-mode-switch { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin: 0; background: var(--mrr-muted); border: 1px solid var(--mrr-border); border-radius: var(--mrr-radius-lg); }
-.auth-mode-switch::before { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 6px); pointer-events: none; content: ''; background: var(--mrr-card); border-radius: calc(var(--mrr-radius-lg) - 4px); box-shadow: var(--mrr-shadow-xs); transform: translateX(0); transition: transform var(--auth-switch-duration) var(--auth-switch-ease); }
-.auth-mode-switch.is-register::before { transform: translateX(calc(100% + 4px)); }
-.auth-mode-switch button { position: relative; z-index: 1; height: var(--mrr-control-height); min-height: var(--mrr-control-height); padding: 0 14px; font-size: 13px; font-weight: 650; color: var(--mrr-muted-foreground); background: transparent; border-radius: calc(var(--mrr-radius-lg) - 4px); transition: color var(--mrr-motion-feedback) var(--mrr-ease-out); }
+
+/* The 1px border is part of the distance between visible contours. */
+.auth-mode-switch {
+  --auth-switch-inset: var(--mrr-space-1);
+  --auth-switch-border: 1px;
+  --auth-switch-radius: var(--mrr-radius-lg);
+  --auth-switch-inner-radius: max(0px, calc(var(--auth-switch-radius) - var(--auth-switch-inset) - var(--auth-switch-border)));
+
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--auth-switch-inset);
+  padding: var(--auth-switch-inset);
+  margin: 0;
+  background: var(--mrr-muted);
+  border: var(--auth-switch-border) solid var(--mrr-border);
+  border-radius: var(--auth-switch-radius);
+}
+.auth-mode-switch::before { position: absolute; top: var(--auth-switch-inset); bottom: var(--auth-switch-inset); left: var(--auth-switch-inset); width: calc(50% - 1.5 * var(--auth-switch-inset)); pointer-events: none; content: ''; background: var(--mrr-card); border-radius: var(--auth-switch-inner-radius); box-shadow: var(--mrr-shadow-xs); transform: translateX(0); transition: transform var(--auth-switch-duration) var(--auth-switch-ease); }
+.auth-mode-switch.is-register::before { transform: translateX(calc(100% + var(--auth-switch-inset))); }
+.auth-mode-switch button { position: relative; z-index: 1; height: var(--mrr-control-height); min-height: var(--mrr-control-height); padding: 0 14px; font-size: 13px; font-weight: 650; color: var(--mrr-muted-foreground); background: transparent; border-radius: var(--auth-switch-inner-radius); transition: color var(--mrr-motion-feedback) var(--mrr-ease-out); }
 .auth-mode-switch button.active { color: var(--mrr-foreground); }
 .session-notice { margin-top: 0; }
 .login-admin-contact { display: flex; justify-content: flex-end; margin-top: 0; }

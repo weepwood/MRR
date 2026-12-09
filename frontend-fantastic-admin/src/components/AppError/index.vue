@@ -82,7 +82,6 @@ function handleRetry() {
 
 .app-error.is-compact .app-error-text {
   margin-bottom: var(--mrr-space-3);
-  font-size: var(--mrr-font-size-sm);
 }
 
 .app-error.is-compact .app-error-text:last-child {

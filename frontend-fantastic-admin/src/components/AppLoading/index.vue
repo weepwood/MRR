@@ -18,7 +18,7 @@ withDefaults(defineProps<{
     aria-busy="true"
     aria-label="内容加载中"
   >
-    <template v-if="type === 'table'">
+    <div v-if="type === 'table'" class="skeleton-table" aria-hidden="true">
       <!-- 表头单独一行、颜色更浅，骨架的轮廓与真实表格一致，结果到达时不跳版。 -->
       <div class="skeleton-head">
         <div v-for="j in cols" :key="j" class="skeleton-cell" />
@@ -26,7 +26,7 @@ withDefaults(defineProps<{
       <div v-for="i in rows" :key="i" class="skeleton-row" :style="{ '--skeleton-index': i - 1 }">
         <div v-for="j in cols" :key="j" class="skeleton-cell" />
       </div>
-    </template>
+    </div>
     <template v-else-if="type === 'card'">
       <div class="skeleton-cards">
         <div v-for="i in cols" :key="i" class="skeleton-card" :style="{ '--skeleton-index': i - 1 }">
@@ -50,11 +50,11 @@ withDefaults(defineProps<{
 <style scoped>
 /*
  * 骨架只用令牌：间距 --mrr-space-*、圆角跟随全局圆角滑块（--mrr-radius-sm），
- * 扫光底色沿用 Element Plus 中性填充（gr8r 调色板已把它们桥接到 MRR 令牌）。
+ * 扫光底色采用 MRR 中性表面与 Element Plus 中性填充。
  * 行 / 卡依次淡入（stagger，最多 6 档），关闭动效时由 motion.css 统一清零。
  */
 .app-loading {
-  --skeleton-base: var(--el-fill-color-light);
+  --skeleton-base: var(--mrr-muted);
   --skeleton-highlight: var(--el-fill-color);
   --skeleton-shimmer: linear-gradient(90deg, var(--skeleton-base) 25%, var(--skeleton-highlight) 50%, var(--skeleton-base) 75%);
 
@@ -73,6 +73,13 @@ withDefaults(defineProps<{
   animation: shimmer var(--mrr-motion-loop-soft) linear infinite;
 }
 
+/* Match the final table silhouette; quiet panels override this inherited
+ * contract rather than adding a separate loading component. */
+.skeleton-table {
+  overflow: hidden;
+  border-radius: var(--mrr-panel-table-radius, var(--mrr-radius-md));
+}
+
 .skeleton-head,
 .skeleton-row {
   display: flex;
@@ -81,10 +88,11 @@ withDefaults(defineProps<{
 }
 
 .skeleton-head {
-  height: var(--mrr-table-header-height);
-  padding-inline: var(--mrr-space-3);
-  background: var(--el-fill-color-lighter);
-  border-radius: var(--mrr-radius-md) var(--mrr-radius-md) 0 0;
+  box-sizing: border-box;
+  height: var(--mrr-panel-table-header-height, var(--mrr-table-header-height));
+  padding-inline: var(--mrr-panel-table-cell-inset, var(--mrr-space-3));
+  background: var(--mrr-panel-table-header-bg, var(--mrr-section-heading-bg));
+  border-top: var(--mrr-panel-table-header-border, 0) solid var(--mrr-shell-divider);
 }
 
 .skeleton-head .skeleton-cell {
@@ -93,9 +101,10 @@ withDefaults(defineProps<{
 }
 
 .skeleton-row {
-  height: var(--mrr-table-row-height);
-  padding-inline: var(--mrr-space-3);
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  box-sizing: border-box;
+  height: var(--mrr-panel-table-row-height, var(--mrr-table-row-height));
+  padding-inline: var(--mrr-panel-table-cell-inset, var(--mrr-space-3));
+  border-bottom: 1px solid var(--mrr-shell-divider);
 }
 
 .skeleton-row,

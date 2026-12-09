@@ -60,8 +60,8 @@ function handleAction() {
 }
 
 .app-empty-text {
-  max-width: 100%;
-  margin: 0 0 var(--mrr-space-4);
+  max-width: min(100%, 440px);
+  margin: 0 0 var(--mrr-space-3);
   font-size: var(--mrr-font-size-sm);
   line-height: 1.6;
   color: var(--el-text-color-secondary);

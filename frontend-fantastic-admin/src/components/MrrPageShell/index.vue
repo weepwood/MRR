@@ -51,7 +51,7 @@ type PageWidth = 'fluid' | 'standard' | 'narrow'
   gap: var(--mrr-space-4);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .mrr-page-shell {
     gap: var(--mrr-space-4);
   }

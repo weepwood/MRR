@@ -1,6 +1,11 @@
 import { ElEmpty, ElPagination, ElProgress, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import { createApp, h, ref } from 'vue'
 import AppEmpty from '../../src/components/AppEmpty/index.vue'
+import AppError from '../../src/components/AppError/index.vue'
+import AppLoading from '../../src/components/AppLoading/index.vue'
+import MrrDataTablePanel from '../../src/components/MrrDataTablePanel/index.vue'
+import MrrPageHeader from '../../src/components/MrrPageHeader/index.vue'
+import MrrPageShell from '../../src/components/MrrPageShell/index.vue'
 import MrrStatusTag from '../../src/components/MrrStatusTag/index.vue'
 import { applyThemePalette } from '../../src/utils/theme-palette'
 import '@unocss/reset/tailwind-compat.css'
@@ -36,7 +41,20 @@ createApp({
       h(ElProgress, { 'data-testid': 'error-progress', 'percentage': 70, 'status': 'exception' }),
       h(ElProgress, { 'data-testid': 'compact-progress', 'percentage': 70, 'status': 'exception', 'class': 'mrr-compact-progress', 'showText': false }),
       h(ElEmpty, { description: '原生空态' }),
-      h(AppEmpty, { description: '公共空态' }),
+      h(AppEmpty, { description: '公共空态', actionText: '恢复数据' }),
+      h(AppError, { message: '合成数据加载失败' }),
+      h(MrrPageShell, { 'data-testid': 'state-layout' }, () => [
+        h(MrrPageHeader, { title: '示例标题', icon: 'i-lucide:files' }),
+        ...(['default', 'quiet'] as const).map(appearance => h(MrrDataTablePanel, { appearance, 'data-testid': `state-${appearance}`, 'title': '表格状态对照' }, {
+          default: () => [
+            h(AppLoading, { rows: 2, cols: 2 }),
+            h(ElTable, { data: rows, style: 'width:100%' }, () => [
+              h(ElTableColumn, { prop: 'name', label: '名称' }),
+              h(ElTableColumn, { prop: 'description', label: '说明' }),
+            ]),
+          ],
+        })),
+      ]),
     ])
   },
 }).mount('#app')

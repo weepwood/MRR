@@ -43,8 +43,8 @@ const props = defineProps<{
 .mrr-page-header__main {
   display: flex;
   flex: 1 1 auto;
-  gap: var(--mrr-space-4);
-  align-items: flex-start;
+  gap: var(--mrr-space-3);
+  align-items: center;
   min-width: 0;
 }
 

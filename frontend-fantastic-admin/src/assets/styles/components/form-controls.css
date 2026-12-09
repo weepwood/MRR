@@ -249,37 +249,15 @@ body .el-button.mrr-button-secondary.is-text.is-disabled:focus {
   box-shadow: var(--mrr-focus-ring);
 }
 
-/* Single-value compact selects use the field contract; leave multiple-value
- * controls free to grow and wrap. */
+/* Single-value filter controls retain a fixed height; the shared field
+ * bridge owns padding, surface, focus and icon geometry. */
 .el-select.mrr-single-select .el-select__wrapper {
-  box-sizing: border-box;
   height: var(--mrr-input-height);
-  min-height: var(--mrr-input-height);
   padding-block: 0;
-  padding-inline: var(--mrr-field-padding-x);
-  font-size: var(--mrr-field-font-size);
-  box-shadow: 0 0 0 1px var(--mrr-control-border) inset, var(--mrr-field-shadow);
-}
-
-.el-select.mrr-single-select .el-select__wrapper:hover {
-  box-shadow: 0 0 0 1px var(--mrr-control-border-hover) inset, var(--mrr-field-shadow);
-}
-
-.el-select.mrr-single-select .el-select__wrapper.is-focused {
-  box-shadow: 0 0 0 1px var(--mrr-ring) inset, var(--mrr-field-focus-ring);
-}
-
-.el-select.mrr-single-select .el-select__wrapper.is-disabled {
-  box-shadow: 0 0 0 1px var(--mrr-border) inset;
 }
 
 .el-select.mrr-single-select .el-select__selected-item:not(.is-transparent) {
   color: var(--mrr-foreground);
-}
-
-.el-select.mrr-single-select .el-select__caret {
-  font-size: 16px;
-  color: var(--mrr-muted-foreground);
 }
 
 /* Native segmented radio controls and segmented tabs share the same track,

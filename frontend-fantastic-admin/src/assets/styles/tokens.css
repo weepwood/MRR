@@ -301,7 +301,7 @@
   --mrr-focus-ring: 0 0 0 3px color-mix(in srgb, var(--mrr-ring) 30%, transparent);
 
   /* Field focus keeps its solid inset border; the outer halo is secondary. */
-  --mrr-field-focus-ring: 0 0 0 2px color-mix(in srgb, var(--mrr-ring) 18%, transparent);
+  --mrr-field-focus-ring: 0 0 0 2px color-mix(in srgb, var(--mrr-ring) 12%, transparent);
   --mrr-danger-focus-ring: 0 0 0 3px color-mix(in srgb, var(--mrr-destructive) 22%, transparent);
   --mrr-warning-focus-ring: 0 0 0 3px color-mix(in srgb, var(--color-warning) 22%, transparent);
 

@@ -154,6 +154,24 @@ body .el-dropdown__popper .el-dropdown-menu__item {
   transition: color var(--mrr-motion-feedback) var(--mrr-ease-out), background-color var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
+/* Non-virtual option lists use actual gaps, not collapsing row margins.
+ * Keep virtual rows and the reader's dedicated geometry independent. */
+body .el-select__popper:not(.reader-toolbar-category-popper) .el-select-dropdown__list:not(.el-vl__window) {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px;
+}
+
+body .el-select__popper:not(.reader-toolbar-category-popper) .el-select-dropdown__list:not(.el-vl__window) .el-select-dropdown__item {
+  height: 32px;
+  min-height: 32px;
+  padding-inline: 10px;
+  margin: 0;
+  line-height: 32px;
+  border-radius: max(0px, calc(var(--mrr-radius-lg) - 5px));
+}
+
 body .el-select-dropdown .el-select-dropdown__item:not(.is-disabled):hover,
 body .el-select-dropdown .el-select-dropdown__item:not(.is-disabled).is-hovering,
 body .el-dropdown__popper .el-dropdown-menu__item:not(.is-disabled):focus,
@@ -204,6 +222,7 @@ body .el-date-table td.in-range .el-date-table-cell {
 }
 
 @media (pointer: coarse) {
+  body .el-select__popper:not(.reader-toolbar-category-popper) .el-select-dropdown__list:not(.el-vl__window) .el-select-dropdown__item,
   body .el-select-dropdown__list:not(.el-vl__window) .el-select-dropdown__item,
   body .el-dropdown__popper .el-dropdown-menu__item {
     height: auto;

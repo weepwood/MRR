@@ -16,6 +16,9 @@ async function prepare(page: Page, palette: string, scheme: string, motion: bool
   await page.route('**/api/v1/patients/query', route => route.fulfill({
     json: { code: 200, data: { list: [{ id: 92001, bah: '00004217', name: '合成患者甲', department: '示例科室', bingqu: '示例病区', chuangwei: 'A-08', ruyuan: '2026-01-08', admissiontime: '2026-01-08 08:30:00' }], total: 1 } },
   }))
+  await page.route('**/api/v1/auth/users?*', route => route.fulfill({
+    json: { code: 200, data: { list: [{ id: 301, username: 'pending.test', displayName: '待审核测试', status: 'pending', roleCode: 'OPERATOR', applyRemark: '模拟申请' }], total: 1 } },
+  }))
   await page.setViewportSize({ width: 1440, height: 900 })
 }
 
@@ -31,7 +34,7 @@ async function sampleClose(dialog: Locator, action: 'header' | 'cancel') {
     const initialText = body.textContent
     const initialTitle = panel.querySelector('.el-dialog__header')?.textContent
     const initialRect = panel.getBoundingClientRect()
-    const frames: { t: number, opacity: number, height: number, y: number, changed: boolean, display: string, event: string }[] = []
+    const frames: { t: number, opacity: number, maskOpacity: number, contentOpacity: number, maskAnimation: string, maskDelay: string, height: number, y: number, changed: boolean, display: string, event: string }[] = []
     const start = performance.now()
     const sample = (event: string) => {
       const a = getComputedStyle(overlay)
@@ -39,6 +42,10 @@ async function sampleClose(dialog: Locator, action: 'header' | 'cancel') {
       const r = panel.getBoundingClientRect()
       frames.push({
         t: Math.round(performance.now() - start),
+        maskOpacity: Number(a.opacity),
+        contentOpacity: Number(b.opacity),
+        maskAnimation: a.animationName,
+        maskDelay: a.animationDelay,
         opacity: Number(a.opacity) * Number(b.opacity) * Number(getComputedStyle(panel).opacity),
         height: r.height,
         y: r.y,
@@ -68,13 +75,13 @@ async function sampleClose(dialog: Locator, action: 'header' | 'cancel') {
 }
 
 for (const [palette, scheme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'light'], ['gr8r', 'dark']]) {
-  for (const target of ['records', 'patients']) {
+  for (const [target, action, title] of [['users', '审核注册申请', '审核注册申请'], ['records', '详情', '记录详情'], ['patients', '编辑患者', '编辑患者信息']]) {
     test(`${palette}/${scheme} ${target} 关闭不回弹且内容保持到隐藏`, async ({ page }) => {
       await prepare(page, palette, scheme, true)
       await page.goto(`/${target}`)
-      const trigger = page.getByRole('button', { name: target === 'records' ? '详情' : '编辑患者' }).first()
+      const trigger = page.getByRole('button', { name: action }).first()
       await trigger.click()
-      const dialog = page.getByRole('dialog', { name: target === 'records' ? '记录详情' : '编辑患者信息' })
+      const dialog = page.getByRole('dialog', { name: title, exact: true })
       await expect(dialog).toBeVisible()
       await expect(page.locator('.el-overlay:visible.dialog-fade-enter-active')).toHaveCount(0)
       const result = await sampleClose(dialog, 'header')
@@ -82,6 +89,16 @@ for (const [palette, scheme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'li
       await test.info().attach('close-frames', { body: JSON.stringify(result), contentType: 'application/json' })
       await expect(dialog).toBeHidden()
       expect(visible.length).toBeGreaterThan(2)
+      // Registration review is the accepted reference: the mask and content
+      // use the same native leave progress, never a page-entry animation.
+      expect(visible[0]!.maskAnimation).toBe('none')
+      const fading = visible.filter(frame => frame.contentOpacity < 0.95 && frame.contentOpacity > 0.05)
+      expect(fading.length).toBeGreaterThan(1)
+      for (const frame of fading) {
+        expect(frame.maskAnimation).toBe('modal-fade-out')
+        expect(frame.maskDelay).toBe('0s')
+        expect(Math.abs(frame.maskOpacity - frame.contentOpacity), JSON.stringify(frame)).toBeLessThanOrEqual(0.08)
+      }
       for (const [i, frame] of visible.entries()) {
         expect(frame.opacity, JSON.stringify(frame)).toBeLessThanOrEqual((visible[i - 1]?.opacity ?? 1) + 0.035)
         if (frame.opacity > 0.03) {

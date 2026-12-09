@@ -15,7 +15,7 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.Set;
 
-/** Explicit single-batch execution; no automatic worker or business-table mutation. */
+/** Explicit single-batch execution; no business-table mutation. */
 @Service
 public class ShelfCensusService {
     private final JdbcTemplate jdbc;
@@ -32,27 +32,30 @@ public class ShelfCensusService {
         this.jdbc=jdbc; this.relations=relations; this.access=access;
         this.readiness=readiness; this.maintenance=maintenance; this.enabled=enabled;this.gate=gate;
     }
-    public record Job(String id,String startSjh,String endSjh,int processed,int total,String status,String revision,int ruleVersion) {}
+    public record Job(String id,String startSjh,String endSjh,int processed,int total,String status,String revision,int ruleVersion,boolean autoRun,int consecutiveFailures,String lastFailure,String nextAttemptAt) {}
     public record Observation(String shelfNumber,String allocationState,String masterState,String statisticsState,
                               String boxState,boolean boxExceptionObserved,String patientState,String scanState,String observedAt) {}
     public record Page(List<Observation> rows,String nextAfter) {}
     private static final int RULE_VERSION=1;
-    private static final String FIELDS="id,start_sjh,end_sjh,processed,status,revision,rule_version";
+    private static final String FIELDS="id,start_sjh,end_sjh,processed,status,revision,rule_version,auto_run,consecutive_failures,last_failure,next_attempt_at";
     private static Job map(ResultSet rs,int n) throws SQLException {
         long start=rs.getLong("start_sjh"),end=rs.getLong("end_sjh");
         return new Job(rs.getString("id"),Long.toString(start),Long.toString(end),rs.getInt("processed"),
-                Math.toIntExact(end-start+1),rs.getString("status"),rs.getString("revision"),rs.getInt("rule_version"));
+                Math.toIntExact(end-start+1),rs.getString("status"),rs.getString("revision"),rs.getInt("rule_version"),rs.getBoolean("auto_run"),rs.getInt("consecutive_failures"),rs.getString("last_failure"),rs.getString("next_attempt_at"));
     }
     private void requireAvailable() {
         if(!enabled || readiness.isReadOnly() || maintenance.isEnabled())
             throw new BusinessException(503,"上架号普查已关闭或系统只读");
     }
-    private long actor() {
+    private void prepareWrite() {
         if(!TransactionSynchronizationManager.isActualTransactionActive())
             throw new IllegalStateException("普查写入需要事务");
         requireAvailable();
         jdbc.execute("SET LOCAL lock_timeout = '1s'");
         jdbc.execute("SET LOCAL statement_timeout = '4s'");
+    }
+    private long actor() {
+        prepareWrite();
         var actor=access.requireCurrentWrite("system:manage","record:manage");
         requireAvailable();
         return actor.getId();
@@ -70,24 +73,44 @@ public class ShelfCensusService {
         return job;
     }
     @Transactional(timeout=5)
-    public Job create(long from,long to) {
+    public Job create(long from,long to) { return create(from,to,false); }
+    @Transactional(timeout=5)
+    public Job create(long from,long to,boolean automatic) {
         if(from<=0 || to<from || to-from>=100000)
             throw new BusinessException(400,"普查区间必须为正整数且最多100000个编号");
         long actor=actor();
         try {
-            return jdbc.queryForObject("INSERT INTO app.mrr_shelf_census_job(start_sjh,end_sjh,requested_by,updated_by,rule_version) VALUES (?,?,?,?,?) RETURNING "+FIELDS,
-                    ShelfCensusService::map,from,to,actor,actor,RULE_VERSION);
+            return jdbc.queryForObject("INSERT INTO app.mrr_shelf_census_job(start_sjh,end_sjh,requested_by,updated_by,rule_version,auto_run) VALUES (?,?,?,?,?,?) RETURNING "+FIELDS,
+                    ShelfCensusService::map,from,to,actor,actor,RULE_VERSION,automatic);
         } catch(DuplicateKeyException conflict) {
             throw new BusinessException(409,"已有未结束的上架号普查");
         }
     }
+    private long automaticOwner(long id,long expectedRevision) {
+        prepareWrite();
+        var owners=jdbc.queryForList("""
+                SELECT requested_by FROM app.mrr_shelf_census_job
+                WHERE id=? AND revision=? AND status='READY' AND auto_run
+                    AND next_attempt_at<=clock_timestamp()
+                """,Long.class,id,expectedRevision);
+        if(owners.isEmpty()) throw new BusinessException(409,"任务当前不能自动执行");
+        var actor=access.requireExecutionWrite(owners.getFirst(),"system:manage","record:manage");
+        requireAvailable();
+        return actor.getId();
+    }
     @Transactional(timeout=5)
     public Job advance(long id,long expectedRevision) {
-        long actor=actor();
+        return advanceBatch(id,expectedRevision,actor());
+    }
+    @Transactional(timeout=5)
+    public Job advanceAutomatic(long id,long expectedRevision) {
+        return advanceBatch(id,expectedRevision,automaticOwner(id,expectedRevision));
+    }
+    private Job advanceBatch(long id,long expectedRevision,long actor) {
         long started=gate.acquire();
         var job=lockExpected(id,expectedRevision);
         if(!"READY".equals(job.status())) throw new BusinessException(409,"任务当前不能执行");
-        if(job.ruleVersion()!=RULE_VERSION) throw new BusinessException(409,"普查规则已更新，请新建任务");
+        if(job.ruleVersion()!=RULE_VERSION) throw new BusinessException(409,"普查规则已更新，请新建任务","RULE_CHANGED");
         long from=Long.parseLong(job.startSjh())+job.processed();
         int size=Math.min(50,job.total()-job.processed());
         long to=from+(size-1L);
@@ -109,7 +132,7 @@ public class ShelfCensusService {
         }
         requireAvailable();
         int processed=job.processed()+size;
-        var result=jdbc.queryForObject("UPDATE app.mrr_shelf_census_job SET processed=?,status=?,revision=revision+1,updated_by=?,updated_at=clock_timestamp() WHERE id=? RETURNING "+FIELDS,
+        var result=jdbc.queryForObject("UPDATE app.mrr_shelf_census_job SET processed=?,status=?,consecutive_failures=0,last_failure=NULL,next_attempt_at='-infinity',revision=revision+1,updated_by=?,updated_at=clock_timestamp() WHERE id=? RETURNING "+FIELDS,
                 ShelfCensusService::map,processed,processed==job.total()?"COMPLETED":"READY",actor,id);
         gate.completed(started);
         return result;
@@ -126,7 +149,7 @@ public class ShelfCensusService {
         };
         if(next==null) throw new BusinessException(409,"任务当前不能执行此操作");
         requireAvailable();
-        return jdbc.queryForObject("UPDATE app.mrr_shelf_census_job SET status=?,revision=revision+1,updated_by=?,updated_at=clock_timestamp() WHERE id=? RETURNING "+FIELDS,
+        return jdbc.queryForObject("UPDATE app.mrr_shelf_census_job SET status=?,consecutive_failures=0,last_failure=NULL,next_attempt_at='-infinity',revision=revision+1,updated_by=?,updated_at=clock_timestamp() WHERE id=? RETURNING "+FIELDS,
                 ShelfCensusService::map,next,actor,id);
     }
 

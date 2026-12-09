@@ -43,6 +43,8 @@ public class DataQualityServiceImpl implements DataQualityService {
     private final QualityTaskConnections taskConnections = new QualityTaskConnections();
     private final DeploymentReadinessService readiness;
     private final MaintenanceModeService maintenance;
+    @Autowired(required=false)
+    private com.zjcxph.imgapi.service.CensusAutoWorker censusAutoWorker;
     private static final String RUN_FIELDS = """
             id, status, triggered_by, check_count, total_issues, critical_count,
             warning_count, started_at, completed_at, %s AS error_message,
@@ -372,7 +374,10 @@ public class DataQualityServiceImpl implements DataQualityService {
                     RETURNING id, GREATEST(0, EXTRACT(EPOCH FROM deadline_at-clock_timestamp())) AS remaining
                     """, statement -> QualityTaskConnections.applyTimeout(statement, controlDeadline),
                     (rs, n) -> new long[]{rs.getLong("id"), (long)(rs.getDouble("remaining") * 1_000_000_000L)});
-            if (claimed.isEmpty()) return;
+            if (claimed.isEmpty()) {
+                if(censusAutoWorker!=null) censusAutoWorker.tick();
+                return;
+            }
             long[] lease = claimed.getFirst();
             runningGauge.set(1);
             executeRun(lease[0], started + lease[1]);

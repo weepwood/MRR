@@ -424,6 +424,102 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
         }
     }
 
+    @Test
+    @DisplayName("自动普查按所有者授权推进、持久化退避并在撤权或连续失败时暂停")
+    void censusAutoWorkerRechecksOwnerAndPersistsBackoff() throws Exception {
+        String adminUrl=postgresqlJdbcUrl();
+        String database="mrr_census_auto_"+UUID.randomUUID().toString().replace("-","").substring(0,12);
+        createDatabase(adminUrl,database);
+        try {
+            String url=databaseUrl(adminUrl,database);
+            assertThat(newFlyway(url).migrate().success).isTrue();
+            var ds=new org.springframework.jdbc.datasource.DriverManagerDataSource(url,postgresqlUsername(),postgresqlPassword());
+            var jdbc=new org.springframework.jdbc.core.JdbcTemplate(ds);
+            var manager=new org.springframework.jdbc.datasource.DataSourceTransactionManager(ds);
+            var tx=new org.springframework.transaction.support.TransactionTemplate(manager);
+            var gate=new com.zjcxph.imgapi.service.CensusExecutionGate(jdbc,0);
+            var readiness=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.DeploymentReadinessService.class);
+            var maintenance=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.MaintenanceModeService.class);
+            var access=org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class);
+            var actor=new com.zjcxph.imgapi.common.AuthSession(); actor.setId(42L);
+            org.mockito.Mockito.when(access.requireCurrentWrite("system:manage","record:manage")).thenReturn(actor);
+            org.mockito.Mockito.when(access.requireExecutionWrite(42L,"system:manage","record:manage")).thenReturn(actor);
+            var shelf=new com.zjcxph.imgapi.service.ShelfCensusService(jdbc,new com.zjcxph.imgapi.repository.DataRelationRepository(jdbc),access,readiness,maintenance,gate,true);
+            var scan=new com.zjcxph.imgapi.service.ScanCensusService(jdbc,access,readiness,maintenance,gate,true);
+            // Apply the same transaction advice used by production Spring services.
+            var attributeSource=new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource();
+            var advice=new org.springframework.transaction.interceptor.TransactionInterceptor(manager,attributeSource);
+            var shelfFactory=new org.springframework.aop.framework.ProxyFactory(shelf); shelfFactory.addAdvice(advice); shelfFactory.setProxyTargetClass(true);
+            var scanFactory=new org.springframework.aop.framework.ProxyFactory(scan); scanFactory.addAdvice(advice); scanFactory.setProxyTargetClass(true);
+            var shelfProxy=(com.zjcxph.imgapi.service.ShelfCensusService)shelfFactory.getProxy();
+            var scanProxy=(com.zjcxph.imgapi.service.ScanCensusService)scanFactory.getProxy();
+            var worker=new com.zjcxph.imgapi.service.CensusAutoWorker(jdbc,manager,shelfProxy,scanProxy,readiness,maintenance,true,true,true,1);
+            var disabled=new com.zjcxph.imgapi.service.CensusAutoWorker(jdbc,manager,shelfProxy,scanProxy,readiness,maintenance,false,true,true,1);
+            long manual=Long.parseLong(shelfProxy.create(1,55).id());
+            worker.tick();
+            assertThat(jdbc.queryForObject("SELECT processed FROM app.mrr_shelf_census_job WHERE id=?",Integer.class,manual)).isZero();
+            shelfProxy.transition(manual,0,"CANCEL");
+            long shelfId=Long.parseLong(shelfProxy.create(1,55,true).id());
+            jdbc.update("INSERT INTO app.mr_scan(bah,uploadflag) VALUES ('123',1),('456',1)");
+            long scanId=Long.parseLong(scanProxy.create(true).id());
+            disabled.tick();
+            org.mockito.Mockito.when(maintenance.isEnabled()).thenReturn(true);
+            worker.tick();
+            org.mockito.Mockito.when(maintenance.isEnabled()).thenReturn(false);
+            assertThat(jdbc.queryForObject("SELECT processed FROM app.mrr_shelf_census_job WHERE id=?",Integer.class,shelfId)).isZero();
+            var metrics=new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+            try {
+                var quality=new com.zjcxph.imgapi.service.impl.DataQualityServiceImpl(jdbc,metrics);
+                org.springframework.test.util.ReflectionTestUtils.setField(quality,"censusAutoWorker",worker);
+                try(Connection lock=ds.getConnection();Statement sql=lock.createStatement()) {
+                    lock.setAutoCommit(false);
+                    sql.execute("SELECT pg_advisory_xact_lock(1297240657,1)");
+                    quality.processPending();
+                    assertThat(jdbc.queryForObject("SELECT consecutive_failures FROM app.mrr_shelf_census_job WHERE id=?",Integer.class,shelfId)).isZero();
+                    assertThat(jdbc.queryForObject("SELECT processed FROM app.mrr_shelf_census_job WHERE id=?",Integer.class,shelfId)).isZero();
+                    lock.rollback();
+                }
+                quality.processPending();
+                assertThat(jdbc.queryForObject("SELECT processed FROM app.mrr_shelf_census_job WHERE id=?",Integer.class,shelfId)).isEqualTo(50);
+                quality.processPending();
+                assertThat(jdbc.queryForObject("SELECT processed FROM app.mrr_scan_census_job WHERE id=?",Long.class,scanId)).isEqualTo(1);
+            } finally {
+                metrics.close();
+            }
+            worker.tick();
+            assertThat(jdbc.queryForObject("SELECT status FROM app.mrr_shelf_census_job WHERE id=?",String.class,shelfId)).isEqualTo("COMPLETED");
+            org.mockito.Mockito.when(access.requireExecutionWrite(42L,"system:manage","record:manage"))
+                .thenThrow(new com.zjcxph.imgapi.exception.BusinessException(403,"denied"));
+            worker.tick();
+            assertThat(jdbc.queryForMap("SELECT status,last_failure,processed FROM app.mrr_scan_census_job WHERE id=?",scanId))
+                .containsEntry("status","PAUSED").containsEntry("last_failure","OWNER_UNAUTHORIZED").containsEntry("processed",1L);
+            org.mockito.Mockito.doReturn(actor).when(access).requireExecutionWrite(42L,"system:manage","record:manage");
+            scanProxy.transition(scanId,2,"RESUME");
+            jdbc.execute("CREATE FUNCTION app.auto_scan_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic error'; END $$");
+            jdbc.execute("CREATE TRIGGER auto_scan_failure BEFORE INSERT ON app.mrr_scan_census_issue FOR EACH ROW EXECUTE FUNCTION app.auto_scan_failure()");
+            // Remaining unlinked scan is an issue. Failures cannot advance its checkpoint.
+            for(int n=1;n<=5;n++) {
+                worker.tick();
+                assertThat(jdbc.queryForMap("SELECT consecutive_failures,last_failure,processed,status FROM app.mrr_scan_census_job WHERE id=?",scanId))
+                    .containsEntry("consecutive_failures",n).containsEntry("last_failure","BATCH_FAILED")
+                    .containsEntry("processed",1L).containsEntry("status",n==5?"PAUSED":"READY");
+                assertThat(jdbc.queryForObject("SELECT next_attempt_at>clock_timestamp() FROM app.mrr_scan_census_job WHERE id=?",Boolean.class,scanId)).isTrue();
+                worker.tick();
+                assertThat(jdbc.queryForObject("SELECT consecutive_failures FROM app.mrr_scan_census_job WHERE id=?",Integer.class,scanId)).isEqualTo(n);
+                if(n<5) jdbc.update("UPDATE app.mrr_scan_census_job SET next_attempt_at='-infinity' WHERE id=?",scanId);
+            }
+            jdbc.execute("DROP TRIGGER auto_scan_failure ON app.mrr_scan_census_issue");
+            scanProxy.transition(scanId,8,"RESUME");
+            worker.tick();
+            assertThat(jdbc.queryForMap("SELECT status,consecutive_failures,last_failure,processed FROM app.mrr_scan_census_job WHERE id=?",scanId))
+                .containsEntry("status","COMPLETED").containsEntry("consecutive_failures",0)
+                .containsEntry("last_failure",null).containsEntry("processed",2L);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_scan_census_issue WHERE job_id=?",Long.class,scanId)).isEqualTo(2L);
+        } finally {
+            dropDatabase(adminUrl,database);
+        }
+    }
+
     @ParameterizedTest(name = "staged={0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("旧正式基线升级，保留原有业务数据及迁移校验信息")
@@ -515,8 +611,8 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(latest.info().pending()).extracting(info -> info.getVersion().getVersion())
                         .containsExactly("20261204010000", "20261204020000", "20261204030000",
                                 "20261204040000", "20261204050000", "20261204060000",
-                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000");
-                assertThat(latest.migrate().migrationsExecuted).isEqualTo(13);
+                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000");
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(14);
                 assertThat(singleString(sql, "SELECT count(*) FROM app.mrr_shelf_registration_event")).isEqualTo("0");
                 assertThat(singleString(sql, "SELECT count(*) FROM app.v_mrr_shelf_registration_current")).isEqualTo("0");
                 assertThat(migrationSnapshot(sql, version)).isEqualTo(checksums);

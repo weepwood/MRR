@@ -135,3 +135,13 @@ P1 本地变更：新增 CensusExecutionGate 和 V20261209230000__census_executi
 - 专项验证：Java21 + 隔离PG16，FlywayFreshDatabasePostgresqlIT,DataRelationOverviewPostgresqlIT,DataRelationServiceImplTest,ShelfRegistrationServiceTest,DataQualityServiceImplTest,DataQualityQueryTimeoutPostgresqlIT 合计58项通过，0失败/跳过。新集成用独立数据库连接持锁，证明三类任务准入均拒绝、锁释放后可推进、冷却跨类型生效、质量任务可在冷却期间提交且其PENDING阻止普查、取消后可继续。既有超时、连接获取预算和任务生命周期回归通过；授权使用Mock，不代表真实生产资源/权限验收。首次编译发现测试指标对象不能用try-with-resources，改为finally关闭后通过。
 - 当前仍无自动普查调度、HTTP接口、真实大表负载或生产操作，原开关保持默认关闭。下一步应在已有质量worker生命周期基础上设计受控单批调度、失败退避、任务所有者持续授权及接口，避免额外无限循环。
 - 回滚：未部署可撤销提交，部署后停用普查并保留任务历史和冷却表，前向调整准入。未修改既有迁移或病案数据。
+
+## R4 第四批：自动执行与失败退避
+
+P1 本地变更：新增 CensusAutoWorker 与 V20261210000000__census_auto_execution.sql，复用 DataQualityServiceImpl.processPending 的既有2秒调度入口，只有未取得原质量检查任务时才尝试推进一批普查；不新增定时线程、无限循环或连接池。两类普查按最近更新时间选择一个到期 READY 任务，仍经过共享事务准入。
+- 默认关闭 app.data-quality.census-auto-enabled；同时依赖原 async-enabled、对应普查开关、非维护/非降级状态及任务创建时显式 auto_run=true。旧任务默认手动，迁移不自动开始扫描。自动影像批次默认250行，可配1至1000；上架号仍最多50个。
+- 自动执行读取数据库的 requested_by，通过 MedicalAccess.requireExecutionWrite 在批次事务内重新检查所有者及权限，复用原授权锁顺序，不构造会话或保存JWT；再经共享准入、任务版本检查与原原子检查点。撤权、规则版本变更时暂停；资源竞争409、冷却429、不可用503不计连续失败。
+- 真实批次失败回滚后，以独立短事务按原任务版本写入连续失败数、受控原因码、下次执行时间；5/10/20/40秒退避，第5次失败暂停（仍保留下一次时间字段）。成功批次或显式状态控制重置失败计数；现阶段保存当前连续失败状态，不是每次失败的永久历史。退避写入失败只记异常类型，不伪造进度，后续调度可重试。并发控制通过版本CAS防止旧失败覆盖新进度。控制与任务状态仍只保存观测，不自动修复病案。
+- Java21 + 隔离PG16：FlywayFreshDatabasePostgresqlIT,DataRelationOverviewPostgresqlIT,DataRelationServiceImplTest,ShelfRegistrationServiceTest,DataQualityServiceImplTest 共48项通过，0失败/跳过。新增测试通过Spring事务代理、真实SQL与合成数据验证全局关闭、手动任务、维护模式、原调度入口、独立连接持锁竞争不计失败、轮流推进、所有者拒绝暂停、5次注入失败及退避、暂停保留检查点、恢复完成。授权层用Mock模拟撤权，尚未进行真实HTTP权限与全应用启动验收。
+- 未接入HTTP、前端或生产，尚无实际三千万行吞吐、数据库压力反馈、自适应缩批、原质量cron冲突后的补偿重试及任务永久失败历史。新增默认关闭的开关只供后续集成，当前不应直接启用生产。下一步转向只读结果查询、异常统计与安全接口。
+- 回滚：未部署可撤销提交；部署后关闭自动执行并保留历史，以前向迁移修复。未修改已有迁移或业务数据。

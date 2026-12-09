@@ -198,3 +198,20 @@ export function demoCensusReviewDecision(kind: string, job: string, entity: stri
   reviewEvents.set(key, [event, ...events])
   return demoOk(event)
 }
+
+export function demoCensusRecheck(kind: string, job: string, entity: string) {
+  const row = reviewObservation(kind, job, entity)
+  if (!row) { return demoError(404, '历史观测不存在') }
+  const scan = kind === 'SCAN'
+  const dimensions = scan
+    ? [['LINK', row.link_state], ['CANDIDATE', row.candidate_state]]
+    : [['ALLOCATION', row.allocation_state], ['MASTER', row.master_state], ['STATISTICS', row.statistics_state], ['BOX', row.box_state], ['PATIENT', row.patient_state], ['SCAN', row.scan_state], ['BOX_EXCEPTION', row.box_exception_observed ? 'OBSERVED' : 'NOT_OBSERVED']]
+  const unknown = scan && demoObservedShelf(row) === '0'
+  return demoOk({
+    outcome: scan ? unknown ? 'IDENTITY_EVIDENCE_INSUFFICIENT' : 'CURRENT_LINK_ANOMALY' : 'OBSERVATION_UNCHANGED',
+    identityComparison: scan ? unknown ? 'HISTORICAL_SHELF_UNAVAILABLE' : 'SAME_SHELF_OBSERVED' : 'SAME_SHELF_QUERY',
+    historicalObservedAt: row.observed_at,
+    currentObservedAt: hoursAgo(0),
+    comparisons: dimensions.map(([dimension, state]) => ({ dimension, historical: state, current: state })),
+  })
+}

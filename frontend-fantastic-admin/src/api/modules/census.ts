@@ -125,3 +125,15 @@ export function decideCensusReview(target: CensusReviewTarget, expectedRevision:
   const { kind, job, entity } = target
   return postRequest<CensusReviewEvent>(`${base}/reviews/${kind}/${job}/${entity}`, { expectedRevision, action }, { skipGlobalError: true })
 }
+
+export interface CensusRecheck {
+  outcome: string
+  identityComparison: string
+  historicalObservedAt: string
+  currentObservedAt: string
+  comparisons: { dimension: string, historical: string | null, current: string | null }[]
+}
+export function recheckCensusObservation(target: CensusReviewTarget, signal?: AbortSignal) {
+  const { kind, job, entity } = target
+  return getRequest<CensusRecheck>(`${base}/rechecks/${kind}/${job}/${entity}`, { signal, skipGlobalError: true })
+}

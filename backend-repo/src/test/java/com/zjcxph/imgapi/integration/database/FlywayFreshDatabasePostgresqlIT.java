@@ -824,6 +824,82 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
         }
     }
 
+    @Test
+    @DisplayName("当前普查复验区分关联恢复、编号变化、证据不足与记录不可用")
+    void censusRecheckComparesCurrentFactsWithoutResolvingHistory() throws Exception {
+        String adminUrl=postgresqlJdbcUrl();
+        String database="mrr_recheck_"+UUID.randomUUID().toString().replace("-","").substring(0,12);
+        createDatabase(adminUrl,database);
+        try {
+            String url=databaseUrl(adminUrl,database);
+            assertThat(newFlyway(url).migrate().success).isTrue();
+            var ds=new org.springframework.jdbc.datasource.DriverManagerDataSource(url,postgresqlUsername(),postgresqlPassword());
+            var jdbc=new org.springframework.jdbc.core.JdbcTemplate(ds);
+            var tx=new org.springframework.transaction.support.TransactionTemplate(new org.springframework.jdbc.datasource.DataSourceTransactionManager(ds));
+            var gate=new com.zjcxph.imgapi.service.CensusExecutionGate(jdbc,0);
+            var readiness=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.DeploymentReadinessService.class);
+            var maintenance=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.MaintenanceModeService.class);
+            var access=org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class);
+            var actor=new com.zjcxph.imgapi.common.AuthSession();actor.setId(42L);
+            org.mockito.Mockito.when(access.requireCurrentWrite("system:manage","record:manage")).thenReturn(actor);
+            var repo=new com.zjcxph.imgapi.repository.DataRelationRepository(jdbc);
+            var shelf=new com.zjcxph.imgapi.service.ShelfCensusService(jdbc,repo,access,readiness,maintenance,gate,true);
+            var scan=new com.zjcxph.imgapi.service.ScanCensusService(jdbc,access,readiness,maintenance,gate,true);
+            var recheck=new com.zjcxph.imgapi.service.CensusRecheckService(jdbc,repo,access,maintenance,true);
+            var disabled=new com.zjcxph.imgapi.service.CensusRecheckService(jdbc,repo,access,maintenance,false);
+            int scanId=jdbc.queryForObject("INSERT INTO app.mr_scan(bah,uploadflag) VALUES ('123',1) RETURNING id",Integer.class);
+            int unresolvedId=jdbc.queryForObject("INSERT INTO app.mr_scan(bah,uploadflag) VALUES ('10000001',1) RETURNING id",Integer.class);
+            long job=Long.parseLong(tx.execute(t->scan.create()).id());
+            tx.execute(t->scan.advance(job,0,10));
+            long shelfJob=Long.parseLong(tx.execute(t->shelf.create(123,123)).id());
+            tx.execute(t->shelf.advance(shelfJob,0));
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->recheck.recheck("SCAN",job,scanId)))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("登录");
+            com.zjcxph.imgapi.utils.AuthContext.setCurrentUser(actor);
+            try {
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->disabled.recheck("SCAN",job,scanId)))
+                    .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("关闭");
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->recheck.recheck("SCAN",job,Integer.MAX_VALUE)))
+                    .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("不存在");
+                assertThat(tx.execute(t->recheck.recheck("SCAN",job,scanId)).outcome()).isEqualTo("CURRENT_LINK_ANOMALY");
+                assertThat(tx.execute(t->recheck.recheck("SHELF",shelfJob,123)).outcome()).isEqualTo("OBSERVATION_UNCHANGED");
+                long archive=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('123') RETURNING id",Long.class);
+                jdbc.update("UPDATE app.mr_scan SET archive_id=? WHERE id=?",archive,scanId);
+                var matched=tx.execute(t->recheck.recheck("SCAN",job,scanId));
+                assertThat(matched.outcome()).isEqualTo("CURRENT_LINK_MATCH");
+                assertThat(matched.identityComparison()).isEqualTo("SAME_SHELF_OBSERVED");
+                assertThat(matched.comparisons().getFirst().historical()).isEqualTo("UNLINKED");
+                assertThat(matched.comparisons().getFirst().current()).isEqualTo("LINKED_MATCH");
+                assertThat(tx.execute(t->recheck.recheck("SHELF",shelfJob,123)).outcome()).isEqualTo("OBSERVATION_CHANGED");
+                jdbc.update("UPDATE app.mr_scan SET uploadflag=0 WHERE id=?",scanId);
+                assertThat(tx.execute(t->recheck.recheck("SCAN",job,scanId)).outcome()).isEqualTo("CURRENT_INACTIVE");
+                jdbc.update("UPDATE app.mr_scan SET uploadflag=NULL WHERE id=?",scanId);
+                assertThat(tx.execute(t->recheck.recheck("SCAN",job,scanId)).outcome()).isEqualTo("CURRENT_ACTIVITY_UNKNOWN");
+                jdbc.update("UPDATE app.mr_scan SET bah='124',sjh=NULL,uploadflag=1,archive_id=NULL WHERE id=?",scanId);
+                assertThat(tx.execute(t->recheck.recheck("SCAN",job,scanId)).outcome()).isEqualTo("SHELF_CHANGED");
+                // A previously unresolvable high-number observation cannot be declared recovered.
+                long high=jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000001','125') RETURNING id",Long.class);
+                jdbc.update("UPDATE app.mr_scan SET sjh='125',archive_id=? WHERE id=?",high,unresolvedId);
+                var insufficient=tx.execute(t->recheck.recheck("SCAN",job,unresolvedId));
+                assertThat(insufficient.outcome()).isEqualTo("IDENTITY_EVIDENCE_INSUFFICIENT");
+                assertThat(insufficient.identityComparison()).isEqualTo("HISTORICAL_SHELF_UNAVAILABLE");
+                jdbc.update("DELETE FROM app.mr_scan WHERE id=?",scanId);
+                assertThat(tx.execute(t->recheck.recheck("SCAN",job,scanId)).outcome()).isEqualTo("RECORD_UNAVAILABLE");
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_scan_census_issue WHERE job_id=?",Long.class,job)).isEqualTo(2);
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_census_review_event",Long.class)).isZero();
+                assertThat(jdbc.queryForObject("SELECT master_state FROM app.mrr_shelf_census_observation WHERE job_id=?",String.class,shelfJob)).isEqualTo("ABSENT");
+                org.mockito.Mockito.doThrow(new com.zjcxph.imgapi.exception.BusinessException(403,"denied"))
+                    .when(access).require(42L,"system:manage","record:manage");
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->recheck.recheck("SHELF",shelfJob,123)))
+                    .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("denied");
+            } finally {
+                com.zjcxph.imgapi.utils.AuthContext.clear();
+            }
+        } finally {
+            dropDatabase(adminUrl,database);
+        }
+    }
+
     @ParameterizedTest(name = "staged={0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("旧正式基线升级，保留原有业务数据及迁移校验信息")

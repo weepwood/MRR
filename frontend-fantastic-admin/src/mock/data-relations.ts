@@ -1,6 +1,6 @@
 import type { ArchiveSearchResult, RelationCoverage } from '@/api/modules/data-relations'
 import { defineFakeRoute } from 'vite-plugin-fake-server/client'
-import { demoCensusCommand, demoCensusCreate, demoCensusJobs, demoCensusReview, demoCensusReviewDecision, demoCensusRows, demoCensusShelfGroups, demoCensusShelfIssues, demoCensusSummary } from '../mock-support/census'
+import { demoCensusCommand, demoCensusCreate, demoCensusJobs, demoCensusRecheck, demoCensusReview, demoCensusReviewDecision, demoCensusRows, demoCensusShelfGroups, demoCensusShelfIssues, demoCensusSummary } from '../mock-support/census'
 import { demoRecords } from '../mock-support/records'
 import { boundedInt, demoError, demoOk, hoursAgo } from '../mock-support/response'
 
@@ -57,6 +57,7 @@ function manifestVersion(version: number) {
 
 const demoOrders = [{ id: 1, issueId: 2, scanId: 3, entityType: 'mr_scan', entityId: '3', targetArchiveId: 2, status: 'PROPOSED', proposedBy: 2, approvedBy: null }]
 export default defineFakeRoute([
+  { url: '/api/v1/system/data-relations/census/rechecks/:kind/:job/:entity', response: ({ params }) => demoCensusRecheck(String(params.kind), String(params.job), String(params.entity)) },
   { url: '/api/v1/system/data-relations/census/reviews/:kind/:job/:entity', response: ({ params, query }) => demoCensusReview(String(params.kind), String(params.job), String(params.entity), query ?? {}) },
   { url: '/api/v1/system/data-relations/census/reviews/:kind/:job/:entity', method: 'POST', response: ({ params, body }) => demoCensusReviewDecision(String(params.kind), String(params.job), String(params.entity), body ?? {}) },
   { url: '/api/v1/system/data-relations/census/scan/:id/shelf-groups', response: ({ params, query }) => demoCensusShelfGroups(String(params.id), query ?? {}) },

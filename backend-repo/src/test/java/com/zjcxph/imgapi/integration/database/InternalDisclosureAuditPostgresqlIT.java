@@ -147,6 +147,34 @@ class InternalDisclosureAuditPostgresqlIT extends PostgresqlIntegrationTestSuppo
         }
     }
 
+    @Test void censusRecheckDisclosureRequiresAudit() throws Exception {
+        String trace="synthetic-"+UUID.randomUUID();
+        var service=mock(CensusRecheckService.class);
+        var mvc=MockMvcBuilders.standaloneSetup(new CensusRecheckController(service))
+            .addInterceptors(new AuthorizationInterceptor(),gate).build();
+        String path="/api/v1/system/data-relations/census/rechecks/SCAN/42/123";
+        var actor=new AuthSession();actor.setId(ACTOR);actor.setPermissions(java.util.List.of("system:manage"));
+        mvc.perform(get(path).requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE,actor).requestAttr("requestId",trace))
+            .andExpect(status().isForbidden());
+        verifyNoInteractions(service);
+        try {
+            jdbc.execute("ALTER TABLE app.medical_audit_event ADD CONSTRAINT ck_test_census_recheck_reject CHECK(actor_id<>987654321) NOT VALID");
+            mvc.perform(admitted(get(path),trace)).andExpect(status().isServiceUnavailable());
+            verifyNoInteractions(service);
+            jdbc.execute("ALTER TABLE app.medical_audit_event DROP CONSTRAINT ck_test_census_recheck_reject");
+            when(service.recheck("SCAN",42,123)).thenAnswer(call->{
+                assertThat(jdbc.queryForList("SELECT phase FROM app.medical_audit_event WHERE request_id=?",String.class,trace)).containsExactly("INTENT");
+                return new CensusRecheckService.Recheck("CURRENT_LINK_MATCH","SAME_SHELF_OBSERVED","old","now",java.util.List.of());
+            });
+            mvc.perform(admitted(get(path),trace)).andExpect(status().isOk()).andExpect(header().string("Cache-Control","private, no-store"));
+            assertThat(jdbc.queryForList("SELECT phase FROM app.medical_audit_event WHERE request_id=? ORDER BY phase",String.class,trace))
+                .containsExactly("INTENT","OUTCOME");
+        } finally {
+            jdbc.execute("ALTER TABLE app.medical_audit_event DROP CONSTRAINT IF EXISTS ck_test_census_recheck_reject");
+            jdbc.update("DELETE FROM app.medical_audit_event WHERE request_id=?",trace);
+        }
+    }
+
     @Test void censusReviewRequiresAuditAndExplicitRevision() throws Exception {
         String trace="synthetic-"+UUID.randomUUID();
         var review=mock(CensusReviewService.class);

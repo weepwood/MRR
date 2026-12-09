@@ -124,6 +124,11 @@ test('历史异常复核：确认、重开、暂缓与正常空号只读', async
   await gap.getByRole('button', { name: '复核', exact: true }).click()
   await expect(dialog.getByText('版本 3', { exact: true })).toBeVisible()
   await expect(dialog.getByText('操作者 ID 42', { exact: false })).toHaveCount(3)
+  await dialog.getByRole('button', { name: '检查当前数据', exact: true }).click()
+  await expect(dialog.getByText('跨表观测状态未变化', { exact: true })).toBeVisible()
+  await expect(dialog.getByRole('columnheader', { name: '当前观测', exact: true })).toBeVisible()
+  await expect(dialog.getByText('版本 3', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('已暂缓', { exact: true })).toHaveCount(2)
   await dialog.getByRole('button', { name: '关闭', exact: true }).click()
   await pane.getByText('影像普查', { exact: true }).click()
   await expect(pane.getByRole('heading', { name: '任务 #2', exact: true })).toBeVisible()
@@ -131,6 +136,10 @@ test('历史异常复核：确认、重开、暂缓与正常空号只读', async
   await pane.getByRole('row').filter({ has: page.getByRole('cell', { name: '无法安全归集', exact: true }) }).getByRole('button', { name: '异常明细' }).click()
   await pane.getByRole('row').filter({ has: page.getByRole('cell', { name: '3', exact: true }) }).getByRole('button', { name: '复核', exact: true }).click()
   await expect(dialog.getByText('影像 ID 3', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('暂无人工决策')).toBeVisible()
+  await dialog.getByRole('button', { name: '检查当前数据', exact: true }).click()
+  await expect(dialog.getByText('历史或当前身份依据不足', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('历史上架号证据不足', { exact: true })).toBeVisible()
   await expect(dialog.getByText('暂无人工决策')).toBeVisible()
   await dialog.getByRole('button', { name: '确认历史异常', exact: true }).click()
   await expect(dialog.getByRole('button', { name: '重新核实', exact: true })).toBeEnabled()
@@ -173,4 +182,39 @@ test('复核写入拒绝时重新读取，权限失效时关闭并清除工作�
   await expect(dialog).toBeHidden()
   await expect(pane.getByText('普查访问权限不足')).toBeVisible()
   await expect(gap).toHaveCount(0)
+})
+
+test('当前复验：关联通过仍保留历史状态，服务不可用不显示旧结果', async ({ page }) => {
+  test.setTimeout(90000)
+  let checks = 0
+  let writes = 0
+  await page.route('**/api/v1/system/data-relations/census/reviews/SCAN/2/1*', async (route) => {
+    if (route.request().method() === 'POST') { writes++ }
+    await route.fulfill({ json: { code: 200, data: { writable: false, reviewable: true, status: 'OPEN', revision: 0, events: [], nextBefore: null } } })
+  })
+  await page.route('**/api/v1/system/data-relations/census/rechecks/SCAN/2/1', async (route) => {
+    checks++
+    if (checks > 1) {
+      await route.fulfill({ status: 503, json: { code: 503, message: '当前数据复验已关闭或系统维护中' } })
+      return
+    }
+    await route.fulfill({ json: { code: 200, data: { outcome: 'CURRENT_LINK_MATCH', identityComparison: 'SAME_SHELF_OBSERVED', historicalObservedAt: '2026-12-08T00:00:00Z', currentObservedAt: '2026-12-09T00:00:00Z', comparisons: [{ dimension: 'LINK', historical: 'UNLINKED', current: 'LINKED_MATCH' }] } } })
+  })
+  await page.goto('/data-relations')
+  await page.getByRole('tab', { name: '历史普查', exact: true }).click()
+  const pane = page.getByRole('tabpanel').filter({ visible: true })
+  await pane.getByText('影像普查', { exact: true }).click()
+  await expect(pane.getByRole('heading', { name: '任务 #2', exact: true })).toBeVisible()
+  await pane.getByRole('row').filter({ has: page.getByRole('cell', { name: '1', exact: true }) }).getByRole('button', { name: '复核', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '历史异常复核' })
+  await expect(dialog.getByRole('button', { name: '确认历史异常' })).toBeDisabled()
+  await dialog.getByRole('button', { name: '检查当前数据', exact: true }).click()
+  await expect(dialog.getByText('当前关联通过规则检查', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('观测上架号一致（不保证完整身份）', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('待核实', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('暂无人工决策')).toBeVisible()
+  await dialog.getByRole('button', { name: '检查当前数据', exact: true }).click()
+  await expect(dialog.getByText('当前数据复验已关闭或系统维护中')).toBeVisible()
+  await expect(dialog.getByText('当前关联通过规则检查', { exact: true })).toHaveCount(0)
+  expect(writes).toBe(0)
 })

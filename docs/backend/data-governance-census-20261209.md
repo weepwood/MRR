@@ -200,3 +200,12 @@ P1 本地变更：新增 V20261210040000__census_review_events.sql、CensusRevie
 - 以服务端 writable/reviewable 控制写入，正常登记空号可查看但不能确认成异常。每次操作提交已读取版本，提交期间阻止重复操作，成功/冲突/不确定响应后重读服务端状态，不乐观修改业务状态。切换任务、页签、账号或撤权时清除复核上下文、取消读取、忽略过期响应；403清除父工作台。已发出的写请求不能靠关闭弹窗撤销，后端授权及版本围栏仍是最终保护。
 - 验证：变更范围 ESLint、Stylelint、vue-tsc 通过，Mock dev/pages 均259/259；原工作台5文件50项单元回归通过；独立9177 Mock Chromium共4项E2E通过。新增场景覆盖正常空号禁止确认、确认/重开/暂缓、关闭后重开历史、无法归集影像独立复核、409冲突后读取新版本、403拒绝后清除页面。首轮ESLint暴露声明顺序，首轮E2E因共享Mock任务状态默认选中另一任务失败，修正显式任务选择后复测通过。未专项验证50条以上历史翻页或真实账号切换/并发HTTP。
 - 无新增数据库迁移或后端改动；生产开关仍默认关闭，Mock写入仅进程内存。未访问生产库、未推送发布。下一阶段优先实现当前业务事实的只读复验及原修复工单安全衔接；跨任务案件去重及完整视觉验收仍待实施。
+
+## R6.3：当前业务事实只读复验
+
+新增 CensusRecheckService / CensusRecheckController，GET /api/v1/system/data-relations/census/rechecks/{kind}/{job}/{entity}，复用历史普查观测、原 scan_link_census_v1 和 DataRelationRepository.reconcileShelves。双管理权限、强制披露 INTENT/OUTCOME、private,no-store；默认关闭 app.data-quality.census-recheck-enabled，维护模式拒绝。独立短只读 REPEATABLE READ 事务，1秒锁等待、4秒SQL超时、5秒事务预算；只检查一条已保存异常对应的影像PK或一个已保存上架号，不启动全量普查，不改变人工复核或业务数据。
+- 影像比较历史关联/候选状态与当前同PK分类，通过原有效编号规则计算当前声明上架号；分别返回 identityComparison 与 outcome。历史 NULL/0 不能证明身份，当前上架号变化、有效性未知/无效、候选歧义、记录不存在均不视为修复成功。CURRENT_LINK_MATCH 仅表示当前唯一候选与关联规则一致且观测上架号相同，不证明历史完整身份（同一上架号可能被重用，高位BAH可能改变）；不保存新的身份指纹，不自动确认解决，不触发工单。
+- 上架号复验返回登记、主档、统计、装箱、患者、影像、装箱异常7维历史/当前对照，检查上限或缺失结果标记不完整，变化/不变均非完整性结论。仅支持规则版本1。查询失败不返回假正常结果；当前观测不持久化，审计仅记录调用；后续受控工单必须在写事务内重新验证完整当前身份、目标及授权，不能使用本接口结果直接修改数据。
+- 前端在历史异常复核弹窗增加「检查当前数据」，显式触发、只读状态仍允许尝试复验，展示对照表、时间及证据边界；重试时清空旧结果，撤权/关闭时取消读取并忽略过期响应。执行开关由服务端控制。Mock使用合成数据，不执行真实检查。
+- 测试：Java21+隔离PG16，FlywayFreshDatabasePostgresqlIT,DataRelationOverviewPostgresqlIT,InternalDisclosureAuditPostgresqlIT,DiagnosticEndpointPermissionsTest,QualityCaseReviewPostgresqlIT 共55项通过，0失败/跳过；覆盖关联恢复、编号变化、无效/有效性未知、历史证据不足、记录不存在、上架号状态变化、历史原值保留、权限拒绝、禁用开关及审计不可用拒绝披露。授权和部分HTTP业务服务采用Mock。前端类型/变更范围ESLint/Stylelint通过，50项单元回归，Mock覆盖dev/pages 260/260，独立9177 Chromium 5项E2E通过，含只读复验、对照显示、历史状态不改变和503清除旧结果。未单独覆盖真实权限撤销、候选歧义专项用例或生产性能。
+- 无新增迁移，不访问生产库，不开启生产复验，未推送发布。下一步安全衔接原修复工单，先核查已有工单证据契约、建立可验证的当前记录身份及申请入口，避免重复修复引擎。

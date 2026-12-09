@@ -1040,6 +1040,64 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
         }
     }
 
+    @Test
+    @DisplayName("来源对账与单一统计来源支持检查不修改病案主档")
+    void archiveSourceReconciliationIsReadOnly() throws Exception {
+        String adminUrl=postgresqlJdbcUrl();
+        String database="mrr_source_preview_"+UUID.randomUUID().toString().replace("-","").substring(0,12);
+        createDatabase(adminUrl,database);
+        try {
+            String url=databaseUrl(adminUrl,database);
+            assertThat(newFlyway(url).migrate().success).isTrue();
+            var ds=new org.springframework.jdbc.datasource.DriverManagerDataSource(url,postgresqlUsername(),postgresqlPassword());
+            var jdbc=new org.springframework.jdbc.core.JdbcTemplate(ds);
+            long master=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('123') RETURNING id",Long.class);
+            int first=jdbc.queryForObject("INSERT INTO app.mr_statistics(bah,archive_id,patientname,inpatientdepartment,pages,date) VALUES ('000123',?,'Synthetic A','Other',10,'2026/1/1') RETURNING id",Integer.class,master);
+            int second=jdbc.queryForObject("INSERT INTO app.mr_statistics(bah,archive_id,patientname,inpatientdepartment,pages,date) VALUES ('123',?,'Other','Synthetic B',10,'2026-01-01') RETURNING id",Integer.class,master);
+            jdbc.update("UPDATE app.mr_archive SET patient_name='Synthetic A' WHERE id=?",master);
+            var rows=jdbc.queryForList("SELECT * FROM app.archive_source_reconciliation_v1('STATISTICS',0,?,100)",second);
+            assertThat(rows).hasSize(2);
+            assertThat(rows.getFirst()).containsEntry("candidate_archive_id",master).containsEntry("link_state","LINKED_MATCH");
+            assertThat(jdbc.queryForObject("SELECT candidate_field_states->>'inpatient_department' FROM app.archive_source_reconciliation_v1('STATISTICS',0,?,1)",String.class,first)).isEqualTo("DIFFERENT");
+            assertThat(jdbc.queryForObject("SELECT candidate_field_states->>'archive_date' FROM app.archive_source_reconciliation_v1('STATISTICS',0,?,1)",String.class,first)).isEqualTo("MATCH");
+            assertThat(jdbc.queryForMap("SELECT * FROM app.archive_statistics_support_v1(?)",master))
+                .containsEntry("support_state","NO_SINGLE_SOURCE_SUPPORT_OBSERVED").containsEntry("linked_count_lower_bound",2);
+            assertThat(jdbc.queryForList("SELECT * FROM app.archive_source_reconciliation_v1('STATISTICS',?,?,1)",first,second))
+                .extracting(r->r.get("source_id")).containsExactly((long)second);
+            assertThat(jdbc.queryForObject("SELECT app.archive_statistics_field_states_v1(jsonb_populate_record(NULL::app.mr_statistics,jsonb_build_object('pages',-1,'date','bad')),a)->>'page_count' FROM app.mr_archive a WHERE id=?",String.class,master)).isEqualTo("INVALID_SOURCE");
+            assertThat(jdbc.queryForObject("SELECT app.archive_statistics_field_states_v1(jsonb_populate_record(NULL::app.mr_statistics,jsonb_build_object('date','bad')),a)->>'archive_date' FROM app.mr_archive a WHERE id=?",String.class,master)).isEqualTo("INVALID_SOURCE");
+            jdbc.update("INSERT INTO app.mr_statistics(bah,archive_id,patientname,inpatientdepartment,pages,date) VALUES ('123',?,'Synthetic A','Synthetic B',10,'2026-01-01')",master);
+            assertThat(jdbc.queryForMap("SELECT * FROM app.archive_statistics_support_v1(?)",master))
+                .containsEntry("support_state","SINGLE_SOURCE_SUPPORT_OBSERVED");
+            jdbc.update("INSERT INTO app.mr_statistics(bah,archive_id) SELECT '123',? FROM generate_series(1,51)",master);
+            assertThat(jdbc.queryForMap("SELECT * FROM app.archive_statistics_support_v1(?)",master))
+                .containsEntry("support_state","LIMIT_REACHED").containsEntry("linked_count_lower_bound",51);
+            long box=jdbc.queryForObject("INSERT INTO app.mr_archive_box_record(bah,box_no) VALUES ('789','SYNTHETIC') RETURNING id",Long.class);
+            assertThat(jdbc.queryForMap("SELECT * FROM app.archive_source_reconciliation_v1('BOX',0,?,1)",box))
+                .containsEntry("proposal_state","MASTER_CANDIDATE_REVIEW").containsEntry("candidate_archive_id",null);
+            long target=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('789') RETURNING id",Long.class);
+            assertThat(jdbc.queryForMap("SELECT * FROM app.archive_source_reconciliation_v1('BOX',0,?,1)",box))
+                .containsEntry("proposal_state","LINK_CANDIDATE").containsEntry("candidate_archive_id",target);
+            assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_archive_box_record WHERE id=?",Long.class,box)).isNull();
+            long high=jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000001','456') RETURNING id",Long.class);
+            long shelfOnly=jdbc.queryForObject("INSERT INTO app.mr_archive_box_record(sjh,box_no) VALUES ('456','SYNTHETIC') RETURNING id",Long.class);
+            assertThat(jdbc.queryForMap("SELECT * FROM app.archive_source_reconciliation_v1('BOX',?,?,1)",box,shelfOnly))
+                .containsEntry("resolution_state","SHELF_ONLY_CANDIDATE").containsEntry("proposal_state","REVIEW_REQUIRED");
+            assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_archive_box_record WHERE id=?",Long.class,shelfOnly)).isEqualTo(high);
+            jdbc.update("UPDATE app.mr_archive SET bah='124' WHERE id=?",master);
+            long replacement=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('123') RETURNING id",Long.class);
+            assertThat(jdbc.queryForMap("SELECT * FROM app.archive_source_reconciliation_v1('STATISTICS',0,?,1)",first))
+                .containsEntry("current_archive_id",master).containsEntry("candidate_archive_id",replacement)
+                .containsEntry("link_state","LINKED_WRONG_TARGET").containsEntry("proposal_state","REVIEW_REQUIRED");
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->jdbc.queryForList("SELECT * FROM app.archive_source_reconciliation_v1('SCAN',0,7,100)")).isInstanceOf(org.springframework.dao.DataAccessException.class);
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->jdbc.queryForList("SELECT * FROM app.archive_source_reconciliation_v1('BOX',0,7,1001)")).isInstanceOf(org.springframework.dao.DataAccessException.class);
+            assertThat(jdbc.queryForObject("SELECT patient_name FROM app.mr_archive WHERE id=?",String.class,master)).isEqualTo("Synthetic A");
+            assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_statistics WHERE id=?",Long.class,first)).isEqualTo(master);
+        } finally {
+            dropDatabase(adminUrl,database);
+        }
+    }
+
     @ParameterizedTest(name = "staged={0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("旧正式基线升级，保留原有业务数据及迁移校验信息")
@@ -1131,8 +1189,8 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(latest.info().pending()).extracting(info -> info.getVersion().getVersion())
                         .containsExactly("20261204010000", "20261204020000", "20261204030000",
                                 "20261204040000", "20261204050000", "20261204060000",
-                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000", "20261210040000", "20261210050000", "20261210060000");
-                assertThat(latest.migrate().migrationsExecuted).isEqualTo(20);
+                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000", "20261210040000", "20261210050000", "20261210060000", "20261210070000");
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(21);
                 assertThat(singleString(sql, "SELECT count(*) FROM app.mrr_shelf_registration_event")).isEqualTo("0");
                 assertThat(singleString(sql, "SELECT count(*) FROM app.v_mrr_shelf_registration_current")).isEqualTo("0");
                 assertThat(migrationSnapshot(sql, version)).isEqualTo(checksums);

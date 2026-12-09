@@ -496,18 +496,12 @@ onMounted(refreshAll)
     >
       <template #filters>
         <div class="view-switcher">
-          <el-radio-group
+          <el-segmented
             :model-value="activeView"
             aria-label="装箱查看方式"
-            @update:model-value="handleViewChange"
-          >
-            <el-radio-button value="records">
-              装箱明细
-            </el-radio-button>
-            <el-radio-button value="boxes">
-              箱号视图
-            </el-radio-button>
-          </el-radio-group>
+            size="small"
+            :options="[{ label: '装箱明细', value: 'records' }, { label: '箱号视图', value: 'boxes' }]" @update:model-value="handleViewChange"
+          />
           <span class="view-hint">
             {{ activeView === 'records' ? '一条记录对应一份实体病案' : '点击箱号可查看箱内全部病案' }}
           </span>
@@ -778,10 +772,6 @@ onMounted(refreshAll)
 
   /* 视图切换是筛选的上一级（决定下面显示哪组字段），用分隔线把两层分开。 */
   border-bottom: 1px solid var(--mrr-shell-divider);
-}
-
-.view-switcher :deep(.el-radio-button) {
-  --el-radio-button-checked-text-color: var(--mrr-primary-foreground);
 }
 
 .view-hint {

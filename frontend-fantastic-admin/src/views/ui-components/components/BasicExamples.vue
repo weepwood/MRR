@@ -37,17 +37,7 @@ const options = [{ label: '本地示例', value: 'local' }, { label: '归档示�
 
 <template>
   <div v-if="example === 'buttons'" class="example-stack">
-    <el-radio-group v-model="buttonState" aria-label="按钮示例状态">
-      <el-radio-button value="normal">
-        默认
-      </el-radio-button>
-      <el-radio-button value="disabled">
-        禁用
-      </el-radio-button>
-      <el-radio-button value="loading">
-        加载
-      </el-radio-button>
-    </el-radio-group>
+    <el-segmented v-model="buttonState" aria-label="按钮示例状态" size="small" :options="[{ label: '默认', value: 'normal' }, { label: '禁用', value: 'disabled' }, { label: '加载', value: 'loading' }]" />
     <div class="example-row">
       <el-button class="mrr-button-flow" type="primary" :auto-insert-space="false" data-testid="role-primary" :disabled="buttonState === 'disabled'" :loading="buttonState === 'loading'" :aria-busy="(buttonState === 'loading') || undefined" @click="clicks++">
         <template #loading>

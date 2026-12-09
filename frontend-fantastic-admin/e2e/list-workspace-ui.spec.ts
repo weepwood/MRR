@@ -151,7 +151,10 @@ test('窄屏装箱切换、筛选和表单完整可达', async ({ page }) => {
   })))
   await page.goto('/archive-boxes')
   await expect(page.getByRole('heading', { name: '装箱明细', level: 2 })).toBeVisible()
-  await expect(page.locator('.view-switcher .el-radio-button.is-active .el-radio-button__inner')).toHaveCSS('color', 'rgb(255, 255, 255)')
+  const viewSwitch = page.getByRole('radiogroup', { name: '装箱查看方式' })
+  await expect(viewSwitch.getByRole('radio', { name: '装箱明细' })).toBeChecked()
+  await expect(viewSwitch.locator('.el-segmented__item-selected')).toBeVisible()
+  await expect(viewSwitch).toHaveCSS('height', '32px')
   const metrics = page.getByRole('region', { name: '装箱概况' })
   await expect(metrics.locator('.mrr-metric-card')).toHaveCount(4)
   // The explicitly opted-in mobile-compact variant uses two balanced rows.

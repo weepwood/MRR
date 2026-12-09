@@ -47,7 +47,7 @@ import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
-import { migrationStatusMeta as statusMeta } from '@/constants/migration-status'
+import { migrationStatusTag, migrationStatusMeta as statusMeta } from '@/constants/migration-status'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { handleContentTabKey } from '@/utils/segmented-tabs'
 import { isAdminUser } from '@/utils/session'
@@ -1070,9 +1070,7 @@ onMounted(() => {
       <MrrSectionCard v-if="currentJob" class="current-job-card" :title="`当前任务 #${currentJob.id}`" :description="`${modeLabel(currentJob.mode)} · ${jobScope(currentJob)} · 创建者 ${currentJob.createdBy || '-'}`">
         <template #actions>
           <div class="header-actions">
-            <el-tag :type="statusMeta(currentJob.status).type">
-              {{ automaticStatus }}
-            </el-tag>
+            <MrrStatusTag v-bind="migrationStatusTag(currentJob.status)" :label="automaticStatus" />
             <el-button v-if="autoJobRunning && currentJob.status === 'running'" :loading="controlBusy" :disabled="currentJob.pauseRequested || loading.cancel" @click="handleAutoControl('pause')">
               暂停迁移
             </el-button>
@@ -1156,9 +1154,7 @@ onMounted(() => {
         <MrrSectionCard title="迁移前检查" description="只抽样检查配置和 Nginx 可读性，不上传文件、不更新迁移状态。">
           <template #actions>
             <div class="header-actions">
-              <el-tag :type="readiness?.ready ? 'success' : 'warning'">
-                {{ readiness?.ready ? '可开始迁移' : '需要处理' }}
-              </el-tag>
+              <MrrStatusTag :tone="readiness?.ready ? 'success' : 'warning'" :label="readiness?.ready ? '可开始迁移' : '需要处理'" />
               <el-button
                 :loading="loading.readiness"
                 :icon="Refresh"
@@ -1230,9 +1226,7 @@ onMounted(() => {
               开始迁移
             </el-button>
             <div v-else class="header-actions">
-              <el-tag :type="statusMeta(currentJob?.status).type">
-                {{ automaticStatus }}
-              </el-tag>
+              <MrrStatusTag v-bind="migrationStatusTag(currentJob?.status)" :label="automaticStatus" />
               <span>同一时刻仅允许一个迁移任务</span>
             </div>
             <p v-if="!autoCanStart && !hasActiveJob" class="disabled-reason">
@@ -1428,9 +1422,7 @@ onMounted(() => {
           </el-table-column>
           <el-table-column prop="migrationStatus" label="状态" min-width="132" class-name="mrr-table-status-column">
             <template #default="{ row }">
-              <el-tag :type="statusMeta(row.migrationStatus).type" size="small">
-                {{ statusMeta(row.migrationStatus).label }}
-              </el-tag>
+              <MrrStatusTag v-bind="migrationStatusTag(row.migrationStatus)" />
             </template>
           </el-table-column>
           <el-table-column prop="migrationNextRetryAt" label="下次可重试" width="180">
@@ -1524,9 +1516,7 @@ onMounted(() => {
           </el-table-column>
           <el-table-column label="状态" min-width="144" class-name="mrr-table-status-column">
             <template #default="{ row }">
-              <el-tag :type="statusMeta(row.status).type" size="small">
-                {{ statusMeta(row.status).label }}
-              </el-tag>
+              <MrrStatusTag v-bind="migrationStatusTag(row.status)" />
             </template>
           </el-table-column>
           <el-table-column label="创建时间" width="180">
@@ -1627,9 +1617,7 @@ onMounted(() => {
           <el-table-column prop="localPath" label="迁移来源" min-width="200" show-overflow-tooltip />
           <el-table-column prop="migrationStatus" label="结果" min-width="132" class-name="mrr-table-status-column">
             <template #default="{ row }">
-              <el-tag :type="statusMeta(row.migrationStatus).type" size="small">
-                {{ statusMeta(row.migrationStatus).label }}
-              </el-tag>
+              <MrrStatusTag v-bind="migrationStatusTag(row.migrationStatus)" />
             </template>
           </el-table-column>
           <el-table-column prop="fileSize" label="文件大小" width="110">
@@ -1708,9 +1696,7 @@ onMounted(() => {
         <el-table-column prop="scanId" label="Scan ID" width="100" />
         <el-table-column prop="status" label="结果" min-width="144" class-name="mrr-table-status-column">
           <template #default="{ row }: { row: OssUploadResult }">
-            <el-tag :type="statusMeta(row.status).type">
-              {{ statusMeta(row.status).label }}
-            </el-tag>
+            <MrrStatusTag v-bind="migrationStatusTag(row.status)" />
           </template>
         </el-table-column>
         <el-table-column prop="fileSize" label="文件大小" width="120">
@@ -1744,9 +1730,7 @@ onMounted(() => {
             {{ modeLabel(jobDetail.mode) }}
           </el-descriptions-item>
           <el-descriptions-item label="状态">
-            <el-tag :type="statusMeta(jobDetail.status).type">
-              {{ statusMeta(jobDetail.status).label }}
-            </el-tag>
+            <MrrStatusTag v-bind="migrationStatusTag(jobDetail.status)" />
           </el-descriptions-item>
           <el-descriptions-item label="迁移范围">
             {{ jobScope(jobDetail) }}

@@ -71,7 +71,7 @@ onBeforeUnmount(clear)
       </el-button>
     </div>
     <AppError v-if="failed" message="熔断历史读取失败，请重试" @retry="load" />
-    <el-skeleton v-else-if="busy" :rows="3" animated />
+    <AppLoading v-else-if="busy" type="text" :rows="3" />
     <AppEmpty v-else-if="data && !data.enabled" size="compact" description="持久熔断事件采集尚未启用" />
     <AppEmpty v-else-if="!data?.events.length" size="compact" description="当前范围暂无已采集事件，不代表未发生故障" />
     <template v-else>

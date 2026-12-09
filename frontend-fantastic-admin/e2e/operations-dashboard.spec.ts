@@ -450,3 +450,30 @@ test('运维排查入口连接存储历史、运行历史与专用分析页面',
   await expect(page).toHaveURL(/response-analysis$/)
   await expect(page.getByRole('heading', { name: '接口响应分析', exact: true })).toBeVisible()
 })
+
+test('运维文本骨架保留占位，失败重试与真实空态分离', async ({ page }) => {
+  let release!: () => void
+  let reads = 0
+  await page.route('**/api/v1/operations/history?*', async (route) => {
+    reads++
+    if (reads === 1) {
+      await new Promise<void>((resolve) => { release = resolve })
+      await route.fulfill({ status: 503, json: { code: 503, message: '合成历史请求失败' } })
+      return
+    }
+    await route.fulfill({ json: { code: 200, data: { enabled: false, hours: 24, bucketSeconds: 300, from: '2026-11-01T00:00:00Z', to: '2026-11-02T00:00:00Z', samples: [] } } })
+  })
+  await page.goto('/operations-center')
+  const panel = page.locator('.mrr-section-card').filter({ has: page.getByRole('heading', { name: '运行历史与容量趋势', exact: true }) })
+  const loading = panel.getByRole('status', { name: '内容加载中' })
+  await expect(loading).toHaveAttribute('aria-busy', 'true')
+  await expect(loading.locator('.skeleton-text-line')).toHaveCount(4)
+  expect(await loading.evaluate(el => el.getBoundingClientRect().height)).toBeCloseTo(128, 0)
+  release()
+  const error = panel.getByRole('alert').filter({ hasText: '历史采样读取失败' })
+  await expect(error).toBeVisible()
+  await error.getByRole('button', { name: '重试' }).click()
+  await expect(panel.getByRole('status').filter({ hasText: '持久历史采集尚未启用' })).toBeVisible()
+  await expect(error).toHaveCount(0)
+  expect(reads).toBe(2)
+})

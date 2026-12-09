@@ -27,6 +27,13 @@ describe('appLoading', () => {
     expect(wrapper.findAll('.skeleton-stat')).toHaveLength(4)
   })
 
+  it('文本骨架保留引导行及指定段落数，隐藏装饰', () => {
+    const wrapper = mount(AppLoading, { props: { type: 'text', rows: 3 } })
+    expect(wrapper.get('.skeleton-text').attributes('aria-hidden')).toBe('true')
+    expect(wrapper.findAll('.skeleton-text-line')).toHaveLength(4)
+    expect(wrapper.get('.app-loading').attributes('aria-busy')).toBe('true')
+  })
+
   it('respects custom row count', () => {
     const wrapper = mount(AppLoading, { props: { type: 'table', rows: 3 } })
     expect(wrapper.findAll('.skeleton-row')).toHaveLength(3)

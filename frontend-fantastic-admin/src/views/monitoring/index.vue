@@ -177,14 +177,14 @@ function formatDate(value: unknown) {
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString()
 }
 
-function statusType(status?: string) {
+function statusTone(status?: string) {
   if (status === 'SUCCESS' || status === 'UP') {
     return 'success'
   }
   if (status === 'RUNNING') {
-    return 'primary'
+    return 'info'
   }
-  if (!status || status === 'UNKNOWN' || status === 'NOT_RUN') { return 'info' }
+  if (!status || status === 'UNKNOWN' || status === 'NOT_RUN') { return 'neutral' }
   if (status === 'WARNING') {
     return 'warning'
   }
@@ -409,9 +409,7 @@ onUnmounted(pause)
     <div class="monitor-grid monitor-grid--availability">
       <MrrSectionCard class="monitor-card" title="PostgreSQL 运行状态" description="实时连接、事务、锁等待和缓存情况">
         <template #actions>
-          <el-tag :type="statusType(databaseStatus)">
-            {{ databaseStatus }}
-          </el-tag>
+          <MrrStatusTag :tone="statusTone(databaseStatus)" :label="databaseStatus" />
         </template>
 
         <AppLoading v-if="loading && !databaseReady" type="stats" :cols="2" />
@@ -469,9 +467,7 @@ onUnmounted(pause)
 
       <MrrSectionCard class="monitor-card" title="应用运行状态" description="JVM、内存与运行环境摘要">
         <template #actions>
-          <el-tag :type="statusType(String(healthStatus.status || 'UNKNOWN'))">
-            {{ healthStatus.status || 'UNKNOWN' }}
-          </el-tag>
+          <MrrStatusTag :tone="statusTone(String(healthStatus.status || 'UNKNOWN'))" :label="healthStatus.status || 'UNKNOWN'" />
         </template>
         <AppLoading v-if="loading && !applicationReady" type="stats" :cols="2" />
         <AppError v-else-if="!applicationReady" size="compact" message="尚未取得应用运行数据" @retry="loadAll()" />
@@ -501,9 +497,7 @@ onUnmounted(pause)
     <MrrSectionCard class="monitor-card" title="数据质量监控" description="检查结果按批次落库，Prometheus 仅采集聚合数量">
       <template #actions>
         <div class="quality-actions">
-          <el-tag :type="statusType(latestRun?.status)">
-            {{ qualitySummary.running ? 'RUNNING' : latestRun?.status || 'NOT_RUN' }}
-          </el-tag>
+          <MrrStatusTag :tone="statusTone(qualitySummary.running ? 'RUNNING' : latestRun?.status)" :label="qualitySummary.running ? 'RUNNING' : latestRun?.status || 'NOT_RUN'" />
           <el-button type="primary" :loading="qualityRunning || qualitySummary.running" @click="runQualityCheck">
             立即检查
           </el-button>
@@ -534,9 +528,7 @@ onUnmounted(pause)
           <el-table-column prop="check_code" label="代码" min-width="210" />
           <el-table-column label="级别" width="110" class-name="mrr-table-status-column">
             <template #default="scope">
-              <el-tag :type="scope.row.severity === 'CRITICAL' ? 'danger' : 'warning'">
-                {{ scope.row.severity }}
-              </el-tag>
+              <MrrStatusTag :tone="scope.row.severity === 'CRITICAL' ? 'danger' : 'warning'" :label="scope.row.severity" />
             </template>
           </el-table-column>
           <el-table-column prop="issue_count" label="异常数" width="110" sortable />
@@ -554,9 +546,7 @@ onUnmounted(pause)
           <el-table-column v-bind="tableSequenceColumn()" />
           <el-table-column prop="severity" label="级别" width="100" class-name="mrr-table-status-column">
             <template #default="scope">
-              <el-tag :type="scope.row.severity === 'CRITICAL' ? 'danger' : 'warning'" size="small">
-                {{ scope.row.severity }}
-              </el-tag>
+              <MrrStatusTag :tone="scope.row.severity === 'CRITICAL' ? 'danger' : 'warning'" :label="scope.row.severity" />
             </template>
           </el-table-column>
           <el-table-column prop="check_name" label="检查项" min-width="180" />

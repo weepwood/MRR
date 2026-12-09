@@ -24,6 +24,13 @@ describe('appError', () => {
     }
   })
 
+  it('参数错误不显示没有实际行为的重试按钮', () => {
+    const wrapper = mount(AppError, { global, props: { retryable: false, message: '打印参数无效' } })
+    expect(wrapper.get('.app-error').attributes('role')).toBe('alert')
+    expect(wrapper.text()).toBe('打印参数无效')
+    expect(wrapper.find('button').exists()).toBe(false)
+  })
+
   it('compact 尺寸保留 alert 角色', () => {
     const root = mount(AppError, { global, props: { size: 'compact' } }).find('.app-error')
     expect(root.classes()).toContain('is-compact')

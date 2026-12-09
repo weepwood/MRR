@@ -34,7 +34,7 @@ function card() {
     'MrrChart': { name: 'MrrChart', props: ['option'], template: '<div class="chart-stub" />' },
     'el-segmented': { props: ['modelValue'], emits: ['update:modelValue'], template: '<div><slot /><button @click="$emit(\'update:modelValue\',168)">七天</button></div>' },
     'el-button': { template: '<button><slot /></button>' },
-    'el-skeleton': true,
+    'AppLoading': true,
   } } })
 }
 describe('持久运维历史', () => {

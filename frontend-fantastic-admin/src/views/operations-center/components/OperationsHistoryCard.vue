@@ -119,7 +119,7 @@ const riskChart = computed(() => chart([
       </el-button>
     </div>
     <AppError v-if="failed" message="历史采样读取失败，请重试" @retry="load" />
-    <el-skeleton v-else-if="loading" :rows="3" animated />
+    <AppLoading v-else-if="loading" type="text" :rows="3" />
     <AppEmpty v-else-if="history && !history.enabled" size="compact" description="持久历史采集尚未启用" />
     <AppEmpty v-else-if="!history?.samples.length" size="compact" description="当前范围暂无历史采样" />
     <template v-else>

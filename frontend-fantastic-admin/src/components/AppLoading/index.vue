@@ -2,7 +2,7 @@
 defineOptions({ name: 'AppLoading' })
 
 withDefaults(defineProps<{
-  type?: 'table' | 'card' | 'stats'
+  type?: 'table' | 'card' | 'stats' | 'text'
   rows?: number
   cols?: number
 }>(), {
@@ -38,6 +38,9 @@ withDefaults(defineProps<{
         </div>
       </div>
     </template>
+    <div v-else-if="type === 'text'" class="skeleton-text" aria-hidden="true">
+      <div v-for="i in rows + 1" :key="i" class="skeleton-text-line" />
+    </div>
     <template v-else-if="type === 'stats'">
       <div class="skeleton-stats" aria-hidden="true">
         <div v-for="i in cols" :key="i" class="skeleton-stat" :style="{ '--skeleton-index': i - 1 }">
@@ -68,7 +71,8 @@ withDefaults(defineProps<{
 .skeleton-card-img,
 .skeleton-card-line,
 .skeleton-stat-label,
-.skeleton-stat-value {
+.skeleton-stat-value,
+.skeleton-text-line {
   background: var(--skeleton-shimmer);
   background-size: 200% 100%;
   border-radius: var(--mrr-radius-sm);
@@ -184,6 +188,26 @@ withDefaults(defineProps<{
 .skeleton-stat-value {
   width: 70%;
   height: 24px;
+}
+
+/* The native paragraph skeleton rendered a lead line plus rows, each
+ * with a 16px height and 16px preceding gap. Preserve that silhouette. */
+.skeleton-text {
+  display: grid;
+  gap: var(--mrr-space-4);
+  padding-top: var(--mrr-space-4);
+}
+
+.skeleton-text-line {
+  height: 16px;
+}
+
+.skeleton-text-line:first-child {
+  width: 33%;
+}
+
+.skeleton-text-line:last-child {
+  width: 61%;
 }
 
 @keyframes shimmer {

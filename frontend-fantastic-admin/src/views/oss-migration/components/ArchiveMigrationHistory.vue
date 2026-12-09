@@ -5,7 +5,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { getMigrationArchiveHistory, getMigrationArchiveIssues, getMigrationArchiveSummary, getNextMigrationArchives } from '@/api/modules/oss'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
 import MrrDrawer from '@/components/MrrDrawer/index.vue'
-import { migrationStatusMeta } from '@/constants/migration-status'
+import { migrationStatusMeta, migrationStatusTag } from '@/constants/migration-status'
 
 const props = defineProps<{ refreshKey: number, active: boolean }>()
 const rows = ref<MigrationArchiveRecord[]>([])
@@ -210,9 +210,7 @@ onBeforeUnmount(() => { generation++; controller?.abort(); issueController?.abor
       <el-table-column prop="bah" label="病案号" min-width="120" />
       <el-table-column label="状态" min-width="120" class-name="mrr-table-status-column">
         <template #default="{ row }">
-          <el-tag size="small" :type="migrationStatusMeta(row.status).type">
-            {{ migrationStatusMeta(row.status).label }}
-          </el-tag>
+          <MrrStatusTag v-bind="migrationStatusTag(row.status)" />
         </template>
       </el-table-column>
       <el-table-column label="图片" min-width="110">

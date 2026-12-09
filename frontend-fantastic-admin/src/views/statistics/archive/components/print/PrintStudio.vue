@@ -474,7 +474,7 @@ function confirm() {
               恢复原图
             </el-button>
           </div>
-          <el-empty v-else :description="result.error" :image-size="72" />
+          <AppError v-else class="print-plan-error" :message="result.error" :retryable="false" size="compact" />
         </div>
         <div v-show="!comparisonOpen" class="print-navigation">
           <el-button :icon="ArrowLeft" circle size="small" :disabled="!sourcePlan || printing || sheet === 0" aria-label="上一打印页" @click="jumpPage(pageNumber - 1)" />
@@ -832,6 +832,7 @@ function confirm() {
 .print-thumbnail b { font-size: 13px; font-variant-numeric: tabular-nums; }
 .print-thumbnail small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .print-paper-viewport { display: flex; flex: 1; min-height: 0; overflow: auto; }
+.print-plan-error { width: 100%; margin: auto; }
 .print-paper-shell { position: relative; flex: none; margin: auto; overflow: hidden; background: #fff; box-shadow: var(--mrr-shadow-md); }
 .print-paper-frame { position: absolute; top: 0; left: 0; border: 0; transform-origin: top left; }
 .print-preview-status { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; align-items: center; justify-content: center; color: #475569; }

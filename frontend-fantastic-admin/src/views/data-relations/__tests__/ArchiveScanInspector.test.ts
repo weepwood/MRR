@@ -19,7 +19,7 @@ function card() {
       'OcrPanel': { props: { scanId: Number, inline: Boolean }, template: '<div data-test="ocr">{{ scanId }} {{ inline }}</div>' },
       'AppEmpty': true,
       'AppError': { name: 'AppError', props: ['message'], emits: ['retry'], template: '<p>{{ message }}<button @click="$emit(\'retry\')">重试</button></p>' },
-      'el-skeleton': true,
+      'AppLoading': true,
       'el-button': { props: ['disabled'], template: '<button :disabled="disabled"><slot /></button>' },
     } },
   })

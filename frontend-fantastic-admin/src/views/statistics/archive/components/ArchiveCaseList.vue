@@ -87,7 +87,7 @@ onBeforeUnmount(() => window.removeEventListener(ARCHIVE_DEPARTMENT_THEME_UPDATE
       </el-tag>
     </header>
 
-    <el-skeleton v-if="loading && !cases.length" :rows="3" animated />
+    <AppLoading v-if="loading && !cases.length" type="text" :rows="3" />
     <div v-else class="case-list archive-scroll-region">
       <button
         v-for="item in cases"

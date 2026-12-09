@@ -86,6 +86,11 @@ describe('唯一基础控件归属', () => {
     }
   })
 
+  it('空态与加载反馈不重新引入原生业务旁路', () => {
+    const direct = sources(root).filter(file => file.endsWith('.vue') && !file.includes('/views/ui-components/') && /<(?:el-empty|ElEmpty|el-skeleton|ElSkeleton)(?=[\s/>])/.test(fs.readFileSync(file, 'utf8')))
+    expect(direct.map(file => path.relative(root, file))).toEqual([])
+  })
+
   it('普通单值分段选择不重新引入拼接按钮组', () => {
     // Only the two graphical print choices retain the specialized radio buttons.
     const direct = sources(root).filter(file => file.endsWith('.vue') && /<(?:el-radio-button|ElRadioButton)(?=[\s/>])/.test(fs.readFileSync(file, 'utf8')))

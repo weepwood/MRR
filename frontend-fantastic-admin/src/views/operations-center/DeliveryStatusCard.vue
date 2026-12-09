@@ -61,7 +61,7 @@ onMounted(refresh)
       </el-descriptions-item>
     </el-descriptions>
     <el-alert v-if="failed" :title="partition ? '刷新失败，以下为上次分区状态' : '未取得分区状态'" type="warning" :closable="false" show-icon />
-    <el-skeleton v-if="loading && !partition" :rows="3" animated />
+    <AppLoading v-if="loading && !partition" type="text" :rows="3" />
     <el-descriptions v-if="partition" :column="1" size="small">
       <el-descriptions-item label="迁移阶段">
         {{ partition.phase ? phaseLabels[partition.phase] || '未知' : '未知' }}

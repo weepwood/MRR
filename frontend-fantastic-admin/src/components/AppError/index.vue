@@ -7,11 +7,13 @@ defineOptions({ name: 'AppError' })
 withDefaults(defineProps<{
   message?: string
   retryText?: string
+  retryable?: boolean
   /** compact：用于弹层、图片错误插槽等受限空间，缩小留白与图标，不改变语义。 */
   size?: 'default' | 'compact'
 }>(), {
   message: '加载失败',
   retryText: '重试',
+  retryable: true,
   size: 'default',
 })
 
@@ -31,7 +33,7 @@ function handleRetry() {
     <p class="app-error-text">
       {{ message }}
     </p>
-    <el-button type="primary" :size="size === 'compact' ? 'small' : undefined" :icon="Refresh" @click="handleRetry">
+    <el-button v-if="retryable" type="primary" :size="size === 'compact' ? 'small' : undefined" :icon="Refresh" @click="handleRetry">
       {{ retryText }}
     </el-button>
   </div>

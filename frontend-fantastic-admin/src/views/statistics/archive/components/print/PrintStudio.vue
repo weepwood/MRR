@@ -532,15 +532,7 @@ function confirm() {
             {{ presetStatus }}
           </p>
         </div>
-        <el-radio-group v-model="settingsTab" class="print-settings-tabs" aria-label="打印设置分区">
-          <el-radio-button value="layout">
-            排版
-          </el-radio-button><el-radio-button value="image">
-            影像
-          </el-radio-button><el-radio-button value="output">
-            输出
-          </el-radio-button>
-        </el-radio-group>
+        <el-segmented v-model="settingsTab" aria-label="打印设置分区" :options="[{ label: '排版', value: 'layout' }, { label: '影像', value: 'image' }, { label: '输出', value: 'output' }]" block class="print-settings-tabs" />
         <div class="print-settings-scroll">
           <div v-show="settingsTab === 'layout'" class="print-settings-section">
             <h3>纸张与排版</h3>
@@ -558,7 +550,7 @@ function confirm() {
             <el-checkbox v-model="settings.autoRotate">
               自动旋转影像
             </el-checkbox>
-            <label class="print-field"><span>对齐方式</span><el-radio-group v-model="settings.align"><el-radio-button value="center">居中</el-radio-button><el-radio-button value="top">顶部</el-radio-button></el-radio-group></label>
+            <label class="print-field"><span>对齐方式</span><el-segmented v-model="settings.align" aria-label="对齐方式" :options="[{ label: '居中', value: 'center' }, { label: '顶部', value: 'top' }]" /></label>
             <h3>页边距 <small>mm</small></h3>
             <div class="print-margin-presets" role="group" aria-label="页边距预设">
               <el-button v-for="value in PRINT_MARGIN_PRESETS" :key="value" size="small" :type="marginPreset === value ? 'primary' : 'default'" :aria-pressed="marginPreset === value" @click="setMargin(value)">
@@ -606,13 +598,7 @@ function confirm() {
                 </p>
                 <el-input v-model="settings.watermarkText" maxlength="120" placeholder="附加水印文字（可选）" aria-label="附加水印文字" />
                 <template v-if="settings.watermarkText">
-                  <el-radio-group v-model="settings.watermarkLayout" aria-label="水印布局">
-                    <el-radio-button value="center">
-                      居中
-                    </el-radio-button><el-radio-button value="tile">
-                      平铺
-                    </el-radio-button>
-                  </el-radio-group>
+                  <el-segmented v-model="settings.watermarkLayout" aria-label="水印布局" :options="[{ label: '居中', value: 'center' }, { label: '平铺', value: 'tile' }]" />
                   <PrintParameterControl v-model="settings.watermarkOpacity" :default-value="defaultSettings.watermarkOpacity" :min="5" :max="35" label="透明度" unit="%" />
                   <PrintParameterControl v-model="settings.watermarkSize" :default-value="defaultSettings.watermarkSize" :min="12" :max="40" label="字号" unit="pt" />
                   <PrintParameterControl v-model="settings.watermarkAngle" :default-value="defaultSettings.watermarkAngle" :min="-60" :max="60" label="旋转角度" unit="°" />
@@ -698,14 +684,7 @@ function confirm() {
             </el-collapse-item>
             <el-collapse-item v-if="canExportPdf" v-show="settingsTab === 'output'" title="电子文档输出" name="pdf-output">
               <div class="print-advanced-content">
-                <el-radio-group v-model="settings.pdfEncoding" aria-label="PDF 编码">
-                  <el-radio-button value="lossless">
-                    无损
-                  </el-radio-button>
-                  <el-radio-button value="jpeg">
-                    高质量 JPEG
-                  </el-radio-button>
-                </el-radio-group>
+                <el-segmented v-model="settings.pdfEncoding" aria-label="PDF 编码" :options="[{ label: '无损', value: 'lossless' }, { label: '高质量 JPEG', value: 'jpeg' }]" />
                 <p class="print-note">
                   300 DPI 页面栅格化，包含页码、页眉页脚及水印。无损指页面像素无损编码，不代表原始扫描字节或 OCR。
                 </p>
@@ -815,9 +794,7 @@ function confirm() {
 .print-preset-panel > .print-note,
 .print-preset-panel > .print-preset-edit { flex-basis: 100%; }
 .print-modified { font-size: 11px; color: var(--text-secondary); white-space: nowrap; }
-.print-settings-tabs { display: flex; flex: none; padding: 0 4px; }
-.print-settings-tabs :deep(.el-radio-button) { flex: 1; }
-.print-settings-tabs :deep(.el-radio-button__inner) { width: 100%; }
+.print-settings-tabs { flex: none; }
 .print-settings-section { display: flex; flex-direction: column; gap: 7px; }
 .print-setting-label { font-size: 12px; }
 .print-visual-options { display: flex; }

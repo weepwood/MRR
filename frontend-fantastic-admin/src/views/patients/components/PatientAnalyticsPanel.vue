@@ -12,11 +12,12 @@ import {
 } from '@/api/modules/patients'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
-
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
+
 import { useCrudList } from '@/composables/useCrudList'
 import { useUserStore } from '@/store/modules/user'
 import useAuth from '@/utils/composables/useAuth'
+import { handleContentTabKey } from '@/utils/segmented-tabs'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 
 const props = withDefaults(defineProps<{
@@ -178,7 +179,7 @@ onMounted(reloadAll)
       />
     </section>
 
-    <el-tabs v-model="activeDetailTab" class="detail-tabs">
+    <el-tabs v-model="activeDetailTab" class="detail-tabs" @keydown="handleContentTabKey">
       <el-tab-pane label="患者表格" name="patients">
         <slot name="patients" />
       </el-tab-pane>

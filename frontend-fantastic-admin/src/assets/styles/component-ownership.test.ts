@@ -87,10 +87,19 @@ describe('唯一基础控件归属', () => {
   })
 
   it('普通单值分段选择不重新引入拼接按钮组', () => {
-    // PrintStudio still owns specialized graphical radio options and a pending
-    // text-only migration. Keep ordinary native radio groups and tabs intact.
+    // Only the two graphical print choices retain the specialized radio buttons.
     const direct = sources(root).filter(file => file.endsWith('.vue') && /<(?:el-radio-button|ElRadioButton)(?=[\s/>])/.test(fs.readFileSync(file, 'utf8')))
     expect(direct.map(file => path.relative(root, file))).toEqual(['views/statistics/archive/components/print/PrintStudio.vue'])
+    expect([...fs.readFileSync(direct[0]!, 'utf8').matchAll(/<(?:el-radio-button|ElRadioButton)(?=[\s/>])/g)]).toHaveLength(2)
+  })
+
+  it('内容页签复用 Home/End 键盘契约而不新增独立处理器', () => {
+    for (const file of sources(root).filter(file => file.endsWith('.vue'))) {
+      const source = fs.readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, '')
+      for (const [tag] of source.matchAll(/<(?:el-tabs|ElTabs)(?=[\s/>])[^>]*>/g)) {
+        expect(tag, path.relative(root, file)).toContain('@keydown="handleContentTabKey"')
+      }
+    }
   })
 
   it('业务确认框不绕过共享 ActionDialog 队列', () => {

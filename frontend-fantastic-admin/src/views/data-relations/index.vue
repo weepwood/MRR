@@ -37,6 +37,7 @@ import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { formatDateTime } from '@/utils/display-format'
+import { handleContentTabKey } from '@/utils/segmented-tabs'
 import { hasPermission } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
@@ -577,7 +578,7 @@ onMounted(() => {
       />
     </section>
 
-    <el-tabs v-model="activeTab" class="workbench-tabs" :class="{ 'workbench-tabs--archive-only': archiveOnly }">
+    <el-tabs v-model="activeTab" class="workbench-tabs" :class="{ 'workbench-tabs--archive-only': archiveOnly }" @keydown="handleContentTabKey">
       <el-tab-pane v-if="!archiveOnly" label="关系总览" name="overview">
         <AppLoading v-if="overviewLoading && !overview" type="card" :cols="3" />
         <div v-else v-loading="overviewLoading" class="overview-stack">
@@ -843,7 +844,7 @@ onMounted(() => {
                 </el-table>
               </MrrSectionCard>
 
-              <el-tabs data-archive-section="records" tabindex="-1" class="detail-tabs mrr-focus-surface" type="border-card">
+              <el-tabs data-archive-section="records" tabindex="-1" class="detail-tabs mrr-focus-surface" type="border-card" @keydown="handleContentTabKey">
                 <el-tab-pane :label="`统计记录 (${relationDetail.statistics.length})`">
                   <el-table :data="relationDetail.statistics" max-height="420">
                     <el-table-column v-bind="tableSequenceColumn()" />

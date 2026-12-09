@@ -2,7 +2,7 @@
 import type { TabsInstance } from 'element-plus'
 import { onMounted, ref, watch } from 'vue'
 import { useSlidingIndicator } from '@/composables/useSlidingIndicator'
-import { handleSegmentedTabKey } from '@/utils/segmented-tabs'
+import { handleContentTabKey } from '@/utils/segmented-tabs'
 
 const props = defineProps<{ label?: string }>()
 const model = defineModel<string | number>({ required: true })
@@ -21,7 +21,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <el-tabs ref="tabs" v-model="model" class="mrr-segmented-tabs" @keydown="handleSegmentedTabKey">
+  <el-tabs ref="tabs" v-model="model" class="mrr-segmented-tabs" @keydown="handleContentTabKey">
     <slot />
   </el-tabs>
 </template>

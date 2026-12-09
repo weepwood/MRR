@@ -5,6 +5,7 @@ import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import { useUserStore } from '@/store/modules/user'
+import { handleContentTabKey } from '@/utils/segmented-tabs'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 import ExternalArchiveTicketTester from './components/ExternalArchiveTicketTester.vue'
 import JwtLoginTester from './components/JwtLoginTester.vue'
@@ -76,7 +77,7 @@ function record(event: AuthTestHistoryEvent) {
       />
     </section>
 
-    <el-tabs v-model="activeTab" class="test-tabs">
+    <el-tabs v-model="activeTab" class="test-tabs" @keydown="handleContentTabKey">
       <el-tab-pane name="external" label="外部影像票据">
         <ExternalArchiveTicketTester @record="record" />
       </el-tab-pane>

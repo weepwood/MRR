@@ -40,6 +40,7 @@ import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { formatDateTime as formatTime } from '@/utils/display-format'
+import { handleContentTabKey } from '@/utils/segmented-tabs'
 import { hasAnyPermission, hasPermission } from '@/utils/session'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 import NginxConfigurationCard from './components/NginxConfigurationCard.vue'
@@ -696,7 +697,7 @@ onMounted(async () => {
       </template>
     </MrrPageHeader>
 
-    <el-tabs v-model="activeTab" class="diagnostics-tabs" @tab-change="handleTabChange">
+    <el-tabs v-model="activeTab" class="diagnostics-tabs" @keydown="handleContentTabKey" @tab-change="handleTabChange">
       <el-tab-pane label="运维总览" name="overview">
         <div ref="dashboardRef" class="overview-dashboard" :class="{ 'overview-dashboard--compact': compactDashboard }" :aria-busy="loading.overview">
           <el-alert

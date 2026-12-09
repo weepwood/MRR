@@ -49,6 +49,7 @@ import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { migrationStatusMeta as statusMeta } from '@/constants/migration-status'
 import { actionDialog } from '@/ui/components/ActionDialog'
+import { handleContentTabKey } from '@/utils/segmented-tabs'
 import { isAdminUser } from '@/utils/session'
 import { pageRowOffset, tableSequenceColumn } from '@/utils/table-sequence'
 import OssCapabilityDialog from '@/views/oss-browser/OssCapabilityDialog.vue'
@@ -1312,7 +1313,7 @@ onMounted(() => {
       <ArchiveMigrationHistory :refresh-key="lastUpdatedAt?.getTime() ?? 0" :active="pollingActive" />
 
       <el-card shadow="never" class="workspace-card">
-        <el-tabs v-model="recordTab" class="workspace-tabs">
+        <el-tabs v-model="recordTab" class="workspace-tabs" @keydown="handleContentTabKey">
           <el-tab-pane label="迁移记录" name="pending">
             <template #label>
               <span>当前可领取（{{ formatNumber(stats.pendingCount) }}）</span>

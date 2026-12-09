@@ -63,7 +63,6 @@ const form = reactive({
   timestamp: String(Math.floor(Date.now() / 1000)),
   nonce: createRequestNonce(),
   externalUserId: 'HIS-USER-10086',
-  idCard: '',
   bah: '',
   sjh: '',
   bahsText: '',
@@ -256,7 +255,6 @@ function buildPayload(): JsonRecord {
   }
 
   const optionalFields: Array<[string, string]> = [
-    ['idCard', form.idCard],
     ['bah', form.bah],
     ['sjh', form.sjh],
   ]
@@ -278,8 +276,8 @@ function buildPayload(): JsonRecord {
   if (archives.length) {
     payload.archives = archives
   }
-  if (!payload.idCard && !payload.bah && !payload.sjh && !bahs.length && !sjhs.length && !archives.length) {
-    throw new Error('至少填写身份证、病案号、上架号或精确病案中的一种')
+  if (!payload.bah && !payload.sjh && !bahs.length && !sjhs.length && !archives.length) {
+    throw new Error('至少填写病案号、上架号或精确病案中的一种')
   }
   return payload
 }
@@ -638,7 +636,7 @@ onMounted(() => {
       </div>
     </MrrSectionCard>
 
-    <MrrSectionCard title="第三步：填写票据授权范围" description="所有条件按并集解析；精确病案使用 archives">
+    <MrrSectionCard title="第三步：填写票据授权范围" description="仅支持明确病案编号；身份证候选授权暂停，精确病案使用 archives">
       <template #actions>
         <el-switch v-model="form.allowDownload" active-text="允许下载" inactive-text="只读" />
       </template>
@@ -647,9 +645,6 @@ onMounted(() => {
         <div class="form-grid three">
           <el-form-item label="外部用户 ID">
             <el-input v-model="form.externalUserId" placeholder="例如 HIS-U10086" />
-          </el-form-item>
-          <el-form-item label="身份证号">
-            <el-input v-model="form.idCard" placeholder="可选" />
           </el-form-item>
           <el-form-item label="单个病案号">
             <el-input v-model="form.bah" placeholder="可选" />

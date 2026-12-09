@@ -74,12 +74,11 @@ class ExternalArchiveAccessPostgresqlIT extends PostgresqlIntegrationTestSupport
         String hash=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         String client="synthetic-audit-failure";
         var json=new com.fasterxml.jackson.databind.ObjectMapper();
-        String cases=json.writeValueAsString(java.util.List.of(new com.zjcxph.imgapi.dto.resp.ExternalArchiveCaseDTO("123456","1234",null,null,null)));
-        var search=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.SearchService.class);
+        String cases=json.writeValueAsString(java.util.Map.of("version",2,"cases",java.util.List.of(new com.zjcxph.imgapi.dto.resp.ExternalArchiveCaseDTO("123456","1234",null,null,null))));
         var scanService=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ScanService.class);
         var images=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ImageContentService.class);
         var exports=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ArchiveExportService.class);
-        var access=new com.zjcxph.imgapi.service.ExternalArchiveAccessService(new com.zjcxph.imgapi.config.IntegrationProperties(),search,scanService,mapper,json);
+        var access=new com.zjcxph.imgapi.service.ExternalArchiveAccessService(new com.zjcxph.imgapi.config.IntegrationProperties(),scanService,mapper,json);
         var controller=new com.zjcxph.imgapi.controller.ExternalArchiveController(json,access,exports,images);
         var req=new org.springframework.mock.web.MockHttpServletRequest("GET","/api/v1/external/archive/"+action);
         req.setAttribute("requestId","synthetic-"+action);
@@ -132,12 +131,11 @@ class ExternalArchiveAccessPostgresqlIT extends PostgresqlIntegrationTestSupport
         String client="synthetic-stream-"+outcome;
         String trace="synthetic-stream-"+java.util.UUID.randomUUID();
         var json=new com.fasterxml.jackson.databind.ObjectMapper();
-        var cases=json.writeValueAsString(java.util.List.of(new com.zjcxph.imgapi.dto.resp.ExternalArchiveCaseDTO("8765433","",null,null,null)));
+        var cases=json.writeValueAsString(java.util.Map.of("version",2,"cases",java.util.List.of(new com.zjcxph.imgapi.dto.resp.ExternalArchiveCaseDTO("8765433","",null,null,null))));
         var settings=new com.zjcxph.imgapi.config.ImageProperties();settings.setBasePath(root.toString());
         var storage=new com.zjcxph.imgapi.storage.LocalImageStorage(settings);
         var images=new com.zjcxph.imgapi.service.impl.ImageContentServiceImpl(contentMapper,storage);
         var access=new com.zjcxph.imgapi.service.ExternalArchiveAccessService(new com.zjcxph.imgapi.config.IntegrationProperties(),
-                org.mockito.Mockito.mock(com.zjcxph.imgapi.service.SearchService.class),
                 org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ScanService.class),mapper,json);
         var controller=new com.zjcxph.imgapi.controller.ExternalArchiveController(json,access,
                 org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ArchiveExportService.class),images);
@@ -172,6 +170,40 @@ class ExternalArchiveAccessPostgresqlIT extends PostgresqlIntegrationTestSupport
             jdbc.update("DELETE FROM app.mr_external_archive_access_log WHERE client_id=?",client);
             jdbc.update("DELETE FROM app.mr_external_archive_session WHERE client_id=?",client);
             if(scan!=null) jdbc.update("DELETE FROM app.mr_scan WHERE id=?",scan);
+        }
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    void legacyScopeCannotBeExchangedOrRestoredAndRemainsRevocable() throws Exception {
+        String token=java.util.UUID.randomUUID().toString();
+        String hash=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        String client="synthetic-legacy-scope";
+        var json=new com.fasterxml.jackson.databind.ObjectMapper();
+        String legacy=json.writeValueAsString(java.util.List.of(
+                new com.zjcxph.imgapi.dto.resp.ExternalArchiveCaseDTO("10000001","20000001",null,null,null)));
+        var scanService=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ScanService.class);
+        var access=new com.zjcxph.imgapi.service.ExternalArchiveAccessService(
+                new com.zjcxph.imgapi.config.IntegrationProperties(),scanService,mapper,json);
+        var tx=new org.springframework.transaction.support.TransactionTemplate(transactions);
+        try {
+            mapper.insertTicket(hash,client,"synthetic",false,legacy,LocalDateTime.now().plusMinutes(2),"127.0.0.1");
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(status->access.consumeTicket(token,"127.0.0.1")))
+                    .isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class,e->assertThat(e.getCode()).isEqualTo(401));
+            assertThat(jdbc.queryForObject("SELECT used_at IS NULL FROM app.mr_external_archive_ticket WHERE ticket_hash=?",Boolean.class,hash)).isTrue();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mr_external_archive_session WHERE client_id=?",Long.class,client)).isZero();
+            mapper.insertSession(hash,client,"synthetic",false,legacy,LocalDateTime.now().plusMinutes(2),"127.0.0.1");
+            var before=jdbc.queryForObject("SELECT last_access_at FROM app.mr_external_archive_session WHERE session_hash=?",LocalDateTime.class,hash);
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->access.requireSession(token))
+                    .isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class,e->assertThat(e.getCode()).isEqualTo(401));
+            assertThat(jdbc.queryForObject("SELECT last_access_at FROM app.mr_external_archive_session WHERE session_hash=?",LocalDateTime.class,hash)).isEqualTo(before);
+            org.mockito.Mockito.verifyNoInteractions(scanService);
+            access.revokeSession(token);
+            assertThat(mapper.findSession(hash)).isNull();
+        } finally {
+            jdbc.update("DELETE FROM app.mr_external_archive_session WHERE session_hash=?",hash);
+            jdbc.update("DELETE FROM app.mr_external_archive_ticket WHERE ticket_hash=?",hash);
         }
     }
 

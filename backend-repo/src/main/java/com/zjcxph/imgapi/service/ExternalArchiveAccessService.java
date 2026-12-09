@@ -6,7 +6,6 @@ import com.zjcxph.imgapi.config.IntegrationProperties;
 import com.zjcxph.imgapi.dto.req.ExternalArchiveTicketRequest;
 import com.zjcxph.imgapi.dto.resp.BAHDataResponseDTO;
 import com.zjcxph.imgapi.dto.resp.ExternalArchiveCaseDTO;
-import com.zjcxph.imgapi.dto.resp.IdCardArchiveSearchResponse;
 import com.zjcxph.imgapi.entity.ExternalArchiveStoredGrant;
 import com.zjcxph.imgapi.entity.Scan;
 import com.zjcxph.imgapi.exception.BusinessException;
@@ -42,26 +41,24 @@ public class ExternalArchiveAccessService {
     public static final String SESSION_COOKIE_NAME = "MRR_ARCHIVE_SESSION";
     private static final String HMAC_ALGORITHM = "HmacSHA256";
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private static final int EXPLICIT_SCOPE_VERSION = 2;
     private static final TypeReference<List<ExternalArchiveCaseDTO>> CASE_LIST_TYPE = new TypeReference<>() { };
     private static final Logger logger = LoggerFactory.getLogger(ExternalArchiveAccessService.class);
 
     @org.springframework.beans.factory.annotation.Value("${mrr.audit.external.strict-intent:false}")
     private boolean strictIntent;
     private final IntegrationProperties properties;
-    private final SearchService searchService;
     private final ScanService scanService;
     private final ExternalArchiveAccessMapper accessMapper;
     private final ObjectMapper objectMapper;
 
     public ExternalArchiveAccessService(
             IntegrationProperties properties,
-            SearchService searchService,
             ScanService scanService,
             ExternalArchiveAccessMapper accessMapper,
             ObjectMapper objectMapper
     ) {
         this.properties = properties;
-        this.searchService = searchService;
         this.scanService = scanService;
         this.accessMapper = accessMapper;
         this.objectMapper = objectMapper;
@@ -156,11 +153,12 @@ public class ExternalArchiveAccessService {
         if (stored == null) {
             throw new BusinessException(401, "外部影像会话已过期或已退出");
         }
+        ExternalArchiveGrant grant = toGrant(stored);
         // A concurrent revocation/expiry between SELECT and UPDATE must deny this request.
         if (accessMapper.touchSession(sessionHash) != 1) {
             throw new BusinessException(401, "外部影像会话已过期或已退出");
         }
-        return toGrant(stored);
+        return grant;
     }
 
     public void revokeSession(String sessionToken) {
@@ -360,21 +358,10 @@ public class ExternalArchiveAccessService {
     private List<ExternalArchiveCaseDTO> resolveCases(ExternalArchiveTicketRequest request) {
         LinkedHashMap<String, ExternalArchiveCaseDTO> resolved = new LinkedHashMap<>();
 
+        // Candidate discovery is not an authority to issue an external disclosure grant.
+        // Reject the entire request, including mixed selectors, until encounter authority is verified.
         if (StringUtils.hasText(request.getIdCard())) {
-            String idCard = request.getIdCard().trim();
-            if (!idCard.matches("\\d{15}|\\d{17}[0-9Xx]")) {
-                throw new BusinessException(400, "身份证号格式不正确");
-            }
-            List<IdCardArchiveSearchResponse.ArchiveCase> idCases = searchService.getArchiveCasesByID(idCard);
-            for (IdCardArchiveSearchResponse.ArchiveCase archiveCase : idCases) {
-                addCase(resolved, new ExternalArchiveCaseDTO(
-                        archiveCase.getBah(),
-                        archiveCase.getSjh(),
-                        archiveCase.getName(),
-                        archiveCase.getDepartment(),
-                        archiveCase.getAdmissionTime()
-                ));
-            }
+            throw new BusinessException(400, "外部身份证授权暂不可用，请由调用方核实住院记录后提供明确病案号及上架号");
         }
 
         if (StringUtils.hasText(request.getBah()) || StringUtils.hasText(request.getSjh())) {
@@ -418,7 +405,21 @@ public class ExternalArchiveAccessService {
         if (scans.isEmpty()) {
             throw new BusinessException(404, "未找到病案：bah=" + normalizedBah + ", sjh=" + normalizedSjh);
         }
+        String matchedIdentity = null;
         for (Scan scan : scans) {
+            String bahKey=MedicalRecordCodeUtils.toSearchTerm(scan.getBah());
+            String shelfKey=MedicalRecordCodeUtils.toSearchTerm(scan.getSjh());
+            // Do not widen a signed selector if a repository returns unexpected rows.
+            if ((!normalizedBah.isEmpty() && !MedicalRecordCodeUtils.toSearchTerm(normalizedBah).equals(bahKey))
+                    || (!normalizedSjh.isEmpty() && !MedicalRecordCodeUtils.toSearchTerm(normalizedSjh).equals(shelfKey))
+                    || !isExplicitIdentity(bahKey,shelfKey)) {
+                throw new BusinessException(409, "病案查询结果与明确授权条件冲突，请重新核实");
+            }
+            String identity = bahKey + ":" + shelfKey;
+            if (matchedIdentity != null && !matchedIdentity.equals(identity)) {
+                throw new BusinessException(409, "单个授权条件匹配到不同住院编号，请重新核实");
+            }
+            matchedIdentity = identity;
             addCase(resolved, new ExternalArchiveCaseDTO(scan.getBah(), scan.getSjh(), null, null, null));
             if (resolved.size() > properties.getMaxArchivesPerTicket()) {
                 throw new BusinessException(400, "单次票据最多允许访问 " + properties.getMaxArchivesPerTicket() + " 份病案");
@@ -449,7 +450,7 @@ public class ExternalArchiveAccessService {
 
     private String serializeCases(List<ExternalArchiveCaseDTO> cases) {
         try {
-            return objectMapper.writeValueAsString(cases);
+            return objectMapper.writeValueAsString(Map.of("version",EXPLICIT_SCOPE_VERSION,"cases",cases));
         } catch (Exception exception) {
             throw new IllegalStateException("无法序列化外部影像授权范围", exception);
         }
@@ -457,10 +458,33 @@ public class ExternalArchiveAccessService {
 
     private List<ExternalArchiveCaseDTO> deserializeCases(String grantJson) {
         try {
-            return objectMapper.readValue(grantJson, CASE_LIST_TYPE);
+            var envelope=objectMapper.readTree(grantJson);
+            // Pre-cutover arrays have no provenance. Never treat them as explicit scopes.
+            if (envelope==null || !envelope.isObject()
+                    || !envelope.path("version").isIntegralNumber()
+                    || !envelope.path("version").canConvertToInt()
+                    || envelope.path("version").intValue()!=EXPLICIT_SCOPE_VERSION
+                    || !envelope.path("cases").isArray()) {
+                throw new IllegalArgumentException("unrecognized scope version");
+            }
+            List<ExternalArchiveCaseDTO> cases=objectMapper.convertValue(envelope.path("cases"),CASE_LIST_TYPE);
+            if (cases.isEmpty() || cases.size()>properties.getMaxArchivesPerTicket()
+                    || cases.stream().anyMatch(item->item==null
+                       || !isExplicitIdentity(MedicalRecordCodeUtils.toSearchTerm(item.getBah()),
+                           MedicalRecordCodeUtils.toSearchTerm(item.getSjh())))) {
+                throw new IllegalArgumentException("invalid explicit scope");
+            }
+            return cases;
         } catch (Exception exception) {
-            throw new IllegalStateException("无法读取外部影像授权范围", exception);
+            // No raw grant contents or patient identifiers in diagnostics.
+            throw new BusinessException(401,"外部授权范围已失效，请使用明确病案条件重新申请票据");
         }
+    }
+
+    private static boolean isExplicitIdentity(String bahKey,String shelfKey) {
+        return bahKey.matches("[1-9][0-9]*")
+                && (shelfKey.matches("[1-9][0-9]*")
+                    || (shelfKey.isEmpty() && !MedicalRecordCodeUtils.requiresSjhForBah(bahKey)));
     }
 
     private void validateExternalUser(String externalUserId) {
@@ -474,8 +498,9 @@ public class ExternalArchiveAccessService {
     }
 
     private void validateCodeIfPresent(String code, String label) {
-        if (StringUtils.hasText(code) && !MedicalRecordCodeUtils.isSupportedNumericCode(code)) {
-            throw new BusinessException(400, label + "必须是 1-8 位数字");
+        if (StringUtils.hasText(code) && (!MedicalRecordCodeUtils.isSupportedNumericCode(code)
+                || "0".equals(MedicalRecordCodeUtils.toSearchTerm(code)))) {
+            throw new BusinessException(400, label + "必须是 1-8 位正整数数字");
         }
     }
 

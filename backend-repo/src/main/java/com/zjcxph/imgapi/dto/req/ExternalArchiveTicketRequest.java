@@ -8,12 +8,13 @@ import java.util.List;
 /**
  * 外部系统申请影像档案袋访问票据。
  *
- * <p>所有定位条件采用并集语义，最终会解析成精确的病案号/上架号集合并去重。</p>
+ * <p>明确编号定位条件采用并集语义，身份证候选不得作为外部授权依据。</p>
  */
 @Data
 public class ExternalArchiveTicketRequest {
 
     private String externalUserId;
+    /** 保留旧请求字段以明确拒绝；当前不能用于签发外部票据。 */
     private String idCard;
     private String bah;
     private String sjh;

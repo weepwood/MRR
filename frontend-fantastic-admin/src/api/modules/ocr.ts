@@ -31,7 +31,7 @@ export function createOcrJob(archiveId: number, scanId?: number) {
   return postRequest<OcrJob>(`/api/v1/archive-records/${archiveId}/ocr/jobs`, {
     idempotencyKey: `ocr-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     scanId,
-  })
+  }, { skipGlobalError: true })
 }
 
 export function getOcrJob(id: string, signal?: AbortSignal) {
@@ -43,5 +43,5 @@ export function getOcrJobs(archiveId: number, signal?: AbortSignal) {
 }
 
 export function cancelOcrJob(id: string) {
-  return postRequest<OcrJob>(`/api/v1/ocr/jobs/${id}/cancel`)
+  return postRequest<OcrJob>(`/api/v1/ocr/jobs/${id}/cancel`, undefined, { skipGlobalError: true })
 }

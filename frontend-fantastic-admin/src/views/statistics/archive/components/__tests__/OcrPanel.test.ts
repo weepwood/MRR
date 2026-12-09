@@ -198,6 +198,47 @@ describe('病案工作台 OCR 身份隔离', () => {
     wrapper.unmount()
   })
 
+  it('创建任务期间撤销全文权限不丢失有效创建回执', async () => {
+    let resolve!: (value: unknown) => void
+    api.getOcrFact.mockResolvedValue({ data: { scanId: 11, archiveId: 1, status: 'SUCCEEDED', text: '合成文字' } })
+    api.getOcrJobs.mockResolvedValue({ data: [] })
+    api.createOcrJob.mockImplementationOnce(() => new Promise(r => resolve = r))
+    api.getOcrJob.mockResolvedValue({ data: { id: 'new-job', archiveId: 1, status: 'SUCCESS' } })
+    const wrapper = panel()
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    const pending = (wrapper.vm as any).run(false)
+    permissions.text = false
+    await flushPromises()
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    resolve({ data: { id: 'new-job', archiveId: 1 } })
+    await pending
+    await flushPromises()
+    expect(api.getOcrJob).toHaveBeenCalledWith('new-job', expect.any(AbortSignal))
+    expect(wrapper.text()).toContain('SUCCESS')
+    wrapper.unmount()
+  })
+
+  it('创建结果不明确时禁止重复提交，普通全文刷新不能清除写入提示', async () => {
+    api.getOcrFact.mockResolvedValue({ data: { scanId: 11, archiveId: 1, status: 'SUCCEEDED', text: '合成文字' } })
+    api.getOcrJobs.mockResolvedValue({ data: [] })
+    api.createOcrJob.mockRejectedValueOnce(new Error('synthetic uncertain write'))
+    const wrapper = panel()
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    await (wrapper.vm as any).run(false)
+    expect(wrapper.text()).toContain('创建识别任务未确认')
+    permissions.text = false
+    await flushPromises()
+    expect(wrapper.text()).toContain('创建识别任务未确认')
+    await (wrapper.vm as any).run(false)
+    expect(api.createOcrJob).toHaveBeenCalledTimes(1)
+    await wrapper.findAll('button').find(b => b.text() === '刷新')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('创建识别任务未确认')
+    wrapper.unmount()
+  })
+
   it('会话变更关闭 OCR 面板并丢弃迟到结果', async () => {
     vi.clearAllMocks()
     let resolve!: (value: unknown) => void

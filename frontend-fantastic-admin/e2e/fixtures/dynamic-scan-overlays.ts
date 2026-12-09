@@ -4,6 +4,7 @@ import { createApp, h, ref } from 'vue'
 import MrrScanContentDialog from '../../src/components/MrrScanContentDialog/index.vue'
 import { useUserStore } from '../../src/store/modules/user'
 import { applyThemePalette } from '../../src/utils/theme-palette'
+import ClassificationReview from '../../src/views/statistics/archive/components/ClassificationReview.vue'
 import OcrPanel from '../../src/views/statistics/archive/components/OcrPanel.vue'
 import '@unocss/reset/tailwind-compat.css'
 import 'virtual:uno.css'
@@ -27,6 +28,7 @@ createApp({
   setup() {
     const scan = ref<number | null>(null)
     const closeCount = ref(0)
+    const reviewJob = ref('synthetic-job-a')
     window.addEventListener('mrr-test-revoke', () => { user.sessionStatus = 'anonymous' })
     window.addEventListener('mrr-test-replace-token', () => { user.token = 'synthetic-new-session' })
     window.addEventListener('mrr-test-replace-session', () => {
@@ -37,6 +39,12 @@ createApp({
       h('output', { 'data-testid': 'scan-close-count' }, String(closeCount.value)),
       scan.value !== null ? h(MrrScanContentDialog, { scanId: scan.value, onClose: () => { scan.value = null; closeCount.value++ } }) : null,
       h(OcrPanel, { scanId: 11, expectedArchiveId: 1, unclassified: true }),
+      ...(params.get('classification') === '1'
+        ? [
+            h(ElButton, { onClick: () => { reviewJob.value = 'synthetic-job-b' } }, () => '切换审核任务'),
+            h(ClassificationReview, { jobId: reviewJob.value }),
+          ]
+        : []),
     ])
   },
 }).use(pinia).mount('#app')

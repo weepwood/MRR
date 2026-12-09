@@ -130,3 +130,48 @@ test('同token重新登录关闭原图与OCR，释放原图资源并取消任务
   }
   finally { release?.() }
 })
+
+test('分类审核写入失败必须先刷新，拒绝状态不显示为错误', async ({ page }) => {
+  await page.route('**/__dynamic-scan-overlays?*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="/e2e/fixtures/dynamic-scan-overlays.ts"></script></html>' }))
+  let status = 'PENDING'
+  let writes = 0
+  let release!: () => void
+  await page.route('**/api/v1/classification/jobs/synthetic-job-a/suggestions?*', route => route.fulfill({ json: { code: 200, data: [{ id: 1, scanId: 11, suggestedType: 1, ruleScore: 90, reviewStatus: status, autoStatus: 'NONE', reasonCode: 'SYNTHETIC' }] } }))
+  await page.route('**/api/v1/ocr/jobs/synthetic-job-a/items?*', route => route.fulfill({ json: { code: 200, data: [] } }))
+  await page.route('**/api/v1/medical-record-types', route => route.fulfill({ json: { code: 200, data: [{ value: 1, label: '合成类型' }] } }))
+  await page.route('**/api/v1/classification/suggestions/1/review', async (route) => {
+    const attempt = ++writes
+    if (attempt === 1) {
+      await new Promise<void>((resolve) => { release = resolve })
+      await route.fulfill({ status: 500, json: { code: 500, message: 'synthetic failure' } })
+    }
+    else {
+      status = 'REJECTED'
+      await route.fulfill({ json: { code: 200, data: null } })
+    }
+  })
+  await page.route('**/api/v1/response-metrics/frontend/batch', route => route.fulfill({ json: { code: 200, data: null } }))
+  try {
+    await page.goto('/__dynamic-scan-overlays?palette=mrr&scheme=light&classification=1')
+    const row = page.locator('.el-table__row').filter({ hasText: 'SYNTHETIC' })
+    await expect(row.getByText('待审核', { exact: true })).toHaveClass(/mrr-status-tag__label/)
+    const confirm = row.getByRole('button', { name: '确认', exact: true })
+    const reject = row.getByRole('button', { name: '拒绝', exact: true })
+    await confirm.click()
+    await expect.poll(() => writes).toBe(1)
+    await expect(reject).toBeDisabled()
+    await expect(page.getByRole('button', { name: '返回首批 / 刷新' })).toBeDisabled()
+    release()
+    await expect(page.getByText('审核结果未确认，请刷新核对实际状态')).toBeVisible()
+    await expect(confirm).toBeDisabled()
+    await expect(reject).toBeDisabled()
+    await page.getByRole('button', { name: '返回首批 / 刷新' }).click()
+    await expect(reject).toBeEnabled()
+    await reject.click()
+    await expect(row.locator('.mrr-status-tag')).toHaveClass(/mrr-status-tag--neutral/)
+    await expect(row.getByText('已拒绝', { exact: true })).toBeVisible()
+    await expect(reject).toHaveCount(0)
+    expect(writes).toBe(2)
+  }
+  finally { release?.() }
+})

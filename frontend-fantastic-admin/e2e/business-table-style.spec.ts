@@ -70,7 +70,7 @@ for (const [palette, theme] of [['mrr', 'light'], ['gr8r', 'dark']] as const) {
     const menu = page.locator('.mrr-table-action-menu--quiet:visible')
     await expect(menu).toBeVisible()
     await expect(menu.locator('.el-popper__arrow')).toHaveCount(0)
-    await expect(menu.getByRole('menuitem', { name: '取消', exact: true })).toHaveClass(/menu-item--danger/)
+    await expect(menu.getByRole('menuitem', { name: '取消', exact: true })).toHaveAttribute('data-menu-tone', 'danger')
     await expect.poll(() => menu.evaluate((el) => {
       const r = el.getBoundingClientRect()
       return r.left >= -1 && r.right <= innerWidth + 1

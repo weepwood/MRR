@@ -236,7 +236,13 @@ textarea {
 
 ::selection {
   color: var(--mrr-primary-foreground);
-  background: color-mix(in srgb, var(--mrr-primary) 82%, transparent);
+  background: var(--mrr-primary);
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  ::selection {
+    background: color-mix(in srgb, var(--mrr-primary) 82%, transparent);
+  }
 }
 
 #app {

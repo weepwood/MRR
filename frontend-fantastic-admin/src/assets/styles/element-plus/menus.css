@@ -165,19 +165,27 @@ body .mrr-command-menu .mrr-table-actions__menu-icon {
   font-size: 16px;
 }
 
-body .mrr-command-menu .mrr-command-menu__danger:not(.is-disabled) {
+/* Tone belongs to the menu row, not its caller. Match the bridge hover
+ * specificity and exclude unavailable commands from semantic colors. */
+body .mrr-command-menu .el-dropdown-menu__item[data-menu-tone="danger"]:not(.is-disabled) {
   color: var(--mrr-destructive);
 }
 
-body .mrr-command-menu .mrr-command-menu__danger:not(.is-disabled):hover,
-body .mrr-command-menu .mrr-command-menu__danger:not(.is-disabled):focus,
-body .mrr-command-menu .mrr-table-actions__menu-item--danger:not(.is-disabled):hover,
-body .mrr-command-menu .mrr-table-actions__menu-item--danger:not(.is-disabled):focus {
+body .mrr-command-menu .el-dropdown-menu__item[data-menu-tone="warning"]:not(.is-disabled) {
+  color: var(--el-color-warning-dark-2);
+}
+
+body .mrr-command-menu .el-dropdown-menu__item[data-menu-tone="success"]:not(.is-disabled) {
+  color: var(--el-color-success);
+}
+
+body .mrr-command-menu .el-dropdown-menu__item[data-menu-tone="danger"]:not(.is-disabled):hover,
+body .mrr-command-menu .el-dropdown-menu__item[data-menu-tone="danger"]:not(.is-disabled):focus {
   background: var(--mrr-tone-danger-soft);
 }
 
 body .mrr-command-menu .el-dropdown-menu__item.is-disabled {
-  color: var(--mrr-muted-foreground) !important;
+  color: var(--mrr-muted-foreground);
   opacity: 0.5;
 }
 

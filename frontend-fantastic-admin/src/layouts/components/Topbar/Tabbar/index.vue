@@ -529,7 +529,11 @@ onUnmounted(() => {
 
           &:not(.actived):hover {
             .tab-background {
-              background: color-mix(in srgb, var(--mrr-accent) 78%, transparent);
+              background: var(--mrr-accent);
+
+              @supports (color: color-mix(in srgb, #000 50%, #fff)) {
+                background: color-mix(in srgb, var(--mrr-accent) 78%, transparent);
+              }
             }
 
             .title {

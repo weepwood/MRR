@@ -187,11 +187,22 @@ test('克制型用户操作菜单统一尺寸与危险语义，自身账号操�
     })
   })).toBe(true)
   await expect(menu.locator('.el-popper__arrow')).toHaveCount(0)
-  await expect(reset).not.toHaveClass(/menu-item--warning/)
-  await expect(disable).toHaveClass(/menu-item--danger/)
+  await expect(reset).not.toHaveAttribute('data-menu-tone', 'warning')
+  await expect(disable).toHaveAttribute('data-menu-tone', 'danger')
   await reset.focus()
   await page.keyboard.press('ArrowDown')
   await expect(disable).toBeFocused()
+  const matchesTone = (item: typeof disable, token: string) => item.evaluate((el, token) => {
+    const probe = document.createElement('span')
+    probe.style.color = `var(${token})`
+    el.appendChild(probe)
+    const expected = getComputedStyle(probe).color
+    probe.remove()
+    return getComputedStyle(el).color === expected
+  }, token)
+  await expect.poll(() => matchesTone(disable, '--mrr-destructive')).toBe(true)
+  await disable.hover()
+  await expect.poll(() => matchesTone(disable, '--mrr-destructive')).toBe(true)
   await page.keyboard.press('Escape')
   await expect(menu).toHaveCount(0)
   await expect(trigger).toBeFocused()
@@ -209,6 +220,9 @@ test('克制型用户操作菜单统一尺寸与危险语义，自身账号操�
   await page.getByRole('row').filter({ hasText: '系统管理员' }).getByRole('button', { name: '更多操作' }).click()
   await expect(menu.getByRole('menuitem', { name: '重置密码' })).toHaveClass(/is-disabled/)
   await expect(menu.getByRole('menuitem', { name: '禁用用户' })).toHaveClass(/is-disabled/)
+  for (const item of [menu.getByRole('menuitem', { name: '重置密码' }), menu.getByRole('menuitem', { name: '禁用用户' })]) {
+    await expect.poll(() => matchesTone(item, '--mrr-muted-foreground')).toBe(true)
+  }
 })
 
 for (const palette of ['mrr', 'gr8r']) {

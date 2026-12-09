@@ -507,7 +507,7 @@ function confirm() {
                     另存为
                   </el-dropdown-item><el-dropdown-item command="update" :disabled="!activePreset || !presetModified">
                     更新
-                  </el-dropdown-item><el-dropdown-item command="delete" class="mrr-command-menu__danger" :disabled="!activePreset">
+                  </el-dropdown-item><el-dropdown-item command="delete" data-menu-tone="danger" :disabled="!activePreset">
                     删除
                   </el-dropdown-item>
                 </el-dropdown-menu>

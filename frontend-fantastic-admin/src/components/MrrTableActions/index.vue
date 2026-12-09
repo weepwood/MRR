@@ -137,7 +137,7 @@ defineExpose({ availableActions, inlineActions, overflowActions })
             :command="action.key"
             :disabled="panelLoading || action.disabled || action.loading"
             :title="action.disabledReason || action.label"
-            :class="[`mrr-table-actions__menu-item--${action.tone || 'default'}`]"
+            :data-menu-tone="action.tone || 'default'"
           >
             <FaIcon :name="action.icon" class="mrr-table-actions__menu-icon" />
             <span>{{ action.label }}</span>
@@ -226,18 +226,6 @@ defineExpose({ availableActions, inlineActions, overflowActions })
 
 .mrr-table-actions__button.is-disabled {
   opacity: 0.48;
-}
-
-:global(.mrr-table-actions__menu-item--danger) {
-  color: var(--mrr-destructive) !important;
-}
-
-:global(.mrr-table-actions__menu-item--warning) {
-  color: var(--el-color-warning-dark-2) !important;
-}
-
-:global(.mrr-table-actions__menu-item--success) {
-  color: var(--el-color-success) !important;
 }
 
 .mrr-table-actions__menu-loading {

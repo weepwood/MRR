@@ -48,6 +48,17 @@ describe('element Plus 样式模块级联契约', () => {
     expect(read('foundation-buttons.css')).toContain('@supports not (color: color-mix')
   })
 
+  it('命令菜单颜色由菜单模块统一持有，禁用态不争夺 important', () => {
+    const menus = fs.readFileSync(path.join(dir, 'element-plus/menus.css'), 'utf8')
+    const actions = fs.readFileSync(path.join(dir, '../../components/MrrTableActions/index.vue'), 'utf8')
+    for (const tone of ['danger', 'warning', 'success']) {
+      expect(menus).toContain(`[data-menu-tone="${tone}"]:not(.is-disabled)`)
+    }
+    expect(menus).not.toContain('!important')
+    expect(actions).not.toContain('!important')
+    expect(actions).not.toContain('mrr-table-actions__menu-item--')
+  })
+
   it('全局桥接先于共享组件和最终主题', () => {
     const entry = fs.readFileSync(path.join(dir, 'globals.css'), 'utf8')
     const order = ['tokens.css', 'browser-compatibility.css', 'element-plus-overrides.css', 'components/corner-shape.css', 'components/form-controls.css', 'themes/warm-flat.css'].map(name => entry.indexOf(`@import "./${name}";`))

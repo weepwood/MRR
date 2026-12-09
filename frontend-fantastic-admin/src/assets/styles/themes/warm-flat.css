@@ -272,7 +272,7 @@ html[data-mrr-palette="gr8r"] .mrr-metric-card {
 }
 
 /* 指标卡只在 hover / focus 时给一档描边反馈，不再靠阴影浮起。 */
-html[data-mrr-palette="gr8r"] .mrr-metric-card:hover {
+html[data-mrr-palette="gr8r"] .mrr-metric-card--interactive:hover {
   border-color: var(--mrr-border-strong);
   box-shadow: none;
 }

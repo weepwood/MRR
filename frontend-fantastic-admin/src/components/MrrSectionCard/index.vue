@@ -110,12 +110,12 @@ const hasHeader = computed(() => Boolean(
   place-items: center;
   width: 32px;
   height: 32px;
-  font-size: 15px;
-  color: var(--mrr-primary);
+  font-size: 16px;
+  color: var(--mrr-tone-primary-ink);
 
-  /* 与页头图标、指标卡图标同一配方（tones.css 的 -soft / -border）。 */
+  /* 非交互图标底座用淡色分组，不重复描边。 */
   background: var(--mrr-tone-primary-soft);
-  border: 1px solid var(--mrr-tone-primary-border);
+  border: 1px solid transparent;
   border-radius: var(--mrr-radius-md);
 }
 

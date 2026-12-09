@@ -983,6 +983,63 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
         }
     }
 
+    @Test
+    @DisplayName("统一身份解析保留矛盾候选，不修改原始数据或历史触发器")
+    void archiveIdentityResolverIsBoundedAndConservative() throws Exception {
+        String adminUrl=postgresqlJdbcUrl();
+        String database="mrr_identity_"+UUID.randomUUID().toString().replace("-","").substring(0,12);
+        createDatabase(adminUrl,database);
+        try {
+            String url=databaseUrl(adminUrl,database);
+            assertThat(newFlyway(url).migrate().success).isTrue();
+            var ds=new org.springframework.jdbc.datasource.DriverManagerDataSource(url,postgresqlUsername(),postgresqlPassword());
+            var jdbc=new org.springframework.jdbc.core.JdbcTemplate(ds);
+            long low=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('000123') RETURNING id",Long.class);
+            long high1=jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000000','456') RETURNING id",Long.class);
+            long high2=jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000000','457') RETURNING id",Long.class);
+            java.util.function.BiFunction<String,String,java.util.Map<String,Object>> resolve=(b,h)->
+                jdbc.queryForMap("SELECT * FROM app.resolve_archive_identity_v1(?,?)",b,h);
+            assertThat(resolve.apply("123",null)).containsEntry("archive_id",low).containsEntry("effective_sjh","123").containsEntry("resolution_state","UNIQUE_MATCH");
+            assertThat(resolve.apply("000123","00000123")).containsEntry("archive_id",low);
+            assertThat(resolve.apply("123","456")).containsEntry("resolution_state","CODE_CONFLICT").containsEntry("archive_id",null);
+            assertThat(resolve.apply("10000000","000456")).containsEntry("archive_id",high1);
+            assertThat(resolve.apply("10000000","457")).containsEntry("archive_id",high2);
+            assertThat(resolve.apply("10000000",null)).containsEntry("resolution_state","IDENTITY_INSUFFICIENT");
+            assertThat(resolve.apply(null,"456")).containsEntry("resolution_state","SHELF_ONLY_CANDIDATE").containsEntry("archive_id",null);
+            assertThat(resolve.apply("10000001","456")).containsEntry("resolution_state","CODE_CONFLICT");
+            assertThat(resolve.apply("999",null)).containsEntry("resolution_state","NO_MATCH");
+            assertThat(resolve.apply("0",null)).containsEntry("resolution_state","INVALID_CODE");
+            assertThat(resolve.apply("ABC","456")).containsEntry("resolution_state","INVALID_CODE");
+            assertThat(resolve.apply("10000000","9223372036854775808")).containsEntry("resolution_state","INVALID_CODE");
+            assertThat(resolve.apply("10000000","9223372036854775807")).containsEntry("resolution_state","NO_MATCH").containsEntry("effective_sjh","9223372036854775807");
+            jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000002','123')");
+            assertThat(resolve.apply("123",null)).containsEntry("resolution_state","AMBIGUOUS").containsEntry("archive_id",null);
+            jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('789','790')");
+            assertThat(resolve.apply("789",null)).containsEntry("resolution_state","CODE_CONFLICT");
+            assertThat(resolve.apply("10000003","790")).containsEntry("resolution_state","CODE_CONFLICT");
+            jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000000','000456')");
+            assertThat(resolve.apply("10000000","456")).containsEntry("resolution_state","AMBIGUOUS");
+            jdbc.update("INSERT INTO app.mr_archive(bah) SELECT '000123' FROM generate_series(1,10)");
+            var saturated=resolve.apply("123",null);
+            assertThat(saturated).containsEntry("resolution_state","AMBIGUOUS");
+            assertThat(((Number)saturated.get("candidate_count_lower_bound")).intValue()).isBetween(2,4);
+            assertThat(jdbc.queryForObject("SELECT bah FROM app.mr_archive WHERE id=?",String.class,low)).isEqualTo("000123");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mr_archive",Long.class)).isEqualTo(16L);
+            long upper=jdbc.queryForObject("SELECT max(id) FROM app.mr_archive",Long.class);
+            var first=jdbc.queryForList("SELECT * FROM app.archive_identity_census_v1(?,?,?)",0L,upper,2);
+            assertThat(first).hasSize(2);
+            assertThat(first.getFirst()).containsEntry("master_id",low).containsEntry("resolution_state","AMBIGUOUS");
+            var rest=jdbc.queryForList("SELECT * FROM app.archive_identity_census_v1(?,?,?)",first.getLast().get("master_id"),upper,10000);
+            assertThat(rest).hasSize(14);
+            assertThat(rest.getFirst()).containsEntry("master_id",high2).containsEntry("resolution_state","UNIQUE_MATCH");
+            assertThat(jdbc.queryForList("SELECT * FROM app.archive_identity_census_v1(?,?,?)",upper,upper,10)).isEmpty();
+            assertThat(jdbc.queryForList("SELECT * FROM app.archive_identity_census_v1(?,?,?)",0L,upper,1)).hasSize(1);
+
+        } finally {
+            dropDatabase(adminUrl,database);
+        }
+    }
+
     @ParameterizedTest(name = "staged={0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("旧正式基线升级，保留原有业务数据及迁移校验信息")
@@ -1074,8 +1131,8 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(latest.info().pending()).extracting(info -> info.getVersion().getVersion())
                         .containsExactly("20261204010000", "20261204020000", "20261204030000",
                                 "20261204040000", "20261204050000", "20261204060000",
-                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000", "20261210040000", "20261210050000");
-                assertThat(latest.migrate().migrationsExecuted).isEqualTo(19);
+                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000", "20261210040000", "20261210050000", "20261210060000");
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(20);
                 assertThat(singleString(sql, "SELECT count(*) FROM app.mrr_shelf_registration_event")).isEqualTo("0");
                 assertThat(singleString(sql, "SELECT count(*) FROM app.v_mrr_shelf_registration_current")).isEqualTo("0");
                 assertThat(migrationSnapshot(sql, version)).isEqualTo(checksums);

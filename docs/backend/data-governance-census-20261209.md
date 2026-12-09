@@ -218,3 +218,12 @@ P1 本地变更：新增 V20261210040000__census_review_events.sql、CensusRevie
 - 历史上架号不是完整身份指纹；当前预览只绑定新鲜的当前证据，不能证明历史记录未被替换。只支持安全候选交集，不自动修复编号冲突、已有错误关联、缺失主档、跨任务复发、统计/装箱普查异常。未实现申请前端、按普查来源筛选工单或自动关闭异常。原工单列表兼容 nullable issueId，增加证据来源列，并禁止把新来源误当旧采样复发。
 - Java21+隔离PG16：FlywayFreshDatabasePostgresqlIT,DataQualityRepairOrderPostgresqlIT,RepairOrderTransactionPostgresqlIT,MedicalWriteAuthorizationPostgresqlIT,InternalDisclosureAuditPostgresqlIT,DiagnosticEndpointPermissionsTest 共61项通过，0失败/跳过。真实合成数据测试验证默认关闭、未复核拒绝、旧预览拒绝、重复工单、独立审批、撤回复核拒绝、重新申请、执行/复验、历史复核不变、无伪造样本、跨编号模式歧义拒绝。新接口MockMvc+真实审计表验证权限拒绝、审计失败拒绝、INTENT/OUTCOME及no-store；新增服务测试使用Mock授权，旧真实授权专项回归通过。前端vue-tsc、变更范围ESLint、5文件50项单元回归通过；未进行新入口浏览器端到端验收。初始组合测试命令被安全检查拦截，未执行；改用隔离测试库和独立合成记录后完成验证。
 - 回滚：未部署可撤销；部署后先关闭普查工单申请和执行，保留工单来源及审计历史，前向迁移处理，不直接恢复 issue_id NOT NULL 而丢失新来源。未访问生产库、未推送发布。下一阶段优先接入复核弹窗的候选预览、显式确认、提交与原工单导航，补足真实账号授权/并发测试及修复后证据复验。
+
+## M1.1：统一病案身份解析契约与有界主档诊断
+
+P1 本地前向迁移 V20261210060000__archive_identity_resolver.sql；新增只读函数，不改旧迁移、触发器或规则版本1普查结果。archive_identity_key_v1 复用 numeric_code_key，低位正数BAH自身为上架号，高位（含10000000，边界待业务确认）必须有有效SJH；有效SJH限定正bigint范围，非数字/零/超界不作为可信编号。低位BAH与显式SJH冲突时不返回有效键。仅SJH可提供候选但不能证明完整身份。
+- resolve_archive_identity_v1 从规范化低位BAH与显式SJH两个已有表达式索引分支各取最多2条，UNION去重，不事先滤掉矛盾主档，防止伪唯一。返回 effective_sjh、resolution_state、candidate_ids、candidate_count_lower_bound、rule_version；只有编号完整且唯一一致时返回 archive_id。候选最多4个，数量是下界、歧义时不是完整或稳定候选名单；编号匹配不是权威身份确认或写入许可。保留所有原始编号；未增加物理effective_sjh字段、身份状态或唯一约束。
+- archive_identity_census_v1 按主档ID有界游标检查，每页最多1000；mrr-db/diagnostics/archive-identity-census.sql 仅只读事务（10秒语句超时、1秒锁超时），返回主档ID、状态和候选数量下界，不返回患者或原始编号。需先确定ID上界及实际授权；不能通过ID区间推断记录总数。仍未对生产库执行。候选输出界限不等于物理I/O上限，执行计划与实际性能待验证。
+- 采用独立版本化契约，避免将旧普查v1历史分类偷偷改变。现有resolve_archive_id、sync_archive_from_statistics、scan/box触发器与修复引擎暂不切换；因此不能宣称所有写入路径已统一。上线前需明确仅SJH装箱记录、编号全局唯一、权威来源与低位边界规则。
+- 测试：Java21 + 隔离PG16，FlywayFreshDatabasePostgresqlIT、DataRelationOverviewPostgresqlIT、DataQualityRepairOrderPostgresqlIT 共31项通过、0失败/跳过。新增场景覆盖低位隐式号、前导零、高位同BAH两次住院、阈值、仅SJH、冲突、缺号、零/非数字/超界、跨模式重复、错误主档候选、多候选下界、主档分页及原数据保留；新增迁移版本及旧迁移校验回归通过。实际生产索引执行计划及并发写入切换未验收。
+- 回滚：当前未部署可撤销提交；部署后不调用新函数即可保持原行为，若需移除则前向迁移按依赖顺序移除新增诊断/解析函数，不改业务记录。下一步优先基于新契约完成主档及各来源差异预览，审查统计触发器无条件覆盖的字段，制定安全写入切换与冲突保留方案。未开启生产操作、未推送发布。

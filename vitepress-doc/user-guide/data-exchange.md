@@ -45,8 +45,10 @@ CSV 支持 UTF-8、UTF-8 BOM、UTF-16LE、UTF-16BE 和 GB18030。错误明细最
 模板字段：
 
 ```text
-bah,name,idcard,ruyuan,admissiontime,department,bingqu,chuangwei
+bah,name,idcard,ruyuan,admissiontime,department,bingqu,chuangwei,sjh
 ```
+
+其中 `sjh` 为选填的来源上架号，原八列表头仍可导入。保留前导零，不自动建立病案关联；不同上架号的记录不会仅因其他字段相同而合并。
 
 规则：
 

@@ -27,3 +27,15 @@
 ### 下一步
 
 P1.3 患者来源SJH可选录入/导入，保留旧文件格式兼容，核实真实来源字段；统一编号修改的关联失效契约。P1.4 复用修复工单及证据版本，受控确认一对一候选，检查所有来源、并发重复、旧关联、权限及恢复；只有完成后才开启正式关联并增加唯一约束（并发竞争必须由DB约束兜底）。P1.5 将旧 BAH 模糊患者查询区分候选/确认，切换按 archive_id 精确读取并验证授权、历史缺失和统计快照。无权威SJH或可信住院流水的高位数据不自动匹配。
+
+## P1.3 本地 P1 变更提案
+
+仅补来源SJH编辑/导入/导出，不推断或写入 archive_id。旧编辑请求未提供SJH（含null）保留既有来源号，显式空字符串清空；编辑事务锁定患者行，已关联行拒绝普通编辑，后续受控工单才允许更正。SQL更新也限制 archive_id IS NULL。旧导入缺SJH不覆盖已存来源，整行其他值相同视作旧格式重复；显式不同SJH不去重；有同一SJH而其他字段不同的来源不自动合并，保留冲突治理。新增SJH正整数/long上限校验，保留原始前导零，身份冲突由既有对账判断。旧CSV八列仍可导入；导出和模板增加可选列，不导出内部关联ID。测试合成数据、旧客户端、无关联写入、拒绝已关联编辑、权限与审计。回滚为本地撤销提交，已录入SJH保留，旧读写入口不得用于已关联数据。生产规模与权威来源待确认。
+
+### P1.3 实施证据（2026-12-09）
+
+基线14aa4ad0。复用现有 PatientService、SearchMapper、PatientImportService、DataExchangeExportService、PatientController 及数据交换入口，不另建服务或接口。普通编辑事务在既有授权围栏内 SELECT FOR UPDATE，已关联行拒绝编辑；Mapper UPDATE 亦有 archive_id IS NULL 谓词。当前保护仅覆盖受控普通业务入口，不是数据库角色级禁止任意SQL写入；后续确认服务必须遵循同一锁顺序并保证唯一约束。内部 archiveId 不序列化，不进入普通患者更新请求。可选来源 sjh 格式使用 MedicalRecordCodeUtils，共用格式校验，不确定权威或推断缺失值。来源字段未提供/null保留原值，空字符串明确清空；旧客户端/旧响应不自动清空。导入保留旧八列，可选第九列sjh，去重比较含显式SJH；缺SJH且其余字段相同跳过已有行，不能区分完全相同的历史住院事实，待治理；不同来源格式不强制合并。同案其他字段差异继续保留来源，暂不实现按确认住院身份更新。无主档/关联写入。CSV及患者Excel导出追加SJH，列表展示不改变原BAH查询跳转或授权。更新数据交换模板、Mock及用户指南。
+
+- RED /tmp/mrr-patient-sjh-red.log：新契约测试编译失败（缺少SJH与行锁Mapper方法）；最终隔离PG16.16/Java21 /tmp/mrr-patient-sjh.hOxVor/maven.log：./mvnw -B -ntp -Dtest=PatientServiceTest,PatientImportServiceTest,PatientEditControllerTest,PatientControllerTest,DiagnosticEndpointPermissionsTest -Dit.test=DataExchangeValidationPostgresqlIT,CsvExportConnectionPostgresqlIT,MedicalImportAuthorizationPostgresqlIT,FlywayFreshDatabasePostgresqlIT verify，43单测+37集成=80/80，0失败/错误/跳过，集群已关闭。实际Mapper验证保留/修改/清空SJH、long溢出拒绝、已关联记录拒绝、直接Mapper更新0行及完整行快照不变；导入验证不同SJH、旧格式重复、不建档不关联、无效SJH拒绝、CSV前导零；原导入授权、连接释放及Flyway回归通过。JaCoCo旧执行数据与DataExchangeController类不匹配警告；不声明覆盖率验收。
+- 前端类型检查、变更范围ESLint/Stylelint通过；患者及Mock单测最终5文件25/25（/tmp/mrr-patient-sjh-unit-final.log），新增旧响应省略及显式清空用例；Chromium demo-completeness 2业务+1预热=3/3（/tmp/mrr-patient-sjh-e2e.log），实际下载模板及合成CSV，未使用真实数据。保留既有Vite配置与Vue测试警告；无关生成env.d.ts恢复。
+- 无新增迁移、无生产连接、无历史回填、无推送发布。此次未单独测试含SJH的真实Excel导入/导出往返、患者分析和真实角色端到端；需补并发确认与普通编辑竞争、来源权威/真实数据分布及索引性能、Chrome86/现场验收；原BAH查询与访问规则未切换。P1.4 优先实现正式确认的证据快照、状态机及数据库唯一约束后再开放写入；确认机制完成后逐步替代目前已关联行全部普通编辑拒绝的保守门禁。远端P1 Issue关联与独立审查待发布阶段。

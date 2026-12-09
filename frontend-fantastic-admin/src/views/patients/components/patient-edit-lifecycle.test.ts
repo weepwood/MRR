@@ -31,7 +31,7 @@ const Form = defineComponent({
 interface State {
   submit: () => Promise<void>
   saving: boolean
-  form: { bah: string }
+  form: { bah: string, sjh: string }
   afterDialogClosed: () => void
 }
 const wrappers: ReturnType<typeof shallowMount>[] = []
@@ -133,6 +133,22 @@ describe('患者编辑提交归属', () => {
     expect(wrapper.emitted('update:modelValue')).toEqual([[false]])
     expect(success).toHaveBeenCalledTimes(1)
   })
+  it('旧接口未返回来源上架号时不发送清空命令', async () => {
+    const { vm } = setup()
+    expect(vm.form.sjh).toBe('')
+    await vm.submit()
+    expect(updatePatient).toHaveBeenLastCalledWith(1, expect.objectContaining({ sjh: undefined }))
+  })
+
+  it('已加载上架号保留前导零，允许显式清空', async () => {
+    const { vm, wrapper } = setup()
+    await wrapper.setProps({ patient: { ...patient(1), sjh: '000456' } })
+    expect(vm.form.sjh).toBe('000456')
+    vm.form.sjh = ''
+    await vm.submit()
+    expect(updatePatient).toHaveBeenLastCalledWith(1, expect.objectContaining({ sjh: '' }))
+  })
+
   it('关闭再打开相同患者不接受旧请求结果', async () => {
     const { vm, wrapper } = setup()
     const pending = deferred<Awaited<ReturnType<typeof updatePatient>>>()

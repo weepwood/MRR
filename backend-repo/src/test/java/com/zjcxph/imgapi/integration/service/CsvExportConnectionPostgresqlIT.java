@@ -57,7 +57,7 @@ class CsvExportConnectionPostgresqlIT extends PostgresqlIntegrationTestSupport {
         exporter.exportPatients(prefix, output);
         var lines = output.toString().lines().toList();
         assertThat(lines).hasSize(2502);
-        assertThat(lines.getFirst()).isEqualTo("\uFEFFbah,name,idcard,ruyuan,admissiontime,department,bingqu,chuangwei");
+        assertThat(lines.getFirst()).isEqualTo("\uFEFFbah,name,idcard,ruyuan,admissiontime,department,bingqu,chuangwei,sjh");
         for (int i=1; i<=2501; i++) {
             assertThat(lines.get(i)).startsWith(i + "," + prefix + "-" + i + ",");
         }

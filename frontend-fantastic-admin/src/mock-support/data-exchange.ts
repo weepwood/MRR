@@ -9,7 +9,7 @@ import { filterDemoStatistics } from './statistics'
 type Query = Record<string, unknown>
 type Cell = string | number | null | undefined
 const headers: Record<string, string[]> = {
-  'patients': ['bah', 'name', 'idcard', 'ruyuan', 'admissiontime', 'department', 'bingqu', 'chuangwei'],
+  'patients': ['bah', 'name', 'idcard', 'ruyuan', 'admissiontime', 'department', 'bingqu', 'chuangwei', 'sjh'],
   'statistics': ['bah', 'cid', 'openerno', 'date', 'type', 'pages', 'sjh', 'patientname', 'inpatientdepartment', 'patientid', 'dischargedate'],
   'archives': ['id', 'sjh', 'bah', 'patient_id', 'patient_name', 'inpatient_department', 'device_id', 'operator_no', 'archive_date', 'discharge_date', 'archive_type', 'page_count', 'source_statistics_id'],
   'archive-boxes': ['bah', 'sjh', 'box_no', 'expected_box_no', 'status', 'remark'],
@@ -28,7 +28,7 @@ const includes = (value: unknown, query: unknown) => term(value).includes(term(q
 function dates(date: string, query: Query) { return (!query.startDate || date >= String(query.startDate)) && (!query.endDate || date <= String(query.endDate)) }
 function patientRows(query: Query): Cell[][] {
   return demoRecords.patients.filter(p => includes([p.bah, p.name, p.idCard, p.department].join(' '), query.keyword))
-    .map(p => [p.bah, p.name, '', p.admissiontime.slice(0, 10), p.admissiontime, p.department, '', ''])
+    .map(p => [p.bah, p.name, '', p.admissiontime.slice(0, 10), p.admissiontime, p.department, '', '', ''])
 }
 function rows(dataset: string, query: Query): Cell[][] {
   const { scans, patients } = demoRecords

@@ -227,6 +227,7 @@ public class PatientController {
             header.createCell(6).setCellValue("科室");
             header.createCell(7).setCellValue("病区");
             header.createCell(8).setCellValue("床位");
+            header.createCell(9).setCellValue("来源上架号");
 
             for (int i = 0; i < patients.size(); i++) {
                 Patient patient = patients.get(i);
@@ -240,9 +241,10 @@ public class PatientController {
                 row.createCell(6).setCellValue(patient.getDepartment() != null ? patient.getDepartment() : "");
                 row.createCell(7).setCellValue(patient.getBingqu() != null ? patient.getBingqu() : "");
                 row.createCell(8).setCellValue(patient.getChuangwei() != null ? patient.getChuangwei() : "");
+                row.createCell(9).setCellValue(patient.getSjh() != null ? patient.getSjh() : "");
             }
 
-            int[] widths = {12, 18, 14, 24, 14, 22, 20, 18, 14};
+            int[] widths = {12, 18, 14, 24, 14, 22, 20, 18, 14, 20};
             for (int i = 0; i < widths.length; i++) {
                 sheet.setColumnWidth(i, widths[i] * 256);
             }

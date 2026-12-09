@@ -36,7 +36,7 @@ public class DataExchangeController {
 
     private static final Logger logger = LoggerFactory.getLogger(DataExchangeController.class);
     private static final List<String> PATIENT_HEADERS = List.of(
-            "bah", "name", "idcard", "ruyuan", "admissiontime", "department", "bingqu", "chuangwei"
+            "bah", "name", "idcard", "ruyuan", "admissiontime", "department", "bingqu", "chuangwei", "sjh"
     );
     private static final List<String> ARCHIVE_HEADERS = List.of(
             "id", "sjh", "bah", "patient_id", "patient_name", "inpatient_department",

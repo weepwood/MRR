@@ -42,8 +42,12 @@ public class PatientService {
         if (id == null || id <= 0) {
             throw new IllegalArgumentException("患者 ID 无效");
         }
-        if (searchMapper.findPatientById(id) == null) {
+        Patient existing = searchMapper.findPatientByIdForUpdate(id);
+        if (existing == null) {
             return null;
+        }
+        if (existing.getArchiveId() != null) {
+            throw new IllegalArgumentException("患者记录已关联病案，请通过数据治理流程修改");
         }
 
         String bah = normalizeText(request.getBah());
@@ -62,6 +66,8 @@ public class PatientService {
         Patient patient = new Patient();
         patient.setId(id);
         patient.setBah(bah);
+        patient.setSjh(request.getSjh() == null ? existing.getSjh()
+                : com.zjcxph.imgapi.utils.MedicalRecordCodeUtils.normalizeSourceShelf(request.getSjh()));
         patient.setName(normalizeText(request.getName()));
         patient.setIdCard(idCard);
         patient.setRuyuan(request.getRuyuan());
@@ -75,7 +81,10 @@ public class PatientService {
         }
 
         int updated = searchMapper.updatePatient(patient);
-        return updated == 0 ? null : searchMapper.findPatientById(id);
+        if (updated == 0) {
+            throw new IllegalArgumentException("患者记录已变化，请重新查询后修改");
+        }
+        return searchMapper.findPatientById(id);
     }
 
     private String normalizeAdmissionTime(String rawValue) {

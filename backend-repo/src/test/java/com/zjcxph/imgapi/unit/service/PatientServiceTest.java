@@ -54,7 +54,8 @@ class PatientServiceTest {
         request.setBingqu("一病区");
         request.setChuangwei("12A");
 
-        when(searchMapper.findPatientById(7)).thenReturn(existing, updated);
+        when(searchMapper.findPatientByIdForUpdate(7)).thenReturn(existing);
+        when(searchMapper.findPatientById(7)).thenReturn(updated);
         when(searchMapper.updatePatient(any(Patient.class))).thenReturn(1);
 
         Patient result = patientService.update(7, request);
@@ -75,7 +76,7 @@ class PatientServiceTest {
     void returnsNullWhenPatientDoesNotExist() {
         PatientUpdateRequest request = new PatientUpdateRequest();
         request.setBah("00789508");
-        when(searchMapper.findPatientById(99)).thenReturn(null);
+        when(searchMapper.findPatientByIdForUpdate(99)).thenReturn(null);
 
         assertThat(patientService.update(99, request)).isNull();
         verify(searchMapper, never()).updatePatient(any(Patient.class));
@@ -89,7 +90,7 @@ class PatientServiceTest {
         PatientUpdateRequest request = new PatientUpdateRequest();
         request.setBah("00789508");
         request.setAdmissiontime("2026-99-99");
-        when(searchMapper.findPatientById(7)).thenReturn(existing);
+        when(searchMapper.findPatientByIdForUpdate(7)).thenReturn(existing);
 
         assertThatThrownBy(() -> patientService.update(7, request))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -104,12 +105,43 @@ class PatientServiceTest {
         PatientUpdateRequest request = new PatientUpdateRequest();
         request.setBah("00789508");
         request.setName("张三");
-        when(searchMapper.findPatientById(7)).thenReturn(existing);
+        when(searchMapper.findPatientByIdForUpdate(7)).thenReturn(existing);
         when(searchMapper.existsDuplicatePatient(any(Patient.class))).thenReturn(true);
 
         assertThatThrownBy(() -> patientService.update(7, request))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("完全重复");
+        verify(searchMapper, never()).updatePatient(any(Patient.class));
+    }
+
+    @Test
+    void omittedShelfPreservesSourceAndExplicitBlankClearsIt() {
+        Patient existing = new Patient();
+        existing.setId(7);
+        existing.setSjh("000456");
+        PatientUpdateRequest request = new PatientUpdateRequest();
+        request.setBah("10000001");
+        when(searchMapper.findPatientByIdForUpdate(7)).thenReturn(existing);
+        when(searchMapper.updatePatient(any(Patient.class))).thenReturn(1);
+        when(searchMapper.findPatientById(7)).thenReturn(existing);
+        patientService.update(7, request);
+        request.setSjh("");
+        patientService.update(7, request);
+        ArgumentCaptor<Patient> captor = ArgumentCaptor.forClass(Patient.class);
+        verify(searchMapper, org.mockito.Mockito.times(2)).updatePatient(captor.capture());
+        assertThat(captor.getAllValues()).extracting(Patient::getSjh).containsExactly("000456", null);
+    }
+
+    @Test
+    void refusesOrdinaryEditingOfConfirmedLink() {
+        Patient existing = new Patient();
+        existing.setId(7);
+        existing.setArchiveId(42L);
+        PatientUpdateRequest request = new PatientUpdateRequest();
+        request.setBah("10000001");
+        when(searchMapper.findPatientByIdForUpdate(7)).thenReturn(existing);
+        assertThatThrownBy(() -> patientService.update(7, request))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("关联");
         verify(searchMapper, never()).updatePatient(any(Patient.class));
     }
 

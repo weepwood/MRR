@@ -91,6 +91,7 @@ const patientFields = [
   { name: 'department', description: '住院科室' },
   { name: 'bingqu', description: '病区，不能写成旧字段 binqu' },
   { name: 'chuangwei', description: '床位' },
+  { name: 'sjh', description: '来源上架号，选填；保留前导零，不自动关联' },
 ]
 
 const statisticsFields = [

@@ -25,6 +25,7 @@ const requiredFields = [
   { name: 'department', description: '住院科室' },
   { name: 'bingqu', description: '病区，不能写成 binqu' },
   { name: 'chuangwei', description: '床位' },
+  { name: 'sjh', description: '来源上架号，选填；保留前导零' },
 ]
 
 const uploadRef = ref<UploadInstance>()
@@ -160,7 +161,7 @@ function downloadTemplate() {
         <div class="section-heading">
           <div>
             <h3>字段要求</h3>
-            <p>八个字段均需出现在表头中，可额外保留 brxh、id、keshicode、bingqucode，额外字段不会入库。</p>
+            <p>原八个字段仍为必需表头，sjh 为可选列；brxh、id、keshicode、bingqucode 可保留但不入库。</p>
           </div>
           <el-button :icon="Download" @click="downloadTemplate">
             下载 CSV 模板

@@ -28,7 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @MybatisTest
-@Import({TabularImportFileReader.class, PatientImportService.class, StatisticsDataExchangeService.class,
+@Import({TabularImportFileReader.class, PatientImportService.class, com.zjcxph.imgapi.service.PatientService.class, StatisticsDataExchangeService.class,
         ArchiveBoxDataExchangeService.class, ScanDataExchangeService.class, DataExchangeExportService.class})
 @ImportAutoConfiguration(FlywayAutoConfiguration.class)
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -82,6 +82,50 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
         assertThat(jdbc.queryForMap("select bah, name, idcard, department from app.mr_patient"))
                 .containsEntry("bah", bah).containsEntry("name", "=1+2")
                 .containsEntry("idcard", syntheticId).containsEntry("department", department);
+    }
+
+    @Test
+    void patientShelfOptionalAndDistinctWithoutAutomaticLink() throws Exception {
+        String header = PATIENT_HEADERS.stripTrailing() + ",sjh\n";
+        String row = "10000001,Synthetic,,,,,,";
+        var result = patients.importPatients(csv(header + row + ",000456\n" + row + ",000457\n"), false);
+        assertThat(result.canImport()).isTrue();
+        assertThat(result.insertedRows()).isEqualTo(2);
+        assertThat(jdbc.queryForList("select sjh from app.mr_patient order by id",String.class)).containsExactly("000456","000457");
+        assertThat(jdbc.queryForObject("select count(*) from app.mr_patient where archive_id is not null",Long.class)).isZero();
+        assertThat(patients.importPatients(csv(PATIENT_HEADERS+row+"\n"),false).duplicateRows()).isEqualTo(1);
+        assertThat(patients.importPatients(csv(header+row+",000456\n"),false).insertedRows()).isZero();
+        assertThat(patients.importPatients(csv(header+row+",9e5\n"),false).canImport()).isFalse();
+        assertThat(count("mr_patient")).isEqualTo(2);
+        StringWriter output = new StringWriter();
+        exports.exportPatients(null,output);
+        assertThat(output.toString()).contains("chuangwei,sjh", "'000456", "'000457").doesNotContain("archive_id");
+    }
+
+    @Autowired private com.zjcxph.imgapi.service.PatientService patientEditor;
+    @Autowired private com.zjcxph.imgapi.mapper.SearchMapper patientMapper;
+
+    @Test
+    void patientEditPreservesOmittedShelfAndRejectsLinkedRecord() {
+        Integer id = jdbc.queryForObject("insert into app.mr_patient(bah,sjh) values ('10000001','000456') returning id",Integer.class);
+        var request = new com.zjcxph.imgapi.dto.req.PatientUpdateRequest();
+        request.setBah("10000001");
+        assertThat(patientEditor.update(id,request).getSjh()).isEqualTo("000456");
+        request.setSjh("000457");
+        assertThat(patientEditor.update(id,request).getSjh()).isEqualTo("000457");
+        request.setSjh("9223372036854775808");
+        assertThatThrownBy(()->patientEditor.update(id,request)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("上架号");
+        request.setSjh("");
+        assertThat(patientEditor.update(id,request).getSjh()).isNull();
+        Long archive = jdbc.queryForObject("insert into app.mr_archive(bah,sjh) values ('10000001','457') returning id",Long.class);
+        jdbc.update("update app.mr_patient set archive_id=?,sjh='000457' where id=?",archive,id);
+        assertThat(patientMapper.findPatientByIdForUpdate(id).getArchiveId()).isEqualTo(archive);
+        String snapshot=jdbc.queryForObject("select to_jsonb(p)::text from app.mr_patient p where id=?",String.class,id);
+        assertThatThrownBy(()->patientEditor.update(id,request)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("关联");
+        var row = patientMapper.findPatientById(id);
+        row.setSjh("000458");
+        assertThat(patientMapper.updatePatient(row)).isZero();
+        assertThat(jdbc.queryForObject("select to_jsonb(p)::text from app.mr_patient p where id=?",String.class,id)).isEqualTo(snapshot);
     }
 
     @ParameterizedTest

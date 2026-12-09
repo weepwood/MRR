@@ -323,6 +323,11 @@ onBeforeUnmount(() => {
                 <span v-else>—</span>
               </template>
             </el-table-column>
+            <el-table-column prop="sjh" label="来源上架号" width="138" show-overflow-tooltip>
+              <template #default="{ row }">
+                {{ row.sjh || '—' }}
+              </template>
+            </el-table-column>
             <el-table-column prop="name" label="姓名" width="112" show-overflow-tooltip />
             <el-table-column prop="idCard" label="身份证号" width="220">
               <template #default="{ row }">

@@ -9,7 +9,7 @@ import org.apache.ibatis.annotations.Update;
 import java.util.List;
 
 public interface SearchMapper {
-    String PATIENT_SELECT_COLUMNS = "id, idcard, bah, name, ruyuan, admissiontime, department, bingqu, chuangwei";
+    String PATIENT_SELECT_COLUMNS = "id, idcard, bah, name, ruyuan, admissiontime, department, bingqu, chuangwei, sjh";
     String BAH_SEARCH_EXPRESSION = "app.numeric_code_key(bah)";
     String SCAN_BAH_SEARCH_EXPRESSION = "app.numeric_code_key(BAH)";
 
@@ -23,12 +23,16 @@ public interface SearchMapper {
     @Select("select " + PATIENT_SELECT_COLUMNS + " from mr_patient where id = #{id}")
     Patient findPatientById(@Param("id") Integer id);
 
+    @Select("select " + PATIENT_SELECT_COLUMNS + ", archive_id as archiveId from mr_patient where id = #{id} for update")
+    Patient findPatientByIdForUpdate(@Param("id") Integer id);
+
     @Select("""
             select exists (
                 select 1
                 from mr_patient
                 where id <> #{id}
                   and bah is not distinct from #{bah}
+                  and sjh is not distinct from #{sjh}
                   and name is not distinct from #{name}
                   and idcard is not distinct from #{idCard}
                   and ruyuan is not distinct from #{ruyuan}
@@ -44,13 +48,14 @@ public interface SearchMapper {
             update mr_patient
             set idcard = #{idCard},
                 bah = #{bah},
+                sjh = #{sjh},
                 name = #{name},
                 ruyuan = #{ruyuan},
                 admissiontime = #{admissiontime},
                 department = #{department},
                 bingqu = #{bingqu},
                 chuangwei = #{chuangwei}
-            where id = #{id}
+            where id = #{id} and archive_id is null
             """)
     int updatePatient(Patient patient);
 

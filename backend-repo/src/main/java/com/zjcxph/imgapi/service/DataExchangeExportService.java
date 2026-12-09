@@ -27,7 +27,7 @@ public class DataExchangeExportService {
 
     public void exportPatients(String keyword, Writer writer) throws IOException {
         StringBuilder sql = new StringBuilder("""
-                select bah, name, idcard, ruyuan, admissiontime, department, bingqu, chuangwei
+                select bah, name, idcard, ruyuan, admissiontime, department, bingqu, chuangwei, sjh
                 from mr_patient
                 where 1 = 1
                 """);
@@ -52,7 +52,7 @@ public class DataExchangeExportService {
         sql.append(" order by id limit ").append(EXPORT_LIMIT);
 
         writeHeader(writer, List.of(
-                "bah", "name", "idcard", "ruyuan", "admissiontime", "department", "bingqu", "chuangwei"
+                "bah", "name", "idcard", "ruyuan", "admissiontime", "department", "bingqu", "chuangwei", "sjh"
         ));
         streamQuery(sql.toString(), arguments, writer, resultSet -> Arrays.asList(
                 resultSet.getString("bah"),
@@ -62,7 +62,8 @@ public class DataExchangeExportService {
                 resultSet.getString("admissiontime"),
                 resultSet.getString("department"),
                 resultSet.getString("bingqu"),
-                resultSet.getString("chuangwei")
+                resultSet.getString("chuangwei"),
+                resultSet.getString("sjh")
         ));
     }
 

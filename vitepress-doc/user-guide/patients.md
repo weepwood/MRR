@@ -101,7 +101,9 @@ MRR 将患者、病案主档、扫描记录、统计明细、图片文件和实�
 
 - 单个文件不超过 20 MB，最多 100,000 行。
 - CSV 自动识别 UTF-8、带 BOM 的 UTF-8、UTF-16LE、UTF-16BE 和 GB18030。
-- 表头必须包含 `bah,name,idcard,ruyuan,admissiontime,department,bingqu,chuangwei`。
+- 表头必须包含 `bah,name,idcard,ruyuan,admissiontime,department,bingqu,chuangwei`；`sjh` 为可选列，保留真实来源上架号及前导零，旧文件仍兼容。
+- 来源上架号不代表已确认病案身份；高位病案号缺少上架号需复核，导入不自动建档或关联。
+- 患者编辑可填写或清空来源上架号；省略此字段的旧客户端保留原值。已建立关联的患者记录暂须通过数据治理修改，普通编辑不允许直接改变。
 - 页面下载的 CSV 模板只包含表头，不包含会被误导入的示例患者数据。
 - 可额外保留 `brxh`、`id`、`keshicode`、`bingqucode`，这些历史字段不会写入患者表。
 - `ruyuan` 使用 `YYYY-MM-DD`。

@@ -15,7 +15,12 @@ const sources: ReconciliationRow[] = [
   { id: '4', current_archive_id: masters[5].id, candidate_archive_id: masters[5].id, identity_state: 'COMPLETE', resolution_state: 'UNIQUE_MATCH', link_state: 'LINKED_MATCH', proposal_state: 'ALREADY_LINKED', candidate_count_lower_bound: 1, rule_version: 1 },
 ]
 const boxes: ReconciliationRow[] = [{ id: '1', current_archive_id: null, candidate_archive_id: null, identity_state: 'SHELF_ONLY', resolution_state: 'SHELF_ONLY_CANDIDATE', link_state: 'UNLINKED', proposal_state: 'REVIEW_REQUIRED', candidate_count_lower_bound: 1, rule_version: 1 }]
-const rowsByKind: Record<ReconciliationKind, ReconciliationRow[]> = { MASTER: masters, STATISTICS: sources, BOX: boxes }
+const patients: ReconciliationRow[] = [
+  { id: '1', current_archive_id: null, candidate_archive_id: masters[5].id, identity_state: 'COMPLETE', resolution_state: 'UNIQUE_MATCH', link_state: 'UNLINKED', proposal_state: 'PATIENT_LINK_CANDIDATE', candidate_count_lower_bound: 1, peer_count_lower_bound: 1, rule_version: 1 },
+  { id: '2', current_archive_id: null, candidate_archive_id: null, identity_state: 'IDENTITY_INSUFFICIENT', resolution_state: 'IDENTITY_INSUFFICIENT', link_state: 'UNLINKED', proposal_state: 'REVIEW_REQUIRED', candidate_count_lower_bound: 0, peer_count_lower_bound: null, rule_version: 1 },
+  { id: '3', current_archive_id: null, candidate_archive_id: null, identity_state: 'COMPLETE', resolution_state: 'UNIQUE_MATCH', link_state: 'UNLINKED', proposal_state: 'PATIENT_MULTIPLE_SOURCES', candidate_count_lower_bound: 1, peer_count_lower_bound: 2, rule_version: 1 },
+]
+const rowsByKind: Record<ReconciliationKind, ReconciliationRow[]> = { MASTER: masters, STATISTICS: sources, BOX: boxes, PATIENT: patients }
 export function demoReconciliationRows(query: Record<string, unknown>) {
   const kind = String(query.kind ?? '') as ReconciliationKind
   if (!Object.hasOwn(rowsByKind, kind)) { return demoError(400, '无效对账来源') }

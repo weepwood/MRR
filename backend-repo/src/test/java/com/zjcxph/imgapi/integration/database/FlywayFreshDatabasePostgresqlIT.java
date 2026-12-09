@@ -1334,6 +1334,104 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
         }
     }
 
+    @Test
+    @DisplayName("患者住院来源一对一候选保守对账，不修改历史患者或病案")
+    void patientEncounterReconciliationIsConservative() throws Exception {
+        String adminUrl = postgresqlJdbcUrl();
+        String database = "mrr_patient_relation_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        createDatabase(adminUrl, database);
+        try {
+            String url = databaseUrl(adminUrl, database);
+            assertThat(newFlyway(url, "20261210090000").migrate().success).isTrue();
+            var ds = new org.springframework.jdbc.datasource.DriverManagerDataSource(url, postgresqlUsername(), postgresqlPassword());
+            var jdbc = new org.springframework.jdbc.core.JdbcTemplate(ds);
+            long low = jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('123') RETURNING id", Long.class);
+            int patient = jdbc.queryForObject("INSERT INTO app.mr_patient(bah,name) VALUES ('000123','Synthetic') RETURNING id", Integer.class);
+            String before = jdbc.queryForObject("SELECT to_jsonb(p)::text FROM app.mr_patient p WHERE id=?", String.class, patient);
+            assertThat(newFlyway(url).migrate().success).isTrue();
+            String q = "SELECT * FROM app.archive_patient_reconciliation_v1(?,?,1)";
+            java.util.function.IntFunction<java.util.Map<String,Object>> row = id -> jdbc.queryForMap(q, (long)id-1, (long)id);
+            assertThat(row.apply(patient)).containsEntry("candidate_archive_id", low)
+                    .containsEntry("proposal_state","PATIENT_LINK_CANDIDATE").containsEntry("current_archive_id",null)
+                    .containsEntry("peer_count_lower_bound",1);
+            assertThat(jdbc.queryForObject("SELECT (to_jsonb(p)-'archive_id'-'sjh')::text FROM app.mr_patient p WHERE id=?",String.class,patient)).isEqualTo(before);
+            int duplicate = jdbc.queryForObject("INSERT INTO app.mr_patient(bah,name) VALUES ('123','Synthetic revised') RETURNING id",Integer.class);
+            assertThat(row.apply(patient)).containsEntry("proposal_state","PATIENT_MULTIPLE_SOURCES").containsEntry("candidate_archive_id",null);
+            jdbc.update("DELETE FROM app.mr_patient WHERE id=?",duplicate);
+            long first = jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000001','456') RETURNING id",Long.class);
+            long second = jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000001','457') RETURNING id",Long.class);
+            int p1 = jdbc.queryForObject("INSERT INTO app.mr_patient(bah,sjh) VALUES ('10000001','456') RETURNING id",Integer.class);
+            int p2 = jdbc.queryForObject("INSERT INTO app.mr_patient(bah,sjh) VALUES ('10000001','457') RETURNING id",Integer.class);
+            assertThat(row.apply(p1)).containsEntry("candidate_archive_id",first).containsEntry("proposal_state","PATIENT_LINK_CANDIDATE");
+            assertThat(row.apply(p2)).containsEntry("candidate_archive_id",second).containsEntry("proposal_state","PATIENT_LINK_CANDIDATE");
+            int unknown = jdbc.queryForObject("INSERT INTO app.mr_patient(bah) VALUES ('10000001') RETURNING id",Integer.class);
+            assertThat(row.apply(unknown)).containsEntry("resolution_state","IDENTITY_INSUFFICIENT").containsEntry("candidate_archive_id",null);
+            assertThat(row.apply(p1)).containsEntry("proposal_state","PATIENT_MULTIPLE_SOURCES").containsEntry("candidate_archive_id",null);
+            jdbc.update("DELETE FROM app.mr_patient WHERE id=?",unknown);
+            jdbc.update("UPDATE app.mr_patient SET archive_id=? WHERE id=?",second,p1);
+            assertThat(row.apply(p1)).containsEntry("link_state","LINKED_WRONG_TARGET").containsEntry("candidate_archive_id",null);
+            assertThat(row.apply(p2)).containsEntry("proposal_state","PATIENT_MULTIPLE_SOURCES").containsEntry("candidate_archive_id",null);
+            jdbc.update("UPDATE app.mr_patient SET archive_id=NULL WHERE id=?",p1);
+            jdbc.update("UPDATE app.mr_patient SET archive_id=? WHERE id=?",first,p1);
+            assertThat(row.apply(p1)).containsEntry("link_state","LINKED_MATCH").containsEntry("proposal_state","ALREADY_LINKED");
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->jdbc.update("UPDATE app.mr_patient SET archive_id=? WHERE id=?",Long.MAX_VALUE,p1))
+                    .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->jdbc.update("DELETE FROM app.mr_archive WHERE id=?",first))
+                    .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+            jdbc.update("""
+                    INSERT INTO app.mrr_shelf_evidence(evidence_ref,shelf_number,source_key,revision,state,artifact_ref,artifact_sha256,attested_by)
+                    VALUES ('00000000-0000-4000-8000-000000000031',456,'synthetic',1,'VACANT',
+                            '00000000-0000-4000-8000-000000000032',repeat('a',64),42)
+                    """);
+            jdbc.update("""
+                    INSERT INTO app.mrr_shelf_registration_event(shelf_number,source_key,revision,state,evidence_ref,actor_id)
+                    VALUES (456,'synthetic',1,'VACANT','00000000-0000-4000-8000-000000000031',42)
+                    """);
+            assertThat(row.apply(p1)).containsEntry("proposal_state","PATIENT_EVIDENCE_CONFLICT").containsEntry("candidate_archive_id",null);
+            int conflict = jdbc.queryForObject("INSERT INTO app.mr_patient(bah,sjh) VALUES ('124','123') RETURNING id",Integer.class);
+            assertThat(row.apply(conflict)).containsEntry("identity_state","CODE_CONFLICT").containsEntry("candidate_archive_id",null);
+            assertThat(row.apply(patient)).containsEntry("proposal_state","PATIENT_MULTIPLE_SOURCES").containsEntry("candidate_archive_id",null);
+            jdbc.update("DELETE FROM app.mr_patient WHERE id=?",conflict);
+            int missing = jdbc.queryForObject("INSERT INTO app.mr_patient(bah) VALUES ('789') RETURNING id",Integer.class);
+            assertThat(row.apply(missing)).containsEntry("resolution_state","NO_MATCH").containsEntry("candidate_archive_id",null);
+            int invalid = jdbc.queryForObject("INSERT INTO app.mr_patient(bah) VALUES ('invalid') RETURNING id",Integer.class);
+            assertThat(row.apply(invalid)).containsEntry("resolution_state","INVALID_CODE").containsEntry("candidate_archive_id",null);
+            jdbc.update("INSERT INTO app.mr_patient(bah) SELECT '123' FROM generate_series(1,51)");
+            assertThat(row.apply(patient)).containsEntry("proposal_state","PATIENT_LIMIT_REACHED").containsEntry("candidate_archive_id",null);
+            assertThat(jdbc.queryForList("SELECT * FROM app.archive_patient_reconciliation_v1(0,?,2)",(long)p2)).hasSize(2);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mr_archive",Long.class)).isEqualTo(3L);
+            assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_patient WHERE id=?",Long.class,patient)).isNull();
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->jdbc.queryForList("SELECT * FROM app.archive_patient_reconciliation_v1(0,100,1001)"))
+                    .isInstanceOf(org.springframework.dao.DataAccessException.class);
+            var access = org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class);
+            var service = new com.zjcxph.imgapi.service.ArchiveReconciliationService(jdbc,access);
+            var tx = new org.springframework.transaction.support.TransactionTemplate(new org.springframework.jdbc.datasource.DataSourceTransactionManager(ds));
+            tx.setReadOnly(true);
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->service.page("PATIENT",null,null,1)))
+                    .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("登录");
+            var actor = new com.zjcxph.imgapi.common.AuthSession();
+            actor.setId(42L);
+            com.zjcxph.imgapi.utils.AuthContext.setCurrentUser(actor);
+            try {
+                var result = tx.execute(t->service.page("PATIENT",null,null,1));
+                assertThat(result.rows()).hasSize(1);
+                assertThat(result.rows().getFirst()).containsEntry("id",Integer.toString(patient))
+                        .containsEntry("proposal_state","PATIENT_LIMIT_REACHED")
+                        .containsEntry("peer_count_lower_bound",51)
+                        .doesNotContainKeys("bah","sjh","name","idcard","ruyuan");
+                assertThat(result.nextCursor()).isEqualTo(Integer.toString(patient));
+                org.mockito.Mockito.doThrow(new com.zjcxph.imgapi.exception.BusinessException(403,"denied"))
+                        .when(access).require(42L,"system:manage","record:manage");
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->service.page("PATIENT",null,null,1)))
+                        .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("denied");
+            } finally {
+                com.zjcxph.imgapi.utils.AuthContext.clear();
+            }
+        } finally {
+            dropDatabase(adminUrl, database);
+        }
+    }
+
     @ParameterizedTest(name = "staged={0}")
     @ValueSource(booleans = {true, false})
     @DisplayName("旧正式基线升级，保留原有业务数据及迁移校验信息")
@@ -1425,8 +1523,8 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(latest.info().pending()).extracting(info -> info.getVersion().getVersion())
                         .containsExactly("20261204010000", "20261204020000", "20261204030000",
                                 "20261204040000", "20261204050000", "20261204060000",
-                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000", "20261210040000", "20261210050000", "20261210060000", "20261210070000", "20261210080000", "20261210090000");
-                assertThat(latest.migrate().migrationsExecuted).isEqualTo(23);
+                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000", "20261210040000", "20261210050000", "20261210060000", "20261210070000", "20261210080000", "20261210090000", "20261210100000");
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(24);
                 assertThat(singleString(sql, "SELECT count(*) FROM app.mrr_shelf_registration_event")).isEqualTo("0");
                 assertThat(singleString(sql, "SELECT count(*) FROM app.v_mrr_shelf_registration_current")).isEqualTo("0");
                 assertThat(migrationSnapshot(sql, version)).isEqualTo(checksums);
@@ -1464,6 +1562,10 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 if (latest) row += " - ARRAY['task_managed','deadline_at','claimed_at','requested_by','cancelled_by']";
             }
             if (latest && "mr_scan".equals(table)) row += " - 'migration_claim_id'";
+            if (latest && "mr_patient".equals(table)) {
+                assertThat(singleString(sql, "SELECT count(*) FROM app.mr_patient WHERE archive_id IS NOT NULL OR sjh IS NOT NULL")).isEqualTo("0");
+                row += " - ARRAY['archive_id','sjh']";
+            }
             if (latest && "migration_job".equals(table)) row += " - ARRAY[" +
                     "'migration_unit','archive_plan','min_sjh','max_sjh','current_archive_sjh'," +
                     "'current_archive_total','current_archive_migrated','processed_images','failed_images'," +

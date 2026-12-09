@@ -32,6 +32,7 @@ public class ArchiveReconciliationService {
             case "MASTER" -> "app.mr_archive";
             case "STATISTICS" -> "app.mr_statistics";
             case "BOX" -> "app.mr_archive_box_record";
+            case "PATIENT" -> "app.mr_patient";
             default -> throw new BusinessException(400,"无效对账来源");
         };
         if(limit<1 || limit>100 || (after!=null && upper==null) || (after!=null && after>upper))
@@ -50,6 +51,11 @@ public class ArchiveReconciliationService {
         var rows="MASTER".equals(kind)?jdbc.queryForList("""
                 SELECT master_id::text AS id,identity_state,resolution_state,candidate_count_lower_bound,rule_version
                 FROM app.archive_identity_census_v1(?,?,?) ORDER BY master_id
+                """,cursor,upper,limit+1):"PATIENT".equals(kind)?jdbc.queryForList("""
+                SELECT source_id::text AS id,current_archive_id::text AS current_archive_id,
+                    candidate_archive_id::text AS candidate_archive_id,identity_state,resolution_state,link_state,proposal_state,
+                    candidate_count_lower_bound,peer_count_lower_bound,rule_version
+                FROM app.archive_patient_reconciliation_v1(?,?,?) ORDER BY source_id
                 """,cursor,upper,limit+1):jdbc.queryForList("""
                 SELECT source_id::text AS id,current_archive_id::text AS current_archive_id,
                     candidate_archive_id::text AS candidate_archive_id,identity_state,resolution_state,link_state,proposal_state,

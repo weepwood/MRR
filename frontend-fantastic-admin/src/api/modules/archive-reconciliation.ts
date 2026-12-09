@@ -1,6 +1,6 @@
 import { getRequest } from '../index'
 
-export type ReconciliationKind = 'MASTER' | 'STATISTICS' | 'BOX'
+export type ReconciliationKind = 'MASTER' | 'STATISTICS' | 'BOX' | 'PATIENT'
 export interface ReconciliationRow {
   id: string
   current_archive_id?: string | null
@@ -10,6 +10,7 @@ export interface ReconciliationRow {
   link_state?: string
   proposal_state?: string
   candidate_count_lower_bound: number
+  peer_count_lower_bound?: number | null
   rule_version: number
   patient_id_state?: string | null
   patient_name_state?: string | null
@@ -36,7 +37,7 @@ export interface StatisticsSupport {
   candidate_statistics_id?: string | null
   selection_rule_version?: number
 }
-export type FusionSourceKind = Exclude<ReconciliationKind, 'MASTER'>
+export type FusionSourceKind = 'STATISTICS' | 'BOX'
 export interface FusionPreview {
   summary: {
     source_id: string

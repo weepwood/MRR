@@ -73,6 +73,10 @@ const labels: Record<string, string> = {
   MULTIPLE_LINKED_SOURCES: '多条已关联来源待核实',
   MULTIPLE_OBSERVED_SOURCES: '多条观测来源待核实',
   INVALID_STATISTICS: '统计来源格式无效',
+  PATIENT_LINK_CANDIDATE: '住院记录关联候选',
+  PATIENT_MULTIPLE_SOURCES: '多条住院来源待核实',
+  PATIENT_LIMIT_REACHED: '住院来源检查超限',
+  PATIENT_EVIDENCE_CONFLICT: '上架号登记证据冲突',
   EXISTING_MASTER_REVIEW: '已有主档，融合待核实',
   CREATE_EVIDENCE_REQUIRED: '建档候选，需要补充证据',
   IDENTITY_REVIEW_REQUIRED: '身份需要核实',
@@ -86,8 +90,8 @@ const labels: Record<string, string> = {
 }
 function label(value?: string | null) { return value ? labels[value] ?? censusLabel(value) : '—' }
 function tone(value?: string | null) {
-  if (['EVIDENCE_CONFLICT', 'BLOCKED', 'CONFLICT_REVIEW', 'INVALID_SOURCE_REVIEW'].includes(value ?? '')) { return 'danger' }
-  if (['EXISTING_MASTER_REVIEW', 'CREATE_EVIDENCE_REQUIRED', 'IDENTITY_REVIEW_REQUIRED', 'FILL_REVIEW', 'SINGLE_SOURCE_CANDIDATE', 'MULTIPLE_LINKED_SOURCES', 'MULTIPLE_OBSERVED_SOURCES', 'INVALID_STATISTICS'].includes(value ?? '')) { return 'warning' }
+  if (['EVIDENCE_CONFLICT', 'BLOCKED', 'CONFLICT_REVIEW', 'INVALID_SOURCE_REVIEW', 'PATIENT_EVIDENCE_CONFLICT'].includes(value ?? '')) { return 'danger' }
+  if (['EXISTING_MASTER_REVIEW', 'CREATE_EVIDENCE_REQUIRED', 'IDENTITY_REVIEW_REQUIRED', 'FILL_REVIEW', 'SINGLE_SOURCE_CANDIDATE', 'MULTIPLE_LINKED_SOURCES', 'MULTIPLE_OBSERVED_SOURCES', 'INVALID_STATISTICS', 'PATIENT_LINK_CANDIDATE', 'PATIENT_MULTIPLE_SOURCES', 'PATIENT_LIMIT_REACHED'].includes(value ?? '')) { return 'warning' }
   return ['DIFFERENT', 'INVALID_SOURCE', 'INVALID_CODE', 'NO_SINGLE_SOURCE_SUPPORT_OBSERVED', 'REVIEW_REQUIRED', 'MASTER_CANDIDATE_REVIEW', 'SHELF_ONLY_CANDIDATE', 'NO_MATCH'].includes(value ?? '') ? 'warning' : censusTone(value)
 }
 function closeDetail() {
@@ -144,7 +148,7 @@ async function load(target = 1) {
 }
 function refresh() { reset(); void load() }
 async function inspect(row: ReconciliationRow, mode: 'difference' | 'fusion' = 'difference') {
-  if (!props.active || !allowed.value || denied.value || busy.value) { return }
+  if (!props.active || !allowed.value || denied.value || busy.value || kind.value === 'PATIENT') { return }
   closeDetail()
   selected.value = row
   detailMode.value = mode
@@ -160,7 +164,7 @@ async function inspect(row: ReconciliationRow, mode: 'difference' | 'fusion' = '
       if (!data || data.master_id !== row.id) { throw new Error('来源证据结果不可用') }
       support.value = data
     }
-    else {
+    else if (sourceKind === 'STATISTICS' || sourceKind === 'BOX') {
       const { data } = await getFusionPreview(sourceKind, row.id, detailController.signal)
       if (version !== detailGeneration || !allowed.value || !props.active) { return }
       if (!data || data.summary?.source_id !== row.id || !Array.isArray(data.fields) || data.fields.length !== fieldNames.length
@@ -204,11 +208,17 @@ onBeforeUnmount(reset)
         <el-radio-button value="BOX">
           装箱来源
         </el-radio-button>
+        <el-radio-button value="PATIENT">
+          患者住院来源
+        </el-radio-button>
       </el-radio-group>
       <el-alert v-if="denied" title="主数据对账访问权限不足" type="error" :closable="false" />
       <template v-else>
         <p class="reconciliation-note">
           固定本次查询的主键上界，逐页读取当前数据；不是历史快照或全量统计。编号候选不代表身份确认或修复授权。
+        </p>
+        <p v-if="kind === 'PATIENT'" class="reconciliation-note">
+          同一病案目标最多一条患者住院记录；高位病案号缺少上架号时不能单凭病案号关联。候选仅为编号与有限来源证据检查，不确认患者身份。
         </p>
         <el-alert v-if="errorText" :title="errorText" type="error" :closable="false" />
         <el-table v-loading="busy" :data="rows" :aria-busy="busy" row-key="id">
@@ -247,7 +257,12 @@ onBeforeUnmount(reset)
             </template>
           </el-table-column>
           <el-table-column label="候选数下界" prop="candidate_count_lower_bound" width="110" />
-          <el-table-column label="操作" :width="kind === 'STATISTICS' ? 180 : 110">
+          <el-table-column v-if="kind === 'PATIENT'" label="住院来源数下界" min-width="125">
+            <template #default="{ row }">
+              {{ row.peer_count_lower_bound ?? '—' }}
+            </template>
+          </el-table-column>
+          <el-table-column v-else label="操作" :width="kind === 'STATISTICS' ? 180 : 110">
             <template #default="{ row }">
               <el-button v-if="kind !== 'BOX'" link type="primary" :disabled="busy" @click="inspect(row as ReconciliationRow)">
                 {{ kind === 'MASTER' ? '来源证据' : '字段差异' }}

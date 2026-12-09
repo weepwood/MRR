@@ -38,8 +38,8 @@ describe('字段视觉令牌归属', () => {
     expect(bridge).toMatch(/body \.el-input\.is-exceed \.el-input__count \.el-input__count-inner,[\s\S]*?color: var\(--mrr-destructive\)/)
   })
   it('统一控件保留错误、只读、禁用及多行尺寸契约', () => {
-    expect(bridge).toContain('.el-input.account-field-invalid .el-input__wrapper')
-    expect(bridge).toContain('.el-textarea.account-field-invalid .el-textarea__inner')
+    expect(bridge).toContain('.el-input.account-field-invalid:not(.is-disabled) .el-input__wrapper')
+    expect(bridge).toContain('.el-textarea.account-field-invalid:not(.is-disabled) .el-textarea__inner')
     expect(bridge).toContain('.el-input.is-disabled .el-input__wrapper')
     expect(bridge).toContain('.el-textarea.is-disabled .el-textarea__inner')
     expect(controls).toContain('.el-input.mrr-readonly-field:not(.is-disabled)')

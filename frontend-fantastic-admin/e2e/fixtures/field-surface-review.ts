@@ -1,4 +1,4 @@
-import { ElButton, ElDatePicker, ElInput, ElInputNumber, ElOption, ElSelect } from 'element-plus'
+import { ElButton, ElDatePicker, ElForm, ElFormItem, ElInput, ElInputNumber, ElOption, ElSelect } from 'element-plus'
 import { createApp, h, ref } from 'vue'
 import MrrDialog from '../../src/components/MrrDialog/index.vue'
 import { applyThemePalette } from '../../src/utils/theme-palette'
@@ -32,6 +32,12 @@ createApp({
       h(ElSelect, { 'aria-label': '禁用选择', 'modelValue': 'A', 'disabled': true }, () => [h(ElOption, { label: '选项 A', value: 'A' })]),
       h(ElInputNumber, { 'aria-label': '禁用数字', 'modelValue': 3, 'disabled': true }),
       h(ElDatePicker, { type: 'daterange', startPlaceholder: '开始日期', endPlaceholder: '结束日期' }),
+      h(ElForm, { labelPosition: 'top' }, () => [
+        h(ElFormItem, { error: '合成校验错误' }, () => h(ElInput, { 'aria-label': '错误文本域', 'type': 'textarea', 'modelValue': '' })),
+        h(ElFormItem, { error: '合成校验错误' }, () => h(ElSelect, { 'aria-label': '错误选择', 'modelValue': '' }, () => [h(ElOption, { label: '选项 A', value: 'A' })])),
+        h(ElFormItem, { error: '合成校验错误' }, () => h(ElInputNumber, { 'aria-label': '错误数字', 'modelValue': 3 })),
+      ]),
+      h(ElInput, { 'aria-label': '独立错误文本域', 'type': 'textarea', 'modelValue': '', 'class': 'account-field-invalid' }),
       h(ElButton, { onClick: () => open.value = true }, () => '打开确认框'),
       h(MrrDialog, { 'modelValue': open.value, 'onUpdate:modelValue': (v: boolean) => open.value = v, 'title': '合成确认框', 'showCancelButton': true }, { default: () => '合成内容' }),
     ])

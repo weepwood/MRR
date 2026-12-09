@@ -37,6 +37,31 @@ for (const palette of ['mrr', 'gr8r'] as const) {
           return getComputedStyle(surface).opacity
         }), { message: name }).toBe('1')
       }
+      const destructive = await page.evaluate(() => {
+        const probe = document.createElement('span')
+        probe.style.color = 'var(--mrr-destructive)'
+        document.body.append(probe)
+        const color = getComputedStyle(probe).color
+        probe.remove()
+        return color
+      })
+      for (const name of ['错误文本域', '独立错误文本域', '错误选择']) {
+        const field = page.getByRole(name === '错误选择' ? 'combobox' : 'textbox', { name, exact: true })
+        const shadow = () => field.evaluate(el => getComputedStyle(el.closest('.el-select__wrapper') ?? el).boxShadow)
+        await expect.poll(shadow).toContain(destructive)
+        await expect.poll(shadow).not.toMatch(/0px 0px 0px 2px(?:,|$)/)
+        await field.focus()
+        await expect.poll(shadow).toMatch(/0px 0px 0px 2px(?:,|$)/)
+        await field.blur()
+        await expect.poll(shadow).not.toMatch(/0px 0px 0px 2px(?:,|$)/)
+      }
+      const invalidNumber = page.getByRole('spinbutton', { name: '错误数字' })
+      const numberSurface = invalidNumber.locator('xpath=ancestor::*[contains(concat(" ",normalize-space(@class)," ")," el-input-number ")][1]')
+      await expect.poll(() => numberSurface.evaluate(el => getComputedStyle(el).boxShadow)).toContain(destructive)
+      await invalidNumber.focus()
+      await expect(numberSurface).toHaveCSS('outline-color', destructive)
+      await expect(numberSurface.locator('.el-input__wrapper')).toHaveCSS('box-shadow', 'none')
+      await invalidNumber.blur()
       const joined = page.getByLabel('组合输入', { exact: true }).locator('xpath=ancestor::*[contains(@class,"el-input-group")][1]')
       const parts = joined.locator('.el-input-group__prepend, .el-input__wrapper, .el-input-group__append')
       await expect(parts).toHaveCount(3)

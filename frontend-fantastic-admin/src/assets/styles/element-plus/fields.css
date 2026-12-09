@@ -1,12 +1,5 @@
 /* ===== Inputs, selects, date editors and textareas ===== */
 
-/* VeeValidate account forms retain their validation contract without ElFormItem. */
-.el-input.account-field-invalid .el-input__wrapper,
-.el-textarea.account-field-invalid .el-textarea__inner {
-  background: var(--mrr-field-focus-bg);
-  box-shadow: 0 0 0 1px var(--mrr-destructive) inset, var(--mrr-danger-focus-ring);
-}
-
 .el-input__wrapper,
 .el-select__wrapper,
 .el-textarea__inner,
@@ -271,13 +264,32 @@ body .el-select .el-select__wrapper.is-disabled,
   box-shadow: 0 0 0 1px var(--mrr-ring) inset, var(--mrr-field-focus-ring);
 }
 
-.el-form-item.is-error .el-input__wrapper,
-body .el-form-item.is-error .el-select .el-select__wrapper,
-.el-input__wrapper.is-error,
-body .el-select .el-select__wrapper.is-error,
-.el-form-item.is-error .el-textarea__inner {
-  background: var(--mrr-background);
-  box-shadow: 0 0 0 1px var(--mrr-destructive) inset, var(--mrr-danger-focus-ring);
+/* Validation and keyboard focus are separate states. Both account forms
+ * and native FormItem use the same idle error border and focus surface.
+ * Match the on-demand Element Plus error selectors with sufficient specificity. */
+body .el-input.account-field-invalid:not(.is-disabled) .el-input__wrapper,
+body .el-textarea.account-field-invalid:not(.is-disabled) .el-textarea__inner,
+body .el-form-item.is-error .el-input:not(.is-disabled) .el-input__wrapper,
+body .el-form-item.is-error .el-select .el-select__wrapper:not(.is-disabled),
+body .el-form-item.is-error .el-textarea:not(.is-disabled) .el-textarea__inner,
+body .el-form-item.is-error .el-date-editor.el-input__wrapper:not(.is-disabled),
+body .el-input__wrapper.is-error,
+body .el-select .el-select__wrapper.is-error:not(.is-disabled) {
+  background: var(--mrr-control-bg);
+  box-shadow: 0 0 0 1px var(--mrr-destructive) inset;
+}
+
+body .el-input.account-field-invalid:not(.is-disabled) .el-input__wrapper.is-focus,
+body .el-textarea.account-field-invalid:not(.is-disabled) .el-textarea__inner:focus,
+body .el-form-item.is-error .el-input:not(.is-disabled) .el-input__wrapper.is-focus,
+body .el-form-item.is-error .el-select .el-select__wrapper.is-focused:not(.is-disabled),
+body .el-form-item.is-error .el-textarea:not(.is-disabled) .el-textarea__inner:focus,
+body .el-form-item.is-error .el-date-editor.el-input__wrapper.is-active:not(.is-disabled),
+body .el-form-item.is-error .el-date-editor.el-input__wrapper:not(.is-disabled):focus-within,
+body .el-input__wrapper.is-error.is-focus,
+body .el-select .el-select__wrapper.is-error.is-focused:not(.is-disabled) {
+  background: var(--mrr-field-focus-bg);
+  box-shadow: 0 0 0 1px var(--mrr-destructive) inset, var(--mrr-field-error-focus-ring);
 }
 
 .el-input__wrapper.is-warning,
@@ -303,9 +315,15 @@ body .el-form-item.is-error .el-input-number {
   box-shadow: 0 0 0 1px var(--mrr-destructive) inset;
 }
 
-body .el-input-number .el-input__wrapper {
+body .el-input-number .el-input__wrapper,
+body .el-form-item.is-error .el-input-number .el-input:not(.is-disabled) .el-input__wrapper,
+body .el-form-item.is-error .el-input-number .el-input:not(.is-disabled) .el-input__wrapper.is-focus {
   background: transparent;
   box-shadow: none;
+}
+
+body .el-form-item.is-error .el-input-number:not(.is-disabled):focus-within {
+  outline-color: var(--mrr-destructive);
 }
 
 .el-input-number__decrease,

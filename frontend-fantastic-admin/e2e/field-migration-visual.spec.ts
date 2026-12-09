@@ -56,6 +56,25 @@ for (const palette of ['mrr', 'gr8r'] as const) {
             }
           }
         }
+        // Native FormItem and standalone validation must expose the same
+        // idle error and focused error surface, not a permanent focus ring.
+        const invalid = ['校验示例', '独立校验示例'].map(name => fields.getByLabel(name, { exact: true }))
+        const surface = (input: typeof invalid[number]) => input.evaluate((el) => {
+          const style = getComputedStyle(el.closest('.el-input__wrapper')!)
+          return { shadow: style.boxShadow, background: style.backgroundColor }
+        })
+        await page.mouse.move(0, 0)
+        await search.blur()
+        const idle = await surface(invalid[0])
+        expect(idle.shadow).not.toMatch(/0px 0px 0px [23]px(?:,|$)/)
+        expect(await surface(invalid[1])).toEqual(idle)
+        for (const input of invalid) {
+          await input.focus()
+          await expect.poll(async () => (await surface(input)).shadow).toMatch(/0px 0px 0px 2px(?:,|$)/)
+          await expect(input).toHaveAttribute('aria-invalid', 'true')
+          await input.blur()
+          await expect.poll(() => surface(input)).toEqual(idle)
+        }
         await fields.getByLabel('示例名称', { exact: true }).fill('新值')
         await expect(fields.getByLabel('示例名称', { exact: true })).toHaveValue('新值')
         await expect(fields.getByLabel('禁用输入', { exact: true })).toBeDisabled()

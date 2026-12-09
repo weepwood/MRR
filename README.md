@@ -7,7 +7,7 @@
 
 MRR 面向医疗机构的病案扫描、归档、检索、调阅、导出、统计、数据治理和运维场景。系统以患者、病案主档、扫描图片、实体档案位置和多来源文件为核心，提供管理端、影像档案袋、外部系统调阅、权限审计、OSS 迁移、运行诊断与 Windows 原生部署能力。
 
-> 根目录 [`VERSION`](VERSION) 是唯一产品版本源，当前值为 **1.2.3**；候选内容见 [1.2.3 说明](release-notes/1.2.3.md)，实际发布状态以 GitHub Release 及对应制品身份为准。数据库兼容范围和回滚条件以 [`release-baseline.json`](release-baseline.json) 为准。
+> 根目录 [`VERSION`](VERSION) 是唯一产品版本源，当前值为 **1.2.4**；候选内容见 [1.2.4 说明](release-notes/1.2.4.md)，实际发布状态以 GitHub Release 及对应制品身份为准。数据库兼容范围和回滚条件以 [`release-baseline.json`](release-baseline.json) 为准。
 
 ## 项目定位
 

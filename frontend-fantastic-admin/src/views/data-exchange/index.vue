@@ -595,49 +595,10 @@ function today() {
   min-width: 0;
 }
 
-/*
- * 数据集切换：浅灰底槽 + 卡面滑块的分段控件。
- * 圆角跟随全局「界面圆角」设置（--mrr-radius-lg），不写死 px。
- * 滑块底色必须取 --mrr-card 而不是写死白色：暗色主题下白色滑块配
- * --mrr-foreground 的浅色文字只有 1.04:1，选中的数据集完全读不出来。
- */
+/* 轨道、滑块、悬停与圆角由公共分段控件负责；本页仅控制布局。 */
 .dataset-switch {
-  --el-segmented-bg-color: var(--mrr-muted);
-  --el-segmented-color: var(--mrr-muted-foreground);
-  --el-segmented-padding: 4px;
-  --el-segmented-item-selected-bg-color: var(--mrr-card);
-  --el-segmented-item-selected-color: var(--mrr-foreground);
-
-  /* 悬停 / 按下用前景色叠加，跟随明暗主题；原写死的冷色墨在暗色下不可见、在暖色主题下偏蓝。 */
-  --el-segmented-item-hover-bg-color: var(--mrr-secondary);
-  --el-segmented-item-active-bg-color: var(--mrr-border);
-
   width: 100%;
   min-height: 40px;
-  overflow: hidden;
-  font-size: var(--mrr-font-size-sm);
-  border-radius: var(--mrr-radius-lg);
-}
-
-@supports (color: color-mix(in srgb, #000 5%, transparent)) {
-  .dataset-switch {
-    --el-segmented-item-hover-bg-color: color-mix(in srgb, var(--mrr-foreground) 5%, transparent);
-    --el-segmented-item-active-bg-color: color-mix(in srgb, var(--mrr-foreground) 9%, transparent);
-  }
-}
-
-.dataset-switch :deep(.el-segmented__item) {
-  font-weight: 500;
-  border-radius: clamp(0px, calc(var(--mrr-radius-lg) - 2px), 20px);
-}
-
-.dataset-switch :deep(.el-segmented__item.is-selected) {
-  font-weight: 600;
-}
-
-.dataset-switch :deep(.el-segmented__item-selected) {
-  border-radius: clamp(0px, calc(var(--mrr-radius-lg) - 2px), 20px);
-  box-shadow: var(--mrr-shadow-xs), 0 0 0 1px var(--mrr-border);
 }
 
 @media (max-width: 720px) {

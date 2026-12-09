@@ -66,7 +66,7 @@ function selectHistory(item: ArchiveSearchHistoryItem) {
         <FaIcon name="i-lucide:history" />
       </el-button>
     </template>
-    <div ref="panel" class="home-archive-history-panel" tabindex="-1" @click.stop @keydown.esc.stop="closeHistory">
+    <div ref="panel" class="home-archive-history-panel mrr-focus-surface" tabindex="-1" @click.stop @keydown.esc.stop="closeHistory">
       <ArchiveRecentLookups v-if="mounted" load heading-tag="h3" @select="selectHistory">
         <template #actions>
           <el-button text circle class="home-history-close" aria-label="关闭最近查询" @click="closeHistory()">

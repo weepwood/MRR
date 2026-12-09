@@ -1,14 +1,22 @@
 <script setup lang="ts">
+import type { SelectionIntent } from '../composables/useSelection'
 import type { GalleryImage } from '../types'
-import { ArrowLeft, ArrowRight } from 'lucide-vue-next'
+import { ArrowLeft, ArrowRight, ListFilter, Square, SquareCheck } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { getTypeLabel, TYPE_OPTIONS } from '../constants'
 import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
+import { useToolbarAppearance } from '../utils/reader-settings'
+import { handleSelectionControlKey } from '../utils/selection-shortcuts'
+import { categoryWidths } from '../utils/toolbar-registry'
 
 defineOptions({ name: 'PreviewActionBar' })
 
 const props = withDefaults(defineProps<{
+  inline?: boolean
+  item?: 'category' | 'selection'
+  compact?: boolean
+  menu?: boolean
   image: GalleryImage | null
   index: number
   total: number
@@ -26,7 +34,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   saveType: [image: GalleryImage, type: number]
   navigate: [delta: number]
-  toggle: []
+  toggle: [intent?: SelectionIntent]
 }>()
 
 function navigate(delta: number, event: MouseEvent) {
@@ -34,11 +42,23 @@ function navigate(delta: number, event: MouseEvent) {
   restoreReaderFocusAfterPointer(event)
 }
 
+function selectionKey(event: KeyboardEvent) {
+  handleSelectionControlKey(event, intent => emit('toggle', intent))
+}
+
 function toggle(event: MouseEvent) {
   emit('toggle')
   restoreReaderFocusAfterPointer(event)
 }
 
+const { surfaceStyle } = useToolbarAppearance()
+const categorySize = computed(() => categoryWidths(props.showTypeCode))
+const categoryPopperStyle = computed(() => ({
+  ...surfaceStyle.value,
+  width: `min(${categorySize.value.menu}px, calc(100vw - 16px))`,
+  minWidth: '0',
+  maxWidth: 'calc(100vw - 16px)',
+}))
 const pendingType = ref(0)
 
 const currentType = computed(() => Number(props.image?.btype || 0))
@@ -69,28 +89,43 @@ watch(() => props.image, () => {
 </script>
 
 <template>
-  <div class="preview-toolbar" :class="{ 'preview-toolbar--navigation-only': !props.showSelectionStatus }">
+  <div :class="{ 'preview-toolbar': !props.item, 'preview-toolbar--inline': props.inline, 'preview-toolbar--single-item': props.item, 'preview-toolbar--navigation-only': !props.showSelectionStatus, 'preview-toolbar--compact': props.compact, 'preview-toolbar--menu': props.menu }" :style="props.inline && props.item ? { '--reader-category-width': `${categorySize.trigger}px` } : undefined">
+    <span v-if="props.menu && props.item === 'category'" class="reader-menu-category-label">影像分类</span>
     <el-select
+      v-if="!props.item || props.item === 'category'"
       v-model="pendingType"
       class="preview-type-select"
-      popper-class="preview-type-popper"
-      aria-label="影像分类"
+      :popper-class="props.inline && props.item ? 'preview-type-popper reader-toolbar-category-popper' : 'preview-type-popper'"
+      :popper-style="props.inline && props.item ? categoryPopperStyle : undefined"
+      :offset="props.inline && props.item ? 16 : 12"
+      :aria-label="props.compact ? `影像分类：${getTypeLabel(currentType, props.showTypeCode)}` : '影像分类'"
+      :title="getTypeLabel(currentType, props.showTypeCode)"
+      :placement="props.compact ? 'right-start' : 'bottom-start'"
+      :fallback-placements="props.compact ? ['left-start', 'bottom-start', 'top-start'] : ['top-start', 'right-start', 'left-start']"
       :loading="props.savingType"
       size="small"
       @change="confirmType"
     >
-      <el-option v-for="item in TYPE_OPTIONS" :key="item.value" :label="getTypeLabel(item.value, props.showTypeCode)" :value="item.value" />
+      <template v-if="props.compact" #prefix>
+        <ListFilter :size="18" />
+      </template>
+      <el-option v-for="option in TYPE_OPTIONS" :key="option.value" :label="getTypeLabel(option.value, props.showTypeCode)" :value="option.value" />
     </el-select>
 
     <div
+      v-if="props.item !== 'category'"
       class="preview-controls"
       :class="{ 'preview-controls--navigation-only': !props.showSelectionStatus }"
     >
-      <div class="page-navigation" aria-label="影像翻页">
-        <el-button circle size="small" :icon="ArrowLeft" :disabled="props.index === 0" aria-label="上一张影像" @click="navigate(-1, $event)" />
-        <el-button circle size="small" :icon="ArrowRight" :disabled="props.index >= props.total - 1" aria-label="下一张影像" @click="navigate(1, $event)" />
+      <div v-if="!props.item" class="page-navigation" aria-label="影像翻页">
+        <el-button :circle="!props.inline" size="small" :icon="ArrowLeft" :disabled="props.index === 0" aria-label="上一张影像" @keydown.space.stop @keydown.enter.stop @click="navigate(-1, $event)" />
+        <el-button :circle="!props.inline" size="small" :icon="ArrowRight" :disabled="props.index >= props.total - 1" aria-label="下一张影像" @keydown.space.stop @keydown.enter.stop @click="navigate(1, $event)" />
       </div>
-      <el-button v-if="props.showSelectionStatus" size="small" type="primary" :plain="!props.isSelected" @click="toggle">
+      <button v-if="props.item === 'selection'" type="button" class="viewer-action viewer-selection-action" :disabled="!props.showSelectionStatus || !props.image" :aria-pressed="props.isSelected" :aria-label="`P${props.image?.pages ?? '-'} ${props.isSelected ? '已选' : '选中'}`" aria-keyshortcuts="Enter Shift+Enter Space" title="Enter 选中 · Shift + Enter 取消 · 点击切换" @keydown="selectionKey" @click="toggle">
+        <component :is="props.isSelected ? SquareCheck : Square" :size="props.menu ? 16 : 18" />
+        <span v-if="props.menu">{{ props.isSelected ? '取消选中影像' : '选中影像' }}</span>
+      </button>
+      <el-button v-else-if="props.showSelectionStatus" size="small" type="primary" :plain="!props.isSelected" aria-keyshortcuts="Enter Shift+Enter Space" title="Enter 选中 · Shift + Enter 取消 · 点击切换" @keydown="selectionKey" @click="toggle">
         P{{ props.image?.pages ?? '-' }} {{ props.isSelected ? '已选' : '选中' }}
       </el-button>
     </div>
@@ -173,5 +208,155 @@ watch(() => props.image, () => {
   .preview-controls {
     gap: 4px;
   }
+}
+
+/* The fullscreen variant is a group within the reading strip, not a second
+ * independently positioned surface. */
+.preview-toolbar--inline {
+  position: static;
+  z-index: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-1);
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  max-width: 100%;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.preview-toolbar--inline .preview-type-select {
+  width: 132px;
+  max-width: 100%;
+}
+
+.preview-toolbar--inline .preview-type-select :deep(.el-select__wrapper) {
+  height: 32px;
+  min-height: 32px;
+}
+
+.preview-toolbar--inline .preview-type-select :deep(.el-select__wrapper) {
+  padding-inline: 8px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--mrr-control-radius);
+  box-shadow: none;
+}
+
+.preview-toolbar--inline .preview-type-select :deep(.el-select__wrapper:hover),
+.preview-toolbar--inline .preview-type-select :deep(.el-select__wrapper.is-focused) {
+  background: var(--reader-hover-fill, var(--mrr-control-bg-hover));
+  box-shadow: none;
+}
+
+.preview-toolbar--inline .preview-type-select :deep(.el-select__wrapper.is-focused) {
+  outline: 1px solid var(--mrr-primary);
+  outline-offset: -1px;
+  background: var(--reader-active-fill, var(--mrr-control-bg-hover));
+}
+
+.preview-toolbar--inline .preview-type-select :deep(.el-select__selected-item) {
+  color: var(--text-primary);
+}
+
+.preview-toolbar--inline .preview-controls {
+  width: auto;
+}
+
+.preview-toolbar--inline.preview-toolbar--single-item {
+  flex: none;
+  min-width: 0;
+}
+
+.preview-toolbar--single-item .preview-type-select {
+  flex: none;
+  width: var(--reader-category-width);
+}
+
+.preview-toolbar--single-item:not(.preview-toolbar--compact) .preview-type-select :deep(.el-select__wrapper) {
+  position: relative;
+  justify-content: flex-start;
+
+  /* Match the popper's 1px border + 6px list + 6px row inset. */
+  padding-inline: 13px 26px;
+}
+
+.preview-toolbar--single-item:not(.preview-toolbar--compact) .preview-type-select :deep(.el-select__selection) {
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+.preview-toolbar--single-item:not(.preview-toolbar--compact) .preview-type-select :deep(.el-select__selected-item) {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+.preview-toolbar--single-item:not(.preview-toolbar--compact) .preview-type-select :deep(.el-select__selected-item > span) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-toolbar--single-item:not(.preview-toolbar--compact) .preview-type-select :deep(.el-select__suffix) {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  margin: 0;
+  transform: translateY(-50%);
+}
+
+.preview-toolbar--compact .preview-type-select {
+  width: 32px;
+}
+
+.preview-toolbar--compact .preview-type-select :deep(.el-select__wrapper) {
+  display: flex;
+  justify-content: center;
+  padding: 0;
+}
+
+.preview-toolbar--compact .preview-type-select :deep(.el-select__selection),
+.preview-toolbar--compact .preview-type-select :deep(.el-select__suffix) {
+  position: absolute;
+  width: 1px;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.preview-toolbar--compact .preview-type-select :deep(.el-select__prefix) {
+  margin: 0;
+}
+
+.preview-toolbar--menu,
+.preview-toolbar--menu .preview-controls,
+.preview-toolbar--menu .preview-type-select {
+  width: 100%;
+}
+
+.preview-toolbar--menu {
+  gap: 4px;
+  justify-content: flex-start;
+}
+
+.reader-menu-category-label {
+  padding-inline: 8px;
+  font-size: var(--mrr-font-size-xs);
+  color: var(--text-secondary);
+}
+
+.preview-toolbar--menu .viewer-selection-action {
+  justify-content: flex-start;
+  width: 100%;
+  padding-inline: 8px;
+}
+
+.viewer-selection-action[aria-pressed="true"] {
+  color: var(--mrr-primary);
+  background: var(--reader-active-fill, var(--mrr-control-bg-hover));
 }
 </style>

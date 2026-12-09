@@ -87,8 +87,8 @@ function onSelection(value: number | 'all') {
 <style scoped>
 .type-bar {
   padding: var(--mrr-space-3);
-  background: var(--surface);
-  border: 1px solid var(--divider);
+  background: var(--mrr-card);
+  border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-card);
 }
 
@@ -111,7 +111,7 @@ function onSelection(value: number | 'all') {
   color: var(--mrr-muted-foreground);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: var(--mrr-radius-sm);
+  border-radius: var(--mrr-radius-md);
   transition: color var(--mrr-motion-feedback) var(--mrr-ease-out), background-color var(--mrr-motion-feedback) var(--mrr-ease-out), border-color var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
@@ -152,7 +152,7 @@ function onSelection(value: number | 'all') {
 
 .type-tab-entry.active {
   font-weight: var(--mrr-font-weight-label);
-  color: var(--color-primary);
+  color: var(--mrr-navigation-active-foreground);
   background: var(--mrr-navigation-active);
   border-color: var(--mrr-navigation-active-border);
 }

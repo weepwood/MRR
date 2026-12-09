@@ -405,6 +405,7 @@ test('运维排查入口连接存储历史、运行历史与专用分析页面',
   await page.getByRole('button', { name: '查看 NAS 历史事件' }).click()
   const region = page.getByRole('region', { name: '存储事件排查区' })
   await expect(region).toBeFocused()
+  await expect(region).toHaveCSS('outline-style', 'none')
   await expect(region.getByRole('status')).toContainText('匹配 5 / 已加载 5')
   await region.getByRole('combobox', { name: '存储历史事件类型' }).focus()
   await page.keyboard.press('Enter')

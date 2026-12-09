@@ -1,6 +1,6 @@
 import { MEDICAL_RECORD_TYPES } from '@/constants/medical-record-types'
 import { requiresSjhForBah, toMedicalRecordCodeSearchTerm } from '@/utils/medical-record-code'
-import { pageSvg } from './image'
+import { pageSvg, specialPageSvg } from './image'
 
 const usedTypes = MEDICAL_RECORD_TYPES.slice(0, 4)
 export const ARCHIVE_BAH = '00800001'
@@ -71,11 +71,28 @@ export const supplementalArchiveImages = syntheticArchivePatients.slice(1).flatM
     }
   }),
 )
+export const SPECIAL_ARCHIVE_BAH = '00800003'
+export const specialArchivePatient = { id: 9004, bah: SPECIAL_ARCHIVE_BAH, name: '特殊比例合成病案', department: '心内科（演示）', admissionTime: '2026-07-13 08:00:00' }
+const specialArchiveImages = Array.from({ length: 8 }, (_, index) => {
+  const page = index + 1
+  const btype = [2, 4, 5, 7].includes(page) ? 7 : 1
+  return {
+    ...archiveImages[0],
+    id: 92000 + page,
+    bah: SPECIAL_ARCHIVE_BAH,
+    brxh: 'synthetic-special',
+    filename: `special-${page}.jpg`,
+    pages: page,
+    btype,
+    img_url: specialPageSvg(SPECIAL_ARCHIVE_BAH, page, ''),
+  }
+})
+
 type Image = typeof archiveImages[number]
 type SharedScan = Omit<Image, 'img_url'>
 
 export function syntheticArchiveImages() {
-  return [...archiveImages, ...supplementalArchiveImages]
+  return [...archiveImages, ...supplementalArchiveImages, ...specialArchiveImages]
 }
 
 export function findSyntheticArchiveImage(id: number) {
@@ -85,7 +102,7 @@ export function findSyntheticArchiveImage(id: number) {
 export function materializeArchiveImage<T extends SharedScan>(scan: T) {
   return {
     ...scan,
-    img_url: pageSvg(scan.bah, scan.pages, MEDICAL_RECORD_TYPES.find(type => type.value === scan.btype)?.label ?? '未分类'),
+    img_url: (scan.bah === SPECIAL_ARCHIVE_BAH ? specialPageSvg : pageSvg)(scan.bah, scan.pages, MEDICAL_RECORD_TYPES.find(type => type.value === scan.btype)?.label ?? '未分类'),
   }
 }
 

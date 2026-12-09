@@ -18,7 +18,7 @@ defineOptions({ name: 'ArchiveSearchBar' })
 const props = withDefaults(defineProps<{
   loading?: boolean
   /**
-   * 空态（尚未查询）使用：显示可见字段标签与查询规则说明。
+   * 空态（尚未查询）使用：显示可见字段标签，查询规则仅供辅助技术读取。
    * 查询后的 320px 侧栏保持紧凑结构（标签容器 display: contents），号码宽度约束不变。
    */
   labelled?: boolean
@@ -157,22 +157,20 @@ function onFieldBlur() {
           </MrrFilterActionButton>
         </div>
       </div>
-      <p v-if="props.labelled" :id="hintId" class="search-hint" :class="{ 'sr-only': props.embedded }">
+      <p v-if="props.labelled" :id="hintId" class="search-hint sr-only">
         病案号或上架号填写其一即可；病案号大于等于 10000000 时须同时填写上架号。填写身份证号时优先按身份证查询，并列出该患者的全部病案。
       </p>
     </div>
   </section>
 </template>
 
-<style src="./archive-identifier-input.css"></style>
-
 <style scoped>
 .search-card {
   display: grid;
   gap: var(--mrr-space-3);
   padding: var(--mrr-card-inset-compact);
-  background: var(--surface);
-  border: 1px solid var(--divider);
+  background: var(--mrr-card);
+  border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-card);
 }
 

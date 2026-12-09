@@ -1,3 +1,4 @@
+import type { ViewMode } from '../types'
 import type { ArchivePreviewMode, EffectiveSystemSettings } from '@/utils/system-settings'
 
 export const ARCHIVE_LOCAL_PREFERENCES_STORAGE_KEY = 'MRR-ADMIN:archive-local-preferences'
@@ -6,9 +7,11 @@ export type ArchiveTypeDisplayMode = 'double-column' | 'single-column'
 export type ArchiveFitMode = 'height' | 'width'
 export type ArchiveScrollbarMode = 'hidden' | 'semi-hidden' | 'visible'
 export type ArchiveLayoutMode = 'standard' | 'wall'
+export type ArchiveWallArrangement = 'uniform' | 'adaptive'
 export type ArchiveWallDensity = 'compact' | 'comfortable' | 'spacious'
 
 export interface ArchiveLocalPreferences {
+  archiveViewMode?: ViewMode
   archivePreviewMode?: ArchivePreviewMode
   archiveTypeDisplayMode?: ArchiveTypeDisplayMode
   archiveThumbnailSize?: number
@@ -18,9 +21,12 @@ export interface ArchiveLocalPreferences {
   archiveDepartmentColorsEnabled?: boolean
   archiveLayoutMode?: ArchiveLayoutMode
   archiveWallCardWidth?: number
+  archiveWallArrangement?: ArchiveWallArrangement
   archiveWallDensity?: ArchiveWallDensity
   archiveWallShowMeta?: boolean
   archiveShowTypeCode?: boolean
+  archiveNotifySelected?: boolean
+  archiveNotifyDeselected?: boolean
 }
 
 export interface ArchiveDisplayPreferences {
@@ -33,9 +39,12 @@ export interface ArchiveDisplayPreferences {
   archiveDepartmentColorsEnabled: boolean
   archiveLayoutMode: ArchiveLayoutMode
   archiveWallCardWidth: number
+  archiveWallArrangement: ArchiveWallArrangement
   archiveWallDensity: ArchiveWallDensity
   archiveWallShowMeta: boolean
   archiveShowTypeCode: boolean
+  archiveNotifySelected: boolean
+  archiveNotifyDeselected: boolean
 }
 
 function parsePreferences(value: unknown): ArchiveLocalPreferences {
@@ -49,6 +58,7 @@ function parsePreferences(value: unknown): ArchiveLocalPreferences {
   const wallCardWidth = Number(source.archiveWallCardWidth)
   const legacyAutoFit = typeof source.archiveAutoFit === 'boolean' ? source.archiveAutoFit : undefined
   return {
+    archiveViewMode: source.archiveViewMode === 'thumb' || source.archiveViewMode === 'list' ? source.archiveViewMode : undefined,
     archivePreviewMode: source.archivePreviewMode === 'scroll' || source.archivePreviewMode === 'single'
       ? source.archivePreviewMode
       : undefined,
@@ -84,11 +94,14 @@ function parsePreferences(value: unknown): ArchiveLocalPreferences {
     archiveWallCardWidth: Number.isFinite(wallCardWidth)
       ? Math.min(420, Math.max(160, wallCardWidth))
       : undefined,
+    archiveWallArrangement: source.archiveWallArrangement === 'uniform' || source.archiveWallArrangement === 'adaptive' ? source.archiveWallArrangement : undefined,
     archiveWallDensity: source.archiveWallDensity === 'compact'
       || source.archiveWallDensity === 'comfortable'
       || source.archiveWallDensity === 'spacious'
       ? source.archiveWallDensity
       : undefined,
+    archiveNotifySelected: typeof source.archiveNotifySelected === 'boolean' ? source.archiveNotifySelected : undefined,
+    archiveNotifyDeselected: typeof source.archiveNotifyDeselected === 'boolean' ? source.archiveNotifyDeselected : undefined,
     archiveShowTypeCode: typeof source.archiveShowTypeCode === 'boolean' ? source.archiveShowTypeCode : undefined,
     archiveWallShowMeta: typeof source.archiveWallShowMeta === 'boolean'
       ? source.archiveWallShowMeta
@@ -139,8 +152,11 @@ export function resolveArchiveDisplayPreferences(
     archiveDepartmentColorsEnabled: preferences.archiveDepartmentColorsEnabled ?? false,
     archiveLayoutMode: preferences.archiveLayoutMode ?? 'standard',
     archiveWallCardWidth: preferences.archiveWallCardWidth ?? 240,
+    archiveWallArrangement: preferences.archiveWallArrangement ?? 'adaptive',
     archiveWallDensity: preferences.archiveWallDensity ?? 'comfortable',
     archiveWallShowMeta: preferences.archiveWallShowMeta ?? true,
     archiveShowTypeCode: preferences.archiveShowTypeCode ?? false,
+    archiveNotifySelected: preferences.archiveNotifySelected ?? false,
+    archiveNotifyDeselected: preferences.archiveNotifyDeselected ?? false,
   }
 }

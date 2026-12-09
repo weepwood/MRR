@@ -1,16 +1,28 @@
 <script setup lang="ts">
 import type { ArchiveFitMode } from '../composables/useArchiveLocalPreferences'
+import type { SelectionIntent } from '../composables/useSelection'
 import type { GalleryImage } from '../types'
+import type { ImageShape } from '../utils/image-geometry'
+import type { ReaderViewportSession, ViewportNavigation } from '../utils/reader-viewport'
+import type { ToolCommand } from './ReaderToolbarTool.vue'
 import type { ArchivePreviewMode } from '@/utils/system-settings'
-import { ElImageViewer } from 'element-plus'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppEmpty from '@/components/AppEmpty/index.vue'
-import { Z_INDEX } from '@/constants/z-index'
+import { useAdjacentImagePreload } from '../composables/useAdjacentImagePreload'
+import { useImageResourceWindow } from '../composables/useImageResourceWindow'
+import { useViewerImageShape } from '../composables/useViewerImageShape'
+import { classifyImage, isLongImage } from '../utils/image-geometry'
+import { focusReadingSurface } from '../utils/reader-focus'
+import { readReaderPreferences } from '../utils/reader-settings'
+import { createWheelTurnGate } from '../utils/reader-viewport'
 import { suppressFocusSelect } from '../utils/viewer-close-focus-guard'
 import ArchiveEmptyIllustration from './ArchiveEmptyIllustration.vue'
+import ArchiveFullscreenViewer from './ArchiveFullscreenViewer.vue'
+import FloatingViewerToolbar from './FloatingViewerToolbar.vue'
+import LongImageReader from './LongImageReader.vue'
 import PreviewActionBar from './PreviewActionBar.vue'
 import PreviewViewerToolbar from './PreviewViewerToolbar.vue'
-import 'element-plus/es/components/image-viewer/style/css'
+import ReaderDisplayTools from './ReaderDisplayTools.vue'
 
 defineOptions({ name: 'PreviewPanel' })
 
@@ -39,19 +51,66 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
-  toggle: []
+  toggle: [intent?: SelectionIntent]
   saveType: [image: GalleryImage, type: number]
   navigate: [delta: number]
   select: [index: number]
+  viewport: [value: ViewportNavigation | null]
 }>()
 
 const displayMode = defineModel<ArchivePreviewMode>('displayMode', { default: 'single' })
+const panelRoot = ref<HTMLElement | null>(null)
 const previewScroller = ref<HTMLElement | null>(null)
 const pageRefs = ref<(HTMLElement | null)[]>([])
+const pageRatios = ref<Record<string, number>>({})
+const readyUrl = ref('')
+const shouldMountPage = useImageResourceWindow(previewScroller, () => props.previewList.length >= 100, '.continuous-page', '600px 0px')
+function pageSizeStyle(url: string) {
+  if (props.previewList.length < 100) { return undefined }
+  return { '--reader-page-ratio': String(pageRatios.value[url] || 0.75), '--reader-page-padding': `${100 / (pageRatios.value[url] || 0.75)}%` }
+}
 const failedImageUrls = ref<Set<string>>(new Set())
 const isImageViewerOpen = ref(false)
 const imageViewerIndex = ref(0)
+const shapes = ref<Record<string, ImageShape>>({})
+const knownShapes = new Set<string>()
+const viewerLongReader = computed(() => isLongImage(shapes.value[props.previewList[imageViewerIndex.value]] || 'normal'))
+const viewportSession: ReaderViewportSession = new Map()
+const wheelGate = createWheelTurnGate()
+const inlineReader = ref<InstanceType<typeof LongImageReader> | null>(null)
+const inlineMagnifier = ref(false)
+const inlineEnhanced = ref(false)
+const inlineAdjustments = ref(false)
+function inlineCommand(id: ToolCommand) {
+  const reader = inlineReader.value
+  switch (id) {
+    case 'zoomIn': void reader?.changeZoom(1.2); break
+    case 'zoomOut': void reader?.changeZoom(1 / 1.2); break
+    case 'fit': reader?.reset(); break
+    case 'original': reader?.reset(true); break
+    case 'magnifier': inlineMagnifier.value = !inlineMagnifier.value; break
+    case 'enhance': inlineAdjustments.value = !inlineAdjustments.value; break
+  }
+}
+watch(() => props.image?.imageUrl, () => {
+  // A keyed image reader is replaced on page turns. Transfer only its own
+  // surface focus before unmount; never steal focus from a control or dialog.
+  const active = document.activeElement
+  if (!isImageViewerOpen.value && active instanceof HTMLElement && active.classList.contains('inline-image-viewport') && panelRoot.value?.contains(active)) {
+    if (active.hasAttribute('data-mrr-reader-handoff')) { focusReadingSurface(panelRoot.value) }
+    else { panelRoot.value.focus({ preventScroll: true }) }
+  }
+  inlineMagnifier.value = false
+  inlineAdjustments.value = false
+  inlineEnhanced.value = false
+})
 const imageViewerRef = ref<{ setActiveItem: (index: number) => void } | null>(null)
+const schedulePreload = useAdjacentImagePreload(
+  () => props.previewList,
+  () => props.index,
+  () => displayMode.value === 'single' && !isImageViewerOpen.value && !!readyUrl.value && readyUrl.value === props.image?.imageUrl,
+)
+
 let touchStartX = 0
 let scrollFrame: number | null = null
 let scrollGeneration = 0
@@ -65,17 +124,21 @@ const scrollPreviewStyle = computed(() => ({
   '--scroll-preview-scale': String(props.previewScale / 100),
 }))
 
-function handleWheelNav(event: WheelEvent) {
-  if (Date.now() < wheelNavLockUntil) {
-    return
-  }
-  const delta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX
-  if (!delta) {
-    return
-  }
-  event.preventDefault()
+function recordShape(url: string, shape: ImageShape) {
+  knownShapes.add(url)
+  if (isLongImage(shape) && shapes.value[url] !== shape) { shapes.value[url] = shape }
+}
+
+useViewerImageShape(
+  () => isImageViewerOpen.value ? props.previewList[imageViewerIndex.value] : undefined,
+  url => knownShapes.has(url),
+  recordShape,
+)
+
+function navigateLongImage(delta: number) {
+  if (Date.now() < wheelNavLockUntil) { return }
   wheelNavLockUntil = Date.now() + 300
-  emit('navigate', delta > 0 ? 1 : -1)
+  emit('navigate', delta)
 }
 
 function handleTouchStart(event: TouchEvent) {
@@ -98,6 +161,8 @@ function handlePreviewSwitch(index: number) {
 
 function openImageViewer() {
   imageViewerIndex.value = props.index
+  inlineAdjustments.value = false
+  inlineMagnifier.value = false
   isImageViewerOpen.value = true
 }
 
@@ -109,7 +174,11 @@ function closeImageViewer() {
 }
 
 /* 页面级快捷键（空格开/关全屏）通过 ref 调用 */
-defineExpose({ openImageViewer, closeImageViewer })
+function seekViewport(src: string, x: number, y: number) {
+  if (displayMode.value === 'single' && !isImageViewerOpen.value && props.image?.imageUrl === src) { inlineReader.value?.seekPoint(x, y) }
+}
+watch([() => props.image?.imageUrl, displayMode, isImageViewerOpen], () => emit('viewport', null), { flush: 'sync' })
+defineExpose({ openImageViewer, closeImageViewer, seekViewport })
 
 function handleImageViewerSwitch(index: number) {
   imageViewerIndex.value = index
@@ -189,6 +258,13 @@ function imageUnavailable(imageUrl: string | undefined) {
   return !imageUrl || failedImageUrls.value.has(imageUrl)
 }
 
+function retryImage(imageUrl: string | undefined) {
+  if (!imageUrl) { return }
+  const next = new Set(failedImageUrls.value)
+  next.delete(imageUrl)
+  failedImageUrls.value = next
+}
+
 function markImageFailed(imageUrl: string | undefined) {
   if (!imageUrl) {
     return
@@ -206,6 +282,18 @@ function onImgLoad(event: Event) {
   const target = event.target as HTMLImageElement
   if (target.naturalWidth > 0) {
     target.classList.add('is-loaded')
+    const shape = classifyImage(target.naturalWidth, target.naturalHeight)
+    const url = target.getAttribute('src')
+    if (url) {
+      recordShape(url, shape)
+      if (props.previewList.length >= 100 && pageRatios.value[url] !== target.naturalWidth / target.naturalHeight) {
+        pageRatios.value[url] = target.naturalWidth / target.naturalHeight
+      }
+      if (url === props.image?.imageUrl && displayMode.value === 'single') {
+        readyUrl.value = url
+        schedulePreload()
+      }
+    }
   }
 }
 
@@ -239,6 +327,10 @@ watch(() => props.previewList, (urls) => {
   const current = new Set(urls)
   failedImageUrls.value = new Set([...failedImageUrls.value].filter(url => current.has(url)))
   pageRefs.value.length = urls.length
+  pageRatios.value = Object.fromEntries(Object.entries(pageRatios.value).filter(([url]) => current.has(url)))
+  shapes.value = Object.fromEntries(Object.entries(shapes.value).filter(([url]) => current.has(url)))
+  for (const url of viewportSession.keys()) { if (!current.has(url)) { viewportSession.delete(url) } }
+  for (const url of knownShapes) { if (!current.has(url)) { knownShapes.delete(url) } }
 })
 
 onMounted(resetScrollTracking)
@@ -250,9 +342,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div v-loading="props.loading" class="preview-panel" tabindex="-1" role="region" aria-label="影像阅读区域" @touchstart.passive="handleTouchStart" @touchend="handleTouchEnd">
+  <div ref="panelRoot" v-loading="props.loading" class="preview-panel mrr-focus-surface" tabindex="-1" role="region" aria-label="影像阅读区域" @touchstart.passive="handleTouchStart" @touchend="handleTouchEnd">
     <template v-if="props.image">
       <PreviewActionBar
+        v-if="displayMode === 'scroll' && !isImageViewerOpen"
         :image="props.image"
         :index="props.index"
         :total="props.total"
@@ -262,71 +355,145 @@ onUnmounted(() => {
         :show-type-code="props.showTypeCode"
         @save-type="(image, type) => emit('saveType', image, type)"
         @navigate="emit('navigate', $event)"
-        @toggle="emit('toggle')"
+        @toggle="emit('toggle', $event)"
       />
 
-      <div v-if="displayMode === 'single'" class="preview-stage single-stage" :class="`is-fit-${props.fitMode}`" @wheel="handleWheelNav">
-        <div v-if="imageUnavailable(props.image.imageUrl)" class="preview-image-placeholder" role="img" :aria-label="`第 ${props.index + 1} 张影像加载失败`">
-          <svg viewBox="0 0 48 48" aria-hidden="true">
-            <path d="M8 11a3 3 0 0 1 3-3h26a3 3 0 0 1 3 3v19.76l-6.06-6.06a2 2 0 0 0-2.82 0l-2.4 2.4-6.68-6.68a2 2 0 0 0-2.82 0L8 31.64V11Zm0 26.28 12.64-12.64 6.68 6.68a2 2 0 0 0 2.82 0l2.4-2.4L40 36.4v.6a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3v.28ZM31 18a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" fill="currentColor" />
-          </svg>
+      <LongImageReader
+        v-if="displayMode === 'single' && props.image.imageUrl"
+        ref="inlineReader"
+        :key="props.image.imageUrl"
+
+        :fit-mode="props.fitMode"
+        :src="props.image.imageUrl"
+        :alt="`第 ${props.index + 1} 张影像`"
+        fullscreen-button inline
+        :session="viewportSession"
+        :wheel-gate="wheelGate"
+        :active="!isImageViewerOpen"
+        :can-previous="props.index > 0"
+        :can-next="props.index < props.total - 1"
+        @navigate="navigateLongImage"
+        @fullscreen="openImageViewer"
+        @viewport="emit('viewport', $event)"
+        @ready="onImgLoad"
+      />
+
+      <div v-else-if="displayMode === 'single'" class="preview-stage">
+        <div class="preview-image-placeholder" role="status">
           <strong>影像加载失败</strong>
           <span>当前图片暂不可用，请检查影像服务或文件地址</span>
         </div>
-        <img
-          v-else
-          :key="props.image.imageUrl"
-          class="preview-image fit-image"
-          :class="`fit-${props.fitMode}`"
-          :src="props.image.imageUrl"
-          :alt="`第 ${props.index + 1} 张影像`"
-          @click="openImageViewer"
-          @load="onImgLoad"
-          @error="markImageFailed(props.image.imageUrl)"
-        >
-        <span class="img-loading-tip" aria-hidden="true">影像加载中…</span>
       </div>
 
-      <ElImageViewer
+      <template v-if="displayMode === 'single' && !isImageViewerOpen">
+        <div class="el-image-viewer__actions mrr-inline-toolbar">
+          <div class="el-image-viewer__actions__inner">
+            <FloatingViewerToolbar v-slot="{ direction, collapsed, resetPosition, toggleDirection, toggleCollapsed }" inline @collapse="$event && (inlineAdjustments = false)">
+              <PreviewViewerToolbar
+                :show-type-code="props.showTypeCode"
+                inline
+                :direction="direction"
+                :collapsed="collapsed"
+                :auto-long="readReaderPreferences().autoLong"
+                :active-index="props.index"
+                :total="props.total"
+                :is-long="!!inlineReader?.special"
+                :long-mode="false"
+                :original="!!inlineReader?.original"
+                :scale="inlineReader?.scale"
+                :ready="!!inlineReader?.ready"
+                :can-zoom-in="inlineReader?.canZoomIn"
+                :can-zoom-out="inlineReader?.canZoomOut"
+                :magnifier="inlineMagnifier"
+                :enhanced="inlineEnhanced"
+                :adjustments-open="inlineAdjustments"
+                @seek="emit('select', $event)"
+                @command="inlineCommand"
+                @fullscreen="openImageViewer"
+                @reset-position="resetPosition"
+                @toggle-direction="toggleDirection"
+                @toggle-collapsed="toggleCollapsed"
+                @open-more="inlineAdjustments = false"
+              >
+                <template #business="{ item, compact, menu }">
+                  <PreviewActionBar
+                    inline
+                    :item="item"
+                    :compact="compact"
+                    :menu="menu"
+                    :image="props.image"
+                    :index="props.index"
+                    :total="props.total"
+                    :is-selected="props.isSelected"
+                    :show-selection-status="props.showSelectionStatus"
+                    :saving-type="props.savingType"
+                    :show-type-code="props.showTypeCode"
+                    @save-type="(image, type) => emit('saveType', image, type)"
+                    @toggle="emit('toggle', $event)"
+                  />
+                </template>
+              </PreviewViewerToolbar>
+            </FloatingViewerToolbar>
+          </div>
+        </div>
+        <ReaderDisplayTools inline :src="props.image.imageUrl || ''" :open="inlineAdjustments" :magnifier="inlineMagnifier" @close="inlineAdjustments = false" @changed="inlineEnhanced = $event" />
+      </template>
+
+      <ArchiveFullscreenViewer
         v-if="isImageViewerOpen"
         ref="imageViewerRef"
-        :url-list="props.previewList"
-        :initial-index="imageViewerIndex"
-        :infinite="false"
-        hide-on-click-modal
-        :z-index="Z_INDEX.viewer"
-        teleported
+        :show-type-code="props.showTypeCode"
+        :urls="props.previewList"
+        :index="imageViewerIndex"
+        :is-long="Boolean(viewerLongReader)"
+        :session="viewportSession"
+        :wheel-gate="wheelGate"
         @close="closeImageViewer"
         @switch="handleImageViewerSwitch"
+        @navigate="navigateLongImage"
       >
-        <template #toolbar="{ actions, reset, activeIndex }">
-          <PreviewViewerToolbar
-            :actions="actions"
-            :reset="reset"
-            :active-index="activeIndex"
-            :total="props.previewList.length"
+        <template #business="{ item, compact, menu }">
+          <PreviewActionBar
+            inline
+            :item="item"
+            :compact="compact"
+            :menu="menu"
+            :image="props.image"
+            :index="props.index"
+            :total="props.total"
+            :is-selected="props.isSelected"
+            :show-selection-status="props.showSelectionStatus"
+            :saving-type="props.savingType"
+            :show-type-code="props.showTypeCode"
+            @save-type="(image, type) => emit('saveType', image, type)"
+            @navigate="emit('navigate', $event)"
+            @toggle="emit('toggle', $event)"
           />
         </template>
-      </ElImageViewer>
+      </ArchiveFullscreenViewer>
 
-      <div v-if="displayMode === 'scroll'" ref="previewScroller" class="preview-stage" :style="scrollPreviewStyle" @scroll.passive="scheduleVisiblePage">
+      <div v-if="displayMode === 'scroll'" ref="previewScroller" class="preview-stage archive-scroll-region" :style="scrollPreviewStyle" @scroll.passive="scheduleVisiblePage">
         <article
           v-for="(imageUrl, pageIndex) in props.previewList"
           :key="imageUrl || pageIndex"
           :ref="(element: any) => { pageRefs[pageIndex] = element }"
           class="continuous-page"
-          :class="`is-fit-${props.fitMode}`"
+          :class="[`is-fit-${props.fitMode}`, { 'is-resource-windowed': props.previewList.length >= 100 }]"
+          :style="pageSizeStyle(imageUrl)"
           :data-index="pageIndex"
         >
-          <div v-if="imageUnavailable(imageUrl)" class="preview-image-placeholder continuous-placeholder" role="img" :aria-label="`第 ${pageIndex + 1} 张影像加载失败`">
+          <div v-if="imageUnavailable(imageUrl)" class="preview-image-placeholder continuous-placeholder" role="group" :aria-label="`第 ${pageIndex + 1} 张影像加载失败`">
             <svg viewBox="0 0 48 48" aria-hidden="true">
               <path d="M8 11a3 3 0 0 1 3-3h26a3 3 0 0 1 3 3v19.76l-6.06-6.06a2 2 0 0 0-2.82 0l-2.4 2.4-6.68-6.68a2 2 0 0 0-2.82 0L8 31.64V11Zm0 26.28 12.64-12.64 6.68 6.68a2 2 0 0 0 2.82 0l2.4-2.4L40 36.4v.6a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3v.28ZM31 18a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" fill="currentColor" />
             </svg>
             <strong>P{{ pageIndex + 1 }} 加载失败</strong>
             <span>当前图片暂不可用</span>
+            <el-button v-if="imageUrl" size="small" @click="retryImage(imageUrl)">
+              重试当前影像
+            </el-button>
           </div>
           <img
-            v-else
+            v-else-if="shouldMountPage(pageRefs[pageIndex])"
             class="preview-image fit-scroll-image"
             :class="`fit-${props.fitMode}`"
             :src="imageUrl"
@@ -335,6 +502,7 @@ onUnmounted(() => {
             @load="onImgLoad"
             @error="markImageFailed(imageUrl)"
           >
+          <div v-else class="continuous-resource-slot" aria-hidden="true" />
           <span class="img-loading-tip" aria-hidden="true">P{{ pageIndex + 1 }} 加载中…</span>
         </article>
       </div>
@@ -362,12 +530,16 @@ onUnmounted(() => {
   overflow: hidden;
 }
 
-/* The current thumbnail indicates the reading position. The programmatically
- * focusable region is not a control and must not draw a workspace-sized ring
- * after a direct pointer click or keyboard navigation. Forced colors retain
- * the global system focus indicator; descendant controls are unaffected. */
-.preview-panel:focus {
-  outline: none;
+.mrr-inline-toolbar {
+  position: absolute;
+  inset: auto auto 16px 50%;
+  z-index: 2;
+  transform: translateX(-50%);
+}
+
+.mrr-inline-toolbar :deep(.el-image-viewer__actions__inner) {
+  display: flex;
+  align-items: center;
 }
 
 .archive-preview-empty {
@@ -422,14 +594,6 @@ onUnmounted(() => {
   background: var(--surface-alt);
 }
 
-.single-stage {
-  position: relative;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr);
-  place-items: center;
-  overflow: hidden;
-}
-
 /* Keep the loading surface still during rapid page navigation. */
 .preview-image:not(.is-loaded) {
   background-color: var(--surface-alt);
@@ -459,29 +623,6 @@ onUnmounted(() => {
   margin: 0 auto;
   background: var(--el-bg-color);
   box-shadow: var(--mrr-shadow-xs);
-}
-
-.single-stage .fit-image {
-  cursor: zoom-in;
-  object-fit: contain; /* 尺寸盒与图片比例可能不一致（任一维先铺满后被另一维夹住），靠 contain 保证画面等比 */
-  background: transparent;
-  box-shadow: none;
-}
-
-/* 适应宽度：尺寸盒占满容器，图像等比落在盒内（小图会放大，永不裁切）。 */
-.single-stage .fit-image.fit-width {
-  width: 100%;
-  max-width: 100%;
-  height: 100%;
-  max-height: 100%;
-}
-
-/* 适应高度：尺寸盒由图片等比决定，只在超出容器时缩小，不放大原尺寸图。 */
-.single-stage .fit-image.fit-height {
-  width: auto;
-  max-width: 100%;
-  height: auto;
-  max-height: 100%;
 }
 
 /* 滚动模式：每页图片按容器最大宽度显示（乘以缩放设置），高度随比例自适应——不裁切不变形 */
@@ -543,6 +684,29 @@ onUnmounted(() => {
   min-height: 200px;
   padding: 8px;
   margin-bottom: 16px;
+}
+
+/* Keep unloaded and loaded pages the same width and intrinsic ratio. */
+.continuous-resource-slot,
+.is-resource-windowed .fit-scroll-image {
+  width: calc(100% * var(--scroll-preview-scale));
+  aspect-ratio: var(--reader-page-ratio, 3 / 4);
+  margin-inline: auto;
+}
+
+.continuous-resource-slot {
+  background: var(--surface);
+}
+
+.is-resource-windowed .fit-scroll-image {
+  object-fit: contain;
+}
+
+@supports not (aspect-ratio: 1 / 1) {
+  .continuous-resource-slot {
+    height: 0;
+    padding-top: calc(var(--reader-page-padding, 133.3333%) * var(--scroll-preview-scale));
+  }
 }
 
 /* 全屏影像之上留一层悬浮工具条，样式与层级由 PreviewActionBar 自身维护。 */

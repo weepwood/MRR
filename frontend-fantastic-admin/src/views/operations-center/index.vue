@@ -865,13 +865,13 @@ onMounted(async () => {
               </div>
             </section>
 
-            <section v-if="activeTab === 'overview'" ref="historySection" class="investigation-region" tabindex="-1" aria-label="运行历史排查区">
+            <section v-if="activeTab === 'overview'" ref="historySection" class="investigation-region mrr-focus-surface" tabindex="-1" aria-label="运行历史排查区">
               <OperationsHistoryCard />
             </section>
-            <section v-if="activeTab === 'overview'" ref="storageSection" class="investigation-region" tabindex="-1" aria-label="存储事件排查区">
+            <section v-if="activeTab === 'overview'" ref="storageSection" class="investigation-region mrr-focus-surface" tabindex="-1" aria-label="存储事件排查区">
               <StorageCircuitHistoryCard v-model:source="storageSource" />
             </section>
-            <section v-if="activeTab === 'overview'" ref="nginxSection" class="investigation-region investigation-region--stack" tabindex="-1" aria-label="网关诊断区">
+            <section v-if="activeTab === 'overview'" ref="nginxSection" class="investigation-region investigation-region--stack mrr-focus-surface" tabindex="-1" aria-label="网关诊断区">
               <NginxConfigurationCard />
               <NginxRuntimeCard />
             </section>
@@ -1478,11 +1478,6 @@ onMounted(async () => {
 .investigation-region {
   min-width: 0;
   scroll-margin-top: 12px;
-}
-
-.investigation-region:focus-visible {
-  outline: 2px solid var(--mrr-ring);
-  outline-offset: 2px;
 }
 
 .investigation-region--stack {

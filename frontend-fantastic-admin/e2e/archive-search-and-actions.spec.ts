@@ -31,7 +31,7 @@ async function mockArchive(page: import('@playwright/test').Page, history: unkno
   }))
 }
 
-test('未查询时：字段有可见标签与规则说明，不显示刷新，最近查询可直接打开', async ({ page }) => {
+test('未查询时：字段有可见标签与辅助规则说明，不显示刷新，最近查询可直接打开', async ({ page }) => {
   const searchedAt = new Date(Date.now() - 60_000).toISOString()
   await mockArchive(page, [
     { id: 1, bah: '00009401', sjh: '', success: true, imageCount: 2, queryCount: 3, favorite: false, searchedAt },
@@ -42,8 +42,10 @@ test('未查询时：字段有可见标签与规则说明，不显示刷新，�
   await expect(page.getByRole('heading', { name: '住院病案' })).toBeVisible({ timeout: 20_000 })
   const searchCard = page.locator('.search-card')
   await expect(searchCard).toHaveClass(/is-labelled/)
+  await expect(page.locator('.archive-title__icon')).toBeVisible()
   await expect(searchCard.locator('.search-field__label')).toHaveText(['病案号', '上架号', '身份证号'])
   await expect(searchCard.locator('.search-hint')).toContainText('10000000')
+  await expect(searchCard.locator('.search-hint')).toHaveClass(/\bsr-only\b/)
   await expect(page.getByRole('button', { name: '刷新', exact: true })).toHaveCount(0)
 
   // 病案号 ≥ 10000000 时上架号标签提示必填。
@@ -59,10 +61,11 @@ test('未查询时：字段有可见标签与规则说明，不显示刷新，�
 
   await rows.first().click()
   await expect.poll(() => new URL(page.url()).searchParams.get('bah')).toBe('00009401')
-  await expect(page.locator('.preview-stage img.preview-image')).toBeVisible()
+  await expect(page.locator('.inline-image-viewport img.preview-image')).toBeVisible()
 
   // 查询后回到紧凑侧栏：标签与说明收起，刷新与最近查询弹层入口恢复。
   await expect(searchCard).not.toHaveClass(/is-labelled/)
+  await expect(page.locator('.archive-title__icon')).toHaveCount(0)
   await expect(searchCard.locator('.search-hint')).toHaveCount(0)
   await expect(page.getByRole('button', { name: '刷新', exact: true })).toBeVisible()
 })

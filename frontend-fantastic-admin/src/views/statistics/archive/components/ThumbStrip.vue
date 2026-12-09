@@ -1,11 +1,15 @@
 <script setup lang="ts">
+import type { SelectionIntent } from '../composables/useSelection'
 import type { GalleryImage, ViewMode } from '../types'
 import { useVirtualList } from '@vueuse/core'
+import { useImageResourceWindow } from '../composables/useImageResourceWindow'
 import { useThumbLayout } from '../composables/useThumbLayout'
 import { getTypeLabel } from '../constants'
 import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
+import { handleSelectionControlKey } from '../utils/selection-shortcuts'
 import { isFocusSelectSuppressed } from '../utils/viewer-close-focus-guard'
 import ArchiveEmptyIllustration from './ArchiveEmptyIllustration.vue'
+import ThumbnailViewportNavigator from './ThumbnailViewportNavigator.vue'
 
 defineOptions({ name: 'ThumbStrip' })
 
@@ -25,14 +29,16 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   select: [index: number]
-  toggle: [img: GalleryImage]
+  toggle: [img: GalleryImage, intent?: SelectionIntent]
   cardClick: [index: number, event: MouseEvent]
+  seekViewport: [src: string, x: number, y: number]
 }>()
 
 const thumbsContainer = ref<HTMLElement | null>(null)
 const thumbRefs = ref<(HTMLElement | null)[]>([])
 const failedImageKeys = ref<Set<string>>(new Set())
 const viewMode = defineModel<ViewMode>('viewMode', { default: 'thumb' })
+const shouldMountImage = useImageResourceWindow(thumbsContainer, () => viewMode.value === 'thumb' && props.images.length >= 100, '.thumb-item', '400px')
 const thumbnailSize = toRef(props, 'thumbnailSize')
 const preloadCount = toRef(props, 'preloadCount')
 
@@ -144,15 +150,11 @@ function onImgLoad(event: Event) {
   }
 }
 
-/* 卡片上的 Enter/Space 由页面级快捷键统一接管（回车=勾选当前预览图、空格=开关全屏），
+/* 卡片上的 Enter/Space 由页面级快捷键统一接管（回车=选中，Shift+回车=取消当前预览图、空格=开关全屏），
  * 焦点跟随预览（@focus=selectItem），无需卡片本地处理；
- * 勾选框是独立控件，保留自己的 Enter/Space 语义。 */
+ * 勾选框是独立控件，Enter/Shift+Enter 明确选择，Space 切换。 */
 function onToggleKeydown(img: GalleryImage, event: KeyboardEvent) {
-  if (event.key === 'Enter' || event.key === ' ') {
-    event.preventDefault()
-    event.stopPropagation()
-    emit('toggle', img)
-  }
+  handleSelectionControlKey(event, intent => emit('toggle', img, intent))
 }
 
 function scrollToIndex(index: number) {
@@ -216,7 +218,7 @@ defineExpose({ resetVisible, scrollToIndex })
 
 <template>
   <section class="thumb-panel" :class="viewMode">
-    <div ref="thumbsContainer" class="thumb-strip" :class="[viewMode, { 'is-virtual': isVirtual, 'is-empty': !props.images.length }]" @scroll.passive="isVirtual && virtual.containerProps.onScroll()">
+    <div ref="thumbsContainer" class="thumb-strip archive-scroll-region" :class="[viewMode, { 'is-virtual': isVirtual, 'is-empty': !props.images.length }]" @scroll.passive="isVirtual && virtual.containerProps.onScroll()">
       <div class="thumb-items" :class="{ 'thumb-items--virtual': isVirtual }" :style="virtualStyle">
         <div
           v-for="{ data: img, index } in displayed"
@@ -247,7 +249,7 @@ defineExpose({ resetVisible, scrollToIndex })
               <span>加载失败</span>
             </div>
             <img
-              v-else
+              v-else-if="shouldMountImage(thumbRefs[index])"
               :key="img.imageUrl"
               :src="img.imageUrl"
               :alt="`第 ${index + 1} 张影像缩略图`"
@@ -256,6 +258,11 @@ defineExpose({ resetVisible, scrollToIndex })
               @load="onImgLoad"
               @error="onImageError(img, index)"
             >
+            <ThumbnailViewportNavigator
+              v-if="index === props.selectedIndex && img.imageUrl && !isImageFailed(img, index)"
+              :src="img.imageUrl"
+              @seek="(x, y) => emit('seekViewport', img.imageUrl || '', x, y)"
+            />
           </div>
           <div class="thumb-meta" @click="onMetaClick(img, index, $event)">
             <!-- 勾选框放在页码前面：影像左上角不再压一块角标，meta 行就是「勾选 + 页码 + 类型」 -->
@@ -263,6 +270,7 @@ defineExpose({ resetVisible, scrollToIndex })
               class="thumb-check"
               :class="{ checked: props.isSelected(img) }"
               role="checkbox"
+              aria-keyshortcuts="Enter Shift+Enter Space"
               :aria-checked="props.isSelected(img)"
               :aria-label="`勾选第 ${index + 1} 张影像`"
               tabindex="0"
@@ -326,7 +334,6 @@ defineExpose({ resetVisible, scrollToIndex })
   min-width: 0;
   padding: 8px;
   overflow-y: auto;
-  scrollbar-gutter: stable;
   scroll-behavior: auto;
   background: var(--surface-muted);
 }
@@ -355,8 +362,8 @@ defineExpose({ resetVisible, scrollToIndex })
 
   /* 双击卡片是「切换选中」手势，禁掉浏览器默认的文本选区（会把页码/类型名拖蓝） */
   user-select: none;
-  background: var(--surface);
-  border: 1px solid var(--divider);
+  background: var(--mrr-card);
+  border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-md);
 }
 

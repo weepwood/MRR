@@ -1,16 +1,21 @@
 <script setup lang="ts">
-import type { ArchiveWallDensity } from '../composables/useArchiveLocalPreferences'
+import type { ArchiveWallArrangement, ArchiveWallDensity } from '../composables/useArchiveLocalPreferences'
+import type { SelectionIntent } from '../composables/useSelection'
 import type { GalleryImage } from '../types'
-import { ElImageViewer } from 'element-plus'
+import type { ImageShape } from '../utils/image-geometry'
+import type { ReaderViewportSession } from '../utils/reader-viewport'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppEmpty from '@/components/AppEmpty/index.vue'
-import { Z_INDEX } from '@/constants/z-index'
 import { isMotionEnabled } from '@/utils/motion-preference'
+import { useImageResourceWindow } from '../composables/useImageResourceWindow'
+import { useViewerImageShape } from '../composables/useViewerImageShape'
 import { getTypeLabel } from '../constants'
+import { classifyImage, isLongImage } from '../utils/image-geometry'
+import { createWheelTurnGate } from '../utils/reader-viewport'
+import { handleSelectionControlKey } from '../utils/selection-shortcuts'
 import { isFocusSelectSuppressed, suppressFocusSelect } from '../utils/viewer-close-focus-guard'
+import ArchiveFullscreenViewer from './ArchiveFullscreenViewer.vue'
 import PreviewActionBar from './PreviewActionBar.vue'
-import PreviewViewerToolbar from './PreviewViewerToolbar.vue'
-import 'element-plus/es/components/image-viewer/style/css'
 
 const props = withDefaults(defineProps<{
   images: GalleryImage[]
@@ -18,6 +23,7 @@ const props = withDefaults(defineProps<{
   isSelected: (image: GalleryImage) => boolean
   cardWidth?: number
   density?: ArchiveWallDensity
+  arrangement?: ArchiveWallArrangement
   showMeta?: boolean
   selectionEnabled?: boolean
   savingType?: boolean
@@ -27,6 +33,7 @@ const props = withDefaults(defineProps<{
   showTypeCode: false,
   cardWidth: 240,
   density: 'comfortable',
+  arrangement: 'adaptive',
   showMeta: true,
   selectionEnabled: true,
   savingType: false,
@@ -35,7 +42,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   select: [index: number]
-  toggle: [image: GalleryImage]
+  toggle: [image: GalleryImage, intent?: SelectionIntent]
   cardClick: [index: number, event: MouseEvent]
   saveType: [image: GalleryImage, type: number]
 }>()
@@ -45,18 +52,26 @@ const LOAD_MORE_COUNT = 40
 const wallScroller = ref<HTMLElement | null>(null)
 const loadSentinel = ref<HTMLElement | null>(null)
 const cardRefs = ref<(HTMLElement | null)[]>([])
+const shouldMountImage = useImageResourceWindow(wallScroller, () => props.images.length >= 100, '.archive-wall-card')
 const failedImageKeys = ref<Set<string>>(new Set())
 const visibleCount = ref(Math.max(INITIAL_VISIBLE_COUNT, props.selectedIndex + 1))
 const columnCount = ref(1)
+const imageShapes = ref<Record<string, ImageShape>>({})
+const imageRatios = ref<Record<string, number>>({})
+const knownShapes = new Set<string>()
 const isImageViewerOpen = ref(false)
 const imageViewerIndex = ref(0)
 const imageViewerRef = ref<{ setActiveItem: (index: number) => void } | null>(null)
 let loadObserver: IntersectionObserver | null = null
 let resizeObserver: ResizeObserver | null = null
+let longNavigationLockUntil = 0
 
 const displayedImages = computed(() => props.images.slice(0, visibleCount.value))
 const previewList = computed(() => props.images.map(image => image.imageUrl || ''))
 const viewerImage = computed(() => props.images[imageViewerIndex.value] || null)
+const viewerLongReader = computed(() => viewerImage.value && isLongImage(imageShapes.value[imageKey(viewerImage.value, imageViewerIndex.value)] || 'normal'))
+const viewportSession: ReaderViewportSession = new Map()
+const wheelGate = createWheelTurnGate()
 const wallGap = computed(() => ({
   compact: 6,
   comfortable: 10,
@@ -71,8 +86,39 @@ function imageKey(image: GalleryImage, index: number) {
   return String(image.imageUrl || image.id || image.filename || index)
 }
 
+function recordShape(key: string, shape: ImageShape) {
+  knownShapes.add(key)
+  if (shape !== 'normal' && imageShapes.value[key] !== shape) { imageShapes.value[key] = shape }
+}
+
+useViewerImageShape(
+  () => isImageViewerOpen.value ? viewerImage.value?.imageUrl : undefined,
+  url => knownShapes.has(url),
+  recordShape,
+)
+
+function layoutShape(image: GalleryImage, index: number) {
+  return props.arrangement === 'uniform' ? 'normal' : imageShapes.value[imageKey(image, index)] || 'normal'
+}
+
+function cardStyle(image: GalleryImage, index: number) {
+  const shape = layoutShape(image, index)
+  const ratio = imageRatios.value[imageKey(image, index)]
+  return {
+    'gridColumn': shape === 'wide' ? `span ${Math.min(2, columnCount.value)}` : undefined,
+    '--wall-image-ratio': (shape === 'wide' || shape === 'ultrawide') && ratio ? String(ratio) : undefined,
+    '--wall-image-padding': (shape === 'wide' || shape === 'ultrawide') && ratio ? `${100 / ratio}%` : undefined,
+  }
+}
+
 function isImageFailed(image: GalleryImage, index: number) {
   return !image.imageUrl || failedImageKeys.value.has(imageKey(image, index))
+}
+
+function retryImage(image: GalleryImage, index: number) {
+  const next = new Set(failedImageKeys.value)
+  next.delete(imageKey(image, index))
+  failedImageKeys.value = next
 }
 
 function markImageFailed(image: GalleryImage, index: number) {
@@ -81,11 +127,17 @@ function markImageFailed(image: GalleryImage, index: number) {
   failedImageKeys.value = next
 }
 
-/* 加载完成打标：写目标元素 class，不走响应式状态，平铺墙整批图片加载零重渲染。 */
-function onImgLoad(event: Event) {
+/* 常规影像直接打标；仅特殊比例更新响应式布局。 */
+function onImgLoad(event: Event, image: GalleryImage, index: number) {
   const target = event.target as HTMLImageElement
   if (target.naturalWidth > 0) {
     target.classList.add('is-loaded')
+    const shape = classifyImage(target.naturalWidth, target.naturalHeight)
+    const key = imageKey(image, index)
+    recordShape(key, shape)
+    if ((shape === 'wide' || shape === 'ultrawide') && imageRatios.value[key] !== target.naturalWidth / target.naturalHeight) {
+      imageRatios.value[key] = target.naturalWidth / target.naturalHeight
+    }
   }
 }
 
@@ -151,20 +203,26 @@ function navigateViewer(delta: number) {
   nextTick(() => imageViewerRef.value?.setActiveItem(next))
 }
 
-function toggleViewerImage() {
+function navigateLongViewer(delta: number) {
+  if (Date.now() < longNavigationLockUntil) { return }
+  longNavigationLockUntil = Date.now() + 300
+  navigateViewer(delta)
+}
+
+function toggleViewerImage(intent?: SelectionIntent) {
   const image = viewerImage.value
   if (!image || !props.selectionEnabled) {
     return
   }
-  emit('toggle', image)
+  emit('toggle', image, intent)
 }
 
-function toggleImage(image: GalleryImage | undefined, index: number) {
+function toggleImage(image: GalleryImage | undefined, index: number, intent?: SelectionIntent) {
   if (!image || !props.selectionEnabled) {
     return
   }
   selectImage(index)
-  emit('toggle', image)
+  emit('toggle', image, intent)
 }
 
 function onCardClick(index: number, event: MouseEvent) {
@@ -196,7 +254,9 @@ function updateColumnCount() {
   if (!container) {
     return
   }
-  columnCount.value = Math.max(1, Math.floor((container.clientWidth + wallGap.value) / (props.cardWidth + wallGap.value)))
+  const style = getComputedStyle(container)
+  const width = container.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight)
+  columnCount.value = Math.max(1, Math.floor((width + wallGap.value) / (props.cardWidth + wallGap.value)))
 }
 
 function focusCard(index: number) {
@@ -212,8 +272,23 @@ function focusCard(index: number) {
   })
 }
 
+/** Use actual grid geometry: spanning images must not break vertical navigation. */
+function adjacentRow(index: number, direction: number) {
+  const current = cardRefs.value[index]?.getBoundingClientRect()
+  if (!current) { return index }
+  const center = current.left + current.width / 2
+  const candidates = cardRefs.value.flatMap((card, i) => {
+    if (!card) { return [] }
+    const rect = card.getBoundingClientRect()
+    const delta = (rect.top - current.top) * direction
+    return delta > 2 ? [{ i, delta, distance: Math.abs(rect.left + rect.width / 2 - center) }] : []
+  })
+  candidates.sort((a, b) => Math.abs(a.delta - b.delta) > 2 ? a.delta - b.delta : a.distance - b.distance)
+  return candidates[0]?.i ?? Math.min(props.images.length - 1, Math.max(0, index + direction * columnCount.value))
+}
+
 function onItemKeydown(index: number, event: KeyboardEvent) {
-  // Enter/Space 已由页面级快捷键统一接管（回车=勾选当前预览图、空格=开关全屏），
+  // Enter/Space 已由页面级快捷键统一接管（回车=选中，Shift+回车=取消当前预览图、空格=开关全屏），
   // 不能在这里拦冒泡；卡片只负责方向键/Home/End 的网格移动（拦截冒泡防止页面重复导航）。
   let nextIndex: number | null = null
   if (event.key === 'ArrowLeft') {
@@ -223,10 +298,10 @@ function onItemKeydown(index: number, event: KeyboardEvent) {
     nextIndex = index + 1
   }
   else if (event.key === 'ArrowUp') {
-    nextIndex = index - columnCount.value
+    nextIndex = adjacentRow(index, -1)
   }
   else if (event.key === 'ArrowDown') {
-    nextIndex = index + columnCount.value
+    nextIndex = adjacentRow(index, 1)
   }
   else if (event.key === 'Home') {
     nextIndex = 0
@@ -260,6 +335,11 @@ function observeLoadSentinel() {
 watch(() => props.images, () => {
   visibleCount.value = Math.max(INITIAL_VISIBLE_COUNT, props.selectedIndex + 1)
   failedImageKeys.value = new Set()
+  const keys = new Set(props.images.map(imageKey))
+  imageShapes.value = Object.fromEntries(Object.entries(imageShapes.value).filter(([key]) => keys.has(key)))
+  imageRatios.value = Object.fromEntries(Object.entries(imageRatios.value).filter(([key]) => keys.has(key)))
+  for (const key of viewportSession.keys()) { if (!keys.has(key)) { viewportSession.delete(key) } }
+  for (const key of knownShapes) { if (!keys.has(key)) { knownShapes.delete(key) } }
   cardRefs.value = []
   nextTick(observeLoadSentinel)
 })
@@ -294,7 +374,7 @@ onUnmounted(() => {
   <section
     ref="wallScroller"
     v-loading="props.loading"
-    class="archive-wall"
+    class="archive-wall archive-scroll-region mrr-focus-surface"
     tabindex="-1"
     :style="wallStyle"
     aria-label="影像全景平铺"
@@ -307,8 +387,10 @@ onUnmounted(() => {
         class="archive-wall-card"
         :class="{
           active: index === props.selectedIndex,
+          [`shape-${layoutShape(image, index)}`]: true,
           checked: props.selectionEnabled && props.isSelected(image),
         }"
+        :style="cardStyle(image, index)"
         role="button"
         :aria-current="index === props.selectedIndex ? 'true' : undefined"
         :aria-pressed="props.selectionEnabled ? props.isSelected(image) : undefined"
@@ -323,23 +405,26 @@ onUnmounted(() => {
           <div
             v-if="isImageFailed(image, index)"
             class="archive-wall-placeholder"
-            role="img"
+            role="group"
             :aria-label="`第 ${index + 1} 张影像加载失败`"
           >
             <svg viewBox="0 0 48 48" aria-hidden="true">
               <path d="M8 11a3 3 0 0 1 3-3h26a3 3 0 0 1 3 3v19.76l-6.06-6.06a2 2 0 0 0-2.82 0l-2.4 2.4-6.68-6.68a2 2 0 0 0-2.82 0L8 31.64V11Zm0 26.28 12.64-12.64 6.68 6.68a2 2 0 0 0 2.82 0l2.4-2.4L40 36.4v.6a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3v.28ZM31 18a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" fill="currentColor" />
             </svg>
             <strong>加载失败</strong>
+            <el-button v-if="image.imageUrl" size="small" @click.stop="retryImage(image, index)" @keydown.stop>
+              重试
+            </el-button>
           </div>
           <img
-            v-else
+            v-else-if="shouldMountImage(cardRefs[index])"
             :key="image.imageUrl"
             :src="image.imageUrl"
             :alt="`第 ${index + 1} 张影像`"
             draggable="false"
             loading="lazy"
             decoding="async"
-            @load="onImgLoad"
+            @load="onImgLoad($event, image, index)"
             @error="markImageFailed(image, index)"
           >
         </div>
@@ -355,9 +440,11 @@ onUnmounted(() => {
             v-if="props.selectionEnabled"
             type="button"
             class="archive-wall-check"
+            aria-keyshortcuts="Enter Shift+Enter Space"
             :class="{ checked: props.isSelected(image) }"
             :aria-label="props.isSelected(image) ? `取消选择第 ${index + 1} 张影像` : `选择第 ${index + 1} 张影像`"
             :aria-pressed="props.isSelected(image)"
+            @keydown="handleSelectionControlKey($event, intent => toggleImage(image, index, intent))"
             @click.stop="toggleImage(image, index)"
           >
             <svg v-if="props.isSelected(image)" viewBox="0 0 16 16" width="10" height="10" aria-hidden="true">
@@ -382,44 +469,39 @@ onUnmounted(() => {
       正在加载更多（{{ displayedImages.length }}/{{ props.images.length }}）
     </div>
 
-    <ElImageViewer
+    <ArchiveFullscreenViewer
       v-if="isImageViewerOpen"
       ref="imageViewerRef"
-      :url-list="previewList"
-      :initial-index="imageViewerIndex"
-      :infinite="false"
-      hide-on-click-modal
-      :z-index="Z_INDEX.viewer"
-      teleported
+      :show-type-code="props.showTypeCode"
+      :urls="previewList"
+      :index="imageViewerIndex"
+      :is-long="Boolean(viewerLongReader)"
+      :session="viewportSession"
+      :wheel-gate="wheelGate"
       @close="closeImageViewer"
       @switch="handleImageViewerSwitch"
+      @navigate="navigateLongViewer"
     >
-      <!-- 底部工具条与右侧预览面板共用一份：页码放进胶囊内部，不再单独漂浮 -->
-      <template #toolbar="{ actions, reset, activeIndex }">
-        <PreviewViewerToolbar
-          :actions="actions"
-          :reset="reset"
-          :active-index="activeIndex"
-          :total="previewList.length"
+      <template #business="{ item, compact, menu }">
+        <PreviewActionBar
+          v-if="viewerImage"
+          inline
+          :item="item"
+          :compact="compact"
+          :menu="menu"
+          :image="viewerImage"
+          :index="imageViewerIndex"
+          :total="props.images.length"
+          :is-selected="props.isSelected(viewerImage)"
+          :show-selection-status="props.selectionEnabled"
+          :saving-type="props.savingType"
+          :show-type-code="props.showTypeCode"
+          @save-type="(image, type) => emit('saveType', image, type)"
+          @navigate="navigateViewer"
+          @toggle="toggleViewerImage"
         />
       </template>
-    </ElImageViewer>
-
-    <!-- 全屏查看时同一套「分类切换 + 翻页 + 选中」工具条：平铺模式没有 PreviewPanel，
-         这里必须自己挂一份，否则点开大图就只能看不能改。 -->
-    <PreviewActionBar
-      v-if="isImageViewerOpen && viewerImage"
-      :image="viewerImage"
-      :index="imageViewerIndex"
-      :total="props.images.length"
-      :is-selected="props.isSelected(viewerImage)"
-      :show-selection-status="props.selectionEnabled"
-      :saving-type="props.savingType"
-      :show-type-code="props.showTypeCode"
-      @save-type="(image, type) => emit('saveType', image, type)"
-      @navigate="navigateViewer"
-      @toggle="toggleViewerImage"
-    />
+    </ArchiveFullscreenViewer>
   </section>
 </template>
 
@@ -429,7 +511,7 @@ onUnmounted(() => {
   width: 100%;
   height: 100%;
   min-height: 0;
-  padding: var(--mrr-space-3) var(--mrr-space-3) 92px;
+  padding: var(--mrr-space-3);
   overflow: auto;
   background: var(--surface-muted);
   border: 1px solid var(--divider);
@@ -451,8 +533,8 @@ onUnmounted(() => {
   cursor: pointer;
   user-select: none;
   outline: none;
-  background: var(--surface);
-  border: 1px solid var(--divider);
+  background: var(--mrr-card);
+  border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-card);
   transition: border-color var(--mrr-motion-feedback) var(--mrr-ease-out), box-shadow var(--mrr-motion-feedback) var(--mrr-ease-out), transform var(--mrr-motion-press) var(--mrr-ease-out);
 }
@@ -541,8 +623,7 @@ onUnmounted(() => {
 
 .archive-wall-image-stage {
   position: relative;
-  display: grid;
-  place-items: center;
+  min-width: 0;
   min-height: 0;
   aspect-ratio: 3 / 4;
   overflow: hidden;
@@ -550,10 +631,38 @@ onUnmounted(() => {
   background: var(--surface-alt);
 }
 
-.archive-wall-image-stage img {
-  display: block;
+/* Preserve source order; never use dense packing. Wide strips use more
+ * horizontal room, vertical strips grow to a bounded preview height. */
+.archive-wall-card.shape-ultrawide {
+  grid-column: 1 / -1;
+}
+
+.shape-wide .archive-wall-image-stage {
+  aspect-ratio: var(--wall-image-ratio, 2 / 1);
+}
+
+.shape-ultrawide .archive-wall-image-stage {
+  aspect-ratio: var(--wall-image-ratio, 5 / 1);
+}
+
+.shape-tall .archive-wall-image-stage {
+  max-height: 720px;
+  aspect-ratio: 1 / 2;
+}
+
+/* Keep intrinsic scan dimensions out of grid sizing. The image and fallback
+ * occupy the exact same reserved stage, even for very tall/wide scans. */
+.archive-wall-image-stage > img,
+.archive-wall-image-stage > .archive-wall-placeholder {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
   width: 100%;
   height: 100%;
+}
+
+.archive-wall-image-stage img {
+  display: block;
   object-fit: contain;
 }
 
@@ -564,6 +673,10 @@ onUnmounted(() => {
     height: 0;
     padding-top: 133.3333%;
   }
+
+  .shape-wide .archive-wall-image-stage { padding-top: var(--wall-image-padding, 50%); }
+  .shape-ultrawide .archive-wall-image-stage { padding-top: var(--wall-image-padding, 20%); }
+  .shape-tall .archive-wall-image-stage { padding-top: min(200%, 720px); }
 
   .archive-wall-image-stage > img,
   .archive-wall-image-stage > .archive-wall-placeholder {
@@ -681,7 +794,7 @@ onUnmounted(() => {
 /* stylelint-disable-next-line media-feature-range-notation -- Chrome 86 不支持范围媒体查询 */
 @media (max-width: 720px) {
   .archive-wall {
-    padding: 8px 8px 112px;
+    padding: 8px;
   }
 }
 </style>

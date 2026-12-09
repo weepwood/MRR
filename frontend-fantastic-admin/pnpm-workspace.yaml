@@ -29,13 +29,13 @@ overrides:
   terser: 5.51.3
   vite-plugin-fake-server>esbuild: 0.28.1
 
+# Temporary version-scoped overlay ownership fix; remove after upstream regression passes.
+patchedDependencies:
+  element-plus@2.14.3: patches/element-plus@2.14.3.patch
+
 # Known hooks already skipped by the validated build. New hooks require review.
 ignoredBuiltDependencies:
   - '@parcel/watcher'
   - core-js
   - esbuild
   - simple-git-hooks
-
-# Temporary version-scoped overlay ownership fix; remove after upstream regression passes.
-patchedDependencies:
-  element-plus@2.14.3: patches/element-plus@2.14.3.patch

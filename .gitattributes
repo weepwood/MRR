@@ -48,3 +48,6 @@ Dockerfile text eol=lf
 *.woff2 binary
 *.eot binary
 *.class binary
+
+# 生成的统一 diff 上下文以空格标记，随后保留上游 Tab 缩进；不修改补丁字节。
+frontend-fantastic-admin/patches/element-plus@2.14.3.patch whitespace=-space-before-tab

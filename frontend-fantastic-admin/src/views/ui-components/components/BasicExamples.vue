@@ -150,14 +150,14 @@ const options = [{ label: '本地示例', value: 'local' }, { label: '归档示�
         />
       </div>
       <div class="segmented-example">
-        <span class="example-note">标准 40px</span>
+        <span class="example-note">标准 36px</span>
         <el-segmented
           v-model="segmentChoice" aria-label="分段选择示例"
           :options="[{ label: '隐藏', value: 'hidden' }, { label: '半隐藏', value: 'semi-hidden' }, { label: '不隐藏', value: 'visible' }]"
         />
       </div>
       <div class="segmented-example">
-        <span class="example-note">大号 44px</span>
+        <span class="example-note">大号 40px</span>
         <el-segmented
           v-model="largeSegmentChoice" size="large" aria-label="大号分段选择示例"
           :options="[{ label: '列表', value: 'list' }, { label: '卡片', value: 'card' }]"

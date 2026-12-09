@@ -38,7 +38,7 @@ interface Explorer {
   previewLoading: boolean
   selectedEntry?: ReturnType<typeof image> | null
 }
-const globalOptions = { stubs: Object.fromEntries(['el-card', 'el-icon', 'el-tooltip', 'el-tag', 'el-button', 'el-input', 'el-button-group', 'el-breadcrumb', 'el-breadcrumb-item', 'el-empty', 'el-table', 'el-table-column', 'el-dialog', 'el-image', 'el-alert'].map(name => [name, true])), directives: { loading: () => {} } }
+const globalOptions = { stubs: Object.fromEntries(['el-card', 'el-icon', 'MrrTooltip', 'el-tag', 'el-button', 'el-input', 'el-button-group', 'el-breadcrumb', 'el-breadcrumb-item', 'el-empty', 'el-table', 'el-table-column', 'el-dialog', 'el-image', 'el-alert'].map(name => [name, true])), directives: { loading: () => {} } }
 const wrappers: ReturnType<typeof shallowMount>[] = []
 async function setup() {
   const wrapper = shallowMount(OssFileExplorer, { global: globalOptions })

@@ -196,3 +196,17 @@ test('返回查询后忽略迟到的身份证响应，不继续请求旧病案�
     releaseLookup()
   }
 })
+
+test('查询区间和 OCR 说明可从键盘访问统一提示', async ({ page }) => {
+  await openPage(page)
+  for (const [selector, text] of [['.left-top h3 span', '查询 2018 - 2020 期间的住院记录'], ['.type-header h3 span', 'OCR分类，可能存在部分图片分类错误']]) {
+    const trigger = page.locator(selector)
+    await trigger.focus()
+    await expect(trigger).toBeFocused()
+    const tip = page.locator('.mrr-tooltip:visible').filter({ hasText: text })
+    await expect(tip).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(tip).toBeHidden()
+    await expect(trigger).toBeFocused()
+  }
+})

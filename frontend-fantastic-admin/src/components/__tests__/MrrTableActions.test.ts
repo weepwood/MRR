@@ -12,8 +12,9 @@ const stubs = {
     props: ['name'],
     template: '<i :data-icon="name" />',
   },
-  'el-tooltip': {
-    template: '<span class="tooltip-stub"><slot /></span>',
+  'MrrTooltip': {
+    props: ['content'],
+    template: '<span class="tooltip-stub" :data-content="content"><slot /></span>',
   },
   'el-button': {
     props: ['disabled', 'loading'],
@@ -150,6 +151,10 @@ describe('mrrTableActions', () => {
 
     const button = wrapper.find('[aria-label="删除"]')
     expect(button.attributes('disabled')).toBeDefined()
+    const reason = wrapper.get('.mrr-table-actions__button-wrap')
+    expect(reason.attributes('tabindex')).toBe('0')
+    expect(reason.attributes('aria-label')).toBe('删除：当前记录不能删除')
+    expect(wrapper.get('.tooltip-stub').attributes('data-content')).toBe('当前记录不能删除')
     await button.trigger('click')
     expect(wrapper.emitted('select')).toBeUndefined()
   })

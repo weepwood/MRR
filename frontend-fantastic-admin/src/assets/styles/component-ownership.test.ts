@@ -64,13 +64,7 @@ describe('唯一基础控件归属', () => {
     const pending: Record<string, Record<string, number>> = {
       dialog: {},
       drawer: {},
-      tooltip: {
-        'components/MrrStorageBrowser/index.vue': 1,
-        'components/MrrTableActions/index.vue': 1,
-        'views/home/DashboardWorkspace.vue': 1,
-        'views/permissions/index.vue': 1,
-        'views/scan-img/index.vue': 2,
-      },
+      tooltip: {},
     }
     const owners: Record<string, string> = {
       dialog: 'components/MrrDialog/index.vue',

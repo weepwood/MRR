@@ -2,6 +2,7 @@ import { ElButton, ElDialog, ElDrawer, ElDropdown, ElDropdownItem, ElDropdownMen
 import { createApp, h, ref } from 'vue'
 import MrrDialog from '../../src/components/MrrDialog/index.vue'
 import MrrDrawer from '../../src/components/MrrDrawer/index.vue'
+import MrrTableActions from '../../src/components/MrrTableActions/index.vue'
 import MrrTooltip from '../../src/components/MrrTooltip/index.vue'
 import { applyThemePalette } from '../../src/utils/theme-palette'
 import '@unocss/reset/tailwind-compat.css'
@@ -23,6 +24,7 @@ createApp({
     const wrapped = ref(false)
     const dialog = ref(false)
     const nativeDialog = ref(false)
+    const selectedAction = ref('未执行')
     // Model-driven interruption, not a click through the modal mask.
     window.addEventListener('mrr-review-toggle', (event) => {
       const { target, open } = (event as CustomEvent<{ target: string, open: boolean }>).detail
@@ -37,6 +39,15 @@ createApp({
       h(ElDropdown, { trigger: 'click' }, { default: () => h(ElButton, {}, () => '打开菜单'), dropdown: () => h(ElDropdownMenu, {}, () => [h(ElDropdownItem, {}, () => '菜单选项'), h(ElDropdownItem, { disabled: true }, () => '不可用菜单')]) }),
       h(ElPopover, { trigger: 'click', width: 300, placement: 'bottom', effect: 'light' }, { reference: () => h(ElButton, {}, () => '打开气泡'), default: () => h('p', {}, '合成气泡内容') }),
       h(MrrTooltip, { content: '合成提示内容', showAfter: 300 }, () => h(ElButton, {}, () => '提示触发器')),
+      h(MrrTableActions, {
+        actions: [
+          { key: 'view', label: '合成查看', icon: 'i-lucide:eye' },
+          { key: 'remove', label: '合成删除', icon: 'i-lucide:trash-2', disabled: true, disabledReason: '合成记录不可删除' },
+        ],
+        maxInline: 2,
+        onSelect: (key: string) => { selectedAction.value = key },
+      }),
+      h('output', { 'data-testid': 'table-action-result' }, selectedAction.value),
       h(ElDrawer, { 'modelValue': native.value, 'onUpdate:modelValue': (v: boolean) => native.value = v, 'title': '原生抽屉示例', 'size': '460px', 'appendToBody': true, 'destroyOnClose': true }, { default: () => h('div', { style: 'min-height:110vh' }, '合成抽屉内容'), footer: () => h(ElButton, { onClick: () => native.value = false }, () => '完成') }),
       h(MrrDialog, { 'modelValue': dialog.value, 'onUpdate:modelValue': (v: boolean) => dialog.value = v, 'title': '封装弹窗示例', 'showCancelButton': true }, { default: () => h('p', {}, '合成弹窗内容') }),
       h(ElDialog, { 'modelValue': nativeDialog.value, 'onUpdate:modelValue': (v: boolean) => nativeDialog.value = v, 'title': '原生弹窗示例', 'appendToBody': true, 'destroyOnClose': true }, { default: () => h('p', {}, '合成弹窗内容') }),

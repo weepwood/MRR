@@ -12,6 +12,7 @@ import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import MrrTooltip from '@/components/MrrTooltip/index.vue'
 import { confirmDanger } from '@/composables/useDangerConfirm'
 import { useUserStore } from '@/store/modules/user'
 import { PERMISSION_DEFINITIONS, PERMISSION_HIERARCHY } from '@/utils/permission'
@@ -348,15 +349,15 @@ onMounted(loadPermissions)
                 <section v-for="[category, defs] in permsByCategory(viewDirectPermsFor(role))" :key="category">
                   <span class="category-label">{{ category }}</span>
                   <div class="permission-tags">
-                    <el-tooltip
+                    <MrrTooltip
                       v-for="def in defs"
                       :key="def.value"
                       :content="def.label + (def.children.length ? `；继承 ${getAllChildren(def.value).map(permLabel).join('、')}` : '')"
                     >
-                      <el-tag size="small" :type="def.children.length ? 'primary' : 'info'">
+                      <el-tag tabindex="0" size="small" :type="def.children.length ? 'primary' : 'info'">
                         {{ def.shortLabel }}
                       </el-tag>
-                    </el-tooltip>
+                    </MrrTooltip>
                   </div>
                 </section>
               </div>

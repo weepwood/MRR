@@ -5,6 +5,7 @@ import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, ref, wat
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import MrrCursorPagination from '@/components/MrrCursorPagination/index.vue'
 import MrrIllustration from '@/components/MrrIllustration/index.vue'
+import MrrTooltip from '@/components/MrrTooltip/index.vue'
 import { Z_INDEX } from '@/constants/z-index'
 import { copyText as copyToClipboard } from '@/utils/copy-text'
 import { entryType, formatDate, formatFileSize, isImage } from './presentation'
@@ -331,11 +332,11 @@ onBeforeUnmount(() => {
     <div class="source-bar">
       <div class="source-identity">
         <slot name="source" />
-        <el-tooltip v-if="sourceDetail" :content="sourceDetail.value" placement="top">
+        <MrrTooltip v-if="sourceDetail" :content="sourceDetail.value" placement="top">
           <button type="button" class="source-info" :aria-label="sourceDetail.label">
             <Info :size="16" aria-hidden="true" />
           </button>
-        </el-tooltip>
+        </MrrTooltip>
       </div>
       <div class="source-actions">
         <span ref="maximizeAnchor" class="maximize-anchor">

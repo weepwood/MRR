@@ -13,6 +13,7 @@ import { useRouter } from 'vue-router'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
+import MrrTooltip from '@/components/MrrTooltip/index.vue'
 import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { hasPermission } from '@/utils/session'
@@ -817,11 +818,11 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
             </div>
 
             <div v-if="editMode" class="dashboard-widget__tools" @click.stop>
-              <el-tooltip content="拖动小组件" placement="top">
+              <MrrTooltip content="拖动小组件" placement="top">
                 <el-button text circle size="small" class="drag-handle" aria-label="拖动小组件">
                   <FaIcon name="i-lucide:grip-vertical" />
                 </el-button>
-              </el-tooltip>
+              </MrrTooltip>
               <el-dropdown trigger="click" @command="handleWidgetCommand($event, widget)">
                 <el-button text circle size="small" aria-label="小组件设置">
                   <FaIcon name="i-lucide:ellipsis" />

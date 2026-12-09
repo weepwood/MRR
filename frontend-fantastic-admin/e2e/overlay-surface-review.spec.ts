@@ -224,3 +224,54 @@ test('同时打开两个浮层，先退出任意一个都不提前释放滚动�
     await expect(page.locator('body')).not.toHaveClass(/el-popup-parent--hidden/)
   }
 })
+
+for (const palette of ['mrr', 'gr8r'] as const) {
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`${palette}/${scheme} 表格提示焦点、禁用原因及初次延迟取消`, async ({ page }) => {
+      await page.route('**/__overlay-surface-review?*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="/e2e/fixtures/overlay-surface-review.ts"></script></html>' }))
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.goto(`/__overlay-surface-review?palette=${palette}&scheme=${scheme}`)
+      const enabled = page.getByRole('button', { name: '合成查看', exact: true })
+      const disabled = page.getByRole('button', { name: '合成删除', exact: true })
+      const reason = page.getByRole('group', { name: '合成删除：合成记录不可删除' })
+      const tip = page.locator('.mrr-tooltip:visible').filter({ hasText: '合成查看' })
+      const blockedTip = page.locator('.mrr-tooltip:visible').filter({ hasText: '合成记录不可删除' })
+      const result = page.getByTestId('table-action-result')
+      await enabled.focus()
+      await expect(tip).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(tip).toBeHidden()
+      await expect(enabled).toBeFocused()
+      await enabled.blur()
+      await enabled.hover()
+      await page.keyboard.press('Escape')
+      // Wait through the full show delay: not just the instant Escape is pressed.
+      const opened = await page.evaluate(() => new Promise<boolean>((resolve) => {
+        let visible = false
+        const interval = window.setInterval(() => {
+          visible ||= [...document.querySelectorAll('.mrr-tooltip')].some(el => el.textContent?.includes('合成查看') && el.getAttribute('aria-hidden') === 'false' && getComputedStyle(el).display !== 'none')
+        }, 16)
+        window.setTimeout(() => { clearInterval(interval); resolve(visible) }, 450)
+      }))
+      expect(opened).toBe(false)
+      await page.mouse.move(0, 0)
+      await enabled.focus()
+      await expect(tip).toBeVisible()
+      await enabled.press('Enter')
+      await expect(result).toHaveText('view')
+      await page.keyboard.press('Tab')
+      await expect(reason).toBeFocused()
+      await expect(disabled).toBeDisabled()
+      await expect(blockedTip).toBeVisible()
+      await page.keyboard.press('Enter')
+      await page.keyboard.press('Space')
+      await expect(result).toHaveText('view')
+      await page.keyboard.press('Escape')
+      await expect(blockedTip).toBeHidden()
+      await expect(reason).toBeFocused()
+      await reason.blur()
+      await reason.hover()
+      await expect(blockedTip).toBeVisible()
+    })
+  }
+}

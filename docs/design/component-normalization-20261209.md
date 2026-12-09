@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | 1 普通弹窗 | ElDialog 17，MrrDialog 12 | 17 处原生静态调用全部收口；当前 ElDialog 0 / MrrDialog 29（不含底层 owner、展厅） |
 | 2 抽屉和确认框 | ElDrawer 3，MrrDrawer 2；ElMessageBox.confirm 3，actionDialog.confirm 29 | 已收口 3/3 抽屉、3/3 确认框；原生静态旁路门禁清零 |
-| 3 Tooltip | ElTooltip 6，MrrTooltip 7 | 优先 MrrTableActions，保留禁用原因可见、启用按钮键盘焦点、Escape 与触屏；存储/阅读器特殊提示单独验证 |
+| 3 Tooltip | ElTooltip 6，MrrTooltip 7 | 6/6 原生静态调用收口，公共表格焦点/禁用原因/延迟取消及各业务调用已验证 |
 | 4 页签/分段 | ElTabs 6，MrrSegmentedTabs 3，ElSegmented 7，ElRadioGroup 21 | 先按内容页签/单值选择/卡片单选分类；共享选中层几何、动效及键盘契约，不强行把 radio 变成 tab |
 | 5 状态与反馈 | ElTag 90，MrrStatusTag 16；ElEmpty 1，AppEmpty 46；ElSkeleton 5，AppLoading 36 | 仅业务状态收口至统一语义色；分类/方法/HTTP 状态码按真实含义保留，失败不伪装空态；骨架匹配最终布局 |
 | 6 业务分区与筛选 | ElCard 6，MrrSectionCard 72；ElButton 456，MrrFilterActionButton 34 | 只收口同类分区和搜索/重置行为，指标卡及普通按钮不机械封装 |
@@ -91,3 +91,11 @@
 - 三处原生 ElMessageBox.confirm（Manifest 恢复、修复工单操作、异常人工决策）统一使用 actionDialog.confirm。保留文案、操作按钮、警告类型、提交锁及 generation/权限检查；只将 ActionDialogCancelled 当作正常取消，其他异常进入原错误路径。旧确认不能绕过病案/异常切换与权限撤销。嵌套确认使用共享高层级，关闭后父抽屉仍持有滚动锁。不新增确认队列实现或改动底层补丁。
 - 静态归属门禁：drawer 清单清空，增加 ElMessageBox 直接方法调用检查；非展厅业务 Vue 中只剩 MrrDrawer 自己使用 ElDrawer；不是动态别名调用的全量审计。剩余 6 处 Tooltip 待迁移。此次定向 ESLint 修复包含 ArchiveMigrationHistory.vue 和对应 E2E 的既有格式问题，未全仓格式化。
 - 验证：25 个文件 242/242 定向单测（含三项新迟到确认用例、归属 18 项、队列原契约），Chromium 34/34（六个 spec：业务抽屉、修复工单取消/审批/执行/复验、异常决策嵌套层级和滚动锁、四主题及窄屏、快速重开/焦点恢复），TypeScript、定向 ESLint、公共 overlay-shells Stylelint、diff 检查通过。Manifest 恢复确认仅本轮单元测试覆盖；未逐个采样三个业务抽屉的全部动效、未执行全量单测/生产构建/真实 Chrome86/医院现场或真实 OSS 写入；历史全仓 lint 债务仍未收口。回滚使用本次提交 revert，不需要数据迁移。
+
+
+## 第三期：Tooltip 归一化
+
+- 基线 4542bc6a。六处原生 Tooltip（表格操作、存储来源、首页拖动手柄、权限标签、影像查询区间及 OCR 分类说明）统一使用 MrrTooltip；共享轻量提示外观、默认 300ms 延迟、hover/focus、Escape 关闭，保留 right-start 等原 placement 及原业务文案。MrrInfoTip 的点击固定/触屏交互及菜单 title 不改。
+- 公共表格启用操作以真实按钮为直接触发器，不用额外焦点代理；禁用操作保留原生 disabled，有明确禁用原因时外层提供可聚焦说明及可访问名称；Enter/Space 不执行禁用操作。原权限过滤、面板加载锁、事件和溢出菜单逻辑不变。权限标签与两个查询说明添加键盘焦点入口；不新增浮层库或改变设计令牌。
+- MrrTooltip 在触发器 hover/focus 时注册 Escape 监听，取消首次显示延迟和已显示的提示；退出、触发器清理、停用和卸载注销监听，不给空闲表格行注册 document 监听，不阻断上层弹窗 Escape。依赖现有 Element Plus 暴露的 popperRef.triggerRef 和 onClose 接口，后续依赖升级需复验。静态归属清单 dialog/drawer/tooltip 全空，原生确认调用门禁仍生效；不代表动态别名及原生 title 全部统一。
+- 验证：22 文件 165/165 定向单测、归属 18/18；Chromium 54/54 完整专项，另首页拖动手柄/权限继承说明 2/2（分轮，共 56 个不同用例），包括四主题表格首次延迟 Escape、焦点、禁用原因、Enter/Space、Nginx/OSS 来源、查询区间/OCR 说明及工单和浮层回归。初次 Stylelint 属性顺序及 TooltipProps 导出名错误已修正，首页补充用例首次因未悬停显示布局入口而超时，修正测试步骤后通过。最终 TypeScript、定向 lint、diff 检查通过。未进行完整触屏 tooltip 行为矩阵、全量单测/生产构建/真实 Chrome86 或医院现场验收；全仓 lint 债务仍独立跟踪。下一阶段按内容页签、分段选择和单选组语义归一化，不机械替换。

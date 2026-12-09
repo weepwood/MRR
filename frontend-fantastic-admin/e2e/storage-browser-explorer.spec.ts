@@ -174,3 +174,18 @@ test('OSS 路径栏粘贴文件 key 会进入父目录并选中该文件', async
   await expect(address).toHaveValue('medical-records/0012/00123456-00789124/')
   await expect(page.getByRole('button', { name: '0001.jpg', exact: true })).toHaveAttribute('aria-pressed', 'true')
 })
+
+for (const [path, label] of [['/nginx-browser', '查看节点根地址'], ['/oss-browser', '查看 Endpoint']]) {
+  test(`${path} 来源说明支持键盘提示和关闭`, async ({ page }) => {
+    await page.goto(path)
+    const trigger = page.getByRole('button', { name: label, exact: true })
+    await trigger.focus()
+    await expect(trigger).toBeFocused()
+    const tip = page.locator('.mrr-tooltip:visible')
+    await expect(tip).toHaveCount(1)
+    await expect(tip).not.toBeEmpty()
+    await page.keyboard.press('Escape')
+    await expect(tip).toHaveCount(0)
+    await expect(trigger).toBeFocused()
+  })
+}

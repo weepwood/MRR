@@ -7,6 +7,7 @@ import { getBAHByIdCard } from '@/api/modules/search'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
+import MrrTooltip from '@/components/MrrTooltip/index.vue'
 import { getMedicalRecordTypeLabel, MEDICAL_RECORD_TYPE_CODES } from '@/constants/medical-record-types'
 import { Z_INDEX } from '@/constants/z-index'
 import { isMotionEnabled } from '@/utils/motion-preference'
@@ -599,9 +600,9 @@ watch(selectedImageIndex, () => {
         <!-- 上半部分：病案查询结果列表 -->
         <div class="left-top">
           <h3>
-            <el-tooltip class="box-item" effect="dark" :content="contentNotice" placement="right-start">
-              <span>查询出 {{ idSearchResults.length }} 份住院病案</span>
-            </el-tooltip>
+            <MrrTooltip :content="contentNotice" placement="right-start">
+              <span tabindex="0">查询出 {{ idSearchResults.length }} 份住院病案</span>
+            </MrrTooltip>
           </h3>
           <!-- 加载中提示 -->
           <div v-if="idSearchLoading" class="id-results-empty">
@@ -647,9 +648,9 @@ watch(selectedImageIndex, () => {
         <div class="left-bottom">
           <div class="type-header">
             <h3>
-              <el-tooltip class="box-item" effect="dark" content="OCR分类，可能存在部分图片分类错误" placement="right-start">
-                <span>病案类型</span>
-              </el-tooltip>
+              <MrrTooltip content="OCR分类，可能存在部分图片分类错误" placement="right-start">
+                <span tabindex="0">病案类型</span>
+              </MrrTooltip>
             </h3>
             <!-- 缩略图视图模式切换按钮 -->
             <div class="thumbs-toolbar">

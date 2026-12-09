@@ -39,7 +39,7 @@ function mountPage() {
     global: {
       stubs: {
         'el-image': ElImageStub,
-        'el-tooltip': { template: '<span><slot /></span>' },
+        'MrrTooltip': { template: '<span><slot /></span>' },
         'el-icon': { template: '<span><slot /></span>' },
         'el-button': { emits: ['click'], template: '<button @click="$emit(\'click\')"><slot /></button>' },
         'AppLoading': { template: '<div class="app-loading" />' },

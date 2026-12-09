@@ -47,6 +47,26 @@ describe('唯一基础控件归属', () => {
     expect(fs.readFileSync(path.join(root, 'layouts/components/Topbar/Tabbar/index.vue'), 'utf8')).toContain('virtual-triggering')
   })
 
+  it('命令菜单、账号菜单和虚拟上下文菜单各有唯一原生归属', () => {
+    const expected = {
+      'components/AccountButton/index.vue': 1,
+      'components/MrrCommandMenu/index.vue': 1,
+      'layouts/components/Topbar/Tabbar/index.vue': 1,
+    }
+    const actual: Record<string, number> = {}
+    for (const file of sources(root).filter(file => file.endsWith('.vue'))) {
+      const relative = path.relative(root, file).split(path.sep).join('/')
+      if (relative.startsWith('views/ui-components/')) { continue }
+      const source = fs.readFileSync(file, 'utf8')
+      const tags = [...source.matchAll(/<(?:el-dropdown|ElDropdown)(?=[\s/>])[^>]*>/g)]
+      if (!tags.length) { continue }
+      actual[relative] = tags.length
+      const surface = relative.includes('AccountButton') ? 'mrr-account-menu' : relative.includes('Tabbar') ? 'mrr-context-menu' : 'mrr-command-menu'
+      for (const [tag] of tags) { expect(tag, relative).toContain(surface) }
+    }
+    expect(actual).toEqual(expected)
+  })
+
   it('对话框和抽屉使用唯一底层实现', () => {
     for (const component of ['FaModal', 'FaDrawer']) {
       expect(fs.existsSync(path.join(root, 'ui/components', component))).toBe(false)

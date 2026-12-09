@@ -11,6 +11,7 @@ import { useWindowSize } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
 import { computed, defineAsyncComponent, nextTick, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import MrrCommandMenu from '@/components/MrrCommandMenu/index.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
@@ -827,7 +828,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
                   <FaIcon name="i-lucide:grip-vertical" />
                 </el-button>
               </MrrTooltip>
-              <el-dropdown trigger="click" @command="handleWidgetCommand($event, widget)">
+              <MrrCommandMenu @command="handleWidgetCommand($event, widget)">
                 <el-button text circle size="small" aria-label="小组件设置">
                   <FaIcon name="i-lucide:ellipsis" />
                 </el-button>
@@ -841,20 +842,20 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
                       {{ widget.pinned ? '取消置顶' : '置顶' }}
                     </el-dropdown-item>
                     <el-dropdown-item divided command="size:small">
-                      标准大小
+                      <FaIcon name="i-lucide:square" />标准大小
                     </el-dropdown-item>
                     <el-dropdown-item command="size:wide">
-                      宽卡片
+                      <FaIcon name="i-lucide:rectangle-horizontal" />宽卡片
                     </el-dropdown-item>
                     <el-dropdown-item command="size:large">
-                      大卡片
+                      <FaIcon name="i-lucide:layout-grid" />大卡片
                     </el-dropdown-item>
                     <el-dropdown-item divided command="hide">
                       <FaIcon name="i-lucide:eye-off" />隐藏组件
                     </el-dropdown-item>
                   </el-dropdown-menu>
                 </template>
-              </el-dropdown>
+              </MrrCommandMenu>
             </div>
             <!-- 整卡可点，头部箭头是唯一的入口暗示；底部不再重复「进入模块 →」。 -->
             <div v-else-if="widget.id === 'archive'" class="archive-header-actions" @click.stop @keydown.stop>

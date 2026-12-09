@@ -839,6 +839,22 @@ test('打印标题与病案号同行，影像数量旁仅保留排序图标', as
   await expect(sort).toHaveText('')
   const labels = () => list.locator('.print-thumbnail').evaluateAll(els => els.map(el => el.getAttribute('aria-label')))
   const original = await labels()
+  await sort.focus()
+  await sort.press('Enter')
+  const menu = page.locator('.mrr-command-menu.print-studio-popper:visible')
+  await expect(menu).toBeVisible()
+  await expect(menu.getByRole('menuitem')).toHaveCount(3)
+  await expect(menu.locator('.el-popper__arrow')).toHaveCount(0)
+  await expect.poll(() => menu.evaluate((el) => {
+    const surface = el.getBoundingClientRect()
+    const overlay = document.querySelector('.print-studio-dialog')!.closest('.el-overlay')!
+    return Number(getComputedStyle(el).zIndex) > Number(getComputedStyle(overlay).zIndex)
+      && surface.left >= 0 && surface.right <= innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1
+  })).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect(dialog).toBeVisible()
+  await expect(sort).toBeFocused()
   await sort.click()
   await page.getByText('反向顺序', { exact: true }).click()
   expect(await labels()).toEqual([...original].reverse())

@@ -4,6 +4,7 @@ import type { PrintPlan, PrintSettings } from '../../utils/print-document'
 import type { PrintPreset } from '../../utils/print-presets'
 import { ArrowDownWideNarrow, ArrowLeft, ArrowRight, Ellipsis, GripVertical, PanelLeft, PanelRight, Pencil, Printer, X } from 'lucide-vue-next'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import MrrCommandMenu from '@/components/MrrCommandMenu/index.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import { Z_INDEX } from '@/constants/z-index'
 import { getTypeLabel } from '../../constants'
@@ -397,7 +398,7 @@ function confirm() {
           <strong>待打印影像</strong>
           <div class="print-list-tools">
             <span>{{ items.length }} 张</span>
-            <el-dropdown popper-class="print-studio-popper" trigger="click" :disabled="items.length < 2 || printing" @command="(command: string) => command === 'reverse' ? (items.reverse(), index = 0) : sortItems(command === 'type')">
+            <MrrCommandMenu popper-class="print-studio-popper" :disabled="items.length < 2 || printing" @command="(command: string) => command === 'reverse' ? (items.reverse(), index = 0) : sortItems(command === 'type')">
               <el-button text size="small" class="print-sort-button" :icon="ArrowDownWideNarrow" :disabled="items.length < 2 || printing" aria-label="排序" title="排序" />
               <template #dropdown>
                 <el-dropdown-menu>
@@ -412,7 +413,7 @@ function confirm() {
                   </el-dropdown-item>
                 </el-dropdown-menu>
               </template>
-            </el-dropdown>
+            </MrrCommandMenu>
           </div>
         </div>
         <div class="print-thumbnail-list">
@@ -499,19 +500,19 @@ function confirm() {
             <el-option v-for="preset in presets" :key="preset.name" :label="preset.name" :value="preset.name" />
           </el-select>
           <div class="print-preset-actions">
-            <span v-if="presetModified" class="print-modified" role="status">已修改</span><el-dropdown trigger="click" popper-class="print-studio-popper" :disabled="!presetsAvailable || printing" @command="presetCommand">
+            <span v-if="presetModified" class="print-modified" role="status">已修改</span><MrrCommandMenu popper-class="print-studio-popper" :disabled="!presetsAvailable || printing" @command="presetCommand">
               <el-button text size="small" :icon="Ellipsis" aria-label="预设管理" :disabled="!presetsAvailable || printing" /><template #dropdown>
                 <el-dropdown-menu>
                   <el-dropdown-item command="save" :disabled="presets.length >= MAX_PRINT_PRESETS">
                     另存为
                   </el-dropdown-item><el-dropdown-item command="update" :disabled="!activePreset || !presetModified">
                     更新
-                  </el-dropdown-item><el-dropdown-item command="delete" :disabled="!activePreset">
+                  </el-dropdown-item><el-dropdown-item command="delete" class="mrr-command-menu__danger" :disabled="!activePreset">
                     删除
                   </el-dropdown-item>
                 </el-dropdown-menu>
               </template>
-            </el-dropdown>
+            </MrrCommandMenu>
           </div>
           <div v-if="presetEditing" class="print-preset-edit">
             <el-input v-model="presetName" maxlength="32" placeholder="预设名称（勿填写患者信息）" aria-label="预设名称" @keydown.enter.prevent="savePreset" />

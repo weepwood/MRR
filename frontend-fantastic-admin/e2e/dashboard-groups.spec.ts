@@ -77,7 +77,32 @@ test('直接编辑关闭时保留编辑内容直至遮罩退出', async ({ page 
   await page.goto('/')
   await page.locator('.dashboard-header').hover()
   await page.getByRole('button', { name: '调整布局' }).click()
-  await page.locator('[data-widget-id="archive"]').getByRole('button', { name: '小组件设置' }).click()
+  const trigger = page.locator('[data-widget-id="archive"]').getByRole('button', { name: '小组件设置' })
+  await trigger.focus()
+  await trigger.press('Enter')
+  const menu = page.locator('.mrr-command-menu:visible')
+  await expect(menu).toBeVisible()
+  await expect(menu.getByRole('menuitem')).toHaveCount(6)
+  await expect(menu.getByRole('separator')).toHaveCount(2)
+  await expect(menu.locator('.el-popper__arrow')).toHaveCount(0)
+  await expect.poll(() => menu.evaluate((el) => {
+    const rows = [...el.querySelectorAll('[role="menuitem"]')]
+    const boxes = rows.map(row => row.getBoundingClientRect())
+    const icons = rows.map(row => row.querySelector('i, svg')!.getBoundingClientRect())
+    const surface = el.getBoundingClientRect()
+    return boxes.every((r, i) => Math.abs(r.height - 32) <= 1 && Math.abs(icons[i]!.width - 16) <= 1 && Math.abs(icons[i]!.left - icons[0]!.left) <= 1)
+      && surface.left >= 0 && surface.right <= innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1
+  })).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+  await trigger.press('Enter')
+  await expect(menu).toBeVisible()
+  // Escape while the trigger still owns focus, before menu focus handoff.
+  await trigger.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+  await trigger.click()
   await page.getByRole('menuitem', { name: '编辑设置' }).click()
   const editor = page.getByRole('dialog', { name: '编辑小组件' })
   await expect(editor).toBeVisible()
@@ -88,7 +113,7 @@ test('直接编辑关闭时保留编辑内容直至遮罩退出', async ({ page 
     button.click()
     for (let i = 0; i < 25; i++) {
       await new Promise(requestAnimationFrame)
-      if (shell.offsetWidth) { frames.push({ title: shell.querySelector('.el-dialog__title')?.textContent?.trim(), width: shell.offsetWidth }) }
+      if (shell.offsetWidth) { frames.push({ title: shell.querySelector('.mrr-overlay-title')?.textContent?.trim(), width: shell.offsetWidth }) }
     }
     return frames
   })

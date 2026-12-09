@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { MrrTableAction } from './types'
 import { computed, inject } from 'vue'
+import MrrCommandMenu from '@/components/MrrCommandMenu/index.vue'
 import { mrrDataTablePanelLoadingKey } from '../MrrDataTablePanel/context'
 import MrrTooltip from '../MrrTooltip/index.vue'
 
@@ -109,13 +110,10 @@ defineExpose({ availableActions, inlineActions, overflowActions })
       </el-button>
     </MrrTooltip>
 
-    <el-dropdown
+    <MrrCommandMenu
       v-if="overflowActions.length"
-      trigger="click"
-      placement="bottom-end"
       :teleported="true"
       :popper-class="props.appearance === 'quiet' ? 'mrr-table-action-menu--quiet' : undefined"
-      :show-arrow="props.appearance !== 'quiet'"
       :disabled="panelLoading"
       :hide-on-click="true"
       @command="handleOverflowCommand"
@@ -132,7 +130,7 @@ defineExpose({ availableActions, inlineActions, overflowActions })
       </el-button>
 
       <template #dropdown>
-        <el-dropdown-menu class="mrr-table-actions__menu">
+        <el-dropdown-menu>
           <el-dropdown-item
             v-for="action in overflowActions"
             :key="action.key"
@@ -147,7 +145,7 @@ defineExpose({ availableActions, inlineActions, overflowActions })
           </el-dropdown-item>
         </el-dropdown-menu>
       </template>
-    </el-dropdown>
+    </MrrCommandMenu>
   </div>
 </template>
 
@@ -228,15 +226,6 @@ defineExpose({ availableActions, inlineActions, overflowActions })
 
 .mrr-table-actions__button.is-disabled {
   opacity: 0.48;
-}
-
-:global(.mrr-table-actions__menu) {
-  min-width: 168px;
-  padding: 8px;
-}
-
-:global(.mrr-table-actions__menu .el-dropdown-menu__item) {
-  gap: var(--mrr-space-2);
 }
 
 :global(.mrr-table-actions__menu-item--danger) {

@@ -25,6 +25,7 @@ test('取消不提交，确认期间防重且固定提交内容', async ({ page 
   const { panel, save, input } = await openRuntime(page)
   await expect(input).toHaveValue('7')
   await input.fill('10')
+  await expect(panel.locator('.mrr-status-tag--warning')).toHaveText('待保存')
   await save.click()
   const dialog = page.getByRole('dialog', { name: '确认修改敏感配置' })
   await expect(save).toBeDisabled()
@@ -38,6 +39,7 @@ test('取消不提交，确认期间防重且固定提交内容', async ({ page 
   await dialog.getByRole('button', { name: '确认保存', exact: true }).click()
   await expect(input).toHaveValue('10')
   await expect(panel).toContainText('运行参数已同步')
+  await expect(panel.locator('.mrr-status-tag').filter({ hasText: '待保存' })).toHaveCount(0)
   expect(writes).toEqual([{ loginMaxAttempts: '10' }])
 })
 

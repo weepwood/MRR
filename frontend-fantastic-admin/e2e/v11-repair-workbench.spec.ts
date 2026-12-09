@@ -27,7 +27,7 @@ test('修复工单必须显式确认，审批执行复验和审计按服务器�
   await page.goto('/data-relations')
   await page.getByRole('tab', { name: '修复工单', exact: true }).click()
   const pane = page.getByRole('tabpanel').filter({ visible: true })
-  await expect(pane.getByText('待审批', { exact: true })).toBeVisible()
+  await expect(pane.locator('.mrr-status-tag--warning').filter({ hasText: '待审批' })).toBeVisible()
   await expect(pane.getByRole('button', { name: '确认执行', exact: true })).toHaveCount(0)
   await pane.getByRole('button', { name: '审批通过', exact: true }).click()
   await page.getByRole('dialog', { name: '审批通过', exact: true }).getByRole('button', { name: '返回', exact: true }).click()
@@ -36,7 +36,9 @@ test('修复工单必须显式确认，审批执行复验和审计按服务器�
   for (const [label, target] of [['审批通过', '已审批'], ['确认执行', '已执行'], ['复验', '已复验']]) {
     await pane.getByRole('button', { name: label, exact: true }).click()
     await page.getByRole('dialog', { name: label, exact: true }).getByRole('button', { name: label, exact: true }).click()
-    await expect(pane.locator('.el-table').getByText(target, { exact: true })).toBeVisible()
+    const tone = target === '已复验' ? 'success' : 'info'
+    await expect(pane.locator(`.el-table .mrr-status-tag--${tone}`).filter({ hasText: target })).toBeVisible()
+    await expect(pane.getByRole('region', { name: '工单事务审计' }).locator(`.mrr-status-tag--${tone}`).filter({ hasText: target })).toBeVisible()
   }
   expect(changes).toEqual(['approve', 'apply', 'verify'])
   await expect(pane.getByRole('heading', { name: '工单 #901 · 事务审计' })).toBeVisible()

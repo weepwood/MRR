@@ -3,6 +3,7 @@ import type { OcrFact } from '@/api/modules/ocr'
 import { ElDrawer, ElMessage } from 'element-plus'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { cancelOcrJob, createOcrJob, getOcrFact, getOcrJobs } from '@/api/modules/ocr'
+import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import { Z_INDEX } from '@/constants/z-index'
 import useAuth from '@/utils/composables/useAuth'
 import { useOcrJob } from '../composables/useOcrJob'
@@ -34,6 +35,21 @@ const statusLabels: Record<string, string> = {
   STALE: '源文件已变化',
   INTERRUPTED: '已中断',
 }
+
+const factStatus = computed<{ label: string, tone: 'info' | 'success' | 'warning' | 'danger' | 'neutral' }>(() => {
+  if (loading.value) { return { label: '正在读取', tone: 'info' } }
+  if (loadError.value) {
+    return fact.value ? { label: '结果待核对', tone: 'warning' } : { label: '读取失败', tone: 'danger' }
+  }
+  const status = fact.value?.status
+  if (!status) { return { label: '暂无结果', tone: 'neutral' } }
+  const label = statusLabels[status] || status
+  if (status === 'SUCCEEDED') { return { label, tone: 'success' } }
+  if (status === 'PROCESSING') { return { label, tone: 'info' } }
+  if (status === 'FAILED') { return { label, tone: 'danger' } }
+  if (['PENDING', 'LOW_CONFIDENCE', 'STALE', 'INTERRUPTED'].includes(status)) { return { label, tone: 'warning' } }
+  return { label, tone: 'neutral' }
+})
 
 async function load(resume = false) {
   if (!open.value || !canRead.value) { return }
@@ -157,7 +173,7 @@ watch(() => job.value?.status, (status) => {
         识别文字供病案整理参考，请对照原图核实。
       </p>
       <div class="ocr-actions">
-        <el-tag>{{ loading ? '正在读取' : fact ? (statusLabels[fact.status] || fact.status) : '暂无结果' }}</el-tag>
+        <MrrStatusTag v-bind="factStatus" />
         <el-button :disabled="loading || busy || cancelBusy" @click="load(true)">
           刷新
         </el-button>

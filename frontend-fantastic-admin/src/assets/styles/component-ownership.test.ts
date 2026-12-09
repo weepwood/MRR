@@ -86,26 +86,36 @@ describe('唯一基础控件归属', () => {
     }
   })
 
-  it('已审计的业务状态页面只保留分类、计数与权限等普通标签', () => {
-    const scopes = [
-      'views/logs/',
-      'views/audit-images/',
-      'views/runtime-errors/',
-      'views/operations-center/',
-      'views/auth-test/',
-    ]
+  it('业务状态标签归属收口，普通标签只保留经审计的用途', () => {
     const expected: Record<string, number> = {
-      'views/logs/index.vue': 1,
-      'views/audit-images/index.vue': 1,
-      'views/audit-images/components/AuditAnalytics.vue': 2,
-      'views/operations-center/index.vue': 5,
-      'views/operations-center/DeliveryStatusCard.vue': 1,
-      'views/auth-test/index.vue': 1,
+      'components/MrrDataTablePanel/index.vue': 1, // Result count
+      'components/ScanQueryDiagnostics/index.vue': 1, // Read-only scope
+      'views/archive-boxes/index.vue': 1, // Abnormal count
+      'views/audit-images/components/AuditAnalytics.vue': 2, // Export capability
+      'views/audit-images/index.vue': 1, // Access category
+      'views/auth-test/index.vue': 1, // Permission scope
+      'views/data-relations/index.vue': 3, // Match categories and read-only scope
+      'views/database-browse/index.vue': 2, // Privacy and page-size limits
+      'views/logs/index.vue': 1, // HTTP method
+      'views/nginx-browser/index.vue': 1, // Read-only scope
+      'views/operations-center/DeliveryStatusCard.vue': 1, // Delivery mode category
+      'views/operations-center/index.vue': 5, // Counts, version and permission matrix
+      'views/oss-browser/index.vue': 1, // Read-only scope
+      'views/oss-migration/index.vue': 6, // Counts and result completeness
+      'views/patients/components/PatientAnalyticsPanel.vue': 1, // Match category
+      'views/permissions/index.vue': 5, // Role/permission labels and removable chips
+      'views/settings/components/DeveloperSettings.vue': 1, // Input format hint
+      'views/settings/components/ExternalLinksSettings.vue': 1, // Count
+      'views/settings/components/ImageDirectoryRoutingSettings.vue': 1, // Rule source
+      'views/settings/components/RuntimeSettings.vue': 1, // Configuration source
+      'views/statistics-detail/ArchiveDetailContent.vue': 1, // Category
+      'views/statistics/archive/components/ArchiveCaseList.vue': 1, // Count
+      'views/statistics/index.vue': 1, // Count
     }
     const actual: Record<string, number> = {}
     for (const file of sources(root).filter(file => file.endsWith('.vue'))) {
       const relative = path.relative(root, file).split(path.sep).join('/')
-      if (!scopes.some(prefix => relative.startsWith(prefix)) && relative !== 'views/oss-browser/OssCapabilityDialog.vue') { continue }
+      if (relative.startsWith('views/ui-components/')) { continue }
       const count = [...fs.readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, '').matchAll(/<(?:el-tag|ElTag)(?=[\s/>])/g)].length
       if (count) { actual[relative] = count }
     }

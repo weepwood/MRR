@@ -334,16 +334,12 @@ onBeforeUnmount(() => { alive = false; active.value = false; generation++ })
             <div class="runtime-copy">
               <div class="field-label">
                 <strong>{{ item.label }}</strong>
-                <el-tag v-if="itemChanged(item)" size="small" type="warning" effect="plain">
-                  待保存
-                </el-tag>
+                <MrrStatusTag v-if="itemChanged(item)" tone="warning" label="待保存" />
                 <el-tag v-if="isOverridden(item)" size="small" type="info" effect="plain">
                   数据库覆盖
                 </el-tag>
                 <span v-else class="runtime-source">沿用配置</span>
-                <el-tag v-if="item.effect === 'RESTART_REQUIRED'" size="small" type="danger" effect="plain">
-                  需重启
-                </el-tag>
+                <MrrStatusTag v-if="item.effect === 'RESTART_REQUIRED'" tone="danger" label="需重启" />
                 <span v-if="item.sensitive" class="runtime-sensitive">敏感配置</span>
               </div>
               <p v-if="item.description" class="field-hint">

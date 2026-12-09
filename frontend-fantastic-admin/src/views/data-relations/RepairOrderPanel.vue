@@ -28,6 +28,14 @@ const labels: Record<string, string> = {
   COMPENSATED: '已补偿',
   SUPERSEDED: '异常重开（旧工单）',
 }
+function repairStatusTone(status: string): 'success' | 'info' | 'warning' | 'neutral' {
+  // Execution is not verification; only a verified order gets success.
+  if (status === 'VERIFIED') { return 'success' }
+  if (status === 'APPROVED' || status === 'APPLIED') { return 'info' }
+  if (status === 'PROPOSED' || status === 'COMPENSATED' || status === 'SUPERSEDED') { return 'warning' }
+  return 'neutral'
+}
+
 const actionLabels: Record<RepairAction, string> = {
   approve: '审批通过',
   apply: '确认执行',
@@ -271,9 +279,7 @@ onBeforeUnmount(clear)
       <el-table-column prop="targetArchiveId" label="目标主档" min-width="120" />
       <el-table-column label="状态" width="110" class-name="mrr-table-status-column">
         <template #default="{ row }">
-          <el-tag effect="plain">
-            {{ labels[row.status] || row.status }}
-          </el-tag>
+          <MrrStatusTag :tone="repairStatusTone(row.status)" :label="labels[row.status] || row.status" />
         </template>
       </el-table-column>
       <el-table-column label="操作" min-width="220">
@@ -298,9 +304,7 @@ onBeforeUnmount(clear)
     <section v-if="selected" class="repair-audit" aria-label="工单事务审计" :aria-busy="auditBusy">
       <div class="repair-audit-heading">
         <h3>工单 #{{ selected.id }} · 事务审计</h3>
-        <el-tag effect="plain">
-          {{ labels[selected.status] || selected.status }}
-        </el-tag>
+        <MrrStatusTag :tone="repairStatusTone(selected.status)" :label="labels[selected.status] || selected.status" />
       </div>
       <p>{{ entityLabel(selected) }} · 目标主档 #{{ selected.targetArchiveId }}</p>
       <p v-if="selected.reopenedFrom">

@@ -186,21 +186,6 @@ const options = [{ label: '本地示例', value: 'local' }, { label: '归档示�
       </el-select>
     </div>
     <div class="example-field">
-      <label :for="`${id}-version`">版本比较基准</label>
-      <el-select :id="`${id}-version`" v-model="version" class="example-full-width mrr-single-select" placeholder="选择基准版本">
-        <el-option :value="1" label="#1 · 合成历史版本" />
-        <el-option :value="2" label="#2 · 合成历史版本" />
-      </el-select>
-    </div>
-    <div class="example-field">
-      <label :for="`${id}-date`">示例日期</label>
-      <el-date-picker :id="`${id}-date`" v-model="date" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" class="example-full-width" />
-    </div>
-    <div class="example-field">
-      <label :for="`${id}-count`">示例数量</label>
-      <el-input-number :id="`${id}-count`" v-model="count" :min="1" :max="20" controls-position="right" class="example-full-width" />
-    </div>
-    <div class="example-field">
       <label :for="`${id}-disabled`">禁用输入</label>
       <el-input :id="`${id}-disabled`" model-value="当前不可编辑" disabled class="example-full-width" />
     </div>
@@ -227,6 +212,11 @@ const options = [{ label: '本地示例', value: 'local' }, { label: '归档示�
       </el-form>
     </div>
     <div class="example-field">
+      <label :for="`${id}-fa-validation`">独立校验示例</label>
+      <el-input :id="`${id}-fa-validation`" v-model="validationName" :class="{ 'account-field-invalid': !!validationError }" :aria-invalid="!!validationError" :aria-describedby="validationError ? `${id}-fa-validation-error` : undefined" class="example-full-width" />
+      <span v-if="validationError" :id="`${id}-fa-validation-error`" class="example-field-error">{{ validationError }}</span>
+    </div>
+    <div class="example-field">
       <label :for="`${id}-note`">示例说明</label>
       <el-input :id="`${id}-note`" v-model="note" type="textarea" class="mrr-textarea-rows" :rows="2" />
     </div>
@@ -235,9 +225,19 @@ const options = [{ label: '本地示例', value: 'local' }, { label: '归档示�
       <el-input :id="`${id}-native-note`" v-model="nativeNote" type="textarea" class="mrr-textarea-rows" :rows="2" />
     </div>
     <div class="example-field">
-      <label :for="`${id}-fa-validation`">独立校验示例</label>
-      <el-input :id="`${id}-fa-validation`" v-model="validationName" :class="{ 'account-field-invalid': !!validationError }" :aria-invalid="!!validationError" :aria-describedby="validationError ? `${id}-fa-validation-error` : undefined" class="example-full-width" />
-      <span v-if="validationError" :id="`${id}-fa-validation-error`" class="example-field-error">{{ validationError }}</span>
+      <label :for="`${id}-version`">版本比较基准</label>
+      <el-select :id="`${id}-version`" v-model="version" class="example-full-width mrr-single-select" placeholder="选择基准版本">
+        <el-option :value="1" label="#1 · 合成历史版本" />
+        <el-option :value="2" label="#2 · 合成历史版本" />
+      </el-select>
+    </div>
+    <div class="example-field">
+      <label :for="`${id}-date`">示例日期</label>
+      <el-date-picker :id="`${id}-date`" v-model="date" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" class="example-full-width" />
+    </div>
+    <div class="example-field">
+      <label :for="`${id}-count`">示例数量</label>
+      <el-input-number :id="`${id}-count`" v-model="count" :min="1" :max="20" controls-position="right" class="example-full-width" />
     </div>
   </div>
 

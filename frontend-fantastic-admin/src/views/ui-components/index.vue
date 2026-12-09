@@ -50,10 +50,11 @@ function resetExamples() {
 
     <div class="gallery-layout">
       <aside class="gallery-directory mrr-directory-panel" aria-label="组件目录">
-        <div class="gallery-search">
-          <FaIcon name="i-lucide:search" class="gallery-search-icon" aria-hidden="true" />
-          <el-input id="gallery-search" v-model="keyword" type="search" placeholder="名称或组件名" aria-label="查找组件" class="gallery-search-input" />
-        </div>
+        <el-input id="gallery-search" v-model="keyword" type="search" placeholder="名称或组件名" aria-label="查找组件" class="gallery-search-input">
+          <template #prefix>
+            <FaIcon name="i-lucide:search" aria-hidden="true" />
+          </template>
+        </el-input>
         <nav class="gallery-categories" aria-label="组件分类">
           <button
             v-for="item in categories" :key="item.id" type="button"
@@ -126,28 +127,8 @@ function resetExamples() {
   min-width: 0;
 }
 
-.gallery-search {
-  position: relative;
-}
-
-.gallery-search-icon {
-  position: absolute;
-  top: 50%;
-  left: 10px;
-  z-index: 1;
-  width: 14px;
-  height: 14px;
-  color: var(--mrr-muted-foreground);
-  pointer-events: none;
-  transform: translateY(-50%);
-}
-
 .gallery-search-input {
   width: 100%;
-}
-
-.gallery-search-input :deep(.el-input__wrapper) {
-  padding-left: var(--mrr-space-8);
 }
 
 .gallery-categories {
@@ -156,8 +137,8 @@ function resetExamples() {
 }
 
 .gallery-results {
-  margin: 0 0 var(--mrr-space-5);
-  font-size: 12px;
+  margin: 0 0 var(--mrr-space-3);
+  font-size: var(--mrr-font-size-xs);
   line-height: 1.7;
   color: var(--mrr-muted-foreground);
 }
@@ -202,7 +183,7 @@ function resetExamples() {
 }
 
 .gallery-example-heading p {
-  margin: var(--mrr-space-2) 0;
+  margin: var(--mrr-space-1) 0 var(--mrr-space-2);
   font-size: var(--mrr-font-size-sm);
   line-height: 1.7;
   color: var(--mrr-muted-foreground);
@@ -227,16 +208,14 @@ function resetExamples() {
 }
 
 .gallery-preview--compact {
+  --gallery-field-columns: minmax(0, 1fr);
+
   max-width: 420px;
   padding: var(--mrr-space-3);
   margin-inline: auto;
   background: var(--mrr-control-bg);
   border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-md);
-}
-
-.gallery-preview--compact :deep(.example-field-grid) {
-  grid-template-columns: minmax(0, 1fr);
 }
 
 .gallery-preview :deep(.example-row) {
@@ -251,6 +230,12 @@ function resetExamples() {
   margin-left: 0;
 }
 
+/* Checkbox/radio native trailing margins must not be added to a flex gap. */
+.gallery-preview :deep(.example-row > .el-checkbox),
+.gallery-preview :deep(.example-row > .el-radio) {
+  margin-inline-end: 0;
+}
+
 .gallery-preview :deep(.example-stack) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -259,7 +244,7 @@ function resetExamples() {
 
 .gallery-preview :deep(.example-field-grid) {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: var(--gallery-field-columns, repeat(2, minmax(0, 1fr)));
   gap: var(--mrr-space-4);
   align-items: start;
 }
@@ -312,8 +297,8 @@ function resetExamples() {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .gallery-preview :deep(.example-field-grid) {
-    grid-template-columns: minmax(0, 1fr);
+  .gallery-preview {
+    --gallery-field-columns: minmax(0, 1fr);
   }
 }
 </style>

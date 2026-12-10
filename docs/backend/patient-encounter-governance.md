@@ -83,3 +83,13 @@ P1.3 患者来源SJH可选录入/导入，保留旧文件格式兼容，核实�
 - RED /tmp/mrr-patient-material-red.log，新契约方法缺失导致编译失败。首轮 /tmp/mrr-patient-material.89zDiD/maven.log，18单测+37集成=55/55。
 - 最终 /tmp/mrr-patient-material-final.weuqiq/maven.log，隔离PG16.16/Java21：./mvnw -B -ntp -Dtest=DiagnosticEndpointPermissionsTest,PatientServiceTest,PatientImportServiceTest -Dit.test=DataQualityRepairOrderPostgresqlIT,RepairOrderTransactionPostgresqlIT,FlywayFreshDatabasePostgresqlIT,InternalDisclosureAuditPostgresqlIT,DataExchangeValidationPostgresqlIT,DataRelationOverviewPostgresqlIT verify，33单测+65集成=98/98，零失败/错误/跳过，BUILD SUCCESS，集群已停止。新增材料不存在/核实人错误/无效摘要/撤销/证据变化、旧工单升级前后完整快照、复合外键错误申请人/目标/指纹拒绝、材料及撤销不可覆盖、来源不可改写、关联前指纹迁移兼容、关联后快照稳定/目标错误/新竞争来源/主档变化测试。真实Spring事务代理及独立连接增加撤销表锁竞争测试；原审计事务回滚及扫描、装箱、患者编辑导入、数据库迁移回归通过。测试仅合成材料、模拟权限，未进行实际医院文档鉴真及真实角色验证。
 - 本批未访问生产、未开放患者正式关联、未执行历史回填、未修改前端、未推送发布。下一步须先确认可核实权威材料来源及核验程序，完成预览到人工确认绑定、正式执行后快照、撤权与补偿、性能及真实角色验收；表级锁对导入并发的成本待验证。未部署可撤销提交，已部署禁用独立开关并保留材料、审计，不删除历史；远端P1 Issue及现场验收待补。
+
+## 患者关联权威来源与数据库角色复核（2026-12-10）
+
+关联 #142、#350。现有 `archive_patient_link_snapshot_v1` 覆盖患者、主档、统计、装箱和上架号登记的有限证据。已登记的材料引用及 SHA-256 可校验同一份材料，不能独立证实材料源头或对应的住院归属。仓库现有材料及本机合成环境未提供经院方确认、可追溯到具体住院且能独立核验的权威记录。正式关联仍需明确权威来源、稳定住院标识、材料核验人和历史冲突处理规则。
+
+应用部署模板使用 `mrr_app`。本轮在独立 PostgreSQL 16.16 合成库复验同所有者与独立角色。已发布迁移撤销了快照函数和旧兼容函数的 PUBLIC EXECUTE。仅有 app schema 使用权和表 SELECT 的角色直接调用两个函数均返回 SQLSTATE `42501`。仅授权旧兼容函数仍不能调用其内部快照。单独授权快照后直接调用成功，两函数均授权后兼容入口也成功。
+
+对独立角色授予 SELECT 后，执行所需的 SHARE 表锁仍返回 `42501`；仅补 `mr_patient.archive_id` 的列级 UPDATE，SHARE ROW EXCLUSIVE 表锁仍被拒绝。同所有者测试角色的快照调用与相关表锁成功。以上为本机角色模型实测，院内迁移与运行角色的所有权和授权仍待核验。检查现场角色时逐项核对函数、底表和执行锁权限；沿用窄授权及现有审计边界。
+
+结论保持 P1 执行待验收状态。候选执行代码及前向迁移留在工作区，独立开关维持默认关闭，临时验证角色与数据库已删除。

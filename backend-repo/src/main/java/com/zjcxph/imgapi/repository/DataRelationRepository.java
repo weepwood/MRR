@@ -128,22 +128,32 @@ public class DataRelationRepository {
         String sql = """
                 WITH input AS (
                     SELECT NULLIF(BTRIM(CAST(? AS text)), '') AS code
+                ), candidates AS (
+                    SELECT a.*,
+                           CASE WHEN BTRIM(COALESCE(a.%1$s, '')) = i.code THEN 0 ELSE 1 END AS match_rank,
+                           CASE WHEN BTRIM(COALESCE(a.%1$s, '')) = i.code
+                                THEN 'EXACT' %3$s ELSE 'FORMAT_ONLY' END AS match_type
+                    FROM app.mr_archive a
+                    CROSS JOIN input i
+                    WHERE BTRIM(COALESCE(a.%1$s, '')) = i.code
+                       OR app.numeric_code_key(a.%1$s) = app.numeric_code_key(i.code)
+                       %2$s
+                    ORDER BY match_rank, a.id DESC
+                    LIMIT ?
                 )
                 SELECT a.id, a.bah, a.sjh, a.patient_id AS "patientId",
                        a.patient_name AS "patientName",
                        a.inpatient_department AS "department", a.archive_date AS "archiveDate",
                        a.discharge_date AS "dischargeDate", a.archive_type AS "archiveType",
-                       a.page_count AS "pageCount", a.scan_count AS "scanCount",
-                       CASE WHEN BTRIM(COALESCE(a.%1$s, '')) = i.code
-                            THEN 'EXACT' %3$s ELSE 'FORMAT_ONLY' END AS "matchType"
-                FROM app.v_archive_summary a
-                CROSS JOIN input i
-                WHERE BTRIM(COALESCE(a.%1$s, '')) = i.code
-                   OR app.numeric_code_key(a.%1$s) = app.numeric_code_key(i.code)
-                   %2$s
-                ORDER BY CASE WHEN BTRIM(COALESCE(a.%1$s, '')) = i.code THEN 0 ELSE 1 END,
-                         a.id DESC
-                LIMIT ?
+                       a.page_count AS "pageCount", scan_totals.scan_count AS "scanCount",
+                       a.match_type AS "matchType"
+                FROM candidates a
+                CROSS JOIN LATERAL (
+                    SELECT COUNT(*) AS scan_count
+                    FROM app.mr_scan s
+                    WHERE s.archive_id = a.id AND s.uploadflag <> 0
+                ) scan_totals
+                ORDER BY a.match_rank, a.id DESC
                 """.formatted(column,implicitShelf,implicitMatch);
         return jdbcTemplate.queryForList(sql, value, limit);
     }

@@ -22,6 +22,46 @@ class DataRelationOverviewPostgresqlIT extends PostgresqlIntegrationTestSupport 
     @Autowired JdbcTemplate jdbc;
     @Autowired DataRelationRepository repository;
     @Autowired DataRelationServiceImpl service;
+
+    @Test
+    void codeSearchPreservesMatchRankIdOrderAndActiveCounts() {
+        long oldestExact = jdbc.queryForObject(
+                "INSERT INTO app.mr_archive(bah,sjh) VALUES ('30000001','7300001') RETURNING id", Long.class);
+        long latestExact = jdbc.queryForObject(
+                "INSERT INTO app.mr_archive(bah,sjh) VALUES ('30000001','7300002') RETURNING id", Long.class);
+        long formatOnly = jdbc.queryForObject(
+                "INSERT INTO app.mr_archive(bah,sjh) VALUES ('030000001','7300003') RETURNING id", Long.class);
+        jdbc.update("""
+                INSERT INTO app.mr_scan(archive_id,bah,sjh,pages,uploadflag)
+                VALUES (?,'30000001','7300002',NULL,1),
+                       (?,'30000001','7300002',5,0),
+                       (?,'30000001','7300002',6,NULL),
+                       (?,'030000001','7300003',1,1)
+                """, latestExact, latestExact, latestExact, formatOnly);
+
+        var limited = service.searchArchives("BAH", "30000001", 2);
+        assertThat(limited).extracting(row -> row.get("id")).containsExactly(latestExact, oldestExact);
+        assertThat(limited.get(0)).containsEntry("scanCount", 1L).containsEntry("matchType", "EXACT");
+        assertThat(limited.get(1)).containsEntry("scanCount", 0L).containsEntry("matchType", "EXACT");
+        var expanded = service.searchArchives("BAH", "30000001", 3);
+        assertThat(expanded.get(2)).containsEntry("id", formatOnly)
+                .containsEntry("scanCount", 1L).containsEntry("matchType", "FORMAT_ONLY");
+        assertThat(service.searchArchives("BAH", "99999001", 3)).isEmpty();
+    }
+
+    @Test
+    void shelfSearchKeepsImplicitCompetitorAfterExplicitMatch() {
+        long explicit = jdbc.queryForObject(
+                "INSERT INTO app.mr_archive(bah,sjh) VALUES ('30000002','7234567') RETURNING id", Long.class);
+        long implicit = jdbc.queryForObject(
+                "INSERT INTO app.mr_archive(bah,sjh) VALUES ('7234567',NULL) RETURNING id", Long.class);
+
+        var rows = service.searchArchives("SJH", "7234567", 2);
+        assertThat(rows).extracting(row -> row.get("id")).containsExactly(explicit, implicit);
+        assertThat(rows.get(0)).containsEntry("matchType", "EXACT");
+        assertThat(rows.get(1)).containsEntry("matchType", "IMPLICIT_SHELF").containsEntry("scanCount", 0L);
+    }
+
     @Test void activeScanCursorTraversesDuplicateAndNullPagesWithoutOtherArchives() {
         long archive=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('654321') RETURNING id",Long.class);
         long other=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('654322') RETURNING id",Long.class);

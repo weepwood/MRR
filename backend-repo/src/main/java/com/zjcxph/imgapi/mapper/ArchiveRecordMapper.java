@@ -22,13 +22,14 @@ public interface ArchiveRecordMapper {
             + "a.archive_type AS \"archiveType\", "
             + "a.page_count AS \"pageCount\", "
             + "a.source_statistics_id AS \"sourceStatisticsId\", "
-            + "(SELECT COUNT(*) FROM mr_scan s "
-            + "  WHERE s.archive_id = a.id AND s.uploadflag <> 0) AS \"scanCount\", "
-            + "(SELECT COALESCE(SUM(s.pages), 0) FROM mr_scan s "
-            + "  WHERE s.archive_id = a.id AND s.uploadflag <> 0) AS \"scanPageCount\", "
+            + "scan_totals.scan_count AS \"scanCount\", "
+            + "scan_totals.scan_page_count AS \"scanPageCount\", "
             + "a.created_at AS \"createdAt\", "
             + "a.updated_at AS \"updatedAt\" "
-            + "FROM mr_archive a ";
+            + "FROM mr_archive a CROSS JOIN LATERAL ("
+            + "  SELECT COUNT(*) AS scan_count, COALESCE(SUM(s.pages), 0) AS scan_page_count "
+            + "  FROM mr_scan s WHERE s.archive_id = a.id AND s.uploadflag <> 0"
+            + ") scan_totals ";
 
     @Select(DETAIL_SELECT + "WHERE a.id = #{id}")
     ArchiveRecord findById(@Param("id") Long id);

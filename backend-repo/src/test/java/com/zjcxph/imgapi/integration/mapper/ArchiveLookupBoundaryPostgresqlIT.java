@@ -135,6 +135,33 @@ class ArchiveLookupBoundaryPostgresqlIT extends PostgresqlIntegrationTestSupport
         assertThat(rows.getFirst().getOssUrl()).isNull();
     }
 
+    @Test
+    void archiveDetailPreservesZeroAndNullPageAggregates() {
+        Long archive = insertArchive("10000051", "00005002");
+        Long emptyArchive = insertArchive("10000052", "00005003");
+        jdbcTemplate.update("""
+                INSERT INTO app.mr_scan(archive_id,bah,sjh,pages,uploadflag)
+                VALUES (?,'10000051','00005002',NULL,1),
+                       (?,'10000051','00005002',8,0),
+                       (?,'10000051','00005002',9,NULL),
+                       (?,'10000052','00005003',32,0)
+                """, archive, archive, archive, emptyArchive);
+
+        var withNullPage = archiveRecordMapper.findById(archive);
+        assertThat(withNullPage.getScanCount()).isEqualTo(1L);
+        assertThat(withNullPage.getScanPageCount()).isZero();
+        insertScan("10000051", "00005002", "active-second.jpg", 12, "synthetic-folder");
+        var byCode = archiveRecordMapper.findByCode("10000051", "00005002");
+        assertThat(byCode.getId()).isEqualTo(archive);
+        assertThat(byCode.getScanCount()).isEqualTo(2L);
+        assertThat(byCode.getScanPageCount()).isEqualTo(12L);
+
+        var empty = archiveRecordMapper.findById(emptyArchive);
+        assertThat(empty.getScanCount()).isZero();
+        assertThat(empty.getScanPageCount()).isZero();
+        assertThat(archiveRecordMapper.findById(-1L)).isNull();
+    }
+
     private Long insertArchive(String bah, String sjh) {
         return jdbcTemplate.queryForObject("""
                 insert into app.mr_archive (bah, sjh)

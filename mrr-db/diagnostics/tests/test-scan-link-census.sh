@@ -15,7 +15,8 @@ cleanup() {
 trap cleanup EXIT
 "$pgbin/initdb" -D "$work/data" -A trust --no-locale >/dev/null
 "$pgbin/pg_ctl" -D "$work/data" -l "$work/postgres.log" -o "-h '' -k $work -p 55439" -w start >/dev/null
-psql=("$pgbin/psql" -X -h "$work" -p 55439 -d postgres -v ON_ERROR_STOP=1)
+base_psql=("$pgbin/psql" -X -h "$work" -p 55439 -d postgres)
+psql=("${base_psql[@]}" -v ON_ERROR_STOP=1)
 "${psql[@]}" -q -f "$root/mrr-db/diagnostics/tests/scan-link-census-fixture.sql"
 "${psql[@]}" -q -f "$root/backend-repo/src/main/resources/db/migration/V20260721122000__add_medical_record_code_match_key.sql"
 "${psql[@]}" -q -f "$root/backend-repo/src/main/resources/db/migration/V20261209220000__scan_census_checkpoint.sql"
@@ -26,6 +27,52 @@ expected="$root/mrr-db/diagnostics/tests/scan-link-census-expected.tsv"
 run_page() {
   "${psql[@]}" -U census_reader -qAt -F $'\t' -v after_id="$1" -v upper_id="$2" -v batch_size="$3" -f "$query"
 }
+run_summary() {
+  "${psql[@]}" -U census_reader -qAt -v summary=1 -v after_id="$1" -v upper_id="$2" -v batch_size="$3" -f "$query"
+}
+run_summary 0 5 5 > "$work/first-summary.json"
+run_summary 5 8 5 > "$work/partial-summary.json"
+run_summary 8 8 5 > "$work/empty-summary.json"
+python3 - "$work" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+work = Path(sys.argv[1])
+
+
+def check(name, last_id, scanned_count, expected):
+    summary = json.loads((work / f"{name}-summary.json").read_text())
+    assert set(summary) == {"lastId", "scannedCount", "states"}, summary
+    assert (summary["lastId"], summary["scannedCount"]) == (last_id, scanned_count)
+    groups = summary["states"]
+    assert all(set(group) == {"linkState", "candidateState", "count"} for group in groups)
+    counts = {(row["linkState"], row["candidateState"]): row["count"] for row in groups}
+    assert len(counts) == len(groups)
+    assert counts == expected, counts
+
+
+check("first", 5, 5, {
+    ("UNLINKED", "UNIQUE_CANDIDATE"): 2,
+    ("UNLINKED", "IDENTITY_INSUFFICIENT"): 1,
+    ("UNLINKED", "CODE_CONFLICT"): 1,
+    ("UNLINKED", "AMBIGUOUS"): 1,
+})
+check("partial", 8, 3, {
+    ("UNLINKED", "NO_CANDIDATE"): 1,
+    ("ORPHAN", "UNIQUE_CANDIDATE"): 1,
+    ("LINKED_MATCH", "UNIQUE_CANDIDATE"): 1,
+})
+check("empty", 8, 0, {})
+PY
+if run_summary "'; DELETE FROM app.mr_scan; --" 15 5 >/dev/null 2>&1; then
+  echo "Invalid summary cursor accepted" >&2; exit 1
+fi
+# Intentionally omit the caller's ON_ERROR_STOP to exercise the script's privacy boundary.
+if "${base_psql[@]}" -U census_reader -qAt -v summary=treu -v after_id=0 -v upper_id=5 -v batch_size=5 -f "$query" >"$work/invalid-summary.out" 2>/dev/null; then
+  echo "Invalid summary mode accepted" >&2; exit 1
+fi
+test ! -s "$work/invalid-summary.out"
 { for cursor in 0 5 10 15 20 25; do run_page "$cursor" 30 5; done; } > "$work/actual.tsv"
 diff -u "$expected" "$work/actual.tsv"
 test -z "$(run_page 30 30 5)"
@@ -38,7 +85,8 @@ test "$before" = "$("${psql[@]}" -qAtc 'SELECT md5(string_agg(row_to_json(s)::te
 "${psql[@]}" -q -c 'INSERT INTO app.mr_scan SELECT i, NULL, NULL, NULL, 0 FROM generate_series(101,10101) i'
 test "$(run_page 100 10101 50000 | wc -l | tr -d ' ')" = 10000
 test "$(run_page 10100 10101 50000 | wc -l | tr -d ' ')" = 1
-echo "PASS: 30 classifications, cursor coverage, upper bound, empty page, bounded size, invalid input, unchanged source rows (PostgreSQL 16)"
+run_summary 100 10101 50000 | python3 -c 'import json,sys; page=json.load(sys.stdin); assert page["scannedCount"] == 10000 and page["lastId"] == 10100'
+echo "PASS: 30 classifications, summary groups, cursor coverage, upper bound, empty page, bounded size, invalid input, unchanged source rows (PostgreSQL 16)"
 
 # Same isolated database, additional master records and synthetic verified allocation evidence.
 "${psql[@]}" -q -f "$root/mrr-db/diagnostics/tests/shelf-number-census-fixture.sql"

@@ -43,6 +43,8 @@ erDiagram
 
 全历史只读扫描使用 `backend-repo/scripts/check-scan-quality.ps1`：检查点绑定 PostgreSQL 系统标识、数据库 OID、service 及规则版本的摘要（取实例标识需要 `pg_monitor` 或相应授权，权限不足直接失败）；固定高水位、ID 有界批次、成功后原子推进检查点，失败重跑不推进。输出只有分类计数，不能替代逐行复核；并发修改需要复查。不得把这个统计脚本作为数据修复脚本。
 
+如需按主档候选细分全历史批次，使用 [#142 关联普查](../backend/archive-history-reconciliation.md#固定高水位普查) 的 `scan-link-census.sql` 汇总模式，保持同一高水位并按返回游标接续。
+
 已有修复预览继续保持只读。历史修复尚未启用：现场确认唯一且可证明的目标后，另建批次修复项，保存记录 ID、旧值、新值、操作者和恢复清单，并以旧值比较防止覆盖并发修改。旧 `backfill-archive-links.ps1` 不提供完整恢复清单，不能直接拿来批量修复现场历史数据。
 
 ## 运行日志与隐私

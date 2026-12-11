@@ -22,6 +22,11 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend-repo"
 SCOPES = {
     "all": (),
+    "route04-soak": (
+        "-Dtest=ArchiveReadModelTest,ArchiveReadSummaryV1Test",
+        "-Dit.test=ArchiveMixedSoakExperiment",
+        "-Dmrr.test.route04.synthetic=true",
+    ),
     "w2-command": (
         "-Dtest=ArchiveIdentityWritePreparationTest,ArchiveIdentityObservationRepositoryTest,ArchiveIdentityPeerObservationTest",
         "-Dit.test=ArchiveIdentityCommandPostgresqlExperiment,LegacyWriteDifferentialExperiment",
@@ -202,6 +207,14 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
         with (lab / "maven.log").open("w", encoding="utf-8") as log:
             result = subprocess.run(maven_command(scope), cwd=BACKEND, env=test_env,
                                     stdout=log, stderr=subprocess.STDOUT).returncode
+        if result == 0 and scope == "route04-soak":
+            # Same private cluster, actual server restart plus fresh Maven/JVM/pool.
+            command([pg / "pg_ctl", "-D", data, "-w", "-t", "30", "restart", "-m", "fast",
+                     "-l", lab / "postgres.log"], log="restart.log")
+            with (lab / "restart-maven.log").open("w", encoding="utf-8") as log:
+                result = subprocess.run([*maven_command(scope)[:-2], "-Dmrr.test.route04.restart=true",
+                                         "failsafe:integration-test", "failsafe:verify"], cwd=BACKEND,
+                                        env=test_env, stdout=log, stderr=subprocess.STDOUT).returncode
         if result == 0:
             # clean verify prevents stale reports from masking unexecuted tests.
             if __package__:

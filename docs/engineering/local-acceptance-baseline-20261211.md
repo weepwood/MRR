@@ -223,3 +223,14 @@ ae620067ea47cc490da39c84303f7edcbdf8af4b feat(病案治理): 保存身份写入�
 - 执行/复验/补偿独立INTENT/OUTCOME尝试账本与原同事务工单事件分离。INTENT故障503且零业务写；4次执行尝试4对账本，1 COMMITTED、3 ROLLED_BACK，唯一APPLIED事件。OUTCOME约束故障时真实补偿提交，保留INTENT及关联ID错误日志，未伪造成功审计或重放。入场前权限拒绝不记录尝试；缺口自动修复及告警闭环未实现。
 - 证据 /tmp/mrr-it-g4se2ixh/{maven.log,stop.log}、/tmp/mrr-p1-close-20261211.seLIfl/verify.{log,exit}。只用新建隔离合成集群，已停止。患者生产写入独立开关仍默认false，无新HTTP/UI入口，不部署、不发布、不合并main。
 - 剩余原工作区3个文件哈希一致，其中患者治理说明随本次文档提交；最终仅ROADMAP.md（混合历史状态）及env.d.ts（生成漂移）2文件继续隔离。现场权威材料、数据库运行角色、负载/锁成本及全量候选验收仍待办。
+
+## 11. 累计验收基线（2026-12-11）
+
+起始检查点 08e588ff5c0ef151ceb474018786c214a52009a7；UI 修复 9c2008086f3191f6eee75ba259da362b34964bb7；最终业务基线 40a8771e754b3e1c271b6f0ba397d6248d06c7fc。
+
+- 本机 Node26.12.0、pnpm11.15.1、OpenJDK21.0.13.1，已安装依赖；全量 Vitest 225文件1524/1524（历史1474增加50）；Maven offline clean test 1626/1626，零失败/错误/跳过（Surefire排除integration）；TypeScript、定向ESLint、生产构建、Chrome86静态门禁均退出0。没有连接数据库，未重跑全量PG集成或全量E2E。
+- 首轮Vitest 1523/1524、Java1624/1626。修复三处普通单值分段选择回归，改为el-segmented且保留原选项/禁用/业务行为，组件归属断言不变；8处普查写方法补原类级双权限的显式方法注解；临时目录安全测试显式chmod并断言实际0755，消除umask077导致的错误夹具，拒绝宽权限/符号链接断言不变。
+- 共享Mock双浏览器首轮18/20，WebKit两项被Chromium写入的任务#3和人工复核版本3污染（error-context有证据）。不改变断言或产品代码，按浏览器新建独立Mock服务、各单worker复验 Chromium10/10、WebKit10/10，均退出0。原脚本55976退出1（浏览器污染）；隔离复验脚本退出0。所有最终门禁逐项绿，不把首轮失败脚本说成通过。隔离复验脚本为本机实验记录，尚未持久化为通用仓库测试入口。
+- 原始证据 /tmp/mrr-cumulative-20261211.EcnxcQ/（results、final.results、各环节日志、browser.json、isolated-{chromium,webkit}.json、isolated.results、isolated.exit）。env.d.ts由vite-plugin-env-parse按模式生成；Mock漂移缺少生产类型，保留已跟踪版本并恢复，不忽略、不提交漂移。ROADMAP保留历史并增当前状态索引。
+- 未验证：真实Chrome86浏览器（静态CSS警告1处容器、39处选择器、50处color-mix）；三千万扫描等量代表性数据、执行计划/P95/缓冲/连接池；医院现场Windows/HIS/真实角色、外部票据完整HTTP及在途撤权；执行尝试审计缺口告警闭环与自动修复；当前整树全量PG、全量浏览器及正式发布门禁。上一轮P1 117/117及P0隔离证据仍为历史专项，不能冒充当前全量集成复验。
+- R3-D2开工仅限新建隔离合成PG、同快照单主档身份双读影子验证；不新增正式API、不改变旧响应、不逐行完整装配。样本至少10000，错主档/错误唯一/未解释差异/新增敏感字段/权限审计负例失败/新增超时均0；先建立真实角色及审计测试条件、查询次数/计划/连接池成本，正式接入另行审批。患者写入、R1/R4正式写路径和R3-E/F继续冻结；不发布部署、不合并main。

@@ -22,6 +22,12 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend-repo"
 SCOPES = {
     "all": (),
+    "route04-pool": (
+        "-Dtest=ArchiveReadModelTest,ArchiveReadSummaryV1Test",
+        "-Dit.test=ArchiveMixedSoakExperiment",
+        "-Dmrr.test.route04.synthetic=true",
+        "-Dmrr.test.route04.poolOnly=true",
+    ),
     "route04-soak": (
         "-Dtest=ArchiveReadModelTest,ArchiveReadSummaryV1Test",
         "-Dit.test=ArchiveMixedSoakExperiment",

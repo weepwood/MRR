@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.*;
 import static org.assertj.core.api.Assertions.*;
 
 /** Native isolated PG only. Never register candidates or enable production writes. */
-@MybatisTest
+@MybatisTest(properties="spring.datasource.hikari.connection-timeout=1000")
 @ImportAutoConfiguration(FlywayAutoConfiguration.class)
 @AutoConfigureTestDatabase(replace=AutoConfigureTestDatabase.Replace.NONE)
 @Import({MedicalAccess.class,ArchiveReconciliationService.class})
@@ -61,7 +61,8 @@ class ArchiveMixedSoakExperiment extends PostgresqlIntegrationTestSupport {
     void initialize() throws java.sql.SQLException{
         var pool=ds.unwrap(HikariDataSource.class);
         pool.setMaximumPoolSize(WORKERS);
-        pool.setConnectionTimeout(1000);
+        // Set acquisition timeout before pool creation; runtime setters propagate on housekeeping.
+        assertThat(pool.getConnectionTimeout()).isEqualTo(1000);
         rollout=new ArchiveReadRollout(legacy,jdbc,access,manager);
         assertThat(rollout.state().mode()).isEqualTo(ArchiveReadRollout.Mode.OFF);
         rollout.configure("SHADOW",10000,2);
@@ -197,27 +198,55 @@ class ArchiveMixedSoakExperiment extends PostgresqlIntegrationTestSupport {
             Collections.sort(times);
             long t=System.nanoTime();assertThat(candidate.detectGaps()).isZero();
             System.out.printf(Locale.ROOT,"R04_AUDIT_QUERY n=100 p95_ms=%.3f gap_scan_ms=%.3f%n",times.get(94)/1e6,elapsed(t)*1000);
-            var pool=ds.unwrap(HikariDataSource.class);
+            poolRecovery();
+        }finally{AuthContext.clear();}
+    }
+    void poolRecovery() throws Exception{
+        var pool=ds.unwrap(HikariDataSource.class);
+        assertThat(pool.getConnectionTimeout()).isEqualTo(1000);
+        for(int round=0;round<3;round++){
             var held=new ArrayList<Connection>();
             long before=count("mrr_w2_command");
-            var command=new Command(UUID.randomUUID(),material,Map.of("bah","9500000"));
+            var command=new Command(UUID.randomUUID(),material,Map.of("bah",Integer.toString(9500000+round)));
+            double writeWait,readWait;
             try{
                 for(int i=0;i<WORKERS;i++)held.add(pool.getConnection());
                 assertThat(pool.getHikariPoolMXBean().getActiveConnections()).isEqualTo(WORKERS);
+                long t=System.nanoTime();
+                assertThatThrownBy(()->candidate.create(command))
+                    .isInstanceOf(org.springframework.transaction.CannotCreateTransactionException.class)
+                    .hasRootCauseInstanceOf(java.sql.SQLTransientConnectionException.class);
+                writeWait=elapsed(t)*1000;
+                System.out.printf(Locale.ROOT,"R04_POOL_WAIT round=%d kind=write configured_ms=%d actual_ms=%.3f%n",round+1,pool.getConnectionTimeout(),writeWait);
+                assertThat(writeWait).isBetween(750.0,2500.0);
                 t=System.nanoTime();
-                assertThatThrownBy(()->candidate.create(command)).isInstanceOf(org.springframework.transaction.CannotCreateTransactionException.class);
-                System.out.printf(Locale.ROOT,"R04_POOL exhausted=%d rejected=1 wait_ms=%.3f%n",WORKERS,elapsed(t)*1000);
+                assertThatThrownBy(()->page(0,100))
+                    .isInstanceOf(org.springframework.transaction.CannotCreateTransactionException.class)
+                    .hasRootCauseInstanceOf(java.sql.SQLTransientConnectionException.class);
+                readWait=elapsed(t)*1000;
+                System.out.printf(Locale.ROOT,"R04_POOL_WAIT round=%d kind=read configured_ms=%d actual_ms=%.3f%n",round+1,pool.getConnectionTimeout(),readWait);
+                assertThat(readWait).isBetween(750.0,2500.0);
             }finally{for(var c:held)c.close();}
-            assertThat(count("mrr_w2_command")).isEqualTo(before);
-            t=System.nanoTime();
+            long released=System.nanoTime();
+            assertThat(pool.getHikariPoolMXBean().getActiveConnections()).isZero();
             page(0,100);
+            double readMs=elapsed(released)*1000;
+            assertThat(count("mrr_w2_command")).isEqualTo(before);
+            assertThat(count("mr_archive")).isEqualTo(N+before);
+            assertThat(count("mrr_w2_event")).isEqualTo(2*before);
+            long t=System.nanoTime();
             var result=candidate.create(command);assertThat(result.state()).isEqualTo(State.COMMITTED);
+            double writeMs=elapsed(t)*1000;
             assertThat(candidate.create(command)).isEqualTo(result);
             ledger(before+1);
-            System.out.printf(Locale.ROOT,"R04_POOL recovered_read=1 recovered_write=1 replay=1 elapsed_ms=%.3f%n",elapsed(t)*1000);
-        }finally{AuthContext.clear();}
+            assertThat(pool.getHikariPoolMXBean().getActiveConnections()).isZero();
+            System.out.printf(Locale.ROOT,"R04_POOL_RECOVERY round=%d exhausted=%d rejected=2 read_ms=%.3f write_ms=%.3f replay=1%n",round+1,WORKERS,readMs,writeMs);
+        }
     }
     @Test void route04() throws Exception{
-        if(Boolean.getBoolean("mrr.test.route04.restart"))cold();else soak();
+        if(Boolean.getBoolean("mrr.test.route04.poolOnly")){
+            guard();fixture();initialize();auth(actors[0]);
+            try{poolRecovery();}finally{AuthContext.clear();}
+        }else if(Boolean.getBoolean("mrr.test.route04.restart"))cold();else soak();
     }
 }

@@ -238,6 +238,124 @@ class AuditAppendOnlyChainExperiment extends PostgresqlIntegrationTestSupport {
         System.out.println("W3_AUDIT_CONCURRENT workers=4 ledgers=2 append=160 paired=80 verified=160");
     }
 
+    static AuditAnchorFileStore.Point point(Anchor a){return new AuditAnchorFileStore.Point(a.seq(),a.digest());}
+    static Anchor anchor(AuditAnchorFileStore.Point p){return new Anchor(p.seq(),p.digest());}
+    // Capture head and validate every anchored prefix within one repeatable-read snapshot.
+    AuditAnchorFileStore.Point verifiedCheckpoint(AuditAnchorFileStore store,String ledger)throws java.io.IOException{
+        var trusted=store.history(ledger);
+        return transaction(readerDs,true).execute(t->{
+            for(var p:trusted)if(!verify(ledger,anchor(p)).valid())throw new IllegalStateException("anchor mismatch");
+            var candidate=head(reader,ledger);
+            if(!verify(ledger,candidate).valid())throw new IllegalStateException("invalid candidate");
+            return point(candidate);
+        });
+    }
+    boolean checkpoint(AuditAnchorFileStore store,String ledger)throws java.io.IOException{
+        var expected=store.latest(ledger);
+        var next=verifiedCheckpoint(store,ledger);
+        return store.append(ledger,expected,next,"none");
+    }
+    int anchorWorker(AuditAnchorFileStore store,String ledger,AuditAnchorFileStore.Point expected,
+        AuditAnchorFileStore.Point next,String fault,java.nio.file.Path log)throws Exception{
+        var process=new ProcessBuilder(java.nio.file.Path.of(System.getProperty("java.home"),"bin","java").toString(),
+            "-Xmx64m","-cp",System.getProperty("surefire.test.class.path",System.getProperty("java.class.path")),
+            AuditAnchorFileStore.class.getName(),store.root.toString(),ledger,Long.toString(expected.seq()),expected.digest(),
+            Long.toString(next.seq()),next.digest(),fault).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        try{
+            assertThat(process.waitFor(15,TimeUnit.SECONDS)).isTrue();
+            return process.exitValue();
+        }finally{
+            if(process.isAlive()){process.destroyForcibly();assertThat(process.waitFor(10,TimeUnit.SECONDS)).isTrue();}
+        }
+    }
+    void coherentRewrite(String ledger,long sequence){
+        editPayload(ledger,eventKeyAt(ledger,sequence));
+        transaction(ds,false).executeWithoutResult(t->{
+            owner.execute("SET LOCAL TIME ZONE 'UTC'");owner.execute("SET LOCAL DateStyle='ISO, YMD'");
+            String sql="""
+                UPDATE app.mrr_test_audit_chain c SET digest=encode(sha256(convert_to(
+                jsonb_build_array('mrr-audit-chain-v1',c.ledger,c.seq,c.previous_digest,to_jsonb(e))::text,'UTF8')),'hex')
+                FROM %s e WHERE c.ledger=? AND c.seq=? AND c.event_key=(%s)
+                """.formatted(table(ledger),key(ledger));
+            assertThat(owner.update(sql,ledger,sequence)).isEqualTo(1);
+            assertThat(owner.update("UPDATE app.mrr_test_audit_head h SET digest=c.digest FROM app.mrr_test_audit_chain c WHERE h.ledger=? AND c.ledger=h.ledger AND c.seq=?",ledger,sequence)).isEqualTo(1);
+        });
+    }
+    @Test void durableIndependentAnchorsDetectCoordinatedMutation(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root)throws Exception{
+        var store=new AuditAnchorFileStore(root.resolve("independent"));
+        store.initialize();
+        for(String ledger:LEDGERS){
+            pair(ledger);pair(ledger);assertThat(checkpoint(store,ledger)).isTrue();
+            pair(ledger);assertThat(checkpoint(store,ledger)).isTrue();
+            assertThat(store.history(ledger).stream().map(AuditAnchorFileStore.Point::seq).toList()).containsExactly(0L,4L,6L);
+        }
+        var reopened=new AuditAnchorFileStore(store.root);
+        // Separate DB-owner transactions coordinate payload, chain and head. DB-only validation still passes.
+        coherentRewrite("w2",6);
+        String tail=eventKeyAt("medical",6);
+        transaction(ds,false).executeWithoutResult(t->{
+            assertThat(owner.update("DELETE FROM "+table("medical")+" WHERE "+key("medical")+"=?",tail)).isEqualTo(1);
+            assertThat(owner.update("DELETE FROM app.mrr_test_audit_chain WHERE ledger='medical' AND seq=6")).isEqualTo(1);
+            assertThat(owner.update("UPDATE app.mrr_test_audit_head h SET seq=5,digest=c.digest FROM app.mrr_test_audit_chain c WHERE h.ledger='medical' AND c.ledger=h.ledger AND c.seq=5")).isEqualTo(1);
+        });
+        for(String ledger:LEDGERS){
+            assertThat(verify(ledger,null)).isEqualTo(new Verdict(true,"OK"));
+            var trusted=reopened.latest(ledger);
+            assertThat(verify(ledger,anchor(trusted))).isEqualTo(new Verdict(false,"ANCHOR"));
+            assertThatThrownBy(()->checkpoint(reopened,ledger)).isInstanceOf(IllegalStateException.class);
+            assertThat(reopened.latest(ledger)).isEqualTo(trusted);
+            assertThat(reopened.history(ledger)).hasSize(3);
+            assertThatThrownBy(()->reopened.append(ledger,AuditAnchorFileStore.ZERO,new AuditAnchorFileStore.Point(7,BAD),"none"))
+                .isInstanceOf(java.io.IOException.class);
+            assertThatThrownBy(()->reopened.append(ledger,trusted,new AuditAnchorFileStore.Point(trusted.seq(),BAD),"none"))
+                .isInstanceOf(java.io.IOException.class);
+        }
+        // A corrupt persisted checkpoint must never be treated as an empty or fresh store.
+        var file=reopened.directory("w2").resolve(AuditAnchorFileStore.fileName(4));
+        java.nio.file.Files.writeString(file,"corrupt",java.nio.file.StandardOpenOption.TRUNCATE_EXISTING);
+        assertThatThrownBy(()->checkpoint(reopened,"w2")).isInstanceOf(java.io.IOException.class);
+        assertThat(reopened.history("medical")).hasSize(3);
+        java.nio.file.Files.delete(reopened.directory("medical").resolve(AuditAnchorFileStore.fileName(0)));
+        assertThatThrownBy(()->checkpoint(reopened,"medical")).isInstanceOf(java.io.IOException.class);
+        assertThatThrownBy(()->reopened.initialize()).isInstanceOf(java.nio.file.FileAlreadyExistsException.class);
+        System.out.println("W3_ANCHOR_TAMPER ledgers=2 checkpoints=4 genesis=2 coherent_rewrite=1 coherent_truncate=1 db_only_false_accept=2 external_reject=2 refused_reanchor=2 stale_cas=2 same_seq_conflict=2 corrupt_store_reject=1 missing_genesis_reject=1 reinitialize_reject=1");
+    }
+    @Test void anchorWorkerCrashAndReconciliation(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root)throws Exception{
+        var store=new AuditAnchorFileStore(root.resolve("independent"));store.initialize();
+        for(String ledger:LEDGERS){
+            pair(ledger);assertThat(checkpoint(store,ledger)).isTrue();
+            var prior=store.latest(ledger);
+            pair(ledger);
+            // A rolled back event must not be counted in the pending committed suffix.
+            UUID rolled=ledger.equals("w2")?seedCommand():UUID.randomUUID();
+            transaction(appDs,false).executeWithoutResult(t->{append(app,ledger,rolled,false,false);t.setRollbackOnly();});
+            var pending=verifiedCheckpoint(store,ledger);
+            assertThat(pending.seq()).isEqualTo(4L);
+            assertThat(anchorWorker(store,ledger,prior,pending,"before",root.resolve(ledger+"-before.log"))).isEqualTo(71);
+            var recovered=new AuditAnchorFileStore(store.root);
+            assertThat(recovered.latest(ledger)).isEqualTo(prior);
+            assertThat(head(reader,ledger).seq()-recovered.latest(ledger).seq()).isEqualTo(2L);
+            assertThat(checkpoint(recovered,ledger)).isTrue();
+            assertThat(recovered.latest(ledger)).isEqualTo(pending);
+            assertThat(checkpoint(recovered,ledger)).isFalse();
+            pair(ledger);
+            var next=verifiedCheckpoint(recovered,ledger);
+            assertThat(next.seq()).isEqualTo(6L);
+            assertThat(anchorWorker(recovered,ledger,pending,next,"after",root.resolve(ledger+"-after.log"))).isEqualTo(72);
+            var again=new AuditAnchorFileStore(store.root);
+            assertThat(again.latest(ledger)).isEqualTo(next);
+            assertThat(again.append(ledger,pending,next,"none")).isFalse();
+            assertThat(checkpoint(again,ledger)).isFalse();
+            assertThat(head(reader,ledger).seq()-again.latest(ledger).seq()).isZero();
+            assertThat(again.history(ledger).stream().map(AuditAnchorFileStore.Point::seq).toList()).containsExactly(0L,2L,4L,6L);
+            assertThat(count(reader,table(ledger))).isEqualTo(6L);
+            assertThat(verify(ledger,anchor(next))).isEqualTo(new Verdict(true,"OK"));
+            try(var files=java.nio.file.Files.list(again.directory(ledger))){
+                assertThat(files.filter(p->p.getFileName().toString().endsWith(".tmp")).count()).isEqualTo(2L);
+            }
+        }
+        System.out.println("W3_ANCHOR_CRASH ledgers=2 child_jvm=4 before_publish_crash=2 after_publish_crash=2 committed_events=12 rollback_events=2 missing_events_reconciled=4 checkpoint_backfill=2 persisted_ack_loss=2 replay_noop=6 pending_events=0 checkpoints=6 genesis=2 staging_left=4");
+    }
     enum Mutation { PAYLOAD, MIDDLE_DELETE, UNCHAINED_INSERT, DIGEST, PREVIOUS, CHAIN_DELETE, HEAD, COHERENT_TAIL_DELETE, COHERENT_REWRITE }
     static Stream<org.junit.jupiter.params.provider.Arguments> cases(){
         return LEDGERS.stream().flatMap(l->Arrays.stream(Mutation.values()).map(m->org.junit.jupiter.params.provider.Arguments.of(l,m)));

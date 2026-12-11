@@ -238,3 +238,32 @@ ae620067ea47cc490da39c84303f7edcbdf8af4b feat(病案治理): 保存身份写入�
 ## 12. R3-D2 首轮影子验证（2026-12-11）
 
 工具提交 740d89cd42b963e8acff3afd9867322203ed8281；[万级实验报告](../backend/archive-identity-shadow-20261211.md)。隔离合成10000主档、200页，三项计数门禁为0，已解释八位读取限制200，旧/新业务查询201/200，p95 1.951/2.083ms，runner7/7、Java16/16、PG1/1，退出0。仅允许正式接入设计，原始编号新增披露、真实权限审计、游标兼容、并发与现场规模待验；未启用正式API或生产写入。
+
+## 13. W4–W6 后累计整树回归（2026-12-12）
+
+基线 0f524d728411e113008e6341d42d85c0b5191e3f，integration/local-development，唯一 worktree ~/Documents/MRR，起始干净。P3 验收与文档收口；与上一完整Chromium基线 e81d93eb 比较，前端及后端主源码无差异，净差异34文件（隔离实验、runner及文档）。本轮不改生产源码、配置、迁移、版本、默认OFF或生产写入冻结。使用已有本机工具及依赖、合成测试/独立回环Mock，不连接真实病案。
+
+| 门禁 | 本轮实测及退出码 |
+| --- | --- |
+| 前端 `pnpm test:run` | 225文件1524/1524，27.19秒，0 |
+| 后端 `python3 /tmp/mrr-route05-dual-pg.py` | Java21、双原生PG16，clean verify，Surefire1626/1626、Failsafe437/437（含既有H2审计4项）；失败/错误/跳过0，Maven 3分27秒，0 |
+| Chromium关键集 | 78业务+1预热=79/79，10个spec、2 worker、零重试，123.589秒，失败/跳过/不稳定0，0 |
+| `pnpm build` | vue-tsc与生产模式本地构建，0（不部署） |
+| `pnpm test:compat:chrome86` | 静态校验器11/11及产物检查，0；既有CSS警告1/39/50，非真实Chrome86 |
+| Python工程测试 | `python3 -m unittest discover -s scripts/tests -p 'test_*.py'`，333项：325通过、8跳过，0 |
+| `python3 scripts/test_inventory.py --fail-on-focused` | 739文件（235/94/225/185），未发现focused/disabled，0 |
+
+浏览器命令：`MRR_E2E_PORT=54621 CI=1 pnpm exec playwright test --workers=2 --retries=0 archive-encounter-identity.spec.ts archive-reconciliation.spec.ts archive-exports-demo.spec.ts archive-pagination-contract.spec.ts archive-manifest-layout.spec.ts archive-type-select-layer.spec.ts mock-archive-integrity.spec.ts v11-entry-quality.spec.ts v11-repair-workbench.spec.ts query-diagnostics.spec.ts`。覆盖身份/权限拒绝、对账、导出、分页、查看器、独立Mock、入口和工单等关键场景。并非全量E2E，历史871/871（e81d93eb）仍为上一全量证据，不能与79相加；本轮未重跑WebKit/Firefox或实际Chrome86。后端沿用此前核对过的临时双PG入口：两独立新目录及回环端口，核验实际data_directory后执行，两个集群均已停止清理。入口仍为本地临时文件，非通用持久化CI方案。原始证据 `/tmp/mrr-cumulative-0f524d72-*.{log,exit}`、`/tmp/mrr-it-pkm88p_f/maven.log`、第二集群 `/tmp/mrr-it-g9tk03f3`、`frontend-fantastic-admin/test-results/e2e-results.json`；生成的env.d.ts漂移已按起始跟踪版本恢复。日志只留本机。
+
+默认Failsafe不自动执行显式Experiment；以下单列W4–W6关键候选复验，不与全量基线数字累计。
+
+| 独立专项 scope | 单测 / 集成 | Maven耗时 | 实验目录 |
+| --- | --- | --- | --- |
+| w4-shadow | 36/36 / 13/13 | 17.305秒 | /tmp/mrr-it-l3hb1235 |
+| w4-bypass | 51/51 / 1/1 | 16.729秒 | /tmp/mrr-it-glsya5nr |
+| w5-extended | 29/29 / 25/25 | 29.156秒 | /tmp/mrr-it-xx74ha4s |
+| w6-compatibility | 40/40 / 17/17 | 16.929秒 | /tmp/mrr-it-2damg0aa |
+
+四个scope均通过 `python3 scripts/local_backend_verify.py --scope <scope>` 串行clean verify，退出0，失败/错误/跳过0；四个新合成集群均停止清理。专项集成合计56次通过（跨scope可能重复，非新增56条独立用例）；单测与默认全量重复，不累计。其他显式Experiment、600秒soak及等量规模实验沿用历史证据，本轮未重跑。详见[写入专项](../backend/archive-write-governance-r1-r4-design-20261211.md)第16–24节。
+
+结论：本轮约定的累计默认基线和四个关键候选scope通过；AI自审，非独立审批。正式G0/8、完整W0/7，D1–D8及现场门禁不变。优先医院权威证据和真实角色/旧实例盘点，完整LD关系生命周期、生产命令接入/消费者迁移、真实Chrome86/Windows/HIS、三千万扫描及备份恢复待验；正式停同步/退役禁止。文档分组提交可独立回退，不涉及生产数据/代码；不发布、不部署、不合并main。

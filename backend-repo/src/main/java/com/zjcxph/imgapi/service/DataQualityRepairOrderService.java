@@ -23,10 +23,15 @@ public class DataQualityRepairOrderService {
     private final boolean enabled;
     private final MedicalAccess medicalAccess;
     private final CacheManager cacheManager;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.transaction.PlatformTransactionManager patientAuditManager;
+    private static final org.slf4j.Logger patientAuditLog=org.slf4j.LoggerFactory.getLogger(DataQualityRepairOrderService.class);
     @Value("${app.data-quality.census-repair-enabled:false}")
     private boolean censusRepairEnabled;
     @Value("${app.data-quality.patient-review-enabled:false}")
     private boolean patientReviewEnabled;
+    @Value("${app.data-quality.patient-link-execution-enabled:false}")
+    private boolean patientLinkExecutionEnabled;
 
     public DataQualityRepairOrderService(JdbcTemplate jdbc, DataQualityService quality,
             DeploymentReadinessService readiness, MaintenanceModeService maintenance,
@@ -255,34 +260,50 @@ public class DataQualityRepairOrderService {
         return get(id);
     }
 
-    // Internal review only. No controller entry or link execution is provided in this phase.
+    // Internal patient governance. No patient write controller entry is provided.
     private record PatientEvidence(long targetId,String fingerprint,int ruleVersion) {}
     private record PatientReviewOrigin(java.util.UUID ref,String fingerprint,int ruleVersion) {}
 
     private void requirePatientReview(long actor) {
+        guardPatientReview(actor);
+        requirePatientTransaction();
+    }
+
+    private void guardPatientReview(long actor) {
         guard(actor);
         if (!patientReviewEnabled) throw new BusinessException(503,"患者关联复核已关闭");
+    }
+
+    private void requirePatientTransaction() {
         if (!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()
                 || !"read committed".equals(jdbc.queryForObject("SHOW transaction_isolation",String.class))) {
             throw conflict("患者复核需要 READ COMMITTED 事务");
         }
     }
 
-    private void lockPatientEvidence() {
+    private void lockPatientEvidence() { lockPatientEvidence(false); }
+
+    private void lockPatientEvidence(boolean writingLink) {
         jdbc.execute("SET LOCAL statement_timeout='4s'");
         jdbc.execute("SET LOCAL lock_timeout='1s'");
         // Freeze every writer in the bounded evidence domain, including new competing rows.
         // Never wait for a long import or hold these locks across human interaction.
-        jdbc.execute("LOCK TABLE app.mr_archive, app.mr_patient, app.mr_statistics, "
-                +"app.mr_archive_box_record, app.mrr_shelf_registration_event, "
+        jdbc.execute("LOCK TABLE app.mr_archive IN SHARE MODE NOWAIT");
+        jdbc.execute("LOCK TABLE app.mr_patient IN "+(writingLink?"SHARE ROW EXCLUSIVE":"SHARE")+" MODE NOWAIT");
+        jdbc.execute("LOCK TABLE app.mr_statistics, app.mr_archive_box_record, app.mrr_shelf_registration_event, "
                 +"app.mrr_patient_review_revocation IN SHARE MODE NOWAIT");
     }
 
     private PatientEvidence patientEvidence(int patientId,long expectedTarget) {
-        var rows=jdbc.queryForList("SELECT * FROM app.archive_patient_link_evidence_v1(?)",patientId);
+        return patientSnapshot(patientId,expectedTarget,false);
+    }
+
+    private PatientEvidence patientSnapshot(int patientId,long expectedTarget,boolean linked) {
+        var rows=jdbc.queryForList("SELECT * FROM app.archive_patient_link_snapshot_v1(?,?)",
+                patientId,linked?expectedTarget:null);
         if (rows.size()!=1) throw conflict("患者关联候选不存在");
         var row=rows.getFirst();
-        if (!"SNAPSHOT_CANDIDATE".equals(row.get("evidence_state"))
+        if (!(linked?"LINKED_SNAPSHOT_CANDIDATE":"SNAPSHOT_CANDIDATE").equals(row.get("evidence_state"))
                 || !(row.get("candidate_archive_id") instanceof Number target)
                 || target.longValue()!=expectedTarget
                 || !Integer.valueOf(1).equals(row.get("rule_version"))
@@ -384,11 +405,7 @@ public class DataQualityRepairOrderService {
         if (!isPatient(s)) throw conflict("仅支持患者复核工单");
         if (s.order().proposedBy()==actor) throw conflict("审批人与提交人必须不同");
         if (s.order().targetArchiveId()!=expectedTarget) throw conflict("目标候选不一致");
-        PatientReviewOrigin origin=jdbc.queryForObject("""
-                SELECT patient_material_ref,patient_evidence_fingerprint,patient_evidence_rule_version
-                FROM app.mrr_data_quality_repair_order WHERE id=?
-                """,(rs,n)->new PatientReviewOrigin(rs.getObject(1,java.util.UUID.class),rs.getString(2),rs.getInt(3)),id);
-        if (origin==null || origin.ref()==null) throw conflict("旧工单未绑定复核材料，请取消后重新申请");
+        var origin=patientOrigin(id);
         if (!reviewRef.equals(origin.ref())) throw conflict("复核引用不一致");
         lockPatientEvidence();
         var current=patientEvidence(Integer.parseInt(s.order().entityId()),expectedTarget);
@@ -397,6 +414,172 @@ public class DataQualityRepairOrderService {
         requireCurrentPatientMaterial(reviewRef,Integer.parseInt(s.order().entityId()),expectedTarget,
                 s.order().proposedBy(),current);
         return markApproved(id,actor);
+    }
+
+    private void requirePatientExecution(long actor) {
+        guardPatientReview(actor);
+        if (!patientLinkExecutionEnabled) throw new BusinessException(503,"患者正式关联执行已关闭");
+        requirePatientTransaction();
+    }
+
+    // Attempt evidence is independent of the transactional work-order state events.
+    // No FK to a locked order: the independent transaction must not wait on the business transaction.
+    private void admitPatientAttempt(long order,long actor,String action) {
+        var correlation=java.util.UUID.randomUUID();
+        var auditTx=new org.springframework.transaction.support.TransactionTemplate(patientAuditManager);
+        auditTx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        auditTx.setTimeout(3);
+        try {
+            auditTx.executeWithoutResult(tx->{
+                if(jdbc.update("""
+                    INSERT INTO app.mrr_patient_execution_attempt(correlation_id,phase,order_id,actor_id,action,observation)
+                    VALUES (?,'INTENT',?,?,?,'ADMITTED')
+                    """,correlation,order,actor,action)!=1) throw new IllegalStateException("attempt admission not confirmed");
+            });
+        } catch(RuntimeException failure) {
+            patientAuditLog.error("Patient execution intent unavailable: correlation={}, errorType={}",correlation,failure.getClass().getSimpleName());
+            throw new BusinessException(503,"患者执行审计暂不可用");
+        }
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+            new org.springframework.transaction.support.TransactionSynchronization() {
+                @Override public void afterCompletion(int status) {
+                    String observation=switch(status) {
+                        case STATUS_COMMITTED -> "COMMITTED";
+                        case STATUS_ROLLED_BACK -> "ROLLED_BACK";
+                        default -> "UNKNOWN";
+                    };
+                    try {
+                        auditTx.executeWithoutResult(tx->{
+                            if(jdbc.update("""
+                                INSERT INTO app.mrr_patient_execution_attempt(correlation_id,phase,order_id,actor_id,action,observation)
+                                VALUES (?,'OUTCOME',?,?,?,?)
+                                """,correlation,order,actor,action,observation)!=1) throw new IllegalStateException("attempt outcome not confirmed");
+                        });
+                    } catch(RuntimeException failure) {
+                        patientAuditLog.error("Patient execution outcome unavailable: correlation={}, errorType={}",correlation,failure.getClass().getSimpleName());
+                    }
+                }
+            });
+    }
+
+    private record PatientRow(Long archiveId,String fingerprint,String revision) {}
+
+    private PatientRow patientRow(int patientId) {
+        return jdbc.query("""
+                SELECT archive_id,encode(sha256(convert_to((to_jsonb(p)-'archive_id')::text,'UTF8')),'hex'),
+                    p.xmin::text FROM app.mr_patient p WHERE id=?
+                """,(rs,n)->new PatientRow(rs.getObject(1,Long.class),rs.getString(2),rs.getString(3)),patientId)
+                .stream().findFirst().orElseThrow(()->conflict("患者记录不存在"));
+    }
+
+    private PatientReviewOrigin patientOrigin(long id) {
+        var origin=jdbc.queryForObject("""
+                SELECT patient_material_ref,patient_evidence_fingerprint,patient_evidence_rule_version
+                FROM app.mrr_data_quality_repair_order WHERE id=?
+                """,(rs,n)->new PatientReviewOrigin(rs.getObject(1,java.util.UUID.class),rs.getString(2),rs.getInt(3)),id);
+        if (origin==null || origin.ref()==null) throw conflict("旧工单未绑定复核材料，请取消后重新申请");
+        return origin;
+    }
+
+    private int patientEntity(State s) {
+        if (!isPatient(s)) throw conflict("仅支持患者关联工单");
+        return Integer.parseInt(s.order().entityId());
+    }
+
+    private void requireUnchangedAppliedPatient(State s,int patientId) {
+        var current=patientSnapshot(patientId,s.order().targetArchiveId(),true);
+        var stored=jdbc.queryForObject("SELECT patient_applied_fingerprint FROM app.mrr_data_quality_repair_order WHERE id=?",
+                String.class,s.order().id());
+        var row=patientRow(patientId);
+        if (!current.fingerprint().equals(stored) || !Objects.equals(row.archiveId(),s.order().targetArchiveId())
+                || !row.revision().equals(s.appliedRevision()))
+            throw conflict("已关联证据发生变化，请通过异常治理复核");
+    }
+
+    // The original approver must explicitly reconfirm the reviewed material.
+    // This is an attestation, not verification of the authenticity of the external document.
+    @Transactional(timeout = 5)
+    public Order executePatientLink(long id,long expectedTarget,java.util.UUID materialRef,String artifactSha256,long actor) {
+        requirePatientExecution(actor);
+        requirePatientReviewRef(expectedTarget,materialRef);
+        if (artifactSha256==null || !artifactSha256.matches("[0-9a-f]{64}"))
+            throw new BusinessException(400,"无效复核材料摘要");
+        admitPatientAttempt(id,actor,"EXECUTE");
+        State s=state(id,true);
+        int patientId=patientEntity(s);
+        require(s,"APPROVED");
+        if (!s.fresh() || !Objects.equals(s.order().approvedBy(),actor)) throw conflict("审批已过期或执行者不是审批人");
+        if (s.order().targetArchiveId()!=expectedTarget) throw conflict("目标候选不一致");
+        var origin=patientOrigin(id);
+        if (!origin.ref().equals(materialRef)) throw conflict("复核材料引用不一致");
+        lockPatientEvidence(true);
+        var pre=patientEvidence(patientId,expectedTarget);
+        if (pre.ruleVersion()!=origin.ruleVersion() || !pre.fingerprint().equals(origin.fingerprint()))
+            throw conflict("患者关联证据已变化，请取消后重新申请");
+        requireCurrentPatientMaterial(materialRef,patientId,expectedTarget,s.order().proposedBy(),pre);
+        if (!artifactSha256.equals(jdbc.queryForObject("SELECT artifact_sha256 FROM app.mrr_patient_review_material WHERE id=?",
+                String.class,materialRef))) throw conflict("复核材料摘要不一致");
+        if (!Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT approved_at>clock_timestamp()-interval '24 hours'
+                FROM app.mrr_data_quality_repair_order WHERE id=?
+                """,Boolean.class,id))) throw conflict("审批已过期");
+        var before=patientRow(patientId);
+        if (before.archiveId()!=null || jdbc.update("""
+                UPDATE app.mr_patient SET archive_id=? WHERE id=? AND archive_id IS NULL
+                """,expectedTarget,patientId)!=1) throw conflict("患者关联执行冲突");
+        var after=patientRow(patientId);
+        if (!Objects.equals(after.archiveId(),expectedTarget) || !after.fingerprint().equals(before.fingerprint()))
+            throw conflict("患者来源字段发生非预期变化");
+        var linked=patientSnapshot(patientId,expectedTarget,true);
+        jdbc.update("""
+                UPDATE app.mrr_data_quality_repair_order SET status='APPLIED',applied_revision=?,
+                    patient_applied_fingerprint=?,updated_at=clock_timestamp() WHERE id=?
+                """,after.revision(),linked.fingerprint(),id);
+        audit(id,actor,"APPLIED",null,expectedTarget);
+        return get(id);
+    }
+
+    @Transactional(timeout = 5)
+    public Order verifyPatientLink(long id,long actor) {
+        requirePatientExecution(actor);
+        admitPatientAttempt(id,actor,"VERIFY");
+        State s=state(id,true);
+        int patientId=patientEntity(s);
+        require(s,"APPLIED");
+        if (Objects.equals(s.order().approvedBy(),actor)) throw conflict("复验人与执行人必须不同");
+        lockPatientEvidence();
+        requireUnchangedAppliedPatient(s,patientId);
+        var origin=patientOrigin(id);
+        requireCurrentPatientMaterial(origin.ref(),patientId,s.order().targetArchiveId(),s.order().proposedBy(),
+                new PatientEvidence(s.order().targetArchiveId(),origin.fingerprint(),origin.ruleVersion()));
+        change(id,"VERIFIED");
+        audit(id,actor,"VERIFIED",s.order().targetArchiveId(),s.order().targetArchiveId());
+        return get(id);
+    }
+
+    @Transactional(timeout = 5)
+    public Order compensatePatientLink(long id,long actor) {
+        // A revoked material or disabled execution feature must not prevent a safe unlink.
+        guard(actor);
+        requirePatientTransaction();
+        admitPatientAttempt(id,actor,"COMPENSATE");
+        State s=state(id,true);
+        int patientId=patientEntity(s);
+        if (!List.of("APPLIED","VERIFIED").contains(s.order().status())) throw conflict("工单不可补偿");
+        if (!Objects.equals(s.order().approvedBy(),actor)) throw conflict("仅原审批人可补偿");
+        lockPatientEvidence(true);
+        requireUnchangedAppliedPatient(s,patientId);
+        var before=patientRow(patientId);
+        long targetId=s.order().targetArchiveId();
+        if (jdbc.update("UPDATE app.mr_patient SET archive_id=NULL WHERE id=? AND archive_id=?",patientId,targetId)!=1)
+            throw conflict("患者关联补偿冲突");
+        var after=patientRow(patientId);
+        if (after.archiveId()!=null || !after.fingerprint().equals(before.fingerprint()))
+            throw conflict("患者补偿结果不一致");
+        patientEvidence(patientId,targetId);
+        change(id,"COMPENSATED");
+        audit(id,actor,"COMPENSATED",targetId,null);
+        return get(id);
     }
 
     private static boolean isPatient(State s) { return "mr_patient".equals(s.order().entityType()); }
@@ -452,6 +635,7 @@ public class DataQualityRepairOrderService {
     public Order verify(long id, long actor) {
         guard(actor);
         State s = state(id, true);
+        if (isPatient(s)) throw conflict("请使用专用患者关联复验流程");
         require(s, "APPLIED");
         lockArchive();
         recheck(s, true);
@@ -475,6 +659,7 @@ public class DataQualityRepairOrderService {
     public Order compensate(long id, long actor) {
         guard(actor);
         State s = state(id, true);
+        if (isPatient(s)) throw conflict("请使用专用患者关联补偿流程");
         if (!List.of("APPLIED","VERIFIED").contains(s.order().status())) throw conflict("工单不可补偿");
         if (!Objects.equals(s.order().approvedBy(), actor)) throw conflict("仅原审批人可补偿");
         lockArchive();

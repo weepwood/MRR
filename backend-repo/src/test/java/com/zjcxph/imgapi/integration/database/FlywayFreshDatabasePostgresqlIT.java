@@ -1569,6 +1569,38 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
     }
 
     @Test
+    void patientExecutionMigrationRollsBackMidScriptAndCanRetry() throws Exception {
+        String adminUrl=postgresqlJdbcUrl();
+        String database="mrr_patient_execution_"+UUID.randomUUID().toString().replace("-","").substring(0,12);
+        createDatabase(adminUrl,database);
+        try {
+            String url=databaseUrl(adminUrl,database);
+            var prior=newFlyway(url,"20261210130000");
+            assertThat(prior.migrate().success).isTrue();
+            try (Connection c=connection(url); Statement sql=c.createStatement()) {
+                // Collision late in the actual candidate migration, after ALTER TABLE and CREATE TRIGGER.
+                sql.execute("CREATE TABLE app.mrr_patient_execution_attempt (probe text)");
+                sql.execute("INSERT INTO app.mrr_patient_execution_attempt VALUES ('synthetic-preserved')");
+                String before=singleString(sql,"SELECT jsonb_agg(to_jsonb(h) ORDER BY installed_rank)::text FROM app.flyway_schema_history h");
+                String constraints=singleString(sql,"SELECT jsonb_agg(pg_get_constraintdef(oid) ORDER BY conname)::text FROM pg_constraint WHERE conrelid='app.mrr_data_quality_repair_order'::regclass");
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->newFlyway(url).migrate())
+                        .isInstanceOf(org.flywaydb.core.api.FlywayException.class)
+                        .hasMessageContaining("mrr_patient_execution_attempt");
+                assertThat(singleString(sql,"SELECT jsonb_agg(to_jsonb(h) ORDER BY installed_rank)::text FROM app.flyway_schema_history h")).isEqualTo(before);
+                assertThat(singleString(sql,"SELECT jsonb_agg(pg_get_constraintdef(oid) ORDER BY conname)::text FROM pg_constraint WHERE conrelid='app.mrr_data_quality_repair_order'::regclass")).isEqualTo(constraints);
+                assertThat(singleString(sql,"SELECT count(*)::text FROM information_schema.columns WHERE table_schema='app' AND table_name='mrr_data_quality_repair_order' AND column_name='patient_applied_fingerprint'")).isEqualTo("0");
+                assertThat(singleString(sql,"SELECT count(*)::text FROM pg_trigger WHERE tgname='mrr_patient_repair_execution_history'")).isEqualTo("0");
+                assertThat(singleString(sql,"SELECT probe FROM app.mrr_patient_execution_attempt")).isEqualTo("synthetic-preserved");
+                sql.execute("DROP TABLE app.mrr_patient_execution_attempt");
+                assertThat(newFlyway(url).migrate().migrationsExecuted).isEqualTo(1);
+                assertThat(newFlyway(url).migrate().migrationsExecuted).isZero();
+                assertThat(singleString(sql,"SELECT count(*)::text FROM app.mrr_patient_execution_attempt")).isEqualTo("0");
+                assertThat(singleString(sql,"SELECT count(*)::text FROM pg_trigger WHERE tgname='mrr_patient_repair_execution_history'")).isEqualTo("1");
+            }
+        } finally { dropDatabase(adminUrl,database); }
+    }
+
+    @Test
     @DisplayName("患者复核材料升级保留旧工单且禁止未绑定申请和篡改证据")
     void patientReviewMaterialMigrationPreservesLegacyAndBindsOrigins() throws Exception {
         String adminUrl=postgresqlJdbcUrl();
@@ -1608,7 +1640,7 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             jdbc.update("INSERT INTO app.mr_patient(bah) VALUES ('789')");
             assertThat(jdbc.queryForMap(linked,patient,archive)).containsEntry("evidence_state","LINKED_REVIEW_REQUIRED")
                     .containsEntry("evidence_fingerprint",null);
-            assertThat(jdbc.queryForObject("SELECT (to_jsonb(o)-'patient_material_ref')::text FROM app.mrr_data_quality_repair_order o WHERE id=?",String.class,legacy)).isEqualTo(before);
+            assertThat(jdbc.queryForObject("SELECT (to_jsonb(o)-ARRAY['patient_material_ref','patient_applied_fingerprint'])::text FROM app.mrr_data_quality_repair_order o WHERE id=?",String.class,legacy)).isEqualTo(before);
             org.assertj.core.api.Assertions.assertThatThrownBy(()->jdbc.queryForObject(oldInsert,Long.class,124,UUID.randomUUID()))
                     .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
             org.assertj.core.api.Assertions.assertThatThrownBy(()->jdbc.update("UPDATE app.mrr_data_quality_repair_order SET status='APPROVED',approved_by=12,approved_at=clock_timestamp() WHERE id=?",legacy))
@@ -1738,8 +1770,8 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(latest.info().pending()).extracting(info -> info.getVersion().getVersion())
                         .containsExactly("20261204010000", "20261204020000", "20261204030000",
                                 "20261204040000", "20261204050000", "20261204060000",
-                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000", "20261210040000", "20261210050000", "20261210060000", "20261210070000", "20261210080000", "20261210090000", "20261210100000", "20261210110000", "20261210120000", "20261210130000");
-                assertThat(latest.migrate().migrationsExecuted).isEqualTo(27);
+                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000", "20261210040000", "20261210050000", "20261210060000", "20261210070000", "20261210080000", "20261210090000", "20261210100000", "20261210110000", "20261210120000", "20261210130000", "20261210140000");
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(28);
                 assertThat(singleString(sql, "SELECT count(*) FROM app.mrr_shelf_registration_event")).isEqualTo("0");
                 assertThat(singleString(sql, "SELECT count(*) FROM app.v_mrr_shelf_registration_current")).isEqualTo("0");
                 assertThat(migrationSnapshot(sql, version)).isEqualTo(checksums);

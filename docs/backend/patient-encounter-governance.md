@@ -84,6 +84,23 @@ P1.3 患者来源SJH可选录入/导入，保留旧文件格式兼容，核实�
 - 最终 /tmp/mrr-patient-material-final.weuqiq/maven.log，隔离PG16.16/Java21：./mvnw -B -ntp -Dtest=DiagnosticEndpointPermissionsTest,PatientServiceTest,PatientImportServiceTest -Dit.test=DataQualityRepairOrderPostgresqlIT,RepairOrderTransactionPostgresqlIT,FlywayFreshDatabasePostgresqlIT,InternalDisclosureAuditPostgresqlIT,DataExchangeValidationPostgresqlIT,DataRelationOverviewPostgresqlIT verify，33单测+65集成=98/98，零失败/错误/跳过，BUILD SUCCESS，集群已停止。新增材料不存在/核实人错误/无效摘要/撤销/证据变化、旧工单升级前后完整快照、复合外键错误申请人/目标/指纹拒绝、材料及撤销不可覆盖、来源不可改写、关联前指纹迁移兼容、关联后快照稳定/目标错误/新竞争来源/主档变化测试。真实Spring事务代理及独立连接增加撤销表锁竞争测试；原审计事务回滚及扫描、装箱、患者编辑导入、数据库迁移回归通过。测试仅合成材料、模拟权限，未进行实际医院文档鉴真及真实角色验证。
 - 本批未访问生产、未开放患者正式关联、未执行历史回填、未修改前端、未推送发布。下一步须先确认可核实权威材料来源及核验程序，完成预览到人工确认绑定、正式执行后快照、撤权与补偿、性能及真实角色验收；表级锁对导入并发的成本待验证。未部署可撤销提交，已部署禁用独立开关并保留材料、审计，不删除历史；远端P1 Issue及现场验收待补。
 
+## P1.4-B2-B 内部单条执行、复验与补偿（P1 本地提案）
+
+新增独立默认关闭 patient-link-execution-enabled 开关，仅内部服务，无 HTTP/UI。技术复核不自动成为执行授权：原审批人必须显式提交相同材料引用、外部材料摘要和预期目标，仍需在院方授权与原始材料真实性核实后才可启用。检查原双权限、真实事务 READ COMMITTED、24小时审批时限、当前未撤销材料与前置指纹。工单行 NOWAIT、主档 SHARE、患者 SHARE ROW EXCLUSIVE、统计/装箱/登记/撤销 SHARE NOWAIT，所有证据写入域冻结；避免两个执行者同时升级 SHARE 锁。只更新单条 mr_patient.archive_id IS NULL；前后对比患者非关联属性、检查后置快照，写入工单后置指纹与行版本及同事务事件，失败全回滚。不改变 mr_archive/其他源表。普通工单 API 不得处理患者执行/复验/补偿。
+
+独立复验人（不是原执行审批人）核对后置快照与仍有效材料，原审批人可补偿 APPLIED/VERIFIED，包含材料撤销后的补偿；但关联、患者版本或其他快照变化时拒绝自动补偿，转人工异常治理。补偿仅解除原工单关联，保留患者字段与证据、后置指纹和审计；重新申请须重新核实。补偿在独立执行开关关闭后仍可用（原全局门禁及事务约束保留）。数据库允许患者执行状态仅在材料、后置指纹、已执行行版本完整时成立，禁止篡改后置指纹；不声称防御任意有权限SQL或原始材料鉴真。隔离合成测试，不上线、不回填；真实角色、证据权威、影像/HIS全量一致性、生产锁成本及读取授权迁移待现场验收。回滚关闭执行开关，保留已有关系与历史，必要时走受控补偿。
+
+### P1.4-B2-B 本轮实现状态：待数据库验收，不提交
+
+基线6e9ad3a4。已编写新迁移 V20261210140000__patient_repair_execution.sql、内部 executePatientLink/verifyPatientLink/compensatePatientLink、默认关闭独立执行开关及事务集成测试。原通用 apply/verify/compensate 路径不开放患者执行。新迁移限制状态转换、审批历史及执行后指纹/版本不可改写；执行只更新单条 archive_id，复验和补偿需后置快照一致。新增集成用例包含关闭开关、错误执行人/摘要、锁冲突、审计回滚、重复执行、历史篡改、独立复验、材料撤销、证据过期及变化、补偿；这些用例尚未执行。
+- RED /tmp/mrr-patient-execution-red.log：缺少新方法导致测试编译失败，符合测试先行预期。
+- 最终 ./mvnw -B -ntp -Dtest=DiagnosticEndpointPermissionsTest,PatientServiceTest,PatientImportServiceTest test，/tmp/mrr-patient-execution-unit.log，BUILD SUCCESS；主代码与测试代码编译成功。JaCoCo旧执行数据不匹配警告，不声明覆盖率验收。
+- 隔离PostgreSQL完整回归启动命令被工具安全检查拦截，未执行数据库迁移、真实事务及新增集成测试。没有访问生产数据、没有回填或开放新HTTP/UI入口。现有修改保留在工作区，暂不提交，不宣称P1.4-B2-B验收完成。后续先完成数据库及原工单回归、审查跨来源不变量，再决定提交和下一阶段。外部材料真实性、真实授权及规模性能仍待现场核实。
+
+### P1.4-B2-B 续轮入口加固（2026-12-10，仍待数据库验收）
+
+基线仍为6e9ad3a4；原五项未提交修改存在，无其他工作区。已核实之前的隔离PG16集群停止，尝试启动该隔离集群进行完整回归再次被工具安全检查拒绝；未执行启动命令，不绕过检查，不使用医院库。新增 PatientLinkExecutionGuardTest（10项纯Mock单测），覆盖执行关闭、复核关闭、全局关闭、维护/只读、授权拒绝、无事务、错误隔离级别、非法摘要、原通用执行/复验/补偿拒绝患者类型。RED /tmp/mrr-patient-execution-guards-red.log，9通过1失败，关闭执行开关仍先查询事务隔离级别；将独立开关检查提前到业务事务隔离查询之前，保留原授权门禁；审批共用patientOrigin读取避免重复实现。GREEN /tmp/mrr-patient-execution-guards-green.log，./mvnw -B -ntp -Dtest=PatientLinkExecutionGuardTest,DiagnosticEndpointPermissionsTest,PatientServiceTest,PatientImportServiceTest test，43/43、零失败/错误/跳过、BUILD SUCCESS。新增测试不使用数据库，不能证明真实授权/SQL/事务回滚/锁/补偿成立。尚未执行新迁移和集成测试，保留未提交工作区、原功能默认关闭，不开放新HTTP，不回填、不访问生产、不推送。P1.4-B2-B不得标记完成，后续验收应使用授权的隔离测试环境运行完整既定回归，真实材料权威、实际角色和性能仍待确认。
+
 ## 患者关联权威来源与数据库角色复核（2026-12-10）
 
 关联 #142、#350。现有 `archive_patient_link_snapshot_v1` 覆盖患者、主档、统计、装箱和上架号登记的有限证据。已登记的材料引用及 SHA-256 可校验同一份材料，不能独立证实材料源头或对应的住院归属。仓库现有材料及本机合成环境未提供经院方确认、可追溯到具体住院且能独立核验的权威记录。正式关联仍需明确权威来源、稳定住院标识、材料核验人和历史冲突处理规则。
@@ -93,3 +110,11 @@ P1.3 患者来源SJH可选录入/导入，保留旧文件格式兼容，核实�
 对独立角色授予 SELECT 后，执行所需的 SHARE 表锁仍返回 `42501`；仅补 `mr_patient.archive_id` 的列级 UPDATE，SHARE ROW EXCLUSIVE 表锁仍被拒绝。同所有者测试角色的快照调用与相关表锁成功。以上为本机角色模型实测，院内迁移与运行角色的所有权和授权仍待核验。检查现场角色时逐项核对函数、底表和执行锁权限；沿用窄授权及现有审计边界。
 
 结论保持 P1 执行待验收状态。候选执行代码及前向迁移留在工作区，独立开关维持默认关闭，临时验证角色与数据库已删除。
+
+### P1.4-B2-B 隔离执行机制验收（2026-12-11）
+
+历史未验收记录见上。当前已通过两轮新建隔离合成 PostgreSQL 16 专项：初轮43单测+71集成；新增独立尝试审计、候选迁移故障、并发与真实撤权后，最终43单测+74集成全部通过（Flyway26、工单11、真实事务6、披露审计13、关系9、交换9）。Maven verify及报告校验退出0，隔离实例停止。证据 /tmp/mrr-it-g4se2ixh/maven.log、/tmp/mrr-p1-close-20261211.seLIfl/verify.log。
+
+候选迁移后段真实表名冲突触发回滚，原约束、历史及探针数据一致，候选列/触发器未残留；清除合成冲突后重跑执行1次，再跑0次。两执行线程同一工单一成一拒，唯一APPLIED状态事件；竞争主档/错目标拒绝。真实MedicalAccess委托及签发/验签合成JWT，提交角色撤权或令牌撤销后旧会话均403，未执行关联。
+
+独立尝试账本 mrr_patient_execution_attempt 记录授权通过且进入执行/复验/补偿的尝试，INTENT 在独立事务持久化，失败503；OUTCOME 在业务事务完成后按COMMITTED/ROLLED_BACK/UNKNOWN写入，失败保留INTENT及带随机关联ID的错误日志，不伪造结果、不重放。工单事件仅记录同事务成功状态变更，非尝试审计。竞争/错误目标等四次执行尝试有4对记录，其中1提交3回滚；真实约束注入INTENT失败零写入，OUTCOME失败的补偿仍真实提交，保留INTENT及完整工单补偿事件。拒绝授权发生在入场前，不生成执行尝试INTENT。没有记录患者内容、材料摘要或令牌。尚未实现独立账本缺口自动修复/告警闭环、现场权限与并发负载验证。只验证隔离服务机制，独立开关默认false，无新增HTTP/UI入口，不放行生产写入或部署。

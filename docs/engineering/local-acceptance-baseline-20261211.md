@@ -213,3 +213,13 @@ ae620067ea47cc490da39c84303f7edcbdf8af4b feat(病案治理): 保存身份写入�
 ?? backend-repo/src/main/resources/db/migration/V20261210140000__patient_repair_execution.sql
 ?? backend-repo/src/test/java/com/zjcxph/imgapi/unit/service/PatientLinkExecutionGuardTest.java
 ```
+
+## 10. P1 患者关联执行与迁移隔离验收（2026-12-11）
+
+冻结执行机制提交：bfe1d3e44daead281c5bf8aa6494f2b26d5aed2f。
+
+- 初轮独立合成PG16专项43/43单测、71/71集成，退出0；最终新增尝试账本与三项集成用例后，43/43单测、74/74集成，117/117，无失败/错误/跳过，退出0，36.87秒。Flyway26、工单11、事务6、披露审计13、关系9、交换9。
+- 候选V20261210140000后段真实表冲突故障，迁移历史/原约束/合成探针逐项不变，新增列与触发器回滚；去除冲突后重跑1次、再跑0次。双线程同工单一成一拒、无双写，错误目标与规范化竞争主档拒绝；真实签发验签JWT、数据库MedicalAccess（测试代理委托真实实现），角色撤权和token撤销提交后旧会话均403且无写入。
+- 执行/复验/补偿独立INTENT/OUTCOME尝试账本与原同事务工单事件分离。INTENT故障503且零业务写；4次执行尝试4对账本，1 COMMITTED、3 ROLLED_BACK，唯一APPLIED事件。OUTCOME约束故障时真实补偿提交，保留INTENT及关联ID错误日志，未伪造成功审计或重放。入场前权限拒绝不记录尝试；缺口自动修复及告警闭环未实现。
+- 证据 /tmp/mrr-it-g4se2ixh/{maven.log,stop.log}、/tmp/mrr-p1-close-20261211.seLIfl/verify.{log,exit}。只用新建隔离合成集群，已停止。患者生产写入独立开关仍默认false，无新HTTP/UI入口，不部署、不发布、不合并main。
+- 剩余原工作区3个文件哈希一致，其中患者治理说明随本次文档提交；最终仅ROADMAP.md（混合历史状态）及env.d.ts（生成漂移）2文件继续隔离。现场权威材料、数据库运行角色、负载/锁成本及全量候选验收仍待办。

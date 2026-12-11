@@ -298,3 +298,26 @@ ae620067ea47cc490da39c84303f7edcbdf8af4b feat(病案治理): 保存身份写入�
 隔离核对：本轮6个新PG集群（双PG2+专项4）全部停止，6/6 data目录和临时密码文件已清理，socket目录为空、仅留日志；本轮Mock端口54621无监听、无匹配实验PG/DrainWorker/DrainSupervisor/Playwright测试进程；工作区干净、diff检查通过。另有34个既有停止的历史失败诊断PG数据目录，按原runner保留策略不擅自删除；零残留仅指本轮活跃资源、业务实验数据及工作区，不等于全历史日志/诊断目录清空。原始证据 /tmp/mrr-cumulative-7fb111c4-*.{log,exit}（11项退出码均0）、/tmp/mrr-cumulative-7fb111c4-browser.json、/tmp/mrr-it-i3reya9p/maven.log、第二集群/tmp/mrr-it-16xl2rmf及上述四目录。
 
 结论：约定累计默认基线及四个关键候选scope通过。AI自审非独立审批；旧HTTP前置围栏禁启，真实HTTP原子版本绑定/排空、单调对象世代、Windows/NAS/OSS、拒绝审计崩溃恢复、正式写入及医院现场门禁仍待。G0/8、W0/7、LD0/12、D0/8、S0/8，NO-GO。生产写入冻结、默认OFF，不发布、不部署、不合并main。文档分组可独立回退。
+
+## 15. PG高可用、PITR及选择性补偿后累计整树复验（2026-12-12）
+
+固定基线 `2dd3775e3ee72aa8c519225f5185be5e73da6a66`，`integration/local-development`。相较上轮累计基线生产前后端源码无变更；本轮不改业务、迁移或生产配置，不启用写入，不接触真实病案。
+
+| 门禁 | 实测 | 退出码 |
+| --- | --- | --- |
+| 前端 Vitest 全量 | 225文件、1524/1524 | 0 |
+| Java 单测 | 1626/1626 | 0 |
+| 双独立 PG16 集成 | 437/437；全量 Maven verify 墙钟211.25秒 | 0 |
+| Chromium 关键集 | 79/79，120.36秒，失败/重试/跳过0 | 0 |
+| 前端生产构建 | 通过 | 0 |
+| Chrome86 静态校验 | 11/11，生产产物校验通过 | 0 |
+| Python 工程测试 | 325通过、8既有跳过 | 0 |
+| 测试资产清单 | 762文件，focused/disabled 0 | 0 |
+| W3 审计链专项 | 16单测、31集成，均通过 | 0 |
+| LD 存储世代专项 | 22单测、65集成，均通过 | 0 |
+
+后两专项独立运行，不与默认套件相加。Chrome86为静态产物校验，仍有1处容器区间、39处Selectors Level 4、50处color-mix声明兼容提示，未宣称真实Chrome86浏览器验收。浏览器关键集不是全量E2E。高可用/PITR/选择性补偿独立演练沿用各专项历史证据，本轮未重跑其独立故障注入脚本。
+
+隔离清理：本轮4个PG实验目录（双PG主套件及两个专项）全部无data、init-password、socket残留；54621端口无监听，无本轮匹配实验进程；生成的env.d.ts仅测试漂移，已恢复基线。既有34个历史诊断data目录未删除，不计入本轮残留。9个分段退出文件均为0；原始日志 `/tmp/mrr-cumulative-2dd3775e-*.log`、退出码 `/tmp/mrr-cumulative-2dd3775e-*.exit` 及浏览器JSON保留本机。git diff --check通过。
+
+正式门禁仍为 G0/8、W0/7、LD0/12、D0/8、S0/8，NO-GO。生产写入默认OFF且冻结；不发布、不部署、不合并main。

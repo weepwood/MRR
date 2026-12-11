@@ -102,6 +102,10 @@ public class DataExchangeExportService {
         ));
     }
 
+    /**
+     * Legacy physical master export. Preserve column names, filters and values;
+     * nine copied registration attributes are not a confirmed source snapshot.
+     */
     public void exportArchives(
             String keyword,
             String bah,

@@ -3,6 +3,7 @@ package com.zjcxph.imgapi.service.impl;
 import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.repository.DataRelationRepository;
 import com.zjcxph.imgapi.service.DataRelationService;
+import com.zjcxph.imgapi.utils.ArchiveCompatibilitySemantics;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -158,6 +159,7 @@ public class DataRelationServiceImpl implements DataRelationService {
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("archive", archive);
+        result.put("attributeSemantics", ArchiveCompatibilitySemantics.DETAIL);
         result.put("statistics", statistics);
         result.put("patients", patients);
         result.put("patientRelation", patientRelation);
@@ -291,6 +293,13 @@ public class DataRelationServiceImpl implements DataRelationService {
         comparisons.add(DataRelationComparisonUtils.compareText("患者姓名", archive.get("patientName"), "mr_statistics", statisticsRow.get("patientName")));
         comparisons.add(DataRelationComparisonUtils.compareText("科室", archive.get("department"), "mr_statistics", statisticsRow.get("department")));
         comparisons.add(DataRelationComparisonUtils.compareNumber("页数", archive.get("pageCount"), "mr_scan.activeCount", scanSummary.get("activeCount")));
+        for (Map<String,Object> comparison : comparisons) {
+            String field = (String) comparison.get("field");
+            boolean identityField = "BAH".equals(field) || "SJH".equals(field);
+            comparison.put("canonicalSource", identityField ? "MASTER_IDENTITY" : ArchiveCompatibilitySemantics.ATTRIBUTE_SOURCE);
+            comparison.put("comparisonScope", "mr_scan.activeCount".equals(comparison.get("source"))
+                    ? "CROSS_METRIC_REFERENCE" : "FIRST_RETURNED_SAMPLE");
+        }
         return comparisons;
     }
 

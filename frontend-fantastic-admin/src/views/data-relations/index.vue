@@ -327,11 +327,11 @@ function comparisonTagType(status: ComparisonStatus) {
 
 function comparisonLabel(status: ComparisonStatus) {
   return {
-    EXACT: '一致',
-    FORMAT_ONLY: '仅格式差异',
-    CONFLICT: '真实冲突',
-    MISSING: '来源缺失',
-    NO_CANONICAL: '主档缺失',
+    EXACT: '样本一致',
+    FORMAT_ONLY: '样本格式差异',
+    CONFLICT: '样本差异',
+    MISSING: '未观察到值',
+    NO_CANONICAL: '主档值为空',
   }[status]
 }
 
@@ -729,7 +729,7 @@ onMounted(() => {
               <div v-else class="archive-candidates">
                 <button v-for="candidate in searchResults" :key="candidate.id" type="button" class="archive-candidate" :aria-pressed="selectedArchive?.id === candidate.id" :aria-label="`查看病案主档 ${candidate.id} 的关系`" @click="openArchive(candidate)">
                   <span class="candidate-heading"><strong>{{ candidate.bah || '未记录病案号' }}</strong><small>#{{ candidate.id }}</small></span>
-                  <span>{{ candidate.patientName || '未记录姓名' }} · {{ candidate.department || '—' }}</span>
+                  <span>历史登记：{{ candidate.patientName || '未记录姓名' }} · {{ candidate.department || '—' }}</span>
                   <small>上架号 {{ candidate.sjh || '—' }} · {{ candidate.scanCount ?? '未知' }} 张扫描</small>
                   <el-tag size="small" effect="plain" :type="candidate.matchType === 'EXACT' ? 'success' : 'warning'">
                     {{ candidate.matchType === 'EXACT' ? '精确匹配' : candidate.matchType === 'IMPLICIT_SHELF' ? '低位病案号匹配' : '格式差异' }}
@@ -754,8 +754,8 @@ onMounted(() => {
               <el-table-column prop="id" label="主档 ID" width="120" />
               <el-table-column prop="bah" label="病案号（BAH）" min-width="150" />
               <el-table-column prop="sjh" label="上架号（SJH）" min-width="150" />
-              <el-table-column prop="patientName" label="患者" width="120" />
-              <el-table-column prop="department" label="科室" min-width="140" />
+              <el-table-column prop="patientName" label="登记姓名" width="120" />
+              <el-table-column prop="department" label="登记科室" min-width="140" />
               <el-table-column prop="scanCount" label="扫描数" width="100" />
               <el-table-column label="匹配方式" min-width="180" class-name="mrr-table-status-column">
                 <template #default="{ row }">
@@ -784,16 +784,16 @@ onMounted(() => {
                 <div class="archive-header">
                   <div>
                     <span class="archive-header__id">病案主档 #{{ relationDetail.archive.id }}</span>
-                    <h3>{{ relationDetail.archive.patientName || '未记录患者姓名' }}</h3>
+                    <h3>{{ relationDetail.archive.patientName || '未记录登记姓名' }}</h3>
                     <p>
                       病案号（BAH）：{{ relationDetail.archive.bah || '—' }} ·
                       上架号（SJH）：{{ relationDetail.archive.sjh || '—' }} ·
-                      科室：{{ relationDetail.archive.department || '—' }}
+                      登记科室：{{ relationDetail.archive.department || '—' }}
                     </p>
                   </div>
                   <div class="flex flex-wrap items-center gap-2">
                     <el-tag type="info" effect="plain">
-                      只读关系视图
+                      旧主档兼容属性
                     </el-tag>
                     <router-link v-if="hasPermission('record:read') && selectedArchive?.sjh && /^\d{4,}$/.test(selectedArchive.sjh)" class="el-button" :to="{ path: '/archive', query: { sjh: selectedArchive.sjh } }">
                       浏览影像
@@ -805,7 +805,7 @@ onMounted(() => {
               <!-- 五个计数只是关系概况，用卡内摘要块；原来是五张带外框的 el-card，与下方真正的分区卡同一层级。 -->
               <section class="relation-count-grid mrr-stat-strip" aria-label="记录观测概况">
                 <div class="mrr-stat-tile">
-                  <span class="mrr-stat-tile__label">统计记录</span>
+                  <span class="mrr-stat-tile__label">统计记录样本</span>
                   <strong class="mrr-stat-tile__value">{{ relationDetail.statistics.length }}</strong>
                 </div>
                 <div class="mrr-stat-tile">
@@ -813,15 +813,15 @@ onMounted(() => {
                   <strong class="mrr-stat-tile__value">{{ patientLinkLabel }}</strong>
                 </div>
                 <div class="mrr-stat-tile">
-                  <span class="mrr-stat-tile__label">装箱记录</span>
+                  <span class="mrr-stat-tile__label">装箱记录样本</span>
                   <strong class="mrr-stat-tile__value">{{ relationDetail.boxes.length }}</strong>
                 </div>
                 <div class="mrr-stat-tile">
-                  <span class="mrr-stat-tile__label">有效扫描</span>
+                  <span class="mrr-stat-tile__label">有效关联扫描行</span>
                   <strong class="mrr-stat-tile__value">{{ formatNumber(relationDetail.scanSummary.activeCount) }}</strong>
                 </div>
                 <div class="mrr-stat-tile">
-                  <span class="mrr-stat-tile__label">未关联候选扫描</span>
+                  <span class="mrr-stat-tile__label">未关联候选扫描行</span>
                   <strong class="mrr-stat-tile__value">{{ formatNumber(relationDetail.scanSummary.unlinkedCandidateCount) }}</strong>
                 </div>
               </section>
@@ -862,16 +862,17 @@ onMounted(() => {
                 <RepairOrderPanel :key="`repair-${selectedArchive.id}`" :archive-id="selectedArchive.id" />
               </section>
 
-              <MrrSectionCard data-archive-section="comparison" tabindex="-1" class="section-card mrr-focus-surface" title="跨表字段对比" description="区分完全一致、仅前导零差异、字段缺失和真实冲突；不将同BAH患者样本用于字段判断">
+              <MrrSectionCard data-archive-section="comparison" tabindex="-1" class="section-card mrr-focus-surface" title="跨表字段对比" description="仅比较各来源首条返回记录，不代表全量一致或权威来源；登记页数与有效扫描行数仅供参考。">
                 <el-table :data="visibleComparisons" stripe>
                   <el-table-column v-bind="tableSequenceColumn()" />
                   <el-table-column prop="field" label="字段" width="120" />
-                  <el-table-column prop="canonicalValue" label="mr_archive" min-width="150" />
+                  <el-table-column prop="canonicalValue" label="主档观察值" min-width="150" />
                   <el-table-column prop="source" label="来源表" min-width="180" />
                   <el-table-column prop="sourceValue" label="来源值" min-width="150" />
                   <el-table-column label="判断" width="140" class-name="mrr-table-status-column">
                     <template #default="{ row }">
-                      <MrrStatusTag :label="comparisonLabel(row.status) || row.status" :tone="comparisonTagType(row.status)" />
+                      <MrrStatusTag v-if="row.comparisonScope === 'CROSS_METRIC_REFERENCE' || row.source === 'mr_scan.activeCount'" label="跨指标参考" tone="neutral" />
+                      <MrrStatusTag v-else :label="comparisonLabel(row.status) || row.status" :tone="comparisonTagType(row.status)" />
                     </template>
                   </el-table-column>
                 </el-table>
@@ -885,9 +886,9 @@ onMounted(() => {
                     <el-table-column prop="relationMode" label="关联方式" width="130" />
                     <el-table-column prop="bah" label="BAH" width="120" />
                     <el-table-column prop="sjh" label="SJH" width="120" />
-                    <el-table-column prop="patientName" label="患者" width="120" />
-                    <el-table-column prop="department" label="科室" min-width="140" />
-                    <el-table-column prop="pages" label="页数" width="90" />
+                    <el-table-column prop="patientName" label="登记姓名" width="120" />
+                    <el-table-column prop="department" label="登记科室" min-width="140" />
+                    <el-table-column prop="pages" label="登记页数" width="90" />
                   </el-table>
                 </el-tab-pane>
                 <el-tab-pane label="患者住院记录">
@@ -944,7 +945,7 @@ onMounted(() => {
                     <el-table-column prop="filename" label="文件名" min-width="180" show-overflow-tooltip />
                     <el-table-column prop="btype" label="类型" width="90" />
                     <el-table-column prop="migrationStatus" label="迁移状态" width="130" />
-                    <el-table-column prop="hasOss" label="OSS" width="80" />
+                    <el-table-column prop="hasOss" label="OSS 地址" width="100" />
                   </el-table>
                 </el-tab-pane>
               </el-tabs>
@@ -1147,6 +1148,9 @@ onMounted(() => {
           </el-descriptions>
 
           <h4>候选病案主档</h4>
+          <p class="mrr-muted-text">
+            编号候选仅供诊断，旧主档登记属性不代表已确认来源，不作为写入授权。
+          </p>
           <el-table :data="repairPreview.candidateArchives" empty-text="没有候选病案主档">
             <el-table-column v-bind="tableSequenceColumn()" />
             <el-table-column prop="id" label="archive_id" width="110" />

@@ -315,6 +315,8 @@ describe('dataRelationWorkbenchPage', () => {
     await vm.openArchive({ id: 7, matchType: 'EXACT' })
     await flushPromises()
     expect(wrapper.text()).toContain('同病案号患者样本 (2)')
+    expect(wrapper.text()).toContain('旧主档兼容属性')
+    expect(wrapper.text()).toContain('不代表全量一致或权威来源')
     expect(wrapper.text()).toContain('不能确认本次住院')
     expect(vm.visibleComparisons).toEqual([{ field: 'BAH', source: 'mr_statistics', status: 'EXACT' }])
     wrapper.unmount()

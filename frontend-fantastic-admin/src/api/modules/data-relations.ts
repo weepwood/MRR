@@ -86,6 +86,8 @@ export interface FieldComparison {
   source: string
   sourceValue?: unknown
   status: ComparisonStatus
+  comparisonScope?: 'FIRST_RETURNED_SAMPLE' | 'CROSS_METRIC_REFERENCE'
+  canonicalSource?: 'MASTER_IDENTITY' | 'LEGACY_MASTER_PROJECTION'
 }
 
 export interface PatientRelationObservation {
@@ -96,6 +98,7 @@ export interface PatientRelationObservation {
 
 export interface ArchiveRelationDetail {
   archive: Record<string, unknown>
+  attributeSemantics?: { attributeSource: string, sourceStatisticsIdSemantics: string, scanPageCountSemantics: string }
   statistics: Array<Record<string, unknown>>
   patients: Array<Record<string, unknown>>
   /** Missing on older servers; never infer a link from BAH samples. */
@@ -140,6 +143,8 @@ export interface RepairPreview {
   issue: DataQualityIssue
   currentEntity: Record<string, unknown>
   candidateArchives: ArchiveSearchResult[]
+  candidateAttributeSource?: string
+  candidateScope?: string
   suggestedAction: string
   deterministic: boolean
   readOnly: boolean

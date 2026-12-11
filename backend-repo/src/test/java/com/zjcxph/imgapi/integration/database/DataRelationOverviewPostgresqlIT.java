@@ -2,6 +2,7 @@ package com.zjcxph.imgapi.integration.database;
 
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import com.zjcxph.imgapi.repository.DataRelationRepository;
+import com.zjcxph.imgapi.service.DataExchangeExportService;
 import com.zjcxph.imgapi.service.impl.DataRelationServiceImpl;
 import org.junit.jupiter.api.Test;
 import org.mybatis.spring.boot.test.autoconfigure.MybatisTest;
@@ -11,6 +12,7 @@ import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import java.io.StringWriter;
 import java.util.*;
 import static org.assertj.core.api.Assertions.*;
 
@@ -22,6 +24,48 @@ class DataRelationOverviewPostgresqlIT extends PostgresqlIntegrationTestSupport 
     @Autowired JdbcTemplate jdbc;
     @Autowired DataRelationRepository repository;
     @Autowired DataRelationServiceImpl service;
+
+    @Test
+    void historicalMasterFieldsAndSampleScopeStayDistinctFromSourceRows() throws Exception {
+        long archive = jdbc.queryForObject(
+                "INSERT INTO app.mr_archive(bah,sjh) VALUES ('30100001','7310001') RETURNING id", Long.class);
+        jdbc.update("""
+                INSERT INTO app.mr_statistics(archive_id,bah,sjh,patientname,pages)
+                VALUES (?,'30100001','7310001','synthetic-earlier',5),
+                       (?,'30100001','7310001','synthetic-master',6)
+                """, archive, archive);
+        jdbc.update("""
+                UPDATE app.mr_archive SET patient_name='synthetic-master', page_count=6 WHERE id=?
+                """, archive);
+        jdbc.update("""
+                INSERT INTO app.mr_scan(archive_id,bah,sjh,pages,uploadflag)
+                VALUES (?,'30100001','7310001',19,1)
+                """, archive);
+
+        var detail = service.getArchiveRelation(archive);
+        assertThat((List<?>) detail.get("statistics"))
+                .extracting(row -> (String) ((Map<?, ?>) row).get("patientName"))
+                .containsExactly("synthetic-master", "synthetic-earlier");
+        assertThat(((Map<?, ?>) detail.get("archive")).get("patientName")).isEqualTo("synthetic-master");
+        assertThat(detail).containsKey("attributeSemantics");
+        assertThat(((Map<?, ?>) detail.get("attributeSemantics")).get("attributeSource"))
+                .isEqualTo("LEGACY_MASTER_PROJECTION");
+        assertThat((List<?>) detail.get("comparisons"))
+                .extracting(row -> ((Map<?, ?>) row).get("field"), row -> ((Map<?, ?>) row).get("status"),
+                        row -> ((Map<?, ?>) row).get("comparisonScope"))
+                .contains(tuple("患者姓名", "EXACT", "FIRST_RETURNED_SAMPLE"),
+                        tuple("页数", "CONFLICT", "CROSS_METRIC_REFERENCE"));
+
+        var csv = new StringWriter();
+        var columns = List.of("id", "sjh", "bah", "patient_id", "patient_name", "inpatient_department",
+                "device_id", "operator_no", "archive_date", "discharge_date", "archive_type", "page_count",
+                "source_statistics_id");
+        new DataExchangeExportService(jdbc).exportArchives(null, "30100001", null, null,
+                null, null, null, columns, csv);
+        assertThat(csv.toString().lines().toList()).containsExactly(
+                "\uFEFF" + String.join(",", columns),
+                archive + ",7310001,30100001,,synthetic-master,,,,,,,6,");
+    }
 
     @Test
     void codeSearchPreservesMatchRankIdOrderAndActiveCounts() {

@@ -261,6 +261,8 @@ public class DataQualityServiceImpl implements DataQualityService {
         result.put("issue", issue);
         result.put("currentEntity", currentEntity);
         result.put("candidateArchives", candidates);
+        result.put("candidateAttributeSource", com.zjcxph.imgapi.utils.ArchiveCompatibilitySemantics.ATTRIBUTE_SOURCE);
+        result.put("candidateScope", "DIAGNOSTIC_CANDIDATE");
         result.put("suggestedAction", suggestedAction);
         result.put("deterministic", deterministic);
         result.put("readOnly", true);

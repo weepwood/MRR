@@ -112,16 +112,16 @@ const archiveFields = [
   { name: 'id', description: '稳定病案主键，仅由系统生成' },
   { name: 'sjh', description: '上架号，非空值唯一' },
   { name: 'bah', description: '病案号，可能因历史规则重复' },
-  { name: 'patient_id', description: '患者标识' },
-  { name: 'patient_name', description: '患者姓名' },
-  { name: 'inpatient_department', description: '住院科室' },
-  { name: 'device_id', description: '扫描设备 ID' },
-  { name: 'operator_no', description: '负责人或操作人编号' },
-  { name: 'archive_date', description: '归档日期' },
-  { name: 'discharge_date', description: '出院日期' },
-  { name: 'archive_type', description: '病案类型' },
-  { name: 'page_count', description: '病案页数' },
-  { name: 'source_statistics_id', description: '来源统计记录 ID' },
+  { name: 'patient_id', description: '历史统计登记患者编号（兼容副本）' },
+  { name: 'patient_name', description: '历史登记姓名（兼容副本）' },
+  { name: 'inpatient_department', description: '历史登记科室（兼容副本）' },
+  { name: 'device_id', description: '登记设备编号（兼容副本）' },
+  { name: 'operator_no', description: '登记操作员编号（兼容副本）' },
+  { name: 'archive_date', description: '登记归档日期（兼容副本）' },
+  { name: 'discharge_date', description: '登记出院日期（兼容副本）' },
+  { name: 'archive_type', description: '登记病案类型（兼容副本）' },
+  { name: 'page_count', description: '登记页数（兼容副本，非实测影像数）' },
+  { name: 'source_statistics_id', description: '历史回填锚点，非已确认统计来源' },
 ]
 
 const archiveBoxFields = [
@@ -406,7 +406,7 @@ function today() {
       <MrrSectionCard title="病案主档条件导出" description="用于审计、核对和迁移前检查，不作为直接回写模板。">
         <template #title-suffix>
           <MrrInfoTip label="病案主档导出说明">
-            病案主档只允许导出。mr_archive 是由统计数据和稳定关联规则维护的主数据。禁止直接导入，以免绕过触发器、破坏 archive_id 关联或制造重复上架号。
+            病案主档只允许导出。导出保留 mr_archive 的历史兼容属性及回填锚点，不表示已经确认的整行统计来源或当前住院事实。禁止直接导入，以免绕过触发器、破坏 archive_id 关联或制造重复上架号。
           </MrrInfoTip>
         </template>
         <MrrFilterBar embedded :focus-ring="false">

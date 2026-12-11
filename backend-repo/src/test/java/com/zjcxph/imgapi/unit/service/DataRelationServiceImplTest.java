@@ -106,6 +106,30 @@ class DataRelationServiceImplTest {
     }
 
     @Test
+    void legacyAttributesAndFirstSampleComparisonsAreExplicitlyNonAuthoritative() {
+        when(repository.findArchive(42L)).thenReturn(Map.of("id",42L,"bah","123","patientName","Synthetic","pageCount",3));
+        when(repository.relatedStatistics(42L,"123",null)).thenReturn(List.of(
+                Map.of("id",1,"bah","123","patientName","Synthetic","relationMode","ARCHIVE_ID"),
+                Map.of("id",2,"bah","456","patientName","Other synthetic","relationMode","ARCHIVE_ID")));
+        when(repository.scanSummary(42L,"123",null)).thenReturn(Map.of("active_count",2));
+        var result=service.getArchiveRelation(42L);
+        assertThat((Map<String,Object>)result.get("attributeSemantics"))
+                .containsEntry("attributeSource","LEGACY_MASTER_PROJECTION")
+                .containsEntry("sourceStatisticsIdSemantics","LEGACY_BACKFILL_ANCHOR");
+        var comparisons=(List<Map<String,Object>>)result.get("comparisons");
+        assertThat(comparisons).filteredOn(row->"患者姓名".equals(row.get("field"))).singleElement()
+                .satisfies(row->assertThat(row).containsEntry("status","EXACT")
+                        .containsEntry("comparisonScope","FIRST_RETURNED_SAMPLE")
+                        .containsEntry("canonicalSource","LEGACY_MASTER_PROJECTION"));
+        assertThat(comparisons).filteredOn(row->"BAH".equals(row.get("field"))).allSatisfy(row->
+                assertThat(row).containsEntry("canonicalSource","MASTER_IDENTITY")
+                        .containsEntry("comparisonScope","FIRST_RETURNED_SAMPLE"));
+        assertThat(comparisons).filteredOn(row->"mr_scan.activeCount".equals(row.get("source"))).singleElement()
+                .satisfies(row->assertThat(row).containsEntry("status","CONFLICT")
+                        .containsEntry("comparisonScope","CROSS_METRIC_REFERENCE"));
+    }
+
+    @Test
     void legacyPageDifferenceDoesNotClaimDuplicateImagesOrChangeExistingCount() {
         when(repository.findArchive(42L)).thenReturn(Map.of("id",42L,"bah","123"));
         when(repository.scanSummary(42L,"123",null)).thenReturn(

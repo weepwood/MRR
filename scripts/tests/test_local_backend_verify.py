@@ -101,3 +101,24 @@ class NativeBackendVerifyTest(unittest.TestCase):
         self.assertTrue((lab / "data").is_dir())
         self.assertFalse(any(Path(args[0]).name in ("mvnw", "createdb")
                              for args, _ in seen))
+
+    def test_shadow_report_requires_explicit_expected_name_and_zero_failures(self):
+        from scripts.check_test_execution import validate
+        expected = runner.expected_integrations("r3-shadow")
+        self.assertEqual(expected, {"ArchiveIdentityShadowExperiment"})
+        self.assertNotIn("ArchiveIdentityShadowExperiment", runner.expected_integrations("all"))
+        with tempfile.TemporaryDirectory() as tmp:
+            reports = Path(tmp)
+            report = reports / "TEST-shadow.xml"
+            def write(tests=1, failures=0, skipped=0, errors=0):
+                report.write_text(
+                    f'<testsuite name="example.ArchiveIdentityShadowExperiment" tests="{tests}" '
+                    f'failures="{failures}" skipped="{skipped}" errors="{errors}"/>',
+                    encoding="utf-8")
+            self.assertTrue(validate(reports, expected))
+            write()
+            self.assertEqual(validate(reports, expected), [])
+            self.assertTrue(validate(reports))
+            for values in ((0,0,0,0),(1,1,0,0),(1,0,1,0),(1,0,0,1)):
+                write(*values)
+                self.assertTrue(validate(reports, expected))

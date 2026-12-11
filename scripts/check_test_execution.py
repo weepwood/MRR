@@ -11,7 +11,7 @@ def validate(reports: Path, expected: set[str] | None = None) -> list[str]:
         try:
             suite = ET.parse(path).getroot()
             name = suite.get("name", "").rsplit(".", 1)[-1]
-            if not name.endswith("PostgresqlIT"):
+            if not name.endswith("PostgresqlIT") and name not in (expected or set()):
                 continue
             seen.add(name)
             if int(suite.get("tests", "0")) <= 0:

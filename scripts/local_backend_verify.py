@@ -22,6 +22,11 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend-repo"
 SCOPES = {
     "all": (),
+    "r3-shadow": (
+        "-Dtest=ArchiveReadModelTest,ArchiveReadSummaryV1Test",
+        "-Dit.test=ArchiveIdentityShadowExperiment",
+        "-Dmrr.test.shadow.synthetic=true",
+    ),
     "exact-patient": (
         "-Dtest=ArchivePatientObservationTest,SearchServiceImplTest,SearchControllerTest,EncounterReadIdentityTest,AuthorizationInterceptorTest",
         "-Dit.test=ExactPatientDisclosurePostgresqlIT,ArchiveReadModelPostgresqlIT",

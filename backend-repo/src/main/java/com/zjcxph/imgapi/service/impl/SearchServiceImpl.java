@@ -1,9 +1,12 @@
 package com.zjcxph.imgapi.service.impl;
 
+import com.zjcxph.imgapi.dto.resp.ArchivePatientReadResponse;
 import com.zjcxph.imgapi.dto.resp.IdCardArchiveSearchResponse;
 import com.zjcxph.imgapi.entity.Patient;
+import com.zjcxph.imgapi.entity.PatientReadObservation;
 import com.zjcxph.imgapi.mapper.SearchMapper;
 import com.zjcxph.imgapi.service.SearchService;
+import com.zjcxph.imgapi.utils.EncounterReadIdentity;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
 import org.springframework.stereotype.Service;
 
@@ -52,6 +55,44 @@ public class SearchServiceImpl implements SearchService {
 
     private static boolean positiveShelf(String key) {
         return key.matches("[1-9][0-9]{0,7}");
+    }
+
+    @Override
+    public ArchivePatientReadResponse getPatientByArchive(long archiveId,String bah,String sjh) {
+        var observed=observePatientByArchive(archiveId,bah,sjh);
+        return new ArchivePatientReadResponse(observed.archiveId(),observed.state(),observed.header());
+    }
+
+    @Override
+    public PatientReadObservation observePatientByArchive(long archiveId,String bah,String sjh) {
+        String id=Long.toString(archiveId);
+        var requested = EncounterReadIdentity.read(bah, sjh);
+        if (!EncounterReadIdentity.validArchiveId(archiveId) || requested == null) {
+            return new PatientReadObservation(id,"REVIEW_REQUIRED",null,null);
+        }
+        var rows = searchMapper.observeArchivePatient(archiveId);
+        if (rows == null || rows.size() != 1 || rows.getFirst()==null) return new PatientReadObservation(id, "REVIEW_REQUIRED", null,null);
+        var observed = rows.getFirst();
+        var master = EncounterReadIdentity.read(observed.getMasterBah(), observed.getMasterSjh());
+        if (!Long.valueOf(archiveId).equals(observed.getMasterId())
+                || !EncounterReadIdentity.same(requested, master)) {
+            return new PatientReadObservation(id, "REVIEW_REQUIRED", null,null);
+        }
+        if (observed.getPatientId() == null && observed.getPatientArchiveId() == null) {
+            // A LEFT JOIN with no patient has no patient-side payload at all.
+            boolean empty = observed.getPatientBah()==null && observed.getPatientSjh()==null
+                    && observed.getName()==null && observed.getDepartment()==null
+                    && observed.getAdmissionTime()==null;
+            return new PatientReadObservation(id, empty ? "UNLINKED" : "REVIEW_REQUIRED", null,null);
+        }
+        if (observed.getPatientId() == null || observed.getPatientId() <= 0
+                || !Long.valueOf(archiveId).equals(observed.getPatientArchiveId())
+                || !EncounterReadIdentity.same(master,
+                        EncounterReadIdentity.read(observed.getPatientBah(), observed.getPatientSjh()))) {
+            return new PatientReadObservation(id, "REVIEW_REQUIRED", null,null);
+        }
+        return new PatientReadObservation(id, "LINKED", observed.getPatientId().toString(), new ArchivePatientReadResponse.Header(
+                master.bah(), master.sjh(), observed.getName(), observed.getDepartment(), observed.getAdmissionTime()));
     }
 
     @Override

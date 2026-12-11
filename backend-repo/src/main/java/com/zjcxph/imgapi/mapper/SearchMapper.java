@@ -29,6 +29,17 @@ public interface SearchMapper {
             """)
     List<com.zjcxph.imgapi.entity.PatientArchiveSource> findArchiveSourcesByIdCard(@Param("idCard") String idCard);
 
+    @Select("""
+            SELECT a.id AS "masterId", a.bah AS "masterBah", a.sjh AS "masterSjh",
+                   p.id AS "patientId", p.archive_id AS "patientArchiveId",
+                   p.bah AS "patientBah", p.sjh AS "patientSjh",
+                   p.name, p.department, p.admissiontime AS "admissionTime"
+            FROM app.mr_archive a LEFT JOIN app.mr_patient p ON p.archive_id=a.id
+            WHERE a.id=#{archiveId}
+            ORDER BY p.id LIMIT 2
+            """)
+    List<com.zjcxph.imgapi.entity.ArchivePatientObservation> observeArchivePatient(@Param("archiveId") long archiveId);
+
     @Select("select " + PATIENT_SELECT_COLUMNS + " from mr_patient where id = #{id}")
     Patient findPatientById(@Param("id") Integer id);
 

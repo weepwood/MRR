@@ -1045,6 +1045,97 @@ class AuditAppendOnlyChainExperiment extends PostgresqlIntegrationTestSupport {
         }
         System.out.println("W3_QUORUM ledgers=2 replicas=6 partition_2_1=4 partition_1_1_1=2 election_success=8 election_reject=6 double_vote_reject=2 no_quorum_reject=8 stale_leader_reject=4 conflicting_operation_reject=2 lost_ack=2 recovered_commits=2 divergent_suffix_removed=4 replay_noop=4 logical_commits=8 replica_entries=24 synthetic_events=16");
     }
+    @Test void asynchronousReorderingAndDirectionalPartition()throws Exception{
+        for(String ledger:LEDGERS){
+            var q=new AuditAsyncQuorumMock();
+            var V=AuditAsyncQuorumMock.Kind.VOTE;var VA=AuditAsyncQuorumMock.Kind.VOTE_ACK;
+            var A=AuditAsyncQuorumMock.Kind.APPEND;var AA=AuditAsyncQuorumMock.Kind.APPEND_ACK;
+            var accepted=AuditAsyncQuorumMock.Result.ACCEPTED;var stale=AuditAsyncQuorumMock.Result.STALE;
+            var dropped=AuditAsyncQuorumMock.Result.DROPPED;var duplicate=AuditAsyncQuorumMock.Result.DUPLICATE;
+            var delayed=AuditAsyncQuorumMock.Result.DELAYED;
+            q.election(0,1);
+            var vote=q.take(V,0,1);assertThat(q.deliver(vote)).isEqualTo(accepted);
+            assertThat(q.deliver(vote)).isEqualTo(accepted);
+            var voteAck=q.take(VA,1,0);var repeatedVoteAck=q.take(VA,1,0);
+            assertThat(q.deliver(voteAck)).isEqualTo(AuditAsyncQuorumMock.Result.ELECTED);
+            assertThat(q.deliver(repeatedVoteAck)).isEqualTo(AuditAsyncQuorumMock.Result.REJECTED);
+            var lateVote=q.delay(q.take(V,0,2),5);
+            assertThat(q.deliver(lateVote)).isEqualTo(delayed);
+            pair(ledger);var first=point(head(reader,ledger));
+            q.propose(0,"first",first);
+            var oldAppend=q.delay(q.take(A,0,2),5);
+            assertThat(q.deliver(oldAppend)).isEqualTo(delayed);
+            var append=q.take(A,0,1);assertThat(q.deliver(append)).isEqualTo(accepted);
+            assertThat(q.deliver(append)).isEqualTo(duplicate);
+            var ack=q.take(AA,1,0);var repeatedAck=q.take(AA,1,0);
+            assertThat(q.deliver(ack)).isEqualTo(AuditAsyncQuorumMock.Result.COMMITTED);
+            assertThat(q.deliver(repeatedAck)).isEqualTo(duplicate);
+            q.broadcast(0);
+            assertThat(q.deliver(ack)).isEqualTo(stale);
+            assertThat(q.deliver(q.take(A,0,2))).isEqualTo(accepted);
+            assertThat(q.deliver(q.take(A,0,1))).isEqualTo(accepted);
+            assertThat(q.deliver(q.take(AA,2,0))).isEqualTo(accepted);
+            assertThat(q.deliver(q.take(AA,1,0))).isEqualTo(accepted);
+            q.advance(5);
+            assertThat(q.deliver(oldAppend)).isEqualTo(stale);
+            assertThat(q.node(2).applied()).containsExactly(new AuditQuorumMock.Entry(1,"first",first));
+            // The delayed vote advertises an empty log; the follower now has a fresher log.
+            assertThat(q.deliver(lateVote)).isEqualTo(AuditAsyncQuorumMock.Result.REJECTED);
+            var oldVoteAck=q.delay(q.take(VA,2,0),10);
+            assertThat(oldVoteAck.ok()).isFalse();
+            assertThat(q.deliver(oldVoteAck)).isEqualTo(delayed);
+            pair(ledger);var second=point(head(reader,ledger));
+            q.block(1,0);q.block(0,2); // only one direction of each pair
+            q.propose(0,"second",second);
+            assertThat(q.deliver(q.take(A,0,1))).isEqualTo(accepted);
+            var lateAck=q.delay(q.take(AA,1,0),10);
+            assertThat(q.deliver(q.take(A,0,2))).isEqualTo(dropped);
+            q.advance(10);
+            assertThat(q.deliver(lateAck)).isEqualTo(dropped);
+            assertThat(q.node(0).applied()).hasSize(1);
+            assertThat(q.node(1).log).hasSize(2);
+            assertThat(q.node(2).log).hasSize(1);
+            q.election(1,2);
+            assertThat(q.deliver(q.take(V,1,0))).isEqualTo(dropped);
+            assertThat(q.deliver(q.take(V,1,2))).isEqualTo(accepted);
+            assertThat(q.deliver(q.take(VA,2,1))).isEqualTo(AuditAsyncQuorumMock.Result.ELECTED);
+            pair(ledger);var third=point(head(reader,ledger));
+            q.propose(1,"third",third);
+            var oldToZero=q.delay(q.take(A,1,0),3);
+            assertThat(q.deliver(oldToZero)).isEqualTo(delayed);
+            assertThat(q.deliver(q.take(A,1,2))).isEqualTo(accepted);
+            assertThat(q.deliver(q.take(AA,2,1))).isEqualTo(AuditAsyncQuorumMock.Result.COMMITTED);
+            assertThat(q.node(1).applied()).hasSize(3);
+            assertThat(q.node(0).applied()).hasSize(1);
+            q.heal();q.advance(3);
+            assertThat(q.deliver(oldToZero)).isEqualTo(accepted);
+            assertThat(q.node(0).leader).isFalse();
+            assertThat(q.deliver(lateAck)).isEqualTo(stale);
+            assertThat(q.deliver(oldVoteAck)).isEqualTo(stale);
+            assertThat(q.deliver(q.take(AA,0,1))).isEqualTo(accepted);
+            q.broadcast(1);
+            var finalZero=q.take(A,1,0);var finalTwo=q.take(A,1,2);
+            assertThat(q.deliver(finalTwo)).isEqualTo(accepted);
+            assertThat(q.deliver(finalZero)).isEqualTo(accepted);
+            assertThat(q.deliver(finalZero)).isEqualTo(duplicate);
+            assertThat(q.deliver(q.take(AA,0,1))).isEqualTo(accepted);
+            assertThat(q.deliver(q.take(AA,0,1))).isEqualTo(duplicate);
+            assertThat(q.deliver(q.take(AA,2,1))).isEqualTo(accepted);
+            assertThat(q.deliver(oldToZero)).isEqualTo(stale);
+            assertThat(q.deliver(append)).isEqualTo(stale);
+            assertThat(q.pending()).isZero();
+            var expected=List.of(new AuditQuorumMock.Entry(1,"first",first),new AuditQuorumMock.Entry(1,"second",second),
+                new AuditQuorumMock.Entry(2,"third",third));
+            for(var node:q.nodes){
+                assertThat(node.term).isEqualTo(2);
+                assertThat(node.log).containsExactlyElementsOf(expected);
+                assertThat(node.applied()).containsExactlyElementsOf(expected);
+            }
+            for(var e:expected)assertThat(verify(ledger,anchor(e.point()))).isEqualTo(new Verdict(true,"OK"));
+            assertThat(head(reader,ledger).seq()).isEqualTo(6L);
+        }
+        System.out.println("W3_ASYNC_QUORUM ledgers=2 replicas=6 directed_link_faults=4 delayed_checks=8 dropped_messages=6 stale_messages=12 delayed_vote_reject=2 duplicate_append=4 duplicate_ack=4 repeated_vote_reply_reject=2 elected=4 majority_commit_rounds=4 isolated_commit_reject=2 recovered_prefix=2 logical_commits=6 replica_entries=18 synthetic_events=12 pending_messages=0");
+    }
     enum Mutation { PAYLOAD, MIDDLE_DELETE, UNCHAINED_INSERT, DIGEST, PREVIOUS, CHAIN_DELETE, HEAD, COHERENT_TAIL_DELETE, COHERENT_REWRITE }
     static Stream<org.junit.jupiter.params.provider.Arguments> cases(){
         return LEDGERS.stream().flatMap(l->Arrays.stream(Mutation.values()).map(m->org.junit.jupiter.params.provider.Arguments.of(l,m)));

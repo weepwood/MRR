@@ -1,0 +1,375 @@
+package com.zjcxph.imgapi.integration.database;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.zjcxph.imgapi.config.ImageProperties;
+import com.zjcxph.imgapi.config.IntegrationProperties;
+import com.zjcxph.imgapi.dto.resp.ExternalArchiveCaseDTO;
+import com.zjcxph.imgapi.exception.BusinessException;
+import com.zjcxph.imgapi.security.ExternalArchiveGrant;
+import com.zjcxph.imgapi.service.ExternalArchiveAccessService;
+import com.zjcxph.imgapi.service.ImageContentService;
+import com.zjcxph.imgapi.service.ScanService;
+import com.zjcxph.imgapi.service.impl.ImageContentServiceImpl;
+import com.zjcxph.imgapi.storage.LocalImageStorage;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+import java.io.*;
+import java.nio.file.*;
+import java.time.LocalDateTime;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicReference;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+
+/** Default-OFF isolated facade around actual ticket/session and local image services.
+ * No production registration. All issuance in this lab is by a trusted synthetic issuer.
+ */
+@org.springframework.test.context.TestPropertySource(properties="mybatis.configuration.map-underscore-to-camel-case=true")
+@org.springframework.transaction.annotation.Transactional(propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperiment {
+    static final String V="app.mrr_test_external_binding", D="app.mrr_test_external_drain";
+    @TempDir Path root;
+    final String client="synthetic-ld-fence-"+UUID.randomUUID();
+    final ObjectMapper json=new ObjectMapper();
+    ExternalArchiveAccessService external;
+    ImageContentService images;
+    boolean externalGuarded,fenceEnabled;
+    record Bound(long master,long generation,String scope,String key){}
+
+    @BeforeEach void setupExternal(){
+        assertThat(Boolean.getBoolean("mrr.test.external.fence.synthetic")).isTrue();
+        assertThat(masterGuarded).isTrue();
+        externalGuarded=true;
+        db.execute("""
+            CREATE TABLE app.mrr_test_external_binding(
+              kind text NOT NULL CHECK(kind IN ('TICKET','SESSION')),
+              credential_hash char(64) NOT NULL,
+              master_id bigint NOT NULL REFERENCES app.mr_archive(id) ON DELETE RESTRICT,
+              generation bigint NOT NULL, scope_hash text NOT NULL, code_key text NOT NULL,
+              PRIMARY KEY(kind,credential_hash,master_id),
+              UNIQUE(kind,credential_hash,code_key));
+            CREATE TABLE app.mrr_test_external_drain(
+              master_id bigint PRIMARY KEY REFERENCES app.mr_archive(id) ON DELETE RESTRICT,
+              generation bigint NOT NULL);
+            """);
+        var settings=new ImageProperties();settings.setBasePath(root.toString());
+        images=new ImageContentServiceImpl(contentMapper,new LocalImageStorage(settings));
+        external=new ExternalArchiveAccessService(new IntegrationProperties(),mock(ScanService.class),externalMapper,json);
+        ReflectionTestUtils.setField(external,"strictIntent",true);
+        var req=new MockHttpServletRequest();
+        req.setAttribute("requestId","synthetic-fence-"+UUID.randomUUID());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(req));
+    }
+    @AfterEach void cleanupExternal(){
+        if(!externalGuarded)return;
+        RequestContextHolder.resetRequestAttributes();
+        db.update("DELETE FROM app.mr_external_archive_access_log WHERE client_id=?",client);
+        db.update("DELETE FROM app.mr_external_archive_session WHERE client_id=?",client);
+        db.update("DELETE FROM app.mr_external_archive_ticket WHERE client_id=?",client);
+        db.execute("DROP TABLE IF EXISTS "+D+","+V);
+    }
+    BusinessException denied(){return new BusinessException(401,"synthetic credential stale or unavailable");}
+    void on(){if(!fenceEnabled)throw new BusinessException(503,"synthetic fence OFF");}
+    boolean draining(long id){
+        return Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM "+D+" WHERE master_id=?)",Boolean.class,id));
+    }
+    Bound current(long id){
+        if(!"ACTIVE".equals(status(id))||draining(id))throw denied();
+        var code=db.queryForMap("SELECT bah,sjh FROM app.mr_archive WHERE id=?",id);
+        String bah=(String)code.get("bah"),sjh=(String)code.get("sjh");
+        var resolved=db.queryForObject("SELECT archive_id FROM app.resolve_archive_identity_v1(?,?)",Long.class,bah,sjh);
+        if(!Objects.equals(resolved,id))throw denied();
+        return new Bound(id,generation(id),scopeHash(id),ExternalArchiveGrant.keyOf(bah,sjh));
+    }
+    void bind(String kind,String token,List<Bound> bindings){
+        for(var b:bindings)db.update("INSERT INTO "+V+" VALUES (?,?,?,?,?,?)",kind,hash(token),b.master,b.generation,b.scope,b.key);
+    }
+    List<Bound> validate(String kind,String token){
+        on();if(token==null||token.isBlank())throw denied();
+        var rows=db.query("SELECT master_id,generation,scope_hash,code_key FROM "+V+" WHERE kind=? AND credential_hash=? ORDER BY master_id",
+            (r,n)->new Bound(r.getLong(1),r.getLong(2),r.getString(3),r.getString(4)),kind,hash(token));
+        if(rows.isEmpty())throw denied();
+        for(var row:rows)if(!row.equals(current(row.master)))throw denied();
+        return rows;
+    }
+    void exactGrant(ExternalArchiveGrant grant,List<Bound> rows){
+        var keys=new HashSet<String>();for(var row:rows)keys.add(row.key);
+        if(grant==null||!grant.clientId().equals(client)||!grant.allowedKeys().equals(keys)||grant.cases().size()!=rows.size())throw denied();
+    }
+    String issueTicket(long... masters){
+        on();return tx.execute(t->{
+            locks();
+            if(masters.length==0||masters.length>16||Arrays.stream(masters).distinct().count()!=masters.length)throw denied();
+            var bindings=Arrays.stream(masters).sorted().mapToObj(this::current).toList();
+            var cases=new ArrayList<ExternalArchiveCaseDTO>();
+            for(long id:masters){
+                var code=db.queryForMap("SELECT bah,sjh FROM app.mr_archive WHERE id=?",id);
+                cases.add(new ExternalArchiveCaseDTO((String)code.get("bah"),(String)code.get("sjh"),null,null,null));
+            }
+            String token=UUID.randomUUID().toString();
+            try{
+                String payload=json.writeValueAsString(Map.of("version",2,"cases",cases));
+                if(externalMapper.insertTicket(hash(token),client,"synthetic",false,payload,LocalDateTime.now().plusMinutes(2),"127.0.0.1")!=1)throw denied();
+            }catch(com.fasterxml.jackson.core.JsonProcessingException ex){throw new IllegalStateException(ex);}
+            bind("TICKET",token,bindings);
+            return token;
+        });
+    }
+    String exchange(String ticket){
+        return tx.execute(t->{
+            locks();var bindings=validate("TICKET",ticket);
+            var session=external.consumeTicket(ticket,"127.0.0.1");
+            exactGrant(session.grant(),bindings);
+            // Carry the admitted snapshot forward, never refresh old evidence during exchange.
+            bind("SESSION",session.token(),bindings);
+            return session.token();
+        });
+    }
+    ExternalArchiveGrant validateSession(String token,List<Bound> bindings){
+        var grant=external.requireSession(token);exactGrant(grant,bindings);return grant;
+    }
+    void sessionCheck(String token){
+        tx.executeWithoutResult(t->{locks();validateSession(token,validate("SESSION",token));});
+    }
+    void drain(long... masters){
+        on();tx.executeWithoutResult(t->{
+            authorized();locks();
+            for(long id:masters){
+                if(!"ACTIVE".equals(status(id)))throw denied();
+                db.update("INSERT INTO "+D+" VALUES (?,?) ON CONFLICT DO NOTHING",id,generation(id));
+            }
+        });
+    }
+    void reopenAfterCommit(long id){
+        tx.executeWithoutResult(t->{
+            authorized();locks();
+            if(!"ACTIVE".equals(status(id))||openCount(id)!=0||
+                db.update("DELETE FROM "+D+" WHERE master_id=? AND generation<?",id,generation(id))!=1)
+                throw new IllegalStateException("NOT_DRAINED_OR_NOT_COMMITTED");
+        });
+    }
+    long openCount(long id){
+        return db.queryForObject("SELECT count(*) FROM "+T+" WHERE master_id=? AND stage='EXTERNAL_IMAGE' AND state='OPEN'",Long.class,id);
+    }
+    long mutate(MasterPlan p,boolean fail){
+        // Candidate master execution requires admission closed on both affected IDs.
+        tx.executeWithoutResult(t->{
+            authorized();locks();
+            if(!draining(p.from())||(p.target()!=null&&!draining(p.target())))throw new IllegalStateException("DRAIN_REQUIRED");
+        });
+        return applyMaster(p,fail);
+    }
+    final class Opened implements AutoCloseable{
+        final UUID lease;
+        private final ImageContentService.ImageContent content;
+        private boolean resourceClosed,leaseConfirmed,completed;
+        private final ExternalArchiveGrant grant;
+        private final int scan;
+        private final String trace;
+        Opened(UUID lease,ImageContentService.ImageContent content,ExternalArchiveGrant grant,int scan,String trace){
+            this.lease=lease;this.content=content;this.grant=grant;this.scan=scan;this.trace=trace;
+        }
+        synchronized byte[] readAll()throws IOException{
+            if(resourceClosed)throw new IOException("closed");
+            byte[] bytes=content.inputStream().readAllBytes();completed=true;return bytes;
+        }
+        synchronized void copyTo(OutputStream target)throws IOException{
+            if(resourceClosed)throw new IOException("closed");
+            content.inputStream().transferTo(target);completed=true;
+        }
+        @Override public synchronized void close()throws IOException{
+            if(leaseConfirmed)return;
+            if(!resourceClosed){content.close();resourceClosed=true;} // Close the real resource first.
+            tx.executeWithoutResult(t->{
+                locks();
+                String state=db.queryForObject("SELECT state FROM "+T+" WHERE id=? FOR UPDATE",String.class,lease);
+                if("DONE".equals(state))return; // Durable confirmation after acknowledgement loss.
+                if(!"OPEN".equals(state)||db.update("UPDATE "+T+" SET state='DONE' WHERE id=? AND state='OPEN'",lease)!=1)
+                    throw new IllegalStateException("LEASE_NOT_CONFIRMED");
+                if(externalMapper.insertAccessLog(grant.clientId(),grant.externalUserId(),null,null,"IMAGE",scan,
+                    "127.0.0.1",null,completed?"SUCCESS":"FAILED",trace,null)!=1)
+                    throw new IllegalStateException("OUTCOME_NOT_CONFIRMED");
+            });
+            leaseConfirmed=true;
+        }
+    }
+    Opened open(String token,int scan){
+        var opened=new AtomicReference<ImageContentService.ImageContent>();
+        try{
+            return tx.execute(t->{
+                locks();var bindings=validate("SESSION",token);var grant=validateSession(token,bindings);
+                var matches=db.queryForList("SELECT archive_id,bah,sjh,uploadflag FROM app.mr_scan WHERE id=?",scan);
+                if(matches.size()!=1)throw denied();
+                var row=matches.getFirst();
+                Long id=(Long)row.get("archive_id");
+                String key=ExternalArchiveGrant.keyOf((String)row.get("bah"),(String)row.get("sjh"));
+                if(id==null||bindings.stream().noneMatch(b->b.master==id&&b.key.equals(key)))throw denied();
+                if(!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs)
+                    ||!(attrs.getRequest().getAttribute("requestId") instanceof String trace)||trace.isBlank())throw denied();
+                external.requireAuditIntent(grant,(String)row.get("bah"),(String)row.get("sjh"),"IMAGE",scan,"127.0.0.1");
+                var content=images.openExternal(scan,grant).content();opened.set(content);
+                UUID lease=UUID.randomUUID();
+                db.update("INSERT INTO "+T+" VALUES (?,?,?,?,'EXTERNAL_IMAGE','OPEN','synthetic-image')",lease,id,generation(id),scopeHash(id));
+                return new Opened(lease,content,grant,scan,trace);
+            });
+        }catch(RuntimeException|Error ex){
+            // If commit acknowledgement is uncertain, close the handle but do not guess the lease outcome.
+            if(opened.get()!=null)try{opened.get().close();}catch(IOException close){ex.addSuppressed(close);}
+            throw ex;
+        }
+    }
+    int localScan(long id,String sjh,String name,byte[] bytes)throws IOException{
+        int scan=Math.toIntExact(source(Family.SCAN,sjh,id));
+        localize(scan,name,bytes);return scan;
+    }
+    void localize(int scan,String name,byte[] bytes)throws IOException{
+        Files.write(root.resolve(name),bytes);
+        db.update("UPDATE app.mr_scan SET filename=?,folder='synthetic',source_type='LOCAL',source_ref=? WHERE id=?",name,name,scan);
+    }
+    void startFence(){initialize();fenceEnabled=true;}
+    void reject(org.assertj.core.api.ThrowableAssert.ThrowingCallable action){
+        assertThatThrownBy(action).isInstanceOfSatisfying(BusinessException.class,e->assertThat(e.getCode()).isEqualTo(401));
+    }
+    long ticketUnused(String ticket){
+        return db.queryForObject("SELECT count(*) FROM app.mr_external_archive_ticket WHERE ticket_hash=? AND used_at IS NULL",Long.class,hash(ticket));
+    }
+
+    @Test void ld01And02LegacyReproductionTurnsIntoRejection()throws Exception{
+        startFence();int moved=Math.toIntExact(ids.get(Family.SCAN));localize(moved,"moved.png",new byte[]{1,2,3});
+        int existing=localScan(b,B,"existing.png",new byte[]{8,9});
+        int unrelated=localScan(c,C,"unrelated.png",new byte[]{7});
+        String sourceTicket=issueTicket(a),targetTicket=issueTicket(b),multiTicket=issueTicket(b,c);
+        String sourceSession=exchange(issueTicket(a)),targetSession=exchange(issueTicket(b)),multiSession=exchange(issueTicket(b,c)),unrelatedSession=exchange(issueTicket(c));
+        reject(()->open(targetSession,moved));
+        try(var handle=open(targetSession,existing)){
+            assertThat(handle.readAll()).containsExactly((byte)8,(byte)9);
+            drain(a,b);
+            reject(()->open(targetSession,existing));reject(()->exchange(targetTicket));reject(()->issueTicket(b));
+            MasterPlan blocked=merge();readyMaster(blocked);String before=masterEvidence();
+            assertThatThrownBy(()->mutate(blocked,false)).hasMessage("IN_FLIGHT");
+            masterPaired(blocked,"ROLLED_BACK");assertThat(masterEvidence()).isEqualTo(before);
+            assertThat(openCount(b)).isEqualTo(1L);
+        }
+        assertThat(openCount(b)).isZero();
+        MasterPlan p=merge();readyMaster(p);mutate(p,false);masterPaired(p,"COMMITTED");
+        reopenAfterCommit(b);
+        for(String ticket:List.of(sourceTicket,targetTicket,multiTicket)){reject(()->exchange(ticket));assertThat(ticketUnused(ticket)).isEqualTo(1L);}
+        for(String session:List.of(sourceSession,targetSession,multiSession)){reject(()->sessionCheck(session));reject(()->open(session,moved));}
+        reject(()->issueTicket(a));
+        try(var handle=open(unrelatedSession,unrelated)){assertThat(handle.readAll()).containsExactly((byte)7);}
+        String fresh=exchange(issueTicket(b));
+        try(var handle=open(fresh,moved)){assertThat(handle.readAll()).containsExactly((byte)1,(byte)2,(byte)3);}
+        try(var handle=open(fresh,existing)){assertThat(handle.readAll()).containsExactly((byte)8,(byte)9);}
+        assertThat(openCount(b)+openCount(c)).isZero();
+        System.out.println("LD01_02 FENCE old_ticket=3 old_session=3 old_image=3 drain_admission=3 in_flight_rollback=1 fresh_images=2 unaffected=1");
+    }
+    @Test void splitAndRawSqlAbaInvalidateBoundCredentials()throws Exception{
+        startFence();int moved=Math.toIntExact(ids.get(Family.SCAN));localize(moved,"split.png",new byte[]{4});
+        String ticket=issueTicket(a),session=exchange(issueTicket(a));
+        long gen=generation(a);
+        db.update("UPDATE app.mr_scan SET pages=8 WHERE id=?",moved);
+        db.update("UPDATE app.mr_scan SET pages=7 WHERE id=?",moved);
+        assertThat(generation(a)).isEqualTo(gen);
+        reject(()->exchange(ticket));reject(()->sessionCheck(session));
+        String newer=exchange(issueTicket(a));
+        drain(a);MasterPlan p=split();readyMaster(p);long child=mutate(p,false);masterPaired(p,"COMMITTED");reopenAfterCommit(a);
+        reject(()->open(newer,moved));
+        try(var handle=open(exchange(issueTicket(child)),moved)){assertThat(handle.readAll()).containsExactly((byte)4);}
+        assertThat(openCount(child)).isZero();
+    }
+    @Test void unboundExpiredRevokedAndTamperedCredentialsFailClosed()throws Exception{
+        startFence();int scan=Math.toIntExact(ids.get(Family.SCAN));localize(scan,"fenced.png",new byte[]{6});
+        String validTicket=issueTicket(a),session=exchange(validTicket);
+        reject(()->exchange(validTicket)); // Actual mapper one-use fence.
+        String raw=UUID.randomUUID().toString();
+        String payload=json.writeValueAsString(Map.of("version",2,"cases",List.of(new ExternalArchiveCaseDTO(BAH,A,null,null,null))));
+        externalMapper.insertSession(hash(raw),client,"synthetic",false,payload,LocalDateTime.now().plusMinutes(2),"127.0.0.1");
+        reject(()->open(raw,scan));reject(()->sessionCheck(raw));
+        String rawTicket=UUID.randomUUID().toString();
+        externalMapper.insertTicket(hash(rawTicket),client,"synthetic",false,payload,LocalDateTime.now().plusMinutes(2),"127.0.0.1");
+        reject(()->exchange(rawTicket));assertThat(ticketUnused(rawTicket)).isEqualTo(1L);
+        external.revokeSession(session);reject(()->open(session,scan));
+        String expired=issueTicket(a);db.update("UPDATE app.mr_external_archive_ticket SET expires_at=clock_timestamp()-interval '1 second' WHERE ticket_hash=?",hash(expired));
+        reject(()->exchange(expired));assertThat(ticketUnused(expired)).isEqualTo(1L);
+        String tampered=issueTicket(a);
+        db.update("UPDATE app.mr_external_archive_ticket SET grant_json=CAST(? AS jsonb) WHERE ticket_hash=?",
+            json.writeValueAsString(Map.of("version",2,"cases",List.of(new ExternalArchiveCaseDTO(BAH,B,null,null,null)))),hash(tampered));
+        long before=db.queryForObject("SELECT count(*) FROM app.mr_external_archive_session WHERE client_id=?",Long.class,client);
+        reject(()->exchange(tampered));assertThat(ticketUnused(tampered)).isEqualTo(1L);
+        assertThat(db.queryForObject("SELECT count(*) FROM app.mr_external_archive_session WHERE client_id=?",Long.class,client)).isEqualTo(before);
+        assertThat(openCount(a)).isZero();
+        fenceEnabled=false;
+        assertThatThrownBy(()->issueTicket(a)).isInstanceOfSatisfying(BusinessException.class,e->assertThat(e.getCode()).isEqualTo(503));
+    }
+    @Test void independentWorkerHoldsActualImageUntilDrainCompletes()throws Exception{
+        startFence();int scan=Math.toIntExact(ids.get(Family.SCAN));localize(scan,"worker.png",new byte[]{3,5,7});
+        String session=exchange(issueTicket(a));
+        var admitted=new java.util.concurrent.CountDownLatch(1);
+        var release=new java.util.concurrent.CountDownLatch(1);
+        var pool=java.util.concurrent.Executors.newSingleThreadExecutor();
+        var work=pool.submit(()->{
+            var req=new MockHttpServletRequest();req.setAttribute("requestId","synthetic-worker-"+UUID.randomUUID());
+            RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(req));
+            try(var stream=open(session,scan)){
+                admitted.countDown();
+                if(!release.await(10,java.util.concurrent.TimeUnit.SECONDS))throw new IllegalStateException("fixture timeout");
+                return stream.readAll();
+            }finally{RequestContextHolder.resetRequestAttributes();}
+        });
+        try{
+            assertThat(admitted.await(10,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            drain(a,b);reject(()->open(session,scan));
+            MasterPlan p=merge();readyMaster(p);
+            assertThatThrownBy(()->mutate(p,false)).hasMessage("IN_FLIGHT");masterPaired(p,"ROLLED_BACK");
+            assertThat(openCount(a)).isEqualTo(1L);
+            release.countDown();assertThat(work.get(10,java.util.concurrent.TimeUnit.SECONDS)).containsExactly((byte)3,(byte)5,(byte)7);
+            assertThat(openCount(a)).isZero();
+            MasterPlan retry=merge();readyMaster(retry);mutate(retry,false);masterPaired(retry,"COMMITTED");reopenAfterCommit(b);
+            reject(()->open(session,scan));
+            System.out.println("LD02 REAL_WORKER separate_thread=1 drain_reject=1 mutation_block=1 closed=1 retry_commit=1");
+        }finally{release.countDown();pool.shutdownNow();assertThat(pool.awaitTermination(10,java.util.concurrent.TimeUnit.SECONDS)).isTrue();}
+    }
+    @Test void terminalAuditFailureRetainsLeaseUntilDurableClose()throws Exception{
+        startFence();int scan=Math.toIntExact(ids.get(Family.SCAN));localize(scan,"audit.png",new byte[]{9});
+        String session=exchange(issueTicket(a));
+        var handle=open(session,scan);assertThat(handle.readAll()).containsExactly((byte)9);
+        db.execute("ALTER TABLE app.mr_external_archive_access_log ADD CONSTRAINT ck_synthetic_fence_terminal CHECK (result<>'SUCCESS') NOT VALID");
+        try{
+            assertThatThrownBy(handle::close).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+            assertThatThrownBy(handle::readAll).isInstanceOf(IOException.class);
+            assertThat(openCount(a)).isEqualTo(1L);
+            drain(a,b);MasterPlan blocked=merge();readyMaster(blocked);
+            assertThatThrownBy(()->mutate(blocked,false)).hasMessage("IN_FLIGHT");masterPaired(blocked,"ROLLED_BACK");
+        }finally{db.execute("ALTER TABLE app.mr_external_archive_access_log DROP CONSTRAINT ck_synthetic_fence_terminal");handle.close();}
+        handle.close();assertThat(openCount(a)).isZero();
+        assertThat(db.queryForList("SELECT result FROM app.mr_external_archive_access_log WHERE client_id=? AND action='IMAGE' AND image_id=? ORDER BY id",String.class,client,scan))
+            .containsExactly("INTENT","SUCCESS");
+        MasterPlan retry=merge();readyMaster(retry);mutate(retry,false);masterPaired(retry,"COMMITTED");reopenAfterCommit(b);
+        reject(()->open(session,scan));
+        System.out.println("LD02 TERMINAL_AUDIT rollback=1 retained_lease=1 paired_retry=1 mutation_retry=1");
+    }
+    @Test void clientDisconnectClosesLeaseAndFailedMutationDoesNotReopen()throws Exception{
+        startFence();int scan=Math.toIntExact(ids.get(Family.SCAN));localize(scan,"disconnect.png",new byte[]{1,2});
+        String session=exchange(issueTicket(a));
+        var handle=open(session,scan);
+        assertThat(openCount(a)).isEqualTo(1L);
+        try(handle){
+            assertThatThrownBy(()->handle.copyTo(new OutputStream(){
+                @Override public void write(int b)throws IOException{throw new IOException("synthetic disconnect");}
+            })).isInstanceOf(IOException.class);
+        }
+        assertThat(openCount(a)).isZero();
+        handle.close();assertThatThrownBy(handle::readAll).isInstanceOf(IOException.class);
+        drain(a,b);MasterPlan failed=merge();readyMaster(failed);String before=masterEvidence();
+        assertThatThrownBy(()->mutate(failed,true)).hasMessage("INJECTED");masterPaired(failed,"ROLLED_BACK");
+        assertThat(masterEvidence()).isEqualTo(before);
+        assertThatThrownBy(()->reopenAfterCommit(a)).hasMessage("NOT_DRAINED_OR_NOT_COMMITTED");
+        reject(()->sessionCheck(session));reject(()->issueTicket(b));
+        MasterPlan p=merge();readyMaster(p);mutate(p,false);masterPaired(p,"COMMITTED");reopenAfterCommit(b);
+        reject(()->sessionCheck(session));
+    }
+}

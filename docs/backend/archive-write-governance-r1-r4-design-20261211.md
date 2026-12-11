@@ -408,3 +408,45 @@ crash通过测试注入在独立INTENT提交之后、业务事务开始之前Run
 提交前钩子在业务、版本（适用时）、工单事实及OUTCOME写入后、物理事务提交前执行；子进程在其事务内读到COMMITTED及两条事件，父进程通过pg_stat_activity确认真实活动事务且外部七张业务/工单表快照不可见改变。强杀仅针对该测试启动的子进程；重启为实际pg_ctl immediate而非重新构造连接。3次未提交故障全部恢复为仅INTENT的IN_PROGRESS，业务/工单审计及版本无残留，独立控制器检查缺口熔断、拒绝未批准恢复和提前reset；批准后记录REJECTED/RECOVERED_NO_COMMIT，重复恢复不写，批准重置及启用后旧命令重放仍拒绝。已提交场景在真实JDBC Connection.commit成功返回后代理抛出模拟08006，调用方得到UNAVAILABLE/OUTCOME_UNKNOWN且熔断；新连接核验COMMITTED及配对审计，禁止将已提交事实按缺口恢复为拒绝，批准重置/启用后重放不再写。装箱工单已提交后再次真实重启仍保持终态及业务快照。最终仅1个工单APPLIED/1条APPLIED业务审计、1个患者新增且无自动FK，扫描工单仍APPROVED，装箱备注保持旧值，主档/统计全字段不变，版本记录1条，OFF且旧路径仍拒绝。
 
 边界：确认丢失为真实提交后的JDBC代理异常注入，不是实际网络COMMIT响应丢包或任意时刻断链；重启为单机PG16同目录崩溃恢复，非主备切换/WAL复制/宿主机断电。未验证仅控制连接丢失而业务连接仍活跃的并发窗口、控制账本写失败、受信角色旁路、连接池恢复性能及缓存回调遗漏（模拟提交确认丢失可能跳过afterCommit）、生产HTTP/消费者一致性。恢复依赖业务与OUTCOME同一事务且无旁路的前提，合成批准非正式医院审批。完整W4/W5仍NO-GO，关系生命周期、D1–D8及生产门禁待验。生产写入冻结，不发布、不部署、不合并main。
+
+## 23. W6 旧代码退役清单与兼容列停同步读取对账（2026-12-12）
+
+基线0e986987，实验493435b1。仅测试及文档；本批W6是退役准备，不是现场清理或完整W6验收。承接[字段所有权与读取迁移清单](archive-field-ownership.md)第1–13节。盘点以仓库源码为准，不冒充现场依赖普查。
+
+### 23.1 待退役对象与阻断条件
+
+| 类别 | 对象/现行消费者 | 顺序及处置 |
+| --- | --- | --- |
+| 旧统计同步 | trg_mr_statistics_sync_archive / sync_archive_from_statistics()；V20260715232228 | 首批候选停同步；须先完成统一写入、来源确认、旧读迁移及缺口恢复；此批仅隔离替换并恢复定义 |
+| 旧扫描关联 | trg_mr_scan_resolve_archive / resolve_scan_archive_reference()；V20260715232228及V20261018100000 | 扫描导入/编辑与身份写入迁移后再停；不可让FK静默失效；本批保留 |
+| 旧装箱关联 | trg_archive_box_resolve_archive / resolve_box_archive_reference()；V20260715232228及V20260715232837 | 装箱导入/编辑/工单、历史归属及关系生命周期验收后再停；本批保留 |
+| 混合旧解析 | resolve_archive_id(BAH,SJH,create)；ArchiveRecordMapper/Service、ScanMapper/ScanServiceImpl、ScanDataExchangeService、ArchiveBoxDataExchangeService、DataQualityRepairOrderService | 先拆建档与只读调用；按调用者逐项迁移M1/命令接口；未迁移旧读取不可删除 |
+| 历史回填 | backfill_scan_archive_ids(integer,integer)；backend-repo/scripts/backfill-archive-links.ps1、verify-archive-refactor.sql | 停止旧批量写入前核对运维使用、历史续跑、审计及新脚本；保留旧脚本供追溯，生产禁止执行 |
+| 九兼容列 | patient_id、patient_name、inpatient_department、device_id、operator_no、archive_date、discharge_date、archive_type、page_count | 先保留冻结值/标签；版本化读取、筛选、导出并完成来源事实对账；最后独立批准前向删除，不改历史Flyway |
+| 历史锚点 | source_statistics_id及唯一/FK（V20260723010000延迟约束） | 单独迁移证据与外键；不是第十个业务兼容属性，不可与九列一起直接删除 |
+| 旧详情及影像 | ArchiveRecordMapper.DETAIL_SELECT、findById/findByCode，ArchiveRecordServiceImpl、ArchiveRecordController三旧路由 | 保留旧JSON/类型/元数据；新版本显式来源；影像列表仅身份/有效关联，不依赖九属性 |
+| 关联工作台 | DataRelationRepository.findArchive/searchByArchiveId/searchByCode/relatedStatistics、DataRelationServiceImpl样本比较、data-relations.ts及页面 | 保留历史标签与样本关系模式；新来源单列显示，禁止候选当权威 |
+| 导出 | DataExchangeExportService.exportArchives、DataExchangeController 13列及过滤、前端data-exchange/index.vue与mock | 旧CSV字段/顺序/过滤保留；新版本单独明确来源与筛选语义 |
+| 旧视图 | v_archive_summary、v_archive_link_quality；verify-archive-refactor.sql | 迁移实际调用者及运维检查后再决定替换；影像COUNT/SUM不是登记页数 |
+| 诊断与原表浏览 | DataQualityServiceImpl.findArchiveCandidates、RecordCatalog、ArchiveReconciliationService及M2/M3/A3字段差异/支持函数、前端ArchiveReconciliationWorkbench | 原表浏览与正式读取分离；M2/M3/A3仍比较九列，不能先删字段；迁移诊断基线并保持隐私 |
+| 明确保留 | mr_archive id/bah/sjh/created_at/updated_at、各源ID/原编号/FK、trg_scan_type_version、规范键与身份观察函数、OCR/导出/manifest等独立状态 | 非本轮删除对象；已发布迁移永久保留 |
+
+三旧触发器及其三函数、旧解析函数与回填函数、九列与一锚点是本批明确盘点对象，不等于全部现场依赖。V20260715232228历史MAX回填和COALESCE覆盖须保留历史证据；禁止将冻结兼容值自动回填为当前来源事实。
+
+### 23.2 隔离实测
+
+命令 `python3 scripts/local_backend_verify.py --scope w6-compatibility`。最终PID37705退出0、18.60秒，PG16/Java21。单测40/40、集成14/14（W4解耦6、R3读取6、新增2；新类2.673秒）、脚本8/8，最终失败/错误/跳过0。日志/tmp/mrr-it-3tr_8_zn/maven.log；隔离集群停止清理。首轮AssertJ Map断言API不兼容、次轮隔离MyBatis未配置生产一致的下划线映射，修正测试后完整复验；不修改生产Mapper。复用W4 source-only隔离触发器，实际提交来源更新并在停同步状态读，测试结束恢复原触发器定义，不删除生产迁移。
+
+| 验收项 | 新专项实测 |
+| --- | ---:|
+| 停同步前九字段MATCH / 后DIFFERENT | 9/9、9/9 |
+| 旧详情ID/编号、工作台详情/ID搜索/BAH搜索/SJH搜索、主档CSV | 7/7前后完全相同 |
+| 旧影像读取 | 2/2有效影像不变；1失效排除，页值和3、登记页数5 |
+| 旧CSV筛选保留／新事实筛选不命中 | 4/4、4/4（关键词、患者编号、类型、日期） |
+| 统计来源整行CSV/工作台来源读取 | 1/1、1/1，新事实可见 |
+| 来源空值/非法日期 | 2/1，旧值不回填来源 |
+| 未关联已有主档/未关联无主档/多观察来源 | 1/1/1 |
+| 不可用候选引用抑制 | 3（INVALID_STATISTICS、NO_LINKED_STATISTICS、MULTIPLE_OBSERVED_SOURCES） |
+| 主档兼容快照、其余源变化／自动建档 | 0/0 |
+
+已关联整行九属性从旧值更新到新值，主档全字段（含时间及锚点）和其他来源完全不变。M2九差异全部检出，support为NO_SINGLE_SOURCE_SUPPORT_OBSERVED，A3仍SINGLE_SOURCE_CANDIDATE（仅候选非权威），真实内部最小摘要不披露登记字段、前后相同。空字段与非法日期保留来源原状，已有主档未关联来源仅工作台LEGACY_CODE样本可见，正式观察不投影候选；无主档来源不自动建档。增加同规范身份未关联peer后候选抑制，不取首条或MAX作为权威。旧读兼容性通过不代表当前事实一致：四种新值筛选漏命中及九字段过时是**正式停同步阻断项**。尚未验证全部旧HTTP/外部客户端、物理列删除后的SQL依赖、真实规模/实际现场目录、RecordCatalog及质量候选全链路、版本化导出切换。先建立新读版本及双读对账、明确历史冻结语义、医院确认整行权威/过滤迁移，再独立批准停同步及最终退役；不得以CASCADE删除绕过依赖。完整W4/W5/W6仍NO-GO，生产写入冻结，不发布、不部署、不删生产代码、不合并main。

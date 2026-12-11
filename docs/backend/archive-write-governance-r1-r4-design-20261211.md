@@ -146,3 +146,8 @@
 ## 6. 调查证据与完成边界
 
 检索范围 backend-repo/src/main/java/com/zjcxph/imgapi/{controller,service,mapper,audit,ocr,scheduler,security}、resources mapper/XML、db/migration、backend-repo/scripts、mrr-db、scripts、deploy/windows、vitepress-doc/internal/data-import；关键定位 ScanMapper 128/131/136/202/318–355、ScanDataExchangeService 241/333–411、ArchiveBoxDataExchangeService 252/325–396、StatisticsDataExchangeService 232/300–319、PatientImportService 257/306–308、DataQualityRepairOrderService 436/455/528/574/674/704/754、PatientService.update、ImageTypeService.apply、MedicalAuditAdmissionInterceptor、MigrationServiceImpl、ShelfRegistrationService。以基线Git源码静态调查；正则定位存在动态SQL/多行注解/反射及外部调用限制，按上表人工复核核心分组；不声称运行时数据库审计覆盖完整，不读取现场pg_catalog/生产样本。G02–G08隔离读取证据不能替代R1/R4真实写入验收。仅文档、git diff --check及提交核对，新增运行时测试0，不登记任何新写入门禁通过。AI自审非独立安全审批；正式实施高风险Issue及医院审批另行办理。
+
+
+## 7. W1 第一批证据
+
+[实测差分及LD覆盖矩阵](archive-write-w1-legacy-differential-20261211.md)，工具1c528682。66单测+146集成通过；LC14、42组触发器、6轮跨源并发、统计覆盖及四源删除拒绝实测。W01/W02潜在P0影响复现，未修复；LD完整专项、四导入跨服务并发与现场角色仍待，W1不登记完整通过。生产写入冻结。

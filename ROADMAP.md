@@ -45,10 +45,10 @@
 
 | 专项 | 当前状态 | 证据与待办 |
 |---|---|---|
-| R1 写入 | 已完成准备；路线03统一写入盘点/设计完成，正式写入冻结 | ae620067；[R1/R4联合设计及W0–W6实施清单](docs/backend/archive-write-governance-r1-r4-design-20261211.md)，49核心HTTP handler、完整扫描/HIS权威材料、真实事务及旧触发器切换未验 |
+| R1 写入 | 已完成准备；路线03统一写入盘点/设计完成，正式写入冻结 | ae620067；[R1/R4联合设计及W0–W6实施清单](docs/backend/archive-write-governance-r1-r4-design-20261211.md)，49核心HTTP handler；[W1第一批差分实测](docs/backend/archive-write-w1-legacy-differential-20261211.md)复现W01/W02风险，完整LD及跨服务导入事务待补；完整扫描/HIS权威材料及旧触发器切换未验 |
 | R2 影像读取 | 本机专项完成，现场待验 | 2fc159b8、d193b8ed、0189b392；累计性能与现场门禁保留 |
 | R3 读取 | B/C/D1 本机完成，D2影子通过、接入设计候选完成，正式接入/E/F冻结 | 7d69368c、4ee5e0ba；G03/G05/G06/G04隔离子项通过（faf98f1、b65a64b2、4f5a4a12）；G07第一阶段（c8a9247a）、G08隔离演练（359d0b9d）、G02快照补证（f773f190）通过；正式门禁仍待，见接入设计第8–12节 |
-| R4 生命周期 | 静态设计及路线03联合盘点完成，执行冻结 | 2fc159b8；[R1/R4联合设计](docs/backend/archive-write-governance-r1-r4-design-20261211.md)，LC14、LD12及写入G01–G08未专项实跑 |
+| R4 生命周期 | 静态设计及路线03联合盘点完成，执行冻结 | 2fc159b8；[R1/R4联合设计](docs/backend/archive-write-governance-r1-r4-design-20261211.md)，LC14实跑14/14，LD部分保护回归、完整LD12及写入G01–G08仍待；见W1第一批报告 |
 | R5 历史治理 | 已完成本地口径与设计，受控修复待验 | 2fc159b8；HD01–HD08、权威来源、现场等量未验 |
 | R6 查询统计 | 历史本机专项完成，等量与现场待验 | 139e6172 基线记录；23计划、315混合HTTP、缓存实验非本轮重跑 |
 | P0 精确患者及影像 | 隔离验收完成 | d193b8ed、5ebba83e、0189b392、cd0641ba；外部票据真实HTTP/HIS、现场及在途撤权仍待验 |

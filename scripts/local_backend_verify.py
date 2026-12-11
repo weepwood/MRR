@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Native PostgreSQL 16 integration-test runner for local macOS/Linux development.
+
+Always creates a disposable synthetic cluster; never accepts a database URL or
+existing data directory. This is a developer-run entry point, not a service.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import re
+import secrets
+import shlex
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+BACKEND = ROOT / "backend-repo"
+SCOPES = {
+    "all": (),
+    "patient-link": (
+        "-Dtest=PatientLinkExecutionGuardTest,DiagnosticEndpointPermissionsTest,PatientServiceTest,PatientImportServiceTest",
+        "-Dit.test=DataQualityRepairOrderPostgresqlIT,RepairOrderTransactionPostgresqlIT,"
+        "FlywayFreshDatabasePostgresqlIT,InternalDisclosureAuditPostgresqlIT,"
+        "DataExchangeValidationPostgresqlIT,DataRelationOverviewPostgresqlIT",
+    ),
+}
+PG_TOOLS = ("postgres", "initdb", "pg_ctl", "createdb", "psql")
+MIN_FREE_BYTES = 2 * 1024**3
+
+
+def clean_environment(java_home: Path) -> dict[str, str]:
+    # Do not inherit application, PostgreSQL, Java injection or production DSN variables.
+    allowed = ("HOME", "USER", "LOGNAME", "PATH", "TMPDIR", "LANG", "LC_ALL", "TERM",
+               "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy")
+    env = {key: os.environ[key] for key in allowed if key in os.environ}
+    env.update(JAVA_HOME=str(java_home), PATH=str(java_home / "bin") + os.pathsep + env.get("PATH", ""),
+               LC_ALL="C", JWT_SECRET_KEY=secrets.token_urlsafe(48),
+               MRR_TEST_PYTHON=sys.executable)
+    return env
+
+
+def resolve_tools(pg_bin: Path | None, java_home: Path | None) -> tuple[Path, Path]:
+    pg = pg_bin or next((p for p in (
+        Path("/opt/homebrew/opt/postgresql@16/bin"),
+        Path("/usr/local/opt/postgresql@16/bin"),
+        Path("/usr/lib/postgresql/16/bin"),
+    ) if (p / "postgres").is_file()), None)
+    if pg is None:
+        executable = shutil.which("postgres")
+        pg = Path(executable).parent if executable else None
+    java = java_home or next((p for p in (
+        Path("/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"),
+        Path("/usr/local/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"),
+    ) if (p / "bin/java").is_file()), None)
+    if java is None and os.environ.get("JAVA_HOME"):
+        java = Path(os.environ["JAVA_HOME"])
+    if pg is None or java is None:
+        raise ValueError("PostgreSQL 16 and Java 21 are required; specify --pg-bin and --java-home")
+    pg, java = pg.resolve(strict=True), java.resolve(strict=True)
+    if not all(os.access(pg / tool, os.X_OK) and (pg / tool).is_file() for tool in PG_TOOLS):
+        raise ValueError("PostgreSQL native tools are incomplete")
+    if not (java / "bin/java").is_file() or not os.access(java / "bin/java", os.X_OK):
+        raise ValueError("Java executable is missing")
+    return pg, java
+
+
+def version_check(pg: Path, java: Path, env: dict[str, str]) -> None:
+    for executable, flag, pattern, name in (
+        (pg / "postgres", "--version", r"PostgreSQL\) 16\.", "PostgreSQL 16"),
+        (java / "bin/java", "-version", r'version "21(?:\.|")', "Java 21"),
+    ):
+        result = subprocess.run([str(executable), flag], env=env, capture_output=True,
+                                text=True, timeout=15, check=True)
+        if not re.search(pattern, result.stdout + result.stderr):
+            raise ValueError(f"{name} required")
+        print(f"PASS {name}", flush=True)
+
+
+def maven_command(scope: str) -> list[str]:
+    # No arbitrary Maven arguments, profiles, skip flags or URL overrides.
+    return [str(BACKEND / "mvnw"), "-B", "-ntp", *SCOPES[scope], "clean", "verify"]
+
+
+def expected_integrations(scope: str) -> set[str]:
+    if scope == "all":
+        source = BACKEND / "src/test/java/com/zjcxph/imgapi/integration"
+        return {path.stem for path in source.rglob("*PostgresqlIT.java")}
+    return set(SCOPES[scope][1].removeprefix("-Dit.test=").split(","))
+
+
+def local_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
+    # A short, private path also avoids macOS UNIX socket path length limits.
+    parent = Path("/tmp")
+    if shutil.disk_usage(parent).free < MIN_FREE_BYTES:
+        raise ValueError("Insufficient disk space for the isolated test cluster")
+    lab = Path(tempfile.mkdtemp(prefix="mrr-it-", dir=parent))
+    lab.chmod(0o700)
+    print(f"Isolated synthetic test lab: {lab}", flush=True)
+    data, sock = lab / "data", lab / "socket"
+    sock.mkdir(mode=0o700)
+    password = secrets.token_urlsafe(32)
+    pwfile = lab / "init-password"
+    with os.fdopen(os.open(pwfile, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
+        handle.write(password + "\n")
+    started = False
+    attempted = False
+    result = 1
+
+    def command(args, *, timeout=60, extra_env=None, log=None):
+        completed = subprocess.run([str(arg) for arg in args], env=extra_env or env,
+                                   cwd=BACKEND, text=True, capture_output=True, timeout=timeout)
+        if log:
+            (lab / log).write_text((completed.stdout + completed.stderr).replace(password, "[REDACTED]"),
+                                   encoding="utf-8")
+        if completed.returncode:
+            raise RuntimeError(f"{Path(args[0]).name} failed ({completed.returncode}); see private lab logs")
+        return completed.stdout.strip()
+
+    try:
+        command([pg / "initdb", "-D", data, "-U", "imgapi", "--auth=scram-sha-256",
+                 "--pwfile", pwfile, "--no-locale", "-E", "UTF8"], log="init.log")
+        pwfile.unlink()
+        port = local_port()
+        attempted = True
+        command([pg / "pg_ctl", "-D", data, "-l", lab / "postgres.log", "-w", "-t", "30",
+                 "-o", f"-h 127.0.0.1 -p {port} -k {shlex.quote(str(sock))}", "start"],
+                log="start.log")
+        started = True
+        pg_env = dict(env, PGPASSWORD=password)
+        connection = ["-h", str(sock), "-p", str(port), "-U", "imgapi"]
+        actual = command([pg / "psql", *connection, "-d", "postgres", "-XAt", "-v",
+                          "ON_ERROR_STOP=1", "-c", "SHOW data_directory"], extra_env=pg_env)
+        if Path(actual).resolve() != data.resolve():
+            raise RuntimeError("Isolated cluster identity mismatch; refusing test execution")
+        command([pg / "createdb", *connection, "imgapi"], extra_env=pg_env, log="createdb.log")
+        test_env = dict(env, MRR_TEST_POSTGRES_URL=f"jdbc:postgresql://127.0.0.1:{port}/imgapi",
+                        MRR_TEST_POSTGRES_USERNAME="imgapi", MRR_TEST_POSTGRES_PASSWORD=password)
+        print(f"Running Maven scope {scope}; logs: {lab / 'maven.log'}", flush=True)
+        with (lab / "maven.log").open("w", encoding="utf-8") as log:
+            result = subprocess.run(maven_command(scope), cwd=BACKEND, env=test_env,
+                                    stdout=log, stderr=subprocess.STDOUT).returncode
+        if result == 0:
+            # clean verify prevents stale reports from masking unexecuted tests.
+            if __package__:
+                from .check_test_execution import validate
+            else:
+                from check_test_execution import validate
+            problems = validate(BACKEND / "target/failsafe-reports", expected_integrations(scope))
+            if problems:
+                result = 1
+                print("\n".join(problems), file=sys.stderr)
+    finally:
+        pwfile.unlink(missing_ok=True)
+        if attempted:
+            # Also check a partially started instance. Only ever stop this newly created directory.
+            status = subprocess.run([str(pg / "pg_ctl"), "-D", str(data), "status"],
+                                    env=env, capture_output=True, timeout=15)
+            if started or status.returncode == 0:
+                command([pg / "pg_ctl", "-D", data, "-w", "-t", "30", "stop", "-m", "fast"],
+                        log="stop.log")
+            elif status.returncode != 3:
+                raise RuntimeError(f"Unknown test server state; inspect {lab}")
+        # Retain failed labs for diagnosis; delete only our new data directory on success.
+        if result == 0:
+            shutil.rmtree(data)
+            print("PASS Maven verify; isolated cluster stopped; logs retained", flush=True)
+        else:
+            print(f"FAIL or interrupted; private synthetic lab retained: {lab}", flush=True)
+    return result
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--scope", choices=SCOPES, default="all")
+    parser.add_argument("--pg-bin", type=Path)
+    parser.add_argument("--java-home", type=Path)
+    parser.add_argument("--check", action="store_true", help="Check prerequisites only; no database startup")
+    args = parser.parse_args()
+    try:
+        if os.name != "posix":
+            raise ValueError("Native runner supports macOS/Linux; use existing CI or Testcontainers on Windows")
+        pg, java = resolve_tools(args.pg_bin, args.java_home)
+        env = clean_environment(java)
+        version_check(pg, java, env)
+        if not os.access(BACKEND / "mvnw", os.X_OK):
+            raise ValueError("Maven Wrapper is not executable")
+        if args.check:
+            print("PASS native tool prerequisites; no database started or contacted")
+            print("Maven scope:", args.scope)
+            return 0
+        return run_lab(pg, env, args.scope)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

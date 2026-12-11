@@ -40,6 +40,7 @@ Linux 使用 `./mvnw`。预检失败会返回非零退出码，不读取本地�
 - `verify`：单元和集成测试；SQL、锁、Flyway、事务和 Mapper 以 PostgreSQL 16 为事实标准。
 - PostgreSQL 可使用 MRR_TEST_POSTGRES_URL / USERNAME / PASSWORD 指定隔离测试库；测试会清表，只能使用可销毁的测试数据库。
 - 本机没有外部测试库时使用 Testcontainers 启动 PostgreSQL 16；Docker 只用于开发和测试。
+- macOS/Linux 已安装原生 PostgreSQL 16 而无 Docker 时，可使用 [本地隔离 PostgreSQL 验收入口](../docs/engineering/local-postgresql-verification.md)，不配置业务库 DSN。
 - 检查报告中的 skipped 数量，不能把未执行的数据库用例认定为验证通过。
 - H2 的普通审计测试不证明 PostgreSQL 专有行为。
 

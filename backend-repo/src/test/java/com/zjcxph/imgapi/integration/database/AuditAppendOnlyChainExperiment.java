@@ -482,6 +482,93 @@ class AuditAppendOnlyChainExperiment extends PostgresqlIntegrationTestSupport {
         }
         System.out.println("W3_REMOTE_RECOVERY ledgers=2 offline_reject=2 unanchored_catchup=8 checkpoint_backfill=2 ack_disconnect=2 ack_reconciled_events=4 replay_noop=2 committed_events=16 rollback_events=2 pending_events=0");
     }
+    @Test void signedWormAnchorsAndKeyRotation(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root)throws Exception{
+        var k1=AuditSignedAnchorMock.keys();var k2=AuditSignedAnchorMock.keys();
+        var authority=AuditSignedAnchorMock.keys();var rogue=AuditSignedAnchorMock.keys();
+        var store=new AuditSignedAnchorMock(root.resolve("signed"),k1.getPublic(),authority.getPublic());
+        store.initialize();
+        for(String ledger:LEDGERS){
+            String other=ledger.equals("w2")?"medical":"w2";
+            pair(ledger);
+            var first=point(head(reader,ledger));
+            var one=AuditSignedAnchorMock.signed(ledger,"k1",AuditAnchorFileStore.ZERO,first,k1.getPrivate());
+            assertThat(store.append(ledger,one)).isTrue();
+            assertThat(store.append(ledger,one)).isFalse();
+            pair(ledger);
+            var second=point(head(reader,ledger));
+            var early=AuditSignedAnchorMock.signed(ledger,"k2",first,second,k2.getPrivate());
+            assertThatThrownBy(()->store.append(ledger,early)).isInstanceOf(java.io.IOException.class);
+            var forged=AuditSignedAnchorMock.signed(ledger,"k1",first,second,rogue.getPrivate());
+            assertThatThrownBy(()->store.append(ledger,forged)).isInstanceOf(java.io.IOException.class);
+            var valid=AuditSignedAnchorMock.signed(ledger,"k1",first,second,k1.getPrivate());
+            var unknown=AuditSignedAnchorMock.signed(ledger,"unknown",first,second,k1.getPrivate());
+            assertThatThrownBy(()->store.append(ledger,unknown)).isInstanceOf(java.io.IOException.class);
+            byte[] damaged=Base64.getDecoder().decode(valid.signature());damaged[0]^=1;
+            var damagedSignature=new AuditSignedAnchorMock.Signed(ledger,"k1",first,second,Base64.getEncoder().encodeToString(damaged));
+            assertThatThrownBy(()->store.append(ledger,damagedSignature)).isInstanceOf(java.io.IOException.class);
+            var altered=new AuditSignedAnchorMock.Signed(ledger,"k1",first,new AuditAnchorFileStore.Point(4,BAD),valid.signature());
+            assertThatThrownBy(()->store.append(ledger,altered)).isInstanceOf(java.io.IOException.class);
+            var wrongLedger=new AuditSignedAnchorMock.Signed(other,"k1",first,second,valid.signature());
+            assertThatThrownBy(()->store.append(ledger,wrongLedger)).isInstanceOf(java.io.IOException.class);
+            var wrongPrevious=new AuditSignedAnchorMock.Signed(ledger,"k1",new AuditAnchorFileStore.Point(2,BAD),second,valid.signature());
+            assertThatThrownBy(()->store.append(ledger,wrongPrevious)).isInstanceOf(java.io.IOException.class);
+            var wrongSequence=new AuditSignedAnchorMock.Signed(ledger,"k1",first,new AuditAnchorFileStore.Point(5,second.digest()),valid.signature());
+            assertThatThrownBy(()->store.append(ledger,wrongSequence)).isInstanceOf(java.io.IOException.class);
+            assertThat(store.history(ledger)).containsExactly(one);
+            var unauthorized=AuditSignedAnchorMock.rotation(ledger,first,k2.getPublic(),k1.getPrivate());
+            assertThatThrownBy(()->store.rotate(ledger,unauthorized)).isInstanceOf(java.io.IOException.class);
+            var wrongBoundary=AuditSignedAnchorMock.rotation(ledger,second,k2.getPublic(),authority.getPrivate());
+            assertThatThrownBy(()->store.rotate(ledger,wrongBoundary)).isInstanceOf(java.io.IOException.class);
+            var rotation=AuditSignedAnchorMock.rotation(ledger,first,k2.getPublic(),authority.getPrivate());
+            assertThat(store.rotate(ledger,rotation)).isTrue();
+            assertThat(store.rotate(ledger,rotation)).isFalse();
+            var conflictingRotation=AuditSignedAnchorMock.rotation(ledger,first,rogue.getPublic(),authority.getPrivate());
+            assertThatThrownBy(()->store.rotate(ledger,conflictingRotation)).isInstanceOf(java.io.IOException.class);
+            assertThatThrownBy(()->AuditSignedAnchorMock.writeOnce(store.rotationPath(ledger),conflictingRotation.encoded()))
+                .isInstanceOf(java.nio.file.FileAlreadyExistsException.class);
+            assertThatThrownBy(()->store.append(ledger,valid)).isInstanceOf(java.io.IOException.class);
+            assertThat(store.append(ledger,early)).isTrue();
+            assertThat(store.append(ledger,early)).isFalse();
+            var conflict=AuditSignedAnchorMock.signed(ledger,"k2",first,new AuditAnchorFileStore.Point(4,BAD),k2.getPrivate());
+            assertThatThrownBy(()->store.append(ledger,conflict)).isInstanceOf(java.io.IOException.class);
+            assertThatThrownBy(()->AuditSignedAnchorMock.writeOnce(store.checkpointPath(ledger,4),conflict.encoded()))
+                .isInstanceOf(java.nio.file.FileAlreadyExistsException.class);
+            pair(ledger);
+            var third=point(head(reader,ledger));
+            var three=AuditSignedAnchorMock.signed(ledger,"k2",second,third,k2.getPrivate());
+            assertThat(store.append(ledger,three)).isTrue();
+            // Fresh reader uses only independently pinned public keys, no signer private key.
+            var reopened=new AuditSignedAnchorMock(store.root,k1.getPublic(),authority.getPublic());
+            assertThat(reopened.history(ledger)).containsExactly(one,early,three);
+            for(var record:reopened.history(ledger))assertThat(verify(ledger,anchor(record.point()))).isEqualTo(new Verdict(true,"OK"));
+            // Privileged filesystem modification is possible in a Mock; detect it rather than claim physical WORM.
+            var path=store.checkpointPath(ledger,4);
+            java.nio.file.Files.writeString(path,new AuditSignedAnchorMock.Signed(ledger,"k2",first,
+                new AuditAnchorFileStore.Point(4,BAD),early.signature()).encoded(),java.nio.file.StandardOpenOption.TRUNCATE_EXISTING);
+            try{assertThatThrownBy(()->reopened.history(ledger)).isInstanceOf(java.io.IOException.class);}
+            finally{java.nio.file.Files.writeString(path,early.encoded(),java.nio.file.StandardOpenOption.TRUNCATE_EXISTING);}
+            var certPath=store.rotationPath(ledger);
+            java.nio.file.Files.writeString(certPath,unauthorized.encoded(),java.nio.file.StandardOpenOption.TRUNCATE_EXISTING);
+            try{assertThatThrownBy(()->reopened.history(ledger)).isInstanceOf(java.io.IOException.class);}
+            finally{java.nio.file.Files.writeString(certPath,rotation.encoded(),java.nio.file.StandardOpenOption.TRUNCATE_EXISTING);}
+            var saved=root.resolve(ledger+"-rotation.saved");
+            java.nio.file.Files.move(certPath,saved);
+            try{assertThatThrownBy(()->reopened.history(ledger)).isInstanceOf(java.io.IOException.class);}
+            finally{java.nio.file.Files.move(saved,certPath);}
+            assertThat(reopened.history(ledger)).containsExactly(one,early,three);
+            var wrongRoot=new AuditSignedAnchorMock(store.root,rogue.getPublic(),authority.getPublic());
+            assertThatThrownBy(()->wrongRoot.history(ledger)).isInstanceOf(java.io.IOException.class);
+            var wrongAuthority=new AuditSignedAnchorMock(store.root,k1.getPublic(),rogue.getPublic());
+            assertThatThrownBy(()->wrongAuthority.history(ledger)).isInstanceOf(java.io.IOException.class);
+            var savedMiddle=root.resolve(ledger+"-middle.saved");
+            java.nio.file.Files.move(path,savedMiddle);
+            try{assertThatThrownBy(()->reopened.history(ledger)).isInstanceOf(java.io.IOException.class);}
+            finally{java.nio.file.Files.move(savedMiddle,path);}
+            assertThat(reopened.history(ledger)).containsExactly(one,early,three);
+            assertThat(head(reader,ledger).seq()).isEqualTo(6L);
+        }
+        System.out.println("W3_SIGNED_WORM ledgers=2 signed_anchors=6 historical_k1=2 active_k2=4 rotation=2 early_key_reject=2 rogue_signature_reject=2 payload_mutation_reject=8 unauthorized_rotation=2 boundary_reject=2 rotation_conflict=2 retired_key_reject=2 same_seq_reject=2 physical_create_conflict=4 replay_noop=6 file_tamper_detected=2 rotation_tamper_detected=2 missing_rotation_reject=2 unknown_key_reject=2 damaged_signature_reject=2 wrong_trust_root_reject=4 missing_middle_reject=2 verified=6 pending_events=0");
+    }
     enum Mutation { PAYLOAD, MIDDLE_DELETE, UNCHAINED_INSERT, DIGEST, PREVIOUS, CHAIN_DELETE, HEAD, COHERENT_TAIL_DELETE, COHERENT_REWRITE }
     static Stream<org.junit.jupiter.params.provider.Arguments> cases(){
         return LEDGERS.stream().flatMap(l->Arrays.stream(Mutation.values()).map(m->org.junit.jupiter.params.provider.Arguments.of(l,m)));

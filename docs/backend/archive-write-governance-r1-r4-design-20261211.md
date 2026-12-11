@@ -189,3 +189,19 @@ P1 隔离候选修复 `2bd83ebc`。RED：/tmp/mrr-w3-auth.id1vsF/verify.exit=1�
 - 万级复验10000/10000，10线程，5.861秒，1706.26/s，P50 4.709ms、P95 14.605ms，错误0。短时合成容量，不是生产SLA。
 - 四导入（scan/box/statistics/patient）跨服务锁域矩阵仍未实际完成：上一窗口工具受限，本轮不将旧差分或候选建档替代真实跨服务证据，四源组合验收未计入通过。禁止旧写与候选混跑。仍需独立合成事务矩阵、真实服务入口/锁顺序、源与材料版本、审计不可变权限、积压监控、持续压力与医院D1–D8决策。W1完整LD、W2完整权威材料同样未关闭。
 - AI 自审：命令PK不变，锁模式与FK相容而保留执行/恢复互斥；测试有实际锁等待及副作用断言，旧锁失败、新锁两次通过。无独立安全审批，真实崩溃/HTTP及现场权限仍待。W3本批补证收口，完整W3 NO-GO；默认OFF、生产写入冻结，不部署、不发布、不合并main。
+
+## 11. W3 四导入候选共享规范键锁域补证（2026-12-11）
+
+P1隔离试验 e5d9b4fd，基线e7ca0631。实际 ScanDataExchangeService、ArchiveBoxDataExchangeService、StatisticsDataExchangeService、PatientImportService 的单行CSV dryRun 预检分别执行并验证通过，再由测试专用桥接将同一文件的BAH/SJH、独立合成actor/材料UUID送入各自未注册的 ArchiveIdentityCommandCandidate 实例。不是生产服务写入接入：旧四导入仍各自持advisory锁，禁止调用import(false)或与候选混跑。预检通过不代表权威材料批准；源版本及批次事务仍待设计。无生产配置、入口、迁移或源码变化。
+
+命令 `python3 scripts/local_backend_verify.py --scope w3-import-lock`，PID5255退出0、18.76秒，PG16/Java21，日志/tmp/mrr-it-qfudchap/maven.log。隔离集群停止并清理数据；单测37/37、集成8/8（3.622秒）、脚本单测8/8；失败/错误/跳过0。各轮独立空库逻辑清理，最多四并发命令、池上限8，四来源轮换获胜者。
+
+|矩阵|轮次|预检|实际锁等待|建档|旧版本拒绝|当前版本业务拒绝|审计配对/事件|幂等重放|
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+|同键低位/高位前导零别名|4|16|12|4|12|12 EXISTING_MASTER|28/56|28|
+|同一上架号异BAH含低高位冲突|4|16|12|4|12|12 CODE_CONFLICT|28/56|28|
+|合计|8|32|24|8|24|24|56/112|56|
+
+每轮先暂停获胜者于持锁后权威校验处，另三独立命令实际等待同一mrr_w3_key INSERT（pg_stat_activity证实）；释放后恰一COMMITTED、三REVISION_CHANGED。随后三个失败来源以当前revision=1新操作重试，分别验证EXISTING_MASTER/CODE_CONFLICT，避免仅以版本拒绝代替语义冲突证据；每个已登记操作INTENT/OUTCOME配对且与actor、状态、原因、archive_id对账，重复重放不添事件，规范键revision=1、claim=1，主档全字段不变、缺口0。8轮源表持久写入均0，不宣称源行FK关联、真实导入事务原子性或跨进程节点已经通过。
+
+AI自审：真实预检和候选事务分别取证，未用源名标签代替CSV入口；锁等待实测而非仅同时启动；无生产变更，可独立revert测试及文档。W3四来源候选锁域矩阵子项通过，真实四导入写入接入/旧域隔离、源材料版本、批次原子性、W1完整LD、审计不可变权限与积压、医院D1–D8仍待。完整W3仍NO-GO，保持默认OFF、生产写入冻结、不部署、不发布、不合并main。

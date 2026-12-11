@@ -980,6 +980,71 @@ class AuditAppendOnlyChainExperiment extends PostgresqlIntegrationTestSupport {
             owner.execute("DROP TABLE IF EXISTS app.mrr_test_election_effect,app.mrr_test_election_term");
         }
     }
+    @Test void threeReplicaMajorityPartitionAndReconciliation()throws Exception{
+        for(String ledger:LEDGERS){
+            var quorum=new AuditQuorumMock();
+            pair(ledger);var first=point(head(reader,ledger));
+            assertThat(quorum.elect(0,1)).isTrue();
+            assertThat(quorum.elect(1,1)).isFalse();
+            assertThat(quorum.node(2).voteFor(quorum.node(1),1)).isFalse();
+            assertThat(quorum.propose(0,1,"first",first,false)).isTrue();
+            for(var replica:quorum.replicas)assertThat(replica.applied()).containsExactly(new AuditQuorumMock.Entry(1,"first",first));
+            pair(ledger);var second=point(head(reader,ledger));
+            quorum.isolate(0);
+            var divergent=new AuditAnchorFileStore.Point(second.seq(),BAD);
+            assertThatThrownBy(()->quorum.propose(0,1,"divergent",divergent,false))
+                .isInstanceOf(java.io.IOException.class).hasMessage("no quorum");
+            assertThat(quorum.node(0).log).hasSize(2);
+            assertThat(quorum.node(0).applied()).hasSize(1);
+            assertThatThrownBy(()->quorum.propose(0,1,"first",first,false))
+                .isInstanceOf(java.io.IOException.class).hasMessage("no quorum");
+            assertThat(quorum.elect(1,2)).isTrue();
+            assertThatThrownBy(()->quorum.propose(1,2,"second",second,true))
+                .isInstanceOf(java.io.IOException.class).hasMessage("commit acknowledgement lost");
+            assertThat(quorum.node(1).applied()).hasSize(2);
+            assertThat(quorum.node(2).log).hasSize(2);
+            assertThat(quorum.node(2).applied()).hasSize(1);
+            // Leader 1 disappears before notifying its follower of the commit.
+            quorum.isolate(1);
+            assertThat(quorum.elect(0,3)).isFalse(); // stale log cannot obtain fresh node's vote
+            assertThat(quorum.elect(2,4)).isTrue();
+            pair(ledger);var third=point(head(reader,ledger));
+            assertThat(quorum.propose(2,4,"third",third,false)).isTrue();
+            assertThat(quorum.node(2).applied()).containsExactly(
+                new AuditQuorumMock.Entry(1,"first",first),new AuditQuorumMock.Entry(2,"second",second),
+                new AuditQuorumMock.Entry(4,"third",third));
+            assertThat(quorum.node(0).applied()).isEqualTo(quorum.node(2).applied());
+            assertThat(quorum.node(0).log).noneMatch(e->e.operation().equals("divergent"));
+            assertThat(quorum.propose(2,4,"second",second,false)).isFalse();
+            assertThatThrownBy(()->quorum.propose(2,4,"second",divergent,false))
+                .isInstanceOf(java.io.IOException.class).hasMessage("operation conflict");
+            quorum.splitAll();
+            pair(ledger);var fourth=point(head(reader,ledger));
+            assertThatThrownBy(()->quorum.propose(2,4,"uncommitted",fourth,false))
+                .isInstanceOf(java.io.IOException.class).hasMessage("no quorum");
+            assertThat(quorum.node(2).applied()).hasSize(3);
+            assertThatThrownBy(()->quorum.propose(1,2,"second",second,false))
+                .isInstanceOf(java.io.IOException.class).hasMessage("no quorum");
+            assertThat(quorum.elect(0,5)).isFalse();
+            quorum.heal();
+            assertThat(quorum.elect(0,6)).isTrue();
+            assertThat(quorum.propose(0,6,"fourth",fourth,false)).isTrue();
+            quorum.reconcile(0,6);
+            var expected=List.of(new AuditQuorumMock.Entry(1,"first",first),new AuditQuorumMock.Entry(2,"second",second),
+                new AuditQuorumMock.Entry(4,"third",third),new AuditQuorumMock.Entry(6,"fourth",fourth));
+            for(var replica:quorum.replicas){
+                assertThat(replica.log).containsExactlyElementsOf(expected);
+                assertThat(replica.applied()).containsExactlyElementsOf(expected);
+                assertThat(replica.term).isEqualTo(6);
+            }
+            assertThatThrownBy(()->quorum.propose(1,2,"stale",fourth,false)).isInstanceOf(java.io.IOException.class).hasMessage("stale leader");
+            assertThatThrownBy(()->quorum.propose(2,4,"stale",fourth,false)).isInstanceOf(java.io.IOException.class).hasMessage("stale leader");
+            assertThat(quorum.propose(0,6,"fourth",fourth,false)).isFalse();
+            for(var e:expected)assertThat(verify(ledger,anchor(e.point()))).isEqualTo(new Verdict(true,"OK"));
+            assertThat(head(reader,ledger).seq()).isEqualTo(8L);
+        }
+        System.out.println("W3_QUORUM ledgers=2 replicas=6 partition_2_1=4 partition_1_1_1=2 election_success=8 election_reject=6 double_vote_reject=2 no_quorum_reject=8 stale_leader_reject=4 conflicting_operation_reject=2 lost_ack=2 recovered_commits=2 divergent_suffix_removed=4 replay_noop=4 logical_commits=8 replica_entries=24 synthetic_events=16");
+    }
     enum Mutation { PAYLOAD, MIDDLE_DELETE, UNCHAINED_INSERT, DIGEST, PREVIOUS, CHAIN_DELETE, HEAD, COHERENT_TAIL_DELETE, COHERENT_REWRITE }
     static Stream<org.junit.jupiter.params.provider.Arguments> cases(){
         return LEDGERS.stream().flatMap(l->Arrays.stream(Mutation.values()).map(m->org.junit.jupiter.params.provider.Arguments.of(l,m)));

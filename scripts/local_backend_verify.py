@@ -38,6 +38,16 @@ SCOPES = {
         "-Dit.test=AuditAppendOnlyChainExperiment",
         "-Dmrr.test.w3.audit.synthetic=true",
     ),
+    "ld-consumer-regression": (
+        "-Dtest=ExternalArchiveAccessServiceTest,ExternalArchiveControllerImageTest,ExternalArchiveControllerDownloadAuditTest,ArchiveExportJobPreflightTest,ArchiveExportJobDownloadTest,ArchiveExportJobOwnershipTest,ArchiveManifestServiceTest,MigrationServiceImplTest,ArchiveIdentityCacheInvalidationTest,GenerationAwareScanCacheRecoveryTest,OssSignedUrlCacheTest",
+        "-Dit.test=ExternalArchiveAccessPostgresqlIT,ArchiveExportJobStatePostgresqlIT,ArchiveExportRecoveryPostgresqlIT,ArchiveManifestPostgresqlIT,OcrExecutionPostgresqlIT,ClassificationAuditPostgresqlIT,OssMigrationManagementMapperPostgresqlIT,RepairOrderTransactionPostgresqlIT,ArchiveLinkRefreshPostgresqlIT",
+    ),
+    "master-lifecycle": (
+        "-Dtest=ArchiveIdentityWritePreparationTest,PatientLinkExecutionGuardTest,ArchiveReadModelTest",
+        "-Dit.test=ArchiveMasterLifecycleExperiment",
+        "-Dmrr.test.relation.lifecycle.synthetic=true",
+        "-Dmrr.test.master.lifecycle.synthetic=true",
+    ),
     "relation-lifecycle": (
         "-Dtest=ArchiveIdentityWritePreparationTest,PatientLinkExecutionGuardTest,ArchiveReadModelTest",
         "-Dit.test=ArchiveRelationLifecycleExperiment,RepairOrderTransactionPostgresqlIT,DataQualityRepairOrderPostgresqlIT,ArchiveReadModelPostgresqlIT",

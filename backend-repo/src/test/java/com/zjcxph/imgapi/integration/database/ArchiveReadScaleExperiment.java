@@ -43,12 +43,23 @@ class ArchiveReadScaleExperiment extends PostgresqlIntegrationTestSupport {
     @Autowired MedicalAccess access;
     long actor;
     final static long BASE=9007199254740992L;
+    static final long GIB=1024L*1024*1024;
+    static final long STAGE2_RESERVE=20*GIB, STAGE2_PER_MILLION=4*GIB;
+    static final int STAGE2_MAX=5000000;
+    final boolean stage2=Boolean.getBoolean("mrr.test.r3.scale.stage2");
     final static String[] WORK={"page","exact","relations"};
-    void fixture(int old,int n){
+    void fixture(int old,int n) throws Exception{
         long t=System.nanoTime();
+        var store=Files.getFileStore(Path.of(jdbc.queryForObject("SHOW data_directory",String.class)));
         for(int start=old+1;start<=n;start+=10000){
             int end=Math.min(start+9999,n);
             final int first=start;
+            if(stage2){
+                long free=store.getUsableSpace();
+                assertThat(free).as("stage2 remaining disk reserve").isGreaterThan(STAGE2_RESERVE);
+                if((start-1)%250000==0)System.out.printf(Locale.ROOT,
+                    "G07_GENERATE_PROGRESS completed=%d target=%d free_bytes=%d elapsed_s=%.3f%n",start-1,n,free,seconds(t));
+            }
             new TransactionTemplate(manager).executeWithoutResult(tx->{
                 jdbc.update("""
                     INSERT INTO app.mr_archive(id,bah,sjh)
@@ -86,6 +97,15 @@ class ArchiveReadScaleExperiment extends PostgresqlIntegrationTestSupport {
                 jdbc.queryForObject("SELECT pg_total_relation_size('app."+table+"')",Long.class));
         }
         System.out.printf("G07_DATABASE n=%d bytes=%d%n",n,jdbc.queryForObject("SELECT pg_database_size(current_database())",Long.class));
+        if(stage2){
+            for(var row:jdbc.queryForList("""
+                SELECT t.relname AS table_name, i.relname AS index_name, pg_relation_size(i.oid) AS bytes
+                FROM pg_index x JOIN pg_class t ON t.oid=x.indrelid
+                JOIN pg_class i ON i.oid=x.indexrelid JOIN pg_namespace ns ON ns.oid=t.relnamespace
+                WHERE ns.nspname='app' AND t.relname IN ('mr_archive','mr_patient','mr_statistics','mr_scan','mr_archive_box_record')
+                ORDER BY t.relname,i.relname
+                """))System.out.printf("G07_INDEX_SIZE n=%d table=%s index=%s bytes=%s%n",n,row.get("table_name"),row.get("index_name"),row.get("bytes"));
+        }
     }
     static double seconds(long t){return (System.nanoTime()-t)/1e9;}
     static double quantile(List<Long> ns,double q){var a=ns.stream().sorted().toList();return a.get((int)Math.ceil(q*a.size())-1)/1e6;}
@@ -134,7 +154,9 @@ class ArchiveReadScaleExperiment extends PostgresqlIntegrationTestSupport {
         var times=new ConcurrentLinkedQueue<Long>();
         var errors=new ConcurrentLinkedQueue<String>();
         var futures=new ArrayList<Future<?>>();
-        int per=12;
+        var byWork=new ConcurrentHashMap<String,ConcurrentLinkedQueue<Long>>();
+        for(String work:WORK)byWork.put(work,new ConcurrentLinkedQueue<>());
+        int per=stage2?60:12;
         try{
             for(int k=0;k<concurrency;k++){
                 final int worker=k;
@@ -142,7 +164,10 @@ class ArchiveReadScaleExperiment extends PostgresqlIntegrationTestSupport {
                     Random r=new Random(1207+worker);ready.countDown();start.await();
                     for(int j=0;j<per;j++){
                         int i=target(r,n,j);long t=System.nanoTime();
-                        try{runOne(WORK[(worker+j)%3],i,n);times.add(System.nanoTime()-t);}
+                        try{
+                            String work=WORK[(worker+j)%3];runOne(work,i,n);
+                            long elapsed=System.nanoTime()-t;times.add(elapsed);byWork.get(work).add(elapsed);
+                        }
                         catch(Exception|AssertionError e){errors.add(e.getClass().getSimpleName());}
                     }return null;
                 }));
@@ -152,6 +177,13 @@ class ArchiveReadScaleExperiment extends PostgresqlIntegrationTestSupport {
             double wall=seconds(t);
             System.out.printf(Locale.ROOT,"G07_CONCURRENT n=%d workers=%d attempts=%d success=%d errors=%d types=%s seconds=%.3f ops_s=%.2f p50_ms=%.3f p95_ms=%.3f%n",n,concurrency,concurrency*per,times.size(),errors.size(),new TreeSet<>(errors),wall,times.size()/wall,quantile(new ArrayList<>(times),.5),quantile(new ArrayList<>(times),.95));
             assertThat(errors).isEmpty();
+            assertThat(times).hasSize(concurrency*per);
+            if(stage2)for(String work:WORK){
+                var samples=new ArrayList<>(byWork.get(work));
+                assertThat(samples).hasSize(concurrency*per/WORK.length);
+                System.out.printf(Locale.ROOT,"G07_CONCURRENT_WORK n=%d workers=%d work=%s samples=%d p50_ms=%.3f p95_ms=%.3f p99_ms=%.3f%n",
+                    n,concurrency,work,samples.size(),quantile(samples,.5),quantile(samples,.95),quantile(samples,.99));
+            }
         }finally{start.countDown();pool.shutdownNow();}
     }
     void plan(int n,String label,String sql,Object... args){
@@ -173,17 +205,32 @@ class ArchiveReadScaleExperiment extends PostgresqlIntegrationTestSupport {
         String dir=jdbc.queryForObject("SHOW data_directory",String.class);
         assertThat(dir).matches("/(?:private/)?tmp/mrr-it-[^/]+/data");
         assertThat(Files.getFileStore(Path.of(dir)).getUsableSpace()).isGreaterThan(15L*1024*1024*1024);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mr_archive",Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SHOW server_version_num",Integer.class)).isBetween(160000,169999);
+        for(String table:List.of("mr_archive","mr_patient","mr_statistics","mr_scan","mr_archive_box_record"))
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app."+table,Long.class)).isZero();
+        var disk=Files.getFileStore(Path.of(dir));
+        if(stage2){
+            long free=disk.getUsableSpace();
+            long required=STAGE2_RESERVE+3*STAGE2_PER_MILLION;
+            System.out.printf("G07_STAGE2_PREFLIGHT free_bytes=%d required_bytes=%d reserve_bytes=%d max_master=%d max_scan=%d%n",
+                free,required,STAGE2_RESERVE,STAGE2_MAX,3L*STAGE2_MAX);
+            assertThat(free).as("3M/9M preflight").isGreaterThan(required);
+        }
         var hikari=datasource.unwrap(HikariDataSource.class);
         hikari.setMaximumPoolSize(10);
         System.out.printf("G07_ENV pool=%d shared_buffers=%s max_connections=%s work_mem=%s%n",hikari.getMaximumPoolSize(),
             jdbc.queryForObject("SHOW shared_buffers",String.class),jdbc.queryForObject("SHOW max_connections",String.class),jdbc.queryForObject("SHOW work_mem",String.class));
         actor=jdbc.queryForObject("INSERT INTO app.mr_auth_user(username,password_hash,role_code,status,must_change_password) VALUES ('synthetic-g07','!synthetic-disabled!','ADMIN','active',false) RETURNING id",Long.class);
         int old=0;
-        for(int n:new int[]{100000,1000000}){
+        for(int n:stage2?new int[]{3000000,STAGE2_MAX}:new int[]{100000,1000000}){
+            if(stage2&&old>0){
+                long free=disk.getUsableSpace(), required=STAGE2_RESERVE+(n-old)/1000000*STAGE2_PER_MILLION;
+                System.out.printf("G07_STAGE2_EXTENSION from=%d to=%d free_bytes=%d required_bytes=%d%n",old,n,free,required);
+                if(free<=required){System.out.println("G07_STAGE2_CAPACITY_STOP n="+old+" reason=disk_budget");break;}
+            }
             assertThat(Files.getFileStore(Path.of(dir)).getUsableSpace()).isGreaterThan(12L*1024*1024*1024);
             fixture(old,n);old=n;
-            plans(n);latency(n);concurrent(n,10);concurrent(n,50);
+            plans(n);latency(n);if(!stage2)concurrent(n,10);concurrent(n,50);
             System.out.println("G07_INDEX_STATS n="+n+" "+jdbc.queryForList("""
                 SELECT relname,indexrelname,idx_scan,idx_tup_read,idx_tup_fetch FROM pg_stat_user_indexes
                 WHERE schemaname='app' AND relname IN ('mr_archive','mr_patient','mr_statistics','mr_scan','mr_archive_box_record') AND idx_scan>0

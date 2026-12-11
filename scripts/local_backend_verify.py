@@ -160,6 +160,12 @@ SCOPES = {
         "-Dit.test=ArchiveRestartHealthExperiment",
         "-Dmrr.test.g07.restart.synthetic=true",
     ),
+    "r3-scale-stage2": (
+        "-Dtest=ArchiveReadModelTest,ArchiveReadSummaryV1Test",
+        "-Dit.test=ArchiveReadScaleExperiment",
+        "-Dmrr.test.r3.scale.synthetic=true",
+        "-Dmrr.test.r3.scale.stage2=true",
+    ),
     "r3-scale": (
         "-Dtest=ArchiveReadModelTest,ArchiveReadSummaryV1Test",
         "-Dit.test=ArchiveReadScaleExperiment",

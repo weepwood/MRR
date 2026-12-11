@@ -20,6 +20,10 @@ class ArchivePatientObservationTest {
         row.setMasterId(42L);
         row.setMasterBah("10000001");
         row.setMasterSjh("20000001");
+        row.setResolvedArchiveId(42L);
+        row.setResolutionState("UNIQUE_MATCH");
+        row.setCandidateCountLowerBound(1);
+        row.setRuleVersion(1);
         return row;
     }
 
@@ -96,6 +100,30 @@ class ArchivePatientObservationTest {
         assertThat(tree.get("patient").get("name").asString()).isEqualTo("synthetic-private");
         assertThat(tree.has("sourceId")).isFalse();
         assertThat(tree.get("patient").has("sourceId")).isFalse();
+    }
+
+    @Test
+    void refusesAmbiguousOrInvalidResolverEvidenceEvenWithPatientPayload() {
+        for (int variant=0; variant<6; variant++) {
+            var row=master();
+            row.setPatientId(37); row.setPatientArchiveId(42L);
+            row.setPatientBah("10000001"); row.setPatientSjh("20000001");
+            row.setName("synthetic-private");
+            switch (variant) {
+                case 0 -> row.setResolutionState("AMBIGUOUS");
+                case 1 -> row.setResolvedArchiveId(43L);
+                case 2 -> row.setCandidateCountLowerBound(2);
+                case 3 -> row.setRuleVersion(2);
+                case 4 -> row.setResolutionState(null);
+                case 5 -> row.setResolvedArchiveId(null);
+                default -> throw new AssertionError();
+            }
+            when(mapper.observeArchivePatient(42L)).thenReturn(List.of(row));
+            var observed=service.observePatientByArchive(42L,"10000001","20000001");
+            assertThat(observed.state()).isEqualTo("REVIEW_REQUIRED");
+            assertThat(observed.header()).isNull();
+            assertThat(observed.sourceId()).isNull();
+        }
     }
 
     @Test

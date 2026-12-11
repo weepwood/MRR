@@ -22,6 +22,12 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend-repo"
 SCOPES = {
     "all": (),
+    "exact-patient": (
+        "-Dtest=ArchivePatientObservationTest,SearchServiceImplTest,SearchControllerTest,EncounterReadIdentityTest,AuthorizationInterceptorTest",
+        "-Dit.test=ExactPatientDisclosurePostgresqlIT,ArchiveReadModelPostgresqlIT",
+        "-Dspring.flyway.target=20261210130000",
+        "-Dmrr.test.exact-patient.published-only=true",
+    ),
     "patient-link": (
         "-Dtest=PatientLinkExecutionGuardTest,DiagnosticEndpointPermissionsTest,PatientServiceTest,PatientImportServiceTest",
         "-Dit.test=DataQualityRepairOrderPostgresqlIT,RepairOrderTransactionPostgresqlIT,"

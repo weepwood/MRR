@@ -170,6 +170,16 @@ public class SearchController {
         }
     }
 
+    @Operation(summary = "按影像主档外键读取最小患者头部")
+    @GetMapping("/archive-patient/{archiveId}")
+    @RequirePermissions({"search:read","record:read"})
+    public Result<com.zjcxph.imgapi.dto.resp.ArchivePatientReadResponse> getPatientByArchive(
+            @PathVariable long archiveId, @RequestParam String bah,
+            @RequestParam(defaultValue="") String sjh, jakarta.servlet.http.HttpServletResponse response) {
+        response.setHeader("Cache-Control","private, no-store");
+        return Result.success(searchService.getPatientByArchive(archiveId,bah,sjh));
+    }
+
     @Operation(summary = "根据病案号查询患者信息")
     @GetMapping("/patient/{bah}")
     public Result<List<Patient>> getPatientByBah(@PathVariable String bah) {

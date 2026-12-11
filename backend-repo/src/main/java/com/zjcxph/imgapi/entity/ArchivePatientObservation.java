@@ -7,6 +7,10 @@ public class ArchivePatientObservation {
     private Long masterId;
     private String masterBah;
     private String masterSjh;
+    private Long resolvedArchiveId;
+    private String resolutionState;
+    private Integer candidateCountLowerBound;
+    private Integer ruleVersion;
     private Integer patientId;
     private Long patientArchiveId;
     private String patientBah;

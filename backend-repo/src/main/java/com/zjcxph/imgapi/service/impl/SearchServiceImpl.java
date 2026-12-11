@@ -1,13 +1,14 @@
 package com.zjcxph.imgapi.service.impl;
 
-import com.zjcxph.imgapi.dto.resp.ArchivePatientReadResponse;
 import com.zjcxph.imgapi.dto.resp.IdCardArchiveSearchResponse;
-import com.zjcxph.imgapi.entity.Patient;
+import com.zjcxph.imgapi.dto.resp.ArchivePatientReadResponse;
+import com.zjcxph.imgapi.entity.PatientArchiveSource;
 import com.zjcxph.imgapi.entity.PatientReadObservation;
+import com.zjcxph.imgapi.entity.Patient;
 import com.zjcxph.imgapi.mapper.SearchMapper;
 import com.zjcxph.imgapi.service.SearchService;
-import com.zjcxph.imgapi.utils.EncounterReadIdentity;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
+import com.zjcxph.imgapi.utils.EncounterReadIdentity;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -30,31 +31,22 @@ public class SearchServiceImpl implements SearchService {
     public List<IdCardArchiveSearchResponse.ArchiveCase> getArchiveCasesByID(String idCard) {
         return searchMapper.findArchiveSourcesByIdCard(idCard).stream().map(patient -> {
             String bah = MedicalRecordCodeUtils.normalizeOrEmpty(patient.getBah());
-            String bahKey = MedicalRecordCodeUtils.toSearchTerm(bah);
-            String shelfKey = MedicalRecordCodeUtils.toSearchTerm(patient.getSjh());
-            String masterBah = MedicalRecordCodeUtils.normalizeOrEmpty(patient.getMasterBah());
-            String masterSjh = MedicalRecordCodeUtils.normalizeOrEmpty(patient.getMasterSjh());
-            String masterShelfKey = MedicalRecordCodeUtils.toSearchTerm(masterSjh);
-            boolean high = MedicalRecordCodeUtils.requiresSjhForBah(bah);
-            boolean validBah = bahKey.matches("[1-9][0-9]{0,7}");
-            boolean linked = patient.getArchiveId() != null && validBah
-                    && bahKey.equals(MedicalRecordCodeUtils.toSearchTerm(masterBah))
-                    && (high ? positiveShelf(shelfKey) && shelfKey.equals(masterShelfKey)
-                             : (shelfKey.isEmpty() || shelfKey.equals(bahKey))
-                               && (masterShelfKey.isEmpty() || masterShelfKey.equals(bahKey)));
-            // No scan expansion; even a supplied source shelf is not an independently verified link.
-            boolean legacyLow = patient.getArchiveId() == null && validBah && !high
-                    && (shelfKey.isEmpty() || shelfKey.equals(bahKey));
-            var result = toArchiveCase(patient, linked ? masterBah : bah,
-                    linked ? masterSjh : MedicalRecordCodeUtils.normalizeOrEmpty(patient.getSjh()));
+            var sourceIdentity = EncounterReadIdentity.read(patient.getBah(), patient.getSjh());
+            boolean linked = hasConsistentLink(patient);
+            boolean legacyLow = patient.getArchiveId() == null && sourceIdentity != null && !sourceIdentity.high();
+            var result = toArchiveCase(patient, linked ? MedicalRecordCodeUtils.normalizeOrEmpty(patient.getMasterBah()) : bah,
+                    linked ? MedicalRecordCodeUtils.normalizeOrEmpty(patient.getMasterSjh()) : MedicalRecordCodeUtils.normalizeOrEmpty(patient.getSjh()));
             result.setRelationState(linked ? "LINKED" : legacyLow ? "LEGACY_LOW" : "REVIEW_REQUIRED");
             if (linked) result.setArchiveId(patient.getArchiveId().toString());
             return result;
         }).toList();
     }
 
-    private static boolean positiveShelf(String key) {
-        return key.matches("[1-9][0-9]{0,7}");
+    private static boolean hasConsistentLink(PatientArchiveSource patient) {
+        return EncounterReadIdentity.validArchiveId(patient.getArchiveId())
+                && EncounterReadIdentity.same(
+                        EncounterReadIdentity.read(patient.getBah(), patient.getSjh()),
+                        EncounterReadIdentity.read(patient.getMasterBah(), patient.getMasterSjh()));
     }
 
     @Override
@@ -74,8 +66,14 @@ public class SearchServiceImpl implements SearchService {
         if (rows == null || rows.size() != 1 || rows.getFirst()==null) return new PatientReadObservation(id, "REVIEW_REQUIRED", null,null);
         var observed = rows.getFirst();
         var master = EncounterReadIdentity.read(observed.getMasterBah(), observed.getMasterSjh());
+        // M1 and the optional patient row come from the same PostgreSQL statement snapshot.
+        // An ambiguous or unrecognized resolution must never look like an unlinked master.
         if (!Long.valueOf(archiveId).equals(observed.getMasterId())
-                || !EncounterReadIdentity.same(requested, master)) {
+                || !EncounterReadIdentity.same(requested, master)
+                || !Long.valueOf(archiveId).equals(observed.getResolvedArchiveId())
+                || !"UNIQUE_MATCH".equals(observed.getResolutionState())
+                || !Integer.valueOf(1).equals(observed.getCandidateCountLowerBound())
+                || !Integer.valueOf(1).equals(observed.getRuleVersion())) {
             return new PatientReadObservation(id, "REVIEW_REQUIRED", null,null);
         }
         if (observed.getPatientId() == null && observed.getPatientArchiveId() == null) {

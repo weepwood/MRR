@@ -30,14 +30,26 @@ public interface SearchMapper {
     List<com.zjcxph.imgapi.entity.PatientArchiveSource> findArchiveSourcesByIdCard(@Param("idCard") String idCard);
 
     @Select("""
+            WITH identity AS MATERIALIZED (
+                SELECT a.id, a.bah, a.sjh, r.archive_id AS resolved_id,
+                       r.resolution_state, r.candidate_count_lower_bound, r.rule_version
+                FROM app.mr_archive a
+                CROSS JOIN LATERAL app.resolve_archive_identity_v1(a.bah,a.sjh) r
+                WHERE a.id=#{archiveId}
+            )
             SELECT a.id AS "masterId", a.bah AS "masterBah", a.sjh AS "masterSjh",
+                   a.resolved_id AS "resolvedArchiveId", a.resolution_state AS "resolutionState",
+                   a.candidate_count_lower_bound AS "candidateCountLowerBound", a.rule_version AS "ruleVersion",
                    p.id AS "patientId", p.archive_id AS "patientArchiveId",
                    p.bah AS "patientBah", p.sjh AS "patientSjh",
                    p.name, p.department, p.admissiontime AS "admissionTime"
-            FROM app.mr_archive a LEFT JOIN app.mr_patient p ON p.archive_id=a.id
-            WHERE a.id=#{archiveId}
+            FROM identity a LEFT JOIN app.mr_patient p
+                ON p.archive_id=a.id AND a.resolved_id=a.id
+                   AND a.resolution_state='UNIQUE_MATCH'
+                   AND a.candidate_count_lower_bound=1 AND a.rule_version=1
             ORDER BY p.id LIMIT 2
             """)
+    @org.apache.ibatis.annotations.Options(useCache = false, timeout = 4)
     List<com.zjcxph.imgapi.entity.ArchivePatientObservation> observeArchivePatient(@Param("archiveId") long archiveId);
 
     @Select("select " + PATIENT_SELECT_COLUMNS + " from mr_patient where id = #{id}")

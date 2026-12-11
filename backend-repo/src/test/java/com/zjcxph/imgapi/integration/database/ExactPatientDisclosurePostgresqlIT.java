@@ -1,0 +1,245 @@
+package com.zjcxph.imgapi.integration.database;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.zjcxph.imgapi.audit.MedicalAuditAdmissionInterceptor;
+import com.zjcxph.imgapi.common.AuthSession;
+import com.zjcxph.imgapi.controller.SearchController;
+import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
+import com.zjcxph.imgapi.interceptors.AuthorizationInterceptor;
+import com.zjcxph.imgapi.interceptors.LoginInterceptor;
+import com.zjcxph.imgapi.mapper.AuthUserMapper;
+import com.zjcxph.imgapi.service.DeveloperApiAccessService;
+import com.zjcxph.imgapi.service.DeveloperModeService;
+import com.zjcxph.imgapi.service.impl.SearchServiceImpl;
+import com.zjcxph.imgapi.utils.AuthContext;
+import com.zjcxph.imgapi.utils.JwtUtil;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.mybatis.spring.boot.test.autoconfigure.MybatisTest;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.UUID;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/** Synthetic fixtures only. Pending patient execution migration is explicitly excluded. */
+@MybatisTest
+@Import({SearchServiceImpl.class, MedicalAuditAdmissionInterceptor.class})
+@ImportAutoConfiguration(FlywayAutoConfiguration.class)
+@AutoConfigureTestDatabase(replace=AutoConfigureTestDatabase.Replace.NONE)
+@Transactional(propagation=Propagation.NOT_SUPPORTED)
+class ExactPatientDisclosurePostgresqlIT extends PostgresqlIntegrationTestSupport {
+    private static final long MASTER=9_007_199_254_740_993L, OTHER=MASTER+1;
+    private static final long ACTOR=987654320L;
+    private static final String BAH="10100291", SJH="7400291", NAME="synthetic-p0-patient";
+    private static final String USER="synthetic-p0-user";
+    @Autowired JdbcTemplate jdbc;
+    @Autowired AuthUserMapper users;
+    @Autowired SearchServiceImpl search;
+    @Autowired MedicalAuditAdmissionInterceptor audit;
+    @Autowired PlatformTransactionManager transactions;
+    private MockMvc mvc;
+
+    @BeforeEach void setup() {
+        if (Boolean.getBoolean("mrr.test.exact-patient.published-only")) {
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app.flyway_schema_history WHERE version='20261210140000'",Long.class)).isZero();
+        }
+        jdbc.update("INSERT INTO app.mr_archive(id,bah,sjh) VALUES (?,?,?)",MASTER,BAH,SJH);
+        jdbc.update("INSERT INTO app.mr_patient(archive_id,bah,sjh,name,department) VALUES (?,?,?,?,?)",
+                MASTER,BAH,SJH,NAME,"synthetic-department");
+        for (String[] role : new String[][]{
+                {"P0_BOTH","record:read,search:read"},{"P0_RECORD","record:read"},
+                {"P0_SEARCH","search:read"},{"P0_INHERITED","record:manage,search:read"},
+                {"P0_NONE","system:read"}}) {
+            jdbc.update("INSERT INTO app.mr_auth_role(code,name,permissions) VALUES (?,?,?)",role[0],role[0],role[1]);
+        }
+        // Authentication re-reads the real database user/role on every request.
+        jdbc.update("""
+                INSERT INTO app.mr_auth_user(id,username,password_hash,role_code,status,must_change_password)
+                VALUES (?,?,?,'ADMIN','active',false)
+                """,ACTOR,USER,"!synthetic-disabled!");
+        mvc=MockMvcBuilders.standaloneSetup(new SearchController(search))
+                .addInterceptors(new LoginInterceptor(users,mock(DeveloperModeService.class),
+                        mock(DeveloperApiAccessService.class)),new AuthorizationInterceptor(),audit).build();
+    }
+
+    @AfterEach void cleanup() {
+        AuthContext.clear();
+        jdbc.execute("ALTER TABLE app.medical_audit_event DROP CONSTRAINT IF EXISTS ck_test_p0_disclosure");
+        jdbc.update("DELETE FROM app.medical_audit_event WHERE actor_id=?",ACTOR);
+        jdbc.update("DELETE FROM app.mr_auth_user WHERE id=?",ACTOR);
+        jdbc.update("DELETE FROM app.mr_auth_role WHERE code IN ('P0_BOTH','P0_RECORD','P0_SEARCH','P0_INHERITED','P0_NONE')");
+        jdbc.update("DELETE FROM app.mr_patient WHERE archive_id IN (?,?)",MASTER,OTHER);
+        jdbc.update("DELETE FROM app.mr_archive WHERE id IN (?,?)",MASTER,OTHER);
+    }
+
+    private String token(String role) {
+        jdbc.update("UPDATE app.mr_auth_user SET role_code=? WHERE id=?",role,ACTOR);
+        var user=new AuthSession();
+        user.setId(ACTOR);user.setUsername(USER);user.setRoleCode(role);
+        user.setPasswordVersion(jdbc.queryForObject("SELECT password_version FROM app.mr_auth_user WHERE id=?",Integer.class,ACTOR));
+        return JwtUtil.getToken(user);
+    }
+    private String trace() { return "synthetic-"+UUID.randomUUID(); }
+    private ResultActions request(String jwt,String trace,long id,String bah,String sjh) throws Exception {
+        return mvc.perform(get("/api/v1/search/archive-patient/"+id)
+                .header("Authorization","Bearer "+jwt).requestAttr("requestId",trace)
+                .param("bah",bah).param("sjh",sjh));
+    }
+    private void phases(String trace,String... expected) {
+        assertThat(jdbc.queryForList("SELECT phase FROM app.medical_audit_event WHERE request_id=? ORDER BY phase",
+                String.class,trace)).containsExactly(expected);
+    }
+
+    @ParameterizedTest(name="{0}: {1}")
+    @CsvSource({"ADMIN,200","DOCTOR,200","NURSE,200","READER,403",
+            "P0_BOTH,200","P0_RECORD,403","P0_SEARCH,403","P0_INHERITED,200","P0_NONE,403"})
+    void realRoleMatrix(String role,int statusCode) throws Exception {
+        String trace=trace();
+        var result=request(token(role),trace,MASTER,BAH,SJH).andExpect(status().is(statusCode));
+        if(statusCode==200) {
+            result.andExpect(header().string("Cache-Control","private, no-store"))
+                .andExpect(jsonPath("$.data.archiveId").value(Long.toString(MASTER)))
+                .andExpect(jsonPath("$.data.state").value("LINKED"))
+                .andExpect(jsonPath("$.data.patient.name").value(NAME))
+                .andExpect(jsonPath("$.data.patient.idcard").doesNotExist())
+                .andExpect(jsonPath("$.data.patient.chuangwei").doesNotExist())
+                .andExpect(jsonPath("$.data.patient.sourceId").doesNotExist());
+            phases(trace,"INTENT","OUTCOME");
+        } else {
+            assertThat(result.andReturn().getResponse().getContentAsString()).doesNotContain(NAME);
+            phases(trace);
+        }
+    }
+
+    @Test void wrongMasterAndWrongCodeNeverDisclose() throws Exception {
+        String jwt=token("ADMIN");
+        jdbc.update("INSERT INTO app.mr_archive(id,bah,sjh) VALUES (?,?,?)",OTHER,"10100292","7400292");
+        for (long id : new long[]{MASTER,OTHER,OTHER+1}) {
+            String trace=trace();
+            request(jwt,trace,id,id==MASTER?"10100292":BAH,SJH)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.state").value("REVIEW_REQUIRED"))
+                .andExpect(jsonPath("$.data.patient").isEmpty());
+            phases(trace,"INTENT","OUTCOME");
+        }
+    }
+
+    @Test void normalizedDuplicateMasterMustNotDisclose() throws Exception {
+        jdbc.update("INSERT INTO app.mr_archive(id,bah,sjh) VALUES (?,?,?)",OTHER,BAH,"0"+SJH);
+        String trace=trace();
+        request(token("ADMIN"),trace,MASTER,BAH,SJH).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.state").value("REVIEW_REQUIRED"))
+                .andExpect(jsonPath("$.data.patient").isEmpty());
+        phases(trace,"INTENT","OUTCOME");
+    }
+
+    @Test void concurrentCommitCannotMixIdentityAndPatientSnapshots() throws Exception {
+        String jwt=token("ADMIN");
+        var reader=new TransactionTemplate(transactions);
+        reader.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        reader.setReadOnly(true);
+        var writer=new TransactionTemplate(transactions);
+        writer.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        reader.executeWithoutResult(tx -> {
+            assertThat(jdbc.queryForObject("SHOW transaction_isolation",String.class)).isEqualTo("repeatable read");
+            // Establish the old snapshot on connection A, then commit a competitor
+            // and a new patient name together on independent connection B.
+            int readerPid=jdbc.queryForObject("SELECT pg_backend_pid()",Integer.class);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mr_archive WHERE id=?",Long.class,OTHER)).isZero();
+            writer.executeWithoutResult(w -> {
+                assertThat(jdbc.queryForObject("SELECT pg_backend_pid()",Integer.class)).isNotEqualTo(readerPid);
+                jdbc.update("INSERT INTO app.mr_archive(id,bah,sjh) VALUES (?,?,?)",OTHER,BAH,"0"+SJH);
+                jdbc.update("UPDATE app.mr_patient SET name='synthetic-new-name' WHERE archive_id=?",MASTER);
+            });
+            var old=search.getPatientByArchive(MASTER,BAH,SJH);
+            assertThat(old.state()).isEqualTo("LINKED");
+            assertThat(old.patient().name()).isEqualTo(NAME);
+        });
+        String trace=trace();
+        request(jwt,trace,MASTER,BAH,SJH).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.state").value("REVIEW_REQUIRED"))
+                .andExpect(jsonPath("$.data.patient").isEmpty());
+        phases(trace,"INTENT","OUTCOME");
+    }
+
+    @Test void uncommittedCompetitorIsInvisibleButNextRequestFailsClosed() throws Exception {
+        String jwt=token("ADMIN");
+        var writer=new TransactionTemplate(transactions);
+        var reader=new TransactionTemplate(transactions);
+        reader.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        writer.executeWithoutResult(w -> {
+            int writerPid=jdbc.queryForObject("SELECT pg_backend_pid()",Integer.class);
+            jdbc.update("INSERT INTO app.mr_archive(id,bah,sjh) VALUES (?,?,?)",OTHER,BAH,"0"+SJH);
+            jdbc.update("UPDATE app.mr_patient SET name='synthetic-new-name' WHERE archive_id=?",MASTER);
+            reader.executeWithoutResult(r -> {
+                assertThat(jdbc.queryForObject("SELECT pg_backend_pid()",Integer.class)).isNotEqualTo(writerPid);
+                assertThat(jdbc.queryForObject("SHOW transaction_isolation",String.class)).isEqualTo("read committed");
+                var old=search.getPatientByArchive(MASTER,BAH,SJH);
+                assertThat(old.state()).isEqualTo("LINKED");
+                assertThat(old.patient().name()).isEqualTo(NAME);
+            });
+        });
+        String trace=trace();
+        request(jwt,trace,MASTER,BAH,SJH).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.state").value("REVIEW_REQUIRED"))
+                .andExpect(jsonPath("$.data.patient").isEmpty());
+        phases(trace,"INTENT","OUTCOME");
+    }
+
+    @Test void committedRevocationRejectsSameJwt() throws Exception {
+        String jwt=token("P0_BOTH");
+        request(jwt,trace(),MASTER,BAH,SJH).andExpect(status().isOk());
+        jdbc.update("UPDATE app.mr_auth_role SET permissions='record:read' WHERE code='P0_BOTH'");
+        String denied=trace();
+        var result=request(jwt,denied,MASTER,BAH,SJH).andExpect(status().isForbidden());
+        assertThat(result.andReturn().getResponse().getContentAsString()).doesNotContain(NAME);
+        phases(denied);
+    }
+
+    @Test void intentFailureReturns503WithoutDisclosure() throws Exception {
+        jdbc.execute("ALTER TABLE app.medical_audit_event ADD CONSTRAINT ck_test_p0_disclosure CHECK(actor_id<>987654320) NOT VALID");
+        String trace=trace();
+        var result=request(token("ADMIN"),trace,MASTER,BAH,SJH)
+                .andExpect(status().isServiceUnavailable()).andExpect(header().string("Cache-Control","private, no-store"));
+        assertThat(result.andReturn().getResponse().getContentAsString()).doesNotContain(NAME);
+        phases(trace);
+    }
+
+    @Test void outcomeFailureKeepsIntentAndReportsGap() throws Exception {
+        jdbc.execute("ALTER TABLE app.medical_audit_event ADD CONSTRAINT ck_test_p0_disclosure CHECK(actor_id<>987654320 OR phase<>'OUTCOME') NOT VALID");
+        Logger logger=(Logger)LoggerFactory.getLogger(MedicalAuditAdmissionInterceptor.class);
+        var appender=new ListAppender<ILoggingEvent>();
+        appender.start();logger.addAppender(appender);
+        try {
+            String trace=trace();
+            request(token("ADMIN"),trace,MASTER,BAH,SJH).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.patient.name").value(NAME));
+            phases(trace,"INTENT");
+            assertThat(appender.list).anyMatch(e->e.getFormattedMessage().contains("Medical disclosure outcome unavailable"));
+            assertThat(appender.list).noneMatch(e->e.getFormattedMessage().contains(NAME));
+        } finally {
+            logger.detachAppender(appender);appender.stop();
+        }
+    }
+}

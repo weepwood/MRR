@@ -1,6 +1,9 @@
 package com.zjcxph.imgapi.integration.database;
 
+import com.zjcxph.imgapi.config.CacheConfig;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
+import org.springframework.cache.CacheManager;
+import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
 import com.zjcxph.imgapi.service.DataQualityRepairOrderService;
 import com.zjcxph.imgapi.service.DataQualityService;
 import com.zjcxph.imgapi.service.DeploymentReadinessService;
@@ -38,6 +41,7 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
     @Autowired TestJdbc jdbc;
     @Autowired DataSource dataSource;
     @Autowired DataQualityRepairOrderService service;
+    @Autowired CacheManager caches;
 
     static class TestJdbc extends JdbcTemplate {
         boolean failAudit;
@@ -58,6 +62,7 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
         @Bean DataQualityService quality(JdbcTemplate jdbc) {
             return new DataQualityServiceImpl(jdbc,new SimpleMeterRegistry());
         }
+        @Bean CacheManager cacheManager() { return new ConcurrentMapCacheManager(CacheConfig.SCAN_BY_ID); }
         @Bean DeploymentReadinessService readiness() { return mock(DeploymentReadinessService.class); }
         @Bean MaintenanceModeService maintenance() { return mock(MaintenanceModeService.class); }
         @Bean com.zjcxph.imgapi.security.MedicalAccess medicalAccess() { return mock(com.zjcxph.imgapi.security.MedicalAccess.class); }
@@ -114,7 +119,9 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
         assertThat(AopUtils.isAopProxy(service)).isTrue();
         String bah="7654319";
         int scan=jdbc.queryForObject("INSERT INTO app.mr_scan(bah,filename,uploadflag) VALUES (?,'synthetic.png',1) RETURNING id",Integer.class,bah);
-        long archive=0,run=0,order=0;
+        long archive=0,run=0,order=0,duplicate=0;
+        var scanCache = caches.getCache(CacheConfig.SCAN_BY_ID);
+        scanCache.put(scan, "unlinked");
         try {
             archive=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES (?) RETURNING id",Long.class,bah);
             run=jdbc.queryForObject("INSERT INTO app.mrr_data_quality_run(status,triggered_by) VALUES ('SUCCESS','test') RETURNING id",Long.class);
@@ -148,6 +155,7 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
             jdbc.failAudit=true;
             assertThatThrownBy(()->service.apply(id,12)).hasMessageContaining("synthetic audit failure");
             jdbc.failAudit=false;
+            assertThat(scanCache.get(scan, String.class)).isEqualTo("unlinked");
             assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,scan)).isNull();
             assertThat(service.get(id).status()).isEqualTo("APPROVED");
             assertThat(service.events(id,0)).hasSize(2);
@@ -167,10 +175,18 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
                 assertThat(service.events(id,0)).extracting(DataQualityRepairOrderService.Event::action)
                         .containsExactly("PROPOSED","APPROVED","APPLIED");
             } finally { contenders.shutdownNow(); }
+            assertThat(scanCache.get(scan)).isNull();
             assertThat(service.verify(id,13).status()).isEqualTo("VERIFIED");
             assertThat(service.events(id,0)).extracting(DataQualityRepairOrderService.Event::action)
                 .containsExactly("PROPOSED","APPROVED","APPLIED","VERIFIED");
             assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,scan)).isEqualTo(archive);
+            scanCache.put(scan, "linked");
+            assertThatThrownBy(() -> service.compensate(id,12)).hasMessageContaining("重新关联");
+            assertThat(scanCache.get(scan, String.class)).isEqualTo("linked");
+            duplicate=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES (?) RETURNING id",Long.class,bah);
+            assertThat(service.compensate(id,12).status()).isEqualTo("COMPENSATED");
+            assertThat(scanCache.get(scan)).isNull();
+            assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,scan)).isNull();
         } finally {
             jdbc.failAudit=false;
             if(order!=0) {
@@ -180,6 +196,8 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
             if(run!=0) jdbc.update("DELETE FROM app.mrr_data_quality_run WHERE id=?",run);
             jdbc.update("DELETE FROM app.mr_scan WHERE id=?",scan);
             if(archive!=0) jdbc.update("DELETE FROM app.mr_archive WHERE id=?",archive);
+            if(duplicate!=0) jdbc.update("DELETE FROM app.mr_archive WHERE id=?",duplicate);
+            scanCache.evict(scan);
         }
     }
 }

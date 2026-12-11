@@ -920,7 +920,7 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             var scan=new com.zjcxph.imgapi.service.ScanCensusService(jdbc,access,readiness,maintenance,new com.zjcxph.imgapi.service.CensusExecutionGate(jdbc,0),true);
             var review=new com.zjcxph.imgapi.service.CensusReviewService(jdbc,access,readiness,maintenance,true);
             var quality=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.DataQualityService.class);
-            var repair=new com.zjcxph.imgapi.service.DataQualityRepairOrderService(jdbc,quality,readiness,maintenance,true,access);
+            var repair=new com.zjcxph.imgapi.service.DataQualityRepairOrderService(jdbc,quality,readiness,maintenance,true,access, org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class));
             int scanId=jdbc.queryForObject("INSERT INTO app.mr_scan(bah,uploadflag,filename) VALUES ('123',1,'synthetic') RETURNING id",Integer.class);
             int secondId=jdbc.queryForObject("INSERT INTO app.mr_scan(bah,uploadflag,filename) VALUES ('456',1,'synthetic') RETURNING id",Integer.class);
             long job=Long.parseLong(tx.execute(t->scan.create()).id());

@@ -4,6 +4,8 @@ import com.zjcxph.imgapi.exception.BusinessException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.cache.CacheManager;
+import com.zjcxph.imgapi.config.ScanQueryCacheInvalidation;
 import com.zjcxph.imgapi.security.MedicalAccess;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,6 +22,7 @@ public class DataQualityRepairOrderService {
     private final MaintenanceModeService maintenance;
     private final boolean enabled;
     private final MedicalAccess medicalAccess;
+    private final CacheManager cacheManager;
     @Value("${app.data-quality.census-repair-enabled:false}")
     private boolean censusRepairEnabled;
     @Value("${app.data-quality.patient-review-enabled:false}")
@@ -27,13 +30,14 @@ public class DataQualityRepairOrderService {
 
     public DataQualityRepairOrderService(JdbcTemplate jdbc, DataQualityService quality,
             DeploymentReadinessService readiness, MaintenanceModeService maintenance,
-            @Value("${app.data-quality.repair-enabled:false}") boolean enabled, MedicalAccess medicalAccess) {
+            @Value("${app.data-quality.repair-enabled:false}") boolean enabled, MedicalAccess medicalAccess, CacheManager cacheManager) {
         this.jdbc = jdbc;
         this.quality = quality;
         this.readiness = readiness;
         this.maintenance = maintenance;
         this.enabled = enabled;
         this.medicalAccess = medicalAccess;
+        this.cacheManager = cacheManager;
     }
 
     public record Order(long id, Long issueId, Integer scanId, long targetArchiveId,
@@ -440,6 +444,7 @@ public class DataQualityRepairOrderService {
         }
         jdbc.update("UPDATE app.mrr_data_quality_repair_order SET status='APPLIED',applied_revision=?,updated_at=clock_timestamp() WHERE id=?", after.revision(), id);
         audit(id, actor, "APPLIED", null, o.targetArchiveId());
+        if (scope == Scope.SCAN) ScanQueryCacheInvalidation.afterCommit(cacheManager);
         return get(id);
     }
 
@@ -489,6 +494,7 @@ public class DataQualityRepairOrderService {
         if (after.archiveId() != null || !after.fingerprint().equals(s.sourceFingerprint())) throw conflict("补偿结果不一致");
         change(id, "COMPENSATED");
         audit(id, actor, "COMPENSATED", o.targetArchiveId(), null);
+        if (scope == Scope.SCAN) ScanQueryCacheInvalidation.afterCommit(cacheManager);
         return get(id);
     }
 

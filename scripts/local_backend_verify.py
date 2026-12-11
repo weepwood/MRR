@@ -38,6 +38,12 @@ SCOPES = {
         "-Dit.test=AuditAppendOnlyChainExperiment",
         "-Dmrr.test.w3.audit.synthetic=true",
     ),
+    "w4-statistics": (
+        "-Dtest=ArchiveIdentityWritePreparationTest,ArchiveImportClaimCheckTest,StatisticsServiceImplTest",
+        "-Dit.test=ArchiveStatisticsDecouplingExperiment,LegacyWriteDifferentialExperiment",
+        "-Dmrr.test.w4.statistics.synthetic=true",
+        "-Dmrr.test.w1.synthetic=true",
+    ),
     "w4-shadow": (
         "-Dtest=ArchiveIdentityObservationRepositoryTest,ArchiveIdentityWritePreparationTest,ArchiveImportClaimCheckTest",
         "-Dit.test=ArchiveWriteShadowExperiment",

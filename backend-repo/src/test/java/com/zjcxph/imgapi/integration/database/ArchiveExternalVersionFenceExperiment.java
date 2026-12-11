@@ -335,6 +335,9 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
     }
     record DrainChild(Process process,UUID lease,String owner,Path log){}
     DrainChild launchDrainChild(Path file,long master)throws Exception{
+        return launchDrainChild(file,master,null,null);
+    }
+    DrainChild launchDrainChild(Path file,long master,Path control,String url)throws Exception{
         UUID lease=UUID.randomUUID();String owner="synthetic-process-"+UUID.randomUUID();
         Path log=Files.createTempFile(root,"drain-worker-",".log");
         var builder=new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin","java").toString(),
@@ -342,6 +345,8 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
             ArchiveDrainWorker.class.getName(),lease.toString(),Long.toString(master),Long.toString(generation(master)),
             scopeHash(master),owner,file.toString());
         builder.environment().put("MRR_DRAIN_LAB",db.queryForObject("SHOW data_directory",String.class));
+        if(url!=null)builder.environment().put("MRR_TEST_POSTGRES_URL",url);
+        if(control!=null)builder.command().add(control.toString());
         builder.redirectErrorStream(true).redirectOutput(log.toFile());
         return new DrainChild(builder.start(),lease,owner,log);
     }
@@ -416,6 +421,129 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
                 c.process().destroyForcibly();
                 assertThat(c.process().waitFor(15,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
             }
+        }
+    }
+    void mark(Path control,String name)throws IOException{
+        Path temporary=Files.createTempFile(control,"marker-",".tmp");
+        Files.writeString(temporary,"c");
+        Files.move(temporary,control.resolve(name),StandardCopyOption.ATOMIC_MOVE);
+    }
+    void assertDrainBlocked(String evidence)throws Exception{
+        MasterPlan blocked=merge();readyMaster(blocked);
+        assertThatThrownBy(()->mutate(blocked,false)).hasMessage("IN_FLIGHT");
+        masterPaired(blocked,"ROLLED_BACK");
+        assertThat(masterEvidence()).isEqualTo(evidence);
+    }
+    void finishDrain(String oldSession){
+        MasterPlan retry=merge();readyMaster(retry);mutate(retry,false);masterPaired(retry,"COMMITTED");
+        reopenAfterCommit(b);reject(()->sessionCheck(oldSession));
+        assertThat(openCount(a)+openCount(b)).isZero();
+    }
+    @Test void partitionRejectsAdmissionAndRetainsUnconfirmedCloseUntilReconnect()throws Exception{
+        startFence();
+        Path file=root.resolve("synthetic-drain.bin");Files.write(file,new byte[]{37});
+        Path control=Files.createDirectory(root.resolve("partition"));
+        String session=exchange(issueTicket(a));
+        String direct=System.getenv("MRR_TEST_POSTGRES_URL");
+        int upstream=java.net.URI.create(direct.substring(5)).getPort();
+        assertThat(upstream).isPositive();
+        var children=new ArrayList<DrainChild>();
+        try(var proxy=new ArchiveDrainPartitionProxy(upstream)){
+            String url="jdbc:postgresql://127.0.0.1:"+proxy.port()+"/imgapi";
+            try{
+                var worker=launchDrainChild(file,a,control,url);children.add(worker);
+                awaitDrainChild(worker,"OPEN ");
+                String evidence=masterEvidence();
+                proxy.partition();
+                var refused=launchDrainChild(file,b,null,url);children.add(refused);
+                childExit(refused,1);
+                assertThat(Files.readString(refused.log())).contains("ADMISSION_CONNECTION_UNAVAILABLE").doesNotContain("OPEN ");
+                assertThat(db.queryForObject("SELECT count(*) FROM "+T+" WHERE id=?",Long.class,refused.lease())).isZero();
+                drain(a,b);reject(()->sessionCheck(session));
+                assertDrainBlocked(evidence);
+                mark(control,"close");awaitDrainChild(worker,"CLOSE_UNCONFIRMED");
+                assertThat(childState(worker)).isEqualTo("OPEN");assertDrainBlocked(evidence);
+                proxy.heal();
+                // Reconnection alone cannot clear an uncertain lease.
+                assertThat(childState(worker)).isEqualTo("OPEN");assertDrainBlocked(evidence);
+                var denied=launchDrainChild(file,b,null,url);children.add(denied);childExit(denied,0);
+                assertThat(Files.readString(denied.log())).contains("DENIED");
+                assertThat(db.queryForObject("SELECT count(*) FROM "+T+" WHERE id=?",Long.class,denied.lease())).isZero();
+                mark(control,"retry");childExit(worker,0);
+                assertThat(childState(worker)).isEqualTo("DONE");assertThat(recoverExitedChild(worker)).isZero();
+                finishDrain(session);
+                System.out.println("LD02 PARTITION workers=3 partition_admission_reject=1 unconfirmed_close=1 mutation_block=3 reconnect_admission_reject=1 durable_done=1 replay_noop=1 retry_commit=1 open=0");
+            }finally{
+                for(var child:children)if(child.process().isAlive()){
+                    child.process().destroyForcibly();assertThat(child.process().waitFor(10,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                }
+            }
+        }
+    }
+    Process supervisor(Path control,Path log,String mode,String... args)throws Exception{
+        var command=new ArrayList<>(List.of(Path.of(System.getProperty("java.home"),"bin","java").toString(),
+            "-Xmx96m","-cp",System.getProperty("surefire.test.class.path",System.getProperty("java.class.path")),
+            ArchiveDrainSupervisor.class.getName(),mode,control.toString()));
+        command.addAll(List.of(args));
+        var builder=new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile());
+        builder.environment().put("MRR_DRAIN_LAB",db.queryForObject("SHOW data_directory",String.class));
+        return builder.start();
+    }
+    void awaitMarker(Path log,String marker)throws Exception{
+        long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(15);
+        while(System.nanoTime()<deadline){
+            if(Files.exists(log)&&Files.readString(log).contains(marker))return;
+            Thread.sleep(25);
+        }
+        throw new AssertionError("Missing "+marker+": "+(Files.exists(log)?Files.readString(log):"no log"));
+    }
+    String inspectSupervisor(Path control,String name)throws Exception{
+        Path log=control.resolve(name+".log");Process p=supervisor(control,log,"inspect");
+        try{
+            assertThat(p.waitFor(15,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            String result=Files.readString(log);assertThat(p.exitValue()).as(result).isZero();return result;
+        }finally{if(p.isAlive()){
+            p.destroyForcibly();assertThat(p.waitFor(10,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        }}
+    }
+    @Test void killedSupervisorRestartReconcilesOrphanWithoutGuessingDeath()throws Exception{
+        startFence();
+        Path file=root.resolve("synthetic-drain.bin");Files.write(file,new byte[]{37});
+        Path control=Files.createDirectory(root.resolve("supervised"));
+        String session=exchange(issueTicket(a));
+        UUID lease=UUID.randomUUID();String owner="synthetic-process-"+UUID.randomUUID();
+        Path supervisorLog=control.resolve("supervisor.log"),workerLog=control.resolve("worker.log");
+        Process original=supervisor(control,supervisorLog,"spawn",lease.toString(),Long.toString(a),
+            Long.toString(generation(a)),scopeHash(a),owner,file.toString());
+        ProcessHandle orphan=null;
+        try{
+            awaitMarker(supervisorLog,"SUPERVISING ");awaitMarker(workerLog,"OPEN ");
+            long pid=Long.parseLong(Files.readString(supervisorLog).strip().split(" ")[1]);
+            orphan=original.descendants().filter(p->p.pid()==pid).findFirst().orElseThrow();
+            assertThat(orphan.isAlive()).isTrue();
+            assertThat(Files.readAllLines(control.resolve("receipt"))).containsExactly(lease.toString(),owner);
+            String evidence=masterEvidence();
+            drain(a,b);original.destroyForcibly();
+            assertThat(original.waitFor(10,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            assertThat(original.exitValue()).isNotZero();assertThat(orphan.isAlive()).isTrue();
+            assertThat(inspectSupervisor(control,"recovery-before")).contains("RECONCILE OPEN","RECOVERY_BLOCKED");
+            assertThat(openCount(a)).isEqualTo(1);reject(()->sessionCheck(session));
+            assertDrainBlocked(evidence);
+            mark(control,"close");awaitMarker(workerLog,"DONE");
+            assertThat(inspectSupervisor(control,"recovery-after")).contains("RECONCILE DONE").doesNotContain("RECOVERY_BLOCKED");
+            assertThat(inspectSupervisor(control,"recovery-replay")).contains("RECONCILE DONE");
+            assertThat(db.queryForObject("SELECT count(*) FROM "+T+" WHERE id=? AND artifact=? AND state='DONE'",Long.class,lease,owner)).isEqualTo(1);
+            finishDrain(session);
+            System.out.println("LD02 SUPERVISOR killed=1 orphan_survived=1 fresh_supervisors=3 recovery_blocked=1 mutation_block=1 durable_done=1 replay_noop=1 retry_commit=1 open=0");
+        }finally{
+            // If startup failed before the orphan was recorded, clean only this launched supervisor's descendants.
+            if(original.isAlive()){
+                original.descendants().forEach(ProcessHandle::destroyForcibly);
+                original.destroyForcibly();assertThat(original.waitFor(10,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            }
+            // Do not infer death or cancel based on a PID. Only cleanup the observed test descendant.
+            if(orphan!=null&&orphan.isAlive()&&(!Files.exists(workerLog)||!Files.readString(workerLog).contains("DONE")))
+                orphan.destroyForcibly();
         }
     }
     @Test void terminalAuditFailureRetainsLeaseUntilDurableClose()throws Exception{

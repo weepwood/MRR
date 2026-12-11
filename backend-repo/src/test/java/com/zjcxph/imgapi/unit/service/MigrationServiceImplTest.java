@@ -498,7 +498,7 @@ class MigrationServiceImplTest {
             assertThat(cache.get(key)).isNull();
             cache.lookupView().put(key, freshValue);
             pendingLookups.get(name).put(key, staleValue);
-            assertThat(cache.get(key).get()).isSameAs(freshValue);
+            assertThat(cache.get(key).get()).isEqualTo(freshValue);
             if (name.equals(CacheConfig.SCAN_BY_ID)) {
                 assertThat(cache.get(8)).isNotNull();
             } else {

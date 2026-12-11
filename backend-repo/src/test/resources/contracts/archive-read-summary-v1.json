@@ -1,0 +1,150 @@
+[
+  {
+    "label": "unique_minimal",
+    "response": {
+      "schemaVersion": 1,
+      "scope": "IDENTITY_ONLY",
+      "identity": {
+        "state": "UNIQUE_OBSERVED",
+        "archiveId": "9007199254740993",
+        "bah": "000123",
+        "sjh": null
+      },
+      "relations": null
+    }
+  },
+  {
+    "label": "unique_relations",
+    "response": {
+      "schemaVersion": 1,
+      "scope": "RELATION_STATUS",
+      "identity": {
+        "state": "UNIQUE_OBSERVED",
+        "archiveId": "9007199254740993",
+        "bah": "000123",
+        "sjh": null
+      },
+      "relations": {
+        "patientState": "LINKED",
+        "registrationState": "SINGLE_SOURCE_CANDIDATE",
+        "statisticsLinkedCountLowerBound": 1,
+        "imageState": "LINKED_ROWS_OBSERVED",
+        "activeLinkedRowCount": 6,
+        "activeLinkedRowCountLowerBound": 6,
+        "boxState": "LINKED_ROWS_OBSERVED",
+        "boxLinkedCountLowerBound": 1
+      }
+    }
+  },
+  {
+    "label": "capped",
+    "response": {
+      "schemaVersion": 1,
+      "scope": "RELATION_STATUS",
+      "identity": {
+        "state": "UNIQUE_OBSERVED",
+        "archiveId": "9007199254740993",
+        "bah": "000123",
+        "sjh": null
+      },
+      "relations": {
+        "patientState": "UNLINKED",
+        "registrationState": "LIMIT_REACHED",
+        "statisticsLinkedCountLowerBound": 51,
+        "imageState": "LIMIT_REACHED",
+        "activeLinkedRowCount": null,
+        "activeLinkedRowCountLowerBound": 1001,
+        "boxState": "LIMIT_REACHED",
+        "boxLinkedCountLowerBound": 51
+      }
+    }
+  },
+  {
+    "label": "observed_zero",
+    "response": {
+      "schemaVersion": 1,
+      "scope": "RELATION_STATUS",
+      "identity": {
+        "state": "UNIQUE_OBSERVED",
+        "archiveId": "9007199254740993",
+        "bah": "000123",
+        "sjh": null
+      },
+      "relations": {
+        "patientState": "UNLINKED",
+        "registrationState": "NO_LINKED_STATISTICS",
+        "statisticsLinkedCountLowerBound": 0,
+        "imageState": "LINKED_ROWS_OBSERVED",
+        "activeLinkedRowCount": 0,
+        "activeLinkedRowCountLowerBound": 0,
+        "boxState": "NO_LINKED_ROWS",
+        "boxLinkedCountLowerBound": 0
+      }
+    }
+  },
+  {
+    "label": "unknown",
+    "response": {
+      "schemaVersion": 1,
+      "scope": "RELATION_STATUS",
+      "identity": {
+        "state": "UNIQUE_OBSERVED",
+        "archiveId": "9007199254740993",
+        "bah": "000123",
+        "sjh": null
+      },
+      "relations": {
+        "patientState": "NOT_OBSERVED",
+        "registrationState": "NOT_OBSERVED",
+        "statisticsLinkedCountLowerBound": null,
+        "imageState": "NOT_OBSERVED",
+        "activeLinkedRowCount": null,
+        "activeLinkedRowCountLowerBound": null,
+        "boxState": "NOT_OBSERVED",
+        "boxLinkedCountLowerBound": null
+      }
+    }
+  },
+  {
+    "label": "missing",
+    "response": {
+      "schemaVersion": 1,
+      "scope": "RELATION_STATUS",
+      "identity": {
+        "state": "MASTER_NOT_FOUND",
+        "archiveId": null,
+        "bah": null,
+        "sjh": null
+      },
+      "relations": null
+    }
+  },
+  {
+    "label": "conflict",
+    "response": {
+      "schemaVersion": 1,
+      "scope": "RELATION_STATUS",
+      "identity": {
+        "state": "REVIEW_REQUIRED",
+        "archiveId": null,
+        "bah": null,
+        "sjh": null
+      },
+      "relations": null
+    }
+  },
+  {
+    "label": "not_observed",
+    "response": {
+      "schemaVersion": 1,
+      "scope": "RELATION_STATUS",
+      "identity": {
+        "state": "NOT_OBSERVED",
+        "archiveId": null,
+        "bah": null,
+        "sjh": null
+      },
+      "relations": null
+    }
+  }
+]

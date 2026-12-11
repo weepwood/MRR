@@ -1,6 +1,7 @@
 package com.zjcxph.imgapi.integration.database;
 
 import com.zjcxph.imgapi.common.AuthSession;
+import com.zjcxph.imgapi.dto.resp.ArchiveReadSummaryV1;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import com.zjcxph.imgapi.repository.ArchiveIdentityObservationRepository;
 import com.zjcxph.imgapi.repository.ArchiveReadObservationRepository;
@@ -29,6 +30,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
@@ -69,7 +71,7 @@ class ArchiveReadModelPostgresqlIT extends PostgresqlIntegrationTestSupport {
     }
 
     @Test
-    void composesRealSourceRowsAndSeparatesTheirMeaning() {
+    void composesRealSourceRowsAndSerializesOnlyTheSelectedScope() {
         int patient = jdbc.queryForObject("""
                 INSERT INTO app.mr_patient(archive_id,bah,sjh,name)
                 VALUES (?,?,?,'synthetic-patient') RETURNING id
@@ -89,7 +91,6 @@ class ArchiveReadModelPostgresqlIT extends PostgresqlIntegrationTestSupport {
 
         var view = assembler.observe(ARCHIVE_ID);
         assertThat(view.identity().state()).isEqualTo(IdentityState.UNIQUE_OBSERVED);
-        assertThat(view.identity().archiveId()).isEqualTo(Long.toString(ARCHIVE_ID));
         assertThat(view.patient().state()).isEqualTo(PatientState.LINKED);
         assertThat(view.patient().sourceId()).isEqualTo(Integer.toString(patient));
         assertThat(view.registration().state()).isEqualTo(RegistrationState.SINGLE_SOURCE_CANDIDATE);
@@ -97,6 +98,16 @@ class ArchiveReadModelPostgresqlIT extends PostgresqlIntegrationTestSupport {
         assertThat(view.images().activeLinkedRowCount()).isEqualTo(1L);
         assertThat(view.physicalLocation().state()).isEqualTo(LocationState.LINKED_ROWS_OBSERVED);
         assertThat(view.physicalLocation().linkedCountLowerBound()).isEqualTo(1);
+
+        var json = JsonMapper.builder().build();
+        var relations = json.valueToTree(ArchiveReadSummaryV1.project(view, ArchiveReadSummaryV1.Scope.RELATION_STATUS));
+        assertThat(relations.at("/identity/archiveId").isString()).isTrue();
+        assertThat(relations.at("/identity/archiveId").asString()).isEqualTo(Long.toString(ARCHIVE_ID));
+        assertThat(relations.at("/relations/registrationState").asString()).isEqualTo("SINGLE_SOURCE_CANDIDATE");
+        assertThat(relations.toString()).doesNotContain("synthetic", "sourceId", "candidateStatisticsId", "boxNo");
+        var identity = json.valueToTree(ArchiveReadSummaryV1.project(view, ArchiveReadSummaryV1.Scope.IDENTITY_ONLY));
+        assertThat(identity.path("relations").isNull()).isTrue();
+        assertThat(json.writeValueAsString(view)).isEqualTo("{}");
     }
 
     @Test

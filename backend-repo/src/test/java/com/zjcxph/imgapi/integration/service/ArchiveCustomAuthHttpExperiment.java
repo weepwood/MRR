@@ -24,6 +24,7 @@ import java.util.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT)
+@org.springframework.context.annotation.Import(ArchiveRangeFence.Config.class)
 @TestPropertySource(properties={
     "server.address=127.0.0.1","management.server.port=-1",
     "mybatis.configuration.map-underscore-to-camel-case=true","mybatis.mapper-locations=classpath*:mapper/*.xml",
@@ -52,6 +53,7 @@ class ArchiveCustomAuthHttpExperiment extends PostgresqlIntegrationTestSupport {
     @LocalServerPort int port;
     @Autowired JdbcTemplate jdbc;
     @Autowired ImageProperties imageProperties;
+    @Autowired ArchiveRangeFence rangeFence;
     @Autowired com.zjcxph.imgapi.service.DeploymentReadinessService readiness;
     final ObjectMapper json=new ObjectMapper();
     final HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
@@ -136,6 +138,9 @@ class ArchiveCustomAuthHttpExperiment extends PostgresqlIntegrationTestSupport {
         assertThat(count("mr_auth_user")).isEqualTo(before);
     }
     Response resetDuringBody(String path,Map<String,String> headers)throws Exception{
+        return resetDuringBody(path,headers,200);
+    }
+    Response resetDuringBody(String path,Map<String,String> headers,int expectedStatus)throws Exception{
         requests++;
         visited.add("GET "+path.split("\\?",2)[0].replaceAll("/image/\\d+$","/image/{id}"));
         try(var socket=new java.net.Socket()){
@@ -161,7 +166,7 @@ class ArchiveCustomAuthHttpExperiment extends PostgresqlIntegrationTestSupport {
                 if(colon>0)responseHeaders.computeIfAbsent(lines[i].substring(0,colon),k->new ArrayList<>()).add(lines[i].substring(colon+1).trim());
             }
             var h=java.net.http.HttpHeaders.of(responseHeaders,(k,v)->true);
-            assertThat(code).isEqualTo(200);
+            assertThat(code).isEqualTo(expectedStatus);
             assertThat(h.firstValue("Cache-Control").orElse("")).contains("no-store");
             byte[] prefix=in.readNBytes(1024);
             assertThat(prefix).hasSize(1024);
@@ -219,6 +224,80 @@ class ArchiveCustomAuthHttpExperiment extends PostgresqlIntegrationTestSupport {
             assertThat(Files.readAllBytes(file)).isEqualTo(payload);
             System.out.println("HTTP_DISCONNECT routes=2 bytes_per_source=33554432 resets=2 prefix_bytes=1024 failed_pairs=2 successful_retries=4 retry_pairs=4 duplicate_events=0");
         }finally{Files.write(file,original);}
+    }
+    Map<String,String> rangeHeaders(String session,String range){
+        var headers=new HashMap<>(cookie(COOKIE,session));
+        if(range!=null)headers.put("Range",range);
+        return headers;
+    }
+    void rangePart(Response response,byte[] payload,int start,int end)throws Exception{
+        status(response,206);
+        assertThat(response.headers().firstValue("Content-Range")).contains("bytes "+start+"-"+end+"/"+payload.length);
+        assertThat(response.headers().firstValue("Content-Length")).contains(Integer.toString(end-start+1));
+        assertThat(response.headers().firstValue("Cache-Control").orElse("")).contains("no-store");
+        assertThat(response.bytes()).isEqualTo(Arrays.copyOfRange(payload,start,end+1));
+        awaitPair(response,"IMAGE_VIEW","SUCCESS");
+    }
+    void staleRange(String path,String session,String range)throws Exception{
+        staleRangeResponse(get(path,rangeHeaders(session,range)));
+    }
+    void staleRangeResponse(Response rejected)throws Exception{
+        status(rejected,409);
+        assertThat(rejected.bytes()).isEmpty();
+        assertThat(rejected.headers().firstValue("Content-Range")).isEmpty();
+        assertThat(rejected.headers().firstValue("X-Synthetic-Range-Fence")).contains("STALE_OR_UNBOUND");
+        awaitPair(rejected,"IMAGE_VIEW","DENIED");
+    }
+    void actualRanges(Path file,byte[] original,String path,int image,String session)throws Exception{
+        byte[] payload=new byte[32*1024*1024];
+        new Random(20261213L).nextBytes(payload);
+        System.arraycopy(original,0,payload,0,original.length);
+        Files.write(file,payload);
+        rangeFence.setup(file,image);
+        try{
+            rangeFence.bind(session);
+            var aborted=resetDuringBody(path,rangeHeaders(session,"bytes=0-"),206);
+            assertThat(aborted.headers().firstValue("Content-Range")).contains("bytes 0-"+(payload.length-1)+"/"+payload.length);
+            assertThat(aborted.bytes()).isEqualTo(Arrays.copyOf(payload,1024));
+            awaitPair(aborted,"IMAGE_VIEW","FAILED");
+            var resumed=get(path,rangeHeaders(session,"bytes=1024-"));
+            rangePart(resumed,payload,1024,payload.length-1);
+            var digest=MessageDigest.getInstance("SHA-256");digest.update(aborted.bytes());digest.update(resumed.bytes());
+            assertThat(digest.digest()).isEqualTo(MessageDigest.getInstance("SHA-256").digest(payload));
+            rangePart(get(path,rangeHeaders(session,"bytes=0-1023")),payload,0,1023);
+            rangePart(get(path,rangeHeaders(session,"bytes=-1024")),payload,payload.length-1024,payload.length-1);
+            var invalid=get(path,rangeHeaders(session,"bytes="+payload.length+"-"));
+            status(invalid,416);assertThat(invalid.bytes()).isEmpty();
+            assertThat(invalid.headers().firstValue("Content-Range")).contains("bytes */"+payload.length);
+            awaitPair(invalid,"IMAGE_VIEW","FAILED");
+            var ifRange=rangeHeaders(session,"bytes=1024-");ifRange.put("If-Range","\"synthetic-unverified\"");
+            var fallback=get(path,ifRange);status(fallback,200);
+            assertThat(fallback.bytes()).isEqualTo(payload);assertThat(fallback.headers().firstValue("Content-Range")).isEmpty();
+            awaitPair(fallback,"IMAGE_VIEW","SUCCESS");
+            // Source row ABA, identical bytes: the old snapshot must not be refreshed.
+            jdbc.update("UPDATE app.mr_scan SET pages=2 WHERE id=?",image);
+            jdbc.update("UPDATE app.mr_scan SET pages=1 WHERE id=?",image);
+            staleRange(path,session,"bytes=1024-");
+            staleRange(path,session,null);
+            var staleIfRange=rangeHeaders(session,"bytes=1024-");staleIfRange.put("If-Range","\"synthetic-unverified\"");
+            staleRangeResponse(get(path,staleIfRange));
+            String fresh=exchange(issue(BODY.replace("false","true")));
+            staleRange(path,fresh,"bytes=1024-");
+            rangeFence.bind(fresh);
+            rangePart(get(path,rangeHeaders(fresh,"bytes=1024-2047")),payload,1024,2047);
+            // Same-size replacement without a DB change: digest must reject old continuation.
+            payload[2048]^=1;Files.write(file,payload);
+            staleRange(path,fresh,"bytes=2048-");
+            String latest=exchange(issue(BODY.replace("false","true")));
+            rangeFence.bind(latest);
+            rangePart(get(path,rangeHeaders(latest,"bytes=2048-3071")),payload,2048,3071);
+            staleRange(path,session,"bytes=0-");
+            // A master-row version change with an unchanged scan and unchanged file also invalidates.
+            jdbc.update("UPDATE app.mr_archive SET sjh=sjh WHERE id=(SELECT archive_id FROM app.mr_scan WHERE id=?)",image);
+            staleRange(path,latest,"bytes=3072-");
+            assertThat(count("mr_archive")).isEqualTo(1);assertThat(count("mr_scan")).isEqualTo(1);
+            System.out.println("HTTP_RANGE source_bytes=33554432 reset=1 resumed_sha256=1 partial_success=5 invalid_range=1 if_range_full=1 stale_or_unbound=7 fresh_bindings=2 range_pairs=15");
+        }finally{rangeFence.close();Files.write(file,original);}
     }
     @Test void actualPublicAndExternalHttp()throws Exception{
         assertThat(Boolean.getBoolean("mrr.test.http.custom.synthetic")).isTrue();
@@ -292,6 +371,7 @@ class ArchiveCustomAuthHttpExperiment extends PostgresqlIntegrationTestSupport {
             assertThat(stream.getNextEntry()).isNotNull();assertThat(stream.readAllBytes()).isEqualTo(pixels);assertThat(stream.getNextEntry()).isNull();
         }
         if(Boolean.getBoolean("mrr.test.http.disconnect.synthetic"))actualDisconnects(file,pixels,reads[2],reads[3],downloadCookie);
+        if(Boolean.getBoolean("mrr.test.http.range.synthetic"))actualRanges(file,pixels,reads[2],image,downloading);
         String[] actions={"SESSION_CONTEXT","ARCHIVE_VIEW","IMAGE_VIEW","ARCHIVE_DOWNLOAD"};
         for(int i=0;i<actions.length;i++){
             jdbc.execute("ALTER TABLE "+LOG+" ADD CONSTRAINT synthetic_deny_intent CHECK (result <> 'INTENT' OR action <> '"+actions[i]+"') NOT VALID");

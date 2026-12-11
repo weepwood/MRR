@@ -1,0 +1,146 @@
+# 统一验收基线审查（2026-12-11，路线 01）
+
+本轮仅审查、合成/Mock 单测及记录；未改业务代码、未访问病案数据、未连接数据库、未提交/推送/发布/部署，未改生产配置。以下区分历史证据、本轮实测和待验收；不是正式候选放行。
+
+## 1. Git 与发行边界
+
+- 唯一仓库 ~/Documents/MRR，integration/local-development，HEAD 7d69368c1598901c010551c894b0c293dca40a33，注册 worktree 1。local main、origin/main、git ls-remote 实际 main 均 7eae10d6f8ee168ee090cc745263cf46e871f981。
+- main...HEAD 与 origin/main...HEAD 均 0/135；已提交净差异 548 文件、+25794/-3784。前端353、后端151、docs22、mrr-db11、其他11（根文件4、.github1、scripts3、vitepress-doc3）。文件按目录互斥计数，业务专题交叉不可相加。
+- 原工作树未暂存28、未跟踪18、已暂存0；不是干净候选。附录为本轮测试前实际清单，测试后及写文档前再次逐字节比较一致。未跟踪日志不读、不提交。
+- git ls-remote 查询退出0，返回 main，无 integration/local-development；refspec +refs/heads/*:refs/remotes/origin/*，不存在相应 remote-tracking ref。分支当前仅本地存在；是否曾推送后删除不明，禁止未经授权创建远端分支。
+- main VERSION 1.2.4，2026-12-09 10:00:50 +0800 #927，提交同 main；远端无匹配 1.2.4 标签，gh release view v1.2.4 退出1（release not found）。正式最新 v1.2.3，tag b5d13a1248b35e43859fb9d4f12eb081e8aa9e5d，发布 2026-12-07T14:11:49Z，非草稿/预发行；本地 tag 至 main 2 个提交。1.2.4 是已合入主线版本，不是已核实正式发行，部署状态未知。
+- 工作树和已提交累计 diff --check 均退出0。尚未逐文件完成135提交语义审查。
+
+## 2. 本地累计范围与证据等级
+
+| 模块 | 既有记录 | 未验证/停止条件 |
+|---|---|---|
+| UI与工程 | a19eb614 等组件归一、CSS/生命周期，历史全量 Vitest 1474/1474；本轮共享确认、页签、CRUD子集 | 全量浏览器、真实Chrome86、Docker及release/integration替代门禁 |
+| R1 写入 | 导入冲突预检及 Mock 写入准备，373408cc等；另有未提交身份写入类/测试 | 扫描/HIS完整材料、真实事务、R1.3-B3/R1.4-R1.5；不切换旧SQL触发器 |
+| R2 影像/缓存 | c9e18672、0d11715d、1b0219ed等；本机PG缓存与导出身份复验历史记录 | 累计真实HTTP、现场/性能门禁；不把应用内限额当I/O硬上限 |
+| R3 读取 | fa0ef91f、6e738230、0b6c3753、7d69368c；本机PG只读快照及最小投影 | R3-D2未接入；真实角色、披露审计、调用方、计划/连接池、旧字段迁移 |
+| R4 关联 | 本地静态LC14例、LD12例/G01–G08设计；文档尚未跟踪 | 未专项实跑；冻结正式写入/发布 |
+| R5 历史治理 | f173b793、bffd0527等；工作台证据及历史101.4万合成扫描普查 | 现场等量普查、权威来源、历史修复及HD01–HD08实测 |
+| R6 指标/查询 | c2c670ba、4c38861a、706b392d等；历史23计划、315 HTTP零失败、两份8000扫描并发 | 代表性分布/现场等量/接收端；本轮不重复性能 |
+| 患者住院/P0 | 809e96f4、9745dd0a、d4d6e480等及独立未提交患者执行迁移/审计/查询 | 权威材料、P1.4-B2-B真实PG、外部票据事务及真实角色/HIS验证 |
+| 其他 | 双仓库整合、文档、Mock、构建工具与CI | 历史归档未全面逐文件审查；全量候选门禁尚未运行 |
+
+证据来源：ROADMAP.md、docs/design/component-normalization-20261209.md、docs/backend/archive-field-ownership.md §13、docs/backend/external-archive-encounter-scope.md、docs/engineering/local-postgresql-verification.md。模块归类是审查视图而非正式任务完成率。
+
+## 3. 历史测试证据与本轮实测
+
+历史：
+- 1474/1474：2026-12-09 a19eb614 记录（提交 19:16:23 +0800，前置基线 64cbc653），本地 Node 26.12.0、Vitest 218 文件；同期 Chromium 11 spec/54 项，Python 317通过8跳过，lint/生产构建/Chrome86静态门禁。不是当前HEAD或完整E2E证据；CI Node24.15.0与本机不同。
+- R3 2026-12-11：本机隔离 PostgreSQL 16.16、合成样本、88项已发布迁移。0b6c3753 的34单测+26 PG，7d69368c 的37单测+26 PG及11 Vitest。历史验证真实REQUIRES_NEW/read-only/REPEATABLE READ及降隔离反例；内部读取准入使用替身，非真实角色/审计验收。未重新核对历史原始报告，不作为当前整树通过依据。
+
+本轮：2026-12-11 16:51:13–16:51:29 +0800，mini.local，OpenJDK21.0.13.1、Node26.12.0、pnpm11.15.1，使用已有依赖、不安装、不访问业务服务。基线为HEAD加原46项未提交工作树，而非干净HEAD。
+
+- 后端 Maven offline clean test，指定9类：ArchiveReadModelTest、ArchiveReadAssemblyServiceTest、ArchiveReadObservationRepositoryTest、ArchiveReadSummaryV1Test、ArchivePatientObservationTest、EncounterReadIdentityTest、ExternalArchiveAccessServiceTest、ExternalArchiveControllerDownloadAuditTest、ExternalArchiveControllerImageTest。58/58，失败0、错误0、跳过0，退出0。Mock/纯规则，Maven test不进入Failsafe。
+- 前端本地Vitest/jsdom 11文件71/71，退出0：最小投影、病案选择、住院身份、外部授权API/统计页面、影像并发、PatientCard、共享滑动指示器、CRUD、ActionDialog host/panel。选择理由：覆盖近期R3/P0身份披露边界和累计UI会话生命周期，且不启动服务、不依赖数据库。
+- 脚本退出0；测试前后HEAD、状态清单、tracked diff SHA256一致（cmp均退出0），diff --check 0；未改代码。既有前端Vue替身警告仍见日志。
+- 原始可核验证据：/tmp/mrr-baseline-20261211.EL2kP4/{run.sh,result,backend.log,frontend.log,status.before,status.after,head.before,head.after,diff.before,diff.after}；累计文件/提交清单 /tmp/mrr-audit-20261211-{files,commits}.txt。日志留本地，不提交。
+- 本轮明确不重跑PG：现有原生runner只提供all与patient-link范围，并记录此前远程安全检查拒绝启动；不通过改runner或临时脚本绕过。已有两个PG16实例运行，未接触。R3真实PG子集需监督方确认独立、获准的测试入口（新私有集群、随机回环端口、校验data_directory、合成数据、关闭验证）；不能将Mock冒充PG通过。
+
+## 4. P0 身份边界及下一批建议
+
+P0过渡方案（809e96f4）：外部非空身份证选择器整单400，明确编号返回需满足全部输入规范键且单一BAH/SJH组合；新授权JSON version=2，旧格式401而非自动恢复；旧票据事务回滚/会话失效、真实HTTP/PG及HIS调用方尚未完整验收。内部身份证候选不等于外部访问授权，外部签名也不证明具体住院归属。不得恢复身份证外部选择器，不混跑新旧版本，不接触生产。当前仅本地过渡修复，本轮相关单测通过，不代表P0已关闭或已发行。
+
+R3-D2下一批只做选型/契约核对：优先既有内部数据关系工作台的主档身份状态摘要、IDENTITY_ONLY，先核实真实调用方需求与现有角色/逐资源权限及审计INTENT/OUTCOME；不得直接暴露内部ReadView，scope不是用户可自行授权的开关。仅允许字符串ID、无敏感来源/患者字段、private,no-store，旧接口兼容。若无实际消费者需求则停止，不增加无调用者层。正式接入前须单独授权并通过真实隔离PG/HTTP、审计失败不披露、撤权、请求目标绑定、查询预算/执行计划和回滚验收；P0及旧写路径保持冻结。全量测试、CI和发行/部署另批。
+
+## 5. 原有未提交清单（写本文件之前）
+
+```text
+ M ROADMAP.md
+ M backend-repo/ENGINEERING_GUIDE.md
+ M backend-repo/src/main/java/com/zjcxph/imgapi/audit/MedicalAuditAdmissionInterceptor.java
+ M backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java
+ M backend-repo/src/main/java/com/zjcxph/imgapi/repository/ArchiveIdentityObservationRepository.java
+ M backend-repo/src/main/java/com/zjcxph/imgapi/service/DataQualityRepairOrderService.java
+ M backend-repo/src/main/java/com/zjcxph/imgapi/service/ShelfRegistrationService.java
+ M backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/SearchServiceImpl.java
+ M backend-repo/src/test/java/com/zjcxph/imgapi/integration/database/FlywayFreshDatabasePostgresqlIT.java
+ M backend-repo/src/test/java/com/zjcxph/imgapi/integration/database/RepairOrderTransactionPostgresqlIT.java
+ M backend-repo/src/test/java/com/zjcxph/imgapi/unit/service/MigrationServiceImplTest.java
+ M backend-repo/src/test/java/com/zjcxph/imgapi/unit/service/ShelfRegistrationServiceTest.java
+ M docs/backend/patient-encounter-governance.md
+ M docs/engineering/mrr-data-operations-runbook.md
+ M frontend-fantastic-admin/e2e/scan-img-keyboard.spec.ts
+ M frontend-fantastic-admin/src/api/modules/search.ts
+ M frontend-fantastic-admin/src/mock/scan-img.ts
+ M frontend-fantastic-admin/src/types/env.d.ts
+ M frontend-fantastic-admin/src/utils/__tests__/archive-case-selection.test.ts
+ M frontend-fantastic-admin/src/utils/archive-case-selection.ts
+ M frontend-fantastic-admin/src/views/scan-img/__tests__/index.test.ts
+ M frontend-fantastic-admin/src/views/scan-img/index.vue
+ M frontend-fantastic-admin/src/views/statistics/archive.vue
+ M frontend-fantastic-admin/src/views/statistics/archive/components/PatientCard.vue
+ M frontend-fantastic-admin/src/views/statistics/archive/composables/__tests__/useArchiveImagesConcurrency.test.ts
+ M frontend-fantastic-admin/src/views/statistics/archive/composables/__tests__/useArchiveZipDownload.test.ts
+ M frontend-fantastic-admin/src/views/statistics/archive/composables/useArchiveImages.ts
+ M frontend-fantastic-admin/src/views/statistics/archive/types.ts
+?? backend-repo/img-api.log.2026-12-09.0
+?? backend-repo/src/main/java/com/zjcxph/imgapi/entity/ArchiveIdentitySource.java
+?? backend-repo/src/main/java/com/zjcxph/imgapi/repository/ArchiveIdentityPeerObservation.java
+?? backend-repo/src/main/java/com/zjcxph/imgapi/service/ArchiveIdentityWritePreparation.java
+?? backend-repo/src/main/resources/db/migration/V20261210140000__patient_repair_execution.sql
+?? backend-repo/src/test/java/com/zjcxph/imgapi/repository/ArchiveIdentityObservationRepositoryTest.java
+?? backend-repo/src/test/java/com/zjcxph/imgapi/repository/ArchiveIdentityPeerObservationTest.java
+?? backend-repo/src/test/java/com/zjcxph/imgapi/unit/service/ArchiveIdentityWritePreparationTest.java
+?? backend-repo/src/test/java/com/zjcxph/imgapi/unit/service/PatientLinkExecutionGuardTest.java
+?? docs/backend/archive-historical-governance.md
+?? docs/backend/archive-image-query-convergence.md
+?? docs/backend/archive-link-lifecycle.md
+?? docs/backend/archive-write-entry-convergence.md
+?? docs/backend/patient-encounter-image-header.md
+?? docs/engineering/local-postgresql-verification.md
+?? frontend-fantastic-admin/src/views/statistics/archive/components/__tests__/PatientCard.test.ts
+?? scripts/local_backend_verify.py
+?? scripts/tests/test_local_backend_verify.py
+
+```
+
+## 6. 资产保护检查点（2026-12-11）
+
+历史扫描：135提交、1148新增blob、46个非日志工作区文件；无私钥/典型令牌/带凭据URI命中。5个身份证形态测试文件均校验位无效，27个凭据形态文件经脱敏上下文复核为测试/Mock/演示值；正则扫描非完整DLP。日志不读不提交，滚动日志已加入忽略。
+R4文档第69行只清除尾随空白，未改代码。分组检查点不等于发布；R1仍冻结正式写入，本机工具仅单测及--check，不启动数据库。R2缓存回归与独立候选选择单测通过才提交。患者关联执行/迁移/专用事务测试、患者精确读取API与影像前端依赖、医疗审计一并保留，须真实隔离PG、角色、审计INTENT/OUTCOME、事务补偿及浏览器验收；ROADMAP及患者专项文档含混合未验收状态，保留原工作区。env.d.ts为生成漂移，保留不提交。
+
+已完成分组提交（完整SHA）：
+
+```text
+ae620067ea47cc490da39c84303f7edcbdf8af4b feat(病案治理): 保存身份写入准备与冻结门禁检查点 [skip ci]
+27e538e8ac1deb6e589465ccb6b9e4229a522211 chore(验收): 保存本机隔离数据库测试入口 [skip ci]
+2fc159b89c8a89d2ab33e5ec5eff4e11723b27ae test(影像治理): 收口缓存快照断言与治理证据 [skip ci]
+7950fd931c01f3a1824ead35d5ffbb9eac433e51 fix(影像身份): 统一独立病案候选选择契约 [skip ci]
+46fba1bd8c46f42da2b1ca2b93c95cd83ccca5b7 chore(git): 排除后端滚动日志 [skip ci]
+```
+
+仍隔离的原工作区文件（不含本基线文档）：
+
+```text
+ M ROADMAP.md
+ M backend-repo/src/main/java/com/zjcxph/imgapi/audit/MedicalAuditAdmissionInterceptor.java
+ M backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java
+ M backend-repo/src/main/java/com/zjcxph/imgapi/service/DataQualityRepairOrderService.java
+ M backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/SearchServiceImpl.java
+ M backend-repo/src/test/java/com/zjcxph/imgapi/integration/database/FlywayFreshDatabasePostgresqlIT.java
+ M backend-repo/src/test/java/com/zjcxph/imgapi/integration/database/RepairOrderTransactionPostgresqlIT.java
+ M docs/backend/patient-encounter-governance.md
+ M frontend-fantastic-admin/e2e/scan-img-keyboard.spec.ts
+ M frontend-fantastic-admin/src/api/modules/search.ts
+ M frontend-fantastic-admin/src/mock/scan-img.ts
+ M frontend-fantastic-admin/src/types/env.d.ts
+ M frontend-fantastic-admin/src/views/scan-img/__tests__/index.test.ts
+ M frontend-fantastic-admin/src/views/scan-img/index.vue
+ M frontend-fantastic-admin/src/views/statistics/archive.vue
+ M frontend-fantastic-admin/src/views/statistics/archive/components/PatientCard.vue
+ M frontend-fantastic-admin/src/views/statistics/archive/composables/__tests__/useArchiveImagesConcurrency.test.ts
+ M frontend-fantastic-admin/src/views/statistics/archive/composables/__tests__/useArchiveZipDownload.test.ts
+ M frontend-fantastic-admin/src/views/statistics/archive/composables/useArchiveImages.ts
+ M frontend-fantastic-admin/src/views/statistics/archive/types.ts
+?? backend-repo/src/main/resources/db/migration/V20261210140000__patient_repair_execution.sql
+?? backend-repo/src/test/java/com/zjcxph/imgapi/unit/service/PatientLinkExecutionGuardTest.java
+?? docs/backend/patient-encounter-image-header.md
+?? frontend-fantastic-admin/src/views/statistics/archive/components/__tests__/PatientCard.test.ts
+```
+
+测试日志与扫描复核留本机 /tmp/mrr-checkpoint-20261211.Rq9mR4；未触及生产、未发布、未部署。

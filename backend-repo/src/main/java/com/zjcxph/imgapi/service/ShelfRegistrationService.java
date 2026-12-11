@@ -93,7 +93,8 @@ public class ShelfRegistrationService {
     }
 
     private static boolean uuidSyntax(String ref) {
-        return ref != null && ref.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
+        return ref != null && ref.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+                && !ref.equals("00000000-0000-0000-0000-000000000000");
     }
     private long validateTransition(String shelfNumber,String source,int expectedRevision,String state) {
         requireWritable();

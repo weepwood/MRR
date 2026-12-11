@@ -1,5 +1,9 @@
 package com.zjcxph.imgapi.repository;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.zjcxph.imgapi.entity.ArchiveIdentitySource;
+import com.zjcxph.imgapi.entity.ArchiveIdentitySource.SourceKind;
+import com.zjcxph.imgapi.entity.ArchiveIdentitySource.SourceSnapshot;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.sql.ResultSet;
@@ -17,9 +21,9 @@ import java.util.Set;
 public class ArchiveIdentityObservationRepository {
     private static final int REGISTRATION_LIMIT = 51;
     private static final int QUERY_TIMEOUT_SECONDS = 4;
-    private static final String SQL = """
+    private static final String OBSERVATION_SQL = """
             WITH input AS MATERIALIZED (
-                SELECT CAST(? AS text) AS bah, CAST(? AS text) AS sjh
+                %s
             ), observation AS MATERIALIZED (
                 SELECT i.*, k.bah_key, k.shelf_key,
                        k.identity_state, r.resolution_state, r.archive_id,
@@ -30,9 +34,12 @@ public class ArchiveIdentityObservationRepository {
                 CROSS JOIN LATERAL app.archive_identity_key_v1(i.bah,i.sjh) k
                 CROSS JOIN LATERAL app.resolve_archive_identity_v1(i.bah,i.sjh) r
             )
-            SELECT o.identity_state,o.resolution_state,o.archive_id,
+            SELECT o.source_id,o.source_archive_id,o.source_state,o.source_fingerprint,
+                   o.bah AS source_bah,o.sjh AS source_sjh,
+                   o.identity_state,o.resolution_state,o.archive_id,
                    o.candidate_count_lower_bound,o.rule_version,
                    registration.n,registration.allocated,registration.vacant,registration.latest_count,
+                   %s
                    CASE WHEN o.identity_state='COMPLETE'
                         AND ((o.resolution_state='UNIQUE_MATCH' AND a.id=o.archive_id)
                              OR (o.resolution_state='NO_MATCH' AND o.archive_id IS NULL))
@@ -57,7 +64,55 @@ public class ArchiveIdentityObservationRepository {
                     ORDER BY s.source_key,s.revision DESC LIMIT 51
                 ) e
             ) registration
+            %s
             """;
+
+    private static final String SQL = OBSERVATION_SQL.formatted("""
+            SELECT CAST(? AS text) AS bah, CAST(? AS text) AS sjh,
+                   NULL::bigint AS source_id, NULL::bigint AS source_archive_id,
+                   'DIRECT'::text AS source_state, NULL::text AS source_fingerprint
+            """, "", "");
+
+    // Only constant table names and activity predicates are interpolated.
+    private static String sourceSql(SourceKind kind) {
+        String table = switch (kind) {
+            case STATISTICS -> "app.mr_statistics";
+            case SCAN -> "app.mr_scan";
+            case BOX -> "app.mr_archive_box_record";
+            case PATIENT -> "app.mr_patient";
+        };
+        String active = switch (kind) {
+            case SCAN -> "coalesce(s.uploadflag<>0,false)";
+            case BOX -> "coalesce(s.status='NORMAL',false)";
+            default -> "true";
+        };
+        return OBSERVATION_SQL.formatted("""
+                SELECT s.id::bigint AS source_id,s.archive_id AS source_archive_id,q.source_state,
+                       CASE WHEN q.source_state='OBSERVED' THEN s.bah::text END AS bah,
+                       CASE WHEN q.source_state='OBSERVED' THEN s.sjh::text END AS sjh,
+                       CASE WHEN q.source_state='OBSERVED'
+                            THEN encode(sha256(convert_to(jsonb_build_array(
+                              'archive-source-observation-v1','%s',to_jsonb(s),s.xmin::text
+                            )::text,'UTF8')),'hex') END AS source_fingerprint
+                FROM %s s
+                CROSS JOIN LATERAL (
+                    SELECT CASE WHEN NOT (%s) THEN 'INACTIVE'
+                         WHEN length(s.bah)>2000 OR length(s.sjh)>2000 THEN 'CODE_LIMIT'
+                         ELSE 'OBSERVED' END AS source_state
+                ) q
+                WHERE s.id=?
+                """.formatted(kind.name(),table,active),
+                "peers.peer_state,peers.peer_statistics,peers.peer_boxes,peers.peer_patients,peers.peer_fingerprint,",
+                ArchiveIdentityPeerObservation.JOIN);
+    }
+
+    public enum SourceState { MISSING, INACTIVE, CODE_LIMIT, OBSERVED }
+
+    /** Internal result; absent or inactive sources never contain a preparation snapshot. */
+    public record SourceObservation(SourceState state, @JsonIgnore SourceSnapshot snapshot,
+                                    @JsonIgnore Observation identity, @JsonIgnore ArchiveIdentityPeerObservation.Summary peers) {
+        @Override public String toString() { return "ArchiveSourceObservation[state=" + state + "]"; }
+    }
 
     public enum RegistrationState { NOT_CHECKED, UNKNOWN, ALLOCATED, VACANT, CONFLICT, LIMIT_REACHED }
     public enum ReviewState {
@@ -93,6 +148,54 @@ public class ArchiveIdentityObservationRepository {
         }, (rs, row) -> mapObservation(rs));
         if (rows.size() != 1) throw invalidObservation();
         return rows.getFirst();
+    }
+
+    /**
+     * One point read binds the persisted source to the same statement snapshot as the
+     * master and registration observation. This does not lock or authorize a future write.
+     */
+    public SourceObservation observeSource(SourceKind kind, long id) {
+        if (!ArchiveIdentitySource.validId(kind,id)) throw new IllegalArgumentException("Invalid archive source key");
+        var rows = jdbc.query(sourceSql(kind), statement -> {
+            statement.setQueryTimeout(QUERY_TIMEOUT_SECONDS);
+            if (kind == SourceKind.BOX) statement.setLong(1,id);
+            else statement.setInt(1,(int) id);
+        }, (rs,row) -> mapSource(rs,kind,id));
+        if (rows.isEmpty()) return new SourceObservation(SourceState.MISSING,null,null,null);
+        if (rows.size()!=1) throw invalidObservation();
+        return rows.getFirst();
+    }
+
+    private static SourceObservation mapSource(ResultSet rs, SourceKind kind, long id) throws SQLException {
+        if (!Long.valueOf(id).equals(rs.getObject("source_id",Long.class))) throw invalidObservation();
+        String state = rs.getString("source_state");
+        String fingerprint = rs.getString("source_fingerprint");
+        String bah = rs.getString("source_bah");
+        String sjh = rs.getString("source_sjh");
+        if ("INACTIVE".equals(state) || "CODE_LIMIT".equals(state)) {
+            if (fingerprint!=null || bah!=null || sjh!=null) throw invalidObservation();
+            return new SourceObservation(SourceState.valueOf(state),null,null,null);
+        }
+        Long archiveId = rs.getObject("source_archive_id",Long.class);
+        if (!"OBSERVED".equals(state) || fingerprint==null || !fingerprint.matches("[0-9a-f]{64}")
+                || (archiveId!=null && archiveId<=0)
+                || (bah!=null && bah.length()>2000) || (sjh!=null && sjh.length()>2000)) throw invalidObservation();
+        var identity = mapObservation(rs);
+        var peers = ArchiveIdentityPeerObservation.classify(rs.getString("peer_state"),
+                rs.getObject("peer_statistics",Integer.class),rs.getObject("peer_boxes",Integer.class),
+                rs.getObject("peer_patients",Integer.class),rs.getString("peer_fingerprint"));
+        boolean checked = "COMPLETE".equals(identity.identityState())
+                && Set.of("UNIQUE_MATCH","NO_MATCH").contains(identity.resolutionState());
+        if (checked == (peers.state() == ArchiveIdentityPeerObservation.State.NOT_CHECKED))
+            throw invalidObservation();
+        if (checked && switch (kind) {
+            case STATISTICS -> peers.statisticsCountLowerBound() == 0;
+            case BOX -> peers.boxCountLowerBound() == 0;
+            case PATIENT -> peers.patientCountLowerBound() == 0;
+            case SCAN -> false;
+        }) throw invalidObservation();
+        return new SourceObservation(SourceState.OBSERVED,
+                new SourceSnapshot(kind,id,bah,sjh,archiveId,fingerprint),identity,peers);
     }
 
     private static Observation mapObservation(ResultSet rs) throws SQLException {

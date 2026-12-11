@@ -73,6 +73,16 @@ class ShelfRegistrationServiceTest {
         verifyNoInteractions(jdbc, access);
     }
 
+    @Test void zeroUuidCannotStandForEvidenceOrAnArtifact() {
+        var service = service(true,"ledger");
+        var zero = "00000000-0000-0000-0000-000000000000";
+        assertThatThrownBy(() -> service.recordEvidence("123","ledger",0,"ALLOCATED",zero,"a".repeat(64)))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("证据");
+        assertThatThrownBy(() -> service.append("123","ledger",0,"ALLOCATED",zero))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("证据");
+        verifyNoInteractions(jdbc, access);
+    }
+
     @Test void evidenceWriteRequiresCurrentAuthorization() {
         when(access.requireCurrentWrite("system:manage","record:manage"))
                 .thenThrow(new BusinessException(403,"denied"));

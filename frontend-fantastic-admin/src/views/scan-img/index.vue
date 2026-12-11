@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { BAHImageData, BAHRecord } from '@/api/types'
+import type { PatientSearchRecord } from '@/api/modules/search'
+import type { BAHImageData } from '@/api/types'
 import { ElMessage } from 'element-plus'
 import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue'
 import { getImgApiByBah, updateImageType } from '@/api/modules/image'
@@ -10,6 +11,7 @@ import AppLoading from '@/components/AppLoading/index.vue'
 import MrrTooltip from '@/components/MrrTooltip/index.vue'
 import { getMedicalRecordTypeLabel, MEDICAL_RECORD_TYPE_CODES } from '@/constants/medical-record-types'
 import { Z_INDEX } from '@/constants/z-index'
+import { observeImageEncounter, readEncounterIdentity } from '@/utils/encounter-read-identity'
 import { isMotionEnabled } from '@/utils/motion-preference'
 
 defineOptions({ name: 'ScanImgPage' })
@@ -37,6 +39,7 @@ const searchBah = ref('')
 const initDone = ref(false)
 let disposed = false
 let imageRequestId = 0
+let idLookupVersion = 0
 
 // ==================== 身份证相关 ====================
 const idCardParam = computed(() => props.idCard)
@@ -53,9 +56,9 @@ const endBah = ref('00855320')
 const contentNotice = ref(`查询 2018 - 2020 期间的住院记录，目前可访问的病案区间为 [${startBah.value}, ${endBah.value}]`)
 
 // ==================== 身份证查询 ====================
-const idSearchResults = ref<BAHRecord[]>([])
+const idSearchResults = ref<PatientSearchRecord[]>([])
 const idSearchLoading = ref(false)
-const selectedRecord = ref<BAHRecord | null>(null)
+const selectedRecord = ref<PatientSearchRecord | null>(null)
 
 // ==================== 图片查看器 ====================
 const selectedImageIndex = ref(0)
@@ -168,7 +171,13 @@ async function loadImages() {
   try {
     const response = await getImgApiByBah(searchBah.value)
     if (!isCurrent()) { return }
-    const rawList = Array.isArray(response.data) ? response.data : []
+    const rawList = response.data
+    if (!Array.isArray(rawList)) { throw new Error('影像响应格式异常') }
+    if (rawList.length && !observeImageEncounter(rawList, { bah: searchBah.value })) {
+      images.value = []
+      errorMsg.value = '影像编号与当前病案不一致，请重新核实'
+      return
+    }
     images.value = rawList.map((item: BAHImageData) => {
       // 优先使用 ossUrl，如果没有则使用 img_url
       const imageUrl = item?.ossUrl || item?.img_url || ''
@@ -191,32 +200,35 @@ async function loadImages() {
 
 async function searchByIdCard(idCard: string) {
   if (disposed || !idCard) { return }
+  const version = ++idLookupVersion
+  const current = () => !disposed && version === idLookupVersion
+  imageRequestId++
+  loading.value = false
   idSearchLoading.value = true
   idSearchResults.value = []
+  selectedRecord.value = null
+  searchBah.value = ''
   images.value = []
+  errorMsg.value = ''
   try {
     const res = await getBAHByIdCard(idCard)
-    if (disposed) { return }
+    if (!current()) { return }
     const data = res.data
     idSearchResults.value = Array.isArray(data) ? data : []
     // 优先自动选中在可访问区间内的第一条
-    const firstInRange = idSearchResults.value.find(r => isBahClickable(r.bah))
+    const firstInRange = idSearchResults.value.find(isRecordClickable)
     if (firstInRange) {
       selectRecord(firstInRange)
     }
-    else if (idSearchResults.value.length > 0) {
-      // 没有区间内的记录时，选第一条但不自动加载（可能无权限）
-      selectedRecord.value = idSearchResults.value[0]
-    }
   }
   catch {
-    if (!disposed) {
+    if (current()) {
       ElMessage.error('身份证查询失败，请检查网络')
       idSearchResults.value = []
     }
   }
   finally {
-    if (!disposed) {
+    if (current()) {
       idSearchLoading.value = false
       initDone.value = true
     }
@@ -224,8 +236,8 @@ async function searchByIdCard(idCard: string) {
 }
 
 // ==================== 选择和导航 ====================
-function selectRecord(rec: BAHRecord) {
-  if (disposed) { return }
+function selectRecord(rec: PatientSearchRecord) {
+  if (disposed || !isRecordClickable(rec)) { return }
   selectedRecord.value = rec
   searchBah.value = rec.bah || ''
   images.value = []
@@ -305,10 +317,20 @@ function onViewerWheel(e: WheelEvent) {
 }
 
 // ==================== 病案号范围 ====================
-function isBahClickable(bah?: string) {
-  if (!bah) { return false }
-  const num = Number(String(bah).replace(/\D/g, ''))
-  if (!Number.isFinite(num)) { return false }
+const eligibleRecordKeys = computed(() => {
+  const counts = new Map<string, number>()
+  for (const row of idSearchResults.value) {
+    // Count every usable BAH, including rows whose SJH contradicts it.
+    const identity = readEncounterIdentity({ bah: row.bah })
+    if (identity && !identity.high) { counts.set(identity.bahKey, (counts.get(identity.bahKey) || 0) + 1) }
+  }
+  return counts
+})
+
+function isRecordClickable(row: PatientSearchRecord) {
+  const identity = readEncounterIdentity(row)
+  if (!identity || identity.high || eligibleRecordKeys.value.get(identity.bahKey) !== 1) { return false }
+  const num = Number(identity.bahKey)
   return num >= Number(startBah.value) && num <= Number(endBah.value)
 }
 
@@ -554,6 +576,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   disposed = true
+  idLookupVersion++
   imageRequestId++
 })
 
@@ -601,7 +624,7 @@ watch(selectedImageIndex, () => {
         <div class="left-top">
           <h3>
             <MrrTooltip :content="contentNotice" placement="right-start">
-              <span tabindex="0">查询出 {{ idSearchResults.length }} 份住院病案</span>
+              <span tabindex="0">查询出 {{ idSearchResults.length }} 条患者记录</span>
             </MrrTooltip>
           </h3>
           <!-- 加载中提示 -->
@@ -617,14 +640,15 @@ watch(selectedImageIndex, () => {
               v-for="rec in idSearchResults"
               :key="rec.id"
               class="id-result-item"
-              :class="{ active: selectedRecord && selectedRecord.bah === rec.bah, disabled: !isBahClickable(rec.bah) }"
+              :class="{ active: selectedRecord === rec, disabled: !isRecordClickable(rec) }"
               role="button"
-              :tabindex="isBahClickable(rec.bah) ? 0 : -1"
-              :aria-disabled="!isBahClickable(rec.bah)"
-              :aria-current="selectedRecord && selectedRecord.bah === rec.bah ? 'true' : undefined"
-              @click="isBahClickable(rec.bah) && selectRecord(rec)"
-              @keydown.enter.prevent="isBahClickable(rec.bah) && selectRecord(rec)"
-              @keydown.space.prevent="isBahClickable(rec.bah) && selectRecord(rec)"
+              :tabindex="isRecordClickable(rec) ? 0 : -1"
+              :aria-disabled="!isRecordClickable(rec)"
+              :title="!isRecordClickable(rec) ? '超出查询区间或编号、住院关系待核实' : undefined"
+              :aria-current="selectedRecord === rec ? 'true' : undefined"
+              @click="isRecordClickable(rec) && selectRecord(rec)"
+              @keydown.enter.prevent="isRecordClickable(rec) && selectRecord(rec)"
+              @keydown.space.prevent="isRecordClickable(rec) && selectRecord(rec)"
             >
               <div class="rec-row">
                 <span class="rec-bah">{{ rec.bah }}</span>

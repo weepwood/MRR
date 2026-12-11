@@ -116,6 +116,18 @@ export default defineFakeRoute([
     },
   },
   {
+    url: '/api/v1/search/archive-patient/:archiveId',
+    response: ({ params, query }) => {
+      const archiveId = String(params.archiveId)
+      const fixture = syntheticArchivePatients.find(item => String(item.id) === archiveId)
+      if (!fixture) { return ok({ archiveId, state: 'REVIEW_REQUIRED', patient: null }) }
+      if (toMedicalRecordCodeSearchTerm(query?.bah) !== toMedicalRecordCodeSearchTerm(fixture.bah) || String(query?.sjh || '')) {
+        return ok({ archiveId, state: 'REVIEW_REQUIRED', patient: null })
+      }
+      return ok({ archiveId, state: 'LINKED', patient: { bah: fixture.bah, sjh: '', name: fixture.name, department: fixture.department, admissionTime: fixture.admissionTime } })
+    },
+  },
+  {
     url: '/api/v1/search/patient/:bah',
     response: ({ params }) => {
       const bah = toMedicalRecordCodeSearchTerm(params.bah)

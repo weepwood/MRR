@@ -68,6 +68,36 @@ describe('scan-img 查看器小修包', () => {
     getImgApiByBah.mockReset().mockResolvedValue({ data: imageList })
   })
 
+  it('不自动选择重复、异常或上架号矛盾的历史患者记录', async () => {
+    getBAHByIdCard.mockResolvedValueOnce({ data: [
+      record,
+      { ...record, id: 2, bah: '790000', sjh: '123' },
+      { ...record, id: 3, bah: 'X00790001' },
+      { ...record, id: 4, bah: '00790002', sjh: '456' },
+    ] })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(getImgApiByBah).not.toHaveBeenCalled()
+    expect(wrapper.findAll('.id-result-item')).toHaveLength(4)
+    for (const item of wrapper.findAll('.id-result-item')) {
+      expect(item.attributes('aria-disabled')).toBe('true')
+      await item.trigger('keydown.enter')
+      await item.trigger('click')
+    }
+    expect(getImgApiByBah).not.toHaveBeenCalled()
+    expect(wrapper.findAll('[aria-current="true"]')).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  it('返回其他病案的影像时不展示混合列表', async () => {
+    getImgApiByBah.mockResolvedValueOnce({ data: [imageList[0], { ...imageList[1], bah: '00790001' }] })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.findAll('.thumb-item')).toHaveLength(0)
+    expect(wrapper.text()).toContain('影像编号与当前病案不一致')
+    wrapper.unmount()
+  })
+
   it('普通滚轮不切页，Ctrl+滚轮才切到下一页', async () => {
     const wrapper = await mountLoadedPage()
     const viewer = wrapper.get('.viewer-source')

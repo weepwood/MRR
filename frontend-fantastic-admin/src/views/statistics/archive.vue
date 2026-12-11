@@ -77,6 +77,7 @@ const {
   archiveCases,
   loading,
   patientLoading,
+  patientReadState,
   idCardLoading,
   downloading,
   savingType,
@@ -1350,7 +1351,7 @@ onUnmounted(() => {
             @select="selectArchiveCase"
           />
 
-          <PatientCard :patient="patient" :sjh="currentImage?.sjh || searchSjh" :loading="patientLoading" />
+          <PatientCard :patient="patient" :sjh="currentImage?.sjh || searchSjh" :loading="patientLoading" :read-state="images.length && !isExternalTicketMode ? patientReadState : undefined" />
 
           <ArchiveQueryFailure
             v-if="errorMsg && !isExternalTicketMode"

@@ -16,3 +16,6 @@ export interface TypeStatItem extends TypeOption {
 }
 
 export interface PatientInfo extends BAHRecord {}
+
+/** Current lookup observation, not a statement of medical identity or authorization. */
+export type PatientReadState = 'idle' | 'linked' | 'legacy' | 'external' | 'unlinked' | 'review' | 'unavailable' | 'restricted'

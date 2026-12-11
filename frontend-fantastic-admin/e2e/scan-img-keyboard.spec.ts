@@ -46,7 +46,7 @@ async function submitIdCard(page: Page, idCard: string) {
 
 async function openPage(page: Page) {
   await submitIdCard(page, ID_CARD)
-  await expect(page.getByText('查询出 3 份住院病案')).toBeVisible()
+  await expect(page.getByText('查询出 3 条患者记录')).toBeVisible()
   // 首个区间内病案自动选中并加载
   await expect(record(page, '00800001')).toHaveAttribute('aria-current', 'true')
   await expect(page.locator('.thumb-item')).toHaveCount(14)
@@ -147,18 +147,18 @@ test('旧明文深链仍兼容POST，正常查询刷新与返回清除临时查�
   const legacyLookup = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/api/v1/search/getBAHByID'))
   await page.goto(`/idcard/${ID_CARD}`)
   expect((await legacyLookup).method()).toBe('POST')
-  await expect(page.getByText('查询出 3 份住院病案')).toBeVisible()
+  await expect(page.getByText('查询出 3 条患者记录')).toBeVisible()
   await page.getByRole('button', { name: '返回查询', exact: true }).click()
   await expect(page.getByPlaceholder('请输入18位身份证号')).toHaveValue('')
   await expect(page).toHaveURL(/\/idcard$/)
   expect(lookups).toBe(1)
 
   await submitIdCard(page, ID_CARD)
-  await expect(page.getByText('查询出 3 份住院病案')).toBeVisible()
+  await expect(page.getByText('查询出 3 条患者记录')).toBeVisible()
   await page.getByRole('button', { name: '返回查询', exact: true }).click()
   await expect(page.getByPlaceholder('请输入18位身份证号')).toHaveValue('')
   await submitIdCard(page, ID_CARD)
-  await expect(page.getByText('查询出 3 份住院病案')).toBeVisible()
+  await expect(page.getByText('查询出 3 条患者记录')).toBeVisible()
   await page.reload()
   await expect(page.getByPlaceholder('请输入18位身份证号')).toHaveValue('')
   expect(lookups).toBe(3)

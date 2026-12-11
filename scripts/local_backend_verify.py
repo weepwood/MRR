@@ -38,6 +38,11 @@ SCOPES = {
         "-Dit.test=AuditAppendOnlyChainExperiment",
         "-Dmrr.test.w3.audit.synthetic=true",
     ),
+    "w3-import-atomic": (
+        "-Dtest=ArchiveImportClaimCheckTest,TabularImportFileReaderTest,ArchiveIdentityWritePreparationTest",
+        "-Dit.test=ArchiveImportAtomicityExperiment",
+        "-Dmrr.test.w3.import.atomic.synthetic=true",
+    ),
     "w3-import-lock": (
         "-Dtest=ArchiveIdentityWritePreparationTest,ArchiveImportClaimCheckTest,TabularImportFileReaderTest",
         "-Dit.test=ArchiveImportLockDomainExperiment",

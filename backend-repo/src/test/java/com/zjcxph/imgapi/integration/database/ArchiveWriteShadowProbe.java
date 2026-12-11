@@ -3,6 +3,9 @@ package com.zjcxph.imgapi.integration.database;
 import com.zjcxph.imgapi.repository.ArchiveIdentityObservationRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import java.util.*;
+import java.util.function.Supplier;
+import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.TransactionStatus;
 
 /** Test-only staging observer. No Bean, writer, production migration or execution authority. */
 final class ArchiveWriteShadowProbe {
@@ -12,6 +15,24 @@ final class ArchiveWriteShadowProbe {
         BOX("mrr_archive_box_import_stage", "mr_archive_box_record", "t.sjh IS NOT DISTINCT FROM s.sjh AND t.bah IS NOT DISTINCT FROM s.bah", "ROW(t.box_no,t.expected_box_no,t.status,t.remark) IS NOT DISTINCT FROM ROW(s.box_no,s.expected_box_no,s.status,s.remark)");
         final String stage, table, join, payload;
         Family(String stage,String table,String join,String payload){this.stage=stage;this.table=table;this.join=join;this.payload=payload;}
+    }
+    static final class BudgetExceeded extends IllegalStateException {
+        BudgetExceeded(){super("shadow budget exceeded");}
+    }
+    enum Outcome { COMPLETE, BUDGET_EXCEEDED, QUERY_OR_REGISTRATION_FAILED }
+    record Attempt<T>(Outcome outcome,T value) {}
+    /** Only for isolated observation operations, never wrap an old writer. */
+    static <T> Attempt<T> isolated(TransactionStatus tx,Supplier<T> observation){
+        Object save=tx.createSavepoint();
+        try{
+            T result=observation.get();
+            tx.releaseSavepoint(save);
+            return new Attempt<>(Outcome.COMPLETE,result);
+        }catch(BudgetExceeded | DataAccessException failure){
+            tx.rollbackToSavepoint(save);
+            tx.releaseSavepoint(save);
+            return new Attempt<>(failure instanceof BudgetExceeded?Outcome.BUDGET_EXCEEDED:Outcome.QUERY_OR_REGISTRATION_FAILED,null);
+        }
     }
     enum Reason { MATCH_REVIEW_ONLY, TARGET_DIVERGED, CREATION_REVIEW_REQUIRED, IDENTITY_REVIEW_REQUIRED, SOURCE_MISMATCH }
     record Plan(int row, String state, Long expected) {
@@ -28,7 +49,7 @@ final class ArchiveWriteShadowProbe {
     List<Plan> plan(Family family){
         if(!enabled)return List.of();
         var rows=db.queryForList("SELECT source_row,bah,sjh FROM pg_temp."+family.stage+" ORDER BY seq LIMIT "+(LIMIT+1));
-        if(rows.size()>LIMIT)throw new IllegalStateException("shadow row budget exceeded");
+        if(rows.size()>LIMIT)throw new BudgetExceeded();
         List<Plan> plans=new ArrayList<>();
         for(var row:rows){
             var observed=observations.observe((String)row.get("bah"),(String)row.get("sjh"));
@@ -45,10 +66,11 @@ final class ArchiveWriteShadowProbe {
             +"(t.bah IS NOT DISTINCT FROM s.bah AND t.sjh IS NOT DISTINCT FROM s.sjh AND ("+family.payload+")) AS source_equal "
             +"FROM pg_temp."+family.stage+" s LEFT JOIN app."+family.table+" t ON "+family.join
             +" ORDER BY s.seq LIMIT "+(LIMIT+1));
-        if(actual.size()>LIMIT)throw new IllegalStateException("shadow result budget exceeded");
+        if(actual.size()>LIMIT)throw new BudgetExceeded();
         Map<Integer,List<Map<String,Object>>> byRow=new HashMap<>();
         for(var row:actual)byRow.computeIfAbsent((Integer)row.get("source_row"),k->new ArrayList<>()).add(row);
-        if(byRow.size()!=plans.size())throw new IllegalStateException("shadow row coverage changed");
+        if(!byRow.keySet().equals(new HashSet<>(plans.stream().map(Plan::row).toList())) || byRow.size()!=plans.size())
+            throw new IllegalStateException("shadow row coverage changed");
         List<Comparison> result=new ArrayList<>();
         for(var p:plans){
             var rows=byRow.getOrDefault(p.row(),List.of());

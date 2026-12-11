@@ -27,6 +27,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.*;
 import static com.zjcxph.imgapi.integration.database.ArchiveWriteShadowProbe.*;
 import static org.mockito.Mockito.*;
@@ -52,13 +54,14 @@ class ArchiveWriteShadowExperiment extends PostgresqlIntegrationTestSupport {
         for(String t:TABLES)assertThat(count(t)).as(t).isZero();
         guarded=true;
         db.execute("CREATE TABLE app.mrr_test_w4_difference(batch_id uuid NOT NULL, family text NOT NULL CHECK(family IN ('SCAN','BOX')), source_row integer NOT NULL CHECK(source_row>0), reason text NOT NULL CHECK(reason IN ('TARGET_DIVERGED','CREATION_REVIEW_REQUIRED','IDENTITY_REVIEW_REQUIRED','SOURCE_MISMATCH')), PRIMARY KEY(batch_id,family,source_row,reason))");
+        db.execute("CREATE TABLE app.mrr_test_w4_attempt(batch_id uuid PRIMARY KEY, family text NOT NULL, phase text NOT NULL, outcome text NOT NULL CHECK(outcome IN ('BUDGET_EXCEEDED','QUERY_OR_REGISTRATION_FAILED')))");
         actor=db.queryForObject("INSERT INTO app.mr_auth_user(username,password_hash,role_code,status,must_change_password) VALUES (?,'!synthetic-disabled!','ADMIN','active',false) RETURNING id",Long.class,"synthetic-w4-"+UUID.randomUUID());
         var s=new AuthSession();s.setId(actor);AuthContext.setCurrentUser(s);
         assertThat(AopUtils.isAopProxy(scans)).isTrue();assertThat(AopUtils.isAopProxy(boxes)).isTrue();
     }
     @AfterEach void cleanup(){
         AuthContext.clear();if(!guarded)return;
-        db.execute("DROP TABLE IF EXISTS app.mrr_test_w4_difference");
+        db.execute("DROP TABLE IF EXISTS app.mrr_test_w4_difference,app.mrr_test_w4_attempt");
         for(String t:TABLES)db.update("DELETE FROM app."+t);
         if(actor!=0)db.update("DELETE FROM app.mr_auth_user WHERE id=?",actor);
     }
@@ -195,4 +198,226 @@ class ArchiveWriteShadowExperiment extends PostgresqlIntegrationTestSupport {
         assertThat(count(family.table)).isZero();assertThat(count("mrr_test_w4_difference")).isZero();
         System.out.printf("W4_FAULT family=%s mismatch_detected=1 duplicate_registration_rejected=1 residual=0%n",family);
     }
+    MockMultipartFile exactFile(Family family,int rows,int base,int payload,boolean alias){
+        var csv=new StringBuilder(family==Family.SCAN?"sjh,bah,brxh,folder,filename,btype,filesize":"bah,sjh,box_no,expected_box_no,status,remark").append('\n');
+        for(int i=0;i<rows;i++){
+            String bah=Integer.toString(10200000+base+i),sjh=(alias?"0":"")+(7800000+base+i);
+            csv.append(family==Family.SCAN?sjh+","+bah+",,synthetic-w4,"+base+"-"+i+".jpg,0,"+payload:
+                    bah+","+sjh+",A"+payload+",A,NORMAL,synthetic-w4").append('\n');
+        }
+        return new MockMultipartFile("file","synthetic.csv","text/csv",csv.toString().getBytes(StandardCharsets.UTF_8));
+    }
+    void recordFailure(UUID batch,Family family,String phase,Outcome outcome){
+        assertThat(outcome).isNotEqualTo(Outcome.COMPLETE);
+        db.update("INSERT INTO app.mrr_test_w4_attempt VALUES (?,?,?,?)",batch,family.name(),phase,outcome.name());
+    }
+    List<Map<String,Object>> sourceIds(Family family){
+        return db.queryForList("SELECT id,archive_id FROM app."+family.table+" ORDER BY id");
+    }
+    @ParameterizedTest @EnumSource(Family.class)
+    void updateAndReplayKeepStableSourceAndMasterIdentity(Family family){
+        var initial=exactFile(family,2,100,10,false);
+        var changed=exactFile(family,2,100,20,false);
+        tx().executeWithoutResult(t->assertThat(actual(family,initial,false).insertedRows()).isEqualTo(2));
+        var ids=sourceIds(family);
+        assertThat(ids).hasSize(2).allSatisfy(r->assertThat(r.get("archive_id")).isNotNull());
+        var before=snapshot();
+        var off=tx().execute(t->{
+            var result=actual(family,changed,false);
+            assertThat(result.updatedRows()).isEqualTo(2);
+            var state=snapshot();t.setRollbackOnly();
+            return new Run(result,state,List.of());
+        });
+        assertThat(snapshot()).isEqualTo(before);
+        for(int pass=0;pass<2;pass++){
+            final int n=pass;
+            tx().executeWithoutResult(t->{
+                var probe=new ArchiveWriteShadowProbe(db,true);
+                assertThat(actual(family,changed,true).canImport()).isTrue();
+                var plans=probe.plan(family);
+                var result=actual(family,changed,false);
+                assertThat(result.canImport()).isTrue();
+                assertThat(result.insertedRows()).isZero();
+                if(n==0)assertThat(result).isEqualTo(off.legacy());
+                else if(family==Family.SCAN){
+                    assertThat(result.updatedRows()).isZero();assertThat(result.duplicateRows()).isEqualTo(2);
+                }else assertThat(result.updatedRows()).isEqualTo(2); // legacy box upsert reports updates on replay
+                var comparison=probe.compare(family,plans);
+                assertThat(comparison).containsExactly(new Comparison(2,Reason.MATCH_REVIEW_ONLY),new Comparison(3,Reason.MATCH_REVIEW_ONLY));
+                probe.register(UUID.randomUUID(),family,comparison);
+                assertThat(snapshot()).isEqualTo(off.state());
+            });
+            assertThat(sourceIds(family)).isEqualTo(ids);
+            assertThat(count("mr_archive")).isEqualTo(2);
+        }
+        assertThat(count("mrr_test_w4_difference")).isZero();
+        System.out.printf("W4_UPDATE family=%s updated=2 replay=2 stable_ids=2 comparisons=4 differences=0%n",family);
+    }
+    @ParameterizedTest @EnumSource(Family.class)
+    void budgetBoundaryAndOverflowDoNotStopLegacyCommit(Family family){
+        var boundary=exactFile(family,LIMIT,300,10,false);
+        tx().executeWithoutResult(t->{
+            assertThat(actual(family,boundary,true).canImport()).isTrue();
+            var probe=new ArchiveWriteShadowProbe(db,true);
+            var plans=probe.plan(family);
+            assertThat(plans).hasSize(LIMIT);
+            assertThat(actual(family,boundary,false).insertedRows()).isEqualTo(LIMIT);
+            assertThat(probe.compare(family,plans)).hasSize(LIMIT);
+            // Inject one extra staging row after a complete plan; result limit must reject, not truncate.
+            db.execute("INSERT INTO pg_temp."+family.stage+" SELECT * FROM pg_temp."+family.stage+" WHERE seq=1");
+            assertThat(isolated(t,()->probe.compare(family,plans)).outcome()).isEqualTo(Outcome.BUDGET_EXCEEDED);
+            t.setRollbackOnly();
+        });
+        assertThat(count(family.table)).isZero();
+        var input=exactFile(family,LIMIT+1,500,10,false);
+        UUID batch=UUID.randomUUID();
+        tx().executeWithoutResult(t->{
+            assertThat(actual(family,input,true).canImport()).isTrue();
+            var probe=new ArchiveWriteShadowProbe(db,true);
+            var attempt=isolated(t,()->probe.plan(family));
+            assertThat(attempt.outcome()).isEqualTo(Outcome.BUDGET_EXCEEDED);
+            assertThat(attempt.value()).isNull();
+            recordFailure(batch,family,"PLAN",attempt.outcome());
+            assertThat(actual(family,input,false).insertedRows()).isEqualTo(LIMIT+1);
+        });
+        assertThat(count(family.table)).isEqualTo(LIMIT+1);
+        assertThat(count("mr_archive")).isEqualTo(LIMIT+1);
+        assertThat(count("mrr_test_w4_difference")).isZero();
+        assertThat(count("mrr_test_w4_attempt")).isEqualTo(1);
+        System.out.printf("W4_BUDGET family=%s boundary=%d over=%d plan_reject=1 result_reject=1 committed=%d%n",family,LIMIT,LIMIT+1,LIMIT+1);
+    }
+    @ParameterizedTest @EnumSource(Family.class)
+    void queryAndPartialRegistrationFailureStillCommitLegacy(Family family){
+        var input=file(family,false);
+        UUID query=UUID.randomUUID(),registration=UUID.randomUUID();
+        var off=run(family,false,false);
+        tx().executeWithoutResult(t->{
+            fixtures();
+            assertThat(actual(family,input,true).canImport()).isTrue();
+            var probe=new ArchiveWriteShadowProbe(db,true);
+            var failed=isolated(t,()->{
+                db.execute("ALTER TABLE pg_temp."+family.stage+" RENAME TO hidden_w4_stage");
+                return probe.plan(family);
+            });
+            assertThat(failed.outcome()).isEqualTo(Outcome.QUERY_OR_REGISTRATION_FAILED);
+            recordFailure(query,family,"PLAN",failed.outcome());
+            // No shadow retry: the ordinary writer must commit even without a plan.
+            assertThat(actual(family,input,false)).isEqualTo(off.legacy());
+            assertThat(snapshot()).isEqualTo(off.state());
+        });
+        assertThat(snapshot()).isEqualTo(off.state());
+        assertThat(count(family.table)).isEqualTo(4);
+        assertThat(count("mrr_test_w4_difference")).isZero();
+        assertThat(count("mrr_test_w4_attempt")).isEqualTo(1);
+        for(String table:TABLES)db.update("DELETE FROM app."+table);
+        tx().executeWithoutResult(t->{
+            fixtures();
+            assertThat(actual(family,input,true).canImport()).isTrue();
+            var probe=new ArchiveWriteShadowProbe(db,true);
+            var plans=probe.plan(family);
+            assertThat(plans).hasSize(4);
+            assertThat(actual(family,input,false)).isEqualTo(off.legacy());
+            var before=snapshot();
+            var differences=probe.compare(family,plans);
+            var attempt=isolated(t,()->{
+                // Prove a real partial insert before a second registration hits a PG constraint.
+                db.execute("ALTER TABLE app.mrr_test_w4_difference ADD CHECK (reason <> 'CREATION_REVIEW_REQUIRED')");
+                var nonMatching=differences.stream().filter(c->c.reason()!=Reason.MATCH_REVIEW_ONLY).toList();
+                assertThat(nonMatching.get(0).reason()).isEqualTo(Reason.TARGET_DIVERGED);
+                assertThat(nonMatching.get(1).reason()).isEqualTo(Reason.CREATION_REVIEW_REQUIRED);
+                probe.register(registration,family,List.of(nonMatching.get(0)));
+                assertThat(count("mrr_test_w4_difference")).isEqualTo(1);
+                probe.register(registration,family,nonMatching.subList(1,nonMatching.size()));
+                return true;
+            });
+            assertThat(attempt.outcome()).isEqualTo(Outcome.QUERY_OR_REGISTRATION_FAILED);
+            assertThat(count("mrr_test_w4_difference")).isZero();
+            recordFailure(registration,family,"REGISTER",attempt.outcome());
+            assertThat(snapshot()).isEqualTo(before).isEqualTo(off.state());
+        });
+        assertThat(snapshot()).isEqualTo(off.state());
+        assertThat(count(family.table)).isEqualTo(4);
+        assertThat(count("mrr_test_w4_difference")).isZero();
+        assertThat(count("mrr_test_w4_attempt")).isEqualTo(2);
+        System.out.printf("W4_COMMIT_FAULT family=%s query=1 partial_registration=1 commits=2 committed_rows=8 partial_residue=0%n",family);
+    }
+    static void await(CountDownLatch latch){
+        try{assertThat(latch.await(10,TimeUnit.SECONDS)).isTrue();}
+        catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalStateException(e);}
+    }
+    record ConcurrentResult(int pid,UUID batch,List<Comparison> comparisons){}
+    ConcurrentResult concurrentFamily(Family family,int base,boolean alias,CountDownLatch ready,
+            CountDownLatch scanWritten,CountDownLatch releaseScan,AtomicInteger boxPid){
+        var session=new AuthSession();session.setId(actor);AuthContext.setCurrentUser(session);
+        try{return tx().execute(t->{
+            int pid=db.queryForObject("SELECT pg_backend_pid()",Integer.class);
+            if(family==Family.BOX)boxPid.set(pid);
+            var input=exactFile(family,1,base,10,alias);
+            assertThat(actual(family,input,true).canImport()).isTrue();
+            var probe=new ArchiveWriteShadowProbe(db,true);
+            var plans=probe.plan(family);
+            assertThat(plans).hasSize(1);
+            assertThat(plans.getFirst().state()).isEqualTo("NO_MATCH");
+            ready.countDown();await(ready);
+            if(family==Family.BOX)await(scanWritten);
+            assertThat(actual(family,input,false).insertedRows()).isEqualTo(1);
+            var comparison=probe.compare(family,plans);
+            assertThat(comparison).containsExactly(new Comparison(2,Reason.CREATION_REVIEW_REQUIRED));
+            UUID batch=UUID.randomUUID();
+            probe.register(batch,family,comparison);
+            if(family==Family.SCAN){scanWritten.countDown();await(releaseScan);}
+            return new ConcurrentResult(pid,batch,comparison);
+        });}finally{AuthContext.clear();}
+    }
+    @Test void concurrentCrossSourceSnapshotsAndFinalReconciliation() throws Exception {
+        for(int round=0;round<4;round++){
+            boolean alias=round%2==1;
+            int base=900+round*10,boxBase=alias?base:base+1;
+            var ready=new CountDownLatch(2);var written=new CountDownLatch(1);var release=new CountDownLatch(1);
+            var boxPid=new AtomicInteger();
+            var pool=Executors.newFixedThreadPool(2);
+            try{
+                var scan=pool.submit(()->concurrentFamily(Family.SCAN,base,false,ready,written,release,boxPid));
+                var box=pool.submit(()->concurrentFamily(Family.BOX,boxBase,alias,ready,written,release,boxPid));
+                await(written);
+                boolean waiting=false;
+                long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
+                while(System.nanoTime()<deadline){
+                    var wait=db.queryForObject("SELECT wait_event_type FROM pg_stat_activity WHERE pid=?",String.class,boxPid.get());
+                    if("Lock".equals(wait)){waiting=true;break;}
+                    Thread.sleep(20);
+                }
+                assertThat(waiting).as("actual legacy authorization lock wait").isTrue();
+                release.countDown();
+                var s=scan.get(15,TimeUnit.SECONDS);var b=box.get(15,TimeUnit.SECONDS);
+                assertThat(s.pid()).isNotEqualTo(b.pid());
+                assertThat(count("mr_scan")).isEqualTo(round+1);
+                assertThat(count("mr_archive_box_record")).isEqualTo(round+1);
+                assertThat(count("mr_archive")).isEqualTo((round+1)*2);
+                assertThat(count("mrr_test_w4_difference")).isEqualTo((round+1)*2+(round/2)*2);
+                var probe=new ArchiveWriteShadowProbe(db,true);
+                tx().executeWithoutResult(t->{
+                    var targets=new ArrayList<Long>();
+                    for(var family:Family.values()){
+                        int key=family==Family.SCAN?base:boxBase;
+                        String bah=Integer.toString(10200000+key);
+                        String sjh=(family==Family.BOX&&alias?"0":"")+(7800000+key);
+                        Long fk=db.queryForObject("SELECT archive_id FROM app."+family.table+" WHERE bah=? AND sjh=?",Long.class,bah,sjh);
+                        assertThat(fk).isNotNull();targets.add(fk);
+                        var resolved=db.queryForMap("SELECT * FROM app.resolve_archive_identity_v1(?,?)",bah,sjh);
+                        assertThat(resolved.get("resolution_state")).isEqualTo(alias?"AMBIGUOUS":"UNIQUE_MATCH");
+                        var batch=family==Family.SCAN?s.batch():b.batch();
+                        if(alias){
+                            assertThat(resolved.get("archive_id")).isNull();
+                            probe.register(batch,family,List.of(new Comparison(2,Reason.IDENTITY_REVIEW_REQUIRED)));
+                        }else assertThat(resolved.get("archive_id")).isEqualTo(fk);
+                    }
+                    assertThat(targets).doesNotHaveDuplicates();
+                });
+                assertThat(count("mrr_test_w4_difference")).isEqualTo((round+1)*2+((round+1)/2)*2);
+                System.out.printf("W4_CONCURRENT round=%d alias=%s lock_wait=1 commits=2 shadow_rows=2 post=%s post_diff=%d%n",round+1,alias,alias?"AMBIGUOUS":"UNIQUE_MATCH",alias?2:0);
+            }finally{release.countDown();pool.shutdownNow();assertThat(pool.awaitTermination(20,TimeUnit.SECONDS)).isTrue();}
+        }
+    }
+
 }

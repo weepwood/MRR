@@ -31,3 +31,6 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+
+# 后端滚动日志（不纳入源码检查点）
+/backend-repo/img-api.log.*

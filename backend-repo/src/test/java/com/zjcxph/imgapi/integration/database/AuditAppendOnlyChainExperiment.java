@@ -885,6 +885,101 @@ class AuditAppendOnlyChainExperiment extends PostgresqlIntegrationTestSupport {
         }
         System.out.println("W3_NODE_IDENTITY ledgers=2 client_nodes=4 authority_nodes=4 failovers=4 missing_cert_reject=2 rogue_ca_reject=2 unlisted_or_substituted_reject=4 scope_reject=6 cert_time_reject=6 server_proof_reject=4 client_proof_reject=2 payload_reject=2 session_replay_reject=2 node_revocation_reject=6 split_leader_reject=4 old_leader_reject=8 incident_rollback_reject=2 frozen_reject=2 old_signer_reject=2 old_anchors=2 new_anchors=2 replay_noop=4 committed_events=12 uncertain_gap_events=4");
     }
+    Process electionWorker(java.nio.file.Path dir,String ledger,String node,String mode,String digest,long term)throws Exception{
+        var process=new ProcessBuilder(java.nio.file.Path.of(System.getProperty("java.home"),"bin","java").toString(),
+            "-Xmx64m","-cp",System.getProperty("surefire.test.class.path",System.getProperty("java.class.path")),
+            AuditTermElectionWorker.class.getName(),ledger,node,mode,dir.toString(),
+            owner.queryForObject("SHOW data_directory",String.class),digest,Long.toString(term))
+            .redirectErrorStream(true).redirectOutput(dir.resolve(mode+"-"+node+".log").toFile()).start();
+        return process;
+    }
+    void electionExit(Process p,int expected)throws Exception{
+        assertThat(p.waitFor(15,TimeUnit.SECONDS)).isTrue();
+        assertThat(p.exitValue()).isEqualTo(expected);
+    }
+    void electionUnlocked(String ledger)throws Exception{
+        long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(10);
+        while(owner.queryForObject("SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND classid=? AND objid=? AND granted",
+            Long.class,AuditTermElectionWorker.LOCK_NAMESPACE,AuditTermElectionWorker.lockId(ledger))!=0){
+            if(System.nanoTime()>deadline)throw new AssertionError("leader lock not released");
+            Thread.sleep(20);
+        }
+    }
+    long electionTerm(String ledger){
+        return owner.queryForObject("SELECT term FROM app.mrr_test_election_term WHERE ledger=?",Long.class,ledger);
+    }
+    @Test void multiJvmElectionPersistentTermAndCoordinatorCrash(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root)throws Exception{
+        owner.execute("CREATE TABLE app.mrr_test_election_term(ledger text PRIMARY KEY,term bigint NOT NULL CHECK(term>=0),leader text NOT NULL)");
+        var children=new ArrayList<Process>();
+        try{
+            owner.execute("""
+                CREATE TABLE app.mrr_test_election_effect(ledger text NOT NULL,operation text NOT NULL,
+                term bigint NOT NULL,leader text NOT NULL,digest text NOT NULL,PRIMARY KEY(ledger,operation),UNIQUE(ledger,term))
+                """);
+            for(String ledger:LEDGERS){
+                owner.update("INSERT INTO app.mrr_test_election_term VALUES (?,0,'none')",ledger);
+                pair(ledger);var first=point(head(reader,ledger));
+                var dir=java.nio.file.Files.createDirectory(root.resolve(ledger));
+                var candidates=List.of("a","b","c");
+                var competing=new LinkedHashMap<String,Process>();
+                for(String node:candidates){
+                    var p=electionWorker(dir,ledger,node,"race",first.digest(),0);
+                    children.add(p);competing.put(node,p);
+                }
+                for(String node:candidates)AuditTermElectionWorker.waitFile(dir.resolve("ready-"+node));
+                AuditTermElectionWorker.signal(dir.resolve("start"),"GO");
+                String winner=null;int losers=0;
+                for(String node:candidates){
+                    var result=dir.resolve("result-race-"+node);AuditTermElectionWorker.waitFile(result);
+                    String outcome=java.nio.file.Files.readString(result);
+                    if(outcome.equals("WON|1")){assertThat(winner).isNull();winner=node;}
+                    else{assertThat(outcome).isEqualTo("LOST");losers++;electionExit(competing.get(node),0);}
+                }
+                assertThat(losers).isEqualTo(2);assertThat(winner).isNotNull();
+                assertThat(electionTerm(ledger)).isEqualTo(1);
+                assertThat(owner.queryForObject("SELECT leader FROM app.mrr_test_election_term WHERE ledger=?",String.class,ledger)).isEqualTo(winner);
+                assertThat(competing.get(winner).isAlive()).isTrue();
+                assertThat(owner.queryForObject("SELECT count(*) FROM app.mrr_test_election_effect WHERE ledger=?",Long.class,ledger)).isEqualTo(1);
+                competing.get(winner).destroyForcibly();
+                assertThat(competing.get(winner).waitFor(10,TimeUnit.SECONDS)).isTrue();
+                assertThat(competing.get(winner).exitValue()).isNotZero();
+                electionUnlocked(ledger);
+                pair(ledger);var second=point(head(reader,ledger));
+                var before=electionWorker(dir,ledger,"before","before",second.digest(),0);children.add(before);electionExit(before,41);
+                electionUnlocked(ledger);
+                assertThat(electionTerm(ledger)).isEqualTo(1);
+                assertThat(owner.queryForObject("SELECT count(*) FROM app.mrr_test_election_effect WHERE ledger=?",Long.class,ledger)).isEqualTo(1);
+                var after=electionWorker(dir,ledger,"after","after",second.digest(),0);children.add(after);electionExit(after,42);
+                electionUnlocked(ledger);
+                assertThat(electionTerm(ledger)).isEqualTo(2);
+                assertThat(java.nio.file.Files.exists(dir.resolve("result-after-after"))).isFalse();
+                assertThat(owner.queryForObject("SELECT digest FROM app.mrr_test_election_effect WHERE ledger=? AND operation='term-2' AND term=2 AND leader='after'",
+                    String.class,ledger)).isEqualTo(second.digest());
+                pair(ledger);var third=point(head(reader,ledger));
+                var next=electionWorker(dir,ledger,"next","hold",third.digest(),0);children.add(next);
+                var result=dir.resolve("result-hold-next");AuditTermElectionWorker.waitFile(result);
+                assertThat(java.nio.file.Files.readString(result)).isEqualTo("WON|3");
+                assertThat(electionTerm(ledger)).isEqualTo(3);
+                var stale1=electionWorker(dir,ledger,winner,"stale",third.digest(),1);children.add(stale1);electionExit(stale1,0);
+                var stale2=electionWorker(dir,ledger,"after","stale",third.digest(),2);children.add(stale2);electionExit(stale2,0);
+                assertThat(java.nio.file.Files.readString(dir.resolve("result-stale-"+winner))).isEqualTo("STALE");
+                assertThat(java.nio.file.Files.readString(dir.resolve("result-stale-after"))).isEqualTo("STALE");
+                assertThat(owner.queryForList("SELECT term FROM app.mrr_test_election_effect WHERE ledger=? ORDER BY term",Long.class,ledger)).containsExactly(1L,2L,3L);
+                assertThat(owner.queryForList("SELECT digest FROM app.mrr_test_election_effect WHERE ledger=? ORDER BY term",String.class,ledger))
+                    .containsExactly(first.digest(),second.digest(),third.digest());
+                assertThat(verify(ledger,anchor(third))).isEqualTo(new Verdict(true,"OK"));
+                AuditTermElectionWorker.signal(dir.resolve("release-next"),"GO");electionExit(next,0);electionUnlocked(ledger);
+            }
+            assertThat(children).hasSize(16);
+            assertThat(children.stream().map(Process::pid).distinct().count()).isEqualTo(16);
+            assertThat(children.stream().noneMatch(Process::isAlive)).isTrue();
+            assertThat(owner.queryForObject("SELECT count(*) FROM app.mrr_test_election_effect",Long.class)).isEqualTo(6);
+            System.out.println("W3_TERM_ELECTION ledgers=2 child_jvm=16 election_races=2 contenders=6 winners=2 loser_reject=4 leader_kill=2 before_commit_crash=2 after_commit_crash=2 rollback_term=2 ack_loss_reconciled=2 committed_terms=6 recovered_leaders=4 stale_term_reject=4 committed_effects=6 synthetic_events=12 alive_children=0");
+        }finally{
+            for(var p:children)if(p.isAlive()){p.destroyForcibly();assertThat(p.waitFor(10,TimeUnit.SECONDS)).isTrue();}
+            owner.execute("DROP TABLE IF EXISTS app.mrr_test_election_effect,app.mrr_test_election_term");
+        }
+    }
     enum Mutation { PAYLOAD, MIDDLE_DELETE, UNCHAINED_INSERT, DIGEST, PREVIOUS, CHAIN_DELETE, HEAD, COHERENT_TAIL_DELETE, COHERENT_REWRITE }
     static Stream<org.junit.jupiter.params.provider.Arguments> cases(){
         return LEDGERS.stream().flatMap(l->Arrays.stream(Mutation.values()).map(m->org.junit.jupiter.params.provider.Arguments.of(l,m)));

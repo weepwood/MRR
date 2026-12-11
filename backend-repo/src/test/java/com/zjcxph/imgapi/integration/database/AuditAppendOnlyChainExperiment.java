@@ -356,6 +356,132 @@ class AuditAppendOnlyChainExperiment extends PostgresqlIntegrationTestSupport {
         }
         System.out.println("W3_ANCHOR_CRASH ledgers=2 child_jvm=4 before_publish_crash=2 after_publish_crash=2 committed_events=12 rollback_events=2 missing_events_reconciled=4 checkpoint_backfill=2 persisted_ack_loss=2 replay_noop=6 pending_events=0 checkpoints=6 genesis=2 staging_left=4");
     }
+    // The independently retained witness must be an exact prefix of remote history.
+    // Never accept a remote response as a new trust root after loss of connectivity.
+    boolean syncRemote(AuditRemoteAnchorMock remote,AuditAnchorFileStore witness,String ledger)throws Exception{
+        var local=witness.history(ledger);
+        var distant=remote.history(ledger);
+        if(distant.size()<local.size()||!distant.subList(0,local.size()).equals(local))
+            throw new IllegalStateException("remote anchor rollback or fork");
+        var candidate=transaction(readerDs,true).execute(t->{
+            for(var p:distant)if(!verify(ledger,anchor(p)).valid())throw new IllegalStateException("remote prefix mismatch");
+            var h=head(reader,ledger);
+            if(!verify(ledger,h).valid())throw new IllegalStateException("invalid candidate");
+            return point(h);
+        });
+        // Catch up witness only from validated remote records.
+        for(int i=local.size();i<distant.size();i++)
+            witness.append(ledger,distant.get(i-1),distant.get(i),"none");
+        var expected=distant.getLast();
+        if(expected.equals(candidate))return false;
+        if(remote.append(ledger,expected,candidate)!=201)throw new java.io.IOException("remote append not confirmed");
+        var confirmed=remote.history(ledger);
+        var required=new ArrayList<>(distant);required.add(candidate);
+        if(!confirmed.equals(required))throw new IllegalStateException("remote confirmation mismatch");
+        witness.append(ledger,expected,candidate,"none");
+        return true;
+    }
+    @Test void remoteAnchorPermissionsRollbackAndFork(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root)throws Exception{
+        var witness=new AuditAnchorFileStore(root.resolve("witness"));witness.initialize();
+        try(var remote=new AuditRemoteAnchorMock(root.resolve("remote"))){
+            for(String ledger:LEDGERS){
+                pair(ledger);assertThat(syncRemote(remote,witness,ledger)).isTrue();
+                pair(ledger);assertThat(syncRemote(remote,witness,ledger)).isTrue();
+                var before=remote.history(ledger);
+                var trusted=witness.latest(ledger);
+                assertThat(before).isEqualTo(witness.history(ledger));
+                String payload=AuditRemoteAnchorMock.body(trusted,new AuditAnchorFileStore.Point(6,BAD));
+                assertThat(remote.request("GET",ledger,null,"").statusCode()).isEqualTo(403);
+                assertThat(remote.request("GET",ledger,remote.writeToken,"").statusCode()).isEqualTo(403);
+                assertThat(remote.request("POST",ledger,remote.readToken,payload).statusCode()).isEqualTo(403);
+                assertThat(remote.request("POST",ledger,UUID.randomUUID().toString(),payload).statusCode()).isEqualTo(403);
+                assertThat(remote.request("DELETE",ledger,remote.writeToken,"").statusCode()).isEqualTo(403);
+                assertThat(remote.request("PUT",ledger,remote.writeToken,payload).statusCode()).isEqualTo(403);
+                assertThat(remote.append(ledger,AuditAnchorFileStore.ZERO,new AuditAnchorFileStore.Point(6,BAD))).isEqualTo(409);
+                assertThat(remote.append(ledger,trusted,new AuditAnchorFileStore.Point(4,BAD))).isEqualTo(409);
+                assertThat(remote.history(ledger)).isEqualTo(before);
+                // Fault injection only: administrator rolls back the remote files; its own history remains valid.
+                var tail=remote.store.directory(ledger).resolve(AuditAnchorFileStore.fileName(4));
+                var backup=root.resolve(ledger+"-saved.anchor");
+                java.nio.file.Files.move(tail,backup);
+                try{
+                    assertThat(remote.history(ledger)).isEqualTo(before.subList(0,2));
+                    var reopened=new AuditAnchorFileStore(witness.root);
+                    assertThatThrownBy(()->syncRemote(remote,reopened,ledger)).isInstanceOf(IllegalStateException.class)
+                        .hasMessage("remote anchor rollback or fork");
+                    assertThat(reopened.latest(ledger)).isEqualTo(trusted);
+                    // Coherent remote fork at the same sequence with a valid local record checksum.
+                    assertThat(remote.store.append(ledger,before.get(1),new AuditAnchorFileStore.Point(4,BAD),"none")).isTrue();
+                    assertThat(remote.history(ledger).getLast()).isEqualTo(new AuditAnchorFileStore.Point(4,BAD));
+                    assertThatThrownBy(()->syncRemote(remote,reopened,ledger)).isInstanceOf(IllegalStateException.class)
+                        .hasMessage("remote anchor rollback or fork");
+                    assertThat(reopened.history(ledger)).isEqualTo(before);
+                }finally{
+                    java.nio.file.Files.deleteIfExists(tail);java.nio.file.Files.move(backup,tail);
+                }
+                assertThat(remote.history(ledger)).isEqualTo(before);
+                assertThat(syncRemote(remote,witness,ledger)).isFalse();
+                assertThat(verify(ledger,anchor(trusted))).isEqualTo(new Verdict(true,"OK"));
+                // Even an authorized append-only writer cannot establish a false database prefix in the witness.
+                pair(ledger);
+                assertThat(remote.append(ledger,trusted,new AuditAnchorFileStore.Point(6,BAD))).isEqualTo(201);
+                assertThatThrownBy(()->syncRemote(remote,witness,ledger)).isInstanceOf(IllegalStateException.class)
+                    .hasMessage("remote prefix mismatch");
+                assertThat(witness.history(ledger)).isEqualTo(before);
+                java.nio.file.Files.delete(remote.store.directory(ledger).resolve(AuditAnchorFileStore.fileName(6)));
+                // Coordinated rollback of both the database and remote store to sequence 2.
+                java.nio.file.Files.delete(tail);
+                transaction(ds,false).executeWithoutResult(t->{
+                    var keys=owner.queryForList("SELECT event_key FROM app.mrr_test_audit_chain WHERE ledger=? AND seq>2",String.class,ledger);
+                    assertThat(keys).hasSize(4);
+                    for(String k:keys)assertThat(owner.update("DELETE FROM "+table(ledger)+" WHERE "+key(ledger)+"=?",k)).isEqualTo(1);
+                    assertThat(owner.update("DELETE FROM app.mrr_test_audit_chain WHERE ledger=? AND seq>2",ledger)).isEqualTo(4);
+                    assertThat(owner.update("UPDATE app.mrr_test_audit_head h SET seq=2,digest=c.digest FROM app.mrr_test_audit_chain c WHERE h.ledger=? AND c.ledger=h.ledger AND c.seq=2",ledger)).isEqualTo(1);
+                });
+                assertThat(verify(ledger,anchor(remote.history(ledger).getLast()))).isEqualTo(new Verdict(true,"OK"));
+                assertThatThrownBy(()->syncRemote(remote,new AuditAnchorFileStore(witness.root),ledger))
+                    .isInstanceOf(IllegalStateException.class).hasMessage("remote anchor rollback or fork");
+                assertThat(witness.history(ledger)).isEqualTo(before);
+            }
+        }
+        System.out.println("W3_REMOTE_ANCHOR ledgers=2 permission_denied=12 cas_conflict=4 remote_rollback=2 remote_fork=2 witness_unchanged=4 restored=2 replay_noop=2 false_extension_reject=2 coordinated_rollback_reject=2");
+    }
+    @Test void remoteAnchorNetworkLossAndCatchup(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root)throws Exception{
+        var witness=new AuditAnchorFileStore(root.resolve("witness"));witness.initialize();
+        try(var remote=new AuditRemoteAnchorMock(root.resolve("remote"))){
+            for(String ledger:LEDGERS){pair(ledger);assertThat(syncRemote(remote,witness,ledger)).isTrue();}
+            remote.stop(); // Actual loopback listener closed; no injected client-side exception.
+            for(String ledger:LEDGERS){
+                pair(ledger);pair(ledger);
+                UUID rolled=ledger.equals("w2")?seedCommand():UUID.randomUUID();
+                transaction(appDs,false).executeWithoutResult(t->{append(app,ledger,rolled,false,false);t.setRollbackOnly();});
+                assertThatThrownBy(()->syncRemote(remote,witness,ledger)).isInstanceOf(java.io.IOException.class);
+                assertThat(witness.latest(ledger).seq()).isEqualTo(2L);
+                assertThat(head(reader,ledger).seq()-witness.latest(ledger).seq()).isEqualTo(4L);
+            }
+            remote.start();
+            var reopened=new AuditAnchorFileStore(witness.root);
+            for(String ledger:LEDGERS){
+                assertThat(remote.history(ledger).getLast().seq()).isEqualTo(2L);
+                assertThat(syncRemote(remote,reopened,ledger)).isTrue();
+                assertThat(reopened.latest(ledger).seq()).isEqualTo(6L);
+                assertThat(syncRemote(remote,reopened,ledger)).isFalse();
+                pair(ledger);
+                remote.dropAck.set(true);
+                assertThatThrownBy(()->syncRemote(remote,reopened,ledger)).isInstanceOf(java.io.IOException.class);
+                assertThat(reopened.latest(ledger).seq()).isEqualTo(6L);
+                assertThat(remote.history(ledger).getLast().seq()).isEqualTo(8L);
+                assertThat(syncRemote(remote,new AuditAnchorFileStore(witness.root),ledger)).isFalse();
+                assertThat(reopened.latest(ledger).seq()).isEqualTo(8L);
+                assertThat(remote.history(ledger)).isEqualTo(reopened.history(ledger));
+                assertThat(reopened.history(ledger).stream().map(AuditAnchorFileStore.Point::seq).toList()).containsExactly(0L,2L,6L,8L);
+                assertThat(head(reader,ledger).seq()-reopened.latest(ledger).seq()).isZero();
+                assertThat(count(reader,table(ledger))).isEqualTo(8L);
+                assertThat(verify(ledger,anchor(reopened.latest(ledger)))).isEqualTo(new Verdict(true,"OK"));
+            }
+        }
+        System.out.println("W3_REMOTE_RECOVERY ledgers=2 offline_reject=2 unanchored_catchup=8 checkpoint_backfill=2 ack_disconnect=2 ack_reconciled_events=4 replay_noop=2 committed_events=16 rollback_events=2 pending_events=0");
+    }
     enum Mutation { PAYLOAD, MIDDLE_DELETE, UNCHAINED_INSERT, DIGEST, PREVIOUS, CHAIN_DELETE, HEAD, COHERENT_TAIL_DELETE, COHERENT_REWRITE }
     static Stream<org.junit.jupiter.params.provider.Arguments> cases(){
         return LEDGERS.stream().flatMap(l->Arrays.stream(Mutation.values()).map(m->org.junit.jupiter.params.provider.Arguments.of(l,m)));

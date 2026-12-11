@@ -2,12 +2,17 @@ package com.zjcxph.imgapi.config;
 
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.Ticker;
+import io.micrometer.core.instrument.FunctionCounter;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.binder.MeterBinder;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.interceptor.CacheResolver;
 import org.springframework.cache.caffeine.CaffeineCache;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.cache.support.SimpleCacheManager;
+import org.springframework.cache.support.NoOpCache;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -82,10 +87,42 @@ public class CacheConfig {
     public CacheResolver scanQueryCacheResolver(CacheManager cacheManager) {
         return context -> context.getOperation().getCacheNames().stream().map(name -> {
             if (cacheManager.getCache(name) instanceof GenerationAwareScanCache cache) {
+                // Transaction snapshots (including read-only transactions) are not
+                // interchangeable with the shared process cache or its pending loads.
+                if (TransactionSynchronizationManager.isActualTransactionActive()
+                        || TransactionSynchronizationManager.isSynchronizationActive()) {
+                    return new NoOpCache(name);
+                }
                 return cache.lookupView();
             }
             throw new IllegalStateException("Missing generation-aware scan cache: " + name);
         }).toList();
+    }
+
+    /** Passive process-local metrics with a fixed five-name tag domain. */
+    @Bean
+    public MeterBinder scanQueryCacheMetrics(CacheManager manager) {
+        return registry -> {
+            for (String name : SCAN_QUERY_CACHES) {
+                if (!(manager.getCache(name) instanceof GenerationAwareScanCache cache)) continue;
+                Gauge.builder("mrr.scan.cache.bypassed", cache, c -> c.isBypassed() ? 1 : 0)
+                        .description("Scan cache disabled after an invalidation failure")
+                        .tag("cache", name).register(registry);
+                FunctionCounter.builder("mrr.scan.cache.invalidation.failures", cache,
+                                GenerationAwareScanCache::invalidationFailures)
+                        .description("Invalidation failures in this cache instance")
+                        .tag("cache", name).register(registry);
+                FunctionCounter.builder("mrr.scan.cache.native.hits", cache, c -> c.getNativeCache().stats().hitCount())
+                        .description("Native cache hits, not HTTP request count")
+                        .tag("cache", name).register(registry);
+                FunctionCounter.builder("mrr.scan.cache.native.misses", cache, c -> c.getNativeCache().stats().missCount())
+                        .description("Native cache misses, excludes bypassed reads")
+                        .tag("cache", name).register(registry);
+                Gauge.builder("mrr.scan.cache.entries", cache, c -> c.getNativeCache().estimatedSize())
+                        .description("Estimated native entries, including quarantined entries")
+                        .tag("cache", name).register(registry);
+            }
+        };
     }
 
     private CaffeineCache buildCache(String name, long duration, TimeUnit timeUnit) {

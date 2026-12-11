@@ -125,6 +125,77 @@ class ScanServiceCacheTest {
     }
 
     @Test
+    void transactionColdReadsNeverPublishAndDoNotShareInflightWithOrdinaryReaders() throws Exception {
+        var uncommitted=new Scan(); uncommitted.setId(1); uncommitted.setBah("123");
+        var committed=new Scan(); committed.setId(1); committed.setBah("456");
+        var entered=new CountDownLatch(1);
+        var release=new CountDownLatch(1);
+        when(scanMapper.findById(1)).thenAnswer(call->{
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+                entered.countDown();
+                if (!release.await(5,TimeUnit.SECONDS)) throw new AssertionError("not released");
+                return uncommitted;
+            }
+            return committed;
+        });
+        var executor=Executors.newSingleThreadExecutor();
+        try {
+            var task=executor.submit(()->{
+                org.springframework.transaction.support.TransactionSynchronizationManager.setActualTransactionActive(true);
+                try { return scanService.findById(1); }
+                finally { org.springframework.transaction.support.TransactionSynchronizationManager.setActualTransactionActive(false); }
+            });
+            assertThat(entered.await(5,TimeUnit.SECONDS)).isTrue();
+            assertThat(scanService.findById(1)).isEqualTo(committed);
+            release.countDown();
+            assertThat(task.get(5,TimeUnit.SECONDS)).isEqualTo(uncommitted);
+            assertThat(scanService.findById(1)).isEqualTo(committed);
+            verify(scanMapper,times(2)).findById(1);
+        } finally { release.countDown(); executor.shutdownNow(); }
+    }
+
+    @Test
+    void synchronizationOnlyScopeBypassesAndDoesNotPublishColdLookup() {
+        var old=new Scan(); old.setId(1);
+        var fresh=new Scan(); fresh.setId(1); fresh.setBah("123");
+        when(scanMapper.findById(1)).thenReturn(old,fresh);
+        var cache=context.getBean(CacheManager.class).getCache(CacheConfig.SCAN_BY_ID);
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+        try {
+            assertThat(scanService.findById(1)).isEqualTo(old);
+            assertThat(cache.get(1)).isNull();
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+        }
+        assertThat(scanService.findById(1)).isEqualTo(fresh);
+    }
+
+    @Test
+    void callerAndMapperMutationsCannotChangeCachedScanOrMutableDates() {
+        var source=new Scan(); source.setId(1); source.setBah("123");
+        source.setUploadDate(new java.util.Date(1234));
+        source.setMigratedAt(new java.sql.Timestamp(5678));
+        source.setMigrationUpdatedAt(new java.util.Date(9012));
+        source.setMigrationNextRetryAt(new java.util.Date(3456));
+        when(scanMapper.findById(1)).thenReturn(source);
+        var first=scanService.findById(1);
+        first.setBah("456"); first.getUploadDate().setTime(0);
+        source.getMigratedAt().setTime(0);
+        source.getMigrationUpdatedAt().setTime(0);
+        source.getMigrationNextRetryAt().setTime(0);
+        var second=scanService.findById(1);
+        assertThat(second).isNotSameAs(first).isNotSameAs(source);
+        assertThat(second.getBah()).isEqualTo("123");
+        assertThat(second.getUploadDate().getTime()).isEqualTo(1234);
+        assertThat(second.getMigratedAt().getTime()).isEqualTo(5678);
+        assertThat(second.getMigrationUpdatedAt().getTime()).isEqualTo(9012);
+        assertThat(second.getMigrationNextRetryAt().getTime()).isEqualTo(3456);
+        second.setBah("789");
+        assertThat(scanService.findById(1).getBah()).isEqualTo("123");
+        verify(scanMapper,times(1)).findById(1);
+    }
+
+    @Test
     void inFlightIdLookupCannotRepopulateAfterEviction() throws Exception {
         Scan old = new Scan();
         old.setId(1);
@@ -145,9 +216,9 @@ class ScanServiceCacheTest {
             assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
             cache.evict(1);
             release.countDown();
-            assertThat(pending.get(5, TimeUnit.SECONDS)).isSameAs(old);
-            assertThat(scanService.findById(1)).isSameAs(fresh);
-            assertThat(scanService.findById(1)).isSameAs(fresh);
+            assertThat(pending.get(5, TimeUnit.SECONDS)).isEqualTo(old);
+            assertThat(scanService.findById(1)).isEqualTo(fresh);
+            assertThat(scanService.findById(1)).isEqualTo(fresh);
             verify(scanMapper, times(2)).findById(1);
         } finally {
             release.countDown();
@@ -207,12 +278,18 @@ class ScanServiceCacheTest {
             // Measure the current non-sync cache. Future coalescing is allowed to reduce loads.
             started.await(1, TimeUnit.SECONDS);
             release.countDown();
-            for (var task : tasks) assertThat(task.get(5, TimeUnit.SECONDS)).isSameAs(scan);
+            var references=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Scan,Boolean>());
+            for (var task : tasks) {
+                var result=task.get(5, TimeUnit.SECONDS);
+                assertThat(result).isEqualTo(scan);
+                references.add(result);
+            }
+            assertThat(references).hasSize(workers);
             int coldLoads = calls.get();
             assertThat(coldLoads).isEqualTo(1);
             tasks.clear();
             for (int i = 0; i < workers; i++) tasks.add(executor.submit(() -> scanService.findById(1)));
-            for (var task : tasks) assertThat(task.get(5, TimeUnit.SECONDS)).isSameAs(scan);
+            for (var task : tasks) assertThat(task.get(5, TimeUnit.SECONDS)).isEqualTo(scan);
             assertThat(calls.get()).isEqualTo(coldLoads);
             System.out.printf("SYNTHETIC_CACHE_BASELINE concurrency=%d cold_mapper_calls=%d warm_mapper_calls=%d%n",
                     workers, coldLoads, calls.get() - coldLoads);
@@ -238,10 +315,10 @@ class ScanServiceCacheTest {
             var first = executor.submit(() -> scanService.findById(1));
             assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
             context.getBean(CacheManager.class).getCache(CacheConfig.SCAN_BY_ID).evict(1);
-            assertThat(executor.submit(() -> scanService.findById(1)).get(2, TimeUnit.SECONDS)).isSameAs(fresh);
+            assertThat(executor.submit(() -> scanService.findById(1)).get(2, TimeUnit.SECONDS)).isEqualTo(fresh);
             release.countDown();
-            assertThat(first.get(5, TimeUnit.SECONDS)).isSameAs(old);
-            assertThat(scanService.findById(1)).isSameAs(fresh);
+            assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo(old);
+            assertThat(scanService.findById(1)).isEqualTo(fresh);
             verify(scanMapper, times(2)).findById(1);
         } finally {
             release.countDown();
@@ -257,8 +334,8 @@ class ScanServiceCacheTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> scanService.findById(1))
                 .isInstanceOf(IllegalStateException.class);
         assertThat(scanService.findById(1)).isNull();
-        assertThat(scanService.findById(1)).isSameAs(fresh);
-        assertThat(scanService.findById(1)).isSameAs(fresh);
+        assertThat(scanService.findById(1)).isEqualTo(fresh);
+        assertThat(scanService.findById(1)).isEqualTo(fresh);
         verify(scanMapper, times(3)).findById(1);
     }
 

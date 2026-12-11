@@ -12,6 +12,11 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import org.springframework.cache.Cache.ValueRetrievalException;
 import com.zjcxph.imgapi.dto.resp.ArchiveLookupResult;
+import com.zjcxph.imgapi.entity.Scan;
+import java.util.Date;
+import org.springframework.cache.support.NoOpCache;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Preserves the configured Caffeine cache and its keys while fencing stale
@@ -19,7 +24,10 @@ import com.zjcxph.imgapi.dto.resp.ArchiveLookupResult;
  * The database call never holds this monitor.
  */
 public final class GenerationAwareScanCache extends CaffeineCache {
+    private static final Logger LOG = LoggerFactory.getLogger(GenerationAwareScanCache.class);
     private long generation;
+    private volatile boolean bypassed;
+    private volatile long invalidationFailures;
     private static final int MAX_PENDING = 1000;
     private record LoadKey(long generation, Object key) {}
     private final Map<LoadKey, CompletableFuture<Object>> pending = new HashMap<>();
@@ -38,35 +46,53 @@ public final class GenerationAwareScanCache extends CaffeineCache {
             }
 
             @Override
+            protected Object lookup(Object key) {
+                return GenerationAwareScanCache.this.lookup(key);
+            }
+
+            @Override
+            protected Object fromStoreValue(Object value) {
+                return GenerationAwareScanCache.this.fromStoreValue(value);
+            }
+
+            @Override
             public void put(Object key, Object value) {
-                synchronized (GenerationAwareScanCache.this) {
-                    if (observedGeneration == generation) {
-                        super.put(key, value);
-                    }
-                }
+                GenerationAwareScanCache.this.put(key, value, observedGeneration);
+            }
+
+            @Override
+            public ValueWrapper putIfAbsent(Object key, Object value) {
+                return GenerationAwareScanCache.this.putIfAbsent(key, value, observedGeneration);
             }
         };
     }
 
     @SuppressWarnings("unchecked")
     private <T> T load(Object key, Callable<T> loader) {
-        LoadKey loadKey;
-        CompletableFuture<Object> flight;
-        boolean leader;
+        Object cached = null;
+        LoadKey loadKey = null;
+        CompletableFuture<Object> flight = null;
+        boolean leader = false;
         synchronized (this) {
-            Object cached = getNativeCache().getIfPresent(key);
-            if (cached != null) return (T) fromStoreValue(cached);
-            loadKey = new LoadKey(generation, key);
-            flight = pending.get(loadKey);
-            leader = flight == null;
-            if (leader && pending.size() < MAX_PENDING) {
-                flight = new CompletableFuture<>();
-                pending.put(loadKey, flight);
+            if (!bypassed) {
+                cached = getNativeCache().getIfPresent(key);
+                if (cached == null) {
+                    loadKey = new LoadKey(generation, key);
+                    flight = pending.get(loadKey);
+                    leader = flight == null;
+                    if (leader && pending.size() < MAX_PENDING) {
+                        flight = new CompletableFuture<>();
+                        pending.put(loadKey, flight);
+                    }
+                }
             }
         }
+        // Stored values stay private. Copying a retained snapshot need not block other keys.
+        if (cached != null) return (T) fromStoreValue(cached);
+        if (loadKey == null) return new NoOpCache(getName()).get(key, loader);
         if (!leader) {
             try {
-                return (T) flight.get();
+                return (T) snapshot(flight.get());
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
                 throw new ValueRetrievalException(key, loader, interrupted);
@@ -77,12 +103,16 @@ public final class GenerationAwareScanCache extends CaffeineCache {
         // Above the bounded registry, preserve normal query semantics without tracking new keys.
         try {
             T value = loader.call();
+            boolean store = cacheable(value);
+            // The cache and the flight can share this private snapshot. Every caller gets
+            // its own copy or the leader's original mapper result.
+            Object shared = store || flight != null ? snapshot(value) : null;
             synchronized (this) {
-                if (generation == loadKey.generation() && cacheable(value)) {
-                    super.put(key, value);
+                if (store && acceptsWrite(loadKey.generation())) {
+                    getNativeCache().put(key, super.toStoreValue(shared));
                 }
                 if (flight != null) {
-                    flight.complete(value);
+                    flight.complete(shared);
                     pending.remove(loadKey, flight);
                 }
             }
@@ -98,6 +128,118 @@ public final class GenerationAwareScanCache extends CaffeineCache {
         }
     }
 
+    @Override
+    protected synchronized Object lookup(Object key) {
+        return bypassed ? null : super.lookup(key);
+    }
+
+    @Override
+    public <T> T get(Object key, Callable<T> loader) {
+        return load(key, loader);
+    }
+
+    @Override
+    protected Object toStoreValue(Object value) {
+        return super.toStoreValue(snapshot(value));
+    }
+
+    @Override
+    protected Object fromStoreValue(Object value) {
+        return snapshot(super.fromStoreValue(value));
+    }
+
+    @Override
+    public void put(Object key, Object value) {
+        put(key, value, currentGeneration());
+    }
+
+    private void put(Object key, Object value, long expectedGeneration) {
+        if (!acceptsWrite(expectedGeneration)) return;
+        Object stored = toStoreValue(value);
+        synchronized (this) {
+            if (acceptsWrite(expectedGeneration)) getNativeCache().put(key, stored);
+        }
+    }
+
+    @Override
+    public ValueWrapper putIfAbsent(Object key, Object value) {
+        return putIfAbsent(key, value, currentGeneration());
+    }
+
+    private ValueWrapper putIfAbsent(Object key, Object value, long expectedGeneration) {
+        if (!acceptsWrite(expectedGeneration)) return null;
+        Object stored = toStoreValue(value);
+        Object existing;
+        synchronized (this) {
+            if (!acceptsWrite(expectedGeneration)) return null;
+            existing = getNativeCache().asMap().putIfAbsent(key, stored);
+        }
+        return toValueWrapper(existing);
+    }
+
+    private synchronized long currentGeneration() {
+        return generation;
+    }
+
+    private synchronized boolean acceptsWrite(long expectedGeneration) {
+        return !bypassed && generation == expectedGeneration;
+    }
+
+    private static Object snapshot(Object value) {
+        if (value instanceof Scan scan) return copyScan(scan);
+        if (value instanceof ArchiveLookupResult lookup) {
+            return new ArchiveLookupResult(lookup.scans().stream().map(GenerationAwareScanCache::copyScan).toList(),
+                    lookup.strategy(), lookup.fallbackReason(), lookup.archiveId());
+        }
+        if (value instanceof List<?> list) return list.stream().map(GenerationAwareScanCache::snapshot).toList();
+        return value;
+    }
+
+    private static Scan copyScan(Scan scan) {
+        var copy = new Scan(scan.getId(), scan.getBrxh(), scan.getBah(), scan.getSjh(), scan.getFilename(),
+                scan.getBtype(), scan.getPages(), scan.getOpenerNo(), copyDate(scan.getUploadDate()),
+                scan.getUploadFlag(), scan.getFolder());
+        copy.setArchiveId(scan.getArchiveId());
+        copy.setSourceType(scan.getSourceType());
+        copy.setSourceNode(scan.getSourceNode());
+        copy.setSourceRef(scan.getSourceRef());
+        copy.setOssUrl(scan.getOssUrl());
+        copy.setFileSize(scan.getFileSize());
+        copy.setChecksumMd5(scan.getChecksumMd5());
+        copy.setMigrationStatus(scan.getMigrationStatus());
+        copy.setMigrationAttempts(scan.getMigrationAttempts());
+        copy.setMigrationErrorCode(scan.getMigrationErrorCode());
+        copy.setMigrationNextRetryAt(copyDate(scan.getMigrationNextRetryAt()));
+        copy.setMigrationUpdatedAt(copyDate(scan.getMigrationUpdatedAt()));
+        copy.setMigratedAt(copyDate(scan.getMigratedAt()));
+        return copy;
+    }
+
+    private static Date copyDate(Date date) {
+        return date == null ? null : (Date) date.clone();
+    }
+
+    /** Local operational state; contains no cache keys or medical data. */
+    public boolean isBypassed() {
+        return bypassed;
+    }
+
+    public long invalidationFailures() {
+        return invalidationFailures;
+    }
+
+    private void failInvalidation(RuntimeException failure) {
+        invalidationFailures++;
+        bypassed = true;
+        LOG.error("Scan cache bypassed after invalidation failure: cache={}, errorType={}",
+                getName(), failure.getClass().getSimpleName());
+    }
+
+    private void recovered() {
+        if (bypassed) LOG.info("Scan cache recovered after full invalidation: cache={}", getName());
+        bypassed = false;
+    }
+
     private boolean cacheable(Object value) {
         return value != null
                 && (!(value instanceof List<?> list) || !list.isEmpty())
@@ -107,35 +249,61 @@ public final class GenerationAwareScanCache extends CaffeineCache {
     /** Fence all pending puts, but remove only already cached matching results. */
     public synchronized void invalidateMatching(Predicate<Object> affected) {
         generation++;
-        var entries = getNativeCache().asMap();
-        entries.forEach((key, value) -> {
-            if (affected.test(value)) {
-                entries.remove(key, value);
-            }
-        });
+        try {
+            var entries = getNativeCache().asMap();
+            entries.forEach((key, value) -> {
+                if (affected.test(value)) entries.remove(key, value);
+            });
+        } catch (RuntimeException failure) {
+            failInvalidation(failure);
+            throw failure;
+        }
     }
 
     @Override
     public synchronized void evict(Object key) {
         generation++;
-        super.evict(key);
+        try {
+            super.evict(key);
+        } catch (RuntimeException failure) {
+            failInvalidation(failure);
+            throw failure;
+        }
     }
 
     @Override
     public synchronized boolean evictIfPresent(Object key) {
         generation++;
-        return super.evictIfPresent(key);
+        try {
+            return super.evictIfPresent(key);
+        } catch (RuntimeException failure) {
+            failInvalidation(failure);
+            throw failure;
+        }
     }
 
     @Override
     public synchronized void clear() {
         generation++;
-        super.clear();
+        try {
+            super.clear();
+            recovered();
+        } catch (RuntimeException failure) {
+            failInvalidation(failure);
+            throw failure;
+        }
     }
 
     @Override
     public synchronized boolean invalidate() {
         generation++;
-        return super.invalidate();
+        try {
+            boolean removed = super.invalidate();
+            recovered();
+            return removed;
+        } catch (RuntimeException failure) {
+            failInvalidation(failure);
+            throw failure;
+        }
     }
 }

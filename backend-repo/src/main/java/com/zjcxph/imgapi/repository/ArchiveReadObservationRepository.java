@@ -27,8 +27,14 @@ public class ArchiveReadObservationRepository {
     public ImageObservation images(long id) {
         return single(jdbc.query("""
                 SELECT a.id::text AS master_id,
-                    (SELECT count(*) FROM (
-                        SELECT 1 FROM app.mr_scan s
+                    (SELECT CASE WHEN count(*) >= 1001 THEN count(*)
+                                 WHEN bool_or(NOT consistent) THEN NULL ELSE count(*) END FROM (
+                        SELECT COALESCE(k.identity_state='COMPLETE' AND k.bah_key=m.bah_key
+                            AND k.shelf_key=m.shelf_key AND length(k.bah_key)<=8
+                            AND length(k.shelf_key)<=8,false) AS consistent
+                        FROM app.mr_scan s
+                        CROSS JOIN LATERAL app.archive_identity_key_v1(s.bah,s.sjh) k
+                        CROSS JOIN LATERAL app.archive_identity_key_v1(a.bah,a.sjh) m
                         WHERE s.archive_id=a.id AND s.uploadflag<>0
                         LIMIT ?
                     ) bounded) AS linked_count
@@ -40,8 +46,14 @@ public class ArchiveReadObservationRepository {
     public BoxObservation boxes(long id) {
         return single(jdbc.query("""
                 SELECT a.id::text AS master_id,
-                    (SELECT count(*)::integer FROM (
-                        SELECT 1 FROM app.mr_archive_box_record b
+                    (SELECT CASE WHEN count(*) >= 51 THEN count(*)::integer
+                                 WHEN bool_or(NOT consistent) THEN NULL ELSE count(*)::integer END FROM (
+                        SELECT COALESCE(k.identity_state='COMPLETE' AND k.bah_key=m.bah_key
+                            AND k.shelf_key=m.shelf_key AND length(k.bah_key)<=8
+                            AND length(k.shelf_key)<=8,false) AS consistent
+                        FROM app.mr_archive_box_record b
+                        CROSS JOIN LATERAL app.archive_identity_key_v1(b.bah,b.sjh) k
+                        CROSS JOIN LATERAL app.archive_identity_key_v1(a.bah,a.sjh) m
                         WHERE b.archive_id=a.id LIMIT 51
                     ) bounded) AS linked_count
                 FROM app.mr_archive a WHERE a.id=?

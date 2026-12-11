@@ -38,6 +38,11 @@ SCOPES = {
         "-Dit.test=AuditAppendOnlyChainExperiment",
         "-Dmrr.test.w3.audit.synthetic=true",
     ),
+    "w4-bypass": (
+        "-Dtest=AuthorizationInterceptorTest,AuditPayloadSanitizerTest,MigrationServiceImplTest",
+        "-Dit.test=ArchiveLegacyBypassExperiment",
+        "-Dmrr.test.w4.bypass.synthetic=true",
+    ),
     "w4-patient": (
         "-Dtest=PatientImportServiceTest,PatientLinkExecutionGuardTest,ArchivePatientObservationTest",
         "-Dit.test=ArchivePatientUnifiedCommandExperiment,ArchiveUnifiedEditExperiment,RepairOrderTransactionPostgresqlIT",
@@ -249,6 +254,12 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
         command([pg / "initdb", "-D", data, "-U", "imgapi", "--auth=scram-sha-256",
                  "--pwfile", pwfile, "--no-locale", "-E", "UTF8"], log="init.log")
         pwfile.unlink()
+        if scope == "w4-bypass":
+            # Private synthetic log only. Do not log rejected SQL statements or bind values.
+            with (data / "postgresql.conf").open("a", encoding="utf-8") as config:
+                config.write("\nlog_line_prefix = 'MRR_BYPASS|%p|%u|%c|%e| '\n"
+                             "log_min_error_statement = panic\nlog_error_verbosity = terse\n"
+                             "log_statement = 'none'\nlog_min_messages = error\n")
         port = local_port()
         attempted = True
         command([pg / "pg_ctl", "-D", data, "-l", lab / "postgres.log", "-w", "-t", "30",

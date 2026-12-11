@@ -20,6 +20,7 @@ public class CensusReviewController {
         return Result.success(service.context(kind,job,entity,before));
     }
     @PostMapping("/{kind}/{job}/{entity}")
+    @RequirePermissions({"system:manage","record:manage"})
     public Result<CensusReviewService.Event> decide(@PathVariable String kind,@PathVariable long job,
             @PathVariable long entity,@RequestBody Decision body,HttpServletResponse response){
         response.setHeader("Cache-Control","private, no-store");

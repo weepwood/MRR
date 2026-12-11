@@ -44,26 +44,32 @@ public class CensusCommandController {
     }
 
     @PostMapping("/scan/jobs")
+    @RequirePermissions({"system:manage","record:manage"})
     public Result<ScanCensusService.Job> createScan(@RequestBody ScanCreate body,HttpServletResponse response) {
         noStore(response);return Result.success(scan.create(body.automatic(),key(body.creationKey())));
     }
     @PostMapping("/shelf/jobs")
+    @RequirePermissions({"system:manage","record:manage"})
     public Result<ShelfCensusService.Job> createShelf(@RequestBody ShelfCreate body,HttpServletResponse response) {
         noStore(response);return Result.success(shelf.create(number(body.from(),false),number(body.to(),false),body.automatic(),key(body.creationKey())));
     }
     @PostMapping("/scan/{id}/advance")
+    @RequirePermissions({"system:manage","record:manage"})
     public Result<ScanCensusService.Job> advanceScan(@PathVariable long id,@RequestBody Advance body,HttpServletResponse response) {
         noStore(response);return Result.success(scan.advance(id,number(body.revision(),true),body.batchSize()==null?250:body.batchSize()));
     }
     @PostMapping("/shelf/{id}/advance")
+    @RequirePermissions({"system:manage","record:manage"})
     public Result<ShelfCensusService.Job> advanceShelf(@PathVariable long id,@RequestBody Transition body,HttpServletResponse response) {
         noStore(response);return Result.success(shelf.advance(id,number(body.revision(),true)));
     }
     @PostMapping("/scan/{id}/transition/{operation}")
+    @RequirePermissions({"system:manage","record:manage"})
     public Result<ScanCensusService.Job> transitionScan(@PathVariable long id,@PathVariable String operation,@RequestBody Transition body,HttpServletResponse response) {
         noStore(response);return Result.success(scan.transition(id,number(body.revision(),true),action(operation)));
     }
     @PostMapping("/shelf/{id}/transition/{operation}")
+    @RequirePermissions({"system:manage","record:manage"})
     public Result<ShelfCensusService.Job> transitionShelf(@PathVariable long id,@PathVariable String operation,@RequestBody Transition body,HttpServletResponse response) {
         noStore(response);return Result.success(shelf.transition(id,number(body.revision(),true),action(operation)));
     }

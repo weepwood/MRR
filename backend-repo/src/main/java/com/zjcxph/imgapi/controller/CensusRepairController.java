@@ -22,6 +22,7 @@ public class CensusRepairController {
         return Result.success(service.previewCensus(job,scanId));
     }
     @PostMapping
+    @RequirePermissions({"system:manage","record:manage"})
     public Result<DataQualityRepairOrderService.Order> propose(@PathVariable long job,@PathVariable int scanId,
             @RequestBody Proposal body,HttpServletResponse response) {
         response.setHeader("Cache-Control","private, no-store");

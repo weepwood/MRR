@@ -20,6 +20,9 @@ class MigrationTempFilesTest {
     @Test void refusesExistingBroadPermissionsAndSymlinkWithoutChangingTarget()throws Exception{
         assumeTrue(Files.getFileStore(root).supportsFileAttributeView("posix"));
         Path open=Files.createDirectory(root.resolve("open"),PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwxr-xr-x")));
+        // Explicit chmod: the process umask may narrow mkdir permissions.
+        Files.setPosixFilePermissions(open,PosixFilePermissions.fromString("rwxr-xr-x"));
+        assertThat(Files.getPosixFilePermissions(open)).isEqualTo(PosixFilePermissions.fromString("rwxr-xr-x"));
         assertThatThrownBy(()->MigrationTempFiles.create(open,"scan-1-",".jpg")).isInstanceOf(MigrationTempFiles.UnsafeDirectory.class);
         assertThat(Files.getPosixFilePermissions(open)).isEqualTo(PosixFilePermissions.fromString("rwxr-xr-x"));
         Path link=Files.createSymbolicLink(root.resolve("link"),open);

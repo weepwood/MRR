@@ -190,3 +190,26 @@ ae620067ea47cc490da39c84303f7edcbdf8af4b feat(病案治理): 保存身份写入�
 ?? docs/backend/patient-encounter-image-header.md
 ?? frontend-fantastic-admin/src/views/statistics/archive/components/__tests__/PatientCard.test.ts
 ```
+
+## 9. P0 影像前端身份链路隔离验收（2026-12-11）
+
+前端业务及测试提交：0189b3926a2f82c94277b34c6c0436c5fa855420。
+
+- 普通编号影像身份校验提前到渲染前，混杂住院影像整组拒绝；新查询同步清空旧影像、患者数据与状态，queryVersion丢弃迟到响应。精确头部请求使用字符串archiveId、BAH及SJH，错主档/REVIEW_REQUIRED不展示患者残留；独立头部不可用不否定已通过身份校验的影像。旧身份证查看器重复规范化候选、混杂影像均拒绝。
+- 原落盘进程退出0：48文件341/341 Vitest、TypeScript、Mock dev/pages各264/264、生产构建、Chrome86静态门禁及检查器11/11均退出0。Chrome86无实际浏览器实测，既有CSS警告保留（1处容器区间语法、39处选择器、50处color-mix声明）。
+- 隔离回环端口、Mock服务、Chromium/WebKit各14/14，合计28/28（每端6项新身份专项及8项旧查看器回归）；浏览器实际核对大于JS安全整数的字符串主档ID、BAH/SJH及渲染/拒绝状态。新增浏览器用例使用SPA popstate切换而非重新挂载；独立患者响应与影像响应设阻塞门。退出0。范围ESLint初次6处测试格式问题，修复后ESLint及Stylelint均0，受影响22/22单测及6+6浏览器用例复验退出0。生产代码无变化，复用先前构建与静态检查。
+- 证据目录 /tmp/mrr-front-p0-20261211.9icp9E（result、各环节日志、browser.json、browser.exit、browser-final.json、browser-final.exit）。仅合成/Mock数据，不访问生产、不发布部署、不启用患者写入。真实Chrome86、完整前后端HTTP与现场HIS仍未验，不等于正式发布放行。
+- 本轮剩余9个隔离文件（下列清单含即将随文档提交的专项说明，因此最终剩余8个）。原文件内容哈希核验一致，env.d.ts生成漂移保留。
+
+剩余隔离清单（排除本次随文档提交的专项说明）：
+
+```text
+ M ROADMAP.md
+ M backend-repo/src/main/java/com/zjcxph/imgapi/service/DataQualityRepairOrderService.java
+ M backend-repo/src/test/java/com/zjcxph/imgapi/integration/database/FlywayFreshDatabasePostgresqlIT.java
+ M backend-repo/src/test/java/com/zjcxph/imgapi/integration/database/RepairOrderTransactionPostgresqlIT.java
+ M docs/backend/patient-encounter-governance.md
+ M frontend-fantastic-admin/src/types/env.d.ts
+?? backend-repo/src/main/resources/db/migration/V20261210140000__patient_repair_execution.sql
+?? backend-repo/src/test/java/com/zjcxph/imgapi/unit/service/PatientLinkExecutionGuardTest.java
+```

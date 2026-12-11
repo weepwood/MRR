@@ -3,6 +3,10 @@ package com.zjcxph.imgapi.integration.database;
 import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.security.MedicalAccess;
 import com.zjcxph.imgapi.service.DataQualityRepairOrderService;
+import com.zjcxph.imgapi.service.PatientImportService;
+import org.springframework.mock.web.MockMultipartFile;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.*;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -13,11 +17,11 @@ import java.security.MessageDigest;
 /** Isolated command envelope, never a Bean or a replacement for the live service. */
 final class ArchiveUnifiedEditCommand {
     enum Family {
-        SCAN("mr_scan","pages"), BOX("mr_archive_box_record","remark");
+        SCAN("mr_scan","pages"), BOX("mr_archive_box_record","remark"), PATIENT("mr_patient","department");
         final String table, field;
         Family(String table,String field){this.table=table;this.field=field;}
     }
-    enum Action { EDIT, APPLY }
+    enum Action { EDIT, APPLY, CREATE_SOURCE }
     record Command(UUID operation, Family family, long source, Action action, long version,
                    String snapshot, Long order, Map<String,String> fields) {
         @Override public String toString(){return "UnifiedEditCommand[redacted]";}
@@ -29,17 +33,25 @@ final class ArchiveUnifiedEditCommand {
     private final DataQualityRepairOrderService orders;
     private final TransactionTemplate tx;
     private final boolean enabled;
+    private final PatientImportService patients;
+    static final String ABSENT="0".repeat(64);
+    static final List<String> PATIENT_COLUMNS=List.of("bah","sjh","name","idcard","ruyuan","admissiontime","department","bingqu","chuangwei");
+    static final Set<String> PATIENT_EDIT=Set.of("department","bingqu","chuangwei");
     ArchiveUnifiedEditCommand(JdbcTemplate db,MedicalAccess access,DataQualityRepairOrderService orders,
                               PlatformTransactionManager manager){this(db,access,orders,manager,false);}
     ArchiveUnifiedEditCommand(JdbcTemplate db,MedicalAccess access,DataQualityRepairOrderService orders,
                               PlatformTransactionManager manager,boolean enabled){
-        this.db=db;this.access=access;this.orders=orders;this.enabled=enabled;
+        this(db,access,orders,manager,enabled,null);
+    }
+    ArchiveUnifiedEditCommand(JdbcTemplate db,MedicalAccess access,DataQualityRepairOrderService orders,
+                              PlatformTransactionManager manager,boolean enabled,PatientImportService patients){
+        this.db=db;this.access=access;this.orders=orders;this.enabled=enabled;this.patients=patients;
         tx=new TransactionTemplate(manager);
         tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         tx.setTimeout(12);
     }
     private long authorize(Action action){
-        return (action==Action.EDIT?access.requireCurrentWrite("record:edit"):
+        return (action!=Action.APPLY?access.requireCurrentWrite("record:edit"):
             access.requireCurrentWrite("system:manage","record:manage")).getId();
     }
     private static Result reject(String reason){return new Result("REJECTED",reason);}
@@ -53,8 +65,14 @@ final class ArchiveUnifiedEditCommand {
     private static String digest(Command c){
         try{
             var md=MessageDigest.getInstance("SHA-256");
-            for(String value:Arrays.asList(c.family.name(),Long.toString(c.source),c.action.name(),Long.toString(c.version),
-                    c.snapshot,Objects.toString(c.order,null),c.fields.get(c.family.field))){
+            var values=new ArrayList<>(Arrays.asList(c.family.name(),Long.toString(c.source),c.action.name(),Long.toString(c.version),
+                    c.snapshot,Objects.toString(c.order,null)));
+            // Preserve old digest contract for the two previous command families.
+            if(c.family==Family.PATIENT){
+                values.add("PATIENT_FIELDS_V1");
+                new TreeMap<>(c.fields).forEach((key,value)->{values.add(key);values.add(value);});
+            }else values.add(c.fields.get(c.family.field));
+            for(String value:values){
                 if(value==null){md.update((byte)0);continue;}
                 byte[] bytes=value.getBytes(StandardCharsets.UTF_8);md.update((byte)1);
                 md.update(java.nio.ByteBuffer.allocate(4).putInt(bytes.length).array());md.update(bytes);
@@ -63,10 +81,19 @@ final class ArchiveUnifiedEditCommand {
         }catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}
     }
     private static boolean valid(Command c){
-        return c!=null&&c.operation!=null&&!c.operation.equals(new UUID(0,0))&&c.family!=null&&c.action!=null&&c.source>0
-            &&(c.family!=Family.SCAN||c.source<=Integer.MAX_VALUE)&&c.version>=0&&c.snapshot!=null&&c.snapshot.matches("[0-9a-f]{64}")&&c.fields!=null;
+        return c!=null&&c.operation!=null&&!c.operation.equals(new UUID(0,0))&&c.family!=null&&c.action!=null
+            &&(c.action==Action.CREATE_SOURCE?c.family==Family.PATIENT&&c.source==0&&c.version==0&&ABSENT.equals(c.snapshot):c.source>0)
+            &&(c.family==Family.BOX||c.source<=Integer.MAX_VALUE)&&c.version>=0&&c.snapshot!=null&&c.snapshot.matches("[0-9a-f]{64}")&&c.fields!=null;
     }
     private static boolean fieldsAllowed(Command c){
+        if(c.family==Family.PATIENT){
+            if(c.order!=null||c.action==Action.APPLY||c.fields.isEmpty()||c.fields.containsKey(null))return false;
+            if(c.action==Action.CREATE_SOURCE){
+                if(!PATIENT_COLUMNS.containsAll(c.fields.keySet())||c.fields.get("bah")==null)return false;
+            }else if(!PATIENT_EDIT.containsAll(c.fields.keySet()))return false;
+            return c.fields.values().stream().allMatch(v->v!=null&&v.length()<=2000);
+        }
+        if(c.action==Action.CREATE_SOURCE)return false;
         if(c.action==Action.APPLY)return c.order!=null&&c.order>0&&c.fields.isEmpty();
         if(c.order!=null||!c.fields.keySet().equals(Set.of(c.family.field)))return false;
         String value=c.fields.get(c.family.field);
@@ -85,6 +112,7 @@ final class ArchiveUnifiedEditCommand {
         var c=new Command(input.operation,input.family,input.source,input.action,input.version,input.snapshot,input.order,
             Collections.unmodifiableMap(new HashMap<>(input.fields)));
         if(!fieldsAllowed(c))return reject("FIELD_OWNERSHIP");
+        if(c.family==Family.PATIENT&&patients==null)return reject("PATIENT_ADAPTER_REQUIRED");
         String digest=digest(c);
         Result prior=tx.execute(t->{
             long actor=authorize(c.action);
@@ -103,6 +131,13 @@ final class ArchiveUnifiedEditCommand {
             var admission=db.queryForMap("SELECT actor_id,digest,state FROM app.mrr_test_w4_edit_command WHERE operation_id=? FOR NO KEY UPDATE",c.operation);
             if(!Objects.equals(admission.get("actor_id"),actor)||!digest.equals(admission.get("digest"))||!"IN_PROGRESS".equals(admission.get("state")))
                 throw new IllegalStateException("admission changed");
+            if(c.family==Family.PATIENT){
+                // Isolated, conservative table fences. The real importer takes the same advisory lock.
+                db.execute("SELECT pg_advisory_xact_lock(hashtext('mrr.patient.import'))");
+                db.execute("LOCK TABLE app.mr_archive IN SHARE MODE NOWAIT");
+                db.execute("LOCK TABLE app.mr_patient IN SHARE ROW EXCLUSIVE MODE NOWAIT");
+                if(c.action==Action.CREATE_SOURCE)return createPatient(c);
+            }
             // Same legacy order -> master -> source lock order for APPLY.
             if(c.action==Action.APPLY){
                 var rows=db.queryForList("SELECT entity_type,entity_id,status,approved_by,approved_at>clock_timestamp()-interval '24 hours' AS fresh FROM app.mrr_data_quality_repair_order WHERE id=? FOR UPDATE",c.order);
@@ -118,7 +153,15 @@ final class ArchiveUnifiedEditCommand {
             db.update("INSERT INTO app.mrr_test_w4_edit_revision(family,source_id) VALUES (?,?) ON CONFLICT DO NOTHING",c.family.name(),c.source);
             long rev=db.queryForObject("SELECT revision FROM app.mrr_test_w4_edit_revision WHERE family=? AND source_id=? FOR UPDATE",Long.class,c.family.name(),c.source);
             if(rev!=c.version||!current.equals(c.snapshot))return finish(c.operation,reject("REVISION_CHANGED"));
-            if(c.action==Action.EDIT){
+            if(c.family==Family.PATIENT){
+                var row=db.queryForMap("SELECT bah,sjh,archive_id FROM app.mr_patient WHERE id=?",c.source);
+                String reason=patientIdentity((String)row.get("bah"),(String)row.get("sjh"),(Long)row.get("archive_id"),c.source);
+                if(reason!=null)return finish(c.operation,reject(reason));
+                for(var e:new TreeMap<>(c.fields).entrySet()){
+                    if(db.update("UPDATE app.mr_patient SET "+e.getKey()+"=? WHERE id=?",e.getValue(),c.source)!=1)
+                        throw new IllegalStateException("patient source missing");
+                }
+            }else if(c.action==Action.EDIT){
                 String value=c.fields.get(c.family.field);
                 int n=c.family==Family.SCAN?
                     db.update("UPDATE app.mr_scan SET pages=? WHERE id=?",Integer.parseInt(value),c.source):
@@ -144,4 +187,49 @@ final class ArchiveUnifiedEditCommand {
             return tx.execute(t->finish(c.operation,reject("ORDER_CONFLICT")));
         }
     }
+    // Only complete M1 identity, no automatic association. Multiple plausible
+    // patient encounters are rejected even if there is no master yet.
+    private String patientIdentity(String bah,String sjh,Long linked,long self){
+        var k=db.queryForMap("SELECT * FROM app.archive_identity_key_v1(?,?)",bah,sjh);
+        var r=db.queryForMap("SELECT resolution_state,archive_id FROM app.resolve_archive_identity_v1(?,?)",bah,sjh);
+        if(!"COMPLETE".equals(k.get("identity_state")))return "IDENTITY_INCOMPLETE";
+        String state=(String)r.get("resolution_state");
+        if(!Set.of("NO_MATCH","UNIQUE_MATCH").contains(state))return "IDENTITY_"+state;
+        if(linked!=null&&(!"UNIQUE_MATCH".equals(state)||!linked.equals(r.get("archive_id"))))return "IDENTITY_LINK_CONFLICT";
+        String b=(String)k.get("bah_key"),s=(String)k.get("shelf_key");
+        boolean peer=Boolean.TRUE.equals(db.queryForObject("""
+            SELECT EXISTS (
+              SELECT 1 FROM app.mr_patient p
+              CROSS JOIN LATERAL app.archive_identity_key_v1(p.bah,p.sjh) k
+              WHERE p.id<>? AND (
+                app.numeric_code_key(p.sjh)=?
+                OR (length(?)<8 AND app.numeric_code_key(p.bah)=?)
+                OR (app.numeric_code_key(p.bah)=? AND
+                    (length(?)<8 OR k.identity_state<>'COMPLETE' OR k.shelf_key=?))
+                OR p.archive_id=CAST(? AS bigint)
+              ) LIMIT 1)
+            """,Boolean.class,self,s,s,s,b,b,s,r.get("archive_id")));
+        return peer?"IDENTITY_PATIENT_PEER":null;
+    }
+    private static String csv(String value){return "\""+Objects.toString(value,"").replace("\"","\"\"")+"\"";}
+    private Result createPatient(Command c){
+        String body=String.join(",",PATIENT_COLUMNS)+"\n"+String.join(",",PATIENT_COLUMNS.stream().map(k->csv(c.fields.get(k))).toList())+"\n";
+        var file=new MockMultipartFile("file","synthetic.csv","text/csv",body.getBytes(StandardCharsets.UTF_8));
+        try{
+            var dry=patients.importPatients(file,true);
+            if(!dry.canImport()||dry.validRows()!=1)return finish(c.operation,reject("SOURCE_INVALID"));
+            var row=db.queryForMap("SELECT bah,sjh FROM pg_temp.mrr_patient_import_stage");
+            String reason=patientIdentity((String)row.get("bah"),(String)row.get("sjh"),null,0);
+            if(reason!=null)return finish(c.operation,reject(reason));
+            var actual=patients.importPatients(file,false);
+            if(!actual.canImport()||actual.insertedRows()!=1)throw new IllegalStateException("patient import postcondition");
+            if(db.queryForObject("""
+                SELECT count(*) FROM app.mr_patient p JOIN pg_temp.mrr_patient_import_stage s
+                ON p.bah IS NOT DISTINCT FROM s.bah AND p.sjh IS NOT DISTINCT FROM s.sjh
+                WHERE p.archive_id IS NULL
+                """,Long.class)!=1)throw new IllegalStateException("patient source-only postcondition");
+            return finish(c.operation,new Result("COMMITTED","SOURCE_CREATED"));
+        }catch(IOException e){throw new UncheckedIOException(e);}
+    }
+
 }

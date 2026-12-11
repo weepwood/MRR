@@ -112,7 +112,7 @@ class ArchiveUnifiedEditExperiment extends PostgresqlIntegrationTestSupport {
     void denied(Runnable action,int code){
         assertThatThrownBy(action::run).isInstanceOfSatisfying(BusinessException.class,e->assertThat(e.getCode()).isEqualTo(code));
     }
-    @ParameterizedTest @EnumSource(Family.class)
+    @ParameterizedTest @EnumSource(value=Family.class,names={"SCAN","BOX"})
     void sharedVersionRejectsStaleWorkOrderAndEditReplay(Family f){
         var x=fixture(f,1);var v=command.version(f,x.source);
         String beforeMaster=master(x.master),before=unchanged(f,x.source,Action.EDIT);
@@ -134,7 +134,7 @@ class ArchiveUnifiedEditExperiment extends PostgresqlIntegrationTestSupport {
         assertThat(orders.events(x.order,0)).extracting(DataQualityRepairOrderService.Event::action).containsExactly("PROPOSED","APPROVED");
         System.out.printf("W4_EDIT_VERSION family=%s edit=1 replay=1 stale=1 fingerprint_reject=1 paired=3%n",f);
     }
-    @ParameterizedTest @EnumSource(Family.class)
+    @ParameterizedTest @EnumSource(value=Family.class,names={"SCAN","BOX"})
     void realOrderApplySharesFenceAndRejectsStaleOrdinaryEdit(Family f){
         var x=fixture(f,2);var v=command.version(f,x.source);
         String protectedSource=unchanged(f,x.source,Action.APPLY),beforeMaster=master(x.master);
@@ -153,7 +153,7 @@ class ArchiveUnifiedEditExperiment extends PostgresqlIntegrationTestSupport {
         assertThat(count("mrr_test_w4_edit_event")).isEqualTo(4);
         System.out.printf("W4_EDIT_APPLY family=%s real_apply=1 replay=1 stale_edit=1 paired=2%n",f);
     }
-    @ParameterizedTest @EnumSource(Family.class)
+    @ParameterizedTest @EnumSource(value=Family.class,names={"SCAN","BOX"})
     void whitelistAndRealRoleAuthorization(Family f){
         var x=fixture(f,3);var v=command.version(f,x.source);
         var before=row(f,x.source);
@@ -175,7 +175,7 @@ class ArchiveUnifiedEditExperiment extends PostgresqlIntegrationTestSupport {
         assertThat(count("mrr_test_w4_edit_event")).isEqualTo(2);
         System.out.printf("W4_EDIT_ACL family=%s whitelist_reject=11 auth_reject=3 wrong_approver=1 off=1%n",f);
     }
-    @ParameterizedTest @EnumSource(Family.class)
+    @ParameterizedTest @EnumSource(value=Family.class,names={"SCAN","BOX"})
     void outcomeFailureRollsBackRealOrderAndNoReplay(Family f){
         var x=fixture(f,4);var v=command.version(f,x.source);
         var apply=make(x,Action.APPLY,v,Map.of());
@@ -195,7 +195,7 @@ class ArchiveUnifiedEditExperiment extends PostgresqlIntegrationTestSupport {
         assertThat(row(f,x.source)).isEqualTo(before);
         System.out.printf("W4_EDIT_AUDIT family=%s outcome_failure=1 rolled_back=1 intent_gap=1 replay_no_write=1%n",f);
     }
-    @ParameterizedTest @EnumSource(Family.class)
+    @ParameterizedTest @EnumSource(value=Family.class,names={"SCAN","BOX"})
     void sameVersionCompetitionAndIdempotencyBinding(Family f) throws Exception{
         var x=fixture(f,5);var v=command.version(f,x.source);
         var a=make(x,Action.EDIT,v,edit(f,"7"));var b=make(x,Action.EDIT,v,edit(f,"8"));
@@ -225,7 +225,7 @@ class ArchiveUnifiedEditExperiment extends PostgresqlIntegrationTestSupport {
         }finally{start.countDown();pool.shutdownNow();assertThat(pool.awaitTermination(15,TimeUnit.SECONDS)).isTrue();}
         System.out.printf("W4_EDIT_RACE family=%s contenders=2 committed=1 stale=1 replay=1 idempotency_conflict=2 paired=2%n",f);
     }
-    @ParameterizedTest @EnumSource(Family.class)
+    @ParameterizedTest @EnumSource(value=Family.class,names={"SCAN","BOX"})
     void externalAbaSnapshotAndIntentFailure(Family f){
         var x=fixture(f,6);var v=command.version(f,x.source);var initial=row(f,x.source);
         // Each JDBC statement commits independently, simulating a bypass outside the candidate ledger.

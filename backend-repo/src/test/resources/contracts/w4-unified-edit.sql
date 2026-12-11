@@ -1,6 +1,6 @@
 -- Test-only generic source command ledger; W2 create-master claim semantics are not reused as source identities.
 CREATE TABLE app.mrr_test_w4_edit_revision(
- family text NOT NULL CHECK(family IN ('SCAN','BOX')), source_id bigint NOT NULL,
+ family text NOT NULL CHECK(family IN ('SCAN','BOX','PATIENT')), source_id bigint NOT NULL,
  revision bigint NOT NULL DEFAULT 0 CHECK(revision>=0), PRIMARY KEY(family,source_id));
 CREATE TABLE app.mrr_test_w4_edit_command(
  operation_id uuid PRIMARY KEY, actor_id bigint NOT NULL, digest char(64) NOT NULL,

@@ -42,7 +42,7 @@ class ArchiveImportFileConflictTest {
 
     @Test
     void boxAliasesStopBeforeStagingInBothModes() throws Exception {
-        var service = new ArchiveBoxDataExchangeService(jdbc,reader,access);
+        var service = new ArchiveBoxDataExchangeService(jdbc,reader,access,cache);
         for (boolean preview : new boolean[]{true,false}) {
             var result = service.importArchiveBoxes(csv("""
                     bah,sjh,box_no,expected_box_no,status,remark

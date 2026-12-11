@@ -114,7 +114,10 @@ class ScanServiceCacheTest {
         scan.setId(1);
         when(scanMapper.findByCode("00789508", "789508", "00000123", "123"))
                 .thenReturn(List.of(scan));
-        when(context.getBean(com.zjcxph.imgapi.service.ImageTypeService.class).manual(1, 2)).thenReturn(1);
+        when(context.getBean(com.zjcxph.imgapi.service.ImageTypeService.class).manual(1, 2)).thenAnswer(call -> {
+            com.zjcxph.imgapi.config.ScanQueryCacheInvalidation.afterCommit(context.getBean(CacheManager.class));
+            return 1;
+        });
 
         scanService.getImageListByCode("00789508", "789508", "00000123", "123");
         scanService.getImageListByCode("00789508", "789508", "00000123", "123");
@@ -122,6 +125,25 @@ class ScanServiceCacheTest {
         scanService.getImageListByCode("00789508", "789508", "00000123", "123");
 
         verify(scanMapper, times(2)).findByCode("00789508", "789508", "00000123", "123");
+    }
+
+    @Test
+    void proxiedScanMutationDoesNotClearBeforeOuterCommit() {
+        var cache=context.getBean(CacheManager.class).getCache(CacheConfig.SCAN_BY_ID);
+        var old=new Scan(); old.setId(1);
+        cache.put(1,old);
+        when(scanMapper.softDeleteById(1)).thenReturn(1);
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+        try {
+            assertThat(scanService.softDeleteById(1)).isTrue();
+            assertThat(cache.get(1).get()).isEqualTo(old);
+            var callbacks=org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations();
+            assertThat(callbacks).hasSize(1);
+            callbacks.forEach(org.springframework.transaction.support.TransactionSynchronization::afterCommit);
+            assertThat(cache.get(1)).isNull();
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+        }
     }
 
     @Test
@@ -428,8 +450,8 @@ class ScanServiceCacheTest {
         }
 
         @Bean
-        ScanService scanService(ScanMapper scanMapper,com.zjcxph.imgapi.service.ImageTypeService imageTypes) {
-            return new ScanServiceImpl(scanMapper,imageTypes, org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class));
+        ScanService scanService(ScanMapper scanMapper,com.zjcxph.imgapi.service.ImageTypeService imageTypes,CacheManager cacheManager) {
+            return new ScanServiceImpl(scanMapper,imageTypes, org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class), cacheManager);
         }
     }
 }

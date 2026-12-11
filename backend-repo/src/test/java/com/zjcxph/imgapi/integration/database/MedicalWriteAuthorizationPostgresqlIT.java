@@ -55,8 +55,8 @@ class MedicalWriteAuthorizationPostgresqlIT extends PostgresqlIntegrationTestSup
         var tx=new TransactionTemplate(manager);
         var access=new com.zjcxph.imgapi.security.MedicalAccess(users,roles);
         var patientService=new PatientService(patients,access);
-        var scanService=new ScanServiceImpl(scans,mock(ImageTypeService.class),access);
-        var boxService=new ArchiveBoxRecordServiceImpl(boxes,access);
+        var scanService=new ScanServiceImpl(scans,mock(ImageTypeService.class),access, org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class));
+        var boxService=new ArchiveBoxRecordServiceImpl(boxes,access,mock(org.springframework.cache.CacheManager.class));
         var repair=new DataQualityRepairOrderService(jdbc,new DataQualityServiceImpl(jdbc,new SimpleMeterRegistry()),mock(DeploymentReadinessService.class),mock(MaintenanceModeService.class),true,access);
         try {
             patient=jdbc.queryForObject("INSERT INTO app.mr_patient(bah,name) VALUES (?,'synthetic-original') RETURNING id",Integer.class,bah);

@@ -104,7 +104,7 @@ class BackendMixedHttpPostgresqlIT extends PostgresqlIntegrationTestSupport {
         mvc.addBeanFactoryPostProcessor(factory -> {
             factory.registerSingleton("loginInterceptor", login);
             factory.registerSingleton("qualityController", new DataQualityController(service));
-            factory.registerSingleton("scanController", new ScanController(new ScanServiceImpl(scans, null, org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class)), null));
+            factory.registerSingleton("scanController", new ScanController(new ScanServiceImpl(scans, null, org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class), org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class)), null));
         });
         var servlet = Tomcat.addServlet(context, "mvc", new DispatcherServlet(mvc));
         servlet.setLoadOnStartup(1);

@@ -12,9 +12,9 @@ import com.zjcxph.imgapi.service.ScanService;
 import com.zjcxph.imgapi.service.ImageTypeService;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
 import com.zjcxph.imgapi.utils.PaginationUtils;
-import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.CacheManager;
+import com.zjcxph.imgapi.config.ScanQueryCacheInvalidation;
 import org.springframework.cache.annotation.Cacheable;
-import org.springframework.cache.annotation.Caching;
 import org.springframework.stereotype.Service;
 import com.zjcxph.imgapi.security.MedicalAccess;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,10 +36,12 @@ public class ScanServiceImpl implements ScanService {
     private final ImageTypeService imageTypes;
 
     private final MedicalAccess medicalAccess;
+    private final CacheManager cacheManager;
 
-    public ScanServiceImpl(ScanMapper scanMapper,ImageTypeService imageTypes, MedicalAccess medicalAccess) {
+    public ScanServiceImpl(ScanMapper scanMapper,ImageTypeService imageTypes, MedicalAccess medicalAccess, CacheManager cacheManager) {
         this.scanMapper = scanMapper;
         this.medicalAccess = medicalAccess;
+        this.cacheManager = cacheManager;
         this.imageTypes=imageTypes;
     }
 
@@ -154,29 +156,17 @@ public class ScanServiceImpl implements ScanService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    @Caching(evict = {
-            @CacheEvict(value = "scanByBah", allEntries = true),
-            @CacheEvict(value = "scanByCode", allEntries = true),
-            @CacheEvict(value = "scanLookupByBah", allEntries = true),
-            @CacheEvict(value = "scanLookupByCode", allEntries = true),
-            @CacheEvict(value = "scanById", key = "#id")
-    })
     public int updateImageType(Integer id, Integer type) {
         return imageTypes.manual(id,type);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    @Caching(evict = {
-            @CacheEvict(value = "scanByBah", allEntries = true),
-            @CacheEvict(value = "scanByCode", allEntries = true),
-            @CacheEvict(value = "scanLookupByBah", allEntries = true),
-            @CacheEvict(value = "scanLookupByCode", allEntries = true)
-    })
     public Scan create(Scan scan) {
         medicalAccess.requireCurrentWrite("record:edit");
         normalizeStoredCodes(scan);
         if (scanMapper.insert(scan) > 0) {
+            ScanQueryCacheInvalidation.afterCommit(cacheManager);
             // archive_id 由数据库触发器解析，重新读取以返回数据库最终状态。
             return scanMapper.findById(scan.getId());
         }
@@ -185,32 +175,21 @@ public class ScanServiceImpl implements ScanService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    @Caching(evict = {
-            @CacheEvict(value = "scanByBah", allEntries = true),
-            @CacheEvict(value = "scanByCode", allEntries = true),
-            @CacheEvict(value = "scanLookupByBah", allEntries = true),
-            @CacheEvict(value = "scanLookupByCode", allEntries = true),
-            @CacheEvict(value = "scanById", key = "#id")
-    })
     public boolean softDeleteById(Integer id) {
         medicalAccess.requireCurrentWrite("record:edit");
-        return scanMapper.softDeleteById(id) > 0;
+        boolean deleted = scanMapper.softDeleteById(id) > 0;
+        if (deleted) ScanQueryCacheInvalidation.afterCommit(cacheManager);
+        return deleted;
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    @Caching(evict = {
-            @CacheEvict(value = "scanByBah", allEntries = true),
-            @CacheEvict(value = "scanByCode", allEntries = true),
-            @CacheEvict(value = "scanLookupByBah", allEntries = true),
-            @CacheEvict(value = "scanLookupByCode", allEntries = true),
-            @CacheEvict(value = "scanById", key = "#scan.id")
-    })
     public Scan update(Scan scan) {
         medicalAccess.requireCurrentWrite("record:edit");
         normalizeStoredCodes(scan);
         if (scan.getBtype()!=null) imageTypes.manual(scan.getId(),scan.getBtype());
         if (scanMapper.update(scan) > 0) {
+            ScanQueryCacheInvalidation.afterCommit(cacheManager);
             // 数据库可能根据新的 BAH/SJH 更新 archive_id，返回持久化后的完整记录。
             return scanMapper.findById(scan.getId());
         }

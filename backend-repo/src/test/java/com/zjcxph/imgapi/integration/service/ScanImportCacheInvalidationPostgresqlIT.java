@@ -1,12 +1,18 @@
 package com.zjcxph.imgapi.integration.service;
 
 import com.zjcxph.imgapi.config.CacheConfig;
+import com.zjcxph.imgapi.dto.req.ArchiveBoxRecordRequest;
 import com.zjcxph.imgapi.dto.resp.ArchiveLookupResult;
 import com.zjcxph.imgapi.dto.resp.DataExchangeImportResult;
+import com.zjcxph.imgapi.entity.Scan;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
+import com.zjcxph.imgapi.service.ArchiveBoxDataExchangeService;
+import com.zjcxph.imgapi.service.ArchiveBoxRecordService;
 import com.zjcxph.imgapi.service.ImageTypeService;
 import com.zjcxph.imgapi.service.ScanDataExchangeService;
 import com.zjcxph.imgapi.service.ScanService;
+import com.zjcxph.imgapi.service.StatisticsDataExchangeService;
+import com.zjcxph.imgapi.service.impl.ArchiveBoxRecordServiceImpl;
 import com.zjcxph.imgapi.service.impl.ScanServiceImpl;
 import com.zjcxph.imgapi.service.importer.TabularImportFileReader;
 import org.junit.jupiter.api.AfterEach;
@@ -25,26 +31,29 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 扫描记录数据交换导入与查询缓存的一致性集成测试。
- *
- * <p>背景：数据交换导入通过 JdbcTemplate 直接写入 {@code mr_scan}，绕过了
- * {@code ScanServiceImpl} 写路径上的 {@code @CacheEvict} 切面。若导入后不清理
- * {@code scanByBah} / {@code scanLookupByBah} 等缓存，已查询过的病案号将在缓存
- * TTL 内继续返回旧数据。</p>
+ * 扫描写入、主档相关导入及装箱操作的查询缓存事务边界。
  */
 @MybatisTest
 @Import({
         TabularImportFileReader.class,
         ScanDataExchangeService.class,
+        ArchiveBoxDataExchangeService.class,
+        StatisticsDataExchangeService.class,
+        ArchiveBoxRecordServiceImpl.class,
         ScanServiceImpl.class,
         CacheConfig.class
 })
@@ -70,6 +79,18 @@ class ScanImportCacheInvalidationPostgresqlIT extends PostgresqlIntegrationTestS
 
     @Autowired
     private CacheManager cacheManager;
+
+    @Autowired
+    private PlatformTransactionManager transactions;
+
+    @Autowired
+    private StatisticsDataExchangeService statisticsImport;
+
+    @Autowired
+    private ArchiveBoxDataExchangeService boxImport;
+
+    @Autowired
+    private ArchiveBoxRecordService boxRecords;
 
     @MockitoBean
     private ImageTypeService imageTypeService;
@@ -183,6 +204,152 @@ class ScanImportCacheInvalidationPostgresqlIT extends PostgresqlIntegrationTestS
             workers.shutdownNow();
             assertThat(workers.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
         }
+    }
+
+    @Test
+    void ordinaryScanUpdateEvictsOnlyAtOuterCommitAndPreservesCacheOnRollback() throws Exception {
+        seedTwoLookups();
+        int id = scanService.getImageLookupByBAH("1", "1").scans().getFirst().getId();
+        var idCache = cacheManager.getCache(CacheConfig.SCAN_BY_ID);
+        assertThat(scanService.findById(id).getFilename()).isEqualTo("a.jpg");
+        assertThat(idCache.get(id)).isNotNull();
+
+        var reader = Executors.newSingleThreadExecutor();
+        try {
+            for (boolean rollback : new boolean[]{true, false}) {
+                new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                    updateFilename(id, "updated.jpg");
+                    assertThat(scanService.findById(id).getFilename()).isEqualTo("updated.jpg");
+                    assertThat(idCache.get(id, Scan.class)).isNotNull()
+                            .extracting(Scan::getFilename).isEqualTo("a.jpg");
+                    assertThat(readFilename(reader, id)).isEqualTo("a.jpg");
+                    if (rollback) status.setRollbackOnly();
+                });
+                if (rollback) {
+                    assertThat(idCache.get(id, Scan.class)).isNotNull()
+                            .extracting(Scan::getFilename).isEqualTo("a.jpg");
+                    assertThat(readFilename(reader, id)).isEqualTo("a.jpg");
+                    assertThat(jdbcTemplate.queryForObject("select filename from app.mr_scan where id = ?",
+                            String.class, id)).isEqualTo("a.jpg");
+                } else {
+                    assertThat(idCache.get(id)).isNull();
+                    assertThat(lookupCache().get("1:1")).isNull();
+                    assertThat(readFilename(reader, id)).isEqualTo("updated.jpg");
+                }
+            }
+        } finally {
+            reader.shutdownNow();
+        }
+    }
+
+    @Test
+    void requiresNewCommitInvalidatesIndependentlyOfOuterRollback() {
+        seedTwoLookups();
+        int firstId = scanService.getImageLookupByBAH("1", "1").scans().getFirst().getId();
+        int secondId = scanService.getImageLookupByBAH("2", "2").scans().getFirst().getId();
+        var inner = new TransactionTemplate(transactions);
+        inner.setPropagationBehavior(Propagation.REQUIRES_NEW.value());
+        var reader = Executors.newSingleThreadExecutor();
+        try {
+            new TransactionTemplate(transactions).executeWithoutResult(outer -> {
+                updateFilename(firstId, "rolled-back.jpg");
+                assertThat(lookupCache().get("1:1")).isNotNull();
+                inner.executeWithoutResult(status -> updateFilename(secondId, "committed.jpg"));
+                assertThat(lookupCache().get("1:1")).isNull();
+                assertThat(readFilename(reader, firstId)).isEqualTo("a.jpg");
+                assertThat(readFilename(reader, secondId)).isEqualTo("committed.jpg");
+                outer.setRollbackOnly();
+            });
+            var idCache = cacheManager.getCache(CacheConfig.SCAN_BY_ID);
+            assertThat(idCache.get(firstId, Scan.class)).isNotNull()
+                    .extracting(Scan::getFilename).isEqualTo("a.jpg");
+            assertThat(idCache.get(secondId, Scan.class)).isNotNull()
+                    .extracting(Scan::getFilename).isEqualTo("committed.jpg");
+        } finally {
+            reader.shutdownNow();
+        }
+    }
+
+    private void updateFilename(int id, String name) {
+        var patch = new Scan();
+        patch.setId(id);
+        patch.setFilename(name);
+        assertThat(scanService.update(patch).getFilename()).isEqualTo(name);
+    }
+
+    private String readFilename(ExecutorService reader, int id) {
+        try {
+            return reader.submit(() -> scanService.findById(id).getFilename()).get(5, TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(interrupted);
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException failure) {
+            throw new AssertionError(failure);
+        }
+    }
+
+    @Test
+    void statisticsImportEvictsAfterCommitAndDryRunPreservesCache() throws IOException {
+        seedTwoLookups();
+        var file = csv("""
+                bah,cid,openerno,date,type,pages,sjh,patientname,inpatientdepartment,patientid,dischargedate
+                10000001,C01,U01,2026-01-02,合成类型,12,20000001,合成样本,,,
+                """);
+        assertThat(statisticsImport.importStatistics(file, true).canImport()).isTrue();
+        assertThat(lookupCache().get("1:1")).isNotNull();
+        assertThat(statisticsImport.importStatistics(file, false).insertedRows()).isEqualTo(1);
+        assertThat(lookupCache().get("1:1")).isNull();
+        assertThat(jdbcTemplate.queryForObject("select count(*) from app.mr_statistics", Long.class)).isEqualTo(1);
+    }
+
+    @Test
+    void boxImportEvictsOnlyAfterCommit() throws IOException {
+        seedTwoLookups();
+        var file = csv("""
+                bah,sjh,box_no,expected_box_no,status,remark
+                10000001,20000001,A,A,NORMAL,
+                """);
+        assertThat(boxImport.importArchiveBoxes(file, true).canImport()).isTrue();
+        assertThat(lookupCache().get("1:1")).isNotNull();
+        assertThat(boxImport.importArchiveBoxes(file, false).insertedRows()).isEqualTo(1);
+        assertThat(lookupCache().get("1:1")).isNull();
+        assertThat(jdbcTemplate.queryForObject("select count(*) from app.mr_archive_box_record", Long.class))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void boxWriteEvictsOnCommitAndKeepsWarmCacheOnRollback() {
+        seedTwoLookups();
+        var request = new ArchiveBoxRecordRequest();
+        request.setBah("10000001");
+        request.setSjh("20000001");
+        request.setBoxNo("A");
+        request.setStatus("NORMAL");
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            assertThat(boxRecords.create(request).getId()).isPositive();
+            assertThat(lookupCache().get("1:1")).isNotNull();
+            status.setRollbackOnly();
+        });
+        assertThat(lookupCache().get("1:1")).isNotNull();
+        assertThat(jdbcTemplate.queryForObject("select count(*) from app.mr_archive_box_record", Long.class))
+                .isZero();
+        var box = boxRecords.create(request);
+        assertThat(box.getId()).isPositive();
+        assertThat(lookupCache().get("1:1")).isNull();
+    }
+
+    private void seedTwoLookups() {
+        assertThat(importScans(false, """
+                sjh,bah,brxh,folder,filename,btype,filesize
+                100,1,B1,F1,a.jpg,0,10
+                200,2,B2,F2,b.jpg,0,20
+                """).insertedRows()).isEqualTo(2);
+        assertThat(scanService.getImageLookupByBAH("1", "1").resultCount()).isEqualTo(1);
+        assertThat(lookupCache().get("1:1")).isNotNull();
+    }
+
+    private MockMultipartFile csv(String content) {
+        return new MockMultipartFile("file", "synthetic.csv", "text/csv", content.getBytes(StandardCharsets.UTF_8));
     }
 
     private Cache lookupCache() {

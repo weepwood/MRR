@@ -4,6 +4,8 @@ import com.zjcxph.imgapi.dto.resp.DataExchangeImportResult;
 import com.zjcxph.imgapi.service.importer.DataExchangeImportSupport;
 import com.zjcxph.imgapi.service.importer.TabularImportFileReader;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.cache.CacheManager;
+import com.zjcxph.imgapi.config.ScanQueryCacheInvalidation;
 import org.springframework.stereotype.Service;
 import com.zjcxph.imgapi.security.MedicalAccess;
 import org.springframework.transaction.annotation.Transactional;
@@ -48,15 +50,18 @@ public class StatisticsDataExchangeService {
     private final JdbcTemplate jdbcTemplate;
     private final TabularImportFileReader fileReader;
     private final MedicalAccess medicalAccess;
+    private final CacheManager cacheManager;
 
     public StatisticsDataExchangeService(
             JdbcTemplate jdbcTemplate,
             TabularImportFileReader fileReader,
-            MedicalAccess medicalAccess
+            MedicalAccess medicalAccess,
+            CacheManager cacheManager
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.fileReader = fileReader;
         this.medicalAccess = medicalAccess;
+        this.cacheManager = cacheManager;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -131,6 +136,11 @@ public class StatisticsDataExchangeService {
         }
 
         ImportOutcome outcome = stageAndImport(new ArrayList<>(uniqueRows.values()), dryRun);
+        // Existing import triggers/upserts can change master identity even when
+        // no scan row was directly written. Never evict before commit.
+        if (!dryRun && !uniqueRows.isEmpty()) {
+            ScanQueryCacheInvalidation.afterCommit(cacheManager);
+        }
         return result(
                 file,
                 parsed.encoding(),

@@ -1,5 +1,7 @@
 package com.zjcxph.imgapi.integration.mapper;
 
+import com.zjcxph.imgapi.config.CacheConfig;
+
 import com.zjcxph.imgapi.security.MedicalAccess;
 
 import com.zjcxph.imgapi.common.AuthSession;
@@ -38,6 +40,7 @@ class ClassificationAuditPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired PlatformTransactionManager transactionManager;
     @TempDir Path temporary;
     ImageTypeService service; AuthSession actor; int scan; Long archive;
+    private ConcurrentMapCacheManager caches;
     @BeforeEach void setup() {
         actor=new AuthSession();actor.setId(9999999999L);actor.setUsername("synthetic-auditor");actor.setRoleCode("ADMIN");actor.setStatus("active");
         AuthContext.setCurrentUser(actor); MedicalAccess access=mock(MedicalAccess.class);
@@ -45,7 +48,8 @@ class ClassificationAuditPostgresqlIT extends PostgresqlIntegrationTestSupport {
         when(access.requireWrite(anyLong(),any(String[].class))).thenReturn(actor);
         OcrInput input=mock(OcrInput.class);
         when(input.prepare(anyInt(),any())).thenAnswer(i->new OcrInput.Prepared(temporary.resolve("synthetic.ocr"),"a".repeat(64)));
-        service=new ImageTypeService(mapper,ocr,access,input,new TransactionTemplate(transactionManager),new ConcurrentMapCacheManager());
+        caches = new ConcurrentMapCacheManager(CacheConfig.SCAN_BY_ID);
+        service=new ImageTypeService(mapper,ocr,access,input,new TransactionTemplate(transactionManager),caches);
         String code=UUID.randomUUID().toString();
         archive=jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES(?,?) RETURNING id",Long.class,code,code);
         scan=jdbc.queryForObject("INSERT INTO app.mr_scan(archive_id,bah,sjh,filename,folder,btype,uploadflag) SELECT id,bah,sjh,'synthetic.jpg','synthetic',0,1 FROM app.mr_archive WHERE id=? RETURNING id",Integer.class,archive);
@@ -70,12 +74,17 @@ class ClassificationAuditPostgresqlIT extends PostgresqlIntegrationTestSupport {
         assertThat(ocr.items(job.id(),0,50).getFirst().getFailureCode()).isEqualTo("CLASSIFICATION_FAILED");
     }
     @Test void persistsRealActorAndVersionAndAuditFailureRollsBackType() {
+        var scanCache = caches.getCache(CacheConfig.SCAN_BY_ID);
+        scanCache.put(scan, 0);
         service.manual(scan,15);
+        assertThat(scanCache.get(scan)).isNull();
         assertThat(mapper.scan(scan).getTypeVersion()).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT operator_user_id FROM app.mr_image_type_audit WHERE scan_id=?",Long.class,scan)).isEqualTo(actor.getId());
         jdbc.execute("ALTER TABLE app.mr_image_type_audit ADD CONSTRAINT ck_test_classification_failure CHECK(new_type<>11) NOT VALID");
         try {
+            scanCache.put(scan, 15);
             assertThatThrownBy(()->service.manual(scan,11)).isInstanceOf(Exception.class);
+            assertThat(scanCache.get(scan, Integer.class)).isEqualTo(15);
             assertThat(mapper.scan(scan).getBtype()).isEqualTo(15);
             assertThat(mapper.scan(scan).getTypeVersion()).isEqualTo(1);
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM app.mr_image_type_audit WHERE scan_id=?",Integer.class,scan)).isEqualTo(1);

@@ -757,6 +757,211 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
             db.execute("DROP TABLE "+SB+","+SV+","+SC+","+SP);
         }
     }
+    static final String GC="app.mrr_test_storage_gc_seen", GP="app.mrr_test_storage_gc_pin", GA="app.mrr_test_storage_gc_audit";
+    static final long GC_GRACE=86400; // Synthetic observation clock, not production retention policy.
+    record GcObject(com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock.Kind kind,String key){}
+    void gcLock(GcObject o){
+        db.queryForObject("SELECT generation FROM "+SC+" WHERE kind=? FOR UPDATE",Long.class,o.kind().name());
+    }
+    boolean gcReferenced(GcObject o){
+        return Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM "+SV+
+            " WHERE kind=? AND object_key=? UNION ALL SELECT 1 FROM "+GP+" WHERE kind=? AND object_key=?)",
+            Boolean.class,o.kind().name(),o.key(),o.kind().name(),o.key()));
+    }
+    void gcPin(com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock store,GcObject o){
+        tx.executeWithoutResult(t->{
+            gcLock(o);
+            if(gcEvent(o,"INTENT")!=0)throw denied();
+            try{if(!store.ownedUnchanged(o.kind(),o.key()))throw denied();}
+            catch(IOException e){throw new UncheckedIOException(e);}
+            db.update("INSERT INTO "+GP+" VALUES (?,?)",o.kind().name(),o.key());
+            db.update("DELETE FROM "+GC+" WHERE kind=? AND object_key=?",o.kind().name(),o.key());
+        });
+    }
+    List<GcObject> gcScan(com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock store,long now){
+        return tx.execute(t->{
+            var found=new ArrayList<GcObject>();
+            for(var kind:com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock.Kind.values()){
+                db.queryForObject("SELECT generation FROM "+SC+" WHERE kind=? FOR UPDATE",Long.class,kind.name());
+                try{
+                    for(String key:store.inventory(kind)){
+                        var o=new GcObject(kind,key);
+                        if(!store.ownedUnchanged(kind,key)||gcReferenced(o)){
+                            db.update("DELETE FROM "+GC+" WHERE kind=? AND object_key=?",kind.name(),key);
+                            continue;
+                        }
+                        db.update("INSERT INTO "+GC+" VALUES (?,?,?) ON CONFLICT DO NOTHING",kind.name(),key,now);
+                        found.add(o);
+                    }
+                }catch(IOException failure){throw new UncheckedIOException(failure);}
+            }
+            return List.copyOf(found);
+        });
+    }
+    long gcEvent(GcObject o,String phase){
+        return db.queryForObject("SELECT count(*) FROM "+GA+" WHERE kind=? AND object_key=? AND phase=?",
+            Long.class,o.kind().name(),o.key(),phase);
+    }
+    List<GcObject> gcPending(){
+        return db.query("SELECT i.kind,i.object_key FROM "+GA+" i WHERE i.phase='INTENT' AND NOT EXISTS(SELECT 1 FROM "+GA+
+            " o WHERE o.kind=i.kind AND o.object_key=i.object_key AND o.phase='OUTCOME') ORDER BY i.kind,i.object_key",
+            (r,n)->new GcObject(com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock.Kind.valueOf(r.getString(1)),r.getString(2)));
+    }
+    void gcAudit(GcObject o,String phase,String result){
+        assertThat(db.update("INSERT INTO "+GA+" VALUES (?,?,?,?)",o.kind().name(),o.key(),phase,result)).isEqualTo(1);
+    }
+    String gcSweep(com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock store,GcObject o,long now,
+        boolean failIntent,boolean failOutcome){
+        return tx.execute(t->{
+            gcLock(o); // Shared with publisher, reader admission and pin registration.
+            if(gcEvent(o,"OUTCOME")!=0)return "DONE";
+            if(gcReferenced(o))return "REFERENCED";
+            var seen=db.queryForList("SELECT first_seen FROM "+GC+" WHERE kind=? AND object_key=?",
+                Long.class,o.kind().name(),o.key());
+            if(seen.isEmpty())return "UNOBSERVED";
+            if(now<seen.getFirst()||now-seen.getFirst()<GC_GRACE)return "GRACE";
+            try{
+                boolean intent=gcEvent(o,"INTENT")!=0;
+                if(intent&&store.missing(o.kind(),o.key())){
+                    gcAudit(o,"OUTCOME","ABSENT_AFTER_INTENT");
+                    return "RECONCILED"; // Do not claim we know which actor removed it.
+                }
+                if(!store.ownedUnchanged(o.kind(),o.key()))return "IDENTITY_CHANGED";
+                if(!intent)tx.executeWithoutResult(inner->{
+                    gcAudit(o,"INTENT","ATTEMPT");
+                    if(failIntent)throw new IllegalStateException("synthetic intent rollback");
+                });
+                if(!store.deleteOwned(o.kind(),o.key()))throw new IllegalStateException("object identity changed");
+                gcAudit(o,"OUTCOME","DELETED");
+                if(failOutcome)throw new IllegalStateException("synthetic outcome rollback");
+                return "DELETED";
+            }catch(IOException failure){throw new UncheckedIOException(failure);}
+        });
+    }
+    @Test void orphanCollectionGraceReferenceRecheckAndDurableAudit()throws Exception{
+        startFence();
+        db.execute("""
+            CREATE TABLE app.mrr_test_storage_current(kind text PRIMARY KEY,generation bigint NOT NULL CHECK(generation>=0));
+            CREATE TABLE app.mrr_test_storage_version(kind text NOT NULL,generation bigint NOT NULL CHECK(generation>0),
+              object_key text NOT NULL UNIQUE,bytes integer NOT NULL,digest text NOT NULL,PRIMARY KEY(kind,generation));
+            CREATE TABLE app.mrr_test_storage_binding(credential uuid PRIMARY KEY,kind text NOT NULL,generation bigint NOT NULL,
+              FOREIGN KEY(kind,generation) REFERENCES app.mrr_test_storage_version(kind,generation));
+            CREATE TABLE app.mrr_test_storage_publication(operation uuid PRIMARY KEY,expected bigint NOT NULL,
+              generation bigint NOT NULL UNIQUE,digest text NOT NULL);
+            CREATE TABLE app.mrr_test_storage_gc_seen(kind text NOT NULL,object_key text NOT NULL,first_seen bigint NOT NULL,
+              PRIMARY KEY(kind,object_key));
+            CREATE TABLE app.mrr_test_storage_gc_pin(kind text NOT NULL,object_key text NOT NULL,PRIMARY KEY(kind,object_key));
+            CREATE TABLE app.mrr_test_storage_gc_audit(kind text NOT NULL,object_key text NOT NULL,phase text NOT NULL,result text NOT NULL,
+              PRIMARY KEY(kind,object_key,phase),
+              CHECK((phase='INTENT' AND result='ATTEMPT') OR (phase='OUTCOME' AND result IN ('DELETED','ABSENT_AFTER_INTENT'))));
+            INSERT INTO app.mrr_test_storage_current VALUES ('NAS',0),('OSS',0);
+            """);
+        var nas=com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock.Kind.NAS;
+        var oss=com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock.Kind.OSS;
+        byte[] original=new byte[64*1024];new Random(20261212L).nextBytes(original);
+        byte[] revised=original.clone();revised[0]^=1;
+        long now=1000000L, mature=now+GC_GRACE;
+        var pool=java.util.concurrent.Executors.newFixedThreadPool(2);
+        try(var store=new com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock(root)){
+            publishPair(store,0,UUID.randomUUID(),original,false,()->{});
+            UUID oldNas=bindStorage("NAS"),oldOss=bindStorage("OSS");
+            publishPair(store,1,UUID.randomUUID(),revised,false,()->{});
+            UUID currentNas=bindStorage("NAS"),currentOss=bindStorage("OSS");
+            assertThatThrownBy(()->publishPair(store,2,UUID.randomUUID(),original,true,()->{}))
+                .isInstanceOf(UncheckedIOException.class).hasCauseInstanceOf(FileAlreadyExistsException.class);
+            assertThatThrownBy(()->publishPair(store,2,UUID.randomUUID(),original,false,()->{throw new IllegalStateException("rollback");}))
+                .isInstanceOf(IllegalStateException.class);
+            pairVisibility(2,4,2);
+            var orphans=gcScan(store,now);
+            assertThat(orphans).hasSize(3);
+            assertThat(orphans.stream().filter(o->o.kind()==nas).count()).isEqualTo(2);
+            assertThat(orphans.stream().filter(o->o.kind()==oss).count()).isEqualTo(1);
+            var pending=new GcObject(nas,"v3-"+UUID.randomUUID());
+            var late=new GcObject(oss,"v3-"+UUID.randomUUID());
+            var changed=new GcObject(nas,"v3-"+UUID.randomUUID());
+            var unknown=new GcObject(oss,"v3-"+UUID.randomUUID());
+            var young=new GcObject(nas,"v3-"+UUID.randomUUID());
+            for(var o:List.of(pending,late,changed))store.put(o.kind(),o.key(),original);
+            gcPin(store,pending);
+            Files.write(root.resolve("oss-mock").resolve(unknown.key()),original,StandardOpenOption.CREATE_NEW);
+            assertThat(gcScan(store,now)).containsExactlyInAnyOrderElementsOf(
+                java.util.stream.Stream.concat(orphans.stream(),java.util.stream.Stream.of(late,changed)).toList());
+            for(var o:orphans)assertThat(gcSweep(store,o,mature-1,false,false)).isEqualTo("GRACE");
+            assertThat(gcSweep(store,orphans.getFirst(),now-1,false,false)).isEqualTo("GRACE");
+            gcPin(store,late); // New reference after scan, before sweep.
+            Files.write(root.resolve("nas-mock").resolve(changed.key()),revised,StandardOpenOption.TRUNCATE_EXISTING);
+            assertThat(gcSweep(store,late,mature,false,false)).isEqualTo("REFERENCED");
+            assertThat(gcSweep(store,pending,mature,false,false)).isEqualTo("REFERENCED");
+            assertThat(gcSweep(store,changed,mature,false,false)).isEqualTo("IDENTITY_CHANGED");
+            assertThat(gcSweep(store,unknown,mature,false,false)).isEqualTo("UNOBSERVED");
+            store.put(young.kind(),young.key(),original);
+            assertThat(gcScan(store,mature)).contains(young).doesNotContain(late,pending,changed,unknown);
+            assertThat(gcSweep(store,young,mature,false,false)).isEqualTo("GRACE");
+            for(var kind:List.of(nas,oss))for(long gen=1;gen<=2;gen++){
+                var version=storedVersion(kind.name(),gen);
+                assertThat(gcSweep(store,new GcObject(kind,version.key()),mature,false,false)).isEqualTo("REFERENCED");
+            }
+            var first=orphans.getFirst();
+            // Actual unavailable reference relation: both discovery and deletion must fail closed.
+            db.execute("ALTER TABLE "+GP+" RENAME TO mrr_test_storage_gc_pin_unavailable");
+            try{
+                assertThatThrownBy(()->gcScan(store,mature)).isInstanceOf(org.springframework.dao.DataAccessException.class);
+                assertThatThrownBy(()->gcSweep(store,first,mature,false,false)).isInstanceOf(org.springframework.dao.DataAccessException.class);
+                assertThat(store.ownedUnchanged(first.kind(),first.key())).isTrue();
+                assertThat(gcEvent(first,"INTENT")).isZero();
+            }finally{db.execute("ALTER TABLE app.mrr_test_storage_gc_pin_unavailable RENAME TO mrr_test_storage_gc_pin");}
+            assertThatThrownBy(()->gcSweep(store,first,mature,true,false)).isInstanceOf(IllegalStateException.class);
+            assertThat(gcEvent(first,"INTENT")).isZero();
+            assertThat(store.ownedUnchanged(first.kind(),first.key())).isTrue();
+            var ready=new java.util.concurrent.CountDownLatch(2);
+            var go=new java.util.concurrent.CountDownLatch(1);
+            var workers=new ArrayList<java.util.concurrent.Future<String>>();
+            for(int i=0;i<2;i++)workers.add(pool.submit(()->{ready.countDown();raceWait(go);return gcSweep(store,first,mature,false,false);}));
+            try{raceWait(ready);}finally{go.countDown();}
+            var outcomes=new ArrayList<String>();
+            for(var worker:workers)outcomes.add(worker.get(15,java.util.concurrent.TimeUnit.SECONDS));
+            assertThat(outcomes).containsExactlyInAnyOrder("DELETED","DONE");
+            var second=orphans.get(1);
+            assertThatThrownBy(()->gcSweep(store,second,mature,false,true)).isInstanceOf(IllegalStateException.class);
+            assertThat(store.missing(second.kind(),second.key())).isTrue();
+            assertThat(gcEvent(second,"INTENT")).isEqualTo(1);
+            assertThat(gcEvent(second,"OUTCOME")).isZero();
+            reject(()->gcPin(store,second));
+            assertThat(gcPending()).containsExactly(second);
+            assertThat(gcSweep(store,gcPending().getFirst(),mature,false,false)).isEqualTo("RECONCILED");
+            assertThat(gcPending()).isEmpty();
+            assertThat(gcSweep(store,second,mature,false,false)).isEqualTo("DONE");
+            assertThat(gcSweep(store,orphans.get(2),mature,false,false)).isEqualTo("DELETED");
+            for(var o:orphans){
+                assertThat(store.missing(o.kind(),o.key())).isTrue();
+                assertThatThrownBy(()->store.put(o.kind(),o.key(),original)).isInstanceOf(FileAlreadyExistsException.class);
+                assertThat(gcEvent(o,"INTENT")).isEqualTo(1);
+                assertThat(gcEvent(o,"OUTCOME")).isEqualTo(1);
+            }
+            assertThat(db.queryForObject("SELECT count(*) FROM "+GA,Long.class)).isEqualTo(6);
+            assertThat(db.queryForList("SELECT result FROM "+GA+" WHERE phase='OUTCOME' ORDER BY result",String.class))
+                .containsExactly("ABSENT_AFTER_INTENT","DELETED","DELETED");
+            pairVisibility(2,4,2);
+            rejectStorage(store,nas,oldNas);rejectStorage(store,oss,oldOss);
+            for(var kind:List.of(nas,oss)){
+                for(long gen=1;gen<=2;gen++){
+                    var v=storedVersion(kind.name(),gen);
+                    try(var in=store.open(kind,v.key())){assertThat(byteDigest(in.readAllBytes())).isEqualTo(v.digest());}
+                }
+                try(var in=openStorage(store,kind,kind==nas?currentNas:currentOss)){
+                    assertThat(byteDigest(in.readAllBytes())).isEqualTo(byteDigest(revised));
+                }
+                store.assertIdle();
+            }
+            assertThat(store.objectCount(nas)+store.objectCount(oss)).isEqualTo(9);
+            for(var o:List.of(pending,late,changed,unknown,young))
+                assertThat(store.missing(o.kind(),o.key())).isFalse();
+            System.out.printf("LD02 STORAGE_GC scanned=12 rollback_orphans=3 deleted=3 retained=9 version_refs=4 pin_refs=2 late_ref=1 unknown=1 changed=1 grace_reject=5 concurrent_collectors=2 duplicate_noop=1 intent_rollback=1 outcome_rollback=1 reconciled=1 reference_unavailable_reject=2 pending_audit=0 key_reuse_reject=3 gc_audit_events=6 versions_verified=4 current_reads=2%n");
+        }finally{
+            pool.shutdownNow();assertThat(pool.awaitTermination(15,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            db.execute("DROP TABLE "+GA+","+GP+","+GC+","+SB+","+SV+","+SC+","+SP);
+        }
+    }
     @Test void nasOssMockMonotonicGenerationAndInterruptedRecovery()throws Exception{
         startFence();
         db.execute("""

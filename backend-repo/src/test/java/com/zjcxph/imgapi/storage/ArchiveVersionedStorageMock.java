@@ -78,9 +78,44 @@ public final class ArchiveVersionedStorageMock implements AutoCloseable {
         config.setAccessKeyId("synthetic-test-key");config.setAccessKeySecret("synthetic-test-secret");
         reader=new OssObjectReader(config);oss=new OssArchiveImageSource(reader,properties,config);
     }
-    public void put(Kind kind,String key,byte[] bytes)throws IOException{
+    // Test-only ownership inventory. Keep identities even after deletion to forbid key reuse.
+    private final Map<String,String> owned=new java.util.HashMap<>();
+    private Path objectPath(Kind kind,String key)throws IOException{
         if(!key.matches("v[0-9]+-[a-f0-9-]+"))throw new IOException("Invalid synthetic key");
-        Files.write((kind==Kind.NAS?nasRoot:ossRoot).resolve(key),bytes,StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE);
+        return (kind==Kind.NAS?nasRoot:ossRoot).resolve(key);
+    }
+    private static String fingerprint(Path file)throws IOException{
+        var a=Files.readAttributes(file,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
+        if(!a.isRegularFile()||a.fileKey()==null)throw new IOException("Unverifiable object identity");
+        try{
+            return a.fileKey()+":"+a.creationTime()+":"+a.size()+":"+
+                java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)));
+        }catch(java.security.NoSuchAlgorithmException e){throw new AssertionError(e);}
+    }
+    public synchronized void put(Kind kind,String key,byte[] bytes)throws IOException{
+        Path file=objectPath(kind,key);
+        if(owned.containsKey(kind+":"+key))throw new FileAlreadyExistsException(key);
+        Files.write(file,bytes,StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE);
+        owned.put(kind+":"+key,fingerprint(file));
+    }
+    public synchronized java.util.List<String> inventory(Kind kind)throws IOException{
+        try(var files=Files.list(kind==Kind.NAS?nasRoot:ossRoot)){
+            return files.map(p->p.getFileName().toString()).sorted().toList();
+        }
+    }
+    public synchronized boolean ownedUnchanged(Kind kind,String key)throws IOException{
+        String expected=owned.get(kind+":"+key);
+        if(expected==null)return false;
+        Path file=objectPath(kind,key);
+        if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))return false;
+        return expected.equals(fingerprint(file));
+    }
+    public synchronized boolean missing(Kind kind,String key)throws IOException{
+        return Files.notExists(objectPath(kind,key),LinkOption.NOFOLLOW_LINKS);
+    }
+    public synchronized boolean deleteOwned(Kind kind,String key)throws IOException{
+        if(!ownedUnchanged(kind,key))return false;
+        Files.delete(objectPath(kind,key));return true;
     }
     public void fault(Kind kind){(kind==Kind.NAS?nasFault:ossFault).set(true);}
     public int opens(Kind kind){return (kind==Kind.NAS?nasOpens:ossGets).get();}

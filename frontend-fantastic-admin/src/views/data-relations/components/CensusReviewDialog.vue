@@ -10,7 +10,7 @@ import { isSessionAccessDenied } from '@/utils/session-access-denied'
 
 import { censusLabel } from './census-labels'
 
-const props = defineProps<{ target: CensusReviewTarget }>()
+const props = defineProps<{ target: CensusReviewTarget, readOnly?: boolean, boundEventId?: string }>()
 const emit = defineEmits<{ close: [], denied: [] }>()
 const open = computed({ get: () => true, set: (value: boolean) => { if (!value) { emit('close') } } })
 const allowed = computed(() => hasPermission('system:manage') && hasPermission('record:manage'))
@@ -45,7 +45,7 @@ const recheckLabels: Record<string, string> = {
 function recheckLabel(value?: string | null) { return value ? recheckLabels[value] ?? censusLabel(value) : '未获得观测' }
 const labels = { OPEN: '待核实', CONFIRMED: '已确认历史观测', DEFERRED: '已暂缓' }
 const tone = computed(() => context.value?.status === 'CONFIRMED' ? 'info' : context.value?.status === 'DEFERRED' ? 'warning' : 'neutral')
-const writable = computed(() => allowed.value && context.value?.writable && context.value.reviewable && !loading.value && !saving.value && !rechecking.value)
+const writable = computed(() => !props.readOnly && allowed.value && context.value?.writable && context.value.reviewable && !loading.value && !saving.value && !rechecking.value)
 let generation = 0
 let controller: AbortController | undefined
 
@@ -78,7 +78,7 @@ async function load(append = false, preserveError = false) {
   controller = new AbortController()
   loading.value = true
   if (!preserveError) { errorText.value = '' }
-  if (!append) { context.value = undefined; events.value = [] }
+  if (!append) { context.value = undefined; events.value = []; recheckResult.value = undefined; recheckError.value = '' }
   try {
     const { data } = await getCensusReview(props.target, before, controller.signal)
     if (current !== generation || !allowed.value) { return }
@@ -152,13 +152,14 @@ onBeforeUnmount(invalidate)
 </script>
 
 <template>
-  <MrrDialog v-model="open" title="历史异常复核" sizing="detail" width="620px" :closable="!saving" :close-on-click-overlay="false" :close-on-press-escape="!saving">
+  <MrrDialog v-model="open" :title="readOnly ? '工单历史来源' : '历史异常复核'" sizing="detail" width="620px" :closable="!saving" :close-on-click-overlay="false" :close-on-press-escape="!saving">
     <div class="review-content">
       <div class="review-identity">
         <span>任务 #{{ target.job }}</span>
         <strong>{{ target.kind === 'SCAN' ? '影像 ID' : '上架号' }} {{ target.entity }}</strong>
       </div>
-      <el-alert title="仅确认本次历史观测，不代表当前缺失、已修复或授权修改病案。" type="info" :closable="false" />
+      <el-alert v-if="readOnly" :title="`工单绑定复核事件 #${boundEventId ?? '未知'}。这里只读查看对应观测的最新复核及历史列表，不证明已定位到绑定事件或原审批仍有效。`" type="info" :closable="false" />
+      <el-alert v-else title="仅确认本次历史观测，不代表当前缺失、已修复或授权修改病案。" type="info" :closable="false" />
       <el-alert v-if="errorText" :title="errorText" type="error" :closable="false" />
       <div v-loading="loading" class="review-history" :aria-busy="loading">
         <template v-if="context">
@@ -169,7 +170,7 @@ onBeforeUnmount(invalidate)
           <p v-if="!context.reviewable">
             此观测无待复核信号，不需要人工确认。
           </p>
-          <p v-else-if="!context.writable">
+          <p v-else-if="!context.writable && !readOnly">
             复核写入已关闭或系统只读，仍可查看历史。
           </p>
           <div class="review-state">
@@ -229,7 +230,7 @@ onBeforeUnmount(invalidate)
       <el-button :disabled="saving" @click="emit('close')">
         关闭
       </el-button>
-      <template v-if="context?.status === 'OPEN'">
+      <template v-if="!readOnly && context?.status === 'OPEN'">
         <el-button :disabled="!writable" @click="decide('DEFER')">
           暂缓处理
         </el-button>
@@ -237,7 +238,7 @@ onBeforeUnmount(invalidate)
           确认历史异常
         </el-button>
       </template>
-      <el-button v-else-if="context" type="primary" :disabled="!writable" :loading="saving" @click="decide('REOPEN')">
+      <el-button v-else-if="!readOnly && context" type="primary" :disabled="!writable" :loading="saving" @click="decide('REOPEN')">
         重新核实
       </el-button>
     </template>

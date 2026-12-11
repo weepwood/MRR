@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { CensusReviewTarget } from '@/api/modules/census'
 import type { RepairAction, RepairEvent, RepairOrder } from '@/api/modules/repair-orders'
 import { actOnRepairOrder, getRepairEvents, listRepairOrders, proposeRepairOrder } from '@/api/modules/repair-orders'
 import AppEmpty from '@/components/AppEmpty/index.vue'
@@ -7,18 +8,39 @@ import MrrIllustration from '@/components/MrrIllustration/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import { actionDialog, ActionDialogCancelled } from '@/ui/components/ActionDialog'
 import { formatDateTime } from '@/utils/display-format'
+import { isPositiveBigintId } from '@/utils/positive-bigint-id'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
+import CensusReviewDialog from './components/CensusReviewDialog.vue'
 
 const props = defineProps<{ archiveId?: number, issueId?: number, deterministic?: boolean }>()
 const orders = ref<RepairOrder[]>([])
 const events = ref<RepairEvent[]>([])
 const selected = ref<RepairOrder | null>(null)
+const originOpen = ref(false)
+const originTarget = computed<CensusReviewTarget | undefined>(() => {
+  const row = selected.value
+  if (!row || row.entityType !== 'mr_scan' || row.issueId !== null
+    || !isPositiveBigintId(row.censusJobId) || !isPositiveBigintId(row.censusReviewEventId)
+    || typeof row.scanId !== 'number' || !Number.isInteger(row.scanId) || row.scanId <= 0 || row.scanId > 2147483647
+    || row.entityId !== String(row.scanId)) { return undefined }
+  return { kind: 'SCAN', job: row.censusJobId, entity: String(row.scanId) }
+})
+function hasCensusReference(row: RepairOrder) {
+  return row.censusJobId != null || row.censusReviewEventId != null
+}
 const actor = ref(0)
 const enabled = ref(false)
 const busy = ref(false)
 const failed = ref(false)
 const more = ref(false)
+function openOrigin() {
+  if (!busy.value && originTarget.value) { originOpen.value = true }
+}
+function denyOrigin() {
+  clear()
+  failed.value = true
+}
 const labels: Record<string, string> = {
   PROPOSED: '待审批',
   APPROVED: '已审批',
@@ -64,6 +86,7 @@ const auditMore = ref(false)
 let auditAppend = false
 
 function clearAudit() {
+  originOpen.value = false
   auditGeneration++
   selected.value = null
   events.value = []
@@ -86,7 +109,8 @@ function entityLabel(row: RepairOrder) {
 function originLabel(row: RepairOrder) {
   if (row.entityType === 'mr_patient') { return '患者材料复核' }
   if (!isLegacyRepair(row)) { return '未知来源' }
-  return row.censusJobId ? `普查 #${row.censusJobId}` : '质量检查'
+  if (!hasCensusReference(row)) { return '质量检查' }
+  return isPositiveBigintId(row.censusJobId) ? `普查 #${row.censusJobId}` : '普查来源待核实'
 }
 function orderStatusLabel(row: RepairOrder) {
   return row.entityType === 'mr_patient' && row.status === 'APPROVED' ? '技术复核通过' : labels[row.status] || row.status
@@ -169,6 +193,7 @@ async function readEvents(row: RepairOrder, append = false) {
   const current = ++auditGeneration
   const after = append ? events.value.at(-1)?.id ?? 0 : 0
   if (!append) {
+    originOpen.value = false
     events.value = []
     auditMore.value = false
   }
@@ -323,6 +348,25 @@ onBeforeUnmount(clear)
         <MrrStatusTag :tone="repairStatusTone(selected.status)" :label="orderStatusLabel(selected)" />
       </div>
       <p>{{ entityLabel(selected) }} · 目标主档 #{{ selected.targetArchiveId }}</p>
+      <section v-if="hasCensusReference(selected)" class="repair-evidence" aria-label="普查工单来源">
+        <div class="repair-audit-heading">
+          <strong>历史普查来源</strong>
+          <el-button v-if="originTarget" link type="primary" :disabled="busy" @click="openOrigin">
+            查看历史观测
+          </el-button>
+        </div>
+        <div v-if="originTarget" class="repair-evidence-grid">
+          <div><span>普查任务</span><strong>#{{ originTarget.job }}</strong></div>
+          <div><span>影像记录</span><strong>#{{ originTarget.entity }}</strong></div>
+          <div><span>绑定复核事件</span><strong>#{{ selected.censusReviewEventId }}</strong></div>
+        </div>
+        <p v-else class="repair-audit-note">
+          来源引用不完整或不一致，无法安全定位历史观测。
+        </p>
+        <p class="repair-audit-note">
+          工单绑定的是申请时的历史复核事件；最新复核及当前复验是独立观察，不代表原审批仍然有效。
+        </p>
+      </section>
       <p v-if="!isLegacyRepair(selected)" class="repair-audit-note">
         此类型须使用专用流程；当前仅展示工单与审计，技术复核不等于正式关联授权。
       </p>
@@ -375,6 +419,14 @@ onBeforeUnmount(clear)
         </el-button>
       </div>
     </section>
+    <CensusReviewDialog
+      v-if="originOpen && originTarget && selected"
+      :target="originTarget"
+      :bound-event-id="selected.censusReviewEventId ?? undefined"
+      :read-only="true"
+      @close="originOpen = false"
+      @denied="denyOrigin"
+    />
   </MrrSectionCard>
 </template>
 

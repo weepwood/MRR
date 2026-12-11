@@ -32,6 +32,7 @@ function panel(issueId = 20) {
         'el-table-column': true,
         'el-timeline': true,
         'el-timeline-item': true,
+        'CensusReviewDialog': { props: ['target', 'boundEventId', 'readOnly'], template: '<div data-origin-dialog>{{ target.job }} / {{ target.entity }} / {{ boundEventId }} / {{ readOnly }}</div>' },
       },
     },
   })
@@ -111,6 +112,47 @@ describe('修复工单异常重开', () => {
     expect(vm.actions({ ...patient, entityType: 'future_type' })).toEqual([])
     await vm.change('apply', patient)
     expect(confirm).not.toHaveBeenCalled()
+    expect(api.actOnRepairOrder).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('普查工单保留精确来源引用并仅打开只读历史观测', async () => {
+    const census = { ...verified, issueId: null, entityType: 'mr_scan', entityId: '4', censusJobId: '9007199254740993', censusReviewEventId: '9007199254740995' }
+    api.listRepairOrders.mockResolvedValue({ data: { enabled: false, actorId: 13, orders: [census] } })
+    const wrapper = panel()
+    await flushPromises()
+    const vm = wrapper.vm as any
+    await vm.select(census)
+    expect(wrapper.get('[aria-label="普查工单来源"]').text()).toContain('9007199254740995')
+    await wrapper.findAll('button').find(b => b.text() === '查看历史观测')!.trigger('click')
+    expect(wrapper.get('[data-origin-dialog]').text()).toBe('9007199254740993 / 4 / 9007199254740995 / true')
+    expect(api.proposeRepairOrder).not.toHaveBeenCalled()
+    expect(api.actOnRepairOrder).not.toHaveBeenCalled()
+    await vm.select(proposed)
+    expect(wrapper.find('[data-origin-dialog]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('来源引用缺失、冲突或非影像记录不得定位历史观测', async () => {
+    const census = { ...verified, issueId: null, entityType: 'mr_scan', entityId: '4', censusJobId: '9', censusReviewEventId: '10' }
+    const wrapper = panel()
+    await flushPromises()
+    const vm = wrapper.vm as any
+    for (const delta of [
+      { censusReviewEventId: null },
+      { censusJobId: '01' },
+      { censusJobId: '9223372036854775808' },
+      { censusReviewEventId: 9007199254740992 },
+      { entityId: '5' },
+      { entityType: 'mr_archive_box_record' },
+      { issueId: 10 },
+      { scanId: -1 },
+    ]) {
+      await vm.select({ ...census, ...delta, id: 99 })
+      expect(wrapper.text()).toContain('来源引用不完整或不一致')
+      expect(wrapper.text()).not.toContain('查看历史观测')
+      await vm.select(proposed)
+    }
     expect(api.actOnRepairOrder).not.toHaveBeenCalled()
     wrapper.unmount()
   })

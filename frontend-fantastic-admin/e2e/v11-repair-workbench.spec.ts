@@ -402,3 +402,32 @@ test('异常样本并发刷新普通失败后访问拒绝必须清除已加载�
   await region.getByRole('button', { name: '刷新样本' }).click()
   await expect(region.getByRole('status')).toHaveText('匹配 1 / 已加载 1 个样本')
 })
+
+test('普查工单只读追溯绑定来源，不将最新复核作为原审批证据', async ({ page }) => {
+  let writes = 0
+  const order = { id: 901, issueId: null, scanId: 4, entityType: 'mr_scan', entityId: '4', censusJobId: '9007199254740993', censusReviewEventId: '9007199254740995', targetArchiveId: 2, status: 'VERIFIED', proposedBy: 11, approvedBy: 12 }
+  await page.route('**/api/v1/system/data-quality/repair-orders**', async (route) => {
+    if (route.request().method() === 'POST') { writes++ }
+    const data = new URL(route.request().url()).pathname.endsWith('/events') ? [] : { enabled: false, actorId: 12, orders: [order] }
+    await route.fulfill({ json: { code: 200, data } })
+  })
+  await page.route('**/api/v1/system/data-relations/census/reviews/SCAN/9007199254740993/4*', async (route) => {
+    if (route.request().method() === 'POST') { writes++ }
+    await route.fulfill({ json: { code: 200, data: { writable: true, reviewable: true, status: 'OPEN', revision: 3, events: [], nextBefore: null } } })
+  })
+  await page.goto('/data-relations')
+  await page.getByRole('tab', { name: '修复工单', exact: true }).click()
+  const pane = page.getByRole('tabpanel').filter({ visible: true })
+  await pane.getByRole('button', { name: '审计', exact: true }).click()
+  const origin = pane.getByRole('region', { name: '普查工单来源' })
+  await expect(origin).toContainText('9007199254740995')
+  await origin.getByRole('button', { name: '查看历史观测' }).click()
+  const dialog = page.getByRole('dialog', { name: '工单历史来源' })
+  await expect(dialog).toContainText('不证明已定位到绑定事件')
+  await expect(dialog).toContainText('版本 3')
+  await expect(dialog.getByRole('button', { name: '确认历史异常' })).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: '暂缓处理' })).toHaveCount(0)
+  await dialog.getByRole('button', { name: '关闭', exact: true }).last().click()
+  await expect(dialog).toBeHidden()
+  expect(writes).toBe(0)
+})

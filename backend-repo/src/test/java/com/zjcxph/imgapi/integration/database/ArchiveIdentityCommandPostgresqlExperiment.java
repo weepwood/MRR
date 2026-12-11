@@ -232,4 +232,115 @@ class ArchiveIdentityCommandPostgresqlExperiment extends PostgresqlIntegrationTe
             System.out.printf(Locale.ROOT,"W3_CAPACITY n=%d workers=%d seconds=%.3f ops_s=%.2f p50_ms=%.3f p95_ms=%.3f errors=0%n",n,workers,seconds,n/seconds,sorted.get(4999)/1e6,sorted.get(9499)/1e6);
         }finally{pool.shutdownNow();pool.awaitTermination(10,TimeUnit.SECONDS);for(long id:ids)if(id!=actor)jdbc.update("DELETE FROM app.mr_auth_user WHERE id=?",id);}
     }
+
+    long newActor(String role){
+        return jdbc.queryForObject("INSERT INTO app.mr_auth_user(username,password_hash,role_code,status,must_change_password) VALUES (?,'!synthetic-disabled!',?,'active',false) RETURNING id",Long.class,"synthetic-w3-fence-"+UUID.randomUUID(),role);
+    }
+    void awaitLatch(CountDownLatch l){
+        try{if(!l.await(5,TimeUnit.SECONDS))throw new IllegalStateException("barrier timeout");}
+        catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalStateException(e);}
+    }
+    void waitBlocked(String application)throws Exception{
+        long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(3);
+        while(System.nanoTime()<end){
+            if(jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE application_name=? AND wait_event_type='Lock'",Long.class,application)>0)return;
+            Thread.sleep(10);
+        }
+        throw new AssertionError("expected PostgreSQL lock wait not observed");
+    }
+    @Test void revocationBeforeAdmissionAndAfterExecutionFence() throws Exception{
+        String role="W3_SYNTHETIC_WRITER";
+        jdbc.update("INSERT INTO app.mr_auth_role(code,name,permissions) VALUES (?,?,'system:manage,record:manage')",role,role);
+        long writer=newActor(role);
+        var candidate=new ArchiveIdentityCommandCandidate(jdbc,access,manager,true,(a,m,b,k)->true);
+        var pool=Executors.newFixedThreadPool(2);
+        try{
+            for(String change:List.of("role","disabled","password","token")){
+                String token=UUID.randomUUID().toString().replace("-","").repeat(2);
+                try(var conn=ds.getConnection()){
+                    conn.setAutoCommit(false);
+                    try(var st=conn.createStatement()){
+                        st.execute("SELECT code FROM app.mr_auth_role WHERE code='ADMIN' FOR NO KEY UPDATE");
+                        if(change.equals("role"))st.execute("UPDATE app.mr_auth_role SET permissions='' WHERE code='"+role+"'");
+                        if(change.equals("disabled"))st.execute("UPDATE app.mr_auth_user SET status='disabled' WHERE id="+writer);
+                        if(change.equals("password"))st.execute("UPDATE app.mr_auth_user SET password_version=password_version+1 WHERE id="+writer);
+                        if(change.equals("token"))st.execute("INSERT INTO app.token_revocation VALUES ('"+token+"',clock_timestamp()+interval '1 hour')");
+                    }
+                    var c=command("7654321",null);
+                    var started=new CountDownLatch(1);
+                    var future=pool.submit(()->{
+                        var session=new AuthSession();session.setId(writer);session.setPasswordVersion(1);
+                        AuthContext.setCurrentUser(session,token);
+                        started.countDown();
+                        try{return candidate.create(c);}finally{AuthContext.clear();}
+                    });
+                    assertThat(started.await(2,TimeUnit.SECONDS)).isTrue();
+                    // Observe the actual common-role row lock wait before committing revocation.
+                    long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(1);
+                    boolean blocked=false;
+                    while(System.nanoTime()<end){
+                        blocked=jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' AND lower(query) LIKE '%mr_auth_role%for share%'",Long.class)>0;
+                        if(blocked)break;Thread.sleep(10);
+                    }
+                    assertThat(blocked).as(change).isTrue();
+                    conn.commit();
+                    assertThatThrownBy(()->future.get(5,TimeUnit.SECONDS)).hasRootCauseInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+                    assertThat(count("mr_archive")).isZero();assertThat(count("mrr_w2_event")).isZero();
+                }
+                jdbc.update("UPDATE app.mr_auth_role SET permissions='system:manage,record:manage' WHERE code=?",role);
+                jdbc.update("UPDATE app.mr_auth_user SET status='active',password_version=1 WHERE id=?",writer);
+                jdbc.update("DELETE FROM app.token_revocation WHERE token_hash=?",token);
+                System.out.println("W3_REVOKE before="+change+" blocked=1 rejected=1 writes=0");
+            }
+            var entered=new CountDownLatch(1);var release=new CountDownLatch(1);
+            var live=new ArchiveIdentityCommandCandidate(jdbc,access,manager,true,(a,m,b,k)->{entered.countDown();awaitLatch(release);return true;});
+            var work=pool.submit(()->asActor(writer,()->live.create(command("7654322",null))));
+            try{
+                assertThat(entered.await(3,TimeUnit.SECONDS)).isTrue();
+                var revoke=pool.submit(()->{
+                    try(var conn=ds.getConnection();var st=conn.createStatement()){
+                        conn.setAutoCommit(false);st.execute("SET LOCAL application_name='synthetic-w3-revoke'");
+                        st.execute("SELECT code FROM app.mr_auth_role WHERE code='ADMIN' FOR NO KEY UPDATE");
+                        st.execute("UPDATE app.mr_auth_role SET permissions='' WHERE code='"+role+"'");
+                        conn.commit();return true;
+                    }
+                });
+                waitBlocked("synthetic-w3-revoke");
+                release.countDown();
+                assertThat(work.get(5,TimeUnit.SECONDS).state()).isEqualTo(State.COMMITTED);
+                assertThat(revoke.get(5,TimeUnit.SECONDS)).isTrue();
+                assertThatThrownBy(()->asActor(writer,()->candidate.create(command("7654323",null)))).isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+                assertThat(count("mr_archive")).isEqualTo(1L);
+                assertThat(count("mrr_w2_event")).isEqualTo(2L);
+                System.out.println("W3_REVOKE after_fence=1 committed_before_revoke=1 next_denied=1");
+            }finally{release.countDown();}
+        }finally{pool.shutdownNow();pool.awaitTermination(10,TimeUnit.SECONDS);jdbc.update("DELETE FROM app.mr_auth_user WHERE id=?",writer);jdbc.update("DELETE FROM app.mr_auth_role WHERE code=?",role);}
+    }
+    @Test void recoveryWaitsForLiveExecutorAndClosesTrueOutcome() throws Exception{
+        long operator=newActor("ADMIN");
+        var entered=new CountDownLatch(1);var release=new CountDownLatch(1);
+        var live=new ArchiveIdentityCommandCandidate(jdbc,access,manager,true,(a,m,b,k)->{entered.countDown();awaitLatch(release);return true;});
+        var c=command("7654324",null);
+        var pool=Executors.newFixedThreadPool(2);
+        try{
+            var work=pool.submit(()->asActor(actor,()->live.create(c)));
+            assertThat(entered.await(3,TimeUnit.SECONDS)).isTrue();
+            jdbc.update("UPDATE app.mrr_w2_event SET observed_at=clock_timestamp()-interval '11 minutes' WHERE operation_id=?",c.operationId());
+            assertThat(live.detectGaps()).isEqualTo(1);
+            var recovery=pool.submit(()->asActor(operator,()->live.recoverGap(c.operationId())));
+            long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(1);boolean blocked=false;
+            while(System.nanoTime()<end){
+                blocked=jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' AND lower(query) LIKE '%mrr_w2_command%for no key update%'",Long.class)>0;
+                if(blocked)break;Thread.sleep(10);
+            }
+            assertThat(blocked).isTrue();
+            release.countDown();
+            assertThat(work.get(5,TimeUnit.SECONDS).state()).isEqualTo(State.COMMITTED);
+            assertThat(recovery.get(5,TimeUnit.SECONDS)).isTrue();
+            paired(c.operationId(),"COMMITTED");
+            assertThat(count("mr_archive")).isEqualTo(1L);assertThat(count("mrr_w2_claim")).isEqualTo(1L);
+            assertThat(live.recoverGap(c.operationId())).isFalse();
+            System.out.println("W3_INFLIGHT blocked_recovery=1 committed=1 closed_true_outcome=1 duplicate_events=0");
+        }finally{release.countDown();pool.shutdownNow();pool.awaitTermination(10,TimeUnit.SECONDS);jdbc.update("DELETE FROM app.mr_auth_user WHERE id=?",operator);}
+    }
 }

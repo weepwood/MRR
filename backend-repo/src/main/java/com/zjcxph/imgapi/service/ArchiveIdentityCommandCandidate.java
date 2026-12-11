@@ -58,7 +58,7 @@ public final class ArchiveIdentityCommandCandidate {
     }
     private void budget(){jdbc.execute("SET LOCAL lock_timeout='2s'");jdbc.execute("SET LOCAL statement_timeout='4s'");}
     private Saved saved(UUID id,boolean lock){
-        return jdbc.queryForObject("SELECT actor_id,request_digest,state,reason,archive_id,admitted_revision FROM app.mrr_w2_command WHERE operation_id=?"+(lock?" FOR UPDATE":""),
+        return jdbc.queryForObject("SELECT actor_id,request_digest,state,reason,archive_id,admitted_revision FROM app.mrr_w2_command WHERE operation_id=?"+(lock?" FOR NO KEY UPDATE":""),
             (rs,n)->new Saved(rs.getLong(1),rs.getString(2),rs.getString(3),rs.getString(4),rs.getObject(5,Long.class),rs.getLong(6)),id);
     }
     private Result prior(Saved s,long actor,String digest){

@@ -38,6 +38,14 @@ SCOPES = {
         "-Dit.test=AuditAppendOnlyChainExperiment",
         "-Dmrr.test.w3.audit.synthetic=true",
     ),
+    "w5-extended": (
+        "-Dtest=ArchiveIdentityWritePreparationTest,PatientImportServiceTest,PatientLinkExecutionGuardTest",
+        "-Dit.test=ArchiveEnforceExtendedExperiment,ArchiveEnforceRolloutExperiment,ArchiveUnifiedEditExperiment,ArchivePatientUnifiedCommandExperiment",
+        "-Dmrr.test.w5.enforce.synthetic=true",
+        "-Dmrr.test.w5.extended.synthetic=true",
+        "-Dmrr.test.w4.edit.synthetic=true",
+        "-Dmrr.test.w4.patient.synthetic=true",
+    ),
     "w5-enforce": (
         "-Dtest=ArchiveIdentityWritePreparationTest,AuthorizationInterceptorTest,AuditPayloadSanitizerTest",
         "-Dit.test=ArchiveEnforceRolloutExperiment,ArchiveUnifiedEditExperiment,ArchivePatientUnifiedCommandExperiment",

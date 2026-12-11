@@ -34,6 +34,7 @@ final class ArchiveUnifiedEditCommand {
     private final TransactionTemplate tx;
     private final boolean enabled;
     private final PatientImportService patients;
+    private final Runnable afterAdmission;
     static final String ABSENT="0".repeat(64);
     static final List<String> PATIENT_COLUMNS=List.of("bah","sjh","name","idcard","ruyuan","admissiontime","department","bingqu","chuangwei");
     static final Set<String> PATIENT_EDIT=Set.of("department","bingqu","chuangwei");
@@ -45,7 +46,11 @@ final class ArchiveUnifiedEditCommand {
     }
     ArchiveUnifiedEditCommand(JdbcTemplate db,MedicalAccess access,DataQualityRepairOrderService orders,
                               PlatformTransactionManager manager,boolean enabled,PatientImportService patients){
-        this.db=db;this.access=access;this.orders=orders;this.enabled=enabled;this.patients=patients;
+        this(db,access,orders,manager,enabled,patients,()->{});
+    }
+    ArchiveUnifiedEditCommand(JdbcTemplate db,MedicalAccess access,DataQualityRepairOrderService orders,
+                              PlatformTransactionManager manager,boolean enabled,PatientImportService patients,Runnable afterAdmission){
+        this.db=db;this.access=access;this.orders=orders;this.enabled=enabled;this.patients=patients;this.afterAdmission=Objects.requireNonNull(afterAdmission);
         tx=new TransactionTemplate(manager);
         tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         tx.setTimeout(12);
@@ -126,6 +131,7 @@ final class ArchiveUnifiedEditCommand {
                 new Result((String)row.get("state"),(String)row.get("reason")):reject("IDEMPOTENCY_CONFLICT");
         });
         if(prior!=null)return prior;
+        afterAdmission.run(); // test-only crash boundary, durable INTENT already committed
         try{return tx.execute(t->{
             long actor=authorize(c.action);
             var admission=db.queryForMap("SELECT actor_id,digest,state FROM app.mrr_test_w4_edit_command WHERE operation_id=? FOR NO KEY UPDATE",c.operation);

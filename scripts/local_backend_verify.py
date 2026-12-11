@@ -42,6 +42,14 @@ SCOPES = {
         "-Dtest=ExternalArchiveAccessServiceTest,ExternalArchiveControllerImageTest,ExternalArchiveControllerDownloadAuditTest,ArchiveExportJobPreflightTest,ArchiveExportJobDownloadTest,ArchiveExportJobOwnershipTest,ArchiveManifestServiceTest,MigrationServiceImplTest,ArchiveIdentityCacheInvalidationTest,GenerationAwareScanCacheRecoveryTest,OssSignedUrlCacheTest",
         "-Dit.test=ExternalArchiveAccessPostgresqlIT,ArchiveExportJobStatePostgresqlIT,ArchiveExportRecoveryPostgresqlIT,ArchiveManifestPostgresqlIT,OcrExecutionPostgresqlIT,ClassificationAuditPostgresqlIT,OssMigrationManagementMapperPostgresqlIT,RepairOrderTransactionPostgresqlIT,ArchiveLinkRefreshPostgresqlIT",
     ),
+    "ld-export-fence": (
+        "-Dtest=ArchiveExportJobPreflightTest,ArchiveExportJobDownloadTest,ArchiveExportJobOwnershipTest,ArchiveExportJobPolicyTest",
+        "-Dit.test=ArchiveExportVersionFenceExperiment,ArchiveExportJobStatePostgresqlIT,ArchiveExportRecoveryPostgresqlIT",
+        "-Dmrr.test.relation.lifecycle.synthetic=true",
+        "-Dmrr.test.master.lifecycle.synthetic=true",
+        "-Dmrr.test.external.fence.synthetic=true",
+        "-Dmrr.test.export.fence.synthetic=true",
+    ),
     "ld-external-fence": (
         "-Dtest=ExternalArchiveAccessServiceTest,ExternalArchiveControllerImageTest,ExternalArchiveControllerDownloadAuditTest",
         "-Dit.test=ArchiveExternalVersionFenceExperiment,ExternalArchiveAccessPostgresqlIT",

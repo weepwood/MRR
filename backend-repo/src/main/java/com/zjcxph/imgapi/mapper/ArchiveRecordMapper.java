@@ -3,6 +3,8 @@ package com.zjcxph.imgapi.mapper;
 import com.zjcxph.imgapi.entity.ArchiveRecord;
 import com.zjcxph.imgapi.entity.Scan;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Arg;
+import org.apache.ibatis.annotations.ConstructorArgs;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
@@ -30,6 +32,15 @@ public interface ArchiveRecordMapper {
             + "  SELECT COUNT(*) AS scan_count, COALESCE(SUM(s.pages), 0) AS scan_page_count "
             + "  FROM mr_scan s WHERE s.archive_id = a.id AND s.uploadflag <> 0"
             + ") scan_totals ";
+
+    /** Internal minimal identity row; not a compatibility-detail projection. */
+    record IdentityRow(Long id, String bah, String sjh) {}
+
+    @ConstructorArgs({@Arg(column = "id", javaType = Long.class),
+            @Arg(column = "bah", javaType = String.class),
+            @Arg(column = "sjh", javaType = String.class)})
+    @Select("SELECT id, bah, sjh FROM app.mr_archive WHERE id = #{id}")
+    IdentityRow findIdentityById(@Param("id") Long id);
 
     @Select(DETAIL_SELECT + "WHERE a.id = #{id}")
     ArchiveRecord findById(@Param("id") Long id);

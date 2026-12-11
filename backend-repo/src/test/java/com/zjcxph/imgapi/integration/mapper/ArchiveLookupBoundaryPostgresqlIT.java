@@ -1,12 +1,17 @@
 package com.zjcxph.imgapi.integration.mapper;
 
 import com.zjcxph.imgapi.dto.req.ScanRequest;
+import com.zjcxph.imgapi.common.AuthSession;
+import com.zjcxph.imgapi.controller.ArchiveRecordController;
 import com.zjcxph.imgapi.entity.Scan;
 import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
+import com.zjcxph.imgapi.interceptors.AuthorizationInterceptor;
 import com.zjcxph.imgapi.mapper.ScanMapper;
 import com.zjcxph.imgapi.security.MedicalAccess;
 import com.zjcxph.imgapi.service.ImageTypeService;
+import com.zjcxph.imgapi.service.ArchiveRecordService;
+import com.zjcxph.imgapi.service.impl.ArchiveRecordServiceImpl;
 import com.zjcxph.imgapi.service.QueryDiagnosticsService;
 import com.zjcxph.imgapi.service.impl.ScanServiceImpl;
 import org.junit.jupiter.api.DisplayName;
@@ -17,9 +22,11 @@ import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
+import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.util.List;
 import java.util.Map;
@@ -28,8 +35,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.mock;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @MybatisTest
+@Import(ArchiveRecordServiceImpl.class)
 @ImportAutoConfiguration(FlywayAutoConfiguration.class)
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @TestPropertySource(properties = {
@@ -47,6 +59,73 @@ class ArchiveLookupBoundaryPostgresqlIT extends PostgresqlIntegrationTestSupport
 
     @Autowired
     private com.zjcxph.imgapi.mapper.ArchiveRecordMapper archiveRecordMapper;
+
+    @Autowired
+    private ArchiveRecordService archiveRecords;
+
+    @Test
+    void archiveDetailRoutesPreserveCompatibilityFieldsForAuthorizedReaders() throws Exception {
+        long id = insertArchive("10000104", "00001941");
+        jdbcTemplate.update("""
+                UPDATE app.mr_archive SET patient_id='synthetic-registration', patient_name='synthetic-name',
+                    inpatient_department='synthetic-department', device_id='synthetic-device',
+                    operator_no='synthetic-operator', archive_type='synthetic-type',
+                    archive_date=DATE '2026-01-01', discharge_date=DATE '2026-01-02', page_count=6
+                WHERE id=?
+                """, id);
+        insertScan("10000104", "00001941", "active-legacy.jpg", 4, "synthetic-folder");
+        insertScan("10000104", "00001941", "inactive-legacy.jpg", 9, "synthetic-folder", 0);
+
+        var controller = MockMvcBuilders.standaloneSetup(new ArchiveRecordController(archiveRecords))
+                .addInterceptors(new AuthorizationInterceptor()).build();
+        var reader = new AuthSession();
+        reader.setPermissions(List.of("record:read"));
+        var wrongRole = new AuthSession();
+        wrongRole.setPermissions(List.of("log:read"));
+        String detail = "/api/v1/archive-records/" + id;
+        String session = AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE;
+        controller.perform(get(detail)).andExpect(status().isUnauthorized());
+        controller.perform(get(detail).requestAttr(session, wrongRole)).andExpect(status().isForbidden());
+        for (var request : List.of(get(detail), get("/api/v1/archive-records/resolve")
+                .param("bah", "10000104").param("sjh", "00001941"))) {
+            controller.perform(request.requestAttr(session, reader))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", "private, no-store"))
+                    .andExpect(jsonPath("$.data.id").value(id))
+                    .andExpect(jsonPath("$.data.patientName").value("synthetic-name"))
+                    .andExpect(jsonPath("$.data.patientId").value("synthetic-registration"))
+                    .andExpect(jsonPath("$.data.inpatientDepartment").value("synthetic-department"))
+                    .andExpect(jsonPath("$.data.deviceId").value("synthetic-device"))
+                    .andExpect(jsonPath("$.data.operatorNo").value("synthetic-operator"))
+                    .andExpect(jsonPath("$.data.archiveType").value("synthetic-type"))
+                    .andExpect(jsonPath("$.data.pageCount").value(6))
+                    .andExpect(jsonPath("$.data.scanCount").value(1))
+                    .andExpect(jsonPath("$.data.scanPageCount").value(4))
+                    .andExpect(jsonPath("$.meta.attributeSource").value("LEGACY_MASTER_PROJECTION"))
+                    .andExpect(jsonPath("$.meta.sourceStatisticsIdSemantics").value("LEGACY_BACKFILL_ANCHOR"));
+        }
+        controller.perform(get(detail + "/scans").requestAttr(session, reader))
+                .andExpect(header().string("Cache-Control", "private, no-store"))
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].filename").value("active-legacy.jpg"))
+                .andExpect(jsonPath("$.data[0].folder").doesNotExist());
+    }
+
+    @Test
+    void legacyScanListKeepsEmptyAndUnknownDistinctAndRejectsMixedSources() {
+        long id = insertArchive("10000105", "00001951");
+        long empty = insertArchive("10000106", "00001961");
+        assertThat(archiveRecords.findScans(empty)).isEmpty();
+        assertThat(archiveRecords.findScans(Long.MAX_VALUE)).isNull();
+
+        jdbcTemplate.update("""
+                INSERT INTO app.mr_scan(archive_id,bah,sjh,filename,uploadflag)
+                VALUES (?,'10000105','00001951','matching.jpg',1),
+                       (?,'10000105','00001952','wrong-shelf.jpg',1)
+                """, id, id);
+        assertThatThrownBy(() -> archiveRecords.findScans(id))
+                .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(error.getCode()).isEqualTo(409));
+    }
 
     @Test
     @DisplayName("重复病案号缺少上架号时拒绝猜测，提供上架号后精确解析")

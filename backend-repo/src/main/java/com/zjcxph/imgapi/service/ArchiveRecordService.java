@@ -12,5 +12,6 @@ public interface ArchiveRecordService {
 
     Long resolveArchiveId(String bah, String sjh, boolean createWhenSjhPresent);
 
+    /** Null means master not found; empty list means observed master has no active linked scans. */
     List<Scan> findScans(Long archiveId);
 }

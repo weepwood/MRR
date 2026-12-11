@@ -69,6 +69,12 @@ SCOPES = {
         "-Dit.test=ArchiveUnifiedEditExperiment,RepairOrderTransactionPostgresqlIT",
         "-Dmrr.test.w4.edit.synthetic=true",
     ),
+    "w6-compatibility": (
+        "-Dtest=ArchiveRecordServiceImplTest,ArchiveRecordControllerTest,DataRelationServiceImplTest,ArchiveReadModelTest",
+        "-Dit.test=ArchiveCompatibilityFreezeExperiment,ArchiveStatisticsDecouplingExperiment,ArchiveReadModelPostgresqlIT",
+        "-Dmrr.test.w6.compatibility.synthetic=true",
+        "-Dmrr.test.w4.statistics.synthetic=true",
+    ),
     "w4-statistics": (
         "-Dtest=ArchiveIdentityWritePreparationTest,ArchiveImportClaimCheckTest,StatisticsServiceImplTest",
         "-Dit.test=ArchiveStatisticsDecouplingExperiment,LegacyWriteDifferentialExperiment",

@@ -22,6 +22,11 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend-repo"
 SCOPES = {
     "all": (),
+    "w1-legacy": (
+        "-Dtest=ArchiveExportJobDownloadTest,ArchiveExportJobPreflightTest,ExternalArchiveAccessServiceTest,MigrationServiceImplTest,ArchiveIdentityCacheInvalidationTest",
+        "-Dit.test=LegacyWriteDifferentialExperiment,ExternalArchiveAccessPostgresqlIT,ArchiveExportJobStatePostgresqlIT,ArchiveManifestPostgresqlIT,OcrExecutionPostgresqlIT,ClassificationAuditPostgresqlIT,AutomaticClassificationPostgresqlIT,OssMigrationManagementMapperPostgresqlIT,ScanImportCacheInvalidationPostgresqlIT,RepairOrderTransactionPostgresqlIT,CoreDataExchangePostgresqlIT",
+        "-Dmrr.test.w1.synthetic=true",
+    ),
     "r3-snapshot": (
         "-Dtest=ArchiveReadModelTest,ArchiveReadSummaryV1Test,EncounterReadIdentityTest,ArchiveIdentityObservationRepositoryTest",
         "-Dit.test=ArchiveIdentitySnapshotExperiment,ArchiveIdentityShadowExperiment,ArchiveReadModelPostgresqlIT",

@@ -49,7 +49,7 @@ class ArchiveIdentityCommandPostgresqlExperiment extends PostgresqlIntegrationTe
     void auth(){var s=new AuthSession();s.setId(actor);AuthContext.setCurrentUser(s);}
     @AfterEach void cleanup(){
         AuthContext.clear();
-        jdbc.execute("DROP TABLE IF EXISTS app.mrr_w2_event, app.mrr_w2_claim, app.mrr_w2_command");
+        jdbc.execute("DROP TABLE IF EXISTS app.mrr_w3_gap, app.mrr_w3_key, app.mrr_w2_event, app.mrr_w2_claim, app.mrr_w2_command");
         jdbc.update("DELETE FROM app.mr_archive");
         jdbc.update("DELETE FROM app.mr_auth_user WHERE id=?",actor);
     }
@@ -145,5 +145,91 @@ class ArchiveIdentityCommandPostgresqlExperiment extends PostgresqlIntegrationTe
         assertThat(service.create(cmd).state()).isEqualTo(State.IN_PROGRESS);
         assertThat(count("mr_archive")).isZero();
         System.out.println("W2_AUDIT intent_failure=1 outcome_failure=1 rollback=1 unresolved_intent=1 replay_writes=0");
+    }
+
+    @Test void differentActorsAndDurableVersion() throws Exception {
+        long second=jdbc.queryForObject("INSERT INTO app.mr_auth_user(username,password_hash,role_code,status,must_change_password) VALUES (?,'!synthetic-disabled!','ADMIN','active',false) RETURNING id",Long.class,"synthetic-w3-"+UUID.randomUUID());
+        var entered=new CountDownLatch(2);
+        var shared=new ArchiveIdentityCommandCandidate(jdbc,access,manager,true,(a,m,b,k)->{
+            entered.countDown();try{if(!entered.await(3,TimeUnit.SECONDS))throw new IllegalStateException("distinct keys serialized");}catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalStateException(e);}return true;
+        });
+        var pool=Executors.newFixedThreadPool(2);
+        try {
+            var c1=command("7654311",null);var c2=command("7654312",null);
+            var f1=pool.submit(()->asActor(actor,()->shared.create(c1)));
+            var f2=pool.submit(()->asActor(second,()->shared.create(c2)));
+            assertThat(f1.get(15,TimeUnit.SECONDS).state()).isEqualTo(State.COMMITTED);
+            assertThat(f2.get(15,TimeUnit.SECONDS).state()).isEqualTo(State.COMMITTED);
+            assertThat(entered.getCount()).isZero();
+            var race=new ArchiveIdentityCommandCandidate(jdbc,access,manager,true,(a,m,b,k)->true);
+            var x=command("7654313",null);var y=command("10112233","07654313");
+            var ready=new CountDownLatch(2);var go=new CountDownLatch(1);
+            var fx=pool.submit(()->asActor(actor,()->{ready.countDown();go.await();return race.create(x);}));
+            var fy=pool.submit(()->asActor(second,()->{ready.countDown();go.await();return race.create(y);}));
+            assertThat(ready.await(3,TimeUnit.SECONDS)).isTrue();go.countDown();
+            assertThat(List.of(fx.get(15,TimeUnit.SECONDS).state(),fy.get(15,TimeUnit.SECONDS).state())).containsExactlyInAnyOrder(State.COMMITTED,State.REJECTED);
+            var stale=command("7654311",null);
+            assertThat(race.create(new Command(stale.operationId(),material,stale.fields(),0L)).reason()).isEqualTo("REVISION_CHANGED");
+            assertThat(count("mr_archive")).isEqualTo(3L);
+            assertThat(jdbc.queryForObject("SELECT sum(revision) FROM app.mrr_w3_key",Long.class)).isEqualTo(3L);
+            System.out.println("W3_CONCURRENCY distinct_keys_overlap=2 same_key_success=1 same_key_reject=1 stale_version_reject=1 revisions=3");
+        }finally{pool.shutdownNow();pool.awaitTermination(10,TimeUnit.SECONDS);jdbc.update("DELETE FROM app.mr_auth_user WHERE id=?",second);}
+    }
+    <T> T asActor(long id,Callable<T> work)throws Exception{
+        var a=new AuthSession();a.setId(id);AuthContext.setCurrentUser(a);
+        try{return work.call();}finally{AuthContext.clear();}
+    }
+    @Test void gapRecoveryDoesNotReplay(){
+        var c=command("7654315",null);
+        jdbc.execute("ALTER TABLE app.mrr_w2_event ADD CONSTRAINT ck_w3_fail CHECK(phase<>'OUTCOME')");
+        try{assertThatThrownBy(()->service.create(c)).isInstanceOf(org.springframework.dao.DataAccessException.class);}
+        finally{jdbc.execute("ALTER TABLE app.mrr_w2_event DROP CONSTRAINT ck_w3_fail");}
+        assertThat(service.detectGaps()).isZero();
+        jdbc.update("UPDATE app.mrr_w2_event SET observed_at=clock_timestamp()-interval '11 minutes' WHERE operation_id=?",c.operationId());
+        assertThat(service.detectGaps()).isEqualTo(1);
+        assertThat(service.detectGaps()).isZero();
+        AuthContext.clear();
+        assertThatThrownBy(()->service.recoverGap(c.operationId())).isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+        auth();
+        assertThat(service.recoverGap(c.operationId())).isTrue();
+        assertThat(service.recoverGap(c.operationId())).isFalse();
+        assertThat(service.create(c).reason()).isEqualTo("RECOVERED_NO_COMMIT");
+        paired(c.operationId(),"REJECTED");
+        assertThat(count("mr_archive")).isZero();
+        assertThat(count("mrr_w2_claim")).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_w3_gap WHERE closed_at IS NOT NULL",Long.class)).isEqualTo(1L);
+        System.out.println("W3_GAP detected=1 duplicate=0 unauthorized_reject=1 closed=1 replay_writes=0");
+    }
+    @Test void tenThousandCreates() throws Exception{
+        int workers=10,n=10000;
+        var ids=new ArrayList<Long>();ids.add(actor);
+        for(int i=1;i<workers;i++)ids.add(jdbc.queryForObject("INSERT INTO app.mr_auth_user(username,password_hash,role_code,status,must_change_password) VALUES (?,'!synthetic-disabled!','ADMIN','active',false) RETURNING id",Long.class,"synthetic-w3-cap-"+UUID.randomUUID()));
+        var candidate=new ArchiveIdentityCommandCandidate(jdbc,access,manager,true,(a,m,b,k)->true);
+        var pool=Executors.newFixedThreadPool(workers);
+        var times=new ConcurrentLinkedQueue<Long>();
+        long start=System.nanoTime();
+        try{
+            var tasks=new ArrayList<Future<?>>();
+            for(int w=0;w<workers;w++){
+                final int worker=w;
+                tasks.add(pool.submit(()->asActor(ids.get(worker),()->{
+                    for(int i=worker;i<n;i+=workers){
+                        var c=command(Integer.toString(6000000+i),null);
+                        long t=System.nanoTime();var r=candidate.create(c);times.add(System.nanoTime()-t);
+                        assertThat(r.state()).isEqualTo(State.COMMITTED);
+                    }return null;
+                })));
+            }
+            for(var f:tasks)f.get(180,TimeUnit.SECONDS);
+            double seconds=(System.nanoTime()-start)/1e9;
+            var sorted=times.stream().sorted().toList();
+            assertThat(sorted).hasSize(n);
+            assertThat(count("mr_archive")).isEqualTo((long)n);
+            assertThat(count("mrr_w2_claim")).isEqualTo((long)n);
+            assertThat(count("mrr_w2_command")).isEqualTo((long)n);
+            assertThat(count("mrr_w2_event")).isEqualTo(2L*n);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_w3_key WHERE revision=1",Long.class)).isEqualTo((long)n);
+            System.out.printf(Locale.ROOT,"W3_CAPACITY n=%d workers=%d seconds=%.3f ops_s=%.2f p50_ms=%.3f p95_ms=%.3f errors=0%n",n,workers,seconds,n/seconds,sorted.get(4999)/1e6,sorted.get(9499)/1e6);
+        }finally{pool.shutdownNow();pool.awaitTermination(10,TimeUnit.SECONDS);for(long id:ids)if(id!=actor)jdbc.update("DELETE FROM app.mr_auth_user WHERE id=?",id);}
     }
 }

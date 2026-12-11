@@ -19,6 +19,10 @@ public class MedicalAccess {
     /** Request-bound sensitive writes: use the existing management lock order and verified token. */
     public AuthSession requireWrite(Long id, String... permissions) {
         lockAuthorization(id);
+        return verifyRequest(id,permissions);
+    }
+
+    private AuthSession verifyRequest(Long id,String... permissions) {
         var session = com.zjcxph.imgapi.utils.AuthContext.getCurrentUser();
         String hash = com.zjcxph.imgapi.utils.AuthContext.getCurrentTokenHash();
         if (session == null || !id.equals(session.getId()))
@@ -35,6 +39,18 @@ public class MedicalAccess {
         var session = com.zjcxph.imgapi.utils.AuthContext.getCurrentUser();
         if (session == null || session.getId() == null) throw new BusinessException(401, "请先登录");
         return requireWrite(session.getId(), permissions);
+    }
+
+    /** Only the frozen W3 candidate uses the shared role fence. Old writers remain unchanged. */
+    public AuthSession requireCandidateWrite(String... permissions) {
+        var session=com.zjcxph.imgapi.utils.AuthContext.getCurrentUser();
+        if(session==null||session.getId()==null)throw new BusinessException(401,"请先登录");
+        if(!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())
+            throw new IllegalStateException("医疗写入授权需要事务");
+        Long id=session.getId();
+        if(roles.lockAdminRoleShared()==null||users.lockAuthorizationActor(id)==null)
+            throw new BusinessException(403,"当前授权账号不可用");
+        return verifyRequest(id,permissions);
     }
 
     /** Durable background tasks are authorized by their current owner, not a request JWT. */

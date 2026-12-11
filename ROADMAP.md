@@ -55,7 +55,7 @@
 | P0 精确患者及影像 | 隔离验收完成 | d193b8ed、5ebba83e、0189b392、cd0641ba；外部票据真实HTTP/HIS、现场及在途撤权仍待验 |
 | P1 患者关联 | 隔离执行机制完成，正式写入冻结 | bfe1d3e4、08e588ff；审计缺口告警、生产规模锁成本及权威材料待验 |
 | 交付状态 | 开发分支资产保护完成，不代表发行 | 139e6172；main 7eae10d6 VERSION 1.2.4，最后核实正式Release v1.2.3；不部署、不发布 |
-| 累计验收 | 0f524d72整树默认套件及浏览器关键集复验通过，正式启用NO-GO | [累计验收证据 §13](docs/engineering/local-acceptance-baseline-20261211.md#13-w4w6-后累计整树回归2026-12-12)：Vitest1524/1524、Java1626/1626、双原生PG环境集成437/437、Chromium关键79/79、构建及静态Chrome86通过；真实Chrome86、三千万行数与401万扫描HTTP稳态已分别补证但同库代表性等量未验、正式LD0/12/G0/8/W0/7、医院D1–D8及现场S01–S08仍待；正式启用NO-GO；[决策简报](docs/backend/archive-route05-decision-brief-20261211.md) |
+| 累计验收 | 0f524d72整树默认套件及浏览器关键集复验通过，正式启用NO-GO | [累计验收证据 §13](docs/engineering/local-acceptance-baseline-20261211.md#13-w4w6-后累计整树回归2026-12-12)：Vitest1524/1524、Java1626/1626、双原生PG环境集成437/437、Chromium关键79/79、构建及静态Chrome86通过；真实Chrome86、三千万行数与401万扫描HTTP稳态已分别补证但同库代表性等量未验、正式LD0/12/G0/8/W0/7、医院D1–D8及现场S01–S08仍待；正式启用NO-GO；[决策简报](docs/backend/archive-route05-decision-brief-20261211.md)；[HTTP入口矩阵及隔离联锁](docs/backend/archive-http-entry-fence-20261212.md)（18feafae，312路准入拒绝、3路读版本原型、309路未绑定，正式未接入） |
 
 ## 冻结及非目标
 

@@ -569,6 +569,113 @@ class AuditAppendOnlyChainExperiment extends PostgresqlIntegrationTestSupport {
         }
         System.out.println("W3_SIGNED_WORM ledgers=2 signed_anchors=6 historical_k1=2 active_k2=4 rotation=2 early_key_reject=2 rogue_signature_reject=2 payload_mutation_reject=8 unauthorized_rotation=2 boundary_reject=2 rotation_conflict=2 retired_key_reject=2 same_seq_reject=2 physical_create_conflict=4 replay_noop=6 file_tamper_detected=2 rotation_tamper_detected=2 missing_rotation_reject=2 unknown_key_reject=2 damaged_signature_reject=2 wrong_trust_root_reject=4 missing_middle_reject=2 verified=6 pending_events=0");
     }
+    @Test void compromisedKeyRevocationAndNewTrustRoot(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root)throws Exception{
+        var leaked=AuditSignedAnchorMock.keys();
+        var recoveryAuthority=AuditSignedAnchorMock.keys();
+        var old=new AuditSignedAnchorMock(root.resolve("archive"),leaked.getPublic(),recoveryAuthority.getPublic());
+        var witness=new AuditSignedAnchorMock(root.resolve("witness"),leaked.getPublic(),recoveryAuthority.getPublic());
+        old.initialize();witness.initialize();
+        var recovery=new AuditKeyRecoveryMock(old,witness,recoveryAuthority.getPublic());
+        for(String ledger:LEDGERS){
+            var fresh=AuditSignedAnchorMock.keys();
+            pair(ledger);
+            var first=point(head(reader,ledger));
+            var historical=AuditSignedAnchorMock.signed(ledger,"k1",AuditAnchorFileStore.ZERO,first,leaked.getPrivate());
+            assertThat(old.append(ledger,historical)).isTrue();
+            assertThat(witness.append(ledger,historical)).isTrue();
+            var staleRevocation=recovery.propose(ledger,recoveryAuthority.getPrivate());
+            pair(ledger);
+            var second=point(head(reader,ledger));
+            var plausible=AuditSignedAnchorMock.signed(ledger,"k1",first,second,leaked.getPrivate());
+            assertThat(old.append(ledger,plausible)).isTrue();
+            pair(ledger);
+            var reviewed=point(head(reader,ledger));
+            // The simulated compromised signer produces a mathematically valid but false checkpoint.
+            var forged=AuditSignedAnchorMock.signed(ledger,"k1",second,new AuditAnchorFileStore.Point(6,BAD),leaked.getPrivate());
+            assertThat(old.append(ledger,forged)).isTrue();
+            assertThat(old.history(ledger)).containsExactly(historical,plausible,forged);
+            assertThat(verify(ledger,anchor(plausible.point()))).isEqualTo(new Verdict(true,"OK"));
+            assertThat(verify(ledger,anchor(forged.point()))).isEqualTo(new Verdict(false,"ANCHOR"));
+            assertThatThrownBy(()->recovery.revoke(ledger,staleRevocation)).isInstanceOf(java.io.IOException.class);
+            var unauthorized=recovery.propose(ledger,leaked.getPrivate());
+            assertThatThrownBy(()->recovery.revoke(ledger,unauthorized)).isInstanceOf(java.io.IOException.class);
+            var revocation=recovery.propose(ledger,recoveryAuthority.getPrivate());
+            assertThat(recovery.revoke(ledger,revocation)).isTrue();
+            assertThat(recovery.revoke(ledger,revocation)).isFalse();
+            var reopen=new AuditKeyRecoveryMock(new AuditSignedAnchorMock(old.root,leaked.getPublic(),recoveryAuthority.getPublic()),
+                new AuditSignedAnchorMock(witness.root,leaked.getPublic(),recoveryAuthority.getPublic()),recoveryAuthority.getPublic());
+            assertThat(reopen.readRevocation(ledger)).isEqualTo(revocation);
+            var assessed=reopen.assess(ledger);
+            assertThat(assessed.trusted()).containsExactly(historical);
+            assertThat(assessed.quarantined()).containsExactly(plausible,forged);
+            assertThatThrownBy(()->reopen.old.append(ledger,forged)).isInstanceOf(java.io.IOException.class).hasMessage("signing key revoked");
+            var subsequent=AuditSignedAnchorMock.signed(ledger,"k1",forged.point(),new AuditAnchorFileStore.Point(8,BAD),leaked.getPrivate());
+            assertThatThrownBy(()->reopen.old.append(ledger,subsequent)).isInstanceOf(java.io.IOException.class).hasMessage("signing key revoked");
+            var ordinaryRotation=AuditSignedAnchorMock.rotation(ledger,forged.point(),fresh.getPublic(),recoveryAuthority.getPrivate());
+            assertThatThrownBy(()->reopen.old.rotate(ledger,ordinaryRotation)).isInstanceOf(java.io.IOException.class).hasMessage("signing key revoked");
+            assertThatThrownBy(()->reopen.history(ledger)).isInstanceOf(java.io.IOException.class);
+            // Authority approval follows independent DB snapshot review; it does not rehabilitate the uncertain gap.
+            var checked=transaction(readerDs,true).execute(t->{
+                assertThat(verify(ledger,anchor(first))).isEqualTo(new Verdict(true,"OK"));
+                var h=head(reader,ledger);
+                assertThat(verify(ledger,h)).isEqualTo(new Verdict(true,"OK"));
+                return point(h);
+            });
+            assertThat(checked).isEqualTo(reviewed);
+            var falseApproval=reopen.approve(ledger,checked,fresh.getPublic(),leaked.getPrivate());
+            assertThatThrownBy(()->reopen.establish(ledger,falseApproval)).isInstanceOf(java.io.IOException.class);
+            var reuse=reopen.approve(ledger,checked,leaked.getPublic(),recoveryAuthority.getPrivate());
+            assertThatThrownBy(()->reopen.establish(ledger,reuse)).isInstanceOf(java.io.IOException.class);
+            var earlier=reopen.approve(ledger,AuditAnchorFileStore.ZERO,fresh.getPublic(),recoveryAuthority.getPrivate());
+            assertThatThrownBy(()->reopen.establish(ledger,earlier)).isInstanceOf(java.io.IOException.class);
+            var wrongBase=reopen.approve(ledger,new AuditAnchorFileStore.Point(first.seq(),BAD),fresh.getPublic(),recoveryAuthority.getPrivate());
+            assertThatThrownBy(()->reopen.establish(ledger,wrongBase)).isInstanceOf(java.io.IOException.class);
+            var approved=reopen.approve(ledger,checked,fresh.getPublic(),recoveryAuthority.getPrivate());
+            assertThat(reopen.establish(ledger,approved)).isTrue();
+            assertThat(reopen.establish(ledger,approved)).isFalse();
+            assertThat(reopen.readRecovery(ledger).base()).isEqualTo(reviewed);
+            assertThat(reopen.readRecovery(ledger).body()).endsWith("UNCERTAIN_GAP");
+            assertThat(reopen.readRevocation(ledger).boundary()).isEqualTo(first);
+            var wrongRoot=AuditSignedAnchorMock.keys();
+            var conflicting=reopen.approve(ledger,checked,wrongRoot.getPublic(),recoveryAuthority.getPrivate());
+            assertThatThrownBy(()->reopen.establish(ledger,conflicting)).isInstanceOf(java.io.IOException.class);
+            pair(ledger);
+            var latest=point(head(reader,ledger));String newId="recovery:"+AuditKeyRecoveryMock.keyId(fresh.getPublic());
+            var impersonation=AuditSignedAnchorMock.signed(ledger,newId,checked,latest,leaked.getPrivate());
+            assertThatThrownBy(()->reopen.append(ledger,impersonation)).isInstanceOf(java.io.IOException.class);
+            var oldLabel=AuditSignedAnchorMock.signed(ledger,"k1",checked,latest,leaked.getPrivate());
+            assertThatThrownBy(()->reopen.append(ledger,oldLabel)).isInstanceOf(java.io.IOException.class);
+            var newAnchor=AuditSignedAnchorMock.signed(ledger,newId,checked,latest,fresh.getPrivate());
+            assertThat(reopen.append(ledger,newAnchor)).isTrue();
+            assertThat(reopen.append(ledger,newAnchor)).isFalse();
+            var restarted=new AuditKeyRecoveryMock(reopen.old,reopen.witness,recoveryAuthority.getPublic());
+            assertThat(restarted.history(ledger)).containsExactly(newAnchor);
+            assertThat(verify(ledger,anchor(latest))).isEqualTo(new Verdict(true,"OK"));
+            assertThat(restarted.assess(ledger)).isEqualTo(assessed);
+            assertThat(restarted.old.history(ledger)).containsExactly(historical,plausible,forged);
+            // Retain quarantined originals; corruption/deletion invalidates the incident evidence.
+            var suspect=restarted.old.checkpointPath(ledger,6);
+            var saved=root.resolve(ledger+"-suspect.saved");
+            java.nio.file.Files.move(suspect,saved);
+            try{assertThatThrownBy(()->restarted.history(ledger)).isInstanceOf(java.io.IOException.class);}
+            finally{java.nio.file.Files.move(saved,suspect);}
+            var revPath=restarted.revPath(ledger);var revSaved=root.resolve(ledger+"-rev.saved");
+            java.nio.file.Files.move(revPath,revSaved);
+            try{
+                assertThatThrownBy(()->restarted.history(ledger)).isInstanceOf(java.io.IOException.class);
+                assertThatThrownBy(()->restarted.old.append(ledger,subsequent)).isInstanceOf(java.io.IOException.class)
+                    .hasMessage("signing key revoked");
+            }finally{java.nio.file.Files.move(revSaved,revPath);}
+            var cert=restarted.recoveryPath(ledger);
+            java.nio.file.Files.writeString(cert,falseApproval.encoded(),java.nio.file.StandardOpenOption.TRUNCATE_EXISTING);
+            try{assertThatThrownBy(()->restarted.history(ledger)).isInstanceOf(java.io.IOException.class);}
+            finally{java.nio.file.Files.writeString(cert,approved.encoded(),java.nio.file.StandardOpenOption.TRUNCATE_EXISTING);}
+            assertThat(restarted.history(ledger)).containsExactly(newAnchor);
+            assertThat(restarted.assess(ledger)).isEqualTo(assessed);
+            assertThat(head(reader,ledger).seq()).isEqualTo(8L);
+        }
+        System.out.println("W3_KEY_RECOVERY ledgers=2 revocations=2 historical_trusted=2 quarantine=4 plausible_quarantine=2 forged_quarantine=2 stale_revocation_reject=2 unauthorized_revocation=2 old_epoch_reject=6 frozen_recovery_reject=2 unauthorized_recovery=2 old_key_reuse_reject=2 backward_base_reject=2 new_roots=2 conflict_recovery_reject=2 impersonation_reject=4 uncertain_gap_events=8 new_anchors=2 replay_noop=6 evidence_loss_reject=2 missing_revocation_reject=2 legacy_fallback_reject=2 bad_base_digest_reject=2 recovery_certificate_tamper_reject=2 preserved_old_anchors=6 committed_events=16");
+    }
     enum Mutation { PAYLOAD, MIDDLE_DELETE, UNCHAINED_INSERT, DIGEST, PREVIOUS, CHAIN_DELETE, HEAD, COHERENT_TAIL_DELETE, COHERENT_REWRITE }
     static Stream<org.junit.jupiter.params.provider.Arguments> cases(){
         return LEDGERS.stream().flatMap(l->Arrays.stream(Mutation.values()).map(m->org.junit.jupiter.params.provider.Arguments.of(l,m)));

@@ -127,8 +127,14 @@ final class AuditSignedAnchorMock {
         if(r!=null&&result.stream().noneMatch(s->s.point().equals(r.boundary())))throw new IOException("rotation boundary missing");
         return List.copyOf(result);
     }
+    void requireNotRevoked(String ledger)throws IOException{
+        if(!Files.notExists(dir(ledger).resolve("revocation.v1"),LinkOption.NOFOLLOW_LINKS)
+            ||!Files.notExists(dir(ledger).resolve("recovery.v1"),LinkOption.NOFOLLOW_LINKS))
+            throw new IOException("signing key revoked");
+    }
     boolean append(String ledger,Signed s)throws IOException{
         try(var channel=FileChannel.open(dir(ledger).resolve("writer.lock"),StandardOpenOption.WRITE);var lock=channel.lock()){
+            requireNotRevoked(ledger);
             var records=history(ledger);var r=readRotation(ledger);
             verifyRecord(ledger,s,r);
             if(!records.isEmpty()&&records.getLast().equals(s))return false;
@@ -139,6 +145,7 @@ final class AuditSignedAnchorMock {
     }
     boolean rotate(String ledger,Rotation r)throws IOException{
         try(var channel=FileChannel.open(dir(ledger).resolve("writer.lock"),StandardOpenOption.WRITE);var lock=channel.lock()){
+            requireNotRevoked(ledger);
             if(!r.ledger().equals(ledger))throw new IOException("rotation scope");
             verifySignature(authority,r.body(),r.signature());newKey(r);
             var old=readRotation(ledger);var records=history(ledger);

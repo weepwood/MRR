@@ -22,6 +22,11 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend-repo"
 SCOPES = {
     "all": (),
+    "r3-http": (
+        "-Dtest=ArchiveReadSummaryV1Test,AuthorizationInterceptorTest",
+        "-Dit.test=ArchiveReadHttpExperiment",
+        "-Dmrr.test.r3.http.synthetic=true",
+    ),
     "r3-shadow": (
         "-Dtest=ArchiveReadModelTest,ArchiveReadSummaryV1Test",
         "-Dit.test=ArchiveIdentityShadowExperiment",

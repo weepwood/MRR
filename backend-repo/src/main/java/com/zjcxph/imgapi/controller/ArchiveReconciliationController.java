@@ -13,6 +13,12 @@ import java.util.Map;
 public class ArchiveReconciliationController {
     private final ArchiveReconciliationService service;
     public ArchiveReconciliationController(ArchiveReconciliationService service){this.service=service;}
+    // Conversion failures must not expose the supplied cursor or become a 500.
+    @ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
+    public org.springframework.http.ResponseEntity<Result<Void>> invalidArgument(HttpServletResponse response) {
+        response.setHeader("Cache-Control","private, no-store");
+        return org.springframework.http.ResponseEntity.badRequest().body(Result.fail(400,"无效对账请求参数"));
+    }
     @GetMapping("/rows")
     public Result<ArchiveReconciliationService.Page> rows(@RequestParam String kind,
             @RequestParam(required=false) Long after,@RequestParam(required=false) Long upper,

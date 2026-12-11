@@ -122,3 +122,10 @@ class NativeBackendVerifyTest(unittest.TestCase):
             for values in ((0,0,0,0),(1,1,0,0),(1,0,1,0),(1,0,0,1)):
                 write(*values)
                 self.assertTrue(validate(reports, expected))
+
+    def test_http_scope_requires_explicit_experiment_and_clean_verify(self):
+        self.assertEqual(runner.expected_integrations("r3-http"), {"ArchiveReadHttpExperiment"})
+        self.assertNotIn("ArchiveReadHttpExperiment", runner.expected_integrations("all"))
+        command = runner.maven_command("r3-http")
+        self.assertIn("-Dmrr.test.r3.http.synthetic=true", command)
+        self.assertEqual(command[-2:], ["clean", "verify"])

@@ -205,3 +205,21 @@ P1隔离试验 e5d9b4fd，基线e7ca0631。实际 ScanDataExchangeService、Arch
 每轮先暂停获胜者于持锁后权威校验处，另三独立命令实际等待同一mrr_w3_key INSERT（pg_stat_activity证实）；释放后恰一COMMITTED、三REVISION_CHANGED。随后三个失败来源以当前revision=1新操作重试，分别验证EXISTING_MASTER/CODE_CONFLICT，避免仅以版本拒绝代替语义冲突证据；每个已登记操作INTENT/OUTCOME配对且与actor、状态、原因、archive_id对账，重复重放不添事件，规范键revision=1、claim=1，主档全字段不变、缺口0。8轮源表持久写入均0，不宣称源行FK关联、真实导入事务原子性或跨进程节点已经通过。
 
 AI自审：真实预检和候选事务分别取证，未用源名标签代替CSV入口；锁等待实测而非仅同时启动；无生产变更，可独立revert测试及文档。W3四来源候选锁域矩阵子项通过，真实四导入写入接入/旧域隔离、源材料版本、批次原子性、W1完整LD、审计不可变权限与积压、医院D1–D8仍待。完整W3仍NO-GO，保持默认OFF、生产写入冻结、不部署、不发布、不合并main。
+
+## 12. W3/G04 审计追加权限与哈希链隔离补证（2026-12-11）
+
+P1隔离实验7b1deba8，基线228bb18f。覆盖W2候选命令事件账本mrr_w2_event和现有医疗事件账本medical_audit_event；不涉及access_log、其他专用审计或实际生产账号。现有账本无哈希链，本轮仅在测试资源中增加每账本独立head及链旁表、AFTER INSERT SECURITY DEFINER触发器（固定search_path/UTC/DateStyle、撤销PUBLIC执行），不进入Flyway，不修改现有写入服务或生产授权。真实独立登录的非超级用户APP仅有事件SELECT及INSERT，独立READER仅有SELECT；无对象所有权/角色继承/建库建角色/绕过RLS权限。管理员只用于隔离夹具和故障注入。
+
+链序列、前序摘要、账本标识和原始行全部字段，以带版本的PG16 JSONB文本UTF-8规范化做SHA-256；head行锁串行化同账本追加，事件/旁表/head同事务提交；AFTER INSERT保证ON CONFLICT DO NOTHING不推进链。独立只读角色在REPEATABLE READ快照用Java SHA-256重算，先核对行与链覆盖，再验连续序号、前序、内容摘要、head及可信锚点。锚点为测试进程内存保存的序号+摘要，不是已部署的外部持久可信存储。
+
+命令`python3 scripts/local_backend_verify.py --scope w3-audit-chain`；首轮PID10563退出1（19.53秒，18/20），两例删除链中段均检测失败但错误归类为LINK，调整校验顺序优先COVERAGE，不改断言。最终PID11392退出0（19.55秒），PG16.16/Java21，单测16/16、PG集成20/20（5.021秒）、脚本单测8/8；失败/错误/跳过0。日志/tmp/mrr-it-7_sh526c/maven.log、/tmp/mrr-it-jdpdndj8/maven.log；成功隔离集群停止并清理数据，首轮失败私有目录保留。
+
+|验证|实际结果|
+|---|---|
+|真实登录与正常追加|2角色，2账本，4条正常追加|
+|权限负例|24/24拒绝，SQLSTATE 42501；APP 19项（各账本UPDATE/DELETE/TRUNCATE/禁触发器/DDL及旁表/head写、schema建表、切owner），READER 5项（两账本INSERT/DELETE、head UPDATE）|
+|重复和回滚|4次重复无新增、2次事务回滚无新增，head不变|
+|并发|4线程，两账本共160事件/80组INTENT-OUTCOME，链校验160/160|
+|篡改|2账本×9种真实提交篡改，18/18检出|
+
+每账本九类：改正文(DIGEST)、删中段事件(COVERAGE)、绕触发器追加(COVERAGE)、改摘要(DIGEST)、改前序(LINK)、删链行(COVERAGE)、改head(HEAD)、协调删除尾部(ANCHOR)、协调改尾并重算(ANCHOR)。独立连接读取已提交篡改，非仅内存Mock。后两类共4项故意验证不带锚点会通过、带锚点拒绝，证明单库自洽哈希不能防管理员重写或截断。角色保护不等于事件真实性：合法追加账号仍可能伪造新的语义事件；W2命令状态、医疗HTTP准入/真实终态、所有调用者约束另验。现有生产账号最小权限、迁移/运行角色分离、实际应用数据源/服务集成、外部可信锚点持久化与恢复/保留、分段/有界校验和链头竞争容量、审计积压与告警闭环仍待医院D7审批及实测。AI自审，回滚独立revert实验及文档；完整G04/W3仍NO-GO，默认OFF、生产写入冻结、不部署、不发布、不合并main。

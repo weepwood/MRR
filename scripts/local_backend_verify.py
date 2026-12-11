@@ -57,6 +57,13 @@ SCOPES = {
         "-Dmrr.test.external.fence.synthetic=true",
         "-Dmrr.test.export.fence.synthetic=true",
     ),
+    "ld-storage-version": (
+        "-Dtest=NasArchiveImageSourceTest,NasOperationIsolationTest,OssArchiveImageSourceTest,OssObjectReaderTest",
+        "-Dit.test=ArchiveExternalVersionFenceExperiment,ExternalArchiveAccessPostgresqlIT",
+        "-Dmrr.test.relation.lifecycle.synthetic=true",
+        "-Dmrr.test.master.lifecycle.synthetic=true",
+        "-Dmrr.test.external.fence.synthetic=true",
+    ),
     "ld-external-fence": (
         "-Dtest=ExternalArchiveAccessServiceTest,ExternalArchiveControllerImageTest,ExternalArchiveControllerDownloadAuditTest",
         "-Dit.test=ArchiveExternalVersionFenceExperiment,ExternalArchiveAccessPostgresqlIT",

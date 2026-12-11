@@ -564,6 +564,130 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
         System.out.printf("LD02 LARGE_SNAPSHOT bytes=%d digest=%s buffer=%d ticket_bindings=3 session_bindings=2 exchange_rollback=1 legacy_bypass_reject=2 check_open_reject=1 stale_retry_reject=2 immutable_stream=1 revised_stream=1 reject_pairs=7 replay_noop=1 audit_failure=1 audit_retry=1 oversize_issue_rollback=1 success_pairs=2 open=0 elapsed_ms=%d%n",
             bytes,original.digest(),ArchiveLargeSnapshot.BUFFER,(System.nanoTime()-started)/1000000);
     }
+    record StorageVersion(long generation,String key,int bytes,String digest){}
+    static final String SV="app.mrr_test_storage_version", SC="app.mrr_test_storage_current", SB="app.mrr_test_storage_binding";
+    StorageVersion storedVersion(String kind,long generation){
+        return db.queryForObject("SELECT generation,object_key,bytes,digest FROM "+SV+" WHERE kind=? AND generation=?",
+            (r,n)->new StorageVersion(r.getLong(1),r.getString(2),r.getInt(3),r.getString(4)),kind,generation);
+    }
+    long currentStorage(String kind){return db.queryForObject("SELECT generation FROM "+SC+" WHERE kind=?",Long.class,kind);}
+    StorageVersion publishStorage(com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock store,
+        com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock.Kind kind,long expected,byte[] bytes)throws IOException{
+        long next=Math.addExact(expected,1);String key="v"+next+"-"+UUID.randomUUID();
+        // Reject stale writers before staging; immutable key publication is serialized by the pointer row.
+        return tx.execute(t->{
+            long current=db.queryForObject("SELECT generation FROM "+SC+" WHERE kind=? FOR UPDATE",Long.class,kind.name());
+            if(current!=expected)throw denied();
+            try{store.put(kind,key,bytes);}catch(IOException failure){throw new UncheckedIOException(failure);}
+            if(db.update("UPDATE "+SC+" SET generation=? WHERE kind=? AND generation=?",next,kind.name(),expected)!=1)throw denied();
+            if(db.update("INSERT INTO "+SV+" VALUES (?,?,?,?,?)",kind.name(),next,key,bytes.length,byteDigest(bytes))!=1)throw denied();
+            return storedVersion(kind.name(),next);
+        });
+    }
+    UUID bindStorage(String kind){
+        return tx.execute(t->{
+            long gen=db.queryForObject("SELECT generation FROM "+SC+" WHERE kind=? FOR UPDATE",Long.class,kind);
+            UUID credential=UUID.randomUUID();
+            db.update("INSERT INTO "+SB+" VALUES (?,?,?)",credential,kind,gen);return credential;
+        });
+    }
+    InputStream openStorage(com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock store,
+        com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock.Kind kind,UUID token){
+        var handle=new AtomicReference<InputStream>();
+        try{
+            return tx.execute(t->{
+                long current=db.queryForObject("SELECT generation FROM "+SC+" WHERE kind=? FOR UPDATE",Long.class,kind.name());
+                var bound=db.queryForList("SELECT generation FROM "+SB+" WHERE credential=? AND kind=?",Long.class,token,kind.name());
+                if(bound.size()!=1||bound.getFirst()!=current)throw denied();
+                var version=storedVersion(kind.name(),current);
+                try{var stream=store.open(kind,version.key());handle.set(stream);return stream;}
+                catch(IOException failure){throw new UncheckedIOException(failure);}
+            });
+        }catch(RuntimeException|Error failure){
+            if(handle.get()!=null)try{handle.get().close();}catch(IOException close){failure.addSuppressed(close);}
+            throw failure;
+        }
+    }
+    byte[] interruptedStorage(com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock store,
+        com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock.Kind kind,UUID token)throws Exception{
+        store.fault(kind);
+        var received=new ByteArrayOutputStream();
+        try(var input=openStorage(store,kind,token)){
+            assertThatThrownBy(()->input.transferTo(received)).isInstanceOf(IOException.class);
+        }
+        store.assertIdle();
+        assertThat(received.size()).isEqualTo(com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock.PREFIX);
+        return received.toByteArray();
+    }
+    void rejectStorage(com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock store,
+        com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock.Kind kind,UUID token){
+        int opens=store.opens(kind);String trace="synthetic-storage-denied-"+UUID.randomUUID();
+        auditedDenied(trace,"STORAGE_OPEN",()->openStorage(store,kind,token));
+        assertThat(store.opens(kind)).isEqualTo(opens);
+    }
+    @Test void nasOssMockMonotonicGenerationAndInterruptedRecovery()throws Exception{
+        startFence();
+        db.execute("""
+            CREATE TABLE app.mrr_test_storage_current(kind text PRIMARY KEY,generation bigint NOT NULL CHECK(generation>=0));
+            CREATE TABLE app.mrr_test_storage_version(kind text NOT NULL,generation bigint NOT NULL CHECK(generation>0),
+              object_key text NOT NULL UNIQUE,bytes integer NOT NULL,digest text NOT NULL,PRIMARY KEY(kind,generation));
+            CREATE TABLE app.mrr_test_storage_binding(credential uuid PRIMARY KEY,kind text NOT NULL,generation bigint NOT NULL,
+              FOREIGN KEY(kind,generation) REFERENCES app.mrr_test_storage_version(kind,generation));
+            INSERT INTO app.mrr_test_storage_current VALUES ('NAS',0),('OSS',0);
+            """);
+        byte[] original=new byte[2*1024*1024];new Random(20261212L).nextBytes(original);
+        byte[] revised=original.clone();revised[original.length-1]^=1;
+        try(var store=new com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock(root)){
+            for(var kind:com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock.Kind.values()){
+                String name=kind.name();
+                var first=publishStorage(store,kind,0,original);UUID old=bindStorage(name);
+                assertThat(first.generation()).isEqualTo(1);
+                assertThatThrownBy(()->store.put(kind,first.key(),revised)).isInstanceOf(FileAlreadyExistsException.class);
+                // Interrupted source is retried using the same exact version key, never a mutable latest alias.
+                byte[] prefix=interruptedStorage(store,kind,old);
+                assertThat(prefix).isEqualTo(Arrays.copyOf(original,prefix.length));
+                try(var retry=openStorage(store,kind,old)){
+                    assertThat(retry.readNBytes(prefix.length)).isEqualTo(prefix);
+                    var staged=new ByteArrayOutputStream();staged.write(prefix);retry.transferTo(staged);
+                    assertThat(staged.size()).isEqualTo(first.bytes());
+                    assertThat(byteDigest(staged.toByteArray())).isEqualTo(first.digest());
+                }
+                store.assertIdle();
+                var second=publishStorage(store,kind,1,revised);UUID middle=bindStorage(name);
+                rejectStorage(store,kind,old);
+                reject(()->publishStorage(store,kind,1,original)); // stale CAS never moves the pointer
+                assertThat(currentStorage(name)).isEqualTo(2);
+                assertThat(interruptedStorage(store,kind,middle)).isEqualTo(Arrays.copyOf(revised,prefix.length));
+                // Original bytes restored as a new generation, so an old credential cannot revive on ABA.
+                StorageVersion third;
+                // Already-admitted handles remain pinned to their immutable object, not the new pointer.
+                try(var pinned=openStorage(store,kind,middle)){
+                    third=publishStorage(store,kind,2,original);
+                    assertThat(byteDigest(pinned.readAllBytes())).isEqualTo(second.digest());
+                    assertThat(second.digest()).isNotEqualTo(third.digest());
+                }
+                store.assertIdle();
+                UUID latest=bindStorage(name);
+                assertThat(third.digest()).isEqualTo(first.digest());assertThat(third.key()).isNotEqualTo(first.key());
+                assertThat(third.generation()).isEqualTo(3);
+                rejectStorage(store,kind,middle);rejectStorage(store,kind,old);
+                // Old immutable objects are retained but cannot be reached through a stale binding.
+                try(var fresh=openStorage(store,kind,latest)){
+                    assertThat(byteDigest(fresh.readAllBytes())).isEqualTo(third.digest());
+                }
+                store.assertIdle();
+                assertThat(db.queryForList("SELECT generation FROM "+SV+" WHERE kind=? ORDER BY generation",Long.class,name)).containsExactly(1L,2L,3L);
+                assertThat(store.cuts(kind)).isEqualTo(2);assertThat(store.opens(kind)).isEqualTo(5);
+                assertThat(store.objectCount(kind)).isEqualTo(3);
+                System.out.printf("LD02 STORAGE_MOCK kind=%s bytes=%d generations=3 aba_reject=1 stale_reject=3 stale_cas=1 overwrite_reject=1 cuts=%d same_version_resume=1 changed_version_resume_reject=1 pinned_read=1 fresh_read=1 objects=3 upstream_opens=%d digest=%s%n",
+                    name,original.length,store.cuts(kind),store.opens(kind),first.digest());
+            }
+            assertThat(db.queryForObject("SELECT count(*) FROM "+R,Long.class)).isEqualTo(12);
+            assertThat(db.queryForObject("SELECT count(*) FROM "+SV,Long.class)).isEqualTo(6);
+            assertThat(db.queryForObject("SELECT count(*) FROM "+SB,Long.class)).isEqualTo(6);
+            store.assertIdle();
+        }finally{db.execute("DROP TABLE "+SB+","+SV+","+SC);}
+    }
     @Test void checkedFileReplacementRejectsBeforeDisclosureAndSnapshotCannotChange()throws Exception{
         startFence();int scan=Math.toIntExact(ids.get(Family.SCAN));
         byte[] original={37,5,7},replacement={99,5,7};

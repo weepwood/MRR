@@ -160,6 +160,11 @@ SCOPES = {
         "-Dit.test=ArchiveRestartHealthExperiment",
         "-Dmrr.test.g07.restart.synthetic=true",
     ),
+    "http-custom-auth": (
+        "-Dtest=ExternalArchiveAccessServiceTest,DocumentationAccessServiceTest,AuthorizationInterceptorTest",
+        "-Dit.test=ArchiveCustomAuthHttpExperiment",
+        "-Dmrr.test.http.custom.synthetic=true",
+    ),
     "http-entry-fence": (
         "-Dtest=AuthorizationInterceptorTest,ArchiveReadModelTest",
         "-Dit.test=ArchiveHttpEntryFenceExperiment",

@@ -16,6 +16,7 @@ final class ArchiveRangeFence implements HandlerInterceptor {
     final JdbcTemplate db;
     final ExternalArchiveAccessService access;
     volatile boolean enabled;
+    volatile Runnable afterValidCheck=()->{}; // Deterministic test fault window only.
     private Path file;
     private int scan;
     ArchiveRangeFence(JdbcTemplate db,ExternalArchiveAccessService access){this.db=db;this.access=access;}
@@ -79,7 +80,7 @@ final class ArchiveRangeFence implements HandlerInterceptor {
             SELECT EXISTS(SELECT 1 FROM app.mrr_test_range_binding WHERE session_hash=? AND scan_id=?
               AND master_id=? AND snapshot=? AND digest=?)
             """,Boolean.class,sessionHash(token),scan,v.master(),v.snapshot(),v.digest()));
-        if(valid)return true;
+        if(valid){afterValidCheck.run();return true;}
         String trace=(String)request.getAttribute("requestId");
         if(trace==null)throw new IllegalStateException("No trusted trace");
         access.requireAuditIntent(grant,null,null,"IMAGE_VIEW",scan,"127.0.0.1");

@@ -109,11 +109,13 @@ class ArchiveMasterLifecycleExperiment extends ArchiveRelationLifecycleExperimen
         if(!masterEnabled||!Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM "+P+" WHERE id=? AND digest=? AND approver=? AND status='APPROVED' AND approved_at>clock_timestamp()-interval '24 hours')",Boolean.class,p.id,masterDigest(p),actor)))
             throw new IllegalStateException("EXECUTION_DENIED");
     }
-    long applyMaster(MasterPlan p,boolean fail){
+    long applyMaster(MasterPlan p,boolean fail){return applyMaster(p,fail,()->{});}
+    long applyMaster(MasterPlan p,boolean fail,Runnable afterLock){
         tx.executeWithoutResult(t->{long actor=authorized();admittedMaster(p,actor);masterEvent(p,"INTENT",actor,"ADMITTED");});
         try{
             return tx.execute(t->{
                 long actor=authorized();admittedMaster(p,actor);locks();
+                afterLock.run();
                 if(!masterEvidence().equals(p.evidence))throw new KnownRollback("STALE_MASTER");
                 if(!status(p.from).equals("ACTIVE"))throw new KnownRollback("RETIRED");
                 if(p.members.isEmpty()||p.members.size()>16||p.members.stream().map(m->m.family()+":"+m.id()).distinct().count()!=p.members.size())

@@ -299,6 +299,39 @@ class ArchiveCustomAuthHttpExperiment extends PostgresqlIntegrationTestSupport {
             System.out.println("HTTP_RANGE source_bytes=33554432 reset=1 resumed_sha256=1 partial_success=5 invalid_range=1 if_range_full=1 stale_or_unbound=7 fresh_bindings=2 range_pairs=15");
         }finally{rangeFence.close();Files.write(file,original);}
     }
+    static void awaitRace(java.util.concurrent.CountDownLatch latch){
+        try{
+            if(!latch.await(5,java.util.concurrent.TimeUnit.SECONDS))throw new IllegalStateException("Race deadline");
+        }catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalStateException(e);}
+    }
+    void reproduceRangeCheckOpenGap(Path file,byte[] original,String path,int image,String session)throws Exception{
+        byte[] before={37,1,2,3},after={99,1,2,3};
+        Files.write(file,before);
+        rangeFence.setup(file,image);
+        var checked=new java.util.concurrent.CountDownLatch(1);
+        var changed=new java.util.concurrent.CountDownLatch(1);
+        var pool=java.util.concurrent.Executors.newSingleThreadExecutor();
+        try{
+            rangeFence.bind(session);
+            rangeFence.afterValidCheck=()->{checked.countDown();awaitRace(changed);};
+            // HTTP request runs in another thread, pauses after validation but before actual controller.
+            var pending=pool.submit(()->get(path,rangeHeaders(session,"bytes=0-0")));
+            awaitRace(checked);
+            Files.write(file,after); // same size; old binding already checked
+            changed.countDown();
+            var leaked=pending.get(10,java.util.concurrent.TimeUnit.SECONDS);
+            status(leaked,206);assertThat(leaked.bytes()).containsExactly(after[0]);
+            assertThat(leaked.bytes()).isNotEqualTo(new byte[]{before[0]});
+            awaitPair(leaked,"IMAGE_VIEW","SUCCESS");
+            rangeFence.afterValidCheck=()->{};
+            staleRange(path,session,"bytes=0-0");
+            System.out.println("HTTP_TOCTOU legacy_stale_disclosure=1 post_change_reject=1 audit_pairs=2");
+        }finally{
+            changed.countDown();pool.shutdownNow();
+            assertThat(pool.awaitTermination(10,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            rangeFence.afterValidCheck=()->{};rangeFence.close();Files.write(file,original);
+        }
+    }
     @Test void actualPublicAndExternalHttp()throws Exception{
         assertThat(Boolean.getBoolean("mrr.test.http.custom.synthetic")).isTrue();
         assertThat(jdbc.queryForObject("SHOW data_directory",String.class)).matches("/(?:private/)?tmp/mrr-it-[^/]+/data");
@@ -372,6 +405,7 @@ class ArchiveCustomAuthHttpExperiment extends PostgresqlIntegrationTestSupport {
         }
         if(Boolean.getBoolean("mrr.test.http.disconnect.synthetic"))actualDisconnects(file,pixels,reads[2],reads[3],downloadCookie);
         if(Boolean.getBoolean("mrr.test.http.range.synthetic"))actualRanges(file,pixels,reads[2],image,downloading);
+        if(Boolean.getBoolean("mrr.test.http.toctou.synthetic"))reproduceRangeCheckOpenGap(file,pixels,reads[2],image,downloading);
         String[] actions={"SESSION_CONTEXT","ARCHIVE_VIEW","IMAGE_VIEW","ARCHIVE_DOWNLOAD"};
         for(int i=0;i<actions.length;i++){
             jdbc.execute("ALTER TABLE "+LOG+" ADD CONSTRAINT synthetic_deny_intent CHECK (result <> 'INTENT' OR action <> '"+actions[i]+"') NOT VALID");

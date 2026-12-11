@@ -31,7 +31,7 @@ import static org.mockito.Mockito.mock;
 @org.springframework.test.context.TestPropertySource(properties="mybatis.configuration.map-underscore-to-camel-case=true")
 @org.springframework.transaction.annotation.Transactional(propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
 class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperiment {
-    static final String V="app.mrr_test_external_binding", D="app.mrr_test_external_drain";
+    static final String V="app.mrr_test_external_binding", D="app.mrr_test_external_drain", I="app.mrr_test_image_digest";
     @TempDir Path root;
     final String client="synthetic-ld-fence-"+UUID.randomUUID();
     final ObjectMapper json=new ObjectMapper();
@@ -55,6 +55,9 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
             CREATE TABLE app.mrr_test_external_drain(
               master_id bigint PRIMARY KEY REFERENCES app.mr_archive(id) ON DELETE RESTRICT,
               generation bigint NOT NULL);
+            CREATE TABLE app.mrr_test_image_digest(
+              session_hash text NOT NULL, scan_id integer NOT NULL, digest text NOT NULL,
+              PRIMARY KEY(session_hash,scan_id));
             """);
         var settings=new ImageProperties();settings.setBasePath(root.toString());
         images=new ImageContentServiceImpl(contentMapper,new LocalImageStorage(settings));
@@ -70,7 +73,7 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
         db.update("DELETE FROM app.mr_external_archive_access_log WHERE client_id=?",client);
         db.update("DELETE FROM app.mr_external_archive_session WHERE client_id=?",client);
         db.update("DELETE FROM app.mr_external_archive_ticket WHERE client_id=?",client);
-        db.execute("DROP TABLE IF EXISTS "+D+","+V);
+        db.execute("DROP TABLE IF EXISTS "+I+","+D+","+V);
     }
     BusinessException denied(){return new BusinessException(401,"synthetic credential stale or unavailable");}
     void on(){if(!fenceEnabled)throw new BusinessException(503,"synthetic fence OFF");}
@@ -119,13 +122,21 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
             return token;
         });
     }
-    String exchange(String ticket){
+    String exchange(String ticket){return exchange(ticket,null);}
+    String exchange(String ticket,Integer snapshotScan){
         return tx.execute(t->{
             locks();var bindings=validate("TICKET",ticket);
             var session=external.consumeTicket(ticket,"127.0.0.1");
             exactGrant(session.grant(),bindings);
             // Carry the admitted snapshot forward, never refresh old evidence during exchange.
             bind("SESSION",session.token(),bindings);
+            if(snapshotScan!=null){
+                try(var content=images.openExternal(snapshotScan,session.grant()).content()){
+                    byte[] bytes=boundedSnapshot(content);
+                    if(db.update("INSERT INTO "+I+" VALUES (?,?,?)",hash(session.token()),snapshotScan,byteDigest(bytes))!=1)
+                        throw denied();
+                }catch(IOException e){throw new java.io.UncheckedIOException(e);}
+            }
             return session.token();
         });
     }
@@ -155,13 +166,14 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
     long openCount(long id){
         return db.queryForObject("SELECT count(*) FROM "+T+" WHERE master_id=? AND stage='EXTERNAL_IMAGE' AND state='OPEN'",Long.class,id);
     }
-    long mutate(MasterPlan p,boolean fail){
+    long mutate(MasterPlan p,boolean fail){return mutate(p,fail,()->{});}
+    long mutate(MasterPlan p,boolean fail,Runnable afterLock){
         // Candidate master execution requires admission closed on both affected IDs.
         tx.executeWithoutResult(t->{
             authorized();locks();
             if(!draining(p.from())||(p.target()!=null&&!draining(p.target())))throw new IllegalStateException("DRAIN_REQUIRED");
         });
-        return applyMaster(p,fail);
+        return applyMaster(p,fail,afterLock);
     }
     final class Opened implements AutoCloseable{
         final UUID lease;
@@ -197,7 +209,17 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
             leaseConfirmed=true;
         }
     }
-    Opened open(String token,int scan){
+    static byte[] boundedSnapshot(ImageContentService.ImageContent content)throws IOException{
+        byte[] bytes=content.inputStream().readNBytes(65537);
+        if(bytes.length>65536||bytes.length==0)throw new IOException("Synthetic snapshot exceeds budget");
+        return bytes;
+    }
+    static String byteDigest(byte[] bytes){
+        try{return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));}
+        catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}
+    }
+    Opened open(String token,int scan){return open(token,scan,false,()->{});}
+    Opened open(String token,int scan,boolean snapshot,Runnable afterCheck){
         var opened=new AtomicReference<ImageContentService.ImageContent>();
         try{
             return tx.execute(t->{
@@ -210,8 +232,24 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
                 if(id==null||bindings.stream().noneMatch(b->b.master==id&&b.key.equals(key)))throw denied();
                 if(!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs)
                     ||!(attrs.getRequest().getAttribute("requestId") instanceof String trace)||trace.isBlank())throw denied();
+                String digest=null;
+                if(snapshot){
+                    var digests=db.queryForList("SELECT digest FROM "+I+" WHERE session_hash=? AND scan_id=?",String.class,hash(token),scan);
+                    if(digests.size()!=1)throw denied();
+                    digest=digests.getFirst();
+                }
+                afterCheck.run(); // Under the same DB locks as validation and lease insertion.
                 external.requireAuditIntent(grant,(String)row.get("bah"),(String)row.get("sjh"),"IMAGE",scan,"127.0.0.1");
                 var content=images.openExternal(scan,grant).content();opened.set(content);
+                if(snapshot){
+                    byte[] bytes;
+                    try(var source=content){bytes=boundedSnapshot(source);}
+                    catch(IOException e){throw new java.io.UncheckedIOException(e);}
+                    opened.set(null); // Source was closed before any immutable snapshot can be admitted.
+                    if(!byteDigest(bytes).equals(digest))throw denied();
+                    content=new ImageContentService.ImageContent(new ByteArrayInputStream(bytes),content.filename(),content.mediaType(),(long)bytes.length);
+                    opened.set(content);
+                }
                 UUID lease=UUID.randomUUID();
                 db.update("INSERT INTO "+T+" VALUES (?,?,?,?,'EXTERNAL_IMAGE','OPEN','synthetic-image')",lease,id,generation(id),scopeHash(id));
                 return new Opened(lease,content,grant,scan,trace);
@@ -304,6 +342,109 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
         assertThat(openCount(a)).isZero();
         fenceEnabled=false;
         assertThatThrownBy(()->issueTicket(a)).isInstanceOfSatisfying(BusinessException.class,e->assertThat(e.getCode()).isEqualTo(503));
+    }
+    static void raceWait(java.util.concurrent.CountDownLatch latch){
+        try{
+            if(!latch.await(5,java.util.concurrent.TimeUnit.SECONDS))throw new IllegalStateException("Race deadline");
+        }catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalStateException(e);}
+    }
+    void workerTrace(String trace){
+        var request=new MockHttpServletRequest();request.setAttribute("requestId",trace);
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    }
+    void imagePair(String trace,String terminal){
+        assertThat(db.queryForList("SELECT result FROM app.mr_external_archive_access_log WHERE client_id=? AND request_id=? AND action='IMAGE' ORDER BY id",String.class,client,trace))
+            .containsExactly("INTENT",terminal);
+    }
+    void lockRejected(org.assertj.core.api.ThrowableAssert.ThrowingCallable call){
+        assertThatThrownBy(call).hasRootCauseInstanceOf(java.sql.SQLException.class)
+            .satisfies(ex->{Throwable cause=ex;while(cause.getCause()!=null)cause=cause.getCause();
+                assertThat(((java.sql.SQLException)cause).getSQLState()).isEqualTo("55P03");});
+    }
+    @Test void checkedFileReplacementRejectsBeforeDisclosureAndSnapshotCannotChange()throws Exception{
+        startFence();int scan=Math.toIntExact(ids.get(Family.SCAN));
+        byte[] original={37,5,7},replacement={99,5,7};
+        localize(scan,"atomic.png",original);Path file=root.resolve("atomic.png");
+        String session=exchange(issueTicket(a),scan);
+        String trace="synthetic-atomic-reject-"+UUID.randomUUID();workerTrace(trace);
+        var checked=new java.util.concurrent.CountDownLatch(1);
+        var changed=new java.util.concurrent.CountDownLatch(1);
+        var pool=java.util.concurrent.Executors.newSingleThreadExecutor();
+        try{
+            var pending=pool.submit(()->{
+                workerTrace(trace);
+                try{reject(()->open(session,scan,true,()->{checked.countDown();raceWait(changed);}));}
+                finally{RequestContextHolder.resetRequestAttributes();}
+            });
+            raceWait(checked);Files.write(file,replacement);changed.countDown();
+            pending.get(10,java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(openCount(a)).isZero();
+            assertThat(db.queryForObject("SELECT count(*) FROM app.mr_external_archive_access_log WHERE client_id=? AND request_id=? AND action='IMAGE'",Long.class,client,trace)).isZero();
+            Files.write(file,original);
+            String success="synthetic-atomic-read-"+UUID.randomUUID();workerTrace(success);
+            try(var admitted=open(session,scan,true,()->{})){
+                assertThat(openCount(a)).isEqualTo(1);
+                Files.write(file,replacement);
+                assertThat(admitted.readAll()).containsExactly(original);
+            }
+            imagePair(success,"SUCCESS");
+            assertThat(openCount(a)).isZero();reject(()->open(session,scan,true,()->{}));
+            // A failing snapshot binding must not consume the ticket or create a session.
+            Files.write(file,new byte[65537]);String ticket=issueTicket(a);
+            long sessions=db.queryForObject("SELECT count(*) FROM app.mr_external_archive_session WHERE client_id=?",Long.class,client);
+            assertThatThrownBy(()->exchange(ticket,scan)).isInstanceOf(java.io.UncheckedIOException.class);
+            assertThat(ticketUnused(ticket)).isEqualTo(1);
+            assertThat(db.queryForObject("SELECT count(*) FROM app.mr_external_archive_session WHERE client_id=?",Long.class,client)).isEqualTo(sessions);
+            assertThat(db.queryForObject("SELECT count(*) FROM "+I,Long.class)).isEqualTo(1);
+            System.out.println("LD02 ATOMIC_SNAPSHOT checked_replacement_reject=1 post_admission_immutable=1 stale_retry_reject=1 binding_rollback=1 success_pairs=1 open=0");
+        }finally{changed.countDown();pool.shutdownNow();assertThat(pool.awaitTermination(10,java.util.concurrent.TimeUnit.SECONDS)).isTrue();}
+    }
+    @Test void concurrentAdmissionAndMergeBothOrdersFailClosed()throws Exception{
+        startFence();int scan=Math.toIntExact(ids.get(Family.SCAN));localize(scan,"race.png",new byte[]{3,5,7});
+        String session=exchange(issueTicket(a),scan);
+        String trace="synthetic-atomic-race-"+UUID.randomUUID();
+        var checked=new java.util.concurrent.CountDownLatch(1);
+        var releaseCheck=new java.util.concurrent.CountDownLatch(1);
+        var admitted=new java.util.concurrent.CountDownLatch(1);
+        var releaseRead=new java.util.concurrent.CountDownLatch(1);
+        var mergeLocked=new java.util.concurrent.CountDownLatch(1);
+        var releaseMerge=new java.util.concurrent.CountDownLatch(1);
+        var pool=java.util.concurrent.Executors.newFixedThreadPool(2);
+        try{
+            var reading=pool.submit(()->{
+                workerTrace(trace);
+                try(var handle=open(session,scan,true,()->{checked.countDown();raceWait(releaseCheck);})){
+                    admitted.countDown();raceWait(releaseRead);return handle.readAll();
+                }finally{RequestContextHolder.resetRequestAttributes();}
+            });
+            raceWait(checked);
+            // Independent transaction competes while the reader has validated but not opened.
+            lockRejected(()->drain(a,b));assertThat(draining(a)||draining(b)).isFalse();
+            releaseCheck.countDown();raceWait(admitted);
+            assertThat(openCount(a)).isEqualTo(1);drain(a,b);
+            MasterPlan blocked=merge();readyMaster(blocked);
+            assertThatThrownBy(()->mutate(blocked,false)).hasMessage("IN_FLIGHT");masterPaired(blocked,"ROLLED_BACK");
+            releaseRead.countDown();assertThat(reading.get(10,java.util.concurrent.TimeUnit.SECONDS)).containsExactly((byte)3,(byte)5,(byte)7);
+            imagePair(trace,"SUCCESS");assertThat(openCount(a)).isZero();
+            MasterPlan retry=merge();readyMaster(retry);
+            var merging=pool.submit(()->{
+                as(approver);
+                try{return mutate(retry,false,()->{mergeLocked.countDown();raceWait(releaseMerge);});}
+                finally{com.zjcxph.imgapi.utils.AuthContext.clear();}
+            });
+            raceWait(mergeLocked);
+            lockRejected(()->open(session,scan,true,()->{}));
+            releaseMerge.countDown();assertThat(merging.get(10,java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(b);
+            masterPaired(retry,"COMMITTED");reopenAfterCommit(b);
+            reject(()->open(session,scan,true,()->{}));
+            String fresh=exchange(issueTicket(b),scan);String newTrace="synthetic-atomic-fresh-"+UUID.randomUUID();workerTrace(newTrace);
+            try(var handle=open(fresh,scan,true,()->{})){assertThat(handle.readAll()).containsExactly((byte)3,(byte)5,(byte)7);}
+            imagePair(newTrace,"SUCCESS");assertThat(openCount(a)+openCount(b)).isZero();
+            System.out.println("LD02 ATOMIC_RACE lock_reject=2 in_flight_rollback=1 merge_commit=1 old_session_reject=1 fresh_read=1 image_pairs=2 master_pairs=2 open=0");
+        }finally{
+            releaseCheck.countDown();releaseRead.countDown();releaseMerge.countDown();pool.shutdownNow();
+            assertThat(pool.awaitTermination(10,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        }
     }
     @Test void independentWorkerHoldsActualImageUntilDrainCompletes()throws Exception{
         startFence();int scan=Math.toIntExact(ids.get(Family.SCAN));localize(scan,"worker.png",new byte[]{3,5,7});

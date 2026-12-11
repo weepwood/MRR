@@ -160,6 +160,13 @@ SCOPES = {
         "-Dit.test=ArchiveRestartHealthExperiment",
         "-Dmrr.test.g07.restart.synthetic=true",
     ),
+    "http-toctou": (
+        "-Dtest=ImageContentTomcatTest,ImageContentControllerTest,ExternalArchiveControllerImageTest,ArchiveExportJobDownloadTest,HttpByteRangeTest,ExternalArchiveAccessServiceTest",
+        "-Dit.test=ArchiveCustomAuthHttpExperiment",
+        "-Dmrr.test.http.custom.synthetic=true",
+        "-Dmrr.test.http.range.synthetic=true",
+        "-Dmrr.test.http.toctou.synthetic=true",
+    ),
     "http-range-fence": (
         "-Dtest=ImageContentTomcatTest,ImageContentControllerTest,ExternalArchiveControllerImageTest,ArchiveExportJobDownloadTest,HttpByteRangeTest,ExternalArchiveAccessServiceTest",
         "-Dit.test=ArchiveCustomAuthHttpExperiment",

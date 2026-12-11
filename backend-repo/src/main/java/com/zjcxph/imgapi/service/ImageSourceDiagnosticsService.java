@@ -5,6 +5,9 @@ import com.zjcxph.imgapi.entity.PathDO;
 import com.zjcxph.imgapi.mapper.ImageContentMapper;
 import com.zjcxph.imgapi.storage.ResolvedImageStorage;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
+import com.zjcxph.imgapi.utils.ArchiveImageReadGuard;
+import com.zjcxph.imgapi.utils.EncounterReadIdentity;
+import com.zjcxph.imgapi.exception.BusinessException;
 import jakarta.annotation.PreDestroy;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -68,8 +71,8 @@ public class ImageSourceDiagnosticsService {
             throw new com.zjcxph.imgapi.exception.BusinessException(400, "请输入有效图片 ID");
         }
         Scan scan = imageContentMapper.findActiveById(imageId);
-        if (scan == null) {
-            throw new com.zjcxph.imgapi.exception.BusinessException(404, "未找到有效图片");
+        if (!ArchiveImageReadGuard.matchesActiveId(scan, imageId)) {
+            throw new BusinessException(404, "未找到有效图片");
         }
         var verification = resolvedImageStorage.verifyContent(PathDO.fromScan(scan), scan.getChecksumMd5());
         return Map.of("imageId", imageId, "status", verification.status(), "bytesRead", verification.bytesRead(),
@@ -100,25 +103,49 @@ public class ImageSourceDiagnosticsService {
         Scan scan;
         if (imageId != null) {
             scan = imageId > 0 ? imageContentMapper.findActiveById(imageId) : null;
+            boolean matched = ArchiveImageReadGuard.matchesActiveId(scan, imageId)
+                    && (normalizedBah.isEmpty() && normalizedSjh.isEmpty()
+                    || matchesRequest(List.of(scan),normalizedBah,normalizedSjh));
+            if (!matched) scan = null;
             steps.add(step(
                     "IMAGE_LOOKUP",
-                    scan != null,
-                    scan == null ? "未找到指定图片" : "已按图片 ID 找到扫描记录",
-                    scan == null ? Map.of("imageId", imageId) : scanDetails(scan)
+                    matched,
+                    matched ? "已按图片 ID 找到扫描记录" : "未找到指定图片或编号不一致，请重新核实",
+                    matched ? scanDetails(scan) : Map.of("imageId", imageId)
             ));
         } else {
-            List<Scan> scans = scanService.getImageListByCode(
-                    normalizedBah,
-                    MedicalRecordCodeUtils.toSearchTerm(bah),
-                    normalizedSjh,
-                    MedicalRecordCodeUtils.toSearchTerm(sjh)
-            );
-            scan = scans.isEmpty() ? null : imageContentMapper.findActiveById(scans.getFirst().getId());
+            List<Scan> scans;
+            try {
+                scans = scanService.getImageListByCode(
+                        normalizedBah, MedicalRecordCodeUtils.toSearchTerm(bah),
+                        normalizedSjh, MedicalRecordCodeUtils.toSearchTerm(sjh));
+            } catch (BusinessException conflict) {
+                if (conflict.getCode() != 409) {
+                    throw conflict;
+                }
+                steps.add(step("ARCHIVE_LOOKUP", false, "病案影像身份存在冲突，请核对编号和关联", Map.of()));
+                return diagnosisResult(null, steps, null, null, null);
+            }
+            scan = null;
+            if (scans != null && !scans.isEmpty() && matchesRequest(scans,normalizedBah,normalizedSjh)) {
+                Scan first = scans.getFirst();
+                if (first.getId() != null && first.getId() > 0) {
+                    Scan current = imageContentMapper.findActiveById(first.getId());
+                    if (ArchiveImageReadGuard.matchesActiveId(current, first.getId())
+                            && EncounterReadIdentity.same(EncounterReadIdentity.read(first.getBah(),first.getSjh()),
+                                EncounterReadIdentity.read(current.getBah(),current.getSjh()))
+                            && Objects.equals(first.getArchiveId(),current.getArchiveId())
+                            && matchesRequest(List.of(current),normalizedBah,normalizedSjh)) {
+                        scan = current;
+                    }
+                }
+            }
             steps.add(step(
                     "ARCHIVE_LOOKUP",
                     scan != null,
-                    scan == null ? "未找到匹配的有效图片" : "已找到病案图片，默认诊断第一页",
-                    Map.of("matchedImages", scans.size())
+                    scan == null ? "未找到匹配的有效图片或两次读取的身份不一致，请重新查询"
+                            : "已找到病案图片，默认诊断第一页",
+                    Map.of("matchedImages", scans == null ? 0 : scans.size())
             ));
         }
 
@@ -202,6 +229,15 @@ public class ImageSourceDiagnosticsService {
         ));
 
         return diagnosisResult(scan, steps, selectedType, selectedUrl, fallbackReason);
+    }
+
+    private static boolean matchesRequest(List<Scan> scans, String bah, String sjh) {
+        try {
+            ArchiveImageReadGuard.requireMatchingImages(scans,bah,sjh);
+            return true;
+        } catch (BusinessException conflict) {
+            return false;
+        }
     }
 
     private Map<String, Object> diagnoseGateway(Scan scan, List<Map<String, Object>> steps) {

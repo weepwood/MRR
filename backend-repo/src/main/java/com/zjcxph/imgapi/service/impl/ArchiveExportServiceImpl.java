@@ -18,6 +18,8 @@ import com.zjcxph.imgapi.service.ArchiveExportService;
 import com.zjcxph.imgapi.service.ScanService;
 import com.zjcxph.imgapi.storage.ImageStorage;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
+import com.zjcxph.imgapi.utils.EncounterReadIdentity;
+import com.zjcxph.imgapi.utils.ArchiveImageReadGuard;
 import com.zjcxph.imgapi.utils.ExportSizeLimitOutputStream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -70,6 +72,7 @@ public class ArchiveExportServiceImpl implements ArchiveExportService {
 
     @Override
     public ArchiveExportSummary summarizeArchive(String bah, String sjh) {
+        ArchiveImageReadGuard.requireValidSelector(bah,sjh);
         String normalizedBah = MedicalRecordCodeUtils.normalizeOrEmpty(bah);
         String normalizedSjh = MedicalRecordCodeUtils.normalizeOrEmpty(sjh);
         ArchiveExportSummary summary = scanService.getLinkedArchiveExportSummaryByCode(
@@ -102,17 +105,18 @@ public class ArchiveExportServiceImpl implements ArchiveExportService {
 
     @Override
     public BatchZipExport prepareArchive(String bah, String sjh) {
+        ArchiveImageReadGuard.requireValidSelector(bah,sjh);
         String normalizedBah = MedicalRecordCodeUtils.normalizeOrEmpty(bah);
         String normalizedSjh = MedicalRecordCodeUtils.normalizeOrEmpty(sjh);
-        List<Scan> queried = scanService.getImageListByCode(
+        List<Scan> queried = scanService.getFreshImageListByCode(
                 normalizedBah,
                 MedicalRecordCodeUtils.toSearchTerm(normalizedBah),
                 normalizedSjh,
                 MedicalRecordCodeUtils.toSearchTerm(normalizedSjh)
         );
-        List<Scan> scans = queried == null
-                ? new ArrayList<>()
-                : new ArrayList<>(queried.stream().filter(Objects::nonNull).toList());
+        if (queried == null) throw new BusinessException(409,"影像查询结果异常，请重新核实");
+        ArchiveImageReadGuard.requireMatchingImages(queried,normalizedBah,normalizedSjh);
+        List<Scan> scans = new ArrayList<>(queried);
         scans.sort(ARCHIVE_PAGE_ORDER);
         return toExport(scans);
     }
@@ -296,50 +300,47 @@ public class ArchiveExportServiceImpl implements ArchiveExportService {
 
         List<Integer> ids = List.copyOf(uniqueIds);
         List<Scan> queried = scanService.findActiveByIds(ids);
-        List<Scan> scans = queried == null
-                ? new ArrayList<>()
-                : new ArrayList<>(queried.stream().filter(Objects::nonNull).toList());
+        if (queried == null || queried.size() != ids.size()) {
+            throw missingSelection();
+        }
         Set<Integer> returnedIds = new HashSet<>();
-        for (Scan scan : scans) {
-            if (scan.getId() != null) {
-                returnedIds.add(scan.getId());
+        for (Scan scan : queried) {
+            if (scan == null || scan.getId() == null || !uniqueIds.contains(scan.getId())
+                    || !returnedIds.add(scan.getId())) {
+                throw missingSelection();
             }
         }
-        if (returnedIds.size() != ids.size() || !returnedIds.containsAll(ids)) {
-            throw new BusinessException(404, "部分影像不存在或已失效，请刷新病案后重试");
-        }
-        return scans;
+        return new ArrayList<>(queried);
+    }
+
+    private BusinessException missingSelection() {
+        return new BusinessException(404, "部分影像不存在或已失效，请刷新病案后重试");
     }
 
     private void validateSameArchive(List<Scan> scans) {
         if (scans.isEmpty()) {
             throw new BusinessException(404, "未找到可导出的影像");
         }
-        Scan first = scans.get(0);
-        String expectedKey = logicalArchiveKey(first);
+        Scan first = scans.getFirst();
+        var expected = EncounterReadIdentity.read(first.getBah(), first.getSjh());
+        if (expected == null) {
+            throw new BusinessException(400, "影像缺少可验证的病案标识");
+        }
         Long expectedArchiveId = first.getArchiveId();
-
         for (Scan scan : scans) {
-            if (!expectedKey.equals(logicalArchiveKey(scan))) {
+            var observed = EncounterReadIdentity.read(scan.getBah(), scan.getSjh());
+            if (!EncounterReadIdentity.same(expected, observed)) {
                 throw new BusinessException(400, "选中的影像必须属于同一份病案");
             }
-            if (expectedArchiveId != null && scan.getArchiveId() != null
-                    && !expectedArchiveId.equals(scan.getArchiveId())) {
+            // Preserve the older exact-selector compatibility boundary for selected
+            // exports. Normalized identity equivalence alone cannot merge old aliases.
+            if (!(expected.high() ? expected.sjh().equals(observed.sjh())
+                    : expected.bah().equals(observed.bah()))
+                    || !Objects.equals(expectedArchiveId, scan.getArchiveId())
+                    || (scan.getArchiveId() != null && !EncounterReadIdentity.validArchiveId(scan.getArchiveId()))) {
                 throw new BusinessException(400, "选中的影像必须属于同一份病案");
             }
         }
-    }
-
-    private String logicalArchiveKey(Scan scan) {
-        String bah = MedicalRecordCodeUtils.normalizeOrEmpty(scan.getBah());
-        String sjh = MedicalRecordCodeUtils.normalizeOrEmpty(scan.getSjh());
-        if (bah.isEmpty() || MedicalRecordCodeUtils.requiresSjhForBah(bah)) {
-            if (sjh.isEmpty()) {
-                throw new BusinessException(400, "影像缺少可验证的病案标识");
-            }
-            return "SJH:" + sjh;
-        }
-        return "BAH:" + bah;
     }
 
     private BatchZipExport toExport(List<Scan> scans) {

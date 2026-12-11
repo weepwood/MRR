@@ -40,6 +40,7 @@ class ArchiveManifestServiceTest {
         Scan scan = new Scan();
         scan.setId(10);
         scan.setArchiveId(9L);
+        scan.setUploadFlag(1);
         when(mapper.findActiveById(10)).thenReturn(scan);
         when(storage.verifyContent(any(), any())).thenReturn(new ResolvedImageStorage.ContentVerification("BUSY", 0, ""));
         service(true).tick();
@@ -86,6 +87,19 @@ class ArchiveManifestServiceTest {
         when(readiness.isReadOnly()).thenReturn(false);
         assertThatThrownBy(() -> service(true).resume(9,1,0)).hasMessageContaining("无效");
         verifyNoInteractions(repo);
+    }
+
+    @Test
+    void wrongReturnedIdOrInactiveRowIsStaleBeforeStorageVerification() {
+        when(repo.claim(any())).thenReturn(Optional.of(lease));
+        when(repo.next(lease)).thenReturn(Optional.of(candidate));
+        var wrong=new Scan(); wrong.setId(11); wrong.setArchiveId(9L); wrong.setUploadFlag(1);
+        var inactive=new Scan(); inactive.setId(10); inactive.setArchiveId(9L); inactive.setUploadFlag(0);
+        when(mapper.findActiveById(10)).thenReturn(wrong,inactive);
+        service(true).tick();
+        service(true).tick();
+        verify(repo,times(2)).advance(lease,candidate,"STALE_SCAN",0L,"");
+        verifyNoInteractions(storage);
     }
 
     private ArchiveManifestService service(boolean enabled) {

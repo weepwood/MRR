@@ -23,7 +23,9 @@ import static com.zjcxph.imgapi.dto.resp.ArchiveLookupResult.FallbackReason.ARCH
 import static com.zjcxph.imgapi.dto.resp.ArchiveLookupResult.Strategy.ARCHIVE_ID_EXACT;
 import static com.zjcxph.imgapi.dto.resp.ArchiveLookupResult.Strategy.MR_SCAN_FALLBACK;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -83,6 +85,8 @@ class ImageControllerLookupTest {
     void usesSjhAtAndAboveUniqueLimit() {
         Scan scan = new Scan();
         scan.setArchiveId(42L);
+        scan.setBah("10000000");
+        scan.setSjh("00000456");
         ArchiveLookupResult lookupResult = ArchiveLookupResult.fastPath(
                 List.of(scan),
                 ARCHIVE_ID_EXACT,
@@ -106,6 +110,7 @@ class ImageControllerLookupTest {
     @Test
     void exposesFallbackMetadataForLegacyBahEndpoint() {
         Scan scan = new Scan();
+        scan.setBah("00789508");
         ArchiveLookupResult lookupResult = ArchiveLookupResult.fallback(
                 List.of(scan),
                 ARCHIVE_NOT_FOUND,
@@ -121,6 +126,71 @@ class ImageControllerLookupTest {
         verify(response).setHeader("X-MRR-Lookup-Strategy", MR_SCAN_FALLBACK.name());
         verify(response).setHeader("X-MRR-Fallback-Reason", "ARCHIVE_NOT_FOUND");
         verify(response).setHeader("X-MRR-Image-Count", "1");
+    }
+
+    private static Scan source(String bah,String sjh) {
+        var scan=new Scan();
+        scan.setBah(bah); scan.setSjh(sjh); scan.setArchiveId(42L);
+        return scan;
+    }
+
+    @Test
+    void highBahMismatchBlocksBothMetadataAndImageUrls() {
+        when(scanService.getImageLookupByCode("","","456","456")).thenReturn(
+                ArchiveLookupResult.fastPath(List.of(source("10000001","456")),ARCHIVE_ID_EXACT,42L));
+        assertThatThrownBy(()->controller.searchByCode("10000000","456",null,request,response))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("不一致");
+        verify(archiveAccessService).verifyAndRecord(null,"10000000","456",request);
+        verifyNoInteractions(imageUrlService,response);
+    }
+
+    @Test
+    void mixedHighEncounterNeverReturnsAFilteredSubset() {
+        when(scanService.getImageLookupByCode("","","456","456")).thenReturn(
+                ArchiveLookupResult.fallback(List.of(source("10000000","456"),source("10000001","456")),ARCHIVE_NOT_FOUND,null));
+        assertThatThrownBy(()->controller.searchByCode("10000000","456",null,request,response))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+        verifyNoInteractions(imageUrlService,response);
+    }
+
+    @Test
+    void lowBahRejectsConflictingSourceShelfEvenWithMatchingBah() {
+        when(scanService.getImageLookupByBAH("123","123")).thenReturn(
+                ArchiveLookupResult.fallback(List.of(source("123","456")),ARCHIVE_NOT_FOUND,null));
+        assertThatThrownBy(()->controller.getDataByBAH("123",response))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+        verifyNoInteractions(imageUrlService,response);
+    }
+
+    @Test
+    void shelfOnlyRejectsMixedBahAndImplicitShelf() {
+        when(scanService.getImageLookupByCode("","","123","123")).thenReturn(
+                ArchiveLookupResult.fallback(List.of(source("123","123"),source("10000000","123")),ARCHIVE_NOT_FOUND,null),
+                ArchiveLookupResult.fallback(List.of(source("123",null)),ARCHIVE_NOT_FOUND,null));
+        for (int i=0;i<2;i++) {
+            assertThatThrownBy(()->controller.searchByCode(null,"123",null,request,response))
+                    .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+        }
+        verifyNoInteractions(imageUrlService,response);
+    }
+
+    @Test
+    void lowBahAllowsPaddedSameIdentityWithImplicitShelf() {
+        when(scanService.getImageLookupByCode("123","123","","")).thenReturn(
+                ArchiveLookupResult.fastPath(List.of(source("00000123",null),source("123","00000123")),ARCHIVE_ID_EXACT,42L));
+        when(imageUrlService.toDtoList(anyList())).thenReturn(List.of());
+        var result=controller.searchByCode("123","456",null,request,response);
+        org.assertj.core.api.Assertions.assertThat(result.getMeta()).containsEntry("linkedArchiveId","42");
+        verify(imageUrlService).toDtoList(anyList());
+    }
+
+    @Test
+    void zeroSelectorsStopBeforeLookup() {
+        controller.searchByCode("00000000",null,null,request,response);
+        controller.searchByCode(null,"0",null,request,response);
+        controller.searchByCode("10000000","0",null,request,response);
+        controller.getDataByBAH("0",response);
+        verifyNoInteractions(scanService,archiveAccessService,imageUrlService,response);
     }
 
     @Test

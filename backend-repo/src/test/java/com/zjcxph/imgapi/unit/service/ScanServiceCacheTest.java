@@ -49,8 +49,8 @@ class ScanServiceCacheTest {
 
     @Test
     void securitySensitiveLookupBypassesWarmCollectionCache() {
-        Scan old=new Scan(); old.setId(1);
-        Scan current=new Scan(); current.setId(2);
+        Scan old=new Scan(); old.setId(1); old.setBah("123");
+        Scan current=new Scan(); current.setId(2); current.setBah("123");
         when(scanMapper.findByCode("123","123","","")).thenReturn(List.of(old),List.of(current));
         assertThat(scanService.getImageListByCode("123","123","","")).containsExactly(old);
         assertThat(scanService.getFreshImageListByCode("123","123","","")).containsExactly(current);
@@ -63,17 +63,37 @@ class ScanServiceCacheTest {
     void cachesArchiveSearchResult() {
         Scan scan = new Scan();
         scan.setId(1);
-        scan.setBah("00789508");
+        scan.setBah("10000001");
         scan.setSjh("00000123");
-        when(scanMapper.findByCode("00789508", "789508", "00000123", "123"))
+        when(scanMapper.findByCode("10000001", "10000001", "00000123", "123"))
                 .thenReturn(List.of(scan));
 
-        List<Scan> first = scanService.getImageListByCode("00789508", "789508", "00000123", "123");
-        List<Scan> second = scanService.getImageListByCode("00789508", "789508", "00000123", "123");
+        List<Scan> first = scanService.getImageListByCode("10000001", "10000001", "00000123", "123");
+        List<Scan> second = scanService.getImageListByCode("10000001", "10000001", "00000123", "123");
 
         assertThat(first).containsExactly(scan);
         assertThat(second).containsExactly(scan);
-        verify(scanMapper, times(1)).findByCode("00789508", "789508", "00000123", "123");
+        verify(scanMapper, times(1)).findByCode("10000001", "10000001", "00000123", "123");
+    }
+
+    @Test
+    void rejectedArchiveResultDoesNotPoisonCollectionCache() {
+        Scan wrong = new Scan();
+        wrong.setId(1);
+        wrong.setBah("10000002");
+        wrong.setSjh("20000001");
+        Scan valid = new Scan();
+        valid.setId(2);
+        valid.setBah("10000001");
+        valid.setSjh("20000001");
+        when(scanMapper.findByCode("10000001","10000001","20000001","20000001"))
+                .thenReturn(List.of(wrong),List.of(valid));
+        org.assertj.core.api.Assertions.assertThatThrownBy(()->
+                scanService.getImageListByCode("10000001","10000001","20000001","20000001"))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+        assertThat(scanService.getImageListByCode("10000001","10000001","20000001","20000001")).containsExactly(valid);
+        assertThat(scanService.getImageListByCode("10000001","10000001","20000001","20000001")).containsExactly(valid);
+        verify(scanMapper,times(2)).findByCode("10000001","10000001","20000001","20000001");
     }
 
     @Test
@@ -82,6 +102,7 @@ class ScanServiceCacheTest {
         Scan scan = new Scan();
         scan.setId(1);
         scan.setArchiveId(42L);
+        scan.setBah("789508");
         when(scanMapper.resolveArchiveId("00789508", "")).thenReturn(42L);
         when(scanMapper.findActiveByArchiveId(42L)).thenReturn(List.of(scan));
 
@@ -98,13 +119,13 @@ class ScanServiceCacheTest {
     @Test
     @DisplayName("空查询结果不缓存，避免导入新数据后长期不可见")
     void doesNotCacheEmptyArchiveSearchResult() {
-        when(scanMapper.findByCode("00789508", "789508", "00000123", "123"))
+        when(scanMapper.findByCode("10000001", "10000001", "00000123", "123"))
                 .thenReturn(List.of());
 
-        scanService.getImageListByCode("00789508", "789508", "00000123", "123");
-        scanService.getImageListByCode("00789508", "789508", "00000123", "123");
+        scanService.getImageListByCode("10000001", "10000001", "00000123", "123");
+        scanService.getImageListByCode("10000001", "10000001", "00000123", "123");
 
-        verify(scanMapper, times(2)).findByCode("00789508", "789508", "00000123", "123");
+        verify(scanMapper, times(2)).findByCode("10000001", "10000001", "00000123", "123");
     }
 
     @Test
@@ -112,19 +133,21 @@ class ScanServiceCacheTest {
     void evictsArchiveSearchCacheAfterImageTypeUpdate() {
         Scan scan = new Scan();
         scan.setId(1);
-        when(scanMapper.findByCode("00789508", "789508", "00000123", "123"))
+        scan.setBah("10000001");
+        scan.setSjh("00000123");
+        when(scanMapper.findByCode("10000001", "10000001", "00000123", "123"))
                 .thenReturn(List.of(scan));
         when(context.getBean(com.zjcxph.imgapi.service.ImageTypeService.class).manual(1, 2)).thenAnswer(call -> {
             com.zjcxph.imgapi.config.ScanQueryCacheInvalidation.afterCommit(context.getBean(CacheManager.class));
             return 1;
         });
 
-        scanService.getImageListByCode("00789508", "789508", "00000123", "123");
-        scanService.getImageListByCode("00789508", "789508", "00000123", "123");
+        scanService.getImageListByCode("10000001", "10000001", "00000123", "123");
+        scanService.getImageListByCode("10000001", "10000001", "00000123", "123");
         scanService.updateImageType(1, 2);
-        scanService.getImageListByCode("00789508", "789508", "00000123", "123");
+        scanService.getImageListByCode("10000001", "10000001", "00000123", "123");
 
-        verify(scanMapper, times(2)).findByCode("00789508", "789508", "00000123", "123");
+        verify(scanMapper, times(2)).findByCode("10000001", "10000001", "00000123", "123");
     }
 
     @Test
@@ -144,6 +167,40 @@ class ScanServiceCacheTest {
         } finally {
             org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
         }
+    }
+
+    @Test
+    void transactionLookupBypassesAllFiveWarmCaches() {
+        var old=new Scan(); old.setId(1); old.setBah("123");
+        var current=new Scan(); current.setId(2); current.setBah("123");
+        when(scanMapper.findById(1)).thenReturn(old,current);
+        when(scanMapper.findBAH("123","123")).thenReturn(List.of(old),List.of(old),List.of(current),List.of(current));
+        when(scanMapper.findByCode("123","123","","")).thenReturn(List.of(old),List.of(old),List.of(current),List.of(current));
+        assertThat(scanService.findById(1)).isEqualTo(old);
+        assertThat(scanService.getImageListByBAH("123","123")).containsExactly(old);
+        assertThat(scanService.getImageLookupByBAH("123","123").scans()).containsExactly(old);
+        assertThat(scanService.getImageListByCode("123","123","","")).containsExactly(old);
+        assertThat(scanService.getImageLookupByCode("123","123","","").scans()).containsExactly(old);
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+        org.springframework.transaction.support.TransactionSynchronizationManager.setActualTransactionActive(true);
+        try {
+            assertThat(scanService.findById(1)).isEqualTo(current);
+            assertThat(scanService.getImageListByBAH("123","123")).containsExactly(current);
+            assertThat(scanService.getImageLookupByBAH("123","123").scans()).containsExactly(current);
+            assertThat(scanService.getImageListByCode("123","123","","")).containsExactly(current);
+            assertThat(scanService.getImageLookupByCode("123","123","","").scans()).containsExactly(current);
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.setActualTransactionActive(false);
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+        }
+        assertThat(scanService.findById(1)).isEqualTo(old);
+        assertThat(scanService.getImageListByBAH("123","123")).containsExactly(old);
+        assertThat(scanService.getImageLookupByBAH("123","123").scans()).containsExactly(old);
+        assertThat(scanService.getImageListByCode("123","123","","")).containsExactly(old);
+        assertThat(scanService.getImageLookupByCode("123","123","","").scans()).containsExactly(old);
+        verify(scanMapper,times(2)).findById(1);
+        verify(scanMapper,times(4)).findBAH("123","123");
+        verify(scanMapper,times(4)).findByCode("123","123","","");
     }
 
     @Test
@@ -174,6 +231,30 @@ class ScanServiceCacheTest {
             assertThat(scanService.findById(1)).isEqualTo(committed);
             verify(scanMapper,times(2)).findById(1);
         } finally { release.countDown(); executor.shutdownNow(); }
+    }
+
+    @Test
+    void readOnlySnapshotCannotRepopulateAfterInvalidation() {
+        var old=new Scan(); old.setId(1); old.setBah("123");
+        var current=new Scan(); current.setId(1); current.setBah("456");
+        var cache=context.getBean(CacheManager.class).getCache(CacheConfig.SCAN_BY_ID);
+        when(scanMapper.findById(1)).thenReturn(old,old,current);
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+        org.springframework.transaction.support.TransactionSynchronizationManager.setActualTransactionActive(true);
+        org.springframework.transaction.support.TransactionSynchronizationManager.setCurrentTransactionReadOnly(true);
+        try {
+            assertThat(scanService.findById(1)).isEqualTo(old);
+            cache.clear();
+            assertThat(scanService.findById(1)).isEqualTo(old);
+            assertThat(cache.get(1)).isNull();
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.setCurrentTransactionReadOnly(false);
+            org.springframework.transaction.support.TransactionSynchronizationManager.setActualTransactionActive(false);
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+        }
+        assertThat(scanService.findById(1)).isEqualTo(current);
+        assertThat(scanService.findById(1)).isEqualTo(current);
+        verify(scanMapper,times(3)).findById(1);
     }
 
     @Test
@@ -218,6 +299,21 @@ class ScanServiceCacheTest {
     }
 
     @Test
+    void listAndLookupMetadataDoNotShareMutableScanElements() {
+        var source=new Scan(); source.setId(1); source.setBah("123"); source.setArchiveId(42L);
+        when(scanMapper.resolveArchiveId("123","")).thenReturn(42L);
+        when(scanMapper.findActiveByArchiveId(42L)).thenReturn(List.of(source));
+        var first=scanService.getImageListByBAH("123","123");
+        var metadata=scanService.getImageLookupByBAH("123","123");
+        first.getFirst().setArchiveId(99L);
+        metadata.scans().getFirst().setBah("456");
+        assertThat(scanService.getImageListByBAH("123","123").getFirst().getArchiveId()).isEqualTo(42L);
+        assertThat(scanService.getImageLookupByBAH("123","123").scans().getFirst().getBah()).isEqualTo("123");
+        assertThat(scanService.getImageLookupByBAH("123","123").archiveId()).isEqualTo(42L);
+        verify(scanMapper,times(2)).findActiveByArchiveId(42L);
+    }
+
+    @Test
     void inFlightIdLookupCannotRepopulateAfterEviction() throws Exception {
         Scan old = new Scan();
         old.setId(1);
@@ -257,7 +353,9 @@ class ScanServiceCacheTest {
         fresh.setOssUrl("synthetic-object");
         CountDownLatch started = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        when(scanMapper.findByCode("1", "1", "2", "2")).thenAnswer(invocation -> {
+        old.setBah("1");
+        fresh.setBah("1");
+        when(scanMapper.findByCode("1", "1", "", "")).thenAnswer(invocation -> {
             started.countDown();
             if (!release.await(5, TimeUnit.SECONDS)) throw new AssertionError("query not released");
             return List.of(old);
@@ -265,14 +363,14 @@ class ScanServiceCacheTest {
         var cache = context.getBean(CacheManager.class).getCache(CacheConfig.SCAN_BY_CODE);
         var executor = Executors.newSingleThreadExecutor();
         try {
-            var pending = executor.submit(() -> scanService.getImageListByCode("1", "1", "2", "2"));
+            var pending = executor.submit(() -> scanService.getImageListByCode("1", "1", "", ""));
             assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
             cache.clear();
             release.countDown();
             assertThat(pending.get(5, TimeUnit.SECONDS)).containsExactly(old);
-            assertThat(scanService.getImageListByCode("1", "1", "2", "2")).containsExactly(fresh);
-            assertThat(scanService.getImageListByCode("1", "1", "2", "2")).containsExactly(fresh);
-            verify(scanMapper, times(2)).findByCode("1", "1", "2", "2");
+            assertThat(scanService.getImageListByCode("1", "1", "", "")).containsExactly(fresh);
+            assertThat(scanService.getImageListByCode("1", "1", "", "")).containsExactly(fresh);
+            verify(scanMapper, times(2)).findByCode("1", "1", "", "");
         } finally {
             release.countDown();
             executor.shutdownNow();
@@ -377,9 +475,9 @@ class ScanServiceCacheTest {
         try {
             var first = executor.submit(() -> scanService.findById(1));
             assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
-            assertThat(executor.submit(() -> scanService.findById(2)).get(2, TimeUnit.SECONDS)).isSameAs(b);
+            assertThat(executor.submit(() -> scanService.findById(2)).get(2, TimeUnit.SECONDS)).isEqualTo(b);
             release.countDown();
-            assertThat(first.get(5, TimeUnit.SECONDS)).isSameAs(a);
+            assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo(a);
         } finally {
             release.countDown();
             executor.shutdownNow();
@@ -427,7 +525,7 @@ class ScanServiceCacheTest {
                         .isInstanceOf(java.util.concurrent.ExecutionException.class).hasCause(failure);
             }
             assertThat(calls.get()).isEqualTo(1);
-            assertThat(scanService.findById(1)).isSameAs(fresh);
+            assertThat(scanService.findById(1)).isEqualTo(fresh);
             assertThat(calls.get()).isEqualTo(2);
         } finally {
             release.countDown();

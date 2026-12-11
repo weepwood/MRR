@@ -1,0 +1,251 @@
+{
+  "version": 1,
+  "identities": [
+    {
+      "label": "low implicit",
+      "bah": "123",
+      "sjh": null,
+      "expected": {
+        "bah": "123",
+        "sjh": "",
+        "bahKey": "123",
+        "shelfKey": "123",
+        "high": false
+      }
+    },
+    {
+      "label": "low padded",
+      "bah": "00000123",
+      "sjh": "00123",
+      "expected": {
+        "bah": "00000123",
+        "sjh": "00123",
+        "bahKey": "123",
+        "shelfKey": "123",
+        "high": false
+      }
+    },
+    {
+      "label": "below boundary",
+      "bah": "9999999",
+      "sjh": "",
+      "expected": {
+        "bah": "9999999",
+        "sjh": "",
+        "bahKey": "9999999",
+        "shelfKey": "9999999",
+        "high": false
+      }
+    },
+    {
+      "label": "at boundary missing",
+      "bah": "10000000",
+      "sjh": null,
+      "expected": null
+    },
+    {
+      "label": "at boundary explicit",
+      "bah": "10000000",
+      "sjh": "2",
+      "expected": {
+        "bah": "10000000",
+        "sjh": "2",
+        "bahKey": "10000000",
+        "shelfKey": "2",
+        "high": true
+      }
+    },
+    {
+      "label": "high padded",
+      "bah": "010000001",
+      "sjh": "020000001",
+      "expected": {
+        "bah": "010000001",
+        "sjh": "020000001",
+        "bahKey": "10000001",
+        "shelfKey": "20000001",
+        "high": true
+      }
+    },
+    {
+      "label": "high upper limit",
+      "bah": "99999999",
+      "sjh": "99999999",
+      "expected": {
+        "bah": "99999999",
+        "sjh": "99999999",
+        "bahKey": "99999999",
+        "shelfKey": "99999999",
+        "high": true
+      }
+    },
+    {
+      "label": "high shelf missing",
+      "bah": "10000001",
+      "sjh": "  ",
+      "expected": null
+    },
+    {
+      "label": "ascii whitespace",
+      "bah": " \t123\r\n",
+      "sjh": "\u000b00123\f",
+      "expected": {
+        "bah": "123",
+        "sjh": "00123",
+        "bahKey": "123",
+        "shelfKey": "123",
+        "high": false
+      }
+    },
+    {
+      "label": "low conflict",
+      "bah": "123",
+      "sjh": "456",
+      "expected": null
+    },
+    {
+      "label": "zero BAH",
+      "bah": "0000",
+      "sjh": "",
+      "expected": null
+    },
+    {
+      "label": "zero SJH",
+      "bah": "123",
+      "sjh": "000",
+      "expected": null
+    },
+    {
+      "label": "missing BAH",
+      "bah": null,
+      "sjh": "123",
+      "expected": null
+    },
+    {
+      "label": "empty BAH",
+      "bah": "",
+      "sjh": "123",
+      "expected": null
+    },
+    {
+      "label": "oversize BAH",
+      "bah": "100000000",
+      "sjh": "123",
+      "expected": null
+    },
+    {
+      "label": "oversize SJH",
+      "bah": "10000001",
+      "sjh": "100000000",
+      "expected": null
+    },
+    {
+      "label": "legacy letters",
+      "bah": "ABC",
+      "sjh": "123",
+      "expected": null
+    },
+    {
+      "label": "sign",
+      "bah": "+123",
+      "sjh": "",
+      "expected": null
+    },
+    {
+      "label": "interior spaces",
+      "bah": "12 3",
+      "sjh": "",
+      "expected": null
+    },
+    {
+      "label": "unicode digits",
+      "bah": "\uff11\uff12\uff13",
+      "sjh": "",
+      "expected": null
+    },
+    {
+      "label": "unicode space",
+      "bah": "\u00a0123",
+      "sjh": "",
+      "expected": null
+    },
+    {
+      "label": "zero-width prefix",
+      "bah": "\ufeff123",
+      "sjh": "",
+      "expected": null
+    },
+    {
+      "label": "unicode line separator",
+      "bah": "123\u2028",
+      "sjh": "",
+      "expected": null
+    },
+    {
+      "label": "NUL",
+      "bah": "123\u0000",
+      "sjh": "",
+      "expected": null
+    },
+    {
+      "label": "control shelf",
+      "bah": "123",
+      "sjh": "\u001f123",
+      "expected": null
+    }
+  ],
+  "archiveIds": [
+    {
+      "value": "1",
+      "valid": true
+    },
+    {
+      "value": "9007199254740993",
+      "valid": true
+    },
+    {
+      "value": "9223372036854775807",
+      "valid": true
+    },
+    {
+      "value": "9223372036854775808",
+      "valid": false
+    },
+    {
+      "value": "10000000000000000000",
+      "valid": false
+    },
+    {
+      "value": "0",
+      "valid": false
+    },
+    {
+      "value": "-1",
+      "valid": false
+    },
+    {
+      "value": "01",
+      "valid": false
+    },
+    {
+      "value": " 1",
+      "valid": false
+    },
+    {
+      "value": "1\n",
+      "valid": false
+    },
+    {
+      "value": "1e3",
+      "valid": false
+    },
+    {
+      "value": "",
+      "valid": false
+    },
+    {
+      "value": null,
+      "valid": false
+    }
+  ]
+}

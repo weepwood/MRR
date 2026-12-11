@@ -131,7 +131,7 @@ class ScanImportCacheInvalidationPostgresqlIT extends PostgresqlIntegrationTestS
     void evictsScanLookupCacheAfterImport() throws Exception {
         importScans(false, """
                 sjh,bah,brxh,folder,filename,btype,filesize
-                100,1,B1,F1,a.jpg,0,10
+                00000001,1,B1,F1,a.jpg,0,10
                 """);
 
         ArchiveLookupResult first = scanService.getImageLookupByBAH("1", "1");
@@ -142,8 +142,8 @@ class ScanImportCacheInvalidationPostgresqlIT extends PostgresqlIntegrationTestS
 
         DataExchangeImportResult result = importScans(false, """
                 sjh,bah,brxh,folder,filename,btype,filesize
-                100,1,B1,F1,a.jpg,5,99
-                100,1,B1,F1,b.jpg,0,20
+                00000001,1,B1,F1,a.jpg,5,99
+                00000001,1,B1,F1,b.jpg,0,20
                 """);
         assertThat(result.canImport()).isTrue();
         assertThat(result.insertedRows()).isEqualTo(1);
@@ -166,8 +166,8 @@ class ScanImportCacheInvalidationPostgresqlIT extends PostgresqlIntegrationTestS
     void concurrentRealPostgresLookupsAcrossKeysRemainConsistentAfterImport() throws Exception {
         importScans(false, """
                 sjh,bah,brxh,folder,filename,btype,filesize
-                100,1,B1,F1,a.jpg,0,10
-                200,2,B2,F2,b.jpg,0,20
+                00000001,1,B1,F1,a.jpg,0,10
+                00000002,2,B2,F2,b.jpg,0,20
                 """);
         var workers = java.util.concurrent.Executors.newFixedThreadPool(16);
         try {
@@ -176,7 +176,7 @@ class ScanImportCacheInvalidationPostgresqlIT extends PostgresqlIntegrationTestS
                 if (round == 1) {
                     var imported = importScans(false, """
                             sjh,bah,brxh,folder,filename,btype,filesize
-                            100,1,B1,F1,a.jpg,5,99
+                            00000001,1,B1,F1,a.jpg,5,99
                             """);
                     assertThat(imported.updatedRows()).isEqualTo(1);
                 }
@@ -341,8 +341,8 @@ class ScanImportCacheInvalidationPostgresqlIT extends PostgresqlIntegrationTestS
     private void seedTwoLookups() {
         assertThat(importScans(false, """
                 sjh,bah,brxh,folder,filename,btype,filesize
-                100,1,B1,F1,a.jpg,0,10
-                200,2,B2,F2,b.jpg,0,20
+                00000001,1,B1,F1,a.jpg,0,10
+                00000002,2,B2,F2,b.jpg,0,20
                 """).insertedRows()).isEqualTo(2);
         assertThat(scanService.getImageLookupByBAH("1", "1").resultCount()).isEqualTo(1);
         assertThat(lookupCache().get("1:1")).isNotNull();

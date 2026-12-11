@@ -2,8 +2,12 @@ package com.zjcxph.imgapi.integration.mapper;
 
 import com.zjcxph.imgapi.dto.req.ScanRequest;
 import com.zjcxph.imgapi.entity.Scan;
+import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import com.zjcxph.imgapi.mapper.ScanMapper;
+import com.zjcxph.imgapi.security.MedicalAccess;
+import com.zjcxph.imgapi.service.ImageTypeService;
+import com.zjcxph.imgapi.service.impl.ScanServiceImpl;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mybatis.spring.boot.test.autoconfigure.MybatisTest;
@@ -11,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
@@ -19,6 +24,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 @MybatisTest
 @ImportAutoConfiguration(FlywayAutoConfiguration.class)
@@ -92,6 +98,33 @@ class ArchiveLookupBoundaryPostgresqlIT extends PostgresqlIntegrationTestSupport
                 .isEqualTo(shortCodeArchiveId);
         assertThat(scanMapper.resolveArchiveId("", "00001234"))
                 .isEqualTo(paddedCodeArchiveId);
+
+        assertThatThrownBy(() -> reads().getFreshImageListByCode("", "", "1234", "1234"))
+                .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(error.getCode()).isEqualTo(409));
+        assertThatThrownBy(() -> reads().getLinkedArchiveExportSummaryByCode("", "", "1234", "1234"))
+                .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(error.getCode()).isEqualTo(409));
+    }
+
+    @Test
+    void foreignKeyDoesNotOverrideConflictingShelfOnScan() {
+        Long archive = insertArchive("10000082", "00001821");
+        insertScan("10000082", "00001821", "matching-encounter.jpg", 1, "identity-boundary");
+        jdbcTemplate.update("""
+                INSERT INTO app.mr_scan(archive_id, bah, sjh, filename, pages, uploadflag)
+                VALUES (?, '10000082', '00001822', 'different-encounter.jpg', 2, 1)
+                """, archive);
+        assertThat(scanMapper.findActiveByArchiveId(archive)).extracting(Scan::getFilename)
+                .containsExactly("matching-encounter.jpg", "different-encounter.jpg");
+        assertThatThrownBy(() -> reads().getFreshImageListByCode("10000082", "10000082", "1821", "1821"))
+                .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(error.getCode()).isEqualTo(409));
+    }
+
+    @Test
+    void supportedShelfAliasStillFindsTheLinkedScan() {
+        insertArchive("10000083", "00001831");
+        insertScan("10000083", "00001831", "matching-encounter.jpg", 1, "identity-boundary");
+        assertThat(reads().getFreshImageListByCode("10000083", "10000083", "1831", "1831"))
+                .extracting(Scan::getFilename).containsExactly("matching-encounter.jpg");
     }
 
     @Test
@@ -160,6 +193,11 @@ class ArchiveLookupBoundaryPostgresqlIT extends PostgresqlIntegrationTestSupport
         assertThat(empty.getScanCount()).isZero();
         assertThat(empty.getScanPageCount()).isZero();
         assertThat(archiveRecordMapper.findById(-1L)).isNull();
+    }
+
+    private ScanServiceImpl reads() {
+        return new ScanServiceImpl(scanMapper, mock(ImageTypeService.class), mock(MedicalAccess.class),
+                new ConcurrentMapCacheManager());
     }
 
     private Long insertArchive(String bah, String sjh) {

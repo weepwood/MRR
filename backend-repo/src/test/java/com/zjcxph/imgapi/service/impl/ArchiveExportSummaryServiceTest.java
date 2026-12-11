@@ -49,9 +49,18 @@ class ArchiveExportSummaryServiceTest {
 
     @Test
     void unlinkedRowsStillUseTheExistingFullFallback() {
-        when(mapper.findByCode("00123", "123", "", "")).thenReturn(List.of(row(null, "123", "99")));
+        when(mapper.findByCode("00123", "123", "", "")).thenReturn(List.of(row(null, "123", "123")));
         assertThat(exporter.summarizeArchive("00123", "")).isEqualTo(new ArchiveExportSummary(1, 10));
         verify(mapper).findByCode("00123", "123", "", "");
+        verifyNoInteractions(storage);
+    }
+
+    @Test
+    void fullArchiveExportRejectsWrongEncounterBeforeStorageAccess() {
+        when(mapper.resolveArchiveId("10000001","20000001")).thenReturn(42L);
+        when(mapper.findActiveByArchiveId(42L)).thenReturn(List.of(row(42L,"10000002","20000001")));
+        assertThatThrownBy(()->exporter.prepareArchive("10000001","20000001"))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("不一致");
         verifyNoInteractions(storage);
     }
 
@@ -62,6 +71,16 @@ class ArchiveExportSummaryServiceTest {
                 .isInstanceOf(BusinessException.class).hasMessageContaining("歧义");
         verify(mapper, never()).summarizeActiveByArchiveId(anyLong());
         verify(mapper, never()).findByCode(anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void rawExactSummaryDoesNotBypassCandidateAmbiguity() {
+        when(mapper.resolveArchiveId("00123","")).thenReturn(42L);
+        when(mapper.countArchiveCandidates("123","")).thenReturn(2);
+        assertThatThrownBy(()->exporter.summarizeArchive("00123",""))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("歧义");
+        verify(mapper,never()).summarizeActiveByArchiveId(anyLong());
+        verifyNoInteractions(storage);
     }
 
     @Test
@@ -81,6 +100,17 @@ class ArchiveExportSummaryServiceTest {
                 .thenReturn(List.of(row(null, "123", "99"), row(null, "123", "100")));
         assertThatThrownBy(() -> exporter.summarizeArchive("00123", ""))
                 .isInstanceOf(BusinessException.class).hasMessageContaining("歧义");
+    }
+
+    @Test
+    void invalidSummarySelectorsStopBeforeMasterLookup() {
+        for (String[] pair : new String[][]{{"0",""},{"10000001",""},{"123","456"},{"","0"},{"",""},{"invalid",""}}) {
+            assertThatThrownBy(()->exporter.summarizeArchive(pair[0],pair[1]))
+                    .isInstanceOfSatisfying(BusinessException.class,e->assertThat(e.getCode()).isEqualTo(400));
+        }
+        verify(mapper,never()).resolveArchiveId(anyString(),anyString());
+        verify(mapper,never()).summarizeActiveByArchiveId(anyLong());
+        verifyNoInteractions(storage);
     }
 
     private Scan row(Long archiveId, String bah, String sjh) {

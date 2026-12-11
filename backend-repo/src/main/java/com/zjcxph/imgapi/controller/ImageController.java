@@ -17,6 +17,8 @@ import com.zjcxph.imgapi.common.ResultCode;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
+import com.zjcxph.imgapi.utils.EncounterReadIdentity;
+import com.zjcxph.imgapi.utils.ArchiveImageReadGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -141,7 +143,9 @@ public class ImageController {
             return Result.fail(BAH_REQUIRES_SJH_MESSAGE + "，请使用 /search 接口");
         }
         String bahSearchCode = MedicalRecordCodeUtils.toSearchTerm(bah);
+        if (EncounterReadIdentity.read(bah,null)==null) return Result.fail("请输入有效的正整数病案号");
         ArchiveLookupResult lookupResult = scanService.getImageLookupByBAH(normalizedBah, bahSearchCode);
+        ArchiveImageReadGuard.requireMatchingImages(lookupResult.scans(),normalizedBah,"");
         applyLookupMetadata(response, lookupResult);
         List<BAHDataResponseDTO> items = imageUrlService.toDtoList(lookupResult.scans());
         return Result.success(items).meta(lookupMeta(lookupResult));
@@ -150,7 +154,7 @@ public class ImageController {
     @Operation(summary = "按统一规则查询图片数据")
     @GetMapping("/search")
     public Result<List<BAHDataResponseDTO>> searchByCode(
-            @Parameter(description = "病案号；小于 10000000 时作为查询键，大于等于 10000000 时仅用于审计和展示")
+            @Parameter(description = "病案号；小于 10000000 时作为查询键，大于等于 10000000 时与上架号共同校验返回身份")
             @Pattern(regexp = "\\d{1,8}", message = "请输入 1-8 位数字病案号")
             @RequestParam(required = false) String bah,
             @Parameter(description = "唯一上架号；病案号大于等于 10000000 时作为查询键")
@@ -172,6 +176,13 @@ public class ImageController {
             return Result.<List<BAHDataResponseDTO>>fail(BAH_REQUIRES_SJH_MESSAGE).meta(Map.of("reasonCode", "NEEDS_SJH", "lookupStrategy", "SJH_REQUIRED"));
         }
 
+        // Low BAH remains the established primary selector; the supplied shelf is not a low-BAH filter.
+        if (normalizedBah.isEmpty()
+                ? !MedicalRecordCodeUtils.toSearchTerm(normalizedSjh).matches("[1-9][0-9]{0,7}")
+                : EncounterReadIdentity.read(normalizedBah,useSjh?normalizedSjh:null)==null) {
+            return Result.fail("请输入有效的病案号或上架号");
+        }
+
         archiveAccessService.verifyAndRecord(userid, normalizedBah, normalizedSjh, request);
 
         String queryBah = useSjh ? "" : normalizedBah;
@@ -185,6 +196,8 @@ public class ImageController {
                 querySjh,
                 querySjhSearchCode
         );
+        // SJH remains the lookup key for high BAH; do not silently filter conflicting rows.
+        ArchiveImageReadGuard.requireMatchingImages(lookupResult.scans(),normalizedBah,querySjh);
         applyLookupMetadata(response, lookupResult);
         List<BAHDataResponseDTO> items = imageUrlService.toDtoList(lookupResult.scans());
         return Result.success(items).meta(lookupMeta(lookupResult));

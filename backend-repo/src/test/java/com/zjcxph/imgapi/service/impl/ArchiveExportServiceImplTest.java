@@ -50,7 +50,7 @@ class ArchiveExportServiceImplTest {
     @Test
     void prepareArchiveConvertsScansToStorageLocations() {
         Scan scan = scan(1, 1L, "00789508", "", 1, "page.jpg");
-        when(scanService.getImageListByCode("00789508", "789508", "", ""))
+        when(scanService.getFreshImageListByCode("00789508", "789508", "", ""))
                 .thenReturn(List.of(scan));
         ArchiveExportServiceImpl service = new ArchiveExportServiceImpl(scanService, imageStorage);
 
@@ -62,6 +62,25 @@ class ArchiveExportServiceImplTest {
             assertThat(item.getFolder()).isEqualTo("25.03.15");
             assertThat(item.getFilename()).isEqualTo("page.jpg");
         });
+    }
+
+    @Test
+    void fullArchivePreparationReadsFreshRowsInsteadOfCachedList() {
+        Scan current = scan(2, 1L, "00789508", "", 1, "current.jpg");
+        when(scanService.getFreshImageListByCode("00789508","789508","","")).thenReturn(List.of(current));
+        var export = new ArchiveExportServiceImpl(scanService,imageStorage).prepareArchive("00789508","");
+        assertThat(export.items()).extracting(PathDO::getScanId).containsExactly(2);
+        org.mockito.Mockito.verify(scanService,org.mockito.Mockito.never())
+                .getImageListByCode("00789508","789508","","");
+    }
+
+    @Test
+    void fullArchivePreparationRejectsInconsistentFreshRowsAtConsumerBoundary() {
+        when(scanService.getFreshImageListByCode("10000001","10000001","20000001","20000001"))
+                .thenReturn(List.of(scan(1,1L,"10000002","20000001",1,"wrong.jpg")));
+        assertThatThrownBy(()->new ArchiveExportServiceImpl(scanService,imageStorage)
+                .prepareArchive("10000001","20000001")).isInstanceOf(BusinessException.class);
+        org.mockito.Mockito.verifyNoInteractions(imageStorage);
     }
 
     @Test

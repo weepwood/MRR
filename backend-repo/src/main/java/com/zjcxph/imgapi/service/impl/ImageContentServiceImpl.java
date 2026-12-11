@@ -13,6 +13,8 @@ import com.zjcxph.imgapi.storage.ImageStorage;
 import com.zjcxph.imgapi.storage.ImageReadStream;
 import com.zjcxph.imgapi.storage.InvalidImagePathException;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
+import com.zjcxph.imgapi.utils.ArchiveImageReadGuard;
+import com.zjcxph.imgapi.utils.EncounterReadIdentity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -69,7 +71,7 @@ public class ImageContentServiceImpl implements ImageContentService {
         }
 
         Scan scan = imageContentMapper.findActiveById(scanId);
-        if (scan == null) {
+        if (!ArchiveImageReadGuard.matchesActiveId(scan, scanId)) {
             throw new BusinessException(404, "影像不存在或已删除");
         }
 
@@ -86,13 +88,20 @@ public class ImageContentServiceImpl implements ImageContentService {
             throw new BusinessException(400, "旧影像路径参数不完整，请使用影像 ID");
         }
         var matches = imageContentMapper.findActiveLegacyCandidates(bah, brxh, folder, filename);
-        if (matches.isEmpty()) {
+        if (matches == null || matches.isEmpty()) {
             throw new BusinessException(404, "影像不存在或已删除");
         }
         if (matches.size() != 1) {
             throw new BusinessException(409, "旧影像路径匹配多个有效记录，请使用影像 ID");
         }
-        return openScan(matches.getFirst());
+        Scan scan = matches.getFirst();
+        if (scan == null || !ArchiveImageReadGuard.matchesActiveId(scan, scan.getId())
+                || !bah.equals(scan.getBah()) || !brxh.equals(scan.getBrxh())
+                || !folder.equals(scan.getFolder()) || !filename.equals(scan.getFilename())
+                || EncounterReadIdentity.read(scan.getBah(), scan.getSjh()) == null) {
+            throw new BusinessException(409, "旧影像路径与记录身份不一致，请使用影像 ID");
+        }
+        return openScan(scan);
     }
 
     private static String legacySegment(String value) {

@@ -11,6 +11,7 @@ import com.zjcxph.imgapi.mapper.ScanMapper;
 import com.zjcxph.imgapi.service.ScanService;
 import com.zjcxph.imgapi.service.ImageTypeService;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
+import com.zjcxph.imgapi.utils.ArchiveImageReadGuard;
 import com.zjcxph.imgapi.utils.PaginationUtils;
 import org.springframework.cache.CacheManager;
 import com.zjcxph.imgapi.config.ScanQueryCacheInvalidation;
@@ -48,6 +49,8 @@ public class ScanServiceImpl implements ScanService {
     @Override
     public ArchiveExportSummary getLinkedArchiveExportSummaryByCode(
             String normalizedBah, String bahSearchCode, String normalizedSjh, String sjhSearchCode) {
+        ArchiveImageReadGuard.requireValidSelector(normalizedBah,normalizedSjh);
+        // Budget estimate only. The actual export must re-read and validate every row.
         // Share the existing exact/compatible resolution and candidate ambiguity checks.
         ArchiveResolution resolution = resolveArchiveId(normalizedBah, bahSearchCode, normalizedSjh, sjhSearchCode);
         if (resolution.archiveId() == null) return null;
@@ -318,6 +321,10 @@ public class ScanServiceImpl implements ScanService {
         if (resolution.archiveId() != null) {
             List<Scan> linkedScans = safeList(scanMapper.findActiveByArchiveId(resolution.archiveId()));
             if (!linkedScans.isEmpty()) {
+                if (linkedScans.stream().anyMatch(scan -> scan == null || !resolution.archiveId().equals(scan.getArchiveId()))) {
+                    throw new BusinessException(409, "影像关联与主档不一致，请联系管理员");
+                }
+                ArchiveImageReadGuard.requireMatchingImages(linkedScans,normalizedBah,normalizedSjh);
                 return ArchiveLookupResult.fastPath(
                         linkedScans,
                         resolution.strategy(),
@@ -329,10 +336,10 @@ public class ScanServiceImpl implements ScanService {
         ArchiveLookupResult.FallbackReason fallbackReason = resolution.archiveId() == null
                 ? ARCHIVE_NOT_FOUND
                 : ARCHIVE_HAS_NO_LINKED_SCANS;
-        if (resolution.archiveId() != null && scanMapper.countArchiveCandidates(bahSearchCode, sjhSearchCode) > 1) {
-            throw new BusinessException(409, "编号匹配存在歧义，请使用准确上架号并联系管理员");
-        }
         List<Scan> fallbackScans = safeList(legacyQuery.get());
+        if (fallbackScans.stream().anyMatch(java.util.Objects::isNull)) {
+            throw new BusinessException(409, "影像查询结果不完整，请重新核实");
+        }
         boolean belongsToOtherArchive = resolution.archiveId() != null && fallbackScans.stream()
                 .anyMatch(scan -> scan.getArchiveId() != null && !resolution.archiveId().equals(scan.getArchiveId()));
         boolean ambiguousUnlinkedBah = fallbackScans.stream().filter(scan -> scan.getArchiveId() == null)
@@ -346,6 +353,7 @@ public class ScanServiceImpl implements ScanService {
         if (fallbackScans.isEmpty()) {
             return ArchiveLookupResult.notFound(fallbackReason, resolution.archiveId());
         }
+        ArchiveImageReadGuard.requireMatchingImages(fallbackScans,normalizedBah,normalizedSjh);
         return ArchiveLookupResult.fallback(fallbackScans, fallbackReason, resolution.archiveId());
     }
 
@@ -356,12 +364,12 @@ public class ScanServiceImpl implements ScanService {
             String sjhSearchCode
     ) {
         Long archiveId = scanMapper.resolveArchiveId(normalizedBah, normalizedSjh);
-        if (archiveId != null) {
-            return new ArchiveResolution(archiveId, ARCHIVE_ID_EXACT);
-        }
-
+        // Exact raw-code resolution must not bypass the existing normalized-key ambiguity check.
         if (scanMapper.countArchiveCandidates(bahSearchCode, sjhSearchCode) > 1) {
             throw new BusinessException(409, "编号匹配存在歧义，请使用准确上架号并联系管理员");
+        }
+        if (archiveId != null) {
+            return new ArchiveResolution(archiveId, ARCHIVE_ID_EXACT);
         }
 
         if (normalizedSjh != null && !normalizedSjh.isBlank()) {

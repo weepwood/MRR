@@ -76,7 +76,7 @@ class ScanServiceArchiveLookupTest {
     @Test
     @DisplayName("主档编号补零格式不一致时标记兼容快速路径")
     void usesCompatibilityResolverForMixedCodeFormats() {
-        Scan scan = scan(3, 42L, "mixed-format.jpg");
+        Scan scan = scan(3, 42L, "mixed-format.jpg","123",null);
         when(scanMapper.resolveArchiveId("00000123", "")).thenReturn(null);
         when(scanMapper.resolveArchiveIdBySearchCode("123", "")).thenReturn(42L);
         when(scanMapper.findActiveByArchiveId(42L)).thenReturn(List.of(scan));
@@ -115,7 +115,7 @@ class ScanServiceArchiveLookupTest {
     @Test
     @DisplayName("主档存在但尚未关联影像时记录回退原因")
     void fallsBackWhenArchiveHasNoLinkedScans() {
-        Scan scan = scan(5, null, "unlinked.jpg");
+        Scan scan = scan(5, null, "unlinked.jpg","123","123");
         when(scanMapper.resolveArchiveId("", "00000123")).thenReturn(42L);
         when(scanMapper.findActiveByArchiveId(42L)).thenReturn(List.of());
         when(scanMapper.findByCode("", "", "00000123", "123"))
@@ -163,8 +163,14 @@ class ScanServiceArchiveLookupTest {
     }
 
     private Scan scan(Integer id, Long archiveId, String filename) {
+        return scan(id,archiveId,filename,"789508",null);
+    }
+
+    private Scan scan(Integer id, Long archiveId, String filename, String bah, String sjh) {
         Scan scan = new Scan();
         scan.setId(id);
+        scan.setBah(bah);
+        scan.setSjh(sjh);
         scan.setArchiveId(archiveId);
         scan.setFilename(filename);
         scan.setUploadFlag(1);
@@ -175,7 +181,9 @@ class ScanServiceArchiveLookupTest {
     void shortCodeStillUsesCompatibilityResolverWithoutChangingTheInput() {
         when(scanMapper.resolveArchiveId("123", "")).thenReturn(null);
         when(scanMapper.resolveArchiveIdBySearchCode("123", "")).thenReturn(42L);
-        when(scanMapper.findActiveByArchiveId(42L)).thenReturn(List.of(scan(1, 42L, "page.jpg")));
+        Scan page = scan(1,42L,"page.jpg");
+        page.setBah("123");
+        when(scanMapper.findActiveByArchiveId(42L)).thenReturn(List.of(page));
         assertThat(scanService.getImageLookupByCode("123", "123", "", "").strategy())
                 .isEqualTo(ARCHIVE_ID_COMPAT);
     }
@@ -187,6 +195,75 @@ class ScanServiceArchiveLookupTest {
         assertThatThrownBy(() -> scanService.getImageLookupByCode("123", "123", "", ""))
                 .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
         verify(scanMapper, never()).findByCode("123", "123", "", "");
+    }
+
+    @Test
+    void exactRawMatchCannotBypassNormalizedCandidateAmbiguity() {
+        when(scanMapper.resolveArchiveId("00000123","")).thenReturn(42L);
+        when(scanMapper.countArchiveCandidates("123","")).thenReturn(2);
+        assertThatThrownBy(()->scanService.getImageLookupByBAH("00000123","123"))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("歧义");
+        verify(scanMapper,never()).findActiveByArchiveId(anyLong());
+        verify(scanMapper,never()).findBAH("00000123","123");
+    }
+
+    @Test
+    void fastPathCannotReturnRowsWithWrongOrMissingArchiveId() {
+        when(scanMapper.resolveArchiveId("123","")).thenReturn(42L);
+        when(scanMapper.findActiveByArchiveId(42L)).thenReturn(
+                List.of(scan(1,42L,"right.jpg"),scan(2,43L,"wrong.jpg")),
+                List.of(scan(1,null,"unlinked.jpg")));
+        for (int i=0;i<2;i++) {
+            assertThatThrownBy(()->scanService.getImageLookupByBAH("123","123"))
+                    .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("不一致");
+        }
+        verify(scanMapper,never()).findBAH("123","123");
+    }
+
+    @Test
+    void linkedImagesWithWrongSourceCodesCannotEscapeThroughServiceList() {
+        Scan wrong = scan(1,42L,"synthetic.jpg");
+        wrong.setBah("10000002");
+        wrong.setSjh("20000001");
+        when(scanMapper.resolveArchiveId("10000001","20000001")).thenReturn(42L);
+        when(scanMapper.findActiveByArchiveId(42L)).thenReturn(List.of(wrong));
+        assertThatThrownBy(()->scanService.getFreshImageListByCode("10000001","10000001","20000001","20000001"))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("不一致");
+        verify(scanMapper,never()).findByCode("10000001","10000001","20000001","20000001");
+    }
+
+    @Test
+    void shelfOnlyFallbackRejectsMixedEncountersAndMissingExplicitShelf() {
+        Scan first = scan(1,null,"synthetic-a.jpg");
+        first.setBah("10000001");
+        first.setSjh("20000001");
+        Scan second = scan(2,null,"synthetic-b.jpg");
+        second.setBah("10000002");
+        second.setSjh("20000001");
+        when(scanMapper.findByCode("","","20000001","20000001")).thenReturn(List.of(first,second));
+        assertThatThrownBy(()->scanService.getImageListByCode("","","20000001","20000001"))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+        Scan missing=scan(5,null,"missing.jpg","123",null);
+        when(scanMapper.findByCode("","","123","123")).thenReturn(List.of(missing));
+        assertThatThrownBy(()->scanService.getFreshImageListByCode("","","123","123"))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("不一致");
+    }
+
+    @Test
+    void lowBahFallbackAllowsImplicitShelfButRejectsContradictoryExplicitShelf() {
+        Scan page=scan(3,null,"synthetic.jpg","123",null);
+        when(scanMapper.findBAH("123","123")).thenReturn(List.of(page));
+        assertThat(scanService.getImageListByBAH("123","123")).containsExactly(page);
+        page.setSjh("456");
+        assertThatThrownBy(()->scanService.getImageListByBAH("123","123"))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("不一致");
+    }
+
+    @Test
+    void nullFallbackRowFailsWithControlledConflict() {
+        when(scanMapper.findBAH("123","123")).thenReturn(java.util.Arrays.asList((Scan)null));
+        assertThatThrownBy(()->scanService.getImageListByBAH("123","123"))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("不完整");
     }
 
     @Test

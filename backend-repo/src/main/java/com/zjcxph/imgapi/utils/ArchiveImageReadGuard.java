@@ -1,0 +1,51 @@
+package com.zjcxph.imgapi.utils;
+
+import com.zjcxph.imgapi.entity.Scan;
+import com.zjcxph.imgapi.exception.BusinessException;
+import java.util.List;
+
+/** Common read-result guard; no authority, cache freshness or master proof is inferred. */
+public final class ArchiveImageReadGuard {
+    private ArchiveImageReadGuard() {}
+
+    /** Active-row checks follow the existing uploadflag != 0 predicate. */
+    public static boolean matchesActiveId(Scan scan, Integer id) {
+        return scan != null && id != null && id > 0 && id.equals(scan.getId())
+                && scan.getUploadFlag() != null && scan.getUploadFlag() != 0;
+    }
+
+    /** Validate a complete encounter selector or a positive explicit shelf-only selector. */
+    public static void requireValidSelector(String bah, String sjh) {
+        String rawBah = MedicalRecordCodeUtils.normalizeOrEmpty(bah);
+        String rawSjh = MedicalRecordCodeUtils.normalizeOrEmpty(sjh);
+        boolean valid = rawBah.isEmpty()
+                ? MedicalRecordCodeUtils.toSearchTerm(rawSjh).matches("[1-9][0-9]{0,7}")
+                : EncounterReadIdentity.read(rawBah, rawSjh) != null;
+        if (!valid) throw new BusinessException(400,"请输入有效的病案号或上架号");
+    }
+
+    public static void requireMatchingImages(List<Scan> scans, String bah, String sjh) {
+        if (scans.isEmpty()) return;
+        String requestedBah = MedicalRecordCodeUtils.normalizeOrEmpty(bah);
+        String requestedSjh = MedicalRecordCodeUtils.normalizeOrEmpty(sjh);
+        var expected = EncounterReadIdentity.read(requestedBah,requestedSjh);
+        Scan first = scans.getFirst();
+        if (first == null) throw conflict();
+        var observed = EncounterReadIdentity.read(first.getBah(),first.getSjh());
+        boolean shelfOnly = requestedBah.isEmpty();
+        String shelfKey = MedicalRecordCodeUtils.toSearchTerm(requestedSjh);
+        if (observed == null || (shelfOnly
+                ? observed.sjh().isEmpty() || !shelfKey.equals(observed.shelfKey())
+                : !EncounterReadIdentity.same(expected,observed))) throw conflict();
+        for (Scan scan : scans) {
+            if (scan == null) throw conflict();
+            var identity = EncounterReadIdentity.read(scan.getBah(),scan.getSjh());
+            if (!EncounterReadIdentity.same(observed,identity)
+                    || (!requestedSjh.isEmpty() && identity.sjh().isEmpty())) throw conflict();
+        }
+    }
+
+    private static BusinessException conflict() {
+        return new BusinessException(409,"影像编号与当前病案不一致，请重新核实");
+    }
+}

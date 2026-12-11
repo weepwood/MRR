@@ -1,6 +1,7 @@
 package com.zjcxph.imgapi.service;
 
 import com.zjcxph.imgapi.entity.PathDO;
+import com.zjcxph.imgapi.utils.ArchiveImageReadGuard;
 import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.mapper.ImageContentMapper;
 import com.zjcxph.imgapi.repository.ArchiveManifestRepository;
@@ -141,7 +142,7 @@ public class ArchiveManifestService {
                 return;
             }
             var scan = mapper.findActiveById(candidate.id());
-            if (scan == null || !Objects.equals(scan.getArchiveId(), lease.archiveId())) {
+            if (!ArchiveImageReadGuard.matchesActiveId(scan, candidate.id()) || !Objects.equals(scan.getArchiveId(), lease.archiveId())) {
                 repository.advance(lease, candidate, "STALE_SCAN", 0, "");
                 return;
             }

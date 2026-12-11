@@ -48,6 +48,7 @@ const STATUS_META: Record<string, { label: string, tone: StatusTone, icon: strin
   MISMATCH: { label: '与预期不一致', tone: 'warning', icon: 'i-lucide:triangle-alert' },
   UNKNOWN: { label: '探测失败', tone: 'danger', icon: 'i-lucide:circle-alert' },
   INFO: { label: '提示', tone: 'info', icon: 'i-lucide:info' },
+  BYPASSED: { label: '缓存已绕过', tone: 'warning', icon: 'i-lucide:triangle-alert' },
   CLIENT_CONFIRMATION_REQUIRED: { label: '需人工确认', tone: 'warning', icon: 'i-lucide:info' },
 }
 
@@ -95,7 +96,7 @@ function buildStep(raw: QueryDiagnostic['steps'][number]): StepView {
   const details = raw.details || {}
   const facts: { label: string, value: string }[] = []
   if (typeof details.hit === 'boolean') {
-    facts.push({ label: '缓存', value: details.hit ? '命中' : '未命中' })
+    facts.push({ label: '缓存', value: details.bypassed === true ? '已绕过' : details.hit ? '命中' : '未命中' })
   }
   if (typeof details.sampledCount === 'number') {
     facts.push({ label: '样本', value: `${details.sampledCount} 条${details.truncated ? '（达到采样上限）' : ''}` })

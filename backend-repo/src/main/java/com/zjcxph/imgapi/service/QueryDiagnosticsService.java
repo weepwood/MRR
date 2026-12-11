@@ -38,12 +38,15 @@ public class QueryDiagnosticsService {
         }
         probe(steps, "DATABASE", "数据库连接及默认 schema", "SELECT current_schema()='app' AS expected_schema", List.of());
         probe(steps, "ARCHIVE_EXACT", "主档原值精确匹配", "SELECT id FROM app.mr_archive WHERE " + column + "=? LIMIT 2", List.of(code));
-        probe(steps, "ARCHIVE_COMPAT", "主档比较键匹配；精确匹配优先", "SELECT id FROM app.mr_archive WHERE app.numeric_code_key(" + column + ")=? LIMIT 2", List.of(key));
+        probe(steps, "ARCHIVE_COMPAT", "主档比较键匹配；精确命中仍需检查歧义", "SELECT id FROM app.mr_archive WHERE app.numeric_code_key(" + column + ")=? LIMIT 2", List.of(key));
         probe(steps, "SCAN_EXACT", "扫描原值记录；0 为无效，NULL 状态需核实", "SELECT id,archive_id,uploadflag FROM app.mr_scan WHERE " + column + "=? ORDER BY id DESC LIMIT 51", List.of(code));
         probe(steps, "SCAN_COMPAT", "兼容扫描候选；无索引或超时时结果为未知", "SELECT id,archive_id,uploadflag FROM app.mr_scan WHERE app.numeric_code_key(" + column + ")=? LIMIT 51", List.of(key));
         String cacheKey = useSjh ? "::" + rawSjh + ":" + key : rawBah + ":" + key + "::";
         var cache = cacheManager.getCache("scanLookupByCode");
-        steps.add(step("CACHE", "INFO", "存在缓存不代表数据库当前状态；以直接探测为准", Map.of("hit", cache != null && cache.get(cacheKey) != null), 0));
+        boolean bypassed = cache instanceof com.zjcxph.imgapi.config.GenerationAwareScanCache scanCache && scanCache.isBypassed();
+        steps.add(step("CACHE", bypassed ? "BYPASSED" : "INFO",
+                bypassed ? "缓存失效异常，当前已绕过该缓存；完整清理成功后恢复" : "存在缓存不代表数据库当前状态；以直接探测为准",
+                Map.of("hit", !bypassed && cache != null && cache.get(cacheKey) != null, "bypassed", bypassed), 0));
         steps.add(step("CLIENT", "CLIENT_CONFIRMATION_REQUIRED", "核对原请求响应结构、当前影像分类和最新搜索结果；文件来源请使用影像来源诊断", Map.of(), 0));
         return Map.of("steps", steps, "readOnly", true, "scope", "每个探测步骤最多取 51 条样本。");
     }
@@ -73,7 +76,7 @@ public class QueryDiagnosticsService {
             } else if (code.startsWith("ARCHIVE_") && rows.size() >= 2) {
                 status = "AMBIGUOUS";
                 summary = "ARCHIVE_COMPAT".equals(code)
-                        ? "比较键有多个兼容候选。精确匹配优先，需要兼容匹配时应核对原始编号。"
+                        ? "比较键有多个兼容候选，即使精确命中也需核实；当前查询会拒绝歧义。"
                         : "存在多个精确候选，请核对原始上架号与主档";
             }
             int sampleLimit = code.startsWith("ARCHIVE_") || "REQUEST_RECEIVED".equals(code) ? 2 : 51;

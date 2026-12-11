@@ -67,6 +67,22 @@ class QueryDiagnosticsServiceTest {
         }
     }
 
+    @Test
+    void quarantinedCacheIsReportedAsBypassedRatherThanNormalMiss() {
+        var jdbc=mock(JdbcTemplate.class);
+        var manager=mock(org.springframework.cache.CacheManager.class);
+        var cache=new com.zjcxph.imgapi.config.GenerationAwareScanCache("scanLookupByCode",
+                com.github.benmanes.caffeine.cache.Caffeine.newBuilder().build());
+        cache.put("123:123::", "synthetic");
+        org.assertj.core.api.Assertions.assertThatThrownBy(()->cache.invalidateMatching(value->{
+            throw new IllegalStateException("synthetic");
+        })).isInstanceOf(IllegalStateException.class);
+        when(manager.getCache("scanLookupByCode")).thenReturn(cache);
+        var result=new QueryDiagnosticsService(jdbc,manager).diagnose("123","");
+        assertThat(step(result,"CACHE")).containsEntry("status","BYPASSED")
+                .containsEntry("details",Map.of("hit",false,"bypassed",true));
+    }
+
     @SuppressWarnings("unchecked")
     private static Map<String, Object> step(Map<String, Object> report, String code) {
         var steps = (List<Map<String, Object>>) report.get("steps");

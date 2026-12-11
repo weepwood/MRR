@@ -7,6 +7,7 @@ import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import com.zjcxph.imgapi.mapper.ScanMapper;
 import com.zjcxph.imgapi.security.MedicalAccess;
 import com.zjcxph.imgapi.service.ImageTypeService;
+import com.zjcxph.imgapi.service.QueryDiagnosticsService;
 import com.zjcxph.imgapi.service.impl.ScanServiceImpl;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,9 +22,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.mock;
 
 @MybatisTest
@@ -125,6 +128,18 @@ class ArchiveLookupBoundaryPostgresqlIT extends PostgresqlIntegrationTestSupport
         insertScan("10000083", "00001831", "matching-encounter.jpg", 1, "identity-boundary");
         assertThat(reads().getFreshImageListByCode("10000083", "10000083", "1831", "1831"))
                 .extracting(Scan::getFilename).containsExactly("matching-encounter.jpg");
+    }
+
+    @Test
+    void diagnosticsDistinguishExactMatchFromAmbiguousCompatibilityKeys() {
+        insertArchive("10000084", "1841");
+        insertArchive("10000085", "00001841");
+        var service = new QueryDiagnosticsService(jdbcTemplate, new ConcurrentMapCacheManager("scanLookupByCode"));
+
+        var steps = (List<?>) service.diagnose("", "1841").get("steps");
+        assertThat(steps).extracting(step -> ((Map<?, ?>) step).get("code"),
+                        step -> ((Map<?, ?>) step).get("status"))
+                .contains(tuple("ARCHIVE_EXACT", "OK"), tuple("ARCHIVE_COMPAT", "AMBIGUOUS"));
     }
 
     @Test

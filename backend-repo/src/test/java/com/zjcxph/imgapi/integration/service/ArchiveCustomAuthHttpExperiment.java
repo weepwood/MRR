@@ -135,6 +135,91 @@ class ArchiveCustomAuthHttpExperiment extends PostgresqlIntegrationTestSupport {
         }
         assertThat(count("mr_auth_user")).isEqualTo(before);
     }
+    Response resetDuringBody(String path,Map<String,String> headers)throws Exception{
+        requests++;
+        visited.add("GET "+path.split("\\?",2)[0].replaceAll("/image/\\d+$","/image/{id}"));
+        try(var socket=new java.net.Socket()){
+            socket.setReceiveBufferSize(1024);
+            socket.setSoTimeout(5000);
+            socket.setSoLinger(true,0);
+            socket.connect(new java.net.InetSocketAddress("127.0.0.1",port),2000);
+            var request=new StringBuilder("GET "+path+" HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n");
+            headers.forEach((k,v)->request.append(k).append(": ").append(v).append("\r\n"));
+            socket.getOutputStream().write(request.append("\r\n").toString().getBytes(StandardCharsets.US_ASCII));
+            var in=socket.getInputStream();
+            var head=new java.io.ByteArrayOutputStream();
+            int ending=0;
+            while(ending!=0x0d0a0d0a){
+                int next=in.read();if(next<0||head.size()>=16384)throw new AssertionError("Incomplete HTTP headers");
+                head.write(next);ending=(ending<<8)|next;
+            }
+            var lines=head.toString(StandardCharsets.US_ASCII).split("\r\n");
+            int code=Integer.parseInt(lines[0].split(" ")[1]);
+            var responseHeaders=new TreeMap<String,List<String>>(String.CASE_INSENSITIVE_ORDER);
+            for(int i=1;i<lines.length;i++){
+                int colon=lines[i].indexOf(':');
+                if(colon>0)responseHeaders.computeIfAbsent(lines[i].substring(0,colon),k->new ArrayList<>()).add(lines[i].substring(colon+1).trim());
+            }
+            var h=java.net.http.HttpHeaders.of(responseHeaders,(k,v)->true);
+            assertThat(code).isEqualTo(200);
+            assertThat(h.firstValue("Cache-Control").orElse("")).contains("no-store");
+            byte[] prefix=in.readNBytes(1024);
+            assertThat(prefix).hasSize(1024);
+            assertThat(h.firstValue("Content-Length").map(Long::parseLong).orElse(Long.MAX_VALUE)).isGreaterThan(prefix.length);
+            // Slow receive window plus a large incompressible file ensures the client has not consumed the body.
+            Thread.sleep(100);
+            return new Response(code,h.firstValue("X-Request-Id").orElseThrow(),prefix,h);
+        } // SO_LINGER=0 sends a real TCP reset, not a mocked OutputStream exception.
+    }
+    void awaitPair(Response response,String action,String terminal)throws Exception{
+        audit(response,action,terminal);
+        long deadline=System.nanoTime()+Duration.ofSeconds(10).toNanos();
+        List<String> results;
+        do{
+            results=jdbc.queryForList("SELECT result FROM "+LOG+" WHERE request_id=? AND action=? ORDER BY id",String.class,response.trace(),action);
+            if(results.size()>=2)break;
+            Thread.sleep(25);
+        }while(System.nanoTime()<deadline);
+        assertThat(results).as("durable stream outcome").containsExactly("INTENT",terminal);
+    }
+    void checkZip(Response zip,byte[] fixture)throws Exception{
+        status(zip,200);
+        assertThat(zip.headers().firstValue("Cache-Control").orElse("")).contains("no-store");
+        try(var stream=new ZipInputStream(new java.io.ByteArrayInputStream(zip.bytes()))){
+            assertThat(stream.getNextEntry()).isNotNull();
+            assertThat(stream.readAllBytes()).isEqualTo(fixture);
+            assertThat(stream.getNextEntry()).isNull();
+        }
+    }
+    void actualDisconnects(Path file,byte[] original,String imagePath,String zipPath,Map<String,String> headers)throws Exception{
+        byte[] payload=new byte[32*1024*1024];
+        new Random(20261212L).nextBytes(payload);
+        System.arraycopy(original,0,payload,0,original.length);
+        long archives=count("mr_archive"),scans=count("mr_scan"),patients=count("mr_patient");
+        long tickets=count("mr_external_archive_ticket"),sessions=count("mr_external_archive_session");
+        var facts=jdbc.queryForList("SELECT to_jsonb(s)::text FROM app.mr_scan s ORDER BY id",String.class);
+        Files.write(file,payload);
+        try{
+            for(var pair:List.of(Map.entry(imagePath,"IMAGE_VIEW"),Map.entry(zipPath,"ARCHIVE_DOWNLOAD"))){
+                var aborted=resetDuringBody(pair.getKey(),headers);
+                awaitPair(aborted,pair.getValue(),"FAILED");
+                for(int attempt=0;attempt<2;attempt++){
+                    var retry=get(pair.getKey(),headers);
+                    if(pair.getValue().equals("IMAGE_VIEW")){
+                        status(retry,200);assertThat(retry.bytes()).isEqualTo(payload);
+                    }else checkZip(retry,payload);
+                    awaitPair(retry,pair.getValue(),"SUCCESS");
+                }
+            }
+            // Repeating reads is not replaying a write command; each new HTTP attempt has its own audit pair.
+            assertThat(count("mr_archive")).isEqualTo(archives);assertThat(count("mr_scan")).isEqualTo(scans);
+            assertThat(count("mr_patient")).isEqualTo(patients);assertThat(count("mr_external_archive_ticket")).isEqualTo(tickets);
+            assertThat(count("mr_external_archive_session")).isEqualTo(sessions);
+            assertThat(jdbc.queryForList("SELECT to_jsonb(s)::text FROM app.mr_scan s ORDER BY id",String.class)).isEqualTo(facts);
+            assertThat(Files.readAllBytes(file)).isEqualTo(payload);
+            System.out.println("HTTP_DISCONNECT routes=2 bytes_per_source=33554432 resets=2 prefix_bytes=1024 failed_pairs=2 successful_retries=4 retry_pairs=4 duplicate_events=0");
+        }finally{Files.write(file,original);}
+    }
     @Test void actualPublicAndExternalHttp()throws Exception{
         assertThat(Boolean.getBoolean("mrr.test.http.custom.synthetic")).isTrue();
         assertThat(jdbc.queryForObject("SHOW data_directory",String.class)).matches("/(?:private/)?tmp/mrr-it-[^/]+/data");
@@ -206,6 +291,7 @@ class ArchiveCustomAuthHttpExperiment extends PostgresqlIntegrationTestSupport {
         try(var stream=new ZipInputStream(new java.io.ByteArrayInputStream(zip.bytes()))){
             assertThat(stream.getNextEntry()).isNotNull();assertThat(stream.readAllBytes()).isEqualTo(pixels);assertThat(stream.getNextEntry()).isNull();
         }
+        if(Boolean.getBoolean("mrr.test.http.disconnect.synthetic"))actualDisconnects(file,pixels,reads[2],reads[3],downloadCookie);
         String[] actions={"SESSION_CONTEXT","ARCHIVE_VIEW","IMAGE_VIEW","ARCHIVE_DOWNLOAD"};
         for(int i=0;i<actions.length;i++){
             jdbc.execute("ALTER TABLE "+LOG+" ADD CONSTRAINT synthetic_deny_intent CHECK (result <> 'INTENT' OR action <> '"+actions[i]+"') NOT VALID");

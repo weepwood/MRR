@@ -8,6 +8,11 @@ describe('dashboard snapshot', () => {
     expect(summary.metrics.map(m => m.value)).toEqual(['0', '—', '—'])
     expect(summary.bars).toEqual([{ label: 'c', value: 4 }, { label: 'a', value: 0 }])
   })
+  it('labels registration sums and rejects unsafe counts', () => {
+    const result = statisticsSnapshot({ total: { totalRecords: Number.MAX_SAFE_INTEGER + 1, totalPages: 0 }, uniqueBAHCount: 1.5, byType: [] })
+    expect(result.metrics.map(m => m.value)).toEqual(['—', '0', '—'])
+    expect(result.metrics.map(m => m.label)).toEqual(['统计记录', '登记页数合计', '不同登记病案号数'])
+  })
   it('does not treat application UP as database UP or invent heap usage', () => {
     expect(healthSnapshot({ status: 'UP' }).metrics.map(m => m.value)).toEqual(['未知', '—'])
     const result = healthSnapshot({ status: 'UP', components: { database: { status: 'DOWN' }, memory: { usagePercent: '92.50%' } } })

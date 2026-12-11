@@ -106,6 +106,20 @@ class DataRelationServiceImplTest {
     }
 
     @Test
+    void legacyPageDifferenceDoesNotClaimDuplicateImagesOrChangeExistingCount() {
+        when(repository.findArchive(42L)).thenReturn(Map.of("id",42L,"bah","123"));
+        when(repository.scanSummary(42L,"123",null)).thenReturn(
+                Map.of("active_count",3,"distinct_page_count",2,"duplicate_page_count",1),
+                Map.of("active_count",3,"distinct_page_count",3,"duplicate_page_count",0));
+        var result=service.getArchiveRelation(42L);
+        assertThat((Map<String,Object>)result.get("scanSummary")).containsEntry("duplicatePageCount",1L);
+        assertThat((List<String>)result.get("warnings")).anyMatch(w->w.contains("空页值") && w.contains("不能据此认定重复影像"))
+                .noneMatch(w->w.contains("存在重复页码"));
+        var clean=service.getArchiveRelation(42L);
+        assertThat((List<String>)clean.get("warnings")).noneMatch(w->w.contains("非空页值数存在差额"));
+    }
+
+    @Test
     void searchesArchiveByNumericArchiveId() {
         List<Map<String, Object>> rows = List.of(Map.of("id", 42L));
         when(repository.searchByArchiveId(42L)).thenReturn(rows);

@@ -72,6 +72,9 @@ const exportLoading = ref(false)
 const loading = ref(false)
 const error = ref('')
 const summaryData = ref<StatisticsSummary>({ byType: [], total: {} })
+const summaryObserved = ref(false)
+const listObserved = ref(false)
+const observedListTotal = ref<number | null>(null)
 const listData = ref<ListData>({
   total: 0,
   size: ARCHIVE_DEFAULT_PAGE_SIZE,
@@ -156,16 +159,29 @@ interface SummaryCard {
   icon: string
 }
 
-/* 指标卡只展示文本，数字在这里一次性格式化为千分位，避免模板里重复判断类型。 */
+/* 展示登记来源观察，不将未加载、失败或无效计数转换为零。 */
+function observedCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
 function formatSummaryValue(value: unknown) {
-  return Number.isFinite(Number(value)) ? Number(value).toLocaleString('zh-CN') : String(value ?? '-')
+  return observedCount(value) ? value.toLocaleString('zh-CN') : '未知'
+}
+function currentPageRegisteredPages() {
+  if (!listObserved.value) { return null }
+  let sum = 0
+  for (const item of listData.value.list) {
+    if (!observedCount(item.pages)) { return null }
+    sum += item.pages
+    if (!Number.isSafeInteger(sum)) { return null }
+  }
+  return sum
 }
 
 const summaryCards = computed<SummaryCard[]>(() => [
-  { label: '档案袋总数（当前筛选）', value: formatSummaryValue(listData.value.total || 0), tone: 'blue', icon: 'i-lucide:folder-open' },
-  { label: '病案数量（已归档）', value: formatSummaryValue(summaryData.value?.uniqueBAHCount ?? 0), tone: 'green', icon: 'i-lucide:contact-round' },
-  { label: '总页数（累计）', value: formatSummaryValue(summaryData.value?.total?.totalPages ?? 0), tone: 'violet', icon: 'i-lucide:file-text' },
-  { label: '当前页影像页数', value: formatSummaryValue(listData.value.list.reduce((sum, item) => sum + Number(item.pages || 0), 0)), tone: 'amber', icon: 'i-lucide:files' },
+  { label: '登记记录数（当前筛选）', value: formatSummaryValue(observedListTotal.value), tone: 'blue', icon: 'i-lucide:folder-open' },
+  { label: '不同登记病案号数', value: formatSummaryValue(summaryObserved.value ? summaryData.value.uniqueBAHCount : null), note: '按旧编号分组，非住院次数', tone: 'green', icon: 'i-lucide:contact-round' },
+  { label: '登记页数合计（全库）', value: formatSummaryValue(summaryObserved.value ? summaryData.value.total?.totalPages : null), note: '非实际影像页数', tone: 'violet', icon: 'i-lucide:file-text' },
+  { label: '当前页登记页数', value: formatSummaryValue(currentPageRegisteredPages()), tone: 'amber', icon: 'i-lucide:files' },
 ])
 
 function normalizeText(value: unknown) {
@@ -210,14 +226,21 @@ function tableIndex(index: number) {
 
 async function loadSummary() {
   if (!isCurrentPage()) { return }
+  summaryObserved.value = false
   const requestId = ++summaryRequestId
   const current = () => isCurrentPage() && requestId === summaryRequestId
   try {
     const res = await getStatisticsSummary()
-    if (current()) { summaryData.value = res.data ?? { byType: [], total: {} } }
+    if (current()) {
+      summaryData.value = res.data ?? { byType: [], total: {} }
+      summaryObserved.value = !!res.data
+    }
   }
   catch (err) {
-    if (current()) { console.error('加载统计摘要失败:', err) }
+    if (current()) {
+      summaryData.value = { byType: [], total: {} }
+      console.error('加载统计摘要失败:', err)
+    }
   }
 }
 
@@ -249,6 +272,8 @@ function buildQueryParams(): DetailQueryParams {
 
 async function loadArchiveList() {
   if (!isCurrentPage()) { return }
+  listObserved.value = false
+  observedListTotal.value = null
   const requestId = ++archiveListRequestId
   const current = () => isCurrentPage() && requestId === archiveListRequestId
   loading.value = true
@@ -258,14 +283,9 @@ async function loadArchiveList() {
     if (!current()) {
       return
     }
-    const payload = res.data ?? {
-      list: [],
-      total: 0,
-      size: pageSize.value,
-      totalPages: 0,
-      page: currentPage.value,
-    }
-    const list = Array.isArray(payload.list) ? payload.list.filter(Boolean) as ArchiveItem[] : []
+    const payload = res.data
+    if (!payload || !Array.isArray(payload.list)) { throw new Error('未取得有效登记列表') }
+    const list = payload.list.filter(Boolean)
     listData.value = {
       total: Number(payload.total || 0),
       size: Number(payload.size || pageSize.value),
@@ -273,6 +293,8 @@ async function loadArchiveList() {
       page: Number(payload.page || currentPage.value),
       list,
     }
+    observedListTotal.value = observedCount(payload.total) ? payload.total : null
+    listObserved.value = list.length === payload.list.length
   }
   catch (err: unknown) {
     if (!current()) {
@@ -445,6 +467,9 @@ function invalidateRequests() {
   loading.value = false
   exportLoading.value = false
   error.value = ''
+  summaryObserved.value = false
+  listObserved.value = false
+  observedListTotal.value = null
   summaryData.value = { byType: [], total: {} }
   listData.value = { total: 0, size: pageSize.value, totalPages: 0, page: currentPage.value, list: [] }
   stopArchiveResizeObserver()
@@ -578,7 +603,7 @@ onBeforeUnmount(deactivatePage)
                     {{ normalizeText(item.patientName) === '-' ? '姓名未提供' : normalizeText(item.patientName) }}
                   </h3>
                   <p class="folder-page-count">
-                    <span>{{ Number(item.pages || 0).toLocaleString('zh-CN') }} 页影像</span>
+                    <span>登记 {{ formatSummaryValue(item.pages) }} 页</span>
                   </p>
                 </header>
 
@@ -675,9 +700,9 @@ onBeforeUnmount(deactivatePage)
                 {{ padTo8Digits(row.sjh) }}
               </template>
             </el-table-column>
-            <el-table-column label="页数" width="84" align="right">
+            <el-table-column label="登记页数" width="84" align="right">
               <template #default="{ row }">
-                {{ Number(row.pages || 0).toLocaleString('zh-CN') }} 页
+                {{ formatSummaryValue(row.pages) }} 页
               </template>
             </el-table-column>
             <el-table-column label="负责人" min-width="100">

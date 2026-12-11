@@ -147,7 +147,7 @@ public class DataRelationServiceImpl implements DataRelationService {
             warnings.add("发现编号完全相同但 archive_id 为空的扫描记录，需要进入异常中心确认关联");
         }
         if (number(scanSummary.get("duplicatePageCount")) > 0) {
-            warnings.add("当前病案存在重复页码，请核对是否为重复扫描或合法多文件页");
+            warnings.add("有效关联行数与不同非空页值数存在差额，可能包含空页值或重复非空页值，不能据此认定重复影像");
         }
         if (hasLegacyRows(statistics)) {
             warnings.add("存在尚未写入 archive_id、仅通过编号兼容匹配的统计记录");

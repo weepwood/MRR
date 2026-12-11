@@ -61,3 +61,13 @@
 前端Vitest 225文件1524/1524，PID91263退出0；Java首轮1626/1626，PG首轮436/437，PID91072退出1（CodeKeyIndexPostgresqlIT双实例身份用例因Docker不可用）。第二轮使用两个不同目录/回环端口的原生PG16集群、各自身份校验，已有第二URL契约，不降断言；PID93606退出0、234.13秒，Java1626/1626、PG437/437，零失败/错误/跳过，双集群停止并清理数据。全量Chromium PID92200退出1、1259.17秒；871项含预热，863通过、8失败、0跳过/不稳定；JSON stats expected=863,unexpected=8,skipped=0,flaky=0。原始日志及报告保留，不能把后续定向通过改写为全量通过。TypeScript、生产构建、Chrome86静态及校验器退出0，PID91642；Python333项325通过8跳过，PID91702退出0。实际Chrome86未验，静态CSS警告仍1/39/50。原始日志 /tmp/mrr-route05-*.log、/tmp/mrr-it-5pvuuj4g/maven.log、/tmp/mrr-it-omnjgc_8/maven.log，双实例临时入口 /tmp/mrr-route05-dual-pg.py。600秒及各显式Experiment为历史证据，不属于默认PG集成套件。
 
 档案袋紧凑布局四种主题均失败（含各2次重试），error-context明确期望15页影像、实际登记15页。git blame定位c2c670ba及archive-metric-query-governance.md R6-B：统计登记页值不是实测影像数，保留生产语义；3bd1d1d2仅修正精确文本断言并新增禁止误称影像页数断言，所有尺寸/复制/焦点/触屏/响应式断言不变。独立回环Mock零重试1 worker，PID95981退出0、51.13秒，业务5/5加预热1/1；定向ESLint通过。无生产源码变更，先前单测及构建仍适用；全量运行中的旧测试结果不被替换。原全量8失败中4项已独立复验关闭，余4项保留：archive-type-select-layer.spec.ts:1167（等待患者请求标志requested超时，核对精确头部新契约）；mock-archive-integrity.spec.ts:81（请求硬编码127.0.0.1:9000而本轮隔离端口54550，ECONNREFUSED，修正测试端口后复验）；v11-entry-quality.spec.ts:18明暗两项（等待.search-type超时，核对当前检索组件及旧定位器）。以上仅错误证据及调查方向，不宣称已修复或均为产品缺陷。全量原始报告863/871、定向5业务+1预热独立通过，不累计为867/871完整复跑。发布仍NO-GO；下一步修复余4项后重新完整Chromium验证，真实Chrome86、正式G/W及现场门禁仍保留。
+
+## 六、剩余四项浏览器失败定向收口（2026-12-11）
+
+基线5d2bd9cd，测试修复9beb377b。三类均为测试契约漂移，无生产源码、权限、接口、数据、迁移或配置变更。
+
+- 元数据同步1项：0189b392已按linkedArchiveId读取精确患者头部；00800001合成主档9001实际走archive-patient/9001，旧BAH-only路由拦截永不触发。改为精确路径，断言bah=00800001及sjh为空，保留真实请求阻塞、14页、滚动到第4张、释放前URL无page、释放后page=4及页码断言。相邻600页无linkedArchiveId夹具仍走旧入口，补实际请求到达断言以排除空等待。
+- Mock端口1项：原隔离回环54550而共享读对照硬编码9000，ECONNREFUSED。改用Playwright baseURL，断言HTTP/127.0.0.1及共享、独立实例地址不等。独立Mock写入、旧/新读及原图、恢复初始分类、共享数据前后不变断言全部保留。
+- 明暗检索2项：a5975da8已迁移至Element Plus，旧.search-type不存在。首轮改ARIA combobox但内部只读input被可见选中文字覆盖，真实点击超时。最终复用仓库既有按ARIA combobox过滤.el-select容器方式，真实鼠标点击（无force），保留精确选项、聚焦、明暗、窄屏、空态及命中断言，并补BAH切回占位符断言。
+- 实测：PID99663退出1（66.10秒），独立端口52505，15/17通过，剩余明暗2项为上述内部input定位问题；PID99929退出0（56.20秒），独立端口52927、1 worker、零重试，最终17/17（预热1、身份专项6、元数据2、Mock4、明暗入口及授权表4），失败0。日志/tmp/mrr-route05-tail-{fix,final}.log，失败证据/tmp/mrr-route05-tail-fix-artifacts；定向ESLint三文件退出0、git diff --check通过。生成env.d.ts漂移恢复原跟踪内容。
+- 原全量863/871保持历史真实结果；原8失败均有独立定向通过证据（档案袋4、此次4），不累加成871/871完整复跑。全量871按维护者指令另批；无生产源码变化，原单测、双原生PG及构建证据不变。保持G/W门禁、默认OFF、生产写入冻结及正式NO-GO，不部署、不发布、不合并main。

@@ -31,7 +31,7 @@ import static org.mockito.Mockito.mock;
 @org.springframework.test.context.TestPropertySource(properties="mybatis.configuration.map-underscore-to-camel-case=true")
 @org.springframework.transaction.annotation.Transactional(propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
 class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperiment {
-    static final String V="app.mrr_test_external_binding", D="app.mrr_test_external_drain", I="app.mrr_test_image_digest";
+    static final String V="app.mrr_test_external_binding", D="app.mrr_test_external_drain", I="app.mrr_test_image_digest", K="app.mrr_test_large_version", R="app.mrr_test_rejection";
     @TempDir Path root;
     final String client="synthetic-ld-fence-"+UUID.randomUUID();
     final ObjectMapper json=new ObjectMapper();
@@ -58,6 +58,16 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
             CREATE TABLE app.mrr_test_image_digest(
               session_hash text NOT NULL, scan_id integer NOT NULL, digest text NOT NULL,
               PRIMARY KEY(session_hash,scan_id));
+            CREATE TABLE app.mrr_test_large_version(
+              kind text NOT NULL CHECK(kind IN ('TICKET','SESSION')),
+              credential_hash text NOT NULL, scan_id integer NOT NULL,
+              bytes bigint NOT NULL CHECK(bytes>0), digest text NOT NULL,
+              PRIMARY KEY(kind,credential_hash,scan_id));
+            CREATE TABLE app.mrr_test_rejection(
+              trace text NOT NULL, phase text NOT NULL, stage text NOT NULL,
+              client text NOT NULL, result text NOT NULL,
+              PRIMARY KEY(trace,phase),
+              CHECK((phase='INTENT' AND result='ATTEMPT') OR (phase='OUTCOME' AND result='DENIED')));
             """);
         var settings=new ImageProperties();settings.setBasePath(root.toString());
         images=new ImageContentServiceImpl(contentMapper,new LocalImageStorage(settings));
@@ -73,7 +83,7 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
         db.update("DELETE FROM app.mr_external_archive_access_log WHERE client_id=?",client);
         db.update("DELETE FROM app.mr_external_archive_session WHERE client_id=?",client);
         db.update("DELETE FROM app.mr_external_archive_ticket WHERE client_id=?",client);
-        db.execute("DROP TABLE IF EXISTS "+I+","+D+","+V);
+        db.execute("DROP TABLE IF EXISTS "+R+","+K+","+I+","+D+","+V);
     }
     BusinessException denied(){return new BusinessException(401,"synthetic credential stale or unavailable");}
     void on(){if(!fenceEnabled)throw new BusinessException(503,"synthetic fence OFF");}
@@ -103,7 +113,9 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
         var keys=new HashSet<String>();for(var row:rows)keys.add(row.key);
         if(grant==null||!grant.clientId().equals(client)||!grant.allowedKeys().equals(keys)||grant.cases().size()!=rows.size())throw denied();
     }
-    String issueTicket(long... masters){
+    String issueTicket(long... masters){return issueTicketInternal(null,masters);}
+    String issueLargeTicket(int scan,long master){return issueTicketInternal(scan,master);}
+    String issueTicketInternal(Integer versionScan,long... masters){
         on();return tx.execute(t->{
             locks();
             if(masters.length==0||masters.length>16||Arrays.stream(masters).distinct().count()!=masters.length)throw denied();
@@ -119,18 +131,30 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
                 if(externalMapper.insertTicket(hash(token),client,"synthetic",false,payload,LocalDateTime.now().plusMinutes(2),"127.0.0.1")!=1)throw denied();
             }catch(com.fasterxml.jackson.core.JsonProcessingException ex){throw new IllegalStateException(ex);}
             bind("TICKET",token,bindings);
+            if(versionScan!=null){
+                var grant=new ExternalArchiveGrant(client,"synthetic",false,0,cases);
+                var v=largeVersion(versionScan,grant,bindings);
+                saveLargeVersion("TICKET",token,versionScan,v);
+            }
             return token;
         });
     }
     String exchange(String ticket){return exchange(ticket,null);}
-    String exchange(String ticket,Integer snapshotScan){
+    String exchange(String ticket,Integer snapshotScan){return exchangeInternal(ticket,snapshotScan,false);}
+    String exchangeLarge(String ticket,int scan){return exchangeInternal(ticket,scan,true);}
+    String exchangeInternal(String ticket,Integer snapshotScan,boolean large){
         return tx.execute(t->{
             locks();var bindings=validate("TICKET",ticket);
+            if(!large&&hasLargeVersion("TICKET",ticket))throw denied();
             var session=external.consumeTicket(ticket,"127.0.0.1");
             exactGrant(session.grant(),bindings);
             // Carry the admitted snapshot forward, never refresh old evidence during exchange.
             bind("SESSION",session.token(),bindings);
-            if(snapshotScan!=null){
+            if(large){
+                var expected=loadLargeVersion("TICKET",ticket,snapshotScan);
+                if(!expected.equals(largeVersion(snapshotScan,session.grant(),bindings)))throw denied();
+                saveLargeVersion("SESSION",session.token(),snapshotScan,expected);
+            }else if(snapshotScan!=null){
                 try(var content=images.openExternal(snapshotScan,session.grant()).content()){
                     byte[] bytes=boundedSnapshot(content);
                     if(db.update("INSERT INTO "+I+" VALUES (?,?,?)",hash(session.token()),snapshotScan,byteDigest(bytes))!=1)
@@ -219,11 +243,14 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
         catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}
     }
     Opened open(String token,int scan){return open(token,scan,false,()->{});}
-    Opened open(String token,int scan,boolean snapshot,Runnable afterCheck){
+    Opened open(String token,int scan,boolean snapshot,Runnable afterCheck){return openInternal(token,scan,snapshot,false,afterCheck);}
+    Opened openLarge(String token,int scan,Runnable afterCheck){return openInternal(token,scan,false,true,afterCheck);}
+    Opened openInternal(String token,int scan,boolean snapshot,boolean large,Runnable afterCheck){
         var opened=new AtomicReference<ImageContentService.ImageContent>();
         try{
             return tx.execute(t->{
                 locks();var bindings=validate("SESSION",token);var grant=validateSession(token,bindings);
+                if(!large&&hasLargeVersion("SESSION",token))throw denied();
                 var matches=db.queryForList("SELECT archive_id,bah,sjh,uploadflag FROM app.mr_scan WHERE id=?",scan);
                 if(matches.size()!=1)throw denied();
                 var row=matches.getFirst();
@@ -238,6 +265,7 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
                     if(digests.size()!=1)throw denied();
                     digest=digests.getFirst();
                 }
+                var largeExpected=large?loadLargeVersion("SESSION",token,scan):null;
                 afterCheck.run(); // Under the same DB locks as validation and lease insertion.
                 external.requireAuditIntent(grant,(String)row.get("bah"),(String)row.get("sjh"),"IMAGE",scan,"127.0.0.1");
                 var content=images.openExternal(scan,grant).content();opened.set(content);
@@ -250,6 +278,15 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
                     content=new ImageContentService.ImageContent(new ByteArrayInputStream(bytes),content.filename(),content.mediaType(),(long)bytes.length);
                     opened.set(content);
                 }
+                if(large){
+                    ArchiveLargeSnapshot sealed;
+                    try(var source=content){
+                        sealed=ArchiveLargeSnapshot.capture(root,source);
+                        opened.set(sealed.content(source)); // Own the snapshot even if source close fails.
+                    }catch(IOException e){throw new java.io.UncheckedIOException(e);}
+                    content=opened.get();
+                    if(!sealed.version.equals(largeExpected))throw denied();
+                }
                 UUID lease=UUID.randomUUID();
                 db.update("INSERT INTO "+T+" VALUES (?,?,?,?,'EXTERNAL_IMAGE','OPEN','synthetic-image')",lease,id,generation(id),scopeHash(id));
                 return new Opened(lease,content,grant,scan,trace);
@@ -259,6 +296,49 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
             if(opened.get()!=null)try{opened.get().close();}catch(IOException close){ex.addSuppressed(close);}
             throw ex;
         }
+    }
+    ArchiveLargeSnapshot.Version largeVersion(int scan,ExternalArchiveGrant grant,List<Bound> bindings){
+        var id=db.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,scan);
+        if(id==null||bindings.stream().noneMatch(b->b.master==id))throw denied();
+        try(var source=images.openExternal(scan,grant).content();
+            var sealed=ArchiveLargeSnapshot.capture(root,source)){return sealed.version;}
+        catch(IOException e){throw new java.io.UncheckedIOException(e);}
+    }
+    void saveLargeVersion(String kind,String token,int scan,ArchiveLargeSnapshot.Version version){
+        if(db.update("INSERT INTO "+K+" VALUES (?,?,?,?,?)",kind,hash(token),scan,version.length(),version.digest())!=1)throw denied();
+    }
+    boolean hasLargeVersion(String kind,String token){
+        return Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM "+K+" WHERE kind=? AND credential_hash=?)",Boolean.class,kind,hash(token)));
+    }
+    ArchiveLargeSnapshot.Version loadLargeVersion(String kind,String token,int scan){
+        var versions=db.query("SELECT bytes,digest FROM "+K+" WHERE kind=? AND credential_hash=? AND scan_id=?",
+            (r,n)->new ArchiveLargeSnapshot.Version(r.getLong(1),r.getString(2)),kind,hash(token),scan);
+        if(versions.size()!=1)throw denied();return versions.getFirst();
+    }
+    // Trusted synthetic caller identity, independent of unverified credentials. No raw token or patient code is stored.
+    void rejection(String trace,String stage){
+        try{
+            tx.executeWithoutResult(t->{
+                for(var phase:List.of("INTENT","OUTCOME")){
+                    String result=phase.equals("INTENT")?"ATTEMPT":"DENIED";
+                    db.update("INSERT INTO "+R+" VALUES (?,?,?,?,?) ON CONFLICT(trace,phase) DO NOTHING",
+                        trace,phase,stage,client,result);
+                    if(db.queryForObject("SELECT count(*) FROM "+R+" WHERE trace=? AND phase=? AND stage=? AND client=? AND result=?",
+                        Long.class,trace,phase,stage,client,result)!=1)throw new IllegalStateException("Rejection mismatch");
+                }
+            });
+        }catch(RuntimeException failure){throw new BusinessException(503,"synthetic rejection audit unavailable");}
+    }
+    <X> X auditedRejection(String trace,String stage,java.util.function.Supplier<X> action){
+        try{return action.get();}
+        catch(BusinessException rejected){
+            if(rejected.getCode()!=401)throw rejected;
+            rejection(trace,stage);throw rejected;
+        }
+    }
+    void rejectionPair(String trace,String stage){
+        assertThat(db.queryForList("SELECT phase||':'||result FROM "+R+" WHERE trace=? AND stage=? AND client=? ORDER BY phase",
+            String.class,trace,stage,client)).containsExactly("INTENT:ATTEMPT","OUTCOME:DENIED");
     }
     int localScan(long id,String sjh,String name,byte[] bytes)throws IOException{
         int scan=Math.toIntExact(source(Family.SCAN,sjh,id));
@@ -360,6 +440,129 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
         assertThatThrownBy(call).hasRootCauseInstanceOf(java.sql.SQLException.class)
             .satisfies(ex->{Throwable cause=ex;while(cause.getCause()!=null)cause=cause.getCause();
                 assertThat(((java.sql.SQLException)cause).getSQLState()).isEqualTo("55P03");});
+    }
+    void noNamedSnapshots()throws IOException{
+        try(var paths=Files.list(root)){assertThat(paths.filter(p->p.getFileName().toString().startsWith("sealed-")).count()).isZero();}
+    }
+    ArchiveLargeSnapshot.Version writeLargeFixture(Path file)throws IOException{
+        byte[] block=new byte[ArchiveLargeSnapshot.BUFFER];
+        var random=new Random(20261212L);var digest=ArchiveLargeSnapshot.sha256();
+        long total=40L*1024*1024;
+        try(var out=Files.newOutputStream(file)){
+            for(long offset=0;offset<total;offset+=block.length){
+                random.nextBytes(block);out.write(block);digest.update(block);
+            }
+        }
+        return new ArchiveLargeSnapshot.Version(total,HexFormat.of().formatHex(digest.digest()));
+    }
+    void flipLargeByte(Path file)throws IOException{
+        try(var handle=new RandomAccessFile(file.toFile(),"rw")){
+            long offset=33L*1024*1024+17;handle.seek(offset);int old=handle.read();
+            if(old<0)throw new EOFException();handle.seek(offset);handle.write(old^1);
+        }
+    }
+    void auditedDenied(String trace,String stage,java.util.function.Supplier<?> attempt){
+        reject(()->auditedRejection(trace,stage,attempt));rejectionPair(trace,stage);
+    }
+    @Test void largeTicketBindingAndImmutableDiskSnapshotWithIndependentRejectionAudit()throws Exception{
+        startFence();int scan=Math.toIntExact(ids.get(Family.SCAN));localize(scan,"large.png",new byte[]{1});
+        Path file=root.resolve("large.png");
+        var original=writeLargeFixture(file);
+        long started=System.nanoTime();
+        String ticket=issueLargeTicket(scan,a);
+        assertThat(loadLargeVersion("TICKET",ticket,scan)).isEqualTo(original);
+        noNamedSnapshots();
+        long sessions=db.queryForObject("SELECT count(*) FROM app.mr_external_archive_session WHERE client_id=?",Long.class,client);
+        flipLargeByte(file);
+        String exchangeTrace="synthetic-large-exchange-"+UUID.randomUUID();
+        auditedDenied(exchangeTrace,"EXCHANGE",()->exchangeLarge(ticket,scan));
+        assertThat(ticketUnused(ticket)).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT count(*) FROM app.mr_external_archive_session WHERE client_id=?",Long.class,client)).isEqualTo(sessions);
+        assertThat(db.queryForObject("SELECT count(*) FROM "+K+" WHERE kind='SESSION'",Long.class)).isZero();
+        assertThat(loadLargeVersion("TICKET",ticket,scan)).isEqualTo(original);
+        auditedDenied(exchangeTrace,"EXCHANGE",()->exchangeLarge(ticket,scan)); // Same trusted operation ID, idempotent denial receipt.
+        assertThat(db.queryForObject("SELECT count(*) FROM "+R,Long.class)).isEqualTo(2);
+        String bypassTrace="synthetic-large-bypass-"+UUID.randomUUID();
+        auditedDenied(bypassTrace,"EXCHANGE",()->exchange(ticket));
+        assertThat(ticketUnused(ticket)).isEqualTo(1);
+        // Restore the exact content; a newly issued credential is bound at issuance, never refreshed at exchange.
+        assertThat(writeLargeFixture(file)).isEqualTo(original);
+        String freshTicket=issueLargeTicket(scan,a),session=exchangeLarge(freshTicket,scan);
+        assertThat(loadLargeVersion("TICKET",freshTicket,scan)).isEqualTo(original);
+        assertThat(loadLargeVersion("SESSION",session,scan)).isEqualTo(original);
+        assertThat(ticketUnused(freshTicket)).isZero();
+        String openBypass="synthetic-large-open-bypass-"+UUID.randomUUID();
+        auditedDenied(openBypass,"OPEN",()->open(session,scan));
+        String changedTrace="synthetic-large-race-"+UUID.randomUUID();workerTrace(changedTrace);
+        auditedDenied(changedTrace,"OPEN",()->openLarge(session,scan,()->{
+            try{flipLargeByte(file);}catch(IOException e){throw new UncheckedIOException(e);}
+        }));
+        assertThat(openCount(a)).isZero();noNamedSnapshots();
+        assertThat(db.queryForObject("SELECT count(*) FROM app.mr_external_archive_access_log WHERE request_id=? AND action='IMAGE'",Long.class,changedTrace)).isZero();
+        assertThat(writeLargeFixture(file)).isEqualTo(original);
+        String successTrace="synthetic-large-success-"+UUID.randomUUID();workerTrace(successTrace);
+        var digest=ArchiveLargeSnapshot.sha256();
+        long bytes;
+        try(var admitted=openLarge(session,scan,()->{})){
+            assertThat(openCount(a)).isEqualTo(1);noNamedSnapshots();
+            // Replace live source after admission; only the verified private read-only descriptor is served.
+            flipLargeByte(file);
+            try(var output=new java.security.DigestOutputStream(OutputStream.nullOutputStream(),digest)){
+                var counted=new java.io.FilterOutputStream(output){
+                    long count;
+                    @Override public void write(byte[] b,int off,int len)throws IOException{out.write(b,off,len);count+=len;}
+                    @Override public void write(int b)throws IOException{out.write(b);count++;}
+                };
+                admitted.copyTo(counted);bytes=counted.count;
+            }
+        }
+        assertThat(bytes).isEqualTo(original.length());
+        assertThat(HexFormat.of().formatHex(digest.digest())).isEqualTo(original.digest());imagePair(successTrace,"SUCCESS");
+        String staleTrace="synthetic-large-stale-"+UUID.randomUUID();workerTrace(staleTrace);
+        auditedDenied(staleTrace,"OPEN",()->openLarge(session,scan,()->{}));
+        // Rejection ledger terminal failure rolls back both phases and cannot turn denial into disclosure.
+        String unavailable="synthetic-large-audit-fault-"+UUID.randomUUID();workerTrace(unavailable);
+        db.execute("ALTER TABLE "+R+" ADD CONSTRAINT synthetic_reject_terminal CHECK (phase<>'OUTCOME') NOT VALID");
+        try{
+            assertThatThrownBy(()->auditedRejection(unavailable,"OPEN",()->openLarge(session,scan,()->{})))
+                .isInstanceOfSatisfying(BusinessException.class,e->assertThat(e.getCode()).isEqualTo(503));
+            assertThat(db.queryForObject("SELECT count(*) FROM "+R+" WHERE trace=?",Long.class,unavailable)).isZero();
+            assertThat(openCount(a)).isZero();
+        }finally{db.execute("ALTER TABLE "+R+" DROP CONSTRAINT synthetic_reject_terminal");}
+        auditedDenied(unavailable,"OPEN",()->openLarge(session,scan,()->{}));
+        // A newly issued ticket for changed content gets a distinct version, not a refresh of the old session.
+        var newDigest=ArchiveLargeSnapshot.sha256();
+        try(var input=new java.security.DigestInputStream(Files.newInputStream(file),newDigest)){
+            assertThat(input.transferTo(OutputStream.nullOutputStream())).isEqualTo(original.length());
+        }
+        var revised=new ArchiveLargeSnapshot.Version(original.length(),HexFormat.of().formatHex(newDigest.digest()));
+        assertThat(revised).isNotEqualTo(original);
+        String revisedTicket=issueLargeTicket(scan,a),revisedSession=exchangeLarge(revisedTicket,scan);
+        assertThat(loadLargeVersion("TICKET",revisedTicket,scan)).isEqualTo(revised);
+        assertThat(loadLargeVersion("SESSION",revisedSession,scan)).isEqualTo(revised);
+        assertThat(loadLargeVersion("SESSION",session,scan)).isEqualTo(original);
+        String revisedTrace="synthetic-large-revised-"+UUID.randomUUID();workerTrace(revisedTrace);
+        var streamed=ArchiveLargeSnapshot.sha256();
+        try(var admitted=openLarge(revisedSession,scan,()->{});
+            var sink=new java.security.DigestOutputStream(OutputStream.nullOutputStream(),streamed)){
+            admitted.copyTo(sink);
+        }
+        assertThat(HexFormat.of().formatHex(streamed.digest())).isEqualTo(revised.digest());imagePair(revisedTrace,"SUCCESS");
+        String oldAgain="synthetic-large-old-again-"+UUID.randomUUID();workerTrace(oldAgain);
+        auditedDenied(oldAgain,"OPEN",()->openLarge(session,scan,()->{}));
+        assertThat(db.queryForObject("SELECT count(*) FROM "+R,Long.class)).isEqualTo(14);
+        assertThat(db.queryForObject("SELECT count(*) FROM app.mr_external_archive_access_log WHERE client_id=? AND action='IMAGE'",Long.class,client)).isEqualTo(4);
+        // Oversize issuance must roll back the actual ticket and binding; a sparse synthetic file is sufficient.
+        long tickets=db.queryForObject("SELECT count(*) FROM app.mr_external_archive_ticket WHERE client_id=?",Long.class,client);
+        long bindings=db.queryForObject("SELECT count(*) FROM "+V,Long.class);
+        try(var oversized=new RandomAccessFile(file.toFile(),"rw")){oversized.setLength(ArchiveLargeSnapshot.LIMIT+1);}
+        assertThatThrownBy(()->issueLargeTicket(scan,a)).isInstanceOf(UncheckedIOException.class);
+        assertThat(db.queryForObject("SELECT count(*) FROM app.mr_external_archive_ticket WHERE client_id=?",Long.class,client)).isEqualTo(tickets);
+        assertThat(db.queryForObject("SELECT count(*) FROM "+V,Long.class)).isEqualTo(bindings);
+        assertThat(db.queryForObject("SELECT count(*) FROM "+K,Long.class)).isEqualTo(5);
+        assertThat(openCount(a)).isZero();noNamedSnapshots();
+        System.out.printf("LD02 LARGE_SNAPSHOT bytes=%d digest=%s buffer=%d ticket_bindings=3 session_bindings=2 exchange_rollback=1 legacy_bypass_reject=2 check_open_reject=1 stale_retry_reject=2 immutable_stream=1 revised_stream=1 reject_pairs=7 replay_noop=1 audit_failure=1 audit_retry=1 oversize_issue_rollback=1 success_pairs=2 open=0 elapsed_ms=%d%n",
+            bytes,original.digest(),ArchiveLargeSnapshot.BUFFER,(System.nanoTime()-started)/1000000);
     }
     @Test void checkedFileReplacementRejectsBeforeDisclosureAndSnapshotCannotChange()throws Exception{
         startFence();int scan=Math.toIntExact(ids.get(Family.SCAN));

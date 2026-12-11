@@ -71,3 +71,7 @@
 - 明暗检索2项：a5975da8已迁移至Element Plus，旧.search-type不存在。首轮改ARIA combobox但内部只读input被可见选中文字覆盖，真实点击超时。最终复用仓库既有按ARIA combobox过滤.el-select容器方式，真实鼠标点击（无force），保留精确选项、聚焦、明暗、窄屏、空态及命中断言，并补BAH切回占位符断言。
 - 实测：PID99663退出1（66.10秒），独立端口52505，15/17通过，剩余明暗2项为上述内部input定位问题；PID99929退出0（56.20秒），独立端口52927、1 worker、零重试，最终17/17（预热1、身份专项6、元数据2、Mock4、明暗入口及授权表4），失败0。日志/tmp/mrr-route05-tail-{fix,final}.log，失败证据/tmp/mrr-route05-tail-fix-artifacts；定向ESLint三文件退出0、git diff --check通过。生成env.d.ts漂移恢复原跟踪内容。
 - 原全量863/871保持历史真实结果；原8失败均有独立定向通过证据（档案袋4、此次4），不累加成871/871完整复跑。全量871按维护者指令另批；无生产源码变化，原单测、双原生PG及构建证据不变。保持G/W门禁、默认OFF、生产写入冻结及正式NO-GO，不部署、不发布、不合并main。
+
+## 七、完整 Chromium 复跑收口（2026-12-11）
+
+基线 e81d93eb7f36c6ab2ea62b5278b46faac31c0801，integration/local-development，起始工作区干净。CI=1、独立回环 Mock 端口53541、2 workers，`pnpm exec playwright test --workers=2` 完整执行，无过滤、无跳过。PID932最终退出0，进程墙钟1059.38秒；Playwright报告1057811.884ms（17.6分钟）。JSON stats: expected=871, unexpected=0, skipped=0, flaky=0；870业务+1预热，原8项失败均在同一完整运行通过，零失败尝试。日志/tmp/mrr-route05-full-rerun.log，退出码/tmp/mrr-route05-full-rerun.exit，JSON frontend-fantastic-admin/test-results/e2e-results.json。恢复本轮自动生成的env.d.ts漂移，未修改生产源码、测试或版本号。本次完整结果取代前次863/871作为最新Chromium基线，不重复累计历史定向数字；前次失败记录保留。此前前端单测1524/1524、Java1626/1626、双原生PG437/437及构建证据保持原口径，未在本轮重跑。路线05本机Chromium验收门禁关闭；真实Chrome86、医院审批及正式G/W门禁仍未关闭，正式发布NO-GO，保持默认OFF、生产写入冻结，不部署、不发布、不合并main。

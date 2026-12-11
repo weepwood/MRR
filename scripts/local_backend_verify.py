@@ -65,6 +65,11 @@ SCOPES = {
         "-Dit.test=ArchiveReadRolloutExperiment,InternalDisclosureAuditPostgresqlIT",
         "-Dmrr.test.r3.rollout.synthetic=true",
     ),
+    "g07-restart-health": (
+        "-Dtest=ArchiveReadModelTest,AuthorizationInterceptorTest",
+        "-Dit.test=ArchiveRestartHealthExperiment",
+        "-Dmrr.test.g07.restart.synthetic=true",
+    ),
     "r3-scale": (
         "-Dtest=ArchiveReadModelTest,ArchiveReadSummaryV1Test",
         "-Dit.test=ArchiveReadScaleExperiment",
@@ -244,6 +249,17 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
                 result = subprocess.run([*maven_command(scope)[:-2], "-Dmrr.test.route04.restart=true",
                                          "failsafe:integration-test", "failsafe:verify"], cwd=BACKEND,
                                         env=test_env, stdout=log, stderr=subprocess.STDOUT).returncode
+        if result == 0 and scope == "g07-restart-health":
+            # Independent first-page observations; restart PG and start a fresh JVM for each path.
+            for mode in ("legacy", "shadow"):
+                command([pg / "pg_ctl", "-D", data, "-w", "-t", "30", "restart", "-m", "fast",
+                         "-l", lab / "postgres.log"], log=f"restart-{mode}.log")
+                with (lab / f"restart-{mode}-maven.log").open("w", encoding="utf-8") as log:
+                    result = subprocess.run([*maven_command(scope)[:-2], f"-Dmrr.test.g07.restart.mode={mode}",
+                                             "failsafe:integration-test", "failsafe:verify"], cwd=BACKEND,
+                                            env=test_env, stdout=log, stderr=subprocess.STDOUT).returncode
+                if result != 0:
+                    break
         if result == 0:
             # clean verify prevents stale reports from masking unexecuted tests.
             if __package__:

@@ -35,6 +35,8 @@ import static org.assertj.core.api.Assertions.*;
 @Transactional(propagation=Propagation.NOT_SUPPORTED)
 class ArchiveCompatibilityFreezeExperiment extends PostgresqlIntegrationTestSupport {
     @Autowired JdbcTemplate db;
+    @Autowired MedicalAccess access;
+    @Autowired org.springframework.transaction.PlatformTransactionManager manager;
     @Autowired ArchiveRecordServiceImpl legacy;
     @Autowired DataRelationRepository relations;
     @Autowired ArchiveReadAssemblyService assembler;
@@ -172,4 +174,119 @@ class ArchiveCompatibilityFreezeExperiment extends PostgresqlIntegrationTestSupp
         assertThat(count("mr_statistics")).isEqualTo(4);
         System.out.println("W6_COMPAT_EDGE source_empty=2 invalid=1 unlinked_existing=1 unlinked_missing=1 multiple_observed=1 candidate_suppressed=3 auto_master=0");
     }
+    ArchiveRegistrationReadV2Candidate v2(){
+        return new ArchiveRegistrationReadV2Candidate(db,access,manager,true);
+    }
+    @Test void versionedNineFieldReadFilterAndExportAgreeAfterFreeze() throws Exception{
+        var v=v2();var all=ArchiveRegistrationReadV2Candidate.Filter.all();
+        var old=v.detail(master);
+        var oldReads=old();
+        var before=protectedFacts();
+        assertThat(old.values().cells()).containsExactly("old-id","old-name","old-dept","old-device","old-op","old-type","2025-01-01","2025-01-02","5");
+        freeze();
+        db.update("""
+            UPDATE app.mr_statistics SET patientid='new-id',patientname='new-name',inpatientdepartment='new-dept',
+              cid='new-device',openerno='new-op',type='new-type',date='2026/1/1',dischargedate='2026-01-02',pages=12 WHERE id=?
+            """,source);
+        var next=v.detail(master);
+        var expected=List.of("new-id","new-name","new-dept","new-device","new-op","new-type","2026-01-01","2026-01-02","12");
+        assertThat(next.values().cells()).isEqualTo(expected);
+        assertThat(next.archiveId()).isEqualTo(Long.toString(master));
+        assertThat(next.sourceId()).isEqualTo(Integer.toString(source));
+        assertThat(next.state()).isEqualTo("SINGLE_SOURCE_CANDIDATE");
+        var page=v.page(0,null,50,all);
+        assertThat(page.rows()).containsExactly(next);
+        var exported=v.export(0,null,50,all);
+        assertThat(exported.page()).isEqualTo(page);
+        assertThat(exported.csv()).isEqualTo(String.join(",",ArchiveRegistrationReadV2Candidate.HEADERS)+"\n"+
+            String.join(",",List.of("2","STATISTICS_SOURCE_CANDIDATE",Long.toString(master),BAH,SJH,"SINGLE_SOURCE_CANDIDATE",Integer.toString(source)))+
+            ","+String.join(",",expected)+"\n");
+        for(var field:ArchiveRegistrationReadV2Candidate.Field.values()){
+            var yes=new ArchiveRegistrationReadV2Candidate.Filter(Map.of(field,expected.get(field.ordinal())),null,null,null);
+            var no=new ArchiveRegistrationReadV2Candidate.Filter(Map.of(field,old.values().cells().get(field.ordinal())),null,null,null);
+            assertThat(v.page(0,null,50,yes).rows()).containsExactly(next);
+            assertThat(v.export(0,null,50,yes)).isEqualTo(exported);
+            assertThat(v.page(0,null,50,no).rows()).isEmpty();
+            assertThat(v.export(0,null,50,no).csv()).isEqualTo(String.join(",",ArchiveRegistrationReadV2Candidate.HEADERS)+"\n");
+        }
+        for(int i:List.of(1,2,3,4)){
+            var yes=new ArchiveRegistrationReadV2Candidate.Filter(Map.of(),expected.get(i).toUpperCase(Locale.ROOT),null,null);
+            var no=new ArchiveRegistrationReadV2Candidate.Filter(Map.of(),old.values().cells().get(i),null,null);
+            assertThat(v.page(0,null,50,yes).rows()).containsExactly(next);
+            assertThat(v.export(0,null,50,yes)).isEqualTo(exported);
+            assertThat(v.page(0,null,50,no).rows()).isEmpty();
+            assertThat(v.export(0,null,50,no).page().rows()).isEmpty();
+        }
+        var yes=new ArchiveRegistrationReadV2Candidate.Filter(Map.of(),null,java.time.LocalDate.parse("2026-01-01"),java.time.LocalDate.parse("2026-01-01"));
+        var no=new ArchiveRegistrationReadV2Candidate.Filter(Map.of(),null,java.time.LocalDate.parse("2025-01-01"),java.time.LocalDate.parse("2025-01-01"));
+        assertThat(v.page(0,null,50,yes).rows()).containsExactly(next);
+        assertThat(v.export(0,null,50,yes)).isEqualTo(exported);
+        assertThat(v.page(0,null,50,no).rows()).isEmpty();
+        assertThat(v.export(0,null,50,no).page().rows()).isEmpty();
+        assertThat(old()).isEqualTo(oldReads);assertThat(protectedFacts()).isEqualTo(before);
+        assertThat(count("mr_statistics")).isEqualTo(1);
+        System.out.println("W6_V2 nine_fields=9 exact_new=9 exact_old_miss=9 keyword_new=4 keyword_old_miss=4 date_new=1 date_old_miss=1 read_export_pairs=28 legacy_changed=0");
+    }
+    @Test void versionedNullAmbiguityAndSparseCursorRemainHonest() throws Exception{
+        var v=v2();var all=ArchiveRegistrationReadV2Candidate.Filter.all();
+        long empty=db.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10350002','7950002') RETURNING id",Long.class);
+        long third=db.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10350003','7950003') RETURNING id",Long.class);
+        int thirdSource=db.queryForObject("INSERT INTO app.mr_statistics(archive_id,bah,sjh,patientname,pages) VALUES (?,'10350003','7950003','third-fact',7) RETURNING id",Integer.class,third);
+        freeze();
+        db.update("UPDATE app.mr_statistics SET patientname=NULL,inpatientdepartment=' ',date=NULL,pages=NULL WHERE id=?",source);
+        var row=v.detail(master);
+        assertThat(row.state()).isEqualTo("SINGLE_SOURCE_CANDIDATE");
+        assertThat(row.values().patientName()).isNull();assertThat(row.values().department()).isNull();
+        assertThat(row.values().archiveDate()).isNull();assertThat(row.values().pages()).isNull();
+        assertThat(v.export(0,null,50,all).csv()).doesNotContain("old-name","old-dept","2025-01-01");
+        var oldName=new ArchiveRegistrationReadV2Candidate.Filter(Map.of(ArchiveRegistrationReadV2Candidate.Field.PATIENT_NAME,"old-name"),null,null,null);
+        assertThat(v.page(0,null,50,oldName).rows()).isEmpty();
+        db.update("UPDATE app.mr_statistics SET date='invalid' WHERE id=?",source);
+        assertThat(v.detail(master).state()).isEqualTo("INVALID_STATISTICS");
+        assertThat(v.detail(master).sourceId()).isNull();assertThat(v.detail(master).values()).isNull();
+        db.update("INSERT INTO app.mr_statistics(bah,sjh,patientname) VALUES ('10350002','7950002','unlinked')");
+        assertThat(v.detail(empty).state()).isEqualTo("NO_LINKED_STATISTICS");
+        assertThat(v.detail(empty).values()).isNull();
+        var target=new ArchiveRegistrationReadV2Candidate.Filter(Map.of(ArchiveRegistrationReadV2Candidate.Field.PATIENT_NAME,"third-fact"),null,null,null);
+        var first=v.page(0,null,1,target);
+        assertThat(first.rows()).isEmpty();assertThat(first.examined()).isEqualTo(1);
+        assertThat(first.nextCursor()).isEqualTo(Long.toString(master));
+        var second=v.page(Long.parseLong(first.nextCursor()),Long.valueOf(first.upperId()),1,target);
+        assertThat(second.rows()).isEmpty();assertThat(second.nextCursor()).isEqualTo(Long.toString(empty));
+        var last=v.page(Long.parseLong(second.nextCursor()),Long.valueOf(second.upperId()),1,target);
+        assertThat(last.rows()).singleElement().satisfies(r->assertThat(r.sourceId()).isEqualTo(Integer.toString(thirdSource)));
+        assertThat(last.nextCursor()).isNull();
+        assertThat(v.export(Long.parseLong(second.nextCursor()),Long.valueOf(second.upperId()),1,target).page()).isEqualTo(last);
+        db.update("INSERT INTO app.mr_statistics(bah,sjh,patientname) VALUES ('10350003','7950003','unmatched-peer')");
+        assertThat(v.detail(third).state()).isEqualTo("MULTIPLE_OBSERVED_SOURCES");
+        assertThat(v.detail(third).values()).isNull();assertThat(v.detail(third).sourceId()).isNull();
+        assertThat(v.page(0,null,50,target).rows()).isEmpty();
+        assertThat(v.export(0,null,50,target).page().rows()).isEmpty();
+        var unavailable=v.page(0,null,50,all);
+        assertThat(unavailable.rows()).hasSize(3).allSatisfy(r->{assertThat(r.values()).isNull();assertThat(r.sourceId()).isNull();});
+        assertThat(v.export(0,null,50,all).csv()).doesNotContain("old-name","third-fact","unmatched-peer","unlinked");
+        assertThat(count("mr_archive")).isEqualTo(3);
+        System.out.println("W6_V2_EDGE null_fields=4 unavailable=3 sparse_pages=3 empty_pages=2 ambiguous_filtered_out=1 auto_master=0");
+    }
+    @Test void versionedDefaultOffAuthorizationAndCsvEscaping() throws Exception{
+        var disabled=new ArchiveRegistrationReadV2Candidate(db,access,manager);
+        assertThatThrownBy(()->disabled.detail(master)).isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class,e->assertThat(e.getCode()).isEqualTo(503));
+        var v=v2();var all=ArchiveRegistrationReadV2Candidate.Filter.all();
+        AuthContext.clear();
+        assertThatThrownBy(()->v.detail(master)).isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class,e->assertThat(e.getCode()).isEqualTo(401));
+        var a=new AuthSession();a.setId(actor);AuthContext.setCurrentUser(a);
+        db.update("UPDATE app.mr_auth_user SET role_code='NURSE' WHERE id=?",actor);
+        assertThatThrownBy(()->v.export(0,null,50,all)).isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class,e->assertThat(e.getCode()).isEqualTo(403));
+        db.update("UPDATE app.mr_auth_user SET role_code='ADMIN' WHERE id=?",actor);
+        freeze();
+        db.update("UPDATE app.mr_statistics SET patientname=?,cid=? WHERE id=?","=1+1","a,\"b\"",source);
+        var result=v.export(0,null,50,all);
+        assertThat(result.page().rows().getFirst().values().patientName()).isEqualTo("=1+1");
+        assertThat(result.csv()).contains("'=1+1","\"a,\"\"b\"\"\"");
+        assertThatThrownBy(()->v.page(1,null,1,all)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(()->v.page(0,null,51,all)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(()->new ArchiveRegistrationReadV2Candidate.Filter(Map.of(),null,java.time.LocalDate.parse("2026-02-01"),java.time.LocalDate.parse("2026-01-01"))).isInstanceOf(IllegalArgumentException.class);
+        System.out.println("W6_V2_GUARD default_off=1 anonymous=1 role_denied=1 csv_safety=2 invalid_input=3");
+    }
+
 }

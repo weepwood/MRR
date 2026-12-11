@@ -198,20 +198,7 @@ onBeforeUnmount(reset)
       </el-button>
     </template>
     <div class="reconciliation-body">
-      <el-radio-group v-model="kind" aria-label="对账来源" :disabled="denied">
-        <el-radio-button value="MASTER">
-          病案主档
-        </el-radio-button>
-        <el-radio-button value="STATISTICS">
-          统计来源
-        </el-radio-button>
-        <el-radio-button value="BOX">
-          装箱来源
-        </el-radio-button>
-        <el-radio-button value="PATIENT">
-          患者住院来源
-        </el-radio-button>
-      </el-radio-group>
+      <el-segmented v-model="kind" aria-label="对账来源" :disabled="denied" :options="[{ label: '病案主档', value: 'MASTER' }, { label: '统计来源', value: 'STATISTICS' }, { label: '装箱来源', value: 'BOX' }, { label: '患者住院来源', value: 'PATIENT' }]" />
       <el-alert v-if="denied" title="主数据对账访问权限不足" type="error" :closable="false" />
       <template v-else>
         <p class="reconciliation-note">

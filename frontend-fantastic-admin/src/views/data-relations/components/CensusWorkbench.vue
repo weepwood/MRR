@@ -279,14 +279,7 @@ async function command(action: CensusAction | 'ADVANCE') {
         </el-button>
       </template>
       <MrrFilterBar embedded>
-        <el-radio-group v-model="kind" :disabled="commandBusy" aria-label="普查类型">
-          <el-radio-button value="SHELF">
-            上架号普查
-          </el-radio-button>
-          <el-radio-button value="SCAN">
-            影像普查
-          </el-radio-button>
-        </el-radio-group>
+        <el-segmented v-model="kind" :disabled="commandBusy" aria-label="普查类型" :options="[{ label: '上架号普查', value: 'SHELF' }, { label: '影像普查', value: 'SCAN' }]" />
       </MrrFilterBar>
       <el-alert title="执行功能由服务端开关控制；自动执行需明确选择。影像普查不提供未经验证的总数或百分比。" type="info" :closable="false" />
       <AppError v-if="denied || listError" :message="denied ? '普查访问权限不足' : '任务列表读取失败'" @retry="refresh" />
@@ -376,14 +369,7 @@ async function command(action: CensusAction | 'ADVANCE') {
           </el-table-column>
           <el-table-column prop="observed_count" label="数量" width="110" />
         </el-table>
-        <el-radio-group v-if="kind === 'SCAN'" v-model="scanMode" :disabled="commandBusy || detailBusy" aria-label="影像异常视图">
-          <el-radio-button value="ISSUES">
-            逐条异常
-          </el-radio-button>
-          <el-radio-button value="GROUPS">
-            按上架号归集
-          </el-radio-button>
-        </el-radio-group>
+        <el-segmented v-if="kind === 'SCAN'" v-model="scanMode" :disabled="commandBusy || detailBusy" aria-label="影像异常视图" :options="[{ label: '逐条异常', value: 'ISSUES' }, { label: '按上架号归集', value: 'GROUPS' }]" />
         <CensusShelfGroups v-if="kind === 'SCAN' && scanMode === 'GROUPS' && current && !detailBusy" :key="`${selected.id}-${current.revision}`" :job-id="selected.id" :can-locate="canLocate && !commandBusy" @denied="deny" @locate="emit('locate', $event)" @review="openReview" />
         <template v-if="kind === 'SHELF' || scanMode === 'ISSUES'">
           <MrrFilterBar embedded>

@@ -64,12 +64,11 @@ function workbench() {
         'MrrDialog': { props: ['modelValue'], template: '<aside v-if="modelValue"><slot /><slot name="footer" /></aside>' },
         'MrrStatusTag': { props: ['label'], template: '<span>{{ label }}</span>' },
         'AppEmpty': true,
-        'el-radio-group': {
-          props: ['modelValue'],
+        'el-segmented': {
+          props: ['modelValue', 'options', 'disabled'],
           emits: ['update:modelValue'],
-          template: '<select :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><slot /></select>',
+          template: '<select :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><option v-for="option in options" :key="option.value" :value="option.value">{{ option.label }}</option></select>',
         },
-        'el-radio-button': { props: ['value'], template: '<option :value="value"><slot /></option>' },
         'el-button': { template: '<button><slot /></button>' },
         'el-alert': { props: ['title'], template: '<div>{{ title }}</div>' },
         'el-table': Table,

@@ -1,23 +1,19 @@
 import type { IdCardArchiveCase } from '@/api/modules/search'
-import { normalizeMedicalRecordCode, requiresSjhForBah, toMedicalRecordCodeSearchTerm } from './medical-record-code'
+import { isArchiveIdentityId, readEncounterIdentity } from './encounter-read-identity'
+import { normalizeMedicalRecordCode } from './medical-record-code'
 
 export function canSelectArchiveCase(item: IdCardArchiveCase, external = false): boolean {
   if (external) { return !!(normalizeMedicalRecordCode(item.bah) || normalizeMedicalRecordCode(item.sjh)) }
-  const bah = toMedicalRecordCodeSearchTerm(item.bah)
-  const sjh = toMedicalRecordCodeSearchTerm(item.sjh)
-  if (!/^[1-9]\d{0,7}$/.test(bah) || item.relationState === 'REVIEW_REQUIRED') { return false }
-  if (requiresSjhForBah(bah)) {
-    return item.relationState === 'LINKED' && /^[1-9]\d{0,7}$/.test(sjh) && /^[1-9]\d*$/.test(item.archiveId || '')
-  }
-  if (item.relationState === 'LINKED' && !/^[1-9]\d*$/.test(item.archiveId || '')) { return false }
-  return (item.relationState === undefined || item.relationState === 'LEGACY_LOW' || item.relationState === 'LINKED')
-    && (!sjh || sjh === bah)
+  const identity = readEncounterIdentity(item)
+  if (!identity) { return false }
+  if (item.relationState === 'LINKED') { return isArchiveIdentityId(item.archiveId) }
+  return !identity.high && (item.relationState === undefined || item.relationState === 'LEGACY_LOW')
 }
 
 function identityKey(item: IdCardArchiveCase, external: boolean) {
-  const bah = external ? normalizeMedicalRecordCode(item.bah) : toMedicalRecordCodeSearchTerm(item.bah)
-  const sjh = external ? normalizeMedicalRecordCode(item.sjh) : requiresSjhForBah(bah) ? toMedicalRecordCodeSearchTerm(item.sjh) : bah
-  return JSON.stringify([bah, sjh])
+  if (external) { return JSON.stringify([normalizeMedicalRecordCode(item.bah), normalizeMedicalRecordCode(item.sjh)]) }
+  const identity = readEncounterIdentity(item)!
+  return JSON.stringify([identity.bahKey, identity.shelfKey])
 }
 
 export function selectableArchiveCases(cases: IdCardArchiveCase[], external = false) {

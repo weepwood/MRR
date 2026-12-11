@@ -9,6 +9,12 @@ describe('住院候选选择', () => {
     expect(canSelectArchiveCase({ ...linked, relationState: 'REVIEW_REQUIRED' })).toBe(false)
     expect(canSelectArchiveCase({ ...linked, archiveId: undefined })).toBe(false)
   })
+  it('关联ID必须是有效bigint字符串，低位矛盾上架号同样拒绝', () => {
+    expect(canSelectArchiveCase({ ...linked, archiveId: '9223372036854775808' })).toBe(false)
+    expect(canSelectArchiveCase({ ...linked, archiveId: 42 as unknown as string })).toBe(false)
+    expect(canSelectArchiveCase({ bah: '123', sjh: '456' })).toBe(false)
+    expect(canSelectArchiveCase({ bah: '123', sjh: '00000123' })).toBe(true)
+  })
   it('恢复显式编号不匹配时不回退首项', () => {
     expect(chooseArchiveCase([linked], '10000001', '20000002')).toBeUndefined()
     expect(chooseArchiveCase([linked])).toBe(linked)

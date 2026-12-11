@@ -1,0 +1,301 @@
+package com.zjcxph.imgapi.integration.database;
+
+import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.mybatis.spring.boot.test.autoconfigure.MybatisTest;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.*;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import javax.sql.DataSource;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.sql.SQLException;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.stream.Stream;
+import static org.assertj.core.api.Assertions.*;
+
+/** Disposable PG16 only. No production DDL, roles, or audit writers are changed. */
+@MybatisTest
+@ImportAutoConfiguration(FlywayAutoConfiguration.class)
+@AutoConfigureTestDatabase(replace=AutoConfigureTestDatabase.Replace.NONE)
+@Transactional(propagation=Propagation.NOT_SUPPORTED)
+class AuditAppendOnlyChainExperiment extends PostgresqlIntegrationTestSupport {
+    @Autowired JdbcTemplate owner;
+    @Autowired DataSource ds;
+    static final String APP="mrr_w3_test_audit_app", READER="mrr_w3_test_audit_reader";
+    static final String ZERO="0".repeat(64), BAD="f".repeat(64);
+    static final List<String> LEDGERS=List.of("w2","medical");
+    JdbcTemplate app,reader;
+    DataSource appDs,readerDs;
+    boolean guarded,appCreated,readerCreated;
+    record Anchor(long seq,String digest) {}
+    record Verdict(boolean valid,String reason) {}
+    record Entry(long seq,String key,String actualKey,String previous,String digest,String canonical) {}
+
+    @BeforeEach void setup(){
+        assertThat(Boolean.getBoolean("mrr.test.w3.audit.synthetic")).isTrue();
+        assertThat(owner.queryForObject("SHOW data_directory",String.class)).matches("/(?:private/)?tmp/mrr-it-[^/]+/data");
+        assertThat(owner.queryForObject("SHOW server_version_num",Integer.class)).isBetween(160000,169999);
+        assertThat(owner.queryForObject("SELECT count(*) FROM app.medical_audit_event",Long.class)).isZero();
+        assertThat(owner.queryForObject("SELECT count(*) FROM pg_roles WHERE rolname IN (?,?)",Long.class,APP,READER)).isZero();
+        guarded=true;
+        new ResourceDatabasePopulator(new ClassPathResource("contracts/w2-isolated-command-schema.sql")).execute(ds);
+        var script=new ResourceDatabasePopulator(new ClassPathResource("contracts/w3-isolated-audit-chain.sql"));
+        script.setSeparator("^^^");script.execute(ds);
+        appDs=role(APP);appCreated=true;
+        readerDs=role(READER);readerCreated=true;
+        app=new JdbcTemplate(appDs);reader=new JdbcTemplate(readerDs);
+        for(String role:List.of(APP,READER)){
+            owner.execute("GRANT USAGE ON SCHEMA app TO "+role);
+            owner.execute("GRANT SELECT ON app.mrr_w2_event, app.medical_audit_event TO "+role);
+        }
+        owner.execute("GRANT INSERT(operation_id,phase,observation) ON app.mrr_w2_event TO "+APP);
+        owner.execute("GRANT INSERT ON app.medical_audit_event TO "+APP);
+        owner.execute("GRANT SELECT ON app.mrr_test_audit_chain,app.mrr_test_audit_head TO "+READER);
+        identity(app,APP);identity(reader,READER);
+    }
+    DataSource role(String name){
+        String password=UUID.randomUUID().toString().replace("-","")+UUID.randomUUID().toString().replace("-","");
+        owner.execute("CREATE ROLE "+name+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD '"+password+"'");
+        var source=new DriverManagerDataSource(postgresqlJdbcUrl(),name,password);
+        source.setDriverClassName("org.postgresql.Driver");
+        return source;
+    }
+    void identity(JdbcTemplate db,String role){
+        assertThat(db.queryForObject("SELECT session_user::text",String.class)).isEqualTo(role);
+        assertThat(db.queryForObject("SELECT current_user::text",String.class)).isEqualTo(role);
+        assertThat(db.queryForObject("SELECT NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls) FROM pg_roles WHERE rolname=current_user",Boolean.class)).isTrue();
+        assertThat(db.queryForObject("SELECT current_setting('is_superuser')",String.class)).isEqualTo("off");
+    }
+    @AfterEach void cleanup(){
+        if(!guarded)return;
+        owner.execute("DROP TRIGGER IF EXISTS mrr_test_audit_chain_after_insert ON app.medical_audit_event");
+        owner.update("DELETE FROM app.medical_audit_event");
+        owner.execute("DROP TABLE IF EXISTS app.mrr_w3_gap, app.mrr_w3_key, app.mrr_w2_event, app.mrr_w2_claim, app.mrr_w2_command, app.mrr_test_audit_chain, app.mrr_test_audit_head");
+        owner.execute("DROP FUNCTION IF EXISTS app.mrr_test_audit_append()");
+        if(appCreated){owner.execute("DROP OWNED BY "+APP);owner.execute("DROP ROLE "+APP);}
+        if(readerCreated){owner.execute("DROP OWNED BY "+READER);owner.execute("DROP ROLE "+READER);}
+    }
+    String table(String ledger){return ledger.equals("w2")?"app.mrr_w2_event":"app.medical_audit_event";}
+    String key(String ledger){return ledger.equals("w2")?"operation_id::text || ':' || phase":"event_id";}
+    UUID seedCommand(){
+        UUID id=UUID.randomUUID();
+        owner.update("INSERT INTO app.mrr_w2_command(operation_id,actor_id,request_digest,state,reason,admitted_revision) VALUES (?,1,repeat('a',64),'REJECTED','SYNTHETIC',0)",id);
+        return id;
+    }
+    int append(JdbcTemplate db,String ledger,UUID id,boolean outcome,boolean ignoreDuplicate){
+        String suffix=ignoreDuplicate?" ON CONFLICT DO NOTHING":"";
+        if(ledger.equals("w2"))return db.update("INSERT INTO app.mrr_w2_event(operation_id,phase,observation) VALUES (?,?,?)"+suffix,id,outcome?"OUTCOME":"INTENT",outcome?"REJECTED":"ADMITTED");
+        return db.update("""
+            INSERT INTO app.medical_audit_event(event_id,correlation_id,request_id,phase,actor_id,method,route,target,observed_at,observation,http_status)
+            VALUES (?,?,?, ?,1,'GET','/synthetic','synthetic',TIMESTAMP '2026-12-11 00:00:00',?,?)
+            """+suffix,id+(outcome?"-O":"-I"),id.toString(),id.toString(),outcome?"OUTCOME":"INTENT",outcome?"HTTP_COMPLETED":"ADMITTED",outcome?"403":null);
+    }
+    UUID pair(String ledger){
+        UUID id=ledger.equals("w2")?seedCommand():UUID.randomUUID();
+        assertThat(append(app,ledger,id,false,false)).isEqualTo(1);
+        assertThat(append(app,ledger,id,true,false)).isEqualTo(1);
+        return id;
+    }
+    long count(JdbcTemplate db,String table){return db.queryForObject("SELECT count(*) FROM "+table,Long.class);}
+    Anchor head(JdbcTemplate db,String ledger){
+        return db.queryForObject("SELECT seq,digest FROM app.mrr_test_audit_head WHERE ledger=?",(rs,n)->new Anchor(rs.getLong(1),rs.getString(2)),ledger);
+    }
+    TransactionTemplate transaction(DataSource source,boolean readOnly){
+        var tx=new TransactionTemplate(new DataSourceTransactionManager(source));
+        tx.setReadOnly(readOnly);tx.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);tx.setTimeout(15);
+        return tx;
+    }
+    static String sha(String value){
+        try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));}
+        catch(java.security.NoSuchAlgorithmException ex){throw new AssertionError(ex);}
+    }
+    // Use one read-only consistent snapshot, independent Java SHA-256. Never trust stored head alone.
+    Verdict verify(String ledger,Anchor anchor){
+        return transaction(readerDs,true).execute(status->{
+            reader.execute("SET LOCAL TIME ZONE 'UTC'");reader.execute("SET LOCAL DateStyle='ISO, YMD'");
+            String sql="""
+                WITH payloads AS (SELECT %s AS event_key,to_jsonb(e) AS payload FROM %s e),
+                chain AS (SELECT * FROM app.mrr_test_audit_chain WHERE ledger=?)
+                SELECT c.seq,c.event_key,p.event_key,c.previous_digest,c.digest,
+                       jsonb_build_array('mrr-audit-chain-v1',c.ledger,c.seq,c.previous_digest,p.payload)::text
+                FROM chain c FULL JOIN payloads p USING(event_key) ORDER BY c.seq NULLS LAST
+                """.formatted(key(ledger),table(ledger));
+            var entries=reader.query(sql,(rs,n)->new Entry(rs.getLong(1),rs.getString(2),rs.getString(3),rs.getString(4),rs.getString(5),rs.getString(6)),ledger);
+            long n=0;String prev=ZERO;
+            boolean anchored=anchor==null||(anchor.seq()==0&&ZERO.equals(anchor.digest()));
+            // Check event/chain coverage before ordered link checks: a missing chain
+            // row sorts last in the FULL JOIN but must be classified as coverage loss.
+            if(entries.stream().anyMatch(e->e.key()==null||e.actualKey()==null))
+                return new Verdict(false,"COVERAGE");
+            for(var e:entries){
+                if(e.seq()!=++n||!prev.equals(e.previous()))return new Verdict(false,"LINK");
+                if(!sha(e.canonical()).equals(e.digest()))return new Verdict(false,"DIGEST");
+                prev=e.digest();
+                if(anchor!=null&&n==anchor.seq())anchored=prev.equals(anchor.digest());
+            }
+            if(!head(reader,ledger).equals(new Anchor(n,prev)))return new Verdict(false,"HEAD");
+            if(!anchored)return new Verdict(false,"ANCHOR");
+            return new Verdict(true,"OK");
+        });
+    }
+    void denied(JdbcTemplate db,String sql){
+        assertThatThrownBy(()->db.execute(sql)).isInstanceOf(DataAccessException.class)
+            .satisfies(ex->assertThat(((SQLException)((DataAccessException)ex).getRootCause()).getSQLState()).isEqualTo("42501"));
+    }
+    @Test void appendOnlyAclAndAtomicity(){
+        String ownerRole=owner.queryForObject("SELECT current_user::text",String.class);
+        assertThat(ownerRole).matches("[a-z_][a-z_0-9]*");
+        int denied=0;
+        for(String ledger:LEDGERS){
+            UUID id=pair(ledger);
+            Anchor pinned=head(reader,ledger);
+            assertThat(pinned.seq()).isEqualTo(2);
+            assertThat(verify(ledger,pinned).valid()).isTrue();
+            for(String sql:List.of("UPDATE "+table(ledger)+" SET observation='ADMITTED'",
+                "DELETE FROM "+table(ledger),"TRUNCATE "+table(ledger),
+                "ALTER TABLE "+table(ledger)+" DISABLE TRIGGER mrr_test_audit_chain_after_insert",
+                "ALTER TABLE "+table(ledger)+" ADD COLUMN unauthorized text")){
+                denied(app,sql);denied++;
+            }
+            assertThat(append(app,ledger,id,false,true)).isZero();
+            assertThat(append(app,ledger,id,true,true)).isZero();
+            UUID rolled=ledger.equals("w2")?seedCommand():UUID.randomUUID();
+            transaction(appDs,false).executeWithoutResult(t->{
+                assertThat(append(app,ledger,rolled,false,false)).isEqualTo(1);
+                t.setRollbackOnly();
+            });
+            assertThat(head(reader,ledger)).isEqualTo(pinned);
+            assertThat(count(app,table(ledger))).isEqualTo(2);
+            assertThat(verify(ledger,pinned).valid()).isTrue();
+            denied(reader,"DELETE FROM "+table(ledger));denied++;
+            // A read-only verifier cannot use the same INSERT path even for valid data.
+            assertThatThrownBy(()->append(reader,ledger,rolled,false,false)).isInstanceOf(DataAccessException.class)
+                .satisfies(ex->assertThat(((SQLException)((DataAccessException)ex).getRootCause()).getSQLState()).isEqualTo("42501"));
+            denied++;
+        }
+        for(String sql:List.of(
+            "INSERT INTO app.mrr_test_audit_chain VALUES ('w2',9,'forged',repeat('0',64),repeat('0',64))",
+            "UPDATE app.mrr_test_audit_chain SET digest=repeat('0',64)",
+            "DELETE FROM app.mrr_test_audit_chain","TRUNCATE app.mrr_test_audit_chain",
+            "UPDATE app.mrr_test_audit_head SET seq=0","DELETE FROM app.mrr_test_audit_head",
+            "ALTER TABLE app.mrr_test_audit_head ADD COLUMN unauthorized text",
+            "CREATE TABLE app.mrr_test_unauthorized(id int)",
+            "SET ROLE "+ownerRole)){
+            denied(app,sql);denied++;
+        }
+        denied(reader,"UPDATE app.mrr_test_audit_head SET seq=0");denied++;
+        assertThat(denied).isEqualTo(24);
+        for(String ledger:LEDGERS)assertThat(verify(ledger,head(reader,ledger)).valid()).isTrue();
+        System.out.printf("W3_AUDIT_ACL ledgers=2 actual_logins=2 appended=4 denied=%d duplicates_noop=4 rollback_noop=2 paired=2%n",denied);
+    }
+    @Test void concurrentAppendMaintainsChain() throws Exception{
+        Map<String,List<UUID>> inputs=new HashMap<>();
+        for(String ledger:LEDGERS){
+            List<UUID> ids=new ArrayList<>();
+            for(int i=0;i<40;i++)ids.add(ledger.equals("w2")?seedCommand():UUID.randomUUID());
+            inputs.put(ledger,ids);
+        }
+        var pool=Executors.newFixedThreadPool(4);var start=new CountDownLatch(1);
+        List<Future<?>> futures=new ArrayList<>();
+        try{
+            for(int worker=0;worker<4;worker++){
+                final int offset=worker*10;
+                futures.add(pool.submit(()->{
+                    assertThat(start.await(5,TimeUnit.SECONDS)).isTrue();
+                    for(int i=offset;i<offset+10;i++)for(String ledger:LEDGERS){
+                        UUID id=inputs.get(ledger).get(i);
+                        assertThat(append(app,ledger,id,false,false)).isEqualTo(1);
+                        assertThat(append(app,ledger,id,true,false)).isEqualTo(1);
+                    }
+                    return null;
+                }));
+            }
+            start.countDown();for(var f:futures)f.get(45,TimeUnit.SECONDS);
+        }finally{start.countDown();pool.shutdownNow();assertThat(pool.awaitTermination(10,TimeUnit.SECONDS)).isTrue();}
+        for(String ledger:LEDGERS){
+            Anchor anchor=head(reader,ledger);
+            assertThat(anchor.seq()).isEqualTo(80);
+            assertThat(count(app,table(ledger))).isEqualTo(80);
+            assertThat(verify(ledger,anchor).valid()).isTrue();
+            String id=ledger.equals("w2")?"operation_id":"correlation_id";
+            assertThat(app.queryForObject("SELECT count(*) FROM (SELECT "+id+" FROM "+table(ledger)+" GROUP BY "+id+" HAVING count(*)=2 AND count(*) FILTER(WHERE phase='INTENT')=1 AND count(*) FILTER(WHERE phase='OUTCOME')=1) p",Long.class)).isEqualTo(40);
+        }
+        System.out.println("W3_AUDIT_CONCURRENT workers=4 ledgers=2 append=160 paired=80 verified=160");
+    }
+
+    enum Mutation { PAYLOAD, MIDDLE_DELETE, UNCHAINED_INSERT, DIGEST, PREVIOUS, CHAIN_DELETE, HEAD, COHERENT_TAIL_DELETE, COHERENT_REWRITE }
+    static Stream<org.junit.jupiter.params.provider.Arguments> cases(){
+        return LEDGERS.stream().flatMap(l->Arrays.stream(Mutation.values()).map(m->org.junit.jupiter.params.provider.Arguments.of(l,m)));
+    }
+    String eventKeyAt(String ledger,long seq){
+        return owner.queryForObject("SELECT event_key FROM app.mrr_test_audit_chain WHERE ledger=? AND seq=?",String.class,ledger,seq);
+    }
+    void editPayload(String ledger,String eventKey){
+        String change=ledger.equals("w2")?"observed_at=observed_at+interval '1 second'":"route='/synthetic-tampered'";
+        assertThat(owner.update("UPDATE "+table(ledger)+" SET "+change+" WHERE "+key(ledger)+"=?",eventKey)).isEqualTo(1);
+    }
+    @ParameterizedTest
+    @MethodSource("cases")
+    void committedTamperDetected(String ledger,Mutation mutation){
+        pair(ledger);pair(ledger);pair(ledger);
+        Anchor trusted=head(reader,ledger);
+        assertThat(trusted.seq()).isEqualTo(6);
+        assertThat(verify(ledger,trusted).valid()).isTrue();
+        String middle=eventKeyAt(ledger,3),tail=eventKeyAt(ledger,6);
+        // Owner mutations commit in isolated DB; independent verifier observes them on its own connection.
+        String expected=switch(mutation){
+            case PAYLOAD -> {editPayload(ledger,middle);yield "DIGEST";}
+            case MIDDLE_DELETE -> {assertThat(owner.update("DELETE FROM "+table(ledger)+" WHERE "+key(ledger)+"=?",middle)).isEqualTo(1);yield "COVERAGE";}
+            case UNCHAINED_INSERT -> {
+                owner.execute("ALTER TABLE "+table(ledger)+" DISABLE TRIGGER mrr_test_audit_chain_after_insert");
+                UUID id=ledger.equals("w2")?seedCommand():UUID.randomUUID();
+                try{assertThat(append(owner,ledger,id,false,false)).isEqualTo(1);}
+                finally{owner.execute("ALTER TABLE "+table(ledger)+" ENABLE TRIGGER mrr_test_audit_chain_after_insert");}
+                yield "COVERAGE";
+            }
+            case DIGEST -> {owner.update("UPDATE app.mrr_test_audit_chain SET digest=? WHERE ledger=? AND seq=3",BAD,ledger);yield "DIGEST";}
+            case PREVIOUS -> {owner.update("UPDATE app.mrr_test_audit_chain SET previous_digest=? WHERE ledger=? AND seq=3",BAD,ledger);yield "LINK";}
+            case CHAIN_DELETE -> {owner.update("DELETE FROM app.mrr_test_audit_chain WHERE ledger=? AND seq=3",ledger);yield "COVERAGE";}
+            case HEAD -> {owner.update("UPDATE app.mrr_test_audit_head SET digest=? WHERE ledger=?",BAD,ledger);yield "HEAD";}
+            case COHERENT_TAIL_DELETE -> {
+                owner.update("DELETE FROM "+table(ledger)+" WHERE "+key(ledger)+"=?",tail);
+                owner.update("DELETE FROM app.mrr_test_audit_chain WHERE ledger=? AND seq=6",ledger);
+                owner.update("UPDATE app.mrr_test_audit_head h SET seq=5,digest=c.digest FROM app.mrr_test_audit_chain c WHERE h.ledger=? AND c.ledger=h.ledger AND c.seq=5",ledger);
+                assertThat(verify(ledger,null).valid()).isTrue();
+                yield "ANCHOR";
+            }
+            case COHERENT_REWRITE -> {
+                editPayload(ledger,tail);
+                String sql="""
+                    UPDATE app.mrr_test_audit_chain c SET digest=encode(sha256(convert_to(
+                    jsonb_build_array('mrr-audit-chain-v1',c.ledger,c.seq,c.previous_digest,to_jsonb(e))::text,'UTF8')),'hex')
+                    FROM %s e WHERE c.ledger=? AND c.seq=6 AND c.event_key=(%s)
+                    """.formatted(table(ledger),key(ledger));
+                transaction(ds,false).executeWithoutResult(t->{
+                    owner.execute("SET LOCAL TIME ZONE 'UTC'");owner.execute("SET LOCAL DateStyle='ISO, YMD'");
+                    assertThat(owner.update(sql,ledger)).isEqualTo(1);
+                    owner.update("UPDATE app.mrr_test_audit_head h SET digest=c.digest FROM app.mrr_test_audit_chain c WHERE h.ledger=? AND c.ledger=h.ledger AND c.seq=6",ledger);
+                });
+                assertThat(verify(ledger,null).valid()).isTrue();
+                yield "ANCHOR";
+            }
+        };
+        assertThat(verify(ledger,trusted)).isEqualTo(new Verdict(false,expected));
+        System.out.printf("W3_AUDIT_TAMPER ledger=%s mutation=%s detected=%s%n",ledger,mutation,expected);
+    }
+}

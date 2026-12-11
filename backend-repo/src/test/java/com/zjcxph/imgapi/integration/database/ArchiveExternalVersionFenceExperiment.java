@@ -333,6 +333,91 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
             System.out.println("LD02 REAL_WORKER separate_thread=1 drain_reject=1 mutation_block=1 closed=1 retry_commit=1");
         }finally{release.countDown();pool.shutdownNow();assertThat(pool.awaitTermination(10,java.util.concurrent.TimeUnit.SECONDS)).isTrue();}
     }
+    record DrainChild(Process process,UUID lease,String owner,Path log){}
+    DrainChild launchDrainChild(Path file,long master)throws Exception{
+        UUID lease=UUID.randomUUID();String owner="synthetic-process-"+UUID.randomUUID();
+        Path log=Files.createTempFile(root,"drain-worker-",".log");
+        var builder=new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin","java").toString(),
+            "-Xmx96m","-cp",System.getProperty("surefire.test.class.path",System.getProperty("java.class.path")),
+            ArchiveDrainWorker.class.getName(),lease.toString(),Long.toString(master),Long.toString(generation(master)),
+            scopeHash(master),owner,file.toString());
+        builder.environment().put("MRR_DRAIN_LAB",db.queryForObject("SHOW data_directory",String.class));
+        builder.redirectErrorStream(true).redirectOutput(log.toFile());
+        return new DrainChild(builder.start(),lease,owner,log);
+    }
+    void awaitDrainChild(DrainChild c,String marker)throws Exception{
+        long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(15);
+        while(System.nanoTime()<deadline){
+            String log=Files.readString(c.log());
+            if(log.contains(marker))return;
+            if(!c.process().isAlive())throw new AssertionError(log);
+            Thread.sleep(25);
+        }
+        throw new AssertionError("Worker deadline: "+Files.readString(c.log()));
+    }
+    void childExit(DrainChild c,int code)throws Exception{
+        assertThat(c.process().waitFor(15,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        assertThat(c.process().exitValue()).as(Files.readString(c.log())).isEqualTo(code);
+    }
+    void signalDrainChild(DrainChild c,int command)throws IOException{
+        c.process().getOutputStream().write(command);c.process().getOutputStream().flush();
+    }
+    String childState(DrainChild c){
+        return db.queryForObject("SELECT state FROM "+T+" WHERE id=? AND artifact=?",String.class,c.lease(),c.owner());
+    }
+    int recoverExitedChild(DrainChild c){
+        // The originating supervisor owns the exact Process object, not a reusable PID or timeout.
+        if(c.process().isAlive())throw new IllegalStateException("OWNER_NOT_CONFIRMED_EXITED");
+        return tx.execute(t->{
+            locks();
+            return db.update("UPDATE "+T+" SET state='CANCELLED' WHERE id=? AND artifact=? AND state='OPEN'",
+                c.lease(),c.owner());
+        });
+    }
+    @Test void separateJvmDrainCrashAndAcknowledgementReconciliation()throws Exception{
+        startFence();
+        Path file=root.resolve("synthetic-drain.bin");Files.write(file,new byte[]{37,5,7});
+        String session=exchange(issueTicket(a));
+        int scan=Math.toIntExact(ids.get(Family.SCAN));
+        var children=new ArrayList<DrainChild>();
+        try{
+            var normal=launchDrainChild(file,a);children.add(normal);awaitDrainChild(normal,"OPEN ");
+            var crash=launchDrainChild(file,b);children.add(crash);awaitDrainChild(crash,"OPEN ");
+            var ack=launchDrainChild(file,a);children.add(ack);awaitDrainChild(ack,"OPEN ");
+            assertThat(children.stream().map(c->c.process().pid()).distinct().count()).isEqualTo(3);
+            assertThat(openCount(a)).isEqualTo(2);assertThat(openCount(b)).isEqualTo(1);
+            drain(a,b);reject(()->open(session,scan));
+            var denied=launchDrainChild(file,a);children.add(denied);childExit(denied,0);
+            assertThat(Files.readString(denied.log())).contains("DENIED");
+            assertThat(db.queryForObject("SELECT count(*) FROM "+T+" WHERE id=?",Long.class,denied.lease())).isZero();
+            assertThatThrownBy(()->recoverExitedChild(crash)).hasMessage("OWNER_NOT_CONFIRMED_EXITED");
+            MasterPlan blocked=merge();readyMaster(blocked);
+            assertThatThrownBy(()->mutate(blocked,false)).hasMessage("IN_FLIGHT");masterPaired(blocked,"ROLLED_BACK");
+            signalDrainChild(normal,'c');childExit(normal,0);assertThat(childState(normal)).isEqualTo("DONE");
+            signalDrainChild(ack,'a');childExit(ack,42);assertThat(childState(ack)).isEqualTo("DONE");
+            assertThat(recoverExitedChild(ack)).isZero();
+            assertThat(openCount(a)).isZero();assertThat(openCount(b)).isEqualTo(1);
+            MasterPlan stillBlocked=merge();readyMaster(stillBlocked);
+            assertThatThrownBy(()->mutate(stillBlocked,false)).hasMessage("IN_FLIGHT");masterPaired(stillBlocked,"ROLLED_BACK");
+            crash.process().destroyForcibly();assertThat(crash.process().waitFor(15,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            assertThat(crash.process().exitValue()).isNotZero();
+            assertThat(childState(crash)).isEqualTo("OPEN");
+            MasterPlan orphan=merge();readyMaster(orphan);
+            assertThatThrownBy(()->mutate(orphan,false)).hasMessage("IN_FLIGHT");masterPaired(orphan,"ROLLED_BACK");
+            assertThat(recoverExitedChild(crash)).isEqualTo(1);assertThat(recoverExitedChild(crash)).isZero();
+            assertThat(childState(crash)).isEqualTo("CANCELLED");assertThat(openCount(b)).isZero();
+            MasterPlan retry=merge();readyMaster(retry);mutate(retry,false);masterPaired(retry,"COMMITTED");
+            reopenAfterCommit(b);reject(()->sessionCheck(session));
+            assertThat(db.queryForList("SELECT state FROM "+T+" WHERE artifact LIKE 'synthetic-process-%' ORDER BY state",String.class))
+                .containsExactly("CANCELLED","DONE","DONE");
+            System.out.println("LD02 MULTI_JVM workers=4 admitted=3 denied=1 live_recovery_reject=1 mutation_block=3 normal_close=1 ack_loss=1 forced_exit=1 recovered=1 idempotent=2 retry_commit=1 open=0");
+        }finally{
+            for(var c:children)if(c.process().isAlive()){
+                c.process().destroyForcibly();
+                assertThat(c.process().waitFor(15,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            }
+        }
+    }
     @Test void terminalAuditFailureRetainsLeaseUntilDurableClose()throws Exception{
         startFence();int scan=Math.toIntExact(ids.get(Family.SCAN));localize(scan,"audit.png",new byte[]{9});
         String session=exchange(issueTicket(a));

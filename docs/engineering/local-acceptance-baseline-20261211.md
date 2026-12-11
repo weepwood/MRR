@@ -267,3 +267,34 @@ ae620067ea47cc490da39c84303f7edcbdf8af4b feat(病案治理): 保存身份写入�
 四个scope均通过 `python3 scripts/local_backend_verify.py --scope <scope>` 串行clean verify，退出0，失败/错误/跳过0；四个新合成集群均停止清理。专项集成合计56次通过（跨scope可能重复，非新增56条独立用例）；单测与默认全量重复，不累计。其他显式Experiment、600秒soak及等量规模实验沿用历史证据，本轮未重跑。详见[写入专项](../backend/archive-write-governance-r1-r4-design-20261211.md)第16–24节。
 
 结论：本轮约定的累计默认基线和四个关键候选scope通过；AI自审，非独立审批。正式G0/8、完整W0/7，D1–D8及现场门禁不变。优先医院权威证据和真实角色/旧实例盘点，完整LD关系生命周期、生产命令接入/消费者迁移、真实Chrome86/Windows/HIS、三千万扫描及备份恢复待验；正式停同步/退役禁止。文档分组提交可独立回退，不涉及生产数据/代码；不发布、不部署、不合并main。
+
+## 14. LD及HTTP竞争后累计整树复验（2026-12-12）
+
+基线7fb111c434ac93b1bd3bf306b6ef8a4c6f1e931d，integration/local-development唯一worktree，起始干净。相较0f524d72净差异32文件，生产后端主源码及整个前端无差异；P3验收和文档，未修改生产代码、配置、迁移、开关或版本。
+
+| 门禁 | 本轮实测 |
+| --- | --- |
+| Vitest全量 | 225文件1524/1524，27.13秒（Vitest25.81秒），退出0 |
+| 双PG16原生clean verify | Surefire1626/1626、Failsafe437/437（含既有H2审计4项），Maven3分27秒，墙钟209.68秒，退出0 |
+| Chromium关键集 | 10个spec、78业务+1预热=79/79，2 worker、零重试、失败/跳过/flaky 0，墙钟120.25秒，退出0 |
+| 生产构建 | pnpm build含vue-tsc，退出0 |
+| Chrome86静态门禁 | 校验器11/11及产物检查，退出0；既有CSS警告1/39/50，非真实浏览器 |
+| Python工程测试 | 333项：325通过、8既有跳过，退出0 |
+| 测试资产清单 | 752文件（235/107/225/185，较739新增13），无focused/disabled，退出0 |
+
+执行命令沿用§13，双PG入口 `python3 /tmp/mrr-route05-dual-pg.py`，两个独立回环PG16集群均核验实际data_directory；Chromium使用同一关键集清单及独立Mock端口54621，不复用已有服务。JSON报告expected79、unexpected/skipped/flaky均0。前端生成型env.d.ts漂移已恢复起始跟踪版本。本轮非全量浏览器，不将79与历史871相加。
+
+默认Failsafe不执行显式Experiment，另串行复验以下四scope，全部退出0，失败/错误/跳过0，不累计重叠用例：
+
+| scope | 单测 / 集成 | Maven耗时 | 实验目录 |
+| --- | --- | --- | --- |
+| ld-external-fence | 18/18 / 62/62 | 25.021秒 | /tmp/mrr-it-iwi3uw4k |
+| ld-export-fence | 18/18 / 99/99 | 25.645秒 | /tmp/mrr-it-qs8fp3_p |
+| ld-consumer-fence | 62/62 / 131/131 | 26.476秒 | /tmp/mrr-it-t5_g96d3 |
+| http-toctou | 28/28 / 1/1 | 25.034秒 | /tmp/mrr-it-5uoy2eas |
+
+四scope墙钟107.78秒；集成293次通过（含继承及重叠，不代表293独立新增用例）。40MiB大文件专项SHA-256 d378509679c7d13333a90bd3bd2574a7db9e2be2f221192dddf621a276c3aa02，7组独立拒绝配对、OPEN 0；HTTP 111请求、34组68事件，旧测试前置围栏错误披露复现1是预期负例，非正式通过。其他显式scope、600秒soak及等量实验沿用历史证据，不宣称本轮重跑。
+
+隔离核对：本轮6个新PG集群（双PG2+专项4）全部停止，6/6 data目录和临时密码文件已清理，socket目录为空、仅留日志；本轮Mock端口54621无监听、无匹配实验PG/DrainWorker/DrainSupervisor/Playwright测试进程；工作区干净、diff检查通过。另有34个既有停止的历史失败诊断PG数据目录，按原runner保留策略不擅自删除；零残留仅指本轮活跃资源、业务实验数据及工作区，不等于全历史日志/诊断目录清空。原始证据 /tmp/mrr-cumulative-7fb111c4-*.{log,exit}（11项退出码均0）、/tmp/mrr-cumulative-7fb111c4-browser.json、/tmp/mrr-it-i3reya9p/maven.log、第二集群/tmp/mrr-it-16xl2rmf及上述四目录。
+
+结论：约定累计默认基线及四个关键候选scope通过。AI自审非独立审批；旧HTTP前置围栏禁启，真实HTTP原子版本绑定/排空、单调对象世代、Windows/NAS/OSS、拒绝审计崩溃恢复、正式写入及医院现场门禁仍待。G0/8、W0/7、LD0/12、D0/8、S0/8，NO-GO。生产写入冻结、默认OFF，不发布、不部署、不合并main。文档分组可独立回退。

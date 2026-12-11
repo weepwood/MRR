@@ -33,6 +33,11 @@ SCOPES = {
         "-Dit.test=ArchiveMixedSoakExperiment",
         "-Dmrr.test.route04.synthetic=true",
     ),
+    "w3-import-lock": (
+        "-Dtest=ArchiveIdentityWritePreparationTest,ArchiveImportClaimCheckTest,TabularImportFileReaderTest",
+        "-Dit.test=ArchiveImportLockDomainExperiment",
+        "-Dmrr.test.w3.import.synthetic=true",
+    ),
     "w2-command": (
         "-Dtest=ArchiveIdentityWritePreparationTest,ArchiveIdentityObservationRepositoryTest,ArchiveIdentityPeerObservationTest",
         "-Dit.test=ArchiveIdentityCommandPostgresqlExperiment,LegacyWriteDifferentialExperiment",

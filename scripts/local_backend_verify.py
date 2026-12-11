@@ -38,6 +38,11 @@ SCOPES = {
         "-Dit.test=AuditAppendOnlyChainExperiment",
         "-Dmrr.test.w3.audit.synthetic=true",
     ),
+    "relation-lifecycle": (
+        "-Dtest=ArchiveIdentityWritePreparationTest,PatientLinkExecutionGuardTest,ArchiveReadModelTest",
+        "-Dit.test=ArchiveRelationLifecycleExperiment,RepairOrderTransactionPostgresqlIT,DataQualityRepairOrderPostgresqlIT,ArchiveReadModelPostgresqlIT",
+        "-Dmrr.test.relation.lifecycle.synthetic=true",
+    ),
     "w5-extended": (
         "-Dtest=ArchiveIdentityWritePreparationTest,PatientImportServiceTest,PatientLinkExecutionGuardTest",
         "-Dit.test=ArchiveEnforceExtendedExperiment,ArchiveEnforceRolloutExperiment,ArchiveUnifiedEditExperiment,ArchivePatientUnifiedCommandExperiment",

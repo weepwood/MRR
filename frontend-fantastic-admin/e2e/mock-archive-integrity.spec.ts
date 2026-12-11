@@ -78,7 +78,7 @@ test('本地令牌未知编号不签发，错误令牌不可恢复', async ({ pa
   expect(result).toEqual({ count: 0, empty: true, denied: 404 })
 })
 
-test('真实Mock分类更新后新旧查询及原图一致，最后恢复初始分类', async ({ request }) => {
+test('真实Mock分类更新后新旧查询及原图一致，最后恢复初始分类', async ({ request, baseURL }) => {
   // A disposable Vite mock module instance owns the mutable data. Never write
   // to the shared browser-regression server or the user's development server.
   const cache = await mkdtemp(join(tmpdir(), 'mrr-mock-write-'))
@@ -101,7 +101,12 @@ test('真实Mock分类更新后新旧查询及原图一致，最后恢复初始�
       return result.data
     }
     const query = '/img/search?bah=00800002'
-    const sharedOrigin = 'http://127.0.0.1:9000'
+    if (!baseURL) { throw new Error('缺少当前测试的 Mock 回环地址') }
+    const shared = new URL(baseURL)
+    expect(shared.protocol).toBe('http:')
+    expect(shared.hostname).toBe('127.0.0.1')
+    const sharedOrigin = shared.origin
+    expect(sharedOrigin).not.toBe(origin)
     const sharedBefore = await read(query, sharedOrigin)
     const initial = (await read(query))[0]
     expect(initial.id).toBe(90101)

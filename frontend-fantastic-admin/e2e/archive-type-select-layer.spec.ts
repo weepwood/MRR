@@ -1168,7 +1168,11 @@ test('患者元数据未完成时连续滚动仍同步页码，并在同一查�
   let release!: () => void
   let requested = false
   const gate = new Promise<void>((resolve) => { release = resolve })
-  await page.route('**/api/v1/search/patient/00800001', async (route) => {
+  // The real fixture for 00800001 is linked to archive 9001 (exact header).
+  await page.route(/\/api\/v1\/search\/archive-patient\/9001(?:\?|$)/, async (route) => {
+    const url = new URL(route.request().url())
+    expect(url.searchParams.get('bah')).toBe('00800001')
+    expect(url.searchParams.get('sjh')).toBe('')
     requested = true
     await gate
     await route.continue()
@@ -1199,13 +1203,16 @@ test('患者元数据未完成时连续滚动仍同步页码，并在同一查�
 
 test('患者元数据尚未完成时翻页，完成同一查询后保留定位', async ({ page }) => {
   let release!: () => void
+  let requested = false
   const gate = new Promise<void>((resolve) => { release = resolve })
   await page.route('**/api/v1/search/patient/00800999', async (route) => {
+    requested = true
     await gate
     await route.continue()
   })
   try {
     await page.goto('/archive?bah=00800999')
+    await expect.poll(() => requested).toBe(true)
     await expect(page.locator('.thumb-item')).not.toHaveCount(0)
     await page.locator('.thumb-item').nth(1).click()
     await page.keyboard.press('ArrowRight')

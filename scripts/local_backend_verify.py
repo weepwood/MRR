@@ -38,6 +38,11 @@ SCOPES = {
         "-Dit.test=AuditAppendOnlyChainExperiment",
         "-Dmrr.test.w3.audit.synthetic=true",
     ),
+    "w4-unified-edit": (
+        "-Dtest=ArchiveIdentityWritePreparationTest,ScanServiceImplTest",
+        "-Dit.test=ArchiveUnifiedEditExperiment,RepairOrderTransactionPostgresqlIT",
+        "-Dmrr.test.w4.edit.synthetic=true",
+    ),
     "w4-statistics": (
         "-Dtest=ArchiveIdentityWritePreparationTest,ArchiveImportClaimCheckTest,StatisticsServiceImplTest",
         "-Dit.test=ArchiveStatisticsDecouplingExperiment,LegacyWriteDifferentialExperiment",

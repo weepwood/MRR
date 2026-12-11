@@ -769,6 +769,122 @@ class AuditAppendOnlyChainExperiment extends PostgresqlIntegrationTestSupport {
         }
         System.out.println("W3_NODE_REVOCATION ledgers=2 nodes=6 restarts=2 revocations=2 recoveries=2 stale_epoch_reject=12 partition_reject=8 sync_required_reject=6 frozen_reject=4 signature_reject=6 invalid_transition_reject=4 authority_restart_reject=4 foreign_ledger_reject=1 old_anchors=2 new_anchors=2 replay_noop=8 committed_events=12 uncertain_gap_events=4");
     }
+    @Test void mutualNodeIdentityAndAuthorityFailover(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root)throws Exception{
+        var leaked=AuditSignedAnchorMock.keys();var approval=AuditSignedAnchorMock.keys();
+        var ca=AuditSignedAnchorMock.keys();var rogue=AuditSignedAnchorMock.keys();
+        var old=new AuditSignedAnchorMock(root.resolve("archive"),leaked.getPublic(),approval.getPublic());
+        var witness=new AuditSignedAnchorMock(root.resolve("witness"),leaked.getPublic(),approval.getPublic());
+        old.initialize();witness.initialize();
+        var store=new AuditKeyRecoveryMock(old,witness,approval.getPublic());
+        for(String ledger:LEDGERS){
+            var a=AuditSignedAnchorMock.keys();var b=AuditSignedAnchorMock.keys();
+            var n=AuditSignedAnchorMock.keys();var m=AuditSignedAnchorMock.keys();
+            var ac=AuditNodeIdentityMock.issue("a","server",ledger,a.getPublic(),0,2000,ca.getPrivate());
+            var bc=AuditNodeIdentityMock.issue("b","server",ledger,b.getPublic(),0,2000,ca.getPrivate());
+            var nc=AuditNodeIdentityMock.issue("n","client",ledger,n.getPublic(),0,1000,ca.getPrivate());
+            var mc=AuditNodeIdentityMock.issue("m","client",ledger,m.getPublic(),0,1000,ca.getPrivate());
+            var gate=new AuditNodeIdentityMock(ledger,ca.getPublic(),Map.of("a",ac,"b",bc,"n",nc,"m",mc),
+                Map.of("a",a.getPrivate(),"b",b.getPrivate()),store,"a");
+            var primary=gate.active();
+            pair(ledger);var first=point(head(reader,ledger));
+            var historic=AuditSignedAnchorMock.signed(ledger,"k1",AuditAnchorFileStore.ZERO,first,leaked.getPrivate());
+            assertThatThrownBy(()->gate.begin(primary,"n",null,historic)).isInstanceOf(java.io.IOException.class).hasMessage("certificate required");
+            var fake=AuditNodeIdentityMock.issue("n","client",ledger,rogue.getPublic(),0,1000,rogue.getPrivate());
+            assertThatThrownBy(()->gate.begin(primary,"n",fake,historic)).isInstanceOf(java.io.IOException.class).hasMessage("signature rejected");
+            var unknown=AuditNodeIdentityMock.issue("x","client",ledger,rogue.getPublic(),0,1000,ca.getPrivate());
+            assertThatThrownBy(()->gate.begin(primary,"x",unknown,historic)).isInstanceOf(java.io.IOException.class).hasMessage("identity not allowed");
+            var substituted=AuditNodeIdentityMock.issue("n","client",ledger,rogue.getPublic(),0,1000,ca.getPrivate());
+            assertThatThrownBy(()->gate.begin(primary,"n",substituted,historic)).isInstanceOf(java.io.IOException.class).hasMessage("identity not allowed");
+            assertThatThrownBy(()->gate.begin(primary,"m",nc,historic)).isInstanceOf(java.io.IOException.class).hasMessage("identity scope");
+            assertThatThrownBy(()->gate.begin(primary,"a",ac,historic)).isInstanceOf(java.io.IOException.class).hasMessage("identity scope");
+            var foreign=AuditNodeIdentityMock.issue("n","client","foreign",n.getPublic(),0,1000,ca.getPrivate());
+            assertThatThrownBy(()->gate.begin(primary,"n",foreign,historic)).isInstanceOf(java.io.IOException.class).hasMessage("identity scope");
+            var expired=AuditNodeIdentityMock.issue("n","client",ledger,n.getPublic(),0,100,ca.getPrivate());
+            assertThatThrownBy(()->gate.begin(primary,"n",expired,historic)).isInstanceOf(java.io.IOException.class).hasMessage("certificate time");
+            var premature=AuditNodeIdentityMock.issue("n","client",ledger,n.getPublic(),101,1000,ca.getPrivate());
+            assertThatThrownBy(()->gate.begin(primary,"n",premature,historic)).isInstanceOf(java.io.IOException.class).hasMessage("certificate time");
+            var hello=gate.begin(primary,"n",nc,historic);
+            var forgedServer=new AuditNodeIdentityMock.Hello(primary,nc,ac,hello.nonce(),hello.epoch(),hello.payloadHash(),
+                AuditSignedAnchorMock.sign(rogue.getPrivate(),"server|"+hello.body()));
+            assertThatThrownBy(()->gate.clientProof(forgedServer,primary,n.getPrivate())).isInstanceOf(java.io.IOException.class).hasMessage("signature rejected");
+            assertThatThrownBy(()->gate.clientProof(hello,new AuditNodeIdentityMock.Endpoint("b",primary.term()),n.getPrivate()))
+                .isInstanceOf(java.io.IOException.class).hasMessage("unexpected server");
+            var badProof=gate.clientProof(hello,primary,rogue.getPrivate());
+            assertThatThrownBy(()->gate.finish(hello,badProof,historic)).isInstanceOf(java.io.IOException.class).hasMessage("signature rejected");
+            var valid=gate.begin(primary,"n",nc,historic);var proof=gate.clientProof(valid,primary,n.getPrivate());
+            var altered=AuditSignedAnchorMock.signed(ledger,"k1",AuditAnchorFileStore.ZERO,new AuditAnchorFileStore.Point(2,BAD),leaked.getPrivate());
+            assertThatThrownBy(()->gate.finish(valid,proof,altered)).isInstanceOf(java.io.IOException.class).hasMessage("payload mismatch");
+            assertThat(old.history(ledger)).isEmpty();
+            assertThat(gate.request(primary,nc,n.getPrivate(),historic)).isTrue();
+            assertThat(witness.append(ledger,historic)).isTrue();
+            var replay=gate.begin(primary,"m",mc,historic);var replayProof=gate.clientProof(replay,primary,m.getPrivate());
+            assertThat(gate.finish(replay,replayProof,historic)).isFalse();
+            assertThatThrownBy(()->gate.finish(replay,replayProof,historic)).isInstanceOf(java.io.IOException.class).hasMessage("session not current");
+            var revokedSession=gate.begin(primary,"m",mc,historic);var revokedProof=gate.clientProof(revokedSession,primary,m.getPrivate());
+            gate.revokeNode("m");
+            assertThatThrownBy(()->gate.finish(revokedSession,revokedProof,historic)).isInstanceOf(java.io.IOException.class).hasMessage("identity not allowed");
+            assertThatThrownBy(()->gate.begin(primary,"m",mc,historic)).isInstanceOf(java.io.IOException.class).hasMessage("identity not allowed");
+            pair(ledger);var reviewed=point(head(reader,ledger));
+            var oldValue=AuditSignedAnchorMock.signed(ledger,"k1",first,reviewed,leaked.getPrivate());
+            gate.revokeSigning(primary,store.propose(ledger,approval.getPrivate()));
+            var inflight=gate.begin(primary,"n",nc,oldValue);var inflightProof=gate.clientProof(inflight,primary,n.getPrivate());
+            assertThatThrownBy(()->gate.promote("b")).isInstanceOf(java.io.IOException.class).hasMessage("leader still active");
+            gate.fail(primary);
+            assertThatThrownBy(()->gate.finish(inflight,inflightProof,oldValue)).isInstanceOf(java.io.IOException.class).hasMessage("leader fenced");
+            // A missing incident marker cannot be mistaken for a fresh epoch during failover.
+            var rev=store.revPath(ledger);var saved=root.resolve(ledger+"-rev.saved");
+            java.nio.file.Files.move(rev,saved);
+            try{assertThatThrownBy(()->gate.promote("b")).isInstanceOf(java.io.IOException.class).hasMessage("incident state mismatch");}
+            finally{java.nio.file.Files.move(saved,rev);}
+            var secondary=gate.promote("b");assertThat(secondary.term()).isEqualTo(primary.term()+1);
+            assertThatThrownBy(()->gate.finish(inflight,inflightProof,oldValue)).isInstanceOf(java.io.IOException.class).hasMessage("leader fenced");
+            assertThatThrownBy(()->gate.request(secondary,nc,n.getPrivate(),oldValue)).isInstanceOf(java.io.IOException.class).hasMessage("revoked epoch frozen");
+            assertThatThrownBy(()->gate.begin(secondary,"m",mc,oldValue)).isInstanceOf(java.io.IOException.class).hasMessage("identity not allowed");
+            var fresh=AuditSignedAnchorMock.keys();
+            assertThat(verify(ledger,anchor(reviewed))).isEqualTo(new Verdict(true,"OK"));
+            var recovery=store.approve(ledger,reviewed,fresh.getPublic(),approval.getPrivate());
+            gate.recoverSigning(secondary,recovery);
+            pair(ledger);var latest=point(head(reader,ledger));
+            var newId="recovery:"+AuditKeyRecoveryMock.keyId(fresh.getPublic());
+            var next=AuditSignedAnchorMock.signed(ledger,newId,reviewed,latest,fresh.getPrivate());
+            var pending=gate.begin(secondary,"n",nc,next);var pendingProof=gate.clientProof(pending,secondary,n.getPrivate());
+            gate.fail(secondary);
+            var race=Executors.newFixedThreadPool(2);
+            AuditNodeIdentityMock.Endpoint recovered;
+            try{
+                var start=new CountDownLatch(1);
+                java.util.function.Function<String,Callable<AuditNodeIdentityMock.Endpoint>> candidate=id->()->{
+                    if(!start.await(5,TimeUnit.SECONDS))throw new AssertionError("promotion start timeout");
+                    try{return gate.promote(id);}
+                    catch(java.io.IOException blocked){
+                        assertThat(blocked).hasMessage("leader still active");return null;
+                    }
+                };
+                var one=race.submit(candidate.apply("a"));var two=race.submit(candidate.apply("b"));
+                start.countDown();
+                var left=one.get(5,TimeUnit.SECONDS);var right=two.get(5,TimeUnit.SECONDS);
+                assertThat((left==null)^(right==null)).isTrue();
+                recovered=left!=null?left:right;
+            }finally{race.shutdownNow();}
+            assertThat(gate.active()).isEqualTo(recovered);
+            assertThat(recovered.term()).isEqualTo(secondary.term()+1);
+            assertThatThrownBy(()->gate.finish(pending,pendingProof,next)).isInstanceOf(java.io.IOException.class).hasMessage("leader fenced");
+            assertThatThrownBy(()->gate.begin(primary,"n",nc,next)).isInstanceOf(java.io.IOException.class).hasMessage("leader fenced");
+            var impersonation=AuditSignedAnchorMock.signed(ledger,newId,reviewed,latest,leaked.getPrivate());
+            assertThatThrownBy(()->gate.request(recovered,nc,n.getPrivate(),impersonation)).isInstanceOf(java.io.IOException.class).hasMessage("signature rejected");
+            assertThat(gate.request(recovered,nc,n.getPrivate(),next)).isTrue();
+            assertThat(gate.request(recovered,nc,n.getPrivate(),next)).isFalse();
+            var expiring=gate.begin(recovered,"n",nc,next);var expiringProof=gate.clientProof(expiring,recovered,n.getPrivate());
+            gate.advanceClock(1000);
+            assertThatThrownBy(()->gate.finish(expiring,expiringProof,next)).isInstanceOf(java.io.IOException.class).hasMessage("certificate time");
+            assertThat(old.history(ledger)).containsExactly(historic);
+            assertThat(store.history(ledger)).containsExactly(next);
+            assertThat(store.readRecovery(ledger).body()).endsWith("UNCERTAIN_GAP");
+            assertThat(verify(ledger,anchor(latest))).isEqualTo(new Verdict(true,"OK"));
+            assertThat(head(reader,ledger).seq()).isEqualTo(6L);
+        }
+        System.out.println("W3_NODE_IDENTITY ledgers=2 client_nodes=4 authority_nodes=4 failovers=4 missing_cert_reject=2 rogue_ca_reject=2 unlisted_or_substituted_reject=4 scope_reject=6 cert_time_reject=6 server_proof_reject=4 client_proof_reject=2 payload_reject=2 session_replay_reject=2 node_revocation_reject=6 split_leader_reject=4 old_leader_reject=8 incident_rollback_reject=2 frozen_reject=2 old_signer_reject=2 old_anchors=2 new_anchors=2 replay_noop=4 committed_events=12 uncertain_gap_events=4");
+    }
     enum Mutation { PAYLOAD, MIDDLE_DELETE, UNCHAINED_INSERT, DIGEST, PREVIOUS, CHAIN_DELETE, HEAD, COHERENT_TAIL_DELETE, COHERENT_REWRITE }
     static Stream<org.junit.jupiter.params.provider.Arguments> cases(){
         return LEDGERS.stream().flatMap(l->Arrays.stream(Mutation.values()).map(m->org.junit.jupiter.params.provider.Arguments.of(l,m)));

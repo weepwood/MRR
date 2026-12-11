@@ -625,6 +625,138 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
         auditedDenied(trace,"STORAGE_OPEN",()->openStorage(store,kind,token));
         assertThat(store.opens(kind)).isEqualTo(opens);
     }
+    static final String SP="app.mrr_test_storage_publication";
+    // Both immutable objects are staged before a single PostgreSQL visibility commit.
+    // The operation receipt is committed with the pointers, not with the client acknowledgement.
+    long publishPair(com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock store,long expected,UUID operation,
+        byte[] bytes,boolean failSecond,Runnable beforeCommit){
+        return tx.execute(t->{
+            for(var kind:com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock.Kind.values())
+                db.queryForObject("SELECT generation FROM "+SC+" WHERE kind=? FOR UPDATE",Long.class,kind.name());
+            var receipts=db.queryForList("SELECT generation FROM "+SP+" WHERE operation=? AND expected=? AND digest=?",
+                Long.class,operation,expected,byteDigest(bytes));
+            if(!receipts.isEmpty())return receipts.getFirst();
+            if(db.queryForObject("SELECT count(*) FROM "+SP+" WHERE operation=?",Long.class,operation)!=0)throw denied();
+            for(var kind:com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock.Kind.values())
+                if(currentStorage(kind.name())!=expected)throw denied();
+            long next=Math.addExact(expected,1);
+            for(var kind:com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock.Kind.values()){
+                String name=kind.name(),key="v"+next+"-"+UUID.randomUUID();
+                // Force an actual CREATE_NEW failure on the second resource, not a fake DB failure.
+                if(failSecond&&name.equals("OSS"))key=storedVersion(name,expected).key();
+                try{store.put(kind,key,bytes);}catch(IOException failure){throw new UncheckedIOException(failure);}
+                assertThat(db.update("INSERT INTO "+SV+" VALUES (?,?,?,?,?)",name,next,key,bytes.length,byteDigest(bytes))).isEqualTo(1);
+                assertThat(db.update("UPDATE "+SC+" SET generation=? WHERE kind=? AND generation=?",next,name,expected)).isEqualTo(1);
+            }
+            assertThat(db.update("INSERT INTO "+SP+" VALUES (?,?,?,?)",operation,expected,next,byteDigest(bytes))).isEqualTo(1);
+            beforeCommit.run();
+            return next;
+        });
+    }
+    void pairVisibility(long generation,long versions,long receipts){
+        assertThat(db.queryForList("SELECT generation FROM "+SC+" ORDER BY kind",Long.class)).containsExactly(generation,generation);
+        assertThat(db.queryForObject("SELECT count(*) FROM "+SV,Long.class)).isEqualTo(versions);
+        assertThat(db.queryForObject("SELECT count(*) FROM "+SP,Long.class)).isEqualTo(receipts);
+    }
+    @Test void concurrentPairPublicationRollbackAndLostAcknowledgement()throws Exception{
+        startFence();
+        db.execute("""
+            CREATE TABLE app.mrr_test_storage_current(kind text PRIMARY KEY,generation bigint NOT NULL CHECK(generation>=0));
+            CREATE TABLE app.mrr_test_storage_version(kind text NOT NULL,generation bigint NOT NULL CHECK(generation>0),
+              object_key text NOT NULL UNIQUE,bytes integer NOT NULL,digest text NOT NULL,PRIMARY KEY(kind,generation));
+            CREATE TABLE app.mrr_test_storage_binding(credential uuid PRIMARY KEY,kind text NOT NULL,generation bigint NOT NULL,
+              FOREIGN KEY(kind,generation) REFERENCES app.mrr_test_storage_version(kind,generation));
+            CREATE TABLE app.mrr_test_storage_publication(operation uuid PRIMARY KEY,expected bigint NOT NULL,
+              generation bigint NOT NULL UNIQUE,digest text NOT NULL);
+            INSERT INTO app.mrr_test_storage_current VALUES ('NAS',0),('OSS',0);
+            """);
+        byte[] original=new byte[256*1024];new Random(20261212L).nextBytes(original);
+        byte[] revised=original.clone();revised[0]^=1;
+        var nas=com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock.Kind.NAS;
+        var oss=com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock.Kind.OSS;
+        var pool=java.util.concurrent.Executors.newFixedThreadPool(8);
+        try(var store=new com.zjcxph.imgapi.storage.ArchiveVersionedStorageMock(root)){
+            assertThat(publishPair(store,0,UUID.randomUUID(),original,false,()->{})).isEqualTo(1L);
+            UUID oldNas=bindStorage("NAS"),oldOss=bindStorage("OSS");
+            var ready=new java.util.concurrent.CountDownLatch(8);
+            var go=new java.util.concurrent.CountDownLatch(1);
+            var futures=new ArrayList<java.util.concurrent.Future<Boolean>>();
+            for(int i=0;i<8;i++)futures.add(pool.submit(()->{
+                ready.countDown();raceWait(go);
+                try{
+                    assertThat(publishPair(store,1,UUID.randomUUID(),revised,false,()->{})).isEqualTo(2L);
+                    return true;
+                }catch(BusinessException stale){assertThat(stale.getCode()).isEqualTo(401);return false;}
+            }));
+            try{raceWait(ready);}finally{go.countDown();}
+            int winners=0;
+            for(var f:futures)if(f.get(15,java.util.concurrent.TimeUnit.SECONDS))winners++;
+            assertThat(winners).isEqualTo(1);
+            pairVisibility(2,4,2);
+            assertThat(store.objectCount(nas)).isEqualTo(2);assertThat(store.objectCount(oss)).isEqualTo(2);
+            rejectStorage(store,nas,oldNas);rejectStorage(store,oss,oldOss);
+            UUID secondNas=bindStorage("NAS"),secondOss=bindStorage("OSS");
+            UUID failed=UUID.randomUUID();
+            assertThatThrownBy(()->publishPair(store,2,failed,original,true,()->{}))
+                .isInstanceOf(UncheckedIOException.class).hasCauseInstanceOf(FileAlreadyExistsException.class);
+            pairVisibility(2,4,2);
+            assertThat(store.objectCount(nas)).isEqualTo(3);assertThat(store.objectCount(oss)).isEqualTo(2);
+            var staged=new java.util.concurrent.CountDownLatch(1);
+            var abort=new java.util.concurrent.CountDownLatch(1);
+            UUID aborted=UUID.randomUUID();
+            var pending=pool.submit(()->publishPair(store,2,aborted,original,false,()->{
+                staged.countDown();raceWait(abort);throw new IllegalStateException("synthetic precommit failure");
+            }));
+            try{
+                raceWait(staged);
+                pairVisibility(2,4,2); // Independent connection cannot see either uncommitted pointer/receipt.
+            }finally{abort.countDown();}
+            assertThatThrownBy(()->pending.get(15,java.util.concurrent.TimeUnit.SECONDS))
+                .isInstanceOf(java.util.concurrent.ExecutionException.class).hasCauseInstanceOf(IllegalStateException.class);
+            pairVisibility(2,4,2);
+            for(var kind:List.of(nas,oss)){
+                try(var in=openStorage(store,kind,kind==nas?secondNas:secondOss)){
+                    assertThat(byteDigest(in.readAllBytes())).isEqualTo(byteDigest(revised));
+                }
+            }
+            store.assertIdle();
+            UUID unknown=UUID.randomUUID();
+            assertThatThrownBy(()->{
+                assertThat(publishPair(store,2,unknown,original,false,()->{})).isEqualTo(3L);
+                throw new IOException("synthetic lost client acknowledgement");
+            }).isInstanceOf(IOException.class);
+            pairVisibility(3,6,3);
+            assertThat(publishPair(store,2,unknown,original,false,()->{throw new AssertionError("replay staged");})).isEqualTo(3L);
+            reject(()->publishPair(store,2,unknown,revised,false,()->{}));
+            pairVisibility(3,6,3);
+            rejectStorage(store,nas,secondNas);rejectStorage(store,oss,secondOss);
+            for(var kind:List.of(nas,oss)){
+                String name=kind.name();
+                assertThat(db.queryForList("SELECT generation FROM "+SV+" WHERE kind=? ORDER BY generation",Long.class,name)).containsExactly(1L,2L,3L);
+                assertThat(storedVersion(name,1).digest()).isEqualTo(storedVersion(name,3).digest());
+                assertThat(storedVersion(name,1).key()).isNotEqualTo(storedVersion(name,3).key());
+                for(long gen=1;gen<=3;gen++){
+                    var version=storedVersion(name,gen);
+                    try(var in=store.open(kind,version.key())){
+                        byte[] actual=in.readAllBytes();
+                        assertThat(actual.length).isEqualTo(version.bytes());
+                        assertThat(byteDigest(actual)).isEqualTo(version.digest());
+                    }
+                }
+                try(var in=openStorage(store,kind,bindStorage(name))){
+                    assertThat(byteDigest(in.readAllBytes())).isEqualTo(byteDigest(original));
+                }
+                store.assertIdle();
+            }
+            assertThat(store.objectCount(nas)).isEqualTo(5);assertThat(store.objectCount(oss)).isEqualTo(4);
+            assertThat(db.queryForObject("SELECT count(*) FROM "+R,Long.class)).isEqualTo(8L);
+            System.out.printf("LD02 STORAGE_PAIR writers=8 winners=%d stale=7 committed_pairs=3 second_put_rollback=1 precommit_rollback=1 invisible=1 lost_ack=1 replay=1 mismatch_reject=1 verified_versions=6 stale_credentials=4 audit_events=8 nas_objects=5 oss_objects=4 unreferenced=3 digest=%s%n",winners,byteDigest(original));
+        }finally{
+            pool.shutdownNow();
+            assertThat(pool.awaitTermination(15,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            db.execute("DROP TABLE "+SB+","+SV+","+SC+","+SP);
+        }
+    }
     @Test void nasOssMockMonotonicGenerationAndInterruptedRecovery()throws Exception{
         startFence();
         db.execute("""

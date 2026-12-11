@@ -1,0 +1,148 @@
+# 路线03：R1/R4 统一写入治理盘点与设计
+
+2026-12-11，源码基线 f99fb18a，integration/local-development。风险 P1（错病案关联、错误披露、不可恢复删除可达 P0 影响）。本文件为高风险设计提案，不是上线授权。只读仓库调查；不访问数据库、业务数据、生产配置、医院服务器；不执行迁移、脚本或写入测试，不开放新写入、不改业务代码。沿用 [ADR-0011](../adr/0011-archive-identity-core.md)、[R1 准备契约](archive-write-entry-convergence.md)、[R4 生命周期](archive-link-lifecycle.md)、[75列所有权](archive-field-ownership.md)、[患者专项](patient-encounter-governance.md)、[R3隔离门禁](archive-read-r3-d2-integration-design.md)。R1.1–1.3准备与患者专用执行已有证据，不重复实现；R1.3-B3/R1.4–1.5、R4通用执行保持冻结。
+
+## 1. 入口盘点与口径
+
+静态检索后逐组核对 Controller 方法、Mapper SQL/XML、Service、调度注解、Flyway 及运维手册。计数单位明确区分 handler、底层 SQL 位置、调度注解、触发器与维护脚本，不相加为独立业务入口；参数分支、重试、内部调用不会重复记为HTTP入口。核心范围为五表、身份登记、关系治理、分类和存储副作用，不把所有认证/设置/日志写入冒充身份写入。HTTP POST 查询、导出、预演、规则测试排除核心计数。
+
+### 1.1 核心与相邻 HTTP 写入入口（49个 handler，按方法名可复查）
+
+路径前缀见各 Controller 的 RequestMapping；下列每行给出全部纳入的 handler，方法重载/动态动作按 Java handler 一次计数。直接来源类13，治理/存储/衍生类36。
+
+| Controller | 数 | 方法 | 写入对象/风险 |
+|---|---:|---|---|
+| ScanController | 3 | create、update、deleteById | 扫描原值、有效标志；关联触发器；软删除非物理删除 |
+| ArchiveBoxRecordController | 3 | create、update、delete | 箱事实、编号、关联触发器；物理删除 |
+| PatientEditController | 1 | updatePatient | 未关联患者原值；已有患者关联禁止普通修改 |
+| DataExchangeController | 4 | importPatients、importStatistics、importArchiveBoxes、importScan | 四类 staging/预演/提交；统计覆盖主档、扫描/箱建档 |
+| PatientController | 1 | importPatients | 同患者导入服务的旧入口，非新写入器 |
+| ImageController | 1 | updateImageType | 影像类型、版本、分类审计 |
+| DataQualityRepairOrderController | 6 | propose、approve、apply、verify、cancel、compensate | 工单及关联/补偿，患者分支独立冻结 |
+| CensusCommandController | 6 | createScan、createShelf、advanceScan、advanceShelf、transitionScan、transitionShelf | 普查任务/游标/状态，诊断事实非身份授权 |
+| CensusRepairController | 1 | propose | 从普查证据提工单，非直接关联 |
+| CensusReviewController | 1 | decide | 追加复核事件 |
+| QualityCaseReviewController | 1 | decide | 质量案件人工结论 |
+| DataQualityController | 3 | submit、cancel、run | 质量任务与问题状态，不应隐式修复 |
+| ClassificationController | 5 | review、create、save、publish、restore | 分类决策、规则版本与影像类型 |
+| OcrController | 2 | create、cancel | OCR任务/事实/取消 |
+| OcrBatchController | 3 | create、action、rollback | 批次；action含pause/resume/cancel三值；回滚可改类型 |
+| OssController | 8 | upload、uploadByBah、deleteOssFile、createMigrationJob、cancelMigrationJob、pauseMigrationJob、resumeMigrationJob、retryFailedScans | 存储定位/迁移状态/对象副作用，不能重定身份 |
+| 合计 | 49 | 16个Controller | 按handler，不是实际部署可用URL数 |
+
+另列直接相关下游8个handler，不纳入49：ArchiveManifestController start/resume/cancel（3）；ArchiveExportJobController create/cancel（2）；ExternalArchiveController createTicket/exchangeTicket/logout（3）。影响快照、文件交付、外部凭证，必须纳入变更后失效和审计测试。ArchiveSearchHistoryController create/updateFavorite、UserController 13个账号/角色/会话写handler、SystemSettingController 3个配置写handler、OssCredentialController update、OperationsDiagnosticsController维护与诊断、BackendRestartController restart、AccessLogPartitionController 5个维护动作、LogController retention cleanup、SystemErrorController updateStatus、ResponseMetricController saveFrontendMetrics、DocumentationController createSession、WindowsGatewayObservationController observe 等属于横向治理，不计入49或8。GET读取也可能触发访问日志、票据状态或派生缓存，不能以HTTP动词作为唯一检测手段；导出本身有独立披露账本。不是全系统所有HTTP操作数量。
+
+### 1.2 底层实际写入链路（五表SQL文本命中）
+
+静态正则匹配主源码中 INSERT INTO/UPDATE/DELETE FROM/COPY/TRUNCATE 紧接五表名：9个Java文件28处、1个Mapper XML 1处，合计29处字面位置；动态拼接、调用数据库函数及SQL存储过程需另查，非运行时SQL语句计数。
+
+| 文件 | 字面命中 | 职责 |
+|---|---:|---|
+| mapper/ArchiveBoxRecordMapper.java | 3 | 箱insert/update/delete |
+| mapper/ClassificationMapper.java | 1 | 类型CAS |
+| mapper/ScanMapper.java | 11 | 扫描create/soft-delete、旧类型setter及迁移领取/完成/失败/重试/恢复 |
+| mapper/SearchMapper.java | 1 | 患者普通编辑 |
+| service/ArchiveBoxDataExchangeService.java | 4 | 旧建档+箱更新/插入 |
+| service/DataQualityRepairOrderService.java | 2 | 患者专用apply/compensate |
+| service/PatientImportService.java | 1 | 插入去重 |
+| service/ScanDataExchangeService.java | 3 | 旧建档+扫描更新/插入 |
+| service/StatisticsDataExchangeService.java | 2 | 统计更新/插入 |
+| resources Mapper ScanMapper.xml | 1 | 普通扫描动态更新 |
+
+另有 DataQualityRepairOrderService 按固定scope拼接更新SQL，非上表字面计数；ArchiveRecordMapper/ArchiveRecordServiceImpl 保留 resolve_archive_id(...,createWhenSjhPresent) 创建能力，读取调用传false；ScanMapper旧读取解析路径同样须查实参。ShelfRegistrationService内部追加登记事件、材料绑定、修订比较（未在主源码找到Controller调用），患者材料与撤销走既有受限内部机制，不据此认为现场可用。所有5表字段清单见R3-A，写入治理层不得新增第六套独立数据源。
+
+### 1.3 定时、后台、恢复入口
+
+全站源码检出30处 @Scheduled，逐组列出（不是30个身份写入任务）：
+- 审计/日志8：DurableAuditLogService.flush、MedicalAuditAdmission.flush/monitorUnpaired、MedicalAuditGapMonitor.scheduledSweep、LogRetentionCleaner两处、AsyncLogServiceImpl.flushPendingLogs、SystemErrorEventService.flushPending。
+- 影像派生7：OcrInput.cleanup、OcrLoadGuard.sample、OcrScheduler.dispatch、OcrBatchService.dispatch、AutomaticClassificationService.dispatch、ArchiveManifestService.pruneHistory/tick。
+- 导出/存储4：ArchiveExportJobService.continueStartupRecovery/cleanupExpiredFiles、TempZipCleaner.cleanUpTempZips、StorageCircuitHistoryService.collect。
+- 治理2：DataQualityServiceImpl.scheduledRun/processPending。
+- 运维与安全9：TokenBlacklist.cleanExpired、AccessLogPartitionService.scheduledMaintenance/scheduledCopy、DeploymentReadinessService.refreshScheduled、ExternalArchiveRetentionService.cleanExpiredCredentials、IntegrityDiagnosticsService.refreshScheduled、OperationsHistoryService.sample、SystemAvailabilityService.heartbeat/cleanupHistory。
+
+另行核对无@Scheduled后台入口：MigrationServiceImpl uploadSingleScan/uploadLoadedScan/uploadByBah、createMigrationJob、pause/resume/cancel/retry及recoverInterruptedMigrationState，领取/上传/发布/失败/源变化/重启恢复分支，独立线程及启动恢复不按HTTP计数；OCR工作者、自动分类和回滚，导出/manifest后台消费、启动恢复与清理，SeedBootstrapStartup启动种子及运维状态事件。任务创建时权限不替代实际运行时授权；当前单实例约束是关键，现场进程/cron/Windows任务不可由源码证明。
+
+### 1.4 数据库隐式、历史及外部写入口
+
+- 三个身份触发器：trg_mr_statistics_sync_archive（sync_archive_from_statistics）、trg_mr_scan_resolve_archive（resolve_scan_archive_reference）、trg_archive_box_resolve_archive（resolve_box_archive_reference）。V20260715232228及后续 V20260715232620 / 15232837 / 16163000 / 20261018100000 为版本链；旧 resolve_archive_id 是可写函数，原SJH精确优先/低位BAH匹配，不是M1。
+- 其他同域触发器：trg_scan_type_version；登记/材料/复核事件不可变、患者材料必需及执行历史防护（V20261209190000、09200000、10040000、10130000、10140000）；它们约束事实而非通用身份写入许可。三源FK SET NULL / 患者NO ACTION / 非空患者唯一索引，旧FK实际validated状态尚需现场目录。
+- 手工功能：backfill_scan_archive_ids（V20260715233205修订）及 backend-repo/scripts/backfill-archive-links.ps1；遗留 update_migration_status / init_migration_logs 函数（baseline），不能假设与当前claim围栏等价。Flyway旧迁移的回填、seed、恢复为独立管理权限，不重写已发布迁移。
+- 4份裸SQL导入说明：vitepress-doc/internal/data-import/mr-patient.md、mr-statistics.md、mr-scan.md、mr-archive-box-record.md（实际 INSERT/UPDATE/COPY 示例，扫描文档有按原SJH建档及ON CONFLICT，可能绕过Java、文件预检及审计）。历史/非官方调用方是否仍在使用必须核对，未来迁移至受控入口，不能仅修改文档便宣告禁用。
+- 其他维护：backend-repo/scripts/build-code-key-indexes.sql（DDL，非业务DML）；mrr-db/schema.sql（历史schema）、diagnostics/*.sql（诊断函数/查询）、diagnostics/tests/*（合成fixture不纳入生产入口）；scripts/generate_test_data.py、seed_dev_data.py、benchmark_synthetic_scan.py（开发合成）；deploy/windows/database-recovery.ps1（恢复可替换整库，单独审批）；外部HIS、原扫描程序、运维直接SQL、COPY、数据库owner、旧实例、多进程、恢复副本是现场待核实名单，不凭源码宣称已穷尽实际入口。
+
+## 2. 所有权矩阵（当前75列与目标边界）
+
+| 字段域（列数） | 权威事实所有者 | 现在的写入冲突 | 目标唯一写入口 |
+|---|---|---|---|
+| 主档id/bah/sjh/created_at/updated_at (5) | 系统身份核心+经核实医院登记 | 统计触发器、旧解析器、scan/box导入自动建档；updated_at混合 | 受控身份事务；id不复用、不删重建，原编号与规范比较键分离 |
+| 主档source_statistics_id (1) | 旧回填锚点 | 误当正式统计引用、删除源后SET NULL | 冻结新写，保留至兼容迁移 |
+| 主档9兼容列 (9) | 统计来源整行的登记事实 | COALESCE逐列覆盖、旧MAX拼接；非当前患者属性 | 兼容投影，仅批准过渡同步；R3-E/F前不删 |
+| 患者id、bah/sjh、idcard/name、ruyuan/admissiontime、department/bingqu/chuangwei (10) | 患者/住院来源 | 未关联普通编辑与导入、科学计数法/重复，可能和统计姓名/科室不同 | 患者源命令，原值保留、已关联更正走工单，禁止拿统计值覆盖 |
+| 患者archive_id (1) | 受控住院关系 | 普通写已保护；裸SQL/旧导入待核查 | 既有患者执行材料/复验/补偿，默认冻结，0..1 |
+| 统计id、bah/sjh、cid/openerno/type/date/pages、patientname/inpatientdepartment/patientid/dischargedate (12) | 统计登记整行 | 原值键upsert、触发器覆盖主档及跨行拼接 | 统计源命令；不能覆盖身份，不选MAX或静默补空 |
+| 统计archive_id (1) | 系统确认关系 | 触发器自动解析 | 身份/关联命令，候选非权威 |
+| 扫描id、bah/sjh/brxh、filename/folder、pages、openerno/uploaddate/uploadflag (10) | 扫描来源及生命周期 | 普通CRUD/导入/软删除，编号变化牵动关联，路径原值 | 扫描源命令，身份/路径变更分开，软删除保留事实 |
+| 扫描archive_id (1) | 受控关系 | 扫描触发器、工单、回填、导入 | 统一身份命令，0..N，不把活动状态当身份 |
+| 扫描btype/type_version (2) | 正式分类 | ImageTypeService、导入初值/旧mapper/SQL旁路 | 现有ImageTypeService及CAS审计；初始值另定义 |
+| 扫描source_type/source_node/source_ref/oss_url/file_size/checksum_md5/migration_status/migration_attempts/migration_error_code/migration_next_retry_at/migration_updated_at/migrated_at/migration_claim_id (13) | 存储事实与迁移过程 | 源更新/claim发布/恢复、对象删除 | MigrationService及对象发布围栏；业务普通DTO不得改claim |
+| 箱id、bah/sjh、box_no/expected_box_no/status/remark/created_at/updated_at (9) | 装箱盘点事实 | 普通CRUD、文件导入、自动关联、物理删除 | 箱源命令；实际/预期/缺失分别存储 |
+| 箱archive_id (1) | 受控实体关系 | 旧触发器及工单 | 关系命令；未观察到箱不代表病案不存在 |
+
+合计75列（15/11/13/26/10）。编号的原值、规范键、身份版本是不同概念；M1只观察、不是建档授权；真实归属取决于医院材料，禁止自动覆盖/合并。登记台账、证据、工单、分类审计、OCR/OSS任务为辅助所有者，不允许反向制造身份事实。
+
+## 3. 风险分级与现状
+
+| ID/级别 | 可核查问题（静态，不是已确认现场事故） | 已有保护/缺口 |
+|---|---|---|
+| W01 P0潜在 | sync_archive_from_statistics 可由显式FK或旧解析器写主档编号及九列 | 原始SJH唯一，规范跨模式仍可歧义；G06已有合成错关系证据 |
+| W02 P0潜在 | scan/box staging按原SJH建档，scan有MAX(BAH)，旧写解析和M1不一致 | ArchiveImportClaimCheck只验文件内冲突；四导入各自advisory xact lock，跨源无共同身份围栏 |
+| W03 P0潜在 | 直接SQL/旧客户端/恢复绕过Java授权、审计和统一锁 | DB约束/触发器仍在，但不保证全部业务不变量；实际账号grant待核查 |
+| W04 P0潜在 | 普通编号/FK编辑、主档物理删除/解绑导致错误关联或历史外部授权仍有效 | 患者已关联普通编辑禁止；scan/box仍依赖触发器；FK SET NULL/NO ACTION差异，正式merge/split未实现 |
+| W05 P1 | 普通工单指纹ABA、审批时间/角色独立性与患者专项差异 | 现有FOR UPDATE NOWAIT/状态、源/目标指纹/审计；患者专项独立材料与事务围栏；不能平推通用执行 |
+| W06 P1 | HTTP日志、披露审计、业务提交事实语义不同，导入/触发器/后台/脚本缺统一关联 | LogInterceptor一般日志；医疗DISCLOSURE是明确handler白名单，不覆盖所有普通写入，实验 admission/gap默认关闭；患者执行有独立尝试账本，分类有同事务业务审计 |
+| W07 P1 | 无统一持久化请求幂等键，重复提交/重试可能产生重复源或更新覆盖 | 四导入staging去重/upsert、患者重复检查、扫描软删除条件、工单状态、类型CAS、迁移claim；均非全域幂等协议 |
+| W08 P1 | 跨库对象上传成功但DB发布失败、删除对象与并发导出/读取竞态 | migration_claim_id/源快照/attempt条件、任务状态与授权围栏；物理对象不可与PG原子提交，孤儿保留待审，禁止自动清理 |
+| W09 P1 | 关系写入与分类/缓存/manifest/导出/HIS在途读取相互作用 | ScanQueryCacheInvalidation.afterCommit、分类版本锁、现有外部票据治理；外部写不触发进程缓存回调，需持久版本及恢复协议 |
+| W10 P1 | 归一化约束建索引、历史数据修复、三千万扫描锁与磁盘成本 | 表达式索引、普查游标已有；不得无界全表回填或直接CREATE唯一索引覆盖旧冲突；G07未验正式规模 |
+
+四项P0潜在影响、六项P1；非新增漏洞实证，优先级按影响。真实审计覆盖不能按handler数量算比例：需要逐条实测业务事务、HTTP请求、后台任务、直接SQL和拒绝/失败/崩溃结果。当前 MedicalAccess.requireCurrentWrite 在事务中锁授权并重读当前账号/角色，后台 requireExecutionWrite 以当前任务owner授权；分类建议→scan→OCR fact锁顺序及type_version CAS，患者行FOR UPDATE，普通箱/扫描缺统一客户端预期版本；修复工单有状态和来源/目标重检。导入 advisory 锁名分别 mrr.scan.import、mrr.archive.box.import、mrr.statistics.import、mrr.patient.import，不是共同身份锁。锁域不同不能推断跨源一致。不得新增第二套授权、审计引擎或通用任务平台。
+
+## 4. 统一写入设计（候选）
+
+### 4.1 命令、校验层与数据库不变量
+
+在现有服务/工单上收口，不建设平行API：输入保留原值；命令显式区分 SOURCE_CREATE/UPDATE/DEACTIVATE、CREATE_MASTER、ATTACH、CORRECT_IDENTITY、DETACH、RELINK、COMPENSATE；MERGE/SPLIT/RETIRE需独立产品批准。客户端不得直接提交任意archive_id、候选状态或revision指纹作为授权。每条命令绑定来源类型/行ID、操作ID、预期版本、目标ID、原/新规范身份、材料版本、操作者、规则版本及批次。普通源字段修改不跨所有权；编号/关联更正由专用命令承接，源缺失、材料缺失、冲突、超预算、未知版本一律拒绝或待复核。
+
+校验链：协议格式和大小预算→权限/角色/操作域→原值及规范键→M1/登记/四源证据（含尚缺的完整scan与HIS）→审批材料真实性与撤销→锁后重读、版本/目标/状态/约束→单事务业务变更+事实审计→提交后缓存/衍生失效。复用ArchiveIdentityObservationRepository、ArchiveIdentityWritePreparation、ArchiveIdentityPeerObservation、ShelfRegistrationService、DataQualityRepairOrderService与MedicalAccess。预演只读不授予执行许可；执行不信任预演结果，重检实际来源行、权威材料及当前授权；旧ID不得静默重定向到另一住院。NO_MATCH不自动创建；不完整、仅SJH、冲突不自动补值。超预算产生明确待核实，不猜测。
+
+数据库候选：先证明规范有效键及医院编号复用规则，再建立受控唯一claim/注册约束（现有登记账本是否可承载需实测），不直接对历史冲突建强制唯一索引；FK依赖清理及validate逐步审批；患者非空一对一保留。身份版本采用持久单调revision（旧xmin/摘要仅证据，不当永久版本），旧/新规范键锁按固定排序；先统一授权域，再锁身份键/主档，再源表固定顺序+行ID，再工单/证据域的具体排序必须对照现有R4-D锁图实测，避免擅改分类/患者既有锁顺序。必要时使用有界事务advisory key lock并依靠DB唯一约束最终判定；同一命令覆盖所有写入器及旧触发器，不能仅Java加锁。死锁/序列化失败回滚并返回冲突或有界明确重试，禁止无约束自动重放。用最少权限角色区分运行时命令、迁移、只读、恢复；现场owner/SECURITY DEFINER/GRANT清单先审批。
+
+### 4.2 幂等、审计与失败恢复
+
+推荐最小持久命令登记（优先扩展已有工单/尝试机制，而非新增通用引擎）：唯一(operation_id,scope)并绑定actor/命令内容摘要、目标与预期版本；相同ID同内容返回已确认终态，不重做；同ID不同内容409；状态IN_PROGRESS/COMMITTED/ROLLED_BACK/UNKNOWN，崩溃时以真实事务事实恢复，UNKNOWN须人工核实，不凭HTTP200重放。大批导入使用文件摘要+明确来源/操作语义+分块ID及逐行决策，幂等与业务去重分开，禁止未授权静默覆盖。批次是否全有或全无由产品确定，默认身份更正原子。
+
+审计复用三类账本并关联operation/correlation而非合并语义：1. 独立持久INTENT（准入失败拒绝，无业务变更）及独立真实OUTCOME（提交/回滚/未知，HTTP状态仅传输观察）；2. 同业务事务内不可变变更事实（命令类型、源/目标内部ID、前后版本、字段变更掩码、规则/材料引用、审批及补偿链，必要的敏感前后值仅受控独立保护存储，禁止普通日志原始编号/身份证/完整行）；3. 运营缺口告警/确认/恢复，复用G04思路，覆盖患者尝试账本、脚本和后台；告警未恢复不能伪造OUTCOME。缺口、审计写失败、不可证实提交状态阻断新的候选写入，不自动重放。批量审计关联父命令与逐行事实，保留最小粒度且有容量预算。保留期限、查阅、材料访问、加密密钥/恢复由医院批准。患者专用表和分类现有审计保留，不双记成功事实。
+
+外部对象：先受控领取和版本，事务外上传/校验，锁内重新验证授权/源/claim并提交定位，提交失败保留待核实孤儿；物理删除必须引用检查、保留期限及审批，与不可逆对象清理分离。不把数据库补偿当物理文件已还原。提交后先失效缓存，再以持久版本/事件触发manifest/导出/外部票据复核；失效失败按已知R2安全绕过，禁止缓存冒充事实。
+
+### 4.3 灰度开关
+
+不复用读侧ADAPTER作为写授权。候选默认 OFF（禁止新命令执行，现行旧接口不擅改）；SHADOW（同快照生成计划，只读、无第二次写入/审计成功事实）；ENFORCE（仅经批准的命令族/来源/医院账号、批量上限、版本与材料，单一写入器）。不允许随机将同一身份分到两个写入协议：切换单位为命令族/受控写入域，先阻断旧旁路、同一数据库锁域再切；任何未知配置/权限、审计缺口、错归属、违反约束、并发冲突率或资源超预算即停止新候选，保留在途真实账本。回滚为禁止新写、停止后台领取、等待/明确终止事务，按命令查询已提交状态；已提交关系须走经批准补偿，禁止切回旧可自动建档触发器来绕过拒绝。医院现场有单实例/旧客户端隔离、签名配置、持久变更审计、明确人工恢复审批后方可启用。此处是设计，无实际开关代码或配置变更。
+
+## 5. 分阶段实施清单与验收
+
+| 阶段 | 实施内容 | 停止/验收门禁 |
+|---|---|---|
+| W0 盘点与决策（本轮） | 锁定49+8 handler清单、源码SQL/调度/触发器/脚本；复用R1/R4文档 | 静态已完成；运行时角色/HIS/直接SQL/旧实例待现场授权 |
+| W1 隔离旧写差分 | LC14、LD12、四导入×跨源冲突、普通编辑、回填、触发器前后状态、PG16/18及故障注入 | 实测，不降断言；源/主档/FK/审计逐行对账；冻结生产 |
+| W2 权威证据与统一预检 | 补完整扫描/HIS证据、登记/材料、同快照与版本、所有权DTO及命令计划 | 医院材料与编号规则审批；缺失/未知/过期一律拒绝 |
+| W3 事务不变量与幂等审计 | 跨源锁顺序/唯一claim候选、状态与版本、真实提交事实、重复/并发/崩溃/撤权/审计失败及恢复 | 0错归属/重复提交/无审计成功；两连接与多实例压力、锁等待及容量实测 |
+| W4 单来源受控切换 | 先scan/box staging受控候选，再统计触发器解耦、普通编辑/工单统一；患者专用执行独立批准 | SHADOW逐行对账、旧调用者/旁路隔离；禁止双写；每族独立回滚 |
+| W5 关系生命周期 | 受控更正/解绑/重关联/补偿及消费者失效；MERGE/SPLIT/RETIRE另议 | LC/LD全部实际PG+HTTP/角色/外部票据/缓存/导出回归；无授权不开放 |
+| W6 历史与现场收口 | 有界普查、工单去重、按主键续跑；三千万扫描/二十万统计、真实分布、备份恢复、Windows/Chrome86、HIS、维护脚本移交 | 仅代表性隔离实测及医院签字后申请启用；R3-E/F字段迁移独立批准 |
+
+需医院/产品决策（8项）：D1 权威登记来源/HIS签发、材料真实性与撤销；D2 低/高位阈值、短号、编号复用/跨年及空号策略；D3 患者住院记录与统计登记整行的冲突责任人；D4 身份更正/合并/拆分/注销/历史编号及外部票据语义；D5 双人审批角色、有效期、撤权线性化、普通编辑范围；D6 导入重复、覆盖、部分成功或整批失败及源稳定键；D7 证据/审计/影像/患者数据保留、物理删除、备份和恢复权限；D8 现场维护账号、旧系统兼容、停机窗口、灰度名单与回滚批准。缺少决策即保持相关命令冻结。
+
+## 6. 调查证据与完成边界
+
+检索范围 backend-repo/src/main/java/com/zjcxph/imgapi/{controller,service,mapper,audit,ocr,scheduler,security}、resources mapper/XML、db/migration、backend-repo/scripts、mrr-db、scripts、deploy/windows、vitepress-doc/internal/data-import；关键定位 ScanMapper 128/131/136/202/318–355、ScanDataExchangeService 241/333–411、ArchiveBoxDataExchangeService 252/325–396、StatisticsDataExchangeService 232/300–319、PatientImportService 257/306–308、DataQualityRepairOrderService 436/455/528/574/674/704/754、PatientService.update、ImageTypeService.apply、MedicalAuditAdmissionInterceptor、MigrationServiceImpl、ShelfRegistrationService。以基线Git源码静态调查；正则定位存在动态SQL/多行注解/反射及外部调用限制，按上表人工复核核心分组；不声称运行时数据库审计覆盖完整，不读取现场pg_catalog/生产样本。G02–G08隔离读取证据不能替代R1/R4真实写入验收。仅文档、git diff --check及提交核对，新增运行时测试0，不登记任何新写入门禁通过。AI自审非独立安全审批；正式实施高风险Issue及医院审批另行办理。

@@ -38,7 +38,9 @@ for (const palette of ['mrr', 'gr8r'] as const) {
       const action = second.getByRole('button', { name: /查看影像/ })
       await action.focus()
       await expect(action).toBeFocused()
-      await expect(second.locator('.folder-top .folder-page-count')).toHaveText('15 页影像')
+      // Statistics pages are registration values, not observed image counts (R6-B).
+      await expect(second.locator('.folder-top .folder-page-count')).toHaveText('登记 15 页')
+      await expect(second.locator('.folder-top .folder-page-count')).not.toContainText('页影像')
       await expect(second.locator('.folder-top .folder-type')).toHaveCount(0)
       await expect(second.locator('.folder-footer .folder-page-count')).toHaveCount(0)
       const codes = second.locator('.folder-code-value')

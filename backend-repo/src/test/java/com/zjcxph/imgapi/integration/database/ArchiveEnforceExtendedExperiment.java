@@ -205,4 +205,148 @@ class ArchiveEnforceExtendedExperiment extends PostgresqlIntegrationTestSupport 
         assertThat(count(C)).isEqualTo(7);assertThat(count(E)).isEqualTo(14);
         System.out.println("W5_EXTENDED committed=6 replay=5 old_denied=18 writer_denied=4 master_rls_zero=1 jvm=5 crash=1 gap=1 recovered=1 pair=7 transition=6 off_blocked=7");
     }
+    record FaultChild(Process process,Path marker,Path log){}
+    FaultChild faultChild(String mode,Entry entry) throws Exception{
+        String cp=System.getProperty("surefire.test.class.path",System.getProperty("java.class.path"));
+        Path lab=Path.of(data).getParent();
+        Path log=Files.createTempFile(lab,"w5-tx-"+mode+"-",".log");
+        Path marker=lab.resolve("w5-marker-"+UUID.randomUUID());
+        var b=new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin","java").toString(),"-Xms32m","-Xmx192m","-cp",cp,ArchiveEnforceCrashWorker.class.getName(),mode);
+        b.environment().put("MRR_W5_DATA",data);b.environment().put("MRR_W5_WRITER_PW",passwords.get(W));
+        b.environment().put("MRR_W5_ENTRY",entry.encode());b.environment().put("MRR_W5_MARKER",marker.toString());
+        b.redirectErrorStream(true).redirectOutput(log.toFile());
+        Process p=b.start();processes.add(p);return new FaultChild(p,marker,log);
+    }
+    int waitInside(FaultChild c) throws Exception{
+        long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(15);
+        while(System.nanoTime()<end){
+            if(Files.exists(c.marker())&&Files.size(c.marker())>0){
+                int pid=Integer.parseInt(Files.readString(c.marker()));
+                if(Boolean.TRUE.equals(owner.queryForObject("""
+                    SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid=? AND usename='mrr_w5_writer'
+                      AND xact_start IS NOT NULL AND query LIKE '%pg_sleep(60)%')
+                    """,Boolean.class,pid)))return pid;
+            }
+            if(!c.process().isAlive())throw new AssertionError(Files.readString(c.log()));
+            Thread.sleep(20);
+        }
+        throw new AssertionError("no live precommit transaction");
+    }
+    void waitGone(int pid) throws Exception{
+        long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(8);
+        while(System.nanoTime()<end){
+            if(owner.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE pid=?",Long.class,pid)==0)return;
+            Thread.sleep(20);
+        }
+        throw new AssertionError("backend not gone");
+    }
+    ArchiveEnforceGate freshGate() throws Exception{
+        var ctrl=source(postgresqlUsername(),postgresqlPassword());
+        var rt=runtime(source(W,passwords.get(W)),()->{});
+        return new ArchiveEnforceGate(new JdbcTemplate(ctrl),new org.springframework.jdbc.datasource.DataSourceTransactionManager(ctrl),
+            rt.command(),true,()->{},ArchiveEnforceGate.Profile.EXTENDED);
+    }
+    List<List<String>> facts(){return java.util.stream.Stream.concat(TABLES.stream().map(t->"app."+t),java.util.stream.Stream.of(O,A)).map(this::rows).toList();}
+    void verifyPair(Entry e,String state){
+        assertThat(owner.queryForList("SELECT phase,observation FROM "+E+" WHERE operation_id=? ORDER BY phase",e.command().operation()))
+            .containsExactly(Map.of("phase","INTENT","observation","ADMITTED"),Map.of("phase","OUTCOME","observation",state));
+    }
+    void recoverAborted(Entry e,List<List<String>> before,long revisionCount) throws Exception{
+        assertThat(facts()).isEqualTo(before);assertThat(count(V)).isEqualTo(revisionCount);
+        assertThat(owner.queryForObject("SELECT state FROM "+C+" WHERE operation_id=?",String.class,e.command().operation())).isEqualTo("IN_PROGRESS");
+        assertThat(owner.queryForList("SELECT phase FROM "+E+" WHERE operation_id=?",String.class,e.command().operation())).containsExactly("INTENT");
+        var gate=freshGate();
+        assertThat(run(gate,e)).isEqualTo(new Result("OFF","CIRCUIT_OPEN"));
+        assertThat(gate.reset(true)).isFalse();
+        assertThat(gate.recoverGap(e.command().operation(),false)).isFalse();
+        assertThat(gate.recoverGap(e.command().operation(),true)).isTrue();
+        assertThat(gate.recoverGap(e.command().operation(),true)).isFalse();
+        verifyPair(e,"REJECTED");
+        assertThat(gate.reset(true)).isTrue();assertThat(gate.enable(true)).isTrue();
+        assertThat(run(gate,e)).isEqualTo(new Result("REJECTED","RECOVERED_NO_COMMIT"));
+        assertThat(facts()).isEqualTo(before);assertThat(count(V)).isEqualTo(revisionCount);
+    }
+
+    void terminateChild(FaultChild c) throws Exception{
+        // Only the child spawned by this test; no PID lookup or arbitrary process target.
+        c.process().destroyForcibly();
+        assertThat(c.process().waitFor(10,TimeUnit.SECONDS)).isTrue();
+        assertThat(c.process().exitValue()).isNotZero();
+        System.out.printf("W5_TX_KILL pid=%d exit=%d%n",c.process().pid(),c.process().exitValue());
+    }
+    void restartDb() throws Exception{
+        Path expected=Path.of(Objects.requireNonNull(System.getenv("MRR_W5_RESTART_DATA"))).toRealPath();
+        assertThat(Path.of(data).toRealPath()).isEqualTo(expected);
+        assertThat(expected.getParent().getFileName().toString()).startsWith("mrr-it-");
+        Path ctl=Path.of(Objects.requireNonNull(System.getenv("MRR_W5_RESTART_PG_CTL"))).toRealPath();
+        assertThat(ctl.getFileName().toString()).isEqualTo("pg_ctl");
+        var before=owner.queryForObject("SELECT pg_postmaster_start_time()::text",String.class);
+        var out=Files.createTempFile(expected.getParent(),"w5-pg-restart-",".log");
+        var process=new ProcessBuilder(ctl.toString(),"-D",expected.toString(),"-w","-t","30","restart","-m","immediate","-l",expected.getParent().resolve("postgres.log").toString())
+            .redirectErrorStream(true).redirectOutput(out.toFile()).start();
+        assertThat(process.waitFor(40,TimeUnit.SECONDS)).isTrue();
+        assertThat(process.exitValue()).as(Files.readString(out)).isZero();
+        owner=new JdbcTemplate(source(postgresqlUsername(),postgresqlPassword()));
+        assertThat(Path.of(owner.queryForObject("SHOW data_directory",String.class)).toRealPath()).isEqualTo(expected);
+        assertThat(owner.queryForObject("SELECT pg_postmaster_start_time()::text",String.class)).isNotEqualTo(before);
+        assertThat(owner.queryForObject("SHOW fsync",String.class)).isEqualTo("on");
+        assertThat(owner.queryForObject("SHOW synchronous_commit",String.class)).isEqualTo("on");
+        System.out.println("W5_TX_DB_RESTART immediate=1 start_time_changed=1 fsync=on synchronous_commit=on");
+    }
+
+    @Test void midTransactionKillDatabaseRestartAndUnknownCommitReconciliation() throws Exception{
+        owner=new JdbcTemplate(source(postgresqlUsername(),postgresqlPassword()));
+        assertThat(owner.queryForObject("SHOW synchronous_commit",String.class)).isEqualTo("on");
+        assertThat(owner.queryForObject("SHOW fsync",String.class)).isEqualTo("on");
+        assertThat(freshGate().enable(true)).isTrue();
+        var before=facts();long rev=count(V);
+        for(Entry e:List.of(entries.get(0),entries.get(1))){
+            FaultChild child=faultChild("mid",e);int pid=waitInside(child);
+            assertThat(facts()).isEqualTo(before);
+            assertThat(count(V)).isEqualTo(rev);
+            terminateChild(child);waitGone(pid);
+            recoverAborted(e,before,rev);
+        }
+        Entry patientCrash=entries.get(4);
+        FaultChild mid=faultChild("mid",patientCrash);int pid=waitInside(mid);
+        assertThat(facts()).isEqualTo(before);
+        restartDb();
+        if(mid.process().isAlive())terminateChild(mid);
+        else assertThat(mid.process().exitValue()).isNotZero();
+        waitGone(pid);
+        recoverAborted(patientCrash,before,rev);
+        assertThat(count(C)).isEqualTo(3);assertThat(count(E)).isEqualTo(6);
+        for(Entry e:List.of(entries.get(2),entries.get(6))){
+            FaultChild ack=faultChild("ack",e);
+            assertThat(ack.process().waitFor(25,TimeUnit.SECONDS)).isTrue();
+            String log=Files.readString(ack.log());
+            assertThat(ack.process().exitValue()).as(log).isZero();
+            assertThat(log).contains("actual_commit_returned=1 caller_unknown=1");
+            assertThat(owner.queryForObject("SELECT state FROM "+C+" WHERE operation_id=?",String.class,e.command().operation())).isEqualTo("COMMITTED");
+            verifyPair(e,"COMMITTED");
+            var committed=facts();long revision=count(V),events=count(E),commands=count(C);
+            if(e.label().equals("box-apply"))restartDb();
+            assertThat(facts()).isEqualTo(committed);
+            var gate=freshGate();
+            assertThat(gate.state().latched()).isTrue();
+            assertThat(gate.recoverGap(e.command().operation(),true)).isFalse();
+            assertThat(run(gate,e)).isEqualTo(new Result("OFF","CIRCUIT_OPEN"));
+            assertThat(gate.reset(true)).isTrue();assertThat(gate.enable(true)).isTrue();
+            assertThat(run(gate,e).state()).isEqualTo("COMMITTED");
+            assertThat(facts()).isEqualTo(committed);assertThat(count(V)).isEqualTo(revision);
+            assertThat(count(E)).isEqualTo(events);assertThat(count(C)).isEqualTo(commands);
+        }
+        assertThat(owner.queryForList("SELECT status FROM "+O+" ORDER BY id",String.class)).containsExactly("APPROVED","APPLIED");
+        assertThat(owner.queryForObject("SELECT count(*) FROM "+A+" WHERE action='APPLIED'",Long.class)).isEqualTo(1);
+        assertThat(owner.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,scanApply)).isNull();
+        assertThat(owner.queryForObject("SELECT archive_id FROM app.mr_archive_box_record WHERE id=?",Long.class,boxApply)).isEqualTo(boxTarget);
+        assertThat(owner.queryForObject("SELECT remark FROM app.mr_archive_box_record WHERE id=?",String.class,box)).isEqualTo("old");
+        assertThat(owner.queryForObject("SELECT count(*) FROM app.mr_patient WHERE bah='10340004'",Long.class)).isZero();
+        assertThat(owner.queryForObject("SELECT count(*) FROM app.mr_patient WHERE bah='10340006' AND archive_id IS NULL",Long.class)).isEqualTo(1);
+        assertThat(rows("app.mr_archive")).isEqualTo(before.get(4));assertThat(rows("app.mr_statistics")).isEqualTo(before.get(3));
+        assertThat(count(C)).isEqualTo(5);assertThat(count(E)).isEqualTo(10);assertThat(count(V)).isEqualTo(1);
+        assertThat(freshGate().off().mode()).isEqualTo("OFF");oldPaths();
+        System.out.println("W5_TX_RECOVERY mid_kill=2 mid_db_restart=1 postcommit_db_restart=1 aborted=3 recovered=3 ack_unknown=2 committed=2 replay=2 pairs=5 business_residue=0 duplicate=0 old_denied=6");
+    }
+
 }

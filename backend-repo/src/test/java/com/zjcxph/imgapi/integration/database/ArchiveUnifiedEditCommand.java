@@ -34,7 +34,7 @@ final class ArchiveUnifiedEditCommand {
     private final TransactionTemplate tx;
     private final boolean enabled;
     private final PatientImportService patients;
-    private final Runnable afterAdmission;
+    private final Runnable afterAdmission, beforeCommit;
     static final String ABSENT="0".repeat(64);
     static final List<String> PATIENT_COLUMNS=List.of("bah","sjh","name","idcard","ruyuan","admissiontime","department","bingqu","chuangwei");
     static final Set<String> PATIENT_EDIT=Set.of("department","bingqu","chuangwei");
@@ -50,7 +50,12 @@ final class ArchiveUnifiedEditCommand {
     }
     ArchiveUnifiedEditCommand(JdbcTemplate db,MedicalAccess access,DataQualityRepairOrderService orders,
                               PlatformTransactionManager manager,boolean enabled,PatientImportService patients,Runnable afterAdmission){
-        this.db=db;this.access=access;this.orders=orders;this.enabled=enabled;this.patients=patients;this.afterAdmission=Objects.requireNonNull(afterAdmission);
+        this(db,access,orders,manager,enabled,patients,afterAdmission,()->{});
+    }
+    ArchiveUnifiedEditCommand(JdbcTemplate db,MedicalAccess access,DataQualityRepairOrderService orders,
+                              PlatformTransactionManager manager,boolean enabled,PatientImportService patients,Runnable afterAdmission,Runnable beforeCommit){
+        this.db=db;this.access=access;this.orders=orders;this.enabled=enabled;this.patients=patients;
+        this.afterAdmission=Objects.requireNonNull(afterAdmission);this.beforeCommit=Objects.requireNonNull(beforeCommit);
         tx=new TransactionTemplate(manager);
         tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         tx.setTimeout(12);
@@ -109,6 +114,7 @@ final class ArchiveUnifiedEditCommand {
         if(db.update("UPDATE app.mrr_test_w4_edit_command SET state=?,reason=? WHERE operation_id=? AND state='IN_PROGRESS'",result.state,result.reason,id)!=1)
             throw new IllegalStateException("command terminal conflict");
         db.update("INSERT INTO app.mrr_test_w4_edit_event VALUES (?,'OUTCOME',?)",id,result.state);
+        if("COMMITTED".equals(result.state))beforeCommit.run(); // still inside business transaction
         return result;
     }
     Result run(Command input){

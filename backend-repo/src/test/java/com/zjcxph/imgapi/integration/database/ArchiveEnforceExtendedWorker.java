@@ -35,6 +35,9 @@ final class ArchiveEnforceExtendedWorker extends PostgresqlIntegrationTestSuppor
         var ds=new DriverManagerDataSource(postgresqlJdbcUrl(),role,password);ds.setDriverClassName("org.postgresql.Driver");return ds;
     }
     static RuntimeContext runtime(DriverManagerDataSource ds,Runnable afterAdmission) throws Exception{
+        return runtime(ds,afterAdmission,()->{});
+    }
+    static RuntimeContext runtime(javax.sql.DataSource ds,Runnable afterAdmission,Runnable beforeCommit) throws Exception{
         var db=new JdbcTemplate(ds);var manager=new DataSourceTransactionManager(ds);
         var config=new org.apache.ibatis.session.Configuration();
         config.addMapper(AuthUserMapper.class);config.addMapper(AuthRoleMapper.class);
@@ -44,7 +47,7 @@ final class ArchiveEnforceExtendedWorker extends PostgresqlIntegrationTestSuppor
         var orders=proxy(new DataQualityRepairOrderService(db,new DataQualityServiceImpl(db,new SimpleMeterRegistry()),
             mock(DeploymentReadinessService.class),mock(MaintenanceModeService.class),true,access,new ConcurrentMapCacheManager()),manager);
         var patients=proxy(new PatientImportService(db,new TabularImportFileReader(),access),manager);
-        return new RuntimeContext(db,manager,orders,new ArchiveUnifiedEditCommand(db,access,orders,manager,true,patients,afterAdmission));
+        return new RuntimeContext(db,manager,orders,new ArchiveUnifiedEditCommand(db,access,orders,manager,true,patients,afterAdmission,beforeCommit));
     }
     static void as(long id){var a=new AuthSession();a.setId(id);AuthContext.setCurrentUser(a);}
     static Map<String,String> fields(String label){

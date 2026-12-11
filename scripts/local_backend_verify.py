@@ -290,6 +290,10 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
         command([pg / "createdb", *connection, "imgapi"], extra_env=pg_env, log="createdb.log")
         test_env = dict(env, MRR_TEST_POSTGRES_URL=f"jdbc:postgresql://127.0.0.1:{port}/imgapi",
                         MRR_TEST_POSTGRES_USERNAME="imgapi", MRR_TEST_POSTGRES_PASSWORD=password)
+        if scope == "w5-extended":
+            # Restart capability is restricted to this freshly initialized lab.
+            test_env.update(MRR_W5_RESTART_DATA=str(data.resolve()),
+                            MRR_W5_RESTART_PG_CTL=str((pg / "pg_ctl").resolve()))
         print(f"Running Maven scope {scope}; logs: {lab / 'maven.log'}", flush=True)
         with (lab / "maven.log").open("w", encoding="utf-8") as log:
             result = subprocess.run(maven_command(scope), cwd=BACKEND, env=test_env,

@@ -155,3 +155,38 @@ ae620067ea47cc490da39c84303f7edcbdf8af4b feat(病案治理): 保存身份写入�
 - 角色9/9符合预期：ADMIN/DOCTOR/NURSE、自定义record:read+search:read、record:manage+search:read均200；READER、仅record:read、仅search:read、仅system:read均403且无披露审计入场。正确主档最小头部、错主档/错BAH/不存在主档拒绝、已提交角色撤权后复用同JWT拒绝、INTENT故障503且无患者内容、OUTCOME故障保留唯一INTENT及错误日志均通过。OUTCOME失败后的HTTP完成不代表审计成功。未测请求在途撤权或真实现场角色。
 - P0阻断：normalizedDuplicateMasterMustNotDisclose 失败，期望 REVIEW_REQUIRED，实际 LINKED。当前精确读取只校验目标主档及患者外键，未执行跨主档规范化唯一性判断。拒绝放宽断言；SearchController、SearchServiceImpl、MedicalAuditAdmissionInterceptor及依赖前端整组仍隔离，不能因审计用例通过而单独推出未验收端点。下一批复用M1身份规则，在同一受控快照内核对唯一主档及最小头部、身份冲突失败关闭，补回归后重新运行完整P0专项；再决定提交。
 - 原24项加新增测试与runner共26个未提交文件；患者写入、迁移、前端、env.d.ts均保持原状。仅本基线记录作为文档检查点提交，不发布、不部署、不合并main。
+
+## 8. P0 精确患者身份歧义修复复验（2026-12-11）
+
+业务及专项测试提交：d193b8ed7ae96f265a5da46b3d349350ec7ea3d0。
+
+- 精确读取复用 M1 resolve_archive_identity_v1，在同一条 SQL 的物化 identity CTE 与 LEFT JOIN 内完成主档唯一性与最小患者头部读取；仅 UNIQUE_MATCH、目标ID一致、候选数1及规则版本1允许患者侧匹配。服务层再次检查证据，拒绝未知/冲突状态，不伪装UNLINKED。禁用该Mapper二级缓存、设置4秒语句超时。未改迁移或写入。
+- 新增单测对6种错误解析证据逐项拒绝患者内容；原规范化竞争主档负例保留且通过。两个新增真实双连接事务用例分别验证：REPEATABLE READ已建立旧快照，独立连接提交竞争主档与患者更名后仍只读旧身份及旧头部；READ COMMITTED在竞争写入尚未提交时看到旧事实，提交后新HTTP请求均拒绝。该保证是快照一致性而非跨响应全局锁，不保证阻断快照建立后所有提交；未测在途撤权。
+- 新建私有合成PG16集群 /tmp/mrr-it-_4cq2oau，专项 runner 使用 Flyway target=20261210130000，未执行候选患者写入迁移。真实MyBatis与PG、真实登录/授权/医疗审计拦截器、MockMvc；34/34单测，16/16精确披露集成（含9/9角色矩阵、两项新增并发、撤权、INTENT/OUTCOME故障）及4/4 R3模型集成，全部零失败/错误/跳过，Maven verify及报告校验退出0；runner自身6/6。隔离实例停止且成功实验数据目录清理。日志 /tmp/mrr-it-_4cq2oau/{maven.log,stop.log}；运行记录 /tmp/mrr-p0-fix-20261211.9gIcfX/pg-run.log。
+- 本机P0精确读取身份歧义专项关闭，未宣称生产放行或外部档案袋P0整体关闭。前端影像身份链、真实服务器端到端、现场角色与在途撤权仍须验收；患者关联写入保持冻结。只提交已通过后端及专项测试范围，未发布、部署、合并main。剩余21个隔离文件哈希与修复前一致。
+
+剩余隔离清单：
+
+```text
+ M ROADMAP.md
+ M backend-repo/src/main/java/com/zjcxph/imgapi/service/DataQualityRepairOrderService.java
+ M backend-repo/src/test/java/com/zjcxph/imgapi/integration/database/FlywayFreshDatabasePostgresqlIT.java
+ M backend-repo/src/test/java/com/zjcxph/imgapi/integration/database/RepairOrderTransactionPostgresqlIT.java
+ M docs/backend/patient-encounter-governance.md
+ M frontend-fantastic-admin/e2e/scan-img-keyboard.spec.ts
+ M frontend-fantastic-admin/src/api/modules/search.ts
+ M frontend-fantastic-admin/src/mock/scan-img.ts
+ M frontend-fantastic-admin/src/types/env.d.ts
+ M frontend-fantastic-admin/src/views/scan-img/__tests__/index.test.ts
+ M frontend-fantastic-admin/src/views/scan-img/index.vue
+ M frontend-fantastic-admin/src/views/statistics/archive.vue
+ M frontend-fantastic-admin/src/views/statistics/archive/components/PatientCard.vue
+ M frontend-fantastic-admin/src/views/statistics/archive/composables/__tests__/useArchiveImagesConcurrency.test.ts
+ M frontend-fantastic-admin/src/views/statistics/archive/composables/__tests__/useArchiveZipDownload.test.ts
+ M frontend-fantastic-admin/src/views/statistics/archive/composables/useArchiveImages.ts
+ M frontend-fantastic-admin/src/views/statistics/archive/types.ts
+?? backend-repo/src/main/resources/db/migration/V20261210140000__patient_repair_execution.sql
+?? backend-repo/src/test/java/com/zjcxph/imgapi/unit/service/PatientLinkExecutionGuardTest.java
+?? docs/backend/patient-encounter-image-header.md
+?? frontend-fantastic-admin/src/views/statistics/archive/components/__tests__/PatientCard.test.ts
+```

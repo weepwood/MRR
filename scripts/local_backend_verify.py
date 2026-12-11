@@ -70,6 +70,12 @@ SCOPES = {
         "-Dit.test=ArchiveReadScaleExperiment",
         "-Dmrr.test.r3.scale.synthetic=true",
     ),
+    "g04-alert-delivery": (
+        "-Dtest=ArchiveReadModelTest,AuthorizationInterceptorTest",
+        "-Dit.test=MedicalAuditAlertDeliveryExperiment,MedicalAuditGapExperiment",
+        "-Dmrr.test.r3.gap.synthetic=true",
+        "-Dmrr.test.g04.delivery.synthetic=true",
+    ),
     "r3-gap": (
         "-Dtest=ArchiveReadModelTest,AuthorizationInterceptorTest",
         "-Dit.test=MedicalAuditGapExperiment,InternalDisclosureAuditPostgresqlIT,FlywayFreshDatabasePostgresqlIT",

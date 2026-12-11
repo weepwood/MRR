@@ -676,6 +676,99 @@ class AuditAppendOnlyChainExperiment extends PostgresqlIntegrationTestSupport {
         }
         System.out.println("W3_KEY_RECOVERY ledgers=2 revocations=2 historical_trusted=2 quarantine=4 plausible_quarantine=2 forged_quarantine=2 stale_revocation_reject=2 unauthorized_revocation=2 old_epoch_reject=6 frozen_recovery_reject=2 unauthorized_recovery=2 old_key_reuse_reject=2 backward_base_reject=2 new_roots=2 conflict_recovery_reject=2 impersonation_reject=4 uncertain_gap_events=8 new_anchors=2 replay_noop=6 evidence_loss_reject=2 missing_revocation_reject=2 legacy_fallback_reject=2 bad_base_digest_reject=2 recovery_certificate_tamper_reject=2 preserved_old_anchors=6 committed_events=16");
     }
+    @Test void crossNodeRevocationPropagationAndPartitionFence(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root)throws Exception{
+        var leaked=AuditSignedAnchorMock.keys();
+        var approval=AuditSignedAnchorMock.keys();
+        var old=new AuditSignedAnchorMock(root.resolve("archive"),leaked.getPublic(),approval.getPublic());
+        var witness=new AuditSignedAnchorMock(root.resolve("witness"),leaked.getPublic(),approval.getPublic());
+        old.initialize();witness.initialize();
+        var store=new AuditKeyRecoveryMock(old,witness,approval.getPublic());
+        AuditRevocationPropagationMock.Snapshot foreign=null;
+        for(String ledger:LEDGERS){
+            var gate=new AuditRevocationPropagationMock.Authority(ledger,store,approval);
+            var a=new AuditRevocationPropagationMock.Node(ledger,gate,approval.getPublic());
+            var b=new AuditRevocationPropagationMock.Node(ledger,gate,approval.getPublic());
+            var c=new AuditRevocationPropagationMock.Node(ledger,gate,approval.getPublic());
+            pair(ledger);var first=point(head(reader,ledger));
+            var historic=AuditSignedAnchorMock.signed(ledger,"k1",AuditAnchorFileStore.ZERO,first,leaked.getPrivate());
+            assertThatThrownBy(()->a.append(historic)).isInstanceOf(java.io.IOException.class).hasMessage("sync required");
+            a.sync();b.sync();c.sync();
+            var initial=gate.snapshot();
+            assertThat(a.append(historic)).isTrue();
+            assertThat(b.append(historic)).isFalse();
+            assertThat(witness.append(ledger,historic)).isTrue();
+            pair(ledger);var reviewed=point(head(reader,ledger));
+            var oldValue=AuditSignedAnchorMock.signed(ledger,"k1",first,reviewed,leaked.getPrivate());
+            c.disconnect();
+            assertThatThrownBy(()->c.append(oldValue)).isInstanceOf(java.io.IOException.class).hasMessage("node isolated");
+            assertThatThrownBy(()->c.accept(initial)).isInstanceOf(java.io.IOException.class).hasMessage("node isolated");
+            var cert=store.propose(ledger,approval.getPrivate());
+            var fakeRevocation=store.propose(ledger,leaked.getPrivate());
+            assertThatThrownBy(()->gate.revoke(fakeRevocation)).isInstanceOf(java.io.IOException.class).hasMessage("signature rejected");
+            assertThat(gate.snapshot()).isEqualTo(initial);
+            gate.revoke(cert);
+            assertThatThrownBy(()->new AuditRevocationPropagationMock.Authority(ledger,store,approval))
+                .isInstanceOf(java.io.IOException.class).hasMessage("authority recovery required");
+            var frozen=gate.snapshot();
+            assertThat(frozen.epoch()).isEqualTo(2);
+            // Both connected nodes retain epoch 1 until explicit propagation.
+            var pool=Executors.newFixedThreadPool(2);
+            try{
+                var f1=pool.submit(()->{assertThatThrownBy(()->a.append(oldValue)).isInstanceOf(java.io.IOException.class).hasMessage("stale or foreign epoch");});
+                var f2=pool.submit(()->{assertThatThrownBy(()->b.append(oldValue)).isInstanceOf(java.io.IOException.class).hasMessage("stale or foreign epoch");});
+                f1.get(5,TimeUnit.SECONDS);f2.get(5,TimeUnit.SECONDS);
+            }finally{pool.shutdownNow();}
+            assertThatThrownBy(()->c.append(oldValue)).isInstanceOf(java.io.IOException.class).hasMessage("node isolated");
+            a.sync();b.sync();
+            assertThatThrownBy(()->a.append(oldValue)).isInstanceOf(java.io.IOException.class).hasMessage("revoked epoch frozen");
+            assertThatThrownBy(()->b.accept(initial)).isInstanceOf(java.io.IOException.class).hasMessage("stale or foreign epoch");
+            assertThatThrownBy(()->b.append(oldValue)).isInstanceOf(java.io.IOException.class).hasMessage("revoked epoch frozen");
+            var fresh=AuditSignedAnchorMock.keys();
+            assertThat(verify(ledger,anchor(reviewed))).isEqualTo(new Verdict(true,"OK"));
+            var recovery=store.approve(ledger,reviewed,fresh.getPublic(),approval.getPrivate());
+            var fakeRecovery=store.approve(ledger,reviewed,fresh.getPublic(),leaked.getPrivate());
+            assertThatThrownBy(()->gate.recover(fakeRecovery)).isInstanceOf(java.io.IOException.class).hasMessage("signature rejected");
+            assertThat(gate.snapshot()).isEqualTo(frozen);
+            gate.recover(recovery);
+            assertThatThrownBy(()->new AuditRevocationPropagationMock.Authority(ledger,store,approval))
+                .isInstanceOf(java.io.IOException.class).hasMessage("authority recovery required");
+            var active=gate.snapshot();
+            assertThat(active.epoch()).isEqualTo(3);
+            pair(ledger);var latest=point(head(reader,ledger));
+            var newId="recovery:"+AuditKeyRecoveryMock.keyId(fresh.getPublic());
+            var newValue=AuditSignedAnchorMock.signed(ledger,newId,reviewed,latest,fresh.getPrivate());
+            var impersonation=AuditSignedAnchorMock.signed(ledger,newId,reviewed,latest,leaked.getPrivate());
+            assertThatThrownBy(()->a.append(newValue)).isInstanceOf(java.io.IOException.class).hasMessage("stale or foreign epoch");
+            assertThatThrownBy(()->c.append(newValue)).isInstanceOf(java.io.IOException.class).hasMessage("node isolated");
+            a.sync();
+            assertThatThrownBy(()->a.append(impersonation)).isInstanceOf(java.io.IOException.class).hasMessage("signature rejected");
+            assertThatThrownBy(()->a.accept(frozen)).isInstanceOf(java.io.IOException.class).hasMessage("stale or foreign epoch");
+            assertThat(a.append(newValue)).isTrue();
+            c.reconnect();
+            assertThatThrownBy(()->c.append(newValue)).isInstanceOf(java.io.IOException.class).hasMessage("sync required");
+            assertThatThrownBy(()->c.accept(initial)).isInstanceOf(java.io.IOException.class).hasMessage("stale or foreign epoch");
+            var fake=new AuditRevocationPropagationMock.Snapshot(ledger,active.epoch(),active.binding(),initial.signature());
+            assertThatThrownBy(()->c.accept(fake)).isInstanceOf(java.io.IOException.class).hasMessage("signature rejected");
+            if(foreign!=null){
+                var other=foreign;
+                assertThatThrownBy(()->c.accept(other)).isInstanceOf(java.io.IOException.class).hasMessage("foreign ledger");
+            }
+            foreign=active;
+            c.sync();b.sync();
+            assertThat(c.append(newValue)).isFalse();
+            assertThat(b.append(newValue)).isFalse();
+            var restarted=new AuditRevocationPropagationMock.Node(ledger,gate,approval.getPublic());
+            assertThatThrownBy(()->restarted.append(newValue)).isInstanceOf(java.io.IOException.class).hasMessage("sync required");
+            restarted.sync();
+            assertThat(restarted.append(newValue)).isFalse();
+            assertThatThrownBy(()->restarted.append(impersonation)).isInstanceOf(java.io.IOException.class).hasMessage("signature rejected");
+            assertThat(old.history(ledger)).containsExactly(historic);
+            assertThat(store.history(ledger)).containsExactly(newValue);
+            assertThat(verify(ledger,anchor(latest))).isEqualTo(new Verdict(true,"OK"));
+            assertThat(head(reader,ledger).seq()).isEqualTo(6L);
+        }
+        System.out.println("W3_NODE_REVOCATION ledgers=2 nodes=6 restarts=2 revocations=2 recoveries=2 stale_epoch_reject=12 partition_reject=8 sync_required_reject=6 frozen_reject=4 signature_reject=6 invalid_transition_reject=4 authority_restart_reject=4 foreign_ledger_reject=1 old_anchors=2 new_anchors=2 replay_noop=8 committed_events=12 uncertain_gap_events=4");
+    }
     enum Mutation { PAYLOAD, MIDDLE_DELETE, UNCHAINED_INSERT, DIGEST, PREVIOUS, CHAIN_DELETE, HEAD, COHERENT_TAIL_DELETE, COHERENT_REWRITE }
     static Stream<org.junit.jupiter.params.provider.Arguments> cases(){
         return LEDGERS.stream().flatMap(l->Arrays.stream(Mutation.values()).map(m->org.junit.jupiter.params.provider.Arguments.of(l,m)));

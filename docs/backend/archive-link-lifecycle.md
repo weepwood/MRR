@@ -296,3 +296,22 @@ LD矩阵：每项在同一真实合成PG主档合并前签发旧/新目标与不
 命令 `python3 scripts/local_backend_verify.py --scope ld-external-fence`。首轮18/18单测、54/54集成（新增4）；最终18/18单测、56/56集成（42实验含继承36和新增6，另原外部集成14），失败/错误/跳过0，Maven20.838秒，退出0，Runner8/8、diff检查通过；两个新合成集群均停止清理。最终证据 /tmp/mrr-ld-fence-2fc1213d-final.{log,exit}、/tmp/mrr-it-wosswi_a/maven.log；首轮 /tmp/mrr-it-cz67borx/maven.log。不将继承回归或旧缺口复现计为新增修复测试。
 
 LD01/02候选通过，正式LD仍0/12。真实HMAC签发及HTTP控制器（包括列表/批量下载/签名URL）、全入口防旁路、持久版本最小披露及多实例协议、进程崩溃/提交未知的租约对账、真实网络断流、医院审批与现场均未完成。测试签发为可信夹具直接Mapper，不冒充签名接口实测；使用实际本地合成文件和独立线程，不冒充真实HTTP流或多JVM。旧服务直接调用仍可复现§11问题，必须在正式启用前完成真实入口接入，不得混跑。正式生产写入冻结、默认OFF、不触碰真实病案、不发布、不部署、不合并main。
+
+## 13. LD03–05 导出准备、发布、下载版本围栏候选（2026-12-12）
+
+基线04a04370，实验6e46e399。P1候选/潜在P0错归属；只改test目录与原生runner，显式合成开关、独立空PG16、继承§10–12主档与排空协议，默认OFF，无生产Bean/迁移/入口。复用真实ArchiveExportJobService、ArchiveExportJobRepository、ArchiveExportExecutionAccess、ScanServiceImpl/Mapper、ArchiveExportServiceImpl ZIP/PDF writer、ArchiveExportTempFileManager及LocalImageStorage；真实合成PNG、ZIP/PDF文件、数据库任务状态、SHA256与打开句柄，不以mock writer替代。测试夹具仅单主档最多16成员，队列延后执行确保绑定事务先提交。旧路径保留原样以复现风险；不涉及真实数据。
+
+创建任务时在候选事务围栏内绑定稳定主档ID、generation、规范编号键、来源成员含xmin快照、请求指纹、确切影像ID集合；prepare前重新检查并拒绝缺绑定/请求改写/版本漂移，实际prepare后逐项对照当前归属、PathDO与成员集合。旧绑定不刷新。Worker执行期间持久OPEN租约；实际账户权限发布锁内再检查版本与SUCCESS CAS；真实writer结束后即使源行ABA仍拒绝发布、失败文件由原服务清理。下载前重新验证版本/所有权与真实文件SHA256及大小，持久下载租约与真实文件句柄一同准入；关闭真实句柄后才确认DONE。排空先关新准入，存在Worker或下载租约则主档变更失败；失败不重开，确认提交及代际推进后才开放新活动目标。历史SUCCESS文件及摘要保留但候选入口拒绝，不能召回已交付字节。主档/快照全表锁、下载哈希期间持锁仅为小规模试验，不作为生产预算设计。
+
+| 门禁 | 最终实测 |
+| --- | --- |
+| LD03 | ZIP/PDF各2个旧PENDING任务（源已选、目标整档）在合并后共4/4拒绝，prepare/writer/publish计数均不增长；另缺绑定/请求篡改2/2拒绝。 |
+| LD04 | 真实ZIP/PDF writer各完成1次后注入源行ABA，publish确实进入2次且2/2拒绝、失败输出清理2/2；另独立Worker排空1次阻断主档事务并拒绝发布，退出后重试提交1次。 |
+| LD05 | 合并后源/目标既有SUCCESS共4/4下载拒绝、4个历史文件保留及摘要不变；实际下载句柄1次阻断主档事务，关闭后注入变更回滚仍不开放、提交后旧下载再拒绝；损坏文件SHA256拒绝1次。 |
+| 新凭证与无关任务 | ZIP/PDF合并后各新建1任务，各2影像（ZIP条目/PDF页数实读）；无关任务2/2仍可下载；检查实际文件字节数及SHA256。 |
+| 旧路径差分 | 无候选适配的实际Worker在合并后1次将旧整档任务扩大为2成员并SUCCESS；实际旧SUCCESS下载仍允许1次；相同两任务候选下载2/2拒绝。复现通过不是生产安全通过。 |
+| 主档事务与审计 | 新用例5次提交/3次明确回滚，8组32条配对；候选默认OFF拒绝1次。 |
+
+命令 `python3 scripts/local_backend_verify.py --scope ld-export-fence`：首轮18/18单测、87/91集成（4项因测试上下文未加载真实ScanMapper XML而出错）；补XML配置后18/18、91/91；最终加强真实prepare/writer/publish计数并追加旧路径差分、缺绑定/篡改/文件损坏后18/18单测、93/93集成（实验50=继承42+新增8；原导出状态32+恢复11），失败/错误/跳过0，Maven20.007秒，退出0；Runner8/8，diff检查通过。最终日志 /tmp/mrr-ld-export-04a04370-final.{log,exit}、/tmp/mrr-it-z30jbwpx/maven.log；首轮失败 /tmp/mrr-it-runchkb0/maven.log（隔离目录保留，集群停止），第二轮 /tmp/mrr-it-6as73mk_/maven.log。成功集群清理。继承回归与旧缺口复现不算新增修复。
+
+LD03–05候选通过，正式LD0/12。旧入口仍可复现，不修改旧服务或启用候选；真实HTTP同步/异步/外部导出全入口、幂等重放与启动恢复接入、真实网络/多实例、进程崩溃与提交未知的租约恢复、实际权限及三千万级资源预算、医院D1–D8与现场未验。不能把小型队列、单进程独立线程或本地文件当作真实线上服务。审计复用主档候选配对，未实现生产导出版本独立审计持久化。AI自审；生产写入冻结，未触碰真实病案，不发布、不部署、不合并main。

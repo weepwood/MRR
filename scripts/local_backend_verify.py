@@ -160,6 +160,11 @@ SCOPES = {
         "-Dit.test=ArchiveRestartHealthExperiment",
         "-Dmrr.test.g07.restart.synthetic=true",
     ),
+    "g07-http-soak": (
+        "-Dtest=ArchiveReadModelTest,ArchiveReadSummaryV1Test,AuthorizationInterceptorTest",
+        "-Dit.test=ArchiveSkewHttpSoakExperiment",
+        "-Dmrr.test.g07.http.soak.synthetic=true",
+    ),
     "r3-scale-stage3": (
         "-Dtest=ArchiveReadModelTest,ArchiveReadSummaryV1Test",
         "-Dit.test=ArchiveReadScaleExperiment",

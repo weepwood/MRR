@@ -151,3 +151,18 @@
 ## 7. W1 第一批证据
 
 [实测差分及LD覆盖矩阵](archive-write-w1-legacy-differential-20261211.md)，工具1c528682。66单测+146集成通过；LC14、42组触发器、6轮跨源并发、统计覆盖及四源删除拒绝实测。W01/W02潜在P0影响复现，未修复；LD完整专项、四导入跨服务并发与现场角色仍待，W1不登记完整通过。生产写入冻结。
+
+
+## 8. W2 受控建档隔离候选（第一批，2026-12-11）
+
+代码及工具提交 `55b3bd47`，基线 `3bf21ddf`。仅新增未注册Bean的 ArchiveIdentityCommandCandidate、隔离测试资源 w2-isolated-command-schema.sql 和专项入口 w2-command；没有生产Flyway迁移、Controller、导入/触发器修改或生产配置。默认构造OFF；显式启用构造仅用于合成试验，真实权威材料验证器尚未实现。
+
+- 仅CREATE_MASTER_V1；只允许bah/sjh，拒绝自带ID/FK、兼容属性、影像及存储字段；复用M1规范键及解析，COMPLETE且NO_MATCH才可继续，其他状态拒绝，已有主档不更新。权限使用MedicalAccess.requireCurrentWrite(system:manage,record:manage)，准入和执行各自独立事务重检；原始输入与材料UUID绑定长度前缀SHA-256摘要。仅合成Authority替身，不是医院证据验真，完整scan/HIS、跨源证据及准备版本绑定尚待。
+- READ COMMITTED下事务内SHARE ROW EXCLUSIVE表锁覆盖既有主档写入竞争，再解析及占用规范shelf_key唯一claim，插入后重检唯一且ID正确。不是已验生产规模锁方案；全表锁会串行化主档写入，旧路径不遵循claim，候选提交后的旧写入仍可破坏不变量，禁止混跑启用。不得将隔离claim当作全库规范唯一约束。
+- 操作UUID唯一、绑定当前actor及请求摘要，重复同内容返回持久状态，异内容拒绝；独立INTENT/命令准入原子提交，业务、claim、命令COMMITTED/REJECTED及真实OUTCOME在同一事务提交。故障留下IN_PROGRESS，不自动重放。输入不合法/关闭时在准入前拒绝，尚非完整拒绝审计；未接G04监测、未实现UNKNOWN人工结案、不可变数据库权限、跨调用者幂等和恢复版本策略。
+- 验收 `python3 scripts/local_backend_verify.py --scope w2-command`，合成独立PG16/Java21，PID84264退出0、19.34秒；单测31/31（准备11、观察17、peer3），集成8/8（W1旧差分4、W2新候选4），无失败/错误/跳过。证据 /tmp/mrr-w2.EqsSwY/verify.exit、/tmp/mrr-it-s_i9rlpi/maven.log；集群停止清理。
+- LC14：14/14拒绝，EXISTING_MASTER 5、CODE_CONFLICT 3、AMBIGUOUS 3、INVALID_CODE 2、SHELF_ONLY 1；全量主档前后逐行一致14/14、重复请求14次零新增账本/业务写，14个命令28条审计事件、claim0。旧W1 14例/42组触发器及6轮跨源竞争保持原实测行为；没有声称消除旧路径风险。
+- 所有权8/8拒绝、OFF不写1/1、未获材料许可拒绝1/1、授权合成建档1/1、重新构造服务重放返回原结果1/1、异内容同UUID拒绝1/1。并发3轮6请求（含跨隐式/显式身份1轮），每轮提交1拒绝1，3个主档/claim、12条事件；两个线程同一授权账号，现有授权锁也可能串行化，未证明不同角色与直接SQL并发的独立锁成本。
+- 两类真实PG审计CHECK故障：INTENT失败无准入/主档；OUTCOME失败业务及claim均回滚，保留1条INTENT/IN_PROGRESS，重试不写。不是完整现场故障恢复演练。
+
+W2第一批隔离子项通过，W2整体未关闭；待医院材料与规则审批、接入既有证据重检、不同账号/四导入跨服务竞争及锁图、持久版本、W3统一执行/审计恢复和代表性容量验收。W1完整LD仍待。生产写入、正式接入、R1/R4执行及R3-E/F继续冻结。

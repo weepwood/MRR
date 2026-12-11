@@ -1,6 +1,7 @@
 package com.zjcxph.imgapi.service;
 
 import com.zjcxph.imgapi.dto.resp.DataExchangeImportResult;
+import com.zjcxph.imgapi.service.importer.ArchiveImportClaimCheck;
 import com.zjcxph.imgapi.service.importer.DataExchangeImportSupport;
 import com.zjcxph.imgapi.service.importer.TabularImportFileReader;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -79,6 +80,7 @@ public class ArchiveBoxDataExchangeService {
 
         LinkedHashMap<String, ArchiveBoxImportRow> uniqueRows = new LinkedHashMap<>();
         Map<String, String> recordFingerprints = new LinkedHashMap<>();
+        List<ArchiveImportClaimCheck.Claim> identityClaims = new ArrayList<>();
         int totalRows = 0;
         int fileDuplicateRows = 0;
 
@@ -96,6 +98,7 @@ public class ArchiveBoxDataExchangeService {
             if (row == null) {
                 continue;
             }
+            identityClaims.add(new ArchiveImportClaimCheck.Claim(row.sourceRow(), row.bah(), row.sjh()));
 
             String fingerprint = row.fingerprint();
             String recordKey = row.recordKey();
@@ -117,6 +120,9 @@ public class ArchiveBoxDataExchangeService {
             }
         }
 
+        if (!errors.hasErrors()) {
+            ArchiveImportClaimCheck.validate(identityClaims, errors);
+        }
         if (errors.hasErrors()) {
             return result(
                     file,

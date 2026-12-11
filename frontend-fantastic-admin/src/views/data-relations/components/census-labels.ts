@@ -15,7 +15,7 @@ export const censusLabels: Record<string, string> = {
   MASTER_UNRESOLVED: '主档未解析',
   LINK_TARGET_CONFLICT: '关联目标冲突',
   UNLINKED_CANDIDATE: '未关联候选',
-  LINKED_MATCH: '关联一致',
+  LINKED_MATCH: '规则关联匹配',
   NOT_CHECKED: '未检查',
   BAH_MATCH_OBSERVED: '病案号匹配',
   NO_BAH_MATCH_OBSERVED: '未发现病案号匹配',

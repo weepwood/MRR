@@ -45,6 +45,7 @@ import ArchiveManifestCard from './ArchiveManifestCard.vue'
 import ArchiveReconciliationWorkbench from './components/ArchiveReconciliationWorkbench.vue'
 import ArchiveScanInspector from './components/ArchiveScanInspector.vue'
 import CensusWorkbench from './components/CensusWorkbench.vue'
+import { qualityRuleCount, qualityRuleScope, qualityRunCount, qualityRunNote } from './components/quality-observation-semantics'
 import QualityCaseReview from './components/QualityCaseReview.vue'
 import RepairOrderPanel from './RepairOrderPanel.vue'
 
@@ -226,7 +227,7 @@ function archiveActions(row: ArchiveSearchResult): MrrTableAction[] {
   return [{ key: 'detail', label: `查看病案主档 ${row.id} 的关系`, icon: 'i-lucide:eye', tone: 'primary', placement: 'inline' }]
 }
 
-const latestRun = computed(() => qualitySummary.value?.latestRun ?? overview.value?.latestQualityRun ?? null)
+const latestRun = computed(() => qualitySummary.value ? qualitySummary.value.latestRun : overview.value?.latestQualityRun ?? null)
 const checks = computed<QualityCheck[]>(() => qualitySummary.value?.checks ?? [])
 const issueRules = computed(() => [...new Map([...checks.value.map(check => [checkCode(check), checkName(check)] as const), ...issues.value.map(issue => [issueCode(issue), issueName(issue)] as const)])].filter(([code]) => !!code).map(([code, name]) => ({ code, name })))
 watch(issueRules, (rules) => {
@@ -287,7 +288,7 @@ function checkName(check: QualityCheck) {
 }
 
 function checkIssueCount(check: QualityCheck) {
-  return check.issueCount ?? check.issue_count ?? 0
+  return qualityRuleCount(check)
 }
 
 function issueCode(issue: DataQualityIssue) {
@@ -592,17 +593,17 @@ onMounted(() => {
       />
       <MrrMetricCard
         icon="i-lucide:circle-x"
-        label="严重异常"
+        label="严重规则计数"
         tone="danger"
-        :value="formatNumber(latestRun?.criticalCount ?? latestRun?.critical_count)"
-        note="最近一次质量检查结果"
+        :value="formatNumber(qualityRunCount(latestRun, 'critical'))"
+        :note="qualityRunNote(latestRun, qualityFailed)"
       />
       <MrrMetricCard
         icon="i-lucide:triangle-alert"
-        label="警告异常"
+        label="警告规则计数"
         tone="warning"
-        :value="formatNumber(latestRun?.warningCount ?? latestRun?.warning_count)"
-        :note="latestRun ? formatDateTime(latestRun.completedAt ?? latestRun.completed_at) : '尚未执行检查'"
+        :value="formatNumber(qualityRunCount(latestRun, 'warning'))"
+        :note="qualityRunNote(latestRun, qualityFailed)"
       />
     </section>
 
@@ -654,7 +655,7 @@ onMounted(() => {
             </MrrSectionCard>
           </section>
 
-          <MrrSectionCard class="section-card" title="关联检查结果" description="最近一次运行中与 archive_id、孤立数据和编号冲突相关的检查">
+          <MrrSectionCard class="section-card" title="关联检查结果" description="最近批次已保存的规则观察；未完成批次可能仅有部分结果。">
             <el-table :data="overview?.relationChecks ?? []" stripe empty-text="尚无关联检查结果">
               <el-table-column v-bind="tableSequenceColumn()" />
               <el-table-column label="检查项" min-width="260">
@@ -663,6 +664,9 @@ onMounted(() => {
                   <div class="muted-code">
                     {{ checkCode(row as QualityCheck) }}
                   </div>
+                  <div class="muted-code">
+                    {{ qualityRuleScope(checkCode(row as QualityCheck)) }}
+                  </div>
                 </template>
               </el-table-column>
               <el-table-column label="级别" width="100" class-name="mrr-table-status-column">
@@ -670,7 +674,7 @@ onMounted(() => {
                   <MrrStatusTag :label="row.severity" :tone="row.severity === 'CRITICAL' ? 'danger' : 'warning'" />
                 </template>
               </el-table-column>
-              <el-table-column label="异常数量" width="130">
+              <el-table-column label="规则计数" width="130">
                 <template #default="{ row }">
                   {{ formatNumber(checkIssueCount(row as QualityCheck)) }}
                 </template>
@@ -986,9 +990,10 @@ onMounted(() => {
         <div class="quality-stack">
           <AppError v-if="qualityFailed && !qualityLoaded" message="异常样本读取失败，不能判断当前是否存在异常" @retry="retryQualityData" />
           <el-alert v-else-if="qualityFailed" title="异常样本刷新失败，以下为上次成功读取的结果" type="warning" :closable="false" />
-          <MrrSectionCard class="section-card" title="检查规则结果" description="关联、编号、文件元数据、重复扫描和迁移一致性">
+          <MrrSectionCard class="section-card" title="检查规则结果" description="各规则计量单位不同，计数不可视为去重病案数。近50万 ID 为主键窗口，非固定记录数。">
             <template #actions>
               <MrrStatusTag v-if="qualitySummary?.running" label="检查运行中" tone="warning" />
+              <MrrStatusTag v-else-if="qualitySummary?.latestRun && qualitySummary.latestRun.status !== 'SUCCESS'" label="批次未成功完成" tone="warning" />
             </template>
             <el-table :data="checks" stripe :empty-text="qualitySummary ? '尚未执行数据质量检查' : '规则结果尚未取得'">
               <el-table-column v-bind="tableSequenceColumn()" />
@@ -998,6 +1003,9 @@ onMounted(() => {
                   <div class="muted-code">
                     {{ checkCode(row as QualityCheck) }}
                   </div>
+                  <div class="muted-code">
+                    {{ qualityRuleScope(checkCode(row as QualityCheck)) }}
+                  </div>
                 </template>
               </el-table-column>
               <el-table-column label="严重程度" width="120" class-name="mrr-table-status-column">
@@ -1005,12 +1013,12 @@ onMounted(() => {
                   <MrrStatusTag :label="row.severity" :tone="row.severity === 'CRITICAL' ? 'danger' : 'warning'" />
                 </template>
               </el-table-column>
-              <el-table-column label="异常数" width="120">
+              <el-table-column label="规则计数" width="120">
                 <template #default="{ row }">
                   {{ formatNumber(checkIssueCount(row as QualityCheck)) }}
                 </template>
               </el-table-column>
-              <el-table-column label="样本数" width="110">
+              <el-table-column label="保存样本数" width="110">
                 <template #default="{ row }">
                   {{ formatNumber(row.sampledCount ?? row.sampled_count) }}
                 </template>
@@ -1033,7 +1041,7 @@ onMounted(() => {
 
           <el-alert v-if="!canReadQualitySamples" title="查看异常样本需要病案读取权限" type="info" :closable="false" />
           <section v-else ref="sampleRegion" class="quality-samples-region mrr-focus-surface" tabindex="-1" aria-label="异常样本检查区">
-            <MrrSectionCard v-loading="qualityLoading" class="section-card" title="异常样本" description="当前显示最近一次检查保存的有界样本，不直接返回全量异常">
+            <MrrSectionCard v-loading="qualityLoading" class="section-card" title="异常样本" description="历史批次保存的有界样本（最多加载300个），不代表全量或当前异常；无样本不等于无异常。">
               <template #actions>
                 <el-button :loading="qualityLoading" @click="retryQualityData">
                   刷新样本
@@ -1062,7 +1070,7 @@ onMounted(() => {
               <div class="issue-sample-count" role="status">
                 {{ qualityLoaded ? `匹配 ${filteredIssues.length} / 已加载 ${issues.length} 个样本` : '尚未取得样本' }}
               </div>
-              <el-table :data="filteredIssues" stripe :empty-text="!qualityLoaded ? '样本尚未取得' : issues.length && issueFiltersActive ? '没有符合筛选条件的样本' : '当前没有异常样本'">
+              <el-table :data="filteredIssues" stripe :empty-text="!qualityLoaded ? '样本尚未取得' : issues.length && issueFiltersActive ? '没有符合筛选条件的样本' : '当前批次未取得异常样本'">
                 <el-table-column v-bind="tableSequenceColumn()" />
                 <el-table-column label="级别" width="95" class-name="mrr-table-status-column">
                   <template #default="{ row }">

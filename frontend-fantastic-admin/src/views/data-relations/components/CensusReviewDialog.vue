@@ -26,7 +26,7 @@ const recheckLabels: Record<string, string> = {
   RECORD_UNAVAILABLE: '当前记录未找到',
   CHECK_INCOMPLETE: '复验不完整',
   SHELF_CHANGED: '观测上架号已变化',
-  CURRENT_INACTIVE: '当前影像无效',
+  CURRENT_INACTIVE: '当前影像标记失效',
   CURRENT_ACTIVITY_UNKNOWN: '当前影像有效性未知',
   CURRENT_AMBIGUOUS: '当前主档存在多个候选',
   IDENTITY_EVIDENCE_INSUFFICIENT: '历史或当前身份依据不足',
@@ -40,7 +40,7 @@ const recheckLabels: Record<string, string> = {
   SAME_SHELF_QUERY: '相同上架号范围复验',
   LINK: '关联状态',
   CANDIDATE: '主档候选',
-  INACTIVE: '无效影像',
+  INACTIVE: '失效标志行',
 }
 function recheckLabel(value?: string | null) { return value ? recheckLabels[value] ?? censusLabel(value) : '未获得观测' }
 const labels = { OPEN: '待核实', CONFIRMED: '已确认历史观测', DEFERRED: '已暂缓' }
@@ -202,7 +202,7 @@ onBeforeUnmount(invalidate)
                 </template>
               </el-table-column>
             </el-table>
-            <el-alert title="当前复验只是新的只读观测，不会改变复核状态或自动认定异常已解决。" type="info" :closable="false" />
+            <el-alert title="当前复验沿用历史规则1，只是新的只读观测，不证明完整身份，不会改变复核状态或自动认定异常已解决。" type="info" :closable="false" />
           </div>
           <h3>复核历史</h3>
           <p v-if="!events.length">

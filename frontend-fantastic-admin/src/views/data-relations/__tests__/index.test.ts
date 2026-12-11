@@ -227,6 +227,34 @@ describe('dataRelationWorkbenchPage', () => {
     expect(wrapper.text()).toContain('扫描记录主档关联缺失（估算）')
   })
 
+  it('未完成批次默认零不显示为已确认异常计数', async () => {
+    apiMocks.getDataQualitySummary.mockResolvedValue({
+      data: { running: false, enabled: true, latestRun: { id: 8, status: 'FAILED', criticalCount: 0, warningCount: 0 }, checks: [] },
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    const cards = wrapper.findAll('article')
+    for (const label of ['严重规则计数', '警告规则计数']) {
+      const card = cards.find(item => item.text().includes(label))
+      expect(card?.find('strong').text()).toBe('未知')
+      expect(card?.text()).toContain('汇总未知')
+    }
+    expect(wrapper.text()).toContain('不可视为去重病案数')
+    expect(wrapper.text()).toContain('无样本不等于无异常')
+    wrapper.unmount()
+  })
+
+  it('明确无检查批次时不回退到旧概览计数', async () => {
+    apiMocks.getDataQualitySummary.mockResolvedValue({ data: { running: false, enabled: true, latestRun: null, checks: [] } })
+    const wrapper = mountPage()
+    await flushPromises()
+    const cards = wrapper.findAll('article')
+    expect(cards.find(item => item.text().includes('严重规则计数'))?.find('strong').text()).toBe('未知')
+    expect(wrapper.text()).toContain('尚未取得检查批次')
+    expect(apiMocks.getDataQualityIssues).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('keeps the first phase visibly read-only', async () => {
     const wrapper = mountPage()
     await flushPromises()

@@ -333,7 +333,7 @@ async function command(action: CensusAction | 'ADVANCE') {
         </template>
       </MrrCursorPagination>
     </MrrSectionCard>
-    <MrrSectionCard v-if="selected && !denied" :title="`任务 #${selected.id}`" description="以下为已持久化的历史观测，各批次可能来自不同时间。">
+    <MrrSectionCard v-if="selected && !denied" :title="`任务 #${selected.id}`" description="以下为已持久化的历史观测，各批次可能来自不同时间。任务完成不代表当前全量一致。">
       <template #actions>
         <el-button :disabled="detailBusy || commandBusy || !current || current.status !== 'READY'" @click="command('ADVANCE')">
           执行下一批
@@ -355,9 +355,9 @@ async function command(action: CensusAction | 'ADVANCE') {
           <MrrMetricCard icon="i-lucide:list-checks" label="已检查" :value="numberText(current.processed)" :note="kind === 'SHELF' ? '编号数量' : '影像记录数量'" />
           <MrrMetricCard v-if="kind === 'SHELF'" icon="i-lucide:list-ordered" label="计划编号" :value="numberText(current.total)" note="固定编号区间" />
           <template v-else>
-            <MrrMetricCard icon="i-lucide:triangle-alert" label="关联异常" :value="numberText(current.anomalyCount)" tone="warning" />
-            <MrrMetricCard icon="i-lucide:link" label="关联已验证" :value="numberText(current.verifiedCount)" />
-            <MrrMetricCard icon="i-lucide:file-x" label="无效影像" :value="numberText(current.inactiveCount)" />
+            <MrrMetricCard icon="i-lucide:triangle-alert" label="异常观测行" :value="numberText(current.anomalyCount)" tone="warning" />
+            <MrrMetricCard icon="i-lucide:link" label="规则匹配行" :value="numberText(current.verifiedCount)" note="历史规则观测，非完整身份确认" />
+            <MrrMetricCard icon="i-lucide:file-x" label="失效标志行" :value="numberText(current.inactiveCount)" note="uploadflag=0，不代表文件损坏" />
           </template>
         </div>
         <el-progress v-if="kind === 'SHELF' && current" :percentage="Math.round(progress * 100) / 100" />

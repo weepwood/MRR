@@ -363,12 +363,12 @@ test('异常样本首次读取失败不可显示为无异常，成功空结果�
   const region = page.getByRole('region', { name: '异常样本检查区' })
   await expect(page.getByText('异常样本读取失败，不能判断当前是否存在异常')).toBeVisible()
   await expect(region.getByRole('status')).toHaveText('尚未取得样本')
-  await expect(region.getByText('当前没有异常样本', { exact: true })).toHaveCount(0)
+  await expect(region.getByText('当前批次未取得异常样本', { exact: true })).toHaveCount(0)
   await expect(page.getByText('规则结果尚未取得', { exact: true })).toBeVisible()
   failed = false
   await region.getByRole('button', { name: '刷新样本' }).click()
   await expect(region.getByRole('status')).toHaveText('匹配 0 / 已加载 0 个样本')
-  await expect(region.getByText('当前没有异常样本', { exact: true })).toBeVisible()
+  await expect(region.getByText('当前批次未取得异常样本', { exact: true })).toBeVisible()
 })
 
 test('异常样本并发刷新普通失败后访问拒绝必须清除已加载证据', async ({ page }) => {

@@ -42,6 +42,13 @@ SCOPES = {
         "-Dtest=ExternalArchiveAccessServiceTest,ExternalArchiveControllerImageTest,ExternalArchiveControllerDownloadAuditTest,ArchiveExportJobPreflightTest,ArchiveExportJobDownloadTest,ArchiveExportJobOwnershipTest,ArchiveManifestServiceTest,MigrationServiceImplTest,ArchiveIdentityCacheInvalidationTest,GenerationAwareScanCacheRecoveryTest,OssSignedUrlCacheTest",
         "-Dit.test=ExternalArchiveAccessPostgresqlIT,ArchiveExportJobStatePostgresqlIT,ArchiveExportRecoveryPostgresqlIT,ArchiveManifestPostgresqlIT,OcrExecutionPostgresqlIT,ClassificationAuditPostgresqlIT,OssMigrationManagementMapperPostgresqlIT,RepairOrderTransactionPostgresqlIT,ArchiveLinkRefreshPostgresqlIT",
     ),
+    "ld-consumer-fence": (
+        "-Dtest=ArchiveManifestServiceTest,MigrationServiceImplTest,ArchiveIdentityCacheInvalidationTest,GenerationAwareScanCacheRecoveryTest,OssSignedUrlCacheTest",
+        "-Dit.test=ArchiveConsumerFenceExperiment,ArchiveManifestPostgresqlIT,OcrExecutionPostgresqlIT,ClassificationAuditPostgresqlIT,AutomaticClassificationPostgresqlIT,OssMigrationManagementMapperPostgresqlIT,RepairOrderTransactionPostgresqlIT,ArchiveLinkRefreshPostgresqlIT",
+        "-Dmrr.test.relation.lifecycle.synthetic=true",
+        "-Dmrr.test.master.lifecycle.synthetic=true",
+        "-Dmrr.test.consumer.fence.synthetic=true",
+    ),
     "ld-export-fence": (
         "-Dtest=ArchiveExportJobPreflightTest,ArchiveExportJobDownloadTest,ArchiveExportJobOwnershipTest,ArchiveExportJobPolicyTest",
         "-Dit.test=ArchiveExportVersionFenceExperiment,ArchiveExportJobStatePostgresqlIT,ArchiveExportRecoveryPostgresqlIT",
@@ -326,6 +333,8 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
         command([pg / "createdb", *connection, "imgapi"], extra_env=pg_env, log="createdb.log")
         test_env = dict(env, MRR_TEST_POSTGRES_URL=f"jdbc:postgresql://127.0.0.1:{port}/imgapi",
                         MRR_TEST_POSTGRES_USERNAME="imgapi", MRR_TEST_POSTGRES_PASSWORD=password)
+        if scope == "ld-consumer-fence":
+            test_env["MRR_LD_BACKUP_BIN"] = str(pg.resolve())
         if scope == "w5-extended":
             # Restart capability is restricted to this freshly initialized lab.
             test_env.update(MRR_W5_RESTART_DATA=str(data.resolve()),

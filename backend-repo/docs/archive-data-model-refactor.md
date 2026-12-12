@@ -65,23 +65,9 @@ spring.flyway.validate-migration-naming=true
 backend-repo/docs/flyway-versioning.md
 ```
 
-### 2. 分批回填扫描记录
+### 2. 历史扫描关联普查
 
-Windows PowerShell：
-
-```powershell
-$env:SPRING_DATASOURCE_URL = 'jdbc:postgresql://127.0.0.1:5432/imgapi?currentSchema=app'
-$env:SPRING_DATASOURCE_USERNAME = 'postgres'
-$env:PGPASSWORD = '数据库密码'
-
-./backend-repo/scripts/backfill-archive-links.ps1 -BatchSize 10000
-```
-
-中断后可使用日志中的最后 ID 继续：
-
-```powershell
-./backend-repo/scripts/backfill-archive-links.ps1 -BatchSize 10000 -StartAfterId 1230000
-```
+旧版批量回填入口已停用。先在授权的只读副本核验主档外键索引和扫描编号索引，再运行 `mrr-db/diagnostics/scan-link-census.sql` 与 `mrr-db/diagnostics/archive-link-coverage.sql`。两者分别按扫描 ID、主档 ID 固定上界并独立续跑。部分关联会阻止整档查询和导出，不能直接拼接未确认的影像。依据 `docs/backend/archive-history-reconciliation.md` 核实来源、审批工单、复验和补偿条件，禁止直接调用旧建档回填函数。
 
 ### 3. 本地检查
 

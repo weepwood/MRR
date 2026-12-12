@@ -88,6 +88,33 @@ test "$(run_page 10100 10101 50000 | wc -l | tr -d ' ')" = 1
 run_summary 100 10101 50000 | python3 -c 'import json,sys; page=json.load(sys.stdin); assert page["scannedCount"] == 10000 and page["lastId"] == 10100'
 echo "PASS: 30 classifications, summary groups, cursor coverage, upper bound, empty page, bounded size, invalid input, unchanged source rows (PostgreSQL 16)"
 
+# Page by master (not by scan batch), including files outside the linked set.
+"${psql[@]}" -q -f "$root/backend-repo/src/main/resources/db/migration/V20261210060000__archive_identity_resolver.sql"
+"${psql[@]}" -q <<'SQL'
+ALTER TABLE app.mr_statistics ADD COLUMN archive_id bigint;
+ALTER TABLE app.mr_archive_box_record ADD COLUMN archive_id bigint;
+ALTER TABLE app.mr_patient ADD COLUMN archive_id bigint, ADD COLUMN sjh text;
+INSERT INTO app.mr_statistics VALUES ('10000000','10000002',3);
+INSERT INTO app.mr_patient VALUES ('10000000',3,'10000001');
+INSERT INTO app.mr_archive_box_record VALUES ('10000000','10000002',3);
+GRANT SELECT ON app.mr_statistics,app.mr_patient,app.mr_archive_box_record TO census_reader;
+SQL
+coverage() {
+  "${psql[@]}" -U census_reader -qAt -v after_id="$1" -v upper_id="$2" -v batch_size="$3" \
+    -f "$root/mrr-db/diagnostics/archive-link-coverage.sql"
+}
+coverage 2 11 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d==dict(lastId="3",masters=1,identityReview=0,partial=1,foreignOwner=0,statisticsMismatch=0,patientMismatch=1,boxMismatch=0),d'
+"${psql[@]}" -q <<'SQL'
+UPDATE app.mr_statistics SET sjh='10000001' WHERE archive_id=3;
+UPDATE app.mr_archive_box_record SET sjh='10000001' WHERE archive_id=3;
+SQL
+coverage 2 3 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["statisticsMismatch"]==1 and d["boxMismatch"]==1,d'
+coverage 10 11 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["partial"]==1 and d["foreignOwner"]==1,d'
+coverage 3 5 2 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["identityReview"]==2 and d["partial"]==0,d'
+coverage 11 11 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["masters"]==0 and d["lastId"]=="11",d'
+if coverage 2 11 1001 >/dev/null 2>&1 || coverage 11 2 1 >/dev/null 2>&1; then exit 1; fi
+echo "PASS: bounded read-only five-table coverage, partial links, competing owner and ambiguous keys"
+
 # Same isolated database, additional master records and synthetic verified allocation evidence.
 "${psql[@]}" -q -f "$root/mrr-db/diagnostics/tests/shelf-number-census-fixture.sql"
 shelf_query="$root/mrr-db/diagnostics/shelf-number-census.sql"

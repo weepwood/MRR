@@ -59,11 +59,8 @@ FROM app.v_archive_summary
 ORDER BY id
 LIMIT 20;
 
--- mr_scan 回填示例：在运维脚本中保存 last_id 并循环调用，直到 scanned_count = 0。
--- SELECT * FROM app.backfill_scan_archive_ids(0, 10000);
--- SELECT * FROM app.backfill_scan_archive_ids(:last_id, 10000);
-
--- 全量回填完成后执行：
+-- 先在只读副本运行 scan-link-census.sql 和 archive-link-coverage.sql。
+-- 核实归属、孤立引用和恢复清单后，单独审批约束验证窗口。
 -- ALTER TABLE app.mr_statistics VALIDATE CONSTRAINT fk_mr_statistics_archive;
 -- ALTER TABLE app.mr_scan VALIDATE CONSTRAINT fk_mr_scan_archive;
 -- ALTER TABLE app.mr_archive_box_record VALIDATE CONSTRAINT fk_archive_box_record_archive;

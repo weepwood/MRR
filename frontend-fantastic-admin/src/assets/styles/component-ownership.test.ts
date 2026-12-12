@@ -155,7 +155,7 @@ describe('唯一基础控件归属', () => {
       'views/operations-center/DeliveryStatusCard.vue': 1, // Delivery mode category
       'views/operations-center/index.vue': 5, // Counts, version and permission matrix
       'views/oss-browser/index.vue': 1, // Read-only scope
-      'views/oss-migration/index.vue': 6, // Counts and result completeness
+      'views/oss-migration/index.vue': 2, // Counts and result completeness
       'views/patients/components/PatientAnalyticsPanel.vue': 1, // Match category
       'views/permissions/index.vue': 5, // Role/permission labels and removable chips
       'views/settings/components/DeveloperSettings.vue': 1, // Input format hint

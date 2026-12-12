@@ -509,3 +509,17 @@ test('体检分区卡保留三类状态强调条和详情展开', async ({ page 
   await cards.last().getByText('查看检测详情', { exact: true }).click()
   await expect(cards.last().locator('.detail-json')).toContainText('"observed": "critical"')
 })
+
+test('完整性覆盖率按比例显示，刷新失败后隐藏旧快照并支持重试', async ({ page }) => {
+  await page.goto('/operations-center?tab=integrity')
+  const panel = page.getByRole('tabpanel', { name: '病案数据完整性' })
+  await expect(panel.getByText('96.88%', { exact: true }).first()).toBeVisible()
+  await expect(panel.getByText('75.00%', { exact: true })).toBeVisible()
+  await page.route('**/api/v1/operations/integrity', route => route.fulfill({ status: 500, json: { code: 500, message: 'synthetic error' } }))
+  await panel.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(panel.getByText('完整性快照读取失败')).toBeVisible()
+  await expect(panel.getByText('75.00%', { exact: true })).toHaveCount(0)
+  await page.unroute('**/api/v1/operations/integrity')
+  await panel.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(panel.getByText('75.00%', { exact: true })).toBeVisible()
+})

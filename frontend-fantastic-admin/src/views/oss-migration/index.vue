@@ -7,7 +7,7 @@ import type {
   MigrationScanRecord,
   OssUploadBatchResult,
 } from '@/api/modules/oss'
-import type { MigrationLogRecord, MigrationStatistics, OssUploadResult } from '@/api/types'
+import type { MigrationLogRecord, MigrationStatistics } from '@/api/types'
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import { ElMessage } from 'element-plus'
 import {
@@ -55,7 +55,9 @@ import { pageRowOffset, tableSequenceColumn } from '@/utils/table-sequence'
 import OssCapabilityDialog from '@/views/oss-browser/OssCapabilityDialog.vue'
 import ArchiveMigrationHistory from './components/ArchiveMigrationHistory.vue'
 import MigrationStageMetrics from './components/MigrationStageMetrics.vue'
+import UploadResultDialog from './components/UploadResultDialog.vue'
 import { useMigrationPolling } from './composables/useMigrationPolling'
+import { formatFileSize } from './migration-file-size'
 import { migrationPerformance } from './migration-performance'
 
 defineOptions({ name: 'OssMigrationPage' })
@@ -354,21 +356,6 @@ function formatDate(value?: string | Date | null) {
 
 function formatNumber(value?: number | null) {
   return Number(value ?? 0).toLocaleString('zh-CN')
-}
-
-function formatFileSize(value?: number | null) {
-  if (!value || value <= 0) {
-    return '-'
-  }
-  if (value < 1024) {
-    return `${value} B`
-  }
-  if (value < 1024 * 1024) {
-    return `${(value / 1024).toFixed(1)} KB`
-  }
-  if (value < 1024 ** 3) { return `${(value / 1024 ** 2).toFixed(1)} MB` }
-  if (value < 1024 ** 4) { return `${(value / 1024 ** 3).toFixed(2)} GB` }
-  return `${(value / 1024 ** 4).toFixed(2)} TB`
 }
 
 function errorMessage(error: unknown, fallback: string) {
@@ -1676,41 +1663,7 @@ onMounted(() => {
       </div>
     </MrrDialog>
 
-    <MrrDialog v-model="uploadResultVisible" align-center title="手工上传结果" width="min(900px, 92vw)" :destroy-on-close="false" :footer="false">
-      <div v-if="uploadResult" class="upload-summary">
-        <el-tag type="info">
-          总数 {{ uploadResult.total ?? uploadResult.results.length }}
-        </el-tag>
-        <el-tag type="success">
-          成功或跳过 {{ uploadResult.success ?? 0 }}
-        </el-tag>
-        <el-tag type="warning">
-          等待上架号 {{ uploadResult.waitingSjh ?? 0 }}
-        </el-tag>
-        <el-tag type="danger">
-          失败 {{ uploadResult.failed ?? 0 }}
-        </el-tag>
-      </div>
-      <el-table :data="uploadResult?.results ?? []" stripe max-height="520">
-        <el-table-column v-bind="tableSequenceColumn(0, uploadResult?.results.length ?? 0)" />
-        <el-table-column prop="scanId" label="Scan ID" width="100" />
-        <el-table-column prop="status" label="结果" min-width="144" class-name="mrr-table-status-column">
-          <template #default="{ row }: { row: OssUploadResult }">
-            <MrrStatusTag v-bind="migrationStatusTag(row.status)" />
-          </template>
-        </el-table-column>
-        <el-table-column prop="fileSize" label="文件大小" width="120">
-          <template #default="{ row }: { row: OssUploadResult }">
-            {{ formatFileSize(row.fileSize) }}
-          </template>
-        </el-table-column>
-        <el-table-column prop="errorMessage" label="说明" min-width="240">
-          <template #default="{ row }: { row: OssUploadResult }">
-            {{ row.errorMessage || '上传成功或已有一致对象' }}
-          </template>
-        </el-table-column>
-      </el-table>
-    </MrrDialog>
+    <UploadResultDialog v-model="uploadResultVisible" :upload-result="uploadResult" />
 
     <MrrDrawer v-model="jobDrawerVisible" :footer="false" :destroy-on-close="false" title="迁移任务详情" size="460px">
       <p v-if="jobDetailId != null">
@@ -1776,19 +1729,19 @@ onMounted(() => {
 
 <style scoped>
 .auto-performance-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: var(--mrr-space-3, 12px); margin-top: var(--mrr-space-3, 12px); }
-.auto-performance-grid > div { display: flex; flex-direction: column; gap: var(--mrr-space-1, 4px); padding: var(--mrr-space-3, 12px); background: var(--el-fill-color-light); border-radius: var(--mrr-radius-md); }
+.auto-performance-grid > div { display: flex; flex-direction: column; gap: var(--mrr-space-1, 4px); padding: var(--mrr-space-3, 12px); background: var(--mrr-muted); border-radius: var(--mrr-radius-md); }
 
 .auto-performance-grid span,
-.performance-note { font-size: var(--mrr-font-size-xs, 12px); color: var(--el-text-color-secondary); }
+.performance-note { font-size: var(--mrr-font-size-xs, 12px); color: var(--mrr-muted-foreground); }
 .auto-performance-grid strong { font-size: var(--mrr-font-size-lg, 18px); font-weight: 600; font-variant-numeric: tabular-nums; }
 .performance-note { margin: var(--mrr-space-2, 8px) 0; line-height: 1.6; }
 
 .auto-migration-controls { display: flex; flex-direction: column; gap: var(--mrr-space-3, 12px); align-items: flex-start; }
 .auto-mode-facts { display: grid; gap: var(--mrr-space-2, 8px); width: 100%; }
-.auto-mode-facts span { display: flex; gap: var(--mrr-space-3); align-items: baseline; justify-content: space-between; color: var(--el-text-color-secondary); }
-.auto-mode-facts strong { font-weight: 500; color: var(--el-text-color-primary); }
+.auto-mode-facts span { display: flex; gap: var(--mrr-space-3); align-items: baseline; justify-content: space-between; color: var(--mrr-muted-foreground); }
+.auto-mode-facts strong { font-weight: 500; color: var(--mrr-foreground); }
 .advanced-toggle { padding-inline: 0; margin-left: 0; }
-.advanced-job-form { padding-top: var(--mrr-space-4); margin-top: var(--mrr-space-3); border-top: 1px solid var(--el-border-color-lighter); }
+.advanced-job-form { padding-top: var(--mrr-space-4); margin-top: var(--mrr-space-3); border-top: 1px solid var(--mrr-border); }
 
 .archive-job-progress { display: grid; gap: var(--mrr-space-3, 12px); padding: var(--mrr-space-4, 16px); margin-block: var(--mrr-space-4, 16px); border: 1px solid var(--mrr-border); border-radius: var(--mrr-radius-md); }
 
@@ -1798,7 +1751,6 @@ onMounted(() => {
 .facts,
 .record-actions,
 .manual-bah,
-.upload-summary,
 .refresh-state {
   display: flex;
   align-items: center;
@@ -1818,7 +1770,7 @@ onMounted(() => {
 .section-header p,
 .disabled-reason {
   margin-top: var(--mrr-space-2);
-  color: var(--el-text-color-secondary);
+  color: var(--mrr-muted-foreground);
 }
 
 .header-actions,
@@ -1826,7 +1778,6 @@ onMounted(() => {
 .facts,
 .record-actions,
 .manual-bah,
-.upload-summary,
 .refresh-state {
   flex-wrap: wrap;
   gap: var(--mrr-space-3);
@@ -1869,7 +1820,7 @@ onMounted(() => {
 
 .facts {
   margin: var(--mrr-space-3) 0;
-  color: var(--el-text-color-secondary);
+  color: var(--mrr-muted-foreground);
 }
 
 .readiness-facts {
@@ -1901,7 +1852,7 @@ onMounted(() => {
 }
 
 .current-job-card {
-  border-left: 3px solid var(--el-color-primary);
+  border-left: 3px solid var(--mrr-primary);
 }
 
 .mrr-section-card.workspace-card :deep(.el-card__body) {
@@ -1919,15 +1870,11 @@ onMounted(() => {
 .record-actions {
   padding-top: var(--mrr-space-3);
   margin-top: var(--mrr-space-3);
-  border-top: 1px solid var(--el-border-color-lighter);
+  border-top: 1px solid var(--mrr-border);
 }
 
 .manual-bah :deep(.el-input) {
   width: 220px;
-}
-
-.upload-summary {
-  margin-bottom: var(--mrr-space-3);
 }
 
 :deep(.el-input-number),

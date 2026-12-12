@@ -50,6 +50,7 @@ test('手工上传结果共用弹窗，不新增提交按钮或重复上传', as
   await page.getByRole('button', { name: '上传整份病案', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '手工上传结果', exact: true })
   await assertSharedDialog(dialog)
+  await expect(dialog.getByRole('group', { name: '上传结果汇总' }).locator('.mrr-status-tag')).toHaveCount(4)
   await expect(dialog.getByText('成功或跳过 1', { exact: true })).toBeVisible()
   await expect(dialog.getByRole('cell', { name: '101', exact: true })).toBeVisible()
   await page.setViewportSize({ width: 375, height: 850 })

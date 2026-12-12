@@ -127,7 +127,7 @@ function mountPage(archiveOnly = false) {
         },
         'el-input': true,
         'el-option': true,
-        'el-progress': true,
+        'el-progress': { props: ['percentage'], template: '<progress :value="percentage" max="100" />' },
         'el-select': true,
         'el-tab-pane': {
           props: ['label'],
@@ -225,6 +225,28 @@ describe('dataRelationWorkbenchPage', () => {
     expect(wrapper.find('.relation-card .mrr-status-tag--warning').text()).toBe('警告')
     expect(wrapper.text()).toContain('患者记录')
     expect(wrapper.text()).toContain('扫描记录主档关联缺失（估算）')
+  })
+
+  it('统计不可用、待核实和缺失覆盖率不显示零进度，真实零保留进度', async () => {
+    const sample = overview.relations[0]
+    apiMocks.getDataRelationOverview.mockResolvedValueOnce({
+      code: 200,
+      data: {
+        ...overview,
+        relations: [
+          { ...sample, source: 'STATISTICS_UNAVAILABLE', coverage: 0 },
+          { ...sample, tableName: 'patient', source: 'PATIENT_LINK_NOT_MEASURED', coverage: 0 },
+          { ...sample, tableName: 'missing', coverage: null },
+          { ...sample, tableName: 'zero', coverage: 0 },
+        ],
+      },
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    const cards = wrapper.findAll('.relation-card')
+    expect(cards.map(card => card.get('.coverage-row strong').text())).toEqual(['统计不可用', '待核实', '未知', '0%'])
+    expect(cards.map(card => card.find('progress').exists())).toEqual([false, false, false, true])
+    wrapper.unmount()
   })
 
   it('未完成批次默认零不显示为已确认异常计数', async () => {
@@ -328,6 +350,7 @@ describe('dataRelationWorkbenchPage', () => {
     const panel = () => wrapper.get('[aria-label="页码复核"]').text()
     expect(panel()).toContain('空页码 1 行')
     expect(panel()).toContain('同页多出 2 行')
+    expect(wrapper.findAll('.page-review .mrr-status-tag--warning')).toHaveLength(2)
     expect(panel()).toContain('不能据此删除影像')
     apiMocks.getArchiveRelationDetail.mockResolvedValueOnce(detail(8, { duplicatePageCount: 3 }))
     await vm.openArchive({ id: 8, matchType: 'EXACT' })

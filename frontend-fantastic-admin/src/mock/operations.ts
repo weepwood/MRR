@@ -17,14 +17,14 @@ const integrity: IntegritySummary = {
   sampleScope: '合成演示样本，不代表医院数据',
   generatedAt: hoursAgo(1),
   totalActiveScans: 64,
-  archiveCoverage: 96.875,
-  ossCoverage: 75,
+  archiveCoverage: 0.9688,
+  ossCoverage: 0.75,
   missingSjh: 1,
   brokenLinks: 2,
   duplicateArchiveGroups: 0,
   tables: [
-    { table: 'mr_scan', total: 64, linked: 62, unlinked: 2, coverage: 96.875 },
-    { table: 'mr_patient', total: 32, linked: 32, unlinked: 0, coverage: 100 },
+    { table: 'mr_scan', total: 64, linked: 62, unlinked: 2, coverage: 0.9688 },
+    { table: 'mr_patient', total: 32, linked: 32, unlinked: 0, coverage: 1 },
   ],
 }
 let previousVersion = ''

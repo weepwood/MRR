@@ -44,6 +44,7 @@ import { formatDateTime as formatTime } from '@/utils/display-format'
 import { handleContentTabKey } from '@/utils/segmented-tabs'
 import { hasAnyPermission, hasPermission } from '@/utils/session'
 import { tableSequenceColumn } from '@/utils/table-sequence'
+import IntegrityPanel from './components/IntegrityPanel.vue'
 import NginxConfigurationCard from './components/NginxConfigurationCard.vue'
 import NginxRuntimeCard from './components/NginxRuntimeCard.vue'
 import OperationsHistoryCard from './components/OperationsHistoryCard.vue'
@@ -172,6 +173,7 @@ async function runContentVerification() {
 }
 
 const integrity = ref<IntegritySummary>()
+const integrityFailed = ref(false)
 const exportJobs = ref<ExportCenterJob[]>([])
 const permissionMatrix = ref<PermissionMatrix>()
 function invalidateOperationContext() {
@@ -275,10 +277,6 @@ const heapUsage = computed(() => {
   const max = Number(overview.value?.runtime.heapMaxBytes || 0)
   return max > 0 ? Math.min(100, Number(((used / max) * 100).toFixed(1))) : 0
 })
-
-function formatPercent(value?: number) {
-  return `${((value || 0) * 100).toFixed(2)}%`
-}
 
 function formatNumber(value?: number) {
   return new Intl.NumberFormat('zh-CN').format(Number(value || 0))
@@ -422,9 +420,15 @@ async function runImageDiagnosis() {
 }
 
 async function loadIntegrity() {
+  if (loading.integrity) { return }
+  integrityFailed.value = false
   loading.integrity = true
   try {
     integrity.value = await getIntegritySummary()
+  }
+  catch {
+    integrity.value = undefined
+    integrityFailed.value = true
   }
   finally {
     loading.integrity = false
@@ -1094,37 +1098,7 @@ onMounted(async () => {
       </el-tab-pane>
 
       <el-tab-pane label="病案数据完整性" name="integrity">
-        <div class="toolbar-row">
-          <span>指标基于后台生成的最近一次完整性快照，避免每次打开页面扫描大表。</span>
-          <el-button :loading="loading.integrity" @click="loadIntegrity">
-            刷新
-          </el-button>
-        </div>
-        <el-alert v-if="integrity && integrity.status !== 'READY'" title="完整性快照尚未就绪或检查失败，不能判断为无异常" type="warning" :closable="false" />
-        <template v-if="integrity?.status === 'READY'">
-          <section class="mrr-metric-grid mrr-metric-grid--three metric-row">
-            <MrrMetricCard icon="i-lucide:file-check" label="样本 archive_id 覆盖率" :value="formatPercent(integrity.archiveCoverage)" />
-            <MrrMetricCard icon="i-lucide:cloud" label="样本 OSS 覆盖率" :value="formatPercent(integrity.ossCoverage)" />
-            <MrrMetricCard icon="i-lucide:file-question" label="样本缺失上架号" :value="formatNumber(integrity.missingSjh)" />
-            <MrrMetricCard icon="i-lucide:unlink" label="样本断链记录" value-tone="danger" :value="formatNumber(integrity.brokenLinks)" />
-            <MrrMetricCard icon="i-lucide:files" label="重复病案组" value-tone="danger" :value="formatNumber(integrity.duplicateArchiveGroups)" />
-            <MrrMetricCard icon="i-lucide:images" label="样本有效扫描图片" :value="formatNumber(integrity.totalActiveScans)" :note="integrity.sampleScope" />
-          </section>
-          <MrrSectionCard class="section-card" title="各业务表关联情况">
-            <el-table :data="integrity.tables" border>
-              <el-table-column v-bind="tableSequenceColumn()" />
-              <el-table-column prop="table" label="数据表" min-width="180" />
-              <el-table-column prop="total" label="统计范围内总数" min-width="130" />
-              <el-table-column prop="linked" label="已关联" min-width="130" />
-              <el-table-column prop="unlinked" label="未关联" min-width="130" />
-              <el-table-column label="覆盖率" min-width="130">
-                <template #default="scope">
-                  {{ formatPercent(scope.row.coverage) }}
-                </template>
-              </el-table-column>
-            </el-table>
-          </MrrSectionCard>
-        </template>
+        <IntegrityPanel :integrity="integrity" :loading="loading.integrity" :failed="integrityFailed" @refresh="loadIntegrity" />
       </el-tab-pane>
 
       <el-tab-pane label="后台任务" name="tasks">
@@ -1363,7 +1337,7 @@ onMounted(async () => {
 .toolbar-row,
 .issue-row p,
 .check-copy > p {
-  color: var(--el-text-color-secondary);
+  color: var(--mrr-muted-foreground);
 }
 
 .issue-row p,
@@ -1375,7 +1349,7 @@ onMounted(async () => {
   padding: 0 var(--mrr-card-inset) var(--mrr-card-inset);
   border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-card);
-  background: var(--el-bg-color);
+  background: var(--mrr-card);
 }
 
 .overview-dashboard,
@@ -1589,8 +1563,8 @@ onMounted(async () => {
 .check-title-line code {
   padding: 2px var(--mrr-space-2);
   border-radius: max(0px, calc(var(--mrr-radius-sm) - 2px));
-  background: var(--el-fill-color-light);
-  color: var(--el-text-color-secondary);
+  background: var(--mrr-muted);
+  color: var(--mrr-muted-foreground);
   font-family: var(--mrr-font-mono);
   font-size: var(--mrr-font-size-xs);
 }
@@ -1608,7 +1582,7 @@ onMounted(async () => {
   margin-top: var(--mrr-space-3);
   padding: var(--mrr-space-2) var(--mrr-space-3);
   border-radius: var(--mrr-radius-md);
-  background: var(--el-fill-color-light);
+  background: var(--mrr-muted);
   font-size: var(--mrr-font-size-sm);
 }
 
@@ -1618,7 +1592,7 @@ onMounted(async () => {
 
 .details-panel summary {
   cursor: pointer;
-  color: var(--el-color-primary);
+  color: var(--mrr-primary);
   font-size: var(--mrr-font-size-sm);
 }
 
@@ -1628,7 +1602,7 @@ onMounted(async () => {
   margin: var(--mrr-space-2) 0 0;
   padding: var(--mrr-space-3);
   border-radius: var(--mrr-radius-md);
-  background: var(--el-fill-color-light);
+  background: var(--mrr-muted);
   color: var(--el-text-color-regular);
   font-size: var(--mrr-font-size-xs);
   white-space: pre-wrap;

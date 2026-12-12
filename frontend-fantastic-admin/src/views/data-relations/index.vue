@@ -8,7 +8,6 @@ import type {
   DataQualitySummary,
   DataRelationOverview,
   QualityCheck,
-  RelationCoverage,
   RepairPreview,
 } from '@/api/modules/data-relations'
 /* eslint-disable antfu/if-newline, curly */
@@ -47,6 +46,8 @@ import ArchiveScanInspector from './components/ArchiveScanInspector.vue'
 import CensusWorkbench from './components/CensusWorkbench.vue'
 import { qualityRuleCount, qualityRuleScope, qualityRunCount, qualityRunNote } from './components/quality-observation-semantics'
 import QualityCaseReview from './components/QualityCaseReview.vue'
+import RelationCoverageCard from './components/RelationCoverageCard.vue'
+import { formatNumber, formatPercent } from './relation-format'
 import RepairOrderPanel from './RepairOrderPanel.vue'
 
 defineOptions({ name: 'DataRelationWorkbenchPage' })
@@ -277,20 +278,6 @@ const filteredIssues = computed(() => {
   })
 })
 
-function numberValue(value: unknown) {
-  return typeof value === 'number' ? value : Number(value ?? 0)
-}
-
-function formatNumber(value: unknown) {
-  if (value == null) return '未知'
-  return numberValue(value).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
-}
-
-function formatPercent(value: unknown) {
-  if (value == null) return '未知'
-  return `${formatNumber(value)}%`
-}
-
 function checkCode(check: QualityCheck) {
   return check.checkCode ?? check.check_code ?? 'UNKNOWN'
 }
@@ -317,17 +304,6 @@ function issueEntityType(issue: DataQualityIssue) {
 
 function issueEntityId(issue: DataQualityIssue) {
   return issue.entityId ?? issue.entity_id ?? '—'
-}
-
-function relationTagType(status: RelationCoverage['status']) {
-  if (status === 'UNKNOWN') return 'neutral'
-  if (status === 'HEALTHY') return 'success'
-  if (status === 'WARNING' || status === 'LEGACY') return 'warning'
-  return 'danger'
-}
-
-function relationStatusLabel(status: RelationCoverage['status']) {
-  return { HEALTHY: '正常', WARNING: '警告', CRITICAL: '严重', LEGACY: '遗留关联', UNKNOWN: '未知' }[status] ?? status
 }
 
 function comparisonTagType(status: ComparisonStatus) {
@@ -629,47 +605,7 @@ onMounted(() => {
         <AppLoading v-if="overviewLoading && !overview" type="card" :cols="3" />
         <div v-else v-loading="overviewLoading" class="overview-stack">
           <section class="relation-grid" aria-label="各数据表关联覆盖率">
-            <MrrSectionCard
-              v-for="relation in overview?.relations ?? []"
-              :key="relation.tableName"
-              class="relation-card"
-            >
-              <div class="relation-card__header">
-                <div>
-                  <strong>{{ relation.label }}</strong>
-                  <code>{{ relation.tableName }}</code>
-                </div>
-                <MrrStatusTag :label="relationStatusLabel(relation.status)" :title="relation.status" :tone="relationTagType(relation.status)" />
-              </div>
-              <p>{{ relation.relation }}</p>
-              <div class="coverage-row">
-                <strong>{{ relation.source === 'STATISTICS_UNAVAILABLE' ? '统计不可用' : relation.source === 'PATIENT_LINK_NOT_MEASURED' ? '待核实' : relation.coverageIncluded ? formatPercent(relation.coverage) : '遗留关联' }}</strong>
-                <span v-if="relation.estimated">估算值</span>
-              </div>
-              <el-progress
-                v-if="relation.coverageIncluded"
-                :percentage="Math.min(100, Math.max(0, relation.coverage ?? 0))"
-                :stroke-width="8"
-                :show-text="false"
-              />
-              <dl>
-                <div>
-                  <dt>总数</dt>
-                  <dd>{{ formatNumber(relation.totalCount) }}</dd>
-                </div>
-                <div>
-                  <dt>已关联</dt>
-                  <dd>{{ formatNumber(relation.linkedCount) }}</dd>
-                </div>
-                <div>
-                  <dt>缺失</dt>
-                  <dd :class="{ 'relation-count--missing': Number(relation.missingCount) > 0 }">
-                    {{ formatNumber(relation.missingCount) }}
-                  </dd>
-                </div>
-              </dl>
-              <small class="relation-card__provenance">来源：{{ relation.source }} · 统计时间：{{ formatDateTime(relation.analyzedAt) }}</small>
-            </MrrSectionCard>
+            <RelationCoverageCard v-for="relation in overview?.relations ?? []" :key="relation.tableName" :relation="relation" />
           </section>
 
           <MrrSectionCard class="section-card" title="关联检查结果" description="最近批次已保存的规则观察；未完成批次可能仅有部分结果。">
@@ -847,12 +783,8 @@ onMounted(() => {
               <section class="page-review" aria-label="页码复核">
                 <strong>页码复核</strong>
                 <template v-if="pageReview">
-                  <el-tag :type="pageReview.missing ? 'warning' : 'info'">
-                    空页码 {{ formatNumber(pageReview.missing) }} 行
-                  </el-tag>
-                  <el-tag :type="pageReview.excess ? 'warning' : 'info'">
-                    同页多出 {{ formatNumber(pageReview.excess) }} 行
-                  </el-tag>
+                  <MrrStatusTag :tone="pageReview.missing ? 'warning' : 'info'" :label="`空页码 ${formatNumber(pageReview.missing)} 行`" />
+                  <MrrStatusTag :tone="pageReview.excess ? 'warning' : 'info'" :label="`同页多出 ${formatNumber(pageReview.excess)} 行`" />
                   <span>同一非空页码从第二行起计数，不能据此删除影像。</span>
                 </template>
                 <span v-else>暂无分项数据，请核对原始扫描记录。</span>
@@ -1207,17 +1139,10 @@ onMounted(() => {
   min-width: 0;
 }
 
-.archive-header,
-.relation-card__header,
-.coverage-row {
+.archive-header {
   display: flex;
   gap: var(--mrr-space-3);
   align-items: center;
-}
-
-.archive-header,
-.relation-card__header,
-.coverage-row {
   justify-content: space-between;
 }
 
@@ -1247,10 +1172,6 @@ p {
 .page-review > span:last-of-type {
   flex: 1 1 18rem;
   color: var(--mrr-muted-foreground);
-}
-
-.relation-card small {
-  color: var(--el-text-color-secondary);
 }
 
 .workbench-tabs--archive-only > :deep(.el-tabs__header) {
@@ -1411,7 +1332,7 @@ p {
 }
 
 .archive-candidate small {
-  color: var(--el-text-color-secondary);
+  color: var(--mrr-muted-foreground);
 }
 
 .archive-reader-shortcut {
@@ -1437,8 +1358,8 @@ p {
   flex-wrap: wrap;
   gap: var(--mrr-space-2);
   padding: var(--mrr-space-2);
-  background: var(--el-fill-color-light);
-  border: 1px solid var(--el-border-color-light);
+  background: var(--mrr-muted);
+  border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-card);
 }
 
@@ -1471,75 +1392,9 @@ p {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
 }
 
-.relation-card__header {
-  flex-wrap: wrap;
-  align-items: flex-start;
-}
-
-.relation-card__header > div {
-  display: grid;
-  flex: 1 1 auto;
-  gap: var(--mrr-space-1);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.relation-card code,
 .muted-code {
   font-size: var(--mrr-font-size-xs);
-  color: var(--el-text-color-secondary);
-}
-
-.relation-card p {
-  margin: var(--mrr-space-2) 0;
-  font-size: var(--mrr-font-size-sm);
-  line-height: 1.5;
-  color: var(--el-text-color-secondary);
-  overflow-wrap: anywhere;
-}
-
-.coverage-row strong {
-  font-size: var(--mrr-font-size-metric);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-}
-
-.relation-card dl {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 96px), 1fr));
-  gap: var(--mrr-space-3);
-  padding: var(--mrr-space-2) 0;
-  margin: var(--mrr-space-2) 0;
-  border-top: 1px solid var(--mrr-border);
-  border-bottom: 1px solid var(--mrr-border);
-}
-
-.relation-count--missing {
-  color: var(--mrr-tone-warning-ink);
-}
-
-.relation-card__provenance {
-  display: block;
-  font-size: var(--mrr-font-size-xs);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.relation-card dl div {
-  display: grid;
-  gap: var(--mrr-space-1);
-}
-
-.relation-card dt {
-  font-size: var(--mrr-font-size-xs);
-  color: var(--el-text-color-secondary);
-}
-
-.relation-card dd {
-  margin: 0;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  color: var(--mrr-muted-foreground);
 }
 
 .section-card {
@@ -1555,13 +1410,13 @@ p {
 
 /* 当前对象的强调条与 OSS 迁移「当前任务」卡同宽（3px），两处语义相同：这张卡是当前焦点对象。 */
 .mrr-section-card.archive-header-card {
-  border-left: 3px solid var(--el-color-primary);
+  border-left: 3px solid var(--mrr-primary);
 }
 
 .archive-header__id {
   font-family: var(--mrr-font-mono);
   font-size: var(--mrr-font-size-xs);
-  color: var(--el-text-color-secondary);
+  color: var(--mrr-muted-foreground);
 }
 
 .archive-header > div { min-width: 0; overflow-wrap: anywhere; }
@@ -1577,7 +1432,7 @@ p {
 
 .archive-header p {
   margin-bottom: 0;
-  color: var(--el-text-color-secondary);
+  color: var(--mrr-muted-foreground);
 }
 
 .relation-count-grid {
@@ -1593,7 +1448,7 @@ p {
   overflow: auto;
   font-size: var(--mrr-font-size-xs);
   line-height: 1.6;
-  background: var(--el-fill-color-light);
+  background: var(--mrr-muted);
   border-radius: var(--mrr-radius-md);
 }
 

@@ -181,27 +181,34 @@ body .el-table__empty-block {
  * is-scrolling-right / -middle 之于左固定列）；表格不溢出时伪元素保持透明，不留装饰。
  * 出现与消失走 feedback 档淡入，滚动到头时不会「啪」地跳出一条边。
  */
-body .el-table .el-table-fixed-column--right.is-first-column::before,
-body .el-table .el-table-fixed-column--left.is-last-column::before {
+
+/* 阴影几何在两端保持不变，只切换透明度。靠近固定列的 1/4 衰减一半，
+ * 避免旧的等速灰带盖住邻列文字；明确限定单元格以压过按需加载的 EP 规则。 */
+body .el-table .el-table__cell.el-table-fixed-column--right.is-first-column::before,
+body .el-table .el-table__cell.el-table-fixed-column--left.is-last-column::before {
+  bottom: -1px;
+  width: var(--mrr-space-4);
+  pointer-events: none;
   opacity: 0;
   transition: opacity var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
-body .el-table.is-scrolling-left .el-table-fixed-column--right.is-first-column::before,
-body .el-table.is-scrolling-middle .el-table-fixed-column--right.is-first-column::before {
-  left: -12px;
-  width: 12px;
-  background: linear-gradient(to left, var(--mrr-fixed-column-fade), transparent);
-  box-shadow: inset -1px 0 0 var(--mrr-border-strong);
-  opacity: 1;
+body .el-table .el-table__cell.el-table-fixed-column--right.is-first-column::before {
+  left: calc(-1 * var(--mrr-space-4));
+  background: linear-gradient(to left, var(--mrr-fixed-column-fade), 25%, transparent);
+  box-shadow: inset -1px 0 0 var(--mrr-border);
 }
 
+body .el-table .el-table__cell.el-table-fixed-column--left.is-last-column::before {
+  right: calc(-1 * var(--mrr-space-4));
+  background: linear-gradient(to right, var(--mrr-fixed-column-fade), 25%, transparent);
+  box-shadow: inset 1px 0 0 var(--mrr-border);
+}
+
+body .el-table.is-scrolling-left .el-table-fixed-column--right.is-first-column::before,
+body .el-table.is-scrolling-middle .el-table-fixed-column--right.is-first-column::before,
 body .el-table.is-scrolling-right .el-table-fixed-column--left.is-last-column::before,
 body .el-table.is-scrolling-middle .el-table-fixed-column--left.is-last-column::before {
-  right: -12px;
-  width: 12px;
-  background: linear-gradient(to right, var(--mrr-fixed-column-fade), transparent);
-  box-shadow: inset 1px 0 0 var(--mrr-border-strong);
   opacity: 1;
 }
 

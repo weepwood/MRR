@@ -13,23 +13,20 @@ for (const palette of ['mrr', 'gr8r'] as const) {
       const grid = page.locator('.archive-grid')
       const cards = grid.locator('.archive-folder-card')
       await expect(cards.first()).toBeVisible()
-      await expect(cards.first().locator('.folder-tab')).toHaveCount(1)
-      await expect.poll(() => cards.first().evaluate((el) => {
-        const tab = el.querySelector('.folder-tab')!.getBoundingClientRect()
-        const body = el.querySelector('.folder-card-body')!.getBoundingClientRect()
-        return body.top - tab.top
-      })).toBeCloseTo(8, 0)
+      await expect(cards.first().locator('.folder-top .folder-tab')).toHaveText('#1')
+      await expect(cards.first().locator('.folder-footer .folder-date')).toBeVisible()
+      await expect(cards.first().locator('.folder-code dt')).toHaveText(['病案号', '上架号'])
       const firstBody = cards.first().locator('.folder-card-body')
       const border = await firstBody.evaluate(el => getComputedStyle(el).borderColor)
       await cards.first().hover()
       await expect(firstBody).toHaveCSS('box-shadow', 'none')
       await expect(firstBody).toHaveCSS('border-color', border)
-      await expect(cards.first().locator('.folder-identity')).toHaveCSS('row-gap', '8px')
+      await expect(cards.first().locator('.folder-tab')).toHaveCSS('border-left-style', 'solid')
       await expect(grid.locator('.folder-layer')).toHaveCount(0)
       await expect(cards.first().locator('.folder-name')).toHaveText('演示患者甲')
       await expect(cards.first().locator('.folder-meta')).toContainText('心内科')
       await expect(cards.first().locator('.folder-date')).toHaveText(/^\d{4}-\d{2}-\d{2}$/)
-      await expect.poll(() => cards.first().evaluate(el => el.getBoundingClientRect().height)).toBeLessThanOrEqual(240)
+      await expect.poll(() => cards.first().evaluate(el => el.getBoundingClientRect().height)).toBeLessThanOrEqual(196)
       const second = cards.nth(1)
       await expect(grid.locator('.archive-folder-card.is-selected, .folder-selected-label, .folder-select')).toHaveCount(0)
       const name = second.locator('.folder-name')
@@ -74,7 +71,8 @@ for (const palette of ['mrr', 'gr8r'] as const) {
           const bounds = el.getBoundingClientRect()
           return count === expected && [...el.children].every((card) => {
             const rect = card.getBoundingClientRect()
-            return rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1 && card.scrollWidth <= card.clientWidth + 1
+            const fits = [...card.querySelectorAll<HTMLElement>('.folder-code, .folder-meta, .folder-top, .folder-footer')].every(item => item.scrollWidth <= item.clientWidth + 1)
+            return fits && rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1 && card.scrollWidth <= card.clientWidth + 1
           })
         })).toBe(true)
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)

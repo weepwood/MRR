@@ -762,7 +762,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
 
     <component :is="DemoScenarioControl" v-if="DemoScenarioControl" />
 
-    <section class="dashboard-workspace" aria-label="常用模块">
+    <section class="dashboard-workspace mrr-page-enter-skip" aria-label="常用模块">
       <div v-if="editMode" class="dashboard-workspace__notice">
         <FaIcon name="i-lucide:move" />
         长按卡片或拖动卡片（也可聚焦后按 Alt + 方向键）调整顺序；右上角菜单可修改大小、颜色、内容和置顶状态。
@@ -1257,19 +1257,17 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
  * 读起来是「逐个就位」而不是「一整块贴上来」。档位与 MrrPageShell 的区块入场一致
  * （同 keyframes、同 move 档、最多叠 3 档），所以页面区块和卡片是同一套节奏。
  *
- * 只在非编辑态播放：编辑态下拖拽与 FLIP 位移都要写 transform，入场动画期间会盖住它们。
- * fill-mode 用 backwards，结束后 transform 回到 none，不给卡片内部 position: fixed 的
- * 浮层留下新的包含块（与 mrr-page-enter 的约束相同）。
+ * 只改变透明度，不与拖拽和 FLIP 的 transform 竞争。保持选择器稳定，避免退出编辑时重播。
  */
-.dashboard-grid:not(.is-editing) .dashboard-widget {
+.dashboard-grid .dashboard-widget {
   animation: mrr-page-enter var(--mrr-motion-move) var(--mrr-ease-out) backwards;
 }
 
-.dashboard-grid:not(.is-editing) .dashboard-widget:nth-child(2) {
+.dashboard-grid .dashboard-widget:nth-child(2) {
   animation-delay: var(--mrr-motion-stagger);
 }
 
-.dashboard-grid:not(.is-editing) .dashboard-widget:nth-child(n + 3) {
+.dashboard-grid .dashboard-widget:nth-child(n + 3) {
   animation-delay: calc(var(--mrr-motion-stagger) * 2);
 }
 

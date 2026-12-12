@@ -19,6 +19,14 @@ test('业务表格的标签与操作控件完整显示', async ({ page }) => {
       for (const control of controls) {
         const cell = control.closest<HTMLElement>('.cell')
         if (!cell || !control.getClientRects().length || !control.getBoundingClientRect().width) { continue }
+        const label = control.querySelector('.mrr-status-tag__label')
+        if (label && /^(?:ERROR|WARNING|CRITICAL|WARN|INFO)$/.test(label.textContent?.trim() ?? '')) {
+          const range = document.createRange()
+          range.selectNodeContents(label)
+          if (range.getClientRects().length > 1) {
+            findings.push({ wrapped: label.textContent, column: cell.parentElement?.className })
+          }
+        }
         const r = control.getBoundingClientRect()
         const c = cell.getBoundingClientRect()
         const cs = getComputedStyle(cell)
@@ -89,5 +97,30 @@ test('HTTP 传输结果状态颜色统一，未知值不冒充成功', async ({ 
     await expect(tag).toHaveText(String(samples[index] || '-'))
     await expect(tag).toHaveClass(new RegExp(`mrr-status-tag--${tone}`))
     await expect(row.locator('.el-tag')).toHaveText('GET')
+  }
+})
+
+test('运行错误与关联检查的级别单行完整，固定列仅在遮挡时显示边缘阴影', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1080, height: 800 })
+  for (const [route, level] of [['runtime-errors', 'ERROR'], ['data-relations', 'WARNING']]) {
+    await page.goto(`/${route}`)
+    const badge = page.locator('td.mrr-table-status-column .mrr-status-tag__label').filter({ hasText: level }).first()
+    await expect(badge).toBeVisible()
+    await expect.poll(() => badge.evaluate((label) => {
+      const range = document.createRange()
+      range.selectNodeContents(label)
+      return range.getClientRects().length
+    })).toBe(1)
+    if (route !== 'runtime-errors') { continue }
+    const table = page.locator('.el-table').filter({ has: badge }).first()
+    const edge = table.locator('td.el-table-fixed-column--right.is-first-column').first()
+    const opacity = () => edge.evaluate(el => getComputedStyle(el, '::before').opacity)
+    await expect.poll(opacity).toBe('1')
+    const scroll = table.locator('.el-table__body-wrapper .el-scrollbar__wrap').first()
+    await scroll.evaluate((el) => { el.scrollLeft = el.scrollWidth })
+    await expect.poll(opacity).toBe('0')
+    await scroll.evaluate((el) => { el.scrollLeft = 0 })
+    await expect.poll(opacity).toBe('1')
   }
 })

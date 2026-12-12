@@ -129,42 +129,59 @@ onBeforeUnmount(clear)
 
 <template>
   <MrrSectionCard v-if="canRead" title="Nginx 配置检查" description="仅固定本地安装路径与语法校验；不修改配置、不重载或启停服务。">
-    <div class="nginx-actions">
-      <MrrStatusTag v-if="status" :tone="status.state === 'AVAILABLE' ? 'success' : 'info'" :label="statusLabels[status.state]" />
-      <el-button :loading="busy" :disabled="checking" @click="load">
-        刷新配置状态
-      </el-button>
-      <el-button v-if="canManage" :loading="checking" :disabled="busy || checking || status?.state !== 'AVAILABLE'" @click="check">
-        校验配置语法
-      </el-button>
+    <div class="nginx-config-body">
+      <div v-if="status" class="nginx-config-status">
+        <MrrStatusTag :tone="status.state === 'AVAILABLE' ? 'success' : 'info'" :label="statusLabels[status.state]" />
+      </div>
+      <div class="nginx-actions section-actions" role="group" aria-label="Nginx 配置操作">
+        <el-button :loading="busy" :disabled="checking" @click="load">
+          刷新配置状态
+        </el-button>
+        <el-button v-if="canManage" :loading="checking" :disabled="busy || checking || status?.state !== 'AVAILABLE'" @click="check">
+          校验配置语法
+        </el-button>
+        <el-button v-if="canManage" :disabled="busy || checking || status?.state !== 'AVAILABLE'" @click="observe('version')">
+          读取安装版本
+        </el-button>
+        <el-button :disabled="busy || checking || status?.state !== 'AVAILABLE'" @click="observe('hints')">
+          核对监听配置文本
+        </el-button>
+      </div>
+      <p v-if="version">
+        {{ version.state === 'AVAILABLE' ? `安装程序版本 Nginx ${version.version}` : (statusLabels[version.state] ?? '版本未知') }} · {{ formatDateTime(version.observedAt) }}。不代表当前运行进程版本。
+      </p>
+      <p v-if="hints">
+        {{ hints.state === 'TEXT_HINTS' ? (hints.ports.length ? `独立数值 listen 文本提示：${hints.ports.join('、')}` : '未匹配独立数值 listen 文本') : (statusLabels[hints.state] ?? '配置文本不可用') }} · {{ formatDateTime(hints.observedAt) }}。不解析 include、地址或变量，不是生效监听配置或端口状态。
+      </p>
+      <p v-if="status?.configBytes != null">
+        配置文件 {{ status.configBytes.toLocaleString('zh-CN') }} 字节 · 修改时间 {{ formatDateTime(status.configModifiedAt) }}
+      </p>
+      <AppError v-if="failed" message="无法取得配置检查结果，请刷新状态" @retry="load" />
+      <el-alert v-if="result" :title="statusLabels[result.status]" :type="result.status === 'PASSED' ? 'success' : 'warning'" :closable="false">
+        {{ formatDateTime(result.checkedAt) }}<template v-if="result.exitCode != null">
+          · 退出码 {{ result.exitCode }}
+        </template>。语法通过不代表服务在线。
+      </el-alert>
     </div>
-    <div class="nginx-actions">
-      <el-button v-if="canManage" :disabled="busy || checking || status?.state !== 'AVAILABLE'" @click="observe('version')">
-        读取安装版本
-      </el-button>
-      <el-button :disabled="busy || checking || status?.state !== 'AVAILABLE'" @click="observe('hints')">
-        核对监听配置文本
-      </el-button>
-    </div>
-    <p v-if="version">
-      {{ version.state === 'AVAILABLE' ? `安装程序版本 Nginx ${version.version}` : (statusLabels[version.state] ?? '版本未知') }} · {{ formatDateTime(version.observedAt) }}。不代表当前运行进程版本。
-    </p>
-    <p v-if="hints">
-      {{ hints.state === 'TEXT_HINTS' ? (hints.ports.length ? `独立数值 listen 文本提示：${hints.ports.join('、')}` : '未匹配独立数值 listen 文本') : (statusLabels[hints.state] ?? '配置文本不可用') }} · {{ formatDateTime(hints.observedAt) }}。不解析 include、地址或变量，不是生效监听配置或端口状态。
-    </p>
-    <p v-if="status?.configBytes != null">
-      配置文件 {{ status.configBytes.toLocaleString('zh-CN') }} 字节 · 修改时间 {{ formatDateTime(status.configModifiedAt) }}
-    </p>
-    <AppError v-if="failed" message="无法取得配置检查结果，请刷新状态" @retry="load" />
-    <el-alert v-if="result" :title="statusLabels[result.status]" :type="result.status === 'PASSED' ? 'success' : 'warning'" :closable="false">
-      {{ formatDateTime(result.checkedAt) }}<template v-if="result.exitCode != null">
-        · 退出码 {{ result.exitCode }}
-      </template>。语法通过不代表服务在线。
-    </el-alert>
   </MrrSectionCard>
 </template>
 
 <style scoped>
+.nginx-config-body {
+  display: grid;
+  gap: var(--mrr-space-3);
+  min-width: 0;
+}
+
+.nginx-config-body > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.nginx-config-status {
+  justify-self: start;
+}
+
 .nginx-actions {
   display: flex;
   flex-wrap: wrap;

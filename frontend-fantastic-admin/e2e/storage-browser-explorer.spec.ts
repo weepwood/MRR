@@ -5,7 +5,7 @@ for (const path of ['/nginx-browser', '/oss-browser']) {
   test(`${path} 宽屏列表表头受工作区圆角裁切`, async ({ page }) => {
     await page.setViewportSize({ width: 1920, height: 1080 })
     await page.goto(path)
-    await page.getByRole('button', { name: '列表视图' }).click()
+    await page.getByRole('radiogroup', { name: '显示方式' }).getByText('详细列表', { exact: true }).click()
     await expect(page.getByRole('table', { name: '文件列表' })).toBeVisible()
 
     const clipping = await page.locator('.explorer-layout').evaluate((layout) => {
@@ -44,7 +44,11 @@ test('按名称排序后可用方向键选中并打开目录', async ({ page }) 
 
 test('图标视图使用方向键切换选择，并保留相同的目录导航', async ({ page }) => {
   await page.goto('/oss-browser')
-  await page.getByRole('button', { name: '图标视图' }).click()
+  const modes = page.getByRole('radiogroup', { name: '显示方式' })
+  const details = modes.getByRole('radio', { name: '详细列表' })
+  await expect(details).toBeChecked()
+  await details.press('ArrowLeft')
+  await expect(modes.getByRole('radio', { name: '图标' })).toBeChecked()
   const first = page.getByRole('button', { name: '0012', exact: true })
   const second = page.getByRole('button', { name: '0013', exact: true })
   await first.press('ArrowRight')

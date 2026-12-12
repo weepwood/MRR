@@ -478,7 +478,7 @@ function levelTone(level: string) {
         <el-table-column prop="errorId" label="错误编号" width="184" show-overflow-tooltip>
           <template #default="{ row }"><span class="detail-code runtime-errors__id">{{ row.errorId || '-' }}</span></template>
         </el-table-column>
-        <el-table-column prop="level" label="级别" width="90" class-name="mrr-table-status-column">
+        <el-table-column prop="level" label="级别" width="112" class-name="mrr-table-status-column">
           <template #default="{ row }">
             <MrrStatusTag :tone="levelTone(row.level)" :label="row.level" />
           </template>

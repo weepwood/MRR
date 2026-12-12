@@ -198,6 +198,14 @@ describe('动效令牌与关闭策略', () => {
     }
   })
 
+  it('区块入场不改变 fixed 定位基准，首帧不隐藏内容，局部动效不留下变换', () => {
+    const page = motionCss.match(/@keyframes mrr-page-enter\s*\{[\s\S]*?\n\}/)?.[0]
+    expect(page).toBeDefined()
+    expect(page).not.toContain('transform:')
+    expect(Number(page?.match(/opacity:\s*([\d.]+)/)?.[1])).toBeGreaterThanOrEqual(0.5)
+    expect(motionCss).toMatch(/\.mrr-content-enter\s*\{[^}]*animation:[^;]*backwards;/)
+  })
+
   it('旧令牌名没有残留', () => {
     expect(motionCss).not.toContain('--mrr-motion-fast')
     expect(motionCss).not.toContain('--mrr-motion-normal')

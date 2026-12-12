@@ -182,7 +182,7 @@ describe('chrome 86 color-mix 回退契约', () => {
     const css = read('views/statistics-detail/ArchiveDetailContent.vue')
     expect(css).toMatch(/\.folder-tab \{[^}]*background: var\(--mrr-muted\)/)
     expect(css).toMatch(/\.folder-card-body \{[^}]*background: var\(--mrr-card\)/)
-    expect(css).toContain('border-top: 2px solid var(--folder-strip, var(--folder-accent))')
+    expect(css).toContain('border-left: 3px solid var(--folder-strip, var(--folder-accent))')
     expect(css).not.toContain('color-mix(')
     expect(css).not.toContain('folder-selected-label')
   })

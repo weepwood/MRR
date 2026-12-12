@@ -595,27 +595,16 @@ onBeforeUnmount(deactivatePage)
         <div v-else-if="archiveDisplayMode === 'folder'" class="archive-grid">
           <article v-for="(item, index) in listData.list" :key="archiveKey(item, index)" class="archive-folder-card"
             :data-department-name="normalizeText(item.inpatientDepartment)">
-            <div class="folder-tab" aria-hidden="true" />
             <div class="folder-card-body">
-              <div class="folder-identity">
-                <header class="folder-top">
-                  <h3 class="folder-name">
-                    {{ normalizeText(item.patientName) === '-' ? '姓名未提供' : normalizeText(item.patientName) }}
-                  </h3>
-                  <p class="folder-page-count">
-                    <span>登记 {{ formatSummaryValue(item.pages) }} 页</span>
-                  </p>
-                </header>
-
-                <p class="folder-meta">
-                  <span v-if="normalizeText(item.inpatientDepartment) === '-' && formatDate(item.dischargeDate) === '-'">科室、出院日期未提供</span>
-                  <template v-else>
-                    <span class="folder-department">{{ normalizeText(item.inpatientDepartment) === '-' ? '科室未提供' : normalizeText(item.inpatientDepartment) }}</span>
-                    <span class="folder-meta-dot" aria-hidden="true" />
-                    <span>出院 <time class="folder-date">{{ formatDate(item.dischargeDate) }}</time></span>
-                  </template>
+              <header class="folder-top">
+                <span class="folder-tab">#{{ tableIndex(index) }}</span>
+                <h3 class="folder-name">
+                  {{ normalizeText(item.patientName) === '-' ? '姓名未提供' : normalizeText(item.patientName) }}
+                </h3>
+                <p class="folder-page-count">
+                  <span>登记 {{ formatSummaryValue(item.pages) }} 页</span>
                 </p>
-              </div>
+              </header>
 
               <dl class="folder-codes">
                 <div class="folder-code">
@@ -641,7 +630,13 @@ onBeforeUnmount(deactivatePage)
               </dl>
 
               <footer class="folder-footer">
-                <span class="folder-index">#{{ tableIndex(index) }}</span>
+                <p class="folder-meta">
+                  <span v-if="normalizeText(item.inpatientDepartment) === '-' && formatDate(item.dischargeDate) === '-'">科室、出院日期未提供</span>
+                  <template v-else>
+                    <span class="folder-department">{{ normalizeText(item.inpatientDepartment) === '-' ? '科室未提供' : normalizeText(item.inpatientDepartment) }}</span>
+                    <span class="folder-discharge">出院 <time class="folder-date">{{ formatDate(item.dischargeDate) }}</time></span>
+                  </template>
+                </p>
                 <el-button class="folder-action" text type="primary" @click.stop="openArchive(item)">
                   查看影像
                   <FaIcon name="i-lucide:arrow-right" class="folder-action-icon" aria-hidden="true" />
@@ -780,52 +775,23 @@ onBeforeUnmount(deactivatePage)
   cursor: pointer;
 }
 
-/* A short stationary tab retains the folder metaphor without stacked shadows. */
+/* 让科室色签承载顺序号，不另占一行，也不把卡面伪装成按钮。 */
 .archive-folder-card {
   --folder-accent: var(--color-primary);
 
-  position: relative;
   display: grid;
   min-width: 0;
-
-  /* Expose a real folder tab, instead of a 4px sliver hidden by the card. */
-  padding-top: var(--mrr-space-2);
-  isolation: isolate;
-}
-
-.folder-tab {
-  position: absolute;
-  top: 0;
-  left: var(--mrr-space-3);
-  width: 64px;
-  height: var(--mrr-space-3);
-  pointer-events: none;
-  background: var(--mrr-muted);
-  border: 1px solid var(--mrr-border);
-  border-top: 2px solid var(--folder-strip, var(--folder-accent));
-  border-radius: var(--mrr-radius-sm) var(--mrr-radius-sm) 0 0;
 }
 
 .folder-card-body {
-  position: relative;
   display: grid;
   grid-template-rows: auto 1fr auto;
   gap: var(--mrr-space-3);
   min-width: 0;
-  padding: var(--mrr-space-4);
-  overflow: hidden;
+  padding: var(--mrr-space-3) var(--mrr-card-inset);
   background: var(--mrr-card);
   border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-card);
-
-  /* The card is not a button; only its explicit actions provide hover feedback. */
-  box-shadow: none;
-}
-
-.folder-identity {
-  display: grid;
-  gap: var(--mrr-space-2);
-  min-width: 0;
 }
 
 .folder-top,
@@ -836,49 +802,43 @@ onBeforeUnmount(deactivatePage)
   align-items: center;
 }
 
-.folder-index {
+.folder-tab {
+  flex: none;
+  padding-inline: var(--mrr-space-2);
   font-family: var(--mrr-font-mono);
   font-size: var(--mrr-font-size-xs);
-  font-weight: 400;
   font-variant-numeric: tabular-nums;
+  line-height: 1.75;
   color: var(--text-secondary);
+  background: var(--mrr-muted);
+  border-left: 3px solid var(--folder-strip, var(--folder-accent));
+  border-radius: var(--mrr-radius-sm);
 }
 
 .folder-name {
-  flex: 1 1 110px;
+  flex: 1 1 5em;
   min-width: 0;
   margin: 0;
   font-size: var(--mrr-font-size-lg);
-  font-weight: 650;
+  font-weight: var(--mrr-font-weight-heading);
   line-height: 1.4;
   color: var(--text-primary);
   overflow-wrap: anywhere;
 }
 
 .folder-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--mrr-space-1) var(--mrr-space-2);
-  align-items: center;
+  display: grid;
+  flex: 1 1 10em;
   min-width: 0;
   margin: 0;
   font-size: var(--mrr-font-size-sm);
-  color: var(--text-secondary);
-}
-
-.folder-department {
-  min-width: 0;
-  font-weight: 500;
+  line-height: 1.5;
   color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
 
-.folder-meta-dot {
-  width: 3px;
-  height: 3px;
-  background: currentcolor;
-  border-radius: 50%;
-  opacity: 0.6;
+.folder-discharge {
+  font-size: var(--mrr-font-size-xs);
 }
 
 .folder-date {
@@ -887,11 +847,12 @@ onBeforeUnmount(deactivatePage)
 
 .folder-codes {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--mrr-space-3);
-  padding: var(--mrr-space-3) 0 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr));
+  gap: var(--mrr-space-2);
+  align-content: start;
+  padding-block: var(--mrr-space-2);
   margin: 0;
-  border-top: 1px solid var(--mrr-shell-divider);
+  border-block: 1px solid var(--mrr-shell-divider);
 }
 
 .folder-code {
@@ -924,8 +885,6 @@ onBeforeUnmount(deactivatePage)
 }
 
 .folder-copy {
-  position: relative;
-  z-index: 1;
   display: inline-grid;
   flex: none;
   place-items: center;
@@ -956,27 +915,28 @@ onBeforeUnmount(deactivatePage)
 }
 
 .folder-copy:hover {
-  color: var(--folder-accent);
+  color: var(--mrr-tone-primary-ink);
   background: var(--mrr-muted);
 }
 
+.folder-action:focus-visible,
 .folder-copy:focus-visible {
   outline: 2px solid var(--mrr-ring);
   outline-offset: 1px;
 }
 
 .folder-page-count {
-  flex: none;
+  min-width: 0;
   margin: 0 0 0 auto;
   font-size: var(--mrr-font-size-sm);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .folder-action {
-  position: relative;
-  z-index: 1;
+  flex: none;
   margin-left: auto;
   font-weight: 500;
 }

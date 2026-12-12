@@ -58,6 +58,10 @@ const names = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
 const archiveTypes = new Set(['ZIP', '7Z', 'RAR', 'GZ', 'TAR'])
 const documentTypes = new Set(['PDF', 'TXT', 'CSV', 'DOC', 'DOCX', 'XLS', 'XLSX'])
 const mode = ref<'icons' | 'details'>('details')
+const displayModes = [
+  { value: 'icons', label: '图标' },
+  { value: 'details', label: '详细列表' },
+]
 const sort = ref<{ key: SortKey, ascending: boolean }>({ key: 'name', ascending: true })
 const filePane = ref<HTMLElement>()
 const detailsPane = ref<HTMLElement>()
@@ -405,16 +409,14 @@ onBeforeUnmount(() => {
             </button>
           </template>
         </nav>
-        <div class="listing-controls">
-          <el-button-group aria-label="显示方式">
-            <el-button :icon="LayoutGrid" aria-label="图标视图" title="图标视图" :aria-pressed="mode === 'icons'" :type="mode === 'icons' ? 'primary' : 'default'" plain @click="mode = 'icons'">
-              图标
-            </el-button>
-            <el-button :icon="List" title="详细列表" aria-label="列表视图" :aria-pressed="mode === 'details'" :type="mode === 'details' ? 'primary' : 'default'" plain @click="mode = 'details'">
-              详细列表
-            </el-button>
-          </el-button-group>
-        </div>
+        <el-segmented v-model="mode" class="listing-controls" size="small" aria-label="显示方式" :options="displayModes">
+          <template #default="{ item }">
+            <span class="listing-mode">
+              <component :is="item.value === 'icons' ? LayoutGrid : List" :size="14" aria-hidden="true" />
+              {{ item.label }}
+            </span>
+          </template>
+        </el-segmented>
       </div>
 
       <div v-if="error" class="browser-notice" role="status">
@@ -591,7 +593,6 @@ onBeforeUnmount(() => {
 .navigation-bar,
 .location-bar,
 .listing-toolbar,
-.listing-controls,
 .browser-notice,
 .browser-footer,
 .page-statistics,
@@ -671,8 +672,19 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
-.location-bar > .el-button-group,
-.listing-controls > .el-button-group {
+.listing-mode {
+  display: inline-flex;
+  gap: var(--mrr-space-1);
+  align-items: center;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.listing-controls {
+  flex: none;
+}
+
+.location-bar > .el-button-group {
   display: inline-flex;
   flex: none;
 }
@@ -1145,8 +1157,7 @@ onBeforeUnmount(() => {
     margin-left: auto;
   }
 
-  .source-actions :deep(.el-button),
-  .listing-controls :deep(.el-button) {
+  .source-actions :deep(.el-button) {
     padding-inline: var(--mrr-space-2);
   }
 

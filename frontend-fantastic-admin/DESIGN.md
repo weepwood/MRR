@@ -238,7 +238,7 @@ tokens.css（语义令牌，唯一数值源）
 
 **共享组件内置的状态动效**（页面不需要再写）：
 
-- `MrrPageShell` 的直接子区块入场：opacity + 4px 上移，stagger 依次播放，`fill-mode: backwards`，结束后不残留 transform；KeepAlive 重新激活时自动重播；嵌套壳层只播外层。
+- `MrrPageShell` 的直接子区块入场：原位提亮（初始透明度 0.56），stagger 最多延迟 60ms，`fill-mode: backwards`，全程不改变 fixed 定位基准；含独立入场的容器用 `mrr-page-enter-skip` 避免双播；KeepAlive 重新激活时自动重播；嵌套壳层只播外层。
 - `MrrStatusTag` 的「进行中」光圈：识别为运行中 / 处理中的状态自动开启（显式 `tone` 时用 `live` 控制）；状态仍由文字与语义色表达，强制颜色模式下隐藏。
 - `MrrMetricCard` 的数值更新提示：首屏不播，`value` 变化后主色浅底从数字背后淡出一次。
 - `MrrFilterBar` 的高级筛选展开 / 收起：临界阻尼弹簧（ω = 27）驱动高度，开合约 200ms，残余不足 1px 直接归位；面板的行间距与分区内边距都放在被裁剪的内容里，折叠完成切 `display: none` 不会因为丢掉一行 flex gap 而突跳。

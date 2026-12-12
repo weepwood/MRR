@@ -104,7 +104,7 @@ test('窄屏使用键盘打开目录，关闭预览会取消旧文件请求', as
     pending = route
   })
   await page.goto('/nginx-browser')
-  await page.getByRole('button', { name: '列表视图' }).click()
+  await page.getByRole('radiogroup', { name: '显示方式' }).getByText('详细列表', { exact: true }).click()
   await page.getByRole('table', { name: '文件列表' }).getByRole('button', { name: '样例目录' }).press('Enter')
   await page.getByRole('table', { name: '文件列表' }).getByRole('button', { name: 'page-1.png' }).click()
   const details = page.getByRole('complementary', { name: '文件详情' })

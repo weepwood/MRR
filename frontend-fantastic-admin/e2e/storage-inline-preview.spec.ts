@@ -179,7 +179,7 @@ for (const fixture of cases) {
     await expect(entry).toBeFocused()
     await expect(entry).toHaveAttribute('aria-pressed', 'false')
     await expect(details.getByRole('img')).toHaveCount(0)
-    await page.getByRole('button', { name: '图标视图' }).click()
+    await page.getByRole('radiogroup', { name: '显示方式' }).getByText('图标', { exact: true }).click()
     for (const width of [1100, 760, 390]) {
       await page.setViewportSize({ width, height: 840 })
       await expect.poll(() => browser.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth + 1)).toBe(true)

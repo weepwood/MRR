@@ -526,7 +526,7 @@ onUnmounted(pause)
           <el-table-column v-bind="tableSequenceColumn()" />
           <el-table-column prop="check_name" label="检查项" min-width="220" />
           <el-table-column prop="check_code" label="代码" min-width="210" />
-          <el-table-column label="级别" width="110" class-name="mrr-table-status-column">
+          <el-table-column label="级别" width="128" class-name="mrr-table-status-column">
             <template #default="scope">
               <MrrStatusTag :tone="scope.row.severity === 'CRITICAL' ? 'danger' : 'warning'" :label="scope.row.severity" />
             </template>
@@ -544,7 +544,7 @@ onUnmounted(pause)
         <AppError v-else-if="!issuesReady" size="compact" message="尚未取得异常样本" @retry="loadAll()" />
         <el-table v-else :data="qualityIssues" stripe border max-height="460" empty-text="没有异常样本">
           <el-table-column v-bind="tableSequenceColumn()" />
-          <el-table-column prop="severity" label="级别" width="100" class-name="mrr-table-status-column">
+          <el-table-column prop="severity" label="级别" width="128" class-name="mrr-table-status-column">
             <template #default="scope">
               <MrrStatusTag :tone="scope.row.severity === 'CRITICAL' ? 'danger' : 'warning'" :label="scope.row.severity" />
             </template>

@@ -79,15 +79,12 @@ type PageWidth = 'fluid' | 'standard' | 'narrow'
   animation-delay: var(--mrr-motion-stagger);
 }
 
-.mrr-page-shell > :nth-child(3):not(.el-overlay) {
+.mrr-page-shell > :nth-child(n + 3):not(.el-overlay) {
   animation-delay: calc(var(--mrr-motion-stagger) * 2);
 }
 
-.mrr-page-shell > :nth-child(n + 4):not(.el-overlay) {
-  animation-delay: calc(var(--mrr-motion-stagger) * 2);
-}
-
-/* 嵌套壳层（监控聚合页）只由外层播放一次，避免同一区块淡入两遍。 */
+/* 自带分组入场的容器与嵌套壳层只播放一层，避免透明度相乘。 */
+.mrr-page-shell > .mrr-page-enter-skip,
 .mrr-page-shell .mrr-page-shell > :not(.el-overlay) {
   animation: none;
 }

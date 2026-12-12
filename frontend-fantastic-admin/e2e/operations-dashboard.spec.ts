@@ -523,3 +523,28 @@ test('完整性覆盖率按比例显示，刷新失败后隐藏旧快照并支�
   await panel.getByRole('button', { name: '刷新', exact: true }).click()
   await expect(panel.getByText('75.00%', { exact: true })).toBeVisible()
 })
+
+test('运维筛选和 Nginx 命令在四档宽度内不遮挡', async ({ page }) => {
+  await page.goto('/operations-center')
+  const ranges = page.getByRole('radiogroup', { name: '熔断事件时间范围' })
+  await expect(ranges).toBeVisible()
+  await expect(page.locator('.nginx-config-status .mrr-status-tag')).toBeVisible()
+
+  for (const width of [1440, 1100, 760, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(() => page.evaluate(() => {
+      function clean(root: string, selector: string, count: number) {
+        const host = document.querySelector(root)!
+        const box = host.getBoundingClientRect()
+        const controls = Array.from(host.querySelectorAll(selector), el => el.getBoundingClientRect())
+        return controls.length === count && controls.every((a, index) =>
+          a.width > 0 && a.left >= box.left - 1 && a.right <= box.right + 1
+          && controls.slice(index + 1).every(b => Math.min(a.right, b.right) - Math.max(a.left, b.left) <= 1
+            || Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) <= 1))
+      }
+
+      return clean('.circuit-history-filters', '.el-segmented, .el-select, .mrr-filter-bar__actions > button', 5)
+        && clean('.nginx-actions', 'button', 4)
+    }), { message: `${width}px：同组控件不得重叠或越出容器` }).toBe(true)
+  }
+})

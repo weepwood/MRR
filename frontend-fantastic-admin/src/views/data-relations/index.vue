@@ -623,7 +623,7 @@ onMounted(() => {
                   </div>
                 </template>
               </el-table-column>
-              <el-table-column label="级别" width="100" class-name="mrr-table-status-column">
+              <el-table-column label="级别" width="128" class-name="mrr-table-status-column">
                 <template #default="{ row }">
                   <MrrStatusTag :label="row.severity" :tone="row.severity === 'CRITICAL' ? 'danger' : 'warning'" />
                 </template>
@@ -976,7 +976,7 @@ onMounted(() => {
                   </div>
                 </template>
               </el-table-column>
-              <el-table-column label="严重程度" width="120" class-name="mrr-table-status-column">
+              <el-table-column label="严重程度" width="128" class-name="mrr-table-status-column">
                 <template #default="{ row }">
                   <MrrStatusTag :label="row.severity" :tone="row.severity === 'CRITICAL' ? 'danger' : 'warning'" />
                 </template>

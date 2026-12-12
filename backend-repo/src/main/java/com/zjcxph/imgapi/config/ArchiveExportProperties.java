@@ -22,6 +22,14 @@ public class ArchiveExportProperties {
     private int workerCoreSize = 1;
     private int workerMaxSize = 2;
     private int workerQueueCapacity = 20;
+    /** 整档元数据候选行预算，0 保持历史不限制张数的行为。独立于选页及输出字节配额。 */
+    private int maxWholeArchiveItems;
+
+    public void setMaxWholeArchiveItems(int maximum) {
+        if (maximum < 0) throw new IllegalArgumentException("整档导出张数上限不能为负数");
+        this.maxWholeArchiveItems = maximum;
+    }
+
     private int asyncItemThreshold = 500;
     private long asyncEstimatedBytesThreshold = 1024L * 1024 * 1024;
     private int asyncSourceCountThreshold = 2;

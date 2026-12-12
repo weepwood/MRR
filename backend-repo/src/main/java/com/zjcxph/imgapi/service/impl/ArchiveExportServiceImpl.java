@@ -78,7 +78,10 @@ public class ArchiveExportServiceImpl implements ArchiveExportService {
         ArchiveExportSummary summary = scanService.getLinkedArchiveExportSummaryByCode(
                 normalizedBah, MedicalRecordCodeUtils.toSearchTerm(normalizedBah),
                 normalizedSjh, MedicalRecordCodeUtils.toSearchTerm(normalizedSjh));
-        // Legacy/unlinked data must still pass the original full lookup and ambiguity checks.
+        if (summary != null) {
+            ArchiveImageReadGuard.requireExportBudget(summary.itemCount(), exportProperties.getMaxWholeArchiveItems());
+        }
+        // Legacy/unlinked data must still pass the guarded, projected export lookup.
         return summary != null ? summary : ArchiveExportService.super.summarizeArchive(bah, sjh);
     }
 
@@ -108,11 +111,12 @@ public class ArchiveExportServiceImpl implements ArchiveExportService {
         ArchiveImageReadGuard.requireValidSelector(bah,sjh);
         String normalizedBah = MedicalRecordCodeUtils.normalizeOrEmpty(bah);
         String normalizedSjh = MedicalRecordCodeUtils.normalizeOrEmpty(sjh);
-        List<Scan> queried = scanService.getFreshImageListByCode(
+        List<Scan> queried = scanService.getFreshExportImagesByCode(
                 normalizedBah,
                 MedicalRecordCodeUtils.toSearchTerm(normalizedBah),
                 normalizedSjh,
-                MedicalRecordCodeUtils.toSearchTerm(normalizedSjh)
+                MedicalRecordCodeUtils.toSearchTerm(normalizedSjh),
+                exportProperties.getMaxWholeArchiveItems()
         );
         if (queried == null) throw new BusinessException(409,"影像查询结果异常，请重新核实");
         ArchiveImageReadGuard.requireMatchingImages(queried,normalizedBah,normalizedSjh);
@@ -124,9 +128,10 @@ public class ArchiveExportServiceImpl implements ArchiveExportService {
     @Override
     public BatchZipExport prepareExternalArchive(String bah, String sjh) {
         String expected = com.zjcxph.imgapi.security.ExternalArchiveGrant.keyOf(bah, sjh);
-        List<Scan> fresh = scanService.getFreshImageListByCode(
+        List<Scan> fresh = scanService.getFreshExportImagesByCode(
                 MedicalRecordCodeUtils.normalizeOrEmpty(bah), MedicalRecordCodeUtils.toSearchTerm(bah),
-                MedicalRecordCodeUtils.normalizeOrEmpty(sjh), MedicalRecordCodeUtils.toSearchTerm(sjh));
+                MedicalRecordCodeUtils.normalizeOrEmpty(sjh), MedicalRecordCodeUtils.toSearchTerm(sjh),
+                exportProperties.getMaxWholeArchiveItems());
         List<Scan> scans = new ArrayList<>();
         if (fresh != null) for (Scan scan : fresh) {
             if (scan != null && expected.equals(com.zjcxph.imgapi.security.ExternalArchiveGrant.keyOf(scan.getBah(), scan.getSjh()))) {

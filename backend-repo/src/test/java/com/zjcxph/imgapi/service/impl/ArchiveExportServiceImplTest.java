@@ -42,7 +42,7 @@ class ArchiveExportServiceImplTest {
     void externalArchiveExportUsesFreshExactScopeAndExcludesAliasRows() {
         var allowed=scan(1,1L,"00789508","",1,"allowed.jpg");
         var other=scan(2,2L,"789508","",1,"other.jpg");
-        when(scanService.getFreshImageListByCode("00789508","789508","","")).thenReturn(List.of(allowed,other));
+        when(scanService.getFreshExportImagesByCode("00789508","789508","","",0)).thenReturn(List.of(allowed,other));
         var export=new ArchiveExportServiceImpl(scanService,imageStorage).prepareExternalArchive("00789508","");
         assertThat(export.items()).extracting(PathDO::getScanId).containsExactly(1);
     }
@@ -50,7 +50,7 @@ class ArchiveExportServiceImplTest {
     @Test
     void prepareArchiveConvertsScansToStorageLocations() {
         Scan scan = scan(1, 1L, "00789508", "", 1, "page.jpg");
-        when(scanService.getFreshImageListByCode("00789508", "789508", "", ""))
+        when(scanService.getFreshExportImagesByCode("00789508", "789508", "", "", 0))
                 .thenReturn(List.of(scan));
         ArchiveExportServiceImpl service = new ArchiveExportServiceImpl(scanService, imageStorage);
 
@@ -67,7 +67,7 @@ class ArchiveExportServiceImplTest {
     @Test
     void fullArchivePreparationReadsFreshRowsInsteadOfCachedList() {
         Scan current = scan(2, 1L, "00789508", "", 1, "current.jpg");
-        when(scanService.getFreshImageListByCode("00789508","789508","","")).thenReturn(List.of(current));
+        when(scanService.getFreshExportImagesByCode("00789508","789508","","",0)).thenReturn(List.of(current));
         var export = new ArchiveExportServiceImpl(scanService,imageStorage).prepareArchive("00789508","");
         assertThat(export.items()).extracting(PathDO::getScanId).containsExactly(2);
         org.mockito.Mockito.verify(scanService,org.mockito.Mockito.never())
@@ -76,7 +76,7 @@ class ArchiveExportServiceImplTest {
 
     @Test
     void fullArchivePreparationRejectsInconsistentFreshRowsAtConsumerBoundary() {
-        when(scanService.getFreshImageListByCode("10000001","10000001","20000001","20000001"))
+        when(scanService.getFreshExportImagesByCode("10000001","10000001","20000001","20000001",0))
                 .thenReturn(List.of(scan(1,1L,"10000002","20000001",1,"wrong.jpg")));
         assertThatThrownBy(()->new ArchiveExportServiceImpl(scanService,imageStorage)
                 .prepareArchive("10000001","20000001")).isInstanceOf(BusinessException.class);

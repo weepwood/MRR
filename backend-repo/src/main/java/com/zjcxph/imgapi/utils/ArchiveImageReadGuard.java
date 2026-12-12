@@ -24,6 +24,16 @@ public final class ArchiveImageReadGuard {
         if (!valid) throw new BusinessException(400,"请输入有效的病案号或上架号");
     }
 
+    public static final String EXPORT_ITEM_LIMIT = "WHOLE_ARCHIVE_ITEM_LIMIT";
+    public static final String EXPORT_ITEM_LIMIT_MESSAGE = "整档影像数量超过导出上限，请选页分批导出或联系管理员";
+
+    public static void requireExportBudget(int count, int maximum) {
+        if (maximum < 0) throw new IllegalArgumentException("整档导出张数上限不能为负数");
+        if (maximum > 0 && count > maximum) {
+            throw new BusinessException(413, EXPORT_ITEM_LIMIT_MESSAGE, EXPORT_ITEM_LIMIT);
+        }
+    }
+
     public static void requireCompleteLinks(boolean hasOutsideActiveScan) {
         if (hasOutsideActiveScan) {
             throw new BusinessException(409, "影像关联不完整或存在其他归属，请联系管理员核实后重试");

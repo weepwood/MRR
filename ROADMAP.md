@@ -4,6 +4,7 @@
 
 | 优先级 | 当前任务 | 状态 / 停止条件 |
 |---|---|---|
+| P1 | [迁移与整档导出审查](docs/engineering/archive-export-projection-20261212.md) | 本地已完成：[整案上传限定唯一住院](docs/engineering/oss-manual-archive-scope.md) ea76f68d、[运行期未领取任务对账](docs/engineering/archive-export-runtime-recovery-20261213.md) 5a6efa50、[写入结果与缓存失效](docs/engineering/oss-manual-outcomes.md) 70ee984d、整档元数据窄投影和可选张数预算（默认 0 不限张数）。运行期只核对 PENDING，不能接管归属不明的 PROCESSING。未做全量重构，未启用生产变更。 |
 | P2 | [OSS 与 Nginx 文件浏览](docs/design/storage-browser-20261212.md) | 本地完成来源、列表、概览与详情打磨，保留原只读访问和路径定位。 |
 | P2 | [大病案缩略图与复杂页面优化](docs/design/frontend-workspaces-20261212.md) | 本地完成影像优化 d707a2de、三个工作台组件拆分、状态样式和覆盖率修正。 |
 | P2 | [独立页面设计统一与影像预览](docs/design/standalone-pages-20261212.md) | 本地完成查询、结果和公开状态页适配，后续评估大病案渲染和复杂页面拆分。 |

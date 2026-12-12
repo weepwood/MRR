@@ -36,6 +36,10 @@ public interface ScanService {
     List<Scan> getFreshImageListByCode(String normalizedBah, String bahSearchCode,
                                       String normalizedSjh, String sjhSearchCode);
 
+    /** Uncached export projection only. Never returns a truncated result. */
+    List<Scan> getFreshExportImagesByCode(String normalizedBah, String bahSearchCode,
+                                         String normalizedSjh, String sjhSearchCode, int maxItems);
+
     List<PathDO> getImagePathList(List<String> ids);
 
     List<Scan> findActiveByIds(List<Integer> ids);

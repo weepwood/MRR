@@ -95,6 +95,7 @@ class ArchiveLookupBoundaryPostgresqlIT extends PostgresqlIntegrationTestSupport
         assertIncomplete(() -> service.getImageLookupByBAH("8371", "8371"));
         assertIncomplete(() -> service.getImageLookupByCode("8371", "8371", "", ""));
         assertIncomplete(() -> service.getFreshImageListByCode("8371", "8371", "", ""));
+        assertIncomplete(() -> service.getFreshExportImagesByCode("8371", "8371", "", "", 2));
         assertIncomplete(() -> service.getLinkedArchiveExportSummaryByCode("8371", "8371", "", ""));
         assertThat(jdbcTemplate.update("UPDATE app.mr_scan SET archive_id=? WHERE folder='partial' AND archive_id IS NULL", archive)).isOne();
         sqlSession.clearCache(); // direct JDBC write in the same test transaction
@@ -118,6 +119,7 @@ class ArchiveLookupBoundaryPostgresqlIT extends PostgresqlIntegrationTestSupport
         jdbcTemplate.update("UPDATE app.mr_scan SET uploadflag=1 WHERE archive_id=? AND pages=2",other);
         sqlSession.clearCache();
         assertIncomplete(() -> service.getFreshImageListByCode("10000811","10000811","8372","8372"));
+        assertIncomplete(() -> service.getFreshExportImagesByCode("10000811","10000811","8372","8372", 2));
         assertIncomplete(() -> service.getLinkedArchiveExportSummaryByCode("","","8372","8372"));
     }
 
@@ -271,6 +273,34 @@ class ArchiveLookupBoundaryPostgresqlIT extends PostgresqlIntegrationTestSupport
                 .containsExactly("matching-encounter.jpg", "different-encounter.jpg");
         assertThatThrownBy(() -> reads().getFreshImageListByCode("10000082", "10000082", "1821", "1821"))
                 .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(error.getCode()).isEqualTo(409));
+    }
+
+    @Test
+    void exportQueriesApplyTheProbeInSqlWithoutChangingEncounterOrPageOrder() {
+        Long archive = insertArchive("10000083", "00001831");
+        insertScan("10000083", "00001831", "second.jpg", 2, "export-projection");
+        insertScan("10000083", "00001831", "first.jpg", 1, "export-projection");
+        insertScan("10000083", "00001831", "last.jpg", 3, "export-projection");
+        insertScan("10000083", "00001831", "inactive.jpg", 4, "export-projection", 0);
+        insertScan("10000083", "00001832", "other.jpg", 1, "export-projection");
+        jdbcTemplate.update("UPDATE app.mr_scan SET file_size=23 WHERE archive_id=? AND pages=1", archive);
+        assertThat(scanMapper.findExportByArchiveId(archive, 2L).getFirst()).satisfies(scan -> {
+            assertThat(scan.getFileSize()).isEqualTo(23L);
+            assertThat(scan.getFolder()).isEqualTo("export-projection");
+            assertThat(scan.getArchiveId()).isEqualTo(archive);
+            assertThat(scan.getBrxh()).isEqualTo("BRXH-first.jpg");
+            assertThat(scan.getUploadFlag()).isNull();
+        });
+        assertThat(scanMapper.findExportByArchiveId(archive, 2L)).extracting(Scan::getFilename)
+                .containsExactly("first.jpg", "second.jpg");
+        assertThat(scanMapper.findExportByCode("10000083", "10000083", "1831", "1831", 2L))
+                .extracting(Scan::getFilename).containsExactly("first.jpg", "second.jpg");
+        assertThat(scanMapper.findExportByCode("10000083", "10000083", "1831", "1831", 0L))
+                .extracting(Scan::getFilename).containsExactly("first.jpg", "second.jpg", "last.jpg");
+        assertThat(reads().getFreshExportImagesByCode("10000083", "10000083", "1831", "1831", 3))
+                .extracting(Scan::getFilename).containsExactly("first.jpg", "second.jpg", "last.jpg");
+        assertThatThrownBy(() -> reads().getFreshExportImagesByCode("10000083", "10000083", "1831", "1831", 1))
+                .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getCode()).isEqualTo(413));
     }
 
     @Test

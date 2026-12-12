@@ -106,6 +106,25 @@ class ArchiveExportJobFailureTest {
     }
 
     @Test
+    void oversizedWholeArchiveFailsBeforeOutputAndDoesNotReportAByteQuota() {
+        var repository = mock(ArchiveExportJobRepository.class);
+        var exporter = mock(ArchiveExportService.class);
+        var files = mock(ArchiveExportTempFileManager.class);
+        var job = cancellableJob("PENDING");
+        job.setScope("WHOLE_ARCHIVE"); job.setBah("123"); job.setSjh("");
+        when(repository.findById(job.getId())).thenReturn(Optional.of(job));
+        when(repository.markProcessing(eq(job.getId()), any(), any(), any())).thenReturn(1);
+        when(exporter.prepareArchive("123", "")).thenThrow(new com.zjcxph.imgapi.exception.BusinessException(
+                413, "synthetic-private-detail", "WHOLE_ARCHIVE_ITEM_LIMIT"));
+        var service = new ArchiveExportJobService(exporter, repository, files, new ArchiveExportProperties(),
+                Runnable::run, com.zjcxph.imgapi.support.ArchiveExportAccessFixtures.allow());
+        ReflectionTestUtils.invokeMethod(service, "runJob", job.getId());
+        verify(repository).markFailed(eq(job.getId()), eq("整档影像数量超过导出上限，请选页分批导出或联系管理员"), any());
+        verify(repository, never()).updatePlan(anyString(), anyInt(), anyLong(), anyString());
+        verifyNoInteractions(files);
+    }
+
+    @Test
     void cancellationBetweenReadAndClaimDoesNotRetainAWorkerFlag() {
         ArchiveExportJobRepository repository = mock(ArchiveExportJobRepository.class);
         ArchiveExportService exporter = mock(ArchiveExportService.class);

@@ -125,9 +125,7 @@ public interface ScanMapper {
     /**
      * 未完成 archive_id 关联的数据兼容查询。
      */
-    @Select("<script>"
-            + "SELECT * FROM mr_scan "
-            + "<where>"
+    String ACTIVE_BY_CODE = "<where>"
             + "uploadflag != 0 "
             + "<choose>"
             + "<when test='normalizedBah != null and normalizedBah != \"\" and normalizedSjh != null and normalizedSjh != \"\"'>"
@@ -143,8 +141,30 @@ public interface ScanMapper {
             + "<otherwise>AND 1 = 0</otherwise>"
             + "</choose>"
             + "</where>"
-            + " ORDER BY pages, id"
-            + "</script>")
+            + " ORDER BY pages, id";
+
+    // Only fields used by encounter validation, stable ordering and PathDO. A zero probe
+    // is the compatibility setting: PostgreSQL LIMIT NULL does not truncate the archive.
+    String EXPORT_COLUMNS = "id, archive_id, bah, sjh, pages, brxh, folder, filename, "
+            + "source_type, source_node, source_ref, oss_url, file_size";
+    String EXPORT_PROBE = " LIMIT NULLIF(#{probe}, 0)";
+
+    @Select("SELECT " + EXPORT_COLUMNS + " FROM mr_scan WHERE archive_id = #{archiveId} "
+            + "AND uploadflag != 0 ORDER BY pages, id" + EXPORT_PROBE)
+    @Options(timeout = 3, fetchSize = 256)
+    List<Scan> findExportByArchiveId(@Param("archiveId") Long archiveId, @Param("probe") long probe);
+
+    @Select("<script>SELECT " + EXPORT_COLUMNS + " FROM mr_scan " + ACTIVE_BY_CODE + EXPORT_PROBE + "</script>")
+    @Options(timeout = 3, fetchSize = 256)
+    List<Scan> findExportByCode(
+            @Param("normalizedBah") String normalizedBah,
+            @Param("bahSearchCode") String bahSearchCode,
+            @Param("normalizedSjh") String normalizedSjh,
+            @Param("sjhSearchCode") String sjhSearchCode,
+            @Param("probe") long probe
+    );
+
+    @Select("<script>SELECT * FROM mr_scan " + ACTIVE_BY_CODE + "</script>")
     List<Scan> findByCode(
             @Param("normalizedBah") String normalizedBah,
             @Param("bahSearchCode") String bahSearchCode,

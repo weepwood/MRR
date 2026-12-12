@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import static com.zjcxph.imgapi.dto.resp.ArchiveLookupResult.FallbackReason.ARCHIVE_HAS_NO_LINKED_SCANS;
@@ -151,6 +152,25 @@ public class ScanServiceImpl implements ScanService {
                         sjhSearchCode
                 )
         ).scans();
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<Scan> getFreshExportImagesByCode(String normalizedBah, String bahSearchCode,
+                                                String normalizedSjh, String sjhSearchCode, int maxItems) {
+        ArchiveImageReadGuard.requireValidSelector(normalizedBah, normalizedSjh);
+        ArchiveImageReadGuard.requireExportBudget(0, maxItems);
+        long probe = maxItems == 0 ? 0L : maxItems + 1L;
+        return performLookup(normalizedBah, bahSearchCode, normalizedSjh, sjhSearchCode,
+                id -> checkedExportRows(scanMapper.findExportByArchiveId(id, probe), maxItems),
+                () -> checkedExportRows(scanMapper.findExportByCode(normalizedBah, bahSearchCode,
+                        normalizedSjh, sjhSearchCode, probe), maxItems)).scans();
+    }
+
+    private List<Scan> checkedExportRows(List<Scan> rows, int maxItems) {
+        if (rows == null) throw new BusinessException(409, "影像查询结果异常，请重新核实");
+        ArchiveImageReadGuard.requireExportBudget(rows.size(), maxItems);
+        return rows;
     }
 
     @Override
@@ -326,6 +346,14 @@ public class ScanServiceImpl implements ScanService {
             String sjhSearchCode,
             Supplier<List<Scan>> legacyQuery
     ) {
+        return performLookup(normalizedBah, bahSearchCode, normalizedSjh, sjhSearchCode,
+                scanMapper::findActiveByArchiveId, legacyQuery);
+    }
+
+    private ArchiveLookupResult performLookup(
+            String normalizedBah, String bahSearchCode, String normalizedSjh, String sjhSearchCode,
+            Function<Long, List<Scan>> linkedQuery, Supplier<List<Scan>> legacyQuery
+    ) {
         ArchiveResolution resolution = resolveArchiveId(
                 normalizedBah,
                 bahSearchCode,
@@ -334,7 +362,7 @@ public class ScanServiceImpl implements ScanService {
         );
 
         if (resolution.archiveId() != null) {
-            List<Scan> linkedScans = safeList(scanMapper.findActiveByArchiveId(resolution.archiveId()));
+            List<Scan> linkedScans = safeList(linkedQuery.apply(resolution.archiveId()));
             if (!linkedScans.isEmpty()) {
                 if (linkedScans.stream().anyMatch(scan -> scan == null || !resolution.archiveId().equals(scan.getArchiveId()))) {
                     throw new BusinessException(409, "影像关联与主档不一致，请联系管理员");

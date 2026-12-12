@@ -69,16 +69,34 @@ public class ArchiveManifestService {
         return repository.history(archiveId,before).stream().map(Observation::from).toList();
     }
 
-    public ArchiveManifestRepository.Comparison compare(long archiveId, long baseVersion, long targetVersion) {
+    public record Comparison(long archiveId, long baseVersion, long targetVersion, int baseCount,
+                             int targetCount, int added, int removed, int changed, int unchanged,
+                             String digestComparison) {}
+
+    public record Segment(int number, int firstOrdinal, int lastOrdinal, int planned, int processed,
+                          int verified, int anomalies) {}
+
+    public record Report(long version, long archiveId, String status, int snapshotCount,
+                         int processed, int verified, int anomalies, boolean completeDigestAvailable,
+                         String updatedAt, List<Segment> segments, java.util.Map<String, Integer> anomalyCounts) {}
+
+    public Comparison compare(long archiveId, long baseVersion, long targetVersion) {
         if (archiveId <= 0 || baseVersion <= 0 || targetVersion <= 0 || baseVersion == targetVersion)
             throw new BusinessException(400, "请选择同一病案的两个不同版本");
         return repository.compare(archiveId,baseVersion,targetVersion)
+                .map(c -> new Comparison(c.archiveId(), c.baseVersion(), c.targetVersion(), c.baseCount(),
+                        c.targetCount(), c.added(), c.removed(), c.changed(), c.unchanged(), c.digestComparison()))
                 .orElseThrow(() -> new BusinessException(409, "版本不存在、已清理或不具备完整固定成员快照"));
     }
 
-    public ArchiveManifestRepository.Report report(long archiveId,long version) {
+    public Report report(long archiveId,long version) {
         if (archiveId<=0 || version<=0) throw new BusinessException(400,"无效病案或校验版本");
         return repository.report(archiveId,version)
+                .map(r -> new Report(r.version(), r.archiveId(), r.status(), r.snapshotCount(), r.processed(),
+                        r.verified(), r.anomalies(), r.completeDigestAvailable(), r.updatedAt(),
+                        r.segments().stream().map(part -> new Segment(part.number(), part.firstOrdinal(),
+                                part.lastOrdinal(), part.planned(), part.processed(), part.verified(),
+                                part.anomalies())).toList(), r.anomalyCounts()))
                 .orElseThrow(() -> new BusinessException(409,"版本不存在、已清理或固定成员与观察结果不一致"));
     }
 

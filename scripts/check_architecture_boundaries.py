@@ -4,19 +4,10 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTROLLERS = "backend-repo/src/main/java/com/zjcxph/imgapi/controller"
-# Existing export job access and public nested response types, pending separate compatibility work.
-LEGACY_REPOSITORIES = {
-    f"{CONTROLLERS}/ArchiveExportJobController.java": {"repository.ArchiveExportJobRepository"},
-    f"{CONTROLLERS}/ArchiveExportJobListController.java": {"repository.ArchiveExportJobRepository"},
-    f"{CONTROLLERS}/ArchiveManifestController.java": {
-        "repository.ArchiveManifestRepository.Comparison", "repository.ArchiveManifestRepository.Report",
-    },
-    f"{CONTROLLERS}/DataRelationController.java": {"repository.DataRelationRepository.ScanPage"},
-}
 
 
 def violations(root: Path, legacy: dict[str, set[str]] | None = None) -> list[str]:
-    legacy = LEGACY_REPOSITORIES if legacy is None else legacy
+    legacy = {} if legacy is None else legacy
     problems = []
     observed = {}
     mapper_types = {file.stem for file in (root / "backend-repo/src/main/java/com/zjcxph/imgapi/mapper").glob("*.java")}

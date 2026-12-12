@@ -32,6 +32,31 @@ class DataRelationServiceImplTest {
     }
 
     @Test
+    void scanPageKeepsNullPageCursorAndOnlyTheSixPublicFields() {
+        var row = new java.util.LinkedHashMap<String, Object>();
+        row.put("id", 12);
+        row.put("archiveId", 8L);
+        row.put("pages", null);
+        row.put("btype", 3);
+        row.put("uploadFlag", 1);
+        row.put("migrationStatus", "pending");
+        row.put("folder", "synthetic");
+        row.put("extra", "internal");
+        var cursor = new DataRelationRepository.ScanCursor(null, 12);
+        when(repository.activeScanPage(8, null, 9, 1))
+                .thenReturn(new DataRelationRepository.ScanPage(8, List.of(row), cursor));
+
+        var page = service.activeScanPage(8, null, 9, 1);
+        assertThat(page.archiveId()).isEqualTo(8L);
+        assertThat(page.nextCursor().pages()).isNull();
+        assertThat(page.nextCursor().id()).isEqualTo(12);
+        assertThat(page.rows()).hasSize(1);
+        assertThat(page.rows().getFirst()).containsOnlyKeys(
+                "id", "archiveId", "pages", "btype", "uploadFlag", "migrationStatus")
+                .containsEntry("pages", null).containsEntry("migrationStatus", "pending");
+    }
+
+    @Test
     void missingPostgresStatisticsRemainUnknownAndAreExcludedFromHealthScore() {
         when(repository.archiveCoverage("mr_statistics")).thenReturn(Map.of());
         when(repository.archiveCoverage("mr_archive_box_record")).thenReturn(Map.of());

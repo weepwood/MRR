@@ -22,6 +22,12 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend-repo"
 SCOPES = {
     "all": (),
+    "controller-repositories": (
+        "-Dtest=ArchiveExportJobDownloadTest,ArchiveExportJobOwnershipTest,ArchiveExportJobPolicyTest,"
+        "ArchiveManifestServiceTest,DataRelationServiceImplTest,DataRelationControllerTest,DiagnosticEndpointPermissionsTest",
+        "-Dit.test=ArchiveManifestPostgresqlIT,ArchiveExportJobStatePostgresqlIT,DataRelationOverviewPostgresqlIT,"
+        "BackendMixedHttpPostgresqlIT,InternalDisclosureAuditPostgresqlIT",
+    ),
     "controller-boundaries": (
         "-Dtest=PatientControllerTest,PatientServiceTest,PatientKeywordProtocolTest,PatientIdCardProtocolTest,ClassificationBoundaryTest",
         "-Dit.test=InternalDisclosureAuditPostgresqlIT,ClassificationAuditPostgresqlIT,AutomaticClassificationPostgresqlIT,"

@@ -250,7 +250,7 @@ class BackendMixedHttpPostgresqlIT extends PostgresqlIntegrationTestSupport {
             beans.registerSingleton("medicalAuditAdmissionInterceptor",new com.zjcxph.imgapi.audit.MedicalAuditAdmissionInterceptor(
                     beans.getBeanProvider(com.zjcxph.imgapi.audit.MedicalAuditAdmission.class),jdbc,transactionManager));
             beans.registerSingleton("exportController",new com.zjcxph.imgapi.controller.ArchiveExportJobController(
-                    service,repository,org.mockito.Mockito.mock(com.zjcxph.imgapi.service.DeploymentReadinessService.class)));
+                    service,org.mockito.Mockito.mock(com.zjcxph.imgapi.service.DeploymentReadinessService.class)));
         });
         var servlet = Tomcat.addServlet(context,"mvc",new DispatcherServlet(mvc));
         servlet.setLoadOnStartup(1); servlet.setAsyncSupported(true); context.addServletMappingDecoded("/","mvc");

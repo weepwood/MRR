@@ -93,10 +93,22 @@ public class DataRelationServiceImpl implements DataRelationService {
     }
 
     @Override
-    public DataRelationRepository.ScanPage activeScanPage(long archiveId,Integer afterPage,Integer afterId,int limit) {
+    public ScanPage activeScanPage(long archiveId,Integer afterPage,Integer afterId,int limit) {
         if(archiveId<=0 || limit<1 || limit>100 || (afterId!=null && afterId<=0) || (afterPage!=null && afterId==null))
             throw new BusinessException(400,"无效影像分页参数");
-        return repository.activeScanPage(archiveId,afterPage,afterId,limit);
+        var page = repository.activeScanPage(archiveId, afterPage, afterId, limit);
+        var next = page.nextCursor();
+        var rows = page.rows().stream().map(DataRelationServiceImpl::scanResponse).toList();
+        return new ScanPage(page.archiveId(), rows, next == null ? null : new ScanCursor(next.pages(), next.id()));
+    }
+
+    // Preserve nullable page numbers while keeping storage and identity columns out of this API.
+    private static Map<String, Object> scanResponse(Map<String, Object> row) {
+        var response = new LinkedHashMap<String, Object>();
+        for (String key : List.of("id", "archiveId", "pages", "btype", "uploadFlag", "migrationStatus")) {
+            response.put(key, row.get(key));
+        }
+        return response;
     }
 
     @Override

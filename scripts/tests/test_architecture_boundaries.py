@@ -2,7 +2,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from scripts.check_architecture_boundaries import LEGACY_REPOSITORIES, violations
+from scripts.check_architecture_boundaries import violations
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -11,12 +11,22 @@ class ArchitectureBoundaryTest(unittest.TestCase):
     def test_repository_has_no_new_boundary_violations(self):
         self.assertEqual(violations(ROOT), [])
 
-    def test_controllers_no_longer_need_legacy_mapper_allowances(self):
-        observed = {item.split(":")[0] for item in violations(ROOT, {})}
-        self.assertEqual(observed, set(LEGACY_REPOSITORIES))
-        for allowed in LEGACY_REPOSITORIES.values():
-            for edge in allowed:
-                self.assertTrue(edge.startswith("repository."), edge)
+    def test_controllers_need_no_data_access_exceptions(self):
+        self.assertEqual(violations(ROOT, {}), [])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            controllers = root / "backend-repo/src/main/java/com/zjcxph/imgapi/controller"
+            controllers.mkdir(parents=True)
+            for name, dependency in (
+                ("ArchiveExportJobController", "ArchiveExportJobRepository"),
+                ("ArchiveExportJobListController", "ArchiveExportJobRepository"),
+                ("ArchiveManifestController", "ArchiveManifestRepository.Report"),
+                ("DataRelationController", "DataRelationRepository.ScanPage"),
+            ):
+                path = controllers / f"{name}.java"
+                path.write_text(f"class {name} {{ com.zjcxph.imgapi.repository.{dependency} value; }}",
+                                encoding="utf-8")
+            self.assertEqual(len(violations(root)), 4)
 
     def test_controller_mapper_import_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -2,6 +2,9 @@ package com.zjcxph.imgapi.unit.controller;
 
 import com.zjcxph.imgapi.common.AuthSession;
 import com.zjcxph.imgapi.controller.ArchiveExportJobController;
+import com.zjcxph.imgapi.controller.ArchiveExportJobListController;
+import com.zjcxph.imgapi.exception.BusinessException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.zjcxph.imgapi.entity.ArchiveExportJob;
 import com.zjcxph.imgapi.interceptors.AuthorizationInterceptor;
 import com.zjcxph.imgapi.repository.ArchiveExportJobRepository;
@@ -21,6 +24,37 @@ class ArchiveExportJobDownloadTest {
     @TempDir Path directory;
 
     @Test
+    void listUsesTheSessionOwnerAndFormatPermissionBeforeReading() {
+        var repository = mock(ArchiveExportJobRepository.class);
+        var service = new ArchiveExportJobService(mock(com.zjcxph.imgapi.service.ArchiveExportService.class),
+                repository, null, new com.zjcxph.imgapi.config.ArchiveExportProperties(), Runnable::run,
+                com.zjcxph.imgapi.support.ArchiveExportAccessFixtures.allow());
+        var controller = new ArchiveExportJobListController(service);
+        var request = new MockHttpServletRequest();
+        assertThatThrownBy(() -> controller.listActive("ZIP", 5, request))
+                .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getCode()).isEqualTo(401));
+        var session = new AuthSession();
+        session.setId(71L);
+        session.setUsername("synthetic");
+        session.setPermissions(List.of("record:read", "record:download"));
+        request.setAttribute(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE, session);
+        assertThatThrownBy(() -> controller.listActive(" pdf ", 5, request))
+                .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getCode()).isEqualTo(403));
+        assertThatThrownBy(() -> controller.listActive("other", 5, request))
+                .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getCode()).isEqualTo(400));
+        verifyNoInteractions(repository);
+        var job = new ArchiveExportJob();
+        job.setId("synthetic-job");
+        job.setFormat("ZIP");
+        when(repository.findActiveByOwner(71L, "synthetic", "ZIP", 20)).thenReturn(List.of(job));
+        assertThat(controller.listActive(" zip ", 500, request).getData()).extracting("id")
+                .containsExactly("synthetic-job");
+        session.setPermissions(List.of("record:read", "record:pdf:export"));
+        controller.listActive("PDF", 0, request);
+        verify(repository).findActiveByOwner(71L, "synthetic", "PDF", 1);
+    }
+
+    @Test
     void pendingDownloadsPinFileAndLimitConcurrentRequests() throws Exception {
         var props = new com.zjcxph.imgapi.config.ArchiveExportProperties();
         props.setTempDirectory(directory.toString());
@@ -29,7 +63,7 @@ class ArchiveExportJobDownloadTest {
         var repository = mock(ArchiveExportJobRepository.class);
         var service = new ArchiveExportJobService(mock(com.zjcxph.imgapi.service.ArchiveExportService.class),
                 repository, files, props, Runnable::run, com.zjcxph.imgapi.support.ArchiveExportAccessFixtures.allow());
-        var controller = new ArchiveExportJobController(service, repository, mock(DeploymentReadinessService.class));
+        var controller = new ArchiveExportJobController(service, mock(DeploymentReadinessService.class));
         var session = new AuthSession();
         session.setId(1L); session.setUsername("synthetic-user");
         session.setPermissions(List.of("record:download"));
@@ -49,6 +83,7 @@ class ArchiveExportJobDownloadTest {
         // Unsatisfiable requests and rejected async tasks must release the pending file lease.
         assertThat(controller.download(job.getId(), "bytes=99-100", requests.get()).getStatusCode().value())
                 .isEqualTo(416);
+        verify(repository, never()).recordDownload(anyString());
         var rejectedRequest = requests.get();
         rejectedRequest.setAsyncSupported(true);
         var rejected = controller.download(job.getId(), null, rejectedRequest);
@@ -66,12 +101,15 @@ class ArchiveExportJobDownloadTest {
         });
         assertThat(manager.getConcurrentResult()).isInstanceOf(org.springframework.core.task.TaskRejectedException.class);
         rejectedRequest.getAsyncContext().complete();
+        verify(repository).recordDownload(job.getId());
+        doThrow(new IllegalStateException("synthetic")).doNothing().when(repository).recordDownload(job.getId());
         var first = controller.download(job.getId(), null, requests.get());
         var second = controller.download(job.getId(), "bytes=1-2", requests.get());
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.download(job.getId(), null, requests.get()))
                 .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class)
                 .satisfies(failure -> assertThat(((com.zjcxph.imgapi.exception.BusinessException)failure).getCode()).isEqualTo(429));
         assertThat(files.deleteManagedFile(file.toString())).isFalse();
+        verify(repository, times(3)).recordDownload(job.getId());
         var bytes = new ByteArrayOutputStream();
         first.getBody().writeTo(bytes);
         assertThat(bytes.toByteArray()).containsExactly((byte)1,(byte)2,(byte)3,(byte)4);
@@ -85,10 +123,8 @@ class ArchiveExportJobDownloadTest {
 
     @Test
     void staleIfRangeReturnsFullRepresentationAndMatchingTagReturnsPartial() throws Exception {
-        var service = mock(ArchiveExportJobService.class);
         var repository = mock(ArchiveExportJobRepository.class);
         var readiness = mock(DeploymentReadinessService.class);
-        var controller = new ArchiveExportJobController(service, repository, readiness);
         var session = new AuthSession();
         session.setPermissions(List.of("record:download"));
         var job = new ArchiveExportJob();
@@ -97,12 +133,15 @@ class ArchiveExportJobDownloadTest {
         job.setSha256("a".repeat(64));
         var file = directory.resolve("synthetic.zip");
         Files.write(file, new byte[]{1,2,3,4});
-        when(service.requireOwned(session, "job")).thenReturn(job);
         var props = new com.zjcxph.imgapi.config.ArchiveExportProperties();
         props.setTempDirectory(directory.toString());
         var files = new com.zjcxph.imgapi.service.impl.ArchiveExportTempFileManager(props);
         files.initialize();
-        when(service.openDownload(session, "job")).thenAnswer(call -> files.openDownload(file.toRealPath().toString(), 1L));
+        var service = spy(new ArchiveExportJobService(mock(com.zjcxph.imgapi.service.ArchiveExportService.class),
+                repository, files, props, Runnable::run, com.zjcxph.imgapi.support.ArchiveExportAccessFixtures.allow()));
+        doReturn(job).when(service).requireOwned(session, "job");
+        doAnswer(call -> files.openDownload(file.toRealPath().toString(), 1L)).when(service).openDownload(session, "job");
+        var controller = new ArchiveExportJobController(service, readiness);
         var request = new MockHttpServletRequest("GET", "/download");
         request.setAttribute(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE, session);
         request.addHeader("If-Range", "\"" + "b".repeat(64) + "\"");
@@ -118,6 +157,9 @@ class ArchiveExportJobDownloadTest {
         bytes.reset();
         part.getBody().writeTo(bytes);
         assertThat(bytes.toByteArray()).containsExactly((byte)2,(byte)3);
+        when(readiness.isReadOnly()).thenReturn(true);
+        var readOnly = controller.download("job", null, request);
+        readOnly.getBody().writeTo(new ByteArrayOutputStream());
         verify(repository, times(2)).recordDownload("job");
     }
 }

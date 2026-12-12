@@ -26,5 +26,8 @@ public interface DataRelationService {
     /** Bounded, read-only shelf-level evidence; absence is not proof of missing records. */
     List<Map<String,Object>> reconcileShelves(long from,long to);
 
-    com.zjcxph.imgapi.repository.DataRelationRepository.ScanPage activeScanPage(long archiveId,Integer afterPage,Integer afterId,int limit);
+    record ScanCursor(Integer pages, int id) {}
+    record ScanPage(long archiveId, List<Map<String, Object>> rows, ScanCursor nextCursor) {}
+
+    ScanPage activeScanPage(long archiveId,Integer afterPage,Integer afterId,int limit);
 }

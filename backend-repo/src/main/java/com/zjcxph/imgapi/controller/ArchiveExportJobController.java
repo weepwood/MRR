@@ -9,15 +9,12 @@ import com.zjcxph.imgapi.dto.resp.ArchiveExportJobResponse;
 import com.zjcxph.imgapi.entity.ArchiveExportJob;
 import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.interceptors.AuthorizationInterceptor;
-import com.zjcxph.imgapi.repository.ArchiveExportJobRepository;
 import com.zjcxph.imgapi.service.ArchiveExportJobService;
 import com.zjcxph.imgapi.service.DeploymentReadinessService;
 import com.zjcxph.imgapi.utils.HttpByteRange;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -41,21 +38,17 @@ import java.util.Locale;
 @RequirePermissions({"record:read"})
 public class ArchiveExportJobController {
 
-    private static final Logger logger = LoggerFactory.getLogger(ArchiveExportJobController.class);
     private static final int BUFFER_SIZE = 64 * 1024;
     private static final String PRIVATE_NO_STORE = "private, no-store, max-age=0";
 
     private final ArchiveExportJobService jobService;
-    private final ArchiveExportJobRepository jobRepository;
     private final DeploymentReadinessService readinessService;
 
     public ArchiveExportJobController(
             ArchiveExportJobService jobService,
-            ArchiveExportJobRepository jobRepository,
             DeploymentReadinessService readinessService
     ) {
         this.jobService = jobService;
-        this.jobRepository = jobRepository;
         this.readinessService = readinessService;
     }
 
@@ -153,24 +146,15 @@ public class ArchiveExportJobController {
                     : ResponseEntity.status(HttpStatus.PARTIAL_CONTENT), disposition, job, etag);
             if (range != null) builder.header(HttpHeaders.CONTENT_RANGE,
                     "bytes " + range.start() + "-" + range.end() + "/" + total);
-            recordDownloadIfWritable(id);
+            if (!readinessService.isReadOnly()) {
+                jobService.recordDownloadAttempt(id);
+            }
             var response = builder.contentType(contentType).contentLength(length)
                     .body(PendingImageStream.wrap(request, lease, body, () -> {}));
             handedOff = true;
             return response;
         } finally {
             if (!handedOff) lease.close();
-        }
-    }
-
-    private void recordDownloadIfWritable(String id) {
-        if (readinessService.isReadOnly()) {
-            return;
-        }
-        try {
-            jobRepository.recordDownload(id);
-        } catch (RuntimeException exception) {
-            logger.warn("记录导出下载次数失败，不影响文件下载: errorType={}", exception.getClass().getSimpleName());
         }
     }
 

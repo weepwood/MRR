@@ -3,6 +3,7 @@ package com.zjcxph.imgapi.integration.database;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import com.zjcxph.imgapi.repository.DataRelationRepository;
 import com.zjcxph.imgapi.service.DataExchangeExportService;
+import com.zjcxph.imgapi.service.DataRelationService;
 import com.zjcxph.imgapi.service.impl.DataRelationServiceImpl;
 import org.junit.jupiter.api.Test;
 import org.mybatis.spring.boot.test.autoconfigure.MybatisTest;
@@ -116,7 +117,7 @@ class DataRelationOverviewPostgresqlIT extends PostgresqlIntegrationTestSupport 
                 """,archive);
         jdbc.update("INSERT INTO app.mr_scan(archive_id,bah,pages,uploadflag,filename) VALUES (?,'654321',0,0,'inactive.jpg'),(?,'654322',0,1,'other.jpg')",archive,other);
         var ids=new java.util.ArrayList<Integer>();
-        DataRelationRepository.ScanCursor cursor=null;
+        DataRelationService.ScanCursor cursor=null;
         do {
             var page=service.activeScanPage(archive,cursor==null?null:cursor.pages(),cursor==null?null:cursor.id(),7);
             assertThat(page.rows()).hasSizeLessThanOrEqualTo(7).allSatisfy(row-> {

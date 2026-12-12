@@ -51,7 +51,7 @@ public class DataRelationController {
 
     @GetMapping("/archives/{archiveId}/scans")
     @RequirePermissions({"system:read","record:read"})
-    public Result<com.zjcxph.imgapi.repository.DataRelationRepository.ScanPage> activeScans(
+    public Result<DataRelationService.ScanPage> activeScans(
             @PathVariable long archiveId,
             @RequestParam(required=false) Integer afterPage,
             @RequestParam(required=false) Integer afterId,

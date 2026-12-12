@@ -239,3 +239,27 @@ P1，#142、#350，Codex 本地 AI 自审，统一开发分支 `integration/loca
 - Java 21、隔离 PostgreSQL 16 合成数据，运行 `python3 scripts/local_backend_verify.py --scope archive-history`。旧实现首次登记覆盖页数、局部更新覆盖已更正姓名，预演与提交共四项失败。最终 101 单测、113 集成通过，无跳过。逐字段独立冲突对应九个准确行号，混合文件整批无写入，错误值为空。核对纠正登记、NULL 保留、完全重放、正常更新、后续失败回滚、解析期间撤权拒写。
 - 另取两条正式校验 SQL 在临时 PG16 精简库执行 `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF)`。登记、主档、暂存各 10 万行，上架号唯一且全部命中，页数从 12 改为 13。单次登记检查 154.435 ms，主档检查 257.301 ms，均锁 10 万行，有磁盘排序。第二会话对同一登记和主档执行 `FOR UPDATE NOWAIT` 均拒绝，回滚后主档可重新锁定。未包含完整导入、触发器写入、并发吞吐或现场规模，不作为生产耗时承诺。
 - `git diff f6cfe8ca 2c3a719f | git apply -R --check` 通过。暂停统计导入，在干净开发分支执行 `git revert --no-edit 2c3a719f` 并重跑专项。回撤会恢复差异覆盖风险，无法撤销已提交的数据。未操作现场或演练 Windows 恢复。继续冻结生产切换，下一步按固定副本核对九字段差异和历史扫描修复工单，待权威确认后再决定同步边界。
+
+## 2026-12-12 第八阶段复核
+
+P1，#142、#350。Codex 在统一开发分支 `integration/local-development` 从 `aee2cd2f` 继续，代码与测试 `ea5fb40d`，本地 AI 自审。沿用第四、五阶段的只读分页 SQL、普查异常主键与工单事件索引。新增[断点续跑入口](../../mrr-db/diagnostics/scan_repair_reconciliation.py)，无需新表、权限或后台服务。原单页 SQL 仍可独立执行。
+
+### 对账和恢复
+
+仅在已授权的固定副本上使用 Python 3 和 PostgreSQL 16 的 psql。通过既有只读连接配置选择数据库，psql 须在 PATH 中。选择仓库外、受控且支持文件锁和同目录原子替换的本地目录保存检查点。以下任务号和标签仅供合成环境示例，标签限 1 至 64 个英文字母、数字、点、下划线或连字符，不得含患者、地址或连接信息。
+
+```sh
+python3 mrr-db/diagnostics/scan_repair_reconciliation.py --job-id 1 --snapshot synthetic-A --checkpoint ./reports/census-1.json --batch-size 100 --max-pages 10
+python3 mrr-db/diagnostics/scan_repair_reconciliation.py --job-id 1 --snapshot synthetic-A --checkpoint ./reports/census-1.json --batch-size 100 --max-pages 10 --resume
+```
+
+- 先准备好示例中的 reports 目录或替换为本机受控目录。每页 1 至 1000 条，默认 100。每次 1 至 1000 页，默认 1。每页独立只读事务，先分页所有异常再核对未挂记录。仅在 psql 成功退出且计数校验通过后，才一起保存累计值和游标。保留同名 .json.lock 文件，进程退出释放锁。
+- 退出成功也可能只完成部分页。仅当收到空页且累计 issues 等于任务 anomalyCount 时，complete 才为 true。若为 false，使用原检查点加 --resume。失败时检查原文件，如第一批未落盘则重新首次运行。不得手改游标、重复叠加累计结果或将 complete 视为修复验收通过。
+- 续跑核对文件校验和、标签、任务 ID、创建时间、版本、上界和异常总数。出现不符时保留现场，复核副本和任务后使用新文件从头核对。校验和仅用于发现意外损坏。标签由操作者维护，无法自动识别同一任务的不同数据副本或检测各批之间工单内容变化。
+- linkedWithoutOrder 是 NO_ORDER 的子集，表示普查时未挂、现有非空 archive_id 且本任务没有对应工单。可能来自其他任务或历史写入，不能据此判定误挂或自行解绑。该计数不证明目标存在或归属正确。按原工单流程核查，禁止自动补挂或补偿。
+
+### 验证和回撤
+
+PG16 合成库，运行 `bash -n mrr-db/diagnostics/tests/test-scan-link-census.sh` 和配置 PGBIN 后的 `bash mrr-db/diagnostics/tests/test-scan-link-census.sh` 通过。新增测试初始缺少续跑入口，未加锁时另一个进程能推进游标，修复后拒绝。6 条异常中 5 条普查时未挂，1 条当前已挂且无本任务工单。跨过仅含孤立记录的页后恢复，最终文件与单批读取再查空页逐字节一致。覆盖空任务、拒绝重复启动和已完成续跑、文件损坏、标签与任务不符、版本变化、撤销 SELECT、并发占用以及应有 7 条实际 6 条拒绝完成。复核只读事务、超时、聚合输出、失败后文件不变和数据库无新增写入口。
+
+`git diff aee2cd2f ea5fb40d | git apply -R --check` 通过。可直接停止使用续跑入口并保留检查点；需回撤时在干净开发分支执行 `git revert --no-edit ea5fb40d`，恢复原单页命令。未验 Windows 文件锁、现场固定副本或三千万行规模。未修改业务写入或运行真实数据修复。后续按获准副本核对复核事件和来源漂移，生产写入切换继续冻结。

@@ -75,20 +75,12 @@ public class MigrationServiceImpl implements MigrationService {
     private final MigrationExecutionFence executionFence;
 
     private final Object[] objectWriteLocks=java.util.stream.IntStream.range(0,256).mapToObj(i->new Object()).toArray();
-    private final Object statisticsCacheLock = new Object();
-    private final Object folderCacheLock = new Object();
-    private final Object archiveSummaryLock = new Object();
-    private volatile Map<String,Object> archiveSummaryCache;
-    private volatile long archiveSummaryAt;
+    private final MigrationArchiveHistoryQuery archiveHistory;
     private final AtomicLong summaryGeneration = new AtomicLong();
-    private volatile SummarySnapshot<MigrationStatisticsDTO> cachedStatistics;
-    private volatile SummarySnapshot<List<Map<String, Object>>> cachedPendingFolders;
-
-    private record SummarySnapshot<T>(T value, long loadedAt, long generation) {
-        boolean usable(long now, long currentGeneration, long ttlMillis) {
-            return generation == currentGeneration && now >= loadedAt && now - loadedAt < ttlMillis;
-        }
-    }
+    private final MigrationSummaryCache<MigrationStatisticsDTO> statisticsCache =
+            new MigrationSummaryCache<>(STATISTICS_CACHE_MILLIS, summaryGeneration);
+    private final MigrationSummaryCache<List<Map<String, Object>>> folderCache =
+            new MigrationSummaryCache<>(FOLDER_CACHE_MILLIS, summaryGeneration);
 
     public MigrationServiceImpl(OssService ossService,
                                 ScanMapper scanMapper,
@@ -102,6 +94,7 @@ public class MigrationServiceImpl implements MigrationService {
         this.scanMapper = scanMapper;
         this.migrationLogMapper = migrationLogMapper;
         this.migrationJobMapper = migrationJobMapper;
+        this.archiveHistory = new MigrationArchiveHistoryQuery(migrationJobMapper);
         this.sourceResolver = sourceResolver;
         this.migrationTaskExecutor = migrationTaskExecutor;
         this.cacheManager = cacheManager;
@@ -412,20 +405,7 @@ public class MigrationServiceImpl implements MigrationService {
 
     @Override
     public MigrationStatisticsDTO getStatistics() {
-        long now = System.currentTimeMillis();
-        SummarySnapshot<MigrationStatisticsDTO> cached = cachedStatistics;
-        if (cached != null && cached.usable(now, summaryGeneration.get(), STATISTICS_CACHE_MILLIS)) {
-            return cached.value();
-        }
-
-        synchronized (statisticsCacheLock) {
-            now = System.currentTimeMillis();
-            cached = cachedStatistics;
-            long generation = summaryGeneration.get();
-            if (cached != null && cached.usable(now, generation, STATISTICS_CACHE_MILLIS)) {
-                return cached.value();
-            }
-
+        return statisticsCache.get(() -> {
             Map<String, Object> counts = scanMapper.countMigrationStats();
             long total = number(counts, "total");
             long migrated = number(counts, "migrated");
@@ -449,9 +429,8 @@ public class MigrationServiceImpl implements MigrationService {
                 statistics.setPercentage(Math.round(migratedTotal * 10000.0 / total) / 100.0);
             }
 
-            cachedStatistics = new SummarySnapshot<>(statistics, now, generation);
             return statistics;
-        }
+        });
     }
 
     @Override
@@ -542,23 +521,10 @@ public class MigrationServiceImpl implements MigrationService {
 
     @Override
     public List<Map<String, Object>> getPendingFolders() {
-        long now = System.currentTimeMillis();
-        SummarySnapshot<List<Map<String, Object>>> cached = cachedPendingFolders;
-        if (cached != null && cached.usable(now, summaryGeneration.get(), FOLDER_CACHE_MILLIS)) {
-            return cached.value();
-        }
-        synchronized (folderCacheLock) {
-            now = System.currentTimeMillis();
-            cached = cachedPendingFolders;
-            long generation = summaryGeneration.get();
-            if (cached != null && cached.usable(now, generation, FOLDER_CACHE_MILLIS)) {
-                return cached.value();
-            }
-            List<Map<String, Object>> folders = scanMapper.findPendingFolders();
-            List<Map<String, Object>> result = folders == null ? List.of() : List.copyOf(folders);
-            cachedPendingFolders = new SummarySnapshot<>(result, now, generation);
-            return result;
-        }
+        return folderCache.get(() -> {
+            var folders = scanMapper.findPendingFolders();
+            return folders == null ? List.of() : List.copyOf(folders);
+        });
     }
 
     @Override
@@ -792,26 +758,13 @@ public class MigrationServiceImpl implements MigrationService {
     }
 
     @Override
-    public PageResult<MigrationArchiveRecord> listArchiveHistory(String status,String code,int page,int size) {
-        String state=trimToNull(status), query=trimToNull(code);
-        if(state!=null&&!Set.of("running","paused","completed","partial","failed","cancelled","interrupted").contains(state))
-            throw new IllegalArgumentException("无效的病案迁移状态");
-        if(query!=null&&query.length()>64)throw new IllegalArgumentException("编号过长");
-        int offset=PaginationUtils.calculateOffset(page,size);
-        return PageResult.of(migrationJobMapper.listBooks(state,query,size,offset),migrationJobMapper.countBooks(state,query),page,size);
+    public PageResult<MigrationArchiveRecord> listArchiveHistory(String status, String code, int page, int size) {
+        return archiveHistory.list(trimToNull(status), trimToNull(code), page, size);
     }
 
     @Override
-    public Map<String,Object> archiveHistorySummary() {
-        synchronized(archiveSummaryLock){
-            long now=System.currentTimeMillis();
-            if(archiveSummaryCache!=null&&now-archiveSummaryAt>=0&&now-archiveSummaryAt<15_000)
-                return archiveSummaryCache;
-            Map<String,Object> result=new java.util.HashMap<>(migrationJobMapper.bookSummary());
-            result.put("daily",migrationJobMapper.completedBookTrend());
-            archiveSummaryCache=Map.copyOf(result);archiveSummaryAt=now;
-            return archiveSummaryCache;
-        }
+    public Map<String, Object> archiveHistorySummary() {
+        return archiveHistory.summary();
     }
 
     @Override
@@ -1372,7 +1325,8 @@ public class MigrationServiceImpl implements MigrationService {
                 }
             }
             if(coordinatorInterrupted)Thread.currentThread().interrupt();
-            archiveSummaryCache=null;invalidateSummaryCaches();
+            archiveHistory.invalidate();
+            invalidateSummaryCaches();
         }
     }
 

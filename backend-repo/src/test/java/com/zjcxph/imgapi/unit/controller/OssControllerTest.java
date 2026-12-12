@@ -47,6 +47,33 @@ class OssControllerTest {
     @InjectMocks
     private OssController controller;
 
+    @Test
+    void archiveHistoryAndSummaryRequireRecordRead() throws Exception {
+        var authorization = new AuthorizationInterceptor();
+        var handlers = Map.of(
+                "/migration/archives", OssController.class.getMethod("archiveHistory",
+                        String.class, String.class, int.class, int.class),
+                "/migration/archives/summary", OssController.class.getMethod("archiveHistorySummary"));
+        for (var entry : handlers.entrySet()) {
+            var handler = new HandlerMethod(controller, entry.getValue());
+            var request = new MockHttpServletRequest("GET", "/api/v1/oss" + entry.getKey());
+            var denied = new MockHttpServletResponse();
+            assertThat(authorization.preHandle(request, denied, handler)).isFalse();
+            assertThat(denied.getStatus()).isEqualTo(401);
+            var actor = new AuthSession();
+            actor.setUsername("synthetic-operator");
+            actor.setRoleCode("OPERATOR");
+            actor.setPermissions(List.of("search:read"));
+            request.setAttribute(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE, actor);
+            var forbidden = new MockHttpServletResponse();
+            assertThat(authorization.preHandle(request, forbidden, handler)).isFalse();
+            assertThat(forbidden.getStatus()).isEqualTo(403);
+            actor.setPermissions(List.of("record:read"));
+            assertThat(authorization.preHandle(request, new MockHttpServletResponse(), handler)).isTrue();
+        }
+        org.mockito.Mockito.verifyNoInteractions(migrationService, ossService);
+    }
+
     @Test void rawDeleteRejectsAllObjectsBeforeRemoteCall() {
         var actual=new OssController(migrationService,new com.zjcxph.imgapi.service.impl.ManagedPrefixOssService(ossService),deliveryProperties);
         assertThat(actual.deleteOssFile("synthetic-unrelated.txt").getCode()).isEqualTo(403);

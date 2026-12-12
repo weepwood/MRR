@@ -22,6 +22,10 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend-repo"
 SCOPES = {
     "all": (),
+    "migration-history": (
+        "-Dtest=MigrationServiceImplTest,MigrationSummaryCacheTest,OssControllerTest,OssMigrationManagementControllerTest",
+        "-Dit.test=OssMigrationManagementMapperPostgresqlIT",
+    ),
     "controller-repositories": (
         "-Dtest=ArchiveExportJobDownloadTest,ArchiveExportJobOwnershipTest,ArchiveExportJobPolicyTest,"
         "ArchiveManifestServiceTest,DataRelationServiceImplTest,DataRelationControllerTest,DiagnosticEndpointPermissionsTest",

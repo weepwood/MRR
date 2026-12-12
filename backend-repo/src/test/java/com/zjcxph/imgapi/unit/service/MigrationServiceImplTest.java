@@ -839,6 +839,90 @@ class MigrationServiceImplTest {
     }
 
     @Test
+    void archiveHistoryNormalizesFiltersAndPreservesRawCodeAndOffset() {
+        when(migrationJobMapper.listBooks("completed", "000123", 20, 40)).thenReturn(List.of());
+        when(migrationJobMapper.countBooks("completed", "000123")).thenReturn(41L);
+        var result = migrationService.listArchiveHistory(" completed ", " 000123 ", 3, 20);
+        assertThat(result.getTotal()).isEqualTo(41);
+        assertThat(result.getPage()).isEqualTo(3);
+        verify(migrationJobMapper).listBooks("completed", "000123", 20, 40);
+        migrationService.listArchiveHistory(" ", " ", 1, 20);
+        verify(migrationJobMapper).listBooks(null, null, 20, 0);
+        verify(migrationJobMapper).countBooks(null, null);
+    }
+
+    @Test
+    void archiveHistoryRejectsBadFiltersAndOverflowBeforeQuery() {
+        assertThatThrownBy(() -> migrationService.listArchiveHistory("unknown", null, 1, 10))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> migrationService.listArchiveHistory(null, "1".repeat(65), 1, 10))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> migrationService.listArchiveHistory(null, null, Integer.MAX_VALUE, 10))
+                .isInstanceOf(IllegalArgumentException.class);
+        verifyNoInteractions(migrationJobMapper);
+    }
+
+    @Test
+    void archiveHistoryDoesNotCacheFailedOrMutableTrend() {
+        var row = new HashMap<String, Object>();
+        row.put("completed", 2L);
+        when(migrationJobMapper.bookSummary()).thenReturn(Map.of("completed", 2L));
+        when(migrationJobMapper.completedBookTrend()).thenThrow(new IllegalStateException("synthetic"))
+                .thenReturn(List.of(row));
+        assertThatThrownBy(migrationService::archiveHistorySummary).isInstanceOf(IllegalStateException.class);
+        var summary = migrationService.archiveHistorySummary();
+        row.put("completed", 99L);
+        assertThat(migrationService.archiveHistorySummary()).isSameAs(summary)
+                .containsEntry("daily", List.of(Map.of("completed", 2L)));
+        verify(migrationJobMapper, times(2)).bookSummary();
+        verify(migrationJobMapper, times(2)).completedBookTrend();
+    }
+
+    @Test
+    void scanRetryDoesNotFlushArchiveAttemptHistory() {
+        when(migrationJobMapper.bookSummary()).thenReturn(Map.of("completed", 2L));
+        when(scanMapper.resetMigrationFailures(List.of(1))).thenReturn(1);
+        var summary = migrationService.archiveHistorySummary();
+        assertThat(migrationService.retryFailedScans(List.of(1))).isEqualTo(1);
+        assertThat(migrationService.archiveHistorySummary()).isSameAs(summary);
+        verify(migrationJobMapper).bookSummary();
+    }
+
+    @Test
+    void automaticPauseDuringHistoryLoadDoesNotRepublishStaleTotals() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        when(migrationJobMapper.bookSummary()).thenAnswer(call -> {
+            entered.countDown();
+            if (!release.await(5, TimeUnit.SECONDS)) throw new AssertionError("summary not released");
+            return Map.of("completed", 1L);
+        }).thenReturn(Map.of("completed", 2L));
+        var job = new MigrationJob();
+        job.setId(10L);
+        job.setMode("auto");
+        job.setStatus("running");
+        job.setMaxScanId(30);
+        job.setPauseRequested(true);
+        when(migrationJobMapper.setImageConcurrency(10L, 1)).thenReturn(1);
+        when(migrationJobMapper.findById(10L)).thenReturn(job);
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var old = executor.submit(migrationService::archiveHistorySummary);
+            try {
+                assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+                org.springframework.test.util.ReflectionTestUtils.invokeMethod(migrationService, "runAutomaticJob", job, lease);
+                verify(migrationJobMapper).pauseAuto(10L, "USER");
+            } finally {
+                release.countDown();
+            }
+            assertThat(old.get(5, TimeUnit.SECONDS)).containsEntry("completed", 1L);
+            var fresh = migrationService.archiveHistorySummary();
+            assertThat(fresh).containsEntry("completed", 2L);
+            assertThat(migrationService.archiveHistorySummary()).isSameAs(fresh);
+            verify(migrationJobMapper, times(2)).bookSummary();
+        }
+    }
+
+    @Test
     void interruptionDuringAutomaticRetryWaitPausesBeforeRestoringInterruptFlag() {
         MigrationJob job=new MigrationJob();
         job.setId(10L);job.setMode("auto");job.setStatus("running");job.setMaxScanId(30);

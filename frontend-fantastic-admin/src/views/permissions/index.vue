@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import type { AuthRole } from '@/api/types'
 import type { DialogDetail } from '@/ui/components/ActionDialog'
-import type { PermissionDefinition } from '@/utils/permission'
 import { ElMessage } from 'element-plus'
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import apiUser from '@/api/modules/user'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
@@ -15,12 +14,14 @@ import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import MrrTooltip from '@/components/MrrTooltip/index.vue'
 import { confirmDanger } from '@/composables/useDangerConfirm'
 import { useUserStore } from '@/store/modules/user'
-import { PERMISSION_DEFINITIONS, PERMISSION_HIERARCHY } from '@/utils/permission'
+import { PERMISSION_DEFINITIONS, PERMISSION_HIERARCHY, resolvePermissions } from '@/utils/permission'
 import { getRequestErrorMessage } from '@/utils/request-error-message'
+import { compareGrants, directGrants as getDirectPerms, matchesPermission } from './draft'
 
 defineOptions({ name: 'PermissionsPage' })
 
 const permissionDefs = PERMISSION_DEFINITIONS
+const roleGrid = ref<HTMLElement>()
 const loading = ref(false)
 const saving = ref(false)
 const confirming = ref(false)
@@ -45,16 +46,24 @@ const editForm = reactive({
 const categories = computed(() => [...new Set(permissionDefs.map(def => def.category))])
 const sortedRoles = computed(() => [...roles.value]
   .sort((a, b) => (a.sortOrder ?? 99) - (b.sortOrder ?? 99)))
-const editDirectPerms = computed(() => getDirectPerms(editForm.permissions))
-const editInheritedPerms = computed(() => getInheritedPerms(editForm.permissions))
-const groupedOptions = computed(() => {
-  const grouped = new Map<string, PermissionDefinition[]>()
-  for (const def of getAvailablePerms(editForm.permissions)) {
-    const options = grouped.get(def.category) ?? []
-    options.push(def)
-    grouped.set(def.category, options)
-  }
-  return Array.from(grouped.entries(), ([label, options]) => ({ label, options }))
+const editSearch = ref('')
+const matrixSearch = ref('')
+const filter = ref('全部')
+const baselinePermissions = ref<string[]>([])
+const diff = computed(() => compareGrants(baselinePermissions.value, editForm.permissions))
+const locked = computed(() => saving.value || confirming.value || editConflict.value)
+const matrixRows = computed(() => permissionDefs.filter(def => matchesPermission(def, matrixSearch.value)))
+const legacy = computed(() => diff.value.direct.filter(key => !defMap.has(key)))
+const groups = computed(() => {
+  const { current, direct, changed } = diff.value
+  const rows = permissionDefs.filter(def => matchesPermission(def, editSearch.value)
+    && (filter.value === '全部' || (filter.value === '已变更' ? changed.has(def.value) : current.has(def.value) === (filter.value === '已授权'))))
+    .map(def => ({
+      ...def,
+      sources: direct.filter(key => key !== def.value && PERMISSION_HIERARCHY[key]?.includes(def.value)).map(permLabel),
+    }))
+  return categories.value.map(category => ({ category, items: rows.filter(row => row.category === category) }))
+    .filter(group => group.items.length)
 })
 
 function splitPermissions(raw: string | undefined): string[] {
@@ -73,32 +82,6 @@ function getAllChildren(value: string): string[] {
   return [...new Set(def.children.flatMap(child => [child, ...getAllChildren(child)]))]
 }
 
-function getDirectPerms(perms: string[]): string[] {
-  return perms.filter(permission => !perms.some(other =>
-    other !== permission && PERMISSION_HIERARCHY[other]?.includes(permission),
-  ))
-}
-
-function getInheritedPerms(perms: string[]): string[] {
-  const inherited = new Set<string>()
-  for (const permission of perms) {
-    for (const child of PERMISSION_HIERARCHY[permission] ?? []) {
-      if (child !== permission && !perms.includes(child)) {
-        inherited.add(child)
-      }
-    }
-  }
-  return [...inherited]
-}
-
-function getAvailablePerms(perms: string[]): PermissionDefinition[] {
-  const owned = new Set(perms)
-  for (const permission of perms) {
-    getAllChildren(permission).forEach(child => owned.add(child))
-  }
-  return permissionDefs.filter(def => !owned.has(def.value))
-}
-
 function collapsePermissions(perms: string[]): string[] {
   return getDirectPerms([...new Set(perms)])
 }
@@ -111,27 +94,19 @@ function permsByCategory(perms: string[]) {
     .filter(([, defs]) => defs.length > 0)
 }
 
-function roleHasPermission(role: AuthRole, permission: string): 'direct' | 'inherited' | 'none' {
-  if (isAdminRole(role.code)) {
-    return 'direct'
+const stateLabels = { direct: '直接授权', inherited: '继承获得', none: '无权限' } as const
+const matrixRoles = computed(() => sortedRoles.value.map((role) => {
+  const direct = new Set(viewDirectPermsFor(role))
+  const effective = new Set(resolvePermissions([...direct]))
+  const states: Record<string, keyof typeof stateLabels> = {}
+  for (const { value } of permissionDefs) {
+    states[value] = direct.has(value) ? 'direct' : effective.has(value) ? 'inherited' : 'none'
   }
-  const raw = splitPermissions(role.permissions)
-  if (getDirectPerms(raw).includes(permission)) {
-    return 'direct'
-  }
-  if (raw.some(item => PERMISSION_HIERARCHY[item]?.includes(permission))) {
-    return 'inherited'
-  }
-  return 'none'
-}
+  return { role, states }
+}))
 
-/** 含继承展开后的权限总数，与 rolePermCount 的非管理员口径一致。 */
 function resolvedPermCount(perms: string[]): number {
-  const resolved = new Set(perms)
-  for (const permission of [...resolved]) {
-    PERMISSION_HIERARCHY[permission]?.forEach(child => resolved.add(child))
-  }
-  return resolved.size
+  return resolvePermissions(perms).length
 }
 
 function rolePermCount(role: AuthRole): number {
@@ -151,14 +126,8 @@ function permLabel(value: string): string {
   return defMap.get(value)?.shortLabel ?? value
 }
 
-function isImpliedBy(permission: string): boolean {
-  return editForm.permissions.some(existing =>
-    existing !== permission && PERMISSION_HIERARCHY[existing]?.includes(permission),
-  )
-}
-
 function startEdit(role: AuthRole) {
-  if (saving.value || confirming.value || userStore.sessionEpoch !== pageSessionEpoch) { return }
+  if (editingCode.value || !role.code || isAdminRole(role.code) || saving.value || confirming.value || userStore.sessionEpoch !== pageSessionEpoch) { return }
   if (!role.editVersion) { ElMessage.error('缺少角色编辑版本，请刷新页面后重试'); return }
   editGeneration++
   editVersion.value = role.editVersion
@@ -167,28 +136,43 @@ function startEdit(role: AuthRole) {
   editingCode.value = role.code ?? null
   editForm.name = role.name ?? ''
   editForm.description = role.description ?? ''
-  editForm.permissions = splitPermissions(role.permissions)
+  baselinePermissions.value = splitPermissions(role.permissions)
+  resetPermissions()
+  void nextTick(() => {
+    roleGrid.value?.querySelector<HTMLInputElement>('.editor-tools input')?.focus({ preventScroll: true })
+  })
 }
 
 function cancelEdit() {
   if (saving.value) { return }
+  const code = editingCode.value
   editGeneration++
   editingCode.value = null
   editVersion.value = null
   editBaseline = null
   editConflict.value = false
+  void nextTick(() => {
+    const buttons = roleGrid.value?.querySelectorAll<HTMLButtonElement>('[data-edit-role]')
+    Array.from(buttons ?? []).find(button => button.dataset.editRole === code)?.focus({ preventScroll: true })
+  })
 }
 
-function addPermission(permission: string) {
-  if (!permission || editForm.permissions.includes(permission)) {
-    return
+function resetPermissions() {
+  if (locked.value) { return }
+  editSearch.value = ''
+  filter.value = '全部'
+  editForm.permissions = [...baselinePermissions.value]
+}
+
+function togglePermission(key: string) {
+  if (locked.value || !editingCode.value || !defMap.has(key)) { return }
+  if (diff.value.direct.includes(key)) {
+    const removed = new Set([key, ...getAllChildren(key)])
+    editForm.permissions = editForm.permissions.filter(item => !removed.has(item))
   }
-  editForm.permissions.push(permission)
-}
-
-function removePermission(permission: string) {
-  const removed = new Set([permission, ...getAllChildren(permission)])
-  editForm.permissions = editForm.permissions.filter(item => !removed.has(item))
+  else if (!diff.value.current.has(key)) {
+    editForm.permissions.push(key)
+  }
 }
 
 async function saveEdit(code: string) {
@@ -216,12 +200,17 @@ async function saveEdit(code: string) {
     before: `${rolePermCount(role)} 项`,
     after: `${resolvedPermCount(permissions)} 项`,
   })
-  const oldPerms = getDirectPerms(splitPermissions(role.permissions))
-  const newPerms = getDirectPerms(permissions)
-  const added = newPerms.filter(p => !oldPerms.includes(p)).map(permLabel)
-  const removed = oldPerms.filter(p => !newPerms.includes(p)).map(permLabel)
-  if (added.length) { details.push({ label: '新增直接权限', after: added.join('、') }) }
-  if (removed.length) { details.push({ label: '移除直接权限', before: removed.join('、'), after: '（已移除）' }) }
+  const changes = compareGrants(splitPermissions(role.permissions), permissions)
+  if (changes.granted.length) { details.push({ label: '新增直接权限', after: changes.granted.map(permLabel).join('、') }) }
+  if (changes.revoked.length) {
+    details.push({
+      label: '取消直接授权',
+      before: changes.revoked.map(permLabel).join('、'),
+      after: changes.revoked.map(key => permLabel(key) + (changes.current.has(key) ? '（转为继承）' : '（已移除）')).join('、'),
+    })
+  }
+  if (changes.added.length) { details.push({ label: '实际新增', after: changes.added.map(permLabel).join('、') }) }
+  if (changes.removed.length) { details.push({ label: '实际失去', before: changes.removed.map(permLabel).join('、'), after: '不再拥有' }) }
   confirming.value = true
   try {
     const confirmed = await confirmDanger(
@@ -317,12 +306,12 @@ onMounted(loadPermissions)
           </h2>
           <span class="permission-section__count">{{ sortedRoles.length }} 个角色</span>
         </div>
-        <div class="roles-grid">
+        <div ref="roleGrid" class="roles-grid">
           <MrrSectionCard
             v-for="role in sortedRoles"
             :key="role.code"
             class="role-card"
-            :class="{ admin: isAdminRole(role.code) }"
+            :class="{ admin: isAdminRole(role.code), editing: editingCode === role.code }"
           >
             <template v-if="editingCode !== role.code">
               <div class="role-header">
@@ -337,7 +326,7 @@ onMounted(loadPermissions)
                     <MrrInfoTip v-if="isAdminRole(role.code)" label="管理员权限说明" placement="top" content="管理员自动拥有全部权限，不可修改。" />
                   </div>
                 </div>
-                <el-button v-if="!isAdminRole(role.code)" type="primary" link @click="startEdit(role)">
+                <el-button v-if="!isAdminRole(role.code)" :data-edit-role="role.code" :disabled="!!editingCode" type="primary" link @click="startEdit(role)">
                   编辑
                 </el-button>
               </div>
@@ -365,59 +354,57 @@ onMounted(loadPermissions)
             <template v-else>
               <div class="role-edit-form">
                 <div class="role-header">
-                  <div class="edit-fields">
-                    <el-input v-model="editForm.name" size="small" placeholder="角色名称" />
-                    <el-tag size="small" effect="plain">
-                      {{ role.code }}
-                    </el-tag>
-                  </div>
+                  <strong>编辑角色 · {{ role.name || role.code }}</strong>
+                  <el-tag effect="plain">
+                    {{ role.code }}
+                  </el-tag>
                 </div>
-                <el-input v-model="editForm.description" size="small" placeholder="角色描述" />
-
-                <div class="edit-section">
-                  <span class="category-label">直接权限</span>
-                  <div class="permission-tags">
-                    <el-tag
-                      v-for="permission in editDirectPerms"
-                      :key="permission"
-                      size="small"
-                      closable
-                      @close="removePermission(permission)"
-                    >
-                      {{ permLabel(permission) }}
-                    </el-tag>
-                    <span v-if="!editDirectPerms.length" class="empty-text">暂无直接权限</span>
-                  </div>
+                <div class="editor-fields">
+                  <label>角色名称<el-input v-model="editForm.name" :disabled="locked" placeholder="角色名称" /></label>
+                  <label>角色描述<el-input v-model="editForm.description" :disabled="locked" placeholder="角色描述" /></label>
                 </div>
-
-                <div v-if="editInheritedPerms.length" class="edit-section">
-                  <span class="category-label">继承权限</span>
-                  <div class="permission-tags">
-                    <el-tag v-for="permission in editInheritedPerms" :key="permission" size="small" type="info" effect="plain">
-                      {{ permLabel(permission) }}
-                    </el-tag>
-                  </div>
+                <div class="editor-tools">
+                  <el-input v-model="editSearch" clearable aria-label="搜索编辑权限" placeholder="搜索权限、业务组或代码" />
+                  <el-radio-group v-model="filter" aria-label="筛选权限">
+                    <el-radio-button v-for="item in ['全部', '已授权', '未授权', '已变更']" :key="item" :value="item">
+                      {{ item }}
+                    </el-radio-button>
+                  </el-radio-group>
                 </div>
-
-                <el-select
-                  class="permission-select"
-                  placeholder="搜索或选择要添加的权限"
-                  filterable
-                  model-value=""
-                  @change="addPermission"
-                >
-                  <el-option-group v-for="group in groupedOptions" :key="group.label" :label="group.label">
-                    <el-option
-                      v-for="option in group.options"
-                      :key="option.value"
-                      :value="option.value"
-                      :disabled="isImpliedBy(option.value)"
-                      :label="`${option.shortLabel} · ${option.value}`"
-                    />
-                  </el-option-group>
-                </el-select>
-
+                <div class="editor-list">
+                  <section v-for="group in groups" :key="group.category">
+                    <h3 class="category-label">
+                      {{ group.category }}
+                    </h3>
+                    <div class="editor-items">
+                      <label v-for="item in group.items" :key="item.value" class="editor-item" :class="{ selected: diff.direct.includes(item.value), inherited: item.sources.length }">
+                        <input
+                          type="checkbox" :aria-label="item.shortLabel"
+                          :checked="diff.current.has(item.value)" :disabled="locked || !!item.sources.length"
+                          @change="togglePermission(item.value)"
+                        >
+                        <span>
+                          <strong>{{ item.shortLabel }}</strong>
+                          <small v-if="item.sources.length">继承自 {{ item.sources.join('、') }}</small>
+                          <small v-else-if="item.children.length">包含 {{ getAllChildren(item.value).map(permLabel).join('、') }}</small>
+                          <small v-else>{{ item.label }}</small>
+                        </span>
+                      </label>
+                    </div>
+                  </section>
+                  <AppEmpty v-if="!groups.length" description="没有符合条件的权限" />
+                </div>
+                <div class="editor-summary" role="status">
+                  <strong>生效 {{ diff.current.size }} 项 · 直接 {{ diff.direct.length }} · 继承 {{ diff.current.size - diff.direct.length }}</strong>
+                  <span v-if="diff.added.length">实际新增：{{ diff.added.map(permLabel).join('、') }}</span>
+                  <span v-if="diff.removed.length">实际失去：{{ diff.removed.map(permLabel).join('、') }}</span>
+                  <span v-if="diff.revoked.some(key => diff.current.has(key))">转为继承：{{ diff.revoked.filter(key => diff.current.has(key)).map(permLabel).join('、') }}</span>
+                  <span v-if="legacy.length">目录外代码（保留）：{{ legacy.join('、') }}</span>
+                </div>
                 <div class="edit-actions">
+                  <el-button link :disabled="locked || !diff.changed.size" @click="resetPermissions">
+                    重置权限
+                  </el-button>
                   <el-button v-if="editConflict" size="small" :disabled="saving || confirming" @click="reloadRoleEdit">
                     放弃修改并刷新
                   </el-button>
@@ -449,17 +436,21 @@ onMounted(loadPermissions)
               <span><i class="legend none" />无权限</span>
             </div>
           </template>
-          <el-table :data="permissionDefs" stripe border>
+          <div class="editor-tools">
+            <el-input v-model="matrixSearch" clearable aria-label="搜索权限矩阵" placeholder="按业务组、权限或代码查找" />
+            <span class="category-label">{{ matrixRows.length }} / {{ permissionDefs.length }} 项 · {{ editingCode ? '仅显示已保存权限' : '按业务分组' }}</span>
+          </div>
+          <el-table :data="matrixRows" stripe border empty-text="没有匹配的权限">
             <el-table-column label="权限" min-width="230" fixed>
               <template #default="{ row }">
                 <div class="matrix-permission">
                   <strong>{{ row.shortLabel }}</strong>
-                  <span>{{ row.value }}</span>
+                  <span>{{ row.category }} · {{ row.value }}</span>
                 </div>
               </template>
             </el-table-column>
             <el-table-column
-              v-for="role in sortedRoles"
+              v-for="{ role, states } in matrixRoles"
               :key="role.code"
               :label="role.name || role.code!"
               min-width="120"
@@ -468,11 +459,13 @@ onMounted(loadPermissions)
               <template #default="{ row }">
                 <span
                   class="matrix-dot"
-                  :class="roleHasPermission(role, row.value)"
-                  :title="roleHasPermission(role, row.value) === 'direct' ? '直接授权' : roleHasPermission(role, row.value) === 'inherited' ? '继承获得' : '无权限'"
+                  role="img"
+                  :aria-label="stateLabels[states[row.value]]"
+                  :class="states[row.value]"
+                  :title="stateLabels[states[row.value]]"
                 >
-                  <span v-if="roleHasPermission(role, row.value) === 'direct'">✓</span>
-                  <span v-else-if="roleHasPermission(role, row.value) === 'inherited'">•</span>
+                  <span v-if="states[row.value] === 'direct'">✓</span>
+                  <span v-else-if="states[row.value] === 'inherited'">•</span>
                 </span>
               </template>
             </el-table-column>
@@ -488,13 +481,11 @@ onMounted(loadPermissions)
 .role-name-row,
 .permission-tags,
 .matrix-legend,
-.matrix-legend span,
-.edit-fields { display: flex; align-items: center; }
+.matrix-legend span { display: flex; align-items: center; }
 
 .role-name-row,
 .permission-tags,
-.matrix-legend,
-.edit-fields { gap: var(--mrr-space-2); }
+.matrix-legend { gap: var(--mrr-space-2); }
 
 .permission-views { display: grid; gap: var(--mrr-space-6); min-width: 0; }
 
@@ -508,7 +499,7 @@ onMounted(loadPermissions)
 
 .roles-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--mrr-space-4); align-items: start; }
 
-.role-card { align-self: start; }
+.role-card { align-self: start; min-width: 0; overflow-wrap: anywhere; }
 
 .role-card :deep(.el-card__body) { display: grid; gap: var(--mrr-space-3); align-content: start; }
 
@@ -528,19 +519,20 @@ onMounted(loadPermissions)
 
 .permission-count,
 .category-label,
-.empty-text,
 .matrix-permission span { font-size: var(--mrr-font-size-xs); color: var(--mrr-muted-foreground); }
 
 .permission-count { display: inline-flex; padding: 2px 8px; line-height: 1.4; background: var(--surface-alt); border-radius: var(--mrr-radius-pill); }
 
 .role-description { margin: 0; font-size: var(--mrr-font-size-sm); line-height: 1.6; color: var(--text-secondary); }
 
-.permission-groups { display: grid; gap: var(--mrr-space-3); }
+.permission-groups { display: grid; gap: var(--mrr-space-2); }
+
+.role-card:not(.admin) .permission-groups section { grid-template-columns: 5em minmax(0, 1fr); align-items: baseline; }
 
 .permission-groups section,
-.edit-section { display: grid; gap: 6px; }
+.editor-summary { display: grid; gap: 6px; }
 
-.matrix-permission { display: flex; gap: var(--mrr-space-2); align-items: baseline; white-space: nowrap; }
+.matrix-permission { display: grid; gap: 0; line-height: 1.45; overflow-wrap: anywhere; }
 
 .permission-groups section { padding-top: var(--mrr-space-3); border-top: 1px solid var(--divider); }
 
@@ -548,10 +540,42 @@ onMounted(loadPermissions)
 
 .category-label { font-weight: 600; color: var(--text-secondary); letter-spacing: 0.04em; }
 
-.edit-fields :deep(.el-input) { width: 150px; }
+.role-card.editing { grid-column: 1 / -1; border-color: var(--mrr-tone-primary-border); }
+
+.editor-fields { display: grid; grid-template-columns: 1fr 2fr; gap: var(--mrr-space-3); }
+
+.editor-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: var(--mrr-space-2); }
+
+.editor-fields label,
+.editor-item span { display: grid; gap: var(--mrr-space-1); min-width: 0; font-size: var(--mrr-font-size-sm); }
+
+.editor-tools { display: flex; flex-wrap: wrap; gap: var(--mrr-space-3); align-items: center; justify-content: space-between; }
+
+.editor-tools :deep(.el-input) { flex: 1 1 200px; max-width: 360px; }
+
+.matrix-card .editor-tools { margin-bottom: var(--mrr-space-3); }
+
+.editor-list { display: grid; gap: var(--mrr-space-4); max-height: 44vh; padding: var(--mrr-space-1); overflow-y: auto; }
+
+.editor-list h3 { margin: 0 0 var(--mrr-space-2); }
+
+.editor-item { display: flex; gap: var(--mrr-space-2); align-items: center; padding: var(--mrr-space-3); cursor: pointer; border: 1px solid var(--divider); border-radius: var(--mrr-radius-md); }
+
+.editor-item.inherited { cursor: default; background: var(--surface-alt); }
+
+.editor-item:not(.inherited):hover { border-color: var(--mrr-tone-primary-border); }
+
+.editor-item.selected { background: hsl(var(--primary) / 6%); border-color: var(--mrr-tone-primary-border); }
+
+.editor-item input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: hsl(var(--primary)); }
+
+.editor-item small { font-size: var(--mrr-font-size-xs); color: var(--text-secondary); }
+
+.editor-summary { font-size: var(--mrr-font-size-sm); overflow-wrap: anywhere; }
 
 .edit-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--mrr-space-2);
   justify-content: flex-end;
   padding-top: var(--mrr-space-3);
@@ -560,7 +584,7 @@ onMounted(loadPermissions)
 
 .edit-actions :deep(.el-button + .el-button) { margin-left: 0; }
 
-.permission-select { width: 100%; }
+.edit-actions :deep(.el-button:first-child) { margin-right: auto; }
 
 .matrix-card { min-width: 0; --mrr-table-row-height: 34px; }
 
@@ -601,6 +625,7 @@ onMounted(loadPermissions)
 .legend.none { background: transparent; }
 
 @media (max-width: 760px) {
-  .roles-grid { grid-template-columns: 1fr; }
+  .roles-grid,
+  .editor-fields { grid-template-columns: 1fr; }
 }
 </style>

@@ -203,11 +203,6 @@ const asyncRoutes: Route.recordMainRaw[] = [
         meta: { title: '患者管理', icon: 'i-lucide:users-round', auth: ['record:read'], cache: false },
       },
       {
-        path: '/ocr-batches',
-        component: () => import('@/views/ocr-batches/index.vue'),
-        meta: { title: '历史影像识别', icon: 'i-lucide:scan-text', auth: ['ocr:batch-run'] },
-      },
-      {
         path: '/statistics',
         component: () => import('@/views/statistics/index.vue'),
         // 只缓存筛选状态，见 useListFilterCache，不缓存组件实例
@@ -241,11 +236,6 @@ const asyncRoutes: Route.recordMainRaw[] = [
         meta: { title: '档案装箱', icon: 'i-lucide:archive', auth: ['record:read'], cache: true },
       },
       {
-        path: '/oss-migration',
-        component: () => import('@/views/oss-migration/index.vue'),
-        meta: { title: 'OSS 迁移管理', icon: 'i-lucide:cloud-upload', auth: ['record:read'], cache: true },
-      },
-      {
         path: '/oss-browser',
         component: () => import('@/views/oss-browser/index.vue'),
         meta: { title: 'OSS 文件浏览', icon: 'i-lucide:folder-open', auth: ['record:manage'], cache: true },
@@ -263,15 +253,41 @@ const asyncRoutes: Route.recordMainRaw[] = [
         },
       },
       archiveEmbeddedRoute,
+      {
+        path: '/audit-images',
+        component: () => import('@/views/audit-images/index.vue'),
+        meta: { title: '病案图片访问审计', icon: 'i-lucide:eye', auth: ['log:read'], cache: true },
+      },
     ],
   },
   {
     meta: { title: '数据治理', icon: 'i-lucide:network' },
     children: [
       {
+        path: '/database-browse',
+        component: () => import('@/views/database-browse/index.vue'),
+        meta: {
+          title: '数据表浏览',
+          icon: 'i-lucide:table-2',
+          auth: ['system:db:browse'],
+          // 表格里是脱敏后的数据行，离开页面即丢弃，不做 KeepAlive 缓存。
+          cache: false,
+        },
+      },
+      {
         path: '/data-exchange',
         component: () => import('@/views/data-exchange/index.vue'),
         meta: { title: '数据导入导出', icon: 'i-lucide:arrow-left-right', auth: ['record:read', 'statistics:read'], cache: true },
+      },
+      {
+        path: '/ocr-batches',
+        component: () => import('@/views/ocr-batches/index.vue'),
+        meta: { title: '历史影像识别', icon: 'i-lucide:scan-text', auth: ['ocr:batch-run'] },
+      },
+      {
+        path: '/oss-migration',
+        component: () => import('@/views/oss-migration/index.vue'),
+        meta: { title: 'OSS 迁移管理', icon: 'i-lucide:cloud-upload', auth: ['record:read'], cache: true },
       },
     ],
   },
@@ -289,17 +305,6 @@ const asyncRoutes: Route.recordMainRaw[] = [
         },
       },
       {
-        path: '/database-browse',
-        component: () => import('@/views/database-browse/index.vue'),
-        meta: {
-          title: '数据表浏览',
-          icon: 'i-lucide:table-2',
-          auth: ['system:db:browse'],
-          // 表格里是脱敏后的数据行，离开页面即丢弃，不做 KeepAlive 缓存。
-          cache: false,
-        },
-      },
-      {
         path: '/logs',
         component: () => import('@/views/logs/index.vue'),
         meta: { title: '日志管理', icon: 'i-lucide:file-search', auth: ['log:read'], cache: true },
@@ -313,11 +318,6 @@ const asyncRoutes: Route.recordMainRaw[] = [
           auth: ['system:error:read'],
           cache: true,
         },
-      },
-      {
-        path: '/audit-images',
-        component: () => import('@/views/audit-images/index.vue'),
-        meta: { title: '病案图片访问审计', icon: 'i-lucide:eye', auth: ['log:read'], cache: true },
       },
       {
         path: '/monitoring',

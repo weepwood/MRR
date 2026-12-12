@@ -33,6 +33,15 @@ const selectedDate = ref<string | null>(null)
 const loading = ref(true)
 const refreshing = ref(false)
 const loadError = ref(false)
+const initialFailed = ref(false)
+const minuteLoading = ref(false)
+const minuteFailed = ref(false)
+const hoveredDay = ref<DailySystemAvailability>()
+const focusedDay = ref<string>()
+const tabDate = computed(() => focusedDay.value ?? selectedDate.value ?? daily.value.at(-1)?.date)
+const hasCoverage = computed(() => (summary.value?.monitoredSeconds ?? 0) > 0)
+const dayPreview = computed(() => hoveredDay.value ?? daily.value.find(item => item.date === selectedDate.value) ?? daily.value.at(-1))
+const detailDate = computed(() => selectedDate.value ?? (minutes.value[0] ? dayjs(minutes.value[0].startedAt).format('YYYY-MM-DD') : currentDate()))
 let minuteRequestVersion = 0
 
 function currentDate() {
@@ -67,6 +76,7 @@ const hourlyAvailability = computed(() => minuteHourLabels.value.map((item, inde
 }))
 const hasHourlyAvailability = computed(() => hourlyAvailability.value.some(item => item.uptimePercentage !== null))
 const hourlyAvailabilityChart = computed<ECOption>(() => ({
+  animation: false,
   tooltip: {
     trigger: 'axis',
     valueFormatter: value => value === '-' ? '暂无数据' : `${value}%`,
@@ -95,7 +105,7 @@ const hourlyAvailabilityChart = computed<ECOption>(() => ({
     name: '可用率',
     type: 'line',
     data: hourlyAvailability.value.map(item => item.uptimePercentage ?? '-'),
-    smooth: true,
+    smooth: false,
     showSymbol: true,
     symbol: 'circle',
     symbolSize: 6,
@@ -125,12 +135,12 @@ const statusCopy = computed(() => {
 
 const uptimeText = computed(() => {
   const percentage = summary.value?.uptimePercentage
-  return typeof percentage === 'number' ? `${percentage.toFixed(3)}%` : '暂无数据'
+  return hasCoverage.value && typeof percentage === 'number' ? `${percentage.toFixed(3)}%` : '暂无数据'
 })
 
 const currentDurationText = computed(() => {
   const since = summary.value?.currentStatusSince
-  if (!since) {
+  if (!since || !dayjs(since).isValid()) {
     return '暂无持续时间数据'
   }
   return `当前状态已持续 ${formatDuration(Math.max(0, dayjs().diff(dayjs(since), 'second')))}`
@@ -138,6 +148,7 @@ const currentDurationText = computed(() => {
 
 async function loadAll() {
   loading.value = true
+  initialFailed.value = false
   loadError.value = false
   try {
     const [summaryResponse, dailyResponse, minuteResponse, incidentResponse] = await Promise.all([
@@ -152,7 +163,7 @@ async function loadAll() {
     incidents.value = incidentResponse.data ?? []
   }
   catch {
-    loadError.value = true
+    initialFailed.value = true
   }
   finally {
     loading.value = false
@@ -160,19 +171,24 @@ async function loadAll() {
 }
 
 async function refreshCurrentStatus() {
-  if (refreshing.value) {
+  if (loading.value || refreshing.value) {
+    return
+  }
+  if (initialFailed.value) {
+    await loadAll()
     return
   }
   refreshing.value = true
-  const requestVersion = selectedDate.value ? null : ++minuteRequestVersion
+  const requestVersion = selectedDate.value || minuteLoading.value ? null : ++minuteRequestVersion
   try {
     const [summaryResponse, minuteResponse] = await Promise.all([
       getSystemStatusSummary(HISTORY_DAYS),
-      selectedDate.value ? Promise.resolve(null) : getMinuteSystemAvailability(currentDate()),
+      requestVersion === null ? Promise.resolve(null) : getMinuteSystemAvailability(currentDate()),
     ])
     summary.value = summaryResponse.data ?? summary.value
     if (minuteResponse && requestVersion === minuteRequestVersion) {
       minutes.value = minuteResponse.data ?? minutes.value
+      minuteFailed.value = false
     }
     loadError.value = false
   }
@@ -185,13 +201,12 @@ async function refreshCurrentStatus() {
 }
 
 function formatDateTime(value?: string | null) {
-  return value ? dayjs(value).format('YYYY-MM-DD HH:mm:ss') : '仍在持续'
+  return value && dayjs(value).isValid() ? dayjs(value).format('YYYY-MM-DD HH:mm:ss') : '暂无数据'
 }
 
-function formatDuration(totalSeconds: number) {
-  if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) {
-    return '不足 1 分钟'
-  }
+function formatDuration(totalSeconds?: number) {
+  if (typeof totalSeconds !== 'number' || !Number.isFinite(totalSeconds) || totalSeconds < 0) { return '暂无数据' }
+  if (totalSeconds < 60) { return `${Math.floor(totalSeconds)} 秒` }
   const days = Math.floor(totalSeconds / 86_400)
   const hours = Math.floor(totalSeconds % 86_400 / 3_600)
   const minutes = Math.floor(totalSeconds % 3_600 / 60)
@@ -209,6 +224,7 @@ function formatDuration(totalSeconds: number) {
 }
 
 function dailyTitle(item: DailySystemAvailability) {
+  if (!item.monitoredSeconds || item.status === 'NO_DATA') { return `${item.date} · 暂无数据` }
   const availability = typeof item.uptimePercentage === 'number'
     ? `${item.uptimePercentage.toFixed(3)}%`
     : '暂无数据'
@@ -224,7 +240,7 @@ function dailyCellStyle(item: DailySystemAvailability) {
   }
 
   const downtimeRatio = Math.min(1, item.downtimeSeconds / item.monitoredSeconds)
-  return { '--day-down-opacity': `${0.28 + downtimeRatio * 0.72}` }
+  return { '--day-down-opacity': `${0.70 + downtimeRatio * 0.30}` }
 }
 
 function minuteTitle(item: MinuteSystemAvailability) {
@@ -232,26 +248,42 @@ function minuteTitle(item: MinuteSystemAvailability) {
   return `${dayjs(item.startedAt).format('YYYY-MM-DD HH:mm')} · ${state}`
 }
 
-async function toggleDateFilter(date: string) {
-  const nextDate = selectedDate.value === date ? null : date
-  selectedDate.value = nextDate
+async function selectDay(date: string | null) {
+  selectedDate.value = date
+  hoveredDay.value = undefined
+  minuteLoading.value = true
+  minuteFailed.value = false
   const requestVersion = ++minuteRequestVersion
   try {
-    const response = await getMinuteSystemAvailability(nextDate ?? currentDate())
+    const response = await getMinuteSystemAvailability(date ?? currentDate())
     if (requestVersion === minuteRequestVersion) {
       minutes.value = response.data ?? []
     }
-    loadError.value = false
   }
   catch {
-    loadError.value = true
+    if (requestVersion === minuteRequestVersion) { minuteFailed.value = true }
+  }
+  finally {
+    if (requestVersion === minuteRequestVersion) { minuteLoading.value = false }
   }
 }
 
-function clearDateFilter() {
-  if (selectedDate.value) {
-    void toggleDateFilter(selectedDate.value)
+function moveDay(event: KeyboardEvent, index: number) {
+  const track = (event.currentTarget as HTMLElement).parentElement
+  if (!track) { return }
+  const columns = getComputedStyle(track).gridTemplateColumns.split(' ').length
+  const targets: Record<string, number> = {
+    ArrowLeft: index - 1,
+    ArrowRight: index + 1,
+    ArrowUp: index - columns,
+    ArrowDown: index + columns,
+    Home: 0,
+    End: daily.value.length - 1,
   }
+  if (typeof targets[event.key] !== 'number') { return }
+  event.preventDefault()
+  const destination = track.children.item(Math.min(daily.value.length - 1, Math.max(0, targets[event.key]!)))
+  if (destination instanceof HTMLElement) { destination.focus() }
 }
 
 onMounted(() => {
@@ -273,7 +305,7 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
             <small>Medical Record Repository</small>
           </span>
         </a>
-        <el-button class="refresh-button mrr-button-flow" :auto-insert-space="false" :disabled="refreshing" :aria-busy="refreshing" @click="refreshCurrentStatus">
+        <el-button class="refresh-button mrr-button-flow" :auto-insert-space="false" :disabled="refreshing || loading" :aria-busy="refreshing" @click="refreshCurrentStatus">
           <i class="i-lucide:refresh-cw" :class="{ spinning: refreshing }" aria-hidden="true" />
           刷新状态
         </el-button>
@@ -291,6 +323,13 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
         </div>
       </section>
 
+      <section v-else-if="initialFailed" class="state-panel is-no-data" role="alert">
+        <div class="state-copy">
+          <h1>暂时无法读取服务状态</h1>
+          <p>请点击“刷新状态”重试。当前无法判断服务是否正常。</p>
+        </div>
+      </section>
+
       <template v-else>
         <section
           class="state-panel"
@@ -302,73 +341,51 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
             <i v-else class="i-lucide:clock" />
           </div>
           <div class="state-copy">
-            <span class="eyebrow">Current system status</span>
+            <span class="eyebrow">当前服务状态</span>
             <h1>{{ statusCopy.title }}</h1>
             <p>{{ statusCopy.description }}</p>
             <small>{{ currentDurationText }}</small>
           </div>
           <div class="state-meta">
-            <span>最近检查</span>
+            <span>最近检查 · 每分钟更新</span>
             <strong>{{ formatDateTime(summary?.lastCheckedAt) }}</strong>
           </div>
         </section>
 
-        <p v-if="loadError" class="inline-warning">
+        <p v-if="loadError" class="inline-warning" role="alert">
           部分状态数据暂时无法刷新，页面正在显示最后一次成功获取的结果。
         </p>
 
-        <section class="summary-grid" aria-label="服务可用率汇总">
-          <article class="summary-card">
-            <span>最近 {{ HISTORY_DAYS }} 天可用率</span>
-            <strong>{{ uptimeText }}</strong>
-            <small>按已记录运行区间的实际时长计算</small>
-          </article>
-          <article class="summary-card">
-            <span>已监控时长</span>
-            <strong>{{ formatDuration(summary?.monitoredSeconds ?? 0) }}</strong>
-            <small>首次启用状态记录后开始累计</small>
-          </article>
-          <article class="summary-card">
-            <span>累计异常时长</span>
-            <strong>{{ formatDuration(summary?.downtimeSeconds ?? 0) }}</strong>
-            <small>包含重启后根据心跳缺口补录的区间</small>
-          </article>
-        </section>
-
-        <section class="availability-chart-card">
-          <div class="section-heading">
-            <div>
-              <span class="eyebrow">Availability trend</span>
-              <h2>{{ selectedDate ? `${selectedDate} 可用率趋势` : '最近 24 小时可用率趋势' }}</h2>
-              <p>根据分钟级运行记录按小时汇总；缺少运行记录的小时不计入可用率。</p>
-            </div>
-          </div>
-          <MrrChart
-            :option="hourlyAvailabilityChart"
-            :empty="!hasHourlyAvailability"
-            empty-description="最近一天暂无可用率数据"
-            :height="250"
-            :aria-label="selectedDate ? `${selectedDate} 可用率趋势图` : '最近 24 小时可用率趋势图'"
-          />
-        </section>
-
         <section class="history-card">
           <div class="section-heading">
-            <div>
-              <span class="eyebrow">Availability history</span>
-              <h2>最近 {{ HISTORY_DAYS }} 天运行记录</h2>
-              <p>每个方块代表一天，点击可同步查看当天的分钟记录和异常运行区间。</p>
-            </div>
+            <h2>最近 {{ HISTORY_DAYS }} 天运行记录</h2>
             <div class="legend" aria-label="状态图例">
               <span><i class="up" />正常</span>
               <span><i class="down" />存在异常</span>
               <span><i class="no-data" />暂无数据</span>
             </div>
           </div>
+          <section class="summary-grid" aria-label="服务可用率汇总">
+            <article class="summary-card">
+              <span>服务可用率</span>
+              <strong>{{ uptimeText }}</strong>
+              <small>按已记录运行区间的实际时长计算</small>
+            </article>
+            <article class="summary-card">
+              <span>已监控时长</span>
+              <strong>{{ formatDuration(hasCoverage ? summary?.monitoredSeconds : undefined) }}</strong>
+              <small>仅统计此窗口内实际监控的时长</small>
+            </article>
+            <article class="summary-card">
+              <span>累计异常时长</span>
+              <strong>{{ formatDuration(hasCoverage ? summary?.downtimeSeconds : undefined) }}</strong>
+              <small>包含重启后根据心跳缺口补录的区间</small>
+            </article>
+          </section>
 
-          <div class="daily-track">
+          <div v-if="daily.length" class="daily-track" role="group" aria-label="按方向键查看日期，回车筛选" @mouseleave="hoveredDay = undefined">
             <button
-              v-for="item in daily"
+              v-for="(item, index) in daily"
               :key="item.date"
               type="button"
               class="day-cell"
@@ -376,62 +393,93 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
                 `is-${item.status.toLowerCase().replace('_', '-')}`,
                 { 'is-selected': selectedDate === item.date },
               ]"
+              :tabindex="tabDate === item.date ? 0 : -1"
               :title="dailyTitle(item)"
               :aria-label="dailyTitle(item)"
               :aria-pressed="selectedDate === item.date"
               :style="dailyCellStyle(item)"
-              @click="toggleDateFilter(item.date)"
+              @mouseenter="hoveredDay = item"
+              @focus="hoveredDay = item; focusedDay = item.date"
+              @blur="hoveredDay = undefined"
+              @keydown="moveDay($event, index)"
+              @click="selectDay(selectedDate === item.date ? null : item.date)"
             />
           </div>
-          <div class="track-labels">
+          <p v-else class="no-records">
+            暂无每日记录
+          </p>
+          <div v-if="daily.length" class="track-labels">
             <span>{{ daily.at(0)?.date ?? '—' }}</span>
             <span>{{ daily.at(-1)?.date ?? '—' }}</span>
           </div>
+          <div v-if="dayPreview" class="day-preview">
+            <span>{{ dailyTitle(dayPreview) }}</span>
+            <span>选择日期可查看当天明细</span>
+          </div>
         </section>
 
-        <section class="minute-history-card">
+        <section class="day-detail" aria-label="分时明细" :aria-busy="minuteLoading">
           <div class="section-heading">
-            <div>
-              <span class="eyebrow">Minute-by-minute history</span>
-              <h2>{{ selectedDate ? `${selectedDate} 运行记录` : '当天的运行记录' }}</h2>
-              <p>每个方块代表一分钟；任一分钟内出现异常即标记为异常。</p>
-            </div>
-            <div class="legend" aria-label="分钟运行记录图例">
-              <span><i class="up" />正常</span>
-              <span><i class="down" />异常</span>
-              <span><i class="no-data" />暂无数据</span>
-            </div>
+            <h2>{{ detailDate }} · {{ selectedDate ? '所选日期' : '今日' }}</h2>
+            <el-button v-if="selectedDate" type="primary" plain :auto-insert-space="false" class="clear-date-filter" @click="selectDay(null)">
+              查看全部
+            </el-button>
           </div>
-
-          <div class="minute-track-wrapper">
-            <div class="minute-hour-labels" aria-hidden="true">
-              <span v-for="item in minuteHourLabels" :key="item.startedAt">
-                {{ dayjs(item.startedAt).format('HH:mm') }}
-              </span>
-            </div>
-            <div class="minute-track">
-              <span
-                v-for="item in minutes"
-                :key="item.startedAt"
-                class="minute-cell"
-                :class="`is-${item.status.toLowerCase().replace('_', '-')}`"
-                :title="minuteTitle(item)"
-                :aria-label="minuteTitle(item)"
+          <p v-if="minuteLoading" role="status" class="no-records">
+            正在读取当天运行记录…
+          </p>
+          <div v-else-if="minuteFailed" role="alert" class="day-preview">
+            <span>当天分钟记录读取失败</span>
+            <el-button @click="selectDay(selectedDate)">
+              重试
+            </el-button>
+          </div>
+          <div v-else class="detail-grid">
+            <section class="availability-chart-card">
+              <h3>每小时可用率</h3>
+              <p>按已监控分钟计算，未采样时段留空。</p>
+              <MrrChart
+                :option="hourlyAvailabilityChart"
+                :empty="!hasHourlyAvailability"
+                empty-description="当天暂无可用率数据"
+                :height="278"
+                :aria-label="`${detailDate} 可用率趋势图`"
               />
-            </div>
+            </section>
+            <section class="minute-history-card">
+              <h3>分钟运行记录</h3>
+              <p>每格一分钟 · 正常为绿，异常为红，未采样为灰。</p>
+              <div v-if="minutes.length" v-memo="[minutes]" class="minute-track-wrapper">
+                <div class="minute-hour-labels" aria-hidden="true">
+                  <span v-for="item in minuteHourLabels" :key="item.startedAt">
+                    {{ dayjs(item.startedAt).format('HH:mm') }}
+                  </span>
+                </div>
+                <div class="minute-track">
+                  <span
+                    v-for="item in minutes"
+                    :key="item.startedAt"
+                    class="minute-cell"
+                    :class="`is-${item.status.toLowerCase().replace('_', '-')}`"
+                    :title="minuteTitle(item)"
+                    :aria-label="minuteTitle(item)"
+                  />
+                </div>
+              </div>
+              <p v-else class="no-records">
+                暂无分钟记录
+              </p>
+            </section>
           </div>
         </section>
 
         <section class="incidents-card">
           <div class="section-heading">
             <div>
-              <span class="eyebrow">Incident history</span>
               <h2>{{ selectedDate ? `${selectedDate} 异常运行区间` : '异常运行区间' }}</h2>
               <p>{{ selectedDate ? '仅展示与所选日期有时间重叠的异常区间。' : '仅展示系统自动检测或根据心跳中断推断出的异常时间段。' }}</p>
             </div>
-            <el-button v-if="selectedDate" type="primary" plain :auto-insert-space="false" class="clear-date-filter" @click="clearDateFilter">
-              查看全部
-            </el-button>
+            <span class="event-count">{{ filteredIncidents.length }} 条</span>
           </div>
 
           <div v-if="filteredIncidents.length" class="incident-list">
@@ -445,7 +493,7 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
                 <p>
                   {{ formatDateTime(incident.startedAt) }}
                   <span>至</span>
-                  {{ formatDateTime(incident.endedAt) }}
+                  {{ incident.ongoing ? '仍在持续' : formatDateTime(incident.endedAt) }}
                 </p>
               </div>
               <strong class="incident-duration">{{ formatDuration(incident.durationSeconds) }}</strong>
@@ -476,8 +524,13 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 }
 
 .status-shell {
-  width: min(1040px, 100%);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--mrr-page-gap);
+  width: min(1152px, 100%);
   margin: 0 auto;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .status-header,
@@ -492,7 +545,6 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 
 .status-header {
   gap: var(--mrr-space-6);
-  margin-bottom: var(--mrr-space-6);
 }
 
 .brand {
@@ -506,8 +558,8 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 .brand-mark {
   display: block;
   flex: none;
-  width: 52px;
-  height: 52px;
+  width: 40px;
+  height: 40px;
 }
 
 .brand-mark img {
@@ -552,10 +604,8 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 
 .state-panel,
 .history-card,
-.availability-chart-card,
-.minute-history-card,
-.incidents-card,
-.summary-card {
+.day-detail,
+.incidents-card {
   background: var(--mrr-card);
   border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-card);
@@ -564,19 +614,21 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 
 .state-panel {
   gap: var(--mrr-space-5);
-  min-height: 150px;
+  min-height: 132px;
   padding: var(--mrr-card-inset);
   overflow: hidden;
 }
 
 .state-panel.is-up {
-  color: var(--mrr-tone-success);
-  border-color: var(--mrr-tone-success-border);
+  color: var(--mrr-tone-success-ink);
+
+  --state-tint: var(--mrr-tone-success-soft);
 }
 
 .state-panel.is-down {
-  color: var(--mrr-tone-danger);
-  border-color: var(--mrr-tone-danger-border);
+  color: var(--mrr-tone-danger-ink);
+
+  --state-tint: var(--mrr-tone-danger-soft);
 }
 
 .state-panel.is-no-data {
@@ -590,12 +642,8 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
   width: 58px;
   height: 58px;
   font-size: 34px;
-  background: currentcolor;
+  background: var(--state-tint, var(--mrr-workspace-bg));
   border-radius: var(--mrr-radius-2xl);
-}
-
-.state-icon i {
-  color: var(--mrr-primary-foreground);
 }
 
 .state-copy {
@@ -608,9 +656,8 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
   margin-bottom: var(--mrr-space-2);
   font-size: var(--mrr-font-size-xs);
   font-weight: 700;
-  color: var(--mrr-primary);
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
+  color: inherit;
+  letter-spacing: 0.06em;
 }
 
 .state-copy h1,
@@ -678,9 +725,9 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 
 .inline-warning {
   padding: var(--mrr-space-3);
-  margin: var(--mrr-space-3) 0 0;
+  margin: 0;
   font-size: var(--mrr-font-size-xs);
-  color: var(--mrr-tone-warning);
+  color: var(--mrr-tone-warning-ink);
   background: var(--mrr-tone-warning-soft);
   border: 1px solid var(--mrr-tone-warning-border);
   border-radius: var(--mrr-radius-lg);
@@ -689,14 +736,20 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 .summary-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--mrr-space-3);
-  margin-top: var(--mrr-page-gap);
+  padding-block: var(--mrr-space-5);
+  margin-top: var(--mrr-space-4);
+  border-top: 1px solid var(--mrr-border);
 }
 
 .summary-card {
   display: grid;
   gap: var(--mrr-space-2);
-  padding: var(--mrr-card-inset);
+  align-content: start;
+}
+
+.summary-card + .summary-card {
+  padding-inline-start: var(--mrr-space-5);
+  border-inline-start: 1px solid var(--mrr-border);
 }
 
 .summary-card > span {
@@ -711,16 +764,66 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 }
 
 .history-card,
-.availability-chart-card,
-.minute-history-card,
+.day-detail,
 .incidents-card {
   padding: var(--mrr-card-inset);
-  margin-top: var(--mrr-page-gap);
+}
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--mrr-space-6);
+  padding-top: var(--mrr-space-4);
+  margin-top: var(--mrr-space-4);
+  border-top: 1px solid var(--mrr-border);
+}
+
+.detail-grid h3 {
+  margin: 0;
+  font-size: var(--mrr-font-size-md);
+}
+
+.detail-grid p,
+.no-records,
+.day-preview,
+.event-count {
+  font-size: var(--mrr-font-size-xs);
+  color: var(--mrr-muted-foreground);
+}
+
+.event-count {
+  flex: none;
+}
+
+.detail-grid p {
+  margin: var(--mrr-space-1) 0 var(--mrr-space-3);
+}
+
+.no-records {
+  padding: var(--mrr-space-5) 0;
+  text-align: center;
+}
+
+.day-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--mrr-space-3);
+  margin-top: var(--mrr-space-3);
+  background: var(--mrr-workspace-bg);
+  border-radius: var(--mrr-radius-md);
+}
+
+.day-preview > :first-child {
+  font-weight: 550;
+  color: var(--mrr-foreground);
 }
 
 .section-heading {
-  gap: var(--mrr-space-6);
-  align-items: flex-start;
+  gap: var(--mrr-space-3);
+  align-items: center;
 }
 
 .section-heading h2 {
@@ -763,108 +866,74 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 .legend .no-data,
 .day-cell.is-no-data,
 .minute-cell.is-no-data {
-  background: var(--el-border-color-lighter);
+  background: var(--mrr-border);
 }
 
 .day-cell.is-down {
+  background-image: repeating-linear-gradient(135deg, transparent 0 4px, rgb(0 0 0 / 16%) 4px 6px);
   opacity: var(--day-down-opacity, 1);
 }
 
 .daily-track {
   display: grid;
-  grid-template-columns: repeat(45, minmax(5px, 1fr));
-  gap: var(--mrr-space-1);
-  margin-top: 25px;
+  grid-template-columns: repeat(30, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.day-cell {
+  min-width: 0;
+  height: 28px;
+  padding: 0;
+  cursor: pointer;
+  border: 0;
+  border-radius: 4px;
+  transition: box-shadow var(--mrr-motion-feedback) var(--mrr-ease-out);
+}
+
+.day-cell.is-selected,
+.day-cell:focus-visible {
+  z-index: 1;
+  outline: 2px solid var(--mrr-foreground);
+  outline-offset: 1px;
+  opacity: 1;
+}
+
+.day-cell:hover {
+  box-shadow: inset 0 0 0 2px var(--mrr-foreground);
 }
 
 .minute-track-wrapper {
   display: grid;
   grid-template-columns: 34px minmax(0, 1fr);
   gap: var(--mrr-space-2);
-  padding-right: 16px;
-  margin-top: var(--mrr-space-5);
-  overflow: hidden;
 }
 
-.minute-history-card {
-  container-name: minute-history;
-  container-type: inline-size;
-}
-
-.minute-track {
-  min-width: 0;
-}
-
-.minute-track {
-  display: grid;
-  grid-template-rows: repeat(24, minmax(0, 1fr));
-  grid-template-columns: repeat(60, minmax(0, 1fr));
-  gap: 2px;
-  height: 360px;
-  aspect-ratio: 2.2;
-}
-
-@supports (aspect-ratio: 2.2) {
-  .minute-track {
-    height: auto;
-  }
-}
-
-.minute-cell {
-  border-radius: 2px;
-}
-
+.minute-track,
 .minute-hour-labels {
   display: grid;
   grid-template-rows: repeat(24, minmax(0, 1fr));
   gap: 2px;
+  height: 278px;
+}
+
+.minute-track {
+  grid-template-columns: repeat(60, minmax(0, 1fr));
+}
+
+.minute-cell {
+  border-radius: 1px;
+}
+
+.minute-hour-labels {
   align-items: center;
   font-size: 10px;
+  line-height: 1;
   color: var(--mrr-muted-foreground);
   text-align: right;
 }
 
-@container minute-history (max-width: 800px) {
-  .minute-track-wrapper {
-    grid-template-columns: minmax(0, 1fr);
-    padding-right: 0;
-  }
-
-  .minute-hour-labels {
-    display: none;
-  }
-}
-
-@media (max-width: 800px) {
-  .minute-track-wrapper {
-    grid-template-columns: minmax(0, 1fr);
-    padding-right: 0;
-  }
-
-  .minute-hour-labels {
-    display: none;
-  }
-}
-
-.day-cell {
-  min-width: 5px;
-  height: 34px;
-  padding: 0;
-  cursor: pointer;
-  border: 0;
-  border-radius: 4px;
-  transition: opacity var(--mrr-motion-feedback) var(--mrr-ease-out), transform var(--mrr-motion-press) var(--mrr-ease-out);
-}
-
-.day-cell.is-selected {
-  outline: 2px solid var(--mrr-foreground);
-  outline-offset: 2px;
-}
-
-.day-cell:hover {
-  z-index: 1;
-  opacity: 0.78;
-  transform: var(--mrr-motion-decor, translateY(-2px) scaleY(1.08));
+.minute-hour-labels span:nth-child(even) {
+  visibility: hidden;
 }
 
 .track-labels {
@@ -958,8 +1027,7 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 }
 
 .status-footer {
-  gap: var(--mrr-space-5);
-  padding: var(--mrr-space-5) var(--mrr-space-1) 0;
+  gap: var(--mrr-space-3);
 }
 
 @keyframes spin {
@@ -970,91 +1038,127 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
   50% { opacity: 0.65; transform: scale(0.8); }
 }
 
-@media (max-width: 760px) {
-  .status-page {
-    padding: var(--mrr-space-6) var(--mrr-space-3);
+@media (max-width: 920px) {
+  .detail-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .state-panel,
-  .section-heading {
-    align-items: flex-start;
+  .daily-track {
+    grid-template-columns: repeat(15, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .status-page {
+    padding: var(--mrr-space-4) var(--mrr-space-3);
   }
 
   .state-panel {
     flex-wrap: wrap;
+    gap: var(--mrr-space-3);
     padding: var(--mrr-card-inset-compact);
   }
 
   .state-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--mrr-space-2);
+    justify-content: space-between;
     width: 100%;
-    padding: var(--mrr-space-4) 0 0;
-    margin-left: 78px;
+    padding: var(--mrr-space-3) 0 0;
     border-top: 1px solid var(--mrr-border);
     border-left: 0;
   }
 
   .summary-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--mrr-space-3);
+    padding-block: var(--mrr-space-3);
+  }
+
+  .summary-card:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .summary-card + .summary-card {
+    padding: 0;
+    border: 0;
+  }
+
+  .summary-card:not(:first-child) strong {
+    font-size: var(--mrr-font-size-lg);
   }
 
   .section-heading {
-    flex-direction: column;
+    flex-wrap: wrap;
   }
 
   .legend {
     justify-content: flex-start;
   }
-
-  .daily-track {
-    grid-template-columns: repeat(30, minmax(5px, 1fr));
-  }
 }
 
-@media (max-width: 520px) {
-  .status-header,
-  .incident-row,
-  .status-footer {
-    align-items: flex-start;
+@media (max-width: 560px) {
+  .status-header {
+    gap: var(--mrr-space-2);
   }
 
   .brand small {
     display: none;
   }
 
-  .refresh-button {
-    padding-inline: var(--mrr-space-3);
-  }
-
   .state-icon {
-    flex-basis: 48px;
-    width: 48px;
-    height: 48px;
-    font-size: 28px;
-    border-radius: var(--mrr-radius-xl);
-  }
-
-  .state-meta {
-    margin-left: 0;
+    flex-basis: 40px;
+    align-self: flex-start;
+    width: 40px;
+    height: 40px;
+    font-size: 24px;
+    border-radius: var(--mrr-radius-lg);
   }
 
   .history-card,
-  .availability-chart-card,
-  .minute-history-card,
+  .day-detail,
   .incidents-card {
     padding: var(--mrr-card-inset-compact);
   }
 
   .daily-track {
-    grid-template-columns: repeat(18, minmax(5px, 1fr));
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+    gap: 4px;
   }
 
-  .incident-row,
-  .status-footer {
-    flex-direction: column;
+  .minute-track {
+    column-gap: 1px;
+  }
+
+  .incident-row {
+    display: grid;
+    grid-template-columns: 9px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .incident-marker {
+    margin-top: 5px;
   }
 
   .incident-duration {
-    margin-left: 23px;
+    grid-column: 2;
+  }
+
+  .incident-copy > div,
+  .status-footer {
+    flex-wrap: wrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinning,
+  .loading-dot {
+    animation: none;
+  }
+
+  .day-cell {
+    transition: none;
   }
 }
 </style>

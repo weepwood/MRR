@@ -177,8 +177,6 @@ onMounted(loadData)
 /* 页面壳层、页头排版与窄屏折行由 MrrPageShell / MrrPageHeader 统一提供。 */
 .analysis-card {
   min-width: 0;
-  border: 1px solid var(--mrr-border);
-  border-radius: var(--mrr-radius-card);
 }
 
 .endpoint-mono {
@@ -195,13 +193,5 @@ onMounted(loadData)
   grid-template-columns: minmax(0, 1fr);
   gap: var(--mrr-page-gap);
   min-width: 0;
-}
-
-.response-trend-card {
-  overflow: visible;
-}
-
-.slow-endpoint-card {
-  overflow: hidden;
 }
 </style>

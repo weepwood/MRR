@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { MrrRequestHeatmapItem } from '@/types/chart'
-import { useElementSize } from '@vueuse/core'
 import { computed, onBeforeUnmount, ref } from 'vue'
 
 defineOptions({ name: 'MrrRequestHeatmap' })
@@ -98,16 +97,11 @@ const calendarDays = computed<HeatmapDay[]>(() => {
 })
 
 const weekCount = computed(() => Math.ceil(calendarDays.value.length / 7))
-const scrollRegion = ref<HTMLElement>()
-const { width: availableWidth } = useElementSize(scrollRegion)
-const fittedCellSize = computed(() => props.fitWidth && availableWidth.value > 0
-  ? Math.max(props.cellSize, Math.min(18, Math.floor((availableWidth.value - 40 - Math.max(0, weekCount.value - 1) * props.cellGap) / weekCount.value)))
-  : props.cellSize)
 const gridWidth = computed(() => (
-  weekCount.value * fittedCellSize.value + Math.max(0, weekCount.value - 1) * props.cellGap
+  weekCount.value * props.cellSize + Math.max(0, weekCount.value - 1) * props.cellGap
 ))
 const chartStyle = computed(() => ({
-  '--heatmap-cell-size': `${fittedCellSize.value}px`,
+  '--heatmap-cell-size': `${props.cellSize}px`,
   '--heatmap-cell-gap': `${props.cellGap}px`,
   '--heatmap-grid-width': `${gridWidth.value}px`,
   '--heatmap-week-count': weekCount.value,
@@ -228,6 +222,7 @@ function dayAriaLabel(day: HeatmapDay) {
 function monthLabelStyle(label: MonthLabel) {
   return {
     gridColumnStart: label.weekIndex + 1,
+    justifySelf: label.weekIndex === weekCount.value - 1 ? 'end' : 'start',
     gridRowStart: 1,
   }
 }
@@ -314,8 +309,8 @@ onBeforeUnmount(hideTooltip)
     </header>
 
     <div class="heatmap-viewport" @pointerleave="hideTooltip">
-      <div ref="scrollRegion" class="heatmap-scroll" @scroll.passive="hideTooltip" @wheel.passive="hideTooltip">
-        <div class="heatmap-content">
+      <div class="heatmap-scroll" @scroll.passive="hideTooltip" @wheel.passive="hideTooltip">
+        <div class="heatmap-content" :class="{ 'is-fluid': fitWidth }">
           <div class="month-labels" aria-hidden="true">
             <span
               v-for="label in monthLabels"
@@ -337,7 +332,8 @@ onBeforeUnmount(hideTooltip)
               <span />
             </div>
 
-            <div class="heatmap-grid">
+            <!-- 浮层移动只更新浮层；数据或日期范围变化才重建日历与读屏标签。 -->
+            <div v-memo="[calendarDays]" class="heatmap-grid">
               <template v-for="day in calendarDays" :key="day.date">
                 <button
                   v-if="day.inRange"
@@ -451,17 +447,29 @@ onBeforeUnmount(hideTooltip)
 }
 
 .heatmap-content {
-  width: max-content;
+  --weekday-inset: calc(28px + var(--mrr-space-2));
+  --day-height: var(--heatmap-cell-size);
+
+  width: calc(var(--weekday-inset) + var(--heatmap-grid-width));
+}
+
+.heatmap-content.is-fluid {
+  --day-height: max(var(--heatmap-cell-size), var(--mrr-space-4));
+
   min-width: 100%;
 }
 
-.month-labels {
+/* 月份与日期共享周轨道，容器不够宽时按最小格宽在图内滚动。 */
+.month-labels,
+.heatmap-grid {
   display: grid;
-  grid-template-columns: repeat(var(--heatmap-week-count), var(--heatmap-cell-size));
+  grid-template-columns: repeat(var(--heatmap-week-count), minmax(0, 1fr));
   column-gap: var(--heatmap-cell-gap);
-  width: var(--heatmap-grid-width);
+}
+
+.month-labels {
   height: 20px;
-  margin-left: calc(28px + var(--mrr-space-2));
+  margin-left: var(--weekday-inset);
   font-size: var(--mrr-font-size-xs);
   color: var(--el-text-color-secondary);
 }
@@ -480,30 +488,29 @@ onBeforeUnmount(hideTooltip)
 .weekday-labels {
   display: grid;
   flex: none;
-  grid-template-rows: repeat(7, var(--heatmap-cell-size));
+  grid-template-rows: repeat(7, var(--day-height));
   row-gap: var(--heatmap-cell-gap);
   width: 28px;
 
   /* 只在一、三、五行出现，相邻标签之间隔一行，12px 字形不会互相挤压。 */
   font-size: var(--mrr-font-size-xs);
-  line-height: var(--heatmap-cell-size);
+  line-height: var(--day-height);
   color: var(--mrr-muted-foreground);
   text-align: right;
 }
 
 .heatmap-grid {
-  display: grid;
-  grid-template-rows: repeat(7, var(--heatmap-cell-size));
-  grid-auto-columns: var(--heatmap-cell-size);
+  flex: 1;
+  grid-template-rows: repeat(7, var(--day-height));
   grid-auto-flow: column;
-  gap: var(--heatmap-cell-gap);
-  width: var(--heatmap-grid-width);
+  row-gap: var(--heatmap-cell-gap);
+  min-width: 0;
 }
 
 .heatmap-cell {
   box-sizing: border-box;
-  width: var(--heatmap-cell-size);
-  height: var(--heatmap-cell-size);
+  width: 100%;
+  height: var(--day-height);
   padding: 0;
   appearance: none;
   cursor: pointer;
@@ -519,12 +526,12 @@ onBeforeUnmount(hideTooltip)
   z-index: 2;
   border-color: var(--el-text-color-primary);
   filter: saturate(1.08);
-  transform: var(--mrr-motion-decor, scale(1.18));
+  transform: var(--mrr-motion-decor, scale(1.06));
 }
 
 .heatmap-cell:focus-visible {
   outline: 2px solid var(--mrr-ring);
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
 
 .heatmap-cell.is-outside {

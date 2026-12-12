@@ -100,7 +100,7 @@ function formatDateKey(bucket: string) {
       <div class="section-heading">
         <div>
           <strong id="duration-trend-heading">响应耗时趋势</strong>
-          <span>客户端耗时包含网络与浏览器处理；服务端仅统计后端处理。可选择初始展示的记录日数，滚轮可继续调整范围。</span>
+          <span>客户端耗时包含网络与浏览器处理；服务端仅统计后端处理。滚轮可缩放时间范围。</span>
         </div>
         <el-select v-model="visiblePoints" aria-label="耗时趋势显示范围" class="trend-range mrr-single-select">
           <el-option label="最近 16 个记录日" :value="16" />
@@ -131,7 +131,7 @@ function formatDateKey(bucket: string) {
 
 .chart-overview {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0;
   padding-bottom: var(--mrr-space-4);
   border-bottom: 1px solid var(--el-border-color-lighter);
@@ -141,8 +141,8 @@ function formatDateKey(bucket: string) {
   --series-color: var(--color-primary);
 
   display: grid;
-  grid-template-columns: auto auto;
-  gap: 2px var(--mrr-space-1);
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--mrr-space-1) var(--mrr-space-2);
   align-content: center;
   min-width: 0;
   padding: 0 var(--mrr-space-4);
@@ -180,7 +180,7 @@ function formatDateKey(bucket: string) {
 
 .overview-item strong {
   min-width: 0;
-  font-size: 18px;
+  font-size: var(--mrr-font-size-lg);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   line-height: 1.3;
@@ -225,7 +225,7 @@ function formatDateKey(bucket: string) {
 
 .trend-range { width: 174px; max-width: 100%; }
 
-.section-heading > div {
+.section-heading > div:first-child {
   display: grid;
   gap: var(--mrr-space-1);
   min-width: 0;

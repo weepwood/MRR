@@ -139,3 +139,23 @@ test('热力图月份与格子对齐、键盘焦点可见', async ({ page }, tes
   expect(levelColors).not.toContain('rgba(0, 0, 0, 0)')
   await map.screenshot({ path: testInfo.outputPath('heatmap.png'), animations: 'disabled' })
 })
+
+test('年度响应热力图宽屏填满周轨道，窄屏只在图内滚动', async ({ page }) => {
+  await page.goto('/response-analysis')
+  const chart = page.locator('.response-trend-card')
+  await expect(chart.getByRole('heading', { name: '近一年响应趋势' })).toBeVisible()
+  await expect(chart.locator('button.heatmap-cell')).toHaveCount(365)
+  await expect(chart).toHaveCSS('overflow', 'hidden')
+
+  for (const width of [1920, 1440, 390]) {
+    await page.setViewportSize({ width, height: 960 })
+    await expect.poll(() => chart.evaluate((el) => {
+      const scroll = el.querySelector('.heatmap-scroll')!
+      const grid = el.querySelector('.heatmap-grid')!.getBoundingClientRect()
+      const month = el.querySelector('.month-labels')!.getBoundingClientRect()
+      const aligned = Math.abs(grid.left - month.left) < 1 && Math.abs(grid.right - month.right) < 1
+      const overflow = scroll.scrollWidth - scroll.clientWidth
+      return { aligned, fullWidth: Math.abs(scroll.getBoundingClientRect().right - grid.right) < 2, scrolled: overflow > 1 }
+    })).toEqual({ aligned: true, fullWidth: width !== 390, scrolled: width === 390 })
+  }
+})

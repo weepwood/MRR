@@ -108,6 +108,41 @@ class DataRelationOverviewPostgresqlIT extends PostgresqlIntegrationTestSupport 
     }
 
     @Test
+    void historicalForeignKeysValidateAndRollbackWithLinkedSourceRows() {
+        long archive = jdbc.queryForObject("""
+                INSERT INTO app.mr_archive(bah,sjh) VALUES ('30100009','7310009') RETURNING id
+                """, Long.class);
+        jdbc.update("INSERT INTO app.mr_scan(archive_id,bah,sjh,pages,uploadflag) VALUES (?,'30100009','7310009',1,1)", archive);
+        jdbc.update("INSERT INTO app.mr_statistics(archive_id,bah,sjh,pages) VALUES (?,'30100009','7310009',1)", archive);
+        jdbc.update("INSERT INTO app.mr_archive_box_record(archive_id,bah,sjh,box_no) VALUES (?,'30100009','7310009','synthetic')", archive);
+
+        String constraints = """
+                SELECT conname::text AS name, convalidated AS validated
+                FROM pg_catalog.pg_constraint
+                WHERE confrelid = 'app.mr_archive'::regclass AND contype='f'
+                  AND conname IN ('fk_mr_scan_archive','fk_mr_statistics_archive','fk_archive_box_record_archive')
+                ORDER BY conname
+                """;
+        var before = jdbc.queryForList(constraints);
+        assertThat(before).hasSize(3);
+        // Spring owns the surrounding test transaction. Roll back only the rehearsal DDL here.
+        jdbc.execute("SAVEPOINT before_validation");
+        jdbc.execute("ALTER TABLE app.mr_scan VALIDATE CONSTRAINT fk_mr_scan_archive");
+        jdbc.execute("ALTER TABLE app.mr_statistics VALIDATE CONSTRAINT fk_mr_statistics_archive");
+        jdbc.execute("ALTER TABLE app.mr_archive_box_record VALIDATE CONSTRAINT fk_archive_box_record_archive");
+        assertThat(jdbc.queryForList(constraints)).hasSize(3).allSatisfy(row -> assertThat(row.get("validated")).isEqualTo(true));
+        jdbc.execute("ROLLBACK TO SAVEPOINT before_validation");
+        assertThat(jdbc.queryForList(constraints)).isEqualTo(before);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM (
+                    SELECT archive_id FROM app.mr_scan WHERE archive_id=?
+                    UNION ALL SELECT archive_id FROM app.mr_statistics WHERE archive_id=?
+                    UNION ALL SELECT archive_id FROM app.mr_archive_box_record WHERE archive_id=?
+                ) sources
+                """, Long.class, archive, archive, archive)).isEqualTo(3L);
+    }
+
+    @Test
     void absentLookupKeysDoNotQueryTheMillionIdCandidateWindow() {
         var calls = new java.util.ArrayList<String>();
         var observed = new JdbcTemplate(java.util.Objects.requireNonNull(jdbc.getDataSource())) {

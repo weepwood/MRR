@@ -25,6 +25,15 @@ class NativeBackendVerifyTest(unittest.TestCase):
         self.assertNotIn("SPRING_DATASOURCE_URL", env)
         self.assertGreater(len(env["JWT_SECRET_KEY"]), 32)
 
+    def test_lifecycle_acceptance_includes_migrations_audit_repair_and_retention(self):
+        required = {"FlywayFreshDatabasePostgresqlIT", "DataRelationOverviewPostgresqlIT",
+                    "RepairOrderTransactionPostgresqlIT", "InternalDisclosureAuditPostgresqlIT",
+                    "AvailabilityRetentionPostgresqlIT", "DataExchangeValidationPostgresqlIT"}
+        self.assertTrue(required.issubset(runner.expected_integrations("lifecycle-acceptance")))
+        command = runner.maven_command("lifecycle-acceptance")
+        for test in ["ControllerAccessPolicyTest", "LogControllerTest", "LogRetentionCleanerTest"]:
+            self.assertIn(test, next(arg for arg in command if arg.startswith("-Dtest="))[7:].split(","))
+
     def test_relation_review_does_not_replace_lifecycle_experiments(self):
         self.assertIn("DataRelationOverviewPostgresqlIT", runner.expected_integrations("relation-review"))
         self.assertIn("ArchiveRelationLifecycleExperiment", runner.expected_integrations("relation-lifecycle"))

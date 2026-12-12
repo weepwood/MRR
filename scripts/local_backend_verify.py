@@ -28,6 +28,14 @@ SCOPES = {
         "OssMigrationRoutePolicyTest,OssServiceImplTest",
         "-Dit.test=OssMigrationManagementMapperPostgresqlIT",
     ),
+    "lifecycle-acceptance": (
+        "-Dtest=ControllerAccessPolicyTest,AuthorizationInterceptorTest,DiagnosticEndpointPermissionsTest,"
+        "LogRetentionCleanerTest,LogControllerTest,DataRelationServiceImplTest,DataRelationControllerTest,DataRelationComparisonUtilsTest",
+        "-Dit.test=FlywayFreshDatabasePostgresqlIT,DataRelationOverviewPostgresqlIT,DataQualityRepairOrderPostgresqlIT,"
+        "RepairOrderTransactionPostgresqlIT,MedicalWriteAuthorizationPostgresqlIT,MedicalImportAuthorizationPostgresqlIT,"
+        "InternalDisclosureAuditPostgresqlIT,DurableAuditPostgresqlIT,AvailabilityRetentionPostgresqlIT,"
+        "AccessLogPartitionPostgresqlIT,DataExchangeValidationPostgresqlIT",
+    ),
     "relation-review": (
         "-Dtest=DataRelationServiceImplTest,DataRelationControllerTest,DataRelationComparisonUtilsTest",
         "-Dit.test=DataRelationOverviewPostgresqlIT,RepairOrderTransactionPostgresqlIT,DataExchangeValidationPostgresqlIT",

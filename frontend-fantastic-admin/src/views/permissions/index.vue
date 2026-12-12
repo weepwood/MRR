@@ -12,6 +12,7 @@ import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import MrrTooltip from '@/components/MrrTooltip/index.vue'
 import { confirmDanger } from '@/composables/useDangerConfirm'
 import { useUserStore } from '@/store/modules/user'
@@ -24,6 +25,7 @@ defineOptions({ name: 'PermissionsPage' })
 const permissionDefs = PERMISSION_DEFINITIONS
 const roleGrid = ref<HTMLElement>()
 const editorBody = ref<HTMLElement>()
+const editorReview = ref<HTMLElement>()
 let editFocusCode: string | null = null
 const loading = ref(false)
 const saving = ref(false)
@@ -57,6 +59,13 @@ const diff = computed(() => compareGrants(baselinePermissions.value, editForm.pe
 const locked = computed(() => saving.value || confirming.value || editConflict.value)
 const matrixRows = computed(() => permissionDefs.filter(def => matchesPermission(def, matrixSearch.value)))
 const legacy = computed(() => diff.value.direct.filter(key => !defMap.has(key)))
+const inheritedTransitions = computed(() => diff.value.revoked.filter(key => diff.value.current.has(key)))
+
+function focusReview() {
+  editorReview.value?.focus({ preventScroll: true })
+  editorReview.value?.scrollIntoView({ block: 'nearest' })
+}
+
 const groups = computed(() => {
   const { current, direct, changed } = diff.value
   const rows = permissionDefs.filter(def => matchesPermission(def, editSearch.value)
@@ -68,6 +77,7 @@ const groups = computed(() => {
   return categories.value.map(category => ({ category, items: rows.filter(row => row.category === category) }))
     .filter(group => group.items.length)
 })
+const visiblePermissionCount = computed(() => groups.value.reduce((sum, group) => sum + group.items.length, 0))
 
 function splitPermissions(raw: string | undefined): string[] {
   return raw?.split(',').map(item => item.trim()).filter(Boolean) ?? []
@@ -418,7 +428,7 @@ onMounted(loadPermissions)
       :model-value="!!editingCode"
       :title="`编辑角色 · ${editForm.name || editingCode || ''}`"
       :description="editingCode ? `角色代码：${editingCode}。修改先保留为草稿，确认后保存。` : undefined"
-      width="860px"
+      width="1000px"
       sizing="detail"
       :closable="!saving && !confirming"
       :close-on-click-overlay="false"
@@ -428,44 +438,109 @@ onMounted(loadPermissions)
       @closed="restoreEditFocus"
     >
       <div ref="editorBody" class="role-edit-form">
-        <div class="editor-fields">
-          <label>角色名称<el-input v-model="editForm.name" :disabled="locked" placeholder="角色名称" /></label>
-          <label>角色描述<el-input v-model="editForm.description" :disabled="locked" placeholder="角色描述" /></label>
-        </div>
-        <div class="editor-tools">
-          <el-input v-model="editSearch" clearable aria-label="搜索编辑权限" placeholder="搜索权限、业务组或代码" />
-          <el-segmented v-model="filter" aria-label="筛选权限" :options="['全部', '已授权', '未授权', '已变更']" />
-        </div>
-        <div class="editor-list">
-          <section v-for="group in groups" :key="group.category">
-            <h3 class="category-label">
-              {{ group.category }}
+        <section class="permission-catalog" aria-labelledby="role-editor-permissions">
+          <div class="editor-heading">
+            <div>
+              <h3 id="role-editor-permissions">
+                权限选择
+              </h3>
+              <p>勾选直接授权；继承权限显示来源，不在这一行重复勾选。</p>
+            </div>
+            <el-button class="editor-review-jump" text size="small" @click="focusReview">
+              核对变更
+            </el-button>
+          </div>
+          <div class="editor-tools catalog-tools">
+            <el-input v-model="editSearch" clearable aria-label="搜索编辑权限" placeholder="搜索权限、业务组或代码" />
+            <el-segmented v-model="filter" aria-label="筛选权限" :options="['全部', '已授权', '未授权', '已变更']" />
+          </div>
+          <p class="catalog-count">
+            {{ visiblePermissionCount }} / {{ permissionDefs.length }} 项
+          </p>
+          <div class="editor-list">
+            <section v-for="group in groups" :key="group.category" class="editor-category">
+              <h4 class="editor-category-title">
+                {{ group.category }}
+                <span>{{ group.items.length }}</span>
+              </h4>
+              <div class="editor-items">
+                <label v-for="item in group.items" :key="item.value" class="editor-item" :class="{ selected: diff.direct.includes(item.value), inherited: item.sources.length }">
+                  <input
+                    type="checkbox" :aria-label="item.shortLabel"
+                    :checked="diff.current.has(item.value)" :disabled="locked || !!item.sources.length"
+                    @change="togglePermission(item.value)"
+                  >
+                  <span class="editor-item-copy">
+                    <strong>{{ item.shortLabel }}</strong>
+                    <small v-if="item.sources.length">继承自 {{ item.sources.join('、') }}</small>
+                    <small v-else-if="item.children.length">包含 {{ getAllChildren(item.value).map(permLabel).join('、') }}</small>
+                    <small v-else>{{ item.label }}</small>
+                  </span>
+                  <MrrStatusTag v-if="item.sources.length" class="editor-permission-state" tone="neutral" label="继承" />
+                  <MrrStatusTag v-else-if="diff.direct.includes(item.value)" class="editor-permission-state" tone="info" label="直接" />
+                </label>
+              </div>
+            </section>
+            <AppEmpty v-if="!groups.length" description="没有符合条件的权限" />
+          </div>
+        </section>
+
+        <aside ref="editorReview" class="editor-review" tabindex="-1" aria-labelledby="role-editor-review">
+          <section class="editor-metadata" aria-labelledby="role-editor-details">
+            <h3 id="role-editor-details">
+              角色信息
             </h3>
-            <div class="editor-items">
-              <label v-for="item in group.items" :key="item.value" class="editor-item" :class="{ selected: diff.direct.includes(item.value), inherited: item.sources.length }">
-                <input
-                  type="checkbox" :aria-label="item.shortLabel"
-                  :checked="diff.current.has(item.value)" :disabled="locked || !!item.sources.length"
-                  @change="togglePermission(item.value)"
-                >
-                <span>
-                  <strong>{{ item.shortLabel }}</strong>
-                  <small v-if="item.sources.length">继承自 {{ item.sources.join('、') }}</small>
-                  <small v-else-if="item.children.length">包含 {{ getAllChildren(item.value).map(permLabel).join('、') }}</small>
-                  <small v-else>{{ item.label }}</small>
-                </span>
-              </label>
+            <div class="editor-fields">
+              <label>角色名称<el-input v-model="editForm.name" :disabled="locked" placeholder="角色名称" /></label>
+              <label>角色描述<el-input v-model="editForm.description" :disabled="locked" placeholder="角色描述" /></label>
             </div>
           </section>
-          <AppEmpty v-if="!groups.length" description="没有符合条件的权限" />
-        </div>
-        <div class="editor-summary" role="status">
-          <strong>生效 {{ diff.current.size }} 项 · 直接 {{ diff.direct.length }} · 继承 {{ diff.current.size - diff.direct.length }}</strong>
-          <span v-if="diff.added.length">实际新增：{{ diff.added.map(permLabel).join('、') }}</span>
-          <span v-if="diff.removed.length">实际失去：{{ diff.removed.map(permLabel).join('、') }}</span>
-          <span v-if="diff.revoked.some(key => diff.current.has(key))">转为继承：{{ diff.revoked.filter(key => diff.current.has(key)).map(permLabel).join('、') }}</span>
-          <span v-if="legacy.length">目录外代码（保留）：{{ legacy.join('、') }}</span>
-        </div>
+          <div class="editor-summary">
+            <div class="editor-heading">
+              <div>
+                <h3 id="role-editor-review">
+                  变更预览
+                </h3>
+                <p>对照已保存的实际权限。</p>
+              </div>
+            </div>
+            <dl class="editor-totals" role="status">
+              <div><dt>生效</dt><dd>{{ diff.current.size }}</dd></div>
+              <div><dt>直接</dt><dd>{{ diff.direct.length }}</dd></div>
+              <div><dt>继承</dt><dd>{{ diff.current.size - diff.direct.length }}</dd></div>
+            </dl>
+            <p v-if="!diff.changed.size" class="editor-review-note">
+              暂无权限变更
+            </p>
+            <div v-if="diff.added.length" class="editor-change editor-change--added">
+              <strong>实际新增 <span>{{ diff.added.length }}</span></strong>
+              <ul>
+                <li v-for="key in diff.added" :key="key">
+                  {{ permLabel(key) }}
+                </li>
+              </ul>
+            </div>
+            <div v-if="diff.removed.length" class="editor-change editor-change--removed">
+              <strong>实际失去 <span>{{ diff.removed.length }}</span></strong>
+              <ul>
+                <li v-for="key in diff.removed" :key="key">
+                  {{ permLabel(key) }}
+                </li>
+              </ul>
+            </div>
+            <div v-if="inheritedTransitions.length" class="editor-change">
+              <strong>转为继承 <span>{{ inheritedTransitions.length }}</span></strong>
+              <ul>
+                <li v-for="key in inheritedTransitions" :key="key">
+                  {{ permLabel(key) }}
+                </li>
+              </ul>
+            </div>
+            <p v-if="legacy.length" class="editor-review-note">
+              目录外代码（保留）：{{ legacy.join('、') }}
+            </p>
+          </div>
+        </aside>
       </div>
       <template #footer>
         <div class="edit-actions">
@@ -520,7 +595,13 @@ onMounted(loadPermissions)
 
 .permission-groups section { align-content: start; min-width: 0; }
 
-.role-edit-form { display: grid; gap: var(--mrr-space-4); }
+.role-edit-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(230px, 0.48fr);
+  gap: var(--mrr-space-5);
+  align-items: start;
+  min-width: 0;
+}
 
 .role-header { gap: var(--mrr-space-3); align-items: flex-start; justify-content: space-between; }
 
@@ -551,36 +632,159 @@ onMounted(loadPermissions)
 
 .category-label { font-weight: 600; color: var(--text-secondary); letter-spacing: 0.04em; }
 
-.editor-fields { display: grid; grid-template-columns: 1fr 2fr; gap: var(--mrr-space-3); }
+.editor-fields,
+.permission-catalog,
+.editor-list,
+.editor-review {
+  display: grid;
+  gap: var(--mrr-space-3);
+  min-width: 0;
+}
 
-.editor-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: var(--mrr-space-2); }
+.editor-heading {
+  display: flex;
+  gap: var(--mrr-space-2);
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.editor-heading h3 {
+  margin: 0;
+  font-size: var(--mrr-font-size-md);
+  font-weight: var(--mrr-font-weight-heading);
+}
+
+.editor-heading p,
+.catalog-count,
+.editor-review-note {
+  margin: 0;
+  font-size: var(--mrr-font-size-xs);
+  color: var(--mrr-muted-foreground);
+}
+
+.editor-heading p { margin-top: var(--mrr-space-1); }
+
+.editor-review-jump { display: none; }
 
 .editor-fields label,
-.editor-item span { display: grid; gap: var(--mrr-space-1); min-width: 0; font-size: var(--mrr-font-size-sm); }
+.editor-item-copy {
+  display: grid;
+  gap: var(--mrr-space-1);
+  min-width: 0;
+  font-size: var(--mrr-font-size-sm);
+}
 
-.editor-tools { display: flex; flex-wrap: wrap; gap: var(--mrr-space-3); align-items: center; justify-content: space-between; }
+.editor-tools { display: flex; flex-wrap: wrap; gap: var(--mrr-space-2); align-items: center; }
 
 .editor-tools :deep(.el-input) { flex: 1 1 200px; max-width: 360px; }
 
+.catalog-tools :deep(.el-segmented) { max-width: 100%; }
+
 .matrix-card .editor-tools { margin-bottom: var(--mrr-space-3); }
 
-.editor-list { display: grid; gap: var(--mrr-space-4); max-height: 44vh; padding: var(--mrr-space-1); overflow-y: auto; }
+.editor-category {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--mrr-border);
+  border-radius: var(--mrr-radius-md);
+}
 
-.editor-list h3 { margin: 0 0 var(--mrr-space-2); }
+.editor-category-title {
+  display: flex;
+  gap: var(--mrr-space-2);
+  align-items: baseline;
+  padding: var(--mrr-space-2) var(--mrr-space-3);
+  margin: 0;
+  font-size: var(--mrr-font-size-xs);
+  font-weight: var(--mrr-font-weight-heading);
+  background: var(--mrr-section-heading-bg);
+}
 
-.editor-item { display: flex; gap: var(--mrr-space-2); align-items: center; padding: var(--mrr-space-3); cursor: pointer; border: 1px solid var(--divider); border-radius: var(--mrr-radius-md); }
+.editor-category-title span { color: var(--mrr-muted-foreground); }
 
-.editor-item.inherited { cursor: default; background: var(--surface-alt); }
+.editor-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--mrr-space-3);
+  align-items: center;
+  min-width: 0;
+  padding: var(--mrr-space-2) var(--mrr-space-3);
+  cursor: pointer;
+  border-top: 1px solid var(--mrr-border);
+}
 
-.editor-item:not(.inherited):hover { border-color: var(--mrr-tone-primary-border); }
+.editor-item.inherited { cursor: default; }
 
-.editor-item.selected { background: hsl(var(--primary) / 6%); border-color: var(--mrr-tone-primary-border); }
+.editor-item:not(.inherited):hover,
+.editor-item.selected { background: var(--mrr-tone-primary-soft); }
 
-.editor-item input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: hsl(var(--primary)); }
+.editor-item input { width: 16px; height: 16px; margin: 0; accent-color: hsl(var(--primary)); }
 
-.editor-item small { font-size: var(--mrr-font-size-xs); color: var(--text-secondary); }
+.editor-item small {
+  font-size: var(--mrr-font-size-xs);
+  color: var(--mrr-muted-foreground);
+  overflow-wrap: anywhere;
+}
 
-.editor-summary { font-size: var(--mrr-font-size-sm); overflow-wrap: anywhere; }
+.editor-review {
+  position: sticky;
+  top: 0;
+  gap: 0;
+  overflow-wrap: anywhere;
+  scroll-margin-top: var(--mrr-space-3);
+  background: var(--mrr-card);
+  border: 1px solid var(--mrr-border);
+  border-radius: var(--mrr-radius-md);
+}
+
+.editor-summary,
+.editor-metadata { padding: var(--mrr-space-3); }
+
+.editor-summary {
+  gap: var(--mrr-space-3);
+  border-top: 1px solid var(--mrr-border);
+}
+
+.editor-metadata h3 {
+  margin: 0 0 var(--mrr-space-2);
+  font-size: var(--mrr-font-size-sm);
+  font-weight: var(--mrr-font-weight-heading);
+}
+
+.editor-metadata .editor-fields { gap: var(--mrr-space-2); }
+
+.editor-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--mrr-space-1);
+  padding: var(--mrr-space-2);
+  margin: 0;
+  background: var(--mrr-section-heading-bg);
+  border-radius: var(--mrr-radius-sm);
+}
+
+.editor-totals > div { display: grid; justify-items: center; }
+
+.editor-totals dt { font-size: var(--mrr-font-size-xs); color: var(--mrr-muted-foreground); }
+
+.editor-totals dd {
+  margin: 0;
+  font-size: var(--mrr-font-size-lg);
+  font-weight: var(--mrr-font-weight-heading);
+  font-variant-numeric: tabular-nums;
+}
+
+.editor-change {
+  padding-left: var(--mrr-space-2);
+  font-size: var(--mrr-font-size-xs);
+  border-left: 2px solid var(--mrr-border);
+}
+
+.editor-change--added { border-color: var(--mrr-tone-success-border); }
+
+.editor-change--removed { border-color: var(--mrr-tone-danger-border); }
+
+.editor-change ul { padding-left: 1.2em; margin: var(--mrr-space-1) 0 0; list-style: disc; }
 
 .edit-actions {
   display: flex;
@@ -631,8 +835,17 @@ onMounted(loadPermissions)
 
 .legend.none { background: transparent; }
 
+@media (max-width: 900px) {
+  .role-edit-form { grid-template-columns: minmax(0, 1fr); }
+
+  .editor-review { position: static; }
+
+  .editor-review-jump { display: inline-flex; }
+}
+
 @media (max-width: 760px) {
-  .roles-grid,
-  .editor-fields { grid-template-columns: 1fr; }
+  .roles-grid { grid-template-columns: 1fr; }
+
+  .editor-item { gap: var(--mrr-space-2); }
 }
 </style>

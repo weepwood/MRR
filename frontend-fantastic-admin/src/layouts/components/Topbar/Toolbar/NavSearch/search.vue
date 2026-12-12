@@ -5,6 +5,7 @@ import hotkeys from 'hotkeys-js'
 import { pinyin } from 'pinyin-pro'
 import Breadcrumb from '@/layouts/components/Breadcrumb/index.vue'
 import BreadcrumbItem from '@/layouts/components/Breadcrumb/item.vue'
+import { workspaces } from '@/store/menu-workspaces'
 import { resolveRoutePath } from '@/utils'
 
 defineOptions({
@@ -55,9 +56,22 @@ function getTitleInitials(title: string) {
 }
 
 const titleInitials = computed(() => new Map(sourceList.value.map(item => [item, getTitleInitials(getResultTitle(item))])))
-const workspaceInitials = computed(() => new Map(Object.values(menuStore.workspacePaths).flat().map((path) => {
+const aliasesByPath = new Map<string, readonly string[]>()
+for (const workspace of Object.values(workspaces)) {
+  for (const view of workspace.views) {
+    if ('searchAliases' in view && Array.isArray(view.searchAliases)) {
+      aliasesByPath.set(view.value, view.searchAliases)
+    }
+  }
+}
+const workspaceSearchTerms = computed(() => new Map(Object.values(menuStore.workspacePaths).flat().map((path) => {
   const title = routeStore.getRouteMatchedByPath(path).at(-1)?.meta?.title
-  return [path, getTitleInitials((typeof title === 'function' ? title() : title) ?? '')]
+  const aliases = aliasesByPath.get(path) ?? []
+  const labels = [...aliases, (typeof title === 'function' ? title() : title) ?? '']
+  return [path, {
+    aliases: aliases.map(alias => alias.toLowerCase()),
+    initials: labels.map(getTitleInitials),
+  }]
 })))
 
 function routeMatches(path: string, keyword: string) {
@@ -75,8 +89,12 @@ const resultList = computed(() => {
 
   const initials = /^[a-z]+$/.test(keyword) ? keyword : ''
 
-  const matchesPath = (path: string) => routeMatches(path, keyword)
-    || Boolean(initials && workspaceInitials.value.get(path)?.startsWith(initials))
+  function matchesPath(path: string) {
+    const terms = workspaceSearchTerms.value.get(path)
+    return routeMatches(path, keyword)
+      || Boolean(terms?.aliases.some(alias => alias.includes(keyword)))
+      || Boolean(initials && terms?.initials.some(label => label.startsWith(initials)))
+  }
 
   return sourceList.value.flatMap((item) => {
     if (getResultTitle(item).toLowerCase().includes(keyword) || matchesPath(item.path)

@@ -9,7 +9,7 @@ const routes = [
   ['audit-images', '访问类型'],
   ['archive-boxes', '实际箱号'],
   ['runtime-errors', '错误摘要'],
-  ['statistics', '设备 ID（CID）'],
+  ['statistics-archives', '设备 ID（CID）'],
   ['ocr-batches', '待审核建议'],
 ] as const
 

@@ -99,4 +99,15 @@ const props = defineProps<{
 .mrr-page-header__aside :deep(.el-button + .el-button) {
   margin-left: 0;
 }
+
+/* 工作区切换锚定页头，不随不同视图的描述折行或工具栏数量移动。 */
+.mrr-workspace-header .mrr-page-header__aside {
+  align-self: flex-start;
+}
+
+@media (max-width: 760px) {
+  .mrr-workspace-header .mrr-page-header__aside {
+    order: -1;
+  }
+}
 </style>

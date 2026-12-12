@@ -69,7 +69,7 @@ const baseWidgetDefinitions: DashboardWidgetDefinition[] = [
   },
   {
     id: 'records',
-    title: '记录管理',
+    title: '扫描页数据',
     description: '维护病案扫描记录及其基础数据。',
     icon: 'i-lucide:files',
     path: '/records',

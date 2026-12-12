@@ -34,7 +34,7 @@ test('免登录模式下可以查看扫描记录详情', async ({ page }) => {
   await page.goto('/records', { waitUntil: 'domcontentloaded' })
 
   await expect(page).toHaveURL(/\/records$/)
-  await expect(page.getByRole('heading', { name: '记录管理' })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('heading', { name: '扫描页数据' })).toBeVisible({ timeout: 20_000 })
   await expect(page.getByRole('cell', { name: 'E2E-2026-001' })).toBeVisible({ timeout: 20_000 })
 
   await expect(page.locator('.records-table .mrr-status-tag--success')).toHaveText('已验证')

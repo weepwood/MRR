@@ -10,7 +10,7 @@ const evidence = process.env.MRR_BUSINESS_VISUAL_EVIDENCE
 const routes = [
   ['users', '用户管理'],
   ['patients', '患者管理'],
-  ['records', '记录管理'],
+  ['records', '扫描页数据'],
   ['logs', '日志管理'],
   ['audit-images', '病历访问审计可视化'],
   ['archive-boxes', '档案装箱管理'],
@@ -19,6 +19,7 @@ const routes = [
   ['data-exchange', '数据导入导出'],
   ['operations-center', '运维诊断中心'],
   ['statistics', '病案扫描数据统计'],
+  ['statistics-archives', '病案数据'],
   ['data-relations', '数据关系工作台'],
   ['ocr-batches', '历史未分类影像识别'],
 ] as const

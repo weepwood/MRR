@@ -194,7 +194,7 @@ const asyncRoutes: Route.recordMainRaw[] = [
         path: '/records',
         component: () => import('@/views/records/index.vue'),
         // 只缓存筛选状态，见 useListFilterCache，不缓存组件实例
-        meta: { title: '记录管理', icon: 'i-lucide:files', auth: ['record:read'], cache: false },
+        meta: { title: '扫描页数据', icon: 'i-lucide:files', auth: ['record:read'], cache: false },
       },
       {
         path: '/patients',
@@ -212,6 +212,11 @@ const asyncRoutes: Route.recordMainRaw[] = [
         component: () => import('@/views/statistics/index.vue'),
         // 只缓存筛选状态，见 useListFilterCache，不缓存组件实例
         meta: { title: '病案扫描统计', icon: 'i-lucide:chart-column', auth: ['statistics:read'], cache: false },
+      },
+      {
+        path: '/statistics-archives',
+        component: () => import('@/views/statistics/ArchiveData.vue'),
+        meta: { title: '病案数据', icon: 'i-lucide:file-text', auth: ['statistics:read'], cache: false },
       },
       {
         path: '/statistics-detail',

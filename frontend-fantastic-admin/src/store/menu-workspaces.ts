@@ -7,7 +7,8 @@ export const workspaces = {
     label: '病案扫描视图',
     views: [
       { value: '/statistics', label: '统计概览' },
-      { value: '/records', label: '记录管理' },
+      { value: '/records', label: '扫描页数据', searchAliases: ['记录管理'] },
+      { value: '/statistics-archives', label: '病案数据', searchAliases: ['病案明细'] },
     ],
   },
   storage: {
@@ -39,7 +40,7 @@ export function projectWorkspaceMenus(menus: Menu.recordMainRaw[]) {
       for (const item of items) {
         if (!item.path || workspaceEntry[item.path] !== entry) { continue }
         if (item.path === entry) {
-          item.meta = { ...item.meta, title: entry === '/records' ? '病案扫描记录' : workspace.title }
+          item.meta = { ...item.meta, title: entry === '/records' ? item.meta?.title ?? '扫描页数据' : workspace.title }
         }
         else {
           item.meta = { ...item.meta, menu: false }

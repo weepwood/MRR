@@ -349,7 +349,7 @@ onBeforeUnmount(() => {
     :style="maximized ? overlayStyle : undefined"
     aria-label="文件浏览工作区"
   >
-    <div class="source-bar">
+    <div class="source-bar" :class="{ 'source-bar--extended': $slots['source-actions'] }">
       <div class="source-identity">
         <slot name="source" />
         <MrrTooltip v-if="sourceDetail" :content="sourceDetail.value" placement="top">
@@ -370,9 +370,12 @@ onBeforeUnmount(() => {
             {{ maximized ? '还原' : '占满' }}
           </el-button>
         </span>
-        <el-button :icon="RefreshCw" :loading="loading" @click="emit('refresh')">
-          刷新
-        </el-button>
+        <div class="source-tools">
+          <el-button :icon="RefreshCw" :loading="loading" @click="emit('refresh')">
+            刷新
+          </el-button>
+          <slot name="source-actions" />
+        </div>
       </div>
     </div>
 
@@ -590,6 +593,7 @@ onBeforeUnmount(() => {
 .source-bar,
 .source-identity,
 .source-actions,
+.source-tools,
 .navigation-bar,
 .location-bar,
 .listing-toolbar,
@@ -633,6 +637,10 @@ onBeforeUnmount(() => {
 
 .source-actions {
   flex: none;
+}
+
+.source-tools :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .maximize-anchor {
@@ -1161,6 +1169,20 @@ onBeforeUnmount(() => {
     padding-inline: var(--mrr-space-2);
   }
 
+  .source-bar--extended .source-identity {
+    flex: 1;
+  }
+
+  .source-bar--extended .source-actions {
+    display: contents;
+  }
+
+  .source-bar--extended .source-tools {
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
   .file-pane {
     min-height: 220px;
   }
@@ -1199,6 +1221,17 @@ onBeforeUnmount(() => {
   .column-type,
   .column-modified {
     display: none;
+  }
+}
+
+@media (max-width: 360px) {
+  .source-bar--extended .source-tools {
+    gap: var(--mrr-space-1);
+  }
+
+  .source-bar--extended .source-tools :deep(.el-button) {
+    padding-inline: var(--mrr-space-1);
+    font-size: var(--mrr-font-size-xs);
   }
 }
 </style>

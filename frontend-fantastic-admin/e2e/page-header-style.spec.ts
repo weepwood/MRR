@@ -27,7 +27,7 @@ test.describe('页面标题统一风格', () => {
     expect(archiveTitleSize).toBe('22px')
 
     await page.goto('/records', { waitUntil: 'domcontentloaded' })
-    const recordsTitle = page.getByRole('heading', { name: '记录管理' })
+    const recordsTitle = page.getByRole('heading', { name: '扫描页数据' })
     await expect(recordsTitle).toBeVisible({ timeout: 20_000 })
     expect(await recordsTitle.evaluate(node => window.getComputedStyle(node).fontSize)).toBe(archiveTitleSize)
 
@@ -111,6 +111,7 @@ const businessRoutes = [
   '/patients',
   '/ocr-batches',
   '/statistics',
+  '/statistics-archives',
   '/statistics-detail',
   '/archive-boxes',
   '/oss-migration',

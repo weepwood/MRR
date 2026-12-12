@@ -43,7 +43,7 @@ for (const mode of ['side', 'head'] as const) {
     const views = page.getByRole('radiogroup', { name: '病案扫描视图' })
     await views.getByRole('radio', { name: '统计概览' }).press('ArrowRight')
     await expect(page).toHaveURL(/\/records$/)
-    await expect(views.getByRole('radio', { name: '记录管理' })).toBeFocused()
+    await expect(views.getByRole('radio', { name: '扫描页数据' })).toBeFocused()
     await expect(statistics).toHaveAttribute('aria-current', 'page')
     await expect(group).toHaveAttribute('aria-pressed', 'true')
   })

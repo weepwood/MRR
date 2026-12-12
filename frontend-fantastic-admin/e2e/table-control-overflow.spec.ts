@@ -7,7 +7,7 @@ test('业务表格的标签与操作控件完整显示', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.route('**/api/v1/ocr/batches**', route => route.fulfill({ json: { code: 200, data: [{ id: 'synthetic-style', status: 'RUNNING', cursorId: 100, processedCount: 80, dispatchedCount: 120, successCount: 78, failedCount: 2, autoAppliedCount: 0, reviewRequiredCount: 0, autoApply: false }] } }))
   const issues: unknown[] = []
-  for (const route of ['records', 'users', 'patients', 'logs', 'audit-images', 'archive-boxes', 'runtime-errors', 'statistics', 'ocr-batches', 'oss-migration', 'operations-center', 'monitoring', 'data-relations', 'response-analysis', 'ui-components']) {
+  for (const route of ['records', 'users', 'patients', 'logs', 'audit-images', 'archive-boxes', 'runtime-errors', 'statistics-archives', 'ocr-batches', 'oss-migration', 'operations-center', 'monitoring', 'data-relations', 'response-analysis', 'ui-components']) {
     await page.goto(`/${route}`)
     await page.waitForLoadState('networkidle', { timeout: 2500 }).catch(() => {})
     if (['records', 'users', 'patients', 'logs', 'audit-images', 'archive-boxes', 'runtime-errors', 'ocr-batches', 'oss-migration'].includes(route)) {

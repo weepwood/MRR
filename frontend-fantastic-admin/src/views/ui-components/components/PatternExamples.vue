@@ -121,11 +121,11 @@ onBeforeUnmount(() => {
     </figure>
     <figure class="pattern-figure">
       <figcaption>
-        <strong>统一规格 B</strong>记录管理
+        <strong>统一规格 B</strong>扫描页数据
         <span v-if="headerHeights.compact" class="pattern-measure">{{ headerHeights.compact }}px</span>
       </figcaption>
       <div ref="compactHeader" aria-hidden="true" class="pattern-sample">
-        <MrrPageHeader title="记录管理" :description="longDescription ? longText : shortText" />
+        <MrrPageHeader title="扫描页数据" :description="longDescription ? longText : shortText" />
       </div>
     </figure>
     <p class="example-note">

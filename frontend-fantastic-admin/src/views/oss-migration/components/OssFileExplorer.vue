@@ -479,6 +479,9 @@ onMounted(() => {
       <strong>Bucket</strong>
       <span v-if="page?.bucket">{{ page.bucket }}</span>
     </template>
+    <template v-if="$slots['source-actions']" #source-actions>
+      <slot name="source-actions" />
+    </template>
     <template #preview="{ entry }">
       <MrrStorageInlinePreview :entry="entry" :paused="loading || previewVisible" :load="loadInlinePreview" @expand="previewFile(entry)" />
     </template>

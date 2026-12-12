@@ -104,3 +104,61 @@ test('无病案权限时不显示文件入口，两个旧链接均拒绝且不�
   }
   expect(requests).toEqual([])
 })
+
+for (const width of [1440, 1100, 390, 320]) {
+  test(`文件来源切换不位移，OSS 管理操作紧随刷新且不溢出 ${width}px`, async ({ page }) => {
+    await isolateLocalVisualSettings(page)
+    await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
+      app: { enableMotion: false, pageTitleStyle: 'card' },
+      menu: { mode: 'single' },
+      layout: { enableMobileAdaptation: true },
+    })))
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto('/oss-browser')
+    const sources = page.getByRole('radiogroup', { name: '存储来源' })
+    const controls = page.locator('.storage-browser .source-bar')
+    const refresh = controls.getByRole('button', { name: '刷新', exact: true })
+    const check = page.getByRole('button', { name: '存储能力检测', exact: true })
+    const config = page.getByRole('button', { name: '配置 OSS 存储', exact: true })
+    await expect(refresh).toBeEnabled()
+    await expect(check).toBeVisible()
+    await expect(config).toBeVisible()
+    const initial = (await sources.boundingBox())!
+    const [refreshBox, checkBox, configBox] = await Promise.all([refresh, check, config].map(async button => (await button.boundingBox())!))
+    expect(checkBox!.x).toBeGreaterThan(refreshBox!.x + refreshBox!.width)
+    expect(configBox!.x).toBeGreaterThan(checkBox!.x + checkBox!.width)
+    expect(Math.abs(checkBox!.y - refreshBox!.y)).toBeLessThanOrEqual(1)
+    expect(Math.abs(configBox!.y - refreshBox!.y)).toBeLessThanOrEqual(1)
+    expect(configBox!.x + configBox!.width).toBeLessThanOrEqual(width)
+    await expect.poll(() => controls.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    await sources.getByText('Nginx', { exact: true }).click()
+    await expect(sources.getByRole('radio', { name: 'Nginx' })).toBeChecked()
+    await expect(refresh).toBeEnabled()
+    await expect(check).toHaveCount(0)
+    await expect(config).toHaveCount(0)
+    for (const key of ['x', 'y', 'width', 'height'] as const) {
+      await expect.poll(async () => Math.abs((await sources.boundingBox())![key] - initial[key])).toBeLessThanOrEqual(1)
+    }
+    await sources.getByText('OSS', { exact: true }).click()
+    await expect(sources.getByRole('radio', { name: 'OSS' })).toBeChecked()
+    await expect(controls.getByRole('button', { name: '配置 OSS 存储' })).toBeVisible()
+  })
+}
+
+test('占满工作区时管理按钮仍可打开弹窗，关闭后保留占满状态', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.goto('/oss-browser')
+  await page.getByRole('button', { name: '占满右侧内容区' }).click()
+  const restore = page.getByRole('button', { name: '退出占满区域' })
+  for (const [action, title] of [['存储能力检测', 'OSS 存储能力检测'], ['配置 OSS 存储', '配置 OSS 存储']] as const) {
+    const button = page.locator('.source-bar').getByRole('button', { name: action, exact: true })
+    await button.click()
+    const dialog = page.getByRole('dialog', { name: title, exact: true })
+    await expect(dialog).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(restore).toBeVisible()
+  }
+  await restore.click()
+  await expect(page.getByRole('button', { name: '占满右侧内容区' })).toBeVisible()
+})

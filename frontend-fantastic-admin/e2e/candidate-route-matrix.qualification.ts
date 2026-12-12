@@ -2,10 +2,11 @@ import { expect, test } from '@playwright/test'
 
 const routes = [
   ['/', '管理概览'],
-  ['/records', '记录管理'],
+  ['/records', '扫描页数据'],
   ['/patients', '患者管理'],
   ['/archive-workbench', '病案工作台'],
   ['/statistics', '病案扫描数据统计'],
+  ['/statistics-archives', '病案数据'],
   ['/archive-boxes', '档案装箱管理'],
   ['/data-exchange', '数据导入导出'],
   ['/data-relations', '数据关系工作台'],

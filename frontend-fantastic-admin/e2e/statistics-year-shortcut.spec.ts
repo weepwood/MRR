@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 test('统计明细通过日期快捷项筛选整年并支持重置', async ({ page }) => {
-  await page.goto('/statistics')
+  await page.goto('/statistics-archives')
   await expect(page.getByPlaceholder('全部年份')).toHaveCount(0)
   const start = page.getByPlaceholder('开始日期')
   const end = page.getByPlaceholder('结束日期')

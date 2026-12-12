@@ -19,7 +19,7 @@ async function statsRepro(page: Page) {
     }
     return route.fulfill(payload(keyword === 'NEW' ? 'NEW' : 'BASE'))
   })
-  await page.goto('/statistics')
+  await page.goto('/statistics-archives')
   const table = page.locator('.el-table')
   await expect(table.getByText('SYN-BASE', { exact: true })).toBeVisible()
   const filter = page.getByRole('textbox', { name: '病案明细关键词' })
@@ -66,7 +66,7 @@ test('统计查询失败后重试会保留表头和请求的排序', async ({ pa
     return route.fulfill(ok({ list: [{ id: 41, bah: keyword ? 'SYN-RETRY' : 'SYN-BASE', pages: 2 }], total: 1, page: 1, size: 100 }))
   })
 
-  await page.goto('/statistics')
+  await page.goto('/statistics-archives')
   const table = page.locator('.el-table')
   await expect(table.getByText('SYN-BASE', { exact: true })).toBeVisible()
   const header = table.getByRole('columnheader', { name: /^页数/ })
@@ -82,4 +82,30 @@ test('统计查询失败后重试会保留表头和请求的排序', async ({ pa
   await expect(table.getByText('SYN-RETRY', { exact: true })).toBeVisible()
   expect(sortRequests.at(-1)).toBe('pages:desc')
   await expect(header).toHaveAttribute('aria-sort', 'descending')
+})
+
+test('病案类型失败可独立重试，不清空明细和筛选、不请求趋势', async ({ page }) => {
+  let attempts = 0
+  const requests: string[] = []
+  page.on('request', req => requests.push(new URL(req.url()).pathname))
+  await page.route('**/api/v1/statistics/summary', (route) => {
+    if (++attempts === 1) {
+      return route.fulfill({ status: 503, json: { code: 503, message: '合成类型查询失败' } })
+    }
+    return route.fulfill(ok({ byType: [{ type: '合成病案' }] }))
+  })
+  await page.route(/\/api\/v1\/statistics(?:\?|$)/, route => route.fulfill(ok({ list: [{ id: 41, bah: 'SYN-BASE' }], total: 1, page: 1, size: 100 })))
+  await page.goto('/statistics-archives')
+  const row = page.locator('.el-table').getByText('SYN-BASE', { exact: true })
+  await expect(row).toBeVisible()
+  const keyword = page.getByRole('textbox', { name: '病案明细关键词' })
+  await keyword.fill('SYN-DRAFT')
+  await page.getByRole('button', { name: '重试加载类型' }).click()
+  await page.locator('.search-type').click()
+  await expect(page.getByRole('option', { name: '合成病案' })).toBeVisible()
+  await expect(keyword).toHaveValue('SYN-DRAFT')
+  await expect(row).toBeVisible()
+  expect(attempts).toBe(2)
+  expect(requests.filter(path => path.endsWith('/api/v1/statistics'))).toHaveLength(1)
+  expect(requests.some(path => path.endsWith('/api/v1/statistics/date-summary'))).toBe(false)
 })

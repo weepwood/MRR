@@ -55,6 +55,9 @@ test('合并后的菜单仍可通过旧标题或 URL 打开相应视图', async 
   for (const [keyword, visibleMenu, path] of [
     ['记录管理', '病案扫描统计', '/records'],
     ['JLGL', '病案扫描统计', '/records'],
+    ['扫描页数据', '病案扫描统计', '/records'],
+    ['病案明细', '病案扫描统计', '/statistics-archives'],
+    ['统计明细', '统计明细', '/statistics-detail'],
     ['NGINX 文件浏览', '文件浏览', '/nginx-browser'],
   ]) {
     await openSearch.click()
@@ -78,10 +81,29 @@ test('导航搜索不暴露同组未获授权的旧路由', async ({ page }) => 
   await page.getByRole('button', { name: /^搜索/ }).click()
   const dialog = page.getByRole('dialog', { name: '导航搜索' })
   const search = dialog.getByRole('textbox', { name: '搜索页面' })
-  for (const keyword of ['/statistics', 'basmtj', '/oss-browser']) {
+  for (const keyword of ['/statistics', 'basmtj', '病案明细', '/oss-browser']) {
     await search.fill(keyword)
     await expect(dialog.getByText('没有找到你想要的')).toBeVisible()
   }
   await search.fill('/nginx-browser')
   await expect(dialog.getByText('文件浏览', { exact: true })).toBeVisible()
+})
+
+test('只有统计权限时不会从导航搜索泄露旧扫描页入口', async ({ page }) => {
+  await page.route('**/api/v1/auth/me', route => route.fulfill({
+    json: {
+      code: 200,
+      data: { id: 22, username: 'statistics-viewer', status: 'active', permissions: ['statistics:read'] },
+    },
+  }))
+  await page.goto('/')
+  await page.getByRole('button', { name: /^搜索/ }).click()
+  const dialog = page.getByRole('dialog', { name: '导航搜索' })
+  const search = dialog.getByRole('textbox', { name: '搜索页面' })
+  for (const keyword of ['记录管理', 'JLGL', '扫描页数据']) {
+    await search.fill(keyword)
+    await expect(dialog.getByText('没有找到你想要的')).toBeVisible()
+  }
+  await search.fill('病案明细')
+  await expect(dialog.getByText('病案扫描统计', { exact: true })).toBeVisible()
 })

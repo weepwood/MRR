@@ -17,6 +17,7 @@ const capabilityDialog = ref<InstanceType<typeof OssCapabilityDialog>>()
 <template>
   <MrrPageShell>
     <MrrPageHeader
+      class="mrr-workspace-header"
       title="OSS 文件浏览"
       description="浏览受管 Bucket 中的目录与对象。"
     >
@@ -25,18 +26,21 @@ const capabilityDialog = ref<InstanceType<typeof OssCapabilityDialog>>()
           只读
         </el-tag>
       </template>
-      <template v-if="menu.hasWorkspaceSwitch('/oss-browser') || isAdminUser()" #actions>
+      <template v-if="menu.hasWorkspaceSwitch('/oss-browser')" #actions>
         <MrrWorkspaceSwitch workspace="storage" current="/oss-browser" />
-        <el-button v-if="isAdminUser()" @click="capabilityDialog?.open()">
-          存储能力检测
-        </el-button>
-        <el-button v-if="isAdminUser()" @click="credentialDialog?.open()">
-          配置 OSS 存储
-        </el-button>
       </template>
     </MrrPageHeader>
     <OssCapabilityDialog v-if="isAdminUser()" ref="capabilityDialog" />
     <OssCredentialDialog v-if="isAdminUser()" ref="credentialDialog" />
-    <OssFileExplorer />
+    <OssFileExplorer>
+      <template v-if="isAdminUser()" #source-actions>
+        <el-button @click="capabilityDialog?.open()">
+          存储能力检测
+        </el-button>
+        <el-button @click="credentialDialog?.open()">
+          配置 OSS 存储
+        </el-button>
+      </template>
+    </OssFileExplorer>
   </MrrPageShell>
 </template>

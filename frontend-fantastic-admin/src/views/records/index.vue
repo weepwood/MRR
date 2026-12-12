@@ -284,7 +284,8 @@ function typeLabel(value: unknown) {
 <template>
   <MrrPageShell class="records-page">
     <MrrPageHeader
-      title="记录管理"
+      class="mrr-workspace-header"
+      title="扫描页数据"
       description="按完整编号检索，支持兼容包含查询；按批次读取，不统计全量总数。"
     >
       <template v-if="menu.hasWorkspaceSwitch('/records')" #actions>

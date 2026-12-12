@@ -238,7 +238,15 @@ onBeforeUnmount(() => {
     background: transparent;
     transition: margin-left var(--mrr-motion-move) var(--mrr-ease-out);
 
+    .topbar-pinned:not(.topbar-retracted) + .main,
+    .topbar-pinned:focus-within + .main {
+      --g-page-pinned-topbar-height: calc(var(--g-tabbar-actual-height) + var(--g-toolbar-actual-height) + 1px);
+    }
+
     .main {
+      /* 页面内吸顶控件只避让仍可见的顶栏；工作区初始留白保持不变。 */
+      --g-page-sticky-start: calc(var(--g-header-actual-height) + var(--g-page-pinned-topbar-height, 0px));
+
       position: relative;
       flex: auto;
       min-width: 0;

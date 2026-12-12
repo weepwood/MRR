@@ -4,6 +4,7 @@
 
 | 优先级 | 当前任务 | 状态 / 停止条件 |
 |---|---|---|
+| P3 | 系统设置与 UI 组件目录吸顶间距 | 本地完成。吸顶间距对齐页面卡片标准间距（桌面 20px），仅避让仍可见的顶栏，保留首屏与窄屏布局。隔离 Mock Chromium 23 项业务及 1 项预热通过（6 项新增回归在旧实现均失败），定向 ESLint、Stylelint 通过；未做真实 Chrome 86 或发布验收。 |
 | P1 | [扫描 CSV 续卷与边界校验](docs/engineering/scan-csv-continuation-20261213.md) | 本地 Java 17、PG16 42、前端 27、Mock Chromium 2 项业务通过；保留原七列，每卷独立快照，全栈和现场未验。 |
 | P1 | [OCR 自动归类回退绑定预览](docs/engineering/ocr-rollback-preview-20261213.md) | 本地 Java 19、隔离 PG16 26、前端 13、Chromium 6 业务与 1 预热通过。旧写入拒绝、逐条提交，需配套部署，未启用生产。 |
 | P1 | [导出执行归属与安全换代](docs/engineering/archive-export-attempt-ownership-20261213.md) · [前端任务上下文审查](docs/engineering/frontend-task-ownership-20261213.md) | 本地：隔离候选 Java 49/49、PG16 61/61（新增 12）、验证脚本 10/10；前端 cd865d04，Vitest 428/428、Chromium 29 项业务及预热，另 1 项逆序请求专项。候选未接入实际导出；旧执行器排空、LD03–05 联合验收与跨 JVM 仍待，生产冻结。 |

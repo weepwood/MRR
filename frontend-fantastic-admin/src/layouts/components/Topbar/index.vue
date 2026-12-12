@@ -53,7 +53,13 @@ watch(scrollTop, (val) => {
 </script>
 
 <template>
-  <FaSmartFixedBlock position="top" :class="{ 'absolute!': settingsStore.settings.topbar.mode === 'static' }">
+  <FaSmartFixedBlock
+    position="top" :class="{
+      'absolute!': settingsStore.settings.topbar.mode === 'static',
+      'topbar-pinned': settingsStore.settings.topbar.mode !== 'static' && (settingsStore.settings.tabbar.enable || enableToolbar),
+      'topbar-retracted': settingsStore.settings.topbar.mode === 'sticky' && scrollOnHide,
+    }"
+  >
     <div
       ref="topbarRef" class="topbar-container" :class="{
         [`topbar-${settingsStore.settings.topbar.mode}`]: true,

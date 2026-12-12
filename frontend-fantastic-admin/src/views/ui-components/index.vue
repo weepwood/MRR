@@ -123,7 +123,7 @@ function resetExamples() {
 
 .gallery-directory {
   position: sticky;
-  top: calc(var(--g-header-actual-height, 0px) + var(--g-toolbar-height) + var(--g-tabbar-actual-height, 0px) + var(--mrr-space-4));
+  top: calc(var(--g-page-sticky-start, 0px) + var(--mrr-page-gap));
   min-width: 0;
 }
 

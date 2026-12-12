@@ -1,5 +1,6 @@
 .settings-layout {
-  --settings-sticky-top: calc(var(--g-header-actual-height, 0px) + var(--g-toolbar-actual-height, 0px) + var(--g-tabbar-actual-height, 0px) + var(--mrr-space-3));
+  --settings-directory-top: calc(var(--g-page-sticky-start, 0px) + var(--mrr-page-gap));
+  --settings-section-scroll-offset: calc(var(--g-header-actual-height, 0px) + var(--g-toolbar-actual-height, 0px) + var(--g-tabbar-actual-height, 0px) + var(--mrr-space-3));
   --settings-group-inset: var(--mrr-card-inset);
 
   display: grid;
@@ -31,7 +32,7 @@
 .settings-content { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: stretch; }
 
 .settings-panel-header {
-  scroll-margin-top: var(--settings-sticky-top);
+  scroll-margin-top: var(--settings-section-scroll-offset);
   background: var(--mrr-card);
   border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-card);
@@ -151,8 +152,8 @@
 @media (min-height: 700px) {
   .settings-layout:not(.settings-layout--compact) .settings-sidebar {
     position: sticky;
-    top: var(--settings-sticky-top);
-    max-height: calc(100vh - var(--settings-sticky-top) - var(--mrr-space-3));
+    top: var(--settings-directory-top);
+    max-height: calc(100vh - var(--settings-directory-top) - var(--mrr-space-3));
     overflow-y: auto;
   }
 }

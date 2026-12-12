@@ -131,7 +131,7 @@ test('legacy viewer rejects normalized duplicate candidates and mixed image rows
     return route.fulfill({ json: reply([row({ ...A, bah: '00800002', sjh: '' }, 1), row({ ...A, bah: '00800001', sjh: '' }, 2)]) })
   })
   await page.goto('/idcard')
-  await page.getByPlaceholder('请输入18位身份证号').fill('000000200001010001')
+  await page.getByRole('textbox', { name: '患者身份证号' }).fill('000000200001010001')
   await page.getByRole('button', { name: '查询病案', exact: true }).click()
   await expect(page.locator('.id-result-item[aria-disabled="true"]')).toHaveCount(2)
   await expect(page.getByText('影像编号与当前病案不一致，请重新核实')).toBeVisible()

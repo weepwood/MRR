@@ -470,12 +470,9 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 <style scoped>
 .status-page {
   min-height: 100vh;
-  padding: var(--mrr-space-8) 20px var(--mrr-space-6);
+  padding: var(--mrr-space-8) var(--mrr-space-5) var(--mrr-space-6);
   color: var(--mrr-foreground);
-  background:
-    radial-gradient(circle at 12% 0%, var(--mrr-tone-primary-soft), transparent 30%),
-    radial-gradient(circle at 90% 8%, var(--mrr-tone-teal-soft), transparent 26%),
-    var(--mrr-app-shell-bg);
+  background: var(--mrr-app-shell-bg);
 }
 
 .status-shell {
@@ -494,13 +491,13 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 }
 
 .status-header {
-  gap: 24px;
+  gap: var(--mrr-space-6);
   margin-bottom: var(--mrr-space-6);
 }
 
 .brand {
   display: inline-flex;
-  gap: 12px;
+  gap: var(--mrr-space-3);
   align-items: center;
   color: inherit;
   text-decoration: none;
@@ -525,7 +522,7 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 }
 
 .brand strong {
-  font-size: 16px;
+  font-size: var(--mrr-font-size-lg);
 }
 
 .brand small,
@@ -533,7 +530,7 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 .summary-card small,
 .status-footer,
 .track-labels {
-  font-size: 12px;
+  font-size: var(--mrr-font-size-xs);
   color: var(--mrr-muted-foreground);
 }
 
@@ -566,24 +563,10 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 }
 
 .state-panel {
-  position: relative;
-  gap: 20px;
+  gap: var(--mrr-space-5);
   min-height: 150px;
-  padding: var(--mrr-space-6) var(--mrr-space-6);
+  padding: var(--mrr-card-inset);
   overflow: hidden;
-}
-
-.state-panel::after {
-  position: absolute;
-  top: -70px;
-  right: -60px;
-  width: 190px;
-  height: 190px;
-  pointer-events: none;
-  content: "";
-  background: currentcolor;
-  border-radius: 50%;
-  opacity: 0.055;
 }
 
 .state-panel.is-up {
@@ -625,7 +608,7 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
   margin-bottom: var(--mrr-space-2);
   font-size: var(--mrr-font-size-xs);
   font-weight: 700;
-  color: var(--color-primary);
+  color: var(--mrr-primary);
   text-transform: uppercase;
   letter-spacing: 0.14em;
 }
@@ -638,14 +621,14 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 }
 
 .state-copy h1 {
-  font-size: clamp(24px, 4vw, 32px);
+  font-size: clamp(var(--mrr-font-size-title-compact), 4vw, var(--mrr-font-size-title));
 }
 
 .state-copy p,
 .section-heading p,
 .empty-incidents p {
   margin: var(--mrr-space-2) 0 0;
-  font-size: 13px;
+  font-size: var(--mrr-font-size-sm);
   line-height: 1.65;
   color: var(--mrr-muted-foreground);
 }
@@ -669,13 +652,13 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 }
 
 .state-meta strong {
-  font-size: 13px;
-  color: var(--el-text-color-primary);
+  font-size: var(--mrr-font-size-sm);
+  color: var(--mrr-foreground);
 }
 
 .loading-panel {
   justify-content: flex-start;
-  color: var(--color-primary);
+  color: var(--mrr-primary);
 }
 
 .loading-dot {
@@ -689,14 +672,14 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 
 .loading-panel p {
   margin: 5px 0 0;
-  font-size: 13px;
+  font-size: var(--mrr-font-size-sm);
   color: var(--mrr-muted-foreground);
 }
 
 .inline-warning {
-  padding: var(--mrr-space-3) var(--mrr-space-3);
-  margin: 12px 0 0;
-  font-size: 12px;
+  padding: var(--mrr-space-3);
+  margin: var(--mrr-space-3) 0 0;
+  font-size: var(--mrr-font-size-xs);
   color: var(--mrr-tone-warning);
   background: var(--mrr-tone-warning-soft);
   border: 1px solid var(--mrr-tone-warning-border);
@@ -707,7 +690,7 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--mrr-space-3);
-  margin-top: 16px;
+  margin-top: var(--mrr-page-gap);
 }
 
 .summary-card {
@@ -722,7 +705,7 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 }
 
 .summary-card strong {
-  font-size: 24px;
+  font-size: var(--mrr-font-size-metric);
   color: var(--mrr-foreground);
   letter-spacing: -0.03em;
 }
@@ -731,17 +714,17 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 .availability-chart-card,
 .minute-history-card,
 .incidents-card {
-  padding: 24px;
-  margin-top: 16px;
+  padding: var(--mrr-card-inset);
+  margin-top: var(--mrr-page-gap);
 }
 
 .section-heading {
-  gap: 24px;
+  gap: var(--mrr-space-6);
   align-items: flex-start;
 }
 
 .section-heading h2 {
-  font-size: 19px;
+  font-size: var(--mrr-font-size-lg);
 }
 
 .legend {
@@ -790,14 +773,14 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 .daily-track {
   display: grid;
   grid-template-columns: repeat(45, minmax(5px, 1fr));
-  gap: 4px;
+  gap: var(--mrr-space-1);
   margin-top: 25px;
 }
 
 .minute-track-wrapper {
   display: grid;
   grid-template-columns: 34px minmax(0, 1fr);
-  gap: 8px;
+  gap: var(--mrr-space-2);
   padding-right: 16px;
   margin-top: var(--mrr-space-5);
   overflow: hidden;
@@ -887,7 +870,7 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 .track-labels {
   display: flex;
   justify-content: space-between;
-  margin-top: 8px;
+  margin-top: var(--mrr-space-2);
 }
 
 .clear-date-filter.el-button {
@@ -898,7 +881,7 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 }
 
 .incident-list {
-  margin-top: 20px;
+  margin-top: var(--mrr-space-5);
   border-top: 1px solid var(--mrr-border);
 }
 
@@ -924,19 +907,19 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 
 .incident-copy > div {
   display: flex;
-  gap: 8px;
+  gap: var(--mrr-space-2);
   align-items: center;
 }
 
 .incident-copy strong,
 .incident-duration {
-  font-size: 13px;
-  color: var(--el-text-color-primary);
+  font-size: var(--mrr-font-size-sm);
+  color: var(--mrr-foreground);
 }
 
 .incident-copy p {
   margin: 5px 0 0;
-  font-size: 12px;
+  font-size: var(--mrr-font-size-xs);
   color: var(--mrr-muted-foreground);
 }
 
@@ -960,23 +943,23 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
   display: grid;
   gap: var(--mrr-space-2);
   justify-items: center;
-  padding: 38px 20px 20px;
+  padding: var(--mrr-space-8) var(--mrr-card-inset) var(--mrr-card-inset);
   color: var(--mrr-tone-success);
   text-align: center;
 }
 
 .empty-incidents i {
-  margin-bottom: 4px;
+  margin-bottom: var(--mrr-space-1);
   font-size: 34px;
 }
 
 .empty-incidents strong {
-  color: var(--el-text-color-primary);
+  color: var(--mrr-foreground);
 }
 
 .status-footer {
-  gap: 20px;
-  padding: var(--mrr-space-5) 4px 0;
+  gap: var(--mrr-space-5);
+  padding: var(--mrr-space-5) var(--mrr-space-1) 0;
 }
 
 @keyframes spin {
@@ -989,7 +972,7 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 
 @media (max-width: 760px) {
   .status-page {
-    padding: 24px var(--mrr-space-3);
+    padding: var(--mrr-space-6) var(--mrr-space-3);
   }
 
   .state-panel,
@@ -999,7 +982,7 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 
   .state-panel {
     flex-wrap: wrap;
-    padding: var(--mrr-space-5);
+    padding: var(--mrr-card-inset-compact);
   }
 
   .state-meta {
@@ -1058,7 +1041,7 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
   .availability-chart-card,
   .minute-history-card,
   .incidents-card {
-    padding: 20px;
+    padding: var(--mrr-card-inset-compact);
   }
 
   .daily-track {

@@ -33,7 +33,7 @@ function typeButton(page: Page, label: RegExp) {
 
 async function submitIdCard(page: Page, idCard: string) {
   await page.goto('/idcard')
-  await page.getByPlaceholder('请输入18位身份证号').fill(idCard)
+  await page.getByRole('textbox', { name: '患者身份证号' }).fill(idCard)
   const lookup = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/api/v1/search/getBAHByID'))
   await page.getByRole('button', { name: '查询病案', exact: true }).click()
   const request = await lookup
@@ -149,18 +149,18 @@ test('旧明文深链仍兼容POST，正常查询刷新与返回清除临时查�
   expect((await legacyLookup).method()).toBe('POST')
   await expect(page.getByText('查询出 3 条患者记录')).toBeVisible()
   await page.getByRole('button', { name: '返回查询', exact: true }).click()
-  await expect(page.getByPlaceholder('请输入18位身份证号')).toHaveValue('')
+  await expect(page.getByRole('textbox', { name: '患者身份证号' })).toHaveValue('')
   await expect(page).toHaveURL(/\/idcard$/)
   expect(lookups).toBe(1)
 
   await submitIdCard(page, ID_CARD)
   await expect(page.getByText('查询出 3 条患者记录')).toBeVisible()
   await page.getByRole('button', { name: '返回查询', exact: true }).click()
-  await expect(page.getByPlaceholder('请输入18位身份证号')).toHaveValue('')
+  await expect(page.getByRole('textbox', { name: '患者身份证号' })).toHaveValue('')
   await submitIdCard(page, ID_CARD)
   await expect(page.getByText('查询出 3 条患者记录')).toBeVisible()
   await page.reload()
-  await expect(page.getByPlaceholder('请输入18位身份证号')).toHaveValue('')
+  await expect(page.getByRole('textbox', { name: '患者身份证号' })).toHaveValue('')
   expect(lookups).toBe(3)
 })
 
@@ -187,7 +187,7 @@ test('返回查询后忽略迟到的身份证响应，不继续请求旧病案�
     const response = page.waitForResponse(res => new URL(res.url()).pathname.endsWith('/api/v1/search/getBAHByID'))
     releaseLookup()
     await response
-    await page.getByPlaceholder('请输入18位身份证号').fill(EMPTY_ID_CARD)
+    await page.getByRole('textbox', { name: '患者身份证号' }).fill(EMPTY_ID_CARD)
     await page.getByRole('button', { name: '查询病案', exact: true }).click()
     await expect(page.getByText('未查询到相关住院记录')).toBeVisible()
     expect(oldImageRequests).toBe(0)
@@ -208,5 +208,37 @@ test('查询区间和 OCR 说明可从键盘访问统一提示', async ({ page }
     await page.keyboard.press('Escape')
     await expect(tip).toBeHidden()
     await expect(trigger).toBeFocused()
+  }
+})
+
+test('查询框说明两种长度并关联错误提示，回车可查询旧格式', async ({ page }) => {
+  await page.goto('/idcard')
+  const input = page.getByRole('textbox', { name: '患者身份证号' })
+  await expect(input).toHaveAccessibleDescription(/15.*18/)
+  await input.fill('123')
+  await expect(input).toHaveAttribute('aria-invalid', 'true')
+  await expect(page.getByRole('button', { name: '查询病案' })).toBeDisabled()
+  const legacy = ID_CARD.slice(0, 15)
+  await input.fill(legacy)
+  await expect(input).toHaveAttribute('aria-invalid', 'false')
+  const lookup = page.waitForRequest(request => request.url().endsWith('/api/v1/search/getBAHByID'))
+  await input.press('Enter')
+  expect((await lookup).postDataJSON()).toEqual({ idCard: legacy })
+  await expect(page).toHaveURL(/\/idcard$/)
+  await page.getByRole('button', { name: '返回查询' }).click()
+  await expect(input).toBeFocused()
+  await expect(input).toHaveValue('')
+})
+
+test('不同视口下病案和类型列表可操作，预览区保留可用空间', async ({ page }) => {
+  await openPage(page)
+  for (const [width, height] of [[390, 667], [760, 800], [1100, 720], [1440, 900]]) {
+    await page.setViewportSize({ width, height })
+    for (const selector of ['.id-results', '.type-list', '.main-view']) {
+      const box = await page.locator(selector).boundingBox()
+      expect(box!.height, selector).toBeGreaterThanOrEqual(selector === '.main-view' ? 220 : 44)
+      expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1)
+      expect(box!.y + box!.height).toBeLessThanOrEqual(height + 1)
+    }
   }
 })

@@ -230,6 +230,32 @@ class ArchiveImportAtomicityExperiment extends PostgresqlIntegrationTestSupport 
         db.execute("CREATE TRIGGER zz_test_import_partial AFTER INSERT ON app."+source.table+" FOR EACH ROW EXECUTE FUNCTION app.mrr_test_import_partial()");
     }
     @ParameterizedTest
+    @EnumSource(value=Source.class, names={"SCAN","BOX","STATISTICS"})
+    void silentPartialWriteRollsBackAndCanBeRetried(Source source) {
+        var input=file(source,FIRST,"skipped");
+        assertThat(actual(source,input,true).valid()).isTrue();
+        db.execute("""
+                CREATE FUNCTION app.mrr_test_import_partial() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    IF NEW.bah='7654101' THEN RETURN NULL; END IF;
+                    RETURN NEW;
+                END $$;
+                """);
+        db.execute("CREATE TRIGGER zz_test_import_partial BEFORE INSERT ON app."+source.table+
+                " FOR EACH ROW EXECUTE FUNCTION app.mrr_test_import_partial()");
+        var before=snapshot();
+        assertThatThrownBy(() -> actual(source,input,false))
+                .isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class,
+                        error -> assertThat(error.getCode()).isEqualTo(409));
+        assertThat(snapshot()).isEqualTo(before);
+        db.execute("DROP TRIGGER zz_test_import_partial ON app."+source.table);
+        assertThat(actual(source,input,false).valid()).isTrue();
+        assertThat(actual(source,input,false).valid()).isTrue();
+        assertThat(count(source.table)).isEqualTo(2);
+        assertThat(count("mr_archive")).isEqualTo(2);
+    }
+
+    @ParameterizedTest
     @EnumSource(Source.class)
     void realImportBatchAtomicity(Source source){
         var empty=snapshot();

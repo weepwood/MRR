@@ -323,7 +323,7 @@ public class StatisticsDataExchangeService {
         if (!dryRun) {
             // Parsing and temporary staging stay outside the authorization fence.
             medicalAccess.requireCurrentWrite("record:edit");
-            jdbcTemplate.update("""
+            int changed = jdbcTemplate.update("""
                     update mr_statistics t
                     set bah = s.bah,
                         cid = s.cid,
@@ -338,9 +338,15 @@ public class StatisticsDataExchangeService {
                     from pg_temp.mrr_statistics_import_stage s
                     where s.sjh is not null
                       and t.sjh = s.sjh
+                      and t.bah is not distinct from s.bah
+                      and (t.archive_id is null or exists (
+                          select 1 from app.mr_archive a where a.id=t.archive_id
+                            and a.sjh=s.sjh and a.bah is not distinct from s.bah
+                      ))
                     """);
+            ArchiveImportClaimCheck.requireExpectedWrites(updatedRows, changed);
 
-            jdbcTemplate.update("""
+            int inserted = jdbcTemplate.update("""
                     insert into mr_statistics
                     (bah, cid, openerno, date, type, pages, sjh,
                      patientname, inpatientdepartment, patientid, dischargedate)
@@ -366,6 +372,7 @@ public class StatisticsDataExchangeService {
                     )
                     order by s.source_row
                     """);
+            ArchiveImportClaimCheck.requireExpectedWrites(insertedRows, inserted);
         }
 
         return new ImportOutcome(insertedRows, updatedRows, databaseDuplicates);

@@ -130,6 +130,52 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
+    void sameFilePathCannotMoveAnImageToANewMaster(boolean dryRun) throws Exception {
+        String header = "sjh,bah,brxh,folder,filename,btype,filesize\n";
+        assertThat(scans.importScans(csv(header+"7000001,10000001,,synthetic,page.jpg,1,10\n"),false).insertedRows()).isOne();
+        var before = jdbc.queryForMap("SELECT archive_id,bah,sjh,btype,file_size FROM app.mr_scan");
+        var result = scans.importScans(csv(header+"7000002,10000002,,synthetic,new.jpg,1,10\n"
+                +"7000003,10000003,,synthetic,page.jpg,2,20\n"),dryRun);
+        assertThat(result.canImport()).isFalse();
+        assertThat(result.errors()).extracting("rowNumber").containsExactly(3);
+        assertThat(result.errors().getFirst().value()).isEmpty();
+        assertThat(count("mr_archive")).isOne();
+        assertThat(jdbc.queryForMap("SELECT archive_id,bah,sjh,btype,file_size FROM app.mr_scan")).isEqualTo(before);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void boxImportCannotReplaceAnExistingForeignLink(boolean dryRun) throws Exception {
+        long other = jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000001','7000001') RETURNING id",Long.class);
+        jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000002','7000002')");
+        jdbc.update("INSERT INTO app.mr_archive_box_record(bah,sjh,box_no) VALUES ('10000002','7000002','A')");
+        jdbc.update("UPDATE app.mr_archive_box_record SET archive_id=?",other);
+        var result = boxes.importArchiveBoxes(csv("bah,sjh,box_no,expected_box_no,status,remark\n"
+                +"10000003,7000003,C,C,NORMAL,\n10000002,7000002,B,B,NORMAL,\n"),dryRun);
+        assertThat(result.canImport()).isFalse();
+        assertThat(result.errors()).extracting("rowNumber").containsExactly(3);
+        assertThat(result.errors().getFirst().value()).isEmpty();
+        assertThat(count("mr_archive")).isEqualTo(2);
+        assertThat(jdbc.queryForMap("SELECT archive_id,box_no FROM app.mr_archive_box_record"))
+                .containsEntry("archive_id",other).containsEntry("box_no","A");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void implicitLowShelfMustAgreeWithCanonicalResolution(boolean dryRun) throws Exception {
+        jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('7421',NULL),('10000421','00007421')");
+        var scan = scans.importScans(csv("sjh,bah,brxh,folder,filename,btype,filesize\n,7421,,synthetic,1.jpg,0,10\n"),dryRun);
+        var box = boxes.importArchiveBoxes(csv("bah,sjh,box_no,expected_box_no,status,remark\n7421,,A,A,NORMAL,\n"),dryRun);
+        for (var result : java.util.List.of(scan,box)) {
+            assertThat(result.canImport()).isFalse();
+            assertThat(result.errors()).extracting("rowNumber").containsExactly(2);
+        }
+        assertThat(count("mr_scan")).isZero();
+        assertThat(count("mr_archive_box_record")).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
     void newStatisticsAnchorCannotDuplicateAnImplicitOrExplicitShelf(boolean dryRun) throws Exception {
         jdbc.update("INSERT INTO app.mr_archive(bah) VALUES ('8421')");
         jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000422','8422')");

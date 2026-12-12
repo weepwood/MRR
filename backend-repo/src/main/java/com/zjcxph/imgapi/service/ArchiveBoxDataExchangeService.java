@@ -276,7 +276,6 @@ public class ArchiveBoxDataExchangeService {
                 this::bindRow
         );
         ArchiveImportClaimCheck.validateExisting(jdbcTemplate, ArchiveImportClaimCheck.Stage.BOX, dryRun, errors);
-        resolveExistingArchives();
 
         jdbcTemplate.query("""
                 select source_row, bah
@@ -333,36 +332,24 @@ public class ArchiveBoxDataExchangeService {
                     set bah = coalesce(target.bah, excluded.bah),
                         updated_at = current_timestamp
                     """);
-            resolveExistingArchives();
+            ArchiveImportClaimCheck.resolveExisting(jdbcTemplate, ArchiveImportClaimCheck.Stage.BOX);
 
-            jdbcTemplate.update("""
+            int changed = jdbcTemplate.update("""
                     update mr_archive_box_record t
                     set archive_id = s.archive_id,
-                        bah = s.bah,
-                        sjh = s.sjh,
                         box_no = s.box_no,
                         expected_box_no = s.expected_box_no,
                         status = s.status,
                         remark = s.remark,
                         updated_at = current_timestamp
                     from pg_temp.mrr_archive_box_import_stage s
-                    where s.sjh is not null
-                      and t.sjh = s.sjh
+                    where (t.sjh = s.sjh or t.archive_id = s.archive_id)
+                      and t.sjh is not distinct from s.sjh
+                      and t.bah is not distinct from s.bah
+                      and (t.archive_id is null or t.archive_id = s.archive_id)
                     """);
-            jdbcTemplate.update("""
-                    update mr_archive_box_record t
-                    set bah = s.bah,
-                        sjh = s.sjh,
-                        box_no = s.box_no,
-                        expected_box_no = s.expected_box_no,
-                        status = s.status,
-                        remark = s.remark,
-                        updated_at = current_timestamp
-                    from pg_temp.mrr_archive_box_import_stage s
-                    where s.archive_id is not null
-                      and t.archive_id = s.archive_id
-                    """);
-            jdbcTemplate.update("""
+            ArchiveImportClaimCheck.requireExpectedWrites(updatedRows, changed);
+            int inserted = jdbcTemplate.update("""
                     insert into mr_archive_box_record
                     (archive_id, bah, sjh, box_no, expected_box_no, status, remark)
                     select s.archive_id,
@@ -382,21 +369,10 @@ public class ArchiveBoxDataExchangeService {
                       )
                     order by s.seq
                     """);
+            ArchiveImportClaimCheck.requireExpectedWrites(insertedRows, inserted);
         }
 
         return new ImportOutcome(insertedRows, updatedRows);
-    }
-
-    private void resolveExistingArchives() {
-        jdbcTemplate.update("""
-                update pg_temp.mrr_archive_box_import_stage s
-                set archive_id = case
-                    when s.sjh is not null then (
-                        select a.id from mr_archive a where a.sjh = s.sjh
-                    )
-                    else app.resolve_archive_id(s.bah, null, false)
-                end
-                """);
     }
 
     private void bindRow(PreparedStatement statement, ArchiveBoxImportRow row) throws SQLException {

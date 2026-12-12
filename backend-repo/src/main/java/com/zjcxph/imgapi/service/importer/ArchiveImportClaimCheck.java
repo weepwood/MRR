@@ -37,6 +37,7 @@ public final class ArchiveImportClaimCheck {
             }
             jdbc.execute("select pg_advisory_xact_lock(hashtext('mrr.archive.identity.import'))");
         }
+        if (stage != Stage.STATISTICS) resolveExisting(jdbc, stage);
         String statistics = stage == Stage.STATISTICS ? """
             OR EXISTS (
                 SELECT 1 FROM app.mr_statistics t LEFT JOIN app.mr_archive a ON a.id=t.archive_id
@@ -46,6 +47,21 @@ public final class ArchiveImportClaimCheck {
                            OR a.bah IS DISTINCT FROM s.bah)))
             )
             """ : "";
+        String source = switch (stage) {
+            case SCAN -> "app.mr_scan t WHERE t.folder=s.folder AND t.filename=s.filename";
+            case BOX -> "app.mr_archive_box_record t WHERE (t.sjh=s.sjh OR t.archive_id=s.archive_id)";
+            case STATISTICS -> null;
+        };
+        // A matching path or box key permits metadata edits, never a change of owner.
+        String sourceConflict = source == null ? "" : """
+                OR EXISTS (SELECT 1 FROM %s
+                    AND (t.bah IS DISTINCT FROM s.bah OR t.sjh IS DISTINCT FROM s.sjh
+                         OR (t.archive_id IS NOT NULL AND t.archive_id IS DISTINCT FROM s.archive_id)))
+                OR (s.sjh IS NULL AND s.archive_id IS NOT NULL
+                    AND app.numeric_code_key(s.bah) ~ '^[1-9][0-9]{0,6}$'
+                    AND s.archive_id IS DISTINCT FROM
+                        (SELECT archive_id FROM app.resolve_archive_identity_v1(s.bah,NULL)))
+                """.formatted(source);
         // An equivalent but differently formatted SJH would be inserted as a new raw key.
         // Do not silently change the original codes, which may also locate image files.
         jdbc.query("""
@@ -65,9 +81,22 @@ public final class ArchiveImportClaimCheck {
                           AND a.sjh IS NULL
                     )
                     %s
-                ) ORDER BY s.source_row
-                """.formatted(stage.table, statistics), (RowCallbackHandler) row ->
+                ) %s ORDER BY s.source_row
+                """.formatted(stage.table, statistics, sourceConflict), (RowCallbackHandler) row ->
                 errors.add(row.getInt(1), "bah/sjh", "与现有病案身份或原始编号冲突，请先核实关联", ""));
+    }
+
+    public static void resolveExisting(JdbcTemplate jdbc, Stage stage) {
+        if (stage == Stage.STATISTICS) throw new IllegalArgumentException("统计登记不使用扫描和装箱暂存关联");
+        jdbc.update("""
+                UPDATE pg_temp.%s s SET archive_id = CASE WHEN s.sjh IS NOT NULL THEN
+                    (SELECT a.id FROM app.mr_archive a WHERE a.sjh=s.sjh)
+                    ELSE app.resolve_archive_id(s.bah,NULL,false) END
+                """.formatted(stage.table));
+    }
+
+    public static void requireExpectedWrites(int expected, int actual) {
+        if (actual != expected) throw new BusinessException(409, "导入期间记录或主档归属已变化，请重新校验");
     }
 
     private static final class Group {

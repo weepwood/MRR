@@ -266,7 +266,6 @@ public class ScanDataExchangeService {
                 this::bindRow
         );
         ArchiveImportClaimCheck.validateExisting(jdbcTemplate, ArchiveImportClaimCheck.Stage.SCAN, dryRun, errors);
-        resolveExistingArchives();
 
         jdbcTemplate.query("""
                 select s.source_row, s.folder, s.filename
@@ -313,7 +312,7 @@ public class ScanDataExchangeService {
                       and t.brxh is not distinct from s.brxh
                       and t.btype is not distinct from s.btype
                       and t.file_size is not distinct from s.file_size
-                      and t.archive_id is not distinct from s.archive_id
+                      and t.archive_id = s.archive_id
                 )
                 """);
         int existingPaths = queryCount("""
@@ -342,7 +341,7 @@ public class ScanDataExchangeService {
                     set bah = coalesce(target.bah, excluded.bah),
                         updated_at = current_timestamp
                     """);
-            resolveExistingArchives();
+            ArchiveImportClaimCheck.resolveExisting(jdbcTemplate, ArchiveImportClaimCheck.Stage.SCAN);
 
             Integer unresolved = jdbcTemplate.queryForObject("""
                     select count(*)
@@ -353,28 +352,28 @@ public class ScanDataExchangeService {
                 throw new IllegalStateException("扫描记录导入时无法建立病案主档关联");
             }
 
-            jdbcTemplate.update("""
+            int changed = jdbcTemplate.update("""
                     update mr_scan t
-                    set sjh = s.sjh,
-                        bah = s.bah,
-                        brxh = s.brxh,
+                    set brxh = s.brxh,
                         btype = s.btype,
                         file_size = s.file_size,
                         archive_id = s.archive_id
                     from pg_temp.mrr_scan_import_stage s
                     where t.folder = s.folder
                       and t.filename = s.filename
+                      and t.sjh is not distinct from s.sjh
+                      and t.bah is not distinct from s.bah
+                      and (t.archive_id is null or t.archive_id = s.archive_id)
                       and (
-                          t.sjh is distinct from s.sjh
-                          or t.bah is distinct from s.bah
-                          or t.brxh is distinct from s.brxh
+                          t.brxh is distinct from s.brxh
                           or t.btype is distinct from s.btype
                           or t.file_size is distinct from s.file_size
                           or t.archive_id is distinct from s.archive_id
                       )
                     """);
 
-            jdbcTemplate.update("""
+            ArchiveImportClaimCheck.requireExpectedWrites(updatedRows, changed);
+            int inserted = jdbcTemplate.update("""
                     insert into mr_scan
                     (sjh, bah, brxh, folder, filename, btype, file_size,
                      uploadflag, migration_status, archive_id)
@@ -397,21 +396,10 @@ public class ScanDataExchangeService {
                     )
                     order by s.seq
                     """);
+            ArchiveImportClaimCheck.requireExpectedWrites(insertedRows, inserted);
         }
 
         return new ImportOutcome(insertedRows, updatedRows, databaseDuplicates);
-    }
-
-    private void resolveExistingArchives() {
-        jdbcTemplate.update("""
-                update pg_temp.mrr_scan_import_stage s
-                set archive_id = case
-                    when s.sjh is not null then (
-                        select a.id from mr_archive a where a.sjh = s.sjh
-                    )
-                    else app.resolve_archive_id(s.bah, null, false)
-                end
-                """);
     }
 
     private void bindRow(PreparedStatement statement, ScanImportRow row) throws SQLException {

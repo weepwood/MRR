@@ -220,6 +220,19 @@ public class ArchiveExportJobRepository {
                 """, outputBytes, sha256, timestamp(completedAt), id);
     }
 
+    /** Only a local worker exit can supply this claim's exact expiry. Never take over by age. */
+    public int settleExitedClaim(String id, LocalDateTime claimedExpiry) {
+        return jdbcTemplate.update("""
+                UPDATE app.archive_export_job
+                SET status = CASE WHEN cancel_requested THEN 'CANCELLED' ELSE 'FAILED' END,
+                    failed_count = CASE WHEN cancel_requested THEN failed_count
+                                        ELSE GREATEST(1, planned_count - processed_count) END,
+                    error_message = CASE WHEN cancel_requested THEN NULL ELSE '任务状态保存中断，请重新导出' END,
+                    completed_at = LOCALTIMESTAMP, updated_at = CURRENT_TIMESTAMP
+                WHERE id = CAST(? AS UUID) AND status = 'PROCESSING' AND expires_at = ?
+                """, id, timestamp(claimedExpiry));
+    }
+
     public int markFailed(String id, String errorMessage, LocalDateTime completedAt) {
         return jdbcTemplate.update("""
                 UPDATE app.archive_export_job

@@ -290,6 +290,65 @@ class ArchiveExportRecoveryPostgresqlIT extends PostgresqlIntegrationTestSupport
                 .extracting(row -> row.id()).containsExactly(id(3));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"uncommitted", "committed", "cancelled", "replaced", "lost-claim-ack"})
+    @org.springframework.transaction.annotation.Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    void exitedWorkerReconcilesOnlyItsOwnClaimWithoutReplayingOutput(String phase) throws Exception {
+        var flaky = new ArchiveExportJobRepository(jdbc) {
+            @Override public int markProcessing(String id, String name, String path, LocalDateTime expiry) {
+                int changed = super.markProcessing(id, name, path, expiry);
+                if ("lost-claim-ack".equals(phase)) throw new DataAccessResourceFailureException("synthetic");
+                return changed;
+            }
+            @Override public int markSuccess(String id, long bytes, String sha, LocalDateTime time) {
+                if ("committed".equals(phase)) super.markSuccess(id, bytes, sha, time);
+                throw new DataAccessResourceFailureException("synthetic lost acknowledgement");
+            }
+            @Override public int markFailed(String id, String message, LocalDateTime time) {
+                throw new DataAccessResourceFailureException("synthetic outage");
+            }
+        };
+        var executor = new OneSlotExecutor();
+        var exporter = exporter();
+        var service = service(flaky, exporter, executor);
+        service.recoverJobsAfterRestart();
+        insert(1);
+        agePending();
+        service.reconcilePendingJobs();
+        assertThatThrownBy(() -> executor.tasks.removeFirst().run())
+                .isInstanceOf(DataAccessResourceFailureException.class);
+        if ("lost-claim-ack".equals(phase)) {
+            service.reconcilePendingJobs();
+            assertThat(repository.findById(id(1)).orElseThrow().getStatus()).isEqualTo("FAILED");
+            verifyNoInteractions(exporter);
+            clearDisposableJobs();
+            return;
+        }
+        var output = Path.of(repository.findById(id(1)).orElseThrow().getFilePath());
+        if ("replaced".equals(phase)) {
+            jdbc.update("UPDATE app.archive_export_job SET expires_at = expires_at + interval '1 hour' WHERE id = ?::uuid", id(1));
+        }
+        if ("cancelled".equals(phase)) repository.requestCancel(id(1));
+        insert(2);
+        repository.markProcessing(id(2), "another.zip", null, LocalDateTime.now().plusHours(1));
+        for (int i = 0; i < 3; i++) service.reconcilePendingJobs();
+        assertThat(executor.tasks).isEmpty();
+        verify(exporter, times(1)).writeBatchZip(any(), any(), any());
+        assertThat(repository.findById(id(2)).orElseThrow().getStatus()).isEqualTo("PROCESSING");
+        if ("replaced".equals(phase)) {
+            assertThat(repository.findById(id(1)).orElseThrow().getStatus()).isEqualTo("PROCESSING");
+            assertThat(output).exists();
+        } else if ("committed".equals(phase)) {
+            assertThat(repository.findById(id(1)).orElseThrow().getStatus()).isEqualTo("SUCCESS");
+            assertThat(java.nio.file.Files.readAllBytes(output)).containsExactly(1);
+        } else {
+            assertThat(repository.findById(id(1)).orElseThrow().getStatus())
+                    .isEqualTo("cancelled".equals(phase) ? "CANCELLED" : "FAILED");
+            assertThat(output).doesNotExist();
+        }
+        clearDisposableJobs();
+    }
+
     private void agePending() {
         jdbc.update("UPDATE app.archive_export_job SET updated_at=LOCALTIMESTAMP - INTERVAL '5 minutes' WHERE status='PENDING'");
     }

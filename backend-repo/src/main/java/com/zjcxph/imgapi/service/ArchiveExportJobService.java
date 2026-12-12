@@ -60,6 +60,7 @@ public class ArchiveExportJobService {
     private final ArchiveExportExecutionAccess executionAccess;
     private final ConcurrentHashMap<String, AtomicBoolean> cancellationFlags = new ConcurrentHashMap<>();
     private final Set<String> submittedJobIds = ConcurrentHashMap.newKeySet();
+    private final ArchiveExportExitRecovery exits = new ArchiveExportExitRecovery();
     private boolean recoveryRequested;
     private boolean recoveryInitialized;
     private RecoveryCursor recoveryUpperBound;
@@ -343,6 +344,7 @@ public class ArchiveExportJobService {
     // can leave PENDING behind it. An old PROCESSING row alone never proves its worker is dead.
     @Scheduled(fixedDelay = 30_000)
     public synchronized void reconcilePendingJobs() {
+        exits.reconcile(repository, tempFileManager);
         if (!recoveryInitialized || recoveryUpperBound != null) return;
         int limit = Math.max(1, Math.min(200, properties.getWorkerQueueCapacity()));
         try {
@@ -413,19 +415,40 @@ public class ArchiveExportJobService {
     }
 
     private void runJob(String id) {
+        if (exits.saturated()) return;
         ArchiveExportJob job = repository.findById(id).orElse(null);
         if (job == null || Set.of("SUCCESS", "FAILED", "CANCELLED", "EXPIRED").contains(job.getStatus())) {
             cancellationFlags.remove(id);
             return;
         }
         // 在准备、预留或删除文件之前原子领取；重复 Worker 不得操作同一输出。
-        if (repository.markProcessing(id, job.getFileName(), job.getFilePath(),
-                LocalDateTime.now().plus(properties.getRetention())) == 0) {
+        LocalDateTime expiry = LocalDateTime.now().plus(properties.getRetention())
+                .truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        int claimed;
+        try {
+            claimed = repository.markProcessing(id, job.getFileName(), job.getFilePath(), expiry);
+        } catch (DataAccessException uncertain) {
+            // The UPDATE may have committed before the response was lost.
+            exits.defer(id, expiry);
+            throw uncertain;
+        }
+        if (claimed == 0) {
             if (repository.isCancelRequested(id)) {
                 repository.markPendingCancelled(id, LocalDateTime.now());
             }
             return;
         }
+        try {
+            runClaimedJob(job);
+        } catch (RuntimeException failure) {
+            // Output streams and reservations have unwound. Do not publish or replay from here.
+            exits.defer(id, expiry);
+            throw failure;
+        }
+    }
+
+    private void runClaimedJob(ArchiveExportJob job) {
+        String id = job.getId();
         AtomicBoolean cancellation = cancellationFlags.computeIfAbsent(id, ignored -> new AtomicBoolean());
         String previousRequestId = MDC.get("requestId");
         MDC.put("requestId", id);

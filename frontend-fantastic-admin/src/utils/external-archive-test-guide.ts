@@ -16,6 +16,19 @@ export interface ExternalArchiveIntegrationStatus {
   clients: ExternalArchiveClientStatus[]
 }
 
+export function isExternalArchiveStatus(value: unknown): value is ExternalArchiveIntegrationStatus {
+  if (!value || typeof value !== 'object') { return false }
+  const status = value as Partial<ExternalArchiveIntegrationStatus>
+  return typeof status.enabled === 'boolean' && typeof status.requestIp === 'string'
+    && [status.ticketTtlSeconds, status.sessionTtlSeconds, status.timestampToleranceSeconds, status.maxArchivesPerTicket]
+      .every(n => Number.isSafeInteger(n))
+      && Array.isArray(status.clients)
+      && status.clients.every(client => client != null && typeof client.clientId === 'string'
+        && typeof client.enabled === 'boolean' && typeof client.secretConfigured === 'boolean'
+        && typeof client.requestIpAllowed === 'boolean' && Array.isArray(client.allowedIps)
+        && client.allowedIps.every((ip: unknown) => typeof ip === 'string'))
+}
+
 export interface ExternalArchiveReadiness {
   level: 'success' | 'warning' | 'danger' | 'info'
   title: string

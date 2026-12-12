@@ -20,6 +20,7 @@ import {
   explainExternalArchiveTicketFailure,
   findExternalArchiveClient,
   getExternalArchiveReadiness,
+  isExternalArchiveStatus,
 } from '@/utils/external-archive-test-guide'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 
@@ -186,8 +187,12 @@ async function checkStatus(showMessage = true) {
       throw new Error(String(payload?.message || `配置检查失败：HTTP ${response.status}`))
     }
 
-    integrationStatus.value = unwrapResultData(response.data) as unknown as ExternalArchiveIntegrationStatus
-    const clients = integrationStatus.value.clients ?? []
+    const status = unwrapResultData(response.data)
+    if (!isExternalArchiveStatus(status)) {
+      throw new Error('集成状态响应不完整，请检查接口后重试')
+    }
+    integrationStatus.value = status
+    const clients = status.clients
     if (clients.length && !clients.some(client => client.clientId === form.clientId)) {
       form.clientId = clients[0].clientId
     }

@@ -85,6 +85,7 @@ const {
   requestId,
   lookupReason,
   submittedImageQuery,
+  loadedImageQuery,
   searchBah,
   searchSjh,
   searchIdCard,
@@ -303,8 +304,8 @@ async function handleSelectedZipAction() {
 }
 
 const selectionStorageKey = computed(() => {
-  const bah = sanitizeParam(searchBah.value)
-  const sjh = sanitizeParam(searchSjh.value)
+  if (!images.value.length || !loadedImageQuery.value) { return '' }
+  const { bah, sjh } = loadedImageQuery.value
   if (!bah && !sjh) {
     return ''
   }
@@ -422,6 +423,7 @@ function handleRuntimeSettingsUpdated(event: Event) {
   }
 }
 
+let restoredSelection: Set<string> | undefined
 function restoreSelection() {
   const key = selectionStorageKey.value
   if (!archiveSettings.archiveRememberSelection || !key || !images.value.length) {
@@ -438,9 +440,14 @@ function restoreSelection() {
   catch {
     selectedIds.value = new Set()
   }
+  // Restoring a selection is a read, even when the saved value was unavailable.
+  restoredSelection = selectedIds.value
 }
 
 function persistSelection() {
+  const restoring = selectedIds.value === restoredSelection
+  restoredSelection = undefined
+  if (restoring) { return }
   const key = selectionStorageKey.value
   if (!archiveSettings.archiveRememberSelection || !key) {
     return

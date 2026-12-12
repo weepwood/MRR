@@ -110,3 +110,32 @@ test('沉浸式父布局在桌面和窄屏切换后退出时恢复普通页面',
   await expect(shell.locator('.toolbar-container')).toBeVisible()
   await expect.poll(() => main.evaluate(el => Number.parseFloat(getComputedStyle(el).paddingTop))).toBeGreaterThan(0)
 })
+
+test('编辑未提交的编号不改变当前选页或覆盖其他档案的选择', async ({ page }) => {
+  await page.route('**/other.png*', route => route.fulfill({
+    contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"/>',
+  }))
+  await page.route('**/api/v1/img/search?**', route => route.fulfill({ json: { code: 200, data: [
+    new URL(route.request().url()).searchParams.get('bah') === '00009402'
+      ? { id: 94002, bah: '00009402', sjh: '', filename: 'other.png', btype: 3, pages: 1, uploadFlag: 1, img_url: '/other.png' }
+      : { id: 94001, bah: '00009401', sjh: '', filename: 'synthetic.png', btype: 3, pages: 1, uploadFlag: 1, img_url: '/synthetic.png' },
+  ] } }))
+  await page.route(/\/api\/v1\/search\/patient\/[^/?]+/, route => route.fulfill({ json: { code: 200, data: [] } }))
+  await page.goto('/archive/embed?bah=00009401')
+  await page.locator('.thumb-item').first().hover()
+  await page.locator('.thumb-check').first().click()
+  const selected = page.locator('.archive-selection-actions')
+  await expect(selected).toContainText('已选 1 张')
+  const other = 'MRR-ADMIN:archive-selection:00009402:none'
+  await page.evaluate(key => localStorage.setItem(key, '["94002"]'), other)
+  await page.locator('input[name="archive-bah"]').fill('00009402')
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())))
+  expect(await page.evaluate(key => localStorage.getItem(key), other)).toBe('["94002"]')
+  await expect(selected).toContainText('已选 1 张')
+  await page.locator('input[name="archive-bah"]').press('Enter')
+  await expect(page).toHaveURL(/bah=00009402/)
+  await expect(page.locator('.thumb-item img').first()).toHaveAttribute('src', /other\.png/)
+  await expect(selected).toContainText('已选 1 张')
+  expect(await page.evaluate(() => localStorage.getItem('MRR-ADMIN:archive-selection:00009401:none'))).toBe('["94001"]')
+})

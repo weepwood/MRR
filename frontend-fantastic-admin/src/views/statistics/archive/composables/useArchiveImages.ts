@@ -69,6 +69,8 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
   const requestId = ref('')
   const lookupReason = ref('')
   const submittedImageQuery = shallowRef<{ bah: string, sjh: string } | null>(null)
+  // Preserve the original lookup pair for selection keys and exact external grants.
+  const loadedImageQuery = shallowRef<{ bah: string, sjh: string } | null>(null)
   let queryVersion = 0
   let disposed = false
   const searchBah = ref('')
@@ -213,6 +215,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     requestId.value = ''
     lookupReason.value = reason
     submittedImageQuery.value = null
+    loadedImageQuery.value = null
     return queryVersion
   }
 
@@ -314,6 +317,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
           import.meta.env.DEV ? '/proxy' : import.meta.env.VITE_APP_API_BASEURL,
         ),
       }))
+      loadedImageQuery.value = images.value.length ? { bah, sjh } : null
       const patientBah = normalizeMedicalRecordCode(rawList[0]?.bah || bah)
       if (externalSession) {
         if (rawList.length) { await loadPatient(patientBah, requestSjh || sjh) }
@@ -366,6 +370,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
       if (version !== queryVersion) { return }
       const failed = err as { payload?: ApiResult, response?: { data?: ApiResult, headers?: Record<string, unknown> } }
       requestId.value = failed.payload?.meta?.requestId || failed.response?.data?.meta?.requestId || String(failed.response?.headers?.['x-request-id'] || '') || requestId.value
+      loadedImageQuery.value = null
       lookupReason.value = failed.payload?.meta?.reasonCode || failed.response?.data?.meta?.reasonCode || 'QUERY_FAILED'
       errorMsg.value = getRequestErrorMessage(err)
       images.value = []
@@ -486,8 +491,12 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     if (disposed || downloading.value || loading.value || idCardLoading.value) { return }
     const externalSession = currentExternalSession()
     const firstImage = images.value[0]
-    const bah = normalizeMedicalRecordCode(searchBah.value || firstImage?.bah || '')
-    const sjh = normalizeMedicalRecordCode(searchSjh.value || firstImage?.sjh || '')
+    // Only the accepted result identifies the export. Search fields may contain a different draft.
+    const source = isExternalTicketMode() ? loadedImageQuery.value ?? firstImage : firstImage
+    const bah = normalizeMedicalRecordCode(source?.bah)
+    const sjh = isExternalTicketMode()
+      ? normalizeMedicalRecordCode(source?.sjh)
+      : submittedImageQuery.value?.sjh || ''
 
     if (isExternalTicketMode()) {
       if (!externalSession) {
@@ -623,6 +632,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     requestId,
     lookupReason,
     submittedImageQuery,
+    loadedImageQuery,
     searchBah,
     searchSjh,
     searchUserId,

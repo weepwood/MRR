@@ -211,3 +211,39 @@ ROLLBACK;
 SQL
 test "$("${psql[@]}" -qAtc 'SELECT count(*) FROM app.mr_scan WHERE id BETWEEN 90001 AND 90003 AND archive_id IS NULL')" = 3
 echo "PASS: scan compensation risk vs real trigger, read-only pagination and rollback"
+
+# Minimal shelf FK target; all scan, repair, review and event tables use the published migrations.
+"${psql[@]}" -q -c 'CREATE TABLE app.mrr_shelf_census_observation(job_id bigint,shelf_number bigint,PRIMARY KEY(job_id,shelf_number))'
+for version in 20261125101000 20261125104000 20261125111000 20261210040000 20261210050000; do
+  "${psql[@]}" -q -f "$migrations"/V"$version"__*.sql
+done
+"${psql[@]}" -q <<'SQL'
+INSERT INTO app.mrr_scan_census_job(upper_id,after_id,rule_version,status,requested_by,updated_by,processed,anomaly_count)
+VALUES (90010,90010,1,'COMPLETED',1,1,6,6),(90010,0,1,'PAUSED',1,1,0,0);
+INSERT INTO app.mrr_scan_census_issue(job_id,scan_id,link_state,candidate_state,observed_at)
+SELECT 1,id,'UNLINKED','UNIQUE_CANDIDATE',now() FROM (VALUES(90001),(90002),(90003),(90005),(90010)) x(id);
+INSERT INTO app.mrr_scan_census_issue(job_id,scan_id,link_state,candidate_state,observed_at)
+VALUES (1,90004,'ORPHAN','UNIQUE_CANDIDATE',now());
+INSERT INTO app.mrr_census_review_event(job_id,scan_id,revision,status,actor_id)
+SELECT 1,scan_id,1,'CONFIRMED',1 FROM app.mrr_scan_census_issue;
+INSERT INTO app.mrr_data_quality_repair_order(id,scan_id,entity_id,target_archive_id,source_fingerprint,target_fingerprint,
+    status,proposed_by,approved_by,approved_at,applied_revision,census_job_id,census_review_event_id)
+SELECT x.oid,x.sid,x.sid,90001,'test','test',x.state,1,2,now(),'test',1,e.id
+FROM (VALUES (11,90001,'CANCELLED'),(12,90001,'COMPENSATED'),(13,90002,'APPLIED'),
+             (14,90005,'VERIFIED'),(15,90010,'APPROVED')) x(oid,sid,state)
+JOIN app.mrr_census_review_event e ON e.scan_id=x.sid;
+INSERT INTO app.mrr_data_quality_repair_event(order_id,actor_id,action,before_archive_id,after_archive_id)
+VALUES (12,2,'COMPENSATED',90001,NULL),(13,2,'APPLIED',NULL,90001),(14,3,'VERIFIED',90001,90001);
+GRANT SELECT ON app.mrr_scan_census_job,app.mrr_scan_census_issue,app.mrr_data_quality_repair_order,
+    app.mrr_data_quality_repair_event TO census_reader;
+SQL
+reconcile() {
+  "${psql[@]}" -U census_reader -qAt -v job_id="$1" -v after_id="$2" -v batch_size="$3" \
+    -f "$root/mrr-db/diagnostics/scan-repair-reconciliation.sql"
+}
+reconcile 1 -2147483649 2 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["lastId"]==90002 and d["issues"]==2 and d["states"]=={"COMPENSATED":1,"APPLIED":1} and d["linkMismatch"]==1 and d["eventMismatch"]==0,d'
+reconcile 1 90002 4 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["lastId"]==90010 and d["issues"]==4 and d["unlinkedAtCensus"]==3 and d["states"]=={"NO_ORDER":1,"VERIFIED":1,"APPROVED":1} and d["missingScan"]==1 and d["eventMismatch"]==1 and d["linkMismatch"]==0,d'
+reconcile 1 90003 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["issues"]==1 and d["lastId"]==90004 and d["states"]=={},d'
+reconcile 1 90010 3 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["issues"]==0 and d["lastId"]==90010 and d["states"]=={},d'
+if reconcile 2 0 1 >/dev/null 2>&1 || reconcile 1 0 1001 >/dev/null 2>&1 || reconcile 9 0 1 >/dev/null 2>&1; then exit 1; fi
+echo "PASS: repair reconciliation, latest order, resume, missing source, FK and event drift"

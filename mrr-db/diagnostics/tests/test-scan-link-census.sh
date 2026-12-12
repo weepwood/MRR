@@ -169,3 +169,45 @@ grep -q 'duplicate key' "$work"/race-*.log
 test "$("${psql[@]}" -qAtc "SELECT count(*) FROM app.mrr_shelf_registration_event WHERE shelf_number=126 AND source_key='allocation-ledger' AND revision=2")" = 1
 test "$("${psql[@]}" -qAtc "SELECT state FROM app.v_mrr_shelf_registration_current WHERE shelf_number=126")" = VACANT
 echo "PASS: competing revision append, exactly one winner, conflict resolved only by explicit revocation"
+
+# Compare the report with actual NULL restoration in the disposable cluster.
+migrations="$root/backend-repo/src/main/resources/db/migration"
+sed -n '/^CREATE OR REPLACE FUNCTION app.normalize_medical_record_code(/,/^\$\$;/p' "$migrations"/V20260716163000__*.sql | "${psql[@]}" -q
+sed -n '/^CREATE OR REPLACE FUNCTION app.resolve_archive_id(/,/^\$\$;/p' "$migrations"/V20260715232620__*.sql | "${psql[@]}" -q
+"${psql[@]}" -q -f "$migrations"/V20261018100000__*.sql
+"${psql[@]}" -q <<'SQL'
+INSERT INTO app.mr_archive(id,bah,sjh) VALUES (90001,'6543123',NULL),(90002,'10432123','6543124'),(90003,'10432124','987');
+INSERT INTO app.mr_scan(id,bah,sjh,archive_id,uploadflag) VALUES
+ (90001,'6543123',NULL,NULL,1),(90002,'06543123',NULL,NULL,1),
+ (90003,'10432123','6543124',NULL,1),(90004,'6543123',NULL,NULL,0),
+ (90005,'6543123',NULL,90001,1),(90006,'10432124','987',NULL,1);
+CREATE TRIGGER scan_restore BEFORE UPDATE OF archive_id ON app.mr_scan
+FOR EACH ROW EXECUTE FUNCTION app.resolve_scan_archive_reference();
+SQL
+risk() {
+  "${psql[@]}" -U census_reader -qAt -v after_id="$1" -v upper_id="$2" -v batch_size="$3" \
+    -f "$root/mrr-db/diagnostics/scan-compensation-risk.sql"
+}
+risk 90000 90005 5 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d==dict(lastId=90005,scannedCount=5,uniqueUnlinked=3,identityReview=0,explicitShelf=1,autoRelink=1,manualReview=1),d'
+risk 90000 90005 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["lastId"]==90001 and d["autoRelink"]==1,d'
+risk 90001 90002 5 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["lastId"]==90002 and d["manualReview"]==1,d'
+risk 90005 90006 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["identityReview"]==1 and d["explicitShelf"]==0,d'
+risk 90005 90005 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["scannedCount"]==0 and d["lastId"]==90005,d'
+if risk 90000 90005 1001 >/dev/null 2>&1 || risk 90005 90000 1 >/dev/null 2>&1; then exit 1; fi
+"${psql[@]}" -q <<'SQL'
+BEGIN;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM app.mr_scan WHERE id BETWEEN 90001 AND 90003 AND archive_id IS NOT NULL)
+    THEN RAISE EXCEPTION 'unexpected diagnostic side effect'; END IF;
+  UPDATE app.mr_scan SET archive_id=90001 WHERE id IN (90001,90002);
+  UPDATE app.mr_scan SET archive_id=90002 WHERE id=90003;
+  UPDATE app.mr_scan SET archive_id=NULL WHERE id BETWEEN 90001 AND 90003;
+  IF (SELECT array_agg(archive_id ORDER BY id) FROM app.mr_scan WHERE id BETWEEN 90001 AND 90003)
+       IS DISTINCT FROM ARRAY[90001,NULL,90002]::bigint[]
+    THEN RAISE EXCEPTION 'trigger behavior changed'; END IF;
+END $$;
+ROLLBACK;
+SQL
+test "$("${psql[@]}" -qAtc 'SELECT count(*) FROM app.mr_scan WHERE id BETWEEN 90001 AND 90003 AND archive_id IS NULL')" = 3
+echo "PASS: scan compensation risk vs real trigger, read-only pagination and rollback"

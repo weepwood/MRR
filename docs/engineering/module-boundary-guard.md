@@ -26,7 +26,7 @@ P1，#362，统一开发分支 `integration/local-development`，从 `ca1d54c2` 
 
 旧路由和 JSON 字段保持兼容。Java 构造函数、响应泛型和可能生成的 OpenAPI 类型名有变化，未验证外部自动生成客户端。服务层仍有 Mapper 类型，患者 Excel 导出仍有最多 100001 条的有界读取，未在本批改为流式查询。
 
-### 仍保留的依赖
+### 第一批保留的依赖（第二批已处理）
 
 检查脚本禁止控制器直接引用 Mapper，增加仓库包和常用 JDBC 类型的静态检查。既有 Repository 例外限定到文件和类型，减少后须同步删除。检查基于源码文本，无法代替 Java 语义分析或验证同一类型上新增的方法调用。
 
@@ -38,3 +38,22 @@ P1，#362，统一开发分支 `integration/local-development`，从 `ca1d54c2` 
 - 旧实现无例外扫描准确报告三个控制器。原脚本未拦截四个新增 Repository 和 JDBC 反例。执行 `python3 -B scripts/check_architecture_boundaries.py` 通过，`python3 -B -m unittest scripts.tests.test_architecture_boundaries scripts.tests.test_local_backend_verify` 通过 15 项。
 - Java 21、隔离 PostgreSQL 16 合成数据，`python3 scripts/local_backend_verify.py --scope controller-boundaries` 重构前对照 23 单测、35 集成，最终扩充至 26 单测、39 集成，全部通过无跳过。覆盖分页溢出、401/403、患者响应字段与禁缓存、导出 409/413 且无文件输出、访问审计、数字编号、跨用户任务拒绝、分类建议及版本和回退预览 JSON、权限与查询顺序。未执行全量后端、浏览器、Windows 或医院现场验收。
 - `git diff ca1d54c2 b442ccaa | git apply -R --check` 通过。在干净开发分支执行 `git revert --no-edit b442ccaa` 可撤回代码、测试和检查规则，恢复历史例外，无需回退数据库。回撤后新专项入口同时移除。
+
+## 2026-12-12 第一阶段第二批，移除控制器仓储引用
+
+P1，#362，统一开发分支 `integration/local-development`，基线 `2f0febd1`，实现 `85cd9e9f`。本地 Codex AI 自审，未推送。架构检查默认不再保留 Mapper 或 Repository 例外。静态规则仅覆盖可识别的源码依赖，不证明所有间接调用均已审查。
+
+| 入口 | 验收口径 |
+| --- | --- |
+| ArchiveExportJobListController | 仍由请求上下文获取会话。ArchiveExportJobService 复用会话、格式和权限校验，按当前用户读取，限制 1 至 20 条。 |
+| ArchiveExportJobController | 可写时通过服务记录已接受的下载请求。范围无效或配额拒绝不计数。计数发生在流交付前，客户端断开或异步拒绝时可能已计数。计数失败继续传输，独立审计不变。 |
+| ArchiveManifestController | 服务转换比较结果、分段报告和异常计数，保留 JSON 与原参数、缺失版本错误。 |
+| DataRelationController | 服务返回独立分页与游标类型，保留空页码、空游标和排序。仅输出 id、archiveId、pages、btype、uploadFlag、migrationStatus。 |
+
+未改 SQL、迁移、路由、权限注解或审计策略。内部构造参数及返回类型有变化。未验证外部代码生成客户端、Windows、浏览器、现场数据或全量套件。
+
+### 证据与回撤
+
+- 无例外检查在原实现准确报告 4 个控制器。新增回归测试把此前允许的引用逐一放回临时目录，4 个均被拒绝。执行 `python3 -B scripts/check_architecture_boundaries.py` 及 `python3 -B -m unittest scripts.tests.test_architecture_boundaries scripts.tests.test_local_backend_verify` 通过，后者 15 项。
+- Java 21 和隔离 PG16 合成库执行 `python3 scripts/local_backend_verify.py --scope controller-repositories`。重构前后同组 51 单测、69 集成通过。增加额外列透传反例后定向单测 13 项中 1 项失败，限定字段后最终 52 单测、69 集成全过无跳过。复核 401/403、格式、计数异常与只读、HTTP 206 审计、断连释放、报告 JSON、56 行分页无重漏与空页码游标。
+- `git diff 2f0febd1 85cd9e9f | git apply -R --check` 通过。在干净开发分支执行 `git revert --no-edit 85cd9e9f` 可恢复旧实现和原有四项例外，无数据库回退。下一批聚焦 MigrationServiceImpl 的历史列表与汇总查询，保留现有缓存、执行锁和迁移写入流程。

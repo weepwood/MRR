@@ -201,3 +201,18 @@ P1，#142 / #350，起点 `7e6a4229`，AI 自审。前一阶段记录中的扫�
 隔离 PostgreSQL 16、Java 21、合成数据。原实现对多种原始编号的预演与正式提交均放行，重复导入还改变主档更新时间，三个断言失败。执行 `python3 scripts/local_backend_verify.py --scope <专项>`，单测和集成测试分别通过 archive-history 101/102、w3-import-atomic 37/9、w4-shadow 36/17。专项存在重叠。故障触发器改写第二份主档后，两类导入均报告 409，五表快照不变，移除故障后重试成功。配置 PG16 PGBIN 后运行 `bash mrr-db/diagnostics/tests/test-scan-link-census.sh` 通过，覆盖末条事件正常但缺步骤、审批人不符、错误目标、两种补偿顺序及重复补偿。
 
 `git diff 7e6a4229 3d14fc70 | git apply -R --check` 通过。必要时暂停相关导入，在干净开发分支执行 `git revert --no-edit 3d14fc70 f490e1bd` 并复验。回撤会恢复原选值风险，不能撤销已提交的医疗数据。现场等量执行计划、权威来源、直接 SQL、Windows 恢复和真实医院数据均未验收。仍禁止生产写入切换及盲目批量回填。
+
+## 2026-12-12 第六阶段复核
+
+P1，#142、#350。Codex 在统一工作区 `integration/local-development` 从 `02d22ee9` 继续，本地 AI 自审，未推送。范围限统计导入和只读核对，沿用生产写入切换冻结决定。
+
+- `c3b3965c` 在统计预演与提交时拒绝同一上架号多条历史登记，以及主档与来源非空原始病案号不同的情况，包含前导零差异。正式提交仍复核写权限。按上架号命中且全部导入字段相同的登记加锁后跳过更新，避免重放覆盖之后修正的主档。更新数保留命中数口径，实际写入数扣除跳过项再校验。重放不能用来补挂。
+- `93e60095` 复用来源核对函数，见[统计导入与核对指南](../../vitepress-doc/internal/data-import/mr-statistics.md)。按来源 ID 分页汇总关联状态，九字段仅比较 LINKED_MATCH 登记。保留原明细模式。指南移除直接写表步骤，旧副本须停用。
+
+### 验证与回撤
+
+Java 21、隔离 PostgreSQL 16 合成数据。旧实现新增用例四项断言失败，一项到写入数量校验才报错。修复后覆盖预演与提交整批拒绝、行号和脱敏、重复登记不变、混合批次重放保留主档修正且真实变化正常写入。运行 `python3 scripts/local_backend_verify.py --scope <专项>`，单测/集成分别通过 archive-history 101/107、w4-statistics 33/10、w3-import-atomic 37/9、w6-compatibility 40/17，各专项有重叠。
+
+配置 PG16 PGBIN 后运行 `bash mrr-db/diagnostics/tests/test-scan-link-census.sh` 通过，覆盖空值、非法日期、错挂排除、无原值输出、分页终点、反向区间拒绝及批次上限。反向区间修复前误报空页。运行 `python3 -m unittest scripts.tests.test_archive_history_entry scripts.tests.test_local_backend_verify` 通过 10 项。复核了导入锁、权限复核位置、行数断言和诊断只读边界。未更改表结构、权限、触发器或历史迁移。
+
+`git diff 02d22ee9 93e60095 | git apply -R --check` 通过。必要时暂停统计导入，在干净开发分支运行 `git revert --no-edit 93e60095 c3b3965c` 后复验。回撤恢复旧覆盖风险，旧指南直写脚本仍须停用，已提交数据不会自动恢复。新增、实际变更及直接 SQL 仍受旧触发器影响。下一步在固定副本核对差异并确认字段权威来源，评估大批次锁等待与执行计划。现场数据、Windows 恢复和生产规模性能未验证，不据此批量改写历史数据。

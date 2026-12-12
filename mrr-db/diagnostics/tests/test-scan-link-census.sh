@@ -232,8 +232,8 @@ SELECT x.oid,x.sid,x.sid,90001,'test','test',x.state,1,2,now(),'test',1,e.id
 FROM (VALUES (11,90001,'CANCELLED'),(12,90001,'COMPENSATED'),(13,90002,'APPLIED'),
              (14,90005,'VERIFIED'),(15,90010,'APPROVED')) x(oid,sid,state)
 JOIN app.mrr_census_review_event e ON e.scan_id=x.sid;
-INSERT INTO app.mrr_data_quality_repair_event(order_id,actor_id,action,before_archive_id,after_archive_id)
-VALUES (12,2,'COMPENSATED',90001,NULL),(13,2,'APPLIED',NULL,90001),(14,3,'VERIFIED',90001,90001);
+INSERT INTO app.mrr_data_quality_repair_event(id,order_id,actor_id,action,before_archive_id,after_archive_id)
+VALUES (31,12,2,'COMPENSATED',90001,NULL),(32,13,2,'APPLIED',NULL,90001),(33,14,3,'VERIFIED',90001,90001);
 GRANT SELECT ON app.mrr_scan_census_job,app.mrr_scan_census_issue,app.mrr_data_quality_repair_order,
     app.mrr_data_quality_repair_event TO census_reader;
 SQL
@@ -247,3 +247,30 @@ reconcile 1 90003 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); asser
 reconcile 1 90010 3 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["issues"]==0 and d["lastId"]==90010 and d["states"]=={},d'
 if reconcile 2 0 1 >/dev/null 2>&1 || reconcile 1 0 1001 >/dev/null 2>&1 || reconcile 9 0 1 >/dev/null 2>&1; then exit 1; fi
 echo "PASS: repair reconciliation, latest order, resume, missing source, FK and event drift"
+
+# A plausible last event alone must not hide a missing approval or wrong actor.
+reconcile 1 90000 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["eventMismatch"]==0 and d["historyMismatch"]==1,d'
+"${psql[@]}" -q <<'SQL'
+-- Reconstruct a complete synthetic sequence using earlier event IDs.
+INSERT INTO app.mrr_data_quality_repair_event(id,order_id,actor_id,action,before_archive_id,after_archive_id)
+VALUES (1,12,1,'PROPOSED',NULL,NULL),(2,12,2,'APPROVED',NULL,NULL),(3,12,2,'APPLIED',NULL,90001),
+       (4,14,1,'PROPOSED',NULL,NULL),(5,14,2,'APPROVED',NULL,NULL),(6,14,2,'APPLIED',NULL,90001),
+       (7,13,1,'PROPOSED',NULL,NULL),(8,13,3,'APPROVED',NULL,NULL);
+SQL
+reconcile 1 90000 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["historyMismatch"]==0,d'
+reconcile 1 90001 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["historyMismatch"]==1 and d["eventMismatch"]==0,d'
+reconcile 1 90004 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["historyMismatch"]==0,d'
+"${psql[@]}" -q -c "UPDATE app.mrr_data_quality_repair_event SET after_archive_id=90002 WHERE id=6"
+reconcile 1 90004 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["historyMismatch"]==1 and d["eventMismatch"]==0,d'
+# Both compensation paths are valid. A duplicate final action is not.
+"${psql[@]}" -q <<'SQL'
+INSERT INTO app.mrr_data_quality_repair_event(id,order_id,actor_id,action,before_archive_id,after_archive_id)
+VALUES (20,12,3,'VERIFIED',90001,90001);
+SQL
+reconcile 1 90000 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["historyMismatch"]==0,d'
+"${psql[@]}" -q <<'SQL'
+INSERT INTO app.mrr_data_quality_repair_event(id,order_id,actor_id,action,before_archive_id,after_archive_id)
+VALUES (40,12,2,'COMPENSATED',90001,NULL);
+SQL
+reconcile 1 90000 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["historyMismatch"]==1 and d["eventMismatch"]==0,d'
+echo "PASS: repair event history, missing steps, actor mismatch and wrong target"

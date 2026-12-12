@@ -26,11 +26,23 @@ WITH page AS MATERIALIZED (
                OR (o.status IN ('APPLIED','VERIFIED') AND e.after_archive_id IS DISTINCT FROM o.target_archive_id)
                OR (o.status='COMPENSATED' AND (e.before_archive_id IS DISTINCT FROM o.target_archive_id
                                                OR e.after_archive_id IS NOT NULL))
-           ) AS event_mismatch
+           ) AS event_mismatch,
+           o.id IS NOT NULL AND (
+               h.invalid OR h.actions IS NULL OR NOT CASE o.status
+                   WHEN 'PROPOSED' THEN h.actions='PROPOSED'
+                   WHEN 'APPROVED' THEN h.actions='PROPOSED,APPROVED'
+                   WHEN 'APPLIED' THEN h.actions='PROPOSED,APPROVED,APPLIED'
+                   WHEN 'VERIFIED' THEN h.actions='PROPOSED,APPROVED,APPLIED,VERIFIED'
+                   WHEN 'COMPENSATED' THEN h.actions IN ('PROPOSED,APPROVED,APPLIED,COMPENSATED',
+                                                        'PROPOSED,APPROVED,APPLIED,VERIFIED,COMPENSATED')
+                   WHEN 'CANCELLED' THEN h.actions=CASE WHEN o.approved_by IS NULL
+                       THEN 'PROPOSED,CANCELLED' ELSE 'PROPOSED,APPROVED,CANCELLED' END
+                   ELSE false END
+           ) AS history_mismatch
     FROM page p
     LEFT JOIN app.mr_scan s ON s.id=p.scan_id
     LEFT JOIN LATERAL (
-        SELECT id,status,target_archive_id FROM app.mrr_data_quality_repair_order
+        SELECT id,status,target_archive_id,proposed_by,approved_by FROM app.mrr_data_quality_repair_order
         WHERE census_job_id=p.job_id AND scan_id=p.scan_id
         ORDER BY id DESC LIMIT 1
     ) o ON true
@@ -38,6 +50,27 @@ WITH page AS MATERIALIZED (
         SELECT action,before_archive_id,after_archive_id FROM app.mrr_data_quality_repair_event
         WHERE order_id=o.id ORDER BY id DESC LIMIT 1
     ) e ON true
+    -- Five events at most in this workflow. A sixth is sufficient to flag excess history.
+    LEFT JOIN LATERAL (
+        SELECT string_agg(v.action,',' ORDER BY v.id) AS actions,
+               bool_or(
+                   v.before_archive_id IS DISTINCT FROM
+                       CASE WHEN v.action IN ('VERIFIED','COMPENSATED') THEN o.target_archive_id END
+                   OR v.after_archive_id IS DISTINCT FROM
+                       CASE WHEN v.action IN ('APPLIED','VERIFIED') THEN o.target_archive_id END
+                   OR CASE
+                       WHEN v.action='PROPOSED' THEN v.actor_id<>o.proposed_by
+                       WHEN v.action IN ('APPROVED','APPLIED','COMPENSATED')
+                           THEN v.actor_id IS DISTINCT FROM o.approved_by
+                       WHEN v.action='CANCELLED'
+                           THEN v.actor_id<>o.proposed_by AND v.actor_id IS DISTINCT FROM o.approved_by
+                       ELSE false END
+               ) AS invalid
+        FROM (
+            SELECT id,action,actor_id,before_archive_id,after_archive_id
+            FROM app.mrr_data_quality_repair_event WHERE order_id=o.id ORDER BY id LIMIT 6
+        ) v
+    ) h ON true
     WHERE p.link_state='UNLINKED'
 ), counts AS (
     SELECT state,count(*) AS n FROM checks GROUP BY state
@@ -50,6 +83,7 @@ SELECT jsonb_build_object(
     'states',coalesce((SELECT jsonb_object_agg(state,n) FROM counts),'{}'::jsonb),
     'missingScan',count(*) FILTER (WHERE missing),
     'linkMismatch',count(*) FILTER (WHERE link_mismatch),
-    'eventMismatch',count(*) FILTER (WHERE event_mismatch)
+    'eventMismatch',count(*) FILTER (WHERE event_mismatch),
+    'historyMismatch',count(*) FILTER (WHERE history_mismatch)
 ) FROM checks;
 COMMIT;

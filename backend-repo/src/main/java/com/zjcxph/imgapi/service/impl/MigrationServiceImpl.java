@@ -17,7 +17,6 @@ import com.zjcxph.imgapi.mapper.MigrationJobMapper;
 import com.zjcxph.imgapi.mapper.ScanMapper;
 import com.zjcxph.imgapi.service.MigrationService;
 import com.zjcxph.imgapi.service.OssService;
-import com.zjcxph.imgapi.utils.AuthContext;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
 import com.zjcxph.imgapi.utils.PaginationUtils;
 import jakarta.annotation.PostConstruct;
@@ -27,42 +26,34 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.caffeine.CaffeineCache;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Executor;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicLong;
+import static com.zjcxph.imgapi.service.impl.MigrationValues.trimToNull;
+import static com.zjcxph.imgapi.service.impl.MigrationValues.number;
 
 @Service
 public class MigrationServiceImpl implements MigrationService {
 
     private static final Logger logger = LoggerFactory.getLogger(MigrationServiceImpl.class);
     private static final int JOB_BATCH_SIZE = 100;
-    private static final int PILOT_DEFAULT_LIMIT = 500;
-    private static final int PILOT_MAX_LIMIT = 1_000;
-    private static final int BATCH_DEFAULT_LIMIT = 10_000;
-    private static final int BATCH_MAX_LIMIT = 100_000;
-    private static final int MAX_MANUAL_RETRY_IDS = 1_000;
     private static final int MAX_MANUAL_BAH_FILES = 2_000;
     private static final int MAX_ATTEMPTS = 3;
     private static final long STATISTICS_CACHE_MILLIS = 15_000L;
     private static final long FOLDER_CACHE_MILLIS = 60_000L;
-    private static final String FULL_CONFIRMATION = "确认全量迁移";
     private static final String READINESS_PROBE_KEY = "__mrr_migration_readiness_probe__";
 
     private final OssService ossService;
@@ -70,7 +61,8 @@ public class MigrationServiceImpl implements MigrationService {
     private final ImageMigrationLogMapper migrationLogMapper;
     private final MigrationJobMapper migrationJobMapper;
     private final MigrationSourceResolver sourceResolver;
-    private final Executor migrationTaskExecutor;
+    private final MigrationJobCoordinator jobs;
+    private final MigrationRetryRecovery recovery;
     private final CacheManager cacheManager;
     private final MigrationExecutionFence executionFence;
 
@@ -96,7 +88,10 @@ public class MigrationServiceImpl implements MigrationService {
         this.migrationJobMapper = migrationJobMapper;
         this.archiveHistory = new MigrationArchiveHistoryQuery(migrationJobMapper);
         this.sourceResolver = sourceResolver;
-        this.migrationTaskExecutor = migrationTaskExecutor;
+        var planner = new MigrationJobPlanner(scanMapper, sourceResolver, this::canCreatePresignedUrl);
+        this.jobs = new MigrationJobCoordinator(migrationJobMapper, planner, this::canCreatePresignedUrl,
+                migrationTaskExecutor, this::runMigrationJobOwned, this::invalidateSummaryCaches);
+        this.recovery = new MigrationRetryRecovery(scanMapper, migrationJobMapper, this::invalidateSummaryCaches);
         this.cacheManager = cacheManager;
         this.executionFence = Objects.requireNonNull(executionFence, "executionFence");
     }
@@ -157,21 +152,7 @@ public class MigrationServiceImpl implements MigrationService {
 
     @PostConstruct
     public void recoverInterruptedMigrationState() {
-        if(!recoverOnStartup){
-            logger.info("Global migration recovery disabled; requires confirmed single-instance maintenance");
-            return;
-        }
-        try {
-            var recovered=maintenanceRecovery.recoverExclusive();
-            int interruptedJobs=recovered.jobs(),releasedScans=recovered.scans();
-            if (interruptedJobs > 0 || releasedScans > 0) {
-                logger.warn("Recovered OSS migration state after restart: jobs={}, scans={}",
-                        interruptedJobs, releasedScans);
-                invalidateSummaryCaches();
-            }
-        } catch (Exception exception) {
-            logger.warn("Exclusive migration recovery refused: type={}",exception.getClass().getSimpleName());
-        }
+        recovery.recover(recoverOnStartup, maintenanceRecovery);
     }
 
     @Override
@@ -576,163 +557,13 @@ public class MigrationServiceImpl implements MigrationService {
         var lease=acquireFence("job");
         try{
             checkFence(lease);
-            return createMigrationJobOwned(request,lease);
+            return jobs.create(request, automaticMaxImagesPerSecond, lease);
         }finally{closeAdmission(lease);}
-    }
-
-    private MigrationJob createMigrationJobOwned(MigrationJobRequest request,MigrationExecutionFence.Lease lease){
-        var active=migrationJobMapper.findLatestActive();
-        if(active!=null){active.setReused(true);return active;}
-        if(migrationJobMapper.hasUnsettledImageClaims())
-            throw new IllegalStateException("存在未确认图片领取，请先完成离线恢复");
-        String mode = normalizeMode(request == null ? null : request.getMode());
-        String folder = normalizeFolder(request == null ? null : request.getFolder());
-        String unit = request == null ? null : trimToNull(request.getMigrationUnit());
-        if ("auto".equals(mode)) {
-            if (request == null || !"archive".equals(unit) || folder != null || request.getLimit()!=null
-                    || trimToNull(request.getMinSjh())!=null || trimToNull(request.getMaxSjh())!=null)
-                throw new IllegalArgumentException("自动迁移不接受手工批次、目录或范围限制");
-            return createAutomaticJob(lease);
-        }
-        if ("archive".equals(unit)) {
-            return createArchiveMigrationJob(request, mode, folder,lease);
-        }
-        if (unit != null && !"scan".equals(unit)) throw new IllegalArgumentException("不支持的迁移单位");
-        if (request != null && (trimToNull(request.getMinSjh()) != null || trimToNull(request.getMaxSjh()) != null))
-            throw new IllegalArgumentException("上架号范围仅支持逐本迁移");
-        long requestedCount = resolveRequestedCount(
-                mode,
-                request == null ? null : request.getLimit(),
-                request == null ? null : request.getConfirmation()
-        );
-        assertMigrationCanStart(mode, folder);
-
-        Integer maxScanId = scanMapper.findMaxPendingMigrationId(folder);
-        if (maxScanId == null) {
-            return null;
-        }
-
-        long totalCount;
-        long persistedRequestedCount;
-        if ("full".equals(mode)) {
-            long eligibleCount = scanMapper.countEligibleMigrations(maxScanId, folder);
-            if (eligibleCount <= 0) {
-                return null;
-            }
-            totalCount = eligibleCount;
-            persistedRequestedCount = eligibleCount;
-        } else {
-            totalCount = requestedCount;
-            persistedRequestedCount = requestedCount;
-        }
-
-        MigrationJob job = new MigrationJob();
-        job.setStatus("pending");
-        job.setMode(mode);
-        job.setScopeValue(folder);
-        job.setRequestedCount(persistedRequestedCount);
-        job.setMaxScanId(maxScanId);
-        job.setCancelRequested(false);
-        job.setTotalCount(totalCount);
-        job.setProcessedCount(0L);
-        job.setFailedCount(0L);
-        job.setRate(BigDecimal.ZERO);
-        job.setCreatedBy(AuthContext.getCurrentUser() != null
-                ? AuthContext.getCurrentUser().getUsername()
-                : "system");
-
-        try {
-            checkFence(lease);migrationJobMapper.insert(job);
-        } catch (DataIntegrityViolationException exception) {
-            MigrationJob existing = migrationJobMapper.findLatestActive();
-            if (existing != null) {
-                existing.setReused(true);
-                return existing;
-            }
-            throw exception;
-        }
-
-        executeMigrationJobAsync(job.getId(),lease);
-        return job;
-    }
-
-    private MigrationJob createArchiveMigrationJob(MigrationJobRequest request,String mode,String folder,MigrationExecutionFence.Lease lease) {
-        if (!"batch".equals(mode) || folder != null)
-            throw new IllegalArgumentException("逐本迁移仅支持限定批次，不按图片目录拆分病案");
-        int limit = (int) normalizeLimit(request.getLimit(), 100, 1000);
-        String min = normalizeArchiveBound(request.getMinSjh());
-        String max = normalizeArchiveBound(request.getMaxSjh());
-        if (min != null && max != null && new java.math.BigInteger(min).compareTo(new java.math.BigInteger(max)) > 0)
-            throw new IllegalArgumentException("最小上架号不能大于最大上架号");
-        if (!canCreatePresignedUrl()) throw new IllegalStateException("OSS 尚未完成配置");
-        Integer snapshot = scanMapper.findMigrationSnapshotMaxId();
-        if (snapshot == null) return null;
-        List<String> plan = scanMapper.findArchiveMigrationPlan(snapshot, min, max, limit);
-        if (plan.isEmpty()) return null;
-        String[] first = plan.getFirst().split(":", 2);
-        long firstId = Long.parseLong(first[0]);
-        String sjh = first[1];
-        List<Scan> sample = scanMapper.findPendingMigrationInArchive(firstId, sjh, 0, snapshot, 20);
-        if (sample.isEmpty() || !(sourceResolver.isLocalBasePathReadable() || sample.stream().anyMatch(sourceResolver::canRead)))
-            throw new IllegalStateException("首本病案抽样未找到可读图片，请先检查 Nginx 来源");
-        MigrationJob job = new MigrationJob();
-        job.setStatus("pending"); job.setMode("batch"); job.setMigrationUnit("archive");
-        job.setArchivePlan(String.join(",", plan));
-        job.setMinSjh(min); job.setMaxSjh(max);
-        job.setRequestedCount((long) limit); job.setTotalCount((long) plan.size());
-        job.setMaxScanId(snapshot); job.setCancelRequested(false);
-        job.setProcessedCount(0L); job.setFailedCount(0L); job.setRate(BigDecimal.ZERO);
-        job.setProcessedImages(0L); job.setFailedImages(0L);
-        job.setCreatedBy(AuthContext.getCurrentUser() != null ? AuthContext.getCurrentUser().getUsername() : "system");
-        try {
-            checkFence(lease);migrationJobMapper.insert(job);
-        } catch (DataIntegrityViolationException conflict) {
-            MigrationJob existing = migrationJobMapper.findLatestActive();
-            if (existing != null) { existing.setReused(true); return existing; }
-            throw conflict;
-        }
-        executeMigrationJobAsync(job.getId(),lease);
-        return job;
-    }
-
-    private MigrationJob createAutomaticJob(MigrationExecutionFence.Lease lease) {
-        if (migrationJobMapper.hasUnsettledImageClaims()) throw new IllegalStateException("存在未确认的图片领取，请先完成离线恢复");
-        if (!canCreatePresignedUrl()) throw new IllegalStateException("OSS 尚未完成配置");
-        Integer snapshot = scanMapper.findMigrationSnapshotMaxId();
-        if (snapshot == null) return null;
-        var samplePlan = scanMapper.findArchiveMigrationPlan(snapshot,null,null,3);
-        if (samplePlan.isEmpty()) return null;
-        boolean readable = sourceResolver.isLocalBasePathReadable();
-        if (!readable) {
-            for(String entry:samplePlan) {
-                String[] key=entry.split(":",2);
-                if(scanMapper.findPendingMigrationInArchive(Long.parseLong(key[0]),key[1],0,snapshot,5)
-                    .stream().anyMatch(sourceResolver::canRead)) { readable=true; break; }
-            }
-        }
-        if (!readable) throw new IllegalStateException("上架号靠前的病案抽样不可读，请先检查 Nginx 图片源");
-        MigrationJob job=new MigrationJob();
-        job.setStatus("pending");job.setMode("auto");job.setMigrationUnit("archive");
-        job.setMaxScanId(snapshot);job.setCancelRequested(false);job.setPauseRequested(false);
-        // No full-table count: total is unknown until the automatic session is exhausted.
-        job.setTotalCount(0L);job.setProcessedCount(0L);job.setFailedCount(0L);
-        job.setProcessedImages(0L);job.setFailedImages(0L);
-        job.setMaxImagesPerSecond(Math.max(0,Math.min(100,automaticMaxImagesPerSecond)));job.setRate(BigDecimal.ZERO);
-        job.setCreatedBy(AuthContext.getCurrentUser()!=null?AuthContext.getCurrentUser().getUsername():"system");
-        try { checkFence(lease);migrationJobMapper.insert(job); }
-        catch(DataIntegrityViolationException conflict) {
-            var active=migrationJobMapper.findLatestActive();
-            if(active!=null){active.setReused(true);return active;}
-            throw conflict;
-        }
-        executeMigrationJobAsync(job.getId(),lease);
-        return job;
     }
 
     @Override
     public MigrationJob pauseMigrationJob(Long id) {
-        if(migrationJobMapper.requestPause(id)!=1) throw new IllegalStateException("仅运行中的自动任务可以暂停");
-        return migrationJobMapper.findById(id);
+        return jobs.pauseMigrationJob(id);
     }
 
     @Override
@@ -740,20 +571,7 @@ public class MigrationServiceImpl implements MigrationService {
         var lease=acquireFence("job");
         try{
             checkFence(lease);
-            if(!canCreatePresignedUrl()) throw new IllegalStateException("请先检查 OSS 配置");
-            if(migrationJobMapper.hasUnsettledImageClaims())
-                throw new IllegalStateException("存在未确认的图片领取，请先确认执行器已停止并完成离线恢复");
-            checkFence(lease);
-            if(migrationJobMapper.resumeAuto(id)!=1) throw new IllegalStateException("仅已安全暂停的自动任务可以继续");
-            try {
-                lease.dispatched();
-                migrationTaskExecutor.execute(() -> runMigrationJobOwned(id,lease));
-            } catch(RejectedExecutionException ex) {
-                try{migrationJobMapper.restorePaused(id);}
-                finally{closeFence(lease);}
-                throw new IllegalStateException("执行器暂不可用，任务仍保留暂停状态",ex);
-            }
-            return migrationJobMapper.findById(id);
+            return jobs.resume(id, lease);
         }finally{closeAdmission(lease);}
     }
 
@@ -809,13 +627,6 @@ public class MigrationServiceImpl implements MigrationService {
         return Map.of("list",rows,"hasMore",more,"nextAfterId",rows.isEmpty()?Math.max(0,afterId):rows.getLast().get("scanId"));
     }
 
-    private String normalizeArchiveBound(String value) {
-        String normalized = trimToNull(value);
-        if (normalized != null && !normalized.matches("[0-9]{1,64}"))
-            throw new IllegalArgumentException("上架号范围必须为 1 至 64 位数字");
-        return normalized;
-    }
-
     @Override
     public MigrationJob getMigrationJob(Long id) {
         return migrationJobMapper.findById(id);
@@ -831,13 +642,7 @@ public class MigrationServiceImpl implements MigrationService {
 
     @Override
     public MigrationJob cancelMigrationJob(Long id) {
-        MigrationJob job = migrationJobMapper.findById(id);
-        if (job == null) {
-            return null;
-        }
-        if ("auto".equals(job.getMode())) migrationJobMapper.requestAutoStop(id);
-        else migrationJobMapper.requestCancel(id);
-        return migrationJobMapper.findById(id);
+        return jobs.cancelMigrationJob(id);
     }
 
     @Override
@@ -853,65 +658,13 @@ public class MigrationServiceImpl implements MigrationService {
                 });
                 deferred=true;
             }
-            return retryFailedScansOwned(scanIds);
+            return recovery.retry(scanIds);
         }finally{if(!deferred)closeFence(lease);}
-    }
-
-    private int retryFailedScansOwned(List<Integer> scanIds){
-        if(migrationJobMapper.hasUnsettledImageClaims())
-            throw new IllegalStateException("存在未确认的图片领取，请先完成离线恢复");
-        if (hasActiveMigrationJob()) {
-            throw new IllegalStateException("迁移任务运行期间不能重置失败记录");
-        }
-        if (scanIds == null || scanIds.isEmpty()) {
-            throw new IllegalArgumentException("scanIds 不能为空");
-        }
-        Set<Integer> uniqueIds = new LinkedHashSet<>(scanIds);
-        uniqueIds.remove(null);
-        if (uniqueIds.isEmpty()) {
-            throw new IllegalArgumentException("scanIds 不能为空");
-        }
-        if (uniqueIds.size() > MAX_MANUAL_RETRY_IDS) {
-            throw new IllegalArgumentException("单次最多重置 " + MAX_MANUAL_RETRY_IDS + " 条记录");
-        }
-        int updated = scanMapper.resetMigrationFailures(new ArrayList<>(uniqueIds));
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    invalidateSummaryCaches();
-                }
-            });
-        } else {
-            invalidateSummaryCaches();
-        }
-        return updated;
     }
 
     @Override
     public boolean hasActiveMigrationJob() {
         return migrationJobMapper.findLatestActive() != null;
-    }
-
-    private void executeMigrationJobAsync(Long jobId,MigrationExecutionFence.Lease lease) {
-        try {
-            lease.dispatched();
-            migrationTaskExecutor.execute(() -> runMigrationJobOwned(jobId,lease));
-        } catch (RejectedExecutionException exception) {
-            logger.error("Migration executor rejected job {}", jobId, exception);
-            try{migrationJobMapper.complete(
-                    jobId,
-                    "failed",
-                    0,
-                    0,
-                    0,
-                    BigDecimal.ZERO,
-                    "迁移执行器暂不可用，任务未启动，请稍后重新创建",
-                    new Date()
-            );}finally{closeFence(lease);}
-            invalidateSummaryCaches();
-            throw new IllegalStateException("迁移执行器暂不可用，任务未启动，请稍后重试", exception);
-        }
     }
 
     private void runMigrationJob(Long jobId) {
@@ -1587,23 +1340,6 @@ public class MigrationServiceImpl implements MigrationService {
         return "SOURCE_OR_OSS_IO_FAILED";
     }
 
-    private void assertMigrationCanStart(String mode, String folder) {
-        if (!canCreatePresignedUrl()) {
-            throw new IllegalStateException("OSS 尚未完成配置，请先检查 endpoint、bucket 与访问凭据");
-        }
-
-        List<Scan> sample = getPendingMigrations(20, folder);
-        if (sample.isEmpty()) {
-            throw new IllegalStateException("当前范围没有到期且可领取的待迁移记录");
-        }
-
-        boolean anyReadable = sourceResolver.isLocalBasePathReadable()
-                || sample.stream().anyMatch(sourceResolver::canRead);
-        if (!anyReadable && !"pilot".equals(mode)) {
-            throw new IllegalStateException("当前范围抽样未找到可读图片，请先限定真实目录执行试迁移");
-        }
-    }
-
     private void assertManualUploadAllowed() {
         if(migrationJobMapper.hasUnsettledImageClaims())
             throw new IllegalStateException("存在未确认的图片领取，请先完成离线恢复");
@@ -1627,66 +1363,12 @@ public class MigrationServiceImpl implements MigrationService {
         }
     }
 
-    private long resolveRequestedCount(String mode, Integer requestedLimit, String confirmation) {
-        return switch (mode) {
-            case "pilot" -> normalizeLimit(requestedLimit, PILOT_DEFAULT_LIMIT, PILOT_MAX_LIMIT);
-            case "batch" -> normalizeLimit(requestedLimit, BATCH_DEFAULT_LIMIT, BATCH_MAX_LIMIT);
-            case "full" -> {
-                if (!FULL_CONFIRMATION.equals(confirmation)) {
-                    throw new IllegalArgumentException("全量迁移必须输入确认短语：" + FULL_CONFIRMATION);
-                }
-                yield Long.MAX_VALUE;
-            }
-            default -> throw new IllegalArgumentException("不支持的迁移模式: " + mode);
-        };
-    }
-
-    private long normalizeLimit(Integer requestedLimit, int defaultLimit, int maxLimit) {
-        int value = requestedLimit == null ? defaultLimit : requestedLimit;
-        if (value <= 0 || value > maxLimit) {
-            throw new IllegalArgumentException("迁移数量必须在 1 到 " + maxLimit + " 之间");
-        }
-        return value;
-    }
-
-    private String normalizeMode(String mode) {
-        String normalized = trimToNull(mode);
-        return normalized == null ? "pilot" : normalized.toLowerCase(Locale.ROOT);
-    }
-
-    private String normalizeFolder(String folder) {
-        return trimToNull(folder);
-    }
-
     private int safePendingLimit(int limit) {
         return Math.max(1, Math.min(limit, 1_000));
     }
 
-    private long number(Map<String, Object> values, String key) {
-        Object value = values == null ? null : values.get(key);
-        return value instanceof Number number ? number.longValue() : 0L;
-    }
-
     private String buildOssKey(Scan scan) {
         return OssMigrationRoutePolicy.buildObjectKey(scan);
-    }
-
-    private String safeSegment(String value) {
-        String normalized = trimToNull(value);
-        if (normalized == null
-                || normalized.equals(".")
-                || normalized.equals("..")
-                || normalized.contains("/")
-                || normalized.contains("\\")
-                || normalized.indexOf('\0') >= 0
-                || normalized.contains(":")) {
-            return null;
-        }
-        return normalized;
-    }
-
-    private String trimToNull(String value) {
-        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private String safeErrorMessage(Throwable error) {

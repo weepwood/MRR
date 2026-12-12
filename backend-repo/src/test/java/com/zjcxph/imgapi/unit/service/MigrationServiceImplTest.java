@@ -839,6 +839,94 @@ class MigrationServiceImplTest {
     }
 
     @Test
+    void invalidRetryIdentifiersNeverReachReset() {
+        assertThatThrownBy(() -> migrationService.retryFailedScans(List.of(1, 0, -2)))
+                .isInstanceOf(IllegalArgumentException.class);
+        verify(scanMapper, never()).resetMigrationFailures(any());
+    }
+
+    @Test
+    void resumeRejectedAfterCancellationMustNotClaimItIsPaused() {
+        when(migrationJobMapper.resumeAuto(7L)).thenReturn(1);
+        doThrow(new RejectedExecutionException("synthetic")).when(migrationTaskExecutor).execute(any());
+        when(migrationJobMapper.restorePaused(7L)).thenReturn(0);
+        assertThatThrownBy(() -> migrationService.resumeMigrationJob(7L))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("核对")
+                .hasMessageNotContaining("仍保留暂停");
+        verify(lease).close();
+    }
+
+    @Test
+    void failedSubmissionClosesLeaseAndCancelsLateRunnable() {
+        when(migrationJobMapper.resumeAuto(7L)).thenReturn(1);
+        var captured = new AtomicReference<Runnable>();
+        doAnswer(call -> {
+            captured.set(call.getArgument(0));
+            throw new IllegalArgumentException("synthetic-internal");
+        }).when(migrationTaskExecutor).execute(any());
+        assertThatThrownBy(() -> migrationService.resumeMigrationJob(7L))
+                .isInstanceOf(IllegalStateException.class).hasMessageNotContaining("synthetic-internal");
+        verify(lease).close();
+        captured.get().run();
+        verify(migrationJobMapper, never()).findById(7L);
+    }
+
+    @Test
+    void rejectedResumeOnlyReportsPausedAfterConfirmedRestore() {
+        when(migrationJobMapper.resumeAuto(7L)).thenReturn(1);
+        doThrow(new RejectedExecutionException("synthetic")).when(migrationTaskExecutor).execute(any());
+        when(migrationJobMapper.restorePaused(7L)).thenReturn(1);
+        assertThatThrownBy(() -> migrationService.resumeMigrationJob(7L))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("仍保留暂停");
+        verify(lease).close();
+    }
+
+    @Test
+    void exceptionAfterInlineExecutionCannotSettleTwice() {
+        when(migrationJobMapper.resumeAuto(7L)).thenReturn(1);
+        doAnswer(call -> {
+            call.<Runnable>getArgument(0).run();
+            throw new RejectedExecutionException("synthetic");
+        }).when(migrationTaskExecutor).execute(any());
+        assertThatThrownBy(() -> migrationService.resumeMigrationJob(7L))
+                .isInstanceOf(IllegalStateException.class);
+        verify(migrationJobMapper, never()).restorePaused(7L);
+        verify(lease).close();
+    }
+
+    @Test
+    void missingGeneratedJobKeyNeverDispatches() {
+        Scan pending = legacyScan(5, "00789512", "605750", null);
+        when(scanMapper.findPendingMigration(20)).thenReturn(List.of(pending));
+        when(sourceResolver.canRead(pending)).thenReturn(true);
+        when(scanMapper.findMaxPendingMigrationId(isNull())).thenReturn(30);
+        when(migrationJobMapper.insert(any())).thenReturn(1);
+        assertThatThrownBy(() -> migrationService.createMigrationJob(new MigrationJobRequest()))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("核对");
+        verifyNoInteractions(migrationTaskExecutor);
+        verify(lease).closeIfNotDispatched();
+    }
+
+    @Test
+    void invalidArchiveRangeAndAutoLimitDoNotPersistJobs() {
+        var request = new MigrationJobRequest();
+        request.setMode("batch");
+        request.setMigrationUnit("archive");
+        request.setMinSjh("00012");
+        request.setMaxSjh("9");
+        assertThatThrownBy(() -> migrationService.createMigrationJob(request))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("最小上架号");
+        request.setMode("auto");
+        request.setMinSjh(null);
+        request.setMaxSjh(null);
+        request.setLimit(1);
+        assertThatThrownBy(() -> migrationService.createMigrationJob(request))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("自动迁移");
+        verify(migrationJobMapper, never()).insert(any());
+        verifyNoInteractions(migrationTaskExecutor, scanMapper);
+    }
+
+    @Test
     void archiveHistoryNormalizesFiltersAndPreservesRawCodeAndOffset() {
         when(migrationJobMapper.listBooks("completed", "000123", 20, 40)).thenReturn(List.of());
         when(migrationJobMapper.countBooks("completed", "000123")).thenReturn(41L);

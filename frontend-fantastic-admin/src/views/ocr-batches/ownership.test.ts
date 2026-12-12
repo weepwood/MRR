@@ -127,3 +127,17 @@ it('轮询不能打断手动翻页，旧成功不改写新页', async () => {
   }
   finally { vi.useRealTimers() }
 })
+
+it('回退提交绑定展示的整页，不能只提交游标或只传可回退行', async () => {
+  const { vm } = await setup()
+  const rows = [
+    { auditId: 4, scanId: 901, newType: 5, typeVersion: 3, eligible: false },
+    { auditId: 7, scanId: 902, newType: 8, typeVersion: 2, eligible: true },
+  ]
+  preview.mockResolvedValueOnce({ data: rows })
+  await vm.inspectRollback('a')
+  rollback.mockRejectedValueOnce(new Error('stale preview'))
+  await vm.rollbackPage()
+  expect(rollback).toHaveBeenCalledExactlyOnceWith('a', 0, rows)
+  expect(vm.rollbackRows).toEqual([])
+})

@@ -119,7 +119,7 @@ test('OCR 回退预览使用共享弹窗，关闭不发出回退请求', async (
       previews++
       await route.fulfill({ json: reply([{ auditId: 1, scanId: 9201, newType: 2, typeVersion: 1, eligible: true }]) })
     }
-    else if (url.pathname.endsWith('/rollback')) {
+    else if (/\/rollback(?:\/v2)?$/.test(url.pathname)) {
       writes++
       await route.fulfill({ json: reply({ reverted: 1, skipped: 0, nextAfterAuditId: 1 }) })
     }
@@ -139,4 +139,33 @@ test('OCR 回退预览使用共享弹窗，关闭不发出回退请求', async (
   await expect(dialog).toBeHidden()
   expect(previews).toBe(1)
   expect(writes).toBe(0)
+})
+
+test('OCR 回退只提交当前展示页，冲突时不降级重试', async ({ page }) => {
+  const batch = { ...runningBatch, status: 'PAUSED', autoApply: true, autoAppliedCount: 2 }
+  const rows = [
+    { auditId: 3, scanId: 9201, newType: 2, typeVersion: 9, eligible: true },
+    { auditId: 8, scanId: 9302, newType: 3, typeVersion: 7, eligible: false },
+  ]
+  const writes: unknown[] = []
+  await page.route('**/api/v1/ocr/batches**', async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    if (request.method() === 'POST') {
+      writes.push({ path: url.pathname.split('/batches/')[1], body: request.postDataJSON() })
+      await route.fulfill({ status: 409, json: { code: 409, message: '回退范围或状态已变化，请重新预览' } })
+      return
+    }
+    await route.fulfill({ json: reply(url.pathname.endsWith('/rollback/preview') ? rows : [batch]) })
+  })
+  await page.goto('/ocr-batches')
+  await page.getByRole('row', { name: /synthetic-running/ }).getByRole('button', { name: '更多操作' }).click()
+  await page.getByRole('menuitem', { name: '回退预览', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '自动归类回退预览' })
+  await expect(dialog.getByRole('cell', { name: '9302', exact: true })).toBeVisible()
+  const rollback = dialog.getByRole('button', { name: '回退本页可撤销项（最多 50 页）' })
+  await rollback.click()
+  await expect(page.getByText('回退范围或状态已变化，请重新预览', { exact: true }).first()).toBeVisible()
+  await expect(rollback).toBeDisabled()
+  expect(writes).toEqual([{ path: 'synthetic-running/rollback/v2', body: { afterAuditId: 0, limit: 50, expectedRows: rows } }])
 })

@@ -42,6 +42,11 @@ export default defineFakeRoute([
   {
     url: '/api/v1/ocr/batches/:id/rollback',
     method: 'post',
+    response: () => demoError(409, '旧版回退请求不再受理，请刷新页面并重新预览'),
+  },
+  {
+    url: '/api/v1/ocr/batches/:id/rollback/v2',
+    method: 'post',
     response: ({ params }) => store.get(String(params.id)) ? demoError(409, '演示批次没有自动归类记录') : demoError(404, '历史批次不存在'),
   },
   {

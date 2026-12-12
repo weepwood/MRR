@@ -219,10 +219,11 @@ async function rollbackPage() {
   if (!canRollback.value || !rollbackOpen.value || !rollbackRows.value.some(row => row.eligible)) { return }
   await attempt(async (current) => {
     const id = rollbackId.value
+    const expectedRows = rollbackRows.value.map(({ auditId, scanId, newType, typeVersion, eligible }) => ({ auditId, scanId, newType, typeVersion, eligible }))
     // 一旦发出写请求，旧预览即失效；读取下一页失败时禁止沿用旧行。
     rollbackRows.value = []
-    rollbackMessage.value = '请核对回退结果，继续操作前请重新预览。'
-    const result = (await rollbackOcrBatchPage(id, rollbackAfter.value)).data
+    rollbackMessage.value = '回退按条处理，可能部分完成。请核对结果并重新预览，不要直接重试。'
+    const result = (await rollbackOcrBatchPage(id, rollbackAfter.value, expectedRows)).data
     if (!current() || !result) { return }
     rollbackMessage.value = `已回退 ${result.reverted} 页，跳过 ${result.skipped} 页`
     if (!rollbackOpen.value) { return }
@@ -388,7 +389,7 @@ async function skipRollbackPage() {
         type="warning"
         :closable="false"
         show-icon
-        title="先关闭自动归类总开关并暂停或取消批次。只撤销该批次仍为最后一次变更的自动归类，后续人工操作会跳过。"
+        title="先关闭自动归类总开关并暂停或取消批次。回退只处理本页预览项；范围或状态已变化时请重新预览，执行中已被人工修改的影像会跳过。"
       />
       <p v-if="rollbackMessage" class="ocr-batches__rollback-result" aria-live="polite">
         {{ rollbackMessage }}

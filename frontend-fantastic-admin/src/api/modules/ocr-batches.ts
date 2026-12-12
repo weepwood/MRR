@@ -25,4 +25,4 @@ export const listOcrBatches = (after = '') => getRequest<OcrBatch[]>('/api/v1/oc
 export const actOnOcrBatch = (id: string, action: 'pause' | 'resume' | 'cancel') => postRequest<OcrBatch>(`/api/v1/ocr/batches/${id}/${action}`)
 export const listOcrBatchJobs = (id: string, after = '') => getRequest<string[]>(`/api/v1/ocr/batches/${id}/jobs`, { params: { after } })
 export const previewOcrRollback = (id: string, after = 0) => getRequest<OcrRevert[]>(`/api/v1/ocr/batches/${id}/rollback/preview`, { params: { after, limit: 50 } })
-export const rollbackOcrBatchPage = (id: string, afterAuditId: number) => postRequest<{ reverted: number, skipped: number, nextAfterAuditId: number }>(`/api/v1/ocr/batches/${id}/rollback`, { afterAuditId, limit: 50 })
+export const rollbackOcrBatchPage = (id: string, afterAuditId: number, expectedRows: OcrRevert[]) => postRequest<{ reverted: number, skipped: number, nextAfterAuditId: number }>(`/api/v1/ocr/batches/${id}/rollback/v2`, { afterAuditId, limit: 50, expectedRows })

@@ -31,6 +31,11 @@ public class OcrBatchController {
         return Result.success(automatic.preview(AuthContext.getCurrentUser(),id,after,limit));
     }
     @PostMapping("/{id}/rollback") @RequirePermissions({"ocr:batch-run","record:read","classification:review","classification:override"})
+    public org.springframework.http.ResponseEntity<Result<Void>> rejectLegacyRollback(@PathVariable String id) {
+        return org.springframework.http.ResponseEntity.status(409)
+                .body(Result.fail(409, "旧版回退请求不再受理，请刷新页面并重新预览"));
+    }
+    @PostMapping("/{id}/rollback/v2") @RequirePermissions({"ocr:batch-run","record:read","classification:review","classification:override"})
     public Result<AutomaticClassificationService.RollbackResult> rollback(@PathVariable String id,@RequestBody AutomaticClassificationService.RollbackRequest request) {
         return Result.success(automatic.rollback(AuthContext.getCurrentUser(),id,request));
     }

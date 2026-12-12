@@ -2,7 +2,7 @@
 import type { NginxBrowserEntry, NginxBrowserPage, NginxBrowserServer } from '@/api/modules/nginx-browser'
 import type { PreviewKind } from '@/components/MrrStorageBrowser/inline-preview'
 import { ElMessage } from 'element-plus'
-import { Download, ExternalLink, Eye, FolderOpen } from 'lucide-vue-next'
+import { Download, ExternalLink, Eye, FolderOpen, Server } from 'lucide-vue-next'
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { browseNginxDirectory, fetchNginxBrowserFile, getNginxBrowserServers } from '@/api/modules/nginx-browser'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
@@ -461,6 +461,7 @@ onBeforeUnmount(cancelRequests)
       @jump="jumpToPage"
     >
       <template #source>
+        <Server class="source-icon" :size="18" aria-hidden="true" />
         <strong>图片节点</strong>
         <el-select
           :model-value="currentServer?.key"
@@ -514,5 +515,6 @@ onBeforeUnmount(cancelRequests)
 <style scoped>
 .node-select {
   width: 160px;
+  max-width: 100%;
 }
 </style>

@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="Entry extends StorageEntry">
 import type { StorageEntry } from './presentation'
-import { ArrowLeft, ArrowUp, ChevronDown, ChevronRight, ChevronUp, Copy, File, FileArchive, FileImage, FileText, Folder, Info, LayoutGrid, List, Maximize, Minimize, RefreshCw, Search } from 'lucide-vue-next'
+import { ArrowLeft, ArrowUp, ChevronDown, ChevronRight, ChevronUp, Copy, File, FileArchive, FileImage, FileText, Folder, Info, LayoutGrid, List, Maximize, Minimize, RefreshCw, Search, X } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import MrrCursorPagination from '@/components/MrrCursorPagination/index.vue'
@@ -8,6 +8,7 @@ import MrrIllustration from '@/components/MrrIllustration/index.vue'
 import MrrTooltip from '@/components/MrrTooltip/index.vue'
 import { Z_INDEX } from '@/constants/z-index'
 import { copyText as copyToClipboard } from '@/utils/copy-text'
+import PageOverview from './PageOverview.vue'
 import { entryType, formatDate, formatFileSize, isImage } from './presentation'
 
 const props = defineProps<{
@@ -59,6 +60,7 @@ const documentTypes = new Set(['PDF', 'TXT', 'CSV', 'DOC', 'DOCX', 'XLS', 'XLSX'
 const mode = ref<'icons' | 'details'>('details')
 const sort = ref<{ key: SortKey, ascending: boolean }>({ key: 'name', ascending: true })
 const filePane = ref<HTMLElement>()
+const detailsPane = ref<HTMLElement>()
 const keyword = computed(() => filter.value.trim().toLocaleLowerCase())
 const visibleEntries = computed(() => {
   const entries = keyword.value
@@ -74,6 +76,12 @@ const visibleEntries = computed(() => {
   })
 })
 const selected = computed(() => props.selected && visibleEntries.value.includes(props.selected) ? props.selected : undefined)
+
+watch(selected, () => {
+  if (detailsPane.value) {
+    detailsPane.value.scrollTop = 0
+  }
+}, { flush: 'post' })
 
 function compareColumn(key: SortKey, a: StorageEntry, b: StorageEntry) {
   switch (key) {
@@ -170,6 +178,14 @@ watch(() => props.selected, async (entry) => {
   const index = visibleEntries.value.findIndex(item => item === entry)
   filePane.value?.querySelectorAll<HTMLElement>('button[data-file-entry]')[index]?.scrollIntoView({ block: 'nearest' })
 })
+
+async function clearSelection() {
+  const origin = filePane.value?.querySelector<HTMLButtonElement>('[data-file-entry][aria-pressed="true"]')
+  emit('select', undefined)
+  await nextTick()
+  const target = origin?.isConnected ? origin : filePane.value
+  target?.focus()
+}
 
 async function copyLocation(entry: Entry) {
   await copyToClipboard(props.location(entry), { success: '路径已复制' })
@@ -408,7 +424,7 @@ onBeforeUnmount(() => {
         </el-button>
       </div>
 
-      <div class="explorer-layout">
+      <div class="explorer-layout" :class="{ 'has-selection': selected }">
         <section ref="filePane" v-loading="loading" class="file-pane mrr-focus-surface" tabindex="-1" aria-label="目录内容" :aria-busy="loading" @keydown="onNavigationKey">
           <div v-if="!visibleEntries.length" class="empty-pane">
             <AppEmpty
@@ -441,6 +457,7 @@ onBeforeUnmount(() => {
             >
               <component :is="icon(entry)" class="entry-icon" aria-hidden="true" />
               <span class="file-tile-name" :title="entry.name">{{ entry.name }}</span>
+              <span class="tile-meta" aria-hidden="true">{{ entry.directory ? '文件夹' : formatFileSize(entry.size) }}</span>
             </button>
           </div>
           <table v-else class="file-table" aria-label="文件列表">
@@ -490,10 +507,12 @@ onBeforeUnmount(() => {
                     <span>{{ entry.name }}</span>
                   </button>
                 </td>
-                <td class="column-type">
+                <td class="column-type" :title="entryType(entry)">
                   {{ entryType(entry) }}
                 </td>
-                <td>{{ entry.directory ? '—' : formatFileSize(entry.size) }}</td>
+                <td class="column-size">
+                  {{ entry.directory ? '—' : formatFileSize(entry.size) }}
+                </td>
                 <td class="column-modified">
                   {{ formatDate(entry.lastModified) }}
                 </td>
@@ -502,15 +521,19 @@ onBeforeUnmount(() => {
           </table>
         </section>
 
-        <aside class="details-pane" aria-label="文件详情">
-          <div class="details-heading">
-            详情
-          </div>
+        <aside ref="detailsPane" class="details-pane" aria-label="文件详情">
           <template v-if="selected">
-            <h3 class="selection-name">
-              <component :is="icon(selected)" class="entry-icon" aria-hidden="true" />
-              {{ selected.name }}
-            </h3>
+            <div class="details-heading">
+              <h3 class="selection-name">
+                <component :is="icon(selected)" class="entry-icon" aria-hidden="true" />
+                <span :title="selected.name">{{ selected.name }}</span>
+              </h3>
+              <el-button text :icon="Copy" aria-label="复制路径" title="复制路径" @click="copyLocation(selected)" />
+              <el-button text :icon="X" aria-label="关闭详情" title="关闭详情" @click="clearSelection" />
+            </div>
+            <div class="details-actions">
+              <slot name="actions" :entry="selected" />
+            </div>
             <slot v-if="!selected.directory" name="preview" :entry="selected" />
             <dl>
               <dt>类型</dt>
@@ -529,15 +552,10 @@ onBeforeUnmount(() => {
               <span>{{ locationLabel }}</span>
               <code>{{ location(selected) }}</code>
             </div>
-            <div class="details-actions">
-              <slot name="actions" :entry="selected" />
-              <el-button :icon="Copy" @click="copyLocation(selected)">
-                复制路径
-              </el-button>
-            </div>
           </template>
+          <PageOverview v-else-if="available && !error" :entries="visibleEntries" :filtered="Boolean(keyword)" />
           <p v-else class="details-hint">
-            选择文件或目录查看详情
+            {{ loading ? '正在读取目录…' : '暂无文件详情' }}
           </p>
         </aside>
       </div>
@@ -564,7 +582,7 @@ onBeforeUnmount(() => {
   color: var(--mrr-card-foreground);
   background: var(--mrr-card);
   border: 1px solid var(--mrr-border);
-  border-radius: var(--mrr-radius-xl);
+  border-radius: var(--mrr-radius-card);
 }
 
 .source-bar,
@@ -580,7 +598,7 @@ onBeforeUnmount(() => {
 .details-actions,
 .selection-name {
   display: flex;
-  gap: 8px;
+  gap: var(--mrr-space-2);
   align-items: center;
   min-width: 0;
 }
@@ -594,10 +612,17 @@ onBeforeUnmount(() => {
 
 .source-bar {
   min-height: 56px;
-  padding: var(--mrr-space-3) 16px;
-  background: var(--el-fill-color-lighter);
+  padding: var(--mrr-space-3) var(--mrr-space-4);
   border-bottom: 1px solid var(--mrr-border);
-  border-radius: var(--mrr-radius-xl) var(--mrr-radius-xl) 0 0;
+}
+
+.source-identity :deep(.source-icon) {
+  box-sizing: content-box;
+  flex: none;
+  padding: var(--mrr-space-2);
+  color: var(--mrr-tone-primary-ink);
+  background: var(--mrr-tone-primary-soft);
+  border-radius: var(--mrr-radius-md);
 }
 
 .source-identity {
@@ -615,11 +640,15 @@ onBeforeUnmount(() => {
 
 .source-info {
   display: inline-flex;
-  padding: 4px;
+  padding: var(--mrr-space-1);
   color: var(--mrr-muted-foreground);
   cursor: help;
   background: none;
   border: 0;
+}
+
+.source-info:hover {
+  color: var(--mrr-primary);
 }
 
 .source-info:focus-visible {
@@ -628,9 +657,9 @@ onBeforeUnmount(() => {
 
 .browser-body {
   display: grid;
-  gap: 12px;
+  gap: var(--mrr-space-3);
   min-width: 0;
-  padding: 16px;
+  padding: var(--mrr-space-4);
 }
 
 .location-bar {
@@ -651,10 +680,10 @@ onBeforeUnmount(() => {
 .breadcrumbs {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px var(--mrr-space-2);
+  gap: var(--mrr-space-1) var(--mrr-space-2);
   align-items: center;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--mrr-font-size-sm);
   overflow-wrap: anywhere;
 }
 
@@ -672,7 +701,7 @@ onBeforeUnmount(() => {
 .details-hint,
 .page-statistics span,
 .entry-location > span,
-.details-pane dt {
+.details-pane :deep(dt) {
   color: var(--mrr-muted-foreground);
 }
 
@@ -711,7 +740,7 @@ onBeforeUnmount(() => {
 }
 
 .browser-notice {
-  padding: 8px 12px;
+  padding: var(--mrr-space-2) var(--mrr-space-3);
   background: var(--el-color-warning-light-9);
   border: 1px solid var(--el-color-warning-light-7);
   border-radius: var(--mrr-radius-md);
@@ -719,7 +748,7 @@ onBeforeUnmount(() => {
 
 .explorer-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(220px, 28%);
+  grid-template-columns: minmax(0, 1fr) minmax(264px, 29%);
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--mrr-border);
@@ -729,6 +758,9 @@ onBeforeUnmount(() => {
 .file-pane {
   min-width: 0;
   min-height: 340px;
+  max-height: max(400px, 62vh);
+  overflow: auto;
+  scroll-padding-top: var(--mrr-table-header-height);
 }
 
 .empty-pane {
@@ -739,36 +771,53 @@ onBeforeUnmount(() => {
 
 .file-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(106px, 1fr));
-  gap: 4px;
-  padding: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 120px), 1fr));
+  gap: var(--mrr-space-1);
+  padding: var(--mrr-space-3);
 }
 
 .file-tile {
   display: grid;
-  gap: 8px;
+  gap: var(--mrr-space-2);
   align-content: start;
   justify-items: center;
   min-width: 0;
-  min-height: 86px;
-  padding: var(--mrr-space-3) 8px;
+  min-height: 112px;
+  padding: var(--mrr-space-3) var(--mrr-space-2);
   text-align: center;
   border: 1px solid transparent;
   border-radius: var(--mrr-radius-md);
 }
 
+.tile-meta {
+  font-size: var(--mrr-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--mrr-muted-foreground);
+}
+
+.file-table tbody tr.selected .file-sequence {
+  color: var(--mrr-tone-primary-ink);
+  box-shadow: inset 3px 0 var(--mrr-primary);
+}
+
+.file-table tbody tr.selected .entry-name,
+.file-tile.selected .file-tile-name {
+  font-weight: 600;
+  color: var(--mrr-tone-primary-ink);
+}
+
 .file-tile:hover,
 .file-table tbody tr:hover {
-  background: var(--el-fill-color-light);
+  background: var(--mrr-muted);
 }
 
 .file-tile.selected,
 .file-table tbody tr.selected {
-  background: var(--el-color-primary-light-9);
+  background: var(--mrr-tone-primary-soft);
 }
 
 .file-tile.selected {
-  border-color: var(--el-color-primary-light-5);
+  border-color: var(--mrr-tone-primary-border);
 }
 
 .file-tile-name,
@@ -785,37 +834,37 @@ onBeforeUnmount(() => {
   width: 20px;
   height: 20px;
   color: var(--mrr-muted-foreground);
-  fill: var(--el-fill-color);
+  fill: var(--mrr-muted);
   stroke-width: 1.5;
 }
 
 .file-tile .entry-icon {
-  width: 38px;
-  height: 38px;
+  width: 42px;
+  height: 42px;
 }
 
 .entry-icon.lucide-folder {
-  color: var(--el-color-warning-dark-2);
+  color: var(--mrr-tone-warning-ink);
   fill: var(--el-color-warning-light-5);
 }
 
 .entry-icon.lucide-file-image {
-  color: var(--el-color-primary-dark-2);
-  fill: var(--el-color-primary-light-8);
+  color: var(--mrr-tone-primary-ink);
+  fill: var(--mrr-tone-primary-soft);
 }
 
 .entry-icon.lucide-file-archive {
-  color: var(--el-color-success-dark-2);
-  fill: var(--el-color-success-light-8);
+  color: var(--mrr-tone-success-ink);
+  fill: var(--mrr-tone-success-soft);
 }
 
 .entry-icon.lucide-file-text {
-  fill: var(--el-fill-color-light);
+  fill: var(--mrr-muted);
 }
 
 .file-table {
   width: 100%;
-  font-size: 13px;
+  font-size: var(--mrr-font-size-sm);
   font-variant-numeric: tabular-nums;
   table-layout: fixed;
   border-spacing: 0;
@@ -824,29 +873,33 @@ onBeforeUnmount(() => {
 
 .file-table th,
 .file-table td {
-  padding: 0 12px;
+  padding: 0 var(--mrr-space-3);
   text-align: left;
 }
 
 .file-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   padding: 0;
   color: var(--mrr-muted-foreground);
-  background: var(--el-fill-color-lighter);
+  background: var(--mrr-muted);
   border-bottom: 1px solid var(--mrr-border);
 }
 
 .sort-button {
   display: flex;
-  gap: 4px;
+  gap: var(--mrr-space-1);
   align-items: center;
   width: 100%;
-  min-height: 36px;
-  padding: 0 12px;
+  min-height: var(--mrr-table-header-height);
+  padding: 0 var(--mrr-space-3);
   white-space: nowrap;
 }
 
 .sort-button:hover {
-  background: var(--el-fill-color-light);
+  color: var(--mrr-tone-primary-ink);
+  background: var(--mrr-tone-primary-soft);
 }
 
 .sort-indicator {
@@ -860,9 +913,36 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-.file-table th.column-type,
+.file-table th.column-type {
+  width: 80px;
+}
+
+.file-table td.column-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .file-table th.column-size {
-  width: 74px;
+  width: 94px;
+}
+
+.file-table td.column-size {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.column-size .sort-button {
+  justify-content: flex-end;
+}
+
+.file-table td:not(:nth-child(2)) {
+  font-size: var(--mrr-font-size-xs);
+  color: var(--mrr-muted-foreground);
+}
+
+.file-table tbody tr + tr td {
+  border-top: 1px solid var(--mrr-border);
 }
 
 .file-table .file-sequence {
@@ -878,33 +958,52 @@ onBeforeUnmount(() => {
 
 .entry-name {
   display: flex;
-  gap: 8px;
+  gap: var(--mrr-space-2);
   align-items: center;
   width: 100%;
-  min-height: 36px;
+  min-height: var(--mrr-table-row-height);
 }
 
 .details-pane {
   min-width: 0;
-  padding: var(--mrr-space-3);
-  background: var(--el-fill-color-lighter);
+  max-height: max(400px, 62vh);
+  padding: var(--mrr-space-4);
+  overflow: auto;
+  background: var(--mrr-muted);
   border-left: 1px solid var(--mrr-border);
 }
 
 .details-heading {
-  font-size: 13px;
-  font-weight: 600;
+  display: flex;
+  gap: var(--mrr-space-1);
+  align-items: center;
+  margin-bottom: var(--mrr-space-3);
+}
+
+.details-heading :deep(.el-button) {
+  flex: none;
+  width: var(--mrr-control-height);
+  padding: 0;
+  margin: 0;
 }
 
 .details-hint {
-  margin: 12px 0 0;
-  font-size: 13px;
+  margin: var(--mrr-space-3) 0 0;
+  font-size: var(--mrr-font-size-sm);
 }
 
 .selection-name {
-  margin: 12px 0;
-  font-size: 15px;
+  flex: 1;
+  margin: 0;
+  font-size: var(--mrr-font-size-md);
   overflow-wrap: anywhere;
+}
+
+.selection-name span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
 
 .selection-name .entry-icon {
@@ -915,9 +1014,9 @@ onBeforeUnmount(() => {
 .details-pane dl {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: 8px 12px;
+  gap: var(--mrr-space-2) var(--mrr-space-3);
   margin: 0;
-  font-size: 13px;
+  font-size: var(--mrr-font-size-sm);
 }
 
 .details-pane :deep(dd) {
@@ -927,33 +1026,42 @@ onBeforeUnmount(() => {
 
 .entry-location {
   display: grid;
-  gap: 4px;
-  margin-top: 12px;
-  font-size: 13px;
+  gap: var(--mrr-space-1);
+  margin-top: var(--mrr-space-4);
+  font-size: var(--mrr-font-size-sm);
 }
 
 .entry-location code {
+  padding: var(--mrr-space-2);
+  font-family: var(--mrr-font-mono);
+  font-size: var(--mrr-font-size-xs);
+  line-height: 1.6;
   overflow-wrap: anywhere;
   user-select: text;
+  background: var(--mrr-card);
+  border: 1px solid var(--mrr-border);
+  border-radius: var(--mrr-radius-md);
 }
 
 .details-actions {
   flex-wrap: wrap;
-  margin-top: 12px;
+  margin-bottom: var(--mrr-space-4);
 }
 
-.details-actions :deep(.el-button + .el-button) {
+.details-actions :deep(.el-button) {
+  flex: 1 0 auto;
+  padding-inline: var(--mrr-space-2);
   margin-left: 0;
 }
 
 .browser-footer,
 .page-statistics {
   flex-wrap: wrap;
-  font-size: 13px;
+  font-size: var(--mrr-font-size-sm);
 }
 
 .selection-status {
-  padding-left: 8px;
+  padding-left: var(--mrr-space-2);
   border-left: 1px solid var(--mrr-border);
 }
 
@@ -997,13 +1105,8 @@ onBeforeUnmount(() => {
 .storage-browser--maximized .file-pane,
 .storage-browser--maximized .details-pane {
   min-height: 0;
+  max-height: none;
   overflow: auto;
-}
-
-.storage-browser--maximized .file-table th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
 }
 
 @media (max-width: 1100px) {
@@ -1013,14 +1116,18 @@ onBeforeUnmount(() => {
 
   .details-pane {
     grid-row: 1;
+    padding: var(--mrr-space-3);
     border-bottom: 1px solid var(--mrr-border);
     border-left: 0;
   }
 
-  /* 单列时详情在上、列表在下：详情拿六成高度、超出部分自己滚动，
-   * 列表至少留四成，两个区都不会被压没。 */
+  /* 概览按内容收紧，选中后详情和列表各自滚动。 */
   .storage-browser--maximized .explorer-layout {
-    grid-template-rows: minmax(0, 60%) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .storage-browser--maximized .explorer-layout.has-selection {
+    grid-template-rows: minmax(0, 55%) minmax(0, 1fr);
   }
 }
 
@@ -1029,9 +1136,31 @@ onBeforeUnmount(() => {
     padding: var(--mrr-space-3);
   }
 
+  .source-bar {
+    flex-wrap: wrap;
+    padding: var(--mrr-space-3);
+  }
+
+  .source-actions {
+    margin-left: auto;
+  }
+
+  .source-actions :deep(.el-button),
+  .listing-controls :deep(.el-button) {
+    padding-inline: var(--mrr-space-2);
+  }
+
+  .file-pane {
+    min-height: 220px;
+  }
+
   .listing-toolbar,
   .navigation-bar {
     flex-wrap: wrap;
+  }
+
+  .listing-controls {
+    margin-left: auto;
   }
 
   .location-bar {
@@ -1041,6 +1170,19 @@ onBeforeUnmount(() => {
   .page-filter {
     width: 100%;
     min-width: 0;
+  }
+
+  .file-table .file-sequence {
+    width: 40px;
+  }
+
+  .file-table th.column-size {
+    width: 84px;
+  }
+
+  .file-table td,
+  .sort-button {
+    padding-inline: var(--mrr-space-2);
   }
 
   .column-type,

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 
 for (const path of ['/nginx-browser', '/oss-browser']) {
   test(`${path} 宽屏列表表头受工作区圆角裁切`, async ({ page }) => {
@@ -187,5 +188,34 @@ for (const [path, label] of [['/nginx-browser', '查看节点根地址'], ['/oss
     await page.keyboard.press('Escape')
     await expect(tip).toHaveCount(0)
     await expect(trigger).toBeFocused()
+  })
+}
+
+for (const path of ['/nginx-browser', '/oss-browser']) {
+  test(`${path} 深色窄屏下概览和占满模式保留文件操作区`, async ({ page }) => {
+    const themePalette = path === '/oss-browser' ? 'gr8r' : 'mrr'
+    await isolateLocalVisualSettings(page)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.addInitScript((themePalette) => {
+      localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
+        app: { themePalette, colorScheme: 'dark', enableMotion: false },
+        layout: { enableMobileAdaptation: true },
+      }))
+    }, themePalette)
+    await page.setViewportSize({ width: 390, height: 760 })
+    await page.goto(path)
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/)
+    await expect(page.locator('html')).toHaveAttribute('data-mrr-palette', themePalette)
+    await expect(page.getByRole('region', { name: '本页概览' })).toBeVisible()
+    await page.getByRole('button', { name: '占满右侧内容区' }).click()
+    const files = page.getByRole('region', { name: '目录内容' })
+    const first = files.locator('[data-file-entry]').first()
+    await expect(first).toBeInViewport()
+    await first.click()
+    await expect(page.getByRole('button', { name: '关闭详情' })).toBeInViewport()
+    await expect(first).toBeInViewport()
+    await expect.poll(() => files.evaluate(el => el.clientHeight >= 100 && el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('button', { name: '占满右侧内容区' })).toBeVisible()
   })
 }

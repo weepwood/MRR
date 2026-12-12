@@ -23,7 +23,9 @@ BACKEND = ROOT / "backend-repo"
 SCOPES = {
     "all": (),
     "migration-history": (
-        "-Dtest=MigrationServiceImplTest,MigrationSummaryCacheTest,OssControllerTest,OssMigrationManagementControllerTest",
+        "-Dtest=MigrationServiceImplTest,MigrationSummaryCacheTest,OssControllerTest,OssMigrationManagementControllerTest,"
+        "MigrationSourceResolverTest,NginxOnlyMigrationSourceResolverTest,MigrationTempFilesTest,"
+        "OssMigrationRoutePolicyTest,OssServiceImplTest",
         "-Dit.test=OssMigrationManagementMapperPostgresqlIT",
     ),
     "controller-repositories": (

@@ -839,6 +839,33 @@ class MigrationServiceImplTest {
     }
 
     @Test
+    void failedBatchDoesNotPersistInternalExceptionText() {
+        var job = new MigrationJob();
+        job.setId(7L);
+        job.setTotalCount(1L);
+        job.setMaxScanId(10);
+        job.setStatus("running");
+        when(migrationJobMapper.findById(7L)).thenReturn(job);
+        when(migrationJobMapper.markRunning(eq(7L), any(Date.class))).thenReturn(1);
+        when(scanMapper.findPendingMigrationAfterId(0, 10, null, 1))
+                .thenThrow(new IllegalStateException("synthetic-internal-path"));
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(migrationService, "runMigrationJob", 7L);
+        verify(migrationJobMapper).complete(eq(7L), eq("failed"), eq(1L), eq(0L), eq(0L),
+                any(BigDecimal.class), eq("图片迁移执行失败，请核对任务状态"), any(Date.class));
+        verify(lease).close();
+    }
+
+    @Test
+    void sourceDescriptionFailureDoesNotStrandClaim() {
+        var scan = legacyScan(1, "00789508", "605746", null);
+        when(sourceResolver.describe(scan)).thenThrow(new IllegalArgumentException("synthetic-internal-path"));
+        assertThatThrownBy(() -> migrationService.uploadLoadedScan(scan))
+                .isInstanceOf(IllegalStateException.class).hasMessageNotContaining("synthetic-internal-path");
+        verify(scanMapper, never()).markMigrationStarted(any(), anyString());
+        verify(lease).close();
+    }
+
+    @Test
     void invalidRetryIdentifiersNeverReachReset() {
         assertThatThrownBy(() -> migrationService.retryFailedScans(List.of(1, 0, -2)))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -997,7 +1024,7 @@ class MigrationServiceImplTest {
             var old = executor.submit(migrationService::archiveHistorySummary);
             try {
                 assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
-                org.springframework.test.util.ReflectionTestUtils.invokeMethod(migrationService, "runAutomaticJob", job, lease);
+                runResumedAutomaticTask(job.getId());
                 verify(migrationJobMapper).pauseAuto(10L, "USER");
             } finally {
                 release.countDown();
@@ -1025,12 +1052,25 @@ class MigrationServiceImplTest {
             assertThat(Thread.currentThread().isInterrupted()).isFalse();return 0;
         });
         try {
-            org.springframework.test.util.ReflectionTestUtils.invokeMethod(migrationService,"runAutomaticJob",job,lease);
+            runResumedAutomaticTask(job.getId());
             assertThat(Thread.currentThread().isInterrupted()).isTrue();
             verify(migrationJobMapper).pauseAuto(10L,"INTERRUPTED");
             verify(migrationJobMapper,never()).failAutomaticJob(10L);
             verify(migrationJobMapper,never()).advanceRetryRound(anyLong(),anyInt());
         } finally { Thread.interrupted(); }
+    }
+
+    private void runResumedAutomaticTask(Long id) {
+        when(migrationJobMapper.resumeAuto(id)).thenReturn(1);
+        when(migrationJobMapper.markRunning(eq(id), any(Date.class))).thenReturn(1);
+        var task = new AtomicReference<Runnable>();
+        doAnswer(call -> {
+            task.set(call.getArgument(0));
+            return null;
+        }).when(migrationTaskExecutor).execute(any());
+        migrationService.resumeMigrationJob(id);
+        task.get().run();
+        verify(lease).close();
     }
 
     private Scan legacyScan(int id, String bah, String brxh, String sjh) {

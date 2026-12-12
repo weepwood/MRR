@@ -14,3 +14,11 @@ class ArchiveHistoryEntryTest(unittest.TestCase):
             doc = (ROOT / 'vitepress-doc/internal' / file).read_text()
             self.assertNotIn('backfill-archive-links.ps1 -BatchSize', doc)
             self.assertIn('archive-link-coverage.sql', doc)
+
+    def test_statistics_guide_uses_guarded_import_and_read_only_summary(self):
+        guide = (ROOT / 'vitepress-doc/internal/data-import/mr-statistics.md').read_text()
+        self.assertNotIn('import-mr-statistics.sql', guide)
+        self.assertNotRegex(guide, r'(?im)^\s*(?:UPDATE|INSERT INTO)\s+app\.mr_statistics\b')
+        self.assertIn('数据交换中心', guide)
+        self.assertIn('archive-source-reconciliation.sql', guide)
+        self.assertIn('summary=1', guide)

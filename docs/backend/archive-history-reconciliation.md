@@ -216,3 +216,26 @@ Java 21、隔离 PostgreSQL 16 合成数据。旧实现新增用例四项断言�
 配置 PG16 PGBIN 后运行 `bash mrr-db/diagnostics/tests/test-scan-link-census.sh` 通过，覆盖空值、非法日期、错挂排除、无原值输出、分页终点、反向区间拒绝及批次上限。反向区间修复前误报空页。运行 `python3 -m unittest scripts.tests.test_archive_history_entry scripts.tests.test_local_backend_verify` 通过 10 项。复核了导入锁、权限复核位置、行数断言和诊断只读边界。未更改表结构、权限、触发器或历史迁移。
 
 `git diff 02d22ee9 93e60095 | git apply -R --check` 通过。必要时暂停统计导入，在干净开发分支运行 `git revert --no-edit 93e60095 c3b3965c` 后复验。回撤恢复旧覆盖风险，旧指南直写脚本仍须停用，已提交数据不会自动恢复。新增、实际变更及直接 SQL 仍受旧触发器影响。下一步在固定副本核对差异并确认字段权威来源，评估大批次锁等待与执行计划。现场数据、Windows 恢复和生产规模性能未验证，不据此批量改写历史数据。
+
+## 2026-12-12 第七阶段复核
+
+P1，#142、#350，Codex 本地 AI 自审，统一开发分支 `integration/local-development`，基线 `f6cfe8ca`，代码与测试 `2c3a719f`。复核 ADR-0011、旧触发器、导入事务、读取和导出路径。未改变权限、API、表结构、触发器或归属规则。
+
+### 九字段的当前读写边界
+
+`StatisticsDataExchangeService` 写入统计登记后，旧触发器 `sync_archive_from_statistics` 会同步整行非空值。`ArchiveRecordMapper.DETAIL_SELECT` 和 `DataExchangeExportService` 仍会读取主档兼容列。下表列出核对来源，最终权威待病案科和 HIS 确认。
+
+| 登记字段 | 主档兼容列 | 核对原则 |
+| --- | --- | --- |
+| patientid、patientname | patient_id、patient_name | 归档快照与患者住院来源分开核实，不凭姓名推断身份 |
+| inpatientdepartment、cid、openerno | inpatient_department、device_id、operator_no | 按同一统计登记核实科室、设备、操作员 |
+| date、dischargedate | archive_date、discharge_date | 依照触发器解析日期，分别核对归档和出院日期 |
+| type、pages | archive_type、page_count | 病案类型与影像分类分开，登记页数不从扫描行数推算 |
+
+对有上架号且需要实际写入的行，若新值和主档值均非 NULL 且不同，而旧登记按触发器转换后不等于主档值（含无旧登记），整批拒绝。预演只写临时表，正式提交复核权限后按 ID 顺序先锁已有登记再锁涉及更新的已有主档。保留重放跳过及命中计数。该策略仍允许主档与旧登记一致时正常变更，也允许补 NULL，无法识别主档被有意清空的情形。直接 SQL、未遵循应用锁的并发新建以及无上架号路径不在此新增检查范围内。
+
+### 验证与回撤
+
+- Java 21、隔离 PostgreSQL 16 合成数据，运行 `python3 scripts/local_backend_verify.py --scope archive-history`。旧实现首次登记覆盖页数、局部更新覆盖已更正姓名，预演与提交共四项失败。最终 101 单测、113 集成通过，无跳过。逐字段独立冲突对应九个准确行号，混合文件整批无写入，错误值为空。核对纠正登记、NULL 保留、完全重放、正常更新、后续失败回滚、解析期间撤权拒写。
+- 另取两条正式校验 SQL 在临时 PG16 精简库执行 `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF)`。登记、主档、暂存各 10 万行，上架号唯一且全部命中，页数从 12 改为 13。单次登记检查 154.435 ms，主档检查 257.301 ms，均锁 10 万行，有磁盘排序。第二会话对同一登记和主档执行 `FOR UPDATE NOWAIT` 均拒绝，回滚后主档可重新锁定。未包含完整导入、触发器写入、并发吞吐或现场规模，不作为生产耗时承诺。
+- `git diff f6cfe8ca 2c3a719f | git apply -R --check` 通过。暂停统计导入，在干净开发分支执行 `git revert --no-edit 2c3a719f` 并重跑专项。回撤会恢复差异覆盖风险，无法撤销已提交的数据。未操作现场或演练 Windows 恢复。继续冻结生产切换，下一步按固定副本核对九字段差异和历史扫描修复工单，待权威确认后再决定同步边界。

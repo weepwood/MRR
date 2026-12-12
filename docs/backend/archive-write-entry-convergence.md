@@ -10,7 +10,7 @@
 | V20260715232620 / resolve_archive_id | SJH 原值优先，可创建；低位 BAH 唯一原值匹配 | 复用 M1 规范键冲突诊断；候选不等于授权 |
 | V20261018100000 / scan trigger | 编号变化重新解析，已有关联 BAH 冲突清除 | 统一解析与关联失效契约 |
 | box trigger / V20260715232837 | 旧解析与自动关联 | 同一事务及冲突契约 |
-| StatisticsDataExchangeService | 同一上架号有多条登记或主档与来源的非空原始病案号不一致时拒绝导入。已有登记内容相同时跳过更新 | 实际写入仍触发旧同步，待确认九字段权威来源 |
+| StatisticsDataExchangeService | 同一上架号有多条登记或主档与来源的非空原始病案号不一致时拒绝导入。已有登记内容相同时跳过更新。首次登记或局部更新将覆盖九字段已有差异时整批拒绝 | 实际写入仍触发旧同步，待确认九字段权威来源 |
 | ScanDataExchangeService | 文件路径去重，12-12 已移除 MAX 选值。共用导入锁下按原始 SJH 解析，多种原始 BAH 不得决定新主档或补填值 | 核对院内来源权威与直写路径 |
 | ArchiveBoxDataExchangeService | 原编号去重，与扫描共用建档和绑定。已有非空 BAH 不覆盖，绑定后复核 | 核实外部写入与存量归属 |
 | ArchiveRecordMapper / ArchiveRecordServiceImpl | 12-12 服务保留旧签名，带上架号请求创建时拒绝，Mapper 固定 FALSE | 现场仍需核实直接 SQL 与旧客户端 |

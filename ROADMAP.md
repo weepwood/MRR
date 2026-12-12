@@ -4,6 +4,7 @@
 
 | 优先级 | 当前任务 | 状态 / 停止条件 |
 |---|---|---|
+| P1 | [前后端三阶段修复与回归](docs/engineering/full-stack-review-regression-20261213.md) | 本地已完成。修复导出终态、五类 CSV 分卷、补偿提示与运维权限，优化大案缓存和窄屏布局，同步已验证的迁移上限。Java 1679、PG16 282、Vitest 1645 通过，Chromium 分批回归与 280 组页面测量通过。未发布，现场边界见记录。 |
 | P2 | [扫描与文件浏览导航归并](docs/design/navigation-consolidation-20261213.md) | 本地完成两个工作区入口、旧链与权限隔离，Mock Chromium 51/51、定向 Vitest 25/25；第二批拆出病案数据并固定切换位置；第三批归并病案工作台、分开诊断和维护并融合监控。第三批 Chromium 51 项及原失败修复专项 5/5、Vitest 110/110。未推送、发布。 |
 | P3 | 系统设置与 UI 组件目录吸顶间距 | 本地完成。吸顶间距对齐页面卡片标准间距（桌面 20px），仅避让仍可见的顶栏，保留首屏与窄屏布局。隔离 Mock Chromium 23 项业务及 1 项预热通过（6 项新增回归在旧实现均失败），定向 ESLint、Stylelint 通过；未做真实 Chrome 86 或发布验收。 |
 | P1 | [扫描 CSV 续卷与边界校验](docs/engineering/scan-csv-continuation-20261213.md) | 本地 Java 17、PG16 42、前端 27、Mock Chromium 2 项业务通过；保留原七列，每卷独立快照，全栈和现场未验。 |

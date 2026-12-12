@@ -222,6 +222,7 @@ public class DataQualityRepairOrderService {
         requireCensusCandidate(scanId,origin.shelf(),false);
         // Retain the original repair engine's stricter candidate checks as well.
         var candidate=uniqueCandidate(source);
+        requireRestorableLink(source);
         var preview=new CensusPreview(Long.toString(job),Integer.toString(scanId),Long.toString(origin.shelf()),
                 Long.toString(candidate.archiveId()),origin.revision(),confirmationToken(job,scanId,origin,source,candidate));
         return new CensusProposal(origin,source,candidate,preview);
@@ -242,6 +243,7 @@ public class DataQualityRepairOrderService {
         jdbc.execute("SET LOCAL statement_timeout='4s'");
         jdbc.execute("SET LOCAL lock_timeout='1s'");
         if(token==null || !token.matches("[0-9a-f]{64}")) throw new BusinessException(400,"需要当前候选确认令牌");
+        requireCensusWriteTransaction();
         var proposal=censusProposal(job,scanId,true);
         if(!proposal.preview().confirmationToken().equals(token)) throw conflict("当前候选或复核证据已变化，请重新预览");
         // No automatic recurrence or supersession from a census observation.
@@ -669,10 +671,8 @@ public class DataQualityRepairOrderService {
         if (!Objects.equals(row.archiveId(), o.targetArchiveId()) || !row.fingerprint().equals(s.sourceFingerprint())
                 || !row.revision().equals(s.appliedRevision()) || !target(o.targetArchiveId()).fingerprint().equals(s.targetFingerprint()))
             throw conflict("关联事实已变化，禁止补偿");
-        // Existing trigger re-resolves a NULL link. Never bypass it or create an archive as a side effect.
-        if (row.sjh() != null && !row.sjh().isBlank()) throw conflict("现有上架号触发器不允许安全补偿");
-        Long resolved = jdbc.queryForObject("SELECT app.resolve_archive_id(?,?,false)", Long.class, row.bah(), row.sjh());
-        if (resolved != null) throw conflict("现有触发器将重新关联，禁止补偿");
+        if (o.censusJobId()!=null) requireCensusWriteTransaction();
+        requireRestorableLink(row);
         if (jdbc.update("UPDATE "+scope.table+" SET archive_id=NULL WHERE id=? AND archive_id=?", entity, o.targetArchiveId()) != 1)
             throw conflict("补偿冲突");
         Source after = source(scope,entity);
@@ -681,6 +681,21 @@ public class DataQualityRepairOrderService {
         audit(id, actor, "COMPENSATED", o.targetArchiveId(), null);
         if (scope == Scope.SCAN) ScanQueryCacheInvalidation.afterCommit(cacheManager);
         return get(id);
+    }
+
+    private void requireCensusWriteTransaction() {
+        // The master lock cannot refresh a snapshot already taken by the calling transaction.
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()
+                || !"read committed".equals(jdbc.queryForObject("SHOW transaction_isolation", String.class))) {
+            throw conflict("普查工单写入需要 READ COMMITTED 事务");
+        }
+    }
+
+    private void requireRestorableLink(Source row) {
+        // Existing trigger re-resolves a NULL link. Never bypass it or create an archive as a side effect.
+        if (row.sjh() != null && !row.sjh().isBlank()) throw conflict("现有上架号触发器不允许安全补偿");
+        Long resolved = jdbc.queryForObject("SELECT app.resolve_archive_id(?,?,false)", Long.class, row.bah(), row.sjh());
+        if (resolved != null) throw conflict("现有触发器将重新关联，无法安全恢复空关联");
     }
 
     private void guard(long actor) {
@@ -743,7 +758,10 @@ public class DataQualityRepairOrderService {
         if (!row.fingerprint().equals(s.sourceFingerprint()) || !Objects.equals(row.archiveId(),applied?o.targetArchiveId():null)
                 || (applied && !row.revision().equals(s.appliedRevision()))) throw conflict("关联记录已变化");
         if(o.censusJobId()!=null) {
-            if(!applied) requireCensusEnabled();
+            if(!applied) {
+                requireCensusEnabled();
+                requireCensusWriteTransaction();
+            }
             var origin=censusOrigin(Long.parseLong(o.censusJobId()),o.scanId(),true);
             if(!Long.toString(origin.eventId()).equals(o.censusReviewEventId()))
                 throw conflict("历史复核证据已变化");
@@ -751,6 +769,7 @@ public class DataQualityRepairOrderService {
         }
         Candidate c=uniqueCandidate(row);
         if (c.archiveId()!=o.targetArchiveId() || !c.fingerprint().equals(s.targetFingerprint())) throw conflict("目标主档已变化");
+        if (o.censusJobId()!=null && !applied) requireRestorableLink(row);
     }
 
     private State state(long id, boolean lock) {

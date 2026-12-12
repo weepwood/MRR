@@ -921,12 +921,18 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             var review=new com.zjcxph.imgapi.service.CensusReviewService(jdbc,access,readiness,maintenance,true);
             var quality=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.DataQualityService.class);
             var repair=new com.zjcxph.imgapi.service.DataQualityRepairOrderService(jdbc,quality,readiness,maintenance,true,access, org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class));
-            int scanId=jdbc.queryForObject("INSERT INTO app.mr_scan(bah,uploadflag,filename) VALUES ('123',1,'synthetic') RETURNING id",Integer.class);
-            int secondId=jdbc.queryForObject("INSERT INTO app.mr_scan(bah,uploadflag,filename) VALUES ('456',1,'synthetic') RETURNING id",Integer.class);
+            int scanId=jdbc.queryForObject("INSERT INTO app.mr_scan(bah,uploadflag,filename) VALUES ('000123',1,'synthetic') RETURNING id",Integer.class);
+            int secondId=jdbc.queryForObject("INSERT INTO app.mr_scan(bah,uploadflag,filename) VALUES ('000456',1,'synthetic') RETURNING id",Integer.class);
+            // Old records with an exact raw match cannot be restored to NULL by the active trigger.
+            int exactId=jdbc.queryForObject("INSERT INTO app.mr_scan(bah,uploadflag,filename) VALUES ('789',1,'exact') RETURNING id",Integer.class);
+            jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000111','7654321')");
+            int explicitId=jdbc.queryForObject("INSERT INTO app.mr_scan(bah,sjh,uploadflag,filename) VALUES ('10000222','7654321',1,'explicit') RETURNING id",Integer.class);
+            jdbc.update("UPDATE app.mr_archive SET bah='10000222' WHERE sjh='7654321'");
             long job=Long.parseLong(tx.execute(t->scan.create()).id());
             tx.execute(t->scan.advance(job,0,10));
             long target=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('123') RETURNING id",Long.class);
             jdbc.update("INSERT INTO app.mr_archive(bah) VALUES ('456')");
+            jdbc.update("INSERT INTO app.mr_archive(bah) VALUES ('789')");
             com.zjcxph.imgapi.utils.AuthContext.setCurrentUser(actor);
             try {
                 org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->repair.previewCensus(job,scanId)))
@@ -934,6 +940,34 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 org.springframework.test.util.ReflectionTestUtils.setField(repair,"censusRepairEnabled",true);
                 org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->repair.previewCensus(job,scanId)))
                     .hasMessageContaining("先确认");
+                tx.execute(t->review.decide("SCAN",job,exactId,0,"CONFIRM"));
+                tx.execute(t->review.decide("SCAN",job,explicitId,0,"CONFIRM"));
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->repair.previewCensus(job,exactId)))
+                    .hasMessageContaining("重新关联");
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->repair.previewCensus(job,explicitId)))
+                    .hasMessageContaining("上架号触发器");
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->repair.proposeCensus(job,exactId,"0".repeat(64),42)))
+                    .hasMessageContaining("重新关联");
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_data_quality_repair_order",Long.class)).isZero();
+                // Simulate an order created by the earlier build, including its actual fingerprints.
+                long legacy=jdbc.queryForObject("""
+                    INSERT INTO app.mrr_data_quality_repair_order(scan_id,target_archive_id,source_fingerprint,
+                        target_fingerprint,status,proposed_by,entity_type,entity_id,census_job_id,census_review_event_id)
+                    SELECT s.id,a.id,encode(sha256(convert_to((to_jsonb(s)-'archive_id')::text,'UTF8')),'hex'),
+                        encode(sha256(convert_to(to_jsonb(a)::text,'UTF8')),'hex'),'PROPOSED',42,'mr_scan',s.id,e.job_id,e.id
+                    FROM app.mr_scan s JOIN app.mr_archive a ON a.bah=s.bah
+                    JOIN app.mrr_census_review_event e ON e.scan_id=s.id WHERE s.id=? AND e.job_id=? RETURNING id
+                    """,Long.class,exactId,job);
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->repair.approve(legacy,43)))
+                    .hasMessageContaining("重新关联");
+                assertThat(repair.get(legacy).status()).isEqualTo("PROPOSED");
+                jdbc.update("UPDATE app.mrr_data_quality_repair_order SET status='APPROVED',approved_by=43,approved_at=clock_timestamp() WHERE id=?",legacy);
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->repair.apply(legacy,43)))
+                    .hasMessageContaining("重新关联");
+                assertThat(repair.get(legacy).status()).isEqualTo("APPROVED");
+                assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,exactId)).isNull();
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_data_quality_repair_event WHERE order_id=?",Long.class,legacy)).isZero();
+                tx.execute(t->repair.cancel(legacy,42));
                 tx.execute(t->review.decide("SCAN",job,scanId,0,"CONFIRM"));
                 var preview=tx.execute(t->repair.previewCensus(job,scanId));
                 assertThat(preview.targetArchiveId()).isEqualTo(Long.toString(target));
@@ -960,6 +994,11 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 var next=tx.execute(t->repair.proposeCensus(job,scanId,again.confirmationToken(),42));
                 assertThat(next.censusReviewEventId()).isNotEqualTo(order.censusReviewEventId());
                 assertThat(tx.execute(t->repair.approve(next.id(),43)).status()).isEqualTo("APPROVED");
+                var fixed=new org.springframework.transaction.support.TransactionTemplate(tx.getTransactionManager());
+                fixed.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->fixed.execute(t->repair.apply(next.id(),43)))
+                    .hasMessageContaining("READ COMMITTED");
+                assertThat(repair.get(next.id()).status()).isEqualTo("APPROVED");
                 assertThat(tx.execute(t->repair.apply(next.id(),43)).status()).isEqualTo("APPLIED");
                 assertThat(tx.execute(t->repair.verify(next.id(),44)).status()).isEqualTo("VERIFIED");
                 assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,scanId)).isEqualTo(target);
@@ -967,6 +1006,11 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_data_quality_issue",Long.class)).isZero();
                 assertThat(jdbc.queryForList("SELECT action FROM app.mrr_data_quality_repair_event WHERE order_id=? ORDER BY id",String.class,next.id()))
                     .containsExactly("PROPOSED","APPROVED","APPLIED","VERIFIED");
+                assertThat(tx.execute(t->repair.compensate(next.id(),43)).status()).isEqualTo("COMPENSATED");
+                assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,scanId)).isNull();
+                assertThat(jdbc.queryForObject("SELECT bah FROM app.mr_scan WHERE id=?",String.class,scanId)).isEqualTo("000123");
+                assertThat(jdbc.queryForList("SELECT action FROM app.mrr_data_quality_repair_event WHERE order_id=? ORDER BY id",String.class,next.id()))
+                    .containsExactly("PROPOSED","APPROVED","APPLIED","VERIFIED","COMPENSATED");
                 tx.execute(t->review.decide("SCAN",job,secondId,0,"CONFIRM"));
                 var secondPreview=tx.execute(t->repair.previewCensus(job,secondId));
                 var second=tx.execute(t->repair.proposeCensus(job,secondId,secondPreview.confirmationToken(),42));

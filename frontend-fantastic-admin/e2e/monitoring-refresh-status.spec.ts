@@ -118,3 +118,30 @@ test('数据质量检查运行中不沿用上次成功颜色', async ({ page }) 
   await expect(tag).toHaveText('SUCCESS')
   await expect(tag).toHaveClass(/mrr-status-tag--success/)
 })
+
+test('监控区分未采集与零负载，样本和容量明细各占一行', async ({ page }) => {
+  await page.route('**/api/v1/system/database/overview*', route => route.fulfill(ok({
+    database: { max_connections: 100, version: 'PostgreSQL'.repeat(25) },
+    connections: {},
+    hikari: { active: 0, maximum_pool_size: 20 },
+    transactions: {},
+    contention: { lock_waiters: 0 },
+    tables: [],
+  })))
+  await page.goto('/monitoring')
+  const dashboard = page.locator('.monitoring-page')
+  const gauges = dashboard.locator('.progress-grid')
+  await expect(gauges.locator('.progress-label strong')).toHaveText(['-', '0%'])
+  await expect(gauges.getByRole('progressbar')).toHaveCount(1)
+  await expect(dashboard.locator('.monitor-readings').first().locator('dd')).toHaveText(['0', '—', '—'])
+  await expect(dashboard.locator('.mrr-page-shell')).toHaveCount(0)
+  for (const width of [1680, 1280, 390, 320]) {
+    await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: width === 390 ? 'dark' : 'light' })
+    await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), width === 390)
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(() => dashboard.evaluate((node) => {
+      const samples = node.querySelector('#monitor-issues')!
+      return samples.clientWidth >= node.clientWidth - 4 && node.scrollWidth <= node.clientWidth + 1
+    })).toBe(true)
+  }
+})

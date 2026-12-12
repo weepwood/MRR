@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import MonitoringPage from '@/views/monitoring/index.vue'
 
@@ -20,9 +19,7 @@ function openStatusPage() {
 </script>
 
 <template>
-  <MrrPageShell class="monitoring-dashboard">
-    <MonitoringPage />
-
+  <MonitoringPage class="monitoring-dashboard">
     <section class="embedded-status-section">
       <!-- 自写卡头 → MrrSectionCard：标题 14px / 650、操作在右，与上方监控页各分区卡同一外观。 -->
       <MrrSectionCard
@@ -50,11 +47,10 @@ function openStatusPage() {
         />
       </MrrSectionCard>
     </section>
-  </MrrPageShell>
+  </MonitoringPage>
 </template>
 
 <style scoped>
-/* 外层页面壳层统一提供块间距（24px）与宽度上限，内嵌的监控页自身也是壳层，宽度一致。 */
 .embedded-status-card {
   overflow: hidden;
   border-radius: var(--mrr-radius-card);

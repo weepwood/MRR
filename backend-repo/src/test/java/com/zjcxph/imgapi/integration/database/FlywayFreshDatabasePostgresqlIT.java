@@ -1792,6 +1792,42 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
     }
 
     @Test
+    @DisplayName("从 OSS 执行围栏升级至医疗审计缺口基线，保留既有数据与迁移校验和")
+    void upgradesExportFenceThroughMedicalAuditGap() throws Exception {
+        String source = postgresqlJdbcUrl();
+        String admin = databaseUrl(source, databaseName(source));
+        String database = "mrr_fence_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        createDatabase(admin, database);
+        try {
+            String url = databaseUrl(source, database);
+            String previous = "20261204080000";
+            String expected = "20261211120000";
+            assertThat(newFlyway(url, previous).migrate().success).isTrue();
+            createProbeData(url);
+            try (Connection connection = connection(url); Statement sql = connection.createStatement()) {
+                sql.executeUpdate("INSERT INTO app.mr_archive(bah,sjh) VALUES ('7000011','7000012')");
+                sql.executeUpdate("INSERT INTO app.mr_scan(bah,sjh,filename,pages,uploadflag,folder) "
+                        + "VALUES ('7000011','7000012','synthetic.png',1,1,'synthetic')");
+                String linked = "SELECT to_jsonb(s)::text || to_jsonb(a)::text "
+                        + "FROM app.mr_scan s JOIN app.mr_archive a ON a.id=s.archive_id WHERE s.bah='7000011'";
+                String before = singleString(sql, linked);
+                assertThat(before).contains("synthetic.png");
+                String checksums = migrationSnapshot(sql, previous);
+                var target = newFlyway(url, expected);
+                assertThat(target.migrate().migrationsExecuted).isEqualTo(21);
+                assertThat(target.info().current().getVersion().getVersion()).isEqualTo(expected);
+                assertThat(singleString(sql, "SELECT count(*) FROM app.medical_audit_gap")).isEqualTo("0");
+                assertThat(newFlyway(url, expected).migrate().migrationsExecuted).isZero();
+                assertThat(migrationSnapshot(sql, previous)).isEqualTo(checksums);
+                assertThat(singleString(sql, linked)).isEqualTo(before);
+                assertProbeDataPreserved(url);
+            }
+        } finally {
+            dropDatabase(admin, database);
+        }
+    }
+
+    @Test
     @DisplayName("从 v1.2.0 正式迁移基线升级 OSS 与上架号登记迁移并保留业务事实")
     void upgradesExactV120ReleaseBaseline() throws Exception {
         String sourceUrl = postgresqlJdbcUrl();

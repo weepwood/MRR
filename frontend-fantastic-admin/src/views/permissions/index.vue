@@ -2,7 +2,7 @@
 import type { AuthRole } from '@/api/types'
 import type { DialogDetail } from '@/ui/components/ActionDialog'
 import { ElMessage } from 'element-plus'
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import apiUser from '@/api/modules/user'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
@@ -18,11 +18,13 @@ import { confirmDanger } from '@/composables/useDangerConfirm'
 import { useUserStore } from '@/store/modules/user'
 import { PERMISSION_DEFINITIONS, PERMISSION_HIERARCHY, resolvePermissions } from '@/utils/permission'
 import { getRequestErrorMessage } from '@/utils/request-error-message'
+import { hasPermission } from '@/utils/session'
 import { compareGrants, directGrants as getDirectPerms, matchesPermission } from './draft'
 
 defineOptions({ name: 'PermissionsPage' })
 
 const permissionDefs = PERMISSION_DEFINITIONS
+const adminExpanded = ref(false)
 const roleGrid = ref<HTMLElement>()
 const editorBody = ref<HTMLElement>()
 const editorReview = ref<HTMLElement>()
@@ -32,6 +34,7 @@ const saving = ref(false)
 const confirming = ref(false)
 const userStore = useUserStore()
 const pageSessionEpoch = userStore.sessionEpoch
+const canEdit = computed(() => userStore.isSessionVerified && userStore.sessionEpoch === pageSessionEpoch && hasPermission('role:manage'))
 let editGeneration = 0
 let disposed = false
 onBeforeUnmount(() => { disposed = true; editGeneration++ })
@@ -41,6 +44,14 @@ const editingCode = ref<string | null>(null)
 const editVersion = ref<string | null>(null)
 const editConflict = ref(false)
 let editBaseline: AuthRole | null = null
+watch(canEdit, (allowed) => {
+  if (!allowed) {
+    editGeneration++
+    editingCode.value = null
+    editBaseline = null
+    editVersion.value = null
+  }
+}, { flush: 'sync' })
 const defMap = new Map(permissionDefs.map(def => [def.value, def]))
 const editForm = reactive({
   name: '',
@@ -140,7 +151,7 @@ function permLabel(value: string): string {
 }
 
 function startEdit(role: AuthRole) {
-  if (editingCode.value || !role.code || isAdminRole(role.code) || saving.value || confirming.value || userStore.sessionEpoch !== pageSessionEpoch) { return }
+  if (!canEdit.value || editingCode.value || !role.code || isAdminRole(role.code) || saving.value || confirming.value || userStore.sessionEpoch !== pageSessionEpoch) { return }
   if (!role.editVersion) { ElMessage.error('缺少角色编辑版本，请刷新页面后重试'); return }
   editGeneration++
   editVersion.value = role.editVersion
@@ -196,7 +207,7 @@ function togglePermission(key: string) {
 }
 
 async function saveEdit(code: string) {
-  if (saving.value || confirming.value || editConflict.value || !editVersion.value || disposed || editingCode.value !== code || !userStore.isSessionVerified || userStore.sessionEpoch !== pageSessionEpoch) { return }
+  if (!canEdit.value || saving.value || confirming.value || editConflict.value || !editVersion.value || disposed || editingCode.value !== code || !userStore.isSessionVerified || userStore.sessionEpoch !== pageSessionEpoch) { return }
   const role = editBaseline
   if (!role || role.code !== code || isAdminRole(code)) { return }
   const expectedVersion = editVersion.value
@@ -204,7 +215,7 @@ async function saveEdit(code: string) {
   const sessionEpoch = userStore.sessionEpoch
   const snapshot = { name: editForm.name, description: editForm.description, permissions: [...editForm.permissions] }
   const permissions = collapsePermissions(snapshot.permissions)
-  const current = () => !disposed && userStore.isSessionVerified && userStore.sessionEpoch === sessionEpoch
+  const current = () => canEdit.value && !disposed && userStore.isSessionVerified && userStore.sessionEpoch === sessionEpoch
     && editGeneration === generation && editingCode.value === code && editVersion.value === expectedVersion
   const unchanged = () => snapshot.name === editForm.name && snapshot.description === editForm.description
     && JSON.stringify(snapshot.permissions) === JSON.stringify(editForm.permissions)
@@ -324,7 +335,7 @@ onMounted(loadPermissions)
           <h2 id="permission-roles-title">
             角色
           </h2>
-          <span class="permission-section__count">{{ sortedRoles.length }} 个角色</span>
+          <span class="permission-section__count">{{ sortedRoles.length }} 个角色{{ canEdit ? '' : ' · 仅可查看权限' }}</span>
         </div>
         <div ref="roleGrid" class="roles-grid">
           <MrrSectionCard
@@ -337,7 +348,7 @@ onMounted(loadPermissions)
               <div>
                 <div class="role-name-row">
                   <strong>{{ role.name || role.code }}</strong>
-                  <span class="permission-count">{{ rolePermCount(role) }} 项权限</span>
+                  <span class="permission-count">{{ isAdminRole(role.code) ? '全部' : `直接 ${viewDirectPermsFor(role).length} · 含继承` }} {{ rolePermCount(role) }} 项</span>
                   <el-tag size="small" effect="plain">
                     {{ role.code }}
                   </el-tag>
@@ -345,14 +356,20 @@ onMounted(loadPermissions)
                   <MrrInfoTip v-if="isAdminRole(role.code)" label="管理员权限说明" placement="top" content="管理员自动拥有全部权限，不可修改。" />
                 </div>
               </div>
-              <el-button v-if="!isAdminRole(role.code)" :data-edit-role="role.code" :disabled="!!editingCode" type="primary" link @click="startEdit(role)">
+              <el-button v-if="canEdit && !isAdminRole(role.code)" :data-edit-role="role.code" :disabled="!!editingCode" type="primary" link @click="startEdit(role)">
                 编辑
               </el-button>
             </div>
             <p v-if="role.description" class="role-description">
               {{ role.description }}
             </p>
-            <div class="permission-groups">
+            <el-button v-if="isAdminRole(role.code)" link type="primary" :aria-expanded="adminExpanded" @click="adminExpanded = !adminExpanded">
+              {{ adminExpanded ? '收起权限明细' : '查看全部权限' }}
+            </el-button>
+            <p v-if="viewDirectPermsFor(role).some(code => !defMap.has(code))" class="unknown-permission">
+              含未识别的历史权限，请核实后再编辑。原编码会保留。
+            </p>
+            <div v-if="!isAdminRole(role.code) || adminExpanded" class="permission-groups">
               <section v-for="[category, defs] in permsByCategory(viewDirectPermsFor(role))" :key="category">
                 <span class="category-label">{{ category }}</span>
                 <div class="permission-tags">
@@ -844,7 +861,17 @@ onMounted(loadPermissions)
 }
 
 @media (max-width: 760px) {
-  .roles-grid { grid-template-columns: 1fr; }
+  .roles-grid { grid-template-columns: 1fr; gap: var(--mrr-space-2); }
+
+  .role-card :deep(.el-card__body) { gap: var(--mrr-space-1); }
+
+  .role-card .permission-groups section { padding-top: var(--mrr-space-1); }
+
+  .role-card .permission-groups { gap: var(--mrr-space-1); }
+
+  .role-header { gap: var(--mrr-space-1); }
+
+  .role-name-row { gap: var(--mrr-space-1); }
 
   .editor-item { gap: var(--mrr-space-2); }
 }

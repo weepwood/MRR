@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import type {
   ExportCenterJob,
-  ImageContentVerification,
-  ImageSourceDiagnosis,
   IntegritySummary,
   MaintenanceStatus,
   OperationAuditEntry,
@@ -16,7 +14,6 @@ import { ElMessage } from 'element-plus'
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  diagnoseImageSource,
   disableMaintenanceMode,
   enableMaintenanceMode,
   getDeploymentReadiness,
@@ -29,7 +26,6 @@ import {
   getPermissionMatrix,
   runOperationsDiagnostics,
   savePermissionMatrixSnapshot,
-  verifyImageContent,
 } from '@/api/modules/operations'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
@@ -44,6 +40,7 @@ import { formatDateTime as formatTime } from '@/utils/display-format'
 import { handleContentTabKey } from '@/utils/segmented-tabs'
 import { hasAnyPermission, hasPermission } from '@/utils/session'
 import { tableSequenceColumn } from '@/utils/table-sequence'
+import ExportTaskTable from './components/ExportTaskTable.vue'
 import IntegrityPanel from './components/IntegrityPanel.vue'
 import NginxConfigurationCard from './components/NginxConfigurationCard.vue'
 import NginxRuntimeCard from './components/NginxRuntimeCard.vue'
@@ -51,10 +48,19 @@ import OperationsHistoryCard from './components/OperationsHistoryCard.vue'
 import StorageCircuitHistoryCard from './components/StorageCircuitHistoryCard.vue'
 import DeliveryStatusCard from './DeliveryStatusCard.vue'
 
+import { useImageDiagnosis } from './use-image-diagnosis'
+
+defineOptions({ name: 'OperationsCenterPage' })
+
 const route = useRoute()
 const router = useRouter()
 const validTabs = new Set(['overview', 'diagnostics', 'image', 'integrity', 'tasks', 'permissions', 'maintenance', 'audit'])
 function resolveTab(tab: unknown) {
+  if (tab === 'image' && (!hasPermission('system:manage') || !hasPermission('record:read'))) { return 'overview' }
+  if (tab === 'audit' && !hasPermission('log:read')) { return 'overview' }
+  if (tab === 'diagnostics' && !hasPermission('system:manage')) { return 'overview' }
+  if (tab === 'tasks' && !hasPermission('record:read')) { return 'overview' }
+  if (tab === 'permissions' && !hasPermission('role:read')) { return 'overview' }
   return typeof tab === 'string' && validTabs.has(tab) ? tab : 'overview'
 }
 const activeTab = ref(resolveTab(route.query.tab))
@@ -83,6 +89,15 @@ const overviewFailed = ref(false)
 const dashboardRef = ref<HTMLElement>()
 const { width: dashboardWidth } = useElementSize(dashboardRef)
 const compactDashboard = computed(() => dashboardWidth.value > 0 && dashboardWidth.value < 850)
+const narrowDashboard = computed(() => dashboardWidth.value > 0 && dashboardWidth.value < 520)
+const detailsExpanded = ref(false)
+const showDetails = computed(() => activeTab.value === 'overview' && dashboardWidth.value > 0
+  && (!narrowDashboard.value || detailsExpanded.value))
+// Keep filters and observations when an already opened panel collapses on resize.
+const detailsMounted = ref(false)
+watch(showDetails, (visible) => {
+  if (visible) { detailsMounted.value = true }
+}, { flush: 'sync' })
 const networkChanges = ref<string[]>([])
 let overviewRequest: Promise<void> | undefined
 const userStore = useUserStore()
@@ -103,6 +118,7 @@ const investigationLinks = computed(() => [
 }))
 async function focusInvestigation(section: 'history' | 'storage' | 'nginx', source = '') {
   if (section === 'storage') { storageSource.value = source }
+  if (narrowDashboard.value) { detailsExpanded.value = true }
   await nextTick()
   const target = { history: historySection, storage: storageSection, nginx: nginxSection }[section].value
   target?.focus({ preventScroll: true })
@@ -136,71 +152,54 @@ onActivated(() => {
 })
 onDeactivated(() => { pageActive = false; operationGeneration++ })
 onBeforeUnmount(() => { pageActive = false; operationGeneration++ })
-const imageForm = reactive<{ bah: string, sjh: string, imageId?: number }>({
-  bah: '',
-  sjh: '',
-  imageId: undefined,
-})
-const imageDiagnosis = ref<ImageSourceDiagnosis>()
-const contentVerification = ref<ImageContentVerification>()
-const contentError = ref('')
-let contentGeneration = 0
-const contentStatusLabels: Record<string, string> = {
-  VERIFIED: '已有校验和匹配',
-  READABLE_NO_BASELINE: '可读，缺少有效校验基线',
-  SIZE_MISMATCH: '文件大小不匹配',
-  CHECKSUM_MISMATCH: '校验和不匹配',
-  EMPTY: '空文件',
-  READ_FAILED: '读取或关闭失败',
-  SOURCE_UNAVAILABLE: '来源不可用',
-  MISSING_OR_UNREADABLE: '缺失或不可读',
-  BUDGET_EXCEEDED: '超过读取预算，未完成',
-  BUSY: '校验资源繁忙',
-  TIMEOUT: '校验超时',
-  INTERRUPTED: '校验中断',
-}
-function clearContentVerification() {
-  contentGeneration++
-  contentVerification.value = undefined
-  contentError.value = ''
-}
-watch(() => imageForm.imageId, clearContentVerification, { flush: 'sync' })
-watch(() => activeTab.value, clearContentVerification, { flush: 'sync' })
-watch(() => [canManage.value, canViewTasks.value], clearContentVerification, { flush: 'sync' })
-watch(() => useUserStore().token, clearContentVerification, { flush: 'sync' })
-onBeforeUnmount(clearContentVerification)
-async function runContentVerification() {
-  const id = imageForm.imageId
-  if (!canManage.value || !canViewTasks.value || !id || loading.content || loading.image) { return }
-  clearContentVerification()
-  const current = contentGeneration
-  loading.content = true
-  try {
-    const result = await verifyImageContent(id)
-    if (current === contentGeneration && result.imageId === id) { contentVerification.value = result }
-  }
-  catch {
-    if (current === contentGeneration) { contentError.value = '影像正文校验失败，请重试' }
-  }
-  finally { loading.content = false }
-}
+const canDiagnose = computed(() => canManage.value && canViewTasks.value)
+const { imageForm, imageDiagnosis, contentVerification, contentError, contentStatusLabels, runImageDiagnosis, runContentVerification }
+  = useImageDiagnosis(activeTab, canDiagnose, loading)
 
 const integrity = ref<IntegritySummary>()
 const integrityFailed = ref(false)
 const exportJobs = ref<ExportCenterJob[]>([])
+const taskFailed = ref(false)
+const taskLabels: Record<string, string> = {
+  PENDING: '等待中',
+  PROCESSING: '处理中',
+  SUCCESS: '已完成',
+  FAILED: '失败',
+  CANCELLED: '已取消',
+  EXPIRED: '已过期',
+}
 let taskGeneration = 0
+const auditEntries = ref<OperationAuditEntry[]>([])
 const permissionMatrix = ref<PermissionMatrix>()
 function invalidateOperationContext() {
   operationGeneration++
+  overviewRequest = undefined
+  loading.overview = false
+  overview.value = undefined
+  overviewFailed.value = false
+  networkChanges.value = []
+  diagnosticRun.value = undefined
+  detailsExpanded.value = false
+  detailsMounted.value = false
+  auditEntries.value = []
+  integrity.value = undefined
+  exportJobs.value = []
+  taskFailed.value = false
+  taskGeneration++
+  loading.tasks = false
   maintenance.value = undefined
   readiness.value = undefined
   permissionMatrix.value = undefined
   maintenanceError.value = ''
   permissionError.value = ''
 }
-watch([() => userStore.sessionEpoch, () => userStore.isSessionVerified, canManage, canSaveSnapshot], invalidateOperationContext, { flush: 'sync' })
+watch([() => userStore.sessionEpoch, () => userStore.isSessionVerified, canManage, canViewTasks, canViewLogs, () => hasPermission('role:read')], () => {
+  invalidateOperationContext()
+  activeTab.value = resolveTab(activeTab.value)
+}, { flush: 'sync' })
 watch(activeTab, (_, previous) => {
   operationGeneration++
+  if (previous === 'overview') { detailsMounted.value = false }
   if (previous === 'maintenance') {
     maintenance.value = undefined
     maintenanceError.value = ''
@@ -211,7 +210,7 @@ watch(activeTab, (_, previous) => {
   }
 }, { flush: 'sync' })
 onDeactivated(invalidateOperationContext)
-const auditEntries = ref<OperationAuditEntry[]>([])
+onBeforeUnmount(invalidateOperationContext)
 const endpointKeyword = ref('')
 const exportStatus = ref('')
 
@@ -334,26 +333,15 @@ function modeType(mode?: ReadinessSnapshot['mode']): 'success' | 'danger' | 'war
   return 'danger'
 }
 
-function statusType(status: string): 'success' | 'danger' | 'warning' | 'info' {
-  if (status === 'SUCCESS') {
-    return 'success'
-  }
-  if (status === 'FAILED' || status === 'EXPIRED') {
-    return 'danger'
-  }
-  if (status === 'PROCESSING' || status === 'PENDING') {
-    return 'warning'
-  }
-  return 'info'
-}
-
 function loadOverview() {
+  if (!pageActive || !userStore.isSessionVerified) { return Promise.resolve() }
   if (overviewRequest) {
     return overviewRequest
   }
   loading.overview = true
-  overviewRequest = getOperationsOverview()
+  const request: Promise<void> = getOperationsOverview()
     .then((snapshot) => {
+      if (overviewRequest !== request) { return }
       const previous = overview.value?.networkRuntime
       networkChanges.value = Object.entries(snapshot.networkRuntime || {}).flatMap(([kind, source]) => {
         const before = previous?.[kind as keyof typeof previous]
@@ -370,22 +358,28 @@ function loadOverview() {
       overviewFailed.value = false
     })
     .catch(() => {
-      overviewFailed.value = true
+      if (overviewRequest === request) { overviewFailed.value = true }
     })
     .finally(() => {
-      loading.overview = false
-      overviewRequest = undefined
+      if (overviewRequest === request) {
+        loading.overview = false
+        overviewRequest = undefined
+      }
     })
-  return overviewRequest
+  overviewRequest = request
+  return request
 }
 
 async function runFullDiagnostic() {
-  if (!canManage.value || loading.diagnostics || loading.overview) {
+  if (!pageActive || !userStore.isSessionVerified || !canManage.value || loading.diagnostics || loading.overview) {
     return
   }
+  const current = operationContext()
   loading.diagnostics = true
   try {
-    diagnosticRun.value = await runOperationsDiagnostics()
+    const result = await runOperationsDiagnostics()
+    if (!current() || !canManage.value) { return }
+    diagnosticRun.value = result
     ElMessage.success('全面体检已完成')
     await loadOverview()
   }
@@ -395,9 +389,12 @@ async function runFullDiagnostic() {
 }
 
 async function downloadDiagnosticReport() {
+  if (!pageActive || !userStore.isSessionVerified || !canManage.value || loading.report) { return }
+  const current = operationContext()
   loading.report = true
   try {
     const report = await getOperationsDiagnosticReport()
+    if (!current() || !canManage.value) { return }
     const content = JSON.stringify(report, null, 2)
     const blob = new Blob([content], { type: 'application/json;charset=utf-8' })
     const url = URL.createObjectURL(blob)
@@ -415,32 +412,17 @@ async function downloadDiagnosticReport() {
   }
 }
 
-async function runImageDiagnosis() {
-  if (!imageForm.bah.trim() && !imageForm.sjh.trim() && !imageForm.imageId) {
-    ElMessage.warning('病案号、上架号、图片 ID 至少填写一项')
-    return
-  }
-  loading.image = true
-  try {
-    imageDiagnosis.value = await diagnoseImageSource({
-      bah: imageForm.bah.trim() || undefined,
-      sjh: imageForm.sjh.trim() || undefined,
-      imageId: imageForm.imageId,
-    })
-  }
-  finally {
-    loading.image = false
-  }
-}
-
 async function loadIntegrity() {
-  if (loading.integrity) { return }
+  if (!pageActive || !userStore.isSessionVerified || loading.integrity) { return }
+  const current = operationContext()
   integrityFailed.value = false
   loading.integrity = true
   try {
-    integrity.value = await getIntegritySummary()
+    const result = await getIntegritySummary()
+    if (current()) { integrity.value = result }
   }
   catch {
+    if (!current()) { return }
     integrity.value = undefined
     integrityFailed.value = true
   }
@@ -450,7 +432,7 @@ async function loadIntegrity() {
 }
 
 async function loadTasks() {
-  if (!pageActive || activeTab.value !== 'tasks') { return }
+  if (!pageActive || !userStore.isSessionVerified || !canViewTasks.value || activeTab.value !== 'tasks') { return }
   const current = operationContext()
   const generation = ++taskGeneration
   loading.tasks = true
@@ -458,9 +440,13 @@ async function loadTasks() {
     const jobs = await getExportCenter(200)
     if (!current() || generation !== taskGeneration) { return }
     exportJobs.value = jobs
-    if (!overview.value) {
-      await loadOverview()
-    }
+    taskFailed.value = false
+    // A request started before the list refresh may describe an older state.
+    overviewRequest = undefined
+    await loadOverview()
+  }
+  catch {
+    if (current() && generation === taskGeneration) { taskFailed.value = true }
   }
   finally {
     if (generation === taskGeneration) { loading.tasks = false }
@@ -468,7 +454,7 @@ async function loadTasks() {
 }
 
 async function loadPermissions() {
-  if (!pageActive || !userStore.isSessionVerified || loading.permissions || operationPending.value) { return }
+  if (!pageActive || !userStore.isSessionVerified || !hasPermission('role:read') || loading.permissions || operationPending.value) { return }
   const current = operationContext()
   loading.permissions = true
   permissionError.value = ''
@@ -635,9 +621,12 @@ async function disableMaintenance(event: MouseEvent) {
 }
 
 async function loadAudit() {
+  if (!pageActive || !userStore.isSessionVerified || !canViewLogs.value || loading.audit) { return }
+  const current = operationContext()
   loading.audit = true
   try {
-    auditEntries.value = await getOperationAudit(100)
+    const entries = await getOperationAudit(100)
+    if (current() && canViewLogs.value) { auditEntries.value = entries }
   }
   finally {
     loading.audit = false
@@ -649,6 +638,7 @@ async function navigate(path: string) {
 }
 
 async function selectTab(tab: string) {
+  if (resolveTab(tab) !== tab) { return }
   const switching = isMaintenance.value !== maintenanceTabs.has(tab)
   activeTab.value = tab
   const target = { query: { ...route.query, tab }, hash: route.hash }
@@ -672,7 +662,7 @@ async function loadTab(tab: string) {
   if (tab === 'integrity' && !integrity.value) {
     await loadIntegrity()
   }
-  if (tab === 'tasks' && exportJobs.value.length === 0) {
+  if (tab === 'tasks') {
     await loadTasks()
   }
   if (tab === 'permissions' && !permissionMatrix.value) {
@@ -764,7 +754,7 @@ onMounted(() => loadTab(activeTab.value))
               </div>
             </el-alert>
 
-            <section class="mrr-metric-grid mrr-metric-grid--four overview-metrics" aria-label="核心指标">
+            <section class="mrr-metric-grid mrr-metric-grid--four mrr-metric-grid--mobile-compact overview-metrics" aria-label="核心指标">
               <MrrMetricCard :label="overviewFailed ? '上次运行模式' : '运行模式'" icon="i-lucide:activity" compact-value :value="modeLabel(overview.readiness.mode)" :value-tone="modeType(overview.readiness.mode)" />
               <MrrMetricCard
                 label="待处理检查"
@@ -791,7 +781,7 @@ onMounted(() => loadTab(activeTab.value))
             </section>
 
             <MrrSectionCard title="故障排查入口" description="从不同证据来源进入专用页面；时间范围及采样口径各自独立，不自动推断故障原因。">
-              <div class="investigation-grid" :class="{ 'investigation-grid--narrow': dashboardWidth > 0 && dashboardWidth < 520 }">
+              <div class="investigation-grid" :class="{ 'investigation-grid--narrow': narrowDashboard }">
                 <el-button v-for="link in investigationLinks" :key="link.path" text class="investigation-link" @click="navigate(link.path)">
                   <span><strong>{{ link.label }}</strong><small>{{ link.description }}</small></span>
                   <FaIcon name="i-lucide:arrow-up-right" aria-hidden="true" />
@@ -892,13 +882,16 @@ onMounted(() => loadTab(activeTab.value))
               </div>
             </section>
 
-            <section v-if="activeTab === 'overview'" ref="historySection" class="investigation-region mrr-focus-surface" tabindex="-1" aria-label="运行历史排查区">
+            <el-button v-if="narrowDashboard" :aria-expanded="detailsExpanded" @click="detailsExpanded = !detailsExpanded">
+              {{ detailsExpanded ? '收起历史与网关详情' : '展开历史与网关详情' }}
+            </el-button>
+            <section v-if="detailsMounted" v-show="showDetails" ref="historySection" class="investigation-region mrr-focus-surface" tabindex="-1" aria-label="运行历史排查区">
               <OperationsHistoryCard />
             </section>
-            <section v-if="activeTab === 'overview'" ref="storageSection" class="investigation-region mrr-focus-surface" tabindex="-1" aria-label="存储事件排查区">
+            <section v-if="detailsMounted" v-show="showDetails" ref="storageSection" class="investigation-region mrr-focus-surface" tabindex="-1" aria-label="存储事件排查区">
               <StorageCircuitHistoryCard v-model:source="storageSource" />
             </section>
-            <section v-if="activeTab === 'overview'" ref="nginxSection" class="investigation-region investigation-region--stack mrr-focus-surface" tabindex="-1" aria-label="网关诊断区">
+            <section v-if="detailsMounted" v-show="showDetails" ref="nginxSection" class="investigation-region investigation-region--stack mrr-focus-surface" tabindex="-1" aria-label="网关诊断区">
               <NginxConfigurationCard />
               <NginxRuntimeCard />
             </section>
@@ -1027,7 +1020,7 @@ onMounted(() => loadTab(activeTab.value))
         </div>
       </el-tab-pane>
 
-      <el-tab-pane v-if="!isMaintenance" label="全面体检" name="diagnostics">
+      <el-tab-pane v-if="!isMaintenance && canManage" label="全面体检" name="diagnostics">
         <div class="toolbar-row">
           <span>执行数据库、迁移、存储、备份、运行时、任务和错误检查，并给出处理入口。</span>
           <el-button v-if="canManage" type="primary" :loading="loading.diagnostics" :disabled="loading.overview" @click="runFullDiagnostic">
@@ -1081,7 +1074,7 @@ onMounted(() => loadTab(activeTab.value))
         </template>
       </el-tab-pane>
 
-      <el-tab-pane v-if="!isMaintenance" label="图片来源诊断" name="image">
+      <el-tab-pane v-if="!isMaintenance && canDiagnose" label="图片来源诊断" name="image">
         <!-- 条件区补标题与说明，与本页其他分区卡同一层级；原来是一张无标题的 el-card，只有三个输入框。 -->
         <MrrSectionCard title="诊断目标" description="填写病案号、上架号或图片 ID 中的任一项，查看该影像的来源解析与回退过程。">
           <el-form :model="imageForm" inline class="diagnosis-form">
@@ -1094,12 +1087,10 @@ onMounted(() => loadTab(activeTab.value))
             <el-form-item label="图片 ID">
               <el-input-number v-model="imageForm.imageId" :min="1" controls-position="right" />
             </el-form-item>
-            <el-form-item>
+            <el-form-item class="diagnosis-actions">
               <el-button type="primary" :loading="loading.image" @click="runImageDiagnosis">
                 开始诊断
               </el-button>
-            </el-form-item>
-            <el-form-item v-if="canManage && canViewTasks">
               <el-button :disabled="!imageForm.imageId || loading.image" :loading="loading.content" @click="runContentVerification">
                 校验单张正文
               </el-button>
@@ -1116,6 +1107,9 @@ onMounted(() => loadTab(activeTab.value))
           </template>
         </MrrSectionCard>
         <template v-if="imageDiagnosis">
+          <p class="overview-hint" role="status">
+            本次诊断目标 · {{ [imageForm.bah.trim() && `病案号 ${imageForm.bah.trim()}`, imageForm.sjh.trim() && `上架号 ${imageForm.sjh.trim()}`, imageForm.imageId && `图片 ID ${imageForm.imageId}`].filter(Boolean).join(' · ') }}
+          </p>
           <section class="mrr-metric-grid mrr-metric-grid--three metric-row">
             <MrrMetricCard
               icon="i-lucide:scan-eye"
@@ -1144,11 +1138,11 @@ onMounted(() => loadTab(activeTab.value))
         <IntegrityPanel :integrity="integrity" :loading="loading.integrity" :failed="integrityFailed" @refresh="loadIntegrity" />
       </el-tab-pane>
 
-      <el-tab-pane v-if="!isMaintenance" label="后台任务" name="tasks">
+      <el-tab-pane v-if="!isMaintenance && canViewTasks" label="后台任务" name="tasks">
         <div class="toolbar-row">
           <div class="toolbar-actions">
             <el-select v-model="exportStatus" clearable placeholder="全部状态" class="export-status-filter">
-              <el-option v-for="status in ['PENDING', 'PROCESSING', 'SUCCESS', 'FAILED', 'CANCELLED', 'EXPIRED']" :key="status" :label="status" :value="status" />
+              <el-option v-for="(label, status) in taskLabels" :key="status" :label="label" :value="status" />
             </el-select>
             <el-button plain @click="navigate('/oss-migration')">
               OSS 迁移管理
@@ -1158,52 +1152,19 @@ onMounted(() => loadTab(activeTab.value))
             刷新
           </el-button>
         </div>
-        <section class="mrr-metric-grid mrr-metric-grid--three task-summary">
+        <el-alert v-if="taskFailed || overviewFailed" type="warning" :closable="false" :title="taskFailed ? '任务列表刷新失败，当前数据可能已过期' : '全局统计刷新失败，显示上次快照'" />
+        <p class="overview-hint">
+          全局统计 · {{ overview?.generatedAt ? formatTime(overview.generatedAt) : '尚无快照' }} · 列表仅筛选最近 200 条任务
+        </p>
+        <section class="mrr-metric-grid mrr-metric-grid--three mrr-metric-grid--mobile-compact task-summary">
           <MrrMetricCard icon="i-lucide:list-todo" label="等待与处理中" value-tone="warning" :value="tasksAvailable ? formatNumber(overview?.taskSummary.active) : '不可用'" />
           <MrrMetricCard icon="i-lucide:circle-x" label="失败" value-tone="danger" :value="tasksAvailable ? formatNumber(overview?.taskSummary.failed) : '不可用'" />
           <MrrMetricCard icon="i-lucide:circle-check" label="已完成" value-tone="success" :value="tasksAvailable ? formatNumber(taskCounts.SUCCESS) : '不可用'" />
         </section>
-        <el-table :data="filteredExportJobs" border height="600" class="section-card">
-          <el-table-column v-bind="tableSequenceColumn()" />
-          <el-table-column prop="created_at" label="创建时间" width="180">
-            <template #default="scope">
-              {{ formatTime(scope.row.created_at) }}
-            </template>
-          </el-table-column>
-          <el-table-column prop="format" label="格式" width="80" />
-          <el-table-column prop="scope" label="生成条件" min-width="150" />
-          <el-table-column label="病案范围" min-width="180">
-            <template #default="scope">
-              {{ scope.row.bah || '-' }} / {{ scope.row.sjh || '-' }}
-            </template>
-          </el-table-column>
-          <el-table-column label="条数" width="100">
-            <template #default="scope">
-              {{ scope.row.processed_count }}/{{ scope.row.planned_count }}
-            </template>
-          </el-table-column>
-          <el-table-column label="大小" width="110">
-            <template #default="scope">
-              {{ formatBytes(scope.row.output_bytes || scope.row.estimated_bytes) }}
-            </template>
-          </el-table-column>
-          <el-table-column prop="sha256" label="SHA-256" min-width="220" show-overflow-tooltip />
-          <el-table-column label="过期时间" width="180">
-            <template #default="scope">
-              {{ formatTime(scope.row.expires_at) }}
-            </template>
-          </el-table-column>
-          <el-table-column prop="download_count" label="下载次数" width="100" />
-          <el-table-column prop="error_message" label="失败原因" min-width="180" show-overflow-tooltip />
-          <el-table-column label="状态" width="110" fixed="right" class-name="mrr-table-status-column">
-            <template #default="scope">
-              <MrrStatusTag :tone="statusType(scope.row.status)" :label="scope.row.status" />
-            </template>
-          </el-table-column>
-        </el-table>
+        <ExportTaskTable :jobs="filteredExportJobs" :task-labels="taskLabels" :format-bytes="formatBytes" />
       </el-tab-pane>
 
-      <el-tab-pane v-if="isMaintenance" label="权限矩阵" name="permissions">
+      <el-tab-pane v-if="isMaintenance && hasPermission('role:read')" label="权限矩阵" name="permissions">
         <div class="toolbar-row">
           <el-input v-model="endpointKeyword" clearable placeholder="搜索接口、操作或权限" class="endpoint-filter" />
           <div class="toolbar-actions">
@@ -1314,7 +1275,7 @@ onMounted(() => loadTab(activeTab.value))
         </MrrSectionCard>
       </el-tab-pane>
 
-      <el-tab-pane v-if="!isMaintenance" label="操作审计" name="audit">
+      <el-tab-pane v-if="!isMaintenance && canViewLogs" label="操作审计" name="audit">
         <div class="toolbar-row">
           <span>展示运维中心的写操作、失败请求和对应 requestId。</span>
           <div class="toolbar-actions">
@@ -1660,7 +1621,7 @@ onMounted(() => loadTab(activeTab.value))
 .diagnosis-form {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 var(--mrr-space-4);
+  gap: var(--mrr-space-3) var(--mrr-space-4);
   align-items: flex-end;
 }
 
@@ -1682,6 +1643,13 @@ onMounted(() => loadTab(activeTab.value))
 @media (max-width: 1100px) {
   .two-column-layout {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (min-width: 321px) and (max-width: 760px) {
+  .overview-dashboard--compact .overview-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--mrr-space-2);
   }
 }
 

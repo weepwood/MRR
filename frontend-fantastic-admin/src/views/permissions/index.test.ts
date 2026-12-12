@@ -18,6 +18,7 @@ const { getRoles, updateRole, confirmDanger, success, error } = vi.hoisted(() =>
 vi.mock('@/api/modules/user', () => ({ default: { getRoles, updateRole } }))
 vi.mock('@/composables/useDangerConfirm', () => ({ confirmDanger }))
 const session = vi.hoisted(() => ({ sessionEpoch: 1, isSessionVerified: true }))
+vi.mock('@/utils/session', () => ({ hasPermission: (key: string) => key === 'role:manage' }))
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => session }))
 vi.mock('element-plus', () => ({ ElMessage: { success, error } }))
 

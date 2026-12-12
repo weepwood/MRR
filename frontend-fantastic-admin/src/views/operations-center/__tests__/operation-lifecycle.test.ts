@@ -45,10 +45,17 @@ function deferred<T>() {
 const readiness = { mode: 'READ_WRITE', automaticReadOnly: false, checks: [] } as unknown as api.ReadinessSnapshot
 const snapshot = { readiness, runtime: {}, taskSummary: { counts: {} } } as api.OperationsOverview
 interface State {
+  imageForm: { imageId?: number, bah: string }
+  imageDiagnosis?: api.ImageSourceDiagnosis
+  runImageDiagnosis: () => Promise<void>
+  loadTasks: () => Promise<void>
   maintenance?: api.MaintenanceStatus
   maintenanceError: string
   permissionError: string
   operationPending: boolean
+  overview?: api.OperationsOverview
+  overviewFailed: boolean
+  taskFailed: boolean
   exportJobs: api.ExportCenterJob[]
   loading: { maintenance: boolean, tasks: boolean }
   enableMaintenance: () => Promise<void>
@@ -79,6 +86,37 @@ beforeEach(() => {
 })
 afterEach(() => wrappers.splice(0).forEach(w => w.unmount()))
 describe('运维操作归属', () => {
+  it('会话切换后，旧统计不得覆盖新任务的全局快照', async () => {
+    const pending = deferred<api.OperationsOverview>()
+    vi.mocked(api.getOperationsOverview).mockReturnValueOnce(pending.promise)
+    const vm = await setup('overview')
+    session.current.sessionEpoch++
+    vi.mocked(api.getExportCenter).mockResolvedValue([])
+    const refresh = vm.selectTab('tasks')
+    await flushPromises()
+    pending.resolve({ ...snapshot, generatedAt: 'previous' })
+    await refresh
+    expect(api.getOperationsOverview).toHaveBeenCalledTimes(2)
+    expect(vm.overview).toEqual(snapshot)
+  })
+
+  it('任务只查最近 200 条，列表与全局刷新失败分别保留最近成功结果', async () => {
+    const jobs = Array.from({ length: 201 }, (_, i) => ({ id: String(i), status: 'SUCCESS' }) as api.ExportCenterJob)
+    vi.mocked(api.getExportCenter).mockImplementation(async limit => jobs.slice(0, limit))
+    const vm = await setup('tasks')
+    expect(api.getExportCenter).toHaveBeenCalledWith(200)
+    expect(vm.exportJobs).toHaveLength(200)
+    vi.mocked(api.getOperationsOverview).mockRejectedValueOnce(new Error('synthetic'))
+    await vm.loadTasks()
+    expect(vm.overviewFailed).toBe(true)
+    expect(vm.overview).toEqual(snapshot)
+    expect(vm.taskFailed).toBe(false)
+    vi.mocked(api.getExportCenter).mockRejectedValueOnce(new Error('synthetic'))
+    await vm.loadTasks()
+    expect(vm.taskFailed).toBe(true)
+    expect(vm.exportJobs).toHaveLength(200)
+  })
+
   it('确认期间重复进入只执行一次', async () => {
     const vm = await setup()
     const gate = deferred<{ value: string }>()
@@ -255,4 +293,31 @@ describe('运维操作归属', () => {
     expect(vm.exportJobs).toEqual([])
     expect(vm.loading.tasks).toBe(false)
   })
+})
+
+it('更改诊断条件后拒绝迟到结果，撤权时清除上次结果且不再请求', async () => {
+  const vm = await setup('image')
+  const response = deferred<api.ImageSourceDiagnosis>()
+  vi.mocked(api.diagnoseImageSource).mockReturnValueOnce(response.promise)
+  vm.imageForm.imageId = 1
+  const first = vm.runImageDiagnosis()
+  vm.imageForm.imageId = 2
+  response.resolve({ found: true } as api.ImageSourceDiagnosis)
+  await first
+  expect(vm.imageDiagnosis).toBeUndefined()
+  vi.mocked(api.diagnoseImageSource).mockResolvedValue({ found: false } as api.ImageSourceDiagnosis)
+  await vm.runImageDiagnosis()
+  expect(vm.imageDiagnosis?.found).toBe(false)
+  vm.imageForm.bah = '123'
+  expect(vm.imageDiagnosis).toBeUndefined()
+  session.current.manage = false
+  await vm.runImageDiagnosis()
+  expect(api.diagnoseImageSource).toHaveBeenCalledTimes(2)
+})
+it('任务刷新同时读取全局统计与最近任务', async () => {
+  vi.mocked(api.getExportCenter).mockResolvedValue([])
+  const vm = await setup('tasks')
+  await vm.loadTasks()
+  expect(api.getExportCenter).toHaveBeenCalledTimes(2)
+  expect(api.getOperationsOverview).toHaveBeenCalledTimes(2)
 })

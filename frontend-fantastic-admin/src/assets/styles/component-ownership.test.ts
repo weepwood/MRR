@@ -157,7 +157,7 @@ describe('唯一基础控件归属', () => {
       'views/oss-browser/index.vue': 1, // Read-only scope
       'views/oss-migration/index.vue': 2, // Counts and result completeness
       'views/patients/components/PatientAnalyticsPanel.vue': 1, // Match category
-      'views/permissions/index.vue': 5, // Role/permission labels and removable chips
+      'views/permissions/index.vue': 2, // Role code and direct permission labels
       'views/settings/components/DeveloperSettings.vue': 1, // Input format hint
       'views/settings/components/ExternalLinksSettings.vue': 1, // Count
       'views/settings/components/ImageDirectoryRoutingSettings.vue': 1, // Rule source

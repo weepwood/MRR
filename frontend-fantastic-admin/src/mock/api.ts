@@ -36,7 +36,7 @@ let roles = [
     code: 'AUDITOR',
     name: '审计员',
     description: '查看日志、审计与统计数据',
-    permissions: 'audit:read,logs:read,statistics:read',
+    permissions: 'log:read,statistics:read',
     sortOrder: 2,
   },
   {
@@ -44,7 +44,7 @@ let roles = [
     code: 'OPERATOR',
     name: '操作员',
     description: '维护扫描记录与查看统计',
-    permissions: 'scan:read,scan:write,statistics:read',
+    permissions: 'record:edit,statistics:read',
     sortOrder: 3,
   },
 ]

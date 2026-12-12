@@ -532,6 +532,11 @@ test('运维筛选和 Nginx 命令在四档宽度内不遮挡', async ({ page })
 
   for (const width of [1440, 1100, 760, 390]) {
     await page.setViewportSize({ width, height: 900 })
+    if (width === 390) {
+      await page.getByRole('button', { name: '展开历史与网关详情' }).click()
+    }
+    await expect(ranges).toBeVisible()
+    await expect(page.locator('.nginx-config-status .mrr-status-tag')).toBeVisible()
     await expect.poll(() => page.evaluate(() => {
       function clean(root: string, selector: string, count: number) {
         const host = document.querySelector(root)!
@@ -574,4 +579,114 @@ test('诊断与维护独立挂载，切换保留查询与历史，不自动执�
   await page.goForward()
   await expect(page.getByRole('tab', { name: '权限矩阵' })).toHaveAttribute('aria-selected', 'true')
   expect(requests.every(request => request.startsWith('GET '))).toBe(true)
+})
+
+test('后台任务刷新会重新取全局统计，列表状态和范围显示中文', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  let updated = false
+  let summaries = 0
+  await page.route(overviewUrl, async (route) => {
+    const data = snapshot('READ_WRITE')
+    summaries++
+    data.taskSummary.active = updated ? 0 : 1
+    data.taskSummary.counts.SUCCESS = updated ? 201 : 200
+    await route.fulfill({ json: { code: 200, data } })
+  })
+  await page.route('**/api/v1/operations/exports*', route => route.fulfill({
+    json: { code: 200, data: [{ id: 'synthetic', scope: 'WHOLE_ARCHIVE', format: 'ZIP', status: updated ? 'SUCCESS' : 'PROCESSING', planned_count: 1, processed_count: updated ? 1 : 0 }] },
+  }))
+  await page.goto('/operations-center?tab=tasks')
+  const summary = page.locator('.task-summary')
+  await expect(summary.getByText('200', { exact: true })).toBeVisible()
+  const row = page.locator('.job-table .el-table__row').first()
+  await expect(row).toContainText('整份病案')
+  await expect(row).toContainText('处理中')
+  updated = true
+  await page.locator('.toolbar-row:visible').getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(row).toContainText('已完成')
+  await expect(summary.getByText('201', { exact: true })).toBeVisible()
+  expect(summaries).toBe(2)
+})
+
+test('修改诊断目标后丢弃原请求，允许重新诊断', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const endpoint = '**/api/v1/operations/image-source*'
+  await page.route(endpoint, async (route) => {
+    const response = await route.fetch()
+    await gate
+    await route.fulfill({ response })
+  }, { times: 1 })
+  await page.goto('/operations-center?tab=image')
+  const id = page.locator('.diagnosis-form .el-input-number input')
+  const start = page.getByRole('button', { name: '开始诊断' })
+  await id.fill('1')
+  const first = page.waitForRequest(endpoint)
+  await start.click()
+  await first
+  await id.fill('2')
+  await id.blur()
+  const complete = page.waitForResponse(endpoint)
+  release()
+  await complete
+  await expect(start).toBeEnabled()
+  await expect(page.getByText('找到图片', { exact: true })).toHaveCount(0)
+  await start.click()
+  await expect(page.getByText('未找到图片', { exact: true })).toBeVisible()
+  await expect(page.getByText(/本次诊断目标.*图片 ID 2/)).toBeVisible()
+})
+
+test('只读账号不能通过深链接打开编辑或影像诊断', async ({ page }) => {
+  const permissions = ['system:read', 'role:read']
+  const profile = { id: 72, username: 'synthetic-review', roleCode: 'DOCTOR', status: 'active', permissions, mustChangePassword: false }
+  await isolateLocalVisualSettings(page)
+  await page.addInitScript((user) => {
+    localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
+      app: { enablePermission: true, enableMotion: false },
+      menu: { mode: 'single' },
+    }))
+    localStorage.setItem('mrr:auth:schema-version', '1')
+    localStorage.setItem('mrr:auth:token', 'synthetic-review-token')
+    localStorage.setItem('mrr:auth:account', user.username)
+    localStorage.setItem('mrr:auth:profile', JSON.stringify(user))
+    localStorage.setItem('mrr:auth:permissions', JSON.stringify(user.permissions))
+  }, profile)
+  await page.route('**/api/v1/auth/me', route => route.fulfill({ json: { code: 200, data: profile } }))
+  const writes: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('/image-source') || (request.url().includes('/roles') && request.method() !== 'GET')) {
+      writes.push(request.method())
+    }
+  })
+  await page.goto('/permissions')
+  await expect(page.getByText(/仅可查看权限/)).toBeVisible()
+  await expect(page.locator('[data-edit-role]')).toHaveCount(0)
+  const expand = page.getByRole('button', { name: '查看全部权限' })
+  await expand.press('Enter')
+  await expect(page.locator('.role-card.admin .permission-groups')).toBeVisible()
+  await page.goto('/operations-center?tab=image')
+  await expect(page.getByRole('button', { name: '刷新看板' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '开始诊断' })).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: '操作审计' })).toHaveCount(0)
+  expect(writes).toEqual([])
+})
+
+test('窄屏按需打开运行历史，键盘可收起，异常提示始终可用', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 375, height: 900 })
+  await page.goto('/operations-center')
+  const metrics = page.locator('.overview-metrics .mrr-metric-card')
+  await expect(metrics).toHaveCount(4)
+  await expect.poll(() => metrics.evaluateAll(cards => new Set(cards.map(card => card.getBoundingClientRect().y)).size)).toBe(2)
+  const history = page.getByRole('region', { name: '运行历史排查区' })
+  await expect(page.locator('[aria-label=运行历史排查区]')).toHaveCount(0)
+  await page.locator('.investigation-grid').getByRole('button', { name: /运行历史/ }).click()
+  await expect(history).toBeFocused()
+  const collapse = page.getByRole('button', { name: '收起历史与网关详情' })
+  await collapse.press('Enter')
+  await expect(page.locator('[aria-label=运行历史排查区]')).toBeHidden()
+  await expect(page.locator('[aria-label=运行历史排查区]')).toHaveCount(1)
+  await expect(page.getByRole('button', { name: '展开历史与网关详情' })).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByText('待处理问题', { exact: true })).toBeVisible()
 })

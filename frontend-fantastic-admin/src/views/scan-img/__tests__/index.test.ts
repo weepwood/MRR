@@ -26,6 +26,7 @@ const imageList = [
 
 // el-image 用原生 img 转发 load/error，父组件的失败/重试逻辑走的仍是组件事件契约。
 const ElImageStub = {
+  name: 'GalleryImageStub',
   props: ['src'],
   emits: ['load', 'error', 'show', 'switch', 'close'],
   template: '<div class="el-image-stub"><img class="stub-img" :src="src" @load="$emit(\'load\', $event)" @error="$emit(\'error\', $event)"></div>',
@@ -125,6 +126,39 @@ describe('scan-img 查看器小修包', () => {
     expect(retriedThumb.find('.thumb-load-failed').exists()).toBe(false)
     expect(retriedThumb.find('.stub-img').exists()).toBe(true)
     wrapper.unmount()
+  })
+
+  it('全屏只预加载相邻页，换页、关闭及卸载释放旧引用', async () => {
+    const wrapper = await mountLoadedPage()
+    const requests: HTMLImageElement[] = []
+    vi.stubGlobal('Image', class {
+      constructor() {
+        const img = document.createElement('img')
+        requests.push(img)
+        return img
+      }
+    })
+    try {
+      const viewer = wrapper.get('.viewer-source').getComponent({ name: 'GalleryImageStub' })
+      const activeUrls = () => requests.filter(img => img.hasAttribute('src')).map(img => img.src)
+      viewer.vm.$emit('show')
+      await flushPromises()
+      expect(activeUrls()).toEqual([imageList[1].img_url])
+      viewer.vm.$emit('switch', 1)
+      await flushPromises()
+      expect(activeUrls()).toEqual([imageList[0].img_url, imageList[2].img_url])
+      viewer.vm.$emit('close')
+      await flushPromises()
+      expect(activeUrls()).toEqual([])
+      wrapper.get('.viewer-source').getComponent({ name: 'GalleryImageStub' }).vm.$emit('show')
+      await flushPromises()
+      expect(activeUrls()).toHaveLength(2)
+    }
+    finally {
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+    }
+    expect(requests.every(img => !img.hasAttribute('src'))).toBe(true)
   })
 
   it('主图加载失败显示 AppError，重试后恢复图片', async () => {

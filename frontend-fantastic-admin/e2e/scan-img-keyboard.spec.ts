@@ -242,3 +242,39 @@ test('不同视口下病案和类型列表可操作，预览区保留可用空�
     }
   }
 })
+
+test('千页病案仅挂载窗口内的缩略图，末页、切换视图及键盘定位保持一致', async ({ page }) => {
+  const data = Array.from({ length: 1000 }, (_, i) => ({
+    id: i + 1,
+    bah: '00800001',
+    pages: i + 1,
+    btype: i % 2 + 1,
+    img_url: `data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="30" height="40"%3E%3C/svg%3E#${i}`,
+  }))
+  await page.route('**/api/v1/img/00800001', route => route.fulfill({ json: { code: 200, data } }))
+  await submitIdCard(page, ID_CARD)
+  const thumbs = page.locator('.thumbs')
+  const items = thumbs.locator('.thumb-item')
+  await expect(items.first()).toHaveAttribute('aria-current', 'true')
+  const mounted = await items.count()
+  test.info().annotations.push({ type: 'mounted-thumbnails', description: String(mounted) })
+  expect(mounted).toBeLessThan(40)
+  await thumbs.evaluate((el) => { el.scrollTop = el.scrollHeight })
+  const last = thumbs.locator('[data-index="999"]')
+  await expect(last).toBeInViewport()
+  await last.click()
+  await expect(last).toHaveAttribute('aria-current', 'true')
+  await page.getByRole('button', { name: '列表', exact: true }).click()
+  await expect(last).toBeInViewport()
+  expect(await thumbs.locator('.thumb-row').count()).toBeLessThan(40)
+  await last.focus()
+  await page.keyboard.press('ArrowUp')
+  const previous = thumbs.locator('[data-index="998"]')
+  await expect(previous).toBeFocused()
+  await expect(previous).toHaveAttribute('aria-current', 'true')
+  await page.getByRole('button', { name: '缩略图', exact: true }).click()
+  await expect(previous).toBeInViewport()
+  await record(page, '00800002').click()
+  await expect(items).toHaveCount(6)
+  await expect(items.first()).toBeInViewport()
+})

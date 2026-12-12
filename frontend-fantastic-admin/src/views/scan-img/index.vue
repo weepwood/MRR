@@ -12,7 +12,7 @@ import MrrTooltip from '@/components/MrrTooltip/index.vue'
 import { getMedicalRecordTypeLabel, MEDICAL_RECORD_TYPE_CODES } from '@/constants/medical-record-types'
 import { Z_INDEX } from '@/constants/z-index'
 import { observeImageEncounter, readEncounterIdentity } from '@/utils/encounter-read-identity'
-import { isMotionEnabled } from '@/utils/motion-preference'
+import ThumbWindow from './ThumbWindow.vue'
 
 defineOptions({ name: 'ScanImgPage' })
 
@@ -64,20 +64,11 @@ const selectedRecord = ref<PatientSearchRecord | null>(null)
 const selectedImageIndex = ref(0)
 // @ts-expect-error 仅在模板中通过 ref="viewerContainer" 绑定，脚本内不直接读取
 const viewerContainer = ref<HTMLElement | null>(null)
-const thumbsContainer = ref<HTMLElement | null>(null)
+const thumbWindow = ref<{ reveal: (index: number, focus?: boolean) => void, containsFocus: () => boolean | undefined }>()
 // @ts-expect-error 仅在模板中通过 ref="viewerSplitRef" 绑定，脚本内不直接读取
 const viewerSplitRef = ref<HTMLElement | null>(null)
-const thumbRefs = ref<(HTMLElement | null)[]>([])
-
-// ==================== 布局和视图模式 ====================
-const thumbsPaneMin = 130
-const gridGap = 8
-const singleThumbMinWidth = 130
-const thumbsPaneWidth = ref(200)
 const THUMBS_VIEW_MODE_KEY = 'pmr.thumbsViewMode'
 const thumbsViewMode = ref<'icons' | 'details'>('icons')
-const LAYOUT_MODE_KEY = 'pmr.thumbsLayoutMode'
-const thumbsLayoutMode = ref<'grid-1' | 'grid-2' | 'grid-3'>('grid-1')
 
 // ==================== 类型选择器 ====================
 const showTypePicker = ref(false)
@@ -117,12 +108,6 @@ const filteredImages = computed(() =>
 
 const isLoading = computed(() => loading.value)
 
-const thumbsPaneMax = computed(() => singleThumbMinWidth * 3 + gridGap * 2 + 16)
-const thumbsColumns = computed(() => {
-  const c = Math.floor(thumbsPaneWidth.value / singleThumbMinWidth)
-  return Math.min(3, Math.max(1, c))
-})
-
 const typeDisplayList = computed(() => {
   const counts = new Map<number, number>()
   for (const img of images.value) {
@@ -140,16 +125,14 @@ const isPreviewOpen = ref(false)
 const previewCurrentIndex = ref(0)
 const currentPreviewImage = computed<GalleryImage | null>(() => filteredImages.value[previewCurrentIndex.value] || null)
 
-async function onViewerShow() {
+function onViewerShow() {
   isPreviewOpen.value = true
   previewCurrentIndex.value = selectedImageIndex.value
-  await preloadAroundIndex(previewCurrentIndex.value, 1)
 }
 
-async function onViewerSwitch(newIndex: number) {
+function onViewerSwitch(newIndex: number) {
   if (typeof newIndex === 'number' && Number.isFinite(newIndex)) {
     previewCurrentIndex.value = newIndex
-    await preloadAroundIndex(previewCurrentIndex.value, 1)
   }
 }
 
@@ -185,10 +168,6 @@ async function loadImages() {
     })
     selectedType.value = 'all'
     selectedImageIndex.value = 0
-    await nextTick()
-    if (!isCurrent()) { return }
-    setupThumbObserver()
-    ensureCurrentImageBlob()
   }
   catch {
     if (isCurrent()) { errorMsg.value = '图片加载失败，请重试' }
@@ -248,7 +227,9 @@ function selectRecord(rec: PatientSearchRecord) {
 function selectImage(idx: number, source: 'keyboard' | 'click' = 'keyboard') {
   selectedImageIndex.value = idx
   hideTypePicker()
-  nextTick().then(() => scrollActiveThumbIntoView(source))
+  if (source === 'keyboard') {
+    thumbWindow.value?.reveal(idx, thumbWindow.value.containsFocus())
+  }
 }
 
 function goPrevImage() {
@@ -260,17 +241,6 @@ function goNextImage() {
   const total = filteredImages.value.length
   if (total === 0 || selectedImageIndex.value >= total - 1) { return }
   selectImage(selectedImageIndex.value + 1, 'keyboard')
-}
-
-function scrollActiveThumbIntoView(source: string = 'keyboard') {
-  const container = thumbsContainer.value
-  const idx = selectedImageIndex.value
-  const el = thumbRefs.value[idx]
-  if (!container || !el) { return }
-  if (thumbsColumns.value > 1 && source !== 'keyboard') { return }
-  if (container.scrollHeight <= container.clientHeight) { return }
-  const targetTop = el.offsetTop - (container.clientHeight - el.clientHeight) / 2
-  container.scrollTo({ top: Math.max(0, targetTop), behavior: isMotionEnabled() ? 'smooth' : 'auto' })
 }
 
 // ==================== 键盘和滚轮 ====================
@@ -335,21 +305,10 @@ function isRecordClickable(row: PatientSearchRecord) {
 }
 
 // ==================== 类型选择 ====================
-async function onSelectType(type: number | 'all') {
-  const previous = selectedType.value
+function onSelectType(type: number | 'all') {
   selectedType.value = type
   selectedImageIndex.value = 0
-  try {
-    await nextTick()
-    try {
-      if (thumbsContainer.value) { thumbsContainer.value.scrollTo({ top: 0, left: 0, behavior: 'auto' }) }
-    }
-    catch {}
-  }
-  catch {
-    selectedType.value = previous
-    ElMessage.error('类型切换失败')
-  }
+  nextTick(() => thumbWindow.value?.reveal(0))
 }
 
 // ==================== 工具函数 ====================
@@ -391,127 +350,26 @@ function retryMainImage() {
   mainImageRetryCount.value++
 }
 
-// ==================== 按需加载和预加载 ====================
-async function ensureBlobForImage(img: GalleryImage) {
-  if (!img || !img.cx || img.blobUrl) { return }
-  try { img.blobUrl = img.cx }
-  catch {}
-}
-
-function ensureCurrentImageBlob() {
-  const img = currentImage.value
-  if (img) { ensureBlobForImage(img) }
-}
-
-const preloadedUrlSet = new Set<string>()
-// 预加载缓存必须有上限：只增不减会让长会话内存单调增长（VIEWER-05）。Set 保持插入序，超限删最早加入的即 LRU 近似。
-const PRELOADED_URL_LIMIT = 12
-function trackPreloadedUrl(url: string) {
-  preloadedUrlSet.add(url)
-  while (preloadedUrlSet.size > PRELOADED_URL_LIMIT) {
-    const oldest = preloadedUrlSet.values().next().value as string | undefined
-    if (oldest === undefined) { break }
-    preloadedUrlSet.delete(oldest)
+// 全屏组件负责当前页。只保留相邻两页，切换病案、关闭或卸载时释放引用。
+watch([isPreviewOpen, previewCurrentIndex, filteredImages], ([open, index, rows], _, onCleanup) => {
+  if (!open) { return }
+  const pending: HTMLImageElement[] = []
+  onCleanup(() => pending.forEach(image => image.removeAttribute('src')))
+  for (const neighbor of [index - 1, index + 1]) {
+    const url = rows[neighbor]?.blobUrl
+    if (!url) { continue }
+    const image = new Image()
+    image.decoding = 'async'
+    image.src = url
+    pending.push(image)
   }
-}
-
-async function preloadImageUrl(url: string) {
-  try {
-    if (!url || preloadedUrlSet.has(url)) { return }
-    await new Promise<void>((resolve) => {
-      try {
-        const img = new Image()
-        img.decoding = 'async'
-        img.loading = 'eager'
-        img.src = url
-        if (typeof img.decode === 'function') {
-          img.decode().then(() => resolve()).catch(() => resolve())
-        }
-        else {
-          img.onload = () => resolve()
-          img.onerror = () => resolve()
-        }
-      }
-      catch { resolve() }
-    })
-    trackPreloadedUrl(url)
-  }
-  catch {}
-}
-
-async function preloadAroundIndex(centerIndex: number, radius = 1) {
-  const total = filteredImages.value.length
-  if (total === 0) { return }
-  const start = Math.max(0, centerIndex - radius)
-  const end = Math.min(total - 1, centerIndex + radius)
-  const tasks: Promise<void>[] = []
-  for (let i = start; i <= end; i++) {
-    const it = filteredImages.value[i]
-    const url = it && (it.blobUrl || it.cx)
-    if (url) { tasks.push(preloadImageUrl(url)) }
-  }
-  try { await Promise.all(tasks) }
-  catch {}
-}
-
-let thumbIO: IntersectionObserver | null = null
-let resizeObserver: ResizeObserver | null = null
-function setupThumbObserver() {
-  try { if (thumbIO) { thumbIO.disconnect(); thumbIO = null } }
-  catch {}
-  if (!('IntersectionObserver' in window)) {
-    const preload = Math.min(12, filteredImages.value.length)
-    for (let i = 0; i < preload; i++) { ensureBlobForImage(filteredImages.value[i]) }
-    return
-  }
-  thumbIO = new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      if (entry.isIntersecting) {
-        const el = entry.target
-        const idxAttr = el && (el as HTMLElement).getAttribute ? (el as HTMLElement).getAttribute('data-index') : null
-        const idx = idxAttr ? Number(idxAttr) : -1
-        const img = filteredImages.value[idx]
-        if (img) { ensureBlobForImage(img) }
-        if (thumbIO && el) { thumbIO.unobserve(el) }
-      }
-    }
-  }, { root: thumbsContainer.value || null, rootMargin: '100px', threshold: 0.01 })
-  nextTick(() => {
-    thumbRefs.value.forEach((el) => {
-      if (el && thumbIO) { thumbIO.observe(el) }
-    })
-  })
-}
-
-// ==================== 布局 ====================
-function applyThumbsLayout() {
-  if (thumbsLayoutMode.value === 'grid-1') {
-    thumbsPaneWidth.value = Math.max(thumbsPaneMin, singleThumbMinWidth + 16)
-  }
-  else if (thumbsLayoutMode.value === 'grid-2') {
-    thumbsPaneWidth.value = Math.min(thumbsPaneMax.value, singleThumbMinWidth * 2 + gridGap + 16)
-  }
-  else if (thumbsLayoutMode.value === 'grid-3') {
-    thumbsPaneWidth.value = Math.min(thumbsPaneMax.value, singleThumbMinWidth * 3 + gridGap * 2 + 16)
-  }
-}
-
-function onWindowResize() {
-  try {
-    if (thumbsContainer.value) { thumbsPaneWidth.value = thumbsContainer.value.clientWidth || thumbsPaneWidth.value }
-  }
-  catch {}
-}
+})
 
 // ==================== 视图模式 ====================
 function setThumbsViewMode(mode: 'icons' | 'details') {
   thumbsViewMode.value = mode
   try { localStorage.setItem(THUMBS_VIEW_MODE_KEY, mode) }
   catch {}
-  nextTick().then(() => {
-    setupThumbObserver()
-    scrollActiveThumbIntoView('keyboard')
-  })
 }
 
 // ==================== 类型修改 ====================
@@ -540,31 +398,11 @@ async function onPickType(newType: number) {
 // ==================== 生命周期 ====================
 onMounted(async () => {
   try {
-    const saved = localStorage.getItem(LAYOUT_MODE_KEY)
-    if (saved === 'grid-1' || saved === 'grid-2' || saved === 'grid-3') { thumbsLayoutMode.value = saved }
-  }
-  catch {}
-  applyThumbsLayout()
-  try {
     const savedMode = localStorage.getItem(THUMBS_VIEW_MODE_KEY)
     if (savedMode === 'icons' || savedMode === 'details') { thumbsViewMode.value = savedMode }
   }
   catch {}
   window.addEventListener('keydown', onKeyDown, { passive: false })
-  window.addEventListener('resize', onWindowResize)
-  try {
-    if (window.ResizeObserver && thumbsContainer.value) {
-      resizeObserver = new ResizeObserver(() => {
-        try {
-          if (thumbsContainer.value) { thumbsPaneWidth.value = thumbsContainer.value.clientWidth || thumbsPaneWidth.value }
-        }
-        catch {}
-      })
-      resizeObserver.observe(thumbsContainer.value)
-    }
-  }
-  catch {}
-
   // 核心入口：以身份证号触发查询
   if (idCardParam.value) {
     await searchByIdCard(idCardParam.value)
@@ -581,35 +419,17 @@ onBeforeUnmount(() => {
 })
 
 onUnmounted(() => {
-  window.removeEventListener('resize', onWindowResize)
   window.removeEventListener('keydown', onKeyDown)
-  try { if (thumbIO) { thumbIO.disconnect(); thumbIO = null } }
-  catch {}
-  try { if (resizeObserver) { resizeObserver.disconnect(); resizeObserver = null } }
-  catch {}
 })
 
 // ==================== 监听器 ====================
-watch(filteredImages, async () => {
-  await nextTick()
-  if (disposed) { return }
-  const maxIndex = Math.max(0, filteredImages.value.length - 1)
-  if (selectedImageIndex.value > maxIndex) { selectedImageIndex.value = 0 }
-  try {
-    if (thumbsContainer.value) { thumbsContainer.value.scrollTo({ top: 0, left: 0, behavior: 'auto' }) }
-  }
-  catch {}
-  setupThumbObserver()
+watch(filteredImages, (items) => {
+  if (selectedImageIndex.value >= items.length) { selectedImageIndex.value = 0 }
 })
 
-watch(thumbsLayoutMode, (mode) => {
-  try { localStorage.setItem(LAYOUT_MODE_KEY, mode) }
-  catch {}
-})
-watch(selectedImageIndex, () => {
+watch(currentImage, () => {
   // 切到另一张图时主图失败态必须复位，否则新图会被上一张的失败占位误伤。
   mainImageFailed.value = false
-  ensureCurrentImageBlob()
 })
 </script>
 
@@ -723,13 +543,12 @@ watch(selectedImageIndex, () => {
         <!-- 图片查看器分割区域 -->
         <div ref="viewerSplitRef" class="viewer-split">
           <!-- 缩略图区域 -->
-          <div ref="thumbsContainer" class="thumbs">
+          <ThumbWindow ref="thumbWindow" :key="thumbsViewMode" v-slot="{ rows }" :items="filteredImages" :selected="selectedImageIndex" :mode="thumbsViewMode">
             <!-- 图标视图模式 -->
             <template v-if="thumbsViewMode === 'icons'">
               <div
-                v-for="(img, idx) in filteredImages"
-                :key="img.cx || img.id || idx"
-                :ref="(el: any) => { thumbRefs[idx] = el }"
+                v-for="{ data: img, index: idx } in rows"
+                :key="img.id ?? idx"
                 class="thumb-item"
                 :class="{ active: idx === selectedImageIndex }"
                 :data-index="idx"
@@ -774,9 +593,8 @@ watch(selectedImageIndex, () => {
             <!-- 列表视图模式 -->
             <template v-else>
               <div
-                v-for="(img, idx) in filteredImages"
-                :key="img.cx || img.id || idx"
-                :ref="(el: any) => { thumbRefs[idx] = el }"
+                v-for="{ data: img, index: idx } in rows"
+                :key="img.id ?? idx"
                 class="thumb-row"
                 :class="{ active: idx === selectedImageIndex }"
                 :data-index="idx"
@@ -798,7 +616,7 @@ watch(selectedImageIndex, () => {
             <div v-if="!filteredImages.length && !isLoading" class="thumbs-empty">
               {{ idSearchResults.length ? '暂无图片' : '请先选择左侧病案' }}
             </div>
-          </div>
+          </ThumbWindow>
 
           <!-- 主视图区域 -->
           <div class="main-view">
@@ -1124,9 +942,6 @@ watch(selectedImageIndex, () => {
 
 /* ==================== 缩略图区域 ==================== */
 .thumbs {
-  display: grid;
-  gap: var(--mrr-space-2);
-  align-content: start;
   width: 200px;
   min-width: 200px;
   max-width: 360px;
@@ -1163,11 +978,21 @@ watch(selectedImageIndex, () => {
 .thumb-image {
   width: 100%;
   height: 100%;
+  min-height: 0;
   object-fit: contain;
   background: var(--mrr-muted);
   border-radius: max(0px, calc(var(--mrr-radius-sm) - 2px));
   opacity: 1;
   transition: opacity var(--mrr-motion-move) var(--mrr-ease-out);
+}
+
+.thumb-meta,
+.thumb-row-info {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .thumb-meta {

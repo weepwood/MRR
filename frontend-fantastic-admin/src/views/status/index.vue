@@ -5,9 +5,8 @@ import type {
   SystemStatusIncident,
   SystemStatusSummary,
 } from '@/api/modules/system-status'
-import type { ECOption } from '@/plugins/echarts'
 import dayjs from 'dayjs'
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import {
   getDailySystemAvailability,
   getMinuteSystemAvailability,
@@ -15,10 +14,8 @@ import {
   getSystemStatusSummary,
 } from '@/api/modules/system-status'
 import serverLogo from '@/assets/images/server.svg'
-import MrrChart from '@/components/charts/MrrChart.vue'
-import { mrrChartColorToken } from '@/config/chart-theme'
 import useVisibleInterval from '@/utils/composables/useVisibleInterval'
-import { buildTimeline, DAY_MINUTES, minuteLabel, overlapsRun } from './timeline'
+import { buildEventRows, buildTimeline, DAY_MINUTES, minuteLabel } from './timeline'
 
 defineOptions({ name: 'PublicSystemStatusPage' })
 
@@ -41,14 +38,35 @@ const hoveredDay = ref<DailySystemAvailability>()
 const focusedDay = ref<string>()
 const tabDate = computed(() => focusedDay.value ?? selectedDate.value ?? daily.value.at(-1)?.date)
 const hasCoverage = computed(() => (summary.value?.monitoredSeconds ?? 0) > 0)
-const dayPreview = computed(() => hoveredDay.value ?? daily.value.find(item => item.date === selectedDate.value) ?? daily.value.at(-1))
+const hintX = ref(0)
+const hintY = ref(0)
+const dismissedDay = ref<string>()
+
+function previewDay(item: DailySystemAvailability, event: Event) {
+  const cell = event.currentTarget as HTMLElement
+  const track = cell.parentElement
+  if (!track || dismissedDay.value === item.date) { return }
+  const position = cell.getBoundingClientRect()
+  const box = track.getBoundingClientRect()
+  hintX.value = position.left + position.width / 2 - box.left
+  hintY.value = box.bottom - position.top + 8
+  hoveredDay.value = item
+}
+
+function hideDay() {
+  hoveredDay.value = undefined
+  dismissedDay.value = undefined
+}
+
+function dismissDay(date: string) {
+  dismissedDay.value = date
+  hoveredDay.value = undefined
+}
 const loadedDate = ref(currentDate())
 const detailDate = computed(() => selectedDate.value ?? loadedDate.value)
-const showMinutes = ref(false)
-const selectedRun = ref<number>()
 const timeline = computed(() => buildTimeline(detailDate.value, minutes.value))
 const stateLabels = { UP: '正常', DOWN: '异常', NO_DATA: '未采样' }
-const tickMinutes = [0, 360, 720, 1080, DAY_MINUTES]
+const tickMinutes = Array.from({ length: 25 }, (_, hour) => hour * 60)
 let minuteRequestVersion = 0
 
 function currentDate() {
@@ -69,85 +87,13 @@ const filteredIncidents = computed(() => {
     return incidentEnd.isAfter(dayStart) && incidentStart.isBefore(dayEnd)
   })
 })
-const outages = computed(() => timeline.value.runs
-  .filter(run => run.status === 'DOWN')
-  .map(run => ({
-    ...run,
-    matches: filteredIncidents.value.flatMap((incident, index) => overlapsRun(incident, detailDate.value, run) ? [index] : []),
-  })))
-const linkedRuns = computed(() => {
-  const results = new Map<number, number>()
-  if (!minuteFailed.value && !minuteLoading.value) {
-    for (const outage of outages.value) {
-      for (const index of outage.matches) {
-        if (!results.has(index)) { results.set(index, outage.start) }
-      }
-    }
-  }
-  return results
-})
+const eventRows = computed(() => buildEventRows(
+  detailDate.value,
+  minuteLoading.value || minuteFailed.value ? [] : timeline.value.runs,
+  filteredIncidents.value,
+))
+const anomalyCount = computed(() => timeline.value.runs.filter(run => run.status === 'DOWN').length)
 
-async function locate(start: number, target: string) {
-  selectedRun.value = start
-  if (target === 'minute') { showMinutes.value = true }
-  await nextTick()
-  const element = document.getElementById(target === 'minute' ? `minute-${start}` : target)
-  element?.focus({ preventScroll: true })
-  element?.scrollIntoView({ block: 'center', inline: 'nearest' })
-}
-
-const minuteHourLabels = Array.from({ length: 24 }, (_, hour) => minuteLabel(hour * 60))
-const hourlyAvailability = computed(() => minuteHourLabels.map((label, index) => {
-  const hourMinutes = timeline.value.cells.slice(index * 60, index * 60 + 60)
-  const monitoredMinutes = hourMinutes.filter(state => state !== 'NO_DATA')
-  const uptimeMinutes = monitoredMinutes.filter(state => state === 'UP').length
-  return {
-    label,
-    uptimePercentage: monitoredMinutes.length
-      ? Math.round(uptimeMinutes * 100_000 / monitoredMinutes.length) / 1_000
-      : null,
-  }
-}))
-const hasHourlyAvailability = computed(() => hourlyAvailability.value.some(item => item.uptimePercentage !== null))
-const hourlyAvailabilityChart = computed<ECOption>(() => ({
-  animation: false,
-  tooltip: {
-    trigger: 'axis',
-    valueFormatter: value => value === '-' ? '暂无数据' : `${value}%`,
-  },
-  grid: {
-    top: 24,
-    right: 20,
-    bottom: 28,
-    left: 18,
-    containLabel: true,
-  },
-  xAxis: {
-    type: 'category',
-    boundaryGap: false,
-    data: hourlyAvailability.value.map(item => item.label),
-    axisLabel: { hideOverlap: true, margin: 12 },
-    splitLine: { show: false },
-  },
-  yAxis: {
-    type: 'value',
-    min: 0,
-    max: 100,
-    axisLabel: { formatter: '{value}%' },
-  },
-  series: [{
-    name: '可用率',
-    type: 'line',
-    data: hourlyAvailability.value.map(item => item.uptimePercentage ?? '-'),
-    smooth: false,
-    showSymbol: true,
-    symbol: 'circle',
-    symbolSize: 6,
-    lineStyle: { width: 2.5, color: mrrChartColorToken('primary') },
-    itemStyle: { color: mrrChartColorToken('primary') },
-    areaStyle: { color: mrrChartColorToken('primary'), opacity: 0.12 },
-  }],
-}))
 const statusCopy = computed(() => {
   if (currentState.value === 'UP') {
     return {
@@ -283,9 +229,7 @@ function dailyCellStyle(item: DailySystemAvailability) {
 
 async function selectDay(date: string | null) {
   selectedDate.value = date
-  selectedRun.value = undefined
   const requested = date ?? currentDate()
-  hoveredDay.value = undefined
   minuteLoading.value = true
   minuteFailed.value = false
   const requestVersion = ++minuteRequestVersion
@@ -419,7 +363,7 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
             </article>
           </section>
 
-          <div v-if="daily.length" class="daily-track" role="group" aria-label="按方向键查看日期，回车筛选" @mouseleave="hoveredDay = undefined">
+          <div v-if="daily.length" class="daily-track" role="group" aria-label="按方向键查看日期，回车筛选" @mouseleave="hideDay">
             <button
               v-for="(item, index) in daily"
               :key="item.date"
@@ -430,16 +374,23 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
                 { 'is-selected': selectedDate === item.date },
               ]"
               :tabindex="tabDate === item.date ? 0 : -1"
-              :title="dailyTitle(item)"
               :aria-label="dailyTitle(item)"
               :aria-pressed="selectedDate === item.date"
               :style="dailyCellStyle(item)"
-              @mouseenter="hoveredDay = item"
-              @focus="hoveredDay = item; focusedDay = item.date"
-              @blur="hoveredDay = undefined"
+              @mouseenter="previewDay(item, $event)"
+              @pointerdown="previewDay(item, $event)"
+              @focus="previewDay(item, $event)"
+              @blur="hideDay"
+              @keydown.esc="dismissDay(item.date)"
               @keydown="moveDay($event, index)"
               @click="selectDay(selectedDate === item.date ? null : item.date)"
             />
+            <span
+              v-if="hoveredDay"
+              class="day-tooltip"
+              aria-hidden="true"
+              :style="{ '--hint-x': `${hintX}px`, 'bottom': `${hintY}px` }"
+            >{{ dailyTitle(hoveredDay) }}</span>
           </div>
           <p v-else class="no-records">
             暂无每日记录
@@ -447,10 +398,6 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
           <div v-if="daily.length" class="track-labels">
             <span>{{ daily.at(0)?.date ?? '—' }}</span>
             <span>{{ daily.at(-1)?.date ?? '—' }}</span>
-          </div>
-          <div v-if="dayPreview" class="day-preview">
-            <span>{{ dailyTitle(dayPreview) }}</span>
-            <span>选择日期可查看当天明细</span>
           </div>
         </section>
 
@@ -477,7 +424,7 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
                 <span><i class="key-down" />异常 {{ timeline.counts.DOWN }} 分钟</span>
                 <span><i class="key-empty" />未采样 {{ timeline.counts.NO_DATA }} 分钟</span>
               </div>
-              <svg viewBox="0 0 1440 1" preserveAspectRatio="none" role="img" :aria-label="`${detailDate} 全天运行时间轴，${outages.length} 段异常，${timeline.counts.NO_DATA} 分钟未采样`">
+              <svg viewBox="0 0 1440 1" preserveAspectRatio="none" role="img" :aria-label="`${detailDate} 全天运行时间轴，${anomalyCount} 段异常，${timeline.counts.NO_DATA} 分钟未采样`">
                 <rect
                   v-for="run in timeline.runs"
                   :key="run.start"
@@ -490,109 +437,57 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
                 </rect>
               </svg>
               <div class="track-axis" aria-hidden="true">
-                <span v-for="tick in tickMinutes" :key="tick">{{ minuteLabel(tick) }}</span>
+                <span
+                  v-for="tick in tickMinutes"
+                  :key="tick"
+                  class="hour-tick"
+                  :class="{ 'is-major': tick % 360 === 0 }"
+                  :style="{ left: `${tick * 100 / DAY_MINUTES}%` }"
+                >
+                  <span v-if="tick % 180 === 0">{{ minuteLabel(tick) }}</span>
+                </span>
               </div>
-              <div v-if="outages.length" class="outage-list" aria-label="异常分钟段">
-                <div v-for="run in outages" :key="run.start" class="outage-entry">
-                  <button
-                    :id="`outage-${run.start}`"
-                    type="button"
-                    class="outage-link"
-                    :class="{ 'is-linked': selectedRun === run.start }"
-                    @click="locate(run.start, run.matches.length ? `incident-${run.matches[0]}` : 'minute')"
-                  >
-                    <i class="i-lucide:triangle-alert" aria-hidden="true" />
-                    {{ minuteLabel(run.start) }}–{{ minuteLabel(run.end) }}
-                    <span>{{ run.end - run.start }} 分钟 · {{ run.matches.length ? '查看事件' : '查看分钟' }}</span>
-                  </button>
-                  <button v-for="(index, order) in run.matches.slice(1)" :key="index" type="button" class="incident-jump" @click="locate(run.start, `incident-${index}`)">
-                    {{ minuteLabel(run.start) }} · 事件 {{ order + 2 }}
-                  </button>
-                </div>
-              </div>
-              <p class="track-hint">
-                {{ timeline.counts.NO_DATA === DAY_MINUTES ? '当天暂无有效采样。' : '按分钟标记，分钟内出现异常即计入；实际中断时长以事件记录为准。' }}
+              <p v-if="timeline.counts.NO_DATA === DAY_MINUTES" class="track-hint">
+                当天暂无有效采样。
               </p>
             </section>
-            <div class="detail-grid" :class="{ 'is-open': showMinutes }">
-              <section class="availability-chart-card">
-                <h3>每小时可用率</h3>
-                <p>按已监控分钟计算，未采样时段留空。</p>
-                <MrrChart
-                  :option="hourlyAvailabilityChart"
-                  :empty="!hasHourlyAvailability"
-                  empty-description="当天暂无可用率数据"
-                  :height="showMinutes ? 278 : 204"
-                  :aria-label="`${detailDate} 可用率趋势图`"
-                />
-              </section>
-              <section class="minute-history-card">
-                <button type="button" class="minute-toggle" :aria-expanded="showMinutes" aria-controls="minute-detail" @click="showMinutes = !showMinutes">
-                  <i class="i-lucide:grid-3x3" aria-hidden="true" />
-                  {{ showMinutes ? '收起分钟明细' : '展开分钟明细' }}
-                  <i :class="showMinutes ? 'i-lucide:chevron-up' : 'i-lucide:chevron-down'" aria-hidden="true" />
-                </button>
-                <div id="minute-detail" :hidden="!showMinutes">
-                  <template v-if="showMinutes">
-                    <p>每格一分钟 · 正常为绿，异常为红，未采样为灰。</p>
-                    <div v-memo="[timeline, detailDate]" class="minute-track-wrapper">
-                      <div class="minute-hour-labels" aria-hidden="true">
-                        <span v-for="hour in minuteHourLabels" :key="hour">{{ hour }}</span>
-                      </div>
-                      <div class="minute-track">
-                        <span
-                          v-for="(state, offset) in timeline.cells"
-                          :id="`minute-${offset}`"
-                          :key="offset"
-                          class="minute-cell"
-                          :class="`is-${state.toLowerCase().replace('_', '-')}`"
-                          :tabindex="state === 'DOWN' ? -1 : undefined"
-                          :title="`${detailDate} ${minuteLabel(offset)} · ${stateLabels[state]}`"
-                          :aria-label="`${detailDate} ${minuteLabel(offset)} · ${stateLabels[state]}`"
-                        />
-                      </div>
-                    </div>
-                  </template>
-                </div>
-              </section>
-            </div>
           </template>
         </section>
 
-        <section class="incidents-card">
+        <section class="incidents-card" aria-label="异常运行区间">
           <div class="section-heading">
-            <div>
-              <h2>{{ selectedDate ? `${selectedDate} 异常运行区间` : '异常运行区间' }}</h2>
-              <p>{{ selectedDate ? '仅展示与所选日期有时间重叠的异常区间。' : '仅展示系统自动检测或根据心跳中断推断出的异常时间段。' }}</p>
-            </div>
-            <span class="event-count">{{ filteredIncidents.length }} 条</span>
+            <h2>{{ selectedDate ? `${selectedDate} 异常运行区间` : '异常运行区间' }}</h2>
+            <span class="event-count">{{ eventRows.length }} 条</span>
           </div>
-
-          <div v-if="filteredIncidents.length" class="incident-list">
-            <article v-for="(incident, index) in filteredIncidents" :id="`incident-${index}`" :key="`${incident.startedAt}-${incident.endedAt}`" class="incident-row" tabindex="-1">
+          <div v-if="eventRows.length" class="incident-list">
+            <article v-for="row in eventRows" :key="row.key" class="incident-row" :data-source="row.source">
               <span class="incident-marker" aria-hidden="true" />
-              <div class="incident-copy">
-                <div>
-                  <strong>{{ incident.reason }}</strong>
-                  <span v-if="incident.ongoing" class="ongoing-tag">处理中</span>
+              <template v-if="row.source === 'record'">
+                <div class="incident-copy">
+                  <div>
+                    <strong>{{ row.incident.reason }}</strong>
+                    <span v-if="row.incident.ongoing" class="ongoing-tag">处理中</span>
+                  </div>
+                  <p>
+                    {{ formatDateTime(row.incident.startedAt) }}
+                    <span>至</span>
+                    {{ row.incident.ongoing ? '仍在持续' : formatDateTime(row.incident.endedAt) }}
+                  </p>
                 </div>
-                <p>
-                  {{ formatDateTime(incident.startedAt) }}
-                  <span>至</span>
-                  {{ incident.ongoing ? '仍在持续' : formatDateTime(incident.endedAt) }}
-                </p>
-                <button v-if="linkedRuns.has(index)" type="button" class="incident-jump" @click="locate(linkedRuns.get(index)!, `outage-${linkedRuns.get(index)}`)">
-                  定位时段 · {{ minuteLabel(linkedRuns.get(index)!) }}
-                </button>
-              </div>
-              <strong class="incident-duration">{{ formatDuration(incident.durationSeconds) }}</strong>
+                <strong class="incident-duration">{{ formatDuration(row.incident.durationSeconds) }}</strong>
+              </template>
+              <template v-else>
+                <div class="incident-copy">
+                  <strong>分钟采样异常</strong>
+                  <p>{{ detailDate }} {{ minuteLabel(row.start) }}–{{ minuteLabel(row.end) }} · 暂无对应事件，实际中断时长未知</p>
+                </div>
+                <strong class="incident-duration">{{ row.end - row.start }} 个异常分钟</strong>
+              </template>
             </article>
           </div>
-          <div v-else class="empty-incidents">
-            <i class="i-lucide:shield-check" aria-hidden="true" />
-            <strong>{{ selectedDate ? '当天没有异常记录' : '查询范围内没有异常记录' }}</strong>
-            <p>{{ selectedDate ? '可选择其他日期或查看全部异常记录。' : '系统将在检测到状态变化后自动记录异常区间。' }}</p>
-          </div>
+          <p v-else class="no-records">
+            {{ minuteFailed || minuteLoading ? '暂无事件记录，分钟数据尚未取得。' : '没有异常事件记录' }}
+          </p>
         </section>
       </template>
 
@@ -761,8 +656,7 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 }
 
 .state-copy p,
-.section-heading p,
-.empty-incidents p {
+.section-heading p {
   margin: var(--mrr-space-2) 0 0;
   font-size: var(--mrr-font-size-sm);
   line-height: 1.65;
@@ -858,21 +752,6 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
   padding: var(--mrr-card-inset);
 }
 
-.detail-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--mrr-space-6);
-  padding-top: var(--mrr-space-4);
-  margin-top: var(--mrr-space-4);
-  border-top: 1px solid var(--mrr-border);
-}
-
-.detail-grid h3 {
-  margin: 0;
-  font-size: var(--mrr-font-size-md);
-}
-
-.detail-grid p,
 .no-records,
 .day-preview,
 .event-count {
@@ -882,10 +761,6 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 
 .event-count {
   flex: none;
-}
-
-.detail-grid p {
-  margin: var(--mrr-space-1) 0 var(--mrr-space-3);
 }
 
 .no-records {
@@ -941,20 +816,17 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 }
 
 .legend .up,
-.day-cell.is-up,
-.minute-cell.is-up {
+.day-cell.is-up {
   background: var(--mrr-tone-success);
 }
 
 .legend .down,
-.day-cell.is-down,
-.minute-cell.is-down {
+.day-cell.is-down {
   background: var(--mrr-tone-danger);
 }
 
 .legend .no-data,
-.day-cell.is-no-data,
-.minute-cell.is-no-data {
+.day-cell.is-no-data {
   background: var(--mrr-border);
 }
 
@@ -963,20 +835,50 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
   opacity: var(--day-down-opacity, 1);
 }
 
+.day-tooltip {
+  position: absolute;
+  left: clamp(0px, calc(var(--hint-x) - 130px), max(0px, 100% - 260px));
+  z-index: 3;
+  box-sizing: border-box;
+  width: min(260px, 100%);
+  padding: var(--mrr-space-2) var(--mrr-space-3);
+  font-size: var(--mrr-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.55;
+  color: var(--mrr-foreground);
+  pointer-events: none;
+  background: var(--mrr-card);
+  border: 1px solid var(--mrr-border);
+  border-radius: var(--mrr-radius-md);
+  box-shadow: var(--mrr-shadow-sm);
+}
+
 .daily-track {
+  --status-day-size: 32px;
+
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(30, minmax(0, 1fr));
+  grid-template-columns: repeat(30, minmax(0, var(--status-day-size)));
   gap: 5px;
 }
 
 .day-cell {
+  width: 100%;
   min-width: 0;
-  height: 28px;
-  padding: 0;
+  height: 0;
+  padding: 0 0 100%;
   cursor: pointer;
   border: 0;
   border-radius: 4px;
   transition: box-shadow var(--mrr-motion-feedback) var(--mrr-ease-out);
+}
+
+@supports (aspect-ratio: 1) {
+  .day-cell {
+    height: auto;
+    aspect-ratio: 1;
+    padding-bottom: 0;
+  }
 }
 
 .day-cell.is-selected,
@@ -1011,14 +913,10 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 .key-down { background: var(--mrr-tone-danger); }
 .key-empty { background: var(--mrr-border); }
 
-.track-key,
-.track-axis,
-.outage-list,
-.outage-entry {
+.track-key {
   display: flex;
   flex-wrap: wrap;
   gap: var(--mrr-space-2) var(--mrr-space-3);
-  align-items: center;
 }
 
 .track-key span {
@@ -1041,117 +939,38 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 }
 
 .track-axis {
-  justify-content: space-between;
+  position: relative;
+  height: 28px;
+}
+
+.hour-tick {
+  position: absolute;
+  top: 0;
+  width: 0;
+  height: 4px;
+  border-left: 1px solid var(--mrr-muted-foreground);
+}
+
+.hour-tick.is-major {
+  height: 8px;
+}
+
+.hour-tick > span {
+  position: absolute;
+  top: 10px;
+  transform: translateX(-50%);
+}
+
+.hour-tick:first-child > span {
+  transform: none;
+}
+
+.hour-tick:last-child > span {
+  transform: translateX(calc(-100% - 1px));
 }
 
 .track-hint {
   margin: var(--mrr-space-2) 0 0;
-}
-
-.outage-list {
-  max-height: 172px;
-  margin-top: var(--mrr-space-3);
-  overflow: auto;
-}
-
-.outage-link,
-.incident-jump,
-.minute-toggle {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--mrr-space-2);
-  align-items: center;
-  min-height: 40px;
-  padding: 0;
-  font: inherit;
-  font-size: var(--mrr-font-size-sm);
-  color: var(--mrr-primary);
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: var(--mrr-radius-md);
-}
-
-.outage-link {
-  padding: var(--mrr-space-2) var(--mrr-space-3);
-  font-weight: 600;
-  color: var(--mrr-tone-danger-ink);
-  background: var(--mrr-tone-danger-soft);
-}
-
-.outage-link span {
-  font-size: var(--mrr-font-size-xs);
-  font-weight: 500;
-}
-
-.minute-toggle {
-  justify-content: center;
-  width: 100%;
-  color: var(--mrr-foreground);
-  background: var(--mrr-workspace-bg);
-  border: 1px solid var(--mrr-border);
-}
-
-.incident-jump:hover,
-.minute-toggle:hover {
-  text-decoration: underline;
-}
-
-.outage-link:hover,
-.outage-link.is-linked,
-.outage-link:focus,
-.minute-toggle:focus-visible,
-.incident-jump:focus-visible,
-.minute-cell:focus,
-.incident-row:focus {
-  outline: 2px solid var(--mrr-primary);
-  outline-offset: -2px;
-}
-
-.incident-row:focus {
-  background: var(--mrr-tone-primary-soft);
-}
-
-@media (max-width: 560px) {
-  .outage-link,
-  .minute-toggle,
-  .incident-jump {
-    min-height: 44px;
-  }
-}
-
-.minute-track-wrapper {
-  display: grid;
-  grid-template-columns: 34px minmax(0, 1fr);
-  gap: var(--mrr-space-2);
-}
-
-.minute-track,
-.minute-hour-labels {
-  display: grid;
-  grid-template-rows: repeat(24, minmax(0, 1fr));
-  gap: 2px;
-  height: 278px;
-}
-
-.minute-track {
-  grid-template-columns: repeat(60, minmax(0, 1fr));
-}
-
-.minute-cell {
-  border-radius: 1px;
-}
-
-.minute-hour-labels {
-  align-items: center;
-  font-size: 10px;
-  line-height: 1;
-  color: var(--mrr-muted-foreground);
-  text-align: right;
-}
-
-.minute-hour-labels span:nth-child(even) {
-  visibility: hidden;
 }
 
 .track-labels {
@@ -1226,24 +1045,6 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
   flex: none;
 }
 
-.empty-incidents {
-  display: grid;
-  gap: var(--mrr-space-2);
-  justify-items: center;
-  padding: var(--mrr-space-8) var(--mrr-card-inset) var(--mrr-card-inset);
-  color: var(--mrr-tone-success);
-  text-align: center;
-}
-
-.empty-incidents i {
-  margin-bottom: var(--mrr-space-1);
-  font-size: 34px;
-}
-
-.empty-incidents strong {
-  color: var(--mrr-foreground);
-}
-
 .status-footer {
   gap: var(--mrr-space-3);
 }
@@ -1256,19 +1057,9 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
   50% { opacity: 0.65; transform: scale(0.8); }
 }
 
-@media (min-width: 921px) {
-  .detail-grid.is-open {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 920px) {
-  .detail-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .daily-track {
-    grid-template-columns: repeat(15, minmax(0, 1fr));
+    grid-template-columns: repeat(15, minmax(0, var(--status-day-size)));
   }
 }
 
@@ -1347,12 +1138,12 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
   }
 
   .daily-track {
-    grid-template-columns: repeat(10, minmax(0, 1fr));
+    grid-template-columns: repeat(10, minmax(0, var(--status-day-size)));
     gap: 4px;
   }
 
-  .minute-track {
-    column-gap: 1px;
+  .hour-tick:not(.is-major) > span {
+    display: none;
   }
 
   .incident-row {

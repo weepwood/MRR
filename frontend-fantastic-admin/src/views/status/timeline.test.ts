@@ -1,6 +1,6 @@
 import type { SystemStatusIncident } from '@/api/modules/system-status'
 import { describe, expect, it } from 'vitest'
-import { buildTimeline, DAY_MINUTES, minuteLabel, overlapsRun } from './timeline'
+import { buildEventRows, buildTimeline, DAY_MINUTES, minuteLabel, overlapsRun } from './timeline'
 
 const date = '2026-05-15'
 
@@ -36,5 +36,32 @@ describe('status timeline', () => {
     expect(overlapsRun({ ...incident, endedAt: '2026-05-15T00:01:03' }, date, run)).toBe(true)
     expect(overlapsRun({ ...incident, endedAt: null, ongoing: true }, date, run)).toBe(true)
     expect(overlapsRun({ ...incident, startedAt: '2026-05-15T00:02:00', ongoing: true }, date, run)).toBe(false)
+  })
+})
+
+describe('unified availability rows', () => {
+  const down = [{ start: 0, end: 6, status: 'DOWN' as const }]
+  const event: SystemStatusIncident = { startedAt: '2026-05-15T00:01:38', endedAt: '2026-05-15T00:02:00', durationSeconds: 22, ongoing: false, reason: 'test' }
+
+  it('keeps seconds intact and splits off only missing minute evidence', () => {
+    const rows = buildEventRows(date, down, [event])
+    expect(rows).toMatchObject([
+      { source: 'sample', start: 2, end: 6 },
+      { source: 'record', incident: event },
+      { source: 'sample', start: 0, end: 1 },
+    ])
+  })
+
+  it('does not collapse multiple events in one minute, or duplicate a covered sample', () => {
+    const other = { ...event, startedAt: '2026-05-15T00:01:00', endedAt: '2026-05-15T00:01:10', durationSeconds: 10 }
+    expect(buildEventRows(date, [{ start: 1, end: 2, status: 'DOWN' }], [event, other])).toMatchObject([{ incident: event }, { incident: other }])
+  })
+
+  it('honours midnight boundaries and ongoing events; no sample rows without observations', () => {
+    const previous = { ...event, startedAt: '2026-05-14T23:59:38', endedAt: '2026-05-15T00:00:00' }
+    const ongoing = { ...event, endedAt: null, ongoing: true }
+    expect(buildEventRows(date, down, [previous, ongoing])).toMatchObject([{ incident: ongoing }, { start: 0, end: 1 }, { incident: previous }])
+    expect(buildEventRows(date, [], [previous])).toMatchObject([{ incident: previous }])
+    expect(buildEventRows(date, [{ start: 0, end: 1440, status: 'NO_DATA' }], [])).toEqual([])
   })
 })

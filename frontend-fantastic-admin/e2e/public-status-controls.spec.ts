@@ -46,15 +46,17 @@ test('公开状态页按日期查看明细，键盘预览不请求，切换失�
   const days = page.locator('.day-cell')
   await expect(days).toHaveCount(90)
   await expect(page.locator('.day-cell[tabindex="0"]')).toHaveCount(1)
-  const toggle = page.locator('.minute-toggle')
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
-  await expect(page.locator('.minute-cell')).toHaveCount(0)
-  await toggle.click()
-  await expect(page.locator('.minute-cell')).toHaveCount(1440)
+  await expect(page.locator('.hour-tick')).toHaveCount(25)
+  await expect(page.locator('.minute-cell, .minute-toggle, .availability-chart-card')).toHaveCount(0)
+  await days.first().hover()
+  await expect(page.locator('.day-tooltip')).toHaveText((await days.first().getAttribute('aria-label'))!)
   await days.last().press('Home')
   await expect(days.first()).toBeFocused()
   await days.first().press('ArrowRight')
   await expect(days.nth(1)).toBeFocused()
+  await expect(page.locator('.day-tooltip')).toHaveText((await days.nth(1).getAttribute('aria-label'))!)
+  await days.nth(1).press('Escape')
+  await expect(page.locator('.day-tooltip')).toHaveCount(0)
   expect(requests).toBe(1)
   fail = true
   const outage = page.locator('.day-cell.is-down').first()
@@ -63,16 +65,20 @@ test('公开状态页按日期查看明细，键盘预览不请求，切换失�
   await expect(page.locator('.minute-cell')).toHaveCount(0)
   fail = false
   await page.getByRole('button', { name: '重试' }).click()
-  await expect(page.locator('.minute-cell.is-down')).toHaveCount(15)
+  await expect(page.locator('.track-DOWN')).toHaveAttribute('width', '15')
   await expect(page.locator('.incident-row')).toHaveCount(1)
   for (const width of [1440, 1100, 760, 390, 320]) {
     await page.setViewportSize({ width, height: 900 })
     await expect.poll(() => page.locator('.status-page').evaluate((el) => {
-      const chart = el.querySelector('.availability-chart-card')!.getBoundingClientRect()
-      const minutes = el.querySelector('.minute-history-card')!.getBoundingClientRect()
-      const blocks = [el, ...el.querySelectorAll('.daily-track, .minute-track, .state-panel, .detail-grid')]
-      return blocks.every(node => node.scrollWidth <= node.clientWidth + 1)
-        && (window.innerWidth > 920 ? Math.abs(chart.top - minutes.top) < 1 : chart.bottom < minutes.top)
+      const ticks = [...el.querySelectorAll('.hour-tick')].map(node => node.getBoundingClientRect())
+      const labels = [...el.querySelectorAll('.hour-tick > span')].map(node => node.getBoundingClientRect()).filter(box => box.width > 0)
+      const track = el.querySelector('.availability-track svg')!.getBoundingClientRect()
+      const day = el.querySelector('.day-cell')!.getBoundingClientRect()
+      const blocks = [el, ...el.querySelectorAll('.daily-track, .track-axis, .state-panel, .incidents-card')]
+      return Math.abs(day.width - day.height) <= 1 && ticks.length === 25 && ticks.every((box, index) => Math.abs(box.left - track.left - index * track.width / 24) < 1)
+        && labels.length === (window.innerWidth <= 560 ? 5 : 9)
+        && labels.every((box, index) => index === 0 || box.left >= labels[index - 1]!.right)
+        && blocks.every(node => node.scrollWidth <= node.clientWidth + 1)
     })).toBe(true)
   }
   expect(requests).toBe(3)
@@ -98,7 +104,7 @@ test('公开状态页首次失败可以重试，无采样不会宣称正常或�
   await expect(page.locator('.state-meta strong')).toHaveText('暂无数据')
 })
 
-test('公开时间轴精确保留一分钟异常、未采样缺口，键盘与触屏入口双向定位进行中事件', async ({ page }) => {
+test('公开时间轴精确保留一分钟异常、未采样缺口，合并进行中事件与独立采样', async ({ page }) => {
   const date = '2026-02-12'
   let reads = 0
   await page.route('**/api/v1/public/status/daily**', route => route.fulfill({ json: { code: 200, data: [
@@ -122,22 +128,21 @@ test('公开时间轴精确保留一分钟异常、未采样缺口，键盘与�
   await expect(track.locator('.track-DOWN')).toHaveAttribute('x', '1')
   await expect(track.locator('.track-DOWN')).toHaveAttribute('width', '1')
   await expect(track.locator('.track-NO_DATA')).toHaveAttribute('width', '1438')
-  const outage = track.getByRole('button', { name: /00:01–00:02.*查看事件/ })
-  for (const width of [1440, 390, 320]) {
-    await page.setViewportSize({ width, height: 880 })
-    await expect.poll(() => track.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
-    await expect(outage).toBeVisible()
-    await outage.press('Enter')
-    const event = page.locator('.incident-row')
-    await expect(event).toBeFocused()
-    await expect(event).toContainText('仍在持续')
-    await expect(event).toContainText('22 秒')
-    await event.getByRole('button', { name: /定位时段/ }).click()
-    await expect(outage).toBeFocused()
-  }
-  await expect(page.locator('.minute-cell')).toHaveCount(0)
-  await page.locator('.minute-toggle').click()
-  await expect(page.locator('.minute-cell.is-down')).toHaveCount(1)
-  await expect(page.locator('.minute-cell.is-no-data')).toHaveCount(1438)
+  await expect(page.locator('.incident-row')).toHaveCount(1)
+  const event = page.locator('.incident-row[data-source="record"]')
+  await expect(event).toContainText('仍在持续')
+  await expect(event).toContainText('22 秒')
+  await expect(page.locator('.outage-link, .incident-jump, .minute-cell')).toHaveCount(0)
   expect(reads).toBe(2)
+})
+
+test('仅采样命中时保留异常分钟，不补造事件或按整分钟推断时长', async ({ page }) => {
+  await page.route('**/api/v1/public/status/incidents**', route => route.fulfill({ json: { code: 200, data: [] } }))
+  await page.goto('/status')
+  await page.locator('.day-cell.is-down').first().click()
+  const row = page.locator('.incident-row[data-source="sample"]')
+  await expect(row).toHaveCount(1)
+  await expect(row).toContainText('15 个异常分钟')
+  await expect(row).toContainText('实际中断时长未知')
+  await expect(page.locator('.incident-row[data-source="record"]')).toHaveCount(0)
 })

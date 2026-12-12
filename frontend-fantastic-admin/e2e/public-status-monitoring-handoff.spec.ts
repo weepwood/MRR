@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-test('监控完整状态页打开同一条时间轴，展开分钟明细复用已取得的样本', async ({ page, context }) => {
+test('监控完整状态页打开同一条时间轴，预览日期复用已取得的样本', async ({ page, context }) => {
   let minuteReads = 0
   await context.route(/\/api\/v1\/public\/status\/minutes(?:\?|$)/, async (route) => {
     minuteReads++
@@ -16,16 +16,9 @@ test('监控完整状态页打开同一条时间轴，展开分钟明细复用�
   await expect(status).toHaveURL(/\/status$/)
   await expect(status.locator('.day-cell')).toHaveCount(90)
   await expect(status.locator('.availability-track svg')).toBeVisible()
-  const minuteDetails = status.locator('.minute-history-card button[aria-expanded]')
-  await expect(minuteDetails).toHaveAttribute('aria-expanded', 'false')
-  await expect(status.locator('.minute-cell')).toHaveCount(0)
-  expect(minuteReads).toBe(1)
-
-  await minuteDetails.focus()
-  await minuteDetails.press('Enter')
-  await expect(minuteDetails).toHaveAttribute('aria-expanded', 'true')
-  await expect(status.locator('.minute-cell')).toHaveCount(1440)
-  await minuteDetails.press('Enter')
-  await expect(status.locator('.minute-cell')).toHaveCount(0)
+  await expect(status.locator('.hour-tick')).toHaveCount(25)
+  await expect(status.locator('.minute-cell, .minute-toggle, .availability-chart-card')).toHaveCount(0)
+  await status.locator('.day-cell').first().focus()
+  await expect(status.locator('.day-tooltip')).toBeVisible()
   expect(minuteReads).toBe(1)
 })

@@ -44,3 +44,43 @@ export function overlapsRun(incident: SystemStatusIncident, date: string, run: M
   const day = dayjs(date).startOf('day')
   return end > start && start < day.add(run.end, 'minute').valueOf() && end > day.add(run.start, 'minute').valueOf()
 }
+
+// Preserve server intervals exactly. Only unaccounted DOWN minutes become sample-only rows.
+export function buildEventRows(date: string, runs: MinuteRun[], incidents: SystemStatusIncident[]) {
+  type EventRow
+    = | { source: 'record', at: number, incident: SystemStatusIncident, key: string }
+      | { source: 'sample', at: number, start: number, end: number, key: string }
+
+  const midnight = dayjs(date).startOf('day')
+  const covered = new Int32Array(DAY_MINUTES + 1)
+  const rows: EventRow[] = incidents.map((incident, index) => {
+    const from = dayjs(incident.startedAt).valueOf()
+    const until = incident.ongoing ? Infinity : incident.endedAt ? dayjs(incident.endedAt).valueOf() : Number.NaN
+    if (incident.startedAt && until > from) {
+      const start = Math.max(0, Math.floor((from - midnight.valueOf()) / 60_000))
+      const end = Math.min(DAY_MINUTES, Math.ceil((until - midnight.valueOf()) / 60_000))
+      if (start < end) {
+        covered[start] = (covered[start] ?? 0) + 1
+        covered[end] = (covered[end] ?? 0) - 1
+      }
+    }
+    return { source: 'record', at: incident.startedAt && Number.isFinite(from) ? from : -Infinity, incident, key: `record-${incident.startedAt}-${index}` }
+  })
+  for (let i = 1; i < DAY_MINUTES; i++) {
+    covered[i] = (covered[i] ?? 0) + (covered[i - 1] ?? 0)
+  }
+  for (const run of runs) {
+    if (run.status !== 'DOWN') { continue }
+    let cursor = run.start
+    while (cursor < run.end) {
+      if (covered[cursor]) {
+        cursor++
+        continue
+      }
+      const start = cursor
+      while (cursor < run.end && !covered[cursor]) { cursor++ }
+      rows.push({ source: 'sample', at: midnight.add(start, 'minute').valueOf(), start, end: cursor, key: `sample-${date}-${start}` })
+    }
+  }
+  return rows.sort((a, b) => b.at - a.at)
+}

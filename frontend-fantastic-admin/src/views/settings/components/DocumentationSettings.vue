@@ -57,14 +57,6 @@ function openPreview(value: string) {
               <strong>{{ item.label }}</strong>
               <p>{{ item.description }}</p>
             </div>
-            <el-button
-              plain
-              :disabled="!canOpen(settings[item.key])"
-              @click="openPreview(settings[item.key])"
-            >
-              <FaIcon name="i-lucide:external-link" />
-              测试访问
-            </el-button>
           </div>
           <el-form-item
             :prop="item.key"
@@ -72,11 +64,20 @@ function openPreview(value: string) {
           >
             <el-input
               v-model="settings[item.key]"
+              :aria-label="item.label"
               clearable
               maxlength="2048"
               :placeholder="item.placeholder"
             />
           </el-form-item>
+          <el-button
+            plain
+            :disabled="!canOpen(settings[item.key])"
+            @click="openPreview(settings[item.key])"
+          >
+            <FaIcon name="i-lucide:external-link" />
+            测试访问
+          </el-button>
         </div>
       </div>
     </div>
@@ -117,37 +118,29 @@ function openPreview(value: string) {
   margin-bottom: var(--mrr-space-4);
 }
 
+.documentation-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--mrr-space-4);
+  align-items: center;
+  min-width: 0;
+  padding: var(--mrr-space-4) 0;
+  border-top: 1px solid var(--mrr-border);
+}
+
+.documentation-item :deep(.el-form-item__error) { position: static; }
+
 .documentation-list {
   display: grid;
   gap: 0;
   margin-top: var(--mrr-space-4);
 }
 
-.documentation-item {
-  min-width: 0;
-  padding: var(--mrr-space-4) 0;
-  border-top: 1px solid var(--mrr-border);
-}
-
 .documentation-item:last-child {
   padding-bottom: 0;
 }
 
-.item-heading {
-  display: flex;
-  gap: var(--mrr-space-4);
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--mrr-space-3);
-}
-
-.item-heading > div {
-  min-width: 0;
-}
-
-.item-heading :deep(.el-button) {
-  flex-shrink: 0;
-}
+.item-heading { grid-column: 1 / -1; min-width: 0; }
 
 .item-heading strong {
   font-size: var(--mrr-font-size-sm);
@@ -208,11 +201,8 @@ function openPreview(value: string) {
 }
 
 @media (max-width: 680px) {
-  .item-heading {
-    flex-direction: column;
-    gap: var(--mrr-space-2);
-    align-items: flex-start;
-  }
+  .documentation-item { grid-template-columns: minmax(0, 1fr); gap: var(--mrr-space-2); }
+  .documentation-item > .el-button { justify-self: start; }
 
   .route-example {
     grid-template-columns: 1fr;

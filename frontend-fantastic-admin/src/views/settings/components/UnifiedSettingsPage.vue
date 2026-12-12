@@ -480,7 +480,7 @@ onUnmounted(() => {
         </el-select>
       </aside>
 
-      <div class="settings-panel">
+      <div class="settings-panel" :class="{ 'settings-panel--stacked': panelHeaderWidth < 600, 'settings-panel--wide': panelHeaderWidth >= 920 }">
         <div ref="panelHeaderRef" class="settings-panel-header" :class="{ 'settings-panel-header--inline': inlineHeader }">
           <header class="section-header">
             <div class="section-title">
@@ -654,6 +654,7 @@ onUnmounted(() => {
 <style scoped>
 .settings-content :deep(.setting-section) {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mrr-space-4);
   min-width: 0;
 }
@@ -683,11 +684,43 @@ onUnmounted(() => {
 
 .settings-content :deep(.control-grid .el-form-item) { margin-bottom: 0; }
 
-.settings-layout--narrow .settings-content :deep(.control-grid),
-.settings-layout--narrow .settings-content :deep(.identity-grid) {
+.settings-panel--stacked .settings-content :deep(.control-grid),
+.settings-panel--stacked .settings-content :deep(.identity-grid),
+.settings-panel--stacked .settings-content :deep(.feature-editor),
+.settings-panel--stacked .settings-content :deep(.developer-grid),
+.settings-panel--stacked .settings-content :deep(.source-examples) {
   grid-template-columns: minmax(0, 1fr);
 }
 
+.settings-content :deep(.setting-section > .switch-list) { padding-inline: var(--settings-group-inset); }
+.settings-content :deep(.number-control) { min-width: 0; max-width: 100%; }
+.settings-content :deep(.number-control > .el-input-number) { min-width: 0; }
+.settings-content :deep(.number-control > span) { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.settings-panel--stacked .settings-content :deep(.routing-row) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding-bottom: var(--mrr-space-3);
+  border-bottom: 1px solid var(--mrr-border);
+}
+
+.settings-panel--stacked .settings-content :deep(.routing-actions span),
+.settings-panel--stacked .settings-content :deep(.rule-toolbar > .el-select) { flex-basis: 100%; }
+
+.settings-panel--stacked .settings-content :deep(.routing-actions > .el-button),
+.settings-panel--stacked .settings-content :deep(.rule-toolbar > .el-button) { flex: 1 1 132px; }
+
+.settings-panel--wide .settings-content :deep(.documentation-item) {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+}
+.settings-panel--wide .settings-content :deep(.documentation-item .item-heading) { grid-column: auto; }
+
+.settings-panel--wide .settings-content :deep(.routing-preview) {
+  grid-template-columns: auto minmax(180px, 1fr) minmax(0, 2fr);
+  gap: var(--mrr-space-4);
+  align-items: center;
+}
+
+.settings-panel--stacked .settings-content :deep(.trusted-sources-heading) { flex-direction: column; align-items: stretch; }
 .settings-layout--narrow .settings-content :deep(.theme-palette-options) { grid-template-columns: minmax(0, 1fr); }
 
 .settings-content :deep(.control-grid .el-form-item),

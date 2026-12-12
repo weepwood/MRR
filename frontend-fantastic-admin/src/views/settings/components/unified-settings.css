@@ -1,6 +1,6 @@
 .settings-layout {
   --settings-sticky-top: calc(var(--g-header-actual-height, 0px) + var(--g-toolbar-actual-height, 0px) + var(--g-tabbar-actual-height, 0px) + var(--mrr-space-3));
-  --settings-group-inset: var(--mrr-space-4);
+  --settings-group-inset: var(--mrr-card-inset);
 
   display: grid;
   grid-template-columns: 208px minmax(0, 1fr);
@@ -14,7 +14,8 @@
 .settings-panel-header { min-width: 0; }
 
 .settings-nav { display: grid; gap: var(--mrr-space-3); }
-.settings-nav-group { display: grid; gap: 4px; }
+.settings-nav-group { display: grid; gap: var(--mrr-space-1); }
+.settings-nav-group + .settings-nav-group { padding-top: var(--mrr-space-2); border-top: 1px solid var(--mrr-border); }
 
 .settings-nav-heading {
   padding: var(--mrr-space-1) var(--mrr-space-2);
@@ -109,7 +110,7 @@
   font-size: var(--mrr-font-size-xs);
   color: var(--mrr-muted-foreground);
 }
-.section-save-summary small { font-size: inherit; }
+.section-save-summary small { flex-basis: 100%; padding-inline-start: calc(7px + var(--mrr-space-2)); font-size: inherit; }
 
 .section-save-summary.unavailable .status-dot,
 .save-status.unavailable .status-dot { background: var(--mrr-tone-neutral); }
@@ -130,11 +131,15 @@
 
 .settings-panel-header--inline .settings-actions {
   flex: 0 1 auto;
+  min-width: 0;
   max-width: 100%;
+  padding-block: 0;
+  margin-block: var(--mrr-space-3);
+  border-inline-start: 1px solid var(--mrr-border);
   border-top: 0;
 }
 
-.settings-panel-header--inline .settings-actions--server { flex: 0 1 560px; }
+.settings-panel-header--inline .settings-actions--server { flex: 0 1 540px; }
 .settings-panel-header--inline .settings-actions--appearance { flex: 0 1 auto; min-width: 0; }
 
 .settings-panel-header--inline .settings-actions--department,
@@ -167,5 +172,14 @@
 
 .settings-layout--narrow .section-header,
 .settings-layout--narrow .settings-actions { padding: var(--mrr-space-3); }
-.settings-layout--narrow .settings-command-buttons { width: 100%; }
-.settings-layout--narrow .settings-command-buttons > .el-button { flex: 1 1 auto; }
+
+.settings-panel--stacked .settings-command-buttons {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%;
+}
+.settings-panel--stacked .settings-command-buttons > .el-button { min-width: 0; padding-inline: var(--mrr-space-1); }
+.settings-layout--narrow .settings-command-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.settings-layout--narrow .settings-command-buttons > .el-button:last-child { grid-column: 1 / -1; }
+.settings-layout--narrow .settings-actions > .el-button { width: 100%; }
+.section-save-summary.dirty { color: var(--mrr-tone-warning-ink); }

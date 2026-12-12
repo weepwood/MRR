@@ -184,21 +184,21 @@ onMounted(loadSettings)
             <strong>已验收类别自动归类总开关</strong>
             <p>仅对已通过独立验收的类别生效，每个历史批次仍需单独授权。关闭后停止自动改类，文字识别可以继续。</p>
           </div>
-          <el-switch v-model="settings.classificationAutoApplyEnabled" />
+          <el-switch v-model="settings.classificationAutoApplyEnabled" aria-label="已验收类别自动归类总开关" />
         </div>
         <div class="switch-row">
           <div>
             <strong data-settings-search-target="ocr-switches" tabindex="-1">启用本地 OCR</strong>
             <p>默认关闭。启用后才允许创建单病案 OCR 和智能分类任务。</p>
           </div>
-          <el-switch v-model="settings.ocrEnabled" />
+          <el-switch v-model="settings.ocrEnabled" aria-label="启用本地 OCR" />
         </div>
         <div class="switch-row">
           <div>
             <strong>新扫描自动 OCR</strong>
             <p>仅影响后续接入的新图片，不会启动历史图片全量识别。</p>
           </div>
-          <el-switch v-model="settings.ocrAutoProcessNewScans" :disabled="!settings.ocrEnabled" />
+          <el-switch v-model="settings.ocrAutoProcessNewScans" aria-label="新扫描自动 OCR" :disabled="!settings.ocrEnabled" />
         </div>
       </div>
 
@@ -229,6 +229,14 @@ onMounted(loadSettings)
               <span>MB</span>
             </div>
           </el-form-item>
+        </el-form>
+      </div>
+      <div class="setting-group">
+        <div class="group-heading">
+          <strong>识别质量与批量确认</strong>
+          <p>识别质量与分类确认使用独立阈值，右侧显示对应百分比。</p>
+        </div>
+        <el-form class="control-grid" label-position="top" @submit.prevent>
           <el-form-item label="OCR 低质量阈值">
             <div class="number-control">
               <el-input-number v-model="settings.ocrLowConfidenceThreshold" :min="0" :max="1" :step="0.05" :precision="2" controls-position="right" />
@@ -264,20 +272,4 @@ onMounted(loadSettings)
 .control-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--mrr-space-4); }
 .number-control { display: flex; gap: var(--mrr-space-2); align-items: center; }
 .switch-list { display: grid; gap: 0; padding-top: 0; padding-bottom: 0; }
-.switch-row { display: flex; gap: var(--mrr-space-4); align-items: center; justify-content: space-between; min-height: 76px; border-bottom: 1px solid var(--mrr-border); }
-.switch-row:last-child { border-bottom: 0; }
-.switch-row strong { font-size: var(--mrr-font-size-sm); font-weight: 600; }
-.switch-row p { margin: 3px 0 0; font-size: var(--mrr-font-size-xs); line-height: 1.6; color: var(--mrr-muted-foreground); }
-
-.foundation-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--mrr-space-4); }
-.foundation-card { display: grid; gap: 6px; padding: var(--mrr-space-4); border: 1px dashed var(--mrr-border); border-radius: var(--mrr-radius-lg); }
-
-.foundation-card span,
-.foundation-card small { color: var(--mrr-muted-foreground); }
-.foundation-card small { line-height: 1.6; }
-
-@media (max-width: 680px) {
-  .control-grid,
-  .foundation-grid { grid-template-columns: 1fr; }
-}
 </style>

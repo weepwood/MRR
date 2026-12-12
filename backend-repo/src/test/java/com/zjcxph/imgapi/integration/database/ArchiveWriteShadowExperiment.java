@@ -1,6 +1,7 @@
 package com.zjcxph.imgapi.integration.database;
 
 import com.zjcxph.imgapi.common.AuthSession;
+import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.dto.resp.DataExchangeImportResult;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import com.zjcxph.imgapi.security.MedicalAccess;
@@ -36,11 +37,12 @@ import static org.mockito.Mockito.*;
 @MybatisTest
 @ImportAutoConfiguration(FlywayAutoConfiguration.class)
 @AutoConfigureTestDatabase(replace=AutoConfigureTestDatabase.Replace.NONE)
-@Import({MedicalAccess.class,TabularImportFileReader.class,ScanDataExchangeService.class,ArchiveBoxDataExchangeService.class})
+@Import({MedicalAccess.class,TabularImportFileReader.class,ScanDataExchangeService.class,ArchiveBoxDataExchangeService.class,StatisticsDataExchangeService.class})
 @Transactional(propagation=Propagation.NOT_SUPPORTED)
 class ArchiveWriteShadowExperiment extends PostgresqlIntegrationTestSupport {
     @Autowired JdbcTemplate db;
     @Autowired PlatformTransactionManager manager;
+    @Autowired StatisticsDataExchangeService statistics;
     @Autowired ScanDataExchangeService scans;
     @Autowired ArchiveBoxDataExchangeService boxes;
     @MockitoBean CacheManager caches;
@@ -68,7 +70,7 @@ class ArchiveWriteShadowExperiment extends PostgresqlIntegrationTestSupport {
     long count(String t){return db.queryForObject("SELECT count(*) FROM app."+t,Long.class);}
     TransactionTemplate tx(){
         var t=new TransactionTemplate(manager);t.setTimeout(20);
-        t.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        t.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         return t;
     }
     void fixtures(){
@@ -389,15 +391,79 @@ class ArchiveWriteShadowExperiment extends PostgresqlIntegrationTestSupport {
             assertThat(plans.getFirst().state()).isEqualTo("NO_MATCH");
             ready.countDown();await(ready);
             if(family==Family.BOX)await(scanWritten);
-            assertThat(actual(family,input,false).insertedRows()).isEqualTo(1);
+            var result = actual(family,input,false);
+            if (alias) {
+                assertThat(family).isEqualTo(Family.BOX);
+                assertThat(result.canImport()).isFalse();
+                assertThat(result.errors()).extracting("rowNumber").containsExactly(2);
+                assertThat(db.queryForObject("SELECT count(*) FROM app.mr_archive WHERE bah=?",Integer.class,
+                        Integer.toString(10200000+base))).isOne();
+                assertThat(db.queryForObject("SELECT count(*) FROM app.mr_archive_box_record WHERE bah=?",Integer.class,
+                        Integer.toString(10200000+base))).isZero();
+                // Independent legacy SQL writer reproduces the old drift for reconciliation.
+                db.update("INSERT INTO app.mr_archive_box_record(bah,sjh,box_no,expected_box_no,status,remark) VALUES (?,?,'A10','A','NORMAL','synthetic-w4')",
+                        Integer.toString(10200000+base),"0"+(7800000+base));
+            } else {
+                assertThat(result.insertedRows()).isOne();
+            }
             var comparison=probe.compare(family,plans);
-            assertThat(comparison).containsExactly(new Comparison(2,Reason.CREATION_REVIEW_REQUIRED));
+            if (alias) {
+                // The rejected stage has no link to the independently inserted box.
+                assertThat(comparison).containsExactly(new Comparison(2,Reason.SOURCE_MISMATCH),
+                        new Comparison(2,Reason.CREATION_REVIEW_REQUIRED));
+            } else {
+                assertThat(comparison).containsExactly(new Comparison(2,Reason.CREATION_REVIEW_REQUIRED));
+            }
             UUID batch=UUID.randomUUID();
             probe.register(batch,family,comparison);
             if(family==Family.SCAN){scanWritten.countDown();await(releaseScan);}
             return new ConcurrentResult(pid,batch,comparison);
         });}finally{AuthContext.clear();}
     }
+    @ParameterizedTest
+    @EnumSource(Family.class)
+    void stalePreviewCannotWriteAfterAnotherConnectionCreatesAnAlias(Family family) {
+        var outer = tx();
+        outer.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        var competitor = tx();
+        competitor.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        competitor.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        var other = family == Family.SCAN ? Family.BOX : Family.SCAN;
+        var input = exactFile(family,1,700,10,true);
+        assertThatThrownBy(() -> outer.executeWithoutResult(status -> {
+            int pid = db.queryForObject("SELECT pg_backend_pid()",Integer.class);
+            assertThat(actual(family,input,true).canImport()).isTrue();
+            competitor.executeWithoutResult(inner -> {
+                assertThat(db.queryForObject("SELECT pg_backend_pid()",Integer.class)).isNotEqualTo(pid);
+                assertThat(actual(other,exactFile(other,1,700,10,false),false).insertedRows()).isOne();
+            });
+            assertThat(count("mr_archive")).isZero();
+            actual(family,input,false);
+        })).isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getCode()).isEqualTo(409))
+                .hasMessageContaining("READ COMMITTED");
+        assertThat(count("mr_archive")).isOne();
+        assertThat(count(family.table)).isZero();
+        assertThat(count(other.table)).isOne();
+        assertThat(tx().execute(status -> actual(family,input,false)).canImport()).isFalse();
+    }
+
+    @Test void statisticsRejectsFixedSnapshotBeforeTriggerWrites() {
+        var outer = tx();
+        outer.setIsolationLevel(TransactionDefinition.ISOLATION_SERIALIZABLE);
+        var csv = "bah,cid,openerno,date,type,pages,sjh,patientname,inpatientdepartment,patientid,dischargedate\n"
+                + "10000422,C01,U01,2024-02-29,合成病案,1,00008421,合成患者,,,\n";
+        var input = new MockMultipartFile("file","test.csv","text/csv",csv.getBytes(StandardCharsets.UTF_8));
+        assertThatThrownBy(() -> outer.executeWithoutResult(status -> {
+            try {
+                assertThat(statistics.importStatistics(input,true).canImport()).isTrue();
+                statistics.importStatistics(input,false);
+            } catch(IOException e) { throw new UncheckedIOException(e); }
+        })).isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getCode()).isEqualTo(409))
+                .hasMessageContaining("READ COMMITTED");
+        assertThat(count("mr_statistics")).isZero();
+        assertThat(count("mr_archive")).isZero();
+    }
+
     @Test void defaultIsolationRechecksAliasAfterCompetingImportCommits() throws Exception {
         var pool=Executors.newSingleThreadExecutor();
         var boxPid=new AtomicInteger();
@@ -454,14 +520,14 @@ class ArchiveWriteShadowExperiment extends PostgresqlIntegrationTestSupport {
                     if("Lock".equals(wait)){waiting=true;break;}
                     Thread.sleep(20);
                 }
-                assertThat(waiting).as("actual legacy authorization lock wait").isTrue();
+                assertThat(waiting).as("actual cross-source lock wait").isTrue();
                 release.countDown();
                 var s=scan.get(15,TimeUnit.SECONDS);var b=box.get(15,TimeUnit.SECONDS);
                 assertThat(s.pid()).isNotEqualTo(b.pid());
                 assertThat(count("mr_scan")).isEqualTo(round+1);
                 assertThat(count("mr_archive_box_record")).isEqualTo(round+1);
                 assertThat(count("mr_archive")).isEqualTo((round+1)*2);
-                assertThat(count("mrr_test_w4_difference")).isEqualTo((round+1)*2+(round/2)*2);
+                assertThat(count("mrr_test_w4_difference")).isEqualTo((round+1)*2+((round+1)/2)+(round/2)*2);
                 var probe=new ArchiveWriteShadowProbe(db,true);
                 tx().executeWithoutResult(t->{
                     var targets=new ArrayList<Long>();
@@ -481,8 +547,8 @@ class ArchiveWriteShadowExperiment extends PostgresqlIntegrationTestSupport {
                     }
                     assertThat(targets).doesNotHaveDuplicates();
                 });
-                assertThat(count("mrr_test_w4_difference")).isEqualTo((round+1)*2+((round+1)/2)*2);
-                System.out.printf("W4_CONCURRENT round=%d alias=%s lock_wait=1 commits=2 shadow_rows=2 post=%s post_diff=%d%n",round+1,alias,alias?"AMBIGUOUS":"UNIQUE_MATCH",alias?2:0);
+                assertThat(count("mrr_test_w4_difference")).isEqualTo((round+1)*2+((round+1)/2)*3);
+                System.out.printf("W4_CONCURRENT round=%d alias=%s lock_wait=1 imports=%d direct_sql=%d shadow_rows=%d post=%s post_diff=%d%n",round+1,alias,alias?1:2,alias?1:0,alias?3:2,alias?"AMBIGUOUS":"UNIQUE_MATCH",alias?2:0);
             }finally{release.countDown();pool.shutdownNow();assertThat(pool.awaitTermination(20,TimeUnit.SECONDS)).isTrue();}
         }
     }

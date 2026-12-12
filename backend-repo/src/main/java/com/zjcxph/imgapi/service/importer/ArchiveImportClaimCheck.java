@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.service.importer;
 
+import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -28,7 +29,14 @@ public final class ArchiveImportClaimCheck {
     /** All three imports take this transaction lock before resolving or creating masters.
      * Standalone SQL and legacy writers do not participate. Never infer write authority here. */
     public static void validateExisting(JdbcTemplate jdbc, Stage stage, boolean dryRun, DataExchangeImportSupport.ErrorCollector errors) {
-        if (!dryRun) jdbc.execute("select pg_advisory_xact_lock(hashtext('mrr.archive.identity.import'))");
+        if (!dryRun) {
+            // A caller may already own a fixed snapshot. Waiting for the lock cannot
+            // refresh it, and starting a separate transaction would break atomicity.
+            if (!"read committed".equals(jdbc.queryForObject("SHOW transaction_isolation", String.class))) {
+                throw new BusinessException(409, "无法在当前事务中复核主档，请使用 READ COMMITTED 事务重新导入");
+            }
+            jdbc.execute("select pg_advisory_xact_lock(hashtext('mrr.archive.identity.import'))");
+        }
         String statistics = stage == Stage.STATISTICS ? """
             OR EXISTS (
                 SELECT 1 FROM app.mr_statistics t LEFT JOIN app.mr_archive a ON a.id=t.archive_id

@@ -26,6 +26,31 @@ class LogRetentionCleanerTest {
         when(settings.intValue(SettingRegistry.ACCESS_LOG_CLEANUP_MAX_BATCHES)).thenReturn(2);
     }
 
+    @Test void manualRequestCannotShortenConfiguredRetention() {
+        var result = cleaner.cleanupNow(LocalDateTime.now().minusDays(1));
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.isSkipped()).isTrue();
+        verifyNoInteractions(mapper);
+    }
+
+    @Test void outOfRangeDeletionAcknowledgementStopsAfterConfirmedBatches() {
+        when(mapper.deleteOlderThan(cutoff, 100)).thenReturn(100, 101);
+        var result = cleaner.cleanupNow(cutoff);
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.isDeletionOutcomeUncertain()).isTrue();
+        assertThat(result.getDeleted()).isEqualTo(100);
+        assertThat(result.getBatches()).isEqualTo(1);
+        verify(mapper, never()).countOlderThan(any());
+    }
+
+    @Test void negativeDeleteCountIsNotAnEmptyBatch() {
+        when(mapper.deleteOlderThan(cutoff, 100)).thenReturn(-1);
+        var result = cleaner.cleanupNow(cutoff);
+        assertThat(result.isDeletionOutcomeUncertain()).isTrue();
+        assertThat(result.isSuccess()).isFalse();
+        verify(mapper, never()).countOlderThan(any());
+    }
+
     @Test void retainsConfirmedBatchesWhenLaterDeletionFails(){
         when(mapper.deleteOlderThan(cutoff,100)).thenReturn(100).thenThrow(new IllegalStateException("synthetic-private-detail"));
         var result=cleaner.cleanupNow(cutoff);

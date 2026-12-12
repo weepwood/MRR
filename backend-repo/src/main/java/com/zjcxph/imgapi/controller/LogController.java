@@ -1,7 +1,8 @@
 package com.zjcxph.imgapi.controller;
 
 import com.zjcxph.imgapi.annotation.RequirePermissions;
-import com.zjcxph.imgapi.config.LogRetentionProperties;
+import com.zjcxph.imgapi.setting.RuntimeSettingStore;
+import com.zjcxph.imgapi.setting.SettingRegistry;
 import com.zjcxph.imgapi.dto.resp.ImageAuditAnalyticsDTO;
 import com.zjcxph.imgapi.entity.Log;
 import com.zjcxph.imgapi.dto.resp.LogRetentionCleanupResult;
@@ -46,16 +47,16 @@ public class LogController {
 
     private final LogService logService;
     private final LogRetentionCleaner logRetentionCleaner;
-    private final LogRetentionProperties logRetentionProperties;
+    private final RuntimeSettingStore settings;
 
     public LogController(
             LogService logService,
             LogRetentionCleaner logRetentionCleaner,
-            LogRetentionProperties logRetentionProperties
+            RuntimeSettingStore settings
     ) {
         this.logService = logService;
         this.logRetentionCleaner = logRetentionCleaner;
-        this.logRetentionProperties = logRetentionProperties;
+        this.settings = settings;
     }
 
     @Operation(summary = "根据ID获取日志详情")
@@ -124,13 +125,13 @@ public class LogController {
     @Operation(summary = "导出过期日志为CSV")
     @GetMapping("/retention/export")
     public ResponseEntity<StreamingResponseBody> exportRetentionLogs() {
-        int retentionDays = logRetentionProperties.getRetentionDays();
+        int retentionDays = settings.intValue(SettingRegistry.ACCESS_LOG_RETENTION_DAYS);
         if (retentionDays <= 0) {
             return ResponseEntity.badRequest().build();
         }
 
         LocalDateTime cutoff = LocalDateTime.now().minusDays(retentionDays);
-        int batchSize = Math.max(1, logRetentionProperties.getBatchSize());
+        int batchSize = Math.max(1, settings.intValue(SettingRegistry.ACCESS_LOG_CLEANUP_BATCH_SIZE));
         int total = logService.countOlderThan(cutoff);
         String fileName = "access-log-retention-" + DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").format(LocalDateTime.now()) + ".csv";
 

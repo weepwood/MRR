@@ -38,6 +38,22 @@ public final class ArchiveImportClaimCheck {
             jdbc.execute("select pg_advisory_xact_lock(hashtext('mrr.archive.identity.import'))");
         }
         if (stage != Stage.STATISTICS) resolveExisting(jdbc, stage);
+        // Numeric equivalence permits matching an established master, but cannot
+        // decide which raw BAH to persist when creating or completing one.
+        if (stage == Stage.SCAN) {
+            jdbc.query("""
+                    WITH ambiguous AS (
+                        SELECT sjh FROM pg_temp.mrr_scan_import_stage
+                        WHERE sjh IS NOT NULL
+                        GROUP BY sjh HAVING count(DISTINCT bah) > 1
+                    )
+                    SELECT s.source_row FROM pg_temp.mrr_scan_import_stage s
+                    JOIN ambiguous c ON c.sjh=s.sjh
+                    LEFT JOIN app.mr_archive a ON a.id=s.archive_id
+                    WHERE a.bah IS NULL ORDER BY s.source_row
+                    """, (RowCallbackHandler) row ->
+                    errors.add(row.getInt(1), "bah", "同一上架号有多种原始病案号，无法确定建档编号", ""));
+        }
         String statistics = stage == Stage.STATISTICS ? """
             OR EXISTS (
                 SELECT 1 FROM app.mr_statistics t LEFT JOIN app.mr_archive a ON a.id=t.archive_id
@@ -86,7 +102,7 @@ public final class ArchiveImportClaimCheck {
                 errors.add(row.getInt(1), "bah/sjh", "与现有病案身份或原始编号冲突，请先核实关联", ""));
     }
 
-    public static void resolveExisting(JdbcTemplate jdbc, Stage stage) {
+    private static void resolveExisting(JdbcTemplate jdbc, Stage stage) {
         if (stage == Stage.STATISTICS) throw new IllegalArgumentException("统计登记不使用扫描和装箱暂存关联");
         jdbc.update("""
                 UPDATE pg_temp.%s s SET archive_id = CASE WHEN s.sjh IS NOT NULL THEN

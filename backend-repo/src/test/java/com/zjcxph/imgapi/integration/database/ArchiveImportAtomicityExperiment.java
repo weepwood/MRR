@@ -83,6 +83,7 @@ class ArchiveImportAtomicityExperiment extends PostgresqlIntegrationTestSupport 
         AuthContext.clear();
         if(!guarded)return;
         for(Source s:Source.values())db.execute("DROP TRIGGER IF EXISTS zz_test_import_partial ON app."+s.table);
+        db.execute("DROP TRIGGER IF EXISTS zz_test_import_partial ON app.mr_archive");
         db.execute("DROP FUNCTION IF EXISTS app.mrr_test_import_partial()");
         db.execute("DROP TABLE IF EXISTS app.mrr_test_import_event,app.mrr_test_import_batch");
         for(String table:TABLES)db.update("DELETE FROM app."+table);
@@ -229,6 +230,32 @@ class ArchiveImportAtomicityExperiment extends PostgresqlIntegrationTestSupport 
             """.formatted(base+1,source.table,base));
         db.execute("CREATE TRIGGER zz_test_import_partial AFTER INSERT ON app."+source.table+" FOR EACH ROW EXECUTE FUNCTION app.mrr_test_import_partial()");
     }
+    @ParameterizedTest
+    @EnumSource(value=Source.class, names={"SCAN","BOX"})
+    void changedMasterIdentityAbortsBeforeSourceWrites(Source source) {
+        var input=file(source,FIRST,"drift");
+        assertThat(actual(source,input,true).valid()).isTrue();
+        db.execute("""
+                CREATE FUNCTION app.mrr_test_import_partial() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    IF NEW.bah='7654101' THEN NEW.bah := '7654999'; END IF;
+                    RETURN NEW;
+                END $$;
+                """);
+        db.execute("CREATE TRIGGER zz_test_import_partial BEFORE INSERT ON app.mr_archive " +
+                "FOR EACH ROW EXECUTE FUNCTION app.mrr_test_import_partial()");
+        var before=snapshot();
+        assertThatThrownBy(() -> actual(source,input,false))
+                .isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class,
+                        error -> assertThat(error.getCode()).isEqualTo(409))
+                .hasMessageContaining("主档编号或归属已变化");
+        assertThat(snapshot()).isEqualTo(before);
+        db.execute("DROP TRIGGER zz_test_import_partial ON app.mr_archive");
+        assertThat(actual(source,input,false).valid()).isTrue();
+        assertThat(count(source.table)).isEqualTo(2);
+        assertThat(count("mr_archive")).isEqualTo(2);
+    }
+
     @ParameterizedTest
     @EnumSource(value=Source.class, names={"SCAN","BOX","STATISTICS"})
     void silentPartialWriteRollsBackAndCanBeRetried(Source source) {

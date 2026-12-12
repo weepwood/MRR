@@ -3,6 +3,7 @@ package com.zjcxph.imgapi.service;
 import com.zjcxph.imgapi.config.ScanQueryCacheInvalidation;
 import com.zjcxph.imgapi.dto.resp.DataExchangeImportResult;
 import com.zjcxph.imgapi.service.importer.ArchiveImportClaimCheck;
+import com.zjcxph.imgapi.service.importer.ArchiveImportMasterWriter;
 import com.zjcxph.imgapi.service.importer.DataExchangeImportSupport;
 import com.zjcxph.imgapi.service.importer.TabularImportFileReader;
 import org.springframework.cache.CacheManager;
@@ -331,26 +332,7 @@ public class ScanDataExchangeService {
         if (!dryRun) {
             // Parsing and temporary staging stay outside the authorization fence.
             medicalAccess.requireCurrentWrite("record:edit");
-            jdbcTemplate.update("""
-                    insert into mr_archive as target (sjh, bah)
-                    select s.sjh, max(s.bah)
-                    from pg_temp.mrr_scan_import_stage s
-                    where s.sjh is not null
-                    group by s.sjh
-                    on conflict (sjh) where sjh is not null do update
-                    set bah = coalesce(target.bah, excluded.bah),
-                        updated_at = current_timestamp
-                    """);
-            ArchiveImportClaimCheck.resolveExisting(jdbcTemplate, ArchiveImportClaimCheck.Stage.SCAN);
-
-            Integer unresolved = jdbcTemplate.queryForObject("""
-                    select count(*)
-                    from pg_temp.mrr_scan_import_stage
-                    where archive_id is null
-                    """, Integer.class);
-            if (unresolved != null && unresolved > 0) {
-                throw new IllegalStateException("扫描记录导入时无法建立病案主档关联");
-            }
+            ArchiveImportMasterWriter.bind(jdbcTemplate, ArchiveImportClaimCheck.Stage.SCAN);
 
             int changed = jdbcTemplate.update("""
                     update mr_scan t

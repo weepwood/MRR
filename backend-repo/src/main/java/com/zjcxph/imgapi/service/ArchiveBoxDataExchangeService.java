@@ -2,6 +2,7 @@ package com.zjcxph.imgapi.service;
 
 import com.zjcxph.imgapi.dto.resp.DataExchangeImportResult;
 import com.zjcxph.imgapi.service.importer.ArchiveImportClaimCheck;
+import com.zjcxph.imgapi.service.importer.ArchiveImportMasterWriter;
 import com.zjcxph.imgapi.service.importer.DataExchangeImportSupport;
 import com.zjcxph.imgapi.service.importer.TabularImportFileReader;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -323,16 +324,7 @@ public class ArchiveBoxDataExchangeService {
         if (!dryRun) {
             // Parsing and temporary staging stay outside the authorization fence.
             medicalAccess.requireCurrentWrite("record:edit");
-            jdbcTemplate.update("""
-                    insert into mr_archive as target (sjh, bah)
-                    select distinct s.sjh, s.bah
-                    from pg_temp.mrr_archive_box_import_stage s
-                    where s.sjh is not null
-                    on conflict (sjh) where sjh is not null do update
-                    set bah = coalesce(target.bah, excluded.bah),
-                        updated_at = current_timestamp
-                    """);
-            ArchiveImportClaimCheck.resolveExisting(jdbcTemplate, ArchiveImportClaimCheck.Stage.BOX);
+            ArchiveImportMasterWriter.bind(jdbcTemplate, ArchiveImportClaimCheck.Stage.BOX);
 
             int changed = jdbcTemplate.update("""
                     update mr_archive_box_record t

@@ -84,6 +84,7 @@ class ArchiveIdentityCacheInvalidationTest {
     void boxImportEvictsOnlyAfterCommit() throws Exception {
         org.mockito.Mockito.when(jdbc.queryForObject("SHOW transaction_isolation",String.class)).thenReturn("read committed");
         warm(); begin();
+        when(jdbc.queryForObject(contains("SELECT EXISTS"),eq(Boolean.class))).thenReturn(false);
         when(jdbc.update(contains("insert into mr_archive_box_record"))).thenReturn(1);
         var result=new ArchiveBoxDataExchangeService(jdbc,reader,access,caches).importArchiveBoxes(boxFile(),false);
         assertThat(result.canImport()).isTrue();

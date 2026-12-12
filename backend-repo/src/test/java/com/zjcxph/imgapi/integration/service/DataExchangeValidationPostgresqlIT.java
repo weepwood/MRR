@@ -128,6 +128,58 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
         assertThat(jdbc.queryForObject("select to_jsonb(p)::text from app.mr_patient p where id=?",String.class,id)).isEqualTo(snapshot);
     }
 
+    private static final String SCAN_HEADERS = "sjh,bah,brxh,folder,filename,btype,filesize\n";
+    private static final String PADDED_PAGES = "00000721,721,,synthetic,first.jpg,1,10\n"
+            + "00000721,00000721,,synthetic,second.jpg,1,10\n";
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aliasesCannotChooseARawBahForNewOrIncompleteMaster(boolean dryRun) throws Exception {
+        jdbc.update("INSERT INTO app.mr_archive(sjh) VALUES ('00000722')");
+        var result = scans.importScans(csv(SCAN_HEADERS + PADDED_PAGES
+                + "00000722,00000722,,synthetic,third.jpg,1,10\n"
+                + "00000722,722,,synthetic,fourth.jpg,1,10\n"
+                + "00000723,723,,synthetic,ok.jpg,1,10\n"), dryRun);
+        assertThat(result.canImport()).isFalse();
+        assertThat(result.errors()).extracting("rowNumber").containsExactly(2,3,4,5);
+        assertThat(result.errors()).allSatisfy(e -> assertThat(e.value()).isEmpty());
+        assertThat(count("mr_archive")).isOne();
+        assertThat(jdbc.queryForObject("SELECT bah FROM app.mr_archive",String.class)).isNull();
+        assertThat(count("mr_scan")).isZero();
+    }
+
+    @Test
+    void establishedMasterPreservesItsRawBahAndRevisionAcrossImports() throws Exception {
+        var original = jdbc.queryForMap("""
+                INSERT INTO app.mr_archive(sjh,bah,updated_at) VALUES ('00000721','0721','2001-01-01')
+                RETURNING id,bah,updated_at
+                """);
+        var pages = csv(SCAN_HEADERS + PADDED_PAGES);
+        assertThat(scans.importScans(pages,true).canImport()).isTrue();
+        assertThat(scans.importScans(pages,false).insertedRows()).isEqualTo(2);
+        assertThat(scans.importScans(pages,false).duplicateRows()).isEqualTo(2);
+        var box = csv("bah,sjh,box_no,expected_box_no,status,remark\n721,00000721,A,A,NORMAL,\n");
+        assertThat(boxes.importArchiveBoxes(box,false).insertedRows()).isOne();
+        assertThat(jdbc.queryForMap("SELECT id,bah,updated_at FROM app.mr_archive")).isEqualTo(original);
+        assertThat(jdbc.queryForList("SELECT bah FROM app.mr_scan ORDER BY filename",String.class))
+                .containsExactly("721","00000721");
+        assertThat(jdbc.queryForList("SELECT archive_id FROM app.mr_scan UNION SELECT archive_id FROM app.mr_archive_box_record",Long.class))
+                .containsExactly((Long)original.get("id"));
+    }
+
+    @Test
+    void oneObservedRawBahCanFillAnEmptyMasterWithoutRewritingPages() throws Exception {
+        jdbc.update("INSERT INTO app.mr_archive(sjh) VALUES ('00000724')");
+        var pages = csv(SCAN_HEADERS + "00000724,,,synthetic,first.jpg,1,10\n"
+                + "00000724,00724,,synthetic,second.jpg,1,10\n"
+                + "00000724,00724,,synthetic,third.jpg,1,10\n"
+                + "00000725,,,synthetic,last.jpg,1,10\n");
+        assertThat(scans.importScans(pages,false).insertedRows()).isEqualTo(4);
+        assertThat(jdbc.queryForList("SELECT bah FROM app.mr_archive ORDER BY sjh",String.class))
+                .containsExactly("00724",null);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mr_scan WHERE bah IS NULL AND archive_id IS NOT NULL",Long.class)).isEqualTo(2);
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void sameFilePathCannotMoveAnImageToANewMaster(boolean dryRun) throws Exception {

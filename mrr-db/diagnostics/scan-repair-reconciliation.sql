@@ -4,7 +4,7 @@
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL statement_timeout = '10s';
 SET LOCAL lock_timeout = '1s';
-SELECT upper_id,revision FROM app.mrr_scan_census_job
+SELECT upper_id,revision,anomaly_count,extract(epoch FROM created_at) AS created FROM app.mrr_scan_census_job
 WHERE id=:'job_id'::bigint AND status='COMPLETED' AND rule_version=1
   AND :'after_id'::bigint BETWEEN -2147483649 AND upper_id
   AND :'batch_size'::integer BETWEEN 1 AND 1000
@@ -17,6 +17,7 @@ WITH page AS MATERIALIZED (
 ), checks AS MATERIALIZED (
     SELECT p.scan_id,coalesce(o.status,'NO_ORDER') AS state,
            s.id IS NULL AS missing,
+           o.id IS NULL AND s.archive_id IS NOT NULL AS linked_without_order,
            s.id IS NOT NULL AND CASE
                WHEN o.status IN ('APPLIED','VERIFIED') THEN s.archive_id IS DISTINCT FROM o.target_archive_id
                WHEN o.status IN ('COMPENSATED','APPROVED','PROPOSED') THEN s.archive_id IS NOT NULL
@@ -77,10 +78,12 @@ WITH page AS MATERIALIZED (
 )
 SELECT jsonb_build_object(
     'jobId',:'job_id'::bigint::text,'revision',:'census_revision'::bigint::text,
+    'jobCreated',:'census_created','anomalyCount',:'census_anomaly_count'::bigint,
     'upperId',:'census_upper_id'::bigint,
     'lastId',coalesce((SELECT max(scan_id) FROM page),:'after_id'::bigint),
     'issues',(SELECT count(*) FROM page),'unlinkedAtCensus',count(*),
     'states',coalesce((SELECT jsonb_object_agg(state,n) FROM counts),'{}'::jsonb),
+    'linkedWithoutOrder',count(*) FILTER (WHERE linked_without_order),
     'missingScan',count(*) FILTER (WHERE missing),
     'linkMismatch',count(*) FILTER (WHERE link_mismatch),
     'eventMismatch',count(*) FILTER (WHERE event_mismatch),

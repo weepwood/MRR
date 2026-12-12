@@ -248,6 +248,59 @@ reconcile 1 90010 3 | python3 -c 'import json,sys; d=json.load(sys.stdin); asser
 if reconcile 2 0 1 >/dev/null 2>&1 || reconcile 1 0 1001 >/dev/null 2>&1 || reconcile 9 0 1 >/dev/null 2>&1; then exit 1; fi
 echo "PASS: repair reconciliation, latest order, resume, missing source, FK and event drift"
 
+# Resume across a page containing only an orphan. Never commit a failed page.
+runner="$root/mrr-db/diagnostics/scan_repair_reconciliation.py"
+resume_check() {
+  PGHOST="$work" PGPORT=55439 PGUSER=census_reader PGDATABASE=postgres PATH="$pgbin:$PATH" \
+    python3 "$runner" --checkpoint "$work/check.json" --batch-size 1 --job-id 1 --snapshot synthetic-A "$@"
+}
+"${psql[@]}" -q -c 'UPDATE app.mr_scan SET archive_id=90002 WHERE id=90003'
+resume_check --max-pages 4 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["issues"]==4 and d["lastId"]==90004 and not d["complete"] and d["linkedWithoutOrder"]==1,d'
+cp "$work/check.json" "$work/saved"
+python3 - "$work/check.json" "$work/damaged.json" <<'PY'
+import json,sys
+data=json.load(open(sys.argv[1]))
+data["lastId"]=90005
+with open(sys.argv[2],"w") as f:
+    json.dump(data,f)
+PY
+if resume_check --resume --checkpoint "$work/damaged.json" >/dev/null 2>&1; then exit 1; fi
+# Hold the same OS lock as a concurrent process. No sleeps or timing assumptions.
+PGHOST="$work" PGPORT=55439 PGUSER=census_reader PGDATABASE=postgres PATH="$pgbin:$PATH" \
+  python3 - "$runner" "$work/check.json" <<'PY'
+import fcntl,subprocess,sys
+with open(sys.argv[2]+".lock","a+b") as lock:
+    fcntl.flock(lock,fcntl.LOCK_EX)
+    run=subprocess.run([sys.executable,sys.argv[1],"--checkpoint",sys.argv[2],"--resume",
+                        "--job-id","1","--snapshot","synthetic-A"],capture_output=True,timeout=15)
+    assert run.returncode==1 and "占用" in run.stderr.decode(),run
+PY
+cmp "$work/check.json" "$work/saved"
+"${psql[@]}" -q -c 'REVOKE SELECT ON app.mrr_data_quality_repair_event FROM census_reader'
+if resume_check --resume >/dev/null 2>&1; then exit 1; fi
+cmp "$work/check.json" "$work/saved"
+"${psql[@]}" -q -c 'GRANT SELECT ON app.mrr_data_quality_repair_event TO census_reader'
+if resume_check >/dev/null 2>&1 || resume_check --resume --snapshot synthetic-B >/dev/null 2>&1 || resume_check --resume --job-id 2 >/dev/null 2>&1; then exit 1; fi
+"${psql[@]}" -q -c 'UPDATE app.mrr_scan_census_job SET revision=1 WHERE id=1'
+if resume_check --resume >/dev/null 2>&1; then exit 1; fi
+cmp "$work/check.json" "$work/saved"
+"${psql[@]}" -q -c 'UPDATE app.mrr_scan_census_job SET revision=0 WHERE id=1'
+resume_check --resume --max-pages 2 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["issues"]==6 and not d["complete"],d'
+resume_check --resume | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["complete"] and d["issues"]==6 and d["unlinkedAtCensus"]==5 and d["missingScan"]==1 and d["linkMismatch"]==1 and d["eventMismatch"]==1 and d["historyMismatch"]==4 and d["states"]["NO_ORDER"]==1,d'
+resume_check --checkpoint "$work/once.json" --batch-size 10 --max-pages 2 >"$work/once.out"
+cmp "$work/check.json" "$work/once.json"
+"${psql[@]}" -q -c 'UPDATE app.mrr_scan_census_job SET processed=7,anomaly_count=7 WHERE id=1'
+if resume_check --checkpoint "$work/short.json" --batch-size 10 --max-pages 2 >/dev/null 2>&1; then exit 1; fi
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert not d["complete"] and d["issues"]==6,d' "$work/short.json"
+"${psql[@]}" -q -c 'UPDATE app.mrr_scan_census_job SET processed=6,anomaly_count=6 WHERE id=1'
+"${psql[@]}" -q <<'SQL'
+INSERT INTO app.mrr_scan_census_job(upper_id,after_id,rule_version,status,requested_by,updated_by)
+VALUES (-2147483649,-2147483649,1,'COMPLETED',1,1);
+SQL
+resume_check --job-id 3 --checkpoint "$work/empty.json" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["complete"] and d["issues"]==0 and d["lastId"]==-2147483649 and not d["states"],d'
+if resume_check --resume >/dev/null 2>&1; then exit 1; fi
+echo "PASS: repair checkpoint, snapshot, revision, incomplete census, resumed totals and links without orders"
+
 # A plausible last event alone must not hide a missing approval or wrong actor.
 reconcile 1 90000 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["eventMismatch"]==0 and d["historyMismatch"]==1,d'
 "${psql[@]}" -q <<'SQL'

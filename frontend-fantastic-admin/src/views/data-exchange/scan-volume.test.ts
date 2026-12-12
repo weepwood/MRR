@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest'
-import { readScanVolume } from './scan-volume'
+import { readDatasetVolume, readScanVolume } from './scan-volume'
 
 const header = '\uFEFFsjh,bah,brxh,folder,filename,btype,filesize\n'
 const row = '1,2,3,"nested\nfolder","a""x",4,12\n'
@@ -35,4 +35,14 @@ it.each([
 it('截断数据即使行数看似正确也不推进', async () => {
   await expect(readScanVolume(new Blob([header, row, 'x']), meta('1', 'false'))).rejects.toThrow()
   await expect(readScanVolume(new Blob([header, '"x\n']), meta('1', 'false'))).rejects.toThrow()
+})
+
+it('主档游标按十进制字符串传递，校验完整表头和 64 位上限', async () => {
+  const archive = '\uFEFFid,sjh,bah,patient_id,patient_name,inpatient_department,device_id,operator_no,archive_date,discharge_date,archive_type,page_count,source_statistics_id\n'
+  const file = new Blob([archive, '5,,,,,,,,,,,,\n'.repeat(100000)])
+  const next = '9007199254740993'
+  await expect(readDatasetVolume('archives', file, meta('100000', 'true', next), '9007199254740992')).resolves.toEqual({ count: 100000, next })
+  await expect(readDatasetVolume('archives', file, meta('100000', 'true', next), next)).rejects.toThrow()
+  await expect(readDatasetVolume('archives', file, meta('100000', 'true', '9223372036854775808'))).rejects.toThrow()
+  await expect(readDatasetVolume('patients', file, meta('100000', 'false'))).rejects.toThrow()
 })

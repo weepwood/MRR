@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { ScanVolume } from './scan-volume'
 import type {
   ArchiveBoxExchangeFilters,
   ArchiveExchangeFilters,
@@ -22,9 +21,10 @@ import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import { useUserStore } from '@/store/modules/user'
 import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import useAuth from '@/utils/composables/useAuth'
-import { downloadBlob, getResponseHeader } from '@/utils/file-download'
+import { downloadBlob } from '@/utils/file-download'
 import DatasetImportPanel from './components/DatasetImportPanel.vue'
-import { readScanVolume } from './scan-volume'
+import VolumeReceipt from './components/VolumeReceipt.vue'
+import { readDatasetVolume, readScanVolume } from './scan-volume'
 
 defineOptions({ name: 'DataExchangePage' })
 
@@ -172,85 +172,61 @@ function compactParams(source: Record<string, unknown>) {
   ) as Record<string, string | number | undefined>
 }
 
-async function exportDataset(
-  tab: ExchangeTab,
-  dataset: DataExchangeExportDataset,
-  params: Record<string, unknown>,
-  fileName: string,
-) {
-  exporting.value[tab] = true
-  try {
-    const response = await exportDataExchangeCsv(dataset, compactParams(params))
-    downloadBlob(response.data, `${fileName}-${today()}.csv`)
-    const exportLimit = getResponseHeader(response.headers, 'x-export-row-limit')
-    ElMessage.success(exportLimit
-      ? `数据导出完成；接口单次最多返回 ${formatCount(exportLimit)} 行`
-      : '数据导出完成')
-  }
-  catch {
-    ElMessage.error('数据导出失败')
-  }
-  finally {
-    exporting.value[tab] = false
-  }
-}
-
-function exportPatients() {
-  return exportDataset('patients', 'patients', patientFilters, 'mr_patient')
-}
-
-function exportStatistics() {
-  const [startDate, endDate] = statisticsDateRange.value
-  return exportDataset('statistics', 'statistics', {
-    ...statisticsFilters,
-    startDate,
-    endDate,
-  }, 'mr_statistics')
-}
-
-function exportArchives() {
-  const [startDate, endDate] = archiveDateRange.value
-  return exportDataset('archives', 'archives', {
-    ...archiveFilters,
-    startDate,
-    endDate,
-  }, 'mr_archive')
-}
-
-function exportArchiveBoxes() {
-  return exportDataset('archive-boxes', 'archive-boxes', archiveBoxFilters, 'mr_archive_box_record')
-}
-
 const user = useUserStore()
-const volume = ref<ScanVolume | null>()
-let scanVersion = 0
+const volume = ref<{ count: number, next?: number | string } | null>()
+let exportVersion = 0
 function resetVolume() {
-  scanVersion++
+  exportVersion++
   volume.value = undefined
 }
-watch([scanFilters, activeTab, canReadRecords, () => user.sessionEpoch], resetVolume, { flush: 'sync' })
+watch([scanFilters, patientFilters, statisticsFilters, archiveFilters, archiveBoxFilters, statisticsDateRange, archiveDateRange, activeTab, canReadRecords, canReadStatistics, () => user.sessionEpoch], resetVolume, { flush: 'sync', deep: true })
 onDeactivated(resetVolume)
 onBeforeUnmount(resetVolume)
 
-async function exportScans(next = false) {
-  if (exporting.value.scan || activeTab.value !== 'scan' || !canReadRecords.value) { return }
-  const cursor = next ? volume.value?.next : scanFilters.afterId
+const files: Record<DataExchangeExportDataset, string> = {
+  'patients': 'mr_patient',
+  'statistics': 'mr_statistics',
+  'archives': 'mr_archive',
+  'archive-boxes': 'mr_archive_box_record',
+  'scan': 'mr_scan',
+}
+
+function exportParams(tab: ExchangeTab) {
+  switch (tab) {
+    case 'patients': return patientFilters
+    case 'archive-boxes': return archiveBoxFilters
+    case 'scan': return scanFilters
+    case 'statistics': return { ...statisticsFilters, startDate: statisticsDateRange.value[0], endDate: statisticsDateRange.value[1] }
+    case 'archives': return { ...archiveFilters, startDate: archiveDateRange.value[0], endDate: archiveDateRange.value[1] }
+  }
+}
+
+const canExport = computed(() => activeTab.value === 'statistics' ? canReadStatistics.value : canReadRecords.value)
+async function exportDataset(tab: ExchangeTab, next = false) {
+  if (exporting.value[tab] || activeTab.value !== tab || !canExport.value) { return }
+  const cursor = next ? volume.value?.next : tab === 'scan' ? scanFilters.afterId : undefined
   if (next && !cursor) { return }
-  const version = scanVersion
-  exporting.value.scan = true
+  const version = exportVersion
+  exporting.value[tab] = true
   try {
-    const response = await exportDataExchangeCsv('scan', compactParams({ ...scanFilters, afterId: cursor }))
-    if (version !== scanVersion) { return }
-    const receipt = await readScanVolume(response.data, response.headers, cursor ?? 0)
-    if (version !== scanVersion) { return }
+    const response = await exportDataExchangeCsv(tab, compactParams({ ...exportParams(tab), afterId: cursor }))
+    if (version !== exportVersion) { return }
+    const receipt = tab === 'scan'
+      ? await readScanVolume(response.data, response.headers, Number(cursor ?? 0))
+      : await readDatasetVolume(tab, response.data, response.headers, String(cursor ?? 0))
+    if (version !== exportVersion) { return }
     const suffix = cursor ? `-after-${cursor}` : ''
-    downloadBlob(response.data, `mr_scan-${today()}${suffix}.csv`)
+    downloadBlob(response.data, `${files[tab]}-${today()}${suffix}.csv`)
     volume.value = receipt
   }
   catch {
-    if (version === scanVersion) { ElMessage.error('扫描记录导出失败或分卷信息不完整，未推进游标，请重试') }
+    if (version === exportVersion) { ElMessage.error('导出失败或分卷信息不完整，未推进游标，请重试') }
   }
-  finally { exporting.value.scan = false }
+  finally { exporting.value[tab] = false }
+}
+
+function exportScans(next = false) {
+  return exportDataset('scan', next)
 }
 
 function resetPatientFilters() {
@@ -305,11 +281,6 @@ function resetScanFilters() {
   })
 }
 
-function formatCount(value: string) {
-  const count = Number(value)
-  return Number.isFinite(count) && count >= 0 ? count.toLocaleString('zh-CN') : value
-}
-
 function today() {
   return new Date().toISOString().slice(0, 10)
 }
@@ -324,7 +295,7 @@ function today() {
       <template #badge>
         <MrrInfoTip label="数据交换说明">
           <span v-if="!canImport">当前账号只有读取权限。可以按权限导出数据；正式导入患者、统计、装箱和扫描记录需要 record:edit 权限。<br></span>
-          导出采用受控行数上限：所有条件导出单次最多返回 100,000 行。结果可能超过上限时，请缩小筛选范围；扫描记录可按服务端返回的游标续卷，不要用行数推算。
+          导出采用受控行数上限：所有条件导出单次最多返回 100,000 行。可使用服务端游标导出下一卷。每卷独立查询，数据变动后请重新核对。
         </MrrInfoTip>
       </template>
     </MrrPageHeader>
@@ -354,12 +325,13 @@ function today() {
               :icon="Download"
               :loading="exporting.patients"
               :disabled="!canReadRecords"
-              @click="exportPatients"
+              @click="exportDataset('patients')"
             >
               导出 CSV
             </el-button>
           </template>
         </MrrFilterBar>
+        <VolumeReceipt v-if="activeTab === 'patients' && volume !== undefined" :receipt="volume" :disabled="!!exporting[activeTab] || !canExport" @next="exportDataset(activeTab, true)" />
       </MrrSectionCard>
 
       <DatasetImportPanel
@@ -417,12 +389,13 @@ function today() {
               :icon="Download"
               :loading="exporting.statistics"
               :disabled="!canReadStatistics"
-              @click="exportStatistics"
+              @click="exportDataset('statistics')"
             >
               导出 CSV
             </el-button>
           </template>
         </MrrFilterBar>
+        <VolumeReceipt v-if="activeTab === 'statistics' && volume !== undefined" :receipt="volume" :disabled="!!exporting[activeTab] || !canExport" @next="exportDataset(activeTab, true)" />
       </MrrSectionCard>
 
       <DatasetImportPanel
@@ -483,12 +456,13 @@ function today() {
               :icon="Download"
               :loading="exporting.archives"
               :disabled="!canReadRecords"
-              @click="exportArchives"
+              @click="exportDataset('archives')"
             >
               导出 CSV
             </el-button>
           </template>
         </MrrFilterBar>
+        <VolumeReceipt v-if="activeTab === 'archives' && volume !== undefined" :receipt="volume" :disabled="!!exporting[activeTab] || !canExport" @next="exportDataset(activeTab, true)" />
       </MrrSectionCard>
 
       <MrrSectionCard title="病案主档导出字段" description="导出文件包含以下字段，仅用于核对，不作为导入模板。">
@@ -545,12 +519,13 @@ function today() {
               :icon="Download"
               :loading="exporting['archive-boxes']"
               :disabled="!canReadRecords"
-              @click="exportArchiveBoxes"
+              @click="exportDataset('archive-boxes')"
             >
               导出 CSV
             </el-button>
           </template>
         </MrrFilterBar>
+        <VolumeReceipt v-if="activeTab === 'archive-boxes' && volume !== undefined" :receipt="volume" :disabled="!!exporting[activeTab] || !canExport" @next="exportDataset(activeTab, true)" />
       </MrrSectionCard>
 
       <DatasetImportPanel
@@ -609,23 +584,7 @@ function today() {
             </el-button>
           </template>
         </MrrFilterBar>
-        <div v-if="volume !== undefined" role="status">
-          <template v-if="volume">
-            本卷 {{ formatCount(String(volume.count)) }} 条，已发起下载。
-            <template v-if="volume.next">
-              下一卷从 ID {{ volume.next }} 之后继续，请先核对已下载文件。
-              <el-button :disabled="exporting.scan || !canReadRecords" @click="exportScans(true)">
-                导出下一卷
-              </el-button>
-            </template>
-            <template v-else>
-              本次查询没有更多记录。
-            </template>
-          </template>
-          <template v-else>
-            已发起下载，未返回分卷信息，无法判断是否还有记录。请勿按行数推算起始 ID。
-          </template>
-        </div>
+        <VolumeReceipt v-if="activeTab === 'scan' && volume !== undefined" :receipt="volume" :disabled="!!exporting[activeTab] || !canExport" @next="exportDataset(activeTab, true)" />
       </MrrSectionCard>
 
       <DatasetImportPanel

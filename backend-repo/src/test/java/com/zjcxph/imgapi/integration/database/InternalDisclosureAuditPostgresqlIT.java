@@ -355,9 +355,11 @@ class InternalDisclosureAuditPostgresqlIT extends PostgresqlIntegrationTestSuppo
         try {
             doAnswer(call->{
                 assertThat(jdbc.queryForList("SELECT phase FROM app.medical_audit_event WHERE request_id=?",String.class,trace)).containsExactly("INTENT");
-                call.<java.io.Writer>getArgument(1).write("synthetic");
+                call.<java.util.function.Consumer<DataExchangeExportService.Volume>>getArgument(3)
+                        .accept(new DataExchangeExportService.Volume(1, null));
+                call.<java.io.Writer>getArgument(2).write("synthetic");
                 return null;
-            }).when(exports).exportPatients(any(),any());
+            }).when(exports).exportPatients(any(),any(),any(),any());
             jdbc.execute("ALTER TABLE app.medical_audit_event ADD CONSTRAINT ck_test_internal_outcome_reject CHECK(actor_id<>987654321 OR phase='INTENT') NOT VALID");
             mvc().perform(admitted(get("/api/v1/data-exchange/patients/export/csv"),trace)).andExpect(status().isOk());
             assertThat(jdbc.queryForList("SELECT phase FROM app.medical_audit_event WHERE request_id=?",String.class,trace)).containsExactly("INTENT");

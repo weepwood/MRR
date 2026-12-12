@@ -301,6 +301,46 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
         assertThat(empty.getHeader("X-Export-Next-After-Id")).isNull();
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"mr_patient", "mr_archive", "mr_statistics", "mr_archive_box_record"})
+    void everyCsvReportsExactBoundaryAndAdvancesAcrossGaps(String table) throws Exception {
+        // Copy the column types only, not constraints/triggers on hospital data.
+        jdbcTemplate.execute("create temporary table " + table
+                + " on commit drop as select * from app." + table + " with no data");
+        jdbcTemplate.execute("insert into pg_temp." + table
+                + "(id,bah) select n*3, '5' from generate_series(1,99999) n");
+        var first = otherVolume(table, null);
+        assertThat(first.getHeader("X-Export-Row-Count")).isEqualTo("99999");
+        assertThat(first.getHeader("X-Export-Has-More")).isEqualTo("false");
+        jdbcTemplate.execute("insert into pg_temp." + table + "(id,bah) values (300000,'5'),(300001,'7')");
+        var exact = otherVolume(table, null);
+        assertThat(exact.getHeader("X-Export-Row-Count")).isEqualTo("100000");
+        assertThat(exact.getHeader("X-Export-Has-More")).isEqualTo("false");
+        assertThat(exact.getHeader("X-Export-Next-After-Id")).isNull();
+        jdbcTemplate.execute("insert into pg_temp." + table + "(id,bah) values (400007,'5')");
+        var full = otherVolume(table, null);
+        assertThat(full.getHeader("X-Export-Next-After-Id")).isEqualTo("300000");
+        assertThat(full.getHeader("X-Export-Has-More")).isEqualTo("true");
+        assertThat(java.util.Arrays.equals(full.getContentAsByteArray(), exact.getContentAsByteArray())).isTrue();
+        var last = otherVolume(table, 300000L);
+        assertThat(last.getHeader("X-Export-Row-Count")).isEqualTo("1");
+        assertThat(last.getHeader("X-Export-Has-More")).isEqualTo("false");
+        assertThat(last.getContentAsString(StandardCharsets.UTF_8).lines().count()).isEqualTo(2);
+    }
+
+    private org.springframework.mock.web.MockHttpServletResponse otherVolume(String table, Long cursor) throws Exception {
+        var controller = new com.zjcxph.imgapi.controller.DataExchangeController(null, null, null, null, exportService);
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+        switch (table) {
+            case "mr_patient" -> controller.exportPatients("5", cursor, response);
+            case "mr_statistics" -> controller.exportStatistics(null,"5",null,null,null,null,cursor,response);
+            case "mr_archive" -> controller.exportArchives(null,"5",null,null,null,null,null,cursor,response);
+            case "mr_archive_box_record" -> controller.exportArchiveBoxes(null,"5",null,null,null,cursor,response);
+            default -> throw new AssertionError(table);
+        }
+        return response;
+    }
+
     private org.springframework.mock.web.MockHttpServletResponse scanVolume(Long after) throws Exception {
         var controller = new com.zjcxph.imgapi.controller.DataExchangeController(null, null, null, null, exportService);
         var response = new org.springframework.mock.web.MockHttpServletResponse();

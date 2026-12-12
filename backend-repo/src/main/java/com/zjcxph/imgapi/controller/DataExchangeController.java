@@ -170,9 +170,12 @@ public class DataExchangeController {
     @RequirePermissions({"record:read"})
     public void exportPatients(
             @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Long afterId,
             HttpServletResponse response
     ) throws IOException {
-        writeCsv(response, "mr_patient.csv", writer -> exportService.exportPatients(keyword, writer));
+        var writer = new OutputStreamWriter(response.getOutputStream(), StandardCharsets.UTF_8);
+        exportService.exportPatients(keyword, afterId, writer,
+                volume -> prepareVolume(response, "mr_patient.csv", volume.rows(), volume.nextAfterId()));
     }
 
     @Operation(summary = "按条件导出可重新导入的统计 CSV")
@@ -185,10 +188,12 @@ public class DataExchangeController {
             @RequestParam(required = false) String type,
             @RequestParam(required = false) String startDate,
             @RequestParam(required = false) String endDate,
+            @RequestParam(required = false) Long afterId,
             HttpServletResponse response
     ) throws IOException {
-        writeCsv(response, "mr_statistics.csv",
-                writer -> exportService.exportStatistics(keyword, bah, sjh, type, startDate, endDate, writer));
+        var writer = new OutputStreamWriter(response.getOutputStream(), StandardCharsets.UTF_8);
+        exportService.exportStatistics(keyword, bah, sjh, type, startDate, endDate, afterId, writer,
+                volume -> prepareVolume(response, "mr_statistics.csv", volume.rows(), volume.nextAfterId()));
     }
 
     @Operation(summary = "按条件导出病案主档 CSV")
@@ -202,12 +207,12 @@ public class DataExchangeController {
             @RequestParam(required = false) String type,
             @RequestParam(required = false) String startDate,
             @RequestParam(required = false) String endDate,
+            @RequestParam(required = false) Long afterId,
             HttpServletResponse response
     ) throws IOException {
-        writeCsv(response, "mr_archive.csv",
-                writer -> exportService.exportArchives(
-                        keyword, bah, sjh, patientId, type, startDate, endDate, ARCHIVE_HEADERS, writer
-                ));
+        var writer = new OutputStreamWriter(response.getOutputStream(), StandardCharsets.UTF_8);
+        exportService.exportArchives(keyword, bah, sjh, patientId, type, startDate, endDate, ARCHIVE_HEADERS, afterId, writer,
+                volume -> prepareVolume(response, "mr_archive.csv", volume.rows(), volume.nextAfterId()));
     }
 
     @Operation(summary = "按条件导出可重新导入的档案装箱 CSV")
@@ -219,10 +224,12 @@ public class DataExchangeController {
             @RequestParam(required = false) String sjh,
             @RequestParam(required = false) String boxNo,
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) Long afterId,
             HttpServletResponse response
     ) throws IOException {
-        writeCsv(response, "mr_archive_box_record.csv",
-                writer -> exportService.exportArchiveBoxes(keyword, bah, sjh, boxNo, status, writer));
+        var writer = new OutputStreamWriter(response.getOutputStream(), StandardCharsets.UTF_8);
+        exportService.exportArchiveBoxes(keyword, bah, sjh, boxNo, status, afterId, writer,
+                volume -> prepareVolume(response, "mr_archive_box_record.csv", volume.rows(), volume.nextAfterId()));
     }
 
     @Operation(summary = "按条件导出扫描记录 CSV")
@@ -241,14 +248,15 @@ public class DataExchangeController {
         // The writer does not emit any bytes until the callback has supplied
         // the boundary from the same SQL statement. Never finish a failed stream here.
         var writer = new OutputStreamWriter(response.getOutputStream(), StandardCharsets.UTF_8);
-        exportService.exportScan(bah, sjh, brxh, folder, filename, btype, afterId, writer, volume -> {
-            prepareCsvResponse(response, "mr_scan.csv");
-            response.setHeader("X-Export-Row-Count", Integer.toString(volume.rows()));
-            response.setHeader("X-Export-Has-More", Boolean.toString(volume.nextAfterId() != null));
-            if (volume.nextAfterId() != null) {
-                response.setHeader("X-Export-Next-After-Id", volume.nextAfterId().toString());
-            }
-        });
+        exportService.exportScan(bah, sjh, brxh, folder, filename, btype, afterId, writer,
+                volume -> prepareVolume(response, "mr_scan.csv", volume.rows(), volume.nextAfterId()));
+    }
+
+    private void prepareVolume(HttpServletResponse response, String name, int rows, Number next) {
+        prepareCsvResponse(response, name);
+        response.setHeader("X-Export-Row-Count", Integer.toString(rows));
+        response.setHeader("X-Export-Has-More", Boolean.toString(next != null));
+        if (next != null) response.setHeader("X-Export-Next-After-Id", next.toString());
     }
 
     private DataExchangeImportResult adaptPatientResult(PatientImportResult source) {

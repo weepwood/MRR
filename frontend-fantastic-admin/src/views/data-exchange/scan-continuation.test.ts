@@ -16,12 +16,14 @@ vi.mock('vue-router', () => ({ useRoute: () => ({ query: { dataset: 'scan' } }),
 vi.mock('@/api/modules/data-exchange', () => ({ exportDataExchangeCsv: request }))
 vi.mock('@/utils/file-download', async original => ({ ...await original<typeof import('@/utils/file-download')>(), downloadBlob: download }))
 vi.mock('element-plus', async original => ({ ...await original<typeof import('element-plus')>(), ElMessage: { error: failure } }))
-vi.mock('./scan-volume', () => ({ readScanVolume: receipt }))
+vi.mock('./scan-volume', () => ({ readScanVolume: receipt, readDatasetVolume: receipt }))
 const wrappers: ReturnType<typeof shallowMount>[] = []
 
 interface State {
   scanFilters: { afterId?: number, folder?: string }
-  volume?: { count: number, next?: number }
+  archiveFilters: { keyword: string }
+  volume?: { count: number, next?: number | string }
+  exportDataset: (tab: string, next?: boolean) => Promise<void>
   exportScans: (next?: boolean) => Promise<void>
   activeTab: string
 }
@@ -67,6 +69,29 @@ it.each(['filter', 'session', 'tab', 'permission', 'unmount'])('丢弃失效响�
   if (change === 'permission') { store.current.allowed = false }
   if (change === 'unmount') { wrapper.unmount() }
   await next
+  expect(download).toHaveBeenCalledOnce()
+  expect(vm.volume).toBeUndefined()
+})
+
+it('主档续卷原样使用大整数游标，失败保留，筛选变化作废', async () => {
+  const { vm } = mount()
+  vm.activeTab = 'archives'
+  vm.archiveFilters.keyword = 'fixture'
+  const cursor = '9007199254740993'
+  receipt.mockResolvedValueOnce({ count: 100000, next: cursor })
+  await vm.exportDataset('archives')
+  request.mockRejectedValueOnce(new Error('offline'))
+  await vm.exportDataset('archives', true)
+  expect(vm.volume?.next).toBe(cursor)
+  const retry = vm.exportDataset('archives', true)
+  vm.archiveFilters.keyword = 'changed'
+  await retry
+  await vm.exportDataset('archives', true)
+  expect(request.mock.calls).toEqual([
+    ['archives', { keyword: 'fixture' }],
+    ['archives', { keyword: 'fixture', afterId: cursor }],
+    ['archives', { keyword: 'fixture', afterId: cursor }],
+  ])
   expect(download).toHaveBeenCalledOnce()
   expect(vm.volume).toBeUndefined()
 })

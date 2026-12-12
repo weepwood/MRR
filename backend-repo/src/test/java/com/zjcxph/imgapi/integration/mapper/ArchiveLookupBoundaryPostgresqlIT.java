@@ -58,10 +58,63 @@ class ArchiveLookupBoundaryPostgresqlIT extends PostgresqlIntegrationTestSupport
     private ScanMapper scanMapper;
 
     @Autowired
+    private org.apache.ibatis.session.SqlSession sqlSession;
+
+    @Autowired
     private com.zjcxph.imgapi.mapper.ArchiveRecordMapper archiveRecordMapper;
 
     @Autowired
     private ArchiveRecordService archiveRecords;
+
+    @Test
+    void partialLinkNeverLooksLikeACompleteArchiveOrExport() {
+        // A legacy page predates the master. Its padded code remains unchanged.
+        insertScan("00008371", null, "legacy.jpg", 2, "partial");
+        Long archive = insertArchive("8371", null);
+        insertScan("8371", null, "linked.jpg", 1, "partial");
+        assertThat(scanMapper.findActiveByArchiveId(archive)).hasSize(1);
+        var service = reads();
+        assertIncomplete(() -> service.getImageLookupByBAH("8371", "8371"));
+        assertIncomplete(() -> service.getImageLookupByCode("8371", "8371", "", ""));
+        assertIncomplete(() -> service.getFreshImageListByCode("8371", "8371", "", ""));
+        assertIncomplete(() -> service.getLinkedArchiveExportSummaryByCode("8371", "8371", "", ""));
+        assertThat(jdbcTemplate.update("UPDATE app.mr_scan SET archive_id=? WHERE folder='partial' AND archive_id IS NULL", archive)).isOne();
+        sqlSession.clearCache(); // direct JDBC write in the same test transaction
+        assertThat(service.getFreshImageListByCode("8371","8371","","")).extracting(Scan::getPages).containsExactly(1,2);
+        assertThat(service.getLinkedArchiveExportSummaryByCode("8371","8371","","").itemCount()).isEqualTo(2);
+    }
+
+    @Test
+    void shelfProbeIgnoresInactiveRowsAndOtherStaysButRejectsAnotherOwner() {
+        Long master = insertArchive("10000811","00008372");
+        Long other = insertArchive("10000811","00008373");
+        insertScan("10000811","00008372","a.jpg",1,"partial-shelf");
+        insertScan("10000811","00008373","b.jpg",1,"partial-shelf");
+        jdbcTemplate.update("""
+                INSERT INTO app.mr_scan(archive_id,bah,sjh,filename,pages,uploadflag)
+                VALUES (?, '10000811', '8372', 'other-owner.jpg', 2, 0)
+                """,other);
+        var service = reads();
+        assertThat(service.getImageLookupByCode("","","8372","8372").archiveId()).isEqualTo(master);
+        jdbcTemplate.update("UPDATE app.mr_scan SET uploadflag=1 WHERE archive_id=? AND pages=2",other);
+        sqlSession.clearCache();
+        assertIncomplete(() -> service.getFreshImageListByCode("10000811","10000811","8372","8372"));
+        assertIncomplete(() -> service.getLinkedArchiveExportSummaryByCode("","","8372","8372"));
+    }
+
+    @Test
+    void explicitLowShelfDoesNotHideAnOlderImplicitPage() {
+        insertScan("00008374",null,"implicit.jpg",1,"low-shelf");
+        insertArchive("8374","8374");
+        insertScan("8374","8374","explicit.jpg",2,"low-shelf");
+        assertIncomplete(() -> reads().getImageLookupByCode("","","8374","8374"));
+        assertIncomplete(() -> reads().getLinkedArchiveExportSummaryByCode("8374","8374","8374","8374"));
+    }
+
+    private static void assertIncomplete(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(BusinessException.class,
+                error -> assertThat(error.getCode()).isEqualTo(409)).hasMessageContaining("关联不完整");
+    }
 
     @Test
     void archiveDetailRoutesPreserveCompatibilityFieldsForAuthorizedReaders() throws Exception {

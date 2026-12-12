@@ -80,6 +80,37 @@ public interface ScanMapper {
             "AND uploadflag != 0 ORDER BY pages, id")
     List<Scan> findActiveByArchiveId(@Param("archiveId") Long archiveId);
 
+    /**
+     * A linked page proves neither completeness nor exclusivity. Use the same indexed
+     * numeric key as the legacy selector, stopping on the first missing or foreign FK.
+     * For repeated high BAHs the shelf is the scope, never the BAH alone.
+     */
+    @Select("""
+            <script>
+            SELECT EXISTS (
+                SELECT 1 FROM app.mr_scan
+                WHERE uploadflag != 0 AND archive_id IS DISTINCT FROM #{archiveId}
+                <choose>
+                    <when test="shelf">AND app.numeric_code_key(sjh) = #{code}</when>
+                    <otherwise>AND app.numeric_code_key(bah) = #{code}</otherwise>
+                </choose>
+            )
+            <if test="shelf and code != null and code.length() &lt; 8">
+                OR (EXISTS (
+                    SELECT 1 FROM app.mr_archive
+                    WHERE id = #{archiveId} AND app.numeric_code_key(bah) = #{code}
+                ) AND EXISTS (
+                    SELECT 1 FROM app.mr_scan
+                    WHERE uploadflag != 0 AND archive_id IS DISTINCT FROM #{archiveId}
+                      AND app.numeric_code_key(bah) = #{code}
+                ))
+            </if>
+            </script>
+            """)
+    @Options(timeout = 3)
+    boolean hasOutsideActiveScan(@Param("archiveId") long archiveId,
+                                 @Param("shelf") boolean shelf, @Param("code") String code);
+
     /** One metadata row for an already resolved archive; no paths or images enter the request heap. */
     @Select("SELECT COUNT(*)::integer AS item_count, "
             + "CASE WHEN BOOL_AND(file_size IS NOT NULL AND file_size > 0) "

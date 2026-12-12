@@ -18,6 +18,7 @@ import com.zjcxph.imgapi.config.ScanQueryCacheInvalidation;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import com.zjcxph.imgapi.security.MedicalAccess;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -47,6 +48,7 @@ public class ScanServiceImpl implements ScanService {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ArchiveExportSummary getLinkedArchiveExportSummaryByCode(
             String normalizedBah, String bahSearchCode, String normalizedSjh, String sjhSearchCode) {
         ArchiveImageReadGuard.requireValidSelector(normalizedBah,normalizedSjh);
@@ -55,7 +57,9 @@ public class ScanServiceImpl implements ScanService {
         ArchiveResolution resolution = resolveArchiveId(normalizedBah, bahSearchCode, normalizedSjh, sjhSearchCode);
         if (resolution.archiveId() == null) return null;
         ArchiveExportSummary summary = scanMapper.summarizeActiveByArchiveId(resolution.archiveId());
-        return summary != null && summary.itemCount() > 0 ? summary : null;
+        if (summary == null || summary.itemCount() == 0) return null;
+        requireCompleteLinks(resolution.archiveId(), normalizedBah, normalizedSjh);
+        return summary;
     }
 
     @Override
@@ -64,6 +68,7 @@ public class ScanServiceImpl implements ScanService {
             key = "#normalizedCode + ':' + #searchCode",
             sync = true
     )
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ArchiveLookupResult getImageLookupByBAH(String normalizedCode, String searchCode) {
         return performLookup(
                 normalizedCode,
@@ -80,6 +85,7 @@ public class ScanServiceImpl implements ScanService {
             key = "#normalizedBah + ':' + #bahSearchCode + ':' + #normalizedSjh + ':' + #sjhSearchCode",
             sync = true
     )
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ArchiveLookupResult getImageLookupByCode(
             String normalizedBah,
             String bahSearchCode,
@@ -102,6 +108,7 @@ public class ScanServiceImpl implements ScanService {
 
     @Override
     @Cacheable(value = "scanByBah", cacheResolver = "scanQueryCacheResolver", key = "#normalizedCode + ':' + #searchCode", sync = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<Scan> getImageListByBAH(String normalizedCode, String searchCode) {
         return performLookup(
                 normalizedCode,
@@ -118,6 +125,7 @@ public class ScanServiceImpl implements ScanService {
             key = "#normalizedBah + ':' + #bahSearchCode + ':' + #normalizedSjh + ':' + #sjhSearchCode",
             sync = true
     )
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<Scan> getImageListByCode(
             String normalizedBah,
             String bahSearchCode,
@@ -128,6 +136,7 @@ public class ScanServiceImpl implements ScanService {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<Scan> getFreshImageListByCode(String normalizedBah, String bahSearchCode,
                                              String normalizedSjh, String sjhSearchCode) {
         return performLookup(
@@ -304,6 +313,14 @@ public class ScanServiceImpl implements ScanService {
         return scanMapper.countByCondition(prepareSearchRequest(request));
     }
 
+    private void requireCompleteLinks(long archiveId, String bah, String sjh) {
+        boolean shelf = sjh != null && !sjh.isBlank();
+        String code = MedicalRecordCodeUtils.toSearchTerm(shelf ? sjh : bah);
+        if (scanMapper.hasOutsideActiveScan(archiveId, shelf, code)) {
+            throw new BusinessException(409, "影像关联不完整或存在其他归属，请联系管理员核实后重试");
+        }
+    }
+
     private ArchiveLookupResult performLookup(
             String normalizedBah,
             String bahSearchCode,
@@ -325,6 +342,7 @@ public class ScanServiceImpl implements ScanService {
                     throw new BusinessException(409, "影像关联与主档不一致，请联系管理员");
                 }
                 ArchiveImageReadGuard.requireMatchingImages(linkedScans,normalizedBah,normalizedSjh);
+                requireCompleteLinks(resolution.archiveId(), normalizedBah, normalizedSjh);
                 return ArchiveLookupResult.fastPath(
                         linkedScans,
                         resolution.strategy(),

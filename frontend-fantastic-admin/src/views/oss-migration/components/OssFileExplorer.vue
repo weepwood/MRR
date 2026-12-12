@@ -477,7 +477,7 @@ onMounted(() => {
     <template #source>
       <Cloud class="source-icon" :size="18" aria-hidden="true" />
       <strong>Bucket</strong>
-      <span v-if="page?.bucket">{{ page.bucket }}</span>
+      <span v-if="page?.bucket" class="bucket-name">{{ page.bucket }}</span>
     </template>
     <template v-if="$slots['source-actions']" #source-actions>
       <slot name="source-actions" />

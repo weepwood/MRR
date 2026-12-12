@@ -55,11 +55,11 @@ import { isAdminUser } from '@/utils/session'
 import { pageRowOffset, tableSequenceColumn } from '@/utils/table-sequence'
 import OssCapabilityDialog from '@/views/oss-browser/OssCapabilityDialog.vue'
 import ArchiveMigrationHistory from './components/ArchiveMigrationHistory.vue'
+import MigrationEfficiency from './components/MigrationEfficiency.vue'
 import MigrationStageMetrics from './components/MigrationStageMetrics.vue'
 import UploadResultDialog from './components/UploadResultDialog.vue'
 import { useMigrationPolling } from './composables/useMigrationPolling'
 import { formatFileSize } from './migration-file-size'
-import { migrationPerformance } from './migration-performance'
 
 defineOptions({ name: 'OssMigrationPage' })
 
@@ -158,7 +158,6 @@ const automaticStatus = computed(() => currentJob.value?.pauseRequested && curre
   : currentJob.value?.status === 'running' && currentJob.value.nextRetryAt
     ? '等待重试'
     : statusMeta(currentJob.value?.status).label)
-const performance = computed(() => migrationPerformance(currentJob.value))
 
 const jobHistoryError = ref(false)
 const jobHistoryPage = ref<number>()
@@ -1193,19 +1192,7 @@ onMounted(() => {
             <span>未成功尝试 {{ formatNumber(currentJob.failedImages ?? 0) }} 次</span>
           </div>
         </div>
-        <div v-if="autoSession" class="auto-performance-grid" aria-label="迁移效率">
-          <div><span>平均成功处理速度</span><strong>{{ performance.imagesPerSecond == null ? '—' : `${performance.imagesPerSecond.toFixed(2)} 张/s` }}</strong></div>
-          <div><span>平均成功处理吞吐</span><strong>{{ performance.bytesPerSecond == null ? '—' : `${(performance.bytesPerSecond / 1048576).toFixed(2)} MB/s` }}</strong></div>
-          <div><span>成功处理数据量</span><strong>{{ currentJob.processedBytes == null ? '—' : currentJob.processedBytes === 0 ? '0 B' : formatFileSize(currentJob.processedBytes) }}</strong></div>
-          <div><span>有效处理时长</span><strong>{{ performance.activeDuration }}</strong></div>
-          <div><span>当前病案预计剩余</span><strong>{{ performance.estimatedRemaining }}</strong></div>
-          <div><span>单本图片并发上限</span><strong>{{ currentJob.imageConcurrency == null ? '—' : currentJob.imageConcurrency > 1 ? `${currentJob.imageConcurrency} 张` : '串行（1 张）' }}</strong></div>
-          <div><span>领取速率上限</span><strong>{{ currentJob.maxImagesPerSecond == null ? '—' : currentJob.maxImagesPerSecond ? `${currentJob.maxImagesPerSecond} 张/s` : '不限速' }}</strong></div>
-        </div>
-        <p v-if="autoSession" class="performance-note">
-          平均值按有效处理墙钟时间计算（含领取和限速等待，不含人工暂停和延迟重试等待）。处理数据量含校验复用的对象，并非实际网络流量；剩余时间仅估算当前病案。
-        </p>
-        <MigrationStageMetrics v-if="autoSession" :job="currentJob" />
+        <MigrationEfficiency v-if="autoSession" :job="currentJob" />
         <el-alert
           v-if="autoSession && currentJob.nextRetryAt && ['running', 'completed_with_errors'].includes(currentJob.status ?? '')"
           :title="currentJob.status === 'running' ? `等待延迟重试 · ${formatDate(currentJob.nextRetryAt)}` : `本轮达到安全上限，仍有待重试图片 · 最早可重试时间 ${formatDate(currentJob.nextRetryAt)}`"
@@ -1824,14 +1811,6 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.auto-performance-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: var(--mrr-space-3, 12px); margin-top: var(--mrr-space-3, 12px); }
-.auto-performance-grid > div { display: flex; flex-direction: column; gap: var(--mrr-space-1, 4px); padding: var(--mrr-space-3, 12px); background: var(--mrr-muted); border-radius: var(--mrr-radius-md); }
-
-.auto-performance-grid span,
-.performance-note { font-size: var(--mrr-font-size-xs, 12px); color: var(--mrr-muted-foreground); }
-.auto-performance-grid strong { font-size: var(--mrr-font-size-lg, 18px); font-weight: 600; font-variant-numeric: tabular-nums; }
-.performance-note { margin: var(--mrr-space-2, 8px) 0; line-height: 1.6; }
-
 .auto-migration-controls { display: flex; flex-direction: column; gap: var(--mrr-space-3, 12px); align-items: flex-start; }
 .auto-mode-facts { display: grid; gap: var(--mrr-space-2, 8px); width: 100%; }
 .auto-mode-facts span { display: flex; gap: var(--mrr-space-3); align-items: baseline; justify-content: space-between; color: var(--mrr-muted-foreground); }

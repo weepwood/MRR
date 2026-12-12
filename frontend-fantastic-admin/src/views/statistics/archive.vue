@@ -6,7 +6,6 @@ import type { GalleryImage, ViewMode } from './archive/types'
 import type { PrintPlan } from './archive/utils/print-document'
 import type { ReadingSettingsTab } from './archive/utils/reader-settings'
 import type { ViewportNavigation } from './archive/utils/reader-viewport'
-import type { ArchiveExportJob } from '@/api/modules/archive-export'
 import type { IdCardArchiveCase } from '@/api/modules/search'
 import type { ArchivePreviewMode, EffectiveSystemSettings } from '@/utils/system-settings'
 import { ElMessage } from 'element-plus'
@@ -55,6 +54,7 @@ import { useArchivePrint } from './archive/composables/useArchivePrint'
 import { useArchiveSelectedZip } from './archive/composables/useArchiveSelectedZip'
 import { useSelection } from './archive/composables/useSelection'
 import { buildTypeStats, TYPE_OPTION_MAP } from './archive/constants'
+import { archiveDownloadLabel, isJobRunning, pdfCompactLabel, pdfExportLabel, resolveExportButtonType } from './archive/utils/export-presentation'
 import { archivePrintFilename } from './archive/utils/print-filename'
 import { createPrintLayoutPdf, supportsDirectPdf } from './archive/utils/print-output'
 import { archiveScrollbarModeKey } from './archive/utils/reader-scrollbar'
@@ -218,44 +218,9 @@ const pdfButtonLoading = computed(() =>
 )
 const downloadButtonType = computed(() => resolveExportButtonType(downloadJob.value, ''))
 const pdfButtonType = computed(() => resolveExportButtonType(pdfJob.value, ''))
-const downloadButtonLabel = computed(() => {
-  const job = downloadJob.value
-  if (job?.status === 'PENDING' || job?.status === 'PROCESSING') {
-    const total = Math.max(0, Number(job.plannedCount || 0))
-    const completed = Math.min(total, Math.max(0, Number(job.processedCount || 0)))
-    return total > 0
-      ? `下载病案（后端生成 ${completed}/${total}）`
-      : '下载病案（后端生成）'
-  }
-  if (job?.status === 'SUCCESS') {
-    const imageCount = Math.max(0, Number(job.processedCount || job.plannedCount || 0))
-    return `下载病案（${imageCount} 张，${formatBytes(job.outputBytes)}）`
-  }
-  return '下载病案（整份）'
-})
-/**
- * PDF 按钮文案跟随任务状态。原先始终显示「导出选中 PDF（N）」，而点击行为会随任务变成
- * 取消生成或下载已生成文件，文案与实际操作不一致。
- */
-const pdfButtonLabel = computed(() => {
-  const job = pdfJob.value
-  if (job && isJobRunning(job)) {
-    const total = Math.max(0, Number(job.plannedCount || 0))
-    const completed = Math.min(total, Math.max(0, Number(job.processedCount || 0)))
-    return total > 0 ? `取消 PDF（后端生成 ${completed}/${total}）` : '取消 PDF（后端生成）'
-  }
-  if (job?.status === 'SUCCESS') {
-    return '下载已生成的 PDF'
-  }
-  return `导出选中 PDF（${selectedCount.value}）`
-})
-const pdfShortLabel = computed(() => {
-  const job = pdfJob.value
-  if (job && isJobRunning(job)) {
-    return '取消 PDF'
-  }
-  return job?.status === 'SUCCESS' ? '下载 PDF' : 'PDF'
-})
+const downloadButtonLabel = computed(() => archiveDownloadLabel(downloadJob.value))
+const pdfButtonLabel = computed(() => pdfExportLabel(pdfJob.value, selectedCount.value))
+const pdfShortLabel = computed(() => pdfCompactLabel(pdfJob.value))
 
 const {
   job: selectedZipJob,
@@ -316,41 +281,6 @@ function sanitizeParam(val: unknown): string {
   const value = Array.isArray(val) ? val[0] : val
   const text = String(value ?? '').trim()
   return text.startsWith(':') ? '' : text
-}
-
-function formatBytes(value: number | undefined): string {
-  const bytes = Number(value || 0)
-  if (!Number.isFinite(bytes) || bytes <= 0) {
-    return '大小未知'
-  }
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  let amount = bytes
-  let index = 0
-  while (amount >= 1024 && index < units.length - 1) {
-    amount /= 1024
-    index++
-  }
-  return `${amount >= 10 || index === 0 ? amount.toFixed(0) : amount.toFixed(1)} ${units[index]}`
-}
-
-function resolveExportButtonType(job: ArchiveExportJob | null, idleType: '' | 'primary') {
-  if (!job) {
-    return idleType
-  }
-  if (job.status === 'SUCCESS') {
-    return 'success'
-  }
-  if (job.status === 'FAILED' || job.status === 'EXPIRED') {
-    return 'danger'
-  }
-  if (job.status === 'PENDING' || job.status === 'PROCESSING' || job.status === 'CANCELLED') {
-    return 'warning'
-  }
-  return idleType
-}
-
-function isJobRunning(job: ArchiveExportJob | null): boolean {
-  return job?.status === 'PENDING' || job?.status === 'PROCESSING'
 }
 
 async function confirmCancel(label: string): Promise<boolean> {

@@ -571,7 +571,7 @@ onBeforeUnmount(() => {
             <div class="page-statistics">
               <strong>{{ pageLabel }}</strong>
               <span v-if="keyword">匹配 {{ visibleEntries.length }} / {{ entries.length }} 项</span>
-              <span v-else-if="summary">{{ summary }}</span>
+              <span v-else-if="summary" class="page-breakdown">{{ summary }}</span>
               <span v-if="selected" class="selection-status">已选择 1 项</span>
             </div>
           </template>
@@ -1171,6 +1171,23 @@ onBeforeUnmount(() => {
 
   .source-bar--extended .source-identity {
     flex: 1;
+    flex-wrap: nowrap;
+    gap: var(--mrr-space-1);
+  }
+
+  .source-bar--extended .source-identity :deep(strong) {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .source-bar--extended .source-identity :deep(.bucket-name) {
+    min-width: 0;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .explorer-layout:not(.has-selection) + .browser-footer .page-breakdown {
+    display: none;
   }
 
   .source-bar--extended .source-actions {

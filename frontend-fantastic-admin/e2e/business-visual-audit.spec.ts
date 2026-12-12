@@ -98,7 +98,10 @@ for (const palette of ['mrr', 'gr8r'] as const) {
             expect(cards.every(card => card.labelFits)).toBe(true)
             const groups = new Map<number, number>()
             for (const card of cards) { groups.set(card.y, (groups.get(card.y) || 0) + 1) }
-            expect([...groups.values()], `${width} audit metric rows`).toEqual(width === 1440 ? [5] : width > 800 ? [3, 2] : width === 760 ? [2, 2, 1] : [1, 1, 1, 1, 1])
+            expect([...groups.values()], `${width} audit metric rows`).toEqual(width === 1440 ? [5] : width > 800 ? [3, 2] : [2, 2, 1])
+          }
+          if (width === 375 && ['audit-images', 'permissions'].includes(route)) {
+            expect(metrics.tables[0].y, `${route} 首张表格应在首屏可见`).toBeLessThan(900)
           }
           results.push({ route, width, palette, theme, ...metrics })
           if (evidence) {

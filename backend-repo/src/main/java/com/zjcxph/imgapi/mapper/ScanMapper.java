@@ -31,6 +31,7 @@ public interface ScanMapper {
             "BAH = #{normalizedCode} " +
             "OR " + BAH_SEARCH_EXPRESSION + " = #{searchCode}) " +
             "ORDER BY pages, id")
+    @Options(fetchSize = 256)
     List<Scan> findBAH(
             @Param("normalizedCode") String normalizedCode,
             @Param("searchCode") String searchCode
@@ -78,6 +79,7 @@ public interface ScanMapper {
      */
     @Select("SELECT * FROM mr_scan WHERE archive_id = #{archiveId} " +
             "AND uploadflag != 0 ORDER BY pages, id")
+    @Options(fetchSize = 256)
     List<Scan> findActiveByArchiveId(@Param("archiveId") Long archiveId);
 
     /**
@@ -165,6 +167,7 @@ public interface ScanMapper {
     );
 
     @Select("<script>SELECT * FROM mr_scan " + ACTIVE_BY_CODE + "</script>")
+    @Options(fetchSize = 256)
     List<Scan> findByCode(
             @Param("normalizedBah") String normalizedBah,
             @Param("bahSearchCode") String bahSearchCode,

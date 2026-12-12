@@ -2,7 +2,6 @@ package com.zjcxph.imgapi.service.impl;
 
 import com.zjcxph.imgapi.config.CacheConfig;
 import com.zjcxph.imgapi.config.GenerationAwareScanCache;
-import com.zjcxph.imgapi.dto.resp.ArchiveLookupResult;
 import com.zjcxph.imgapi.dto.resp.OssUploadResult;
 import com.zjcxph.imgapi.dto.resp.OssUploadResult.Outcome;
 import com.zjcxph.imgapi.entity.ImageMigrationLog;
@@ -19,7 +18,6 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import java.time.Instant;
 import java.util.Date;
-import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
@@ -385,11 +383,11 @@ final class MigrationImageUploader {
                 if (CacheConfig.SCAN_BY_ID.equals(name)) {
                     cache.evict(scanId);
                 } else if (cache instanceof GenerationAwareScanCache scanCache) {
-                    scanCache.invalidateMatching(value -> containsMigratedScan(value, scanId, archiveId));
+                    scanCache.invalidateScan(scanId, archiveId);
                 } else if (cache instanceof CaffeineCache caffeine) {
                     var entries = caffeine.getNativeCache().asMap();
                     entries.forEach((key, value) -> {
-                        if (containsMigratedScan(value, scanId, archiveId)) {
+                        if (GenerationAwareScanCache.containsScan(value, scanId, archiveId)) {
                             entries.remove(key, value);
                         }
                     });
@@ -407,20 +405,7 @@ final class MigrationImageUploader {
         }
     }
 
-    private boolean containsMigratedScan(Object value, Integer scanId, Long archiveId) {
-        List<?> scans;
-        if (value instanceof ArchiveLookupResult lookup) {
-            if (archiveId != null && Objects.equals(archiveId, lookup.archiveId())) return true;
-            scans = lookup.scans();
-        } else if (value instanceof List<?> list) {
-            scans = list;
-        } else {
-            return false;
-        }
-        return scans.stream().anyMatch(item -> item instanceof Scan cached
-                && (Objects.equals(scanId, cached.getId())
-                    || (archiveId != null && Objects.equals(archiveId, cached.getArchiveId()))));
-    }
+
 
     private void logMigration(Integer scanId,
                               String sourceDescription,

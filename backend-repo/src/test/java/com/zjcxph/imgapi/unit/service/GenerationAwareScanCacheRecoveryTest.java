@@ -13,6 +13,49 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class GenerationAwareScanCacheRecoveryTest {
+    @Test
+    void oversizedListsAreReturnedInFullWithoutRetainingThem() {
+        var cache = new GenerationAwareScanCache(CacheConfig.SCAN_BY_BAH, Caffeine.newBuilder().build());
+        var rows = java.util.Collections.nCopies(10_001, row("1"));
+        assertThat(cache.get("huge", () -> rows)).hasSize(10_001);
+        assertThat(cache.get("huge")).isNull();
+        cache.put("another", rows);
+        assertThat(cache.get("another")).isNull();
+        cache.put("small", rows.subList(0, 1));
+        assertThat(cache.get("small")).isNotNull();
+        assertThat(cache.lookupView().putIfAbsent("small", rows)).isNotNull();
+        cache.lookupView().put("small", rows);
+        assertThat(cache.get("small")).isNull();
+    }
+
+    @Test
+    void archiveReadsRequestBoundedJdbcFetchesWithoutLimitingTheResult() {
+        var methods = java.util.Arrays.stream(com.zjcxph.imgapi.mapper.ScanMapper.class.getDeclaredMethods())
+                .filter(m -> java.util.Set.of("findBAH", "findByCode", "findActiveByArchiveId").contains(m.getName()))
+                .toList();
+        assertThat(methods).hasSize(3).allSatisfy(method -> {
+            var options = method.getAnnotation(org.apache.ibatis.annotations.Options.class);
+            assertThat(options).isNotNull();
+            assertThat(options.fetchSize()).isBetween(1, 512);
+        });
+    }
+
+    @Test
+    void migrationCanEvictAWholeArchiveOrAnUnlinkedPageWithoutLosingOtherEntries() {
+        var cache = new GenerationAwareScanCache(CacheConfig.SCAN_BY_BAH, Caffeine.newBuilder().build());
+        var scan = row("1");
+        scan.setArchiveId(77L);
+        cache.put("linked", java.util.Collections.nCopies(120, scan));
+        var other = row("2");
+        other.setId(42);
+        cache.put("other", java.util.Collections.nCopies(120, other));
+        cache.invalidateScan(5, 77L);
+        assertThat(cache.get("linked")).isNull();
+        assertThat(cache.get("other")).isNotNull();
+        cache.invalidateScan(42, null);
+        assertThat(cache.get("other")).isNull();
+    }
+
     private static Scan row(String bah) {
         var scan=new Scan(); scan.setId(1); scan.setBah(bah); return scan;
     }

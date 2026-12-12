@@ -128,7 +128,9 @@ public class CacheConfig {
     private CaffeineCache buildCache(String name, long duration, TimeUnit timeUnit) {
         return new GenerationAwareScanCache(name, Caffeine.newBuilder()
                 .initialCapacity(INITIAL_CAPACITY)
-                .maximumSize(MAXIMUM_SIZE)
+                // Retain at most 1,000 small keys or the equivalent of 100,000 scan rows.
+                .maximumWeight(100L * MAXIMUM_SIZE)
+                .weigher((Object key, Object value) -> Math.max(100, GenerationAwareScanCache.rowCount(value)))
                 .expireAfterWrite(duration, timeUnit)
                 .recordStats()
                 .build());

@@ -28,6 +28,7 @@ public final class GenerationAwareScanCache extends CaffeineCache {
     private long generation;
     private volatile boolean bypassed;
     private volatile long invalidationFailures;
+    private static final int MAX_CACHED_ROWS = 10_000;
     private static final int MAX_PENDING = 1000;
     private record LoadKey(long generation, Object key) {}
     private final Map<LoadKey, CompletableFuture<Object>> pending = new HashMap<>();
@@ -107,9 +108,10 @@ public final class GenerationAwareScanCache extends CaffeineCache {
             // The cache and the flight can share this private snapshot. Every caller gets
             // its own copy or the leader's original mapper result.
             Object shared = store || flight != null ? snapshot(value) : null;
+            Object stored = store ? super.toStoreValue(indexed(shared)) : null;
             synchronized (this) {
                 if (store && acceptsWrite(loadKey.generation())) {
-                    getNativeCache().put(key, super.toStoreValue(shared));
+                    getNativeCache().put(key, stored);
                 }
                 if (flight != null) {
                     flight.complete(shared);
@@ -140,12 +142,12 @@ public final class GenerationAwareScanCache extends CaffeineCache {
 
     @Override
     protected Object toStoreValue(Object value) {
-        return super.toStoreValue(snapshot(value));
+        return super.toStoreValue(indexed(snapshot(value)));
     }
 
     @Override
     protected Object fromStoreValue(Object value) {
-        return snapshot(super.fromStoreValue(value));
+        return snapshot(unwrap(super.fromStoreValue(value)));
     }
 
     @Override
@@ -155,6 +157,12 @@ public final class GenerationAwareScanCache extends CaffeineCache {
 
     private void put(Object key, Object value, long expectedGeneration) {
         if (!acceptsWrite(expectedGeneration)) return;
+        if (oversized(value)) {
+            synchronized (this) {
+                if (acceptsWrite(expectedGeneration)) evict(key);
+            }
+            return;
+        }
         Object stored = toStoreValue(value);
         synchronized (this) {
             if (acceptsWrite(expectedGeneration)) getNativeCache().put(key, stored);
@@ -168,11 +176,12 @@ public final class GenerationAwareScanCache extends CaffeineCache {
 
     private ValueWrapper putIfAbsent(Object key, Object value, long expectedGeneration) {
         if (!acceptsWrite(expectedGeneration)) return null;
-        Object stored = toStoreValue(value);
+        Object stored = oversized(value) ? null : toStoreValue(value);
         Object existing;
         synchronized (this) {
             if (!acceptsWrite(expectedGeneration)) return null;
-            existing = getNativeCache().asMap().putIfAbsent(key, stored);
+            existing = stored == null ? getNativeCache().getIfPresent(key)
+                    : getNativeCache().asMap().putIfAbsent(key, stored);
         }
         return toValueWrapper(existing);
     }
@@ -240,14 +249,78 @@ public final class GenerationAwareScanCache extends CaffeineCache {
         bypassed = false;
     }
 
+    // Keep the index with its snapshot. Eviction, replacement and expiry release both together.
+    private record Indexed(Object snapshot, java.util.Set<Integer> scans, java.util.Set<Long> archives) {}
+
+    private static Object indexed(Object value) {
+        if (rowCount(value) < 64) return value;
+        var ids = new java.util.HashSet<Integer>();
+        var archives = new java.util.HashSet<Long>();
+        List<?> scans;
+        if (value instanceof ArchiveLookupResult lookup) {
+            if (lookup.archiveId() != null) archives.add(lookup.archiveId());
+            scans = lookup.scans();
+        } else if (value instanceof List<?> rows) {
+            scans = rows;
+        } else return value;
+        for (Object item : scans) {
+            if (item instanceof Scan scan) {
+                if (scan.getId() != null) ids.add(scan.getId());
+                if (scan.getArchiveId() != null) archives.add(scan.getArchiveId());
+            }
+        }
+        return new Indexed(value, ids, archives);
+    }
+
+    private static Object unwrap(Object value) {
+        return value instanceof Indexed indexed ? indexed.snapshot() : value;
+    }
+
+    static int rowCount(Object stored) {
+        Object value = unwrap(stored);
+        if (value instanceof ArchiveLookupResult lookup) return lookup.resultCount();
+        return value instanceof List<?> list ? list.size() : 1;
+    }
+
+    private boolean oversized(Object value) {
+        return rowCount(value) > MAX_CACHED_ROWS;
+    }
+
     private boolean cacheable(Object value) {
-        return value != null
+        return value != null && !oversized(value)
                 && (!(value instanceof List<?> list) || !list.isEmpty())
                 && (!(value instanceof ArchiveLookupResult lookup) || lookup.resultCount() != 0);
     }
 
     /** Fence all pending puts, but remove only already cached matching results. */
-    public synchronized void invalidateMatching(Predicate<Object> affected) {
+    public void invalidateMatching(Predicate<Object> affected) {
+        invalidateStored(value -> affected.test(unwrap(value)));
+    }
+
+    public void invalidateScan(Integer scanId, Long archiveId) {
+        invalidateStored(value -> {
+            if (value instanceof Indexed indexed) {
+                return indexed.scans().contains(scanId) || indexed.archives().contains(archiveId);
+            }
+            return containsScan(value, scanId, archiveId);
+        });
+    }
+
+    public static boolean containsScan(Object value, Integer scanId, Long archiveId) {
+        List<?> rows;
+        if (value instanceof ArchiveLookupResult lookup) {
+            if (archiveId != null && archiveId.equals(lookup.archiveId())) return true;
+            rows = lookup.scans();
+        } else if (value instanceof List<?> list) rows = list;
+        else return false;
+        for (Object item : rows) {
+            if (item instanceof Scan scan && (java.util.Objects.equals(scanId, scan.getId())
+                    || (archiveId != null && archiveId.equals(scan.getArchiveId())))) return true;
+        }
+        return false;
+    }
+
+    private synchronized void invalidateStored(Predicate<Object> affected) {
         generation++;
         try {
             var entries = getNativeCache().asMap();

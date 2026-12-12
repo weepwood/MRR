@@ -25,7 +25,7 @@ export interface CensusJob {
   verified_count?: number
 }
 export interface CensusSummary {
-  job: { id: string, processed: number, revision: string, status: CensusJob['status'], anomalyCount?: number, inactiveCount?: number, verifiedCount?: number, total?: number }
+  job: { id: string, processed: number, revision: string, status: CensusJob['status'], anomalyCount?: number, inactiveCount?: number, verifiedCount?: number, total?: number, consecutiveFailures?: number, lastFailure?: string | null, nextAttemptAt?: string | null }
   categories: { dimension?: string, state?: string, link_state?: string, candidate_state?: string, observed_count: number }[]
   classifiedAnomalies?: number
   categoryCoverageComplete?: boolean

@@ -52,7 +52,7 @@ function page<T>(rows: T[], cursor: (row: T) => string, limit: number) {
   return demoOk({ rows: result, nextCursor: rows.length > limit ? cursor(result[result.length - 1]) : null })
 }
 function commandJob(job: Job) {
-  return { id: job.id, status: job.status, revision: job.revision, processed: job.processed, total: job.total, anomalyCount: job.anomaly_count, inactiveCount: job.inactive_count, verifiedCount: job.verified_count }
+  return { id: job.id, status: job.status, revision: job.revision, processed: job.processed, total: job.total, anomalyCount: job.anomaly_count, inactiveCount: job.inactive_count, verifiedCount: job.verified_count, consecutiveFailures: job.consecutive_failures, lastFailure: job.last_failure, nextAttemptAt: job.next_attempt_at }
 }
 export function demoCensusJobs(query: Record<string, unknown>) {
   const kind = query.kind

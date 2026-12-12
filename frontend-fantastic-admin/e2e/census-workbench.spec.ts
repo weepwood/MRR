@@ -218,3 +218,45 @@ test('当前复验：关联通过仍保留历史状态，服务不可用不显�
   await expect(dialog.getByText('当前关联通过规则检查', { exact: true })).toHaveCount(0)
   expect(writes).toBe(0)
 })
+
+test('任务详情与所选任务不匹配时禁止操作，刷新后同步本页待处理状态', async ({ page }) => {
+  let wrong = true
+  await page.route('**/api/v1/system/data-relations/census/jobs?*', async (route) => {
+    await route.fulfill({ json: { code: 200, data: {
+      rows: [{ id: '41', status: 'READY', revision: '1', processed: 0, total: 8, start_sjh: '1', end_sjh: '8', auto_run: false, consecutive_failures: 0 }],
+      nextCursor: null,
+    } } })
+  })
+  await page.route('**/api/v1/system/data-relations/census/shelf/41/matrix*', route => route.fulfill({ json: { code: 200, data: { rows: [], nextCursor: null } } }))
+  await page.route('**/api/v1/system/data-relations/census/shelf/41/summary', route => route.fulfill({ json: { code: 200, data: {
+    job: { id: wrong ? '42' : '41', status: wrong ? 'READY' : 'PAUSED', processed: 4, revision: '2', total: 8 },
+    categories: [],
+  } } }))
+  await page.goto('/data-relations')
+  await page.getByRole('tab', { name: '历史普查', exact: true }).click()
+  const pane = page.getByRole('tabpanel').filter({ visible: true })
+  await expect(pane.getByText('任务结果读取失败，不能判断是否存在异常')).toBeVisible()
+  await expect(pane.getByRole('button', { name: '执行下一批' })).toBeDisabled()
+  wrong = false
+  await pane.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(pane.getByText('4 / 8', { exact: true })).toBeVisible()
+  await expect(pane.getByRole('button', { name: '恢复', exact: true })).toBeEnabled()
+  const pending = pane.getByRole('region', { name: '本页待处理任务' })
+  await expect(pending.getByText('已暂停 1 项')).toBeVisible()
+  await pending.getByRole('button', { name: '查看待处理任务' }).click()
+  await expect(pane.getByRole('heading', { name: '任务 #41' })).toBeVisible()
+})
+
+test('任务摘要普通失败后明细拒绝仍清除普查列表', async ({ page }) => {
+  await page.route('**/api/v1/system/data-relations/census/shelf/*/summary', route => route.fulfill({ status: 503, json: { code: 503 } }))
+  await page.route('**/api/v1/system/data-relations/census/shelf/*/matrix*', async (route) => {
+    await new Promise(resolve => setTimeout(resolve, 250))
+    await route.fulfill({ status: 403, json: { code: 403 } })
+  })
+  await page.goto('/data-relations')
+  await page.getByRole('tab', { name: '历史普查', exact: true }).click()
+  const pane = page.getByRole('tabpanel').filter({ visible: true })
+  await expect(pane.getByText('普查访问权限不足')).toBeVisible()
+  await expect(pane.getByRole('heading', { name: /任务 #/ })).toHaveCount(0)
+  await expect(pane.getByRole('button', { name: '查看', exact: true })).toHaveCount(0)
+})

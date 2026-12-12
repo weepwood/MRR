@@ -14,6 +14,7 @@ import { getRequestErrorMessage } from '@/utils/request-error-message'
 import { hasPermission } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { candidateFilters, censusLabel, censusTone, linkFilters, shelfFilters } from './census-labels'
+import { mergeCensusProgress, pendingCensusJobs } from './census-progress'
 import CensusReviewDialog from './CensusReviewDialog.vue'
 import CensusShelfGroups from './CensusShelfGroups.vue'
 
@@ -30,6 +31,7 @@ const summary = ref<CensusSummary>()
 const rows = ref<CensusObservation[]>([])
 const listBusy = ref(false)
 const detailBusy = ref(false)
+const detailTarget = ref<HTMLElement>()
 const commandBusy = ref(false)
 const listError = ref(false)
 const detailError = ref(false)
@@ -64,6 +66,8 @@ const matrixColumns = [
   ['box_state', '装箱'],
   ['scan_state', '影像'],
 ] as const
+const pending = computed(() => pendingCensusJobs(jobs.value))
+const pausedCount = computed(() => pending.value.filter(job => job.status === 'PAUSED').length)
 const current = computed(() => summary.value?.job)
 const progress = computed(() => current.value?.total ? Math.min(100, current.value.processed / current.value.total * 100) : 0)
 const activeJob = computed(() => selected.value?.status === 'READY' || selected.value?.status === 'PAUSED')
@@ -145,6 +149,14 @@ async function selectJob(job: CensusJob) {
   selected.value = job
   await loadDetail(1)
 }
+async function showPending() {
+  const next = pending.value[0]
+  if (!next || commandBusy.value || listBusy.value || detailBusy.value) { return }
+  await selectJob(next)
+  if (selected.value?.id === next.id) {
+    detailTarget.value?.focus()
+  }
+}
 async function loadDetail(page = 1) {
   const job = selected.value
   if (!job || !allowed.value || denied.value || !props.active) { return }
@@ -157,14 +169,23 @@ async function loadDetail(page = 1) {
   rows.value = []
   try {
     const after = rowCursors.value[page - 1]
-    const [head, details] = await Promise.all([
+    const [headResult, detailResult] = await Promise.allSettled([
       getCensusSummary(kind.value, job.id, controller.signal),
       kind.value === 'SHELF' ? getCensusMatrix(job.id, filter.value, after, controller.signal) : getCensusIssues(job.id, link.value || undefined, candidate.value || undefined, after, controller.signal),
     ])
     if (version !== detailVersion || !allowed.value || !props.active) { return }
-    if (!head.data || !details.data) { throw new Error('缺少普查结果') }
+    // A faster transport error must not hide an access denial from the other request.
+    for (const result of [headResult, detailResult]) {
+      if (result.status === 'rejected' && isSessionAccessDenied(result.reason)) { deny(); return }
+    }
+    if (headResult.status !== 'fulfilled' || detailResult.status !== 'fulfilled') { throw new Error('普查读取失败') }
+    const head = headResult.value
+    const details = detailResult.value
+    if (!Array.isArray(head.data?.categories) || !Array.isArray(details.data?.rows)) { throw new Error('缺少普查结果') }
+    const updated = mergeCensusProgress(job, head.data.job)
     summary.value = head.data
-    selected.value = { ...job, status: head.data.job.status, revision: head.data.job.revision, processed: head.data.job.processed }
+    selected.value = updated
+    jobs.value = jobs.value.map(row => row.id === updated.id ? updated : row)
     rows.value = details.data.rows
     rowPage.value = page
     rowNext.value = details.data.nextCursor
@@ -282,6 +303,14 @@ async function command(action: CensusAction | 'ADVANCE') {
         <el-segmented v-model="kind" :disabled="commandBusy" aria-label="普查类型" :options="[{ label: '上架号普查', value: 'SHELF' }, { label: '影像普查', value: 'SCAN' }]" />
       </MrrFilterBar>
       <el-alert title="执行功能由服务端开关控制；自动执行需明确选择。影像普查不提供未经验证的总数或百分比。" type="info" :closable="false" />
+      <section v-if="!denied && !listError && jobs.length" class="census-pending" aria-label="本页待处理任务">
+        <strong>本页待处理 {{ pending.length }} 项</strong>
+        <span>已暂停 {{ pausedCount }} 项</span>
+        <span>待手动推进或重试 {{ pending.length - pausedCount }} 项</span>
+        <el-button v-if="pending.length" link type="primary" :disabled="listBusy || commandBusy || detailBusy" @click="showPending">
+          查看待处理任务
+        </el-button>
+      </section>
       <AppError v-if="denied || listError" :message="denied ? '普查访问权限不足' : '任务列表读取失败'" @retry="refresh" />
       <el-table v-else v-loading="listBusy" :data="jobs" highlight-current-row :current-row-key="selected?.id" row-key="id" empty-text="暂无普查任务" @row-click="!commandBusy && !listBusy && selectJob($event as CensusJob)">
         <el-table-column prop="id" label="任务" width="105" />
@@ -341,6 +370,11 @@ async function command(action: CensusAction | 'ADVANCE') {
           取消任务
         </el-button>
       </template>
+      <div ref="detailTarget" class="mrr-focus-surface" tabindex="-1" aria-live="polite">
+        <template v-if="current && !detailBusy">
+          {{ censusLabel(current.status) }} · 已检查 {{ numberText(current.processed) }} {{ kind === 'SHELF' ? '个编号' : '条影像记录' }}
+        </template>
+      </div>
       <el-alert v-if="commandError && !createOpen" :title="commandError" type="error" :closable="false" />
       <AppError v-if="detailError" message="任务结果读取失败，不能判断是否存在异常" @retry="loadDetail(rowPage)" />
       <div v-else v-loading="detailBusy" class="census-detail">
@@ -481,6 +515,17 @@ async function command(action: CensusAction | 'ADVANCE') {
   display: grid;
   gap: var(--mrr-space-4);
   min-width: 0;
+}
+
+.census-pending {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-3);
+  align-items: center;
+  padding: var(--mrr-space-3);
+  font-size: var(--mrr-font-size-sm);
+  background: var(--mrr-muted);
+  border-radius: var(--mrr-radius-md);
 }
 
 .census-summary {

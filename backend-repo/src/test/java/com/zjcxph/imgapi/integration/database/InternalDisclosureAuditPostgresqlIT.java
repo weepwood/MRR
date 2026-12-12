@@ -7,6 +7,8 @@ import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import com.zjcxph.imgapi.interceptors.AuthorizationInterceptor;
 import com.zjcxph.imgapi.service.*;
 import com.zjcxph.imgapi.mapper.SearchMapper;
+import com.zjcxph.imgapi.service.PatientService;
+import com.zjcxph.imgapi.security.MedicalAccess;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.Test;
@@ -48,7 +50,7 @@ class InternalDisclosureAuditPostgresqlIT extends PostgresqlIntegrationTestSuppo
                 new ArchiveExportController(archiveExports),
                 new DataExchangeController(mock(PatientImportService.class),mock(StatisticsDataExchangeService.class),
                         mock(ArchiveBoxDataExchangeService.class),mock(ScanDataExchangeService.class),exports),
-                new PatientController(patients,mock(PatientImportService.class),mock(PatientAnalyticsService.class)))
+                new PatientController(new PatientService(patients, mock(MedicalAccess.class)),mock(PatientImportService.class),mock(PatientAnalyticsService.class)))
                 .addInterceptors(gate).build();
     }
 

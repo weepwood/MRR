@@ -27,7 +27,7 @@ public class OcrBatchController {
     @PostMapping("/{id}/{action:pause|resume|cancel}") @RequirePermissions({"record:read","ocr:run","ocr:batch-run"})
     public Result<View> action(@PathVariable String id,@PathVariable String action) {return Result.success(service.action(AuthContext.getCurrentUser(),id,action));}
     @GetMapping("/{id}/rollback/preview") @RequirePermissions({"ocr:batch-run","record:read","classification:review","classification:override"})
-    public Result<List<com.zjcxph.imgapi.mapper.AutomaticClassificationMapper.Revert>> previewRollback(@PathVariable String id,@RequestParam(defaultValue="0") long after,@RequestParam(defaultValue="50") int limit) {
+    public Result<List<AutomaticClassificationService.RollbackPreview>> previewRollback(@PathVariable String id,@RequestParam(defaultValue="0") long after,@RequestParam(defaultValue="50") int limit) {
         return Result.success(automatic.preview(AuthContext.getCurrentUser(),id,after,limit));
     }
     @PostMapping("/{id}/rollback") @RequirePermissions({"ocr:batch-run","record:read","classification:review","classification:override"})

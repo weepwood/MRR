@@ -8,12 +8,15 @@ import com.zjcxph.imgapi.dto.resp.PatientImportResult;
 import com.zjcxph.imgapi.entity.Patient;
 import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.mapper.SearchMapper;
+import com.zjcxph.imgapi.service.PatientService;
+import com.zjcxph.imgapi.security.MedicalAccess;
 import com.zjcxph.imgapi.service.PatientAnalyticsService;
 import com.zjcxph.imgapi.service.PatientImportService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
+import org.junit.jupiter.api.BeforeEach;
+import com.zjcxph.imgapi.dto.resp.PatientResponse;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
@@ -45,8 +48,13 @@ class PatientControllerTest {
     @Mock
     private PatientAnalyticsService patientAnalyticsService;
 
-    @InjectMocks
     private PatientController patientController;
+
+    @BeforeEach
+    void setUp() {
+        patientController = new PatientController(new PatientService(searchMapper, org.mockito.Mockito.mock(MedicalAccess.class)),
+                patientImportService, patientAnalyticsService);
+    }
 
     @Test
     @DisplayName("GET /api/v1/patients — 分页返回患者列表")
@@ -60,11 +68,11 @@ class PatientControllerTest {
         when(searchMapper.findAllPaginated(anyInt(), anyInt(), any())).thenReturn(List.of(patient));
         when(searchMapper.countAll(any())).thenReturn(1);
 
-        Result<PageResult<Patient>> result = patientController.listPatients(1, 20, null);
+        Result<PageResult<PatientResponse>> result = patientController.listPatients(1, 20, null);
 
         assertThat(result.getCode()).isEqualTo(200);
         assertThat(result.getData().getList()).hasSize(1);
-        assertThat(result.getData().getList().get(0).getBah()).isEqualTo("00789508");
+        assertThat(result.getData().getList().get(0).bah()).isEqualTo("00789508");
         assertThat(result.getData().getTotal()).isEqualTo(1);
         assertThat(result.getData().getPage()).isEqualTo(1);
         assertThat(result.getData().getSize()).isEqualTo(20);
@@ -83,7 +91,7 @@ class PatientControllerTest {
         when(searchMapper.findAllPaginated(anyInt(), anyInt(), any())).thenReturn(List.of());
         when(searchMapper.countAll(any())).thenReturn(0);
 
-        Result<PageResult<Patient>> result = patientController.listPatients(1, 20, "张三");
+        Result<PageResult<PatientResponse>> result = patientController.listPatients(1, 20, "张三");
 
         assertThat(result.getCode()).isEqualTo(200);
         assertThat(result.getData().getList()).isEmpty();
@@ -124,6 +132,16 @@ class PatientControllerTest {
                 .extracting(e -> ((BusinessException) e).getCode())
                 .isEqualTo(413);
         verify(searchMapper, never()).findAllPaginated(eq(0), anyInt(), any());
+        assertThat(response.getContentAsByteArray()).isEmpty();
+    }
+
+    @Test
+    void exportRejectsMissingRowsBeforeWritingResponse() {
+        when(searchMapper.countAll("ward")).thenReturn(2);
+        when(searchMapper.findAllPaginated(0, 100_001, "ward")).thenReturn(List.of(new Patient()));
+        var response = new MockHttpServletResponse();
+        assertThatThrownBy(() -> patientController.exportExcel(" ward ", response))
+                .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getCode()).isEqualTo(409));
         assertThat(response.getContentAsByteArray()).isEmpty();
     }
 

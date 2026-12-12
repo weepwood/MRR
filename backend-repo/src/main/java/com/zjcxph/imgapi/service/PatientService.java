@@ -1,6 +1,10 @@
 package com.zjcxph.imgapi.service;
 
 import com.zjcxph.imgapi.dto.req.PatientUpdateRequest;
+import com.zjcxph.imgapi.dto.resp.PageResult;
+import com.zjcxph.imgapi.dto.resp.PatientResponse;
+import com.zjcxph.imgapi.exception.BusinessException;
+import com.zjcxph.imgapi.utils.PaginationUtils;
 import com.zjcxph.imgapi.entity.Patient;
 import com.zjcxph.imgapi.mapper.SearchMapper;
 import org.springframework.stereotype.Service;
@@ -34,6 +38,40 @@ public class PatientService {
     public PatientService(SearchMapper searchMapper, MedicalAccess medicalAccess) {
         this.searchMapper = searchMapper;
         this.medicalAccess = medicalAccess;
+    }
+
+    public PageResult<PatientResponse> listPatients(int page, int size, String keyword) {
+        PaginationUtils.validatePageParams(page, size);
+        String filter = normalizeText(keyword);
+        int offset = PaginationUtils.calculateOffset(page, size);
+        var rows = searchMapper.findAllPaginated(offset, size, filter);
+        return PageResult.of(rows.stream().map(PatientResponse::from).toList(),
+                searchMapper.countAll(filter), page, size);
+    }
+
+    public List<PatientResponse> findByBah(String bah) {
+        return searchMapper.findPatientByBah(bah).stream().map(PatientResponse::from).toList();
+    }
+
+    public List<PatientResponse> findByIdCard(String idCard) {
+        return searchMapper.findBAHByIDCard(idCard).stream().map(PatientResponse::from).toList();
+    }
+
+    public List<Patient> forExport(String keyword) {
+        String normalizedKeyword = normalizeText(keyword);
+        int exportLimit = 100000;
+        int expectedCount = searchMapper.countAll(normalizedKeyword);
+        if (expectedCount > exportLimit) {
+            throw new BusinessException(413, "患者导出超过单次 100000 条上限，请缩小筛选范围");
+        }
+        List<Patient> patients = searchMapper.findAllPaginated(0, exportLimit + 1, normalizedKeyword);
+        if (patients.size() > exportLimit) {
+            throw new BusinessException(413, "患者导出超过单次 100000 条上限，请缩小筛选范围");
+        }
+        if (patients.size() != expectedCount) {
+            throw new BusinessException(409, "导出时记录数量发生变化，请重新查询后重试");
+        }
+        return patients;
     }
 
     @Transactional

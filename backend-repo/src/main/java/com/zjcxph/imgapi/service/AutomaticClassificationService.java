@@ -74,9 +74,13 @@ public class AutomaticClassificationService {
         } catch(BusinessException revoked) {batches.pauseRunningOnAuthorizationFailure(target.getBatchId());}
         catch(RuntimeException failed) {mapper.status(id,"REVIEW_REQUIRED","AUTO_APPLY_FAILED");}
     }
-    public List<Revert> preview(AuthSession session,String batch,long after,int limit) {
+    public record RollbackPreview(Long auditId, Integer scanId, int newType, long typeVersion, boolean eligible) {}
+
+    public List<RollbackPreview> preview(AuthSession session,String batch,long after,int limit) {
         batchService.owned(session,batch);access.require(session.getId(),"classification:review","classification:override");
-        return mapper.preview(batch,Math.max(0,after),Math.min(100,Math.max(1,limit)));
+        return mapper.preview(batch, Math.max(0, after), Math.min(100, Math.max(1, limit))).stream()
+                .map(r -> new RollbackPreview(r.auditId(), r.scanId(), r.newType(), r.typeVersion(), r.eligible()))
+                .toList();
     }
     public RollbackResult rollback(AuthSession session,String batchId,RollbackRequest request) {
         if(request==null||request.afterAuditId()<0||request.limit()<1||request.limit()>100) throw new BusinessException(400,"回退范围无效");

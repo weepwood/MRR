@@ -15,11 +15,13 @@ import java.util.*;
 @Service
 public class ClassificationCatalogService {
     public record Bundle(String name,List<Rule> rules,List<Lexicon> lexicon) {}
+    public record VersionView(String version, String name, String status) {}
+    private final OcrMapper ocr;
     private final ClassificationCatalogMapper catalog; private final ClassificationMapper mapper;
     private final MedicalAccess access; private final TransactionTemplate transactions;
     private final ClassificationEngine engine=new ClassificationEngine();
-    public ClassificationCatalogService(ClassificationCatalogMapper catalog,ClassificationMapper mapper,MedicalAccess access,TransactionTemplate transactions) {
-        this.catalog=catalog;this.mapper=mapper;this.access=access;this.transactions=transactions;
+    public ClassificationCatalogService(ClassificationCatalogMapper catalog,ClassificationMapper mapper,OcrMapper ocr,MedicalAccess access,TransactionTemplate transactions) {
+        this.ocr=ocr;this.catalog=catalog;this.mapper=mapper;this.access=access;this.transactions=transactions;
     }
     public String create(AuthSession session,Bundle bundle) {
         AuthSession actor=authorize(session); validate(bundle);
@@ -38,7 +40,10 @@ public class ClassificationCatalogService {
             catalog.clearRules(version);catalog.clearLexicon(version);catalog.rename(version,bundle.name());save(catalog.ruleId(version),catalog.lexiconId(version),bundle);
         });
     }
-    public List<ClassificationCatalogMapper.Version> versions(AuthSession session) {authorize(session);return catalog.versions();}
+    public List<VersionView> versions(AuthSession session) {
+        authorize(session);
+        return catalog.versions().stream().map(v -> new VersionView(v.version(), v.name(), v.status())).toList();
+    }
     public Bundle get(AuthSession session,String version) {
         authorize(session);
         var current=catalog.version(version);
@@ -63,7 +68,7 @@ public class ClassificationCatalogService {
                 throw new BusinessException(409,"规则与词库版本不一致");
         });
     }
-    public Outcome test(AuthSession session,String version,Integer scan,OcrMapper ocr) {
+    public Outcome test(AuthSession session,String version,Integer scan) {
         AuthSession actor=authorize(session);access.require(actor.getId(),"record:read","ocr:text-read");
         var fact=ocr.fact(scan);
         if(fact==null || !ocr.belongs(scan,fact.getArchiveId())) throw new BusinessException(404,"没有有效 OCR 结果");

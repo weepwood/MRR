@@ -3,22 +3,24 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-LEGACY = {
-    "backend-repo/src/main/java/com/zjcxph/imgapi/controller/PatientController.java": {"SearchMapper"},
-    "backend-repo/src/main/java/com/zjcxph/imgapi/controller/ClassificationController.java": {
-        "*", "ClassificationMapper", "OcrMapper", "ClassificationCatalogMapper",
+CONTROLLERS = "backend-repo/src/main/java/com/zjcxph/imgapi/controller"
+# Existing export job access and public nested response types, pending separate compatibility work.
+LEGACY_REPOSITORIES = {
+    f"{CONTROLLERS}/ArchiveExportJobController.java": {"repository.ArchiveExportJobRepository"},
+    f"{CONTROLLERS}/ArchiveExportJobListController.java": {"repository.ArchiveExportJobRepository"},
+    f"{CONTROLLERS}/ArchiveManifestController.java": {
+        "repository.ArchiveManifestRepository.Comparison", "repository.ArchiveManifestRepository.Report",
     },
-    # Existing API exposes a mapper's nested result type; track it without widening this PR.
-    "backend-repo/src/main/java/com/zjcxph/imgapi/controller/OcrBatchController.java": {"AutomaticClassificationMapper"},
+    f"{CONTROLLERS}/DataRelationController.java": {"repository.DataRelationRepository.ScanPage"},
 }
 
 
 def violations(root: Path, legacy: dict[str, set[str]] | None = None) -> list[str]:
-    legacy = LEGACY if legacy is None else legacy
+    legacy = LEGACY_REPOSITORIES if legacy is None else legacy
     problems = []
     observed = {}
     mapper_types = {file.stem for file in (root / "backend-repo/src/main/java/com/zjcxph/imgapi/mapper").glob("*.java")}
-    for file in (root / "backend-repo/src/main/java/com/zjcxph/imgapi/controller").rglob("*.java"):
+    for file in (root / CONTROLLERS).rglob("*.java"):
         source = re.sub(r"/\*.*?\*/|//[^\n]*", "", file.read_text(encoding="utf-8"), flags=re.S)
         # Count concrete types used under wildcard imports, including fields,
         # constructor arguments and nested return types; import count is insufficient.
@@ -26,10 +28,13 @@ def violations(root: Path, legacy: dict[str, set[str]] | None = None) -> list[st
         if "*" in edges:
             # Match repository Mapper types, not unrelated Jackson ObjectMapper.
             edges.update(set(re.findall(r"\b[A-Z][A-Za-z0-9_]*\b", source)) & mapper_types)
+        edges.update(re.findall(r"\bcom\.zjcxph\.imgapi\.(repository\.[\w*]+(?:\.[\w*]+)*)", source))
+        edges.update(re.findall(r"\b(?:org\.springframework\.jdbc|javax\.sql)\.[\w.*]+", source))
+        edges.update(re.findall(r"\bjava\.sql\.(?:Connection|DriverManager|\w*Statement|ResultSet|\*)", source))
         path = file.relative_to(root).as_posix()
         observed[path] = edges
         if edges - legacy.get(path, set()):
-            problems.append(f"{path}: controller must use a service, not mapper imports")
+            problems.append(f"{path}: controller must use a service for data access")
     for path, allowed in legacy.items():
         if allowed - observed.get(path, set()):
             problems.append(f"{path}: stale legacy allowance; reduce/remove it")

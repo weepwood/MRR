@@ -69,7 +69,7 @@ function resetExamples() {
       </aside>
 
       <main class="gallery-content" aria-label="组件预览">
-        <p class="gallery-results" role="status">
+        <p class="sr-only" role="status">
           显示 {{ visibleExamples.length }} 组示例
         </p>
         <AppEmpty v-if="!visibleExamples.length" description="没有匹配的组件，试试其他名称或分类。" action-text="显示全部组件" @action="resetExamples" />
@@ -134,13 +134,6 @@ function resetExamples() {
 .gallery-categories {
   display: grid;
   gap: var(--mrr-space-1);
-}
-
-.gallery-results {
-  margin: 0 0 var(--mrr-space-3);
-  font-size: var(--mrr-font-size-xs);
-  line-height: 1.7;
-  color: var(--mrr-muted-foreground);
 }
 
 .gallery-content,

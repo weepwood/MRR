@@ -1,3 +1,4 @@
+import type { FakeRouteConfig } from 'vite-plugin-fake-server/client'
 import type { MockScanRecord } from '../mock-support/records'
 import { defineFakeRoute } from 'vite-plugin-fake-server/client'
 import { requiresSjhForBah, toMedicalRecordCodeSearchTerm } from '@/utils/medical-record-code'
@@ -440,8 +441,8 @@ export default defineFakeRoute([
       return ok(demoMigrationJournal.upload(ids).results, '上传完成')
     },
   },
-  {
-    url: '/api/v1/oss/upload/bah/:bah',
+  ...['/api/v1/oss/upload/archive/v2/bah/:bah', '/api/v1/oss/upload/bah/:bah'].map((url): Exclude<FakeRouteConfig, unknown[]> => ({
+    url,
     method: 'post',
     response: ({ params, body }) => {
       if (activeJob()) {
@@ -462,5 +463,5 @@ export default defineFakeRoute([
       if (!ids.length) { return demoError(404, '未找到可上传的演示病案记录') }
       return ok({ bah, ...demoMigrationJournal.upload(ids) }, '上传完成')
     },
-  },
+  })),
 ])

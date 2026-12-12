@@ -169,6 +169,7 @@ let historyGeneration = 0
 let detailGeneration = 0
 let recordGeneration = 0
 let logGeneration = 0
+let uploadGeneration = 0
 let jobReadsSuspended = false
 let jobReadsDisposed = false
 let resumeHistory = false
@@ -720,31 +721,62 @@ function showUploadResult(result: OssUploadBatchResult) {
   }
 }
 
+function uploadStillActive(generation: number) {
+  return generation === uploadGeneration && !jobReadsDisposed && !jobReadsSuspended
+}
+
+async function submitManualUpload(generation: number, kind: 'archive' | 'selected', submit: () => ReturnType<typeof uploadToOss>) {
+  if (!uploadStillActive(generation) || hasActiveJob.value) { return }
+  try {
+    const response = await submit()
+    if (!uploadStillActive(generation)) { return }
+    const result = normalizeUploadResult(response)
+    if (!Array.isArray(result.results) || !result.results.length) {
+      ElMessage.warning('未收到上传明细，部分影像可能已上传。请先核对迁移日志，不要重复提交。')
+    }
+    else {
+      showUploadResult(result)
+    }
+  }
+  catch (failure: unknown) {
+    if (!uploadStillActive(generation)) { return }
+    const status = (failure as { response?: { status?: number } } | null)?.response?.status
+    if (status === 401 || status === 403) {
+      ElMessage.error('当前会话或权限不允许上传，请检查登录状态与管理权限。')
+      return
+    }
+    if (kind === 'archive' && (status === 404 || status === 405)) {
+      ElMessage.error('整份上传接口不可用，请核对后端版本。未改用旧接口。')
+      return
+    }
+    // A later claim can fail after earlier pages have committed. Never replay the POST.
+    const detail = failure instanceof Error && failure.name === 'BusinessRequestError' ? failure.message : '未确认上传结果'
+    ElMessage.warning(`${detail}。部分影像可能已上传。请先核对迁移日志，不要重复提交。`)
+  }
+  await refreshAll()
+}
+
 async function handleManualUpload() {
+  if (loading.manual || hasActiveJob.value) { return }
+  const generation = uploadGeneration
   const ids = selectedPendingIds.value
   if (!ids.length) {
     ElMessage.warning('请先选择当前可领取记录')
     return
   }
-  try {
-    await actionDialog.confirm(
-      `将立即手工上传选中的 ${ids.length} 张图片。手工上传只用于小规模验证，是否继续？`,
-      '确认手工上传',
-      { confirmButtonText: '开始上传', cancelButtonText: '取消', type: 'warning' },
-    )
-  }
-  catch {
-    return
-  }
-
   loading.manual = true
   try {
-    const response = await uploadToOss(ids)
-    showUploadResult(normalizeUploadResult(response))
-    await refreshAll()
-  }
-  catch (error: unknown) {
-    ElMessage.error(errorMessage(error, '手工上传失败'))
+    try {
+      await actionDialog.confirm(
+        `将立即手工上传选中的 ${ids.length} 张图片。手工上传只用于小规模验证，是否继续？`,
+        '确认手工上传',
+        { confirmButtonText: '开始上传', cancelButtonText: '取消', type: 'warning' },
+      )
+    }
+    catch {
+      return
+    }
+    await submitManualUpload(generation, 'selected', () => uploadToOss(ids))
   }
   finally {
     loading.manual = false
@@ -755,6 +787,7 @@ async function handleBahUpload() {
   if (loading.bah || hasActiveJob.value) {
     return
   }
+  const generation = uploadGeneration
   const bah = bahInput.value.trim()
   const sjh = needsManualSjh.value ? manualSjh.value.trim() : undefined
   if (!/^\d{1,64}$/.test(bah) || /^0+$/.test(bah)) {
@@ -777,16 +810,11 @@ async function handleBahUpload() {
     catch {
       return
     }
-    if (jobReadsDisposed || !pollingActive.value || hasActiveJob.value || bah !== bahInput.value.trim()
+    if (bah !== bahInput.value.trim()
       || sjh !== (needsManualSjh.value ? manualSjh.value.trim() : undefined)) {
       return
     }
-    const response = await uploadByBah(bah, sjh)
-    showUploadResult(normalizeUploadResult(response as Awaited<ReturnType<typeof uploadToOss>>))
-    await refreshAll()
-  }
-  catch (error: unknown) {
-    ElMessage.error(errorMessage(error, '病案手工上传失败'))
+    await submitManualUpload(generation, 'archive', () => uploadByBah(bah, sjh))
   }
   finally {
     loading.bah = false
@@ -931,6 +959,7 @@ watch(jobDrawerVisible, (visible) => {
 
 onDeactivated(() => {
   jobReadsSuspended = true
+  uploadGeneration++
   resumeHistory = loading.jobs
   resumeRecords = loading.records
   resumeLogs = loading.logs

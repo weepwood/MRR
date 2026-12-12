@@ -83,7 +83,8 @@ public class OssController {
     public record ArchiveUploadScope(String sjh) {}
 
     @Operation(summary = "按唯一病案上传图片到 OSS，高位病案号须同时提供上架号")
-    @PostMapping("/upload/bah/{bah}")
+    // The scoped UI must never reach a legacy BAH-only handler that ignores the request body.
+    @PostMapping({"/upload/archive/v2/bah/{bah}", "/upload/bah/{bah}"})
     @RequirePermissions({"record:manage"})
     public Result<Map<String, Object>> uploadByBah(
             @PathVariable

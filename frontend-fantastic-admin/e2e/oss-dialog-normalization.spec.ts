@@ -41,7 +41,7 @@ test('迁移影像预览共用弹窗，关闭释放影像，重开不复用旧 U
 
 test('手工上传结果共用弹窗，不新增提交按钮或重复上传', async ({ page }) => {
   let requests = 0
-  await page.route('**/api/v1/oss/upload/bah/123456', (route) => {
+  await page.route('**/api/v1/oss/upload/archive/v2/bah/123456', (route) => {
     requests++
     return route.fulfill({ json: { code: 200, data: { total: 1, success: 1, failed: 0, waitingSjh: 0, results: [{ scanId: 101, status: 'success', fileSize: 1024 }] } } })
   })
@@ -66,7 +66,7 @@ test('手工上传结果共用弹窗，不新增提交按钮或重复上传', as
 
 test('高位整份上传须指定上架号，并且仅在确认后提交一次', async ({ page }) => {
   const requests: unknown[] = []
-  await page.route('**/api/v1/oss/upload/bah/0010000000', (route) => {
+  await page.route('**/api/v1/oss/upload/archive/v2/bah/0010000000', (route) => {
     requests.push(route.request().postDataJSON())
     return route.fulfill({ json: { code: 200, data: {
       total: 3,
@@ -102,4 +102,20 @@ test('高位整份上传须指定上架号，并且仅在确认后提交一次',
   await expect(summary.getByText('暂缓 1', { exact: true })).toBeVisible()
   await expect(summary.getByText(/成功或跳过/)).toHaveCount(0)
   expect(requests).toEqual([{ sjh: '077001234' }])
+})
+
+test('整份上传接口不兼容时停止，不回退旧路径或重传', async ({ page }) => {
+  const paths: string[] = []
+  await page.route('**/api/v1/oss/upload/**', (route) => {
+    paths.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`)
+    return route.fulfill({ status: 404, json: { code: 404 } })
+  })
+  await page.goto('/oss-migration')
+  await page.getByPlaceholder('输入病案号', { exact: true }).fill('0010000000')
+  await page.getByPlaceholder('输入本次住院上架号', { exact: true }).fill('077001234')
+  await page.getByRole('button', { name: '上传整份病案', exact: true }).click()
+  await page.getByRole('button', { name: '开始上传', exact: true }).click()
+  await expect(page.getByText(/请核对后端版本/)).toBeVisible()
+  await expect(page.getByRole('button', { name: '上传整份病案', exact: true })).toBeEnabled()
+  expect(paths).toEqual(['POST /proxy/api/v1/oss/upload/archive/v2/bah/0010000000'])
 })

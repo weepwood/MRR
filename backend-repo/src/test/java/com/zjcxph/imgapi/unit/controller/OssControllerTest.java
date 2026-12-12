@@ -49,6 +49,39 @@ class OssControllerTest {
     private OssController controller;
 
     @Test
+    void archiveUploadRoutesShareManagePermissionAndForwardExactlyOneScope() throws Exception {
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller)
+                .addInterceptors(new AuthorizationInterceptor()).build();
+        var actor = new AuthSession();
+        actor.setUsername("synthetic-operator");
+        actor.setRoleCode("OPERATOR");
+        String legacy = "/api/v1/oss/upload/bah/731542";
+        String scoped = "/api/v1/oss/upload/archive/v2/bah/10000000";
+        for (String route : List.of(legacy, scoped)) {
+            var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(route);
+            assertThat(mvc.perform(request).andReturn().getResponse().getStatus()).isEqualTo(401);
+            actor.setPermissions(List.of("record:read"));
+            request.requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE, actor);
+            assertThat(mvc.perform(request).andReturn().getResponse().getStatus()).isEqualTo(403);
+        }
+        org.mockito.Mockito.verifyNoInteractions(migrationService, ossService);
+        actor.setPermissions(List.of("record:manage"));
+        for (String route : List.of(legacy, scoped)) {
+            var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(route)
+                    .requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE, actor);
+            if (route.equals(scoped)) {
+                request.contentType("application/json").content("""
+                        {"sjh":"077001234"}
+                        """);
+            }
+            assertThat(mvc.perform(request).andReturn().getResponse().getStatus()).isEqualTo(200);
+        }
+        verify(migrationService).uploadByBah("731542", null);
+        verify(migrationService).uploadByBah("10000000", "077001234");
+        org.mockito.Mockito.verifyNoMoreInteractions(migrationService, ossService);
+    }
+
+    @Test
     void wholeArchivePassesShelfWithoutAddingItToResponse() {
         when(migrationService.uploadByBah("10000000", "077001234")).thenReturn(List.of());
         var result = controller.uploadByBah("10000000", new OssController.ArchiveUploadScope("077001234"));

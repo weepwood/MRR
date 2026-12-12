@@ -15,6 +15,8 @@ vi.mock('@/api/modules/oss', () => Object.fromEntries(['cancelMigrationJob', 'cr
 
 interface State {
   handleBahUpload: () => Promise<void>
+  handleManualUpload: () => Promise<void>
+  selectedRecords: { id: number }[]
   bahInput: string
   manualSjh: string
   handleRetryFailed: () => Promise<void>
@@ -55,6 +57,64 @@ beforeEach(() => {
 })
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()) })
 
+describe('手工上传结果核对', () => {
+  it.each(['整份', '按图'])('%s提交后中断，只刷新核对，不自动重传', async (mode) => {
+    const { vm } = await setup()
+    vm.bahInput = '731542'
+    vm.selectedRecords = [{ id: 42 }]
+    const request = mode === '整份' ? api.uploadByBah : api.uploadToOss
+    vi.mocked(request).mockRejectedValueOnce(new Error('private-source'))
+    await (mode === '整份' ? vm.handleBahUpload() : vm.handleManualUpload())
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining('部分影像可能已上传'))
+    expect(warning).not.toHaveBeenCalledWith(expect.stringContaining('private-source'))
+    expect(success).not.toHaveBeenCalled()
+    for (const read of [api.getMigrationStatistics, api.getMigrationLogs, api.getPendingFolders, api.getPendingManagementRecords]) {
+      expect(read).toHaveBeenCalledTimes(2)
+    }
+  })
+
+  it('按图确认期间不重复提交，取消后不触发刷新', async () => {
+    const { vm } = await setup()
+    vm.selectedRecords = [{ id: 42 }]
+    const decision = deferred<void>()
+    confirm.mockReturnValueOnce(decision.promise)
+    const first = vm.handleManualUpload()
+    await vm.handleManualUpload()
+    decision.reject('cancel')
+    await first
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(api.uploadToOss).not.toHaveBeenCalled()
+    expect(api.getMigrationStatistics).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([401, 403])('拒绝上传不读回或重试：%s', async (status) => {
+    const { vm } = await setup()
+    vm.bahInput = '731542'
+    vi.mocked(api.uploadByBah).mockRejectedValueOnce({ response: { status } })
+    await vm.handleBahUpload()
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('权限'))
+    expect(api.uploadByBah).toHaveBeenCalledTimes(1)
+    expect(api.getMigrationStatistics).toHaveBeenCalledTimes(1)
+  })
+
+  it('已发请求卸载后不刷新或展示迟到错误', async () => {
+    const { vm, wrapper } = await setup()
+    vm.bahInput = '731542'
+    const request = deferred<Awaited<ReturnType<typeof api.uploadByBah>>>()
+    vi.mocked(api.uploadByBah).mockReturnValueOnce(request.promise)
+    const pending = vm.handleBahUpload()
+    await flushPromises()
+    expect(api.uploadByBah).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+    request.reject(new Error('private-source'))
+    await pending
+    expect(api.getMigrationStatistics).toHaveBeenCalledTimes(1)
+    expect(warning).not.toHaveBeenCalled()
+    expect(error).not.toHaveBeenCalled()
+  })
+})
+
 describe('整份病案上传', () => {
   it('高位病案号缺上架号不提交，确认后保留原始编号', async () => {
     const { vm } = await setup()
@@ -67,6 +127,8 @@ describe('整份病案上传', () => {
     await vm.handleBahUpload()
     expect(confirm).toHaveBeenCalledTimes(1)
     expect(api.uploadByBah).toHaveBeenCalledWith('0010000000', '077001234')
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining('未收到上传明细'))
+    expect(success).not.toHaveBeenCalled()
   })
 
   it('确认期间离开页面则不提交', async () => {

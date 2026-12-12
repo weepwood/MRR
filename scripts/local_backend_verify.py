@@ -86,6 +86,11 @@ SCOPES = {
         "-Dmrr.test.master.lifecycle.synthetic=true",
         "-Dmrr.test.consumer.fence.synthetic=true",
     ),
+    "export-ownership": (
+        "-Dtest=ArchiveExportTempFileManagerTest,ArchiveExportJobFailureTest,ArchiveExportJobOwnershipTest,ArchiveExportRecoveryTest",
+        "-Dit.test=ArchiveExportOwnershipExperiment,ArchiveExportJobStatePostgresqlIT,ArchiveExportRecoveryPostgresqlIT",
+        "-Dmrr.test.export.ownership.synthetic=true",
+    ),
     "ld-export-fence": (
         "-Dtest=ArchiveExportJobPreflightTest,ArchiveExportJobDownloadTest,ArchiveExportJobOwnershipTest,ArchiveExportJobPolicyTest",
         "-Dit.test=ArchiveExportVersionFenceExperiment,ArchiveExportJobStatePostgresqlIT,ArchiveExportRecoveryPostgresqlIT",

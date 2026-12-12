@@ -41,6 +41,8 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
         assertThatThrownBy(() -> service.approve(order, 11L)).hasMessageContaining("不同");
         assertThat(service.approve(order, 12L).status()).isEqualTo("APPROVED");
         assertThat(service.get(order).approvedBy()).isEqualTo(12L);
+        assertThat(service.list(null, issue, null, 12L).compensationHints())
+                .containsEntry(Long.toString(order), "RELINK");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_data_quality_repair_event WHERE order_id=?", Long.class, order)).isEqualTo(2L);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mr_scan WHERE bah='7654321' AND archive_id IS NULL", Long.class)).isEqualTo(1L);
     }
@@ -68,9 +70,23 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
         assertThat(service.verify(order, 13L).status()).isEqualTo("VERIFIED");
         assertThatThrownBy(() -> service.compensate(order, 12L)).hasMessageContaining("重新关联");
         jdbc.update("INSERT INTO app.mr_archive(bah) VALUES ('7654321')");
+        assertThat(service.list(null, null, null, 12L).compensationHints())
+                .containsEntry(Long.toString(order), "CONDITIONAL");
         assertThat(service.compensate(order, 12L).status()).isEqualTo("COMPENSATED");
         assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?", Long.class, approved.scanId())).isNull();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_data_quality_repair_event WHERE order_id=?", Long.class, order)).isEqualTo(5L);
+    }
+
+    @Test
+    void previewRechecksExplicitShelfAndDoesNotAuthorizeAnOutdatedApproval() {
+        long issue = fixture();
+        var service = service(true);
+        var order = service.approve(service.propose(issue, 11L).id(), 12L);
+        jdbc.update("UPDATE app.mr_scan SET sjh='07654321' WHERE id=?", order.scanId());
+        assertThat(service.list(null, issue, null, 12L).compensationHints())
+                .containsEntry(Long.toString(order.id()), "SHELF");
+        assertThatThrownBy(() -> service.apply(order.id(), 12L)).isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+        assertThat(service.get(order.id()).status()).isEqualTo("APPROVED");
     }
 
     @Test
@@ -162,6 +178,8 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
         assertThat(service.list(null,scanIssue,null,11L).orders()).extracting(DataQualityRepairOrderService.Order::id).containsExactly(scanOrder.id());
         assertThatThrownBy(()->service.approve(order.id(),11L)).hasMessageContaining("不同");
         service.approve(order.id(),12L);
+        assertThat(service.list(null, issue, null, 12L).compensationHints())
+                .containsEntry(Long.toString(order.id()), "RELINK");
         assertThat(service.apply(order.id(),12L).status()).isEqualTo("APPLIED");
         assertThat(service.verify(order.id(),13L).status()).isEqualTo("VERIFIED");
         assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_archive_box_record WHERE id=?",Long.class,box)).isEqualTo(target);

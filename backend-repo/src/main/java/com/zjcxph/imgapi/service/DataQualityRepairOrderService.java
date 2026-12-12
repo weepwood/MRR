@@ -76,7 +76,7 @@ public class DataQualityRepairOrderService {
     private record State(Order order, String sourceFingerprint, String targetFingerprint, String appliedRevision, boolean fresh) {}
     public boolean enabled() { return enabled; }
 
-    public record Workbench(boolean enabled,long actorId,List<Order> orders) {}
+    public record Workbench(boolean enabled, long actorId, List<Order> orders, Map<String,String> compensationHints) {}
     public record Event(long id,long actorId,String action,Long beforeArchiveId,Long afterArchiveId,String createdAt) {}
 
     @Transactional(readOnly = true, timeout = 5)
@@ -103,7 +103,8 @@ public class DataQualityRepairOrderService {
         sql.append(" ORDER BY id DESC LIMIT 50");
         List<Order> orders=jdbc.query(sql.toString(),(rs,n)->new Order(rs.getLong(1),rs.getObject(2,Long.class),rs.getObject(3,Integer.class),
                 rs.getLong(4),rs.getString(5),rs.getLong(6),rs.getObject(7,Long.class),rs.getObject(8,Long.class),rs.getString(9),rs.getString(10),rs.getString(11),rs.getString(12)),args.toArray());
-        return new Workbench(enabled && !readiness.isReadOnly() && !maintenance.isEnabled(),actor,orders);
+        return new Workbench(enabled && !readiness.isReadOnly() && !maintenance.isEnabled(), actor, orders,
+                RepairCompensationPreview.read(jdbc, orders));
     }
 
     @Transactional(readOnly = true, timeout = 5)

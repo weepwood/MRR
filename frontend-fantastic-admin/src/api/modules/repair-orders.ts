@@ -27,6 +27,7 @@ export interface RepairWorkbench {
   enabled: boolean
   actorId: number
   orders: RepairOrder[]
+  compensationHints?: Record<string, 'UNKNOWN' | 'RELINK' | 'SHELF' | 'CONDITIONAL'>
 }
 
 const base = '/api/v1/system/data-quality/repair-orders'

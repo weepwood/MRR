@@ -45,7 +45,7 @@ test('静态指标保持稳定，必要说明完整换行', async ({ page }) => 
   await expect(page.locator('.mrr-metric-card__note')).toHaveCount(0)
   await page.goto('/data-relations')
   await expect(page.locator('.mrr-metric-card__note')).toHaveCount(0)
-  const info = page.getByRole('button', { name: '查看关系健康度说明' })
+  const info = page.getByRole('button', { name: '查看已统计记录关联覆盖率说明' })
   await info.hover()
   await expect(page.getByText('基于可用统计估算；未知项不计入', { exact: true })).toBeVisible()
   await page.keyboard.press('Escape')

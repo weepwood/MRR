@@ -583,10 +583,10 @@ onMounted(() => {
       </template>
     </AppEmpty>
 
-    <section v-if="!archiveOnly" class="mrr-metric-grid mrr-metric-grid--four" aria-label="数据关系健康总览">
+    <section v-if="!archiveOnly" class="mrr-metric-grid mrr-metric-grid--four mrr-metric-grid--mobile-compact" aria-label="数据关系健康总览">
       <MrrMetricCard
         icon="i-lucide:heart-pulse"
-        label="关系健康度"
+        label="已统计记录关联覆盖率"
         :value="formatPercent(overview?.healthScore)"
         note="基于可用统计估算；未知项不计入"
       />
@@ -612,6 +612,10 @@ onMounted(() => {
       />
     </section>
 
+    <p v-if="!archiveOnly && latestRun" class="quality-snapshot-time">
+      规则检查 · {{ formatDateTime(latestRun.completedAt ?? latestRun.completed_at ?? latestRun.startedAt ?? latestRun.started_at) }}
+      <span>覆盖率不含未知项，规则计数可能重复。</span>
+    </p>
     <el-tabs v-if="!archiveOnly || canReadQualitySamples" v-model="activeTab" class="workbench-tabs" :class="{ 'workbench-tabs--archive-only': archiveOnly }" @keydown="handleContentTabKey">
       <el-tab-pane v-if="!archiveOnly" label="关联覆盖" name="overview">
         <AppLoading v-if="overviewLoading && !overview" type="card" :cols="3" />
@@ -1130,6 +1134,21 @@ onMounted(() => {
 </template>
 
 <style scoped>
+@media (max-width: 600px) {
+  .relation-workbench .mrr-metric-grid--mobile-compact :deep(.mrr-metric-card:first-child .mrr-metric-card__label) {
+    max-width: 5em;
+  }
+}
+
+.quality-snapshot-time {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2);
+  margin: 0;
+  font-size: var(--mrr-font-size-xs);
+  color: var(--mrr-muted-foreground);
+}
+
 .relation-workbench {
   display: grid;
   min-width: 0;

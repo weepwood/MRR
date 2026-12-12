@@ -190,7 +190,7 @@ describe('dataRelationWorkbenchPage', () => {
     expect(wrapper.text()).toContain('查找病案')
     expect(wrapper.get('label[for="relation-search-type"]').text()).toBe('查询类型')
     expect(wrapper.get('label[for="relation-search-value"]').text()).toBe('查询值')
-    expect(wrapper.text()).not.toContain('关系健康度')
+    expect(wrapper.text()).not.toContain('已统计记录关联覆盖率')
     expect(wrapper.text()).not.toContain('执行检查')
     expect(apiMocks.getDataRelationOverview).not.toHaveBeenCalled()
     expect(apiMocks.getDataQualitySummary).not.toHaveBeenCalled()

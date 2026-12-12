@@ -22,7 +22,7 @@ test('修复工单必须显式确认，审批执行复验和审计按服务器�
       await route.fulfill({ json: { code: 200, data: events.map((action, i) => ({ id: i + 1, actorId: i ? 12 : 11, action, beforeArchiveId: action === 'VERIFIED' ? 2 : null, afterArchiveId: ['APPLIED', 'VERIFIED'].includes(action) ? 2 : null, createdAt: '2026-07-21T00:00:00Z' })) } })
       return
     }
-    await route.fulfill({ json: { code: 200, data: { enabled: true, actorId: 12, orders: [order()] } } })
+    await route.fulfill({ json: { code: 200, data: { enabled: true, actorId: 12, orders: [order()], compensationHints: { 901: 'RELINK' } } } })
   })
   await page.goto('/data-relations')
   await page.getByRole('tab', { name: '修复工单', exact: true }).click()
@@ -35,7 +35,11 @@ test('修复工单必须显式确认，审批执行复验和审计按服务器�
   expect(changes).toEqual([])
   for (const [label, target] of [['审批通过', '已审批'], ['确认执行', '已执行'], ['复验', '已复验']]) {
     await pane.getByRole('button', { name: label, exact: true }).click()
-    await page.getByRole('dialog', { name: label, exact: true }).getByRole('button', { name: label, exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: label, exact: true })
+    if (label !== '复验') {
+      await expect(dialog).toContainText('当前无法恢复空关联，数据库会自动重新关联')
+    }
+    await dialog.getByRole('button', { name: label, exact: true }).click()
     const tone = target === '已复验' ? 'success' : 'info'
     await expect(pane.locator(`.el-table .mrr-status-tag--${tone}`).filter({ hasText: target })).toBeVisible()
     await expect(pane.getByRole('region', { name: '工单事务审计' }).locator(`.mrr-status-tag--${tone}`).filter({ hasText: target })).toBeVisible()
@@ -106,7 +110,7 @@ test('独立病案工作台直接查询、影像核对及窄屏布局', async ({
   await expect(page.getByRole('heading', { name: '病案工作台', exact: true })).toBeVisible()
   await expect(page.getByRole('textbox', { name: '病案查询值', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '执行检查', exact: true })).toHaveCount(0)
-  await expect(page.getByText('关系健康度', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('已统计记录关联覆盖率', { exact: true })).toHaveCount(0)
   const search = page.getByRole('textbox', { name: '病案查询值', exact: true })
   await search.fill('26070000')
   await search.press('Enter')

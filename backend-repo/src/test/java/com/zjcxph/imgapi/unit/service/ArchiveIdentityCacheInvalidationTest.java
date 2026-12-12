@@ -70,6 +70,7 @@ class ArchiveIdentityCacheInvalidationTest {
 
     @Test
     void statisticsImportEvictsOnlyAfterCommit() throws Exception {
+        org.mockito.Mockito.when(jdbc.queryForObject("SHOW transaction_isolation",String.class)).thenReturn("read committed");
         warm(); begin();
         var result=new StatisticsDataExchangeService(jdbc,reader,access,caches).importStatistics(statisticsFile(),false);
         assertThat(result.canImport()).isTrue();
@@ -80,6 +81,7 @@ class ArchiveIdentityCacheInvalidationTest {
 
     @Test
     void boxImportEvictsOnlyAfterCommit() throws Exception {
+        org.mockito.Mockito.when(jdbc.queryForObject("SHOW transaction_isolation",String.class)).thenReturn("read committed");
         warm(); begin();
         var result=new ArchiveBoxDataExchangeService(jdbc,reader,access,caches).importArchiveBoxes(boxFile(),false);
         assertThat(result.canImport()).isTrue();

@@ -103,6 +103,53 @@ class MigrationServiceImplTest {
         verifyNoInteractions(scanMapper, migrationJobMapper, ossService);
     }
 
+    @Test
+    void wholeArchiveRequiresShelfForNonUniqueBahBeforeReadingOrClaiming() {
+        assertThatThrownBy(() -> migrationService.uploadByBah("0010000000"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("上架号");
+        verifyNoInteractions(scanMapper, ossService, sourceResolver);
+    }
+
+    @Test
+    void wholeArchiveRefusesMissingOrPartialIdentityBeforeAnyObjectAccess() {
+        when(scanMapper.resolveManualMigrationArchive("10000000", "77001234")).thenReturn(null, 8L);
+        when(scanMapper.hasOutsideActiveScan(8L, true, "77001234")).thenReturn(true);
+        for (int i = 0; i < 2; i++) {
+            assertThatThrownBy(() -> migrationService.uploadByBah("10000000", "077001234"))
+                    .isInstanceOf(IllegalStateException.class);
+        }
+        verifyNoInteractions(ossService, sourceResolver);
+    }
+
+    @Test
+    void wholeArchiveChecksEveryPageBeforeTheFirstUploadAndHonoursLimit() {
+        when(scanMapper.resolveManualMigrationArchive("10000000", "77001234")).thenReturn(8L);
+        Scan valid = legacyScan(41, "10000000", "synthetic", "77001234");
+        Scan conflict = legacyScan(42, "10000000", "synthetic", "77001235");
+        valid.setArchiveId(8L);
+        conflict.setArchiveId(8L);
+        when(scanMapper.findManualMigrationPages(8L, 2001))
+                .thenReturn(List.of(valid, conflict), java.util.Collections.nCopies(2001, valid));
+        assertThatThrownBy(() -> migrationService.uploadByBah("10000000", "77001234"))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> migrationService.uploadByBah("10000000", "77001234"))
+                .isInstanceOf(IllegalArgumentException.class);
+        verifyNoInteractions(ossService, sourceResolver);
+    }
+
+    @Test
+    void wholeArchivePreservesUniqueLowBahAndRejectsChangedClaim() throws Exception {
+        when(scanMapper.resolveManualMigrationArchive("71321", "")).thenReturn(8L);
+        Scan page = legacyScan(41, "0071321", "synthetic", "00071321");
+        page.setArchiveId(8L);
+        when(scanMapper.findManualMigrationPages(8L, 2001)).thenReturn(List.of(page));
+        var results = migrationService.uploadByBah("0071321");
+        assertThat(results).extracting(OssUploadResult::getStatus).containsExactly("failed");
+        verify(scanMapper).claimManualArchivePage(eq(page), anyString());
+        verify(sourceResolver, never()).resolve(any());
+        verifyNoInteractions(ossService);
+    }
+
     @BeforeEach
     void setUp() {
         lenient().when(executionFence.acquire(anyString())).thenReturn(lease);

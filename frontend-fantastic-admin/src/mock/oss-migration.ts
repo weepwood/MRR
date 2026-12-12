@@ -1,5 +1,6 @@
 import type { MockScanRecord } from '../mock-support/records'
 import { defineFakeRoute } from 'vite-plugin-fake-server/client'
+import { requiresSjhForBah, toMedicalRecordCodeSearchTerm } from '@/utils/medical-record-code'
 import { migrationSnapshot } from '../mock-support/migration'
 import { demoMigrationJobs } from '../mock-support/migration-jobs'
 import { demoMigrationJournal } from '../mock-support/migration-journal'
@@ -442,12 +443,22 @@ export default defineFakeRoute([
   {
     url: '/api/v1/oss/upload/bah/:bah',
     method: 'post',
-    response: ({ params }) => {
+    response: ({ params, body }) => {
       if (activeJob()) {
         return demoError(409, '演示迁移任务运行期间不能手动上传')
       }
       const bah = String(params.bah).trim()
-      const ids = demoRecords.scans.filter(scan => scan.bah === bah && scan.uploadFlag).map(scan => scan.id)
+      const shelf = toMedicalRecordCodeSearchTerm(body?.sjh)
+      if (requiresSjhForBah(bah) && !shelf) { return demoError(400, '请提供对应上架号') }
+      const matches = demoRecords.scans.filter(scan => scan.uploadFlag
+        && toMedicalRecordCodeSearchTerm(scan.bah) === toMedicalRecordCodeSearchTerm(bah)
+        && (!shelf || toMedicalRecordCodeSearchTerm(scan.sjh) === shelf))
+      const archive = matches[0]?.archiveId
+      if (!archive || matches.some(scan => scan.archiveId !== archive)
+        || demoRecords.scans.some(scan => scan.uploadFlag && scan.archiveId === archive && !matches.includes(scan))) {
+        return demoError(409, '未能唯一确认演示病案')
+      }
+      const ids = matches.map(scan => scan.id)
       if (!ids.length) { return demoError(404, '未找到可上传的演示病案记录') }
       return ok({ bah, ...demoMigrationJournal.upload(ids) }, '上传完成')
     },

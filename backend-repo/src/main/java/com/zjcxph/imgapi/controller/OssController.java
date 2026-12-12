@@ -80,18 +80,21 @@ public class OssController {
         }
     }
 
-    @Operation(summary = "按病案号批量上传图片到 OSS")
+    public record ArchiveUploadScope(String sjh) {}
+
+    @Operation(summary = "按唯一病案上传图片到 OSS，高位病案号须同时提供上架号")
     @PostMapping("/upload/bah/{bah}")
     @RequirePermissions({"record:manage"})
     public Result<Map<String, Object>> uploadByBah(
             @PathVariable
             @Parameter(description = "病案号", example = "00789508")
-            String bah) {
+            String bah,
+            @RequestBody(required = false) ArchiveUploadScope scope) {
         if (bah == null || bah.isBlank()) {
             return Result.fail("病案号不能为空");
         }
         try {
-            List<OssUploadResult> results = migrationService.uploadByBah(bah.trim());
+            List<OssUploadResult> results = migrationService.uploadByBah(bah.trim(), scope == null ? null : scope.sjh());
             if(deliveryProperties.isGateway())results.forEach(result->result.setOssUrl(null));
             Map<String, Object> response = uploadSummary(results);
             response.put("bah", bah.trim());

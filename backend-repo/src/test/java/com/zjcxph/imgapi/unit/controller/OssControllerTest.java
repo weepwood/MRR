@@ -48,6 +48,15 @@ class OssControllerTest {
     private OssController controller;
 
     @Test
+    void wholeArchivePassesShelfWithoutAddingItToResponse() {
+        when(migrationService.uploadByBah("10000000", "077001234")).thenReturn(List.of());
+        var result = controller.uploadByBah("10000000", new OssController.ArchiveUploadScope("077001234"));
+        assertThat(result.getCode()).isEqualTo(200);
+        assertThat(result.getData()).doesNotContainKey("sjh");
+        verify(migrationService).uploadByBah("10000000", "077001234");
+    }
+
+    @Test
     void archiveHistoryAndSummaryRequireRecordRead() throws Exception {
         var authorization = new AuthorizationInterceptor();
         var handlers = Map.of(

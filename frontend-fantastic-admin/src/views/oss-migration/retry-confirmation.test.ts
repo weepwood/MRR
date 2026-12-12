@@ -14,6 +14,9 @@ vi.mock('@/composables/useTableActionLayout', () => ({ useTableActionLayout: () 
 vi.mock('@/api/modules/oss', () => Object.fromEntries(['cancelMigrationJob', 'createMigrationJob', 'getMigrationJob', 'getMigrationJobs', 'getMigrationLogs', 'getMigrationReadiness', 'getMigrationStatistics', 'getPendingFolders', 'getPendingManagementRecords', 'getWaitingSjhRecords', 'retryMigrationScans', 'uploadByBah', 'uploadToOss'].map(name => [name, vi.fn()])))
 
 interface State {
+  handleBahUpload: () => Promise<void>
+  bahInput: string
+  manualSjh: string
   handleRetryFailed: () => Promise<void>
   selectedLogs: { scanId: number, migrationStatus: string }[]
   loading: { retry: boolean, logs: boolean }
@@ -51,6 +54,42 @@ beforeEach(() => {
   vi.mocked(api.retryMigrationScans).mockResolvedValue({ data: { updated: 2 } } as Awaited<ReturnType<typeof api.retryMigrationScans>>)
 })
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()) })
+
+describe('整份病案上传', () => {
+  it('高位病案号缺上架号不提交，确认后保留原始编号', async () => {
+    const { vm } = await setup()
+    vm.bahInput = '0010000000'
+    await vm.handleBahUpload()
+    expect(confirm).not.toHaveBeenCalled()
+    expect(api.uploadByBah).not.toHaveBeenCalled()
+    vm.manualSjh = '077001234'
+    vi.mocked(api.uploadByBah).mockResolvedValue({ data: { results: [] } } as Awaited<ReturnType<typeof api.uploadByBah>>)
+    await vm.handleBahUpload()
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(api.uploadByBah).toHaveBeenCalledWith('0010000000', '077001234')
+  })
+
+  it('确认期间离开页面则不提交', async () => {
+    const { vm, wrapper } = await setup()
+    vm.bahInput = '0071321'
+    const decision = deferred<void>()
+    confirm.mockReturnValueOnce(decision.promise)
+    const pending = vm.handleBahUpload()
+    wrapper.unmount()
+    decision.resolve(undefined)
+    await pending
+    expect(api.uploadByBah).not.toHaveBeenCalled()
+  })
+
+  it('低位病案取消确认后不上传', async () => {
+    const { vm } = await setup()
+    vm.bahInput = '0071321'
+    confirm.mockRejectedValueOnce('cancel')
+    await vm.handleBahUpload()
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(api.uploadByBah).not.toHaveBeenCalled()
+  })
+})
 
 describe('失败重置确认范围', () => {
   it('确认使用去重快照，不受随后选择变化影响', async () => {

@@ -987,6 +987,39 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
         }
     }
 
+    @Test
+    void manualWholeArchiveScopeIsUniqueAndActiveBeforeLimit() {
+        long a = archiveFixture("77002341", "10000234");
+        long b = archiveFixture("77002342", "10000234");
+        int inactive = archiveScan(a, "77002341", "10000234", "inactive.jpg", null);
+        jdbcTemplate.update("UPDATE app.mr_scan SET uploadflag=0 WHERE id=?", inactive);
+        int active = archiveScan(a, "77002341", "10000234", "active.jpg", null);
+        archiveScan(b, "77002342", "10000234", "other.jpg", null);
+        assertThat(scanMapper.resolveManualMigrationArchive("10000234", "")).isNull();
+        assertThat(scanMapper.resolveManualMigrationArchive("10000235", "77002341")).isNull();
+        assertThat(scanMapper.resolveManualMigrationArchive("10000234", "077002341")).isEqualTo(a);
+        assertThat(scanMapper.findManualMigrationPages(a, 1)).extracting(Scan::getId).containsExactly(active);
+        Scan page = scanMapper.findById(active);
+        assertThat(scanMapper.claimManualArchivePage(page, "manual-scope")).isOne();
+        assertThat(scanMapper.completeManualArchivePage(page, 1, "manual-scope", "synthetic-key", 17L, "synthetic-md5")).isOne();
+    }
+
+    @Test
+    void manualArchiveRechecksIdentityAtClaimAndPublication() {
+        long id = archiveFixture("00731542", "731542");
+        int first = archiveScan(id, "00731542", "731542", "a.jpg", null);
+        int second = archiveScan(id, "00731542", "731542", "b.jpg", null);
+        assertThat(scanMapper.resolveManualMigrationArchive("731542", "")).isEqualTo(id);
+        Scan claimed = scanMapper.findById(first);
+        Scan pending = scanMapper.findById(second);
+        assertThat(scanMapper.claimManualArchivePage(claimed, "manual-drift")).isOne();
+        jdbcTemplate.update("UPDATE app.mr_archive SET sjh='00731543' WHERE id=?", id);
+        assertThat(scanMapper.resolveManualMigrationArchive("731542", "")).isNull();
+        assertThat(scanMapper.claimManualArchivePage(pending, "manual-stale")).isZero();
+        assertThat(scanMapper.completeManualArchivePage(claimed, 1, "manual-drift", "synthetic-key", 17L, "synthetic-md5")).isZero();
+        assertThat(scanMapper.findById(first).getOssUrl()).isNull();
+    }
+
     private long archiveFixture(String sjh, String bah) {
         return jdbcTemplate.queryForObject("INSERT INTO app.mr_archive(sjh,bah) VALUES (?,?) RETURNING id",Long.class,sjh,bah);
     }

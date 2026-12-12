@@ -49,6 +49,7 @@ import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { migrationStatusTag, migrationStatusMeta as statusMeta } from '@/constants/migration-status'
 import { actionDialog } from '@/ui/components/ActionDialog'
+import { requiresSjhForBah } from '@/utils/medical-record-code'
 import { handleContentTabKey } from '@/utils/segmented-tabs'
 import { isAdminUser } from '@/utils/session'
 import { pageRowOffset, tableSequenceColumn } from '@/utils/table-sequence'
@@ -185,6 +186,9 @@ const retryFeedback = ref<{ type: 'success' | 'warning' | 'error', message: stri
 let retryActive = true
 let retryAttempt: { submitted: boolean, cancelled: boolean } | undefined
 const bahInput = ref('')
+const manualSjh = ref('')
+const needsManualSjh = computed(() => requiresSjhForBah(bahInput.value))
+watch(bahInput, () => { manualSjh.value = '' }, { flush: 'sync' })
 const uploadResult = ref<OssUploadBatchResult>()
 const uploadResultVisible = ref(false)
 const autoRefresh = ref(true)
@@ -738,14 +742,36 @@ async function handleManualUpload() {
 }
 
 async function handleBahUpload() {
+  if (loading.bah || hasActiveJob.value) {
+    return
+  }
   const bah = bahInput.value.trim()
-  if (!bah) {
-    ElMessage.warning('请输入病案号')
+  const sjh = needsManualSjh.value ? manualSjh.value.trim() : undefined
+  if (!/^\d{1,64}$/.test(bah) || /^0+$/.test(bah)) {
+    ElMessage.warning('请输入有效病案号')
+    return
+  }
+  if (sjh !== undefined && (!/^\d{1,64}$/.test(sjh) || /^0+$/.test(sjh))) {
+    ElMessage.warning('此病案号可能对应多次住院，请输入对应上架号')
     return
   }
   loading.bah = true
   try {
-    const response = await uploadByBah(bah)
+    try {
+      await actionDialog.confirm(
+        '将上传本次住院病案的全部有效影像。请确认已核对病案号及对应上架号。',
+        '确认整份上传',
+        { confirmButtonText: '开始上传', cancelButtonText: '取消', type: 'warning' },
+      )
+    }
+    catch {
+      return
+    }
+    if (jobReadsDisposed || !pollingActive.value || hasActiveJob.value || bah !== bahInput.value.trim()
+      || sjh !== (needsManualSjh.value ? manualSjh.value.trim() : undefined)) {
+      return
+    }
+    const response = await uploadByBah(bah, sjh)
     showUploadResult(normalizeUploadResult(response as Awaited<ReturnType<typeof uploadToOss>>))
     await refreshAll()
   }
@@ -1429,7 +1455,18 @@ onMounted(() => {
             <span>按病案号验证</span>
             <el-input
               v-model="bahInput"
+              aria-label="整份上传病案号"
               placeholder="输入病案号"
+              :disabled="loading.bah"
+              clearable
+              @keyup.enter="handleBahUpload"
+            />
+            <el-input
+              v-if="needsManualSjh"
+              v-model="manualSjh"
+              aria-label="本次住院上架号"
+              placeholder="输入本次住院上架号"
+              :disabled="loading.bah"
               clearable
               @keyup.enter="handleBahUpload"
             />

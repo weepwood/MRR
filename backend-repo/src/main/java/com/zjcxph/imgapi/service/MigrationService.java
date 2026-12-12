@@ -18,7 +18,11 @@ public interface MigrationService {
 
     OssUploadResult uploadLoadedScan(Scan scan);
 
-    List<OssUploadResult> uploadByBah(String bah);
+    default List<OssUploadResult> uploadByBah(String bah) {
+        return uploadByBah(bah, null);
+    }
+
+    List<OssUploadResult> uploadByBah(String bah, String sjh);
 
     MigrationStatisticsDTO getStatistics();
 

@@ -173,27 +173,46 @@ public class MigrationServiceImpl implements MigrationService {
     }
 
     @Override
-    public List<OssUploadResult> uploadByBah(String bah) {
-        try(var lease=acquireFence("manual")) {
+    public List<OssUploadResult> uploadByBah(String bah, String sjh) {
+        String rawBah = MedicalRecordCodeUtils.normalizeOrEmpty(bah);
+        String rawSjh = MedicalRecordCodeUtils.normalizeOrEmpty(sjh);
+        if (!rawBah.matches("[0-9]{1,64}") || "0".equals(MedicalRecordCodeUtils.toSearchTerm(rawBah))) {
+            throw new IllegalArgumentException("请输入有效病案号");
+        }
+        boolean high = MedicalRecordCodeUtils.requiresSjhForBah(rawBah);
+        if ((high && rawSjh.isEmpty()) || (!rawSjh.isEmpty() && !rawSjh.matches("[0-9]{1,64}"))) {
+            throw new IllegalArgumentException("请提供对应的有效上架号");
+        }
+        String bahKey = MedicalRecordCodeUtils.toSearchTerm(rawBah);
+        String sjhKey = MedicalRecordCodeUtils.toSearchTerm(rawSjh);
+        String shelf = high ? sjhKey : bahKey;
+        try (var lease = acquireFence("manual")) {
             checkFence(lease);
             assertManualUploadAllowed();
-            List<Scan> scans = scanMapper.findByBah(MedicalRecordCodeUtils.normalizeOrEmpty(bah),
-                    MedicalRecordCodeUtils.toSearchTerm(bah), MAX_MANUAL_BAH_FILES + 1);
-            List<OssUploadResult> results = new ArrayList<>();
-
+            Long archive = scanMapper.resolveManualMigrationArchive(bahKey, sjhKey);
+            if (archive == null || scanMapper.hasOutsideActiveScan(archive, true, shelf)) {
+                throw new IllegalStateException("未能唯一确认整份病案，请核对编号及影像关联");
+            }
+            List<Scan> scans = scanMapper.findManualMigrationPages(archive, MAX_MANUAL_BAH_FILES + 1);
             if (scans == null || scans.isEmpty()) {
-                results.add(new OssUploadResult(null, "failed", "未找到该病案号的扫描记录: " + bah));
-                return results;
+                throw new IllegalStateException("该病案没有可上传的有效影像");
             }
             if (scans.size() > MAX_MANUAL_BAH_FILES) {
                 throw new IllegalArgumentException("该病案包含图片过多，请使用试迁移或批次迁移任务处理");
             }
-
+            // Check the entire bounded set first. Never filter a conflicting page into a partial success.
             for (Scan scan : scans) {
-                if (scan.getUploadFlag() == null || scan.getUploadFlag() == 0) {
-                    continue;
+                if (scan == null || scan.getId() == null || !archive.equals(scan.getArchiveId())
+                        || scan.getUploadFlag() == null || scan.getUploadFlag() == 0
+                        || !bahKey.equals(MedicalRecordCodeUtils.toSearchTerm(scan.getBah()))
+                        || !OssMigrationRoutePolicy.hasValidSjh(scan)
+                        || !shelf.equals(MedicalRecordCodeUtils.toSearchTerm(scan.getSjh()))) {
+                    throw new IllegalStateException("病案影像关联或上架号不一致，已停止整份上传");
                 }
-                results.add(uploader.uploadLoadedScanInternal(scan.getId(),scan,true,null,lease));
+            }
+            List<OssUploadResult> results = new ArrayList<>(scans.size());
+            for (Scan scan : scans) {
+                results.add(uploader.uploadManualArchivePage(scan, lease));
             }
             invalidateSummaryCaches();
             return results;

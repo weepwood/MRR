@@ -228,14 +228,37 @@ public interface ScanMapper {
               AND source_ref IS NOT DISTINCT FROM #{scan.sourceRef,jdbcType=VARCHAR}
             """;
 
+    // The read-only resolver checks normalized duplicates, conflicting keys and the high-BAH rule.
+    String UNIQUE_MIGRATION_IDENTITY = "resolution_state='UNIQUE_MATCH' AND candidate_count_lower_bound=1 AND rule_version=1";
+
+    @Select("SELECT archive_id FROM app.resolve_archive_identity_v1(#{bah}, NULLIF(#{sjh}, '')) WHERE "
+            + UNIQUE_MIGRATION_IDENTITY)
+    @Options(timeout = 3, useCache = false)
+    Long resolveManualMigrationArchive(@Param("bah") String bah, @Param("sjh") String sjh);
+
+    @Select("SELECT * FROM app.mr_scan WHERE archive_id=#{archiveId} AND uploadflag<>0 ORDER BY pages,id LIMIT #{limit}")
+    @Options(timeout = 3, useCache = false)
+    List<Scan> findManualMigrationPages(@Param("archiveId") long archiveId, @Param("limit") int limit);
+
+    // Added only to whole-archive claims and publication, never to unrelated batch/scan operations.
+    String MANUAL_ARCHIVE_MATCH = " AND EXISTS (SELECT 1 FROM app.resolve_archive_identity_v1("
+            + "#{scan.bah}, #{scan.sjh}) WHERE archive_id=#{scan.archiveId} AND " + UNIQUE_MIGRATION_IDENTITY + ")";
+
     // The object write is outside the database transaction. Commit only the still-current claim/source.
-    @Update("""
+    String COMPLETE_MIGRATION_SQL = """
             UPDATE mr_scan SET oss_url=#{ossUrl},file_size=#{fileSize},checksum_md5=#{checksumMd5},
               migration_status='migrated',migration_attempts=0,migration_error_code=NULL,migration_next_retry_at=NULL,
               migration_updated_at=NOW(),migrated_at=NOW(),migration_claim_id=NULL
             WHERE id=#{scan.id} AND uploadflag<>0 AND (oss_url IS NULL OR oss_url='')
               AND migration_status='migrating' AND migration_attempts=#{attempt} AND migration_claim_id=#{claimId}
-            """ + MIGRATION_SOURCE_MATCH)
+            """ + MIGRATION_SOURCE_MATCH;
+
+    @Update(COMPLETE_MIGRATION_SQL + MANUAL_ARCHIVE_MATCH)
+    int completeManualArchivePage(@Param("scan") Scan scan, @Param("attempt") int attempt, @Param("claimId") String claimId,
+                                  @Param("ossUrl") String ossUrl, @Param("fileSize") Long fileSize,
+                                  @Param("checksumMd5") String checksumMd5);
+
+    @Update(COMPLETE_MIGRATION_SQL)
     int completeClaimedMigration(@Param("scan") Scan scan,@Param("attempt") int attempt,@Param("claimId") String claimId,
                                  @Param("ossUrl") String ossUrl,@Param("fileSize") Long fileSize,
                                  @Param("checksumMd5") String checksumMd5);
@@ -346,12 +369,17 @@ public interface ScanMapper {
     List<Scan> findUnmigratedBookImages(@Param("archiveId") long archiveId,@Param("maxScanId") int maxScanId,
         @Param("afterId") int afterId,@Param("limit") int limit);
 
-    @Update("UPDATE mr_scan SET migration_status = 'migrating', migration_claim_id=#{claimId}, " +
+    String CLAIM_MIGRATION_SQL = "UPDATE mr_scan SET migration_status = 'migrating', migration_claim_id=#{claimId}, " +
             "migration_attempts = COALESCE(migration_attempts, 0) + 1, " +
             "migration_error_code = NULL, migration_next_retry_at = NULL, migration_updated_at = NOW() " +
             "WHERE id = #{scan.id} AND uploadflag != 0 AND (oss_url IS NULL OR oss_url = '') AND " +
             MIGRATION_ELIGIBLE_EXPRESSION + " AND COALESCE(migration_attempts,0)=COALESCE(#{scan.migrationAttempts,jdbcType=INTEGER},0) " +
-            MIGRATION_SOURCE_MATCH)
+            MIGRATION_SOURCE_MATCH;
+
+    @Update(CLAIM_MIGRATION_SQL + MANUAL_ARCHIVE_MATCH)
+    int claimManualArchivePage(@Param("scan") Scan scan, @Param("claimId") String claimId);
+
+    @Update(CLAIM_MIGRATION_SQL)
     int markMigrationStarted(@Param("scan") Scan scan,@Param("claimId") String claimId);
 
     String CURRENT_MIGRATION_CLAIM = " WHERE id=#{scan.id} AND uploadflag<>0 AND (oss_url IS NULL OR oss_url='')" +

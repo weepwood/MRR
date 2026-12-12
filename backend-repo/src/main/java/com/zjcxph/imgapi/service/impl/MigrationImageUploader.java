@@ -54,6 +54,15 @@ final class MigrationImageUploader {
     }
 
     OssUploadResult uploadLoadedScanInternal(Integer scanId,Scan scan,boolean includeSignedUrl,MigrationStageMetrics metrics,MigrationExecutionFence.Lease lease) {
+        return uploadLoadedScanInternal(scanId, scan, includeSignedUrl, metrics, lease, false);
+    }
+
+    OssUploadResult uploadManualArchivePage(Scan scan, MigrationExecutionFence.Lease lease) {
+        return uploadLoadedScanInternal(scan.getId(), scan, true, null, lease, true);
+    }
+
+    private OssUploadResult uploadLoadedScanInternal(Integer scanId, Scan scan, boolean includeSignedUrl,
+            MigrationStageMetrics metrics, MigrationExecutionFence.Lease lease, boolean wholeArchive) {
         if (scan.getOssUrl() != null && !scan.getOssUrl().isBlank()) {
             lease.check();
             return skippedResult(scanId, scan.getOssUrl(), "已迁移过");
@@ -77,9 +86,15 @@ final class MigrationImageUploader {
         String claimId=java.util.UUID.randomUUID().toString();
         long phaseStart=System.nanoTime();
         int claimed;
-        try{claimed=scanMapper.markMigrationStarted(scan,claimId);}
+        try {
+            claimed = wholeArchive ? scanMapper.claimManualArchivePage(scan, claimId)
+                    : scanMapper.markMigrationStarted(scan, claimId);
+        }
         finally{if(metrics!=null)metrics.databaseNanos+=MigrationStageMetrics.elapsed(phaseStart);}
         if (claimed == 0) {
+            if (wholeArchive) {
+                return new OssUploadResult(scanId, "failed", "病案影像身份或可迁移状态已变化，请重新核对");
+            }
             long lookupStart=System.nanoTime();
             Scan latest;
             try{latest=scanMapper.findById(scanId);}
@@ -148,7 +163,9 @@ final class MigrationImageUploader {
             try{
                 int updated;
                 try{
-                    updated=scanMapper.completeClaimedMigration(scan,currentAttempt,claimId,ossKey,fileSize,md5);
+                    updated = wholeArchive
+                            ? scanMapper.completeManualArchivePage(scan, currentAttempt, claimId, ossKey, fileSize, md5)
+                            : scanMapper.completeClaimedMigration(scan, currentAttempt, claimId, ossKey, fileSize, md5);
                 }catch(RuntimeException uncertain){
                     // A lost commit response is not proof of rollback. Never overwrite a terminal row.
                     try{updated=scanMapper.confirmCompletedMigration(scan,ossKey,fileSize,md5);}

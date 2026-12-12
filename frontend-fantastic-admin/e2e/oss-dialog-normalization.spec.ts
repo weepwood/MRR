@@ -48,6 +48,7 @@ test('手工上传结果共用弹窗，不新增提交按钮或重复上传', as
   await page.goto('/oss-migration')
   await page.getByPlaceholder('输入病案号', { exact: true }).fill('123456')
   await page.getByRole('button', { name: '上传整份病案', exact: true }).click()
+  await page.getByRole('button', { name: '开始上传', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '手工上传结果', exact: true })
   await assertSharedDialog(dialog)
   await expect(dialog.getByRole('group', { name: '上传结果汇总' }).locator('.mrr-status-tag')).toHaveCount(4)
@@ -61,4 +62,25 @@ test('手工上传结果共用弹窗，不新增提交按钮或重复上传', as
   await dialog.locator('.el-dialog__headerbtn').click()
   await expect(dialog).toBeHidden()
   expect(requests).toBe(1)
+})
+
+test('高位整份上传须指定上架号，并且仅在确认后提交一次', async ({ page }) => {
+  const requests: unknown[] = []
+  await page.route('**/api/v1/oss/upload/bah/0010000000', (route) => {
+    requests.push(route.request().postDataJSON())
+    return route.fulfill({ json: { code: 200, data: { total: 1, success: 1, failed: 0, waitingSjh: 0, results: [{ scanId: 102, status: 'success' }] } } })
+  })
+  await page.goto('/oss-migration')
+  await page.getByPlaceholder('输入病案号', { exact: true }).fill('0010000000')
+  const submit = page.getByRole('button', { name: '上传整份病案', exact: true })
+  await submit.click()
+  await expect(page.getByText('此病案号可能对应多次住院，请输入对应上架号')).toBeVisible()
+  await page.getByPlaceholder('输入本次住院上架号', { exact: true }).fill('077001234')
+  await submit.click()
+  const confirm = page.getByRole('button', { name: '开始上传', exact: true })
+  await expect(confirm).toBeVisible()
+  expect(requests).toEqual([])
+  await confirm.click()
+  await expect(page.getByRole('dialog', { name: '手工上传结果', exact: true })).toBeVisible()
+  expect(requests).toEqual([{ sjh: '077001234' }])
 })

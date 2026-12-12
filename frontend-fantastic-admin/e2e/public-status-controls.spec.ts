@@ -46,6 +46,10 @@ test('公开状态页按日期查看明细，键盘预览不请求，切换失�
   const days = page.locator('.day-cell')
   await expect(days).toHaveCount(90)
   await expect(page.locator('.day-cell[tabindex="0"]')).toHaveCount(1)
+  const toggle = page.locator('.minute-toggle')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.locator('.minute-cell')).toHaveCount(0)
+  await toggle.click()
   await expect(page.locator('.minute-cell')).toHaveCount(1440)
   await days.last().press('Home')
   await expect(days.first()).toBeFocused()
@@ -92,4 +96,48 @@ test('公开状态页首次失败可以重试，无采样不会宣称正常或�
   await expect(page.getByRole('heading', { name: '正在收集运行数据' })).toBeVisible()
   await expect(page.locator('.summary-card strong')).toHaveText(['暂无数据', '暂无数据', '暂无数据'])
   await expect(page.locator('.state-meta strong')).toHaveText('暂无数据')
+})
+
+test('公开时间轴精确保留一分钟异常、未采样缺口，键盘与触屏入口双向定位进行中事件', async ({ page }) => {
+  const date = '2026-02-12'
+  let reads = 0
+  await page.route('**/api/v1/public/status/daily**', route => route.fulfill({ json: { code: 200, data: [
+    { date, status: 'DOWN', monitoredSeconds: 120, downtimeSeconds: 22 },
+  ] } }))
+  await page.route('**/api/v1/public/status/minutes**', (route) => {
+    reads++
+    const selected = new URL(route.request().url()).searchParams.get('date') === date
+    return route.fulfill({ json: { code: 200, data: selected
+      ? [{ startedAt: '2026-02-12T00:01:00', status: 'DOWN' }, { startedAt: '2026-02-12T00:00:00', status: 'UP' }]
+      : [] } })
+  })
+  await page.route('**/api/v1/public/status/incidents**', route => route.fulfill({ json: { code: 200, data: [
+    { startedAt: '2026-02-12T00:01:38', endedAt: null, ongoing: true, reason: '合成中断', durationSeconds: 22 },
+  ] } }))
+  await page.goto('/status')
+  const track = page.locator('.availability-track')
+  await expect(track.locator('.track-NO_DATA')).toHaveAttribute('width', '1440')
+  await expect(track.locator('.outage-link')).toHaveCount(0)
+  await page.locator('.day-cell').click()
+  await expect(track.locator('.track-DOWN')).toHaveAttribute('x', '1')
+  await expect(track.locator('.track-DOWN')).toHaveAttribute('width', '1')
+  await expect(track.locator('.track-NO_DATA')).toHaveAttribute('width', '1438')
+  const outage = track.getByRole('button', { name: /00:01–00:02.*查看事件/ })
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 880 })
+    await expect.poll(() => track.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
+    await expect(outage).toBeVisible()
+    await outage.press('Enter')
+    const event = page.locator('.incident-row')
+    await expect(event).toBeFocused()
+    await expect(event).toContainText('仍在持续')
+    await expect(event).toContainText('22 秒')
+    await event.getByRole('button', { name: /定位时段/ }).click()
+    await expect(outage).toBeFocused()
+  }
+  await expect(page.locator('.minute-cell')).toHaveCount(0)
+  await page.locator('.minute-toggle').click()
+  await expect(page.locator('.minute-cell.is-down')).toHaveCount(1)
+  await expect(page.locator('.minute-cell.is-no-data')).toHaveCount(1438)
+  expect(reads).toBe(2)
 })

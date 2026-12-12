@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { CurrentResourceSample } from './current-samples'
 import type { DatabaseOverview, DataQualityIssue, DataQualitySummary } from '@/api/modules/database-monitoring'
 import type { HealthInfo, MemoryInfo, RuntimeInfo, SystemInfo } from '@/api/types'
 import type { MetricTone } from '@/components/MrrMetricCard/types'
@@ -26,6 +27,8 @@ import { useUserStore } from '@/store/modules/user'
 import { hasPermission } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
+import { nonNegativeMetric, recordCurrentSample } from './current-samples'
+import CurrentSystemPanel from './CurrentSystemPanel.vue'
 
 defineOptions({ name: 'MonitoringPage' })
 
@@ -54,6 +57,9 @@ const systemInfo = ref<SystemInfo>({ application: {}, jvm: {}, operatingSystem: 
 const databaseOverview = ref<DatabaseOverview>(emptyDatabase())
 const qualitySummary = ref<DataQualitySummary>({ enabled: true, running: false, latestRun: null, checks: [] })
 const qualityIssues = ref<DataQualityIssue[]>([])
+const currentSamples = ref<CurrentResourceSample[]>([])
+const userStore = useUserStore()
+watch(() => userStore.sessionEpoch, () => { currentSamples.value = [] }, { flush: 'sync' })
 const canReadQualitySamples = computed(() => hasPermission('record:read') && hasPermission('system:read'))
 let sampleAccessVersion = 0
 watch([() => useUserStore().token, canReadQualitySamples], () => {
@@ -213,6 +219,7 @@ function statusTone(status?: string) {
 }
 
 async function fetchMonitoringSnapshot() {
+  const currentSession = userStore.sessionEpoch
   const currentSampleAccess = sampleAccessVersion
   const summaryRequest = getDataQualitySummary()
   const sampleRequest = canReadQualitySamples.value
@@ -261,6 +268,15 @@ async function fetchMonitoringSnapshot() {
   const labels = ['健康状态', '运行时间', '内存', '系统信息', '数据库概览', '数据质量摘要', '数据质量明细']
   // 同一轮刷新只取一次当前时间，避免秒边界跨越导致分区时间差 1 秒。
   const now = new Date()
+  if (currentSession === userStore.sessionEpoch && userStore.isSessionVerified) {
+    currentSamples.value = recordCurrentSample(currentSamples.value, {
+      at: now.getTime(),
+      load: infoRes.status === 'fulfilled' ? nonNegativeMetric(infoRes.value.data?.operatingSystem?.systemLoadAverage) : null,
+      heap: memoryRes.status === 'fulfilled' ? nonNegativeMetric(memoryRes.value.data?.usagePercent, true) : null,
+      connections: databaseRes.status === 'fulfilled' ? nonNegativeMetric(databaseRes.value.data?.connections?.total) : null,
+      databaseBytes: databaseRes.status === 'fulfilled' ? nonNegativeMetric(databaseRes.value.data?.database?.size_bytes) : null,
+    })
+  }
   labels.forEach((label, index) => {
     const result = results[index]
     if ((index !== 6 || (currentSampleAccess === sampleAccessVersion && canReadQualitySamples.value && qualityRes.status === 'fulfilled')) && result?.status === 'fulfilled' && result.value.data != null) {
@@ -426,6 +442,13 @@ onUnmounted(pause)
         :anchor="item.anchor"
       />
     </section>
+
+    <CurrentSystemPanel
+      :samples="currentSamples"
+      :processors="systemInfo.operatingSystem?.availableProcessors"
+      :connection-limit="databaseOverview.database?.max_connections"
+      :uptime="runtimeInfo.uptimeFormatted"
+    />
 
     <div class="monitor-grid">
       <MrrSectionCard class="monitor-card" title="PostgreSQL 运行状态" icon="i-lucide:database">

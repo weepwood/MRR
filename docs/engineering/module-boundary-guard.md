@@ -57,3 +57,19 @@ P1，#362，统一开发分支 `integration/local-development`，基线 `2f0febd
 - 无例外检查在原实现准确报告 4 个控制器。新增回归测试把此前允许的引用逐一放回临时目录，4 个均被拒绝。执行 `python3 -B scripts/check_architecture_boundaries.py` 及 `python3 -B -m unittest scripts.tests.test_architecture_boundaries scripts.tests.test_local_backend_verify` 通过，后者 15 项。
 - Java 21 和隔离 PG16 合成库执行 `python3 scripts/local_backend_verify.py --scope controller-repositories`。重构前后同组 51 单测、69 集成通过。增加额外列透传反例后定向单测 13 项中 1 项失败，限定字段后最终 52 单测、69 集成全过无跳过。复核 401/403、格式、计数异常与只读、HTTP 206 审计、断连释放、报告 JSON、56 行分页无重漏与空页码游标。
 - `git diff 2f0febd1 85cd9e9f | git apply -R --check` 通过。在干净开发分支执行 `git revert --no-edit 85cd9e9f` 可恢复旧实现和原有四项例外，无数据库回退。下一批聚焦 MigrationServiceImpl 的历史列表与汇总查询，保留现有缓存、执行锁和迁移写入流程。
+
+## 迁移历史查询与汇总
+
+2026-12-12，P2，本地架构优化，未另建远端 Issue 或 PR。Codex 在统一分支 `integration/local-development` 从 `3cc2e446` 继续，代码与测试 `e47db6ca`，本机 AI 自审，未推送。
+
+- `OssController` 的历史列表和汇总保持 `record:read`。原 `MigrationService` 接口、构造方式、编号预处理和 JSON 不变。包内 `MigrationArchiveHistoryQuery` 负责状态与长度校验、分页、计数、七日趋势及病案汇总失效。沿用 MigrationJobMapper 的 SQL，不变更迁移执行锁、写入、事务、表结构或存储。
+- 从影像统计和待迁移目录提取 `MigrationSummaryCache`，各自独立加载，继续共用原失效版本，有效期分别为 15 秒、60 秒。病案历史汇总使用同一实现，独立版本和 15 秒有效期。自动任务退出时更新版本，无需等待正在读取的汇总。单张影像重试不清除病案汇总。趋势行与列表复制为只读快照。
+- 已启动的请求仍可得到加载时的结果，失效后新请求不会复用过期版本。总量与趋势仍是两次查询，不保证同一数据库快照。运行中的自动任务仍按有效期刷新，无跨进程缓存同步。未拆任务执行、上传或恢复流程。
+
+### 专项验收和回撤
+
+旧实现运行 `./mvnw -B -ntp -Dtest=MigrationServiceImplTest test`，40 项中 2 项失败。用闩锁让汇总查询跨过自动任务暂停，下一请求仍看到旧计数 1，预期为 2。改变来源趋势行后，旧缓存的 2 变为 99。修复后两个用例均通过，复核失败后重查、有效期边界、时钟回拨、编号前导零、分页溢出、401/403 和刷新范围。
+
+Java 21、隔离 PostgreSQL 16 合成库执行 `python3 scripts/local_backend_verify.py --scope migration-history`，最终 59 单测、34 集成通过，零跳过。含真实历史筛选、102 条完成记录与 1 条不完整记录的汇总、七日趋势和重试历史。执行 `python3 -B scripts/check_architecture_boundaries.py` 和 `python3 -B -m unittest scripts.tests.test_architecture_boundaries scripts.tests.test_local_backend_verify` 通过，后者 15 项。未做全量、真实 OSS、医院数据、Windows 或大规模性能验收。
+
+`git diff 3cc2e446 e47db6ca | git apply -R --check` 通过。在干净开发分支运行 `git revert --no-edit e47db6ca` 可撤回本批，恢复旧缓存风险及原验证入口，无数据库回退。下一批先盘点任务创建的参数、执行锁获取与释放、提交被拒时的任务状态，再拆分职责。

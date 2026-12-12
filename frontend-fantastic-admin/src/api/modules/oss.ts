@@ -12,6 +12,11 @@ export interface OssUploadBatchResult {
   results: OssUploadResult[]
   total?: number
   success?: number
+  written?: number
+  reused?: number
+  registered?: number
+  confirmed?: number
+  deferred?: number
   failed?: number
   waitingSjh?: number
   bah?: string

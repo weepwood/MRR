@@ -374,6 +374,11 @@ function normalizeUploadResult(response: Awaited<ReturnType<typeof uploadToOss>>
     results: response.results ?? [],
     total: response.total,
     success: response.success,
+    written: response.written,
+    reused: response.reused,
+    registered: response.registered,
+    confirmed: response.confirmed,
+    deferred: response.deferred,
     failed: response.failed,
     waitingSjh: response.waitingSjh,
     bah: response.bah,
@@ -702,11 +707,16 @@ function showUploadResult(result: OssUploadBatchResult) {
   uploadResultVisible.value = true
   const failed = result.failed ?? 0
   const waiting = result.waitingSjh ?? 0
-  if (failed > 0 || waiting > 0) {
-    ElMessage.warning(`上传完成：成功或跳过 ${result.success ?? 0}，失败 ${failed}，等待上架号 ${waiting}`)
+  if (result.deferred === undefined) {
+    ElMessage.warning('旧版汇总未区分成功与跳过，请核对明细')
+    return
+  }
+  const summary = `已登记 ${result.success ?? 0}/${result.total ?? result.results.length}（本次新写入 ${result.written ?? 0}）`
+  if (failed > 0 || waiting > 0 || result.deferred > 0) {
+    ElMessage.warning(`${summary}，暂缓 ${result.deferred}，等待上架号 ${waiting}，失败 ${failed}`)
   }
   else {
-    ElMessage.success(`上传完成：${result.success ?? 0}/${result.total ?? 0} 成功或已跳过`)
+    ElMessage.success(summary)
   }
 }
 
@@ -1119,7 +1129,7 @@ onMounted(() => {
           <span v-else>自动领取 · {{ (currentJob.retryRound ?? 0) > 0 ? `第 ${currentJob.retryRound} 轮重试` : '首次处理' }}</span>
           <span>已处理 {{ formatNumber(currentJob.processedCount) }} {{ unitLabel(currentJob) }}</span>
           <span v-if="currentJob.migrationUnit === 'archive'">完整迁移 {{ formatNumber((currentJob.processedCount ?? 0) - (currentJob.failedCount ?? 0)) }} 本</span>
-          <span>{{ currentJob.migrationUnit === 'archive' ? '未完整迁移' : '失败' }} {{ formatNumber(currentJob.failedCount) }} {{ unitLabel(currentJob) }}</span>
+          <span>{{ currentJob.migrationUnit === 'archive' ? '未完整迁移' : '未完成' }} {{ formatNumber(currentJob.failedCount) }} {{ unitLabel(currentJob) }}</span>
           <span>快照上界 ID {{ currentJob.maxScanId ?? '-' }}</span>
           <span>开始 {{ formatDate(currentJob.startedAt) }}</span>
         </div>
@@ -1527,12 +1537,12 @@ onMounted(() => {
               {{ formatNumber(row.processedCount) }} {{ unitLabel(row) }}
             </template>
           </el-table-column>
-          <el-table-column label="失败/未完整" width="115">
+          <el-table-column label="未完成" width="115">
             <template #default="{ row }">
               {{ formatNumber(row.failedCount) }} {{ unitLabel(row) }}
             </template>
           </el-table-column>
-          <el-table-column label="完成率" width="150">
+          <el-table-column label="处理进度" width="150">
             <template #default="{ row }">
               <span v-if="row.mode === 'auto' && !['completed', 'completed_with_errors'].includes(row.status ?? '')">按需领取</span>
               <el-progress v-else :percentage="Math.min(100, Number(row.rate || 0))" :stroke-width="8" />
@@ -1734,7 +1744,7 @@ onMounted(() => {
           <el-descriptions-item label="处理进度">
             {{ formatNumber(jobDetail.processedCount) }} {{ unitLabel(jobDetail) }}{{ jobDetail.mode !== 'auto' ? ` / ${formatNumber(jobDetail.totalCount)} ${unitLabel(jobDetail)}` : '（自动领取）' }}
           </el-descriptions-item>
-          <el-descriptions-item :label="jobDetail.migrationUnit === 'archive' ? '未完整病案' : '失败数量'">
+          <el-descriptions-item :label="jobDetail.migrationUnit === 'archive' ? '未完整病案' : '未完成数量'">
             {{ formatNumber(jobDetail.failedCount) }} {{ unitLabel(jobDetail) }}
           </el-descriptions-item>
           <el-descriptions-item v-if="jobDetail.migrationUnit === 'archive'" label="当前 / 最近病案">

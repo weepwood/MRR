@@ -8,6 +8,7 @@ import com.zjcxph.imgapi.dto.req.MigrationRetryRequest;
 import com.zjcxph.imgapi.dto.req.OssUploadRequest;
 import com.zjcxph.imgapi.dto.resp.MigrationReadinessDTO;
 import com.zjcxph.imgapi.dto.resp.OssUploadResult;
+import com.zjcxph.imgapi.dto.resp.OssUploadResult.Outcome;
 import com.zjcxph.imgapi.entity.MigrationJob;
 import com.zjcxph.imgapi.service.MigrationService;
 import com.zjcxph.imgapi.service.OssService;
@@ -164,7 +165,7 @@ class OssControllerTest {
     }
 
     @Test
-    @DisplayName("手工上传聚合成功、跳过与失败数量")
+    @DisplayName("手工上传未确认跳过、等待重试均不计成功")
     void aggregatesManualUploadResult() {
         when(migrationService.uploadSingleScan(anyInt())).thenReturn(
                 new OssUploadResult(1, "success", null),
@@ -177,8 +178,29 @@ class OssControllerTest {
         Result<Map<String, Object>> result = controller.upload(request);
 
         assertThat(result.getCode()).isEqualTo(200);
-        assertThat(result.getData()).containsEntry("success", 2L);
-        assertThat(result.getData()).containsEntry("failed", 1L);
+        assertThat(result.getData()).containsEntry("success", 1L).containsEntry("confirmed", 1L);
+        assertThat(result.getData()).containsEntry("deferred", 2L).containsEntry("failed", 0L);
+    }
+
+    @Test
+    void aggregateUsesMachineOutcomesEvenWhenUrlsAreSuppressed() {
+        var rows = List.of(
+                new OssUploadResult(1, "success", null, Outcome.WRITTEN),
+                new OssUploadResult(2, "success", null, Outcome.REUSED),
+                new OssUploadResult(3, "skipped", "same", Outcome.REGISTERED),
+                new OssUploadResult(4, "skipped", "same", Outcome.DEFERRED),
+                new OssUploadResult(5, "failed", "same", Outcome.STALE),
+                new OssUploadResult(6, "failed", "same"),
+                new OssUploadResult(7, "waiting_sjh", "same"));
+        rows.get(2).setOssUrl("synthetic-key");
+        org.mockito.Mockito.doReturn(true).when(deliveryProperties).isGateway();
+        when(migrationService.uploadByBah("731542", null)).thenReturn(rows);
+        var result = controller.uploadByBah("731542", null);
+        assertThat(rows.get(2).getOssUrl()).isNull();
+        assertThat(result.getData()).containsEntry("total", 7).containsEntry("success", 3L)
+                .containsEntry("written", 1L).containsEntry("reused", 1L).containsEntry("registered", 1L)
+                .containsEntry("confirmed", 0L).containsEntry("deferred", 2L)
+                .containsEntry("failed", 1L).containsEntry("waitingSjh", 1L);
     }
 
     @Test

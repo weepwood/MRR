@@ -68,7 +68,22 @@ test('高位整份上传须指定上架号，并且仅在确认后提交一次',
   const requests: unknown[] = []
   await page.route('**/api/v1/oss/upload/bah/0010000000', (route) => {
     requests.push(route.request().postDataJSON())
-    return route.fulfill({ json: { code: 200, data: { total: 1, success: 1, failed: 0, waitingSjh: 0, results: [{ scanId: 102, status: 'success' }] } } })
+    return route.fulfill({ json: { code: 200, data: {
+      total: 3,
+      success: 2,
+      written: 1,
+      reused: 1,
+      registered: 0,
+      confirmed: 0,
+      failed: 0,
+      deferred: 1,
+      waitingSjh: 0,
+      results: [
+        { scanId: 102, status: 'success', outcome: 'WRITTEN' },
+        { scanId: 103, status: 'success', outcome: 'REUSED' },
+        { scanId: 104, status: 'skipped', outcome: 'DEFERRED' },
+      ],
+    } } })
   })
   await page.goto('/oss-migration')
   await page.getByPlaceholder('输入病案号', { exact: true }).fill('0010000000')
@@ -81,6 +96,10 @@ test('高位整份上传须指定上架号，并且仅在确认后提交一次',
   await expect(confirm).toBeVisible()
   expect(requests).toEqual([])
   await confirm.click()
-  await expect(page.getByRole('dialog', { name: '手工上传结果', exact: true })).toBeVisible()
+  const summary = page.getByRole('group', { name: '上传结果汇总' })
+  await expect(summary.getByText('本次新写入 1', { exact: true })).toBeVisible()
+  await expect(summary.getByText('校验复用 1', { exact: true })).toBeVisible()
+  await expect(summary.getByText('暂缓 1', { exact: true })).toBeVisible()
+  await expect(summary.getByText(/成功或跳过/)).toHaveCount(0)
   expect(requests).toEqual([{ sjh: '077001234' }])
 })

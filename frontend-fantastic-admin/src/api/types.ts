@@ -324,6 +324,7 @@ export interface RegisterResponse {
 
 /** OSS 上传结果 */
 export interface OssUploadResult {
+  outcome?: 'WRITTEN' | 'REUSED' | 'REGISTERED' | 'CONFIRMED' | 'DEFERRED' | 'STALE' | 'RETRY_WAIT' | 'WAITING_SJH' | 'FAILED'
   scanId?: number
   ossUrl?: string
   fileSize?: number

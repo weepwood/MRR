@@ -4,6 +4,7 @@ import com.zjcxph.imgapi.config.CacheConfig;
 import com.zjcxph.imgapi.config.GenerationAwareScanCache;
 import com.zjcxph.imgapi.dto.resp.ArchiveLookupResult;
 import com.zjcxph.imgapi.dto.resp.OssUploadResult;
+import com.zjcxph.imgapi.dto.resp.OssUploadResult.Outcome;
 import com.zjcxph.imgapi.entity.ImageMigrationLog;
 import com.zjcxph.imgapi.entity.Scan;
 import com.zjcxph.imgapi.mapper.ImageMigrationLogMapper;
@@ -93,7 +94,7 @@ final class MigrationImageUploader {
         finally{if(metrics!=null)metrics.databaseNanos+=MigrationStageMetrics.elapsed(phaseStart);}
         if (claimed == 0) {
             if (wholeArchive) {
-                return new OssUploadResult(scanId, "failed", "病案影像身份或可迁移状态已变化，请重新核对");
+                return new OssUploadResult(scanId, "failed", "病案影像身份或可迁移状态已变化，请重新核对", Outcome.STALE);
             }
             long lookupStart=System.nanoTime();
             Scan latest;
@@ -125,6 +126,7 @@ final class MigrationImageUploader {
                 if(metrics!=null)metrics.sourceBytes+=Math.max(0,fileSize);
             }finally{if(metrics!=null)metrics.sourceReadNanos+=MigrationStageMetrics.elapsed(localStart);}
 
+            OssService.PutOutcome put;
             synchronized(objectWriteLocks[Math.floorMod(ossKey.hashCode(),objectWriteLocks.length)]){
                 lease.check();
                 long checkStart=System.nanoTime();
@@ -141,20 +143,22 @@ final class MigrationImageUploader {
                             "OSS 已存在同名对象，但内容校验不一致");}
                         finally{if(metrics!=null)metrics.databaseNanos+=MigrationStageMetrics.elapsed(conflictStart);}
                     }
+                    put = OssService.PutOutcome.REUSED;
                     if(metrics!=null)metrics.reusedBytes+=fileSize;
                     logger.info("OSS object already exists and matches source: scanId={}", scanId);
-                } else if(metrics==null){
-                    lease.check();
-                    ossService.uploadFile(sourcePath,ossKey,md5);
                 } else {
                     lease.check();
-                    metrics.putRequestedBytes+=fileSize;
-                    long putStart=System.nanoTime();
-                    try{
-                        var outcome=ossService.uploadMeasured(sourcePath,ossKey,md5);
-                        if(outcome==OssService.PutOutcome.WRITTEN)metrics.putConfirmedBytes+=fileSize;
-                        else if(outcome==OssService.PutOutcome.REUSED)metrics.reusedBytes+=fileSize;
-                    }finally{metrics.putNanos+=MigrationStageMetrics.elapsed(putStart);}
+                    if (metrics != null) metrics.putRequestedBytes += fileSize;
+                    long putStart = System.nanoTime();
+                    try {
+                        put = ossService.uploadMeasured(sourcePath, ossKey, md5);
+                        if (metrics != null) {
+                            if (put == OssService.PutOutcome.WRITTEN) metrics.putConfirmedBytes += fileSize;
+                            else if (put == OssService.PutOutcome.REUSED) metrics.reusedBytes += fileSize;
+                        }
+                    } finally {
+                        if (metrics != null) metrics.putNanos += MigrationStageMetrics.elapsed(putStart);
+                    }
                 }
             }
 
@@ -193,6 +197,8 @@ final class MigrationImageUploader {
             result.setFileSize(fileSize);
             result.setChecksumMd5(md5);
             result.setStatus("success");
+            result.setOutcome(put == OssService.PutOutcome.WRITTEN ? Outcome.WRITTEN
+                    : put == OssService.PutOutcome.REUSED ? Outcome.REUSED : Outcome.CONFIRMED);
             if (includeSignedUrl) {
                 try {
                     result.setOssUrl(ossService.generatePresignedUrl(ossKey));
@@ -256,6 +262,7 @@ final class MigrationImageUploader {
         result.setScanId(scanId);
         result.setOssUrl(ossUrl);
         result.setStatus("skipped");
+        result.setOutcome(ossUrl == null || ossUrl.isBlank() ? Outcome.DEFERRED : Outcome.REGISTERED);
         result.setErrorMessage(message);
         return result;
     }
@@ -292,12 +299,12 @@ final class MigrationImageUploader {
 
     private OssUploadResult releaseChangedOrStale(Scan scan,String claimId){
         if(scanMapper.releaseChangedMigration(scan,claimId)==1)
-            return new OssUploadResult(scan.getId(),"retry_wait","影像来源已改变，原领取已释放");
+            return new OssUploadResult(scan.getId(),"retry_wait","影像来源已改变，原领取已释放", Outcome.STALE);
         return staleMigrationResult(scan.getId());
     }
 
     private OssUploadResult staleMigrationResult(Integer scanId){
-        return new OssUploadResult(scanId,"failed","迁移领取已失效，未修改当前状态");
+        return new OssUploadResult(scanId,"failed","迁移领取已失效，未修改当前状态", Outcome.STALE);
     }
 
     private String classifyUploadError(Exception error) {

@@ -88,7 +88,7 @@ export function createMigrationJobs(scans: MockScanRecord[], journal: ReturnType
         history.unshift(book)
       }
       const result = journal.upload([ids[index]], at)
-      const unsuccessful = result.results.filter(item => item.status !== 'success' && item.status !== 'skipped').length
+      const unsuccessful = result.total - result.success
       if (group) {
         job.currentArchiveSjh = group.sjh
         job.currentArchiveTotal = members.length

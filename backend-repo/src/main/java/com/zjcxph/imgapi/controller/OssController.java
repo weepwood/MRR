@@ -332,17 +332,28 @@ public class OssController {
     }
 
     private Map<String, Object> uploadSummary(List<OssUploadResult> results) {
-        long successCount = results.stream()
-                .filter(result -> "success".equals(result.getStatus()) || "skipped".equals(result.getStatus()))
-                .count();
-        long waitingSjhCount = results.stream()
-                .filter(result -> "waiting_sjh".equals(result.getStatus()))
-                .count();
-        long failedCount = results.size() - successCount - waitingSjhCount;
+        long written = 0, reused = 0, registered = 0, confirmed = 0;
+        long deferred = 0, waitingSjhCount = 0, failedCount = 0;
+        for (OssUploadResult result : results) {
+            switch (result.getOutcome()) {
+                case WRITTEN -> written++;
+                case REUSED -> reused++;
+                case REGISTERED -> registered++;
+                case CONFIRMED -> confirmed++;
+                case STALE, DEFERRED, RETRY_WAIT -> deferred++;
+                case WAITING_SJH -> waitingSjhCount++;
+                case FAILED -> failedCount++;
+            }
+        }
         Map<String, Object> response = new HashMap<>();
         response.put("results", results);
         response.put("total", results.size());
-        response.put("success", successCount);
+        response.put("success", written + reused + registered + confirmed);
+        response.put("written", written);
+        response.put("reused", reused);
+        response.put("registered", registered);
+        response.put("confirmed", confirmed);
+        response.put("deferred", deferred);
         response.put("waitingSjh", waitingSjhCount);
         response.put("failed", failedCount);
         return response;

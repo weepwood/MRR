@@ -258,8 +258,8 @@ class MigrationServiceImplTest {
         when(ossService.calculateMd5(file.toString())).thenReturn("0123456789abcdef0123456789abcdef");
         when(ossService.getFileSize(file.toString())).thenReturn(3L);
         when(ossService.doesObjectExist(anyString())).thenReturn(false);
-        when(ossService.uploadFile(anyString(), anyString(), anyString()))
-                .thenReturn("medical-records/1234/12345678-00789508/pilot.jpg");
+        when(ossService.uploadMeasured(anyString(), anyString(), anyString()))
+                .thenReturn(OssService.PutOutcome.WRITTEN);
         doAnswer(invocation -> {
             invocation.<Runnable>getArgument(0).run();
             return null;
@@ -357,7 +357,7 @@ class MigrationServiceImplTest {
         assertThat(result.getErrorMessage()).contains("不存在");
         verify(scanMapper).markMigrationStarted(org.mockito.ArgumentMatchers.argThat(v->v!=null&&v.getId()==1),anyString());
         verify(scanMapper).markMigrationFailed(org.mockito.ArgumentMatchers.argThat(v->v!=null&&v.getId()==1),anyString(),eq("SOURCE_FILE_UNAVAILABLE"));
-        verify(ossService, never()).uploadFile(anyString(), anyString(), anyString());
+        verify(ossService, never()).uploadMeasured(anyString(), anyString(), anyString());
     }
 
     @Test
@@ -370,7 +370,7 @@ class MigrationServiceImplTest {
         when(ossService.calculateMd5(file.toString())).thenReturn("0123456789abcdef0123456789abcdef");
         when(ossService.getFileSize(file.toString())).thenReturn(3L);
         when(ossService.doesObjectExist(anyString())).thenReturn(false);
-        when(ossService.uploadFile(anyString(), anyString(), anyString()))
+        when(ossService.uploadMeasured(anyString(), anyString(), anyString()))
                 .thenThrow(new RuntimeException("connection timeout"));
 
         OssUploadResult result = migrationService.uploadSingleScan(1);
@@ -393,8 +393,8 @@ class MigrationServiceImplTest {
         when(ossService.calculateMd5(file.toString())).thenReturn("0123456789abcdef0123456789abcdef");
         when(ossService.getFileSize(file.toString())).thenReturn(3L);
         when(ossService.doesObjectExist(ossKey)).thenReturn(false);
-        when(ossService.uploadFile(file.toString(), ossKey, "0123456789abcdef0123456789abcdef"))
-                .thenReturn(ossKey);
+        when(ossService.uploadMeasured(file.toString(), ossKey, "0123456789abcdef0123456789abcdef"))
+                .thenReturn(OssService.PutOutcome.WRITTEN);
         when(ossService.generatePresignedUrl(ossKey))
                 .thenThrow(new RuntimeException("sign service unavailable"));
 
@@ -424,10 +424,10 @@ class MigrationServiceImplTest {
         });
         var stored=new AtomicReference<String>();
         when(ossService.doesObjectExist(anyString())).thenAnswer(call->stored.get()!=null);
-        when(ossService.uploadFile(anyString(),anyString(),anyString())).thenAnswer(call->{
+        when(ossService.uploadMeasured(anyString(),anyString(),anyString())).thenAnswer(call->{
             Thread.sleep(50);
             assertThat(stored.compareAndSet(null,call.getArgument(2))).isTrue();
-            return call.getArgument(1);
+            return OssService.PutOutcome.WRITTEN;
         });
         when(ossService.verifyUploadIntegrity(anyString(),anyString())).thenAnswer(call->stored.get().equals(call.getArgument(1)));
         var pool=Executors.newFixedThreadPool(2);
@@ -436,7 +436,7 @@ class MigrationServiceImplTest {
             var two=pool.submit(()->migrationService.uploadLoadedScan(b));
             assertThat(List.of(one.get(10,TimeUnit.SECONDS).getStatus(),two.get(10,TimeUnit.SECONDS).getStatus()))
                 .containsExactlyInAnyOrder("success","failed");
-            verify(ossService,times(1)).uploadFile(anyString(),anyString(),anyString());
+            verify(ossService,times(1)).uploadMeasured(anyString(),anyString(),anyString());
             verify(ossService,never()).calculateMd5(anyString());
             verify(ossService,never()).getFileSize(anyString());
             verify(scanMapper,times(1)).markMigrationFailed(any(Scan.class),anyString(),eq("OBJECT_CONFLICT"));
@@ -448,7 +448,7 @@ class MigrationServiceImplTest {
         Scan scan=legacyScan(1,"00789508","605746",null);
         Path file=createFile("collision.jpg",new byte[]{1,2,3});
         when(sourceResolver.resolve(scan)).thenReturn(new MigrationSourceResolver.ResolvedSource(file,"synthetic",false,"0123456789abcdef0123456789abcdef",3L));
-        when(ossService.uploadFile(anyString(),anyString(),anyString())).thenThrow(new RuntimeException("redacted",new com.zjcxph.imgapi.service.impl.OssServiceImpl.ObjectConflictException()));
+        when(ossService.uploadMeasured(anyString(),anyString(),anyString())).thenThrow(new RuntimeException("redacted",new com.zjcxph.imgapi.service.impl.OssServiceImpl.ObjectConflictException()));
         assertThat(migrationService.uploadLoadedScan(scan).getStatus()).isEqualTo("failed");
         verify(scanMapper).markMigrationFailed(eq(scan),anyString(),eq("OBJECT_CONFLICT"));
         verify(scanMapper,never()).markMigrationRetryWait(any(Scan.class),anyString(),anyString(),any());
@@ -686,9 +686,10 @@ class MigrationServiceImplTest {
 
         assertThat(result.getStatus()).isEqualTo("skipped");
         assertThat(result.getOssUrl()).isEqualTo("medical-records/existing.jpg");
+        assertThat(result.getOutcome()).isEqualTo(OssUploadResult.Outcome.REGISTERED);
         verifyNoInteractions(cacheManager);
         verify(sourceResolver, never()).resolve(any());
-        verify(ossService, never()).uploadFile(anyString(), anyString(), anyString());
+        verify(ossService, never()).uploadMeasured(anyString(), anyString(), anyString());
     }
 
     @Test
@@ -706,7 +707,7 @@ class MigrationServiceImplTest {
         verify(scanMapper, never()).markMigrationFailed(org.mockito.ArgumentMatchers.argThat(v->v!=null&&v.getId()==6),anyString(),anyString());
         verify(scanMapper, never()).markMigrationRetryWait(org.mockito.ArgumentMatchers.argThat(v->v!=null&&v.getId()==6),anyString(), anyString(), any());
         verify(sourceResolver, never()).resolve(scan);
-        verify(ossService, never()).uploadFile(anyString(), anyString(), anyString());
+        verify(ossService, never()).uploadMeasured(anyString(), anyString(), anyString());
     }
 
     @Test
@@ -716,6 +717,7 @@ class MigrationServiceImplTest {
         scan.setFilename("high-bah.jpg");
         Path file = createFile("high-bah.jpg", new byte[]{4, 5, 6});
         when(scanMapper.findById(2)).thenReturn(scan);
+        when(ossService.uploadMeasured(anyString(), anyString(), anyString())).thenReturn(OssService.PutOutcome.WRITTEN);
         when(sourceResolver.resolve(scan)).thenReturn(resolved(file));
         when(ossService.calculateMd5(file.toString())).thenReturn("0123456789abcdef0123456789abcdef");
         when(ossService.getFileSize(file.toString())).thenReturn(3L);
@@ -724,11 +726,56 @@ class MigrationServiceImplTest {
         OssUploadResult result = migrationService.uploadSingleScan(2);
 
         assertThat(result.getStatus()).isEqualTo("success");
-        verify(ossService).uploadFile(
+        assertThat(result.getOutcome()).isEqualTo(OssUploadResult.Outcome.WRITTEN);
+        verify(ossService).uploadMeasured(
                 file.toString(),
                 "medical-records/8765/87654321-10000001/high-bah.jpg",
                 "0123456789abcdef0123456789abcdef"
         );
+    }
+
+    @Test
+    void partialArchiveExceptionRefreshesStatsAndFoldersAfterEarlierCommit() throws Exception {
+        Scan one = legacyScan(1, "731542", "synthetic", "00731542");
+        Scan two = legacyScan(2, "731542", "synthetic", "00731542");
+        one.setArchiveId(4L);
+        two.setArchiveId(4L);
+        when(scanMapper.resolveManualMigrationArchive("731542", "")).thenReturn(4L);
+        when(scanMapper.findManualMigrationPages(4L, 2001)).thenReturn(List.of(one, two));
+        when(scanMapper.countMigrationStats()).thenReturn(stats(2, 0, 0, 0, 0, 0, 2), stats(2, 1, 0, 0, 0, 0, 1));
+        when(scanMapper.findPendingFolders()).thenReturn(List.of(Map.of("cnt", 2)), List.of(Map.of("cnt", 1)));
+        when(scanMapper.claimManualArchivePage(eq(one), anyString())).thenReturn(1);
+        when(scanMapper.claimManualArchivePage(eq(two), anyString())).thenThrow(new IllegalStateException("synthetic"));
+        when(sourceResolver.resolve(one)).thenReturn(new MigrationSourceResolver.ResolvedSource(
+                createFile("p1.jpg", new byte[]{1}), "synthetic", false, "0123456789abcdef0123456789abcdef", 1L));
+        when(ossService.uploadMeasured(anyString(), anyString(), anyString())).thenReturn(OssService.PutOutcome.WRITTEN);
+        when(scanMapper.completeManualArchivePage(eq(one), anyInt(), anyString(), anyString(), anyLong(), anyString())).thenReturn(1);
+        assertThat(migrationService.getStatistics().getMigratedCount()).isZero();
+        assertThat(migrationService.getPendingFolders().getFirst().get("cnt")).isEqualTo(2);
+        assertThatThrownBy(() -> migrationService.uploadByBah("731542")).isInstanceOf(IllegalStateException.class);
+        verify(scanMapper).completeManualArchivePage(eq(one), anyInt(), anyString(), anyString(), anyLong(), anyString());
+        assertThat(migrationService.getStatistics().getMigratedCount()).isOne();
+        assertThat(migrationService.getPendingFolders().getFirst().get("cnt")).isEqualTo(1);
+    }
+
+    @Test
+    void ordinaryBatchCountsUnclaimedAttemptAsIncomplete() {
+        var job = new MigrationJob();
+        job.setId(7L);
+        job.setTotalCount(1L);
+        job.setMaxScanId(10);
+        job.setStatus("running");
+        Scan scan = legacyScan(4, "731542", "synthetic", "00731542");
+        when(migrationJobMapper.findById(7L)).thenReturn(job);
+        when(migrationJobMapper.markRunning(eq(7L), any(Date.class))).thenReturn(1);
+        when(scanMapper.findPendingMigrationAfterId(0, 10, null, 1)).thenReturn(List.of(scan));
+        when(scanMapper.markMigrationStarted(eq(scan), anyString())).thenReturn(0);
+        when(scanMapper.findById(4)).thenReturn(scan);
+        when(migrationJobMapper.updateProgress(eq(7L), eq(1L), eq(1L), any(BigDecimal.class))).thenReturn(1);
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(migrationService, "runMigrationJob", 7L);
+        verify(migrationJobMapper).complete(eq(7L), eq("completed_with_errors"), eq(1L), eq(1L), eq(1L),
+                any(BigDecimal.class), isNull(), any(Date.class));
+        verifyNoInteractions(ossService);
     }
 
     @Test

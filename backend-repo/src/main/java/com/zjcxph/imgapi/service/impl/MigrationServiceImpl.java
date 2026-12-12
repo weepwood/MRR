@@ -152,9 +152,11 @@ public class MigrationServiceImpl implements MigrationService {
             if (scan == null) {
                 return new OssUploadResult(scanId, "failed", "扫描记录不存在: " + scanId);
             }
-            OssUploadResult result = uploader.uploadLoadedScanInternal(scanId,scan,true,null,lease);
-            invalidateSummaryCaches();
-            return result;
+            try {
+                return uploader.uploadLoadedScanInternal(scanId,scan,true,null,lease);
+            } finally {
+                invalidateSummaryCaches();
+            }
         }
     }
 
@@ -166,9 +168,11 @@ public class MigrationServiceImpl implements MigrationService {
             if (scan == null || scan.getId() == null) {
                 return new OssUploadResult(null, "failed", "扫描记录或 Scan ID 为空");
             }
-            OssUploadResult result = uploader.uploadLoadedScanInternal(scan.getId(),scan,true,null,lease);
-            invalidateSummaryCaches();
-            return result;
+            try {
+                return uploader.uploadLoadedScanInternal(scan.getId(),scan,true,null,lease);
+            } finally {
+                invalidateSummaryCaches();
+            }
         }
     }
 
@@ -211,11 +215,15 @@ public class MigrationServiceImpl implements MigrationService {
                 }
             }
             List<OssUploadResult> results = new ArrayList<>(scans.size());
-            for (Scan scan : scans) {
-                results.add(uploader.uploadManualArchivePage(scan, lease));
+            try {
+                for (Scan scan : scans) {
+                    results.add(uploader.uploadManualArchivePage(scan, lease));
+                }
+                return results;
+            } finally {
+                // Earlier pages may be durable even if a later claim or lease check throws.
+                invalidateSummaryCaches();
             }
-            invalidateSummaryCaches();
-            return results;
         }
     }
 

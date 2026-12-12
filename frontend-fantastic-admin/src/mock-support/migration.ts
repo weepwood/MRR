@@ -60,15 +60,15 @@ export function uploadDemoScans(scans: MockScanRecord[], ids: number[], now = Da
   const timestamp = new Date(now).toISOString()
   const results = ids.map((scanId) => {
     const scan = scans.find(item => item.id === scanId)
-    if (!scan) { return { scanId, status: 'failed', errorMessage: '演示扫描记录不存在' } }
-    if (scan.ossUrl) { return { scanId, status: 'skipped', ossUrl: scan.ossUrl } }
-    if (!scan.uploadFlag) { return { scanId, status: 'skipped', errorMessage: '尚未上传本地影像' } }
+    if (!scan) { return { scanId, status: 'failed', outcome: 'FAILED', errorMessage: '演示扫描记录不存在' } }
+    if (scan.ossUrl) { return { scanId, status: 'skipped', outcome: 'REGISTERED', ossUrl: scan.ossUrl } }
+    if (!scan.uploadFlag) { return { scanId, status: 'skipped', outcome: 'DEFERRED', errorMessage: '尚未上传本地影像' } }
     if (!hasValidShelf(scan)) {
       Object.assign(scan, { migrationStatus: 'waiting_sjh', migrationErrorCode: 'MISSING_SJH', migrationNextRetryAt: null, migrationUpdatedAt: timestamp })
-      return { scanId, status: 'waiting_sjh', errorMessage: '等待合法上架号' }
+      return { scanId, status: 'waiting_sjh', outcome: 'WAITING_SJH', errorMessage: '等待合法上架号' }
     }
     if (!migrationSnapshot([scan], now).pending.length) {
-      return { scanId, status: 'skipped', errorMessage: '当前不可领取，请检查失败或重试状态' }
+      return { scanId, status: 'skipped', outcome: 'DEFERRED', errorMessage: '当前不可领取，请检查失败或重试状态' }
     }
     scan.migrationAttempts = (scan.migrationAttempts ?? 0) + 1
     scan.migrationUpdatedAt = timestamp
@@ -78,7 +78,7 @@ export function uploadDemoScans(scans: MockScanRecord[], ids: number[], now = Da
         migrationErrorCode: 'SOURCE_TIMEOUT',
         migrationNextRetryAt: new Date(now + 60_000).toISOString(),
       })
-      return { scanId, status: 'retry_wait', errorMessage: '演示：影像源连接超时' }
+      return { scanId, status: 'retry_wait', outcome: 'RETRY_WAIT', errorMessage: '演示：影像源连接超时' }
     }
     const ossUrl = pageSvg(scan.bah, scan.id, getMedicalRecordTypeLabel(scan.btype))
     Object.assign(scan, {
@@ -88,9 +88,23 @@ export function uploadDemoScans(scans: MockScanRecord[], ids: number[], now = Da
       migrationErrorCode: undefined,
       migrationNextRetryAt: null,
     })
-    return { scanId, status: 'success', ossUrl, fileSize: scan.fileSize, checksumMd5: scan.checksumMd5 }
+    return { scanId, status: 'success', outcome: 'WRITTEN', ossUrl, fileSize: scan.fileSize, checksumMd5: scan.checksumMd5 }
   })
-  const success = results.filter(item => ['success', 'skipped'].includes(item.status)).length
+  const written = results.filter(item => item.outcome === 'WRITTEN').length
+  const registered = results.filter(item => item.outcome === 'REGISTERED').length
+  const deferred = results.filter(item => ['DEFERRED', 'RETRY_WAIT'].includes(item.outcome)).length
+  const success = written + registered
   const waitingSjh = results.filter(item => item.status === 'waiting_sjh').length
-  return { results, total: results.length, success, waitingSjh, failed: results.length - success - waitingSjh }
+  return {
+    results,
+    total: results.length,
+    success,
+    written,
+    registered,
+    deferred,
+    reused: 0,
+    confirmed: 0,
+    waitingSjh,
+    failed: results.length - success - waitingSjh - deferred,
+  }
 }

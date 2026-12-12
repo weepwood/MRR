@@ -53,7 +53,14 @@ final class MigrationBatchExecutor {
 
     void runMigrationJobOwned(Long jobId,MigrationExecutionFence.Lease lease){
         try{lease.check();runMigrationJobInternal(jobId,lease);}
-        catch(MigrationExecutionFence.Unavailable lost){logger.warn("Migration execution ownership lost; offline recovery required");}
+        catch (MigrationExecutionFence.Unavailable lost) {
+            invalidate.run();
+            logger.warn("Migration execution ownership lost; offline recovery required");
+        }
+        catch (RuntimeException unexpected) {
+            invalidate.run();
+            throw unexpected;
+        }
         finally{
             // Complete JDBC fence cleanup before returning the interrupt to the executor.
             boolean interrupted=Thread.interrupted();
@@ -152,9 +159,8 @@ final class MigrationBatchExecutor {
                         );
                     }
                     processed++;
-                    if (!("success".equals(result.getStatus())
-                            || "skipped".equals(result.getStatus())
-                            || "waiting_sjh".equals(result.getStatus()))) {
+                    // Existing job schema tracks attempts and incomplete attempts, not new PUTs.
+                    if (!result.getOutcome().settled()) {
                         failed++;
                     }
                 }

@@ -10,8 +10,8 @@
 | V20260715232620 / resolve_archive_id | SJH 原值优先，可创建；低位 BAH 唯一原值匹配 | 复用 M1 规范键冲突诊断；候选不等于授权 |
 | V20261018100000 / scan trigger | 编号变化重新解析，已有关联 BAH 冲突清除 | 统一解析与关联失效契约 |
 | box trigger / V20260715232837 | 旧解析与自动关联 | 同一事务及冲突契约 |
-| ScanDataExchangeService | 文件路径去重、独立事务锁、按 SJH 分组 MAX(BAH) 建档，再写扫描 | 已补文件内冲突预检；后续移除 MAX 建档并复核目标 |
-| ArchiveBoxDataExchangeService | 原编号去重、独立事务锁、按原 SJH 建档及更新实体记录 | 已补文件内冲突预检；后续统一建档与绑定 |
+| ScanDataExchangeService | 文件路径去重，12-12 已移除 MAX 选值。共用导入锁下按原始 SJH 解析，多种原始 BAH 不得决定新主档或补填值 | 核对院内来源权威与直写路径 |
+| ArchiveBoxDataExchangeService | 原编号去重，与扫描共用建档和绑定。已有非空 BAH 不覆盖，绑定后复核 | 核实外部写入与存量归属 |
 | ArchiveRecordMapper / ArchiveRecordServiceImpl | 12-12 服务保留旧签名，带上架号请求创建时拒绝，Mapper 固定 FALSE | 现场仍需核实直接 SQL 与旧客户端 |
 | DataQualityRepairOrderService | 扫描/装箱候选同时核对 M1 和旧解析，历史普查来源另查恢复条件，患者执行采用独立证据门禁 | 保留审计及补偿语义，统一身份解析版本 |
 | 历史迁移与 backfill | 旧数据的历史建档/关联 | 不改已发布迁移；另建有界、可续跑、可核实的历史治理方案 |

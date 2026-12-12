@@ -146,3 +146,37 @@ test('仅采样命中时保留异常分钟，不补造事件或按整分钟推�
   await expect(row).toContainText('实际中断时长未知')
   await expect(page.locator('.incident-row[data-source="record"]')).toHaveCount(0)
 })
+
+test('异常事件和轨道双向定位，刻度标签保持单行', async ({ page }) => {
+  let reads = 0
+  await page.route('**/api/v1/public/status/minutes**', async (route) => { reads++; await route.fallback() })
+  await page.goto('/status')
+  await page.locator('.day-cell.is-down').first().click()
+  const section = page.getByRole('region', { name: '全天运行时间轴', exact: true })
+  const row = page.locator('.incident-row[data-source="record"]').first()
+  const button = row.getByRole('button', { name: '在时间轴定位' })
+  const outage = section.locator('.track-DOWN').first()
+  await expect(outage).toHaveAttribute('width', '15')
+  await button.press('Enter', { timeout: 5_000 })
+  await expect(button).toHaveAttribute('aria-pressed', 'true')
+  await expect(section.locator('.track-selected')).toHaveAttribute('x', (await outage.getAttribute('x'))!)
+  await expect(section.locator('.track-selected')).toHaveAttribute('width', '15')
+  await button.press('Enter')
+  await expect(section.locator('.track-selected')).toHaveCount(0)
+  await outage.click()
+  await expect(button).toBeFocused()
+  await expect(button).toHaveAttribute('aria-pressed', 'true')
+  expect(reads).toBe(2)
+  for (const width of [1440, 760, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(() => section.locator('.hour-tick > span').evaluateAll(nodes =>
+      nodes.filter(node => node.getClientRects().length > 0).every((node) => {
+        const style = getComputedStyle(node)
+        const rect = node.getBoundingClientRect()
+        return style.whiteSpace === 'nowrap' && rect.width > 10 && rect.height < 24
+      }),
+    )).toBe(true)
+  }
+  await page.getByRole('button', { name: '查看全部' }).click()
+  await expect(section.locator('.track-selected')).toHaveCount(0)
+})

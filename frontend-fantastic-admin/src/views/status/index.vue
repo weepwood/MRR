@@ -6,7 +6,7 @@ import type {
   SystemStatusSummary,
 } from '@/api/modules/system-status'
 import dayjs from 'dayjs'
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import {
   getDailySystemAvailability,
   getMinuteSystemAvailability,
@@ -15,7 +15,7 @@ import {
 } from '@/api/modules/system-status'
 import serverLogo from '@/assets/images/server.svg'
 import useVisibleInterval from '@/utils/composables/useVisibleInterval'
-import { buildEventRows, buildTimeline, DAY_MINUTES, minuteLabel } from './timeline'
+import { buildEventRows, buildTimeline, DAY_MINUTES, eventTrackRange, minuteLabel } from './timeline'
 
 defineOptions({ name: 'PublicSystemStatusPage' })
 
@@ -93,6 +93,75 @@ const eventRows = computed(() => buildEventRows(
   filteredIncidents.value,
 ))
 const anomalyCount = computed(() => timeline.value.runs.filter(run => run.status === 'DOWN').length)
+
+type StatusEvent = ReturnType<typeof buildEventRows>[number]
+const selectedEventKey = ref<string>()
+const eventList = ref<HTMLElement>()
+const trackRegion = ref<HTMLElement>()
+const positionableEvents = computed(() => {
+  if (minuteFailed.value || minuteLoading.value) { return [] }
+  return eventRows.value.flatMap((row) => {
+    const range = row.source === 'sample' ? { start: row.start, end: row.end } : eventTrackRange(row.incident, detailDate.value)
+    return range ? [{ key: row.key, range }] : []
+  })
+})
+const selectedTrackEvent = computed(() => positionableEvents.value.find(event => event.key === selectedEventKey.value))
+const selectedEventTitle = computed(() => {
+  const row = eventRows.value.find(item => item.key === selectedTrackEvent.value?.key)
+  if (!row) { return '' }
+  return row.source === 'record' ? row.incident.reason : `分钟采样异常 ${minuteLabel(row.start)}–${minuteLabel(row.end)}`
+})
+
+function eventButton(key: string) {
+  return Array.from(eventList.value?.querySelectorAll<HTMLButtonElement>('button[data-event-key]') ?? [])
+    .find(button => button.dataset.eventKey === key)
+}
+
+function canLocate(row: StatusEvent) {
+  return positionableEvents.value.some(event => event.key === row.key)
+}
+
+function focusTrack() {
+  trackRegion.value?.focus({ preventScroll: true })
+  trackRegion.value?.scrollIntoView({ block: 'nearest' })
+}
+
+function selectTrackEvent(row: StatusEvent) {
+  if (!canLocate(row)) { return }
+  selectedEventKey.value = selectedEventKey.value === row.key ? undefined : row.key
+  if (selectedEventKey.value) { focusTrack() }
+}
+
+function revealSelectedEvent() {
+  eventButton(selectedEventKey.value ?? '')?.focus()
+}
+
+function selectRun(start: number, end: number) {
+  const matches = positionableEvents.value.filter(({ range }) => range.start < end && range.end > start)
+  const match = matches.find(event => event.key === selectedEventKey.value) ?? matches[0]
+  if (!match) { return }
+  selectedEventKey.value = match.key
+  revealSelectedEvent()
+}
+
+function eventDay(row: StatusEvent) {
+  if (row.source !== 'record' || !row.incident.startedAt) { return null }
+  const date = dayjs(row.incident.startedAt).format('YYYY-MM-DD')
+  return date !== detailDate.value && daily.value.some(item => item.date === date) ? date : null
+}
+
+async function revealEventDay(row: StatusEvent) {
+  if (row.source !== 'record') { return }
+  const date = eventDay(row)
+  if (!date) { return }
+  const nextVersion = minuteRequestVersion + 1
+  await selectDay(date)
+  if (selectedDate.value !== date || minuteRequestVersion !== nextVersion || minuteFailed.value) { return }
+  const current = eventRows.value.find(item => item.source === 'record' && item.incident === row.incident)
+  if (current && canLocate(current)) { selectedEventKey.value = current.key }
+  await nextTick()
+  focusTrack()
+}
 
 const statusCopy = computed(() => {
   if (currentState.value === 'UP') {
@@ -228,6 +297,7 @@ function dailyCellStyle(item: DailySystemAvailability) {
 }
 
 async function selectDay(date: string | null) {
+  selectedEventKey.value = undefined
   selectedDate.value = date
   const requested = date ?? currentDate()
   minuteLoading.value = true
@@ -418,7 +488,7 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
             </el-button>
           </div>
           <template v-else>
-            <section class="availability-track" aria-label="全天运行时间轴">
+            <section ref="trackRegion" class="availability-track" aria-label="全天运行时间轴" tabindex="-1">
               <div class="track-key">
                 <span><i class="key-up" />正常 {{ timeline.counts.UP }} 分钟</span>
                 <span><i class="key-down" />异常 {{ timeline.counts.DOWN }} 分钟</span>
@@ -432,9 +502,19 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
                   :width="run.end - run.start"
                   height="1"
                   :class="`track-${run.status}`"
+                  @click="run.status === 'DOWN' && selectRun(run.start, run.end)"
                 >
                   <title>{{ minuteLabel(run.start) }}–{{ minuteLabel(run.end) }} · {{ stateLabels[run.status] }}</title>
                 </rect>
+                <rect
+                  v-if="selectedTrackEvent"
+                  class="track-selected"
+                  :x="selectedTrackEvent.range.start"
+                  :width="selectedTrackEvent.range.end - selectedTrackEvent.range.start"
+                  height="1"
+                  vector-effect="non-scaling-stroke"
+                  aria-hidden="true"
+                />
               </svg>
               <div class="track-axis" aria-hidden="true">
                 <span
@@ -447,47 +527,65 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
                   <span v-if="tick % 180 === 0">{{ minuteLabel(tick) }}</span>
                 </span>
               </div>
+              <div v-if="selectedTrackEvent" class="track-selection">
+                <span role="status">已定位：{{ selectedEventTitle }}</span>
+                <el-button text type="primary" @click="revealSelectedEvent">
+                  查看下方事件
+                </el-button>
+                <el-button text @click="selectedEventKey = undefined">
+                  取消定位
+                </el-button>
+              </div>
               <p v-if="timeline.counts.NO_DATA === DAY_MINUTES" class="track-hint">
                 当天暂无有效采样。
               </p>
             </section>
           </template>
-        </section>
 
-        <section class="incidents-card" aria-label="异常运行区间">
-          <div class="section-heading">
-            <h2>{{ selectedDate ? `${selectedDate} 异常运行区间` : '异常运行区间' }}</h2>
-            <span class="event-count">{{ eventRows.length }} 条</span>
-          </div>
-          <div v-if="eventRows.length" class="incident-list">
-            <article v-for="row in eventRows" :key="row.key" class="incident-row" :data-source="row.source">
-              <span class="incident-marker" aria-hidden="true" />
-              <template v-if="row.source === 'record'">
-                <div class="incident-copy">
-                  <div>
-                    <strong>{{ row.incident.reason }}</strong>
-                    <span v-if="row.incident.ongoing" class="ongoing-tag">处理中</span>
+          <section class="incidents-card linked-incidents" aria-label="异常运行区间">
+            <div class="section-heading">
+              <h2>{{ selectedDate ? `${selectedDate} 异常运行区间` : '异常运行区间' }}</h2>
+              <span class="event-count">{{ eventRows.length }} 条</span>
+            </div>
+            <div v-if="eventRows.length" ref="eventList" class="incident-list">
+              <article v-for="row in eventRows" :key="row.key" class="incident-row" :class="{ 'is-located': selectedTrackEvent?.key === row.key }" :data-source="row.source">
+                <span class="incident-marker" aria-hidden="true" />
+                <template v-if="row.source === 'record'">
+                  <div class="incident-copy">
+                    <div>
+                      <strong>{{ row.incident.reason }}</strong>
+                      <span v-if="row.incident.ongoing" class="ongoing-tag">处理中</span>
+                    </div>
+                    <p>
+                      {{ formatDateTime(row.incident.startedAt) }}
+                      <span>至</span>
+                      {{ row.incident.ongoing ? '仍在持续' : formatDateTime(row.incident.endedAt) }}
+                    </p>
                   </div>
-                  <p>
-                    {{ formatDateTime(row.incident.startedAt) }}
-                    <span>至</span>
-                    {{ row.incident.ongoing ? '仍在持续' : formatDateTime(row.incident.endedAt) }}
-                  </p>
-                </div>
-                <strong class="incident-duration">{{ formatDuration(row.incident.durationSeconds) }}</strong>
-              </template>
-              <template v-else>
-                <div class="incident-copy">
-                  <strong>分钟采样异常</strong>
-                  <p>{{ detailDate }} {{ minuteLabel(row.start) }}–{{ minuteLabel(row.end) }} · 暂无对应事件，实际中断时长未知</p>
-                </div>
-                <strong class="incident-duration">{{ row.end - row.start }} 个异常分钟</strong>
-              </template>
-            </article>
-          </div>
-          <p v-else class="no-records">
-            {{ minuteFailed || minuteLoading ? '暂无事件记录，分钟数据尚未取得。' : '没有异常事件记录' }}
-          </p>
+                  <strong class="incident-duration">{{ formatDuration(row.incident.durationSeconds) }}</strong>
+                </template>
+                <template v-else>
+                  <div class="incident-copy">
+                    <strong>分钟采样异常</strong>
+                    <p>{{ detailDate }} {{ minuteLabel(row.start) }}–{{ minuteLabel(row.end) }} · 暂无对应事件，实际中断时长未知</p>
+                  </div>
+                  <strong class="incident-duration">{{ row.end - row.start }} 个异常分钟</strong>
+                </template>
+                <el-button
+                  v-if="canLocate(row)" class="incident-locate" text type="primary"
+                  :data-event-key="row.key" :aria-pressed="selectedTrackEvent?.key === row.key" @click="selectTrackEvent(row)"
+                >
+                  在时间轴定位
+                </el-button>
+                <el-button v-else-if="eventDay(row)" class="incident-locate" text type="primary" @click="revealEventDay(row)">
+                  查看当天
+                </el-button>
+              </article>
+            </div>
+            <p v-else class="no-records">
+              {{ minuteFailed || minuteLoading ? '暂无事件记录，分钟数据尚未取得。' : '没有异常事件记录' }}
+            </p>
+          </section>
         </section>
       </template>
 
@@ -907,7 +1005,7 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 }
 
 .track-UP { fill: var(--mrr-tone-success); }
-.track-DOWN { fill: var(--mrr-tone-danger); }
+.track-DOWN { cursor: pointer; fill: var(--mrr-tone-danger); }
 .track-NO_DATA { fill: var(--mrr-border); }
 .key-up { background: var(--mrr-tone-success); }
 .key-down { background: var(--mrr-tone-danger); }
@@ -958,6 +1056,8 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 .hour-tick > span {
   position: absolute;
   top: 10px;
+  width: max-content;
+  white-space: nowrap;
   transform: translateX(-50%);
 }
 
@@ -967,6 +1067,34 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 
 .hour-tick:last-child > span {
   transform: translateX(calc(-100% - 1px));
+}
+
+.track-selected {
+  pointer-events: none;
+  fill: none;
+  stroke: var(--mrr-foreground);
+  stroke-width: 2px;
+}
+
+.track-selection {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  font-size: var(--mrr-font-size-sm);
+}
+
+.linked-incidents {
+  padding: var(--mrr-space-4) 0 0;
+  margin-top: var(--mrr-space-4);
+  border: 0;
+  border-top: 1px solid var(--mrr-border);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.incident-row.is-located {
+  background: var(--mrr-workspace-bg);
 }
 
 .track-hint {
@@ -1156,8 +1284,13 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
     margin-top: 5px;
   }
 
-  .incident-duration {
+  .incident-duration,
+  .incident-locate {
     grid-column: 2;
+  }
+
+  .linked-incidents {
+    padding: var(--mrr-space-4) 0 0;
   }
 
   .incident-copy > div,

@@ -84,3 +84,14 @@ export function buildEventRows(date: string, runs: MinuteRun[], incidents: Syste
   }
   return rows.sort((a, b) => b.at - a.at)
 }
+
+/** Represent a recorded event within the displayed day, without rounding its duration. */
+export function eventTrackRange(incident: SystemStatusIncident, date: string, now = Date.now()) {
+  if (!incident.startedAt || (!incident.endedAt && !incident.ongoing)) { return null }
+  const midnight = dayjs(date).startOf('day').valueOf()
+  const from = dayjs(incident.startedAt).valueOf()
+  const to = incident.ongoing ? now : dayjs(incident.endedAt).valueOf()
+  const start = Math.max(0, (from - midnight) / 60_000)
+  const end = Math.min(DAY_MINUTES, (to - midnight) / 60_000)
+  return Number.isFinite(start) && Number.isFinite(end) && end > start ? { start, end } : null
+}

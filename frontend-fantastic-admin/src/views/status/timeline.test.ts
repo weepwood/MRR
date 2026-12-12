@@ -1,6 +1,6 @@
 import type { SystemStatusIncident } from '@/api/modules/system-status'
 import { describe, expect, it } from 'vitest'
-import { buildEventRows, buildTimeline, DAY_MINUTES, minuteLabel, overlapsRun } from './timeline'
+import { buildEventRows, buildTimeline, DAY_MINUTES, eventTrackRange, minuteLabel, overlapsRun } from './timeline'
 
 const date = '2026-05-15'
 
@@ -63,5 +63,29 @@ describe('unified availability rows', () => {
     expect(buildEventRows(date, down, [previous, ongoing])).toMatchObject([{ incident: ongoing }, { start: 0, end: 1 }, { incident: previous }])
     expect(buildEventRows(date, [], [previous])).toMatchObject([{ incident: previous }])
     expect(buildEventRows(date, [{ start: 0, end: 1440, status: 'NO_DATA' }], [])).toEqual([])
+  })
+})
+
+describe('event position on the daily axis', () => {
+  const outage: SystemStatusIncident = {
+    startedAt: '2026-05-15T00:01:38',
+    endedAt: '2026-05-15T00:02:00',
+    reason: 'sample fixture',
+    durationSeconds: 22,
+    ongoing: false,
+  }
+  it('keeps sub-minute start and end positions', () => {
+    const span = eventTrackRange(outage, date)
+    expect(span?.start).toBeCloseTo(98 / 60)
+    expect(span?.end).toBe(2)
+  })
+  it('clips cross-day and ongoing records without painting future minutes', () => {
+    expect(eventTrackRange({ ...outage, startedAt: '2026-05-14T23:58:00' }, date)).toEqual({ start: 0, end: 2 })
+    const now = new Date('2026-05-15T00:03:00').valueOf()
+    expect(eventTrackRange({ ...outage, endedAt: null, ongoing: true }, date, now)?.end).toBe(3)
+  })
+  it('does not position an event on a date it never touched', () => {
+    expect(eventTrackRange(outage, '2026-05-16')).toBeNull()
+    expect(eventTrackRange({ ...outage, startedAt: '' }, date)).toBeNull()
   })
 })

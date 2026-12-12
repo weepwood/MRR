@@ -3,14 +3,16 @@ import type { UploadFile, UploadFiles, UploadInstance, UploadRawFile, UploadUser
 import type { DataExchangeDataset, DataExchangeImportResult } from '@/api/modules/data-exchange'
 import { ElMessage, genFileId } from 'element-plus'
 import { Download, Upload as UploadFilled } from 'lucide-vue-next'
-import { computed, ref } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
 import {
   downloadDataExchangeTemplate,
   importDataExchangeFile,
 } from '@/api/modules/data-exchange'
 import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
+import useAuth from '@/utils/composables/useAuth'
 import { createCsvBlob, downloadBlob, downloadResponseBlob } from '@/utils/file-download'
 
 interface FieldDefinition {
@@ -19,6 +21,7 @@ interface FieldDefinition {
 }
 
 const props = defineProps<{
+  active: boolean
   dataset: DataExchangeDataset
   title: string
   description: string
@@ -38,8 +41,35 @@ const validating = ref(false)
 const importing = ref(false)
 const downloadingTemplate = ref(false)
 
+const user = useUserStore()
+const { auth } = useAuth()
+const mounted = ref(true)
+const available = computed(() => mounted.value && props.active && auth('record:edit'))
+const validatedFile = ref<File>()
+const datasetCodes: Record<DataExchangeDataset, DataExchangeImportResult['dataset']> = {
+  'patients': 'MR_PATIENT',
+  'statistics': 'MR_STATISTICS',
+  'archive-boxes': 'MR_ARCHIVE_BOX_RECORD',
+  'scan': 'MR_SCAN',
+}
+const updateLabel = computed(() => props.dataset === 'statistics' ? '匹配已有（含未变化）' : '更新')
+let generation = 0
+
+function invalidate() {
+  generation++
+  resetResult()
+}
+watch([available, () => props.dataset, () => user.sessionEpoch, selectedFile], invalidate, { flush: 'sync' })
+watch(() => user.sessionEpoch, () => {
+  selectedFile.value = undefined
+  fileList.value = []
+}, { flush: 'sync' })
+onActivated(() => { mounted.value = true })
+onDeactivated(() => { mounted.value = false })
+onBeforeUnmount(() => { mounted.value = false })
+
 const canCommit = computed(() => {
-  return !!selectedFile.value
+  return available.value && !!selectedFile.value && selectedFile.value === validatedFile.value
     && !!result.value?.canImport
     && result.value.dryRun
     && result.value.errorRows === 0
@@ -50,6 +80,7 @@ const errorReportLabel = computed(() => {
 })
 
 function resetResult() {
+  validatedFile.value = undefined
   result.value = undefined
 }
 
@@ -72,15 +103,25 @@ function handleExceed(files: File[]) {
 }
 
 async function validateFile() {
+  if (!available.value || validating.value || importing.value) { return }
   if (!selectedFile.value) {
     ElMessage.warning(`请先选择${props.title}文件`)
     return
   }
+  invalidate()
+  const version = generation
+  const file = selectedFile.value
   validating.value = true
   try {
-    const response = await importDataExchangeFile(props.dataset, selectedFile.value, true)
+    const response = await importDataExchangeFile(props.dataset, file, true)
+    if (version !== generation || !available.value) { return }
+    if (response.data?.dataset !== datasetCodes[props.dataset] || response.data.dryRun !== true) {
+      ElMessage.warning('校验回执不匹配，请重新校验')
+      return
+    }
+    validatedFile.value = file
     result.value = response.data
-    if (response.data?.canImport) {
+    if (canCommit.value) {
       ElMessage.success('文件校验通过，可以确认导入')
     }
     else {
@@ -93,29 +134,31 @@ async function validateFile() {
 }
 
 async function commitImport() {
-  if (!selectedFile.value || !canCommit.value || !result.value) {
-    return
-  }
-
-  try {
-    await actionDialog.confirm(
-      `将写入“${props.title}”：预计新增 ${result.value.insertedRows} 条、更新 ${result.value.updatedRows} 条、跳过重复 ${result.value.duplicateRows} 条。系统会在写入前再次执行完整校验。`,
-      '确认正式导入',
-      {
-        confirmButtonText: '确认写入',
-        cancelButtonText: '取消',
-        type: 'warning',
-      },
-    )
-  }
-  catch {
-    return
-  }
-
+  if (importing.value || validating.value || !canCommit.value || !selectedFile.value || !result.value) { return }
+  const file = selectedFile.value
+  const dataset = props.dataset
+  const checked = result.value
+  const version = generation
+  const estimate = dataset === 'patients'
+    ? `有效唯一行 ${checked.validRows} 条，实际新增以写入结果为准`
+    : `预计新增 ${checked.insertedRows} 条、${updateLabel.value} ${checked.updatedRows} 条`
   importing.value = true
   try {
-    const response = await importDataExchangeFile(props.dataset, selectedFile.value, false)
-    if (!response.data) {
+    try {
+      await actionDialog.confirm(
+        `将写入“${props.title}”：${estimate}，检出重复 ${checked.duplicateRows} 条。系统会在写入前再次执行完整校验。`,
+        '确认正式导入',
+        { confirmButtonText: '确认写入', cancelButtonText: '取消', type: 'warning' },
+      )
+    }
+    catch { return }
+    if (version !== generation || !canCommit.value || result.value !== checked || selectedFile.value !== file) { return }
+    // 一旦发出请求就消费本次校验；失联时不能将上一次预览直接用于重发。
+    resetResult()
+    const response = await importDataExchangeFile(dataset, file, false)
+    if (version !== generation || !available.value) { return }
+    if (response.data?.dataset !== datasetCodes[dataset] || response.data.dryRun !== false) {
+      ElMessage.warning('未能确认导入结果，请核对数据后再操作')
       return
     }
     result.value = response.data
@@ -123,9 +166,8 @@ async function commitImport() {
       ElMessage.warning('正式导入前的再次校验未通过，本次未写入数据库')
       return
     }
-    ElMessage.success(
-      `导入完成：新增 ${response.data.insertedRows} 条，更新 ${response.data.updatedRows} 条，跳过重复 ${response.data.duplicateRows} 条`,
-    )
+    const updates = dataset === 'patients' ? '' : `，${updateLabel.value} ${response.data.updatedRows} 条`
+    ElMessage.success(`导入完成：新增 ${response.data.insertedRows} 条${updates}，跳过重复 ${response.data.duplicateRows} 条`)
     emit('imported', response.data)
   }
   finally {
@@ -253,12 +295,12 @@ function today() {
             <span class="mrr-stat-tile__label">有效唯一行</span>
             <strong class="mrr-stat-tile__value">{{ result.validRows }}</strong>
           </div>
-          <div class="summary-item mrr-stat-tile">
+          <div v-if="dataset !== 'patients' || !result.dryRun" class="summary-item mrr-stat-tile">
             <span class="mrr-stat-tile__label">{{ result.dryRun ? '预计新增' : '实际新增' }}</span>
             <strong class="mrr-stat-tile__value">{{ result.insertedRows }}</strong>
           </div>
-          <div class="summary-item mrr-stat-tile">
-            <span class="mrr-stat-tile__label">{{ result.dryRun ? '预计更新' : '实际更新' }}</span>
+          <div v-if="dataset !== 'patients'" class="summary-item mrr-stat-tile">
+            <span class="mrr-stat-tile__label">{{ result.dryRun ? '预计' : '实际' }}{{ updateLabel }}</span>
             <strong class="mrr-stat-tile__value">{{ result.updatedRows }}</strong>
           </div>
           <div class="summary-item mrr-stat-tile">
@@ -279,7 +321,7 @@ function today() {
           :closable="false"
         >
           <template #default>
-            确认导入时会按业务主键更新已有记录，并跳过完全重复的数据。
+            {{ dataset === 'patients' ? '患者导入只新增记录，重复数据会跳过。' : '按业务主键处理已有记录，实际写入以正式结果为准。' }}
           </template>
         </el-alert>
         <el-alert

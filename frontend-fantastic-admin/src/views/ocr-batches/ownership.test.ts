@@ -1,0 +1,129 @@
+import { flushPromises, shallowMount } from '@vue/test-utils'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
+import Page from './index.vue'
+
+const { store, confirm, list, act, preview, rollback } = vi.hoisted(() => ({
+  store: { current: { allowed: true, sessionEpoch: 1 } },
+  confirm: vi.fn(),
+  list: vi.fn(),
+  act: vi.fn(),
+  preview: vi.fn(),
+  rollback: vi.fn(),
+}))
+vi.mock('@/store/modules/user', () => ({ useUserStore: () => store.current }))
+vi.mock('@/utils/composables/useAuth', () => ({ default: () => ({ auth: () => store.current.allowed }) }))
+vi.mock('@/ui/components/ActionDialog', () => ({ actionDialog: { confirm } }))
+vi.mock('@/api/modules/ocr-batches', () => ({ listOcrBatches: list, actOnOcrBatch: act, previewOcrRollback: preview, rollbackOcrBatchPage: rollback }))
+vi.mock('../statistics/archive/components/ClassificationReview.vue', () => ({ default: {} }))
+vi.mock('@/composables/useTableActionLayout', () => ({ useTableActionLayout: () => ({ maxInlineActions: 1, actionColumnWidth: 120 }) }))
+vi.mock('element-plus', async original => ({ ...await original<typeof import('element-plus')>(), ElMessage: { error: vi.fn() } }))
+const wrappers: ReturnType<typeof shallowMount>[] = []
+interface State {
+  nextPage: () => Promise<void>
+  reload: () => Promise<void>
+  action: (id: string, value: string) => Promise<void>
+  batches: { id: string, status: string }[]
+  loading: boolean
+  loadError: string
+  inspectRollback: (id: string) => Promise<void>
+  skipRollbackPage: () => Promise<void>
+  rollbackPage: () => Promise<void>
+  rollbackRows: { auditId: number }[]
+  rollbackAfter: number
+}
+const running = { id: 'a', status: 'RUNNING' }
+async function setup() {
+  const wrapper = shallowMount(Page, { global: {
+    directives: { loading: () => {} },
+    stubs: Object.fromEntries('FaIcon ElButton ElAlert ElTable ElTableColumn ElCheckbox ElInputNumber ElForm ElFormItem ElSelect ElOption'.split(' ').map(name => [name, true])),
+  } })
+  wrappers.push(wrapper)
+  await flushPromises()
+  expect(list).toHaveBeenCalledOnce()
+  return { wrapper, vm: wrapper.vm as unknown as State }
+}
+beforeEach(() => {
+  vi.resetAllMocks()
+  store.current = reactive({ allowed: true, sessionEpoch: 1 })
+  list.mockResolvedValue({ data: [{ ...running }] })
+  preview.mockResolvedValue({ data: [{ auditId: 8, eligible: true }] })
+})
+afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()) })
+it('翻页优先，迟到失败不能覆盖新页或解除新页忙态', async () => {
+  const { vm } = await setup()
+  let reject!: () => void
+  let release!: () => void
+  list.mockReturnValueOnce(new Promise((_, no) => { reject = () => no(new Error('old')) }))
+    .mockReturnValueOnce(new Promise((yes) => { release = () => yes({ data: [{ id: 'b', status: 'PAUSED' }] }) }))
+  const old = vm.reload()
+  const current = vm.nextPage()
+  expect(list).toHaveBeenLastCalledWith('a')
+  reject()
+  await old
+  expect(vm.loading).toBe(true)
+  expect(vm.loadError).toBe('')
+  release()
+  await current
+  expect(vm.batches[0].id).toBe('b')
+})
+it.each(['unmount', 'session', 'permission', 'state'])('取消前重新验证 %s', async (change) => {
+  const { vm, wrapper } = await setup()
+  let release!: () => void
+  confirm.mockReturnValueOnce(new Promise<void>((resolve) => { release = resolve }))
+  const task = vm.action('a', 'cancel')
+  expect(confirm).toHaveBeenCalledOnce()
+  if (change === 'unmount') { wrapper.unmount() }
+  if (change === 'session') { store.current.sessionEpoch++ }
+  if (change === 'permission') { store.current.allowed = false; store.current.allowed = true }
+  if (change === 'state') { vm.batches[0].status = 'COMPLETED' }
+  release()
+  await task
+  expect(act).not.toHaveBeenCalled()
+})
+it('有效取消只发一次', async () => {
+  const { vm } = await setup()
+  await Promise.all([vm.action('a', 'cancel'), vm.action('a', 'cancel')])
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(act).toHaveBeenCalledExactlyOnceWith('a', 'cancel')
+})
+it('跳页读取失败后不将旧行配给新游标', async () => {
+  const { vm } = await setup()
+  await vm.inspectRollback('a')
+  preview.mockRejectedValueOnce(new Error('read failed'))
+  await vm.skipRollbackPage()
+  expect(vm.rollbackAfter).toBe(0)
+  expect(vm.rollbackRows[0].auditId).toBe(8)
+})
+it('撤销成功但新预览失败不能沿用旧行继续写入', async () => {
+  const { vm } = await setup()
+  await vm.inspectRollback('a')
+  rollback.mockResolvedValueOnce({ data: { reverted: 1, skipped: 0, nextAfterAuditId: 8 } })
+  preview.mockRejectedValueOnce(new Error('read failed'))
+  await vm.rollbackPage()
+  expect(vm.rollbackRows).toEqual([])
+  await vm.rollbackPage()
+  expect(rollback).toHaveBeenCalledOnce()
+})
+it('轮询不能打断手动翻页，旧成功不改写新页', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  try {
+    const { vm } = await setup()
+    let releaseOld!: () => void
+    let releaseNew!: () => void
+    list.mockReturnValueOnce(new Promise((yes) => { releaseOld = () => yes({ data: [{ id: 'stale' }] }) }))
+      .mockReturnValueOnce(new Promise((yes) => { releaseNew = () => yes({ data: [{ id: 'next' }] }) }))
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(list).toHaveBeenCalledTimes(2)
+    const pending = vm.nextPage()
+    expect(list).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(list).toHaveBeenCalledTimes(3)
+    releaseNew()
+    await pending
+    releaseOld()
+    await flushPromises()
+    expect(vm.batches[0].id).toBe('next')
+  }
+  finally { vi.useRealTimers() }
+})

@@ -333,6 +333,7 @@ function today() {
       <DatasetImportPanel
         v-if="canImport"
         dataset="patients"
+        :active="activeTab === 'patients'"
         title="患者数据导入"
         description="复用患者管理已经验证的两步导入服务；文件内和数据库内完全重复行会自动跳过。"
         :fields="patientFields"
@@ -395,6 +396,7 @@ function today() {
       <DatasetImportPanel
         v-if="canImport"
         dataset="statistics"
+        :active="activeTab === 'statistics'"
         title="统计数据导入"
         description="非空上架号命中现有记录时更新；无上架号记录按完整业务字段精确去重，并由触发器同步病案主档。"
         :fields="statisticsFields"
@@ -522,6 +524,7 @@ function today() {
       <DatasetImportPanel
         v-if="canImport"
         dataset="archive-boxes"
+        :active="activeTab === 'archive-boxes'"
         title="档案装箱导入"
         description="导入前解析稳定 archive_id；无法唯一关联病案主档或同一病案存在冲突时整批拒绝。"
         :fields="archiveBoxFields"
@@ -579,6 +582,7 @@ function today() {
       <DatasetImportPanel
         v-if="canImport"
         dataset="scan"
+        :active="activeTab === 'scan'"
         title="扫描记录小批量导入"
         description="以 folder + filename 作为受控定位条件；完全重复跳过，已存在路径按模板字段更新，新路径创建扫描记录并关联病案主档。"
         :fields="scanFields"

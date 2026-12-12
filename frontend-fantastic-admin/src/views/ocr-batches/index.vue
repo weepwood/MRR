@@ -3,7 +3,7 @@ import type { OcrBatch, OcrBatchPreview, OcrBatchRequest, OcrRevert } from '@/ap
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import { useDocumentVisibility, useIntervalFn } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { actOnOcrBatch, createOcrBatch, listOcrBatches, listOcrBatchJobs, previewOcrBatch, previewOcrRollback, rollbackOcrBatchPage } from '@/api/modules/ocr-batches'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
@@ -16,6 +16,7 @@ import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
+import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import useAuth from '@/utils/composables/useAuth'
 import { getRequestErrorMessage } from '@/utils/request-error-message'
@@ -60,20 +61,59 @@ const rollbackAfter = ref(0)
 const rollbackRows = ref<OcrRevert[]>([])
 const rollbackMessage = ref('')
 const loading = ref(false)
+const user = useUserStore()
+const active = ref(true)
+const available = computed(() => active.value && auth('ocr:batch-run') && auth('record:read') && auth('ocr:run'))
+const canRollback = computed(() => available.value && auth('classification:review') && auth('classification:override'))
 let generation = 0
+let context = 0
 
-async function reload() {
-  if (loading.value || visibility.value === 'hidden') { return }
+async function loadPage(cursor: string) {
+  if (!available.value || visibility.value === 'hidden') { return }
+  const version = ++generation
   loading.value = true
-  const version = generation
   try {
-    const result = await listOcrBatches(after.value)
-    if (version === generation) { batches.value = result.data || []; loadError.value = '' }
+    const result = await listOcrBatches(cursor)
+    if (version !== generation) { return }
+    after.value = cursor
+    batches.value = result.data || []
+    loadError.value = ''
   }
-  catch { loadError.value = '批次读取失败，请稍后刷新' }
-  finally { loading.value = false }
+  catch {
+    if (version === generation) { loadError.value = '批次读取失败，请稍后刷新' }
+  }
+  finally {
+    if (version === generation) { loading.value = false }
+  }
 }
-const polling = useIntervalFn(() => void reload(), 3000, { immediate: false })
+function reload() { return loadPage(after.value) }
+const polling = useIntervalFn(() => {
+  if (!loading.value) { void reload() }
+}, 3000, { immediate: false })
+watch([available, canRollback, () => user.sessionEpoch, () => auth('classification:read'), () => auth('classification:auto-apply'), () => auth('classification:review')], () => {
+  generation++
+  context++
+  polling.pause()
+  loading.value = false
+  batches.value = []
+  after.value = ''
+  loadError.value = ''
+  preview.value = null
+  form.idempotencyKey = ''
+  form.autoApply = false
+  autoAvailable.value = false
+  childBatch.value = ''
+  childJobs.value = []
+  selectedJob.value = ''
+  rollbackOpen.value = false
+  rollbackRows.value = []
+  rollbackMessage.value = ''
+  rollbackId.value = ''
+  if (available.value) { void reload() }
+}, { flush: 'sync' })
+onActivated(() => { active.value = true })
+onDeactivated(() => { active.value = false })
+onBeforeUnmount(() => { active.value = false; generation++; context++ })
 watch([visibility, batches], () => {
   if (visibility.value === 'visible' && batches.value.some(b => ['RUNNING', 'CANCEL_REQUESTED'].includes(b.status))) {
     polling.resume()
@@ -81,7 +121,7 @@ watch([visibility, batches], () => {
   else { polling.pause() }
 })
 watch(visibility, (value) => {
-  if (value === 'visible') { void reload() }
+  if (value === 'visible' && !loading.value) { void reload() }
 })
 watch(scope, () => { preview.value = null; form.idempotencyKey = '' })
 /*
@@ -89,56 +129,59 @@ watch(scope, () => { preview.value = null; form.idempotencyKey = '' })
  * 服务端带中文 message 时原样透出（夜班排障需要线索），网络/超时/状态码
  * 也有各自的中文文案——不把 axios 的 "Network Error" 这类英文原文丢给操作员。
  */
-async function attempt(work: () => Promise<void>) {
+async function attempt(work: (current: () => boolean) => Promise<void>) {
+  if (busy.value || !available.value) { return }
+  const version = context
+  const current = () => available.value && version === context
   busy.value = true
-  try { await work() }
-  catch (error) { ElMessage.error(getRequestErrorMessage(error)) }
+  try { await work(current) }
+  catch (error) { if (current()) { ElMessage.error(getRequestErrorMessage(error)) } }
   finally { busy.value = false }
 }
 async function inspect() {
-  await attempt(async () => {
+  await attempt(async (current) => {
     const requestedScope = scope.value
     form.idempotencyKey ||= `batch-${Date.now()}-${Math.random().toString(36).slice(2)}`
     const result = await previewOcrBatch({ ...form })
-    if (scope.value === requestedScope) { preview.value = result.data || null; previewScope.value = requestedScope; autoAvailable.value = !!result.data?.autoAvailable }
+    if (current() && scope.value === requestedScope && form.idempotencyKey) { preview.value = result.data || null; previewScope.value = requestedScope; autoAvailable.value = !!result.data?.autoAvailable }
   })
 }
 async function create() {
   if (!validPreview.value || !preview.value) { return }
-  await attempt(async () => {
+  await attempt(async (current) => {
     await createOcrBatch({ ...form, upperId: preview.value!.upperId, policyChecksum: form.autoApply ? preview.value!.policyChecksum : undefined })
+    if (!current()) { return }
     preview.value = null
     form.idempotencyKey = ''
-    after.value = ''
-    generation++
-    await reload()
+    await loadPage('')
   })
 }
 async function action(id: string, value: 'pause' | 'resume' | 'cancel') {
-  /*
-   * 取消是不可逆操作：批次进入 CANCEL 流程后无法恢复执行，且按钮就排在
-   * 高频的暂停/续跑旁边。与档案袋导出取消一致，执行前必须确认。
-   */
-  if (value === 'cancel') {
-    try {
-      await actionDialog.confirm(
-        `取消后批次「${id}」停止处理，状态不可恢复为执行中；已完成的页保持不变。`,
-        '取消识别批次',
-        { type: 'warning', confirmButtonText: '取消批次', cancelButtonText: '保持运行' },
-      )
+  const status = batches.value.find(row => row.id === id)?.status
+  if (!status || !['RUNNING', 'PAUSED'].includes(status)) { return }
+  await attempt(async (current) => {
+    if (value === 'cancel') {
+      try {
+        await actionDialog.confirm(
+          `取消后批次「${id}」停止处理，状态不可恢复为执行中；已完成的页保持不变。`,
+          '取消识别批次',
+          { type: 'warning', confirmButtonText: '取消批次', cancelButtonText: '保持运行' },
+        )
+      }
+      catch { return }
     }
-    catch {
-      // 用户选择保持运行（关闭确认框、Esc、遮罩点击都视为放弃取消）
-      return
-    }
-  }
-  await attempt(async () => { await actOnOcrBatch(id, value); await reload() })
+    if (!current() || !batches.value.some(row => row.id === id && row.status === status)) { return }
+    await actOnOcrBatch(id, value)
+    if (current()) { await reload() }
+  })
 }
 async function children(id: string, next = false) {
-  await attempt(async () => {
+  await attempt(async (current) => {
     const cursor = next && childBatch.value === id ? childJobs.value[childJobs.value.length - 1] || '' : ''
+    const jobs = (await listOcrBatchJobs(id, cursor)).data || []
+    if (!current()) { return }
     childBatch.value = id
-    childJobs.value = (await listOcrBatchJobs(id, cursor)).data || []
+    childJobs.value = jobs
     selectedJob.value = childJobs.value[0] || ''
   })
 }
@@ -149,7 +192,7 @@ function batchActions(row: OcrBatch): MrrTableAction[] {
     { key: 'pause', label: '暂停', icon: 'i-lucide:pause', visible: row.status === 'RUNNING' },
     { key: 'resume', label: '续跑', icon: 'i-lucide:play', visible: row.status === 'PAUSED' },
     { key: 'cancel', label: '取消', icon: 'i-lucide:circle-stop', tone: 'danger', visible: ['RUNNING', 'PAUSED'].includes(row.status) },
-    { key: 'rollback', label: '回退预览', icon: 'i-lucide:rotate-ccw', tone: 'danger', visible: row.autoApply && auth('classification:override'), placement: 'overflow' },
+    { key: 'rollback', label: '回退预览', icon: 'i-lucide:rotate-ccw', tone: 'danger', visible: row.autoApply && canRollback.value, placement: 'overflow' },
   ]
 }
 function selectBatchAction(key: string, row: OcrBatch) {
@@ -158,32 +201,46 @@ function selectBatchAction(key: string, row: OcrBatch) {
   else if (key === 'rollback') { void inspectRollback(row.id) }
   else if (key === 'pause' || key === 'resume' || key === 'cancel') { void action(row.id, key) }
 }
-async function nextPage() { after.value = batches.value[batches.value.length - 1]?.id || ''; generation++; await reload() }
+function nextPage() { return loadPage(batches.value.at(-1)?.id || '') }
 onMounted(() => void reload())
 async function inspectRollback(id: string) {
-  await attempt(async () => {
+  if (!canRollback.value) { return }
+  await attempt(async (current) => {
+    const rows = (await previewOcrRollback(id)).data || []
+    if (!current()) { return }
     rollbackId.value = id
     rollbackAfter.value = 0
-    rollbackRows.value = (await previewOcrRollback(id)).data || []
+    rollbackRows.value = rows
     rollbackMessage.value = ''
     rollbackOpen.value = true
   })
 }
 async function rollbackPage() {
-  await attempt(async () => {
-    const result = (await rollbackOcrBatchPage(rollbackId.value, rollbackAfter.value)).data
-    if (result) {
-      rollbackMessage.value = `已回退 ${result.reverted} 页，跳过 ${result.skipped} 页`
-      rollbackAfter.value = result.nextAfterAuditId
-      rollbackRows.value = (await previewOcrRollback(rollbackId.value, rollbackAfter.value)).data || []
-      await reload()
-    }
+  if (!canRollback.value || !rollbackOpen.value || !rollbackRows.value.some(row => row.eligible)) { return }
+  await attempt(async (current) => {
+    const id = rollbackId.value
+    // 一旦发出写请求，旧预览即失效；读取下一页失败时禁止沿用旧行。
+    rollbackRows.value = []
+    rollbackMessage.value = '请核对回退结果，继续操作前请重新预览。'
+    const result = (await rollbackOcrBatchPage(id, rollbackAfter.value)).data
+    if (!current() || !result) { return }
+    rollbackMessage.value = `已回退 ${result.reverted} 页，跳过 ${result.skipped} 页`
+    if (!rollbackOpen.value) { return }
+    const rows = (await previewOcrRollback(id, result.nextAfterAuditId)).data || []
+    if (!current() || !rollbackOpen.value) { return }
+    rollbackAfter.value = result.nextAfterAuditId
+    rollbackRows.value = rows
+    await reload()
   })
 }
 async function skipRollbackPage() {
-  await attempt(async () => {
-    rollbackAfter.value = rollbackRows.value[rollbackRows.value.length - 1]?.auditId || rollbackAfter.value
-    rollbackRows.value = (await previewOcrRollback(rollbackId.value, rollbackAfter.value)).data || []
+  if (!canRollback.value || !rollbackOpen.value || !rollbackRows.value.length) { return }
+  await attempt(async (current) => {
+    const cursor = rollbackRows.value.at(-1)!.auditId
+    const rows = (await previewOcrRollback(rollbackId.value, cursor)).data || []
+    if (!current() || !rollbackOpen.value) { return }
+    rollbackAfter.value = cursor
+    rollbackRows.value = rows
   })
 }
 </script>
@@ -195,7 +252,7 @@ async function skipRollbackPage() {
       description="只处理有效、病案关联已核验且仍未分类的页面。批次有明确上界，每次最多 10,000 页，主要在北京时间 22:00–06:00 运行。"
     >
       <template #actions>
-        <el-button @click="after = ''; generation++; reload()">
+        <el-button @click="loadPage('')">
           <FaIcon name="i-lucide:refresh-cw" />
           首批 / 刷新
         </el-button>
@@ -346,10 +403,10 @@ async function skipRollbackPage() {
       </el-table>
       <!-- 操作按钮放进对话框底栏：原来紧跟在表格下方，长表格时要滚到底才看得到。 -->
       <template #footer>
-        <el-button :disabled="!rollbackRows.length" @click="skipRollbackPage">
+        <el-button :disabled="busy || !rollbackRows.length" @click="skipRollbackPage">
           跳过本页
         </el-button>
-        <el-button type="danger" :disabled="!rollbackRows.some(row => row.eligible)" @click="rollbackPage">
+        <el-button type="danger" :disabled="busy || !rollbackRows.some(row => row.eligible)" @click="rollbackPage">
           回退本页可撤销项（最多 50 页）
         </el-button>
       </template>

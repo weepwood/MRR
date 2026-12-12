@@ -105,6 +105,29 @@ class MedicalAuditGapExperiment extends PostgresqlIntegrationTestSupport {
         verify(business,times(1)).page("MASTER",null,null,50);
         System.out.println("G04_FAULT intent_rejected=1 zero_business=1 outcome_failed=1 durable_gap=1 storage_fault=1 retry=1 ack=1 duplicate_ack=1 unresolved_after_db_recovery=1 replay=0");
     }
+    @Test void conflictingOutcomeIsDetectedWhetherItArrivesBeforeOrAfterSweep() {
+        for (String target : List.of("same", "different", "late")) {
+            String id=UUID.randomUUID().toString();
+            jdbc.update("""
+                INSERT INTO app.medical_audit_event
+                (event_id,correlation_id,request_id,phase,actor_id,method,route,target,observed_at,observation)
+                VALUES (?,?,?,'INTENT',?,'GET',?,NULL,CURRENT_TIMESTAMP-interval '11 minutes','ADMITTED')
+                """,UUID.randomUUID().toString(),id,trace,actor,PATH);
+            if (target.equals("late")) assertThat(monitor.sweep().detected()).isEqualTo(1);
+            jdbc.update("""
+                INSERT INTO app.medical_audit_event
+                (event_id,correlation_id,request_id,phase,actor_id,method,route,target,observed_at,observation,http_status)
+                VALUES (?,?,?,'OUTCOME',?,'GET',?,?,CURRENT_TIMESTAMP,'HTTP_COMPLETED','200')
+                """,UUID.randomUUID().toString(),id,trace,actor,PATH,target.equals("same") ? null : target);
+            var sweep=monitor.sweep();
+            assertThat(sweep.detected()).isEqualTo(target.equals("different") ? 1 : 0);
+            assertThat(sweep.recovered()).isZero();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app.medical_audit_gap WHERE correlation_id=? AND recovered_at IS NULL",Long.class,id))
+                .isEqualTo(target.equals("same") ? 0L : 1L);
+        }
+        assertThat(monitor.sweep()).isEqualTo(new MedicalAuditGapMonitor.Sweep(0,0,2));
+        verifyNoInteractions(business);
+    }
     @Test void authenticDelayedCompletionRecoversWithoutReplay() throws Exception {
         var controller=new ArchiveReconciliationController(business);
         var handler=new HandlerMethod(controller,ArchiveReconciliationController.class.getMethod("rows",String.class,Long.class,Long.class,int.class,jakarta.servlet.http.HttpServletResponse.class));

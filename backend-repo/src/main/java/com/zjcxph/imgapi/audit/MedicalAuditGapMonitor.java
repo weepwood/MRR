@@ -15,6 +15,12 @@ import java.util.concurrent.atomic.AtomicLong;
 @Service
 @ConditionalOnProperty(name="mrr.audit.gap.enabled",havingValue="true")
 public class MedicalAuditGapMonitor {
+    // Both sweeps must agree on what constitutes a matching completion, including nullable targets.
+    private static final String MATCHING_OUTCOME = """
+        o.correlation_id=i.correlation_id AND o.phase='OUTCOME'
+        AND ROW(i.request_id,i.actor_id,i.method,i.route,i.target) IS NOT DISTINCT FROM
+            ROW(o.request_id,o.actor_id,o.method,o.route,o.target)
+        """;
     private static final org.slf4j.Logger log=org.slf4j.LoggerFactory.getLogger(MedicalAuditGapMonitor.class);
     private final JdbcTemplate jdbc;
     private final MedicalAccess access;
@@ -47,23 +53,21 @@ public class MedicalAuditGapMonitor {
                     INSERT INTO app.medical_audit_gap(correlation_id)
                     SELECT i.correlation_id FROM app.medical_audit_event i
                     WHERE i.phase='INTENT' AND i.observed_at<CURRENT_TIMESTAMP-interval '10 minutes'
-                      AND NOT EXISTS (SELECT 1 FROM app.medical_audit_event o WHERE o.correlation_id=i.correlation_id AND o.phase='OUTCOME')
+                      AND NOT EXISTS (SELECT 1 FROM app.medical_audit_event o WHERE %s)
                       AND NOT EXISTS (SELECT 1 FROM app.medical_audit_gap g WHERE g.correlation_id=i.correlation_id)
                     ORDER BY i.observed_at,i.correlation_id LIMIT 100
                     ON CONFLICT DO NOTHING
-                    """);
+                    """.formatted(MATCHING_OUTCOME));
                 int recovered=jdbc.update("""
                     UPDATE app.medical_audit_gap g SET recovered_at=clock_timestamp()
                     WHERE g.correlation_id IN (
                         SELECT p.correlation_id FROM app.medical_audit_gap p
                         JOIN app.medical_audit_event i ON i.correlation_id=p.correlation_id AND i.phase='INTENT'
-                        JOIN app.medical_audit_event o ON o.correlation_id=i.correlation_id AND o.phase='OUTCOME'
+                        JOIN app.medical_audit_event o ON %s
                         WHERE p.recovered_at IS NULL
-                        AND ROW(i.request_id,i.actor_id,i.method,i.route,i.target) IS NOT DISTINCT FROM
-                            ROW(o.request_id,o.actor_id,o.method,o.route,o.target)
                         ORDER BY p.detected_at,p.correlation_id LIMIT 100
                     ) AND g.recovered_at IS NULL
-                    """);
+                    """.formatted(MATCHING_OUTCOME));
                 long count=jdbc.queryForObject("SELECT count(*) FROM (SELECT 1 FROM app.medical_audit_gap WHERE recovered_at IS NULL LIMIT 1000) bounded",Long.class);
                 return new Sweep(detected,recovered,count);
             });

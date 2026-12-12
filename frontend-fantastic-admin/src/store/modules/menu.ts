@@ -11,6 +11,7 @@ export const useMenuStore = defineStore(
   () => {
     const settingsStore = useSettingsStore()
     const routeStore = useRouteStore()
+    const auth = useAuth()
 
     const actived = ref(0)
 
@@ -118,7 +119,7 @@ export const useMenuStore = defineStore(
       let returnMenus = convertRouteToMenu(routeStore.routesRaw)
       returnMenus = appendExternalLinksGroup(returnMenus)
       returnMenus = filterAsyncMenus(returnMenus)
-      return projectWorkspaceMenus(returnMenus)
+      return projectWorkspaceMenus(returnMenus, auth.auth)
     })
     const allMenus = computed(() => projection.value.menus)
     const workspaceEntry = computed(() => projection.value.workspaceEntry)
@@ -196,7 +197,6 @@ export const useMenuStore = defineStore(
       return defaultOpenedPaths
     }
 
-    const auth = useAuth()
     // 根据权限过滤导航
     function filterAsyncMenus<T extends Menu.recordMainRaw[] | Menu.recordRaw[]>(menus: T): T {
       const res: any = []

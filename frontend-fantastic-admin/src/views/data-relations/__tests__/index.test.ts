@@ -94,6 +94,8 @@ function mountPage(archiveOnly = false) {
       stubs: {
         'FaIcon': true,
         'RouterLink': true,
+        'MrrWorkspaceSwitch': true,
+        'ArchiveScanInspector': true,
         'el-alert': {
           props: ['title'],
           template: '<div class="el-alert">{{ title }}</div>',
@@ -186,6 +188,8 @@ describe('dataRelationWorkbenchPage', () => {
     await flushPromises()
     expect(wrapper.findComponent(MrrPageHeader).props('title')).toBe('病案工作台')
     expect(wrapper.text()).toContain('查找病案')
+    expect(wrapper.get('label[for="relation-search-type"]').text()).toBe('查询类型')
+    expect(wrapper.get('label[for="relation-search-value"]').text()).toBe('查询值')
     expect(wrapper.text()).not.toContain('关系健康度')
     expect(wrapper.text()).not.toContain('执行检查')
     expect(apiMocks.getDataRelationOverview).not.toHaveBeenCalled()
@@ -204,6 +208,9 @@ describe('dataRelationWorkbenchPage', () => {
     expect(apiMocks.getDataQualityIssues).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('查看异常样本需要病案读取权限')
     expect(wrapper.text()).not.toContain('00789508')
+    expect(wrapper.text()).not.toContain('执行检查')
+    await (wrapper.vm as any).runChecks()
+    expect(apiMocks.runDataQualityChecks).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
@@ -215,10 +222,8 @@ describe('dataRelationWorkbenchPage', () => {
     expect(apiMocks.getDataQualitySummary).toHaveBeenCalledTimes(1)
     expect(apiMocks.getDataQualityIssues).toHaveBeenCalledWith(300, 7)
     expect(apiMocks.runDataQualityChecks).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('数据关系工作台')
-    expect(wrapper.text()).toContain('查找病案')
-    expect(wrapper.get('label[for="relation-search-type"]').text()).toBe('查询类型')
-    expect(wrapper.get('label[for="relation-search-value"]').text()).toBe('查询值')
+    expect(wrapper.text()).toContain('病案工作台')
+    expect(wrapper.text()).not.toContain('查找病案')
     expect(wrapper.text()).toContain('98.75%')
     expect(wrapper.text()).toContain('200,000')
     expect(wrapper.text()).toContain('扫描记录')
@@ -299,11 +304,11 @@ describe('dataRelationWorkbenchPage', () => {
     expect(wrapper.text()).toContain('修复预览')
   })
 
-  it('preserves header refresh and check actions through the shared header slot', async () => {
+  it('keeps refresh and check actions next to the saved results', async () => {
     apiMocks.runDataQualityChecks.mockResolvedValue({ code: 200, data: { running: false } })
     const wrapper = mountPage()
     await flushPromises()
-    const header = wrapper.findComponent(MrrPageHeader)
+    const header = wrapper.get('.overview-stack')
     await header.findAll('button').find(button => button.text() === '刷新')!.trigger('click')
     await flushPromises()
     expect(apiMocks.getDataRelationOverview).toHaveBeenCalledTimes(2)
@@ -447,7 +452,7 @@ describe('dataRelationWorkbenchPage', () => {
     apiMocks.searchDataRelationArchives.mockRejectedValueOnce(new Error('failed'))
     await vm.searchArchives()
     await flushPromises()
-    expect(wrapper.text()).not.toContain('病案主档候选')
+    expect(wrapper.find('.archive-candidate').exists()).toBe(false)
     expect(wrapper.text()).toContain('病案查询失败')
     expect(wrapper.text()).not.toContain('当前条件未找到病案主档')
   })
@@ -536,7 +541,7 @@ describe('dataRelationWorkbenchPage', () => {
     await Promise.all([oldSearch, oldDetail])
     await flushPromises()
     expect(wrapper.text()).toContain('当前条件未找到病案主档')
-    expect(wrapper.text()).not.toContain('病案主档候选')
+    expect(wrapper.find('.archive-candidate').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('病案主档 #1')
   })
 })

@@ -20,7 +20,7 @@ const routes = [
   ['operations-center', '运维诊断中心'],
   ['statistics', '病案扫描数据统计'],
   ['statistics-archives', '病案数据'],
-  ['data-relations', '数据关系工作台'],
+  ['data-relations', '病案工作台'],
   ['ocr-batches', '历史未分类影像识别'],
 ] as const
 

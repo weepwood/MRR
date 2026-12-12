@@ -252,6 +252,16 @@ const asyncRoutes: Route.recordMainRaw[] = [
       },
       nginxBrowserRoute,
       archiveWorkbenchRoute,
+      {
+        path: '/data-relations',
+        component: () => import('@/views/data-relations/index.vue'),
+        meta: {
+          title: '数据关系工作台',
+          icon: 'i-lucide:workflow',
+          auth: ['system:read'],
+          cache: false,
+        },
+      },
       archiveEmbeddedRoute,
     ],
   },
@@ -262,16 +272,6 @@ const asyncRoutes: Route.recordMainRaw[] = [
         path: '/data-exchange',
         component: () => import('@/views/data-exchange/index.vue'),
         meta: { title: '数据导入导出', icon: 'i-lucide:arrow-left-right', auth: ['record:read', 'statistics:read'], cache: true },
-      },
-      {
-        path: '/data-relations',
-        component: () => import('@/views/data-relations/index.vue'),
-        meta: {
-          title: '数据关系工作台',
-          icon: 'i-lucide:workflow',
-          auth: ['system:read'],
-          cache: true,
-        },
       },
     ],
   },
@@ -326,12 +326,12 @@ const asyncRoutes: Route.recordMainRaw[] = [
       },
       {
         path: '/response-analysis',
-        component: () => import('@/views/response-analysis/index.vue'),
+        redirect: to => ({ path: '/monitoring', query: to.query, hash: '#response-analysis' }),
         meta: {
           title: '接口响应分析',
           icon: 'i-lucide:gauge',
           auth: ['system:read'],
-          cache: true,
+          cache: false,
         },
       },
       authenticationTestRoute,

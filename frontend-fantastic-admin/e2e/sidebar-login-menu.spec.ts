@@ -23,20 +23,22 @@ test('首次登录及刷新后，关闭手风琴时侧栏目录分别展开', as
       await expect(group('系统')).toBeVisible()
     }
     // 首页可能自动展开所在目录，先显式收起各组，确保测试初始状态一致。
-    for (const [name, child] of [['系统', '用户管理'], ['业务', '病案扫描统计'], ['数据治理', '数据关系工作台'], ['运维', '运维诊断中心']]) {
+    for (const [name, child] of [['系统', '用户管理'], ['业务', '病案扫描统计'], ['数据治理', '数据导入导出'], ['运维', '运维诊断中心']]) {
       if (await leaf(child!).isVisible()) { await group(name!).click() }
       await expect(leaf(child!)).not.toBeVisible()
     }
     await group('业务').click()
     await expect(leaf('病案扫描统计')).toBeVisible()
-    await expect(leaf('数据关系工作台')).not.toBeVisible()
+    await expect(leaf('病案工作台')).toBeVisible()
+    await expect(leaf('数据关系工作台')).toHaveCount(0)
+    await expect(leaf('数据导入导出')).not.toBeVisible()
     await expect(leaf('运维诊断中心')).not.toBeVisible()
     await group('数据治理').click()
     await expect(leaf('病案扫描统计')).toBeVisible()
-    await expect(leaf('数据关系工作台')).toBeVisible()
+    await expect(leaf('数据导入导出')).toBeVisible()
     await expect(leaf('运维诊断中心')).not.toBeVisible()
     await group('业务').click()
     await expect(leaf('病案扫描统计')).not.toBeVisible()
-    await expect(leaf('数据关系工作台')).toBeVisible()
+    await expect(leaf('数据导入导出')).toBeVisible()
   }
 })

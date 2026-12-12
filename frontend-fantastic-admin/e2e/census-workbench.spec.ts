@@ -89,7 +89,7 @@ test('影像异常归集保留无法归集组，定位仅打开候选列表', as
   await expect(pane.getByRole('heading', { name: '上架号 100001 · 异常明细' })).toBeVisible()
   await expect(pane.getByText('本页 2 条异常', { exact: true })).toBeVisible()
   await group.getByRole('button', { name: '定位病案' }).click()
-  await expect(page.getByRole('tab', { name: '病案工作台', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('tab', { name: '定位结果', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('textbox', { name: '病案查询值' })).toHaveValue('100001')
   await expect(page.getByText('低位病案号匹配', { exact: true })).toBeVisible()
   expect(searched).toBe('100001')

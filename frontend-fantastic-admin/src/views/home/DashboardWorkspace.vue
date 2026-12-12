@@ -147,8 +147,8 @@ const baseWidgetDefinitions: DashboardWidgetDefinition[] = [
   },
   {
     id: 'data-relations',
-    title: '数据关系工作台',
-    description: '检查数据库表之间的关联和数据完整性。',
+    title: '病案工作台',
+    description: '核对单份病案，查看整体关联与数据完整性。',
     icon: 'i-lucide:workflow',
     path: '/data-relations',
     permission: 'system:read',

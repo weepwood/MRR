@@ -333,7 +333,7 @@ const visibility = useDocumentVisibility()
 const refreshDescription = computed(() => {
   const mode = autoRefresh.value ? '每 15 秒自动刷新' : '自动刷新已暂停'
   const timing = lastRefresh.value ? `上次完整刷新 ${lastRefresh.value}` : '尚未完成过一次完整刷新'
-  return `${mode} · ${timing}`
+  return `运行指标${mode} · ${timing}`
 })
 // 分区级失败摘要：说明每个失败分区「最后一次取得数据的时间」或「本次会话尚未取得过数据」。
 const sectionRefreshSummary = computed(() => {
@@ -493,6 +493,8 @@ onUnmounted(pause)
         </template>
       </MrrSectionCard>
     </div>
+
+    <slot name="response" />
 
     <MrrSectionCard class="monitor-card" icon="i-lucide:clipboard-check" title="数据质量监控" description="检查结果按批次落库，Prometheus 仅采集聚合数量">
       <template #actions>

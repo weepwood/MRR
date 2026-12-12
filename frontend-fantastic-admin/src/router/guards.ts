@@ -157,7 +157,7 @@ function setupRoutes(router: Router) {
             }
           })
           routeStore.setCurrentRemoveRoutes(removeRoutes)
-          return { path: to.path, query: to.query, replace: true }
+          return { path: to.path, query: to.query, hash: to.hash, replace: true }
         }
         catch (error) {
           console.error('[Router Guard] Failed to generate routes:', error)
@@ -189,7 +189,7 @@ function setupRoutes(router: Router) {
           permissions: [],
         },
       })
-      return { path: to.path, query: to.query, replace: true }
+      return { path: to.path, query: to.query, hash: to.hash, replace: true }
     }
     else {
       const developerModeStatus = await getRuntimeDeveloperModeStatus()

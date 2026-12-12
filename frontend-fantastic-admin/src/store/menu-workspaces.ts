@@ -11,6 +11,22 @@ export const workspaces = {
       { value: '/statistics-archives', label: '病案数据', searchAliases: ['病案明细'] },
     ],
   },
+  relations: {
+    title: '病案工作台',
+    label: '病案核对与数据关系',
+    views: [
+      { value: '/archive-workbench', label: '病案核对', menuRequires: 'record:read' },
+      { value: '/data-relations', label: '关系总览', searchAliases: ['关系总览'] },
+    ],
+  },
+  monitoring: {
+    title: '系统监控',
+    label: '监控工作区',
+    views: [
+      { value: '/monitoring', label: '系统与数据库' },
+      { value: '/response-analysis', label: '接口响应分析', searchAliases: ['接口性能', '慢接口'] },
+    ],
+  },
   storage: {
     title: '文件浏览',
     label: '存储来源',
@@ -21,7 +37,7 @@ export const workspaces = {
   },
 } as const
 
-export function projectWorkspaceMenus(menus: Menu.recordMainRaw[]) {
+export function projectWorkspaceMenus(menus: Menu.recordMainRaw[], hasPermission: (permission: string) => boolean) {
   const workspaceEntry: Record<string, string> = {}
   const workspacePaths: Record<string, string[]> = {}
 
@@ -30,6 +46,12 @@ export function projectWorkspaceMenus(menus: Menu.recordMainRaw[]) {
       if (item.children) { project(item.children) }
     }
     for (const workspace of Object.values(workspaces)) {
+      // 病案核对比关系总览多需 record:read；旧书签可保留，导航和别名不可泄露入口。
+      for (const view of workspace.views) {
+        if (!('menuRequires' in view) || hasPermission(view.menuRequires)) { continue }
+        const item = items.find(item => item.path === view.value)
+        if (item) { item.meta = { ...item.meta, menu: false } }
+      }
       const paths = workspace.views.map(view => view.value)
         .filter(path => items.some(item => item.path === path && item.meta?.menu !== false))
       const entry = paths[0]

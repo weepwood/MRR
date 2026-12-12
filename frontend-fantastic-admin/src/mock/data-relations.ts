@@ -1,10 +1,12 @@
 import type { ArchiveSearchResult, RelationCoverage } from '@/api/modules/data-relations'
 import { defineFakeRoute } from 'vite-plugin-fake-server/client'
+import { demoArchiveBoxStore } from '../mock-support/archive-box-store'
 import { demoFusionPreview, demoReconciliationRows, demoStatisticsSupport } from '../mock-support/archive-reconciliation'
 import { demoCensusCommand, demoCensusCreate, demoCensusJobs, demoCensusRecheck, demoCensusReview, demoCensusReviewDecision, demoCensusRows, demoCensusShelfGroups, demoCensusShelfIssues, demoCensusSummary } from '../mock-support/census'
 import { quality } from '../mock-support/quality'
 import { demoRecords } from '../mock-support/records'
 import { boundedInt, demoError, demoOk, hoursAgo } from '../mock-support/response'
+import { demoStatisticsRows } from '../mock-support/statistics'
 
 function activeScans(id?: number) {
   return demoRecords.scans.filter(scan => scan.uploadFlag !== 0 && (id == null || scan.archiveId === id))
@@ -137,14 +139,34 @@ export default defineFakeRoute([
       }
       const scans = activeScans(archive.id)
       const numbered = scans.filter(scan => scan.pages != null)
+      // Never join synthetic inpatient records by BAH alone. The archive fixture may
+      // contain multiple scan shelves; only the exact displayed key is comparable.
+      const sameKey = (row: { bah?: string, sjh?: string }) => Boolean(archive.bah && archive.sjh
+        && /^\d+$/.test(archive.sjh) && archive.bah === row.bah && archive.sjh === row.sjh)
+      const statistics = demoStatisticsRows(demoRecords)
+        .filter(row => sameKey(row) && scans.some(scan => scan.id === row.id))
+        .map(row => ({ ...row, department: row.inpatientDepartment, relationMode: 'BAH + SJH' }))
+      const boxes = demoArchiveBoxStore.list({ bah: archive.bah, sjh: archive.sjh })
+        .filter(sameKey)
+        .map(row => ({ ...row, relationMode: 'BAH + SJH' }))
+      const comparisons = statistics.length
+        ? (['bah', 'sjh'] as const).map(field => ({
+            field: field.toUpperCase(),
+            source: 'mr_statistics',
+            comparisonScope: 'FIRST_RETURNED_SAMPLE',
+            canonicalValue: archive[field],
+            sourceValue: statistics[0][field],
+            status: 'EXACT',
+          }))
+        : []
       // This fixture has no authoritative patient foreign-key field. Never infer one from shared IDs.
       const patients = demoRecords.patients.filter(p => key(p.bah) === key(archive.bah)).slice(0, 51).map(p => ({ id: p.id, name: p.name, bah: p.bah, department: p.department, archiveId: null, relationMode: 'DEMO_BAH_SAMPLE' }))
       return demoOk({
         archive,
-        statistics: [],
+        statistics,
         patients: patients.slice(0, 50),
         patientRelation: { state: 'UNLINKED', patient: null, candidateTruncated: patients.length > 50 },
-        boxes: [],
+        boxes,
         scanSummary: {
           activeCount: scans.length,
           unlinkedCandidateCount: 0,
@@ -153,7 +175,7 @@ export default defineFakeRoute([
         },
         scanSamples: scans.map(s => ({ id: s.id, archiveId: s.archiveId, uploadFlag: s.uploadFlag, pages: s.pages, filename: s.filename, btype: s.btype, migrationStatus: s.migrationStatus, hasOss: Boolean(s.ossUrl) })),
         migrationSummary: {},
-        comparisons: [],
+        comparisons,
         warnings: ['合成演示记录，不能用于真实关联修复'],
         readOnly: true,
       })

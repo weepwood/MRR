@@ -148,7 +148,7 @@ describe('唯一基础控件归属', () => {
       'views/audit-images/components/AuditAnalytics.vue': 2, // Export capability
       'views/audit-images/index.vue': 1, // Access category
       'views/auth-test/index.vue': 1, // Permission scope
-      'views/data-relations/index.vue': 3, // Match categories and read-only scope
+      'views/data-relations/index.vue': 2, // Match categories and read-only scope
       'views/database-browse/index.vue': 2, // Privacy and page-size limits
       'views/logs/index.vue': 1, // HTTP method
       'views/nginx-browser/index.vue': 1, // Read-only scope

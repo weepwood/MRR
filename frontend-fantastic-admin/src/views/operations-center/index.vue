@@ -54,8 +54,16 @@ import DeliveryStatusCard from './DeliveryStatusCard.vue'
 const route = useRoute()
 const router = useRouter()
 const validTabs = new Set(['overview', 'diagnostics', 'image', 'integrity', 'tasks', 'permissions', 'maintenance', 'audit'])
-const initialTab = typeof route.query.tab === 'string' && validTabs.has(route.query.tab) ? route.query.tab : 'overview'
-const activeTab = ref(initialTab)
+function resolveTab(tab: unknown) {
+  return typeof tab === 'string' && validTabs.has(tab) ? tab : 'overview'
+}
+const activeTab = ref(resolveTab(route.query.tab))
+const maintenanceTabs = new Set(['maintenance', 'permissions'])
+const isMaintenance = computed(() => maintenanceTabs.has(activeTab.value))
+const workspaceOptions = [
+  { value: 'diagnosis', label: '运维诊断' },
+  { value: 'maintenance', label: '维护操作' },
+]
 
 const loading = reactive({
   overview: false,
@@ -120,7 +128,12 @@ function operationContext() {
   const epoch = userStore.sessionEpoch
   return () => pageActive && userStore.isSessionVerified && generation === operationGeneration && epoch === userStore.sessionEpoch
 }
-onActivated(() => { pageActive = true })
+onActivated(() => {
+  if (pageActive) { return }
+  pageActive = true
+  activeTab.value = resolveTab(route.query.tab)
+  void loadTab(activeTab.value)
+})
 onDeactivated(() => { pageActive = false; operationGeneration++ })
 onBeforeUnmount(() => { pageActive = false; operationGeneration++ })
 const imageForm = reactive<{ bah: string, sjh: string, imageId?: number }>({
@@ -636,13 +649,26 @@ async function navigate(path: string) {
 }
 
 async function selectTab(tab: string) {
+  const switching = isMaintenance.value !== maintenanceTabs.has(tab)
   activeTab.value = tab
-  await handleTabChange(tab)
+  const target = { query: { ...route.query, tab }, hash: route.hash }
+  const failure = await (switching ? router.push(target) : router.replace(target))
+  if (!pageActive || activeTab.value !== tab) { return }
+  if (failure) {
+    syncRoute()
+    return
+  }
+  await loadTab(tab)
 }
 
-async function handleTabChange(name: string | number) {
-  const tab = String(name)
-  await router.replace({ query: { ...route.query, tab } })
+function changeWorkspace(value: string | number | boolean) {
+  void selectTab(value === 'maintenance' ? 'maintenance' : 'overview')
+}
+
+async function loadTab(tab: string) {
+  if (tab === 'overview' && !overview.value) {
+    await loadOverview()
+  }
   if (tab === 'integrity' && !integrity.value) {
     await loadIntegrity()
   }
@@ -660,38 +686,49 @@ async function handleTabChange(name: string | number) {
   }
 }
 
-onMounted(async () => {
-  await loadOverview()
-  if (activeTab.value !== 'overview') {
-    await handleTabChange(activeTab.value)
-  }
-})
+function syncRoute() {
+  if (!pageActive || route.path !== '/operations-center') { return }
+  const tab = resolveTab(route.query.tab)
+  if (tab === activeTab.value) { return }
+  activeTab.value = tab
+  void loadTab(tab)
+}
+watch(() => [route.path, route.query.tab], syncRoute)
+onMounted(() => loadTab(activeTab.value))
 </script>
 
 <template>
   <MrrPageShell class="operations-center">
     <MrrPageHeader
+      class="mrr-workspace-header"
       title="运维诊断中心"
-      description="集中发现问题、执行维护、跳转处理、重新验证并保留操作记录。"
+      :description="isMaintenance ? '核对维护状态与权限变化，确认后再执行操作。' : '查看运行状态、排查异常并追踪操作记录。'"
     >
       <template #badge>
         <MrrStatusTag v-if="activeTab !== 'overview' && readiness && !operationPending && (activeTab !== 'maintenance' || maintenance)" :tone="modeType(readiness.mode)" :label="modeLabel(readiness.mode)" />
       </template>
       <template #actions>
-        <el-button v-if="canManage" :loading="loading.report" @click="downloadDiagnosticReport">
-          导出诊断报告
-        </el-button>
-        <el-button v-if="activeTab === 'overview'" :loading="loading.overview" :disabled="loading.diagnostics || loading.maintenance" @click="loadOverview">
-          刷新看板
-        </el-button>
-        <el-button v-if="canManage" type="primary" :loading="loading.diagnostics" :disabled="loading.overview" @click="runFullDiagnostic">
-          一键全面体检
-        </el-button>
+        <el-segmented
+          data-workspace-switch="operations" aria-label="运维工作区"
+          :model-value="isMaintenance ? 'maintenance' : 'diagnosis'" :options="workspaceOptions"
+          @update:model-value="changeWorkspace"
+        />
       </template>
     </MrrPageHeader>
 
-    <el-tabs v-model="activeTab" class="diagnostics-tabs" @keydown="handleContentTabKey" @tab-change="handleTabChange">
-      <el-tab-pane label="运维总览" name="overview">
+    <div v-if="!isMaintenance && (canManage || activeTab === 'overview')" class="toolbar-actions diagnostic-actions">
+      <el-button v-if="canManage" :loading="loading.report" @click="downloadDiagnosticReport">
+        导出诊断报告
+      </el-button>
+      <el-button v-if="activeTab === 'overview'" :loading="loading.overview" :disabled="loading.diagnostics || loading.maintenance" @click="loadOverview">
+        刷新看板
+      </el-button>
+      <el-button v-if="canManage && activeTab !== 'diagnostics'" type="primary" :loading="loading.diagnostics" :disabled="loading.overview" @click="runFullDiagnostic">
+        一键全面体检
+      </el-button>
+    </div>
+    <el-tabs :key="String(isMaintenance)" :model-value="activeTab" class="diagnostics-tabs" @keydown="handleContentTabKey" @update:model-value="selectTab(String($event))">
+      <el-tab-pane v-if="!isMaintenance" label="运维总览" name="overview">
         <div ref="dashboardRef" class="overview-dashboard" :class="{ 'overview-dashboard--compact': compactDashboard }" :aria-busy="loading.overview">
           <el-alert
             v-if="overviewFailed && overview"
@@ -990,7 +1027,7 @@ onMounted(async () => {
         </div>
       </el-tab-pane>
 
-      <el-tab-pane label="全面体检" name="diagnostics">
+      <el-tab-pane v-if="!isMaintenance" label="全面体检" name="diagnostics">
         <div class="toolbar-row">
           <span>执行数据库、迁移、存储、备份、运行时、任务和错误检查，并给出处理入口。</span>
           <el-button v-if="canManage" type="primary" :loading="loading.diagnostics" :disabled="loading.overview" @click="runFullDiagnostic">
@@ -1044,7 +1081,7 @@ onMounted(async () => {
         </template>
       </el-tab-pane>
 
-      <el-tab-pane label="图片来源诊断" name="image">
+      <el-tab-pane v-if="!isMaintenance" label="图片来源诊断" name="image">
         <!-- 条件区补标题与说明，与本页其他分区卡同一层级；原来是一张无标题的 el-card，只有三个输入框。 -->
         <MrrSectionCard title="诊断目标" description="填写病案号、上架号或图片 ID 中的任一项，查看该影像的来源解析与回退过程。">
           <el-form :model="imageForm" inline class="diagnosis-form">
@@ -1103,11 +1140,11 @@ onMounted(async () => {
         </template>
       </el-tab-pane>
 
-      <el-tab-pane label="病案数据完整性" name="integrity">
+      <el-tab-pane v-if="!isMaintenance" label="病案数据完整性" name="integrity">
         <IntegrityPanel :integrity="integrity" :loading="loading.integrity" :failed="integrityFailed" @refresh="loadIntegrity" />
       </el-tab-pane>
 
-      <el-tab-pane label="后台任务" name="tasks">
+      <el-tab-pane v-if="!isMaintenance" label="后台任务" name="tasks">
         <div class="toolbar-row">
           <div class="toolbar-actions">
             <el-select v-model="exportStatus" clearable placeholder="全部状态" class="export-status-filter">
@@ -1166,7 +1203,7 @@ onMounted(async () => {
         </el-table>
       </el-tab-pane>
 
-      <el-tab-pane label="权限矩阵" name="permissions">
+      <el-tab-pane v-if="isMaintenance" label="权限矩阵" name="permissions">
         <div class="toolbar-row">
           <el-input v-model="endpointKeyword" clearable placeholder="搜索接口、操作或权限" class="endpoint-filter" />
           <div class="toolbar-actions">
@@ -1213,7 +1250,7 @@ onMounted(async () => {
         </MrrSectionCard>
       </el-tab-pane>
 
-      <el-tab-pane label="维护模式" name="maintenance">
+      <el-tab-pane v-if="isMaintenance" label="维护模式" name="maintenance">
         <div class="toolbar-row">
           <span>主动维护用于版本升级、数据库维护和批量修复；自动降级由关键依赖检查独立控制。</span>
           <el-button :loading="loading.maintenance" :disabled="operationPending" @click="loadMaintenance(true)">
@@ -1277,7 +1314,7 @@ onMounted(async () => {
         </MrrSectionCard>
       </el-tab-pane>
 
-      <el-tab-pane label="操作审计" name="audit">
+      <el-tab-pane v-if="!isMaintenance" label="操作审计" name="audit">
         <div class="toolbar-row">
           <span>展示运维中心的写操作、失败请求和对应 requestId。</span>
           <div class="toolbar-actions">
@@ -1349,6 +1386,11 @@ onMounted(async () => {
 .issue-row p,
 .check-copy > p {
   margin: var(--mrr-space-1) 0 0;
+}
+
+.diagnostic-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .diagnostics-tabs {

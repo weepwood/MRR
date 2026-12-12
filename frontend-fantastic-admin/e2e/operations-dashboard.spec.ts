@@ -447,7 +447,7 @@ test('运维排查入口连接存储历史、运行历史与专用分析页面',
   await region.getByRole('button', { name: '重置存储事件筛选' }).click()
   await expect(region.getByRole('status')).toContainText('匹配 5 / 已加载 5')
   await grid.getByRole('button', { name: /接口性能/ }).click()
-  await expect(page).toHaveURL(/response-analysis$/)
+  await expect(page).toHaveURL(/\/monitoring#response-analysis$/)
   await expect(page.getByRole('heading', { name: '接口响应分析', exact: true })).toBeVisible()
 })
 
@@ -547,4 +547,31 @@ test('运维筛选和 Nginx 命令在四档宽度内不遮挡', async ({ page })
         && clean('.nginx-actions', 'button', 4)
     }), { message: `${width}px：同组控件不得重叠或越出容器` }).toBe(true)
   }
+})
+
+test('诊断与维护独立挂载，切换保留查询与历史，不自动执行操作', async ({ page }) => {
+  const requests: string[] = []
+  page.on('request', (request) => {
+    if (/\/api\/v1\/operations\/(?:maintenance|permission-matrix|diagnostics)/.test(request.url())) {
+      requests.push(`${request.method()} ${new URL(request.url()).pathname.replace(/^\/proxy\//, '/')}`)
+    }
+  })
+  await page.goto('/operations-center?search=sample&tab=overview')
+  const workspace = page.locator('[data-workspace-switch="operations"]')
+  await expect(page.getByRole('button', { name: '刷新看板' })).toBeEnabled()
+  await expect(page.locator('#tab-maintenance, #tab-permissions')).toHaveCount(0)
+  expect(requests).toEqual([])
+  await workspace.getByText('维护操作').click()
+  await expect(page.getByRole('tab', { name: '维护模式' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('#tab-overview, #tab-diagnostics')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '一键全面体检' })).toHaveCount(0)
+  await expect.poll(() => requests).toContain('GET /api/v1/operations/maintenance')
+  await page.getByRole('tab', { name: '权限矩阵' }).click()
+  await expect(page).toHaveURL(/search=sample&tab=permissions/)
+  await expect.poll(() => requests).toContain('GET /api/v1/operations/permission-matrix')
+  await page.goBack()
+  await expect(page.getByRole('tab', { name: '运维总览' })).toHaveAttribute('aria-selected', 'true')
+  await page.goForward()
+  await expect(page.getByRole('tab', { name: '权限矩阵' })).toHaveAttribute('aria-selected', 'true')
+  expect(requests.every(request => request.startsWith('GET '))).toBe(true)
 })

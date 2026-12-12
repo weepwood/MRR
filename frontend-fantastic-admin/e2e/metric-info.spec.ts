@@ -78,7 +78,7 @@ test('触屏信息入口可打开、关闭与外部关闭', async ({ browser, ba
     await expect(note).not.toBeVisible()
     await info.tap()
     await expect(note).toBeVisible()
-    await page.getByRole('heading', { name: '数据关系工作台' }).tap()
+    await page.getByRole('heading', { name: '病案工作台' }).tap()
     await expect(note).not.toBeVisible()
   }
   finally {

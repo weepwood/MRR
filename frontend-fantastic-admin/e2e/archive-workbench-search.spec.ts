@@ -68,18 +68,56 @@ test('检索请求反馈与真实请求一致，重复 Enter 不重发且新条�
   finally { release() }
   await expect(input).toHaveValue('26070001')
 })
-test('旧工作台标注字段与查询按钮同底边，窄屏无横向溢出', async ({ page }) => {
+test('旧工作台进入统一检索栏，字段与查询按钮对齐，窄屏无横向溢出', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/data-relations')
-  await page.getByRole('tab', { name: '病案工作台', exact: true }).click()
+  await page.getByRole('radiogroup', { name: '病案核对与数据关系' }).getByText('病案核对').click()
   const filter = page.locator('.archive-search-filter')
   await expect(filter).toBeVisible()
   await expect.poll(() => filter.evaluate((el) => {
     const boxes = [...el.querySelectorAll('.el-select__wrapper, .el-input__wrapper, .mrr-filter-bar__actions > .el-button')].map(node => node.getBoundingClientRect())
-    return boxes.length === 3 && boxes.every(b => Math.abs(b.bottom - boxes[0]!.bottom) <= 1 && Math.abs(b.height - boxes[0]!.height) <= 1)
+    return boxes.length === 3 && boxes.every(b => Math.abs(b.left - boxes[0]!.left) <= 1 && Math.abs(b.width - boxes[0]!.width) <= 1 && Math.abs(b.height - boxes[0]!.height) <= 1)
   })).toBe(true)
   await page.setViewportSize({ width: 375, height: 900 })
   await expect.poll(() => filter.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   await expect(page.getByRole('textbox', { name: '病案查询值' })).toBeVisible()
   await expect(page.getByRole('button', { name: '查询', exact: true })).toBeVisible()
+})
+
+test('仅有系统读取权打开旧病案核对链接不请求单案，转到关系总览不能发起检查', async ({ page }) => {
+  await page.route('**/api/v1/auth/me', route => route.fulfill({
+    json: { code: 200, data: { id: 95, roleCode: 'READER', username: 'synthetic', status: 'active', permissions: ['system:read'] } },
+  }))
+  const requests: string[] = []
+  page.on('request', req => requests.push(new URL(req.url()).pathname))
+  await page.goto('/archive-workbench')
+  await expect(page.getByText('病案核对需要病案读取权限')).toBeVisible()
+  await expect(page.getByRole('textbox', { name: '病案查询值' })).toHaveCount(0)
+  expect(requests.some(path => path.includes('/system/data-relations/') || path.includes('/system/data-quality/'))).toBe(false)
+  await page.getByRole('link', { name: '查看关系总览' }).click()
+  await expect(page.getByRole('tab', { name: '关联覆盖' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '执行检查' })).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: '修复工单' })).toHaveCount(0)
+  expect(requests.some(path => path.includes('/data-relations/archives') || path.includes('/data-quality/issues'))).toBe(false)
+})
+
+test('只读双权限的合成病案示例使用真实 Mock 链路，统计和装箱均核对 BAH + SJH', async ({ page }) => {
+  await page.route('**/api/v1/auth/me', route => route.fulfill({
+    json: { code: 200, data: { id: 96, roleCode: 'READER', username: 'synthetic', status: 'active', permissions: ['system:read', 'record:read'] } },
+  }))
+  await page.goto('/archive-workbench')
+  await expect(page.getByRole('group', { name: '合成演示病案' }).getByRole('button')).toHaveCount(3)
+  await page.getByRole('button', { name: /常规核对 · 26070000/ }).click()
+  await expect(page.getByText('病案主档 #1', { exact: true })).toBeVisible()
+  await expect(page.getByRole('tab', { name: '统计记录 (1)' })).toBeVisible()
+  await expect(page.getByText('BAH + SJH', { exact: true }).first()).toBeVisible()
+  await page.getByRole('tab', { name: '装箱记录 (1)' }).click()
+  await expect(page.getByRole('cell', { name: 'DEMO-BOX-001' }).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: '修复工单' })).toHaveCount(0)
+  await page.getByRole('radiogroup', { name: '病案核对与数据关系' }).getByText('关系总览').click()
+  await expect(page.getByRole('tab', { name: '关联覆盖' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '执行检查' })).toHaveCount(0)
+  await page.goBack()
+  await expect(page.getByRole('textbox', { name: '病案查询值' })).toHaveValue('')
+  await expect(page.getByText('病案主档 #1', { exact: true })).toHaveCount(0)
 })

@@ -1,6 +1,7 @@
 package com.zjcxph.imgapi.service;
 
 import com.zjcxph.imgapi.dto.resp.DataExchangeImportResult;
+import com.zjcxph.imgapi.service.importer.ArchiveImportClaimCheck;
 import com.zjcxph.imgapi.service.importer.DataExchangeImportSupport;
 import com.zjcxph.imgapi.service.importer.TabularImportFileReader;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -116,10 +117,14 @@ public class StatisticsDataExchangeService {
             if (uniqueRows.containsKey(fingerprint)) {
                 fileDuplicateRows++;
             } else {
-                uniqueRows.put(fingerprint, row.withSequence(uniqueRows.size() + 1));
+                uniqueRows.put(fingerprint, row);
             }
         }
 
+        if (!errors.hasErrors()) {
+            ArchiveImportClaimCheck.validate(uniqueRows.values().stream()
+                    .map(r -> new ArchiveImportClaimCheck.Claim(r.sourceRow(), r.bah(), r.sjh())).toList(), errors);
+        }
         if (errors.hasErrors()) {
             return result(
                     file,
@@ -135,7 +140,10 @@ public class StatisticsDataExchangeService {
             );
         }
 
-        ImportOutcome outcome = stageAndImport(new ArrayList<>(uniqueRows.values()), dryRun);
+        ImportOutcome outcome = stageAndImport(new ArrayList<>(uniqueRows.values()), dryRun, errors);
+        if (errors.hasErrors()) {
+            return result(file, parsed.encoding(), dryRun, false, totalRows, uniqueRows.size(), 0, 0, fileDuplicateRows, errors);
+        }
         // Existing import triggers/upserts can change master identity even when
         // no scan row was directly written. Never evict before commit.
         if (!dryRun && !uniqueRows.isEmpty()) {
@@ -209,7 +217,7 @@ public class StatisticsDataExchangeService {
             return null;
         }
         return new StatisticsImportRow(
-                0,
+                rowNumber,
                 bah,
                 cid,
                 openerNo,
@@ -224,7 +232,7 @@ public class StatisticsDataExchangeService {
         );
     }
 
-    private ImportOutcome stageAndImport(List<StatisticsImportRow> rows, boolean dryRun) {
+    private ImportOutcome stageAndImport(List<StatisticsImportRow> rows, boolean dryRun, DataExchangeImportSupport.ErrorCollector errors) {
         if (rows.isEmpty()) {
             return new ImportOutcome(0, 0, 0);
         }
@@ -233,7 +241,8 @@ public class StatisticsDataExchangeService {
         jdbcTemplate.execute("drop table if exists pg_temp.mrr_statistics_import_stage");
         jdbcTemplate.execute("""
                 create temporary table mrr_statistics_import_stage (
-                    seq integer not null,
+                    source_row integer not null,
+                    existing_anchor boolean not null default false,
                     bah text,
                     cid text,
                     openerno text,
@@ -251,7 +260,7 @@ public class StatisticsDataExchangeService {
         jdbcTemplate.batchUpdate(
                 """
                         insert into pg_temp.mrr_statistics_import_stage
-                        (seq, bah, cid, openerno, archive_date, archive_type, pages, sjh,
+                        (source_row, bah, cid, openerno, archive_date, archive_type, pages, sjh,
                          patientname, inpatientdepartment, patientid, dischargedate)
                         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
@@ -265,6 +274,8 @@ public class StatisticsDataExchangeService {
                     sjh = app.normalize_medical_record_code(sjh)
                 """);
 
+        ArchiveImportClaimCheck.validateExisting(jdbcTemplate, ArchiveImportClaimCheck.Stage.STATISTICS, dryRun, errors);
+        if (errors.hasErrors()) return new ImportOutcome(0, 0, 0);
         int updatedRows = queryCount("""
                 select count(*)
                 from pg_temp.mrr_statistics_import_stage s
@@ -273,9 +284,8 @@ public class StatisticsDataExchangeService {
                       select 1 from mr_statistics t where t.sjh = s.sjh
                   )
                 """);
-        int databaseDuplicates = queryCount("""
-                select count(*)
-                from pg_temp.mrr_statistics_import_stage s
+        int databaseDuplicates = jdbcTemplate.update("""
+                update pg_temp.mrr_statistics_import_stage s set existing_anchor=true
                 where s.sjh is null
                   and exists (
                       select 1
@@ -293,6 +303,21 @@ public class StatisticsDataExchangeService {
                         and app.try_parse_date(t.dischargedate) is not distinct from s.dischargedate
                   )
                 """);
+        // Only a byte-for-byte equivalent normalized registration is a replay. A new
+        // anchor must never create a second master for an existing effective shelf.
+        jdbcTemplate.query("""
+                WITH pending AS (
+                    SELECT source_row,bah,count(*) OVER (PARTITION BY app.numeric_code_key(bah)) AS claims
+                    FROM pg_temp.mrr_statistics_import_stage
+                    WHERE sjh IS NULL AND NOT existing_anchor
+                )
+                SELECT p.source_row FROM pending p
+                CROSS JOIN LATERAL app.resolve_archive_identity_v1(p.bah,NULL) r
+                WHERE p.claims>1 OR r.resolution_state<>'NO_MATCH'
+                ORDER BY p.source_row
+                """, (org.springframework.jdbc.core.RowCallbackHandler) row ->
+                errors.add(row.getInt(1), "bah", "无上架号登记存在重复或身份冲突，请先核实主档", ""));
+        if (errors.hasErrors()) return new ImportOutcome(0, 0, 0);
         int insertedRows = rows.size() - updatedRows - databaseDuplicates;
 
         if (!dryRun) {
@@ -337,24 +362,9 @@ public class StatisticsDataExchangeService {
                             select 1 from mr_statistics t where t.sjh = s.sjh
                         )
                     ) or (
-                        s.sjh is null
-                        and not exists (
-                            select 1
-                            from mr_statistics t
-                            where t.sjh is null
-                              and t.bah is not distinct from s.bah
-                              and t.cid is not distinct from s.cid
-                              and t.openerno is not distinct from s.openerno
-                              and app.try_parse_date(t.date) is not distinct from s.archive_date
-                              and coalesce(nullif(btrim(t.type), ''), '未扫描') is not distinct from s.archive_type
-                              and t.pages is not distinct from s.pages
-                              and t.patientname is not distinct from s.patientname
-                              and t.inpatientdepartment is not distinct from s.inpatientdepartment
-                              and t.patientid is not distinct from s.patientid
-                              and app.try_parse_date(t.dischargedate) is not distinct from s.dischargedate
-                        )
+                        s.sjh is null and not s.existing_anchor
                     )
-                    order by s.seq
+                    order by s.source_row
                     """);
         }
 
@@ -362,7 +372,7 @@ public class StatisticsDataExchangeService {
     }
 
     private void bindRow(PreparedStatement statement, StatisticsImportRow row) throws SQLException {
-        statement.setInt(1, row.sequence());
+        statement.setInt(1, row.sourceRow());
         statement.setString(2, row.bah());
         statement.setString(3, row.cid());
         statement.setString(4, row.openerNo());
@@ -414,7 +424,7 @@ public class StatisticsDataExchangeService {
     }
 
     private record StatisticsImportRow(
-            int sequence,
+            int sourceRow,
             String bah,
             String cid,
             String openerNo,
@@ -427,23 +437,6 @@ public class StatisticsDataExchangeService {
             String patientId,
             LocalDate dischargeDate
     ) {
-        StatisticsImportRow withSequence(int sequence) {
-            return new StatisticsImportRow(
-                    sequence,
-                    bah,
-                    cid,
-                    openerNo,
-                    archiveDate,
-                    type,
-                    pages,
-                    sjh,
-                    patientName,
-                    inpatientDepartment,
-                    patientId,
-                    dischargeDate
-            );
-        }
-
         String fingerprint() {
             return String.join("\u0001", Arrays.asList(
                     DataExchangeImportSupport.value(bah),

@@ -22,6 +22,14 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend-repo"
 SCOPES = {
     "all": (),
+    "archive-history": (
+        "-Dtest=ScanServiceArchiveLookupTest,ScanServiceCacheTest,ArchiveExportSummaryServiceTest,ScanServiceImplTest,ArchiveImportClaimCheckTest,ArchiveIdentityCacheInvalidationTest,ArchiveImportFileConflictTest,ScanDataExchangeServiceTest",
+        "-Dit.test=ArchiveLookupBoundaryPostgresqlIT,ArchiveExportSummaryPostgresqlIT,LargeArchiveScanCachePostgresqlIT,"
+        "RepairOrderTransactionPostgresqlIT,DataQualityRepairOrderPostgresqlIT,ArchiveLinkRefreshPostgresqlIT,"
+        "DataExchangeValidationPostgresqlIT,ArchiveReadModelPostgresqlIT,CoreDataExchangePostgresqlIT,"
+        "MedicalRecordImportBoundaryPostgresqlIT,StatisticsImportRollbackPostgresqlIT,"
+        "MedicalImportAuthorizationPostgresqlIT,ScanImportCacheInvalidationPostgresqlIT",
+    ),
     "route04-pool": (
         "-Dtest=ArchiveReadModelTest,ArchiveReadSummaryV1Test",
         "-Dit.test=ArchiveMixedSoakExperiment",

@@ -2,19 +2,65 @@ package com.zjcxph.imgapi.service.importer;
 
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
 
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
+
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
 /**
- * Detects conflicting identity claims inside one parsed import file, before staging.
+ * Rejects conflicting file claims and collisions with existing identity records.
  * This is not a database resolver, source authority check, or permission decision.
  */
 public final class ArchiveImportClaimCheck {
     private ArchiveImportClaimCheck() {}
 
     public record Claim(int sourceRow, String bah, String sjh) {}
+
+    public enum Stage {
+        SCAN("mrr_scan_import_stage"), BOX("mrr_archive_box_import_stage"), STATISTICS("mrr_statistics_import_stage");
+        final String table;
+        Stage(String table) { this.table = table; }
+    }
+
+    /** All three imports take this transaction lock before resolving or creating masters.
+     * Standalone SQL and legacy writers do not participate. Never infer write authority here. */
+    public static void validateExisting(JdbcTemplate jdbc, Stage stage, boolean dryRun, DataExchangeImportSupport.ErrorCollector errors) {
+        if (!dryRun) jdbc.execute("select pg_advisory_xact_lock(hashtext('mrr.archive.identity.import'))");
+        String statistics = stage == Stage.STATISTICS ? """
+            OR EXISTS (
+                SELECT 1 FROM app.mr_statistics t LEFT JOIN app.mr_archive a ON a.id=t.archive_id
+                WHERE app.numeric_code_key(t.sjh)=app.numeric_code_key(s.sjh)
+                  AND (t.sjh IS DISTINCT FROM s.sjh OR t.bah IS DISTINCT FROM s.bah
+                       OR (t.archive_id IS NOT NULL AND (a.id IS NULL OR a.sjh IS DISTINCT FROM s.sjh
+                           OR a.bah IS DISTINCT FROM s.bah)))
+            )
+            """ : "";
+        // An equivalent but differently formatted SJH would be inserted as a new raw key.
+        // Do not silently change the original codes, which may also locate image files.
+        jdbc.query("""
+                SELECT s.source_row FROM pg_temp.%s s
+                WHERE s.sjh IS NOT NULL AND (
+                    EXISTS (
+                        SELECT 1 FROM app.mr_archive a
+                        WHERE app.numeric_code_key(a.sjh)=app.numeric_code_key(s.sjh)
+                          AND (a.sjh IS DISTINCT FROM s.sjh
+                               OR (a.bah IS NOT NULL AND s.bah IS NOT NULL
+                                   AND app.numeric_code_key(a.bah) IS DISTINCT FROM app.numeric_code_key(s.bah)))
+                    )
+                    OR EXISTS (
+                        SELECT 1 FROM app.mr_archive a
+                        WHERE app.numeric_code_key(s.sjh) ~ '^[1-9][0-9]{0,6}$'
+                          AND app.numeric_code_key(a.bah)=app.numeric_code_key(s.sjh)
+                          AND a.sjh IS NULL
+                    )
+                    %s
+                ) ORDER BY s.source_row
+                """.formatted(stage.table, statistics), (RowCallbackHandler) row ->
+                errors.add(row.getInt(1), "bah/sjh", "与现有病案身份或原始编号冲突，请先核实关联", ""));
+    }
 
     private static final class Group {
         private String bahKey;

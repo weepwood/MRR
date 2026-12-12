@@ -24,6 +24,16 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
     @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     @Test
+    void approvalRechecksImplicitShelfAgainstNewExplicitClaim() {
+        var service = service(true);
+        var order = service.propose(fixture(), 11L);
+        jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000045','07654321')");
+        assertThatThrownBy(() -> service.approve(order.id(),12L)).hasMessageContaining("候选主档");
+        assertThat(service.get(order.id()).status()).isEqualTo("PROPOSED");
+        assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,order.scanId())).isNull();
+    }
+
+    @Test
     void approvalRequiresSeparateActorAndRechecksCurrentCandidate() {
         long issue = fixture();
         var service = service(true);

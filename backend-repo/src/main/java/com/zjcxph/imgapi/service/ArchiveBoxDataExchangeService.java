@@ -275,6 +275,7 @@ public class ArchiveBoxDataExchangeService {
                 JDBC_BATCH_SIZE,
                 this::bindRow
         );
+        ArchiveImportClaimCheck.validateExisting(jdbcTemplate, ArchiveImportClaimCheck.Stage.BOX, dryRun, errors);
         resolveExistingArchives();
 
         jdbcTemplate.query("""

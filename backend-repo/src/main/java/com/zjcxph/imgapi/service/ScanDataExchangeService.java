@@ -265,6 +265,7 @@ public class ScanDataExchangeService {
                 JDBC_BATCH_SIZE,
                 this::bindRow
         );
+        ArchiveImportClaimCheck.validateExisting(jdbcTemplate, ArchiveImportClaimCheck.Stage.SCAN, dryRun, errors);
         resolveExistingArchives();
 
         jdbcTemplate.query("""

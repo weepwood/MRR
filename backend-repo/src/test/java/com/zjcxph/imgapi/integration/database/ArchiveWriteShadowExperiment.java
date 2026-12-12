@@ -99,6 +99,27 @@ class ArchiveWriteShadowExperiment extends PostgresqlIntegrationTestSupport {
         }
         return result;
     }
+    // The old four-row fixture now fails preflight. Keep its original shadow plan,
+    // verify rejection in both modes, then simulate a reviewed correction between
+    // planning and commit. The comparison must still detect the changed target.
+    void rejectedPreview(Family family, MockMultipartFile input) {
+        var before=snapshot();
+        for(boolean dry:List.of(true,false)){
+            var result=actual(family,input,dry);
+            assertThat(result.canImport()).isFalse();
+            assertThat(result.errors()).extracting("rowNumber").containsExactly(3,5);
+            assertThat(snapshot()).isEqualTo(before);
+        }
+    }
+    void correctFixture(){
+        assertThat(db.update("UPDATE app.mr_archive SET sjh='7654099' WHERE sjh='7654002'")).isOne();
+        assertThat(db.update("UPDATE app.mr_archive SET bah='10100004' WHERE sjh='7654004'")).isOne();
+    }
+    // A later historical code correction still clears the FK via the real scan trigger.
+    void simulateLegacyDrift(Family family) {
+        if(family==Family.SCAN)
+            assertThat(db.update("UPDATE app.mr_scan SET bah='10199999' WHERE filename='4.jpg'")).isOne();
+    }
     record Run(DataExchangeImportResult legacy,Map<String,List<String>> state,List<Comparison> comparisons){}
     Run run(Family family,boolean shadow,boolean commit){
         return tx().execute(t->{
@@ -108,7 +129,7 @@ class ArchiveWriteShadowExperiment extends PostgresqlIntegrationTestSupport {
             List<Plan> plans=List.of();
             if(shadow){
                 var before=snapshot();
-                assertThat(actual(family,input,true).canImport()).isTrue();
+                rejectedPreview(family,input);
                 plans=probe.plan(family);
                 assertThat(plans).hasSize(4);
                 assertThat(snapshot()).isEqualTo(before);
@@ -116,12 +137,14 @@ class ArchiveWriteShadowExperiment extends PostgresqlIntegrationTestSupport {
                 // OFF must not touch missing staging tables or register anything.
                 assertThat(probe.plan(family)).isEmpty();
             }
+            correctFixture();
             var legacy=actual(family,input,false);
             assertThat(legacy.canImport()).isTrue();
             assertThat(legacy.validRows()).isEqualTo(4);
             assertThat(legacy.insertedRows()).isEqualTo(4);
             assertThat(count(family.table)).isEqualTo(4);
             assertThat(count("mr_archive")).isEqualTo(5);
+            simulateLegacyDrift(family);
             var state=snapshot();
             var comparisons=probe.compare(family,plans);
             UUID batch=UUID.randomUUID();
@@ -178,9 +201,11 @@ class ArchiveWriteShadowExperiment extends PostgresqlIntegrationTestSupport {
     void comparisonMismatchAndRegistrationFailureAreIsolated(Family family){
         tx().executeWithoutResult(t->{
             fixtures();var input=file(family,false);
-            assertThat(actual(family,input,true).canImport()).isTrue();
+            rejectedPreview(family,input);
             var probe=new ArchiveWriteShadowProbe(db,true);var plans=probe.plan(family);
+            correctFixture();
             assertThat(actual(family,input,false).canImport()).isTrue();
+            simulateLegacyDrift(family);
             var before=snapshot();
             var save=t.createSavepoint();
             db.update("UPDATE pg_temp."+family.stage+" SET archive_id=NULL WHERE source_row=2");
@@ -293,7 +318,7 @@ class ArchiveWriteShadowExperiment extends PostgresqlIntegrationTestSupport {
         var off=run(family,false,false);
         tx().executeWithoutResult(t->{
             fixtures();
-            assertThat(actual(family,input,true).canImport()).isTrue();
+            rejectedPreview(family,input);
             var probe=new ArchiveWriteShadowProbe(db,true);
             var failed=isolated(t,()->{
                 db.execute("ALTER TABLE pg_temp."+family.stage+" RENAME TO hidden_w4_stage");
@@ -302,7 +327,9 @@ class ArchiveWriteShadowExperiment extends PostgresqlIntegrationTestSupport {
             assertThat(failed.outcome()).isEqualTo(Outcome.QUERY_OR_REGISTRATION_FAILED);
             recordFailure(query,family,"PLAN",failed.outcome());
             // No shadow retry: the ordinary writer must commit even without a plan.
+            correctFixture();
             assertThat(actual(family,input,false)).isEqualTo(off.legacy());
+            simulateLegacyDrift(family);
             assertThat(snapshot()).isEqualTo(off.state());
         });
         assertThat(snapshot()).isEqualTo(off.state());
@@ -312,11 +339,13 @@ class ArchiveWriteShadowExperiment extends PostgresqlIntegrationTestSupport {
         for(String table:TABLES)db.update("DELETE FROM app."+table);
         tx().executeWithoutResult(t->{
             fixtures();
-            assertThat(actual(family,input,true).canImport()).isTrue();
+            rejectedPreview(family,input);
             var probe=new ArchiveWriteShadowProbe(db,true);
             var plans=probe.plan(family);
             assertThat(plans).hasSize(4);
+            correctFixture();
             assertThat(actual(family,input,false)).isEqualTo(off.legacy());
+            simulateLegacyDrift(family);
             var before=snapshot();
             var differences=probe.compare(family,plans);
             var attempt=isolated(t,()->{
@@ -369,6 +398,44 @@ class ArchiveWriteShadowExperiment extends PostgresqlIntegrationTestSupport {
             return new ConcurrentResult(pid,batch,comparison);
         });}finally{AuthContext.clear();}
     }
+    @Test void defaultIsolationRechecksAliasAfterCompetingImportCommits() throws Exception {
+        var pool=Executors.newSingleThreadExecutor();
+        var boxPid=new AtomicInteger();
+        var started=new CountDownLatch(1);
+        try {
+            var pending=new TransactionTemplate(manager).execute(t->{
+                assertThat(db.queryForObject("SHOW transaction_isolation",String.class)).isEqualTo("read committed");
+                assertThat(actual(Family.SCAN,exactFile(Family.SCAN,1,700,10,false),false).insertedRows()).isOne();
+                var result=pool.submit(()->{
+                    var session=new AuthSession();session.setId(actor);AuthContext.setCurrentUser(session);
+                    try {
+                        return new TransactionTemplate(manager).execute(status->{
+                            boxPid.set(db.queryForObject("SELECT pg_backend_pid()",Integer.class));
+                            var input=exactFile(Family.BOX,1,700,10,true);
+                            assertThat(actual(Family.BOX,input,true).canImport()).isTrue();
+                            started.countDown();
+                            return actual(Family.BOX,input,false);
+                        });
+                    } finally {AuthContext.clear();}
+                });
+                await(started);
+                long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
+                while(System.nanoTime()<deadline) {
+                    if(Boolean.TRUE.equals(db.queryForObject("SELECT pg_backend_pid()=ANY(pg_blocking_pids(?))",Boolean.class,boxPid.get())))
+                        return result;
+                    java.util.concurrent.locks.LockSupport.parkNanos(10_000_000);
+                }
+                throw new AssertionError("Expected competing import to wait");
+            });
+            var rejected=pending.get(10,TimeUnit.SECONDS);
+            assertThat(rejected.canImport()).isFalse();
+            assertThat(rejected.errors()).extracting("rowNumber").containsExactly(2);
+            assertThat(count("mr_archive")).isOne();
+            assertThat(count("mr_scan")).isOne();
+            assertThat(count("mr_archive_box_record")).isZero();
+        } finally {pool.shutdownNow();assertThat(pool.awaitTermination(15,TimeUnit.SECONDS)).isTrue();}
+    }
+
     @Test void concurrentCrossSourceSnapshotsAndFinalReconciliation() throws Exception {
         for(int round=0;round<4;round++){
             boolean alias=round%2==1;

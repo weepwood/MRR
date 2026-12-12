@@ -31,16 +31,16 @@ class LegacyWriteDifferentialExperiment extends PostgresqlIntegrationTestSupport
         new Case("LC01","123",null,"123",null,null,null,"A","A","UNIQUE_MATCH"),
         new Case("LC02","123",null,"000123",null,null,null,"NONE","A","UNIQUE_MATCH"),
         new Case("LC03","123","123","123",null,null,null,"NONE","REJECT","UNIQUE_MATCH"),
-        new Case("LC04","123","456","123","456",null,null,"A","A","CODE_CONFLICT"),
-        new Case("LC05","123",null,"123","456",null,null,"A","A","CODE_CONFLICT"),
-        new Case("LC06","123",null,"123",null,"10000001","123","A","A","AMBIGUOUS"),
-        new Case("LC07","123","123","123",null,"123","123","B","B","AMBIGUOUS"),
-        new Case("LC08","10000001","1234","10000001","1234","1234",null,"A","A","AMBIGUOUS"),
+        new Case("LC04","123","456","123","456",null,null,"A","REJECT","CODE_CONFLICT"),
+        new Case("LC05","123",null,"123","456",null,null,"A","REJECT","CODE_CONFLICT"),
+        new Case("LC06","123",null,"123",null,"10000001","123","A","REJECT","AMBIGUOUS"),
+        new Case("LC07","123","123","123",null,"123","123","B","REJECT","AMBIGUOUS"),
+        new Case("LC08","10000001","1234","10000001","1234","1234",null,"A","REJECT","AMBIGUOUS"),
         new Case("LC09","10000001","456","10000001","456",null,null,"A","REJECT","UNIQUE_MATCH"),
         new Case("LC10","10000001","000456","10000001","456",null,null,"NONE","A","UNIQUE_MATCH"),
         new Case("LC11","10000001","4567","10000002","4567",null,null,"A","REJECT","CODE_CONFLICT"),
-        new Case("LC12","0",null,"0",null,null,null,"A","A","INVALID_CODE"),
-        new Case("LC13","10000001","9223372036854775808","10000001","9223372036854775808",null,null,"A","A","INVALID_CODE"),
+        new Case("LC12","0",null,"0",null,null,null,"A","REJECT","INVALID_CODE"),
+        new Case("LC13","10000001","9223372036854775808","10000001","9223372036854775808",null,null,"A","REJECT","INVALID_CODE"),
         new Case("LC14",null,"4567","10000001","4567",null,null,"A","REJECT","SHELF_ONLY_CANDIDATE"));
     @BeforeEach void guard(){
         assertThat(Boolean.getBoolean("mrr.test.w1.synthetic")).isTrue();

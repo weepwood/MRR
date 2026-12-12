@@ -267,12 +267,14 @@ class ArchiveStatisticsDecouplingExperiment extends PostgresqlIntegrationTestSup
         db.update("INSERT INTO app.mr_statistics(archive_id,bah,sjh,pages) VALUES (?,?,?,5)",id,"10300008","7900008");
         var before=protectedRows();var source=full("mr_statistics");
         var input=file(row("10300009","7900008","changed"),row("10300010","7900010","new"));
-        assertThatThrownBy(()->tx().executeWithoutResult(t->{
+        tx().executeWithoutResult(t->{
             activate();
-            assertThat(actual(input,true).canImport()).isTrue();
-            actual(input,false);
-        })).isInstanceOfSatisfying(DataAccessException.class,e->
-            assertThat(e.getMostSpecificCause()).isInstanceOfSatisfying(SQLException.class,x->assertThat(x.getSQLState()).isEqualTo("23514")));
+            assertThat(actual(input,true).canImport()).isFalse();
+            assertThat(actual(input,false).canImport()).isFalse();
+            // Exercise the trigger independently even though the importer now rejects the file first.
+            rejected(t,"23514","UPDATE app.mr_statistics SET bah='10300009' WHERE archive_id=?",id);
+            restore();
+        });
         assertThat(protectedRows()).isEqualTo(before);assertThat(full("mr_statistics")).isEqualTo(source);
         verifyNoInteractions(caches);
         System.out.println("W4_STATS_BATCH rejected=1 input_rows=2 residual=0");

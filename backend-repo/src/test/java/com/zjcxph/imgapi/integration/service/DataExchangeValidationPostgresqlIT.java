@@ -130,6 +130,39 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
+    void newStatisticsAnchorCannotDuplicateAnImplicitOrExplicitShelf(boolean dryRun) throws Exception {
+        jdbc.update("INSERT INTO app.mr_archive(bah) VALUES ('8421')");
+        jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000422','8422')");
+        var result = statistics.importStatistics(csv(STATISTICS_HEADERS
+                + "00008421,C01,U01,2024-02-29,合成病案,1,,合成患者,,,\n"
+                + "8422,C01,U01,2024-02-29,合成病案,1,,合成患者,,,\n"),dryRun);
+        assertThat(result.canImport()).isFalse();
+        assertThat(result.errors()).extracting("rowNumber").containsExactly(2,3);
+        assertThat(count("mr_statistics")).isZero();
+        assertThat(count("mr_archive")).isEqualTo(2);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void existingIdentityCannotBeReplacedByStatisticsOrDuplicatedByImport(boolean dryRun) throws Exception {
+        jdbc.update("INSERT INTO app.mr_statistics(bah,sjh,pages) VALUES ('10000421','00008421',2)");
+        var result = statistics.importStatistics(csv(STATISTICS_HEADERS
+                + "10000422,C01,U01,2024-02-29,合成病案,1,00008421,合成患者,,,\n"), dryRun);
+        assertThat(result.canImport()).isFalse();
+        assertThat(result.errors()).singleElement().satisfies(error -> assertThat(error.rowNumber()).isEqualTo(2));
+        assertThat(jdbc.queryForObject("SELECT bah FROM app.mr_archive",String.class)).isEqualTo("10000421");
+        assertThat(jdbc.queryForObject("SELECT pages FROM app.mr_statistics",Integer.class)).isEqualTo(2);
+        var scan = scans.importScans(csv("sjh,bah,brxh,folder,filename,btype,filesize\n8421,10000421,,synthetic,1.jpg,0,10\n"),dryRun);
+        var box = boxes.importArchiveBoxes(csv("bah,sjh,box_no,expected_box_no,status,remark\n10000421,8421,A,A,NORMAL,\n"),dryRun);
+        assertThat(scan.canImport()).isFalse();
+        assertThat(box.canImport()).isFalse();
+        assertThat(count("mr_scan")).isZero();
+        assertThat(count("mr_archive_box_record")).isZero();
+        assertThat(count("mr_archive")).isOne();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
     void rejectsEntirePatientFileWithInvalidDate(boolean dryRun) throws Exception {
         var result = patients.importPatients(csv(PATIENT_HEADERS
                 + "TEST001,合成患者,,2024-02-29,2024-02-29 12:00,,,\n"

@@ -727,7 +727,13 @@ public class DataQualityRepairOrderService {
         if (matches.size()!=1 || !com.zjcxph.imgapi.utils.MedicalRecordCodeUtils.toSearchTerm(bah).equals(
                 com.zjcxph.imgapi.utils.MedicalRecordCodeUtils.toSearchTerm(Objects.toString(matches.getFirst().get("bah"),""))))
             throw conflict("候选主档不唯一或编号冲突");
-        return target(((Number)matches.getFirst().get("id")).longValue());
+        long targetId = ((Number) matches.getFirst().get("id")).longValue();
+        // Keep the legacy restrictions and also check competing implicit/explicit shelf claims.
+        Long canonical = jdbc.queryForObject(
+                "SELECT archive_id FROM app.resolve_archive_identity_v1(?,?)",
+                Long.class, row.bah(), row.sjh());
+        if (!Objects.equals(canonical, targetId)) throw conflict("候选主档不唯一或编号冲突");
+        return target(targetId);
     }
 
     private void recheck(State s, boolean applied) {

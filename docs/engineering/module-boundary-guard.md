@@ -2,6 +2,8 @@
 
 关联 #362；风险 P1（用户身份隔离的兼容重构）。
 
+## 历史批次
+
 本批将 `ArchiveSearchHistoryController` 的数据访问与计数归一化移入 `ArchiveSearchHistoryService`，Controller 保留参数、协议、权限注解和当前会话身份提取。请求与响应使用 DTO，客户端旧的 id/userId/数据库时间字段被忽略；主键由数据库生成，userId 由真实会话提供。路径、响应字段、失败消息、已有收藏归属 SQL 均保持兼容。未修改 Mapper、SQL、事务或 Flyway。
 
 验证覆盖空查询拒绝、失败查询计数、默认时间、负数归一化、可信用户归属、未登录拒绝、旧客户端伪造身份字段被忽略及收藏更新限定用户。
@@ -11,3 +13,28 @@
 这是可执行的有限规则，不是完整 Java/TypeScript 语义分析；不声称能检测反射、动态拼接或所有间接依赖。暂不改造剩余复杂 Controller、大表查询、审计、OCR 和既有接口，以独立问题继续处理，避免本批扩大。
 
 回滚可独立撤销本批，恢复原 Controller；不需要数据库回滚。Java DTO 保持现有 JSON 结构，测试直接验证旧请求字段与可信身份边界。
+
+## 2026-12-12 第一阶段，控制器与数据访问分离
+
+P1，#362，统一开发分支 `integration/local-development`，从 `ca1d54c2` 到 `b442ccaa`。本机 Codex AI 自审，未推送。以上历史 Mapper 例外已全部撤销。沿用现有服务和静态检查，不引入框架，不改变事务、权限注解、操作审计、数据库或部署。
+
+| 入口 | 职责与兼容边界 |
+| --- | --- |
+| PatientController | PatientService 负责分页、编号和身份证查询、导出上限与行数复核。病案号复用 SearchMapper 已有默认方法。患者列表、缺身份证、病案号及身份证查询经 PatientResponse 返回原有十个字段，排除内部 archiveId。Excel 输出、响应头仍由控制器处理。 |
+| ClassificationController | OcrJobService 先按当前会话复核权限和任务归属，再由 ClassificationService 查询并映射建议。ClassificationCatalogService 负责规则版本转换和规则试算所需 OCR 读取。 |
+| OcrBatchController | AutomaticClassificationService 复核任务归属和权限后返回回退预览 DTO。回退执行和正式类型修改不变。 |
+
+旧路由和 JSON 字段保持兼容。Java 构造函数、响应泛型和可能生成的 OpenAPI 类型名有变化，未验证外部自动生成客户端。服务层仍有 Mapper 类型，患者 Excel 导出仍有最多 100001 条的有界读取，未在本批改为流式查询。
+
+### 仍保留的依赖
+
+检查脚本禁止控制器直接引用 Mapper，增加仓库包和常用 JDBC 类型的静态检查。既有 Repository 例外限定到文件和类型，减少后须同步删除。检查基于源码文本，无法代替 Java 语义分析或验证同一类型上新增的方法调用。
+
+- ArchiveExportJobListController 直接查询当前用户任务。ArchiveExportJobController 通过 recordDownload 记录下载。迁移前验证用户归属、格式权限、下载计数和审计时点。
+- ArchiveManifestController 的 Comparison、Report 及 DataRelationController 的 ScanPage 仍为仓库内嵌类型。后续用独立响应类型替换，保留分页和兼容字段。
+
+### 验收与回撤
+
+- 旧实现无例外扫描准确报告三个控制器。原脚本未拦截四个新增 Repository 和 JDBC 反例。执行 `python3 -B scripts/check_architecture_boundaries.py` 通过，`python3 -B -m unittest scripts.tests.test_architecture_boundaries scripts.tests.test_local_backend_verify` 通过 15 项。
+- Java 21、隔离 PostgreSQL 16 合成数据，`python3 scripts/local_backend_verify.py --scope controller-boundaries` 重构前对照 23 单测、35 集成，最终扩充至 26 单测、39 集成，全部通过无跳过。覆盖分页溢出、401/403、患者响应字段与禁缓存、导出 409/413 且无文件输出、访问审计、数字编号、跨用户任务拒绝、分类建议及版本和回退预览 JSON、权限与查询顺序。未执行全量后端、浏览器、Windows 或医院现场验收。
+- `git diff ca1d54c2 b442ccaa | git apply -R --check` 通过。在干净开发分支执行 `git revert --no-edit b442ccaa` 可撤回代码、测试和检查规则，恢复历史例外，无需回退数据库。回撤后新专项入口同时移除。

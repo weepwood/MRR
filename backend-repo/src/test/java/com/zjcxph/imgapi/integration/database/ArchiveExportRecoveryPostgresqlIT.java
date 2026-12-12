@@ -19,6 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.io.OutputStream;
@@ -32,6 +33,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
 
@@ -161,6 +163,99 @@ class ArchiveExportRecoveryPostgresqlIT extends PostgresqlIntegrationTestSupport
         service(racing, exporter(), executor).recoverJobsAfterRestart();
         assertThat(success).exists(); assertThat(executor.tasks).isEmpty();
         assertThat(repository.findById(id(1)).orElseThrow().getStatus()).isEqualTo("SUCCESS");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"read", "claim"})
+    void runtimeWorkerOutageAfterEmptyStartupRecoversOnceWithoutRestart(String phase) throws Exception {
+        var flaky = new ArchiveExportJobRepository(jdbc) {
+            boolean fail = true;
+            @Override public java.util.Optional<ArchiveExportJob> findById(String id) {
+                if (fail && phase.equals("read")) {
+                    fail = false;
+                    throw new DataAccessResourceFailureException("synthetic");
+                }
+                return super.findById(id);
+            }
+            @Override public int markProcessing(String id, String name, String path, LocalDateTime expiry) {
+                if (fail && phase.equals("claim")) {
+                    fail = false;
+                    throw new DataAccessResourceFailureException("synthetic");
+                }
+                return super.markProcessing(id, name, path, expiry);
+            }
+        };
+        var executor = new OneSlotExecutor();
+        var exporter = exporter();
+        var service = service(flaky, exporter, executor);
+        service.recoverJobsAfterRestart();
+        insert(1);
+        agePending();
+        service.reconcilePendingJobs();
+        assertThat(executor.tasks).hasSize(1);
+        assertThatThrownBy(() -> executor.tasks.removeFirst().run())
+                .isInstanceOf(DataAccessResourceFailureException.class);
+        assertThat(repository.findById(id(1)).orElseThrow().getStatus()).isEqualTo("PENDING");
+        service.reconcilePendingJobs();
+        assertThat(executor.tasks).isEmpty();
+        agePending();
+        service.reconcilePendingJobs();
+        executor.tasks.removeFirst().run();
+        service.reconcilePendingJobs();
+        assertThat(executor.tasks).isEmpty();
+        var job = repository.findById(id(1)).orElseThrow();
+        assertThat(job.getStatus()).isEqualTo("SUCCESS");
+        assertThat(Path.of(job.getFilePath())).hasSize(1);
+        verify(exporter, times(1)).prepareArchive(anyString(), anyString());
+    }
+
+    @Test
+    void pendingSweepHonorsFreshRowsProcessingAndTerminalWinners() throws Exception {
+        var executor = new OneSlotExecutor();
+        var service = service(repository, exporter(), executor);
+        service.recoverJobsAfterRestart();
+        insert(1); insert(2); insert(3); insert(4);
+        agePending();
+        insert(5);
+        var selected = repository.findStalePending(null, 20);
+        assertThat(selected).extracting(row -> row.id()).containsExactly(id(1), id(2), id(3), id(4));
+        assertThat(repository.markProcessing(id(1), "synthetic.zip", null, SAME_TIME)).isOne();
+        assertThat(repository.markProcessing(id(2), "synthetic.zip", null, SAME_TIME)).isOne();
+        assertThat(repository.markSuccess(id(2), 1L, "synthetic", SAME_TIME)).isOne();
+        assertThat(repository.requestCancel(id(3))).isOne();
+        // Same timestamp, different state: the guard must check both fields.
+        jdbc.update("UPDATE app.archive_export_job SET updated_at=? WHERE id IN (CAST(? AS uuid), CAST(? AS uuid))",
+                selected.getFirst().updatedAt(), id(1), id(2));
+        assertThat(repository.refreshPendingForRetry(selected.get(3))).isTrue();
+        jdbc.update("UPDATE app.archive_export_job SET updated_at=LOCALTIMESTAMP - INTERVAL '4 minutes' WHERE id=CAST(? AS uuid)", id(4));
+        for (var candidate : selected) assertThat(repository.refreshPendingForRetry(candidate)).isFalse();
+        jdbc.update("UPDATE app.archive_export_job SET updated_at=LOCALTIMESTAMP - INTERVAL '5 minutes' WHERE id=CAST(? AS uuid)", id(3));
+        service.reconcilePendingJobs();
+        assertThat(executor.tasks).isEmpty();
+        assertThat(repository.findById(id(1)).orElseThrow().getStatus()).isEqualTo("PROCESSING");
+        assertThat(repository.findById(id(2)).orElseThrow().getStatus()).isEqualTo("SUCCESS");
+        var cancelled = repository.findById(id(3)).orElseThrow();
+        assertThat(cancelled.getStatus()).isEqualTo("CANCELLED");
+        assertThat(cancelled.getCompletedAt()).isNotNull();
+        assertThat(repository.findById(id(5)).orElseThrow().getStatus()).isEqualTo("PENDING");
+    }
+
+    @Test
+    void pendingCursorUsesUuidTieBreakerAndKeepsItsUpperBound() {
+        insert(3); insert(1); insert(2);
+        agePending();
+        var page = repository.findStalePending(null, 1);
+        assertThat(page).extracting(row -> row.id()).containsExactly(id(1));
+        var after = page.getFirst();
+        var next = repository.findStalePending(after, 1);
+        assertThat(next).extracting(row -> row.id()).containsExactly(id(2));
+        assertThat(next.getFirst().cutoff()).isEqualTo(after.cutoff());
+        assertThat(repository.findStalePending(next.getFirst(), 20))
+                .extracting(row -> row.id()).containsExactly(id(3));
+    }
+
+    private void agePending() {
+        jdbc.update("UPDATE app.archive_export_job SET updated_at=LOCALTIMESTAMP - INTERVAL '5 minutes' WHERE status='PENDING'");
     }
 
     private void insert(int number) {

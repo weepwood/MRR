@@ -113,6 +113,44 @@ public class ArchiveExportJobRepository {
                 """ + afterClause + " ORDER BY created_at, id LIMIT ?", ROW_MAPPER, arguments.toArray());
     }
 
+    /** A bounded pass over unclaimed rows. The database cutoff stays fixed until the cursor wraps. */
+    public record PendingCandidate(String id, LocalDateTime updatedAt, LocalDateTime cutoff) { }
+
+    public List<PendingCandidate> findStalePending(PendingCandidate after, int limit) {
+        String seek = after == null ? "" : " AND (updated_at, id) > (?, CAST(? AS UUID))";
+        List<Object> args = new ArrayList<>();
+        args.add(after == null ? null : timestamp(after.cutoff()));
+        if (after != null) {
+            args.add(timestamp(after.updatedAt()));
+            args.add(after.id());
+        }
+        args.add(Math.max(1, Math.min(200, limit)));
+        return jdbcTemplate.query("""
+                WITH sweep AS (SELECT COALESCE(CAST(? AS timestamp),
+                    LOCALTIMESTAMP - INTERVAL '1 minute') AS cutoff)
+                SELECT id, updated_at, cutoff FROM app.archive_export_job CROSS JOIN sweep
+                WHERE status = 'PENDING' AND updated_at <= cutoff
+                """ + seek + " ORDER BY updated_at, id LIMIT ?", (rs, row) -> new PendingCandidate(
+                rs.getString("id"), rs.getTimestamp("updated_at").toLocalDateTime(),
+                rs.getTimestamp("cutoff").toLocalDateTime()), args.toArray());
+    }
+
+    /** Throttle resubmission, not a worker lease. Only markProcessing can authorize writing output. */
+    public boolean refreshPendingForRetry(PendingCandidate candidate) {
+        return jdbcTemplate.query("""
+                UPDATE app.archive_export_job
+                SET updated_at = clock_timestamp(),
+                    status = CASE WHEN cancel_requested THEN 'CANCELLED' ELSE 'PENDING' END,
+                    completed_at = CASE WHEN cancel_requested THEN clock_timestamp() ELSE completed_at END
+                WHERE id = (SELECT id FROM app.archive_export_job
+                    WHERE id = CAST(? AS UUID) AND status = 'PENDING' AND updated_at = ?
+                      AND updated_at <= LOCALTIMESTAMP - INTERVAL '1 minute'
+                    FOR UPDATE SKIP LOCKED)
+                RETURNING status
+                """, (rs, row) -> rs.getString("status"), candidate.id(), timestamp(candidate.updatedAt()))
+                .contains("PENDING");
+    }
+
     public List<ArchiveExportJob> findExpired(LocalDateTime now) {
         return jdbcTemplate.query("""
                 SELECT * FROM app.archive_export_job

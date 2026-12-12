@@ -63,6 +63,7 @@ public class ArchiveExportJobService {
     private boolean recoveryInitialized;
     private RecoveryCursor recoveryUpperBound;
     private RecoveryCursor recoveryAfter;
+    private ArchiveExportJobRepository.PendingCandidate pendingAfter;
 
     public ArchiveExportJobService(
             ArchiveExportService archiveExportService,
@@ -335,6 +336,35 @@ public class ArchiveExportJobService {
         }
         tempFileManager.deleteManagedFile(job.getFilePath());
         return true;
+    }
+
+    // The startup cursor advances on submission, not on worker completion. A read/claim outage
+    // can leave PENDING behind it. An old PROCESSING row alone never proves its worker is dead.
+    @Scheduled(fixedDelay = 30_000)
+    public synchronized void reconcilePendingJobs() {
+        if (!recoveryInitialized || recoveryUpperBound != null) return;
+        int limit = Math.max(1, Math.min(200, properties.getWorkerQueueCapacity()));
+        try {
+            var page = repository.findStalePending(pendingAfter, limit);
+            for (var candidate : page) {
+                String id = candidate.id();
+                if (submittedJobIds.add(id)) {
+                    boolean accepted = false;
+                    try {
+                        if (repository.refreshPendingForRetry(candidate)) {
+                            accepted = executeOwnedJob(id);
+                            if (!accepted) return;
+                        }
+                    } finally {
+                        if (!accepted) submittedJobIds.remove(id);
+                    }
+                }
+                pendingAfter = candidate;
+            }
+            if (page.size() < limit) pendingAfter = null;
+        } catch (DataAccessException exception) {
+            logger.warn("Pending export reconciliation deferred: database unavailable");
+        }
     }
 
     @Scheduled(fixedDelayString = "${archive.export.cleanup-interval:PT15M}")

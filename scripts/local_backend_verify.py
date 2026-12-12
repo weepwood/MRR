@@ -23,7 +23,7 @@ BACKEND = ROOT / "backend-repo"
 SCOPES = {
     "all": (),
     "archive-history": (
-        "-Dtest=ScanServiceArchiveLookupTest,ScanServiceCacheTest,ArchiveExportSummaryServiceTest,ScanServiceImplTest,ArchiveImportClaimCheckTest,ArchiveIdentityCacheInvalidationTest,ArchiveImportFileConflictTest,ScanDataExchangeServiceTest",
+        "-Dtest=ArchiveRecordServiceImplTest,ScanServiceArchiveLookupTest,ScanServiceCacheTest,ArchiveExportSummaryServiceTest,ScanServiceImplTest,ArchiveImportClaimCheckTest,ArchiveIdentityCacheInvalidationTest,ArchiveImportFileConflictTest,ScanDataExchangeServiceTest",
         "-Dit.test=ArchiveLookupBoundaryPostgresqlIT,ArchiveExportSummaryPostgresqlIT,LargeArchiveScanCachePostgresqlIT,"
         "RepairOrderTransactionPostgresqlIT,DataQualityRepairOrderPostgresqlIT,ArchiveLinkRefreshPostgresqlIT,"
         "DataExchangeValidationPostgresqlIT,ArchiveReadModelPostgresqlIT,CoreDataExchangePostgresqlIT,"

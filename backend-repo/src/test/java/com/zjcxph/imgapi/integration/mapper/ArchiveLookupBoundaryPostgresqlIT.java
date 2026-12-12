@@ -67,6 +67,23 @@ class ArchiveLookupBoundaryPostgresqlIT extends PostgresqlIntegrationTestSupport
     private ArchiveRecordService archiveRecords;
 
     @Test
+    void legacyResolutionCannotCreateAnArchive() {
+        Long existing = insertArchive("10007000","00707000");
+        assertThat(archiveRecords.resolveArchiveId("10007000","00707000",false)).isEqualTo(existing);
+        assertThat(archiveRecords.resolveArchiveId("10007001","00707001",false)).isNull();
+        assertThatThrownBy(() -> archiveRecords.resolveArchiveId("10007001","00707001",true))
+                .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(error.getCode()).isEqualTo(409));
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM app.mr_archive WHERE sjh='00707001'",Long.class)).isZero();
+    }
+
+    @Test
+    void archiveIdCannotHideAllUnlinkedPages() {
+        insertScan("00008376",null,"old.jpg",1,"detached");
+        Long id = insertArchive("8376",null);
+        assertIncomplete(() -> archiveRecords.findScans(id));
+    }
+
+    @Test
     void partialLinkNeverLooksLikeACompleteArchiveOrExport() {
         // A legacy page predates the master. Its padded code remains unchanged.
         insertScan("00008371", null, "legacy.jpg", 2, "partial");
@@ -74,12 +91,14 @@ class ArchiveLookupBoundaryPostgresqlIT extends PostgresqlIntegrationTestSupport
         insertScan("8371", null, "linked.jpg", 1, "partial");
         assertThat(scanMapper.findActiveByArchiveId(archive)).hasSize(1);
         var service = reads();
+        assertIncomplete(() -> archiveRecords.findScans(archive));
         assertIncomplete(() -> service.getImageLookupByBAH("8371", "8371"));
         assertIncomplete(() -> service.getImageLookupByCode("8371", "8371", "", ""));
         assertIncomplete(() -> service.getFreshImageListByCode("8371", "8371", "", ""));
         assertIncomplete(() -> service.getLinkedArchiveExportSummaryByCode("8371", "8371", "", ""));
         assertThat(jdbcTemplate.update("UPDATE app.mr_scan SET archive_id=? WHERE folder='partial' AND archive_id IS NULL", archive)).isOne();
         sqlSession.clearCache(); // direct JDBC write in the same test transaction
+        assertThat(archiveRecords.findScans(archive)).hasSize(2);
         assertThat(service.getFreshImageListByCode("8371","8371","","")).extracting(Scan::getPages).containsExactly(1,2);
         assertThat(service.getLinkedArchiveExportSummaryByCode("8371","8371","","").itemCount()).isEqualTo(2);
     }

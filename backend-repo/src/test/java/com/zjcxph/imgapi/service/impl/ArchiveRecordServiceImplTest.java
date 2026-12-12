@@ -25,6 +25,9 @@ class ArchiveRecordServiceImplTest {
     @Mock
     private ArchiveRecordMapper archiveRecordMapper;
 
+    @Mock
+    private com.zjcxph.imgapi.mapper.ScanMapper scanMapper;
+
     @InjectMocks
     private ArchiveRecordServiceImpl archiveRecordService;
 
@@ -131,6 +134,6 @@ class ArchiveRecordServiceImplTest {
     void resolveDoesNotCreateArchiveWithoutSjh() {
         archiveRecordService.resolveArchiveId("123", null, true);
 
-        verify(archiveRecordMapper).resolveArchiveId("123", null, false);
+        verify(archiveRecordMapper).resolveArchiveId("123", null);
     }
 }

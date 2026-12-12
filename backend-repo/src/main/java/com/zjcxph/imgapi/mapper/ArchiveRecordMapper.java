@@ -49,11 +49,10 @@ public interface ArchiveRecordMapper {
             + "WHERE a.id = app.resolve_archive_id(#{bah}, #{sjh}, FALSE)")
     ArchiveRecord findByCode(@Param("bah") String bah, @Param("sjh") String sjh);
 
-    @Select("SELECT app.resolve_archive_id(#{bah}, #{sjh}, #{createWhenSjhPresent})")
+    @Select("SELECT app.resolve_archive_id(#{bah}, #{sjh}, FALSE)")
     Long resolveArchiveId(
             @Param("bah") String bah,
-            @Param("sjh") String sjh,
-            @Param("createWhenSjhPresent") boolean createWhenSjhPresent
+            @Param("sjh") String sjh
     );
 
     // Current archive view: same active-record predicate as DETAIL_SELECT.

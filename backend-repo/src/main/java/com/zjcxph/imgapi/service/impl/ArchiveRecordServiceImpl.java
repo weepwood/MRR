@@ -4,6 +4,7 @@ import com.zjcxph.imgapi.entity.ArchiveRecord;
 import com.zjcxph.imgapi.entity.Scan;
 import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.mapper.ArchiveRecordMapper;
+import com.zjcxph.imgapi.mapper.ScanMapper;
 import com.zjcxph.imgapi.service.ArchiveRecordService;
 import com.zjcxph.imgapi.utils.ArchiveImageReadGuard;
 import com.zjcxph.imgapi.utils.EncounterReadIdentity;
@@ -19,8 +20,10 @@ import java.util.List;
 public class ArchiveRecordServiceImpl implements ArchiveRecordService {
 
     private final ArchiveRecordMapper archiveRecordMapper;
+    private final ScanMapper scanMapper;
 
-    public ArchiveRecordServiceImpl(ArchiveRecordMapper archiveRecordMapper) {
+    public ArchiveRecordServiceImpl(ArchiveRecordMapper archiveRecordMapper, ScanMapper scanMapper) {
+        this.scanMapper = scanMapper;
         this.archiveRecordMapper = archiveRecordMapper;
     }
 
@@ -57,18 +60,17 @@ public class ArchiveRecordServiceImpl implements ArchiveRecordService {
     }
 
     @Override
-    @Transactional
+    @Transactional(readOnly = true)
     public Long resolveArchiveId(String bah, String sjh, boolean createWhenSjhPresent) {
         String normalizedBah = normalizeNullable(bah);
         String normalizedSjh = normalizeNullable(sjh);
         if (!isResolvable(normalizedBah, normalizedSjh)) {
             return null;
         }
-        return archiveRecordMapper.resolveArchiveId(
-                normalizedBah,
-                normalizedSjh,
-                createWhenSjhPresent && normalizedSjh != null
-        );
+        if (createWhenSjhPresent && normalizedSjh != null) {
+            throw new BusinessException(409, "病案查询不允许创建主档，请通过受控流程核实归属");
+        }
+        return archiveRecordMapper.resolveArchiveId(normalizedBah, normalizedSjh);
     }
 
     @Override
@@ -79,6 +81,8 @@ public class ArchiveRecordServiceImpl implements ArchiveRecordService {
         if (master == null) return null;
         var expected = EncounterReadIdentity.read(master.bah(),master.sjh());
         if (!archiveId.equals(master.id()) || expected == null) throw identityConflict();
+        ArchiveImageReadGuard.requireCompleteLinks(
+                scanMapper.hasOutsideActiveScan(archiveId, !expected.sjh().isEmpty(), expected.shelfKey()));
         List<Scan> rows = archiveRecordMapper.findScans(archiveId);
         if (rows == null) throw identityConflict();
         var ids = new HashSet<Integer>();

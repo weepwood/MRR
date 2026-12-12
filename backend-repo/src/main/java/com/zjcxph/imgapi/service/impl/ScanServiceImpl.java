@@ -316,9 +316,7 @@ public class ScanServiceImpl implements ScanService {
     private void requireCompleteLinks(long archiveId, String bah, String sjh) {
         boolean shelf = sjh != null && !sjh.isBlank();
         String code = MedicalRecordCodeUtils.toSearchTerm(shelf ? sjh : bah);
-        if (scanMapper.hasOutsideActiveScan(archiveId, shelf, code)) {
-            throw new BusinessException(409, "影像关联不完整或存在其他归属，请联系管理员核实后重试");
-        }
+        ArchiveImageReadGuard.requireCompleteLinks(scanMapper.hasOutsideActiveScan(archiveId, shelf, code));
     }
 
     private ArchiveLookupResult performLookup(

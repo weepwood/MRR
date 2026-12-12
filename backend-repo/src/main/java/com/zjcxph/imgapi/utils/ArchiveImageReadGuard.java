@@ -24,6 +24,12 @@ public final class ArchiveImageReadGuard {
         if (!valid) throw new BusinessException(400,"请输入有效的病案号或上架号");
     }
 
+    public static void requireCompleteLinks(boolean hasOutsideActiveScan) {
+        if (hasOutsideActiveScan) {
+            throw new BusinessException(409, "影像关联不完整或存在其他归属，请联系管理员核实后重试");
+        }
+    }
+
     public static void requireMatchingImages(List<Scan> scans, String bah, String sjh) {
         if (scans.isEmpty()) return;
         String requestedBah = MedicalRecordCodeUtils.normalizeOrEmpty(bah);

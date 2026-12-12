@@ -501,13 +501,6 @@ onMounted(() => {
 
 <template>
   <div class="external-stack">
-    <el-alert type="info" show-icon :closable="false" title="为什么随机 Secret 仍然会返回 503？">
-      <template #default>
-        页面随机生成 Secret 只会填写浏览器表单，不会修改 MRR 后端。必须把同一个 Secret 写入
-        <code>application-secrets.properties</code>，设置 <code>mrr.integration.enabled=true</code>，重启后端后再检查状态。
-      </template>
-    </el-alert>
-
     <MrrSectionCard title="第一步：检查后端集成状态" description="诊断接口受 JWT 与 user:manage 权限保护，不返回 Secret 明文">
       <template #actions>
         <el-button :icon="Setting" :loading="statusLoading" @click="checkStatus()">
@@ -523,11 +516,11 @@ onMounted(() => {
         :description="readiness.description"
       />
 
-      <div v-if="integrationStatusError" class="inline-error">
+      <div v-if="integrationStatusError" class="inline-error" role="alert">
         {{ integrationStatusError }}
       </div>
 
-      <div class="check-grid">
+      <div class="check-grid" aria-label="集成配置检查" role="group">
         <div v-for="item in configChecks" :key="item.label" class="check-item">
           <div>
             <strong>{{ item.label }}</strong>
@@ -542,10 +535,10 @@ onMounted(() => {
 
       <div class="status-meta">
         <span>状态接口 HTTP：{{ statusHttpCode ?? '—' }}</span>
-        <span>Ticket：{{ integrationStatus?.ticketTtlSeconds ?? 90 }} 秒</span>
-        <span>Session：{{ integrationStatus?.sessionTtlSeconds ?? 1800 }} 秒</span>
-        <span>时间容差：±{{ integrationStatus?.timestampToleranceSeconds ?? 300 }} 秒</span>
-        <span>单次最多：{{ integrationStatus?.maxArchivesPerTicket ?? 100 }} 份</span>
+        <span>Ticket：{{ integrationStatus ? `${integrationStatus.ticketTtlSeconds} 秒` : '—' }}</span>
+        <span>Session：{{ integrationStatus ? `${integrationStatus.sessionTtlSeconds} 秒` : '—' }}</span>
+        <span>时间容差：{{ integrationStatus ? `±${integrationStatus.timestampToleranceSeconds} 秒` : '—' }}</span>
+        <span>单次最多：{{ integrationStatus ? `${integrationStatus.maxArchivesPerTicket} 份` : '—' }}</span>
       </div>
 
       <el-table v-if="integrationStatus?.clients?.length" :data="integrationStatus.clients" size="small" class="client-table">
@@ -580,6 +573,14 @@ onMounted(() => {
           生成 256 位 Secret
         </el-button>
       </template>
+
+      <details class="setup-help">
+        <summary>为什么随机 Secret 仍然会返回 503？</summary>
+        <p>
+          页面随机生成 Secret 只会填写浏览器表单，不会修改 MRR 后端。必须把同一个 Secret 写入
+          <code>application-secrets.properties</code>，设置 <code>mrr.integration.enabled=true</code>，重启后端后再检查状态。
+        </p>
+      </details>
 
       <div class="two-column-grid">
         <el-form label-position="top">
@@ -772,13 +773,13 @@ onMounted(() => {
 .config-panel,
 .request-form {
   display: grid;
-  gap: 16px;
+  gap: var(--mrr-page-gap);
 }
 
 .two-column-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--mrr-page-gap);
 }
 
 .form-grid {
@@ -820,26 +821,58 @@ onMounted(() => {
 .check-item > div > span,
 .response-summary span,
 .status-meta {
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
+  font-size: var(--mrr-font-size-sm);
+  color: var(--mrr-muted-foreground);
 }
 
 .check-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 184px), 1fr));
   gap: var(--mrr-space-3);
   margin-top: 16px;
 }
 
 .check-item {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px;
-  background: var(--el-fill-color-lighter);
-  border: 1px solid var(--el-border-color-light);
-  border-radius: var(--el-border-radius-base);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--mrr-space-2);
+  align-items: start;
+  padding-top: var(--mrr-space-3);
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--mrr-border);
+}
+
+.check-item strong {
+  margin-bottom: var(--mrr-space-1);
+}
+
+.setup-help {
+  margin-bottom: var(--mrr-space-4);
+  font-size: var(--mrr-font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.setup-help summary {
+  width: fit-content;
+  color: var(--mrr-primary);
+  cursor: pointer;
+}
+
+.setup-help p {
+  margin: var(--mrr-space-2) 0 0;
+  color: var(--mrr-muted-foreground);
+}
+
+.external-stack,
+.config-panel,
+.request-form {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.button-row :deep(.el-button + .el-button),
+.scenario-buttons :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .status-meta,
@@ -868,8 +901,8 @@ onMounted(() => {
   gap: var(--mrr-space-2);
   padding-left: var(--mrr-space-5);
   margin: 0;
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
+  font-size: var(--mrr-font-size-sm);
+  color: var(--mrr-muted-foreground);
 }
 
 .scenario-buttons {
@@ -893,25 +926,26 @@ onMounted(() => {
   margin: var(--mrr-space-3) 0 var(--mrr-space-2);
   font-size: 12px;
   font-weight: 600;
-  color: var(--el-text-color-secondary);
+  color: var(--mrr-muted-foreground);
   text-transform: uppercase;
 }
 
 .code-panel {
   box-sizing: border-box;
   width: 100%;
-  min-height: 120px;
+  min-height: 96px;
+  max-height: max(260px, 48vh);
   padding: var(--mrr-space-3);
   margin: 0;
   overflow: auto;
   font-family: var(--mrr-font-mono);
   font-size: 12px;
   line-height: 1.65;
-  word-break: break-all;
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
   background: var(--el-fill-color-lighter);
-  border: 1px solid var(--el-border-color-light);
-  border-radius: var(--el-border-radius-base);
+  border: 1px solid var(--mrr-border);
+  border-radius: var(--mrr-radius-md);
 }
 
 .code-panel.compact {
@@ -923,7 +957,7 @@ onMounted(() => {
 }
 
 .config-code {
-  min-height: 220px;
+  min-height: 160px;
 }
 
 .copy-line code {
@@ -932,7 +966,6 @@ onMounted(() => {
 }
 
 @media (max-width: 1180px) {
-  .check-grid,
   .form-grid.three {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -943,7 +976,7 @@ onMounted(() => {
   .form-grid.two,
   .form-grid.three,
   .check-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .config-header {

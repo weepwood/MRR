@@ -315,11 +315,16 @@ async function copyToken() {
 </template>
 
 <style scoped>
-.tester-grid,
 .jwt-grid {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--mrr-space-2);
+}
+
+.tester-grid {
+  display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--mrr-page-gap);
 }
 
 .button-row,
@@ -330,8 +335,8 @@ async function copyToken() {
 }
 
 .response-summary span {
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
+  font-size: var(--mrr-font-size-sm);
+  color: var(--mrr-muted-foreground);
 }
 
 .button-row,
@@ -348,25 +353,26 @@ async function copyToken() {
   margin: var(--mrr-space-3) 0 var(--mrr-space-2);
   font-size: 12px;
   font-weight: 600;
-  color: var(--el-text-color-secondary);
+  color: var(--mrr-muted-foreground);
   text-transform: uppercase;
 }
 
 .code-panel {
   box-sizing: border-box;
   width: 100%;
-  min-height: 120px;
+  min-height: 96px;
+  max-height: max(260px, 48vh);
   padding: var(--mrr-space-3);
   margin: 0;
   overflow: auto;
   font-family: var(--mrr-font-mono);
   font-size: 12px;
   line-height: 1.6;
-  word-break: break-all;
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
   background: var(--el-fill-color-lighter);
-  border: 1px solid var(--el-border-color-light);
-  border-radius: var(--el-border-radius-base);
+  border: 1px solid var(--mrr-border);
+  border-radius: var(--mrr-radius-md);
 }
 
 .code-panel.compact {
@@ -374,9 +380,8 @@ async function copyToken() {
 }
 
 @media (max-width: 900px) {
-  .tester-grid,
-  .jwt-grid {
-    grid-template-columns: 1fr;
+  .tester-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

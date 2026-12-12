@@ -5,6 +5,7 @@ import { clearListFilterCache } from '@/composables/useListFilterCache'
 import RecordsPage from '../index.vue'
 
 const { getScanCursor, tableClearSelection, tableToggleSelection } = vi.hoisted(() => ({ getScanCursor: vi.fn(), tableClearSelection: vi.fn(), tableToggleSelection: vi.fn() }))
+vi.mock('@/store/modules/menu', () => ({ useMenuStore: () => ({ hasWorkspaceSwitch: () => false }) }))
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => ({ sessionEpoch: 0 }) }))
 
 // el-table 桩：记录 row-key 等 props，提供可观测的 clearSelection，并可手动发 selection-change 模拟勾选。
@@ -47,6 +48,7 @@ function mountPage() {
         'el-checkbox': { props: ['modelValue'], template: '<input type="checkbox" :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)">' },
         'el-option': { props: ['value', 'label'], template: '<option :value="value">{{ label }}</option>' },
         'el-table-column': ElTableColumnStub,
+        'MrrWorkspaceSwitch': true,
         'MrrDialog': true,
         'el-icon': true,
         'el-tag': true,

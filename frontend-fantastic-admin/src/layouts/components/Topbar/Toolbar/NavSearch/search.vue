@@ -47,34 +47,46 @@ function getResultBreadcrumbs(item: listTypes) {
   })
 }
 
-const titleInitials = computed(() => new Map(sourceList.value.map(item => [
-  item,
-  pinyin(getResultTitle(item), { pattern: 'first', toneType: 'none', type: 'array' })
+function getTitleInitials(title: string) {
+  return pinyin(title, { pattern: 'first', toneType: 'none', type: 'array' })
     .join('')
     .replace(/\s+/g, '')
-    .toLowerCase(),
-])))
+    .toLowerCase()
+}
+
+const titleInitials = computed(() => new Map(sourceList.value.map(item => [item, getTitleInitials(getResultTitle(item))])))
+const workspaceInitials = computed(() => new Map(Object.values(menuStore.workspacePaths).flat().map((path) => {
+  const title = routeStore.getRouteMatchedByPath(path).at(-1)?.meta?.title
+  return [path, getTitleInitials((typeof title === 'function' ? title() : title) ?? '')]
+})))
+
+function routeMatches(path: string, keyword: string) {
+  return path.toLowerCase().includes(keyword) || routeStore.getRouteMatchedByPath(path).some((route) => {
+    const title = typeof route.meta?.title === 'function' ? route.meta.title() : route.meta?.title
+    return title?.toLowerCase().includes(keyword) ?? false
+  })
+}
 
 const resultList = computed(() => {
-  const keyword = searchInput.value.trim()
+  const keyword = searchInput.value.trim().toLowerCase()
   if (!keyword) {
     return sourceList.value
   }
 
-  const initials = /^[a-z]+$/i.test(keyword) ? keyword.toLowerCase() : ''
+  const initials = /^[a-z]+$/.test(keyword) ? keyword : ''
 
-  return sourceList.value.filter((item) => {
-    const titleMatches = item.title
-      ? (typeof item.title === 'function' ? item.title() : item.title).includes(keyword)
-      : false
-    const pathMatches = item.path.includes(keyword)
-    const breadcrumbMatches = routeStore.getRouteMatchedByPath(item.path).some((route) => {
-      const title = typeof route.meta?.title === 'function' ? route.meta.title() : route.meta?.title
-      return title?.includes(keyword) ?? false
-    })
+  const matchesPath = (path: string) => routeMatches(path, keyword)
+    || Boolean(initials && workspaceInitials.value.get(path)?.startsWith(initials))
 
-    return titleMatches || pathMatches || breadcrumbMatches
-      || Boolean(initials && titleInitials.value.get(item)?.startsWith(initials))
+  return sourceList.value.flatMap((item) => {
+    if (getResultTitle(item).toLowerCase().includes(keyword) || matchesPath(item.path)
+      || (initials && titleInitials.value.get(item)?.startsWith(initials))) {
+      return [item]
+    }
+
+    // 旧标题或 URL 可以直接打开同组页面，但只搜索菜单投影中已获准的成员。
+    const match = menuStore.workspacePaths[item.path]?.find(path => path !== item.path && matchesPath(path))
+    return match ? [{ ...item, path: match }] : []
   })
 })
 
@@ -108,9 +120,7 @@ watch(() => resultList.value, () => {
   handleScroll()
 })
 
-onMounted(() => {
-  initSourceList()
-})
+watch(() => menuStore.allMenus, initSourceList, { immediate: true })
 
 function initSourceList() {
   sourceList.value = []

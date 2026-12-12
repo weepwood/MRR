@@ -16,10 +16,12 @@ import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
+import MrrWorkspaceSwitch from '@/components/MrrWorkspaceSwitch/index.vue'
 import { useListFilterCache } from '@/composables/useListFilterCache'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { getMedicalRecordTypeLabel, MEDICAL_RECORD_TYPES } from '@/constants/medical-record-types'
 import { migrationStatusTag } from '@/constants/migration-status'
+import { useMenuStore } from '@/store/modules/menu'
 import { useUserStore } from '@/store/modules/user'
 import { notify } from '@/utils/notification'
 import { tableSequenceColumn } from '@/utils/table-sequence'
@@ -36,6 +38,7 @@ const MAX_BATCH_DOWNLOAD_COUNT = 200
 const selectionLimitExceeded = computed(() => selectedIds.value.length > MAX_BATCH_DOWNLOAD_COUNT)
 const tableRef = ref<{ clearSelection: () => void, toggleRowSelection: (row: ScanRecord, selected: boolean) => void } | null>(null)
 const userStore = useUserStore()
+const menu = useMenuStore()
 const sessionEpoch = userStore.sessionEpoch
 let disposed = false
 function sessionIsCurrent() {
@@ -283,7 +286,11 @@ function typeLabel(value: unknown) {
     <MrrPageHeader
       title="记录管理"
       description="按完整编号检索，支持兼容包含查询；按批次读取，不统计全量总数。"
-    />
+    >
+      <template v-if="menu.hasWorkspaceSwitch('/records')" #actions>
+        <MrrWorkspaceSwitch workspace="scan" current="/records" />
+      </template>
+    </MrrPageHeader>
 
     <MrrDataTablePanel title="扫描记录" description="按条件查询，结果按批次读取。">
       <template #filters>

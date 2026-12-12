@@ -15,7 +15,7 @@ for (const palette of ['mrr', 'gr8r']) {
       await page.goto('/patients')
       const nav = page.locator('#mrr-sub-navigation')
       const current = nav.getByRole('link', { name: '患者管理', exact: true })
-      const target = nav.getByRole('link', { name: '记录管理', exact: true })
+      const target = nav.getByRole('link', { name: '病案扫描统计', exact: true })
       await expect(current).toHaveAttribute('aria-current', 'page')
       const rail = (el: Element) => {
         const s = getComputedStyle(el, '::after')
@@ -58,7 +58,7 @@ for (const palette of ['mrr', 'gr8r']) {
       // Sample real animation frames from pointer release through route activation.
       await nav.evaluate((el) => {
         const links = [...el.querySelectorAll('a.menu-item-container')]
-        const target = links.find(a => a.textContent?.trim() === '记录管理')!
+        const target = links.find(a => a.textContent?.trim() === '病案扫描统计')!
         const frames: { height: number, active: boolean, visible: number }[] = []
         const start = performance.now()
         function sample() {
@@ -75,7 +75,7 @@ for (const palette of ['mrr', 'gr8r']) {
         requestAnimationFrame(sample)
       })
       await page.mouse.up()
-      await expect(page).toHaveURL(/\/records$/)
+      await expect(page).toHaveURL(/\/statistics$/)
       await expect(target).toHaveAttribute('aria-current', 'page')
       await expect.poll(() => target.evaluate(rail)).toMatchObject({ height: 22, opacity: '1' })
       await expect(target).toHaveCSS('border-left-color', 'rgba(0, 0, 0, 0)')

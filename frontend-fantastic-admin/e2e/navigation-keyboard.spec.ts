@@ -18,7 +18,7 @@ async function tabTo(page: Page, target: Locator) {
 }
 
 for (const mode of ['side', 'head'] as const) {
-  test(`${mode} 导航可以用 Tab 切换分组并打开记录管理`, async ({ page }) => {
+  test(`${mode} 导航可以用 Tab 切换分组并打开病案扫描统计`, async ({ page }) => {
     await page.addInitScript((menuMode) => {
       localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({ menu: { mode: menuMode } }))
     }, mode)
@@ -35,11 +35,17 @@ for (const mode of ['side', 'head'] as const) {
     await page.keyboard.press(mode === 'side' ? 'Enter' : 'Space')
     await expect(group).toHaveAttribute('aria-pressed', 'true')
 
-    const records = page.getByRole('link', { name: '记录管理', exact: true })
-    await tabTo(page, records)
+    const statistics = page.getByRole('link', { name: '病案扫描统计', exact: true })
+    await tabTo(page, statistics)
     await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/\/statistics$/)
+    await expect(statistics).toHaveAttribute('aria-current', 'page')
+    const views = page.getByRole('radiogroup', { name: '病案扫描视图' })
+    await views.getByRole('radio', { name: '统计概览' }).press('ArrowRight')
     await expect(page).toHaveURL(/\/records$/)
-    await expect(records).toHaveAttribute('aria-current', 'page')
+    await expect(views.getByRole('radio', { name: '记录管理' })).toBeFocused()
+    await expect(statistics).toHaveAttribute('aria-current', 'page')
+    await expect(group).toHaveAttribute('aria-pressed', 'true')
   })
 }
 

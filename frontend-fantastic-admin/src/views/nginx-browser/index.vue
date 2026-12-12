@@ -13,9 +13,12 @@ import MrrStorageInlinePreview from '@/components/MrrStorageBrowser/InlinePrevie
 import { locateDirectoryEntry } from '@/components/MrrStorageBrowser/locate-entry'
 import { accessDenied, formatFileSize, isImage } from '@/components/MrrStorageBrowser/presentation'
 import MrrStoragePreview from '@/components/MrrStorageBrowser/Preview.vue'
+import MrrWorkspaceSwitch from '@/components/MrrWorkspaceSwitch/index.vue'
+import { useMenuStore } from '@/store/modules/menu'
 import { availableFileTabBytes, FILE_LIMIT_MESSAGE, NGINX_BROWSER_MAX_FILE_BYTES, showFileInTab } from './opened-files'
 
 defineOptions({ name: 'NginxBrowserPage' })
+const menu = useMenuStore()
 
 interface DirectoryLocation {
   server: string
@@ -426,6 +429,9 @@ onBeforeUnmount(cancelRequests)
         <el-tag effect="plain" type="info" size="small">
           只读
         </el-tag>
+      </template>
+      <template v-if="menu.hasWorkspaceSwitch('/nginx-browser')" #actions>
+        <MrrWorkspaceSwitch workspace="storage" current="/nginx-browser" />
       </template>
     </MrrPageHeader>
 

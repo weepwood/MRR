@@ -4,6 +4,7 @@
 
 | 优先级 | 当前任务 | 状态 / 停止条件 |
 |---|---|---|
+| P2 | [扫描与文件浏览导航归并](docs/design/navigation-consolidation-20261213.md) | 本地完成两个工作区入口、旧链与权限隔离，Mock Chromium 51/51、定向 Vitest 25/25；后续页面合并或拆分建议仅分析。未推送、发布。 |
 | P3 | 系统设置与 UI 组件目录吸顶间距 | 本地完成。吸顶间距对齐页面卡片标准间距（桌面 20px），仅避让仍可见的顶栏，保留首屏与窄屏布局。隔离 Mock Chromium 23 项业务及 1 项预热通过（6 项新增回归在旧实现均失败），定向 ESLint、Stylelint 通过；未做真实 Chrome 86 或发布验收。 |
 | P1 | [扫描 CSV 续卷与边界校验](docs/engineering/scan-csv-continuation-20261213.md) | 本地 Java 17、PG16 42、前端 27、Mock Chromium 2 项业务通过；保留原七列，每卷独立快照，全栈和现场未验。 |
 | P1 | [OCR 自动归类回退绑定预览](docs/engineering/ocr-rollback-preview-20261213.md) | 本地 Java 19、隔离 PG16 26、前端 13、Chromium 6 业务与 1 预热通过。旧写入拒绝、逐条提交，需配套部署，未启用生产。 |

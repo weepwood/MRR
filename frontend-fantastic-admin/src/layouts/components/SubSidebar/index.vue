@@ -61,7 +61,7 @@ watch(() => menuStore.actived, (val, oldVal) => {
             <div v-show="mainIndex === menuStore.actived">
               <Menu
                 :menu="mainItem.children"
-                :value="route.meta.activeMenu || route.path"
+                :value="route.meta.activeMenu || menuStore.workspaceEntry[route.path] || route.path"
                 :default-openeds="menuStore.defaultOpenedPaths"
                 :accordion="settingsStore.settings.menu.subMenuUniqueOpened"
                 :collapse="settingsStore.mode === 'pc' && settingsStore.settings.menu.subMenuCollapse"

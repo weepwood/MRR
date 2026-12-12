@@ -22,6 +22,7 @@ import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
+import MrrWorkspaceSwitch from '@/components/MrrWorkspaceSwitch/index.vue'
 import { useListFilterCache } from '@/composables/useListFilterCache'
 import { compareArchiveTypeLabels } from '@/constants/archive-types'
 import { useUserStore } from '@/store/modules/user'
@@ -423,6 +424,7 @@ onMounted(refreshAll)
       description="汇总病案扫描规模、每日变化与病案明细，在一个页面完成统计查看和数据检索。"
     >
       <template #actions>
+        <MrrWorkspaceSwitch workspace="scan" current="/statistics" />
         <el-button
           :icon="Refresh"
           :loading="overviewLoading || listLoading"

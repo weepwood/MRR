@@ -58,14 +58,14 @@ for (const theme of ['light', 'dark'] as const) {
     await page.keyboard.press('Escape')
     await expect(menu).toBeHidden()
     const group = page.getByRole('button', { name: '业务', exact: true })
-    const records = page.locator('.sub-sidebar-container').getByRole('link', { name: '记录管理', exact: true })
-    if (!await records.isVisible()) { await group.click() }
-    await records.click()
-    await expect(page).toHaveURL(/\/records$/)
+    const statistics = page.locator('.sub-sidebar-container').getByRole('link', { name: '病案扫描统计', exact: true })
+    if (!await statistics.isVisible()) { await group.click() }
+    await statistics.click()
+    await expect(page).toHaveURL(/\/statistics$/)
     await expect(first).toBeVisible()
-    const recordsTab = tabs.filter({ hasText: '记录管理' })
-    await expect(recordsTab).toHaveClass(/actived/)
-    await expectIndicator(recordsTab)
+    const statisticsTab = tabs.filter({ hasText: '病案扫描统计' })
+    await expect(statisticsTab).toHaveClass(/actived/)
+    await expectIndicator(statisticsTab)
     const tabGeometry = await first.evaluate((el) => {
       const outer = el.querySelector('.tab-background')!
       const inner = el.querySelector('.action-icon')!
@@ -118,9 +118,9 @@ for (const theme of ['light', 'dark'] as const) {
     await menu.getByRole('menuitem', { name: '关闭标签页', exact: true }).click()
     await expect(first).toHaveCount(0)
     await expect(menu).toBeHidden()
-    await expect(page).toHaveURL(/\/records$/)
+    await expect(page).toHaveURL(/\/statistics$/)
     if (!capture) {
-      const remaining = tabs.filter({ hasText: '记录管理' })
+      const remaining = tabs.filter({ hasText: '病案扫描统计' })
       await remaining.focus()
       await remaining.press('Shift+F10')
       await expect(menu).toBeVisible()

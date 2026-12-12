@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
+import MrrWorkspaceSwitch from '@/components/MrrWorkspaceSwitch/index.vue'
+import { useMenuStore } from '@/store/modules/menu'
 import { isAdminUser } from '@/utils/session'
 import OssFileExplorer from '@/views/oss-migration/components/OssFileExplorer.vue'
 import OssCapabilityDialog from './OssCapabilityDialog.vue'
 import OssCredentialDialog from './OssCredentialDialog.vue'
 
 defineOptions({ name: 'OssBrowserPage' })
+const menu = useMenuStore()
 const credentialDialog = ref<InstanceType<typeof OssCredentialDialog>>()
 const capabilityDialog = ref<InstanceType<typeof OssCapabilityDialog>>()
 </script>
@@ -22,7 +25,8 @@ const capabilityDialog = ref<InstanceType<typeof OssCapabilityDialog>>()
           只读
         </el-tag>
       </template>
-      <template #actions>
+      <template v-if="menu.hasWorkspaceSwitch('/oss-browser') || isAdminUser()" #actions>
+        <MrrWorkspaceSwitch workspace="storage" current="/oss-browser" />
         <el-button v-if="isAdminUser()" @click="capabilityDialog?.open()">
           存储能力检测
         </el-button>

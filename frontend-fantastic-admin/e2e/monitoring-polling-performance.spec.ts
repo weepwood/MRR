@@ -75,6 +75,7 @@ test('监控仅在可见的活动路由轮询，返回后尊重手动暂停', as
   await expect.poll(() => reads).toBe(away + 1)
   await expect(availability).toBeAttached()
   await page.getByRole('button', { name: '暂停刷新' }).click()
+  await expect(page.getByRole('region', { name: '系统当前状态' })).toContainText('自动刷新已暂停')
 
   await goToUsers()
   await page.goBack()

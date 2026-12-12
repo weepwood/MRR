@@ -12,6 +12,24 @@ const showResponse = ref(false)
 const route = useRoute()
 let observer: IntersectionObserver | undefined
 let frame = 0
+let firstSnapshotPending = true
+let anchorTop: number | undefined
+
+// 只校准首次快照造成的位移，不重新聚焦。用户已主动离开时保留阅读位置。
+function alignAfterSnapshot() {
+  firstSnapshotPending = false
+  const target = responseSection.value
+  if (anchorTop == null || !target || document.activeElement !== target) { return }
+  if (Math.abs(target.getBoundingClientRect().top - anchorTop) > 2) { return }
+  // Element 表格在首帧量宽，下一帧才有真实行高；避免用骨架高度定位。
+  frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame(() => {
+      if (target.isConnected && document.activeElement === target && route.hash === '#response-analysis') {
+        target.scrollIntoView({ block: 'start' })
+      }
+    })
+  })
+}
 
 function revealResponse() {
   showResponse.value = true
@@ -33,6 +51,7 @@ function followAnchor() {
     if (!target?.isConnected) { return }
     target.focus({ preventScroll: true })
     target.scrollIntoView({ block: 'start' })
+    if (firstSnapshotPending) { anchorTop = target.getBoundingClientRect().top }
   })
 }
 
@@ -65,7 +84,7 @@ onUnmounted(suspend)
 </script>
 
 <template>
-  <MonitoringPage class="monitoring-dashboard">
+  <MonitoringPage class="monitoring-dashboard" @before-first-snapshot="alignAfterSnapshot">
     <template #response>
       <section id="response-analysis" ref="responseSection" class="response-section mrr-focus-surface" aria-label="接口响应分析" tabindex="-1">
         <ResponseAnalysis v-if="showResponse" />
@@ -77,7 +96,9 @@ onUnmounted(suspend)
       </section>
     </template>
 
-    <ServiceAvailability />
+    <template #availability>
+      <ServiceAvailability />
+    </template>
   </MonitoringPage>
 </template>
 

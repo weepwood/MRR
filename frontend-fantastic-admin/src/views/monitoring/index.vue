@@ -31,6 +31,7 @@ import { nonNegativeMetric, recordCurrentSample } from './current-samples'
 import CurrentSystemPanel from './CurrentSystemPanel.vue'
 
 defineOptions({ name: 'MonitoringPage' })
+const emit = defineEmits<{ beforeFirstSnapshot: [] }>()
 
 function emptyDatabase(): DatabaseOverview {
   return {
@@ -68,6 +69,15 @@ watch([() => useUserStore().token, canReadQualitySamples], () => {
   delete sectionRefreshedAt['数据质量明细']
 }, { flush: 'sync' })
 
+function hasStaleData(...sections: string[]) {
+  return sections.some(key => failedSections.value.includes(key) && !!sectionRefreshedAt[key])
+}
+
+const resourceStale = computed(() => hasStaleData('运行时间', '系统信息', '数据库概览'))
+const platform = computed(() => {
+  const os = systemInfo.value.operatingSystem
+  return [os?.name, os?.version, os?.arch].filter(Boolean).join(' · ') || '—'
+})
 const databaseReady = computed(() => !!sectionRefreshedAt['数据库概览'])
 const qualityReady = computed(() => !!sectionRefreshedAt['数据质量摘要'])
 const issuesReady = computed(() => !!sectionRefreshedAt['数据质量明细'])
@@ -146,6 +156,7 @@ const summaryCards = computed<SummaryCard[]>(() => [
     note: databaseOverview.value.database?.name || 'PostgreSQL',
     tone: databaseStatus.value === 'UP' ? 'green' : databaseStatus.value === 'UNKNOWN' ? 'slate' : 'danger',
     icon: 'i-lucide:database',
+    anchor: '#monitor-database',
   },
   {
     label: '数据库连接',
@@ -153,6 +164,7 @@ const summaryCards = computed<SummaryCard[]>(() => [
     note: databaseReady.value ? `活跃 ${databaseOverview.value.connections?.active ?? '—'} · 等待 ${databaseOverview.value.connections?.waiting ?? '—'}` : '尚未取得数据',
     tone: usageTone(connectionUsage.value, 'blue'),
     icon: 'i-lucide:link',
+    anchor: '#monitor-connections',
   },
   {
     label: 'Hikari 连接池',
@@ -160,6 +172,7 @@ const summaryCards = computed<SummaryCard[]>(() => [
     note: databaseReady.value ? `空闲 ${databaseOverview.value.hikari?.idle ?? '—'} · 等待 ${databaseOverview.value.hikari?.pending ?? '—'}` : '尚未取得数据',
     tone: usageTone(hikariUsage.value, 'teal'),
     icon: 'i-lucide:network',
+    anchor: '#monitor-connections',
   },
 ])
 
@@ -218,6 +231,7 @@ function statusTone(status?: string) {
   return 'danger'
 }
 
+let firstSnapshot = true
 async function fetchMonitoringSnapshot() {
   const currentSession = userStore.sessionEpoch
   const currentSampleAccess = sampleAccessVersion
@@ -239,6 +253,10 @@ async function fetchMonitoringSnapshot() {
   ])
   const [healthRes, runtimeRes, memoryRes, infoRes, databaseRes, qualityRes, issuesRes] = results
 
+  if (firstSnapshot) {
+    firstSnapshot = false
+    emit('beforeFirstSnapshot')
+  }
   if (healthRes.status === 'fulfilled' && healthRes.value.data != null) {
     healthStatus.value = healthRes.value.data
   }
@@ -430,7 +448,7 @@ onUnmounted(pause)
       :closable="false"
       show-icon
     />
-    <section class="mrr-metric-grid mrr-metric-grid--compact mrr-metric-grid--four mrr-metric-grid--mobile-compact">
+    <section aria-label="监控摘要与诊断入口" class="monitor-summary mrr-metric-grid mrr-metric-grid--compact mrr-metric-grid--four mrr-metric-grid--mobile-compact">
       <MrrMetricCard
         v-for="item in summaryCards"
         :key="item.label"
@@ -439,20 +457,23 @@ onUnmounted(pause)
         :note="item.note"
         :tone="item.tone"
         :icon="item.icon"
-        :anchor="item.anchor"
+        :anchor="!databaseReady && item.anchor === '#monitor-connections' ? '#monitor-database' : item.anchor"
       />
     </section>
 
     <CurrentSystemPanel
       :samples="currentSamples"
+      :paused="!shouldPoll"
+      :stale="resourceStale"
       :processors="systemInfo.operatingSystem?.availableProcessors"
       :connection-limit="databaseOverview.database?.max_connections"
       :uptime="runtimeInfo.uptimeFormatted"
     />
 
-    <div class="monitor-grid">
-      <MrrSectionCard class="monitor-card" title="PostgreSQL 运行状态" icon="i-lucide:database">
+    <section class="monitor-grid" aria-label="数据库和应用详情">
+      <MrrSectionCard id="monitor-database" tabindex="-1" class="monitor-card mrr-focus-surface" title="PostgreSQL 运行状态" icon="i-lucide:database">
         <template #actions>
+          <span v-if="hasStaleData('健康状态', '数据库概览')" class="monitor-stale">部分数据未更新</span>
           <MrrStatusTag :tone="statusTone(databaseStatus)" :label="databaseStatus" />
         </template>
 
@@ -467,7 +488,7 @@ onUnmounted(pause)
               </dd>
             </div>
           </dl>
-          <div class="progress-grid">
+          <div id="monitor-connections" class="progress-grid mrr-focus-surface" role="group" aria-label="连接使用率" tabindex="-1">
             <div v-for="gauge in gauges" :key="gauge.label">
               <div class="progress-label">
                 <span>{{ gauge.label }}</span>
@@ -498,28 +519,29 @@ onUnmounted(pause)
 
       <MrrSectionCard class="monitor-card" title="应用运行状态" icon="i-lucide:cpu">
         <template #actions>
+          <span v-if="hasStaleData('健康状态', '内存', '系统信息')" class="monitor-stale">部分数据未更新</span>
           <MrrStatusTag :tone="statusTone(String(healthStatus.status || 'UNKNOWN'))" :label="healthStatus.status || 'UNKNOWN'" />
         </template>
         <AppLoading v-if="loading && !applicationReady" type="stats" :cols="2" />
         <AppError v-else-if="!applicationReady" size="compact" message="尚未取得应用运行数据" @retry="loadAll()" />
         <template v-else>
           <dl class="monitor-readings">
-            <div><dt>堆内存使用率</dt><dd>{{ memoryInfo.usagePercent ?? '—' }}</dd></div>
-            <div><dt>系统负载</dt><dd>{{ systemInfo.operatingSystem?.systemLoadAverage ?? '—' }}</dd></div>
+            <div><dt>已用堆内存</dt><dd>{{ memoryInfo.heap?.used || '—' }}</dd></div>
+            <div><dt>已用非堆内存</dt><dd>{{ memoryInfo.nonHeap?.used || '—' }}</dd></div>
           </dl>
           <dl class="monitor-facts monitor-facts--runtime">
-            <div><dt>运行时长</dt><dd>{{ runtimeInfo.uptimeFormatted || '—' }}</dd></div>
-            <div><dt>处理器</dt><dd>{{ systemInfo.jvm?.availableProcessors ?? '—' }}</dd></div>
+            <div><dt>堆内存上限</dt><dd>{{ memoryInfo.heap?.max === '-1' ? '—' : memoryInfo.heap?.max || '—' }}</dd></div>
+            <div><dt>已提交堆内存</dt><dd>{{ memoryInfo.heap?.committed || '—' }}</dd></div>
+            <div><dt>JVM 可用处理器</dt><dd>{{ systemInfo.jvm?.availableProcessors ?? '—' }}</dd></div>
             <div><dt>应用</dt><dd>{{ systemInfo.application?.name || '—' }}</dd></div>
             <div><dt>Java</dt><dd>{{ systemInfo.jvm?.javaVersion || '—' }}</dd></div>
+            <div><dt>操作系统</dt><dd>{{ platform }}</dd></div>
           </dl>
         </template>
       </MrrSectionCard>
-    </div>
+    </section>
 
-    <slot name="response" />
-
-    <MrrSectionCard class="monitor-card" icon="i-lucide:clipboard-check" title="数据质量监控" description="检查结果按批次落库，Prometheus 仅采集聚合数量">
+    <MrrSectionCard class="monitor-card" icon="i-lucide:clipboard-check" title="数据质量监控" description="最近一次检查结果 · 按批次汇总">
       <template #actions>
         <div class="quality-actions">
           <MrrStatusTag :tone="statusTone(qualitySummary.running ? 'RUNNING' : latestRun?.status)" :label="qualitySummary.running ? 'RUNNING' : latestRun?.status || 'NOT_RUN'" />
@@ -579,7 +601,12 @@ onUnmounted(pause)
         <el-table-column prop="detail" label="说明" min-width="260" show-overflow-tooltip />
       </el-table>
     </MrrSectionCard>
-    <MrrSectionCard class="monitor-card" icon="i-lucide:hard-drive" title="数据库占用最大的表" description="包含表与索引">
+
+    <!-- 两个按视区加载的历史区块紧邻放置，避免样本跳转途中扩高而改变落点。 -->
+    <slot name="response" />
+    <slot name="availability" />
+
+    <MrrSectionCard class="monitor-card" icon="i-lucide:hard-drive" title="数据库占用最大的表" description="按表与索引合计占用量统计">
       <AppLoading v-if="loading && !databaseReady" type="table" :rows="4" />
       <AppError v-else-if="!databaseReady" size="compact" message="尚未取得表容量数据" @retry="loadAll()" />
       <el-table v-else :data="databaseOverview.tables" stripe border max-height="460" empty-text="暂无表统计">
@@ -599,7 +626,6 @@ onUnmounted(pause)
         </el-table-column>
       </el-table>
     </MrrSectionCard>
-    <slot />
   </MrrPageShell>
 </template>
 
@@ -612,9 +638,32 @@ onUnmounted(pause)
   justify-content: space-between;
 }
 
+.monitoring-page {
+  container: monitor / inline-size;
+}
+
+.monitor-summary {
+  --mrr-summary-min-height: 78px;
+
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.monitor-summary :deep(.mrr-metric-card .el-card__body) {
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: var(--mrr-space-2);
+  padding: var(--mrr-space-2) var(--mrr-space-3);
+}
+
+.monitor-summary :deep(.mrr-metric-card__icon) {
+  width: 34px;
+  height: 34px;
+  font-size: 20px;
+  border-radius: var(--mrr-radius-md);
+}
+
 .monitor-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.65fr) minmax(320px, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mrr-page-gap);
 }
 
@@ -649,21 +698,21 @@ onUnmounted(pause)
   line-height: 1.3;
 }
 
+.monitor-stale {
+  font-size: var(--mrr-font-size-xs);
+}
+
+.monitor-stale,
 .monitor-attention {
   color: var(--mrr-tone-warning-ink);
 }
 
 .monitor-facts,
 .progress-grid {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   padding-top: var(--mrr-space-4);
   margin-top: var(--mrr-space-4);
   border-top: 1px solid var(--el-border-color-lighter);
-}
-
-.monitor-facts--runtime {
-  grid-template-columns: minmax(0, 1fr);
-  row-gap: var(--mrr-space-5);
 }
 
 .monitor-facts > div {
@@ -688,8 +737,10 @@ onUnmounted(pause)
   border-radius: var(--mrr-radius-card);
 }
 
-#monitor-issues {
-  scroll-margin-top: 80px;
+#monitor-issues,
+#monitor-database,
+#monitor-connections {
+  scroll-margin-top: calc(var(--g-page-sticky-start, 0px) + var(--mrr-page-gap));
 }
 
 .progress-label {
@@ -703,14 +754,32 @@ onUnmounted(pause)
   margin-bottom: var(--mrr-space-4);
 }
 
-@media (max-width: 1152px) {
+@container monitor (min-width: 800px) {
+  .monitor-summary {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
   .monitor-grid {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr);
   }
 
   .monitor-facts--runtime {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-    row-gap: var(--mrr-space-3);
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container monitor (max-width: 510px) {
+  .monitor-facts,
+  .progress-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .monitor-summary :deep(.mrr-metric-card .el-card__body) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .monitor-summary :deep(.mrr-metric-card__icon) {
+    display: none;
   }
 }
 </style>

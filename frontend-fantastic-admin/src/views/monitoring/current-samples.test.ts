@@ -13,6 +13,7 @@ describe('system current samples', () => {
     }
     expect(nonNegativeMetric('20.2%', true)).toBe(20.2)
     expect(nonNegativeMetric('101%', true)).toBeNull()
+    expect(nonNegativeMetric(' % ', true)).toBeNull()
   })
 
   it('keeps two minutes at most, caps manual samples, and replaces a duplicate timestamp', () => {
@@ -29,5 +30,22 @@ describe('system current samples', () => {
     expect(withMissing.peak).toBe(50)
     const afterPause = buildCurrentTrend([sample(0, 0), sample(80_000, 80), sample(95_000, 90)], 'heap')
     expect(afterPause.paths[0]?.split(' ')).toHaveLength(2)
+  })
+
+  it('anchors both windows to the final observation including a missing latest metric', () => {
+    const samples = [sample(0, 90), sample(30_000, 80), sample(60_000, 0), sample(75_000, 10), sample(90_000, 10), sample(120_000, null)]
+    const short = buildCurrentTrend(samples, 'heap', 1)
+    expect(short).toMatchObject({ count: 3, peakAt: 90_000, peak: 10 })
+    expect(short.paths).toEqual(['0.00,28.00 30.00,4.00 60.00,4.00'])
+    expect(short.average).toBeCloseTo(20 / 3)
+    expect(buildCurrentTrend(samples, 'heap')).toMatchObject({ count: 5, peak: 90, peakAt: 0, average: 38 })
+    expect(buildCurrentTrend(samples, 'load', 1)).toEqual({ paths: [], count: 0, peak: null, peakAt: null, average: null })
+    expect(samples).toHaveLength(6)
+  })
+
+  it('uses recorded timestamps and preserves gaps without fabricating a line across the window edge', () => {
+    const samples = [sample(59_999, 100), sample(60_000, 0), sample(120_000, 0)]
+    expect(buildCurrentTrend(samples, 'heap', 1)).toEqual({ paths: [], count: 2, peak: 0, peakAt: 120_000, average: 0 })
+    expect(buildCurrentTrend([], 'heap')).toMatchObject({ count: 0, peakAt: null, paths: [] })
   })
 })

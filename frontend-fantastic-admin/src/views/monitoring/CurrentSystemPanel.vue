@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { CurrentResourceSample, CurrentResourceValues } from './current-samples'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import { buildCurrentTrend } from './current-samples'
 
@@ -9,7 +9,20 @@ const props = defineProps<{
   processors?: string
   connectionLimit?: number
   uptime?: string
+  paused?: boolean
+  stale?: boolean
 }>()
+
+const minutes = ref<1 | 2>(2)
+const windows = [{ label: '1 分钟', value: 1 }, { label: '2 分钟', value: 2 }]
+const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
+const sampleDescription = computed(() => {
+  const latest = props.samples.at(-1)
+  const mode = props.paused ? '自动刷新已暂停 · ' : ''
+  return latest
+    ? `${mode}截至 ${clock.format(latest.at)} 的 ${minutes.value} 分钟内实采值，缺测处断开。`
+    : `${mode}尚无采样记录`
+})
 
 const metrics = [
   { key: 'load', label: '系统负载', icon: 'i-lucide:cpu', note: '操作系统负载平均值，非 CPU 使用率' },
@@ -32,7 +45,7 @@ function format(key: keyof CurrentResourceValues, value: number | null | undefin
 
 const cards = computed(() => metrics.map((metric) => {
   const latest = props.samples.at(-1)?.[metric.key]
-  const trend = buildCurrentTrend(props.samples, metric.key)
+  const trend = buildCurrentTrend(props.samples, metric.key, minutes.value)
   return {
     ...metric,
     value: format(metric.key, latest),
@@ -43,12 +56,16 @@ const cards = computed(() => metrics.map((metric) => {
 
 <template>
   <section aria-label="系统当前状态">
-    <MrrSectionCard title="系统当前状态" icon="i-lucide:activity" description="当前值与近 2 分钟的页面实采趋势；不额外请求，不跨越缺测点。">
+    <MrrSectionCard title="系统当前状态" icon="i-lucide:activity" :description="sampleDescription">
+      <template #actions>
+        <el-segmented v-model="minutes" :options="windows" aria-label="资源趋势时间范围" />
+      </template>
       <div class="current-grid">
         <div v-for="card in cards" :key="card.key" class="current-card" role="group" :aria-label="card.label">
           <div class="current-label">
             <FaIcon :name="card.icon" aria-hidden="true" />
             <span>{{ card.label }}</span>
+            <span class="current-count">{{ card.trend.count }} 个有效点</span>
           </div>
           <strong class="current-value">{{ card.value }}</strong>
           <p class="current-note">
@@ -57,7 +74,7 @@ const cards = computed(() => metrics.map((metric) => {
           <template v-if="card.trend.paths.length">
             <div class="current-summary">
               <span>均值 {{ format(card.key, card.trend.average) }}</span>
-              <span>峰值 {{ format(card.key, card.trend.peak) }}</span>
+              <span>峰值 {{ format(card.key, card.trend.peak) }}<span v-if="card.trend.peakAt !== null"> · {{ clock.format(card.trend.peakAt) }}</span></span>
             </div>
             <svg class="current-trend" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true">
               <line class="current-baseline" x1="0" y1="28" x2="120" y2="28" vector-effect="non-scaling-stroke" />
@@ -65,7 +82,7 @@ const cards = computed(() => metrics.map((metric) => {
             </svg>
           </template>
           <p v-else class="current-note current-empty">
-            {{ card.value === '暂无数据' ? '当前未取得有效采样' : '等待连续采样形成趋势' }}
+            {{ card.value === '暂无数据' ? '本次未取得有效采样' : '连续采样不足，暂无趋势' }}
           </p>
         </div>
       </div>
@@ -74,6 +91,9 @@ const cards = computed(() => metrics.map((metric) => {
         <div><dt>主机可用处理器</dt><dd>{{ props.processors || '—' }}</dd></div>
         <div><dt>数据库连接上限</dt><dd>{{ props.connectionLimit ?? '—' }}</dd></div>
       </dl>
+      <p v-if="props.stale" class="current-note">
+        部分辅助信息未更新，运行时长、处理器或连接上限可能是上次取得的值。
+      </p>
     </MrrSectionCard>
   </section>
 </template>
@@ -109,6 +129,11 @@ const cards = computed(() => metrics.map((metric) => {
 
 .current-label > :first-child {
   color: var(--mrr-primary);
+}
+
+.current-count {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
 }
 
 .current-value {
@@ -160,7 +185,7 @@ const cards = computed(() => metrics.map((metric) => {
   font-size: var(--mrr-font-size-xs);
 }
 
-.current-facts div { display: flex; gap: var(--mrr-space-2); }
+.current-facts div { display: flex; flex-wrap: wrap; gap: var(--mrr-space-2); min-width: 0; overflow-wrap: anywhere; }
 .current-facts dt { color: var(--mrr-muted-foreground); }
 .current-facts dd { margin: 0; font-weight: var(--mrr-font-weight-label); }
 

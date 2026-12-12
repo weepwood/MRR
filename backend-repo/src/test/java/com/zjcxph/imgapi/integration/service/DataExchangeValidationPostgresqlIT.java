@@ -154,6 +154,77 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
                 .containsExactly(1,2);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void partialStatisticsChangeCannotRepublishDivergentMasterFields(boolean preview) throws Exception {
+        String original = "786,C01,U01,2026-01-02,synthetic,12,786,first,dept,P01,2026-01-01\n";
+        assertThat(statistics.importStatistics(csv(STATISTICS_HEADERS + original), false).insertedRows()).isOne();
+        jdbc.update("UPDATE app.mr_archive SET patient_name='reviewed' WHERE sjh='786'");
+        var before = jdbc.queryForMap("SELECT * FROM app.mr_archive WHERE sjh='786'");
+        var result = statistics.importStatistics(csv(STATISTICS_HEADERS
+                + "787,C01,U01,2026-01-02,synthetic,12,787,other,,,\n"
+                + original.replace(",12,", ",13,")), preview);
+        assertThat(result.canImport()).isFalse();
+        assertThat(result.errors()).extracting("rowNumber").containsExactly(3);
+        assertThat(result.errors().getFirst().value()).isEmpty();
+        assertThat(count("mr_statistics")).isOne();
+        assertThat(count("mr_archive")).isOne();
+        assertThat(jdbc.queryForObject("SELECT pages FROM app.mr_statistics", Integer.class)).isEqualTo(12);
+        assertThat(jdbc.queryForMap("SELECT * FROM app.mr_archive WHERE sjh='786'")).isEqualTo(before);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void firstRegistrationMustNotReplaceExistingMasterMetadata(boolean preview) throws Exception {
+        jdbc.update("INSERT INTO app.mr_archive(bah,sjh,page_count) VALUES ('788','788',44)");
+        var result = statistics.importStatistics(csv(STATISTICS_HEADERS
+                + "788,C01,U01,2026-01-02,synthetic,12,788,first,,,\n"), preview);
+        assertThat(result.canImport()).isFalse();
+        assertThat(result.errors()).extracting("rowNumber").containsExactly(2);
+        assertThat(count("mr_statistics")).isZero();
+        assertThat(jdbc.queryForObject("SELECT page_count FROM app.mr_archive", Integer.class)).isEqualTo(44);
+    }
+
+    @Test
+    void eachProjectionFieldIndependentlyBlocksFirstRegistration() throws Exception {
+        jdbc.update("""
+                INSERT INTO app.mr_archive(bah,sjh,patient_id,patient_name,inpatient_department,
+                        device_id,operator_no,archive_type,archive_date,discharge_date,page_count)
+                SELECT n::text,n::text,
+                       CASE WHEN n=801 THEN 'otherId' END, CASE WHEN n=802 THEN 'otherName' END,
+                       CASE WHEN n=803 THEN 'otherDept' END, CASE WHEN n=804 THEN 'otherDevice' END,
+                       CASE WHEN n=805 THEN 'otherOperator' END, CASE WHEN n=806 THEN 'otherType' END,
+                       CASE WHEN n=807 THEN date '2026-02-01' END,
+                       CASE WHEN n=808 THEN date '2026-01-31' END, CASE WHEN n=809 THEN 44 END
+                FROM generate_series(801,809) n
+                """);
+        StringBuilder file = new StringBuilder(STATISTICS_HEADERS);
+        for (int n = 801; n <= 809; n++) {
+            file.append(n).append(",C01,U01,2026-01-02,synthetic,12,").append(n)
+                    .append(",first,dept,P01,2026-01-01\n");
+        }
+        var result = statistics.importStatistics(csv(file.toString()), false);
+        assertThat(result.canImport()).isFalse();
+        assertThat(result.errors()).extracting("rowNumber").containsExactly(2,3,4,5,6,7,8,9,10);
+        assertThat(count("mr_statistics")).isZero();
+    }
+
+    @Test
+    void correctionMatchingMasterAndNullInputDoNotOverwriteReviewedFields() throws Exception {
+        String original = "789,C01,U01,2026-01-02,synthetic,12,789,first,dept,P01,2026-01-01\n";
+        assertThat(statistics.importStatistics(csv(STATISTICS_HEADERS + original), false).insertedRows()).isOne();
+        jdbc.update("UPDATE app.mr_archive SET patient_name='reviewed', device_id='verified' WHERE sjh='789'");
+        String corrected = "789,,U01,2026-01-02,synthetic,13,789,reviewed,dept,P01,2026-01-01\n";
+        var result = statistics.importStatistics(csv(STATISTICS_HEADERS + corrected), false);
+        assertThat(result.canImport()).isTrue();
+        assertThat(result.updatedRows()).isOne();
+        assertThat(jdbc.queryForMap("SELECT patient_name,device_id,page_count FROM app.mr_archive"))
+                .containsEntry("patient_name", "reviewed").containsEntry("device_id", "verified")
+                .containsEntry("page_count", 13);
+        assertThat(jdbc.queryForMap("SELECT patientname,cid FROM app.mr_statistics"))
+                .containsEntry("patientname", "reviewed").containsEntry("cid", null);
+    }
+
     @Test
     void identicalStatisticsReplayDoesNotOverwriteLaterMasterCorrections() throws Exception {
         String first = "784,C01,U01,2026-01-02,synthetic,12,784,first,,,\n";

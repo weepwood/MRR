@@ -232,6 +232,56 @@ public class StatisticsDataExchangeService {
         );
     }
 
+    // The legacy trigger republishes all non-null fields, even on a one-column edit.
+    // Lock registrations before masters in stable order. Preview only writes the temp table.
+    private int checkStatisticsProjection(boolean dryRun, DataExchangeImportSupport.ErrorCollector errors) {
+        int unchanged = jdbcTemplate.update("""
+                with matched as materialized (
+                    select s.source_row,
+                           row(t.bah,t.cid,t.openerno,t.date,t.type,t.pages,
+                               t.patientname,t.inpatientdepartment,t.patientid,t.dischargedate)
+                           is not distinct from
+                           row(s.bah,s.cid,s.openerno,to_char(s.archive_date,'YYYY-MM-DD'),s.archive_type,
+                               s.pages,s.patientname,s.inpatientdepartment,s.patientid,to_char(s.dischargedate,'YYYY-MM-DD'))
+                           as replay
+                    from pg_temp.mrr_statistics_import_stage s
+                    join app.mr_statistics t on t.sjh=s.sjh
+                    %s
+                )
+                update pg_temp.mrr_statistics_import_stage s set unchanged=true
+                from matched m where m.replay and m.source_row=s.source_row
+                """.formatted(dryRun ? "" : "order by t.id for update of t"));
+
+        // A null input leaves the master untouched (COALESCE). Replacing a populated
+        // value requires the previous registration to agree with the master.
+        jdbcTemplate.query("""
+                with checked as materialized (
+                    select s.source_row, (
+                        (s.patientid <> a.patient_id and nullif(btrim(t.patientid),'') is distinct from a.patient_id)
+                        or (s.patientname <> a.patient_name and nullif(btrim(t.patientname),'') is distinct from a.patient_name)
+                        or (s.inpatientdepartment <> a.inpatient_department
+                            and nullif(btrim(t.inpatientdepartment),'') is distinct from a.inpatient_department)
+                        or (s.cid <> a.device_id and nullif(btrim(t.cid),'') is distinct from a.device_id)
+                        or (s.openerno <> a.operator_no and nullif(btrim(t.openerno),'') is distinct from a.operator_no)
+                        or (s.archive_type <> a.archive_type and nullif(btrim(t.type),'') is distinct from a.archive_type)
+                        or (s.archive_date <> a.archive_date and app.try_parse_date(t.date) is distinct from a.archive_date)
+                        or (s.dischargedate <> a.discharge_date
+                            and app.try_parse_date(t.dischargedate) is distinct from a.discharge_date)
+                        or (s.pages <> a.page_count and t.pages is distinct from a.page_count)
+                    ) as conflict
+                    from pg_temp.mrr_statistics_import_stage s
+                    join app.mr_archive a on a.sjh=s.sjh
+                    left join app.mr_statistics t on t.sjh=s.sjh
+                    where not s.unchanged
+                    %s
+                )
+                select source_row from checked where conflict order by source_row
+                """.formatted(dryRun ? "" : "order by a.id for update of a"),
+                (org.springframework.jdbc.core.RowCallbackHandler) row ->
+                        errors.add(row.getInt(1), "sjh", "统计同步将覆盖主档已有差异，请先核实登记来源", ""));
+        return unchanged;
+    }
+
     private ImportOutcome stageAndImport(List<StatisticsImportRow> rows, boolean dryRun, DataExchangeImportSupport.ErrorCollector errors) {
         if (rows.isEmpty()) {
             return new ImportOutcome(0, 0, 0);
@@ -322,25 +372,12 @@ public class StatisticsDataExchangeService {
         int insertedRows = rows.size() - updatedRows - databaseDuplicates;
 
         if (!dryRun) {
-            // Parsing and temporary staging stay outside the authorization fence.
             medicalAccess.requireCurrentWrite("record:edit");
-            // Preserve the public matched-row count. An exact replay must not fire
-            // the legacy UPDATE trigger and publish an old projection again.
-            int unchanged = jdbcTemplate.update("""
-                    with replay as (
-                        select s.source_row
-                        from pg_temp.mrr_statistics_import_stage s
-                        join app.mr_statistics t on t.sjh=s.sjh
-                        where row(t.bah,t.cid,t.openerno,t.date,t.type,t.pages,
-                                  t.patientname,t.inpatientdepartment,t.patientid,t.dischargedate)
-                              is not distinct from
-                              row(s.bah,s.cid,s.openerno,to_char(s.archive_date,'YYYY-MM-DD'),s.archive_type,
-                                  s.pages,s.patientname,s.inpatientdepartment,s.patientid,to_char(s.dischargedate,'YYYY-MM-DD'))
-                        order by t.id for update of t
-                    )
-                    update pg_temp.mrr_statistics_import_stage s set unchanged=true
-                    from replay r where r.source_row=s.source_row
-                    """);
+        }
+        int unchanged = checkStatisticsProjection(dryRun, errors);
+        if (errors.hasErrors()) return new ImportOutcome(0, 0, 0);
+
+        if (!dryRun) {
             int changed = jdbcTemplate.update("""
                     update mr_statistics t
                     set bah = s.bah,

@@ -329,6 +329,7 @@ test('规则直接定位样本，失败时明确保留旧结果并可重试', as
   let failed = false
   await page.route('**/api/v1/system/data-quality/summary', route => route.fulfill({ json: { code: 200, data: {
     running: false,
+    latestRun: { id: 1, status: 'SUCCESS' },
     checks: [{ checkCode: 'A', checkName: '规则甲', severity: 'WARNING', issueCount: 20, sampledCount: 1 }, { checkCode: 'B', checkName: '规则乙', severity: 'CRITICAL', issueCount: 7, sampledCount: 0 }],
   } } }))
   await page.route('**/api/v1/system/data-quality/issues?*', route => failed
@@ -354,7 +355,7 @@ test('规则直接定位样本，失败时明确保留旧结果并可重试', as
 
 test('异常样本首次读取失败不可显示为无异常，成功空结果可恢复', async ({ page }) => {
   let failed = true
-  await page.route('**/api/v1/system/data-quality/summary', route => route.fulfill({ json: { code: 200, data: { running: false, checks: [] } } }))
+  await page.route('**/api/v1/system/data-quality/summary', route => route.fulfill({ json: { code: 200, data: { running: false, latestRun: { id: 1, status: 'SUCCESS' }, checks: [] } } }))
   await page.route('**/api/v1/system/data-quality/issues?*', route => failed
     ? route.fulfill({ status: 400, json: { code: 400, message: '合成失败' } })
     : route.fulfill({ json: { code: 200, data: [] } }))
@@ -376,7 +377,7 @@ test('异常样本并发刷新普通失败后访问拒绝必须清除已加载�
   const sample = { id: 51, check_code: 'SYNTHETIC', check_name: '合成独立规则', severity: 'WARNING', entity_type: 'mr_scan', entity_id: '51' }
   await page.route('**/api/v1/system/data-quality/summary', route => denied
     ? route.fulfill({ status: 400, json: { code: 400, message: '合成普通失败' } })
-    : route.fulfill({ json: { code: 200, data: { running: false, checks: [{ checkCode: 'SYNTHETIC', checkName: '合成独立规则', severity: 'WARNING', issueCount: 1 }] } } }))
+    : route.fulfill({ json: { code: 200, data: { running: false, latestRun: { id: 1, status: 'SUCCESS' }, checks: [{ checkCode: 'SYNTHETIC', checkName: '合成独立规则', severity: 'WARNING', issueCount: 1 }] } } }))
   await page.route('**/api/v1/system/data-quality/issues?*', async (route) => {
     if (denied) {
       // 故意延后拒绝，复现普通错误先到达的并发顺序。

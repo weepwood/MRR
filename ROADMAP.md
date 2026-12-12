@@ -4,6 +4,7 @@
 
 | 优先级 | 当前任务 | 状态 / 停止条件 |
 |---|---|---|
+| P1 | [数据生命周期与关系复核](docs/backend/relation-lifecycle-20261212.md) | 12-12 本地完成隔离库结构清点、概览批次绑定、页码分项和逐张复核，调阅测试台异常响应修复 d73b3ee4。三条历史外键仍待现场验证，未切换生产写入。 |
 | P1 | [控制器数据访问边界 #362](docs/engineering/module-boundary-guard.md) | 12-12 本地完成两批，3 个 Mapper 和 4 个 Repository 控制器例外均已移除。导出归属、下载计数、清单及扫描分页响应已专项验证。|
 | P1 | [迁移服务职责拆分](docs/engineering/module-boundary-guard.md#迁移历史查询与汇总) | 12-12 本地已拆出病案迁移历史列表与七日汇总，修复自动任务退出后慢查询重新缓存旧计数的问题。[任务规划、调度、单图上传、批执行和重试恢复](docs/engineering/oss-migration-retry-reliability.md) 本地完成，104 单测、34 隔离 PG16 集成、15 工程测试通过。现场验收仍保留。 |
 | P1 | [档案袋导出与选页、审计缺口](docs/engineering/archive-review-20261212.md) | 本地已完成。档案袋 36b9cb5d，审计 f1887e46。Vitest 38 项、Chromium 4 项加预热、后端 65 项通过。未发布。 |

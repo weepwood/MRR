@@ -1,5 +1,6 @@
-import type { DatabaseOverview, DatabaseTableStat, DataQualityIssue, DataQualitySummary } from '@/api/modules/database-monitoring'
+import type { DatabaseOverview, DatabaseTableStat } from '@/api/modules/database-monitoring'
 import { defineFakeRoute } from 'vite-plugin-fake-server/client'
+import { issues, quality, runDemoQuality } from '../mock-support/quality'
 import { boundedInt, demoOk, hoursAgo } from '../mock-support/response'
 
 const tables: DatabaseTableStat[] = [
@@ -15,25 +16,6 @@ const database: DatabaseOverview = {
   hikari: { available: true, maximum_pool_size: 20, minimum_idle: 5, active: 3, idle: 5, total: 8, pending: 0 },
   tables,
 }
-const issues: DataQualityIssue[] = [
-  { id: 1, check_code: 'MISSING_SJH', check_name: '上架号缺失', severity: 'WARNING', entity_type: 'mr_scan', entity_id: 'demo-scan-01', detail: '合成样本：上架号尚未补齐', detected_at: hoursAgo(2) },
-  { id: 2, check_code: 'UNLINKED_SCAN', check_name: '影像关联异常', severity: 'CRITICAL', entity_type: 'mr_scan', entity_id: 'demo-scan-02', detail: '合成样本：影像尚未关联主档', detected_at: hoursAgo(2) },
-]
-let runId = 1
-let checkedAt = hoursAgo(2)
-
-function quality(): DataQualitySummary {
-  return {
-    enabled: true,
-    running: false,
-    latestRun: { id: runId, status: 'SUCCESS', triggered_by: 'demo-admin', check_count: 3, total_issues: issues.length, critical_count: 1, warning_count: 1, started_at: checkedAt, completed_at: checkedAt },
-    checks: [
-      ...issues.map(issue => ({ check_code: issue.check_code, check_name: issue.check_name, severity: issue.severity, issue_count: 1, sampled_count: 1, checked_at: checkedAt })),
-      { check_code: 'DUPLICATE_ARCHIVE', check_name: '重复病案主档', severity: 'WARNING', issue_count: 0, sampled_count: 0, checked_at: checkedAt },
-    ],
-  }
-}
-
 export default defineFakeRoute([
   { url: '/api/v1/system/database/overview', response: () => demoOk(database) },
   { url: '/api/v1/system/database/tables', response: ({ query }) => demoOk(tables.slice(0, boundedInt(query?.limit, 20, 100))) },
@@ -58,10 +40,6 @@ export default defineFakeRoute([
   {
     url: '/api/v1/system/data-quality/run',
     method: 'POST',
-    response: () => {
-      runId++
-      checkedAt = new Date().toISOString()
-      return demoOk(quality(), '演示检查已完成')
-    },
+    response: () => demoOk(runDemoQuality(), '演示检查已完成'),
   },
 ])

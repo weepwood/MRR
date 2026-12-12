@@ -25,6 +25,10 @@ class NativeBackendVerifyTest(unittest.TestCase):
         self.assertNotIn("SPRING_DATASOURCE_URL", env)
         self.assertGreater(len(env["JWT_SECRET_KEY"]), 32)
 
+    def test_relation_review_does_not_replace_lifecycle_experiments(self):
+        self.assertIn("DataRelationOverviewPostgresqlIT", runner.expected_integrations("relation-review"))
+        self.assertIn("ArchiveRelationLifecycleExperiment", runner.expected_integrations("relation-lifecycle"))
+
     def test_scope_only_uses_explicit_tests_and_clean_verify(self):
         command = runner.maven_command("patient-link")
         self.assertEqual(command[-2:], ["clean", "verify"])

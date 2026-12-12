@@ -107,6 +107,76 @@ class DataRelationOverviewPostgresqlIT extends PostgresqlIntegrationTestSupport 
         assertThat(rows.get(1)).containsEntry("matchType", "IMPLICIT_SHELF").containsEntry("scanCount", 0L);
     }
 
+    @Test
+    void absentLookupKeysDoNotQueryTheMillionIdCandidateWindow() {
+        var calls = new java.util.ArrayList<String>();
+        var observed = new JdbcTemplate(java.util.Objects.requireNonNull(jdbc.getDataSource())) {
+            @Override public <T> T queryForObject(String sql, Class<T> type, Object... args) {
+                calls.add(sql);
+                return super.queryForObject(sql, type, args);
+            }
+        };
+        var reader = new DataRelationRepository(observed);
+        assertThat(reader.scanSummary(1L, null, null)).containsEntry("unlinked_candidate_count", 0L);
+        assertThat(calls).isEmpty();
+        reader.scanSummary(1L, "654333", null);
+        assertThat(calls).hasSize(1);
+    }
+
+    @Test
+    void inventoryIncludesEachApplicationTableOnceAndCountsPhysicalKeys() throws Exception {
+        var sql = java.nio.file.Files.readString(java.nio.file.Path.of("..", "mrr-db", "diagnostics", "relation-inventory.sql"));
+        var rows = jdbc.queryForList(sql);
+        var expected = jdbc.queryForList("""
+                SELECT tablename::text FROM pg_catalog.pg_tables WHERE schemaname='app'
+                """, String.class);
+        assertThat(rows).extracting(row -> (String) row.get("table_name"))
+                .doesNotHaveDuplicates().containsExactlyInAnyOrderElementsOf(expected);
+        assertThat(rows).filteredOn(row -> "mr_scan".equals(row.get("table_name"))).singleElement()
+                .satisfies(row -> {
+                    assertThat(row.get("has_primary_key")).isEqualTo(true);
+                    assertThat((String) row.get("references_tables")).contains("mr_archive");
+                    assertThat((Long) row.get("index_count")).isPositive();
+                });
+    }
+
+    @Test
+    void overviewKeepsTheSelectedRunWhenAnotherRunStarts() {
+        long first = jdbc.queryForObject("""
+                INSERT INTO app.mrr_data_quality_run(status,triggered_by)
+                VALUES ('SUCCESS','synthetic') RETURNING id
+                """, Long.class);
+        jdbc.update("""
+                INSERT INTO app.mrr_data_quality_check_result(run_id,check_code,check_name,severity,issue_count)
+                VALUES (?,'ARCHIVE_TEST','synthetic','WARNING',7)
+                """, first);
+        var interleaved = new DataRelationRepository(jdbc) {
+            @Override public Map<String,Object> latestQualityRun() {
+                var selected = super.latestQualityRun();
+                jdbc.update("INSERT INTO app.mrr_data_quality_run(status,triggered_by) VALUES ('RUNNING','synthetic')");
+                return selected;
+            }
+        };
+        var overview = new DataRelationServiceImpl(interleaved).getOverview();
+        assertThat(((Map<?,?>) overview.get("latestQualityRun")).get("id")).isEqualTo(first);
+        assertThat((List<?>) overview.get("relationChecks"))
+                .extracting(row -> (Long) ((Map<?,?>) row).get("issueCount")).containsExactly(7L);
+        assertThat((List<?>) service.getOverview().get("relationChecks")).isEmpty();
+    }
+
+    @Test
+    void scanPageObservationsSeparateMissingAndRepeatedValuesWithoutChangingLegacyMetric() {
+        long id = jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('654333') RETURNING id", Long.class);
+        jdbc.update("""
+                INSERT INTO app.mr_scan(archive_id,bah,pages,uploadflag)
+                SELECT ?,'654333',p,flag FROM (VALUES (NULL,1),(NULL,1),(3,1),(3,1),(3,1),(0,1),(3,0)) v(p,flag)
+                """, id);
+        var summary = (Map<String,Object>) service.getArchiveRelation(id).get("scanSummary");
+        assertThat(summary).containsEntry("activeCount",6L).containsEntry("deletedCount",1L)
+                .containsEntry("distinctPageCount",2L).containsEntry("duplicatePageCount",4L)
+                .containsEntry("missingPageValueCount",2L).containsEntry("repeatedPageValueExcess",2L);
+    }
+
     @Test void activeScanCursorTraversesDuplicateAndNullPagesWithoutOtherArchives() {
         long archive=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('654321') RETURNING id",Long.class);
         long other=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('654322') RETURNING id",Long.class);

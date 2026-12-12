@@ -228,6 +228,9 @@ describe('dataRelationWorkbenchPage', () => {
   })
 
   it('未完成批次默认零不显示为已确认异常计数', async () => {
+    apiMocks.getDataRelationOverview.mockResolvedValueOnce({
+      data: { ...overview, relationChecks: [{ ...overview.relationChecks[0], checkName: '上一批次专属观察' }] },
+    })
     apiMocks.getDataQualitySummary.mockResolvedValue({
       data: { running: false, enabled: true, latestRun: { id: 8, status: 'FAILED', criticalCount: 0, warningCount: 0 }, checks: [] },
     })
@@ -239,8 +242,19 @@ describe('dataRelationWorkbenchPage', () => {
       expect(card?.find('strong').text()).toBe('未知')
       expect(card?.text()).toContain('汇总未知')
     }
+    expect(wrapper.text()).toContain('检查批次已变化')
+    expect(wrapper.text()).not.toContain('上一批次专属观察')
     expect(wrapper.text()).toContain('不可视为去重病案数')
     expect(wrapper.text()).toContain('无样本不等于无异常')
+    wrapper.unmount()
+  })
+
+  it('检查批次缺少 ID 时不请求未限定批次的样本', async () => {
+    apiMocks.getDataQualitySummary.mockResolvedValue({ data: { latestRun: { status: 'SUCCESS' }, checks: [] } })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(apiMocks.getDataQualityIssues).not.toHaveBeenCalled()
+    expect((wrapper.vm as any).qualityFailed).toBe(true)
     wrapper.unmount()
   })
 
@@ -293,6 +307,33 @@ describe('dataRelationWorkbenchPage', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('病案主档 #2')
     expect(wrapper.text()).not.toContain('病案主档 #1')
+  })
+
+  it('页码复核分别展示空值和同页多行，旧接口差额不能替代任一计数', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    const vm = wrapper.vm as any
+    const detail = (id: number, scanSummary: Record<string, unknown>) => ({ data: {
+      archive: { id },
+      statistics: [],
+      patients: [],
+      boxes: [],
+      scanSummary,
+      scanSamples: [],
+      comparisons: [],
+      warnings: [],
+    } })
+    apiMocks.getArchiveRelationDetail.mockResolvedValueOnce(detail(7, { activeCount: 6, missingPageValueCount: 1, repeatedPageValueExcess: 2 }))
+    await vm.openArchive({ id: 7, matchType: 'EXACT' })
+    const panel = () => wrapper.get('[aria-label="页码复核"]').text()
+    expect(panel()).toContain('空页码 1 行')
+    expect(panel()).toContain('同页多出 2 行')
+    expect(panel()).toContain('不能据此删除影像')
+    apiMocks.getArchiveRelationDetail.mockResolvedValueOnce(detail(8, { duplicatePageCount: 3 }))
+    await vm.openArchive({ id: 8, matchType: 'EXACT' })
+    expect(panel()).toContain('暂无分项数据')
+    expect(panel()).not.toContain('同页多出')
+    wrapper.unmount()
   })
 
   it('同BAH患者样本不作为单次住院的正式关联或字段冲突', async () => {

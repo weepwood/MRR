@@ -57,8 +57,10 @@ public class DataRelationServiceImpl implements DataRelationService {
         result.put("healthScore", relationTotal == 0 ? null : percentage(linkedTotal, relationTotal));
         result.put("healthScoreScope", "基于可用统计估算；未知项不计为健康");
         result.put("relations", relations);
-        result.put("latestQualityRun", repository.latestQualityRun());
-        result.put("relationChecks", repository.latestRelationChecks());
+        var run = repository.latestQualityRun();
+        result.put("latestQualityRun", run);
+        result.put("relationChecks", run != null && run.get("id") instanceof Number id
+                ? repository.relationChecks(id.longValue()) : List.of());
         result.put("notes", List.of(
                 "mr_scan 覆盖率来自 PostgreSQL 统计信息，页面打开时不会全表扫描三千万级数据",
                 "mr_patient 已具备 archive_id；关联覆盖率尚未验收，不把 BAH 样本或 patient_id 猜测为正式关联",
@@ -160,7 +162,7 @@ public class DataRelationServiceImpl implements DataRelationService {
             warnings.add("发现编号完全相同但 archive_id 为空的扫描记录，需要进入异常中心确认关联");
         }
         if (number(scanSummary.get("duplicatePageCount")) > 0) {
-            warnings.add("有效关联行数与不同非空页值数存在差额，可能包含空页值或重复非空页值，不能据此认定重复影像");
+            warnings.add("有效扫描行中有空页值或同页多行，不能据此认定重复影像");
         }
         if (hasLegacyRows(statistics)) {
             warnings.add("存在尚未写入 archive_id、仅通过编号兼容匹配的统计记录");
@@ -278,7 +280,13 @@ public class DataRelationServiceImpl implements DataRelationService {
         result.put("distinctPageCount", number(raw.get("distinct_page_count")));
         result.put("minPage", raw.get("min_page"));
         result.put("maxPage", raw.get("max_page"));
-        result.put("duplicatePageCount", Math.max(0, number(raw.get("duplicate_page_count"))));
+        // Legacy clients use the whole difference, including rows with NULL pages.
+        long difference = Math.max(0L, number(raw.get("active_count")) - number(raw.get("distinct_page_count")));
+        result.put("duplicatePageCount", difference);
+        if (raw.get("missing_page_value_count") instanceof Number missing) {
+            result.put("missingPageValueCount", missing.longValue());
+            result.put("repeatedPageValueExcess", difference - missing.longValue());
+        }
         result.put("ossCount", number(raw.get("oss_count")));
         result.put("unlinkedCandidateCount", number(raw.get("unlinked_candidate_count")));
         return result;

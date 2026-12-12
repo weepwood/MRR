@@ -28,6 +28,10 @@ SCOPES = {
         "OssMigrationRoutePolicyTest,OssServiceImplTest",
         "-Dit.test=OssMigrationManagementMapperPostgresqlIT",
     ),
+    "relation-review": (
+        "-Dtest=DataRelationServiceImplTest,DataRelationControllerTest,DataRelationComparisonUtilsTest",
+        "-Dit.test=DataRelationOverviewPostgresqlIT,RepairOrderTransactionPostgresqlIT,DataExchangeValidationPostgresqlIT",
+    ),
     "controller-repositories": (
         "-Dtest=ArchiveExportJobDownloadTest,ArchiveExportJobOwnershipTest,ArchiveExportJobPolicyTest,"
         "ArchiveManifestServiceTest,DataRelationServiceImplTest,DataRelationControllerTest,DiagnosticEndpointPermissionsTest",

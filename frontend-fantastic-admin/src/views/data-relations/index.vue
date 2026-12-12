@@ -103,6 +103,16 @@ const linkedPatient = computed(() => {
     || typeof patient.archiveId !== 'string' || patient.archiveId !== String(relationDetail.value?.archive.id)) { return null }
   return patient
 })
+const pageReview = computed(() => {
+  const summary = relationDetail.value?.scanSummary
+  const missing = summary?.missingPageValueCount
+  const excess = summary?.repeatedPageValueExcess
+  const active = summary?.activeCount
+  if (typeof missing !== 'number' || typeof excess !== 'number' || typeof active !== 'number'
+    || ![missing, excess, active].every(value => Number.isSafeInteger(value) && value >= 0)
+    || missing + excess > active) { return null }
+  return { missing, excess }
+})
 const patientLinkLabel = computed(() => {
   const observation = relationDetail.value?.patientRelation
   if (linkedPatient.value) { return '已关联' }
@@ -227,6 +237,8 @@ function archiveActions(row: ArchiveSearchResult): MrrTableAction[] {
   return [{ key: 'detail', label: `查看病案主档 ${row.id} 的关系`, icon: 'i-lucide:eye', tone: 'primary', placement: 'inline' }]
 }
 
+const relationRunChanged = computed(() => !!overview.value && !!qualitySummary.value
+  && overview.value.latestQualityRun?.id !== qualitySummary.value.latestRun?.id)
 const latestRun = computed(() => qualitySummary.value ? qualitySummary.value.latestRun : overview.value?.latestQualityRun ?? null)
 const checks = computed<QualityCheck[]>(() => qualitySummary.value?.checks ?? [])
 const issueRules = computed(() => [...new Map([...checks.value.map(check => [checkCode(check), checkName(check)] as const), ...issues.value.map(issue => [issueCode(issue), issueName(issue)] as const)])].filter(([code]) => !!code).map(([code, name]) => ({ code, name })))
@@ -357,7 +369,12 @@ async function loadQualityData() {
     const summaryRequest = getDataQualitySummary()
     const sampleRequest = canReadQualitySamples.value
       ? summaryRequest.then(
-          response => response.data?.latestRun === null ? { data: [] as DataQualityIssue[] } : getDataQualityIssues(300, response.data?.latestRun?.id),
+          (response) => {
+            const run = response.data?.latestRun
+            if (run === null) { return { data: [] as DataQualityIssue[] } }
+            if (!run || !Number.isSafeInteger(run.id) || run.id <= 0) { throw new Error('检查批次编号无效') }
+            return getDataQualityIssues(300, run.id)
+          },
           () => getDataQualityIssues(300),
         )
       : Promise.resolve({ data: [] as DataQualityIssue[] })
@@ -656,7 +673,8 @@ onMounted(() => {
           </section>
 
           <MrrSectionCard class="section-card" title="关联检查结果" description="最近批次已保存的规则观察；未完成批次可能仅有部分结果。">
-            <el-table :data="overview?.relationChecks ?? []" stripe empty-text="尚无关联检查结果">
+            <el-alert v-if="relationRunChanged" title="检查批次已变化，请刷新概览后再核对关联结果" type="warning" :closable="false" show-icon />
+            <el-table v-else :data="overview?.relationChecks ?? []" stripe empty-text="尚无关联检查结果">
               <el-table-column v-bind="tableSequenceColumn()" />
               <el-table-column label="检查项" min-width="260">
                 <template #default="{ row }">
@@ -824,6 +842,23 @@ onMounted(() => {
                   <span class="mrr-stat-tile__label">未关联候选扫描行</span>
                   <strong class="mrr-stat-tile__value">{{ formatNumber(relationDetail.scanSummary.unlinkedCandidateCount) }}</strong>
                 </div>
+              </section>
+
+              <section class="page-review" aria-label="页码复核">
+                <strong>页码复核</strong>
+                <template v-if="pageReview">
+                  <el-tag :type="pageReview.missing ? 'warning' : 'info'">
+                    空页码 {{ formatNumber(pageReview.missing) }} 行
+                  </el-tag>
+                  <el-tag :type="pageReview.excess ? 'warning' : 'info'">
+                    同页多出 {{ formatNumber(pageReview.excess) }} 行
+                  </el-tag>
+                  <span>同一非空页码从第二行起计数，不能据此删除影像。</span>
+                </template>
+                <span v-else>暂无分项数据，请核对原始扫描记录。</span>
+                <el-button v-if="archiveOnly && hasPermission('system:read') && hasPermission('record:read')" link type="primary" @click="focusArchiveSection('images')">
+                  逐张核对
+                </el-button>
               </section>
 
               <el-alert
@@ -1196,6 +1231,22 @@ p {
 .relation-count-grid {
   display: grid;
   gap: var(--mrr-space-4);
+}
+
+.page-review {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  padding: var(--mrr-space-3);
+  font-size: var(--mrr-font-size-sm);
+  background: var(--mrr-muted);
+  border-radius: var(--mrr-radius-md);
+}
+
+.page-review > span:last-of-type {
+  flex: 1 1 18rem;
+  color: var(--mrr-muted-foreground);
 }
 
 .relation-card small {

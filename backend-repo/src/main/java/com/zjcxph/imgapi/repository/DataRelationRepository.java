@@ -79,15 +79,13 @@ public class DataRelationRepository {
         return rows.isEmpty() ? null : rows.getFirst();
     }
 
-    public List<Map<String, Object>> latestRelationChecks() {
+    public List<Map<String, Object>> relationChecks(long runId) {
         return jdbcTemplate.queryForList("""
                 SELECT r.check_code AS "checkCode", r.check_name AS "checkName",
                        r.severity, r.issue_count AS "issueCount",
                        r.sampled_count AS "sampledCount", r.checked_at AS "checkedAt"
                 FROM app.mrr_data_quality_check_result r
-                WHERE r.run_id = (
-                    SELECT id FROM app.mrr_data_quality_run ORDER BY id DESC LIMIT 1
-                )
+                WHERE r.run_id = ?
                   AND (
                     r.check_code LIKE '%ARCHIVE%'
                     OR r.check_code LIKE '%ORPHAN%'
@@ -96,7 +94,7 @@ public class DataRelationRepository {
                   )
                 ORDER BY CASE r.severity WHEN 'CRITICAL' THEN 1 ELSE 2 END,
                          r.issue_count DESC, r.check_code
-                """);
+                """, runId);
     }
 
     public List<Map<String, Object>> searchByArchiveId(long archiveId) {
@@ -357,8 +355,7 @@ public class DataRelationRepository {
                        COUNT(DISTINCT pages) FILTER (WHERE uploadflag <> 0) AS distinct_page_count,
                        MIN(pages) FILTER (WHERE uploadflag <> 0) AS min_page,
                        MAX(pages) FILTER (WHERE uploadflag <> 0) AS max_page,
-                       COUNT(*) FILTER (WHERE uploadflag <> 0) -
-                           COUNT(DISTINCT pages) FILTER (WHERE uploadflag <> 0) AS duplicate_page_count,
+                       COUNT(*) FILTER (WHERE uploadflag <> 0 AND pages IS NULL) AS missing_page_value_count,
                        COUNT(*) FILTER (
                            WHERE uploadflag <> 0
                              AND NULLIF(BTRIM(COALESCE(oss_url, '')), '') IS NOT NULL
@@ -367,6 +364,11 @@ public class DataRelationRepository {
                 WHERE archive_id = ?
                 """, archiveId);
 
+        // Without a lookup key there cannot be a candidate. Avoid reading the recent ID window.
+        if (bah == null && sjh == null) {
+            summary.put("unlinked_candidate_count", 0L);
+            return summary;
+        }
         Long unlinkedCandidates = jdbcTemplate.queryForObject("""
                 WITH input AS (
                     SELECT NULLIF(BTRIM(CAST(? AS text)), '') AS bah,

@@ -175,6 +175,7 @@ async function runContentVerification() {
 const integrity = ref<IntegritySummary>()
 const integrityFailed = ref(false)
 const exportJobs = ref<ExportCenterJob[]>([])
+let taskGeneration = 0
 const permissionMatrix = ref<PermissionMatrix>()
 function invalidateOperationContext() {
   operationGeneration++
@@ -436,15 +437,20 @@ async function loadIntegrity() {
 }
 
 async function loadTasks() {
+  if (!pageActive || activeTab.value !== 'tasks') { return }
+  const current = operationContext()
+  const generation = ++taskGeneration
   loading.tasks = true
   try {
-    exportJobs.value = await getExportCenter(200)
+    const jobs = await getExportCenter(200)
+    if (!current() || generation !== taskGeneration) { return }
+    exportJobs.value = jobs
     if (!overview.value) {
       await loadOverview()
     }
   }
   finally {
-    loading.tasks = false
+    if (generation === taskGeneration) { loading.tasks = false }
   }
 }
 

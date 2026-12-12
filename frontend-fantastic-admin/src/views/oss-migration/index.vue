@@ -169,7 +169,7 @@ let historyGeneration = 0
 let detailGeneration = 0
 let recordGeneration = 0
 let logGeneration = 0
-let uploadGeneration = 0
+let pageGeneration = 0
 let jobReadsSuspended = false
 let jobReadsDisposed = false
 let resumeHistory = false
@@ -573,45 +573,95 @@ function applyRecommendedMode() {
   }
 }
 
-async function handleStartAutomatic() {
-  if (!autoCanStart.value || loading.start) { return }
-  try {
-    await actionDialog.confirm(
-      '系统将自动从最大的有效上架号开始，逐本处理本轮快照内可领取病案，不限批次。已迁移图片自动跳过，原始影像保留。可随时安全暂停或停止。',
-      '开始自动迁移',
-      { confirmButtonText: '开始迁移', cancelButtonText: '取消', type: 'warning' },
-    )
+function jobActionBlocked() {
+  return jobReadsSuspended || jobReadsDisposed || loading.start || loading.cancel || controlBusy.value
+}
+
+function currentBatchPayload(): MigrationJobPayload {
+  return {
+    mode: jobForm.mode,
+    migrationUnit: archiveMode.value ? 'archive' : 'scan',
+    minSjh: archiveMode.value ? jobForm.minSjh.trim() || undefined : undefined,
+    maxSjh: archiveMode.value ? jobForm.maxSjh.trim() || undefined : undefined,
+    folder: archiveMode.value ? undefined : jobForm.folder || undefined,
+    limit: jobForm.mode === 'full' ? undefined : jobForm.limit,
+    confirmation: jobForm.mode === 'full' ? jobForm.confirmation : undefined,
   }
-  catch { return }
+}
+
+async function confirmJobStart(payload: MigrationJobPayload, description: string) {
+  const generation = pageGeneration
+  const automatic = payload.mode === 'auto'
   loading.start = true
   try {
-    const response = await createMigrationJob({ mode: 'auto', migrationUnit: 'archive' })
-    if (response.data) { currentJob.value = response.data; startPolling() }
-    ElMessage.success(response.message || '自动迁移已启动')
+    try {
+      await actionDialog.confirm(
+        description,
+        automatic ? '开始自动迁移' : '确认创建迁移任务',
+        { confirmButtonText: automatic ? '开始迁移' : '创建任务', cancelButtonText: '取消', type: 'warning' },
+      )
+    }
+    catch { return }
+    if (!pageStillActive(generation)) { return }
+    if (!canStartJob.value || (!automatic && JSON.stringify(payload) !== JSON.stringify(currentBatchPayload()))) {
+      ElMessage.warning('迁移状态或范围已变化，请重新确认')
+      return
+    }
+    const response = await createMigrationJob(payload)
+    if (!pageStillActive(generation)) { return }
+    if (!response.data?.id || !Number.isSafeInteger(response.data.id) || response.data.id < 1) {
+      ElMessage.warning('未收到有效的迁移任务编号，请先刷新核对，不要重复提交。')
+    }
+    else if (!hasActiveJob.value || currentJob.value?.id === response.data.id) {
+      currentJob.value = response.data
+      startPolling()
+      ElMessage.success(response.message || (automatic ? '自动迁移已启动' : '迁移任务已创建'))
+    }
     await refreshOverview()
   }
-  catch (error) { ElMessage.error(errorMessage(error, '启动自动迁移失败')) }
+  catch (error) {
+    if (pageStillActive(generation)) { ElMessage.error(errorMessage(error, automatic ? '启动自动迁移失败' : '创建迁移任务失败')) }
+  }
   finally { loading.start = false }
+}
+
+async function handleStartAutomatic() {
+  if (jobActionBlocked() || !autoCanStart.value) { return }
+  await confirmJobStart(
+    { mode: 'auto', migrationUnit: 'archive' },
+    '系统将自动从最大的有效上架号开始，逐本处理本轮快照内可领取病案，不限批次。已迁移图片自动跳过，原始影像保留。可随时安全暂停或停止。',
+  )
 }
 
 async function handleAutoControl(action: 'pause' | 'resume') {
   const jobId = currentJob.value?.id
-  if (jobId == null || controlBusy.value) { return }
-  if (action === 'resume' && currentJob.value?.pauseReason && currentJob.value.pauseReason !== 'USER') {
-    try { await actionDialog.confirm('请确认已排除故障，且不存在未确认的图片领取。系统会重新校验并继续同一本病案。', '继续自动迁移', { confirmButtonText: '继续迁移', cancelButtonText: '取消', type: 'warning' }) }
-    catch { return }
-  }
+  const generation = pageGeneration
+  if (jobId == null || jobActionBlocked() || !autoJobRunning.value) { return }
+  const isCurrent = () => pageStillActive(generation) && currentJob.value?.id === jobId
+  const pauseReason = currentJob.value?.pauseReason
   controlBusy.value = true
   try {
+    if (action === 'resume' && pauseReason && pauseReason !== 'USER') {
+      try { await actionDialog.confirm('请确认已排除故障，且不存在未确认的图片领取。系统会重新校验并继续同一本病案。', '继续自动迁移', { confirmButtonText: '继续迁移', cancelButtonText: '取消', type: 'warning' }) }
+      catch { return }
+    }
+    if (!isCurrent() || !autoJobRunning.value) { return }
+    if (action === 'resume' && (currentJob.value?.status !== 'paused' || currentJob.value.pauseReason !== pauseReason)) { return }
+    if (action === 'pause' && (currentJob.value?.status !== 'running' || currentJob.value.pauseRequested)) { return }
     const response = action === 'pause' ? await pauseMigrationJob(jobId) : await resumeMigrationJob(jobId)
+    if (!isCurrent()) { return }
     if (response.data?.id === jobId) { currentJob.value = response.data; startPolling() }
+    else { ElMessage.warning('未确认任务控制结果，请先刷新核对') }
     await refreshOverview()
   }
-  catch (error) { ElMessage.error(errorMessage(error, '任务控制失败，请刷新状态后重试')) }
+  catch (error) {
+    if (isCurrent()) { ElMessage.error(errorMessage(error, '任务控制失败，请刷新状态后重试')) }
+  }
   finally { controlBusy.value = false }
 }
 
 async function handleStartJob() {
+  if (jobActionBlocked()) { return }
   if (!canStartJob.value) {
     ElMessage.warning(startDisabledReason.value || '迁移前检查未通过')
     return
@@ -632,71 +682,41 @@ async function handleStartJob() {
   }
   const scopeText = archiveMode.value ? (jobForm.minSjh || jobForm.maxSjh ? `上架号 ${jobForm.minSjh || '不限'} – ${jobForm.maxSjh || '不限'}` : '全部上架号') : jobForm.folder ? `目录 ${jobForm.folder}` : '全部待迁移记录'
   const countText = jobForm.mode === 'full' ? '当前快照内全部记录' : `最多 ${jobForm.limit} ${archiveMode.value ? '本' : '张'}`
-  try {
-    await actionDialog.confirm(
-      `将创建${modeLabel(jobForm.mode)}任务，范围为${scopeText}，处理${countText}。${archiveMode.value ? '按上架号从大到小逐本处理，异常病案记录后继续下一本。' : '单个文件失败不会阻塞后续记录。'}是否开始？`,
-      '确认创建迁移任务',
-      { confirmButtonText: '创建任务', cancelButtonText: '取消', type: 'warning' },
-    )
-  }
-  catch {
-    return
-  }
-
-  const payload: MigrationJobPayload = {
-    mode: jobForm.mode,
-    migrationUnit: archiveMode.value ? 'archive' : 'scan',
-    minSjh: archiveMode.value ? jobForm.minSjh.trim() || undefined : undefined,
-    maxSjh: archiveMode.value ? jobForm.maxSjh.trim() || undefined : undefined,
-    folder: archiveMode.value ? undefined : jobForm.folder || undefined,
-    limit: jobForm.mode === 'full' ? undefined : jobForm.limit,
-    confirmation: jobForm.mode === 'full' ? jobForm.confirmation : undefined,
-  }
-  loading.start = true
-  try {
-    const response = await createMigrationJob(payload)
-    if (response.data) {
-      currentJob.value = response.data
-      startPolling()
-    }
-    ElMessage.success(response.message || '迁移任务已创建')
-    await refreshOverview()
-  }
-  catch (error: unknown) {
-    ElMessage.error(errorMessage(error, '创建迁移任务失败'))
-  }
-  finally {
-    loading.start = false
-  }
+  await confirmJobStart(
+    currentBatchPayload(),
+    `将创建${modeLabel(jobForm.mode)}任务，范围为${scopeText}，处理${countText}。${archiveMode.value ? '按上架号从大到小逐本处理，异常病案记录后继续下一本。' : '单个文件失败不会阻塞后续记录。'}是否开始？`,
+  )
 }
 
 async function handleCancelJob() {
   const jobId = currentJob.value?.id
-  if (jobId == null) {
-    return
-  }
-  try {
-    await actionDialog.confirm(
-      '停止领取新图片，等待全部在途图片处理及写入完成后停止。已成功迁移的图片不会回滚，是否继续？',
-      autoSession.value ? '停止自动迁移' : '安全取消迁移任务',
-      { confirmButtonText: autoSession.value ? '确认停止' : '安全取消', cancelButtonText: '保持现状', type: 'warning' },
-    )
-  }
-  catch {
-    return
-  }
-
+  if (jobId == null || jobActionBlocked() || !hasActiveJob.value) { return }
+  const generation = pageGeneration
+  const automatic = autoSession.value
+  const isCurrent = () => pageStillActive(generation) && currentJob.value?.id === jobId
   loading.cancel = true
   try {
-    const response = await cancelMigrationJob(jobId)
-    if (response.data) {
-      currentJob.value = response.data
+    try {
+      await actionDialog.confirm(
+        '停止领取新图片，等待全部在途图片处理及写入完成后停止。已成功迁移的图片不会回滚，是否继续？',
+        automatic ? '停止自动迁移' : '安全取消迁移任务',
+        { confirmButtonText: automatic ? '确认停止' : '安全取消', cancelButtonText: '保持现状', type: 'warning' },
+      )
     }
-    ElMessage.success(autoSession.value ? '已提交安全停止请求' : '已提交安全取消请求')
+    catch { return }
+    if (!isCurrent() || !hasActiveJob.value || automatic !== autoSession.value) { return }
+    const response = await cancelMigrationJob(jobId)
+    if (!isCurrent()) { return }
+    if (response.data?.id !== jobId) {
+      ElMessage.warning('未确认任务停止结果，请先刷新核对')
+      return
+    }
+    currentJob.value = response.data
+    ElMessage.success(automatic ? '已提交安全停止请求' : '已提交安全取消请求')
     startPolling()
   }
   catch (error: unknown) {
-    ElMessage.error(errorMessage(error, '取消任务失败'))
+    if (isCurrent()) { ElMessage.error(errorMessage(error, '取消任务失败')) }
   }
   finally {
     loading.cancel = false
@@ -721,15 +741,15 @@ function showUploadResult(result: OssUploadBatchResult) {
   }
 }
 
-function uploadStillActive(generation: number) {
-  return generation === uploadGeneration && !jobReadsDisposed && !jobReadsSuspended
+function pageStillActive(generation: number) {
+  return generation === pageGeneration && !jobReadsDisposed && !jobReadsSuspended
 }
 
 async function submitManualUpload(generation: number, kind: 'archive' | 'selected', submit: () => ReturnType<typeof uploadToOss>) {
-  if (!uploadStillActive(generation) || hasActiveJob.value) { return }
+  if (!pageStillActive(generation) || hasActiveJob.value) { return }
   try {
     const response = await submit()
-    if (!uploadStillActive(generation)) { return }
+    if (!pageStillActive(generation)) { return }
     const result = normalizeUploadResult(response)
     if (!Array.isArray(result.results) || !result.results.length) {
       ElMessage.warning('未收到上传明细，部分影像可能已上传。请先核对迁移日志，不要重复提交。')
@@ -739,7 +759,7 @@ async function submitManualUpload(generation: number, kind: 'archive' | 'selecte
     }
   }
   catch (failure: unknown) {
-    if (!uploadStillActive(generation)) { return }
+    if (!pageStillActive(generation)) { return }
     const status = (failure as { response?: { status?: number } } | null)?.response?.status
     if (status === 401 || status === 403) {
       ElMessage.error('当前会话或权限不允许上传，请检查登录状态与管理权限。')
@@ -758,7 +778,7 @@ async function submitManualUpload(generation: number, kind: 'archive' | 'selecte
 
 async function handleManualUpload() {
   if (loading.manual || hasActiveJob.value) { return }
-  const generation = uploadGeneration
+  const generation = pageGeneration
   const ids = selectedPendingIds.value
   if (!ids.length) {
     ElMessage.warning('请先选择当前可领取记录')
@@ -787,7 +807,7 @@ async function handleBahUpload() {
   if (loading.bah || hasActiveJob.value) {
     return
   }
-  const generation = uploadGeneration
+  const generation = pageGeneration
   const bah = bahInput.value.trim()
   const sjh = needsManualSjh.value ? manualSjh.value.trim() : undefined
   if (!/^\d{1,64}$/.test(bah) || /^0+$/.test(bah)) {
@@ -959,7 +979,7 @@ watch(jobDrawerVisible, (visible) => {
 
 onDeactivated(() => {
   jobReadsSuspended = true
-  uploadGeneration++
+  pageGeneration++
   resumeHistory = loading.jobs
   resumeRecords = loading.records
   resumeLogs = loading.logs
@@ -1123,10 +1143,10 @@ onMounted(() => {
         <template #actions>
           <div class="header-actions">
             <MrrStatusTag v-bind="migrationStatusTag(currentJob.status)" :label="automaticStatus" />
-            <el-button v-if="autoJobRunning && currentJob.status === 'running'" :loading="controlBusy" :disabled="currentJob.pauseRequested || loading.cancel" @click="handleAutoControl('pause')">
+            <el-button v-if="autoJobRunning && currentJob.status === 'running'" :loading="controlBusy" :disabled="currentJob.pauseRequested || loading.cancel || loading.start" @click="handleAutoControl('pause')">
               暂停迁移
             </el-button>
-            <el-button v-if="autoJobRunning && currentJob.status === 'paused'" type="primary" :loading="controlBusy" :disabled="loading.cancel" @click="handleAutoControl('resume')">
+            <el-button v-if="autoJobRunning && currentJob.status === 'paused'" type="primary" :loading="controlBusy" :disabled="loading.cancel || loading.start" @click="handleAutoControl('resume')">
               继续迁移
             </el-button>
             <el-button :icon="Document" @click="showJobDetail(currentJob)">
@@ -1138,7 +1158,7 @@ onMounted(() => {
               plain
               :icon="CircleClose"
               :loading="loading.cancel"
-              :disabled="controlBusy"
+              :disabled="controlBusy || loading.start"
               @click="handleCancelJob"
             >
               {{ autoSession ? '停止迁移' : '安全取消' }}
@@ -1274,7 +1294,7 @@ onMounted(() => {
               <span>迁移范围<strong>本轮可领取病案</strong></span>
               <span>原始影像<strong>保留</strong></span>
             </div>
-            <el-button v-if="!hasActiveJob" type="primary" :icon="VideoPlay" :loading="loading.start" :disabled="!autoCanStart" @click="handleStartAutomatic">
+            <el-button v-if="!hasActiveJob" type="primary" :icon="VideoPlay" :loading="loading.start" :disabled="!autoCanStart || loading.cancel || controlBusy" @click="handleStartAutomatic">
               开始迁移
             </el-button>
             <div v-else class="header-actions">
@@ -1344,7 +1364,7 @@ onMounted(() => {
               type="primary"
               :icon="VideoPlay"
               :loading="loading.start"
-              :disabled="!canStartJob"
+              :disabled="!canStartJob || loading.cancel || controlBusy"
               @click="handleStartJob"
             >
               创建{{ modeLabel(jobForm.mode) }}任务

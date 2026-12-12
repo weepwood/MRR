@@ -205,4 +205,66 @@ describe('useArchiveExportJob', () => {
     expect(message.success).not.toHaveBeenCalled()
     scope.stop()
   })
+
+  it.each([undefined, job('other', 'SUCCESS'), { ...job('current', 'SUCCESS'), id: undefined }])('轮询回执缺失或任务不匹配不覆盖当前任务：%#', async (data) => {
+    api.createArchiveExportJob.mockResolvedValue({ data: job('current', 'PROCESSING') })
+    api.getArchiveExportJob.mockResolvedValue({ data })
+    const scope = effectScope()
+    const task = scope.run(() => useArchiveExportJob('PDF'))!
+    try {
+      await task.start({ format: 'PDF', ids: [1, 2] })
+      await vi.advanceTimersByTimeAsync(500)
+      expect(task.job.value).toMatchObject({ id: 'current', status: 'PROCESSING' })
+      expect(task.downloading.value).toBe(false)
+      expect(exportDownload.downloadExportJobToBrowser).not.toHaveBeenCalled()
+      expect(message.error).toHaveBeenCalledOnce()
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(api.getArchiveExportJob).toHaveBeenCalledOnce()
+    }
+    finally { scope.stop() }
+  })
+
+  it.each([undefined, job('other', 'CANCELLED')])('取消回执无效时保留原任务并恢复原任务轮询：%#', async (data) => {
+    api.createArchiveExportJob.mockResolvedValue({ data: job('current', 'PROCESSING') })
+    api.cancelArchiveExportJob.mockResolvedValue({ data })
+    api.getArchiveExportJob.mockResolvedValue({ data: job('current', 'CANCELLED') })
+    const scope = effectScope()
+    const task = scope.run(() => useArchiveExportJob('PDF'))!
+    try {
+      await task.start({ format: 'PDF', ids: [1, 2] })
+      await task.cancel()
+      expect(message.warning).toHaveBeenCalledOnce()
+      expect(task.job.value).toMatchObject({ id: 'current', status: 'PROCESSING' })
+      expect(task.cancelling.value).toBe(false)
+      await vi.advanceTimersByTimeAsync(500)
+      expect(api.getArchiveExportJob).toHaveBeenCalledExactlyOnceWith('current')
+      expect(task.job.value?.status).toBe('CANCELLED')
+    }
+    finally { scope.stop() }
+  })
+
+  it('创建回执缺少任务编号时，不开始轮询也不请求取消', async () => {
+    api.createArchiveExportJob.mockResolvedValue({ data: { ...job('current', 'PROCESSING'), id: undefined } })
+    const scope = effectScope()
+    const task = scope.run(() => useArchiveExportJob('PDF'))!
+    try {
+      await expect(task.start({ format: 'PDF', ids: [1, 2] })).rejects.toThrow('导出任务')
+      expect(task.job.value).toBeNull()
+      expect(task.creating.value).toBe(false)
+      await vi.advanceTimersByTimeAsync(500)
+      expect(api.getArchiveExportJob).not.toHaveBeenCalled()
+      expect(api.cancelArchiveExportJob).not.toHaveBeenCalled()
+    }
+    finally { scope.stop() }
+  })
+
+  it('组件释放后不接受迟到的取消动作', async () => {
+    api.createArchiveExportJob.mockResolvedValue({ data: job('current', 'PROCESSING') })
+    const scope = effectScope()
+    const task = scope.run(() => useArchiveExportJob('PDF'))!
+    await task.start({ format: 'PDF', ids: [1, 2] })
+    scope.stop()
+    await task.cancel()
+    expect(api.cancelArchiveExportJob).not.toHaveBeenCalled()
+  })
 })

@@ -49,7 +49,8 @@ interface State {
   maintenanceError: string
   permissionError: string
   operationPending: boolean
-  loading: { maintenance: boolean }
+  exportJobs: api.ExportCenterJob[]
+  loading: { maintenance: boolean, tasks: boolean }
   enableMaintenance: () => Promise<void>
   disableMaintenance: (event: MouseEvent) => Promise<void>
   loadMaintenance: (refresh?: boolean) => Promise<void>
@@ -201,5 +202,57 @@ describe('运维操作归属', () => {
     expect(vm.maintenance).toBeUndefined()
     await vm.loadMaintenance()
     expect(vm.maintenance?.enabled).toBe(false)
+  })
+
+  it('切换后台任务页后，首次请求迟到不得覆盖当前结果', async () => {
+    const vm = await setup('overview')
+    const first = deferred<api.ExportCenterJob[]>()
+    const second = deferred<api.ExportCenterJob[]>()
+    vi.mocked(api.getExportCenter).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const initial = vm.selectTab('tasks')
+    await flushPromises()
+    await vm.selectTab('overview')
+    const latest = vm.selectTab('tasks')
+    await flushPromises()
+    expect(api.getExportCenter).toHaveBeenCalledTimes(2)
+    second.resolve([{ id: 'latest', status: 'SUCCESS' } as api.ExportCenterJob])
+    await latest
+    expect(vm.exportJobs[0].id).toBe('latest')
+    first.resolve([{ id: 'previous', status: 'PROCESSING' } as api.ExportCenterJob])
+    await initial
+    expect(vm.exportJobs[0].id).toBe('latest')
+  })
+
+  it('后台任务页二次查询中，旧请求的 finally 不会提前解除加载', async () => {
+    const vm = await setup('overview')
+    const first = deferred<api.ExportCenterJob[]>()
+    const second = deferred<api.ExportCenterJob[]>()
+    vi.mocked(api.getExportCenter).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const initial = vm.selectTab('tasks')
+    await flushPromises()
+    await vm.selectTab('overview')
+    const latest = vm.selectTab('tasks')
+    await flushPromises()
+    first.resolve([])
+    await initial
+    expect(vm.loading.tasks).toBe(true)
+    second.resolve([])
+    await latest
+    expect(vm.loading.tasks).toBe(false)
+  })
+
+  it.each(['角色变化', '会话切换'])('读取后台任务期间%s，丢弃迟到结果，释放原加载态', async (change) => {
+    const vm = await setup('overview')
+    const request = deferred<api.ExportCenterJob[]>()
+    vi.mocked(api.getExportCenter).mockReturnValueOnce(request.promise)
+    const pending = vm.selectTab('tasks')
+    await flushPromises()
+    expect(vm.loading.tasks).toBe(true)
+    if (change === '角色变化') { session.current.manage = false }
+    else { session.current.sessionEpoch++ }
+    request.resolve([{ id: 'previous', status: 'PROCESSING' } as api.ExportCenterJob])
+    await pending
+    expect(vm.exportJobs).toEqual([])
+    expect(vm.loading.tasks).toBe(false)
   })
 })

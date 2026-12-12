@@ -7,6 +7,7 @@ import apiUser from '@/api/modules/user'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
@@ -22,6 +23,8 @@ defineOptions({ name: 'PermissionsPage' })
 
 const permissionDefs = PERMISSION_DEFINITIONS
 const roleGrid = ref<HTMLElement>()
+const editorBody = ref<HTMLElement>()
+let editFocusCode: string | null = null
 const loading = ref(false)
 const saving = ref(false)
 const confirming = ref(false)
@@ -133,28 +136,35 @@ function startEdit(role: AuthRole) {
   editVersion.value = role.editVersion
   editBaseline = { ...role }
   editConflict.value = false
-  editingCode.value = role.code ?? null
+  editingCode.value = role.code
+  editFocusCode = role.code
   editForm.name = role.name ?? ''
   editForm.description = role.description ?? ''
   baselinePermissions.value = splitPermissions(role.permissions)
   resetPermissions()
+}
+
+function focusPermissionSearch() {
+  editorBody.value?.querySelector<HTMLInputElement>('.editor-tools input')?.focus({ preventScroll: true })
+}
+
+function restoreEditFocus() {
+  const code = editFocusCode
+  editFocusCode = null
+  if (!code || editingCode.value) { return }
   void nextTick(() => {
-    roleGrid.value?.querySelector<HTMLInputElement>('.editor-tools input')?.focus({ preventScroll: true })
+    const buttons = roleGrid.value?.querySelectorAll<HTMLButtonElement>('[data-edit-role]')
+    Array.from(buttons ?? []).find(button => button.dataset.editRole === code)?.focus({ preventScroll: true })
   })
 }
 
 function cancelEdit() {
   if (saving.value) { return }
-  const code = editingCode.value
   editGeneration++
   editingCode.value = null
   editVersion.value = null
   editBaseline = null
   editConflict.value = false
-  void nextTick(() => {
-    const buttons = roleGrid.value?.querySelectorAll<HTMLButtonElement>('[data-edit-role]')
-    Array.from(buttons ?? []).find(button => button.dataset.editRole === code)?.focus({ preventScroll: true })
-  })
 }
 
 function resetPermissions() {
@@ -311,112 +321,43 @@ onMounted(loadPermissions)
             v-for="role in sortedRoles"
             :key="role.code"
             class="role-card"
-            :class="{ admin: isAdminRole(role.code), editing: editingCode === role.code }"
+            :class="{ admin: isAdminRole(role.code) }"
           >
-            <template v-if="editingCode !== role.code">
-              <div class="role-header">
-                <div>
-                  <div class="role-name-row">
-                    <strong>{{ role.name || role.code }}</strong>
-                    <span class="permission-count">{{ rolePermCount(role) }} 项权限</span>
-                    <el-tag size="small" effect="plain">
-                      {{ role.code }}
-                    </el-tag>
-                    <!-- 只有管理员角色需要解释「为什么没有编辑按钮」，其余角色卡上的同一提示是噪音。 -->
-                    <MrrInfoTip v-if="isAdminRole(role.code)" label="管理员权限说明" placement="top" content="管理员自动拥有全部权限，不可修改。" />
-                  </div>
-                </div>
-                <el-button v-if="!isAdminRole(role.code)" :data-edit-role="role.code" :disabled="!!editingCode" type="primary" link @click="startEdit(role)">
-                  编辑
-                </el-button>
-              </div>
-              <p v-if="role.description" class="role-description">
-                {{ role.description }}
-              </p>
-              <div class="permission-groups">
-                <section v-for="[category, defs] in permsByCategory(viewDirectPermsFor(role))" :key="category">
-                  <span class="category-label">{{ category }}</span>
-                  <div class="permission-tags">
-                    <MrrTooltip
-                      v-for="def in defs"
-                      :key="def.value"
-                      :content="def.label + (def.children.length ? `；继承 ${getAllChildren(def.value).map(permLabel).join('、')}` : '')"
-                    >
-                      <el-tag tabindex="0" size="small" :type="def.children.length ? 'primary' : 'info'">
-                        {{ def.shortLabel }}
-                      </el-tag>
-                    </MrrTooltip>
-                  </div>
-                </section>
-              </div>
-            </template>
-
-            <template v-else>
-              <div class="role-edit-form">
-                <div class="role-header">
-                  <strong>编辑角色 · {{ role.name || role.code }}</strong>
-                  <el-tag effect="plain">
+            <div class="role-header">
+              <div>
+                <div class="role-name-row">
+                  <strong>{{ role.name || role.code }}</strong>
+                  <span class="permission-count">{{ rolePermCount(role) }} 项权限</span>
+                  <el-tag size="small" effect="plain">
                     {{ role.code }}
                   </el-tag>
-                </div>
-                <div class="editor-fields">
-                  <label>角色名称<el-input v-model="editForm.name" :disabled="locked" placeholder="角色名称" /></label>
-                  <label>角色描述<el-input v-model="editForm.description" :disabled="locked" placeholder="角色描述" /></label>
-                </div>
-                <div class="editor-tools">
-                  <el-input v-model="editSearch" clearable aria-label="搜索编辑权限" placeholder="搜索权限、业务组或代码" />
-                  <el-radio-group v-model="filter" aria-label="筛选权限">
-                    <el-radio-button v-for="item in ['全部', '已授权', '未授权', '已变更']" :key="item" :value="item">
-                      {{ item }}
-                    </el-radio-button>
-                  </el-radio-group>
-                </div>
-                <div class="editor-list">
-                  <section v-for="group in groups" :key="group.category">
-                    <h3 class="category-label">
-                      {{ group.category }}
-                    </h3>
-                    <div class="editor-items">
-                      <label v-for="item in group.items" :key="item.value" class="editor-item" :class="{ selected: diff.direct.includes(item.value), inherited: item.sources.length }">
-                        <input
-                          type="checkbox" :aria-label="item.shortLabel"
-                          :checked="diff.current.has(item.value)" :disabled="locked || !!item.sources.length"
-                          @change="togglePermission(item.value)"
-                        >
-                        <span>
-                          <strong>{{ item.shortLabel }}</strong>
-                          <small v-if="item.sources.length">继承自 {{ item.sources.join('、') }}</small>
-                          <small v-else-if="item.children.length">包含 {{ getAllChildren(item.value).map(permLabel).join('、') }}</small>
-                          <small v-else>{{ item.label }}</small>
-                        </span>
-                      </label>
-                    </div>
-                  </section>
-                  <AppEmpty v-if="!groups.length" description="没有符合条件的权限" />
-                </div>
-                <div class="editor-summary" role="status">
-                  <strong>生效 {{ diff.current.size }} 项 · 直接 {{ diff.direct.length }} · 继承 {{ diff.current.size - diff.direct.length }}</strong>
-                  <span v-if="diff.added.length">实际新增：{{ diff.added.map(permLabel).join('、') }}</span>
-                  <span v-if="diff.removed.length">实际失去：{{ diff.removed.map(permLabel).join('、') }}</span>
-                  <span v-if="diff.revoked.some(key => diff.current.has(key))">转为继承：{{ diff.revoked.filter(key => diff.current.has(key)).map(permLabel).join('、') }}</span>
-                  <span v-if="legacy.length">目录外代码（保留）：{{ legacy.join('、') }}</span>
-                </div>
-                <div class="edit-actions">
-                  <el-button link :disabled="locked || !diff.changed.size" @click="resetPermissions">
-                    重置权限
-                  </el-button>
-                  <el-button v-if="editConflict" size="small" :disabled="saving || confirming" @click="reloadRoleEdit">
-                    放弃修改并刷新
-                  </el-button>
-                  <el-button size="small" @click="cancelEdit">
-                    取消
-                  </el-button>
-                  <el-button size="small" type="primary" :loading="saving" :disabled="confirming || editConflict" @click="saveEdit(role.code!)">
-                    保存
-                  </el-button>
+                  <!-- 只有管理员角色需要解释「为什么没有编辑按钮」，其余角色卡上的同一提示是噪音。 -->
+                  <MrrInfoTip v-if="isAdminRole(role.code)" label="管理员权限说明" placement="top" content="管理员自动拥有全部权限，不可修改。" />
                 </div>
               </div>
-            </template>
+              <el-button v-if="!isAdminRole(role.code)" :data-edit-role="role.code" :disabled="!!editingCode" type="primary" link @click="startEdit(role)">
+                编辑
+              </el-button>
+            </div>
+            <p v-if="role.description" class="role-description">
+              {{ role.description }}
+            </p>
+            <div class="permission-groups">
+              <section v-for="[category, defs] in permsByCategory(viewDirectPermsFor(role))" :key="category">
+                <span class="category-label">{{ category }}</span>
+                <div class="permission-tags">
+                  <MrrTooltip
+                    v-for="def in defs"
+                    :key="def.value"
+                    :content="def.label + (def.children.length ? `；继承 ${getAllChildren(def.value).map(permLabel).join('、')}` : '')"
+                  >
+                    <el-tag tabindex="0" size="small" :type="def.children.length ? 'primary' : 'info'">
+                      {{ def.shortLabel }}
+                    </el-tag>
+                  </MrrTooltip>
+                </div>
+              </section>
+            </div>
           </MrrSectionCard>
         </div>
       </section>
@@ -473,6 +414,76 @@ onMounted(loadPermissions)
         </MrrSectionCard>
       </section>
     </div>
+    <MrrDialog
+      :model-value="!!editingCode"
+      :title="`编辑角色 · ${editForm.name || editingCode || ''}`"
+      :description="editingCode ? `角色代码：${editingCode}。修改先保留为草稿，确认后保存。` : undefined"
+      width="860px"
+      sizing="detail"
+      :closable="!saving && !confirming"
+      :close-on-click-overlay="false"
+      :close-on-press-escape="!saving && !confirming"
+      @update:model-value="open => { if (!open && !confirming) cancelEdit() }"
+      @opened="focusPermissionSearch"
+      @closed="restoreEditFocus"
+    >
+      <div ref="editorBody" class="role-edit-form">
+        <div class="editor-fields">
+          <label>角色名称<el-input v-model="editForm.name" :disabled="locked" placeholder="角色名称" /></label>
+          <label>角色描述<el-input v-model="editForm.description" :disabled="locked" placeholder="角色描述" /></label>
+        </div>
+        <div class="editor-tools">
+          <el-input v-model="editSearch" clearable aria-label="搜索编辑权限" placeholder="搜索权限、业务组或代码" />
+          <el-segmented v-model="filter" aria-label="筛选权限" :options="['全部', '已授权', '未授权', '已变更']" />
+        </div>
+        <div class="editor-list">
+          <section v-for="group in groups" :key="group.category">
+            <h3 class="category-label">
+              {{ group.category }}
+            </h3>
+            <div class="editor-items">
+              <label v-for="item in group.items" :key="item.value" class="editor-item" :class="{ selected: diff.direct.includes(item.value), inherited: item.sources.length }">
+                <input
+                  type="checkbox" :aria-label="item.shortLabel"
+                  :checked="diff.current.has(item.value)" :disabled="locked || !!item.sources.length"
+                  @change="togglePermission(item.value)"
+                >
+                <span>
+                  <strong>{{ item.shortLabel }}</strong>
+                  <small v-if="item.sources.length">继承自 {{ item.sources.join('、') }}</small>
+                  <small v-else-if="item.children.length">包含 {{ getAllChildren(item.value).map(permLabel).join('、') }}</small>
+                  <small v-else>{{ item.label }}</small>
+                </span>
+              </label>
+            </div>
+          </section>
+          <AppEmpty v-if="!groups.length" description="没有符合条件的权限" />
+        </div>
+        <div class="editor-summary" role="status">
+          <strong>生效 {{ diff.current.size }} 项 · 直接 {{ diff.direct.length }} · 继承 {{ diff.current.size - diff.direct.length }}</strong>
+          <span v-if="diff.added.length">实际新增：{{ diff.added.map(permLabel).join('、') }}</span>
+          <span v-if="diff.removed.length">实际失去：{{ diff.removed.map(permLabel).join('、') }}</span>
+          <span v-if="diff.revoked.some(key => diff.current.has(key))">转为继承：{{ diff.revoked.filter(key => diff.current.has(key)).map(permLabel).join('、') }}</span>
+          <span v-if="legacy.length">目录外代码（保留）：{{ legacy.join('、') }}</span>
+        </div>
+      </div>
+      <template #footer>
+        <div class="edit-actions">
+          <el-button link :disabled="locked || !diff.changed.size" @click="resetPermissions">
+            重置权限
+          </el-button>
+          <el-button v-if="editConflict" size="small" :disabled="saving || confirming" @click="reloadRoleEdit">
+            放弃修改并刷新
+          </el-button>
+          <el-button size="small" :disabled="saving || confirming" @click="cancelEdit">
+            取消
+          </el-button>
+          <el-button size="small" type="primary" :loading="saving" :disabled="confirming || editConflict" @click="editingCode && saveEdit(editingCode)">
+            保存
+          </el-button>
+        </div>
+      </template>
+    </MrrDialog>
   </MrrPageShell>
 </template>
 
@@ -540,8 +551,6 @@ onMounted(loadPermissions)
 
 .category-label { font-weight: 600; color: var(--text-secondary); letter-spacing: 0.04em; }
 
-.role-card.editing { grid-column: 1 / -1; border-color: var(--mrr-tone-primary-border); }
-
 .editor-fields { display: grid; grid-template-columns: 1fr 2fr; gap: var(--mrr-space-3); }
 
 .editor-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: var(--mrr-space-2); }
@@ -578,8 +587,6 @@ onMounted(loadPermissions)
   flex-wrap: wrap;
   gap: var(--mrr-space-2);
   justify-content: flex-end;
-  padding-top: var(--mrr-space-3);
-  border-top: 1px solid var(--divider);
 }
 
 .edit-actions :deep(.el-button + .el-button) { margin-left: 0; }

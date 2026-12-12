@@ -260,4 +260,69 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
         Long value = jdbcTemplate.queryForObject(sql, Long.class);
         return value == null ? 0L : value;
     }
+
+    @Test
+    @DisplayName("扫描 CSV 原表头不变，非连续 ID 精确达限、探测下一行和末卷")
+    void scanCsvContinuationUsesLastExportedId() throws Exception {
+        // Private transaction-local fixture: avoid production triggers and exercise the full 100k boundary.
+        jdbcTemplate.execute("""
+                create temporary table mr_scan (
+                  id integer primary key, sjh text, bah text, brxh text, folder text,
+                  filename text, btype integer, file_size bigint
+                ) on commit drop
+                """);
+        jdbcTemplate.execute("""
+                insert into pg_temp.mr_scan
+                select n * 3, '100', '1', 'synthetic', 'fixture', n || '.jpg', 3, 45
+                from generate_series(1, 100000) n
+                """);
+        jdbcTemplate.execute("insert into pg_temp.mr_scan values (300001,'100','1','synthetic','fixture','skip.jpg',4,45)");
+        var exact = scanVolume(null);
+        assertThat(exact.getHeader("X-Export-Row-Count")).isEqualTo("100000");
+        assertThat(exact.getHeader("X-Export-Has-More")).isEqualTo("false");
+        assertThat(exact.getHeader("X-Export-Next-After-Id")).isNull();
+        assertThat(exact.getContentAsString(StandardCharsets.UTF_8).lines().count()).isEqualTo(100001);
+        jdbcTemplate.execute("insert into pg_temp.mr_scan values (400007,'100','1','synthetic','fixture','end.jpg',3,65)");
+        var first = scanVolume(null);
+        assertThat(first.getHeader("X-Export-Has-More")).isEqualTo("true");
+        assertThat(first.getHeader("X-Export-Next-After-Id")).isEqualTo("300000");
+        assertThat(first.getHeader("Cache-Control")).isEqualTo("no-store");
+        assertThat(java.util.Arrays.equals(first.getContentAsByteArray(), exact.getContentAsByteArray())).isTrue();
+        var last = scanVolume(Long.parseLong(first.getHeader("X-Export-Next-After-Id")));
+        String header = "\uFEFFsjh,bah,brxh,folder,filename,btype,filesize\n";
+        assertThat(last.getContentAsString(StandardCharsets.UTF_8)).isEqualTo(header + "100,1,synthetic,fixture,end.jpg,3,65\n");
+        assertThat(last.getHeader("X-Export-Has-More")).isEqualTo("false");
+        assertThat(last.getHeader("X-Export-Row-Count")).isEqualTo("1");
+        assertThat(last.getHeader("X-Export-Next-After-Id")).isNull();
+        var empty = scanVolume(400007L);
+        assertThat(empty.getContentAsString(StandardCharsets.UTF_8)).isEqualTo(header);
+        assertThat(empty.getHeader("X-Export-Has-More")).isEqualTo("false");
+        assertThat(empty.getHeader("X-Export-Row-Count")).isEqualTo("0");
+        assertThat(empty.getHeader("X-Export-Next-After-Id")).isNull();
+    }
+
+    private org.springframework.mock.web.MockHttpServletResponse scanVolume(Long after) throws Exception {
+        var controller = new com.zjcxph.imgapi.controller.DataExchangeController(null, null, null, null, exportService);
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+        response.setBufferSize(16);
+        controller.exportScan(null, null, null, "fixture", null, 3, after, response);
+        return response;
+    }
+
+    @Test
+    @DisplayName("扫描 CSV 拒绝非法游标；输出异常向上传递")
+    void scanExportFailureCannotMasqueradeAsSuccess() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> scanVolume(-1L))
+                .isInstanceOf(IllegalArgumentException.class);
+        var failed = new java.io.Writer() {
+            @Override public void write(char[] b, int off, int len) throws java.io.IOException {
+                throw new java.io.IOException("synthetic interrupted response");
+            }
+            @Override public void flush() {}
+            @Override public void close() {}
+        };
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                exportService.exportScan(null, null, null, null, null, null, null, failed))
+                .isInstanceOf(java.io.IOException.class).hasMessageContaining("interrupted");
+    }
 }

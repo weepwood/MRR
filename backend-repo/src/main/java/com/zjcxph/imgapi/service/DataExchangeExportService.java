@@ -2,8 +2,12 @@ package com.zjcxph.imgapi.service;
 
 import com.zjcxph.imgapi.service.importer.DataExchangeImportSupport;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.PreparedStatementCreator;
+import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
 import java.io.Writer;
@@ -13,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 
 @Service
 public class DataExchangeExportService {
@@ -218,6 +223,9 @@ public class DataExchangeExportService {
         ));
     }
 
+    public record ScanVolume(int rows, Integer nextAfterId) {}
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public void exportScan(
             String bah,
             String sjh,
@@ -228,8 +236,23 @@ public class DataExchangeExportService {
             Long afterId,
             Writer writer
     ) throws IOException {
+        exportScan(bah, sjh, brxh, folder, filename, btype, afterId, writer, ignored -> {});
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public void exportScan(
+            String bah,
+            String sjh,
+            String brxh,
+            String folder,
+            String filename,
+            Integer btype,
+            Long afterId,
+            Writer writer,
+            Consumer<ScanVolume> metadata
+    ) throws IOException {
         StringBuilder sql = new StringBuilder("""
-                select sjh, bah, brxh, folder, filename, btype, file_size
+                select id, sjh, bah, brxh, folder, filename, btype, file_size
                 from mr_scan
                 where 1 = 1
                 """);
@@ -253,18 +276,56 @@ public class DataExchangeExportService {
             sql.append(" and id > ?");
             arguments.add(afterId);
         }
-        sql.append(" order by id limit ").append(EXPORT_LIMIT);
+        // Compute the page boundary before the first byte, not after the servlet has
+        // committed. The window sees only the bounded N + 1 candidates, not the table.
+        sql.append(" order by id limit ").append(EXPORT_LIMIT + 1);
+        String page = """
+                select candidate.*, count(*) over frame as volume_rows,
+                       nth_value(id, %d) over frame as last_exported
+                from (%s) candidate
+                window frame as (order by id rows between unbounded preceding and unbounded following)
+                order by id limit %d
+                """.formatted(EXPORT_LIMIT, sql, EXPORT_LIMIT);
+        try {
+            jdbcTemplate.query(statementFor(page, arguments), (ResultSetExtractor<Void>) rows -> {
+                try {
+                    boolean present = rows.next();
+                    int found = present ? rows.getInt("volume_rows") : 0;
+                    Integer next = found > EXPORT_LIMIT ? rows.getInt("last_exported") : null;
+                    metadata.accept(new ScanVolume(Math.min(found, EXPORT_LIMIT), next));
+                    writeHeader(writer, ScanDataExchangeService.TEMPLATE_HEADERS);
+                    while (present) {
+                        writeCsvRow(writer, Arrays.asList(
+                                rows.getString("sjh"),
+                                rows.getString("bah"),
+                                rows.getString("brxh"),
+                                rows.getString("folder"),
+                                rows.getString("filename"),
+                                nullableNumber(rows, "btype"),
+                                nullableNumber(rows, "file_size")
+                        ));
+                        present = rows.next();
+                    }
+                    writer.flush();
+                    return null;
+                } catch (IOException exception) {
+                    throw new CsvWriteRuntimeException(exception);
+                }
+            });
+        } catch (CsvWriteRuntimeException exception) {
+            throw exception.getCause();
+        }
+    }
 
-        writeHeader(writer, ScanDataExchangeService.TEMPLATE_HEADERS);
-        streamQuery(sql.toString(), arguments, writer, resultSet -> Arrays.asList(
-                resultSet.getString("sjh"),
-                resultSet.getString("bah"),
-                resultSet.getString("brxh"),
-                resultSet.getString("folder"),
-                resultSet.getString("filename"),
-                nullableNumber(resultSet, "btype"),
-                nullableNumber(resultSet, "file_size")
-        ));
+    private PreparedStatementCreator statementFor(String sql, List<Object> arguments) {
+        return connection -> {
+            var statement = connection.prepareStatement(sql);
+            statement.setFetchSize(1_000);
+            for (int index = 0; index < arguments.size(); index++) {
+                statement.setObject(index + 1, arguments.get(index));
+            }
+            return statement;
+        };
     }
 
     private void appendStatisticsFilters(
@@ -367,14 +428,7 @@ public class DataExchangeExportService {
             RowValuesExtractor extractor
     ) throws IOException {
         try {
-            jdbcTemplate.query(connection -> {
-                var statement = connection.prepareStatement(sql);
-                statement.setFetchSize(1_000);
-                for (int index = 0; index < arguments.size(); index++) {
-                    statement.setObject(index + 1, arguments.get(index));
-                }
-                return statement;
-            }, (RowCallbackHandler) resultSet -> {
+            jdbcTemplate.query(statementFor(sql, arguments), (RowCallbackHandler) resultSet -> {
                 try {
                     writeCsvRow(writer, extractor.extract(resultSet));
                 } catch (IOException exception) {

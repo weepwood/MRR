@@ -22,6 +22,10 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend-repo"
 SCOPES = {
     "all": (),
+    "scan-csv": (
+        "-Dtest=ScanDataExchangeServiceTest,ControllerAccessPolicyTest,AuthorizationInterceptorTest",
+        "-Dit.test=CoreDataExchangePostgresqlIT,DataExchangeValidationPostgresqlIT",
+    ),
     "migration-history": (
         "-Dtest=MigrationServiceImplTest,MigrationSummaryCacheTest,OssControllerTest,OssMigrationManagementControllerTest,"
         "MigrationSourceResolverTest,NginxOnlyMigrationSourceResolverTest,MigrationTempFilesTest,"

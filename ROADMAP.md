@@ -4,6 +4,7 @@
 
 | 优先级 | 当前任务 | 状态 / 停止条件 |
 |---|---|---|
+| P1 | [扫描 CSV 续卷与边界校验](docs/engineering/scan-csv-continuation-20261213.md) | 本地 Java 17、PG16 42、前端 27、Mock Chromium 2 项业务通过；保留原七列，每卷独立快照，全栈和现场未验。 |
 | P1 | [OCR 自动归类回退绑定预览](docs/engineering/ocr-rollback-preview-20261213.md) | 本地 Java 19、隔离 PG16 26、前端 13、Chromium 6 业务与 1 预热通过。旧写入拒绝、逐条提交，需配套部署，未启用生产。 |
 | P1 | [导出执行归属与安全换代](docs/engineering/archive-export-attempt-ownership-20261213.md) · [前端任务上下文审查](docs/engineering/frontend-task-ownership-20261213.md) | 本地：隔离候选 Java 49/49、PG16 61/61（新增 12）、验证脚本 10/10；前端 cd865d04，Vitest 428/428、Chromium 29 项业务及预热，另 1 项逆序请求专项。候选未接入实际导出；旧执行器排空、LD03–05 联合验收与跨 JVM 仍待，生产冻结。 |
 | P1 | MRR 后端交叉审查：整案迁移与导出 | [上传版本隔离和回执不确定](docs/engineering/oss-manual-archive-scope.md) 已本地验证，Java 127、Vitest 106、Chromium 4 项业务及预热 1 项通过；[旧版 PDF 规划限额](docs/engineering/archive-export-projection-20261212.md) 与[延后调度](docs/engineering/archive-export-runtime-recovery-20261213.md) 复验，Java 139、隔离 PG16 47 项通过。仍不自动接管未知归属的 PROCESSING，整案条数预算默认保持兼容；未推送、未接入生产。 |

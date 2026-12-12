@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ScanVolume } from './scan-volume'
 import type {
   ArchiveBoxExchangeFilters,
   ArchiveExchangeFilters,
@@ -10,7 +11,7 @@ import type {
 } from '@/api/modules/data-exchange'
 import { ElMessage } from 'element-plus'
 import { Download } from 'lucide-vue-next'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onDeactivated, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { exportDataExchangeCsv } from '@/api/modules/data-exchange'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
@@ -18,10 +19,12 @@ import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import { useUserStore } from '@/store/modules/user'
 import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import useAuth from '@/utils/composables/useAuth'
 import { downloadBlob, getResponseHeader } from '@/utils/file-download'
 import DatasetImportPanel from './components/DatasetImportPanel.vue'
+import { readScanVolume } from './scan-volume'
 
 defineOptions({ name: 'DataExchangePage' })
 
@@ -218,8 +221,36 @@ function exportArchiveBoxes() {
   return exportDataset('archive-boxes', 'archive-boxes', archiveBoxFilters, 'mr_archive_box_record')
 }
 
-function exportScans() {
-  return exportDataset('scan', 'scan', scanFilters, 'mr_scan')
+const user = useUserStore()
+const volume = ref<ScanVolume | null>()
+let scanVersion = 0
+function resetVolume() {
+  scanVersion++
+  volume.value = undefined
+}
+watch([scanFilters, activeTab, canReadRecords, () => user.sessionEpoch], resetVolume, { flush: 'sync' })
+onDeactivated(resetVolume)
+onBeforeUnmount(resetVolume)
+
+async function exportScans(next = false) {
+  if (exporting.value.scan || activeTab.value !== 'scan' || !canReadRecords.value) { return }
+  const cursor = next ? volume.value?.next : scanFilters.afterId
+  if (next && !cursor) { return }
+  const version = scanVersion
+  exporting.value.scan = true
+  try {
+    const response = await exportDataExchangeCsv('scan', compactParams({ ...scanFilters, afterId: cursor }))
+    if (version !== scanVersion) { return }
+    const receipt = await readScanVolume(response.data, response.headers, cursor ?? 0)
+    if (version !== scanVersion) { return }
+    const suffix = cursor ? `-after-${cursor}` : ''
+    downloadBlob(response.data, `mr_scan-${today()}${suffix}.csv`)
+    volume.value = receipt
+  }
+  catch {
+    if (version === scanVersion) { ElMessage.error('扫描记录导出失败或分卷信息不完整，未推进游标，请重试') }
+  }
+  finally { exporting.value.scan = false }
 }
 
 function resetPatientFilters() {
@@ -262,6 +293,7 @@ function resetArchiveBoxFilters() {
 }
 
 function resetScanFilters() {
+  resetVolume()
   Object.assign(scanFilters, {
     bah: '',
     sjh: '',
@@ -292,7 +324,7 @@ function today() {
       <template #badge>
         <MrrInfoTip label="数据交换说明">
           <span v-if="!canImport">当前账号只有读取权限。可以按权限导出数据；正式导入患者、统计、装箱和扫描记录需要 record:edit 权限。<br></span>
-          导出采用受控行数上限：所有条件导出单次最多返回 100,000 行。结果可能超过上限时，请缩小筛选范围；扫描记录可使用 afterId 按主键游标分卷导出。
+          导出采用受控行数上限：所有条件导出单次最多返回 100,000 行。结果可能超过上限时，请缩小筛选范围；扫描记录可按服务端返回的游标续卷，不要用行数推算。
         </MrrInfoTip>
       </template>
     </MrrPageHeader>
@@ -533,7 +565,7 @@ function today() {
     </div>
 
     <div v-show="activeTab === 'scan'" class="tab-content">
-      <MrrSectionCard title="扫描记录条件导出" description="导出按 ID 升序，afterId 可用于手工分卷；单次最多返回 100,000 行。">
+      <MrrSectionCard title="扫描记录条件导出" description="按 ID 升序，每卷最多 100,000 行。每次查询独立；数据有变动时请重新核对。">
         <template #title-suffix>
           <MrrInfoTip label="扫描记录导入说明">
             浏览器只处理小批量扫描记录。单次最多 100,000 行。三千万级全量迁移仍应使用分卷 CSV、后端流式 COPY、任务暂停恢复、失败重试和主键游标导出，不应通过浏览器上传。
@@ -571,12 +603,29 @@ function today() {
               :icon="Download"
               :loading="exporting.scan"
               :disabled="!canReadRecords"
-              @click="exportScans"
+              @click="exportScans()"
             >
               导出 CSV
             </el-button>
           </template>
         </MrrFilterBar>
+        <div v-if="volume !== undefined" role="status">
+          <template v-if="volume">
+            本卷 {{ formatCount(String(volume.count)) }} 条，已发起下载。
+            <template v-if="volume.next">
+              下一卷从 ID {{ volume.next }} 之后继续，请先核对已下载文件。
+              <el-button :disabled="exporting.scan || !canReadRecords" @click="exportScans(true)">
+                导出下一卷
+              </el-button>
+            </template>
+            <template v-else>
+              本次查询没有更多记录。
+            </template>
+          </template>
+          <template v-else>
+            已发起下载，未返回分卷信息，无法判断是否还有记录。请勿按行数推算起始 ID。
+          </template>
+        </div>
       </MrrSectionCard>
 
       <DatasetImportPanel

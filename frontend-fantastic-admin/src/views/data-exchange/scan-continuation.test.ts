@@ -1,0 +1,72 @@
+import { shallowMount } from '@vue/test-utils'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
+import Page from './index.vue'
+
+const { store, request, download, receipt, failure } = vi.hoisted(() => ({
+  store: { current: { allowed: true, sessionEpoch: 1 } },
+  request: vi.fn(),
+  download: vi.fn(),
+  receipt: vi.fn(),
+  failure: vi.fn(),
+}))
+vi.mock('@/store/modules/user', () => ({ useUserStore: () => store.current }))
+vi.mock('@/utils/composables/useAuth', () => ({ default: () => ({ auth: () => store.current.allowed }) }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: { dataset: 'scan' } }), useRouter: () => ({ replace: vi.fn() }) }))
+vi.mock('@/api/modules/data-exchange', () => ({ exportDataExchangeCsv: request }))
+vi.mock('@/utils/file-download', async original => ({ ...await original<typeof import('@/utils/file-download')>(), downloadBlob: download }))
+vi.mock('element-plus', async original => ({ ...await original<typeof import('element-plus')>(), ElMessage: { error: failure } }))
+vi.mock('./scan-volume', () => ({ readScanVolume: receipt }))
+const wrappers: ReturnType<typeof shallowMount>[] = []
+
+interface State {
+  scanFilters: { afterId?: number, folder?: string }
+  volume?: { count: number, next?: number }
+  exportScans: (next?: boolean) => Promise<void>
+  activeTab: string
+}
+function mount() {
+  const wrapper = shallowMount(Page, {
+    global: { stubs: { MrrFilterBar: true, ElInput: true, ElButton: true, ElInputNumber: true, ElDatePicker: true, ElSelect: true, ElOption: true, ElSegmented: true } },
+  })
+  wrappers.push(wrapper)
+  const vm = wrapper.vm as unknown as State
+  vm.scanFilters.folder = 'fixture'
+  vm.scanFilters.afterId = 9
+  return { vm, wrapper }
+}
+beforeEach(() => {
+  vi.resetAllMocks()
+  store.current = reactive({ allowed: true, sessionEpoch: 1 })
+  request.mockResolvedValue({ data: new Blob(['fixture']), headers: {} })
+  receipt.mockResolvedValue({ count: 100000, next: 409855 })
+})
+afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()) })
+it('续卷沿用筛选条件和服务器游标，失败可原位重试，末卷不再请求', async () => {
+  const { vm } = mount()
+  await vm.exportScans()
+  expect(vm.volume?.next).toBe(409855)
+  request.mockRejectedValueOnce(new Error('offline'))
+  await vm.exportScans(true)
+  expect(failure).toHaveBeenCalledOnce()
+  expect(vm.volume?.next).toBe(409855)
+  receipt.mockResolvedValueOnce({ count: 3 })
+  await Promise.all([vm.exportScans(true), vm.exportScans(true)])
+  await vm.exportScans(true)
+  expect(request.mock.calls).toEqual([9, 409855, 409855].map(afterId => ['scan', { folder: 'fixture', afterId }]))
+  expect(download).toHaveBeenCalledTimes(2)
+  expect(vm.volume?.next).toBeUndefined()
+})
+it.each(['filter', 'session', 'tab', 'permission', 'unmount'])('丢弃失效响应：%s', async (change) => {
+  const { vm, wrapper } = mount()
+  await vm.exportScans()
+  const next = vm.exportScans(true)
+  if (change === 'filter') { vm.scanFilters.folder = 'other'; vm.scanFilters.folder = 'fixture' }
+  if (change === 'session') { store.current.sessionEpoch++ }
+  if (change === 'tab') { vm.activeTab = 'patients' }
+  if (change === 'permission') { store.current.allowed = false }
+  if (change === 'unmount') { wrapper.unmount() }
+  await next
+  expect(download).toHaveBeenCalledOnce()
+  expect(vm.volume).toBeUndefined()
+})

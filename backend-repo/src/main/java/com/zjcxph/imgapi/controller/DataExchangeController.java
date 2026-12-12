@@ -238,8 +238,17 @@ public class DataExchangeController {
             @RequestParam(required = false) Long afterId,
             HttpServletResponse response
     ) throws IOException {
-        writeCsv(response, "mr_scan.csv",
-                writer -> exportService.exportScan(bah, sjh, brxh, folder, filename, btype, afterId, writer));
+        // The writer does not emit any bytes until the callback has supplied
+        // the boundary from the same SQL statement. Never finish a failed stream here.
+        var writer = new OutputStreamWriter(response.getOutputStream(), StandardCharsets.UTF_8);
+        exportService.exportScan(bah, sjh, brxh, folder, filename, btype, afterId, writer, volume -> {
+            prepareCsvResponse(response, "mr_scan.csv");
+            response.setHeader("X-Export-Row-Count", Integer.toString(volume.rows()));
+            response.setHeader("X-Export-Has-More", Boolean.toString(volume.nextAfterId() != null));
+            if (volume.nextAfterId() != null) {
+                response.setHeader("X-Export-Next-After-Id", volume.nextAfterId().toString());
+            }
+        });
     }
 
     private DataExchangeImportResult adaptPatientResult(PatientImportResult source) {

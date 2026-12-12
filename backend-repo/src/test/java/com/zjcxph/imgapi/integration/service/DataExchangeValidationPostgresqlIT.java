@@ -128,6 +128,45 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
         assertThat(jdbc.queryForObject("select to_jsonb(p)::text from app.mr_patient p where id=?",String.class,id)).isEqualTo(snapshot);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void firstStatisticsRegistrationCannotRewritePaddedMasterBah(boolean preview) throws Exception {
+        jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('00000781','781')");
+        var result = statistics.importStatistics(csv(STATISTICS_HEADERS
+                + "782,C01,U01,2026-01-02,synthetic,10,782,other,,,\n"
+                + "781,C01,U01,2026-01-02,synthetic,12,781,alias,,,\n"),preview);
+        assertThat(result.canImport()).isFalse();
+        assertThat(result.errors()).extracting("rowNumber").containsExactly(3);
+        assertThat(result.errors().getFirst().value()).isEmpty();
+        assertThat(count("mr_statistics")).isZero();
+        assertThat(jdbc.queryForObject("SELECT bah FROM app.mr_archive",String.class)).isEqualTo("00000781");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void statisticsCannotChooseAmongRepeatedRegistrations(boolean preview) throws Exception {
+        jdbc.update("INSERT INTO app.mr_statistics(bah,sjh,pages) VALUES ('783','783',1),('783','783',2)");
+        var result = statistics.importStatistics(csv(STATISTICS_HEADERS
+                + "783,C01,U01,2026-01-02,synthetic,12,783,duplicate,,,\n"),preview);
+        assertThat(result.canImport()).isFalse();
+        assertThat(result.errors()).extracting("rowNumber").containsExactly(2);
+        assertThat(jdbc.queryForList("SELECT pages FROM app.mr_statistics ORDER BY pages",Integer.class))
+                .containsExactly(1,2);
+    }
+
+    @Test
+    void identicalStatisticsReplayDoesNotOverwriteLaterMasterCorrections() throws Exception {
+        String first = "784,C01,U01,2026-01-02,synthetic,12,784,first,,,\n";
+        String second = "785,C02,U02,2026-01-02,synthetic,13,785,second,,,\n";
+        assertThat(statistics.importStatistics(csv(STATISTICS_HEADERS+first+second),false).insertedRows()).isEqualTo(2);
+        jdbc.update("UPDATE app.mr_archive SET patient_name='reviewed',updated_at='2001-01-01' WHERE sjh='784'");
+        var before = jdbc.queryForMap("SELECT * FROM app.mr_archive WHERE sjh='784'");
+        var replay = statistics.importStatistics(csv(STATISTICS_HEADERS+first+second.replace(",13,",",14,")),false);
+        assertThat(replay.updatedRows()).isEqualTo(2);
+        assertThat(jdbc.queryForMap("SELECT * FROM app.mr_archive WHERE sjh='784'")).isEqualTo(before);
+        assertThat(jdbc.queryForObject("SELECT pages FROM app.mr_statistics WHERE sjh='785'",Integer.class)).isEqualTo(14);
+    }
+
     private static final String SCAN_HEADERS = "sjh,bah,brxh,folder,filename,btype,filesize\n";
     private static final String PADDED_PAGES = "00000721,721,,synthetic,first.jpg,1,10\n"
             + "00000721,00000721,,synthetic,second.jpg,1,10\n";

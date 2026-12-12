@@ -243,6 +243,7 @@ public class StatisticsDataExchangeService {
                 create temporary table mrr_statistics_import_stage (
                     source_row integer not null,
                     existing_anchor boolean not null default false,
+                    unchanged boolean not null default false,
                     bah text,
                     cid text,
                     openerno text,
@@ -323,6 +324,23 @@ public class StatisticsDataExchangeService {
         if (!dryRun) {
             // Parsing and temporary staging stay outside the authorization fence.
             medicalAccess.requireCurrentWrite("record:edit");
+            // Preserve the public matched-row count. An exact replay must not fire
+            // the legacy UPDATE trigger and publish an old projection again.
+            int unchanged = jdbcTemplate.update("""
+                    with replay as (
+                        select s.source_row
+                        from pg_temp.mrr_statistics_import_stage s
+                        join app.mr_statistics t on t.sjh=s.sjh
+                        where row(t.bah,t.cid,t.openerno,t.date,t.type,t.pages,
+                                  t.patientname,t.inpatientdepartment,t.patientid,t.dischargedate)
+                              is not distinct from
+                              row(s.bah,s.cid,s.openerno,to_char(s.archive_date,'YYYY-MM-DD'),s.archive_type,
+                                  s.pages,s.patientname,s.inpatientdepartment,s.patientid,to_char(s.dischargedate,'YYYY-MM-DD'))
+                        order by t.id for update of t
+                    )
+                    update pg_temp.mrr_statistics_import_stage s set unchanged=true
+                    from replay r where r.source_row=s.source_row
+                    """);
             int changed = jdbcTemplate.update("""
                     update mr_statistics t
                     set bah = s.bah,
@@ -336,7 +354,7 @@ public class StatisticsDataExchangeService {
                         patientid = s.patientid,
                         dischargedate = case when s.dischargedate is null then null else to_char(s.dischargedate, 'YYYY-MM-DD') end
                     from pg_temp.mrr_statistics_import_stage s
-                    where s.sjh is not null
+                    where s.sjh is not null and not s.unchanged
                       and t.sjh = s.sjh
                       and t.bah is not distinct from s.bah
                       and (t.archive_id is null or exists (
@@ -344,7 +362,7 @@ public class StatisticsDataExchangeService {
                             and a.sjh=s.sjh and a.bah is not distinct from s.bah
                       ))
                     """);
-            ArchiveImportClaimCheck.requireExpectedWrites(updatedRows, changed);
+            ArchiveImportClaimCheck.requireExpectedWrites(updatedRows - unchanged, changed);
 
             int inserted = jdbcTemplate.update("""
                     insert into mr_statistics

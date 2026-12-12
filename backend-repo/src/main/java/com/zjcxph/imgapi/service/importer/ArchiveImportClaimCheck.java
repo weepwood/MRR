@@ -54,7 +54,16 @@ public final class ArchiveImportClaimCheck {
                     """, (RowCallbackHandler) row ->
                     errors.add(row.getInt(1), "bah", "同一上架号有多种原始病案号，无法确定建档编号", ""));
         }
+        // The legacy statistics trigger copies the raw BAH into the master even
+        // on first registration. Numeric equivalence cannot authorize a rewrite.
         String statistics = stage == Stage.STATISTICS ? """
+            OR EXISTS (
+                SELECT 1 FROM app.mr_archive a WHERE a.sjh=s.sjh
+                  AND a.bah IS NOT NULL AND s.bah IS NOT NULL AND a.bah<>s.bah
+            )
+            OR EXISTS (
+                SELECT 1 FROM app.mr_statistics t WHERE t.sjh=s.sjh LIMIT 1 OFFSET 1
+            )
             OR EXISTS (
                 SELECT 1 FROM app.mr_statistics t LEFT JOIN app.mr_archive a ON a.id=t.archive_id
                 WHERE app.numeric_code_key(t.sjh)=app.numeric_code_key(s.sjh)

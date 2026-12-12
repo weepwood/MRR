@@ -17,3 +17,10 @@
 单测范围：`ArchiveExportSummaryServiceTest,ArchiveExportServiceImplTest,ArchiveExportJobFailureTest,ArchiveExportJobPreflightTest,ScanServiceArchiveLookupTest,ScanServiceCacheTest,ArchiveExportOutputBudgetTest,ArchiveExportSelectionValidationTest,ArchiveExportControllerTest,ArchiveExportPlanLimitTest,ExternalArchiveControllerDownloadAuditTest,ArchiveExportJobServiceValidationTest,ArchiveExportJobOwnershipTest,ArchiveExportRecoveryTest`。
 
 集成范围：`ArchiveLookupBoundaryPostgresqlIT,ArchiveExportSummaryPostgresqlIT,ArchiveExportRecoveryPostgresqlIT`。
+
+## 交叉复核：旧版按数量规划（基线 52af43c4）
+
+- 旧 `GET /api/v1/archive-exports/plan/pdf` 只有数量，没有选中 ID。其总数、来源顺序和字节估计依赖整档明细。开启正数预算时，即使只选一张，整档候选超限也会返回 413。仅有数量和字节的关联汇总不能证明逐张住院身份、还原来源或替代完整规划。保留 `WHOLE_ARCHIVE_ITEM_LIMIT`，仅对这一接口明确提示改用按影像 ID 选页，不关闭预算、不回退到无界明细。
+- 现有前端选页使用 `POST /api/v1/archive-exports/plan/pdf/selection`，提交实际 ID，仍按选择范围验证。默认预算 0、整档导出、外部授权及其余错误响应不变。撤销本次控制器提示变更即可恢复旧文案，无数据库变更。
+- RED：旧控制器下，关联和兼容路径 2 个用例都因缺少按数量规划及 ID 选页说明而失败。GREEN：控制器、业务层与全局异常处理器直接调用，确认 413、原因码、提示及 ID 规划结果；并在 PG16 真实查询上核对关联和兼容两种投影的 13 列与页序。未跑 HTTP 端到端。
+- Java 21 离线 Maven `clean verify`，仍用上文 14 个单测类、3 个隔离集成类：单测 139/139，PG16 47/47（查询 19、汇总 11、[恢复 17](archive-export-runtime-recovery-20261213.md)），无跳过，退出 0。独立合成集群已停，数据目录已清除。不构成现场验收。

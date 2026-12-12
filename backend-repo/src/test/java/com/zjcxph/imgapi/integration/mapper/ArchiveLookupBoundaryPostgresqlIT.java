@@ -283,8 +283,22 @@ class ArchiveLookupBoundaryPostgresqlIT extends PostgresqlIntegrationTestSupport
         insertScan("10000083", "00001831", "last.jpg", 3, "export-projection");
         insertScan("10000083", "00001831", "inactive.jpg", 4, "export-projection", 0);
         insertScan("10000083", "00001832", "other.jpg", 1, "export-projection");
-        jdbcTemplate.update("UPDATE app.mr_scan SET file_size=23 WHERE archive_id=? AND pages=1", archive);
-        assertThat(scanMapper.findExportByArchiveId(archive, 2L).getFirst()).satisfies(scan -> {
+        assertThat(jdbcTemplate.update("""
+                UPDATE app.mr_scan SET file_size=23, source_type='NAS', source_node='synthetic-node',
+                    source_ref='synthetic/first.jpg', oss_url='synthetic-key'
+                WHERE archive_id=? AND pages=1
+                """, archive)).isOne();
+        var linked = scanMapper.findExportByArchiveId(archive, 2L).getFirst();
+        var compatible = scanMapper.findExportByCode("10000083", "10000083", "1831", "1831", 2L).getFirst();
+        assertThat(java.util.List.of(linked, compatible)).allSatisfy(scan -> {
+            assertThat(scan.getId()).isPositive();
+            assertThat(scan.getBah()).isEqualTo("10000083");
+            assertThat(scan.getSjh()).isEqualTo("00001831");
+            assertThat(scan.getPages()).isEqualTo(1);
+            assertThat(scan.getSourceType()).isEqualTo("NAS");
+            assertThat(scan.getSourceNode()).isEqualTo("synthetic-node");
+            assertThat(scan.getSourceRef()).isEqualTo("synthetic/first.jpg");
+            assertThat(scan.getOssUrl()).isEqualTo("synthetic-key");
             assertThat(scan.getFileSize()).isEqualTo(23L);
             assertThat(scan.getFolder()).isEqualTo("export-projection");
             assertThat(scan.getArchiveId()).isEqualTo(archive);

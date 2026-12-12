@@ -4,6 +4,7 @@
 
 | 优先级 | 当前任务 | 状态 / 停止条件 |
 |---|---|---|
+| P1 | MRR 后端交叉审查：整案迁移与导出 | [上传版本隔离和回执不确定](docs/engineering/oss-manual-archive-scope.md) 已本地验证，Java 127、Vitest 106、Chromium 4 项业务及预热 1 项通过；[旧版 PDF 规划限额](docs/engineering/archive-export-projection-20261212.md) 与[延后调度](docs/engineering/archive-export-runtime-recovery-20261213.md) 复验，Java 139、隔离 PG16 47 项通过。仍不自动接管未知归属的 PROCESSING，整案条数预算默认保持兼容；未推送、未接入生产。 |
 | P1 | [迁移与整档导出审查](docs/engineering/archive-export-projection-20261212.md) | 本地已完成：[整案上传限定唯一住院](docs/engineering/oss-manual-archive-scope.md) ea76f68d、[运行期未领取任务对账](docs/engineering/archive-export-runtime-recovery-20261213.md) 5a6efa50、[写入结果与缓存失效](docs/engineering/oss-manual-outcomes.md) 70ee984d、整档元数据窄投影和可选张数预算（默认 0 不限张数）。运行期只核对 PENDING，不能接管归属不明的 PROCESSING。未做全量重构，未启用生产变更。 |
 | P2 | [OSS 与 Nginx 文件浏览](docs/design/storage-browser-20261212.md) | 本地完成来源、列表、概览与详情打磨，保留原只读访问和路径定位。 |
 | P2 | [大病案缩略图与复杂页面优化](docs/design/frontend-workspaces-20261212.md) | 本地完成影像优化 d707a2de、三个工作台组件拆分、状态样式和覆盖率修正。 |

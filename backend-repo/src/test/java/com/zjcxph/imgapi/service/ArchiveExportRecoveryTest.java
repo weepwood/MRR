@@ -294,9 +294,12 @@ class ArchiveExportRecoveryTest {
         String owned = service.create(session(), request()).id();
         var first = stale(owned);
         var next = stale(UUID.randomUUID().toString());
-        when(repository.findStalePending(null, 1)).thenReturn(List.of(first));
-        when(repository.findStalePending(first, 1)).thenReturn(List.of(next));
+        var cooled = new ArchiveExportJobRepository.PendingCandidate(next.id(),
+                first.cutoff().plusMinutes(1), first.cutoff().plusMinutes(2));
+        when(repository.findStalePending(null, 1)).thenReturn(List.of(first)).thenReturn(List.of(cooled));
+        when(repository.findStalePending(first, 1)).thenReturn(List.of(next)).thenReturn(List.of());
         when(repository.refreshPendingForRetry(next)).thenReturn(true);
+        when(repository.refreshPendingForRetry(cooled)).thenReturn(true);
         service.reconcilePendingJobs();
         service.reconcilePendingJobs();
         verify(repository, never()).refreshPendingForRetry(first);
@@ -305,7 +308,10 @@ class ArchiveExportRecoveryTest {
         assertThat(owners()).hasSize(1);
         assertThat(owners().contains(owned)).isTrue();
         executor.tasks.removeFirst().run();
+        service.reconcilePendingJobs(); // the refreshed row is outside the previous cutoff
+        assertThat(executor.tasks).isEmpty();
         service.reconcilePendingJobs();
+        verify(repository).refreshPendingForRetry(cooled);
         assertThat(executor.tasks).hasSize(1);
         assertThat(owners().contains(next.id())).isTrue();
     }

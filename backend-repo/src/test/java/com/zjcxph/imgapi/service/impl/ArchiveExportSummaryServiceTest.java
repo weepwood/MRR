@@ -1,6 +1,10 @@
 package com.zjcxph.imgapi.service.impl;
 
+import com.zjcxph.imgapi.config.ArchiveExportProperties;
+import com.zjcxph.imgapi.controller.ArchiveExportController;
+import com.zjcxph.imgapi.dto.req.BatchDownloadRequest;
 import com.zjcxph.imgapi.dto.resp.ArchiveExportSummary;
+import com.zjcxph.imgapi.handler.GlobalExceptionHandler;
 import com.zjcxph.imgapi.entity.Scan;
 import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.mapper.ScanMapper;
@@ -8,6 +12,8 @@ import com.zjcxph.imgapi.service.ImageTypeService;
 import com.zjcxph.imgapi.storage.ImageStorage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import java.util.List;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -23,6 +29,46 @@ class ArchiveExportSummaryServiceTest {
     void absentArchiveMatchesTheNullableDatabaseResult() {
         when(mapper.resolveArchiveId(anyString(), anyString())).thenReturn(null);
         when(mapper.resolveArchiveIdBySearchCode(anyString(), anyString())).thenReturn(null);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void countOnlyPlanExplainsWholeArchiveProbeWhileIdSelectionStaysIndependent(boolean linked) {
+        var config = new ArchiveExportProperties();
+        config.setMaxWholeArchiveItems(1);
+        exporter.configureExportLimits(config);
+        var controller = new ArchiveExportController(exporter);
+        Long archive = linked ? 42L : null;
+        var first = row(archive, "123", "");
+        var second = row(archive, "123", "");
+        second.setId(2);
+        if (linked) {
+            when(mapper.resolveArchiveId("123", "")).thenReturn(archive);
+            when(mapper.findExportByArchiveId(archive, 2L)).thenReturn(List.of(first, second));
+        } else {
+            when(mapper.findExportByCode("123", "123", "", "", 2L)).thenReturn(List.of(first, second));
+        }
+
+        assertThatThrownBy(() -> controller.planPdf("123", null, 1))
+                .isInstanceOfSatisfying(BusinessException.class, error -> {
+                    var response = new GlobalExceptionHandler().handleBusinessException(error);
+                    assertThat(response.getStatusCode().value()).isEqualTo(413);
+                    assertThat(response.getBody().getMeta()).containsEntry("reasonCode", "WHOLE_ARCHIVE_ITEM_LIMIT");
+                    assertThat(response.getBody().getMessage()).contains("按数量", "整档", "影像 ID");
+                });
+        verify(mapper, never()).summarizeActiveByArchiveId(anyLong());
+        verify(mapper, never()).findExportByArchiveId(anyLong(), eq(0L));
+        verify(mapper, never()).findExportByCode(anyString(), anyString(), anyString(), anyString(), eq(0L));
+
+        when(mapper.findActiveByIds(List.of(2))).thenReturn(List.of(second));
+        var selected = new BatchDownloadRequest();
+        selected.setIds(List.of("2"));
+        var plan = controller.planSelectedPdf(selected).getData();
+        assertThat(plan.wholeArchive()).isFalse();
+        assertThat(plan.executionMode()).isEqualTo("CLIENT_PDF");
+        assertThat(plan.selectedCount()).isOne();
+        assertThat(plan.estimatedBytes()).isEqualTo(10L);
+        verifyNoInteractions(storage);
     }
 
     @Test

@@ -12,8 +12,8 @@
 | box trigger / V20260715232837 | 旧解析与自动关联 | 同一事务及冲突契约 |
 | ScanDataExchangeService | 文件路径去重、独立事务锁、按 SJH 分组 MAX(BAH) 建档，再写扫描 | 已补文件内冲突预检；后续移除 MAX 建档并复核目标 |
 | ArchiveBoxDataExchangeService | 原编号去重、独立事务锁、按原 SJH 建档及更新实体记录 | 已补文件内冲突预检；后续统一建档与绑定 |
-| ArchiveRecordMapper / ArchiveRecordServiceImpl | 仍保留 createWhenSjhPresent 参数 | 限定读入口不创建，受控身份事务统一创建 |
-| DataQualityRepairOrderService | 既有扫描/装箱修复复用旧解析，患者执行采用独立证据门禁 | 保留审计及补偿语义，统一身份解析版本 |
+| ArchiveRecordMapper / ArchiveRecordServiceImpl | 12-12 服务保留旧签名，带上架号请求创建时拒绝，Mapper 固定 FALSE | 现场仍需核实直接 SQL 与旧客户端 |
+| DataQualityRepairOrderService | 扫描/装箱候选同时核对 M1 和旧解析，历史普查来源另查恢复条件，患者执行采用独立证据门禁 | 保留审计及补偿语义，统一身份解析版本 |
 | 历史迁移与 backfill | 旧数据的历史建档/关联 | 不改已发布迁移；另建有界、可续跑、可核实的历史治理方案 |
 
 清单是静态源码调查，非运行时所有数据库角色/脚本的完备写权限证明。正式切换前还需审查部署脚本、数据交换、旧版本混跑及直接 SQL 权限。

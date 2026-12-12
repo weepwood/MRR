@@ -25,12 +25,12 @@
 | 扫描/装箱批量导入 | 暂存预检后直接主档UPSERT与原值解析，装箱可按SJH或archive_id更新来源 | 文件内冲突预检非全库唯一性；未授权普通导入不得作为未来重关联途径。不同导入锁域与跨入口并发尚待确认 |
 | 统计批量导入 | 旧触发器同步兼容列 | 相同原值来源合并策略及权威、主档变更须复核 |
 | 患者普通编辑/导入 | 已有关联行编辑保护，UPDATE条件archive_id IS NULL；保留原值与住院源行ID | 专用关联代码冻结，不允许普通编辑更改已关联身份；患者来源更正与关联更正的流程尚未形成 |
-| 通用质量工单 | SCAN/正常BOX缺失关联，NULL→已有目标；显式申请/独立审批/执行/复验/受限补偿 | 不支持STATISTICS、任意已关联源的解绑或A→B；旧uniqueCandidate按有/无SJH选择单一规范列，未覆盖跨模式候选；非正式M1切换 |
-| 普查工单来源 | 已完成规则1普查+人工复核+当前证据令牌，复用原SCAN工单 | 历史上架号非完整身份指纹；只支持仍未关联的受限候选，不扩展为通用修复 |
+| 通用质量工单 | SCAN/正常BOX缺失关联，NULL→已有目标；显式申请/独立审批/执行/复验/受限补偿 | 不支持STATISTICS、任意已关联源的解绑或A→B；uniqueCandidate 已在单列检查后附加 M1 唯一目标复核；非正式M1切换 |
+| 普查工单来源 | 已完成规则1普查+人工复核+当前证据令牌，复用原SCAN工单，预览至执行复核空关联恢复条件 | 历史上架号非完整身份指纹；只支持仍未关联的受限候选，不扩展为通用修复 |
 | 患者专用工单（P1.4） | 绑定材料、撤销、来源/目标/规则/版本，执行NULL→目标，独立复验，原审批者有条件补偿 | 现有候选代码真实PG/完整扫描/HIS/权威材料未验收；执行无正式开放入口 |
 | OSS/OCR/manifest/外部调阅 | 已有各自领取、版本、审计、访问及内容状态边界 | 身份或关联改变后的在途结果、导出/旧票据、缓存需统一检查，不能只清理缓存 |
 
-普通业务写入当前仍有上述旧机制，不因R1新执行器冻结就自动关闭旧业务。代码默认repair-enabled、census-repair-enabled、patient-review-enabled、patient-link-execution-enabled均false，实际配置未知。未在本轮检查范围内发现正常Java主档DELETE入口，不证明外部会话无法执行。ArchiveRecordService.resolveArchiveId(boolean)保留旧写能力，正式收口前应核实调用与移除/限制策略。
+普通业务写入当前仍有上述旧机制，不因R1新执行器冻结就自动关闭旧业务。代码默认repair-enabled、census-repair-enabled、patient-review-enabled、patient-link-execution-enabled均false，实际配置未知。未在本轮检查范围内发现正常Java主档DELETE入口，不证明外部会话无法执行。2026-12-12 已限制 ArchiveRecordService.resolveArchiveId 的建档参数，底层 Mapper 仅执行只读解析。直接调用数据库函数的入口仍需核实。
 
 ## 3. 工单复用审查
 

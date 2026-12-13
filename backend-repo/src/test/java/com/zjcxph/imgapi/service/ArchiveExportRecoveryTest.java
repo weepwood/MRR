@@ -276,6 +276,77 @@ class ArchiveExportRecoveryTest {
         assertThat(executor.tasks).isEmpty(); assertThat(owners()).isEmpty();
     }
 
+    @Test
+    void pendingSweepWaitsForReadyAndTheLastStartupPage() {
+        service.reconcilePendingJobs();
+        rows.add(job());
+        service.recoverJobsAfterRestart();
+        service.reconcilePendingJobs();
+        verify(repository, never()).findStalePending(any(), anyInt());
+        service.continueStartupRecovery();
+        service.reconcilePendingJobs();
+        verify(repository).findStalePending(isNull(), eq(1));
+    }
+
+    @Test
+    void advancesPastAnOwnedJobAndDoesNotLoseTheNextRowWhenTheQueueIsFull() {
+        service.recoverJobsAfterRestart();
+        String owned = service.create(session(), request()).id();
+        var first = stale(owned);
+        var next = stale(UUID.randomUUID().toString());
+        when(repository.findStalePending(null, 1)).thenReturn(List.of(first));
+        when(repository.findStalePending(first, 1)).thenReturn(List.of(next));
+        when(repository.refreshPendingForRetry(next)).thenReturn(true);
+        service.reconcilePendingJobs();
+        service.reconcilePendingJobs();
+        verify(repository, never()).refreshPendingForRetry(first);
+        verify(repository, never()).resetToPending(anyString());
+        verify(repository, never()).markFailed(anyString(), anyString(), any());
+        assertThat(owners()).hasSize(1);
+        assertThat(owners().contains(owned)).isTrue();
+        executor.tasks.removeFirst().run();
+        service.reconcilePendingJobs();
+        assertThat(executor.tasks).hasSize(1);
+        assertThat(owners().contains(next.id())).isTrue();
+    }
+
+    @Test
+    void staleQueryAndConditionalWriteOutagesDoNotLeakOwnershipOrAdvanceTheCursor() {
+        service.recoverJobsAfterRestart();
+        var stale = stale(UUID.randomUUID().toString());
+        var outage = new DataAccessResourceFailureException("synthetic");
+        when(repository.findStalePending(null, 1)).thenThrow(outage).thenReturn(List.of(stale));
+        when(repository.refreshPendingForRetry(stale)).thenThrow(outage).thenReturn(true);
+        service.reconcilePendingJobs();
+        service.reconcilePendingJobs();
+        assertThat(owners()).isEmpty();
+        assertThat(executor.tasks).isEmpty();
+        service.reconcilePendingJobs();
+        assertThat(executor.tasks).hasSize(1);
+        assertThat(owners().contains(stale.id())).isTrue();
+        executor.tasks.removeFirst().run();
+        assertThat(owners()).isEmpty();
+    }
+
+    @Test
+    void aLostConditionalRetryCannotTouchFilesOrOverrideTheTerminalWinner() {
+        service.recoverJobsAfterRestart();
+        var stale = stale(UUID.randomUUID().toString());
+        when(repository.findStalePending(null, 1)).thenReturn(List.of(stale));
+        when(repository.refreshPendingForRetry(stale)).thenReturn(false);
+        service.reconcilePendingJobs();
+        verify(repository).refreshPendingForRetry(stale);
+        verify(repository, never()).resetToPending(anyString());
+        verifyNoInteractions(files, exporter);
+        assertThat(executor.tasks).isEmpty();
+        assertThat(owners()).isEmpty();
+    }
+
+    private ArchiveExportJobRepository.PendingCandidate stale(String id) {
+        var now = LocalDateTime.now();
+        return new ArchiveExportJobRepository.PendingCandidate(id, now.minusMinutes(5), now.minusMinutes(1));
+    }
+
     private RecoveryCursor cursor(ArchiveExportJob row) { return new RecoveryCursor(row.getCreatedAt(), row.getId()); }
     private boolean recoverable(ArchiveExportJob row) { return List.of("PENDING", "PROCESSING").contains(row.getStatus()); }
     private int compare(RecoveryCursor first, RecoveryCursor second) {

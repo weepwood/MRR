@@ -10,6 +10,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import java.util.concurrent.TimeUnit;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -35,6 +37,9 @@ public class ArchiveExportTempFileManager {
     private final Map<String, Reservation> reservations = new HashMap<>();
     private final Map<Path, Integer> activeDownloads = new HashMap<>();
     private final Map<Long, Integer> userDownloads = new HashMap<>();
+    private Timer verificationTime;
+    private Timer firstWriteTime;
+    private Timer transferTime;
     private int downloadCount;
     private Path root;
 
@@ -44,6 +49,9 @@ public class ArchiveExportTempFileManager {
 
     @Autowired
     public void registerCleanupMetrics(MeterRegistry registry) {
+        verificationTime = registry.timer("mrr.archive.export.download.verify");
+        firstWriteTime = registry.timer("mrr.archive.export.download.first.write");
+        transferTime = registry.timer("mrr.archive.export.download.transfer");
         Gauge.builder("mrr.archive.export.cleanup.failures", cleanupFailures, AtomicLong::get)
                 .description("Cumulative export temporary file deletion failures")
                 .register(registry);
@@ -165,6 +173,7 @@ public class ArchiveExportTempFileManager {
         private final long userId;
         private final java.nio.channels.FileChannel channel;
         private final long length;
+        private final long openedAt = System.nanoTime();
         private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
         private DownloadLease(Path path, long userId, java.nio.channels.FileChannel channel, long length) {
@@ -178,6 +187,33 @@ public class ArchiveExportTempFileManager {
 
         /** Verify the actual opened file, using bounded memory and positional reads. */
         public boolean matchesSha256(String expected) throws IOException {
+            long started = System.nanoTime();
+            try {
+                return verifyDigest(expected);
+            } finally {
+                recordElapsed(verificationTime, started);
+            }
+        }
+
+        /** Time from lease creation through the first successful server-side write. */
+        public void recordFirstWrite() {
+            recordElapsed(firstWriteTime, openedAt);
+        }
+
+        public void recordTransfer(long started) {
+            recordElapsed(transferTime, started);
+        }
+
+        private void recordElapsed(Timer timer, long started) {
+            if (timer == null) return;
+            try {
+                timer.record(System.nanoTime() - started, TimeUnit.NANOSECONDS);
+            } catch (RuntimeException ignored) {
+                logger.warn("Failed to record export download timing");
+            }
+        }
+
+        private boolean verifyDigest(String expected) throws IOException {
             if (expected == null || !expected.matches("[0-9a-fA-F]{64}") || channel.size() != length) return false;
             var digest = org.apache.commons.codec.digest.DigestUtils.getSha256Digest();
             var buffer = java.nio.ByteBuffer.allocate(64 * 1024);

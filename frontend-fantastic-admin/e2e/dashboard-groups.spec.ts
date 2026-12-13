@@ -6,10 +6,10 @@ test('默认功能分区及单浮层编辑返回', async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({ app: { enableMotion: true, colorScheme: 'light' }, layout: { enableMobileAdaptation: true } })))
   await page.goto('/')
   const card = (id: string) => page.locator(`[data-widget-id="${id}"]`)
-  for (const [id, color] of [['archive', 'blue'], ['records', 'blue'], ['statistics', 'teal'], ['statistics-detail', 'teal'], ['monitoring', 'amber'], ['audit-images', 'slate']]) {
+  for (const [id, color] of [['archive', 'blue'], ['records', 'blue'], ['statistics', 'teal'], ['statistics-detail', 'teal'], ['monitoring', 'amber'], ['audit-images', 'blue']]) {
     await expect(card(id)).toHaveClass(new RegExp(`dashboard-widget--color-${color}`))
   }
-  await expect.poll(() => page.locator('.dashboard-grid > article').evaluateAll(els => els.map(el => (el as HTMLElement).dataset.widgetId))).toEqual(['archive', 'records', 'statistics', 'statistics-detail', 'monitoring', 'audit-images'])
+  await expect.poll(() => page.locator('.dashboard-grid > article').evaluateAll(els => els.map(el => (el as HTMLElement).dataset.widgetId))).toEqual(['archive', 'records', 'audit-images', 'statistics', 'statistics-detail', 'monitoring'])
   await page.screenshot({ path: info.outputPath('default-groups.png'), fullPage: true })
   await page.locator('.dashboard-header').hover()
   await page.getByRole('button', { name: '管理模块' }).click()

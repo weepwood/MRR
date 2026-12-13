@@ -21,15 +21,17 @@ test('指标卡在移动视口保留图标与完整正文', async ({ page }) => 
   await expect.poll(() => page.evaluate(() => document.body.dataset.mode)).toBe('mobile')
   const card = page.locator('.mrr-metric-card').first()
   await expect(card).toBeVisible()
-  // 移动 mode 属性先于侧栏过渡结束，等待实际工作区几何达到可读宽度。
+  const grid = page.getByRole('region', { name: '数据关系健康总览' })
+  await expect.poll(() => grid.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(2)
+  await expect(card.locator('.mrr-metric-card__icon')).toHaveCSS('width', '32px')
+  await expect.poll(() => grid.locator('.mrr-metric-card__body').evaluateAll(nodes => nodes.length === 4 && nodes.every((el) => {
+    const parent = el.parentElement!
+    const style = getComputedStyle(parent)
+    const available = parent.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight)
+    return Math.abs(el.getBoundingClientRect().width - available) <= 1 && el.scrollWidth <= el.clientWidth + 1
+  }))).toBe(true)
+  await page.setViewportSize({ width: 320, height: 812 })
   await expect.poll(() => card.locator('.mrr-metric-card__body').evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(160)
-  const widths = await card.evaluate(element => ({
-    card: element.getBoundingClientRect().width,
-    icon: element.querySelector('.mrr-metric-card__icon')!.getBoundingClientRect().width,
-    body: element.querySelector('.mrr-metric-card__body')!.getBoundingClientRect().width,
-  }))
-  expect(widths.icon).toBe(48)
-  expect(widths.body).toBeGreaterThan(160)
   await expect.poll(() => card.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
 })
 

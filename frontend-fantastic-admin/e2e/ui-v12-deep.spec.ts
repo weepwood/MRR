@@ -78,6 +78,9 @@ test('管理员权限全宽分组且其他角色可编辑', async ({ page }, tes
   const admin = grid.locator('.role-card.admin')
   await expect(admin).toBeVisible()
   await expect.poll(() => admin.evaluate(el => Math.abs(el.getBoundingClientRect().width - el.parentElement!.clientWidth))).toBeLessThan(2)
+  const expand = admin.getByRole('button', { name: '查看全部权限' })
+  await expect(expand).toHaveAttribute('aria-expanded', 'false')
+  await expand.click()
   await expect(admin.locator('.permission-groups section').first()).toBeVisible()
   const permission = admin.locator('.permission-tags .el-tag--primary').first()
   await permission.focus()
@@ -102,8 +105,12 @@ test('管理员权限全宽分组且其他角色可编辑', async ({ page }, tes
   await expect(role).toHaveClass(/mrr-section-card/)
   const name = await role.locator('.role-name-row strong').textContent()
   await role.getByRole('button', { name: '编辑' }).click()
-  await role.getByPlaceholder('角色名称').fill('合成未保存角色')
-  await role.getByRole('button', { name: '取消', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: /编辑角色/ })
+  const draft = dialog.getByRole('textbox', { name: '角色名称' })
+  await draft.fill('合成未保存角色')
+  await expect(draft).toHaveValue('合成未保存角色')
+  await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(dialog).toBeHidden()
   await expect(role.locator('.role-name-row strong')).toHaveText(name!)
   await expect(role.getByRole('button', { name: '编辑' })).toBeEnabled()
   await page.screenshot({ path: testInfo.outputPath('permissions.png'), animations: 'disabled' })
@@ -155,7 +162,7 @@ test('年度响应热力图宽屏填满周轨道，窄屏只在图内滚动', as
       const month = el.querySelector('.month-labels')!.getBoundingClientRect()
       const aligned = Math.abs(grid.left - month.left) < 1 && Math.abs(grid.right - month.right) < 1
       const overflow = scroll.scrollWidth - scroll.clientWidth
-      return { aligned, fullWidth: Math.abs(scroll.getBoundingClientRect().right - grid.right) < 2, scrolled: overflow > 1 }
+      return { aligned, fullWidth: Math.abs(scroll.getBoundingClientRect().left + scroll.clientLeft + scroll.clientWidth - grid.right) < 2, scrolled: overflow > 1 }
     })).toEqual({ aligned: true, fullWidth: width !== 390, scrolled: width === 390 })
   }
 })

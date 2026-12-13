@@ -17,6 +17,7 @@ import com.zjcxph.imgapi.utils.AuthContext;
 import com.zjcxph.imgapi.utils.JwtUtil;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -50,6 +51,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureTestDatabase(replace=AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation=Propagation.NOT_SUPPORTED)
 class ExactPatientDisclosurePostgresqlIT extends PostgresqlIntegrationTestSupport {
+    // MyBatis slices do not load JwtSecretConfiguration. Exercise real signing even in a fresh CI fork.
+    @BeforeAll
+    static void configureTestSigningKey() {
+        JwtUtil.configure(UUID.randomUUID().toString());
+    }
+
     private static final long MASTER=9_007_199_254_740_993L, OTHER=MASTER+1;
     private static final long ACTOR=987654320L;
     private static final String BAH="10100291", SJH="7400291", NAME="synthetic-p0-patient";

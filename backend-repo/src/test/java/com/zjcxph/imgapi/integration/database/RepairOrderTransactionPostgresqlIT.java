@@ -10,6 +10,7 @@ import com.zjcxph.imgapi.service.DeploymentReadinessService;
 import com.zjcxph.imgapi.service.MaintenanceModeService;
 import com.zjcxph.imgapi.service.impl.DataQualityServiceImpl;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.mybatis.spring.boot.test.autoconfigure.MybatisTest;
 import org.springframework.aop.support.AopUtils;
@@ -38,6 +39,12 @@ import static org.mockito.Mockito.mock;
 @Import({DataQualityRepairOrderService.class,RepairOrderTransactionPostgresqlIT.Dependencies.class})
 @Transactional(propagation=Propagation.NOT_SUPPORTED)
 class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSupport {
+    // MyBatis slices do not load JwtSecretConfiguration. Exercise real signing even in a fresh CI fork.
+    @BeforeAll
+    static void configureTestSigningKey() {
+        com.zjcxph.imgapi.utils.JwtUtil.configure(java.util.UUID.randomUUID().toString());
+    }
+
     @Autowired TestJdbc jdbc;
     @Autowired DataSource dataSource;
     @Autowired DataQualityRepairOrderService service;

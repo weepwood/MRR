@@ -182,8 +182,9 @@ async function smokePagesDemo() {
     assert.ok(historicalRows.every(row => row.date.startsWith(historical.year) && row.type === historical.type))
     assert.equal(historical.days.data.reduce((sum, row) => sum + row.recordCount, 0), historicalRows.length)
     assert.equal(historical.days.data.reduce((sum, row) => sum + row.totalPages, 0), historicalRows.reduce((sum, row) => sum + row.pages, 0))
-    const csvRows = historical.csv.trim().split('\n').slice(1)
-    assert.deepEqual(csvRows.map(line => line.split(',')[1]).sort(), historicalRows.map(row => row.sjh).sort())
+    const [header, ...csvRows] = historical.csv.trim().split(/\r?\n/)
+    assert.equal(header, '病案号,病人姓名,病人ID,住院科室,出院日期,设备,负责人,归档日期,类型,页数,上架号')
+    assert.deepEqual(csvRows.map(line => line.slice(line.lastIndexOf(',') + 1)).sort(), historicalRows.map(row => row.sjh).sort())
     assert.equal(historical.allCsv.trim().split('\n').length - 1, allScans.length)
     assert.equal(historical.empty.data.total, 0)
 

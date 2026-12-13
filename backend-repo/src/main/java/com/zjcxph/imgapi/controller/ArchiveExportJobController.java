@@ -137,6 +137,7 @@ public class ArchiveExportJobController {
             long offset = range == null ? 0 : range.start();
             long length = range == null ? total : range.length();
             StreamingResponseBody body = output -> {
+                long started = System.nanoTime();
                 try (lease) {
                     lease.seek(offset);
                     byte[] buffer = new byte[BUFFER_SIZE];
@@ -145,8 +146,11 @@ public class ArchiveExportJobController {
                         int read = lease.read(buffer, 0, (int) Math.min(buffer.length, remaining));
                         if (read < 0) throw new java.io.EOFException("Export file changed during transfer");
                         output.write(buffer, 0, read);
+                        if (remaining == length && read > 0) lease.recordFirstWrite();
                         remaining -= read;
                     }
+                } finally {
+                    lease.recordTransfer(started);
                 }
             };
             var builder = baseHeaders(range == null ? ResponseEntity.ok()

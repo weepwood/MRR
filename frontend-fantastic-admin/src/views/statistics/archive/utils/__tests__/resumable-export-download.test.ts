@@ -61,6 +61,19 @@ describe('resumable archive export download', () => {
     expect(api.downloadArchiveExportJob).not.toHaveBeenCalled()
   })
 
+  it('批量下载将连续 16 MiB 合并为一个受校验的 Range', async () => {
+    const bytes = 16 * 1024 * 1024
+    const write = vi.fn()
+    ;(window as Window & { showSaveFilePicker?: unknown }).showSaveFilePicker = vi.fn().mockResolvedValue({
+      getFile: async () => new File([], 'empty.zip'),
+      createWritable: async () => ({ write, truncate: vi.fn(), close: vi.fn() }),
+    })
+    api.downloadArchiveExportJob.mockResolvedValueOnce(new Blob([new Uint8Array(bytes)]))
+    await expect(downloadExportJobWithResume(job(bytes))).resolves.toBe('resumable')
+    expect(write).toHaveBeenCalledOnce()
+    expect(api.downloadArchiveExportJob).toHaveBeenCalledExactlyOnceWith(job(bytes).id, 'bytes=0-16777215', { bytes, sha256: undefined })
+  })
+
   it('keeps small downloads usable without the file system API', async () => {
     mockBlobDownloadDom()
     api.downloadArchiveExportJob.mockResolvedValue(new Blob([new Uint8Array(10)]))
@@ -216,7 +229,7 @@ describe('resumable archive export download', () => {
 
   it('restores the original valid prefix when a later Range chunk fails', async () => {
     mockBlobDownloadDom()
-    const chunkSize = 8 * 1024 * 1024
+    const chunkSize = 16 * 1024 * 1024
     const totalBytes = chunkSize + 10
     const write = vi.fn().mockResolvedValue(undefined)
     const truncate = vi.fn().mockResolvedValue(undefined)

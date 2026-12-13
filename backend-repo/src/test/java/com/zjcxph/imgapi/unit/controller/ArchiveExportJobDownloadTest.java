@@ -26,6 +26,8 @@ class ArchiveExportJobDownloadTest {
         props.setTempDirectory(directory.toString());
         var files = new com.zjcxph.imgapi.service.impl.ArchiveExportTempFileManager(props);
         files.initialize();
+        var metrics = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        files.registerCleanupMetrics(metrics);
         var repository = mock(ArchiveExportJobRepository.class);
         var service = new ArchiveExportJobService(mock(com.zjcxph.imgapi.service.ArchiveExportService.class),
                 repository, files, props, Runnable::run, com.zjcxph.imgapi.support.ArchiveExportAccessFixtures.allow());
@@ -81,6 +83,12 @@ class ArchiveExportJobDownloadTest {
             @Override public void write(int value) throws java.io.IOException { throw new java.io.IOException("synthetic disconnect"); }
         })).isInstanceOf(java.io.IOException.class);
         assertThat(files.deleteManagedFile(file.toString())).isTrue();
+        // Unsatisfiable range and rejected async execution both validated a lease,
+        // but neither started a transfer. Only the complete response wrote bytes.
+        assertThat(metrics.get("mrr.archive.export.download.verify").timer().count()).isEqualTo(4);
+        assertThat(metrics.get("mrr.archive.export.download.first.write").timer().count()).isOne();
+        assertThat(metrics.get("mrr.archive.export.download.transfer").timer().count()).isEqualTo(2);
+        metrics.close();
     }
 
     @Test

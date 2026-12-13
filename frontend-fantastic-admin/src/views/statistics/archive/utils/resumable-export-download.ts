@@ -4,7 +4,9 @@ import { ArchiveExportBudgetError, ArchiveExportIntegrityError, requireArchiveEx
 import { downloadBlob } from '@/utils/file-download'
 import { isRequestCanceled } from '@/utils/request-retry'
 
-const DOWNLOAD_CHUNK_BYTES = 8 * 1024 * 1024
+// Prefix comparison reads two buffers. Keep that budget small and coalesce only new data.
+const PREFIX_CHUNK_BYTES = 8 * 1024 * 1024
+const DOWNLOAD_CHUNK_BYTES = 16 * 1024 * 1024
 
 interface FileSystemWritableFileStreamLike {
   write: (data: Blob | { type: 'write', position: number, data: Blob }) => Promise<void>
@@ -61,9 +63,9 @@ function representation(job: ArchiveExportJob) {
 async function hasMatchingPrefix(job: ArchiveExportJob, existingFile: File, isCurrent: () => boolean): Promise<boolean> {
   // Verify every existing byte, not just the first block. At most two 8 MiB
   // buffers are compared at once, without changing the selected local file.
-  for (let offset = 0; offset < existingFile.size; offset += DOWNLOAD_CHUNK_BYTES) {
+  for (let offset = 0; offset < existingFile.size; offset += PREFIX_CHUNK_BYTES) {
     assertCurrent(isCurrent)
-    const end = Math.min(existingFile.size, offset + DOWNLOAD_CHUNK_BYTES)
+    const end = Math.min(existingFile.size, offset + PREFIX_CHUNK_BYTES)
     const [localBuffer, remoteBlob] = await Promise.all([
       readBlobAsArrayBuffer(existingFile.slice(offset, end)),
       downloadArchiveExportJob(job.id, `bytes=${offset}-${end - 1}`, representation(job)),

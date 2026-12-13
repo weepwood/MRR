@@ -39,7 +39,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # Full candidates share one runner for PostgreSQL, coverage, browser tests and packaging.
+    timeout-minutes: ${{ inputs.full && 90 || 60 }}
     outputs:
       artifact: ${{ steps.candidate.outputs.artifact }}
       attempt: ${{ steps.candidate.outputs.attempt }}

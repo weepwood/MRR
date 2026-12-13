@@ -1464,6 +1464,9 @@ test('平铺卡片及勾选按钮的回车不反转，取消与鼠标切换独�
   await page.goto('/archive?bah=00800001')
   const card = page.locator('.archive-wall-card').first()
   await expect(card).toBeVisible()
+  // 影像列表可先于查询结束渲染，加载期间页面有意忽略阅读快捷键。
+  await expect(page.locator('.archive-page .el-loading-mask:visible')).toHaveCount(0)
+  await expect(card).toHaveAttribute('aria-pressed', 'false')
   await card.focus()
   await expect(card).toBeFocused()
   await page.keyboard.press('Enter')

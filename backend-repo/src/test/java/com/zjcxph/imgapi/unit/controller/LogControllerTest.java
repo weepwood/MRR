@@ -1,7 +1,8 @@
 package com.zjcxph.imgapi.unit.controller;
 
 import com.zjcxph.imgapi.common.Result;
-import com.zjcxph.imgapi.config.LogRetentionProperties;
+import com.zjcxph.imgapi.setting.RuntimeSettingStore;
+import com.zjcxph.imgapi.setting.SettingRegistry;
 import com.zjcxph.imgapi.controller.LogController;
 import com.zjcxph.imgapi.dto.resp.ImageAuditAnalyticsDTO;
 import com.zjcxph.imgapi.dto.resp.ImageAuditCountDTO;
@@ -40,19 +41,32 @@ class LogControllerTest {
     private LogRetentionCleaner logRetentionCleaner;
     @Mock
     private LogMapper logMapper;
+
     @Mock
-    private LogRetentionProperties logRetentionProperties;
+    private RuntimeSettingStore settings;
 
     @InjectMocks
     private LogController controller;
+
+    @Test
+    void exportHonorsRuntimeRetentionInsteadOfStartupDefaults() throws Exception {
+        when(settings.intValue(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(90);
+        when(settings.intValue(SettingRegistry.ACCESS_LOG_CLEANUP_BATCH_SIZE)).thenReturn(100);
+        var before = java.time.LocalDateTime.now().minusDays(90);
+        var response = controller.exportRetentionLogs();
+        var cutoff = java.time.LocalDateTime.parse(response.getHeaders().getFirst("X-Export-Cutoff"));
+        assertThat(cutoff).isBetween(before, java.time.LocalDateTime.now().minusDays(90));
+        response.getBody().writeTo(new java.io.ByteArrayOutputStream());
+        verify(logService).findOlderThan(cutoff, 100, 0);
+    }
 
     @Test
     void retentionCsvTreatsUntrustedUsernameAsText() throws Exception {
         var log = new Log();
         log.setUsername("=1+1");
         log.setQueryString("  +1+1");
-        when(logRetentionProperties.getRetentionDays()).thenReturn(30);
-        when(logRetentionProperties.getBatchSize()).thenReturn(10);
+        when(settings.intValue(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(30);
+        when(settings.intValue(SettingRegistry.ACCESS_LOG_CLEANUP_BATCH_SIZE)).thenReturn(10);
         when(logService.countOlderThan(any())).thenReturn(1);
         when(logService.findOlderThan(any(), eq(10), eq(0))).thenReturn(List.of(log));
         when(logService.findOlderThan(any(), eq(10), eq(1))).thenReturn(List.of());

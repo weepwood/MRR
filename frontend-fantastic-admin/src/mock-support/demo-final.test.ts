@@ -13,7 +13,7 @@ function data<T extends { code: number }>(result: T) {
 
 describe('演示数据交换与运行参数', () => {
   it('模板严格限定，导出字段与共享样本及过滤条件一致', () => {
-    expect(data(demoTemplate('patients')).text).toBe('\uFEFFbah,name,idcard,ruyuan,admissiontime,department,bingqu,chuangwei\r\n')
+    expect(data(demoTemplate('patients')).text).toBe('\uFEFFbah,name,idcard,ruyuan,admissiontime,department,bingqu,chuangwei,sjh\r\n')
     expect(demoTemplate('archives').code).toBe(404)
     expect(demoCsv('__proto__').code).toBe(404)
     expect(demoCsv('scan', { afterId: 63 }).code).toBe(200)

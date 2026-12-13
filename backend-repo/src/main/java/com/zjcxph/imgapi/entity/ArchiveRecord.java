@@ -6,9 +6,9 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 
 /**
- * 病案主数据。
+ * 旧病案详情兼容投影；九个登记属性并非已确认的整行来源。
  *
- * <p>上架号是业务唯一键，但允许缺失；数据库主键始终使用 id。</p>
+ * <p>数据库主键始终使用 id；原始上架号约束并不证明规范身份唯一。scanPageCount 为旧页值求和。</p>
  */
 @Data
 public class ArchiveRecord {

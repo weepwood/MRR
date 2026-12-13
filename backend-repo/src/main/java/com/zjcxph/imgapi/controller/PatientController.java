@@ -8,11 +8,10 @@ import com.zjcxph.imgapi.dto.resp.PatientAnalyticsSummary;
 import com.zjcxph.imgapi.dto.resp.PatientImportResult;
 import com.zjcxph.imgapi.dto.resp.PatientMultiRecordGroup;
 import com.zjcxph.imgapi.entity.Patient;
-import com.zjcxph.imgapi.exception.BusinessException;
-import com.zjcxph.imgapi.mapper.SearchMapper;
+import com.zjcxph.imgapi.dto.resp.PatientResponse;
+import com.zjcxph.imgapi.service.PatientService;
 import com.zjcxph.imgapi.service.PatientAnalyticsService;
 import com.zjcxph.imgapi.service.PatientImportService;
-import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
 import com.zjcxph.imgapi.utils.PaginationUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -50,23 +49,23 @@ public class PatientController {
     private static final Logger logger = LoggerFactory.getLogger(PatientController.class);
     private static final int MAX_ANALYTICS_PAGE_SIZE = 200;
 
-    private final SearchMapper searchMapper;
+    private final PatientService patientService;
     private final PatientImportService patientImportService;
     private final PatientAnalyticsService patientAnalyticsService;
 
     public PatientController(
-            SearchMapper searchMapper,
+            PatientService patientService,
             PatientImportService patientImportService,
             PatientAnalyticsService patientAnalyticsService
     ) {
-        this.searchMapper = searchMapper;
+        this.patientService = patientService;
         this.patientImportService = patientImportService;
         this.patientAnalyticsService = patientAnalyticsService;
     }
 
     @Operation(summary = "分页查询患者列表（支持关键字搜索）")
     @GetMapping
-    public Result<PageResult<Patient>> listPatients(
+    public Result<PageResult<PatientResponse>> listPatients(
             @Parameter(description = "页码", example = "1")
             @RequestParam(defaultValue = "1") int page,
             @Parameter(description = "每页大小", example = "20")
@@ -74,15 +73,7 @@ public class PatientController {
             @Parameter(description = "关键字（匹配病案号/姓名/身份证号/科室）")
             @RequestParam(required = false) String keyword
     ) {
-        PaginationUtils.validatePageParams(page, size);
-        String normalizedKeyword = keyword != null ? keyword.trim() : null;
-        if (normalizedKeyword != null && normalizedKeyword.isEmpty()) {
-            normalizedKeyword = null;
-        }
-        int offset = PaginationUtils.calculateOffset(page, size);
-        List<Patient> patients = searchMapper.findAllPaginated(offset, size, normalizedKeyword);
-        int total = searchMapper.countAll(normalizedKeyword);
-        return Result.<PageResult<Patient>>success().data(PageResult.of(patients, total, page, size));
+        return Result.success(patientService.listPatients(page, size, keyword));
     }
 
     public record PatientQuery(Integer page, Integer size, String keyword) {}
@@ -90,7 +81,7 @@ public class PatientController {
     @Operation(summary = "分页查询患者列表（请求体）")
     @PostMapping("/query")
     @RequirePermissions({"record:read"})
-    public Result<PageResult<Patient>> listPatients(@RequestBody PatientQuery request, HttpServletResponse response) {
+    public Result<PageResult<PatientResponse>> listPatients(@RequestBody PatientQuery request, HttpServletResponse response) {
         response.setHeader("Cache-Control", "private, no-store");
         return listPatients(request.page() == null ? 1 : request.page(),
                 request.size() == null ? 20 : request.size(), request.keyword());
@@ -111,7 +102,7 @@ public class PatientController {
 
     @Operation(summary = "分页查询身份证号为空的患者病案")
     @GetMapping("/analytics/missing-idcard")
-    public Result<PageResult<Patient>> getMissingIdCardRecords(
+    public Result<PageResult<PatientResponse>> getMissingIdCardRecords(
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
@@ -119,7 +110,7 @@ public class PatientController {
         size = Math.min(size, MAX_ANALYTICS_PAGE_SIZE);
         List<Patient> records = patientAnalyticsService.findMissingIdCardRecords(page, size);
         long total = patientAnalyticsService.countMissingIdCardRecords();
-        return Result.success(PageResult.of(records, total, page, size));
+        return Result.success(PageResult.of(records.stream().map(PatientResponse::from).toList(), total, page, size));
     }
 
     @Operation(summary = "分页查询同一患者对应多份病案的分组")
@@ -164,28 +155,24 @@ public class PatientController {
 
     @Operation(summary = "根据病案号查询患者信息")
     @GetMapping("/bah/{bah}")
-    public Result<List<Patient>> getByBah(@PathVariable String bah) {
-        List<Patient> patients = searchMapper.findPatientByBah(
-                MedicalRecordCodeUtils.normalizeOrEmpty(bah),
-                MedicalRecordCodeUtils.toSearchTerm(bah)
-        );
-        return Result.<List<Patient>>success().data(patients);
+    public Result<List<PatientResponse>> getByBah(@PathVariable String bah) {
+        return Result.success(patientService.findByBah(bah));
     }
 
     @Deprecated
     @Operation(summary = "根据身份证号查询患者信息（兼容旧调用方，建议使用POST）")
     @GetMapping("/idcard/{idCard}")
-    public Result<List<Patient>> getByIdCard(@PathVariable String idCard, HttpServletResponse response) {
+    public Result<List<PatientResponse>> getByIdCard(@PathVariable String idCard, HttpServletResponse response) {
         response.setHeader("Cache-Control", "private, no-store");
-        return Result.<List<Patient>>success().data(searchMapper.findBAHByIDCard(idCard));
+        return Result.success(patientService.findByIdCard(idCard));
     }
 
     @Operation(summary = "根据身份证号查询患者信息（请求体）")
     @PostMapping("/idcard")
     @RequirePermissions({"record:read"})
-    public Result<List<Patient>> getByIdCard(@Valid @RequestBody IdCardQueryRequest request, HttpServletResponse response) {
+    public Result<List<PatientResponse>> getByIdCard(@Valid @RequestBody IdCardQueryRequest request, HttpServletResponse response) {
         response.setHeader("Cache-Control", "private, no-store");
-        return Result.<List<Patient>>success().data(searchMapper.findBAHByIDCard(request.getIdCard()));
+        return Result.success(patientService.findByIdCard(request.getIdCard()));
     }
 
     @Operation(summary = "导出患者列表为 Excel")
@@ -195,23 +182,7 @@ public class PatientController {
             @RequestParam(required = false) String keyword,
             HttpServletResponse response
     ) throws IOException {
-        String normalizedKeyword = keyword != null ? keyword.trim() : null;
-        if (normalizedKeyword != null && normalizedKeyword.isEmpty()) {
-            normalizedKeyword = null;
-        }
-
-        int exportLimit = 100000;
-        int expectedCount = searchMapper.countAll(normalizedKeyword);
-        if (expectedCount > exportLimit) {
-            throw new BusinessException(413, "患者导出超过单次 100000 条上限，请缩小筛选范围");
-        }
-        List<Patient> patients = searchMapper.findAllPaginated(0, exportLimit + 1, normalizedKeyword);
-        if (patients.size() > exportLimit) {
-            throw new BusinessException(413, "患者导出超过单次 100000 条上限，请缩小筛选范围");
-        }
-        if (patients.size() != expectedCount) {
-            throw new BusinessException(409, "导出时记录数量发生变化，请重新查询后重试");
-        }
+        List<Patient> patients = patientService.forExport(keyword);
 
         SXSSFWorkbook workbook = new SXSSFWorkbook(200);
         workbook.setCompressTempFiles(true);
@@ -227,6 +198,7 @@ public class PatientController {
             header.createCell(6).setCellValue("科室");
             header.createCell(7).setCellValue("病区");
             header.createCell(8).setCellValue("床位");
+            header.createCell(9).setCellValue("来源上架号");
 
             for (int i = 0; i < patients.size(); i++) {
                 Patient patient = patients.get(i);
@@ -240,9 +212,10 @@ public class PatientController {
                 row.createCell(6).setCellValue(patient.getDepartment() != null ? patient.getDepartment() : "");
                 row.createCell(7).setCellValue(patient.getBingqu() != null ? patient.getBingqu() : "");
                 row.createCell(8).setCellValue(patient.getChuangwei() != null ? patient.getChuangwei() : "");
+                row.createCell(9).setCellValue(patient.getSjh() != null ? patient.getSjh() : "");
             }
 
-            int[] widths = {12, 18, 14, 24, 14, 22, 20, 18, 14};
+            int[] widths = {12, 18, 14, 24, 14, 22, 20, 18, 14, 20};
             for (int i = 0; i < widths.length; i++) {
                 sheet.setColumnWidth(i, widths[i] * 256);
             }

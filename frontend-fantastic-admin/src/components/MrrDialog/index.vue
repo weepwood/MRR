@@ -15,6 +15,8 @@ const props = withDefaults(defineProps<{
   overlayClass?: string
   alignCenter?: boolean
   appearance?: 'business' | 'custom'
+  /** Long asynchronous details reserve the same viewport in every content state. */
+  sizing?: 'content' | 'detail'
   width?: string | number
   border?: boolean
   header?: boolean
@@ -23,9 +25,11 @@ const props = withDefaults(defineProps<{
   closeOnClickOverlay?: boolean
   closeOnPressEscape?: boolean
   showCancelButton?: boolean
+  destroyOnClose?: boolean
 }>(), {
   alignCenter: true,
   appearance: 'business',
+  sizing: 'content',
   width: '540px',
   border: true,
   header: true,
@@ -33,6 +37,7 @@ const props = withDefaults(defineProps<{
   closable: true,
   closeOnClickOverlay: true,
   closeOnPressEscape: true,
+  destroyOnClose: true,
 })
 const emit = defineEmits<{ confirm: [], opened: [], closed: [] }>()
 const open = defineModel<boolean>({ default: false })
@@ -47,9 +52,9 @@ function confirm() {
     v-model="open"
     v-bind="$attrs"
     append-to-body
-    destroy-on-close
+    :destroy-on-close="destroyOnClose"
     :title="title"
-    :class="cn('mrr-dialog-shell', { 'mrr-dialog-shell--business': appearance === 'business' }, props.class)"
+    :class="cn('mrr-dialog-shell', { 'mrr-dialog-shell--business': appearance === 'business', 'mrr-dialog-shell--detail': appearance === 'business' && sizing === 'detail' }, props.class)"
     :width="width"
     :modal-class="cn('mrr-dialog-mask', overlayClass)"
     :align-center="alignCenter"

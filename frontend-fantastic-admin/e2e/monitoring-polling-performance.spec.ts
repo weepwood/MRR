@@ -16,9 +16,8 @@ test('监控仅在可见的活动路由轮询，返回后尊重手动暂停', as
   let slowOverview: Promise<void> | undefined
   await page.route(/\/api\/v1\/public\/status\/(summary|daily|minutes|incidents)(?:\?|$)/, async (route) => {
     expect(route.request().method()).toBe('GET')
-    if (route.request().frame().parentFrame()) {
-      statusReads++
-    }
+    expect(route.request().frame()).toBe(page.mainFrame())
+    statusReads++
     const summary = new URL(route.request().url()).pathname.endsWith('/summary')
     await route.fulfill({ json: { code: 200, data: summary ? { currentStatus: 'NO_DATA' } : [] } })
   })
@@ -38,21 +37,16 @@ test('监控仅在可见的活动路由轮询，返回后尊重手动暂停', as
   await expect(status).toContainText(/上次完整刷新 \d/)
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000))
   expect(reads).toBe(1)
-  const frame = page.locator('iframe[title="MRR 服务可用性状态"]')
-  await frame.evaluate(element => element.scrollIntoView())
-
-  // iframe 是 loading="lazy" 的公开状态页：滚动进视野后才开始加载，而此刻虚拟时钟
-  // 已经暂停。冷启动（并行跑满 6 个 worker）时 iframe 的模块图还没编译完，
-  // 里面新建的定时器不会自己走，直接 runFor(100) 会推进一个「空」时钟，轮询计数永远停在 0。
-  // 先等它真正挂载，再逐轮推进虚拟时间直到首轮轮询落地。
-  await expect(page.frameLocator('iframe[title="MRR 服务可用性状态"]').locator('body')).not.toBeEmpty({ timeout: 30_000 })
+  const availability = page.getByRole('region', { name: '服务可用性状态' })
+  await availability.evaluate(element => element.scrollIntoView())
   await expect.poll(async () => {
     await page.clock.runFor(100)
     return statusReads
-  }, { timeout: 30_000 }).toBe(4)
+  }, { timeout: 30_000 }).toBe(2)
 
   await page.clock.runFor(15_000)
   await expect.poll(() => reads).toBe(2)
+  expect(statusReads).toBe(2)
 
   const system = page.locator('.sub-sidebar-container .menu-item-container[title="系统"]')
   const users = page.getByRole('link', { name: '用户管理', exact: true })
@@ -69,7 +63,7 @@ test('监控仅在可见的活动路由轮询，返回后尊重手动暂停', as
   const away = reads
   const totalAway = totalReads
   const statusAway = statusReads
-  await expect(frame).toHaveCount(0)
+  await expect(availability).toHaveCount(0)
   await page.clock.runFor(60_000)
   await page.waitForTimeout(250)
   expect(reads - away).toBe(0)
@@ -79,8 +73,9 @@ test('监控仅在可见的活动路由轮询，返回后尊重手动暂停', as
   await page.goBack()
   await expect(status).toBeVisible()
   await expect.poll(() => reads).toBe(away + 1)
-  await expect(frame).toBeAttached()
+  await expect(availability).toBeAttached()
   await page.getByRole('button', { name: '暂停刷新' }).click()
+  await expect(page.getByRole('region', { name: '系统当前状态' })).toContainText('自动刷新已暂停')
 
   await goToUsers()
   await page.goBack()

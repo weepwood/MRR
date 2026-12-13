@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import postcss from 'postcss'
 import { describe, expect, it } from 'vitest'
 import { readElementPlusCss } from './read-element-plus-css'
 
@@ -96,7 +97,63 @@ function notBlockAwareness(file: string) {
   return { hasBlock: covering.size > 0, covering }
 }
 
+// A failed mixed shorthand loses width/style as well as color. Check actual
+// declarations, not merely the presence of a fallback block in the file.
+function uncoveredDirectMix(css: string): string[] {
+  const root = postcss.parse(css)
+  const hits: string[] = []
+  const probe = /^(not\s+)?\(\s*(?:color|background):\s*color-mix\(in srgb, [^)]*\)\s*\)$/i
+  const normalize = (selector: string) => selector.replace(/\s+/g, ' ').trim()
+  const fallbacks: Array<{ selectors: string[], property: string, offset: number }> = []
+  root.walkAtRules('supports', (at) => {
+    if (!probe.exec(at.params)?.[1] || at.parent?.type !== 'root') { return }
+    at.walkRules((rule) => {
+      if (rule.parent !== at) { return }
+      rule.walkDecls((decl) => {
+        if (decl.parent !== rule || decl.value.includes('color-mix(')) { return }
+        fallbacks.push({ selectors: rule.selectors.map(normalize), property: decl.prop, offset: decl.source?.start?.offset ?? 0 })
+      })
+    })
+  })
+  root.walkDecls((decl) => {
+    if (decl.prop.startsWith('--') || !decl.value.includes('color-mix(') || decl.parent?.type !== 'rule') { return }
+    const rule = decl.parent
+    let ancestor = rule.parent
+    while (ancestor) {
+      if (ancestor.type === 'atrule' && ancestor.name === 'supports' && probe.test(ancestor.params) && !probe.exec(ancestor.params)?.[1]) { return }
+      ancestor = ancestor.parent
+    }
+    const offset = decl.source?.start?.offset ?? 0
+    for (const selector of rule.selectors.map(normalize)) {
+      if (!fallbacks.some(f => f.offset > offset && f.property === decl.prop && f.selectors.includes(selector))) {
+        hits.push(`${selector} { ${decl.prop} }`)
+      }
+    }
+  })
+  return hits
+}
+
 describe('chrome 86 color-mix 回退契约', () => {
+  it('直接混色在逐选择器、逐属性层面具有能力增强或完整静态回退', () => {
+    const offenders = walk(srcRoot).flatMap((file) => {
+      const raw = fs.readFileSync(file, 'utf8')
+      const css = file.endsWith('.vue') ? [...raw.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(match => match[1]).join('\n') : raw
+      if (!css.includes('color-mix(')) { return [] }
+      return uncoveredDirectMix(css).map(hit => `${path.relative(srcRoot, file)}: ${hit}`)
+    })
+    expect(offenders).toEqual([])
+  })
+
+  it('不将颜色长属性、无关选择器、过早声明当作完整回退', () => {
+    const mixed = '.example { border: 1px solid color-mix(in srgb, var(--primary), transparent); }'
+    const fallback = (selector: string, declaration: string) => `@supports not (color: color-mix(in srgb, #000 50%, #fff)) { ${selector} { ${declaration}; } }`
+    expect(uncoveredDirectMix(mixed + fallback('.example', 'border-color: red'))).toHaveLength(1)
+    expect(uncoveredDirectMix(mixed + fallback('.other', 'border: 1px solid red'))).toHaveLength(1)
+    expect(uncoveredDirectMix(fallback('.example', 'border: 1px solid red') + mixed)).toHaveLength(1)
+    expect(uncoveredDirectMix(mixed + fallback('.example', 'border: 1px solid red'))).toEqual([])
+    expect(uncoveredDirectMix(`@supports (color: color-mix(in srgb, #000 50%, #fff)) { ${mixed} }`)).toEqual([])
+  })
+
   it('全仓不存在「先静态值再 color-mix」的假回退', () => {
     const offenders = walk(srcRoot)
       .flatMap(file => fakeFallbacks(path.relative(srcRoot, file).split(path.sep).join('/'))
@@ -104,11 +161,30 @@ describe('chrome 86 color-mix 回退契约', () => {
     expect(offenders).toEqual([])
   })
 
-  it('档案袋的三层表面与卡面都带静态回退', () => {
-    const { covering } = notBlockAwareness('views/statistics-detail/ArchiveDetailContent.vue')
-    for (const selector of ['.folder-layer', '.folder-layer-back', '.folder-layer-middle', '.folder-card-body']) {
-      expect(covering.has(selector)).toBe(true)
-    }
+  it('搜索及主色状态表面在旧浏览器复用运行时静态色阶', () => {
+    const css = read('assets/styles/browser-compatibility.css')
+    expect([...css.matchAll(/--mrr-tone-primary-soft:\s*var\(--el-color-primary-light-9, #[a-f0-9]{6}\);/g)]).toHaveLength(2)
+    expect([...css.matchAll(/--mrr-tone-primary-border:\s*var\(--el-color-primary-light-7, #[a-f0-9]{6}\);/g)]).toHaveLength(2)
+    const search = read('assets/styles/components/glass-surface.css')
+    expect(search).toMatch(/\[data-index\] > a\.bg-accent \{[^}]*background-color: var\(--mrr-tone-primary-soft\);[^}]*border-color: var\(--mrr-tone-primary-border\);/)
+  })
+
+  it('旧浏览器导航及焦点环复用运行时主色色阶', () => {
+    const css = read('assets/styles/browser-compatibility.css')
+    expect(css).toContain('--mrr-navigation-active: var(--el-color-primary-light-9, #eaf0fe);')
+    expect(css).toContain('--mrr-navigation-active: var(--el-color-primary-light-8, #1c2d4d);')
+    expect([...css.matchAll(/--mrr-navigation-active-border:\s*var\(--el-color-primary-light-7, #[a-f0-9]{6}\);/g)]).toHaveLength(2)
+    expect(css).toContain('--mrr-focus-ring: 0 0 0 3px var(--el-color-primary-light-7, #bacbee);')
+    expect(css).toContain('--mrr-field-focus-ring: 0 0 0 2px var(--el-color-primary-light-8, #d3e0f9);')
+  })
+
+  it('档案袋使用静态卡面和科室色页签，不需要选中混色回退', () => {
+    const css = read('views/statistics-detail/ArchiveDetailContent.vue')
+    expect(css).toMatch(/\.folder-tab \{[^}]*background: var\(--mrr-muted\)/)
+    expect(css).toMatch(/\.folder-card-body \{[^}]*background: var\(--mrr-card\)/)
+    expect(css).toContain('border-left: 3px solid var(--folder-strip, var(--folder-accent))')
+    expect(css).not.toContain('color-mix(')
+    expect(css).not.toContain('folder-selected-label')
   })
 
   it('热力图四档色阶在 86 上仍可分辨', () => {
@@ -121,7 +197,10 @@ describe('chrome 86 color-mix 回退契约', () => {
   it('表格表头与行悬停底色由变量级重设兜底', () => {
     const css = readElementPlusCss()
     expect(css).toMatch(/--el-table-header-bg-color:\s*color-mix\(/)
-    expect(css).toMatch(/@supports not \(color: color-mix\([^)]*\)\) \{[^@]*--el-table-header-bg-color:\s*var\(--mrr-muted\)/)
+    const table = read('assets/styles/element-plus/data-display.css')
+    expect(table).toMatch(/body \.el-table \{[^}]*--el-table-header-bg-color:\s*var\(--mrr-muted\)/)
+    expect(table).toMatch(/@supports \(color: color-mix\([^)]*\)\) \{[^@]*--el-table-row-hover-bg-color:\s*color-mix\(/)
+    expect(read('assets/styles/element-plus/forms-geometry-viewer.css')).not.toContain('--el-table-header-bg-color')
   })
 
   it('工作台表面、图标与拖拽反馈直接使用旧浏览器可用的静态颜色', () => {
@@ -132,10 +211,11 @@ describe('chrome 86 color-mix 回退契约', () => {
     expect(css).toMatch(/\.dashboard-widget\.is-drag-over\s*\{[^}]*border-color:\s*var\(--widget-accent\)/)
   })
 
-  it('帮助页文档卡与注册页审核条带静态回退', () => {
-    const help = notBlockAwareness('views/help/index.vue')
-    expect(help.covering.has('.documentation-card')).toBe(true)
-    expect(help.covering.has('.card-icon')).toBe(true)
+  it('帮助页文档卡复用静态语义表面，注册页审核条带静态回退', () => {
+    const help = read('views/help/index.vue')
+    expect(help).toContain('<MrrSectionCard')
+    expect(help).toContain('background: var(--card-icon-bg)')
+    expect(help).not.toContain('color-mix(')
 
     const register = notBlockAwareness('components/AccountForm/RegisterForm.vue')
     expect(register.covering.has('.review-flow')).toBe(true)

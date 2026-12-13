@@ -34,8 +34,10 @@ test.describe('无后端 Mock 模式', () => {
     const waiting = await (await request.get('/proxy/api/v1/oss/migration/management/waiting-sjh?limit=100')).json()
     expect(stats.data.waitingSjhCount).toBe(waiting.data.returned)
     expect(stats.data.waitingSjhCount).toBeGreaterThan(0)
-    const upload = await (await request.post('/proxy/api/v1/oss/upload', { data: { scanIds: [1, 7] } })).json()
-    expect(upload.data.results).toHaveLength(2)
+    const upload = await (await request.post('/proxy/api/v1/oss/upload', { data: { scanIds: [1, 7, 999999] } })).json()
+    expect(upload.data.results).toHaveLength(3)
+    expect(upload.data.deferred).toBe(1)
+    expect(upload.data.results[2]).toMatchObject({ scanId: 999999, outcome: 'FAILED' })
     expect(upload.data.success).toBe(1)
     expect(upload.data.failed).toBe(1)
     const job = await (await request.post('/proxy/api/v1/oss/migration/jobs', { data: { mode: 'pilot', limit: 5 } })).json()
@@ -127,10 +129,10 @@ test.describe('无后端 Mock 模式', () => {
     })
 
     await page.goto('/records', { waitUntil: 'domcontentloaded' })
-    await expect(page.getByRole('heading', { name: '记录管理' })).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByRole('heading', { name: '扫描页数据' })).toBeVisible({ timeout: 20_000 })
     await expect(page.locator('html')).toHaveAttribute('data-page-title-style', 'plain')
 
-    // 记录管理已迁到共享组件 MrrPageHeader（`.mrr-page-header`），
+    // 扫描页数据已迁到共享组件 MrrPageHeader（`.mrr-page-header`），
     // page-header.css 对 `.page-header` 与 `.mrr-page-header` 是并行选择器，样式口径相同。
     const header = page.locator('.mrr-page-header').first()
     await expect(header).toBeVisible()
@@ -152,7 +154,7 @@ test.describe('无后端 Mock 模式', () => {
     await page.reload({ waitUntil: 'domcontentloaded' })
 
     await expect(page.locator('html')).toHaveAttribute('data-page-title-style', 'card')
-    await expect(page.getByRole('heading', { name: '记录管理' })).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByRole('heading', { name: '扫描页数据' })).toBeVisible({ timeout: 20_000 })
     const cardStyle = await page.locator('.mrr-page-header').first().evaluate((node) => {
       const style = window.getComputedStyle(node)
       return { backgroundImage: style.backgroundImage, backgroundColor: style.backgroundColor, borderRadius: Number.parseFloat(style.borderRadius), boxShadow: style.boxShadow, borderWidth: style.borderTopWidth, borderStyle: style.borderTopStyle }

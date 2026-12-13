@@ -414,7 +414,7 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
  * Keep native focus and disabled states; do not recolor dialog confirmations. */
 .mrr-filter-bar__business :deep(.el-button--primary.is-plain:not(.is-disabled)) {
   color: var(--mrr-tone-primary-ink);
-  background: var(--mrr-card);
+  background: var(--mrr-button-outline-bg);
   border-color: var(--mrr-border);
   box-shadow: var(--mrr-shadow-xs);
 }
@@ -449,6 +449,12 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
  */
 .mrr-filter-bar__advanced {
   margin-top: var(--mrr-space-3);
+}
+
+/* Labelled inline fields and their actions share the input baseline, not
+ * the center of the label+input stack. Grid mode keeps its own alignment. */
+.mrr-filter-bar--labelled:not(.mrr-filter-bar--grid):not(.mrr-filter-bar--narrow) .mrr-filter-bar__row {
+  align-items: flex-end;
 }
 
 /* Explicit grid stays available for schema-driven or complex labelled fields. */

@@ -40,7 +40,7 @@ a:active .mrr-icon-interactive,
 }
 
 .mrr-icon-spin-once {
-  animation: mrr-icon-spin 700ms var(--mrr-ease-out) both;
+  animation: mrr-icon-spin var(--mrr-motion-spin-once) var(--mrr-ease-out) both;
 }
 
 .mrr-status-pop {
@@ -48,7 +48,7 @@ a:active .mrr-icon-interactive,
 }
 
 .mrr-content-enter {
-  animation: mrr-content-enter var(--mrr-motion-move) var(--mrr-ease-out) both;
+  animation: mrr-content-enter var(--mrr-motion-move) var(--mrr-ease-out) backwards;
 }
 
 .mrr-fade-enter {
@@ -94,13 +94,8 @@ a:active .mrr-icon-interactive,
 
 @keyframes mrr-content-enter {
   from {
-    opacity: 0;
-    transform: translateY(3px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
+    opacity: 0.55;
+    transform: var(--mrr-motion-decor, translateY(2px));
   }
 }
 
@@ -115,13 +110,12 @@ a:active .mrr-icon-interactive,
 }
 
 /*
- * 页面区块入场。只配合 fill-mode: backwards 使用：结束后元素回到 transform: none，
- * 不会给内部 position: fixed 的浮层（档案袋工具条、存储浏览器最大化）留下新的包含块。
+ * 页面区块按阅读顺序在原位提亮，延迟期间也可读。不能对整块使用 transform：
+ * 即便只保留一帧，也会让内部 fixed 工具条/最大化视图相对区块而非视口定位。
  */
 @keyframes mrr-page-enter {
   from {
-    opacity: 0;
-    transform: translateY(4px);
+    opacity: 0.56;
   }
 }
 
@@ -162,13 +156,13 @@ a:active .mrr-icon-interactive,
  */
 @keyframes mrr-row-enter-a {
   from {
-    opacity: 0;
+    opacity: 0.82;
   }
 }
 
 @keyframes mrr-row-enter-b {
   from {
-    opacity: 0;
+    opacity: 0.82;
   }
 }
 

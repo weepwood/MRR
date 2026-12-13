@@ -27,10 +27,15 @@ public class OcrBatchController {
     @PostMapping("/{id}/{action:pause|resume|cancel}") @RequirePermissions({"record:read","ocr:run","ocr:batch-run"})
     public Result<View> action(@PathVariable String id,@PathVariable String action) {return Result.success(service.action(AuthContext.getCurrentUser(),id,action));}
     @GetMapping("/{id}/rollback/preview") @RequirePermissions({"ocr:batch-run","record:read","classification:review","classification:override"})
-    public Result<List<com.zjcxph.imgapi.mapper.AutomaticClassificationMapper.Revert>> previewRollback(@PathVariable String id,@RequestParam(defaultValue="0") long after,@RequestParam(defaultValue="50") int limit) {
+    public Result<List<AutomaticClassificationService.RollbackPreview>> previewRollback(@PathVariable String id,@RequestParam(defaultValue="0") long after,@RequestParam(defaultValue="50") int limit) {
         return Result.success(automatic.preview(AuthContext.getCurrentUser(),id,after,limit));
     }
     @PostMapping("/{id}/rollback") @RequirePermissions({"ocr:batch-run","record:read","classification:review","classification:override"})
+    public org.springframework.http.ResponseEntity<Result<Void>> rejectLegacyRollback(@PathVariable String id) {
+        return org.springframework.http.ResponseEntity.status(409)
+                .body(Result.fail(409, "旧版回退请求不再受理，请刷新页面并重新预览"));
+    }
+    @PostMapping("/{id}/rollback/v2") @RequirePermissions({"ocr:batch-run","record:read","classification:review","classification:override"})
     public Result<AutomaticClassificationService.RollbackResult> rollback(@PathVariable String id,@RequestBody AutomaticClassificationService.RollbackRequest request) {
         return Result.success(automatic.rollback(AuthContext.getCurrentUser(),id,request));
     }

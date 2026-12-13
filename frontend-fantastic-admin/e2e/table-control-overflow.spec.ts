@@ -7,7 +7,7 @@ test('业务表格的标签与操作控件完整显示', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.route('**/api/v1/ocr/batches**', route => route.fulfill({ json: { code: 200, data: [{ id: 'synthetic-style', status: 'RUNNING', cursorId: 100, processedCount: 80, dispatchedCount: 120, successCount: 78, failedCount: 2, autoAppliedCount: 0, reviewRequiredCount: 0, autoApply: false }] } }))
   const issues: unknown[] = []
-  for (const route of ['records', 'users', 'patients', 'logs', 'audit-images', 'archive-boxes', 'runtime-errors', 'statistics', 'ocr-batches', 'oss-migration', 'operations-center', 'monitoring', 'data-relations', 'response-analysis', 'ui-components']) {
+  for (const route of ['records', 'users', 'patients', 'logs', 'audit-images', 'archive-boxes', 'runtime-errors', 'statistics-archives', 'ocr-batches', 'oss-migration', 'operations-center', 'monitoring', 'data-relations', 'response-analysis', 'ui-components']) {
     await page.goto(`/${route}`)
     await page.waitForLoadState('networkidle', { timeout: 2500 }).catch(() => {})
     if (['records', 'users', 'patients', 'logs', 'audit-images', 'archive-boxes', 'runtime-errors', 'ocr-batches', 'oss-migration'].includes(route)) {
@@ -19,6 +19,14 @@ test('业务表格的标签与操作控件完整显示', async ({ page }) => {
       for (const control of controls) {
         const cell = control.closest<HTMLElement>('.cell')
         if (!cell || !control.getClientRects().length || !control.getBoundingClientRect().width) { continue }
+        const label = control.querySelector('.mrr-status-tag__label')
+        if (label && /^(?:ERROR|WARNING|CRITICAL|WARN|INFO)$/.test(label.textContent?.trim() ?? '')) {
+          const range = document.createRange()
+          range.selectNodeContents(label)
+          if (range.getClientRects().length > 1) {
+            findings.push({ wrapped: label.textContent, column: cell.parentElement?.className })
+          }
+        }
         const r = control.getBoundingClientRect()
         const c = cell.getBoundingClientRect()
         const cs = getComputedStyle(cell)
@@ -73,4 +81,46 @@ test('超长未知迁移状态保留完整标签，长 Request ID 保留复制�
     const button = el.querySelector('button')!
     return text.scrollWidth > text.clientWidth && button.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1
   })).toBe(true)
+})
+
+test('HTTP 传输结果状态颜色统一，未知值不冒充成功', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  const samples = [200, 304, 403, 503, 0, 600]
+  await page.route('**/api/v1/logs/search**', route => route.fulfill({ json: {
+    code: 200,
+    data: { list: samples.map((responseStatus, index) => ({ id: index + 1, requestId: `synthetic-${index}`, username: 'synthetic', method: 'GET', requestUri: `/test/${index}`, responseStatus, accessTime: '2026-11-26T10:00:00' })), total: samples.length, page: 1, size: 20 },
+  } }))
+  await page.goto('/logs')
+  for (const [index, tone] of ['success', 'success', 'warning', 'danger', 'neutral', 'neutral'].entries()) {
+    const row = page.getByRole('row').filter({ hasText: `/test/${index}` })
+    const tag = row.locator('.mrr-status-tag')
+    await expect(tag).toHaveText(String(samples[index] || '-'))
+    await expect(tag).toHaveClass(new RegExp(`mrr-status-tag--${tone}`))
+    await expect(row.locator('.el-tag')).toHaveText('GET')
+  }
+})
+
+test('运行错误与关联检查的级别单行完整，固定列仅在遮挡时显示边缘阴影', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1080, height: 800 })
+  for (const [route, level] of [['runtime-errors', 'ERROR'], ['data-relations', 'WARNING']]) {
+    await page.goto(`/${route}`)
+    const badge = page.locator('td.mrr-table-status-column .mrr-status-tag__label').filter({ hasText: level }).first()
+    await expect(badge).toBeVisible()
+    await expect.poll(() => badge.evaluate((label) => {
+      const range = document.createRange()
+      range.selectNodeContents(label)
+      return range.getClientRects().length
+    })).toBe(1)
+    if (route !== 'runtime-errors') { continue }
+    const table = page.locator('.el-table').filter({ has: badge }).first()
+    const edge = table.locator('td.el-table-fixed-column--right.is-first-column').first()
+    const opacity = () => edge.evaluate(el => getComputedStyle(el, '::before').opacity)
+    await expect.poll(opacity).toBe('1')
+    const scroll = table.locator('.el-table__body-wrapper .el-scrollbar__wrap').first()
+    await scroll.evaluate((el) => { el.scrollLeft = el.scrollWidth })
+    await expect.poll(opacity).toBe('0')
+    await scroll.evaluate((el) => { el.scrollLeft = 0 })
+    await expect.poll(opacity).toBe('1')
+  }
 })

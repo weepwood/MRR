@@ -31,7 +31,7 @@ const stubs = {
   'el-date-picker': true,
   'el-descriptions': true,
   'el-descriptions-item': true,
-  'el-dialog': true,
+  'MrrDialog': true,
   'el-form': { template: '<form><slot/></form>' },
   'el-form-item': { template: '<div><slot/></div>' },
   'el-icon': { template: '<i><slot/></i>' },

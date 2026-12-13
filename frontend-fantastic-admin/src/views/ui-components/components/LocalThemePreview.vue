@@ -1,9 +1,14 @@
 <script setup lang="ts">
 import type { ThemePaletteScheme } from '@/utils/theme-palette'
+import { useElementSize } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import { buildThemeColorScale, DEFAULT_THEME_COLOR, toCssVariables } from '@/utils/theme-color'
 import { GR8R_COLORS, gr8rCssVariables } from '@/utils/theme-palette'
 import { darkTheme, lightTheme } from '../../../../themes'
+
+const previewRoot = ref<HTMLElement>()
+const { width: previewWidth } = useElementSize(previewRoot)
+const compactThemeSelector = computed(() => previewWidth.value > 0 && previewWidth.value < 380)
 
 const scheme = ref<'follow' | ThemePaletteScheme | 'classic-light' | 'classic-dark'>('follow')
 const enabled = ref(true)
@@ -33,6 +38,8 @@ const previewStyle = computed(() => {
       '--mrr-foreground': 'hsl(var(--foreground))',
       '--mrr-muted-foreground': 'hsl(var(--muted-foreground))',
       '--mrr-muted': 'hsl(var(--muted))',
+      '--mrr-segmented-track': dark ? '#252b34' : '#edf0f4',
+      '--mrr-segmented-selection': dark ? '#394352' : 'hsl(var(--card))',
       '--mrr-accent': 'hsl(var(--accent))',
       '--mrr-accent-foreground': 'hsl(var(--accent-foreground))',
       '--mrr-border': 'hsl(var(--border))',
@@ -95,26 +102,10 @@ const previewStyle = computed(() => {
 </script>
 
 <template>
-  <section class="local-theme-preview" aria-label="局部主题与尺寸对照">
+  <section ref="previewRoot" class="local-theme-preview" aria-label="局部主题与尺寸对照">
     <div class="local-theme-preview__heading">
       <h3>局部主题与尺寸对照</h3>
-      <el-radio-group v-model="scheme" aria-label="局部预览主题">
-        <el-radio-button value="follow">
-          跟随全站
-        </el-radio-button>
-        <el-radio-button value="classic-light">
-          经典亮
-        </el-radio-button>
-        <el-radio-button value="classic-dark">
-          经典暗
-        </el-radio-button>
-        <el-radio-button value="light">
-          暖色亮
-        </el-radio-button>
-        <el-radio-button value="dark">
-          暖色暗
-        </el-radio-button>
-      </el-radio-group>
+      <el-segmented v-model="scheme" aria-label="局部预览主题" size="small" :direction="compactThemeSelector ? 'vertical' : 'horizontal'" :block="compactThemeSelector" :options="[{ label: '跟随全站', value: 'follow' }, { label: '经典亮', value: 'classic-light' }, { label: '经典暗', value: 'classic-dark' }, { label: '暖色亮', value: 'light' }, { label: '暖色暗', value: 'dark' }]" />
     </div>
     <div class="local-theme-preview__surface" :class="{ 'mrr-local-warm-preview': scheme === 'light' || scheme === 'dark' }" :style="previewStyle" :data-preview-scheme="scheme">
       <div class="example-row local-theme-preview__sizes">
@@ -134,17 +125,7 @@ const previewStyle = computed(() => {
       </div>
       <div class="local-theme-preview__matrix" aria-label="基础控件状态矩阵">
         <div class="example-row">
-          <el-radio-group v-model="matrixState" aria-label="局部操作状态">
-            <el-radio-button value="normal">
-              默认
-            </el-radio-button>
-            <el-radio-button value="disabled">
-              禁用
-            </el-radio-button>
-            <el-radio-button value="loading">
-              加载
-            </el-radio-button>
-          </el-radio-group>
+          <el-segmented v-model="matrixState" aria-label="局部操作状态" size="small" :options="[{ label: '默认', value: 'normal' }, { label: '禁用', value: 'disabled' }, { label: '加载', value: 'loading' }]" />
           <el-button type="primary" :loading="matrixState === 'loading'" :disabled="matrixState === 'disabled'" @click="clicks++">
             执行示例
           </el-button>
@@ -191,6 +172,7 @@ const previewStyle = computed(() => {
 <style scoped>
 .local-theme-preview {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mrr-space-3);
   padding-top: var(--mrr-space-4);
   border-top: 1px solid var(--mrr-border);
@@ -212,6 +194,7 @@ const previewStyle = computed(() => {
 
 .local-theme-preview__surface {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mrr-space-3);
   min-width: 0;
   padding: var(--mrr-space-4);
@@ -229,19 +212,16 @@ const previewStyle = computed(() => {
   width: min(100%, 240px);
 }
 
-.local-theme-preview__surface :deep(.el-radio-button) {
-  --el-radio-button-checked-text-color: var(--mrr-primary-foreground);
-}
-
 .local-theme-preview__matrix {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mrr-space-3);
   padding-top: var(--mrr-space-3);
   border-top: 1px solid var(--mrr-border);
 }
 
-.local-theme-preview__heading :deep(.el-radio-group) {
-  flex-wrap: wrap;
+.local-theme-preview__heading :deep(.el-segmented) {
+  max-width: 100%;
 }
 
 .local-theme-preview__hint {

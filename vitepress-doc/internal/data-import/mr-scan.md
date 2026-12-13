@@ -347,36 +347,7 @@ ANALYZE app.mr_scan;
 ANALYZE app.mr_archive;
 ```
 
-执行关联回填：
-
-```powershell
-./backend-repo/scripts/backfill-archive-links.ps1 -BatchSize 10000
-```
-
-校验：
-
-```sql
-SELECT count(*) AS total_rows FROM app.mr_scan;
-
-SELECT count(*) AS unlinked_rows
-FROM app.mr_scan
-WHERE archive_id IS NULL;
-
-SELECT btype, count(*)
-FROM app.mr_scan
-GROUP BY btype
-ORDER BY btype;
-
-SELECT count(*) AS missing_file_location
-FROM app.mr_scan
-WHERE NULLIF(BTRIM(folder), '') IS NULL
-   OR NULLIF(BTRIM(filename), '') IS NULL;
-
-SELECT id, brxh, bah, sjh, folder, filename, archive_id
-FROM app.mr_scan
-ORDER BY id
-LIMIT 100;
-```
+旧版批量回填入口已停用。先在授权的只读副本核验主档外键索引和扫描编号索引，再运行 `mrr-db/diagnostics/scan-link-census.sql` 与 `mrr-db/diagnostics/archive-link-coverage.sql`。两者分别按扫描 ID、主档 ID 固定上界并独立续跑。部分关联会阻止整档查询和导出，不能直接拼接未确认的影像。依据 `docs/backend/archive-history-reconciliation.md` 核实来源、审批工单、复验和补偿条件，禁止直接调用旧建档回填函数。
 
 还应抽样选择短编号、原有前导零编号、高位病案号和空上架号，验证数据库值与实际图片目录完全一致。
 

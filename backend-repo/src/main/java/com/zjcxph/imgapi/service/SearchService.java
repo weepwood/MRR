@@ -12,6 +12,11 @@ public interface SearchService {
     // 根据身份证号获取可唯一定位影像档案袋的病案列表
     List<IdCardArchiveSearchResponse.ArchiveCase> getArchiveCasesByID(String idCard);
 
+    com.zjcxph.imgapi.dto.resp.ArchivePatientReadResponse getPatientByArchive(long archiveId, String bah, String sjh);
+
+    /** Internal source trace; do not expose this observation as an HTTP response. */
+    com.zjcxph.imgapi.entity.PatientReadObservation observePatientByArchive(long archiveId, String bah, String sjh);
+
     // 根据病案号获取患者信息
     List<Patient> getPatientByBah(String bah);
 }

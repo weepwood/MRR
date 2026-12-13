@@ -1,6 +1,6 @@
 /** 后端统一响应格式 */
 export interface ApiResult<T = unknown> {
-  meta?: { requestId?: string, reasonCode?: string, lookupStrategy?: string }
+  meta?: { requestId?: string, reasonCode?: string, lookupStrategy?: string, linkedArchiveId?: string }
   code?: number | string
   message?: string
   data?: T
@@ -324,6 +324,7 @@ export interface RegisterResponse {
 
 /** OSS 上传结果 */
 export interface OssUploadResult {
+  outcome?: 'WRITTEN' | 'REUSED' | 'REGISTERED' | 'CONFIRMED' | 'DEFERRED' | 'STALE' | 'RETRY_WAIT' | 'WAITING_SJH' | 'FAILED'
   scanId?: number
   ossUrl?: string
   fileSize?: number

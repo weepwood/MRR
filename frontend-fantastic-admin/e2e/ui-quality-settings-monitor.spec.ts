@@ -50,6 +50,38 @@ test('监控首次失败不冒充正常零值，恢复后显示真实结果', as
   await expect(page.getByText('尚未取得数据质量摘要', { exact: true })).toHaveCount(0)
 })
 
+test('响应分析锚点直达，运行数据晚到、刷新和页面重载不重复请求年度数据', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const pending = Promise.withResolvers<void>()
+  let reads = 0
+  await page.route('**/api/v1/system/database/overview*', async (route) => {
+    await pending.promise
+    await route.fallback()
+  })
+  await page.route('**/api/v1/response-metrics/analysis?*', async (route) => {
+    reads++
+    await route.fallback()
+  })
+  await page.goto('/monitoring#response-analysis')
+  const region = page.locator('#response-analysis')
+  const title = region.getByRole('heading', { name: '接口响应分析' })
+  await expect(region).toBeFocused()
+  await expect(title).toBeInViewport()
+  await expect(region.locator('.response-summary')).toBeVisible()
+  pending.resolve()
+  const refresh = page.getByRole('button', { name: '立即刷新' })
+  await expect(refresh).toBeEnabled()
+  await expect(title).toBeInViewport()
+  await refresh.click()
+  await expect(refresh).toBeEnabled()
+  expect(reads).toBe(1)
+  await page.reload()
+  await expect(region).toBeFocused()
+  await expect(region.locator('.response-summary')).toBeVisible()
+  await expect(title).toBeInViewport()
+  expect(reads).toBe(2)
+})
+
 test('响应分析各宽度无页面溢出，刷新失败保留上次数据', async ({ page }) => {
   let fail = false
   await page.route('**/api/v1/response-metrics/analysis?*', async (route) => {
@@ -61,18 +93,22 @@ test('响应分析各宽度无页面溢出，刷新失败保留上次数据', as
     }
   })
   await page.goto('/response-analysis')
+  await expect(page).toHaveURL(/\/monitoring#response-analysis$/)
+  await expect(page.locator('.mrr-page-shell h1')).toHaveCount(1)
+  await expect(page.getByRole('heading', { name: '应用运行状态' })).toBeVisible()
   const stack = page.locator('.analysis-stack')
+  await expect(stack.getByRole('heading', { name: '接口响应分析' })).toBeInViewport()
   await expect(stack.locator('canvas').first()).toBeVisible()
-  const previous = await page.locator('.mrr-metric-card__value').first().textContent()
-  for (const width of [1920, 1440, 1024, 768, 375]) {
+  const previous = await stack.locator('.response-summary dd').first().textContent()
+  for (const width of [1920, 1440, 1024, 768, 390, 375]) {
     await page.setViewportSize({ width, height: 900 })
     await expect.poll(() => page.locator('.mrr-page-shell').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
     await expect.poll(() => stack.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   }
   fail = true
-  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await page.getByRole('button', { name: '刷新分析', exact: true }).click()
   await expect(page.getByText('刷新失败，保留上次响应分析结果。', { exact: true })).toBeVisible()
-  await expect(page.locator('.mrr-metric-card__value').first()).toHaveText(previous!)
+  await expect(stack.locator('.response-summary dd').first()).toHaveText(previous!)
   fail = false
   await page.getByRole('button', { name: '重试分析' }).click()
   await expect(page.getByText('刷新失败，保留上次响应分析结果。', { exact: true })).toHaveCount(0)

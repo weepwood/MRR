@@ -47,7 +47,8 @@ export function getImage(bah: string, brxh: string, folder: string, filename: st
 }
 
 /** PUT /api/v1/img/updateImageType/{id} — 更新图片类型 */
-export function updateImageType(imageId: string | number, data: ImageTypeRequest) {
+export function updateImageType(imageId: string | number, data: ImageTypeRequest, localError = false) {
+  if (localError) { return putRequest<void>(`/api/v1/img/updateImageType/${imageId}`, data, { skipGlobalError: true }) }
   return putRequest<void>(`/api/v1/img/updateImageType/${imageId}`, data)
 }
 

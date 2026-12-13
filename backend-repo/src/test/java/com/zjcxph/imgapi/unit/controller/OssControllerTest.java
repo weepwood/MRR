@@ -8,6 +8,7 @@ import com.zjcxph.imgapi.dto.req.MigrationRetryRequest;
 import com.zjcxph.imgapi.dto.req.OssUploadRequest;
 import com.zjcxph.imgapi.dto.resp.MigrationReadinessDTO;
 import com.zjcxph.imgapi.dto.resp.OssUploadResult;
+import com.zjcxph.imgapi.dto.resp.OssUploadResult.Outcome;
 import com.zjcxph.imgapi.entity.MigrationJob;
 import com.zjcxph.imgapi.service.MigrationService;
 import com.zjcxph.imgapi.service.OssService;
@@ -46,6 +47,75 @@ class OssControllerTest {
 
     @InjectMocks
     private OssController controller;
+
+    @Test
+    void archiveUploadRoutesShareManagePermissionAndForwardExactlyOneScope() throws Exception {
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller)
+                .addInterceptors(new AuthorizationInterceptor()).build();
+        var actor = new AuthSession();
+        actor.setUsername("synthetic-operator");
+        actor.setRoleCode("OPERATOR");
+        String legacy = "/api/v1/oss/upload/bah/731542";
+        String scoped = "/api/v1/oss/upload/archive/v2/bah/10000000";
+        for (String route : List.of(legacy, scoped)) {
+            var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(route);
+            assertThat(mvc.perform(request).andReturn().getResponse().getStatus()).isEqualTo(401);
+            actor.setPermissions(List.of("record:read"));
+            request.requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE, actor);
+            assertThat(mvc.perform(request).andReturn().getResponse().getStatus()).isEqualTo(403);
+        }
+        org.mockito.Mockito.verifyNoInteractions(migrationService, ossService);
+        actor.setPermissions(List.of("record:manage"));
+        for (String route : List.of(legacy, scoped)) {
+            var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(route)
+                    .requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE, actor);
+            if (route.equals(scoped)) {
+                request.contentType("application/json").content("""
+                        {"sjh":"077001234"}
+                        """);
+            }
+            assertThat(mvc.perform(request).andReturn().getResponse().getStatus()).isEqualTo(200);
+        }
+        verify(migrationService).uploadByBah("731542", null);
+        verify(migrationService).uploadByBah("10000000", "077001234");
+        org.mockito.Mockito.verifyNoMoreInteractions(migrationService, ossService);
+    }
+
+    @Test
+    void wholeArchivePassesShelfWithoutAddingItToResponse() {
+        when(migrationService.uploadByBah("10000000", "077001234")).thenReturn(List.of());
+        var result = controller.uploadByBah("10000000", new OssController.ArchiveUploadScope("077001234"));
+        assertThat(result.getCode()).isEqualTo(200);
+        assertThat(result.getData()).doesNotContainKey("sjh");
+        verify(migrationService).uploadByBah("10000000", "077001234");
+    }
+
+    @Test
+    void archiveHistoryAndSummaryRequireRecordRead() throws Exception {
+        var authorization = new AuthorizationInterceptor();
+        var handlers = Map.of(
+                "/migration/archives", OssController.class.getMethod("archiveHistory",
+                        String.class, String.class, int.class, int.class),
+                "/migration/archives/summary", OssController.class.getMethod("archiveHistorySummary"));
+        for (var entry : handlers.entrySet()) {
+            var handler = new HandlerMethod(controller, entry.getValue());
+            var request = new MockHttpServletRequest("GET", "/api/v1/oss" + entry.getKey());
+            var denied = new MockHttpServletResponse();
+            assertThat(authorization.preHandle(request, denied, handler)).isFalse();
+            assertThat(denied.getStatus()).isEqualTo(401);
+            var actor = new AuthSession();
+            actor.setUsername("synthetic-operator");
+            actor.setRoleCode("OPERATOR");
+            actor.setPermissions(List.of("search:read"));
+            request.setAttribute(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE, actor);
+            var forbidden = new MockHttpServletResponse();
+            assertThat(authorization.preHandle(request, forbidden, handler)).isFalse();
+            assertThat(forbidden.getStatus()).isEqualTo(403);
+            actor.setPermissions(List.of("record:read"));
+            assertThat(authorization.preHandle(request, new MockHttpServletResponse(), handler)).isTrue();
+        }
+        org.mockito.Mockito.verifyNoInteractions(migrationService, ossService);
+    }
 
     @Test void rawDeleteRejectsAllObjectsBeforeRemoteCall() {
         var actual=new OssController(migrationService,new com.zjcxph.imgapi.service.impl.ManagedPrefixOssService(ossService),deliveryProperties);
@@ -128,7 +198,7 @@ class OssControllerTest {
     }
 
     @Test
-    @DisplayName("手工上传聚合成功、跳过与失败数量")
+    @DisplayName("手工上传未确认跳过、等待重试均不计成功")
     void aggregatesManualUploadResult() {
         when(migrationService.uploadSingleScan(anyInt())).thenReturn(
                 new OssUploadResult(1, "success", null),
@@ -141,8 +211,29 @@ class OssControllerTest {
         Result<Map<String, Object>> result = controller.upload(request);
 
         assertThat(result.getCode()).isEqualTo(200);
-        assertThat(result.getData()).containsEntry("success", 2L);
-        assertThat(result.getData()).containsEntry("failed", 1L);
+        assertThat(result.getData()).containsEntry("success", 1L).containsEntry("confirmed", 1L);
+        assertThat(result.getData()).containsEntry("deferred", 2L).containsEntry("failed", 0L);
+    }
+
+    @Test
+    void aggregateUsesMachineOutcomesEvenWhenUrlsAreSuppressed() {
+        var rows = List.of(
+                new OssUploadResult(1, "success", null, Outcome.WRITTEN),
+                new OssUploadResult(2, "success", null, Outcome.REUSED),
+                new OssUploadResult(3, "skipped", "same", Outcome.REGISTERED),
+                new OssUploadResult(4, "skipped", "same", Outcome.DEFERRED),
+                new OssUploadResult(5, "failed", "same", Outcome.STALE),
+                new OssUploadResult(6, "failed", "same"),
+                new OssUploadResult(7, "waiting_sjh", "same"));
+        rows.get(2).setOssUrl("synthetic-key");
+        org.mockito.Mockito.doReturn(true).when(deliveryProperties).isGateway();
+        when(migrationService.uploadByBah("731542", null)).thenReturn(rows);
+        var result = controller.uploadByBah("731542", null);
+        assertThat(rows.get(2).getOssUrl()).isNull();
+        assertThat(result.getData()).containsEntry("total", 7).containsEntry("success", 3L)
+                .containsEntry("written", 1L).containsEntry("reused", 1L).containsEntry("registered", 1L)
+                .containsEntry("confirmed", 0L).containsEntry("deferred", 2L)
+                .containsEntry("failed", 1L).containsEntry("waitingSjh", 1L);
     }
 
     @Test

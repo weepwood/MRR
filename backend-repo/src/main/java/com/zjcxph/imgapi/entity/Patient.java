@@ -14,6 +14,10 @@ public class Patient {
 //    private String brxh;
     // 病案号
     private String bah;
+    // 来源实际提供的上架号；不得作为已确认身份
+    private String sjh;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Long archiveId;
     // 用户名
     private String name;
     // 入院日期

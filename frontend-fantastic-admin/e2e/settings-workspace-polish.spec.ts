@@ -62,3 +62,28 @@ test('跨分类保留服务器草稿，窄屏不固定头部，返回后可撤�
   await input.fill(original)
   await expect(page.getByRole('button', { name: '保存设置', exact: true })).toBeDisabled()
 })
+
+test('同一宽屏内收窄工作区，目录规则与保存命令按面板宽度重排', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 })
+  await page.goto('/settings?section=archive')
+  const layout = page.locator('.settings-layout')
+  const panel = layout.locator('.settings-panel')
+  await expect(panel).toHaveClass(/settings-panel--wide/)
+  const add = panel.getByRole('button', { name: '添加目录规则' })
+  await expect(add).toBeEnabled()
+  await add.click()
+  const row = panel.locator('.routing-row').last()
+  const columns = () => row.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)
+  await expect.poll(columns).toBe(4)
+  for (const width of [560, 320]) {
+    await layout.evaluate((el, width) => { el.style.width = `${width}px` }, width)
+    await expect.poll(columns).toBe(2)
+    await expect.poll(() => panel.evaluate((el) => {
+      const controls = el.querySelectorAll<HTMLElement>('.settings-command-buttons button, .section-save-summary, .routing-row, .routing-actions button')
+      return el.scrollWidth <= el.clientWidth + 1 && [...controls].every(control => control.scrollWidth <= control.clientWidth + 1)
+    })).toBe(true)
+  }
+  const commands = panel.locator('.settings-command-buttons')
+  await expect.poll(async () => (await commands.locator('button').last().boundingBox())!.width).toBeGreaterThan(250)
+  await expect(commands.getByRole('button', { name: '保存设置' })).toBeDisabled()
+})

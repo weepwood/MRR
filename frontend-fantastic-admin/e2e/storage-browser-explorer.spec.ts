@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test'
+import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 
 for (const path of ['/nginx-browser', '/oss-browser']) {
   test(`${path} 宽屏列表表头受工作区圆角裁切`, async ({ page }) => {
     await page.setViewportSize({ width: 1920, height: 1080 })
     await page.goto(path)
-    await page.getByRole('button', { name: '列表视图' }).click()
+    await page.getByRole('radiogroup', { name: '显示方式' }).getByText('详细列表', { exact: true }).click()
     await expect(page.getByRole('table', { name: '文件列表' })).toBeVisible()
 
     const clipping = await page.locator('.explorer-layout').evaluate((layout) => {
@@ -43,7 +44,11 @@ test('按名称排序后可用方向键选中并打开目录', async ({ page }) 
 
 test('图标视图使用方向键切换选择，并保留相同的目录导航', async ({ page }) => {
   await page.goto('/oss-browser')
-  await page.getByRole('button', { name: '图标视图' }).click()
+  const modes = page.getByRole('radiogroup', { name: '显示方式' })
+  const details = modes.getByRole('radio', { name: '详细列表' })
+  await expect(details).toBeChecked()
+  await details.press('ArrowLeft')
+  await expect(modes.getByRole('radio', { name: '图标' })).toBeChecked()
   const first = page.getByRole('button', { name: '0012', exact: true })
   const second = page.getByRole('button', { name: '0013', exact: true })
   await first.press('ArrowRight')
@@ -174,3 +179,47 @@ test('OSS 路径栏粘贴文件 key 会进入父目录并选中该文件', async
   await expect(address).toHaveValue('medical-records/0012/00123456-00789124/')
   await expect(page.getByRole('button', { name: '0001.jpg', exact: true })).toHaveAttribute('aria-pressed', 'true')
 })
+
+for (const [path, label] of [['/nginx-browser', '查看节点根地址'], ['/oss-browser', '查看 Endpoint']]) {
+  test(`${path} 来源说明支持键盘提示和关闭`, async ({ page }) => {
+    await page.goto(path)
+    const trigger = page.getByRole('button', { name: label, exact: true })
+    await trigger.focus()
+    await expect(trigger).toBeFocused()
+    const tip = page.locator('.mrr-tooltip:visible')
+    await expect(tip).toHaveCount(1)
+    await expect(tip).not.toBeEmpty()
+    await page.keyboard.press('Escape')
+    await expect(tip).toHaveCount(0)
+    await expect(trigger).toBeFocused()
+  })
+}
+
+for (const path of ['/nginx-browser', '/oss-browser']) {
+  test(`${path} 深色窄屏下概览和占满模式保留文件操作区`, async ({ page }) => {
+    const themePalette = path === '/oss-browser' ? 'gr8r' : 'mrr'
+    await isolateLocalVisualSettings(page)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.addInitScript((themePalette) => {
+      localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
+        app: { themePalette, colorScheme: 'dark', enableMotion: false },
+        layout: { enableMobileAdaptation: true },
+      }))
+    }, themePalette)
+    await page.setViewportSize({ width: 390, height: 760 })
+    await page.goto(path)
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/)
+    await expect(page.locator('html')).toHaveAttribute('data-mrr-palette', themePalette)
+    await expect(page.getByRole('region', { name: '本页概览' })).toBeVisible()
+    await page.getByRole('button', { name: '占满右侧内容区' }).click()
+    const files = page.getByRole('region', { name: '目录内容' })
+    const first = files.locator('[data-file-entry]').first()
+    await expect(first).toBeInViewport()
+    await first.click()
+    await expect(page.getByRole('button', { name: '关闭详情' })).toBeInViewport()
+    await expect(first).toBeInViewport()
+    await expect.poll(() => files.evaluate(el => el.clientHeight >= 100 && el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('button', { name: '占满右侧内容区' })).toBeVisible()
+  })
+}

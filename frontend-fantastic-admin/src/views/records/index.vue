@@ -9,16 +9,19 @@ import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrCursorPagination from '@/components/MrrCursorPagination/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
+import MrrWorkspaceSwitch from '@/components/MrrWorkspaceSwitch/index.vue'
 import { useListFilterCache } from '@/composables/useListFilterCache'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { getMedicalRecordTypeLabel, MEDICAL_RECORD_TYPES } from '@/constants/medical-record-types'
 import { migrationStatusTag } from '@/constants/migration-status'
+import { useMenuStore } from '@/store/modules/menu'
 import { useUserStore } from '@/store/modules/user'
 import { notify } from '@/utils/notification'
 import { tableSequenceColumn } from '@/utils/table-sequence'
@@ -35,6 +38,7 @@ const MAX_BATCH_DOWNLOAD_COUNT = 200
 const selectionLimitExceeded = computed(() => selectedIds.value.length > MAX_BATCH_DOWNLOAD_COUNT)
 const tableRef = ref<{ clearSelection: () => void, toggleRowSelection: (row: ScanRecord, selected: boolean) => void } | null>(null)
 const userStore = useUserStore()
+const menu = useMenuStore()
 const sessionEpoch = userStore.sessionEpoch
 let disposed = false
 function sessionIsCurrent() {
@@ -280,9 +284,14 @@ function typeLabel(value: unknown) {
 <template>
   <MrrPageShell class="records-page">
     <MrrPageHeader
-      title="记录管理"
+      class="mrr-workspace-header"
+      title="扫描页数据"
       description="按完整编号检索，支持兼容包含查询；按批次读取，不统计全量总数。"
-    />
+    >
+      <template v-if="menu.hasWorkspaceSwitch('/records')" #actions>
+        <MrrWorkspaceSwitch workspace="scan" current="/records" />
+      </template>
+    </MrrPageHeader>
 
     <MrrDataTablePanel title="扫描记录" description="按条件查询，结果按批次读取。">
       <template #filters>
@@ -463,7 +472,7 @@ function typeLabel(value: unknown) {
       </template>
     </MrrDataTablePanel>
 
-    <el-dialog v-model="detailVisible" align-center title="记录详情" width="720px" :close-on-click-modal="false">
+    <MrrDialog v-model="detailVisible" align-center title="记录详情" width="720px" :footer="false" :destroy-on-close="false" :close-on-click-overlay="false">
       <el-descriptions v-if="currentRecord" direction="vertical" class="mrr-detail-descriptions" :column="isNarrowScreen ? 1 : 2" border>
         <el-descriptions-item label="病案号">
           {{ currentRecord.bah || '-' }}
@@ -507,7 +516,7 @@ function typeLabel(value: unknown) {
           {{ currentRecord.checksumMd5 || '-' }}
         </el-descriptions-item>
       </el-descriptions>
-    </el-dialog>
+    </MrrDialog>
   </MrrPageShell>
 </template>
 

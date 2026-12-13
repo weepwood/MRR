@@ -143,6 +143,14 @@ describe('对比度基线（颜色组合）', () => {
 })
 
 describe('占位符与提示文字（规则锁定）', () => {
+  it('三级及提示文字不在已降级的次要色上再次叠加透明度', () => {
+    const tokens = read('src/assets/styles/tokens.css')
+    for (const token of ['--text-secondary', '--text-tertiary', '--text-hint']) {
+      expect(tokens).toContain(`${token}: var(--mrr-muted-foreground);`)
+    }
+    expect(read('src/layouts/components/views/link.vue')).not.toContain('text-secondary-foreground/50')
+  })
+
   it('占位符（Element Plus 桥接）不得在 muted 之上叠加透明度', () => {
     const body = ruleBody(elementPlusOverrides, 'body .el-select__placeholder')
     expect(body, 'element-plus-overrides.css 缺少占位符规则').toBeTruthy()
@@ -193,17 +201,14 @@ describe('占位符与提示文字（规则锁定）', () => {
     expect(titleBody, '缺少 el-alert 标题兜底色规则').toContain('var(--mrr-foreground)')
   })
 
-  it('登录页品牌区彩色文字必须向前景色混，保证明暗两套主题可读', () => {
-    const kicker = ruleBody(loginView, '.brand-heading > span')
-    expect(kicker, '缺少品牌 kicker 规则').toBeTruthy()
-    expect(kicker).toContain('color-mix(in srgb, var(--mrr-primary) 62%, var(--mrr-foreground))')
-
-    const subtitle = ruleBody(loginView, '.brand-heading small')
-    expect(subtitle, '缺少品牌副标题规则').toBeTruthy()
-    expect(subtitle).toContain('color-mix(in srgb, var(--mrr-primary) 62%, var(--mrr-foreground))')
-
-    const fallback = browserCompatibility.match(/\.login-page \.brand-heading > span,/)
-    expect(fallback, 'Chrome 86 缺少品牌文字静态回退').toBeTruthy()
+  it('登录品牌文字有静态前景色及能力检测内的现代混色', () => {
+    for (const selector of ['.brand-heading > span', '.brand-heading small']) {
+      expect(ruleBody(loginView, selector)).toContain('color: var(--mrr-foreground)')
+      expect(ruleBody(loginView, selector, { last: true })).toContain('color-mix(in srgb, var(--mrr-primary) 62%, var(--mrr-foreground))')
+    }
+    const enhancement = loginView.match(/@supports \(color: color-mix\([^)]*\)\) \{([\s\S]*?)^\}/m)
+    expect(enhancement?.[1]).toContain('.brand-heading > span')
+    expect(enhancement?.[1]).toContain('.brand-heading small')
   })
 })
 

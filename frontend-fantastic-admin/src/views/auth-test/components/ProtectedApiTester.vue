@@ -68,9 +68,9 @@ function formatJson(value: unknown): string {
   }
 }
 
-function responseType(value: AuthTestResult | null) {
+function responseTone(value: AuthTestResult | null) {
   if (!value) {
-    return 'info'
+    return 'neutral'
   }
   if (value.status >= 200 && value.status < 300) {
     return 'success'
@@ -156,9 +156,7 @@ function useCurrentToken() {
 
     <MrrSectionCard title="接口响应" description="保留 HTTP 状态、响应头和业务响应体">
       <template #actions>
-        <el-tag :type="responseType(result)" effect="plain">
-          {{ result?.status ?? '未发送' }}
-        </el-tag>
+        <MrrStatusTag :tone="responseTone(result)" :label="String(result?.status ?? '未发送')" />
       </template>
       <div class="response-summary">
         <span>状态文本</span>
@@ -178,7 +176,7 @@ function useCurrentToken() {
 .tester-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--mrr-page-gap);
 }
 
 .method-grid {
@@ -194,8 +192,8 @@ function useCurrentToken() {
 }
 
 .response-summary span {
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
+  font-size: var(--mrr-font-size-sm);
+  color: var(--mrr-muted-foreground);
 }
 
 .response-summary {
@@ -208,25 +206,26 @@ function useCurrentToken() {
   margin: var(--mrr-space-3) 0 var(--mrr-space-2);
   font-size: 12px;
   font-weight: 600;
-  color: var(--el-text-color-secondary);
+  color: var(--mrr-muted-foreground);
   text-transform: uppercase;
 }
 
 .code-panel {
   box-sizing: border-box;
   width: 100%;
-  min-height: 120px;
+  min-height: 96px;
+  max-height: max(260px, 48vh);
   padding: var(--mrr-space-3);
   margin: 0;
   overflow: auto;
   font-family: var(--mrr-font-mono);
   font-size: 12px;
   line-height: 1.6;
-  word-break: break-all;
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
   background: var(--el-fill-color-lighter);
-  border: 1px solid var(--el-border-color-light);
-  border-radius: var(--el-border-radius-base);
+  border: 1px solid var(--mrr-border);
+  border-radius: var(--mrr-radius-md);
 }
 
 .code-panel.compact {
@@ -240,7 +239,7 @@ function useCurrentToken() {
 @media (max-width: 900px) {
   .tester-grid,
   .method-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

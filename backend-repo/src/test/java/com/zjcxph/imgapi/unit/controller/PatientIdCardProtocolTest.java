@@ -3,6 +3,8 @@ package com.zjcxph.imgapi.unit.controller;
 import com.zjcxph.imgapi.controller.PatientController;
 import com.zjcxph.imgapi.entity.Patient;
 import com.zjcxph.imgapi.mapper.SearchMapper;
+import com.zjcxph.imgapi.service.PatientService;
+import com.zjcxph.imgapi.security.MedicalAccess;
 import com.zjcxph.imgapi.service.PatientAnalyticsService;
 import com.zjcxph.imgapi.service.PatientImportService;
 import org.junit.jupiter.api.Test;
@@ -25,7 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class PatientIdCardProtocolTest {
     private final SearchMapper mapper = mock(SearchMapper.class);
     private final MockMvc mvc = MockMvcBuilders.standaloneSetup(
-            new PatientController(mapper, mock(PatientImportService.class),
+            new PatientController(new PatientService(mapper, mock(MedicalAccess.class)), mock(PatientImportService.class),
                     mock(PatientAnalyticsService.class))).build();
 
     @Test
@@ -54,7 +56,7 @@ class PatientIdCardProtocolTest {
 
     @Test
     void realAuthorizationInterceptorProtectsBothProtocols() throws Exception {
-        var guarded = MockMvcBuilders.standaloneSetup(new PatientController(mapper,
+        var guarded = MockMvcBuilders.standaloneSetup(new PatientController(new PatientService(mapper, mock(MedicalAccess.class)),
                 mock(PatientImportService.class), mock(PatientAnalyticsService.class)))
                 .addInterceptors(new com.zjcxph.imgapi.interceptors.AuthorizationInterceptor()).build();
         var denied = new com.zjcxph.imgapi.common.AuthSession();

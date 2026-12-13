@@ -34,6 +34,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class StatisticsImportRollbackPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     private com.zjcxph.imgapi.security.MedicalAccess importAccess;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private org.springframework.cache.CacheManager cacheManager;
 
 
     @Autowired

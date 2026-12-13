@@ -11,6 +11,23 @@ class ArchitectureBoundaryTest(unittest.TestCase):
     def test_repository_has_no_new_boundary_violations(self):
         self.assertEqual(violations(ROOT), [])
 
+    def test_controllers_need_no_data_access_exceptions(self):
+        self.assertEqual(violations(ROOT, {}), [])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            controllers = root / "backend-repo/src/main/java/com/zjcxph/imgapi/controller"
+            controllers.mkdir(parents=True)
+            for name, dependency in (
+                ("ArchiveExportJobController", "ArchiveExportJobRepository"),
+                ("ArchiveExportJobListController", "ArchiveExportJobRepository"),
+                ("ArchiveManifestController", "ArchiveManifestRepository.Report"),
+                ("DataRelationController", "DataRelationRepository.ScanPage"),
+            ):
+                path = controllers / f"{name}.java"
+                path.write_text(f"class {name} {{ com.zjcxph.imgapi.repository.{dependency} value; }}",
+                                encoding="utf-8")
+            self.assertEqual(len(violations(root)), 4)
+
     def test_controller_mapper_import_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -18,6 +35,17 @@ class ArchitectureBoundaryTest(unittest.TestCase):
             path.parent.mkdir(parents=True)
             path.write_text("import com.zjcxph.imgapi.mapper.*;", encoding="utf-8")
             self.assertTrue(any("NewController" in item for item in violations(root, {})))
+
+    def test_controller_cannot_replace_mapper_with_repository_or_jdbc(self):
+        for dependency in ("com.zjcxph.imgapi.repository.SearchRepository",
+                           "com.zjcxph.imgapi.repository.ArchiveManifestRepository.Report",
+                           "org.springframework.jdbc.core.JdbcTemplate", "javax.sql.DataSource", "java.sql.Connection"):
+            with self.subTest(dependency=dependency), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                path = root / "backend-repo/src/main/java/com/zjcxph/imgapi/controller/NewController.java"
+                path.parent.mkdir(parents=True)
+                path.write_text(f"class NewController {{ {dependency} value; }}", encoding="utf-8")
+                self.assertTrue(any("NewController" in item for item in violations(root, {})))
 
     def test_shared_ui_cannot_import_business_layer(self):
         with tempfile.TemporaryDirectory() as directory:

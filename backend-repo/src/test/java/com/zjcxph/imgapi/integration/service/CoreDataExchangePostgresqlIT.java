@@ -260,4 +260,109 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
         Long value = jdbcTemplate.queryForObject(sql, Long.class);
         return value == null ? 0L : value;
     }
+
+    @Test
+    @DisplayName("扫描 CSV 原表头不变，非连续 ID 精确达限、探测下一行和末卷")
+    void scanCsvContinuationUsesLastExportedId() throws Exception {
+        // Private transaction-local fixture: avoid production triggers and exercise the full 100k boundary.
+        jdbcTemplate.execute("""
+                create temporary table mr_scan (
+                  id integer primary key, sjh text, bah text, brxh text, folder text,
+                  filename text, btype integer, file_size bigint
+                ) on commit drop
+                """);
+        jdbcTemplate.execute("""
+                insert into pg_temp.mr_scan
+                select n * 3, '100', '1', 'synthetic', 'fixture', n || '.jpg', 3, 45
+                from generate_series(1, 100000) n
+                """);
+        jdbcTemplate.execute("insert into pg_temp.mr_scan values (300001,'100','1','synthetic','fixture','skip.jpg',4,45)");
+        var exact = scanVolume(null);
+        assertThat(exact.getHeader("X-Export-Row-Count")).isEqualTo("100000");
+        assertThat(exact.getHeader("X-Export-Has-More")).isEqualTo("false");
+        assertThat(exact.getHeader("X-Export-Next-After-Id")).isNull();
+        assertThat(exact.getContentAsString(StandardCharsets.UTF_8).lines().count()).isEqualTo(100001);
+        jdbcTemplate.execute("insert into pg_temp.mr_scan values (400007,'100','1','synthetic','fixture','end.jpg',3,65)");
+        var first = scanVolume(null);
+        assertThat(first.getHeader("X-Export-Has-More")).isEqualTo("true");
+        assertThat(first.getHeader("X-Export-Next-After-Id")).isEqualTo("300000");
+        assertThat(first.getHeader("Cache-Control")).isEqualTo("no-store");
+        assertThat(java.util.Arrays.equals(first.getContentAsByteArray(), exact.getContentAsByteArray())).isTrue();
+        var last = scanVolume(Long.parseLong(first.getHeader("X-Export-Next-After-Id")));
+        String header = "\uFEFFsjh,bah,brxh,folder,filename,btype,filesize\n";
+        assertThat(last.getContentAsString(StandardCharsets.UTF_8)).isEqualTo(header + "100,1,synthetic,fixture,end.jpg,3,65\n");
+        assertThat(last.getHeader("X-Export-Has-More")).isEqualTo("false");
+        assertThat(last.getHeader("X-Export-Row-Count")).isEqualTo("1");
+        assertThat(last.getHeader("X-Export-Next-After-Id")).isNull();
+        var empty = scanVolume(400007L);
+        assertThat(empty.getContentAsString(StandardCharsets.UTF_8)).isEqualTo(header);
+        assertThat(empty.getHeader("X-Export-Has-More")).isEqualTo("false");
+        assertThat(empty.getHeader("X-Export-Row-Count")).isEqualTo("0");
+        assertThat(empty.getHeader("X-Export-Next-After-Id")).isNull();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"mr_patient", "mr_archive", "mr_statistics", "mr_archive_box_record"})
+    void everyCsvReportsExactBoundaryAndAdvancesAcrossGaps(String table) throws Exception {
+        // Copy the column types only, not constraints/triggers on hospital data.
+        jdbcTemplate.execute("create temporary table " + table
+                + " on commit drop as select * from app." + table + " with no data");
+        jdbcTemplate.execute("insert into pg_temp." + table
+                + "(id,bah) select n*3, '5' from generate_series(1,99999) n");
+        var first = otherVolume(table, null);
+        assertThat(first.getHeader("X-Export-Row-Count")).isEqualTo("99999");
+        assertThat(first.getHeader("X-Export-Has-More")).isEqualTo("false");
+        jdbcTemplate.execute("insert into pg_temp." + table + "(id,bah) values (300000,'5'),(300001,'7')");
+        var exact = otherVolume(table, null);
+        assertThat(exact.getHeader("X-Export-Row-Count")).isEqualTo("100000");
+        assertThat(exact.getHeader("X-Export-Has-More")).isEqualTo("false");
+        assertThat(exact.getHeader("X-Export-Next-After-Id")).isNull();
+        jdbcTemplate.execute("insert into pg_temp." + table + "(id,bah) values (400007,'5')");
+        var full = otherVolume(table, null);
+        assertThat(full.getHeader("X-Export-Next-After-Id")).isEqualTo("300000");
+        assertThat(full.getHeader("X-Export-Has-More")).isEqualTo("true");
+        assertThat(java.util.Arrays.equals(full.getContentAsByteArray(), exact.getContentAsByteArray())).isTrue();
+        var last = otherVolume(table, 300000L);
+        assertThat(last.getHeader("X-Export-Row-Count")).isEqualTo("1");
+        assertThat(last.getHeader("X-Export-Has-More")).isEqualTo("false");
+        assertThat(last.getContentAsString(StandardCharsets.UTF_8).lines().count()).isEqualTo(2);
+    }
+
+    private org.springframework.mock.web.MockHttpServletResponse otherVolume(String table, Long cursor) throws Exception {
+        var controller = new com.zjcxph.imgapi.controller.DataExchangeController(null, null, null, null, exportService);
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+        switch (table) {
+            case "mr_patient" -> controller.exportPatients("5", cursor, response);
+            case "mr_statistics" -> controller.exportStatistics(null,"5",null,null,null,null,cursor,response);
+            case "mr_archive" -> controller.exportArchives(null,"5",null,null,null,null,null,cursor,response);
+            case "mr_archive_box_record" -> controller.exportArchiveBoxes(null,"5",null,null,null,cursor,response);
+            default -> throw new AssertionError(table);
+        }
+        return response;
+    }
+
+    private org.springframework.mock.web.MockHttpServletResponse scanVolume(Long after) throws Exception {
+        var controller = new com.zjcxph.imgapi.controller.DataExchangeController(null, null, null, null, exportService);
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+        response.setBufferSize(16);
+        controller.exportScan(null, null, null, "fixture", null, 3, after, response);
+        return response;
+    }
+
+    @Test
+    @DisplayName("扫描 CSV 拒绝非法游标；输出异常向上传递")
+    void scanExportFailureCannotMasqueradeAsSuccess() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> scanVolume(-1L))
+                .isInstanceOf(IllegalArgumentException.class);
+        var failed = new java.io.Writer() {
+            @Override public void write(char[] b, int off, int len) throws java.io.IOException {
+                throw new java.io.IOException("synthetic interrupted response");
+            }
+            @Override public void flush() {}
+            @Override public void close() {}
+        };
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                exportService.exportScan(null, null, null, null, null, null, null, failed))
+                .isInstanceOf(java.io.IOException.class).hasMessageContaining("interrupted");
+    }
 }

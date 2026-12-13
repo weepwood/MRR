@@ -86,13 +86,7 @@ Actuator 与业务接口分离，默认只暴露 `health`、`info` 和 `promethe
 - `mr_statistics`、`mr_scan`、`mr_archive_box_record` 通过 `archive_id` 关联。
 - 触发器和解析函数负责兼容历史按 `bah/sjh` 写入的数据。
 
-大表 `mr_scan` 的历史关联不应在 Flyway 启动事务中一次性全量回填。使用仓库脚本分批执行：
-
-```powershell
-./backend-repo/scripts/backfill-archive-links.ps1 -BatchSize 10000
-```
-
-脚本应支持按最后 ID 继续执行，并在完成后检查空关联和错误关联。
+旧版批量回填入口已停用。先在授权的只读副本核验主档外键索引和扫描编号索引，再运行 `mrr-db/diagnostics/scan-link-census.sql` 与 `mrr-db/diagnostics/archive-link-coverage.sql`。两者分别按扫描 ID、主档 ID 固定上界并独立续跑。部分关联会阻止整档查询和导出，不能直接拼接未确认的影像。依据 `docs/backend/archive-history-reconciliation.md` 核实来源、审批工单、复验和补偿条件，禁止直接调用旧建档回填函数。
 
 ## 病案号与上架号
 

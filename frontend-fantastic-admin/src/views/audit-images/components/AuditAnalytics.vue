@@ -80,7 +80,7 @@ function handleTargetAction(action: string, target: string) {
 
 <template>
   <section class="analytics-shell" :aria-busy="loading">
-    <section class="mrr-metric-grid mrr-metric-grid--five">
+    <section class="mrr-metric-grid mrr-metric-grid--five mrr-metric-grid--mobile-compact">
       <MrrMetricCard
         label="访问用户数"
         icon="i-lucide:user-round"
@@ -186,4 +186,15 @@ function handleTargetAction(action: string, target: string) {
 .bar-track span { display: block; height: 100%; background: var(--color-primary); border-radius: inherit; }
 .bar-track--teal span { background: var(--mrr-tone-teal); }
 @media (max-width: 900px) { .ranking-grid, .trend-grid { grid-template-columns: 1fr; } }
+
+@media (max-width: 600px) {
+  .analytics-shell .mrr-metric-grid--five {
+    gap: var(--mrr-space-2);
+  }
+
+  .analytics-shell .mrr-metric-grid--five :deep(.mrr-metric-card .el-card__body) {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+  }
+}
 </style>

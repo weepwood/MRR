@@ -10,7 +10,7 @@ const evidence = process.env.MRR_BUSINESS_VISUAL_EVIDENCE
 const routes = [
   ['users', '用户管理'],
   ['patients', '患者管理'],
-  ['records', '记录管理'],
+  ['records', '扫描页数据'],
   ['logs', '日志管理'],
   ['audit-images', '病历访问审计可视化'],
   ['archive-boxes', '档案装箱管理'],
@@ -19,7 +19,8 @@ const routes = [
   ['data-exchange', '数据导入导出'],
   ['operations-center', '运维诊断中心'],
   ['statistics', '病案扫描数据统计'],
-  ['data-relations', '数据关系工作台'],
+  ['statistics-archives', '病案数据'],
+  ['data-relations', '病案工作台'],
   ['ocr-batches', '历史未分类影像识别'],
 ] as const
 
@@ -97,7 +98,10 @@ for (const palette of ['mrr', 'gr8r'] as const) {
             expect(cards.every(card => card.labelFits)).toBe(true)
             const groups = new Map<number, number>()
             for (const card of cards) { groups.set(card.y, (groups.get(card.y) || 0) + 1) }
-            expect([...groups.values()], `${width} audit metric rows`).toEqual(width === 1440 ? [5] : width > 800 ? [3, 2] : width === 760 ? [2, 2, 1] : [1, 1, 1, 1, 1])
+            expect([...groups.values()], `${width} audit metric rows`).toEqual(width === 1440 ? [5] : width > 800 ? [3, 2] : [2, 2, 1])
+          }
+          if (width === 375 && ['audit-images', 'permissions'].includes(route)) {
+            expect(metrics.tables[0].y, `${route} 首张表格应在首屏可见`).toBeLessThan(900)
           }
           results.push({ route, width, palette, theme, ...metrics })
           if (evidence) {

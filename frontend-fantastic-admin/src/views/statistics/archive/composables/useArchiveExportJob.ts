@@ -69,7 +69,8 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
       const response = await getArchiveExportJob(id)
       // discard/dismiss 或新任务启动后，即使旧请求稍后返回也不得恢复旧按钮状态。
       if (!isCurrent(id, token) || revision !== pollRevision) { return }
-      if (response.data) { applyJob(response.data) }
+      if (response.data?.id !== id) { throw new Error('导出任务状态响应不匹配') }
+      applyJob(response.data)
       if (!job.value || isTerminal(job.value.status)) {
         stopPolling()
         cancelling.value = false
@@ -121,7 +122,10 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
         ...request,
         idempotencyKey: request.idempotencyKey || createIdempotencyKey(request),
       })
-      if (!response.data) { throw new Error('服务器未返回导出任务') }
+      if (typeof response.data?.id !== 'string' || !response.data.id.trim()) {
+        if (disposed || token !== generation) { return null }
+        throw new Error('服务器未返回有效的导出任务编号')
+      }
       if (disposed || token !== generation) {
         if (!isTerminal(response.data.status)) {
           void cancelArchiveExportJob(response.data.id).catch(() => undefined)
@@ -143,7 +147,7 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
 
   async function cancel() {
     const current = job.value
-    if (!current || isTerminal(current.status) || cancelling.value) { return }
+    if (disposed || !current || isTerminal(current.status) || cancelling.value) { return }
     const token = generation
     // Cancellation takes precedence over status reads issued before it.
     pollRevision++
@@ -152,7 +156,13 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
     try {
       const response = await cancelArchiveExportJob(current.id)
       if (!isCurrent(current.id, token)) { return }
-      if (response.data) { applyJob(response.data) }
+      if (response.data?.id !== current.id) {
+        cancelling.value = false
+        ElMessage.warning('未确认取消结果，将继续查询原导出任务')
+        schedulePoll(current.id, token, 500)
+        return
+      }
+      applyJob(response.data)
       ElMessage.info(job.value?.status === 'CANCELLED' ? '导出任务已取消' : '正在取消导出任务')
       if (job.value && !isTerminal(job.value.status)) {
         // PROCESSING 任务的取消是协作式的，继续轮询直到后端写入终态。

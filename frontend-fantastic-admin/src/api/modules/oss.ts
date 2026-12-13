@@ -12,6 +12,11 @@ export interface OssUploadBatchResult {
   results: OssUploadResult[]
   total?: number
   success?: number
+  written?: number
+  reused?: number
+  registered?: number
+  confirmed?: number
+  deferred?: number
   failed?: number
   waitingSjh?: number
   bah?: string
@@ -147,11 +152,11 @@ export interface MigrationRecordResult {
 }
 
 export function uploadToOss(scanIds: number[]): Promise<OssUploadResponse> {
-  return postRequest<OssUploadBatchResult, { scanIds: number[] }>('/api/v1/oss/upload', { scanIds }) as Promise<OssUploadResponse>
+  return postRequest<OssUploadBatchResult, { scanIds: number[] }>('/api/v1/oss/upload', { scanIds }, { retry: false, skipGlobalError: true }) as Promise<OssUploadResponse>
 }
 
-export function uploadByBah(bah: string): Promise<OssUploadResponse> {
-  return postRequest<OssUploadBatchResult>(`/api/v1/oss/upload/bah/${bah}`) as Promise<OssUploadResponse>
+export function uploadByBah(bah: string, sjh?: string): Promise<OssUploadResponse> {
+  return postRequest<OssUploadBatchResult>(`/api/v1/oss/upload/archive/v2/bah/${encodeURIComponent(bah)}`, sjh ? { sjh } : undefined, { retry: false, skipGlobalError: true }) as Promise<OssUploadResponse>
 }
 
 export function getOssUrl(scanId: number) {

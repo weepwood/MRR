@@ -2,6 +2,8 @@ package com.zjcxph.imgapi.integration.service;
 
 import com.zjcxph.imgapi.dto.resp.DataExchangeImportResult;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
+import com.zjcxph.imgapi.service.ArchiveBoxDataExchangeService;
+import com.zjcxph.imgapi.service.ScanDataExchangeService;
 import com.zjcxph.imgapi.service.StatisticsDataExchangeService;
 import com.zjcxph.imgapi.service.importer.TabularImportFileReader;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,6 +25,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @MybatisTest
 @Import({
         TabularImportFileReader.class,
+        ArchiveBoxDataExchangeService.class,
+        ScanDataExchangeService.class,
         StatisticsDataExchangeService.class
 })
 @ImportAutoConfiguration(FlywayAutoConfiguration.class)
@@ -31,6 +35,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class MedicalRecordImportBoundaryPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     private com.zjcxph.imgapi.security.MedicalAccess importAccess;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private org.springframework.cache.CacheManager cacheManager;
 
 
     @Autowired
@@ -38,6 +44,12 @@ class MedicalRecordImportBoundaryPostgresqlIT extends PostgresqlIntegrationTestS
 
     @Autowired
     private StatisticsDataExchangeService statisticsDataExchangeService;
+
+    @Autowired
+    private ScanDataExchangeService scanDataExchangeService;
+
+    @Autowired
+    private ArchiveBoxDataExchangeService archiveBoxDataExchangeService;
 
     @BeforeEach
     void resetTables() {
@@ -92,6 +104,62 @@ class MedicalRecordImportBoundaryPostgresqlIT extends PostgresqlIntegrationTestS
                 "select count(*) from app.mr_statistics where bah = '10000000' and sjh = '20000001'",
                 Long.class
         )).isEqualTo(1L);
+    }
+
+    @Test
+    void scanFileConflictDoesNotCreateArchivesOrScans() throws Exception {
+        var conflicting = csv("""
+                sjh,bah,brxh,folder,filename,btype,filesize
+                20000001,10000001,1,synthetic,1.jpg,1,100
+                20000001,10000002,2,synthetic,2.jpg,1,100
+                """);
+        for (boolean preview : new boolean[]{true, false}) {
+            var result = scanDataExchangeService.importScans(conflicting, preview);
+            assertThat(result.canImport()).isFalse();
+            assertThat(result.errorRows()).isEqualTo(2);
+            assertThat(result.errors()).allSatisfy(error -> assertThat(error.value()).isEmpty());
+            assertThat(count("select count(*) from app.mr_archive")).isZero();
+            assertThat(count("select count(*) from app.mr_scan")).isZero();
+        }
+
+        var valid = scanDataExchangeService.importScans(csv("""
+                sjh,bah,brxh,folder,filename,btype,filesize
+                20000001,10000001,1,synthetic,1.jpg,1,100
+                20000002,10000001,2,synthetic,2.jpg,1,100
+                """), false);
+        assertThat(valid.canImport()).isTrue();
+        assertThat(valid.insertedRows()).isEqualTo(2);
+        assertThat(count("select count(distinct archive_id) from app.mr_scan")).isEqualTo(2);
+    }
+
+    @Test
+    void boxFileShelfAliasesDoNotCreateCompetingArchives() throws Exception {
+        var aliases = csv("""
+                bah,sjh,box_no,expected_box_no,status,remark
+                10000001,20000001,1,1,NORMAL,
+                10000001,020000001,2,2,NORMAL,
+                """);
+        for (boolean preview : new boolean[]{true, false}) {
+            var result = archiveBoxDataExchangeService.importArchiveBoxes(aliases, preview);
+            assertThat(result.canImport()).isFalse();
+            assertThat(result.errorRows()).isEqualTo(2);
+            assertThat(result.errors()).allSatisfy(error -> assertThat(error.value()).isEmpty());
+            assertThat(count("select count(*) from app.mr_archive")).isZero();
+            assertThat(count("select count(*) from app.mr_archive_box_record")).isZero();
+        }
+
+        var valid = archiveBoxDataExchangeService.importArchiveBoxes(csv("""
+                bah,sjh,box_no,expected_box_no,status,remark
+                10000001,20000001,1,1,NORMAL,
+                """), false);
+        assertThat(valid.canImport()).isTrue();
+        assertThat(valid.insertedRows()).isEqualTo(1);
+        assertThat(count("select count(*) from app.mr_archive_box_record where archive_id is not null"))
+                .isEqualTo(1);
+    }
+
+    private MockMultipartFile csv(String content) {
+        return new MockMultipartFile("file", "synthetic.csv", "text/csv", content.getBytes(StandardCharsets.UTF_8));
     }
 
     private MockMultipartFile statisticsCsv(String fileName, String bah, String sjh) {

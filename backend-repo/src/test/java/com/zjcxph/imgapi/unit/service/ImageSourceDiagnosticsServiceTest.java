@@ -2,6 +2,7 @@ package com.zjcxph.imgapi.unit.service;
 
 import com.sun.net.httpserver.HttpServer;
 import com.zjcxph.imgapi.entity.Scan;
+import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.entity.PathDO;
 import com.zjcxph.imgapi.storage.ArchiveImageSource;
 import com.zjcxph.imgapi.storage.ArchiveImageSourceResolver;
@@ -73,6 +74,7 @@ class ImageSourceDiagnosticsServiceTest {
     void gatewayUsesActualOrderedSourcesWithoutDirectUrlOrSigningAndRedactsFailures() throws Exception {
         Scan scan = new Scan();
         scan.setId(1);
+        scan.setUploadFlag(1);
         scan.setSourceType("AUTO");
         scan.setSourceRef("synthetic-private-key");
         scan.setSourceNode("synthetic-private-node");
@@ -124,6 +126,89 @@ class ImageSourceDiagnosticsServiceTest {
         assertThat(service.diagnose(null, null, 1)).containsEntry("found", false);
         verify(mapper).findActiveById(1);
         verifyNoInteractions(storage, urls, signing);
+    }
+
+    @Test
+    void archiveDiagnosisStopsWhenFreshRowIdentityOrLinkHasChanged() {
+        ScanService scans = mock(ScanService.class);
+        ImageContentMapper mapper = mock(ImageContentMapper.class);
+        ImageUrlService urls = mock(ImageUrlService.class);
+        OssService oss = mock(OssService.class);
+        ResolvedImageStorage storage = mock(ResolvedImageStorage.class);
+        Scan first = identityRow(1, 11L, "10000001", "20000001");
+        when(scans.getImageListByCode("10000001","10000001","20000001","20000001")).thenReturn(List.of(first));
+        when(mapper.findActiveById(1)).thenReturn(
+                identityRow(1, 11L, "10000002", "20000001"),
+                identityRow(1, 12L, "10000001", "20000001"),
+                identityRow(2, 11L, "10000001", "20000001"));
+        var service = new ImageSourceDiagnosticsService(scans, urls, oss, mapper, storage);
+        try {
+            for (int i=0;i<3;i++) {
+                var report=service.diagnose("10000001","20000001",null);
+                assertThat(report).containsEntry("found",false);
+                assertThat(step(report,"ARCHIVE_LOOKUP")).containsEntry("success",false);
+            }
+            verifyNoInteractions(urls,oss,storage);
+        } finally { service.shutdown(); }
+    }
+
+    @Test
+    void explicitImageIdAndArchiveSelectorsMustAgreeBeforeProbe() {
+        ImageContentMapper mapper = mock(ImageContentMapper.class);
+        ImageUrlService urls = mock(ImageUrlService.class);
+        OssService oss = mock(OssService.class);
+        ResolvedImageStorage storage = mock(ResolvedImageStorage.class);
+        when(mapper.findActiveById(1)).thenReturn(identityRow(1,11L,"10000002","20000001"));
+        var service=new ImageSourceDiagnosticsService(mock(ScanService.class),urls,oss,mapper,storage);
+        try {
+            var report=service.diagnose("10000001","20000001",1);
+            assertThat(report).containsEntry("found",false);
+            assertThat(step(report,"IMAGE_LOOKUP")).containsEntry("success",false);
+            verifyNoInteractions(urls,oss,storage);
+        } finally { service.shutdown(); }
+    }
+
+    @Test
+    void byIdLookupNeverProbesAnUnexpectedReturnedId() {
+        ImageContentMapper mapper=mock(ImageContentMapper.class);
+        ImageUrlService urls=mock(ImageUrlService.class);
+        OssService oss=mock(OssService.class);
+        ResolvedImageStorage storage=mock(ResolvedImageStorage.class);
+        when(mapper.findActiveById(1)).thenReturn(identityRow(2,11L,"123","123"));
+        var service=new ImageSourceDiagnosticsService(mock(ScanService.class),urls,oss,mapper,storage);
+        try {
+            assertThat(service.diagnose(null,null,1)).containsEntry("found",false);
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->service.verifyContent(1))
+                    .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+            verifyNoInteractions(urls,oss,storage);
+        } finally { service.shutdown(); }
+    }
+
+    @Test
+    void archiveConflictIsReportedWithoutProbingAnImage() {
+        ScanService scans = mock(ScanService.class);
+        ImageContentMapper mapper = mock(ImageContentMapper.class);
+        ImageUrlService urls = mock(ImageUrlService.class);
+        OssService oss = mock(OssService.class);
+        ResolvedImageStorage storage = mock(ResolvedImageStorage.class);
+        when(scans.getImageListByCode("123", "123", "", ""))
+                .thenThrow(new BusinessException(409, "synthetic conflicting encounter"));
+        var service = new ImageSourceDiagnosticsService(scans, urls, oss, mapper, storage);
+        try {
+            var report = service.diagnose("123", null, null);
+            assertThat(report).containsEntry("found", false);
+            assertThat(step(report, "ARCHIVE_LOOKUP")).containsEntry("success", false);
+            verifyNoInteractions(mapper, urls, oss, storage);
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    private static Scan identityRow(int id,Long archiveId,String bah,String sjh) {
+        var scan=new Scan();
+        scan.setId(id); scan.setArchiveId(archiveId); scan.setBah(bah); scan.setSjh(sjh);
+        scan.setUploadFlag(1);
+        return scan;
     }
 
     @SuppressWarnings("unchecked")

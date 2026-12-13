@@ -64,13 +64,16 @@ describe('oCR 与分类 API 契约', () => {
   })
 
   it('建议与OCR项分页保留游标，人工审核仅发送明确动作及类型', () => {
-    getClassificationSuggestions('job', 13)
-    getOcrItems('job', 21)
+    const signal = new AbortController().signal
+    getClassificationSuggestions('job', 13, signal)
+    getOcrItems('job', 21, signal)
+    getRecordTypes(signal)
     reviewClassification(29, 'REJECT')
     expect(http.getRequest.mock.calls).toEqual([
-      ['/api/v1/classification/jobs/job/suggestions', { params: { after: 13 } }],
-      ['/api/v1/ocr/jobs/job/items', { params: { after: 21, limit: 50 } }],
+      ['/api/v1/classification/jobs/job/suggestions', { params: { after: 13 }, signal, skipGlobalError: true }],
+      ['/api/v1/ocr/jobs/job/items', { params: { after: 21, limit: 50 }, signal, skipGlobalError: true }],
+      ['/api/v1/medical-record-types', { signal, skipGlobalError: true }],
     ])
-    expect(http.postRequest).toHaveBeenCalledExactlyOnceWith('/api/v1/classification/suggestions/29/review', { action: 'REJECT', type: undefined })
+    expect(http.postRequest).toHaveBeenCalledExactlyOnceWith('/api/v1/classification/suggestions/29/review', { action: 'REJECT', type: undefined }, { skipGlobalError: true })
   })
 })

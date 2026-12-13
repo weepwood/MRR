@@ -63,7 +63,12 @@ export default defineFakeRoute([
         return { ...ok([]), meta: lookupMeta('NEEDS_SJH') }
       }
       const images = lookupMockArchiveImages(demoRecords.scans, bah, sjh)
-      return { ...ok(images), meta: lookupMeta(images.length ? undefined : 'NO_MATCHING_IMAGES') }
+      // Explicit synthetic dossier fixtures share this defined identity contract with archive-cases.local.
+      const linked = images.length && !sjh
+        ? syntheticArchivePatients.find(item =>
+            toMedicalRecordCodeSearchTerm(item.bah) === bah && images.every(image => toMedicalRecordCodeSearchTerm(image.bah) === bah))
+        : undefined
+      return { ...ok(images), meta: { ...lookupMeta(images.length ? undefined : 'NO_MATCHING_IMAGES'), ...(linked ? { linkedArchiveId: String(linked.id), lookupStrategy: 'ARCHIVE_ID_EXACT' } : {}) } }
     },
   },
   {
@@ -108,6 +113,18 @@ export default defineFakeRoute([
       const image = archiveImages.find(item => item.pages === page)
       const label = MEDICAL_RECORD_TYPES.find(item => item.value === image?.btype)?.label ?? '未分类'
       return svgMarkup(String(params.bah), page, label)
+    },
+  },
+  {
+    url: '/api/v1/search/archive-patient/:archiveId',
+    response: ({ params, query }) => {
+      const archiveId = String(params.archiveId)
+      const fixture = syntheticArchivePatients.find(item => String(item.id) === archiveId)
+      if (!fixture) { return ok({ archiveId, state: 'REVIEW_REQUIRED', patient: null }) }
+      if (toMedicalRecordCodeSearchTerm(query?.bah) !== toMedicalRecordCodeSearchTerm(fixture.bah) || String(query?.sjh || '')) {
+        return ok({ archiveId, state: 'REVIEW_REQUIRED', patient: null })
+      }
+      return ok({ archiveId, state: 'LINKED', patient: { bah: fixture.bah, sjh: '', name: fixture.name, department: fixture.department, admissionTime: fixture.admissionTime } })
     },
   },
   {

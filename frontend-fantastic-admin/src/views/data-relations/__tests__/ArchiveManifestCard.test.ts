@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ActionDialogCancelled } from '@/ui/components/ActionDialog'
 import ArchiveManifestCard from '../ArchiveManifestCard.vue'
 
 const api = vi.hoisted(() => ({
@@ -14,7 +15,7 @@ const api = vi.hoisted(() => ({
   cancelManifest: vi.fn(),
 }))
 const confirm = vi.hoisted(() => vi.fn())
-vi.mock('element-plus', async importOriginal => ({ ...await importOriginal<typeof import('element-plus')>(), ElMessageBox: { confirm } }))
+vi.mock('@/ui/components/ActionDialog', async importOriginal => ({ ...await importOriginal<typeof import('@/ui/components/ActionDialog')>(), actionDialog: { confirm } }))
 vi.mock('@/api/modules/archive-manifest', () => api)
 vi.mock('@/api/modules/classification', () => ({ getReviewImage: vi.fn() }))
 vi.mock('@/utils/session', () => ({ hasPermission: () => true }))
@@ -120,7 +121,7 @@ describe('archiveManifestCard', () => {
     const wrapper = card()
     await flushPromises()
     const button = () => wrapper.findAll('button').find(b => b.text() === '恢复失败任务')!
-    confirm.mockRejectedValueOnce('cancel')
+    confirm.mockRejectedValueOnce(new ActionDialogCancelled('cancel'))
     await button().trigger('click')
     await flushPromises()
     expect(api.resumeManifest).not.toHaveBeenCalled()
@@ -132,6 +133,24 @@ describe('archiveManifestCard', () => {
     expect(api.resumeManifest).toHaveBeenCalledExactlyOnceWith(1, 101)
     expect(wrapper.text()).toContain('已恢复 2 / 3 次')
     expect(wrapper.text()).not.toContain('恢复失败任务')
+    wrapper.unmount()
+  })
+
+  it('病案切换后迟到的共享确认不能恢复旧版本', async () => {
+    api.getLatestManifest.mockResolvedValue({ data: { enabled: true, latest: { ...observation(1), status: 'FAILED', snapshotCount: 4, recoveryCount: 1 } } })
+    const wrapper = card()
+    await flushPromises()
+    let resolve!: () => void
+    confirm.mockImplementationOnce(() => new Promise<void>((r) => { resolve = r }))
+    await wrapper.findAll('button').find(b => b.text() === '恢复失败任务')!.trigger('click')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledTimes(1)
+    api.getLatestManifest.mockResolvedValue({ data: { enabled: true, latest: observation(2) } })
+    await wrapper.setProps({ archiveId: 2 })
+    await flushPromises()
+    resolve()
+    await flushPromises()
+    expect(api.resumeManifest).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

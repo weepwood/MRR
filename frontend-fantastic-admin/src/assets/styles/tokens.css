@@ -73,6 +73,9 @@
   --mrr-motion-stagger: 30ms;
   --mrr-motion-attention: 900ms;
 
+  /* 单次整圈刷新旋转：比循环快，保留可辨的方向。 */
+  --mrr-motion-spin-once: 700ms;
+
   /*
    * - busy-delay 200ms  刷新反馈（表格进度条、遮罩、变暗）的出现延迟，与路由进度条同值。
    *                     内网常见的 100ms 级响应不出现任何反馈，避免每次翻页都闪一下。
@@ -125,6 +128,7 @@
   --mrr-input-height: 33px;
   --mrr-field-font-size: var(--mrr-font-size-sm);
   --mrr-field-padding-x: 11px;
+  --mrr-field-icon-gap: 6px;
   --mrr-field-padding-x-sm: 9px;
   --mrr-field-padding-x-lg: 12px;
   --mrr-textarea-min-height: 92px;
@@ -155,6 +159,9 @@
   /* text / link / ghost 没有底与描边，左右留白收窄一档，与 Element Plus 对齐。 */
   --mrr-button-padding-x-text: 8px;
 
+  /* Same rest surface for neutral and semantic outline buttons. */
+  --mrr-button-outline-bg: var(--mrr-background);
+
   /* MRR 品牌色：运行时会按「主题主色」重新推导，这里的值对应默认主色 #2563EB 的明亮模式。 */
   --color-primary: #2563eb;
   --color-primary-hover: #1f55cc;
@@ -176,7 +183,7 @@
   --mrr-secondary-foreground: hsl(var(--secondary-foreground));
   --mrr-muted: hsl(var(--muted));
   --mrr-section-heading-bg: #f8fafc;
-  --mrr-segmented-track: #e4eaf2;
+  --mrr-segmented-track: #edf0f4;
   --mrr-segmented-selection: var(--mrr-card);
   --mrr-switch-track: #8795a9;
   --mrr-scroll-thumb: #b4bfcd;
@@ -230,8 +237,11 @@
   /* 兼容既有页面的语义别名 */
   --text-primary: var(--mrr-foreground);
   --text-secondary: var(--mrr-muted-foreground);
-  --text-tertiary: color-mix(in srgb, var(--mrr-muted-foreground) 72%, transparent);
-  --text-hint: color-mix(in srgb, var(--mrr-muted-foreground) 56%, transparent);
+
+  /* Informational text must remain readable on every supported surface.
+   * Distinguish levels by size, weight and spacing, not compounded alpha. */
+  --text-tertiary: var(--mrr-muted-foreground);
+  --text-hint: var(--mrr-muted-foreground);
   --surface: var(--mrr-card);
   --surface-muted: var(--mrr-muted);
   --surface-alt: var(--mrr-secondary);
@@ -293,6 +303,10 @@
 
   /* focus-visible ring */
   --mrr-focus-ring: 0 0 0 3px color-mix(in srgb, var(--mrr-ring) 30%, transparent);
+
+  /* Field focus keeps its solid inset border; the outer halo is secondary. */
+  --mrr-field-focus-ring: 0 0 0 2px color-mix(in srgb, var(--mrr-ring) 12%, transparent);
+  --mrr-field-error-focus-ring: 0 0 0 2px color-mix(in srgb, var(--mrr-destructive) 16%, transparent);
   --mrr-danger-focus-ring: 0 0 0 3px color-mix(in srgb, var(--mrr-destructive) 22%, transparent);
   --mrr-warning-focus-ring: 0 0 0 3px color-mix(in srgb, var(--color-warning) 22%, transparent);
 
@@ -310,7 +324,7 @@
   &.dark {
     --mrr-chart-loading-mask: rgb(16 20 28 / 72%);
     --mrr-section-heading-bg: #1c202a;
-    --mrr-segmented-track: #252b37;
+    --mrr-segmented-track: #252b34;
     --mrr-segmented-selection: #394352;
     --mrr-switch-track: #687588;
     --mrr-scroll-thumb: #4d596b;

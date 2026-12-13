@@ -3,6 +3,7 @@ import { onBeforeUnmount, onDeactivated, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getArchiveCasesByIdCard } from '@/api/modules/search'
 import { useUserStore } from '@/store/modules/user'
+import { chooseArchiveCase } from '@/utils/archive-case-selection'
 import { describeIdCardInput, ID_CARD_PATTERN, normalizeIdCardInput } from '@/utils/identifier-input'
 import { getArchiveLookupValidationMessage, normalizeMedicalRecordCode } from '@/utils/medical-record-code'
 import { hasPermission } from '@/utils/session'
@@ -57,15 +58,15 @@ async function submit() {
       const response = await getArchiveCasesByIdCard(idCard, controller.signal)
       if (!valid()) { return }
       const result = response.data
-      const first = result?.cases?.[0]
-      if (!result?.token || !first) {
+      const first = chooseArchiveCase(result?.cases || [])
+      if (!result?.token || !result.cases?.length) {
         errorMessage.value = '未查询到该患者的影像病案'
         return
       }
-      const firstBah = normalizeMedicalRecordCode(first.bah)
-      const firstSjh = normalizeMedicalRecordCode(first.sjh)
+      const firstBah = normalizeMedicalRecordCode(first?.bah)
+      const firstSjh = normalizeMedicalRecordCode(first?.sjh)
       // Only the server-issued token and case identifiers enter the route.
-      await router.push({ path: '/archive/embed', query: { id: result.token, bah: firstBah, ...(firstSjh ? { sjh: firstSjh } : {}) } })
+      await router.push({ path: '/archive/embed', query: { id: result.token, ...(firstBah ? { bah: firstBah } : {}), ...(firstSjh ? { sjh: firstSjh } : {}) } })
       form.idCard = ''
     }
     catch {

@@ -3,6 +3,8 @@ import type { ArchiveSearchHistoryItem } from '../composables/useArchiveSearchHi
 import { CircleCheck, CircleX, Clock3 as Clock, RefreshCw as Refresh, Settings } from 'lucide-vue-next'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import AppEmpty from '@/components/AppEmpty/index.vue'
+import MrrDialog from '@/components/MrrDialog/index.vue'
+import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
 import { useUserStore } from '@/store/modules/user'
 import { AUTH_STORAGE_KEYS } from '@/utils/auth-storage'
 import { isMotionEnabled } from '@/utils/motion-preference'
@@ -20,8 +22,8 @@ import {
   readArchiveSearchHistory,
   toggleArchiveSearchHistoryFavorite,
 } from '../composables/useArchiveSearchHistory'
-
 import { openReadingSettings } from '../utils/reader-settings'
+import { ARCHIVE_SEARCH_RULES } from './archive-search-rules'
 
 defineOptions({ name: 'ArchiveHeader' })
 
@@ -284,7 +286,10 @@ defineExpose({ openAllHistory })
           <FaIcon name="i-lucide:folder-search" />
         </span>
         <div class="archive-title__copy">
-          <h2>住院病案</h2>
+          <div class="archive-title__heading">
+            <h2>住院病案</h2>
+            <MrrInfoTip v-if="!props.canRefresh && !externalAccess" label="查询规则" :content="ARCHIVE_SEARCH_RULES" placement="bottom" />
+          </div>
           <p v-if="props.lookupPresentation">
             按编号或身份信息查找病案影像
           </p>
@@ -360,7 +365,7 @@ defineExpose({ openAllHistory })
             </div>
           </el-popover>
 
-          <el-dialog v-model="allHistoryVisible" title="查询记录" align-center width="560px">
+          <MrrDialog v-model="allHistoryVisible" title="查询记录" align-center width="560px" :destroy-on-close="false" :footer="false">
             <div class="history-dialog-content">
               <div class="history-dialog-header">
                 <div class="history-filter-actions" role="group" aria-label="筛选搜索记录">
@@ -437,7 +442,7 @@ defineExpose({ openAllHistory })
                 />
               </div>
             </div>
-          </el-dialog>
+          </MrrDialog>
         </template>
         <el-button class="archive-heading-action" text size="small" :icon="Settings" aria-label="更多显示设置" title="病案阅读设置" @click="openReadingSettings()" />
         <span v-if="props.imageTotal > 0 && !props.loading" class="archive-image-position">
@@ -950,6 +955,12 @@ defineExpose({ openAllHistory })
 
 .archive-title__copy {
   min-width: 0;
+}
+
+.archive-title__heading {
+  display: flex;
+  gap: var(--mrr-space-2);
+  align-items: center;
 }
 
 .archive-title--lookup h2 {

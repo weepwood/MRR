@@ -30,7 +30,7 @@ for (const palette of ['mrr', 'gr8r']) {
           const track = panel.locator('.appearance-tabs > .el-tabs__header .el-tabs__nav')
           await expect.poll(() => track.evaluate((el) => {
             const base = getComputedStyle(el).backgroundColor
-            const active = getComputedStyle(el.querySelector('.el-tabs__active-bar')!).backgroundColor
+            const active = getComputedStyle(el, '::before').backgroundColor
             let parent = el.parentElement
             while (parent && ['transparent', 'rgba(0, 0, 0, 0)'].includes(getComputedStyle(parent).backgroundColor)) { parent = parent.parentElement }
             const canvas = parent ? getComputedStyle(parent).backgroundColor : ''

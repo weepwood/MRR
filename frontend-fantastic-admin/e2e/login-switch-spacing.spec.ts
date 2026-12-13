@@ -222,3 +222,20 @@ for (const width of [390, 637, 1440]) {
     })
   }
 }
+
+test('登录注册切换器按真实描边与内缩派生圆角', async ({ page }) => {
+  await page.goto('/login')
+  const track = page.locator('.auth-mode-switch')
+  await expect(track).toBeVisible()
+  for (const radius of ['0.25rem', '0.75rem', '1.25rem']) {
+    await page.locator('html').evaluate((el, value) => el.style.setProperty('--radius', value), radius)
+    await expect.poll(() => track.evaluate((el) => {
+      const s = getComputedStyle(el)
+      const selection = getComputedStyle(el, '::before')
+      const button = getComputedStyle(el.querySelector('button')!)
+      const inset = Number.parseFloat(s.borderLeftWidth) + Number.parseFloat(selection.left)
+      const expected = Math.max(0, Number.parseFloat(s.borderTopLeftRadius) - inset)
+      return Math.max(Math.abs(Number.parseFloat(selection.borderTopLeftRadius) - expected), Math.abs(Number.parseFloat(button.borderTopLeftRadius) - expected))
+    })).toBeLessThanOrEqual(0.1)
+  }
+})

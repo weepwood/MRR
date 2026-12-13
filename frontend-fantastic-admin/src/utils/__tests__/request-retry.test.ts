@@ -102,6 +102,47 @@ describe('request retry policy', () => {
     expect(getRequestRetryDecision(createAxiosError({ aborted: true })).shouldRetry).toBe(false)
   })
 
+  it('settles an already canceled delay without creating timers', async () => {
+    vi.useFakeTimers()
+    try {
+      const controller = new AbortController()
+      controller.abort()
+      await expect(waitForRetryDelay(1000, controller.signal)).resolves.toBe(false)
+      expect(vi.getTimerCount()).toBe(0)
+    }
+    finally { vi.useRealTimers() }
+  })
+
+  it('removes the abort listener and timer on normal completion', async () => {
+    vi.useFakeTimers()
+    try {
+      const controller = new AbortController()
+      const remove = vi.spyOn(controller.signal, 'removeEventListener')
+      const waiting = waitForRetryDelay(100, controller.signal)
+      await vi.advanceTimersByTimeAsync(100)
+      await expect(waiting).resolves.toBe(true)
+      expect(remove).toHaveBeenCalledTimes(1)
+      expect(vi.getTimerCount()).toBe(0)
+    }
+    finally { vi.useRealTimers() }
+  })
+
+  it('does not miss cancellation during generic signal subscription', async () => {
+    vi.useFakeTimers()
+    try {
+      const removeEventListener = vi.fn()
+      const signal = {
+        aborted: false,
+        addEventListener: vi.fn(() => { signal.aborted = true }),
+        removeEventListener,
+      }
+      await expect(waitForRetryDelay(1000, signal)).resolves.toBe(false)
+      expect(removeEventListener).toHaveBeenCalledTimes(1)
+      expect(vi.getTimerCount()).toBe(0)
+    }
+    finally { vi.useRealTimers() }
+  })
+
   it('stops a pending retry delay when its signal is aborted', async () => {
     vi.useFakeTimers()
     const controller = new AbortController()

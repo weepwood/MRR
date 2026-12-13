@@ -23,6 +23,7 @@ import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
@@ -435,7 +436,9 @@ function handleBoxSizeChange() {
   void changeBoxSize(boxSize.value)
 }
 
-watch(dialogVisible, (visible) => { if (!visible) { resetForm() } }, { flush: 'sync' })
+function afterEditClosed() {
+  if (!dialogVisible.value) { resetForm() }
+}
 watch(activeView, () => { viewGeneration++ }, { flush: 'sync' })
 function invalidateWrites() {
   operationGeneration++
@@ -496,18 +499,12 @@ onMounted(refreshAll)
     >
       <template #filters>
         <div class="view-switcher">
-          <el-radio-group
+          <el-segmented
             :model-value="activeView"
             aria-label="装箱查看方式"
-            @update:model-value="handleViewChange"
-          >
-            <el-radio-button value="records">
-              装箱明细
-            </el-radio-button>
-            <el-radio-button value="boxes">
-              箱号视图
-            </el-radio-button>
-          </el-radio-group>
+            size="small"
+            :options="[{ label: '装箱明细', value: 'records' }, { label: '箱号视图', value: 'boxes' }]" @update:model-value="handleViewChange"
+          />
           <span class="view-hint">
             {{ activeView === 'records' ? '一条记录对应一份实体病案' : '点击箱号可查看箱内全部病案' }}
           </span>
@@ -705,15 +702,17 @@ onMounted(refreshAll)
       </template>
     </MrrDataTablePanel>
 
-    <el-dialog
+    <MrrDialog
       v-model="dialogVisible"
       align-center
       :title="dialogTitle"
       width="min(620px, calc(100% - 24px))"
       destroy-on-close
-      :close-on-click-modal="!submitting"
+      :close-on-click-overlay="!submitting"
       :close-on-press-escape="!submitting"
-      :show-close="!submitting"
+      :closable="!submitting"
+      @close="dialogVisible = false"
+      @closed="afterEditClosed"
     >
       <el-form :disabled="submitting" label-position="top" class="mrr-edit-form mrr-edit-form--paired">
         <el-form-item label="病案号">
@@ -750,6 +749,7 @@ onMounted(refreshAll)
             :rows="4"
             maxlength="1000"
             show-word-limit
+            word-limit-position="outside"
             placeholder="记录错箱、冲突、查找过程或其他说明"
           />
         </el-form-item>
@@ -762,7 +762,7 @@ onMounted(refreshAll)
           保存
         </el-button>
       </template>
-    </el-dialog>
+    </MrrDialog>
   </MrrPageShell>
 </template>
 
@@ -777,10 +777,6 @@ onMounted(refreshAll)
 
   /* 视图切换是筛选的上一级（决定下面显示哪组字段），用分隔线把两层分开。 */
   border-bottom: 1px solid var(--mrr-shell-divider);
-}
-
-.view-switcher :deep(.el-radio-button) {
-  --el-radio-button-checked-text-color: var(--mrr-primary-foreground);
 }
 
 .view-hint {

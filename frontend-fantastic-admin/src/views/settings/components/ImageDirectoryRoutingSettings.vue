@@ -189,7 +189,7 @@ onBeforeUnmount(() => { alive = false; active.value = false; generation++ })
 </template>
 
 <style scoped>
-.routing-settings { display: grid; gap: var(--mrr-space-4); padding: var(--mrr-space-5); background: var(--mrr-card); border: 1px solid var(--mrr-border); border-radius: var(--mrr-radius-card); }
+.routing-settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--mrr-space-4); padding: var(--settings-group-inset); background: var(--mrr-card); border: 1px solid var(--mrr-border); border-radius: var(--mrr-radius-card); }
 
 .routing-heading,
 .routing-toolbar,
@@ -201,12 +201,18 @@ onBeforeUnmount(() => { alive = false; active.value = false; generation++ })
 .routing-preview p,
 .routing-actions span,
 .routing-toolbar { margin: 4px 0 0; font-size: 12px; color: var(--mrr-muted-foreground); }
-.routing-fields { display: grid; gap: var(--mrr-space-3); padding: 0; margin: 0; border: 0; }
+.routing-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--mrr-space-3); min-width: 0; padding: 0; margin: 0; border: 0; }
 .routing-list { display: grid; gap: var(--mrr-space-3); max-height: 400px; overflow-y: auto; }
 .routing-row { display: grid; grid-template-columns: 120px minmax(120px, 1fr) 120px auto; gap: var(--mrr-space-2); }
-.routing-preview { display: grid; gap: var(--mrr-space-2); }
+
 .routing-preview label { font-size: 13px; }
 .routing-error { margin: 0; color: var(--mrr-destructive); }
 
-@media (max-width: 1100px) { .routing-row { grid-template-columns: minmax(100px, 1fr) minmax(120px, 1fr); } }
+.routing-heading > div { flex: 1 1 280px; }
+.routing-fields > .el-button { justify-self: start; }
+.routing-actions { justify-content: flex-end; padding-top: var(--mrr-space-3); border-top: 1px solid var(--mrr-border); }
+.routing-actions span { margin-right: auto; }
+.routing-actions .el-button { margin-left: 0; }
+.routing-preview { display: grid; gap: var(--mrr-space-2); padding: var(--mrr-space-3); background: var(--mrr-muted); border-radius: var(--mrr-control-radius); }
+.routing-row > * { min-width: 0; }
 </style>

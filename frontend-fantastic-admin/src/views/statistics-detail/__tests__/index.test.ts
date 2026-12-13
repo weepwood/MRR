@@ -47,8 +47,7 @@ const stubs = {
     props: ['layout', 'pageSize'],
     template: '<div class="pagination-stub" :data-layout="layout" :data-page-size="pageSize" />',
   },
-  'el-radio-button': { template: '<button><slot/></button>' },
-  'el-radio-group': { template: '<div><slot/></div>' },
+  'el-segmented': true,
   'el-select': { template: '<div><slot/></div>' },
   'el-table': true,
   'el-table-column': true,
@@ -149,31 +148,60 @@ describe('statistics detail responsive pagination', () => {
     wrapper.unmount()
   })
 
-  it('keeps selection, copy and image actions as sibling buttons on each archive card', async () => {
+  it('keeps independent copy and image buttons without persistent card selection', async () => {
     api.getStatisticsList.mockResolvedValueOnce(createArchiveResponse(3, 18))
     const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
     await flushPromises()
 
     const [firstCard, card] = wrapper.findAll('.archive-folder-card')
-    expect(firstCard.get('button.folder-select').attributes('aria-pressed')).toBe('true')
-    // 整卡不再是 role="button"，避免按钮嵌套按钮。
+    expect(firstCard.find('button.folder-select').exists()).toBe(false)
     expect(card.attributes('role')).toBeUndefined()
     expect(card.attributes('tabindex')).toBeUndefined()
-
-    const select = card.get('button.folder-select')
-    expect(select.attributes('aria-pressed')).toBe('false')
-    expect(select.attributes('aria-label')).toContain('选择患者')
     expect(card.findAll('button.folder-copy').map(button => button.attributes('aria-label')))
       .toEqual([expect.stringContaining('复制病案号'), expect.stringContaining('复制上架号')])
-
     expect(card.get('button.folder-action').text()).toContain('查看影像')
-    await select.trigger('click')
+    await card.trigger('click')
+    expect(wrapper.findAll('.archive-folder-card.is-selected')).toHaveLength(0)
+    expect(wrapper.text()).not.toContain('已选中')
+    expect(wrapper.text()).toContain('当前页登记页数')
+    wrapper.unmount()
+  })
 
-    const selected = wrapper.get('.archive-folder-card.is-selected')
-    expect(selected.element).toBe(card.element)
-    expect(select.attributes('aria-pressed')).toBe('true')
-    expect(firstCard.get('button.folder-select').attributes('aria-pressed')).toBe('false')
-    expect(wrapper.findAll('.archive-folder-card.is-selected')).toHaveLength(1)
+  it('does not present missing or failed registration metrics as observed zero', async () => {
+    api.getStatisticsList.mockRejectedValueOnce(new Error('synthetic list failure'))
+    api.getStatisticsSummary.mockRejectedValueOnce(new Error('synthetic summary failure'))
+    const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
+    await flushPromises()
+    const cards = wrapper.findAll('.mrr-metric-card').map(card => card.text())
+    expect(cards).toHaveLength(4)
+    expect(cards.every(card => card.includes('|未知|'))).toBe(true)
+    expect(wrapper.text()).not.toContain('病案数量（已归档）')
+    wrapper.unmount()
+  })
+
+  it('preserves observed zero and distinguishes missing page values in registration rows', async () => {
+    api.getStatisticsSummary.mockResolvedValue({ data: { byType: [], total: { totalPages: 0 }, uniqueBAHCount: 0 } })
+    const response = createArchiveResponse(2, 18)
+    const rows = response.data.list.map((item, i) => ({ ...item, pages: i === 0 ? 0 : null }))
+    api.getStatisticsList.mockResolvedValueOnce({ data: { ...response.data, list: rows, total: 2 } })
+    const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
+    await flushPromises()
+    const cards = wrapper.findAll('.mrr-metric-card').map(card => card.text())
+    expect(cards[0]).toContain('登记记录数（当前筛选）|2|')
+    expect(cards[1]).toContain('不同登记病案号数|0|')
+    expect(cards[2]).toContain('登记页数合计（全库）|0|')
+    expect(cards[3]).toContain('当前页登记页数|未知|')
+    expect(wrapper.text()).toContain('登记 未知 页')
+    wrapper.unmount()
+  })
+
+  it('shows zero for a successful empty registration page and unknown totals when absent', async () => {
+    api.getStatisticsList.mockResolvedValueOnce({ data: { list: [], page: 1, size: 18, totalPages: 0 } })
+    const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
+    await flushPromises()
+    const cards = wrapper.findAll('.mrr-metric-card').map(card => card.text())
+    expect(cards[0]).toContain('|未知|')
+    expect(cards[3]).toContain('当前页登记页数|0|')
     wrapper.unmount()
   })
 
@@ -223,7 +251,7 @@ describe('statistics detail responsive pagination', () => {
       .mockResolvedValueOnce(createArchiveResponse(21, 21))
 
     triggerResize(1440)
-    triggerResize(2500)
+    triggerResize(2200)
     await flushPromises()
 
     expect(wrapper.findAll('.archive-folder-card')).toHaveLength(21)

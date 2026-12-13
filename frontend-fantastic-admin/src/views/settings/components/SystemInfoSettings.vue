@@ -26,7 +26,7 @@ const settings = defineModel<EffectiveSystemSettings>({ required: true })
         </el-form-item>
       </div>
       <el-form-item label="系统简介">
-        <el-input v-model="settings.systemDescription" type="textarea" :rows="3" maxlength="200" show-word-limit />
+        <el-input v-model="settings.systemDescription" type="textarea" :rows="3" maxlength="200" show-word-limit word-limit-position="outside" />
       </el-form-item>
     </div>
     <el-alert type="info" :closable="false" show-icon title="登录页主标题、英文标题和“登录 + 系统简称”会自动使用以上系统标识，无需重复维护。" />

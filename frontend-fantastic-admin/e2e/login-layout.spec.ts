@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { sampleAuthModeSwitch } from './helpers/auth-mode-motion'
+import { simulateColorMixFallback } from './helpers/color-mix-fallback'
 
 test.use({ storageState: 'e2e/.auth/anonymous.json' })
 
@@ -263,6 +264,27 @@ test.describe('登录页统一设计', () => {
     await expect(panel).toBeVisible()
     expect(probeRequestCount).toBe(initialProbeRequestCount)
 
+    // Exercise the actual authored baseline by disabling only this component's
+    // enhancement block. This is not a Chrome 86 engine emulation.
+    const changed = await simulateColorMixFallback(page, ['.brand-heading', '.environment-group'], { invalidateDeclarations: false, requireAllMarkers: true })
+    expect(changed).toBeGreaterThan(0)
+    for (const [selector, property, token] of [
+      ['.environment-group', 'background-color', '--mrr-card'],
+      ['.environment-group', 'border-top-color', '--mrr-border'],
+      ['.feature-list article', 'background-color', '--mrr-card'],
+      ['.brand-heading > span', 'color', '--mrr-foreground'],
+      ['.feature-icon', 'background-color', '--mrr-tone-primary-soft'],
+    ] as const) {
+      await expect.poll(() => page.locator(selector).first().evaluate((el, [property, token]) => {
+        const probe = document.createElement('span')
+        probe.style.setProperty(property, `var(${token})`)
+        el.appendChild(probe)
+        const expected = getComputedStyle(probe).getPropertyValue(property)
+        probe.remove()
+        return getComputedStyle(el).getPropertyValue(property) === expected
+      }, [property, token] as const)).toBe(true)
+    }
+
     await page.mouse.move(0, 0)
     await expect(panel).toBeHidden()
   })
@@ -492,4 +514,19 @@ test.describe('登录页统一设计', () => {
     expect(registered.documentHeight).toBeGreaterThanOrEqual(844)
     await expect(page.locator('.register-form')).toHaveCount(0)
   })
+})
+
+test('登录与注册在混色计算失效时保留完整边框', async ({ page }) => {
+  for (const mode of ['login', 'register']) {
+    await page.goto(`/login?mode=${mode}`)
+    const selectors = mode === 'login'
+      ? ['.login-notice', '.login-notice__icon']
+      : ['.review-flow', '.review-flow__icon', '.review-flow__steps']
+    await expect(page.locator(selectors[0]!)).toBeVisible()
+    expect(await simulateColorMixFallback(page, selectors)).toBeGreaterThan(0)
+    for (const selector of selectors) {
+      await expect(page.locator(selector)).toHaveCSS('border-top-width', '1px')
+      await expect(page.locator(selector)).toHaveCSS('border-top-style', 'solid')
+    }
+  }
 })

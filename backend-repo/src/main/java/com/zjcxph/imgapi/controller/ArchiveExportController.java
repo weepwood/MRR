@@ -7,6 +7,7 @@ import com.zjcxph.imgapi.dto.resp.ArchiveExportPlanResponse;
 import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.service.ArchiveExportJobService;
 import com.zjcxph.imgapi.service.ArchiveExportService;
+import com.zjcxph.imgapi.utils.ArchiveImageReadGuard;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -80,7 +81,16 @@ public class ArchiveExportController {
             throw new BusinessException(400, "请选择要导出 PDF 的影像");
         }
 
-        PreparedArchive prepared = prepareArchive(bah, sjh);
+        // A count alone cannot identify the selected rows or their storage sources.
+        PreparedArchive prepared;
+        try {
+            prepared = prepareArchive(bah, sjh);
+        } catch (BusinessException failure) {
+            if (!ArchiveImageReadGuard.EXPORT_ITEM_LIMIT.equals(failure.getReasonCode())) throw failure;
+            throw new BusinessException(failure.getCode(),
+                    "按数量规划 PDF 需要核对整档，已超出整档张数上限。请改用按影像 ID 选页导出或联系管理员",
+                    failure.getReasonCode());
+        }
         int totalCount = prepared.export().itemCount();
         if (selectedCount > totalCount) {
             throw new BusinessException(400, "选中影像数量超过当前病案总数，请刷新后重试");

@@ -11,6 +11,7 @@ import com.zjcxph.imgapi.ocr.OcrInput;
 import com.zjcxph.imgapi.utils.AuthContext;
 import org.slf4j.MDC;
 import org.springframework.cache.CacheManager;
+import com.zjcxph.imgapi.config.ScanQueryCacheInvalidation;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.*;
 import java.util.Objects;
@@ -79,13 +80,7 @@ public class ImageTypeService {
         if(!TransactionSynchronizationManager.isActualTransactionActive()) throw new IllegalStateException("类型变更需要事务");
         if(mapper.change(scan.getId(),type,scan.getTypeVersion())!=1) throw new BusinessException(409,"影像类型已变化");
         mapper.audit(scan,type,operation,suggestion,actor,MDC.get("requestId"),scan.getTypeVersion()+1,mode,batch,policy,reverts);
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override public void afterCommit() {
-                for(String name:java.util.List.of("scanByBah","scanByCode","scanLookupByBah","scanLookupByCode","scanById")) {
-                    var cache=caches.getCache(name); if(cache!=null) cache.clear();
-                }
-            }
-        });
+        ScanQueryCacheInvalidation.afterCommit(caches);
     }
     private void requireActive(TypeState scan) {
         if(scan==null || scan.getUploadflag()==null || scan.getUploadflag()==0) throw new BusinessException(404,"影像不存在或已删除");

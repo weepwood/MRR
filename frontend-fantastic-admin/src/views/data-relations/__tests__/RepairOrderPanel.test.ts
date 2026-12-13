@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ActionDialogCancelled } from '@/ui/components/ActionDialog'
 import RepairOrderPanel from '../RepairOrderPanel.vue'
 
 const api = vi.hoisted(() => ({
@@ -10,7 +11,7 @@ const api = vi.hoisted(() => ({
 }))
 const confirm = vi.hoisted(() => vi.fn())
 vi.mock('@/api/modules/repair-orders', () => api)
-vi.mock('element-plus', () => ({ ElMessageBox: { confirm } }))
+vi.mock('@/ui/components/ActionDialog', async importOriginal => ({ ...await importOriginal<typeof import('@/ui/components/ActionDialog')>(), actionDialog: { confirm } }))
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => ({ token: 'synthetic' }) }))
 const verified = { id: 1, issueId: 10, scanId: 4, targetArchiveId: 2, status: 'VERIFIED', proposedBy: 11, approvedBy: 12 }
 const proposed = { ...verified, id: 2, issueId: 20, status: 'PROPOSED', proposedBy: 13, approvedBy: null, reopenedFrom: 1 }
@@ -26,10 +27,12 @@ function panel(issueId = 20) {
         'el-button': { template: '<button><slot /></button>' },
         'el-alert': true,
         'el-tag': true,
+        'MrrStatusTag': { props: ['label'], template: '<span>{{ label }}</span>' },
         'el-table': true,
         'el-table-column': true,
         'el-timeline': true,
         'el-timeline-item': true,
+        'CensusReviewDialog': { props: ['target', 'boundEventId', 'readOnly'], template: '<div data-origin-dialog>{{ target.job }} / {{ target.entity }} / {{ boundEventId }} / {{ readOnly }}</div>' },
       },
     },
   })
@@ -46,7 +49,7 @@ describe('修复工单异常重开', () => {
     const wrapper = panel()
     await flushPromises()
     const button = wrapper.findAll('button').find(b => b.text() === '重新提交工单')!
-    confirm.mockRejectedValueOnce('cancel')
+    confirm.mockRejectedValueOnce(new ActionDialogCancelled('cancel'))
     await button.trigger('click')
     await flushPromises()
     expect(api.proposeRepairOrder).not.toHaveBeenCalled()
@@ -61,6 +64,23 @@ describe('修复工单异常重开', () => {
     wrapper.unmount()
   })
 
+  it('切换异常后迟到的共享确认不提交旧工单', async () => {
+    const wrapper = panel()
+    await flushPromises()
+    let resolve!: () => void
+    confirm.mockImplementationOnce(() => new Promise<void>((r) => { resolve = r }))
+    await wrapper.findAll('button').find(b => b.text() === '重新提交工单')!.trigger('click')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledTimes(1)
+    await wrapper.setProps({ issueId: 21 })
+    await flushPromises()
+    resolve()
+    await flushPromises()
+    expect(api.proposeRepairOrder).not.toHaveBeenCalled()
+    expect(api.actOnRepairOrder).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('装箱工单保留独立实体标识，不将同号影像当成目标', async () => {
     const wrapper = panel()
     await flushPromises()
@@ -71,6 +91,68 @@ describe('修复工单异常重开', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('装箱 #9007199254740993')
     expect(wrapper.text()).not.toContain('影像 #')
+    expect(api.actOnRepairOrder).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('患者工单按独立来源展示且不允许通用操作', async () => {
+    const patient = { ...proposed, scanId: null, issueId: null, entityType: 'mr_patient', entityId: '7', status: 'APPROVED', proposedBy: 11, approvedBy: 13, reopenedFrom: null }
+    api.listRepairOrders.mockResolvedValue({ data: { enabled: true, actorId: 13, orders: [patient] } })
+    api.getRepairEvents.mockResolvedValue({ data: [{ id: 1, action: 'APPROVED', actorId: 13 }] })
+    const wrapper = panel()
+    await flushPromises()
+    const vm = wrapper.vm as any
+    await vm.select(patient)
+    expect(wrapper.text()).toContain('患者住院记录 #7')
+    expect(wrapper.text()).toContain('技术复核通过')
+    expect(wrapper.text()).toContain('专用流程')
+    for (const status of ['PROPOSED', 'APPROVED', 'APPLIED', 'VERIFIED']) {
+      expect(vm.actions({ ...patient, status })).toEqual([])
+    }
+    expect(vm.actions({ ...patient, entityType: 'future_type' })).toEqual([])
+    await vm.change('apply', patient)
+    expect(confirm).not.toHaveBeenCalled()
+    expect(api.actOnRepairOrder).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('普查工单保留精确来源引用并仅打开只读历史观测', async () => {
+    const census = { ...verified, issueId: null, entityType: 'mr_scan', entityId: '4', censusJobId: '9007199254740993', censusReviewEventId: '9007199254740995' }
+    api.listRepairOrders.mockResolvedValue({ data: { enabled: false, actorId: 13, orders: [census] } })
+    const wrapper = panel()
+    await flushPromises()
+    const vm = wrapper.vm as any
+    await vm.select(census)
+    expect(wrapper.get('[aria-label="普查工单来源"]').text()).toContain('9007199254740995')
+    await wrapper.findAll('button').find(b => b.text() === '查看历史观测')!.trigger('click')
+    expect(wrapper.get('[data-origin-dialog]').text()).toBe('9007199254740993 / 4 / 9007199254740995 / true')
+    expect(api.proposeRepairOrder).not.toHaveBeenCalled()
+    expect(api.actOnRepairOrder).not.toHaveBeenCalled()
+    await vm.select(proposed)
+    expect(wrapper.find('[data-origin-dialog]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('来源引用缺失、冲突或非影像记录不得定位历史观测', async () => {
+    const census = { ...verified, issueId: null, entityType: 'mr_scan', entityId: '4', censusJobId: '9', censusReviewEventId: '10' }
+    const wrapper = panel()
+    await flushPromises()
+    const vm = wrapper.vm as any
+    for (const delta of [
+      { censusReviewEventId: null },
+      { censusJobId: '01' },
+      { censusJobId: '9223372036854775808' },
+      { censusReviewEventId: 9007199254740992 },
+      { entityId: '5' },
+      { entityType: 'mr_archive_box_record' },
+      { issueId: 10 },
+      { scanId: -1 },
+    ]) {
+      await vm.select({ ...census, ...delta, id: 99 })
+      expect(wrapper.text()).toContain('来源引用不完整或不一致')
+      expect(wrapper.text()).not.toContain('查看历史观测')
+      await vm.select(proposed)
+    }
     expect(api.actOnRepairOrder).not.toHaveBeenCalled()
     wrapper.unmount()
   })

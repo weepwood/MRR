@@ -31,6 +31,31 @@ for (const palette of ['mrr', 'gr8r'] as const) {
         const { height: _b, ...nativeStyle } = b
         expect(faStyle, `${fa} 视觉契约`).toEqual(nativeStyle)
       }
+      const fieldStyle = (name: string) => page.getByLabel(name, { exact: true }).evaluate((el) => {
+        const box = el.closest('.el-select__wrapper, .el-input__wrapper')!
+        const css = getComputedStyle(box)
+        return { height: box.getBoundingClientRect().height, left: css.paddingLeft, right: css.paddingRight, radius: css.borderRadius, surface: css.backgroundColor, shadow: css.boxShadow }
+      })
+      const native = await fieldStyle('原生来源')
+      expect(native).toEqual(await fieldStyle('示例来源'))
+      expect(native).toEqual(await fieldStyle('示例名称'))
+      const ordinarySelect = page.getByRole('combobox', { name: '原生来源', exact: true })
+      await ordinarySelect.focus()
+      await expect(ordinarySelect).toHaveAttribute('aria-expanded', 'false')
+      const caret = ordinarySelect.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " el-select__wrapper ")][1]').locator('.el-select__caret')
+      await expect(caret).not.toHaveClass(/is-reverse/)
+      await expect(caret).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)')
+      await ordinarySelect.press('ArrowDown')
+      await expect(ordinarySelect).toHaveAttribute('aria-expanded', 'true')
+      await expect(caret).toHaveClass(/is-reverse/)
+      const options = page.getByRole('option').filter({ visible: true })
+      await expect(options).toHaveCount(2)
+      await expect.poll(() => options.evaluateAll((els) => {
+        const rects = els.map(el => el.getBoundingClientRect())
+        return { heights: rects.map(r => r.height), gap: rects[1].top - rects[0].bottom }
+      })).toEqual({ heights: [32, 32], gap: 3 })
+      await ordinarySelect.press('Escape')
+      await expect(ordinarySelect).toHaveAttribute('aria-expanded', 'false')
       const invalid = page.getByLabel('独立校验示例', { exact: true })
       await expect(invalid).toHaveAccessibleDescription('请输入示例名称')
       await expect(invalid).toHaveAttribute('aria-invalid', 'true')

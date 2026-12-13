@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import ResponseAnalysisPage from '../index.vue'
+import ResponseAnalysisSection from '../index.vue'
 
 const { getResponseMetricAnalysis } = vi.hoisted(() => ({
   getResponseMetricAnalysis: vi.fn(),
@@ -35,17 +35,14 @@ const analysisData = {
 }
 
 function mountPage() {
-  return mount(ResponseAnalysisPage, {
+  return mount(ResponseAnalysisSection, {
     global: {
       directives: {
         loading: {},
       },
       stubs: {
-        // 全局注册的指标卡在测试环境不会自动解析，用轻量 stub 暴露 label/value/note 供文本断言。
-        'MrrMetricCard': {
-          props: ['label', 'value', 'note', 'suffix'],
-          template: '<div class="mrr-metric-card">{{ label }}|{{ value }}|{{ note }}|{{ suffix }}</div>',
-        },
+        'FaIcon': true,
+        'el-alert': true,
         'el-button': { template: '<button @click="$emit(\'click\')"><slot /></button>' },
         'el-card': { template: '<section class="el-card"><slot name="header" /><slot /></section>' },
         'el-empty': { props: ['description'], template: '<div class="el-empty">{{ description }}</div>' },
@@ -59,7 +56,7 @@ function mountPage() {
   })
 }
 
-describe('responseAnalysisPage', () => {
+describe('responseAnalysisSection', () => {
   beforeEach(() => {
     getResponseMetricAnalysis.mockReset()
   })
@@ -76,6 +73,18 @@ describe('responseAnalysisPage', () => {
     expect(wrapper.text()).toContain('88.2 ms')
     expect(wrapper.find('.response-trend-chart').text()).toBe('2')
     expect(wrapper.text()).toContain('GET /api/v1/statistics/summary')
+  })
+
+  it('does not start a second annual request while the first is pending', async () => {
+    const pending = Promise.withResolvers<{ data: typeof analysisData }>()
+    getResponseMetricAnalysis.mockReturnValue(pending.promise)
+    const wrapper = mountPage()
+    await wrapper.get('button').trigger('click')
+    expect(getResponseMetricAnalysis).toHaveBeenCalledTimes(1)
+    pending.resolve({ data: analysisData })
+    await flushPromises()
+    expect(wrapper.findAll('.response-summary dd')).toHaveLength(4)
+    expect(wrapper.find('h1').exists()).toBe(false)
   })
 
   it('shows an empty state when no response metrics exist', async () => {

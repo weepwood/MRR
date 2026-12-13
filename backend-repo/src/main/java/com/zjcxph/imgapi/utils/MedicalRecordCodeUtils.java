@@ -62,6 +62,20 @@ public final class MedicalRecordCodeUtils {
     }
 
     /**
+     * 来源上架号格式校验；保留前导零，不确认病案身份。
+     */
+    public static String normalizeSourceShelf(String code) {
+        String raw = normalize(code);
+        if (raw == null) return null;
+        String key = toSearchTerm(raw);
+        if (raw.length() > 2000 || !key.matches("[1-9][0-9]{0,18}")
+                || new BigInteger(key).compareTo(BigInteger.valueOf(Long.MAX_VALUE)) > 0) {
+            throw new IllegalArgumentException("上架号必须是有效的正整数，请核对原始来源");
+        }
+        return raw;
+    }
+
+    /**
      * 判断值是否是可规范化的 1-8 位纯数字编码。
      */
     public static boolean isSupportedNumericCode(String code) {

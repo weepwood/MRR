@@ -6,12 +6,12 @@ export type DashboardSource = 'statistics' | 'health'
 export interface DashboardMetric { key: string, label: string, value: string, tone?: 'success' | 'warning' | 'danger', progress?: number }
 export interface DashboardSnapshot { metrics: DashboardMetric[], bars?: { label: string, value: number }[] }
 export const sourceMetrics: Record<DashboardSource, { key: string, label: string }[]> = {
-  statistics: [{ key: 'records', label: '统计记录' }, { key: 'pages', label: '统计总页数' }, { key: 'bah', label: '不同病案号数' }],
+  statistics: [{ key: 'records', label: '统计记录' }, { key: 'pages', label: '登记页数合计' }, { key: 'bah', label: '不同登记病案号数' }],
   health: [{ key: 'database', label: '数据库状态' }, { key: 'heap', label: '堆内存使用' }],
 }
 
 function numberValue(value: unknown) {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value.toLocaleString('zh-CN') : '—'
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value.toLocaleString('zh-CN') : '—'
 }
 export function statisticsSnapshot(data: StatisticsSummary): DashboardSnapshot {
   return {
@@ -20,7 +20,7 @@ export function statisticsSnapshot(data: StatisticsSummary): DashboardSnapshot {
       { ...sourceMetrics.statistics[1], value: numberValue(data.total?.totalPages) },
       { ...sourceMetrics.statistics[2], value: numberValue(data.uniqueBAHCount) },
     ],
-    bars: (data.byType ?? []).filter(item => typeof item.recordCount === 'number' && Number.isFinite(item.recordCount) && item.recordCount >= 0).map(item => ({ label: item.type || '未分类', value: item.recordCount! })).sort((a, b) => b.value - a.value).slice(0, 5),
+    bars: (data.byType ?? []).filter(item => typeof item.recordCount === 'number' && Number.isSafeInteger(item.recordCount) && item.recordCount >= 0).map(item => ({ label: item.type || '未分类', value: item.recordCount! })).sort((a, b) => b.value - a.value).slice(0, 5),
   }
 }
 export function healthSnapshot(data: HealthInfo): DashboardSnapshot {

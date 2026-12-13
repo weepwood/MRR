@@ -56,6 +56,25 @@ describe('mrr request heatmap month labels', () => {
     wrapper.unmount()
   })
 
+  it('keeps a partial last week aligned and refreshes memoized labels on data changes', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 10, 1, 12))
+    const wrapper = mount(MrrRequestHeatmap, { props: { data: [], fitWidth: true } })
+    const labels = wrapper.findAll('.month-labels span')
+    const last = labels[labels.length - 1]
+    expect(last.text()).toBe('11月')
+    expect(last.element.style.gridColumnStart).toBe('53')
+    expect(last.element.style.justifySelf).toBe('end')
+    expect(wrapper.findAll('.is-outside')).toHaveLength(6)
+    expect(wrapper.findAll('button.heatmap-cell')).toHaveLength(365)
+
+    await wrapper.setProps({ data: [{ date: '2026-11-01', total: 42, error: 2 }] })
+    const today = wrapper.findAll('button.heatmap-cell')[364]
+    expect(today.attributes('aria-label')).toContain('请求 42 次，错误 2 次')
+    expect(today.classes()).toContain('level-4')
+    wrapper.unmount()
+  })
+
   it('coalesces rapid hover updates to the last day in one animation frame', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date(2026, 9, 25, 12))
@@ -79,9 +98,13 @@ describe('mrr request heatmap month labels', () => {
     expect(lastCellRect).not.toHaveBeenCalled()
     expect(document.body.querySelector('.heatmap-tooltip')).toBeNull()
 
+    const dateSpy = vi.spyOn(Date.prototype, 'toLocaleDateString')
     frames[0](0)
     await nextTick()
 
+    const formatCalls = dateSpy.mock.calls.length
+    dateSpy.mockRestore()
+    expect(formatCalls).toBe(1)
     expect(firstCellRect).not.toHaveBeenCalled()
     expect(lastCellRect).toHaveBeenCalledTimes(1)
     expect(document.body.querySelector('.heatmap-tooltip')?.textContent).toContain('2025年10月27日')

@@ -2,6 +2,10 @@ package com.zjcxph.imgapi.dto.resp;
 
 import java.util.List;
 
+/**
+ * Legacy BAH-string statistics over patient source rows, not distinct verified encounters.
+ * totalArchives/yearArchives and date/department counts retain their existing wire contract.
+ */
 public record PatientAnalyticsSummary(
         int year,
         long totalRecords,

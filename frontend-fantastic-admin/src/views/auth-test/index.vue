@@ -5,6 +5,7 @@ import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import { useUserStore } from '@/store/modules/user'
+import { handleContentTabKey } from '@/utils/segmented-tabs'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 import ExternalArchiveTicketTester from './components/ExternalArchiveTicketTester.vue'
 import JwtLoginTester from './components/JwtLoginTester.vue'
@@ -35,7 +36,7 @@ function record(event: AuthTestHistoryEvent) {
   <MrrPageShell class="auth-test-page">
     <MrrPageHeader
       title="认证与外部访问测试台"
-      description="测试内部 JWT、受保护 API、外部影像票据及 OSS 只读接口。外部票据模块会先检查后端配置，再引导生成并部署 HMAC Secret。"
+      description="选择测试场景，查看配置与响应。请求记录仅保留在当前页面，刷新后清空。"
     >
       <template #badge>
         <MrrInfoTip label="生产 Secret 安全说明" content="生产 HMAC Secret 不应保存在前端。测试页中的 Secret 只存在于当前页面内存，正式 HIS/EMR 接入必须由外部系统后端签名。" />
@@ -47,36 +48,38 @@ function record(event: AuthTestHistoryEvent) {
       </template>
     </MrrPageHeader>
 
-    <section class="mrr-metric-grid" aria-label="认证测试环境概览">
-      <MrrMetricCard
-        icon="i-lucide:user-round"
-        label="当前账号"
-        compact-value
-        :value="userStore.profile.displayName || userStore.profile.username || userStore.account || '未登录'"
-        :note="userStore.profile.roleName || userStore.profile.roleCode || '无角色信息'"
-      />
-      <MrrMetricCard
-        icon="i-lucide:shield-check"
-        label="当前权限"
-        :value="permissionCount"
-        note="后端按数据库当前权限实时校验"
-      />
-      <MrrMetricCard
-        icon="i-lucide:link"
-        label="API Base URL"
-        compact-value
-        :value="apiBaseUrl"
-        note="仅允许本服务地址"
-      />
-      <MrrMetricCard
-        icon="i-lucide:network"
-        label="本页请求"
-        :value="history.length"
-        note="仅保存在页面内存，刷新后清空"
-      />
-    </section>
+    <dl class="test-context" aria-label="认证测试环境概览">
+      <div>
+        <dt>当前账号</dt>
+        <dd>{{ userStore.profile.displayName || userStore.profile.username || userStore.account || '未登录' }}</dd>
+        <dd class="context-note">
+          {{ userStore.profile.roleName || userStore.profile.roleCode || '无角色信息' }}
+        </dd>
+      </div>
+      <div>
+        <dt>当前权限</dt>
+        <dd>{{ permissionCount }} 项</dd>
+        <dd class="context-note">
+          后端按数据库权限实时校验
+        </dd>
+      </div>
+      <div>
+        <dt>API Base URL</dt>
+        <dd><code>{{ apiBaseUrl }}</code></dd>
+        <dd class="context-note">
+          仅允许本服务地址
+        </dd>
+      </div>
+      <div>
+        <dt>最近记录</dt>
+        <dd>{{ history.length }} / 30</dd>
+        <dd class="context-note">
+          刷新后清空
+        </dd>
+      </div>
+    </dl>
 
-    <el-tabs v-model="activeTab" class="test-tabs">
+    <el-tabs v-model="activeTab" class="test-tabs" @keydown="handleContentTabKey">
       <el-tab-pane name="external" label="外部影像票据">
         <ExternalArchiveTicketTester @record="record" />
       </el-tab-pane>
@@ -90,17 +93,11 @@ function record(event: AuthTestHistoryEvent) {
         <OssDiagnosticsTester v-if="activeTab === 'oss'" @record="record" />
       </el-tab-pane>
       <el-tab-pane name="history" label="请求记录">
-        <el-card shadow="never">
-          <template #header>
-            <div class="history-header">
-              <div>
-                <strong>本页请求记录</strong>
-                <span>最多保留最近 30 条</span>
-              </div>
-              <el-button text @click="history = []">
-                清空
-              </el-button>
-            </div>
+        <MrrSectionCard title="本页请求记录" description="最多保留最近 30 条。HTTP 状态表示请求结果，检查结论表示业务校验结果。">
+          <template #actions>
+            <el-button text :disabled="!history.length" @click="history = []">
+              清空
+            </el-button>
           </template>
           <el-table :data="history" empty-text="尚未发送测试请求">
             <el-table-column v-bind="tableSequenceColumn()" />
@@ -108,11 +105,9 @@ function record(event: AuthTestHistoryEvent) {
             <el-table-column prop="name" label="场景" width="150" />
             <el-table-column prop="method" label="方法" width="90" />
             <el-table-column prop="path" label="路径" min-width="260" show-overflow-tooltip />
-            <el-table-column label="状态" width="90" class-name="mrr-table-status-column">
+            <el-table-column label="HTTP 状态" width="116" class-name="mrr-table-status-column">
               <template #default="{ row }">
-                <el-tag :type="row.status >= 200 && row.status < 300 ? 'success' : 'danger'" effect="plain">
-                  {{ row.status }}
-                </el-tag>
+                <MrrStatusTag :tone="row.status >= 200 && row.status < 300 ? 'success' : 'danger'" :label="String(row.status)" />
               </template>
             </el-table-column>
             <el-table-column label="耗时" width="110">
@@ -122,44 +117,83 @@ function record(event: AuthTestHistoryEvent) {
             </el-table-column>
             <el-table-column label="检查结论" width="100" class-name="mrr-table-status-column">
               <template #default="{ row }">
-                <el-tag v-if="row.outcome" :type="row.outcome === 'passed' ? 'success' : row.outcome === 'warning' ? 'warning' : 'danger'" effect="plain">
-                  {{ row.outcome === 'passed' ? '通过' : row.outcome === 'warning' ? '需关注' : '未通过' }}
-                </el-tag>
+                <MrrStatusTag v-if="row.outcome" :tone="row.outcome === 'passed' ? 'success' : row.outcome === 'warning' ? 'warning' : 'danger'" :label="row.outcome === 'passed' ? '通过' : row.outcome === 'warning' ? '需关注' : '未通过'" />
                 <span v-else>—</span>
               </template>
             </el-table-column>
           </el-table>
-        </el-card>
+        </MrrSectionCard>
       </el-tab-pane>
     </el-tabs>
   </MrrPageShell>
 </template>
 
 <style scoped>
-.history-header {
+.test-context {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr 1.5fr 0.85fr;
+  gap: var(--mrr-space-3) 0;
+  padding: var(--mrr-space-3) 0;
+  margin: 0;
+  font-size: var(--mrr-font-size-sm);
+  color: var(--mrr-muted-foreground);
+  background: var(--mrr-card);
+  border: 1px solid var(--mrr-border);
+  border-radius: var(--mrr-radius-card);
+}
+
+.test-context > div {
   display: flex;
-  gap: 16px;
-  align-items: flex-start;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-1) var(--mrr-space-2);
+  align-content: flex-start;
+  align-items: baseline;
+  min-width: 0;
+  padding: 0 var(--mrr-card-inset);
+  overflow-wrap: anywhere;
+  border-left: 1px solid var(--mrr-border);
 }
 
-.history-header span {
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
+.test-context > div:first-child {
+  border-left: 0;
 }
 
-.history-header strong,
-.history-header span {
-  display: block;
+.test-context dd {
+  min-width: 0;
+  margin: 0;
+}
+
+.test-context dd:not(.context-note) {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--mrr-foreground);
+}
+
+.test-context code {
+  font-family: var(--mrr-font-mono);
+}
+
+.context-note {
+  flex-basis: 100%;
+}
+
+.test-tabs,
+.test-tabs :deep(.el-tab-pane) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 1100px) {
+  .test-context {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .test-context > div:nth-child(odd) {
+    border-left: 0;
+  }
 }
 
 .test-tabs :deep(.el-tabs__content) {
   overflow: visible;
-}
-
-@media (max-width: 720px) {
-  .history-header {
-    flex-direction: column;
-  }
 }
 </style>

@@ -13,6 +13,8 @@ export function getBackendRestartStatus() {
 
 export function requestBackendRestart(currentPassword: string) {
   return postRequest<{ bootId: string, accepted: boolean, uncertain: boolean }, { currentPassword: string, confirmed: boolean }>(
-    path, { currentPassword, confirmed: true }, { skipGlobalError: true, retry: false, timeout: 25000, skipResponseMetrics: true },
+    path,
+    { currentPassword, confirmed: true },
+    { skipGlobalError: true, retry: false, timeout: 25000, skipResponseMetrics: true },
   )
 }

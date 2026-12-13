@@ -1,12 +1,13 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
+import { ActionDialogCancelled } from '@/ui/components/ActionDialog'
 import QualityCaseReview from '../components/QualityCaseReview.vue'
 
 const api = vi.hoisted(() => ({ getQualityReview: vi.fn(), listQualityReviews: vi.fn(), getQualityReviewEvents: vi.fn(), decideQualityReview: vi.fn(), recheckQualityReview: vi.fn() }))
 const confirm = vi.hoisted(() => vi.fn())
 vi.mock('@/api/modules/quality-case-review', () => api)
-vi.mock('element-plus', () => ({ ElMessageBox: { confirm } }))
+vi.mock('@/ui/components/ActionDialog', async importOriginal => ({ ...await importOriginal<typeof import('@/ui/components/ActionDialog')>(), actionDialog: { confirm } }))
 const session = reactive({ token: 'synthetic', allowed: true })
 vi.mock('@/utils/session', () => ({ hasPermission: () => session.allowed }))
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => session }))
@@ -40,7 +41,7 @@ describe('异常人工决策', () => {
     await flushPromises()
     expect(w.text()).toContain('本次样本尚未记录决策')
     expect(w.text()).toContain('不代表本次异常已处理')
-    confirm.mockRejectedValueOnce('cancel')
+    confirm.mockRejectedValueOnce(new ActionDialogCancelled('cancel'))
     await button(w, '确认异常').trigger('click')
     await flushPromises()
     expect(api.decideQualityReview).not.toHaveBeenCalled()
@@ -71,6 +72,24 @@ describe('异常人工决策', () => {
     expect(w.text()).toBe('')
     w.unmount()
   })
+  it('权限撤销后迟到的共享确认不写入人工决策', async () => {
+    api.getQualityReview.mockResolvedValue({ data: ctx() })
+    const w = panel(20)
+    await flushPromises()
+    let resolve!: () => void
+    confirm.mockImplementationOnce(() => new Promise<void>((r) => { resolve = r }))
+    await button(w, '确认异常').trigger('click')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledTimes(1)
+    session.allowed = false
+    await flushPromises()
+    resolve()
+    await flushPromises()
+    expect(api.decideQualityReview).not.toHaveBeenCalled()
+    expect(w.text()).toBe('')
+    w.unmount()
+  })
+
   it('逐实体复验展示时点结果，不更改案件或提交决策，并拒绝过期版本', async () => {
     api.getQualityReview.mockResolvedValue({ data: ctx() })
     const w = panel(20)

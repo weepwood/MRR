@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
+import { simulateColorMixFallback } from './helpers/color-mix-fallback'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 
 test.beforeEach(async ({ page }) => { await isolateLocalVisualSettings(page) })
@@ -120,5 +121,26 @@ for (const theme of ['light', 'dark'] as const) {
       return { text: style.color, background: style.backgroundColor }
     })
     expect(contrast(colors.text, colors.background)).toBeGreaterThanOrEqual(4.5)
+
+    // Disable the positive capability branch in the actual dev stylesheet.
+    // This exercises the authored static baseline, not a late CSS override.
+    const changed = await simulateColorMixFallback(page, ['--el-table-row-hover-bg-color: color-mix'], { invalidateDeclarations: false, requireAllMarkers: true })
+    expect(changed).toBeGreaterThan(0)
+    const table = page.locator('.el-table').first()
+    await expect(table).toBeVisible()
+    await expect.poll(() => table.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return style.getPropertyValue('--el-table-row-hover-bg-color').trim() === style.getPropertyValue('--mrr-muted').trim()
+    })).toBe(true)
+    const cell = table.locator('.el-table__body tr').first().locator('td').first()
+    await cell.hover()
+    await expect.poll(() => cell.evaluate((el) => {
+      const probe = document.createElement('span')
+      probe.style.backgroundColor = 'var(--mrr-muted)'
+      el.appendChild(probe)
+      const expected = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      return getComputedStyle(el).backgroundColor === expected
+    })).toBe(true)
   })
 }

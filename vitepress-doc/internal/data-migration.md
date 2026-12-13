@@ -179,11 +179,7 @@ LIMIT :batch_size;
 
 ### 病案关联回填
 
-当前仓库提供：
-
-```powershell
-./backend-repo/scripts/backfill-archive-links.ps1 -BatchSize 10000
-```
+旧版批量回填入口已停用。先在授权的只读副本核验主档外键索引和扫描编号索引，再运行 `mrr-db/diagnostics/scan-link-census.sql` 与 `mrr-db/diagnostics/archive-link-coverage.sql`。两者分别按扫描 ID、主档 ID 固定上界并独立续跑。部分关联会阻止整档查询和导出，不能直接拼接未确认的影像。依据 `docs/backend/archive-history-reconciliation.md` 核实来源、审批工单、复验和补偿条件，禁止直接调用旧建档回填函数。
 
 执行期间观察：
 

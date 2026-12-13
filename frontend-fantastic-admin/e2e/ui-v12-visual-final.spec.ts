@@ -78,6 +78,9 @@ test('局部暗色状态矩阵不污染全局对话框和抽屉', async ({ page 
   const surface = preview.locator('.local-theme-preview__surface')
   await expect(surface).toHaveCSS('background-color', 'rgb(34, 34, 32)')
   const state = preview.getByRole('radiogroup', { name: '局部操作状态' })
+  await expect(state).toHaveClass(/el-segmented/)
+  await expect(state).toHaveCSS('background-color', 'rgb(44, 43, 40)')
+  await expect(state.locator('.el-segmented__item-selected')).toHaveCSS('background-color', 'rgb(60, 58, 54)')
   await state.getByText('加载', { exact: true }).click()
   await expect(preview.getByRole('button', { name: '执行示例' })).toBeDisabled()
   await state.getByText('默认', { exact: true }).click()
@@ -92,9 +95,7 @@ test('局部暗色状态矩阵不污染全局对话框和抽屉', async ({ page 
     const probe = document.createElement('span')
     probe.style.backgroundColor = 'var(--mrr-card)'
     document.body.appendChild(probe)
-    const card = getComputedStyle(probe).backgroundColor
-    probe.style.backgroundColor = 'hsl(var(--background))'
-    const result = { card, drawer: getComputedStyle(probe).backgroundColor, settings: localStorage.getItem('MRR-ADMIN:app-settings') }
+    const result = { card: getComputedStyle(probe).backgroundColor, settings: localStorage.getItem('MRR-ADMIN:app-settings') }
     probe.remove()
     return result
   })
@@ -104,7 +105,7 @@ test('局部暗色状态矩阵不污染全局对话框和抽屉', async ({ page 
     await expect(overlay).toBeVisible()
     const panel = page.locator(panelClass)
     await expect(panel).toBeVisible()
-    await expect(panel).toHaveCSS('background-color', panelClass === '.gallery-demo-dialog' ? before.card : before.drawer)
+    await expect(panel).toHaveCSS('background-color', before.card)
     expect(await panel.evaluate(el => el.closest('.local-theme-preview__surface'))).toBeNull()
     await page.keyboard.press('Escape')
     await expect(overlay).not.toBeVisible()

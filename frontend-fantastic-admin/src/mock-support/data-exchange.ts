@@ -4,11 +4,12 @@ import { createCsvText } from '@/utils/file-download'
 import { demoArchiveBoxStore } from './archive-box-store'
 import { demoRecords, matchesLegacyScan } from './records'
 import { demoError, demoOk } from './response'
+import { filterDemoStatistics } from './statistics'
 
 type Query = Record<string, unknown>
 type Cell = string | number | null | undefined
 const headers: Record<string, string[]> = {
-  'patients': ['bah', 'name', 'idcard', 'ruyuan', 'admissiontime', 'department', 'bingqu', 'chuangwei'],
+  'patients': ['bah', 'name', 'idcard', 'ruyuan', 'admissiontime', 'department', 'bingqu', 'chuangwei', 'sjh'],
   'statistics': ['bah', 'cid', 'openerno', 'date', 'type', 'pages', 'sjh', 'patientname', 'inpatientdepartment', 'patientid', 'dischargedate'],
   'archives': ['id', 'sjh', 'bah', 'patient_id', 'patient_name', 'inpatient_department', 'device_id', 'operator_no', 'archive_date', 'discharge_date', 'archive_type', 'page_count', 'source_statistics_id'],
   'archive-boxes': ['bah', 'sjh', 'box_no', 'expected_box_no', 'status', 'remark'],
@@ -27,7 +28,7 @@ const includes = (value: unknown, query: unknown) => term(value).includes(term(q
 function dates(date: string, query: Query) { return (!query.startDate || date >= String(query.startDate)) && (!query.endDate || date <= String(query.endDate)) }
 function patientRows(query: Query): Cell[][] {
   return demoRecords.patients.filter(p => includes([p.bah, p.name, p.idCard, p.department].join(' '), query.keyword))
-    .map(p => [p.bah, p.name, '', p.admissiontime.slice(0, 10), p.admissiontime, p.department, '', ''])
+    .map(p => [p.bah, p.name, '', p.admissiontime.slice(0, 10), p.admissiontime, p.department, '', '', ''])
 }
 function rows(dataset: string, query: Query): Cell[][] {
   const { scans, patients } = demoRecords
@@ -40,13 +41,8 @@ function rows(dataset: string, query: Query): Cell[][] {
     return demoArchiveBoxStore.list(query).map(b => [b.bah, b.sjh, b.boxNo, b.expectedBoxNo, b.status, b.remark])
   }
   if (dataset === 'statistics') {
-    return scans.filter(s => includes(s.bah, query.bah) && includes(s.sjh, query.sjh)
-      && includes([s.bah, s.sjh, s.openerNo, getMedicalRecordTypeLabel(s.btype)].join(' '), query.keyword)
-      && (!query.type || term(query.type) === term(getMedicalRecordTypeLabel(s.btype))) && dates(s.uploadDate.slice(0, 10), query))
-      .map((s) => {
-        const p = patients.find(p => p.id === s.archiveId)
-        return [s.bah, `CID-${String(s.id).padStart(5, '0')}`, s.openerNo, s.uploadDate.slice(0, 10), getMedicalRecordTypeLabel(s.btype), s.pages, s.sjh, p?.name, p?.department, p?.id, '']
-      })
+    return filterDemoStatistics(demoRecords, query)
+      .map(row => [row.bah, row.cid, row.openerNo, row.date, row.type, row.pages, row.sjh, row.patientName, row.inpatientDepartment, row.patientId, row.dischargeDate])
   }
   return patients.flatMap((p) => {
     const active = scans.filter(s => s.archiveId === p.id && s.uploadFlag !== 0)

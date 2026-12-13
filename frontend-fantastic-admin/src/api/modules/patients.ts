@@ -6,6 +6,7 @@ export interface PatientRecord {
   id?: number
   idCard?: string
   bah?: string
+  sjh?: string | null
   name?: string
   ruyuan?: string
   admissiontime?: string
@@ -16,6 +17,7 @@ export interface PatientRecord {
 
 export interface PatientUpdatePayload {
   bah: string
+  sjh?: string | null
   idCard?: string | null
   name?: string | null
   ruyuan?: string | null

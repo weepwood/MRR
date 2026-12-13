@@ -9,6 +9,8 @@ import com.zjcxph.imgapi.service.ArchiveBoxRecordService;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
 import com.zjcxph.imgapi.utils.PaginationUtils;
 import org.springframework.stereotype.Service;
+import org.springframework.cache.CacheManager;
+import com.zjcxph.imgapi.config.ScanQueryCacheInvalidation;
 import com.zjcxph.imgapi.security.MedicalAccess;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,10 +34,12 @@ public class ArchiveBoxRecordServiceImpl implements ArchiveBoxRecordService {
     private final ArchiveBoxRecordMapper mapper;
 
     private final MedicalAccess medicalAccess;
+    private final CacheManager cacheManager;
 
-    public ArchiveBoxRecordServiceImpl(ArchiveBoxRecordMapper mapper, MedicalAccess medicalAccess) {
+    public ArchiveBoxRecordServiceImpl(ArchiveBoxRecordMapper mapper, MedicalAccess medicalAccess, CacheManager cacheManager) {
         this.mapper = mapper;
         this.medicalAccess = medicalAccess;
+        this.cacheManager = cacheManager;
     }
 
     @Override
@@ -44,7 +48,7 @@ public class ArchiveBoxRecordServiceImpl implements ArchiveBoxRecordService {
         medicalAccess.requireCurrentWrite("record:edit");
         ArchiveBoxRecord record = toEntity(null, request);
         ensureSjhNotDuplicated(record.getSjh(), null);
-        mapper.insert(record);
+        if (mapper.insert(record) > 0) ScanQueryCacheInvalidation.afterCommit(cacheManager);
         return mapper.findById(record.getId());
     }
 
@@ -59,7 +63,7 @@ public class ArchiveBoxRecordServiceImpl implements ArchiveBoxRecordService {
 
         ArchiveBoxRecord record = toEntity(id, request);
         ensureSjhNotDuplicated(record.getSjh(), id);
-        mapper.update(record);
+        if (mapper.update(record) > 0) ScanQueryCacheInvalidation.afterCommit(cacheManager);
         return mapper.findById(id);
     }
 
@@ -67,7 +71,9 @@ public class ArchiveBoxRecordServiceImpl implements ArchiveBoxRecordService {
     @Transactional
     public boolean delete(Long id) {
         medicalAccess.requireCurrentWrite("record:edit");
-        return mapper.deleteById(id) > 0;
+        boolean deleted = mapper.deleteById(id) > 0;
+        if (deleted) ScanQueryCacheInvalidation.afterCommit(cacheManager);
+        return deleted;
     }
 
     @Override

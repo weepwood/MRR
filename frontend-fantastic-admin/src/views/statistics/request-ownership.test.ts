@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { exportStatisticsCsv, getStatisticsDateSummary, getStatisticsList, getStatisticsSummary } from '@/api/modules/statistics'
 import { clearListFilterCache } from '@/composables/useListFilterCache'
+import ArchiveData from './ArchiveData.vue'
 import Page from './index.vue'
 
 const { store, message } = vi.hoisted(() => ({ store: { current: undefined as unknown as { sessionEpoch: number, isSessionVerified: boolean, allowed: boolean } }, message: { error: vi.fn(), success: vi.fn() } }))
@@ -27,6 +28,7 @@ interface State {
   handleExportTable: () => Promise<void>
   summaryData: { total?: { totalRecords?: number } }
   statisticsListData: { list: { id: number }[] }
+  overviewError: string
   overviewLoading: boolean
   listLoading: boolean
   exportLoading: boolean
@@ -34,8 +36,8 @@ interface State {
   listSearchKeyword: string
 }
 const wrappers: ReturnType<typeof shallowMount>[] = []
-async function setup() {
-  const wrapper = shallowMount(Page, { global: { stubs: { 'el-button': true, 'el-table': true, 'el-table-column': true, 'el-pagination': true, 'el-input': true, 'el-select': true, 'el-option': true, 'el-tag': true, 'el-date-picker': true, 'FaIcon': true, 'MrrMetricCard': true } } })
+async function setup(component: typeof Page | typeof ArchiveData = ArchiveData) {
+  const wrapper = shallowMount(component, { global: { stubs: { 'el-button': true, 'el-table': true, 'el-table-column': true, 'el-pagination': true, 'el-input': true, 'el-select': true, 'el-option': true, 'el-tag': true, 'el-date-picker': true, 'FaIcon': true, 'MrrMetricCard': true } } })
   wrappers.push(wrapper)
   await flushPromises()
   return { wrapper, vm: wrapper.vm as unknown as State }
@@ -57,8 +59,17 @@ beforeEach(() => {
 afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 describe('统计页请求归属', () => {
+  it('概览失败可单独重试，不触发病案列表请求', async () => {
+    vi.mocked(getStatisticsDateSummary).mockRejectedValueOnce(new Error('synthetic'))
+    const { vm } = await setup(Page)
+    expect(vm.overviewError).toContain('synthetic')
+    await vm.loadOverview()
+    expect(vm.overviewError).toBe('')
+    expect(getStatisticsList).not.toHaveBeenCalled()
+  })
   it('旧概览不覆盖新概览且不提前结束加载', async () => {
-    const { vm } = await setup()
+    const { vm } = await setup(Page)
+    expect(getStatisticsList).not.toHaveBeenCalled()
     const old = deferred<Summary>()
     const current = deferred<Summary>()
     vi.mocked(getStatisticsSummary).mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise)
@@ -74,33 +85,35 @@ describe('统计页请求归属', () => {
     expect(vm.overviewLoading).toBe(false)
   })
   it.each(['session', 'permission'])('撤销归属 %s 清除旧数据并拒绝迟到响应', async (kind) => {
+    const { vm: overview } = await setup(Page)
     const { vm } = await setup()
     const old = deferred<Summary>()
     const rows = deferred<List>()
     vi.mocked(getStatisticsSummary).mockReturnValueOnce(old.promise)
     vi.mocked(getStatisticsList).mockReturnValueOnce(rows.promise)
     vm.listSearchKeyword = 'synthetic-private'
-    const a = vm.loadOverview()
+    const a = overview.loadOverview()
     const b = vm.loadStatisticsList()
     if (kind === 'session') { store.current.sessionEpoch++ }
     else { store.current.allowed = false }
     expect(vm.statisticsListData.list).toEqual([])
-    expect(vm.summaryData.total?.totalRecords).toBeUndefined()
+    expect(overview.summaryData.total?.totalRecords).toBeUndefined()
     expect(vm.listSearchKeyword).toBe('')
     old.resolve(summary(8)); rows.resolve(list(9))
     await Promise.all([a, b])
     expect(vm.statisticsListData.list).toEqual([])
-    expect(vm.summaryData.total?.totalRecords).toBeUndefined()
+    expect(overview.summaryData.total?.totalRecords).toBeUndefined()
     expect(vm.canExportList).toBe(false)
-    expect(vm.overviewLoading || vm.listLoading).toBe(false)
+    expect(overview.overviewLoading || vm.listLoading).toBe(false)
   })
   it('重新授权启动新请求，旧响应仍然失效', async () => {
+    const { vm: overview } = await setup(Page)
     const { vm } = await setup()
     const old = deferred<Summary>()
     const rows = deferred<List>()
     vi.mocked(getStatisticsSummary).mockReturnValueOnce(old.promise).mockResolvedValueOnce(summary(3))
     vi.mocked(getStatisticsList).mockReturnValueOnce(rows.promise).mockResolvedValueOnce(list(3))
-    const a = vm.loadOverview()
+    const a = overview.loadOverview()
     const b = vm.loadStatisticsList()
     store.current.allowed = false
     store.current.allowed = true
@@ -108,7 +121,7 @@ describe('统计页请求归属', () => {
     old.resolve(summary(8))
     rows.resolve(list(9))
     await Promise.all([a, b])
-    expect(vm.summaryData.total?.totalRecords).toBe(3)
+    expect(overview.summaryData.total?.totalRecords).toBe(3)
     expect(vm.statisticsListData.list).toEqual([{ id: 3 }])
     expect(vm.canExportList).toBe(true)
   })

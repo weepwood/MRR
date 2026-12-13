@@ -34,6 +34,9 @@ class ScanServiceImplTest {
     @Mock
     private com.zjcxph.imgapi.security.MedicalAccess medicalAccess;
 
+    @Mock
+    private org.springframework.cache.CacheManager cacheManager;
+
     @InjectMocks
     private ScanServiceImpl scanService;
 

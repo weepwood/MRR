@@ -2,6 +2,7 @@
 
 当前状态以实际 Git SHA、工作树和 [统一任务池](../../ROADMAP.md) 为准。日常只更新任务池及关联验收证据，不在本文件累计逐轮日志。
 
+- [当前本地统一开发入口与双仓库归档](local-ui-consolidation-20261209.md)
 - [打印工作台第三批集中UI优化](print-workspace-ui-20261129.md)
 - [打印工作台阶段切换：冻结算法研发、优先UI交互](print-development-roadmap-20261129.md)
 - [扫描文档增强第六批：影像效果对照](print-comparison-20261129.md)

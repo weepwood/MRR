@@ -48,7 +48,8 @@ export function createDemoRecords(clock = demoClock, scenario: DemoScenario = 's
     idCard: [24, 30].includes(index) ? '' : `00000020000101${String((index === 31 ? 25 : index) + 101).padStart(4, '0')}`,
     bah: String(26070000 + index).padStart(8, '0'),
     name: names[index % names.length],
-    admissiontime: clock.dateTime(archiveAge(index) + 3, 2),
+    admissiontime: clock.dateTime(archiveAge(index) + 3 + index % 5, 2),
+    dischargeDate: clock.date(archiveAge(index) + 1),
     department: departments[index % departments.length],
   }))
 

@@ -104,7 +104,7 @@ class BackendMixedHttpPostgresqlIT extends PostgresqlIntegrationTestSupport {
         mvc.addBeanFactoryPostProcessor(factory -> {
             factory.registerSingleton("loginInterceptor", login);
             factory.registerSingleton("qualityController", new DataQualityController(service));
-            factory.registerSingleton("scanController", new ScanController(new ScanServiceImpl(scans, null, org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class)), null));
+            factory.registerSingleton("scanController", new ScanController(new ScanServiceImpl(scans, null, org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class), org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class)), null));
         });
         var servlet = Tomcat.addServlet(context, "mvc", new DispatcherServlet(mvc));
         servlet.setLoadOnStartup(1);
@@ -250,7 +250,7 @@ class BackendMixedHttpPostgresqlIT extends PostgresqlIntegrationTestSupport {
             beans.registerSingleton("medicalAuditAdmissionInterceptor",new com.zjcxph.imgapi.audit.MedicalAuditAdmissionInterceptor(
                     beans.getBeanProvider(com.zjcxph.imgapi.audit.MedicalAuditAdmission.class),jdbc,transactionManager));
             beans.registerSingleton("exportController",new com.zjcxph.imgapi.controller.ArchiveExportJobController(
-                    service,repository,org.mockito.Mockito.mock(com.zjcxph.imgapi.service.DeploymentReadinessService.class)));
+                    service,org.mockito.Mockito.mock(com.zjcxph.imgapi.service.DeploymentReadinessService.class)));
         });
         var servlet = Tomcat.addServlet(context,"mvc",new DispatcherServlet(mvc));
         servlet.setLoadOnStartup(1); servlet.setAsyncSupported(true); context.addServletMappingDecoded("/","mvc");

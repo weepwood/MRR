@@ -77,14 +77,79 @@ class AutomaticClassificationPostgresqlIT extends PostgresqlIntegrationTestSuppo
         assertThat(classifications.scan(scans.getFirst()).getBtype()).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM app.mr_image_type_audit WHERE batch_id=?",Integer.class,batchId)).isZero();
     }
+    @Test void stalePreviewCannotRollbackWhenAnotherRowJoinedTheVisiblePage() {
+        service.runOne();
+        var visible=service.preview(actor,batchId,0,50);
+        assertThat(visible).hasSize(1);
+        service.runOne();
+        batches.status(batchId,"PAUSED","USER_PAUSED");
+        when(quality.enabled()).thenReturn(false);
+        assertThatThrownBy(()->service.rollback(actor,batchId,new AutomaticClassificationService.RollbackRequest(0L,50,visible)))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("预览");
+        assertThat(classifications.scan(scans.getFirst()).getBtype()).isEqualTo(3);
+        assertThat(classifications.scan(scans.getLast()).getBtype()).isEqualTo(3);
+    }
+
+    @Test void noWriteWithoutPreviewOrIfKillSwitchChangesBeforeFirstRow() {
+        service.runOne();
+        batches.status(batchId,"PAUSED","USER_PAUSED");
+        when(quality.enabled()).thenReturn(false);
+        var rows=service.preview(actor,batchId,0,50);
+        assertThat(rows).hasSize(1);
+        assertThatThrownBy(()->service.rollback(actor,batchId,new AutomaticClassificationService.RollbackRequest(0L,50,null)))
+                .hasMessageContaining("预览");
+        when(quality.enabled()).thenReturn(false,true);
+        assertThatThrownBy(()->service.rollback(actor,batchId,new AutomaticClassificationService.RollbackRequest(0L,50,rows)))
+                .hasMessageContaining("自动应用");
+        assertThat(classifications.scan(scans.getFirst()).getBtype()).isEqualTo(3);
+    }
+
+    @Test void rejectChangedEligibilityOrOrderBeforeFirstWrite() {
+        service.runOne();service.runOne();
+        batches.status(batchId,"PAUSED","USER_PAUSED");
+        when(quality.enabled()).thenReturn(false);
+        var page=service.preview(actor,batchId,0,50);
+        assertThat(page).hasSize(2).allMatch(AutomaticClassificationService.RollbackPreview::eligible);
+        var second=page.getLast();
+        var wrongVersion=new AutomaticClassificationService.RollbackPreview(second.auditId(),second.scanId(),
+                second.newType(),second.typeVersion()+1,second.eligible());
+        for(var stale:List.of(page.reversed(),page.subList(0,1),List.of(page.getFirst(),wrongVersion))) {
+            assertThatThrownBy(()->service.rollback(actor,batchId,new AutomaticClassificationService.RollbackRequest(0L,50,stale)))
+                    .isInstanceOf(BusinessException.class).hasMessageContaining("预览");
+        }
+        types.manual(scans.getLast(),3);
+        assertThatThrownBy(()->service.rollback(actor,batchId,new AutomaticClassificationService.RollbackRequest(0L,50,page)))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("预览");
+        assertThat(classifications.scan(scans.getFirst()).getBtype()).isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mr_image_type_audit WHERE batch_id=? AND operation='ROLLBACK_AUTO'",Integer.class,batchId)).isZero();
+    }
+
+    @Test void partialProgressRequiresFreshPreviewNeverReplaysPreviousWrite() {
+        service.runOne();service.runOne();
+        batches.status(batchId,"PAUSED","USER_PAUSED");
+        when(quality.enabled()).thenReturn(false);
+        var request=new AutomaticClassificationService.RollbackRequest(0L,50,service.preview(actor,batchId,0,50));
+        when(access.requireWrite(anyLong(),any(String[].class))).thenReturn(actor).thenThrow(new BusinessException(403,"revoked"));
+        assertThatThrownBy(()->service.rollback(actor,batchId,request)).hasMessage("revoked");
+        assertThat(classifications.scan(scans.getFirst()).getBtype()).isZero();
+        assertThat(classifications.scan(scans.getLast()).getBtype()).isEqualTo(3);
+        doReturn(actor).when(access).requireWrite(anyLong(),any(String[].class));
+        assertThatThrownBy(()->service.rollback(actor,batchId,request)).hasMessageContaining("预览");
+        var refreshed=new AutomaticClassificationService.RollbackRequest(0L,50,service.preview(actor,batchId,0,50));
+        var result=service.rollback(actor,batchId,refreshed);
+        assertThat(result.reverted()).isOne();
+        assertThat(result.skipped()).isOne();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mr_image_type_audit WHERE batch_id=? AND operation='ROLLBACK_AUTO'",Integer.class,batchId)).isEqualTo(2);
+    }
+
     @Test void rollbackSkipsLaterHumanConfirmationEvenIfTypeIsUnchanged() {
         service.runOne();service.runOne();types.manual(scans.getLast(),3);
         batches.status(batchId,"PAUSED","USER_PAUSED");when(quality.enabled()).thenReturn(false);
-        var first=service.rollback(actor,batchId,new AutomaticClassificationService.RollbackRequest(0,100));
+        var first=service.rollback(actor,batchId,new AutomaticClassificationService.RollbackRequest(0L,100,service.preview(actor,batchId,0,100)));
         assertThat(first.reverted()).isEqualTo(1);assertThat(first.skipped()).isEqualTo(1);
         assertThat(classifications.scan(scans.getFirst()).getBtype()).isZero();
         assertThat(classifications.scan(scans.getLast()).getBtype()).isEqualTo(3);
-        assertThat(service.rollback(actor,batchId,new AutomaticClassificationService.RollbackRequest(0,100)).reverted()).isZero();
+        assertThat(service.rollback(actor,batchId,new AutomaticClassificationService.RollbackRequest(0L,100,service.preview(actor,batchId,0,100))).reverted()).isZero();
     }
     @Test void changedSourceAndChangedTypeCannotBeAutomaticallyOverwritten() {
         types.manual(scans.getFirst(),15);sourceHash="d".repeat(64);service.runOne();service.runOne();

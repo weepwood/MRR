@@ -26,6 +26,7 @@ const imageList = [
 
 // el-image 用原生 img 转发 load/error，父组件的失败/重试逻辑走的仍是组件事件契约。
 const ElImageStub = {
+  name: 'GalleryImageStub',
   props: ['src'],
   emits: ['load', 'error', 'show', 'switch', 'close'],
   template: '<div class="el-image-stub"><img class="stub-img" :src="src" @load="$emit(\'load\', $event)" @error="$emit(\'error\', $event)"></div>',
@@ -39,7 +40,7 @@ function mountPage() {
     global: {
       stubs: {
         'el-image': ElImageStub,
-        'el-tooltip': { template: '<span><slot /></span>' },
+        'MrrTooltip': { template: '<span><slot /></span>' },
         'el-icon': { template: '<span><slot /></span>' },
         'el-button': { emits: ['click'], template: '<button @click="$emit(\'click\')"><slot /></button>' },
         'AppLoading': { template: '<div class="app-loading" />' },
@@ -66,6 +67,36 @@ describe('scan-img 查看器小修包', () => {
   beforeEach(() => {
     getBAHByIdCard.mockReset().mockResolvedValue({ data: [record] })
     getImgApiByBah.mockReset().mockResolvedValue({ data: imageList })
+  })
+
+  it('不自动选择重复、异常或上架号矛盾的历史患者记录', async () => {
+    getBAHByIdCard.mockResolvedValueOnce({ data: [
+      record,
+      { ...record, id: 2, bah: '790000', sjh: '123' },
+      { ...record, id: 3, bah: 'X00790001' },
+      { ...record, id: 4, bah: '00790002', sjh: '456' },
+    ] })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(getImgApiByBah).not.toHaveBeenCalled()
+    expect(wrapper.findAll('.id-result-item')).toHaveLength(4)
+    for (const item of wrapper.findAll('.id-result-item')) {
+      expect(item.attributes('aria-disabled')).toBe('true')
+      await item.trigger('keydown.enter')
+      await item.trigger('click')
+    }
+    expect(getImgApiByBah).not.toHaveBeenCalled()
+    expect(wrapper.findAll('[aria-current="true"]')).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  it('返回其他病案的影像时不展示混合列表', async () => {
+    getImgApiByBah.mockResolvedValueOnce({ data: [imageList[0], { ...imageList[1], bah: '00790001' }] })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.findAll('.thumb-item')).toHaveLength(0)
+    expect(wrapper.text()).toContain('影像编号与当前病案不一致')
+    wrapper.unmount()
   })
 
   it('普通滚轮不切页，Ctrl+滚轮才切到下一页', async () => {
@@ -95,6 +126,39 @@ describe('scan-img 查看器小修包', () => {
     expect(retriedThumb.find('.thumb-load-failed').exists()).toBe(false)
     expect(retriedThumb.find('.stub-img').exists()).toBe(true)
     wrapper.unmount()
+  })
+
+  it('全屏只预加载相邻页，换页、关闭及卸载释放旧引用', async () => {
+    const wrapper = await mountLoadedPage()
+    const requests: HTMLImageElement[] = []
+    vi.stubGlobal('Image', class {
+      constructor() {
+        const img = document.createElement('img')
+        requests.push(img)
+        return img
+      }
+    })
+    try {
+      const viewer = wrapper.get('.viewer-source').getComponent({ name: 'GalleryImageStub' })
+      const activeUrls = () => requests.filter(img => img.hasAttribute('src')).map(img => img.src)
+      viewer.vm.$emit('show')
+      await flushPromises()
+      expect(activeUrls()).toEqual([imageList[1].img_url])
+      viewer.vm.$emit('switch', 1)
+      await flushPromises()
+      expect(activeUrls()).toEqual([imageList[0].img_url, imageList[2].img_url])
+      viewer.vm.$emit('close')
+      await flushPromises()
+      expect(activeUrls()).toEqual([])
+      wrapper.get('.viewer-source').getComponent({ name: 'GalleryImageStub' }).vm.$emit('show')
+      await flushPromises()
+      expect(activeUrls()).toHaveLength(2)
+    }
+    finally {
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+    }
+    expect(requests.every(img => !img.hasAttribute('src'))).toBe(true)
   })
 
   it('主图加载失败显示 AppError，重试后恢复图片', async () => {

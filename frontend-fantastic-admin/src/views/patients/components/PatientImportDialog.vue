@@ -5,6 +5,7 @@ import { ElMessage, genFileId } from 'element-plus'
 import { Download, Upload as UploadFilled } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { importPatients } from '@/api/modules/patients'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 
 const props = defineProps<{
   modelValue: boolean
@@ -24,6 +25,7 @@ const requiredFields = [
   { name: 'department', description: '住院科室' },
   { name: 'bingqu', description: '病区，不能写成 binqu' },
   { name: 'chuangwei', description: '床位' },
+  { name: 'sjh', description: '来源上架号，选填；保留前导零' },
 ]
 
 const uploadRef = ref<UploadInstance>()
@@ -77,6 +79,7 @@ function handleExceed(files: File[]) {
 }
 
 async function validateFile() {
+  if (validating.value || importing.value) { return }
   if (!selectedFile.value) {
     ElMessage.warning('请先选择患者数据文件')
     return
@@ -99,7 +102,7 @@ async function validateFile() {
 }
 
 async function commitImport() {
-  if (!selectedFile.value || !canCommit.value) {
+  if (validating.value || importing.value || !selectedFile.value || !canCommit.value) {
     return
   }
 
@@ -132,13 +135,15 @@ function downloadTemplate() {
 </script>
 
 <template>
-  <el-dialog
+  <MrrDialog
     v-model="dialogVisible"
     align-center
     title="导入患者数据"
     width="min(920px, 92vw)"
     destroy-on-close
-    :close-on-click-modal="!validating && !importing"
+    :close-on-click-overlay="!validating && !importing"
+    :close-on-press-escape="!validating && !importing"
+    :closable="!validating && !importing"
   >
     <div class="import-dialog">
       <el-alert
@@ -156,7 +161,7 @@ function downloadTemplate() {
         <div class="section-heading">
           <div>
             <h3>字段要求</h3>
-            <p>八个字段均需出现在表头中，可额外保留 brxh、id、keshicode、bingqucode，额外字段不会入库。</p>
+            <p>原八个字段仍为必需表头，sjh 为可选列；brxh、id、keshicode、bingqucode 可保留但不入库。</p>
           </div>
           <el-button :icon="Download" @click="downloadTemplate">
             下载 CSV 模板
@@ -271,7 +276,7 @@ function downloadTemplate() {
         确认导入
       </el-button>
     </template>
-  </el-dialog>
+  </MrrDialog>
 </template>
 
 <style scoped>

@@ -45,7 +45,14 @@ test('未查询时：字段有可见标签与辅助规则说明，不显示刷�
   await expect(page.locator('.archive-title__icon')).toBeVisible()
   await expect(searchCard.locator('.search-field__label')).toHaveText(['病案号', '上架号', '身份证号'])
   await expect(searchCard.locator('.search-hint')).toContainText('10000000')
-  await expect(searchCard.locator('.search-hint')).toHaveClass(/\bsr-only\b/)
+  await expect(searchCard.locator('.search-hint')).toHaveClass(/sr-only/)
+  const rules = page.getByRole('button', { name: '查询规则', exact: true })
+  await rules.focus()
+  await expect(page.locator('.mrr-info-tip-content:visible')).toContainText('10000000')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.mrr-info-tip-content:visible')).toHaveCount(0)
+  await expect(rules).toBeFocused()
+  await expect.poll(() => searchCard.getByRole('button', { name: '查询', exact: true }).evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThanOrEqual(96)
   await expect(page.getByRole('button', { name: '刷新', exact: true })).toHaveCount(0)
 
   // 病案号 ≥ 10000000 时上架号标签提示必填。

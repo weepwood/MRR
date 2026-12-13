@@ -75,6 +75,11 @@ public class OcrJobService {
         AuthSession actor=access.require(session==null?null:session.getId(),"record:read","ocr:read");
         return mapper.jobs(archive).stream().filter(j -> actor.isAdmin()||actor.getId().equals(j.getOwnerUserId())).map(JobView::from).toList();
     }
+    public List<ClassificationService.SuggestionView> suggestions(AuthSession session, String id, long after) {
+        owned(session, id, "classification:read");
+        return classification.suggestions(id, after);
+    }
+
     public List<Item> items(AuthSession session,String id,int after,int limit) {
         owned(session,id,"ocr:read"); return mapper.items(id,Math.max(0,after),Math.min(50,Math.max(1,limit)));
     }

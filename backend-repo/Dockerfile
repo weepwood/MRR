@@ -12,6 +12,8 @@ COPY frontend-fantastic-admin/package.json \
      frontend-fantastic-admin/pnpm-workspace.yaml ./frontend-fantastic-admin/
 WORKDIR /workspace/frontend-fantastic-admin
 COPY frontend-fantastic-admin/scripts/require-package-manager.mjs ./scripts/
+# The lockfile references version-scoped patches during frozen install.
+COPY frontend-fantastic-admin/patches/ ./patches/
 RUN pnpm install --frozen-lockfile
 COPY frontend-fantastic-admin/ ./
 RUN pnpm build

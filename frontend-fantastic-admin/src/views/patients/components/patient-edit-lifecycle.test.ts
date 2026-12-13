@@ -31,12 +31,14 @@ const Form = defineComponent({
 interface State {
   submit: () => Promise<void>
   saving: boolean
+  form: { bah: string, sjh: string }
+  afterDialogClosed: () => void
 }
 const wrappers: ReturnType<typeof shallowMount>[] = []
 function setup() {
   const wrapper = shallowMount(Dialog, {
     props: { modelValue: true, patient: patient(1) },
-    global: { stubs: { 'el-form': Form, 'el-dialog': { template: '<div><slot /><slot name="footer" /></div>' }, 'el-alert': true, 'el-form-item': true, 'el-button': true } },
+    global: { stubs: { 'el-form': Form, 'MrrDialog': { template: '<div><slot /><slot name="footer" /></div>' }, 'el-alert': true, 'el-form-item': true, 'el-button': true } },
   })
   wrappers.push(wrapper)
   return { wrapper, vm: wrapper.vm as unknown as State }
@@ -50,6 +52,26 @@ beforeEach(() => {
 afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()) })
 
 describe('患者编辑提交归属', () => {
+  it('普通关闭立即禁止写入，但隐藏后才清空表单', async () => {
+    const { vm, wrapper } = setup()
+    await wrapper.setProps({ modelValue: false })
+    expect(vm.form.bah).toBe('synthetic-1')
+    await vm.submit()
+    expect(updatePatient).not.toHaveBeenCalled()
+    vm.afterDialogClosed()
+    expect(vm.form.bah).toBe('')
+  })
+
+  it('会话失效立即清空，迟到的关闭回调不会清掉新草稿', async () => {
+    const { vm, wrapper } = setup()
+    await wrapper.setProps({ modelValue: false })
+    store.current.sessionEpoch++
+    expect(vm.form.bah).toBe('')
+    await wrapper.setProps({ modelValue: true, patient: patient(2) })
+    vm.afterDialogClosed()
+    expect(vm.form.bah).toBe('synthetic-2')
+  })
+
   it('异步校验期间重复提交只执行一次写入', async () => {
     const { vm } = setup()
     const validation = deferred<boolean>()
@@ -111,6 +133,22 @@ describe('患者编辑提交归属', () => {
     expect(wrapper.emitted('update:modelValue')).toEqual([[false]])
     expect(success).toHaveBeenCalledTimes(1)
   })
+  it('旧接口未返回来源上架号时不发送清空命令', async () => {
+    const { vm } = setup()
+    expect(vm.form.sjh).toBe('')
+    await vm.submit()
+    expect(updatePatient).toHaveBeenLastCalledWith(1, expect.objectContaining({ sjh: undefined }))
+  })
+
+  it('已加载上架号保留前导零，允许显式清空', async () => {
+    const { vm, wrapper } = setup()
+    await wrapper.setProps({ patient: { ...patient(1), sjh: '000456' } })
+    expect(vm.form.sjh).toBe('000456')
+    vm.form.sjh = ''
+    await vm.submit()
+    expect(updatePatient).toHaveBeenLastCalledWith(1, expect.objectContaining({ sjh: '' }))
+  })
+
   it('关闭再打开相同患者不接受旧请求结果', async () => {
     const { vm, wrapper } = setup()
     const pending = deferred<Awaited<ReturnType<typeof updatePatient>>>()

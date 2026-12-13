@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { CurrentResourceSample } from './current-samples'
 import type { DatabaseOverview, DataQualityIssue, DataQualitySummary } from '@/api/modules/database-monitoring'
 import type { HealthInfo, MemoryInfo, RuntimeInfo, SystemInfo } from '@/api/types'
 import type { MetricTone } from '@/components/MrrMetricCard/types'
@@ -26,8 +27,11 @@ import { useUserStore } from '@/store/modules/user'
 import { hasPermission } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
+import { nonNegativeMetric, recordCurrentSample } from './current-samples'
+import CurrentSystemPanel from './CurrentSystemPanel.vue'
 
 defineOptions({ name: 'MonitoringPage' })
+const emit = defineEmits<{ beforeFirstSnapshot: [] }>()
 
 function emptyDatabase(): DatabaseOverview {
   return {
@@ -54,6 +58,9 @@ const systemInfo = ref<SystemInfo>({ application: {}, jvm: {}, operatingSystem: 
 const databaseOverview = ref<DatabaseOverview>(emptyDatabase())
 const qualitySummary = ref<DataQualitySummary>({ enabled: true, running: false, latestRun: null, checks: [] })
 const qualityIssues = ref<DataQualityIssue[]>([])
+const currentSamples = ref<CurrentResourceSample[]>([])
+const userStore = useUserStore()
+watch(() => userStore.sessionEpoch, () => { currentSamples.value = [] }, { flush: 'sync' })
 const canReadQualitySamples = computed(() => hasPermission('record:read') && hasPermission('system:read'))
 let sampleAccessVersion = 0
 watch([() => useUserStore().token, canReadQualitySamples], () => {
@@ -62,6 +69,15 @@ watch([() => useUserStore().token, canReadQualitySamples], () => {
   delete sectionRefreshedAt['数据质量明细']
 }, { flush: 'sync' })
 
+function hasStaleData(...sections: string[]) {
+  return sections.some(key => failedSections.value.includes(key) && !!sectionRefreshedAt[key])
+}
+
+const resourceStale = computed(() => hasStaleData('运行时间', '系统信息', '数据库概览'))
+const platform = computed(() => {
+  const os = systemInfo.value.operatingSystem
+  return [os?.name, os?.version, os?.arch].filter(Boolean).join(' · ') || '—'
+})
 const databaseReady = computed(() => !!sectionRefreshedAt['数据库概览'])
 const qualityReady = computed(() => !!sectionRefreshedAt['数据质量摘要'])
 const issuesReady = computed(() => !!sectionRefreshedAt['数据质量明细'])
@@ -72,21 +88,49 @@ const databaseStatus = computed(() => {
   return String(component?.status || 'UNKNOWN').toUpperCase()
 })
 
-const connectionUsage = computed(() => {
-  const total = Number(databaseOverview.value.connections?.total || 0)
-  const max = Number(databaseOverview.value.database?.max_connections || 0)
-  return max > 0 ? Math.min(100, Number(((total / max) * 100).toFixed(1))) : 0
-})
+// 分母或采样值缺失时不绘制进度条，避免把未采集显示成空闲。
+function usage(current?: number, maximum?: number) {
+  if (current == null || maximum == null || !Number.isFinite(current) || !Number.isFinite(maximum) || current < 0 || maximum <= 0) {
+    return null
+  }
+  return Math.min(100, Number(((current / maximum) * 100).toFixed(1)))
+}
 
-const hikariUsage = computed(() => {
-  const active = Number(databaseOverview.value.hikari?.active || 0)
-  const max = Number(databaseOverview.value.hikari?.maximum_pool_size || 0)
-  return max > 0 ? Math.min(100, Number(((active / max) * 100).toFixed(1))) : 0
-})
+const connectionUsage = computed(() => usage(databaseOverview.value.connections?.total, databaseOverview.value.database?.max_connections))
+const hikariUsage = computed(() => databaseOverview.value.hikari?.available === false
+  ? null
+  : usage(databaseOverview.value.hikari?.active, databaseOverview.value.hikari?.maximum_pool_size))
+const gauges = computed(() => [
+  { label: '数据库连接使用率', value: connectionUsage.value },
+  { label: 'Hikari 连接池使用率', value: hikariUsage.value },
+])
+
+function usageTone(value: number | null, base: MetricTone): MetricTone {
+  return value == null ? 'slate' : value >= 90 ? 'danger' : value >= 80 ? 'amber' : base
+}
 
 const latestRun = computed(() => qualitySummary.value.latestRun)
-const criticalIssues = computed(() => Number(latestRun.value?.critical_count || 0))
-const warningIssues = computed(() => Number(latestRun.value?.warning_count || 0))
+const criticalIssues = computed(() => latestRun.value?.critical_count)
+const warningIssues = computed(() => latestRun.value?.warning_count)
+const criticalTone = computed<MetricTone>(() => {
+  if (criticalIssues.value == null) { return 'slate' }
+  if (criticalIssues.value > 0) { return 'danger' }
+  const completed = latestRun.value?.status === 'SUCCESS' && !qualitySummary.value.running
+  return completed && !failedSections.value.includes('数据质量摘要') ? 'green' : 'slate'
+})
+
+const qualityNote = computed(() => {
+  if (qualitySummary.value.running) { return '检查中' }
+  if (latestRun.value?.completed_at) { return `最近检查 ${formatDate(latestRun.value.completed_at)}` }
+  if (latestRun.value) { return '尚未完成检查' }
+  return qualityReady.value ? '尚未执行检查' : '尚未取得检查结果'
+})
+
+const workload = computed(() => [
+  { label: '锁等待', current: true, value: databaseOverview.value.contention?.lock_waiters },
+  { label: '长事务', current: true, value: databaseOverview.value.contention?.long_transactions },
+  { label: '死锁累计', current: false, value: databaseOverview.value.transactions?.deadlocks },
+])
 
 interface SummaryCard {
   label: string
@@ -99,45 +143,41 @@ interface SummaryCard {
 
 const summaryCards = computed<SummaryCard[]>(() => [
   {
+    label: '严重数据异常',
+    value: qualityReady.value && latestRun.value ? formatNumber(criticalIssues.value) : '—',
+    note: qualityNote.value,
+    tone: criticalTone.value,
+    icon: 'i-lucide:triangle-alert',
+    anchor: '#monitor-issues',
+  },
+  {
     label: '数据库状态',
     value: sectionRefreshedAt['健康状态'] ? databaseStatus.value : '待获取',
     note: databaseOverview.value.database?.name || 'PostgreSQL',
     tone: databaseStatus.value === 'UP' ? 'green' : databaseStatus.value === 'UNKNOWN' ? 'slate' : 'danger',
     icon: 'i-lucide:database',
+    anchor: '#monitor-database',
   },
   {
     label: '数据库连接',
     value: databaseReady.value ? `${databaseOverview.value.connections?.total ?? '—'}/${databaseOverview.value.database?.max_connections ?? '-'}` : '—',
     note: databaseReady.value ? `活跃 ${databaseOverview.value.connections?.active ?? '—'} · 等待 ${databaseOverview.value.connections?.waiting ?? '—'}` : '尚未取得数据',
-    tone: connectionUsage.value >= 90 ? 'danger' : connectionUsage.value >= 80 ? 'amber' : 'blue',
+    tone: usageTone(connectionUsage.value, 'blue'),
     icon: 'i-lucide:link',
+    anchor: '#monitor-connections',
   },
   {
     label: 'Hikari 连接池',
     value: databaseReady.value ? `${databaseOverview.value.hikari?.active ?? '—'}/${databaseOverview.value.hikari?.maximum_pool_size ?? '-'}` : '—',
     note: databaseReady.value ? `空闲 ${databaseOverview.value.hikari?.idle ?? '—'} · 等待 ${databaseOverview.value.hikari?.pending ?? '—'}` : '尚未取得数据',
-    tone: hikariUsage.value >= 90 ? 'danger' : hikariUsage.value >= 80 ? 'amber' : 'teal',
+    tone: usageTone(hikariUsage.value, 'teal'),
     icon: 'i-lucide:network',
-  },
-  {
-    label: '严重数据异常',
-    value: qualityReady.value && latestRun.value ? formatNumber(criticalIssues.value) : '—',
-    note: latestRun.value?.completed_at ? `最近检查 ${formatDate(latestRun.value.completed_at)}` : qualityReady.value ? '尚未执行检查' : '尚未取得检查结果',
-    tone: !qualityReady.value || !latestRun.value ? 'slate' : criticalIssues.value > 0 ? 'danger' : 'green',
-    icon: 'i-lucide:triangle-alert',
-    anchor: '#monitor-issues',
-  },
-  {
-    label: '数据库大小',
-    value: formatBytes(databaseOverview.value.database?.size_bytes),
-    note: `缓存命中率 ${formatPercent(databaseOverview.value.transactions?.cache_hit_ratio)}`,
-    tone: 'violet',
-    icon: 'i-lucide:hard-drive',
+    anchor: '#monitor-connections',
   },
 ])
 
 function formatNumber(value: unknown) {
-  return new Intl.NumberFormat('zh-CN').format(Number(value || 0))
+  return value == null ? '—' : new Intl.NumberFormat('zh-CN').format(Number(value))
 }
 
 /*
@@ -177,21 +217,23 @@ function formatDate(value: unknown) {
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString()
 }
 
-function statusType(status?: string) {
+function statusTone(status?: string) {
   if (status === 'SUCCESS' || status === 'UP') {
     return 'success'
   }
   if (status === 'RUNNING') {
-    return 'primary'
+    return 'info'
   }
-  if (!status || status === 'UNKNOWN' || status === 'NOT_RUN') { return 'info' }
+  if (!status || status === 'UNKNOWN' || status === 'NOT_RUN') { return 'neutral' }
   if (status === 'WARNING') {
     return 'warning'
   }
   return 'danger'
 }
 
+let firstSnapshot = true
 async function fetchMonitoringSnapshot() {
+  const currentSession = userStore.sessionEpoch
   const currentSampleAccess = sampleAccessVersion
   const summaryRequest = getDataQualitySummary()
   const sampleRequest = canReadQualitySamples.value
@@ -211,6 +253,10 @@ async function fetchMonitoringSnapshot() {
   ])
   const [healthRes, runtimeRes, memoryRes, infoRes, databaseRes, qualityRes, issuesRes] = results
 
+  if (firstSnapshot) {
+    firstSnapshot = false
+    emit('beforeFirstSnapshot')
+  }
   if (healthRes.status === 'fulfilled' && healthRes.value.data != null) {
     healthStatus.value = healthRes.value.data
   }
@@ -240,6 +286,15 @@ async function fetchMonitoringSnapshot() {
   const labels = ['健康状态', '运行时间', '内存', '系统信息', '数据库概览', '数据质量摘要', '数据质量明细']
   // 同一轮刷新只取一次当前时间，避免秒边界跨越导致分区时间差 1 秒。
   const now = new Date()
+  if (currentSession === userStore.sessionEpoch && userStore.isSessionVerified) {
+    currentSamples.value = recordCurrentSample(currentSamples.value, {
+      at: now.getTime(),
+      load: infoRes.status === 'fulfilled' ? nonNegativeMetric(infoRes.value.data?.operatingSystem?.systemLoadAverage) : null,
+      heap: memoryRes.status === 'fulfilled' ? nonNegativeMetric(memoryRes.value.data?.usagePercent, true) : null,
+      connections: databaseRes.status === 'fulfilled' ? nonNegativeMetric(databaseRes.value.data?.connections?.total) : null,
+      databaseBytes: databaseRes.status === 'fulfilled' ? nonNegativeMetric(databaseRes.value.data?.database?.size_bytes) : null,
+    })
+  }
   labels.forEach((label, index) => {
     const result = results[index]
     if ((index !== 6 || (currentSampleAccess === sampleAccessVersion && canReadQualitySamples.value && qualityRes.status === 'fulfilled')) && result?.status === 'fulfilled' && result.value.data != null) {
@@ -312,7 +367,7 @@ const visibility = useDocumentVisibility()
 const refreshDescription = computed(() => {
   const mode = autoRefresh.value ? '每 15 秒自动刷新' : '自动刷新已暂停'
   const timing = lastRefresh.value ? `上次完整刷新 ${lastRefresh.value}` : '尚未完成过一次完整刷新'
-  return `${mode} · ${timing}`
+  return `运行指标${mode} · ${timing}`
 })
 // 分区级失败摘要：说明每个失败分区「最后一次取得数据的时间」或「本次会话尚未取得过数据」。
 const sectionRefreshSummary = computed(() => {
@@ -376,7 +431,7 @@ onUnmounted(pause)
         <el-button @click="openGrafana">
           Grafana 看板
         </el-button>
-        <el-button :type="autoRefresh ? 'primary' : 'default'" @click="autoRefresh = !autoRefresh">
+        <el-button @click="autoRefresh = !autoRefresh">
           {{ autoRefresh ? '暂停刷新' : '恢复刷新' }}
         </el-button>
         <el-button type="primary" :loading="loading" @click="loadAll()">
@@ -393,7 +448,7 @@ onUnmounted(pause)
       :closable="false"
       show-icon
     />
-    <section class="mrr-metric-grid mrr-metric-grid--compact mrr-metric-grid--mobile-compact">
+    <section aria-label="监控摘要与诊断入口" class="monitor-summary mrr-metric-grid mrr-metric-grid--compact mrr-metric-grid--four mrr-metric-grid--mobile-compact">
       <MrrMetricCard
         v-for="item in summaryCards"
         :key="item.label"
@@ -402,108 +457,94 @@ onUnmounted(pause)
         :note="item.note"
         :tone="item.tone"
         :icon="item.icon"
-        :anchor="item.anchor"
+        :anchor="!databaseReady && item.anchor === '#monitor-connections' ? '#monitor-database' : item.anchor"
       />
     </section>
 
-    <div class="monitor-grid monitor-grid--availability">
-      <MrrSectionCard class="monitor-card" title="PostgreSQL 运行状态" description="实时连接、事务、锁等待和缓存情况">
+    <CurrentSystemPanel
+      :samples="currentSamples"
+      :paused="!shouldPoll"
+      :stale="resourceStale"
+      :processors="systemInfo.operatingSystem?.availableProcessors"
+      :connection-limit="databaseOverview.database?.max_connections"
+      :uptime="runtimeInfo.uptimeFormatted"
+    />
+
+    <section class="monitor-grid" aria-label="数据库和应用详情">
+      <MrrSectionCard id="monitor-database" tabindex="-1" class="monitor-card mrr-focus-surface" title="PostgreSQL 运行状态" icon="i-lucide:database">
         <template #actions>
-          <el-tag :type="statusType(databaseStatus)">
-            {{ databaseStatus }}
-          </el-tag>
+          <span v-if="hasStaleData('健康状态', '数据库概览')" class="monitor-stale">部分数据未更新</span>
+          <MrrStatusTag :tone="statusTone(databaseStatus)" :label="databaseStatus" />
         </template>
 
         <AppLoading v-if="loading && !databaseReady" type="stats" :cols="2" />
         <AppError v-else-if="!databaseReady" size="compact" message="尚未取得数据库概览" @retry="loadAll()" />
         <template v-else>
-          <el-descriptions :column="2" direction="vertical" class="mrr-detail-descriptions mrr-detail-descriptions--compact" border>
-            <el-descriptions-item label="数据库">
-              {{ databaseOverview.database?.name || '-' }}
-            </el-descriptions-item>
-            <el-descriptions-item label="版本">
-              {{ databaseOverview.database?.version || '-' }}
-            </el-descriptions-item>
-            <el-descriptions-item label="运行时长">
-              {{ formatDuration(databaseOverview.database?.uptime_seconds) }}
-            </el-descriptions-item>
-            <el-descriptions-item label="数据库大小">
-              {{ formatBytes(databaseOverview.database?.size_bytes) }}
-            </el-descriptions-item>
-            <el-descriptions-item label="事务提交">
-              {{ formatNumber(databaseOverview.transactions?.commits) }}
-            </el-descriptions-item>
-            <el-descriptions-item label="事务回滚">
-              {{ formatNumber(databaseOverview.transactions?.rollbacks) }}
-            </el-descriptions-item>
-            <el-descriptions-item label="锁等待">
-              {{ databaseOverview.contention?.lock_waiters ?? 0 }}
-            </el-descriptions-item>
-            <el-descriptions-item label="长事务">
-              {{ databaseOverview.contention?.long_transactions ?? 0 }}
-            </el-descriptions-item>
-            <el-descriptions-item label="死锁累计">
-              {{ databaseOverview.transactions?.deadlocks ?? 0 }}
-            </el-descriptions-item>
-            <el-descriptions-item label="缓存命中率">
-              {{ formatPercent(databaseOverview.transactions?.cache_hit_ratio) }}
-            </el-descriptions-item>
-          </el-descriptions>
-
-          <div class="progress-grid">
-            <div v-if="Number(databaseOverview.database?.max_connections) > 0">
-              <div class="progress-label">
-                <span>数据库连接使用率</span><strong>{{ connectionUsage }}%</strong>
-              </div>
-              <el-progress :percentage="connectionUsage" :status="connectionUsage >= 90 ? 'exception' : connectionUsage >= 80 ? 'warning' : 'success'" />
+          <dl class="monitor-readings">
+            <div v-for="item in workload" :key="item.label">
+              <dt>{{ item.label }}</dt>
+              <dd :class="{ 'monitor-attention': item.current && (item.value ?? 0) > 0 }">
+                {{ formatNumber(item.value) }}
+              </dd>
             </div>
-            <div v-if="Number(databaseOverview.hikari?.maximum_pool_size) > 0">
+          </dl>
+          <div id="monitor-connections" class="progress-grid mrr-focus-surface" role="group" aria-label="连接使用率" tabindex="-1">
+            <div v-for="gauge in gauges" :key="gauge.label">
               <div class="progress-label">
-                <span>Hikari 连接池使用率</span><strong>{{ hikariUsage }}%</strong>
+                <span>{{ gauge.label }}</span>
+                <strong>{{ formatPercent(gauge.value) }}</strong>
               </div>
-              <el-progress :percentage="hikariUsage" :status="hikariUsage >= 90 ? 'exception' : hikariUsage >= 80 ? 'warning' : 'success'" />
+              <el-progress
+                v-if="gauge.value != null"
+                :aria-label="gauge.label"
+                :percentage="gauge.value"
+                :show-text="false"
+                :status="gauge.value >= 90 ? 'exception' : gauge.value >= 80 ? 'warning' : undefined"
+              />
             </div>
           </div>
+          <dl class="monitor-facts">
+            <div><dt>事务提交</dt><dd>{{ formatNumber(databaseOverview.transactions?.commits) }}</dd></div>
+            <div><dt>事务回滚</dt><dd>{{ formatNumber(databaseOverview.transactions?.rollbacks) }}</dd></div>
+            <div><dt>数据库大小</dt><dd>{{ formatBytes(databaseOverview.database?.size_bytes) }}</dd></div>
+            <div><dt>缓存命中率</dt><dd>{{ formatPercent(databaseOverview.transactions?.cache_hit_ratio) }}</dd></div>
+            <div><dt>数据库</dt><dd>{{ databaseOverview.database?.name || '—' }}</dd></div>
+            <div><dt>运行时长</dt><dd>{{ formatDuration(databaseOverview.database?.uptime_seconds) }}</dd></div>
+            <div class="monitor-version">
+              <dt>版本</dt><dd>{{ databaseOverview.database?.version || '—' }}</dd>
+            </div>
+          </dl>
         </template>
       </MrrSectionCard>
 
-      <MrrSectionCard class="monitor-card" title="应用运行状态" description="JVM、内存与运行环境摘要">
+      <MrrSectionCard class="monitor-card" title="应用运行状态" icon="i-lucide:cpu">
         <template #actions>
-          <el-tag :type="statusType(String(healthStatus.status || 'UNKNOWN'))">
-            {{ healthStatus.status || 'UNKNOWN' }}
-          </el-tag>
+          <span v-if="hasStaleData('健康状态', '内存', '系统信息')" class="monitor-stale">部分数据未更新</span>
+          <MrrStatusTag :tone="statusTone(String(healthStatus.status || 'UNKNOWN'))" :label="healthStatus.status || 'UNKNOWN'" />
         </template>
         <AppLoading v-if="loading && !applicationReady" type="stats" :cols="2" />
         <AppError v-else-if="!applicationReady" size="compact" message="尚未取得应用运行数据" @retry="loadAll()" />
-        <el-descriptions v-else :column="2" direction="vertical" class="mrr-detail-descriptions mrr-detail-descriptions--compact" border>
-          <el-descriptions-item label="应用">
-            {{ systemInfo.application?.name || '-' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="运行时长">
-            {{ runtimeInfo.uptimeFormatted || '-' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="Java">
-            {{ systemInfo.jvm?.javaVersion || '-' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="堆内存使用率">
-            {{ memoryInfo.usagePercent || '-' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="处理器">
-            {{ systemInfo.jvm?.availableProcessors || '-' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="系统负载">
-            {{ systemInfo.operatingSystem?.systemLoadAverage || '-' }}
-          </el-descriptions-item>
-        </el-descriptions>
+        <template v-else>
+          <dl class="monitor-readings">
+            <div><dt>已用堆内存</dt><dd>{{ memoryInfo.heap?.used || '—' }}</dd></div>
+            <div><dt>已用非堆内存</dt><dd>{{ memoryInfo.nonHeap?.used || '—' }}</dd></div>
+          </dl>
+          <dl class="monitor-facts monitor-facts--runtime">
+            <div><dt>堆内存上限</dt><dd>{{ memoryInfo.heap?.max === '-1' ? '—' : memoryInfo.heap?.max || '—' }}</dd></div>
+            <div><dt>已提交堆内存</dt><dd>{{ memoryInfo.heap?.committed || '—' }}</dd></div>
+            <div><dt>JVM 可用处理器</dt><dd>{{ systemInfo.jvm?.availableProcessors ?? '—' }}</dd></div>
+            <div><dt>应用</dt><dd>{{ systemInfo.application?.name || '—' }}</dd></div>
+            <div><dt>Java</dt><dd>{{ systemInfo.jvm?.javaVersion || '—' }}</dd></div>
+            <div><dt>操作系统</dt><dd>{{ platform }}</dd></div>
+          </dl>
+        </template>
       </MrrSectionCard>
-    </div>
+    </section>
 
-    <MrrSectionCard class="monitor-card" title="数据质量监控" description="检查结果按批次落库，Prometheus 仅采集聚合数量">
+    <MrrSectionCard class="monitor-card" icon="i-lucide:clipboard-check" title="数据质量监控" description="最近一次检查结果 · 按批次汇总">
       <template #actions>
         <div class="quality-actions">
-          <el-tag :type="statusType(latestRun?.status)">
-            {{ qualitySummary.running ? 'RUNNING' : latestRun?.status || 'NOT_RUN' }}
-          </el-tag>
+          <MrrStatusTag :tone="statusTone(qualitySummary.running ? 'RUNNING' : latestRun?.status)" :label="qualitySummary.running ? 'RUNNING' : latestRun?.status || 'NOT_RUN'" />
           <el-button type="primary" :loading="qualityRunning || qualitySummary.running" @click="runQualityCheck">
             立即检查
           </el-button>
@@ -515,10 +556,10 @@ onUnmounted(pause)
       <template v-else>
         <div class="quality-summary mrr-stat-strip mrr-stat-strip--4">
           <div class="mrr-stat-tile">
-            <span class="mrr-stat-tile__label">严重异常</span><strong class="mrr-stat-tile__value mrr-stat-tile__value--danger">{{ latestRun ? formatNumber(criticalIssues) : '—' }}</strong>
+            <span class="mrr-stat-tile__label">严重异常</span><strong class="mrr-stat-tile__value" :class="{ 'mrr-stat-tile__value--danger': (criticalIssues ?? 0) > 0 }">{{ latestRun ? formatNumber(criticalIssues) : '—' }}</strong>
           </div>
           <div class="mrr-stat-tile">
-            <span class="mrr-stat-tile__label">警告</span><strong class="mrr-stat-tile__value mrr-stat-tile__value--warning">{{ latestRun ? formatNumber(warningIssues) : '—' }}</strong>
+            <span class="mrr-stat-tile__label">警告</span><strong class="mrr-stat-tile__value" :class="{ 'mrr-stat-tile__value--warning': (warningIssues ?? 0) > 0 }">{{ latestRun ? formatNumber(warningIssues) : '—' }}</strong>
           </div>
           <div class="mrr-stat-tile">
             <span class="mrr-stat-tile__label">检查项</span><strong class="mrr-stat-tile__value">{{ latestRun?.check_count ?? '—' }}</strong>
@@ -532,60 +573,59 @@ onUnmounted(pause)
           <el-table-column v-bind="tableSequenceColumn()" />
           <el-table-column prop="check_name" label="检查项" min-width="220" />
           <el-table-column prop="check_code" label="代码" min-width="210" />
-          <el-table-column label="级别" width="110" class-name="mrr-table-status-column">
+          <el-table-column label="级别" width="128" class-name="mrr-table-status-column">
             <template #default="scope">
-              <el-tag :type="scope.row.severity === 'CRITICAL' ? 'danger' : 'warning'">
-                {{ scope.row.severity }}
-              </el-tag>
+              <MrrStatusTag :tone="scope.row.severity === 'CRITICAL' ? 'danger' : 'warning'" :label="scope.row.severity" />
             </template>
           </el-table-column>
-          <el-table-column prop="issue_count" label="异常数" width="110" sortable />
-          <el-table-column prop="sampled_count" label="已保存样本" width="120" />
+          <el-table-column prop="issue_count" align="right" label="异常数" width="110" sortable />
+          <el-table-column prop="sampled_count" align="right" label="已保存样本" width="120" />
         </el-table>
       </template>
     </MrrSectionCard>
 
-    <div class="monitor-grid monitor-grid--details">
-      <MrrSectionCard id="monitor-issues" tabindex="-1" class="monitor-card mrr-focus-surface" title="异常样本" description="最多显示最近 100 条">
-        <el-alert v-if="!canReadQualitySamples" title="查看异常样本需要病案读取权限" type="info" :closable="false" />
-        <AppLoading v-else-if="loading && !issuesReady" type="table" :rows="4" />
-        <AppError v-else-if="!issuesReady" size="compact" message="尚未取得异常样本" @retry="loadAll()" />
-        <el-table v-else :data="qualityIssues" stripe border max-height="460" empty-text="没有异常样本">
-          <el-table-column v-bind="tableSequenceColumn()" />
-          <el-table-column prop="severity" label="级别" width="100" class-name="mrr-table-status-column">
-            <template #default="scope">
-              <el-tag :type="scope.row.severity === 'CRITICAL' ? 'danger' : 'warning'" size="small">
-                {{ scope.row.severity }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="check_name" label="检查项" min-width="180" />
-          <el-table-column prop="bah" label="病案号" width="120" />
-          <el-table-column prop="sjh" label="上架号" width="120" />
-          <el-table-column prop="detail" label="说明" min-width="260" show-overflow-tooltip />
-        </el-table>
-      </MrrSectionCard>
-      <MrrSectionCard class="monitor-card" title="数据库占用最大的表" description="包含表与索引">
-        <AppLoading v-if="loading && !databaseReady" type="table" :rows="4" />
-        <AppError v-else-if="!databaseReady" size="compact" message="尚未取得表容量数据" @retry="loadAll()" />
-        <el-table v-else :data="databaseOverview.tables" stripe border max-height="460" empty-text="暂无表统计">
-          <el-table-column v-bind="tableSequenceColumn()" />
-          <el-table-column prop="table_name" label="表" min-width="180" />
-          <el-table-column label="总大小" width="120">
-            <template #default="scope">
-              {{ formatBytes(scope.row.total_bytes) }}
-            </template>
-          </el-table-column>
-          <el-table-column prop="live_rows" label="有效行" width="110" />
-          <el-table-column prop="dead_rows" label="死元组" width="110" />
-          <el-table-column label="最近自动清理" min-width="180">
-            <template #default="scope">
-              {{ formatDate(scope.row.last_autovacuum) }}
-            </template>
-          </el-table-column>
-        </el-table>
-      </MrrSectionCard>
-    </div>
+    <MrrSectionCard id="monitor-issues" tabindex="-1" class="monitor-card mrr-focus-surface" icon="i-lucide:triangle-alert" title="异常样本" description="最多显示最近 100 条">
+      <el-alert v-if="!canReadQualitySamples" title="查看异常样本需要病案读取权限" type="info" :closable="false" />
+      <AppLoading v-else-if="loading && !issuesReady" type="table" :rows="4" />
+      <AppError v-else-if="!issuesReady" size="compact" message="尚未取得异常样本" @retry="loadAll()" />
+      <el-table v-else :data="qualityIssues" stripe border max-height="460" empty-text="没有异常样本">
+        <el-table-column v-bind="tableSequenceColumn()" />
+        <el-table-column prop="severity" label="级别" width="128" class-name="mrr-table-status-column">
+          <template #default="scope">
+            <MrrStatusTag :tone="scope.row.severity === 'CRITICAL' ? 'danger' : 'warning'" :label="scope.row.severity" />
+          </template>
+        </el-table-column>
+        <el-table-column prop="check_name" label="检查项" min-width="180" />
+        <el-table-column prop="bah" label="病案号" width="120" />
+        <el-table-column prop="sjh" label="上架号" width="120" />
+        <el-table-column prop="detail" label="说明" min-width="260" show-overflow-tooltip />
+      </el-table>
+    </MrrSectionCard>
+
+    <!-- 两个按视区加载的历史区块紧邻放置，避免样本跳转途中扩高而改变落点。 -->
+    <slot name="response" />
+    <slot name="availability" />
+
+    <MrrSectionCard class="monitor-card" icon="i-lucide:hard-drive" title="数据库占用最大的表" description="按表与索引合计占用量统计">
+      <AppLoading v-if="loading && !databaseReady" type="table" :rows="4" />
+      <AppError v-else-if="!databaseReady" size="compact" message="尚未取得表容量数据" @retry="loadAll()" />
+      <el-table v-else :data="databaseOverview.tables" stripe border max-height="460" empty-text="暂无表统计">
+        <el-table-column v-bind="tableSequenceColumn()" />
+        <el-table-column prop="table_name" label="表" min-width="180" />
+        <el-table-column label="总大小" align="right" width="120">
+          <template #default="scope">
+            {{ formatBytes(scope.row.total_bytes) }}
+          </template>
+        </el-table-column>
+        <el-table-column prop="live_rows" align="right" label="有效行" width="110" />
+        <el-table-column prop="dead_rows" align="right" label="死元组" width="110" />
+        <el-table-column label="最近自动清理" min-width="180">
+          <template #default="scope">
+            {{ formatDate(scope.row.last_autovacuum) }}
+          </template>
+        </el-table-column>
+      </el-table>
+    </MrrSectionCard>
   </MrrPageShell>
 </template>
 
@@ -598,15 +638,97 @@ onUnmounted(pause)
   justify-content: space-between;
 }
 
-.monitor-grid {
-  display: grid;
-  gap: var(--mrr-space-4);
-  align-items: start;
+.monitoring-page {
+  container: monitor / inline-size;
 }
 
-.monitor-grid--availability,
-.monitor-grid--details {
+.monitor-summary {
+  --mrr-summary-min-height: 78px;
+
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.monitor-summary :deep(.mrr-metric-card .el-card__body) {
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: var(--mrr-space-2);
+  padding: var(--mrr-space-2) var(--mrr-space-3);
+}
+
+.monitor-summary :deep(.mrr-metric-card__icon) {
+  width: 34px;
+  height: 34px;
+  font-size: 20px;
+  border-radius: var(--mrr-radius-md);
+}
+
+.monitor-grid {
+  display: grid;
   grid-template-columns: minmax(0, 1fr);
+  gap: var(--mrr-page-gap);
+}
+
+.monitor-readings,
+.monitor-facts,
+.progress-grid {
+  display: grid;
+  gap: var(--mrr-space-3) var(--mrr-space-4);
+  margin: 0;
+  font-size: var(--mrr-font-size-sm);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.monitor-readings {
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+}
+
+.monitor-card dt {
+  color: var(--mrr-muted-foreground);
+}
+
+.monitor-card dd {
+  margin: 0;
+  font-weight: var(--mrr-font-weight-heading);
+}
+
+.monitor-readings dd {
+  margin-top: var(--mrr-space-1);
+  font-size: var(--mrr-font-size-title-compact);
+  line-height: 1.3;
+}
+
+.monitor-stale {
+  font-size: var(--mrr-font-size-xs);
+}
+
+.monitor-stale,
+.monitor-attention {
+  color: var(--mrr-tone-warning-ink);
+}
+
+.monitor-facts,
+.progress-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding-top: var(--mrr-space-4);
+  margin-top: var(--mrr-space-4);
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+
+.monitor-facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-1) var(--mrr-space-2);
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.monitor-version {
+  grid-column: 1 / -1;
+}
+
+.monitor-version dd {
+  font-size: var(--mrr-font-size-xs);
 }
 
 .monitor-card {
@@ -615,17 +737,14 @@ onUnmounted(pause)
   border-radius: var(--mrr-radius-card);
 }
 
-#monitor-issues {
-  scroll-margin-top: 80px;
-}
-
-.progress-grid {
-  display: grid;
-  gap: var(--mrr-space-4);
-  margin-top: var(--mrr-space-5);
+#monitor-issues,
+#monitor-database,
+#monitor-connections {
+  scroll-margin-top: calc(var(--g-page-sticky-start, 0px) + var(--mrr-page-gap));
 }
 
 .progress-label {
+  flex-wrap: wrap;
   margin-bottom: var(--mrr-space-2);
   font-size: var(--mrr-font-size-sm);
 }
@@ -635,13 +754,32 @@ onUnmounted(pause)
   margin-bottom: var(--mrr-space-4);
 }
 
-.monitor-grid--availability {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr));
+@container monitor (min-width: 800px) {
+  .monitor-summary {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .monitor-grid {
+    grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr);
+  }
+
+  .monitor-facts--runtime {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
-.monitor-grid--details {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 680px), 1fr));
+@container monitor (max-width: 510px) {
+  .monitor-facts,
+  .progress-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .monitor-summary :deep(.mrr-metric-card .el-card__body) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .monitor-summary :deep(.mrr-metric-card__icon) {
+    display: none;
+  }
 }
-.progress-label { flex-wrap: wrap; }
-.progress-grid :deep(.el-progress__text) { min-width: 0; }
 </style>

@@ -152,6 +152,15 @@ for (const replacement of ['synthetic-b', '']) {
     await installLegacySession(page, { token: 'synthetic-a', profile: '{}', permissions: '[]' })
     await page.goto('/logs')
     await expect(page.getByRole('heading', { name: '日志管理' })).toBeVisible()
+    let logoutRequests = 0
+    await page.route('**/api/v1/auth/logout', (route) => {
+      logoutRequests++
+      return route.fulfill({ json: { code: 200 } })
+    })
+    await page.locator('.account-area .account-trigger').click()
+    await page.getByRole('menuitem', { name: '退出登录' }).click()
+    const oldConfirmation = page.getByRole('dialog', { name: '确认退出登录？' })
+    await expect(oldConfirmation).toBeVisible()
     const other = await context.newPage()
     try {
       await other.goto('/login')
@@ -163,6 +172,8 @@ for (const replacement of ['synthetic-b', '']) {
       }, replacement)
       await expect(page).toHaveURL(/\/login/)
       await expect(page.getByRole('heading', { name: '日志管理' })).toHaveCount(0)
+      await expect(oldConfirmation).toHaveCount(0)
+      expect(logoutRequests).toBe(0)
       await expect.poll(() => other.evaluate(() => localStorage.getItem('mrr:auth:token'))).toBe(replacement || null)
     }
     finally { await other.close() }

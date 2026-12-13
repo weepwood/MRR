@@ -18,12 +18,14 @@ const { getRoles, updateRole, confirmDanger, success, error } = vi.hoisted(() =>
 vi.mock('@/api/modules/user', () => ({ default: { getRoles, updateRole } }))
 vi.mock('@/composables/useDangerConfirm', () => ({ confirmDanger }))
 const session = vi.hoisted(() => ({ sessionEpoch: 1, isSessionVerified: true }))
+vi.mock('@/utils/session', () => ({ hasPermission: (key: string) => key === 'role:manage' }))
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => session }))
 vi.mock('element-plus', () => ({ ElMessage: { success, error } }))
 
 interface State {
   editingCode: string | null
   saving: boolean
+  togglePermission: (key: string) => void
   editForm: { name: string, description: string, permissions: string[] }
   startEdit: (role: AuthRole) => void
   saveEdit: (code: string) => Promise<void>
@@ -60,6 +62,24 @@ afterEach(() => {
 })
 
 describe('permissions saveEdit 二次确认', () => {
+  it('草稿不可被切换角色覆盖，继承项锁定并保留目录外代码', async () => {
+    const state = await setup()
+    state.startEdit({ ...role, permissions: 'record:read,custom:legacy' })
+    state.togglePermission('record:download')
+    state.togglePermission('record:read')
+    state.startEdit({ ...role, code: 'OTHER' })
+    expect(state.editingCode).toBe('DOCTOR')
+    expect(updateRole).not.toHaveBeenCalled()
+    confirmDanger.mockResolvedValue(true)
+    await state.saveEdit('DOCTOR')
+    expect(confirmDanger.mock.calls[0][2].details).toContainEqual({
+      label: '取消直接授权',
+      before: '病案查看',
+      after: '病案查看（转为继承）',
+    })
+    expect(updateRole).toHaveBeenCalledExactlyOnceWith('DOCTOR', expect.objectContaining({ permissions: 'custom:legacy,record:download' }))
+  })
+
   it('取消确认时不调用 updateRole，并保持编辑态', async () => {
     confirmDanger.mockResolvedValue(false)
     const state = await setup()

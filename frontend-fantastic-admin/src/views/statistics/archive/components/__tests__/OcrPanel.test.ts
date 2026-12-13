@@ -14,7 +14,7 @@ vi.mock('@/api/modules/ocr', () => api)
 const permissions = reactive({ read: true, text: true })
 vi.mock('@/utils/composables/useAuth', () => ({ default: () => ({ auth: (p: string) => p === 'ocr:read' ? permissions.read : p === 'ocr:text-read' ? permissions.text : true }) }))
 vi.mock('../ClassificationReview.vue', () => ({ default: { template: '<div />' } }))
-const session = reactive({ token: 'synthetic-a' })
+const session = reactive({ token: 'synthetic-a', sessionEpoch: 1 })
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => session }))
 
 function panel() {
@@ -24,7 +24,7 @@ function panel() {
       stubs: {
         'el-config-provider': { template: '<div><slot /></div>' },
         'el-button': { template: '<button><slot /></button>' },
-        'ElDrawer': { props: ['modelValue'], template: '<div v-if="modelValue"><slot /></div>' },
+        'MrrDrawer': { props: ['modelValue', 'footer', 'size', 'destroyOnClose'], template: '<div v-if="modelValue"><slot /></div>' },
         'el-alert': { props: ['title'], template: '<p>{{ title }}</p>' },
         'el-input': {
           props: ['modelValue', 'type', 'readonly'],
@@ -39,6 +39,47 @@ function panel() {
 
 describe('病案工作台 OCR 身份隔离', () => {
   beforeEach(() => { permissions.read = true; permissions.text = true; vi.resetAllMocks() })
+  it('读取、低置信度、成功、未知和失败状态不会混淆', async () => {
+    let resolve!: (value: unknown) => void
+    api.getOcrFact.mockImplementationOnce(() => new Promise(r => resolve = r))
+    api.getOcrJobs.mockResolvedValue({ data: [] })
+    const wrapper = panel()
+    await wrapper.setProps({ inline: true })
+    await wrapper.get('button').trigger('click')
+    const tag = () => wrapper.get('.mrr-status-tag')
+    expect(tag().text()).toBe('正在读取')
+    expect(tag().classes()).toContain('mrr-status-tag--info')
+    resolve({ data: { scanId: 11, archiveId: 1, status: 'LOW_CONFIDENCE' } })
+    await flushPromises()
+    expect(tag().text()).toBe('文字质量较低')
+    expect(tag().classes()).toContain('mrr-status-tag--warning')
+    const refresh = () => wrapper.findAll('button').find(b => b.text() === '刷新')!.trigger('click')
+    for (const [status, label, tone] of [['SUCCEEDED', '识别完成', 'success'], ['FUTURE_STATE', 'FUTURE_STATE', 'neutral'], ['FAILED', '识别失败', 'danger']]) {
+      api.getOcrFact.mockResolvedValueOnce({ data: { scanId: 11, archiveId: 1, status } })
+      await refresh()
+      await flushPromises()
+      expect(tag().text()).toBe(label)
+      expect(tag().classes()).toContain(`mrr-status-tag--${tone}`)
+    }
+    api.getOcrFact.mockResolvedValueOnce({ data: { scanId: 11, archiveId: 1, status: 'SUCCEEDED' } })
+    api.getOcrJobs.mockRejectedValueOnce(new Error('synthetic job list failure'))
+    await refresh()
+    await flushPromises()
+    expect(tag().text()).toBe('结果待核对')
+    expect(tag().classes()).toContain('mrr-status-tag--warning')
+    api.getOcrFact.mockRejectedValueOnce(new Error('synthetic fact failure'))
+    await refresh()
+    await flushPromises()
+    expect(tag().text()).toBe('读取失败')
+    expect(tag().classes()).toContain('mrr-status-tag--danger')
+    api.getOcrFact.mockResolvedValueOnce({ data: null })
+    await refresh()
+    await flushPromises()
+    expect(tag().text()).toBe('暂无结果')
+    expect(tag().classes()).toContain('mrr-status-tag--neutral')
+    wrapper.unmount()
+  })
+
   it('拒绝属于其他病案的 OCR 内容并禁止基于错误身份创建任务', async () => {
     vi.clearAllMocks()
     api.getOcrFact.mockResolvedValue({ data: { scanId: 11, archiveId: 2, status: 'SUCCEEDED', text: '不得显示的合成文本' } })
@@ -46,6 +87,7 @@ describe('病案工作台 OCR 身份隔离', () => {
     await wrapper.get('button').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('无法读取文字识别结果')
+    expect(wrapper.get('.mrr-status-tag--danger').text()).toBe('读取失败')
     expect(wrapper.get('textarea').element.value).toBe('')
     expect(api.getOcrJobs).not.toHaveBeenCalled()
     await (wrapper.vm as any).run(false)
@@ -109,10 +151,91 @@ describe('病案工作台 OCR 身份隔离', () => {
     permissions.text = false
     await flushPromises()
     expect(wrapper.find('textarea').exists()).toBe(false)
-    expect(api.getOcrFact).toHaveBeenLastCalledWith(11, false)
+    expect(api.getOcrFact).toHaveBeenLastCalledWith(11, false, expect.any(AbortSignal))
     permissions.read = false
     await flushPromises()
     expect(wrapper.text()).toBe('')
+    wrapper.unmount()
+  })
+
+  it('关闭、同token会话替换取消OCR读取，迟到响应不能恢复旧文字', async () => {
+    let resolve!: (value: unknown) => void
+    api.getOcrFact.mockImplementationOnce(() => new Promise(r => resolve = r))
+    api.getOcrFact.mockResolvedValueOnce({ data: { scanId: 11, archiveId: 1, status: 'SUCCEEDED', text: '新合成文本' } })
+    api.getOcrJobs.mockResolvedValue({ data: [] })
+    const wrapper = panel()
+    await wrapper.get('button').trigger('click')
+    const signal = api.getOcrFact.mock.lastCall?.[2] as AbortSignal
+    ;(wrapper.vm as any).togglePanel()
+    expect(signal.aborted).toBe(true)
+    ;(wrapper.vm as any).togglePanel()
+    await flushPromises()
+    resolve({ data: { scanId: 11, archiveId: 1, status: 'SUCCEEDED', text: '旧合成文本' } })
+    await flushPromises()
+    expect(wrapper.get('textarea').element.value).toBe('新合成文本')
+    session.sessionEpoch++
+    await flushPromises()
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('撤销全文权限取消旧全文读取，重新请求仅元数据', async () => {
+    let resolve!: (value: unknown) => void
+    api.getOcrFact.mockImplementationOnce(() => new Promise(r => resolve = r))
+    api.getOcrFact.mockResolvedValueOnce({ data: { scanId: 11, archiveId: 1, status: 'SUCCEEDED', text: null } })
+    api.getOcrJobs.mockResolvedValue({ data: [] })
+    const wrapper = panel()
+    await wrapper.get('button').trigger('click')
+    const signal = api.getOcrFact.mock.lastCall?.[2] as AbortSignal
+    permissions.text = false
+    expect(signal.aborted).toBe(true)
+    await flushPromises()
+    expect(api.getOcrFact).toHaveBeenLastCalledWith(11, false, expect.any(AbortSignal))
+    resolve({ data: { scanId: 11, archiveId: 1, status: 'SUCCEEDED', text: '旧全文' } })
+    await flushPromises()
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('旧全文')
+    wrapper.unmount()
+  })
+
+  it('创建任务期间撤销全文权限不丢失有效创建回执', async () => {
+    let resolve!: (value: unknown) => void
+    api.getOcrFact.mockResolvedValue({ data: { scanId: 11, archiveId: 1, status: 'SUCCEEDED', text: '合成文字' } })
+    api.getOcrJobs.mockResolvedValue({ data: [] })
+    api.createOcrJob.mockImplementationOnce(() => new Promise(r => resolve = r))
+    api.getOcrJob.mockResolvedValue({ data: { id: 'new-job', archiveId: 1, status: 'SUCCESS' } })
+    const wrapper = panel()
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    const pending = (wrapper.vm as any).run(false)
+    permissions.text = false
+    await flushPromises()
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    resolve({ data: { id: 'new-job', archiveId: 1 } })
+    await pending
+    await flushPromises()
+    expect(api.getOcrJob).toHaveBeenCalledWith('new-job', expect.any(AbortSignal))
+    expect(wrapper.text()).toContain('SUCCESS')
+    wrapper.unmount()
+  })
+
+  it('创建结果不明确时禁止重复提交，普通全文刷新不能清除写入提示', async () => {
+    api.getOcrFact.mockResolvedValue({ data: { scanId: 11, archiveId: 1, status: 'SUCCEEDED', text: '合成文字' } })
+    api.getOcrJobs.mockResolvedValue({ data: [] })
+    api.createOcrJob.mockRejectedValueOnce(new Error('synthetic uncertain write'))
+    const wrapper = panel()
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    await (wrapper.vm as any).run(false)
+    expect(wrapper.text()).toContain('创建识别任务未确认')
+    permissions.text = false
+    await flushPromises()
+    expect(wrapper.text()).toContain('创建识别任务未确认')
+    await (wrapper.vm as any).run(false)
+    expect(api.createOcrJob).toHaveBeenCalledTimes(1)
+    await wrapper.findAll('button').find(b => b.text() === '刷新')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('创建识别任务未确认')
     wrapper.unmount()
   })
 

@@ -113,20 +113,13 @@ const riskChart = computed(() => chart([
 <template>
   <MrrSectionCard v-if="allowed" title="运行历史与容量趋势" description="5 分钟最多一条样本，保留 7 天；缺失区间不补零，不代表持续可用性或完整故障审计。">
     <div class="history-toolbar">
-      <el-radio-group v-model="hours" aria-label="历史时间范围">
-        <el-radio-button :value="24">
-          24 小时
-        </el-radio-button>
-        <el-radio-button :value="168">
-          7 天
-        </el-radio-button>
-      </el-radio-group>
+      <el-segmented v-model="hours" aria-label="历史时间范围" :options="[{ label: '24 小时', value: 24 }, { label: '7 天', value: 168 }]" />
       <el-button :loading="loading" @click="load">
         刷新历史
       </el-button>
     </div>
     <AppError v-if="failed" message="历史采样读取失败，请重试" @retry="load" />
-    <el-skeleton v-else-if="loading" :rows="3" animated />
+    <AppLoading v-else-if="loading" type="text" :rows="3" />
     <AppEmpty v-else-if="history && !history.enabled" size="compact" description="持久历史采集尚未启用" />
     <AppEmpty v-else-if="!history?.samples.length" size="compact" description="当前范围暂无历史采样" />
     <template v-else>

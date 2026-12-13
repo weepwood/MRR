@@ -18,12 +18,20 @@ for (const palette of ['mrr', 'gr8r']) {
       await expect(article.locator('.mrr-section-card > .el-card__header')).toBeVisible()
       const title = article.getByRole('heading', { name: '输入与筛选', exact: true })
       await expect(title).toBeVisible()
+      // The comparison grid aligns equivalent states in full-width mode.
+      for (const [left, right] of [['禁用输入', '原生禁用输入'], ['只读名称', '原生只读名称'], ['校验示例', '独立校验示例']]) {
+        const field = (name: string) => article.getByLabel(name, { exact: true }).locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " example-field ")][1]')
+        const a = await field(left).boundingBox()
+        const b = await field(right).boundingBox()
+        expect(Math.abs(a!.y - b!.y), left).toBeLessThanOrEqual(1)
+      }
       const input = article.getByLabel('示例名称', { exact: true })
       await input.fill('局部预览保留值')
       const settings = await page.evaluate(() => localStorage.getItem('MRR-ADMIN:app-settings'))
       await article.getByRole('button', { name: '窄宽预览：输入与筛选' }).click()
       await expect(article.locator('.gallery-preview')).toHaveClass(/gallery-preview--compact/)
       await expect.poll(() => article.locator('.gallery-preview').evaluate(el => el.getBoundingClientRect().width <= 420 && el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+      await expect.poll(() => article.locator('.example-field-grid').evaluate(el => getComputedStyle(el).gridTemplateColumns.trim().split(/\s+/).length)).toBe(1)
       await expect(input).toHaveValue('局部预览保留值')
       const number = article.getByRole('spinbutton')
       await number.focus()
@@ -58,6 +66,10 @@ for (const palette of ['mrr', 'gr8r']) {
       await search.fill('ElSwitch')
       const matrix = page.locator('.selection-matrix')
       await expect(matrix).toBeVisible()
+      await expect.poll(() => page.locator('.gallery-preview .example-row').first().evaluate((el) => {
+        const [a, b] = [...el.querySelectorAll('.el-checkbox')].map(item => item.getBoundingClientRect())
+        return Math.abs(b.left - a.right - Number.parseFloat(getComputedStyle(el).columnGap))
+      })).toBeLessThanOrEqual(1)
       await expect(matrix.getByRole('switch', { name: '矩阵禁用开关' })).toBeDisabled()
       const toggle = matrix.getByRole('switch', { name: '矩阵开关' })
       await toggle.focus()

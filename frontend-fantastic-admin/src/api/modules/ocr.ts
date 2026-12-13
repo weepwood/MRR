@@ -23,25 +23,25 @@ export interface OcrFact {
   text: string | null
 }
 
-export function getOcrFact(scanId: number, full = false) {
-  return getRequest<OcrFact>(`/api/v1/scan/${scanId}/ocr`, { params: { full } })
+export function getOcrFact(scanId: number, full = false, signal?: AbortSignal) {
+  return getRequest<OcrFact>(`/api/v1/scan/${scanId}/ocr`, { params: { full }, signal, skipGlobalError: true })
 }
 
 export function createOcrJob(archiveId: number, scanId?: number) {
   return postRequest<OcrJob>(`/api/v1/archive-records/${archiveId}/ocr/jobs`, {
     idempotencyKey: `ocr-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     scanId,
-  })
+  }, { skipGlobalError: true })
 }
 
-export function getOcrJob(id: string) {
-  return getRequest<OcrJob>(`/api/v1/ocr/jobs/${id}`)
+export function getOcrJob(id: string, signal?: AbortSignal) {
+  return getRequest<OcrJob>(`/api/v1/ocr/jobs/${id}`, { signal, skipGlobalError: true })
 }
 
-export function getOcrJobs(archiveId: number) {
-  return getRequest<OcrJob[]>(`/api/v1/archive-records/${archiveId}/ocr/jobs`)
+export function getOcrJobs(archiveId: number, signal?: AbortSignal) {
+  return getRequest<OcrJob[]>(`/api/v1/archive-records/${archiveId}/ocr/jobs`, { signal, skipGlobalError: true })
 }
 
 export function cancelOcrJob(id: string) {
-  return postRequest<OcrJob>(`/api/v1/ocr/jobs/${id}/cancel`)
+  return postRequest<OcrJob>(`/api/v1/ocr/jobs/${id}/cancel`, undefined, { skipGlobalError: true })
 }

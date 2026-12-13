@@ -2,7 +2,7 @@
 import type { NginxBrowserEntry, NginxBrowserPage, NginxBrowserServer } from '@/api/modules/nginx-browser'
 import type { PreviewKind } from '@/components/MrrStorageBrowser/inline-preview'
 import { ElMessage } from 'element-plus'
-import { Download, ExternalLink, Eye, FolderOpen } from 'lucide-vue-next'
+import { Download, ExternalLink, Eye, FolderOpen, Server } from 'lucide-vue-next'
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { browseNginxDirectory, fetchNginxBrowserFile, getNginxBrowserServers } from '@/api/modules/nginx-browser'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
@@ -13,9 +13,12 @@ import MrrStorageInlinePreview from '@/components/MrrStorageBrowser/InlinePrevie
 import { locateDirectoryEntry } from '@/components/MrrStorageBrowser/locate-entry'
 import { accessDenied, formatFileSize, isImage } from '@/components/MrrStorageBrowser/presentation'
 import MrrStoragePreview from '@/components/MrrStorageBrowser/Preview.vue'
+import MrrWorkspaceSwitch from '@/components/MrrWorkspaceSwitch/index.vue'
+import { useMenuStore } from '@/store/modules/menu'
 import { availableFileTabBytes, FILE_LIMIT_MESSAGE, NGINX_BROWSER_MAX_FILE_BYTES, showFileInTab } from './opened-files'
 
 defineOptions({ name: 'NginxBrowserPage' })
+const menu = useMenuStore()
 
 interface DirectoryLocation {
   server: string
@@ -419,6 +422,7 @@ onBeforeUnmount(cancelRequests)
 <template>
   <MrrPageShell>
     <MrrPageHeader
+      class="mrr-workspace-header"
       title="Nginx 文件浏览"
       description="浏览已配置图片节点中的目录与文件。"
     >
@@ -426,6 +430,9 @@ onBeforeUnmount(cancelRequests)
         <el-tag effect="plain" type="info" size="small">
           只读
         </el-tag>
+      </template>
+      <template v-if="menu.hasWorkspaceSwitch('/nginx-browser')" #actions>
+        <MrrWorkspaceSwitch workspace="storage" current="/nginx-browser" />
       </template>
     </MrrPageHeader>
 
@@ -461,6 +468,7 @@ onBeforeUnmount(cancelRequests)
       @jump="jumpToPage"
     >
       <template #source>
+        <Server class="source-icon" :size="18" aria-hidden="true" />
         <strong>图片节点</strong>
         <el-select
           :model-value="currentServer?.key"
@@ -514,5 +522,6 @@ onBeforeUnmount(cancelRequests)
 <style scoped>
 .node-select {
   width: 160px;
+  max-width: 100%;
 }
 </style>

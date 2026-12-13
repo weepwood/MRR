@@ -12,26 +12,25 @@ body .el-card {
 }
 
 /*
- * 新旧卡片同口径：旧页面直接使用 el-card，新页面使用 MrrSectionCard。
+ * 底层卡片及展厅对照示例的公共卡头基线。
  * 卡头留白、底色与 MrrSectionCard 对齐（后者用更高优先级的作用域选择器，不受影响），
  * 页面自己用 :deep(.el-card__header) 定制的卡头仍以页面为准。
  */
 body .el-card__header {
   padding: var(--mrr-space-4) var(--mrr-card-inset);
-  background: color-mix(in srgb, var(--mrr-muted) 18%, var(--mrr-card));
+  background: var(--mrr-section-heading-bg);
   border-bottom-color: var(--mrr-border);
 }
 
 /*
- * 空态同口径：旧页面的 el-empty（默认 160px 插图、40px 上下留白）与 AppEmpty 的
- * 48px 图标 + 48px 留白差距明显，同一张表格在两个页面上空态高度能差出近百像素。
- * 显式传入 :image-size 的调用仍以调用方为准。
+ * Legacy el-empty shares AppEmpty's external inset and action rhythm.
+ * Preserve the original illustration and explicit image-size overrides.
  */
 body .el-empty {
-  --el-empty-padding: 48px var(--mrr-space-4);
+  --el-empty-padding: var(--mrr-space-8) var(--mrr-space-4);
   --el-empty-image-width: 88px;
   --el-empty-description-margin-top: var(--mrr-space-3);
-  --el-empty-bottom-margin-top: var(--mrr-space-4);
+  --el-empty-bottom-margin-top: var(--mrr-space-3);
 }
 
 body .el-empty__description p {
@@ -43,10 +42,11 @@ body .el-empty__description p {
 body .el-table {
   --el-table-bg-color: var(--mrr-card);
   --el-table-tr-bg-color: var(--mrr-card);
-  --el-table-header-bg-color: color-mix(in srgb, var(--mrr-muted) 64%, var(--mrr-card));
-  --el-table-row-hover-bg-color: color-mix(in srgb, var(--mrr-muted) 72%, var(--mrr-card));
+  --el-table-header-bg-color: var(--mrr-muted);
+  --el-table-row-hover-bg-color: var(--mrr-muted);
   --el-table-border-color: var(--mrr-border);
   --el-table-current-row-bg-color: var(--mrr-tone-primary-soft);
+  --el-fill-color-lighter: var(--mrr-table-stripe-bg);
 
   /*
    * 固定列的遮挡提示改由下面的渐隐规则绘制，这里把 Element Plus 的内阴影关掉：
@@ -65,12 +65,10 @@ body .el-table {
 
 /* Subtle stripe uses the same semantic surface, including fixed cells.
  * No changes to column widths, selection priority or pagination. */
-body .el-table {
-  --el-fill-color-lighter: var(--mrr-table-stripe-bg);
-}
-
 @supports (color: color-mix(in srgb, #000 50%, #fff)) {
   body .el-table {
+    --el-table-header-bg-color: color-mix(in srgb, var(--mrr-muted) 64%, var(--mrr-card));
+    --el-table-row-hover-bg-color: color-mix(in srgb, var(--mrr-muted) 72%, var(--mrr-card));
     --el-fill-color-lighter: color-mix(in srgb, var(--mrr-table-stripe-bg) 55%, var(--mrr-card));
   }
 }
@@ -167,7 +165,9 @@ body .el-table .el-table__body tr.current-row:hover > td.el-table__cell {
   background: var(--el-table-current-row-bg-color);
 }
 
-.el-table__empty-block {
+/* Element Plus injects its table CSS on demand; keep this minimum above
+ * the late-loaded `.el-table__empty-block { min-height: 60px }` rule. */
+body .el-table__empty-block {
   min-height: 220px;
 }
 
@@ -181,27 +181,34 @@ body .el-table .el-table__body tr.current-row:hover > td.el-table__cell {
  * is-scrolling-right / -middle 之于左固定列）；表格不溢出时伪元素保持透明，不留装饰。
  * 出现与消失走 feedback 档淡入，滚动到头时不会「啪」地跳出一条边。
  */
-body .el-table .el-table-fixed-column--right.is-first-column::before,
-body .el-table .el-table-fixed-column--left.is-last-column::before {
+
+/* 阴影几何在两端保持不变，只切换透明度。靠近固定列的 1/4 衰减一半，
+ * 避免旧的等速灰带盖住邻列文字；明确限定单元格以压过按需加载的 EP 规则。 */
+body .el-table .el-table__cell.el-table-fixed-column--right.is-first-column::before,
+body .el-table .el-table__cell.el-table-fixed-column--left.is-last-column::before {
+  bottom: -1px;
+  width: var(--mrr-space-4);
+  pointer-events: none;
   opacity: 0;
   transition: opacity var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
-body .el-table.is-scrolling-left .el-table-fixed-column--right.is-first-column::before,
-body .el-table.is-scrolling-middle .el-table-fixed-column--right.is-first-column::before {
-  left: -12px;
-  width: 12px;
-  background: linear-gradient(to left, var(--mrr-fixed-column-fade), transparent);
-  box-shadow: inset -1px 0 0 var(--mrr-border-strong);
-  opacity: 1;
+body .el-table .el-table__cell.el-table-fixed-column--right.is-first-column::before {
+  left: calc(-1 * var(--mrr-space-4));
+  background: linear-gradient(to left, var(--mrr-fixed-column-fade), 25%, transparent);
+  box-shadow: inset -1px 0 0 var(--mrr-border);
 }
 
+body .el-table .el-table__cell.el-table-fixed-column--left.is-last-column::before {
+  right: calc(-1 * var(--mrr-space-4));
+  background: linear-gradient(to right, var(--mrr-fixed-column-fade), 25%, transparent);
+  box-shadow: inset 1px 0 0 var(--mrr-border);
+}
+
+body .el-table.is-scrolling-left .el-table-fixed-column--right.is-first-column::before,
+body .el-table.is-scrolling-middle .el-table-fixed-column--right.is-first-column::before,
 body .el-table.is-scrolling-right .el-table-fixed-column--left.is-last-column::before,
 body .el-table.is-scrolling-middle .el-table-fixed-column--left.is-last-column::before {
-  right: -12px;
-  width: 12px;
-  background: linear-gradient(to right, var(--mrr-fixed-column-fade), transparent);
-  box-shadow: inset 1px 0 0 var(--mrr-border-strong);
   opacity: 1;
 }
 
@@ -248,16 +255,19 @@ body .el-pagination .el-pagination__total {
 }
 
 body .el-pagination .el-pagination__sizes .el-select__wrapper {
+  gap: 4px;
   min-height: var(--el-pagination-button-height);
+  padding: 0 4px;
+  font-size: var(--mrr-font-size-xs);
   background: transparent;
   box-shadow: none;
 }
 
 body .el-pagination .el-pagination__sizes .el-select__wrapper.is-focused {
-  box-shadow: inset 0 0 0 1px var(--mrr-ring), var(--mrr-focus-ring);
+  box-shadow: inset 0 0 0 1px var(--mrr-ring), var(--mrr-field-focus-ring);
 }
 
-body .el-pagination .el-pagination__sizes .el-select__wrapper:hover {
+body .el-pagination .el-pagination__sizes .el-select__wrapper:not(.is-disabled):hover {
   background: var(--mrr-accent);
 }
 
@@ -358,12 +368,6 @@ body .el-pagination .el-pagination__sizes .el-select {
   width: max-content;
 }
 
-body .el-pagination .el-pagination__sizes .el-select__wrapper {
-  gap: 4px;
-  padding: 0 4px;
-  font-size: var(--mrr-font-size-xs);
-}
-
 body .el-pagination .el-pagination__sizes .el-select__selection {
   flex: 0 0 auto;
 }
@@ -412,7 +416,7 @@ body .el-pagination .el-pagination__editor:not(.is-disabled) .el-input__wrapper:
 
 body .el-pagination .el-pagination__editor .el-input__wrapper:focus-within {
   background: var(--mrr-field-focus-bg);
-  box-shadow: inset 0 0 0 1px var(--mrr-ring), var(--mrr-focus-ring);
+  box-shadow: inset 0 0 0 1px var(--mrr-ring), var(--mrr-field-focus-ring);
 }
 
 body .el-pagination .el-pagination__editor .el-input__inner {
@@ -479,10 +483,18 @@ body .el-pagination .el-pager li {
   border-radius: var(--mrr-radius-sm);
 }
 
-body .el-pagination button:not(:disabled):hover,
-body .el-pagination .el-pager li:hover {
+body .el-pagination button:not(:disabled):not(.is-disabled):hover,
+body .el-pagination .el-pager li:not(.is-disabled):hover {
   color: var(--mrr-foreground);
   background: var(--mrr-accent);
+}
+
+/* Pagination is a compact navigation control, but follows the same
+ * keyboard focus contract as the other interactive surfaces. */
+body .el-pagination button:not(:disabled):not(.is-disabled):focus-visible,
+body .el-pagination .el-pager li:not(.is-disabled):focus-visible {
+  outline: 2px solid var(--mrr-ring);
+  outline-offset: -2px;
 }
 
 /*
@@ -504,6 +516,12 @@ body .el-pagination .el-pager li.is-active {
   font-size: 12px;
   font-weight: 500;
   border-radius: var(--mrr-radius-sm);
+}
+
+/* Small tags remain compact; status-column badges have their own minimum
+ * height below to protect wrapping and readability. */
+.el-tag.el-tag--small {
+  min-height: 20px;
 }
 
 /* Shared ordinal column: no business identity semantics. */

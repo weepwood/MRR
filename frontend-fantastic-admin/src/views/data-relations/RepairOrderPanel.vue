@@ -1,24 +1,57 @@
 <script setup lang="ts">
+import type { CensusReviewTarget } from '@/api/modules/census'
 import type { RepairAction, RepairEvent, RepairOrder } from '@/api/modules/repair-orders'
-import { ElMessageBox } from 'element-plus'
 import { actOnRepairOrder, getRepairEvents, listRepairOrders, proposeRepairOrder } from '@/api/modules/repair-orders'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import MrrIllustration from '@/components/MrrIllustration/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import { actionDialog, ActionDialogCancelled } from '@/ui/components/ActionDialog'
 import { formatDateTime } from '@/utils/display-format'
+import { isPositiveBigintId } from '@/utils/positive-bigint-id'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
+import CensusReviewDialog from './components/CensusReviewDialog.vue'
 
 const props = defineProps<{ archiveId?: number, issueId?: number, deterministic?: boolean }>()
 const orders = ref<RepairOrder[]>([])
 const events = ref<RepairEvent[]>([])
 const selected = ref<RepairOrder | null>(null)
+const originOpen = ref(false)
+const originTarget = computed<CensusReviewTarget | undefined>(() => {
+  const row = selected.value
+  if (!row || row.entityType !== 'mr_scan' || row.issueId !== null
+    || !isPositiveBigintId(row.censusJobId) || !isPositiveBigintId(row.censusReviewEventId)
+    || typeof row.scanId !== 'number' || !Number.isInteger(row.scanId) || row.scanId <= 0 || row.scanId > 2147483647
+    || row.entityId !== String(row.scanId)) { return undefined }
+  return { kind: 'SCAN', job: row.censusJobId, entity: String(row.scanId) }
+})
+function hasCensusReference(row: RepairOrder) {
+  return row.censusJobId != null || row.censusReviewEventId != null
+}
+const hints = ref<Record<string, string>>({})
+function compensationHint(row: RepairOrder) {
+  if (!isLegacyRepair(row) || hasCensusReference(row)) { return '' }
+  switch (hints.value[String(row.id)]) {
+    case 'RELINK': return '当前无法恢复空关联，数据库会自动重新关联。'
+    case 'SHELF': return '当前无法恢复空关联，记录已有上架号。'
+    case 'CONDITIONAL': return '当前具备恢复空关联的条件，补偿时仍需重新核对版本和关联。'
+    default: return '暂时无法确认能否恢复空关联，请先核实恢复方案。'
+  }
+}
+
 const actor = ref(0)
 const enabled = ref(false)
 const busy = ref(false)
 const failed = ref(false)
 const more = ref(false)
+function openOrigin() {
+  if (!busy.value && originTarget.value) { originOpen.value = true }
+}
+function denyOrigin() {
+  clear()
+  failed.value = true
+}
 const labels: Record<string, string> = {
   PROPOSED: '待审批',
   APPROVED: '已审批',
@@ -28,6 +61,14 @@ const labels: Record<string, string> = {
   COMPENSATED: '已补偿',
   SUPERSEDED: '异常重开（旧工单）',
 }
+function repairStatusTone(status: string): 'success' | 'info' | 'warning' | 'neutral' {
+  // Execution is not verification; only a verified order gets success.
+  if (status === 'VERIFIED') { return 'success' }
+  if (status === 'APPROVED' || status === 'APPLIED') { return 'info' }
+  if (status === 'PROPOSED' || status === 'COMPENSATED' || status === 'SUPERSEDED') { return 'warning' }
+  return 'neutral'
+}
+
 const actionLabels: Record<RepairAction, string> = {
   approve: '审批通过',
   apply: '确认执行',
@@ -56,6 +97,7 @@ const auditMore = ref(false)
 let auditAppend = false
 
 function clearAudit() {
+  originOpen.value = false
   auditGeneration++
   selected.value = null
   events.value = []
@@ -64,17 +106,29 @@ function clearAudit() {
   auditMore.value = false
   auditAppend = false
 }
-const recurrence = computed(() => orders.value.find(row => row.status === 'VERIFIED' && row.issueId !== props.issueId))
+const recurrence = computed(() => orders.value.find(row => isLegacyRepair(row) && row.status === 'VERIFIED' && row.issueId != null && row.issueId !== props.issueId))
 const canPropose = computed(() => enabled.value && props.deterministic && props.issueId && !orders.value.some(row =>
   !['CANCELLED', 'COMPENSATED', 'SUPERSEDED'].includes(row.status) && row.id !== recurrence.value?.id))
 
+function isLegacyRepair(row: RepairOrder) {
+  return row.entityType === 'mr_archive_box_record' || row.entityType === 'mr_scan' || (row.entityType == null && row.scanId != null)
+}
 function entityLabel(row: RepairOrder) {
-  const kind = row.entityType === 'mr_archive_box_record' ? '装箱' : '影像'
+  const kind = row.entityType === 'mr_patient' ? '患者住院记录' : row.entityType === 'mr_archive_box_record' ? '装箱' : isLegacyRepair(row) ? '影像' : '未知记录类型'
   return `${kind} #${row.entityId ?? row.scanId ?? '—'}`
+}
+function originLabel(row: RepairOrder) {
+  if (row.entityType === 'mr_patient') { return '患者材料复核' }
+  if (!isLegacyRepair(row)) { return '未知来源' }
+  if (!hasCensusReference(row)) { return '质量检查' }
+  return isPositiveBigintId(row.censusJobId) ? `普查 #${row.censusJobId}` : '普查来源待核实'
+}
+function orderStatusLabel(row: RepairOrder) {
+  return row.entityType === 'mr_patient' && row.status === 'APPROVED' ? '技术复核通过' : labels[row.status] || row.status
 }
 
 function actions(row: RepairOrder): RepairAction[] {
-  if (!enabled.value || !actor.value) {
+  if (!enabled.value || !actor.value || !isLegacyRepair(row)) {
     return []
   }
   if (row.status === 'PROPOSED') {
@@ -95,6 +149,7 @@ function actions(row: RepairOrder): RepairAction[] {
 function clear() {
   generation++
   orders.value = []
+  hints.value = {}
   clearAudit()
   actor.value = 0
   enabled.value = false
@@ -123,6 +178,7 @@ async function load(append = false, focus?: number) {
     if (!data || !Array.isArray(data.orders)) {
       throw new Error('Invalid repair response')
     }
+    hints.value = { ...(append ? hints.value : {}), ...data.compensationHints }
     actor.value = data.actorId
     enabled.value = data.enabled
     orders.value = [...orders.value, ...data.orders]
@@ -150,6 +206,7 @@ async function readEvents(row: RepairOrder, append = false) {
   const current = ++auditGeneration
   const after = append ? events.value.at(-1)?.id ?? 0 : 0
   if (!append) {
+    originOpen.value = false
     events.value = []
     auditMore.value = false
   }
@@ -204,14 +261,16 @@ async function change(action: RepairAction | 'propose', row?: RepairOrder) {
   failed.value = false
   try {
     const label = action === 'propose' ? (recurrence.value ? '重新提交修复工单' : '提交修复工单') : actionLabels[action]
+    const hint = row && ['approve', 'apply', 'compensate'].includes(action) ? compensationHint(row) : ''
     const message = action === 'propose'
       ? (recurrence.value ? `为异常 #${issue} 重新提交工单，必须是复验后新成功检查发现的同一记录缺失关联；保留旧工单与审计，新工单独立审批，不修改病案。` : `为异常 #${issue} 提交唯一关联候选，提交本身不会修改病案。`)
-      : `工单 #${row?.id}：${row ? entityLabel(row) : '—'}，目标主档 #${row?.targetArchiveId}。后端将重新检查身份、状态和关联事实。`
+      : `工单 #${row?.id}：${row ? entityLabel(row) : '—'}，目标主档 #${row?.targetArchiveId}。后端将重新检查身份、状态和关联事实。${hint}`
     try {
-      await ElMessageBox.confirm(message, label, { type: action === 'apply' || action === 'compensate' ? 'warning' : 'info', confirmButtonText: label, cancelButtonText: '返回' })
+      await actionDialog.confirm(message, label, { type: action === 'apply' || action === 'compensate' ? 'warning' : 'info', confirmButtonText: label, cancelButtonText: '返回' })
     }
-    catch {
-      return
+    catch (error) {
+      if (error instanceof ActionDialogCancelled) { return }
+      throw error
     }
     if (current !== generation) {
       return
@@ -257,6 +316,11 @@ onBeforeUnmount(clear)
     <el-table v-if="orders.length" :data="orders" row-key="id" highlight-current-row @row-click="select">
       <el-table-column v-bind="tableSequenceColumn()" />
       <el-table-column prop="id" label="工单" width="90" />
+      <el-table-column label="证据来源" min-width="120">
+        <template #default="{ row }">
+          {{ originLabel(row as RepairOrder) }}
+        </template>
+      </el-table-column>
       <el-table-column label="关联记录" min-width="140">
         <template #default="{ row }">
           {{ entityLabel(row as RepairOrder) }}
@@ -268,11 +332,14 @@ onBeforeUnmount(clear)
         </template>
       </el-table-column>
       <el-table-column prop="targetArchiveId" label="目标主档" min-width="120" />
-      <el-table-column label="状态" width="110" class-name="mrr-table-status-column">
+      <el-table-column label="补偿预检" min-width="210">
         <template #default="{ row }">
-          <el-tag effect="plain">
-            {{ labels[row.status] || row.status }}
-          </el-tag>
+          {{ ['PROPOSED', 'APPROVED', 'APPLIED', 'VERIFIED'].includes(row.status) ? compensationHint(row as RepairOrder) || '—' : '—' }}
+        </template>
+      </el-table-column>
+      <el-table-column label="状态" min-width="125" class-name="mrr-table-status-column">
+        <template #default="{ row }">
+          <MrrStatusTag :tone="repairStatusTone(row.status)" :label="orderStatusLabel(row as RepairOrder)" />
         </template>
       </el-table-column>
       <el-table-column label="操作" min-width="220">
@@ -297,11 +364,31 @@ onBeforeUnmount(clear)
     <section v-if="selected" class="repair-audit" aria-label="工单事务审计" :aria-busy="auditBusy">
       <div class="repair-audit-heading">
         <h3>工单 #{{ selected.id }} · 事务审计</h3>
-        <el-tag effect="plain">
-          {{ labels[selected.status] || selected.status }}
-        </el-tag>
+        <MrrStatusTag :tone="repairStatusTone(selected.status)" :label="orderStatusLabel(selected)" />
       </div>
       <p>{{ entityLabel(selected) }} · 目标主档 #{{ selected.targetArchiveId }}</p>
+      <section v-if="hasCensusReference(selected)" class="repair-evidence" aria-label="普查工单来源">
+        <div class="repair-audit-heading">
+          <strong>历史普查来源</strong>
+          <el-button v-if="originTarget" link type="primary" :disabled="busy" @click="openOrigin">
+            查看历史观测
+          </el-button>
+        </div>
+        <div v-if="originTarget" class="repair-evidence-grid">
+          <div><span>普查任务</span><strong>#{{ originTarget.job }}</strong></div>
+          <div><span>影像记录</span><strong>#{{ originTarget.entity }}</strong></div>
+          <div><span>绑定复核事件</span><strong>#{{ selected.censusReviewEventId }}</strong></div>
+        </div>
+        <p v-else class="repair-audit-note">
+          来源引用不完整或不一致，无法安全定位历史观测。
+        </p>
+        <p class="repair-audit-note">
+          工单绑定的是申请时的历史复核事件；最新复核及当前复验是独立观察，不代表原审批仍然有效。
+        </p>
+      </section>
+      <p v-if="!isLegacyRepair(selected)" class="repair-audit-note">
+        此类型须使用专用流程；当前仅展示工单与审计，技术复核不等于正式关联授权。
+      </p>
       <p v-if="selected.reopenedFrom">
         前序工单 #{{ selected.reopenedFrom }} · 新工单独立审批
       </p>
@@ -325,7 +412,7 @@ onBeforeUnmount(clear)
       </p>
       <el-timeline v-if="events.length">
         <el-timeline-item v-for="event in events" :key="event.id" :timestamp="formatDateTime(event.createdAt)">
-          {{ labels[event.action] || event.action }} · 操作者 #{{ event.actorId }}
+          {{ selected.entityType === 'mr_patient' && event.action === 'APPROVED' ? '技术复核通过' : labels[event.action] || event.action }} · 操作者 #{{ event.actorId }}
           <div v-if="['APPLIED', 'VERIFIED', 'COMPENSATED'].includes(event.action)" class="repair-audit-note">
             {{ archiveLabel(event.beforeArchiveId) }} → {{ archiveLabel(event.afterArchiveId) }}
           </div>
@@ -351,6 +438,14 @@ onBeforeUnmount(clear)
         </el-button>
       </div>
     </section>
+    <CensusReviewDialog
+      v-if="originOpen && originTarget && selected"
+      :target="originTarget"
+      :bound-event-id="selected.censusReviewEventId ?? undefined"
+      :read-only="true"
+      @close="originOpen = false"
+      @denied="denyOrigin"
+    />
   </MrrSectionCard>
 </template>
 

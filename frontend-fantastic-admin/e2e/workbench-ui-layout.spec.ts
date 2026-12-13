@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => {
     }))
   })
   await page.goto('/data-relations')
-  await expect(page.getByRole('heading', { name: '数据关系工作台' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '病案工作台' })).toBeVisible()
 })
 
 test('指标卡在移动视口保留图标与完整正文', async ({ page }) => {
@@ -21,23 +21,26 @@ test('指标卡在移动视口保留图标与完整正文', async ({ page }) => 
   await expect.poll(() => page.evaluate(() => document.body.dataset.mode)).toBe('mobile')
   const card = page.locator('.mrr-metric-card').first()
   await expect(card).toBeVisible()
-  // 移动 mode 属性先于侧栏过渡结束，等待实际工作区几何达到可读宽度。
+  const grid = page.getByRole('region', { name: '数据关系健康总览' })
+  await expect.poll(() => grid.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(2)
+  await expect(card.locator('.mrr-metric-card__icon')).toHaveCSS('width', '32px')
+  await expect.poll(() => grid.locator('.mrr-metric-card__body').evaluateAll(nodes => nodes.length === 4 && nodes.every((el) => {
+    const parent = el.parentElement!
+    const style = getComputedStyle(parent)
+    const available = parent.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight)
+    return Math.abs(el.getBoundingClientRect().width - available) <= 1 && el.scrollWidth <= el.clientWidth + 1
+  }))).toBe(true)
+  await page.setViewportSize({ width: 320, height: 812 })
   await expect.poll(() => card.locator('.mrr-metric-card__body').evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(160)
-  const widths = await card.evaluate(element => ({
-    card: element.getBoundingClientRect().width,
-    icon: element.querySelector('.mrr-metric-card__icon')!.getBoundingClientRect().width,
-    body: element.querySelector('.mrr-metric-card__body')!.getBoundingClientRect().width,
-  }))
-  expect(widths.icon).toBe(48)
-  expect(widths.body).toBeGreaterThan(160)
   await expect.poll(() => card.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
 })
 
 test('工作台字段有可访问名称，窄屏筛选与表格不撑开页面', async ({ page }) => {
   for (const width of [1366, 900, 768, 375]) {
     await page.setViewportSize({ width, height: 900 })
-    await page.getByRole('tab', { name: '病案工作台', exact: true }).click()
+    await page.getByRole('radiogroup', { name: '病案核对与数据关系' }).getByText('病案核对').click()
     await expect(page.getByRole('textbox', { name: '病案查询值', exact: true })).toBeVisible()
+    await page.getByRole('radiogroup', { name: '病案核对与数据关系' }).getByText('关系总览').click()
     await page.getByRole('tab', { name: '检查与异常', exact: true }).click()
     await expect(page.getByRole('combobox', { name: '异常级别筛选', exact: true })).toBeVisible()
     await expect(page.getByRole('textbox', { name: '异常关键字筛选', exact: true })).toBeVisible()
@@ -82,16 +85,29 @@ for (const theme of ['light', 'dark']) {
     })
     await page.setViewportSize({ width: 375, height: 812 })
     await page.reload()
-    await page.getByRole('tab', { name: '病案工作台', exact: true }).click()
+    await page.getByRole('radiogroup', { name: '病案核对与数据关系' }).getByText('病案核对').click()
     await page.getByRole('textbox', { name: '病案查询值', exact: true }).fill(archive.bah)
     await page.getByRole('textbox', { name: '病案查询值', exact: true }).press('Enter')
     await expect(page.getByText('合成布局示例', { exact: true }).last()).toBeVisible()
+    const nested = page.locator('.archive-detail-stack .detail-tabs').getByRole('tablist')
+    const inner = nested.getByRole('tab')
+    await inner.first().focus()
+    await page.keyboard.press('End')
+    await expect(inner.last()).toBeFocused()
+    await expect(inner.last()).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('radio', { name: '病案核对', exact: true })).toBeChecked()
+    await page.keyboard.press('Home')
+    await expect(inner.first()).toHaveAttribute('aria-selected', 'true')
     await expect(page.locator('.archive-detail-stack .mrr-status-tag--success').filter({ hasText: '一致' })).toHaveCount(1)
     await expect.poll(() => page.locator('.relation-workbench').evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+    await page.getByRole('radiogroup', { name: '病案核对与数据关系' }).getByText('关系总览').click()
     await page.getByRole('tab', { name: '检查与异常', exact: true }).click()
     await page.locator('.quality-stack').getByRole('button', { name: /更多/ }).click()
     await page.getByText('修复预览', { exact: true }).click()
     const drawer = page.getByRole('dialog', { name: '只读修复预览' })
+    await expect(drawer).toHaveClass(/mrr-drawer-shell/)
+    expect(await drawer.evaluate(el => el.closest('.el-overlay')?.parentElement === document.body)).toBe(true)
+    await expect(drawer.locator('.el-drawer__footer')).toHaveCount(0)
     await expect(drawer).toBeVisible()
     await expect.poll(async () => (await drawer.boundingBox())!.x).toBeGreaterThanOrEqual(0)
     await expect.poll(() => drawer.evaluate(element => element.getBoundingClientRect().right <= document.documentElement.clientWidth + 1)).toBe(true)
@@ -109,21 +125,21 @@ test('候选病案可通过键盘操作查看关系，并显示匹配方式', as
       : { archive: candidates[1], statistics: [], patients: [], boxes: [], scanSummary: {}, scanSamples: [], comparisons: [], warnings: [] }
     await route.fulfill({ json: { code: 200, data } })
   })
-  await page.getByRole('tab', { name: '病案工作台', exact: true }).click()
+  await page.getByRole('radiogroup', { name: '病案核对与数据关系' }).getByText('病案核对').click()
   const input = page.getByRole('textbox', { name: '病案查询值', exact: true })
   await input.fill('000123')
   await input.press('Enter')
-  await expect(page.getByText('格式差异（FORMAT_ONLY）', { exact: true })).toBeVisible()
+  await expect(page.getByText('格式差异', { exact: true })).toBeVisible()
   const action = page.getByRole('button', { name: '查看病案主档 91002 的关系' })
   await action.focus()
   await expect(action).toBeFocused()
   await action.press('Enter')
   await expect(page.getByText('病案主档 #91002', { exact: true })).toBeVisible()
   await expect(page.locator('.archive-header')).toContainText('病案号（BAH）：123')
-  await expect(page.getByRole('row').filter({ has: page.getByRole('cell', { name: '91002', exact: true }) })).toHaveClass(/current-row/)
+  await expect(action).toHaveAttribute('aria-pressed', 'true')
   await page.setViewportSize({ width: 375, height: 812 })
-  await page.getByRole('row').filter({ has: page.getByRole('cell', { name: '91002', exact: true }) }).getByRole('button', { name: '更多操作' }).click()
-  await expect(page.getByRole('menuitem', { name: '查看病案主档 91002 的关系' })).toBeVisible()
+  await expect(action).toBeVisible()
+  await expect(action).toHaveAttribute('aria-pressed', 'true')
 })
 
 test('只读修复预览失败可重试且保留当前异常身份', async ({ page }) => {

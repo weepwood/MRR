@@ -9,7 +9,7 @@ import org.apache.ibatis.annotations.Update;
 import java.util.List;
 
 public interface SearchMapper {
-    String PATIENT_SELECT_COLUMNS = "id, idcard, bah, name, ruyuan, admissiontime, department, bingqu, chuangwei";
+    String PATIENT_SELECT_COLUMNS = "id, idcard, bah, name, ruyuan, admissiontime, department, bingqu, chuangwei, sjh";
     String BAH_SEARCH_EXPRESSION = "app.numeric_code_key(bah)";
     String SCAN_BAH_SEARCH_EXPRESSION = "app.numeric_code_key(BAH)";
 
@@ -20,8 +20,43 @@ public interface SearchMapper {
             "order by admissiontime desc nulls last, ruyuan desc nulls last, id desc")
     List<Patient> findBAHByIDCard(String idCard);
 
+    @Select("""
+            SELECT p.id,p.bah,p.sjh,p.name,p.ruyuan,p.admissiontime,p.department,p.bingqu,p.chuangwei,
+                   p.archive_id AS "archiveId",a.bah AS "masterBah",a.sjh AS "masterSjh"
+            FROM app.mr_patient p LEFT JOIN app.mr_archive a ON a.id=p.archive_id
+            WHERE p.idcard=#{idCard}
+            ORDER BY p.admissiontime DESC NULLS LAST,p.ruyuan DESC NULLS LAST,p.id DESC
+            """)
+    List<com.zjcxph.imgapi.entity.PatientArchiveSource> findArchiveSourcesByIdCard(@Param("idCard") String idCard);
+
+    @Select("""
+            WITH identity AS MATERIALIZED (
+                SELECT a.id, a.bah, a.sjh, r.archive_id AS resolved_id,
+                       r.resolution_state, r.candidate_count_lower_bound, r.rule_version
+                FROM app.mr_archive a
+                CROSS JOIN LATERAL app.resolve_archive_identity_v1(a.bah,a.sjh) r
+                WHERE a.id=#{archiveId}
+            )
+            SELECT a.id AS "masterId", a.bah AS "masterBah", a.sjh AS "masterSjh",
+                   a.resolved_id AS "resolvedArchiveId", a.resolution_state AS "resolutionState",
+                   a.candidate_count_lower_bound AS "candidateCountLowerBound", a.rule_version AS "ruleVersion",
+                   p.id AS "patientId", p.archive_id AS "patientArchiveId",
+                   p.bah AS "patientBah", p.sjh AS "patientSjh",
+                   p.name, p.department, p.admissiontime AS "admissionTime"
+            FROM identity a LEFT JOIN app.mr_patient p
+                ON p.archive_id=a.id AND a.resolved_id=a.id
+                   AND a.resolution_state='UNIQUE_MATCH'
+                   AND a.candidate_count_lower_bound=1 AND a.rule_version=1
+            ORDER BY p.id LIMIT 2
+            """)
+    @org.apache.ibatis.annotations.Options(useCache = false, timeout = 4)
+    List<com.zjcxph.imgapi.entity.ArchivePatientObservation> observeArchivePatient(@Param("archiveId") long archiveId);
+
     @Select("select " + PATIENT_SELECT_COLUMNS + " from mr_patient where id = #{id}")
     Patient findPatientById(@Param("id") Integer id);
+
+    @Select("select " + PATIENT_SELECT_COLUMNS + ", archive_id as archiveId from mr_patient where id = #{id} for update")
+    Patient findPatientByIdForUpdate(@Param("id") Integer id);
 
     @Select("""
             select exists (
@@ -29,6 +64,7 @@ public interface SearchMapper {
                 from mr_patient
                 where id <> #{id}
                   and bah is not distinct from #{bah}
+                  and sjh is not distinct from #{sjh}
                   and name is not distinct from #{name}
                   and idcard is not distinct from #{idCard}
                   and ruyuan is not distinct from #{ruyuan}
@@ -44,13 +80,14 @@ public interface SearchMapper {
             update mr_patient
             set idcard = #{idCard},
                 bah = #{bah},
+                sjh = #{sjh},
                 name = #{name},
                 ruyuan = #{ruyuan},
                 admissiontime = #{admissiontime},
                 department = #{department},
                 bingqu = #{bingqu},
                 chuangwei = #{chuangwei}
-            where id = #{id}
+            where id = #{id} and archive_id is null
             """)
     int updatePatient(Patient patient);
 

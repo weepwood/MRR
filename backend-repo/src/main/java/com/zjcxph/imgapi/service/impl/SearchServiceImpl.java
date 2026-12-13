@@ -1,14 +1,16 @@
 package com.zjcxph.imgapi.service.impl;
 
 import com.zjcxph.imgapi.dto.resp.IdCardArchiveSearchResponse;
+import com.zjcxph.imgapi.dto.resp.ArchivePatientReadResponse;
+import com.zjcxph.imgapi.entity.PatientArchiveSource;
+import com.zjcxph.imgapi.entity.PatientReadObservation;
 import com.zjcxph.imgapi.entity.Patient;
 import com.zjcxph.imgapi.mapper.SearchMapper;
 import com.zjcxph.imgapi.service.SearchService;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
+import com.zjcxph.imgapi.utils.EncounterReadIdentity;
 import org.springframework.stereotype.Service;
 
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 
 @Service
@@ -27,34 +29,68 @@ public class SearchServiceImpl implements SearchService {
 
     @Override
     public List<IdCardArchiveSearchResponse.ArchiveCase> getArchiveCasesByID(String idCard) {
-        List<IdCardArchiveSearchResponse.ArchiveCase> cases = new ArrayList<>();
-        for (Patient patient : searchMapper.findBAHByIDCard(idCard)) {
+        return searchMapper.findArchiveSourcesByIdCard(idCard).stream().map(patient -> {
             String bah = MedicalRecordCodeUtils.normalizeOrEmpty(patient.getBah());
-            if (bah.isBlank()) {
-                continue;
-            }
+            var sourceIdentity = EncounterReadIdentity.read(patient.getBah(), patient.getSjh());
+            boolean linked = hasConsistentLink(patient);
+            boolean legacyLow = patient.getArchiveId() == null && sourceIdentity != null && !sourceIdentity.high();
+            var result = toArchiveCase(patient, linked ? MedicalRecordCodeUtils.normalizeOrEmpty(patient.getMasterBah()) : bah,
+                    linked ? MedicalRecordCodeUtils.normalizeOrEmpty(patient.getMasterSjh()) : MedicalRecordCodeUtils.normalizeOrEmpty(patient.getSjh()));
+            result.setRelationState(linked ? "LINKED" : legacyLow ? "LEGACY_LOW" : "REVIEW_REQUIRED");
+            if (linked) result.setArchiveId(patient.getArchiveId().toString());
+            return result;
+        }).toList();
+    }
 
-            List<String> rawShelfNumbers = searchMapper.findSjhByBah(
-                    bah,
-                    MedicalRecordCodeUtils.toSearchTerm(bah)
-            );
-            LinkedHashSet<String> shelfNumbers = new LinkedHashSet<>();
-            for (String shelfNumber : rawShelfNumbers) {
-                String normalized = MedicalRecordCodeUtils.normalizeOrEmpty(shelfNumber);
-                if (!normalized.isBlank()) {
-                    shelfNumbers.add(normalized);
-                }
-            }
+    private static boolean hasConsistentLink(PatientArchiveSource patient) {
+        return EncounterReadIdentity.validArchiveId(patient.getArchiveId())
+                && EncounterReadIdentity.same(
+                        EncounterReadIdentity.read(patient.getBah(), patient.getSjh()),
+                        EncounterReadIdentity.read(patient.getMasterBah(), patient.getMasterSjh()));
+    }
 
-            if (shelfNumbers.isEmpty()) {
-                cases.add(toArchiveCase(patient, bah, ""));
-            } else {
-                for (String sjh : shelfNumbers) {
-                    cases.add(toArchiveCase(patient, bah, sjh));
-                }
-            }
+    @Override
+    public ArchivePatientReadResponse getPatientByArchive(long archiveId,String bah,String sjh) {
+        var observed=observePatientByArchive(archiveId,bah,sjh);
+        return new ArchivePatientReadResponse(observed.archiveId(),observed.state(),observed.header());
+    }
+
+    @Override
+    public PatientReadObservation observePatientByArchive(long archiveId,String bah,String sjh) {
+        String id=Long.toString(archiveId);
+        var requested = EncounterReadIdentity.read(bah, sjh);
+        if (!EncounterReadIdentity.validArchiveId(archiveId) || requested == null) {
+            return new PatientReadObservation(id,"REVIEW_REQUIRED",null,null);
         }
-        return cases;
+        var rows = searchMapper.observeArchivePatient(archiveId);
+        if (rows == null || rows.size() != 1 || rows.getFirst()==null) return new PatientReadObservation(id, "REVIEW_REQUIRED", null,null);
+        var observed = rows.getFirst();
+        var master = EncounterReadIdentity.read(observed.getMasterBah(), observed.getMasterSjh());
+        // M1 and the optional patient row come from the same PostgreSQL statement snapshot.
+        // An ambiguous or unrecognized resolution must never look like an unlinked master.
+        if (!Long.valueOf(archiveId).equals(observed.getMasterId())
+                || !EncounterReadIdentity.same(requested, master)
+                || !Long.valueOf(archiveId).equals(observed.getResolvedArchiveId())
+                || !"UNIQUE_MATCH".equals(observed.getResolutionState())
+                || !Integer.valueOf(1).equals(observed.getCandidateCountLowerBound())
+                || !Integer.valueOf(1).equals(observed.getRuleVersion())) {
+            return new PatientReadObservation(id, "REVIEW_REQUIRED", null,null);
+        }
+        if (observed.getPatientId() == null && observed.getPatientArchiveId() == null) {
+            // A LEFT JOIN with no patient has no patient-side payload at all.
+            boolean empty = observed.getPatientBah()==null && observed.getPatientSjh()==null
+                    && observed.getName()==null && observed.getDepartment()==null
+                    && observed.getAdmissionTime()==null;
+            return new PatientReadObservation(id, empty ? "UNLINKED" : "REVIEW_REQUIRED", null,null);
+        }
+        if (observed.getPatientId() == null || observed.getPatientId() <= 0
+                || !Long.valueOf(archiveId).equals(observed.getPatientArchiveId())
+                || !EncounterReadIdentity.same(master,
+                        EncounterReadIdentity.read(observed.getPatientBah(), observed.getPatientSjh()))) {
+            return new PatientReadObservation(id, "REVIEW_REQUIRED", null,null);
+        }
+        return new PatientReadObservation(id, "LINKED", observed.getPatientId().toString(), new ArchivePatientReadResponse.Header(
+                master.bah(), master.sjh(), observed.getName(), observed.getDepartment(), observed.getAdmissionTime()));
     }
 
     @Override

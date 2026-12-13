@@ -182,8 +182,9 @@ async function smokePagesDemo() {
     assert.ok(historicalRows.every(row => row.date.startsWith(historical.year) && row.type === historical.type))
     assert.equal(historical.days.data.reduce((sum, row) => sum + row.recordCount, 0), historicalRows.length)
     assert.equal(historical.days.data.reduce((sum, row) => sum + row.totalPages, 0), historicalRows.reduce((sum, row) => sum + row.pages, 0))
-    const csvRows = historical.csv.trim().split('\n').slice(1)
-    assert.deepEqual(csvRows.map(line => line.split(',')[1]).sort(), historicalRows.map(row => row.sjh).sort())
+    const [header, ...csvRows] = historical.csv.trim().split(/\r?\n/)
+    assert.equal(header, '病案号,病人姓名,病人ID,住院科室,出院日期,设备,负责人,归档日期,类型,页数,上架号')
+    assert.deepEqual(csvRows.map(line => line.slice(line.lastIndexOf(',') + 1)).sort(), historicalRows.map(row => row.sjh).sort())
     assert.equal(historical.allCsv.trim().split('\n').length - 1, allScans.length)
     assert.equal(historical.empty.data.total, 0)
 
@@ -670,15 +671,17 @@ async function smokePagesDemo() {
     await monitorPage.getByText('mrr_demo', { exact: true }).first().waitFor({ timeout: 20_000 })
     await monitorPage.getByText('mr_scan', { exact: true }).first().waitFor({ timeout: 20_000 })
 
-    const statusFrame = monitorPage.locator('iframe[title="MRR 服务可用性状态"]')
-    const frameUrl = await statusFrame.evaluate(element => element.src)
-    assert.equal(frameUrl, `${appUrl}#/status`, '状态 iframe 必须解析到 Pages 子路径')
-    const status = monitorPage.frameLocator('iframe[title="MRR 服务可用性状态"]')
-    await status.getByRole('heading', { name: '所有服务正常运行' }).waitFor({ timeout: 25_000 })
-    assert.equal(await status.locator('.day-cell').count(), 90, '状态页须渲染90天合成记录')
-    assert.equal(await status.locator('.day-cell.is-down').count(), 1, '历史合成故障须可见')
-    await status.locator('.day-cell.is-down').click()
-    await status.getByText('演示：计划维护期间短暂不可用', { exact: true }).waitFor({ timeout: 15_000 })
+    const availability = monitorPage.getByRole('region', { name: '服务可用性状态' })
+    await availability.scrollIntoViewIfNeeded()
+    await availability.getByText('演示：计划维护期间短暂不可用', { exact: true }).waitFor({ timeout: 20_000 })
+    const statusUrl = await availability.getByRole('link', { name: '完整状态页' }).evaluate(element => element.href)
+    assert.equal(statusUrl, `${appUrl}#/status`, '完整状态页链接必须解析到 Pages 子路径')
+    await monitorPage.goto(statusUrl)
+    await monitorPage.getByRole('heading', { name: '所有服务正常运行' }).waitFor({ timeout: 25_000 })
+    assert.equal(await monitorPage.locator('.day-cell').count(), 90, '状态页须渲染90天合成记录')
+    assert.equal(await monitorPage.locator('.day-cell.is-down').count(), 1, '历史合成故障须可见')
+    await monitorPage.locator('.day-cell.is-down').click()
+    await monitorPage.getByText('演示：计划维护期间短暂不可用', { exact: true }).waitFor({ timeout: 15_000 })
 
     const errorPage = await browser.newPage()
     errorPage.on('pageerror', error => pageErrors.push(error.message))
@@ -690,14 +693,61 @@ async function smokePagesDemo() {
     await scenarioPage.goto(`${appUrl}#/`)
     const control = scenarioPage.getByRole('region', { name: '演示场景控制' })
     await control.waitFor({ timeout: 20000 })
+    // Verify the compact toolbar at actual viewport sizes; do not rely on utility class names.
+    for (const width of [1440, 1100, 760, 390]) {
+      await scenarioPage.setViewportSize({ width, height: 900 })
+      const layout = await control.evaluate((region) => {
+        const bounds = region.getBoundingClientRect()
+        const controls = [...region.querySelectorAll('.el-select, button')].map(element => element.getBoundingClientRect())
+        return { height: bounds.height, width: bounds.width, inside: controls.every(rect => rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1), aligned: controls.every(rect => Math.abs(rect.top - controls[0].top) <= 2) }
+      })
+      assert.ok(layout.inside, `演示场景控件在 ${width}px 不得溢出`)
+      if (width === 1440) {
+        assert.ok(layout.aligned, '桌面选择器及操作按钮应同行对齐')
+        assert.ok(layout.height <= 120, '桌面演示场景工具条应保持紧凑')
+      }
+    }
+    await scenarioPage.setViewportSize({ width: 1440, height: 900 })
     // Element Plus overlays its readonly combobox input with the selected label.
     // Click the visible label, which is the actual pointer target.
     await control.getByText('默认综合场景', { exact: true }).click()
     await scenarioPage.getByRole('option', { name: 'OSS 迁移积压' }).click()
-    await control.getByRole('button', { name: '应用场景' }).click()
+    const apply = control.getByRole('button', { name: '应用场景' })
+    const dialog = scenarioPage.getByRole('dialog', { name: '切换演示场景' })
+    const dialogShell = dialog.locator('.mrr-dialog-shell--business')
+    const originalDocument = await scenarioPage.evaluate(() => performance.timeOrigin)
+    for (const dismissal of ['cancel', 'escape', 'close']) {
+      await apply.click()
+      await dialog.waitFor({ timeout: 5000 })
+      await dialogShell.waitFor({ timeout: 5000 })
+      assert.ok((await dialog.textContent()).includes('OSS 迁移积压'), '确认前应显示目标场景')
+      if (dismissal === 'cancel') {
+        await dialog.getByRole('button', { name: '取消', exact: true }).click()
+      }
+      else if (dismissal === 'escape') {
+        await scenarioPage.keyboard.press('Escape')
+      }
+      else {
+        await dialog.locator('.el-dialog__headerbtn').click()
+      }
+      await dialog.waitFor({ state: 'hidden' })
+      assert.equal(await scenarioPage.evaluate(() => performance.timeOrigin), originalDocument, '取消不得重载')
+      assert.equal(await scenarioPage.evaluate(() => localStorage.getItem('mrr:pages:scenario:v1')), null, '取消不得写入场景')
+      await scenarioPage.locator('.mrr-dialog-mask:visible').waitFor({ state: 'hidden', timeout: 5000 })
+    }
+    await scenarioPage.setViewportSize({ width: 390, height: 844 })
+    await apply.click()
+    await dialog.waitFor({ timeout: 5000 })
+    await dialogShell.waitFor({ timeout: 5000 })
+    const dialogBounds = await dialogShell.boundingBox()
+    assert.ok(dialogBounds && dialogBounds.x >= 0 && dialogBounds.x + dialogBounds.width <= 391, '窄屏确认框不得超出视口')
+    await dialog.getByRole('button', { name: '取消', exact: true }).click()
+    await dialog.waitFor({ state: 'hidden' })
+    await scenarioPage.setViewportSize({ width: 1440, height: 900 })
+    await apply.click()
     await Promise.all([
       scenarioPage.waitForEvent('load'),
-      scenarioPage.getByRole('button', { name: '确认重新加载' }).click(),
+      dialog.getByRole('button', { name: '确认重新加载' }).click(),
     ])
     await control.waitFor({ timeout: 20000 })
     assert.equal(await scenarioPage.evaluate(() => localStorage.getItem('mrr:pages:scenario:v1')), 'migration-backlog')
@@ -707,9 +757,12 @@ async function smokePagesDemo() {
     await control.waitFor({ timeout: 20000 })
     assert.equal((await scenarioStats()).data.migratedCount, 0)
     await control.getByRole('button', { name: '恢复默认' }).click()
+    const restoreDialog = scenarioPage.getByRole('dialog', { name: '恢复默认场景' })
+    await restoreDialog.waitFor({ timeout: 5000 })
+    assert.ok((await restoreDialog.textContent()).includes('默认综合场景'))
     await Promise.all([
       scenarioPage.waitForEvent('load'),
-      scenarioPage.getByRole('button', { name: '确认重新加载' }).click(),
+      restoreDialog.getByRole('button', { name: '确认重新加载' }).click(),
     ])
     await control.waitFor({ timeout: 20000 })
     assert.equal(await scenarioPage.evaluate(() => localStorage.getItem('mrr:pages:scenario:v1')), null)

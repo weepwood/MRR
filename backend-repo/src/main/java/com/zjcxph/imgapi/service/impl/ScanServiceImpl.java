@@ -11,15 +11,18 @@ import com.zjcxph.imgapi.mapper.ScanMapper;
 import com.zjcxph.imgapi.service.ScanService;
 import com.zjcxph.imgapi.service.ImageTypeService;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
+import com.zjcxph.imgapi.utils.ArchiveImageReadGuard;
 import com.zjcxph.imgapi.utils.PaginationUtils;
-import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.CacheManager;
+import com.zjcxph.imgapi.config.ScanQueryCacheInvalidation;
 import org.springframework.cache.annotation.Cacheable;
-import org.springframework.cache.annotation.Caching;
 import org.springframework.stereotype.Service;
 import com.zjcxph.imgapi.security.MedicalAccess;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import static com.zjcxph.imgapi.dto.resp.ArchiveLookupResult.FallbackReason.ARCHIVE_HAS_NO_LINKED_SCANS;
@@ -36,21 +39,28 @@ public class ScanServiceImpl implements ScanService {
     private final ImageTypeService imageTypes;
 
     private final MedicalAccess medicalAccess;
+    private final CacheManager cacheManager;
 
-    public ScanServiceImpl(ScanMapper scanMapper,ImageTypeService imageTypes, MedicalAccess medicalAccess) {
+    public ScanServiceImpl(ScanMapper scanMapper,ImageTypeService imageTypes, MedicalAccess medicalAccess, CacheManager cacheManager) {
         this.scanMapper = scanMapper;
         this.medicalAccess = medicalAccess;
+        this.cacheManager = cacheManager;
         this.imageTypes=imageTypes;
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ArchiveExportSummary getLinkedArchiveExportSummaryByCode(
             String normalizedBah, String bahSearchCode, String normalizedSjh, String sjhSearchCode) {
+        ArchiveImageReadGuard.requireValidSelector(normalizedBah,normalizedSjh);
+        // Budget estimate only. The actual export must re-read and validate every row.
         // Share the existing exact/compatible resolution and candidate ambiguity checks.
         ArchiveResolution resolution = resolveArchiveId(normalizedBah, bahSearchCode, normalizedSjh, sjhSearchCode);
         if (resolution.archiveId() == null) return null;
         ArchiveExportSummary summary = scanMapper.summarizeActiveByArchiveId(resolution.archiveId());
-        return summary != null && summary.itemCount() > 0 ? summary : null;
+        if (summary == null || summary.itemCount() == 0) return null;
+        requireCompleteLinks(resolution.archiveId(), normalizedBah, normalizedSjh);
+        return summary;
     }
 
     @Override
@@ -59,6 +69,7 @@ public class ScanServiceImpl implements ScanService {
             key = "#normalizedCode + ':' + #searchCode",
             sync = true
     )
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ArchiveLookupResult getImageLookupByBAH(String normalizedCode, String searchCode) {
         return performLookup(
                 normalizedCode,
@@ -75,6 +86,7 @@ public class ScanServiceImpl implements ScanService {
             key = "#normalizedBah + ':' + #bahSearchCode + ':' + #normalizedSjh + ':' + #sjhSearchCode",
             sync = true
     )
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ArchiveLookupResult getImageLookupByCode(
             String normalizedBah,
             String bahSearchCode,
@@ -97,6 +109,7 @@ public class ScanServiceImpl implements ScanService {
 
     @Override
     @Cacheable(value = "scanByBah", cacheResolver = "scanQueryCacheResolver", key = "#normalizedCode + ':' + #searchCode", sync = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<Scan> getImageListByBAH(String normalizedCode, String searchCode) {
         return performLookup(
                 normalizedCode,
@@ -113,6 +126,7 @@ public class ScanServiceImpl implements ScanService {
             key = "#normalizedBah + ':' + #bahSearchCode + ':' + #normalizedSjh + ':' + #sjhSearchCode",
             sync = true
     )
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<Scan> getImageListByCode(
             String normalizedBah,
             String bahSearchCode,
@@ -123,6 +137,7 @@ public class ScanServiceImpl implements ScanService {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<Scan> getFreshImageListByCode(String normalizedBah, String bahSearchCode,
                                              String normalizedSjh, String sjhSearchCode) {
         return performLookup(
@@ -140,6 +155,25 @@ public class ScanServiceImpl implements ScanService {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<Scan> getFreshExportImagesByCode(String normalizedBah, String bahSearchCode,
+                                                String normalizedSjh, String sjhSearchCode, int maxItems) {
+        ArchiveImageReadGuard.requireValidSelector(normalizedBah, normalizedSjh);
+        ArchiveImageReadGuard.requireExportBudget(0, maxItems);
+        long probe = maxItems == 0 ? 0L : maxItems + 1L;
+        return performLookup(normalizedBah, bahSearchCode, normalizedSjh, sjhSearchCode,
+                id -> checkedExportRows(scanMapper.findExportByArchiveId(id, probe), maxItems),
+                () -> checkedExportRows(scanMapper.findExportByCode(normalizedBah, bahSearchCode,
+                        normalizedSjh, sjhSearchCode, probe), maxItems)).scans();
+    }
+
+    private List<Scan> checkedExportRows(List<Scan> rows, int maxItems) {
+        if (rows == null) throw new BusinessException(409, "影像查询结果异常，请重新核实");
+        ArchiveImageReadGuard.requireExportBudget(rows.size(), maxItems);
+        return rows;
+    }
+
+    @Override
     public List<PathDO> getImagePathList(List<String> ids) {
         return scanMapper.getImagePathList(ids);
     }
@@ -154,29 +188,17 @@ public class ScanServiceImpl implements ScanService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    @Caching(evict = {
-            @CacheEvict(value = "scanByBah", allEntries = true),
-            @CacheEvict(value = "scanByCode", allEntries = true),
-            @CacheEvict(value = "scanLookupByBah", allEntries = true),
-            @CacheEvict(value = "scanLookupByCode", allEntries = true),
-            @CacheEvict(value = "scanById", key = "#id")
-    })
     public int updateImageType(Integer id, Integer type) {
         return imageTypes.manual(id,type);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    @Caching(evict = {
-            @CacheEvict(value = "scanByBah", allEntries = true),
-            @CacheEvict(value = "scanByCode", allEntries = true),
-            @CacheEvict(value = "scanLookupByBah", allEntries = true),
-            @CacheEvict(value = "scanLookupByCode", allEntries = true)
-    })
     public Scan create(Scan scan) {
         medicalAccess.requireCurrentWrite("record:edit");
         normalizeStoredCodes(scan);
         if (scanMapper.insert(scan) > 0) {
+            ScanQueryCacheInvalidation.afterCommit(cacheManager);
             // archive_id 由数据库触发器解析，重新读取以返回数据库最终状态。
             return scanMapper.findById(scan.getId());
         }
@@ -185,32 +207,21 @@ public class ScanServiceImpl implements ScanService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    @Caching(evict = {
-            @CacheEvict(value = "scanByBah", allEntries = true),
-            @CacheEvict(value = "scanByCode", allEntries = true),
-            @CacheEvict(value = "scanLookupByBah", allEntries = true),
-            @CacheEvict(value = "scanLookupByCode", allEntries = true),
-            @CacheEvict(value = "scanById", key = "#id")
-    })
     public boolean softDeleteById(Integer id) {
         medicalAccess.requireCurrentWrite("record:edit");
-        return scanMapper.softDeleteById(id) > 0;
+        boolean deleted = scanMapper.softDeleteById(id) > 0;
+        if (deleted) ScanQueryCacheInvalidation.afterCommit(cacheManager);
+        return deleted;
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    @Caching(evict = {
-            @CacheEvict(value = "scanByBah", allEntries = true),
-            @CacheEvict(value = "scanByCode", allEntries = true),
-            @CacheEvict(value = "scanLookupByBah", allEntries = true),
-            @CacheEvict(value = "scanLookupByCode", allEntries = true),
-            @CacheEvict(value = "scanById", key = "#scan.id")
-    })
     public Scan update(Scan scan) {
         medicalAccess.requireCurrentWrite("record:edit");
         normalizeStoredCodes(scan);
         if (scan.getBtype()!=null) imageTypes.manual(scan.getId(),scan.getBtype());
         if (scanMapper.update(scan) > 0) {
+            ScanQueryCacheInvalidation.afterCommit(cacheManager);
             // 数据库可能根据新的 BAH/SJH 更新 archive_id，返回持久化后的完整记录。
             return scanMapper.findById(scan.getId());
         }
@@ -322,12 +333,26 @@ public class ScanServiceImpl implements ScanService {
         return scanMapper.countByCondition(prepareSearchRequest(request));
     }
 
+    private void requireCompleteLinks(long archiveId, String bah, String sjh) {
+        boolean shelf = sjh != null && !sjh.isBlank();
+        String code = MedicalRecordCodeUtils.toSearchTerm(shelf ? sjh : bah);
+        ArchiveImageReadGuard.requireCompleteLinks(scanMapper.hasOutsideActiveScan(archiveId, shelf, code));
+    }
+
     private ArchiveLookupResult performLookup(
             String normalizedBah,
             String bahSearchCode,
             String normalizedSjh,
             String sjhSearchCode,
             Supplier<List<Scan>> legacyQuery
+    ) {
+        return performLookup(normalizedBah, bahSearchCode, normalizedSjh, sjhSearchCode,
+                scanMapper::findActiveByArchiveId, legacyQuery);
+    }
+
+    private ArchiveLookupResult performLookup(
+            String normalizedBah, String bahSearchCode, String normalizedSjh, String sjhSearchCode,
+            Function<Long, List<Scan>> linkedQuery, Supplier<List<Scan>> legacyQuery
     ) {
         ArchiveResolution resolution = resolveArchiveId(
                 normalizedBah,
@@ -337,8 +362,13 @@ public class ScanServiceImpl implements ScanService {
         );
 
         if (resolution.archiveId() != null) {
-            List<Scan> linkedScans = safeList(scanMapper.findActiveByArchiveId(resolution.archiveId()));
+            List<Scan> linkedScans = safeList(linkedQuery.apply(resolution.archiveId()));
             if (!linkedScans.isEmpty()) {
+                if (linkedScans.stream().anyMatch(scan -> scan == null || !resolution.archiveId().equals(scan.getArchiveId()))) {
+                    throw new BusinessException(409, "影像关联与主档不一致，请联系管理员");
+                }
+                ArchiveImageReadGuard.requireMatchingImages(linkedScans,normalizedBah,normalizedSjh);
+                requireCompleteLinks(resolution.archiveId(), normalizedBah, normalizedSjh);
                 return ArchiveLookupResult.fastPath(
                         linkedScans,
                         resolution.strategy(),
@@ -350,10 +380,10 @@ public class ScanServiceImpl implements ScanService {
         ArchiveLookupResult.FallbackReason fallbackReason = resolution.archiveId() == null
                 ? ARCHIVE_NOT_FOUND
                 : ARCHIVE_HAS_NO_LINKED_SCANS;
-        if (resolution.archiveId() != null && scanMapper.countArchiveCandidates(bahSearchCode, sjhSearchCode) > 1) {
-            throw new BusinessException(409, "编号匹配存在歧义，请使用准确上架号并联系管理员");
-        }
         List<Scan> fallbackScans = safeList(legacyQuery.get());
+        if (fallbackScans.stream().anyMatch(java.util.Objects::isNull)) {
+            throw new BusinessException(409, "影像查询结果不完整，请重新核实");
+        }
         boolean belongsToOtherArchive = resolution.archiveId() != null && fallbackScans.stream()
                 .anyMatch(scan -> scan.getArchiveId() != null && !resolution.archiveId().equals(scan.getArchiveId()));
         boolean ambiguousUnlinkedBah = fallbackScans.stream().filter(scan -> scan.getArchiveId() == null)
@@ -367,6 +397,7 @@ public class ScanServiceImpl implements ScanService {
         if (fallbackScans.isEmpty()) {
             return ArchiveLookupResult.notFound(fallbackReason, resolution.archiveId());
         }
+        ArchiveImageReadGuard.requireMatchingImages(fallbackScans,normalizedBah,normalizedSjh);
         return ArchiveLookupResult.fallback(fallbackScans, fallbackReason, resolution.archiveId());
     }
 
@@ -377,12 +408,12 @@ public class ScanServiceImpl implements ScanService {
             String sjhSearchCode
     ) {
         Long archiveId = scanMapper.resolveArchiveId(normalizedBah, normalizedSjh);
-        if (archiveId != null) {
-            return new ArchiveResolution(archiveId, ARCHIVE_ID_EXACT);
-        }
-
+        // Exact raw-code resolution must not bypass the existing normalized-key ambiguity check.
         if (scanMapper.countArchiveCandidates(bahSearchCode, sjhSearchCode) > 1) {
             throw new BusinessException(409, "编号匹配存在歧义，请使用准确上架号并联系管理员");
+        }
+        if (archiveId != null) {
+            return new ArchiveResolution(archiveId, ARCHIVE_ID_EXACT);
         }
 
         if (normalizedSjh != null && !normalizedSjh.isBlank()) {

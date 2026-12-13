@@ -28,7 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @MybatisTest
-@Import({TabularImportFileReader.class, PatientImportService.class, StatisticsDataExchangeService.class,
+@Import({TabularImportFileReader.class, PatientImportService.class, com.zjcxph.imgapi.service.PatientService.class, StatisticsDataExchangeService.class,
         ArchiveBoxDataExchangeService.class, ScanDataExchangeService.class, DataExchangeExportService.class})
 @ImportAutoConfiguration(FlywayAutoConfiguration.class)
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -82,6 +82,291 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
         assertThat(jdbc.queryForMap("select bah, name, idcard, department from app.mr_patient"))
                 .containsEntry("bah", bah).containsEntry("name", "=1+2")
                 .containsEntry("idcard", syntheticId).containsEntry("department", department);
+    }
+
+    @Test
+    void patientShelfOptionalAndDistinctWithoutAutomaticLink() throws Exception {
+        String header = PATIENT_HEADERS.stripTrailing() + ",sjh\n";
+        String row = "10000001,Synthetic,,,,,,";
+        var result = patients.importPatients(csv(header + row + ",000456\n" + row + ",000457\n"), false);
+        assertThat(result.canImport()).isTrue();
+        assertThat(result.insertedRows()).isEqualTo(2);
+        assertThat(jdbc.queryForList("select sjh from app.mr_patient order by id",String.class)).containsExactly("000456","000457");
+        assertThat(jdbc.queryForObject("select count(*) from app.mr_patient where archive_id is not null",Long.class)).isZero();
+        assertThat(patients.importPatients(csv(PATIENT_HEADERS+row+"\n"),false).duplicateRows()).isEqualTo(1);
+        assertThat(patients.importPatients(csv(header+row+",000456\n"),false).insertedRows()).isZero();
+        assertThat(patients.importPatients(csv(header+row+",9e5\n"),false).canImport()).isFalse();
+        assertThat(count("mr_patient")).isEqualTo(2);
+        StringWriter output = new StringWriter();
+        exports.exportPatients(null,output);
+        assertThat(output.toString()).contains("chuangwei,sjh", "'000456", "'000457").doesNotContain("archive_id");
+    }
+
+    @Autowired private com.zjcxph.imgapi.service.PatientService patientEditor;
+    @Autowired private com.zjcxph.imgapi.mapper.SearchMapper patientMapper;
+
+    @Test
+    void patientEditPreservesOmittedShelfAndRejectsLinkedRecord() {
+        Integer id = jdbc.queryForObject("insert into app.mr_patient(bah,sjh) values ('10000001','000456') returning id",Integer.class);
+        var request = new com.zjcxph.imgapi.dto.req.PatientUpdateRequest();
+        request.setBah("10000001");
+        assertThat(patientEditor.update(id,request).getSjh()).isEqualTo("000456");
+        request.setSjh("000457");
+        assertThat(patientEditor.update(id,request).getSjh()).isEqualTo("000457");
+        request.setSjh("9223372036854775808");
+        assertThatThrownBy(()->patientEditor.update(id,request)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("上架号");
+        request.setSjh("");
+        assertThat(patientEditor.update(id,request).getSjh()).isNull();
+        Long archive = jdbc.queryForObject("insert into app.mr_archive(bah,sjh) values ('10000001','457') returning id",Long.class);
+        jdbc.update("update app.mr_patient set archive_id=?,sjh='000457' where id=?",archive,id);
+        assertThat(patientMapper.findPatientByIdForUpdate(id).getArchiveId()).isEqualTo(archive);
+        String snapshot=jdbc.queryForObject("select to_jsonb(p)::text from app.mr_patient p where id=?",String.class,id);
+        assertThatThrownBy(()->patientEditor.update(id,request)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("关联");
+        var row = patientMapper.findPatientById(id);
+        row.setSjh("000458");
+        assertThat(patientMapper.updatePatient(row)).isZero();
+        assertThat(jdbc.queryForObject("select to_jsonb(p)::text from app.mr_patient p where id=?",String.class,id)).isEqualTo(snapshot);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void firstStatisticsRegistrationCannotRewritePaddedMasterBah(boolean preview) throws Exception {
+        jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('00000781','781')");
+        var result = statistics.importStatistics(csv(STATISTICS_HEADERS
+                + "782,C01,U01,2026-01-02,synthetic,10,782,other,,,\n"
+                + "781,C01,U01,2026-01-02,synthetic,12,781,alias,,,\n"),preview);
+        assertThat(result.canImport()).isFalse();
+        assertThat(result.errors()).extracting("rowNumber").containsExactly(3);
+        assertThat(result.errors().getFirst().value()).isEmpty();
+        assertThat(count("mr_statistics")).isZero();
+        assertThat(jdbc.queryForObject("SELECT bah FROM app.mr_archive",String.class)).isEqualTo("00000781");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void statisticsCannotChooseAmongRepeatedRegistrations(boolean preview) throws Exception {
+        jdbc.update("INSERT INTO app.mr_statistics(bah,sjh,pages) VALUES ('783','783',1),('783','783',2)");
+        var result = statistics.importStatistics(csv(STATISTICS_HEADERS
+                + "783,C01,U01,2026-01-02,synthetic,12,783,duplicate,,,\n"),preview);
+        assertThat(result.canImport()).isFalse();
+        assertThat(result.errors()).extracting("rowNumber").containsExactly(2);
+        assertThat(jdbc.queryForList("SELECT pages FROM app.mr_statistics ORDER BY pages",Integer.class))
+                .containsExactly(1,2);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void partialStatisticsChangeCannotRepublishDivergentMasterFields(boolean preview) throws Exception {
+        String original = "786,C01,U01,2026-01-02,synthetic,12,786,first,dept,P01,2026-01-01\n";
+        assertThat(statistics.importStatistics(csv(STATISTICS_HEADERS + original), false).insertedRows()).isOne();
+        jdbc.update("UPDATE app.mr_archive SET patient_name='reviewed' WHERE sjh='786'");
+        var before = jdbc.queryForMap("SELECT * FROM app.mr_archive WHERE sjh='786'");
+        var result = statistics.importStatistics(csv(STATISTICS_HEADERS
+                + "787,C01,U01,2026-01-02,synthetic,12,787,other,,,\n"
+                + original.replace(",12,", ",13,")), preview);
+        assertThat(result.canImport()).isFalse();
+        assertThat(result.errors()).extracting("rowNumber").containsExactly(3);
+        assertThat(result.errors().getFirst().value()).isEmpty();
+        assertThat(count("mr_statistics")).isOne();
+        assertThat(count("mr_archive")).isOne();
+        assertThat(jdbc.queryForObject("SELECT pages FROM app.mr_statistics", Integer.class)).isEqualTo(12);
+        assertThat(jdbc.queryForMap("SELECT * FROM app.mr_archive WHERE sjh='786'")).isEqualTo(before);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void firstRegistrationMustNotReplaceExistingMasterMetadata(boolean preview) throws Exception {
+        jdbc.update("INSERT INTO app.mr_archive(bah,sjh,page_count) VALUES ('788','788',44)");
+        var result = statistics.importStatistics(csv(STATISTICS_HEADERS
+                + "788,C01,U01,2026-01-02,synthetic,12,788,first,,,\n"), preview);
+        assertThat(result.canImport()).isFalse();
+        assertThat(result.errors()).extracting("rowNumber").containsExactly(2);
+        assertThat(count("mr_statistics")).isZero();
+        assertThat(jdbc.queryForObject("SELECT page_count FROM app.mr_archive", Integer.class)).isEqualTo(44);
+    }
+
+    @Test
+    void eachProjectionFieldIndependentlyBlocksFirstRegistration() throws Exception {
+        jdbc.update("""
+                INSERT INTO app.mr_archive(bah,sjh,patient_id,patient_name,inpatient_department,
+                        device_id,operator_no,archive_type,archive_date,discharge_date,page_count)
+                SELECT n::text,n::text,
+                       CASE WHEN n=801 THEN 'otherId' END, CASE WHEN n=802 THEN 'otherName' END,
+                       CASE WHEN n=803 THEN 'otherDept' END, CASE WHEN n=804 THEN 'otherDevice' END,
+                       CASE WHEN n=805 THEN 'otherOperator' END, CASE WHEN n=806 THEN 'otherType' END,
+                       CASE WHEN n=807 THEN date '2026-02-01' END,
+                       CASE WHEN n=808 THEN date '2026-01-31' END, CASE WHEN n=809 THEN 44 END
+                FROM generate_series(801,809) n
+                """);
+        StringBuilder file = new StringBuilder(STATISTICS_HEADERS);
+        for (int n = 801; n <= 809; n++) {
+            file.append(n).append(",C01,U01,2026-01-02,synthetic,12,").append(n)
+                    .append(",first,dept,P01,2026-01-01\n");
+        }
+        var result = statistics.importStatistics(csv(file.toString()), false);
+        assertThat(result.canImport()).isFalse();
+        assertThat(result.errors()).extracting("rowNumber").containsExactly(2,3,4,5,6,7,8,9,10);
+        assertThat(count("mr_statistics")).isZero();
+    }
+
+    @Test
+    void correctionMatchingMasterAndNullInputDoNotOverwriteReviewedFields() throws Exception {
+        String original = "789,C01,U01,2026-01-02,synthetic,12,789,first,dept,P01,2026-01-01\n";
+        assertThat(statistics.importStatistics(csv(STATISTICS_HEADERS + original), false).insertedRows()).isOne();
+        jdbc.update("UPDATE app.mr_archive SET patient_name='reviewed', device_id='verified' WHERE sjh='789'");
+        String corrected = "789,,U01,2026-01-02,synthetic,13,789,reviewed,dept,P01,2026-01-01\n";
+        var result = statistics.importStatistics(csv(STATISTICS_HEADERS + corrected), false);
+        assertThat(result.canImport()).isTrue();
+        assertThat(result.updatedRows()).isOne();
+        assertThat(jdbc.queryForMap("SELECT patient_name,device_id,page_count FROM app.mr_archive"))
+                .containsEntry("patient_name", "reviewed").containsEntry("device_id", "verified")
+                .containsEntry("page_count", 13);
+        assertThat(jdbc.queryForMap("SELECT patientname,cid FROM app.mr_statistics"))
+                .containsEntry("patientname", "reviewed").containsEntry("cid", null);
+    }
+
+    @Test
+    void identicalStatisticsReplayDoesNotOverwriteLaterMasterCorrections() throws Exception {
+        String first = "784,C01,U01,2026-01-02,synthetic,12,784,first,,,\n";
+        String second = "785,C02,U02,2026-01-02,synthetic,13,785,second,,,\n";
+        assertThat(statistics.importStatistics(csv(STATISTICS_HEADERS+first+second),false).insertedRows()).isEqualTo(2);
+        jdbc.update("UPDATE app.mr_archive SET patient_name='reviewed',updated_at='2001-01-01' WHERE sjh='784'");
+        var before = jdbc.queryForMap("SELECT * FROM app.mr_archive WHERE sjh='784'");
+        var replay = statistics.importStatistics(csv(STATISTICS_HEADERS+first+second.replace(",13,",",14,")),false);
+        assertThat(replay.updatedRows()).isEqualTo(2);
+        assertThat(jdbc.queryForMap("SELECT * FROM app.mr_archive WHERE sjh='784'")).isEqualTo(before);
+        assertThat(jdbc.queryForObject("SELECT pages FROM app.mr_statistics WHERE sjh='785'",Integer.class)).isEqualTo(14);
+    }
+
+    private static final String SCAN_HEADERS = "sjh,bah,brxh,folder,filename,btype,filesize\n";
+    private static final String PADDED_PAGES = "00000721,721,,synthetic,first.jpg,1,10\n"
+            + "00000721,00000721,,synthetic,second.jpg,1,10\n";
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aliasesCannotChooseARawBahForNewOrIncompleteMaster(boolean dryRun) throws Exception {
+        jdbc.update("INSERT INTO app.mr_archive(sjh) VALUES ('00000722')");
+        var result = scans.importScans(csv(SCAN_HEADERS + PADDED_PAGES
+                + "00000722,00000722,,synthetic,third.jpg,1,10\n"
+                + "00000722,722,,synthetic,fourth.jpg,1,10\n"
+                + "00000723,723,,synthetic,ok.jpg,1,10\n"), dryRun);
+        assertThat(result.canImport()).isFalse();
+        assertThat(result.errors()).extracting("rowNumber").containsExactly(2,3,4,5);
+        assertThat(result.errors()).allSatisfy(e -> assertThat(e.value()).isEmpty());
+        assertThat(count("mr_archive")).isOne();
+        assertThat(jdbc.queryForObject("SELECT bah FROM app.mr_archive",String.class)).isNull();
+        assertThat(count("mr_scan")).isZero();
+    }
+
+    @Test
+    void establishedMasterPreservesItsRawBahAndRevisionAcrossImports() throws Exception {
+        var original = jdbc.queryForMap("""
+                INSERT INTO app.mr_archive(sjh,bah,updated_at) VALUES ('00000721','0721','2001-01-01')
+                RETURNING id,bah,updated_at
+                """);
+        var pages = csv(SCAN_HEADERS + PADDED_PAGES);
+        assertThat(scans.importScans(pages,true).canImport()).isTrue();
+        assertThat(scans.importScans(pages,false).insertedRows()).isEqualTo(2);
+        assertThat(scans.importScans(pages,false).duplicateRows()).isEqualTo(2);
+        var box = csv("bah,sjh,box_no,expected_box_no,status,remark\n721,00000721,A,A,NORMAL,\n");
+        assertThat(boxes.importArchiveBoxes(box,false).insertedRows()).isOne();
+        assertThat(jdbc.queryForMap("SELECT id,bah,updated_at FROM app.mr_archive")).isEqualTo(original);
+        assertThat(jdbc.queryForList("SELECT bah FROM app.mr_scan ORDER BY filename",String.class))
+                .containsExactly("721","00000721");
+        assertThat(jdbc.queryForList("SELECT archive_id FROM app.mr_scan UNION SELECT archive_id FROM app.mr_archive_box_record",Long.class))
+                .containsExactly((Long)original.get("id"));
+    }
+
+    @Test
+    void oneObservedRawBahCanFillAnEmptyMasterWithoutRewritingPages() throws Exception {
+        jdbc.update("INSERT INTO app.mr_archive(sjh) VALUES ('00000724')");
+        var pages = csv(SCAN_HEADERS + "00000724,,,synthetic,first.jpg,1,10\n"
+                + "00000724,00724,,synthetic,second.jpg,1,10\n"
+                + "00000724,00724,,synthetic,third.jpg,1,10\n"
+                + "00000725,,,synthetic,last.jpg,1,10\n");
+        assertThat(scans.importScans(pages,false).insertedRows()).isEqualTo(4);
+        assertThat(jdbc.queryForList("SELECT bah FROM app.mr_archive ORDER BY sjh",String.class))
+                .containsExactly("00724",null);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mr_scan WHERE bah IS NULL AND archive_id IS NOT NULL",Long.class)).isEqualTo(2);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void sameFilePathCannotMoveAnImageToANewMaster(boolean dryRun) throws Exception {
+        String header = "sjh,bah,brxh,folder,filename,btype,filesize\n";
+        assertThat(scans.importScans(csv(header+"7000001,10000001,,synthetic,page.jpg,1,10\n"),false).insertedRows()).isOne();
+        var before = jdbc.queryForMap("SELECT archive_id,bah,sjh,btype,file_size FROM app.mr_scan");
+        var result = scans.importScans(csv(header+"7000002,10000002,,synthetic,new.jpg,1,10\n"
+                +"7000003,10000003,,synthetic,page.jpg,2,20\n"),dryRun);
+        assertThat(result.canImport()).isFalse();
+        assertThat(result.errors()).extracting("rowNumber").containsExactly(3);
+        assertThat(result.errors().getFirst().value()).isEmpty();
+        assertThat(count("mr_archive")).isOne();
+        assertThat(jdbc.queryForMap("SELECT archive_id,bah,sjh,btype,file_size FROM app.mr_scan")).isEqualTo(before);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void boxImportCannotReplaceAnExistingForeignLink(boolean dryRun) throws Exception {
+        long other = jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000001','7000001') RETURNING id",Long.class);
+        jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000002','7000002')");
+        jdbc.update("INSERT INTO app.mr_archive_box_record(bah,sjh,box_no) VALUES ('10000002','7000002','A')");
+        jdbc.update("UPDATE app.mr_archive_box_record SET archive_id=?",other);
+        var result = boxes.importArchiveBoxes(csv("bah,sjh,box_no,expected_box_no,status,remark\n"
+                +"10000003,7000003,C,C,NORMAL,\n10000002,7000002,B,B,NORMAL,\n"),dryRun);
+        assertThat(result.canImport()).isFalse();
+        assertThat(result.errors()).extracting("rowNumber").containsExactly(3);
+        assertThat(result.errors().getFirst().value()).isEmpty();
+        assertThat(count("mr_archive")).isEqualTo(2);
+        assertThat(jdbc.queryForMap("SELECT archive_id,box_no FROM app.mr_archive_box_record"))
+                .containsEntry("archive_id",other).containsEntry("box_no","A");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void implicitLowShelfMustAgreeWithCanonicalResolution(boolean dryRun) throws Exception {
+        jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('7421',NULL),('10000421','00007421')");
+        var scan = scans.importScans(csv("sjh,bah,brxh,folder,filename,btype,filesize\n,7421,,synthetic,1.jpg,0,10\n"),dryRun);
+        var box = boxes.importArchiveBoxes(csv("bah,sjh,box_no,expected_box_no,status,remark\n7421,,A,A,NORMAL,\n"),dryRun);
+        for (var result : java.util.List.of(scan,box)) {
+            assertThat(result.canImport()).isFalse();
+            assertThat(result.errors()).extracting("rowNumber").containsExactly(2);
+        }
+        assertThat(count("mr_scan")).isZero();
+        assertThat(count("mr_archive_box_record")).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void newStatisticsAnchorCannotDuplicateAnImplicitOrExplicitShelf(boolean dryRun) throws Exception {
+        jdbc.update("INSERT INTO app.mr_archive(bah) VALUES ('8421')");
+        jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000422','8422')");
+        var result = statistics.importStatistics(csv(STATISTICS_HEADERS
+                + "00008421,C01,U01,2024-02-29,合成病案,1,,合成患者,,,\n"
+                + "8422,C01,U01,2024-02-29,合成病案,1,,合成患者,,,\n"),dryRun);
+        assertThat(result.canImport()).isFalse();
+        assertThat(result.errors()).extracting("rowNumber").containsExactly(2,3);
+        assertThat(count("mr_statistics")).isZero();
+        assertThat(count("mr_archive")).isEqualTo(2);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void existingIdentityCannotBeReplacedByStatisticsOrDuplicatedByImport(boolean dryRun) throws Exception {
+        jdbc.update("INSERT INTO app.mr_statistics(bah,sjh,pages) VALUES ('10000421','00008421',2)");
+        var result = statistics.importStatistics(csv(STATISTICS_HEADERS
+                + "10000422,C01,U01,2024-02-29,合成病案,1,00008421,合成患者,,,\n"), dryRun);
+        assertThat(result.canImport()).isFalse();
+        assertThat(result.errors()).singleElement().satisfies(error -> assertThat(error.rowNumber()).isEqualTo(2));
+        assertThat(jdbc.queryForObject("SELECT bah FROM app.mr_archive",String.class)).isEqualTo("10000421");
+        assertThat(jdbc.queryForObject("SELECT pages FROM app.mr_statistics",Integer.class)).isEqualTo(2);
+        var scan = scans.importScans(csv("sjh,bah,brxh,folder,filename,btype,filesize\n8421,10000421,,synthetic,1.jpg,0,10\n"),dryRun);
+        var box = boxes.importArchiveBoxes(csv("bah,sjh,box_no,expected_box_no,status,remark\n10000421,8421,A,A,NORMAL,\n"),dryRun);
+        assertThat(scan.canImport()).isFalse();
+        assertThat(box.canImport()).isFalse();
+        assertThat(count("mr_scan")).isZero();
+        assertThat(count("mr_archive_box_record")).isZero();
+        assertThat(count("mr_archive")).isOne();
     }
 
     @ParameterizedTest

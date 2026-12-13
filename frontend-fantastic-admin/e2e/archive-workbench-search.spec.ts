@@ -30,9 +30,94 @@ test('检索与详情独立加载，修改条件取消旧结果且清空恢复�
     releaseDetail()
   }
   await expect(page.getByText('病案主档 #1', { exact: true })).toHaveCount(0)
-  await page.getByRole('button', { name: '清空检索' }).click()
+  await expect(page.getByRole('button', { name: '清空检索' })).toHaveCount(0)
+  await search.hover()
+  await page.getByRole('region', { name: '病案检索及候选' }).locator('.el-input__clear').click()
   await expect(search).toHaveValue('')
   await expect(search).toBeFocused()
   await expect(page.getByText('病案主档 #2', { exact: true })).toHaveCount(0)
   await expect(page.getByText('开始病案核对')).toBeVisible()
+})
+
+test('检索请求反馈与真实请求一致，重复 Enter 不重发且新条件可立即查询', async ({ page }) => {
+  let release!: () => void
+  let requests = 0
+  await page.route('**/api/v1/system/data-relations/archives/search?*', async (route) => {
+    const first = ++requests === 1
+    if (first) { await new Promise<void>((resolve) => { release = resolve }) }
+    await route.fulfill({ json: { code: 200, data: [] } }).catch(() => {})
+  })
+  await page.goto('/archive-workbench')
+  const input = page.getByRole('textbox', { name: '病案查询值' })
+  const button = page.getByRole('button', { name: '查询', exact: true })
+  await input.fill('26070000')
+  await button.click()
+  await expect(button).toHaveAttribute('aria-busy', 'true')
+  await expect.poll(() => requests).toBe(1)
+  try {
+    await input.press('Enter')
+    await button.press('Enter')
+    expect(requests).toBe(1)
+    await input.fill('26070001')
+    await expect(button).toHaveAttribute('aria-busy', 'false')
+    await button.click()
+    await expect.poll(() => requests).toBe(2)
+    await expect(button).toHaveAttribute('aria-busy', 'false')
+    await expect(page.getByText('当前条件未找到病案主档', { exact: true })).toBeVisible()
+  }
+  finally { release() }
+  await expect(input).toHaveValue('26070001')
+})
+test('旧工作台进入统一检索栏，字段与查询按钮对齐，窄屏无横向溢出', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/data-relations')
+  await page.getByRole('radiogroup', { name: '病案核对与数据关系' }).getByText('病案核对').click()
+  const filter = page.locator('.archive-search-filter')
+  await expect(filter).toBeVisible()
+  await expect.poll(() => filter.evaluate((el) => {
+    const boxes = [...el.querySelectorAll('.el-select__wrapper, .el-input__wrapper, .mrr-filter-bar__actions > .el-button')].map(node => node.getBoundingClientRect())
+    return boxes.length === 3 && boxes.every(b => Math.abs(b.left - boxes[0]!.left) <= 1 && Math.abs(b.width - boxes[0]!.width) <= 1 && Math.abs(b.height - boxes[0]!.height) <= 1)
+  })).toBe(true)
+  await page.setViewportSize({ width: 375, height: 900 })
+  await expect.poll(() => filter.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await expect(page.getByRole('textbox', { name: '病案查询值' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '查询', exact: true })).toBeVisible()
+})
+
+test('仅有系统读取权打开旧病案核对链接不请求单案，转到关系总览不能发起检查', async ({ page }) => {
+  await page.route('**/api/v1/auth/me', route => route.fulfill({
+    json: { code: 200, data: { id: 95, roleCode: 'READER', username: 'synthetic', status: 'active', permissions: ['system:read'] } },
+  }))
+  const requests: string[] = []
+  page.on('request', req => requests.push(new URL(req.url()).pathname))
+  await page.goto('/archive-workbench')
+  await expect(page.getByText('病案核对需要病案读取权限')).toBeVisible()
+  await expect(page.getByRole('textbox', { name: '病案查询值' })).toHaveCount(0)
+  expect(requests.some(path => path.includes('/system/data-relations/') || path.includes('/system/data-quality/'))).toBe(false)
+  await page.getByRole('link', { name: '查看关系总览' }).click()
+  await expect(page.getByRole('tab', { name: '关联覆盖' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '执行检查' })).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: '修复工单' })).toHaveCount(0)
+  expect(requests.some(path => path.includes('/data-relations/archives') || path.includes('/data-quality/issues'))).toBe(false)
+})
+
+test('只读双权限的合成病案示例使用真实 Mock 链路，统计和装箱均核对 BAH + SJH', async ({ page }) => {
+  await page.route('**/api/v1/auth/me', route => route.fulfill({
+    json: { code: 200, data: { id: 96, roleCode: 'READER', username: 'synthetic', status: 'active', permissions: ['system:read', 'record:read'] } },
+  }))
+  await page.goto('/archive-workbench')
+  await expect(page.getByRole('group', { name: '合成演示病案' }).getByRole('button')).toHaveCount(3)
+  await page.getByRole('button', { name: /常规核对 · 26070000/ }).click()
+  await expect(page.getByText('病案主档 #1', { exact: true })).toBeVisible()
+  await expect(page.getByRole('tab', { name: '统计记录 (1)' })).toBeVisible()
+  await expect(page.getByText('BAH + SJH', { exact: true }).first()).toBeVisible()
+  await page.getByRole('tab', { name: '装箱记录 (1)' }).click()
+  await expect(page.getByRole('cell', { name: 'DEMO-BOX-001' }).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: '修复工单' })).toHaveCount(0)
+  await page.getByRole('radiogroup', { name: '病案核对与数据关系' }).getByText('关系总览').click()
+  await expect(page.getByRole('tab', { name: '关联覆盖' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '执行检查' })).toHaveCount(0)
+  await page.goBack()
+  await expect(page.getByRole('textbox', { name: '病案查询值' })).toHaveValue('')
+  await expect(page.getByText('病案主档 #1', { exact: true })).toHaveCount(0)
 })

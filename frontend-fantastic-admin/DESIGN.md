@@ -158,6 +158,8 @@ tokens.css（语义令牌，唯一数值源）
 
 实际公式与上下限见 tokens.css，不复制成新常量。
 
+圆角嵌套、图标底座比例、内缩间距与视觉验收的专项候选见[圆角与嵌套几何设计规范](../docs/design/radius-geometry-standard.md)。该方案复用现有令牌；共享卡片与分段控件已实施，紧密嵌套按真实内缩派生内圆角，普通菜单按内缩与描边派生行圆角；独立图标底座保留语义圆角。详见专项实施记录。
+
 **G2 连续圆角**（`app.radiusShape = squircle`，`corner-shape: squircle`）只改圆角内侧曲率，不改大小，Chrome/Edge 139+ 之外自动降级为圆弧。它只适用于圆角矩形。开关、滑块、正圆、胶囊，以及由正圆零件组成的复合控件，通过 `--mrr-corner: round` 连同子树退出。新增同类元素沿用 `*-dot` / `*avatar*` / `*swatch` / `*spinner` / `*-marker` 命名，或加 `data-corner="round"`。开关使用唯一 `.el-switch`，迁移期间滑块 `.el-slider/.fa-slider` 均需登记。详见 [corner-shape.css](src/assets/styles/components/corner-shape.css)。
 
 <a id="elevation--depth"></a>
@@ -236,7 +238,7 @@ tokens.css（语义令牌，唯一数值源）
 
 **共享组件内置的状态动效**（页面不需要再写）：
 
-- `MrrPageShell` 的直接子区块入场：opacity + 4px 上移，stagger 依次播放，`fill-mode: backwards`，结束后不残留 transform；KeepAlive 重新激活时自动重播；嵌套壳层只播外层。
+- `MrrPageShell` 的直接子区块入场：原位提亮（初始透明度 0.56），stagger 最多延迟 60ms，`fill-mode: backwards`，全程不改变 fixed 定位基准；含独立入场的容器用 `mrr-page-enter-skip` 避免双播；KeepAlive 重新激活时自动重播；嵌套壳层只播外层。
 - `MrrStatusTag` 的「进行中」光圈：识别为运行中 / 处理中的状态自动开启（显式 `tone` 时用 `live` 控制）；状态仍由文字与语义色表达，强制颜色模式下隐藏。
 - `MrrMetricCard` 的数值更新提示：首屏不播，`value` 变化后主色浅底从数字背后淡出一次。
 - `MrrFilterBar` 的高级筛选展开 / 收起：临界阻尼弹簧（ω = 27）驱动高度，开合约 200ms，残余不足 1px 直接归位；面板的行间距与分区内边距都放在被裁剪的内容里，折叠完成切 `display: none` 不会因为丢掉一行 flex gap 而突跳。
@@ -288,7 +290,7 @@ tokens.css（语义令牌，唯一数值源）
 
 病案号、上架号按原字符串呈现，保留前导零，不加千分位。窄屏重排先定义"识别对象 → 判断状态 → 执行操作"的阅读顺序。
 
-**系统设置**沿用共享页头，标题层级与业务页对齐：页面 `h1`（22px）→ 分区 `h2`（16px / 650，32px 图标）→ 分组卡标题（14px / 650，与 `MrrSectionCard` 同档）→ 设置项标题（13px / 600）→ 说明（12px）。分组卡圆角用 `--mrr-radius-card`、内边距 `--mrr-card-inset`；分组标题样式只在 [UnifiedSettingsPage](src/views/settings/components/UnifiedSettingsPage.vue) 定义一次，各分区不再各写一份。左侧目录只显示图标和分类名；右侧逐组卡片自然滚动。保存入口固定在页头，顺序为"重新加载 → 恢复默认 → 保存设置"。保存前在弹窗中列出"旧值 → 新值"。离开时如有未保存修改，提示"保存并离开 / 放弃修改 / 取消"。界面外观与顶部抽屉共用分组标签页；全站外观同步只推送白名单键，内容未变化时不重复写服务端。
+**系统设置**沿用共享页头，标题层级与业务页对齐：页面 `h1`（22px）→ 分区 `h2`（16px / 650，40px 图标容器）→ 分组卡标题（14px / 650，与 `MrrSectionCard` 同档）→ 设置项标题（13px / 600）→ 说明（12px）。分组卡圆角用 `--mrr-radius-card`、内边距 `--mrr-card-inset`；分组标题样式只在 [UnifiedSettingsPage](src/views/settings/components/UnifiedSettingsPage.vue) 定义一次，各分区不再各写一份。左侧目录只显示图标和分类名；右侧逐组卡片自然滚动。保存入口与同步状态同处分区页头，随内容自然滚动，不悬浮遮挡表单。分区按实际面板宽度收纳操作；文档入口在宽面板按说明、地址、测试访问排列，窄面板顺序堆叠。目录规则与 OCR 规则独立保存，不与系统设置混用。服务器设置命令顺序为"重新加载 → 恢复默认 → 保存设置"。保存前在弹窗中列出"旧值 → 新值"。离开时如有未保存修改，提示"保存并离开 / 放弃修改 / 取消"。界面外观与顶部抽屉共用分组标签页；全站外观同步只推送白名单键，内容未变化时不重复写服务端。
 
 ### 3.5 换行、滚动与窄屏
 

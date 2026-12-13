@@ -36,24 +36,27 @@ for (const colorScheme of ['light', 'dark']) {
     }
     await page.setViewportSize({ width: 1440, height: 900 })
     await expect.poll(() => group.evaluate((el) => {
-      const bar = el.querySelector('.el-tabs__active-bar')!.getBoundingClientRect()
+      const track = el.matches('.el-tabs__nav') ? el : el.querySelector('.el-tabs__nav')!
+      const css = getComputedStyle(track, '::before')
       const active = el.querySelector('[aria-selected=true]')!.getBoundingClientRect()
-      return Math.abs(bar.left - active.left) <= 1 && Math.abs(bar.width - active.width) <= 1
+      const left = track.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(track).borderLeftWidth) + new DOMMatrixReadOnly(css.transform).m41
+      return track.hasAttribute('data-indicator-ready') && Math.abs(left - active.left) <= 1 && Math.abs(Number.parseFloat(css.width) - active.width) <= 1
     })).toBe(true)
     await drawer.screenshot({ path: testInfo.outputPath('drawer.png'), animations: 'disabled' })
     const motion = await group.evaluate(async (el) => {
-      const bar = el.querySelector<HTMLElement>('.el-tabs__active-bar')!
+      const track = el.matches('.el-tabs__nav') ? el : el.querySelector<HTMLElement>('.el-tabs__nav')!
+      const left = () => track.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(track).borderLeftWidth) + new DOMMatrixReadOnly(getComputedStyle(track, '::before').transform).m41
       const target = el.querySelectorAll<HTMLElement>('[role=tab]')[3]
-      const start = bar.getBoundingClientRect().left
+      const start = left()
       const end = target.getBoundingClientRect().left
       target.click()
       const samples: number[] = []
       const startTime = performance.now()
-      while (performance.now() - startTime < 260) {
+      while (performance.now() - startTime < 550) {
         await new Promise(requestAnimationFrame)
-        samples.push(bar.getBoundingClientRect().left)
+        samples.push(left())
       }
-      return { start, end, samples, final: bar.getBoundingClientRect().left }
+      return { start, end, samples, final: left() }
     })
     expect(motion.samples.some(x => x > motion.start + 2 && x < motion.end - 2)).toBe(true)
     expect(Math.abs(motion.final - motion.end)).toBeLessThanOrEqual(1)
@@ -61,9 +64,11 @@ for (const colorScheme of ['light', 'dark']) {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await tabs.first().click()
     await expect.poll(() => group.evaluate((el) => {
-      const bar = el.querySelector('.el-tabs__active-bar')!
+      const track = el.matches('.el-tabs__nav') ? el : el.querySelector('.el-tabs__nav')!
+      const css = getComputedStyle(track, '::before')
       const active = el.querySelector('[aria-selected=true]')!
-      return Math.abs(bar.getBoundingClientRect().left - active.getBoundingClientRect().left) <= 1 && Number.parseFloat(getComputedStyle(bar).transitionDuration) <= 0.01
+      const left = track.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(track).borderLeftWidth) + new DOMMatrixReadOnly(css.transform).m41
+      return Math.abs(left - active.getBoundingClientRect().left) <= 1 && Number.parseFloat(css.transitionDuration) <= 0.01
     })).toBe(true)
     await expect(drawer.getByRole('tablist', { name: '颜色主题' })).toBeVisible()
   })

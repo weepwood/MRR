@@ -29,7 +29,7 @@ export interface ClassificationSuggestion {
 }
 export interface OcrItem { scanId: number, status: string, failureCode: string | null, suggestedType: number | null }
 
-export const getRecordTypes = () => getRequest<{ value: number, label: string }[]>('/api/v1/medical-record-types')
+export const getRecordTypes = (signal?: AbortSignal) => signal ? getRequest<{ value: number, label: string }[]>('/api/v1/medical-record-types', { signal, skipGlobalError: true }) : getRequest<{ value: number, label: string }[]>('/api/v1/medical-record-types')
 export function getReviewImage(scanId: number, signal?: AbortSignal) {
   return api.get<Blob, Blob>(`/api/v1/img/content/${scanId}`, {
   // Pages 静态 Mock 与 Nginx 文件预览保持一致：Fetch Response 转换真实 Blob。
@@ -46,6 +46,6 @@ export const saveClassificationDraft = (version: string, bundle: ClassificationB
 export const publishClassificationDraft = (version: string) => postRequest<void>(`/api/v1/classification/rule-sets/${version}/publish`)
 export const restoreClassificationVersion = (version: string) => postRequest<string>(`/api/v1/classification/rule-sets/${version}/restore`)
 export const testClassificationVersion = (version: string, scanId: number) => postRequest<{ targetType: number | null, score: number, reason: string }>(`/api/v1/classification/rule-sets/${version}/test`, { scanId })
-export const getClassificationSuggestions = (id: string, after = 0) => getRequest<ClassificationSuggestion[]>(`/api/v1/classification/jobs/${id}/suggestions`, { params: { after } })
-export const getOcrItems = (id: string, after = 0) => getRequest<OcrItem[]>(`/api/v1/ocr/jobs/${id}/items`, { params: { after, limit: 50 } })
-export const reviewClassification = (id: number, action: string, type?: number) => postRequest<void>(`/api/v1/classification/suggestions/${id}/review`, { action, type })
+export const getClassificationSuggestions = (id: string, after = 0, signal?: AbortSignal) => getRequest<ClassificationSuggestion[]>(`/api/v1/classification/jobs/${id}/suggestions`, { params: { after }, signal, skipGlobalError: true })
+export const getOcrItems = (id: string, after = 0, signal?: AbortSignal) => getRequest<OcrItem[]>(`/api/v1/ocr/jobs/${id}/items`, { params: { after, limit: 50 }, signal, skipGlobalError: true })
+export const reviewClassification = (id: number, action: string, type?: number) => postRequest<void>(`/api/v1/classification/suggestions/${id}/review`, { action, type }, { skipGlobalError: true })

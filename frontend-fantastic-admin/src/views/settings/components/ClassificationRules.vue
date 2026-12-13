@@ -78,7 +78,7 @@ onMounted(() => {
     <template v-else>
       <el-alert v-if="message" :title="message" :closable="false" type="info" />
       <div class="rule-toolbar">
-        <el-select v-model="selected" placeholder="新建草稿" clearable @change="attempt(load)">
+        <el-select v-model="selected" aria-label="规则版本" placeholder="新建草稿" clearable @change="attempt(load)">
           <el-option v-for="version in versions" :key="version.version" :value="version.version" :label="`${version.name} · ${version.status} · ${version.version.slice(0, 8)}`" />
         </el-select>
         <el-button @click="selected = ''; bundle = { name: '病案分类规则', rules: [], lexicon: [] }">
@@ -190,6 +190,10 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.classification-rules { display: grid; gap: 12px; }
-.rule-toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
+.classification-rules { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--mrr-space-3); min-width: 0; }
+.classification-rules > .el-button { justify-self: start; }
+.classification-rules h4 { margin: var(--mrr-space-2) 0 0; font-size: var(--mrr-font-size-md); }
+.rule-toolbar { display: flex; flex-wrap: wrap; gap: var(--mrr-space-2); min-width: 0; }
+.rule-toolbar > .el-select { flex: 1 1 220px; min-width: 0; }
+.rule-toolbar > .el-button { margin-left: 0; }
 </style>

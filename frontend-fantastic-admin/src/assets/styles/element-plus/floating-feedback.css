@@ -14,11 +14,17 @@ body .el-popover.el-popper.mrr-light-popover {
 }
 
 body .el-popper.mrr-tooltip {
-  z-index: 10000 !important;
-  padding: 6px 12px;
+  z-index: var(--mrr-z-overlay-top) !important;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 32px));
+  padding: 7px 10px;
   font-size: var(--mrr-font-size-xs);
-  line-height: 1.5;
+  font-weight: 400;
+  line-height: 1.55;
   overflow-wrap: anywhere;
+  border-radius: var(--mrr-radius-md);
+  box-shadow: var(--mrr-shadow-sm);
+  transition: opacity var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
 body .el-popover.el-popper.mrr-light-popover {
@@ -125,6 +131,34 @@ body .el-notification {
   padding: var(--mrr-space-1);
 }
 
+/* The regular menu's borderless popper paints its outline with shadow.
+ * Row spacing is between neighbors, never stacked on the exterior inset. */
+body .el-select__popper.el-popper,
+body .el-dropdown__popper.el-popper {
+  --mrr-menu-inset: var(--mrr-space-1);
+  --mrr-menu-radius: var(--mrr-radius-lg);
+  --mrr-menu-border-width: 0px;
+  --mrr-menu-row-radius: max(0px, calc(var(--mrr-menu-radius) - var(--mrr-menu-border-width) - var(--mrr-menu-inset)));
+}
+
+body .el-select__popper .el-select-dropdown__list:not(.el-vl__window) .el-select-dropdown__item,
+body .el-dropdown__popper .el-dropdown-menu__item {
+  margin: 0;
+  border-radius: var(--mrr-menu-row-radius);
+}
+
+body .el-select__popper .el-select-dropdown__list:not(.el-vl__window) .el-select-dropdown__item + .el-select-dropdown__item,
+body .el-dropdown__popper .el-dropdown-menu__item + .el-dropdown-menu__item {
+  margin-top: 2px;
+}
+
+/* The popper owns its surface. Do not paint a second rounded rectangle
+ * inside it; menu rows still own selected/hover/disabled feedback. */
+body .el-dropdown__popper .el-dropdown-menu {
+  background: transparent;
+  border-radius: inherit;
+}
+
 /* Element Plus component CSS is injected after this file, so keep the menu
  * contract more specific than its defaults. Select, pagination and action
  * menus then share one row height, inset, type size and radius. */
@@ -134,30 +168,62 @@ body .el-dropdown__popper .el-dropdown-menu__item {
   height: 34px;
   min-height: 34px;
   padding: 0 var(--mrr-space-2);
-  margin: 2px 0;
   font-size: 13px;
   line-height: 34px;
-  border-radius: var(--mrr-radius-sm);
+  border-radius: var(--mrr-menu-row-radius, var(--mrr-radius-sm));
   transition: color var(--mrr-motion-feedback) var(--mrr-ease-out), background-color var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
-body .el-select-dropdown .el-select-dropdown__item:hover,
-body .el-select-dropdown .el-select-dropdown__item.is-hovering,
+/* Non-virtual option lists use actual gaps, not collapsing row margins.
+ * Keep virtual rows and the reader's dedicated geometry independent. */
+body .el-select__popper:not(.reader-toolbar-category-popper) .el-select-dropdown__list:not(.el-vl__window) {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: var(--mrr-space-1);
+}
+
+body .el-select__popper:not(.reader-toolbar-category-popper) .el-select-dropdown__list:not(.el-vl__window) .el-select-dropdown__item {
+  height: 32px;
+  min-height: 32px;
+  padding-inline: 10px;
+  margin: 0;
+  line-height: 32px;
+  border-radius: var(--mrr-menu-row-radius);
+}
+
+body .el-select__popper:not(.reader-toolbar-category-popper) .el-select-dropdown__list:not(.el-vl__window) .el-select-dropdown__item + .el-select-dropdown__item {
+  margin-top: 0;
+}
+
+body .el-select-dropdown .el-select-dropdown__item:not(.is-disabled):hover,
+body .el-select-dropdown .el-select-dropdown__item:not(.is-disabled).is-hovering,
 body .el-dropdown__popper .el-dropdown-menu__item:not(.is-disabled):focus,
 body .el-dropdown__popper .el-dropdown-menu__item:not(.is-disabled):hover {
   color: var(--mrr-accent-foreground);
   background: var(--mrr-accent);
 }
 
-body .el-select-dropdown .el-select-dropdown__item.is-selected {
+body .el-select-dropdown .el-select-dropdown__item.is-selected:not(.is-disabled) {
   font-weight: 600;
   color: var(--mrr-tone-primary-ink);
   background: var(--mrr-tone-primary-soft);
 }
 
-body .el-select-dropdown .el-select-dropdown__item.is-selected.is-hovering {
+body .el-select-dropdown .el-select-dropdown__item.is-selected.is-hovering:not(.is-disabled) {
   outline: 1px solid var(--mrr-border-strong);
   outline-offset: -1px;
+}
+
+/* An unavailable option retains its selected marker, if any, but never
+ * acquires the interactive hover surface or primary foreground. */
+body .el-select-dropdown .el-select-dropdown__item.is-disabled {
+  color: var(--mrr-muted-foreground);
+  background: transparent;
+}
+
+body .el-select-dropdown .el-select-dropdown__item.is-selected.is-disabled::after {
+  background-color: var(--mrr-muted-foreground);
 }
 
 body .el-date-table td.available:not(.current):not(.disabled) .el-date-table-cell__text {
@@ -180,6 +246,7 @@ body .el-date-table td.in-range .el-date-table-cell {
 }
 
 @media (pointer: coarse) {
+  body .el-select__popper:not(.reader-toolbar-category-popper) .el-select-dropdown__list:not(.el-vl__window) .el-select-dropdown__item,
   body .el-select-dropdown__list:not(.el-vl__window) .el-select-dropdown__item,
   body .el-dropdown__popper .el-dropdown-menu__item {
     height: auto;

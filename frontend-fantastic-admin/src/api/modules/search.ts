@@ -2,6 +2,7 @@ import type { BAHRecord, EncryptIDSearchParams } from '../types'
 import { getRequest, postRequest } from '../index'
 
 export interface PatientSearchRecord extends BAHRecord {
+  sjh?: string
   ruyuan?: string
   bingqu?: string
   chuangwei?: string
@@ -9,6 +10,8 @@ export interface PatientSearchRecord extends BAHRecord {
 
 export interface IdCardArchiveCase {
   patientRecordId?: number
+  relationState?: 'LINKED' | 'LEGACY_LOW' | 'REVIEW_REQUIRED'
+  archiveId?: string
   bah?: string
   sjh?: string
   name?: string
@@ -49,5 +52,19 @@ export function getArchiveCasesByToken(token: string) {
 
 /** GET /api/v1/search/patient/{bah} — 根据病案号查询患者信息 */
 export function getPatientByBah(bah: string) {
-  return getRequest<PatientSearchRecord>(`/api/v1/search/patient/${bah}`)
+  return getRequest<PatientSearchRecord[]>(`/api/v1/search/patient/${bah}`)
+}
+
+export interface ArchivePatientReadResponse {
+  archiveId: string
+  state: 'LINKED' | 'UNLINKED' | 'REVIEW_REQUIRED'
+  patient: (BAHRecord & { sjh: string }) | null
+}
+
+/** Exact read after image lookup. Optional metadata must never interrupt image viewing. */
+export function getPatientByArchive(archiveId: string, bah: string, sjh: string) {
+  return getRequest<ArchivePatientReadResponse>(`/api/v1/search/archive-patient/${archiveId}`, {
+    params: { bah, sjh },
+    skipGlobalError: true,
+  })
 }

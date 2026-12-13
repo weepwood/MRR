@@ -305,7 +305,7 @@ class DiagnosticEndpointPermissionsTest {
         var auth = new AuthorizationInterceptor();
         var handlers = List.of(
                 new HandlerMethod(controller, controller.getClass().getMethod("search", String.class, String.class, int.class)),
-                new HandlerMethod(controller, controller.getClass().getMethod("archiveRelation", long.class)));
+                new HandlerMethod(controller, controller.getClass().getMethod("archiveRelation", long.class, jakarta.servlet.http.HttpServletResponse.class)));
         var paths = List.of("/api/v1/system/data-relations/archives/search", "/api/v1/system/data-relations/archives/7");
         for (int i = 0; i < handlers.size(); i++) {
             var handler = handlers.get(i);

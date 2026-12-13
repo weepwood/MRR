@@ -85,6 +85,8 @@ class ImageContentServiceImplTest {
     void legacyLookupUsesExactActiveMetadataAndRejectsAmbiguity() throws Exception {
         Scan scan = activeScan();
         scan.setBah("000123");
+        scan.setSjh(null);
+        scan.setFilename("synthetic.jpg");
         when(imageContentMapper.findActiveLegacyCandidates("000123", "605746", "BA01-2026", "synthetic.jpg"))
                 .thenReturn(java.util.List.of(scan));
         var input = new ByteArrayInputStream(new byte[]{1});
@@ -211,6 +213,33 @@ class ImageContentServiceImplTest {
 
         assertThat(content.filename()).isEqualTo("folder_sub_image__01.jpg");
         assertThat(content.contentLength()).isNull();
+    }
+
+    @Test
+    void mismatchedIdAndInactiveRowsNeverOpenStorage() {
+        var wrong=activeScan(); wrong.setId(13);
+        var inactive=activeScan(); inactive.setUploadFlag(0);
+        var unknown=activeScan(); unknown.setUploadFlag(null);
+        when(imageContentMapper.findActiveById(12)).thenReturn(wrong,inactive,unknown);
+        for (int i=0;i<3;i++) {
+            assertThatThrownBy(()->service.open(12)).isInstanceOfSatisfying(BusinessException.class,
+                    e->assertThat(e.getCode()).isEqualTo(404));
+        }
+        verifyNoInteractions(imageStorage);
+    }
+
+    @Test
+    void legacyLookupRechecksStoredTupleAndCompleteLowIdentity() {
+        var wrong=activeScan(); wrong.setBah("000123"); wrong.setSjh(null);
+        var conflict=activeScan(); conflict.setBah("000123"); conflict.setSjh("456"); conflict.setFilename("synthetic.jpg");
+        var inactive=activeScan(); inactive.setBah("000123"); inactive.setSjh(null); inactive.setFilename("synthetic.jpg"); inactive.setUploadFlag(0);
+        when(imageContentMapper.findActiveLegacyCandidates("000123","605746","BA01-2026","synthetic.jpg"))
+                .thenReturn(java.util.List.of(wrong),java.util.List.of(conflict),java.util.List.of(inactive));
+        for (int i=0;i<3;i++) {
+            assertThatThrownBy(()->service.openLegacy("000123","605746","BA01-2026","synthetic.jpg"))
+                    .isInstanceOfSatisfying(BusinessException.class,e->assertThat(e.getCode()).isEqualTo(409));
+        }
+        verifyNoInteractions(imageStorage);
     }
 
     private Scan activeScan() {

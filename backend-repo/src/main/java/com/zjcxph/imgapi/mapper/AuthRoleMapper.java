@@ -14,6 +14,11 @@ public interface AuthRoleMapper {
     @Select("select code from mr_auth_role where code = 'ADMIN' for no key update")
     String lockAdminRole();
 
+    /** Candidate readers may coexist; conflicts with existing role-management NO KEY UPDATE. */
+    @Select("select code from mr_auth_role where code = 'ADMIN' for share")
+    @org.apache.ibatis.annotations.Options(useCache=false,flushCache=org.apache.ibatis.annotations.Options.FlushCachePolicy.TRUE)
+    String lockAdminRoleShared();
+
     @Select("select code as code, name as name, description as description, permissions as permissions, sort_order as sortOrder from mr_auth_role order by sort_order, code")
     List<AuthRole> findAll();
 

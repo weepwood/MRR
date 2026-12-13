@@ -79,6 +79,9 @@ for (const item of pages) {
       await page.getByRole('menuitem', { name: item.path === '/logs' ? '查看详情' : '查看审计详情', exact: true }).click()
       const dialog = page.getByRole('dialog', { name: item.detail, exact: true })
       await expect(dialog).toBeVisible()
+      await expect(dialog.locator('.mrr-dialog-shell--business')).toBeVisible()
+      expect(await dialog.evaluate(el => el.closest('.el-overlay')?.parentElement === document.body)).toBe(true)
+      await expect(dialog.locator('.el-dialog__footer')).toHaveCount(0)
       await expect(dialog.getByText(longUri, { exact: true })).toBeVisible()
       await expect(dialog.getByText(longQuery, { exact: true })).toBeVisible()
       await expect(dialog.locator('.el-descriptions__table')).toHaveCSS('table-layout', 'fixed')
@@ -182,4 +185,36 @@ for (const item of pages) {
       await expect(content.getByRole('alert')).toHaveCount(0)
     })
   }
+}
+
+for (const item of [
+  { path: '/logs', endpoint: '/api/v1/logs/search' },
+  { path: '/runtime-errors', endpoint: '/api/v1/system-errors' },
+]) {
+  test(`${item.path} 30秒轮询保持已提交条件，不应用输入草稿`, async ({ page }) => {
+    await page.clock.install()
+    await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
+      app: { enableMotion: false },
+      menu: { mode: 'single' },
+    })))
+    const matches = (url: string) => new URL(url).pathname.endsWith(item.endpoint)
+    await page.goto(item.path)
+    await expect(page.locator('.el-table__row').first()).toBeVisible()
+    const keyword = page.getByLabel('关键字', { exact: true })
+    await keyword.fill('synthetic-applied')
+    const submitted = page.waitForResponse(response => matches(response.url()) && new URL(response.url()).searchParams.get('keyword') === 'synthetic-applied')
+    await page.getByRole('button', { name: '查询', exact: true }).click()
+    await submitted
+    await expect(page.getByRole('button', { name: '查询', exact: true })).toBeEnabled()
+    await keyword.fill('synthetic-draft')
+    const poll = page.waitForRequest(request => matches(request.url()))
+    await page.clock.fastForward(31_000)
+    const polled = new URL((await poll).url()).searchParams
+    expect(polled.get('keyword')).toBe('synthetic-applied')
+    expect(polled.get('page')).toBe('1')
+    await expect(keyword).toHaveValue('synthetic-draft')
+    const next = page.waitForRequest(request => matches(request.url()) && new URL(request.url()).searchParams.get('keyword') === 'synthetic-draft')
+    await page.getByRole('button', { name: '查询', exact: true }).click()
+    expect(new URL((await next).url()).searchParams.get('page')).toBe('1')
+  })
 }

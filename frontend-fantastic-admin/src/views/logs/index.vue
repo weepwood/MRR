@@ -10,6 +10,7 @@ import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
@@ -18,6 +19,7 @@ import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import MrrUserSearchSelect from '@/components/MrrUserSearchSelect/index.vue'
 import { useCrudList } from '@/composables/useCrudList'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
+import { httpStatusTone } from '@/constants/http-status'
 import { useUserStore } from '@/store/modules/user'
 import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import useVisibleInterval from '@/utils/composables/useVisibleInterval'
@@ -115,7 +117,7 @@ const { clearResults, list, total, loadedRowOffset, loading, resultVersion, page
   LogsQuery
 >({
   session: { resetQuery: defaultQuery, key: () => userStore.token, allowed: () => canReadLogs.value, onReset: () => { appliedAdvanced.value = null; error.value = ''; lastRefreshedAt.value = ''; linkedRequestId.value = ''; closeDetail() } },
-  fetchApi: async (params, { isCurrent, silent }) => {
+  fetchApi: async (params, { isCurrent, silent, signal }) => {
     const { page, size, keyword, username, clientIp, requestUri, method, responseStatus, timeRange } = params
     const apiParams: Parameters<typeof searchSystemLogs>[0] = { page, size }
     if (keyword?.trim()) apiParams.keyword = keyword.trim()
@@ -129,7 +131,7 @@ const { clearResults, list, total, loadedRowOffset, loading, resultVersion, page
       apiParams.endTime = timeRange[1]
     }
     try {
-      const response = await searchSystemLogs(apiParams, userStore.token)
+      const response = await searchSystemLogs(apiParams, userStore.token, { signal, silent })
       if (isCurrent()) {
         appliedAdvanced.value = advancedSnapshot(apiParams)
         error.value = ''
@@ -269,15 +271,6 @@ function methodTagType(method: string) {
   if (method === 'PUT' || method === 'PATCH') return 'warning'
   return 'info'
 }
-
-function statusTagType(status: string | number) {
-  const code = Number(status)
-  if (Number.isNaN(code)) return 'info'
-  if (code >= 500) return 'danger'
-  if (code >= 400) return 'warning'
-  if (code >= 200) return 'success'
-  return 'info'
-}
 </script>
 
 <template>
@@ -398,7 +391,7 @@ function statusTagType(status: string | number) {
         </el-table-column>
         <el-table-column prop="responseStatus" label="状态码" width="92" class-name="mrr-table-status-column">
           <template #default="{ row }">
-            <el-tag :type="statusTagType(row.responseStatus)">{{ row.responseStatus || '-' }}</el-tag>
+            <MrrStatusTag :tone="httpStatusTone(row.responseStatus)" :label="String(row.responseStatus || '-')" />
           </template>
         </el-table-column>
         <el-table-column prop="executeTime" label="耗时" width="100" align="right">
@@ -433,8 +426,8 @@ function statusTagType(status: string | number) {
       </template>
     </MrrDataTablePanel>
 
-    <el-dialog v-model="detailVisible" align-center title="接口访问审计详情" width="min(900px, 92vw)" class="log-detail">
-      <AppLoading v-if="detailLoading" />
+    <MrrDialog v-model="detailVisible" align-center title="接口访问审计详情" sizing="detail" width="min(900px, 92vw)" class="log-detail" :destroy-on-close="false" :footer="false">
+      <AppLoading v-if="detailLoading" :cols="isNarrowScreen ? 1 : 2" :rows="isNarrowScreen ? 6 : 10" />
       <AppError v-else-if="detailError" :message="detailError" @retry="retryDetail" />
       <el-descriptions v-else-if="currentLog" direction="vertical" class="mrr-detail-descriptions" :column="isNarrowScreen ? 1 : 2" border>
         <el-descriptions-item label="日志 ID">{{ currentLog.id || '-' }}</el-descriptions-item>
@@ -491,7 +484,7 @@ function statusTagType(status: string | number) {
           <span class="detail-value">{{ currentLog.userAgent || '-' }}</span>
         </el-descriptions-item>
       </el-descriptions>
-    </el-dialog>
+    </MrrDialog>
   </MrrPageShell>
 </template>
 
@@ -510,28 +503,7 @@ function statusTagType(status: string | number) {
   vertical-align: middle;
 }
 
-/* Keep the close control accessible while long audit payloads scroll within the dialog. */
-:global(.log-detail.el-dialog) {
-  display: flex;
-  flex-direction: column;
-  max-height: calc(100vh - 48px);
-}
-
-:global(.log-detail .el-dialog__header) {
-  flex: 0 0 auto;
-}
-
-:global(.log-detail .el-dialog__body) {
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-
 @media (max-width: 760px) {
-  :global(.log-detail.el-dialog) {
-    max-height: calc(100vh - 32px);
-  }
-
   :global(.log-detail .el-descriptions__label) {
     width: 38%;
   }

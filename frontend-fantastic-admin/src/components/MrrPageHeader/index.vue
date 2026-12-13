@@ -43,8 +43,8 @@ const props = defineProps<{
 .mrr-page-header__main {
   display: flex;
   flex: 1 1 auto;
-  gap: var(--mrr-space-4);
-  align-items: flex-start;
+  gap: var(--mrr-space-3);
+  align-items: center;
   min-width: 0;
 }
 
@@ -55,14 +55,11 @@ const props = defineProps<{
   width: 32px;
   height: 32px;
   font-size: 16px;
-  color: var(--mrr-primary);
+  color: var(--mrr-tone-primary-ink);
 
-  /*
-   * 实色浅底 + 细描边，与分区卡图标同一做法；DESIGN.md 约定页头不叠加渐变与阴影。
-   * 直接用品牌色 tone 令牌：调色板对浅底 / 描边强度的调整会一并生效，Chrome 86 也有静态回退。
-   */
+  /* 非交互图标底座用淡色分组，不重复描边。 */
   background: var(--mrr-tone-primary-soft);
-  border: 1px solid var(--mrr-tone-primary-border);
+  border: 1px solid transparent;
   border-radius: var(--mrr-radius-md);
 }
 
@@ -101,5 +98,16 @@ const props = defineProps<{
 
 .mrr-page-header__aside :deep(.el-button + .el-button) {
   margin-left: 0;
+}
+
+/* 工作区切换锚定页头，不随不同视图的描述折行或工具栏数量移动。 */
+.mrr-workspace-header .mrr-page-header__aside {
+  align-self: flex-start;
+}
+
+@media (max-width: 760px) {
+  .mrr-workspace-header .mrr-page-header__aside {
+    order: -1;
+  }
 }
 </style>

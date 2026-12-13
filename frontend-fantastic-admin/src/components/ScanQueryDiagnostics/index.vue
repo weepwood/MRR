@@ -4,6 +4,7 @@ import axios from 'axios'
 import { computed, onBeforeUnmount, onDeactivated, ref, useTemplateRef, watch } from 'vue'
 import { diagnoseQuery } from '@/api/modules/query-diagnostics'
 import AppEmpty from '@/components/AppEmpty/index.vue'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 import { ACTION_DIALOG_Z_INDEX } from '@/ui/components/ActionDialog'
 import useAuth from '@/utils/composables/useAuth'
 
@@ -47,6 +48,7 @@ const STATUS_META: Record<string, { label: string, tone: StatusTone, icon: strin
   MISMATCH: { label: '与预期不一致', tone: 'warning', icon: 'i-lucide:triangle-alert' },
   UNKNOWN: { label: '探测失败', tone: 'danger', icon: 'i-lucide:circle-alert' },
   INFO: { label: '提示', tone: 'info', icon: 'i-lucide:info' },
+  BYPASSED: { label: '缓存已绕过', tone: 'warning', icon: 'i-lucide:triangle-alert' },
   CLIENT_CONFIRMATION_REQUIRED: { label: '需人工确认', tone: 'warning', icon: 'i-lucide:info' },
 }
 
@@ -94,7 +96,7 @@ function buildStep(raw: QueryDiagnostic['steps'][number]): StepView {
   const details = raw.details || {}
   const facts: { label: string, value: string }[] = []
   if (typeof details.hit === 'boolean') {
-    facts.push({ label: '缓存', value: details.hit ? '命中' : '未命中' })
+    facts.push({ label: '缓存', value: details.bypassed === true ? '已绕过' : details.hit ? '命中' : '未命中' })
   }
   if (typeof details.sampledCount === 'number') {
     facts.push({ label: '样本', value: `${details.sampledCount} 条${details.truncated ? '（达到采样上限）' : ''}` })
@@ -239,15 +241,15 @@ onBeforeUnmount(resetReport)
 </script>
 
 <template>
-  <el-dialog
+  <MrrDialog
     v-model="visible"
     title="病案查询诊断"
     width="min(760px, calc(100% - 24px))"
     class="query-diagnostics"
-    modal-class="query-diagnostics-overlay"
+    overlay-class="query-diagnostics-overlay"
     align-center
     :z-index="ACTION_DIALOG_Z_INDEX"
-    append-to-body
+
     destroy-on-close
     @close="dismiss"
   >
@@ -370,7 +372,7 @@ onBeforeUnmount(resetReport)
         </el-button>
       </div>
     </template>
-  </el-dialog>
+  </MrrDialog>
 </template>
 
 <style scoped>
@@ -385,14 +387,14 @@ onBeforeUnmount(resetReport)
   animation-timing-function: var(--mrr-ease-out);
 }
 
-:global(.el-dialog.query-diagnostics) {
+:global(body .el-dialog.mrr-dialog-shell.mrr-dialog-shell--business.query-diagnostics) {
   box-sizing: border-box;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   height: min(42rem, calc(100vh - 24px));
 }
 
-:global(.query-diagnostics > .el-dialog__body) {
+:global(body .mrr-dialog-shell--business.query-diagnostics > .mrr-dialog-body) {
   display: flex;
   min-width: 0;
   min-height: 0;

@@ -31,6 +31,7 @@ public interface ScanMapper {
             "BAH = #{normalizedCode} " +
             "OR " + BAH_SEARCH_EXPRESSION + " = #{searchCode}) " +
             "ORDER BY pages, id")
+    @Options(fetchSize = 256)
     List<Scan> findBAH(
             @Param("normalizedCode") String normalizedCode,
             @Param("searchCode") String searchCode
@@ -78,7 +79,39 @@ public interface ScanMapper {
      */
     @Select("SELECT * FROM mr_scan WHERE archive_id = #{archiveId} " +
             "AND uploadflag != 0 ORDER BY pages, id")
+    @Options(fetchSize = 256)
     List<Scan> findActiveByArchiveId(@Param("archiveId") Long archiveId);
+
+    /**
+     * A linked page proves neither completeness nor exclusivity. Use the same indexed
+     * numeric key as the legacy selector, stopping on the first missing or foreign FK.
+     * For repeated high BAHs the shelf is the scope, never the BAH alone.
+     */
+    @Select("""
+            <script>
+            SELECT EXISTS (
+                SELECT 1 FROM app.mr_scan
+                WHERE uploadflag != 0 AND archive_id IS DISTINCT FROM #{archiveId}
+                <choose>
+                    <when test="shelf">AND app.numeric_code_key(sjh) = #{code}</when>
+                    <otherwise>AND app.numeric_code_key(bah) = #{code}</otherwise>
+                </choose>
+            )
+            <if test="shelf and code != null and code.length() &lt; 8">
+                OR (EXISTS (
+                    SELECT 1 FROM app.mr_archive
+                    WHERE id = #{archiveId} AND app.numeric_code_key(bah) = #{code}
+                ) AND EXISTS (
+                    SELECT 1 FROM app.mr_scan
+                    WHERE uploadflag != 0 AND archive_id IS DISTINCT FROM #{archiveId}
+                      AND app.numeric_code_key(bah) = #{code}
+                ))
+            </if>
+            </script>
+            """)
+    @Options(timeout = 3)
+    boolean hasOutsideActiveScan(@Param("archiveId") long archiveId,
+                                 @Param("shelf") boolean shelf, @Param("code") String code);
 
     /** One metadata row for an already resolved archive; no paths or images enter the request heap. */
     @Select("SELECT COUNT(*)::integer AS item_count, "
@@ -94,9 +127,7 @@ public interface ScanMapper {
     /**
      * 未完成 archive_id 关联的数据兼容查询。
      */
-    @Select("<script>"
-            + "SELECT * FROM mr_scan "
-            + "<where>"
+    String ACTIVE_BY_CODE = "<where>"
             + "uploadflag != 0 "
             + "<choose>"
             + "<when test='normalizedBah != null and normalizedBah != \"\" and normalizedSjh != null and normalizedSjh != \"\"'>"
@@ -112,8 +143,31 @@ public interface ScanMapper {
             + "<otherwise>AND 1 = 0</otherwise>"
             + "</choose>"
             + "</where>"
-            + " ORDER BY pages, id"
-            + "</script>")
+            + " ORDER BY pages, id";
+
+    // Only fields used by encounter validation, stable ordering and PathDO. A zero probe
+    // is the compatibility setting: PostgreSQL LIMIT NULL does not truncate the archive.
+    String EXPORT_COLUMNS = "id, archive_id, bah, sjh, pages, brxh, folder, filename, "
+            + "source_type, source_node, source_ref, oss_url, file_size";
+    String EXPORT_PROBE = " LIMIT NULLIF(#{probe}, 0)";
+
+    @Select("SELECT " + EXPORT_COLUMNS + " FROM mr_scan WHERE archive_id = #{archiveId} "
+            + "AND uploadflag != 0 ORDER BY pages, id" + EXPORT_PROBE)
+    @Options(timeout = 3, fetchSize = 256)
+    List<Scan> findExportByArchiveId(@Param("archiveId") Long archiveId, @Param("probe") long probe);
+
+    @Select("<script>SELECT " + EXPORT_COLUMNS + " FROM mr_scan " + ACTIVE_BY_CODE + EXPORT_PROBE + "</script>")
+    @Options(timeout = 3, fetchSize = 256)
+    List<Scan> findExportByCode(
+            @Param("normalizedBah") String normalizedBah,
+            @Param("bahSearchCode") String bahSearchCode,
+            @Param("normalizedSjh") String normalizedSjh,
+            @Param("sjhSearchCode") String sjhSearchCode,
+            @Param("probe") long probe
+    );
+
+    @Select("<script>SELECT * FROM mr_scan " + ACTIVE_BY_CODE + "</script>")
+    @Options(fetchSize = 256)
     List<Scan> findByCode(
             @Param("normalizedBah") String normalizedBah,
             @Param("bahSearchCode") String bahSearchCode,
@@ -197,14 +251,37 @@ public interface ScanMapper {
               AND source_ref IS NOT DISTINCT FROM #{scan.sourceRef,jdbcType=VARCHAR}
             """;
 
+    // The read-only resolver checks normalized duplicates, conflicting keys and the high-BAH rule.
+    String UNIQUE_MIGRATION_IDENTITY = "resolution_state='UNIQUE_MATCH' AND candidate_count_lower_bound=1 AND rule_version=1";
+
+    @Select("SELECT archive_id FROM app.resolve_archive_identity_v1(#{bah}, NULLIF(#{sjh}, '')) WHERE "
+            + UNIQUE_MIGRATION_IDENTITY)
+    @Options(timeout = 3, useCache = false)
+    Long resolveManualMigrationArchive(@Param("bah") String bah, @Param("sjh") String sjh);
+
+    @Select("SELECT * FROM app.mr_scan WHERE archive_id=#{archiveId} AND uploadflag<>0 ORDER BY pages,id LIMIT #{limit}")
+    @Options(timeout = 3, useCache = false)
+    List<Scan> findManualMigrationPages(@Param("archiveId") long archiveId, @Param("limit") int limit);
+
+    // Added only to whole-archive claims and publication, never to unrelated batch/scan operations.
+    String MANUAL_ARCHIVE_MATCH = " AND EXISTS (SELECT 1 FROM app.resolve_archive_identity_v1("
+            + "#{scan.bah}, #{scan.sjh}) WHERE archive_id=#{scan.archiveId} AND " + UNIQUE_MIGRATION_IDENTITY + ")";
+
     // The object write is outside the database transaction. Commit only the still-current claim/source.
-    @Update("""
+    String COMPLETE_MIGRATION_SQL = """
             UPDATE mr_scan SET oss_url=#{ossUrl},file_size=#{fileSize},checksum_md5=#{checksumMd5},
               migration_status='migrated',migration_attempts=0,migration_error_code=NULL,migration_next_retry_at=NULL,
               migration_updated_at=NOW(),migrated_at=NOW(),migration_claim_id=NULL
             WHERE id=#{scan.id} AND uploadflag<>0 AND (oss_url IS NULL OR oss_url='')
               AND migration_status='migrating' AND migration_attempts=#{attempt} AND migration_claim_id=#{claimId}
-            """ + MIGRATION_SOURCE_MATCH)
+            """ + MIGRATION_SOURCE_MATCH;
+
+    @Update(COMPLETE_MIGRATION_SQL + MANUAL_ARCHIVE_MATCH)
+    int completeManualArchivePage(@Param("scan") Scan scan, @Param("attempt") int attempt, @Param("claimId") String claimId,
+                                  @Param("ossUrl") String ossUrl, @Param("fileSize") Long fileSize,
+                                  @Param("checksumMd5") String checksumMd5);
+
+    @Update(COMPLETE_MIGRATION_SQL)
     int completeClaimedMigration(@Param("scan") Scan scan,@Param("attempt") int attempt,@Param("claimId") String claimId,
                                  @Param("ossUrl") String ossUrl,@Param("fileSize") Long fileSize,
                                  @Param("checksumMd5") String checksumMd5);
@@ -315,12 +392,17 @@ public interface ScanMapper {
     List<Scan> findUnmigratedBookImages(@Param("archiveId") long archiveId,@Param("maxScanId") int maxScanId,
         @Param("afterId") int afterId,@Param("limit") int limit);
 
-    @Update("UPDATE mr_scan SET migration_status = 'migrating', migration_claim_id=#{claimId}, " +
+    String CLAIM_MIGRATION_SQL = "UPDATE mr_scan SET migration_status = 'migrating', migration_claim_id=#{claimId}, " +
             "migration_attempts = COALESCE(migration_attempts, 0) + 1, " +
             "migration_error_code = NULL, migration_next_retry_at = NULL, migration_updated_at = NOW() " +
             "WHERE id = #{scan.id} AND uploadflag != 0 AND (oss_url IS NULL OR oss_url = '') AND " +
             MIGRATION_ELIGIBLE_EXPRESSION + " AND COALESCE(migration_attempts,0)=COALESCE(#{scan.migrationAttempts,jdbcType=INTEGER},0) " +
-            MIGRATION_SOURCE_MATCH)
+            MIGRATION_SOURCE_MATCH;
+
+    @Update(CLAIM_MIGRATION_SQL + MANUAL_ARCHIVE_MATCH)
+    int claimManualArchivePage(@Param("scan") Scan scan, @Param("claimId") String claimId);
+
+    @Update(CLAIM_MIGRATION_SQL)
     int markMigrationStarted(@Param("scan") Scan scan,@Param("claimId") String claimId);
 
     String CURRENT_MIGRATION_CLAIM = " WHERE id=#{scan.id} AND uploadflag<>0 AND (oss_url IS NULL OR oss_url='')" +

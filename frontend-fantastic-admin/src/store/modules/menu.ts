@@ -3,6 +3,7 @@ import type { Menu, Route } from '#/global'
 import { cloneDeep } from 'es-toolkit'
 import { resolveRoutePath } from '@/utils'
 import { normalizeExternalLinkUrl } from '@/utils/external-links'
+import { projectWorkspaceMenus } from '../menu-workspaces'
 
 export const useMenuStore = defineStore(
   // 唯一ID
@@ -10,6 +11,7 @@ export const useMenuStore = defineStore(
   () => {
     const settingsStore = useSettingsStore()
     const routeStore = useRouteStore()
+    const auth = useAuth()
 
     const actived = ref(0)
 
@@ -113,12 +115,20 @@ export const useMenuStore = defineStore(
     }
 
     // 完整导航数据
-    const allMenus = computed(() => {
+    const projection = computed(() => {
       let returnMenus = convertRouteToMenu(routeStore.routesRaw)
       returnMenus = appendExternalLinksGroup(returnMenus)
       returnMenus = filterAsyncMenus(returnMenus)
-      return returnMenus
+      return projectWorkspaceMenus(returnMenus, auth.auth)
     })
+    const allMenus = computed(() => projection.value.menus)
+    const workspaceEntry = computed(() => projection.value.workspaceEntry)
+    const workspacePaths = computed(() => projection.value.workspacePaths)
+    function hasWorkspaceSwitch(path: string) {
+      const entry = workspaceEntry.value[path]
+      return !!entry && (workspacePaths.value[entry]?.length ?? 0) > 1
+    }
+
     // 次导航数据
     const sidebarMenus = computed<Menu.recordMainRaw['children']>(() => {
       return allMenus.value.length > 0
@@ -129,9 +139,8 @@ export const useMenuStore = defineStore(
     })
     // 次导航第一层最深路径
     const sidebarMenusFirstDeepestPath = computed(() => {
-      return sidebarMenus.value.length > 0
-        ? getDeepestPath(sidebarMenus.value[0])
-        : settingsStore.settings.home.fullPath
+      const first = sidebarMenus.value.find(item => item.meta?.menu !== false)
+      return first ? getDeepestPath(first) : settingsStore.settings.home.fullPath
     })
     function getDeepestPath(menu: Menu.recordRaw, rootPath = '') {
       let retnPath = ''
@@ -188,7 +197,6 @@ export const useMenuStore = defineStore(
       return defaultOpenedPaths
     }
 
-    const auth = useAuth()
     // 根据权限过滤导航
     function filterAsyncMenus<T extends Menu.recordMainRaw[] | Menu.recordRaw[]>(menus: T): T {
       const res: any = []
@@ -235,6 +243,9 @@ export const useMenuStore = defineStore(
     return {
       actived,
       allMenus,
+      workspaceEntry,
+      workspacePaths,
+      hasWorkspaceSwitch,
       sidebarMenus,
       sidebarMenusFirstDeepestPath,
       sidebarMenusHasOnlyMenu,

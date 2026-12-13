@@ -187,7 +187,7 @@ onBeforeUnmount(() => {
 @supports not (color: color-mix(in srgb, #000 50%, #fff)) {
   .developer-mode-badge {
     background: rgb(209 60 60 / 12%);
-    border-color: rgb(209 60 60 / 40%);
+    border: 1px solid rgb(209 60 60 / 40%);
   }
 }
 </style>

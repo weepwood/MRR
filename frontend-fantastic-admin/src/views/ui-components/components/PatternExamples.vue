@@ -121,11 +121,11 @@ onBeforeUnmount(() => {
     </figure>
     <figure class="pattern-figure">
       <figcaption>
-        <strong>统一规格 B</strong>记录管理
+        <strong>统一规格 B</strong>扫描页数据
         <span v-if="headerHeights.compact" class="pattern-measure">{{ headerHeights.compact }}px</span>
       </figcaption>
       <div ref="compactHeader" aria-hidden="true" class="pattern-sample">
-        <MrrPageHeader title="记录管理" :description="longDescription ? longText : shortText" />
+        <MrrPageHeader title="扫描页数据" :description="longDescription ? longText : shortText" />
       </div>
     </figure>
     <p class="example-note">
@@ -227,7 +227,7 @@ onBeforeUnmount(() => {
         </el-button>
       </div>
       <p class="example-note">
-        与 MrrPageShell 相同的关键帧和间隔：每块淡入并上移 4px，间隔 30ms，总长 240ms。切换页面时自动播放；本页本身在壳层内，嵌套壳层不重复播放，所以这里单独演示。
+        页头、摘要和主体依次在原位提亮，间隔 30ms，240ms 内完成。内容从第一帧即可阅读和操作，固定工具条不随区块移动。
       </p>
     </section>
   </div>

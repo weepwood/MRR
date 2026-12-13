@@ -63,9 +63,9 @@ class MedicalImportAuthorizationPostgresqlIT extends PostgresqlIntegrationTestSu
         }).when(reader).read(any(),anyLong(),anyInt());
         var access=new MedicalAccess(users,roles);
         var patients=new PatientImportService(jdbc,reader,access);
-        var statistics=new StatisticsDataExchangeService(jdbc,reader,access);
+        var statistics=new StatisticsDataExchangeService(jdbc,reader,access,mock(org.springframework.cache.CacheManager.class));
         var scans=new ScanDataExchangeService(jdbc,reader,mock(org.springframework.cache.CacheManager.class),access);
-        var boxes=new ArchiveBoxDataExchangeService(jdbc,reader,access);
+        var boxes=new ArchiveBoxDataExchangeService(jdbc,reader,access,mock(org.springframework.cache.CacheManager.class));
         String csv=switch(dataset) {
             case "patient" -> "bah,name,idcard,ruyuan,admissiontime,department,bingqu,chuangwei\n"+bah+",synthetic,,,,,,\n";
             case "statistics" -> "bah,cid,openerno,date,type,pages,sjh,patientname,inpatientdepartment,patientid,dischargedate\n"+bah+",C01,U01,2026-01-02,synthetic,12,"+sjh+",synthetic,,,\n";

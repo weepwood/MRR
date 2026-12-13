@@ -16,7 +16,7 @@ interface Vm {
 }
 
 function setup() {
-  const wrapper = shallowMount(OssCredentialDialog, { global: { stubs: ['el-dialog', 'el-form', 'el-form-item', 'el-input', 'el-alert', 'el-button', 'el-progress'] } })
+  const wrapper = shallowMount(OssCredentialDialog, { global: { stubs: ['MrrDialog', 'el-form', 'el-form-item', 'el-input', 'el-alert', 'el-button', 'el-progress'] } })
   return { wrapper, vm: wrapper.vm as unknown as Vm }
 }
 

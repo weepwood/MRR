@@ -23,6 +23,16 @@ for (const fixture of cases) {
     await preview.getByRole('button', { name: /查看大图/ }).click()
     const dialog = page.getByRole('dialog')
     await expect(dialog.getByRole('img', { name: fixture.image })).toBeVisible()
+    await expect(dialog.locator('.mrr-dialog-shell--business')).toBeVisible()
+    expect(await dialog.evaluate(el => el.closest('.el-overlay')?.parentElement === document.body)).toBe(true)
+    await expect(dialog.locator('.el-dialog__footer')).toHaveCount(0)
+    // The nested image viewer is still available above the shared dialog.
+    await dialog.getByRole('img', { name: fixture.image }).click()
+    const viewer = page.locator('.el-image-viewer__wrapper')
+    await expect(viewer).toBeVisible()
+    await viewer.locator('.el-image-viewer__close').click()
+    await expect(viewer).toBeHidden()
+    await expect(dialog.getByRole('img', { name: fixture.image })).toBeVisible()
     await dialog.locator('.el-dialog__headerbtn').click()
     await expect(dialog).toBeHidden()
 
@@ -137,3 +147,46 @@ test('文本预览与图片预览共用同一高度，切换文件不带动详�
 
   expect(Math.abs(textHeight - imageHeight)).toBeLessThan(1)
 })
+
+for (const fixture of cases) {
+  test(`${fixture.route} 本页概览随筛选更新且关闭详情后焦点归位`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(fixture.route)
+    const address = page.getByRole('textbox', { name: '目录路径' })
+    await address.fill(fixture.path)
+    await address.press('Enter')
+    const entry = page.getByRole('button', { name: fixture.image, exact: true })
+    await expect(entry).toBeVisible()
+    const browser = page.locator('.storage-browser')
+    if (process.env.MRR_STORAGE_SHOTS) {
+      await browser.screenshot({ path: testInfo.outputPath('overview.png') })
+    }
+    const overview = page.getByRole('region', { name: '本页概览' })
+    await expect(overview).toBeVisible()
+    await page.getByRole('textbox', { name: '筛选当前页' }).fill(fixture.image)
+    await expect(overview).toContainText('匹配 1 项')
+    await expect(overview.getByText('图片', { exact: true }).locator('..')).toContainText('1')
+    await entry.click()
+    const details = page.getByRole('complementary', { name: '文件详情' })
+    await expect(details.getByRole('img', { name: fixture.image })).toBeVisible()
+    await expect(overview).toHaveCount(0)
+    await expect(details.getByRole('button', { name: '复制路径' })).toBeInViewport()
+    await expect(details.getByRole('button', { name: fixture.route === '/oss-browser' ? '新窗口打开' : '下载', exact: true })).toBeInViewport({ ratio: 1 })
+    if (process.env.MRR_STORAGE_SHOTS) {
+      await browser.screenshot({ path: testInfo.outputPath('selected.png') })
+    }
+    await details.getByRole('button', { name: '关闭详情' }).click()
+    await expect(entry).toBeFocused()
+    await expect(entry).toHaveAttribute('aria-pressed', 'false')
+    await expect(details.getByRole('img')).toHaveCount(0)
+    await page.getByRole('radiogroup', { name: '显示方式' }).getByText('图标', { exact: true }).click()
+    for (const width of [1100, 760, 390]) {
+      await page.setViewportSize({ width, height: 840 })
+      await expect.poll(() => browser.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth + 1)).toBe(true)
+      await expect(entry).toBeVisible()
+    }
+    if (process.env.MRR_STORAGE_SHOTS) {
+      await browser.screenshot({ path: testInfo.outputPath('mobile.png') })
+    }
+  })
+}

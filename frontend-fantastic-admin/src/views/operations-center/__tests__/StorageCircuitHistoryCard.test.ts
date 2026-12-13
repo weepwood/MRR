@@ -17,10 +17,9 @@ function card() {
     'MrrSectionCard': { template: '<section><slot /></section>' },
     'AppEmpty': { props: ['description'], template: '<p>{{ description }}</p>' },
     'AppError': { props: ['message'], template: '<p>{{ message }}</p>' },
-    'el-radio-group': { emits: ['update:modelValue'], template: '<div><slot /><button @click="$emit(\'update:modelValue\',168)">七天</button></div>' },
-    'el-radio-button': true,
+    'el-segmented': { emits: ['update:modelValue'], template: '<div><slot /><button @click="$emit(\'update:modelValue\',168)">七天</button></div>' },
     'el-button': { template: '<button><slot /></button>' },
-    'el-skeleton': true,
+    'AppLoading': true,
     'el-table': { name: 'CircuitTableStub', props: ['data', 'rowKey'], template: '<div v-for="row in data" :key="rowKey(row)"><slot /></div>' },
     'el-table-column': true,
   } } })

@@ -82,8 +82,8 @@ public class LogRetentionCleaner {
      * 采用分批删除策略以避免长时间锁定数据库表，每批删除的数量和最大批次数均可配置。
      * </p>
      *
-     * @param providedCutoff 自定义的截止时间点。如果为 null，则根据当前时间和保留天数自动计算；
-     *                       如果不为 null，则删除该时间点之前的所有日志
+     * @param providedCutoff 自定义的截止时间点。如果为 null，则根据当前时间和保留天数自动计算，
+     *                       自定义截止时间只能延长实际留存期
      * @param forceWhenDisabled 是否在功能禁用时强制执行。true 表示即使配置中禁用了清理功能也会执行；
      *                          false 表示遵循配置中的启用/禁用状态
      * @return LogRetentionCleanupResult 包含清理执行结果的详细信息，包括：
@@ -148,8 +148,15 @@ public class LogRetentionCleaner {
         }
 
         // 计算清理截止时间点
-        LocalDateTime cutoff = providedCutoff != null ? providedCutoff : result.getExecutedAt().minusDays(retentionDays);
+        LocalDateTime latestCutoff = result.getExecutedAt().minusDays(retentionDays);
+        LocalDateTime cutoff = providedCutoff != null ? providedCutoff : latestCutoff;
         result.setCutoff(cutoff);
+        if (cutoff.isAfter(latestCutoff)) {
+            result.setSkipped(true);
+            result.setSuccess(false);
+            result.setMessage("清理截止时间不能缩短当前配置的日志保留期");
+            return result;
+        }
         int totalDeleted = 0;
         int batches = 0;
         boolean deletionInFlight = false;
@@ -159,8 +166,11 @@ public class LogRetentionCleaner {
             while (batches < maxBatches) {
                 deletionInFlight = true;
                 int deleted = logMapper.deleteOlderThan(cutoff, batchSize);
+                if (deleted < 0 || deleted > batchSize) {
+                    throw new IllegalStateException("Invalid cleanup batch acknowledgement");
+                }
                 deletionInFlight = false;
-                if (deleted <= 0) {
+                if (deleted == 0) {
                     break;
                 }
                 totalDeleted += deleted;

@@ -47,7 +47,7 @@ public class ArchiveManifestController {
     }
 
     @GetMapping("/compare")
-    public Result<com.zjcxph.imgapi.repository.ArchiveManifestRepository.Comparison> compare(
+    public Result<ArchiveManifestService.Comparison> compare(
             @RequestParam long archiveId, @RequestParam long baseVersion, @RequestParam long targetVersion,
             HttpServletResponse response) {
         noStore(response);
@@ -61,7 +61,7 @@ public class ArchiveManifestController {
     }
 
     @GetMapping("/{version}/report")
-    public Result<com.zjcxph.imgapi.repository.ArchiveManifestRepository.Report> report(
+    public Result<ArchiveManifestService.Report> report(
             @PathVariable long version, @RequestParam long archiveId, HttpServletResponse response) {
         noStore(response);
         return Result.success(service.report(archiveId,version));

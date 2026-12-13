@@ -3,10 +3,16 @@
  * 该文件同时把档案袋内部仍然硬编码的圆角接入全局圆角令牌。
  */
 
+/* The immersive shell is global because it changes the parent layout,
+ * independently of the reader chunk's loading order. */
+body.archive-immersive .toolbar-container {
+  display: none;
+}
+
 body.archive-immersive .layout .wrapper .main-container {
-  height: calc(100vh - var(--g-header-actual-height)) !important;
-  height: calc(100dvh - var(--g-header-actual-height)) !important;
-  min-height: 0 !important;
+  height: calc(100vh - var(--g-header-actual-height));
+  height: calc(100dvh - var(--g-header-actual-height));
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -15,10 +21,10 @@ body.archive-immersive .layout .wrapper .main-container .main {
   flex: 1 1 0;
   flex-direction: column;
   width: 100%;
-  height: auto !important;
+  height: auto;
   min-height: 0;
-  padding: 0 !important;
-  margin-top: var(--g-tabbar-actual-height) !important;
+  padding: 0;
+  margin-top: var(--g-tabbar-actual-height);
   overflow: hidden;
 }
 
@@ -75,9 +81,9 @@ body.archive-immersive .archive-workspace {
 
 @media (max-width: 1100px) {
   body.archive-immersive .layout .wrapper .main-container {
-    height: auto !important;
-    min-height: calc(100vh - var(--g-header-actual-height)) !important;
-    min-height: calc(100dvh - var(--g-header-actual-height)) !important;
+    height: auto;
+    min-height: calc(100vh - var(--g-header-actual-height));
+    min-height: calc(100dvh - var(--g-header-actual-height));
     overflow: visible;
   }
 

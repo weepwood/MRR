@@ -41,6 +41,64 @@ test('完整性报告与异常分页独立，筛选已加载数据且窄屏布�
   await expect(anomalies.getByRole('row').filter({ hasText: '1101' })).toBeVisible()
   await expect(anomalies.getByRole('row').filter({ hasText: '1001' })).toHaveCount(0)
   await page.screenshot({ path: test.info().outputPath('manifest-layout-desktop.png'), fullPage: true })
+  const trigger = anomalies.getByRole('button', { name: '查看影像', exact: true })
+  let release!: () => void
+  let attempts = 0
+  await page.route('**/api/v1/img/content/1101', async (route) => {
+    attempts++
+    if (attempts === 1) {
+      await new Promise<void>((resolve) => { release = resolve })
+      await route.fulfill({ status: 400, contentType: 'application/json', body: '{}' })
+    }
+    else {
+      await route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="595" height="842"><rect width="595" height="842" fill="white"/></svg>' })
+    }
+  })
+  await trigger.click()
+  const preview = page.getByRole('dialog', { name: '影像核对 #1101', exact: true })
+  await expect(preview.locator('.mrr-dialog-shell--detail')).toBeVisible()
+  await expect(preview.getByRole('status', { name: '内容加载中' })).toBeVisible()
+  expect(await preview.evaluate(el => el.closest('.el-overlay')?.parentElement === document.body)).toBe(true)
+  await expect(preview.locator('.el-dialog__footer')).toHaveCount(0)
+  await expect.poll(() => attempts).toBe(1)
+  const geometry = () => preview.locator('.el-dialog').evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    return [r.x, r.y, r.width, r.height]
+  })
+  await expect(page.locator('.el-overlay:visible.dialog-fade-enter-active')).toHaveCount(0)
+  const baseline = await geometry()
+  const stable = async () => {
+    await expect.poll(async () => Math.max(...(await geometry()).map((value, index) => Math.abs(value - baseline[index]!)))).toBeLessThanOrEqual(1)
+  }
+  release()
+  await expect(preview.getByRole('alert')).toContainText('影像不可读')
+  await stable()
+  await preview.getByRole('button', { name: '重试' }).click()
+  const original = preview.getByAltText('待核对影像')
+  await expect.poll(() => original.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth === 595)).toBe(true)
+  await stable()
+  const blobUrl = await original.getAttribute('src')
+  await preview.getByRole('button', { name: '放大', exact: true }).click()
+  await expect(preview.getByText('125%', { exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(preview).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+  expect(await page.evaluate(async (url) => {
+    try { await fetch(url!); return false }
+    catch { return true }
+  }, blobUrl)).toBe(true)
+  await expect.poll(() => page.locator('body').evaluate(el => !el.classList.contains('el-popup-parent--hidden'))).toBe(true)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await trigger.click()
+  await expect(preview.getByAltText('待核对影像')).toBeVisible()
+  await expect.poll(() => preview.locator('.el-dialog').evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    return r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1
+  })).toBe(true)
+  await preview.locator('.el-dialog__headerbtn').click()
+  await expect(preview).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+
   await page.setViewportSize({ width: 390, height: 844 })
   await expect.poll(() => page.locator('.archive-stack--workspace').evaluate(el => el.scrollWidth <= el.clientWidth + 2)).toBe(true)
   await expect(report.getByRole('button', { name: '下载完整性报告 JSON' })).toBeVisible()

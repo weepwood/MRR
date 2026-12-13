@@ -1,5 +1,5 @@
 import type { Ref } from 'vue'
-import type { GalleryImage, PatientInfo } from '../types'
+import type { GalleryImage, PatientInfo, PatientReadState } from '../types'
 import type { ExternalArchiveCase, ExternalArchiveSession } from '@/api/modules/external-archive'
 import type { IdCardArchiveCase, IdCardArchiveSearchResponse } from '@/api/modules/search'
 import type { ApiResult, BAHImageData } from '@/api/types'
@@ -14,14 +14,18 @@ import { getImgByCode, updateImageType } from '@/api/modules/image'
 import {
   getArchiveCasesByIdCard,
   getArchiveCasesByToken,
+  getPatientByArchive,
   getPatientByBah,
 } from '@/api/modules/search'
+import { canSelectArchiveCase } from '@/utils/archive-case-selection'
 import useAuth from '@/utils/composables/useAuth'
+import { isArchiveIdentityId, observeImageEncounter, readEncounterIdentity, sameReadEncounter } from '@/utils/encounter-read-identity'
 import { downloadBlob } from '@/utils/file-download'
 import {
   normalizeMedicalRecordCode,
   requiresSjhForBah,
   resolveArchiveLookup,
+  toMedicalRecordCodeSearchTerm,
 } from '@/utils/medical-record-code'
 import { getRequestErrorMessage } from '@/utils/request-error-message'
 import { archiveAccessMode } from '../access-mode'
@@ -57,6 +61,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
   const archiveCases = shallowRef<IdCardArchiveCase[]>([])
   const loading = ref(false)
   const patientLoading = ref(false)
+  const patientReadState = ref<PatientReadState>('idle')
   const idCardLoading = ref(false)
   const downloading = ref(false)
   const savingType = ref(false)
@@ -64,6 +69,8 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
   const requestId = ref('')
   const lookupReason = ref('')
   const submittedImageQuery = shallowRef<{ bah: string, sjh: string } | null>(null)
+  // Preserve the original lookup pair for selection keys and exact external grants.
+  const loadedImageQuery = shallowRef<{ bah: string, sjh: string } | null>(null)
   let queryVersion = 0
   let disposed = false
   const searchBah = ref('')
@@ -81,6 +88,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
   function clearExternalViewState(message = '') {
     images.value = []
     patientList.value = []
+    patientReadState.value = 'idle'
     archiveCases.value = []
     idCardToken.value = ''
     maskedIdCard.value = ''
@@ -118,6 +126,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     const version = queryVersion
     const externalCase = findExternalCase(bah, sjh)
     if (externalCase) {
+      patientReadState.value = 'external'
       patientList.value = [{
         bah: normalizeMedicalRecordCode(externalCase.bah),
         name: externalCase.patientName,
@@ -127,7 +136,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
       return
     }
 
-    if (isExternalTicketMode()) {
+    if (isExternalTicketMode() || currentExternalSession()) {
       patientList.value = []
       return
     }
@@ -138,13 +147,55 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     }
     patientLoading.value = true
     try {
-      const res = await asResult<PatientInfo[]>(getPatientByBah(bah))
+      const res = await getPatientByBah(bah)
       if (version !== queryVersion) { return }
-      patientList.value = Array.isArray(res?.data) ? res.data : []
+      const rows = res?.data
+      const expected = readEncounterIdentity({ bah })
+      const match = !!expected && Array.isArray(rows) && rows.length === 1
+        && sameReadEncounter(expected, readEncounterIdentity(rows[0]))
+      patientList.value = match ? rows : []
+      patientReadState.value = match ? 'legacy' : Array.isArray(rows) ? 'review' : 'unavailable'
     }
     catch {
       if (version !== queryVersion) { return }
       patientList.value = []
+      patientReadState.value = 'unavailable'
+    }
+    finally {
+      if (version === queryVersion) { patientLoading.value = false }
+    }
+  }
+
+  async function loadExactPatient(archiveId: string, bah: string, sjh: string) {
+    const version = queryVersion
+    if (!auth('search:read') || !auth('record:read')) {
+      patientReadState.value = 'restricted'
+      return
+    }
+    patientLoading.value = true
+    try {
+      const res = await getPatientByArchive(archiveId, bah, sjh)
+      if (version !== queryVersion) { return }
+      const data = res.data
+      patientReadState.value = 'review'
+      if (!data || data.archiveId !== archiveId) { return }
+      if (data.state === 'UNLINKED' && data.patient === null) {
+        patientReadState.value = 'unlinked'
+        return
+      }
+      const expected = readEncounterIdentity({ bah, sjh })
+      if (data.state !== 'LINKED' || !expected
+        || !sameReadEncounter(expected, readEncounterIdentity(data.patient)) || !data.patient) {
+        return
+      }
+      patientList.value = [data.patient]
+      patientReadState.value = 'linked'
+    }
+    catch {
+      if (version === queryVersion) {
+        patientList.value = []
+        patientReadState.value = 'unavailable'
+      }
     }
     finally {
       if (version === queryVersion) { patientLoading.value = false }
@@ -153,6 +204,9 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
 
   function resetImageLookup(reason = '') {
     queryVersion++
+    patientReadState.value = 'idle'
+    patientList.value = []
+    images.value = []
     savingType.value = false
     if (isExternalTicketMode()) { downloading.value = false }
     loading.value = false
@@ -161,12 +215,14 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     requestId.value = ''
     lookupReason.value = reason
     submittedImageQuery.value = null
+    loadedImageQuery.value = null
     return queryVersion
   }
 
   async function loadImages(forceRefresh = false, archiveCase?: IdCardArchiveCase): Promise<void> {
     if (disposed) { return }
     const version = resetImageLookup()
+    patientList.value = []
     const historySession = captureArchiveSearchHistorySession()
     const lookup = resolveArchiveLookup(searchBah.value, searchSjh.value)
     const { bah, sjh } = lookup
@@ -194,12 +250,21 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
 
     // 外部 Ticket 授权以 bah + sjh 精确匹配。普通档案查询会对小于
     // 10000000 的 bah 省略 sjh，但那会使外部接口无法匹配已授权的组合。
-    const requestBah = externalSession ? bah : lookup.requestBah || ''
+    const requestBah = externalSession || (archiveCase && requiresSjhForBah(bah)) ? bah : lookup.requestBah || ''
     const requestSjh = externalSession ? sjh : lookup.requestSjh || ''
     if (externalSession && !findExternalCase(bah, sjh)) {
       images.value = []
       patientList.value = []
       errorMsg.value = '当前外部会话未授权访问该病案'
+      return
+    }
+
+    if (!externalSession && archiveCase && (!canSelectArchiveCase(archiveCase)
+      || toMedicalRecordCodeSearchTerm(archiveCase.bah) !== toMedicalRecordCodeSearchTerm(bah)
+      || toMedicalRecordCodeSearchTerm(archiveCase.sjh) !== toMedicalRecordCodeSearchTerm(sjh))) {
+      images.value = []
+      lookupReason.value = 'INVALID_INPUT'
+      errorMsg.value = '当前住院记录待核实，不能直接定位影像'
       return
     }
 
@@ -224,6 +289,17 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
       lookupReason.value = res?.meta?.reasonCode || ''
       if (!Array.isArray(res?.data)) { throw new TypeError('服务响应格式异常，请联系管理员并提供追踪编号') }
       const rawList = res.data
+      const identity = !externalSession && rawList.length
+        ? observeImageEncounter(rawList, { bah, sjh: requestSjh })
+        : null
+      if (!externalSession && ((archiveCase && !canSelectArchiveCase(archiveCase))
+        || (rawList.length > 0 && !identity))) {
+        throw new Error('影像与当前住院编号不一致，请重新核实')
+      }
+      if (!externalSession && archiveCase?.relationState === 'LINKED' && rawList.length
+        && res.meta?.linkedArchiveId !== archiveCase.archiveId) {
+        throw new Error('影像外键关联尚未确认或与当前住院不符，请重新核实')
+      }
       let cacheBuster = readArchiveImageVersion(requestBah, requestSjh)
       if (forceRefresh) {
         cacheBuster = Date.now()
@@ -241,8 +317,30 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
           import.meta.env.DEV ? '/proxy' : import.meta.env.VITE_APP_API_BASEURL,
         ),
       }))
+      loadedImageQuery.value = images.value.length ? { bah, sjh } : null
       const patientBah = normalizeMedicalRecordCode(rawList[0]?.bah || bah)
-      await loadPatient(patientBah, requestSjh || sjh)
+      if (externalSession) {
+        if (rawList.length) { await loadPatient(patientBah, requestSjh || sjh) }
+      }
+      else if (rawList.length && !archiveCase) {
+        patientReadState.value = 'review'
+        if (identity) {
+          const linkedId = res.meta?.linkedArchiveId
+          if (isArchiveIdentityId(linkedId)) {
+            await loadExactPatient(linkedId, identity.bah, identity.high ? identity.sjh : '')
+          }
+          else if (linkedId == null && !identity.high) {
+            await loadPatient(identity.bah)
+          }
+        }
+      }
+      else if (rawList.length && archiveCase?.relationState === 'LINKED') {
+        setPatientFromArchiveCase(archiveCase)
+        patientReadState.value = 'linked'
+      }
+      else if (rawList.length) {
+        patientReadState.value = 'review'
+      }
       if (version !== queryVersion) { return }
 
       if (!externalSession) {
@@ -272,10 +370,12 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
       if (version !== queryVersion) { return }
       const failed = err as { payload?: ApiResult, response?: { data?: ApiResult, headers?: Record<string, unknown> } }
       requestId.value = failed.payload?.meta?.requestId || failed.response?.data?.meta?.requestId || String(failed.response?.headers?.['x-request-id'] || '') || requestId.value
+      loadedImageQuery.value = null
       lookupReason.value = failed.payload?.meta?.reasonCode || failed.response?.data?.meta?.reasonCode || 'QUERY_FAILED'
       errorMsg.value = getRequestErrorMessage(err)
       images.value = []
       patientList.value = []
+      patientReadState.value = 'idle'
       if (!externalSession) {
         addArchiveSearchHistory({
           bah,
@@ -288,7 +388,6 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     finally {
       if (version === queryVersion) {
         loading.value = false
-        if (archiveCase) { setPatientFromArchiveCase(archiveCase) }
       }
     }
   }
@@ -392,8 +491,12 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     if (disposed || downloading.value || loading.value || idCardLoading.value) { return }
     const externalSession = currentExternalSession()
     const firstImage = images.value[0]
-    const bah = normalizeMedicalRecordCode(searchBah.value || firstImage?.bah || '')
-    const sjh = normalizeMedicalRecordCode(searchSjh.value || firstImage?.sjh || '')
+    // Only the accepted result identifies the export. Search fields may contain a different draft.
+    const source = isExternalTicketMode() ? loadedImageQuery.value ?? firstImage : firstImage
+    const bah = normalizeMedicalRecordCode(source?.bah)
+    const sjh = isExternalTicketMode()
+      ? normalizeMedicalRecordCode(source?.sjh)
+      : submittedImageQuery.value?.sjh || ''
 
     if (isExternalTicketMode()) {
       if (!externalSession) {
@@ -521,6 +624,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     archiveCases,
     loading,
     patientLoading,
+    patientReadState,
     idCardLoading,
     downloading,
     savingType,
@@ -528,6 +632,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     requestId,
     lookupReason,
     submittedImageQuery,
+    loadedImageQuery,
     searchBah,
     searchSjh,
     searchUserId,

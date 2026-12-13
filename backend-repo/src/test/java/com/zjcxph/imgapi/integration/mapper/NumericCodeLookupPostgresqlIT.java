@@ -57,6 +57,18 @@ class NumericCodeLookupPostgresqlIT extends PostgresqlIntegrationTestSupport {
     }
 
     @Test
+    void idCardSourcesJoinOnlyTheirOwnArchiveWithoutScanExpansion() {
+        long archive=jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10006273','7006273') RETURNING id",Long.class);
+        jdbc.update("INSERT INTO app.mr_patient(idcard,bah,sjh,archive_id,name) VALUES ('000000000000000','10006273','7006273',?,'Synthetic linked'),('000000000000000','10006273','7006274',NULL,'Synthetic unlinked')",archive);
+        var rows=search.findArchiveSourcesByIdCard("000000000000000");
+        assertThat(rows).hasSize(2);
+        assertThat(rows.stream().filter(r->r.getArchiveId()!=null)).singleElement()
+                .satisfies(row->{assertThat(row.getArchiveId()).isEqualTo(archive);assertThat(row.getMasterSjh()).isEqualTo("7006273");});
+        assertThat(rows.stream().filter(r->r.getArchiveId()==null)).singleElement()
+                .satisfies(row->assertThat(row.getMasterSjh()).isNull());
+    }
+
+    @Test
     void archiveBoxRetainsExactAndNumericCompatibilityWithoutSubstringMatching() {
         jdbc.update("INSERT INTO app.mr_archive_box_record(bah,sjh,box_no) VALUES (?, ?, ?), (?, ?, ?), (?, ?, ?)",
                 "00062741", "62741-A", "SYN-KEY",

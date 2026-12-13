@@ -5,7 +5,7 @@ import { syntheticArchivePatients } from '../mock-support/archive-images'
 import { demoRecords } from '../mock-support/records'
 import { demoError, demoOk } from '../mock-support/response'
 
-interface Case { patientRecordId: number, bah: string, sjh?: string, name: string, department: string, admissionTime: string }
+interface Case { relationState?: 'LINKED' | 'LEGACY_LOW' | 'REVIEW_REQUIRED', archiveId?: string, patientRecordId: number, bah: string, sjh?: string, name: string, department: string, admissionTime: string }
 interface Result { token: string, maskedIdCard: string, cases: Case[] }
 const sessions = new Map<string, { result: Result, expires: number }>()
 const TTL = 10 * 60_000
@@ -14,18 +14,16 @@ const LIMIT = 64
 function findCases(value: string): Case[] {
   // Only exact identifiers already present in the synthetic fixture are accepted.
   if (value === '000000200001010001') {
-    return syntheticArchivePatients.map(patient => ({ ...patient, patientRecordId: patient.id }))
+    return syntheticArchivePatients.map(patient => ({ ...patient, patientRecordId: patient.id, relationState: 'LINKED', archiveId: String(patient.id) }))
   }
-  return demoRecords.patients.filter(patient => patient.idCard && patient.idCard === value).flatMap(patient =>
-    demoRecords.scans.filter(scan => scan.archiveId === patient.id && scan.uploadFlag !== 0 && /^\d+$/.test(scan.sjh)).map(scan => ({
-      patientRecordId: patient.id,
-      bah: patient.bah,
-      sjh: scan.sjh,
-      name: patient.name,
-      department: patient.department,
-      admissionTime: patient.admissiontime,
-    })),
-  )
+  return demoRecords.patients.filter(patient => patient.idCard && patient.idCard === value).map(patient => ({
+    patientRecordId: patient.id,
+    bah: patient.bah,
+    name: patient.name,
+    department: patient.department,
+    admissionTime: patient.admissiontime,
+    relationState: Number(patient.bah) < 10000000 ? 'LEGACY_LOW' : 'REVIEW_REQUIRED',
+  }))
 }
 
 function purge() {

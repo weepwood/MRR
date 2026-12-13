@@ -1,9 +1,13 @@
 package com.zjcxph.imgapi.service;
 
 import com.zjcxph.imgapi.dto.resp.DataExchangeImportResult;
+import com.zjcxph.imgapi.service.importer.ArchiveImportClaimCheck;
+import com.zjcxph.imgapi.service.importer.ArchiveImportMasterWriter;
 import com.zjcxph.imgapi.service.importer.DataExchangeImportSupport;
 import com.zjcxph.imgapi.service.importer.TabularImportFileReader;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.cache.CacheManager;
+import com.zjcxph.imgapi.config.ScanQueryCacheInvalidation;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Service;
 import com.zjcxph.imgapi.security.MedicalAccess;
@@ -51,15 +55,18 @@ public class ArchiveBoxDataExchangeService {
     private final JdbcTemplate jdbcTemplate;
     private final TabularImportFileReader fileReader;
     private final MedicalAccess medicalAccess;
+    private final CacheManager cacheManager;
 
     public ArchiveBoxDataExchangeService(
             JdbcTemplate jdbcTemplate,
             TabularImportFileReader fileReader,
-            MedicalAccess medicalAccess
+            MedicalAccess medicalAccess,
+            CacheManager cacheManager
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.fileReader = fileReader;
         this.medicalAccess = medicalAccess;
+        this.cacheManager = cacheManager;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -79,6 +86,7 @@ public class ArchiveBoxDataExchangeService {
 
         LinkedHashMap<String, ArchiveBoxImportRow> uniqueRows = new LinkedHashMap<>();
         Map<String, String> recordFingerprints = new LinkedHashMap<>();
+        List<ArchiveImportClaimCheck.Claim> identityClaims = new ArrayList<>();
         int totalRows = 0;
         int fileDuplicateRows = 0;
 
@@ -96,6 +104,7 @@ public class ArchiveBoxDataExchangeService {
             if (row == null) {
                 continue;
             }
+            identityClaims.add(new ArchiveImportClaimCheck.Claim(row.sourceRow(), row.bah(), row.sjh()));
 
             String fingerprint = row.fingerprint();
             String recordKey = row.recordKey();
@@ -117,6 +126,9 @@ public class ArchiveBoxDataExchangeService {
             }
         }
 
+        if (!errors.hasErrors()) {
+            ArchiveImportClaimCheck.validate(identityClaims, errors);
+        }
         if (errors.hasErrors()) {
             return result(
                     file,
@@ -146,6 +158,11 @@ public class ArchiveBoxDataExchangeService {
                     fileDuplicateRows,
                     errors
             );
+        }
+        // Existing import triggers/upserts can change master identity even when
+        // no scan row was directly written. Never evict before commit.
+        if (!dryRun && !uniqueRows.isEmpty()) {
+            ScanQueryCacheInvalidation.afterCommit(cacheManager);
         }
         return result(
                 file,
@@ -259,7 +276,7 @@ public class ArchiveBoxDataExchangeService {
                 JDBC_BATCH_SIZE,
                 this::bindRow
         );
-        resolveExistingArchives();
+        ArchiveImportClaimCheck.validateExisting(jdbcTemplate, ArchiveImportClaimCheck.Stage.BOX, dryRun, errors);
 
         jdbcTemplate.query("""
                 select source_row, bah
@@ -307,45 +324,24 @@ public class ArchiveBoxDataExchangeService {
         if (!dryRun) {
             // Parsing and temporary staging stay outside the authorization fence.
             medicalAccess.requireCurrentWrite("record:edit");
-            jdbcTemplate.update("""
-                    insert into mr_archive as target (sjh, bah)
-                    select distinct s.sjh, s.bah
-                    from pg_temp.mrr_archive_box_import_stage s
-                    where s.sjh is not null
-                    on conflict (sjh) where sjh is not null do update
-                    set bah = coalesce(target.bah, excluded.bah),
-                        updated_at = current_timestamp
-                    """);
-            resolveExistingArchives();
+            ArchiveImportMasterWriter.bind(jdbcTemplate, ArchiveImportClaimCheck.Stage.BOX);
 
-            jdbcTemplate.update("""
+            int changed = jdbcTemplate.update("""
                     update mr_archive_box_record t
                     set archive_id = s.archive_id,
-                        bah = s.bah,
-                        sjh = s.sjh,
                         box_no = s.box_no,
                         expected_box_no = s.expected_box_no,
                         status = s.status,
                         remark = s.remark,
                         updated_at = current_timestamp
                     from pg_temp.mrr_archive_box_import_stage s
-                    where s.sjh is not null
-                      and t.sjh = s.sjh
+                    where (t.sjh = s.sjh or t.archive_id = s.archive_id)
+                      and t.sjh is not distinct from s.sjh
+                      and t.bah is not distinct from s.bah
+                      and (t.archive_id is null or t.archive_id = s.archive_id)
                     """);
-            jdbcTemplate.update("""
-                    update mr_archive_box_record t
-                    set bah = s.bah,
-                        sjh = s.sjh,
-                        box_no = s.box_no,
-                        expected_box_no = s.expected_box_no,
-                        status = s.status,
-                        remark = s.remark,
-                        updated_at = current_timestamp
-                    from pg_temp.mrr_archive_box_import_stage s
-                    where s.archive_id is not null
-                      and t.archive_id = s.archive_id
-                    """);
-            jdbcTemplate.update("""
+            ArchiveImportClaimCheck.requireExpectedWrites(updatedRows, changed);
+            int inserted = jdbcTemplate.update("""
                     insert into mr_archive_box_record
                     (archive_id, bah, sjh, box_no, expected_box_no, status, remark)
                     select s.archive_id,
@@ -365,21 +361,10 @@ public class ArchiveBoxDataExchangeService {
                       )
                     order by s.seq
                     """);
+            ArchiveImportClaimCheck.requireExpectedWrites(insertedRows, inserted);
         }
 
         return new ImportOutcome(insertedRows, updatedRows);
-    }
-
-    private void resolveExistingArchives() {
-        jdbcTemplate.update("""
-                update pg_temp.mrr_archive_box_import_stage s
-                set archive_id = case
-                    when s.sjh is not null then (
-                        select a.id from mr_archive a where a.sjh = s.sjh
-                    )
-                    else app.resolve_archive_id(s.bah, null, false)
-                end
-                """);
     }
 
     private void bindRow(PreparedStatement statement, ArchiveBoxImportRow row) throws SQLException {

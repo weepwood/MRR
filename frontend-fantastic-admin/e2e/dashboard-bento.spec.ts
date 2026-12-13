@@ -82,7 +82,7 @@ test('可选统计明细摘要、编辑持久化与过期失败状态', async ({
   const manager = page.getByRole('dialog', { name: '管理小组件' })
   await manager.locator('.widget-manager-item').filter({ hasText: '统计明细' }).getByRole('button', { name: '编辑' }).click()
   const editor = page.getByRole('dialog', { name: '编辑小组件' })
-  await editor.getByText('统计总页数', { exact: true }).click()
+  await editor.getByText('登记页数合计', { exact: true }).click()
   await editor.getByRole('button', { name: '保存', exact: true }).click()
   await manager.getByRole('button', { name: '完成', exact: true }).click()
   await detail.getByRole('button', { name: '读取', exact: true }).click()

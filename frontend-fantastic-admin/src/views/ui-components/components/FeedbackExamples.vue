@@ -37,20 +37,7 @@ function confirm(kind: string) {
 
 <template>
   <div v-if="example === 'feedback'" class="example-stack">
-    <el-radio-group v-model="state" aria-label="内容示例状态">
-      <el-radio-button value="loaded">
-        正常
-      </el-radio-button>
-      <el-radio-button value="loading">
-        加载中
-      </el-radio-button>
-      <el-radio-button value="empty">
-        无数据
-      </el-radio-button>
-      <el-radio-button value="error">
-        加载失败
-      </el-radio-button>
-    </el-radio-group>
+    <el-segmented v-model="state" aria-label="内容示例状态" size="small" :options="[{ label: '正常', value: 'loaded' }, { label: '加载中', value: 'loading' }, { label: '无数据', value: 'empty' }, { label: '加载失败', value: 'error' }]" />
     <AppLoading v-if="state === 'loading'" :rows="3" :cols="3" />
     <AppEmpty v-else-if="state === 'empty'" description="还没有演示项目，可以恢复示例内容。" action-text="恢复示例" @action="state = 'loaded'" />
     <AppError v-else-if="state === 'error'" message="演示加载失败，点击重试恢复正常状态。" @retry="state = 'loaded'" />

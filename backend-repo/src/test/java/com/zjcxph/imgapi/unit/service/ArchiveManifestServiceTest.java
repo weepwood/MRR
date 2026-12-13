@@ -24,6 +24,24 @@ class ArchiveManifestServiceTest {
     final ArchiveManifestRepository.Candidate candidate = new ArchiveManifestRepository.Candidate(10, 1, "synthetic");
 
     @Test
+    void comparisonAndSegmentedReportKeepTheirPublicJson() {
+        var comparison = new ArchiveManifestRepository.Comparison(9, 1, 2, 10, 11, 3, 2, 4, 4, "DIFFERENT");
+        var segment = new ArchiveManifestRepository.Segment(1, 1, 11, 11, 10, 8, 2);
+        var report = new ArchiveManifestRepository.Report(2, 9, "RUNNING", 11, 10, 8, 2, false,
+                "synthetic", java.util.List.of(segment), java.util.Map.of("MISSING", 2));
+        when(repo.compare(9, 1, 2)).thenReturn(Optional.of(comparison));
+        when(repo.report(9, 2)).thenReturn(Optional.of(report));
+        var api = service(true);
+        var json = tools.jackson.databind.json.JsonMapper.builder().build();
+        tools.jackson.databind.JsonNode actualComparison = json.valueToTree(api.compare(9, 1, 2));
+        tools.jackson.databind.JsonNode actualReport = json.valueToTree(api.report(9, 2));
+        org.assertj.core.api.Assertions.assertThat(actualComparison).isEqualTo(json.valueToTree(comparison));
+        org.assertj.core.api.Assertions.assertThat(actualReport).isEqualTo(json.valueToTree(report));
+        assertThatThrownBy(() -> api.compare(9, 1, 1)).hasMessageContaining("不同版本");
+        assertThatThrownBy(() -> api.report(9, 3)).hasMessageContaining("版本不存在");
+    }
+
+    @Test
     void disabledOrReadOnlyNeverClaimsOrCreates() {
         service(false).tick();
         assertThatThrownBy(() -> service(false).start(9L, 7L)).hasMessageContaining("关闭");
@@ -40,6 +58,7 @@ class ArchiveManifestServiceTest {
         Scan scan = new Scan();
         scan.setId(10);
         scan.setArchiveId(9L);
+        scan.setUploadFlag(1);
         when(mapper.findActiveById(10)).thenReturn(scan);
         when(storage.verifyContent(any(), any())).thenReturn(new ResolvedImageStorage.ContentVerification("BUSY", 0, ""));
         service(true).tick();
@@ -86,6 +105,19 @@ class ArchiveManifestServiceTest {
         when(readiness.isReadOnly()).thenReturn(false);
         assertThatThrownBy(() -> service(true).resume(9,1,0)).hasMessageContaining("无效");
         verifyNoInteractions(repo);
+    }
+
+    @Test
+    void wrongReturnedIdOrInactiveRowIsStaleBeforeStorageVerification() {
+        when(repo.claim(any())).thenReturn(Optional.of(lease));
+        when(repo.next(lease)).thenReturn(Optional.of(candidate));
+        var wrong=new Scan(); wrong.setId(11); wrong.setArchiveId(9L); wrong.setUploadFlag(1);
+        var inactive=new Scan(); inactive.setId(10); inactive.setArchiveId(9L); inactive.setUploadFlag(0);
+        when(mapper.findActiveById(10)).thenReturn(wrong,inactive);
+        service(true).tick();
+        service(true).tick();
+        verify(repo,times(2)).advance(lease,candidate,"STALE_SCAN",0L,"");
+        verifyNoInteractions(storage);
     }
 
     private ArchiveManifestService service(boolean enabled) {

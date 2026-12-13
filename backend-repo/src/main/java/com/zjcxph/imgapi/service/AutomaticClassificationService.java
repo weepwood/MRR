@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 @Service
 public class AutomaticClassificationService {
-    public record RollbackRequest(long afterAuditId,int limit) {}
+    public record RollbackRequest(Long afterAuditId, Integer limit, List<RollbackPreview> expectedRows) {}
     public record RollbackResult(int reverted,int skipped,long nextAfterAuditId) {}
     private static final org.slf4j.Logger LOG=org.slf4j.LoggerFactory.getLogger(AutomaticClassificationService.class);
     private final AutomaticClassificationMapper mapper;private final ClassificationMapper classifications;private final OcrBatchMapper batches;
@@ -74,20 +74,41 @@ public class AutomaticClassificationService {
         } catch(BusinessException revoked) {batches.pauseRunningOnAuthorizationFailure(target.getBatchId());}
         catch(RuntimeException failed) {mapper.status(id,"REVIEW_REQUIRED","AUTO_APPLY_FAILED");}
     }
-    public List<Revert> preview(AuthSession session,String batch,long after,int limit) {
+    public record RollbackPreview(Long auditId, Integer scanId, int newType, long typeVersion, boolean eligible) {}
+
+    private static RollbackPreview toPreview(Revert row) {
+        return new RollbackPreview(row.auditId(), row.scanId(), row.newType(), row.typeVersion(), row.eligible());
+    }
+
+    public List<RollbackPreview> preview(AuthSession session,String batch,long after,int limit) {
         batchService.owned(session,batch);access.require(session.getId(),"classification:review","classification:override");
-        return mapper.preview(batch,Math.max(0,after),Math.min(100,Math.max(1,limit)));
+        return mapper.preview(batch, Math.max(0, after), Math.min(100, Math.max(1, limit))).stream()
+                .map(AutomaticClassificationService::toPreview)
+                .toList();
     }
     public RollbackResult rollback(AuthSession session,String batchId,RollbackRequest request) {
-        if(request==null||request.afterAuditId()<0||request.limit()<1||request.limit()>100) throw new BusinessException(400,"回退范围无效");
+        if (request == null || request.afterAuditId() == null || request.afterAuditId() < 0
+                || request.limit() == null || request.limit() < 1 || request.limit() > 100) throw new BusinessException(400,"回退范围无效");
         batchService.owned(session,batchId);
         AuthSession actor=access.require(session.getId(),"classification:review","classification:override");
         if(quality.enabled()) throw new BusinessException(409,"回退前必须关闭自动应用总开关");
-        var candidates=mapper.preview(batchId,request.afterAuditId(),request.limit());int changed=0;long after=request.afterAuditId();
+        if (request.expectedRows() == null || request.expectedRows().isEmpty()
+                || request.expectedRows().size() > request.limit()) {
+            throw new BusinessException(409,"请重新预览本页再回退");
+        }
+        // Compare the entire ordered page, including ineligible rows, before any write.
+        // The client never chooses which scans to modify. Re-check each row under lock below.
+        var candidates = mapper.preview(batchId, request.afterAuditId(), request.limit());
+        var current = candidates.stream().map(AutomaticClassificationService::toPreview).toList();
+        if (!current.equals(request.expectedRows())) {
+            throw new BusinessException(409,"回退范围或状态已变化，请重新预览");
+        }
+        int changed=0;long after=request.afterAuditId();
         for(var candidate:candidates) {
             boolean applied=Boolean.TRUE.equals(transactions.execute(tx->{
                 AuthSession currentActor=access.requireWrite(actor.getId(),"record:read","ocr:run","ocr:batch-run","classification:review","classification:override");
                 var batch=batches.lock(batchId);
+                if (quality.enabled()) throw new BusinessException(409,"自动应用已开启，请先核对已完成的回退并重新预览");
                 if(batch==null||Set.of("RUNNING","CANCEL_REQUESTED").contains(batch.getStatus())) throw new BusinessException(409,"回退前请暂停或取消批次");
                 if(!currentActor.isAdmin()&&!Objects.equals(currentActor.getId(),batch.getOwnerUserId()))
                     throw new BusinessException(403,"无权访问此批次");

@@ -6,6 +6,15 @@ test('桌面检索栏支持键盘调整、复位且窄屏保持单栏', async ({
   const divider = page.getByRole('separator', { name: '调整检索栏宽度' })
   const rail = page.getByRole('region', { name: '病案检索及候选' })
   const width = () => rail.evaluate(el => el.getBoundingClientRect().width)
+  const filter = rail.locator('.archive-search-filter')
+  const aligned = () => filter.evaluate((el) => {
+    const fields = [...el.querySelectorAll('.mrr-filter-field')]
+    const controls = [...el.querySelectorAll('.el-select__wrapper, .el-input__wrapper, .mrr-filter-bar__actions > .el-button')]
+    const rect = el.getBoundingClientRect()
+    const boxes = controls.map(node => node.getBoundingClientRect())
+    return fields.length === 2 && boxes.length === 3 && boxes.every(b => Math.abs(b.left - rect.left) <= 1 && Math.abs(b.width - rect.width) <= 1 && Math.abs(b.height - boxes[0]!.height) <= 1)
+  })
+  await expect.poll(aligned).toBe(true)
   await expect(divider).toBeVisible()
   await expect.poll(width).toBeCloseTo(260, 0)
   const bounds = (await divider.boundingBox())!
@@ -34,14 +43,17 @@ test('桌面检索栏支持键盘调整、复位且窄屏保持单栏', async ({
   await divider.press('End')
   await expect(divider).toHaveAttribute('aria-valuenow', '360')
   await expect.poll(width).toBeGreaterThan(300)
+  await expect.poll(aligned).toBe(true)
   await divider.press('Home')
   await expect.poll(width).toBeCloseTo(220, 0)
+  await expect.poll(aligned).toBe(true)
   await divider.dblclick()
   await expect.poll(width).toBeCloseTo(260, 0)
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(divider).toBeHidden()
   await expect.poll(() => page.locator('.archive-stack--workspace').evaluate(el => el.scrollWidth <= el.clientWidth + 2)).toBe(true)
   await expect(page.getByRole('textbox', { name: '病案查询值' })).toBeVisible()
+  await expect.poll(aligned).toBe(true)
 })
 
 test('事务审计慢请求允许切换工单，失败可独立重试和分页', async ({ page }) => {

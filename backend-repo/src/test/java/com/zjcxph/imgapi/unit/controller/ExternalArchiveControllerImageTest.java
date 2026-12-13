@@ -92,6 +92,7 @@ class ExternalArchiveControllerImageTest {
         granted.setBah("123456"); granted.setSjh("A-001");
         var grant = new ExternalArchiveGrant("synthetic","synthetic",false,System.currentTimeMillis()+60000,List.of(granted));
         var actual = scan();
+        actual.setUploadFlag(1);
         actual.setBah("654321"); actual.setSjh("B-002");
         var mapper = org.mockito.Mockito.mock(com.zjcxph.imgapi.mapper.ImageContentMapper.class);
         var storage = org.mockito.Mockito.mock(com.zjcxph.imgapi.storage.ImageStorage.class);

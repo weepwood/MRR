@@ -389,18 +389,17 @@ if (fs.existsSync(browserNoticeCssPath)) {
  * 语义归属，不适合按行号批量替换。
  */
 const MOTION_DECLARATION = /(?:^|[;{])\s*(transition(?:-[a-z]+)?|animation(?:-[a-z]+)?)\s*:\s*([^;{}]+)/g
-const TIME_VALUE = /\b\d+(?:\.\d+)?m?s\b/
+const TIME_VALUE = /(?<![\w.(-])(\d+(?:\.\d+)?|\.\d+)(ms|s)(?![\w-])/g
 
 const bareDurationSites = []
 for (const block of sourceBlocks) {
   const text = stripCssComments(block.css)
   for (const match of text.matchAll(MOTION_DECLARATION)) {
-    const value = match[2]
-    if (!TIME_VALUE.test(value) || value.includes('var(--mrr-motion')) {
-      continue
-    }
-    // motion.css 里 1ms 是刻意保留的 animationend 信号，不算裸时长。
-    if (value.replace(/\b1ms\b/g, '').match(TIME_VALUE) === null) {
+    // Align with motion.test.ts: zero/<=1ms are lifecycle signals, not
+    // design durations. A token in one transition does not excuse another.
+    const literal = match[2].replace(/var\([^()]*(?:\([^()]*\)[^()]*)*\)/g, '')
+    const hasDesignDuration = [...literal.matchAll(TIME_VALUE)].some(([, amount, unit]) => Number(amount) * (unit === 's' ? 1000 : 1) > 1)
+    if (!hasDesignDuration) {
       continue
     }
     bareDurationSites.push({
@@ -417,7 +416,7 @@ if (bareDurationSites.length > 0) {
     .join('；')
   console.warn(
     `提示：源码中有 ${bareDurationSites.length} 处 transition / animation 直接写死时长，`
-    + `未使用 --mrr-motion-press / feedback / move / overlay：${samples}`
+    + `未使用 --mrr-motion-*：${samples}`
     + `${bareDurationSites.length > 6 ? ' 等' : ''}。`,
   )
 }

@@ -154,7 +154,7 @@ docker compose up -d postgres  # 仅启动数据库 (开发模式)
 | 技能 | 触发时机 | 作用 |
 |------|----------|------|
 | **brainstorming** | 开始写代码之前 | 先理清需求、探索方案，分块展示设计供确认，保存设计文档 |
-| **using-git-worktrees** | 设计批准后 | 创建隔离的 git worktree 分支，验证测试基线 |
+| **using-git-worktrees** | 维护者明确授权独立实验或并行任务时 | 临时隔离；默认使用统一开发工作区，不自动新建 |
 | **writing-plans** | 设计确认后 | 将工作拆分为 2-5 分钟的小任务，每个任务包含具体文件路径和验证步骤 |
 | **subagent-driven-development** | 计划就绪后 | 为每个任务派发独立子代理，两阶段审查（规格合规 → 代码质量） |
 | **test-driven-development** | 实现阶段 | 强制 RED-GREEN-REFACTOR 循环：先写失败测试 → 最少代码通过 → 重构 → 提交 |
@@ -178,7 +178,7 @@ claude plugin update superpowers@superpowers-marketplace
 
 ## 分支与认证边界
 
-- `main` 是唯一正式主分支；功能和修复分支都从 `main` 创建，并向 `main` 提交 Pull Request。
+- 2026-12-09 起，本地日常开发使用 `~/Documents/MRR` / `integration/local-development`，Mock 9138；先按 AGENTS.md 核对实际根目录、分支、HEAD、worktree 和状态，不另建 clone 或 worktree。main 是唯一正式主分支，远端 PR 仍遵守审查与发布门禁。
 - 管理端默认使用后端真实 JWT、账号状态、密码版本和 RBAC 权限校验。
 - 无 Token 请求默认返回 401；只有显式启用的旧影像档案袋兼容模式可以建立受限只读会话。
 - 旧兼容模式默认关闭，并同时受启动开关、可信代理、客户端 IP/CIDR 白名单、只读接口白名单和访问审计约束。

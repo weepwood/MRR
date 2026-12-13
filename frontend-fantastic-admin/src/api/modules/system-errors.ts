@@ -50,8 +50,8 @@ export interface SystemErrorQuery {
   since?: string
 }
 
-export function searchSystemErrors(params: SystemErrorQuery, authSessionToken?: string) {
-  return getRequest<PaginatedResult<SystemErrorEvent>>('/api/v1/system-errors', { params, authSessionToken })
+export function searchSystemErrors(params: SystemErrorQuery, authSessionToken?: string, options?: { signal: AbortSignal, silent: boolean }) {
+  return getRequest<PaginatedResult<SystemErrorEvent>>('/api/v1/system-errors', { params, authSessionToken, signal: options?.signal, skipGlobalError: options?.silent })
 }
 
 export function getSystemErrorOverview(authSessionToken?: string) {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 
@@ -7,11 +7,14 @@ const ScanImgPage = defineAsyncComponent(() => import('../scan-img/index.vue'))
 const userStore = useUserStore()
 const route = useRoute()
 const router = useRouter()
+const searchInput = ref<{ focus: () => void }>()
 const idCard = ref('')
 const activeId = ref('')
 
 const validId = (value: string) => /^\d{15}(?:\d{2}[\dX])?$/i.test(value)
 const isValid = computed(() => validId(idCard.value.trim()))
+
+const invalid = computed(() => Boolean(idCard.value) && !isValid.value)
 
 // 保留已授权的旧深链；普通查询不再生成它。旧URL仍可能出现在历史/代理日志。
 watch(() => route.params.idCard, (value) => {
@@ -33,6 +36,12 @@ function resetSearch() {
   if (route.params.idCard) { void router.replace({ name: 'idcardSearch', query: {}, hash: '' }) }
 }
 
+async function returnToSearch() {
+  resetSearch()
+  await nextTick()
+  searchInput.value?.focus()
+}
+
 // 账号切换/退出时同步销毁当前查询；刷新或离开路由也不会恢复身份证。
 watch(() => userStore.token, resetSearch, { flush: 'sync' })
 </script>
@@ -40,62 +49,52 @@ watch(() => userStore.token, resetSearch, { flush: 'sync' })
 <template>
   <div v-if="activeId" class="query-results">
     <div class="query-results-toolbar">
-      <el-button @click="resetSearch">
+      <el-button @click="returnToSearch">
         返回查询
       </el-button>
     </div>
     <ScanImgPage :key="activeId" :id-card="activeId" />
   </div>
-  <div v-else class="search-page">
-    <div class="search-card">
-      <!-- Logo / 标题区 -->
-      <div class="search-header">
-        <div class="search-logo">
-          <i class="i-lucide:file-search" />
-        </div>
-        <h1 class="search-title">
+  <main v-else class="search-page">
+    <section class="search-card" aria-labelledby="search-title">
+      <header class="search-header">
+        <i class="i-lucide:file-search search-logo" aria-hidden="true" />
+        <h1 id="search-title">
           病案图像查询
         </h1>
-        <p class="search-subtitle">
-          请输入患者身份证号，查询对应的住院病案图像
-        </p>
-      </div>
-
-      <!-- 搜索区 -->
-      <div class="search-form">
-        <div class="search-input-wrap">
-          <el-input
-            v-model="idCard"
-            size="large"
-            placeholder="请输入18位身份证号"
-            maxlength="18"
-            clearable
-            autocomplete="off"
-            @keyup.enter="handleSearch"
-          >
-            <template #prefix>
-              <i class="i-lucide:contact-round prefix-icon" />
-            </template>
-          </el-input>
-        </div>
-        <MrrFilterActionButton
-          action="search"
-          type="primary"
-          size="large"
-          :disabled="!isValid"
-          class="search-btn"
-          @click="handleSearch"
-        >
-          查询病案
-        </MrrFilterActionButton>
-      </div>
-
-      <!-- 输入提示 -->
-      <p v-if="idCard && !isValid" class="search-hint">
-        请输入正确格式的身份证号
+      </header>
+      <p class="search-subtitle">
+        输入身份证号，查看对应的住院病案图像。
       </p>
-    </div>
-  </div>
+      <label for="patient-id">患者身份证号</label>
+      <el-input
+        id="patient-id"
+        ref="searchInput"
+        v-model="idCard"
+        size="large"
+        placeholder="请输入15位或18位身份证号"
+        maxlength="18"
+        clearable
+        autocomplete="off"
+        :aria-invalid="invalid"
+        aria-describedby="search-hint"
+        @keyup.enter="handleSearch"
+      />
+      <p id="search-hint" class="search-hint" :class="{ invalid }" aria-live="polite">
+        {{ invalid ? '请检查格式，应为 15 位数字或 18 位号码，末位可为 X。' : '支持 15 位或 18 位身份证号。' }}
+      </p>
+      <MrrFilterActionButton
+        action="search"
+        type="primary"
+        size="large"
+        :disabled="!isValid"
+        class="search-btn"
+        @click="handleSearch"
+      >
+        查询病案
+      </MrrFilterActionButton>
+    </section>
+  </main>
 </template>
 
 <style scoped>
@@ -104,12 +103,13 @@ watch(() => userStore.token, resetSearch, { flush: 'sync' })
   flex-direction: column;
   height: 100vh;
   min-height: 0;
+  background: var(--mrr-app-shell-bg);
 }
 
 .query-results-toolbar {
   flex: none;
-  padding: 8px 16px;
-  background: var(--surface);
+  padding: var(--mrr-space-2) var(--mrr-space-4);
+  background: var(--mrr-card);
   border-bottom: 1px solid var(--mrr-border);
 }
 
@@ -120,97 +120,65 @@ watch(() => userStore.token, resetSearch, { flush: 'sync' })
 }
 
 .search-page {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
   min-height: 100vh;
-  padding: 24px;
-  background: linear-gradient(135deg, var(--mrr-muted) 0%, var(--mrr-background) 60%, var(--mrr-muted) 100%);
-}
-
-.prefix-icon {
-  font-size: 16px;
+  padding: var(--mrr-space-4);
+  color: var(--mrr-foreground);
+  background: var(--mrr-app-shell-bg);
 }
 
 .search-card {
-  width: 100%;
-  max-width: 480px;
-  padding: 48px var(--mrr-space-8) var(--mrr-space-8);
-  background: var(--surface);
+  box-sizing: border-box;
+  width: min(100%, 460px);
+  padding: var(--mrr-space-8);
+  background: var(--mrr-card);
   border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-card);
-  box-shadow: var(--mrr-shadow-md);
+  box-shadow: var(--mrr-shadow-xs);
 }
 
-/* ===== 头部 ===== */
 .search-header {
-  margin-bottom: var(--mrr-space-8);
-  text-align: center;
+  display: flex;
+  gap: var(--mrr-space-3);
+  align-items: center;
 }
 
 .search-logo {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 64px;
-  height: 64px;
-  margin-bottom: var(--mrr-space-5);
-  font-size: 32px;
-  color: var(--surface);
-  background: linear-gradient(135deg, var(--color-primary), var(--mrr-tone-violet));
-  border-radius: var(--mrr-radius-2xl);
+  font-size: var(--mrr-font-size-title);
+  color: var(--mrr-primary);
 }
 
-.search-title {
-  margin: 0 0 var(--mrr-space-2);
-  font-size: 24px;
-  font-weight: 700;
-  color: var(--mrr-foreground);
-  letter-spacing: -0.02em;
-}
-
-.search-subtitle {
+.search-header h1 {
   margin: 0;
-  font-size: 14px;
-  line-height: 1.6;
-  color: var(--text-secondary);
+  font-size: var(--mrr-font-size-title-compact);
 }
 
-/* ===== 搜索区 ===== */
-.search-form {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+.search-subtitle,
+.search-hint {
+  margin: var(--mrr-space-2) 0 var(--mrr-space-5);
+  font-size: var(--mrr-font-size-sm);
+  color: var(--mrr-muted-foreground);
 }
 
-.search-input-wrap {
-  width: 100%;
+.search-card label {
+  display: block;
+  margin-bottom: var(--mrr-space-2);
+  font-size: var(--mrr-font-size-md);
+  font-weight: 600;
+}
+
+.search-hint.invalid {
+  color: var(--mrr-tone-danger);
 }
 
 .search-btn {
   width: 100%;
-  height: var(--mrr-control-height);
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.5px;
-  border-radius: var(--mrr-radius-lg);
 }
 
-/* ===== 提示 ===== */
-.search-hint {
-  margin: 8px 0 0;
-  font-size: var(--mrr-font-size-xs);
-  color: var(--el-color-warning);
-}
-
-/* ===== 响应式 ===== */
 @media (max-width: 520px) {
   .search-card {
-    padding: var(--mrr-space-8) 24px 32px;
-  }
-
-  .search-title {
-    font-size: 20px;
+    padding: var(--mrr-card-inset);
   }
 }
 </style>

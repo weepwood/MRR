@@ -28,7 +28,7 @@ function open() {
             是否访问此链接
           </div>
           <!-- 复制链接改为真实按钮：原 div 无法用键盘聚焦和触发。 -->
-          <button type="button" class="link-copy my-2 max-w-[300px] cursor-pointer text-center text-[14px] text-secondary-foreground/50" aria-label="复制链接" @click="route.meta.link && copy(route.meta.link)">
+          <button type="button" class="link-copy my-2 max-w-[300px] cursor-pointer text-center text-[14px] text-muted-foreground" aria-label="复制链接" @click="route.meta.link && copy(route.meta.link)">
             <MrrTooltip content="复制链接">
               <div class="line-clamp-3">
                 {{ route.meta.link }}

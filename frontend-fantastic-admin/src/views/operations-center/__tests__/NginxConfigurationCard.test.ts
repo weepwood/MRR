@@ -15,7 +15,7 @@ function card() {
     'MrrSectionCard': { template: '<section><slot /></section>' },
     'AppError': { props: ['message'], template: '<p>{{ message }}</p>' },
     'el-button': { props: ['disabled'], template: '<button :disabled="disabled"><slot /></button>' },
-    'el-tag': { template: '<span><slot /></span>' },
+    'MrrStatusTag': { props: ['label', 'tone'], template: '<span :data-tone="tone">{{ label }}</span>' },
     'el-alert': { props: ['title'], template: '<div>{{ title }}<slot /></div>' },
   } } })
 }

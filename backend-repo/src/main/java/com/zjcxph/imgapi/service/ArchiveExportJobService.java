@@ -11,6 +11,7 @@ import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.repository.ArchiveExportJobRepository;
 import com.zjcxph.imgapi.repository.ArchiveExportJobRepository.RecoveryCursor;
 import com.zjcxph.imgapi.service.impl.ArchiveExportTempFileManager;
+import com.zjcxph.imgapi.utils.ArchiveImageReadGuard;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
 import com.zjcxph.imgapi.utils.ExportSizeLimitOutputStream;
 import org.apache.commons.codec.digest.DigestUtils;
@@ -89,6 +90,24 @@ public class ArchiveExportJobService {
         return export.itemCount() >= properties.getAsyncItemThreshold()
                 || estimated >= properties.getAsyncEstimatedBytesThreshold()
                 || export.sourceSummary().size() >= properties.getAsyncSourceCountThreshold();
+    }
+
+    public List<ArchiveExportJobResponse> listActive(AuthSession session, String format, int limit) {
+        requireSession(session);
+        String normalizedFormat = normalizeFormat(format);
+        requirePermission(session, normalizedFormat);
+        int safeLimit = Math.max(1, Math.min(limit, 20));
+        return repository.findActiveByOwner(session.getId(), session.getUsername(), normalizedFormat, safeLimit)
+                .stream().map(ArchiveExportJobResponse::from).toList();
+    }
+
+    /** Best-effort counter for accepted requests, independent of transfer completion and audit. */
+    public void recordDownloadAttempt(String id) {
+        try {
+            repository.recordDownload(id);
+        } catch (RuntimeException exception) {
+            logger.warn("记录导出下载次数失败，不影响文件下载: errorType={}", exception.getClass().getSimpleName());
+        }
     }
 
     public ArchiveExportJobResponse create(AuthSession session, ArchiveExportJobRequest request) {
@@ -542,6 +561,10 @@ public class ArchiveExportJobService {
         if (cause instanceof BusinessException business
                 && ArchiveExportExecutionAccess.REVOKED.equals(business.getReasonCode())) {
             return ArchiveExportExecutionAccess.MESSAGE;
+        }
+        if (cause instanceof BusinessException business
+                && ArchiveImageReadGuard.EXPORT_ITEM_LIMIT.equals(business.getReasonCode())) {
+            return ArchiveImageReadGuard.EXPORT_ITEM_LIMIT_MESSAGE;
         }
         if (cause instanceof ExportSizeLimitOutputStream.LimitExceededException
                 || (cause instanceof BusinessException business && business.getCode() == 413)) {

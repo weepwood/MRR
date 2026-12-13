@@ -5,9 +5,8 @@ import type {
   SystemStatusIncident,
   SystemStatusSummary,
 } from '@/api/modules/system-status'
-import type { ECOption } from '@/plugins/echarts'
 import dayjs from 'dayjs'
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import {
   getDailySystemAvailability,
   getMinuteSystemAvailability,
@@ -15,9 +14,8 @@ import {
   getSystemStatusSummary,
 } from '@/api/modules/system-status'
 import serverLogo from '@/assets/images/server.svg'
-import MrrChart from '@/components/charts/MrrChart.vue'
-import { mrrChartColorToken } from '@/config/chart-theme'
 import useVisibleInterval from '@/utils/composables/useVisibleInterval'
+import { buildEventRows, buildTimeline, DAY_MINUTES, eventTrackRange, minuteLabel } from './timeline'
 
 defineOptions({ name: 'PublicSystemStatusPage' })
 
@@ -33,6 +31,42 @@ const selectedDate = ref<string | null>(null)
 const loading = ref(true)
 const refreshing = ref(false)
 const loadError = ref(false)
+const initialFailed = ref(false)
+const minuteLoading = ref(false)
+const minuteFailed = ref(false)
+const hoveredDay = ref<DailySystemAvailability>()
+const focusedDay = ref<string>()
+const tabDate = computed(() => focusedDay.value ?? selectedDate.value ?? daily.value.at(-1)?.date)
+const hasCoverage = computed(() => (summary.value?.monitoredSeconds ?? 0) > 0)
+const hintX = ref(0)
+const hintY = ref(0)
+const dismissedDay = ref<string>()
+
+function previewDay(item: DailySystemAvailability, event: Event) {
+  const cell = event.currentTarget as HTMLElement
+  const track = cell.parentElement
+  if (!track || dismissedDay.value === item.date) { return }
+  const position = cell.getBoundingClientRect()
+  const box = track.getBoundingClientRect()
+  hintX.value = position.left + position.width / 2 - box.left
+  hintY.value = box.bottom - position.top + 8
+  hoveredDay.value = item
+}
+
+function hideDay() {
+  hoveredDay.value = undefined
+  dismissedDay.value = undefined
+}
+
+function dismissDay(date: string) {
+  dismissedDay.value = date
+  hoveredDay.value = undefined
+}
+const loadedDate = ref(currentDate())
+const detailDate = computed(() => selectedDate.value ?? loadedDate.value)
+const timeline = computed(() => buildTimeline(detailDate.value, minutes.value))
+const stateLabels = { UP: '正常', DOWN: '异常', NO_DATA: '未采样' }
+const tickMinutes = Array.from({ length: 25 }, (_, hour) => hour * 60)
 let minuteRequestVersion = 0
 
 function currentDate() {
@@ -46,64 +80,89 @@ const filteredIncidents = computed(() => {
   }
 
   const dayStart = dayjs(selectedDate.value).startOf('day')
-  const dayEnd = dayjs(selectedDate.value).endOf('day')
+  const dayEnd = dayStart.add(1, 'day')
   return incidents.value.filter((incident) => {
     const incidentStart = dayjs(incident.startedAt)
     const incidentEnd = incident.endedAt ? dayjs(incident.endedAt) : dayjs()
-    return !incidentEnd.isBefore(dayStart) && !incidentStart.isAfter(dayEnd)
+    return incidentEnd.isAfter(dayStart) && incidentStart.isBefore(dayEnd)
   })
 })
-const minuteHourLabels = computed(() => minutes.value.filter((_, index) => index % 60 === 0))
-const hourlyAvailability = computed(() => minuteHourLabels.value.map((item, index) => {
-  const hourMinutes = minutes.value.slice(index * 60, index * 60 + 60)
-  const monitoredMinutes = hourMinutes.filter(minute => minute.status !== 'NO_DATA')
-  const uptimeMinutes = monitoredMinutes.filter(minute => minute.status === 'UP').length
-  return {
-    label: dayjs(item.startedAt).format('HH:mm'),
-    uptimePercentage: monitoredMinutes.length
-      ? Math.round(uptimeMinutes * 100_000 / monitoredMinutes.length) / 1_000
-      : null,
-  }
-}))
-const hasHourlyAvailability = computed(() => hourlyAvailability.value.some(item => item.uptimePercentage !== null))
-const hourlyAvailabilityChart = computed<ECOption>(() => ({
-  tooltip: {
-    trigger: 'axis',
-    valueFormatter: value => value === '-' ? '暂无数据' : `${value}%`,
-  },
-  grid: {
-    top: 24,
-    right: 20,
-    bottom: 28,
-    left: 18,
-    containLabel: true,
-  },
-  xAxis: {
-    type: 'category',
-    boundaryGap: false,
-    data: hourlyAvailability.value.map(item => item.label),
-    axisLabel: { hideOverlap: true, margin: 12 },
-    splitLine: { show: false },
-  },
-  yAxis: {
-    type: 'value',
-    min: 0,
-    max: 100,
-    axisLabel: { formatter: '{value}%' },
-  },
-  series: [{
-    name: '可用率',
-    type: 'line',
-    data: hourlyAvailability.value.map(item => item.uptimePercentage ?? '-'),
-    smooth: true,
-    showSymbol: true,
-    symbol: 'circle',
-    symbolSize: 6,
-    lineStyle: { width: 2.5, color: mrrChartColorToken('primary') },
-    itemStyle: { color: mrrChartColorToken('primary') },
-    areaStyle: { color: mrrChartColorToken('primary'), opacity: 0.12 },
-  }],
-}))
+const eventRows = computed(() => buildEventRows(
+  detailDate.value,
+  minuteLoading.value || minuteFailed.value ? [] : timeline.value.runs,
+  filteredIncidents.value,
+))
+const anomalyCount = computed(() => timeline.value.runs.filter(run => run.status === 'DOWN').length)
+
+type StatusEvent = ReturnType<typeof buildEventRows>[number]
+const selectedEventKey = ref<string>()
+const eventList = ref<HTMLElement>()
+const trackRegion = ref<HTMLElement>()
+const positionableEvents = computed(() => {
+  if (minuteFailed.value || minuteLoading.value) { return [] }
+  return eventRows.value.flatMap((row) => {
+    const range = row.source === 'sample' ? { start: row.start, end: row.end } : eventTrackRange(row.incident, detailDate.value)
+    return range ? [{ key: row.key, range }] : []
+  })
+})
+const selectedTrackEvent = computed(() => positionableEvents.value.find(event => event.key === selectedEventKey.value))
+const selectedEventTitle = computed(() => {
+  const row = eventRows.value.find(item => item.key === selectedTrackEvent.value?.key)
+  if (!row) { return '' }
+  return row.source === 'record' ? row.incident.reason : `分钟采样异常 ${minuteLabel(row.start)}–${minuteLabel(row.end)}`
+})
+
+function eventButton(key: string) {
+  return Array.from(eventList.value?.querySelectorAll<HTMLButtonElement>('button[data-event-key]') ?? [])
+    .find(button => button.dataset.eventKey === key)
+}
+
+function canLocate(row: StatusEvent) {
+  return positionableEvents.value.some(event => event.key === row.key)
+}
+
+function focusTrack() {
+  trackRegion.value?.focus({ preventScroll: true })
+  trackRegion.value?.scrollIntoView({ block: 'nearest' })
+}
+
+function selectTrackEvent(row: StatusEvent) {
+  if (!canLocate(row)) { return }
+  selectedEventKey.value = selectedEventKey.value === row.key ? undefined : row.key
+  if (selectedEventKey.value) { focusTrack() }
+}
+
+function revealSelectedEvent() {
+  eventButton(selectedEventKey.value ?? '')?.focus()
+}
+
+function selectRun(start: number, end: number) {
+  const matches = positionableEvents.value.filter(({ range }) => range.start < end && range.end > start)
+  const match = matches.find(event => event.key === selectedEventKey.value) ?? matches[0]
+  if (!match) { return }
+  selectedEventKey.value = match.key
+  revealSelectedEvent()
+}
+
+function eventDay(row: StatusEvent) {
+  if (row.source !== 'record' || !row.incident.startedAt) { return null }
+  const date = dayjs(row.incident.startedAt).format('YYYY-MM-DD')
+  return date !== detailDate.value && daily.value.some(item => item.date === date) ? date : null
+}
+
+async function revealEventDay(row: StatusEvent) {
+  if (row.source !== 'record') { return }
+  const date = eventDay(row)
+  if (!date) { return }
+  const nextVersion = minuteRequestVersion + 1
+  await selectDay(date)
+  if (selectedDate.value !== date || minuteRequestVersion !== nextVersion || minuteFailed.value) { return }
+  const current = eventRows.value.find(item => item.source === 'record' && item.incident === row.incident)
+  if (current && canLocate(current)) { selectedEventKey.value = current.key }
+  await nextTick()
+  focusTrack()
+}
+
 const statusCopy = computed(() => {
   if (currentState.value === 'UP') {
     return {
@@ -125,12 +184,12 @@ const statusCopy = computed(() => {
 
 const uptimeText = computed(() => {
   const percentage = summary.value?.uptimePercentage
-  return typeof percentage === 'number' ? `${percentage.toFixed(3)}%` : '暂无数据'
+  return hasCoverage.value && typeof percentage === 'number' ? `${percentage.toFixed(3)}%` : '暂无数据'
 })
 
 const currentDurationText = computed(() => {
   const since = summary.value?.currentStatusSince
-  if (!since) {
+  if (!since || !dayjs(since).isValid()) {
     return '暂无持续时间数据'
   }
   return `当前状态已持续 ${formatDuration(Math.max(0, dayjs().diff(dayjs(since), 'second')))}`
@@ -138,21 +197,24 @@ const currentDurationText = computed(() => {
 
 async function loadAll() {
   loading.value = true
+  initialFailed.value = false
+  const date = currentDate()
   loadError.value = false
   try {
     const [summaryResponse, dailyResponse, minuteResponse, incidentResponse] = await Promise.all([
       getSystemStatusSummary(HISTORY_DAYS),
       getDailySystemAvailability(HISTORY_DAYS),
-      getMinuteSystemAvailability(currentDate()),
+      getMinuteSystemAvailability(date),
       getSystemStatusIncidents(HISTORY_DAYS),
     ])
     summary.value = summaryResponse.data ?? null
     daily.value = dailyResponse.data ?? []
     minutes.value = minuteResponse.data ?? []
+    loadedDate.value = date
     incidents.value = incidentResponse.data ?? []
   }
   catch {
-    loadError.value = true
+    initialFailed.value = true
   }
   finally {
     loading.value = false
@@ -160,19 +222,26 @@ async function loadAll() {
 }
 
 async function refreshCurrentStatus() {
-  if (refreshing.value) {
+  if (loading.value || refreshing.value) {
+    return
+  }
+  if (initialFailed.value) {
+    await loadAll()
     return
   }
   refreshing.value = true
-  const requestVersion = selectedDate.value ? null : ++minuteRequestVersion
+  const date = currentDate()
+  const requestVersion = selectedDate.value || minuteLoading.value ? null : ++minuteRequestVersion
   try {
     const [summaryResponse, minuteResponse] = await Promise.all([
       getSystemStatusSummary(HISTORY_DAYS),
-      selectedDate.value ? Promise.resolve(null) : getMinuteSystemAvailability(currentDate()),
+      requestVersion === null ? Promise.resolve(null) : getMinuteSystemAvailability(date),
     ])
     summary.value = summaryResponse.data ?? summary.value
-    if (minuteResponse && requestVersion === minuteRequestVersion) {
-      minutes.value = minuteResponse.data ?? minutes.value
+    if (minuteResponse?.data && requestVersion === minuteRequestVersion) {
+      minutes.value = minuteResponse.data
+      loadedDate.value = date
+      minuteFailed.value = false
     }
     loadError.value = false
   }
@@ -185,13 +254,12 @@ async function refreshCurrentStatus() {
 }
 
 function formatDateTime(value?: string | null) {
-  return value ? dayjs(value).format('YYYY-MM-DD HH:mm:ss') : '仍在持续'
+  return value && dayjs(value).isValid() ? dayjs(value).format('YYYY-MM-DD HH:mm:ss') : '暂无数据'
 }
 
-function formatDuration(totalSeconds: number) {
-  if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) {
-    return '不足 1 分钟'
-  }
+function formatDuration(totalSeconds?: number) {
+  if (typeof totalSeconds !== 'number' || !Number.isFinite(totalSeconds) || totalSeconds < 0) { return '暂无数据' }
+  if (totalSeconds < 60) { return `${Math.floor(totalSeconds)} 秒` }
   const days = Math.floor(totalSeconds / 86_400)
   const hours = Math.floor(totalSeconds % 86_400 / 3_600)
   const minutes = Math.floor(totalSeconds % 3_600 / 60)
@@ -209,6 +277,7 @@ function formatDuration(totalSeconds: number) {
 }
 
 function dailyTitle(item: DailySystemAvailability) {
+  if (!item.monitoredSeconds || item.status === 'NO_DATA') { return `${item.date} · 暂无数据` }
   const availability = typeof item.uptimePercentage === 'number'
     ? `${item.uptimePercentage.toFixed(3)}%`
     : '暂无数据'
@@ -224,34 +293,47 @@ function dailyCellStyle(item: DailySystemAvailability) {
   }
 
   const downtimeRatio = Math.min(1, item.downtimeSeconds / item.monitoredSeconds)
-  return { '--day-down-opacity': `${0.28 + downtimeRatio * 0.72}` }
+  return { '--day-down-opacity': `${0.70 + downtimeRatio * 0.30}` }
 }
 
-function minuteTitle(item: MinuteSystemAvailability) {
-  const state = item.status === 'UP' ? '正常' : item.status === 'DOWN' ? '异常' : '暂无数据'
-  return `${dayjs(item.startedAt).format('YYYY-MM-DD HH:mm')} · ${state}`
-}
-
-async function toggleDateFilter(date: string) {
-  const nextDate = selectedDate.value === date ? null : date
-  selectedDate.value = nextDate
+async function selectDay(date: string | null) {
+  selectedEventKey.value = undefined
+  selectedDate.value = date
+  const requested = date ?? currentDate()
+  minuteLoading.value = true
+  minuteFailed.value = false
   const requestVersion = ++minuteRequestVersion
   try {
-    const response = await getMinuteSystemAvailability(nextDate ?? currentDate())
+    const response = await getMinuteSystemAvailability(requested)
     if (requestVersion === minuteRequestVersion) {
       minutes.value = response.data ?? []
+      loadedDate.value = requested
     }
-    loadError.value = false
   }
   catch {
-    loadError.value = true
+    if (requestVersion === minuteRequestVersion) { minuteFailed.value = true }
+  }
+  finally {
+    if (requestVersion === minuteRequestVersion) { minuteLoading.value = false }
   }
 }
 
-function clearDateFilter() {
-  if (selectedDate.value) {
-    void toggleDateFilter(selectedDate.value)
+function moveDay(event: KeyboardEvent, index: number) {
+  const track = (event.currentTarget as HTMLElement).parentElement
+  if (!track) { return }
+  const columns = getComputedStyle(track).gridTemplateColumns.split(' ').length
+  const targets: Record<string, number> = {
+    ArrowLeft: index - 1,
+    ArrowRight: index + 1,
+    ArrowUp: index - columns,
+    ArrowDown: index + columns,
+    Home: 0,
+    End: daily.value.length - 1,
   }
+  if (typeof targets[event.key] !== 'number') { return }
+  event.preventDefault()
+  const destination = track.children.item(Math.min(daily.value.length - 1, Math.max(0, targets[event.key]!)))
+  if (destination instanceof HTMLElement) { destination.focus() }
 }
 
 onMounted(() => {
@@ -273,7 +355,7 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
             <small>Medical Record Repository</small>
           </span>
         </a>
-        <el-button class="refresh-button mrr-button-flow" :auto-insert-space="false" :disabled="refreshing" :aria-busy="refreshing" @click="refreshCurrentStatus">
+        <el-button class="refresh-button mrr-button-flow" :auto-insert-space="false" :disabled="refreshing || loading" :aria-busy="refreshing" @click="refreshCurrentStatus">
           <i class="i-lucide:refresh-cw" :class="{ spinning: refreshing }" aria-hidden="true" />
           刷新状态
         </el-button>
@@ -291,6 +373,13 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
         </div>
       </section>
 
+      <section v-else-if="initialFailed" class="state-panel is-no-data" role="alert">
+        <div class="state-copy">
+          <h1>暂时无法读取服务状态</h1>
+          <p>请点击“刷新状态”重试。当前无法判断服务是否正常。</p>
+        </div>
+      </section>
+
       <template v-else>
         <section
           class="state-panel"
@@ -302,73 +391,51 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
             <i v-else class="i-lucide:clock" />
           </div>
           <div class="state-copy">
-            <span class="eyebrow">Current system status</span>
+            <span class="eyebrow">当前服务状态</span>
             <h1>{{ statusCopy.title }}</h1>
             <p>{{ statusCopy.description }}</p>
             <small>{{ currentDurationText }}</small>
           </div>
           <div class="state-meta">
-            <span>最近检查</span>
+            <span>最近检查 · 每分钟更新</span>
             <strong>{{ formatDateTime(summary?.lastCheckedAt) }}</strong>
           </div>
         </section>
 
-        <p v-if="loadError" class="inline-warning">
+        <p v-if="loadError" class="inline-warning" role="alert">
           部分状态数据暂时无法刷新，页面正在显示最后一次成功获取的结果。
         </p>
 
-        <section class="summary-grid" aria-label="服务可用率汇总">
-          <article class="summary-card">
-            <span>最近 {{ HISTORY_DAYS }} 天可用率</span>
-            <strong>{{ uptimeText }}</strong>
-            <small>按已记录运行区间的实际时长计算</small>
-          </article>
-          <article class="summary-card">
-            <span>已监控时长</span>
-            <strong>{{ formatDuration(summary?.monitoredSeconds ?? 0) }}</strong>
-            <small>首次启用状态记录后开始累计</small>
-          </article>
-          <article class="summary-card">
-            <span>累计异常时长</span>
-            <strong>{{ formatDuration(summary?.downtimeSeconds ?? 0) }}</strong>
-            <small>包含重启后根据心跳缺口补录的区间</small>
-          </article>
-        </section>
-
-        <section class="availability-chart-card">
-          <div class="section-heading">
-            <div>
-              <span class="eyebrow">Availability trend</span>
-              <h2>{{ selectedDate ? `${selectedDate} 可用率趋势` : '最近 24 小时可用率趋势' }}</h2>
-              <p>根据分钟级运行记录按小时汇总；缺少运行记录的小时不计入可用率。</p>
-            </div>
-          </div>
-          <MrrChart
-            :option="hourlyAvailabilityChart"
-            :empty="!hasHourlyAvailability"
-            empty-description="最近一天暂无可用率数据"
-            :height="250"
-            :aria-label="selectedDate ? `${selectedDate} 可用率趋势图` : '最近 24 小时可用率趋势图'"
-          />
-        </section>
-
         <section class="history-card">
           <div class="section-heading">
-            <div>
-              <span class="eyebrow">Availability history</span>
-              <h2>最近 {{ HISTORY_DAYS }} 天运行记录</h2>
-              <p>每个方块代表一天，点击可同步查看当天的分钟记录和异常运行区间。</p>
-            </div>
+            <h2>最近 {{ HISTORY_DAYS }} 天运行记录</h2>
             <div class="legend" aria-label="状态图例">
               <span><i class="up" />正常</span>
               <span><i class="down" />存在异常</span>
               <span><i class="no-data" />暂无数据</span>
             </div>
           </div>
+          <section class="summary-grid" aria-label="服务可用率汇总">
+            <article class="summary-card">
+              <span>服务可用率</span>
+              <strong>{{ uptimeText }}</strong>
+              <small>按已记录运行区间的实际时长计算</small>
+            </article>
+            <article class="summary-card">
+              <span>已监控时长</span>
+              <strong>{{ formatDuration(hasCoverage ? summary?.monitoredSeconds : undefined) }}</strong>
+              <small>仅统计此窗口内实际监控的时长</small>
+            </article>
+            <article class="summary-card">
+              <span>累计异常时长</span>
+              <strong>{{ formatDuration(hasCoverage ? summary?.downtimeSeconds : undefined) }}</strong>
+              <small>包含重启后根据心跳缺口补录的区间</small>
+            </article>
+          </section>
 
-          <div class="daily-track">
+          <div v-if="daily.length" class="daily-track" role="group" aria-label="按方向键查看日期，回车筛选" @mouseleave="hideDay">
             <button
-              v-for="item in daily"
+              v-for="(item, index) in daily"
               :key="item.date"
               type="button"
               class="day-cell"
@@ -376,86 +443,149 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
                 `is-${item.status.toLowerCase().replace('_', '-')}`,
                 { 'is-selected': selectedDate === item.date },
               ]"
-              :title="dailyTitle(item)"
+              :tabindex="tabDate === item.date ? 0 : -1"
               :aria-label="dailyTitle(item)"
               :aria-pressed="selectedDate === item.date"
               :style="dailyCellStyle(item)"
-              @click="toggleDateFilter(item.date)"
+              @mouseenter="previewDay(item, $event)"
+              @pointerdown="previewDay(item, $event)"
+              @focus="previewDay(item, $event)"
+              @blur="hideDay"
+              @keydown.esc="dismissDay(item.date)"
+              @keydown="moveDay($event, index)"
+              @click="selectDay(selectedDate === item.date ? null : item.date)"
             />
+            <span
+              v-if="hoveredDay"
+              class="day-tooltip"
+              aria-hidden="true"
+              :style="{ '--hint-x': `${hintX}px`, 'bottom': `${hintY}px` }"
+            >{{ dailyTitle(hoveredDay) }}</span>
           </div>
-          <div class="track-labels">
+          <p v-else class="no-records">
+            暂无每日记录
+          </p>
+          <div v-if="daily.length" class="track-labels">
             <span>{{ daily.at(0)?.date ?? '—' }}</span>
             <span>{{ daily.at(-1)?.date ?? '—' }}</span>
           </div>
         </section>
 
-        <section class="minute-history-card">
+        <section class="day-detail" aria-label="分时明细" :aria-busy="minuteLoading">
           <div class="section-heading">
-            <div>
-              <span class="eyebrow">Minute-by-minute history</span>
-              <h2>{{ selectedDate ? `${selectedDate} 运行记录` : '当天的运行记录' }}</h2>
-              <p>每个方块代表一分钟；任一分钟内出现异常即标记为异常。</p>
-            </div>
-            <div class="legend" aria-label="分钟运行记录图例">
-              <span><i class="up" />正常</span>
-              <span><i class="down" />异常</span>
-              <span><i class="no-data" />暂无数据</span>
-            </div>
-          </div>
-
-          <div class="minute-track-wrapper">
-            <div class="minute-hour-labels" aria-hidden="true">
-              <span v-for="item in minuteHourLabels" :key="item.startedAt">
-                {{ dayjs(item.startedAt).format('HH:mm') }}
-              </span>
-            </div>
-            <div class="minute-track">
-              <span
-                v-for="item in minutes"
-                :key="item.startedAt"
-                class="minute-cell"
-                :class="`is-${item.status.toLowerCase().replace('_', '-')}`"
-                :title="minuteTitle(item)"
-                :aria-label="minuteTitle(item)"
-              />
-            </div>
-          </div>
-        </section>
-
-        <section class="incidents-card">
-          <div class="section-heading">
-            <div>
-              <span class="eyebrow">Incident history</span>
-              <h2>{{ selectedDate ? `${selectedDate} 异常运行区间` : '异常运行区间' }}</h2>
-              <p>{{ selectedDate ? '仅展示与所选日期有时间重叠的异常区间。' : '仅展示系统自动检测或根据心跳中断推断出的异常时间段。' }}</p>
-            </div>
-            <el-button v-if="selectedDate" type="primary" plain :auto-insert-space="false" class="clear-date-filter" @click="clearDateFilter">
+            <h2>{{ detailDate }} · {{ selectedDate ? '所选日期' : '今日' }}</h2>
+            <el-button v-if="selectedDate" type="primary" plain :auto-insert-space="false" class="clear-date-filter" @click="selectDay(null)">
               查看全部
             </el-button>
           </div>
-
-          <div v-if="filteredIncidents.length" class="incident-list">
-            <article v-for="incident in filteredIncidents" :key="`${incident.startedAt}-${incident.endedAt}`" class="incident-row">
-              <span class="incident-marker" aria-hidden="true" />
-              <div class="incident-copy">
-                <div>
-                  <strong>{{ incident.reason }}</strong>
-                  <span v-if="incident.ongoing" class="ongoing-tag">处理中</span>
-                </div>
-                <p>
-                  {{ formatDateTime(incident.startedAt) }}
-                  <span>至</span>
-                  {{ formatDateTime(incident.endedAt) }}
-                </p>
+          <p v-if="minuteLoading" role="status" class="no-records">
+            正在读取当天运行记录…
+          </p>
+          <div v-else-if="minuteFailed" role="alert" class="day-preview">
+            <span>当天分钟记录读取失败</span>
+            <el-button @click="selectDay(selectedDate)">
+              重试
+            </el-button>
+          </div>
+          <template v-else>
+            <section ref="trackRegion" class="availability-track" aria-label="全天运行时间轴" tabindex="-1">
+              <div class="track-key">
+                <span><i class="key-up" />正常 {{ timeline.counts.UP }} 分钟</span>
+                <span><i class="key-down" />异常 {{ timeline.counts.DOWN }} 分钟</span>
+                <span><i class="key-empty" />未采样 {{ timeline.counts.NO_DATA }} 分钟</span>
               </div>
-              <strong class="incident-duration">{{ formatDuration(incident.durationSeconds) }}</strong>
-            </article>
-          </div>
-          <div v-else class="empty-incidents">
-            <i class="i-lucide:shield-check" aria-hidden="true" />
-            <strong>{{ selectedDate ? '当天没有异常记录' : '查询范围内没有异常记录' }}</strong>
-            <p>{{ selectedDate ? '可选择其他日期或查看全部异常记录。' : '系统将在检测到状态变化后自动记录异常区间。' }}</p>
-          </div>
+              <svg viewBox="0 0 1440 1" preserveAspectRatio="none" role="img" :aria-label="`${detailDate} 全天运行时间轴，${anomalyCount} 段异常，${timeline.counts.NO_DATA} 分钟未采样`">
+                <rect
+                  v-for="run in timeline.runs"
+                  :key="run.start"
+                  :x="run.start"
+                  :width="run.end - run.start"
+                  height="1"
+                  :class="`track-${run.status}`"
+                  @click="run.status === 'DOWN' && selectRun(run.start, run.end)"
+                >
+                  <title>{{ minuteLabel(run.start) }}–{{ minuteLabel(run.end) }} · {{ stateLabels[run.status] }}</title>
+                </rect>
+                <rect
+                  v-if="selectedTrackEvent"
+                  class="track-selected"
+                  :x="selectedTrackEvent.range.start"
+                  :width="selectedTrackEvent.range.end - selectedTrackEvent.range.start"
+                  height="1"
+                  vector-effect="non-scaling-stroke"
+                  aria-hidden="true"
+                />
+              </svg>
+              <div class="track-axis" aria-hidden="true">
+                <span
+                  v-for="tick in tickMinutes"
+                  :key="tick"
+                  class="hour-tick"
+                  :class="{ 'is-major': tick % 360 === 0 }"
+                  :style="{ left: `${tick * 100 / DAY_MINUTES}%` }"
+                >
+                  <span v-if="tick % 180 === 0">{{ minuteLabel(tick) }}</span>
+                </span>
+              </div>
+              <div v-if="selectedTrackEvent" class="track-selection">
+                <span role="status">已定位：{{ selectedEventTitle }}</span>
+                <el-button text type="primary" @click="revealSelectedEvent">
+                  查看下方事件
+                </el-button>
+                <el-button text @click="selectedEventKey = undefined">
+                  取消定位
+                </el-button>
+              </div>
+              <p v-if="timeline.counts.NO_DATA === DAY_MINUTES" class="track-hint">
+                当天暂无有效采样。
+              </p>
+            </section>
+          </template>
+
+          <section class="incidents-card linked-incidents" aria-label="异常运行区间">
+            <div class="section-heading">
+              <h2>{{ selectedDate ? `${selectedDate} 异常运行区间` : '异常运行区间' }}</h2>
+              <span class="event-count">{{ eventRows.length }} 条</span>
+            </div>
+            <div v-if="eventRows.length" ref="eventList" class="incident-list">
+              <article v-for="row in eventRows" :key="row.key" class="incident-row" :class="{ 'is-located': selectedTrackEvent?.key === row.key }" :data-source="row.source">
+                <span class="incident-marker" aria-hidden="true" />
+                <template v-if="row.source === 'record'">
+                  <div class="incident-copy">
+                    <div>
+                      <strong>{{ row.incident.reason }}</strong>
+                      <span v-if="row.incident.ongoing" class="ongoing-tag">处理中</span>
+                    </div>
+                    <p>
+                      {{ formatDateTime(row.incident.startedAt) }}
+                      <span>至</span>
+                      {{ row.incident.ongoing ? '仍在持续' : formatDateTime(row.incident.endedAt) }}
+                    </p>
+                  </div>
+                  <strong class="incident-duration">{{ formatDuration(row.incident.durationSeconds) }}</strong>
+                </template>
+                <template v-else>
+                  <div class="incident-copy">
+                    <strong>分钟采样异常</strong>
+                    <p>{{ detailDate }} {{ minuteLabel(row.start) }}–{{ minuteLabel(row.end) }} · 暂无对应事件，实际中断时长未知</p>
+                  </div>
+                  <strong class="incident-duration">{{ row.end - row.start }} 个异常分钟</strong>
+                </template>
+                <el-button
+                  v-if="canLocate(row)" class="incident-locate" text type="primary"
+                  :data-event-key="row.key" :aria-pressed="selectedTrackEvent?.key === row.key" @click="selectTrackEvent(row)"
+                >
+                  在时间轴定位
+                </el-button>
+                <el-button v-else-if="eventDay(row)" class="incident-locate" text type="primary" @click="revealEventDay(row)">
+                  查看当天
+                </el-button>
+              </article>
+            </div>
+            <p v-else class="no-records">
+              {{ minuteFailed || minuteLoading ? '暂无事件记录，分钟数据尚未取得。' : '没有异常事件记录' }}
+            </p>
+          </section>
         </section>
       </template>
 
@@ -470,17 +600,19 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 <style scoped>
 .status-page {
   min-height: 100vh;
-  padding: var(--mrr-space-8) 20px var(--mrr-space-6);
+  padding: var(--mrr-space-8) var(--mrr-space-5) var(--mrr-space-6);
   color: var(--mrr-foreground);
-  background:
-    radial-gradient(circle at 12% 0%, var(--mrr-tone-primary-soft), transparent 30%),
-    radial-gradient(circle at 90% 8%, var(--mrr-tone-teal-soft), transparent 26%),
-    var(--mrr-app-shell-bg);
+  background: var(--mrr-app-shell-bg);
 }
 
 .status-shell {
-  width: min(1040px, 100%);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--mrr-page-gap);
+  width: min(1152px, 100%);
   margin: 0 auto;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .status-header,
@@ -494,13 +626,12 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 }
 
 .status-header {
-  gap: 24px;
-  margin-bottom: var(--mrr-space-6);
+  gap: var(--mrr-space-6);
 }
 
 .brand {
   display: inline-flex;
-  gap: 12px;
+  gap: var(--mrr-space-3);
   align-items: center;
   color: inherit;
   text-decoration: none;
@@ -509,8 +640,8 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 .brand-mark {
   display: block;
   flex: none;
-  width: 52px;
-  height: 52px;
+  width: 40px;
+  height: 40px;
 }
 
 .brand-mark img {
@@ -525,7 +656,7 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 }
 
 .brand strong {
-  font-size: 16px;
+  font-size: var(--mrr-font-size-lg);
 }
 
 .brand small,
@@ -533,7 +664,7 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 .summary-card small,
 .status-footer,
 .track-labels {
-  font-size: 12px;
+  font-size: var(--mrr-font-size-xs);
   color: var(--mrr-muted-foreground);
 }
 
@@ -555,10 +686,8 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 
 .state-panel,
 .history-card,
-.availability-chart-card,
-.minute-history-card,
-.incidents-card,
-.summary-card {
+.day-detail,
+.incidents-card {
   background: var(--mrr-card);
   border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-card);
@@ -566,34 +695,22 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 }
 
 .state-panel {
-  position: relative;
-  gap: 20px;
-  min-height: 150px;
-  padding: var(--mrr-space-6) var(--mrr-space-6);
+  gap: var(--mrr-space-5);
+  min-height: 132px;
+  padding: var(--mrr-card-inset);
   overflow: hidden;
 }
 
-.state-panel::after {
-  position: absolute;
-  top: -70px;
-  right: -60px;
-  width: 190px;
-  height: 190px;
-  pointer-events: none;
-  content: "";
-  background: currentcolor;
-  border-radius: 50%;
-  opacity: 0.055;
-}
-
 .state-panel.is-up {
-  color: var(--mrr-tone-success);
-  border-color: var(--mrr-tone-success-border);
+  color: var(--mrr-tone-success-ink);
+
+  --state-tint: var(--mrr-tone-success-soft);
 }
 
 .state-panel.is-down {
-  color: var(--mrr-tone-danger);
-  border-color: var(--mrr-tone-danger-border);
+  color: var(--mrr-tone-danger-ink);
+
+  --state-tint: var(--mrr-tone-danger-soft);
 }
 
 .state-panel.is-no-data {
@@ -607,12 +724,8 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
   width: 58px;
   height: 58px;
   font-size: 34px;
-  background: currentcolor;
+  background: var(--state-tint, var(--mrr-workspace-bg));
   border-radius: var(--mrr-radius-2xl);
-}
-
-.state-icon i {
-  color: var(--mrr-primary-foreground);
 }
 
 .state-copy {
@@ -625,9 +738,8 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
   margin-bottom: var(--mrr-space-2);
   font-size: var(--mrr-font-size-xs);
   font-weight: 700;
-  color: var(--color-primary);
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
+  color: inherit;
+  letter-spacing: 0.06em;
 }
 
 .state-copy h1,
@@ -638,14 +750,13 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 }
 
 .state-copy h1 {
-  font-size: clamp(24px, 4vw, 32px);
+  font-size: clamp(var(--mrr-font-size-title-compact), 4vw, var(--mrr-font-size-title));
 }
 
 .state-copy p,
-.section-heading p,
-.empty-incidents p {
+.section-heading p {
   margin: var(--mrr-space-2) 0 0;
-  font-size: 13px;
+  font-size: var(--mrr-font-size-sm);
   line-height: 1.65;
   color: var(--mrr-muted-foreground);
 }
@@ -669,13 +780,13 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 }
 
 .state-meta strong {
-  font-size: 13px;
-  color: var(--el-text-color-primary);
+  font-size: var(--mrr-font-size-sm);
+  color: var(--mrr-foreground);
 }
 
 .loading-panel {
   justify-content: flex-start;
-  color: var(--color-primary);
+  color: var(--mrr-primary);
 }
 
 .loading-dot {
@@ -689,15 +800,15 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 
 .loading-panel p {
   margin: 5px 0 0;
-  font-size: 13px;
+  font-size: var(--mrr-font-size-sm);
   color: var(--mrr-muted-foreground);
 }
 
 .inline-warning {
-  padding: var(--mrr-space-3) var(--mrr-space-3);
-  margin: 12px 0 0;
-  font-size: 12px;
-  color: var(--mrr-tone-warning);
+  padding: var(--mrr-space-3);
+  margin: 0;
+  font-size: var(--mrr-font-size-xs);
+  color: var(--mrr-tone-warning-ink);
   background: var(--mrr-tone-warning-soft);
   border: 1px solid var(--mrr-tone-warning-border);
   border-radius: var(--mrr-radius-lg);
@@ -706,14 +817,20 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 .summary-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--mrr-space-3);
-  margin-top: 16px;
+  padding-block: var(--mrr-space-5);
+  margin-top: var(--mrr-space-4);
+  border-top: 1px solid var(--mrr-border);
 }
 
 .summary-card {
   display: grid;
   gap: var(--mrr-space-2);
-  padding: var(--mrr-card-inset);
+  align-content: start;
+}
+
+.summary-card + .summary-card {
+  padding-inline-start: var(--mrr-space-5);
+  border-inline-start: 1px solid var(--mrr-border);
 }
 
 .summary-card > span {
@@ -722,26 +839,57 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 }
 
 .summary-card strong {
-  font-size: 24px;
+  font-size: var(--mrr-font-size-metric);
   color: var(--mrr-foreground);
   letter-spacing: -0.03em;
 }
 
 .history-card,
-.availability-chart-card,
-.minute-history-card,
+.day-detail,
 .incidents-card {
-  padding: 24px;
-  margin-top: 16px;
+  padding: var(--mrr-card-inset);
+}
+
+.no-records,
+.day-preview,
+.event-count {
+  font-size: var(--mrr-font-size-xs);
+  color: var(--mrr-muted-foreground);
+}
+
+.event-count {
+  flex: none;
+}
+
+.no-records {
+  padding: var(--mrr-space-5) 0;
+  text-align: center;
+}
+
+.day-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--mrr-space-3);
+  margin-top: var(--mrr-space-3);
+  background: var(--mrr-workspace-bg);
+  border-radius: var(--mrr-radius-md);
+}
+
+.day-preview > :first-child {
+  font-weight: 550;
+  color: var(--mrr-foreground);
 }
 
 .section-heading {
-  gap: 24px;
-  align-items: flex-start;
+  gap: var(--mrr-space-3);
+  align-items: center;
 }
 
 .section-heading h2 {
-  font-size: 19px;
+  font-size: var(--mrr-font-size-lg);
 }
 
 .legend {
@@ -766,128 +914,197 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 }
 
 .legend .up,
-.day-cell.is-up,
-.minute-cell.is-up {
+.day-cell.is-up {
   background: var(--mrr-tone-success);
 }
 
 .legend .down,
-.day-cell.is-down,
-.minute-cell.is-down {
+.day-cell.is-down {
   background: var(--mrr-tone-danger);
 }
 
 .legend .no-data,
-.day-cell.is-no-data,
-.minute-cell.is-no-data {
-  background: var(--el-border-color-lighter);
+.day-cell.is-no-data {
+  background: var(--mrr-border);
 }
 
 .day-cell.is-down {
+  background-image: repeating-linear-gradient(135deg, transparent 0 4px, rgb(0 0 0 / 16%) 4px 6px);
   opacity: var(--day-down-opacity, 1);
 }
 
+.day-tooltip {
+  position: absolute;
+  left: clamp(0px, calc(var(--hint-x) - 130px), max(0px, 100% - 260px));
+  z-index: 3;
+  box-sizing: border-box;
+  width: min(260px, 100%);
+  padding: var(--mrr-space-2) var(--mrr-space-3);
+  font-size: var(--mrr-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.55;
+  color: var(--mrr-foreground);
+  pointer-events: none;
+  background: var(--mrr-card);
+  border: 1px solid var(--mrr-border);
+  border-radius: var(--mrr-radius-md);
+  box-shadow: var(--mrr-shadow-sm);
+}
+
 .daily-track {
+  --status-day-size: 32px;
+
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(45, minmax(5px, 1fr));
-  gap: 4px;
-  margin-top: 25px;
-}
-
-.minute-track-wrapper {
-  display: grid;
-  grid-template-columns: 34px minmax(0, 1fr);
-  gap: 8px;
-  padding-right: 16px;
-  margin-top: var(--mrr-space-5);
-  overflow: hidden;
-}
-
-.minute-history-card {
-  container-name: minute-history;
-  container-type: inline-size;
-}
-
-.minute-track {
-  min-width: 0;
-}
-
-.minute-track {
-  display: grid;
-  grid-template-rows: repeat(24, minmax(0, 1fr));
-  grid-template-columns: repeat(60, minmax(0, 1fr));
-  gap: 2px;
-  height: 360px;
-  aspect-ratio: 2.2;
-}
-
-@supports (aspect-ratio: 2.2) {
-  .minute-track {
-    height: auto;
-  }
-}
-
-.minute-cell {
-  border-radius: 2px;
-}
-
-.minute-hour-labels {
-  display: grid;
-  grid-template-rows: repeat(24, minmax(0, 1fr));
-  gap: 2px;
-  align-items: center;
-  font-size: 10px;
-  color: var(--mrr-muted-foreground);
-  text-align: right;
-}
-
-@container minute-history (max-width: 800px) {
-  .minute-track-wrapper {
-    grid-template-columns: minmax(0, 1fr);
-    padding-right: 0;
-  }
-
-  .minute-hour-labels {
-    display: none;
-  }
-}
-
-@media (max-width: 800px) {
-  .minute-track-wrapper {
-    grid-template-columns: minmax(0, 1fr);
-    padding-right: 0;
-  }
-
-  .minute-hour-labels {
-    display: none;
-  }
+  grid-template-columns: repeat(30, minmax(0, var(--status-day-size)));
+  gap: 5px;
 }
 
 .day-cell {
-  min-width: 5px;
-  height: 34px;
-  padding: 0;
+  width: 100%;
+  min-width: 0;
+  height: 0;
+  padding: 0 0 100%;
   cursor: pointer;
   border: 0;
   border-radius: 4px;
-  transition: opacity var(--mrr-motion-feedback) var(--mrr-ease-out), transform var(--mrr-motion-press) var(--mrr-ease-out);
+  transition: box-shadow var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
-.day-cell.is-selected {
+@supports (aspect-ratio: 1) {
+  .day-cell {
+    height: auto;
+    aspect-ratio: 1;
+    padding-bottom: 0;
+  }
+}
+
+.day-cell.is-selected,
+.day-cell:focus-visible {
+  z-index: 1;
   outline: 2px solid var(--mrr-foreground);
-  outline-offset: 2px;
+  outline-offset: 1px;
+  opacity: 1;
 }
 
 .day-cell:hover {
-  z-index: 1;
-  opacity: 0.78;
-  transform: var(--mrr-motion-decor, translateY(-2px) scaleY(1.08));
+  box-shadow: inset 0 0 0 2px var(--mrr-foreground);
+}
+
+.availability-track {
+  margin-top: var(--mrr-space-4);
+}
+
+.availability-track svg {
+  display: block;
+  width: 100%;
+  height: 24px;
+  margin-block: var(--mrr-space-3) var(--mrr-space-2);
+  overflow: hidden;
+  border-radius: var(--mrr-radius-sm);
+}
+
+.track-UP { fill: var(--mrr-tone-success); }
+.track-DOWN { cursor: pointer; fill: var(--mrr-tone-danger); }
+.track-NO_DATA { fill: var(--mrr-border); }
+.key-up { background: var(--mrr-tone-success); }
+.key-down { background: var(--mrr-tone-danger); }
+.key-empty { background: var(--mrr-border); }
+
+.track-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2) var(--mrr-space-3);
+}
+
+.track-key span {
+  display: inline-flex;
+  gap: var(--mrr-space-1);
+  align-items: center;
+}
+
+.track-key i {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+}
+
+.track-key,
+.track-axis,
+.track-hint {
+  font-size: var(--mrr-font-size-xs);
+  color: var(--mrr-muted-foreground);
+}
+
+.track-axis {
+  position: relative;
+  height: 28px;
+}
+
+.hour-tick {
+  position: absolute;
+  top: 0;
+  width: 0;
+  height: 4px;
+  border-left: 1px solid var(--mrr-muted-foreground);
+}
+
+.hour-tick.is-major {
+  height: 8px;
+}
+
+.hour-tick > span {
+  position: absolute;
+  top: 10px;
+  width: max-content;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.hour-tick:first-child > span {
+  transform: none;
+}
+
+.hour-tick:last-child > span {
+  transform: translateX(calc(-100% - 1px));
+}
+
+.track-selected {
+  pointer-events: none;
+  fill: none;
+  stroke: var(--mrr-foreground);
+  stroke-width: 2px;
+}
+
+.track-selection {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  font-size: var(--mrr-font-size-sm);
+}
+
+.linked-incidents {
+  padding: var(--mrr-space-4) 0 0;
+  margin-top: var(--mrr-space-4);
+  border: 0;
+  border-top: 1px solid var(--mrr-border);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.incident-row.is-located {
+  background: var(--mrr-workspace-bg);
+}
+
+.track-hint {
+  margin: var(--mrr-space-2) 0 0;
 }
 
 .track-labels {
   display: flex;
   justify-content: space-between;
-  margin-top: 8px;
+  margin-top: var(--mrr-space-2);
 }
 
 .clear-date-filter.el-button {
@@ -898,7 +1115,7 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 }
 
 .incident-list {
-  margin-top: 20px;
+  margin-top: var(--mrr-space-5);
   border-top: 1px solid var(--mrr-border);
 }
 
@@ -924,19 +1141,19 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
 
 .incident-copy > div {
   display: flex;
-  gap: 8px;
+  gap: var(--mrr-space-2);
   align-items: center;
 }
 
 .incident-copy strong,
 .incident-duration {
-  font-size: 13px;
-  color: var(--el-text-color-primary);
+  font-size: var(--mrr-font-size-sm);
+  color: var(--mrr-foreground);
 }
 
 .incident-copy p {
   margin: 5px 0 0;
-  font-size: 12px;
+  font-size: var(--mrr-font-size-xs);
   color: var(--mrr-muted-foreground);
 }
 
@@ -956,27 +1173,8 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
   flex: none;
 }
 
-.empty-incidents {
-  display: grid;
-  gap: var(--mrr-space-2);
-  justify-items: center;
-  padding: 38px 20px 20px;
-  color: var(--mrr-tone-success);
-  text-align: center;
-}
-
-.empty-incidents i {
-  margin-bottom: 4px;
-  font-size: 34px;
-}
-
-.empty-incidents strong {
-  color: var(--el-text-color-primary);
-}
-
 .status-footer {
-  gap: 20px;
-  padding: var(--mrr-space-5) 4px 0;
+  gap: var(--mrr-space-3);
 }
 
 @keyframes spin {
@@ -987,91 +1185,128 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
   50% { opacity: 0.65; transform: scale(0.8); }
 }
 
+@media (max-width: 920px) {
+  .daily-track {
+    grid-template-columns: repeat(15, minmax(0, var(--status-day-size)));
+  }
+}
+
 @media (max-width: 760px) {
   .status-page {
-    padding: 24px var(--mrr-space-3);
-  }
-
-  .state-panel,
-  .section-heading {
-    align-items: flex-start;
+    padding: var(--mrr-space-4) var(--mrr-space-3);
   }
 
   .state-panel {
     flex-wrap: wrap;
-    padding: var(--mrr-space-5);
+    gap: var(--mrr-space-3);
+    padding: var(--mrr-card-inset-compact);
   }
 
   .state-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--mrr-space-2);
+    justify-content: space-between;
     width: 100%;
-    padding: var(--mrr-space-4) 0 0;
-    margin-left: 78px;
+    padding: var(--mrr-space-3) 0 0;
     border-top: 1px solid var(--mrr-border);
     border-left: 0;
   }
 
   .summary-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--mrr-space-3);
+    padding-block: var(--mrr-space-3);
+  }
+
+  .summary-card:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .summary-card + .summary-card {
+    padding: 0;
+    border: 0;
+  }
+
+  .summary-card:not(:first-child) strong {
+    font-size: var(--mrr-font-size-lg);
   }
 
   .section-heading {
-    flex-direction: column;
+    flex-wrap: wrap;
   }
 
   .legend {
     justify-content: flex-start;
   }
-
-  .daily-track {
-    grid-template-columns: repeat(30, minmax(5px, 1fr));
-  }
 }
 
-@media (max-width: 520px) {
-  .status-header,
-  .incident-row,
-  .status-footer {
-    align-items: flex-start;
+@media (max-width: 560px) {
+  .status-header {
+    gap: var(--mrr-space-2);
   }
 
   .brand small {
     display: none;
   }
 
-  .refresh-button {
-    padding-inline: var(--mrr-space-3);
-  }
-
   .state-icon {
-    flex-basis: 48px;
-    width: 48px;
-    height: 48px;
-    font-size: 28px;
-    border-radius: var(--mrr-radius-xl);
-  }
-
-  .state-meta {
-    margin-left: 0;
+    flex-basis: 40px;
+    align-self: flex-start;
+    width: 40px;
+    height: 40px;
+    font-size: 24px;
+    border-radius: var(--mrr-radius-lg);
   }
 
   .history-card,
-  .availability-chart-card,
-  .minute-history-card,
+  .day-detail,
   .incidents-card {
-    padding: 20px;
+    padding: var(--mrr-card-inset-compact);
   }
 
   .daily-track {
-    grid-template-columns: repeat(18, minmax(5px, 1fr));
+    grid-template-columns: repeat(10, minmax(0, var(--status-day-size)));
+    gap: 4px;
   }
 
-  .incident-row,
+  .hour-tick:not(.is-major) > span {
+    display: none;
+  }
+
+  .incident-row {
+    display: grid;
+    grid-template-columns: 9px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .incident-marker {
+    margin-top: 5px;
+  }
+
+  .incident-duration,
+  .incident-locate {
+    grid-column: 2;
+  }
+
+  .linked-incidents {
+    padding: var(--mrr-space-4) 0 0;
+  }
+
+  .incident-copy > div,
   .status-footer {
-    flex-direction: column;
+    flex-wrap: wrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinning,
+  .loading-dot {
+    animation: none;
   }
 
-  .incident-duration {
-    margin-left: 23px;
+  .day-cell {
+    transition: none;
   }
 }
 </style>

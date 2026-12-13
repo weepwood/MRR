@@ -2,7 +2,7 @@
 import type { OssBrowserEntry, OssBrowserPage } from '@/api/modules/oss'
 import type { PreviewKind } from '@/components/MrrStorageBrowser/inline-preview'
 import { ElMessage } from 'element-plus'
-import { ExternalLink, Eye, FolderOpen } from 'lucide-vue-next'
+import { Cloud, ExternalLink, Eye, FolderOpen } from 'lucide-vue-next'
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { browseOssObjects, getOssBrowserUrl } from '@/api/modules/oss'
 import MrrStorageBrowser from '@/components/MrrStorageBrowser/index.vue'
@@ -475,8 +475,12 @@ onMounted(() => {
     @jump="jumpToPage"
   >
     <template #source>
+      <Cloud class="source-icon" :size="18" aria-hidden="true" />
       <strong>Bucket</strong>
-      <span v-if="page?.bucket">{{ page.bucket }}</span>
+      <span v-if="page?.bucket" class="bucket-name">{{ page.bucket }}</span>
+    </template>
+    <template v-if="$slots['source-actions']" #source-actions>
+      <slot name="source-actions" />
     </template>
     <template #preview="{ entry }">
       <MrrStorageInlinePreview :entry="entry" :paused="loading || previewVisible" :load="loadInlinePreview" @expand="previewFile(entry)" />

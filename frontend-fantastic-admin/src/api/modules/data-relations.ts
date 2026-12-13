@@ -77,7 +77,7 @@ export interface ArchiveSearchResult {
   archiveType?: string | null
   pageCount?: number | null
   scanCount?: number
-  matchType: 'EXACT' | 'FORMAT_ONLY'
+  matchType: 'EXACT' | 'FORMAT_ONLY' | 'IMPLICIT_SHELF'
 }
 
 export interface FieldComparison {
@@ -86,12 +86,23 @@ export interface FieldComparison {
   source: string
   sourceValue?: unknown
   status: ComparisonStatus
+  comparisonScope?: 'FIRST_RETURNED_SAMPLE' | 'CROSS_METRIC_REFERENCE'
+  canonicalSource?: 'MASTER_IDENTITY' | 'LEGACY_MASTER_PROJECTION'
+}
+
+export interface PatientRelationObservation {
+  state: 'LINKED' | 'UNLINKED' | 'CONFLICT'
+  patient: Record<string, unknown> | null
+  candidateTruncated: boolean
 }
 
 export interface ArchiveRelationDetail {
   archive: Record<string, unknown>
+  attributeSemantics?: { attributeSource: string, sourceStatisticsIdSemantics: string, scanPageCountSemantics: string }
   statistics: Array<Record<string, unknown>>
   patients: Array<Record<string, unknown>>
+  /** Missing on older servers; never infer a link from BAH samples. */
+  patientRelation?: PatientRelationObservation
   boxes: Array<Record<string, unknown>>
   scanSummary: Record<string, unknown>
   scanSamples: Array<Record<string, unknown>>
@@ -132,6 +143,8 @@ export interface RepairPreview {
   issue: DataQualityIssue
   currentEntity: Record<string, unknown>
   candidateArchives: ArchiveSearchResult[]
+  candidateAttributeSource?: string
+  candidateScope?: string
   suggestedAction: string
   deterministic: boolean
   readOnly: boolean

@@ -110,12 +110,12 @@ const hasHeader = computed(() => Boolean(
   place-items: center;
   width: 32px;
   height: 32px;
-  font-size: 15px;
-  color: var(--mrr-primary);
+  font-size: 16px;
+  color: var(--mrr-tone-primary-ink);
 
-  /* 与页头图标、指标卡图标同一配方（tones.css 的 -soft / -border）。 */
+  /* 非交互图标底座用淡色分组，不重复描边。 */
   background: var(--mrr-tone-primary-soft);
-  border: 1px solid var(--mrr-tone-primary-border);
+  border: 1px solid transparent;
   border-radius: var(--mrr-radius-md);
 }
 
@@ -185,10 +185,5 @@ const hasHeader = computed(() => Boolean(
   }
 }
 
-/* Chrome 86 回退：卡头底色是分区标题与正文的分界，缺了标题行会与内容连成一片。 */
-@supports not (color: color-mix(in srgb, #000 50%, #fff)) {
-  .mrr-section-card :deep(.el-card__header) {
-    background: var(--mrr-card);
-  }
-}
+/* Header color is a static theme token; no color-mix fallback needed. */
 </style>

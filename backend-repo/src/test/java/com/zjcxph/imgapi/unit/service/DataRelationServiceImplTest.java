@@ -32,6 +32,31 @@ class DataRelationServiceImplTest {
     }
 
     @Test
+    void scanPageKeepsNullPageCursorAndOnlyTheSixPublicFields() {
+        var row = new java.util.LinkedHashMap<String, Object>();
+        row.put("id", 12);
+        row.put("archiveId", 8L);
+        row.put("pages", null);
+        row.put("btype", 3);
+        row.put("uploadFlag", 1);
+        row.put("migrationStatus", "pending");
+        row.put("folder", "synthetic");
+        row.put("extra", "internal");
+        var cursor = new DataRelationRepository.ScanCursor(null, 12);
+        when(repository.activeScanPage(8, null, 9, 1))
+                .thenReturn(new DataRelationRepository.ScanPage(8, List.of(row), cursor));
+
+        var page = service.activeScanPage(8, null, 9, 1);
+        assertThat(page.archiveId()).isEqualTo(8L);
+        assertThat(page.nextCursor().pages()).isNull();
+        assertThat(page.nextCursor().id()).isEqualTo(12);
+        assertThat(page.rows()).hasSize(1);
+        assertThat(page.rows().getFirst()).containsOnlyKeys(
+                "id", "archiveId", "pages", "btype", "uploadFlag", "migrationStatus")
+                .containsEntry("pages", null).containsEntry("migrationStatus", "pending");
+    }
+
+    @Test
     void missingPostgresStatisticsRemainUnknownAndAreExcludedFromHealthScore() {
         when(repository.archiveCoverage("mr_statistics")).thenReturn(Map.of());
         when(repository.archiveCoverage("mr_archive_box_record")).thenReturn(Map.of());
@@ -42,6 +67,106 @@ class DataRelationServiceImplTest {
         assertThat(scan).containsEntry("status", "UNKNOWN").containsEntry("coverage", null).containsEntry("coverageIncluded", false);
         assertThat(relations.stream().filter(row -> "mr_statistics".equals(row.get("tableName"))).findFirst().orElseThrow()).containsEntry("status", "UNKNOWN");
         assertThat(result.get("healthScore")).isNull();
+    }
+
+    @Test
+    void patientCoverageDoesNotPretendAllPatientsAreUnlinked() {
+        when(repository.archiveCoverage("mr_statistics")).thenReturn(Map.of());
+        when(repository.archiveCoverage("mr_archive_box_record")).thenReturn(Map.of());
+        when(repository.countTable("mr_patient")).thenReturn(200000L);
+        var result=service.getOverview();
+        var relations=(List<Map<String,Object>>)result.get("relations");
+        assertThat(relations.stream().filter(row->"mr_patient".equals(row.get("tableName"))))
+                .singleElement().satisfies(row->assertThat(row)
+                    .containsEntry("totalCount",200000L).containsEntry("linkedCount",null)
+                    .containsEntry("missingCount",null).containsEntry("coverage",null)
+                    .containsEntry("source","PATIENT_LINK_NOT_MEASURED")
+                    .containsEntry("status","UNKNOWN").containsEntry("coverageIncluded",false));
+    }
+
+    @Test
+    void sameBahPatientSamplesDoNotBecomeEncounterFieldComparisons() {
+        when(repository.findArchive(42L)).thenReturn(Map.of("id",42L,"bah","10000001","sjh","456","patientName","Synthetic"));
+        var samples=List.<Map<String,Object>>of(Map.of("id",1,"name","Synthetic other stay","bah","10000001","relationMode","LEGACY_BAH_EXACT"),
+                Map.of("id",2,"name","Synthetic","bah","10000001","relationMode","LEGACY_BAH_EXACT"));
+        when(repository.patientRelationRows(42L)).thenReturn(samples);
+        when(repository.scanSummary(42L,"10000001","456")).thenReturn(Map.of());
+        var result=service.getArchiveRelation(42L);
+        assertThat(result.get("patients")).isEqualTo(samples);
+        var comparisons=(List<Map<String,Object>>)result.get("comparisons");
+        assertThat(comparisons).noneMatch(row->"mr_patient".equals(row.get("source")));
+        assertThat(comparisons).anyMatch(row->"mr_statistics".equals(row.get("source")));
+        assertThat((List<String>)result.get("warnings")).anyMatch(w->w.contains("同病案号") && w.contains("不能确认"));
+    }
+
+    @Test
+    void exactPatientLinkIsIndependentOfCandidateLimitAndNeverUsesAnotherArchive() {
+        when(repository.findArchive(42L)).thenReturn(Map.of("id",42L,"bah","10000001","sjh","456"));
+        var exact=Map.<String,Object>of("id",1,"archiveId","42","relationMode","ARCHIVE_ID","bah","10000001");
+        var rows=new java.util.ArrayList<Map<String,Object>>();
+        for(int i=0;i<51;i++) rows.add(Map.of("id",100+i,"relationMode","LEGACY_BAH_EXACT"));
+        rows.add(exact);
+        rows.add(Map.of("id",999,"archiveId","43","relationMode","LEGACY_BAH_EXACT"));
+        when(repository.patientRelationRows(42L)).thenReturn(rows);
+        var result=service.getArchiveRelation(42L);
+        var relation=(Map<String,Object>)result.get("patientRelation");
+        assertThat(relation).containsEntry("state","LINKED").containsEntry("patient",exact)
+                .containsEntry("candidateTruncated",true);
+        assertThat((List<Map<String,Object>>)result.get("patients")).hasSize(50)
+                .noneMatch(row->row.get("archiveId")!=null);
+        assertThat((List<Map<String,Object>>)result.get("comparisons"))
+                .noneMatch(row->"mr_patient".equals(row.get("source")));
+    }
+
+    @Test
+    void duplicateOrMismatchedForeignKeyIsNotSelectedAndMissingLinkIsNotInvented() {
+        when(repository.findArchive(42L)).thenReturn(Map.of("id",42L,"bah","10000001"));
+        var exact=Map.<String,Object>of("id",1,"archiveId","42","relationMode","ARCHIVE_ID");
+        var other=Map.<String,Object>of("id",2,"archiveId","43","relationMode","ARCHIVE_ID");
+        when(repository.patientRelationRows(42L)).thenReturn(List.of(exact,other),List.of(other),List.of());
+        for (String state:List.of("CONFLICT","CONFLICT","UNLINKED")) {
+            var relation=(Map<String,Object>)service.getArchiveRelation(42L).get("patientRelation");
+            assertThat(relation).containsEntry("state",state).containsEntry("patient",null);
+        }
+    }
+
+    @Test
+    void legacyAttributesAndFirstSampleComparisonsAreExplicitlyNonAuthoritative() {
+        when(repository.findArchive(42L)).thenReturn(Map.of("id",42L,"bah","123","patientName","Synthetic","pageCount",3));
+        when(repository.relatedStatistics(42L,"123",null)).thenReturn(List.of(
+                Map.of("id",1,"bah","123","patientName","Synthetic","relationMode","ARCHIVE_ID"),
+                Map.of("id",2,"bah","456","patientName","Other synthetic","relationMode","ARCHIVE_ID")));
+        when(repository.scanSummary(42L,"123",null)).thenReturn(Map.of("active_count",2));
+        var result=service.getArchiveRelation(42L);
+        assertThat((Map<String,Object>)result.get("attributeSemantics"))
+                .containsEntry("attributeSource","LEGACY_MASTER_PROJECTION")
+                .containsEntry("sourceStatisticsIdSemantics","LEGACY_BACKFILL_ANCHOR");
+        var comparisons=(List<Map<String,Object>>)result.get("comparisons");
+        assertThat(comparisons).filteredOn(row->"患者姓名".equals(row.get("field"))).singleElement()
+                .satisfies(row->assertThat(row).containsEntry("status","EXACT")
+                        .containsEntry("comparisonScope","FIRST_RETURNED_SAMPLE")
+                        .containsEntry("canonicalSource","LEGACY_MASTER_PROJECTION"));
+        assertThat(comparisons).filteredOn(row->"BAH".equals(row.get("field"))).allSatisfy(row->
+                assertThat(row).containsEntry("canonicalSource","MASTER_IDENTITY")
+                        .containsEntry("comparisonScope","FIRST_RETURNED_SAMPLE"));
+        assertThat(comparisons).filteredOn(row->"mr_scan.activeCount".equals(row.get("source"))).singleElement()
+                .satisfies(row->assertThat(row).containsEntry("status","CONFLICT")
+                        .containsEntry("comparisonScope","CROSS_METRIC_REFERENCE"));
+    }
+
+    @Test
+    void legacyPageDifferenceDoesNotClaimDuplicateImagesOrChangeExistingCount() {
+        when(repository.findArchive(42L)).thenReturn(Map.of("id",42L,"bah","123"));
+        when(repository.scanSummary(42L,"123",null)).thenReturn(
+                Map.of("active_count",3,"distinct_page_count",2,"missing_page_value_count",1),
+                Map.of("active_count",3,"distinct_page_count",3,"missing_page_value_count",0));
+        var result=service.getArchiveRelation(42L);
+        assertThat((Map<String,Object>)result.get("scanSummary")).containsEntry("duplicatePageCount",1L)
+                .containsEntry("missingPageValueCount",1L).containsEntry("repeatedPageValueExcess",0L);
+        assertThat((List<String>)result.get("warnings")).anyMatch(w->w.contains("空页值") && w.contains("不能据此认定重复影像"))
+                .noneMatch(w->w.contains("存在重复页码"));
+        var clean=service.getArchiveRelation(42L);
+        assertThat((List<String>)clean.get("warnings")).noneMatch(w->w.contains("不能据此认定重复影像"));
     }
 
     @Test

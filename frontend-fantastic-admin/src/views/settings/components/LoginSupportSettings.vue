@@ -24,11 +24,11 @@ const publicSupportReady = computed(() => Boolean(settings.value.systemAdminPhon
         <el-input v-model="settings.loginFormDescription" maxlength="160" show-word-limit />
       </el-form-item>
       <el-form-item label="管理员提示">
-        <el-input v-model="settings.loginHelpText" type="textarea" :rows="2" maxlength="200" show-word-limit />
+        <el-input v-model="settings.loginHelpText" type="textarea" :rows="2" maxlength="200" show-word-limit word-limit-position="outside" />
       </el-form-item>
       <div class="switch-row">
         <div><strong>显示功能介绍</strong><p>控制登录页左侧三项功能介绍是否展示。</p></div>
-        <el-switch v-model="settings.loginFeatureEnabled" />
+        <el-switch v-model="settings.loginFeatureEnabled" aria-label="显示功能介绍" />
       </div>
       <div v-if="settings.loginFeatureEnabled" class="advanced-copy">
         <div class="advanced-heading">
@@ -69,11 +69,11 @@ const publicSupportReady = computed(() => Boolean(settings.value.systemAdminPhon
       <div class="switch-list">
         <div class="switch-row">
           <div><strong>启用管理员联系信息</strong><p>允许系统页面使用统一的管理员支持信息。</p></div>
-          <el-switch v-model="settings.systemAdminContactEnabled" />
+          <el-switch v-model="settings.systemAdminContactEnabled" aria-label="启用管理员联系信息" />
         </div>
         <div class="switch-row">
           <div><strong>在登录页公开显示</strong><p>启用后，未登录用户可悬停、聚焦或点击查看联系方式。</p></div>
-          <el-switch v-model="settings.systemAdminPublicVisible" :disabled="!settings.systemAdminContactEnabled" />
+          <el-switch v-model="settings.systemAdminPublicVisible" aria-label="在登录页公开显示" :disabled="!settings.systemAdminContactEnabled" />
         </div>
       </div>
       <div class="control-grid" :class="{ disabled: !settings.systemAdminContactEnabled }">
@@ -97,7 +97,7 @@ const publicSupportReady = computed(() => Boolean(settings.value.systemAdminPhon
         </el-form-item>
       </div>
       <el-form-item label="补充说明">
-        <el-input v-model="settings.systemAdminDescription" :disabled="!settings.systemAdminContactEnabled" type="textarea" :rows="2" maxlength="200" show-word-limit />
+        <el-input v-model="settings.systemAdminDescription" :disabled="!settings.systemAdminContactEnabled" type="textarea" :rows="2" maxlength="200" show-word-limit word-limit-position="outside" />
       </el-form-item>
       <el-alert v-if="settings.systemAdminPublicVisible && !publicSupportReady" type="warning" :closable="false" show-icon title="公开显示已开启，请至少填写联系电话或联系邮箱。" />
     </div>
@@ -121,18 +121,24 @@ const publicSupportReady = computed(() => Boolean(settings.value.systemAdminPhon
 .feature-editor { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--mrr-space-4); }
 .switch-list { display: grid; margin-bottom: var(--mrr-space-5); border-top: 1px solid var(--mrr-border); border-bottom: 1px solid var(--mrr-border); }
 .advanced-copy { padding: var(--mrr-space-4); margin-top: var(--mrr-space-4); background: var(--mrr-muted); border: 1px solid var(--mrr-border); border-radius: var(--mrr-radius-lg); }
-.advanced-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--mrr-space-4); }
+.setting-group > .el-form-item { margin-block: var(--mrr-space-4) 0; }
+.feature-editor :deep(.el-form-item) { min-width: 0; margin-bottom: 0; }
+.advanced-heading { display: flex; flex-wrap: wrap; gap: var(--mrr-space-2); align-items: center; justify-content: space-between; margin-bottom: var(--mrr-space-4); }
 .advanced-heading span { font-size: var(--mrr-font-size-xs); line-height: 1.6; color: var(--mrr-muted-foreground); }
-.feature-editor + .feature-editor { padding-top: var(--mrr-space-3); border-top: 1px solid var(--mrr-border); }
+.feature-editor + .feature-editor { padding-top: var(--mrr-space-3); margin-top: var(--mrr-space-3); border-top: 1px solid var(--mrr-border); }
 .disabled { opacity: 0.62; }
-.login-preview { display: grid; gap: var(--mrr-space-2); background-color: var(--mrr-muted); background-image: radial-gradient(circle at 0 0, color-mix(in srgb, var(--mrr-primary) 10%, transparent), transparent 38%); }
+.login-preview { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--mrr-space-2); overflow-wrap: anywhere; background-color: var(--mrr-muted); }
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .login-preview { background-image: radial-gradient(circle at 0 0, color-mix(in srgb, var(--mrr-primary) 10%, transparent), transparent 38%); }
+}
 
 .login-preview > span,
-.login-preview > small { font-size: 10px; color: var(--mrr-primary); text-transform: uppercase; letter-spacing: 0.08em; }
-.login-preview > strong { font-size: 25px; }
+.login-preview > small { font-size: var(--mrr-font-size-xs); color: var(--mrr-primary); text-transform: uppercase; letter-spacing: 0.08em; }
+.login-preview > strong { font-size: var(--mrr-font-size-lg); }
 .login-preview > p { margin: 0; color: var(--mrr-muted-foreground); }
 .login-preview > div { display: grid; gap: 3px; padding: var(--mrr-space-3); margin-top: var(--mrr-space-3); background: var(--mrr-card); border: 1px solid var(--mrr-border); border-radius: var(--mrr-radius-lg); }
-.login-preview em { font-size: 11px; font-style: normal; color: var(--mrr-muted-foreground); }
+.login-preview em { font-size: var(--mrr-font-size-xs); font-style: normal; color: var(--mrr-muted-foreground); }
 
 @media (max-width: 680px) {
   .control-grid,

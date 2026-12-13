@@ -10,6 +10,26 @@ import java.util.List;
 
 @Service
 public class ClassificationService {
+    public record SuggestionView(Long id, Integer scanId, String jobId, Integer originalType,
+                                 long originalTypeVersion, Integer suggestedType, Double ruleScore,
+                                 Double ocrConfidence, String reviewStatus, String ocrContentHash,
+                                 String ocrResultVersion, String ruleSetVersion, String lexiconVersion,
+                                 boolean autoEligible, String reasonCode, String matchedRules,
+                                 String excludedRules, String autoStatus) {
+        static SuggestionView from(ClassificationMapper.Suggestion row) {
+            return new SuggestionView(row.getId(), row.getScanId(), row.getJobId(), row.getOriginalType(),
+                    row.getOriginalTypeVersion(), row.getSuggestedType(), row.getRuleScore(),
+                    row.getOcrConfidence(), row.getReviewStatus(), row.getOcrContentHash(),
+                    row.getOcrResultVersion(), row.getRuleSetVersion(), row.getLexiconVersion(),
+                    row.isAutoEligible(), row.getReasonCode(), row.getMatchedRules(),
+                    row.getExcludedRules(), row.getAutoStatus());
+        }
+    }
+
+    List<SuggestionView> suggestions(String jobId, long after) {
+        return mapper.suggestions(jobId, Math.max(0, after)).stream().map(SuggestionView::from).toList();
+    }
+
     private final ClassificationMapper mapper;
     private final OcrMapper ocr;
     private final ClassificationEngine engine=new ClassificationEngine();

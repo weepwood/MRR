@@ -50,10 +50,11 @@ function resetExamples() {
 
     <div class="gallery-layout">
       <aside class="gallery-directory mrr-directory-panel" aria-label="组件目录">
-        <div class="gallery-search">
-          <FaIcon name="i-lucide:search" class="gallery-search-icon" aria-hidden="true" />
-          <el-input id="gallery-search" v-model="keyword" type="search" placeholder="名称或组件名" aria-label="查找组件" class="gallery-search-input" />
-        </div>
+        <el-input id="gallery-search" v-model="keyword" type="search" placeholder="名称或组件名" aria-label="查找组件" class="gallery-search-input">
+          <template #prefix>
+            <FaIcon name="i-lucide:search" aria-hidden="true" />
+          </template>
+        </el-input>
         <nav class="gallery-categories" aria-label="组件分类">
           <button
             v-for="item in categories" :key="item.id" type="button"
@@ -68,7 +69,7 @@ function resetExamples() {
       </aside>
 
       <main class="gallery-content" aria-label="组件预览">
-        <p class="gallery-results" role="status">
+        <p class="sr-only" role="status">
           显示 {{ visibleExamples.length }} 组示例
         </p>
         <AppEmpty v-if="!visibleExamples.length" description="没有匹配的组件，试试其他名称或分类。" action-text="显示全部组件" @action="resetExamples" />
@@ -122,44 +123,17 @@ function resetExamples() {
 
 .gallery-directory {
   position: sticky;
-  top: calc(var(--g-header-actual-height, 0px) + var(--g-toolbar-height) + var(--g-tabbar-actual-height, 0px) + var(--mrr-space-4));
+  top: calc(var(--g-page-sticky-start, 0px) + var(--mrr-page-gap));
   min-width: 0;
-}
-
-.gallery-search {
-  position: relative;
-}
-
-.gallery-search-icon {
-  position: absolute;
-  top: 50%;
-  left: 10px;
-  z-index: 1;
-  width: 14px;
-  height: 14px;
-  color: var(--mrr-muted-foreground);
-  pointer-events: none;
-  transform: translateY(-50%);
 }
 
 .gallery-search-input {
   width: 100%;
 }
 
-.gallery-search-input :deep(.el-input__wrapper) {
-  padding-left: var(--mrr-space-8);
-}
-
 .gallery-categories {
   display: grid;
   gap: var(--mrr-space-1);
-}
-
-.gallery-results {
-  margin: 0 0 var(--mrr-space-5);
-  font-size: 12px;
-  line-height: 1.7;
-  color: var(--mrr-muted-foreground);
 }
 
 .gallery-content,
@@ -202,7 +176,7 @@ function resetExamples() {
 }
 
 .gallery-example-heading p {
-  margin: var(--mrr-space-2) 0;
+  margin: var(--mrr-space-1) 0 var(--mrr-space-2);
   font-size: var(--mrr-font-size-sm);
   line-height: 1.7;
   color: var(--mrr-muted-foreground);
@@ -227,6 +201,8 @@ function resetExamples() {
 }
 
 .gallery-preview--compact {
+  --gallery-field-columns: minmax(0, 1fr);
+
   max-width: 420px;
   padding: var(--mrr-space-3);
   margin-inline: auto;
@@ -235,15 +211,22 @@ function resetExamples() {
   border-radius: var(--mrr-radius-md);
 }
 
-.gallery-preview--compact :deep(.example-field-grid) {
-  grid-template-columns: minmax(0, 1fr);
-}
-
 .gallery-preview :deep(.example-row) {
   display: flex;
   flex-wrap: wrap;
   gap: var(--mrr-space-3);
   align-items: center;
+}
+
+/* Flex gaps own spacing; native sibling margins must not add a second gap. */
+.gallery-preview :deep(.example-row > .el-button + .el-button) {
+  margin-left: 0;
+}
+
+/* Checkbox/radio native trailing margins must not be added to a flex gap. */
+.gallery-preview :deep(.example-row > .el-checkbox),
+.gallery-preview :deep(.example-row > .el-radio) {
+  margin-inline-end: 0;
 }
 
 .gallery-preview :deep(.example-stack) {
@@ -254,7 +237,7 @@ function resetExamples() {
 
 .gallery-preview :deep(.example-field-grid) {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: var(--gallery-field-columns, repeat(2, minmax(0, 1fr)));
   gap: var(--mrr-space-4);
   align-items: start;
 }
@@ -307,8 +290,8 @@ function resetExamples() {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .gallery-preview :deep(.example-field-grid) {
-    grid-template-columns: minmax(0, 1fr);
+  .gallery-preview {
+    --gallery-field-columns: minmax(0, 1fr);
   }
 }
 </style>

@@ -114,7 +114,9 @@ jobs:
         env:
           LINT_BASE_SHA: ${{ needs.scope.outputs.base }}
           LINT_HEAD_SHA: ${{ github.sha }}
-        run: node scripts/lint-changed.mjs
+        run: |
+          node --test scripts/lint-changed.test.mjs
+          node scripts/lint-changed.mjs
       - name: Type check and unit tests without coverage collection
         # 类型检查与单测互不依赖，同时运行以缩短关键路径；两者任一失败都会使本步骤失败。
         shell: bash

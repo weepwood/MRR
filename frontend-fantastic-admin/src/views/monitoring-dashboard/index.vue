@@ -1,78 +1,110 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import MrrPageShell from '@/components/MrrPageShell/index.vue'
+import { onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import MonitoringPage from '@/views/monitoring/index.vue'
+import ResponseAnalysis from '@/views/response-analysis/index.vue'
+import ServiceAvailability from './ServiceAvailability.vue'
 
 defineOptions({ name: 'MonitoringDashboardPage' })
 
-const router = useRouter()
-const statusHref = router.resolve({ name: 'publicStatus' }).href
-const statusFrameKey = ref(0)
+const responseSection = ref<HTMLElement>()
+const showResponse = ref(false)
+const route = useRoute()
+let observer: IntersectionObserver | undefined
+let frame = 0
+let firstSnapshotPending = true
+let anchorTop: number | undefined
 
-function reloadStatusFrame() {
-  statusFrameKey.value += 1
+// 只校准首次快照造成的位移，不重新聚焦。用户已主动离开时保留阅读位置。
+function alignAfterSnapshot() {
+  firstSnapshotPending = false
+  const target = responseSection.value
+  if (anchorTop == null || !target || document.activeElement !== target) { return }
+  if (Math.abs(target.getBoundingClientRect().top - anchorTop) > 2) { return }
+  // Element 表格在首帧量宽，下一帧才有真实行高；避免用骨架高度定位。
+  frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame(() => {
+      if (target.isConnected && document.activeElement === target && route.hash === '#response-analysis') {
+        target.scrollIntoView({ block: 'start' })
+      }
+    })
+  })
 }
 
-function openStatusPage() {
-  window.open(statusHref, '_blank', 'noopener,noreferrer')
+function revealResponse() {
+  showResponse.value = true
+  observer?.disconnect()
 }
+
+function followAnchor() {
+  window.removeEventListener('mrr:app-ready', followAnchor)
+  cancelAnimationFrame(frame)
+  if (route.path !== '/monitoring' || route.hash !== '#response-analysis') { return }
+  revealResponse()
+  // 首次直达时启动遮罩仍让主应用 visibility:hidden，浏览器会忽略 focus。
+  if (document.documentElement.dataset.mrrStartup === 'pending') {
+    window.addEventListener('mrr:app-ready', followAnchor, { once: true })
+    return
+  }
+  frame = requestAnimationFrame(() => {
+    const target = responseSection.value
+    if (!target?.isConnected) { return }
+    target.focus({ preventScroll: true })
+    target.scrollIntoView({ block: 'start' })
+    if (firstSnapshotPending) { anchorTop = target.getBoundingClientRect().top }
+  })
+}
+
+function activate() {
+  followAnchor()
+  if (showResponse.value || !responseSection.value) { return }
+  if (typeof IntersectionObserver === 'undefined') {
+    revealResponse()
+    return
+  }
+  observer ??= new IntersectionObserver((entries) => {
+    if (entries.some(entry => entry.isIntersecting) && responseSection.value?.isConnected) {
+      revealResponse()
+    }
+  }, { rootMargin: '160px 0px' })
+  observer.observe(responseSection.value)
+}
+
+function suspend() {
+  window.removeEventListener('mrr:app-ready', followAnchor)
+  cancelAnimationFrame(frame)
+  observer?.disconnect()
+}
+
+watch(() => route.fullPath, followAnchor, { flush: 'post' })
+onMounted(activate)
+onActivated(activate)
+onDeactivated(suspend)
+onUnmounted(suspend)
 </script>
 
 <template>
-  <MrrPageShell class="monitoring-dashboard">
-    <MonitoringPage />
-
-    <section class="embedded-status-section">
-      <!-- 自写卡头 → MrrSectionCard：标题 14px / 650、操作在右，与上方监控页各分区卡同一外观。 -->
-      <MrrSectionCard
-        class="embedded-status-card"
-        title="服务可用性状态"
-        description="嵌入公开状态页，查看最近 90 天可用率、每日状态和异常区间"
-        icon="i-lucide:activity"
-        body-padding="none"
-      >
-        <template #actions>
-          <el-button @click="reloadStatusFrame">
-            重新加载
+  <MonitoringPage class="monitoring-dashboard" @before-first-snapshot="alignAfterSnapshot">
+    <template #response>
+      <section id="response-analysis" ref="responseSection" class="response-section mrr-focus-surface" aria-label="接口响应分析" tabindex="-1">
+        <ResponseAnalysis v-if="showResponse" />
+        <MrrSectionCard v-else title="接口响应分析" icon="i-lucide:gauge" description="最近 365 天 · 请求量、响应耗时与慢接口排行">
+          <el-button @click="revealResponse">
+            加载响应分析
           </el-button>
-          <el-button type="primary" plain @click="openStatusPage">
-            独立打开
-          </el-button>
-        </template>
+        </MrrSectionCard>
+      </section>
+    </template>
 
-        <iframe
-          :key="statusFrameKey"
-          class="embedded-status-frame"
-          :src="statusHref"
-          title="MRR 服务可用性状态"
-          loading="lazy"
-        />
-      </MrrSectionCard>
-    </section>
-  </MrrPageShell>
+    <template #availability>
+      <ServiceAvailability />
+    </template>
+  </MonitoringPage>
 </template>
 
 <style scoped>
-/* 外层页面壳层统一提供块间距（24px）与宽度上限，内嵌的监控页自身也是壳层，宽度一致。 */
-.embedded-status-card {
-  overflow: hidden;
-  border-radius: var(--mrr-radius-card);
-}
-
-.embedded-status-frame {
-  display: block;
-  width: 100%;
-  height: min(1080px, calc(100vh - 150px));
-  min-height: 720px;
-  background: var(--el-bg-color-page);
-  border: 0;
-}
-
-@media (max-width: 760px) {
-  .embedded-status-frame {
-    height: 820px;
-    min-height: 640px;
-  }
+.response-section {
+  min-width: 0;
+  scroll-margin-top: calc(var(--g-page-sticky-start, 0px) + var(--mrr-page-gap));
 }
 </style>

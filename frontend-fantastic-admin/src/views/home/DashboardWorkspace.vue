@@ -7,11 +7,15 @@ import type {
   DashboardWidgetPreference,
   DashboardWidgetSize,
 } from './dashboard-widgets'
+import { useWindowSize } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
 import { computed, defineAsyncComponent, nextTick, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import MrrCommandMenu from '@/components/MrrCommandMenu/index.vue'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
+import MrrTooltip from '@/components/MrrTooltip/index.vue'
 import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { hasPermission } from '@/utils/session'
@@ -47,6 +51,9 @@ const sizeOptions: Array<{ label: string, value: DashboardWidgetSize }> = [
   { label: '大', value: 'large' },
 ]
 
+const appearanceOptions = [...appearanceModes]
+const { width: viewportWidth } = useWindowSize({ includeScrollbar: false })
+const compactAppearance = computed(() => viewportWidth.value <= 480)
 const colorOptions = widgetPalette
 
 const baseWidgetDefinitions: DashboardWidgetDefinition[] = [
@@ -62,7 +69,7 @@ const baseWidgetDefinitions: DashboardWidgetDefinition[] = [
   },
   {
     id: 'records',
-    title: '记录管理',
+    title: '扫描页数据',
     description: '维护病案扫描记录及其基础数据。',
     icon: 'i-lucide:files',
     path: '/records',
@@ -140,8 +147,8 @@ const baseWidgetDefinitions: DashboardWidgetDefinition[] = [
   },
   {
     id: 'data-relations',
-    title: '数据关系工作台',
-    description: '检查数据库表之间的关联和数据完整性。',
+    title: '病案工作台',
+    description: '核对单份病案，查看整体关联与数据完整性。',
     icon: 'i-lucide:workflow',
     path: '/data-relations',
     permission: 'system:read',
@@ -231,11 +238,11 @@ const baseWidgetDefinitions: DashboardWidgetDefinition[] = [
 
 // Functional categories are presentation only; permission and navigation stay on each definition.
 const widgetGroups = [
-  { label: '病案业务', color: 'blue', ids: ['archive', 'records', 'patients', 'archive-boxes'] },
+  { label: '病案业务', color: 'blue', ids: ['archive', 'records', 'patients', 'archive-boxes', 'data-relations', 'audit-images'] },
   { label: '统计分析', color: 'teal', ids: ['statistics', 'statistics-detail'] },
   { label: '系统运维', color: 'amber', ids: ['monitoring', 'status', 'response-analysis'] },
-  { label: '日志与审计', color: 'slate', ids: ['audit-images', 'logs'] },
-  { label: '数据治理', color: 'indigo', ids: ['data-relations', 'oss-migration'] },
+  { label: '日志与审计', color: 'slate', ids: ['logs'] },
+  { label: '数据治理', color: 'indigo', ids: ['oss-migration'] },
   { label: '系统管理', color: 'purple', ids: ['users', 'permissions', 'settings', 'auth-test'] },
   { label: '帮助与文档', color: 'slate', ids: ['help'] },
 ] as const
@@ -755,7 +762,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
 
     <component :is="DemoScenarioControl" v-if="DemoScenarioControl" />
 
-    <section class="dashboard-workspace" aria-label="常用模块">
+    <section class="dashboard-workspace mrr-page-enter-skip" aria-label="常用模块">
       <div v-if="editMode" class="dashboard-workspace__notice">
         <FaIcon name="i-lucide:move" />
         长按卡片或拖动卡片（也可聚焦后按 Alt + 方向键）调整顺序；右上角菜单可修改大小、颜色、内容和置顶状态。
@@ -816,12 +823,12 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
             </div>
 
             <div v-if="editMode" class="dashboard-widget__tools" @click.stop>
-              <el-tooltip content="拖动小组件" placement="top">
+              <MrrTooltip content="拖动小组件" placement="top">
                 <el-button text circle size="small" class="drag-handle" aria-label="拖动小组件">
                   <FaIcon name="i-lucide:grip-vertical" />
                 </el-button>
-              </el-tooltip>
-              <el-dropdown trigger="click" @command="handleWidgetCommand($event, widget)">
+              </MrrTooltip>
+              <MrrCommandMenu @command="handleWidgetCommand($event, widget)">
                 <el-button text circle size="small" aria-label="小组件设置">
                   <FaIcon name="i-lucide:ellipsis" />
                 </el-button>
@@ -835,20 +842,20 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
                       {{ widget.pinned ? '取消置顶' : '置顶' }}
                     </el-dropdown-item>
                     <el-dropdown-item divided command="size:small">
-                      标准大小
+                      <FaIcon name="i-lucide:square" />标准大小
                     </el-dropdown-item>
                     <el-dropdown-item command="size:wide">
-                      宽卡片
+                      <FaIcon name="i-lucide:rectangle-horizontal" />宽卡片
                     </el-dropdown-item>
                     <el-dropdown-item command="size:large">
-                      大卡片
+                      <FaIcon name="i-lucide:layout-grid" />大卡片
                     </el-dropdown-item>
                     <el-dropdown-item divided command="hide">
                       <FaIcon name="i-lucide:eye-off" />隐藏组件
                     </el-dropdown-item>
                   </el-dropdown-menu>
                 </template>
-              </el-dropdown>
+              </MrrCommandMenu>
             </div>
             <!-- 整卡可点，头部箭头是唯一的入口暗示；底部不再重复「进入模块 →」。 -->
             <div v-else-if="widget.id === 'archive'" class="archive-header-actions" @click.stop @keydown.stop>
@@ -886,7 +893,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
       </div>
     </Teleport>
 
-    <el-dialog v-model="settingsDialogVisible" align-center :title="settingsDialogTitle" :width="settingsFromManager ? '860px' : '540px'" :before-close="beforeSettingsClose" class="dashboard-settings-dialog">
+    <MrrDialog v-model="settingsDialogVisible" align-center :title="settingsDialogTitle" :width="settingsFromManager ? '860px' : '540px'" :before-close="beforeSettingsClose" class="dashboard-settings-dialog" :destroy-on-close="false">
       <div v-show="settingsView === 'manager'" class="widget-manager-view">
         <p class="dialog-description">
           选择首页模块，默认按功能分区配色；可以独立设置图标、底色、大小和置顶状态。配置只保存在当前浏览器和当前账号下。
@@ -894,11 +901,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
         <div class="dashboard-appearance-controls">
           <div class="dashboard-appearance-row">
             <strong>首页配色</strong>
-            <el-radio-group :model-value="appearance.mode" aria-label="首页配色风格" @change="changeAppearanceMode">
-              <el-radio-button v-for="mode in appearanceModes" :key="mode.value" :value="mode.value">
-                {{ mode.label }}
-              </el-radio-button>
-            </el-radio-group>
+            <el-segmented :model-value="appearance.mode" aria-label="首页配色风格" :options="appearanceOptions" :direction="compactAppearance ? 'vertical' : 'horizontal'" :block="compactAppearance" @change="changeAppearanceMode" />
           </div>
           <div v-if="appearance.mode === 'tint' || appearance.mode === 'focus'" class="dashboard-appearance-row">
             <span>背景染色强度</span>
@@ -964,14 +967,10 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
           <el-input v-model="editorForm.title" maxlength="30" show-word-limit />
         </el-form-item>
         <el-form-item label="组件说明">
-          <el-input v-model="editorForm.description" type="textarea" :rows="4" maxlength="120" show-word-limit />
+          <el-input v-model="editorForm.description" type="textarea" :rows="4" maxlength="120" show-word-limit word-limit-position="outside" />
         </el-form-item>
         <el-form-item label="组件大小">
-          <el-radio-group v-model="editorForm.size">
-            <el-radio-button v-for="option in sizeOptions" :key="option.value" :value="option.value">
-              {{ option.label }}
-            </el-radio-button>
-          </el-radio-group>
+          <el-segmented v-model="editorForm.size" aria-label="组件大小" :options="sizeOptions" />
         </el-form-item>
         <el-form-item label="展示内容">
           <el-checkbox v-model="editorForm.showDescription">
@@ -1045,7 +1044,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
           </el-button>
         </template>
       </template>
-    </el-dialog>
+    </MrrDialog>
   </MrrPageShell>
 </template>
 
@@ -1146,6 +1145,8 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   --widget-border: var(--mrr-border);
   --widget-icon-size: 48px;
   --widget-glyph-size: 24px;
+  --widget-inset: var(--mrr-space-4);
+  --widget-heading-gap: var(--mrr-space-4);
 
   display: flex;
   flex-direction: column;
@@ -1156,8 +1157,8 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   cursor: pointer;
   background: linear-gradient(rgb(var(--widget-tint-rgb), var(--widget-tint-alpha)), rgb(var(--widget-tint-rgb), var(--widget-tint-alpha))) var(--widget-surface);
   border: 1px solid var(--widget-border);
-  border-radius: var(--mrr-radius-xl);
-  box-shadow: var(--mrr-shadow-xs);
+  border-radius: var(--mrr-radius-card);
+  box-shadow: none;
   transition:
     background-color var(--mrr-motion-feedback) var(--mrr-ease-out),
     border-color var(--mrr-motion-feedback) var(--mrr-ease-out),
@@ -1188,9 +1189,9 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   }
 }
 
-.dashboard-widget:hover {
+.dashboard-widget[role="link"]:hover {
   border-color: var(--mrr-border-strong);
-  box-shadow: var(--mrr-shadow-sm);
+  box-shadow: var(--mrr-shadow-xs);
 }
 
 .dashboard-widget:active:not(.is-editing) {
@@ -1256,19 +1257,17 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
  * 读起来是「逐个就位」而不是「一整块贴上来」。档位与 MrrPageShell 的区块入场一致
  * （同 keyframes、同 move 档、最多叠 3 档），所以页面区块和卡片是同一套节奏。
  *
- * 只在非编辑态播放：编辑态下拖拽与 FLIP 位移都要写 transform，入场动画期间会盖住它们。
- * fill-mode 用 backwards，结束后 transform 回到 none，不给卡片内部 position: fixed 的
- * 浮层留下新的包含块（与 mrr-page-enter 的约束相同）。
+ * 只改变透明度，不与拖拽和 FLIP 的 transform 竞争。保持选择器稳定，避免退出编辑时重播。
  */
-.dashboard-grid:not(.is-editing) .dashboard-widget {
+.dashboard-grid .dashboard-widget {
   animation: mrr-page-enter var(--mrr-motion-move) var(--mrr-ease-out) backwards;
 }
 
-.dashboard-grid:not(.is-editing) .dashboard-widget:nth-child(2) {
+.dashboard-grid .dashboard-widget:nth-child(2) {
   animation-delay: var(--mrr-motion-stagger);
 }
 
-.dashboard-grid:not(.is-editing) .dashboard-widget:nth-child(n + 3) {
+.dashboard-grid .dashboard-widget:nth-child(n + 3) {
   animation-delay: calc(var(--mrr-motion-stagger) * 2);
 }
 
@@ -1279,13 +1278,16 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
 
 .dashboard-widget__content {
   min-width: 0;
-  padding: 0 var(--mrr-space-4) var(--mrr-space-4);
+  padding: 0 var(--widget-inset) var(--widget-inset);
   cursor: default;
 }
 .dashboard-widget.has-content:not(.is-editing) { cursor: default; }
 .dashboard-widget.has-content:active:not(.is-editing) { transform: none; }
-.dashboard-widget.is-compact .dashboard-widget__header { gap: var(--mrr-space-2); padding: var(--mrr-space-2); }
-.dashboard-widget.is-compact .dashboard-widget__content { padding: 0 var(--mrr-space-2) var(--mrr-space-2); }
+
+.dashboard-widget.is-compact {
+  --widget-inset: var(--mrr-space-2);
+  --widget-heading-gap: var(--mrr-space-2);
+}
 .widget-editor-preview { display: grid; gap: var(--mrr-space-2); padding: var(--mrr-space-3); margin-bottom: var(--mrr-space-4); background: linear-gradient(rgb(var(--widget-tint-rgb), var(--widget-tint-alpha)), rgb(var(--widget-tint-rgb), var(--widget-tint-alpha))) var(--widget-surface, var(--mrr-card)); border: 1px solid var(--mrr-border); border-radius: var(--mrr-radius-lg); }
 .widget-editor-preview p { margin: 0; font-size: var(--mrr-font-size-xs); color: var(--mrr-muted-foreground); }
 
@@ -1304,10 +1306,10 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   display: grid;
   flex: 1;
   grid-template-columns: var(--widget-icon-size) minmax(0, 1fr) auto;
-  gap: var(--mrr-space-4);
+  gap: var(--widget-heading-gap);
   align-items: center;
   min-width: 0;
-  padding: var(--mrr-space-4);
+  padding: var(--widget-inset);
   user-select: none;
   -webkit-touch-callout: none;
 }
@@ -1326,7 +1328,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   border-radius: var(--mrr-radius-md);
 }
 
-/* 悬停时图标块与箭头同步染上强调色：一张卡只有一个「可进入」信号，但它会随指针亮起。 */
+/* Icon is a stable semantic surface; the navigation arrow is the entry cue. */
 .dashboard-widget__icon {
   width: var(--widget-icon-size);
   height: var(--widget-icon-size);
@@ -1391,13 +1393,12 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   flex: 0 0 auto;
   font-size: 16px;
   color: var(--mrr-muted-foreground);
-  transition: opacity var(--mrr-motion-feedback) var(--mrr-ease-out), color var(--mrr-motion-feedback) var(--mrr-ease-out), transform var(--mrr-motion-feedback) var(--mrr-ease-out);
+  transition: opacity var(--mrr-motion-feedback) var(--mrr-ease-out), color var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
 .dashboard-widget:hover .dashboard-widget__arrow,
 .dashboard-widget:focus-visible .dashboard-widget__arrow {
   color: var(--widget-accent);
-  transform: var(--mrr-motion-decor, translateX(2px));
 }
 
 .dashboard-widget__description {
@@ -1415,9 +1416,9 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   min-height: 260px;
   padding: var(--mrr-space-6);
   text-align: center;
-  background: color-mix(in srgb, var(--mrr-muted) 22%, transparent);
+  background: var(--mrr-muted);
   border: 1px dashed var(--mrr-border);
-  border-radius: var(--mrr-radius-xl);
+  border-radius: var(--mrr-radius-card);
 }
 
 .dashboard-empty > :first-child {
@@ -1456,6 +1457,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   flex-wrap: wrap;
   gap: var(--mrr-space-3);
   align-items: center;
+  min-width: 0;
 }
 
 .dashboard-appearance-row :deep(.el-slider) {
@@ -1619,8 +1621,19 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
 }
 
 .color-picker-option.is-selected {
-  background: color-mix(in srgb, var(--swatch-color, var(--mrr-primary)) 7%, var(--mrr-card));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--swatch-color, var(--mrr-primary)) 16%, transparent);
+  background: var(--mrr-card);
+  box-shadow: 0 0 0 1px var(--swatch-color, var(--mrr-primary));
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .dashboard-empty {
+    background: color-mix(in srgb, var(--mrr-muted) 22%, transparent);
+  }
+
+  .color-picker-option.is-selected {
+    background: color-mix(in srgb, var(--swatch-color, var(--mrr-primary)) 7%, var(--mrr-card));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--swatch-color, var(--mrr-primary)) 16%, transparent);
+  }
 }
 
 .widget-editor-form {
@@ -1699,11 +1712,8 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   .dashboard-widget {
     --widget-icon-size: 44px;
     --widget-glyph-size: 22px;
-  }
-
-  .dashboard-widget__header {
-    gap: var(--mrr-space-3);
-    padding: var(--mrr-space-3);
+    --widget-inset: var(--mrr-space-3);
+    --widget-heading-gap: var(--mrr-space-3);
   }
 
   /* Recover form width without changing the page shell or card grid. */

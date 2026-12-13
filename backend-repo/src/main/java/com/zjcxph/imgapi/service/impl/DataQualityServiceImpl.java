@@ -43,6 +43,8 @@ public class DataQualityServiceImpl implements DataQualityService {
     private final QualityTaskConnections taskConnections = new QualityTaskConnections();
     private final DeploymentReadinessService readiness;
     private final MaintenanceModeService maintenance;
+    @Autowired(required=false)
+    private com.zjcxph.imgapi.service.CensusAutoWorker censusAutoWorker;
     private static final String RUN_FIELDS = """
             id, status, triggered_by, check_count, total_issues, critical_count,
             warning_count, started_at, completed_at, %s AS error_message,
@@ -259,6 +261,8 @@ public class DataQualityServiceImpl implements DataQualityService {
         result.put("issue", issue);
         result.put("currentEntity", currentEntity);
         result.put("candidateArchives", candidates);
+        result.put("candidateAttributeSource", com.zjcxph.imgapi.utils.ArchiveCompatibilitySemantics.ATTRIBUTE_SOURCE);
+        result.put("candidateScope", "DIAGNOSTIC_CANDIDATE");
         result.put("suggestedAction", suggestedAction);
         result.put("deterministic", deterministic);
         result.put("readOnly", true);
@@ -289,10 +293,11 @@ public class DataQualityServiceImpl implements DataQualityService {
             var ids = taskJdbc(deadline).query("""
                     INSERT INTO app.mrr_data_quality_run
                     (status, triggered_by, task_managed, deadline_at, claimed_at, requested_by)
-                    VALUES (?, ?, true, clock_timestamp() + make_interval(secs => ?),
-                        CASE WHEN ? = 'RUNNING' THEN clock_timestamp() ELSE NULL END, ?)
+                    SELECT ?, ?, true, clock_timestamp() + make_interval(secs => ?),
+                        CASE WHEN ? = 'RUNNING' THEN clock_timestamp() ELSE NULL END, ?
+                    WHERE %s
                     RETURNING id
-                    """, statement -> {
+                    """.formatted(com.zjcxph.imgapi.service.CensusExecutionGate.TRY_LOCK_SQL), statement -> {
                 QualityTaskConnections.applyTimeout(statement, deadline);
                 statement.setString(1, status);
                 statement.setString(2, normalizeTrigger(trigger));
@@ -300,6 +305,7 @@ public class DataQualityServiceImpl implements DataQualityService {
                 statement.setString(4, status);
                 statement.setObject(5, actor, java.sql.Types.BIGINT);
             }, (rs, n) -> rs.getLong(1));
+            if(ids.isEmpty()) throw new BusinessException(409,"其他数据治理批次正在执行");
             return ids.getFirst();
         } catch (DuplicateKeyException conflict) {
             throw new BusinessException(409, "已有活动数据质量检查");
@@ -370,7 +376,10 @@ public class DataQualityServiceImpl implements DataQualityService {
                     RETURNING id, GREATEST(0, EXTRACT(EPOCH FROM deadline_at-clock_timestamp())) AS remaining
                     """, statement -> QualityTaskConnections.applyTimeout(statement, controlDeadline),
                     (rs, n) -> new long[]{rs.getLong("id"), (long)(rs.getDouble("remaining") * 1_000_000_000L)});
-            if (claimed.isEmpty()) return;
+            if (claimed.isEmpty()) {
+                if(censusAutoWorker!=null) censusAutoWorker.tick();
+                return;
+            }
             long[] lease = claimed.getFirst();
             runningGauge.set(1);
             executeRun(lease[0], started + lease[1]);

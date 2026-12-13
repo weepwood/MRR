@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { cancelActionDialogs } from '@/ui/components/ActionDialog'
 import ActionDialog from '@/ui/components/ActionDialog/index.vue'
 import { AUTH_STORAGE_KEYS } from '@/utils/auth-storage'
 import { archiveAccessMode, canRenderArchiveRoute } from '@/views/statistics/archive/access-mode'
@@ -10,6 +11,10 @@ const settingsStore = useSettingsStore()
 const userStore = useUserStore()
 const { auth } = useAuth()
 const systemInfoVisible = ref(false)
+
+// The global confirmation host outlives routed business views. Never retain
+// an approval or prompt belonging to a replaced/cleared session.
+watch(() => userStore.sessionEpoch, cancelActionDialogs, { flush: 'sync' })
 let resizeFrame: number | undefined
 
 const isAuth = computed(() => {

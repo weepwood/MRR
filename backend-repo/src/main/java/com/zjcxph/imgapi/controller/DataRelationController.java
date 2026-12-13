@@ -3,6 +3,7 @@ package com.zjcxph.imgapi.controller;
 import com.zjcxph.imgapi.annotation.RequirePermissions;
 import com.zjcxph.imgapi.common.Result;
 import com.zjcxph.imgapi.service.DataRelationService;
+import com.zjcxph.imgapi.utils.ArchiveCompatibilitySemantics;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -44,12 +45,13 @@ public class DataRelationController {
             @RequestParam(defaultValue = "20") int limit
     ) {
         return Result.<List<Map<String, Object>>>success("搜索病案主档成功")
-                .data(dataRelationService.searchArchives(type, value, limit));
+                .data(dataRelationService.searchArchives(type, value, limit))
+                .meta(ArchiveCompatibilitySemantics.DETAIL);
     }
 
     @GetMapping("/archives/{archiveId}/scans")
     @RequirePermissions({"system:read","record:read"})
-    public Result<com.zjcxph.imgapi.repository.DataRelationRepository.ScanPage> activeScans(
+    public Result<DataRelationService.ScanPage> activeScans(
             @PathVariable long archiveId,
             @RequestParam(required=false) Integer afterPage,
             @RequestParam(required=false) Integer afterId,
@@ -62,7 +64,9 @@ public class DataRelationController {
     @Operation(summary = "获取一份病案的跨表关系详情")
     @GetMapping("/archives/{archiveId}")
     @RequirePermissions({"system:read", "record:read"})
-    public Result<Map<String, Object>> archiveRelation(@PathVariable long archiveId) {
+    public Result<Map<String, Object>> archiveRelation(@PathVariable long archiveId,
+            jakarta.servlet.http.HttpServletResponse response) {
+        response.setHeader("Cache-Control","private, no-store");
         return Result.<Map<String, Object>>success("获取病案关系详情成功")
                 .data(dataRelationService.getArchiveRelation(archiveId));
     }

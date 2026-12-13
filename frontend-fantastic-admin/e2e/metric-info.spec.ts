@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => {
 test('指标说明通过信息入口显示，不占第三行，键盘与鼠标均可使用', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/data-relations')
-  const info = page.getByRole('button', { name: '查看关系健康度说明' })
+  const info = page.getByRole('button', { name: '查看已统计记录关联覆盖率说明' })
   const note = page.getByText('基于可用统计估算；未知项不计入', { exact: true })
   await expect(info).toBeVisible()
   await expect(page.locator('.mrr-metric-card__note, .mrr-metric-card__extra')).toHaveCount(0)
@@ -70,7 +70,7 @@ test('触屏信息入口可打开、关闭与外部关闭', async ({ browser, ba
     await isolateLocalVisualSettings(page)
     await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({ app: { enableMotion: false, pageTitleStyle: 'card' }, layout: { enableMobileAdaptation: true } })))
     await page.goto('/data-relations')
-    const info = page.getByRole('button', { name: '查看关系健康度说明' })
+    const info = page.getByRole('button', { name: '查看已统计记录关联覆盖率说明' })
     const note = page.getByText('基于可用统计估算；未知项不计入', { exact: true })
     await info.tap()
     await expect(note).toBeVisible()
@@ -78,7 +78,7 @@ test('触屏信息入口可打开、关闭与外部关闭', async ({ browser, ba
     await expect(note).not.toBeVisible()
     await info.tap()
     await expect(note).toBeVisible()
-    await page.getByRole('heading', { name: '数据关系工作台' }).tap()
+    await page.getByRole('heading', { name: '病案工作台' }).tap()
     await expect(note).not.toBeVisible()
   }
   finally {

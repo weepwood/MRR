@@ -16,6 +16,10 @@ public class PatientUpdateRequest {
     @Size(max = 2000, message = "病案号长度不能超过 2000 个字符")
     private String bah;
 
+    // null/省略保留旧值，空字符串明确清空。
+    @Size(max = 2000, message = "上架号长度不能超过 2000 个字符")
+    private String sjh;
+
     @Size(max = 2000, message = "姓名长度不能超过 2000 个字符")
     private String name;
 

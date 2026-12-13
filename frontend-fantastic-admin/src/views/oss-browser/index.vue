@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
+import MrrWorkspaceSwitch from '@/components/MrrWorkspaceSwitch/index.vue'
+import { useMenuStore } from '@/store/modules/menu'
 import { isAdminUser } from '@/utils/session'
 import OssFileExplorer from '@/views/oss-migration/components/OssFileExplorer.vue'
-import OssCredentialDialog from './OssCredentialDialog.vue'
 import OssCapabilityDialog from './OssCapabilityDialog.vue'
+import OssCredentialDialog from './OssCredentialDialog.vue'
 
 defineOptions({ name: 'OssBrowserPage' })
+const menu = useMenuStore()
 const credentialDialog = ref<InstanceType<typeof OssCredentialDialog>>()
 const capabilityDialog = ref<InstanceType<typeof OssCapabilityDialog>>()
 </script>
@@ -14,6 +17,7 @@ const capabilityDialog = ref<InstanceType<typeof OssCapabilityDialog>>()
 <template>
   <MrrPageShell>
     <MrrPageHeader
+      class="mrr-workspace-header"
       title="OSS 文件浏览"
       description="浏览受管 Bucket 中的目录与对象。"
     >
@@ -22,15 +26,21 @@ const capabilityDialog = ref<InstanceType<typeof OssCapabilityDialog>>()
           只读
         </el-tag>
       </template>
-      <template #actions>
-        <el-button v-if="isAdminUser()" @click="capabilityDialog?.open()">存储能力检测</el-button>
-        <el-button v-if="isAdminUser()" @click="credentialDialog?.open()">
-          配置 OSS 存储
-        </el-button>
+      <template v-if="menu.hasWorkspaceSwitch('/oss-browser')" #actions>
+        <MrrWorkspaceSwitch workspace="storage" current="/oss-browser" />
       </template>
     </MrrPageHeader>
     <OssCapabilityDialog v-if="isAdminUser()" ref="capabilityDialog" />
     <OssCredentialDialog v-if="isAdminUser()" ref="credentialDialog" />
-    <OssFileExplorer />
+    <OssFileExplorer>
+      <template v-if="isAdminUser()" #source-actions>
+        <el-button @click="capabilityDialog?.open()">
+          存储能力检测
+        </el-button>
+        <el-button @click="credentialDialog?.open()">
+          配置 OSS 存储
+        </el-button>
+      </template>
+    </OssFileExplorer>
   </MrrPageShell>
 </template>

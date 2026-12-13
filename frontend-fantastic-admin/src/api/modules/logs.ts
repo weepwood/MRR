@@ -23,8 +23,8 @@ export function searchSystemLogs(params: {
   responseStatus?: string
   startTime?: string
   endTime?: string
-}, authSessionToken?: string) {
-  return getRequest<PaginatedResult<LogRecord>>('/api/v1/logs/search', { params, authSessionToken })
+}, authSessionToken?: string, options?: { signal: AbortSignal, silent: boolean }) {
+  return getRequest<PaginatedResult<LogRecord>>('/api/v1/logs/search', { params, authSessionToken, signal: options?.signal, skipGlobalError: options?.silent })
 }
 
 export function searchImageAuditLogs(params: ImageAuditFilterParams & {

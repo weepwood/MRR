@@ -2,20 +2,28 @@ package com.zjcxph.imgapi.service.impl;
 
 import com.zjcxph.imgapi.entity.ArchiveRecord;
 import com.zjcxph.imgapi.entity.Scan;
+import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.mapper.ArchiveRecordMapper;
+import com.zjcxph.imgapi.mapper.ScanMapper;
 import com.zjcxph.imgapi.service.ArchiveRecordService;
+import com.zjcxph.imgapi.utils.ArchiveImageReadGuard;
+import com.zjcxph.imgapi.utils.EncounterReadIdentity;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashSet;
 import java.util.List;
 
 @Service
 public class ArchiveRecordServiceImpl implements ArchiveRecordService {
 
     private final ArchiveRecordMapper archiveRecordMapper;
+    private final ScanMapper scanMapper;
 
-    public ArchiveRecordServiceImpl(ArchiveRecordMapper archiveRecordMapper) {
+    public ArchiveRecordServiceImpl(ArchiveRecordMapper archiveRecordMapper, ScanMapper scanMapper) {
+        this.scanMapper = scanMapper;
         this.archiveRecordMapper = archiveRecordMapper;
     }
 
@@ -25,7 +33,9 @@ public class ArchiveRecordServiceImpl implements ArchiveRecordService {
         if (id == null || id <= 0) {
             return null;
         }
-        return archiveRecordMapper.findById(id);
+        ArchiveRecord record = archiveRecordMapper.findById(id);
+        if (record != null && !id.equals(record.getId())) throw identityConflict();
+        return record;
     }
 
     @Override
@@ -36,31 +46,57 @@ public class ArchiveRecordServiceImpl implements ArchiveRecordService {
         if (!isResolvable(normalizedBah, normalizedSjh)) {
             return null;
         }
-        return archiveRecordMapper.findByCode(normalizedBah, normalizedSjh);
+        ArchiveImageReadGuard.requireValidSelector(normalizedBah, normalizedSjh);
+        ArchiveRecord record = archiveRecordMapper.findByCode(normalizedBah, normalizedSjh);
+        if (record == null) return null;
+        var observed = EncounterReadIdentity.read(record.getBah(),record.getSjh());
+        boolean matches = observed != null && EncounterReadIdentity.validArchiveId(record.getId())
+                && (normalizedBah == null
+                    ? !observed.sjh().isEmpty() && observed.shelfKey().equals(MedicalRecordCodeUtils.toSearchTerm(normalizedSjh))
+                    : EncounterReadIdentity.same(EncounterReadIdentity.read(normalizedBah,normalizedSjh),observed))
+                && (normalizedSjh == null || !observed.sjh().isEmpty());
+        if (!matches) throw identityConflict();
+        return record;
     }
 
     @Override
-    @Transactional
+    @Transactional(readOnly = true)
     public Long resolveArchiveId(String bah, String sjh, boolean createWhenSjhPresent) {
         String normalizedBah = normalizeNullable(bah);
         String normalizedSjh = normalizeNullable(sjh);
         if (!isResolvable(normalizedBah, normalizedSjh)) {
             return null;
         }
-        return archiveRecordMapper.resolveArchiveId(
-                normalizedBah,
-                normalizedSjh,
-                createWhenSjhPresent && normalizedSjh != null
-        );
+        if (createWhenSjhPresent && normalizedSjh != null) {
+            throw new BusinessException(409, "病案查询不允许创建主档，请通过受控流程核实归属");
+        }
+        return archiveRecordMapper.resolveArchiveId(normalizedBah, normalizedSjh);
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 5)
     public List<Scan> findScans(Long archiveId) {
-        if (archiveId == null || archiveId <= 0) {
-            return List.of();
+        if (!EncounterReadIdentity.validArchiveId(archiveId)) return null;
+        var master = archiveRecordMapper.findIdentityById(archiveId);
+        if (master == null) return null;
+        var expected = EncounterReadIdentity.read(master.bah(),master.sjh());
+        if (!archiveId.equals(master.id()) || expected == null) throw identityConflict();
+        ArchiveImageReadGuard.requireCompleteLinks(
+                scanMapper.hasOutsideActiveScan(archiveId, !expected.sjh().isEmpty(), expected.shelfKey()));
+        List<Scan> rows = archiveRecordMapper.findScans(archiveId);
+        if (rows == null) throw identityConflict();
+        var ids = new HashSet<Integer>();
+        for (Scan scan : rows) {
+            if (scan == null || !ArchiveImageReadGuard.matchesActiveId(scan,scan.getId())
+                    || !archiveId.equals(scan.getArchiveId())
+                    || !EncounterReadIdentity.same(expected,EncounterReadIdentity.read(scan.getBah(),scan.getSjh()))
+                    || !ids.add(scan.getId())) throw identityConflict();
         }
-        return archiveRecordMapper.findScans(archiveId);
+        return rows;
+    }
+
+    private static BusinessException identityConflict() {
+        return new BusinessException(409,"病案身份或关联记录不一致，请重新核实");
     }
 
     private boolean isResolvable(String normalizedBah, String normalizedSjh) {

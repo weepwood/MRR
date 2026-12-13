@@ -240,6 +240,42 @@ class ArchiveExportRecoveryPostgresqlIT extends PostgresqlIntegrationTestSupport
         assertThat(repository.findById(id(5)).orElseThrow().getStatus()).isEqualTo("PENDING");
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void fullQueueDefersOneRowThenWrapsAndHonorsCancellation(boolean cancel) throws Exception {
+        var executor = new OneSlotExecutor();
+        var exporter = exporter();
+        var service = service(repository, exporter, executor);
+        service.recoverJobsAfterRestart();
+        insert(1); insert(2); insert(3);
+        agePending();
+        service.reconcilePendingJobs(); // 1 owns the only slot
+        service.reconcilePendingJobs(); // 2 was refreshed but rejected by the executor
+        assertThat(executor.tasks).hasSize(1);
+        assertThat(repository.findById(id(2)).orElseThrow().getStatus()).isEqualTo("PENDING");
+        assertThat(repository.findStalePending(null, 20)).extracting(row -> row.id()).containsExactly(id(3));
+        executor.tasks.removeFirst().run();
+        assertThat(repository.findById(id(1)).orElseThrow().getStatus()).isEqualTo("SUCCESS");
+
+        service.reconcilePendingJobs(); // 3 can advance while 2 cools down
+        executor.tasks.removeFirst().run();
+        assertThat(repository.findById(id(3)).orElseThrow().getStatus()).isEqualTo("SUCCESS");
+        service.reconcilePendingJobs(); // exhausted page must wrap the cursor
+        assertThat(executor.tasks).isEmpty();
+        if (cancel) assertThat(repository.requestCancel(id(2))).isOne();
+        agePending(); // no sleep: same database timestamp as 3, lower UUID
+        service.reconcilePendingJobs();
+        assertThat(executor.tasks).hasSize(cancel ? 0 : 1);
+        if (!cancel) executor.tasks.removeFirst().run();
+        var second = repository.findById(id(2)).orElseThrow();
+        assertThat(second.getStatus()).isEqualTo(cancel ? "CANCELLED" : "SUCCESS");
+        assertThat(second.getCompletedAt()).isNotNull();
+        if (cancel) assertThat(second.getFilePath()).isNull();
+        service.reconcilePendingJobs();
+        assertThat(executor.tasks).isEmpty();
+        verify(exporter, times(cancel ? 2 : 3)).prepareArchive(anyString(), anyString());
+    }
+
     @Test
     void pendingCursorUsesUuidTieBreakerAndKeepsItsUpperBound() {
         insert(3); insert(1); insert(2);

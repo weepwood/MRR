@@ -209,7 +209,8 @@ a.menu-item-container:not(.active):active {
   transform: translateX(-3px) translateY(-1px) rotate(45deg);
 }
 
-.menu-item-container:hover .menu-leading-control-icon {
+.menu-item-container:hover .menu-leading-control-icon,
+.menu-item-container:focus-visible .menu-leading-control-icon {
   opacity: 0;
 
   /* 一级目录保持图标与展开箭头原位淡入淡出，不再缩放。 */
@@ -219,12 +220,14 @@ a.menu-item-container:not(.active):active {
  * 展开箭头不是「图标 + 位移动效」：它用右边框 + 下边框拼出来，靠 rotate() 才成
  * 箭头形状，rotate 本身就是形态，关动效时不能清零，所以不套 --mrr-motion-decor。
  */
-.menu-item-container:hover .menu-leading-control-arrow {
+.menu-item-container:hover .menu-leading-control-arrow,
+.menu-item-container:focus-visible .menu-leading-control-arrow {
   opacity: 1;
   transform: rotate(-45deg);
 }
 
-.menu-item-container:hover .menu-leading-control-arrow.is-expanded {
+.menu-item-container:hover .menu-leading-control-arrow.is-expanded,
+.menu-item-container:focus-visible .menu-leading-control-arrow.is-expanded {
   transform: translateY(-1px) rotate(45deg);
 }
 

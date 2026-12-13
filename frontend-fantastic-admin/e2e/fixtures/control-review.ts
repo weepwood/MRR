@@ -1,3 +1,4 @@
+import { Plus } from '@element-plus/icons-vue'
 import { ElButton, ElInput, ElOption, ElSelect } from 'element-plus'
 import { createPinia } from 'pinia'
 import { createApp, h, ref } from 'vue'
@@ -33,6 +34,13 @@ createApp({
         h(ElButton, { type: 'primary' }, () => 'Element 操作'),
         h(ElButton, { type: 'primary', class: 'mrr-button-flow', onClick: () => drawer.value = true }, () => '打开抽屉'),
       ]),
+      ...(['small', 'default', 'large'] as const).map(size => h('div', { 'data-button-geometry': size, 'style': 'display:flex;align-items:center;gap:8px;flex-wrap:wrap' }, [
+        h(ElButton, { size, 'icon': Plus, 'data-testid': `native-icon-${size}` }, () => '添加'),
+        h(ElButton, { size, 'class': 'mrr-button-flow', 'icon': Plus, 'data-testid': `flow-icon-${size}` }, () => '添加'),
+        h(ElButton, { size, 'loading': true, 'data-testid': `loading-icon-${size}` }, () => '添加'),
+        h(ElButton, { size, 'circle': true, 'icon': Plus, 'aria-label': `圆形 ${size}` }),
+        h(ElButton, { size, 'class': 'mrr-button-square', 'icon': Plus, 'aria-label': `方形 ${size}` }),
+      ])),
       h('p', { role: 'status', style: 'margin-top:24px' }, `已操作 ${count.value} 次`),
       h('p', { 'data-testid': 'drawer-closed' }, `关闭完成 ${closed.value} 次`),
       h(MrrDrawer, { 'modelValue': drawer.value, 'onUpdate:modelValue': (v: boolean) => drawer.value = v, 'title': '合成设置抽屉', 'destroyOnClose': false, 'onClosed': () => closed.value++ }, { default: () => '合成内容' }),

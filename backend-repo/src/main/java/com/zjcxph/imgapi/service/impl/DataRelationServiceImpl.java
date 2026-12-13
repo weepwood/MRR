@@ -3,6 +3,7 @@ package com.zjcxph.imgapi.service.impl;
 import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.repository.DataRelationRepository;
 import com.zjcxph.imgapi.service.DataRelationService;
+import com.zjcxph.imgapi.utils.ArchiveCompatibilitySemantics;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -38,7 +39,7 @@ public class DataRelationServiceImpl implements DataRelationService {
                 "装箱记录",
                 "mr_archive_box_record.archive_id → mr_archive.id"
         ));
-        relations.add(legacyPatientCoverage());
+        relations.add(unmeasuredPatientCoverage());
 
         long linkedTotal = 0;
         long relationTotal = 0;
@@ -56,11 +57,13 @@ public class DataRelationServiceImpl implements DataRelationService {
         result.put("healthScore", relationTotal == 0 ? null : percentage(linkedTotal, relationTotal));
         result.put("healthScoreScope", "基于可用统计估算；未知项不计为健康");
         result.put("relations", relations);
-        result.put("latestQualityRun", repository.latestQualityRun());
-        result.put("relationChecks", repository.latestRelationChecks());
+        var run = repository.latestQualityRun();
+        result.put("latestQualityRun", run);
+        result.put("relationChecks", run != null && run.get("id") instanceof Number id
+                ? repository.relationChecks(id.longValue()) : List.of());
         result.put("notes", List.of(
                 "mr_scan 覆盖率来自 PostgreSQL 统计信息，页面打开时不会全表扫描三千万级数据",
-                "mr_patient 当前没有 archive_id，只按 BAH 进行遗留兼容匹配，不把 patient_id 当身份证号猜测关联",
+                "mr_patient 已具备 archive_id；关联覆盖率尚未验收，不把 BAH 样本或 patient_id 猜测为正式关联",
                 "所有概览计数为统计估算，精确关联完整性以分批检查和外键验收为准"
         ));
         return result;
@@ -84,10 +87,30 @@ public class DataRelationServiceImpl implements DataRelationService {
     }
 
     @Override
-    public DataRelationRepository.ScanPage activeScanPage(long archiveId,Integer afterPage,Integer afterId,int limit) {
+    @org.springframework.transaction.annotation.Transactional(readOnly=true,timeout=5)
+    public List<Map<String,Object>> reconcileShelves(long from,long to) {
+        if(from<=0 || to<from || to-from>=50)
+            throw new BusinessException(400,"上架号区间必须为正整数且最多50个编号");
+        return repository.reconcileShelves(from,to);
+    }
+
+    @Override
+    public ScanPage activeScanPage(long archiveId,Integer afterPage,Integer afterId,int limit) {
         if(archiveId<=0 || limit<1 || limit>100 || (afterId!=null && afterId<=0) || (afterPage!=null && afterId==null))
             throw new BusinessException(400,"无效影像分页参数");
-        return repository.activeScanPage(archiveId,afterPage,afterId,limit);
+        var page = repository.activeScanPage(archiveId, afterPage, afterId, limit);
+        var next = page.nextCursor();
+        var rows = page.rows().stream().map(DataRelationServiceImpl::scanResponse).toList();
+        return new ScanPage(page.archiveId(), rows, next == null ? null : new ScanCursor(next.pages(), next.id()));
+    }
+
+    // Preserve nullable page numbers while keeping storage and identity columns out of this API.
+    private static Map<String, Object> scanResponse(Map<String, Object> row) {
+        var response = new LinkedHashMap<String, Object>();
+        for (String key : List.of("id", "archiveId", "pages", "btype", "uploadFlag", "migrationStatus")) {
+            response.put(key, row.get(key));
+        }
+        return response;
     }
 
     @Override
@@ -100,7 +123,21 @@ public class DataRelationServiceImpl implements DataRelationService {
         String bah = DataRelationComparisonUtils.normalizeText(archive.get("bah"));
         String sjh = DataRelationComparisonUtils.normalizeText(archive.get("sjh"));
         List<Map<String, Object>> statistics = repository.relatedStatistics(archiveId, bah, sjh);
-        List<Map<String, Object>> patients = repository.relatedPatients(bah);
+        List<Map<String, Object>> patientRows = repository.patientRelationRows(archiveId);
+        List<Map<String, Object>> linkedPatients = patientRows.stream()
+                .filter(row -> "ARCHIVE_ID".equals(row.get("relationMode"))).toList();
+        List<Map<String, Object>> candidates = patientRows.stream()
+                .filter(row -> row.get("archiveId") == null
+                        && ("LEGACY_BAH_EXACT".equals(row.get("relationMode"))
+                            || "LEGACY_BAH_FORMAT".equals(row.get("relationMode")))).toList();
+        boolean patientSampleTruncated = candidates.size() > 50;
+        List<Map<String, Object>> patients = candidates.stream().limit(50).toList();
+        Map<String, Object> patientRelation = new LinkedHashMap<>();
+        boolean validLinkedPatient = linkedPatients.size() == 1
+                && Long.toString(archiveId).equals(linkedPatients.getFirst().get("archiveId"));
+        patientRelation.put("state", linkedPatients.isEmpty() ? "UNLINKED" : validLinkedPatient ? "LINKED" : "CONFLICT");
+        patientRelation.put("patient", validLinkedPatient ? linkedPatients.getFirst() : null);
+        patientRelation.put("candidateTruncated", patientSampleTruncated);
         List<Map<String, Object>> boxes = repository.relatedBoxes(archiveId, bah, sjh);
         Map<String, Object> rawScanSummary = repository.scanSummary(archiveId, bah, sjh);
         Map<String, Object> scanSummary = normalizeScanSummary(rawScanSummary);
@@ -109,20 +146,23 @@ public class DataRelationServiceImpl implements DataRelationService {
         List<Map<String, Object>> comparisons = buildComparisons(
                 archive,
                 statistics,
-                patients,
                 boxes,
                 scanSamples,
                 scanSummary
         );
 
         List<String> warnings = new ArrayList<>();
-        warnings.add("mr_patient 尚无 archive_id，患者记录仅通过 BAH 兼容匹配，结果不能视为数据库外键关系");
+        warnings.add("未关联患者记录仅为同病案号（BAH）有限样本，不能确认本次住院，不参与主档字段对比");
+        if ("CONFLICT".equals(patientRelation.get("state"))) {
+            warnings.add("患者外键关联存在冲突，未选取任何患者作为本次住院记录");
+        }
+        if (patientSampleTruncated) warnings.add("未关联患者样本达到50条上限，不能据此判断全部候选");
         warnings.add("未关联扫描候选仅检查最近100万ID窗口；样本为0不能证明全库没有未关联记录");
         if (number(scanSummary.get("unlinkedCandidateCount")) > 0) {
             warnings.add("发现编号完全相同但 archive_id 为空的扫描记录，需要进入异常中心确认关联");
         }
         if (number(scanSummary.get("duplicatePageCount")) > 0) {
-            warnings.add("当前病案存在重复页码，请核对是否为重复扫描或合法多文件页");
+            warnings.add("有效扫描行中有空页值或同页多行，不能据此认定重复影像");
         }
         if (hasLegacyRows(statistics)) {
             warnings.add("存在尚未写入 archive_id、仅通过编号兼容匹配的统计记录");
@@ -133,8 +173,10 @@ public class DataRelationServiceImpl implements DataRelationService {
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("archive", archive);
+        result.put("attributeSemantics", ArchiveCompatibilitySemantics.DETAIL);
         result.put("statistics", statistics);
         result.put("patients", patients);
+        result.put("patientRelation", patientRelation);
         result.put("boxes", boxes);
         result.put("scanSummary", scanSummary);
         result.put("scanSamples", scanSamples);
@@ -184,22 +226,25 @@ public class DataRelationServiceImpl implements DataRelationService {
         for (String key : List.of("coverage","totalCount","linkedCount","missingCount")) relation.put(key,null);
     }
 
-    private Map<String, Object> legacyPatientCoverage() {
+    private Map<String, Object> unmeasuredPatientCoverage() {
         Long estimatedTotal = repository.countTable("mr_patient");
         long total = estimatedTotal == null ? 0 : estimatedTotal;
         Map<String, Object> result = relationOverview(
                 "mr_patient",
                 "患者记录",
-                "mr_patient.bah ⇢ mr_archive（遗留关联）",
+                "mr_patient.archive_id → mr_archive.id（覆盖率待核实）",
                 total,
                 0,
                 false,
-                "LEGACY_BAH_ONLY",
+                "PATIENT_LINK_NOT_MEASURED",
                 false
         );
         result.put("estimated", true);
         result.put("totalCount", estimatedTotal);
-        result.put("status", "LEGACY");
+        result.put("status", "UNKNOWN");
+        result.put("linkedCount", null);
+        result.put("missingCount", null);
+        result.put("coverage", null);
         return result;
     }
 
@@ -235,7 +280,13 @@ public class DataRelationServiceImpl implements DataRelationService {
         result.put("distinctPageCount", number(raw.get("distinct_page_count")));
         result.put("minPage", raw.get("min_page"));
         result.put("maxPage", raw.get("max_page"));
-        result.put("duplicatePageCount", Math.max(0, number(raw.get("duplicate_page_count"))));
+        // Legacy clients use the whole difference, including rows with NULL pages.
+        long difference = Math.max(0L, number(raw.get("active_count")) - number(raw.get("distinct_page_count")));
+        result.put("duplicatePageCount", difference);
+        if (raw.get("missing_page_value_count") instanceof Number missing) {
+            result.put("missingPageValueCount", missing.longValue());
+            result.put("repeatedPageValueExcess", difference - missing.longValue());
+        }
         result.put("ossCount", number(raw.get("oss_count")));
         result.put("unlinkedCandidateCount", number(raw.get("unlinked_candidate_count")));
         return result;
@@ -244,29 +295,31 @@ public class DataRelationServiceImpl implements DataRelationService {
     private List<Map<String, Object>> buildComparisons(
             Map<String, Object> archive,
             List<Map<String, Object>> statistics,
-            List<Map<String, Object>> patients,
             List<Map<String, Object>> boxes,
             List<Map<String, Object>> scans,
             Map<String, Object> scanSummary
     ) {
         List<Map<String, Object>> comparisons = new ArrayList<>();
         Map<String, Object> statisticsRow = firstOrEmpty(statistics);
-        Map<String, Object> patientRow = firstOrEmpty(patients);
         Map<String, Object> boxRow = firstOrEmpty(boxes);
         Map<String, Object> scanRow = firstOrEmpty(scans);
 
         comparisons.add(DataRelationComparisonUtils.compareCode("BAH", archive.get("bah"), "mr_statistics", statisticsRow.get("bah")));
-        comparisons.add(DataRelationComparisonUtils.compareCode("BAH", archive.get("bah"), "mr_patient", patientRow.get("bah")));
         comparisons.add(DataRelationComparisonUtils.compareCode("BAH", archive.get("bah"), "mr_archive_box_record", boxRow.get("bah")));
         comparisons.add(DataRelationComparisonUtils.compareCode("BAH", archive.get("bah"), "mr_scan", scanRow.get("bah")));
         comparisons.add(DataRelationComparisonUtils.compareCode("SJH", archive.get("sjh"), "mr_statistics", statisticsRow.get("sjh")));
         comparisons.add(DataRelationComparisonUtils.compareCode("SJH", archive.get("sjh"), "mr_archive_box_record", boxRow.get("sjh")));
         comparisons.add(DataRelationComparisonUtils.compareCode("SJH", archive.get("sjh"), "mr_scan", scanRow.get("sjh")));
         comparisons.add(DataRelationComparisonUtils.compareText("患者姓名", archive.get("patientName"), "mr_statistics", statisticsRow.get("patientName")));
-        comparisons.add(DataRelationComparisonUtils.compareText("患者姓名", archive.get("patientName"), "mr_patient", patientRow.get("name")));
         comparisons.add(DataRelationComparisonUtils.compareText("科室", archive.get("department"), "mr_statistics", statisticsRow.get("department")));
-        comparisons.add(DataRelationComparisonUtils.compareText("科室", archive.get("department"), "mr_patient", patientRow.get("department")));
         comparisons.add(DataRelationComparisonUtils.compareNumber("页数", archive.get("pageCount"), "mr_scan.activeCount", scanSummary.get("activeCount")));
+        for (Map<String,Object> comparison : comparisons) {
+            String field = (String) comparison.get("field");
+            boolean identityField = "BAH".equals(field) || "SJH".equals(field);
+            comparison.put("canonicalSource", identityField ? "MASTER_IDENTITY" : ArchiveCompatibilitySemantics.ATTRIBUTE_SOURCE);
+            comparison.put("comparisonScope", "mr_scan.activeCount".equals(comparison.get("source"))
+                    ? "CROSS_METRIC_REFERENCE" : "FIRST_RETURNED_SAMPLE");
+        }
         return comparisons;
     }
 

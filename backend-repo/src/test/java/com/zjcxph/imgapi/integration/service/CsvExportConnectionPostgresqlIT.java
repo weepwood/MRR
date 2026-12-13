@@ -57,7 +57,7 @@ class CsvExportConnectionPostgresqlIT extends PostgresqlIntegrationTestSupport {
         exporter.exportPatients(prefix, output);
         var lines = output.toString().lines().toList();
         assertThat(lines).hasSize(2502);
-        assertThat(lines.getFirst()).isEqualTo("\uFEFFbah,name,idcard,ruyuan,admissiontime,department,bingqu,chuangwei");
+        assertThat(lines.getFirst()).isEqualTo("\uFEFFbah,name,idcard,ruyuan,admissiontime,department,bingqu,chuangwei,sjh");
         for (int i=1; i<=2501; i++) {
             assertThat(lines.get(i)).startsWith(i + "," + prefix + "-" + i + ",");
         }
@@ -76,15 +76,27 @@ class CsvExportConnectionPostgresqlIT extends PostgresqlIntegrationTestSupport {
                     if (chars[i]=='\n' && ++lines==2) {
                         assertThat(pool.getActiveConnections()).isGreaterThan(baseline);
                         // Observe the actual server-side connection while a downstream consumer is stalled.
-                        String state=jdbc.queryForObject("""
-                                select state || '/xact=' || (xact_start is not null)::text
-                                from pg_stat_activity
-                                where pid<>pg_backend_pid() and datname=current_database()
-                                  and query like 'select bah, name, idcard,%'
-                                order by query_start desc limit 1
-                                """,String.class);
-                        assertThat(state).isNotBlank();
-                        System.out.println("MRR_CSV_ACTUAL_CONSUMER " + state);
+                        // The exporter now streams inside a read-only cursor transaction. JdbcTemplate
+                        // here would reuse that connection, overwrite its query and exclude its own PID.
+                        var held = org.springframework.jdbc.datasource.DataSourceUtils.getConnection(dataSource);
+                        try (var observer = dataSource.getConnection();
+                             var statement = observer.prepareStatement("""
+                                     select state, xact_start is not null
+                                     from pg_stat_activity
+                                     where pid=? and pid<>pg_backend_pid() and datname=current_database()
+                                       and query like 'select candidate.%' and query like '%from mr_patient%'
+                                     """)) {
+                            statement.setInt(1, held.unwrap(org.postgresql.PGConnection.class).getBackendPID());
+                            try (var rows = statement.executeQuery()) {
+                                assertThat(rows.next()).isTrue();
+                                assertThat(rows.getString(1)).isNotBlank();
+                                assertThat(rows.getBoolean(2)).isTrue();
+                            }
+                        } catch (java.sql.SQLException failure) {
+                            throw new AssertionError(failure);
+                        } finally {
+                            org.springframework.jdbc.datasource.DataSourceUtils.releaseConnection(held, dataSource);
+                        }
                         observed.set(true);
                         throw disconnect;
                     }

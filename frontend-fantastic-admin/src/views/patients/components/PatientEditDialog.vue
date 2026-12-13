@@ -4,11 +4,13 @@ import type { PatientRecord, PatientUpdatePayload } from '@/api/modules/patients
 import { ElMessage } from 'element-plus'
 import { onScopeDispose, reactive, ref, watch } from 'vue'
 import { updatePatient } from '@/api/modules/patients'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 import { useUserStore } from '@/store/modules/user'
 import useAuth from '@/utils/composables/useAuth'
 
 interface PatientEditForm {
   bah: string
+  sjh: string
   name: string
   idCard: string
   ruyuan: string
@@ -36,13 +38,14 @@ const allowed = () => userStore.isSessionVerified && auth('record:read') && auth
 let generation = 0
 let editEpoch: number | undefined
 
-function invalidate() {
+function invalidate(resetSaving = true) {
   generation++
   editEpoch = undefined
-  saving.value = false
+  if (resetSaving) { saving.value = false }
 }
 const form = reactive<PatientEditForm>({
   bah: '',
+  sjh: '',
   name: '',
   idCard: '',
   ruyuan: '',
@@ -68,6 +71,7 @@ const rules: FormRules<PatientEditForm> = {
 
 function fillForm(patient?: PatientRecord) {
   form.bah = patient?.bah ?? ''
+  form.sjh = patient?.sjh ?? ''
   form.name = patient?.name ?? ''
   form.idCard = patient?.idCard ?? ''
   form.ruyuan = patient?.ruyuan ?? ''
@@ -84,8 +88,16 @@ function normalizeOptional(value: string) {
 }
 
 function closeDialog() {
-  invalidate()
+  // Invalidate writes immediately, but do not repaint the departing form.
+  invalidate(false)
   emit('update:modelValue', false)
+}
+
+function afterDialogClosed() {
+  // A cancelled leave must never clear a newly opened draft.
+  if (props.modelValue) { return }
+  invalidate()
+  fillForm()
 }
 
 async function submit() {
@@ -108,6 +120,8 @@ async function submit() {
 
     const payload: PatientUpdatePayload = {
       bah: form.bah.trim(),
+      // Do not clear a value that an older API did not return.
+      sjh: props.patient?.sjh === undefined && !form.sjh.trim() ? undefined : form.sjh.trim(),
       name: normalizeOptional(form.name),
       idCard: normalizeOptional(form.idCard),
       ruyuan: normalizeOptional(form.ruyuan),
@@ -133,13 +147,20 @@ async function submit() {
 
 watch(
   () => [props.modelValue, props.patient] as const,
-  ([visible, patient]) => {
-    invalidate()
+  ([visible, patient], previous) => {
     if (visible && allowed()) {
+      invalidate()
       editEpoch = userStore.sessionEpoch
       fillForm(patient)
     }
-    else { fillForm() }
+    else if (!allowed() || patient !== previous?.[1]) {
+      // Authorization/identity changes are not visual close requests.
+      invalidate()
+      fillForm()
+    }
+    else {
+      invalidate(false)
+    }
   },
   { immediate: true, flush: 'sync' },
 )
@@ -149,23 +170,24 @@ watch([() => userStore.sessionEpoch, allowed], () => {
   fillForm()
 }, { flush: 'sync' })
 
-onScopeDispose(invalidate)
+onScopeDispose(() => { invalidate(); fillForm() })
 </script>
 
 <template>
-  <el-dialog
+  <MrrDialog
     align-center
     :model-value="modelValue"
     title="编辑患者信息"
     width="min(720px, 92vw)"
     destroy-on-close
-    :close-on-click-modal="false"
+    :close-on-click-overlay="false"
     :close-on-press-escape="!saving"
-    :show-close="!saving"
+    :closable="!saving"
     @close="closeDialog"
+    @closed="afterDialogClosed"
   >
     <el-alert
-      title="保存后会立即更新患者列表和统计结果"
+      title="保存仅更新来源记录，不自动建立病案关联；已关联记录请通过数据治理修改。"
       type="info"
       show-icon
       :closable="false"
@@ -178,6 +200,9 @@ onScopeDispose(invalidate)
       </h3>
       <el-form-item label="病案号" prop="bah">
         <el-input v-model="form.bah" clearable autocomplete="off" />
+      </el-form-item>
+      <el-form-item label="来源上架号（选填）" prop="sjh">
+        <el-input v-model="form.sjh" clearable autocomplete="off" placeholder="仅填写实际来源编号" />
       </el-form-item>
       <el-form-item label="姓名" prop="name">
         <el-input v-model="form.name" clearable autocomplete="off" />
@@ -228,7 +253,7 @@ onScopeDispose(invalidate)
         保存修改
       </el-button>
     </template>
-  </el-dialog>
+  </MrrDialog>
 </template>
 
 <style scoped>

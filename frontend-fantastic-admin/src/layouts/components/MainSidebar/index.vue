@@ -48,7 +48,7 @@ onUnmounted(() => {
               }"
             >
               <button
-                v-if="item.children && item.children.length !== 0" type="button" aria-controls="mrr-sub-navigation" :aria-pressed="index === menuStore.actived" class="mrr-navigation-control group menu-item-container relative h-full w-full flex cursor-pointer items-center justify-between gap-1 rounded-lg py-4 text-[var(--g-main-sidebar-menu-color)] transition-colors px-2!" :class="{
+                v-if="item.children && item.children.length !== 0" type="button" aria-controls="mrr-sub-navigation" :aria-pressed="index === menuStore.actived" class="mrr-navigation-control group menu-item-container relative h-full w-full flex cursor-pointer items-center justify-between gap-1 rounded-lg py-4 text-[var(--g-main-sidebar-menu-color)] transition-colors" :class="{
                   active: index === menuStore.actived,
                 }" :title="typeof item.meta?.title === 'function' ? item.meta?.title() : item.meta?.title" @click="switchTo(index)"
               >
@@ -102,26 +102,26 @@ onUnmounted(() => {
 
       .menu-item-container {
         min-height: 56px;
-        padding: 8px 5px !important;
+        padding: 8px 5px;
         font-size: 11px;
         font-weight: 550;
         line-height: 1.2;
-        color: var(--text-secondary) !important;
+        color: var(--text-secondary);
         border: 1px solid transparent;
         border-radius: var(--mrr-radius-lg);
         transition: color var(--mrr-motion-feedback) var(--mrr-ease-out), background-color var(--mrr-motion-feedback) var(--mrr-ease-out), border-color var(--mrr-motion-feedback) var(--mrr-ease-out);
 
         /* 窄栏自身是灰底，悬停必须比底色再深一档，否则悬停毫无可见变化。 */
         &:hover {
-          color: var(--text-primary) !important;
+          color: var(--text-primary);
           background: var(--mrr-navigation-rail-hover);
         }
 
         .menu-item-container-icon {
           width: 19px;
           height: 19px;
-          font-size: 19px !important;
-          transform: none !important;
+          font-size: 19px;
+          transform: none;
         }
 
         span {
@@ -131,10 +131,13 @@ onUnmounted(() => {
 
       &.active .menu-item-container,
       .menu-item-container.active {
-        color: var(--mrr-navigation-active-foreground) !important;
-        background: var(--mrr-navigation-active) !important;
+        color: var(--mrr-navigation-active-foreground);
+        background: var(--mrr-navigation-active);
         border-color: var(--mrr-navigation-active-border);
-        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 4%, transparent);
+
+        @supports (color: color-mix(in srgb, #000 50%, #fff)) {
+          box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 4%, transparent);
+        }
       }
     }
   }

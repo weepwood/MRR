@@ -1,5 +1,7 @@
+import type { FakeRouteConfig } from 'vite-plugin-fake-server/client'
 import type { MockScanRecord } from '../mock-support/records'
 import { defineFakeRoute } from 'vite-plugin-fake-server/client'
+import { requiresSjhForBah, toMedicalRecordCodeSearchTerm } from '@/utils/medical-record-code'
 import { migrationSnapshot } from '../mock-support/migration'
 import { demoMigrationJobs } from '../mock-support/migration-jobs'
 import { demoMigrationJournal } from '../mock-support/migration-journal'
@@ -146,16 +148,18 @@ export default defineFakeRoute([
     url: '/api/v1/system/oss-capabilities',
     method: 'post',
     response: ({ body }) => {
-      if (!['read','write'].includes(body?.mode) || (body.mode === 'write' && body.confirmed !== true)) { return demoError(400,'请确认隔离检测') }
-      const checks = [{ id:'list',status:'passed',message:'演示：正式 Bucket 列表请求成功（未读取病案）',elapsedMs:12 }]
-      if (body.mode === 'write') checks.push(
-        { id:'put',status:'passed',message:'演示：独立测试 Bucket 写入成功',elapsedMs:18 },
-        { id:'read',status:'passed',message:'演示：回读字节一致',elapsedMs:9 },
-        { id:'md5',status:'passed',message:'演示：服务拒绝错误摘要',elapsedMs:8 },
-        { id:'conditional',status:'unknown',message:'演示：尚未确认真实服务的条件写入能力',elapsedMs:10 },
-        { id:'cleanup',status:'passed',message:'演示：测试键当前对象已不可见',elapsedMs:14 },
-      )
-      return ok({ mode:body.mode,checkedAt:new Date().toISOString(),loadedGeneration:0,checks,cleanup:body.mode==='write'?'current_objects_absent':'not_applicable',probePrefix:body.mode==='write'?'mrr-capability-probe/synthetic-demo/':null,payloadBytes:body.mode==='write'?65536:0 })
+      if (!['read', 'write'].includes(body?.mode) || (body.mode === 'write' && body.confirmed !== true)) { return demoError(400, '请确认隔离检测') }
+      const checks = [{ id: 'list', status: 'passed', message: '演示：正式 Bucket 列表请求成功（未读取病案）', elapsedMs: 12 }]
+      if (body.mode === 'write') {
+        checks.push(
+          { id: 'put', status: 'passed', message: '演示：独立测试 Bucket 写入成功', elapsedMs: 18 },
+          { id: 'read', status: 'passed', message: '演示：回读字节一致', elapsedMs: 9 },
+          { id: 'md5', status: 'passed', message: '演示：服务拒绝错误摘要', elapsedMs: 8 },
+          { id: 'conditional', status: 'unknown', message: '演示：尚未确认真实服务的条件写入能力', elapsedMs: 10 },
+          { id: 'cleanup', status: 'passed', message: '演示：测试键当前对象已不可见', elapsedMs: 14 },
+        )
+      }
+      return ok({ mode: body.mode, checkedAt: new Date().toISOString(), loadedGeneration: 0, checks, cleanup: body.mode === 'write' ? 'current_objects_absent' : 'not_applicable', probePrefix: body.mode === 'write' ? 'mrr-capability-probe/synthetic-demo/' : null, payloadBytes: body.mode === 'write' ? 65536 : 0 })
     },
   },
   {
@@ -265,7 +269,7 @@ export default defineFakeRoute([
       return ok({
         ready: !active && sample.length > 0,
         ossConfigured: true,
-        ossConnection: { status: "passed", message: "演示：列表请求通过", checkedAt: new Date().toISOString(), loadedGeneration: 0 },
+        ossConnection: { status: 'passed', message: '演示：列表请求通过', checkedAt: new Date().toISOString(), loadedGeneration: 0 },
         sourcePathConfigured: true,
         sourcePathReadable: true,
         noActiveJob: !active,
@@ -349,7 +353,7 @@ export default defineFakeRoute([
     method: 'get',
     response: ({ query }) => {
       demoMigrationJobs.advance()
-      return ok(demoPage(demoMigrationJobs.history(String(query?.status ?? ''),String(query?.code ?? '')),query?.page,query?.size))
+      return ok(demoPage(demoMigrationJobs.history(String(query?.status ?? ''), String(query?.code ?? '')), query?.page, query?.size))
     },
   },
   {
@@ -367,8 +371,8 @@ export default defineFakeRoute([
     method: 'get',
     response: ({ params, query }) => {
       demoMigrationJobs.advance()
-      const issues = demoMigrationJobs.issues(Number(params.id),Number(query?.afterId ?? 0),boundedInt(query?.limit,20,100))
-      return issues ? ok(issues) : demoError(404,'病案迁移记录不存在')
+      const issues = demoMigrationJobs.issues(Number(params.id), Number(query?.afterId ?? 0), boundedInt(query?.limit, 20, 100))
+      return issues ? ok(issues) : demoError(404, '病案迁移记录不存在')
     },
   },
   {
@@ -437,17 +441,27 @@ export default defineFakeRoute([
       return ok(demoMigrationJournal.upload(ids).results, '上传完成')
     },
   },
-  {
-    url: '/api/v1/oss/upload/bah/:bah',
+  ...['/api/v1/oss/upload/archive/v2/bah/:bah', '/api/v1/oss/upload/bah/:bah'].map((url): Exclude<FakeRouteConfig, unknown[]> => ({
+    url,
     method: 'post',
-    response: ({ params }) => {
+    response: ({ params, body }) => {
       if (activeJob()) {
         return demoError(409, '演示迁移任务运行期间不能手动上传')
       }
       const bah = String(params.bah).trim()
-      const ids = demoRecords.scans.filter(scan => scan.bah === bah && scan.uploadFlag).map(scan => scan.id)
+      const shelf = toMedicalRecordCodeSearchTerm(body?.sjh)
+      if (requiresSjhForBah(bah) && !shelf) { return demoError(400, '请提供对应上架号') }
+      const matches = demoRecords.scans.filter(scan => scan.uploadFlag
+        && toMedicalRecordCodeSearchTerm(scan.bah) === toMedicalRecordCodeSearchTerm(bah)
+        && (!shelf || toMedicalRecordCodeSearchTerm(scan.sjh) === shelf))
+      const archive = matches[0]?.archiveId
+      if (!archive || matches.some(scan => scan.archiveId !== archive)
+        || demoRecords.scans.some(scan => scan.uploadFlag && scan.archiveId === archive && !matches.includes(scan))) {
+        return demoError(409, '未能唯一确认演示病案')
+      }
+      const ids = matches.map(scan => scan.id)
       if (!ids.length) { return demoError(404, '未找到可上传的演示病案记录') }
       return ok({ bah, ...demoMigrationJournal.upload(ids) }, '上传完成')
     },
-  },
+  })),
 ])

@@ -3,7 +3,9 @@ import { getRequest, postRequest } from '../index'
 export type RepairAction = 'approve' | 'apply' | 'verify' | 'cancel' | 'compensate'
 export interface RepairOrder {
   id: number
-  issueId: number
+  issueId: number | null
+  censusJobId?: string | null
+  censusReviewEventId?: string | null
   scanId: number | null
   entityType?: string
   entityId?: string
@@ -25,6 +27,7 @@ export interface RepairWorkbench {
   enabled: boolean
   actorId: number
   orders: RepairOrder[]
+  compensationHints?: Record<string, 'UNKNOWN' | 'RELINK' | 'SHELF' | 'CONDITIONAL'>
 }
 
 const base = '/api/v1/system/data-quality/repair-orders'

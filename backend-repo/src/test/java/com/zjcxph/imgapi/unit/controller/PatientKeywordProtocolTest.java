@@ -5,6 +5,8 @@ import com.zjcxph.imgapi.controller.PatientController;
 import com.zjcxph.imgapi.entity.Patient;
 import com.zjcxph.imgapi.interceptors.AuthorizationInterceptor;
 import com.zjcxph.imgapi.mapper.SearchMapper;
+import com.zjcxph.imgapi.service.PatientService;
+import com.zjcxph.imgapi.security.MedicalAccess;
 import com.zjcxph.imgapi.service.PatientAnalyticsService;
 import com.zjcxph.imgapi.service.PatientImportService;
 import org.junit.jupiter.api.Test;
@@ -22,7 +24,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class PatientKeywordProtocolTest {
     private final SearchMapper mapper = mock(SearchMapper.class);
     private final org.springframework.test.web.servlet.MockMvc mvc = MockMvcBuilders.standaloneSetup(
-            new PatientController(mapper, mock(PatientImportService.class), mock(PatientAnalyticsService.class)))
+            new PatientController(new PatientService(mapper, mock(MedicalAccess.class)), mock(PatientImportService.class), mock(PatientAnalyticsService.class)))
             .addInterceptors(new AuthorizationInterceptor()).build();
     private static final String KEYWORD = "000000000000000000";
     private AuthSession actor(String permission) {
@@ -36,9 +38,16 @@ class PatientKeywordProtocolTest {
         mvc.perform(request.requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE,actor("search:read"))).andExpect(status().isForbidden());
         verifyNoInteractions(mapper);
         when(mapper.countAll(KEYWORD)).thenReturn(1);
-        when(mapper.findAllPaginated(10,10,KEYWORD)).thenReturn(List.of(new Patient()));
+        Patient row = new Patient();
+        row.setArchiveId(99L);
+        row.setBah("000321");
+        row.setSjh("000654");
+        when(mapper.findAllPaginated(10,10,KEYWORD)).thenReturn(List.of(row));
         mvc.perform(request.requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE,actor("record:read")))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control","private, no-store"))
+                .andExpect(jsonPath("$.data.list[0].archiveId").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.data.list[0].bah").value("000321"))
+                .andExpect(jsonPath("$.data.list[0].sjh").value("000654"))
                 .andExpect(jsonPath("$.data.total").value(1)).andExpect(jsonPath("$.data.list.length()").value(1));
         verify(mapper).findAllPaginated(10,10,KEYWORD);
     }

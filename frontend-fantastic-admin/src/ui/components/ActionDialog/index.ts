@@ -41,7 +41,8 @@ interface DialogInput {
   inputValidator?: (value: string) => true | string
 }
 
-interface ActionDialogRequest {
+export interface ActionDialogRequest {
+  id: number
   message: string
   title: string
   options: DialogOptions
@@ -56,12 +57,14 @@ export const ACTION_DIALOG_EXTRA = 'extra'
 
 export type ActionDialogChoice = 'confirm' | 'cancel' | 'extra'
 
+let nextRequestId = 0
 const queue = shallowReactive<ActionDialogRequest[]>([])
 export const currentActionDialog = computed(() => queue[0])
 
 function enqueue(message: string, title: string, options: DialogOptions, input?: DialogInput) {
   return new Promise<string>((resolve, reject) => {
     queue.push({
+      id: ++nextRequestId,
       message,
       title,
       options,

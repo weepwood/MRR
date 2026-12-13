@@ -8,7 +8,7 @@ describe('demo migration writes', () => {
     const before = migrationSnapshot(scans).statistics
     const result = uploadDemoScans(scans, [1, 1, 99999])
     expect(result.results.map(item => item.status)).toEqual(['success', 'skipped', 'failed'])
-    expect(result.success).toBe(2)
+    expect(result).toMatchObject({ success: 2, written: 1, registered: 1, deferred: 0 })
     expect(result.failed).toBe(1)
     expect(scans[0].migrationStatus).toBe('migrated')
     expect(scans[0].ossUrl).toMatch(/^data:image\//)
@@ -27,6 +27,8 @@ describe('demo migration writes', () => {
     expect(uploadDemoScans(scans, [waiting.id]).waitingSjh).toBe(1)
     expect(uploadDemoScans(scans, [16]).results[0].status).toBe('skipped')
     expect(uploadDemoScans(scans, [retry.id]).results[0].status).toBe('retry_wait')
-    expect(uploadDemoScans(scans, [retry.id]).results[0].status).toBe('skipped')
+    const unclaimed = uploadDemoScans(scans, [retry.id])
+    expect(unclaimed.results[0].status).toBe('skipped')
+    expect(unclaimed).toMatchObject({ success: 0, deferred: 1, failed: 0 })
   })
 })

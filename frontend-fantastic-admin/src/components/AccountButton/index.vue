@@ -96,9 +96,7 @@ function closeOnEscape(event: KeyboardEvent) {
       </el-dropdown-menu>
     </template>
   </el-dropdown>
-  <MrrDialog v-model="isProfileShow" title="个人设置" width="460px" align-center :footer="false" :close-on-click-overlay="false" :close-on-press-escape="false" class="mrr-profile-dialog">
-    <Profile />
-  </MrrDialog>
+  <Profile v-model="isProfileShow" />
 </template>
 
 <style scoped>

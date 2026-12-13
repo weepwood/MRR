@@ -5,11 +5,14 @@ import com.zjcxph.imgapi.common.Result;
 import com.zjcxph.imgapi.entity.ArchiveRecord;
 import com.zjcxph.imgapi.entity.Scan;
 import com.zjcxph.imgapi.service.ArchiveRecordService;
+import com.zjcxph.imgapi.utils.ArchiveCompatibilitySemantics;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -25,6 +28,11 @@ public class ArchiveRecordController {
 
     private final ArchiveRecordService archiveRecordService;
 
+    @ModelAttribute
+    public void privateResponse(HttpServletResponse response) {
+        response.setHeader("Cache-Control", "private, no-store");
+    }
+
     public ArchiveRecordController(ArchiveRecordService archiveRecordService) {
         this.archiveRecordService = archiveRecordService;
     }
@@ -37,7 +45,7 @@ public class ArchiveRecordController {
             Long id
     ) {
         ArchiveRecord archive = archiveRecordService.findById(id);
-        return archive == null ? Result.notFound("未找到病案") : Result.success(archive);
+        return archive == null ? Result.notFound("未找到病案") : Result.success(archive).meta(ArchiveCompatibilitySemantics.DETAIL);
     }
 
     @GetMapping("/resolve")
@@ -54,7 +62,7 @@ public class ArchiveRecordController {
         }
 
         ArchiveRecord archive = archiveRecordService.findByCode(bah, sjh);
-        return archive == null ? Result.notFound("未找到唯一匹配的病案") : Result.success(archive);
+        return archive == null ? Result.notFound("未找到唯一匹配的病案") : Result.success(archive).meta(ArchiveCompatibilitySemantics.DETAIL);
     }
 
     @GetMapping("/{id}/scans")
@@ -64,10 +72,7 @@ public class ArchiveRecordController {
             @Parameter(description = "病案主表 ID", example = "1")
             Long id
     ) {
-        ArchiveRecord archive = archiveRecordService.findById(id);
-        if (archive == null) {
-            return Result.notFound("未找到病案");
-        }
-        return Result.success(archiveRecordService.findScans(id));
+        List<Scan> scans = archiveRecordService.findScans(id);
+        return scans == null ? Result.notFound("未找到病案") : Result.success(scans);
     }
 }

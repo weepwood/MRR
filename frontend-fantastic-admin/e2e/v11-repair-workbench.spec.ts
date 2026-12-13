@@ -22,20 +22,27 @@ test('修复工单必须显式确认，审批执行复验和审计按服务器�
       await route.fulfill({ json: { code: 200, data: events.map((action, i) => ({ id: i + 1, actorId: i ? 12 : 11, action, beforeArchiveId: action === 'VERIFIED' ? 2 : null, afterArchiveId: ['APPLIED', 'VERIFIED'].includes(action) ? 2 : null, createdAt: '2026-07-21T00:00:00Z' })) } })
       return
     }
-    await route.fulfill({ json: { code: 200, data: { enabled: true, actorId: 12, orders: [order()] } } })
+    await route.fulfill({ json: { code: 200, data: { enabled: true, actorId: 12, orders: [order()], compensationHints: { 901: 'RELINK' } } } })
   })
   await page.goto('/data-relations')
   await page.getByRole('tab', { name: '修复工单', exact: true }).click()
   const pane = page.getByRole('tabpanel').filter({ visible: true })
-  await expect(pane.getByText('待审批', { exact: true })).toBeVisible()
+  await expect(pane.locator('.mrr-status-tag--warning').filter({ hasText: '待审批' })).toBeVisible()
   await expect(pane.getByRole('button', { name: '确认执行', exact: true })).toHaveCount(0)
   await pane.getByRole('button', { name: '审批通过', exact: true }).click()
-  await page.locator('.el-message-box').getByRole('button', { name: '返回', exact: true }).click()
+  await page.getByRole('dialog', { name: '审批通过', exact: true }).getByRole('button', { name: '返回', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: '审批通过', exact: true })).toBeHidden()
   expect(changes).toEqual([])
   for (const [label, target] of [['审批通过', '已审批'], ['确认执行', '已执行'], ['复验', '已复验']]) {
     await pane.getByRole('button', { name: label, exact: true }).click()
-    await page.locator('.el-message-box').getByRole('button', { name: label, exact: true }).click()
-    await expect(pane.locator('.el-table').getByText(target, { exact: true })).toBeVisible()
+    const dialog = page.getByRole('dialog', { name: label, exact: true })
+    if (label !== '复验') {
+      await expect(dialog).toContainText('当前无法恢复空关联，数据库会自动重新关联')
+    }
+    await dialog.getByRole('button', { name: label, exact: true }).click()
+    const tone = target === '已复验' ? 'success' : 'info'
+    await expect(pane.locator(`.el-table .mrr-status-tag--${tone}`).filter({ hasText: target })).toBeVisible()
+    await expect(pane.getByRole('region', { name: '工单事务审计' }).locator(`.mrr-status-tag--${tone}`).filter({ hasText: target })).toBeVisible()
   }
   expect(changes).toEqual(['approve', 'apply', 'verify'])
   await expect(pane.getByRole('heading', { name: '工单 #901 · 事务审计' })).toBeVisible()
@@ -50,7 +57,7 @@ test('修复工单必须显式确认，审批执行复验和审计按服务器�
 
 test('演示病案完整性显示固定成员与版本，写操作关闭', async ({ page }) => {
   await page.goto('/data-relations')
-  await page.getByRole('tab', { name: '病案工作台', exact: true }).click()
+  await page.getByRole('radiogroup', { name: '病案核对与数据关系' }).getByText('病案核对').click()
   const input = page.getByRole('textbox', { name: '病案查询值', exact: true })
   await input.fill('26070000')
   await input.press('Enter')
@@ -103,7 +110,7 @@ test('独立病案工作台直接查询、影像核对及窄屏布局', async ({
   await expect(page.getByRole('heading', { name: '病案工作台', exact: true })).toBeVisible()
   await expect(page.getByRole('textbox', { name: '病案查询值', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '执行检查', exact: true })).toHaveCount(0)
-  await expect(page.getByText('关系健康度', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('已统计记录关联覆盖率', { exact: true })).toHaveCount(0)
   const search = page.getByRole('textbox', { name: '病案查询值', exact: true })
   await search.fill('26070000')
   await search.press('Enter')
@@ -175,17 +182,19 @@ test('独立病案工作台可从菜单打开，且兼容旧数据治理入口',
   await search.fill('26070000')
   await search.press('Enter')
   await expect(page.getByText('病案主档 #1', { exact: true })).toBeVisible()
-  await page.getByRole('link', { name: '数据关系工作台', exact: true }).last().click()
+  const views = page.getByRole('radiogroup', { name: '病案核对与数据关系' })
+  await views.getByText('关系总览').click()
   await expect(page).toHaveURL(/data-relations$/)
-  await expect(page.getByRole('tab', { name: '关系总览', exact: true })).toBeVisible()
-  await expect(page.getByRole('tab', { name: '病案工作台', exact: true })).toBeVisible()
-  await page.getByRole('link', { name: '打开病案工作台', exact: true }).click()
+  await expect(page.getByRole('tab', { name: '关联覆盖', exact: true })).toBeVisible()
+  await expect(search).toHaveCount(0)
+  await page.goBack()
   await expect(page).toHaveURL(/archive-workbench$/)
+  await expect(views.getByRole('radio', { name: '病案核对' })).toBeChecked()
   await expect(search).toHaveValue('')
   await page.reload()
   await expect(search).toBeVisible()
   await page.goto('/data-relations')
-  await expect(page.getByRole('tab', { name: '关系总览', exact: true })).toBeVisible()
+  await expect(page.getByRole('tab', { name: '关联覆盖', exact: true })).toBeVisible()
   const navigation = page.getByRole('navigation', { name: '次导航' })
   await expect(navigation).toBeVisible()
   const business = navigation.getByRole('button', { name: '业务', exact: true })
@@ -228,10 +237,17 @@ test('异常人工决策明确确认并保留独立历史，不改变修复工�
   await page.getByRole('row').filter({ hasText: '合成缺失关联' }).getByRole('button', { name: '修复预览' }).click()
   await expect(page.getByText('本次样本尚未记录决策', { exact: false })).toBeVisible()
   await page.getByRole('button', { name: '确认异常', exact: true }).click()
-  await page.locator('.el-message-box').getByRole('button', { name: '取消', exact: true }).click()
+  const drawer = page.getByRole('dialog', { name: '只读修复预览', exact: true })
+  const confirm = page.getByRole('dialog', { name: '确认异常', exact: true })
+  await expect(confirm.locator('.mrr-dialog-shell--business')).toBeVisible()
+  expect(await confirm.evaluate(el => Number(getComputedStyle(el.closest('.el-overlay')!).zIndex))).toBeGreaterThan(await drawer.evaluate(el => Number(getComputedStyle(el.closest('.el-overlay')!).zIndex)))
+  await confirm.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(confirm).toBeHidden()
+  await expect(drawer).toBeVisible()
+  await expect(page.locator('body')).toHaveClass(/el-popup-parent--hidden/)
   expect(changes).toEqual([])
   await page.getByRole('button', { name: '确认异常', exact: true }).click()
-  await page.locator('.el-message-box').getByRole('button', { name: '确定', exact: true }).click()
+  await page.getByRole('dialog', { name: '确认异常', exact: true }).getByRole('button', { name: '确定', exact: true }).click()
   await expect(page.getByText('本次样本已有决策', { exact: false })).toBeVisible()
   await expect(page.getByText('已确认样本 · 样本 #2 · 操作者 #12 · v1', { exact: true })).toBeVisible()
   expect(changes).toEqual(['CONFIRM'])
@@ -319,6 +335,7 @@ test('规则直接定位样本，失败时明确保留旧结果并可重试', as
   let failed = false
   await page.route('**/api/v1/system/data-quality/summary', route => route.fulfill({ json: { code: 200, data: {
     running: false,
+    latestRun: { id: 1, status: 'SUCCESS' },
     checks: [{ checkCode: 'A', checkName: '规则甲', severity: 'WARNING', issueCount: 20, sampledCount: 1 }, { checkCode: 'B', checkName: '规则乙', severity: 'CRITICAL', issueCount: 7, sampledCount: 0 }],
   } } }))
   await page.route('**/api/v1/system/data-quality/issues?*', route => failed
@@ -344,7 +361,7 @@ test('规则直接定位样本，失败时明确保留旧结果并可重试', as
 
 test('异常样本首次读取失败不可显示为无异常，成功空结果可恢复', async ({ page }) => {
   let failed = true
-  await page.route('**/api/v1/system/data-quality/summary', route => route.fulfill({ json: { code: 200, data: { running: false, checks: [] } } }))
+  await page.route('**/api/v1/system/data-quality/summary', route => route.fulfill({ json: { code: 200, data: { running: false, latestRun: { id: 1, status: 'SUCCESS' }, checks: [] } } }))
   await page.route('**/api/v1/system/data-quality/issues?*', route => failed
     ? route.fulfill({ status: 400, json: { code: 400, message: '合成失败' } })
     : route.fulfill({ json: { code: 200, data: [] } }))
@@ -353,12 +370,12 @@ test('异常样本首次读取失败不可显示为无异常，成功空结果�
   const region = page.getByRole('region', { name: '异常样本检查区' })
   await expect(page.getByText('异常样本读取失败，不能判断当前是否存在异常')).toBeVisible()
   await expect(region.getByRole('status')).toHaveText('尚未取得样本')
-  await expect(region.getByText('当前没有异常样本', { exact: true })).toHaveCount(0)
+  await expect(region.getByText('当前批次未取得异常样本', { exact: true })).toHaveCount(0)
   await expect(page.getByText('规则结果尚未取得', { exact: true })).toBeVisible()
   failed = false
   await region.getByRole('button', { name: '刷新样本' }).click()
   await expect(region.getByRole('status')).toHaveText('匹配 0 / 已加载 0 个样本')
-  await expect(region.getByText('当前没有异常样本', { exact: true })).toBeVisible()
+  await expect(region.getByText('当前批次未取得异常样本', { exact: true })).toBeVisible()
 })
 
 test('异常样本并发刷新普通失败后访问拒绝必须清除已加载证据', async ({ page }) => {
@@ -366,7 +383,7 @@ test('异常样本并发刷新普通失败后访问拒绝必须清除已加载�
   const sample = { id: 51, check_code: 'SYNTHETIC', check_name: '合成独立规则', severity: 'WARNING', entity_type: 'mr_scan', entity_id: '51' }
   await page.route('**/api/v1/system/data-quality/summary', route => denied
     ? route.fulfill({ status: 400, json: { code: 400, message: '合成普通失败' } })
-    : route.fulfill({ json: { code: 200, data: { running: false, checks: [{ checkCode: 'SYNTHETIC', checkName: '合成独立规则', severity: 'WARNING', issueCount: 1 }] } } }))
+    : route.fulfill({ json: { code: 200, data: { running: false, latestRun: { id: 1, status: 'SUCCESS' }, checks: [{ checkCode: 'SYNTHETIC', checkName: '合成独立规则', severity: 'WARNING', issueCount: 1 }] } } }))
   await page.route('**/api/v1/system/data-quality/issues?*', async (route) => {
     if (denied) {
       // 故意延后拒绝，复现普通错误先到达的并发顺序。
@@ -391,4 +408,33 @@ test('异常样本并发刷新普通失败后访问拒绝必须清除已加载�
   denied = false
   await region.getByRole('button', { name: '刷新样本' }).click()
   await expect(region.getByRole('status')).toHaveText('匹配 1 / 已加载 1 个样本')
+})
+
+test('普查工单只读追溯绑定来源，不将最新复核作为原审批证据', async ({ page }) => {
+  let writes = 0
+  const order = { id: 901, issueId: null, scanId: 4, entityType: 'mr_scan', entityId: '4', censusJobId: '9007199254740993', censusReviewEventId: '9007199254740995', targetArchiveId: 2, status: 'VERIFIED', proposedBy: 11, approvedBy: 12 }
+  await page.route('**/api/v1/system/data-quality/repair-orders**', async (route) => {
+    if (route.request().method() === 'POST') { writes++ }
+    const data = new URL(route.request().url()).pathname.endsWith('/events') ? [] : { enabled: false, actorId: 12, orders: [order] }
+    await route.fulfill({ json: { code: 200, data } })
+  })
+  await page.route('**/api/v1/system/data-relations/census/reviews/SCAN/9007199254740993/4*', async (route) => {
+    if (route.request().method() === 'POST') { writes++ }
+    await route.fulfill({ json: { code: 200, data: { writable: true, reviewable: true, status: 'OPEN', revision: 3, events: [], nextBefore: null } } })
+  })
+  await page.goto('/data-relations')
+  await page.getByRole('tab', { name: '修复工单', exact: true }).click()
+  const pane = page.getByRole('tabpanel').filter({ visible: true })
+  await pane.getByRole('button', { name: '审计', exact: true }).click()
+  const origin = pane.getByRole('region', { name: '普查工单来源' })
+  await expect(origin).toContainText('9007199254740995')
+  await origin.getByRole('button', { name: '查看历史观测' }).click()
+  const dialog = page.getByRole('dialog', { name: '工单历史来源' })
+  await expect(dialog).toContainText('不证明已定位到绑定事件')
+  await expect(dialog).toContainText('版本 3')
+  await expect(dialog.getByRole('button', { name: '确认历史异常' })).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: '暂缓处理' })).toHaveCount(0)
+  await dialog.getByRole('button', { name: '关闭', exact: true }).last().click()
+  await expect(dialog).toBeHidden()
+  expect(writes).toBe(0)
 })

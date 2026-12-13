@@ -1,18 +1,17 @@
 package com.zjcxph.imgapi.service;
 
-import com.zjcxph.imgapi.config.CacheConfig;
+import com.zjcxph.imgapi.config.ScanQueryCacheInvalidation;
 import com.zjcxph.imgapi.dto.resp.DataExchangeImportResult;
+import com.zjcxph.imgapi.service.importer.ArchiveImportClaimCheck;
+import com.zjcxph.imgapi.service.importer.ArchiveImportMasterWriter;
 import com.zjcxph.imgapi.service.importer.DataExchangeImportSupport;
 import com.zjcxph.imgapi.service.importer.TabularImportFileReader;
-import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Service;
 import com.zjcxph.imgapi.security.MedicalAccess;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
@@ -79,6 +78,7 @@ public class ScanDataExchangeService {
 
         LinkedHashMap<String, ScanImportRow> uniqueRows = new LinkedHashMap<>();
         Map<String, String> pathFingerprints = new LinkedHashMap<>();
+        List<ArchiveImportClaimCheck.Claim> identityClaims = new ArrayList<>();
         int totalRows = 0;
         int fileDuplicateRows = 0;
 
@@ -96,6 +96,7 @@ public class ScanDataExchangeService {
             if (row == null) {
                 continue;
             }
+            identityClaims.add(new ArchiveImportClaimCheck.Claim(row.sourceRow(), row.bah(), row.sjh()));
 
             String fingerprint = row.fingerprint();
             String pathKey = row.pathKey();
@@ -117,6 +118,9 @@ public class ScanDataExchangeService {
             }
         }
 
+        if (!errors.hasErrors()) {
+            ArchiveImportClaimCheck.validate(identityClaims, errors);
+        }
         if (errors.hasErrors()) {
             return result(
                     file,
@@ -148,7 +152,7 @@ public class ScanDataExchangeService {
             );
         }
         if (!dryRun) {
-            evictScanQueryCachesAfterCommit();
+            ScanQueryCacheInvalidation.afterCommit(cacheManager);
         }
         return result(
                 file,
@@ -162,36 +166,6 @@ public class ScanDataExchangeService {
                 fileDuplicateRows + outcome.databaseDuplicateRows(),
                 errors
         );
-    }
-
-    /**
-     * 导入写库后清理扫描记录查询缓存。
-     *
-     * <p>该导入通过 {@code JdbcTemplate} 直写 {@code mr_scan}，绕过了
-     * {@code ScanServiceImpl} 写路径上的 {@code @CacheEvict} 切面。清理动作必须推迟到
-     * 事务提交之后：若在提交前清理，并发查询会在清理与提交之间把旧数据重新写回缓存，
-     * 而这些缓存 TTL 长达一天。</p>
-     */
-    private void evictScanQueryCachesAfterCommit() {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    evictScanQueryCaches();
-                }
-            });
-            return;
-        }
-        evictScanQueryCaches();
-    }
-
-    private void evictScanQueryCaches() {
-        for (String cacheName : CacheConfig.SCAN_QUERY_CACHES) {
-            Cache cache = cacheManager.getCache(cacheName);
-            if (cache != null) {
-                cache.clear();
-            }
-        }
     }
 
     private ScanImportRow normalizeRow(
@@ -292,7 +266,7 @@ public class ScanDataExchangeService {
                 JDBC_BATCH_SIZE,
                 this::bindRow
         );
-        resolveExistingArchives();
+        ArchiveImportClaimCheck.validateExisting(jdbcTemplate, ArchiveImportClaimCheck.Stage.SCAN, dryRun, errors);
 
         jdbcTemplate.query("""
                 select s.source_row, s.folder, s.filename
@@ -339,7 +313,7 @@ public class ScanDataExchangeService {
                       and t.brxh is not distinct from s.brxh
                       and t.btype is not distinct from s.btype
                       and t.file_size is not distinct from s.file_size
-                      and t.archive_id is not distinct from s.archive_id
+                      and t.archive_id = s.archive_id
                 )
                 """);
         int existingPaths = queryCount("""
@@ -358,49 +332,30 @@ public class ScanDataExchangeService {
         if (!dryRun) {
             // Parsing and temporary staging stay outside the authorization fence.
             medicalAccess.requireCurrentWrite("record:edit");
-            jdbcTemplate.update("""
-                    insert into mr_archive as target (sjh, bah)
-                    select s.sjh, max(s.bah)
-                    from pg_temp.mrr_scan_import_stage s
-                    where s.sjh is not null
-                    group by s.sjh
-                    on conflict (sjh) where sjh is not null do update
-                    set bah = coalesce(target.bah, excluded.bah),
-                        updated_at = current_timestamp
-                    """);
-            resolveExistingArchives();
+            ArchiveImportMasterWriter.bind(jdbcTemplate, ArchiveImportClaimCheck.Stage.SCAN);
 
-            Integer unresolved = jdbcTemplate.queryForObject("""
-                    select count(*)
-                    from pg_temp.mrr_scan_import_stage
-                    where archive_id is null
-                    """, Integer.class);
-            if (unresolved != null && unresolved > 0) {
-                throw new IllegalStateException("扫描记录导入时无法建立病案主档关联");
-            }
-
-            jdbcTemplate.update("""
+            int changed = jdbcTemplate.update("""
                     update mr_scan t
-                    set sjh = s.sjh,
-                        bah = s.bah,
-                        brxh = s.brxh,
+                    set brxh = s.brxh,
                         btype = s.btype,
                         file_size = s.file_size,
                         archive_id = s.archive_id
                     from pg_temp.mrr_scan_import_stage s
                     where t.folder = s.folder
                       and t.filename = s.filename
+                      and t.sjh is not distinct from s.sjh
+                      and t.bah is not distinct from s.bah
+                      and (t.archive_id is null or t.archive_id = s.archive_id)
                       and (
-                          t.sjh is distinct from s.sjh
-                          or t.bah is distinct from s.bah
-                          or t.brxh is distinct from s.brxh
+                          t.brxh is distinct from s.brxh
                           or t.btype is distinct from s.btype
                           or t.file_size is distinct from s.file_size
                           or t.archive_id is distinct from s.archive_id
                       )
                     """);
 
-            jdbcTemplate.update("""
+            ArchiveImportClaimCheck.requireExpectedWrites(updatedRows, changed);
+            int inserted = jdbcTemplate.update("""
                     insert into mr_scan
                     (sjh, bah, brxh, folder, filename, btype, file_size,
                      uploadflag, migration_status, archive_id)
@@ -423,21 +378,10 @@ public class ScanDataExchangeService {
                     )
                     order by s.seq
                     """);
+            ArchiveImportClaimCheck.requireExpectedWrites(insertedRows, inserted);
         }
 
         return new ImportOutcome(insertedRows, updatedRows, databaseDuplicates);
-    }
-
-    private void resolveExistingArchives() {
-        jdbcTemplate.update("""
-                update pg_temp.mrr_scan_import_stage s
-                set archive_id = case
-                    when s.sjh is not null then (
-                        select a.id from mr_archive a where a.sjh = s.sjh
-                    )
-                    else app.resolve_archive_id(s.bah, null, false)
-                end
-                """);
     }
 
     private void bindRow(PreparedStatement statement, ScanImportRow row) throws SQLException {

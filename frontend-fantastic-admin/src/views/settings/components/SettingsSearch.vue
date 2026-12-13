@@ -89,9 +89,15 @@ function selectResult(result: SettingsSearchResult) {
 :global(.settings-search-popper.el-autocomplete__popper.el-popper) {
   background: var(--mrr-popover);
   border: 1px solid var(--mrr-border);
-  border-color: color-mix(in srgb, var(--mrr-primary) 20%, var(--mrr-border));
   border-radius: var(--mrr-radius-lg);
   box-shadow: var(--mrr-shadow-md);
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .settings-search-empty,
+  :global(.settings-search-popper.el-autocomplete__popper.el-popper) {
+    border-color: color-mix(in srgb, var(--mrr-primary) 20%, var(--mrr-border));
+  }
 }
 
 .settings-search-status {

@@ -131,6 +131,7 @@ public class PatientImportService {
         Set<String> seen = new LinkedHashSet<>();
         Set<String> allowed = new LinkedHashSet<>(REQUIRED_HEADERS);
         allowed.addAll(ALLOWED_IGNORED_HEADERS);
+        allowed.add("sjh");
 
         for (String rawHeader : rawHeaders) {
             String header = normalizeHeader(rawHeader);
@@ -155,6 +156,12 @@ public class PatientImportService {
     private PatientRow normalizeRow(int rowNumber, Map<String, String> values, ErrorCollector errors) {
         int before = errors.size();
         String bah = normalizeText(values.get("bah"));
+        String sjh = null;
+        try {
+            sjh = com.zjcxph.imgapi.utils.MedicalRecordCodeUtils.normalizeSourceShelf(values.get("sjh"));
+        } catch (IllegalArgumentException exception) {
+            errors.add(rowNumber, "sjh", exception.getMessage(), "");
+        }
         String name = normalizeText(values.get("name"));
         String idCard = normalizeText(values.get("idcard"));
         String department = normalizeText(values.get("department"));
@@ -183,7 +190,7 @@ public class PatientImportService {
         if (errors.size() > before) {
             return null;
         }
-        return new PatientRow(rowNumber, bah, name, idCard, ruyuan, admissionTime, department, bingqu, chuangwei);
+        return new PatientRow(rowNumber, bah, name, idCard, ruyuan, admissionTime, department, bingqu, chuangwei, sjh);
     }
 
     private LocalDate parseDate(int rowNumber, String rawValue, ErrorCollector errors) {
@@ -259,15 +266,16 @@ public class PatientImportService {
                     admissiontime text,
                     department text,
                     bingqu text,
-                    chuangwei text
+                    chuangwei text,
+                    sjh text
                 ) on commit drop
                 """);
 
         jdbcTemplate.batchUpdate(
                 """
                         insert into pg_temp.mrr_patient_import_stage
-                        (seq, bah, name, idcard, ruyuan, admissiontime, department, bingqu, chuangwei)
-                        values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        (seq, bah, name, idcard, ruyuan, admissiontime, department, bingqu, chuangwei, sjh)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                 rows,
                 JDBC_BATCH_SIZE,
@@ -281,6 +289,7 @@ public class PatientImportService {
                     select 1
                     from mr_patient p
                     where p.bah is not distinct from s.bah
+                      and (s.sjh is null or p.sjh is not distinct from s.sjh)
                       and p.name is not distinct from s.name
                       and p.idcard is not distinct from s.idcard
                       and p.ruyuan is not distinct from s.ruyuan
@@ -297,14 +306,15 @@ public class PatientImportService {
             medicalAccess.requireCurrentWrite("record:edit");
             insertedRows = jdbcTemplate.update("""
                     insert into mr_patient
-                    (bah, name, idcard, ruyuan, admissiontime, department, bingqu, chuangwei)
+                    (bah, name, idcard, ruyuan, admissiontime, department, bingqu, chuangwei, sjh)
                     select s.bah, s.name, s.idcard, s.ruyuan, s.admissiontime,
-                           s.department, s.bingqu, s.chuangwei
+                           s.department, s.bingqu, s.chuangwei, s.sjh
                     from pg_temp.mrr_patient_import_stage s
                     where not exists (
                         select 1
                         from mr_patient p
                         where p.bah is not distinct from s.bah
+                          and (s.sjh is null or p.sjh is not distinct from s.sjh)
                           and p.name is not distinct from s.name
                           and p.idcard is not distinct from s.idcard
                           and p.ruyuan is not distinct from s.ruyuan
@@ -329,6 +339,7 @@ public class PatientImportService {
         statement.setString(7, row.department());
         statement.setString(8, row.bingqu());
         statement.setString(9, row.chuangwei());
+        statement.setString(10, row.sjh());
     }
 
     private PatientImportResult result(
@@ -458,12 +469,13 @@ public class PatientImportService {
             String admissionTime,
             String department,
             String bingqu,
-            String chuangwei
+            String chuangwei,
+            String sjh
     ) {
         String fingerprint() {
             return String.join("\u0001", Arrays.asList(
                     value(bah), value(name), value(idCard), value(ruyuan), value(admissionTime),
-                    value(department), value(bingqu), value(chuangwei)
+                    value(department), value(bingqu), value(chuangwei), value(sjh)
             ));
         }
 

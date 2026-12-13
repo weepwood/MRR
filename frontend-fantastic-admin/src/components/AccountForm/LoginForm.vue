@@ -551,12 +551,12 @@ const onSubmit = form.handleSubmit(async (values) => {
 
   .login-notice {
     background: var(--mrr-tone-info-soft);
-    border-color: var(--mrr-tone-info-border);
+    border: 1px solid var(--mrr-tone-info-border);
   }
 
   .login-notice__icon {
     background: var(--mrr-tone-info-soft);
-    border-color: var(--mrr-tone-info-border);
+    border: 1px solid var(--mrr-tone-info-border);
   }
 }
 </style>

@@ -109,7 +109,7 @@ function navigateAnchor(event: MouseEvent) {
   border-radius: inherit;
 }
 
-.mrr-metric-card__anchor:hover,
+/* Hover 由外卡统一反馈；键盘焦点保留清晰的内描边。 */
 .mrr-metric-card__anchor:focus-visible {
   box-shadow: inset 0 0 0 2px var(--mrr-primary);
 }

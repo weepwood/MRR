@@ -7,6 +7,7 @@ import { getSystemSettings, setSetting } from '@/api/modules/settings'
 import { getDepartments } from '@/api/modules/statistics'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import {
   addArchiveDepartmentThemeHistoryToLocal,
@@ -389,7 +390,7 @@ onMounted(() => {
     </div>
   </section>
 
-  <el-dialog v-model="historyVisible" align-center title="历史配色" width="min(680px, calc(100% - 32px))">
+  <MrrDialog v-model="historyVisible" align-center title="历史配色" width="min(680px, calc(100% - 32px))" :destroy-on-close="false">
     <div v-if="hasHistory" class="theme-history-list">
       <article v-for="item in history" :key="item.savedAt" class="theme-history-item">
         <div class="theme-history-summary">
@@ -414,7 +415,7 @@ onMounted(() => {
         关闭
       </el-button>
     </template>
-  </el-dialog>
+  </MrrDialog>
 </template>
 
 <style scoped>

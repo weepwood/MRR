@@ -1,7 +1,12 @@
 import type { ArchiveSearchResult, RelationCoverage } from '@/api/modules/data-relations'
 import { defineFakeRoute } from 'vite-plugin-fake-server/client'
+import { demoArchiveBoxStore } from '../mock-support/archive-box-store'
+import { demoFusionPreview, demoReconciliationRows, demoStatisticsSupport } from '../mock-support/archive-reconciliation'
+import { demoCensusCommand, demoCensusCreate, demoCensusJobs, demoCensusRecheck, demoCensusReview, demoCensusReviewDecision, demoCensusRows, demoCensusShelfGroups, demoCensusShelfIssues, demoCensusSummary } from '../mock-support/census'
+import { quality } from '../mock-support/quality'
 import { demoRecords } from '../mock-support/records'
 import { boundedInt, demoError, demoOk, hoursAgo } from '../mock-support/response'
+import { demoStatisticsRows } from '../mock-support/statistics'
 
 function activeScans(id?: number) {
   return demoRecords.scans.filter(scan => scan.uploadFlag !== 0 && (id == null || scan.archiveId === id))
@@ -56,18 +61,38 @@ function manifestVersion(version: number) {
 
 const demoOrders = [{ id: 1, issueId: 2, scanId: 3, entityType: 'mr_scan', entityId: '3', targetArchiveId: 2, status: 'PROPOSED', proposedBy: 2, approvedBy: null }]
 export default defineFakeRoute([
+  { url: '/api/v1/system/data-relations/reconciliation/rows', response: ({ query }) => demoReconciliationRows(query ?? {}) },
+  { url: '/api/v1/system/data-relations/reconciliation/master/:id/support', response: ({ params }) => demoStatisticsSupport(String(params.id)) },
+  { url: '/api/v1/system/data-relations/reconciliation/sources/:kind/:id/fusion-preview', response: ({ params }) => demoFusionPreview(String(params.kind), String(params.id)) },
+  { url: '/api/v1/system/data-relations/census/rechecks/:kind/:job/:entity', response: ({ params }) => demoCensusRecheck(String(params.kind), String(params.job), String(params.entity)) },
+  { url: '/api/v1/system/data-relations/census/reviews/:kind/:job/:entity', response: ({ params, query }) => demoCensusReview(String(params.kind), String(params.job), String(params.entity), query ?? {}) },
+  { url: '/api/v1/system/data-relations/census/reviews/:kind/:job/:entity', method: 'POST', response: ({ params, body }) => demoCensusReviewDecision(String(params.kind), String(params.job), String(params.entity), body ?? {}) },
+  { url: '/api/v1/system/data-relations/census/scan/:id/shelf-groups', response: ({ params, query }) => demoCensusShelfGroups(String(params.id), query ?? {}) },
+  { url: '/api/v1/system/data-relations/census/scan/:id/shelf-groups/:shelf/issues', response: ({ params, query }) => demoCensusShelfIssues(String(params.id), String(params.shelf), query ?? {}) },
+  { url: '/api/v1/system/data-relations/census/jobs', response: ({ query }) => demoCensusJobs(query ?? {}) },
+  { url: '/api/v1/system/data-relations/census/scan/:id/summary', response: ({ params }) => demoCensusSummary('SCAN', String(params.id)) },
+  { url: '/api/v1/system/data-relations/census/scan/:id/issues', response: ({ params, query }) => demoCensusRows('SCAN', String(params.id), query ?? {}) },
+  { url: '/api/v1/system/data-relations/census/scan/jobs', method: 'POST', response: ({ body }) => demoCensusCreate('SCAN', body ?? {}) },
+  { url: '/api/v1/system/data-relations/census/scan/:id/advance', method: 'POST', response: ({ params, body }) => demoCensusCommand('SCAN', String(params.id), 'ADVANCE', body ?? {}) },
+  { url: '/api/v1/system/data-relations/census/scan/:id/transition/:operation', method: 'POST', response: ({ params, body }) => demoCensusCommand('SCAN', String(params.id), String(params.operation), body ?? {}) },
+  { url: '/api/v1/system/data-relations/census/shelf/:id/summary', response: ({ params }) => demoCensusSummary('SHELF', String(params.id)) },
+  { url: '/api/v1/system/data-relations/census/shelf/:id/matrix', response: ({ params, query }) => demoCensusRows('SHELF', String(params.id), query ?? {}) },
+  { url: '/api/v1/system/data-relations/census/shelf/jobs', method: 'POST', response: ({ body }) => demoCensusCreate('SHELF', body ?? {}) },
+  { url: '/api/v1/system/data-relations/census/shelf/:id/advance', method: 'POST', response: ({ params, body }) => demoCensusCommand('SHELF', String(params.id), 'ADVANCE', body ?? {}) },
+  { url: '/api/v1/system/data-relations/census/shelf/:id/transition/:operation', method: 'POST', response: ({ params, body }) => demoCensusCommand('SHELF', String(params.id), String(params.operation), body ?? {}) },
   {
     url: '/api/v1/system/data-relations/overview',
     response: () => {
+      const { latestRun, checks } = quality()
       const scans = activeScans()
       const linked = scans.filter(scan => archives().some(archive => archive.id === scan.archiveId)).length
       return demoOk({
         generatedAt: hoursAgo(0),
         archiveCount: archives().length,
         healthScore: scans.length ? linked / scans.length * 100 : null,
-        relations: [coverage('mr_scan', '扫描记录', scans.length, linked), coverage('mr_patient', '患者记录', demoRecords.patients.length, demoRecords.patients.length)],
-        latestQualityRun: null,
-        relationChecks: [],
+        relations: [coverage('mr_scan', '扫描记录', scans.length, linked), { ...coverage('mr_patient', '患者记录', demoRecords.patients.length, 0), relation: '患者外键覆盖率待核实', linkedCount: null, missingCount: null, coverage: null, coverageIncluded: false, source: 'PATIENT_LINK_NOT_MEASURED', status: 'UNKNOWN' }],
+        latestQualityRun: latestRun,
+        relationChecks: checks.filter(check => check.check_code.includes('ARCHIVE')),
         notes: ['合成演示数据，非生产统计'],
       })
     },
@@ -113,16 +138,44 @@ export default defineFakeRoute([
         return demoError(404, '演示病案不存在')
       }
       const scans = activeScans(archive.id)
-      const patients = demoRecords.patients.filter(p => p.id === archive.id).map(p => ({ id: p.id, name: p.name, bah: p.bah, department: p.department, relationMode: 'DEMO' }))
+      const numbered = scans.filter(scan => scan.pages != null)
+      // Never join synthetic inpatient records by BAH alone. The archive fixture may
+      // contain multiple scan shelves; only the exact displayed key is comparable.
+      const sameKey = (row: { bah?: string, sjh?: string }) => Boolean(archive.bah && archive.sjh
+        && /^\d+$/.test(archive.sjh) && archive.bah === row.bah && archive.sjh === row.sjh)
+      const statistics = demoStatisticsRows(demoRecords)
+        .filter(row => sameKey(row) && scans.some(scan => scan.id === row.id))
+        .map(row => ({ ...row, department: row.inpatientDepartment, relationMode: 'BAH + SJH' }))
+      const boxes = demoArchiveBoxStore.list({ bah: archive.bah, sjh: archive.sjh })
+        .filter(sameKey)
+        .map(row => ({ ...row, relationMode: 'BAH + SJH' }))
+      const comparisons = statistics.length
+        ? (['bah', 'sjh'] as const).map(field => ({
+            field: field.toUpperCase(),
+            source: 'mr_statistics',
+            comparisonScope: 'FIRST_RETURNED_SAMPLE',
+            canonicalValue: archive[field],
+            sourceValue: statistics[0][field],
+            status: 'EXACT',
+          }))
+        : []
+      // This fixture has no authoritative patient foreign-key field. Never infer one from shared IDs.
+      const patients = demoRecords.patients.filter(p => key(p.bah) === key(archive.bah)).slice(0, 51).map(p => ({ id: p.id, name: p.name, bah: p.bah, department: p.department, archiveId: null, relationMode: 'DEMO_BAH_SAMPLE' }))
       return demoOk({
         archive,
-        statistics: [],
-        patients,
-        boxes: [],
-        scanSummary: { activeCount: scans.length, unlinkedCandidateCount: 0 },
+        statistics,
+        patients: patients.slice(0, 50),
+        patientRelation: { state: 'UNLINKED', patient: null, candidateTruncated: patients.length > 50 },
+        boxes,
+        scanSummary: {
+          activeCount: scans.length,
+          unlinkedCandidateCount: 0,
+          missingPageValueCount: scans.length - numbered.length,
+          repeatedPageValueExcess: numbered.length - new Set(numbered.map(scan => scan.pages)).size,
+        },
         scanSamples: scans.map(s => ({ id: s.id, archiveId: s.archiveId, uploadFlag: s.uploadFlag, pages: s.pages, filename: s.filename, btype: s.btype, migrationStatus: s.migrationStatus, hasOss: Boolean(s.ossUrl) })),
         migrationSummary: {},
-        comparisons: patients.map(p => ({ field: 'BAH', canonicalValue: archive.bah, source: 'mr_patient', sourceValue: p.bah, status: 'EXACT' })),
+        comparisons,
         warnings: ['合成演示记录，不能用于真实关联修复'],
         readOnly: true,
       })

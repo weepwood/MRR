@@ -281,7 +281,18 @@ test('持久运行历史展示相邻采样变化、缺口及七天范围', async
   await expect(page.getByRole('heading', { name: '相邻采样状态变化' })).toBeVisible()
   await expect(page.getByText('正常读写 → 自动降级', { exact: false }).first()).toBeVisible()
   const response = page.waitForResponse(r => r.url().includes('/operations/history') && r.url().includes('hours=168'))
-  await page.getByText('7 天', { exact: true }).click()
+  const choice = page.getByRole('radiogroup', { name: '历史时间范围', exact: true })
+  await expect(choice).toHaveClass(/el-segmented/)
+  const initial = choice.getByRole('radio', { name: '24 小时', exact: true })
+  await initial.focus()
+  await expect(initial).toBeChecked()
+  await page.keyboard.press('ArrowRight')
+  await expect(choice.getByRole('radio', { name: '7 天', exact: true })).toBeChecked()
+  await expect.poll(() => choice.evaluate((el) => {
+    const selected = el.querySelector('.el-segmented__item-selected')!.getBoundingClientRect()
+    const item = el.querySelector('.el-segmented__item.is-selected')!.getBoundingClientRect()
+    return Math.max(Math.abs(selected.x - item.x), Math.abs(selected.width - item.width))
+  })).toBeLessThanOrEqual(1)
   const result = (await (await response).json()).data
   expect(result.hours).toBe(168)
   expect(result.samples.length).toBeLessThan(2017)
@@ -356,7 +367,18 @@ test('持久存储熔断事件区分真实状态机事件与采样变化', async
   await expect(page.getByText('已采集 5 条事件。', { exact: false })).toBeVisible()
   await expect(page.getByRole('cell', { name: '仅元数据成功', exact: true })).toBeVisible()
   const response = page.waitForResponse(r => r.url().includes('/storage-circuit-history') && r.url().includes('hours=168'))
-  await page.getByText('近 7 天', { exact: true }).click()
+  const choice = page.getByRole('radiogroup', { name: '熔断事件时间范围', exact: true })
+  await expect(choice).toHaveClass(/el-segmented/)
+  const initial = choice.getByRole('radio', { name: '近 24 小时', exact: true })
+  await initial.focus()
+  await expect(initial).toBeChecked()
+  await page.keyboard.press('ArrowRight')
+  await expect(choice.getByRole('radio', { name: '近 7 天', exact: true })).toBeChecked()
+  await expect.poll(() => choice.evaluate((el) => {
+    const selected = el.querySelector('.el-segmented__item-selected')!.getBoundingClientRect()
+    const item = el.querySelector('.el-segmented__item.is-selected')!.getBoundingClientRect()
+    return Math.max(Math.abs(selected.x - item.x), Math.abs(selected.width - item.width))
+  })).toBeLessThanOrEqual(1)
   expect((await (await response).json()).data.hours).toBe(168)
   await expect(page.getByRole('cell', { name: '节点恢复', exact: true })).toBeVisible()
 })
@@ -376,7 +398,18 @@ test('Nginx 按需观察进程并仅展示投影日志，切换类别清除旧�
   await expect(page.getByText('PID 对应本地安装程序正在运行', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '读取脱敏日志' }).click()
   await expect(page.getByRole('cell', { name: '502', exact: true })).toBeVisible()
-  await page.getByText('错误级别', { exact: true }).click()
+  const choice = page.getByRole('radiogroup', { name: 'Nginx 日志类型', exact: true })
+  await expect(choice).toHaveClass(/el-segmented/)
+  const initial = choice.getByRole('radio', { name: '访问摘要', exact: true })
+  await initial.focus()
+  await expect(initial).toBeChecked()
+  await page.keyboard.press('ArrowRight')
+  await expect(choice.getByRole('radio', { name: '错误级别', exact: true })).toBeChecked()
+  await expect.poll(() => choice.evaluate((el) => {
+    const selected = el.querySelector('.el-segmented__item-selected')!.getBoundingClientRect()
+    const item = el.querySelector('.el-segmented__item.is-selected')!.getBoundingClientRect()
+    return Math.max(Math.abs(selected.x - item.x), Math.abs(selected.width - item.width))
+  })).toBeLessThanOrEqual(1)
   await expect(page.getByRole('cell', { name: '502', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: '读取脱敏日志' }).click()
   await expect(page.getByRole('cell', { name: 'error', exact: true })).toBeVisible()
@@ -414,6 +447,246 @@ test('运维排查入口连接存储历史、运行历史与专用分析页面',
   await region.getByRole('button', { name: '重置存储事件筛选' }).click()
   await expect(region.getByRole('status')).toContainText('匹配 5 / 已加载 5')
   await grid.getByRole('button', { name: /接口性能/ }).click()
-  await expect(page).toHaveURL(/response-analysis$/)
+  await expect(page).toHaveURL(/\/monitoring#response-analysis$/)
   await expect(page.getByRole('heading', { name: '接口响应分析', exact: true })).toBeVisible()
+})
+
+test('运维文本骨架保留占位，失败重试与真实空态分离', async ({ page }) => {
+  let release!: () => void
+  let reads = 0
+  await page.route('**/api/v1/operations/history?*', async (route) => {
+    reads++
+    if (reads === 1) {
+      await new Promise<void>((resolve) => { release = resolve })
+      await route.fulfill({ status: 503, json: { code: 503, message: '合成历史请求失败' } })
+      return
+    }
+    await route.fulfill({ json: { code: 200, data: { enabled: false, hours: 24, bucketSeconds: 300, from: '2026-11-01T00:00:00Z', to: '2026-11-02T00:00:00Z', samples: [] } } })
+  })
+  await page.goto('/operations-center')
+  const panel = page.locator('.mrr-section-card').filter({ has: page.getByRole('heading', { name: '运行历史与容量趋势', exact: true }) })
+  const loading = panel.getByRole('status', { name: '内容加载中' })
+  await expect(loading).toHaveAttribute('aria-busy', 'true')
+  await expect(loading.locator('.skeleton-text-line')).toHaveCount(4)
+  expect(await loading.evaluate(el => el.getBoundingClientRect().height)).toBeCloseTo(128, 0)
+  release()
+  const error = panel.getByRole('alert').filter({ hasText: '历史采样读取失败' })
+  await expect(error).toBeVisible()
+  await error.getByRole('button', { name: '重试' }).click()
+  await expect(panel.getByRole('status').filter({ hasText: '持久历史采集尚未启用' })).toBeVisible()
+  await expect(error).toHaveCount(0)
+  expect(reads).toBe(2)
+})
+
+test('体检分区卡保留三类状态强调条和详情展开', async ({ page }) => {
+  const checks = [
+    { code: 'synthetic-pass', name: '合成通过检查', passed: true, severity: 'WARNING', message: '合成通过', details: { observed: 'ok' } },
+    { code: 'synthetic-warning', name: '合成警告检查', passed: false, severity: 'WARNING', message: '合成警告', suggestion: '合成建议', details: { observed: 'warning' } },
+    { code: 'synthetic-critical', name: '合成严重检查', passed: false, severity: 'CRITICAL', message: '合成故障', suggestion: '合成建议', details: { observed: 'critical' } },
+  ]
+  await page.route('**/api/v1/operations/diagnostics/run', route => route.fulfill({ json: { code: 200, data: { startedAt: snapshotTime, completedAt: snapshotTime, mode: 'READ_WRITE', readOnly: false, summary: { total: 3, passed: 1, failed: 2, warnings: 1, critical: 1 }, checks } } }))
+  await page.goto('/operations-center?tab=diagnostics')
+  await page.getByRole('button', { name: '开始全面体检' }).click()
+  const cards = page.locator('.check-card')
+  await expect(cards).toHaveCount(3)
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    for (const [index, tone] of ['success', 'warning', 'danger'].entries()) {
+      const card = cards.nth(index)
+      await expect(card).toHaveClass(/mrr-section-card/)
+      await expect(card).toHaveCSS('border-left-width', '3px')
+      await expect(card.locator(`.mrr-status-tag--${tone}`)).toBeVisible()
+      await expect.poll(() => card.evaluate((el, tone) => {
+        const probe = document.createElement('span')
+        probe.style.color = `var(--mrr-tone-${tone})`
+        el.appendChild(probe)
+        const expected = getComputedStyle(probe).color
+        probe.remove()
+        return getComputedStyle(el).borderLeftColor === expected && el.scrollWidth <= el.clientWidth + 1
+      }, tone)).toBe(true)
+    }
+  }
+  await cards.last().getByText('查看检测详情', { exact: true }).click()
+  await expect(cards.last().locator('.detail-json')).toContainText('"observed": "critical"')
+})
+
+test('完整性覆盖率按比例显示，刷新失败后隐藏旧快照并支持重试', async ({ page }) => {
+  await page.goto('/operations-center?tab=integrity')
+  const panel = page.getByRole('tabpanel', { name: '病案数据完整性' })
+  await expect(panel.getByText('96.88%', { exact: true }).first()).toBeVisible()
+  await expect(panel.getByText('75.00%', { exact: true })).toBeVisible()
+  await page.route('**/api/v1/operations/integrity', route => route.fulfill({ status: 500, json: { code: 500, message: 'synthetic error' } }))
+  await panel.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(panel.getByText('完整性快照读取失败')).toBeVisible()
+  await expect(panel.getByText('75.00%', { exact: true })).toHaveCount(0)
+  await page.unroute('**/api/v1/operations/integrity')
+  await panel.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(panel.getByText('75.00%', { exact: true })).toBeVisible()
+})
+
+test('运维筛选和 Nginx 命令在四档宽度内不遮挡', async ({ page }) => {
+  await page.goto('/operations-center')
+  const ranges = page.getByRole('radiogroup', { name: '熔断事件时间范围' })
+  await expect(ranges).toBeVisible()
+  await expect(page.locator('.nginx-config-status .mrr-status-tag')).toBeVisible()
+
+  for (const width of [1440, 1100, 760, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    if (width === 390) {
+      await page.getByRole('button', { name: '展开历史与网关详情' }).click()
+    }
+    await expect(ranges).toBeVisible()
+    await expect(page.locator('.nginx-config-status .mrr-status-tag')).toBeVisible()
+    await expect.poll(() => page.evaluate(() => {
+      function clean(root: string, selector: string, count: number) {
+        const host = document.querySelector(root)!
+        const box = host.getBoundingClientRect()
+        const controls = Array.from(host.querySelectorAll(selector), el => el.getBoundingClientRect())
+        return controls.length === count && controls.every((a, index) =>
+          a.width > 0 && a.left >= box.left - 1 && a.right <= box.right + 1
+          && controls.slice(index + 1).every(b => Math.min(a.right, b.right) - Math.max(a.left, b.left) <= 1
+            || Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) <= 1))
+      }
+
+      return clean('.circuit-history-filters', '.el-segmented, .el-select, .mrr-filter-bar__actions > button', 5)
+        && clean('.nginx-actions', 'button', 4)
+    }), { message: `${width}px：同组控件不得重叠或越出容器` }).toBe(true)
+  }
+})
+
+test('诊断与维护独立挂载，切换保留查询与历史，不自动执行操作', async ({ page }) => {
+  const requests: string[] = []
+  page.on('request', (request) => {
+    if (/\/api\/v1\/operations\/(?:maintenance|permission-matrix|diagnostics)/.test(request.url())) {
+      requests.push(`${request.method()} ${new URL(request.url()).pathname.replace(/^\/proxy\//, '/')}`)
+    }
+  })
+  await page.goto('/operations-center?search=sample&tab=overview')
+  const workspace = page.locator('[data-workspace-switch="operations"]')
+  await expect(page.getByRole('button', { name: '刷新看板' })).toBeEnabled()
+  await expect(page.locator('#tab-maintenance, #tab-permissions')).toHaveCount(0)
+  expect(requests).toEqual([])
+  await workspace.getByText('维护操作').click()
+  await expect(page.getByRole('tab', { name: '维护模式' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('#tab-overview, #tab-diagnostics')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '一键全面体检' })).toHaveCount(0)
+  await expect.poll(() => requests).toContain('GET /api/v1/operations/maintenance')
+  await page.getByRole('tab', { name: '权限矩阵' }).click()
+  await expect(page).toHaveURL(/search=sample&tab=permissions/)
+  await expect.poll(() => requests).toContain('GET /api/v1/operations/permission-matrix')
+  await page.goBack()
+  await expect(page.getByRole('tab', { name: '运维总览' })).toHaveAttribute('aria-selected', 'true')
+  await page.goForward()
+  await expect(page.getByRole('tab', { name: '权限矩阵' })).toHaveAttribute('aria-selected', 'true')
+  expect(requests.every(request => request.startsWith('GET '))).toBe(true)
+})
+
+test('后台任务刷新会重新取全局统计，列表状态和范围显示中文', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  let updated = false
+  let summaries = 0
+  await page.route(overviewUrl, async (route) => {
+    const data = snapshot('READ_WRITE')
+    summaries++
+    data.taskSummary.active = updated ? 0 : 1
+    data.taskSummary.counts.SUCCESS = updated ? 201 : 200
+    await route.fulfill({ json: { code: 200, data } })
+  })
+  await page.route('**/api/v1/operations/exports*', route => route.fulfill({
+    json: { code: 200, data: [{ id: 'synthetic', scope: 'WHOLE_ARCHIVE', format: 'ZIP', status: updated ? 'SUCCESS' : 'PROCESSING', planned_count: 1, processed_count: updated ? 1 : 0 }] },
+  }))
+  await page.goto('/operations-center?tab=tasks')
+  const summary = page.locator('.task-summary')
+  await expect(summary.getByText('200', { exact: true })).toBeVisible()
+  const row = page.locator('.job-table .el-table__row').first()
+  await expect(row).toContainText('整份病案')
+  await expect(row).toContainText('处理中')
+  updated = true
+  await page.locator('.toolbar-row:visible').getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(row).toContainText('已完成')
+  await expect(summary.getByText('201', { exact: true })).toBeVisible()
+  expect(summaries).toBe(2)
+})
+
+test('修改诊断目标后丢弃原请求，允许重新诊断', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const endpoint = '**/api/v1/operations/image-source*'
+  await page.route(endpoint, async (route) => {
+    const response = await route.fetch()
+    await gate
+    await route.fulfill({ response })
+  }, { times: 1 })
+  await page.goto('/operations-center?tab=image')
+  const id = page.locator('.diagnosis-form .el-input-number input')
+  const start = page.getByRole('button', { name: '开始诊断' })
+  await id.fill('1')
+  const first = page.waitForRequest(endpoint)
+  await start.click()
+  await first
+  await id.fill('2')
+  await id.blur()
+  const complete = page.waitForResponse(endpoint)
+  release()
+  await complete
+  await expect(start).toBeEnabled()
+  await expect(page.getByText('找到图片', { exact: true })).toHaveCount(0)
+  await start.click()
+  await expect(page.getByText('未找到图片', { exact: true })).toBeVisible()
+  await expect(page.getByText(/本次诊断目标.*图片 ID 2/)).toBeVisible()
+})
+
+test('只读账号不能通过深链接打开编辑或影像诊断', async ({ page }) => {
+  const permissions = ['system:read', 'role:read']
+  const profile = { id: 72, username: 'synthetic-review', roleCode: 'DOCTOR', status: 'active', permissions, mustChangePassword: false }
+  await isolateLocalVisualSettings(page)
+  await page.addInitScript((user) => {
+    localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
+      app: { enablePermission: true, enableMotion: false },
+      menu: { mode: 'single' },
+    }))
+    localStorage.setItem('mrr:auth:schema-version', '1')
+    localStorage.setItem('mrr:auth:token', 'synthetic-review-token')
+    localStorage.setItem('mrr:auth:account', user.username)
+    localStorage.setItem('mrr:auth:profile', JSON.stringify(user))
+    localStorage.setItem('mrr:auth:permissions', JSON.stringify(user.permissions))
+  }, profile)
+  await page.route('**/api/v1/auth/me', route => route.fulfill({ json: { code: 200, data: profile } }))
+  const writes: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('/image-source') || (request.url().includes('/roles') && request.method() !== 'GET')) {
+      writes.push(request.method())
+    }
+  })
+  await page.goto('/permissions')
+  await expect(page.getByText(/仅可查看权限/)).toBeVisible()
+  await expect(page.locator('[data-edit-role]')).toHaveCount(0)
+  const expand = page.getByRole('button', { name: '查看全部权限' })
+  await expand.press('Enter')
+  await expect(page.locator('.role-card.admin .permission-groups')).toBeVisible()
+  await page.goto('/operations-center?tab=image')
+  await expect(page.getByRole('button', { name: '刷新看板' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '开始诊断' })).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: '操作审计' })).toHaveCount(0)
+  expect(writes).toEqual([])
+})
+
+test('窄屏按需打开运行历史，键盘可收起，异常提示始终可用', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 375, height: 900 })
+  await page.goto('/operations-center')
+  const metrics = page.locator('.overview-metrics .mrr-metric-card')
+  await expect(metrics).toHaveCount(4)
+  await expect.poll(() => metrics.evaluateAll(cards => new Set(cards.map(card => card.getBoundingClientRect().y)).size)).toBe(2)
+  const history = page.getByRole('region', { name: '运行历史排查区' })
+  await expect(page.locator('[aria-label=运行历史排查区]')).toHaveCount(0)
+  await page.locator('.investigation-grid').getByRole('button', { name: /运行历史/ }).click()
+  await expect(history).toBeFocused()
+  const collapse = page.getByRole('button', { name: '收起历史与网关详情' })
+  await collapse.press('Enter')
+  await expect(page.locator('[aria-label=运行历史排查区]')).toBeHidden()
+  await expect(page.locator('[aria-label=运行历史排查区]')).toHaveCount(1)
+  await expect(page.getByRole('button', { name: '展开历史与网关详情' })).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByText('待处理问题', { exact: true })).toBeVisible()
 })

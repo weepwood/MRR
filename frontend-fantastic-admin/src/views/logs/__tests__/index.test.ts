@@ -82,7 +82,7 @@ const stubs = {
   'el-table': { props: ['data'], template: '<div class="rows">{{ (data || []).map(row => row.requestId).join(",") }}<slot /></div>' },
   'el-table-column': true,
   'el-pagination': true,
-  'el-dialog': { props: ['modelValue'], template: '<div v-if="modelValue" class="dialog"><slot /></div>' },
+  'MrrDialog': { props: ['modelValue'], template: '<div v-if="modelValue" class="dialog"><slot /></div>' },
   'el-descriptions': { template: '<div class="descriptions"><slot /></div>' },
   'el-descriptions-item': { props: ['label'], template: '<div class="desc-item" :data-label="label"><slot /></div>' },
   'el-alert': { props: ['title'], template: '<div class="alert">{{ title }}</div>' },
@@ -151,22 +151,22 @@ describe('日志管理', () => {
 
     routeState.route!.path = '/logs'
     await flushPromises()
-    expect(api.searchSystemLogs).toHaveBeenLastCalledWith({ page: 1, size: 20, keyword: 'req-500-001' }, 'demo-token')
+    expect(api.searchSystemLogs).toHaveBeenLastCalledWith({ page: 1, size: 20, keyword: 'req-500-001' }, 'demo-token', expect.objectContaining({ signal: expect.any(AbortSignal), silent: false }))
 
     await wrapper.get('[data-action="reset"]').trigger('click')
     await flushPromises()
     expect(routeState.route!.query.requestId).toBeUndefined()
-    expect(api.searchSystemLogs).toHaveBeenLastCalledWith({ page: 1, size: 20 }, 'demo-token')
+    expect(api.searchSystemLogs).toHaveBeenLastCalledWith({ page: 1, size: 20 }, 'demo-token', expect.objectContaining({ signal: expect.any(AbortSignal), silent: false }))
   })
 
   it('首次打开追踪链接后重置可恢复全部日志', async () => {
     routeState.route!.query = { requestId: 'req-500-001' }
     const wrapper = openPage()
     await flushPromises()
-    expect(api.searchSystemLogs).toHaveBeenCalledExactlyOnceWith({ page: 1, size: 20, keyword: 'req-500-001' }, 'demo-token')
+    expect(api.searchSystemLogs).toHaveBeenCalledExactlyOnceWith({ page: 1, size: 20, keyword: 'req-500-001' }, 'demo-token', expect.objectContaining({ signal: expect.any(AbortSignal), silent: false }))
     await wrapper.get('[data-action="reset"]').trigger('click')
     await flushPromises()
-    expect(api.searchSystemLogs).toHaveBeenLastCalledWith({ page: 1, size: 20 }, 'demo-token')
+    expect(api.searchSystemLogs).toHaveBeenLastCalledWith({ page: 1, size: 20 }, 'demo-token', expect.objectContaining({ signal: expect.any(AbortSignal), silent: false }))
   })
 
   it('列表正常渲染且头部显示自动刷新说明', async () => {
@@ -196,6 +196,23 @@ describe('日志管理', () => {
     expect(api.searchSystemLogs).toHaveBeenCalledTimes(2)
     expect(wrapper.find('.loading').exists()).toBe(false)
     expect(wrapper.text()).toContain('上次')
+  })
+
+  it('自动刷新不提交未确认的关键字草稿', async () => {
+    vi.useFakeTimers({ shouldClearNativeTimers: true })
+    const wrapper = openPage()
+    await vi.advanceTimersByTimeAsync(0)
+    const state = setupState(wrapper)
+    const query = state.query as { keyword: string }
+    query.keyword = 'applied-synthetic'
+    await (state.handleSearch as () => Promise<void>)()
+    query.keyword = 'draft-synthetic'
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(api.searchSystemLogs.mock.lastCall?.[0]).toMatchObject({ keyword: 'applied-synthetic', page: 1 })
+    expect(api.searchSystemLogs.mock.lastCall?.[2]).toMatchObject({ silent: true })
+    expect(query.keyword).toBe('draft-synthetic')
+    await (state.handleSearch as () => Promise<void>)()
+    expect(api.searchSystemLogs.mock.lastCall?.[0]).toMatchObject({ keyword: 'draft-synthetic', page: 1 })
   })
 
   it('静默刷新失败保留旧数据，不进错误态', async () => {

@@ -225,7 +225,7 @@ onBeforeUnmount(reset)
           </el-button>
         </div>
         <AppError v-if="failed" size="compact" message="影像列表读取失败，请重试" @retry="retryPage" />
-        <el-skeleton v-else-if="busy" :rows="3" animated />
+        <AppLoading v-else-if="busy" type="text" :rows="3" />
         <div v-else ref="listRegion" class="scan-list" role="group" aria-label="有效影像列表" @keydown="navigateList">
           <button v-for="(row, index) in rows" :key="Number(row.id)" type="button" class="scan-row" :data-scan-id="row.id" :aria-pressed="selectedId === Number(row.id)" @click="selectRow(index)">
             <span>第 {{ row.pages ?? '—' }} 页</span>

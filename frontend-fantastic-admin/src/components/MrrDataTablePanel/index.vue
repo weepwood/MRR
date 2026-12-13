@@ -266,6 +266,13 @@ watch(() => props.resultKey, (next, previous) => {
 }
 
 .mrr-data-table-panel--quiet .mrr-data-table-panel__content {
+  --mrr-panel-table-radius: 0px;
+  --mrr-panel-table-header-height: 36px;
+  --mrr-panel-table-row-height: 52px;
+  --mrr-panel-table-cell-inset: var(--mrr-card-inset);
+  --mrr-panel-table-header-bg: var(--mrr-card);
+  --mrr-panel-table-header-border: 1px;
+
   padding-block: 0;
   padding-inline: 0;
 }
@@ -274,17 +281,18 @@ watch(() => props.resultKey, (next, previous) => {
   --el-table-header-bg-color: var(--mrr-card);
   --el-table-border-color: var(--mrr-shell-divider);
 
-  border-radius: 0;
+  border-radius: var(--mrr-panel-table-radius);
 }
 
 .mrr-data-table-panel--quiet .mrr-data-table-panel__content :deep(.el-table th.el-table__cell) {
-  height: 36px;
-  background: var(--mrr-card);
-  border-top: 1px solid var(--mrr-shell-divider);
+  height: var(--mrr-panel-table-header-height);
+  padding-block: 5px;
+  background: var(--mrr-panel-table-header-bg);
+  border-top: var(--mrr-panel-table-header-border) solid var(--mrr-shell-divider);
 }
 
 .mrr-data-table-panel--quiet .mrr-data-table-panel__content :deep(.el-table td.el-table__cell) {
-  height: 52px;
+  height: var(--mrr-panel-table-row-height);
 }
 
 /* A row owns one opaque surface, including sticky operation cells. Element
@@ -314,7 +322,7 @@ watch(() => props.resultKey, (next, previous) => {
 }
 
 .mrr-data-table-panel--quiet .mrr-data-table-panel__content :deep(.el-table tr > .el-table__cell:first-child:not(.is-center) > .cell) {
-  padding-left: var(--mrr-card-inset);
+  padding-left: var(--mrr-panel-table-cell-inset);
 }
 
 .mrr-data-table-panel--quiet .mrr-data-table-panel__content :deep(.el-table__inner-wrapper::before) {
@@ -335,8 +343,8 @@ watch(() => props.resultKey, (next, previous) => {
 }
 
 @media (max-width: 760px) {
-  .mrr-data-table-panel--quiet .mrr-data-table-panel__content :deep(.el-table tr > .el-table__cell:first-child:not(.is-center) > .cell) {
-    padding-left: var(--mrr-card-inset-compact);
+  .mrr-data-table-panel--quiet .mrr-data-table-panel__content {
+    --mrr-panel-table-cell-inset: var(--mrr-card-inset-compact);
   }
 }
 

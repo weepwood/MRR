@@ -1,10 +1,12 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
 import ScanContent from '../index.vue'
 
 const api = vi.hoisted(() => ({ getReviewImage: vi.fn() }))
 vi.mock('@/api/modules/classification', () => api)
-vi.mock('@/store/modules/user', () => ({ useUserStore: () => ({ token: 'synthetic' }) }))
+const session = reactive({ token: 'synthetic', sessionEpoch: 1, isSessionVerified: true })
+vi.mock('@/store/modules/user', () => ({ useUserStore: () => session }))
 const image = () => new Blob(['image'], { type: 'image/png' })
 const stubs = { 'el-button': { props: ['disabled'], template: '<button :disabled="disabled"><slot /></button>' } }
 function viewer(scanId: number) {
@@ -17,6 +19,7 @@ describe('受控影像原图读取', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    session.isSessionVerified = true
     vi.stubGlobal('URL', class extends URL {
       static createObjectURL = create
       static revokeObjectURL = revoke
@@ -135,6 +138,20 @@ describe('受控影像原图读取', () => {
     await flushPromises()
     expect(api.getReviewImage).toHaveBeenCalledTimes(2)
     expect(wrapper.get('img').attributes('src')).toBe('blob:synthetic-image')
+    wrapper.unmount()
+  })
+
+  it('同token新会话立即释放原图，旧实例不得重新请求', async () => {
+    api.getReviewImage.mockResolvedValue(image())
+    const wrapper = viewer(1)
+    await flushPromises()
+    session.sessionEpoch++
+    await flushPromises()
+    expect(revoke).toHaveBeenCalledWith('blob:synthetic-image')
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    expect(wrapper.find('img').exists()).toBe(false)
+    await wrapper.setProps({ scanId: 2 })
+    expect(api.getReviewImage).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 

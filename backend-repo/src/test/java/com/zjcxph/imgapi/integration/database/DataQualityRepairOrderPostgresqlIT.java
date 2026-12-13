@@ -24,6 +24,16 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
     @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     @Test
+    void approvalRechecksImplicitShelfAgainstNewExplicitClaim() {
+        var service = service(true);
+        var order = service.propose(fixture(), 11L);
+        jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000045','07654321')");
+        assertThatThrownBy(() -> service.approve(order.id(),12L)).hasMessageContaining("候选主档");
+        assertThat(service.get(order.id()).status()).isEqualTo("PROPOSED");
+        assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,order.scanId())).isNull();
+    }
+
+    @Test
     void approvalRequiresSeparateActorAndRechecksCurrentCandidate() {
         long issue = fixture();
         var service = service(true);
@@ -31,6 +41,8 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
         assertThatThrownBy(() -> service.approve(order, 11L)).hasMessageContaining("不同");
         assertThat(service.approve(order, 12L).status()).isEqualTo("APPROVED");
         assertThat(service.get(order).approvedBy()).isEqualTo(12L);
+        assertThat(service.list(null, issue, null, 12L).compensationHints())
+                .containsEntry(Long.toString(order), "RELINK");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_data_quality_repair_event WHERE order_id=?", Long.class, order)).isEqualTo(2L);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mr_scan WHERE bah='7654321' AND archive_id IS NULL", Long.class)).isEqualTo(1L);
     }
@@ -58,9 +70,23 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
         assertThat(service.verify(order, 13L).status()).isEqualTo("VERIFIED");
         assertThatThrownBy(() -> service.compensate(order, 12L)).hasMessageContaining("重新关联");
         jdbc.update("INSERT INTO app.mr_archive(bah) VALUES ('7654321')");
+        assertThat(service.list(null, null, null, 12L).compensationHints())
+                .containsEntry(Long.toString(order), "CONDITIONAL");
         assertThat(service.compensate(order, 12L).status()).isEqualTo("COMPENSATED");
         assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?", Long.class, approved.scanId())).isNull();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_data_quality_repair_event WHERE order_id=?", Long.class, order)).isEqualTo(5L);
+    }
+
+    @Test
+    void previewRechecksExplicitShelfAndDoesNotAuthorizeAnOutdatedApproval() {
+        long issue = fixture();
+        var service = service(true);
+        var order = service.approve(service.propose(issue, 11L).id(), 12L);
+        jdbc.update("UPDATE app.mr_scan SET sjh='07654321' WHERE id=?", order.scanId());
+        assertThat(service.list(null, issue, null, 12L).compensationHints())
+                .containsEntry(Long.toString(order.id()), "SHELF");
+        assertThatThrownBy(() -> service.apply(order.id(), 12L)).isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+        assertThat(service.get(order.id()).status()).isEqualTo("APPROVED");
     }
 
     @Test
@@ -77,7 +103,7 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
         };
         var failing = new DataQualityRepairOrderService(failingJdbc,
                 new DataQualityServiceImpl(jdbc,new SimpleMeterRegistry()),
-                mock(DeploymentReadinessService.class),mock(MaintenanceModeService.class),true, org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class));
+                mock(DeploymentReadinessService.class),mock(MaintenanceModeService.class),true, org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class), org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class));
         var tx = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
         tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_NESTED);
         assertThatThrownBy(() -> tx.execute(status -> failing.apply(order.id(),12L)))
@@ -152,6 +178,8 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
         assertThat(service.list(null,scanIssue,null,11L).orders()).extracting(DataQualityRepairOrderService.Order::id).containsExactly(scanOrder.id());
         assertThatThrownBy(()->service.approve(order.id(),11L)).hasMessageContaining("不同");
         service.approve(order.id(),12L);
+        assertThat(service.list(null, issue, null, 12L).compensationHints())
+                .containsEntry(Long.toString(order.id()), "RELINK");
         assertThat(service.apply(order.id(),12L).status()).isEqualTo("APPLIED");
         assertThat(service.verify(order.id(),13L).status()).isEqualTo("VERIFIED");
         assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_archive_box_record WHERE id=?",Long.class,box)).isEqualTo(target);
@@ -181,6 +209,77 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
         assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_archive_box_record WHERE id=?",Long.class,box)).isNull();
     }
 
+    @Test
+    void patientReviewReusesOrdersButCannotApplyMedicalLink() {
+        long archive=jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000001','456') RETURNING id",Long.class);
+        int patient=jdbc.queryForObject("INSERT INTO app.mr_patient(bah,sjh,name) VALUES ('10000001','000456','Synthetic') RETURNING id",Integer.class);
+        var reviewRef=java.util.UUID.randomUUID();
+        var service=service(true);
+        assertThatThrownBy(()->service.proposePatientReview(patient,archive,reviewRef,11L)).hasMessageContaining("关闭");
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"patientReviewEnabled",true);
+        assertThatThrownBy(()->service.proposePatientReview(patient,archive+1,reviewRef,11L)).hasMessageContaining("候选");
+        assertThatThrownBy(()->service.proposePatientReview(patient,archive,reviewRef,11L)).hasMessageContaining("材料");
+        var material=service.attestPatientReviewMaterial(patient,archive,java.util.UUID.randomUUID(),"a".repeat(64),11L);
+        assertThatThrownBy(()->service.proposePatientReview(patient,archive,material,12L)).hasMessageContaining("核实人");
+        var order=service.proposePatientReview(patient,archive,material,11L);
+        assertThat(order.entityType()).isEqualTo("mr_patient");
+        assertThat(order.entityId()).isEqualTo(Integer.toString(patient));
+        assertThat(order.issueId()).isNull();
+        assertThat(order.scanId()).isNull();
+        assertThat(order.censusJobId()).isNull();
+        assertThat(order.status()).isEqualTo("PROPOSED");
+        assertThatThrownBy(()->service.proposePatientReview(patient,archive,material,11L)).hasMessageContaining("有效修复工单");
+        assertThatThrownBy(()->service.approve(order.id(),12L)).hasMessageContaining("患者复核");
+        assertThatThrownBy(()->service.approvePatientReview(order.id(),archive,material,11L)).hasMessageContaining("不同");
+        assertThatThrownBy(()->service.approvePatientReview(order.id(),archive,java.util.UUID.randomUUID(),12L)).hasMessageContaining("复核引用");
+        assertThat(service.approvePatientReview(order.id(),archive,material,12L).status()).isEqualTo("APPROVED");
+        assertThatThrownBy(()->service.apply(order.id(),12L)).hasMessageContaining("正式关联尚未开放");
+        assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_patient WHERE id=?",Long.class,patient)).isNull();
+        assertThat(service.events(order.id(),0)).extracting(DataQualityRepairOrderService.Event::action).containsExactly("PROPOSED","APPROVED");
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"patientReviewEnabled",false);
+        assertThat(service.cancel(order.id(),12L).status()).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void patientReviewRejectsStaleEvidenceAndKeepsOriginalSource() {
+        long archive=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('123') RETURNING id",Long.class);
+        int patient=jdbc.queryForObject("INSERT INTO app.mr_patient(bah,name) VALUES ('123','Synthetic') RETURNING id",Integer.class);
+        var ref=java.util.UUID.randomUUID();
+        var service=service(true);
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"patientReviewEnabled",true);
+        var material=service.attestPatientReviewMaterial(patient,archive,ref,"a".repeat(64),11L);
+        var order=service.proposePatientReview(patient,archive,material,11L);
+        jdbc.update("UPDATE app.mr_patient SET name='Changed synthetic' WHERE id=?",patient);
+        assertThatThrownBy(()->service.approvePatientReview(order.id(),archive,material,12L)).hasMessageContaining("证据已变化");
+        assertThat(service.get(order.id()).status()).isEqualTo("PROPOSED");
+        assertThat(service.events(order.id(),0)).extracting(DataQualityRepairOrderService.Event::action).containsExactly("PROPOSED");
+        assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_patient WHERE id=?",Long.class,patient)).isNull();
+        service.cancel(order.id(),11L);
+        assertThatThrownBy(()->service.proposePatientReview(patient,archive,material,11L)).hasMessageContaining("证据已变化");
+        var renewed=service.attestPatientReviewMaterial(patient,archive,ref,"b".repeat(64),11L);
+        var next=service.proposePatientReview(patient,archive,renewed,11L);
+        jdbc.update("INSERT INTO app.mr_patient(bah) VALUES ('000123')");
+        assertThatThrownBy(()->service.approvePatientReview(next.id(),archive,renewed,12L)).hasMessageContaining("候选");
+        assertThat(service.get(next.id()).status()).isEqualTo("PROPOSED");
+    }
+
+    @Test
+    void revokedPatientMaterialCannotAuthorizeReview() {
+        long archive=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('123') RETURNING id",Long.class);
+        int patient=jdbc.queryForObject("INSERT INTO app.mr_patient(bah) VALUES ('123') RETURNING id",Integer.class);
+        var service=service(true);
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"patientReviewEnabled",true);
+        assertThatThrownBy(()->service.attestPatientReviewMaterial(patient,archive,java.util.UUID.randomUUID(),"invalid",11L)).hasMessageContaining("材料");
+        var ref=service.attestPatientReviewMaterial(patient,archive,java.util.UUID.randomUUID(),"a".repeat(64),11L);
+        var order=service.proposePatientReview(patient,archive,ref,11L);
+        service.revokePatientReviewMaterial(ref,13L);
+        assertThatThrownBy(()->service.approvePatientReview(order.id(),archive,ref,12L)).hasMessageContaining("撤销");
+        assertThat(service.get(order.id()).status()).isEqualTo("PROPOSED");
+        service.cancel(order.id(),11L);
+        assertThatThrownBy(()->service.proposePatientReview(patient,archive,ref,11L)).hasMessageContaining("撤销");
+        assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_patient WHERE id=?",Long.class,patient)).isNull();
+    }
+
     private long boxIssue(long entity,String check,String type,String bah) {
         long run=jdbc.queryForObject("INSERT INTO app.mrr_data_quality_run(status,triggered_by) VALUES ('SUCCESS','test') RETURNING id",Long.class);
         return jdbc.queryForObject("""
@@ -191,7 +290,7 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
 
     private DataQualityRepairOrderService service(boolean enabled) {
         return new DataQualityRepairOrderService(jdbc, new DataQualityServiceImpl(jdbc, new SimpleMeterRegistry()),
-                mock(DeploymentReadinessService.class), mock(MaintenanceModeService.class), enabled, org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class));
+                mock(DeploymentReadinessService.class), mock(MaintenanceModeService.class), enabled, org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class), org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class));
     }
 
     private long fixture() {

@@ -4,7 +4,8 @@ import { effectScope, ref } from 'vue'
 import { setArchiveAccessMode } from '../../access-mode'
 import { useArchiveImages } from '../useArchiveImages'
 
-const { start, plan, stream, externalDownload, allowed, message } = vi.hoisted(() => ({
+const { query, start, plan, stream, externalDownload, allowed, message } = vi.hoisted(() => ({
+  query: vi.fn(),
   start: vi.fn(),
   plan: vi.fn(),
   stream: vi.fn(),
@@ -19,8 +20,8 @@ vi.mock('@/api/modules/external-archive', () => ({
   externalArchiveSession: { value: null },
   getExternalArchiveImages: vi.fn(),
 }))
-vi.mock('@/api/modules/image', () => ({ getImgByCode: vi.fn(), updateImageType: vi.fn() }))
-vi.mock('@/api/modules/search', () => ({ getPatientByBah: vi.fn(), getArchiveCasesByIdCard: vi.fn(), getArchiveCasesByToken: vi.fn() }))
+vi.mock('@/api/modules/image', () => ({ getImgByCode: query, updateImageType: vi.fn() }))
+vi.mock('@/api/modules/search', () => ({ getPatientByBah: vi.fn(), getPatientByArchive: vi.fn(), getArchiveCasesByIdCard: vi.fn(), getArchiveCasesByToken: vi.fn() }))
 vi.mock('@/utils/composables/useAuth', () => ({ default: () => ({ auth: () => allowed.value }) }))
 vi.mock('../useArchiveSearchHistory', () => ({
   addArchiveSearchHistory: vi.fn(),
@@ -57,6 +58,33 @@ describe('internal archive ZIP download', () => {
     expect(plan).not.toHaveBeenCalled()
     expect(stream).not.toHaveBeenCalled()
     expect(value.downloading.value).toBe(false)
+  })
+
+  it.each([
+    ['00000101', '', undefined],
+    ['10000001', '00000101', '00000101'],
+  ])('exports the loaded encounter %s despite pending search edits', async (bah, sjh, expectedShelf) => {
+    const value = archive()
+    value.searchBah.value = bah
+    value.searchSjh.value = sjh
+    query.mockResolvedValueOnce({ data: [{ id: 1, bah, sjh, img_url: '/synthetic.png' }] })
+    await value.loadImages()
+    expect(value.images.value).toHaveLength(1)
+    value.searchBah.value = '00000202'
+    value.searchSjh.value = ''
+    await value.handleDownload()
+    expect(start).toHaveBeenCalledExactlyOnceWith({ format: 'ZIP', bah, sjh: expectedShelf })
+  })
+
+  it('retains the shelf constraint when the lookup used only a shelf number', async () => {
+    const value = archive()
+    value.searchBah.value = ''
+    value.searchSjh.value = '00000101'
+    query.mockResolvedValueOnce({ data: [{ id: 1, bah: '101', sjh: '00000101', img_url: '/synthetic.png' }] })
+    await value.loadImages()
+    value.searchSjh.value = '00000202'
+    await value.handleDownload()
+    expect(start).toHaveBeenCalledExactlyOnceWith({ format: 'ZIP', bah: '101', sjh: '00000101' })
   })
 
   it('rejects missing download permission without requesting any export API', async () => {

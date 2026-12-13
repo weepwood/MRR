@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { MrrTableAction } from './types'
 import { computed, inject } from 'vue'
+import MrrCommandMenu from '@/components/MrrCommandMenu/index.vue'
 import { mrrDataTablePanelLoadingKey } from '../MrrDataTablePanel/context'
+import MrrTooltip from '../MrrTooltip/index.vue'
 
 const props = withDefaults(defineProps<{
   actions: MrrTableAction[]
@@ -67,22 +69,25 @@ defineExpose({ availableActions, inlineActions, overflowActions })
 
 <template>
   <div v-if="availableActions.length" class="mrr-table-actions" :class="{ 'mrr-table-actions--quiet': props.appearance === 'quiet' }" @click.stop>
-    <el-tooltip
+    <MrrTooltip
       v-for="action in inlineActions"
       :key="action.key"
       :content="actionTooltip(action)"
       placement="top"
-      :show-after="250"
-      :trigger-keys="[]"
-      trigger="hover"
     >
-      <span class="mrr-table-actions__button-wrap">
+      <span
+        v-if="panelLoading || action.disabled || action.loading"
+        class="mrr-table-actions__button-wrap"
+        :tabindex="action.disabled && action.disabledReason ? 0 : undefined"
+        :role="action.disabled && action.disabledReason ? 'group' : undefined"
+        :aria-label="action.disabled && action.disabledReason ? `${action.label}：${action.disabledReason}` : undefined"
+      >
         <el-button
           text
           circle
           :aria-label="action.label"
           :aria-busy="action.loading ? 'true' : 'false'"
-          :disabled="panelLoading || action.disabled || action.loading"
+          disabled
           :loading="action.loading"
           class="mrr-table-actions__button"
           :class="`mrr-table-actions__button--${action.tone || 'default'}`"
@@ -91,15 +96,24 @@ defineExpose({ availableActions, inlineActions, overflowActions })
           <FaIcon v-if="!action.loading" :name="action.icon" />
         </el-button>
       </span>
-    </el-tooltip>
+      <el-button
+        v-else
+        text
+        circle
+        :aria-label="action.label"
+        aria-busy="false"
+        class="mrr-table-actions__button"
+        :class="`mrr-table-actions__button--${action.tone || 'default'}`"
+        @click="handleAction(action)"
+      >
+        <FaIcon :name="action.icon" />
+      </el-button>
+    </MrrTooltip>
 
-    <el-dropdown
+    <MrrCommandMenu
       v-if="overflowActions.length"
-      trigger="click"
-      placement="bottom-end"
       :teleported="true"
       :popper-class="props.appearance === 'quiet' ? 'mrr-table-action-menu--quiet' : undefined"
-      :show-arrow="props.appearance !== 'quiet'"
       :disabled="panelLoading"
       :hide-on-click="true"
       @command="handleOverflowCommand"
@@ -116,14 +130,14 @@ defineExpose({ availableActions, inlineActions, overflowActions })
       </el-button>
 
       <template #dropdown>
-        <el-dropdown-menu class="mrr-table-actions__menu">
+        <el-dropdown-menu>
           <el-dropdown-item
             v-for="action in overflowActions"
             :key="action.key"
             :command="action.key"
             :disabled="panelLoading || action.disabled || action.loading"
             :title="action.disabledReason || action.label"
-            :class="[`mrr-table-actions__menu-item--${action.tone || 'default'}`]"
+            :data-menu-tone="action.tone || 'default'"
           >
             <FaIcon :name="action.icon" class="mrr-table-actions__menu-icon" />
             <span>{{ action.label }}</span>
@@ -131,7 +145,7 @@ defineExpose({ availableActions, inlineActions, overflowActions })
           </el-dropdown-item>
         </el-dropdown-menu>
       </template>
-    </el-dropdown>
+    </MrrCommandMenu>
   </div>
 </template>
 
@@ -148,6 +162,12 @@ defineExpose({ availableActions, inlineActions, overflowActions })
 
 .mrr-table-actions__button-wrap {
   display: inline-flex;
+}
+
+.mrr-table-actions__button-wrap:focus-visible {
+  outline: 2px solid var(--mrr-ring);
+  outline-offset: 2px;
+  border-radius: var(--mrr-radius-sm);
 }
 
 .mrr-table-actions__button {
@@ -187,62 +207,6 @@ defineExpose({ availableActions, inlineActions, overflowActions })
   background: color-mix(in srgb, var(--mrr-destructive) 10%, var(--mrr-card));
 }
 
-.mrr-table-actions__button--more {
-  color: var(--mrr-muted-foreground);
-  background: transparent;
-}
-
-.mrr-table-actions__button--more:hover,
-.mrr-table-actions__button--more:focus-visible {
-  background: var(--mrr-muted);
-}
-
-.mrr-table-actions__button:focus-visible {
-  /* --mrr-ring 在 browser-compatibility.css 里已被重设为 var(--color-primary)，
-   * 这里不能再自算 color-mix，否则 86 上整条 outline 失效、键盘焦点完全不可见。 */
-  outline: 2px solid var(--mrr-ring);
-  outline-offset: 2px;
-}
-
-.mrr-table-actions__button.is-disabled {
-  opacity: 0.48;
-}
-
-:global(.mrr-table-actions__menu) {
-  min-width: 168px;
-  padding: 8px;
-}
-
-:global(.mrr-table-actions__menu .el-dropdown-menu__item) {
-  gap: var(--mrr-space-2);
-}
-
-:global(.mrr-table-actions__menu-item--danger) {
-  color: var(--mrr-destructive) !important;
-}
-
-:global(.mrr-table-actions__menu-item--warning) {
-  color: var(--el-color-warning-dark-2) !important;
-}
-
-:global(.mrr-table-actions__menu-item--success) {
-  color: var(--el-color-success) !important;
-}
-
-.mrr-table-actions__menu-icon {
-  flex: 0 0 auto;
-  font-size: 17px;
-}
-
-.mrr-table-actions__menu-loading {
-  margin-left: auto;
-  animation: mrr-table-actions-spin var(--mrr-motion-loop) linear infinite;
-}
-
-@keyframes mrr-table-actions-spin {
-  to { transform: rotate(360deg); }
-}
-
 /* Chrome 86 回退：4 个 tone 变体的底色在 86 上会整条失效，行内按钮只剩 16px 图标，
  * 可点区域与操作类型都不再可辨。复用 tones.css 的 tone-soft（已有静态定义）。 */
 @supports not (color: color-mix(in srgb, #000 50%, #fff)) {
@@ -265,6 +229,36 @@ defineExpose({ availableActions, inlineActions, overflowActions })
   .mrr-table-actions__button--danger {
     background: var(--mrr-tone-danger-soft);
   }
+}
+
+.mrr-table-actions__button--more {
+  color: var(--mrr-muted-foreground);
+  background: transparent;
+}
+
+.mrr-table-actions__button--more:hover,
+.mrr-table-actions__button--more:focus-visible {
+  background: var(--mrr-muted);
+}
+
+.mrr-table-actions__button:focus-visible {
+  /* --mrr-ring 在 browser-compatibility.css 里已被重设为 var(--color-primary)，
+   * 这里不能再自算 color-mix，否则 86 上整条 outline 失效、键盘焦点完全不可见。 */
+  outline: 2px solid var(--mrr-ring);
+  outline-offset: 2px;
+}
+
+.mrr-table-actions__button.is-disabled {
+  opacity: 0.48;
+}
+
+.mrr-table-actions__menu-loading {
+  margin-left: auto;
+  animation: mrr-table-actions-spin var(--mrr-motion-loop) linear infinite;
+}
+
+@keyframes mrr-table-actions-spin {
+  to { transform: rotate(360deg); }
 }
 
 /* Quiet rows: same footprint and icon weight; destructive/approval colors remain semantic. */

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { BAHImageData, BAHRecord } from '@/api/types'
+import type { PatientSearchRecord } from '@/api/modules/search'
+import type { BAHImageData } from '@/api/types'
 import { ElMessage } from 'element-plus'
 import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue'
 import { getImgApiByBah, updateImageType } from '@/api/modules/image'
@@ -7,9 +8,11 @@ import { getBAHByIdCard } from '@/api/modules/search'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
+import MrrTooltip from '@/components/MrrTooltip/index.vue'
 import { getMedicalRecordTypeLabel, MEDICAL_RECORD_TYPE_CODES } from '@/constants/medical-record-types'
 import { Z_INDEX } from '@/constants/z-index'
-import { isMotionEnabled } from '@/utils/motion-preference'
+import { observeImageEncounter, readEncounterIdentity } from '@/utils/encounter-read-identity'
+import ThumbWindow from './ThumbWindow.vue'
 
 defineOptions({ name: 'ScanImgPage' })
 
@@ -36,6 +39,7 @@ const searchBah = ref('')
 const initDone = ref(false)
 let disposed = false
 let imageRequestId = 0
+let idLookupVersion = 0
 
 // ==================== 身份证相关 ====================
 const idCardParam = computed(() => props.idCard)
@@ -52,28 +56,19 @@ const endBah = ref('00855320')
 const contentNotice = ref(`查询 2018 - 2020 期间的住院记录，目前可访问的病案区间为 [${startBah.value}, ${endBah.value}]`)
 
 // ==================== 身份证查询 ====================
-const idSearchResults = ref<BAHRecord[]>([])
+const idSearchResults = ref<PatientSearchRecord[]>([])
 const idSearchLoading = ref(false)
-const selectedRecord = ref<BAHRecord | null>(null)
+const selectedRecord = ref<PatientSearchRecord | null>(null)
 
 // ==================== 图片查看器 ====================
 const selectedImageIndex = ref(0)
 // @ts-expect-error 仅在模板中通过 ref="viewerContainer" 绑定，脚本内不直接读取
 const viewerContainer = ref<HTMLElement | null>(null)
-const thumbsContainer = ref<HTMLElement | null>(null)
+const thumbWindow = ref<{ reveal: (index: number, focus?: boolean) => void, containsFocus: () => boolean | undefined }>()
 // @ts-expect-error 仅在模板中通过 ref="viewerSplitRef" 绑定，脚本内不直接读取
 const viewerSplitRef = ref<HTMLElement | null>(null)
-const thumbRefs = ref<(HTMLElement | null)[]>([])
-
-// ==================== 布局和视图模式 ====================
-const thumbsPaneMin = 130
-const gridGap = 8
-const singleThumbMinWidth = 130
-const thumbsPaneWidth = ref(200)
 const THUMBS_VIEW_MODE_KEY = 'pmr.thumbsViewMode'
 const thumbsViewMode = ref<'icons' | 'details'>('icons')
-const LAYOUT_MODE_KEY = 'pmr.thumbsLayoutMode'
-const thumbsLayoutMode = ref<'grid-1' | 'grid-2' | 'grid-3'>('grid-1')
 
 // ==================== 类型选择器 ====================
 const showTypePicker = ref(false)
@@ -113,12 +108,6 @@ const filteredImages = computed(() =>
 
 const isLoading = computed(() => loading.value)
 
-const thumbsPaneMax = computed(() => singleThumbMinWidth * 3 + gridGap * 2 + 16)
-const thumbsColumns = computed(() => {
-  const c = Math.floor(thumbsPaneWidth.value / singleThumbMinWidth)
-  return Math.min(3, Math.max(1, c))
-})
-
 const typeDisplayList = computed(() => {
   const counts = new Map<number, number>()
   for (const img of images.value) {
@@ -136,16 +125,14 @@ const isPreviewOpen = ref(false)
 const previewCurrentIndex = ref(0)
 const currentPreviewImage = computed<GalleryImage | null>(() => filteredImages.value[previewCurrentIndex.value] || null)
 
-async function onViewerShow() {
+function onViewerShow() {
   isPreviewOpen.value = true
   previewCurrentIndex.value = selectedImageIndex.value
-  await preloadAroundIndex(previewCurrentIndex.value, 1)
 }
 
-async function onViewerSwitch(newIndex: number) {
+function onViewerSwitch(newIndex: number) {
   if (typeof newIndex === 'number' && Number.isFinite(newIndex)) {
     previewCurrentIndex.value = newIndex
-    await preloadAroundIndex(previewCurrentIndex.value, 1)
   }
 }
 
@@ -167,7 +154,13 @@ async function loadImages() {
   try {
     const response = await getImgApiByBah(searchBah.value)
     if (!isCurrent()) { return }
-    const rawList = Array.isArray(response.data) ? response.data : []
+    const rawList = response.data
+    if (!Array.isArray(rawList)) { throw new Error('影像响应格式异常') }
+    if (rawList.length && !observeImageEncounter(rawList, { bah: searchBah.value })) {
+      images.value = []
+      errorMsg.value = '影像编号与当前病案不一致，请重新核实'
+      return
+    }
     images.value = rawList.map((item: BAHImageData) => {
       // 优先使用 ossUrl，如果没有则使用 img_url
       const imageUrl = item?.ossUrl || item?.img_url || ''
@@ -175,10 +168,6 @@ async function loadImages() {
     })
     selectedType.value = 'all'
     selectedImageIndex.value = 0
-    await nextTick()
-    if (!isCurrent()) { return }
-    setupThumbObserver()
-    ensureCurrentImageBlob()
   }
   catch {
     if (isCurrent()) { errorMsg.value = '图片加载失败，请重试' }
@@ -190,32 +179,35 @@ async function loadImages() {
 
 async function searchByIdCard(idCard: string) {
   if (disposed || !idCard) { return }
+  const version = ++idLookupVersion
+  const current = () => !disposed && version === idLookupVersion
+  imageRequestId++
+  loading.value = false
   idSearchLoading.value = true
   idSearchResults.value = []
+  selectedRecord.value = null
+  searchBah.value = ''
   images.value = []
+  errorMsg.value = ''
   try {
     const res = await getBAHByIdCard(idCard)
-    if (disposed) { return }
+    if (!current()) { return }
     const data = res.data
     idSearchResults.value = Array.isArray(data) ? data : []
     // 优先自动选中在可访问区间内的第一条
-    const firstInRange = idSearchResults.value.find(r => isBahClickable(r.bah))
+    const firstInRange = idSearchResults.value.find(isRecordClickable)
     if (firstInRange) {
       selectRecord(firstInRange)
     }
-    else if (idSearchResults.value.length > 0) {
-      // 没有区间内的记录时，选第一条但不自动加载（可能无权限）
-      selectedRecord.value = idSearchResults.value[0]
-    }
   }
   catch {
-    if (!disposed) {
+    if (current()) {
       ElMessage.error('身份证查询失败，请检查网络')
       idSearchResults.value = []
     }
   }
   finally {
-    if (!disposed) {
+    if (current()) {
       idSearchLoading.value = false
       initDone.value = true
     }
@@ -223,8 +215,8 @@ async function searchByIdCard(idCard: string) {
 }
 
 // ==================== 选择和导航 ====================
-function selectRecord(rec: BAHRecord) {
-  if (disposed) { return }
+function selectRecord(rec: PatientSearchRecord) {
+  if (disposed || !isRecordClickable(rec)) { return }
   selectedRecord.value = rec
   searchBah.value = rec.bah || ''
   images.value = []
@@ -235,7 +227,9 @@ function selectRecord(rec: BAHRecord) {
 function selectImage(idx: number, source: 'keyboard' | 'click' = 'keyboard') {
   selectedImageIndex.value = idx
   hideTypePicker()
-  nextTick().then(() => scrollActiveThumbIntoView(source))
+  if (source === 'keyboard') {
+    thumbWindow.value?.reveal(idx, thumbWindow.value.containsFocus())
+  }
 }
 
 function goPrevImage() {
@@ -247,17 +241,6 @@ function goNextImage() {
   const total = filteredImages.value.length
   if (total === 0 || selectedImageIndex.value >= total - 1) { return }
   selectImage(selectedImageIndex.value + 1, 'keyboard')
-}
-
-function scrollActiveThumbIntoView(source: string = 'keyboard') {
-  const container = thumbsContainer.value
-  const idx = selectedImageIndex.value
-  const el = thumbRefs.value[idx]
-  if (!container || !el) { return }
-  if (thumbsColumns.value > 1 && source !== 'keyboard') { return }
-  if (container.scrollHeight <= container.clientHeight) { return }
-  const targetTop = el.offsetTop - (container.clientHeight - el.clientHeight) / 2
-  container.scrollTo({ top: Math.max(0, targetTop), behavior: isMotionEnabled() ? 'smooth' : 'auto' })
 }
 
 // ==================== 键盘和滚轮 ====================
@@ -304,29 +287,28 @@ function onViewerWheel(e: WheelEvent) {
 }
 
 // ==================== 病案号范围 ====================
-function isBahClickable(bah?: string) {
-  if (!bah) { return false }
-  const num = Number(String(bah).replace(/\D/g, ''))
-  if (!Number.isFinite(num)) { return false }
+const eligibleRecordKeys = computed(() => {
+  const counts = new Map<string, number>()
+  for (const row of idSearchResults.value) {
+    // Count every usable BAH, including rows whose SJH contradicts it.
+    const identity = readEncounterIdentity({ bah: row.bah })
+    if (identity && !identity.high) { counts.set(identity.bahKey, (counts.get(identity.bahKey) || 0) + 1) }
+  }
+  return counts
+})
+
+function isRecordClickable(row: PatientSearchRecord) {
+  const identity = readEncounterIdentity(row)
+  if (!identity || identity.high || eligibleRecordKeys.value.get(identity.bahKey) !== 1) { return false }
+  const num = Number(identity.bahKey)
   return num >= Number(startBah.value) && num <= Number(endBah.value)
 }
 
 // ==================== 类型选择 ====================
-async function onSelectType(type: number | 'all') {
-  const previous = selectedType.value
+function onSelectType(type: number | 'all') {
   selectedType.value = type
   selectedImageIndex.value = 0
-  try {
-    await nextTick()
-    try {
-      if (thumbsContainer.value) { thumbsContainer.value.scrollTo({ top: 0, left: 0, behavior: 'auto' }) }
-    }
-    catch {}
-  }
-  catch {
-    selectedType.value = previous
-    ElMessage.error('类型切换失败')
-  }
+  nextTick(() => thumbWindow.value?.reveal(0))
 }
 
 // ==================== 工具函数 ====================
@@ -368,127 +350,26 @@ function retryMainImage() {
   mainImageRetryCount.value++
 }
 
-// ==================== 按需加载和预加载 ====================
-async function ensureBlobForImage(img: GalleryImage) {
-  if (!img || !img.cx || img.blobUrl) { return }
-  try { img.blobUrl = img.cx }
-  catch {}
-}
-
-function ensureCurrentImageBlob() {
-  const img = currentImage.value
-  if (img) { ensureBlobForImage(img) }
-}
-
-const preloadedUrlSet = new Set<string>()
-// 预加载缓存必须有上限：只增不减会让长会话内存单调增长（VIEWER-05）。Set 保持插入序，超限删最早加入的即 LRU 近似。
-const PRELOADED_URL_LIMIT = 12
-function trackPreloadedUrl(url: string) {
-  preloadedUrlSet.add(url)
-  while (preloadedUrlSet.size > PRELOADED_URL_LIMIT) {
-    const oldest = preloadedUrlSet.values().next().value as string | undefined
-    if (oldest === undefined) { break }
-    preloadedUrlSet.delete(oldest)
+// 全屏组件负责当前页。只保留相邻两页，切换病案、关闭或卸载时释放引用。
+watch([isPreviewOpen, previewCurrentIndex, filteredImages], ([open, index, rows], _, onCleanup) => {
+  if (!open) { return }
+  const pending: HTMLImageElement[] = []
+  onCleanup(() => pending.forEach(image => image.removeAttribute('src')))
+  for (const neighbor of [index - 1, index + 1]) {
+    const url = rows[neighbor]?.blobUrl
+    if (!url) { continue }
+    const image = new Image()
+    image.decoding = 'async'
+    image.src = url
+    pending.push(image)
   }
-}
-
-async function preloadImageUrl(url: string) {
-  try {
-    if (!url || preloadedUrlSet.has(url)) { return }
-    await new Promise<void>((resolve) => {
-      try {
-        const img = new Image()
-        img.decoding = 'async'
-        img.loading = 'eager'
-        img.src = url
-        if (typeof img.decode === 'function') {
-          img.decode().then(() => resolve()).catch(() => resolve())
-        }
-        else {
-          img.onload = () => resolve()
-          img.onerror = () => resolve()
-        }
-      }
-      catch { resolve() }
-    })
-    trackPreloadedUrl(url)
-  }
-  catch {}
-}
-
-async function preloadAroundIndex(centerIndex: number, radius = 1) {
-  const total = filteredImages.value.length
-  if (total === 0) { return }
-  const start = Math.max(0, centerIndex - radius)
-  const end = Math.min(total - 1, centerIndex + radius)
-  const tasks: Promise<void>[] = []
-  for (let i = start; i <= end; i++) {
-    const it = filteredImages.value[i]
-    const url = it && (it.blobUrl || it.cx)
-    if (url) { tasks.push(preloadImageUrl(url)) }
-  }
-  try { await Promise.all(tasks) }
-  catch {}
-}
-
-let thumbIO: IntersectionObserver | null = null
-let resizeObserver: ResizeObserver | null = null
-function setupThumbObserver() {
-  try { if (thumbIO) { thumbIO.disconnect(); thumbIO = null } }
-  catch {}
-  if (!('IntersectionObserver' in window)) {
-    const preload = Math.min(12, filteredImages.value.length)
-    for (let i = 0; i < preload; i++) { ensureBlobForImage(filteredImages.value[i]) }
-    return
-  }
-  thumbIO = new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      if (entry.isIntersecting) {
-        const el = entry.target
-        const idxAttr = el && (el as HTMLElement).getAttribute ? (el as HTMLElement).getAttribute('data-index') : null
-        const idx = idxAttr ? Number(idxAttr) : -1
-        const img = filteredImages.value[idx]
-        if (img) { ensureBlobForImage(img) }
-        if (thumbIO && el) { thumbIO.unobserve(el) }
-      }
-    }
-  }, { root: thumbsContainer.value || null, rootMargin: '100px', threshold: 0.01 })
-  nextTick(() => {
-    thumbRefs.value.forEach((el) => {
-      if (el && thumbIO) { thumbIO.observe(el) }
-    })
-  })
-}
-
-// ==================== 布局 ====================
-function applyThumbsLayout() {
-  if (thumbsLayoutMode.value === 'grid-1') {
-    thumbsPaneWidth.value = Math.max(thumbsPaneMin, singleThumbMinWidth + 16)
-  }
-  else if (thumbsLayoutMode.value === 'grid-2') {
-    thumbsPaneWidth.value = Math.min(thumbsPaneMax.value, singleThumbMinWidth * 2 + gridGap + 16)
-  }
-  else if (thumbsLayoutMode.value === 'grid-3') {
-    thumbsPaneWidth.value = Math.min(thumbsPaneMax.value, singleThumbMinWidth * 3 + gridGap * 2 + 16)
-  }
-}
-
-function onWindowResize() {
-  try {
-    if (thumbsContainer.value) { thumbsPaneWidth.value = thumbsContainer.value.clientWidth || thumbsPaneWidth.value }
-  }
-  catch {}
-}
+})
 
 // ==================== 视图模式 ====================
 function setThumbsViewMode(mode: 'icons' | 'details') {
   thumbsViewMode.value = mode
   try { localStorage.setItem(THUMBS_VIEW_MODE_KEY, mode) }
   catch {}
-  nextTick().then(() => {
-    setupThumbObserver()
-    scrollActiveThumbIntoView('keyboard')
-  })
 }
 
 // ==================== 类型修改 ====================
@@ -517,31 +398,11 @@ async function onPickType(newType: number) {
 // ==================== 生命周期 ====================
 onMounted(async () => {
   try {
-    const saved = localStorage.getItem(LAYOUT_MODE_KEY)
-    if (saved === 'grid-1' || saved === 'grid-2' || saved === 'grid-3') { thumbsLayoutMode.value = saved }
-  }
-  catch {}
-  applyThumbsLayout()
-  try {
     const savedMode = localStorage.getItem(THUMBS_VIEW_MODE_KEY)
     if (savedMode === 'icons' || savedMode === 'details') { thumbsViewMode.value = savedMode }
   }
   catch {}
   window.addEventListener('keydown', onKeyDown, { passive: false })
-  window.addEventListener('resize', onWindowResize)
-  try {
-    if (window.ResizeObserver && thumbsContainer.value) {
-      resizeObserver = new ResizeObserver(() => {
-        try {
-          if (thumbsContainer.value) { thumbsPaneWidth.value = thumbsContainer.value.clientWidth || thumbsPaneWidth.value }
-        }
-        catch {}
-      })
-      resizeObserver.observe(thumbsContainer.value)
-    }
-  }
-  catch {}
-
   // 核心入口：以身份证号触发查询
   if (idCardParam.value) {
     await searchByIdCard(idCardParam.value)
@@ -553,39 +414,22 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   disposed = true
+  idLookupVersion++
   imageRequestId++
 })
 
 onUnmounted(() => {
-  window.removeEventListener('resize', onWindowResize)
   window.removeEventListener('keydown', onKeyDown)
-  try { if (thumbIO) { thumbIO.disconnect(); thumbIO = null } }
-  catch {}
-  try { if (resizeObserver) { resizeObserver.disconnect(); resizeObserver = null } }
-  catch {}
 })
 
 // ==================== 监听器 ====================
-watch(filteredImages, async () => {
-  await nextTick()
-  if (disposed) { return }
-  const maxIndex = Math.max(0, filteredImages.value.length - 1)
-  if (selectedImageIndex.value > maxIndex) { selectedImageIndex.value = 0 }
-  try {
-    if (thumbsContainer.value) { thumbsContainer.value.scrollTo({ top: 0, left: 0, behavior: 'auto' }) }
-  }
-  catch {}
-  setupThumbObserver()
+watch(filteredImages, (items) => {
+  if (selectedImageIndex.value >= items.length) { selectedImageIndex.value = 0 }
 })
 
-watch(thumbsLayoutMode, (mode) => {
-  try { localStorage.setItem(LAYOUT_MODE_KEY, mode) }
-  catch {}
-})
-watch(selectedImageIndex, () => {
+watch(currentImage, () => {
   // 切到另一张图时主图失败态必须复位，否则新图会被上一张的失败占位误伤。
   mainImageFailed.value = false
-  ensureCurrentImageBlob()
 })
 </script>
 
@@ -599,9 +443,9 @@ watch(selectedImageIndex, () => {
         <!-- 上半部分：病案查询结果列表 -->
         <div class="left-top">
           <h3>
-            <el-tooltip class="box-item" effect="dark" :content="contentNotice" placement="right-start">
-              <span>查询出 {{ idSearchResults.length }} 份住院病案</span>
-            </el-tooltip>
+            <MrrTooltip :content="contentNotice" placement="right-start">
+              <span tabindex="0">查询出 {{ idSearchResults.length }} 条患者记录</span>
+            </MrrTooltip>
           </h3>
           <!-- 加载中提示 -->
           <div v-if="idSearchLoading" class="id-results-empty">
@@ -616,14 +460,15 @@ watch(selectedImageIndex, () => {
               v-for="rec in idSearchResults"
               :key="rec.id"
               class="id-result-item"
-              :class="{ active: selectedRecord && selectedRecord.bah === rec.bah, disabled: !isBahClickable(rec.bah) }"
+              :class="{ active: selectedRecord === rec, disabled: !isRecordClickable(rec) }"
               role="button"
-              :tabindex="isBahClickable(rec.bah) ? 0 : -1"
-              :aria-disabled="!isBahClickable(rec.bah)"
-              :aria-current="selectedRecord && selectedRecord.bah === rec.bah ? 'true' : undefined"
-              @click="isBahClickable(rec.bah) && selectRecord(rec)"
-              @keydown.enter.prevent="isBahClickable(rec.bah) && selectRecord(rec)"
-              @keydown.space.prevent="isBahClickable(rec.bah) && selectRecord(rec)"
+              :tabindex="isRecordClickable(rec) ? 0 : -1"
+              :aria-disabled="!isRecordClickable(rec)"
+              :title="!isRecordClickable(rec) ? '超出查询区间或编号、住院关系待核实' : undefined"
+              :aria-current="selectedRecord === rec ? 'true' : undefined"
+              @click="isRecordClickable(rec) && selectRecord(rec)"
+              @keydown.enter.prevent="isRecordClickable(rec) && selectRecord(rec)"
+              @keydown.space.prevent="isRecordClickable(rec) && selectRecord(rec)"
             >
               <div class="rec-row">
                 <span class="rec-bah">{{ rec.bah }}</span>
@@ -647,9 +492,9 @@ watch(selectedImageIndex, () => {
         <div class="left-bottom">
           <div class="type-header">
             <h3>
-              <el-tooltip class="box-item" effect="dark" content="OCR分类，可能存在部分图片分类错误" placement="right-start">
-                <span>病案类型</span>
-              </el-tooltip>
+              <MrrTooltip content="OCR分类，可能存在部分图片分类错误" placement="right-start">
+                <span tabindex="0">病案类型</span>
+              </MrrTooltip>
             </h3>
             <!-- 缩略图视图模式切换按钮 -->
             <div class="thumbs-toolbar">
@@ -698,13 +543,12 @@ watch(selectedImageIndex, () => {
         <!-- 图片查看器分割区域 -->
         <div ref="viewerSplitRef" class="viewer-split">
           <!-- 缩略图区域 -->
-          <div ref="thumbsContainer" class="thumbs">
+          <ThumbWindow ref="thumbWindow" :key="thumbsViewMode" v-slot="{ rows }" :items="filteredImages" :selected="selectedImageIndex" :mode="thumbsViewMode">
             <!-- 图标视图模式 -->
             <template v-if="thumbsViewMode === 'icons'">
               <div
-                v-for="(img, idx) in filteredImages"
-                :key="img.cx || img.id || idx"
-                :ref="(el: any) => { thumbRefs[idx] = el }"
+                v-for="{ data: img, index: idx } in rows"
+                :key="img.id ?? idx"
                 class="thumb-item"
                 :class="{ active: idx === selectedImageIndex }"
                 :data-index="idx"
@@ -749,9 +593,8 @@ watch(selectedImageIndex, () => {
             <!-- 列表视图模式 -->
             <template v-else>
               <div
-                v-for="(img, idx) in filteredImages"
-                :key="img.cx || img.id || idx"
-                :ref="(el: any) => { thumbRefs[idx] = el }"
+                v-for="{ data: img, index: idx } in rows"
+                :key="img.id ?? idx"
                 class="thumb-row"
                 :class="{ active: idx === selectedImageIndex }"
                 :data-index="idx"
@@ -773,7 +616,7 @@ watch(selectedImageIndex, () => {
             <div v-if="!filteredImages.length && !isLoading" class="thumbs-empty">
               {{ idSearchResults.length ? '暂无图片' : '请先选择左侧病案' }}
             </div>
-          </div>
+          </ThumbWindow>
 
           <!-- 主视图区域 -->
           <div class="main-view">
@@ -871,14 +714,14 @@ watch(selectedImageIndex, () => {
 
   /* 高度跟随宿主 .query-results 提供的视口高度链，不再用 100vh 脱壳，避免壳内嵌时双滚动条（A11Y-04） */
   height: 100%;
-  margin: 0;
+  padding: var(--mrr-space-4);
   overflow: hidden;
 }
 
 .split-layout {
   display: flex;
   flex: 1 1 auto;
-  gap: 20px;
+  gap: var(--mrr-space-5);
   min-height: 0;
 }
 
@@ -886,7 +729,7 @@ watch(selectedImageIndex, () => {
 .left-pane {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--mrr-space-3);
   width: 30%;
   min-width: 280px;
   min-height: 0;
@@ -896,33 +739,32 @@ watch(selectedImageIndex, () => {
 .left-top,
 .left-bottom {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  min-height: 220px;
-  padding: 12px;
+  min-height: 0;
+  padding: var(--mrr-space-3);
   overflow: hidden;
-  background: var(--color-bg);
+  background: var(--mrr-card);
+  border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-card);
   box-shadow: var(--mrr-shadow-xs);
 }
 
-.left-top {
-  flex: 1 1 50%;
-}
-
-.left-bottom {
-  flex: 1 1 50%;
-}
-
 .left-top h3,
 .left-bottom h3 {
-  margin: 0 0 var(--mrr-space-3);
+  margin: 0;
+  font-size: var(--mrr-font-size-md);
+}
+
+.left-top h3 {
+  margin-bottom: var(--mrr-space-3);
 }
 
 /* ==================== 身份证提示 ==================== */
 .id-card-hint {
-  margin-top: 4px;
-  font-size: 12px;
-  color: var(--color-text-muted);
+  margin-top: var(--mrr-space-1);
+  font-size: var(--mrr-font-size-xs);
+  color: var(--mrr-muted-foreground);
 }
 
 /* ==================== 病案列表 ==================== */
@@ -930,7 +772,7 @@ watch(selectedImageIndex, () => {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--mrr-space-2);
   overflow-y: auto;
 }
 
@@ -938,25 +780,25 @@ watch(selectedImageIndex, () => {
   display: flex;
   gap: var(--mrr-space-2);
   align-items: center;
-  font-size: 14px;
-  color: var(--color-text-muted);
+  font-size: var(--mrr-font-size-md);
+  color: var(--mrr-muted-foreground);
 }
 
 .id-result-item {
-  padding: 8px;
+  padding: var(--mrr-space-2);
   cursor: pointer;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-md);
   transition: background-color var(--mrr-motion-feedback) var(--mrr-ease-out), border-color var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
-.id-result-item:hover {
-  background: var(--color-bg-warm);
+.id-result-item:not(.disabled):not(.active):hover {
+  background: var(--mrr-muted);
 }
 
 .id-result-item.active {
-  background: var(--el-color-primary-light-9);
-  border-color: var(--el-color-primary);
+  background: var(--mrr-tone-primary-soft);
+  border-color: var(--mrr-primary);
 }
 
 .id-result-item.disabled {
@@ -966,9 +808,11 @@ watch(selectedImageIndex, () => {
 
 .rec-row {
   display: flex;
+  gap: var(--mrr-space-2);
   justify-content: space-between;
-  font-size: 13px;
-  color: var(--color-text);
+  font-size: var(--mrr-font-size-sm);
+  color: var(--mrr-foreground);
+  overflow-wrap: anywhere;
 }
 
 .rec-bah {
@@ -977,7 +821,7 @@ watch(selectedImageIndex, () => {
 
 .rec-dept,
 .rec-time {
-  color: var(--color-text-muted);
+  color: var(--mrr-muted-foreground);
 }
 
 /* ==================== 类型筛选 ==================== */
@@ -996,18 +840,23 @@ watch(selectedImageIndex, () => {
 .thumbs-mode-btn {
   height: var(--mrr-control-height);
   padding: 0 var(--mrr-space-3);
-  font-size: 12px;
-  color: var(--color-text-muted);
+  font-size: var(--mrr-font-size-xs);
+  color: var(--mrr-muted-foreground);
   cursor: pointer;
-  background: var(--color-bg-warm);
-  border: 1px solid var(--color-border);
+  background: var(--mrr-muted);
+  border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-sm);
 }
 
-.thumbs-mode-btn.active,
 .thumbs-mode-btn:hover {
-  background: var(--el-color-primary-light-9);
-  border-color: var(--el-color-primary);
+  color: var(--mrr-foreground);
+  border-color: var(--mrr-primary);
+}
+
+.thumbs-mode-btn.active {
+  color: var(--mrr-foreground);
+  background: var(--mrr-tone-primary-soft);
+  border-color: var(--mrr-primary);
 }
 
 .type-list {
@@ -1021,32 +870,33 @@ watch(selectedImageIndex, () => {
   display: flex;
   justify-content: space-between;
   width: 100%;
-  padding: 8px var(--mrr-space-3);
+  padding: var(--mrr-space-2) var(--mrr-space-3);
   font: inherit;
   color: inherit;
   text-align: left;
   cursor: pointer;
   background: transparent;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-md);
   transition: background-color var(--mrr-motion-feedback) var(--mrr-ease-out), border-color var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
-.type-item:hover {
-  background: var(--color-bg-warm);
+.type-item:enabled:not(.active):hover {
+  background: var(--mrr-muted);
 }
 
 .type-item.active {
-  background: var(--el-color-primary-light-9);
-  border-color: var(--el-color-primary);
+  background: var(--mrr-tone-primary-soft);
+  border-color: var(--mrr-primary);
 }
 
+.thumbs-mode-btn:focus-visible,
 .type-item:focus-visible,
 .id-result-item:focus-visible,
 .thumb-item:focus-visible,
 .thumb-row:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
+  outline: 2px solid var(--mrr-primary);
+  outline-offset: -2px;
 }
 
 .type-item.disabled {
@@ -1055,17 +905,17 @@ watch(selectedImageIndex, () => {
 }
 
 .type-name {
-  font-size: 12px;
-  color: var(--color-text);
+  font-size: var(--mrr-font-size-xs);
+  color: var(--mrr-foreground);
 }
 
 .type-count {
-  font-size: 12px;
-  color: var(--color-text-muted);
+  font-size: var(--mrr-font-size-xs);
+  color: var(--mrr-muted-foreground);
 }
 
 .type-empty {
-  color: var(--color-text-muted);
+  color: var(--mrr-muted-foreground);
 }
 
 /* ==================== 右侧面板 ==================== */
@@ -1074,7 +924,7 @@ watch(selectedImageIndex, () => {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--mrr-space-3);
   min-height: 0;
 }
 
@@ -1084,25 +934,23 @@ watch(selectedImageIndex, () => {
   gap: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--color-bg);
+  background: var(--mrr-card);
+  border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-card);
   box-shadow: var(--mrr-shadow-xs);
 }
 
 /* ==================== 缩略图区域 ==================== */
 .thumbs {
-  display: grid;
-  gap: 8px;
-  align-content: start;
   width: 200px;
   min-width: 200px;
   max-width: 360px;
   height: 100%;
-  padding: 8px;
+  padding: var(--mrr-space-2);
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: var(--color-bg-warm);
-  border-right: 1px solid var(--color-border);
+  background: var(--mrr-muted);
+  border-right: 1px solid var(--mrr-border);
   -webkit-overflow-scrolling: touch;
 }
 
@@ -1113,40 +961,50 @@ watch(selectedImageIndex, () => {
   align-items: center;
   padding: var(--mrr-space-2);
   cursor: pointer;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-md);
   transition: background-color var(--mrr-motion-feedback) var(--mrr-ease-out), border-color var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
 .thumb-item:hover {
-  background: var(--color-border);
+  background: var(--mrr-border);
 }
 
 .thumb-item.active {
-  background: var(--el-color-primary-light-9);
-  border-color: var(--el-color-primary);
+  background: var(--mrr-tone-primary-soft);
+  border-color: var(--mrr-primary);
 }
 
 .thumb-image {
   width: 100%;
   height: 100%;
+  min-height: 0;
   object-fit: contain;
-  background: var(--color-bg-warm);
+  background: var(--mrr-muted);
   border-radius: max(0px, calc(var(--mrr-radius-sm) - 2px));
   opacity: 1;
   transition: opacity var(--mrr-motion-move) var(--mrr-ease-out);
 }
 
+.thumb-meta,
+.thumb-row-info {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .thumb-meta {
-  font-size: 12px;
-  color: var(--color-text-muted);
+  font-size: var(--mrr-font-size-xs);
+  color: var(--mrr-muted-foreground);
   text-align: center;
 }
 
 .thumbs-empty {
   grid-column: 1 / -1;
-  margin-top: 20px;
-  color: var(--color-text-muted);
+  margin-top: var(--mrr-space-5);
+  color: var(--mrr-muted-foreground);
   text-align: center;
 }
 
@@ -1156,24 +1014,24 @@ watch(selectedImageIndex, () => {
   align-items: center;
   padding: var(--mrr-space-2);
   cursor: pointer;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-md);
   transition: background-color var(--mrr-motion-feedback) var(--mrr-ease-out), border-color var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
 .thumb-row:hover {
-  background: var(--color-border);
+  background: var(--mrr-border);
 }
 
 .thumb-row.active {
-  background: var(--el-color-primary-light-9);
-  border-color: var(--el-color-primary);
+  background: var(--mrr-tone-primary-soft);
+  border-color: var(--mrr-primary);
 }
 
 .thumb-row-title {
-  font-size: 14px;
+  font-size: var(--mrr-font-size-md);
   font-weight: 600;
-  color: var(--color-text);
+  color: var(--mrr-foreground);
 }
 
 /* ==================== 主视图 ==================== */
@@ -1181,7 +1039,7 @@ watch(selectedImageIndex, () => {
   position: relative;
   flex: 1;
   min-height: 0;
-  background: var(--color-bg);
+  background: var(--mrr-card);
 }
 
 .viewer-source {
@@ -1211,7 +1069,7 @@ watch(selectedImageIndex, () => {
   width: 100%;
   min-height: 80px;
   padding: var(--mrr-space-3);
-  font-size: 12px;
+  font-size: var(--mrr-font-size-xs);
   color: var(--el-color-danger);
   text-align: center;
   cursor: pointer;
@@ -1221,8 +1079,8 @@ watch(selectedImageIndex, () => {
 }
 
 .thumb-load-failed:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
+  outline: 2px solid var(--mrr-primary);
+  outline-offset: -2px;
 }
 
 .thumb-load-failed-icon {
@@ -1235,11 +1093,11 @@ watch(selectedImageIndex, () => {
   right: 10px;
   bottom: 10px;
   z-index: 3;
-  padding: 8px var(--mrr-space-3);
-  font-size: 12px;
+  padding: var(--mrr-space-2) var(--mrr-space-3);
+  font-size: var(--mrr-font-size-xs);
   color: var(--mrr-primary-foreground);
   pointer-events: none;
-  background: var(--color-primary);
+  background: var(--mrr-primary);
   border-radius: var(--mrr-radius-2xl);
   box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
   opacity: 0.9;
@@ -1261,7 +1119,7 @@ watch(selectedImageIndex, () => {
 
 .type-picker-toggle:focus-visible {
   outline: 2px solid var(--mrr-primary-foreground);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .type-picker {
@@ -1269,7 +1127,7 @@ watch(selectedImageIndex, () => {
   right: 0;
   bottom: 36px;
   min-width: 180px;
-  padding: 8px;
+  padding: var(--mrr-space-2);
   color: var(--mrr-primary-foreground);
   pointer-events: auto;
   background: var(--color-bg-dark);
@@ -1281,21 +1139,21 @@ watch(selectedImageIndex, () => {
 
 .type-picker-title {
   margin-bottom: var(--mrr-space-2);
-  font-size: 12px;
+  font-size: var(--mrr-font-size-xs);
   opacity: 0.8;
 }
 
 .type-options {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 4px;
+  gap: var(--mrr-space-1);
   max-height: 50vh;
   overflow: auto;
 }
 
 .type-option {
-  padding: var(--mrr-space-2) 8px;
-  font-size: 13px;
+  padding: var(--mrr-space-2);
+  font-size: var(--mrr-font-size-sm);
   cursor: pointer;
   background: rgb(255 255 255 / 6%);
   border-radius: var(--mrr-radius-sm);
@@ -1307,7 +1165,7 @@ watch(selectedImageIndex, () => {
 }
 
 .type-option.active {
-  background: var(--color-primary);
+  background: var(--mrr-primary);
 }
 
 /* ==================== 全屏预览 ==================== */
@@ -1316,11 +1174,11 @@ watch(selectedImageIndex, () => {
   right: 20px;
   bottom: 30px;
   z-index: var(--mrr-z-overlay-top);
-  padding: 8px var(--mrr-space-3);
-  font-size: 12px;
+  padding: var(--mrr-space-2) var(--mrr-space-3);
+  font-size: var(--mrr-font-size-xs);
   color: var(--mrr-primary-foreground);
   pointer-events: none;
-  background: var(--color-primary);
+  background: var(--mrr-primary);
   border-radius: var(--mrr-radius-2xl);
   box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
   opacity: 0.9;
@@ -1336,39 +1194,51 @@ watch(selectedImageIndex, () => {
   align-items: center;
   justify-content: center;
   padding: var(--mrr-space-4);
-  background: var(--color-bg-warm);
+  background: var(--mrr-muted);
 }
 
 /* ==================== 响应式 ==================== */
 @media (max-width: 1200px) {
-  .split-layout { gap: 15px; }
+  .split-layout { gap: var(--mrr-space-3); }
   .left-pane { min-width: 250px; }
 }
 
 @media (max-width: 992px) {
-  .image-gallery { padding: 15px; }
-  .split-layout { gap: 10px; }
+  .image-gallery { padding: var(--mrr-space-3); }
   .left-pane { min-width: 220px; }
   .type-list { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 768px) {
-  .split-layout { flex-direction: column; }
-  .left-pane { width: 100%; }
+  .split-layout {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .left-pane {
+    flex: 0 0 clamp(304px, 44vh, 420px);
+    width: 100%;
+    min-width: 0;
+  }
+
+  .right-pane {
+    flex: 1 0 240px;
+    min-height: 240px;
+  }
+
   .thumbs { width: 100px; min-width: 100px; }
+  .type-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 480px) {
-  .image-gallery { padding: 10px; }
-  .split-layout { gap: 8px; }
-
-  .left-pane,
-  .right-pane { gap: 8px; }
-
+  .image-gallery,
   .left-top,
-  .left-bottom { padding: 10px; }
-  .type-header { flex-direction: column; gap: 8px; align-items: flex-start; }
-  .thumbs-toolbar { align-self: flex-end; }
+  .left-bottom { padding: var(--mrr-space-2); }
+
+  .split-layout,
+  .left-pane { gap: var(--mrr-space-2); }
+
+  .type-header { flex-wrap: wrap; }
 }
 
 /* ==================== 类型修改消息 ==================== */

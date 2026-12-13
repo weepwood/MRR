@@ -7,6 +7,7 @@ defineOptions({ inheritAttrs: false })
 
 withDefaults(defineProps<{
   title: string
+  size?: string | number
   description?: string
   contentClass?: HTMLAttributes['class']
   overlayClass?: string
@@ -31,9 +32,9 @@ function confirm() {
     v-bind="$attrs"
     append-to-body
     :title="title"
-    :class="cn('mrr-drawer-shell', contentClass)"
+    :class="cn('mrr-drawer-shell', size != null && 'mrr-drawer-shell--sized', contentClass)"
     :modal-class="cn('mrr-dialog-mask', overlayClass)"
-    size="100%"
+    :size="size ?? '100%'"
     :destroy-on-close="destroyOnClose"
     :close-icon="X"
     header-class="mrr-drawer-header mrr-overlay-border-bottom"

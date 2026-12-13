@@ -5,6 +5,7 @@ import hotkeys from 'hotkeys-js'
 import { pinyin } from 'pinyin-pro'
 import Breadcrumb from '@/layouts/components/Breadcrumb/index.vue'
 import BreadcrumbItem from '@/layouts/components/Breadcrumb/item.vue'
+import { workspaces } from '@/store/menu-workspaces'
 import { resolveRoutePath } from '@/utils'
 
 defineOptions({
@@ -47,34 +48,63 @@ function getResultBreadcrumbs(item: listTypes) {
   })
 }
 
-const titleInitials = computed(() => new Map(sourceList.value.map(item => [
-  item,
-  pinyin(getResultTitle(item), { pattern: 'first', toneType: 'none', type: 'array' })
+function getTitleInitials(title: string) {
+  return pinyin(title, { pattern: 'first', toneType: 'none', type: 'array' })
     .join('')
     .replace(/\s+/g, '')
-    .toLowerCase(),
-])))
+    .toLowerCase()
+}
+
+const titleInitials = computed(() => new Map(sourceList.value.map(item => [item, getTitleInitials(getResultTitle(item))])))
+const aliasesByPath = new Map<string, readonly string[]>()
+for (const workspace of Object.values(workspaces)) {
+  for (const view of workspace.views) {
+    if ('searchAliases' in view && Array.isArray(view.searchAliases)) {
+      aliasesByPath.set(view.value, view.searchAliases)
+    }
+  }
+}
+const workspaceSearchTerms = computed(() => new Map(Object.values(menuStore.workspacePaths).flat().map((path) => {
+  const title = routeStore.getRouteMatchedByPath(path).at(-1)?.meta?.title
+  const aliases = aliasesByPath.get(path) ?? []
+  const labels = [...aliases, (typeof title === 'function' ? title() : title) ?? '']
+  return [path, {
+    aliases: aliases.map(alias => alias.toLowerCase()),
+    initials: labels.map(getTitleInitials),
+  }]
+})))
+
+function routeMatches(path: string, keyword: string) {
+  return path.toLowerCase().includes(keyword) || routeStore.getRouteMatchedByPath(path).some((route) => {
+    const title = typeof route.meta?.title === 'function' ? route.meta.title() : route.meta?.title
+    return title?.toLowerCase().includes(keyword) ?? false
+  })
+}
 
 const resultList = computed(() => {
-  const keyword = searchInput.value.trim()
+  const keyword = searchInput.value.trim().toLowerCase()
   if (!keyword) {
     return sourceList.value
   }
 
-  const initials = /^[a-z]+$/i.test(keyword) ? keyword.toLowerCase() : ''
+  const initials = /^[a-z]+$/.test(keyword) ? keyword : ''
 
-  return sourceList.value.filter((item) => {
-    const titleMatches = item.title
-      ? (typeof item.title === 'function' ? item.title() : item.title).includes(keyword)
-      : false
-    const pathMatches = item.path.includes(keyword)
-    const breadcrumbMatches = routeStore.getRouteMatchedByPath(item.path).some((route) => {
-      const title = typeof route.meta?.title === 'function' ? route.meta.title() : route.meta?.title
-      return title?.includes(keyword) ?? false
-    })
+  function matchesPath(path: string) {
+    const terms = workspaceSearchTerms.value.get(path)
+    return routeMatches(path, keyword)
+      || Boolean(terms?.aliases.some(alias => alias.includes(keyword)))
+      || Boolean(initials && terms?.initials.some(label => label.startsWith(initials)))
+  }
 
-    return titleMatches || pathMatches || breadcrumbMatches
-      || Boolean(initials && titleInitials.value.get(item)?.startsWith(initials))
+  return sourceList.value.flatMap((item) => {
+    if (getResultTitle(item).toLowerCase().includes(keyword) || matchesPath(item.path)
+      || (initials && titleInitials.value.get(item)?.startsWith(initials))) {
+      return [item]
+    }
+
+    // 旧标题或 URL 可以直接打开同组页面，但只搜索菜单投影中已获准的成员。
+    const match = menuStore.workspacePaths[item.path]?.find(path => path !== item.path && matchesPath(path))
+    return match ? [{ ...item, path: match }] : []
   })
 })
 
@@ -108,9 +138,7 @@ watch(() => resultList.value, () => {
   handleScroll()
 })
 
-onMounted(() => {
-  initSourceList()
-})
+watch(() => menuStore.allMenus, initSourceList, { immediate: true })
 
 function initSourceList() {
   sourceList.value = []
@@ -258,7 +286,7 @@ function pageJump(path: listTypes['path'], link: listTypes['link']) {
         </div>
       </template>
       <template v-else-if="searchInput === ''">
-        <div class="h-full flex-col-center py-6 text-secondary-foreground/50">
+        <div class="h-full flex-col-center py-6 text-muted-foreground">
           <FaIcon name="i-lucide:smile" class="size-10" />
           <p class="m-2 text-base">
             输入你要搜索的导航
@@ -266,7 +294,7 @@ function pageJump(path: listTypes['path'], link: listTypes['link']) {
         </div>
       </template>
       <template v-else>
-        <div class="h-full flex-col-center py-6 text-secondary-foreground/50">
+        <div class="h-full flex-col-center py-6 text-muted-foreground">
           <FaIcon name="i-lucide:meh" class="size-10" />
           <p class="m-2 text-base">
             没有找到你想要的

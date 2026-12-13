@@ -2,20 +2,21 @@ import { expect, test } from '@playwright/test'
 
 const routes = [
   ['/', '管理概览'],
-  ['/records', '记录管理'],
+  ['/records', '扫描页数据'],
   ['/patients', '患者管理'],
   ['/archive-workbench', '病案工作台'],
   ['/statistics', '病案扫描数据统计'],
+  ['/statistics-archives', '病案数据'],
   ['/archive-boxes', '档案装箱管理'],
   ['/data-exchange', '数据导入导出'],
-  ['/data-relations', '数据关系工作台'],
+  ['/data-relations', '病案工作台'],
   ['/operations-center', '运维诊断中心'],
   ['/database-browse', '数据表浏览'],
   ['/logs', '日志管理'],
   ['/runtime-errors', '运行错误中心'],
   ['/audit-images', '病历访问审计可视化'],
   ['/monitoring', '系统与数据库监控'],
-  ['/response-analysis', '接口响应分析'],
+  ['/response-analysis', '系统与数据库监控', '/monitoring'],
   ['/oss-browser', 'OSS 文件浏览'],
   ['/oss-migration', 'OSS 迁移管理'],
   ['/users', '用户管理'],
@@ -26,7 +27,7 @@ const routes = [
 ] as const
 
 for (const theme of ['light', 'dark'] as const) {
-  for (const [path, heading] of routes) {
+  for (const [path, heading, currentPath] of routes) {
     test(`${theme} ${path} · ${heading}`, async ({ page }) => {
       const errors: string[] = []
       page.on('pageerror', error => errors.push(error.message))
@@ -38,7 +39,7 @@ for (const theme of ['light', 'dark'] as const) {
       await page.setViewportSize({ width: 1440, height: 900 })
       await page.goto(path)
       await expect(page.getByRole('heading', { name: heading, exact: true }).first()).toBeVisible()
-      await expect.poll(() => new URL(page.url()).pathname).toBe(path)
+      await expect.poll(() => new URL(page.url()).pathname).toBe(currentPath ?? path)
       await expect.poll(() => page.locator('html').evaluate(el => el.classList.contains('dark'))).toBe(theme === 'dark')
       await expect(page.locator('#browser-compat-blocker')).toBeHidden()
       // Tables may have intentional internal scroll, but the page and shared action containers must fit.

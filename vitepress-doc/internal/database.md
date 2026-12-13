@@ -144,22 +144,7 @@ ORDER BY 1;
 
 `mr_scan` 可能达到数千万行。Flyway 不应在普通启动事务中一次性回填全部 `archive_id`。
 
-使用：
-
-```powershell
-./backend-repo/scripts/backfill-archive-links.ps1 -BatchSize 10000
-```
-
-执行前后至少检查：
-
-```sql
-SELECT count(*) FROM app.mr_scan;
-SELECT count(*) FROM app.mr_scan WHERE archive_id IS NULL;
-SELECT count(*) FROM app.mr_statistics WHERE archive_id IS NULL;
-SELECT count(*) FROM app.mr_archive_box_record WHERE archive_id IS NULL;
-```
-
-还应抽样核对 `archive_id` 指向的 `bah/sjh` 与原记录一致。
+旧版批量回填入口已停用。先在授权的只读副本核验主档外键索引和扫描编号索引，再运行 `mrr-db/diagnostics/scan-link-census.sql` 与 `mrr-db/diagnostics/archive-link-coverage.sql`。两者分别按扫描 ID、主档 ID 固定上界并独立续跑。部分关联会阻止整档查询和导出，不能直接拼接未确认的影像。依据 `docs/backend/archive-history-reconciliation.md` 核实来源、审批工单、复验和补偿条件，禁止直接调用旧建档回填函数。
 
 ## Flyway 迁移规范
 

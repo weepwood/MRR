@@ -38,7 +38,7 @@ async function monitoringRepro(page: Page) {
   await expect(page.getByRole('alert').filter({ hasText: '本次监控刷新未完整完成' })).toContainText('健康状态上次取得数据 12:00:00')
   await expect(subtitle).toContainText('12:00:00')
   await expect(page.getByText('17/100', { exact: true })).toBeVisible()
-  await expect(page.locator('.monitor-card .el-tag').filter({ hasText: /^UP$/ }).first()).toBeVisible()
+  await expect(page.locator('.monitor-card .mrr-status-tag--success').filter({ hasText: /^UP$/ }).first()).toBeVisible()
   failed = false
   await page.getByRole('button', { name: '立即刷新', exact: true }).click()
   await expect(subtitle).toContainText('12:03:00')
@@ -97,4 +97,51 @@ test('严重数据异常指标支持键盘跳转，不改变监控路由', async
   await expect(target).toBeFocused()
   await expect(target.getByRole('heading', { name: '异常样本' })).toBeInViewport()
   expect(page.url()).toBe(url)
+})
+
+test('数据质量检查运行中不沿用上次成功颜色', async ({ page }) => {
+  let running = true
+  await page.route('**/api/v1/system/data-quality/summary', route => route.fulfill(ok({
+    enabled: true,
+    running,
+    latestRun: { status: 'SUCCESS', check_count: 1 },
+    checks: [],
+  })))
+  await page.goto('/monitoring')
+  const tag = page.locator('.quality-actions .mrr-status-tag')
+  await expect(tag).toHaveText('RUNNING')
+  await expect(tag).toHaveClass(/mrr-status-tag--info/)
+  await expect(page.getByRole('button', { name: '暂停刷新', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '暂停刷新', exact: true }).click()
+  running = false
+  await page.getByRole('button', { name: '立即刷新', exact: true }).click()
+  await expect(tag).toHaveText('SUCCESS')
+  await expect(tag).toHaveClass(/mrr-status-tag--success/)
+})
+
+test('监控区分未采集与零负载，样本和容量明细各占一行', async ({ page }) => {
+  await page.route('**/api/v1/system/database/overview*', route => route.fulfill(ok({
+    database: { max_connections: 100, version: 'PostgreSQL'.repeat(25) },
+    connections: {},
+    hikari: { active: 0, maximum_pool_size: 20 },
+    transactions: {},
+    contention: { lock_waiters: 0 },
+    tables: [],
+  })))
+  await page.goto('/monitoring')
+  const dashboard = page.locator('.monitoring-page')
+  const gauges = dashboard.locator('.progress-grid')
+  await expect(gauges.locator('.progress-label strong')).toHaveText(['-', '0%'])
+  await expect(gauges.getByRole('progressbar')).toHaveCount(1)
+  await expect(dashboard.locator('.monitor-readings').first().locator('dd')).toHaveText(['0', '—', '—'])
+  await expect(dashboard.locator('.mrr-page-shell')).toHaveCount(0)
+  for (const width of [1680, 1280, 390, 320]) {
+    await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: width === 390 ? 'dark' : 'light' })
+    await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), width === 390)
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(() => dashboard.evaluate((node) => {
+      const samples = node.querySelector('#monitor-issues')!
+      return samples.clientWidth >= node.clientWidth - 4 && node.scrollWidth <= node.clientWidth + 1
+    })).toBe(true)
+  }
 })

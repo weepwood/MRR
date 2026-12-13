@@ -29,11 +29,17 @@ public class MedicalAuditAdmissionInterceptor implements AsyncHandlerInterceptor
             java.util.Map.entry("ArchiveExportJobController",Set.of("download")),
             java.util.Map.entry("DataExchangeController",Set.of("exportPatients","exportStatistics","exportArchives","exportArchiveBoxes","exportScan")),
             java.util.Map.entry("PatientController",Set.of("getByIdCard","exportExcel","exportExcelByQuery")),
-            java.util.Map.entry("SearchController",Set.of("getBAHByEncryptID","getBAHByEncryptIDLegacy","getArchiveCasesByIdCard","getArchiveCasesByToken","getBAHByiDCard","getBAHByIdCard")),
+            java.util.Map.entry("SearchController",Set.of("getBAHByEncryptID","getBAHByEncryptIDLegacy","getArchiveCasesByIdCard","getArchiveCasesByToken","getBAHByiDCard","getBAHByIdCard","getPatientByArchive")),
             java.util.Map.entry("StatisticsController",Set.of("exportCsv")),
             java.util.Map.entry("ImageAuditExportController",Set.of("export")),
             java.util.Map.entry("OssController",Set.of("getOssUrl","getBrowserOssUrl")),
-            java.util.Map.entry("NginxBrowserController",Set.of("openFile")));
+            java.util.Map.entry("NginxBrowserController",Set.of("openFile")),
+            java.util.Map.entry("CensusQueryController",Set.of("jobs","scanSummary","shelfSummary","scanIssues","shelfMatrix","scanShelfGroups","scanShelfIssues")),
+            java.util.Map.entry("CensusCommandController",Set.of("createScan","createShelf","advanceScan","advanceShelf","transitionScan","transitionShelf")),
+            java.util.Map.entry("CensusReviewController",Set.of("context","decide")),
+            java.util.Map.entry("CensusRecheckController",Set.of("recheck")),
+            java.util.Map.entry("CensusRepairController",Set.of("preview","propose")),
+            java.util.Map.entry("ArchiveReconciliationController",Set.of("rows","support","fusionPreview")));
     private static final org.slf4j.Logger logger=org.slf4j.LoggerFactory.getLogger(MedicalAuditAdmissionInterceptor.class);
     private record Disclosure(String correlation,long actor,String trace,String method,String route,String target){}
     private final ObjectProvider<MedicalAuditAdmission> provider;

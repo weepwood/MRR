@@ -76,6 +76,58 @@ for (const palette of ['mrr', 'gr8r'] as const) {
   }
 }
 
+test('分段页签按内容宽度移动，Tooltip 保持轻量浮层样式', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
+    app: { colorScheme: 'light', themePalette: 'mrr', enableMotion: true, pageTitleStyle: 'plain' },
+    menu: { mode: 'single' },
+  })))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/settings?section=appearance')
+
+  const theme = page.locator('.theme-tabs')
+  const track = theme.locator('.el-tabs__nav')
+  const light = theme.getByRole('tab', { name: '明亮', exact: true })
+  const system = theme.getByRole('tab', { name: '跟随系统', exact: true })
+  await expect(track).toHaveAttribute('data-indicator-ready', '')
+
+  async function measure(tab: Locator) {
+    const [trackBox, tabBox, indicator] = await Promise.all([
+      track.boundingBox(),
+      tab.boundingBox(),
+      track.evaluate(el => ({
+        left: Number.parseFloat(getComputedStyle(el).getPropertyValue('--mrr-indicator-left')),
+        width: Number.parseFloat(getComputedStyle(el).getPropertyValue('--mrr-indicator-width')),
+        height: Number.parseFloat(getComputedStyle(el, '::before').height),
+      })),
+    ])
+    if (!trackBox || !tabBox) { throw new Error('页签或选中底板尚未布局') }
+    return { ...indicator, expectedLeft: tabBox.x - trackBox.x, expectedWidth: tabBox.width, expectedHeight: tabBox.height }
+  }
+
+  const initial = await measure(light)
+  expect(Math.abs(initial.left - initial.expectedLeft)).toBeLessThanOrEqual(1)
+  expect(Math.abs(initial.width - initial.expectedWidth)).toBeLessThanOrEqual(1)
+  expect(Math.abs(initial.height - initial.expectedHeight)).toBeLessThanOrEqual(1)
+
+  await system.click()
+  await expect(system).toHaveAttribute('aria-selected', 'true')
+  await expect.poll(async () => (await measure(system)).width).toBeGreaterThan(initial.width)
+  const moved = await measure(system)
+  expect(Math.abs(moved.left - moved.expectedLeft)).toBeLessThanOrEqual(1)
+  expect(Math.abs(moved.width - moved.expectedWidth)).toBeLessThanOrEqual(1)
+  expect(Math.abs(moved.height - moved.expectedHeight)).toBeLessThanOrEqual(1)
+
+  await page.goto('/ui-components')
+  await page.getByLabel('查找组件', { exact: true }).fill('页签与提示')
+  const trigger = page.getByRole('button', { name: '查看提示', exact: true })
+  const tooltip = page.locator('.el-popper.mrr-tooltip')
+  await trigger.hover()
+  await expect(tooltip).toBeVisible()
+  await expect.poll(() => tooltip.evaluate(el => getComputedStyle(el).padding)).toBe('7px 10px')
+  await trigger.focus()
+  await expect(tooltip).toBeVisible()
+})
+
 test('页签保留方向键、首尾导航、主题跟随系统、搜索及抽屉独立标识', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/settings?section=appearance')

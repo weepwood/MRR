@@ -6,7 +6,6 @@ import type { GalleryImage, ViewMode } from './archive/types'
 import type { PrintPlan } from './archive/utils/print-document'
 import type { ReadingSettingsTab } from './archive/utils/reader-settings'
 import type { ViewportNavigation } from './archive/utils/reader-viewport'
-import type { ArchiveExportJob } from '@/api/modules/archive-export'
 import type { IdCardArchiveCase } from '@/api/modules/search'
 import type { ArchivePreviewMode, EffectiveSystemSettings } from '@/utils/system-settings'
 import { ElMessage } from 'element-plus'
@@ -17,6 +16,7 @@ import { getSelectedImagesPdfExportPlan } from '@/api/modules/archive-export'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
+import { canSelectArchiveCase, chooseArchiveCase } from '@/utils/archive-case-selection'
 import { ARCHIVE_PRINT_MAX_IMAGES, requireArchiveExportBlob, requireArchiveExportSize } from '@/utils/archive-export-budget'
 import { ARCHIVE_SELECTION_STORAGE_PREFIX } from '@/utils/archive-local-state'
 import { formatArchiveWatermarkTime, resolveArchiveWatermarkUserId } from '@/utils/archive-watermark'
@@ -54,6 +54,7 @@ import { useArchivePrint } from './archive/composables/useArchivePrint'
 import { useArchiveSelectedZip } from './archive/composables/useArchiveSelectedZip'
 import { useSelection } from './archive/composables/useSelection'
 import { buildTypeStats, TYPE_OPTION_MAP } from './archive/constants'
+import { archiveDownloadLabel, isJobRunning, pdfCompactLabel, pdfExportLabel, resolveExportButtonType } from './archive/utils/export-presentation'
 import { archivePrintFilename } from './archive/utils/print-filename'
 import { createPrintLayoutPdf, supportsDirectPdf } from './archive/utils/print-output'
 import { archiveScrollbarModeKey } from './archive/utils/reader-scrollbar'
@@ -76,6 +77,7 @@ const {
   archiveCases,
   loading,
   patientLoading,
+  patientReadState,
   idCardLoading,
   downloading,
   savingType,
@@ -83,6 +85,7 @@ const {
   requestId,
   lookupReason,
   submittedImageQuery,
+  loadedImageQuery,
   searchBah,
   searchSjh,
   searchIdCard,
@@ -215,44 +218,9 @@ const pdfButtonLoading = computed(() =>
 )
 const downloadButtonType = computed(() => resolveExportButtonType(downloadJob.value, ''))
 const pdfButtonType = computed(() => resolveExportButtonType(pdfJob.value, ''))
-const downloadButtonLabel = computed(() => {
-  const job = downloadJob.value
-  if (job?.status === 'PENDING' || job?.status === 'PROCESSING') {
-    const total = Math.max(0, Number(job.plannedCount || 0))
-    const completed = Math.min(total, Math.max(0, Number(job.processedCount || 0)))
-    return total > 0
-      ? `下载病案（后端生成 ${completed}/${total}）`
-      : '下载病案（后端生成）'
-  }
-  if (job?.status === 'SUCCESS') {
-    const imageCount = Math.max(0, Number(job.processedCount || job.plannedCount || 0))
-    return `下载病案（${imageCount} 张，${formatBytes(job.outputBytes)}）`
-  }
-  return '下载病案（整份）'
-})
-/**
- * PDF 按钮文案跟随任务状态。原先始终显示「导出选中 PDF（N）」，而点击行为会随任务变成
- * 取消生成或下载已生成文件，文案与实际操作不一致。
- */
-const pdfButtonLabel = computed(() => {
-  const job = pdfJob.value
-  if (job && isJobRunning(job)) {
-    const total = Math.max(0, Number(job.plannedCount || 0))
-    const completed = Math.min(total, Math.max(0, Number(job.processedCount || 0)))
-    return total > 0 ? `取消 PDF（后端生成 ${completed}/${total}）` : '取消 PDF（后端生成）'
-  }
-  if (job?.status === 'SUCCESS') {
-    return '下载已生成的 PDF'
-  }
-  return `导出选中 PDF（${selectedCount.value}）`
-})
-const pdfShortLabel = computed(() => {
-  const job = pdfJob.value
-  if (job && isJobRunning(job)) {
-    return '取消 PDF'
-  }
-  return job?.status === 'SUCCESS' ? '下载 PDF' : 'PDF'
-})
+const downloadButtonLabel = computed(() => archiveDownloadLabel(downloadJob.value))
+const pdfButtonLabel = computed(() => pdfExportLabel(pdfJob.value, selectedCount.value))
+const pdfShortLabel = computed(() => pdfCompactLabel(pdfJob.value))
 
 const {
   job: selectedZipJob,
@@ -301,8 +269,8 @@ async function handleSelectedZipAction() {
 }
 
 const selectionStorageKey = computed(() => {
-  const bah = sanitizeParam(searchBah.value)
-  const sjh = sanitizeParam(searchSjh.value)
+  if (!images.value.length || !loadedImageQuery.value) { return '' }
+  const { bah, sjh } = loadedImageQuery.value
   if (!bah && !sjh) {
     return ''
   }
@@ -313,46 +281,6 @@ function sanitizeParam(val: unknown): string {
   const value = Array.isArray(val) ? val[0] : val
   const text = String(value ?? '').trim()
   return text.startsWith(':') ? '' : text
-}
-
-function caseMatches(item: IdCardArchiveCase, bah: string, sjh: string) {
-  return sanitizeParam(item.bah) === bah
-    && sanitizeParam(item.sjh) === sjh
-}
-
-function formatBytes(value: number | undefined): string {
-  const bytes = Number(value || 0)
-  if (!Number.isFinite(bytes) || bytes <= 0) {
-    return '大小未知'
-  }
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  let amount = bytes
-  let index = 0
-  while (amount >= 1024 && index < units.length - 1) {
-    amount /= 1024
-    index++
-  }
-  return `${amount >= 10 || index === 0 ? amount.toFixed(0) : amount.toFixed(1)} ${units[index]}`
-}
-
-function resolveExportButtonType(job: ArchiveExportJob | null, idleType: '' | 'primary') {
-  if (!job) {
-    return idleType
-  }
-  if (job.status === 'SUCCESS') {
-    return 'success'
-  }
-  if (job.status === 'FAILED' || job.status === 'EXPIRED') {
-    return 'danger'
-  }
-  if (job.status === 'PENDING' || job.status === 'PROCESSING' || job.status === 'CANCELLED') {
-    return 'warning'
-  }
-  return idleType
-}
-
-function isJobRunning(job: ArchiveExportJob | null): boolean {
-  return job?.status === 'PENDING' || job?.status === 'PROCESSING'
 }
 
 async function confirmCancel(label: string): Promise<boolean> {
@@ -425,6 +353,7 @@ function handleRuntimeSettingsUpdated(event: Event) {
   }
 }
 
+let restoredSelection: Set<string> | undefined
 function restoreSelection() {
   const key = selectionStorageKey.value
   if (!archiveSettings.archiveRememberSelection || !key || !images.value.length) {
@@ -441,9 +370,14 @@ function restoreSelection() {
   catch {
     selectedIds.value = new Set()
   }
+  // Restoring a selection is a read, even when the saved value was unavailable.
+  restoredSelection = selectedIds.value
 }
 
 function persistSelection() {
+  const restoring = selectedIds.value === restoredSelection
+  restoredSelection = undefined
+  if (restoring) { return }
   const key = selectionStorageKey.value
   if (!archiveSettings.archiveRememberSelection || !key) {
     return
@@ -498,10 +432,9 @@ async function syncIdCardSearchFromRoute(idParam: string, bah: string, sjh: stri
     return
   }
 
-  const selectedCase = archiveCases.value.find(item => caseMatches(item, bah, sjh))
-    || archiveCases.value[0]
+  const selectedCase = chooseArchiveCase(archiveCases.value, bah, sjh, isExternalTicketMode.value)
   if (!selectedCase) {
-    clearArchiveState(errorMsg.value || '未查询到该患者的影像病案')
+    clearArchiveState('当前住院记录未能唯一定位，请核实编号或选择可用记录')
     return
   }
 
@@ -623,19 +556,19 @@ async function handleIdCardSearch() {
   if (version !== getImageLookupVersion() || result === undefined) {
     return
   }
-  const firstCase = result?.cases?.[0]
-  if (!result?.token || !firstCase) {
+  const firstCase = chooseArchiveCase(result?.cases || [])
+  if (!result?.token || !result.cases?.length) {
     clearArchiveState(errorMsg.value || '未查询到该患者的影像病案')
     return
   }
 
-  const bah = sanitizeParam(firstCase.bah)
-  const sjh = sanitizeParam(firstCase.sjh)
+  const bah = sanitizeParam(firstCase?.bah)
+  const sjh = sanitizeParam(firstCase?.sjh)
   await router.push({
     path: archivePath.value,
     query: {
       id: result.token,
-      bah,
+      ...(bah ? { bah } : {}),
       ...(sjh ? { sjh } : {}),
     },
   })
@@ -691,6 +624,8 @@ async function handleRefresh() {
 }
 
 async function selectArchiveCase(archiveCase: IdCardArchiveCase) {
+  if (!canSelectArchiveCase(archiveCase, isExternalTicketMode.value)
+    || chooseArchiveCase(archiveCases.value, sanitizeParam(archiveCase.bah), sanitizeParam(archiveCase.sjh), isExternalTicketMode.value) !== archiveCase) { return }
   const token = idCardToken.value || sanitizeParam(route.query.id)
   if (!token) {
     return
@@ -1347,12 +1282,13 @@ onUnmounted(() => {
             :active-bah="searchBah"
             :active-sjh="searchSjh"
             :masked-id-card="maskedIdCard"
+            :external="isExternalTicketMode"
             :department-colors-enabled="archiveDisplaySettings.archiveDepartmentColorsEnabled"
             :loading="idCardLoading"
             @select="selectArchiveCase"
           />
 
-          <PatientCard :patient="patient" :sjh="currentImage?.sjh || searchSjh" :loading="patientLoading" />
+          <PatientCard :patient="patient" :sjh="currentImage?.sjh || searchSjh" :loading="patientLoading" :read-state="images.length && !isExternalTicketMode ? patientReadState : undefined" />
 
           <ArchiveQueryFailure
             v-if="errorMsg && !isExternalTicketMode"
@@ -1714,24 +1650,6 @@ onUnmounted(() => {
 .archive-bottom-actions :deep(.el-button) {
   min-width: 0;
   margin: 0;
-}
-
-:global(body.archive-immersive .toolbar-container) {
-  display: none !important;
-}
-
-:global(body.archive-immersive .layout .wrapper .main-container) {
-  height: 100%;
-  min-height: 0;
-}
-
-:global(body.archive-immersive .layout .wrapper .main-container .main) {
-  flex: 1 1 0;
-  height: auto;
-  min-height: 0;
-  padding: 0 !important;
-  margin-top: var(--g-tabbar-actual-height) !important;
-  overflow: hidden;
 }
 
 .archive-workspace.is-empty {

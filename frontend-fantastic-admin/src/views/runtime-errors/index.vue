@@ -19,6 +19,7 @@ import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
+import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrMetricCard from '@/components/MrrMetricCard/index.vue'
@@ -159,7 +160,7 @@ function rangeStart(range: string) {
 const { clearResults, query, list, total, loadedRowOffset, loading, resultVersion, pageNum: page, pageSize: size, loadData, handleSearch } = useCrudList<SystemErrorEvent, typeof defaultQuery>({
   session: { resetQuery: defaultQuery, key: () => userStore.token, allowed: () => canReadErrors.value, onReset: () => { resetOverview(); lastRefreshedAt.value = null; error.value = ''; linkedRequestId.value = ''; moduleGeneration++; moduleOptions.value = []; closeDetail() } },
   defaultQuery: { ...defaultQuery, keyword: linkedRequestId.value },
-  fetchApi: async ({ page, size, keyword, level, module, range }, { isCurrent, silent }) => {
+  fetchApi: async ({ page, size, keyword, level, module, range }, { isCurrent, silent, signal }) => {
     void loadOverview()
     try {
       const pageResult = await searchSystemErrors({
@@ -169,7 +170,7 @@ const { clearResults, query, list, total, loadedRowOffset, loading, resultVersio
         level: level || undefined,
         module: module.trim() || undefined,
         since: rangeStart(range),
-      }, userStore.token)
+      }, userStore.token, { signal, silent })
       if (isCurrent()) {
         error.value = ''
         lastRefreshedAt.value = new Date()
@@ -360,7 +361,7 @@ function summaryDisplay(row: SystemErrorEvent) {
   return summary
 }
 
-function levelTagType(level: string) {
+function levelTone(level: string) {
   return level === 'ERROR' ? 'danger' : 'warning'
 }
 </script>
@@ -477,9 +478,9 @@ function levelTagType(level: string) {
         <el-table-column prop="errorId" label="错误编号" width="184" show-overflow-tooltip>
           <template #default="{ row }"><span class="detail-code runtime-errors__id">{{ row.errorId || '-' }}</span></template>
         </el-table-column>
-        <el-table-column prop="level" label="级别" width="90" class-name="mrr-table-status-column">
+        <el-table-column prop="level" label="级别" width="112" class-name="mrr-table-status-column">
           <template #default="{ row }">
-            <el-tag :type="levelTagType(row.level)">{{ row.level }}</el-tag>
+            <MrrStatusTag :tone="levelTone(row.level)" :label="row.level" />
           </template>
         </el-table-column>
         <el-table-column prop="module" label="模块" min-width="132">
@@ -525,13 +526,13 @@ function levelTagType(level: string) {
       </template>
     </MrrDataTablePanel>
 
-    <el-dialog v-model="detailVisible" align-center title="运行错误详情" width="880px" @closed="restoreDetailFocus">
+    <MrrDialog v-model="detailVisible" align-center title="运行错误详情" sizing="detail" width="880px" :destroy-on-close="false" :footer="false" @closed="restoreDetailFocus">
       <div v-if="current && canReadAccessLogs && current?.requestId" class="detail-links">
         <el-button size="small" @click="openAccessLog(current?.requestId)">
           查看访问记录
         </el-button>
       </div>
-      <AppLoading v-if="detailLoading" type="card" :cols="1" />
+      <AppLoading v-if="detailLoading" :cols="isNarrowScreen ? 1 : 2" :rows="isNarrowScreen ? 6 : 10" />
       <AppError v-else-if="detailError" :message="detailError" @retry="retryDetail" />
       <div v-else-if="current" class="error-detail-content">
         <h3 class="error-detail-heading">事件概况</h3>
@@ -543,7 +544,7 @@ function levelTagType(level: string) {
             </el-button>
           </el-descriptions-item>
           <el-descriptions-item label="级别">
-            <el-tag :type="levelTagType(current.level)">{{ current.level }}</el-tag>
+            <MrrStatusTag :tone="levelTone(current.level)" :label="current.level" />
           </el-descriptions-item>
           <el-descriptions-item label="累计次数">{{ current.occurrenceCount }}</el-descriptions-item>
           <el-descriptions-item label="模块">{{ current.module || '-' }}</el-descriptions-item>
@@ -571,7 +572,7 @@ function levelTagType(level: string) {
           <pre class="detail-pre">{{ current.stackTrace || '该事件没有异常堆栈。' }}</pre>
         </section>
       </div>
-    </el-dialog>
+    </MrrDialog>
   </MrrPageShell>
 </template>
 

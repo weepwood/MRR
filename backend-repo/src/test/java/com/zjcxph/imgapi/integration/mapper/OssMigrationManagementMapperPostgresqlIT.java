@@ -328,7 +328,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
             .thenAnswer(call->java.nio.file.Files.exists(object));
         org.mockito.Mockito.when(oss.verifyUploadIntegrity(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.eq(hash)))
             .thenAnswer(call->hash.equals(org.apache.commons.codec.digest.DigestUtils.md5Hex(java.nio.file.Files.readAllBytes(object))));
-        org.mockito.Mockito.when(oss.uploadFile(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString()))
+        org.mockito.Mockito.when(oss.uploadMeasured(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString()))
             .thenAnswer(call->{java.nio.file.Files.copy(source,object);throw new RuntimeException("synthetic connection acknowledgement lost");});
         var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(oss,scanMapper,migrationLogs,migrationJobs,
             resolver,Runnable::run,org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence());
@@ -340,7 +340,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
             assertThat(service.uploadSingleScan(id).getStatus()).isEqualTo("success");
             assertThat(scanMapper.findById(id).getOssUrl()).isNotBlank();
             assertThat(scanMapper.findById(id).getChecksumMd5()).isEqualTo(hash);
-            org.mockito.Mockito.verify(oss,org.mockito.Mockito.times(1)).uploadFile(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString());
+            org.mockito.Mockito.verify(oss,org.mockito.Mockito.times(1)).uploadMeasured(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString());
             org.mockito.Mockito.verify(oss,org.mockito.Mockito.times(1)).verifyUploadIntegrity(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.eq(hash));
             org.mockito.Mockito.verify(oss,org.mockito.Mockito.never()).deleteObject(org.mockito.ArgumentMatchers.anyString());
             System.out.println("MRR_OBJECT_ACK_LOSS actual local write followed by injected acknowledgement failure; integrity checked retry no second upload");
@@ -365,13 +365,13 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
                 new com.zjcxph.imgapi.service.impl.MigrationSourceResolver.ResolvedSource(source,"LOCAL:scan:"+id,false));
         org.mockito.Mockito.when(oss.calculateMd5(source.toString())).thenReturn(org.apache.commons.codec.digest.DigestUtils.md5Hex(content));
         org.mockito.Mockito.when(oss.getFileSize(source.toString())).thenReturn((long)content.length);
-        org.mockito.Mockito.when(oss.uploadFile(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString()))
+        org.mockito.Mockito.when(oss.uploadMeasured(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString()))
                 .thenAnswer(call->{
                     java.nio.file.Files.copy(source,object); // Actual external-to-DB file side effect.
                     java.util.concurrent.CompletableFuture.runAsync(()->jdbcTemplate.update(
                             "UPDATE app.mr_scan SET bah='8765436',filename='new.jpg',source_ref='new.jpg' WHERE id=?",id))
                             .get(5,java.util.concurrent.TimeUnit.SECONDS);
-                    return call.getArgument(1,String.class);
+                    return com.zjcxph.imgapi.service.OssService.PutOutcome.WRITTEN;
                 });
         var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(oss,scanMapper,migrationLogs,migrationJobs,
                 resolver,Runnable::run,org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence());
@@ -601,9 +601,9 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
         org.mockito.Mockito.when(source.describe(org.mockito.ArgumentMatchers.any())).thenReturn("synthetic-source");
         org.mockito.Mockito.when(oss.calculateMd5(file.toString())).thenReturn("0123456789abcdef0123456789abcdef");
         org.mockito.Mockito.when(oss.getFileSize(file.toString())).thenReturn(3L);
-        org.mockito.Mockito.when(oss.uploadFile(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString())).thenAnswer(call->{
+        org.mockito.Mockito.when(oss.uploadMeasured(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString())).thenAnswer(call->{
             if(order.size()==1) assertThat(migrationJobs.requestCancel(migrationJobs.findLatestActive().getId())).isEqualTo(1);
-            return call.getArgument(1);
+            return com.zjcxph.imgapi.service.OssService.PutOutcome.WRITTEN;
         });
         var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(oss,scanMapper,migrationLogs,migrationJobs,source,Runnable::run,
             org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence());
@@ -985,6 +985,39 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
             jdbcTemplate.update("DELETE FROM app.mr_archive WHERE id IN (?,?)",high,low);
             jdbcTemplate.update("DELETE FROM app.migration_execution_fence WHERE singleton");
         }
+    }
+
+    @Test
+    void manualWholeArchiveScopeIsUniqueAndActiveBeforeLimit() {
+        long a = archiveFixture("77002341", "10000234");
+        long b = archiveFixture("77002342", "10000234");
+        int inactive = archiveScan(a, "77002341", "10000234", "inactive.jpg", null);
+        jdbcTemplate.update("UPDATE app.mr_scan SET uploadflag=0 WHERE id=?", inactive);
+        int active = archiveScan(a, "77002341", "10000234", "active.jpg", null);
+        archiveScan(b, "77002342", "10000234", "other.jpg", null);
+        assertThat(scanMapper.resolveManualMigrationArchive("10000234", "")).isNull();
+        assertThat(scanMapper.resolveManualMigrationArchive("10000235", "77002341")).isNull();
+        assertThat(scanMapper.resolveManualMigrationArchive("10000234", "077002341")).isEqualTo(a);
+        assertThat(scanMapper.findManualMigrationPages(a, 1)).extracting(Scan::getId).containsExactly(active);
+        Scan page = scanMapper.findById(active);
+        assertThat(scanMapper.claimManualArchivePage(page, "manual-scope")).isOne();
+        assertThat(scanMapper.completeManualArchivePage(page, 1, "manual-scope", "synthetic-key", 17L, "synthetic-md5")).isOne();
+    }
+
+    @Test
+    void manualArchiveRechecksIdentityAtClaimAndPublication() {
+        long id = archiveFixture("00731542", "731542");
+        int first = archiveScan(id, "00731542", "731542", "a.jpg", null);
+        int second = archiveScan(id, "00731542", "731542", "b.jpg", null);
+        assertThat(scanMapper.resolveManualMigrationArchive("731542", "")).isEqualTo(id);
+        Scan claimed = scanMapper.findById(first);
+        Scan pending = scanMapper.findById(second);
+        assertThat(scanMapper.claimManualArchivePage(claimed, "manual-drift")).isOne();
+        jdbcTemplate.update("UPDATE app.mr_archive SET sjh='00731543' WHERE id=?", id);
+        assertThat(scanMapper.resolveManualMigrationArchive("731542", "")).isNull();
+        assertThat(scanMapper.claimManualArchivePage(pending, "manual-stale")).isZero();
+        assertThat(scanMapper.completeManualArchivePage(claimed, 1, "manual-drift", "synthetic-key", 17L, "synthetic-md5")).isZero();
+        assertThat(scanMapper.findById(first).getOssUrl()).isNull();
     }
 
     private long archiveFixture(String sjh, String bah) {

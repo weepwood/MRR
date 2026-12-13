@@ -2,8 +2,11 @@ package com.zjcxph.imgapi.service;
 
 import com.zjcxph.imgapi.service.importer.DataExchangeImportSupport;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowCallbackHandler;
+import org.springframework.jdbc.core.PreparedStatementCreator;
+import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
 import java.io.Writer;
@@ -13,8 +16,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 
 @Service
+@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class DataExchangeExportService {
 
     private static final int EXPORT_LIMIT = 100_000;
@@ -26,8 +31,12 @@ public class DataExchangeExportService {
     }
 
     public void exportPatients(String keyword, Writer writer) throws IOException {
+        exportPatients(keyword, null, writer, ignored -> {});
+    }
+
+    public void exportPatients(String keyword, Long afterId, Writer writer, Consumer<Volume> metadata) throws IOException {
         StringBuilder sql = new StringBuilder("""
-                select bah, name, idcard, ruyuan, admissiontime, department, bingqu, chuangwei
+                select id, bah, name, idcard, ruyuan, admissiontime, department, bingqu, chuangwei, sjh
                 from mr_patient
                 where 1 = 1
                 """);
@@ -49,12 +58,9 @@ public class DataExchangeExportService {
                 arguments.add(pattern);
             }
         }
-        sql.append(" order by id limit ").append(EXPORT_LIMIT);
-
-        writeHeader(writer, List.of(
-                "bah", "name", "idcard", "ruyuan", "admissiontime", "department", "bingqu", "chuangwei"
-        ));
-        streamQuery(sql.toString(), arguments, writer, resultSet -> Arrays.asList(
+        streamVolume(sql, arguments, afterId, writer, metadata, List.of(
+                "bah", "name", "idcard", "ruyuan", "admissiontime", "department", "bingqu", "chuangwei", "sjh"
+        ), resultSet -> Arrays.asList(
                 resultSet.getString("bah"),
                 resultSet.getString("name"),
                 resultSet.getString("idcard"),
@@ -62,7 +68,8 @@ public class DataExchangeExportService {
                 resultSet.getString("admissiontime"),
                 resultSet.getString("department"),
                 resultSet.getString("bingqu"),
-                resultSet.getString("chuangwei")
+                resultSet.getString("chuangwei"),
+                resultSet.getString("sjh")
         ));
     }
 
@@ -75,18 +82,27 @@ public class DataExchangeExportService {
             String endDate,
             Writer writer
     ) throws IOException {
+        exportStatistics(keyword, bah, sjh, type, startDate, endDate, null, writer, ignored -> {});
+    }
+
+    public void exportStatistics(
+            String keyword,
+            String bah,
+            String sjh,
+            String type,
+            String startDate,
+            String endDate,
+            Long afterId, Writer writer, Consumer<Volume> metadata
+    ) throws IOException {
         StringBuilder sql = new StringBuilder("""
-                select bah, cid, openerno, date, type, pages, sjh,
+                select id, bah, cid, openerno, date, type, pages, sjh,
                        patientname, inpatientdepartment, patientid, dischargedate
                 from mr_statistics
                 where 1 = 1
                 """);
         List<Object> arguments = new ArrayList<>();
         appendStatisticsFilters(sql, arguments, keyword, bah, sjh, type, startDate, endDate);
-        sql.append(" order by id limit ").append(EXPORT_LIMIT);
-
-        writeHeader(writer, StatisticsDataExchangeService.TEMPLATE_HEADERS);
-        streamQuery(sql.toString(), arguments, writer, resultSet -> Arrays.asList(
+        streamVolume(sql, arguments, afterId, writer, metadata, StatisticsDataExchangeService.TEMPLATE_HEADERS, resultSet -> Arrays.asList(
                 resultSet.getString("bah"),
                 resultSet.getString("cid"),
                 resultSet.getString("openerno"),
@@ -101,6 +117,10 @@ public class DataExchangeExportService {
         ));
     }
 
+    /**
+     * Legacy physical master export. Preserve column names, filters and values;
+     * nine copied registration attributes are not a confirmed source snapshot.
+     */
     public void exportArchives(
             String keyword,
             String bah,
@@ -111,6 +131,20 @@ public class DataExchangeExportService {
             String endDate,
             List<String> headers,
             Writer writer
+    ) throws IOException {
+        exportArchives(keyword, bah, sjh, patientId, type, startDate, endDate, headers, null, writer, ignored -> {});
+    }
+
+    public void exportArchives(
+            String keyword,
+            String bah,
+            String sjh,
+            String patientId,
+            String type,
+            String startDate,
+            String endDate,
+            List<String> headers,
+            Long afterId, Writer writer, Consumer<Volume> metadata
     ) throws IOException {
         StringBuilder sql = new StringBuilder("""
                 select id, sjh, bah, patient_id, patient_name, inpatient_department,
@@ -141,10 +175,7 @@ public class DataExchangeExportService {
                 arguments.add(pattern);
             }
         }
-        sql.append(" order by id limit ").append(EXPORT_LIMIT);
-
-        writeHeader(writer, headers);
-        streamQuery(sql.toString(), arguments, writer, resultSet -> Arrays.asList(
+        streamVolume(sql, arguments, afterId, writer, metadata, headers, resultSet -> Arrays.asList(
                 nullableNumber(resultSet, "id"),
                 resultSet.getString("sjh"),
                 resultSet.getString("bah"),
@@ -169,8 +200,19 @@ public class DataExchangeExportService {
             String status,
             Writer writer
     ) throws IOException {
+        exportArchiveBoxes(keyword, bah, sjh, boxNo, status, null, writer, ignored -> {});
+    }
+
+    public void exportArchiveBoxes(
+            String keyword,
+            String bah,
+            String sjh,
+            String boxNo,
+            String status,
+            Long afterId, Writer writer, Consumer<Volume> metadata
+    ) throws IOException {
         StringBuilder sql = new StringBuilder("""
-                select bah, sjh, box_no, expected_box_no, status, remark
+                select id, bah, sjh, box_no, expected_box_no, status, remark
                 from mr_archive_box_record
                 where 1 = 1
                 """);
@@ -200,10 +242,7 @@ public class DataExchangeExportService {
                 arguments.add(pattern);
             }
         }
-        sql.append(" order by id limit ").append(EXPORT_LIMIT);
-
-        writeHeader(writer, ArchiveBoxDataExchangeService.TEMPLATE_HEADERS);
-        streamQuery(sql.toString(), arguments, writer, resultSet -> Arrays.asList(
+        streamVolume(sql, arguments, afterId, writer, metadata, ArchiveBoxDataExchangeService.TEMPLATE_HEADERS, resultSet -> Arrays.asList(
                 resultSet.getString("bah"),
                 resultSet.getString("sjh"),
                 resultSet.getString("box_no"),
@@ -212,6 +251,8 @@ public class DataExchangeExportService {
                 resultSet.getString("remark")
         ));
     }
+
+    public record ScanVolume(int rows, Integer nextAfterId) {}
 
     public void exportScan(
             String bah,
@@ -223,8 +264,22 @@ public class DataExchangeExportService {
             Long afterId,
             Writer writer
     ) throws IOException {
+        exportScan(bah, sjh, brxh, folder, filename, btype, afterId, writer, ignored -> {});
+    }
+
+    public void exportScan(
+            String bah,
+            String sjh,
+            String brxh,
+            String folder,
+            String filename,
+            Integer btype,
+            Long afterId,
+            Writer writer,
+            Consumer<ScanVolume> metadata
+    ) throws IOException {
         StringBuilder sql = new StringBuilder("""
-                select sjh, bah, brxh, folder, filename, btype, file_size
+                select id, sjh, bah, brxh, folder, filename, btype, file_size
                 from mr_scan
                 where 1 = 1
                 """);
@@ -241,6 +296,20 @@ public class DataExchangeExportService {
             sql.append(" and btype = ?");
             arguments.add(btype);
         }
+        streamVolume(sql, arguments, afterId, writer,
+                volume -> metadata.accept(new ScanVolume(volume.rows(), volume.nextAfterId() == null
+                        ? null : Math.toIntExact(volume.nextAfterId()))),
+                ScanDataExchangeService.TEMPLATE_HEADERS, rows -> Arrays.asList(
+                        rows.getString("sjh"), rows.getString("bah"), rows.getString("brxh"),
+                        rows.getString("folder"), rows.getString("filename"),
+                        nullableNumber(rows, "btype"), nullableNumber(rows, "file_size")));
+    }
+
+    public record Volume(int rows, Long nextAfterId) {}
+
+    private void streamVolume(StringBuilder sql, List<Object> arguments, Long afterId, Writer writer,
+                              Consumer<Volume> metadata, List<String> headers, RowValuesExtractor extractor)
+            throws IOException {
         if (afterId != null) {
             if (afterId < 0) {
                 throw new IllegalArgumentException("起始 ID 不能小于 0");
@@ -248,18 +317,48 @@ public class DataExchangeExportService {
             sql.append(" and id > ?");
             arguments.add(afterId);
         }
-        sql.append(" order by id limit ").append(EXPORT_LIMIT);
+        // Compute the page boundary before the first byte, not after the servlet has
+        // committed. The window sees only the bounded N + 1 candidates, not the table.
+        sql.append(" order by id limit ").append(EXPORT_LIMIT + 1);
+        String page = """
+                select candidate.*, count(*) over frame as volume_rows,
+                       nth_value(id, %d) over frame as last_exported
+                from (%s) candidate
+                window frame as (order by id rows between unbounded preceding and unbounded following)
+                order by id limit %d
+                """.formatted(EXPORT_LIMIT, sql, EXPORT_LIMIT);
+        try {
+            jdbcTemplate.query(statementFor(page, arguments), (ResultSetExtractor<Void>) rows -> {
+                try {
+                    boolean present = rows.next();
+                    int found = present ? rows.getInt("volume_rows") : 0;
+                    Long next = found > EXPORT_LIMIT ? rows.getLong("last_exported") : null;
+                    metadata.accept(new Volume(Math.min(found, EXPORT_LIMIT), next));
+                    writeHeader(writer, headers);
+                    while (present) {
+                        writeCsvRow(writer, extractor.extract(rows));
+                        present = rows.next();
+                    }
+                    writer.flush();
+                    return null;
+                } catch (IOException exception) {
+                    throw new CsvWriteRuntimeException(exception);
+                }
+            });
+        } catch (CsvWriteRuntimeException exception) {
+            throw exception.getCause();
+        }
+    }
 
-        writeHeader(writer, ScanDataExchangeService.TEMPLATE_HEADERS);
-        streamQuery(sql.toString(), arguments, writer, resultSet -> Arrays.asList(
-                resultSet.getString("sjh"),
-                resultSet.getString("bah"),
-                resultSet.getString("brxh"),
-                resultSet.getString("folder"),
-                resultSet.getString("filename"),
-                nullableNumber(resultSet, "btype"),
-                nullableNumber(resultSet, "file_size")
-        ));
+    private PreparedStatementCreator statementFor(String sql, List<Object> arguments) {
+        return connection -> {
+            var statement = connection.prepareStatement(sql);
+            statement.setFetchSize(1_000);
+            for (int index = 0; index < arguments.size(); index++) {
+                statement.setObject(index + 1, arguments.get(index));
+            }
+            return statement;
+        };
     }
 
     private void appendStatisticsFilters(
@@ -353,33 +452,6 @@ public class DataExchangeExportService {
         writer.write('\uFEFF');
         writer.write(String.join(",", headers));
         writer.write('\n');
-    }
-
-    private void streamQuery(
-            String sql,
-            List<Object> arguments,
-            Writer writer,
-            RowValuesExtractor extractor
-    ) throws IOException {
-        try {
-            jdbcTemplate.query(connection -> {
-                var statement = connection.prepareStatement(sql);
-                statement.setFetchSize(1_000);
-                for (int index = 0; index < arguments.size(); index++) {
-                    statement.setObject(index + 1, arguments.get(index));
-                }
-                return statement;
-            }, (RowCallbackHandler) resultSet -> {
-                try {
-                    writeCsvRow(writer, extractor.extract(resultSet));
-                } catch (IOException exception) {
-                    throw new CsvWriteRuntimeException(exception);
-                }
-            });
-            writer.flush();
-        } catch (CsvWriteRuntimeException exception) {
-            throw exception.getCause();
-        }
     }
 
     private void writeCsvRow(Writer writer, List<String> values) throws IOException {

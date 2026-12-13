@@ -135,8 +135,9 @@ test('登录表单保留密码切换、失败恢复、请求体与记住用户�
 
 test('注册密码不一致阻止进入下一步，切换可见性及修正后保留输入', async ({ page }) => {
   let submissions = 0
-  page.on('request', (request) => {
-    if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/auth/register')) { submissions++ }
+  await page.route('**/api/v1/auth/register', async (route) => {
+    submissions++
+    await route.fulfill({ json: { code: 409, message: '此测试不应提交注册' } })
   })
 
   await page.route('**/api/v1/public/status/developer-mode', route => route.fulfill({ json: { code: 200, data: { enabled: false, accessMode: 'DISABLED' } } }))
@@ -157,7 +158,10 @@ test('注册密码不一致阻止进入下一步，切换可见性及修正后�
   await confirm.fill('Synthetic-123')
   await expect(confirm).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(page.locator('#register-contact')).toBeFocused()
+  const contact = page.locator('#register-contact')
+  await expect(contact).toBeFocused()
+  await contact.press('Enter')
+  await expect(page.getByRole('button', { name: '提交注册' })).toBeEnabled()
   await page.getByRole('button', { name: '返回身份信息' }).click()
   await expect(password).toHaveValue('Synthetic-123')
   await expect(confirm).toHaveValue('Synthetic-123')

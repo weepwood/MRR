@@ -60,8 +60,6 @@ const form = useForm({
 const submitValidated = form.handleSubmit(async (values) => {
   if (!isApplicationStep.value) {
     isApplicationStep.value = true
-    await nextTick()
-    document.getElementById('register-contact')?.focus()
     return
   }
 
@@ -90,9 +88,9 @@ const submitValidated = form.handleSubmit(async (values) => {
 // Protect validation as well as the network request. An overlapping identity
 // submit must never be reinterpreted as the application step after validation.
 let submitting = false
-async function onSubmit(event: SubmitEvent) {
-  event.preventDefault()
+async function submitStep(event?: SubmitEvent) {
   if (submitting) { return }
+  const identityStep = !isApplicationStep.value
   submitting = true
   try {
     await submitValidated(event)
@@ -100,6 +98,20 @@ async function onSubmit(event: SubmitEvent) {
   finally {
     submitting = false
   }
+  if (identityStep && isApplicationStep.value) {
+    await nextTick()
+    document.getElementById('register-contact')?.focus()
+  }
+}
+
+function onSubmit(event: SubmitEvent) {
+  event.preventDefault()
+  // The contact field must not submit an application on implicit Enter.
+  if (!isApplicationStep.value) { return submitStep(event) }
+}
+
+function submitApplication() {
+  if (isApplicationStep.value) { return submitStep() }
 }
 
 async function handlePrevious() {
@@ -217,9 +229,13 @@ async function handlePrevious() {
         <FaIcon name="i-lucide:arrow-left" />
         返回身份信息
       </el-button>
-      <el-button :auto-insert-space="false" :loading="loading" size="large" native-type="submit" type="primary">
-        <FaIcon v-if="!loading" :name="isApplicationStep ? 'i-lucide:send' : 'i-lucide:arrow-right'" />
-        {{ isApplicationStep ? '提交注册' : '填写申请说明' }}
+      <el-button v-if="isApplicationStep" key="application-submit" :auto-insert-space="false" :loading="loading" size="large" native-type="button" type="primary" @click="submitApplication">
+        <FaIcon v-if="!loading" name="i-lucide:send" />
+        提交注册
+      </el-button>
+      <el-button v-else key="identity-next" :auto-insert-space="false" size="large" native-type="submit" type="primary">
+        <FaIcon name="i-lucide:arrow-right" />
+        填写申请说明
       </el-button>
     </div>
   </form>

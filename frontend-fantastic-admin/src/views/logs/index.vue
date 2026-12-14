@@ -10,6 +10,7 @@ import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
+import TablePagination from '@/components/MrrDataTablePanel/TablePagination.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
@@ -112,7 +113,7 @@ function advancedSnapshot(values: Partial<Record<AdvancedKey, unknown>>) {
 }
 const appliedAdvanced = ref<string[] | null>(null)
 
-const { clearResults, list, total, loadedRowOffset, loading, resultVersion, pageNum, pageSize, query, handleSearch, handlePageChange, loadData } = useCrudList<
+const { clearResults, list, total, loadedRowOffset, loading, resultVersion, pageNum, pageSize, query, handleSearch, handlePageChange, handleSizeChange, loadData } = useCrudList<
   LogRecord,
   LogsQuery
 >({
@@ -414,15 +415,7 @@ function methodTagType(method: string) {
       </el-table>
 
       <template #pagination>
-        <el-pagination
-          v-model:current-page="pageNum"
-          v-model:page-size="pageSize"
-          :page-sizes="[10, 20, 50, 100]"
-          :total="total"
-          layout="total, prev, pager, next, jumper, sizes"
-          @size-change="handleSearch"
-          @current-change="handlePageChange"
-        />
+        <TablePagination :page="pageNum" :size="pageSize" :total="total" @size-change="handleSizeChange" @page-change="handlePageChange" />
       </template>
     </MrrDataTablePanel>
 

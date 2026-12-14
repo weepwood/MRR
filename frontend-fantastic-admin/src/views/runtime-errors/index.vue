@@ -19,6 +19,7 @@ import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
+import TablePagination from '@/components/MrrDataTablePanel/TablePagination.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
@@ -157,7 +158,7 @@ function rangeStart(range: string) {
   return undefined
 }
 
-const { clearResults, query, list, total, loadedRowOffset, loading, resultVersion, pageNum: page, pageSize: size, loadData, handleSearch } = useCrudList<SystemErrorEvent, typeof defaultQuery>({
+const { clearResults, query, list, total, loadedRowOffset, loading, resultVersion, pageNum: page, pageSize: size, loadData, handleSearch, handlePageChange, handleSizeChange } = useCrudList<SystemErrorEvent, typeof defaultQuery>({
   session: { resetQuery: defaultQuery, key: () => userStore.token, allowed: () => canReadErrors.value, onReset: () => { resetOverview(); lastRefreshedAt.value = null; error.value = ''; linkedRequestId.value = ''; moduleGeneration++; moduleOptions.value = []; closeDetail() } },
   defaultQuery: { ...defaultQuery, keyword: linkedRequestId.value },
   fetchApi: async ({ page, size, keyword, level, module, range }, { isCurrent, silent, signal }) => {
@@ -514,15 +515,7 @@ function levelTone(level: string) {
       </el-table>
 
       <template #pagination>
-        <el-pagination
-          v-model:current-page="page"
-          v-model:page-size="size"
-          :page-sizes="[10, 20, 50, 100]"
-          :total="total"
-          layout="total, prev, pager, next, jumper, sizes"
-          @size-change="handleSearch"
-          @current-change="loadData()"
-        />
+        <TablePagination :page="page" :size="size" :total="total" @size-change="handleSizeChange" @page-change="handlePageChange" />
       </template>
     </MrrDataTablePanel>
 

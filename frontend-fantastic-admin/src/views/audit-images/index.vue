@@ -11,6 +11,7 @@ import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
+import TablePagination from '@/components/MrrDataTablePanel/TablePagination.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
@@ -457,7 +458,9 @@ onMounted(loadData)
           </template>
         </el-table-column>
       </el-table>
-      <template #pagination><el-pagination v-model:current-page="pageNum" v-model:page-size="pageSize" :page-sizes="[10, 20, 50, 100]" :total="total" layout="total, prev, pager, next, jumper, sizes" @size-change="handleSizeChange" @current-change="handlePageChange" /></template>
+      <template #pagination>
+        <TablePagination :page="pageNum" :size="pageSize" :total="total" @size-change="handleSizeChange" @page-change="handlePageChange" />
+      </template>
     </MrrDataTablePanel>
 
     <MrrDialog v-model="detailVisible" align-center title="审计详情" sizing="detail" width="min(820px, 92vw)" class="audit-detail" :destroy-on-close="false" :footer="false">

@@ -89,7 +89,7 @@ function search(reset = false) {
             本批 {{ visibleRows.length }} 项 · 总数未知
           </template>
         </MrrCursorPagination>
-        <el-pagination v-else v-model:current-page="page" :page-size="3" :total="matches.length" layout="total, prev, pager, next" small />
+        <el-pagination v-else v-model:current-page="page" :page-size="3" :total="matches.length" layout="total, prev, pager, next" size="small" />
       </template>
     </MrrDataTablePanel>
     <p class="example-note" role="status">

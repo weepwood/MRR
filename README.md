@@ -3,11 +3,11 @@
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2.0-brightgreen)](https://spring.io/projects/spring-boot)
 [![Vue](https://img.shields.io/badge/Vue-3.5-4FC08D)](https://vuejs.org/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791)](https://www.postgresql.org/)
-[![VitePress](https://img.shields.io/badge/VitePress-1.5-646CFF)](https://vitepress.dev/)
+[![VitePress](https://img.shields.io/badge/VitePress-1.6-646CFF)](https://vitepress.dev/)
 
 MRR 面向医疗机构的病案扫描、归档、检索、调阅、导出、统计、数据治理和运维场景。系统以患者、病案主档、扫描图片、实体档案位置和多来源文件为核心，提供管理端、影像档案袋、外部系统调阅、权限审计、OSS 迁移、运行诊断与 Windows 原生部署能力。
 
-> 根目录 [`VERSION`](VERSION) 是唯一产品版本源，当前值为 **1.2.4**；候选内容见 [1.2.4 说明](release-notes/1.2.4.md)，实际发布状态以 GitHub Release 及对应制品身份为准。数据库兼容范围和回滚条件以 [`release-baseline.json`](release-baseline.json) 为准。
+> 根目录 [`VERSION`](VERSION) 是唯一产品版本源，当前值为 **1.2.4**；升级与恢复见 [1.2.4 说明](release-notes/1.2.4.md)，实际发布状态以 GitHub Release 及对应制品身份为准。数据库兼容范围和回滚条件以 [`release-baseline.json`](release-baseline.json) 为准。
 
 ## 项目定位
 
@@ -104,7 +104,7 @@ MRR 不是 DICOM 诊断工作站，不提供窗宽窗位、医学测量、多帧
 | 影像档案袋 | `/archive` 或 `/archive/embed` | `record:read` |
 | 外部影像调阅 | `/archive/external?ticket=...` | 有效的一次性 Ticket |
 | Nginx 文件浏览 | `/nginx-browser` | `record:read` |
-| OSS 文件浏览 | `/oss-browser` | `record:manage`（当前候选入口） |
+| OSS 文件浏览 | `/oss-browser` | `record:manage` |
 | 运维诊断中心 | `/operations-center` | `system:read` |
 | 运行错误中心 | `/runtime-errors` | `system:error:read` |
 | 服务状态 | `/status` | 公开脱敏信息 |
@@ -137,7 +137,9 @@ Actuator 默认监听 `127.0.0.1:18046`。所有业务端口都可以通过 `SER
 - pnpm 10.33.0
 - Python 3.10+
 
-### 获取代码
+### 首次获取代码
+
+已有本机统一工作区时，直接按 [AGENTS.md](AGENTS.md) 核对分支和工作树，跳过以下步骤。
 
 ```bash
 git clone https://github.com/weepwood/MRR.git
@@ -205,15 +207,17 @@ docker compose up -d postgres
 ### 后端
 
 ```powershell
-Copy-Item backend-repo/src/main/resources/application-local.template.properties `
-  backend-repo/src/main/resources/application-local.properties
+if (-not (Test-Path backend-repo/src/main/resources/application-local.properties)) {
+    Copy-Item backend-repo/src/main/resources/application-local.template.properties `
+      backend-repo/src/main/resources/application-local.properties
+}
+```
 
-$env:SPRING_DATASOURCE_PASSWORD = '本地数据库密码'
-$env:JWT_SECRET_KEY = '本地 JWT 密钥'
-$env:AES_SECRET_KEY = 'AES随机密钥'
+在本机配置隔离开发库、合成影像来源及独立的 `SPRING_DATASOURCE_PASSWORD`、`JWT_SECRET_KEY` 和 `AES_SECRET_KEY`，不要将真实凭据写入仓库。配置完成后启动：
 
-cd backend-repo
-.\mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=local
+```powershell
+Set-Location backend-repo
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local"
 ```
 
 默认业务端口 `18045`，管理端口 `18046`：
@@ -343,6 +347,8 @@ npm run docs:build
 
 ## 文档入口
 
+- [文档索引与历史资料边界](docs/README.md) · [贡献流程](CONTRIBUTING.md) · [Agent 入口](AGENTS.md) · [更新日志](CHANGELOG.md)
+
 - [项目设计导航：产品、架构、界面与验收](docs/design/README.md)
 - [用户手册](vitepress-doc/user-guide/index.md)
 - [日志、审计与运行错误](vitepress-doc/user-guide/logs.md)
@@ -354,7 +360,7 @@ npm run docs:build
 - [运行错误中心](vitepress-doc/internal/runtime-errors.md)
 - [外部系统影像接入](vitepress-doc/internal/external-archive-integration.md)
 - [发布流程与版本基线](vitepress-doc/internal/release.md)
-- [最新主分支代码审查](vitepress-doc/internal/code-review.md)
+- [主分支审查历史快照（2026-07-23）](vitepress-doc/internal/code-review.md)
 - [更新日志](CHANGELOG.md)
 
 ## 文档与代码一致性
@@ -369,4 +375,4 @@ npm run docs:build
 
 ## 贡献与许可
 
-提交变更前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。项目基于 [MIT License](LICENSE) 发布。
+提交变更前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。根目录缺少项目级 `LICENSE` 文件，许可入口待[维护者核对 #555](https://github.com/weepwood/MRR/issues/555)。子目录的许可文件随对应组件保留。

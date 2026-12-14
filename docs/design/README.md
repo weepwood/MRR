@@ -4,11 +4,9 @@
 
 UI 与交互专项的事实、首批统一范围及后续检查顺序见 [UI 一致性评估](ui-consistency-review.md)；视觉规则仍以对应的前端设计规范为准。
 
-核对日期：2026-11-09；产品版本 `0.8.0`；事实基线 `main` / `322552356bc2f39e2c1984174a127f83ed9c49ad`。关联 [Issue #554](https://github.com/weepwood/MRR/issues/554)，风险 P3，负责人：文档实施代理；分支 `codex/design-docs-consolidation`；worktree `D:/Project/CodexWorkTress/design-docs-consolidation/MRR`。
+V1.2 阶段记录见[全站 UI 规范与组件治理](v1.2-ui-system-roadmap.md)。该台账更新实施顺序与实际证据，不另立视觉规则。用户已进一步明确[控件唯一实现与源码使用清单](component-ownership.md)，替代长期双族并存。
 
-当前 V1.2 重点见[全站 UI 规范与组件治理](v1.2-ui-system-roadmap.md)。该台账更新实施顺序与实际证据，不另立视觉规则。用户已进一步明确[控件唯一实现与源码使用清单](component-ownership.md)，替代长期双族并存。
-
-当前组件行为归一化进度及累计验收见 [组件归一化专项](component-normalization-20261209.md)，后续任务由 [唯一活跃任务池](../../ROADMAP.md) 跟踪。
+组件行为归一化阶段验收见 [组件归一化专项](component-normalization-20261209.md)，后续任务由 [唯一活跃任务池](../../ROADMAP.md) 跟踪。
 
 圆角、内缩和嵌套几何专项候选：[圆角与嵌套几何设计规范](radius-geometry-standard.md)。
 

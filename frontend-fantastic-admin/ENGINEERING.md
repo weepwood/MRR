@@ -1,7 +1,7 @@
 # 前端工程规范
 
 > 本文档定义 MRR 前端项目的编码规范、架构约定和最佳实践。
-> 与 `DESIGN.md`（视觉设计语言）和 `.trae/rules/`（通用编码风格）配合使用。
+> 与 `DESIGN.md`（视觉设计语言）和 [项目规则](../AGENTS.md)配合使用。
 
 ---
 
@@ -882,26 +882,10 @@ describe('useUserStore', () => {
 
 ## 18. 开发工作流
 
-```
-1. 创建特性分支: git switch -c codex/my-feature origin/main
-2. 本地开发:    pnpm dev
-3. 代码检查:    pnpm lint
-4. 提交:         pnpm commit (cz-git 交互式提交)
-5. 推送到远程:  git push -u origin codex/my-feature
-6. 创建 PR:     发起 Pull Request → CI 检查 → Code Review → 合并
-```
-
-新任务开始前（已有分支继续工作，不重复创建分支）：
-```bash
-git fetch origin main
-git switch -c codex/my-feature origin/main
-pnpm install --frozen-lockfile
-pnpm dev         # 启动开发服务器
-```
-
----
-
-运行根目录 `python scripts/engineering_preflight.py --scope frontend` 检查 Node、pnpm 和 Python。依赖安装使用锁文件，不自动升级依赖。
+1. 按[项目规则](../AGENTS.md)核对工作区。本机日常开发继续使用 `integration/local-development`，保留用户的预览进程和未提交改动。
+2. 在根目录用 `python3 scripts/engineering_preflight.py --scope frontend` 检查环境。需要安装依赖时在前端目录运行 `pnpm install --frozen-lockfile`。
+3. 使用合成数据和独立端口。按改动运行定向 Vitest、类型检查或 Playwright，浏览器用例通过 `MRR_E2E_PORT` 指定空闲测试端口，避开用户预览。
+4. 自审差异和测试后按任务中文提交，授权后再按[贡献指南](../CONTRIBUTING.md)推送和创建 PR。
 
 ## 19. 参考资源
 
@@ -914,7 +898,7 @@ pnpm dev         # 启动开发服务器
 | Element Plus | `https://element-plus.org/` |
 | UnoCSS | `https://unocss.dev/` |
 | Vite | `https://vite.dev/` |
-| 通用编码风格 | `.trae/rules/zh/coding-style.md` |
+| 开发与审查 | [项目治理](../docs/engineering/ai-assisted-development-governance.md) |
 
 
 ### 独立候选跨浏览器矩阵

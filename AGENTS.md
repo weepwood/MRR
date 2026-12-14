@@ -53,12 +53,12 @@ MRR/
 └── .github/                   # Issue、PR、Actions、Dependabot、CODEOWNERS
 ```
 
-## 当前研发阶段（2026-11-26）
+## 研发入口与长期约束
 
-- 架构简化与产品收口。当前任务以 [统一任务池](ROADMAP.md) 为准；[已知风险与实验冻结](docs/backend/governance-stage-freeze-batch13.md)、[版本门禁](docs/engineering/v1.2-release-preparation.md) 继续有效。
+- 当前任务以[统一任务池](ROADMAP.md)为准。按[文档索引](docs/README.md)查找模块规范，保留[已知风险与实验冻结](docs/backend/governance-stage-freeze-batch13.md)约束。发版核对[发布流程](vitepress-doc/internal/release.md)、[发布基线](release-baseline.json)和当前工作流。
 - 2026-12-09 维护者批准本地开发收口：Mac 唯一活跃仓库 `~/Documents/MRR`，日常分支 `integration/local-development`，Mock 预览 127.0.0.1:9138。默认串行迭代，禁止另建重复 clone/worktree；测试使用隔离端口和合成数据。仅在明确授权后推送、远端合并或发布。
 - 优先实际医疗业务、安全和维护成本；不扩张自定义审计引擎、通用任务平台或跨主机架构。保留原权限、审计、数据与 UI 契约。
-- 技能按任务读取 .agents/skills；优先 Element Plus、VueUse、ECharts 和既有 Mrr 组件；Reka 仅用于专用交互。参照 [复用索引](docs/references/opensource-reuse.md)、[研发阶段规则](docs/product/AI-DEVELOPMENT.md)。
+- 技能按任务读取 .agents/skills；优先 Element Plus、VueUse、ECharts 和既有 Mrr 组件；Reka 仅用于专用交互。参照 [复用索引](docs/references/opensource-reuse.md)、[技能选择与维护](docs/product/AI-DEVELOPMENT.md)。
 - 历史批次、专题及候选记录由 [交接索引](docs/engineering/ai-handoff.md) 导航；原 AGENTS 阶段叙述可在 Git 0c520e7d 查阅，不逐轮复制到本文件。
 
 ## 4. 风险等级
@@ -155,8 +155,7 @@ MRR/
 
 ### 5.7 跨工具开发交接
 
-- 2026-12-09 收口约定覆盖 2026-11-26 的独立 worktree/9037 预览安排：默认仅在统一开发分支修改、测试、中文提交；明确授权后才推送、整理 PR 或部署。用户预览 127.0.0.1:9138，禁止连接真实医院数据；自动测试使用其他端口。旧路径和分支只用于历史证据与恢复，见 [本地整合及归档记录](docs/engineering/local-ui-consolidation-20261209.md)。
-
+- 默认在统一开发分支串行修改、验证并中文提交。切换 Agent 前交代已修改文件、未完成验证和下一步，避免并发写入。历史工作区仅用于追溯和恢复，见[归档记录](docs/engineering/local-ui-consolidation-20261209.md)。禁止连接真实医院数据，推送、PR、合并及部署按各自授权执行。
 - 每轮开始先读当前产品任务、相关交接和实际分支 SHA。仅当任务涉及远端集成或发布时核对最新 GitHub PR/CI；不得仅依赖聊天记忆。
 - 每个独立任务在统一任务池更新状态，并按需维护一份证据记录：目标与非目标、已完成/待办、Issue/PR/分支/提交、实际验证及未执行项、阻塞、关键决策、下一步及回滚入口。
 - 在阶段交付、暂停、切换工具或上下文前更新记录；代码变更随任务 PR 更新对应实施文档，合并状态以实时 GitHub 为准，避免把待合并写成已完成。仅交接变更可独立 P3 PR。
@@ -171,7 +170,6 @@ MRR/
 - `main` 是唯一正式主分支；
 - 不直接修改或推送 `main`；
 - 日常本地功能和修复从当前统一开发基线继续，按任务独立提交；远端发布/合并仍需按最新 main、PR 和风险门禁验证，不直接修改 main；
-- 历史安排（仅适用于当时 V1.1 候选，不是当前开发入口）：2026-11-25 维护者明确指定 V1.1 独立集成：`main` 冻结于 RC1 `24152bee64f3fabcc337af49ecaa6f0280b09f7c`；V1.1 专项仅进入 `integration/v1.1`，后续专项从该集成分支建立独立开发分支，不能合入冻结 main 或创建正式发布。现有原始 PR 的门禁通过不代表新增集成提交已验收；保留原有风险分级及高风险验证标准。
 - 不修改与当前 Issue 无关的文件；
 - 不使用强制推送改写已公开审查历史，除非明确处理分支事故。
 
@@ -280,9 +278,9 @@ api/modules
 
 ```bash
 cd backend-repo
-mvn -B -ntp test
-mvn -B -ntp verify
-mvn clean package -DskipTests -Dlocal.config.exclude=true
+./mvnw -B -ntp test
+./mvnw -B -ntp verify
+./mvnw clean package -DskipTests -Dlocal.config.exclude=true
 ```
 
 依赖方向：

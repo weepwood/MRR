@@ -11,6 +11,7 @@
 | P1 | [医院环境验收 #350](https://github.com/weepwood/MRR/issues/350) | 现场核对 Windows 安装与恢复、等量数据性能、医疗审计容量、真实存储、外部访问及 Chrome 86。CI 演练不能代替现场验收。 |
 | P1 | [身份证协议 #715](https://github.com/weepwood/MRR/issues/715) | 核对调用方迁移及草稿 #902 与 #712、#722 的替代范围。保留旧协议退役限制，未确认前不启用 410。 |
 | P1 | [角色编辑并发 #903](https://github.com/weepwood/MRR/issues/903) | #904 已实现并发前置条件，复核验收及现场状态，避免重复实现。 |
+| P1 | [功能审查与复现记录](docs/engineering/functional-review-20261214.md) | 已完成抽查。优先补齐 CSV 缺列和异常游标校验，再跟进打印忙碌反馈、Mock 类型文件及迁移停止验证。 |
 | P2 | [侧栏展开回归 #893](docs/engineering/sidebar-login-menu-893.md) | 保留隔离测试，核对原 CI 失败与旧浏览器表现。 |
 | P2 | [打印工作台](docs/engineering/print-development-roadmap-20261129.md) | 关注有复现证据的交互缺陷，暂停新增图像算法和扫描缺陷研究。 |
 

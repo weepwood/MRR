@@ -21,5 +21,7 @@
 
 ## 最近交付
 
+- **2026-12-14 · P1 · 本地修复**　[架构、复用与交互审查](docs/engineering/architecture-reuse-review-20261214.md) 已修复 PDF 反向依赖、列表加载期间重复翻页、监控零值误显示及品牌默认值重复。待复核连续缩放时的 ResizeObserver 通知。未发布。
+
 - **2026-12-14 · P3 · 本地整理**　[文档与技能索引](docs/README.md)、Agent 入口、版本记录及工程检查。任务基线 `c1ef0a18`，保留[原任务池](docs/engineering/roadmap-history-20261214.md)。AI 自审完成。5 个技能格式、20 项文档测试及双站构建通过，仓库治理测试 333 项通过、8 项因环境跳过。许可入口仍待 [#555](https://github.com/weepwood/MRR/issues/555) 核对。独立于已发布版本，可撤销本次文档与检查提交。
 - **2026-12-14 · 已发布**　[统一集成 #931](https://github.com/weepwood/MRR/pull/931) 已合入 `main`，标签 [v1.2.4](https://github.com/weepwood/MRR/releases/tag/v1.2.4) 对应 `6df30005`。[主线检查](https://github.com/weepwood/MRR/actions/runs/49137695564)及[发布和 Windows 恢复](https://github.com/weepwood/MRR/actions/runs/49138954904)通过。医院生产启用另行验收。

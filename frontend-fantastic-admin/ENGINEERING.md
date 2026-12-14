@@ -569,51 +569,31 @@ UnoCSS 原子类 (首选) → scoped CSS → 全局 CSS
 
 ### 8.4 页面布局模式
 
+真实总数列表可参考[接口日志](src/views/logs/index.vue)。把筛选、结果和分页放在同一个 [MrrDataTablePanel](src/components/MrrDataTablePanel/index.vue) 内。[TablePagination](src/components/MrrDataTablePanel/TablePagination.vue) 从面板读取加载状态，页码和每页条数交给 [useCrudList](src/composables/useCrudList.ts) 管理。以下模板片段省略页面特有的列和错误提示。
+
 ```vue
 <template>
-  <FaPageMain>
-    <!-- 1. 摘要卡片 -->
-    <div class="summary-grid grid grid-cols-4 gap-4 mb-4">
-      <el-card v-for="item in summary" :key="item.label" shadow="never">
-        <div class="text-2xl font-bold">{{ item.value }}</div>
-        <div class="text-sm text-gray-500">{{ item.label }}</div>
-      </el-card>
-    </div>
-
-    <!-- 2. 搜索表单 -->
-    <el-form :model="filters" inline class="mb-4">
-      <el-form-item label="关键字">
-        <el-input v-model="filters.keyword" />
-      </el-form-item>
-      <el-form-item>
-        <el-button type="primary" @click="handleSearch">查询</el-button>
-      </el-form-item>
-    </el-form>
-
-    <!-- 3. 数据表格 -->
-    <el-table :data="tableData" v-loading="loading" stripe>
-      <el-table-column prop="bah" label="病案号" />
-      <el-table-column prop="filename" label="文件名" />
-      <el-table-column label="操作" width="200">
-        <template #default="{ row }">
-          <el-button text @click="handleEdit(row)">编辑</el-button>
-          <el-button text type="danger" @click="handleDelete(row.id)">删除</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
-
-    <!-- 4. 分页 -->
-    <el-pagination
-      v-model:current-page="page"
-      v-model:page-size="pageSize"
-      :total="total"
-      :page-sizes="[10, 20, 50, 100]"
-      layout="total, sizes, prev, pager, next, jumper"
-      class="mt-4 justify-center"
-    />
-  </FaPageMain>
+  <MrrPageShell>
+    <MrrDataTablePanel title="查询结果" :loading="loading" :result-key="resultVersion">
+      <template #filters>
+        <MrrFilterActionButton action="search" :busy="loading" :pending="loading" @click="handleSearch">
+          查询
+        </MrrFilterActionButton>
+      </template>
+      <el-table :data="list">
+        <el-table-column prop="filename" label="文件名" />
+      </el-table>
+      <template #pagination>
+        <TablePagination :page="pageNum" :size="pageSize" :total="total" @size-change="handleSizeChange" @page-change="handlePageChange" />
+      </template>
+    </MrrDataTablePanel>
+  </MrrPageShell>
 </template>
 ```
+
+游标查询使用 [MrrCursorPagination](src/components/MrrCursorPagination/index.vue)，仅允许跳转到已有游标的页面。特殊每页条数和业务规则保留各自适配。
+
+管理端日期、容量和时长使用 [display-format](src/utils/display-format.ts)。时长传秒，毫秒先换算。缺失值不补零。迁移阶段指标的 MiB、吞吐率及专用日期格式保留原单位和精度。
 
 ---
 

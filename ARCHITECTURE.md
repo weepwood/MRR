@@ -48,6 +48,7 @@ api/modules
 - 页面不得自行创建第二个 Axios 实例或绕过统一鉴权；
 - 页面不得直接拼接受保护影像源 URL；
 - 公共 UI 组件不得依赖具体病案业务；
+- `src/ui` 禁止直接引入 API、Store 或页面。生产代码中的 `api`、`store`、`utils`、`components` 也不能反向引入 `views`。多层使用的无界面能力放到共享工具中，例如 [客户端 PDF](frontend-fantastic-admin/src/utils/client-pdf.ts)。用 [架构检查](scripts/check_architecture_boundaries.py) 核对直接引用。
 - Store 不直接访问数据库或存储源，只通过 API；
 - 权限展示使用统一权限指令，但后端仍是最终授权边界；
 - 新交互必须评估 Chrome 86；

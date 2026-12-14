@@ -213,3 +213,17 @@ describe('print readiness and cleanup', () => {
     await Promise.all([first, second])
   })
 })
+
+it('缺少 afterprint 时保持忙碌至兜底清理，再次确认可打印', async () => {
+  const p = printer([true])
+  await p.task.printSelected(p.images)
+  expect(p.task.printing.value).toBe(true)
+  await p.task.printSelected(p.images)
+  expect(p.win.print).toHaveBeenCalledOnce()
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(p.task.printing.value).toBe(false)
+  await p.task.printSelected(p.images)
+  expect(p.win.print).toHaveBeenCalledTimes(2)
+  p.task.cancelPrint()
+  expect(p.task.printing.value).toBe(false)
+})

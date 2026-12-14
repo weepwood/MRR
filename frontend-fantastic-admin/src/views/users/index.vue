@@ -1,6 +1,6 @@
 <script setup lang="ts">
-/* eslint-disable antfu/consistent-list-newline, antfu/if-newline, curly, regexp/prefer-w, regexp/use-ignore-case, vue/singleline-html-element-content-newline */
 import type { AuthRole, AuthUserUpdatePayload } from '@/api/types'
+/* eslint-disable antfu/consistent-list-newline, antfu/if-newline, curly, regexp/prefer-w, regexp/use-ignore-case, vue/singleline-html-element-content-newline */
 import type { CredentialAwareUser, UserCredentialResult } from '@/api/user-credential-types'
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import { useMediaQuery } from '@vueuse/core'
@@ -21,6 +21,7 @@ import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { actionDialog, ActionDialogCancelled } from '@/ui/components/ActionDialog'
 import { copyText as copyToClipboard } from '@/utils/copy-text'
+import { formatDateTime } from '@/utils/display-format'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 
 defineOptions({ name: 'UsersPage' })
@@ -618,12 +619,6 @@ function credentialStatus(row: CredentialAwareUser) {
     return { label: '临时密码已过期', tone: 'danger' as const }
   }
   return { label: row.passwordResetAt ? '密码已重置' : '待修改初始密码', tone: 'warning' as const }
-}
-
-function formatDateTime(value?: string) {
-  if (!value) return '-'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false })
 }
 
 onMounted(loadData)

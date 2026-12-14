@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isRedactedLogText } from '../display-format'
+import { formatDateTime, formatDurationSeconds, formatFileSize, isRedactedLogText } from '../display-format'
 
 describe('日志正文占位符识别', () => {
   it('识别后端历史占位符，避免被当成渲染失败', () => {
@@ -15,5 +15,29 @@ describe('日志正文占位符识别', () => {
     expect(isRedactedLogText(null)).toBe(false)
     expect(isRedactedLogText(undefined)).toBe(false)
     expect(isRedactedLogText(123)).toBe(false)
+  })
+})
+
+describe('跨页面指标展示', () => {
+  it('区分零值、缺测及无效日期', () => {
+    expect(formatDateTime('invalid-value')).toBe('—')
+    expect(formatFileSize(0)).toBe('0 B')
+    expect(formatDurationSeconds(0)).toBe('0 秒')
+    for (const value of [null, undefined, -1, Number.NaN, Infinity]) {
+      expect(formatFileSize(value)).toBe('—')
+      expect(formatDurationSeconds(value)).toBe('暂无数据')
+    }
+  })
+  it('容量按 1024 进位并保持有效精度', () => {
+    expect(formatFileSize(1023)).toBe('1023 B')
+    expect(formatFileSize(1024)).toBe('1.00 KB')
+    expect(formatFileSize(1024 ** 5)).toBe('1.00 PB')
+    expect(formatFileSize(12 * 1024 ** 3)).toBe('12.0 GB')
+  })
+  it('保留不足一分钟的时长，长时段至多显示两个单位', () => {
+    expect(formatDurationSeconds(59.9)).toBe('59 秒')
+    expect(formatDurationSeconds(60)).toBe('1 分钟')
+    expect(formatDurationSeconds(90061)).toBe('1 天 1 小时')
+    expect(formatDurationSeconds(86460)).toBe('1 天 1 分钟')
   })
 })

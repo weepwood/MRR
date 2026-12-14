@@ -8,8 +8,9 @@ import MrrIllustration from '@/components/MrrIllustration/index.vue'
 import MrrTooltip from '@/components/MrrTooltip/index.vue'
 import { Z_INDEX } from '@/constants/z-index'
 import { copyText as copyToClipboard } from '@/utils/copy-text'
+import { formatFileSize } from '@/utils/display-format'
 import PageOverview from './PageOverview.vue'
-import { entryType, formatDate, formatFileSize, isImage } from './presentation'
+import { entryType, formatDate, isImage } from './presentation'
 
 const props = defineProps<{
   entries: readonly Entry[]

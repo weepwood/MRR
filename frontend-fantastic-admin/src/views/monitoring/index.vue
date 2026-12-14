@@ -24,6 +24,7 @@ import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import { useUserStore } from '@/store/modules/user'
+import { formatDateTime as formatDate, formatDurationSeconds, formatFileSize } from '@/utils/display-format'
 import { hasPermission } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
@@ -186,35 +187,6 @@ function formatNumber(value: unknown) {
  */
 function formatPercent(value: unknown) {
   return value == null ? '-' : `${value}%`
-}
-
-function formatBytes(value: unknown) {
-  const bytes = Number(value || 0)
-  if (!bytes) {
-    return '-'
-  }
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
-  return `${(bytes / 1024 ** index).toFixed(index > 1 ? 2 : 0)} ${units[index]}`
-}
-
-function formatDuration(value: unknown) {
-  const seconds = Number(value || 0)
-  if (!seconds) {
-    return '-'
-  }
-  const days = Math.floor(seconds / 86400)
-  const hours = Math.floor((seconds % 86400) / 3600)
-  const minutes = Math.floor((seconds % 3600) / 60)
-  return days > 0 ? `${days} 天 ${hours} 小时` : `${hours} 小时 ${minutes} 分钟`
-}
-
-function formatDate(value: unknown) {
-  if (!value) {
-    return '-'
-  }
-  const date = new Date(String(value))
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString()
 }
 
 function statusTone(status?: string) {
@@ -506,10 +478,10 @@ onUnmounted(pause)
           <dl class="monitor-facts">
             <div><dt>事务提交</dt><dd>{{ formatNumber(databaseOverview.transactions?.commits) }}</dd></div>
             <div><dt>事务回滚</dt><dd>{{ formatNumber(databaseOverview.transactions?.rollbacks) }}</dd></div>
-            <div><dt>数据库大小</dt><dd>{{ formatBytes(databaseOverview.database?.size_bytes) }}</dd></div>
+            <div><dt>数据库大小</dt><dd>{{ formatFileSize(databaseOverview.database?.size_bytes) }}</dd></div>
             <div><dt>缓存命中率</dt><dd>{{ formatPercent(databaseOverview.transactions?.cache_hit_ratio) }}</dd></div>
             <div><dt>数据库</dt><dd>{{ databaseOverview.database?.name || '—' }}</dd></div>
-            <div><dt>运行时长</dt><dd>{{ formatDuration(databaseOverview.database?.uptime_seconds) }}</dd></div>
+            <div><dt>运行时长</dt><dd>{{ formatDurationSeconds(databaseOverview.database?.uptime_seconds) }}</dd></div>
             <div class="monitor-version">
               <dt>版本</dt><dd>{{ databaseOverview.database?.version || '—' }}</dd>
             </div>
@@ -614,7 +586,7 @@ onUnmounted(pause)
         <el-table-column prop="table_name" label="表" min-width="180" />
         <el-table-column label="总大小" align="right" width="120">
           <template #default="scope">
-            {{ formatBytes(scope.row.total_bytes) }}
+            {{ formatFileSize(scope.row.total_bytes) }}
           </template>
         </el-table-column>
         <el-table-column prop="live_rows" align="right" label="有效行" width="110" />

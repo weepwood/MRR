@@ -11,10 +11,11 @@ import MrrStorageBrowser from '@/components/MrrStorageBrowser/index.vue'
 import { decodePreviewText, inlinePreviewLimit } from '@/components/MrrStorageBrowser/inline-preview'
 import MrrStorageInlinePreview from '@/components/MrrStorageBrowser/InlinePreview.vue'
 import { locateDirectoryEntry } from '@/components/MrrStorageBrowser/locate-entry'
-import { accessDenied, formatFileSize, isImage } from '@/components/MrrStorageBrowser/presentation'
+import { accessDenied, isImage } from '@/components/MrrStorageBrowser/presentation'
 import MrrStoragePreview from '@/components/MrrStorageBrowser/Preview.vue'
 import MrrWorkspaceSwitch from '@/components/MrrWorkspaceSwitch/index.vue'
 import { useMenuStore } from '@/store/modules/menu'
+import { formatFileSize } from '@/utils/display-format'
 import { availableFileTabBytes, FILE_LIMIT_MESSAGE, NGINX_BROWSER_MAX_FILE_BYTES, showFileInTab } from './opened-files'
 
 defineOptions({ name: 'NginxBrowserPage' })

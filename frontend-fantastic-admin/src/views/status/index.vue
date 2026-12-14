@@ -15,6 +15,7 @@ import {
 } from '@/api/modules/system-status'
 import serverLogo from '@/assets/images/server.svg'
 import useVisibleInterval from '@/utils/composables/useVisibleInterval'
+import { formatDurationSeconds as formatDuration } from '@/utils/display-format'
 import { buildEventRows, buildTimeline, DAY_MINUTES, eventTrackRange, minuteLabel } from './timeline'
 
 defineOptions({ name: 'PublicSystemStatusPage' })
@@ -255,25 +256,6 @@ async function refreshCurrentStatus() {
 
 function formatDateTime(value?: string | null) {
   return value && dayjs(value).isValid() ? dayjs(value).format('YYYY-MM-DD HH:mm:ss') : '暂无数据'
-}
-
-function formatDuration(totalSeconds?: number) {
-  if (typeof totalSeconds !== 'number' || !Number.isFinite(totalSeconds) || totalSeconds < 0) { return '暂无数据' }
-  if (totalSeconds < 60) { return `${Math.floor(totalSeconds)} 秒` }
-  const days = Math.floor(totalSeconds / 86_400)
-  const hours = Math.floor(totalSeconds % 86_400 / 3_600)
-  const minutes = Math.floor(totalSeconds % 3_600 / 60)
-  const parts: string[] = []
-  if (days) {
-    parts.push(`${days} 天`)
-  }
-  if (hours) {
-    parts.push(`${hours} 小时`)
-  }
-  if (minutes || parts.length === 0) {
-    parts.push(`${minutes} 分钟`)
-  }
-  return parts.slice(0, 2).join(' ')
 }
 
 function dailyTitle(item: DailySystemAvailability) {

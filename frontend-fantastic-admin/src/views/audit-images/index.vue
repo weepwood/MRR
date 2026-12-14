@@ -1,6 +1,6 @@
 <script setup lang="ts">
-/* eslint-disable antfu/if-newline, curly, style/indent-binary-ops, vue/singleline-html-element-content-newline */
 import type { ImageAuditFilterParams } from '@/api/modules/logs'
+/* eslint-disable antfu/if-newline, curly, style/indent-binary-ops, vue/singleline-html-element-content-newline */
 import type { ImageAuditAnalytics, LogRecord } from '@/api/types'
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import { useMediaQuery } from '@vueuse/core'
@@ -24,6 +24,7 @@ import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { httpStatusTone } from '@/constants/http-status'
 import { useUserStore } from '@/store/modules/user'
 import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
+import { formatDateTime } from '@/utils/display-format'
 import { checkSessionPermission } from '@/utils/permission'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
@@ -386,12 +387,6 @@ async function exportAudit(scope: 'all' | 'user' | 'target', value?: string) {
   finally {
     if (isCurrent()) exportLoading.value = false
   }
-}
-
-function formatDateTime(value: unknown) {
-  if (!value) return '-'
-  const date = new Date(String(value))
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('zh-CN', { hour12: false })
 }
 
 function actionLabel(value?: string) {

@@ -36,7 +36,7 @@ import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import { httpStatusTone } from '@/constants/http-status'
 import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
-import { formatDateTime as formatTime } from '@/utils/display-format'
+import { formatDurationSeconds, formatFileSize, formatDateTime as formatTime } from '@/utils/display-format'
 import { handleContentTabKey } from '@/utils/segmented-tabs'
 import { hasAnyPermission, hasPermission } from '@/utils/session'
 import { tableSequenceColumn } from '@/utils/table-sequence'
@@ -269,7 +269,7 @@ const overviewChecks = computed(() => overview.value?.readiness.checks || [])
 const indexCapacity = computed(() => overviewChecks.value.find(check => check.code === 'scan-code-key-indexes')?.details)
 function capacityValue(key: string, bytes = false) {
   const value = indexCapacity.value?.[key]
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? (bytes ? formatBytes(value) : formatNumber(value)) : '未取得'
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? (bytes ? formatFileSize(value) : formatNumber(value)) : '未取得'
 }
 const indexState = computed(() => (({ READY: '已就绪', MISSING: '缺失或无效', BELOW_THRESHOLD: '低于建议阈值' } as Record<string, string>)[String(indexCapacity.value?.state)] || '未知'))
 const failedReadinessChecks = computed(() => overviewChecks.value.filter(check => !check.passed)
@@ -293,24 +293,6 @@ const heapUsage = computed(() => {
 
 function formatNumber(value?: number) {
   return new Intl.NumberFormat('zh-CN').format(Number(value || 0))
-}
-
-function formatBytes(value?: number) {
-  const bytes = Number(value || 0)
-  if (!bytes) {
-    return '0 B'
-  }
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
-  return `${(bytes / 1024 ** index).toFixed(index > 1 ? 2 : 1)} ${units[index]}`
-}
-
-function formatDuration(milliseconds?: number) {
-  const totalMinutes = Math.floor(Number(milliseconds || 0) / 60000)
-  const days = Math.floor(totalMinutes / 1440)
-  const hours = Math.floor((totalMinutes % 1440) / 60)
-  const minutes = totalMinutes % 60
-  return days > 0 ? `${days} 天 ${hours} 小时` : `${hours} 小时 ${minutes} 分钟`
 }
 
 function modeLabel(mode?: ReadinessSnapshot['mode']) {
@@ -848,10 +830,10 @@ onMounted(() => loadTab(activeTab.value))
                       {{ formatTime(overview.runtime.startedAt) }}
                     </el-descriptions-item>
                     <el-descriptions-item label="运行时长">
-                      {{ formatDuration(overview.runtime.uptimeMs) }}
+                      {{ formatDurationSeconds(overview.runtime.uptimeMs == null ? undefined : overview.runtime.uptimeMs / 1000) }}
                     </el-descriptions-item>
                   </el-descriptions>
-                  <p>JVM 堆内存 {{ formatBytes(overview.runtime.heapUsedBytes) }} / {{ overview.runtime.heapMaxBytes > 0 ? formatBytes(overview.runtime.heapMaxBytes) : '上限未知' }}</p>
+                  <p>JVM 堆内存 {{ formatFileSize(overview.runtime.heapUsedBytes) }} / {{ overview.runtime.heapMaxBytes > 0 ? formatFileSize(overview.runtime.heapMaxBytes) : '上限未知' }}</p>
                   <el-progress v-if="overview.runtime.heapMaxBytes > 0" aria-label="JVM 堆内存使用率" :percentage="heapUsage" />
                 </MrrSectionCard>
 
@@ -1161,7 +1143,7 @@ onMounted(() => loadTab(activeTab.value))
           <MrrMetricCard icon="i-lucide:circle-x" label="失败" value-tone="danger" :value="tasksAvailable ? formatNumber(overview?.taskSummary.failed) : '不可用'" />
           <MrrMetricCard icon="i-lucide:circle-check" label="已完成" value-tone="success" :value="tasksAvailable ? formatNumber(taskCounts.SUCCESS) : '不可用'" />
         </section>
-        <ExportTaskTable :jobs="filteredExportJobs" :task-labels="taskLabels" :format-bytes="formatBytes" />
+        <ExportTaskTable :jobs="filteredExportJobs" :task-labels="taskLabels" />
       </el-tab-pane>
 
       <el-tab-pane v-if="isMaintenance && hasPermission('role:read')" label="权限矩阵" name="permissions">

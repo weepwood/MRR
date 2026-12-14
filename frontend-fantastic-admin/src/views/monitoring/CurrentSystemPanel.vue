@@ -2,6 +2,7 @@
 import type { CurrentResourceSample, CurrentResourceValues } from './current-samples'
 import { computed, ref } from 'vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import { formatFileSize } from '@/utils/display-format'
 import { buildCurrentTrend } from './current-samples'
 
 const props = defineProps<{
@@ -35,11 +36,7 @@ function format(key: keyof CurrentResourceValues, value: number | null | undefin
   if (value == null) { return '暂无数据' }
   if (key === 'heap') { return `${value.toFixed(1)}%` }
   if (key === 'load') { return value.toFixed(2) }
-  if (key === 'databaseBytes') {
-    const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
-    const unit = Math.min(units.length - 1, value < 1 ? 0 : Math.floor(Math.log(value) / Math.log(1024)))
-    return `${(value / 1024 ** unit).toFixed(unit ? 2 : 0)} ${units[unit]}`
-  }
+  if (key === 'databaseBytes') { return formatFileSize(value) }
   return new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 }).format(value)
 }
 

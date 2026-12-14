@@ -20,3 +20,26 @@ const REDACTED_LOG_TEXTS = new Set([
 export function isRedactedLogText(value: unknown): boolean {
   return typeof value === 'string' && REDACTED_LOG_TEXTS.has(value.trim())
 }
+
+export function formatFileSize(bytes?: number | null) {
+  if (bytes == null || !Number.isFinite(bytes) || bytes < 0) {
+    return '—'
+  }
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
+  let size = bytes
+  let unit = 0
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024
+    unit++
+  }
+  return `${size.toFixed(unit === 0 || size >= 100 ? 0 : size >= 10 ? 1 : 2)} ${units[unit]}`
+}
+
+export function formatDurationSeconds(value?: number | null) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) { return '暂无数据' }
+  if (value < 60) { return `${Math.floor(value)} 秒` }
+  const days = Math.floor(value / 86_400)
+  const hours = Math.floor(value % 86_400 / 3_600)
+  const minutes = Math.floor(value % 3_600 / 60)
+  return [days ? `${days} 天` : '', hours ? `${hours} 小时` : '', minutes ? `${minutes} 分钟` : ''].filter(Boolean).slice(0, 2).join(' ')
+}

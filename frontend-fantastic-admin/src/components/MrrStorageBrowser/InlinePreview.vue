@@ -3,8 +3,8 @@ import type { PreviewKind } from './inline-preview'
 import type { StorageEntry } from './presentation'
 import { Maximize2, RefreshCw } from 'lucide-vue-next'
 import { computed, onActivated, onDeactivated, ref, watch } from 'vue'
+import { formatFileSize } from '@/utils/display-format'
 import { inlinePreviewKind, inlinePreviewLimit } from './inline-preview'
-import { formatFileSize } from './presentation'
 
 const props = defineProps<{
   entry: Entry

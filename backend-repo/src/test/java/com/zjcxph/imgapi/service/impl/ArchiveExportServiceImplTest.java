@@ -50,6 +50,11 @@ class ArchiveExportServiceImplTest {
     @Test
     void prepareArchiveConvertsScansToStorageLocations() {
         Scan scan = scan(1, 1L, "00789508", "", 1, "page.jpg");
+        scan.setSourceType("HTTP");
+        scan.setSourceNode("fixture-node");
+        scan.setSourceRef("fixture-ref");
+        scan.setOssUrl("fixture-object");
+        scan.setFileSize(123L);
         when(scanService.getFreshExportImagesByCode("00789508", "789508", "", "", 0))
                 .thenReturn(List.of(scan));
         ArchiveExportServiceImpl service = new ArchiveExportServiceImpl(scanService, imageStorage);
@@ -61,6 +66,13 @@ class ArchiveExportServiceImplTest {
             assertThat(item.getBrxh()).isEqualTo("605746");
             assertThat(item.getFolder()).isEqualTo("25.03.15");
             assertThat(item.getFilename()).isEqualTo("page.jpg");
+            assertThat(item.getScanId()).isEqualTo(1);
+            assertThat(item.getSjh()).isEmpty();
+            assertThat(item.getSourceType()).isEqualTo("HTTP");
+            assertThat(item.getSourceNode()).isEqualTo("fixture-node");
+            assertThat(item.getSourceRef()).isEqualTo("fixture-ref");
+            assertThat(item.getOssUrl()).isEqualTo("fixture-object");
+            assertThat(item.getFileSize()).isEqualTo(123L);
         });
     }
 

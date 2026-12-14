@@ -51,7 +51,7 @@ public class MigrationSourceResolver {
 
     @PostConstruct
     public void cleanupStaleTemporaryFiles() {
-        Path directory = tempDirectory();
+        Path directory = MigrationTempFiles.directory();
         if(!Files.exists(directory,java.nio.file.LinkOption.NOFOLLOW_LINKS))return;
         try{MigrationTempFiles.validate(directory);}
         catch(IOException|RuntimeException unsafe){
@@ -92,7 +92,7 @@ public class MigrationSourceResolver {
             throw new SourceResolutionException(safeMessage(exception), true, exception);
         }
 
-        Path directory = tempDirectory();
+        Path directory = MigrationTempFiles.directory();
         Path tempFile;
         try {
             tempFile = MigrationTempFiles.create(
@@ -104,7 +104,7 @@ public class MigrationSourceResolver {
             throw new SourceResolutionException("无法创建 OSS 迁移临时文件", false, exception);
         }
 
-        try (InputStream input = imageStorage.open(toPathDO(scan))) {
+        try (InputStream input = imageStorage.open(PathDO.fromScan(scan))) {
             Files.copy(input, tempFile, StandardCopyOption.REPLACE_EXISTING);
             if (!Files.isRegularFile(tempFile) || !Files.isReadable(tempFile)) {
                 throw new IOException("多来源图片读取后未生成可读临时文件");
@@ -128,7 +128,7 @@ public class MigrationSourceResolver {
             if (directPath != null && Files.isRegularFile(directPath) && Files.isReadable(directPath)) {
                 return true;
             }
-            try (InputStream input = imageStorage.open(toPathDO(scan))) {
+            try (InputStream input = imageStorage.open(PathDO.fromScan(scan))) {
                 return input.read() >= 0;
             }
         } catch (IOException | RuntimeException exception) {
@@ -209,23 +209,7 @@ public class MigrationSourceResolver {
         return relative;
     }
 
-    private PathDO toPathDO(Scan scan) {
-        return new PathDO(
-                scan.getId(),
-                scan.getFolder(),
-                scan.getFilename(),
-                scan.getBrxh(),
-                scan.getBah(),
-                scan.getSjh(),
-                scan.getSourceType(),
-                scan.getSourceNode(),
-                scan.getSourceRef(),
-                scan.getOssUrl(),
-                scan.getFileSize()
-        );
-    }
-
-    private void validateScan(Scan scan) throws IOException {
+    final void validateScan(Scan scan) throws IOException {
         if (scan == null || scan.getId() == null) {
             throw new IOException("扫描记录或 Scan ID 为空");
         }
@@ -247,7 +231,7 @@ public class MigrationSourceResolver {
         return normalized;
     }
 
-    private String safeSuffix(String filename) {
+    final String safeSuffix(String filename) {
         String normalized = trimToNull(filename);
         if (normalized == null) {
             return ".bin";
@@ -259,8 +243,6 @@ public class MigrationSourceResolver {
         String extension = normalized.substring(dot).toLowerCase(Locale.ROOT);
         return extension.matches("\\.[a-z0-9]{1,10}") ? extension : ".bin";
     }
-
-    private Path tempDirectory() {return MigrationTempFiles.directory();}
 
     private FailureNature classifyFailure(Throwable failure) {
         if (failure == null) {

@@ -351,19 +351,7 @@ public class ArchiveExportServiceImpl implements ArchiveExportService {
     private BatchZipExport toExport(List<Scan> scans) {
         List<PathDO> items = scans.stream()
                 .filter(Objects::nonNull)
-                .map(scan -> new PathDO(
-                        scan.getId(),
-                        scan.getFolder(),
-                        scan.getFilename(),
-                        scan.getBrxh(),
-                        scan.getBah(),
-                        scan.getSjh(),
-                        scan.getSourceType(),
-                        scan.getSourceNode(),
-                        scan.getSourceRef(),
-                        scan.getOssUrl(),
-                        scan.getFileSize()
-                ))
+                .map(PathDO::fromScan)
                 .toList();
         return new BatchZipExport(items);
     }

@@ -57,6 +57,8 @@ class NginxOnlyMigrationSourceResolverTest {
         }
 
         assertThat(materialized).doesNotExist();
+        verify(nginxSource).open(new PathDO(1, "25.03.15", "0013.jpg", "605746", "00789124", "00123456",
+                null, null, null, null, null));
         verify(imageStorage, never()).open(any(PathDO.class));
     }
 
@@ -117,6 +119,34 @@ class NginxOnlyMigrationSourceResolverTest {
         var resolver=new NginxOnlyMigrationSourceResolver(imageStorage,imageProperties,nginxSource);
         assertThat(resolver.canRead(scan())).isTrue();
         assertThat(resolver.canRead(scan())).isTrue();
+    }
+
+    @Test
+    void rejectsMissingIdentityBeforeOpeningAnySource() throws Exception {
+        var resolver = new NginxOnlyMigrationSourceResolver(imageStorage, imageProperties, nginxSource);
+        Scan missing = scan();
+        missing.setId(null);
+        assertThat(resolver.canRead(null)).isFalse();
+        assertThatThrownBy(() -> resolver.resolve(missing)).isInstanceOf(IOException.class);
+        verify(nginxSource, never()).open(any(PathDO.class));
+        verify(imageStorage, never()).open(any(PathDO.class));
+    }
+
+    @Test
+    void normalizedSuffixPreservesHeaderChecksAndLegacyFallback() throws Exception {
+        var resolver = new NginxOnlyMigrationSourceResolver(imageStorage, imageProperties, nginxSource);
+        when(nginxSource.open(any(PathDO.class))).thenAnswer(call -> new ByteArrayInputStream(new byte[]{1, 2, 3}));
+        Scan scan = scan();
+        scan.setFilename("fixture.JpG  ");
+        assertThat(resolver.canRead(scan)).isFalse();
+        scan.setFilename("fixture.legacy");
+        try (var source = resolver.resolve(scan)) {
+            assertThat(source.path().getFileName().toString()).endsWith(".legacy");
+        }
+        scan.setFilename("fixture.invalid-extension");
+        try (var source = resolver.resolve(scan)) {
+            assertThat(source.path().getFileName().toString()).endsWith(".bin");
+        }
     }
 
     private Scan scan() {

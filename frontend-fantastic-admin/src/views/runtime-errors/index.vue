@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { TableInstance } from 'element-plus'
 import type {
   SystemErrorEvent,
   SystemErrorOverview,
@@ -7,7 +8,7 @@ import type { MrrTableAction } from '@/components/MrrTableActions/types'
 /* eslint-disable vue/singleline-html-element-content-newline */
 import { useMediaQuery } from '@vueuse/core'
 import { RefreshCw as Refresh } from 'lucide-vue-next'
-import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   getSystemErrorDetail,
@@ -28,6 +29,7 @@ import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useCrudList } from '@/composables/useCrudList'
+import { useInitialTableLayout } from '@/composables/useInitialTableLayout'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { useUserStore } from '@/store/modules/user'
 import useVisibleInterval from '@/utils/composables/useVisibleInterval'
@@ -38,6 +40,8 @@ import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 
 defineOptions({ name: 'RuntimeErrorsPage' })
+const resultsTable = useTemplateRef<TableInstance>('resultsTable')
+useInitialTableLayout(resultsTable)
 const isNarrowScreen = useMediaQuery('(max-width: 760px)')
 
 const detailActions: MrrTableAction[] = [{ key: 'detail', label: '详情', icon: 'i-lucide:eye', tone: 'primary', placement: 'inline' }]
@@ -471,7 +475,7 @@ function levelTone(level: string) {
         v-else-if="!list.length"
         :description="linkedRequestId && query.keyword === linkedRequestId ? '未找到相关运行错误。错误组仅保留最近一次关联的 Request ID。' : '暂无运行错误事件'"
       />
-      <el-table v-else :data="list" stripe class="runtime-errors-table">
+      <el-table v-else ref="resultsTable" :data="list" stripe class="runtime-errors-table">
         <el-table-column v-bind="tableSequenceColumn(loadedRowOffset, list.length)" />
         <el-table-column prop="lastSeenAt" label="最后发生" width="176">
           <template #default="{ row }">{{ formatDateTime(row.lastSeenAt) }}</template>

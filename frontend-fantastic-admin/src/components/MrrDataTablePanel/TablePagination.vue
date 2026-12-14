@@ -11,8 +11,10 @@ const compact = useMediaQuery('(max-width: 760px)')
 </script>
 
 <template>
+  <!-- Keep the menu wide enough for 100 条/页 as the trigger label changes. -->
   <el-pagination
     aria-label="分页"
+    :popper-style="{ minWidth: '10em' }"
     :current-page="page"
     :page-size="size"
     :page-sizes="[10, 20, 50, 100]"

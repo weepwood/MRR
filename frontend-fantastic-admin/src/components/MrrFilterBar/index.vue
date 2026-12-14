@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { useElementSize } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, ref, useId } from 'vue'
+import { useLayoutWidth } from '@/composables/useLayoutWidth'
 import { advanceDisclosureSpring } from '@/utils/disclosure-spring'
 import { isMotionEnabled } from '@/utils/motion-preference'
 
@@ -33,11 +33,11 @@ const props = withDefaults(defineProps<{
 
 const slots = useSlots()
 const root = ref<HTMLElement>()
-const { width: rootWidth } = useElementSize(root)
+const rootWidth = useLayoutWidth(root)
 const narrow = computed(() => rootWidth.value > 0 && rootWidth.value < 560)
 const tiny = computed(() => rootWidth.value > 0 && rootWidth.value < 280)
 const fields = ref<HTMLElement>()
-const { width: fieldsWidth } = useElementSize(computed(() => props.layout === 'grid' ? fields.value : undefined))
+const fieldsWidth = useLayoutWidth(computed(() => props.layout === 'grid' ? fields.value : undefined))
 const advancedExpanded = ref(false)
 const advancedId = useId()
 const advancedVisible = ref(false)

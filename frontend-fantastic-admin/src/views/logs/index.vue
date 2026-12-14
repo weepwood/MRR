@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import type { TableInstance } from 'element-plus'
 import type { LogRecord, PaginatedResult } from '@/api/types'
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 /* eslint-disable antfu/if-newline, curly, vue/singleline-html-element-content-newline */
 import { useMediaQuery } from '@vueuse/core'
-import { computed, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onDeactivated, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getLogById, searchSystemLogs } from '@/api/modules/logs'
 import AppEmpty from '@/components/AppEmpty/index.vue'
@@ -19,6 +20,7 @@ import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import MrrUserSearchSelect from '@/components/MrrUserSearchSelect/index.vue'
 import { useCrudList } from '@/composables/useCrudList'
+import { useInitialTableLayout } from '@/composables/useInitialTableLayout'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { httpStatusTone } from '@/constants/http-status'
 import { useUserStore } from '@/store/modules/user'
@@ -42,6 +44,8 @@ const canReadRuntimeErrors = computed(() => checkSessionPermission(
 ))
 
 const detailVisible = ref(false)
+const resultsTable = useTemplateRef<TableInstance>('resultsTable')
+useInitialTableLayout(resultsTable)
 const isNarrowScreen = useMediaQuery('(max-width: 760px)')
 const currentLog = ref<LogRecord | null>(null)
 const detailLoading = ref(false)
@@ -357,7 +361,7 @@ function methodTagType(method: string) {
         v-else-if="!list.length"
         :description="linkedRequestId && query.keyword === linkedRequestId ? '未找到该 Request ID 对应的访问日志' : '暂无日志记录'"
       />
-      <el-table v-else :data="list" stripe>
+      <el-table v-else ref="resultsTable" :data="list" stripe>
         <el-table-column v-bind="tableSequenceColumn(loadedRowOffset, list.length)" />
         <el-table-column prop="accessTime" label="访问时间" width="176">
           <template #default="{ row }">{{ formatDateTime(row.accessTime) }}</template>

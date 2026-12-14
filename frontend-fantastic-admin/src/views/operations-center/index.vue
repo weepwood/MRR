@@ -9,7 +9,6 @@ import type {
   PermissionMatrix,
   ReadinessSnapshot,
 } from '@/api/modules/operations'
-import { useElementSize } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -33,6 +32,7 @@ import AppLoading from '@/components/AppLoading/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import { useLayoutWidth } from '@/composables/useLayoutWidth'
 import { httpStatusTone } from '@/constants/http-status'
 import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
@@ -87,7 +87,7 @@ const loading = reactive({
 const overview = ref<OperationsOverview>()
 const overviewFailed = ref(false)
 const dashboardRef = ref<HTMLElement>()
-const { width: dashboardWidth } = useElementSize(dashboardRef)
+const dashboardWidth = useLayoutWidth(dashboardRef)
 const compactDashboard = computed(() => dashboardWidth.value > 0 && dashboardWidth.value < 850)
 const narrowDashboard = computed(() => dashboardWidth.value > 0 && dashboardWidth.value < 520)
 const detailsExpanded = ref(false)

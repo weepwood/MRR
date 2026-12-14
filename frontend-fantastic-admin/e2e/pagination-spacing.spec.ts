@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { trackResizeErrors } from './helpers/resize-errors'
 
 test('普通分页条数靠右且文字紧凑，保留原生选择及跳页', async ({ page }) => {
   await isolateLocalVisualSettings(page)
+  const errors = await trackResizeErrors(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.route('**/api/v1/logs/search**', async (route) => {
     const params = new URL(route.request().url()).searchParams
@@ -36,6 +38,7 @@ test('普通分页条数靠右且文字紧凑，保留原生选择及跳页', as
     await page.setViewportSize({ width, height: 900 })
     await expect.poll(() => pager.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   }
+  expect(errors).toEqual([])
 })
 
 test('日志翻页期间锁定页码和跳页，结果返回后恢复', async ({ page }) => {

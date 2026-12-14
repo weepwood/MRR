@@ -51,6 +51,8 @@ class ScanDataExchangeServiceTest {
         DataExchangeImportResult result = service.importScans(file, true);
 
         assertThat(result.canImport()).isFalse();
+        assertThat(result.totalRows()).isZero();
+        assertThat(result.validRows()).isZero();
         assertThat(result.errors()).extracting("field").contains("brxh", "btype", "filesize");
         verifyNoInteractions(jdbcTemplate);
     }
@@ -99,6 +101,23 @@ class ScanDataExchangeServiceTest {
         assertThat(result.errors()).hasSize(200);
         assertThat(result.errorsTruncated()).isTrue();
         verifyNoInteractions(jdbcTemplate);
+    }
+
+    @Test
+    void rejectedFileRetainsOnlyBaseNameAndImmutableDiagnostics() throws Exception {
+        var file = new MockMultipartFile("file", "C:\\synthetic\\bad.csv", "text/csv",
+                "sjh,bah,folder,filename\n1,2,f,1.jpg\n".getBytes(StandardCharsets.UTF_8));
+        var result = service.importScans(file, false);
+        assertThat(result.fileName()).isEqualTo("bad.csv");
+        assertThat(result.dataset()).isEqualTo("MR_SCAN");
+        assertThat(result.encoding()).isEqualTo("UTF-8");
+        assertThat(result.dryRun()).isFalse();
+        assertThat(result.canImport()).isFalse();
+        assertThat(result.insertedRows()).isZero();
+        assertThat(result.updatedRows()).isZero();
+        assertThat(result.errors()).isNotEmpty();
+        org.junit.jupiter.api.Assertions.assertThrows(UnsupportedOperationException.class, result.errors()::clear);
+        verifyNoInteractions(jdbcTemplate, cacheManager);
     }
 
     private MockMultipartFile csv(String content) {

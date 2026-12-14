@@ -91,6 +91,13 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
         DataExchangeImportResult imported = statisticsDataExchangeService.importStatistics(file, false);
         DataExchangeImportResult repeated = statisticsDataExchangeService.importStatistics(file, false);
 
+        assertThat(validation.dataset()).isEqualTo("MR_STATISTICS");
+        assertThat(validation.fileName()).isEqualTo("statistics.csv");
+        assertThat(validation.dryRun()).isTrue();
+        assertThat(imported.dryRun()).isFalse();
+        assertThat(imported.totalRows()).isEqualTo(2);
+        assertThat(imported.validRows()).isEqualTo(2);
+        assertThat(imported.errors()).isEmpty();
         assertThat(validation.canImport()).isTrue();
         assertThat(validation.insertedRows()).isEqualTo(2);
         assertThat(imported.insertedRows()).isEqualTo(2);
@@ -142,6 +149,13 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
         DataExchangeImportResult imported = archiveBoxDataExchangeService.importArchiveBoxes(boxFile, false);
         DataExchangeImportResult repeated = archiveBoxDataExchangeService.importArchiveBoxes(boxFile, false);
 
+        assertThat(validation.dataset()).isEqualTo("MR_ARCHIVE_BOX_RECORD");
+        assertThat(validation.fileName()).isEqualTo("boxes.csv");
+        assertThat(validation.dryRun()).isTrue();
+        assertThat(imported.dryRun()).isFalse();
+        assertThat(imported.totalRows()).isEqualTo(2);
+        assertThat(imported.validRows()).isEqualTo(2);
+        assertThat(imported.errors()).isEmpty();
         assertThat(validation.canImport()).isTrue();
         assertThat(validation.insertedRows()).isEqualTo(2);
         assertThat(imported.insertedRows()).isEqualTo(2);
@@ -160,6 +174,10 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
 
         assertThat(result.canImport()).isFalse();
         assertThat(result.errorRows()).isEqualTo(1);
+        assertThat(result.totalRows()).isEqualTo(1);
+        assertThat(result.validRows()).isEqualTo(1);
+        assertThat(result.insertedRows()).isZero();
+        assertThat(result.updatedRows()).isZero();
         assertThat(result.errors().getFirst().message()).contains("无法唯一关联");
         assertThat(count("select count(*) from app.mr_archive_box_record")).isZero();
     }
@@ -193,6 +211,13 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
         DataExchangeImportResult imported = scanDataExchangeService.importScans(file, false);
         DataExchangeImportResult repeated = scanDataExchangeService.importScans(file, false);
 
+        assertThat(validation.dataset()).isEqualTo("MR_SCAN");
+        assertThat(validation.fileName()).isEqualTo("scans.csv");
+        assertThat(validation.dryRun()).isTrue();
+        assertThat(imported.dryRun()).isFalse();
+        assertThat(imported.totalRows()).isEqualTo(2);
+        assertThat(imported.validRows()).isEqualTo(2);
+        assertThat(imported.errors()).isEmpty();
         assertThat(validation.canImport()).isTrue();
         assertThat(validation.insertedRows()).isEqualTo(2);
         assertThat(imported.insertedRows()).isEqualTo(2);

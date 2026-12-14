@@ -71,3 +71,21 @@ class ArchitectureBoundaryTest(unittest.TestCase):
                 (mappers / f"{name}.java").write_text(f"interface {name} {{}}", encoding="utf-8")
             path.write_text("import com.zjcxph.imgapi.mapper.*;\nclass LegacyController { OldMapper old; SearchMapper added; }", encoding="utf-8")
             self.assertTrue(any("controller must" in item for item in violations(root, {relative: {"*", "OldMapper"}})))
+
+    def test_lower_layers_cannot_depend_on_pages(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            src = root / "frontend-fantastic-admin/src"
+            for layer, statement in (
+                ("api", "const pdf = import('@/views/report/pdf')"),
+                ("components", "import Item from '../views/item.vue'"),
+                ("utils", "export { helper } from '@/views/search/helper'"),
+                ("store", "import '@/views/side-effect'"),
+            ):
+                (src / layer).mkdir(parents=True)
+                (src / layer / "module.ts").write_text(statement, encoding="utf-8")
+            (src / "api/demo.test.ts").write_text("import '@/views/demo'", encoding="utf-8")
+            (src / "utils/value.ts").write_text("import '@/utils/views/label'", encoding="utf-8")
+            self.assertEqual({Path(item.split(":")[0]).parent.name for item in violations(root)},
+                             {"api", "components", "utils", "store"})
+            self.assertEqual(len(violations(root)), 4)

@@ -156,7 +156,7 @@ async function buildDemoPdf(payload: { imageUrls: string[] } | undefined) {
     || payload.imageUrls.some(url => typeof url !== 'string' || !url.startsWith('data:image/svg+xml;charset=utf-8,') || url.length > 65536)) {
     throw new ArchiveExportIntegrityError('演示 PDF 影像清单无效')
   }
-  const { createPdfFromImageUrls } = await import('@/views/statistics/archive/utils/client-pdf')
+  const { createPdfFromImageUrls } = await import('@/utils/client-pdf')
   return requireArchiveExportBlob(await createPdfFromImageUrls(payload.imageUrls))
 }
 

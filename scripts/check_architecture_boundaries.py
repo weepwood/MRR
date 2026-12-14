@@ -29,15 +29,22 @@ def violations(root: Path, legacy: dict[str, set[str]] | None = None) -> list[st
     for path, allowed in legacy.items():
         if allowed - observed.get(path, set()):
             problems.append(f"{path}: stale legacy allowance; reduce/remove it")
-    ui = root / "frontend-fantastic-admin/src/ui"
     frontend = root / "frontend-fantastic-admin/src"
-    for file in ui.rglob("*"):
-        if file.suffix not in {".ts", ".vue", ".tsx"}:
-            continue
-        for target in re.findall(r'''(?:from\s*|import\s*(?:\(\s*)?)["']([^"']+)["']''', file.read_text(encoding="utf-8")):
-            resolved = (frontend / target[2:] if target.startswith("@/") else file.parent / target).resolve()
-            if any(resolved.is_relative_to((frontend / layer).resolve()) for layer in ("api", "views", "store")):
-                problems.append(f"{file.relative_to(root).as_posix()}: shared UI imports business layer")
+    for layer in ("ui", "components", "api", "store", "utils"):
+        forbidden = ("views", "api", "store") if layer == "ui" else ("views",)
+        roots = tuple((frontend / name).resolve() for name in forbidden)
+        for file in (frontend / layer).rglob("*"):
+            if file.suffix not in {".ts", ".vue", ".tsx", ".js", ".jsx"}:
+                continue
+            if layer != "ui" and ("__tests__" in file.parts or file.stem.endswith((".test", ".spec"))):
+                continue
+            for target in re.findall(r'''(?:from\s*|import\s*(?:\(\s*)?)["']([^"']+)["']''', file.read_text(encoding="utf-8")):
+                if layer != "ui" and not target.startswith(("@/", "./", "../")):
+                    continue
+                resolved = (frontend / target[2:] if target.startswith("@/") else file.parent / target).resolve()
+                if any(resolved.is_relative_to(path) for path in roots):
+                    reason = "shared UI imports business layer" if layer == "ui" else f"{layer} imports a page"
+                    problems.append(f"{file.relative_to(root).as_posix()}: {reason} ({target})")
     return problems
 
 

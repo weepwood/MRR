@@ -15,7 +15,7 @@ const clientPdf = vi.hoisted(() => ({ createPdfFromImageUrls: vi.fn() }))
 const message = vi.hoisted(() => ({ error: vi.fn(), info: vi.fn(), warning: vi.fn(), success: vi.fn() }))
 vi.mock('@/api/modules/archive-export', () => api)
 vi.mock('@/utils/composables/useAuth', () => ({ default: () => ({ auth: () => true }) }))
-vi.mock('../../utils/client-pdf', () => clientPdf)
+vi.mock('@/utils/client-pdf', () => clientPdf)
 vi.mock('element-plus', () => ({ ElMessage: message }))
 
 function deferred<T>() {

@@ -36,3 +36,18 @@ describe('login page settings', () => {
     expect(visible.systemAdminPhone).toBe('0571-12345678')
   })
 })
+
+it('公开默认值只包含登录展示和联系字段，不继承内部设置或用户修改', async () => {
+  const { createDefaultSystemSettings } = await import('@/utils/system-settings')
+  const internal = createDefaultSystemSettings()
+  const publicDefaults = normalizeLoginPageSettings()
+  expect(publicDefaults.systemName).toBe('MRR 病案文件管理系统')
+  expect(publicDefaults.systemAdminContactVisible).toBe(false)
+  expect(Object.keys(DEFAULT_LOGIN_PAGE_SETTINGS).sort()).toEqual(Object.keys(publicDefaults).sort())
+  expect(publicDefaults).not.toHaveProperty('systemAdminPublicVisible')
+  expect(publicDefaults).not.toHaveProperty('developerModeAllowedSources')
+  internal.systemName = '本地修改'
+  internal.systemAdminPublicVisible = true
+  expect(createDefaultSystemSettings().systemName).toBe('MRR 病案文件管理系统')
+  expect(normalizeLoginPageSettings()).toEqual(publicDefaults)
+})

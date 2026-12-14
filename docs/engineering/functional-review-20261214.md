@@ -1,6 +1,6 @@
 # MRR 功能与工程审查 · 2026-12-14
 
-基线为 integration/local-development 的 9ab119ee。按《软件设计与工程术语库》第 24 节抽查数据交换、导出恢复、迁移、阅片和打印。AI 自审，仅提交审查记录，未修改业务行为。以下优先级按影响排序。
+下文先记录原始问题，修复及剩余风险见文末。原审查基线为 integration/local-development 的 9ab119ee。按《软件设计与工程术语库》第 24 节抽查数据交换、导出恢复、迁移、阅片和打印。AI 自审，仅提交审查记录，未修改业务行为。以下优先级按影响排序。
 
 ## P1 · 导出回执有两种不一致仍能续卷
 
@@ -36,3 +36,22 @@
 - 仓库根目录运行 python3 -B scripts/local_backend_verify.py --scope export-ownership，Java 21、隔离 PostgreSQL 16 通过 49 个单测及 66 个集成用例，覆盖临时文件、任务归属、失败与恢复。
 - 同一脚本运行 `--scope scan-csv`，17 个单测及 46 个集成用例通过，覆盖数据交换及访问策略。
 - 未连接医院系统，未验真实 HIS、NAS、OSS、Windows、Chrome 86 或全量压力场景。此记录不改变现场门禁。回滚只需撤销本次文档提交。
+
+## 修复与复核 · 2026-12-14
+
+开发分支 integration/local-development，起点 1947cf21，业务变更截至 2d6f06eb。AI 自审。导出关联 [#87 数据交换与校验](https://github.com/weepwood/MRR/issues/87)。未改服务端、授权、存储、数据库和部署。
+
+| 提交 | 变更及边界 |
+|---|---|
+| b4689a43 | 逐条校验 CSV 列数，保留跨块转义引号和带换行字段。显式起点用 BigInt 精确校验最小跨度，允许主键跳号。首卷无下界时不推测起点。失败不下载、不推进，旧版无元数据仍禁止续卷。不能证明每个字段内容正确。 |
+| 4915e521 | 打印忙碌状态持续到 afterprint、取消、异常或两秒兜底清理。仅当前窗口可释放锁，防止过期回调干扰新打印。 |
+| da2c56f4 | 共享声明固定在 src/types/env.d.ts，模式声明输出到被忽略的 node_modules/.mrr-env.d.ts。后续新增环境变量须维护共享声明。 |
+| 2d6f06eb | 迁移进入 cancelling 后禁用重复停止，确认返回时再次核验。显示在途等待和运维提示，轮询确认终态后才允许开始新任务。 |
+
+### 实测与回退
+
+- 修改前 Vitest 新增 4 个用例失败，Playwright 模拟停止中时按钮仍可点击。修复后在前端目录运行 `pnpm exec vitest run --no-cache src/views/data-exchange/ src/views/oss-migration/ src/views/statistics/archive/composables/__tests__/ src/views/statistics/archive/utils/__tests__/`，35 文件 385 项通过。加强零起点及超过安全整数的临界断言后重跑分卷与续卷 21 项通过。
+- Playwright Chromium Mock 端口 61480 运行 archive-print-studio、archive-workbench-controls、design-vocabulary-workbench、oss-automatic-migration、radius-geometry、scan-volume、workbench-ui-layout，41 个用例和 1 次预热全部通过。复核打印预览截图，覆盖窄屏侧栏、设置焦点、空选页、失败重试、亮暗主题指标卡圆角及图标尺寸。未逐页覆盖所有控件。
+- 端口 61481 独立重启 Mock 并重跑 scan-volume 后，`git diff --exit-code HEAD -- src/types/env.d.ts` 无差异。变更文件 ESLint、`pnpm lint:tsc` 及 `git diff --check` 通过。
+- Java 21 临时实验向 drainImages 传入未完成的 Future，中断协调线程后观察到再次等待，未取消写入。模拟完成后两秒内返回并保留中断标记。仅核实协调器行为，未模拟真实 OSS/NAS 故障。仍需隔离存储验证长时间无响应时的告警、确认与恢复。未验现场打印驱动、Chrome 86 或全量发布门禁。
+- 如需回退，在开发分支以 git revert 撤销对应提交并重跑相关测试。整体撤销按表格逆序执行，恢复旧行为会重新暴露原问题。无数据回滚步骤。

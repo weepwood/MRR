@@ -35,7 +35,7 @@ management.endpoint.health.show-details=never
 
 ## PostgreSQL 监控
 
-V0 基线声明了监控相关扩展，但生产部署仍应由 PostgreSQL 管理员确认扩展可用：
+当前迁移链声明了监控相关扩展，但生产部署仍应由 PostgreSQL 管理员确认扩展可用：
 
 ```conf
 shared_preload_libraries = 'pg_stat_statements'
@@ -111,7 +111,7 @@ VITE_GRAFANA_DASHBOARD_UID=mrr-application-overview
 
 ## 数据质量检查
 
-当前候选默认关闭自动定时检查（`app.data-quality.enabled=false`，cron 为 `-`）。手动检查仍可使用，需对应管理权限：
+当前默认关闭自动定时检查（`app.data-quality.enabled=false`，cron 为 `-`）。手动检查仍可使用，需对应管理权限：
 
 ```http
 POST /api/v1/system/data-quality/run
@@ -161,11 +161,12 @@ app.status.zone-id=Asia/Shanghai
 
 ## 日志运维
 
-默认日志文件：`img-api.log`。
+默认日志文件：`img-api.log`。应用文件日志由 `backend-repo/src/main/resources/logback-spring.xml` 控制：
 
 ```properties
-logging.logback.rollingpolicy.max-file-size=10MB
-logging.logback.rollingpolicy.max-history=30
+# 单文件 10MB、按天归档（logback-spring.xml 固定值）
+app.file-log.buffer-days=30
+app.file-log.buffer-cap=3GB
 ```
 
 访问日志数据库保留策略：
@@ -177,6 +178,8 @@ app.log-retention.retention-days=1095
 app.log-retention.batch-size=5000
 app.log-retention.max-batches-per-run=20
 ```
+
+Windows 部署的 Nginx 入口日志位于 `C:\MRR\logs\nginx\`（`access.log`、`access-audit.jsonl`、`error.log`）。安装脚本注册计划任务 `MRR-Nginx-Log-Rotation`，每日 03:20 执行 `ops\rotate-nginx-logs.ps1`，将日志移入 `logs\nginx\archive` 并压缩为 `.gz`，默认保留 30 天、归档总量上限 2 GB；轮转时会短暂停止 `MRR-Gateway`（通常 1-3 秒）。详见 [Windows Server 部署](./windows-deployment.md)。
 
 定期检查日志目录空间、访问日志增长、清理任务和敏感信息泄露。
 
@@ -217,7 +220,7 @@ app.log-retention.max-batches-per-run=20
 
 ## 审计告警和现场送达验证
 
-候选分支已增加默认访问审计的丢弃、缓冲满与关键指标缺失规则，规则和合成时序测试位于仓库 `monitoring/prometheus/`。使用与 CI 一致的 Prometheus 工具检查配置和规则；合成数据能证明规则计算，不能证明现场采集或通知链路可用。
+默认访问审计已包含丢弃、缓冲满与关键指标缺失规则，规则和合成时序测试位于仓库 `monitoring/prometheus/`。使用与 CI 一致的 Prometheus 工具检查配置和规则；合成数据能证明规则计算，不能证明现场采集或通知链路可用。
 
 现场验收分为四步：确认后端实际暴露指标；确认 Prometheus 目标与实例标签；检查 Alertmanager 路由是否匹配；通过获准的非生产测试通知确认责任人收到并记录时间。不要为触发告警而在生产环境主动耗尽审计缓冲。真实数据库故障或停机演练必须先授权，并在隔离数据与可恢复环境实施。
 

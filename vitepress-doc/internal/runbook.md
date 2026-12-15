@@ -29,8 +29,12 @@ import figure1 from './assets/audit-lifecycle.svg?url'
 
 ### 前台启动并保留完整错误
 
+在 `C:\MRR\current` 目录执行（`application-prod.properties` 会导入 `secrets\application-secrets.properties`）：
+
 ```powershell
-java -jar imgapi-0.2.0.jar --spring.config.additional-location=file:./application.properties
+java -jar .\backend\mrr-backend.jar `
+  --spring.profiles.active=prod `
+  --spring.config.additional-location=file:C:\MRR\config\
 ```
 
 需要更详细诊断时可临时增加：
@@ -38,7 +42,9 @@ java -jar imgapi-0.2.0.jar --spring.config.additional-location=file:./applicatio
 ```powershell
 $env:LOGGING_LEVEL_COM_ZJCXPH_IMGAPI='DEBUG'
 $env:MAPPER_LOG_LEVEL='DEBUG'
-java -jar imgapi-0.2.0.jar --spring.config.additional-location=file:./application.properties
+java -jar .\backend\mrr-backend.jar `
+  --spring.profiles.active=prod `
+  --spring.config.additional-location=file:C:\MRR\config\
 ```
 
 问题确认后应恢复日志级别，避免 SQL 日志影响性能并泄露数据。
@@ -158,7 +164,7 @@ nginx.exe -t
 查看端口占用：
 
 ```powershell
-netstat -ano | findstr :8001
+netstat -ano | findstr :80
 tasklist /FI "PID eq <PID>"
 ```
 

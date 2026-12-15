@@ -84,23 +84,49 @@ $nginx = 'C:\MRR\ops\nginxctl.ps1'
 
 MRR 不通过挂起 JVM 或 Nginx 进程实现“暂停”。`nginxctl.ps1 pause` 开启 503 维护模式并保持网关运行，`resume` 恢复正常流量；本机 Actuator 始终保持可用。
 
+## 日志目录与轮转
 
+Windows 部署的入口日志位于安装根目录下：
+
+```text
+C:\MRR\logs\nginx\
+├── access.log          # 入口访问日志（不记录 Query String）
+├── access-audit.jsonl  # 入口结构化审计日志
+├── error.log           # Nginx 错误日志
+└── archive\            # 每日轮转后的 .gz 归档
+C:\MRR\logs\service\nginx-log-rotate.log
+```
+
+`install.ps1` 会复制 `ops\rotate-nginx-logs.ps1` 并注册计划任务 `MRR-Nginx-Log-Rotation`（每日 03:20，以 SYSTEM 运行）：
+
+- 轮转 `access.log`、`access-audit.jsonl`、`error.log`；
+- Windows 上的 Nginx 持有日志句柄，脚本会短暂停止 `MRR-Gateway`（通常 1-3 秒），把日志移入 `logs\nginx\archive` 后立即重新启动，再压缩为 `.gz`；
+- 默认保留 30 天、归档总量不超过 2 GB，可用 `-RetentionDays` 与 `-MaxArchiveBytes` 调整；
+- 运行记录写入 `logs\service\nginx-log-rotate.log`。
+
+手动执行：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\MRR\ops\rotate-nginx-logs.ps1 -Root C:\MRR
+```
+
+已部署但未重新运行 `install.ps1` 的服务器，可从发布包复制 `deploy\windows\rotate-nginx-logs.ps1` 到 `C:\MRR\ops\`，再按 `install.ps1` 中相同的固定动作注册同名计划任务。应用文件日志由 Logback 自动轮转（见[配置参考](./configuration-reference.md#日志)），数据库 `app.access_log` 由 `LogRetentionCleaner` 清理，两者都不处理 Nginx 日志文件。
 
 ## 唯一版本与发布目录
 
-产品版本由仓库根目录 `VERSION` 决定。正式标签必须为 `v<VERSION>`，例如 `VERSION=0.4.0` 对应：
+产品版本由仓库根目录 `VERSION` 决定。正式标签必须为 `v<VERSION>`，例如 `VERSION=1.2.4` 对应：
 
 ```text
-Git Tag:       v0.4.0
-Windows ZIP:   MRR-v0.4.0.zip
-发布目录:      v0.4.0-abcdef12
+Git Tag:       v1.2.4
+Windows ZIP:   MRR-v1.2.4.zip
+发布目录:      v1.2.4-abcdef12
 ```
 
 发布目录是不可变的：
 
 ```text
-C:\MRR\releases\v0.4.0-abcdef12
-C:\MRR\current  -> releases\v0.4.0-abcdef12
+C:\MRR\releases\v1.2.4-abcdef12
+C:\MRR\current  -> releases\v1.2.4-abcdef12
 C:\MRR\previous -> releases\另一份受管理发布包
 ```
 
@@ -132,12 +158,12 @@ release-notes.md
 ```json
 {
   "manifestSchemaVersion": 1,
-  "productVersion": "0.4.0",
+  "productVersion": "1.2.4",
   "gitCommit": "abcdef1234567890abcdef1234567890abcdef12",
-  "buildTime": "2026-07-19T12:30:00Z",
+  "buildTime": "2026-12-15T12:30:00Z",
   "database": {
     "minimumCompatibleMigration": "20260715113552",
-    "maximumCompatibleMigration": "20260719174500",
+    "maximumCompatibleMigration": "20261211120000",
     "backwardCompatibleWithPreviousApplication": false
   },
   "applicationRollback": {
@@ -145,7 +171,7 @@ release-notes.md
     "reason": "回滚限制说明"
   },
   "configuration": {
-    "schemaVersion": 1
+    "schemaVersion": 2
   }
 }
 ```
@@ -157,7 +183,7 @@ release-notes.md
 部署受管理包：
 
 ```powershell
-& $ctl deploy C:\MRR\packages\MRR-v0.4.0.zip
+& $ctl deploy C:\MRR\packages\MRR-v1.2.4.zip
 ```
 
 回滚到 `previous` 指向的另一份受管理包：

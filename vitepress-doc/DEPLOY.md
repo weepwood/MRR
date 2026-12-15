@@ -1,224 +1,97 @@
-# VitePress 文档部署指南
+# 文档站点部署指南
+
+本文说明 MRR 用户手册与内部文档两套 VitePress 站点的本地运行、构建和正式部署方式。文档内容维护规范见[文档维护规范](./internal/documentation.md)。
+
+## 站点划分
+
+| 站点 | 源目录 | 基础路径 | 构建产物 | 发布包位置 |
+| --- | --- | --- | --- | --- |
+| 用户手册 | `user-guide/` | `/docs/` | `.vitepress/dist-user/` | `docs/user/` |
+| 内部文档 | `vitepress-doc/`（含 `internal/`、`user-guide/`、`getting-started/`） | `/docs/internal/` | `.vitepress/dist-internal/` | `docs/internal/` |
+
+两个站点独立构建和搜索，避免内部资料进入用户搜索索引。站点标题与页脚中的产品版本在构建时读取仓库根目录 `VERSION`，不在文档中单独维护。`architecture/`、`api/`、`development/`、`maintenance/`、`ai-generation/` 等历史目录已从内部站点构建中排除。
+
+## 环境要求
+
+- Node.js `^20.19.0` 或 `>=22.12.0`（VitePress 要求；仓库 `.node-version` 为 `24.15.0`）；
+- npm，使用 `package-lock.json`；
+- 仓库根目录必须存在 `VERSION`；
+- 刷新 Git 更新记录时需要可用的 Git 历史。
 
 ## 本地开发
 
-### 安装依赖
+在 `vitepress-doc` 目录执行：
 
 ```bash
-npm install
+npm ci
+npm run docs:dev:user
+npm run docs:dev:internal
 ```
 
-### 启动开发服务器
+- 启动脚本默认绑定 `127.0.0.1`，默认端口 `5173`；
+- 端口被占用或被 Windows 系统保留（`EACCES`）时自动向后查找可用端口并打印实际地址；
+- 需要同时运行两个站点时显式指定端口：
 
 ```bash
-npm run docs:dev
+npm run docs:dev:user -- --port 5210
+npm run docs:dev:internal -- --port 5310
 ```
 
-访问 `http://localhost:5173`
+## 构建与预览
 
-### 构建生产版本
+构建两套站点：
 
 ```bash
 npm run docs:build
 ```
 
-构建产物位于 `.vitepress/dist` 目录。
-
-### 预览构建结果
+单独构建或预览：
 
 ```bash
-npm run docs:preview
+npm run docs:build:user
+npm run docs:build:internal
+npm run docs:preview:user
+npm run docs:preview:internal
 ```
 
-## 部署选项
+- 开发与构建命令会先运行 `scripts/generate-git-changelog.mjs` 刷新 `user-guide/changelog.md`；
+- 两套站点均启用 `ignoreDeadLinks: false`，发现死链时构建失败；
+- 构建产物位于 `.vitepress/dist-user/` 和 `.vitepress/dist-internal/`；
+- 预览默认端口 `4173`，预览的是静态产物，不包含正式部署中的登录和文档 Cookie 保护。
 
-### GitHub Pages
+## 正式部署
 
-1. 修改 `.vitepress/config.mts` 中的 `base` 配置:
+文档随 Windows 离线包发布，由 Nginx 作为外置静态目录托管：
 
-```typescript
-export default defineConfig({
-  base: '/your-repo-name/',
-  // ... 其他配置
-})
-```
+- `/docs/` 对应用户手册目录，要求已登录用户；
+- `/docs/internal/` 对应内部文档目录，要求管理员或 `system:read`；
+- `/api-docs/` 由 Nginx 代理到后端 Springdoc，权限规则与内部文档一致；
+- 访问控制使用后端签发的短期 HttpOnly Cookie 与 Nginx `auth_request`，不要将内部站点部署到无认证的公开静态托管平台。
 
-2. 创建 GitHub Actions 工作流 `.github/workflows/deploy.yml`:
+部署、鉴权与升级步骤见 [Windows Server 部署](./internal/windows-deployment.md)、[部署总览](./internal/deployment.md) 和 [发布流程](./internal/release.md)。
 
-```yaml
-name: Deploy VitePress site to Pages
-
-on:
-  push:
-    branches: [main]
-  workflow_dispatch:
-
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: false
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-      - name: Setup Pages
-        uses: actions/configure-pages@v4
-      - name: Install dependencies
-        run: npm ci
-      - name: Build with VitePress
-        run: npm run docs:build
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: .vitepress/dist
-
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    needs: build
-    runs-on: ubuntu-latest
-    name: Deploy
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
-```
-
-### Netlify
-
-1. 连接 GitHub 仓库
-2. 配置构建设置:
-   - Build command: `npm run docs:build`
-   - Publish directory: `.vitepress/dist`
-3. 部署
-
-### Vercel
-
-1. 导入 GitHub 仓库
-2. 配置构建设置:
-   - Framework Preset: VitePress
-   - Build Command: `npm run docs:build`
-   - Output Directory: `.vitepress/dist`
-3. 部署
-
-### Docker 部署
-
-创建 `Dockerfile`:
-
-```dockerfile
-FROM node:20-alpine as builder
-WORKDIR /app
-COPY package*.json ./
-RUN npm ci
-COPY . .
-RUN npm run docs:build
-
-FROM nginx:alpine
-COPY --from=builder /app/.vitepress/dist /usr/share/nginx/html
-COPY nginx.conf /etc/nginx/conf.d/default.conf
-EXPOSE 80
-CMD ["nginx", "-g", "daemon off;"]
-```
-
-创建 `nginx.conf`:
-
-```nginx
-server {
-    listen 80;
-    server_name localhost;
-    root /usr/share/nginx/html;
-    index index.html;
-
-    location / {
-        try_files $uri $uri/ /index.html;
-    }
-
-    location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)$ {
-        expires 1y;
-        add_header Cache-Control "public, immutable";
-    }
-}
-```
-
-构建和运行:
-
-```bash
-docker build -t mrr-docs .
-docker run -d -p 80:80 mrr-docs
-```
-
-## 环境变量
-
-可以通过环境变量自定义配置:
-
-```bash
-# 设置基础 URL
-VITEPRESS_BASE=/your-path/
-
-# 设置站点标题
-VITEPRESS_TITLE=MRR 文档
-```
-
-## 自定义域名
-
-### GitHub Pages
-
-1. 在仓库设置中添加自定义域名
-2. 创建 `public/CNAME` 文件:
-
-```
-docs.your-domain.com
-```
-
-### Netlify/Vercel
-
-在项目设置中添加自定义域名，平台会自动配置 DNS。
-
-## 更新文档
-
-1. 修改 Markdown 文件
-2. 本地预览: `npm run docs:dev`
-3. 提交更改: `git add . && git commit -m "Update docs"`
-4. 推送到远程: `git push`
-5. 自动部署 (如果配置了 CI/CD)
-
-## 故障排查
+## 常见问题
 
 ### 构建失败
 
-1. 检查 Node.js 版本 (需要 18+)
-2. 清理依赖: `rm -rf node_modules package-lock.json && npm install`
-3. 检查 Markdown 语法
+1. 检查 Node.js 版本是否满足要求；
+2. 确认仓库根目录存在 `VERSION`；
+3. 按构建输出的死链路径修正链接或补充页面，不要通过关闭 `ignoreDeadLinks` 规避。
 
-### 路由问题
+### 启动时报 `listen EACCES`
 
-1. 确保所有链接使用正确的路径
-2. 检查 `base` 配置是否正确
-3. 使用相对路径引用静态资源
+端口被占用或被 Windows 排除范围保留。使用 `--port` 指定其他端口，或让启动脚本自动顺延；不要关闭系统安全策略。
 
-### 样式问题
+### 文档资源 404
 
-1. 检查自定义 CSS 是否正确
-2. 清理浏览器缓存
-3. 检查主题配置
+核对 `base`（用户站点 `/docs/`、内部站点 `/docs/internal/`）与 Nginx 目录映射是否一致。
+
+### 页面未更新
+
+重新执行 `npm run docs:build`，确认发布包中的 `docs/user/` 与 `docs/internal/` 已替换，并检查 Nginx 与浏览器缓存。
 
 ## 相关链接
 
+- [文档系统说明](./README.md)
+- [文档维护规范](./internal/documentation.md)
 - [VitePress 官方文档](https://vitepress.dev/)
-- [VitePress 部署指南](https://vitepress.dev/guide/deploy)
-- [GitHub Pages 文档](https://docs.github.com/zh/pages)

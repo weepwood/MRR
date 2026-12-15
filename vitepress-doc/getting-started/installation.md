@@ -11,9 +11,9 @@
 | 组件 | 要求 | 用途 |
 | --- | --- | --- |
 | JDK | 21+ | 后端编译与运行 |
-| Maven | 3.9+ | 后端构建 |
+| Maven | 仓库自带 Wrapper 3.10.2（`./mvnw` / `.\mvnw.cmd`），无需全局 Maven | 后端构建 |
 | PostgreSQL | 16+ | 业务数据库 |
-| Node.js | `^20.19.0` 或 `>=22.12.0` | 前端与文档构建 |
+| Node.js | `^24.15.0` 或 `>=26.0.0`（仓库 `.node-version` 为 `24.15.0`） | 前端与文档构建 |
 | pnpm | 10.33.0 | 前端依赖管理 |
 | Nginx | 当前稳定版 | 静态资源、API 代理和文档鉴权 |
 
@@ -43,20 +43,23 @@ jdbc:postgresql://localhost:5432/imgapi?currentSchema=app
 
 ### Flyway 说明
 
-当前配置：
+当前默认配置（以 `application.properties` 为准）：
 
 ```properties
 spring.flyway.locations=classpath:db/migration,classpath:db/callback
 spring.flyway.schemas=app
 spring.flyway.default-schema=app
-spring.flyway.out-of-order=true
-spring.flyway.ignore-migration-patterns=*:missing,*:future
+spring.flyway.out-of-order=${SPRING_FLYWAY_OUT_OF_ORDER:false}
+spring.flyway.ignore-migration-patterns=${SPRING_FLYWAY_IGNORE_MIGRATION_PATTERNS:}
 spring.flyway.baseline-on-migrate=false
 spring.flyway.validate-on-migrate=true
 spring.flyway.validate-migration-naming=true
+spring.flyway.postgresql.transactional-lock=${SPRING_FLYWAY_POSTGRESQL_TRANSACTIONAL_LOCK:false}
 ```
 
-当前仓库不使用单一 `V0__baseline_schema.sql` 作为唯一初始化入口。新数据库应执行 `db/migration` 下的完整迁移链。
+生产环境默认按版本顺序严格迁移：`out-of-order` 为 `false`，且不忽略缺失或未来版本迁移。历史测试库的兼容开关只能在已评估的本地或测试 Profile 中通过环境变量显式开启。
+
+当前仓库不使用单一 `V0__baseline_schema.sql` 作为唯一初始化入口。新数据库应执行 `db/migration` 下的完整迁移链（首个迁移为 `V20260715113552__baseline_schema.sql`）。
 
 现有数据库部署前必须：
 
@@ -120,16 +123,17 @@ $env:OSS_ACCESS_KEY_SECRET = 'OSS AccessKey Secret'
 
 ## 启动后端
 
+在 `backend-repo` 目录执行（Linux/macOS 使用 `./mvnw`，Windows 使用 `.\mvnw.cmd`）：
+
 ```bash
-cd backend-repo
-mvn spring-boot:run -Dspring-boot.run.profiles=local
+./mvnw spring-boot:run "-Dspring-boot.run.profiles=local"
 ```
 
-或构建 JAR：
+或构建 JAR 后运行：
 
 ```bash
-mvn clean package
-java -jar target/imgapi-0.2.0.jar --spring.profiles.active=local
+./mvnw clean package
+java -jar target/imgapi-*.jar --spring.profiles.active=local
 ```
 
 默认地址：
@@ -153,8 +157,10 @@ pnpm dev
 默认访问：
 
 ```text
-http://localhost:9000
+http://localhost:9200
 ```
+
+开发服务器通过 `/proxy/api/**` 将接口请求转发到后端 `http://localhost:18045`；生产构建不使用 `/proxy`。
 
 生产构建：
 
@@ -170,8 +176,7 @@ pnpm build
 
 ```bash
 cd vitepress-doc
-npm install
-npm run docs:changelog
+npm ci
 npm run docs:build
 ```
 
@@ -189,7 +194,7 @@ vitepress-doc/.vitepress/dist-user
 vitepress-doc/.vitepress/dist-internal
 ```
 
-用户站点与内部站点独立构建，防止内部内容进入用户搜索索引。文档构建前会自动从 Git 提交刷新更新记录；无 `.git` 环境下保留仓库内快照。
+用户站点与内部站点独立构建，防止内部内容进入用户搜索索引。开发与构建命令会自动从 Git 提交刷新更新记录；无 `.git` 环境下保留仓库内快照。
 
 ## 编号与图片目录
 

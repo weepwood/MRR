@@ -9,17 +9,17 @@ import figure1 from './assets/export-modes.svg?url'
 前端目录为 `frontend-fantastic-admin/`：
 
 - Vue 3.5
-- TypeScript 5.9
+- TypeScript 6
 - Vite 8
 - Vue Router 5
 - Pinia 3
-- Element Plus 2.13
+- Element Plus 2.14
 - ECharts 6
 - UnoCSS 66
 - Vitest 与 Playwright
 - pnpm 10.33.0
 
-Node.js 必须满足 `^24.15.0 || >=26.0.0`，仓库推荐 Node.js 22。
+Node.js 必须满足 `^24.15.0 || >=26.0.0`，仓库通过 `.node-version` 固定为 `24.15.0`。
 
 ## 浏览器兼容
 
@@ -236,7 +236,7 @@ PR 至少应保证新增和修改文件通过定向 ESLint、Stylelint，以及�
 
 ## 请求生命周期与兼容性验收
 
-候选开发应复用统一 API 客户端及已有页面状态机制。不同业务请求的取消、结果归属、错误提示和加载结束必须与发起时的上下文匹配；旧响应不得覆盖新查询，旧 finally 不得结束新请求。对于服务端明确拒绝访问的当前请求，应按现有隐私契约清理受保护上下文；普通网络失败则可保留明确标记的上次成功结果。
+前端开发应复用统一 API 客户端及已有页面状态机制。不同业务请求的取消、结果归属、错误提示和加载结束必须与发起时的上下文匹配；旧响应不得覆盖新查询，旧 finally 不得结束新请求。对于服务端明确拒绝访问的当前请求，应按现有隐私契约清理受保护上下文；普通网络失败则可保留明确标记的上次成功结果。
 
 | 场景 | 最小验收 |
 | --- | --- |

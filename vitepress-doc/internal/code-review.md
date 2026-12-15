@@ -180,11 +180,11 @@
 ## 6. 发布前验证清单
 
 ```bash
-python -m unittest discover -s scripts/tests -p 'test_*.py' -v
-python scripts/release_baseline.py validate
+python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
+python3 scripts/release_baseline.py validate
 
 cd backend-repo
-mvn -B -ntp verify
+./mvnw -B -ntp verify
 
 cd ../frontend-fantastic-admin
 pnpm install --frozen-lockfile

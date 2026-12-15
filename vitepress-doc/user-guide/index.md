@@ -75,7 +75,7 @@ MRR 用于管理医疗机构的患者、病案主档、扫描记录、病案图�
 ### ZIP 与 PDF 是独立权限
 
 - 查看图片：`record:read`；
-- 修改图片类型：当前候选的遗留接口仍继承 `record:read`，不能据此假定任何读者都可任意修改；
+- 修改图片类型：当前版本的遗留接口仍继承 `record:read`，不能据此假定任何读者都可任意修改；
 - 下载 ZIP：`record:download`；
 - 导出 PDF：`record:pdf:export`；
 - `record:manage` 包含记录类上级权限。

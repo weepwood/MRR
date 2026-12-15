@@ -57,11 +57,11 @@ MRR 不是 DICOM 诊断工作站，不提供窗宽窗位、医学测量、多帧
 | 层次 | 技术 |
 | --- | --- |
 | 后端 | Java 21、Spring Boot 4.2.0、MyBatis 4、Flyway、Springdoc、Micrometer |
-| 前端 | Vue 3.5、TypeScript 5.9、Vite 8、Element Plus、Pinia、ECharts |
+| 前端 | Vue 3.5、TypeScript 6、Vite 8、Element Plus 2.14、Pinia 3、ECharts 6 |
 | 数据库 | PostgreSQL 16，业务 Schema 为 `app` |
 | 认证安全 | JWT、bcrypt、AES-GCM、RBAC、HMAC 外部调阅票据 |
 | 对象存储 | S3 兼容 OSS，后端 SDK 读取和签名 |
-| 文档 | VitePress、Mermaid |
+| 文档 | VitePress 1.6、Mermaid |
 | 正式部署 | Windows Server、Spring Boot JAR、Nginx、WinSW、PostgreSQL |
 
 ## 业务规则摘要

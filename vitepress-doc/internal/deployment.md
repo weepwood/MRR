@@ -75,7 +75,7 @@ flowchart LR
     A --> J
 ```
 
-单体 JAR已经内嵌 Vue 管理端，不需要单独部署前端。它不包含：
+单体 JAR 已经内嵌 Vue 管理端，不需要单独部署前端。它不包含：
 
 - PostgreSQL；
 - Nginx；
@@ -94,10 +94,10 @@ flowchart LR
 
 ```bash
 cd backend-repo
-mvn -B -ntp test package
+./mvnw -B -ntp test package
 ```
 
-普通产物：
+Windows 下使用 `.\mvnw.cmd`。普通产物：
 
 ```text
 backend-repo/target/imgapi-*.jar
@@ -251,13 +251,7 @@ backend-repo/src/main/resources/db/callback
 VyyyyMMddHHmmss__description.sql
 ```
 
-当前 `main` 的兼容迁移上限为：
-
-```text
-20260723163000
-```
-
-该迁移新增 `app.system_error_event` 和运行错误中心权限。已执行的 Flyway 文件禁止修改或重命名。
+当前 `main` 的兼容迁移上限以根目录 `release-baseline.json` 的 `maximumCompatibleMigration` 为准（当前为 `20261211120000`）。已执行的 Flyway 文件禁止修改或重命名。
 
 数千万行批量修复不应放入普通启动迁移，应使用可恢复、可观察、可分批执行的专用脚本。
 
@@ -306,7 +300,7 @@ VyyyyMMddHHmmss__description.sql
 - 文件名包含 `-standalone.jar`；
 - SHA-256 校验通过；
 - 未设置 `SERVER_PORT` 时监听 `8002`；
-- JAR内存在 `static/index.html` 和哈希静态资源；
+- JAR 内存在 `static/index.html` 和哈希静态资源；
 - 不依赖外置前端目录。
 
 ## 11. 相关文档

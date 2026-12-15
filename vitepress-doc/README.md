@@ -32,7 +32,7 @@ vitepress-doc/
 
 ## 环境要求
 
-- Node.js `^20.19.0` 或 `>=22.12.0`；
+- Node.js `^20.19.0` 或 `>=22.12.0`（VitePress 要求；仓库 `.node-version` 为 `24.15.0`）；
 - npm；
 - 仓库根目录必须存在 `VERSION`；
 - 生成 Git 更新记录时需要可用的 Git 历史。
@@ -220,4 +220,4 @@ npm run docs:build
 - 内部文档：管理员或 `system:read`；
 - 实时 API：管理员或 `system:read`。
 
-不要把内部站点单独部署到无认证的公开静态托管平台。正式部署步骤见 [Windows Server 部署](./internal/windows-deployment.md) 和 [发布流程](./internal/release.md)。
+不要把内部站点单独部署到无认证的公开静态托管平台。完整的本地启动、构建、预览与部署说明见 [DEPLOY.md](./DEPLOY.md)，正式部署步骤见 [Windows Server 部署](./internal/windows-deployment.md) 和 [发布流程](./internal/release.md)。

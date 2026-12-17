@@ -46,6 +46,11 @@ test('普通模式鼠标长按排序、取消及输入框保护', async ({ page 
 
 for (const [palette, theme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'light'], ['gr8r', 'dark']] as const) {
   test(`${palette}/${theme} 独立图标底色与持久化`, async ({ page }, info) => {
+    // 小组件色板跟随当前主题方案：MRR 用品牌玫粉，gr8r 用暖色方案的玫粉（rose）。
+    const expectedIconColor = {
+      mrr: { light: 'rgb(181, 45, 112)', dark: 'rgb(240, 147, 189)' },
+      gr8r: { light: 'rgb(168, 58, 100)', dark: 'rgb(239, 154, 185)' },
+    }[palette][theme]
     await isolateLocalVisualSettings(page)
     await page.addInitScript(({ palette, theme }) => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
       app: { themePalette: palette, colorScheme: theme, enableMotion: false },
@@ -90,12 +95,12 @@ for (const [palette, theme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'lig
     await manager.getByRole('button', { name: '完成', exact: true }).click()
     await expect(card).toHaveClass(/dashboard-widget--color-cyan/)
     await expect.poll(() => card.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe(original)
-    await expect(icon).toHaveCSS('color', theme === 'dark' ? 'rgb(240, 147, 189)' : 'rgb(181, 45, 112)')
+    await expect(icon).toHaveCSS('color', expectedIconColor)
     const current = await card.evaluate(el => getComputedStyle(el).backgroundColor)
     await page.screenshot({ path: info.outputPath('home.png'), fullPage: true })
     await page.reload()
     await expect(card).toHaveCSS('background-color', current)
-    await expect(icon).toHaveCSS('color', theme === 'dark' ? 'rgb(240, 147, 189)' : 'rgb(181, 45, 112)')
+    await expect(icon).toHaveCSS('color', expectedIconColor)
   })
 }
 

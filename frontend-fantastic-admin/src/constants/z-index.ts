@@ -33,6 +33,8 @@ export const Z_INDEX = {
   overlayTop: 4000,
   /** 档案水印 */
   watermark: 4000,
+  /** 首页小组件长按拖拽的浮起预览（仅视觉反馈，不接收事件） */
+  dragPreview: 5000,
 } as const
 
 export type ZIndexLayer = keyof typeof Z_INDEX

@@ -175,6 +175,24 @@ export function gr8rCssVariables(scheme: ThemePaletteScheme): Record<string, str
    */
   const softStrength = dark ? 0.16 : 0.1
   const toneBorderStrength = dark ? 0.34 : 0.22
+  /*
+   * 首页工作台扩展色板：暖色方案只有一组语义色，橙色/琥珀、紫色/靛蓝需要保持可区分，
+   * 用既有色按固定比例混合派生，不引入新的原始色值。深浅色均复用同一混合强度。
+   */
+  const widgetAccents = {
+    default: c.accent,
+    blue: c.accent,
+    green: c.success,
+    orange: c.warning,
+    red: c.danger,
+    purple: c.violet,
+    cyan: c.info,
+    teal: c.teal,
+    pink: c.rose,
+    amber: mixHex(c.warning, c.ink, dark ? 0.9 : 0.86),
+    indigo: mixHex(c.violet, c.accent, 0.5),
+    slate: c.secondaryInk,
+  } as const
 
   const css: Record<string, string> = {
     'color-scheme': scheme,
@@ -293,6 +311,33 @@ export function gr8rCssVariables(scheme: ThemePaletteScheme): Record<string, str
     '--mrr-tone-violet': c.violet,
     '--mrr-tone-teal': c.teal,
     '--mrr-tone-rose': c.rose,
+
+    // 首页小组件扩展色板（与 assets/styles/widget-palette.css 的 MRR 经典取值对应）
+    '--widget-violet-accent': c.violet,
+    '--widget-rgb-default': parseColor(widgetAccents.default).join(', '),
+    '--widget-rgb-blue': parseColor(widgetAccents.blue).join(', '),
+    '--widget-rgb-green': parseColor(widgetAccents.green).join(', '),
+    '--widget-rgb-orange': parseColor(widgetAccents.orange).join(', '),
+    '--widget-rgb-red': parseColor(widgetAccents.red).join(', '),
+    '--widget-rgb-purple': parseColor(widgetAccents.purple).join(', '),
+    '--widget-rgb-cyan': parseColor(widgetAccents.cyan).join(', '),
+    '--widget-rgb-teal': parseColor(widgetAccents.teal).join(', '),
+    '--widget-rgb-pink': parseColor(widgetAccents.pink).join(', '),
+    '--widget-rgb-amber': parseColor(widgetAccents.amber).join(', '),
+    '--widget-rgb-indigo': parseColor(widgetAccents.indigo).join(', '),
+    '--widget-rgb-slate': parseColor(widgetAccents.slate).join(', '),
+    '--widget-cyan': widgetAccents.cyan,
+    '--widget-cyan-soft': mixHex(widgetAccents.cyan, c.surface, softStrength),
+    '--widget-teal': widgetAccents.teal,
+    '--widget-teal-soft': mixHex(widgetAccents.teal, c.surface, softStrength),
+    '--widget-pink': widgetAccents.pink,
+    '--widget-pink-soft': mixHex(widgetAccents.pink, c.surface, softStrength),
+    '--widget-amber': widgetAccents.amber,
+    '--widget-amber-soft': mixHex(widgetAccents.amber, c.surface, softStrength),
+    '--widget-indigo': widgetAccents.indigo,
+    '--widget-indigo-soft': mixHex(widgetAccents.indigo, c.surface, softStrength),
+    '--widget-slate': widgetAccents.slate,
+    '--widget-slate-soft': mixHex(widgetAccents.slate, c.surface, softStrength),
   }
 
   // 同时提供 Chrome 86 可计算的静态色值，避免 color-mix() 失效时状态标签变透明。

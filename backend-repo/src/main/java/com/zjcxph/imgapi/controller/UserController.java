@@ -8,6 +8,7 @@ import com.zjcxph.imgapi.dto.req.AdminCreateUserRequest;
 import com.zjcxph.imgapi.dto.req.AdminResetPasswordRequest;
 import com.zjcxph.imgapi.dto.req.AuthRoleUpdateRequest;
 import com.zjcxph.imgapi.dto.req.AuthUserUpdateRequest;
+import com.zjcxph.imgapi.dto.req.ChangePasswordRequest;
 import com.zjcxph.imgapi.dto.req.RegisterRequest;
 import com.zjcxph.imgapi.dto.req.RegistrationApprovalRequest;
 import com.zjcxph.imgapi.dto.req.RegistrationRejectionRequest;
@@ -42,7 +43,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
-import java.util.Map;
 
 @Tag(name = "Auth API", description = "Authentication and permission management")
 @RestController
@@ -238,15 +238,10 @@ public class UserController {
     @Operation(summary = "修改当前用户密码")
     @AuthenticatedOnly
     @PostMapping("/password/edit")
-    public Result<Void> changePassword(@RequestBody Map<String, String> body,
+    public Result<Void> changePassword(@Valid @RequestBody ChangePasswordRequest request,
                                        HttpServletRequest httpRequest) {
         AuthSession session = requireCurrentUser();
-        String oldPassword = body.get("password");
-        String newPassword = body.get("newPassword");
-        if (oldPassword == null || newPassword == null) {
-            return Result.fail("password 和 newPassword 不能为空");
-        }
-        authService.changePassword(session.getId(), oldPassword, newPassword);
+        authService.changePassword(session.getId(), request.getPassword(), request.getNewPassword());
         // passwordVersion 已使所有旧会话失效。
         AuthContext.clear();
         return Result.success("密码修改成功，请重新登录");
@@ -261,13 +256,16 @@ public class UserController {
     }
 
     private void revokeCurrentToken(HttpServletRequest request) {
+        // 未登录属于 401，不能被下面的撤销失败分支吞成 503。
+        AuthSession session = requireCurrentUser();
         String authorization = request.getHeader("Authorization");
         if (authorization == null || !authorization.startsWith("Bearer ")) {
             return;
         }
         String token = authorization.substring(7).trim();
         try {
-            tokenBlacklist.revokeForUser(requireCurrentUser().getId(), JwtUtil.getJti(token), JwtUtil.getExpirationMillis(token));
+            JwtUtil.VerifiedToken verified = JwtUtil.verifyToken(token);
+            tokenBlacklist.revokeForUser(session.getId(), verified.jti(), verified.expiresAtMillis());
         } catch (Exception e) {
             logger.warn("Unable to revoke current token");
             throw new BusinessException(503, "会话撤销暂时不可用，请稍后重试");

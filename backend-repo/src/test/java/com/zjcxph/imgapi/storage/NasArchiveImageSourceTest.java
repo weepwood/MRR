@@ -197,7 +197,8 @@ class NasArchiveImageSourceTest {
         properties.setNasBodyTimeout(Duration.ofMillis(200));
         var node = new ArchiveImageSourceProperties.NasNode();
         node.setRoot(tempDir.toString());
-        properties.setNasNodes(Map.of("bad", node, "good", node));
+        // 节点名避免使用纯十六进制字符，防止与随机 circuitId(UUID) 子串撞车导致偶发失败。
+        properties.setNasNodes(Map.of("broken-node", node, "healthy-node", node));
         Files.writeString(tempDir.resolve("probe.jpg"), "synthetic");
         var clock = new java.util.concurrent.atomic.AtomicLong();
         var recovered = new java.util.concurrent.atomic.AtomicBoolean();
@@ -205,7 +206,7 @@ class NasArchiveImageSourceTest {
         var closes = new java.util.concurrent.atomic.AtomicInteger();
         var source = new NasArchiveImageSource(properties, clock::get) {
             @Override java.io.InputStream openFile(PathDO image) {
-                if ("good".equals(image.getSourceNode())) return new java.io.ByteArrayInputStream(new byte[]{7});
+                if ("healthy-node".equals(image.getSourceNode())) return new java.io.ByteArrayInputStream(new byte[]{7});
                 opens.incrementAndGet();
                 if (recovered.get()) return new java.io.ByteArrayInputStream(new byte[]{9});
                 return new java.io.InputStream() {
@@ -216,8 +217,8 @@ class NasArchiveImageSourceTest {
                 };
             }
         };
-        var bad = new PathDO(); bad.setSourceType("NAS"); bad.setSourceNode("bad"); bad.setSourceRef("probe.jpg");
-        var good = new PathDO(); good.setSourceType("NAS"); good.setSourceNode("good");
+        var bad = new PathDO(); bad.setSourceType("NAS"); bad.setSourceNode("broken-node"); bad.setSourceRef("probe.jpg");
+        var good = new PathDO(); good.setSourceType("NAS"); good.setSourceNode("healthy-node");
         try {
             for (int i = 0; i < 3; i++) {
                 try (var input = source.open(bad)) {
@@ -230,7 +231,7 @@ class NasArchiveImageSourceTest {
             }
             assertThatThrownBy(() -> source.open(bad)).isInstanceOf(SourceNodeCircuit.CircuitOpen.class);
             assertThat(opens.get()).isEqualTo(3);
-            assertThat(source.runtimeSnapshot().toString()).contains("state=OPEN").doesNotContain("bad", "good");
+            assertThat(source.runtimeSnapshot().toString()).contains("state=OPEN").doesNotContain("broken-node", "healthy-node");
             clock.addAndGet(Duration.ofSeconds(30).toNanos());
             // A successful metadata-only half-open probe cannot heal the body failure.
             assertThat(source.size(bad)).isEqualTo(9);
@@ -255,13 +256,14 @@ class NasArchiveImageSourceTest {
         properties.setNasBodyTimeout(Duration.ofMillis(100));
         var node = new ArchiveImageSourceProperties.NasNode();
         node.setRoot(tempDir.toString());
-        properties.setNasNodes(Map.of("bad", node, "good", node));
+        // 节点名避免使用纯十六进制字符，防止与随机 circuitId(UUID) 子串撞车导致偶发失败。
+        properties.setNasNodes(Map.of("broken-node", node, "healthy-node", node));
         var opens = new java.util.concurrent.atomic.AtomicInteger();
         var release = new java.util.concurrent.CountDownLatch(1);
         var closed = new java.util.concurrent.CountDownLatch(1);
         var source = new NasArchiveImageSource(properties) {
             @Override InputStream openFile(PathDO image) {
-                if ("good".equals(image.getSourceNode())) return new java.io.ByteArrayInputStream(new byte[]{7});
+                if ("healthy-node".equals(image.getSourceNode())) return new java.io.ByteArrayInputStream(new byte[]{7});
                 opens.incrementAndGet();
                 return new InputStream() {
                     @Override public int read() {
@@ -274,15 +276,15 @@ class NasArchiveImageSourceTest {
                 };
             }
         };
-        var bad = new PathDO(); bad.setSourceType("NAS"); bad.setSourceNode("bad");
-        var good = new PathDO(); good.setSourceType("NAS"); good.setSourceNode("good");
+        var bad = new PathDO(); bad.setSourceType("NAS"); bad.setSourceNode("broken-node");
+        var good = new PathDO(); good.setSourceType("NAS"); good.setSourceNode("healthy-node");
         try (var stream = source.open(bad)) {
             assertThatThrownBy(stream::read).isInstanceOf(java.net.SocketTimeoutException.class);
             assertThatThrownBy(() -> { try (var unexpected = source.open(bad)) {} })
                     .isInstanceOf(SourcePermitGuard.CapacityException.class);
             assertThat(opens.get()).isEqualTo(1);
             assertThat(source.runtimeSnapshot().get("inUse")).isEqualTo(1);
-            assertThat(source.runtimeSnapshot().toString()).contains("ordinal=1").doesNotContain("bad", "good", tempDir.toString());
+            assertThat(source.runtimeSnapshot().toString()).contains("ordinal=1").doesNotContain("broken-node", "healthy-node", tempDir.toString());
             try (var healthy = source.open(good)) { assertThat(healthy.read()).isEqualTo(7); }
             release.countDown();
             assertThat(closed.await(2, java.util.concurrent.TimeUnit.SECONDS)).isTrue();

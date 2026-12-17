@@ -22,6 +22,7 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Nginx 静态资源只读文件浏览器。
@@ -33,6 +34,15 @@ import java.util.List;
 public class NginxBrowserController {
 
     private static final Logger logger = LoggerFactory.getLogger(NginxBrowserController.class);
+
+    /**
+     * 只有这些类型允许浏览器内联渲染；其余（HTML、SVG、XML 等可携带脚本的类型）一律降级为
+     * 附件下载并使用 application/octet-stream，避免同源下把上游静态目录里的文件当页面执行。
+     */
+    private static final Set<String> INLINE_SAFE_MEDIA_TYPES = Set.of(
+            "image/jpeg", "image/png", "image/gif", "image/webp", "image/bmp", "image/tiff",
+            "application/pdf", "text/plain"
+    );
 
     private final NginxBrowserService nginxBrowserService;
 
@@ -81,11 +91,19 @@ public class NginxBrowserController {
             NginxBrowserService.RemoteFile remoteFile = nginxBrowserService.openFile(server, path);
             InputStream upstream = remoteFile.inputStream();
             pending = upstream;
+            MediaType upstreamType = parseMediaType(remoteFile.contentType());
+            boolean inlineSafe = INLINE_SAFE_MEDIA_TYPES.contains(
+                    (upstreamType.getType() + "/" + upstreamType.getSubtype()).toLowerCase(java.util.Locale.ROOT));
             HttpHeaders headers = new HttpHeaders();
-            headers.setContentType(parseMediaType(remoteFile.contentType()));
-            headers.setContentDisposition(ContentDisposition.inline()
+            headers.setContentType(inlineSafe ? upstreamType : MediaType.APPLICATION_OCTET_STREAM);
+            headers.setContentDisposition((inlineSafe ? ContentDisposition.inline() : ContentDisposition.attachment())
                     .filename(remoteFile.fileName(), StandardCharsets.UTF_8)
                     .build());
+            // 病案影像可能经过共享终端与中间代理：禁止缓存，并禁止浏览器按内容猜测类型。
+            headers.setCacheControl("private, no-store");
+            headers.setPragma("no-cache");
+            headers.set("X-Content-Type-Options", "nosniff");
+            headers.set("Referrer-Policy", "no-referrer");
             if (remoteFile.contentLength() >= 0) {
                 headers.setContentLength(remoteFile.contentLength());
             }
@@ -130,6 +148,8 @@ public class NginxBrowserController {
         StreamingResponseBody body = output -> output.write(bytes);
         return ResponseEntity.status(status)
                 .contentType(new MediaType("text", "plain", StandardCharsets.UTF_8))
+                .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
+                .header("X-Content-Type-Options", "nosniff")
                 .contentLength(bytes.length)
                 .body(body);
     }

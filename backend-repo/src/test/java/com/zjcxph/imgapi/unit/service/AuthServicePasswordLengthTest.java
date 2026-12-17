@@ -77,6 +77,53 @@ class AuthServicePasswordLengthTest {
                 .hasMessageContaining("6 到 64");
     }
 
+    @Test
+    @DisplayName("注册触发频率限制时直接拒绝且不写库")
+    void register_rejectsWhenIpIsRateLimited() {
+        when(rateLimiter.isRegisterBlocked("10.0.0.8")).thenReturn(true);
+        RegisterRequest request = registrationRequest("Ab1234");
+
+        assertThatThrownBy(() -> authService.register(request, "10.0.0.8"))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class)
+                .hasMessageContaining("过于频繁");
+        verify(authUserMapper, org.mockito.Mockito.never()).insertUser(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    @DisplayName("每次注册尝试都计入 IP 限流")
+    void register_recordsAttemptForIp() {
+        RegisterRequest request = registrationRequest("Ab1234");
+        AuthUser created = pendingUser();
+        when(authUserMapper.findByUsername("six.user")).thenReturn(null, created);
+        when(authRoleMapper.findByCode("READER")).thenReturn(role());
+
+        authService.register(request, "10.0.0.8");
+
+        verify(rateLimiter).recordRegisterAttempt("10.0.0.8");
+    }
+
+    @Test
+    @DisplayName("密码不合规被拒绝时仍计入 IP 限流")
+    void register_recordsAttemptWhenPasswordIsRejected() {
+        RegisterRequest request = registrationRequest("12345");
+
+        assertThatThrownBy(() -> authService.register(request, "10.0.0.8"))
+                .isInstanceOf(IllegalArgumentException.class);
+        verify(rateLimiter).recordRegisterAttempt("10.0.0.8");
+    }
+
+    @Test
+    @DisplayName("用户名已存在时仍计入 IP 限流")
+    void register_recordsAttemptWhenUsernameExists() {
+        when(authUserMapper.findByUsername("six.user")).thenReturn(pendingUser());
+        RegisterRequest request = registrationRequest("Ab1234");
+
+        assertThatThrownBy(() -> authService.register(request, "10.0.0.8"))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class)
+                .hasMessageContaining("用户名已存在");
+        verify(rateLimiter).recordRegisterAttempt("10.0.0.8");
+    }
+
     private RegisterRequest registrationRequest(String password) {
         RegisterRequest request = new RegisterRequest();
         request.setUsername("six.user");

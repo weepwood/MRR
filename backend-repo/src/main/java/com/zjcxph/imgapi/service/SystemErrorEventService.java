@@ -9,6 +9,8 @@ import com.zjcxph.imgapi.entity.SystemErrorEvent;
 import com.zjcxph.imgapi.mapper.SystemErrorEventMapper;
 import com.zjcxph.imgapi.utils.RuntimeErrorSanitizer;
 import jakarta.annotation.PreDestroy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -21,6 +23,9 @@ import java.util.Set;
 
 @Service
 public class SystemErrorEventService {
+
+    // 使用本类自己的 logger：capture() 会跳过 SELF_LOGGER_PREFIX 前缀的事件，不会形成回灌循环。
+    private static final Logger logger = LoggerFactory.getLogger(SystemErrorEventService.class);
 
     private static final int MAX_QUEUE_SIZE = 5_000;
     private static final int MAX_FLUSH_SIZE = 250;
@@ -116,7 +121,7 @@ public class SystemErrorEventService {
         persistenceInProgress.set(true);
         try {
             if (dropped > 0) {
-                System.err.println("运行错误事件队列已满，丢弃事件数量: " + dropped);
+                logger.warn("运行错误事件队列已满，丢弃事件数量: {}", dropped);
             }
             for (int index = 0; index < budget; index++) {
                 final SystemErrorEvent event;
@@ -129,7 +134,7 @@ public class SystemErrorEventService {
                     mapper.upsert(event);
                 } catch (RuntimeException exception) {
                     // Preserve the original head and receipt for the next flush.
-                    System.err.println("运行错误事件持久化失败: " + exception.getClass().getSimpleName());
+                    logger.warn("运行错误事件持久化失败: {}", exception.getClass().getSimpleName());
                     break;
                 }
                 synchronized (queueLock) {
@@ -218,8 +223,8 @@ public class SystemErrorEventService {
             droppedEvents = 0;
         }
         // Do not access the database or wait for the in-flight write during destruction.
-        if (unconfirmed > 0) System.err.println("运行错误事件关闭时未确认数量: " + unconfirmed + "；可人工查看脱敏日志文件核对");
-        if (dropped > 0) System.err.println("运行错误事件队列已满，丢弃事件数量: " + dropped);
+        if (unconfirmed > 0) logger.warn("运行错误事件关闭时未确认数量: {}；可人工查看脱敏日志文件核对", unconfirmed);
+        if (dropped > 0) logger.warn("运行错误事件队列已满，丢弃事件数量: {}", dropped);
     }
 
     private String resolveModule(String loggerName) {

@@ -73,4 +73,25 @@ class ExternalArchiveIntegrationStatusControllerTest {
             assertThat(status.requestIpAllowed()).isFalse();
         });
     }
+
+    @Test
+    void reportsIpRejectedWhenWhitelistIsEmpty() {
+        IntegrationProperties properties = new IntegrationProperties();
+        properties.setEnabled(true);
+
+        IntegrationProperties.Client client = new IntegrationProperties.Client();
+        client.setClientId("his-system");
+        client.setSecret("super-secret-value-that-must-not-be-returned");
+        client.setEnabled(true);
+        properties.setClients(List.of(client));
+
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        when(request.getRemoteAddr()).thenReturn("127.0.0.1");
+
+        ExternalArchiveIntegrationStatusResponse data =
+                new ExternalArchiveIntegrationStatusController(properties).status(request).getData();
+
+        assertThat(data.clients()).singleElement().satisfies(status ->
+                assertThat(status.requestIpAllowed()).isFalse());
+    }
 }

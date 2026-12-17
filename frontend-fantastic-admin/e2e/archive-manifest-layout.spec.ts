@@ -22,6 +22,7 @@ test('完整性报告与异常分页独立，筛选已加载数据且窄屏布�
   const search = page.getByRole('textbox', { name: '病案查询值' })
   await search.fill('26070000')
   await search.press('Enter')
+  await page.getByRole('button', { name: '文件完整性', exact: true }).press('Enter')
   const report = page.getByRole('region', { name: '完整性报告', exact: true })
   const anomalies = page.getByRole('region', { name: '已加载异常', exact: true })
   await report.getByRole('button', { name: '查看完整性报告' }).click()

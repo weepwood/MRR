@@ -31,6 +31,9 @@ test('检索与详情独立加载，修改条件取消旧结果且清空恢复�
   }
   await expect(page.getByText('病案主档 #1', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '清空检索' })).toHaveCount(0)
+  await expect(search).toHaveCount(0)
+  await page.getByRole('button', { name: '更换病案' }).press('Enter')
+  await expect(page.getByRole('button', { name: '查看病案主档 2 的关系' })).toBeFocused()
   await search.hover()
   await page.getByRole('region', { name: '病案检索及候选' }).locator('.el-input__clear').click()
   await expect(search).toHaveValue('')
@@ -76,10 +79,15 @@ test('旧工作台进入统一检索栏，字段与查询按钮对齐，窄屏�
   await expect(filter).toBeVisible()
   await expect.poll(() => filter.evaluate((el) => {
     const boxes = [...el.querySelectorAll('.el-select__wrapper, .el-input__wrapper, .mrr-filter-bar__actions > .el-button')].map(node => node.getBoundingClientRect())
-    return boxes.length === 3 && boxes.every(b => Math.abs(b.left - boxes[0]!.left) <= 1 && Math.abs(b.width - boxes[0]!.width) <= 1 && Math.abs(b.height - boxes[0]!.height) <= 1)
+    return boxes.length === 3 && boxes.every(b => Math.abs(b.top - boxes[0]!.top) <= 1 && Math.abs(b.height - boxes[0]!.height) <= 1)
+      && boxes[0]!.right <= boxes[1]!.left && boxes[1]!.right <= boxes[2]!.left
   })).toBe(true)
   await page.setViewportSize({ width: 375, height: 900 })
   await expect.poll(() => filter.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await expect.poll(() => filter.evaluate((el) => {
+    const fields = [...el.querySelectorAll('.el-select__wrapper, .el-input__wrapper, .mrr-filter-bar__actions > .el-button')]
+    return fields.length === 3 && fields.every(field => Math.abs(field.getBoundingClientRect().width - el.clientWidth) <= 1)
+  })).toBe(true)
   await expect(page.getByRole('textbox', { name: '病案查询值' })).toBeVisible()
   await expect(page.getByRole('button', { name: '查询', exact: true })).toBeVisible()
 })
@@ -109,6 +117,7 @@ test('只读双权限的合成病案示例使用真实 Mock 链路，统计和�
   await expect(page.getByRole('group', { name: '合成演示病案' }).getByRole('button')).toHaveCount(3)
   await page.getByRole('button', { name: /常规核对 · 26070000/ }).click()
   await expect(page.getByText('病案主档 #1', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '病案资料', exact: true }).press('Enter')
   await expect(page.getByRole('tab', { name: '统计记录 (1)' })).toBeVisible()
   await expect(page.getByText('BAH + SJH', { exact: true }).first()).toBeVisible()
   await page.getByRole('tab', { name: '装箱记录 (1)' }).click()

@@ -26,10 +26,22 @@ for (const touch of [false, true]) {
         await page.setViewportSize({ width, height: 900 })
         await expect.poll(() => bar.evaluate(el => [...el.querySelectorAll('button')].every(b => b.offsetHeight >= (matchMedia('(pointer: coarse)').matches ? 44 : 24)))).toBe(true)
         expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(touch)
-        const a = (await bar.boundingBox())!; const b = (await region.boundingBox())!
-        expect(a.y + a.height).toBeLessThanOrEqual(b.y + 1)
+        // 响应式分栏会在下一帧重排；每次在同一帧读取阅读区和下方工具栏。
+        const frames = await region.evaluate(async (el) => {
+          const tools = el.parentElement!.querySelector('[aria-label="原图显示控制"]')!
+          const measurements = []
+          for (let frame = 0; frame < 5; frame++) {
+            await new Promise(requestAnimationFrame)
+            const viewport = el.getBoundingClientRect()
+            measurements.push({ gap: tools.getBoundingClientRect().top - viewport.bottom, height: viewport.height })
+          }
+          return measurements
+        })
+        for (const frame of frames) {
+          expect(frame.gap).toBeGreaterThanOrEqual(-1)
+          expect(frame.height).toBeGreaterThanOrEqual(260)
+        }
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1)
-        expect(b.height).toBeGreaterThanOrEqual(260)
         await expect(image).toHaveAttribute('src', source!)
       }
       await page.screenshot({ path: info.outputPath('reader-390.png'), fullPage: true })

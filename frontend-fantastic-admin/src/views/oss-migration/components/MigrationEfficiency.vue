@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { MigrationJob } from '@/api/modules/oss'
 import { computed } from 'vue'
-import { formatFileSize } from '../migration-file-size'
+import { formatFileSize } from '@/utils/display-format'
 import { migrationPerformance } from '../migration-performance'
 import MigrationStageMetrics from './MigrationStageMetrics.vue'
 
@@ -13,7 +13,7 @@ const performance = computed(() => migrationPerformance(props.job))
   <div class="auto-performance-grid" aria-label="迁移效率">
     <div><span>平均成功处理速度</span><strong>{{ performance.imagesPerSecond == null ? '—' : `${performance.imagesPerSecond.toFixed(2)} 张/s` }}</strong></div>
     <div><span>平均成功处理吞吐</span><strong>{{ performance.bytesPerSecond == null ? '—' : `${(performance.bytesPerSecond / 1048576).toFixed(2)} MB/s` }}</strong></div>
-    <div><span>成功处理数据量</span><strong>{{ job.processedBytes == null ? '—' : job.processedBytes === 0 ? '0 B' : formatFileSize(job.processedBytes) }}</strong></div>
+    <div><span>成功处理数据量</span><strong>{{ formatFileSize(job.processedBytes) }}</strong></div>
     <div><span>有效处理时长</span><strong>{{ performance.activeDuration }}</strong></div>
     <div><span>当前病案预计剩余</span><strong>{{ performance.estimatedRemaining }}</strong></div>
     <div><span>单本图片并发上限</span><strong>{{ job.imageConcurrency == null ? '—' : job.imageConcurrency > 1 ? `${job.imageConcurrency} 张` : '串行（1 张）' }}</strong></div>

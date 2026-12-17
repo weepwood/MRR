@@ -65,6 +65,9 @@ public class ScanDataExchangeService {
     public DataExchangeImportResult importScans(MultipartFile file, boolean dryRun) throws IOException {
         TabularImportFileReader.ParsedTable parsed = fileReader.read(file, MAX_FILE_SIZE, MAX_ROWS);
         DataExchangeImportSupport.ErrorCollector errors = new DataExchangeImportSupport.ErrorCollector();
+        var report = new DataExchangeImportSupport.ImportReport(
+                DATASET, fileReader.safeFileName(file == null ? null : file.getOriginalFilename()),
+                parsed.encoding(), dryRun, errors);
         List<String> headers = DataExchangeImportSupport.validateHeaders(
                 parsed.headers(),
                 REQUIRED_HEADERS,
@@ -73,7 +76,7 @@ public class ScanDataExchangeService {
                 errors
         );
         if (errors.hasErrors()) {
-            return result(file, parsed.encoding(), dryRun, false, 0, 0, 0, 0, 0, errors);
+            return report.rejected(0, 0, 0);
         }
 
         LinkedHashMap<String, ScanImportRow> uniqueRows = new LinkedHashMap<>();
@@ -122,50 +125,18 @@ public class ScanDataExchangeService {
             ArchiveImportClaimCheck.validate(identityClaims, errors);
         }
         if (errors.hasErrors()) {
-            return result(
-                    file,
-                    parsed.encoding(),
-                    dryRun,
-                    false,
-                    totalRows,
-                    uniqueRows.size(),
-                    0,
-                    0,
-                    fileDuplicateRows,
-                    errors
-            );
+            return report.rejected(totalRows, uniqueRows.size(), fileDuplicateRows);
         }
 
         ImportOutcome outcome = stageAndImport(new ArrayList<>(uniqueRows.values()), dryRun, errors);
         if (errors.hasErrors()) {
-            return result(
-                    file,
-                    parsed.encoding(),
-                    dryRun,
-                    false,
-                    totalRows,
-                    uniqueRows.size(),
-                    0,
-                    0,
-                    fileDuplicateRows,
-                    errors
-            );
+            return report.rejected(totalRows, uniqueRows.size(), fileDuplicateRows);
         }
         if (!dryRun) {
             ScanQueryCacheInvalidation.afterCommit(cacheManager);
         }
-        return result(
-                file,
-                parsed.encoding(),
-                dryRun,
-                true,
-                totalRows,
-                uniqueRows.size(),
-                outcome.insertedRows(),
-                outcome.updatedRows(),
-                fileDuplicateRows + outcome.databaseDuplicateRows(),
-                errors
-        );
+        return report.accepted(totalRows, uniqueRows.size(), outcome.insertedRows(), outcome.updatedRows(),
+                fileDuplicateRows + outcome.databaseDuplicateRows());
     }
 
     private ScanImportRow normalizeRow(
@@ -399,35 +370,6 @@ public class ScanDataExchangeService {
     private int queryCount(String sql) {
         Integer value = jdbcTemplate.queryForObject(sql, Integer.class);
         return value == null ? 0 : value;
-    }
-
-    private DataExchangeImportResult result(
-            MultipartFile file,
-            String encoding,
-            boolean dryRun,
-            boolean canImport,
-            int totalRows,
-            int validRows,
-            int insertedRows,
-            int updatedRows,
-            int duplicateRows,
-            DataExchangeImportSupport.ErrorCollector errors
-    ) {
-        return new DataExchangeImportResult(
-                DATASET,
-                fileReader.safeFileName(file == null ? null : file.getOriginalFilename()),
-                encoding,
-                dryRun,
-                canImport,
-                totalRows,
-                validRows,
-                insertedRows,
-                updatedRows,
-                duplicateRows,
-                errors.errorRowCount(),
-                errors.truncated(),
-                List.copyOf(errors.errors())
-        );
     }
 
     private record ImportOutcome(int insertedRows, int updatedRows, int databaseDuplicateRows) {

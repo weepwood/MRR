@@ -279,3 +279,27 @@ describe('静默轮询与已提交筛选快照', () => {
     finally { scope.stop() }
   })
 })
+
+describe('筛选重置', () => {
+  it('重置时移除临时添加的查询键并恢复默认值', async () => {
+    const fetchApi = vi.fn().mockResolvedValue(result('ok'))
+    const scope = effectScope()
+    const list = scope.run(() => useCrudList({
+      fetchApi,
+      defaultQuery: { keyword: 'init', status: 'active' },
+      immediate: false,
+    }))!
+    try {
+      list.query.keyword = 'changed'
+      ;(list.query as Record<string, unknown>).stale = 'value'
+
+      await list.resetFilters()
+
+      expect(list.query).toEqual({ keyword: 'init', status: 'active' })
+      expect('stale' in list.query).toBe(false)
+      expect(list.pageNum.value).toBe(1)
+      expect(fetchApi).toHaveBeenCalledTimes(1)
+    }
+    finally { scope.stop() }
+  })
+})

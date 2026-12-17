@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { MrrRequestHeatmapItem } from '@/types/chart'
 import { computed, onBeforeUnmount, ref } from 'vue'
+import { formatNumber } from '@/utils/display-format'
 
 defineOptions({ name: 'MrrRequestHeatmap' })
 
@@ -198,10 +199,6 @@ function formatDate(value: string) {
     day: 'numeric',
     weekday: 'short',
   })
-}
-
-function formatNumber(value: number, maximumFractionDigits = 0) {
-  return value.toLocaleString('zh-CN', { maximumFractionDigits })
 }
 
 function formatDuration(value: number) {

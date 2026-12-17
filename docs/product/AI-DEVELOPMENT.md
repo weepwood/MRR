@@ -1,11 +1,15 @@
-# 产品阶段 AI 研发方法
+# MRR 技能选择与维护
 
-历史产品阶段从 503b2fb2 起恢复功能研发。现已于5926edc8后切换至后端治理，当前入口见 [后端任务池](../backend/ROADMAP.md)，下述规则仅供必要前端兼容联动与未来恢复产品研发使用。优先用户任务闭环而非发布指标；保留现有安全、权限、审计、数据与旧终端核心降级契约。发布相关真实门禁仅后置，不取消。产品任务先写目标、证据、复用选择、非目标、风险、验收；普通 UI P2/P3 定向单测、类型和浏览器，P1 仍遵守原治理。多项相关功能集中实施，独立端口测试，不抢占9037。
+先按 [AGENTS.md](../../AGENTS.md) 核对工作区、风险、[当前任务](../../ROADMAP.md)和[交接](../engineering/ai-handoff.md)。按实际交付物选择技能，普通文档、后端或 Git 任务直接使用对应工程规范。
 
-## Skills 路由
+| 用户目标 | 仓库技能 | 期望产出 |
+|---|---|---|
+| 实现或迭代医疗工作流 | [mrr-product-development](../../.agents/skills/mrr-product-development/SKILL.md) | 可操作的业务链和分级验证 |
+| 从授权素材归纳设计规则 | [ui-vault-design-extract](../../.agents/skills/ui-vault-design-extract/SKILL.md) | 有来源的设计约束 |
+| 查找现有页面问题 | [ui-vault-design-review](../../.agents/skills/ui-vault-design-review/SKILL.md) | 可复现的问题及优先级 |
+| 改善排版、层次或密度 | [ui-vault-visual-refine](../../.agents/skills/ui-vault-visual-refine/SKILL.md) | 有对照的视觉改动 |
+| 移植或交付组件 | [ui-vault-component-handoff](../../.agents/skills/ui-vault-component-handoff/SKILL.md) | 依赖、接口与移植验收 |
 
-项目内直接复用 UI-Vault a0def2b 四个原版 MIT Skills：design-extract、design-review、visual-refine、component-handoff（保留各自许可与来源）。mrr-product-development 仅为项目路由，不重造通用 Skills。全局已存在 find-skills、frontend-design、systematic-debugging、web-design-guidelines、brainstorming、writing-plans 等；根据需要读取实际 SKILL.md，不批量安装。通用规则与项目规则冲突时以明确用户需求及安全契约为准。web-design-guidelines 应同时读取其固定参考文件；不可擅自外传项目数据。
+同一任务只加载相关技能。先查[复用索引](../references/opensource-reuse.md)及现有实现。全局技能按当前环境实际可用性选用，缺少可选技能时继续按项目规范执行。技能不授予安装、外传、并行写入、推送或发布权限。
 
-## 最小研发循环
-
-问题/用户任务 → 现有能力检索 → 参考开源范式 → 真实功能实现 → Mock 截图与交互 → 记录复用决策 → 下一任务。不要把待办、静态调查或写好的测试等同于已完成。按任务风险验证，必要时补充失败测试；不重复无关历史测试。研发中不更新正式版本、不触发CI/制品/部署。
+项目路由由本仓库维护。四个 UI-Vault 技能来自 `a0def2b`，保留各目录的 `SOURCE.md` 和 MIT `LICENSE`。升级时核对上游差异、许可和适用范围，再用真实任务检查触发条件、相对路径与交付结果。不要将个人插件版本或安装命令写成团队前提。

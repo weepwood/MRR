@@ -76,7 +76,7 @@ jobs:
 
       - name: Test and package backend
         working-directory: backend-repo
-        run: bash ./mvnw -B -Drevision="${PRODUCT_VERSION}" test package
+        run: bash ./mvnw -B -Drevision="${PRODUCT_VERSION}" -Dlocal.config.exclude=true test package
 
       - name: Locate backend JAR
         shell: bash
@@ -85,6 +85,12 @@ jobs:
           BACKEND_JAR="$(find backend-repo/target -maxdepth 1 -type f -name '*.jar' ! -name '*.original' | head -n 1)"
           test -n "${BACKEND_JAR}"
           echo "BACKEND_JAR=${BACKEND_JAR}" >> "${GITHUB_ENV}"
+
+      - name: Verify local configuration is excluded from backend JAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -c 'from pathlib import Path; from scripts.dev import verify_local_config_excluded; import sys; verify_local_config_excluded(Path(sys.argv[1]))' "${BACKEND_JAR}"
 
       - name: Test, build and embed frontend
         working-directory: frontend-fantastic-admin

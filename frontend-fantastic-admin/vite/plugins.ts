@@ -44,7 +44,8 @@ export default function createVitePlugins(mode: string, isBuild = false) {
     }),
 
     envParse({
-      dtsPath: 'src/types/env.d.ts',
+      // Keep mode-specific generated types outside the shared application declarations.
+      dtsPath: 'node_modules/.mrr-env.d.ts',
     }),
 
     // https://github.com/unplugin/unplugin-auto-import

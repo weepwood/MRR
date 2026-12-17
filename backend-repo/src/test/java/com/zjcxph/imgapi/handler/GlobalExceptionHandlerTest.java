@@ -37,6 +37,20 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void shouldNotEchoLibraryIllegalArgumentMessages() {
+        IllegalArgumentException library = new IllegalArgumentException("Invalid path: C:\\internal\\secret");
+        library.setStackTrace(new StackTraceElement[]{
+                new StackTraceElement("java.nio.file.Paths", "get", "Paths.java", 100)
+        });
+
+        ResponseEntity<Result<Void>> response = handler.handleIllegalArgumentException(library);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().getMessage()).isEqualTo("请求参数有误");
+    }
+
+    @Test
     void shouldMapExtendedBusinessHttpStatus() {
         ResponseEntity<Result<Void>> response = handler.handleBusinessException(
                 new BusinessException(503, "认证用户服务暂时不可用"));
@@ -64,6 +78,19 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().getMeta()).containsEntry("reasonCode", "LAST_ACTIVE_ADMIN_REQUIRED");
+    }
+
+    @Test
+    void shouldReturnPayloadTooLargeForOversizedUpload() {
+        ResponseEntity<Result<Void>> response = handler.handleMaxUploadSizeExceeded(
+                new org.springframework.web.multipart.MaxUploadSizeExceededException(52428800L));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().getCode()).isEqualTo(413);
+        assertThat(response.getBody().getMessage())
+                .contains("上传文件超过大小限制")
+                .contains("50MB");
     }
 
     @Test

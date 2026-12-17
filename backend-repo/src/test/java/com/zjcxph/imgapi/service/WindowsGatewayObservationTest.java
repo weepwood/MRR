@@ -23,12 +23,34 @@ class WindowsGatewayObservationTest {
         return root;
     }
 
-    private Process process(String output) throws InterruptedException {
-        var p=mock(Process.class);
-        when(p.getOutputStream()).thenReturn(new ByteArrayOutputStream());
-        when(p.getInputStream()).thenReturn(new ByteArrayInputStream(output.getBytes(StandardCharsets.US_ASCII)));
-        when(p.waitFor(8,TimeUnit.SECONDS)).thenReturn(true);
-        return p;
+    // 进程对象会被虚拟线程读取输出，使用线程安全的测试替身，避免与 Mockito 打桩并发冲突。
+    private FakeProcess process(String output) {
+        return new FakeProcess(output);
+    }
+
+    private static final class FakeProcess extends Process {
+        private final InputStream input;
+        private final OutputStream output = new ByteArrayOutputStream();
+        private final InputStream error = new ByteArrayInputStream(new byte[0]);
+        private final CompletableFuture<Process> exit = new CompletableFuture<>();
+        private volatile boolean waitResult = true;
+        private volatile boolean alive = true;
+        private volatile boolean destroyed;
+
+        private FakeProcess(String output) {
+            this.input = new ByteArrayInputStream(output.getBytes(StandardCharsets.US_ASCII));
+        }
+
+        @Override public OutputStream getOutputStream() { return output; }
+        @Override public InputStream getInputStream() { return input; }
+        @Override public InputStream getErrorStream() { return error; }
+        @Override public int waitFor() { return 0; }
+        @Override public boolean waitFor(long timeout, TimeUnit unit) { return waitResult; }
+        @Override public int exitValue() { return 0; }
+        @Override public void destroy() { destroyed = true; }
+        @Override public boolean isAlive() { return alive; }
+        @Override public Process destroyForcibly() { destroyed = true; return this; }
+        @Override public CompletableFuture<Process> onExit() { return exit; }
     }
 
     @Test void fixedLocalQueriesOnlyReturnServiceAndOwnedPorts() throws Exception {
@@ -85,17 +107,15 @@ class WindowsGatewayObservationTest {
         assertThat(new WindowsGatewayObservation(true,false,root,root,List::of,launch).observe().state()).isEqualTo("UNSUPPORTED_PLATFORM");
         verifyNoInteractions(launch);
         var proc=process("");
-        var exit=new CompletableFuture<Process>();
-        when(proc.waitFor(8,TimeUnit.SECONDS)).thenReturn(false);
-        when(proc.isAlive()).thenReturn(true);
-        when(proc.onExit()).thenReturn(exit);
+        var exit=proc.exit;
+        proc.waitResult=false;
         when(launch.start(anyList(),any())).thenReturn(proc);
         var service=new WindowsGatewayObservation(true,true,root,root,List::of,launch);
         assertThat(service.observe().state()).isEqualTo("TIMEOUT");
         assertThat(service.observe().state()).isEqualTo("BUSY");
-        verify(proc).destroyForcibly();
+        assertThat(proc.destroyed).isTrue();
         exit.complete(proc);
-        when(proc.isAlive()).thenReturn(false);
+        proc.alive=false;
         assertThat(service.observe().state()).isEqualTo("TIMEOUT");
     }
 }

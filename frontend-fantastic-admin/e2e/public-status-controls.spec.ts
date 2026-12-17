@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 
 test.use({ storageState: { cookies: [], origins: [] } })
@@ -179,4 +180,122 @@ test('异常事件和轨道双向定位，刻度标签保持单行', async ({ pa
   }
   await page.getByRole('button', { name: '查看全部' }).click()
   await expect(section.locator('.track-selected')).toHaveCount(0)
+})
+
+test.describe('公开状态页分区刷新', () => {
+  test.use({ timezoneId: 'Asia/Shanghai' })
+  const summaryUrl = '**/api/v1/public/status/summary**'
+  const minutesUrl = '**/api/v1/public/status/minutes**'
+
+  function summaryResponse(currentStatus: 'UP' | 'DOWN', lastCheckedAt: string) {
+    return { json: { code: 200, data: { currentStatus, lastCheckedAt } } }
+  }
+
+  async function openStatus(page: Page) {
+    await page.clock.setFixedTime(new Date('2026-02-12T12:00:00+08:00'))
+    await page.route(summaryUrl, route => route.fulfill(summaryResponse('UP', '2026-02-12T11:59:00')))
+    await page.route('**/api/v1/public/status/daily**', route => route.fulfill({ json: { code: 200, data: [
+      { date: '2026-02-11', status: 'DOWN', monitoredSeconds: 60, downtimeSeconds: 12 },
+    ] } }))
+    await page.route('**/api/v1/public/status/incidents**', route => route.fulfill({ json: { code: 200, data: [] } }))
+    await page.route(minutesUrl, (route) => {
+      const date = new URL(route.request().url()).searchParams.get('date')
+      const sample = date === '2026-02-11'
+        ? { startedAt: '2026-02-11T02:03:00', status: 'DOWN' }
+        : { startedAt: `${date}T00:04:00`, status: 'UP' }
+      return route.fulfill({ json: { code: 200, data: [sample] } })
+    })
+    await page.goto('/status')
+    const detail = page.getByRole('region', { name: '分时明细' })
+    await expect(page.locator('.state-panel h1')).toHaveText('所有服务正常运行')
+    await expect(detail.locator('.track-UP')).toHaveAttribute('x', '4')
+    return { detail, refresh: page.getByRole('button', { name: '刷新状态', exact: true }) }
+  }
+
+  test('分钟请求延迟不阻塞异常摘要，同日失败标明旧数据并可恢复', async ({ page }) => {
+    const { detail, refresh } = await openStatus(page)
+    const release = Promise.withResolvers<void>()
+    await page.route(summaryUrl, route => route.fulfill(summaryResponse('DOWN', '2026-02-12T12:00:00')), { times: 1 })
+    await page.route(minutesUrl, async (route) => {
+      await release.promise
+      await route.fulfill({ status: 503 })
+    }, { times: 1 })
+    try {
+      await refresh.click()
+      await expect(page.locator('.state-panel h1')).toHaveText('服务当前存在异常')
+      await expect(refresh).toBeDisabled()
+    }
+    finally {
+      release.resolve()
+    }
+    await expect(refresh).toBeEnabled()
+    await expect(detail.getByRole('alert')).toContainText(/分钟.*刷新失败.*上次/)
+    await expect(detail.locator('.track-UP')).toHaveAttribute('x', '4')
+    await expect(page.locator('.state-meta strong')).toHaveText('2026-02-12 12:00:00')
+    await page.route(minutesUrl, route => route.fulfill({ json: { code: 200, data: [
+      { startedAt: '2026-02-12T12:00:00', status: 'DOWN' },
+    ] } }), { times: 1 })
+    await page.route(summaryUrl, route => route.fulfill(summaryResponse('DOWN', '2026-02-12T12:01:00')), { times: 1 })
+    await refresh.click()
+    await expect(refresh).toBeEnabled()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(page.locator('.state-meta strong')).toHaveText('2026-02-12 12:01:00')
+    await expect(detail.locator('.track-DOWN')).toHaveAttribute('x', '720')
+  })
+
+  test('历史日已选中时忽略迟到的今日分钟失败', async ({ page }) => {
+    const { detail, refresh } = await openStatus(page)
+    const release = Promise.withResolvers<void>()
+    await page.route(minutesUrl, async (route) => {
+      await release.promise
+      await route.fulfill({ status: 503 })
+    }, { times: 1 })
+    try {
+      const sent = page.waitForRequest(minutesUrl)
+      await refresh.click()
+      await sent
+      await page.locator('.day-cell').click()
+      await expect(detail.locator('.track-DOWN')).toHaveAttribute('x', '123')
+    }
+    finally {
+      release.resolve()
+    }
+    await expect(refresh).toBeEnabled()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(detail.getByRole('heading', { name: '2026-02-11 · 所选日期' })).toBeVisible()
+    await expect(detail.locator('.track-DOWN')).toHaveAttribute('x', '123')
+  })
+
+  test('摘要失败保留上次检查时间，分钟仍更新且独立恢复', async ({ page }) => {
+    const { detail, refresh } = await openStatus(page)
+    await page.route(summaryUrl, route => route.fulfill({ status: 503 }), { times: 1 })
+    await page.route(minutesUrl, route => route.fulfill({ json: { code: 200, data: [
+      { startedAt: '2026-02-12T00:05:00', status: 'DOWN' },
+    ] } }), { times: 1 })
+    await refresh.click()
+    await expect(refresh).toBeEnabled()
+    await expect(detail.locator('.track-DOWN')).toHaveAttribute('x', '5')
+    await expect(detail.getByRole('alert')).toHaveCount(0)
+    await expect(page.locator('.state-meta strong')).toHaveText('2026-02-12 11:59:00')
+    await expect(page.getByRole('alert')).toContainText(/摘要.*刷新失败.*上次/)
+    await page.route(summaryUrl, route => route.fulfill(summaryResponse('DOWN', '2026-02-12T12:01:00')), { times: 1 })
+    await refresh.click()
+    await expect(page.locator('.state-meta strong')).toHaveText('2026-02-12 12:01:00')
+    await expect(refresh).toBeEnabled()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+
+  test('跨日刷新失败不把昨日轨道当成今日记录', async ({ page }) => {
+    const { detail, refresh } = await openStatus(page)
+    await page.clock.setFixedTime(new Date('2026-02-13T00:01:00+08:00'))
+    await page.route(minutesUrl, route => route.fulfill({ status: 503 }), { times: 1 })
+    await refresh.click()
+    await expect(refresh).toBeEnabled()
+    await expect(detail.getByRole('heading', { name: '2026-02-13 · 今日' })).toBeVisible()
+    await expect(detail.getByRole('alert')).toContainText('当天分钟记录读取失败')
+    await expect(detail.locator('.availability-track')).toHaveCount(0)
+    await detail.getByRole('button', { name: '重试' }).click()
+    await expect(detail.locator('.track-UP')).toHaveAttribute('x', '4')
+    await expect(detail.getByRole('alert')).toHaveCount(0)
+  })
 })

@@ -1,5 +1,7 @@
 interface ImportMetaEnv {
-  // Auto generate by env-parse
+  // Shared across development, mock and production modes.
+  readonly VITE_OPEN_DEVTOOLS?: boolean
+  readonly VITE_OPEN_PROXY?: boolean
   /**
    * 接口请求地址，会设置到 axios 的 baseURL 参数上
    */

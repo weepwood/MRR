@@ -4,8 +4,8 @@ import type { OssUploadResult } from '@/api/types'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import { migrationStatusTag } from '@/constants/migration-status'
+import { formatFileSize } from '@/utils/display-format'
 import { tableSequenceColumn } from '@/utils/table-sequence'
-import { formatFileSize } from '../migration-file-size'
 
 defineProps<{ uploadResult?: OssUploadBatchResult }>()
 const uploadResultVisible = defineModel<boolean>({ required: true })

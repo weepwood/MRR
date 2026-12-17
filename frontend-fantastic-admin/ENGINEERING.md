@@ -1,7 +1,7 @@
 # 前端工程规范
 
 > 本文档定义 MRR 前端项目的编码规范、架构约定和最佳实践。
-> 与 `DESIGN.md`（视觉设计语言）和 `.trae/rules/`（通用编码风格）配合使用。
+> 与 `DESIGN.md`（视觉设计语言）和 [项目规则](../AGENTS.md)配合使用。
 
 ---
 
@@ -569,51 +569,31 @@ UnoCSS 原子类 (首选) → scoped CSS → 全局 CSS
 
 ### 8.4 页面布局模式
 
+真实总数列表可参考[接口日志](src/views/logs/index.vue)。把筛选、结果和分页放在同一个 [MrrDataTablePanel](src/components/MrrDataTablePanel/index.vue) 内。[TablePagination](src/components/MrrDataTablePanel/TablePagination.vue) 从面板读取加载状态，页码和每页条数交给 [useCrudList](src/composables/useCrudList.ts) 管理。以下模板片段省略页面特有的列和错误提示。
+
 ```vue
 <template>
-  <FaPageMain>
-    <!-- 1. 摘要卡片 -->
-    <div class="summary-grid grid grid-cols-4 gap-4 mb-4">
-      <el-card v-for="item in summary" :key="item.label" shadow="never">
-        <div class="text-2xl font-bold">{{ item.value }}</div>
-        <div class="text-sm text-gray-500">{{ item.label }}</div>
-      </el-card>
-    </div>
-
-    <!-- 2. 搜索表单 -->
-    <el-form :model="filters" inline class="mb-4">
-      <el-form-item label="关键字">
-        <el-input v-model="filters.keyword" />
-      </el-form-item>
-      <el-form-item>
-        <el-button type="primary" @click="handleSearch">查询</el-button>
-      </el-form-item>
-    </el-form>
-
-    <!-- 3. 数据表格 -->
-    <el-table :data="tableData" v-loading="loading" stripe>
-      <el-table-column prop="bah" label="病案号" />
-      <el-table-column prop="filename" label="文件名" />
-      <el-table-column label="操作" width="200">
-        <template #default="{ row }">
-          <el-button text @click="handleEdit(row)">编辑</el-button>
-          <el-button text type="danger" @click="handleDelete(row.id)">删除</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
-
-    <!-- 4. 分页 -->
-    <el-pagination
-      v-model:current-page="page"
-      v-model:page-size="pageSize"
-      :total="total"
-      :page-sizes="[10, 20, 50, 100]"
-      layout="total, sizes, prev, pager, next, jumper"
-      class="mt-4 justify-center"
-    />
-  </FaPageMain>
+  <MrrPageShell>
+    <MrrDataTablePanel title="查询结果" :loading="loading" :result-key="resultVersion">
+      <template #filters>
+        <MrrFilterActionButton action="search" :busy="loading" :pending="loading" @click="handleSearch">
+          查询
+        </MrrFilterActionButton>
+      </template>
+      <el-table :data="list">
+        <el-table-column prop="filename" label="文件名" />
+      </el-table>
+      <template #pagination>
+        <TablePagination :page="pageNum" :size="pageSize" :total="total" @size-change="handleSizeChange" @page-change="handlePageChange" />
+      </template>
+    </MrrDataTablePanel>
+  </MrrPageShell>
 </template>
 ```
+
+游标查询使用 [MrrCursorPagination](src/components/MrrCursorPagination/index.vue)，仅允许跳转到已有游标的页面。特殊每页条数和业务规则保留各自适配。
+
+管理端日期、容量和时长使用 [display-format](src/utils/display-format.ts)。时长传秒，毫秒先换算。缺失值不补零。迁移阶段指标的 MiB、吞吐率及专用日期格式保留原单位和精度。
 
 ---
 
@@ -882,26 +862,10 @@ describe('useUserStore', () => {
 
 ## 18. 开发工作流
 
-```
-1. 创建特性分支: git switch -c codex/my-feature origin/main
-2. 本地开发:    pnpm dev
-3. 代码检查:    pnpm lint
-4. 提交:         pnpm commit (cz-git 交互式提交)
-5. 推送到远程:  git push -u origin codex/my-feature
-6. 创建 PR:     发起 Pull Request → CI 检查 → Code Review → 合并
-```
-
-新任务开始前（已有分支继续工作，不重复创建分支）：
-```bash
-git fetch origin main
-git switch -c codex/my-feature origin/main
-pnpm install --frozen-lockfile
-pnpm dev         # 启动开发服务器
-```
-
----
-
-运行根目录 `python scripts/engineering_preflight.py --scope frontend` 检查 Node、pnpm 和 Python。依赖安装使用锁文件，不自动升级依赖。
+1. 按[项目规则](../AGENTS.md)核对工作区。本机日常开发继续使用 `integration/local-development`，保留用户的预览进程和未提交改动。
+2. 在根目录用 `python3 scripts/engineering_preflight.py --scope frontend` 检查环境。需要安装依赖时在前端目录运行 `pnpm install --frozen-lockfile`。
+3. 使用合成数据和独立端口。按改动运行定向 Vitest、类型检查或 Playwright，浏览器用例通过 `MRR_E2E_PORT` 指定空闲测试端口，避开用户预览。
+4. 自审差异和测试后按任务中文提交，授权后再按[贡献指南](../CONTRIBUTING.md)推送和创建 PR。
 
 ## 19. 参考资源
 
@@ -914,7 +878,7 @@ pnpm dev         # 启动开发服务器
 | Element Plus | `https://element-plus.org/` |
 | UnoCSS | `https://unocss.dev/` |
 | Vite | `https://vite.dev/` |
-| 通用编码风格 | `.trae/rules/zh/coding-style.md` |
+| 开发与审查 | [项目治理](../docs/engineering/ai-assisted-development-governance.md) |
 
 
 ### 独立候选跨浏览器矩阵

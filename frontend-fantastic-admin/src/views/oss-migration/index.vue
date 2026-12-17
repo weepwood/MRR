@@ -49,6 +49,7 @@ import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { migrationStatusTag, migrationStatusMeta as statusMeta } from '@/constants/migration-status'
 import { actionDialog } from '@/ui/components/ActionDialog'
+import { formatFileSize, formatNumber } from '@/utils/display-format'
 import { requiresSjhForBah } from '@/utils/medical-record-code'
 import { handleContentTabKey } from '@/utils/segmented-tabs'
 import { isAdminUser } from '@/utils/session'
@@ -59,7 +60,6 @@ import MigrationEfficiency from './components/MigrationEfficiency.vue'
 import MigrationStageMetrics from './components/MigrationStageMetrics.vue'
 import UploadResultDialog from './components/UploadResultDialog.vue'
 import { useMigrationPolling } from './composables/useMigrationPolling'
-import { formatFileSize } from './migration-file-size'
 
 defineOptions({ name: 'OssMigrationPage' })
 
@@ -356,10 +356,6 @@ function formatDate(value?: string | Date | null) {
     return '-'
   }
   return new Date(value).toLocaleString('zh-CN')
-}
-
-function formatNumber(value?: number | null) {
-  return Number(value ?? 0).toLocaleString('zh-CN')
 }
 
 function errorMessage(error: unknown, fallback: string) {
@@ -687,9 +683,11 @@ async function handleStartJob() {
   )
 }
 
+const stopping = computed(() => currentJob.value?.status === 'cancelling')
+
 async function handleCancelJob() {
   const jobId = currentJob.value?.id
-  if (jobId == null || jobActionBlocked() || !hasActiveJob.value) { return }
+  if (jobId == null || jobActionBlocked() || stopping.value || !hasActiveJob.value) { return }
   const generation = pageGeneration
   const automatic = autoSession.value
   const isCurrent = () => pageStillActive(generation) && currentJob.value?.id === jobId
@@ -703,7 +701,7 @@ async function handleCancelJob() {
       )
     }
     catch { return }
-    if (!isCurrent() || !hasActiveJob.value || automatic !== autoSession.value) { return }
+    if (!isCurrent() || stopping.value || !hasActiveJob.value || automatic !== autoSession.value) { return }
     const response = await cancelMigrationJob(jobId)
     if (!isCurrent()) { return }
     if (response.data?.id !== jobId) {
@@ -1157,7 +1155,7 @@ onMounted(() => {
               plain
               :icon="CircleClose"
               :loading="loading.cancel"
-              :disabled="controlBusy || loading.start"
+              :disabled="stopping || controlBusy || loading.start"
               @click="handleCancelJob"
             >
               {{ autoSession ? '停止迁移' : '安全取消' }}
@@ -1199,8 +1197,8 @@ onMounted(() => {
           :description="currentJob.status === 'running' ? '到期后自动按上架号降序继续，无需新建任务。仍可暂停或停止。' : '下次开始迁移时重新检查可领取病案。'"
           type="warning" :closable="false"
         />
-        <el-alert v-if="autoSession && (currentJob.pauseRequested || currentJob.status === 'cancelling')" title="正在等待全部在途图片处理完成，不再领取新图片" type="info" :closable="false" />
-        <el-alert v-if="autoSession && (currentJob.pauseRequested || currentJob.status === 'paused')" :title="pauseReasonLabels[currentJob.pauseReason || 'USER'] || '已暂停，需检查状态'" type="warning" :closable="false" />
+        <el-alert v-if="autoSession && (currentJob.pauseRequested || stopping)" title="正在等待全部在途图片处理完成，不再领取新图片" description="若长时间没有进展，请联系运维核对存储连接和任务详情。确认写入结果前请勿重启迁移服务。" type="info" :closable="false" />
+        <el-alert v-if="autoSession && !stopping && (currentJob.pauseRequested || currentJob.status === 'paused')" :title="pauseReasonLabels[currentJob.pauseReason || 'USER'] || '已暂停，需检查状态'" type="warning" :closable="false" />
         <el-alert
           v-if="currentJob.errorMessage"
           :title="currentJob.errorMessage"

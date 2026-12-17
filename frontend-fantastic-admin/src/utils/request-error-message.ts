@@ -49,6 +49,25 @@ function getErrorCode(error: unknown): string | undefined {
   return typeof error.code === 'string' ? error.code : undefined
 }
 
+/** 读取请求失败对应的 HTTP 响应状态码；网络错误或非请求异常返回 undefined。 */
+export function getRequestErrorStatus(error: unknown): number | undefined {
+  const status = Number(getGenericResponse(error)?.status)
+  return Number.isFinite(status) && status > 0 ? status : undefined
+}
+
+/**
+ * 读取原始错误文案：优先响应体里的 message，其次 Error.message，最后回退调用方默认提示。
+ * 与 getRequestErrorMessage 不同，本函数不做 HTTP 状态码到中文文案的映射，用于保留页面既有提示口径。
+ */
+export function getRawRequestErrorMessage(error: unknown, fallback = ''): string {
+  const data = getResponseData(error)
+  const serverMessage = isRecord(data) ? data.message : undefined
+  if (typeof serverMessage === 'string' && serverMessage) { return serverMessage }
+  if (error instanceof Error && error.message) { return error.message }
+  const rawMessage = isRecord(error) ? error.message : undefined
+  return typeof rawMessage === 'string' && rawMessage ? rawMessage : fallback
+}
+
 /** 将 HTTP、业务响应和网络请求失败统一为面向用户的中文提示。 */
 export function getRequestErrorMessage(error: unknown): string {
   const serverMessage = getRecordMessage(getResponseData(error))

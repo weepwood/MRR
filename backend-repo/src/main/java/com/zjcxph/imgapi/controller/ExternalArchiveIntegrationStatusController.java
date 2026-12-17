@@ -73,7 +73,8 @@ public class ExternalArchiveIntegrationStatusController {
     private boolean isIpAllowed(IntegrationProperties.Client client, String requestIp) {
         List<String> allowedIps = safeAllowedIps(client);
         if (allowedIps.isEmpty()) {
-            return true;
+            // 与 ExternalArchiveAccessService 的 fail-closed 语义保持一致：未配置白名单即拒绝。
+            return false;
         }
         return allowedIps.stream().anyMatch(value -> "*".equals(value) || value.equals(requestIp));
     }

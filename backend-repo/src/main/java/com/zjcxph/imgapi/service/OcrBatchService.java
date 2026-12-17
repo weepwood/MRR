@@ -136,7 +136,7 @@ public class OcrBatchService {
             Job job=new Job();job.setId(UUID.randomUUID().toString());job.setArchiveId(entry.getKey());job.setBatchId(id);
             job.setOwnerUserId(batch.getOwnerUserId());job.setCreatedBy(batch.getCreatedBy());job.setConfigSnapshot(batch.getConfigSnapshot());
             job.setRuleSetVersion(batch.getRuleSetVersion());job.setLexiconVersion(batch.getLexiconVersion());queue.insert(job);
-            for(Integer scan:entry.getValue()) queue.insertItem(job.getId(),scan);
+            queue.insertItems(job.getId(),entry.getValue());
             queue.planned(job.getId(),entry.getValue().size());
         }
         boolean done=candidates.isEmpty()||batch.getDispatchedCount()+selected>=batch.getMaxPages()||cursor>=batch.getUpperId();

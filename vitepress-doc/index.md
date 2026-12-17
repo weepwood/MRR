@@ -73,22 +73,22 @@ MRR 是医疗病案文件记录管理系统，不是通用 DICOM 诊断工作站
 
 | 层次 | 当前实现 |
 |------|----------|
-| 前端 | Vue 3.5、TypeScript 5.9、Vite 8、Element Plus、Pinia、ECharts 6 |
-| 后端 | Java 21、Spring Boot 4.0.5、MyBatis 4、Flyway、Springdoc |
+| 前端 | Vue 3.5、TypeScript 6、Vite 8、Element Plus 2.14、Pinia 3、ECharts 6 |
+| 后端 | Java 21、Spring Boot 4.2、MyBatis 4.1、Flyway、Springdoc 3.2 |
 | 数据库 | PostgreSQL 16，业务 Schema 为 `app`，正式迁移使用日期时间版本链 |
-| 文档 | VitePress 1.5、Mermaid，用户与内部站点独立构建但共用产品版本 |
+| 文档 | VitePress 1.6、Mermaid，用户与内部站点独立构建但共用产品版本 |
 | 部署 | Windows Server、Nginx、单后端 JAR、静态前端和文档 |
 | 发布 | `VERSION`、`release-baseline.json`、构建 manifest 和 SHA256 清单 |
 
 ## 本地启动
 
 ```bash
-# 先校验版本与迁移基线
-python scripts/release_baseline.py validate
+# 先校验版本与迁移基线（仓库根目录）
+python3 scripts/release_baseline.py validate
 
 # 后端
 cd backend-repo
-mvn spring-boot:run -Dspring-boot.run.profiles=local
+./mvnw spring-boot:run "-Dspring-boot.run.profiles=local"
 
 # 前端
 cd ../frontend-fantastic-admin
@@ -101,7 +101,7 @@ npm ci
 npm run docs:dev:internal -- --port 5310
 ```
 
-如果 `5310` 位于 Windows 端口排除范围，启动脚本会自动选择后续可用端口并打印实际地址。
+Windows 下后端命令使用 `.\mvnw.cmd`。如果 `5310` 位于 Windows 端口排除范围，启动脚本会自动选择后续可用端口并打印实际地址。
 
 ## 文档维护规则
 

@@ -1,6 +1,7 @@
 package com.zjcxph.imgapi.service.importer;
 
 import com.zjcxph.imgapi.dto.resp.DataExchangeImportError;
+import com.zjcxph.imgapi.dto.resp.DataExchangeImportResult;
 
 import java.math.BigInteger;
 import java.time.LocalDate;
@@ -255,6 +256,27 @@ public final class DataExchangeImportSupport {
 
     public static String value(Object value) {
         return value == null ? "\u0000" : value.toString();
+    }
+
+    /** Per-file response assembly only. Each importer owns its validation and duplicate policy. */
+    public record ImportReport(String dataset, String fileName, String encoding, boolean dryRun, ErrorCollector errors) {
+        public DataExchangeImportResult rejected(int totalRows, int validRows, int fileDuplicates) {
+            return result(false, totalRows, validRows, 0, 0, fileDuplicates);
+        }
+
+        public DataExchangeImportResult accepted(int totalRows, int validRows, int insertedRows,
+                                                 int updatedRows, int duplicateRows) {
+            return result(true, totalRows, validRows, insertedRows, updatedRows, duplicateRows);
+        }
+
+        private DataExchangeImportResult result(boolean canImport, int totalRows, int validRows,
+                                                int insertedRows, int updatedRows, int duplicateRows) {
+            return new DataExchangeImportResult(
+                    dataset, fileName, encoding, dryRun, canImport, totalRows, validRows,
+                    insertedRows, updatedRows, duplicateRows, errors.errorRowCount(),
+                    errors.truncated(), List.copyOf(errors.errors())
+            );
+        }
     }
 
     public static final class ErrorCollector {

@@ -16,6 +16,7 @@
 @import "./fonts.css";
 @import "./tokens.css";
 @import "./tones.css";
+@import "./widget-palette.css";
 @import "./browser-compatibility.css";
 @import "./base.css";
 @import "./components/archive-identifier-input.css";

@@ -285,6 +285,23 @@ C:\MRR\ops\nginx-control.cmd status
 
 `-Force` 只跳过当前 manifest 的回滚许可判断，不会让旧格式 ZIP 变成受管理发布包。
 
+## 入口日志轮转
+
+`install.ps1` 会复制 `ops\rotate-nginx-logs.ps1` 并注册计划任务 `MRR-Nginx-Log-Rotation`（每日 03:20，以 SYSTEM 运行）：
+
+- 轮转 `logs\nginx\access.log`、`logs\nginx\access-audit.jsonl`、`logs\nginx\error.log`；
+- Windows 上的 Nginx 持有日志句柄，脚本会短暂停止 `MRR-Gateway`（通常 1-3 秒），把日志移入 `logs\nginx\archive` 后立即重新启动，再压缩为 `.gz`；
+- 默认保留 30 天、归档总量不超过 2 GB，可用 `-RetentionDays` 与 `-MaxArchiveBytes` 调整；
+- 运行记录写入 `logs\service\nginx-log-rotate.log`。
+
+手动执行：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\MRR\ops\rotate-nginx-logs.ps1 -Root C:\MRR
+```
+
+已部署但未重新运行 `install.ps1` 的服务器，可从发布包复制 `deploy\windows\rotate-nginx-logs.ps1` 到 `C:\MRR\ops\` 后，按 `install.ps1` 中相同的固定动作注册同名计划任务。任务动作只能是安装目录内的固定脚本与 `-Root` 参数，且脚本与 `ops` 目录不得允许不受信任账号写入。
+
 ## 部署过程
 
 `mrrctl deploy` 执行：

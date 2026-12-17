@@ -4,9 +4,9 @@ import { ElMessage } from 'element-plus'
 import { getCurrentScope, onScopeDispose, ref, watch } from 'vue'
 import { downloadSelectedImagesPdf, getSelectedImagesPdfExportPlan } from '@/api/modules/archive-export'
 import { requireArchiveExportBlob } from '@/utils/archive-export-budget'
+import { createPdfFromImageUrls } from '@/utils/client-pdf'
 import useAuth from '@/utils/composables/useAuth'
 import { downloadBlob } from '@/utils/file-download'
-import { createPdfFromImageUrls } from '../utils/client-pdf'
 import { useArchiveExportJob } from './useArchiveExportJob'
 
 function saveBlob(blob: Blob, fileName: string) {

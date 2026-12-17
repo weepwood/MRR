@@ -32,7 +32,7 @@ vi.mock('@/api/modules/archive-export', () => api)
 vi.mock('@/utils/composables/useAuth', () => ({
   default: () => permission,
 }))
-vi.mock('../../utils/client-pdf', () => clientPdf)
+vi.mock('@/utils/client-pdf', () => clientPdf)
 vi.mock('element-plus', () => ({ ElMessage: message }))
 
 describe('useArchivePrint', () => {

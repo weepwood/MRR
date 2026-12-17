@@ -358,6 +358,7 @@ Set-Content -LiteralPath (Join-Path $Root 'config\nginx\maintenance.inc') -Value
 Set-Content -LiteralPath (Join-Path $Root 'shared\healthz.txt') -Value "ok`r`n" -Encoding ASCII
 Copy-Item -LiteralPath (Join-Path $scriptDir 'mrrctl.ps1') -Destination (Join-Path $Root 'ops\mrrctl.ps1') -Force
 Copy-Item -LiteralPath (Join-Path $scriptDir 'nginxctl.ps1') -Destination (Join-Path $Root 'ops\nginxctl.ps1') -Force
+Copy-Item -LiteralPath (Join-Path $scriptDir 'rotate-nginx-logs.ps1') -Destination (Join-Path $Root 'ops\rotate-nginx-logs.ps1') -Force
 Copy-Item -LiteralPath (Join-Path $scriptDir 'nginx-control.cmd') -Destination (Join-Path $Root 'ops\nginx-control.cmd') -Force
 Copy-Item -LiteralPath (Join-Path $scriptDir 'mrr-manager.ps1') -Destination (Join-Path $Root 'ops\mrr-manager.ps1') -Force
 Copy-Item -LiteralPath (Join-Path $scriptDir 'MRR-Manager.cmd') -Destination (Join-Path $Root 'ops\MRR-Manager.cmd') -Force
@@ -391,6 +392,24 @@ if ($LASTEXITCODE -ne 0) {
     throw 'Nginx 配置校验失败。请修复后再启动服务。'
 }
 
+# Nginx 入口日志轮转：每天 03:20 由 SYSTEM 运行固定脚本，短暂停止网关完成归档。
+# 任务动作只包含安装目录内的固定脚本与 -Root 参数，不接受任何外部输入。
+$logTaskName = 'MRR-Nginx-Log-Rotation'
+$existingLogTask = Get-ScheduledTask -TaskName $logTaskName -TaskPath '\' -ErrorAction SilentlyContinue
+if ($existingLogTask) {
+    Write-Host "保留现有 Nginx 日志轮转任务：$logTaskName"
+}
+else {
+    $powerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $rotateScript = Join-Path $Root 'ops\rotate-nginx-logs.ps1'
+    $logTaskArgs = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $rotateScript + '" -Root "' + $Root + '"'
+    $logTaskAction = New-ScheduledTaskAction -Execute $powerShell -Argument $logTaskArgs
+    $logTaskTrigger = New-ScheduledTaskTrigger -Daily -At '03:20'
+    $logTaskSettings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
+    Register-ScheduledTask -TaskName $logTaskName -TaskPath '\' -Action $logTaskAction -Trigger $logTaskTrigger -Settings $logTaskSettings -User 'SYSTEM' -RunLevel Highest -Description 'MRR Nginx 入口日志每日归档与保留期清理。' | Out-Null
+    Write-Host "已注册 Nginx 日志轮转任务：$logTaskName（每日 03:20）"
+}
+
 Write-Host ''
 Write-Host 'MRR Windows 运维环境安装完成。' -ForegroundColor Green
 Write-Host "1. 编辑 $Root\config\application-prod.properties"
@@ -403,3 +422,4 @@ Write-Host "4. 执行：$Root\ops\mrrctl.ps1 deploy <发布包路径>"
 Write-Host "5. 默认使用 JAR 内嵌前端；可执行 mrrctl.ps1 frontend external 临时切回外置前端。"
 Write-Host "6. Nginx 控制：$Root\ops\nginx-control.cmd status|start|stop|restart|reload|test|pause|resume"
 Write-Host "7. 一键管理中心：双击 $Root\ops\MRR-管理中心.cmd（或 MRR-Manager.cmd）"
+Write-Host "8. Nginx 入口日志每日 03:20 自动归档（任务 $logTaskName）；可手动执行 $Root\ops\rotate-nginx-logs.ps1"

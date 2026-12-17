@@ -13,13 +13,15 @@ spring.datasource.url=jdbc:postgresql://localhost:5432/imgapi?currentSchema=app
 spring.flyway.locations=classpath:db/migration,classpath:db/callback
 spring.flyway.schemas=app
 spring.flyway.default-schema=app
-spring.flyway.out-of-order=true
+spring.flyway.out-of-order=${SPRING_FLYWAY_OUT_OF_ORDER:false}
+spring.flyway.ignore-migration-patterns=${SPRING_FLYWAY_IGNORE_MIGRATION_PATTERNS:}
 spring.flyway.baseline-on-migrate=false
 spring.flyway.validate-on-migrate=true
 spring.flyway.validate-migration-naming=true
+spring.flyway.postgresql.transactional-lock=${SPRING_FLYWAY_POSTGRESQL_TRANSACTIONAL_LOCK:false}
 ```
 
-当前仓库不存在单一 `V0__baseline_schema.sql` 作为唯一初始化入口。空数据库应执行 `db/migration` 下的完整当前迁移链；现有数据库必须保留并核对 `app.flyway_schema_history`。
+当前仓库不使用单一 `V0__baseline_schema.sql` 作为唯一初始化入口；空数据库应执行 `db/migration` 下的完整迁移链（首个迁移为 `V20260715113552__baseline_schema.sql`），现有数据库必须保留并核对 `app.flyway_schema_history`。
 
 ## 病案主数据模型
 
@@ -167,8 +169,8 @@ V20260717010000__rename_mr_patient_binqu_to_bingqu.sql
 2. 修正历史结构必须新增迁移，不得改旧文件规避问题。
 3. 不删除或手工改写 `flyway_schema_history`。
 4. 不使用 `flyway repair` 掩盖真实 checksum 或结构差异。
-5. `out-of-order=true` 允许补执行尚未应用的较低版本，不代表迁移顺序可以随意。
-6. 大表回填、`CREATE INDEX CONCURRENTLY` 和长时间数据转换应拆成维护脚本或非事务迁移。
+5. `out-of-order` 默认关闭；仅在已评估的本地或测试环境显式开启，允许补执行尚未应用的较低版本，不代表迁移顺序可以随意。
+6. 大表回填、`CREATE INDEX CONCURRENTLY` 和长时间数据转换应拆成维护脚本或非事务迁移；`transactional-lock=false` 仅用于支持这类非事务迁移。
 7. 发布前在生产数据库副本验证迁移时间、锁、磁盘和回滚方案。
 
 ## 索引原则

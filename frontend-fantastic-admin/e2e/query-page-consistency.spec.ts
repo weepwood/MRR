@@ -2,6 +2,8 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 
+import { trackResizeErrors } from './helpers/resize-errors'
+
 test.beforeEach(async ({ page }) => { await isolateLocalVisualSettings(page) })
 
 test.use({ actionTimeout: 10_000 })
@@ -192,6 +194,7 @@ for (const item of [
   { path: '/runtime-errors', endpoint: '/api/v1/system-errors' },
 ]) {
   test(`${item.path} 30秒轮询保持已提交条件，不应用输入草稿`, async ({ page }) => {
+    const errors = await trackResizeErrors(page)
     await page.clock.install()
     await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
       app: { enableMotion: false },
@@ -216,5 +219,6 @@ for (const item of [
     const next = page.waitForRequest(request => matches(request.url()) && new URL(request.url()).searchParams.get('keyword') === 'synthetic-draft')
     await page.getByRole('button', { name: '查询', exact: true }).click()
     expect(new URL((await next).url()).searchParams.get('page')).toBe('1')
+    expect(errors).toEqual([])
   })
 }

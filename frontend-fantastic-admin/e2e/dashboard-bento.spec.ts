@@ -189,3 +189,56 @@ test('窄屏最近查询浮层不改变卡片布局', async ({ page }, info) => 
   await expect(trigger).toBeFocused()
   expect(await geometry()).toEqual(before)
 })
+
+test('默认模块在桌面与中等宽度铺满网格，不留半行空列', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
+    app: { enableMotion: false, colorScheme: 'light' },
+    layout: { enableMobileAdaptation: true },
+  })))
+  const measure = () => page.locator('.dashboard-grid > article').evaluateAll((els) => {
+    if (!els.length) { return [] }
+    const grid = els[0].parentElement!.getBoundingClientRect()
+    return els.map((el) => {
+      const rect = el.getBoundingClientRect()
+      return {
+        id: (el as HTMLElement).dataset.widgetId,
+        left: Math.round(rect.left - grid.left),
+        right: Math.round(grid.right - rect.right),
+        top: Math.round(rect.top - grid.top),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+      }
+    })
+  })
+  const byId = (cards: Awaited<ReturnType<typeof measure>>, id: string) => cards.find(card => card.id === id)!
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  await expect.poll(async () => (await measure()).length).toBe(6)
+  const desktop = await measure()
+  // 4 列：档案袋 2×2，扫描页与审计各占 1 列，统计/明细/监控各占 2 列，三行恰好铺满。
+  expect(byId(desktop, 'archive')).toMatchObject({ left: 0, top: 0 })
+  expect(byId(desktop, 'records').left).toBeGreaterThan(0)
+  expect(byId(desktop, 'statistics').right).toBe(0)
+  const detail = byId(desktop, 'statistics-detail')
+  const monitoring = byId(desktop, 'monitoring')
+  expect(detail.left).toBe(0)
+  expect(monitoring.right).toBe(0)
+  expect(detail.top).toBe(monitoring.top)
+  expect(Math.abs(detail.width - monitoring.width)).toBeLessThanOrEqual(1)
+  expect(desktop.every(card => card.right >= 0 && card.left >= 0)).toBe(true)
+
+  await page.setViewportSize({ width: 1024, height: 900 })
+  await expect.poll(async () => (await measure()).find(card => card.id === 'records')?.left).toBe(0)
+  const medium = await measure()
+  // 2 列：宽卡整行铺满，扫描页与审计并排各占一半，不再出现 3 列时的窄卡片与末行空位。
+  for (const id of ['archive', 'statistics', 'statistics-detail', 'monitoring']) {
+    expect(byId(medium, id), id).toMatchObject({ left: 0, right: 0 })
+  }
+  const records = byId(medium, 'records')
+  const audit = byId(medium, 'audit-images')
+  expect(records.top).toBe(audit.top)
+  expect(audit.right).toBe(0)
+  expect(Math.abs(records.width - audit.width)).toBeLessThanOrEqual(1)
+})

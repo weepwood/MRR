@@ -50,7 +50,7 @@ test('自动迁移无需批次参数，暂停继续同一任务并查看完整�
     }
     else if (path.endsWith('/jobs/42/pause')) { controls.push('pause'); job = { ...job, status: 'paused', pauseReason: 'USER', nextRetryAt: undefined }; data = job }
     else if (path.endsWith('/jobs/42/resume')) { controls.push('resume'); job = { ...job, status: 'running', pauseReason: undefined, retryRound: 1 }; data = job }
-    else if (path.endsWith('/jobs/42/cancel')) { controls.push('stop'); job = { ...job, status: 'cancelled' }; data = job }
+    else if (path.endsWith('/jobs/42/cancel')) { controls.push('stop'); job = { ...job, status: 'cancelling' }; data = job }
     else if (path.endsWith('/jobs/42')) { data = job }
     else if (path.endsWith('/jobs')) { data = { list: job ? [job] : [], total: job ? 1 : 0 } }
     await route.fulfill({ json: { code: 200, data } })
@@ -83,7 +83,11 @@ test('自动迁移无需批次参数，暂停继续同一任务并查看完整�
   await expect(page.getByText('自动领取 · 第 1 轮重试', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '停止迁移', exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: '确认停止', exact: true }).click()
-  await expect(page.getByRole('button', { name: '开始迁移', exact: true })).toBeEnabled()
+  await expect(page.getByText(/正在等待全部在途图片/)).toBeVisible()
+  await expect(page.getByRole('button', { name: '停止迁移', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '开始迁移', exact: true })).toHaveCount(0)
+  job = { ...job, status: 'cancelled' }
+  await expect(page.getByRole('button', { name: '开始迁移', exact: true })).toBeEnabled({ timeout: 15000 })
   await page.getByRole('button', { name: '刷新病案', exact: true }).click()
   await page.getByRole('button', { name: '100000', exact: true }).click()
   await expect(page.getByRole('heading', { name: '病案迁移详情', exact: true })).toBeVisible()

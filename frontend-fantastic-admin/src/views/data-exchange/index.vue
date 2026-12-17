@@ -212,8 +212,8 @@ async function exportDataset(tab: ExchangeTab, next = false) {
     const response = await exportDataExchangeCsv(tab, compactParams({ ...exportParams(tab), afterId: cursor }))
     if (version !== exportVersion) { return }
     const receipt = tab === 'scan'
-      ? await readScanVolume(response.data, response.headers, Number(cursor ?? 0))
-      : await readDatasetVolume(tab, response.data, response.headers, String(cursor ?? 0))
+      ? await readScanVolume(response.data, response.headers, cursor == null ? undefined : Number(cursor))
+      : await readDatasetVolume(tab, response.data, response.headers, cursor?.toString())
     if (version !== exportVersion) { return }
     const suffix = cursor ? `-after-${cursor}` : ''
     downloadBlob(response.data, `${files[tab]}-${today()}${suffix}.csv`)

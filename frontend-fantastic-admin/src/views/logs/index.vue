@@ -1,15 +1,17 @@
 <script setup lang="ts">
+import type { TableInstance } from 'element-plus'
 import type { LogRecord, PaginatedResult } from '@/api/types'
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 /* eslint-disable antfu/if-newline, curly, vue/singleline-html-element-content-newline */
 import { useMediaQuery } from '@vueuse/core'
-import { computed, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onDeactivated, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getLogById, searchSystemLogs } from '@/api/modules/logs'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
+import TablePagination from '@/components/MrrDataTablePanel/TablePagination.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
@@ -18,12 +20,13 @@ import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import MrrUserSearchSelect from '@/components/MrrUserSearchSelect/index.vue'
 import { useCrudList } from '@/composables/useCrudList'
+import { useInitialTableLayout } from '@/composables/useInitialTableLayout'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { httpStatusTone } from '@/constants/http-status'
 import { useUserStore } from '@/store/modules/user'
 import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import useVisibleInterval from '@/utils/composables/useVisibleInterval'
-import { copyText as copyToClipboard } from '@/utils/copy-text'
+import { copyText } from '@/utils/copy-text'
 import { formatDateTime, isRedactedLogText } from '@/utils/display-format'
 import { checkSessionPermission } from '@/utils/permission'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
@@ -41,6 +44,8 @@ const canReadRuntimeErrors = computed(() => checkSessionPermission(
 ))
 
 const detailVisible = ref(false)
+const resultsTable = useTemplateRef<TableInstance>('resultsTable')
+useInitialTableLayout(resultsTable)
 const isNarrowScreen = useMediaQuery('(max-width: 760px)')
 const currentLog = ref<LogRecord | null>(null)
 const detailLoading = ref(false)
@@ -51,10 +56,6 @@ let detailGeneration = 0
 let detailController: AbortController | undefined
 const error = ref('')
 const lastRefreshedAt = ref('')
-
-async function copyText(text: string, message: string) {
-  await copyToClipboard(text, { success: message })
-}
 
 const methodOptions = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS']
 const statusOptions = [
@@ -112,7 +113,7 @@ function advancedSnapshot(values: Partial<Record<AdvancedKey, unknown>>) {
 }
 const appliedAdvanced = ref<string[] | null>(null)
 
-const { clearResults, list, total, loadedRowOffset, loading, resultVersion, pageNum, pageSize, query, handleSearch, handlePageChange, loadData } = useCrudList<
+const { clearResults, list, total, loadedRowOffset, loading, resultVersion, pageNum, pageSize, query, handleSearch, handlePageChange, handleSizeChange, loadData } = useCrudList<
   LogRecord,
   LogsQuery
 >({
@@ -356,7 +357,7 @@ function methodTagType(method: string) {
         v-else-if="!list.length"
         :description="linkedRequestId && query.keyword === linkedRequestId ? '未找到该 Request ID 对应的访问日志' : '暂无日志记录'"
       />
-      <el-table v-else :data="list" stripe>
+      <el-table v-else ref="resultsTable" :data="list" stripe>
         <el-table-column v-bind="tableSequenceColumn(loadedRowOffset, list.length)" />
         <el-table-column prop="accessTime" label="访问时间" width="176">
           <template #default="{ row }">{{ formatDateTime(row.accessTime) }}</template>
@@ -367,7 +368,7 @@ function methodTagType(method: string) {
               <span class="log-mono mrr-table-inline-content__text" :title="row.requestId">{{ row.requestId }}</span>
               <el-button
                 link type="primary" class="copy-link" aria-label="复制 Request ID"
-                @click="copyText(row.requestId, 'Request ID 已复制')"
+                @click="copyText(row.requestId, { success: 'Request ID 已复制' })"
               >
                 <FaIcon name="i-lucide:copy" aria-hidden="true" />
               </el-button>
@@ -414,15 +415,7 @@ function methodTagType(method: string) {
       </el-table>
 
       <template #pagination>
-        <el-pagination
-          v-model:current-page="pageNum"
-          v-model:page-size="pageSize"
-          :page-sizes="[10, 20, 50, 100]"
-          :total="total"
-          layout="total, prev, pager, next, jumper, sizes"
-          @size-change="handleSearch"
-          @current-change="handlePageChange"
-        />
+        <TablePagination :page="pageNum" :size="pageSize" :total="total" @size-change="handleSizeChange" @page-change="handlePageChange" />
       </template>
     </MrrDataTablePanel>
 
@@ -435,7 +428,7 @@ function methodTagType(method: string) {
           <span class="detail-value">{{ currentLog.requestId || '-' }}</span>
           <el-button
             v-if="currentLog.requestId" link type="primary" class="detail-link"
-            @click="copyText(currentLog.requestId, 'Request ID 已复制')"
+            @click="copyText(currentLog.requestId, { success: 'Request ID 已复制' })"
           >
             复制
           </el-button>

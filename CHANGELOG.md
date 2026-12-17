@@ -4,6 +4,35 @@
 
 ## [Unreleased]
 
+- 整理开发指南、Agent 入口和项目技能，更新用户手册及历史版本索引。
+
+以下 1.2 系列按 GitHub Release 公开时间记录，日期使用北京时间。候选文档保留编写时的表述，实际发行状态见对应标签。
+
+## [1.2.4] - 2026-12-14
+
+- [正式发布 v1.2.4](https://github.com/weepwood/MRR/releases/tag/v1.2.4) 对应 `6df30005`。新增 21 个 Flyway 迁移，升级前核对备份与恢复方案，禁止直接回退旧应用。
+- 患者、统计、主档、装箱与扫描 CSV 支持续卷。改进导出任务恢复、下载续传、工作台及权限交互。病案归属正式写入仍需现场审批。
+- 病案阅读器支持二维缩略图导航、统一浮动工具栏、自定义常驻工具、可调毛玻璃和紧凑分类选择器。
+- 优化特殊长图边缘翻页、快速拖放、选择快捷键、阅读焦点及大病案资源窗口。
+- 统一首页与病案编号输入样式，修复公共状态 Mock 数据跨午夜失效。
+- 详细升级与验收边界见 [1.2.4 发布说明](release-notes/1.2.4.md)。
+
+## [1.2.3] - 2026-12-07
+
+[发布记录](https://github.com/weepwood/MRR/releases/tag/v1.2.3) · [版本说明](release-notes/1.2.3.md)。收敛历史失败提示，限制历史读取范围，改善资源释放。
+
+## [1.2.2] - 2026-12-07
+
+[发布记录](https://github.com/weepwood/MRR/releases/tag/v1.2.2) · [版本说明](release-notes/1.2.2.md)。隔离会话切换、撤权和过期响应对病案查询历史的影响。
+
+## [1.2.1] - 2026-12-06
+
+[发布记录](https://github.com/weepwood/MRR/releases/tag/v1.2.1) · [版本说明](release-notes/1.2.1.md)。加强凭据保护、私有 OSS 迁移及任务恢复边界。
+
+## [1.2.0] - 2026-12-03
+
+[发布记录](https://github.com/weepwood/MRR/releases/tag/v1.2.0) · [版本说明](release-notes/1.2.0.md)。整合病案工作台、数据治理、权限审计和打印改进。以下变更均已包含在此版本。
+
 ### 变更
 
 - 改进归档列表、统计和档案袋的布局与键盘操作，首页支持直接检索档案并继续查看最近查询（#693、#696）。
@@ -19,12 +48,9 @@
 
 - PostgreSQL 访问日志支持受控迁移到月分区。Flyway 安装触发器后开始同步新增和删除，历史回填和切换由运维按 ADR-0010 分步执行（#700）。
 
-## [1.2.4] - 2026-12-08（候选）
+## 历史候选
 
-- 病案阅读器支持二维缩略图导航、统一浮动工具栏、自定义常驻工具、可调毛玻璃和紧凑分类选择器。
-- 优化特殊长图边缘翻页、快速拖放、选择快捷键、阅读焦点及大病案资源窗口。
-- 统一首页与病案编号输入样式，修复公共状态 Mock 数据跨午夜失效。
-- 详细升级与验收边界见 [1.2.4 发布说明](release-notes/1.2.4.md)。
+[1.0.0-rc.1](release-notes/1.0.0-rc.1.md) 仅供追溯候选范围，不作为正式发行或部署依据。
 
 ## [0.9.0] - 2026-11-15
 
@@ -351,7 +377,7 @@
 - 配置结构版本：`1`。
 - 未完成 0.6.0 应用连接升级后数据库的兼容性演练，不允许只回滚应用文件；升级前必须备份数据库和配置。
 
-## [0.1.1] - 2026-07-15
+## 0.1.1（历史记录） - 2026-07-15
 
 ### 新增
 
@@ -392,15 +418,24 @@
 - 已部署历史数据库进入正式日期时间迁移链前，必须完成独立预检、备份和升级演练。
 - GitHub Actions 可能因账户额度不足在执行步骤前失败，需要结合本地检查结果判断。
 
-## [0.1.0] - 2026-04-01
+## 0.1.0（历史记录） - 2026-04-01
 
 - 初始化 Spring Boot、Vue、PostgreSQL 和 VitePress 项目结构。
 - 建立基础认证、病案记录、统计、日志和文档能力。
 
-[Unreleased]: https://github.com/weepwood/MRR/compare/v0.6.5...HEAD
+[Unreleased]: https://github.com/weepwood/MRR/compare/v1.2.4...HEAD
+[1.2.4]: https://github.com/weepwood/MRR/releases/tag/v1.2.4
+[1.2.3]: https://github.com/weepwood/MRR/releases/tag/v1.2.3
+[1.2.2]: https://github.com/weepwood/MRR/releases/tag/v1.2.2
+[1.2.1]: https://github.com/weepwood/MRR/releases/tag/v1.2.1
+[1.2.0]: https://github.com/weepwood/MRR/releases/tag/v1.2.0
+[0.9.0]: https://github.com/weepwood/MRR/releases/tag/v0.9.0
+[0.8.0]: https://github.com/weepwood/MRR/releases/tag/v0.8.0
+[0.7.4]: https://github.com/weepwood/MRR/releases/tag/v0.7.4
+[0.7.3]: https://github.com/weepwood/MRR/releases/tag/v0.7.3
+[0.7.2]: https://github.com/weepwood/MRR/releases/tag/v0.7.2
+[0.7.0]: https://github.com/weepwood/MRR/releases/tag/v0.7.0
 [0.6.5]: https://github.com/weepwood/MRR/compare/v0.6.3...v0.6.5
 [0.6.3]: https://github.com/weepwood/MRR/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/weepwood/MRR/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/weepwood/MRR/releases/tag/v0.6.1
-[0.1.1]: https://github.com/weepwood/MRR/releases/tag/v0.1.1
-[0.1.0]: https://github.com/weepwood/MRR/releases/tag/v0.1.0

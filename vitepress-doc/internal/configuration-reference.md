@@ -106,6 +106,16 @@ Spring Boot 常见优先级从高到低为：
 
 不要把 `18046` 直接暴露给普通内网用户或外网。Nginx 只代理业务所需的受保护入口。
 
+## 上传与后台调度
+
+| 配置 | 默认值 | 说明 |
+| --- | --- | --- |
+| `spring.servlet.multipart.max-file-size` | `50MB` | 单文件上传上限 |
+| `spring.servlet.multipart.max-request-size` | `60MB` | 单次 multipart 请求上限，预留边界余量 |
+| `MRR_SCHEDULER_POOL_SIZE` | `8` | 后台定时任务线程池大小；数据质量、分区维护等任务共用 |
+
+超过上传上限时接口返回 `413`，提示压缩或拆分后重试。调整上传上限需同时评估 Nginx `client_max_body_size`、磁盘空间和导入耗时。
+
 ## PostgreSQL
 
 | 配置 | 默认/示例 | 说明 |
@@ -136,9 +146,11 @@ backend-repo/src/main/resources/db/callback
 | --- | --- | --- |
 | `spring.flyway.enabled` | `true` | 启动时执行迁移 |
 | `spring.flyway.schemas` | `app` | 业务 Schema |
-| `spring.flyway.out-of-order` | `true` | 允许后补日期迁移 |
+| `spring.flyway.out-of-order` | `${SPRING_FLYWAY_OUT_OF_ORDER:false}` | 默认严格按版本顺序；仅已评估的本地/测试 Profile 显式开启 |
+| `spring.flyway.ignore-migration-patterns` | 空 | 默认不忽略缺失或未来版本迁移 |
 | `spring.flyway.validate-on-migrate` | `true` | 启动前校验 |
 | `spring.flyway.validate-migration-naming` | `true` | 校验文件命名 |
+| `spring.flyway.postgresql.transactional-lock` | `false` | 允许 `CREATE INDEX CONCURRENTLY` 等非事务迁移，会话级锁仍保证串行执行 |
 
 迁移统一采用：
 
@@ -191,9 +203,11 @@ ARCHIVE_IMAGE_SOURCE_HTTP_NODES_BA01_BASE_URL=http://10.0.0.11/images/
 | --- | --- | --- |
 | `ARCHIVE_EXPORT_TEMP_DIRECTORY` | 系统临时目录下 `mrr-archive-exports` | 导出临时文件目录 |
 | `ARCHIVE_EXPORT_MAX_TOTAL_BYTES` | `21474836480` | 临时文件总配额，20 GiB |
-| `ARCHIVE_EXPORT_MAX_FILE_BYTES` | `10737418240` | 单文件上限，10 GiB |
+| `ARCHIVE_EXPORT_MAX_FILE_BYTES` | `134217728` | 单文件上限，128 MiB |
 | `ARCHIVE_EXPORT_RETENTION` | `PT24H` | 成功文件保留时间 |
 | `ARCHIVE_EXPORT_CLEANUP_INTERVAL` | `PT15M` | 清理间隔 |
+| `ARCHIVE_EXPORT_MAX_CONCURRENT_DOWNLOADS` | `8` | 全局并发下载上限 |
+| `ARCHIVE_EXPORT_MAX_CONCURRENT_DOWNLOADS_PER_USER` | `2` | 单用户并发下载上限 |
 | `ARCHIVE_EXPORT_WORKER_CORE_SIZE` | `1` | 核心线程数 |
 | `ARCHIVE_EXPORT_WORKER_MAX_SIZE` | `2` | 最大线程数 |
 | `ARCHIVE_EXPORT_WORKER_QUEUE_CAPACITY` | `20` | 排队容量 |
@@ -216,13 +230,14 @@ Windows 新安装会将默认导出临时目录设为安装根目录下的 `data
 
 | 环境变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `OSS_ENDPOINT` | `oss-cn-hangzhou.aliyuncs.com` | S3 兼容 endpoint |
-| `OSS_BUCKET` | `mrr-medical-records` | Bucket |
-| `OSS_ACCESS_KEY_ID` | 无 | 必填（使用 OSS 时） |
-| `OSS_ACCESS_KEY_SECRET` | 无 | 必填（使用 OSS 时） |
-| `OSS_REGION` | `cn-hangzhou` | Region |
-| `OSS_BASE_URL` | 默认示例地址 | 对象公开/签名基础地址 |
+| `OSS_ENDPOINT` | 无默认值 | S3 兼容 endpoint，使用 OSS 时必填 |
+| `OSS_BUCKET` | 无默认值 | Bucket，使用 OSS 时必填 |
+| `OSS_ACCESS_KEY_ID` | 无默认值 | 使用 OSS 时必填 |
+| `OSS_ACCESS_KEY_SECRET` | 无默认值 | 使用 OSS 时必填 |
+| `OSS_REGION` | 无默认值 | Region，使用 OSS 时必填 |
+| `OSS_BASE_URL` | 无默认值 | 对象公开/签名基础地址 |
 | `OSS_URL_EXPIRE_SECONDS` | `3600` | 签名 URL 有效期 |
+| `OSS_PATH_STYLE_ACCESS` | `false` | 启用后按 `http(s)://endpoint/bucket/object` 访问 S3 兼容存储 |
 
 AccessKey 只授予目标 Bucket 和必要操作。文件浏览、迁移和业务读取可能需要不同权限，应优先拆分账号。
 
@@ -232,6 +247,7 @@ AccessKey 只授予目标 Bucket 和必要操作。文件浏览、迁移和业�
 | --- | --- | --- |
 | `APP_STATUS_ENABLED` | `true` | 内置状态历史 |
 | `APP_STATUS_CHECK_INTERVAL_MS` | `60000` | 检查间隔 |
+| `APP_STATUS_INITIAL_DELAY_MS` | `60000` | 首次检查延迟 |
 | `APP_STATUS_HEARTBEAT_TIMEOUT_MS` | `120000` | 心跳超时 |
 | `APP_STATUS_REQUEST_TIMEOUT_MS` | `3000` | 请求超时 |
 | `APP_STATUS_FRONTEND_HEALTH_URL` | 空 | 可选前端检查地址 |
@@ -248,16 +264,31 @@ health,info,prometheus
 
 ## 日志
 
-| 环境变量 | 默认值 | 说明 |
+| 环境变量 / 配置 | 默认值 | 说明 |
 | --- | --- | --- |
 | `LOG_FILE_NAME` | `img-api.log` | 主日志文件 |
 | `MAPPER_LOG_LEVEL` | `WARN` | MyBatis Mapper 日志 |
-| `APP_LOG_RETENTION_ENABLED` | `true` | 访问日志清理 |
+| `app.file-log.buffer-days` | `30` | 应用文件日志保留天数（`logback-spring.xml`） |
+| `app.file-log.buffer-cap` | `3GB` | 应用文件日志归档总量上限（`logback-spring.xml`） |
+| `APP_LOG_RETENTION_ENABLED` | `true` | 数据库访问日志清理 |
 | `APP_LOG_RETENTION_RETENTION_DAYS` | `1095` | 保留 3 年 |
 | `APP_LOG_RETENTION_BATCH_SIZE` | `5000` | 单批删除数量 |
 | `APP_LOG_RETENTION_MAX_BATCHES_PER_RUN` | `20` | 每次最大批数 |
 
+应用文件日志由 `logback-spring.xml` 控制：单文件 10MB、按天归档为 `.gz`，保留天数与总量由 `app.file-log.buffer-days` / `app.file-log.buffer-cap` 决定；`app.log-retention.*` 只清理数据库 `app.access_log`。Windows 部署的 Nginx 入口日志位于 `C:\MRR\logs\nginx\`，由计划任务 `MRR-Nginx-Log-Rotation` 每日轮转（默认保留 30 天、归档总量上限 2 GB），详见 [Windows Server 部署](./windows-deployment.md)。
+
 生产环境不要长期启用 SQL DEBUG。日志不得记录完整身份证、密码、Token、AccessKey、HMAC 密钥和未脱敏患者信息。
+
+## 数据质量
+
+| 环境变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `APP_DATA_QUALITY_ASYNC_ENABLED` | `true` | 允许管理员手动触发的检查以异步任务运行 |
+| `APP_DATA_QUALITY_RUN_BUDGET_SECONDS` | `180` | 单次检查时间预算 |
+| `APP_DATA_QUALITY_SAMPLE_LIMIT` | `200` | 异常明细样本上限 |
+| `APP_DATA_QUALITY_RETENTION_DAYS` | `90` | 检查结果保留天数 |
+
+后台 Cron 保持禁用（`app.data-quality.enabled=false`、`cron=-`），由管理员在页面手动触发。
 
 ## 缓存与通用异步线程池
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { TableInstance } from 'element-plus'
 import type {
   SystemErrorEvent,
   SystemErrorOverview,
@@ -7,7 +8,7 @@ import type { MrrTableAction } from '@/components/MrrTableActions/types'
 /* eslint-disable vue/singleline-html-element-content-newline */
 import { useMediaQuery } from '@vueuse/core'
 import { RefreshCw as Refresh } from 'lucide-vue-next'
-import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   getSystemErrorDetail,
@@ -19,6 +20,7 @@ import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
+import TablePagination from '@/components/MrrDataTablePanel/TablePagination.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
@@ -27,16 +29,19 @@ import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useCrudList } from '@/composables/useCrudList'
+import { useInitialTableLayout } from '@/composables/useInitialTableLayout'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { useUserStore } from '@/store/modules/user'
 import useVisibleInterval from '@/utils/composables/useVisibleInterval'
-import { copyText as copyToClipboard } from '@/utils/copy-text'
+import { copyText } from '@/utils/copy-text'
 import { formatDateTime, isRedactedLogText } from '@/utils/display-format'
 import { checkSessionPermission } from '@/utils/permission'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 
 defineOptions({ name: 'RuntimeErrorsPage' })
+const resultsTable = useTemplateRef<TableInstance>('resultsTable')
+useInitialTableLayout(resultsTable)
 const isNarrowScreen = useMediaQuery('(max-width: 760px)')
 
 const detailActions: MrrTableAction[] = [{ key: 'detail', label: '详情', icon: 'i-lucide:eye', tone: 'primary', placement: 'inline' }]
@@ -157,7 +162,7 @@ function rangeStart(range: string) {
   return undefined
 }
 
-const { clearResults, query, list, total, loadedRowOffset, loading, resultVersion, pageNum: page, pageSize: size, loadData, handleSearch } = useCrudList<SystemErrorEvent, typeof defaultQuery>({
+const { clearResults, query, list, total, loadedRowOffset, loading, resultVersion, pageNum: page, pageSize: size, loadData, handleSearch, handlePageChange, handleSizeChange } = useCrudList<SystemErrorEvent, typeof defaultQuery>({
   session: { resetQuery: defaultQuery, key: () => userStore.token, allowed: () => canReadErrors.value, onReset: () => { resetOverview(); lastRefreshedAt.value = null; error.value = ''; linkedRequestId.value = ''; moduleGeneration++; moduleOptions.value = []; closeDetail() } },
   defaultQuery: { ...defaultQuery, keyword: linkedRequestId.value },
   fetchApi: async ({ page, size, keyword, level, module, range }, { isCurrent, silent, signal }) => {
@@ -346,10 +351,6 @@ function filterByModule(module?: string) {
   handleSearch()
 }
 
-async function copyText(text: string, message: string) {
-  await copyToClipboard(text, { success: message })
-}
-
 /**
  * 摘要展示统一口径：正文为占位符（历史整体脱敏）或为空时，
  * 回退显示异常类型——这是该记录上始终有值、最能说明问题的字段，
@@ -470,7 +471,7 @@ function levelTone(level: string) {
         v-else-if="!list.length"
         :description="linkedRequestId && query.keyword === linkedRequestId ? '未找到相关运行错误。错误组仅保留最近一次关联的 Request ID。' : '暂无运行错误事件'"
       />
-      <el-table v-else :data="list" stripe class="runtime-errors-table">
+      <el-table v-else ref="resultsTable" :data="list" stripe class="runtime-errors-table">
         <el-table-column v-bind="tableSequenceColumn(loadedRowOffset, list.length)" />
         <el-table-column prop="lastSeenAt" label="最后发生" width="176">
           <template #default="{ row }">{{ formatDateTime(row.lastSeenAt) }}</template>
@@ -514,15 +515,7 @@ function levelTone(level: string) {
       </el-table>
 
       <template #pagination>
-        <el-pagination
-          v-model:current-page="page"
-          v-model:page-size="size"
-          :page-sizes="[10, 20, 50, 100]"
-          :total="total"
-          layout="total, prev, pager, next, jumper, sizes"
-          @size-change="handleSearch"
-          @current-change="loadData()"
-        />
+        <TablePagination :page="page" :size="size" :total="total" @size-change="handleSizeChange" @page-change="handlePageChange" />
       </template>
     </MrrDataTablePanel>
 
@@ -539,7 +532,7 @@ function levelTone(level: string) {
         <el-descriptions direction="vertical" class="mrr-detail-descriptions" :column="isNarrowScreen ? 1 : 2" border>
           <el-descriptions-item label="错误编号">
             <code class="detail-code">{{ current.errorId }}</code>
-            <el-button link type="primary" @click="copyText(current?.errorId || '', '错误编号已复制')">
+            <el-button link type="primary" @click="copyText(current?.errorId || '', { success: '错误编号已复制' })">
               复制
             </el-button>
           </el-descriptions-item>
@@ -556,7 +549,7 @@ function levelTone(level: string) {
           <el-descriptions-item label="线程">{{ current.threadName || '-' }}</el-descriptions-item>
           <el-descriptions-item label="Request ID">
             <code class="detail-code">{{ current.requestId || '-' }}</code>
-            <el-button v-if="current?.requestId" link type="primary" @click="copyText(current?.requestId || '', 'Request ID 已复制')">
+            <el-button v-if="current?.requestId" link type="primary" @click="copyText(current?.requestId || '', { success: 'Request ID 已复制' })">
               复制
             </el-button>
           </el-descriptions-item>

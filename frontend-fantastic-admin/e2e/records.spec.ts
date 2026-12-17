@@ -58,6 +58,68 @@ test('免登录模式下可以查看扫描记录详情', async ({ page }) => {
   }
 })
 
+test('扫描页与详情区分暂未分类、零上传标记和缺失值', async ({ page }) => {
+  const cases = [
+    { btype: 0, uploadFlag: 0, typeText: '00-暂未分类', flagText: '0' },
+    { btype: '0', uploadFlag: '0', typeText: '00-暂未分类', flagText: '0' },
+    { btype: undefined, uploadFlag: '', typeText: '-', flagText: '-' },
+    { btype: null, uploadFlag: null, typeText: '-', flagText: '-' },
+    { btype: '', uploadFlag: undefined, typeText: '-', flagText: '-' },
+    { btype: 99, uploadFlag: 7, typeText: '类型 99', flagText: '7' },
+    { btype: 1, uploadFlag: 1, typeText: '01-病案首页', flagText: '1' },
+  ]
+  const list = cases.map(({ btype, uploadFlag }, index) => ({ id: index + 1, bah: `SYN-TYPE-${index}`, btype, uploadFlag }))
+  await page.route('**/api/v1/scan/cursor/condition?**', route => route.fulfill({
+    json: { code: 200, data: { list, hasMore: false, size: 20 } },
+  }))
+  await page.goto('/records')
+  const table = page.locator('.records-table')
+  const rows = table.locator('tbody tr')
+  await expect(rows).toHaveCount(cases.length)
+  const typeIndex = (await table.locator('thead th').allInnerTexts()).findIndex(text => text.trim() === '类型')
+  expect(typeIndex).toBeGreaterThanOrEqual(0)
+  const dialog = page.getByRole('dialog', { name: '记录详情' })
+  for (const [index, entry] of cases.entries()) {
+    const row = rows.filter({ hasText: `SYN-TYPE-${index}` })
+    await expect(row.locator('td').nth(typeIndex)).toHaveText(entry.typeText, { useInnerText: true })
+    await row.getByRole('button', { name: '查看详情' }).click()
+    await expect(dialog).toBeVisible()
+    const labels = await dialog.locator('.el-descriptions__label').allInnerTexts()
+    const values = await dialog.locator('.el-descriptions__content').allInnerTexts()
+    expect(values[labels.indexOf('类型')]).toBe(entry.typeText)
+    expect(values[labels.indexOf('上传标记')]).toBe(entry.flagText)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+  }
+})
+
+test('桌面扫描页首屏先呈现迁移状态，长文件名和目录仍可横向查看', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const filename = `synthetic-${'scan'.repeat(32)}.jpg`
+  const folder = `/synthetic/${'folder/'.repeat(16)}`
+  await page.route('**/api/v1/scan/cursor/condition?**', route => route.fulfill({
+    json: { code: 200, data: { list: [{ id: 1, bah: 'SYN-001', filename, folder, migrationStatus: 'waiting_sjh' }], hasMore: false, size: 20 } },
+  }))
+  await page.goto('/records')
+  const table = page.locator('.records-table')
+  const row = table.locator('tbody tr').first()
+  await expect(row.locator('.mrr-status-tag')).toHaveText('等待上架号')
+  const bound = await row.evaluate((el) => {
+    const status = el.querySelector('td.mrr-table-status-column')!.getBoundingClientRect()
+    const actions = el.querySelector('td:last-child')!.getBoundingClientRect()
+    return { statusRight: status.right, actionsLeft: actions.left }
+  })
+  expect(bound.statusRight).toBeLessThanOrEqual(bound.actionsLeft + 1)
+  await expect(row.locator('.mrr-status-tag')).toBeInViewport({ ratio: 0.95 })
+  await expect(row.getByRole('button', { name: '查看详情' })).toBeInViewport({ ratio: 0.95 })
+  await expect(row.getByText(filename, { exact: true })).toBeAttached()
+  const path = row.getByText(folder, { exact: true })
+  await path.scrollIntoViewIfNeeded()
+  await expect(path).toBeInViewport()
+  await expect(row.getByRole('button', { name: '查看详情' })).toBeInViewport()
+})
+
 test('迁移状态保留已知文案、未知值和缺失值', async ({ page }) => {
   const statuses = ['not_migrated', 'migrated', 'verified', 'future_status', null]
   await page.route('**/api/v1/scan/cursor/condition?**', route => route.fulfill({
@@ -138,7 +200,9 @@ for (const theme of ['light', 'dark']) {
       }))
     }, theme)
     await page.goto('/records')
-    await expect(page.getByRole('heading', { name: '扫描记录', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '扫描页数据', exact: true })).toBeVisible()
+    await expect(page.getByRole('region', { name: '扫描记录', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '扫描记录', exact: true })).toHaveCount(0)
     for (const width of [1366, 375]) {
       await page.setViewportSize({ width, height: 900 })
       // 无条件时工具条整行不渲染，这里确认筛选栏本身在宽窄屏都没有被挤变形。
@@ -149,7 +213,7 @@ for (const theme of ['light', 'dark']) {
   })
 }
 
-test('跨批选择在真实表格重建后仍精确反映下载 ID，新查询清空选择', async ({ page }) => {
+test('跨批选择在真实表格换页后仍精确反映下载 ID，新查询清空选择', async ({ page }) => {
   await page.route('**/api/v1/scan/cursor/condition?**', async (route) => {
     const after = new URL(route.request().url()).searchParams.get('afterId')
     const second = after === '101'
@@ -186,4 +250,82 @@ test('跨批选择在真实表格重建后仍精确反映下载 ID，新查询�
   await page.getByRole('button', { name: '查询', exact: true }).click()
   await expect(count).toHaveText('已选 0 条')
   await expect(page.getByRole('button', { name: '批量下载' })).toBeDisabled()
+})
+
+test('延迟翻批只在成功后换页，失败保留已选行，重试仍用上次提交的条件', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => { release = resolve })
+  let finishRetry!: () => void
+  const retry = new Promise<void>((resolve) => { finishRetry = resolve })
+  const requests: Array<{ cursor: string | null, bah?: string }> = []
+  await page.route('**/api/v1/scan/cursor/condition?**', async (route) => {
+    const request = route.request()
+    const cursor = new URL(request.url()).searchParams.get('afterId')
+    requests.push({ cursor, bah: request.postDataJSON().bah })
+    if (requests.length === 2) {
+      await pending
+      await route.fulfill({ json: { code: 500, message: '合成翻批失败' } })
+      return
+    }
+    if (requests.length === 3) { await retry }
+    const first = cursor === '0'
+    const list = first
+      ? Array.from({ length: 20 }, (_, index) => ({ id: index + 1, bah: index ? `SYN-${index}` : 'SYN-FIRST' }))
+      : [{ id: 21, bah: 'SYN-NEXT' }]
+    await route.fulfill({ json: { code: 200, data: { list, hasMore: first, nextCursorId: first ? 20 : undefined, size: 20 } } })
+  })
+  await page.goto('/records')
+  const row = page.locator('.records-table tbody tr').filter({ hasText: 'SYN-FIRST' })
+  const pager = page.locator('.mrr-cursor-pagination')
+  const active = pager.locator('.el-pager .is-active')
+  const count = page.locator('.records-batch-actions__count')
+  const download = page.getByRole('button', { name: '批量下载' })
+  await row.locator('.el-checkbox').click()
+  await page.getByLabel('病案号', { exact: true }).fill('0099')
+  await pager.getByRole('button', { name: '下一页' }).click()
+  try {
+    await expect.poll(() => requests.length).toBe(2)
+    await expect(active).toHaveText('1')
+    await expect(pager).toContainText('本页 20 条')
+    await expect(row.getByRole('checkbox')).toBeChecked()
+    await expect(row.getByRole('button', { name: '查看详情' })).toBeDisabled()
+    await expect(download).toBeDisabled()
+    await expect(page.getByRole('button', { name: '清空已选' })).toBeDisabled()
+    await expect(page.locator('.mrr-data-table-panel__content')).toHaveAttribute('aria-busy', 'true')
+  }
+  finally {
+    release()
+  }
+  const failure = page.locator('.records-page .app-error')
+  await expect(failure).toContainText('仍显示第 1 页')
+  await expect(active).toHaveText('1')
+  await expect(row.getByRole('checkbox')).toBeChecked()
+  await expect(pager).toContainText('本页 20 条')
+  await expect(count).toHaveText('已选 1 条')
+  await expect(download).toBeDisabled()
+  const retryButton = failure.getByRole('button', { name: '重试' })
+  await expect(retryButton).toBeInViewport({ ratio: 0.99, timeout: 3000 })
+  await retryButton.click()
+  try {
+    await expect.poll(() => requests.length).toBe(3)
+    await expect(active).toHaveText('1')
+    await expect(row.getByRole('checkbox')).toBeChecked()
+    await expect(pager).toContainText('本页 20 条')
+    await expect(download).toBeDisabled()
+  }
+  finally {
+    finishRetry()
+  }
+  await expect(active).toHaveText('2')
+  await expect(page.getByText('SYN-NEXT', { exact: true })).toBeVisible()
+  await expect(page.locator('.records-table td.mrr-table-sequence .cell').first()).toHaveText('21')
+  await expect(pager).toContainText('本页 1 条')
+  await expect(count).toHaveText('已选 1 条')
+  await expect(download).toBeEnabled()
+  await expect(failure).toHaveCount(0)
+  expect(requests).toEqual([{ cursor: '0' }, { cursor: '20' }, { cursor: '20' }])
+  await pager.getByRole('button', { name: '上一页' }).click()
+  await expect(active).toHaveText('1')
+  await expect(row.getByRole('checkbox')).toBeChecked()
 })

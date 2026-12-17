@@ -23,28 +23,40 @@ Test-NetConnection 127.0.0.1 -Port 5432
 
 核对 PostgreSQL 服务、数据库名 `imgapi`、Schema `app`、账号密码、`pg_hba.conf` 和环境变量覆盖。
 
-### 新数据库 V0 初始化失败
+### 新数据库迁移初始化失败
 
 检查：
 
-- `spring.flyway.locations=classpath:db/migration`。
+- `spring.flyway.locations=classpath:db/migration,classpath:db/callback`。
 - `spring.flyway.baseline-on-migrate=false`。
-- 当前目录中只有 V0 基线及 V0 之后正式新增的迁移。
+- 迁移目录完整包含 `V20260715113552__baseline_schema.sql` 及其后的全部正式迁移。
 - 应用账号能创建 `app` Schema、表、索引、函数和视图。
 - `pg_stat_statements`、`pg_trgm` 等扩展已由管理员创建，或应用账号具备创建权限。
+- 未把 `out-of-order` 或 `ignore-migration-patterns` 当作常规绕过手段；默认配置严格按版本顺序迁移。
 
-不要把 `migration-legacy` 加入 Flyway locations。
+不要把历史迁移目录或 `migration-legacy` 加入 Flyway locations。
 
 ### 旧数据库启动出现迁移冲突
 
-已经运行旧增量迁移链的数据库不能直接切换到 V0。禁止：
+已经运行其他迁移链或修改过迁移文件的数据库，不能直接切换迁移入口。禁止：
 
 - 删除 `flyway_schema_history`。
 - 随意执行 `flyway repair`。
 - 开启 `baseline-on-migrate` 强行接管。
-- 把 V0 插入旧迁移链。
+- 把不兼容的迁移记录插入现有迁移链。
 
 应停止升级，恢复发布前状态，并制定结构对比、备份、数据搬迁或兼容迁移方案。
+
+### 上传失败（413）
+
+上传文件超过大小限制时接口返回 `413`，并提示单文件最大 `50MB`。默认限制：
+
+```properties
+spring.servlet.multipart.max-file-size=50MB
+spring.servlet.multipart.max-request-size=60MB
+```
+
+先确认文件是否超过上限；确需调整时同步检查 Nginx `client_max_body_size`、磁盘空间和导入耗时，不要只改其中一层。
 
 ### 缺少密钥
 
@@ -161,7 +173,7 @@ Get-NetTCPConnection -LocalPort 5310 -ErrorAction SilentlyContinue
 PDF 出现 CORS 错误时检查图片服务：
 
 ```nginx
-add_header Access-Control-Allow-Origin "http://localhost:9000" always;
+add_header Access-Control-Allow-Origin "http://localhost:9200" always;
 add_header Access-Control-Allow-Methods "GET, HEAD, OPTIONS" always;
 add_header Access-Control-Allow-Headers "Content-Type, Range" always;
 ```
@@ -180,7 +192,7 @@ add_header Access-Control-Allow-Headers "Content-Type, Range" always;
 
 ### 数据质量按钮不可用
 
-检查 `system:read`、是否已有任务运行、数据质量表是否由 V0 创建；后台 Cron 应保持禁用。
+检查 `system:read`、是否已有任务运行、数据质量表是否存在（由正式迁移创建）；后台 Cron 应保持禁用。
 
 ## 保留证据
 

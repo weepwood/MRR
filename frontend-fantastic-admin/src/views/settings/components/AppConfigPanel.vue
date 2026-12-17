@@ -44,6 +44,16 @@ const themeOptions = [
   { icon: 'i-lucide:sun-moon', label: '跟随系统', value: '' },
 ]
 const titleOptions = [{ label: '页面同级', value: 'plain' }, { label: '卡片', value: 'card' }]
+const mainMenuClickModeOptions = [
+  { label: '切换', value: 'switch' },
+  { label: '跳转', value: 'jump' },
+  { label: '智能选择', value: 'smart' },
+] as const
+const topbarModeOptions = [
+  { label: '静止', value: 'static' },
+  { label: '固定', value: 'fixed' },
+  { label: '粘性', value: 'sticky' },
+] as const
 const importInput = ref<HTMLInputElement>()
 let autoSaveTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -422,17 +432,13 @@ function handleReset() {
               </div>
               <div class="button-options">
                 <el-button
-                  v-for="(item, index) in [
-                    { label: '切换', value: 'switch' },
-                    { label: '跳转', value: 'jump' },
-                    { label: '智能选择', value: 'smart' },
-                  ]"
-                  :key="index"
+                  v-for="item in mainMenuClickModeOptions"
+                  :key="item.value"
                   :type="settingsStore.settings.menu.mainMenuClickMode === item.value ? 'primary' : 'default'"
                   :auto-insert-space="false"
                   :aria-pressed="settingsStore.settings.menu.mainMenuClickMode === item.value"
                   size="small"
-                  @click="settingsStore.settings.menu.mainMenuClickMode = (item.value as any)"
+                  @click="settingsStore.settings.menu.mainMenuClickMode = item.value"
                 >
                   {{ item.label }}
                 </el-button>
@@ -478,17 +484,13 @@ function handleReset() {
               </div>
               <div class="button-options">
                 <el-button
-                  v-for="(item, index) in [
-                    { label: '静止', value: 'static' },
-                    { label: '固定', value: 'fixed' },
-                    { label: '粘性', value: 'sticky' },
-                  ]"
-                  :key="index"
+                  v-for="item in topbarModeOptions"
+                  :key="item.value"
                   :type="settingsStore.settings.topbar.mode === item.value ? 'primary' : 'default'"
                   :auto-insert-space="false"
                   :aria-pressed="settingsStore.settings.topbar.mode === item.value"
                   size="small"
-                  @click="settingsStore.settings.topbar.mode = (item.value as any)"
+                  @click="settingsStore.settings.topbar.mode = item.value"
                 >
                   {{ item.label }}
                 </el-button>

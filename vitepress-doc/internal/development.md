@@ -2,38 +2,42 @@
 
 ## 环境要求
 
-- JDK 21+
-- Maven 3.9+
-- Node.js 22，或满足 `^24.15.0 || >=26.0.0`
+- JDK 21
+- 仓库 Maven Wrapper
+- Node.js 满足 `^24.15.0 || >=26.0.0`
 - pnpm 10.33.0
-- PostgreSQL 16+
+- PostgreSQL 16
 - Git
 
-## 分支
+## 工作区与分支
+
+维护者本机使用现有的 `integration/local-development`。按仓库根目录 `AGENTS.md` 核对工作区，保留未提交内容。外部贡献者按 `CONTRIBUTING.md` 从主题分支提交 PR。正式主分支 `main` 只作快进同步和检查。
 
 ```bash
-git fetch origin
-git switch main
-git pull --ff-only
-git checkout -b feat/short-description-YYYYMMDD
+git rev-parse --show-toplevel
+git branch --show-current
+git rev-parse HEAD
+git worktree list --porcelain
+git status --short
 ```
-
-常用前缀：`feat/`、`fix/`、`refactor/`、`docs/`、`chore/`。
 
 ## 本地数据库与后端
 
 ```powershell
-Copy-Item backend-repo/src/main/resources/application-local.template.properties `
-  backend-repo/src/main/resources/application-local.properties
-
-$env:JWT_SECRET_KEY = '本地签名密钥'
-$env:AES_SECRET_KEY = '本地 AES 密钥'
-
-cd backend-repo
-mvn spring-boot:run -Dspring-boot.run.profiles=local
+if (-not (Test-Path backend-repo/src/main/resources/application-local.properties)) {
+    Copy-Item backend-repo/src/main/resources/application-local.template.properties `
+      backend-repo/src/main/resources/application-local.properties
+}
 ```
 
-至少配置 PostgreSQL、AES、JWT、图片路径和图片服务地址。新数据库由 V0 基线初始化。
+在本机开发配置中填写隔离 PostgreSQL 16 连接和合成影像路径，通过本机安全配置提供独立的 JWT、AES 密钥。不要提交密钥或使用生产连接。配置完成后从仓库根目录运行：
+
+```powershell
+Set-Location backend-repo
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local"
+```
+
+新数据库由 Flyway 按 `db/migration` 的完整迁移链初始化，首个迁移为 `V20260715113552__baseline_schema.sql`。
 
 ## 前端开发
 
@@ -70,7 +74,7 @@ Mock 模式不能替代认证、数据库、图片服务和 OSS 的真实联调�
 
 ```bash
 cd vitepress-doc
-npm install
+npm ci
 npm run docs:dev:user
 npm run docs:dev:internal
 ```
@@ -119,14 +123,15 @@ PR 合并前由 CI 验证：
 以下 Maven 测试命令用于本地定位问题；普通 PR 的测试由 GitHub Actions 执行：
 
 ```bash
-mvn test
-mvn package
+cd backend-repo
+./mvnw -B -ntp test
+./mvnw -B -ntp package -Dlocal.config.exclude=true
 ```
 
 数据库和权限变更应增加：
 
-- V0 新库初始化测试。
-- V0 之后增量迁移测试。
+- 空数据库完整迁移链测试。
+- 新增增量迁移测试。
 - 边界病案号 `9999999` 与 `10000000`。
 - 仅病案号、仅上架号和成对查询。
 - 权限允许与拒绝。
@@ -142,7 +147,7 @@ npm run docs:build
 确认：
 
 - 用户手册不泄露内部实现和敏感配置。
-- 内部文档与当前代码、路由和 V0 基线一致。
+- 内部文档与当前代码、路由和迁移链一致。
 - 不描述未实现功能。
 - 链接有效。
 - 代码块语言使用 Shiki 支持的 `text`、`properties`、`dotenv` 等。
@@ -150,12 +155,12 @@ npm run docs:build
 ## 提交规范
 
 ```text
-feat(archive): add archive case switcher
-fix(frontend): prevent modal layout shift
-docs(internal): rewrite deployment guide
+feat(archive): 增加住院病案切换入口
+fix(frontend): 修复弹窗布局偏移
+docs(internal): 更新部署指南
 ```
 
-功能分支过程提交较多时，PR 建议 Squash and merge。
+提交说明使用中文。按仓库 PR 模板填写风险、关联事项、验证和回滚方案。合并采用 Squash and merge，保留长期开发分支。
 
 ## PR 说明
 
@@ -164,7 +169,7 @@ docs(internal): rewrite deployment guide
 ## 开发约束
 
 - 不引入 TailwindCSS，延续 UnoCSS、CSS 和设计令牌。
-- V0 基线部署后不直接修改；数据库变化新增增量迁移。
+- 已执行的数据库迁移不直接修改；数据库变化新增增量迁移。
 - 不把密钥、医院内网地址或患者信息提交仓库。
 - 新设置项必须有实际消费方。
 - 新图表复用统一 ECharts 体系。

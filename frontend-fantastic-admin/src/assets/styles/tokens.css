@@ -285,6 +285,7 @@
   --mrr-z-message: 3300;
   --mrr-z-overlay-top: 4000;
   --mrr-z-watermark: 4000;
+  --mrr-z-drag-preview: 5000;
 
   /* 阴影 */
   --mrr-shadow-xs: 0 1px 2px rgb(15 23 42 / 4%);

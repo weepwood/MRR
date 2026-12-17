@@ -90,6 +90,8 @@ class MigrationSourceResolverTest {
         }
 
         assertThat(materialized).doesNotExist();
+        verify(imageStorage).open(new PathDO(3, "25.03.15", "test.jpg", "605747", "00789509", null,
+                "HTTP", null, "25.03/25.03.15/605747-00789509/test.jpg", null, null));
     }
 
     @Test

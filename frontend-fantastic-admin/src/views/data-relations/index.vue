@@ -99,6 +99,7 @@ const searchError = ref(false)
 const searchCompleted = ref(false)
 const detailError = ref(false)
 const detailRegion = ref<HTMLElement>()
+const archiveHeading = ref<HTMLElement>()
 let searchVersion = 0
 let detailVersion = 0
 let searchController: AbortController | undefined
@@ -107,6 +108,31 @@ let overviewVersion = 0
 let qualityVersion = 0
 let sessionVersion = 0
 const relationDetail = ref<ArchiveRelationDetail | null>(null)
+type ArchiveTask = 'images' | 'manifest' | 'repairs' | 'comparison' | 'records'
+const archiveTask = ref<ArchiveTask>('images')
+const showArchiveRecords = computed(() => !props.archiveOnly || archiveTask.value === 'records')
+const archiveTasks = computed(() => {
+  const tasks: { key: ArchiveTask, label: string }[] = []
+  if (canReadQualitySamples.value) {
+    tasks.push({ key: 'images', label: '影像核对' })
+    if (props.archiveOnly) tasks.push({ key: 'records', label: '病案资料' })
+    tasks.push({ key: 'manifest', label: '文件完整性' })
+  }
+  if (canRepair.value) tasks.push({ key: 'repairs', label: '修复工单' })
+  if (!props.archiveOnly) tasks.push({ key: 'comparison', label: '字段对比' }, { key: 'records', label: '关联记录' })
+  return tasks
+})
+function matchLabel(type: ArchiveSearchResult['matchType']) {
+  return type === 'EXACT' ? '精确匹配' : type === 'IMPLICIT_SHELF' ? '低位病案号匹配' : '格式差异'
+}
+const archiveSearchRegion = ref<HTMLElement>()
+// 仅独立工作台在本次详情身份校验完成后切换；治理页保留原定位结果和分区。
+const archiveFocused = computed(() => props.archiveOnly && canReadQualitySamples.value
+  && !detailLoading.value && !detailError.value && !!selectedArchive.value && !!relationDetail.value
+  && Number(relationDetail.value.archive.id) === selectedArchive.value.id)
+watch(canRepair, (allowed) => {
+  if (!allowed && archiveTask.value === 'repairs') archiveTask.value = 'images'
+}, { flush: 'sync' })
 // Older servers may still compare the first same-BAH patient sample. It is not confirmed for this encounter.
 const visibleComparisons = computed(() => (relationDetail.value?.comparisons ?? []).filter(row => row.source !== 'mr_patient'))
 const linkedPatient = computed(() => {
@@ -134,6 +160,27 @@ const patientLinkLabel = computed(() => {
   return '未知'
 })
 
+// 只摘出需要核对的观测；完整计数和统计口径留在资料区。不能从其他指标反推缺失的分项。
+function observedCount(value: unknown) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
+}
+function formatScanCount(value: unknown) {
+  return formatNumber(props.archiveOnly ? observedCount(value) : value)
+}
+const archiveReviewNotes = computed(() => {
+  const notes: string[] = []
+  const pages = pageReview.value
+  if (!pages) notes.push('页码分项未知')
+  if (pages?.missing) notes.push(`空页码 ${formatNumber(pages.missing)} 行`)
+  if (pages?.excess) notes.push(`同页多出 ${formatNumber(pages.excess)} 行`)
+  const candidates = observedCount(relationDetail.value?.scanSummary?.unlinkedCandidateCount)
+  if (candidates === null) notes.push('未关联候选扫描行未知')
+  else if (candidates > 0) notes.push(`未关联候选扫描行 ${formatNumber(candidates)}`)
+  if (patientLinkLabel.value === '关联冲突') notes.push('患者外键关联冲突')
+  if (patientLinkLabel.value === '未知') notes.push('患者外键关联未知')
+  return notes
+})
+
 const issueSeverity = ref('ALL')
 const issueKeyword = ref('')
 const issueRule = ref('')
@@ -158,21 +205,38 @@ function invalidatePreview() {
 watch(previewVisible, (visible) => {
   if (!visible) invalidatePreview()
 }, { flush: 'sync' })
-function invalidateArchiveSearch() {
-  ++searchVersion
+function invalidateArchiveDetail() {
   ++detailVersion
-  searchController?.abort()
   detailController?.abort()
-  searchController = undefined
   detailController = undefined
-  searchLoading.value = false
   detailLoading.value = false
-  searchResults.value = []
   selectedArchive.value = null
   relationDetail.value = null
+  detailError.value = false
+  archiveTask.value = 'images'
+}
+
+async function changeArchive() {
+  if (!props.archiveOnly || !canReadQualitySamples.value) return
+  const previous = selectedArchive.value?.id
+  invalidateArchiveDetail()
+  const current = detailVersion
+  await nextTick()
+  if (current !== detailVersion) return
+  const candidate = archiveSearchRegion.value?.querySelector<HTMLElement>(`[data-candidate-id="${previous}"]`)
+  if (candidate) candidate.focus()
+  else focusSearch()
+}
+
+function invalidateArchiveSearch() {
+  ++searchVersion
+  searchController?.abort()
+  searchController = undefined
+  searchLoading.value = false
+  searchResults.value = []
   searchError.value = false
   searchCompleted.value = false
-  detailError.value = false
+  invalidateArchiveDetail()
 }
 watch([searchType, () => searchValue.value.trim()], invalidateArchiveSearch, { flush: 'sync' })
 
@@ -444,13 +508,11 @@ async function searchArchives(openSingle = true) {
 async function openArchive(row: ArchiveSearchResult) {
   if (!canReadQualitySamples.value) return
   if (selectedArchive.value?.id === row.id && (detailLoading.value || relationDetail.value)) return
-  const current = ++detailVersion
-  detailController?.abort()
+  invalidateArchiveDetail()
+  const current = detailVersion
   const controller = new AbortController()
   detailController = controller
   selectedArchive.value = row
-  relationDetail.value = null
-  detailError.value = false
   detailLoading.value = true
   activeTab.value = 'archive'
   try {
@@ -468,13 +530,28 @@ async function openArchive(row: ArchiveSearchResult) {
       detailController = undefined
     }
   }
+  if (current === detailVersion && archiveFocused.value) {
+    await nextTick()
+    if (current === detailVersion && archiveFocused.value) {
+      archiveHeading.value?.focus({ preventScroll: true })
+      detailRegion.value?.scrollIntoView?.({ block: 'start' })
+    }
+  }
 }
 
-function focusArchiveSection(section: string) {
+async function focusArchiveSection(requested: ArchiveTask) {
+  const section = props.archiveOnly && requested === 'comparison' ? 'records' : requested
+  if (props.archiveOnly) {
+    if (!archiveFocused.value || (section === 'repairs' && !canRepair.value)) return
+    const current = detailVersion
+    archiveTask.value = section
+    await nextTick()
+    if (current !== detailVersion || archiveTask.value !== section || !archiveFocused.value) return
+  }
   const target = detailRegion.value?.querySelector<HTMLElement>(`[data-archive-section="${section}"]`)
   if (!target) return
   target.focus({ preventScroll: true })
-  target.scrollIntoView({ block: 'start', behavior: 'auto' })
+  target.scrollIntoView?.({ block: 'start', behavior: 'auto' })
 }
 
 function retryArchive() {
@@ -566,6 +643,7 @@ onMounted(() => {
 <template>
   <MrrPageShell class="relation-workbench">
     <MrrPageHeader
+      v-if="!archiveFocused"
       class="mrr-workspace-header"
       title="病案工作台"
       :description="archiveOnly ? '按病案号、上架号或主档 ID 检索，核对影像与关联记录。' : '关联检查、影像完整性观察与修复预览集中查看。'"
@@ -678,10 +756,21 @@ onMounted(() => {
 
       <!-- 治理页仅在定位异常后显示结果，保留原筛选且不把病案编号写进 URL。 -->
       <el-tab-pane v-if="canReadQualitySamples && (archiveOnly || activeTab === 'archive' || searchCompleted || searchLoading || searchError)" :label="archiveOnly ? '病案核对' : '定位结果'" name="archive">
-        <div class="archive-stack archive-stack--workspace" :style="{ '--archive-rail-width': `${railWidth}px` }">
-          <div id="archive-search-pane" class="archive-search-rail" role="region" aria-label="病案检索及候选">
-            <MrrSectionCard body-padding="compact" title="查找病案" description="选择编号类型，查询病案主档及其跨表关系。">
-              <MrrFilterBar embedded labelled :focus-ring="false" layout="grid" class="archive-search-filter">
+        <div class="archive-stack archive-stack--workspace" :class="{ 'archive-standalone': archiveOnly }" :style="{ '--archive-rail-width': `${railWidth}px` }">
+          <div v-if="!archiveFocused" id="archive-search-pane" ref="archiveSearchRegion" class="archive-search-rail" role="region" aria-label="病案检索及候选">
+            <MrrSectionCard
+              :body-padding="archiveOnly ? 'normal' : 'compact'"
+              :title="archiveOnly ? undefined : '查找病案'"
+              :description="archiveOnly ? undefined : '选择编号类型，查询病案主档及其跨表关系。'"
+            >
+              <div v-if="archiveOnly" class="archive-lookup-intro">
+                <div>
+                  <h2>开始病案核对</h2>
+                  <p>同一病案号可能对应多次住院，请核对上架号和主档 ID。</p>
+                </div>
+                <MrrIllustration variant="archive" />
+              </div>
+              <MrrFilterBar embedded labelled :focus-ring="false" :layout="archiveOnly ? 'inline' : 'grid'" class="archive-search-filter">
                 <div class="mrr-filter-field mrr-filter-field--code">
                   <label for="relation-search-type">查询类型</label>
                   <el-select id="relation-search-type" v-model="searchType" aria-label="查询类型">
@@ -700,19 +789,50 @@ onMounted(() => {
                   </MrrFilterActionButton>
                 </template>
               </MrrFilterBar>
+              <div v-if="archiveOnly && mockExamples.length && !searchLoading && !searchCompleted && !searchError" class="archive-examples" role="group" aria-label="合成演示病案">
+                <span>合成示例</span>
+                <el-button v-for="example in mockExamples" :key="example.bah" text @click="tryExample(example.bah)">
+                  {{ example.title }} · {{ example.bah }}
+                </el-button>
+              </div>
             </MrrSectionCard>
             <MrrSectionCard v-if="searchLoading || searchCompleted || searchError" body-padding="compact" title="病案主档候选" :description="searchCompleted ? `本次返回 ${searchResults.length} 条，最多 20 条` : '按编号检索后选择病案'">
+              <p v-if="archiveOnly && detailLoading && selectedArchive" class="archive-detail-status" role="status">
+                正在加载病案主档 #{{ selectedArchive.id }} 的关系…
+              </p>
+              <AppError v-else-if="archiveOnly && detailError" message="病案关系加载失败，请重试" @retry="retryArchive" />
               <AppLoading v-if="searchLoading" />
               <AppError v-else-if="searchError" message="病案查询失败，请重试" @retry="searchArchives()" />
-              <AppEmpty v-else-if="!searchResults.length" size="compact" :description="searchCompleted ? '当前条件未找到病案主档' : '等待检索'" />
+              <AppEmpty v-else-if="!searchResults.length" size="compact" :description="searchCompleted ? '当前条件未找到病案主档' : '等待检索'">
+                <template v-if="archiveOnly" #detail>
+                  <el-button @click="focusSearch">
+                    返回检索
+                  </el-button>
+                </template>
+              </AppEmpty>
               <div v-else class="archive-candidates">
-                <button v-for="candidate in searchResults" :key="candidate.id" type="button" class="archive-candidate" :aria-pressed="selectedArchive?.id === candidate.id" :aria-label="`查看病案主档 ${candidate.id} 的关系`" @click="openArchive(candidate)">
-                  <span class="candidate-heading"><strong>{{ candidate.bah || '未记录病案号' }}</strong><small>#{{ candidate.id }}</small></span>
+                <button
+                  v-for="candidate in searchResults" :key="candidate.id"
+                  type="button" class="archive-candidate" :data-candidate-id="candidate.id"
+                  :aria-pressed="selectedArchive?.id === candidate.id"
+                  :aria-label="`查看病案主档 ${candidate.id} 的关系`"
+                  :aria-describedby="archiveOnly ? `archive-shelf-${candidate.id} archive-match-${candidate.id}` : undefined"
+                  @click="openArchive(candidate)"
+                >
+                  <span class="candidate-heading">
+                    <strong><template v-if="archiveOnly && candidate.bah">病案号 </template><span>{{ candidate.bah || '未记录病案号' }}</span></strong>
+                    <small>{{ archiveOnly ? '主档 ' : '' }}#{{ candidate.id }}</small>
+                  </span>
+                  <span v-if="archiveOnly" class="candidate-heading">
+                    <strong :id="`archive-shelf-${candidate.id}`">上架号 <span>{{ candidate.sjh || '—' }}</span></strong>
+                    <small>{{ candidate.scanCount ?? '未知' }} 张扫描</small>
+                  </span>
                   <span>历史登记：{{ candidate.patientName || '未记录姓名' }} · {{ candidate.department || '—' }}</span>
-                  <small>上架号 {{ candidate.sjh || '—' }} · {{ candidate.scanCount ?? '未知' }} 张扫描</small>
-                  <el-tag size="small" effect="plain" :type="candidate.matchType === 'EXACT' ? 'success' : 'warning'">
-                    {{ candidate.matchType === 'EXACT' ? '精确匹配' : candidate.matchType === 'IMPLICIT_SHELF' ? '低位病案号匹配' : '格式差异' }}
+                  <small v-if="!archiveOnly">上架号 {{ candidate.sjh || '—' }} · {{ candidate.scanCount ?? '未知' }} 张扫描</small>
+                  <el-tag :id="archiveOnly ? `archive-match-${candidate.id}` : undefined" size="small" effect="plain" :type="candidate.matchType === 'EXACT' ? 'success' : 'warning'">
+                    {{ matchLabel(candidate.matchType) }}
                   </el-tag>
+                  <FaIcon v-if="archiveOnly" name="i-lucide:chevron-right" aria-hidden="true" />
                 </button>
               </div>
               <el-button
@@ -725,38 +845,88 @@ onMounted(() => {
             </MrrSectionCard>
           </div>
 
-          <MrrResizeHandle ref="railDivider" v-model="railWidth" class="archive-rail-divider" :min="220" :max="360" :default-width="260" label="调整检索栏宽度" controls="archive-search-pane" />
+          <MrrResizeHandle v-if="!archiveOnly" ref="railDivider" v-model="railWidth" class="archive-rail-divider" :min="220" :max="360" :default-width="260" label="调整检索栏宽度" controls="archive-search-pane" />
 
-          <div ref="detailRegion" v-loading="detailLoading" class="archive-detail-stack" :aria-busy="detailLoading">
+          <div v-if="!archiveOnly || archiveFocused" ref="detailRegion" v-loading="detailLoading" class="archive-detail-stack" :aria-busy="detailLoading">
             <p v-if="detailLoading && selectedArchive" class="archive-detail-status" role="status">
               正在加载病案主档 #{{ selectedArchive.id }} 的关系…
             </p>
             <AppError v-else-if="detailError" message="病案关系加载失败，请重试" @retry="retryArchive" />
             <template v-else-if="relationDetail">
-              <MrrSectionCard class="section-card archive-header-card">
+              <MrrSectionCard class="section-card archive-header-card" :body-padding="archiveOnly ? 'none' : 'normal'">
+                <h1 v-if="archiveOnly" class="sr-only">
+                  病案工作台
+                </h1>
                 <div class="archive-header">
-                  <div>
-                    <span class="archive-header__id">病案主档 #{{ relationDetail.archive.id }}</span>
-                    <h3>{{ relationDetail.archive.patientName || '未记录登记姓名' }}</h3>
+                  <div class="archive-header__identity">
+                    <div class="archive-header__title">
+                      <h3 ref="archiveHeading" class="mrr-focus-surface" :tabindex="archiveFocused ? -1 : undefined">
+                        {{ relationDetail.archive.patientName || '未记录登记姓名' }}
+                      </h3>
+                      <span class="archive-header__id">病案主档 #{{ relationDetail.archive.id }}</span>
+                      <el-tag v-if="!archiveOnly" type="info" effect="plain">
+                        旧主档兼容属性
+                      </el-tag>
+                      <MrrStatusTag
+                        v-if="archiveOnly && selectedArchive?.matchType && selectedArchive.matchType !== 'EXACT'"
+                        :label="matchLabel(selectedArchive.matchType)"
+                        tone="warning"
+                      />
+                    </div>
                     <p>
-                      病案号（BAH）：{{ relationDetail.archive.bah || '—' }} ·
-                      上架号（SJH）：{{ relationDetail.archive.sjh || '—' }} ·
-                      登记科室：{{ relationDetail.archive.department || '—' }}
+                      <span>病案号（BAH）：{{ relationDetail.archive.bah || '—' }}</span>
+                      <span>上架号（SJH）：{{ relationDetail.archive.sjh || '—' }}</span>
+                      <span v-if="!archiveOnly">登记科室：{{ relationDetail.archive.department || '—' }}</span>
                     </p>
                   </div>
-                  <div class="flex flex-wrap items-center gap-2">
-                    <el-tag type="info" effect="plain">
-                      旧主档兼容属性
-                    </el-tag>
-                    <router-link v-if="hasPermission('record:read') && selectedArchive?.sjh && /^\d{4,}$/.test(selectedArchive.sjh)" class="el-button" :to="{ path: '/archive', query: { sjh: selectedArchive.sjh } }">
-                      浏览影像
-                    </router-link>
-                  </div>
+                  <el-button v-if="archiveFocused" text @click="changeArchive">
+                    <FaIcon name="i-lucide:arrow-left-right" aria-hidden="true" />更换病案
+                  </el-button>
+                  <router-link v-if="hasPermission('record:read') && selectedArchive?.sjh && /^\d{4,}$/.test(selectedArchive.sjh)" class="el-button" :to="{ path: '/archive', query: { sjh: selectedArchive.sjh } }">
+                    浏览影像
+                  </router-link>
+                </div>
+                <div class="archive-task-bar">
+                  <nav class="archive-section-nav" aria-label="病案详情分区">
+                    <el-button
+                      v-for="task in archiveTasks" :key="task.key"
+                      :aria-pressed="archiveOnly ? archiveTask === task.key : undefined"
+                      :type="archiveTask === task.key ? 'primary' : undefined"
+                      :text="archiveOnly"
+                      @click="focusArchiveSection(task.key)"
+                    >
+                      {{ task.label }}
+                    </el-button>
+                  </nav>
+                  <MrrWorkspaceSwitch v-if="archiveFocused" workspace="relations" current="/archive-workbench" />
                 </div>
               </MrrSectionCard>
 
+              <section
+                v-if="archiveOnly && (relationDetail.warnings?.length || (!showArchiveRecords && archiveReviewNotes.length))"
+                class="archive-review-notices" aria-label="病案核对提醒"
+              >
+                <FaIcon name="i-lucide:triangle-alert" aria-hidden="true" />
+                <template v-if="!showArchiveRecords && archiveReviewNotes.length">
+                  <span>{{ archiveReviewNotes.join(' · ') }}</span>
+                  <el-button link type="primary" @click="focusArchiveSection('records')">
+                    核对资料
+                  </el-button>
+                </template>
+                <span v-for="(warning, index) in relationDetail.warnings" :key="index" role="alert">{{ warning }}</span>
+              </section>
+
+              <section
+                v-if="archiveOnly" v-show="showArchiveRecords"
+                data-archive-section="records" tabindex="-1" class="archive-record-identity mrr-focus-surface" aria-label="病案资料分区"
+              >
+                <span>登记科室：{{ relationDetail.archive.department || '—' }}</span>
+                <span>旧主档兼容属性</span>
+                <MrrStatusTag v-if="selectedArchive?.matchType === 'EXACT'" :label="matchLabel(selectedArchive.matchType)" tone="success" />
+              </section>
+
               <!-- 五个计数只是关系概况，用卡内摘要块；原来是五张带外框的 el-card，与下方真正的分区卡同一层级。 -->
-              <section class="relation-count-grid mrr-stat-strip" aria-label="记录观测概况">
+              <section v-show="showArchiveRecords" class="relation-count-grid mrr-stat-strip" aria-label="记录观测概况">
                 <div class="mrr-stat-tile">
                   <span class="mrr-stat-tile__label">统计记录样本</span>
                   <strong class="mrr-stat-tile__value">{{ relationDetail.statistics.length }}</strong>
@@ -771,15 +941,15 @@ onMounted(() => {
                 </div>
                 <div class="mrr-stat-tile">
                   <span class="mrr-stat-tile__label">有效关联扫描行</span>
-                  <strong class="mrr-stat-tile__value">{{ formatNumber(relationDetail.scanSummary.activeCount) }}</strong>
+                  <strong class="mrr-stat-tile__value">{{ formatScanCount(relationDetail.scanSummary?.activeCount) }}</strong>
                 </div>
                 <div class="mrr-stat-tile">
                   <span class="mrr-stat-tile__label">未关联候选扫描行</span>
-                  <strong class="mrr-stat-tile__value">{{ formatNumber(relationDetail.scanSummary.unlinkedCandidateCount) }}</strong>
+                  <strong class="mrr-stat-tile__value">{{ formatScanCount(relationDetail.scanSummary?.unlinkedCandidateCount) }}</strong>
                 </div>
               </section>
 
-              <section class="page-review" aria-label="页码复核">
+              <section v-show="showArchiveRecords" class="page-review" aria-label="页码复核">
                 <strong>页码复核</strong>
                 <template v-if="pageReview">
                   <MrrStatusTag :tone="pageReview.missing ? 'warning' : 'info'" :label="`空页码 ${formatNumber(pageReview.missing)} 行`" />
@@ -792,43 +962,28 @@ onMounted(() => {
                 </el-button>
               </section>
 
-              <el-alert
-                v-for="warning in relationDetail.warnings"
-                :key="warning"
-                :title="warning"
-                type="warning"
-                :closable="false"
-                show-icon
-              />
+              <template v-if="!archiveOnly">
+                <el-alert
+                  v-for="warning in relationDetail.warnings"
+                  :key="warning"
+                  :title="warning"
+                  type="warning"
+                  :closable="false"
+                  show-icon
+                />
+              </template>
 
-              <nav class="archive-section-nav" aria-label="病案详情分区">
-                <el-button v-if="hasPermission('system:read') && hasPermission('record:read')" @click="focusArchiveSection('images')">
-                  影像核对
-                </el-button>
-                <el-button v-if="hasPermission('system:read') && hasPermission('record:read')" @click="focusArchiveSection('manifest')">
-                  文件完整性
-                </el-button>
-                <el-button v-if="canRepair" @click="focusArchiveSection('repairs')">
-                  修复工单
-                </el-button>
-                <el-button @click="focusArchiveSection('comparison')">
-                  字段对比
-                </el-button>
-                <el-button @click="focusArchiveSection('records')">
-                  关联记录
-                </el-button>
-              </nav>
-              <section v-if="selectedArchive && hasPermission('system:read') && hasPermission('record:read')" class="mrr-focus-surface" data-archive-section="images" tabindex="-1" aria-label="影像核对分区">
-                <ArchiveScanInspector :key="`scan-${selectedArchive.id}`" :archive-id="selectedArchive.id" />
+              <section v-if="selectedArchive && hasPermission('system:read') && hasPermission('record:read')" v-show="!archiveOnly || archiveTask === 'images'" class="mrr-focus-surface" data-archive-section="images" tabindex="-1" aria-label="影像核对分区">
+                <ArchiveScanInspector :key="`scan-${selectedArchive.id}`" :archive-id="selectedArchive.id" :compact="archiveOnly" />
               </section>
-              <section v-if="selectedArchive && hasPermission('system:read') && hasPermission('record:read')" class="mrr-focus-surface" data-archive-section="manifest" tabindex="-1" aria-label="文件完整性分区">
+              <section v-if="selectedArchive && hasPermission('system:read') && hasPermission('record:read')" v-show="!archiveOnly || archiveTask === 'manifest'" class="mrr-focus-surface" data-archive-section="manifest" tabindex="-1" aria-label="文件完整性分区">
                 <ArchiveManifestCard :key="selectedArchive.id" :archive-id="selectedArchive.id" />
               </section>
-              <section v-if="selectedArchive && canRepair" class="mrr-focus-surface" data-archive-section="repairs" tabindex="-1" aria-label="修复工单分区">
+              <section v-if="selectedArchive && canRepair" v-show="!archiveOnly || archiveTask === 'repairs'" class="mrr-focus-surface" data-archive-section="repairs" tabindex="-1" aria-label="修复工单分区">
                 <RepairOrderPanel :key="`repair-${selectedArchive.id}`" :archive-id="selectedArchive.id" />
               </section>
 
-              <MrrSectionCard data-archive-section="comparison" tabindex="-1" class="section-card mrr-focus-surface" title="跨表字段对比" description="仅比较各来源首条返回记录，不代表全量一致或权威来源；登记页数与有效扫描行数仅供参考。">
+              <MrrSectionCard v-show="showArchiveRecords" :data-archive-section="archiveOnly ? undefined : 'comparison'" :tabindex="archiveOnly ? undefined : -1" class="section-card mrr-focus-surface" title="跨表字段对比" description="仅比较各来源首条返回记录，不代表全量一致或权威来源；登记页数与有效扫描行数仅供参考。">
                 <el-table :data="visibleComparisons" stripe>
                   <el-table-column v-bind="tableSequenceColumn()" />
                   <el-table-column prop="field" label="字段" width="120" />
@@ -844,77 +999,79 @@ onMounted(() => {
                 </el-table>
               </MrrSectionCard>
 
-              <el-tabs data-archive-section="records" tabindex="-1" class="detail-tabs mrr-focus-surface" type="border-card" @keydown="handleContentTabKey">
-                <el-tab-pane :label="`统计记录 (${relationDetail.statistics.length})`">
-                  <el-table :data="relationDetail.statistics" max-height="420">
-                    <el-table-column v-bind="tableSequenceColumn()" />
-                    <el-table-column prop="id" label="ID" width="90" />
-                    <el-table-column prop="relationMode" label="关联方式" width="130" />
-                    <el-table-column prop="bah" label="BAH" width="120" />
-                    <el-table-column prop="sjh" label="SJH" width="120" />
-                    <el-table-column prop="patientName" label="登记姓名" width="120" />
-                    <el-table-column prop="department" label="登记科室" min-width="140" />
-                    <el-table-column prop="pages" label="登记页数" width="90" />
-                  </el-table>
-                </el-tab-pane>
-                <el-tab-pane label="患者住院记录">
-                  <MrrSectionCard title="患者外键关联" :description="linkedPatient ? '按 archive_id 精确读取；外键存在不等于权威材料或访问授权已核实。' : '不会使用同病案号样本补齐正式关联。'">
-                    <p v-if="!linkedPatient" class="mrr-muted-text" role="status">
-                      {{ patientLinkLabel === '未关联' ? '尚无患者外键关联' : patientLinkLabel === '关联冲突' ? '患者外键关联存在冲突，未选择任何患者记录' : '当前服务未提供可确认的外键关联状态' }}
-                    </p>
-                    <el-table v-else :data="[linkedPatient]" stripe>
-                      <el-table-column prop="id" label="来源 ID" width="100" />
-                      <el-table-column prop="bah" label="BAH" min-width="120" />
-                      <el-table-column prop="sjh" label="SJH" min-width="120" />
-                      <el-table-column prop="name" label="姓名" min-width="110" />
-                      <el-table-column prop="ruyuan" label="入院日期" min-width="120" />
-                      <el-table-column prop="department" label="科室" min-width="140" />
-                    </el-table>
-                  </MrrSectionCard>
-                  <MrrSectionCard :title="`同病案号患者样本 (${relationDetail.patients.length})`" description="仅按 BAH 读取有限样本，不能确认本次住院，也不表示正式外键关联。">
-                    <p v-if="relationDetail.patientRelation?.candidateTruncated" class="mrr-muted-text">
-                      样本达到50条上限，不代表全部候选。
-                    </p>
-                    <el-table :data="relationDetail.patients" max-height="420">
+              <section v-show="showArchiveRecords" :data-archive-section="archiveOnly ? undefined : 'records'" :tabindex="archiveOnly ? undefined : -1" class="mrr-focus-surface" aria-label="关联记录分区">
+                <el-tabs class="detail-tabs" type="border-card" @keydown="handleContentTabKey">
+                  <el-tab-pane :label="`统计记录 (${relationDetail.statistics.length})`">
+                    <el-table :data="relationDetail.statistics" max-height="420">
                       <el-table-column v-bind="tableSequenceColumn()" />
                       <el-table-column prop="id" label="ID" width="90" />
-                      <el-table-column label="匹配范围" width="130">
-                        <template #default>
-                          同BAH样本
-                        </template>
-                      </el-table-column>
+                      <el-table-column prop="relationMode" label="关联方式" width="130" />
                       <el-table-column prop="bah" label="BAH" width="120" />
-                      <el-table-column prop="name" label="姓名" width="120" />
-                      <el-table-column prop="idcard" label="患者标识" min-width="170" show-overflow-tooltip />
-                      <el-table-column prop="department" label="科室" min-width="130" />
-                      <el-table-column prop="bingqu" label="病区" min-width="120" />
-                      <el-table-column prop="chuangwei" label="床位" width="100" />
+                      <el-table-column prop="sjh" label="SJH" width="120" />
+                      <el-table-column prop="patientName" label="登记姓名" width="120" />
+                      <el-table-column prop="department" label="登记科室" min-width="140" />
+                      <el-table-column prop="pages" label="登记页数" width="90" />
                     </el-table>
-                  </MrrSectionCard>
-                </el-tab-pane>
-                <el-tab-pane :label="`装箱记录 (${relationDetail.boxes.length})`">
-                  <el-table :data="relationDetail.boxes" max-height="420">
-                    <el-table-column v-bind="tableSequenceColumn()" />
-                    <el-table-column prop="id" label="ID" width="90" />
-                    <el-table-column prop="relationMode" label="关联方式" width="130" />
-                    <el-table-column prop="boxNo" label="实际箱号" min-width="130" />
-                    <el-table-column prop="expectedBoxNo" label="预期箱号" min-width="130" />
-                    <el-table-column prop="status" label="状态" width="110" />
-                    <el-table-column prop="remark" label="备注" min-width="180" show-overflow-tooltip />
-                  </el-table>
-                </el-tab-pane>
-                <el-tab-pane :label="`扫描样本 (${relationDetail.scanSamples.length})`">
-                  <el-table :data="relationDetail.scanSamples" max-height="420">
-                    <el-table-column v-bind="tableSequenceColumn()" />
-                    <el-table-column prop="id" label="ID" width="100" />
-                    <el-table-column prop="pages" label="页码" width="90" />
-                    <el-table-column prop="filename" label="文件名" min-width="180" show-overflow-tooltip />
-                    <el-table-column prop="btype" label="类型" width="90" />
-                    <el-table-column prop="migrationStatus" label="迁移状态" width="130" />
-                    <el-table-column prop="hasOss" label="OSS 地址" width="100" />
-                  </el-table>
-                </el-tab-pane>
-              </el-tabs>
+                  </el-tab-pane>
+                  <el-tab-pane label="患者住院记录">
+                    <MrrSectionCard title="患者外键关联" :description="linkedPatient ? '按 archive_id 精确读取；外键存在不等于权威材料或访问授权已核实。' : '不会使用同病案号样本补齐正式关联。'">
+                      <p v-if="!linkedPatient" class="mrr-muted-text" role="status">
+                        {{ patientLinkLabel === '未关联' ? '尚无患者外键关联' : patientLinkLabel === '关联冲突' ? '患者外键关联存在冲突，未选择任何患者记录' : '当前服务未提供可确认的外键关联状态' }}
+                      </p>
+                      <el-table v-else :data="[linkedPatient]" stripe>
+                        <el-table-column prop="id" label="来源 ID" width="100" />
+                        <el-table-column prop="bah" label="BAH" min-width="120" />
+                        <el-table-column prop="sjh" label="SJH" min-width="120" />
+                        <el-table-column prop="name" label="姓名" min-width="110" />
+                        <el-table-column prop="ruyuan" label="入院日期" min-width="120" />
+                        <el-table-column prop="department" label="科室" min-width="140" />
+                      </el-table>
+                    </MrrSectionCard>
+                    <MrrSectionCard :title="`同病案号患者样本 (${relationDetail.patients.length})`" description="仅按 BAH 读取有限样本，不能确认本次住院，也不表示正式外键关联。">
+                      <p v-if="relationDetail.patientRelation?.candidateTruncated" class="mrr-muted-text">
+                        样本达到50条上限，不代表全部候选。
+                      </p>
+                      <el-table :data="relationDetail.patients" max-height="420">
+                        <el-table-column v-bind="tableSequenceColumn()" />
+                        <el-table-column prop="id" label="ID" width="90" />
+                        <el-table-column label="匹配范围" width="130">
+                          <template #default>
+                            同BAH样本
+                          </template>
+                        </el-table-column>
+                        <el-table-column prop="bah" label="BAH" width="120" />
+                        <el-table-column prop="name" label="姓名" width="120" />
+                        <el-table-column prop="idcard" label="患者标识" min-width="170" show-overflow-tooltip />
+                        <el-table-column prop="department" label="科室" min-width="130" />
+                        <el-table-column prop="bingqu" label="病区" min-width="120" />
+                        <el-table-column prop="chuangwei" label="床位" width="100" />
+                      </el-table>
+                    </MrrSectionCard>
+                  </el-tab-pane>
+                  <el-tab-pane :label="`装箱记录 (${relationDetail.boxes.length})`">
+                    <el-table :data="relationDetail.boxes" max-height="420">
+                      <el-table-column v-bind="tableSequenceColumn()" />
+                      <el-table-column prop="id" label="ID" width="90" />
+                      <el-table-column prop="relationMode" label="关联方式" width="130" />
+                      <el-table-column prop="boxNo" label="实际箱号" min-width="130" />
+                      <el-table-column prop="expectedBoxNo" label="预期箱号" min-width="130" />
+                      <el-table-column prop="status" label="状态" width="110" />
+                      <el-table-column prop="remark" label="备注" min-width="180" show-overflow-tooltip />
+                    </el-table>
+                  </el-tab-pane>
+                  <el-tab-pane :label="`扫描样本 (${relationDetail.scanSamples.length})`">
+                    <el-table :data="relationDetail.scanSamples" max-height="420">
+                      <el-table-column v-bind="tableSequenceColumn()" />
+                      <el-table-column prop="id" label="ID" width="100" />
+                      <el-table-column prop="pages" label="页码" width="90" />
+                      <el-table-column prop="filename" label="文件名" min-width="180" show-overflow-tooltip />
+                      <el-table-column prop="btype" label="类型" width="90" />
+                      <el-table-column prop="migrationStatus" label="迁移状态" width="130" />
+                      <el-table-column prop="hasOss" label="OSS 地址" width="100" />
+                    </el-table>
+                  </el-tab-pane>
+                </el-tabs>
+              </section>
             </template>
             <MrrSectionCard v-else-if="!searchLoading" class="archive-start-card" title="病案详情" description="选择病案后在此核对相关信息">
               <div class="archive-start-content" role="status">
@@ -1156,6 +1313,7 @@ onMounted(() => {
 
 .archive-header {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--mrr-space-3);
   align-items: center;
   justify-content: space-between;
@@ -1208,8 +1366,8 @@ p {
   min-width: 0;
 }
 
-/* The standalone workspace keeps search context beside the current record. */
-.archive-stack--workspace {
+/* 关系总览保留可调整的检索栏；独立工作台每次只显示查找或核对。 */
+.archive-stack--workspace:not(.archive-standalone) {
   grid-template-columns: minmax(220px, min(var(--archive-rail-width, 260px), 34%)) 12px minmax(0, 1fr);
   gap: 0;
   align-items: start;
@@ -1386,10 +1544,9 @@ p {
   display: flex;
   flex-wrap: wrap;
   gap: var(--mrr-space-2);
-  padding: var(--mrr-space-2);
-  background: var(--mrr-muted);
-  border: 1px solid var(--mrr-border);
-  border-radius: var(--mrr-radius-card);
+  padding-top: var(--mrr-space-3);
+  margin-top: var(--mrr-space-3);
+  border-top: 1px solid var(--mrr-border);
 }
 
 .archive-section-nav :deep(.el-button + .el-button) {
@@ -1406,7 +1563,7 @@ p {
     display: none;
   }
 
-  .archive-stack--workspace {
+  .archive-stack--workspace:not(.archive-standalone) {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--mrr-space-3);
   }
@@ -1448,19 +1605,31 @@ p {
   color: var(--mrr-muted-foreground);
 }
 
-.archive-header > div { min-width: 0; overflow-wrap: anywhere; }
+.archive-header__identity {
+  flex: 1 1 24rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 
-.archive-header { flex-wrap: wrap; }
+.archive-header__title,
+.archive-header p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2);
+  align-items: center;
+}
 
 .archive-header h3 {
-  margin: var(--mrr-space-1) 0;
+  margin: 0;
   font-size: var(--mrr-font-size-title-compact);
   font-weight: 650;
   line-height: 1.3;
 }
 
 .archive-header p {
-  margin-bottom: 0;
+  gap: var(--mrr-space-1) var(--mrr-space-4);
+  margin: var(--mrr-space-2) 0 0;
+  font-variant-numeric: tabular-nums;
   color: var(--mrr-muted-foreground);
 }
 
@@ -1525,6 +1694,262 @@ p {
   .archive-stack--workspace .relation-count-grid .mrr-stat-tile__label {
     overflow-wrap: anywhere;
     white-space: normal;
+  }
+}
+
+.archive-standalone .archive-search-rail {
+  width: min(100%, 920px);
+  margin: clamp(var(--mrr-space-5), 8vh, 96px) auto 0;
+}
+
+.archive-lookup-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--mrr-space-3);
+  align-items: center;
+  margin-bottom: var(--mrr-space-5);
+}
+
+.archive-lookup-intro h2 {
+  margin: 0;
+  font-size: var(--mrr-font-size-title-compact);
+  font-weight: 650;
+}
+
+.archive-lookup-intro p {
+  margin: var(--mrr-space-1) 0 0;
+  color: var(--mrr-muted-foreground);
+}
+
+.archive-lookup-intro :deep(svg) {
+  width: 84px;
+  height: 56px;
+}
+
+.archive-standalone .archive-search-filter .mrr-filter-field--keyword {
+  max-width: 100%;
+}
+
+.archive-standalone .archive-search-filter:not(.mrr-filter-bar--narrow) :deep(.mrr-filter-bar__commands) {
+  flex: none;
+}
+
+.archive-standalone .archive-search-filter.mrr-filter-bar--narrow :deep(.mrr-filter-bar__fields) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.archive-standalone .archive-examples {
+  justify-content: flex-start;
+  padding: var(--mrr-space-3) 0 0;
+  margin-top: var(--mrr-space-5);
+  border-top: 1px solid var(--mrr-border);
+}
+
+.archive-standalone .archive-candidates {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--mrr-space-1);
+  max-height: none;
+}
+
+.archive-standalone .archive-candidate {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.6fr) 100px 20px;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  padding: var(--mrr-space-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.archive-standalone .candidate-heading {
+  flex-direction: column;
+  gap: var(--mrr-space-1);
+}
+
+.archive-standalone .candidate-heading strong {
+  font-size: var(--mrr-font-size-md);
+  color: var(--mrr-foreground);
+}
+
+.archive-standalone .candidate-heading strong span {
+  display: inline-block;
+  max-width: 100%;
+}
+
+.archive-standalone .candidate-heading small {
+  font-size: var(--mrr-font-size-sm);
+}
+
+.archive-review-notices,
+.archive-record-identity {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-1) var(--mrr-space-3);
+  align-items: center;
+  min-width: 0;
+  font-size: var(--mrr-font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.archive-review-notices {
+  padding-inline: var(--mrr-space-3);
+  color: var(--mrr-tone-warning-ink);
+}
+
+.archive-review-notices > span {
+  min-width: 0;
+}
+
+.archive-standalone .archive-detail-stack {
+  gap: var(--mrr-space-3);
+  scroll-margin-top: calc(var(--g-page-sticky-start, 0px) + var(--mrr-space-3));
+}
+
+.archive-standalone .archive-header,
+.archive-standalone .archive-task-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--mrr-space-3) var(--mrr-card-inset);
+}
+
+.archive-standalone .archive-header__identity {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-1) var(--mrr-space-6);
+  align-items: center;
+}
+
+.archive-standalone .archive-header h3:focus {
+  outline-offset: var(--mrr-space-1);
+  border-radius: var(--mrr-radius-sm);
+}
+
+.archive-standalone .archive-header p {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--mrr-font-size-sm);
+}
+
+.archive-standalone .archive-task-bar {
+  padding-block: var(--mrr-space-1);
+  border-top: 1px solid var(--mrr-border);
+}
+
+.archive-standalone .archive-section-nav {
+  gap: var(--mrr-space-3);
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.archive-standalone .archive-section-nav :deep(.el-button) {
+  position: relative;
+  padding-inline: var(--mrr-space-2);
+  font-size: var(--mrr-font-size-md);
+}
+
+.archive-standalone .archive-section-nav :deep([aria-pressed="true"]) {
+  font-weight: var(--mrr-font-weight-label);
+  color: var(--mrr-tone-primary-ink);
+}
+
+.archive-standalone .archive-section-nav :deep([aria-pressed="true"]::after) {
+  position: absolute;
+  right: var(--mrr-space-2);
+  bottom: calc(-1 * var(--mrr-space-1));
+  left: var(--mrr-space-2);
+  height: 2px;
+  content: "";
+  background: currentcolor;
+}
+
+.archive-standalone .relation-count-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2) var(--mrr-space-6);
+  padding-inline: var(--mrr-space-3);
+}
+
+.archive-standalone .relation-count-grid .mrr-stat-tile {
+  display: flex;
+  gap: var(--mrr-space-2);
+  align-items: baseline;
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+
+.archive-standalone .relation-count-grid .mrr-stat-tile__value {
+  margin: 0;
+  font-size: var(--mrr-font-size-md);
+}
+
+.archive-standalone .page-review {
+  padding: 0 var(--mrr-space-3);
+  background: transparent;
+}
+
+@media (min-width: 1100px) and (min-height: 720px) {
+  .archive-standalone .archive-header-card {
+    position: sticky;
+    top: var(--g-page-sticky-start, 0);
+    z-index: var(--mrr-z-sticky);
+  }
+
+  .archive-standalone [data-archive-section] {
+    scroll-margin-top: calc(var(--g-page-sticky-start, 0px) + 160px);
+  }
+}
+
+@media (max-width: 760px) {
+  .archive-standalone .archive-search-rail {
+    margin-top: 0;
+  }
+
+  .archive-lookup-intro :deep(svg) {
+    width: 56px;
+    height: 40px;
+  }
+
+  .archive-standalone .archive-candidate {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .archive-standalone .archive-candidate > :last-child {
+    display: none;
+  }
+
+  .archive-standalone .page-review,
+  .archive-standalone .relation-count-grid {
+    column-gap: var(--mrr-space-3);
+    padding-inline: 0;
+  }
+
+  .archive-standalone .archive-header,
+  .archive-standalone .archive-task-bar {
+    gap: var(--mrr-space-2);
+    padding-inline: var(--mrr-card-inset-compact);
+  }
+
+  .archive-standalone .archive-section-nav {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+    gap: var(--mrr-space-1);
+    width: 100%;
+  }
+
+  .archive-standalone .archive-task-bar {
+    justify-content: center;
+    padding-block: var(--mrr-space-2);
+  }
+
+  .archive-standalone .archive-section-nav :deep(.el-button) {
+    min-height: 44px;
+  }
+
+  .archive-standalone .archive-section-nav :deep([aria-pressed="true"]::after) {
+    bottom: 0;
   }
 }
 </style>

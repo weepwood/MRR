@@ -6,6 +6,8 @@
  * 登录页据此展示离线提示，不影响其他登录流程。
  */
 
+import { getRequest } from '../index'
+
 export interface ClientEnvironmentPayload {
   clientIp: string
   ipVersion: string
@@ -64,10 +66,9 @@ export function describeIpVersion(ipVersion: string): string {
 export async function getPublicClientEnvironment(): Promise<ClientEnvironmentProbe> {
   const startedAt = nowMs()
   try {
-    const { getRequest } = await import('../index')
     const response = await getRequest<Record<string, unknown>>('/api/v1/public/config/client-environment', {
       skipGlobalError: true,
-    } as any)
+    })
     return {
       reachable: true,
       latencyMs: Math.round(nowMs() - startedAt),

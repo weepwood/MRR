@@ -135,10 +135,11 @@ class HttpArchiveImageSourceTest {
             String base = "http://127.0.0.1:" + server.getAddress().getPort();
             bad.setBaseUrl(base + "/bad/");
             good.setBaseUrl(base + "/ok/");
-            properties.setHttpNodes(Map.of("bad", bad, "good", good));
+            // 节点名避免使用纯十六进制字符，防止与随机 circuitId(UUID) 子串撞车导致偶发失败。
+            properties.setHttpNodes(Map.of("broken-node", bad, "healthy-node", good));
             var source = new HttpArchiveImageSource(properties);
             var image = new PathDO();
-            image.setSourceType("HTTP"); image.setSourceNode("bad"); image.setSourceRef("synthetic.png");
+            image.setSourceType("HTTP"); image.setSourceNode("broken-node"); image.setSourceRef("synthetic.png");
             for (int i = 0; i < 3; i++) {
                 org.assertj.core.api.Assertions.assertThatThrownBy(() -> source.open(image))
                         .isInstanceOf(SourceHttpStatusException.class);
@@ -147,8 +148,8 @@ class HttpArchiveImageSourceTest {
                     .isInstanceOf(SourceNodeCircuit.CircuitOpen.class);
             assertThat(requests.get()).isEqualTo(3);
             assertThat(source.runtimeSnapshot().toString()).contains("state=OPEN", "state=UNOBSERVED")
-                    .doesNotContain("bad", "good", "127.0.0.1");
-            image.setSourceNode("good");
+                    .doesNotContain("broken-node", "healthy-node", "127.0.0.1");
+            image.setSourceNode("healthy-node");
             try (var input = source.open(image)) { assertThat(input.readAllBytes()).containsExactly((byte)7); }
         } finally { server.stop(0); }
     }

@@ -29,3 +29,35 @@ class EngineeringDocsTest(unittest.TestCase):
             (root / "frontend-fantastic-admin/package.json").write_text(
                 '{"engines":{"node":"^24.15.0 || >=26.0.0"}}', encoding="utf-8")
             self.assertTrue(any("Node" in p for p in validate(root)))
+
+    def test_skill_routes_resolve_from_skill_and_reject_frozen_task_lists(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "VERSION").write_text("1.2.4", encoding="utf-8")
+            (root / "README.md").touch()
+            (root / "ROADMAP.md").touch()
+            skill = root / ".agents/skills/example/SKILL.md"
+            skill.parent.mkdir(parents=True)
+            frozen = root / "docs/product/ROADMAP.md"
+            frozen.parent.mkdir(parents=True)
+            frozen.touch()
+            skill.write_text("读取 docs/product/ROADMAP.md 和 [说明](missing.md)", encoding="utf-8")
+            problems = validate(root)
+            self.assertTrue(any("docs/product/ROADMAP.md" in p for p in problems))
+            self.assertTrue(any("missing.md" in p for p in problems))
+            skill.write_text("[任务](../../../ROADMAP.md) [外部](https://example.org)", encoding="utf-8")
+            self.assertEqual([], validate(root))
+
+    def test_detects_stale_release_note_link_and_feature_branch_recipe(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "VERSION").write_text("1.2.4", encoding="utf-8")
+            (root / "release-notes").mkdir()
+            (root / "release-notes/1.2.3.md").touch()
+            (root / "README.md").write_text("[说明](release-notes/1.2.3.md)", encoding="utf-8")
+            guide = root / "frontend-fantastic-admin/ENGINEERING.md"
+            guide.parent.mkdir()
+            guide.write_text("git switch -c codex/my-feature origin/main", encoding="utf-8")
+            problems = validate(root)
+            self.assertTrue(any("1.2.3" in p for p in problems))
+            self.assertTrue(any("ENGINEERING.md" in p for p in problems))

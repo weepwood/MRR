@@ -29,7 +29,7 @@ GitHub API 不可用时，生成器会自动降级为纯 Git 日志，不会阻�
 需要安装：
 
 - Git；
-- Node.js 20 或更高版本；
+- Node.js `^20.19.0` 或 `>=22.12.0`（VitePress 要求；仓库 `.node-version` 为 `24.15.0`）；
 - npm；
 - GitHub CLI，建议安装但不是强制要求。
 

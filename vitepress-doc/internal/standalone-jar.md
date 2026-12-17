@@ -19,7 +19,7 @@ Actuator 默认仍监听：
 
 ## 2. 下载与校验
 
-Release 中的单体 JAR包含：
+Release 中的单体 JAR 包含：
 
 ```text
 MRR-vX.Y.Z-standalone.jar
@@ -52,7 +52,7 @@ Write-Host 'SHA-256 校验通过'
 - 与医院环境匹配的图片来源配置；
 - 对日志和临时导出目录的读写权限。
 
-单体 JAR不包含数据库、Nginx、WinSW、医院密码、密钥或 OSS 凭据。
+单体 JAR 不包含数据库、Nginx、WinSW、医院密码、密钥或 OSS 凭据。
 
 ## 4. Windows 启动
 
@@ -148,13 +148,7 @@ Actuator 默认只允许本机访问。
 
 ### 数据库迁移
 
-启动日志应显示 Flyway 校验和迁移成功。当前主分支兼容上限为：
-
-```text
-20260723163000
-```
-
-该迁移会创建 `app.system_error_event` 并补充运行错误权限。
+启动日志应显示 Flyway 校验和迁移成功。当前兼容迁移上限以根目录 `release-baseline.json` 的 `maximumCompatibleMigration` 为准（当前为 `20261211120000`）。
 
 ### 业务抽样
 
@@ -198,11 +192,11 @@ server {
 
 如果实际经过多层反向代理、负载均衡或 IIS ARR，必须先确定每一跳的可信代理与请求头覆盖规则，再审查后端客户端 IP 解析；不能将此单层示例原样用于多级代理。尤其不能允许客户端直接向 JAR 的业务端口发送伪造转发头。
 
-页面和 `/api/**` 都由同一个 JAR处理，不需要再把前端静态目录单独配置到 Nginx。VitePress 用户手册、开发文档和运维指南不在 JAR 中，帮助中心入口应在“系统设置 → 帮助与文档”中指向独立文档服务。
+页面和 `/api/**` 都由同一个 JAR 处理，不需要再把前端静态目录单独配置到 Nginx。VitePress 用户手册、开发文档和运维指南不在 JAR 中，帮助中心入口应在“系统设置 → 帮助与文档”中指向独立文档服务。
 
 ## 10. 作为 Windows 服务运行
 
-单体 JAR本身没有内置服务管理器。可使用 WinSW、NSSM 或 Windows 任务计划程序，但正式长期运行更推荐使用仓库提供的 Windows 离线包，因为它已经包含：
+单体 JAR 本身没有内置服务管理器。可使用 WinSW、NSSM 或 Windows 任务计划程序，但正式长期运行更推荐使用仓库提供的 Windows 离线包，因为它已经包含：
 
 - WinSW；
 - Nginx；
@@ -215,7 +209,7 @@ server {
 
 1. 记录当前版本、Git Commit 和数据库迁移；
 2. 备份数据库和外部配置；
-3. 下载新 JAR与 `.sha256`；
+3. 下载新 JAR 与 `.sha256`；
 4. 校验摘要；
 5. 阅读 `release-baseline.json` 和更新说明；
 6. 停止旧进程；
@@ -226,7 +220,7 @@ server {
 当前基线（根目录 `release-baseline.json`）**禁止应用回滚**：`applicationRollback.allowed` 为 `false`，`backwardCompatibleWithPreviousApplication` 同样为 `false`。原因有两条，都不能绕过：
 
 - 会话撤销事实已持久化到独立表，回退到只在内存中维护撤销状态的旧应用，会让重启后已被撤销的 Token 重新有效；
-- Flyway 已推进到最高兼容迁移 `20261018102000`，旧应用不认识新增表结构（Token 撤销、日志明细、断点、错误投影等）。
+- Flyway 已推进到最高兼容迁移 `20261211120000`，旧应用不认识新增表结构（Token 撤销、日志明细、断点、错误投影、上架号证据与医疗审计等）。
 
 因此升级故障按**前向修复**处理：保留旧 JAR 仅用于排查对照，不要直接启动旧版本；确需回退时，必须同时恢复升级前的数据库备份、外部配置和完整应用目录，并重新验证 Flyway、健康检查和关键业务。OCR 与自动归类须先关闭并暂停批次，且不得撤销其后已完成的人工分类。
 
@@ -234,7 +228,7 @@ server {
 
 ### 启动后仍监听 18045
 
-可能运行的是普通后端 JAR或 Windows 离线包中的 JAR，而不是 Release 的 `-standalone.jar`。检查文件名和构建来源，也可以显式设置：
+可能运行的是普通后端 JAR 或 Windows 离线包中的 JAR，而不是 Release 的 `-standalone.jar`。检查文件名和构建来源，也可以显式设置：
 
 ```powershell
 $env:SERVER_PORT='8002'
@@ -242,7 +236,7 @@ $env:SERVER_PORT='8002'
 
 ### 页面 404，但 API 正常
 
-说明 JAR中没有正确内嵌前端，或者下载的不是单体 JAR。正式工作流会验证：
+说明 JAR 中没有正确内嵌前端，或者下载的不是单体 JAR。正式工作流会验证：
 
 ```text
 BOOT-INF/classes/static/index.html
@@ -262,4 +256,4 @@ BOOT-INF/classes/static/assets/
 
 ### 图片无法显示
 
-单体 JAR只合并前后端，不会自动提供医院图片目录。仍需配置本地、Nginx、NAS/HTTP 或 OSS 图片来源。
+单体 JAR 只合并前后端，不会自动提供医院图片目录。仍需配置本地、Nginx、NAS/HTTP 或 OSS 图片来源。

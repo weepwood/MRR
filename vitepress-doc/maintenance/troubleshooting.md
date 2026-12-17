@@ -1,5 +1,7 @@
 # 故障处理
 
+> **归档说明**：本目录已从 VitePress 构建中排除，以下内容可能已过时，不再作为事实来源。当前维护入口：[内部文档首页](../internal/index.md)、[用户手册](../user-guide/index.md)、[配置参考](../internal/configuration-reference.md)。
+
 ## 常见问题
 
 ### 1. 后端服务无法启动
@@ -27,8 +29,8 @@
 
 4. 查看详细错误日志
    ```bash
-   # 以 DEBUG 级别启动
-   mvn spring-boot:run --debug
+   # 以 DEBUG 级别启动（在 backend-repo 目录执行）
+   ./mvnw spring-boot:run --debug
    ```
 
 ### 2. 数据库连接失败
@@ -96,9 +98,10 @@ psql -U postgres -d imgapi -c "SELECT user_name, status FROM app.mr_auth_user;"
 
 **排查**:
 
-1. 检查文件大小限制
+1. 检查文件大小限制（默认单文件 50 MB、单次请求 60 MB；超过时接口返回 413）
    ```properties
-   spring.servlet.multipart.max-file-size=100MB
+   spring.servlet.multipart.max-file-size=50MB
+   spring.servlet.multipart.max-request-size=60MB
    ```
 
 2. 检查存储路径权限

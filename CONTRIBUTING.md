@@ -20,37 +20,16 @@
 
 ## 开发流程
 
-```mermaid
-gitGraph
-    commit
-    branch feature/my-feature
-    commit
-    commit
-    checkout main
-    merge feature/my-feature
-    commit
-```
-
-1. 从 `main` 分支创建特性分支
-2. 在特性分支上开发
-3. 提交前运行测试和 lint
-4. 创建 Pull Request 到 `main` 分支
-5. 等待 Code Review
+1. 先阅读 [AGENTS.md](AGENTS.md)，核对[任务池](ROADMAP.md)、验收标准、分支和工作树。P0/P1 必须关联 Issue 或提案。
+2. 按[文档索引](docs/README.md)查找模块规范。声明风险、最小范围和回退路径，优先复现缺陷。
+3. 按风险验证，审查实现、测试与文档。按任务独立提交，提交说明使用中文。
+4. 本机 Agent 获得对应授权后再推送、创建 PR、合并或发布。
 
 ## 分支规范
 
-| 分支名 | 用途 | 来源 |
-|--------|------|------|
-| `main` | 默认集成分支 | - |
-| `feature/*` | 新功能开发 | `main` |
-| `fix/*` | Bug 修复 | `main` |
-| `hotfix/*` | 紧急修复 | `main` |
-| `release/*` | 发布准备 | `main` |
-
-命名示例：
-- `feature/user-export`
-- `fix/login-redirect-error`
-- `hotfix/security-vulnerability`
+- `main` 是唯一正式主分支。通过 PR 集成，本地只作快进同步和核对。
+- 维护者本机沿用 `integration/local-development` 和现有工作区。只有明确授权的独立实验或并行任务才创建临时分支或工作树，保留其他人的未提交改动。
+- 外部贡献者使用自己的主题分支向 `main` 提交 PR。分支名示例为 `fix/login-redirect`、`feat/archive-search`、`docs/release-guide`。
 
 ## 提交规范
 
@@ -79,7 +58,7 @@ gitGraph
 ### 示例
 
 ```
-feat(scan): 添加 DICOM 批量导出功能
+feat(scan): 增加扫描记录分页筛选
 fix(auth): 修复 Token 刷新时 NPE 异常
 docs(api): 更新统计分析接口文档
 refactor(mapper): 抽取公共查询方法
@@ -105,61 +84,21 @@ refactor(mapper): 抽取公共查询方法
 
 ### 检查命令
 
-```bash
-# 后端
-cd backend-repo
-mvn test
+从仓库根目录按改动范围选用。下面的子目录命令各自独立。
 
-# 前端
-cd frontend-fantastic-admin
-pnpm lint:tsc
-pnpm test:run
+```bash
+python3 scripts/check_engineering_docs.py
+python3 scripts/check_main_branch_references.py
+(cd backend-repo && ./mvnw -B -ntp test)
+(cd frontend-fantastic-admin && pnpm lint:tsc)
+(cd frontend-fantastic-admin && pnpm test:run)
 ```
 
 ## Pull Request 流程
 
-1. **提交前准备**
-   - 确保代码通过 lint 和测试
-   - 更新相关文档
-   - 添加必要的单元测试
+使用仓库[唯一 PR 模板](.github/pull_request_template.md)，填入关联事项、风险、实际验证、未验范围和回滚方案。P2/P3 无 Issue 时说明理由。
 
-2. **创建 PR**
-   - PR 标题遵循提交规范
-   - 描述变更内容、原因和影响
-   - 关联相关的 Issue
-
-3. **PR 模板**
-
-```markdown
-## 描述
-请简要描述此 PR 的变更内容。
-
-## 关联 Issue
-Closes #123
-
-## 变更类型
-- [ ] Bug 修复
-- [ ] 新功能
-- [ ] 文档更新
-- [ ] 代码重构
-- [ ] 性能优化
-
-## 测试说明
-- [ ] 单元测试已通过
-- [ ] 集成测试已通过
-- [ ] 手动测试已完成
-
-## 检查清单
-- [ ] 代码遵循项目规范
-- [ ] 已添加/更新测试
-- [ ] 已更新相关文档
-- [ ] 提交信息符合规范
-```
-
-4. **Review 流程**
-   - 至少需要 1 人 Review 通过
-   - Review 关注：设计、安全、性能、可维护性
-   - 解决所有讨论后才可合并
+审查最新差异和受影响的测试。按[治理规范](docs/engineering/ai-assisted-development-governance.md)执行独立审查或获授权的 AI 自审，明确记录审查方式。合并前核对 `governance` 和 `pr-gate` 及适用专项检查。发布另按[发布流程](vitepress-doc/internal/release.md)验收。
 
 ## 报告问题
 
@@ -169,7 +108,7 @@ Closes #123
 - 复现步骤
 - 预期行为和实际行为
 - 环境信息（OS、JDK 版本、浏览器等）
-- 相关日志或截图
+- 仅使用合成数据或脱敏日志与截图，不附真实患者信息、密钥、令牌或生产配置
 
 ### Issue 标签
 

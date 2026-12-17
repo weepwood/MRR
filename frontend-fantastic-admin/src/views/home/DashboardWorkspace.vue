@@ -94,7 +94,7 @@ const baseWidgetDefinitions: DashboardWidgetDefinition[] = [
     icon: 'i-lucide:activity',
     path: '/monitoring',
     permission: 'system:read',
-    defaultSize: 'small',
+    defaultSize: 'wide',
   },
   {
     id: 'statistics-detail',
@@ -104,7 +104,7 @@ const baseWidgetDefinitions: DashboardWidgetDefinition[] = [
     icon: 'i-lucide:table-2',
     path: '/statistics-detail',
     permission: 'statistics:read',
-    defaultSize: 'small',
+    defaultSize: 'wide',
   },
   {
     id: 'audit-images',
@@ -1663,9 +1663,13 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   margin: 0 auto;
 }
 
+/*
+ * 首页网格只保留 4 / 2 / 1 三档：3 列时宽卡（2 列）无处安放，
+ * 会在末行留下空格；2 列下所有卡片都能按整行排齐。
+ */
 @media (max-width: 1180px) {
   .dashboard-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .widget-manager-item {
@@ -1678,10 +1682,6 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
 }
 
 @media (max-width: 900px) {
-  .dashboard-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .widget-manager-item {
     grid-template-columns: 32px minmax(0, 1fr) auto;
   }
@@ -1753,66 +1753,10 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
 </style>
 
 <style>
-:root {
-  --widget-violet-accent: var(--mrr-tone-violet);
-  --widget-rgb-default: 37, 99, 235;
-  --widget-rgb-blue: 37, 99, 235;
-  --widget-rgb-green: 21, 128, 61;
-  --widget-rgb-orange: 182, 101, 24;
-  --widget-rgb-red: 194, 65, 65;
-  --widget-rgb-purple: 124, 58, 237;
-  --widget-rgb-cyan: 8, 123, 148;
-  --widget-rgb-teal: 8, 125, 102;
-  --widget-rgb-pink: 181, 45, 112;
-  --widget-rgb-amber: 153, 99, 11;
-  --widget-rgb-indigo: 79, 70, 184;
-  --widget-rgb-slate: 82, 100, 123;
-  --widget-cyan: #087b94;
-  --widget-cyan-soft: #edf8fb;
-  --widget-teal: #087d66;
-  --widget-teal-soft: #edf8f3;
-  --widget-pink: #b52d70;
-  --widget-pink-soft: #fceff5;
-  --widget-amber: #99630b;
-  --widget-amber-soft: #fbf5e6;
-  --widget-indigo: #4f46b8;
-  --widget-indigo-soft: #f0effc;
-  --widget-slate: #52647b;
-  --widget-slate-soft: #eff3f8;
-}
-
-html.dark {
-  --widget-violet-accent: #c0a4f8;
-  --widget-rgb-default: 139, 171, 255;
-  --widget-rgb-blue: 139, 171, 255;
-  --widget-rgb-green: 115, 207, 142;
-  --widget-rgb-orange: 229, 183, 124;
-  --widget-rgb-red: 245, 145, 145;
-  --widget-rgb-purple: 192, 164, 248;
-  --widget-rgb-cyan: 105, 200, 223;
-  --widget-rgb-teal: 101, 209, 180;
-  --widget-rgb-pink: 240, 147, 189;
-  --widget-rgb-amber: 232, 189, 104;
-  --widget-rgb-indigo: 178, 169, 246;
-  --widget-rgb-slate: 184, 201, 221;
-  --widget-cyan: #69c8df;
-  --widget-cyan-soft: #20363e;
-  --widget-teal: #65d1b4;
-  --widget-teal-soft: #203a32;
-  --widget-pink: #f093bd;
-  --widget-pink-soft: #3e2937;
-  --widget-amber: #e8bd68;
-  --widget-amber-soft: #3d3425;
-  --widget-indigo: #b2a9f6;
-  --widget-indigo-soft: #322e48;
-  --widget-slate: #b8c9dd;
-  --widget-slate-soft: #2b3542;
-}
-
 .widget-drag-preview {
   position: fixed;
   inset: 0 auto auto 0;
-  z-index: 5000;
+  z-index: var(--mrr-z-drag-preview);
   display: flex;
   gap: var(--mrr-space-2);
   align-items: center;

@@ -151,6 +151,34 @@ describe('暖色扁平风格配色方案', () => {
     expect(gr8rCssVariables('light')['--scrollbar-color']).not.toBe('240 5.9% 90%')
   })
 
+  it('首页小组件扩展色板跟随暖色方案，切回 MRR 后移除', () => {
+    for (const scheme of ['light', 'dark'] as const) {
+      const c = GR8R_COLORS[scheme]
+      const variables = gr8rCssVariables(scheme)
+      expect(variables['--widget-cyan']).toBe(c.info)
+      expect(variables['--widget-teal']).toBe(c.teal)
+      expect(variables['--widget-pink']).toBe(c.rose)
+      expect(variables['--widget-violet-accent']).toBe(c.violet)
+      expect(variables['--widget-rgb-blue']).toBe(c.accent.slice(1).match(/.{2}/g)!.map(part => Number.parseInt(part, 16)).join(', '))
+      for (const name of ['cyan', 'teal', 'pink', 'amber', 'indigo', 'slate'] as const) {
+        expect(variables[`--widget-${name}`], `${scheme} --widget-${name}`).toMatch(/^#[0-9A-F]{6}$/)
+        expect(
+          contrastRatio(variables[`--widget-${name}`], variables[`--widget-${name}-soft`]),
+          `${scheme} 小组件 ${name} 图标 / 浅底`,
+        ).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+
+    const root = document.createElement('div')
+    applyThemePalette(root, 'gr8r', 'light')
+    expect(root.style.getPropertyValue('--widget-cyan')).not.toBe('')
+    expect(root.style.getPropertyValue('--widget-slate-soft')).not.toBe('')
+    applyThemePalette(root, 'mrr', 'light')
+    expect(root.style.getPropertyValue('--widget-cyan')).toBe('')
+    expect(root.style.getPropertyValue('--widget-slate-soft')).toBe('')
+    expect(root.style.getPropertyValue('--widget-violet-accent')).toBe('')
+  })
+
   it('未知方案向后兼容回退为 MRR 原配色', () => {
     expect(normalizeThemePalette(undefined)).toBe('mrr')
     expect(normalizeThemePalette('unexpected')).toBe('mrr')

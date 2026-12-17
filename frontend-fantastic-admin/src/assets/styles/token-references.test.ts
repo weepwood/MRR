@@ -78,6 +78,29 @@ describe('设计令牌引用契约', () => {
     expect(missing, `存在未定义的令牌引用：\n${missing.join('\n')}`).toEqual([])
   })
 
+  it('小组件扩展色板变量必须有定义，未定义的引用会静默失效', () => {
+    const widgetDefinitions = new Set<string>()
+    for (const file of files) {
+      const content = fs.readFileSync(file, 'utf8')
+      for (const match of content.matchAll(/(--widget-[a-z0-9-]+)['"]?\s*:/g)) {
+        widgetDefinitions.add(match[1])
+      }
+    }
+    const missing: string[] = []
+    for (const file of files) {
+      if (path.extname(file) === '.ts') {
+        continue
+      }
+      const content = fs.readFileSync(file, 'utf8')
+      for (const match of content.matchAll(/var\((--widget-[a-z0-9-]+)/g)) {
+        if (!widgetDefinitions.has(match[1])) {
+          missing.push(`${match[1]} ← ${path.relative(srcDir, file).replace(/\\/g, '/')}`)
+        }
+      }
+    }
+    expect([...new Set(missing)], '存在未定义的小组件色板引用').toEqual([])
+  })
+
   it('强描边令牌使用静态色值，Chrome 86 回退分支才能引用', () => {
     // browser-compatibility.css 的 `@supports not (color-mix)` 分支直接用 shadow/边框令牌，
     // 若它是 color-mix()，86 上仍会整条失效并退回墨色描边。

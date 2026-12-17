@@ -86,17 +86,150 @@ test('部分区域持续失败时可分辨各分区最后一次取得数据的�
   await expect(alert).toHaveCount(0)
 })
 
-test('严重数据异常指标支持键盘跳转，不改变监控路由', async ({ page }) => {
+test('严重数据异常指标按 Enter 聚焦首条严重样本，不改变监控路由或样本顺序', async ({ page }) => {
   await page.goto('/monitoring')
   const url = page.url()
   const link = page.getByRole('link', { name: '查看严重数据异常明细' })
+  const target = page.locator('#monitor-issues')
+  const tags = target.locator('tbody .mrr-status-tag')
+  await expect(tags).toHaveText(['WARNING', 'CRITICAL'])
   await expect(link).toBeVisible()
   await link.focus()
   await page.keyboard.press('Enter')
-  const target = page.locator('#monitor-issues')
-  await expect(target).toBeFocused()
+  await expect(tags.nth(1)).toBeFocused({ timeout: 3000 })
+  await expect(tags.nth(1)).toBeInViewport()
   await expect(target.getByRole('heading', { name: '异常样本' })).toBeInViewport()
   expect(page.url()).toBe(url)
+})
+
+async function qualitySamples(page: Page) {
+  const state = { run: 31, total: 3 as number | undefined, status: 200, reads: [] as string[] }
+  const summary = () => ok({
+    enabled: true,
+    running: false,
+    latestRun: { id: state.run, status: 'SUCCESS', critical_count: state.total },
+    checks: [],
+  })
+  await page.route('**/api/v1/system/data-quality/summary', route => route.fulfill(summary()))
+  await page.route('**/api/v1/system/data-quality/run', route => route.fulfill(summary()))
+  await page.route('**/api/v1/system/data-quality/issues?*', (route) => {
+    const params = new URL(route.request().url()).searchParams
+    state.reads.push(`${params.get('runId')}:${params.get('limit')}`)
+    if (state.status !== 200) {
+      return route.fulfill({ status: state.status, json: { code: state.status, message: '合成明细读取失败' } })
+    }
+    return route.fulfill(ok(Array.from({ length: 100 }, (_, index) => ({
+      id: state.run * 1000 + index,
+      severity: (state.run === 31 || state.run === 35) && (index === 82 || index === 87) ? 'CRITICAL' : 'WARNING',
+      check_name: `合成检查 ${state.run}-${index}`,
+      check_code: `SYN_${index}`,
+    }))))
+  })
+  await page.goto('/monitoring')
+  const panel = page.locator('#monitor-issues')
+  const link = page.getByRole('link', { name: '查看严重数据异常明细' })
+  const refresh = page.getByRole('button', { name: '立即刷新', exact: true })
+  await expect(panel.locator('tbody tr')).toHaveCount(100)
+  await page.getByRole('button', { name: '暂停刷新' }).click()
+  return { state, panel, link, refresh }
+}
+
+test('严重数据异常点击定位深处首个严重行，刷新后区分样本未覆盖、零和未知', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  const { state, panel, link, refresh } = await qualitySamples(page)
+  const rows = panel.locator('tbody tr')
+  const critical = rows.nth(82).locator('.mrr-status-tag')
+  await expect(critical).not.toBeInViewport()
+  await link.click()
+  await expect(critical).toBeFocused({ timeout: 3000 })
+  await expect(critical).toBeInViewport({ ratio: 0.95 })
+  await expect(critical).toHaveText('CRITICAL')
+  await expect(rows.first()).toContainText('WARNING')
+  await expect(rows.nth(87)).toContainText('CRITICAL')
+  await expect(rows).toHaveCount(100)
+  expect(state.reads).toEqual(['31:100'])
+  for (const [run, total, message] of [
+    [32, 3, '当前样本未包含严重异常'],
+    [33, 0, '本次检查严重异常为 0'],
+    [34, undefined, '严重异常总数未知'],
+  ] as const) {
+    state.run = run
+    state.total = total
+    await refresh.click()
+    await expect(rows.first()).toContainText(`合成检查 ${run}-0`)
+    await expect(panel).toContainText('最多显示最近 100 条')
+    await expect(panel).toContainText(message)
+    await expect(link).toHaveAttribute('href', '#monitor-issues')
+    await link.press('Enter')
+    await expect(panel).toBeFocused()
+    await expect(panel.getByRole('heading', { name: '异常样本' })).toBeInViewport()
+    await expect(rows).toHaveCount(100)
+  }
+  expect(state.reads).toEqual(['31:100', '32:100', '33:100', '34:100'])
+  await expect(page).toHaveURL(/\/monitoring$/)
+})
+
+test('严重数据异常不指向刷新失败或上次检查的旧样本，恢复后重新定位，拒绝时清除', async ({ page }) => {
+  const { state, panel, link, refresh } = await qualitySamples(page)
+  const critical = panel.locator('tbody tr').nth(82).locator('.mrr-status-tag')
+  await link.click()
+  await expect(critical).toBeFocused({ timeout: 3000 })
+  state.run = 32
+  state.status = 503
+  await page.getByRole('button', { name: '立即检查', exact: true }).click()
+  await expect.poll(() => state.reads.length).toBe(2)
+  await expect(page.getByRole('button', { name: '立即检查', exact: true })).toBeEnabled()
+  await expect(panel).toContainText('上次读取的样本')
+  await expect(link).toHaveAttribute('href', '#monitor-issues')
+  const alert = page.getByRole('alert').filter({ hasText: '本次监控刷新未完整完成' })
+  await page.route(/\/api\/v1\/system\/(?:health|data-quality\/summary)$/, route => route.fulfill({ status: 503, json: { code: 503, message: '合成分区故障' } }))
+  await refresh.click()
+  await expect(alert).toContainText('健康状态、数据质量摘要、数据质量明细')
+  await expect(panel).toContainText('合成检查 31-82')
+  await link.click()
+  await expect(panel).toBeFocused()
+  // 已暂停轮询，立即检查只能解除实际恢复的分区，不能清除无关的健康故障。
+  const check = page.getByRole('button', { name: '立即检查', exact: true })
+  await check.click()
+  await expect.poll(() => state.reads.length).toBe(4)
+  await expect(check).toBeEnabled()
+  await expect(alert).toContainText('健康状态、数据质量明细', { timeout: 3000 })
+  await expect(panel).toContainText('上次读取的样本')
+  state.run = 35
+  state.status = 200
+  await check.click()
+  await expect(panel).toContainText('合成检查 35-82')
+  await expect(alert).toContainText('健康状态未取得新数据')
+  await expect(alert).not.toContainText('数据质量')
+  await expect(panel).not.toContainText('上次读取的样本')
+  await link.click()
+  await expect(critical).toBeFocused()
+  state.status = 403
+  await page.unroute(/\/api\/v1\/system\/(?:health|data-quality\/summary)$/)
+  await refresh.click()
+  await expect(panel).toContainText('尚未取得异常样本')
+  await expect(panel).not.toContainText('合成检查')
+  await link.click()
+  await expect(panel).toBeFocused()
+  expect(state.reads).toEqual(['31:100', '32:100', 'null:100', '32:100', '35:100', '35:100'])
+})
+
+test('严重数据异常仅有系统读取权限时跳到权限提示，不请求病案样本', async ({ page }) => {
+  let reads = 0
+  await page.route('**/api/v1/auth/me', route => route.fulfill(ok({ id: 95, roleCode: 'READER', username: 'synthetic', status: 'active', permissions: ['system:read'] })))
+  await page.route('**/api/v1/system/data-quality/issues?*', (route) => {
+    reads++
+    return route.fulfill(ok([]))
+  })
+  await page.goto('/monitoring')
+  const panel = page.locator('#monitor-issues')
+  await expect(page.locator('.mrr-page-header__description')).toContainText('上次完整刷新')
+  await expect(panel).toContainText('查看异常样本需要病案读取权限')
+  await page.getByRole('link', { name: '查看严重数据异常明细' }).press('Enter')
+  await expect(panel).toBeFocused()
+  await expect(panel.locator('tbody tr')).toHaveCount(0)
+  expect(reads).toBe(0)
 })
 
 test('数据质量检查运行中不沿用上次成功颜色', async ({ page }) => {

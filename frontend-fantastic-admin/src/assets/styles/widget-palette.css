@@ -1,0 +1,64 @@
+/*
+ * 首页工作台小组件扩展色板
+ *
+ * 与 tokens.css / tones.css 同属全局设计令牌：色值、浅底和 RGB 分量只在这里定义，
+ * DashboardWorkspace.vue 只消费 var(--widget-*)，不再内联十六进制色值。
+ * 暖色扁平风格（data-mrr-palette="gr8r"）由 utils/theme-palette.ts 在切换时写入内联覆盖，
+ * 退出时统一移除，回到这里的 MRR 经典取值。
+ * 深色下主色提亮、浅底压暗，保证图标与文字在卡面上仍保持 4.5:1 对比度。
+ */
+:root {
+  --widget-violet-accent: var(--mrr-tone-violet);
+  --widget-rgb-default: 37, 99, 235;
+  --widget-rgb-blue: 37, 99, 235;
+  --widget-rgb-green: 21, 128, 61;
+  --widget-rgb-orange: 182, 101, 24;
+  --widget-rgb-red: 194, 65, 65;
+  --widget-rgb-purple: 124, 58, 237;
+  --widget-rgb-cyan: 8, 123, 148;
+  --widget-rgb-teal: 8, 125, 102;
+  --widget-rgb-pink: 181, 45, 112;
+  --widget-rgb-amber: 153, 99, 11;
+  --widget-rgb-indigo: 79, 70, 184;
+  --widget-rgb-slate: 82, 100, 123;
+  --widget-cyan: #087b94;
+  --widget-cyan-soft: #edf8fb;
+  --widget-teal: #087d66;
+  --widget-teal-soft: #edf8f3;
+  --widget-pink: #b52d70;
+  --widget-pink-soft: #fceff5;
+  --widget-amber: #99630b;
+  --widget-amber-soft: #fbf5e6;
+  --widget-indigo: #4f46b8;
+  --widget-indigo-soft: #f0effc;
+  --widget-slate: #52647b;
+  --widget-slate-soft: #eff3f8;
+}
+
+html.dark {
+  --widget-violet-accent: #c0a4f8;
+  --widget-rgb-default: 139, 171, 255;
+  --widget-rgb-blue: 139, 171, 255;
+  --widget-rgb-green: 115, 207, 142;
+  --widget-rgb-orange: 229, 183, 124;
+  --widget-rgb-red: 245, 145, 145;
+  --widget-rgb-purple: 192, 164, 248;
+  --widget-rgb-cyan: 105, 200, 223;
+  --widget-rgb-teal: 101, 209, 180;
+  --widget-rgb-pink: 240, 147, 189;
+  --widget-rgb-amber: 232, 189, 104;
+  --widget-rgb-indigo: 178, 169, 246;
+  --widget-rgb-slate: 184, 201, 221;
+  --widget-cyan: #69c8df;
+  --widget-cyan-soft: #20363e;
+  --widget-teal: #65d1b4;
+  --widget-teal-soft: #203a32;
+  --widget-pink: #f093bd;
+  --widget-pink-soft: #3e2937;
+  --widget-amber: #e8bd68;
+  --widget-amber-soft: #3d3425;
+  --widget-indigo: #b2a9f6;
+  --widget-indigo-soft: #322e48;
+  --widget-slate: #b8c9dd;
+  --widget-slate-soft: #2b3542;
+}

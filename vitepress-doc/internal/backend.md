@@ -5,16 +5,16 @@
 后端目录为 `backend-repo/`：
 
 - Java 21
-- Spring Boot 4.0.5
+- Spring Boot 4.2
 - Spring MVC、Validation、JDBC 与 Actuator
-- MyBatis Spring Boot Starter 4.0.1
+- MyBatis Spring Boot Starter 4.1
 - PostgreSQL 与 Flyway
-- Springdoc OpenAPI 3.0.2
+- Springdoc OpenAPI 3.2
 - Micrometer Prometheus Registry
 - Caffeine Cache
-- Maven 3.9+
+- Maven Wrapper 3.10.2（无需全局 Maven）
 
-Maven 坐标仍保留历史名称 `com.zjcxph:imgapi`，当前后端版本为 `0.2.0`。坐标和日志文件名不能作为产品边界的唯一依据。
+Maven 坐标仍保留历史名称 `com.zjcxph:imgapi`；后端版本由 `${revision}` 注入，与根目录 `VERSION` 保持一致（当前为 `1.2.4`）。坐标和日志文件名不能作为产品边界的唯一依据。
 
 ## 分层约定
 
@@ -45,13 +45,19 @@ application-local.template.properties  # 可提交模板
 application-local.properties           # 本地私有配置，不提交
 ```
 
-启动示例：
+启动示例（在 `backend-repo` 目录执行）：
 
 ```bash
-mvn spring-boot:run -Dspring-boot.run.profiles=local
+./mvnw spring-boot:run "-Dspring-boot.run.profiles=local"
 ```
 
-生产环境通过环境变量提供数据库密码、JWT、AES、图片路径和 OSS 凭证。
+Windows 下使用 `.\mvnw.cmd`。生产环境通过环境变量提供数据库密码、JWT、AES、图片路径和 OSS 凭证。
+
+上传与后台调度的默认边界：
+
+- 单文件上传上限 `50MB`，单次请求上限 `60MB`（`spring.servlet.multipart.max-file-size` / `max-request-size`），超限返回 `413`；
+- 后台定时任务线程池 `mrr.scheduler.pool-size` 默认 `8`，可通过 `MRR_SCHEDULER_POOL_SIZE` 调整；
+- 静态资源缓存由 `WebConfig` 显式控制：`/assets/**` 与 `/browser_upgrade/**` 缓存 365 天并标记 immutable，其余路径不缓存，确保前端发版后及时生效。
 
 ## 服务端口
 
@@ -174,17 +180,18 @@ LIMIT :sizePlusOne;
 
 ## Flyway 规则
 
-当前配置以代码为准：
+当前配置以 `application.properties` 为准：
 
 ```properties
 spring.flyway.locations=classpath:db/migration,classpath:db/callback
 spring.flyway.schemas=app
 spring.flyway.default-schema=app
-spring.flyway.out-of-order=true
-spring.flyway.ignore-migration-patterns=*:missing,*:future
+spring.flyway.out-of-order=${SPRING_FLYWAY_OUT_OF_ORDER:false}
+spring.flyway.ignore-migration-patterns=${SPRING_FLYWAY_IGNORE_MIGRATION_PATTERNS:}
 spring.flyway.baseline-on-migrate=false
 spring.flyway.validate-on-migrate=true
 spring.flyway.validate-migration-naming=true
+spring.flyway.postgresql.transactional-lock=${SPRING_FLYWAY_POSTGRESQL_TRANSACTIONAL_LOCK:false}
 ```
 
 规则：
@@ -192,15 +199,16 @@ spring.flyway.validate-migration-naming=true
 1. 不删除或手工修改 `app.flyway_schema_history`。
 2. 不修改已经在任何环境执行过的迁移文件。
 3. 新迁移统一使用 `VyyyyMMddHHmmss__description.sql`。
-4. `out-of-order` 只用于补执行尚未应用的低版本迁移，不代表可以重写历史。
-5. `missing/future` 忽略用于兼容已归档或尚未合入的迁移记录，部署前仍需核对目标数据库历史。
-6. 大表回填与并发索引应使用独立脚本和维护窗口，不放入普通启动事务。
+4. `out-of-order` 默认关闭，按版本顺序严格迁移；仅在已评估的本地或测试 Profile 中通过环境变量显式开启，用于补执行尚未应用的低版本迁移，不代表可以重写历史。
+5. `ignore-migration-patterns` 默认为空，不忽略缺失或未来版本迁移；部署前仍需核对目标数据库历史。
+6. `transactional-lock=false` 用于支持 `CREATE INDEX CONCURRENTLY` 等非事务迁移，会话级锁仍保证迁移串行执行。
+7. 大表回填与并发索引应使用独立脚本和维护窗口，不放入普通启动事务。
 
 ## 验证
 
 ```bash
-mvn test
-mvn package
+./mvnw test
+./mvnw package
 ```
 
 数据库和权限变更还应验证：

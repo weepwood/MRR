@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import type { ExportCenterJob } from '@/api/modules/operations'
-import { formatDateTime as formatTime } from '@/utils/display-format'
+import { formatFileSize, formatDateTime as formatTime } from '@/utils/display-format'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 
 defineProps<{
   jobs: ExportCenterJob[]
   taskLabels: Record<string, string>
-  formatBytes: (value?: number) => string
 }>()
 
 const scopeLabels: Record<string, string> = {
@@ -65,7 +64,7 @@ function statusType(status: string): 'success' | 'danger' | 'warning' | 'info' {
     </el-table-column>
     <el-table-column label="大小" width="110">
       <template #default="scope">
-        {{ formatBytes(scope.row.output_bytes || scope.row.estimated_bytes) }}
+        {{ formatFileSize(scope.row.output_bytes || scope.row.estimated_bytes) }}
       </template>
     </el-table-column>
     <el-table-column label="过期时间" width="180">

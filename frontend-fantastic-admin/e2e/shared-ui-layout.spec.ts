@@ -95,7 +95,8 @@ for (const theme of ['light', 'dark'] as const) {
 test('其他带标题分区在中等宽度仍可完整呈现', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 900 })
   await openUsers(page)
-  await page.goto('/records')
+  // 扫描页已改为无标题分区（由页头承担标题），带标题分区用日志页验证。
+  await page.goto('/logs')
   const heading = page.locator('.mrr-section-card h2').first()
   await expect(heading).toBeVisible()
   await heading.evaluate((el) => { el.textContent = 'LongSectionTitle'.repeat(12) })

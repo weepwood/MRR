@@ -1,6 +1,6 @@
 # MRR 内部文档
 
-> 面向开发、测试、数据库、部署和运维人员。产品版本由根目录 `VERSION` 与站点构建配置统一读取；当前研发候选不等同正式 Release。事实来源依次为当前代码与 Flyway、`application.properties`、`VERSION`、`release-baseline.json`、自动化测试和运行中的 OpenAPI。
+> 面向开发、测试、数据库、部署和运维人员。产品版本由根目录 `VERSION` 与站点构建配置统一读取；当前研发分支不等同正式 Release。事实来源依次为当前代码与 Flyway、`application.properties`、`VERSION`、`release-baseline.json`、自动化测试和运行中的 OpenAPI。
 
 ## 如何阅读本手册
 
@@ -15,8 +15,8 @@
 
 先理解三个概念：**业务主档**用于定位病案与关联记录，**影像来源**用于读取实际文件，**权限与审计**负责约束访问并记录行为。这三者相互关联，但不能用某一项的正常状态证明其余两项也正常。
 
-::: warning 候选与已部署版本
-本手册随源码维护，涉及新候选实现时以候选说明为准。生产环境应核对实际制品、配置与运行证据；未发布功能、现场兼容性与安全风险不得当作已经验收。
+::: warning 源码与已部署版本
+本手册随源码维护，描述当前分支的实现。生产环境应核对实际制品、配置与运行证据；未发布功能、现场兼容性与安全风险不得当作已经验收。
 :::
 
 ## 按任务查找文档
@@ -101,7 +101,7 @@ MRR 管理：
 - 病案号不保证全局唯一；
 - 编号保留原始格式，不自动补零；
 - 新迁移使用 `VyyyyMMddHHmmss__description.sql`；
-- 当前兼容迁移上限为 `20260723163000`。
+- 当前兼容迁移上限以 `release-baseline.json` 的 `maximumCompatibleMigration` 为准（当前为 `20261211120000`）。
 
 ### 大表
 
@@ -165,11 +165,11 @@ MRR 管理：
 ## 快速验证
 
 ```bash
-python -m unittest discover -s scripts/tests -p 'test_*.py' -v
-python scripts/release_baseline.py validate
+python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
+python3 scripts/release_baseline.py validate
 
 cd backend-repo
-mvn -B -ntp verify
+./mvnw -B -ntp verify
 
 cd ../frontend-fantastic-admin
 pnpm install --frozen-lockfile
@@ -184,4 +184,4 @@ npm run docs:changelog:test
 npm run docs:build
 ```
 
-涉及 PostgreSQL、Nginx、NAS、OSS、Windows 服务或大数据导入时，还应在隔离环境完成真实集成验证。工作流已配置不等于工作流已经成功执行。
+Windows 下后端命令使用 `.\mvnw.cmd`。涉及 PostgreSQL、Nginx、NAS、OSS、Windows 服务或大数据导入时，还应在隔离环境完成真实集成验证。工作流已配置不等于工作流已经成功执行。

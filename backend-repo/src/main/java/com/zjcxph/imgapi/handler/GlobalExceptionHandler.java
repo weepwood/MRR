@@ -8,12 +8,14 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -22,6 +24,9 @@ import java.util.stream.Collectors;
 public class GlobalExceptionHandler {
 
     private static final Logger logger = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    @Value("${spring.servlet.multipart.max-file-size:50MB}")
+    private String maxFileSize = "50MB";
 
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<Result<Void>> handleBusinessException(BusinessException e) {
@@ -40,12 +45,28 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Result<Void>> handleIllegalArgumentException(IllegalArgumentException e) {
-        String message = e.getMessage() == null || e.getMessage().isBlank()
-                ? "请求参数有误"
-                : e.getMessage();
+        String message = clientMessage(e);
         logger.warn("客户端输入异常: msg={}", message);
         return ResponseEntity.badRequest()
                 .body(Result.fail(HttpStatus.BAD_REQUEST.value(), message));
+    }
+
+    /**
+     * 只有由本项目代码显式抛出的 IllegalArgumentException 才把消息回给客户端；
+     * JDK / 三方库（Path.of、BigDecimal、MediaType 等）的消息可能带内部路径或输入片段，
+     * 统一收敛为固定文案。
+     */
+    private static String clientMessage(IllegalArgumentException e) {
+        String raw = e.getMessage();
+        if (raw == null || raw.isBlank()) {
+            return "请求参数有误";
+        }
+        StackTraceElement[] frames = e.getStackTrace();
+        if (frames == null || frames.length == 0
+                || !frames[0].getClassName().startsWith("com.zjcxph.imgapi.")) {
+            return "请求参数有误";
+        }
+        return raw;
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -59,6 +80,19 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity.badRequest()
                 .body(Result.<Map<String, String>>fail("参数校验失败").data(errors));
+    }
+
+    /**
+     * multipart 请求在进入控制器之前就会按 spring.servlet.multipart 的限制解析，
+     * 超限时抛出该异常；必须返回 413 而不是落入通用 500，否则前端只能看到错误编号。
+     */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<Result<Void>> handleMaxUploadSizeExceeded(MaxUploadSizeExceededException e) {
+        // 不记录异常消息，避免把上传文件名写进日志。
+        logger.warn("上传文件超过大小限制");
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+                .body(Result.fail(HttpStatus.PAYLOAD_TOO_LARGE.value(),
+                        "上传文件超过大小限制（单文件最大 " + maxFileSize + "），请压缩或拆分后重试"));
     }
 
     @ExceptionHandler(Exception.class)

@@ -1,5 +1,7 @@
 package com.zjcxph.imgapi.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -22,6 +24,7 @@ import java.util.Map;
 @Service
 public class OperationsCenterService {
 
+    private static final Logger logger = LoggerFactory.getLogger(OperationsCenterService.class);
     private static final int MAX_AUDIT_LIMIT = 200;
     private static final int EXPORT_BACKLOG_WARNING = 20;
     private static final int RECENT_ERROR_WARNING = 10;
@@ -238,7 +241,8 @@ public class OperationsCenterService {
                     ORDER BY access_time DESC, id DESC
                     LIMIT ?
                     """, safeLimit);
-        } catch (Exception ignored) {
+        } catch (Exception exception) {
+            logger.debug("Recent operations query failed: {}", exception.getClass().getSimpleName());
             return List.of();
         }
     }
@@ -367,7 +371,8 @@ public class OperationsCenterService {
                     counts.put(status, number.longValue());
                 }
             }
-        } catch (Exception ignored) {
+        } catch (Exception exception) {
+            logger.debug("Export job status query failed: {}", exception.getClass().getSimpleName());
             available = false;
         }
         long active = counts.get("PENDING") + counts.get("PROCESSING");
@@ -388,7 +393,8 @@ public class OperationsCenterService {
                       AND response_status LIKE '5%'
                     """, Long.class);
             return value == null ? 0L : value;
-        } catch (Exception ignored) {
+        } catch (Exception exception) {
+            logger.debug("Recent server error count query failed: {}", exception.getClass().getSimpleName());
             return null;
         }
     }

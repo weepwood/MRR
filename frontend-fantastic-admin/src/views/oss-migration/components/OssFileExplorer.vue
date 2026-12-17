@@ -9,8 +9,9 @@ import MrrStorageBrowser from '@/components/MrrStorageBrowser/index.vue'
 import { readSignedPreviewText } from '@/components/MrrStorageBrowser/inline-preview'
 import MrrStorageInlinePreview from '@/components/MrrStorageBrowser/InlinePreview.vue'
 import { locateDirectoryEntry } from '@/components/MrrStorageBrowser/locate-entry'
-import { accessDenied, formatFileSize, isImage } from '@/components/MrrStorageBrowser/presentation'
+import { accessDenied, isImage } from '@/components/MrrStorageBrowser/presentation'
 import MrrStoragePreview from '@/components/MrrStorageBrowser/Preview.vue'
+import { formatFileSize } from '@/utils/display-format'
 
 defineOptions({ name: 'OssFileExplorer' })
 

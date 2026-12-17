@@ -1,6 +1,6 @@
 <script setup lang="ts">
-/* eslint-disable antfu/if-newline, curly, style/indent-binary-ops, vue/singleline-html-element-content-newline */
 import type { ImageAuditFilterParams } from '@/api/modules/logs'
+/* eslint-disable antfu/if-newline, curly, style/indent-binary-ops, vue/singleline-html-element-content-newline */
 import type { ImageAuditAnalytics, LogRecord } from '@/api/types'
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import { useMediaQuery } from '@vueuse/core'
@@ -11,6 +11,7 @@ import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
+import TablePagination from '@/components/MrrDataTablePanel/TablePagination.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
@@ -23,6 +24,7 @@ import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { httpStatusTone } from '@/constants/http-status'
 import { useUserStore } from '@/store/modules/user'
 import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
+import { formatDateTime } from '@/utils/display-format'
 import { checkSessionPermission } from '@/utils/permission'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
@@ -221,13 +223,14 @@ const {
       if (isCurrent()) { appliedAdvanced.value = advancedSnapshot(apiParams) }
       return response
     }
-    catch (err: any) {
+    catch (err: unknown) {
+      const message = err instanceof Error ? err.message : ''
       if (isCurrent() && isSessionAccessDenied(err)) {
         clearResults()
-        error.value = err?.message || '访问权限不足，请重试'
+        error.value = message || '访问权限不足，请重试'
         return undefined
       }
-      if (isCurrent()) { error.value = err?.message || '加载失败'; appliedAdvanced.value = null }
+      if (isCurrent()) { error.value = message || '加载失败'; appliedAdvanced.value = null }
       return { list: [], total: 0, page: 1, size: 20 }
     }
   },
@@ -379,18 +382,12 @@ async function exportAudit(scope: 'all' | 'user' | 'target', value?: string) {
     URL.revokeObjectURL(url)
     ElMessage.success('审计数据已导出')
   }
-  catch (err: any) {
-    if (isCurrent()) ElMessage.error(err?.message || '导出失败')
+  catch (err: unknown) {
+    if (isCurrent()) ElMessage.error((err instanceof Error ? err.message : '') || '导出失败')
   }
   finally {
     if (isCurrent()) exportLoading.value = false
   }
-}
-
-function formatDateTime(value: unknown) {
-  if (!value) return '-'
-  const date = new Date(String(value))
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('zh-CN', { hour12: false })
 }
 
 function actionLabel(value?: string) {
@@ -457,7 +454,9 @@ onMounted(loadData)
           </template>
         </el-table-column>
       </el-table>
-      <template #pagination><el-pagination v-model:current-page="pageNum" v-model:page-size="pageSize" :page-sizes="[10, 20, 50, 100]" :total="total" layout="total, prev, pager, next, jumper, sizes" @size-change="handleSizeChange" @current-change="handlePageChange" /></template>
+      <template #pagination>
+        <TablePagination :page="pageNum" :size="pageSize" :total="total" @size-change="handleSizeChange" @page-change="handlePageChange" />
+      </template>
     </MrrDataTablePanel>
 
     <MrrDialog v-model="detailVisible" align-center title="审计详情" sizing="detail" width="min(820px, 92vw)" class="audit-detail" :destroy-on-close="false" :footer="false">

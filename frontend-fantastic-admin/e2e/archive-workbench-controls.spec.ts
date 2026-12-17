@@ -1,8 +1,15 @@
 import { expect, test } from '@playwright/test'
 
-test('桌面检索栏支持键盘调整、复位且窄屏保持单栏', async ({ page }) => {
+test('关系总览的定位结果保留可调检索栏、键盘复位和窄屏单栏', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/archive-workbench')
+  // 默认的异常样本没有可定位的编号；这里提供一条带病案号的合成异常。
+  await page.route('**/api/v1/system/data-quality/issues?*', route => route.fulfill({
+    json: { code: 200, data: [{ id: 7, bah: '26070000', severity: 'WARNING', checkName: '合成定位检查', entityType: 'mr_scan', entityId: '7' }] },
+  }))
+  await page.goto('/data-relations')
+  await page.getByRole('tab', { name: '检查与异常', exact: true }).click()
+  await page.getByRole('button', { name: '定位病案', exact: true }).first().click()
+  await expect(page.getByRole('tab', { name: '定位结果' })).toHaveAttribute('aria-selected', 'true')
   const divider = page.getByRole('separator', { name: '调整检索栏宽度' })
   const rail = page.getByRole('region', { name: '病案检索及候选' })
   const width = () => rail.evaluate(el => el.getBoundingClientRect().width)

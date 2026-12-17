@@ -85,7 +85,7 @@ try {
     & $nginxExe -p $nginxHome -c $nginxConfig -t
     if ($LASTEXITCODE -ne 0) { throw '新版 Nginx 配置校验失败。' }
 
-    foreach ($name in 'mrrctl.ps1','mrr-manager.ps1','nginxctl.ps1','nginx-control.cmd','MRR-Manager.cmd') {
+    foreach ($name in 'mrrctl.ps1','mrr-manager.ps1','nginxctl.ps1','nginx-control.cmd','MRR-Manager.cmd','rotate-nginx-logs.ps1') {
         $source = Join-Path $scriptDir $name
         if (Test-Path -LiteralPath $source -PathType Leaf) {
             Copy-Item -LiteralPath $source -Destination (Join-Path $Root "ops\$name") -Force

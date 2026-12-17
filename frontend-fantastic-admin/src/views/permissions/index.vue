@@ -363,7 +363,7 @@ onMounted(loadPermissions)
             <p v-if="role.description" class="role-description">
               {{ role.description }}
             </p>
-            <el-button v-if="isAdminRole(role.code)" link type="primary" :aria-expanded="adminExpanded" @click="adminExpanded = !adminExpanded">
+            <el-button v-if="isAdminRole(role.code)" class="role-expand-toggle" link type="primary" :aria-expanded="adminExpanded" @click="adminExpanded = !adminExpanded">
               {{ adminExpanded ? '收起权限明细' : '查看全部权限' }}
             </el-button>
             <p v-if="viewDirectPermsFor(role).some(code => !defMap.has(code))" class="unknown-permission">
@@ -605,6 +605,9 @@ onMounted(loadPermissions)
 .role-card { align-self: start; min-width: 0; overflow-wrap: anywhere; }
 
 .role-card :deep(.el-card__body) { display: grid; gap: var(--mrr-space-3); align-content: start; }
+
+/* 卡片正文是网格：按钮默认会被拉满整行并居中，显式靠左与标题、说明对齐。 */
+.role-expand-toggle { justify-self: start; }
 
 .mrr-section-card.role-card.admin { grid-column: 1 / -1; border-color: var(--mrr-tone-primary-border); }
 

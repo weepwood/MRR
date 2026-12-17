@@ -47,7 +47,7 @@ public class NginxOnlyMigrationSourceResolver extends MigrationSourceResolver {
     @Override
     public ResolvedSource resolve(Scan scan) throws IOException {
         validateScan(scan);
-        Path directory = tempDirectory();
+        Path directory = MigrationTempFiles.directory();
         Path tempFile;
         try {
             tempFile = MigrationTempFiles.create(
@@ -59,7 +59,7 @@ public class NginxOnlyMigrationSourceResolver extends MigrationSourceResolver {
             throw new SourceResolutionException("无法创建 OSS 迁移临时文件", false, exception);
         }
 
-        try (InputStream input = nginxSource.open(toPathDO(scan))) {
+        try (InputStream input = nginxSource.open(PathDO.fromScan(scan))) {
             long expected=input instanceof ImageReadStream stream?stream.length():-1L;
             long limit=maxSourceBytes;
             if(limit<=0)throw new SourceValidationException("SOURCE_SIZE_LIMIT",true);
@@ -97,7 +97,7 @@ public class NginxOnlyMigrationSourceResolver extends MigrationSourceResolver {
     public boolean canRead(Scan scan) {
         try {
             validateScan(scan);
-            try (InputStream input = nginxSource.open(toPathDO(scan))) {
+            try (InputStream input = nginxSource.open(PathDO.fromScan(scan))) {
                 long expected=input instanceof ImageReadStream stream?stream.length():-1L;
                 if(maxSourceBytes<=0||expected==0||expected>maxSourceBytes)return false;
                 byte[] prefix=input.readNBytes(16);
@@ -124,43 +124,6 @@ public class NginxOnlyMigrationSourceResolver extends MigrationSourceResolver {
     @Override
     public String describe(Scan scan) {
         return "NGINX:scan:" + (scan == null || scan.getId() == null ? "unknown" : scan.getId());
-    }
-
-    private PathDO toPathDO(Scan scan) {
-        return new PathDO(
-                scan.getId(),
-                scan.getFolder(),
-                scan.getFilename(),
-                scan.getBrxh(),
-                scan.getBah(),
-                scan.getSjh(),
-                scan.getSourceType(),
-                scan.getSourceNode(),
-                scan.getSourceRef(),
-                scan.getOssUrl(),
-                scan.getFileSize()
-        );
-    }
-
-    private void validateScan(Scan scan) throws IOException {
-        if (scan == null || scan.getId() == null) {
-            throw new IOException("扫描记录或 Scan ID 为空");
-        }
-    }
-
-    private Path tempDirectory() {return MigrationTempFiles.directory();}
-
-    private String safeSuffix(String filename) {
-        String normalized = filename == null ? null : filename.trim();
-        if (normalized == null || normalized.isEmpty()) {
-            return ".bin";
-        }
-        int dot = normalized.lastIndexOf('.');
-        if (dot < 0 || dot == normalized.length() - 1) {
-            return ".bin";
-        }
-        String extension = normalized.substring(dot).toLowerCase(Locale.ROOT);
-        return extension.matches("[.][a-z0-9]{1,10}") ? extension : ".bin";
     }
 
     // Signature checks catch common login/error bodies returned as 200; not a full image decode.

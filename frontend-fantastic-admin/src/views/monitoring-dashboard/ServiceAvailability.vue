@@ -6,6 +6,7 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { getSystemStatusIncidents, getSystemStatusSummary } from '@/api/modules/system-status'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
+import { formatDurationSeconds as formatDuration } from '@/utils/display-format'
 
 const HISTORY_DAYS = 90
 const section = ref<HTMLElement>()
@@ -29,15 +30,6 @@ const uptime = computed(() => {
 
 function formatTime(value?: string | null) {
   return value && dayjs(value).isValid() ? dayjs(value).format('YYYY-MM-DD HH:mm') : '暂无数据'
-}
-
-function formatDuration(value?: number) {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) { return '暂无数据' }
-  if (value < 60) { return `${Math.floor(value)} 秒` }
-  const days = Math.floor(value / 86_400)
-  const hours = Math.floor(value % 86_400 / 3_600)
-  const minutes = Math.floor(value % 3_600 / 60)
-  return [days ? `${days} 天` : '', hours ? `${hours} 小时` : '', minutes ? `${minutes} 分钟` : ''].filter(Boolean).slice(0, 2).join(' ')
 }
 
 async function load() {

@@ -8,15 +8,11 @@ MRR 的发布必须能够回答五个问题：运行的是什么产品版本、�
 
 ## 唯一版本来源
 
-仓库根目录的 `VERSION` 是 MRR 产品版本的唯一可信来源，当前格式为不带 `v` 前缀的 SemVer，例如：
-
-```text
-0.4.0
-```
+仓库根目录的 `VERSION` 是 MRR 产品版本的唯一可信来源，当前格式为不带 `v` 前缀的 SemVer，例如 `1.2.4`（当前值以 `VERSION` 为准）。
 
 其他位置不得独立决定产品版本：
 
-- Git Tag 使用 `v<VERSION>`，例如 `v0.4.0`；
+- Git Tag 使用 `v<VERSION>`，例如 `v1.2.4`；
 - 后端 Maven 使用 `${revision}`，其默认值必须与 `VERSION` 相同；
 - 前端构建直接读取根目录 `VERSION`；
 - 用户手册和内部文档构建直接读取根目录 `VERSION`；
@@ -34,7 +30,7 @@ MRR 的发布必须能够回答五个问题：运行的是什么产品版本、�
   "manifestSchemaVersion": 1,
   "database": {
     "minimumCompatibleMigration": "20260715113552",
-    "maximumCompatibleMigration": "20260722110500",
+    "maximumCompatibleMigration": "20261211120000",
     "backwardCompatibleWithPreviousApplication": false
   },
   "applicationRollback": {
@@ -42,7 +38,7 @@ MRR 的发布必须能够回答五个问题：运行的是什么产品版本、�
     "reason": "回滚限制说明"
   },
   "configuration": {
-    "schemaVersion": 1
+    "schemaVersion": 2
   }
 }
 ```
@@ -66,7 +62,7 @@ MRR 的发布必须能够回答五个问题：运行的是什么产品版本、�
 在仓库根目录执行：
 
 ```bash
-python scripts/release_baseline.py validate
+python3 scripts/release_baseline.py validate
 ```
 
 校验内容包括：
@@ -120,16 +116,16 @@ Vite 构建会把以下内容写入系统信息面板：
 
 `.github/workflows/windows-release-package.yml` 负责构建和装配单一离线包。
 
-正式标签 `v0.4.0` 对应：
+正式标签 `v<VERSION>` 对应：
 
 ```text
-MRR-v0.4.0.zip
+MRR-v<VERSION>.zip
 ```
 
 PR 或手工验证构建会追加短 Commit，避免覆盖正式包：
 
 ```text
-MRR-v0.4.0-1a2b3c4d.zip
+MRR-v<VERSION>-1a2b3c4d.zip
 ```
 
 发布包包含：
@@ -152,7 +148,7 @@ SHA256SUMS
 ```json
 {
   "manifestSchemaVersion": 1,
-  "productVersion": "0.4.0",
+  "productVersion": "1.2.4",
   "gitCommit": "完整 SHA",
   "buildTime": "UTC ISO-8601 时间",
   "database": {},
@@ -168,18 +164,18 @@ SHA256SUMS
 ### 基线
 
 ```bash
-python scripts/release_baseline.py validate
+python3 scripts/release_baseline.py validate
 ```
 
 ### 后端
 
 ```bash
 cd backend-repo
-mvn test
-mvn package
+./mvnw -B -ntp test
+./mvnw -B -ntp package
 ```
 
-确认生成的 JAR 内存在：
+Windows 下使用 `.\mvnw.cmd`。确认生成的 JAR 内存在：
 
 ```text
 META-INF/build-info.properties

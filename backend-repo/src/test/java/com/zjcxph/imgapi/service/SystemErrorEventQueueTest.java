@@ -88,6 +88,21 @@ class SystemErrorEventQueueTest {
         } finally { service.destroy(); context.stop(); }
     }
 
+    @Test void ownServiceLoggerWarningsAreNotCaptured() {
+        var mapper = mock(SystemErrorEventMapper.class);
+        var service = new SystemErrorEventService(mapper);
+        var context = new LoggerContext();
+        try {
+            LoggingEvent own = new LoggingEvent(getClass().getName(),
+                    context.getLogger(SystemErrorEventService.class.getName()),
+                    Level.WARN, "运行错误事件队列已满，丢弃事件数量: 1", null, null);
+            own.setMDCPropertyMap(Map.of());
+            service.capture(own);
+            service.flushPending();
+            verify(mapper, never()).upsert(any());
+        } finally { service.destroy(); context.stop(); }
+    }
+
     @Test void destructionStopsFurtherWritesWithoutWaitingForInFlightDatabaseCall() throws Exception {
         var mapper = mock(SystemErrorEventMapper.class);
         var service = new SystemErrorEventService(mapper);

@@ -21,6 +21,8 @@ class PrivateLogbackConfigurationTest {
         environment.setActiveProfiles("test");
         var logging = new LogbackLoggingSystem(getClass().getClassLoader());
         try {
+            // 前序测试可能已初始化全局 Logback，Spring Boot 会跳过再次配置。
+            logging.cleanUp();
             logging.beforeInitialize();
             logging.initialize(new LoggingInitializationContext(environment), "classpath:logback-spring.xml", null);
             LoggerContext context = (LoggerContext)LoggerFactory.getILoggerFactory();
@@ -52,7 +54,7 @@ class PrivateLogbackConfigurationTest {
         var service=new com.zjcxph.imgapi.service.SystemErrorEventService(mapper);
         var capture=new com.zjcxph.imgapi.config.RuntimeErrorLogCapture(service);
         try {
-            logging.beforeInitialize();logging.initialize(new LoggingInitializationContext(env),"classpath:logback-spring.xml",null);
+            logging.cleanUp();logging.beforeInitialize();logging.initialize(new LoggingInitializationContext(env),"classpath:logback-spring.xml",null);
             var context=(LoggerContext)LoggerFactory.getILoggerFactory();
             capture.start();
             var logger=context.getLogger("SECURITY_AUDIT");

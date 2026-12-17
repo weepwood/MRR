@@ -68,6 +68,7 @@ export function useArchivePrint(selectedImages?: Readonly<Ref<readonly GalleryIm
       ElMessage.warning('部分影像缺少访问地址，请刷新后重试')
       return
     }
+    let release: (() => void) | undefined
     printing.value = true
     try {
       const iframe = document.createElement('iframe')
@@ -76,13 +77,16 @@ export function useArchivePrint(selectedImages?: Readonly<Ref<readonly GalleryIm
       let win: Window | null = null
       let restoreTitle: (() => void) | undefined
       const cleanup = () => {
+        if (cleanupPrint !== cleanup) { return }
         clearTimeout(cleanupTimer)
         stopWaiting?.()
         restoreTitle?.()
         win?.removeEventListener('afterprint', cleanup)
         iframe.remove()
-        if (cleanupPrint === cleanup) { cleanupPrint = undefined }
+        cleanupPrint = undefined
+        printing.value = false
       }
+      release = cleanup
       cleanupPrint = cleanup
       document.body.appendChild(iframe)
       win = iframe.contentWindow
@@ -118,11 +122,9 @@ export function useArchivePrint(selectedImages?: Readonly<Ref<readonly GalleryIm
       if (iframe.isConnected) { cleanupTimer = setTimeout(cleanup, 2000) }
     }
     catch (error) {
-      cleanupPrint?.()
+      if (release) { release() }
+      else { printing.value = false }
       if (!disposed && stillAllowed() && !(error instanceof DOMException && error.name === 'AbortError')) { ElMessage.error('影像未完整加载或打印未完成，请重试或减少选页分批打印') }
-    }
-    finally {
-      printing.value = false
     }
   }
 

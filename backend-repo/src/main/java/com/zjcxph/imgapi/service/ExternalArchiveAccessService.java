@@ -506,8 +506,10 @@ public class ExternalArchiveAccessService {
 
     private boolean isIpAllowed(IntegrationProperties.Client client, String clientIp) {
         List<String> allowedIps = client.getAllowedIps();
+        // ADR-0003：启用外部集成必须显式配置 IP 白名单。空白名单按拒绝处理（fail-closed），
+        // 避免漏配 allowed-ips 时任意来源都能用签名密钥换取调阅票据。
         if (allowedIps == null || allowedIps.isEmpty()) {
-            return true;
+            return false;
         }
         return allowedIps.stream()
                 .filter(StringUtils::hasText)

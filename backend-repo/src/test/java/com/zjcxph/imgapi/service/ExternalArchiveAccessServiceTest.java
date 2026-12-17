@@ -48,10 +48,11 @@ class ExternalArchiveAccessServiceTest {
 
     private ObjectMapper objectMapper;
     private ExternalArchiveAccessService service;
+    private IntegrationProperties properties;
 
     @BeforeEach
     void setUp() {
-        IntegrationProperties properties = new IntegrationProperties();
+        properties = new IntegrationProperties();
         properties.setEnabled(true);
         properties.setTicketTtlSeconds(90);
         properties.setSessionTtlSeconds(1800);
@@ -315,6 +316,24 @@ class ExternalArchiveAccessServiceTest {
         ))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("nonce 已使用");
+    }
+
+    @Test
+    void rejectsTicketWhenClientHasNoIpWhitelist() throws Exception {
+        properties.getClients().get(0).setAllowedIps(List.of());
+        ExternalArchiveTicketRequest request = new ExternalArchiveTicketRequest();
+        request.setExternalUserId("HIS-USER-1");
+        request.setBah("1");
+        String rawBody = "{}";
+        String timestamp = String.valueOf(Instant.now().getEpochSecond());
+        String nonce = UUID.randomUUID().toString();
+
+        assertThatThrownBy(() -> service.createTicket(
+                CLIENT_ID, timestamp, nonce, signature(timestamp, nonce, rawBody), "POST", PATH, rawBody,
+                "127.0.0.1", request
+        ))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("白名单");
     }
 
     private ExternalArchiveStoredGrant storedGrant(List<?> cases) throws Exception {

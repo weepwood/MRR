@@ -83,9 +83,10 @@ const overview = {
   notes: ['mr_scan 覆盖率来自 PostgreSQL 统计信息'],
 }
 
-function mountPage(archiveOnly = false) {
+function mountPage(archiveOnly = false, attachTo?: HTMLElement) {
   return mount(DataRelationWorkbenchPage, {
     props: { archiveOnly },
+    attachTo,
     global: {
       components: { MrrPageHeader, MrrPageShell },
       directives: {
@@ -187,9 +188,10 @@ describe('dataRelationWorkbenchPage', () => {
     const wrapper = mountPage(true)
     await flushPromises()
     expect(wrapper.findComponent(MrrPageHeader).props('title')).toBe('病案工作台')
-    expect(wrapper.text()).toContain('查找病案')
-    expect(wrapper.get('label[for="relation-search-type"]').text()).toBe('查询类型')
-    expect(wrapper.get('label[for="relation-search-value"]').text()).toBe('查询值')
+    const finder = wrapper.get('[role="region"][aria-label="病案检索及候选"]')
+    expect(finder.get('h2').text()).toBe('开始病案核对')
+    expect(finder.get('label[for="relation-search-type"]').text()).toBe('查询类型')
+    expect(finder.get('label[for="relation-search-value"]').text()).toBe('查询值')
     expect(wrapper.text()).not.toContain('已统计记录关联覆盖率')
     expect(wrapper.text()).not.toContain('执行检查')
     expect(apiMocks.getDataRelationOverview).not.toHaveBeenCalled()
@@ -224,6 +226,7 @@ describe('dataRelationWorkbenchPage', () => {
     expect(apiMocks.runDataQualityChecks).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('病案工作台')
     expect(wrapper.text()).not.toContain('查找病案')
+    expect(wrapper.find('[role="region"][aria-label="病案检索及候选"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('98.75%')
     expect(wrapper.text()).toContain('200,000')
     expect(wrapper.text()).toContain('扫描记录')
@@ -316,6 +319,179 @@ describe('dataRelationWorkbenchPage', () => {
     await flushPromises()
     expect(apiMocks.runDataQualityChecks).toHaveBeenCalledTimes(1)
   })
+  it('独立核对：只读用户从病案资料一次获取登记、零值、字段和关联记录，不重新读取', async () => {
+    sessionMock.roleCode = 'READER'
+    const wrapper = mountPage(true, document.body)
+    const row = { id: 35, bah: '000035', sjh: '0035', patientName: '演示甲', department: '示例科', matchType: 'EXACT' }
+    apiMocks.getArchiveRelationDetail.mockResolvedValueOnce({ data: {
+      archive: row,
+      statistics: [],
+      patients: [],
+      boxes: [],
+      scanSamples: [],
+      comparisons: [],
+      warnings: [],
+      patientRelation: { state: 'UNLINKED', patient: null },
+      scanSummary: { activeCount: 2, missingPageValueCount: 0, repeatedPageValueExcess: 0, unlinkedCandidateCount: 0 },
+    } })
+    await (wrapper.vm as any).openArchive(row)
+    const tasks = wrapper.get('[aria-label="病案详情分区"]').findAll('button')
+    expect(tasks.map(button => button.text())).toEqual(['影像核对', '病案资料', '文件完整性'])
+    const header = wrapper.get('.archive-header-card')
+    for (const text of ['演示甲', '000035', '0035', '病案主档 #35']) {
+      expect(header.text()).toContain(text)
+    }
+    for (const text of ['旧主档兼容属性', '示例科', '精确匹配']) {
+      expect(header.text()).not.toContain(text)
+    }
+    expect(wrapper.find('[aria-label="病案核对提醒"]').exists()).toBe(false)
+    expect(wrapper.get('[aria-label="记录观测概况"]').isVisible()).toBe(false)
+    expect(wrapper.get('[aria-label="页码复核"]').isVisible()).toBe(false)
+    const comparison = wrapper.findAll('h2').find(heading => heading.text() === '跨表字段对比')!
+    const records = wrapper.get('[aria-label="关联记录分区"]')
+    expect(comparison.isVisible()).toBe(false)
+    expect(records.isVisible()).toBe(false)
+    await tasks[1].trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.get('[data-archive-section="records"]').element)
+    expect(comparison.isVisible()).toBe(true)
+    expect(records.isVisible()).toBe(true)
+    expect(wrapper.get('[aria-label="记录观测概况"]').isVisible()).toBe(true)
+    expect(wrapper.get('[aria-label="页码复核"]').text()).toContain('空页码 0 行')
+    for (const text of ['旧主档兼容属性', '示例科', '精确匹配', '跨表字段对比', '统计记录 (0)', '患者住院记录', '装箱记录 (0)', '扫描样本 (0)']) {
+      expect(wrapper.text()).toContain(text)
+    }
+    await wrapper.get('[aria-label="页码复核"] button').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.get('[data-archive-section="images"]').element)
+    expect(apiMocks.getArchiveRelationDetail).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('独立核对：非精确匹配、异常及原文提醒不随任务隐藏；矛盾分项不推算成零', async () => {
+    const wrapper = mountPage(true)
+    const vm = wrapper.vm as any
+    const open = async (id: number, scanSummary: Record<string, unknown>) => {
+      const row = { id, matchType: 'IMPLICIT_SHELF' }
+      apiMocks.getArchiveRelationDetail.mockResolvedValueOnce({ data: {
+        archive: row,
+        statistics: [],
+        patients: [],
+        boxes: [],
+        scanSamples: [],
+        comparisons: [],
+        scanSummary,
+        patientRelation: { state: 'CONFLICT', patient: null },
+        warnings: ['原始提示一', '原始提示二'],
+      } })
+      await vm.openArchive(row)
+    }
+    const notices = () => wrapper.get('[aria-label="病案核对提醒"]')
+    await open(41, { activeCount: 7, missingPageValueCount: 1, repeatedPageValueExcess: 2, unlinkedCandidateCount: 3 })
+    for (const task of ['images', 'manifest', 'repairs']) {
+      await vm.focusArchiveSection(task)
+      expect(wrapper.get('.archive-header-card').text()).toContain('低位病案号匹配')
+      expect(notices().isVisible()).toBe(true)
+      for (const text of ['空页码 1 行', '同页多出 2 行', '未关联候选扫描行 3', '关联冲突', '原始提示一', '原始提示二']) {
+        expect(notices().text()).toContain(text)
+      }
+    }
+    await notices().get('button').trigger('click')
+    expect(vm.archiveTask).toBe('records')
+    expect(notices().text()).toContain('原始提示一')
+    expect(wrapper.get('[aria-label="页码复核"]').isVisible()).toBe(true)
+    expect(wrapper.get('[aria-label="页码复核"]').text()).toContain('不能据此删除影像')
+    expect(wrapper.get('[aria-label="记录观测概况"]').text()).toContain('关联冲突')
+    await open(42, { activeCount: 1, missingPageValueCount: 1, repeatedPageValueExcess: 1 })
+    expect(notices().text()).toContain('页码分项未知')
+    expect(notices().text()).toContain('未关联候选扫描行未知')
+    expect(notices().text()).not.toContain('空页码')
+    expect(notices().text()).not.toContain('同页多出')
+    wrapper.unmount()
+  })
+
+  it('独立核对：同病案号的多次住院按主档选择，换案保留候选并回焦，不复用任务', async () => {
+    const candidates = [
+      { id: 71, bah: '10000001', sjh: '9701', matchType: 'EXACT' },
+      { id: 72, bah: '10000001', sjh: '9702', matchType: 'EXACT' },
+    ]
+    apiMocks.searchDataRelationArchives.mockResolvedValue({ data: candidates })
+    apiMocks.getArchiveRelationDetail.mockImplementation(async id => ({ data: {
+      archive: candidates.find(row => row.id === id),
+      statistics: [],
+      patients: [],
+      boxes: [],
+      scanSummary: {},
+      scanSamples: [],
+      comparisons: [],
+      warnings: [],
+    } }))
+    const wrapper = mountPage(true, document.body)
+    const vm = wrapper.vm as any
+    vm.searchValue = '10000001'
+    await vm.searchArchives()
+    await flushPromises()
+    expect(apiMocks.getArchiveRelationDetail).not.toHaveBeenCalled()
+    await wrapper.get('[aria-label="查看病案主档 72 的关系"]').trigger('click')
+    await flushPromises()
+    expect(vm.archiveFocused).toBe(true)
+    expect(wrapper.find('[aria-label="病案检索及候选"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('病案主档 #72')
+    expect(vm.archiveTask).toBe('images')
+    await vm.focusArchiveSection('records')
+    expect(document.activeElement).toBe(wrapper.get('[data-archive-section="records"]').element)
+    expect(vm.archiveTask).toBe('records')
+    await wrapper.findAll('button').find(button => button.text() === '更换病案')!.trigger('click')
+    await flushPromises()
+    expect(vm.searchValue).toBe('10000001')
+    expect(vm.searchType).toBe('BAH')
+    expect(vm.selectedArchive).toBeNull()
+    expect(vm.relationDetail).toBeNull()
+    expect(wrapper.find('[data-archive-section="images"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.get('[data-candidate-id="72"]').element)
+    await wrapper.get('[data-candidate-id="71"]').trigger('click')
+    await flushPromises()
+    expect(vm.archiveTask).toBe('images')
+    expect(wrapper.text()).toContain('病案主档 #71')
+    expect(wrapper.text()).not.toContain('病案主档 #72')
+    expect(apiMocks.getArchiveRelationDetail.mock.calls.map(([id]) => id)).toEqual([72, 71])
+    expect(apiMocks.searchDataRelationArchives).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('独立核对：详情错配不进入核对，重试仍绑定原主档，旧响应不得回填', async () => {
+    let resolveDetail!: (value: unknown) => void
+    const row = { id: 52, sjh: '0052', matchType: 'EXACT' }
+    const detail = { archive: row, statistics: [], patients: [], boxes: [], scanSummary: {}, scanSamples: [], comparisons: [], warnings: [] }
+    apiMocks.searchDataRelationArchives.mockResolvedValue({ data: [row] })
+    apiMocks.getArchiveRelationDetail.mockResolvedValueOnce({ data: { ...detail, archive: { id: 53 } } })
+    apiMocks.getArchiveRelationDetail.mockReturnValueOnce(new Promise((resolve) => { resolveDetail = resolve }))
+    const wrapper = mountPage(true)
+    const vm = wrapper.vm as any
+    vm.searchType = 'SJH'
+    vm.searchValue = '0052'
+    await vm.searchArchives()
+    await flushPromises()
+    expect(vm.detailError).toBe(true)
+    expect(vm.archiveFocused).toBe(false)
+    expect(wrapper.find('[data-archive-section="images"]').exists()).toBe(false)
+    vm.retryArchive()
+    expect(apiMocks.getArchiveRelationDetail).toHaveBeenLastCalledWith(52, expect.any(AbortSignal))
+    expect(vm.archiveFocused).toBe(false)
+    const signal = apiMocks.getArchiveRelationDetail.mock.calls[1][1] as AbortSignal
+    await vm.changeArchive()
+    expect(signal.aborted).toBe(true)
+    resolveDetail({ data: detail })
+    await flushPromises()
+    expect(vm.archiveFocused).toBe(false)
+    expect(vm.relationDetail).toBeNull()
+    expect(vm.searchResults).toEqual([row])
+    await wrapper.setProps({ archiveOnly: false })
+    expect(vm.searchValue).toBe('')
+    expect(vm.searchResults).toEqual([])
+    wrapper.unmount()
+  })
+
   it('切换候选时清除旧详情，较早的响应不能覆盖当前病案', async () => {
     const wrapper = mountPage()
     await flushPromises()
@@ -352,6 +528,10 @@ describe('dataRelationWorkbenchPage', () => {
     } })
     apiMocks.getArchiveRelationDetail.mockResolvedValueOnce(detail(7, { activeCount: 6, missingPageValueCount: 1, repeatedPageValueExcess: 2 }))
     await vm.openArchive({ id: 7, matchType: 'EXACT' })
+    expect(wrapper.get('[aria-label="病案详情分区"]').findAll('button').map(button => button.text())).toEqual(['影像核对', '文件完整性', '修复工单', '字段对比', '关联记录'])
+    for (const section of ['images', 'manifest', 'repairs', 'comparison', 'records']) {
+      expect(wrapper.get(`[data-archive-section="${section}"]`).isVisible()).toBe(true)
+    }
     const panel = () => wrapper.get('[aria-label="页码复核"]').text()
     expect(panel()).toContain('空页码 1 行')
     expect(panel()).toContain('同页多出 2 行')

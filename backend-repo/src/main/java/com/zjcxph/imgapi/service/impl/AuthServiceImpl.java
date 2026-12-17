@@ -159,6 +159,11 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public RegistrationResultDTO register(RegisterRequest req, String clientIp) {
+        if (rateLimiter.isRegisterBlocked(clientIp)) {
+            throw new BusinessException(429, "注册请求过于频繁，请稍后重试");
+        }
+        // 成功与失败都计数，防止通过注册接口批量扫描用户名或灌入待审核队列。
+        rateLimiter.recordRegisterAttempt(clientIp);
         String username = Optional.ofNullable(req.getUsername()).map(String::trim).orElse("");
         String password = Optional.ofNullable(req.getPassword()).orElse("");
         String displayName = Optional.ofNullable(req.getDisplayName()).map(String::trim).orElse("");

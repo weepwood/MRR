@@ -68,4 +68,54 @@ class NginxBrowserControllerTest {
         })).isInstanceOf(IOException.class);
         assertThat(closes.get()).isEqualTo(2);
     }
+
+    @Test void imageResponsesCarryPrivateNoStoreAndNoSniffHeaders() {
+        remote("synthetic.jpg");
+        var response = controller.openFile("default", "synthetic.jpg", new MockHttpServletRequest());
+        assertThat(response.getHeaders().getCacheControl()).isEqualTo("private, no-store");
+        assertThat(response.getHeaders().getFirst("Pragma")).isEqualTo("no-cache");
+        assertThat(response.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+        assertThat(response.getHeaders().getFirst("Referrer-Policy")).isEqualTo("no-referrer");
+        assertThat(response.getHeaders().getContentType()).isEqualTo(org.springframework.http.MediaType.IMAGE_JPEG);
+        assertThat(response.getHeaders().getContentDisposition().getType()).isEqualTo("inline");
+    }
+
+    @Test void scriptableUpstreamTypesAreDowngradedToAttachment() {
+        var stream = new ByteArrayInputStream(new byte[]{1});
+        when(service.openFile("default", "synthetic.html")).thenReturn(
+                new NginxBrowserService.RemoteFile(stream, "text/html; charset=utf-8", 1, "synthetic.html", null, null));
+        var response = controller.openFile("default", "synthetic.html", new MockHttpServletRequest());
+        assertThat(response.getHeaders().getContentType())
+                .isEqualTo(org.springframework.http.MediaType.APPLICATION_OCTET_STREAM);
+        assertThat(response.getHeaders().getContentDisposition().getType()).isEqualTo("attachment");
+        assertThat(response.getHeaders().getCacheControl()).isEqualTo("private, no-store");
+    }
+
+    @Test void plainTextStaysInlineWhileSvgIsDowngraded() {
+        when(service.openFile("default", "note.txt")).thenReturn(
+                new NginxBrowserService.RemoteFile(new ByteArrayInputStream(new byte[]{1}),
+                        "text/plain; charset=utf-8", 1, "note.txt", null, null));
+        var text = controller.openFile("default", "note.txt", new MockHttpServletRequest());
+        assertThat(text.getHeaders().getContentType().getType()).isEqualTo("text");
+        assertThat(text.getHeaders().getContentType().getSubtype()).isEqualTo("plain");
+        assertThat(text.getHeaders().getContentType().getCharset()).isEqualTo(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(text.getHeaders().getContentDisposition().getType()).isEqualTo("inline");
+
+        when(service.openFile("default", "icon.svg")).thenReturn(
+                new NginxBrowserService.RemoteFile(new ByteArrayInputStream(new byte[]{1}),
+                        "image/svg+xml", 1, "icon.svg", null, null));
+        var svg = controller.openFile("default", "icon.svg", new MockHttpServletRequest());
+        assertThat(svg.getHeaders().getContentType())
+                .isEqualTo(org.springframework.http.MediaType.APPLICATION_OCTET_STREAM);
+        assertThat(svg.getHeaders().getContentDisposition().getType()).isEqualTo("attachment");
+        assertThat(svg.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+    }
+
+    @Test void errorResponsesAlsoDisableCachingAndSniffing() {
+        when(service.openFile("default", "bad")).thenThrow(new IllegalArgumentException("非法路径"));
+        var response = controller.openFile("default", "bad", new MockHttpServletRequest());
+        assertThat(response.getStatusCode().value()).isEqualTo(400);
+        assertThat(response.getHeaders().getCacheControl()).isEqualTo("private, no-store");
+        assertThat(response.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+    }
 }

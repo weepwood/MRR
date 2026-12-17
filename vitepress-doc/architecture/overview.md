@@ -1,5 +1,7 @@
 # 系统架构概览
 
+> **归档说明**：本目录已从 VitePress 构建中排除，以下内容可能已过时，不再作为事实来源。当前维护入口：[内部文档首页](../internal/index.md)、[用户手册](../user-guide/index.md)、[配置参考](../internal/configuration-reference.md)。
+
 > 本文档介绍 MRR 系统的整体架构设计
 
 ## 架构图

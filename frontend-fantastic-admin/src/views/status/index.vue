@@ -15,6 +15,7 @@ import {
 } from '@/api/modules/system-status'
 import serverLogo from '@/assets/images/server.svg'
 import useVisibleInterval from '@/utils/composables/useVisibleInterval'
+import { formatDurationSeconds as formatDuration } from '@/utils/display-format'
 import { buildEventRows, buildTimeline, DAY_MINUTES, eventTrackRange, minuteLabel } from './timeline'
 
 defineOptions({ name: 'PublicSystemStatusPage' })
@@ -30,7 +31,8 @@ const incidents = ref<SystemStatusIncident[]>([])
 const selectedDate = ref<string | null>(null)
 const loading = ref(true)
 const refreshing = ref(false)
-const loadError = ref(false)
+const summaryStale = ref(false)
+const minuteStale = ref(false)
 const initialFailed = ref(false)
 const minuteLoading = ref(false)
 const minuteFailed = ref(false)
@@ -62,8 +64,8 @@ function dismissDay(date: string) {
   dismissedDay.value = date
   hoveredDay.value = undefined
 }
-const loadedDate = ref(currentDate())
-const detailDate = computed(() => selectedDate.value ?? loadedDate.value)
+const today = ref(currentDate())
+const detailDate = computed(() => selectedDate.value ?? today.value)
 const timeline = computed(() => buildTimeline(detailDate.value, minutes.value))
 const stateLabels = { UP: '正常', DOWN: '异常', NO_DATA: '未采样' }
 const tickMinutes = Array.from({ length: 25 }, (_, hour) => hour * 60)
@@ -199,7 +201,7 @@ async function loadAll() {
   loading.value = true
   initialFailed.value = false
   const date = currentDate()
-  loadError.value = false
+  summaryStale.value = false
   try {
     const [summaryResponse, dailyResponse, minuteResponse, incidentResponse] = await Promise.all([
       getSystemStatusSummary(HISTORY_DAYS),
@@ -210,7 +212,7 @@ async function loadAll() {
     summary.value = summaryResponse.data ?? null
     daily.value = dailyResponse.data ?? []
     minutes.value = minuteResponse.data ?? []
-    loadedDate.value = date
+    today.value = date
     incidents.value = incidentResponse.data ?? []
   }
   catch {
@@ -218,6 +220,17 @@ async function loadAll() {
   }
   finally {
     loading.value = false
+  }
+}
+
+async function refreshSummary() {
+  try {
+    const { data } = await getSystemStatusSummary(HISTORY_DAYS)
+    summaryStale.value = data == null
+    if (data) { summary.value = data }
+  }
+  catch {
+    summaryStale.value = true
   }
 }
 
@@ -230,23 +243,12 @@ async function refreshCurrentStatus() {
     return
   }
   refreshing.value = true
-  const date = currentDate()
-  const requestVersion = selectedDate.value || minuteLoading.value ? null : ++minuteRequestVersion
   try {
-    const [summaryResponse, minuteResponse] = await Promise.all([
-      getSystemStatusSummary(HISTORY_DAYS),
-      requestVersion === null ? Promise.resolve(null) : getMinuteSystemAvailability(date),
+    // 分区独立更新；两边都结束之前，手动刷新和轮询继续共用同一个忙碌状态。
+    await Promise.all([
+      refreshSummary(),
+      selectedDate.value || minuteLoading.value ? undefined : selectDay(null, 'refresh'),
     ])
-    summary.value = summaryResponse.data ?? summary.value
-    if (minuteResponse?.data && requestVersion === minuteRequestVersion) {
-      minutes.value = minuteResponse.data
-      loadedDate.value = date
-      minuteFailed.value = false
-    }
-    loadError.value = false
-  }
-  catch {
-    loadError.value = true
   }
   finally {
     refreshing.value = false
@@ -255,25 +257,6 @@ async function refreshCurrentStatus() {
 
 function formatDateTime(value?: string | null) {
   return value && dayjs(value).isValid() ? dayjs(value).format('YYYY-MM-DD HH:mm:ss') : '暂无数据'
-}
-
-function formatDuration(totalSeconds?: number) {
-  if (typeof totalSeconds !== 'number' || !Number.isFinite(totalSeconds) || totalSeconds < 0) { return '暂无数据' }
-  if (totalSeconds < 60) { return `${Math.floor(totalSeconds)} 秒` }
-  const days = Math.floor(totalSeconds / 86_400)
-  const hours = Math.floor(totalSeconds % 86_400 / 3_600)
-  const minutes = Math.floor(totalSeconds % 3_600 / 60)
-  const parts: string[] = []
-  if (days) {
-    parts.push(`${days} 天`)
-  }
-  if (hours) {
-    parts.push(`${hours} 小时`)
-  }
-  if (minutes || parts.length === 0) {
-    parts.push(`${minutes} 分钟`)
-  }
-  return parts.slice(0, 2).join(' ')
 }
 
 function dailyTitle(item: DailySystemAvailability) {
@@ -296,22 +279,29 @@ function dailyCellStyle(item: DailySystemAvailability) {
   return { '--day-down-opacity': `${0.70 + downtimeRatio * 0.30}` }
 }
 
-async function selectDay(date: string | null) {
-  selectedEventKey.value = undefined
-  selectedDate.value = date
+async function selectDay(date: string | null, mode: 'select' | 'refresh' = 'select') {
   const requested = date ?? currentDate()
-  minuteLoading.value = true
-  minuteFailed.value = false
+  // 只允许同日刷新沿用已有轨道。切日（包括跨午夜）失败时不能给旧轨道换日期。
+  const keepTrack = mode === 'refresh' && !minuteFailed.value && requested === detailDate.value
+  if (!keepTrack) {
+    selectedEventKey.value = undefined
+    selectedDate.value = date
+    if (!date) { today.value = requested }
+    minuteLoading.value = true
+    minuteFailed.value = false
+    minuteStale.value = false
+  }
   const requestVersion = ++minuteRequestVersion
   try {
     const response = await getMinuteSystemAvailability(requested)
-    if (requestVersion === minuteRequestVersion) {
-      minutes.value = response.data ?? []
-      loadedDate.value = requested
-    }
+    if (requestVersion !== minuteRequestVersion) { return }
+    minuteStale.value = keepTrack && response.data == null
+    if (!minuteStale.value) { minutes.value = response.data ?? [] }
   }
   catch {
-    if (requestVersion === minuteRequestVersion) { minuteFailed.value = true }
+    if (requestVersion !== minuteRequestVersion) { return }
+    minuteStale.value = keepTrack
+    minuteFailed.value = !keepTrack
   }
   finally {
     if (requestVersion === minuteRequestVersion) { minuteLoading.value = false }
@@ -391,7 +381,7 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
             <i v-else class="i-lucide:clock" />
           </div>
           <div class="state-copy">
-            <span class="eyebrow">当前服务状态</span>
+            <span class="eyebrow">{{ summaryStale ? '上次读取的服务状态' : '当前服务状态' }}</span>
             <h1>{{ statusCopy.title }}</h1>
             <p>{{ statusCopy.description }}</p>
             <small>{{ currentDurationText }}</small>
@@ -402,8 +392,8 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
           </div>
         </section>
 
-        <p v-if="loadError" class="inline-warning" role="alert">
-          部分状态数据暂时无法刷新，页面正在显示最后一次成功获取的结果。
+        <p v-if="summaryStale" class="inline-warning" role="alert">
+          服务状态摘要刷新失败，显示上次检查结果。
         </p>
 
         <section class="history-card">
@@ -488,6 +478,9 @@ useVisibleInterval(refreshCurrentStatus, 60_000)
             </el-button>
           </div>
           <template v-else>
+            <p v-if="minuteStale" class="inline-warning" role="alert">
+              今日分钟记录刷新失败，时间轴显示上次读取的记录。
+            </p>
             <section ref="trackRegion" class="availability-track" aria-label="全天运行时间轴" tabindex="-1">
               <div class="track-key">
                 <span><i class="key-up" />正常 {{ timeline.counts.UP }} 分钟</span>

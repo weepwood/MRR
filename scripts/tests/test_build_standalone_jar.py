@@ -111,6 +111,19 @@ class BuildStandaloneJarTest(unittest.TestCase):
         self.assertIn('needs: [identity, qualify]', release)
         self.assertIn('scripts.release_candidate publish', release)
 
+    def test_manual_standalone_workflow_excludes_machine_local_profiles(self):
+        workflow = (ROOT / ".github/workflows/standalone-jar-release.yml").read_text(
+            encoding="utf-8"
+        )
+
+        package = workflow.split("- name: Test and package backend", 1)[1].split("- name:", 1)[0]
+        self.assertIn("-Dlocal.config.exclude=true", package)
+        self.assertIn("verify_local_config_excluded", workflow)
+        self.assertLess(
+            workflow.index("-Dlocal.config.exclude=true"),
+            workflow.index("verify_local_config_excluded"),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

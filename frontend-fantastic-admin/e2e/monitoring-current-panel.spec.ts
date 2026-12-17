@@ -41,3 +41,14 @@ test('系统当前面板复用监控采样，真实趋势从第二点产生，�
     await expect.poll(() => panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   }
 })
+
+test('数据库容量为零时不显示为缺失，运行不足一分钟显示秒数', async ({ page }) => {
+  await page.route('**/api/v1/system/database/overview**', route => route.fulfill({
+    json: { code: 200, data: { database: { size_bytes: 0, uptime_seconds: 42 } } },
+  }))
+  const overview = page.waitForResponse('**/api/v1/system/database/overview**')
+  await page.goto('/monitoring')
+  expect((await overview).ok()).toBe(true)
+  await expect(page.locator('dt').filter({ hasText: /^数据库大小$/ }).locator('+ dd')).toHaveText('0 B', { timeout: 4000 })
+  await expect(page.locator('dt').filter({ hasText: /^运行时长$/ }).locator('+ dd')).toHaveText('42 秒')
+})

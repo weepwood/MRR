@@ -296,7 +296,7 @@ python backend-repo/examples/his-integration/python/mrr_archive_ticket_client.py
 
 ### 4.2 Java
 
-要求 Java 21 和 Maven。示例使用 Java HttpClient 与 Jackson。
+要求 Java 21 和 Maven。示例目录自带独立 `pom.xml`，在示例目录使用本机 Maven 运行；主后端构建使用仓库自带的 `./mvnw` / `.\mvnw.cmd`。示例使用 Java HttpClient 与 Jackson。
 
 运行：
 

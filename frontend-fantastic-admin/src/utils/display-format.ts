@@ -5,6 +5,11 @@ export function formatDateTime(value: unknown): string {
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('zh-CN', { hour12: false })
 }
 
+/** 千分位数字展示；缺失值按 0 处理，digits 为小数位上限（默认 0）。 */
+export function formatNumber(value: number | null | undefined, digits = 0): string {
+  return Number(value ?? 0).toLocaleString('zh-CN', { maximumFractionDigits: digits })
+}
+
 /**
  * 后端整体脱敏占位符。
  *

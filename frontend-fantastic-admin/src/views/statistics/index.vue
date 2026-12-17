@@ -12,6 +12,7 @@ import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrWorkspaceSwitch from '@/components/MrrWorkspaceSwitch/index.vue'
 import { useUserStore } from '@/store/modules/user'
 import useAuth from '@/utils/composables/useAuth'
+import { formatNumber } from '@/utils/display-format'
 
 defineOptions({ name: 'StatisticsPage' })
 
@@ -116,10 +117,6 @@ function formatDate(dateStr?: string) {
     return '无日期'
   }
   return dateStr.replace(/\//g, '-')
-}
-
-function formatNumber(value: number, maximumFractionDigits = 0) {
-  return Number(value || 0).toLocaleString('zh-CN', { maximumFractionDigits })
 }
 
 async function loadOverview() {

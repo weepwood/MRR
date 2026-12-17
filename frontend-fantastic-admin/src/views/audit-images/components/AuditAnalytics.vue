@@ -9,6 +9,7 @@ import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { mrrChartColorToken } from '@/config/chart-theme'
+import { formatNumber } from '@/utils/display-format'
 
 defineOptions({ name: 'AuditAnalytics' })
 
@@ -55,10 +56,6 @@ const trendSeries = computed<MrrLineSeries[]>(() => [{
   area: true,
   smooth: true,
 }])
-
-function formatNumber(value: number, digits = 0) {
-  return value.toLocaleString('zh-CN', { maximumFractionDigits: digits })
-}
 
 function formatDate(value: string) {
   const parts = value.split('-')

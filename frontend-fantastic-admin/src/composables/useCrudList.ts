@@ -104,7 +104,7 @@ export function useCrudList<T, Q extends Record<string, any>>(opts: CrudListOpti
     loading.value = false
     pageNum.value = 1
     pageSize.value = opts.defaultPageSize ?? 20
-    Object.keys(query).forEach(key => delete (query as any)[key])
+    Object.keys(query).forEach(key => delete (query as Record<string, unknown>)[key])
     Object.assign(query, snapshot(opts.session?.resetQuery ?? opts.defaultQuery))
     resultVersion.value++
     opts.session?.onReset?.()
@@ -161,7 +161,7 @@ export function useCrudList<T, Q extends Record<string, any>>(opts: CrudListOpti
   function resetFilters() {
     // 清空现有查询字段并恢复默认值
     Object.keys(query).forEach((key) => {
-      delete (query as any)[key]
+      delete (query as Record<string, unknown>)[key]
     })
     Object.assign(query, snapshot(opts.defaultQuery))
     return handleSearch()

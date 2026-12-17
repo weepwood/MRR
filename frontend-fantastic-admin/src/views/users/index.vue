@@ -20,8 +20,9 @@ import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { actionDialog, ActionDialogCancelled } from '@/ui/components/ActionDialog'
-import { copyText as copyToClipboard } from '@/utils/copy-text'
+import { copyText } from '@/utils/copy-text'
 import { formatDateTime } from '@/utils/display-format'
+import { getRawRequestErrorMessage } from '@/utils/request-error-message'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 
 defineOptions({ name: 'UsersPage' })
@@ -226,11 +227,11 @@ async function loadData(action?: 'search' | 'reset') {
     roles.value = Array.isArray(rolesRes.data) ? rolesRes.data : []
     hasMetricSnapshot.value = true
   }
-  catch (err: any) {
+  catch (err: unknown) {
     hasMetricSnapshot.value = false
     users.value = []
     total.value = 0
-    error.value = err?.message || '用户列表加载失败'
+    error.value = getRawRequestErrorMessage(err, '用户列表加载失败')
   }
   finally {
     loading.value = false
@@ -372,8 +373,8 @@ async function handleReopen() {
     page.value = 1
     await loadData()
   }
-  catch (err: any) {
-    ElMessage.error(err?.response?.data?.message || err?.message || '恢复申请失败')
+  catch (err: unknown) {
+    ElMessage.error(getRawRequestErrorMessage(err, '恢复申请失败'))
   }
   finally {
     reopenSaving.value = false
@@ -405,8 +406,8 @@ async function handleCreate() {
     showCredentialResult('账号创建成功', response.data)
     await loadData()
   }
-  catch (err: any) {
-    ElMessage.error(err?.response?.data?.message || err?.message || '创建用户失败')
+  catch (err: unknown) {
+    ElMessage.error(getRawRequestErrorMessage(err, '创建用户失败'))
   }
   finally {
     createSaving.value = false
@@ -433,8 +434,8 @@ async function handleApprove() {
     ElMessage.success('注册申请已通过，用户现在可以登录')
     await loadData()
   }
-  catch (err: any) {
-    ElMessage.error(err?.response?.data?.message || err?.message || '审核通过操作失败')
+  catch (err: unknown) {
+    ElMessage.error(getRawRequestErrorMessage(err, '审核通过操作失败'))
   }
   finally {
     approveSaving.value = false
@@ -472,9 +473,9 @@ async function handleReject(row: CredentialAwareUser) {
     ElMessage.success('注册申请已拒绝')
     await loadData()
   }
-  catch (err: any) {
+  catch (err: unknown) {
     if (err instanceof ActionDialogCancelled) return
-    ElMessage.error(err?.response?.data?.message || err?.message || '拒绝操作失败')
+    ElMessage.error(getRawRequestErrorMessage(err, '拒绝操作失败'))
   }
   finally {
     rejectSaving.value = false
@@ -513,8 +514,8 @@ async function handleSaveEdit() {
     editVisible.value = false
     ElMessage.success('用户信息已更新')
   }
-  catch (err: any) {
-    ElMessage.error(err?.response?.data?.message || err?.message || '更新失败')
+  catch (err: unknown) {
+    ElMessage.error(getRawRequestErrorMessage(err, '更新失败'))
   }
   finally {
     editSaving.value = false
@@ -539,8 +540,8 @@ async function handleResetPassword() {
     showCredentialResult('密码重置成功', response.data)
     await loadData()
   }
-  catch (err: any) {
-    ElMessage.error(err?.response?.data?.message || err?.message || '密码重置失败')
+  catch (err: unknown) {
+    ElMessage.error(getRawRequestErrorMessage(err, '密码重置失败'))
   }
   finally {
     resetSaving.value = false
@@ -558,10 +559,6 @@ function showCredentialResult(title: string, result?: UserCredentialResult) {
   credentialVisible.value = true
 }
 
-async function copyText(value: string, successMessage: string) {
-  await copyToClipboard(value, { success: successMessage })
-}
-
 function copyCredentialSummary() {
   const result = credentialResult.value
   if (!result) return
@@ -571,7 +568,7 @@ function copyCredentialSummary() {
     `有效期至：${formatDateTime(result.temporaryPasswordExpiresAt)}`,
     '首次登录后必须修改密码。',
   ].join('\n')
-  void copyText(text, '账号信息已复制')
+  void copyText(text, { success: '账号信息已复制' })
 }
 
 function closeCredentialResult() {
@@ -600,8 +597,8 @@ async function handleDisable() {
     disableVisible.value = false
     ElMessage.success('已禁用用户')
   }
-  catch (err: any) {
-    ElMessage.error(err?.response?.data?.message || err?.message || '禁用操作失败')
+  catch (err: unknown) {
+    ElMessage.error(getRawRequestErrorMessage(err, '禁用操作失败'))
   }
   finally {
     disableSaving.value = false
@@ -856,7 +853,7 @@ onMounted(loadData)
         <div><span>临时密码</span><code>{{ credentialResult?.temporaryPassword }}</code></div>
         <div><span>有效期至</span><strong>{{ formatDateTime(credentialResult?.temporaryPasswordExpiresAt) }}</strong></div>
       </div>
-      <div class="credential-actions"><el-button @click="copyCredentialSummary">复制账号信息</el-button><el-button type="primary" @click="copyText(credentialResult?.temporaryPassword || '', '临时密码已复制')">复制临时密码</el-button></div>
+      <div class="credential-actions"><el-button @click="copyCredentialSummary">复制账号信息</el-button><el-button type="primary" @click="copyText(credentialResult?.temporaryPassword || '', { success: '临时密码已复制' })">复制临时密码</el-button></div>
       <el-checkbox v-model="credentialAcknowledged" class="acknowledge">我已通过安全方式保存或交付临时密码</el-checkbox>
       <template #footer><el-button type="primary" :disabled="!credentialAcknowledged" @click="closeCredentialResult">完成</el-button></template>
     </MrrDialog>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatDateTime, formatDurationSeconds, formatFileSize, isRedactedLogText } from '../display-format'
+import { formatDateTime, formatDurationSeconds, formatFileSize, formatNumber, isRedactedLogText } from '../display-format'
 
 describe('日志正文占位符识别', () => {
   it('识别后端历史占位符，避免被当成渲染失败', () => {
@@ -39,5 +39,13 @@ describe('跨页面指标展示', () => {
     expect(formatDurationSeconds(60)).toBe('1 分钟')
     expect(formatDurationSeconds(90061)).toBe('1 天 1 小时')
     expect(formatDurationSeconds(86460)).toBe('1 天 1 分钟')
+  })
+  it('数字按千分位展示，缺失按 0 处理并限制小数位', () => {
+    expect(formatNumber(0)).toBe('0')
+    expect(formatNumber(1234567)).toBe('1,234,567')
+    expect(formatNumber(1234.56)).toBe('1,235')
+    expect(formatNumber(12.345, 2)).toBe('12.35')
+    expect(formatNumber(null)).toBe('0')
+    expect(formatNumber(undefined)).toBe('0')
   })
 })

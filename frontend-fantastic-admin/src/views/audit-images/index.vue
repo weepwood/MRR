@@ -223,13 +223,14 @@ const {
       if (isCurrent()) { appliedAdvanced.value = advancedSnapshot(apiParams) }
       return response
     }
-    catch (err: any) {
+    catch (err: unknown) {
+      const message = err instanceof Error ? err.message : ''
       if (isCurrent() && isSessionAccessDenied(err)) {
         clearResults()
-        error.value = err?.message || '访问权限不足，请重试'
+        error.value = message || '访问权限不足，请重试'
         return undefined
       }
-      if (isCurrent()) { error.value = err?.message || '加载失败'; appliedAdvanced.value = null }
+      if (isCurrent()) { error.value = message || '加载失败'; appliedAdvanced.value = null }
       return { list: [], total: 0, page: 1, size: 20 }
     }
   },
@@ -381,8 +382,8 @@ async function exportAudit(scope: 'all' | 'user' | 'target', value?: string) {
     URL.revokeObjectURL(url)
     ElMessage.success('审计数据已导出')
   }
-  catch (err: any) {
-    if (isCurrent()) ElMessage.error(err?.message || '导出失败')
+  catch (err: unknown) {
+    if (isCurrent()) ElMessage.error((err instanceof Error ? err.message : '') || '导出失败')
   }
   finally {
     if (isCurrent()) exportLoading.value = false

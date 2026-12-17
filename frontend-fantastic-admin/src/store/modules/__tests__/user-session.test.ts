@@ -123,3 +123,77 @@ it('更换账号和注销清除筛选缓存，并拒绝旧页面迟到写入', (
   expect(newPage.restore()).toBeUndefined()
   expect(useListFilterCache('patients').restore()).toBeUndefined()
 })
+
+describe('登录响应解析', () => {
+  it('解析嵌套 data 结构的登录响应并写入会话', async () => {
+    api.login.mockResolvedValueOnce({
+      data: { data: { token: 'nested-token', user: user('alpha'), nextAction: 'NONE' } },
+    })
+    const store = useUserStore()
+
+    const next = await store.login({ account: 'alpha', password: 'synthetic' })
+
+    expect(next).toBe('NONE')
+    expect(store.token).toBe('nested-token')
+    expect(store.profile.username).toBe('alpha')
+    expect(store.permissions).toEqual(['log:read'])
+    expect(storage.write).toHaveBeenCalled()
+  })
+
+  it('兼容扁平结构、accessToken 与 profile 字段', async () => {
+    api.login.mockResolvedValueOnce({
+      data: { accessToken: 'flat-token', profile: { username: 'beta', mustChangePassword: true } },
+    })
+    const store = useUserStore()
+
+    const next = await store.login({ account: 'beta', password: 'synthetic' })
+
+    expect(next).toBe('CHANGE_PASSWORD')
+    expect(store.token).toBe('flat-token')
+    expect(store.profile.username).toBe('beta')
+  })
+
+  it('响应缺少用户名时回退账号名，且不与响应对象共享引用', async () => {
+    const responseUser = {}
+    api.login.mockResolvedValueOnce({ data: { jwt: 'jwt-token', user: responseUser } })
+    const store = useUserStore()
+
+    const next = await store.login({ account: 'gamma', password: 'synthetic' })
+
+    expect(next).toBe('NONE')
+    expect(store.token).toBe('jwt-token')
+    expect(store.profile.username).toBe('gamma')
+    expect(store.profile).not.toBe(responseUser)
+  })
+})
+
+describe('会话校验失败的状态归类', () => {
+  async function verifyWithRejection(error: unknown) {
+    const store = useUserStore()
+    store.token = 'a'
+    api.permission.mockRejectedValueOnce(error)
+    await expect(store.verifySession()).rejects.toBeTruthy()
+    return store
+  }
+
+  it('收到 HTTP 401 时回到匿名状态', async () => {
+    const store = await verifyWithRejection({ response: { status: 401 } })
+    expect(store.sessionStatus).toBe('anonymous')
+  })
+
+  it('服务端异常时标记暂不可用并保留令牌', async () => {
+    const store = await verifyWithRejection({ response: { status: 500 } })
+    expect(store.sessionStatus).toBe('unavailable')
+    expect(store.token).toBe('a')
+  })
+
+  it('仅带 status 字段的业务对象不被误判为 HTTP 401', async () => {
+    const store = await verifyWithRejection({ status: 401, message: '业务错误' })
+    expect(store.sessionStatus).toBe('unavailable')
+  })
+
+  it('网络错误时标记暂不可用', async () => {
+    const store = await verifyWithRejection(new Error('Network Error'))
+    expect(store.sessionStatus).toBe('unavailable')
+  })
+})

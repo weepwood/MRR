@@ -1,5 +1,6 @@
 import type { AxiosRequestConfig } from 'axios'
 import { ARCHIVE_EXPORT_MAX_BYTES, ArchiveExportBudgetError, ArchiveExportIntegrityError, requireArchiveExportBlob } from '@/utils/archive-export-budget'
+import { createPdfFromImageUrls } from '@/utils/client-pdf'
 import api, { getRequest, postRequest } from '../index'
 
 export type ArchiveExportMode = 'CLIENT_PDF' | 'BACKEND_STREAM' | 'BACKEND_JOB'
@@ -156,7 +157,6 @@ async function buildDemoPdf(payload: { imageUrls: string[] } | undefined) {
     || payload.imageUrls.some(url => typeof url !== 'string' || !url.startsWith('data:image/svg+xml;charset=utf-8,') || url.length > 65536)) {
     throw new ArchiveExportIntegrityError('演示 PDF 影像清单无效')
   }
-  const { createPdfFromImageUrls } = await import('@/utils/client-pdf')
   return requireArchiveExportBlob(await createPdfFromImageUrls(payload.imageUrls))
 }
 

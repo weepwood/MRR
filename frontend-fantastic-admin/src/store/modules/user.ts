@@ -1,3 +1,4 @@
+import type { LoginResponse } from '@/api/types'
 import type { AuthProfile } from '@/utils/auth-storage'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
@@ -12,6 +13,7 @@ import {
   writeAuthSession,
   writeDemoLoggedOut,
 } from '@/utils/auth-storage'
+import { getRequestErrorStatus } from '@/utils/request-error-message'
 import { useMenuStore } from './menu'
 import { useRouteStore } from './route'
 import { useSettingsStore } from './settings'
@@ -98,9 +100,9 @@ export const useUserStore = defineStore('user', () => {
     const generation = ++sessionGeneration
     const res = await apiUser.login(data)
     if (generation !== sessionGeneration) { throw new Error('登录请求已失效') }
-    const payload: any = res.data || {}
-    const loginData: any = payload.data || payload
-    const returnedUser: AuthProfile = loginData.user || loginData.profile || payload.user || {}
+    const payload: LoginResponse = res.data || {}
+    const loginData: LoginResponse = payload.data || payload
+    const returnedUser: AuthProfile = { ...(loginData.user || loginData.profile || payload.user) }
     const user = returnedUser.displayName || returnedUser.username
       ? returnedUser
       : { ...returnedUser, username: data.account }
@@ -195,9 +197,9 @@ export const useUserStore = defineStore('user', () => {
     try {
       return await refreshProfile()
     }
-    catch (error: any) {
+    catch (error: unknown) {
       if (generation !== sessionGeneration) { return false }
-      if (!token.value || error?.response?.status === 401) {
+      if (!token.value || getRequestErrorStatus(error) === 401) {
         sessionStatus.value = 'anonymous'
       }
       else {

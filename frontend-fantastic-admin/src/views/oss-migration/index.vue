@@ -49,7 +49,7 @@ import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { migrationStatusTag, migrationStatusMeta as statusMeta } from '@/constants/migration-status'
 import { actionDialog } from '@/ui/components/ActionDialog'
-import { formatFileSize } from '@/utils/display-format'
+import { formatFileSize, formatNumber } from '@/utils/display-format'
 import { requiresSjhForBah } from '@/utils/medical-record-code'
 import { handleContentTabKey } from '@/utils/segmented-tabs'
 import { isAdminUser } from '@/utils/session'
@@ -356,10 +356,6 @@ function formatDate(value?: string | Date | null) {
     return '-'
   }
   return new Date(value).toLocaleString('zh-CN')
-}
-
-function formatNumber(value?: number | null) {
-  return Number(value ?? 0).toLocaleString('zh-CN')
 }
 
 function errorMessage(error: unknown, fallback: string) {

@@ -1,4 +1,4 @@
-import { getRequestErrorMessage, getRequestErrorMessageAsync } from '../request-error-message'
+import { getRawRequestErrorMessage, getRequestErrorMessage, getRequestErrorMessageAsync, getRequestErrorStatus } from '../request-error-message'
 
 describe('getRequestErrorMessage', () => {
   it('translates gateway errors to a user-friendly Chinese message', () => {
@@ -51,5 +51,20 @@ describe('getRequestErrorMessageAsync', () => {
   it('does not change the message of ordinary JSON errors', async () => {
     expect(await getRequestErrorMessageAsync({ response: { status: 409, data: { message: '记录数量发生变化' } } }))
       .toBe('记录数量发生变化')
+  })
+})
+
+describe('请求错误辅助读取', () => {
+  it('原始文案优先取响应体 message，其次 Error.message 或对象 message，最后回退默认提示', () => {
+    expect(getRawRequestErrorMessage({ response: { data: { message: '服务端说明' } } })).toBe('服务端说明')
+    expect(getRawRequestErrorMessage(new Error('网络异常'), '默认提示')).toBe('网络异常')
+    expect(getRawRequestErrorMessage({ message: '对象消息' }, '默认提示')).toBe('对象消息')
+    expect(getRawRequestErrorMessage({}, '默认提示')).toBe('默认提示')
+  })
+
+  it('仅读取响应状态码，业务载荷里的 status 不当作 HTTP 状态', () => {
+    expect(getRequestErrorStatus({ response: { status: 401 } })).toBe(401)
+    expect(getRequestErrorStatus({ status: 401 })).toBeUndefined()
+    expect(getRequestErrorStatus(new Error('Network Error'))).toBeUndefined()
   })
 })

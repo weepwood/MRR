@@ -4,6 +4,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { getSystemSettings, saveSystemSettings } from '@/api/modules/settings'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
+import { getRawRequestErrorMessage } from '@/utils/request-error-message'
 import ClassificationRules from './ClassificationRules.vue'
 
 interface OcrSettingsModel {
@@ -103,8 +104,8 @@ async function loadSettings() {
     savedSnapshot.value = JSON.stringify(serialize())
     loaded.value = true
   }
-  catch (error: any) {
-    const message = error?.message || 'OCR 设置加载失败'
+  catch (error: unknown) {
+    const message = getRawRequestErrorMessage(error, 'OCR 设置加载失败')
     loadError.value = message
     // 已有服务器数据时保留表单，只用轻提示；首次失败由页面内的 AppError 说明并提供重试。
     if (loaded.value) {
@@ -147,8 +148,8 @@ async function saveSettings() {
     ElMessage.success('OCR 与智能分类设置已保存')
     return true
   }
-  catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || error?.message || 'OCR 设置保存失败')
+  catch (error: unknown) {
+    ElMessage.error(getRawRequestErrorMessage(error, 'OCR 设置保存失败'))
     return false
   }
   finally {

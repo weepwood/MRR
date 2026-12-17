@@ -7,6 +7,7 @@ import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import { formatNumber } from '@/utils/display-format'
 
 defineOptions({ name: 'ResponseAnalysisSection' })
 
@@ -26,16 +27,12 @@ const isEmpty = computed(() => {
     && analysis.value.slowEndpoints.length === 0
 })
 
-function formatNumber(value: number | undefined) {
-  return (value ?? 0).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
-}
-
 function formatPercent(value: number | undefined) {
-  return `${formatNumber(value)}%`
+  return `${formatNumber(value, 2)}%`
 }
 
 function formatDuration(value: number | undefined) {
-  return `${formatNumber(value)} ms`
+  return `${formatNumber(value, 2)} ms`
 }
 
 function errorRate(errorCount: number, requestCount: number) {
@@ -88,7 +85,7 @@ onMounted(loadData)
         <AppEmpty v-if="isEmpty" icon="i-lucide:activity" description="上次读取暂无响应指标数据" />
         <template v-else-if="analysis">
           <dl class="response-summary" aria-label="近一年响应指标总览">
-            <div><dt>总请求数</dt><dd>{{ formatNumber(analysis.overview.totalRequests) }}</dd></div>
+            <div><dt>总请求数</dt><dd>{{ formatNumber(analysis.overview.totalRequests, 2) }}</dd></div>
             <div><dt>HTTP 成功率（2xx）</dt><dd>{{ formatPercent(analysis.overview.successRate) }}</dd></div>
             <div><dt>客户端 P95</dt><dd>{{ formatDuration(analysis.overview.p95ClientDurationMs) }}</dd></div>
             <div><dt>服务端平均耗时</dt><dd>{{ formatDuration(analysis.overview.avgServerDurationMs) }}</dd></div>

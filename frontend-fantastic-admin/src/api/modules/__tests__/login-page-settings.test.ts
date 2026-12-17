@@ -1,8 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_LOGIN_PAGE_SETTINGS,
+  getPublicLoginPageSettings,
   normalizeLoginPageSettings,
 } from '../login-page-settings'
+
+const { getRequest } = vi.hoisted(() => ({ getRequest: vi.fn() }))
+vi.mock('../../index', () => ({ getRequest }))
 
 describe('login page settings', () => {
   it('uses configured branding and falls back for blank values', () => {
@@ -50,4 +54,25 @@ it('公开默认值只包含登录展示和联系字段，不继承内部设置�
   internal.systemAdminPublicVisible = true
   expect(createDefaultSystemSettings().systemName).toBe('MRR 病案文件管理系统')
   expect(normalizeLoginPageSettings()).toEqual(publicDefaults)
+})
+
+describe('getPublicLoginPageSettings', () => {
+  it('请求公开配置接口并归一化登录页展示字段', async () => {
+    getRequest.mockResolvedValueOnce({
+      data: { systemName: '公开院名', loginFeatureEnabled: 'true', systemAdminPhone: '0571-00000000' },
+    })
+
+    const settings = await getPublicLoginPageSettings()
+
+    expect(getRequest).toHaveBeenCalledWith('/api/v1/public/config/login-page', { skipGlobalError: true })
+    expect(settings.systemName).toBe('公开院名')
+    expect(settings.loginFeatureEnabled).toBe(true)
+    expect(settings.systemAdminContactVisible).toBe(false)
+  })
+
+  it('公开配置读取失败时回退默认值而不抛出', async () => {
+    getRequest.mockRejectedValueOnce(new Error('network down'))
+
+    await expect(getPublicLoginPageSettings()).resolves.toEqual(DEFAULT_LOGIN_PAGE_SETTINGS)
+  })
 })

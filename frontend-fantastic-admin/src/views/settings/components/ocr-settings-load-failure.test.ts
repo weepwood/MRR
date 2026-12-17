@@ -18,6 +18,7 @@ interface State {
   isDirty: boolean
   saveSettings: () => Promise<boolean>
   loadSettings: () => Promise<void>
+  resetSettings: () => void
 }
 
 const serverValues = { ocrEnabled: 'true', ocrProfile: 'tesseract-local', ocrLanguages: 'chi_sim+eng' }
@@ -62,6 +63,27 @@ describe('oCR 设置读取失败', () => {
     expect(vm.isDirty).toBe(false)
     expect(await vm.saveSettings()).toBe(false)
     expect(api.saveSystemSettings).not.toHaveBeenCalled()
+  })
+
+  it('读取失败时优先展示服务端说明', async () => {
+    vi.mocked(api.getSystemSettings).mockRejectedValueOnce({
+      response: { data: { message: 'OCR 配置读取受限' } },
+    })
+    const { wrapper } = await setup()
+
+    expect(wrapper.findComponent(AppError).props('message')).toContain('OCR 配置读取受限')
+  })
+
+  it('保存失败时优先展示服务端说明', async () => {
+    vi.mocked(api.getSystemSettings).mockResolvedValueOnce({ data: serverValues } as Awaited<ReturnType<typeof api.getSystemSettings>>)
+    const { vm } = await setup()
+    vm.resetSettings()
+    vi.mocked(api.saveSystemSettings).mockRejectedValueOnce({
+      response: { data: { message: '高置信度批量确认阈值不能低于 90%' } },
+    })
+
+    expect(await vm.saveSettings()).toBe(false)
+    expect(error).toHaveBeenCalledWith('高置信度批量确认阈值不能低于 90%')
   })
 
   it('重试成功后恢复表单，修改后可以正常保存', async () => {

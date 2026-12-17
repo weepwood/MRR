@@ -33,7 +33,7 @@ import { useInitialTableLayout } from '@/composables/useInitialTableLayout'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { useUserStore } from '@/store/modules/user'
 import useVisibleInterval from '@/utils/composables/useVisibleInterval'
-import { copyText as copyToClipboard } from '@/utils/copy-text'
+import { copyText } from '@/utils/copy-text'
 import { formatDateTime, isRedactedLogText } from '@/utils/display-format'
 import { checkSessionPermission } from '@/utils/permission'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
@@ -351,10 +351,6 @@ function filterByModule(module?: string) {
   handleSearch()
 }
 
-async function copyText(text: string, message: string) {
-  await copyToClipboard(text, { success: message })
-}
-
 /**
  * 摘要展示统一口径：正文为占位符（历史整体脱敏）或为空时，
  * 回退显示异常类型——这是该记录上始终有值、最能说明问题的字段，
@@ -536,7 +532,7 @@ function levelTone(level: string) {
         <el-descriptions direction="vertical" class="mrr-detail-descriptions" :column="isNarrowScreen ? 1 : 2" border>
           <el-descriptions-item label="错误编号">
             <code class="detail-code">{{ current.errorId }}</code>
-            <el-button link type="primary" @click="copyText(current?.errorId || '', '错误编号已复制')">
+            <el-button link type="primary" @click="copyText(current?.errorId || '', { success: '错误编号已复制' })">
               复制
             </el-button>
           </el-descriptions-item>
@@ -553,7 +549,7 @@ function levelTone(level: string) {
           <el-descriptions-item label="线程">{{ current.threadName || '-' }}</el-descriptions-item>
           <el-descriptions-item label="Request ID">
             <code class="detail-code">{{ current.requestId || '-' }}</code>
-            <el-button v-if="current?.requestId" link type="primary" @click="copyText(current?.requestId || '', 'Request ID 已复制')">
+            <el-button v-if="current?.requestId" link type="primary" @click="copyText(current?.requestId || '', { success: 'Request ID 已复制' })">
               复制
             </el-button>
           </el-descriptions-item>

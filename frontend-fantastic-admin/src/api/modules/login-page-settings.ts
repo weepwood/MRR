@@ -1,5 +1,6 @@
 import type { LoginBranding } from '@/utils/login-branding'
 import { defaultLoginBranding } from '@/utils/login-branding'
+import { getRequest } from '../index'
 
 export const LOGIN_PAGE_SETTINGS_UPDATED_EVENT = 'mrr:login-page-settings-updated'
 
@@ -73,10 +74,9 @@ export function normalizeLoginPageSettings(values?: Record<string, unknown> | nu
 /** 未登录页面只读取后端严格白名单后的公开展示和支持信息。 */
 export async function getPublicLoginPageSettings(): Promise<LoginPageSettings> {
   try {
-    const { getRequest } = await import('../index')
     const response = await getRequest<Record<string, string>>('/api/v1/public/config/login-page', {
       skipGlobalError: true,
-    } as any)
+    })
     return normalizeLoginPageSettings(response.data)
   }
   catch {

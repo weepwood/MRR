@@ -26,7 +26,7 @@ import { httpStatusTone } from '@/constants/http-status'
 import { useUserStore } from '@/store/modules/user'
 import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import useVisibleInterval from '@/utils/composables/useVisibleInterval'
-import { copyText as copyToClipboard } from '@/utils/copy-text'
+import { copyText } from '@/utils/copy-text'
 import { formatDateTime, isRedactedLogText } from '@/utils/display-format'
 import { checkSessionPermission } from '@/utils/permission'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
@@ -56,10 +56,6 @@ let detailGeneration = 0
 let detailController: AbortController | undefined
 const error = ref('')
 const lastRefreshedAt = ref('')
-
-async function copyText(text: string, message: string) {
-  await copyToClipboard(text, { success: message })
-}
 
 const methodOptions = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS']
 const statusOptions = [
@@ -372,7 +368,7 @@ function methodTagType(method: string) {
               <span class="log-mono mrr-table-inline-content__text" :title="row.requestId">{{ row.requestId }}</span>
               <el-button
                 link type="primary" class="copy-link" aria-label="复制 Request ID"
-                @click="copyText(row.requestId, 'Request ID 已复制')"
+                @click="copyText(row.requestId, { success: 'Request ID 已复制' })"
               >
                 <FaIcon name="i-lucide:copy" aria-hidden="true" />
               </el-button>
@@ -432,7 +428,7 @@ function methodTagType(method: string) {
           <span class="detail-value">{{ currentLog.requestId || '-' }}</span>
           <el-button
             v-if="currentLog.requestId" link type="primary" class="detail-link"
-            @click="copyText(currentLog.requestId, 'Request ID 已复制')"
+            @click="copyText(currentLog.requestId, { success: 'Request ID 已复制' })"
           >
             复制
           </el-button>

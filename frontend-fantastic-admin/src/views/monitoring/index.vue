@@ -59,6 +59,7 @@ const systemInfo = ref<SystemInfo>({ application: {}, jvm: {}, operatingSystem: 
 const databaseOverview = ref<DatabaseOverview>(emptyDatabase())
 const qualitySummary = ref<DataQualitySummary>({ enabled: true, running: false, latestRun: null, checks: [] })
 const qualityIssues = ref<DataQualityIssue[]>([])
+const sampledRunId = ref<number>()
 const currentSamples = ref<CurrentResourceSample[]>([])
 const userStore = useUserStore()
 watch(() => userStore.sessionEpoch, () => { currentSamples.value = [] }, { flush: 'sync' })
@@ -66,6 +67,7 @@ const canReadQualitySamples = computed(() => hasPermission('record:read') && has
 let sampleAccessVersion = 0
 watch([() => useUserStore().token, canReadQualitySamples], () => {
   ++sampleAccessVersion
+  sampledRunId.value = undefined
   qualityIssues.value = []
   delete sectionRefreshedAt['数据质量明细']
 }, { flush: 'sync' })
@@ -120,6 +122,25 @@ const criticalTone = computed<MetricTone>(() => {
   return completed && !failedSections.value.includes('数据质量摘要') ? 'green' : 'slate'
 })
 
+// 手动检查会先替换摘要再读取明细；明细失败时，旧批次仍可查看但不能作为本次跳转目标。
+const samplesStale = computed(() => hasStaleData('数据质量摘要', '数据质量明细') || sampledRunId.value !== latestRun.value?.id)
+const checking = computed(() => qualityRunning.value || qualitySummary.value.running)
+const firstCriticalIndex = computed(() => {
+  if (!canReadQualitySamples.value || !issuesReady.value || samplesStale.value || checking.value) { return -1 }
+  return qualityIssues.value.findIndex(issue => issue.severity === 'CRITICAL')
+})
+const samplesDescription = computed(() => {
+  const scope = '最多显示最近 100 条'
+  if (!canReadQualitySamples.value || !issuesReady.value) { return scope }
+  if (checking.value) { return `${scope} · 正在检查` }
+  if (samplesStale.value) { return `${scope} · 以下为上次读取的样本` }
+  if (firstCriticalIndex.value >= 0) { return scope }
+  if (latestRun.value === null) { return `${scope} · 尚未执行检查` }
+  if (criticalIssues.value === 0 && latestRun.value?.status === 'SUCCESS') { return `${scope} · 本次检查严重异常为 0` }
+  if (criticalIssues.value == null) { return `${scope} · 严重异常总数未知` }
+  return `${scope} · 当前样本未包含严重异常`
+})
+
 const qualityNote = computed(() => {
   if (qualitySummary.value.running) { return '检查中' }
   if (latestRun.value?.completed_at) { return `最近检查 ${formatDate(latestRun.value.completed_at)}` }
@@ -149,7 +170,7 @@ const summaryCards = computed<SummaryCard[]>(() => [
     note: qualityNote.value,
     tone: criticalTone.value,
     icon: 'i-lucide:triangle-alert',
-    anchor: '#monitor-issues',
+    anchor: firstCriticalIndex.value >= 0 ? '#monitor-first-critical' : '#monitor-issues',
   },
   {
     label: '数据库状态',
@@ -248,6 +269,7 @@ async function fetchMonitoringSnapshot() {
     qualitySummary.value = qualityRes.value.data
   }
   if (currentSampleAccess === sampleAccessVersion && canReadQualitySamples.value && qualityRes.status === 'fulfilled' && issuesRes.status === 'fulfilled' && issuesRes.value.data != null) {
+    sampledRunId.value = qualityRes.value.data?.latestRun?.id
     qualityIssues.value = issuesRes.value.data
   }
   else if (currentSampleAccess === sampleAccessVersion && (!canReadQualitySamples.value || (issuesRes.status === 'rejected' && isSessionAccessDenied(issuesRes.reason)))) {
@@ -294,18 +316,32 @@ function loadAll(showLoading = true) {
   return refreshInFlight
 }
 
+// 手动检查只恢复实际读取成功的分区，不更新整页的上次完整刷新时间。
+function markQualitySectionFresh(section: '数据质量摘要' | '数据质量明细') {
+  sectionRefreshedAt[section] = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+  failedSections.value = failedSections.value.filter(label => label !== section)
+}
+
 async function runQualityCheck() {
   const currentSampleAccess = sampleAccessVersion
+  const currentSession = userStore.sessionEpoch
+  const stillCurrent = () => currentSampleAccess === sampleAccessVersion && currentSession === userStore.sessionEpoch && userStore.isSessionVerified
   qualityRunning.value = true
   try {
     const response = await runDataQualityChecks()
-    qualitySummary.value = response.data ?? qualitySummary.value
-    if (currentSampleAccess === sampleAccessVersion && canReadQualitySamples.value) {
+    if (!stillCurrent() || !hasPermission('system:read')) { return }
+    if (response.data != null) {
+      qualitySummary.value = response.data
+      markQualitySectionFresh('数据质量摘要')
+    }
+    if (canReadQualitySamples.value) {
       const runId = response.data?.latestRun?.id
       const issues = await getDataQualityIssues(100, runId)
-      if (currentSampleAccess === sampleAccessVersion && canReadQualitySamples.value) {
-        qualityIssues.value = issues.data ?? []
-        sectionRefreshedAt['数据质量明细'] = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+      if (!stillCurrent() || !canReadQualitySamples.value || runId !== latestRun.value?.id) { return }
+      if (response.data != null && issues.data != null) {
+        sampledRunId.value = runId
+        qualityIssues.value = issues.data
+        markQualitySectionFresh('数据质量明细')
       }
     }
     ElMessage.success('数据质量检查已完成')
@@ -556,7 +592,7 @@ onUnmounted(pause)
       </template>
     </MrrSectionCard>
 
-    <MrrSectionCard id="monitor-issues" tabindex="-1" class="monitor-card mrr-focus-surface" icon="i-lucide:triangle-alert" title="异常样本" description="最多显示最近 100 条">
+    <MrrSectionCard id="monitor-issues" tabindex="-1" class="monitor-card mrr-focus-surface" icon="i-lucide:triangle-alert" title="异常样本" :description="samplesDescription">
       <el-alert v-if="!canReadQualitySamples" title="查看异常样本需要病案读取权限" type="info" :closable="false" />
       <AppLoading v-else-if="loading && !issuesReady" type="table" :rows="4" />
       <AppError v-else-if="!issuesReady" size="compact" message="尚未取得异常样本" @retry="loadAll()" />
@@ -564,7 +600,13 @@ onUnmounted(pause)
         <el-table-column v-bind="tableSequenceColumn()" />
         <el-table-column prop="severity" label="级别" width="128" class-name="mrr-table-status-column">
           <template #default="scope">
-            <MrrStatusTag :tone="scope.row.severity === 'CRITICAL' ? 'danger' : 'warning'" :label="scope.row.severity" />
+            <MrrStatusTag
+              v-if="scope.$index === firstCriticalIndex"
+              id="monitor-first-critical" :key="scope.row.id" tabindex="-1"
+              role="group" :aria-label="`严重异常样本：${scope.row.check_name}`"
+              tone="danger" :label="scope.row.severity"
+            />
+            <MrrStatusTag v-else :tone="scope.row.severity === 'CRITICAL' ? 'danger' : 'warning'" :label="scope.row.severity" />
           </template>
         </el-table-column>
         <el-table-column prop="check_name" label="检查项" min-width="180" />
@@ -713,6 +755,16 @@ onUnmounted(pause)
 #monitor-database,
 #monitor-connections {
   scroll-margin-top: calc(var(--g-page-sticky-start, 0px) + var(--mrr-page-gap));
+}
+
+/* 为表头和邻近行留出上下文；焦点跟随用户激活，不随轮询移动。 */
+#monitor-first-critical {
+  scroll-margin-top: calc(var(--g-page-sticky-start, 0px) + 4 * var(--mrr-table-row-height));
+}
+
+#monitor-first-critical:focus {
+  outline: 2px solid var(--mrr-ring);
+  outline-offset: 2px;
 }
 
 .progress-label {

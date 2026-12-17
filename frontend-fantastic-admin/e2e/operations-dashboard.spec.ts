@@ -75,6 +75,103 @@ test('prioritizes serious issues, shows both read-only reasons and fits narrow s
   await expect(page.getByRole('button', { name: '开始全面体检' })).toBeVisible()
 })
 
+test('待处理检查常显分级，键盘直达优先问题且不启动诊断', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  let requests = 0
+  const diagnostics: string[] = []
+  page.on('request', (request) => {
+    if (/\/operations\/(?:diagnostics|readiness)/.test(request.url())) {
+      diagnostics.push(request.method())
+    }
+  })
+  await page.route(overviewUrl, (route) => {
+    requests++
+    return route.fulfill({ json: { code: 200, data: snapshot('READ_ONLY_DEGRADED') } })
+  })
+  await page.goto('/operations-center?tab=overview&source=mock#summary')
+  const first = page.locator('.issue-row').first()
+  await expect(first).toContainText('数据库连接')
+  const tools = page.getByRole('heading', { name: '故障排查入口' })
+  expect((await first.boundingBox())!.y).toBeLessThan((await tools.boundingBox())!.y)
+  await expect(first).toBeInViewport({ ratio: 1 })
+  const metric = page.locator('.overview-metrics .mrr-metric-card').filter({ hasText: '待处理检查' })
+  await expect(metric.getByText('严重 1 · 警告 1', { exact: true })).toBeVisible()
+  await expect(metric.locator('.mrr-metric-card__value--danger')).toHaveText('2')
+  const link = metric.getByRole('link', { name: '查看待处理检查明细' })
+  await link.press('Enter')
+  await expect(page.getByRole('region', { name: '待处理问题' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(first.getByRole('button', { name: '查看体检' })).toBeFocused()
+  await expect(page).toHaveURL(/\/operations-center\?tab=overview&source=mock#summary$/)
+  expect(requests).toBe(1)
+  expect(diagnostics).toEqual([])
+})
+
+test('待处理检查区分未检查、正常与仅警告，窄屏可点击定位', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
+    app: { colorScheme: 'dark', enableMotion: false },
+    layout: { enableMobileAdaptation: true },
+  })))
+  await page.setViewportSize({ width: 390, height: 844 })
+  const data = snapshot('READ_WRITE')
+  const checks = data.readiness.checks
+  data.readiness.checks = []
+  await page.route(overviewUrl, route => route.fulfill({ json: { code: 200, data } }))
+  await page.goto('/operations-center')
+  const metric = page.locator('.overview-metrics .mrr-metric-card').filter({ hasText: '待处理检查' })
+  const refresh = page.getByRole('button', { name: '刷新看板' })
+  await expect(metric.locator('.mrr-metric-card__value')).toHaveText('待检查')
+  await expect(metric.getByRole('link')).toHaveCount(0)
+  data.readiness.checks = checks
+  await refresh.click()
+  await expect(metric.locator('.mrr-metric-card__value')).toHaveText('0')
+  await expect(metric.getByRole('link')).toHaveCount(0)
+  checks[0].passed = false
+  await refresh.click()
+  await expect(metric.locator('.mrr-metric-card__value')).toHaveText('1')
+  await expect(metric.getByText('警告 1', { exact: true })).toBeVisible()
+  await expect(metric.locator('.mrr-metric-card__value--warning')).toBeVisible()
+  await metric.getByRole('link').click()
+  await expect(page.getByRole('region', { name: '待处理问题' })).toBeFocused()
+  await expect(page.locator('.issue-row')).toContainText('最近备份')
+  await expect(page.locator('html')).toHaveClass(/\bdark\b/)
+  await expect.poll(() => page.locator('.overview-dashboard').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+})
+
+test('待处理检查刷新失败标明上次检查时间，恢复后移除旧标记与链接', async ({ page }) => {
+  let requests = 0
+  const data = snapshot('READ_ONLY_DEGRADED')
+  data.readiness.checkedAt = '2026-11-02T00:58:43Z'
+  await page.route(overviewUrl, (route) => {
+    requests++
+    if (requests === 2) {
+      return route.fulfill({ status: 503, json: { code: 503, message: '合成检查失败' } })
+    }
+    return route.fulfill({ json: { code: 200, data: requests === 1 ? data : snapshot('READ_WRITE') } })
+  })
+  await page.goto('/operations-center')
+  await expect(page.locator('.issue-row')).toHaveCount(2)
+  const refresh = page.getByRole('button', { name: '刷新看板' })
+  await refresh.click()
+  await expect(page.getByText('刷新失败，当前为上次成功数据')).toBeVisible()
+  const metric = page.locator('.overview-metrics .mrr-metric-card').filter({ hasText: '待处理检查' })
+  await expect(metric.getByText('上次待处理检查', { exact: true })).toBeVisible()
+  await expect(metric.locator('.mrr-metric-card__value--danger')).toHaveCount(0)
+  await metric.getByRole('link', { name: '查看上次待处理检查明细' }).click()
+  const previous = page.getByRole('region', { name: '上次待处理问题' })
+  await expect(previous).toBeFocused()
+  const time = await page.evaluate(value => new Date(value).toLocaleString('zh-CN', { hour12: false }), data.readiness.checkedAt)
+  await expect(previous).toContainText(time)
+  await refresh.click()
+  await expect(metric.getByText('待处理检查', { exact: true })).toBeVisible()
+  await expect(metric.locator('.mrr-metric-card__value')).toHaveText('0')
+  await expect(metric.getByRole('link')).toHaveCount(0)
+  await expect(previous).toHaveCount(0)
+  expect(requests).toBe(3)
+})
+
 test('维护模式确认保留非空校验，按 Esc 退出确认不发送写请求', async ({ page }) => {
   let enabled = false
   let enables = 0

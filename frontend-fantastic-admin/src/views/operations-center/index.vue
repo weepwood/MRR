@@ -275,6 +275,16 @@ const indexState = computed(() => (({ READY: '已就绪', MISSING: '缺失或无
 const failedReadinessChecks = computed(() => overviewChecks.value.filter(check => !check.passed)
   .sort((a, b) => Number(b.severity === 'CRITICAL') - Number(a.severity === 'CRITICAL')))
 const criticalChecks = computed(() => failedReadinessChecks.value.filter(check => check.severity === 'CRITICAL'))
+const issueTitle = computed(() => overviewFailed.value ? '上次待处理问题' : '待处理问题')
+const issueTone = computed(() => {
+  if (overviewFailed.value || !failedReadinessChecks.value.length) { return undefined }
+  return criticalChecks.value.length ? 'danger' : 'warning'
+})
+const issueBreakdown = computed(() => {
+  const critical = criticalChecks.value.length
+  const warnings = failedReadinessChecks.value.length - critical
+  return [critical && `严重 ${formatNumber(critical)}`, warnings && `警告 ${formatNumber(warnings)}`].filter(Boolean).join(' · ')
+})
 const taskCounts = computed(() => overview.value?.taskSummary.counts || {})
 const tasksAvailable = computed(() => overview.value?.taskSummary.available === true)
 const taskStates = [
@@ -739,11 +749,13 @@ onMounted(() => loadTab(activeTab.value))
             <section class="mrr-metric-grid mrr-metric-grid--four mrr-metric-grid--mobile-compact overview-metrics" aria-label="核心指标">
               <MrrMetricCard :label="overviewFailed ? '上次运行模式' : '运行模式'" icon="i-lucide:activity" compact-value :value="modeLabel(overview.readiness.mode)" :value-tone="modeType(overview.readiness.mode)" />
               <MrrMetricCard
-                label="待处理检查"
+                :label="overviewFailed ? '上次待处理检查' : '待处理检查'"
                 icon="i-lucide:clipboard-check"
-                tone="amber"
+                :tone="issueTone ?? 'slate'"
+                :value-tone="issueTone"
                 :value="overviewChecks.length ? formatNumber(failedReadinessChecks.length) : '待检查'"
-                :note="overviewChecks.length ? `严重 ${criticalChecks.length} · 警告 ${failedReadinessChecks.length - criticalChecks.length}` : undefined"
+                :suffix="issueBreakdown"
+                :anchor="failedReadinessChecks.length ? '#operations-issues' : undefined"
               />
               <MrrMetricCard
                 label="活跃导出任务"
@@ -762,30 +774,14 @@ onMounted(() => loadTab(activeTab.value))
               />
             </section>
 
-            <MrrSectionCard title="故障排查入口" description="从不同证据来源进入专用页面；时间范围及采样口径各自独立，不自动推断故障原因。">
-              <div class="investigation-grid" :class="{ 'investigation-grid--narrow': narrowDashboard }">
-                <el-button v-for="link in investigationLinks" :key="link.path" text class="investigation-link" @click="navigate(link.path)">
-                  <span><strong>{{ link.label }}</strong><small>{{ link.description }}</small></span>
-                  <FaIcon name="i-lucide:arrow-up-right" aria-hidden="true" />
-                </el-button>
-                <el-button text class="investigation-link" @click="focusInvestigation('storage')">
-                  <span><strong>存储异常</strong><small>查看已采集的熔断与恢复事件</small></span>
-                  <FaIcon name="i-lucide:arrow-down" aria-hidden="true" />
-                </el-button>
-                <el-button text class="investigation-link" @click="focusInvestigation('history')">
-                  <span><strong>运行历史</strong><small>比较相邻采样与运行状态变化</small></span>
-                  <FaIcon name="i-lucide:arrow-down" aria-hidden="true" />
-                </el-button>
-                <el-button text class="investigation-link" @click="focusInvestigation('nginx')">
-                  <span><strong>网关诊断</strong><small>检查网关配置与运行观测</small></span>
-                  <FaIcon name="i-lucide:arrow-down" aria-hidden="true" />
-                </el-button>
-              </div>
-            </MrrSectionCard>
-
-            <section class="two-column-layout overview-priority" aria-label="当前问题与运行状态">
-              <div class="overview-priority__stack">
-                <MrrSectionCard title="待处理问题" description="严重问题优先">
+            <section class="overview-priority" aria-label="当前问题与运行状态">
+              <div class="two-column-layout">
+                <MrrSectionCard
+                  id="operations-issues" class="investigation-region mrr-focus-surface"
+                  role="region" tabindex="-1" :aria-label="issueTitle"
+                  :title="issueTitle"
+                  :description="overviewChecks.length ? `严重问题优先 · 检查于 ${formatTime(overview.readiness.checkedAt)}` : undefined"
+                >
                   <AppEmpty
                     v-if="failedReadinessChecks.length === 0"
                     :icon="overviewChecks.length ? 'i-lucide:circle-check' : 'i-lucide:hourglass'"
@@ -808,19 +804,6 @@ onMounted(() => loadTab(activeTab.value))
                   </p>
                 </MrrSectionCard>
 
-                <MrrSectionCard title="依赖检查" description="最近一次部署就绪检查">
-                  <el-table :data="overviewChecks" empty-text="等待首次依赖检查">
-                    <el-table-column v-bind="tableSequenceColumn()" />
-                    <el-table-column prop="name" label="检查项" />
-                    <el-table-column label="状态" width="100" class-name="mrr-table-status-column">
-                      <template #default="{ row }">
-                        <MrrStatusTag :tone="row.passed ? 'success' : row.severity === 'CRITICAL' ? 'danger' : 'warning'" :label="row.passed ? '通过' : '未通过'" />
-                      </template>
-                    </el-table-column>
-                  </el-table>
-                </MrrSectionCard>
-              </div>
-              <div class="overview-priority__stack">
                 <MrrSectionCard title="后端运行">
                   <el-descriptions :column="1" size="small">
                     <el-descriptions-item label="应用版本">
@@ -835,6 +818,41 @@ onMounted(() => loadTab(activeTab.value))
                   </el-descriptions>
                   <p>JVM 堆内存 {{ formatFileSize(overview.runtime.heapUsedBytes) }} / {{ overview.runtime.heapMaxBytes > 0 ? formatFileSize(overview.runtime.heapMaxBytes) : '上限未知' }}</p>
                   <el-progress v-if="overview.runtime.heapMaxBytes > 0" aria-label="JVM 堆内存使用率" :percentage="heapUsage" />
+                </MrrSectionCard>
+              </div>
+
+              <MrrSectionCard title="故障排查入口" description="从不同证据来源进入专用页面；时间范围及采样口径各自独立，不自动推断故障原因。">
+                <div class="investigation-grid" :class="{ 'investigation-grid--narrow': narrowDashboard }">
+                  <el-button v-for="link in investigationLinks" :key="link.path" text class="investigation-link" @click="navigate(link.path)">
+                    <span><strong>{{ link.label }}</strong><small>{{ link.description }}</small></span>
+                    <FaIcon name="i-lucide:arrow-up-right" aria-hidden="true" />
+                  </el-button>
+                  <el-button text class="investigation-link" @click="focusInvestigation('storage')">
+                    <span><strong>存储异常</strong><small>查看已采集的熔断与恢复事件</small></span>
+                    <FaIcon name="i-lucide:arrow-down" aria-hidden="true" />
+                  </el-button>
+                  <el-button text class="investigation-link" @click="focusInvestigation('history')">
+                    <span><strong>运行历史</strong><small>比较相邻采样与运行状态变化</small></span>
+                    <FaIcon name="i-lucide:arrow-down" aria-hidden="true" />
+                  </el-button>
+                  <el-button text class="investigation-link" @click="focusInvestigation('nginx')">
+                    <span><strong>网关诊断</strong><small>检查网关配置与运行观测</small></span>
+                    <FaIcon name="i-lucide:arrow-down" aria-hidden="true" />
+                  </el-button>
+                </div>
+              </MrrSectionCard>
+
+              <div class="two-column-layout">
+                <MrrSectionCard title="依赖检查" description="最近一次部署就绪检查">
+                  <el-table :data="overviewChecks" empty-text="等待首次依赖检查">
+                    <el-table-column v-bind="tableSequenceColumn()" />
+                    <el-table-column prop="name" label="检查项" />
+                    <el-table-column label="状态" width="100" class-name="mrr-table-status-column">
+                      <template #default="{ row }">
+                        <MrrStatusTag :tone="row.passed ? 'success' : row.severity === 'CRITICAL' ? 'danger' : 'warning'" :label="row.passed ? '通过' : '未通过'" />
+                      </template>
+                    </el-table-column>
+                  </el-table>
                 </MrrSectionCard>
 
                 <MrrSectionCard title="导出任务状态" description="横条表示所列四种状态中的占比">
@@ -1445,7 +1463,7 @@ onMounted(() => loadTab(activeTab.value))
   min-width: 0;
 }
 
-.overview-priority__stack {
+.overview-priority {
   display: grid;
   gap: var(--mrr-space-4);
   align-content: start;

@@ -34,6 +34,7 @@ class WebConfigResourceCacheTest {
         newWebConfig().addResourceHandlers(registry);
 
         Map<String, String> headers = new LinkedHashMap<>();
+        Map<String, List<String>> locations = new LinkedHashMap<>();
         for (Object registration : registrations(registry)) {
             CacheControl cacheControl = (CacheControl) readField(registration, "cacheControl");
             assertThat(cacheControl)
@@ -41,6 +42,9 @@ class WebConfigResourceCacheTest {
                     .isNotNull();
             for (String pattern : (String[]) readField(registration, "pathPatterns")) {
                 headers.put(pattern, cacheControl.getHeaderValue());
+                locations.put(pattern, ((List<String>) readField(registration, "locationValues")).stream()
+                        .map(String::valueOf)
+                        .toList());
             }
         }
 
@@ -48,6 +52,10 @@ class WebConfigResourceCacheTest {
         assertThat(headers.get("/assets/**")).contains("max-age=31536000", "public", "immutable");
         assertThat(headers.get("/browser_upgrade/**")).contains("max-age=31536000", "public", "immutable");
         assertThat(headers.get("/**")).isEqualTo("no-cache");
+        // 处理器收到的是去掉前缀后的相对路径，位置必须指向对应子目录，否则生产静态资源全部 404/500。
+        assertThat(locations.get("/assets/**")).containsExactly("classpath:/static/assets/");
+        assertThat(locations.get("/browser_upgrade/**")).containsExactly("classpath:/static/browser_upgrade/");
+        assertThat(locations.get("/**")).containsExactly("classpath:/static/");
     }
 
     private List<?> registrations(ResourceHandlerRegistry registry) throws Exception {

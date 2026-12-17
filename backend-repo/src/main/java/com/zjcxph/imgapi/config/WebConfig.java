@@ -64,8 +64,11 @@ public class WebConfig implements WebMvcConfigurer {
         // 带内容哈希的构建产物长期缓存；入口页与浏览器路由每次回源校验。
         // 自定义 /** 处理器会覆盖 Spring Boot 自动配置的静态资源处理器，
         // 因此缓存策略必须在这里显式声明，不能依赖 spring.web.resources.cache.*。
-        registry.addResourceHandler("/assets/**", "/browser_upgrade/**")
-                .addResourceLocations("classpath:/static/")
+        registry.addResourceHandler("/assets/**")
+                .addResourceLocations("classpath:/static/assets/")
+                .setCacheControl(CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic().immutable());
+        registry.addResourceHandler("/browser_upgrade/**")
+                .addResourceLocations("classpath:/static/browser_upgrade/")
                 .setCacheControl(CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic().immutable());
         registry.addResourceHandler("/**")
                 .addResourceLocations("classpath:/static/")

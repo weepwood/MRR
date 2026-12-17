@@ -745,14 +745,24 @@ function imagesOfType(type: number) {
   return images.value.filter(image => Number(image.btype) === type)
 }
 
+// 复用全案分类总数。选中数按影像行而非去重后的选择键计算，与逐行勾选一致。
+const selectionByType = computed(() => {
+  const groups = new Map(typeStats.value.map(({ value, count }) => [value, { count, selected: 0 }]))
+  for (const image of selectedItems.value) {
+    const group = groups.get(Number(image.btype))
+    if (group) { group.selected++ }
+  }
+  return groups
+})
+
 function isTypeSelected(type: number) {
-  const typeImages = imagesOfType(type)
-  return typeImages.length > 0 && typeImages.every(isSelected)
+  const group = selectionByType.value.get(type)
+  return !!group && group.count > 0 && group.selected === group.count
 }
 
 function isTypeIndeterminate(type: number) {
-  const typeImages = imagesOfType(type)
-  return typeImages.some(isSelected) && !isTypeSelected(type)
+  const group = selectionByType.value.get(type)
+  return !!group && group.selected > 0 && group.selected < group.count
 }
 
 function toggleTypeSelection(type: number) {

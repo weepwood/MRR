@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { ElInput } from 'element-plus'
 import type { Menu } from '@/types/global'
-import hotkeys from 'hotkeys-js'
 import { pinyin } from 'pinyin-pro'
 import Breadcrumb from '@/layouts/components/Breadcrumb/index.vue'
 import BreadcrumbItem from '@/layouts/components/Breadcrumb/item.vue'
@@ -108,30 +107,13 @@ const resultList = computed(() => {
   })
 })
 
-watch(isShow, (show, _wasShown, onCleanup) => {
+watch(isShow, (show) => {
   if (!show) {
     return
   }
 
   searchInput.value = ''
   actived.value = 0
-  // 输入框聚焦时由模板处理按键，其余情况使用全局快捷键。
-  const closeSearch = (event: KeyboardEvent) => {
-    if (settingsStore.settings.navSearch.enableHotkeys) {
-      event.preventDefault()
-      isShow.value = false
-    }
-  }
-  hotkeys('up', keyUp)
-  hotkeys('down', keyDown)
-  hotkeys('enter', keyEnter)
-  hotkeys('esc', closeSearch)
-  onCleanup(() => {
-    hotkeys.unbind('up', keyUp)
-    hotkeys.unbind('down', keyDown)
-    hotkeys.unbind('enter', keyEnter)
-    hotkeys.unbind('esc', closeSearch)
-  })
 }, { immediate: true })
 watch(() => resultList.value, () => {
   actived.value = 0
@@ -170,6 +152,28 @@ function getSourceList(arr: Menu.recordRaw[], basePath?: string, icon?: string) 
       }
     }
   })
+}
+
+function handleSearchKeydown(event: Event) {
+  if (!(event instanceof KeyboardEvent) || !isShow.value) { return }
+  // 输入法需要自行处理候选键。只阻止冒泡，避免 Esc 传给对话框，不取消默认行为。
+  if (event.isComposing || event.keyCode === 229) {
+    event.stopPropagation()
+    return
+  }
+  if (event.defaultPrevented) { return }
+  if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    keyUp()
+  }
+  else if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    keyDown()
+  }
+  else if (event.key === 'Enter') {
+    event.preventDefault()
+    keyEnter()
+  }
 }
 
 function keyUp() {
@@ -234,7 +238,7 @@ function pageJump(path: listTypes['path'], link: listTypes['link']) {
         <div class="h-full w-20 flex-center flex-shrink-0 pl-4">
           <FaIcon name="i-lucide:search" class="size-5 text-foreground/30" />
         </div>
-        <el-input ref="searchInputRef" v-model="searchInput" aria-label="搜索页面" placeholder="搜索页面标题、URL 或拼音首字母" class="mrr-nav-search-input h-full min-w-0 w-full" @keydown.esc.prevent="isShow = false" @keydown.up.prevent="keyUp" @keydown.down.prevent="keyDown" @keydown.enter.prevent="keyEnter" />
+        <el-input ref="searchInputRef" v-model="searchInput" aria-label="搜索页面" placeholder="搜索页面标题、URL 或拼音首字母" class="mrr-nav-search-input h-full min-w-0 w-full" @keydown="handleSearchKeydown" />
         <div v-if="settingsStore.mode === 'mobile'" class="h-full w-14 flex-center border-s">
           <el-button text class="mrr-button-square" aria-label="关闭导航搜索" @click="isShow = false">
             <FaIcon name="i-lucide:x" class="size-4" />

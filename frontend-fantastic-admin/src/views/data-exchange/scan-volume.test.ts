@@ -66,3 +66,19 @@ it('跨块保留引号内逗号和转义引号，拒绝多列', async () => {
   await expect(readScanVolume(file, meta('1', 'false'))).resolves.toEqual({ count: 1 })
   await expect(readScanVolume(new Blob([header, '1,2,3,4,5,6,7,8\n']), meta('1', 'false'))).rejects.toThrow()
 })
+
+it('仅收到行数上限时拒绝续卷，不能回退为旧版响应', async () => {
+  const headers = { 'x-export-row-limit': '100000' }
+  await expect(readScanVolume(new Blob([header, row]), headers, 20)).rejects.toThrow('分卷信息与文件不符')
+})
+
+it.each(['"a"b', 'a"b"', 'a\rb'])('拒绝非法字段 %j', async (field) => {
+  const file = new Blob([header, '1,2,3,4,', field, ',6,7\n'])
+  await expect(readScanVolume(file, meta('1', 'false'))).rejects.toThrow('分卷信息与文件不符')
+})
+
+it('转义引号跨越读取块时保留字段状态', async () => {
+  const prefix = new Blob([header, '1,2,3,4,"'])
+  const file = new Blob([prefix, 'a'.repeat(256 * 1024 - prefix.size - 1), '"",b",6,7\n'])
+  await expect(readScanVolume(file, meta('1', 'false'))).resolves.toEqual({ count: 1 })
+})

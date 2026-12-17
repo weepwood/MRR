@@ -1,12 +1,15 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
 
 import { clearListFilterCache } from '@/composables/useListFilterCache'
 import RecordsPage from '../index.vue'
 
 const { getScanCursor, tableClearSelection, tableToggleSelection } = vi.hoisted(() => ({ getScanCursor: vi.fn(), tableClearSelection: vi.fn(), tableToggleSelection: vi.fn() }))
 vi.mock('@/store/modules/menu', () => ({ useMenuStore: () => ({ hasWorkspaceSwitch: () => false }) }))
-vi.mock('@/store/modules/user', () => ({ useUserStore: () => ({ sessionEpoch: 0 }) }))
+let user: { sessionEpoch: number, isSessionVerified: boolean, profile: { roleCode: string }, permissions: string[] }
+vi.mock('@/store/modules/user', () => ({ useUserStore: () => user }))
+vi.mock('@/store/modules/settings', () => ({ useSettingsStore: () => ({ settings: { app: { enablePermission: true } } }) }))
 
 // el-table 桩：记录 row-key 等 props，提供可观测的 clearSelection，并可手动发 selection-change 模拟勾选。
 const ElTableStub = {
@@ -71,6 +74,7 @@ function button(wrapper: ReturnType<typeof mountPage>, text: string) {
 
 describe('扫描记录查询', () => {
   beforeEach(() => {
+    user = reactive({ sessionEpoch: 0, isSessionVerified: true, profile: { roleCode: 'DOCTOR' }, permissions: ['record:read'] })
     // 筛选缓存是模块级状态，逐个用例清掉，避免上一个用例保存的筛选被下一个挂载恢复。
     clearListFilterCache()
     tableClearSelection.mockReset()
@@ -86,7 +90,10 @@ describe('扫描记录查询', () => {
   it('显示关联的字段标签，并保留已提交条件和前导零', async () => {
     const wrapper = mountPage()
     await flushPromises()
-    expect(wrapper.text()).toContain('扫描记录')
+    expect(wrapper.get('h1').text()).toBe('扫描页数据')
+    const panel = wrapper.get('[role="region"][aria-label="扫描记录"]')
+    expect(panel.find('.records-table').exists()).toBe(true)
+    expect(panel.find('h2').exists()).toBe(false)
     expect(wrapper.find('.mrr-page-header').exists()).toBe(true)
     expect(wrapper.get('label[for="records-bah"]').text()).toBe('病案号')
     expect(wrapper.get('label[for="records-brxh"]').text()).toBe('病人序号')
@@ -132,6 +139,120 @@ describe('扫描记录查询', () => {
     await jump.setValue('1')
     await flushPromises()
     expect(getScanCursor).toHaveBeenLastCalledWith(expect.anything(), 0, 20)
+  })
+
+  it('同一查询翻批失败不提前提交页码或游标，重试成功才替换行', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    await selectRow(wrapper)
+    let reject!: (error: Error) => void
+    getScanCursor.mockReturnValueOnce(new Promise((_, fail) => { reject = fail }))
+    await button(wrapper, '下一页').trigger('click')
+    const displayed = () => wrapper.getComponent(ElTableStub).props('data')
+    expect(displayed()).toEqual([row])
+    expect(wrapper.get('.el-pagination__jump input').element).toHaveProperty('value', '1')
+    expect(wrapper.text()).toContain('本页 1 条')
+    expect(wrapper.get('.mrr-data-table-panel__content').attributes('aria-busy')).toBe('true')
+    expect(button(wrapper, '清空已选').attributes('disabled')).toBeDefined()
+    await selectRow(wrapper, [])
+    expect(wrapper.text()).toContain('已选 1 条')
+    reject(new Error('查询超时'))
+    await flushPromises()
+    expect(displayed()).toEqual([row])
+    expect(wrapper.get('.app-error').text()).toContain('仍显示第 1 页')
+    expect(wrapper.find('.app-empty').exists()).toBe(false)
+    expect(wrapper.text()).toContain('本页 1 条')
+    expect(button(wrapper, '批量下载').attributes('disabled')).toBeDefined()
+    const next = { ...row, id: 43 }
+    getScanCursor.mockResolvedValueOnce(response([next]))
+    await button(wrapper, '重试').trigger('click')
+    await flushPromises()
+    expect(getScanCursor).toHaveBeenLastCalledWith(expect.anything(), 42, 20)
+    expect(displayed()).toEqual([next])
+    expect(wrapper.get('.el-pagination__jump input').element).toHaveProperty('value', '2')
+    expect(wrapper.find('.app-error').exists()).toBe(false)
+    expect(wrapper.text()).toContain('已选 1 条')
+    expect(button(wrapper, '批量下载').attributes('disabled')).toBeUndefined()
+  })
+
+  it('翻批被拒绝清除旧行、选择和可达页，不把拒绝当作普通读取失败', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    await selectRow(wrapper)
+    getScanCursor.mockRejectedValueOnce(Object.assign(new Error('禁止访问'), { response: { status: 403 } }))
+    await button(wrapper, '下一页').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.test-table').exists()).toBe(false)
+    expect(wrapper.text()).toContain('已选 0 条')
+    expect(wrapper.get('.app-error').text()).toContain('禁止访问')
+    expect(wrapper.text()).not.toContain('仍显示')
+    expect(wrapper.find('.app-empty').exists()).toBe(false)
+    expect(button(wrapper, '下一页').attributes('disabled')).toBeDefined()
+    await button(wrapper, '重试').trigger('click')
+    await flushPromises()
+    expect(getScanCursor).toHaveBeenLastCalledWith(expect.anything(), 0, 20)
+  })
+
+  it('同一会话失去病案读权限时清除旧页和选择，恢复后拒绝迟到的翻批结果', async () => {
+    user.permissions = ['record:edit']
+    const wrapper = mountPage()
+    await flushPromises()
+    await selectRow(wrapper)
+    let complete!: (value: ReturnType<typeof response>) => void
+    getScanCursor.mockReturnValueOnce(new Promise((resolve) => { complete = resolve }))
+    await button(wrapper, '下一页').trigger('click')
+    expect(wrapper.find('.test-table').exists()).toBe(true)
+    user.permissions = []
+    await flushPromises()
+    expect(wrapper.find('.test-table').exists()).toBe(false)
+    expect(wrapper.find('.app-empty').exists()).toBe(false)
+    expect(wrapper.text()).toContain('无权查看扫描记录')
+    expect(wrapper.text()).not.toContain('已选 1 条')
+    expect(getScanCursor).toHaveBeenCalledTimes(2)
+    user.permissions = ['record:read']
+    await flushPromises()
+    expect(getScanCursor).toHaveBeenLastCalledWith(expect.anything(), 0, 20)
+    expect(wrapper.text()).toContain('已选 0 条')
+    complete(response([{ ...row, id: 43 }]))
+    await flushPromises()
+    expect(wrapper.getComponent(ElTableStub).props('data')).toEqual([row])
+    expect(wrapper.get('.el-pagination__jump input').element).toHaveProperty('value', '1')
+  })
+
+  it('新会话即使仍有读取权限也不能复用离开前的扫描页', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    let complete!: (value: ReturnType<typeof response>) => void
+    getScanCursor.mockReturnValueOnce(new Promise((resolve) => { complete = resolve }))
+    await button(wrapper, '下一页').trigger('click')
+    user.sessionEpoch++
+    complete(response([{ ...row, id: 43 }]))
+    await flushPromises()
+    expect(wrapper.find('.test-table').exists()).toBe(false)
+    expect(getScanCursor).toHaveBeenCalledTimes(2)
+  })
+
+  it('新条件失败时不显示旧结果，迟到的翻批响应不能复活旧行或旧选择', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    await selectRow(wrapper)
+    let complete!: (value: ReturnType<typeof response>) => void
+    getScanCursor.mockReturnValueOnce(new Promise((resolve) => { complete = resolve }))
+    await button(wrapper, '下一页').trigger('click')
+    getScanCursor.mockRejectedValueOnce(new Error('新查询失败'))
+    await wrapper.get('#records-bah').setValue('0022')
+    await wrapper.get('#records-bah').trigger('keyup.enter')
+    await flushPromises()
+    complete(response([{ ...row, id: 43 }]))
+    await flushPromises()
+    expect(wrapper.find('.test-table').exists()).toBe(false)
+    expect(wrapper.find('.app-empty').exists()).toBe(false)
+    expect(wrapper.get('.app-error').text()).toContain('新查询失败')
+    expect(wrapper.text()).not.toContain('本页 0 条')
+    expect(wrapper.text()).toContain('已选 0 条')
+    await button(wrapper, '重试').trigger('click')
+    await flushPromises()
+    expect(getScanCursor).toHaveBeenLastCalledWith(expect.objectContaining({ bah: '0022' }), 0, 20)
   })
 
   it('新查询加载期间不把旧表格显示为新结果，空态可重置', async () => {
@@ -212,7 +333,7 @@ describe('扫描记录查询', () => {
     expect(selectionColumn?.props('reserveSelection')).toBe(false)
   })
 
-  it('翻批后选择保留且重新挂载的表格恢复可见勾选', async () => {
+  it('翻批后选择保留且表格恢复可见勾选', async () => {
     const wrapper = mountPage()
     await flushPromises()
     await selectRow(wrapper)

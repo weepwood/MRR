@@ -24,6 +24,7 @@ import { migrationStatusTag } from '@/constants/migration-status'
 import { useMenuStore } from '@/store/modules/menu'
 import { useUserStore } from '@/store/modules/user'
 import { notify } from '@/utils/notification'
+import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 
 defineOptions({ name: 'RecordsPage' })
@@ -40,9 +41,13 @@ const tableRef = ref<{ clearSelection: () => void, toggleRowSelection: (row: Sca
 const userStore = useUserStore()
 const menu = useMenuStore()
 const sessionEpoch = userStore.sessionEpoch
+const { auth } = useAuth()
+// 同一会话刷新个人资料也可能失去读取权，沿用菜单的管理员、继承权限和配置口径。
+const canRead = computed(() => userStore.sessionEpoch === sessionEpoch && auth('record:read'))
+let accessVersion = 0
 let disposed = false
 function sessionIsCurrent() {
-  return !disposed && userStore.sessionEpoch === sessionEpoch
+  return !disposed && canRead.value
 }
 function recordId(row: ScanRecord): string | number | undefined {
   const value: unknown = row.id
@@ -77,10 +82,11 @@ const {
 
 // 大表按稳定 ID 游标读取，显示已加载范围，不把估算当精确总数。
 const list = ref<ScanRecord[]>([])
-watch(tableRef, (table) => {
+// 原表保留到成功换页，同一实例替换行后也要按已选 ID 恢复勾选。
+watch([tableRef, list], ([table, rows]) => {
   if (!table || !sessionIsCurrent()) { return }
   const ids = new Set(selectedIds.value.map(String))
-  for (const row of list.value) {
+  for (const row of rows) {
     const id = recordId(row)
     if (id !== undefined && ids.has(String(id))) { table.toggleRowSelection(row, true) }
   }
@@ -97,7 +103,7 @@ const appliedQuery = ref({ ...query })
 // 恢复——跨批位置属于一次查询的临时状态，重新进入页面从第一批看起即可。
 interface RecordsFilterSnapshot { query: typeof query, appliedQuery: typeof appliedQuery.value, pageSize: number }
 const filterCache = useListFilterCache<RecordsFilterSnapshot>('records')
-const cachedFilters = filterCache.restore()
+const cachedFilters = canRead.value ? filterCache.restore() : undefined
 if (cachedFilters) {
   Object.assign(query, cachedFilters.query)
   appliedQuery.value = { ...cachedFilters.appliedQuery }
@@ -107,7 +113,9 @@ if (cachedFilters) {
 }
 watch(
   [() => ({ ...query }), appliedQuery, pageSize],
-  () => filterCache.save({ query: { ...query }, appliedQuery: { ...appliedQuery.value }, pageSize: pageSize.value }),
+  () => {
+    if (sessionIsCurrent()) { filterCache.save({ query: { ...query }, appliedQuery: { ...appliedQuery.value }, pageSize: pageSize.value }) }
+  },
   { deep: true },
 )
 const unapplied = computed(() => JSON.stringify(query) !== JSON.stringify(appliedQuery.value))
@@ -140,43 +148,58 @@ const cursorRowOffsets = ref<number[]>([0])
 const loadedRowOffset = computed(() => cursorRowOffsets.value[pageNum.value - 1] ?? 0)
 const nextCursor = ref<number | undefined>()
 const hasMore = ref(false)
+const retryPage = ref(1)
 let version = 0
-async function loadData() {
+
+// 翻批只请求目标页。当前行、游标与序号偏移是同一份成功结果，不能提前切换。
+async function loadData(target = 1) {
   if (!sessionIsCurrent()) { return }
+  const forward = target === pageNum.value + 1
+  const cursor = forward ? nextCursor.value : cursors.value[target - 1]
+  const offset = forward ? loadedRowOffset.value + list.value.length : cursorRowOffsets.value[target - 1]
+  if (cursor == null || offset == null) { return }
+
   const current = ++version
   loading.value = true
-  list.value = []
-  // 勾选只保存记录 ID，不依赖会在加载/错误/空态中销毁的表格实例。
   error.value = ''
-  hasMore.value = false
-  nextCursor.value = undefined
   try {
     const submitted = appliedQuery.value
     const filters = { bah: submitted.bah.trim() || undefined, sjh: submitted.sjh.trim() || undefined, brxh: submitted.brxh.trim() || undefined, openerNo: submitted.openerNo.trim() || undefined, btype: submitted.btype ? Number(submitted.btype) : undefined }
-    const cursor = cursors.value[pageNum.value - 1] || 0
     const res = submitted.legacyContains
       ? await getScanCursor(filters, cursor, pageSize.value, true)
       : await getScanCursor(filters, cursor, pageSize.value)
     if (current !== version || !sessionIsCurrent()) { return }
     if (!Array.isArray(res.data?.list)) { throw new Error('记录响应格式异常，请重试') }
-    list.value = res.data.list
+    cursors.value = [...cursors.value.slice(0, target - 1), cursor]
+    cursorRowOffsets.value = [...cursorRowOffsets.value.slice(0, target - 1), offset]
+    pageNum.value = target
+    list.value = res.data.list.slice()
     hasMore.value = res.data.hasMore
     nextCursor.value = res.data.nextCursorId
-    cursors.value = cursors.value.slice(0, pageNum.value)
-    cursorRowOffsets.value = cursorRowOffsets.value.slice(0, pageNum.value)
   }
   catch (exception) {
-    if (current === version && sessionIsCurrent()) { error.value = exception instanceof Error ? exception.message : '记录读取失败'; list.value = []; hasMore.value = false }
+    if (current !== version || !sessionIsCurrent()) { return }
+    retryPage.value = target
+    if (isSessionAccessDenied(exception)) { clearProtectedResults() }
+    const message = exception instanceof Error && exception.message ? exception.message : '记录读取失败'
+    error.value = list.value.length ? `第 ${target} 页读取失败，仍显示第 ${pageNum.value} 页。${message}` : message
   }
   finally {
     if (current === version && sessionIsCurrent()) { loading.value = false }
   }
 }
-function reloadFirstBatch() {
+function clearResults() {
+  list.value = []
   pageNum.value = 1
   cursors.value = [0]
   cursorRowOffsets.value = [0]
   hasMore.value = false
+  nextCursor.value = undefined
+  retryPage.value = 1
+}
+function reloadFirstBatch() {
+  // 新查询或每批条数变化时旧行不再代表当前口径，不能留在新条件下。
+  clearResults()
   void loadData()
 }
 function clearSelectedRows() {
@@ -199,23 +222,25 @@ function resetFilters() {
 const maxReachablePage = computed(() => pageNum.value + (hasMore.value && nextCursor.value != null ? 1 : 0))
 function jumpToPage(target: number) {
   if (loading.value || !Number.isSafeInteger(target) || target < 1 || target > maxReachablePage.value || target === pageNum.value) { return }
-  if (target === pageNum.value + 1) {
-    if (!hasMore.value || nextCursor.value == null) { return }
-    cursors.value[pageNum.value] = nextCursor.value
-    cursorRowOffsets.value[pageNum.value] = loadedRowOffset.value + list.value.length
-  }
-  if (cursors.value[target - 1] === undefined) { return }
-  pageNum.value = target
-  void loadData()
+  void loadData(target)
 }
-onMounted(loadData)
+onMounted(() => loadData())
 onBeforeUnmount(() => { disposed = true; version++ })
-watch(() => userStore.sessionEpoch, () => {
-  version++
+function clearProtectedResults() {
+  accessVersion++
   clearSelectedRows()
-  list.value = []
+  clearResults()
   currentRecord.value = null
   detailVisible.value = false
+}
+watch(canRead, (allowed) => {
+  if (allowed) {
+    void loadData()
+    return
+  }
+  version++
+  clearProtectedResults()
+  filterCache.clear()
   loading.value = false
   error.value = ''
   Object.assign(query, { bah: '', brxh: '', sjh: '', openerNo: '', btype: '', legacyContains: false })
@@ -223,7 +248,7 @@ watch(() => userStore.sessionEpoch, () => {
 }, { flush: 'sync' })
 
 function handleSelectionChange(rows: ScanRecord[]) {
-  if (loading.value || error.value || !sessionIsCurrent()) { return }
+  if (loading.value || !list.value.length || !sessionIsCurrent()) { return }
   const visibleIds = new Set(list.value.map(recordId).filter(id => id !== undefined).map(String))
   const selection = new Map(selectedIds.value.filter(id => !visibleIds.has(String(id))).map(id => [String(id), id]))
   for (const row of rows) {
@@ -239,7 +264,7 @@ function openDetail(row: ScanRecord) {
 }
 
 function handleRecordAction(action: string, row: ScanRecord) {
-  if (action === 'detail') {
+  if (action === 'detail' && !loading.value && sessionIsCurrent()) {
     openDetail(row)
   }
 }
@@ -255,10 +280,11 @@ async function handleBatchDownload() {
     notify.warning(`每次最多下载 ${MAX_BATCH_DOWNLOAD_COUNT} 条记录，请减少选择数量`)
     return
   }
+  const access = accessVersion
   downloading.value = true
   try {
     const result = await batchDownloadRecords([...selectedIds.value])
-    if (!sessionIsCurrent()) { return }
+    if (access !== accessVersion || !sessionIsCurrent()) { return }
     const blob = result instanceof Blob ? result : result?.data
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
@@ -269,15 +295,17 @@ async function handleBatchDownload() {
     notify.success('批量下载已开始')
   }
   catch (error: any) {
-    if (sessionIsCurrent()) { notify.error(error?.message || '批量下载失败') }
+    if (access === accessVersion && sessionIsCurrent()) { notify.error(error?.message || '批量下载失败') }
   }
   finally {
     downloading.value = false
   }
 }
 
-function typeLabel(value: unknown) {
-  return value ? getMedicalRecordTypeLabel(value as number | string) : '-'
+function typeLabel(value?: number | string | null) {
+  // 0 是已登记的暂未分类状态，不是缺失值，也不扩展可写类型字典。
+  if (value === 0 || value === '0') { return '00-暂未分类' }
+  return getMedicalRecordTypeLabel(value, '-')
 }
 </script>
 
@@ -293,7 +321,8 @@ function typeLabel(value: unknown) {
       </template>
     </MrrPageHeader>
 
-    <MrrDataTablePanel title="扫描记录" description="按条件查询，结果按批次读取。">
+    <AppError v-if="!canRead" message="无权查看扫描记录" :retryable="false" />
+    <MrrDataTablePanel v-else role="region" aria-label="扫描记录" :loading="loading && !!list.length" :result-key="list">
       <template #filters>
         <MrrFilterBar
           embedded :focus-ring="false" class="records-filter-bar"
@@ -366,7 +395,7 @@ function typeLabel(value: unknown) {
           -->
           <template #business>
             <span class="records-batch-actions__count" role="status" title="同一次查询内跨批选择；新查询清空已选">已选 {{ selectedIds.length }} 条</span>
-            <el-button :disabled="!selectedIds.length" @click="clearSelectedRows">
+            <el-button :disabled="loading || !selectedIds.length" @click="clearSelectedRows">
               清空已选
             </el-button>
             <span v-if="selectionLimitExceeded" role="status">每次最多下载 {{ MAX_BATCH_DOWNLOAD_COUNT }} 条</span>
@@ -399,12 +428,10 @@ function typeLabel(value: unknown) {
       </template>
 
       <AppLoading v-if="loading && !list.length" type="table" :rows="8" />
-      <AppError v-else-if="error" :message="error" @retry="loadData" />
-      <AppEmpty v-else-if="!list.length" description="当前条件未找到扫描记录" action-text="重置条件" @action="resetFilters" />
+      <AppEmpty v-else-if="!list.length && !error" description="当前条件未找到扫描记录" action-text="重置条件" @action="resetFilters" />
       <el-table
-        v-else
+        v-else-if="list.length"
         ref="tableRef"
-        v-loading="loading"
         :data="list"
         row-key="id"
         stripe
@@ -418,15 +445,12 @@ function typeLabel(value: unknown) {
         <el-table-column prop="bah" label="病案号" width="128" show-overflow-tooltip />
         <el-table-column prop="brxh" label="病人序号" width="112" show-overflow-tooltip />
         <el-table-column prop="sjh" label="上架号" width="120" show-overflow-tooltip />
-        <el-table-column prop="filename" label="文件名" min-width="240" show-overflow-tooltip />
         <el-table-column prop="btype" label="类型" width="136" show-overflow-tooltip>
           <template #default="{ row }">
             {{ typeLabel(row.btype) }}
           </template>
         </el-table-column>
         <el-table-column prop="pages" label="页数" width="80" show-overflow-tooltip />
-        <el-table-column prop="openerNo" label="扫描人员" width="112" show-overflow-tooltip />
-        <el-table-column prop="folder" label="目录" min-width="140" show-overflow-tooltip />
         <el-table-column prop="migrationStatus" label="迁移状态" min-width="132" class-name="mrr-table-status-column">
           <template #default="{ row }">
             <MrrStatusTag
@@ -437,6 +461,9 @@ function typeLabel(value: unknown) {
             <span v-else class="text-muted">-</span>
           </template>
         </el-table-column>
+        <el-table-column prop="openerNo" label="扫描人员" width="112" show-overflow-tooltip />
+        <el-table-column prop="filename" label="文件名" min-width="240" show-overflow-tooltip />
+        <el-table-column prop="folder" label="目录" min-width="140" show-overflow-tooltip />
         <el-table-column
           label="操作"
           :width="recordActionColumnWidth"
@@ -452,6 +479,7 @@ function typeLabel(value: unknown) {
           </template>
         </el-table-column>
       </el-table>
+      <AppError v-if="error" :class="{ 'records-batch-error': list.length }" :size="list.length ? 'compact' : 'default'" :message="error" @retry="loadData(retryPage)" />
 
       <template #pagination>
         <MrrCursorPagination
@@ -466,7 +494,7 @@ function typeLabel(value: unknown) {
           @size-change="size => { pageSize = size; reloadFirstBatch() }"
         >
           <template #summary>
-            <span v-if="!loading && !error">本页 {{ list.length }} 条</span>
+            <span v-if="list.length || (!loading && !error)">本页 {{ list.length }} 条</span>
           </template>
         </MrrCursorPagination>
       </template>
@@ -493,7 +521,7 @@ function typeLabel(value: unknown) {
           {{ currentRecord.openerNo || '-' }}
         </el-descriptions-item>
         <el-descriptions-item label="上传标记">
-          {{ currentRecord.uploadFlag || '-' }}
+          {{ currentRecord.uploadFlag === 0 ? '0' : currentRecord.uploadFlag || '-' }}
         </el-descriptions-item>
         <el-descriptions-item label="迁移状态">
           <MrrStatusTag
@@ -521,6 +549,19 @@ function typeLabel(value: unknown) {
 </template>
 
 <style scoped>
+/* 长表翻批后让失败原因、重试按钮一起留在刚才分页器所在的视区。 */
+@media (min-width: 761px) {
+  .records-batch-error {
+    flex-flow: row wrap;
+    gap: var(--mrr-space-2);
+  }
+
+  .records-batch-error :deep(.app-error-icon),
+  .records-batch-error :deep(.app-error-text) {
+    margin-bottom: 0;
+  }
+}
+
 .records-legacy-option {
   height: var(--mrr-input-height);
   min-height: var(--mrr-input-height);

@@ -10,6 +10,8 @@ import com.zjcxph.imgapi.mapper.AuthRoleMapper;
 import com.zjcxph.imgapi.security.ApiAccessPolicy;
 import com.zjcxph.imgapi.utils.AuthContext;
 import com.zjcxph.imgapi.utils.PermissionResolver;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -37,6 +39,7 @@ import java.util.Set;
 @Service
 public class OperationsDiagnosticsService {
 
+    private static final Logger logger = LoggerFactory.getLogger(OperationsDiagnosticsService.class);
     private static final int MAX_SNAPSHOT_VERSION_LENGTH = 128;
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() { };
     private static final AntPathMatcher PATH_MATCHER = new AntPathMatcher();
@@ -297,6 +300,7 @@ public class OperationsDiagnosticsService {
             result.put("matrix", objectMapper.readValue(String.valueOf(row.get("matrix_json")), MAP_TYPE));
             return result;
         } catch (Exception exception) {
+            logger.debug("Permission matrix snapshot unavailable: {}", exception.getClass().getSimpleName());
             return Map.of("version", "", "createdAt", "", "matrix", Map.of());
         }
     }

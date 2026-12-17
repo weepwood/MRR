@@ -229,6 +229,21 @@ class OcrExecutionPostgresqlIT extends PostgresqlIntegrationTestSupport {
         assertThat(mapper.belongs(valid,job.getArchiveId()+9999)).isFalse();
     }
 
+    @Test void insertItemsWritesWholeBatchAndCopiesOriginalTypeVersion() {
+        Job job=job();
+        int first=scan(job.getArchiveId()), second=scan(job.getArchiveId()), third=scan(job.getArchiveId());
+        // 修改 btype 会由触发器递增 type_version，用于验证批量写入复制的是最新版本。
+        jdbc.update("UPDATE app.mr_scan SET btype=3 WHERE id=?",second);
+        mapper.insert(job);
+        mapper.insertItems(job.getId(),java.util.List.of(first,second,third,third+999999));
+        mapper.planned(job.getId(),3);
+        var items=mapper.items(job.getId(),0,50);
+        assertThat(items).extracting(Item::getScanId).containsExactly(first,second,third);
+        assertThat(items).extracting(Item::getOriginalType).containsExactly(0,3,0);
+        assertThat(items).extracting(Item::getOriginalTypeVersion).containsExactly(0L,1L,0L);
+        assertThat(mapper.job(job.getId()).getPlannedCount()).isEqualTo(3);
+    }
+
     private Job job() {
         String code=UUID.randomUUID().toString();
         Long archive=jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES(?,?) RETURNING id",Long.class,code,code);

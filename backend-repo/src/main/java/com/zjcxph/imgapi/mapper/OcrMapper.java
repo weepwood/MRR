@@ -39,6 +39,13 @@ public interface OcrMapper {
         """) void insert(Job job);
     @Insert("INSERT INTO app.mr_smart_classification_job_item(job_id,scan_id,original_type,original_type_version) SELECT #{job},id,btype,type_version FROM app.mr_scan WHERE id=#{scan}")
     void insertItem(@Param("job") String job, @Param("scan") Integer scan);
+    /** 批量写入任务明细：一条语句完成整批插入，避免逐页往返；调用方保证 scans 非空。 */
+    @Insert({"<script>",
+        "INSERT INTO app.mr_smart_classification_job_item(job_id,scan_id,original_type,original_type_version) ",
+        "SELECT #{job},id,btype,type_version FROM app.mr_scan WHERE id IN ",
+        "<foreach collection='scans' item='scan' open='(' separator=',' close=')'>#{scan}</foreach>",
+        "</script>"})
+    void insertItems(@Param("job") String job, @Param("scans") List<Integer> scans);
     @Update("UPDATE app.mr_smart_classification_job SET planned_count=#{count} WHERE id=#{id}")
     void planned(@Param("id") String id, @Param("count") int count);
     @Select(value = """

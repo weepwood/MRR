@@ -57,7 +57,7 @@ public class OcrJobService {
                 job.setRuleSetVersion(Objects.requireNonNullElse(mapper.ruleVersion(),"none"));
                 job.setLexiconVersion(Objects.requireNonNullElse(mapper.lexiconVersion(),"none"));
                 mapper.insert(job);
-                for (Integer scan:candidates) mapper.insertItem(job.getId(),scan);
+                mapper.insertItems(job.getId(),candidates);
                 mapper.planned(job.getId(),candidates.size()); job.setPlannedCount(candidates.size());
                 return JobView.from(job);
             });

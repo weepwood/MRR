@@ -1139,6 +1139,18 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   grid-auto-rows: minmax(84px, auto);
 }
 
+/*
+ * 宽屏下让默认的 6 张卡片（查询卡 2×2 + 5 个快捷入口）随视口伸展铺满首屏：
+ * 行高保持 1fr 等高，卡片内容垂直居中，避免三行卡片只占首屏上半部、下方留出近半屏空白。
+ * 旧版带数据组件的布局（has-data-widgets）保持内容高度；中等宽度与窄屏沿用原断点。
+ */
+@media (min-width: 1181px) {
+  .dashboard-grid:not(.has-data-widgets) {
+    grid-auto-rows: minmax(120px, 1fr);
+    min-height: clamp(360px, 62vh, 640px);
+  }
+}
+
 .dashboard-widget {
   --widget-accent: var(--mrr-primary);
   --widget-surface: var(--mrr-card);

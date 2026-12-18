@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 test('真实 Mock 历史批次预览、创建与共享子任务', async ({ page }) => {
   await page.goto('/ocr-batches')
-  await expect(page.getByRole('heading', { name: '历史未分类影像识别' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '历史影像识别' })).toBeVisible()
   await page.getByRole('button', { name: '预览范围', exact: true }).click()
   await expect(page.getByText(/扫描上界 64/)).toBeVisible()
   await expect(page.getByRole('checkbox', { name: /授权本批次/ })).toBeDisabled()

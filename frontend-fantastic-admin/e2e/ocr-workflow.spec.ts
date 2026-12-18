@@ -20,7 +20,7 @@ test('历史 OCR 创建绑定预览范围，缺少验收证据时不能授权自
     }
   })
   await page.goto('/ocr-batches', { waitUntil: 'domcontentloaded' })
-  await expect(page.getByRole('heading', { name: '历史未分类影像识别' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '历史影像识别' })).toBeVisible()
   await expect(page.getByRole('checkbox', { name: /授权本批次/ })).toBeDisabled()
   await page.getByRole('button', { name: '预览范围', exact: true }).click()
   await expect(page.getByText(/扫描上界 9002/)).toBeVisible()

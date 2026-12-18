@@ -16,11 +16,11 @@ export const workspaces = {
     label: '病案核对与数据关系',
     views: [
       { value: '/archive-workbench', label: '病案核对', menuRequires: 'record:read' },
-      { value: '/data-relations', label: '关系总览', searchAliases: ['关系总览'] },
+      { value: '/data-relations', label: '关系总览', searchAliases: ['关系总览', '数据关系工作台'] },
     ],
   },
   monitoring: {
-    title: '系统监控',
+    title: '系统与数据库监控',
     label: '监控工作区',
     views: [
       { value: '/monitoring', label: '系统与数据库' },

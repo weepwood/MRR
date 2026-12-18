@@ -10,7 +10,7 @@ test.use({ actionTimeout: 10_000 })
 
 const pages = [
   { path: '/logs', title: '日志管理', endpoint: '/api/v1/logs/search', empty: '暂无日志记录', detail: '接口访问审计详情' },
-  { path: '/audit-images', title: '病历访问审计可视化', endpoint: '/api/v1/logs/audit/images', empty: '暂无审计记录', detail: '审计详情' },
+  { path: '/audit-images', title: '病案图片访问审计', endpoint: '/api/v1/logs/audit/images', empty: '暂无审计记录', detail: '审计详情' },
 ]
 
 async function openPage(page: Page, path: string, theme = 'light') {

@@ -53,7 +53,7 @@ const authenticationTestRoute: RouteRecordRaw = {
   name: 'authenticationApiTest',
   component: () => import('@/views/auth-test/index.vue'),
   meta: {
-    title: '认证接口测试',
+    title: '认证与外部访问测试台',
     icon: 'i-lucide:key-round',
     auth: ['user:manage'],
     cache: false,
@@ -233,7 +233,7 @@ const asyncRoutes: Route.recordMainRaw[] = [
       {
         path: '/archive-boxes',
         component: () => import('@/views/archive-boxes/index.vue'),
-        meta: { title: '档案装箱', icon: 'i-lucide:archive', auth: ['record:read'], cache: true },
+        meta: { title: '档案装箱管理', icon: 'i-lucide:archive', auth: ['record:read'], cache: true },
       },
       {
         path: '/oss-browser',
@@ -246,7 +246,7 @@ const asyncRoutes: Route.recordMainRaw[] = [
         path: '/data-relations',
         component: () => import('@/views/data-relations/index.vue'),
         meta: {
-          title: '数据关系工作台',
+          title: '病案工作台',
           icon: 'i-lucide:workflow',
           auth: ['system:read'],
           cache: false,
@@ -322,7 +322,7 @@ const asyncRoutes: Route.recordMainRaw[] = [
       {
         path: '/monitoring',
         component: () => import('@/views/monitoring-dashboard/index.vue'),
-        meta: { title: '系统监控', icon: 'i-lucide:activity', auth: ['system:read'], cache: true },
+        meta: { title: '系统与数据库监控', icon: 'i-lucide:activity', auth: ['system:read'], cache: true },
       },
       {
         path: '/response-analysis',

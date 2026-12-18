@@ -467,7 +467,7 @@ async function loadDashboard() {
     await Promise.all([loadOverview(), loadQualityData()])
   }
   catch {
-    ElMessage.error('数据关系工作台加载失败')
+    ElMessage.error('病案工作台加载失败')
   }
 }
 

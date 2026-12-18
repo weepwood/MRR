@@ -13,7 +13,7 @@
 1. 页面用 `MrrPageShell` + `MrrPageHeader` 组合，不再手写 `.page-shell` / `.page-header`（[§3](#3-布局)；业务页面已全部迁移）。
 2. 列表用 `MrrDataTablePanel` + `MrrFilterBar embedded`；主行只放高频条件，其余收进 `advanced` 折叠槽；下拉、日期等**选中后占位文字会消失**的控件必须有常驻标签，同一筛选栏内标签位置只选一种（[§4.3](#43-筛选栏)）。
 3. 卡片左右留白统一走 `--mrr-card-inset`，块间距走 `--mrr-page-gap`，不写 15/18/26px 这类网格外数值（[§2.5](#25-间距与卡片留白)）。
-4. 颜色、阴影、圆角、层级、字号只引用令牌；页面里不出现裸十六进制色与 `z-index: 9999`（[§2](#2-设计令牌)）。
+4. 颜色、阴影、圆角、层级、字号只引用令牌；页面里不出现裸十六进制色与 `z-index: 9999`（[§2](#2-设计令牌)；例外登记见 [§2.2.1](#221-内联样式与裸色值例外)）。
 5. 过渡与动画只引用 `--mrr-motion-*` 与 `--mrr-ease-*`，只过渡 transform / opacity / 颜色类属性，不写 `transition: all`（[§2.9](#29-动效)）。
 6. 装饰性位移、缩放写成 `transform: var(--mrr-motion-decor, <原值>)`；承载状态的变换不套变量（[§2.9](#29-动效)）。
 7. 悬停、选中、焦点三种状态视觉上可区分；外环（3px 光晕）只属于选中态，焦点只用 `outline`（[§5.2](#52-悬停选中与焦点)）。
@@ -85,6 +85,19 @@ tokens.css（语义令牌，唯一数值源）
 | 白字 / 兼容拦截浮层 `#c2410c`（hover `#9a3412`） | 5.18:1（7.31:1） | 静态浮层，无明暗 |
 
 单页测量不能证明全站达标；新增配色需按同样方法复核明暗两套。业务配色复用语义色，不用随机色映射科室、分类或状态。基线组合由 [contrast-baseline.test.ts](src/assets/styles/contrast-baseline.test.ts) 锁定：占位符与提示文字不得在 muted 之上叠加透明度（muted × 0.78 在输入框上实测 1.8:1），顶栏图标按钮必须有可访问名称。
+
+### 2.2.1 内联样式与裸色值例外
+
+静态样式里的十六进制色值必须改用语义令牌；以下例外为有意保留，新增前先确认无法用令牌表达，并在本表登记：
+
+| 位置 | 内容 | 保留原因 |
+| --- | --- | --- |
+| `@supports (color: color-mix(...))` 能力探测 | `#000` / `#fff` 作为语法占位 | 仅探测浏览器是否支持 `color-mix()`，不参与实际配色 |
+| `views/statistics/archive/components/print/PrintImageCompare.vue`、`PrintStudio.vue` | 纸白、对比标签白字与半透明深色底、Canvas `fillStyle` | 打印与图像对比需要与主题无关的固定颜色，保证纸面与屏幕输出一致 |
+| `views/ui-components/components/FeedbackExamples.vue` | 5 个演示色块 | 组件展厅的玻璃拟态示例，颜色本身是展示内容 |
+| `views/ui-components/components/LocalThemePreview.vue` | 暗 / 亮分段轨道预览色 | 主题预览需要展示固定基准色，不随当前主题变化 |
+
+内联 `:style` 仅用于运行时计算的几何、尺寸、进度或图表参数（如缩放位移、骨架序号、热力图色阶、预览页宽高）；静态样式写在 `<style scoped>` 中，不用内联样式覆盖设计令牌。当前绑定集中在影像阅读器（`views/statistics/archive`）、图表与布局壳层。
 
 ### 2.3 表面层级
 
@@ -1205,3 +1218,7 @@ OCR 批次数字字段采用公共 bounded 表单轨道，220–260px，辅助�
 开合动画不受影响：`measureInset()` 读的是面板子元素的 `margin-top`（仍是 12），`padding-top` 本来也只参与被裁剪的高度，去掉后 viewport 的起始高度与终值同步减少 12px，`design-vocabulary-disclosure` 的逐帧位移断言（≤1px）照旧。
 
 同一轮排查出第二处：`列表已应用 N 项高级条件` 这行摘要（`.mrr-filter-bar__summary`）在表格面板里紧贴筛选栏下边框——面板把 `--mrr-embedded-filter-bottom-space` 归零（那 12px 由面板内容内边距提供），摘要又没有下边距，文字压在了 1px 边框上。现在筛选栏带 `mrr-filter-bar--has-summary` 时自己把该变量补回 `--mrr-space-3`：`/records`、`/logs` 下摘要到边框 12px（改前 0），`/audit-images`（非 embedded，本来就有 12px padding + 1px 边框）不受影响。其余三处未发现同类问题：折叠区左边缘与主行字段对齐、折叠区内部折行 12px、窄屏纵向布局同样 12px。
+
+### 2026-12-19 · 内联样式与裸色值例外登记
+
+新增 §2.2.1，把静态样式中的裸十六进制色值按「能力探测语法占位 / 打印与图像对比 / 组件展厅演示 / 主题预览基准」四类登记为例外；菜单错误徽标的白字改用 `--mrr-destructive-foreground`，不再写死 `#fff`。其余裸色值仅在上述文件中有意保留，新增前须先确认无法用令牌表达。

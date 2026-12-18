@@ -170,7 +170,7 @@ defineExpose({
   font-size: 11px;
   font-weight: 600;
   line-height: 18px;
-  color: #fff;
+  color: var(--mrr-destructive-foreground);
   text-align: center;
   background: var(--el-color-danger);
   border-radius: 9px;

@@ -13,6 +13,7 @@ overrides:
   baseline-browser-mapping@>=2.0.0 <2.11.0: 2.11.0
   browserslist@>=4.0.0 <4.28.7: 4.28.7
   cross-spawn@>=7.0.0 <7.1.1: 7.1.1
+  css-what@>=3.0.0 <8.1.0: 8.1.0
   editorconfig>minimatch: 11.0.10
   fast-uri@>=3.0.0 <3.1.9: 3.1.9
   import-from-string>esbuild: 0.25.12

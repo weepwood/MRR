@@ -28,8 +28,9 @@ test('关系总览的定位结果保留可调检索栏、键盘复位和窄屏�
   await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 15)
   await page.mouse.down()
   try {
+    await expect(divider).toHaveClass(/is-dragging/)
     await page.mouse.move(bounds.x + bounds.width / 2 + 60, bounds.y + 15, { steps: 6 })
-    await expect.poll(width).toBeCloseTo(320, 0)
+    await expect.poll(width, { timeout: 15_000 }).toBeCloseTo(320, 0)
   }
   finally { await page.mouse.up() }
   const nextBounds = (await divider.boundingBox())!

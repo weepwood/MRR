@@ -16,6 +16,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -93,6 +94,16 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
                 .body(Result.fail(HttpStatus.PAYLOAD_TOO_LARGE.value(),
                         "上传文件超过大小限制（单文件最大 " + maxFileSize + "），请压缩或拆分后重试"));
+    }
+
+    /**
+     * 缺失的静态资源或未匹配路径由资源处理器抛出该异常，应返回 404 而不是落入通用 500，
+     * 也不记录 ERROR 日志，避免扫描器或旧缓存请求不存在的资源污染告警。
+     */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<Result<Void>> handleNoResourceFoundException(NoResourceFoundException e) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(Result.fail(HttpStatus.NOT_FOUND.value(), "资源不存在"));
     }
 
     @ExceptionHandler(Exception.class)

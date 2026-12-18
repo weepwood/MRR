@@ -94,6 +94,19 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void shouldReturnNotFoundForMissingStaticResource() {
+        ResponseEntity<Result<Void>> response = handler.handleNoResourceFoundException(
+                new org.springframework.web.servlet.resource.NoResourceFoundException(
+                        org.springframework.http.HttpMethod.GET, "assets/does-not-exist.js", "No static resource."));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().getCode()).isEqualTo(404);
+        assertThat(response.getBody().getMessage()).isEqualTo("资源不存在");
+        assertThat(response.getHeaders().getFirst(ErrorReference.RESPONSE_HEADER)).isNull();
+    }
+
+    @Test
     void shouldNotExposeInternalExceptionMessage() {
         ResponseEntity<Result<Void>> response = handler.handleException(
                 new IllegalStateException("JWT_SECRET_KEY=/internal/secret"),

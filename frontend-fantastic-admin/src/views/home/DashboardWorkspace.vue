@@ -89,7 +89,7 @@ const baseWidgetDefinitions: DashboardWidgetDefinition[] = [
   {
     id: 'monitoring',
     availableMetrics: sourceMetrics.health.map(item => item.key),
-    title: '系统监控',
+    title: '系统与数据库监控',
     description: '查看服务、数据库、内存和运行指标。',
     icon: 'i-lucide:activity',
     path: '/monitoring',
@@ -127,7 +127,7 @@ const baseWidgetDefinitions: DashboardWidgetDefinition[] = [
   },
   {
     id: 'archive-boxes',
-    title: '档案装箱',
+    title: '档案装箱管理',
     description: '管理病案装箱、箱号和档案状态。',
     icon: 'i-lucide:archive',
     path: '/archive-boxes',
@@ -217,7 +217,7 @@ const baseWidgetDefinitions: DashboardWidgetDefinition[] = [
   },
   {
     id: 'auth-test',
-    title: '认证接口测试',
+    title: '认证与外部访问测试台',
     description: '验证登录、鉴权和外部系统接入流程。',
     icon: 'i-lucide:key-round',
     path: '/auth-test',

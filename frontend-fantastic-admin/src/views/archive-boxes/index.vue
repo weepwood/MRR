@@ -574,17 +574,17 @@ onMounted(refreshAll)
         <AppEmpty v-if="!records.length" description="暂无符合条件的装箱记录" />
         <el-table v-else :data="records" stripe>
           <el-table-column v-bind="tableSequenceColumn(recordRowOffset, records.length)" />
-          <el-table-column label="病案号" width="124" show-overflow-tooltip>
+          <el-table-column label="病案号" width="104" show-overflow-tooltip>
             <template #default="{ row }">
               <span class="record-code">{{ normalizeText(row.bah) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="上架号" width="124" show-overflow-tooltip>
+          <el-table-column label="上架号" width="104" show-overflow-tooltip>
             <template #default="{ row }">
               <span class="record-code">{{ normalizeText(row.sjh) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="实际箱号" min-width="144">
+          <el-table-column label="实际箱号" min-width="140">
             <template #default="{ row }">
               <el-button
                 v-if="row.boxNo"
@@ -604,17 +604,17 @@ onMounted(refreshAll)
               <MrrStatusTag v-bind="statusMeta(row.status)" />
             </template>
           </el-table-column>
-          <el-table-column label="原计划箱号" width="144" show-overflow-tooltip>
+          <el-table-column label="原计划箱号" width="128" show-overflow-tooltip>
             <template #default="{ row }">
               {{ normalizeText(row.expectedBoxNo) }}
             </template>
           </el-table-column>
-          <el-table-column prop="remark" label="备注" min-width="220" show-overflow-tooltip>
+          <el-table-column prop="remark" label="备注" min-width="160" show-overflow-tooltip>
             <template #default="{ row }">
               {{ normalizeText(row.remark) }}
             </template>
           </el-table-column>
-          <el-table-column label="更新时间" width="176">
+          <el-table-column label="更新时间" width="160">
             <template #default="{ row }">
               {{ formatDateTime(row.updatedAt) }}
             </template>
@@ -785,13 +785,19 @@ onMounted(refreshAll)
 }
 
 /*
- * 装箱明细主行有综合搜索、状态、病案号、上架号、实际箱号五个条件。
- * 综合搜索的默认基准 280px 会让主行在 1366 视口换行，这里压到 216px；
- * 宽屏时仍可伸展到 360px。
+ * 装箱明细主行有综合搜索、状态、病案号、上架号、实际箱号五个条件，它们都是
+ * 反查存放位置的主路径，因此不收进高级筛选，而是收紧宽度预算：
+ * 综合搜索基准 180px（宽屏仍可伸展到 360px），三个编号框 140px。
+ * 这样 1280px 视口下五个条件与查询/重置仍能排在同一行，不再把命令组挤到第二行。
  */
 .archive-filter-bar :deep(.archive-filter__keyword) {
-  flex: 1 1 216px;
+  flex: 1 1 180px;
   max-width: 360px;
+}
+
+.archive-filter-bar :deep(.mrr-filter-field--code) {
+  flex: 0 1 140px;
+  width: 140px;
 }
 
 .record-code,

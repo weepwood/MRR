@@ -399,14 +399,14 @@ onMounted(loadData)
 
 <template>
   <MrrPageShell>
-    <MrrPageHeader title="病历访问审计可视化" description="按用户和病历双向追溯访问关系，并导出完整审计证据。">
+    <MrrPageHeader title="病案图片访问审计" description="按用户和病历双向追溯访问关系，并导出完整审计证据。">
       <template #actions>
         <el-button :loading="loading || analyticsLoading" @click="() => loadData()"><FaIcon name="i-lucide:refresh-cw" aria-hidden="true" />刷新</el-button>
       </template>
     </MrrPageHeader>
 
     <el-form label-position="top" @submit.prevent>
-      <MrrFilterBar :focus-ring="false" :advanced-count="advancedCount" :applied-advanced-count="appliedAdvancedCount" :advanced-dirty="advancedDirty">
+      <MrrFilterBar class="audit-filter-bar" :focus-ring="false" :advanced-count="advancedCount" :applied-advanced-count="appliedAdvancedCount" :advanced-dirty="advancedDirty">
         <el-form-item class="mrr-filter-field--keyword" label="关键字" for="audit-keyword"><el-input id="audit-keyword" v-model="query.keyword" clearable placeholder="病案号 / 上架号 / 身份证号 / URI" @keydown.enter="handleFilterEnter" /></el-form-item>
         <el-form-item label="访问时间" class="mrr-filter-field--datetime"><el-date-picker v-model="query.timeRange" aria-label="访问时间" type="datetimerange" :popper-options="rangePickerPopperOptions" range-separator="至" start-placeholder="开始时间" end-placeholder="结束时间" value-format="YYYY-MM-DD HH:mm:ss" format="YYYY-MM-DD HH:mm:ss" /></el-form-item>
         <el-form-item class="mrr-filter-field--keyword" label="用户" for="audit-username"><MrrUserSearchSelect id="audit-username" v-model="query.username" placeholder="搜索已存在用户名" @update:model-value="handleSearch" /></el-form-item>
@@ -482,6 +482,25 @@ onMounted(loadData)
 </template>
 
 <style scoped>
+/*
+ * 三个主行条件（关键字、访问时间、用户）与查询/重置/高级筛选在桌面宽度下必须同排。
+ * 默认基准 280+420+280 会占满整行并把命令组挤到第二行左对齐；在 1280px 及以上把
+ * 两个关键字字段基准收到 148px、时间范围收到 360px 并允许它多占伸展空间（上限
+ * 460px），1440px 下时间范围仍有约 400px。更窄的视口沿用默认换行与窄屏单列规则。
+ */
+@media (min-width: 1280px) {
+  .audit-filter-bar :deep(.el-form-item.mrr-filter-field--keyword) {
+    flex: 1 1 148px;
+    width: 148px;
+  }
+
+  .audit-filter-bar :deep(.mrr-filter-bar__row .el-form-item.mrr-filter-field--datetime) {
+    flex: 1 2 360px;
+    width: 360px;
+    max-width: 460px;
+  }
+}
+
 :global(.audit-detail .el-descriptions__table) {
   table-layout: fixed;
 }

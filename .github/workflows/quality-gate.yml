@@ -308,7 +308,7 @@ jobs:
         run: |
           set -euo pipefail
           case "${MOCK_FULL}" in
-            true) pnpm exec playwright test --project=chromium --workers=4 ;;
+            true) pnpm exec playwright test --project=chromium --workers=2 ;;
             false) python3 ../scripts/ci_targeted_e2e.py run ;;
             *) echo "::error::Invalid browser scope"; exit 1 ;;
           esac

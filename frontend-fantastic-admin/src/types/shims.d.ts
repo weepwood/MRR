@@ -1,6 +1,6 @@
 declare interface Window {
-  webkitDevicePixelRatio: any
-  mozDevicePixelRatio: any
+  webkitDevicePixelRatio?: number
+  mozDevicePixelRatio?: number
   __MRR_APP_STARTUP_BLOCKED__?: boolean
 }
 

@@ -1,3 +1,4 @@
+import type { ComponentOptions } from 'vue'
 import { pascalCase } from 'scule'
 
 type Slots
@@ -8,8 +9,12 @@ type Slots
     | 'toolbar-start' | 'toolbar-end'
     | 'free-position'
 
-function tryLoadComponent(name: Slots) {
-  const componentMap = import.meta.glob('./*/index.vue', { eager: true })
+interface SlotComponent {
+  default: ComponentOptions
+}
+
+function tryLoadComponent(name: Slots): SlotComponent {
+  const componentMap = import.meta.glob<SlotComponent>('./*/index.vue', { eager: true })
   const path = `./${pascalCase(name as unknown as string)}/index.vue`
   const component = componentMap[path as keyof typeof componentMap]
   if (!component) {
@@ -25,5 +30,5 @@ function tryLoadComponent(name: Slots) {
 
 export function useSlots(name: Slots) {
   const component = tryLoadComponent(name)
-  return defineComponent((component as any).default)
+  return defineComponent(component.default)
 }

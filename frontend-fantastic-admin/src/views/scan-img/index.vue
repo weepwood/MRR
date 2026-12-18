@@ -62,11 +62,7 @@ const selectedRecord = ref<PatientSearchRecord | null>(null)
 
 // ==================== 图片查看器 ====================
 const selectedImageIndex = ref(0)
-// @ts-expect-error 仅在模板中通过 ref="viewerContainer" 绑定，脚本内不直接读取
-const viewerContainer = ref<HTMLElement | null>(null)
 const thumbWindow = ref<{ reveal: (index: number, focus?: boolean) => void, containsFocus: () => boolean | undefined }>()
-// @ts-expect-error 仅在模板中通过 ref="viewerSplitRef" 绑定，脚本内不直接读取
-const viewerSplitRef = ref<HTMLElement | null>(null)
 const THUMBS_VIEW_MODE_KEY = 'pmr.thumbsViewMode'
 const thumbsViewMode = ref<'icons' | 'details'>('icons')
 
@@ -541,7 +537,7 @@ watch(currentImage, () => {
       <!-- 右侧面板：图片查看器 -->
       <div class="right-pane">
         <!-- 图片查看器分割区域 -->
-        <div ref="viewerSplitRef" class="viewer-split">
+        <div class="viewer-split">
           <!-- 缩略图区域 -->
           <ThumbWindow ref="thumbWindow" :key="thumbsViewMode" v-slot="{ rows }" :items="filteredImages" :selected="selectedImageIndex" :mode="thumbsViewMode">
             <!-- 图标视图模式 -->
@@ -621,7 +617,7 @@ watch(currentImage, () => {
           <!-- 主视图区域 -->
           <div class="main-view">
             <!-- 图片查看器容器 -->
-            <div ref="viewerContainer" class="viewer-source" @wheel="onViewerWheel">
+            <div class="viewer-source" @wheel="onViewerWheel">
               <el-image
                 v-if="currentImage && !mainImageFailed"
                 :key="`main-${currentImage.id || currentImage.cx || selectedImageIndex}-${mainImageRetryCount}`"

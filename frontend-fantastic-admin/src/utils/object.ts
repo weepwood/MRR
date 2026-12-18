@@ -20,7 +20,7 @@ const mergeWithoutUndefinedProps = createDefu((obj, key, value) => {
   }
 })
 
-function isObject(value: any) {
+function isObject(value: unknown) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 

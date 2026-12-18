@@ -62,6 +62,9 @@ const displayMode = defineModel<ArchivePreviewMode>('displayMode', { default: 's
 const panelRoot = ref<HTMLElement | null>(null)
 const previewScroller = ref<HTMLElement | null>(null)
 const pageRefs = ref<(HTMLElement | null)[]>([])
+function setPageRef(index: number, element: Element | ComponentPublicInstance | null) {
+  pageRefs.value[index] = element instanceof HTMLElement ? element : null
+}
 const pageRatios = ref<Record<string, number>>({})
 const readyUrl = ref('')
 const shouldMountPage = useImageResourceWindow(previewScroller, () => props.previewList.length >= 100, '.continuous-page', '600px 0px')
@@ -476,7 +479,7 @@ onUnmounted(() => {
         <article
           v-for="(imageUrl, pageIndex) in props.previewList"
           :key="imageUrl || pageIndex"
-          :ref="(element: any) => { pageRefs[pageIndex] = element }"
+          :ref="(element: Element | ComponentPublicInstance | null) => setPageRef(pageIndex, element)"
           class="continuous-page"
           :class="[`is-fit-${props.fitMode}`, { 'is-resource-windowed': props.previewList.length >= 100 }]"
           :style="pageSizeStyle(imageUrl)"

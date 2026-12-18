@@ -199,7 +199,7 @@ export const useMenuStore = defineStore(
 
     // 根据权限过滤导航
     function filterAsyncMenus<T extends Menu.recordMainRaw[] | Menu.recordRaw[]>(menus: T): T {
-      const res: any = []
+      const res: Menu.recordRaw[] = []
       menus.forEach((menu) => {
         if (auth.auth(menu.meta?.auth ?? '')) {
           const tmpMenu = cloneDeep(menu)
@@ -213,7 +213,7 @@ export const useMenuStore = defineStore(
           }
         }
       })
-      return res
+      return res as T
     }
     // 设置主导航
     function isPathInMenus(menus: Menu.recordRaw[], path: string) {

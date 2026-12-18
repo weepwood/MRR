@@ -52,6 +52,9 @@ const LOAD_MORE_COUNT = 40
 const wallScroller = ref<HTMLElement | null>(null)
 const loadSentinel = ref<HTMLElement | null>(null)
 const cardRefs = ref<(HTMLElement | null)[]>([])
+function setCardRef(index: number, element: Element | ComponentPublicInstance | null) {
+  cardRefs.value[index] = element instanceof HTMLElement ? element : null
+}
 const shouldMountImage = useImageResourceWindow(wallScroller, () => props.images.length >= 100, '.archive-wall-card')
 const failedImageKeys = ref<Set<string>>(new Set())
 const visibleCount = ref(Math.max(INITIAL_VISIBLE_COUNT, props.selectedIndex + 1))
@@ -383,7 +386,7 @@ onUnmounted(() => {
       <article
         v-for="(image, index) in displayedImages"
         :key="image.id || image.filename || index"
-        :ref="(element: any) => { cardRefs[index] = element }"
+        :ref="(element: Element | ComponentPublicInstance | null) => setCardRef(index, element)"
         class="archive-wall-card"
         :class="{
           active: index === props.selectedIndex,

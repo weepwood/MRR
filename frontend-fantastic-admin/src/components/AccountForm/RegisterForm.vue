@@ -25,8 +25,26 @@ const showPwd = ref(false)
 const showCheckPwd = ref(false)
 const isApplicationStep = ref(false)
 
-function resolveMessage(payload: any, fallback: string): string {
-  return payload?.message || payload?.msg || payload?.error || payload?.data?.message || payload?.data?.msg || fallback
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : undefined
+}
+
+function pickMessage(source: unknown): string | undefined {
+  const record = asRecord(source)
+  if (!record) { return undefined }
+  for (const key of ['message', 'msg', 'error']) {
+    const value = record[key]
+    if (typeof value === 'string' && value) { return value }
+  }
+  return undefined
+}
+
+function resolveMessage(payload: unknown, fallback: string): string {
+  return pickMessage(payload) || pickMessage(asRecord(payload)?.data) || fallback
+}
+
+function errorResponseData(error: unknown): unknown {
+  return asRecord(asRecord(error)?.response)?.data
 }
 
 const form = useForm({
@@ -75,9 +93,9 @@ const submitValidated = form.handleSubmit(async (values) => {
     notify.success('注册申请已提交，请等待管理员审核。审核通过后即可登录。')
     emits('onRegister', values.account.trim())
   }
-  catch (err: any) {
+  catch (err) {
     console.error('Registration failed:', err)
-    const msg = resolveMessage(err?.response?.data ?? err, '注册申请提交失败，请重试')
+    const msg = resolveMessage(errorResponseData(err) ?? err, '注册申请提交失败，请重试')
     notify.error(msg, { offset: 90 })
   }
   finally {

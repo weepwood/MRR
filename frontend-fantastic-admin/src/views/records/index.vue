@@ -294,8 +294,8 @@ async function handleBatchDownload() {
     URL.revokeObjectURL(url)
     notify.success('批量下载已开始')
   }
-  catch (error: any) {
-    if (access === accessVersion && sessionIsCurrent()) { notify.error(error?.message || '批量下载失败') }
+  catch (error) {
+    if (access === accessVersion && sessionIsCurrent()) { notify.error(error instanceof Error && error.message ? error.message : '批量下载失败') }
   }
   finally {
     downloading.value = false

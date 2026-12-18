@@ -4,6 +4,7 @@ import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { saveSystemSettings } from '@/api/modules/settings'
 import { actionDialog } from '@/ui/components/ActionDialog'
+import { getRawRequestErrorMessage } from '@/utils/request-error-message'
 import {
   createDefaultSystemSettings,
   isAllowedDocumentationUrl,
@@ -273,10 +274,10 @@ export function useUnifiedSettings() {
         : '系统设置已保存')
       return true
     }
-    catch (error: any) {
+    catch (error) {
       if (disposed) { return false }
       if (developerChangeRequested && unchanged()) { settings.value.developerModeEnabled = savedDeveloperModeEnabled.value }
-      ElMessage.error(error?.response?.data?.message || error?.message || '服务端保存失败，设置未生效')
+      ElMessage.error(getRawRequestErrorMessage(error, '服务端保存失败，设置未生效'))
       return false
     }
     finally {

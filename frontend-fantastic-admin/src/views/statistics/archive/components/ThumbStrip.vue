@@ -36,6 +36,9 @@ const emit = defineEmits<{
 
 const thumbsContainer = ref<HTMLElement | null>(null)
 const thumbRefs = ref<(HTMLElement | null)[]>([])
+function setThumbRef(index: number, element: Element | ComponentPublicInstance | null) {
+  thumbRefs.value[index] = element instanceof HTMLElement ? element : null
+}
 const failedImageKeys = ref<Set<string>>(new Set())
 const viewMode = defineModel<ViewMode>('viewMode', { default: 'thumb' })
 const shouldMountImage = useImageResourceWindow(thumbsContainer, () => viewMode.value === 'thumb' && props.images.length >= 100, '.thumb-item', '400px')
@@ -223,7 +226,7 @@ defineExpose({ resetVisible, scrollToIndex })
         <div
           v-for="{ data: img, index } in displayed"
           :key="img.id || img.filename || index"
-          :ref="(el: any) => { thumbRefs[index] = el }"
+          :ref="(el: Element | ComponentPublicInstance | null) => setThumbRef(index, el)"
           class="thumb-item"
           :class="{ active: index === props.selectedIndex, checked: props.isSelected(img) }"
           :style="viewMode === 'thumb' ? { width: `${thumbItemWidth}px` } : {}"

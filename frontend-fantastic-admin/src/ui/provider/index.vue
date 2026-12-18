@@ -35,7 +35,7 @@ watch(() => settingsStore.currentColorScheme, (val) => {
 </script>
 
 <template>
-  <ElConfigProvider :locale="locale as any" :button="{ autoInsertSpace: true }">
+  <ElConfigProvider :locale="locale" :button="{ autoInsertSpace: true }">
     <slot />
   </ElConfigProvider>
 </template>

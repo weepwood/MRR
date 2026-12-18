@@ -40,6 +40,7 @@ import { formatDurationSeconds, formatFileSize, formatDateTime as formatTime } f
 import { handleContentTabKey } from '@/utils/segmented-tabs'
 import { hasAnyPermission, hasPermission } from '@/utils/session'
 import { tableSequenceColumn } from '@/utils/table-sequence'
+import DiagnosticsTab from './components/DiagnosticsTab.vue'
 import ExportTaskTable from './components/ExportTaskTable.vue'
 import IntegrityPanel from './components/IntegrityPanel.vue'
 import NginxConfigurationCard from './components/NginxConfigurationCard.vue'
@@ -1020,57 +1021,14 @@ onMounted(() => loadTab(activeTab.value))
       </el-tab-pane>
 
       <el-tab-pane v-if="!isMaintenance && canManage" label="全面体检" name="diagnostics">
-        <div class="toolbar-row">
-          <span>执行数据库、迁移、存储、备份、运行时、任务和错误检查，并给出处理入口。</span>
-          <el-button v-if="canManage" type="primary" :loading="loading.diagnostics" :disabled="loading.overview" @click="runFullDiagnostic">
-            {{ diagnosticRun ? '重新体检' : '开始全面体检' }}
-          </el-button>
-        </div>
-        <AppEmpty
-          v-if="!diagnosticRun"
-          :icon="canManage ? 'i-lucide:stethoscope' : 'i-lucide:lock'"
-          :description="canManage ? '点击“开始全面体检”执行实时检查' : '执行体检需要运维管理权限'"
+        <DiagnosticsTab
+          :run="diagnosticRun"
+          :can-manage="canManage"
+          :running="loading.diagnostics"
+          :overview-loading="loading.overview"
+          @run="runFullDiagnostic"
+          @navigate="navigate"
         />
-        <template v-else>
-          <section class="mrr-metric-grid mrr-metric-grid--four metric-row">
-            <MrrMetricCard icon="i-lucide:clipboard-check" label="检查总数" :value="diagnosticRun.summary.total" />
-            <MrrMetricCard icon="i-lucide:circle-check" label="通过" value-tone="success" :value="diagnosticRun.summary.passed" />
-            <MrrMetricCard icon="i-lucide:circle-x" label="严重故障" value-tone="danger" :value="diagnosticRun.summary.critical" />
-            <MrrMetricCard icon="i-lucide:triangle-alert" label="警告" value-tone="warning" :value="diagnosticRun.summary.warnings" />
-          </section>
-          <div class="diagnostic-list">
-            <MrrSectionCard
-              v-for="check in diagnosticRun.checks"
-              :key="check.code"
-              class="check-card"
-              :class="check.passed ? 'check-card--passed' : check.severity === 'CRITICAL' ? 'check-card--critical' : 'check-card--warning'"
-            >
-              <div class="check-row">
-                <div class="check-copy">
-                  <div class="check-title-line">
-                    <strong>{{ check.name }}</strong>
-                    <code>{{ check.code }}</code>
-                  </div>
-                  <p>{{ check.message }}</p>
-                  <div v-if="!check.passed" class="suggestion-box">
-                    <strong>处理建议</strong>
-                    <span>{{ check.suggestion }}</span>
-                  </div>
-                </div>
-                <div class="check-actions">
-                  <MrrStatusTag :tone="check.passed ? 'success' : check.severity === 'CRITICAL' ? 'danger' : 'warning'" :label="check.passed ? '通过' : check.severity" />
-                  <el-button v-if="!check.passed && check.actionPath" size="small" @click="navigate(check.actionPath)">
-                    {{ check.actionLabel }}
-                  </el-button>
-                </div>
-              </div>
-              <details v-if="Object.keys(check.details || {}).length" class="details-panel">
-                <summary>查看检测详情</summary>
-                <pre class="detail-json">{{ JSON.stringify(check.details, null, 2) }}</pre>
-              </details>
-            </MrrSectionCard>
-          </div>
-        </template>
       </el-tab-pane>
 
       <el-tab-pane v-if="!isMaintenance && canDiagnose" label="图片来源诊断" name="image">

@@ -9,7 +9,7 @@
 | P0 | [精确患者与影像访问](docs/backend/archive-route05-decision-brief-20261211.md) | 隔离验证已有记录。实际 HIS 票据、在途撤权和现场身份规则仍须核验，不能据此扩大访问范围。 |
 | P1 | [病案归属与数据生命周期](docs/backend/relation-lifecycle-20261212.md) | 先确认权威来源、恢复、保留及维护窗口。正式关联写入、读取切换和历史批量修复保持冻结。各专项见[原 R1–R6 台账](docs/engineering/roadmap-history-20261214.md)。 |
 | P1 | [医院环境验收 #350](https://github.com/weepwood/MRR/issues/350) | 现场核对 Windows 安装与恢复、等量数据性能、医疗审计容量、真实存储、外部访问及 Chrome 86。CI 演练不能代替现场验收。 |
-| P1 | [身份证协议 #715](https://github.com/weepwood/MRR/issues/715) | 核对调用方迁移及草稿 #902 与 #712、#722 的替代范围。保留旧协议退役限制，未确认前不启用 410。 |
+| P1 | [身份证协议 #715](https://github.com/weepwood/MRR/issues/715) | #712、#722 已关闭并整合进草稿 #902；核对调用方迁移及草稿 #902 的替代范围。保留旧协议退役限制，未确认前不启用 410。 |
 | P1 | [角色编辑并发 #903](https://github.com/weepwood/MRR/issues/903) | #904 已实现并发前置条件，复核验收及现场状态，避免重复实现。 |
 | P1 | [功能审查与复现记录](docs/engineering/functional-review-20261214.md) | 已在本地修复分卷校验、打印状态、Mock 类型改写和迁移重复停止。待隔离存储模拟上传长期无响应，核实现场告警、停止与恢复。 |
 | P2 | [侧栏展开回归 #893](docs/engineering/sidebar-login-menu-893.md) | 保留隔离测试，核对原 CI 失败与旧浏览器表现。 |
@@ -20,6 +20,8 @@
 [实验候选及发布阻塞](docs/backend/governance-stage-freeze-batch13.md) 是既有边界。自定义审计存储、双阶段分组、快照优化、条件OSS、外部严格候选保持默认关闭；不删除密文/账本/钥匙，不自动删除孤儿对象。无新生产证据不重复性能基准，不增加新框架、消息中间件或部署组件。
 
 ## 最近交付
+
+- **2026-12-18 · P1/P2 · 合入与维护**　[统一集成 #932](https://github.com/weepwood/MRR/pull/932) 已 squash 合入 `main`（`d0037de6`），包含嵌入前端静态资源处理器位置修复、前端工作台优化、后端安全修复与测试完善；随后完成后续维护：缺失静态资源返回 404 且不记错误告警、稳定检索栏拖拽用例、`css-what` 覆盖到 8.1.0 与 `jsdom` 升级到 31.2.0、关闭过期 PR #712/#722/#866 及已完成提案 #933。本地验证：后端 1716 项、前端 1690 项、Chrome 86 校验与 live E2E 通过。未发布。全量浏览器测试保持 2 worker：试跑 4 worker 时高负载引发 7 项时序失败且未缩短总耗时，已回退。
 
 - **2026-12-14 · P1 · 本地修复**　[架构、复用与交互审查](docs/engineering/architecture-reuse-review-20261214.md) 已修复 PDF 反向依赖、列表加载期间重复翻页、监控零值误显示及品牌默认值重复。已修复三处 ResizeObserver 循环，完成导入回执与影像路径映射去重，隔离专项验证通过。未发布。
 

@@ -690,6 +690,17 @@ onMounted(() => loadTab(activeTab.value))
         <MrrStatusTag v-if="activeTab !== 'overview' && readiness && !operationPending && (activeTab !== 'maintenance' || maintenance)" :tone="modeType(readiness.mode)" :label="modeLabel(readiness.mode)" />
       </template>
       <template #actions>
+        <template v-if="!isMaintenance && (canManage || activeTab === 'overview')">
+          <el-button v-if="canManage" :loading="loading.report" @click="downloadDiagnosticReport">
+            导出诊断报告
+          </el-button>
+          <el-button v-if="activeTab === 'overview'" :loading="loading.overview" :disabled="loading.diagnostics || loading.maintenance" @click="loadOverview">
+            刷新看板
+          </el-button>
+          <el-button v-if="canManage && activeTab !== 'diagnostics'" type="primary" :loading="loading.diagnostics" :disabled="loading.overview" @click="runFullDiagnostic">
+            一键全面体检
+          </el-button>
+        </template>
         <el-segmented
           data-workspace-switch="operations" aria-label="运维工作区"
           :model-value="isMaintenance ? 'maintenance' : 'diagnosis'" :options="workspaceOptions"
@@ -697,18 +708,6 @@ onMounted(() => loadTab(activeTab.value))
         />
       </template>
     </MrrPageHeader>
-
-    <div v-if="!isMaintenance && (canManage || activeTab === 'overview')" class="toolbar-actions diagnostic-actions">
-      <el-button v-if="canManage" :loading="loading.report" @click="downloadDiagnosticReport">
-        导出诊断报告
-      </el-button>
-      <el-button v-if="activeTab === 'overview'" :loading="loading.overview" :disabled="loading.diagnostics || loading.maintenance" @click="loadOverview">
-        刷新看板
-      </el-button>
-      <el-button v-if="canManage && activeTab !== 'diagnostics'" type="primary" :loading="loading.diagnostics" :disabled="loading.overview" @click="runFullDiagnostic">
-        一键全面体检
-      </el-button>
-    </div>
     <el-tabs :key="String(isMaintenance)" :model-value="activeTab" class="diagnostics-tabs" @keydown="handleContentTabKey" @update:model-value="selectTab(String($event))">
       <el-tab-pane v-if="!isMaintenance" label="运维总览" name="overview">
         <div ref="dashboardRef" class="overview-dashboard" :class="{ 'overview-dashboard--compact': compactDashboard }" :aria-busy="loading.overview">
@@ -1347,11 +1346,6 @@ onMounted(() => loadTab(activeTab.value))
 .issue-row p,
 .check-copy > p {
   margin: var(--mrr-space-1) 0 0;
-}
-
-.diagnostic-actions {
-  flex-wrap: wrap;
-  justify-content: flex-end;
 }
 
 .diagnostics-tabs {

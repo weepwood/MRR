@@ -172,3 +172,10 @@
 - 宽表列宽：用户管理、扫描页数据、档案装箱按内容实测收紧列宽预算，1440px 下三张表总宽不再超过面板宽度（1126px），操作列首屏完整可见；同步更新 `e2e/table-column-widths.spec.ts` 的固定/弹性列期望值。
 - 筛选栏：档案装箱保留病案号、上架号、实际箱号三条反查主路径在主行（与 `e2e/list-workspace-ui.spec.ts` 及源码注释约定一致），通过收紧字段宽度让 1280px 起五个条件与查询/重置同排；审计页在 ≥1280px 收紧关键字与时间范围基准宽度，1440px 下动作组不再折到第二行。
 - `/archive/embed`：档案袋页补充仅供读屏的主标题（`h1.sr-only`）；可点击 `div` 中仅缩略图 `.thumb-meta` 为指针便捷区，键盘路径由同区域的 `role="checkbox"` 勾选框承担。
+
+### 7.1 第二轮优化（2026-12-19）
+
+- 清理：删除已由路由重定向替代的空视图 `views/records-statistics/index.vue` 与 GitHub 不会执行的 `frontend-fantastic-admin/.github/workflows/ci.yml`；非测试代码中的 `any` 收敛为明确类型或现有错误处理工具，`scan-img` 移除脚本内从未读取的两个模板 ref。
+- 样式例外：`DESIGN.md` 新增 §2.2.1，登记打印/对比、组件展厅、主题预览与 `@supports` 语法占位的裸色值例外；菜单错误徽标白字改用 `--mrr-destructive-foreground`。
+- 定时检查：新增 `scheduled-qualification.yml`（每周一 02:00 北京时间对比前后端覆盖率基线并校验 Chrome 86 构建）；`frontend-mock.yml` 增加 `schedule`，定时只跑 Firefox / WebKit 跨浏览器矩阵，手动入口行为不变。
+- 大文件拆分试点：`views/status/index.vue` 的数据读取、刷新节奏与时间轴交互移入 `use-public-status.ts`（模板与样式不变，脚本 334 行降至约 70 行）；`views/operations-center/index.vue` 的「全面体检」页签拆为 `components/DiagnosticsTab.vue`（展示组件 + 属性/事件，样式随迁）。其余大文件（OSS 迁移、病案工作台、档案袋、首页工作区、AppConfigPanel 等）留待后续按同一方式逐页拆分。

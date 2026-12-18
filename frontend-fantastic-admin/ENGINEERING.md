@@ -162,7 +162,7 @@ watch(searchText, () => { loadData() })
 | 类别 | 规范 | 示例 |
 |------|------|------|
 | 组件名 | PascalCase | `RecordsPage`, `DetailDialog` |
-| 目录名 | kebab-case | `records-statistics/`, `oss-migration/` |
+| 目录名 | kebab-case | `archive-boxes/`, `oss-migration/` |
 | 变量 | camelCase | `tableData`, `searchText` |
 | 常量 | UPPER_SNAKE | `BATCH_SIZE`, `MAX_FILE_SIZE` |
 | 函数 | camelCase 动词前缀 | `loadData`, `handleSearch`, `formatDate` |

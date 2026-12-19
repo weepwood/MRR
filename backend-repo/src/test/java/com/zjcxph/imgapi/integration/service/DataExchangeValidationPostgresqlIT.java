@@ -93,7 +93,10 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
         assertThat(result.insertedRows()).isEqualTo(2);
         assertThat(jdbc.queryForList("select sjh from app.mr_patient order by id",String.class)).containsExactly("000456","000457");
         assertThat(jdbc.queryForObject("select count(*) from app.mr_patient where archive_id is not null",Long.class)).isZero();
-        assertThat(patients.importPatients(csv(PATIENT_HEADERS+row+"\n"),false).duplicateRows()).isEqualTo(1);
+        var uncertain = patients.importPatients(csv(PATIENT_HEADERS + row + "\n"), false);
+        assertThat(uncertain.canImport()).isFalse();
+        assertThat(uncertain.duplicateRows()).isZero();
+        assertThat(uncertain.errors()).extracting("field").containsExactly("sjh");
         assertThat(patients.importPatients(csv(header+row+",000456\n"),false).insertedRows()).isZero();
         assertThat(patients.importPatients(csv(header+row+",9e5\n"),false).canImport()).isFalse();
         assertThat(count("mr_patient")).isEqualTo(2);

@@ -193,8 +193,14 @@ public final class DataExchangeImportSupport {
             String value,
             ErrorCollector errors
     ) {
-        if (value != null && value.length() > MAX_CELL_LENGTH) {
-            errors.add(rowNumber, field, "字段内容超过 " + MAX_CELL_LENGTH + " 个字符", value);
+        int limit = switch (field) {
+            case "bah", "sjh", "cid", "openerno", "type", "patientid", "box_no", "expected_box_no" -> 64;
+            case "patientname", "inpatientdepartment" -> 100;
+            case "remark" -> 1000;
+            default -> MAX_CELL_LENGTH;
+        };
+        if (value != null && value.codePointCount(0, value.length()) > limit) {
+            errors.add(rowNumber, field, "字段内容超过 " + limit + " 个字符", value);
         }
     }
 

@@ -263,17 +263,16 @@ public class ArchiveBoxDataExchangeService {
         jdbcTemplate.query("""
                 select s.source_row, s.sjh
                 from pg_temp.mrr_archive_box_import_stage s
-                where s.sjh is not null
-                  and (
+                where (
                       select count(*)
                       from mr_archive_box_record t
-                      where t.sjh = s.sjh
+                      where t.sjh = s.sjh or t.archive_id = s.archive_id
                   ) > 1
                 order by s.seq
                 """, (RowCallbackHandler) resultSet -> errors.add(
                 resultSet.getInt("source_row"),
                 "sjh",
-                "数据库中同一上架号存在多条装箱记录，请先处理历史冲突",
+                "上架号或主档命中多条装箱记录，请先处理历史冲突",
                 resultSet.getString("sjh")
         ));
         if (errors.hasErrors()) {

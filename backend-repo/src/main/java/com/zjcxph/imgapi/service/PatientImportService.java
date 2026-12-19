@@ -112,14 +112,14 @@ public class PatientImportService {
         }
 
         List<PatientRow> rows = new ArrayList<>(uniqueRows.values());
-        DatabaseImportOutcome databaseOutcome = stageAndImport(rows, dryRun);
+        DatabaseImportOutcome databaseOutcome = stageAndImport(rows, dryRun, errors);
         return result(
                 file,
                 parsedFile.encoding(),
                 dryRun,
-                true,
+                !errors.hasErrors(),
                 totalRows,
-                rows.size(),
+                rows.size() - errors.errorRowCount(),
                 databaseOutcome.insertedRows(),
                 fileDuplicateRows + databaseOutcome.databaseDuplicateRows(),
                 errors
@@ -249,7 +249,15 @@ public class PatientImportService {
         }
     }
 
-    private DatabaseImportOutcome stageAndImport(List<PatientRow> rows, boolean dryRun) {
+    private static final String EXACT_PATIENT = """
+            SELECT 1 FROM mr_patient p
+            WHERE p.bah = s.bah AND p.sjh IS NOT DISTINCT FROM s.sjh
+              AND (p.name, p.idcard, p.ruyuan, p.admissiontime, p.department, p.bingqu, p.chuangwei)
+                  IS NOT DISTINCT FROM
+                  (s.name, s.idcard, s.ruyuan, s.admissiontime, s.department, s.bingqu, s.chuangwei)
+            """;
+
+    private DatabaseImportOutcome stageAndImport(List<PatientRow> rows, boolean dryRun, ErrorCollector errors) {
         if (rows.isEmpty()) {
             return new DatabaseImportOutcome(0, 0);
         }
@@ -282,23 +290,32 @@ public class PatientImportService {
                 this::bindPatientRow
         );
 
-        Integer databaseDuplicates = jdbcTemplate.queryForObject("""
-                select count(*)
-                from pg_temp.mrr_patient_import_stage s
-                where exists (
-                    select 1
-                    from mr_patient p
-                    where p.bah is not distinct from s.bah
-                      and (s.sjh is null or p.sjh is not distinct from s.sjh)
-                      and p.name is not distinct from s.name
-                      and p.idcard is not distinct from s.idcard
-                      and p.ruyuan is not distinct from s.ruyuan
-                      and p.admissiontime is not distinct from s.admissiontime
-                      and p.department is not distinct from s.department
-                      and p.bingqu is not distinct from s.bingqu
-                      and p.chuangwei is not distinct from s.chuangwei
+        // 同次登记缺失上架号时，不依据文件顺序决定跳过还是新增。
+        jdbcTemplate.query("""
+                WITH observed AS (
+                    SELECT s.*, bool_or(sjh IS NULL) OVER encounter AS missing,
+                           bool_or(sjh IS NOT NULL) OVER encounter AS supplied
+                    FROM pg_temp.mrr_patient_import_stage s
+                    WINDOW encounter AS (PARTITION BY bah, name, idcard, ruyuan, admissiontime,
+                                                      department, bingqu, chuangwei)
                 )
-                """, Integer.class);
+                SELECT seq FROM observed s
+                WHERE (missing AND supplied) OR EXISTS (
+                    SELECT 1 FROM mr_patient p
+                    WHERE p.bah = s.bah AND (p.sjh IS NULL) <> (s.sjh IS NULL)
+                      AND (p.name, p.idcard, p.ruyuan, p.admissiontime, p.department, p.bingqu, p.chuangwei)
+                          IS NOT DISTINCT FROM
+                          (s.name, s.idcard, s.ruyuan, s.admissiontime, s.department, s.bingqu, s.chuangwei)
+                )
+                ORDER BY seq
+                """, (org.springframework.jdbc.core.RowCallbackHandler) row ->
+                errors.add(row.getInt(1), "sjh", "相同登记信息一方缺少上架号，可能重复，请核实来源", ""));
+        if (errors.hasErrors()) return new DatabaseImportOutcome(0, 0);
+
+        Integer databaseDuplicates = jdbcTemplate.queryForObject("""
+                select count(*) from pg_temp.mrr_patient_import_stage s
+                where exists (
+                """ + EXACT_PATIENT + ")", Integer.class);
 
         int insertedRows = 0;
         if (!dryRun) {
@@ -311,20 +328,7 @@ public class PatientImportService {
                            s.department, s.bingqu, s.chuangwei, s.sjh
                     from pg_temp.mrr_patient_import_stage s
                     where not exists (
-                        select 1
-                        from mr_patient p
-                        where p.bah is not distinct from s.bah
-                          and (s.sjh is null or p.sjh is not distinct from s.sjh)
-                          and p.name is not distinct from s.name
-                          and p.idcard is not distinct from s.idcard
-                          and p.ruyuan is not distinct from s.ruyuan
-                          and p.admissiontime is not distinct from s.admissiontime
-                          and p.department is not distinct from s.department
-                          and p.bingqu is not distinct from s.bingqu
-                          and p.chuangwei is not distinct from s.chuangwei
-                    )
-                    order by s.seq
-                    """);
+                    """ + EXACT_PATIENT + ") order by s.seq");
         }
         return new DatabaseImportOutcome(databaseDuplicates == null ? 0 : databaseDuplicates, insertedRows);
     }

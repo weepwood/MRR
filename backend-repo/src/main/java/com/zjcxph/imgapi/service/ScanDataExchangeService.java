@@ -240,20 +240,19 @@ public class ScanDataExchangeService {
         ArchiveImportClaimCheck.validateExisting(jdbcTemplate, ArchiveImportClaimCheck.Stage.SCAN, dryRun, errors);
 
         jdbcTemplate.query("""
-                select s.source_row, s.folder, s.filename
+                select s.source_row, count(*) as matches
                 from pg_temp.mrr_scan_import_stage s
-                where (
-                    select count(*)
-                    from mr_scan t
-                    where t.folder = s.folder
-                      and t.filename = s.filename
-                ) > 1
+                join mr_scan t on t.folder = s.folder and t.filename = s.filename
+                group by s.seq, s.source_row
+                having count(*) > 1 or bool_or(t.uploadflag is null or t.uploadflag = 0)
                 order by s.seq
                 """, (RowCallbackHandler) resultSet -> errors.add(
                 resultSet.getInt("source_row"),
                 "folder/filename",
-                "数据库中同一目录和文件名存在多条扫描记录，请先处理历史冲突",
-                resultSet.getString("folder") + "/" + resultSet.getString("filename")
+                resultSet.getLong("matches") > 1
+                        ? "数据库中同一目录和文件名存在多条扫描记录，请先处理历史冲突"
+                        : "目标扫描已停用或状态未知，请先核实来源",
+                ""
         ));
 
         jdbcTemplate.query("""
@@ -312,7 +311,8 @@ public class ScanDataExchangeService {
                         file_size = s.file_size,
                         archive_id = s.archive_id
                     from pg_temp.mrr_scan_import_stage s
-                    where t.folder = s.folder
+                    where t.uploadflag <> 0
+                      and t.folder = s.folder
                       and t.filename = s.filename
                       and t.sjh is not distinct from s.sjh
                       and t.bah is not distinct from s.bah

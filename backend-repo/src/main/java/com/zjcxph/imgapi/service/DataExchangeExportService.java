@@ -281,7 +281,7 @@ public class DataExchangeExportService {
         StringBuilder sql = new StringBuilder("""
                 select id, sjh, bah, brxh, folder, filename, btype, file_size
                 from mr_scan
-                where 1 = 1
+                where uploadflag <> 0
                 """);
         List<Object> arguments = new ArrayList<>();
         appendContains(sql, arguments, "bah", bah);

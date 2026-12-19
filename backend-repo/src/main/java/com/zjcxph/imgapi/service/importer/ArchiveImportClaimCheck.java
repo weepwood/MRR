@@ -183,6 +183,8 @@ public final class ArchiveImportClaimCheck {
                 errors.add(claim.sourceRow(), "bah/sjh", "文件内同一上架号对应多个不同病案号，请核实来源", "");
             } else if (low != null && low.conflict) {
                 errors.add(claim.sourceRow(), "bah/sjh", "文件内同一低位病案号对应多个上架号，请核实来源", "");
+            } else if (key.low() && key.shelf().matches("[0-9]+") && !key.bah().equals(key.shelf())) {
+                errors.add(claim.sourceRow(), "bah/sjh", "低位病案号与上架号不一致，请核实来源后再导入", "");
             } else if (shelf != null && shelf.aliases) {
                 errors.add(claim.sourceRow(), "sjh", "文件内同一身份存在不同原始查询编号，请核实后统一提交", "");
             }

@@ -304,6 +304,7 @@ function today() {
     >
       <template #badge>
         <MrrInfoTip label="数据交换说明">
+          <span v-if="canImport">统计、装箱和扫描导入时，低位病案号与数字上架号去除前导零后须一致。患者登记其余字段相同但一方缺少上架号时，整批暂停，请核实来源。<br></span>
           <span v-if="!canImport">当前账号只有读取权限。可以按权限导出数据；正式导入患者、统计、装箱和扫描记录需要 record:edit 权限。<br></span>
           导出采用受控行数上限：所有条件导出单次最多返回 100,000 行。可使用服务端游标导出下一卷。每卷独立查询，数据变动后请重新核对。
         </MrrInfoTip>
@@ -550,6 +551,7 @@ function today() {
       </el-tab-pane>
 
       <el-tab-pane name="scan" :label="datasetTabLabel('scan')">
+        <p>仅导出有效扫描记录，排除停用及状态未知记录。导入命中停用或状态未知的同路径记录时，整批暂停。CSV 不含状态、页码和病案关联，不能用于恢复。</p>
         <div class="tab-content">
           <MrrSectionCard title="扫描记录条件导出">
             <template #title-suffix>

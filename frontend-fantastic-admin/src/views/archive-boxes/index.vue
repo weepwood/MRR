@@ -9,7 +9,6 @@ import type {
 import type { MetricTone, MetricValueTone } from '@/components/MrrMetricCard/types'
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import { ElMessage } from 'element-plus'
-import { Plus, RefreshCw as Refresh } from 'lucide-vue-next'
 import { computed, onMounted, onScopeDispose, reactive, ref, toRef, watch } from 'vue'
 import {
   createArchiveBoxRecord,
@@ -473,12 +472,13 @@ onMounted(refreshAll)
       description="维护实体病案与箱号的对应关系，支持按病案反查位置和按箱号查看箱内病案。"
     >
       <template #actions>
-        <el-button :icon="Refresh" :loading="loading" @click="refreshAll">
-          刷新
-        </el-button>
-        <el-button v-if="canEdit" type="primary" :icon="Plus" :disabled="submitting || deleting" @click="openCreate">
-          新增装箱记录
-        </el-button>
+        <el-segmented
+          :model-value="activeView"
+          aria-label="装箱查看方式"
+          size="small"
+          :options="[{ label: '装箱明细', value: 'records' }, { label: '箱号视图', value: 'boxes' }]"
+          @update:model-value="handleViewChange"
+        />
       </template>
     </MrrPageHeader>
 
@@ -498,18 +498,6 @@ onMounted(refreshAll)
       :result-key="activeView === 'records' ? records : boxes"
     >
       <template #filters>
-        <div class="view-switcher">
-          <el-segmented
-            :model-value="activeView"
-            aria-label="装箱查看方式"
-            size="small"
-            :options="[{ label: '装箱明细', value: 'records' }, { label: '箱号视图', value: 'boxes' }]" @update:model-value="handleViewChange"
-          />
-          <span class="view-hint">
-            {{ activeView === 'records' ? '一条记录对应一份实体病案' : '点击箱号可查看箱内全部病案' }}
-          </span>
-        </div>
-
         <MrrFilterBar embedded :focus-ring="false" class="archive-filter-bar">
           <template v-if="activeView === 'records'">
             <div class="mrr-filter-field archive-filter__keyword mrr-filter-field--keyword">
@@ -564,6 +552,11 @@ onMounted(refreshAll)
             <MrrFilterActionButton action="reset" :pending="loading" :busy="loading" @click="activeView === 'records' ? resetFilters() : resetBoxSearch()">
               重置
             </MrrFilterActionButton>
+          </template>
+          <template v-if="canEdit" #business>
+            <el-button type="primary" plain :disabled="submitting || deleting" @click="openCreate">
+              <FaIcon name="i-lucide:plus" aria-hidden="true" />新增装箱记录
+            </el-button>
           </template>
         </MrrFilterBar>
       </template>
@@ -767,23 +760,6 @@ onMounted(refreshAll)
 </template>
 
 <style scoped>
-.view-switcher {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--mrr-space-2) var(--mrr-space-3);
-  align-items: center;
-  padding-bottom: var(--mrr-space-3);
-  margin-bottom: var(--mrr-space-3);
-
-  /* 视图切换是筛选的上一级（决定下面显示哪组字段），用分隔线把两层分开。 */
-  border-bottom: 1px solid var(--mrr-shell-divider);
-}
-
-.view-hint {
-  font-size: var(--mrr-font-size-sm);
-  color: var(--mrr-muted-foreground);
-}
-
 /*
  * 装箱明细主行有综合搜索、状态、病案号、上架号、实际箱号五个条件，它们都是
  * 反查存放位置的主路径，因此不收进高级筛选，而是收紧宽度预算：

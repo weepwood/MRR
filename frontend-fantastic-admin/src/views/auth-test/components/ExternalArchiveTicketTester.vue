@@ -675,7 +675,7 @@ onMounted(() => {
     </MrrSectionCard>
 
     <div class="two-column-grid">
-      <MrrSectionCard title="第四步：签名与模拟场景" description="正常流程和安全失败场景分开准备">
+      <MrrSectionCard title="第四步：签名与模拟场景">
         <template #actions>
           <el-button text :icon="Refresh" @click="refreshTimestampAndNonce">
             更新时间与 nonce
@@ -740,7 +740,7 @@ onMounted(() => {
       </MrrSectionCard>
     </div>
 
-    <MrrSectionCard title="票据响应与处理建议" description="成功后打开 launchUrl；失败时显示可执行的下一步">
+    <MrrSectionCard title="票据响应与处理建议">
       <template #actions>
         <MrrStatusTag :tone="responseTone(result)" :label="String(result?.status ?? '未发送')" />
       </template>

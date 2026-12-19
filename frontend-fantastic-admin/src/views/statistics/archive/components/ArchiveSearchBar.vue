@@ -59,6 +59,17 @@ const focusedField = ref<'bah' | 'sjh' | 'idCard' | null>(null)
 const idCardTakesOver = computed(() => Boolean(normalizeIdCardInput(searchIdCard.value)))
 const sjhRequired = computed(() => !idCardTakesOver.value && requiresSjhForBah(searchBah.value))
 
+/**
+ * 带可见标签时占位文字不再重复字段名（DESIGN.md §4.3：标签说明字段名，placeholder 补充输入提示）；
+ * 紧凑侧栏没有标签，仍保留字段名与必填星号。
+ */
+const bahPlaceholder = computed(() => props.labelled ? '输入病案号' : '病案号')
+const sjhPlaceholder = computed(() => {
+  if (props.labelled) { return '输入上架号' }
+  return sjhRequired.value ? '上架号 *' : '上架号'
+})
+const idCardPlaceholder = computed(() => props.labelled ? '输入身份证号' : '身份证号')
+
 watch(searchIdCard, (value) => {
   const normalized = normalizeIdCardInput(value)
   if (normalized !== value) {
@@ -95,7 +106,7 @@ function onFieldBlur() {
               :aria-describedby="describedBy"
               :disabled="props.disabled"
               clearable
-              placeholder="病案号"
+              :placeholder="bahPlaceholder"
               @focus="onFieldFocus('bah')"
               @blur="onFieldBlur()"
               @keyup.enter="submitSearch"
@@ -119,7 +130,7 @@ function onFieldBlur() {
               :aria-describedby="describedBy"
               :disabled="props.disabled"
               clearable
-              :placeholder="sjhRequired ? '上架号 *' : '上架号'"
+              :placeholder="sjhPlaceholder"
               @focus="onFieldFocus('sjh')"
               @blur="onFieldBlur()"
               @keyup.enter="submitSearch"
@@ -143,7 +154,7 @@ function onFieldBlur() {
               :disabled="props.disabled"
               clearable
               maxlength="18"
-              placeholder="身份证号"
+              :placeholder="idCardPlaceholder"
               @keyup.enter="submitSearch"
               @focus="onFieldFocus('idCard')"
               @blur="onFieldBlur()"

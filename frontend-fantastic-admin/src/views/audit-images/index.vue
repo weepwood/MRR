@@ -422,7 +422,7 @@ onMounted(loadData)
     <el-alert v-if="analyticsError" type="error" show-icon :closable="false" :title="`分析数据加载失败：${analyticsError}`" />
     <AuditAnalytics :analytics="analytics" :loading="analyticsLoading" @export-user="value => exportAudit('user', value)" @export-target="value => exportAudit('target', value)" />
 
-    <MrrDataTablePanel title="最近访问明细" description="病案号、上架号和身份证号独立展示" :loading="loading" :result-key="resultVersion">
+    <MrrDataTablePanel title="最近访问明细" :loading="loading" :result-key="resultVersion">
       <!--
         页头原有一个「导出当前明细」，与这里的「导出明细」调用同一个导出（scope=all），两处同名不同字。
         只保留明细卡头这一处：导出的就是这张表的当前筛选结果，按钮应紧挨它的对象。

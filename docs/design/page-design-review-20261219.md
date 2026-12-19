@@ -24,9 +24,9 @@
 | 业务 | 统计明细 | `/statistics-detail` | 病案明细档案袋 | 普通分页档案列表 |
 | 业务 | 档案装箱 | `/archive-boxes` | 档案装箱管理 | 装箱明细 / 箱号视图双页签 |
 | 业务 | 文件浏览（工作区） | `/oss-browser`、`/nginx-browser` | OSS 文件浏览 / Nginx 文件浏览 | 共用 `MrrStorageBrowser` 只读浏览 |
-| 业务 | 病案工作台（工作区） | `/archive-workbench`、`/data-relations` | 病案工作台（病案核对 / 关系总览） | 同一组件 `archiveOnly` 模式 |
 | 业务 | 影像档案袋 | `/archive/embed` | —（独立卡片，无 h1） | 在应用壳层内嵌的档案袋查询入口 |
 | 业务 | 病案图片访问审计 | `/audit-images` | 病历访问审计可视化 | 指标 + 双向分析 + 明细 |
+| 数据治理 | 病案工作台（工作区） | `/archive-workbench`、`/data-relations` | 病案工作台（病案核对 / 关系总览） | 同一组件 `archiveOnly` 模式；需 `system:read`，见 §7.5 |
 | 数据治理 | 数据表浏览 | `/database-browse` | 数据表浏览 | 受控只读脱敏浏览 |
 | 数据治理 | 数据导入导出 | `/data-exchange` | 数据导入导出 | 5 个数据集页签的导出/导入工作流 |
 | 数据治理 | 历史影像识别 | `/ocr-batches` | 历史未分类影像识别 | 批次范围、批次列表、任务审核 |
@@ -168,7 +168,7 @@
 
 - 统一页面命名：路由标题、菜单、页头 `h1`、首页入口与导航搜索别名已统一为规范名；旧名（如「数据关系工作台」）保留在搜索别名中，仍可被导航搜索命中。
 - 运维诊断中心动作区：导出诊断报告 / 刷新看板 / 一键全面体检移入 `MrrPageHeader #actions`，与工作区切换同排，删除独立动作条。
-- 首页网格：保留已验证的 4 列 bento 铺满方案（档案袋 2×2 + 3 张宽卡 + 2 张标准卡，三行恰好铺满），未改成全部等宽的入口网格——5 个入口与 2×2 查询卡在 4 列下无法均匀铺满；改为在宽屏（≥1181px）让网格随视口伸展、行高保持等高，消除首屏下方近半屏留白。
+- 首页网格：保留已验证的 4 列 bento 铺满方案（档案袋 2×2 + 3 张宽卡 + 2 张标准卡，三行恰好铺满），未改成全部等宽的入口网格——5 个入口与 2×2 查询卡在 4 列下无法均匀铺满；最初在宽屏（≥1181px）让网格随视口伸展、行高保持等高，后续按反馈改为固定行高贴合内容（见 §7.2）。
 - 宽表列宽：用户管理、扫描页数据、档案装箱按内容实测收紧列宽预算，1440px 下三张表总宽不再超过面板宽度（1126px），操作列首屏完整可见；同步更新 `e2e/table-column-widths.spec.ts` 的固定/弹性列期望值。
 - 筛选栏：档案装箱保留病案号、上架号、实际箱号三条反查主路径在主行（与 `e2e/list-workspace-ui.spec.ts` 及源码注释约定一致），通过收紧字段宽度让 1280px 起五个条件与查询/重置同排；审计页在 ≥1280px 收紧关键字与时间范围基准宽度，1440px 下动作组不再折到第二行。
 - `/archive/embed`：档案袋页补充仅供读屏的主标题（`h1.sr-only`）；可点击 `div` 中仅缩略图 `.thumb-meta` 为指针便捷区，键盘路径由同区域的 `role="checkbox"` 勾选框承担。
@@ -179,3 +179,135 @@
 - 样式例外：`DESIGN.md` 新增 §2.2.1，登记打印/对比、组件展厅、主题预览与 `@supports` 语法占位的裸色值例外；菜单错误徽标白字改用 `--mrr-destructive-foreground`。
 - 定时检查：新增 `scheduled-qualification.yml`（每周一 02:00 北京时间对比前后端覆盖率基线并校验 Chrome 86 构建）；`frontend-mock.yml` 增加 `schedule`，定时只跑 Firefox / WebKit 跨浏览器矩阵，手动入口行为不变。
 - 大文件拆分试点：`views/status/index.vue` 的数据读取、刷新节奏与时间轴交互移入 `use-public-status.ts`（模板与样式不变，脚本 334 行降至约 70 行）；`views/operations-center/index.vue` 的「全面体检」页签拆为 `components/DiagnosticsTab.vue`（展示组件 + 属性/事件，样式随迁）。其余大文件（OSS 迁移、病案工作台、档案袋、首页工作区、AppConfigPanel 等）留待后续按同一方式逐页拆分。
+
+### 7.2 首页高度调整（2026-12-19）
+
+- 问题：≥1181px 的宽屏伸展规则（`grid-auto-rows: minmax(120px, 1fr)` + `min-height: clamp(360px, 62vh, 640px)`）把首页行高拉到约 175px，查询卡（跨 2 行）高达 367px、其他入口卡 175px，卡片内部留出大片空白，整体比例失调。
+- 调整：`DashboardWorkspace.vue` 的宽屏 4 列改为固定行高 `124px`，去掉 `1fr` 与 `min-height` 拉伸；查询卡 264px、入口卡 124px，网格总高约 404px（原 558px）。1181–1400px 的窄 4 列下描述最多显示两行并附 `title` 提示全文，避免个别卡片文字多换行撑高整行、破坏等高；≤1180px 的 2 列与 ≤640px 的单列布局不变。（行高后续进一步收紧，见 §7.3）
+- 校验：1440/1920 下 4 列铺满与 1024 下 2 列布局不变，行高一致；`e2e/dashboard-bento.spec.ts` 增加卡片高度上限断言（查询卡 ≤280px、入口卡 ≤140px）防止再次被拉伸。
+
+### 7.3 查询卡视觉与高度收敛（2026-12-19）
+
+- 问题：查询卡跨两行后高 264px，表单内容仅 130px，按钮下方留出约 44px 空白带；右上角历史/进入两个图标与标题区不协调；查询按钮沿用窄侧栏的 6px 内边距，仅 59px 宽；字段标签与占位文字重复字段名。
+- 调整（保持平铺，不新增嵌套面板或胶囊容器）：
+  - 行高：≥1401px 固定 `104px`（查询卡 224px、入口卡 104px，网格总高 344px）；1181–1400px 卡片更窄、标题与描述需占两行，行高 `116px` 并把卡片头部纵向留白收紧为 12px（查询卡 248px）；≤1180px 与 ≤640px 的布局与卡高不变（1024px 下查询卡 220px）。
+  - 查询卡：内容区纵向居中填满剩余高度，宽屏底部留白由 16px 收到 8px；字段标签改用次要文字色；带可见标签时占位文字改为「输入病案号 / 输入上架号 / 输入身份证号」（紧凑侧栏仍保留字段名与必填星号）；查询按钮宽 88px、左右内边距 16px，与 33px 输入框等高对齐。
+  - 头部操作：去掉胶囊容器，历史与进入两枚图标直接平铺并垂直居中，进入图标使用强调色区分主次。
+- 校验：`vue-tsc`、ESLint、Stylelint 通过；首页与样式门禁单测 139 项通过；首页与档案查询相关 E2E 55 项通过（含 `/archive` 共享查询栏）；`e2e/dashboard-bento.spec.ts` 高度上限收紧为查询卡 ≤240px、入口卡 ≤120px。
+
+### 7.4 统计明细档案卡片优化（2026-12-19）
+
+- 问题：序号用 `--mrr-muted` 底色 + 3px 科室色左边条 + 次要文字色，视觉上比患者姓名更抢眼；页数显示「登记 15 页」冗余；科室与出院日期在部分卡片占两行、部分在一行；科室名过长时会撑宽 footer，把出院日期挤出卡片。
+- 调整（`views/statistics-detail/ArchiveDetailContent.vue`）：
+  - 序号：去掉底色、左边条与内边距，仅保留等宽 `#N` 并改用 `--mrr-muted-foreground`，不再与姓名争主次。
+  - 科室底色：去掉 3px 左边条，改为整卡叠一层 `--folder-accent` 5% 的 `::before` 底色（暗色 9%），配合 `overflow: hidden` 与 `isolation: isolate` 让底色被卡片圆角裁切。
+  - 文案：页数去掉「登记」，直接显示「N 页」。
+  - 排版：顶部改为 baseline 对齐；页数不换行；科室与出院日期改为单行 flex 并以「·」分隔，科室加粗主色、超长时 `text-overflow: ellipsis` 省略并附 `title` 显示全名，日期 12px 不换行；footer 行间距收紧为 `--mrr-space-1`，「查看影像」按钮内边距收为 4px；`.folder-top`、`.folder-footer` 补 `min-width: 0`，避免超长科室撑宽 footer 裁掉日期。
+- 校验：Stylelint、ESLint、`vue-tsc` 通过；统计明细与样式门禁单测 81 项通过；统计明细相关 E2E 9 项与页面/导航/布局相关 E2E 45 项通过；模拟超长科室在 1920/1440/1280/390 下日期完整、无溢出，320px 下科室省略且日期完整可见。
+
+### 7.5 病案工作台移组与检索界面去装饰化（2026-12-19）
+
+- 导航归位：`/archive-workbench` 与 `/data-relations`（同一组件的病案核对 / 关系总览工作区）从「业务」移入「数据治理」并排在分组首位。两路由均要求 `system:read`，功能属于病案核对、关系检查与修复定位，与数据表浏览、导入导出、历史影像识别、OSS 迁移同组更连贯，业务分组也不再过长；URL、权限、缓存策略、工作区切换和旧书签均不变。首页「病案工作台」快捷入口同步归到「数据治理」分组。
+- 检索界面：去掉居中的 920px 英雄式卡片与顶部大留白，改为页头下方全宽 `MrrSectionCard`（标题「开始病案核对」），检索条件单行左对齐、输入框最宽 420px；装饰插画缩为 76px 放在卡片头部右侧（≤640px 定位到右上角，避免独占一行）；示例行去掉与筛选栏重复的分隔线。
+- 候选列表：由逐条圆角卡片改为卡内表格式行，行间用细分隔线区分，选中态仅用主色浅底，行内边距与卡片 inset 对齐。
+- 详情头部：工作区切换从任务导航行移到身份行右侧的操作组（与更换病案、浏览影像同组），任务导航只保留分区切换；非独立模式的空态去掉「关联记录 / 文件完整性 / 影像核对」胶囊标签。
+- 同步更新 `e2e/sidebar-login-menu.spec.ts`（病案工作台归入数据治理，并新增 `system:read` 单权限用例）、`e2e/v11-repair-workbench.spec.ts`（从数据治理分组进入）与 `docs/design/navigation-consolidation-20261213.md` 的分组说明。
+- 校验：Stylelint、ESLint、`vue-tsc` 通过；工作台、首页与菜单单测 12 文件 102 项通过；病案工作台、菜单、导航、首页与布局相关 E2E 120 项通过（含 3 次预热）。
+
+### 7.6 病案工作台保留页头与同页核对（2026-12-19）
+
+- 问题：`/archive-workbench` 选中病案后进入专注态，`MrrPageHeader` 与检索区整块从 DOM 移除，页面只剩带左侧 3px 色条的吸顶详情卡，看起来像跳到了另一个页面；`openArchive` 用 `scrollIntoView({ block: 'start' })` 把详情顶到视口最上方，进一步隐藏页头；详情卡内又放了一份工作区切换，并重复渲染加载/失败提示。
+- 页头与检索常驻：页头卡片（含工作区切换）在所有状态下保留；检索卡与候选卡常驻，选中病案后在下方展示详情，切换病案只需在候选中改选或点「更换病案」回焦；检索完成或失败后隐藏检索卡头部的装饰插画。详情区仅在已选择主档时渲染，不再与检索卡二选一。
+- 跳转与显示修复：
+  - 移除详情卡吸顶与独立的分区滚动偏移；选中病案后仅在身份卡未完整进入视口时做一次最小滚动（`revealArchiveDetail`），桌面端搜索单候选时页头、检索与详情同屏可见，不再整屏跳动。
+  - 移除详情卡内重复的 `MrrWorkspaceSwitch`、仅供读屏的重复 `h1`（页面标题已由页头承担，患者姓名改为 `h2`）以及候选卡内重复的加载/失败提示。
+  - 点击分区导航后补一帧同目标定位，避免字体或异步内容改变文档高度后分区停在半截；`[data-archive-section]` 与详情卡统一使用 `--g-page-sticky-start + 12px` 的滚动留白。
+  - 打开首张原图时在所有宽度下按需把影像核对面板滚入视口，并为首幅原图预留半屏高度；移除候选卡底部的「定位影像核对」重复入口。
+  - 窄屏分区导航在 ≤480px 改为两列均衡排布。
+- 风格收敛：患者姓名由与页头同级的 22px 收敛为 16px/650；移除详情卡吸顶后与主站页面「页头 → 卡片」的自然滚动一致；按反馈去掉身份卡左侧 3px 蓝色强调条，与普通分区卡保持一致。
+- 同步更新 `e2e/archive-workbench-header.spec.ts`、`e2e/archive-workbench-search.spec.ts`、`e2e/v11-entry-quality.spec.ts`、`e2e/v11-repair-workbench.spec.ts`、`e2e/workbench-ui-layout.spec.ts` 与 `src/views/data-relations/__tests__/index.test.ts` 中依赖「专注态隐藏页头/检索/候选」的断言。
+- 校验：Stylelint、ESLint、`vue-tsc` 通过；数据关系与样式门禁单测 21 文件 196 项通过；病案工作台、菜单、导航、主题与布局相关 E2E 122 项通过（64 + 58）。
+
+### 7.7 卡片头部标题区与操作区垂直居中（2026-12-19）
+
+- 问题：`MrrPageHeader` 右侧 `#actions`（工作区切换 `MrrWorkspaceSwitch`）在 `.mrr-workspace-header` 下被单独设为 `align-self: flex-start`，而页头容器按 `align-items: center` 居中，导致切换控件与左侧「标题 + 说明」块中心错位约 27px，在「病案核对 / 关系总览」卡片中表现为贴顶对齐。
+- 修复：
+  - 移除 `.mrr-workspace-header .mrr-page-header__aside { align-self: flex-start }`，让页头右侧操作区随页头垂直居中；保留 ≤760px 的 `order: -1`（窄屏页头改为纵向堆叠时工作区切换仍在标题上方）。
+  - 排查全站卡片与分区头部，把「左侧标题 + 说明 / 右侧操作或状态」的 `align-items: flex-start` 统一改为 `center`：权限管理角色卡 `.role-header`（「编辑」按钮）与编辑弹窗 `.editor-heading`、病案工作台关系覆盖卡 `.relation-card__header`（状态标签）、UI 组件展厅 `.gallery-card-header`、接口响应分析 `.section-heading`（显示范围下拉）、患者导入弹窗 `.section-heading`（下载模板按钮）、系统设置开发者模式 `.trusted-sources-heading`（提示标签）与科室档案袋配色 `.department-theme-header`（操作按钮组）。
+  - 保留列表行级顶部对齐（运维诊断中心 `.issue-row`、服务可用性 `.status-event`、认证测试台 `.check-row` / `.check-item` 等）：右侧状态或按钮与左侧首行标题对齐，属于多行列表项的有意排版，不属于卡片头部错位。
+- 校验：`e2e/page-header-style.spec.ts` 的「所有后台页头采用相同尺寸和左右边界」新增断言：带 `#actions` 的页头在桌面宽度下与 `.mrr-page-header__main` 同排且垂直中心偏差 ≤1px；`vue-tsc`、ESLint、Stylelint 通过；相关区域单测 32 文件 276 项通过；页头、权限、设置、监控、组件库、运维与病案工作台相关 E2E 99 项通过（2 + 42 + 55）。
+
+### 7.8 页内切换统一为分段页签（2026-12-19）
+
+- 问题：页面内视图切换同时存在四种形态——设置页与组件展厅的分段页签 `MrrSegmentedTabs`、6 处原生下划线/边框卡片 `el-tabs`（认证测试台、患者分析、数据关系外层与内层、运维诊断、OSS 迁移记录）、数据导入导出的大号全宽 `el-segmented block`、独立病案工作台的按钮式下划线分区导航，视觉语言割裂。
+- 统一结论：**页面级内容视图切换统一使用标准高度分段页签 `MrrSegmentedTabs`**（分段轨道 + 移动白色底板，与设置页、组件展厅同一语言），保留各页面原类名与 `role="tablist"` / `aria-selected` / Home·End 键盘契约；跨路由或页头级工作区切换保持页头分段控件（`MrrWorkspaceSwitch` / `el-segmented`）；表单、工具栏、弹窗内的单值选择（显示方式、时间范围、筛选模式、打印设置等）继续使用 `el-segmented`，语义是单选而非页签。
+- 改动：
+  - 认证测试台 `.test-tabs`、患者分析 `.detail-tabs`、运维诊断 `.diagnostics-tabs`、OSS 迁移记录 `.workspace-tabs`、病案工作台外层 `.workbench-tabs` 与内层 `.detail-tabs` 改用 `MrrSegmentedTabs`；内层「关联记录」页签补齐 `name`（`statistics/patients/boxes/scan`）并改为卡片包裹；各页内容区统一补 `padding-top: var(--mrr-space-4)`；窄屏（≤600/720px）页签项缩小字号与内边距，轨道内横向滚动，不撑开页面。
+  - 数据导入导出：移除页头下大号全宽 `block` 分段，改用 `MrrSegmentedTabs`（`.dataset-tabs`）承载患者信息 / 统计 / 病案主档 / 档案装箱 / 扫描记录，保留 `route.query.dataset` 双向同步与 `normalizeTab` 白名单。
+  - 独立病案工作台分区导航 `.archive-section-nav`：保留下划线按钮语义（`el-button`、`aria-pressed`、`focusArchiveSection` 滚动定位）但改为同款分段轨道样式（30px 高、`0.9em` 内边距、选中白色底板 + 细边阴影）；≤480px 收紧字号与内边距，320px 下各分区可完整显示不横向溢出。
+- 保留：页头工作区切换（`MrrWorkspaceSwitch`、运维诊断中心 `data-workspace-switch="operations"`、病案核对/关系总览）、表格/筛选工具栏内 `el-segmented`（装箱查看方式、普查类型、对账来源等）、打印工作室设置分区（密集工具面板内的单选式分区，非页面级视图切换）。
+- 同步测试：`e2e/content-tabs-keyboard.spec.ts` 新增 `/data-exchange` 用例，并断言所有页面级页签根节点带 `mrr-segmented-tabs` 类；`archive-workbench-header.spec.ts` 窄屏导航无溢出断言在 320px 下继续通过。
+- 校验：`vue-tsc`、ESLint、Stylelint 通过；相关区域单测 41 文件 420 项通过（含 `component-ownership.test.ts` 页签归属门禁）；受影响 E2E 共 156 项通过（44 + 105 + 6 + 1 重跑）。
+
+### 7.9 病案工作台分区页签独立吸顶与切换过渡（2026-12-19）
+
+- 问题：分区页签放在详情身份卡底部，点击后 `focusArchiveSection` 直接 `scrollIntoView({ behavior: 'auto' })` 并瞬时切换 `v-show` 内容：页面瞬间滚到分区顶部、文档高度在 948 / 1271 / 1487 / 1044px 之间突变，视觉上像整页硬切；页签又随身份卡一起滚出视口，长内容中切换分区要先滚回顶部。
+- 位置调整：把独立工作台的分区页签移出身份卡，改为内容区上方的独立吸顶条 `.archive-section-bar`（`position: sticky; top: var(--g-page-sticky-start)`，页面背景、`padding-block: var(--mrr-space-1)`，轨道高 44px），顺序为「身份卡 → 核对提醒 → 分区页签条 → 内容」。页签直接对应下方内容、滚动长分区时始终可见；关系总览（非独立模式）的锚点按钮仍留在身份卡内不变。按钮补齐 `min-height: 0` 使实际高度与 `MrrSegmentedTabs` 一致（30px）。
+- 切换过渡：
+  - 内容区包入 `.archive-section-stage`：独立模式下子项用 180ms 透明度淡入（`display: none → block` 时自动重播），并支持高度过渡。
+  - `switchArchiveTask` 在动效开启时先锁定当前高度，切换内容后测量新高度再做 `height` 过渡（220ms 后释放内联高度），避免文档高度骤变；关闭动效或 `prefers-reduced-motion` 时直接切换。
+  - `revealArchiveSection` 仅在内容顶部被吸顶条遮挡或落在视口下方时才滚动，并用 `scroll-margin-top`（吸顶偏移 + 页签条高 + 间距）对齐；等高度过渡完成后再滚动，避免目标被当时较短的文档高度截断。切换分区默认保持当前滚动位置，重复点击当前分区才主动回到分区顶部。
+- 测试同步：`archive-workbench-header.spec.ts` 的页签定位改为页面级导航并新增「分区页签独立吸顶，切换分区不整页跳动」（校验页签不在身份卡内、sticky、切换不改变 `scrollY`、滚动后吸顶到顶部）；`design-vocabulary-workbench.spec.ts` 同步改用独立导航定位。
+- 校验：`vue-tsc`、ESLint、Stylelint 通过；数据关系单测 8 文件 79 项通过；病案工作台、内容页签、布局、主题与修复工作台相关 E2E 56 + 7 项通过。
+
+### 7.10 页面级分段页签吸顶与内容淡入（2026-12-19）
+
+- 问题：患者分析、运维诊断、OSS 迁移、认证测试台、数据导入导出、数据关系等页面的分段页签只停留在页面顶部，长内容滚动后页签滚出视口；切换页签时 `v-show` 瞬时替换内容，视觉上仍是硬切。
+- 公共能力（`MrrSegmentedTabs` + `form-controls.css`）：
+  - 组件新增 `sticky?: boolean` prop，输出 `mrr-segmented-tabs--sticky` 类。
+  - 吸顶样式：`> .el-tabs__header` 使用 `position: sticky; top: var(--g-page-sticky-start, 0); z-index: var(--mrr-z-sticky); padding-block: var(--mrr-space-1); background: var(--mrr-segmented-sticky-bg, var(--mrr-workspace-bg))`，页面背景页签直接沿用工作区底色，卡片内页签通过 `--mrr-segmented-sticky-bg: var(--mrr-card)` 对齐卡片底色（暗色主题随卡片色变化）。
+  - 内容淡入：`.el-tab-pane` 在 `v-show` 显示时重放 `mrr-segmented-pane-enter`（180ms 透明度 0→1，`--mrr-motion-move` / `--mrr-ease-out`）；关闭动效或 `prefers-reduced-motion` 时由全局降级规则压缩为 1ms。
+- 页面接入：
+  - `/patients` `.detail-tabs`、`/operations-center` `.diagnostics-tabs`、`/data-exchange` `.dataset-tabs`、`/auth-test` `.test-tabs`、`/data-relations` `.workbench-tabs` 启用 `sticky`；运维诊断中心页签位于白色卡片头部，补 `--mrr-segmented-sticky-bg: var(--mrr-card)`。
+  - `/oss-migration` `.workspace-tabs`：页签在 `MrrSectionCard` 内且只负责切换页签外的列表口径，`el-card__body` 的 `overflow: auto` 会捕获 sticky；改为卡片根 `.workspace-card` 设 `overflow: hidden; overflow: clip`、`el-card__body` 改 `overflow: visible`，由 `.workspace-tabs` 根节点吸顶并保持卡片白底，内部 header 复位 `position: static`。
+  - 独立病案工作台 `.archive-section-bar` 的 `z-index` 由 `5` 统一为 `var(--mrr-z-sticky)`，与其它吸顶页签处于同一层级；`workbench-tabs--archive-only` 隐藏 header 时仍保持 `display: none`，不残留占位。
+  - 窄屏回归修复：公共页签项选择器优先级（`body .mrr-segmented-tabs … :nth-child/:last-child`）压过患者分析与数据交换原有的窄屏紧凑规则，375px 下第三个页签被裁切；两处局部规则补全 `.el-tabs__header .el-tabs__nav` 层级（患者 ≤600px `0.6em`/xs，数据交换 ≤720px `0.55em`/xs）后恢复生效，三枚长标签在 375px 下完整可见。
+- 测试同步：`content-tabs-keyboard.spec.ts` 断言各页面吸顶节点 `position: sticky`（OSS 为 `.workspace-tabs` 根节点吸顶、header `static`）以及切换后可见页签的 `animation-name` 为 `mrr-segmented-pane-enter`（OSS 内容在页签外，无 `el-tab-pane`，仅校验吸顶）。
+- 校验：`vue-tsc`、ESLint、Stylelint 通过；相关区域单测 41 文件 420 项通过；受影响页面 E2E 共 158 项通过（含并行时序抖动用例单独重跑）；1440/390 浅色与暗色实测各页吸顶条 `top: 0`、背景分别为页面底色或卡片底色、无横向溢出。
+
+### 7.11 档案装箱管理操作区归位（2026-12-19）
+
+- 问题：视图切换（装箱明细 / 箱号视图）夹在卡片筛选区左侧并带分隔线，与页面级切换位置不一致；页头右侧同时放「刷新」「新增装箱记录」，新增操作样式（实心主色）与用户管理「创建用户」（`primary plain` 描边主色）不统一，且刷新按钮与自动加载/写入后刷新重复。
+- 调整（`views/archive-boxes/index.vue`）：
+  - 视图切换 `el-segmented` 移至 `MrrPageHeader` 的 `#actions`（页面右上角），保持 `size="small"`（32px）与 `aria-label="装箱查看方式"`；原 `.view-switcher` 分隔线与 `.view-hint` 移除，当前视图说明改由 `MrrDataTablePanel` 的 `description` 在卡片标题下呈现（「一条记录对应一份实体病案」/「点击箱号可查看箱内全部病案」）。
+  - 移除页头「刷新」按钮及未再使用的 `RefreshCw` 图标导入；数据仍由挂载、写入后及权限恢复时自动刷新。
+  - 「新增装箱记录」移至筛选栏 `MrrFilterBar` 的 `#business` 业务位（与用户管理「创建用户」同位置），改为 `type="primary" plain` + `FaIcon i-lucide:plus`，复用 `.mrr-filter-bar__business` 的描边主色样式（文字/背景/边框/33px 高度与创建用户一致）。
+- 测试同步：`e2e/list-workspace-ui.spec.ts` 新增断言——视图切换位于 `.mrr-page-header` 内、页面无「刷新」按钮、新增按钮为 `el-button--primary` + `is-plain` 且位于 `.mrr-filter-bar__business`。
+- 校验：`vue-tsc`、ESLint、Stylelint 通过；装箱管理、页头、表格、对话框与设置监控相关 E2E 41 项通过；1440/390 实测布局与按钮计算样式和用户管理「创建用户」一致（`rgb(37, 99, 235)` 文字、`rgb(248, 250, 252)` 背景、`rgb(226, 232, 240)` 边框、33px 高），无横向溢出。
+
+### 7.12 患者管理视图切换移至页头（2026-12-19）
+
+- 问题：患者分析视图切换（患者表格 / 身份证为空记录 / 多病案号分组）位于指标卡下方，与档案装箱管理等页面将视图切换放在页头右上角的做法不一致；页头同时保留「刷新」「数据导入导出」按钮，与自动加载和侧栏「数据导入导出」入口重复。
+- 调整：
+  - 视图切换改为页头 `MrrPageHeader` `#actions` 内的 `el-segmented`（`size="small"`、`aria-label="患者分析视图"`，与档案装箱管理同款页头分段控件），仅在 `canReadPatients` 时显示；移除页头「刷新」与「数据导入导出」按钮及相关 `useRouter` / `openDataExchange` 代码，患者列表与统计仍由挂载、权限恢复及编辑保存后自动刷新。
+  - 页签状态上移到 `views/patients/index.vue`（`activeDetailTab`），计数标签由 `PatientAnalyticsPanel` 通过 `update:labels` 事件同步（「身份证为空记录（N）」「多病案号分组（N）」，加载失败显示「—」）；面板按 `activeTab` 用 `v-show` 渲染三个 `role="region"` 区块（`aria-label` 与切换项一致），切换时重放 `mrr-segmented-pane-enter` 淡入。
+  - 窄屏（≤600px）收紧 `el-segmented__item` 内边距与字号（`0.5em`/xs），375px 下三枚长标签完整显示不挤出页头。
+- 测试同步：`e2e/content-tabs-keyboard.spec.ts` 移除 `/patients` 页签用例（该页不再使用 tablist）；`e2e/list-workspace-ui.spec.ts` 患者相关交互改为操作 `.detail-view-switch` 分段项与 `region` 面板，并新增断言：切换位于 `.mrr-page-header` 内、页头无「刷新」/「数据导入导出」按钮、可见面板带淡入动画、375px 下所有分段项完整可见。
+- 校验：`vue-tsc`、ESLint、Stylelint 通过；患者列表、页签键盘、设计词汇、页头、表格、对话框、主题与设置监控相关 E2E 80 项通过（58 + 7 重跑 + 22）；1440/390/375 实测切换位于页头右侧、标签计数正常、切换后仅显示对应区块且带淡入、无横向溢出。
+
+### 7.13 卡片标题说明统一收进信息图标（2026-12-19）
+
+- 问题：全站卡片、面板与图表卡在标题下方额外占一行渲染 `description` 小字（12px 次要色），既有「支持按病案号、姓名、身份证号、科室、病区或床位查询。」这类与筛选栏/表格列重复的说明，也有「一条记录对应一份实体病案」「查看每位用户的病历访问量」这类可被标题或表头直接表达的冗余句；在窄屏和密集页面中额外占用垂直空间，标题层级也被削弱。
+- 公共改造（`components/MrrSectionCard/index.vue`，`MrrDataTablePanel` 与 `MrrChartCard` 均透传至该组件）：`description` 不再在标题下方渲染 `<p>`，改为标题右侧（`#title-suffix` 之前）的 `MrrInfoTip` 信息图标按钮（`placement="top"`，`aria-label` 为「查看{标题}说明」，无标题时为「查看说明」，`aria-description` 与 tooltip 内容为原说明文本）；移除 `.mrr-section-card p` 样式。信息图标沿用全局悬浮/聚焦/点击固定、Esc 或外部点击关闭的交互，未传 `description` 时不渲染图标；`MrrDataTablePanel` 的 `headerless` 判断保持兼容（仅有说明时仍有卡头承载图标）。
+- 全项目盘点与处理（改造前 `MrrSectionCard` / `MrrDataTablePanel` / `MrrChartCard` 共 83 处 `description`，涉及 38 个文件；改造后保留 59 处、31 个文件改为信息图标承载，另有 2 处监控实时状态移入卡片正文可见展示）：
+  - 删除 22 处冗余/可从界面直接读出的说明：
+    - 患者管理列表「支持按病案号、姓名、身份证号、科室、病区或床位查询。」；档案装箱「一条记录对应一份实体病案 / 点击箱号可查看箱内全部病案」；最近访问明细「病案号、上架号和身份证号独立展示」；患者管理页头旧视图说明。
+    - 审计分析：按用户查看「查看每位用户的病历访问量」、按病历查看「查看每份病历的访问用户」、用户访问趋势「按日期统计筛选范围内的访问次数」、病历访问趋势「用于观察病历访问量随时间的变化」。
+    - 影像识别批次：批次范围、识别批次、批次任务与人工审核 3 处操作指引；运维诊断「诊断目标」输入指引；权限矩阵「逐项对照各角色的直接授权与继承权限」；数据导入导出统计/病案主档/档案装箱/扫描记录 4 处筛选与字段说明（其中病案主档「用于审计、核对和迁移前检查…」与扫描记录「按 ID 升序，每卷最多 100,000 行…」并入各自标题后已有的 `MrrInfoTip` 说明开头）；OSS 迁移「分页查看自动迁移及高级任务的执行结果。」；数据关系病案主档检索/候选/详情的 3 处引导文案（保留独立模式的「同一病案号可能对应多次住院，请核对上架号和主档 ID。」与候选结果计数「本次返回 N 条，最多 20 条」）；外部票据测试台第四步/响应建议 2 处流程提示；受保护接口「保留 HTTP 状态、响应头和业务响应体」；数据库浏览查询结果表名小字。
+  - 保留并收进信息图标的 59 处为口径、边界与风险约束，例如：统计扫描趋势的坐标轴/时间范围说明（原 `e2e/chart-card-layout.spec.ts` 依赖的说明文本）、数据库浏览「只列出当前账号已授权的表；部分大表必须带过滤条件才会返回数据。」、数据关系「最近批次已保存的规则观察；未完成批次可能仅有部分结果。」及各类「不代表全量/不修改数据/仅按 BAH 读取有限样本」约束、运维诊断各卡片的采样口径与有界读取限制、认证测试台各步骤的安全边界、数据导入导出的字段与导入限制、监控与响应分析的时间范围口径等。
+  - 实时状态不入图标：监控「异常样本」的 `samplesDescription`（样本范围、正在检查、上次读取的样本、严重异常为 0 / 未知等）与「系统当前状态」的 `sampleDescription`（自动刷新已暂停、采样截止时间）属于会随刷新变化的操作状态，已从 `description` 移到卡片正文顶部的状态行可见展示，避免关键状态被折叠进提示图标。
+  - 说明：页头 `MrrPageHeader` 的页面级描述（如「汇总病案扫描规模，查看每日扫描页数和记录数变化。」）、空态/弹窗/抽屉/提示条的 `description` 不属于卡片标题小字，保持不变。
+- 测试同步：
+  - 新增 `src/components/__tests__/MrrSectionCard.test.ts`（说明收进信息图标且不再渲染表头 `<p>`、无标题时使用通用名称、`title-suffix` 顺序、无说明不渲染图标、无表头退化）；`MrrChartCard.test.ts` 改为断言表头不再包含说明文本、信息按钮 `aria-description` 携带完整说明，操作按钮定位限定在 `.mrr-section-card__actions`。
+  - `e2e/chart-card-layout.spec.ts` 改为点击标题后的信息图标固定提示，断言 `.mrr-info-tip-content` 可见、`white-space: normal` 且无横向溢出；`e2e/operations-dashboard.spec.ts` 4 处与 `e2e/oss-test-panel.spec.ts` 1 处改为断言信息按钮 `aria-description`（待处理问题区域键盘 Tab 顺序同步为先经过信息图标再进入首个「查看体检」按钮）；`src/views/data-relations/__tests__/index.test.ts` 2 处改为在 `.mrr-info-tip` 的 `aria-description` 中校验约束文本。
+- 校验：`vue-tsc`、ESLint、Stylelint 通过；Vitest 全量 236 文件 1696 项通过；受影响 E2E 共 32 + 81 + 32 + 8 项及监控 16 项通过（含图表卡重复 4 轮验证）；1440/390 浅色与暗色实测 8 个代表页面卡头无 `<p>`、信息图标紧跟标题、无横向溢出，提示框宽 298px 自动换行且窄屏不越界。

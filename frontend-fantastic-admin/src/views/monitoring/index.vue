@@ -592,7 +592,11 @@ onUnmounted(pause)
       </template>
     </MrrSectionCard>
 
-    <MrrSectionCard id="monitor-issues" tabindex="-1" class="monitor-card mrr-focus-surface" icon="i-lucide:triangle-alert" title="异常样本" :description="samplesDescription">
+    <MrrSectionCard id="monitor-issues" tabindex="-1" class="monitor-card mrr-focus-surface" icon="i-lucide:triangle-alert" title="异常样本">
+      <!-- 样本范围与新鲜度是实时状态，保留在卡片正文中可见，不收入标题说明图标。 -->
+      <p class="monitor-samples-note">
+        {{ samplesDescription }}
+      </p>
       <el-alert v-if="!canReadQualitySamples" title="查看异常样本需要病案读取权限" type="info" :closable="false" />
       <AppLoading v-else-if="loading && !issuesReady" type="table" :rows="4" />
       <AppError v-else-if="!issuesReady" size="compact" message="尚未取得异常样本" @retry="loadAll()" />
@@ -650,6 +654,13 @@ onUnmounted(pause)
   gap: var(--mrr-space-3);
   align-items: center;
   justify-content: space-between;
+}
+
+.monitor-samples-note {
+  margin: 0 0 var(--mrr-space-3);
+  font-size: var(--mrr-font-size-xs);
+  line-height: 1.45;
+  color: var(--mrr-muted-foreground);
 }
 
 .monitoring-page {

@@ -31,7 +31,8 @@ test('检索与详情独立加载，修改条件取消旧结果且清空恢复�
   }
   await expect(page.getByText('病案主档 #1', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '清空检索' })).toHaveCount(0)
-  await expect(search).toHaveCount(0)
+  await expect(search).toBeVisible()
+  await expect(search).toHaveValue('26070001')
   await page.getByRole('button', { name: '更换病案' }).press('Enter')
   await expect(page.getByRole('button', { name: '查看病案主档 2 的关系' })).toBeFocused()
   await search.hover()

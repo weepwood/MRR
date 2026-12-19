@@ -21,7 +21,8 @@ for (const palette of ['mrr', 'gr8r'] as const) {
       await cards.first().hover()
       await expect(firstBody).toHaveCSS('box-shadow', 'none')
       await expect(firstBody).toHaveCSS('border-color', border)
-      await expect(cards.first().locator('.folder-tab')).toHaveCSS('border-left-style', 'solid')
+      await expect(cards.first().locator('.folder-tab')).toHaveCSS('border-left-width', '0px')
+      await expect(cards.first().locator('.folder-tab')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
       await expect(grid.locator('.folder-layer')).toHaveCount(0)
       await expect(cards.first().locator('.folder-name')).toHaveText('演示患者甲')
       await expect(cards.first().locator('.folder-meta')).toContainText('心内科')
@@ -36,7 +37,7 @@ for (const palette of ['mrr', 'gr8r'] as const) {
       await action.focus()
       await expect(action).toBeFocused()
       // Statistics pages are registration values, not observed image counts (R6-B).
-      await expect(second.locator('.folder-top .folder-page-count')).toHaveText('登记 15 页')
+      await expect(second.locator('.folder-top .folder-page-count')).toHaveText('15 页')
       await expect(second.locator('.folder-top .folder-page-count')).not.toContainText('页影像')
       await expect(second.locator('.folder-top .folder-type')).toHaveCount(0)
       await expect(second.locator('.folder-footer .folder-page-count')).toHaveCount(0)

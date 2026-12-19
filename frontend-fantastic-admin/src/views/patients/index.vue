@@ -3,7 +3,6 @@ import type { PatientRecord } from '@/api/modules/patients'
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import type { EffectiveSystemSettings } from '@/utils/system-settings'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { getPatients } from '@/api/modules/patients'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
@@ -27,7 +26,8 @@ import PatientEditDialog from './components/PatientEditDialog.vue'
 
 defineOptions({ name: 'PatientsPage' })
 
-const router = useRouter()
+type PatientDetailTab = 'patients' | 'missing' | 'multi'
+
 const error = ref('')
 const revealedIdCards = ref(new Set<string>())
 const patientIdCardRevealEnabled = ref(false)
@@ -37,6 +37,13 @@ let disposed = false
 const editDialogVisible = ref(false)
 const editingPatient = ref<PatientRecord>()
 const analyticsRefreshKey = ref(0)
+const activeDetailTab = ref<PatientDetailTab>('patients')
+const detailTabLabels = ref({ missing: '身份证为空记录（0）', multi: '多病案号分组（0）' })
+const detailViewOptions = computed(() => [
+  { label: '患者表格', value: 'patients' },
+  { label: detailTabLabels.value.missing, value: 'missing' },
+  { label: detailTabLabels.value.multi, value: 'multi' },
+])
 const { auth } = useAuth()
 const canEditPatients = computed(() => auth('record:edit'))
 
@@ -134,8 +141,12 @@ function refreshAll() {
   analyticsRefreshKey.value += 1
 }
 
-function openDataExchange() {
-  void router.push({ path: '/data-exchange', query: { dataset: 'patients' } })
+function handleDetailTabChange(value: string | number | boolean | undefined) {
+  activeDetailTab.value = value === 'missing' || value === 'multi' ? value : 'patients'
+}
+
+function updateDetailTabLabels(labels: { missing: string, multi: string }) {
+  detailTabLabels.value = labels
 }
 
 function handleEdit(row: PatientRecord) {
@@ -255,23 +266,28 @@ onBeforeUnmount(() => {
       title="患者管理"
       description="查询和编辑患者基本信息，并查看身份证完整性与重复患者情况。"
     >
-      <template #actions>
-        <el-button :loading="loading" @click="refreshAll">
-          <FaIcon v-if="!loading" name="i-lucide:refresh-cw" aria-hidden="true" />
-          刷新
-        </el-button>
-        <el-button @click="openDataExchange">
-          <FaIcon name="i-lucide:upload" aria-hidden="true" />
-          数据导入导出
-        </el-button>
+      <template v-if="canReadPatients" #actions>
+        <el-segmented
+          :model-value="activeDetailTab"
+          aria-label="患者分析视图"
+          size="small"
+          class="detail-view-switch"
+          :options="detailViewOptions"
+          @update:model-value="handleDetailTabChange"
+        />
       </template>
     </MrrPageHeader>
 
-    <PatientAnalyticsPanel v-if="canReadPatients" :key="userStore.sessionEpoch" :refresh-key="analyticsRefreshKey">
+    <PatientAnalyticsPanel
+      v-if="canReadPatients"
+      :key="userStore.sessionEpoch"
+      :refresh-key="analyticsRefreshKey"
+      :active-tab="activeDetailTab"
+      @update:labels="updateDetailTabLabels"
+    >
       <template #patients>
         <MrrDataTablePanel
           title="患者列表"
-          description="支持按病案号、姓名、身份证号、科室、病区或床位查询。"
           :count="!loading && !error && !total ? 0 : undefined"
           :loading="loading"
           :result-key="tableData"
@@ -403,6 +419,14 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* 三个长标签在窄屏需紧凑排布，避免页头右上角的视图切换挤出卡片。 */
+@media (max-width: 600px) {
+  .detail-view-switch :deep(.el-segmented__item) {
+    padding-inline: 0.5em;
+    font-size: var(--mrr-font-size-xs);
+  }
+}
+
 /* 身份证号用等宽字体：掩码 * 与数字等宽，逐行上下对齐，掩码位数一眼可数。 */
 .id-card-toggle,
 .id-card-copy,

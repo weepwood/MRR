@@ -191,7 +191,7 @@ describe('statistics detail responsive pagination', () => {
     expect(cards[1]).toContain('不同登记病案号数|0|')
     expect(cards[2]).toContain('登记页数合计（全库）|0|')
     expect(cards[3]).toContain('当前页登记页数|未知|')
-    expect(wrapper.text()).toContain('登记 未知 页')
+    expect(wrapper.text()).toContain('未知 页')
     wrapper.unmount()
   })
 

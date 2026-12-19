@@ -241,17 +241,6 @@ const asyncRoutes: Route.recordMainRaw[] = [
         meta: { title: 'OSS 文件浏览', icon: 'i-lucide:folder-open', auth: ['record:manage'], cache: true },
       },
       nginxBrowserRoute,
-      archiveWorkbenchRoute,
-      {
-        path: '/data-relations',
-        component: () => import('@/views/data-relations/index.vue'),
-        meta: {
-          title: '病案工作台',
-          icon: 'i-lucide:workflow',
-          auth: ['system:read'],
-          cache: false,
-        },
-      },
       archiveEmbeddedRoute,
       {
         path: '/audit-images',
@@ -263,6 +252,17 @@ const asyncRoutes: Route.recordMainRaw[] = [
   {
     meta: { title: '数据治理', icon: 'i-lucide:network' },
     children: [
+      archiveWorkbenchRoute,
+      {
+        path: '/data-relations',
+        component: () => import('@/views/data-relations/index.vue'),
+        meta: {
+          title: '病案工作台',
+          icon: 'i-lucide:workflow',
+          auth: ['system:read'],
+          cache: false,
+        },
+      },
       {
         path: '/database-browse',
         component: () => import('@/views/database-browse/index.vue'),

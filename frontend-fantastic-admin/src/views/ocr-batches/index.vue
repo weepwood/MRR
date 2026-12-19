@@ -263,7 +263,6 @@ async function skipRollbackPage() {
     <el-alert v-if="loadError && batches.length" :title="`${loadError}，当前显示上次读取结果`" type="error" :closable="false" />
     <MrrSectionCard
       title="批次范围"
-      description="设置影像 ID 范围和本批次页数上限，再预览符合条件的页面。"
       body-padding="normal"
     >
       <template #actions>
@@ -308,7 +307,7 @@ async function skipRollbackPage() {
       </div>
     </MrrSectionCard>
 
-    <MrrDataTablePanel title="识别批次" description="查看批次处理进度、审核建议和运行状态。" :count="batches.length" count-label="当前页">
+    <MrrDataTablePanel title="识别批次" :count="batches.length" count-label="当前页">
       <template #actions>
         <el-button :disabled="batches.length < 20" @click="nextPage">
           更多批次
@@ -370,7 +369,6 @@ async function skipRollbackPage() {
     <MrrSectionCard
       v-if="childBatch && auth('classification:read')"
       title="批次任务与人工审核"
-      description="选择批次内的任务，查看识别结果并处理人工审核建议。"
       body-padding="compact"
     >
       <div class="ocr-batches__job-toolbar">

@@ -602,7 +602,7 @@ onBeforeUnmount(deactivatePage)
                   {{ normalizeText(item.patientName) === '-' ? '姓名未提供' : normalizeText(item.patientName) }}
                 </h3>
                 <p class="folder-page-count">
-                  <span>登记 {{ formatSummaryValue(item.pages) }} 页</span>
+                  <span>{{ formatSummaryValue(item.pages) }} 页</span>
                 </p>
               </header>
 
@@ -633,7 +633,8 @@ onBeforeUnmount(deactivatePage)
                 <p class="folder-meta">
                   <span v-if="normalizeText(item.inpatientDepartment) === '-' && formatDate(item.dischargeDate) === '-'">科室、出院日期未提供</span>
                   <template v-else>
-                    <span class="folder-department">{{ normalizeText(item.inpatientDepartment) === '-' ? '科室未提供' : normalizeText(item.inpatientDepartment) }}</span>
+                    <span class="folder-department" :title="normalizeText(item.inpatientDepartment) === '-' ? '科室未提供' : normalizeText(item.inpatientDepartment)">{{ normalizeText(item.inpatientDepartment) === '-' ? '科室未提供' : normalizeText(item.inpatientDepartment) }}</span>
+                    <span class="folder-meta-sep" aria-hidden="true">·</span>
                     <span class="folder-discharge">出院 <time class="folder-date">{{ formatDate(item.dischargeDate) }}</time></span>
                   </template>
                 </p>
@@ -784,14 +785,33 @@ onBeforeUnmount(deactivatePage)
 }
 
 .folder-card-body {
+  position: relative;
   display: grid;
   grid-template-rows: auto 1fr auto;
   gap: var(--mrr-space-3);
   min-width: 0;
   padding: var(--mrr-space-3) var(--mrr-card-inset);
+  overflow: hidden;
   background: var(--mrr-card);
   border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-card);
+  isolation: isolate;
+}
+
+/* 科室色只留一层很淡的卡面底色，不再用高饱和色条抢标题的注意力。 */
+.folder-card-body::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  content: "";
+  background: var(--folder-accent);
+  opacity: 0.05;
+}
+
+/* 暗色卡面更深，略抬底色浓度才能在低对比下保留科室区分。 */
+.dark .folder-card-body::before {
+  opacity: 0.09;
 }
 
 .folder-top,
@@ -800,19 +820,21 @@ onBeforeUnmount(deactivatePage)
   flex-wrap: wrap;
   gap: var(--mrr-space-2);
   align-items: center;
+  min-width: 0;
 }
 
+.folder-top {
+  gap: var(--mrr-space-1) var(--mrr-space-2);
+  align-items: baseline;
+}
+
+/* 序号只作定位提示：次要文字色、无底色与色条，不与患者姓名争主次。 */
 .folder-tab {
   flex: none;
-  padding-inline: var(--mrr-space-2);
   font-family: var(--mrr-font-mono);
   font-size: var(--mrr-font-size-xs);
   font-variant-numeric: tabular-nums;
-  line-height: 1.75;
-  color: var(--text-secondary);
-  background: var(--mrr-muted);
-  border-left: 3px solid var(--folder-strip, var(--folder-accent));
-  border-radius: var(--mrr-radius-sm);
+  color: var(--mrr-muted-foreground);
 }
 
 .folder-name {
@@ -827,18 +849,36 @@ onBeforeUnmount(deactivatePage)
 }
 
 .folder-meta {
-  display: grid;
-  flex: 1 1 10em;
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  gap: var(--mrr-space-2);
+  align-items: baseline;
   min-width: 0;
   margin: 0;
   font-size: var(--mrr-font-size-sm);
   line-height: 1.5;
   color: var(--text-secondary);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+}
+
+.folder-department {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.folder-meta-sep {
+  flex: none;
+  color: var(--mrr-border-strong);
 }
 
 .folder-discharge {
+  flex: none;
   font-size: var(--mrr-font-size-xs);
+  white-space: nowrap;
 }
 
 .folder-date {
@@ -926,17 +966,23 @@ onBeforeUnmount(deactivatePage)
 }
 
 .folder-page-count {
+  flex: none;
   min-width: 0;
   margin: 0 0 0 auto;
   font-size: var(--mrr-font-size-sm);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+}
+
+.folder-footer {
+  row-gap: var(--mrr-space-1);
 }
 
 .folder-action {
   flex: none;
+  padding-inline: var(--mrr-space-1);
   margin-left: auto;
   font-weight: 500;
 }

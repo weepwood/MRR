@@ -5,12 +5,13 @@ for (const { path, selector } of [
   { path: '/auth-test', selector: '.test-tabs' },
   { path: '/operations-center', selector: '.diagnostics-tabs' },
   { path: '/oss-migration', selector: '.workspace-tabs' },
-  { path: '/patients', selector: '.detail-tabs' },
   { path: '/data-relations', selector: '.workbench-tabs' },
+  { path: '/data-exchange', selector: '.dataset-tabs' },
 ]) {
   test(`${path} 内容页签首尾导航保留焦点及唯一选中状态`, async ({ page }) => {
     await isolateLocalVisualSettings(page)
     await page.goto(path)
+    await expect(page.locator(selector)).toHaveClass(/mrr-segmented-tabs/)
     const tablist = page.locator(selector).locator(':scope > .el-tabs__header').getByRole('tablist')
     const tabs = tablist.getByRole('tab')
     await expect.poll(() => tabs.count()).toBeGreaterThanOrEqual(2)
@@ -26,6 +27,17 @@ for (const { path, selector } of [
     await expect(first).toHaveAttribute('aria-selected', 'true')
     await expect(tablist.locator('[aria-selected="true"]')).toHaveCount(1)
     await expect(first).toBeInViewport()
+    if (path === '/oss-migration') {
+      await expect(page.locator(`${selector}.mrr-segmented-tabs--sticky`)).toHaveCount(1)
+      await expect(page.locator('.workspace-tabs')).toHaveCSS('position', 'sticky')
+      await expect(page.locator('.workspace-tabs > .el-tabs__header')).toHaveCSS('position', 'static')
+    }
+    else {
+      await expect(page.locator(`${selector}.mrr-segmented-tabs--sticky`)).toHaveCount(1)
+      await expect(page.locator(`${selector} > .el-tabs__header`)).toHaveCSS('position', 'sticky')
+      // 页签切换由 v-show 完成，显示时重放淡入动画，避免内容硬切。
+      await expect.poll(() => page.locator(`${selector} .el-tab-pane:visible`).first().evaluate(el => getComputedStyle(el).animationName)).toBe('mrr-segmented-pane-enter')
+    }
     if (path === '/oss-migration') {
       const card = page.locator('.workspace-card')
       await expect(card).toHaveClass(/mrr-section-card/)

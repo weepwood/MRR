@@ -394,7 +394,7 @@ onMounted(loadTables)
       </MrrFilterBar>
     </MrrSectionCard>
 
-    <MrrDataTablePanel v-if="schema" title="查询结果" :description="currentTable?.label" :loading="loading && Boolean(page)" :result-key="page">
+    <MrrDataTablePanel v-if="schema" title="查询结果" :loading="loading && Boolean(page)" :result-key="page">
       <AppLoading v-if="loading && !page" type="table" :rows="3" />
       <el-table v-else :data="rows" stripe border class="result-table">
         <el-table-column v-bind="tableSequenceColumn(loadedRowOffset, rows.length)" />

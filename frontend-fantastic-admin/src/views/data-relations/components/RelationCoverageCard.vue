@@ -80,10 +80,6 @@ function relationStatusLabel(status: RelationCoverage['status']) {
   justify-content: space-between;
 }
 
-.relation-card__header {
-  align-items: flex-start;
-}
-
 .relation-card__header > div {
   display: grid;
   flex: 1 1 auto;

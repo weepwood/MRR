@@ -107,14 +107,29 @@ async function submit() {
 
 <style scoped>
 .home-lookup {
-  display: grid;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
   gap: var(--mrr-space-2);
   min-width: 0;
 }
 
+/* 字段标签退为次要文字，让输入内容成为视觉主体；卡面上仍满足 4.5:1 对比度。 */
+.home-lookup :deep(.search-field__label) {
+  color: var(--mrr-muted-foreground);
+}
+
+/* 首页卡片宽度充足，查询按钮使用完整主操作宽度，不再为窄侧栏收窄内边距。 */
+.home-lookup :deep(.id-card-search-fields .el-button) {
+  min-width: 88px;
+  padding-inline: var(--mrr-space-4);
+}
+
 .home-lookup__error {
+  flex: 0 0 auto;
   margin: 0;
   font-size: var(--mrr-font-size-xs);
+  line-height: 1.5;
   color: var(--mrr-destructive);
 }
 </style>

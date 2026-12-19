@@ -32,12 +32,12 @@ import AppLoading from '@/components/AppLoading/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import MrrSegmentedTabs from '@/components/MrrSegmentedTabs/index.vue'
 import { useLayoutWidth } from '@/composables/useLayoutWidth'
 import { httpStatusTone } from '@/constants/http-status'
 import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { formatDurationSeconds, formatFileSize, formatDateTime as formatTime } from '@/utils/display-format'
-import { handleContentTabKey } from '@/utils/segmented-tabs'
 import { hasAnyPermission, hasPermission } from '@/utils/session'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 import DiagnosticsTab from './components/DiagnosticsTab.vue'
@@ -709,7 +709,7 @@ onMounted(() => loadTab(activeTab.value))
         />
       </template>
     </MrrPageHeader>
-    <el-tabs :key="String(isMaintenance)" :model-value="activeTab" class="diagnostics-tabs" @keydown="handleContentTabKey" @update:model-value="selectTab(String($event))">
+    <MrrSegmentedTabs :key="String(isMaintenance)" :model-value="activeTab" label="运维诊断视图" class="diagnostics-tabs" sticky @update:model-value="selectTab(String($event))">
       <el-tab-pane v-if="!isMaintenance" label="运维总览" name="overview">
         <div ref="dashboardRef" class="overview-dashboard" :class="{ 'overview-dashboard--compact': compactDashboard }" :aria-busy="loading.overview">
           <el-alert
@@ -1033,7 +1033,7 @@ onMounted(() => loadTab(activeTab.value))
 
       <el-tab-pane v-if="!isMaintenance && canDiagnose" label="图片来源诊断" name="image">
         <!-- 条件区补标题与说明，与本页其他分区卡同一层级；原来是一张无标题的 el-card，只有三个输入框。 -->
-        <MrrSectionCard title="诊断目标" description="填写病案号、上架号或图片 ID 中的任一项，查看该影像的来源解析与回退过程。">
+        <MrrSectionCard title="诊断目标">
           <el-form :model="imageForm" inline class="diagnosis-form">
             <el-form-item label="病案号">
               <el-input v-model="imageForm.bah" clearable placeholder="输入病案号" />
@@ -1265,7 +1265,7 @@ onMounted(() => loadTab(activeTab.value))
           </el-table-column>
         </el-table>
       </el-tab-pane>
-    </el-tabs>
+    </MrrSegmentedTabs>
   </MrrPageShell>
 </template>
 
@@ -1307,10 +1307,16 @@ onMounted(() => loadTab(activeTab.value))
 }
 
 .diagnostics-tabs {
-  padding: 0 var(--mrr-card-inset) var(--mrr-card-inset);
+  --mrr-segmented-sticky-bg: var(--mrr-card);
+
+  padding: var(--mrr-space-3) var(--mrr-card-inset) var(--mrr-card-inset);
   border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-card);
   background: var(--mrr-card);
+}
+
+.diagnostics-tabs > :deep(.el-tabs__content) {
+  padding-top: var(--mrr-space-4);
 }
 
 .overview-dashboard,

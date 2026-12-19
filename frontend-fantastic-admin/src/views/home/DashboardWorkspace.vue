@@ -238,11 +238,11 @@ const baseWidgetDefinitions: DashboardWidgetDefinition[] = [
 
 // Functional categories are presentation only; permission and navigation stay on each definition.
 const widgetGroups = [
-  { label: '病案业务', color: 'blue', ids: ['archive', 'records', 'patients', 'archive-boxes', 'data-relations', 'audit-images'] },
+  { label: '病案业务', color: 'blue', ids: ['archive', 'records', 'patients', 'archive-boxes', 'audit-images'] },
   { label: '统计分析', color: 'teal', ids: ['statistics', 'statistics-detail'] },
   { label: '系统运维', color: 'amber', ids: ['monitoring', 'status', 'response-analysis'] },
   { label: '日志与审计', color: 'slate', ids: ['logs'] },
-  { label: '数据治理', color: 'indigo', ids: ['oss-migration'] },
+  { label: '数据治理', color: 'indigo', ids: ['data-relations', 'oss-migration'] },
   { label: '系统管理', color: 'purple', ids: ['users', 'permissions', 'settings', 'auth-test'] },
   { label: '帮助与文档', color: 'slate', ids: ['help'] },
 ] as const
@@ -817,7 +817,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
                   <span class="sr-only">置顶</span>
                 </span>
               </div>
-              <p v-if="widget.showDescription !== false" class="dashboard-widget__description">
+              <p v-if="widget.showDescription !== false" class="dashboard-widget__description" :title="widget.description">
                 {{ widget.description }}
               </p>
             </div>
@@ -860,7 +860,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
             <!-- 整卡可点，头部箭头是唯一的入口暗示；底部不再重复「进入模块 →」。 -->
             <div v-else-if="widget.id === 'archive'" class="archive-header-actions" @click.stop @keydown.stop>
               <HomeArchiveHistory :key="userStore.sessionEpoch" />
-              <el-button text circle :aria-label="`进入${widget.title}`" @click.stop="router.push(widget.path)">
+              <el-button text circle class="archive-enter-button" :aria-label="`进入${widget.title}`" :title="`进入${widget.title}`" @click.stop="router.push(widget.path)">
                 <FaIcon name="i-lucide:arrow-up-right" />
               </el-button>
             </div>
@@ -1140,14 +1140,31 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
 }
 
 /*
- * 宽屏下让默认的 6 张卡片（查询卡 2×2 + 5 个快捷入口）随视口伸展铺满首屏：
- * 行高保持 1fr 等高，卡片内容垂直居中，避免三行卡片只占首屏上半部、下方留出近半屏空白。
- * 旧版带数据组件的布局（has-data-widgets）保持内容高度；中等宽度与窄屏沿用原断点。
+ * 宽屏 4 列使用固定行高贴合内容：不再用 1fr 与 min-height 拉伸，避免跨两行的查询卡被拉到 360px 以上。
+ * 1401px 以上行高 104px（查询卡 224px）；1181–1400px 卡片更窄、标题与描述需要两行，
+ * 行高 116px 并收紧头部纵向留白。旧版带数据组件的布局（has-data-widgets）保持内容高度。
  */
-@media (min-width: 1181px) {
+@media (min-width: 1401px) {
   .dashboard-grid:not(.has-data-widgets) {
-    grid-auto-rows: minmax(120px, 1fr);
-    min-height: clamp(360px, 62vh, 640px);
+    grid-auto-rows: 104px;
+  }
+}
+
+/* 1280 左右较窄的 4 列下描述最多两行，头部纵向留白收紧 4px，避免换行文字撑高整行、破坏等高。 */
+@media (min-width: 1181px) and (max-width: 1400px) {
+  .dashboard-grid:not(.has-data-widgets) {
+    grid-auto-rows: 116px;
+  }
+
+  .dashboard-grid:not(.has-data-widgets) .dashboard-widget__header {
+    padding-block: var(--mrr-space-3);
+  }
+
+  .dashboard-grid:not(.has-data-widgets) .dashboard-widget__description {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    -webkit-line-clamp: 2;
   }
 }
 
@@ -1303,15 +1320,44 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
 .widget-editor-preview { display: grid; gap: var(--mrr-space-2); padding: var(--mrr-space-3); margin-bottom: var(--mrr-space-4); background: linear-gradient(rgb(var(--widget-tint-rgb), var(--widget-tint-alpha)), rgb(var(--widget-tint-rgb), var(--widget-tint-alpha))) var(--widget-surface, var(--mrr-card)); border: 1px solid var(--mrr-border); border-radius: var(--mrr-radius-lg); }
 .widget-editor-preview p { margin: 0; font-size: var(--mrr-font-size-xs); color: var(--mrr-muted-foreground); }
 
+/* 查询卡跨两行，内容区撑满剩余高度并让表单垂直居中，避免按钮下方留出空白带。 */
+.dashboard-widget.is-action .dashboard-widget__content {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-height: 0;
+}
+
+/* 宽屏卡片高度固定，收紧底部留白让表单上下留白对称；中等宽度与窄屏保持原有卡高。 */
+@media (min-width: 1181px) {
+  .dashboard-widget.is-action .dashboard-widget__content {
+    padding-bottom: var(--mrr-space-2);
+  }
+}
+
+/* 历史与进入直接平铺在卡面上，与标题垂直居中；进入用强调色区分主次。 */
 .archive-header-actions {
   display: flex;
   gap: var(--mrr-space-1);
   align-items: center;
-  align-self: start;
+  align-self: center;
 }
 
 .archive-header-actions :deep(.el-button + .el-button) {
   margin-left: 0;
+}
+
+.archive-header-actions :deep(.el-button) {
+  color: var(--mrr-muted-foreground);
+}
+
+.archive-header-actions :deep(.el-button:hover) {
+  color: var(--mrr-foreground);
+}
+
+.archive-header-actions :deep(.archive-enter-button),
+.archive-header-actions :deep(.archive-enter-button:hover) {
+  color: var(--widget-accent);
 }
 
 .dashboard-widget__header {

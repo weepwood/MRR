@@ -393,7 +393,6 @@ onMounted(loadPermissions)
         <MrrSectionCard
           class="matrix-card"
           title="权限矩阵"
-          description="逐项对照各角色的直接授权与继承权限"
           icon="i-lucide:grid-3x3"
         >
           <!-- 图例放进卡头：读表前先知道符号含义，不必滚到表格底部。 -->
@@ -623,7 +622,7 @@ onMounted(loadPermissions)
   min-width: 0;
 }
 
-.role-header { gap: var(--mrr-space-3); align-items: flex-start; justify-content: space-between; }
+.role-header { gap: var(--mrr-space-3); justify-content: space-between; }
 
 .role-name-row strong { font-size: var(--mrr-font-size-md); font-weight: 650; line-height: 1.4; color: var(--text-primary); }
 
@@ -664,7 +663,7 @@ onMounted(loadPermissions)
 .editor-heading {
   display: flex;
   gap: var(--mrr-space-2);
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
 }
 

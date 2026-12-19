@@ -9,7 +9,7 @@ import java.util.Map;
 @Repository
 public class DataRelationRepository {
 
-    private static final int DETAIL_SAMPLE_LIMIT = 50;
+    public static final int DETAIL_SAMPLE_LIMIT = 50;
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -290,23 +290,29 @@ public class DataRelationRepository {
                    )
                 ORDER BY CASE WHEN s.archive_id = ? THEN 0 ELSE 1 END, s.id DESC
                 LIMIT ?
-                """, bah, sjh, archiveId, archiveId, archiveId, DETAIL_SAMPLE_LIMIT);
+                """, bah, sjh, archiveId, archiveId, archiveId, DETAIL_SAMPLE_LIMIT + 1);
     }
 
     /** One statement snapshot; linked rows have their own bound and cannot be displaced by samples. */
     public List<Map<String, Object>> patientRelationRows(long archiveId) {
         return jdbcTemplate.queryForList("""
                 WITH target AS (
-                    SELECT id, bah FROM app.mr_archive WHERE id = ?
+                    SELECT id, bah, sjh FROM app.mr_archive WHERE id = ?
                 ), linked AS (
                     SELECT p.id, p.archive_id::text AS "archiveId", p.idcard, p.bah, p.sjh,
                            p.admissiontime, p.department, p.name, p.ruyuan, p.bingqu, p.chuangwei,
-                           'ARCHIVE_ID' AS "relationMode"
+                           EXISTS (
+                               SELECT 1 FROM app.resolve_archive_identity_v1(p.bah,p.sjh) source
+                               JOIN app.resolve_archive_identity_v1(t.bah,t.sjh) master USING (archive_id)
+                               WHERE source.archive_id=t.id AND source.resolution_state='UNIQUE_MATCH'
+                                 AND master.resolution_state='UNIQUE_MATCH'
+                           ) AS "identityMatch", 'ARCHIVE_ID' AS "relationMode"
                     FROM app.mr_patient p JOIN target t ON p.archive_id = t.id
                     ORDER BY p.id LIMIT 2
                 ), candidates AS (
                     SELECT p.id, p.archive_id::text AS "archiveId", p.idcard, p.bah, p.sjh,
                            p.admissiontime, p.department, p.name, p.ruyuan, p.bingqu, p.chuangwei,
+                           NULL::boolean AS "identityMatch",
                            CASE WHEN BTRIM(COALESCE(p.bah, '')) = BTRIM(t.bah)
                                 THEN 'LEGACY_BAH_EXACT' ELSE 'LEGACY_BAH_FORMAT' END AS "relationMode"
                     FROM app.mr_patient p CROSS JOIN target t
@@ -345,7 +351,7 @@ public class DataRelationRepository {
                 ORDER BY CASE WHEN b.archive_id = ? THEN 0 ELSE 1 END,
                          b.updated_at DESC, b.id DESC
                 LIMIT ?
-                """, bah, sjh, archiveId, archiveId, archiveId, DETAIL_SAMPLE_LIMIT);
+                """, bah, sjh, archiveId, archiveId, archiveId, DETAIL_SAMPLE_LIMIT + 1);
     }
 
     public Map<String, Object> scanSummary(long archiveId, String bah, String sjh) {
@@ -429,7 +435,7 @@ public class DataRelationRepository {
                 WHERE archive_id = ?
                 ORDER BY pages, id
                 LIMIT ?
-                """, archiveId, DETAIL_SAMPLE_LIMIT);
+                """, archiveId, DETAIL_SAMPLE_LIMIT + 1);
     }
 
     public Map<String, Object> migrationSummary(long archiveId) {

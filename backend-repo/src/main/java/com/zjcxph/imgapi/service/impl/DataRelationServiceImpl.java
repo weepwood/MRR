@@ -4,7 +4,10 @@ import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.repository.DataRelationRepository;
 import com.zjcxph.imgapi.service.DataRelationService;
 import com.zjcxph.imgapi.utils.ArchiveCompatibilitySemantics;
+import com.zjcxph.imgapi.utils.EncounterReadIdentity;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -114,7 +117,10 @@ public class DataRelationServiceImpl implements DataRelationService {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 5)
     public Map<String, Object> getArchiveRelation(long archiveId) {
+        Instant observedAt = Instant.now();
+        int limit = DataRelationRepository.DETAIL_SAMPLE_LIMIT;
         Map<String, Object> archive = repository.findArchive(archiveId);
         if (archive == null) {
             throw new BusinessException(404, "病案主档不存在");
@@ -122,7 +128,8 @@ public class DataRelationServiceImpl implements DataRelationService {
 
         String bah = DataRelationComparisonUtils.normalizeText(archive.get("bah"));
         String sjh = DataRelationComparisonUtils.normalizeText(archive.get("sjh"));
-        List<Map<String, Object>> statistics = repository.relatedStatistics(archiveId, bah, sjh);
+        var statisticsRows = repository.relatedStatistics(archiveId, bah, sjh);
+        var statistics = statisticsRows.stream().limit(limit).toList();
         List<Map<String, Object>> patientRows = repository.patientRelationRows(archiveId);
         List<Map<String, Object>> linkedPatients = patientRows.stream()
                 .filter(row -> "ARCHIVE_ID".equals(row.get("relationMode"))).toList();
@@ -130,18 +137,25 @@ public class DataRelationServiceImpl implements DataRelationService {
                 .filter(row -> row.get("archiveId") == null
                         && ("LEGACY_BAH_EXACT".equals(row.get("relationMode"))
                             || "LEGACY_BAH_FORMAT".equals(row.get("relationMode")))).toList();
-        boolean patientSampleTruncated = candidates.size() > 50;
-        List<Map<String, Object>> patients = candidates.stream().limit(50).toList();
+        boolean patientSampleTruncated = candidates.size() > limit;
+        List<Map<String, Object>> patients = candidates.stream().limit(limit).toList();
         Map<String, Object> patientRelation = new LinkedHashMap<>();
         boolean validLinkedPatient = linkedPatients.size() == 1
                 && Long.toString(archiveId).equals(linkedPatients.getFirst().get("archiveId"));
         patientRelation.put("state", linkedPatients.isEmpty() ? "UNLINKED" : validLinkedPatient ? "LINKED" : "CONFLICT");
+        boolean matches = validLinkedPatient && Boolean.TRUE.equals(linkedPatients.getFirst().get("identityMatch"))
+                && EncounterReadIdentity.same(EncounterReadIdentity.read(bah, sjh),
+                    EncounterReadIdentity.read((String) linkedPatients.getFirst().get("bah"),
+                                               (String) linkedPatients.getFirst().get("sjh")));
+        patientRelation.put("identityState", linkedPatients.isEmpty() ? "UNLINKED" : matches ? "MATCH" : "REVIEW_REQUIRED");
         patientRelation.put("patient", validLinkedPatient ? linkedPatients.getFirst() : null);
         patientRelation.put("candidateTruncated", patientSampleTruncated);
-        List<Map<String, Object>> boxes = repository.relatedBoxes(archiveId, bah, sjh);
+        var boxRows = repository.relatedBoxes(archiveId, bah, sjh);
+        var boxes = boxRows.stream().limit(limit).toList();
         Map<String, Object> rawScanSummary = repository.scanSummary(archiveId, bah, sjh);
         Map<String, Object> scanSummary = normalizeScanSummary(rawScanSummary);
-        List<Map<String, Object>> scanSamples = repository.scanSamples(archiveId);
+        var scanRows = repository.scanSamples(archiveId);
+        var scanSamples = scanRows.stream().limit(limit).toList();
         Map<String, Object> migrationSummary = repository.migrationSummary(archiveId);
         List<Map<String, Object>> comparisons = buildComparisons(
                 archive,
@@ -156,6 +170,10 @@ public class DataRelationServiceImpl implements DataRelationService {
         if ("CONFLICT".equals(patientRelation.get("state"))) {
             warnings.add("患者外键关联存在冲突，未选取任何患者作为本次住院记录");
         }
+        if (validLinkedPatient && !matches) warnings.add("患者外键已关联，但编号未能唯一确认，请复核");
+        if (statisticsRows.size() > limit) warnings.add("统计样本已截断，仅显示前" + limit + "条");
+        if (boxRows.size() > limit) warnings.add("装箱样本已截断，仅显示前" + limit + "条");
+        if (scanRows.size() > limit) warnings.add("扫描样本已截断，仅显示前" + limit + "条");
         if (patientSampleTruncated) warnings.add("未关联患者样本达到50条上限，不能据此判断全部候选");
         warnings.add("未关联扫描候选仅检查最近100万ID窗口；样本为0不能证明全库没有未关联记录");
         if (number(scanSummary.get("unlinkedCandidateCount")) > 0) {
@@ -172,6 +190,10 @@ public class DataRelationServiceImpl implements DataRelationService {
         }
 
         Map<String, Object> result = new LinkedHashMap<>();
+        result.put("observedAt", observedAt);
+        result.put("sampleTruncated", Map.of("statistics", statisticsRows.size() > limit,
+                "boxes", boxRows.size() > limit, "scanSamples", scanRows.size() > limit,
+                "patients", patientSampleTruncated));
         result.put("archive", archive);
         result.put("attributeSemantics", ArchiveCompatibilitySemantics.DETAIL);
         result.put("statistics", statistics);

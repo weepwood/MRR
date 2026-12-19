@@ -293,6 +293,25 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
                 mock(DeploymentReadinessService.class), mock(MaintenanceModeService.class), enabled, org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class), org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class));
     }
 
+    @Test
+    void previewRequiresUniqueResolutionAcrossBothKeys() {
+        long issue = fixture();
+        var quality = new DataQualityServiceImpl(jdbc, new SimpleMeterRegistry());
+        assertThat(quality.previewRepair(issue)).containsEntry("deterministic", true).containsEntry("canApply", false);
+        jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10177771','7654321')");
+        assertThat(quality.previewRepair(issue)).containsEntry("deterministic", false).containsEntry("canApply", false);
+    }
+
+    @Test
+    void previewReportsTruncationWithoutExpandingTheResponse() {
+        long issue = fixture();
+        jdbc.update("INSERT INTO app.mr_archive(bah) SELECT '7654321' FROM generate_series(1,5)");
+        var quality = new DataQualityServiceImpl(jdbc, new SimpleMeterRegistry());
+        var result = quality.previewRepair(issue);
+        assertThat(result).containsEntry("candidateTruncated", true).containsEntry("deterministic", false);
+        assertThat((java.util.List<?>) result.get("candidateArchives")).hasSize(5);
+    }
+
     private long fixture() {
         int scan = jdbc.queryForObject("INSERT INTO app.mr_scan(bah,filename,uploadflag) VALUES ('7654321','synthetic.png',1) RETURNING id", Integer.class);
         jdbc.update("INSERT INTO app.mr_archive(bah) VALUES ('7654321')");

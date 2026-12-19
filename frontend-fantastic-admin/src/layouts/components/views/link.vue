@@ -14,7 +14,7 @@ watch(copied, (val) => {
 })
 
 function open() {
-  window.open(route.meta.link, '_blank')
+  window.open(route.meta.link, '_blank', 'noopener')
 }
 </script>
 

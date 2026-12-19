@@ -1353,10 +1353,10 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   padding-bottom: var(--mrr-space-2);
 }
 
-/* 查询卡卡头只保留标题与操作图标：图标与标题比普通入口卡略小，避免两行卡里头部抢过表单。 */
-.dashboard-widget.is-action {
-  --widget-icon-size: 40px;
-  --widget-glyph-size: 20px;
+/* 查询卡卡头只保留标题与操作图标：图标与标题比普通入口卡小一档，给表单留出上下呼吸空间。 */
+.dashboard-grid .dashboard-widget.is-action {
+  --widget-icon-size: 32px;
+  --widget-glyph-size: 16px;
 }
 
 .dashboard-widget.is-action .dashboard-widget__title-row strong {

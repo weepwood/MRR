@@ -35,7 +35,7 @@ for (const [palette, theme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'lig
       await page.screenshot({ path: info.outputPath(`dashboard-${width}.png`), fullPage: true })
     }
     await page.setViewportSize({ width: 1440, height: 900 })
-    await expect(archive.locator('.dashboard-widget__icon')).toHaveCSS('width', '40px')
+    await expect(archive.locator('.dashboard-widget__icon')).toHaveCSS('width', '32px')
     await expect(archive.locator('.dashboard-widget__title-row strong')).toHaveCSS('font-size', '14px')
     await page.locator('.dashboard-header').hover()
     await page.getByRole('button', { name: '管理模块' }).click()

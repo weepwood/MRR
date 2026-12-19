@@ -28,6 +28,16 @@ for (const { path, selector } of [
     await expect(first).toHaveAttribute('aria-selected', 'true')
     await expect(tablist.locator('[aria-selected="true"]')).toHaveCount(1)
     await expect(first).toBeInViewport()
+    await expect(page.locator(`${selector}.mrr-segmented-tabs--sticky`)).toHaveCount(1)
+    if (path === '/oss-migration') {
+      await expect(page.locator('.workspace-tabs')).toHaveCSS('position', 'sticky')
+      await expect(page.locator('.workspace-tabs > .el-tabs__header')).toHaveCSS('position', 'static')
+    }
+    else {
+      await expect(page.locator(`${selector} > .el-tabs__header`)).toHaveCSS('position', 'sticky')
+      // 页签切换由 v-show 完成，显示时重放淡入动画，避免内容硬切。
+      await expect.poll(() => page.locator(`${selector} .el-tab-pane:visible`).first().evaluate(el => getComputedStyle(el).animationName)).toBe('mrr-segmented-pane-enter')
+    }
     if (path === '/oss-migration') {
       const card = page.locator('.workspace-card')
       await expect(card).toHaveClass(/mrr-section-card/)

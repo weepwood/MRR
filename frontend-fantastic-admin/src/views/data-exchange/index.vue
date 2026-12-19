@@ -310,7 +310,7 @@ function today() {
       </template>
     </MrrPageHeader>
 
-    <MrrSegmentedTabs :model-value="activeTab" label="数据集切换" class="dataset-tabs" @update:model-value="selectDatasetTab">
+    <MrrSegmentedTabs :model-value="activeTab" label="数据集切换" class="dataset-tabs" sticky @update:model-value="selectDatasetTab">
       <el-tab-pane name="patients" :label="datasetTabLabel('patients')">
         <div class="tab-content">
           <MrrSectionCard title="患者数据条件导出" description="导出字段与患者导入模板保持一致，可在本页面重新校验和导入。">
@@ -622,13 +622,14 @@ function today() {
   min-width: 0;
 }
 
-/* 轨道、滑块、悬停与圆角由公共分段页签负责；本页仅控制间距与窄屏密度。 */
+/* 轨道、滑块、悬停与圆角由公共分段页签负责；本页控制内容间距与窄屏密度。 */
 .dataset-tabs > :deep(.el-tabs__content) {
   padding-top: var(--mrr-space-4);
 }
 
+/* 多数据集页签在窄屏需紧凑排布；带满 .el-tabs__header .el-tabs__nav 层级以覆盖公共页签项样式。 */
 @media (max-width: 720px) {
-  .dataset-tabs :deep(.el-tabs__item) {
+  .dataset-tabs :deep(.el-tabs__header .el-tabs__nav .el-tabs__item) {
     padding-inline: 0.55em;
     font-size: var(--mrr-font-size-xs);
   }

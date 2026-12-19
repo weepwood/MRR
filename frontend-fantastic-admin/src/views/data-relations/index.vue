@@ -803,7 +803,7 @@ onMounted(() => {
       规则检查 · {{ formatDateTime(latestRun.completedAt ?? latestRun.completed_at ?? latestRun.startedAt ?? latestRun.started_at) }}
       <span>覆盖率不含未知项，规则计数可能重复。</span>
     </p>
-    <MrrSegmentedTabs v-if="!archiveOnly || canReadQualitySamples" v-model="activeTab" label="病案工作台视图" class="workbench-tabs" :class="{ 'workbench-tabs--archive-only': archiveOnly }">
+    <MrrSegmentedTabs v-if="!archiveOnly || canReadQualitySamples" v-model="activeTab" label="病案工作台视图" class="workbench-tabs" sticky :class="{ 'workbench-tabs--archive-only': archiveOnly }">
       <el-tab-pane v-if="!archiveOnly" label="关联覆盖" name="overview">
         <AppLoading v-if="overviewLoading && !overview" type="card" :cols="3" />
         <div v-else v-loading="overviewLoading" class="overview-stack">
@@ -1895,7 +1895,7 @@ p {
 .archive-standalone .archive-section-bar {
   position: sticky;
   top: var(--g-page-sticky-start, 0);
-  z-index: 5;
+  z-index: var(--mrr-z-sticky);
   display: flex;
   align-items: center;
   padding-block: var(--mrr-space-1);

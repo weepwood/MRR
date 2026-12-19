@@ -259,3 +259,18 @@
   - `revealArchiveSection` 仅在内容顶部被吸顶条遮挡或落在视口下方时才滚动，并用 `scroll-margin-top`（吸顶偏移 + 页签条高 + 间距）对齐；等高度过渡完成后再滚动，避免目标被当时较短的文档高度截断。切换分区默认保持当前滚动位置，重复点击当前分区才主动回到分区顶部。
 - 测试同步：`archive-workbench-header.spec.ts` 的页签定位改为页面级导航并新增「分区页签独立吸顶，切换分区不整页跳动」（校验页签不在身份卡内、sticky、切换不改变 `scrollY`、滚动后吸顶到顶部）；`design-vocabulary-workbench.spec.ts` 同步改用独立导航定位。
 - 校验：`vue-tsc`、ESLint、Stylelint 通过；数据关系单测 8 文件 79 项通过；病案工作台、内容页签、布局、主题与修复工作台相关 E2E 56 + 7 项通过。
+
+### 7.10 页面级分段页签吸顶与内容淡入（2026-12-19）
+
+- 问题：患者分析、运维诊断、OSS 迁移、认证测试台、数据导入导出、数据关系等页面的分段页签只停留在页面顶部，长内容滚动后页签滚出视口；切换页签时 `v-show` 瞬时替换内容，视觉上仍是硬切。
+- 公共能力（`MrrSegmentedTabs` + `form-controls.css`）：
+  - 组件新增 `sticky?: boolean` prop，输出 `mrr-segmented-tabs--sticky` 类。
+  - 吸顶样式：`> .el-tabs__header` 使用 `position: sticky; top: var(--g-page-sticky-start, 0); z-index: var(--mrr-z-sticky); padding-block: var(--mrr-space-1); background: var(--mrr-segmented-sticky-bg, var(--mrr-workspace-bg))`，页面背景页签直接沿用工作区底色，卡片内页签通过 `--mrr-segmented-sticky-bg: var(--mrr-card)` 对齐卡片底色（暗色主题随卡片色变化）。
+  - 内容淡入：`.el-tab-pane` 在 `v-show` 显示时重放 `mrr-segmented-pane-enter`（180ms 透明度 0→1，`--mrr-motion-move` / `--mrr-ease-out`）；关闭动效或 `prefers-reduced-motion` 时由全局降级规则压缩为 1ms。
+- 页面接入：
+  - `/patients` `.detail-tabs`、`/operations-center` `.diagnostics-tabs`、`/data-exchange` `.dataset-tabs`、`/auth-test` `.test-tabs`、`/data-relations` `.workbench-tabs` 启用 `sticky`；运维诊断中心页签位于白色卡片头部，补 `--mrr-segmented-sticky-bg: var(--mrr-card)`。
+  - `/oss-migration` `.workspace-tabs`：页签在 `MrrSectionCard` 内且只负责切换页签外的列表口径，`el-card__body` 的 `overflow: auto` 会捕获 sticky；改为卡片根 `.workspace-card` 设 `overflow: hidden; overflow: clip`、`el-card__body` 改 `overflow: visible`，由 `.workspace-tabs` 根节点吸顶并保持卡片白底，内部 header 复位 `position: static`。
+  - 独立病案工作台 `.archive-section-bar` 的 `z-index` 由 `5` 统一为 `var(--mrr-z-sticky)`，与其它吸顶页签处于同一层级；`workbench-tabs--archive-only` 隐藏 header 时仍保持 `display: none`，不残留占位。
+  - 窄屏回归修复：公共页签项选择器优先级（`body .mrr-segmented-tabs … :nth-child/:last-child`）压过患者分析与数据交换原有的窄屏紧凑规则，375px 下第三个页签被裁切；两处局部规则补全 `.el-tabs__header .el-tabs__nav` 层级（患者 ≤600px `0.6em`/xs，数据交换 ≤720px `0.55em`/xs）后恢复生效，三枚长标签在 375px 下完整可见。
+- 测试同步：`content-tabs-keyboard.spec.ts` 断言各页面吸顶节点 `position: sticky`（OSS 为 `.workspace-tabs` 根节点吸顶、header `static`）以及切换后可见页签的 `animation-name` 为 `mrr-segmented-pane-enter`（OSS 内容在页签外，无 `el-tab-pane`，仅校验吸顶）。
+- 校验：`vue-tsc`、ESLint、Stylelint 通过；相关区域单测 41 文件 420 项通过；受影响页面 E2E 共 158 项通过（含并行时序抖动用例单独重跑）；1440/390 浅色与暗色实测各页吸顶条 `top: 0`、背景分别为页面底色或卡片底色、无横向溢出。

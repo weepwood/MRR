@@ -187,7 +187,7 @@ onMounted(reloadAll)
       />
     </section>
 
-    <MrrSegmentedTabs v-model="activeDetailTab" label="患者分析视图" class="detail-tabs">
+    <MrrSegmentedTabs v-model="activeDetailTab" label="患者分析视图" class="detail-tabs" sticky>
       <el-tab-pane label="患者表格" name="patients">
         <slot name="patients" />
       </el-tab-pane>
@@ -343,8 +343,9 @@ onMounted(reloadAll)
   gap: var(--mrr-space-2) 12px;
 }
 
+/* 三个长标签在窄屏需紧凑排布；带满 .el-tabs__header .el-tabs__nav 层级以覆盖公共页签项样式。 */
 @media (max-width: 600px) {
-  .detail-tabs :deep(.el-tabs__item) {
+  .detail-tabs :deep(.el-tabs__header .el-tabs__nav .el-tabs__item) {
     padding-inline: 0.6em;
     font-size: var(--mrr-font-size-xs);
   }

@@ -358,6 +358,15 @@ body .el-segmented .el-segmented__item-selected.is-focus-visible::before {
 
 .mrr-segmented-tabs > .el-tabs__header { margin: 0; }
 
+/* Page-level tab strips keep the current view reachable while scrolling long content. */
+.mrr-segmented-tabs--sticky > .el-tabs__header {
+  position: sticky;
+  top: var(--g-page-sticky-start, 0);
+  z-index: var(--mrr-z-sticky);
+  padding-block: var(--mrr-space-1);
+  background: var(--mrr-segmented-sticky-bg, var(--mrr-workspace-bg));
+}
+
 .mrr-segmented-tabs > .el-tabs__header .el-tabs__nav-wrap {
   width: max-content;
   max-width: 100%;
@@ -487,6 +496,17 @@ body .mrr-segmented-tabs > .el-tabs__header .el-tabs__item.is-active {
   width: 100%;
   padding-top: var(--mrr-space-2);
   overflow: visible;
+}
+
+/* Element Plus toggles panes with v-show; showing a pane replays this soft fade. */
+.mrr-segmented-tabs > .el-tabs__content > .el-tab-pane {
+  animation: mrr-segmented-pane-enter var(--mrr-motion-move) var(--mrr-ease-out) backwards;
+}
+
+@keyframes mrr-segmented-pane-enter {
+  from {
+    opacity: 0;
+  }
 }
 
 .mrr-segmented-label { display: flex; gap: var(--mrr-space-1); align-items: center; justify-content: center; min-width: 0; }

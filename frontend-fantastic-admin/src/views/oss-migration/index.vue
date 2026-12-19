@@ -1367,7 +1367,7 @@ onMounted(() => {
       <ArchiveMigrationHistory :refresh-key="lastUpdatedAt?.getTime() ?? 0" :active="pollingActive" />
 
       <MrrSectionCard class="workspace-card">
-        <MrrSegmentedTabs :model-value="recordTab" label="迁移记录视图" class="workspace-tabs" @update:model-value="selectRecordTab">
+        <MrrSegmentedTabs :model-value="recordTab" label="迁移记录视图" class="workspace-tabs" sticky @update:model-value="selectRecordTab">
           <el-tab-pane label="迁移记录" name="pending">
             <template #label>
               <span>当前可领取（{{ formatNumber(stats.pendingCount) }}）</span>
@@ -1931,12 +1931,35 @@ onMounted(() => {
   border-left: 3px solid var(--mrr-primary);
 }
 
+.mrr-section-card.workspace-card {
+  overflow: hidden;
+  overflow: clip;
+}
+
 .mrr-section-card.workspace-card :deep(.el-card__body) {
   padding-top: var(--mrr-space-2);
+  overflow: visible;
 }
 
 .workspace-tabs {
+  --mrr-segmented-sticky-bg: var(--mrr-card);
+
   margin-bottom: var(--mrr-space-4);
+}
+
+/* 本页页签只负责切换列表口径，内容在页签外；由页签根节点吸顶才能覆盖整张卡片。 */
+.workspace-tabs.mrr-segmented-tabs--sticky {
+  position: sticky;
+  top: var(--g-page-sticky-start, 0);
+  z-index: var(--mrr-z-sticky);
+  padding-block: var(--mrr-space-1);
+  background: var(--mrr-card);
+}
+
+.workspace-tabs.mrr-segmented-tabs--sticky > :deep(.el-tabs__header) {
+  position: static;
+  padding-block: 0;
+  background: transparent;
 }
 
 .section-header {

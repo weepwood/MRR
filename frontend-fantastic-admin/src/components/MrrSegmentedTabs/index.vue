@@ -4,7 +4,7 @@ import { onMounted, ref, watch } from 'vue'
 import { useSlidingIndicator } from '@/composables/useSlidingIndicator'
 import { handleContentTabKey } from '@/utils/segmented-tabs'
 
-const props = defineProps<{ label?: string }>()
+const props = defineProps<{ label?: string, sticky?: boolean }>()
 const model = defineModel<string | number>({ required: true })
 const tabs = ref<TabsInstance>()
 const getTabList = () => tabs.value?.tabNavRef?.tabListRef as HTMLElement | undefined
@@ -21,7 +21,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <el-tabs ref="tabs" v-model="model" class="mrr-segmented-tabs" @keydown="handleContentTabKey">
+  <el-tabs ref="tabs" v-model="model" class="mrr-segmented-tabs" :class="{ 'mrr-segmented-tabs--sticky': sticky }" @keydown="handleContentTabKey">
     <slot />
   </el-tabs>
 </template>

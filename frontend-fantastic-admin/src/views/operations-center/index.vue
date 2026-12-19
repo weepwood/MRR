@@ -709,7 +709,7 @@ onMounted(() => loadTab(activeTab.value))
         />
       </template>
     </MrrPageHeader>
-    <MrrSegmentedTabs :key="String(isMaintenance)" :model-value="activeTab" label="运维诊断视图" class="diagnostics-tabs" @update:model-value="selectTab(String($event))">
+    <MrrSegmentedTabs :key="String(isMaintenance)" :model-value="activeTab" label="运维诊断视图" class="diagnostics-tabs" sticky @update:model-value="selectTab(String($event))">
       <el-tab-pane v-if="!isMaintenance" label="运维总览" name="overview">
         <div ref="dashboardRef" class="overview-dashboard" :class="{ 'overview-dashboard--compact': compactDashboard }" :aria-busy="loading.overview">
           <el-alert
@@ -1307,6 +1307,8 @@ onMounted(() => loadTab(activeTab.value))
 }
 
 .diagnostics-tabs {
+  --mrr-segmented-sticky-bg: var(--mrr-card);
+
   padding: var(--mrr-space-3) var(--mrr-card-inset) var(--mrr-card-inset);
   border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-card);

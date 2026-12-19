@@ -79,7 +79,7 @@ function record(event: AuthTestHistoryEvent) {
       </div>
     </dl>
 
-    <MrrSegmentedTabs v-model="activeTab" label="认证接口测试视图" class="test-tabs">
+    <MrrSegmentedTabs v-model="activeTab" label="认证接口测试视图" class="test-tabs" sticky>
       <el-tab-pane name="external" label="外部影像票据">
         <ExternalArchiveTicketTester @record="record" />
       </el-tab-pane>

@@ -9,6 +9,11 @@ import lombok.Data;
 @Data
 public class ArchiveBoxRecordRequest {
 
+    /** 新版编辑表单带回读取时的原始编号，旧调用方可省略。 */
+    private OriginalCodes originalCodes;
+
+    public record OriginalCodes(String bah, String sjh) {}
+
     @Size(max = 64, message = "病案号长度不能超过 64 个字符")
     private String bah;
 

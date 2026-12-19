@@ -220,7 +220,8 @@ public class ScanServiceImpl implements ScanService {
         medicalAccess.requireCurrentWrite("record:edit");
         normalizeStoredCodes(scan);
         if (scan.getBtype()!=null) imageTypes.manual(scan.getId(),scan.getBtype());
-        if (scanMapper.update(scan) > 0) {
+        Scan patch = withoutUnchangedCodes(scan);
+        if (scanMapper.update(patch) > 0) {
             ScanQueryCacheInvalidation.afterCommit(cacheManager);
             // 数据库可能根据新的 BAH/SJH 更新 archive_id，返回持久化后的完整记录。
             return scanMapper.findById(scan.getId());
@@ -447,6 +448,18 @@ public class ScanServiceImpl implements ScanService {
             return 1;
         }
         return Math.min(limit, MAX_LEGACY_QUERY_LIMIT);
+    }
+
+    private Scan withoutUnchangedCodes(Scan scan) {
+        if (scan.getBah() == null && scan.getSjh() == null) return scan;
+        Scan stored = scanMapper.lockCodes(scan.getId());
+        if (stored == null) return scan;
+        Scan patch = new Scan();
+        org.springframework.beans.BeanUtils.copyProperties(scan, patch);
+        // null 表示省略，空串仍可显式清除已有编号。
+        if (MedicalRecordCodeUtils.normalizeOrEmpty(stored.getBah()).equals(scan.getBah())) patch.setBah(null);
+        if (MedicalRecordCodeUtils.normalizeOrEmpty(stored.getSjh()).equals(scan.getSjh())) patch.setSjh(null);
+        return patch;
     }
 
     private void normalizeStoredCodes(Scan scan) {

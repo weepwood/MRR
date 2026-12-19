@@ -2,7 +2,7 @@ import type { ArchiveBoxRecord } from '@/api/modules/archive-boxes'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive, ref } from 'vue'
-import { createArchiveBoxRecord, deleteArchiveBoxRecord, getArchiveBoxGroups, getArchiveBoxRecords, getArchiveBoxSummary, updateArchiveBoxRecord } from '@/api/modules/archive-boxes'
+import { createArchiveBoxRecord, deleteArchiveBoxRecord, getArchiveBoxGroups, getArchiveBoxRecord, getArchiveBoxRecords, getArchiveBoxSummary, updateArchiveBoxRecord } from '@/api/modules/archive-boxes'
 import Page from './index.vue'
 
 const { store, confirm, success } = vi.hoisted(() => ({
@@ -16,6 +16,7 @@ vi.mock('@/api/modules/archive-boxes', () => ({
   createArchiveBoxRecord: vi.fn(),
   deleteArchiveBoxRecord: vi.fn(),
   getArchiveBoxGroups: vi.fn(),
+  getArchiveBoxRecord: vi.fn(),
   getArchiveBoxRecords: vi.fn(),
   getArchiveBoxSummary: vi.fn(),
   updateArchiveBoxRecord: vi.fn(),
@@ -47,7 +48,7 @@ interface State {
   submitting: boolean
   loadRecords: () => Promise<void>
   handleViewChange: (v: string) => void
-  openEdit: (row: ArchiveBoxRecord) => void
+  openEdit: (row: ArchiveBoxRecord) => Promise<void>
   submitForm: () => Promise<void>
   removeRecord: (row: ArchiveBoxRecord) => Promise<void>
 }
@@ -62,6 +63,7 @@ beforeEach(() => {
   store.current = reactive({ sessionEpoch: 1, isSessionVerified: true, canEdit: true })
   confirm.mockReset().mockResolvedValue(undefined)
   success.mockReset()
+  vi.mocked(getArchiveBoxRecord).mockReset().mockImplementation(async id => ({ data: record(id) }))
   vi.mocked(getArchiveBoxRecords).mockReset().mockResolvedValue(result(1))
   vi.mocked(getArchiveBoxGroups).mockReset().mockResolvedValue(groups)
   vi.mocked(getArchiveBoxSummary).mockReset().mockResolvedValue({ data: { totalRecords: 1, totalBoxes: 1, missingCount: 0, abnormalCount: 0 } })
@@ -101,11 +103,30 @@ describe('装箱操作归属', () => {
     expect(vm.loading).toBe(false)
     expect(vm.error).toBe('')
   })
+  it('统计提示不进入装箱编辑请求', async () => {
+    const vm = await setup()
+    vi.mocked(getArchiveBoxRecord).mockResolvedValueOnce({ data: { ...record(1), bah: undefined, sjh: '7674' } })
+    await vm.openEdit({ ...record(1), bah: '00007674', sjh: '7674', suggestedBah: '00007674' })
+    await vm.submitForm()
+    expect(updateArchiveBoxRecord).toHaveBeenCalledWith(1, expect.objectContaining({ bah: undefined, sjh: '7674' }))
+  })
+  it('旧详情迟到和加载失败都不能回填编辑框', async () => {
+    const vm = await setup()
+    const old = deferred<Awaited<ReturnType<typeof getArchiveBoxRecord>>>()
+    vi.mocked(getArchiveBoxRecord).mockReturnValueOnce(old.promise).mockRejectedValueOnce(new Error('synthetic'))
+    const task = vm.openEdit(record(1))
+    await vm.openEdit(record(2))
+    old.resolve({ data: record(1) })
+    await task
+    expect(vm.dialogVisible).toBe(false)
+    await vm.submitForm()
+    expect(updateArchiveBoxRecord).not.toHaveBeenCalled()
+  })
   it('重复保存只写入一次', async () => {
     const vm = await setup()
     const pending = deferred<Awaited<ReturnType<typeof updateArchiveBoxRecord>>>()
     vi.mocked(updateArchiveBoxRecord).mockReturnValue(pending.promise)
-    vm.openEdit(record(1))
+    await vm.openEdit(record(1))
     const a = vm.submitForm()
     const b = vm.submitForm()
     pending.resolve({ data: record(1) })
@@ -126,11 +147,11 @@ describe('装箱操作归属', () => {
     const vm = await setup()
     const pending = deferred<Awaited<ReturnType<typeof updateArchiveBoxRecord>>>()
     vi.mocked(updateArchiveBoxRecord).mockReturnValueOnce(pending.promise)
-    vm.openEdit(record(1))
+    await vm.openEdit(record(1))
     const task = vm.submitForm()
     store.current.sessionEpoch++
     await flushPromises()
-    vm.openEdit(record(2))
+    await vm.openEdit(record(2))
     pending.resolve({ data: record(1) })
     await task
     expect(vm.dialogVisible).toBe(true)
@@ -172,7 +193,7 @@ describe('装箱操作归属', () => {
   })
   it('编辑权限失效后关闭表单，不能保存或确认旧删除', async () => {
     const vm = await setup()
-    vm.openEdit(record(1))
+    await vm.openEdit(record(1))
     store.current.canEdit = false
     await vm.submitForm()
     expect(vm.dialogVisible).toBe(false)
@@ -190,7 +211,7 @@ describe('装箱操作归属', () => {
   })
   it('写入失败后保留表单可重试，正常保存关闭', async () => {
     const vm = await setup()
-    vm.openEdit(record(1))
+    await vm.openEdit(record(1))
     vi.mocked(updateArchiveBoxRecord).mockRejectedValueOnce(new Error('synthetic failure'))
     await vm.submitForm()
     expect(vm.dialogVisible).toBe(true)

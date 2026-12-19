@@ -192,6 +192,9 @@ public interface ScanMapper {
 
     int update(Scan scan);
 
+    @Select("SELECT id, bah, sjh FROM mr_scan WHERE id = #{id} FOR UPDATE")
+    Scan lockCodes(@Param("id") Integer id);
+
     /**
      * 兼容旧接口的有限查询。LIMIT 必须在数据库执行，不能加载全表后再截断。
      */

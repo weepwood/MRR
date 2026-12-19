@@ -38,6 +38,30 @@ public interface ArchiveBoxRecordMapper {
             """)
     int update(ArchiveBoxRecord record);
 
+    @Select("SELECT id, bah, sjh FROM mr_archive_box_record WHERE id = #{id} FOR UPDATE")
+    ArchiveBoxRecord lockCodes(@Param("id") Long id);
+
+    @Update("""
+            UPDATE mr_archive_box_record
+            SET box_no = #{boxNo}, expected_box_no = #{expectedBoxNo}, status = #{status},
+                remark = #{remark}, updated_at = CURRENT_TIMESTAMP
+            WHERE id = #{id}
+            """)
+    int updateDetails(ArchiveBoxRecord record);
+
+    @Select("""
+            SELECT EXISTS (
+                SELECT 1 FROM mr_archive_box_record b JOIN mr_archive a ON a.id = b.archive_id
+                WHERE b.id = #{id} AND (
+                    (b.bah IS NOT NULL AND a.bah IS NOT NULL AND
+                     app.numeric_code_key(b.bah) IS DISTINCT FROM app.numeric_code_key(a.bah))
+                 OR (b.sjh IS NOT NULL AND a.sjh IS NOT NULL AND
+                     app.numeric_code_key(b.sjh) IS DISTINCT FROM app.numeric_code_key(a.sjh))
+                )
+            )
+            """)
+    boolean conflictsWithArchive(@Param("id") Long id);
+
     @Delete("DELETE FROM mr_archive_box_record WHERE id = #{id}")
     int deleteById(@Param("id") Long id);
 

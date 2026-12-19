@@ -817,7 +817,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
                   <span class="sr-only">置顶</span>
                 </span>
               </div>
-              <p v-if="widget.showDescription !== false" class="dashboard-widget__description">
+              <p v-if="widget.showDescription !== false" class="dashboard-widget__description" :title="widget.description">
                 {{ widget.description }}
               </p>
             </div>
@@ -1140,14 +1140,23 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
 }
 
 /*
- * 宽屏下让默认的 6 张卡片（查询卡 2×2 + 5 个快捷入口）随视口伸展铺满首屏：
- * 行高保持 1fr 等高，卡片内容垂直居中，避免三行卡片只占首屏上半部、下方留出近半屏空白。
+ * 宽屏 4 列保持卡片内容高度：行高固定为默认卡片所需（124px），不再用 1fr 与 min-height 拉伸；
+ * 否则跨两行的查询卡会被拉到 360px 以上、其他入口卡也被一并拉高，卡片内部留下大片空白。
  * 旧版带数据组件的布局（has-data-widgets）保持内容高度；中等宽度与窄屏沿用原断点。
  */
 @media (min-width: 1181px) {
   .dashboard-grid:not(.has-data-widgets) {
-    grid-auto-rows: minmax(120px, 1fr);
-    min-height: clamp(360px, 62vh, 640px);
+    grid-auto-rows: 124px;
+  }
+}
+
+/* 1280 左右较窄的 4 列下描述最多两行，避免个别卡片文字多换行撑高整行、破坏等高。 */
+@media (min-width: 1181px) and (max-width: 1400px) {
+  .dashboard-grid:not(.has-data-widgets) .dashboard-widget__description {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    -webkit-line-clamp: 2;
   }
 }
 

@@ -53,10 +53,14 @@ const cards = computed(() => metrics.map((metric) => {
 
 <template>
   <section aria-label="系统当前状态">
-    <MrrSectionCard title="系统当前状态" icon="i-lucide:activity" :description="sampleDescription">
+    <MrrSectionCard title="系统当前状态" icon="i-lucide:activity">
       <template #actions>
         <el-segmented v-model="minutes" :options="windows" aria-label="资源趋势时间范围" />
       </template>
+      <!-- 暂停状态与采样截止时间是实时状态，保留在卡片正文中可见。 -->
+      <p class="current-status-note">
+        {{ sampleDescription }}
+      </p>
       <div class="current-grid">
         <div v-for="card in cards" :key="card.key" class="current-card" role="group" :aria-label="card.label">
           <div class="current-label">
@@ -96,6 +100,13 @@ const cards = computed(() => metrics.map((metric) => {
 </template>
 
 <style scoped>
+.current-status-note {
+  margin: 0 0 var(--mrr-space-3);
+  font-size: var(--mrr-font-size-xs);
+  line-height: 1.45;
+  color: var(--mrr-muted-foreground);
+}
+
 .current-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

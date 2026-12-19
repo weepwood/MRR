@@ -77,7 +77,7 @@ GitHub Actions 不可用时执行：
 ./backend-repo/scripts/verify-archive-refactor.ps1
 ```
 
-脚本会先检查 Flyway 日期时间命名，再执行 Maven 编译、病案服务单元测试；配置数据库连接且本机存在 `psql` 时，还会运行数据库验收 SQL。
+脚本先检查 Flyway 命名、编译及单元测试。数据库连接为空或找不到 `psql` 时返回 2，表示数据库未验证。请在授权隔离副本执行。只读 SQL 检查关键迁移和四类来源，单条语句限时 30 秒。成功退出仅代表诊断完成，仍需人工核对异常计数、外键状态与归属证据。详见[病案身份治理 A/B/C](../../docs/backend/archive-governance-abc.md)。
 
 ### 4. 验证并启用外键全量校验
 

@@ -288,7 +288,6 @@ onBeforeUnmount(() => {
       <template #patients>
         <MrrDataTablePanel
           title="患者列表"
-          description="支持按病案号、姓名、身份证号、科室、病区或床位查询。"
           :count="!loading && !error && !total ? 0 : undefined"
           :loading="loading"
           :result-key="tableData"

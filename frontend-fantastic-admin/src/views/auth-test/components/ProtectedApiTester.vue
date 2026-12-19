@@ -154,7 +154,7 @@ function useCurrentToken() {
       </el-form>
     </MrrSectionCard>
 
-    <MrrSectionCard title="接口响应" description="保留 HTTP 状态、响应头和业务响应体">
+    <MrrSectionCard title="接口响应">
       <template #actions>
         <MrrStatusTag :tone="responseTone(result)" :label="String(result?.status ?? '未发送')" />
       </template>

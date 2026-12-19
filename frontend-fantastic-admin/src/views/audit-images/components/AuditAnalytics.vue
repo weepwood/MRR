@@ -110,7 +110,7 @@ function handleTargetAction(action: string, target: string) {
     </section>
 
     <div class="ranking-grid">
-      <MrrSectionCard class="ranking-card" title="按用户查看" description="查看每位用户的病历访问量">
+      <MrrSectionCard class="ranking-card" title="按用户查看">
         <template #actions>
           <el-tag type="info" effect="plain">可导出</el-tag>
         </template>
@@ -134,7 +134,7 @@ function handleTargetAction(action: string, target: string) {
         </el-table>
       </MrrSectionCard>
 
-      <MrrSectionCard class="ranking-card" title="按病历查看" description="查看每份病历的访问用户">
+      <MrrSectionCard class="ranking-card" title="按病历查看">
         <template #actions>
           <el-tag type="success" effect="plain">可导出</el-tag>
         </template>
@@ -160,10 +160,10 @@ function handleTargetAction(action: string, target: string) {
     </div>
 
     <div class="trend-grid">
-      <MrrChartCard title="用户访问趋势" description="按日期统计筛选范围内的访问次数" :loading="loading" :empty="!analytics.trend.length" empty-description="暂无趋势数据">
+      <MrrChartCard title="用户访问趋势" :loading="loading" :empty="!analytics.trend.length" empty-description="暂无趋势数据">
         <MrrLineChart :categories="trendCategories" :series="trendSeries" y-axis-name="访问次数" unit="次" :show-legend="false" :height="250" />
       </MrrChartCard>
-      <MrrChartCard title="病历访问趋势" description="用于观察病历访问量随时间的变化" :loading="loading" :empty="!analytics.trend.length" empty-description="暂无趋势数据">
+      <MrrChartCard title="病历访问趋势" :loading="loading" :empty="!analytics.trend.length" empty-description="暂无趋势数据">
         <MrrLineChart :categories="trendCategories" :series="trendSeries" y-axis-name="访问次数" unit="次" :show-legend="false" :height="250" />
       </MrrChartCard>
     </div>
@@ -175,7 +175,7 @@ function handleTargetAction(action: string, target: string) {
 .analytics-shell { display: grid; gap: var(--mrr-space-4); }
 .ranking-grid, .trend-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--mrr-space-4); }
 
-/* 排行卡的标题、说明与右侧标签由 MrrSectionCard 提供，与下方图表卡（MrrChartCard）同一字号与留白。 */
+/* 排行卡与下方图表卡共用 MrrSectionCard 标题样式，保持同一字号与留白。 */
 .ranking-card { min-width: 0; }
 .count-cell { display: grid; grid-template-columns: minmax(90px, 1fr) 64px; gap: var(--mrr-space-3); align-items: center; }
 .count-cell b { font-variant-numeric: tabular-nums; text-align: right; }

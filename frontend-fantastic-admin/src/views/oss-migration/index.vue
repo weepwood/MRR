@@ -1537,7 +1537,7 @@ onMounted(() => {
         </div>
       </MrrSectionCard>
 
-      <MrrDataTablePanel title="迁移任务历史" description="分页查看自动迁移及高级任务的执行结果。">
+      <MrrDataTablePanel title="迁移任务历史">
         <template #actions>
           <el-button :icon="Refresh" :loading="loading.jobs" @click="loadJobs">
             刷新任务

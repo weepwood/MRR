@@ -1033,7 +1033,7 @@ onMounted(() => loadTab(activeTab.value))
 
       <el-tab-pane v-if="!isMaintenance && canDiagnose" label="图片来源诊断" name="image">
         <!-- 条件区补标题与说明，与本页其他分区卡同一层级；原来是一张无标题的 el-card，只有三个输入框。 -->
-        <MrrSectionCard title="诊断目标" description="填写病案号、上架号或图片 ID 中的任一项，查看该影像的来源解析与回退过程。">
+        <MrrSectionCard title="诊断目标">
           <el-form :model="imageForm" inline class="diagnosis-form">
             <el-form-item label="病案号">
               <el-input v-model="imageForm.bah" clearable placeholder="输入病案号" />

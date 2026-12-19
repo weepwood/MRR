@@ -11,6 +11,7 @@ function mountCard(props: Record<string, unknown> = {}, slots: Record<string, st
       stubs: {
         'el-card': { template: '<section><header><slot name="header" /></header><slot /></section>' },
         'FaIcon': true,
+        'MrrInfoTip': { props: ['label', 'content'], template: '<button :aria-label="label" :aria-description="content" />' },
       },
       directives: { loading: () => {} },
     },
@@ -21,7 +22,8 @@ describe('mrrChartCard', () => {
   it('用标题语义呈现完整说明并透传根属性', () => {
     const wrapper = mountCard()
     expect(wrapper.find('h2').text()).toBe('扫描趋势')
-    expect(wrapper.find('header').text()).toContain('默认近 90 日，可滚动调整范围')
+    expect(wrapper.find('header').text()).not.toContain('默认近 90 日，可滚动调整范围')
+    expect(wrapper.get('button[aria-label="查看扫描趋势说明"]').attributes('aria-description')).toBe('默认近 90 日，可滚动调整范围')
     expect(wrapper.attributes('data-testid')).toBe('trend-card')
   })
 
@@ -30,8 +32,9 @@ describe('mrrChartCard', () => {
       actions: '<button @click="event => event.target.textContent = \'已刷新\'">刷新</button>',
       summary: '<p class="summary">统计日 64</p>',
     })
-    await wrapper.get('button').trigger('click')
-    expect(wrapper.get('button').text()).toBe('已刷新')
+    const action = wrapper.get('.mrr-section-card__actions button')
+    await action.trigger('click')
+    expect(action.text()).toBe('已刷新')
     expect(wrapper.get('.summary').element.compareDocumentPosition(wrapper.get('.chart-state').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 

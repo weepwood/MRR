@@ -871,7 +871,7 @@ onMounted(() => {
               class="archive-search-card"
               :body-padding="archiveOnly ? 'normal' : 'compact'"
               :title="archiveOnly ? '开始病案核对' : '查找病案'"
-              :description="archiveOnly ? '同一病案号可能对应多次住院，请核对上架号和主档 ID。' : '选择编号类型，查询病案主档及其跨表关系。'"
+              :description="archiveOnly ? '同一病案号可能对应多次住院，请核对上架号和主档 ID。' : undefined"
             >
               <template v-if="archiveOnly && !searchLoading && !searchCompleted && !searchError" #actions>
                 <MrrIllustration variant="archive" class="archive-search-art" />
@@ -902,7 +902,7 @@ onMounted(() => {
                 </el-button>
               </div>
             </MrrSectionCard>
-            <MrrSectionCard v-if="searchLoading || searchCompleted || searchError" body-padding="compact" title="病案主档候选" :description="searchCompleted ? `本次返回 ${searchResults.length} 条，最多 20 条` : '按编号检索后选择病案'">
+            <MrrSectionCard v-if="searchLoading || searchCompleted || searchError" body-padding="compact" title="病案主档候选" :description="searchCompleted ? `本次返回 ${searchResults.length} 条，最多 20 条` : undefined">
               <AppLoading v-if="searchLoading" />
               <AppError v-else-if="searchError" message="病案查询失败，请重试" @retry="searchArchives()" />
               <AppEmpty v-else-if="!searchResults.length" size="compact" :description="searchCompleted ? '当前条件未找到病案主档' : '等待检索'">
@@ -1181,7 +1181,7 @@ onMounted(() => {
                 </section>
               </div>
             </template>
-            <MrrSectionCard v-else-if="!searchLoading" class="archive-start-card" title="病案详情" description="选择病案后在此核对相关信息">
+            <MrrSectionCard v-else-if="!searchLoading" class="archive-start-card" title="病案详情">
               <div class="archive-start-content" role="status">
                 <MrrIllustration v-if="!searchError" :variant="searchCompleted && !searchResults.length ? 'search' : 'archive'" />
                 <span v-else class="archive-start-icon" aria-hidden="true"><FaIcon name="i-lucide:circle-alert" /></span>

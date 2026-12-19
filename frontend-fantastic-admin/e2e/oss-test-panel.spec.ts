@@ -38,7 +38,7 @@ test('OSS标签按需执行有限只读检查并记录摘要', async ({ page }) 
   await expect(page.locator('.el-table__body-wrapper .mrr-status-tag--warning').filter({ hasText: '需关注' })).toBeVisible()
   const history = page.locator('.mrr-section-card').filter({ has: page.getByRole('heading', { name: '本页请求记录', exact: true }) })
   await expect(history).toBeVisible()
-  await expect(history.getByText('最多保留最近 30 条')).toBeVisible()
+  await expect(history.getByRole('button', { name: '查看本页请求记录说明' })).toHaveAttribute('aria-description', /最多保留最近 30 条/)
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 844 })
     await expect.poll(() => history.evaluate((el) => {

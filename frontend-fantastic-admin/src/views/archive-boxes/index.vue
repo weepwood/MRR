@@ -493,7 +493,6 @@ onMounted(refreshAll)
 
     <MrrDataTablePanel
       :title="activeView === 'records' ? '装箱明细' : '箱号列表'"
-      :description="activeView === 'records' ? '一条记录对应一份实体病案' : '点击箱号可查看箱内全部病案'"
       :count="!loading && !error && !resultCount ? 0 : undefined"
       :loading="loading"
       :result-key="activeView === 'records' ? records : boxes"

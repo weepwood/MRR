@@ -393,7 +393,6 @@ onMounted(loadPermissions)
         <MrrSectionCard
           class="matrix-card"
           title="权限矩阵"
-          description="逐项对照各角色的直接授权与继承权限"
           icon="i-lucide:grid-3x3"
         >
           <!-- 图例放进卡头：读表前先知道符号含义，不必滚到表格底部。 -->

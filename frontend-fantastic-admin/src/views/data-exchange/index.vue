@@ -358,7 +358,7 @@ function today() {
 
       <el-tab-pane name="statistics" :label="datasetTabLabel('statistics')">
         <div class="tab-content">
-          <MrrSectionCard title="统计数据条件导出" description="按病案号、上架号、病案类型、日期和综合关键字筛选。">
+          <MrrSectionCard title="统计数据条件导出">
             <MrrFilterBar embedded :focus-ring="false">
               <el-input v-model="statisticsFilters.bah" class="mrr-filter-field--code" clearable aria-label="病案号">
                 <template #prefix>
@@ -417,10 +417,10 @@ function today() {
 
       <el-tab-pane name="archives" :label="datasetTabLabel('archives')">
         <div class="tab-content">
-          <MrrSectionCard title="病案主档条件导出" description="用于审计、核对和迁移前检查，不作为直接回写模板。">
+          <MrrSectionCard title="病案主档条件导出">
             <template #title-suffix>
               <MrrInfoTip label="病案主档导出说明">
-                病案主档只允许导出。导出保留 mr_archive 的历史兼容属性及回填锚点，不表示已经确认的整行统计来源或当前住院事实。禁止直接导入，以免绕过触发器、破坏 archive_id 关联或制造重复上架号。
+                用于审计、核对和迁移前检查，不作为直接回写模板。病案主档只允许导出。导出保留 mr_archive 的历史兼容属性及回填锚点，不表示已经确认的整行统计来源或当前住院事实。禁止直接导入，以免绕过触发器、破坏 archive_id 关联或制造重复上架号。
               </MrrInfoTip>
             </template>
             <MrrFilterBar embedded :focus-ring="false">
@@ -484,7 +484,7 @@ function today() {
 
       <el-tab-pane name="archive-boxes" :label="datasetTabLabel('archive-boxes')">
         <div class="tab-content">
-          <MrrSectionCard title="档案装箱条件导出" description="按病案号、上架号、箱号、状态或备注筛选装箱记录。">
+          <MrrSectionCard title="档案装箱条件导出">
             <MrrFilterBar embedded :focus-ring="false">
               <el-input v-model="archiveBoxFilters.bah" class="mrr-filter-field--code" clearable aria-label="病案号">
                 <template #prefix>
@@ -551,10 +551,10 @@ function today() {
 
       <el-tab-pane name="scan" :label="datasetTabLabel('scan')">
         <div class="tab-content">
-          <MrrSectionCard title="扫描记录条件导出" description="按 ID 升序，每卷最多 100,000 行。每次查询独立；数据有变动时请重新核对。">
+          <MrrSectionCard title="扫描记录条件导出">
             <template #title-suffix>
               <MrrInfoTip label="扫描记录导入说明">
-                浏览器只处理小批量扫描记录。单次最多 100,000 行。三千万级全量迁移仍应使用分卷 CSV、后端流式 COPY、任务暂停恢复、失败重试和主键游标导出，不应通过浏览器上传。
+                按 ID 升序，每卷最多 100,000 行。每次查询独立；数据有变动时请重新核对。浏览器只处理小批量扫描记录。单次最多 100,000 行。三千万级全量迁移仍应使用分卷 CSV、后端流式 COPY、任务暂停恢复、失败重试和主键游标导出，不应通过浏览器上传。
               </MrrInfoTip>
             </template>
             <MrrFilterBar embedded :focus-ring="false">

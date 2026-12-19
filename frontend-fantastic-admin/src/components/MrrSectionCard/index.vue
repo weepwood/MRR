@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
+
 defineOptions({ name: 'MrrSectionCard' })
 
 const props = withDefaults(defineProps<{
@@ -32,15 +34,20 @@ const hasHeader = computed(() => Boolean(
               <FaIcon :name="props.icon" />
             </span>
             <div class="mrr-section-card__copy">
-              <div v-if="props.title || slots['title-suffix']" class="mrr-section-card__title-row">
+              <!-- 说明文字不占用表头下方一行，统一收进标题后的信息图标，悬浮/聚焦/点击查看。 -->
+              <div v-if="props.title || props.description || slots['title-suffix']" class="mrr-section-card__title-row">
                 <h2 v-if="props.title">
                   {{ props.title }}
                 </h2>
+                <MrrInfoTip
+                  v-if="props.description"
+                  class="mrr-section-card__info"
+                  :label="props.title ? `查看${props.title}说明` : '查看说明'"
+                  :content="props.description"
+                  placement="top"
+                />
                 <slot name="title-suffix" />
               </div>
-              <p v-if="props.description">
-                {{ props.description }}
-              </p>
             </div>
           </div>
           <div v-if="slots.actions" class="mrr-section-card__actions">
@@ -136,11 +143,8 @@ const hasHeader = computed(() => Boolean(
   letter-spacing: -0.01em;
 }
 
-.mrr-section-card p {
-  margin: 3px 0 0;
-  font-size: var(--mrr-font-size-xs);
-  line-height: 1.45;
-  color: var(--mrr-muted-foreground);
+.mrr-section-card__info {
+  flex: none;
 }
 
 .mrr-section-card__actions {

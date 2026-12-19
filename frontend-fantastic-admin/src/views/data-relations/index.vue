@@ -646,7 +646,7 @@ onMounted(() => {
       v-if="!archiveFocused"
       class="mrr-workspace-header"
       title="病案工作台"
-      :description="archiveOnly ? '按病案号、上架号或主档 ID 检索，核对影像与关联记录。' : '关联检查、影像完整性观察与修复预览集中查看。'"
+      :description="archiveOnly ? '核对病案影像、文件完整性与关联记录。' : '关联检查、影像完整性观察与修复预览集中查看。'"
     >
       <template v-if="canReadQualitySamples" #actions>
         <MrrWorkspaceSwitch workspace="relations" :current="archiveOnly ? '/archive-workbench' : '/data-relations'" />
@@ -759,17 +759,14 @@ onMounted(() => {
         <div class="archive-stack archive-stack--workspace" :class="{ 'archive-standalone': archiveOnly }" :style="{ '--archive-rail-width': `${railWidth}px` }">
           <div v-if="!archiveFocused" id="archive-search-pane" ref="archiveSearchRegion" class="archive-search-rail" role="region" aria-label="病案检索及候选">
             <MrrSectionCard
+              class="archive-search-card"
               :body-padding="archiveOnly ? 'normal' : 'compact'"
-              :title="archiveOnly ? undefined : '查找病案'"
-              :description="archiveOnly ? undefined : '选择编号类型，查询病案主档及其跨表关系。'"
+              :title="archiveOnly ? '开始病案核对' : '查找病案'"
+              :description="archiveOnly ? '同一病案号可能对应多次住院，请核对上架号和主档 ID。' : '选择编号类型，查询病案主档及其跨表关系。'"
             >
-              <div v-if="archiveOnly" class="archive-lookup-intro">
-                <div>
-                  <h2>开始病案核对</h2>
-                  <p>同一病案号可能对应多次住院，请核对上架号和主档 ID。</p>
-                </div>
-                <MrrIllustration variant="archive" />
-              </div>
+              <template v-if="archiveOnly" #actions>
+                <MrrIllustration variant="archive" class="archive-search-art" />
+              </template>
               <MrrFilterBar embedded labelled :focus-ring="false" :layout="archiveOnly ? 'inline' : 'grid'" class="archive-search-filter">
                 <div class="mrr-filter-field mrr-filter-field--code">
                   <label for="relation-search-type">查询类型</label>
@@ -879,12 +876,15 @@ onMounted(() => {
                       <span v-if="!archiveOnly">登记科室：{{ relationDetail.archive.department || '—' }}</span>
                     </p>
                   </div>
-                  <el-button v-if="archiveFocused" text @click="changeArchive">
-                    <FaIcon name="i-lucide:arrow-left-right" aria-hidden="true" />更换病案
-                  </el-button>
-                  <router-link v-if="hasPermission('record:read') && selectedArchive?.sjh && /^\d{4,}$/.test(selectedArchive.sjh)" class="el-button" :to="{ path: '/archive', query: { sjh: selectedArchive.sjh } }">
-                    浏览影像
-                  </router-link>
+                  <div class="archive-header__actions">
+                    <MrrWorkspaceSwitch v-if="archiveFocused" workspace="relations" current="/archive-workbench" />
+                    <el-button v-if="archiveFocused" text @click="changeArchive">
+                      <FaIcon name="i-lucide:arrow-left-right" aria-hidden="true" />更换病案
+                    </el-button>
+                    <router-link v-if="hasPermission('record:read') && selectedArchive?.sjh && /^\d{4,}$/.test(selectedArchive.sjh)" class="el-button" :to="{ path: '/archive', query: { sjh: selectedArchive.sjh } }">
+                      浏览影像
+                    </router-link>
+                  </div>
                 </div>
                 <div class="archive-task-bar">
                   <nav class="archive-section-nav" aria-label="病案详情分区">
@@ -898,7 +898,6 @@ onMounted(() => {
                       {{ task.label }}
                     </el-button>
                   </nav>
-                  <MrrWorkspaceSwitch v-if="archiveFocused" workspace="relations" current="/archive-workbench" />
                 </div>
               </MrrSectionCard>
 
@@ -1079,11 +1078,6 @@ onMounted(() => {
                 <span v-else class="archive-start-icon" aria-hidden="true"><FaIcon name="i-lucide:circle-alert" /></span>
                 <h3>{{ searchError ? '病案查询未完成' : searchCompleted && !searchResults.length ? '未找到匹配病案' : searchResults.length ? '请选择病案主档' : '开始病案核对' }}</h3>
                 <p>{{ searchError ? '请在检索区重试查询。' : searchCompleted && !searchResults.length ? '检查查询类型与原始编号，或换用其他编号重新查询。' : searchResults.length ? '从检索结果选择对应主档，核对其关联记录。' : '使用病案号、上架号或主档 ID 进行检索。选中病案后即可查看当前权限允许的内容。' }}</p>
-                <div v-if="!searchCompleted && !searchError" class="archive-start-capabilities" aria-label="核对内容">
-                  <span><FaIcon name="i-lucide:git-fork" aria-hidden="true" /> 关联记录</span>
-                  <span><FaIcon name="i-lucide:shield-check" aria-hidden="true" /> 文件完整性</span>
-                  <span v-if="hasPermission('record:read')"><FaIcon name="i-lucide:images" aria-hidden="true" /> 影像核对</span>
-                </div>
               </div>
               <div v-if="mockExamples.length && !searchCompleted && !searchError" class="archive-examples" role="group" aria-label="合成演示病案">
                 <span>合成示例</span>
@@ -1319,6 +1313,17 @@ onMounted(() => {
   justify-content: space-between;
 }
 
+.archive-header__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2);
+  align-items: center;
+}
+
+.archive-header__actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
 h3,
 h4,
 p {
@@ -1410,24 +1415,6 @@ p {
   line-height: 1.65;
   color: var(--mrr-muted-foreground);
   overflow-wrap: anywhere;
-}
-
-.archive-start-capabilities {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--mrr-space-2);
-  justify-content: center;
-}
-
-.archive-start-capabilities span {
-  display: inline-flex;
-  gap: var(--mrr-space-1);
-  align-items: center;
-  padding: var(--mrr-space-1) var(--mrr-space-2);
-  font-size: var(--mrr-font-size-xs);
-  color: var(--mrr-muted-foreground);
-  background: var(--mrr-muted);
-  border-radius: var(--mrr-radius-sm);
 }
 
 .archive-examples {
@@ -1697,37 +1684,17 @@ p {
   }
 }
 
-.archive-standalone .archive-search-rail {
-  width: min(100%, 920px);
-  margin: clamp(var(--mrr-space-5), 8vh, 96px) auto 0;
+.archive-search-card :deep(.mrr-section-card__header) {
+  flex-wrap: nowrap;
 }
 
-.archive-lookup-intro {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--mrr-space-3);
-  align-items: center;
-  margin-bottom: var(--mrr-space-5);
-}
-
-.archive-lookup-intro h2 {
+.archive-search-card :deep(.archive-search-art) {
+  width: 76px;
   margin: 0;
-  font-size: var(--mrr-font-size-title-compact);
-  font-weight: 650;
-}
-
-.archive-lookup-intro p {
-  margin: var(--mrr-space-1) 0 0;
-  color: var(--mrr-muted-foreground);
-}
-
-.archive-lookup-intro :deep(svg) {
-  width: 84px;
-  height: 56px;
 }
 
 .archive-standalone .archive-search-filter .mrr-filter-field--keyword {
-  max-width: 100%;
+  max-width: 420px;
 }
 
 .archive-standalone .archive-search-filter:not(.mrr-filter-bar--narrow) :deep(.mrr-filter-bar__commands) {
@@ -1741,22 +1708,42 @@ p {
 .archive-standalone .archive-examples {
   justify-content: flex-start;
   padding: var(--mrr-space-3) 0 0;
-  margin-top: var(--mrr-space-5);
-  border-top: 1px solid var(--mrr-border);
+  margin-top: 0;
+  border-top: 0;
 }
 
+/* 候选列表按表格行排布，去掉逐条卡片边框，让主档号与上架号纵向对齐。 */
 .archive-standalone .archive-candidates {
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--mrr-space-1);
+  gap: 0;
   max-height: none;
+  margin: calc(-1 * var(--mrr-space-3));
 }
 
 .archive-standalone .archive-candidate {
   grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.6fr) 100px 20px;
   gap: var(--mrr-space-2);
   align-items: center;
-  padding: var(--mrr-space-3);
+  padding: var(--mrr-space-3) var(--mrr-card-inset);
   font-variant-numeric: tabular-nums;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--mrr-border);
+  border-radius: 0;
+}
+
+.archive-standalone .archive-candidate:last-child {
+  border-bottom: 0;
+}
+
+.archive-standalone .archive-candidate[aria-pressed="false"]:hover {
+  background: var(--mrr-control-bg-hover);
+  border-color: var(--mrr-border);
+}
+
+.archive-standalone .archive-candidate[aria-pressed="true"] {
+  background: var(--mrr-tone-primary-soft);
+  border-color: var(--mrr-border);
 }
 
 .archive-standalone .candidate-heading {
@@ -1902,14 +1889,26 @@ p {
   }
 }
 
-@media (max-width: 760px) {
-  .archive-standalone .archive-search-rail {
-    margin-top: 0;
+@media (max-width: 640px) {
+  .archive-search-card :deep(.el-card__header) {
+    position: relative;
   }
 
-  .archive-lookup-intro :deep(svg) {
+  .archive-search-card :deep(.mrr-section-card__heading) {
+    padding-right: 64px;
+  }
+
+  .archive-search-card :deep(.mrr-section-card__actions) {
+    position: absolute;
+    top: var(--mrr-space-3);
+    right: var(--mrr-card-inset-compact);
+    width: auto;
+  }
+}
+
+@media (max-width: 760px) {
+  .archive-search-card :deep(.archive-search-art) {
     width: 56px;
-    height: 40px;
   }
 
   .archive-standalone .archive-candidate {

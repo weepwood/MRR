@@ -238,11 +238,11 @@ const baseWidgetDefinitions: DashboardWidgetDefinition[] = [
 
 // Functional categories are presentation only; permission and navigation stay on each definition.
 const widgetGroups = [
-  { label: '病案业务', color: 'blue', ids: ['archive', 'records', 'patients', 'archive-boxes', 'data-relations', 'audit-images'] },
+  { label: '病案业务', color: 'blue', ids: ['archive', 'records', 'patients', 'archive-boxes', 'audit-images'] },
   { label: '统计分析', color: 'teal', ids: ['statistics', 'statistics-detail'] },
   { label: '系统运维', color: 'amber', ids: ['monitoring', 'status', 'response-analysis'] },
   { label: '日志与审计', color: 'slate', ids: ['logs'] },
-  { label: '数据治理', color: 'indigo', ids: ['oss-migration'] },
+  { label: '数据治理', color: 'indigo', ids: ['data-relations', 'oss-migration'] },
   { label: '系统管理', color: 'purple', ids: ['users', 'permissions', 'settings', 'auth-test'] },
   { label: '帮助与文档', color: 'slate', ids: ['help'] },
 ] as const

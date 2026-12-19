@@ -30,9 +30,8 @@ test.describe('首次登录菜单', () => {
       }
       await group('业务').click()
       await expect(leaf('病案扫描统计')).toBeVisible()
-      await expect(leaf('病案工作台')).toBeVisible()
       await expect(leaf('病案图片访问审计')).toBeVisible({ timeout: 5_000 })
-      for (const name of ['数据表浏览', '历史影像识别', 'OSS 迁移管理']) {
+      for (const name of ['病案工作台', '数据表浏览', '历史影像识别', 'OSS 迁移管理']) {
         await expect(leaf(name)).not.toBeVisible()
       }
       await expect(leaf('数据关系工作台')).toHaveCount(0)
@@ -41,7 +40,7 @@ test.describe('首次登录菜单', () => {
       await group('数据治理').click()
       await expect(leaf('病案扫描统计')).toBeVisible()
       await expect(leaf('数据导入导出')).toBeVisible()
-      for (const [name, path] of [['数据表浏览', '/database-browse'], ['历史影像识别', '/ocr-batches'], ['OSS 迁移管理', '/oss-migration']]) {
+      for (const [name, path] of [['病案工作台', '/archive-workbench'], ['数据表浏览', '/database-browse'], ['历史影像识别', '/ocr-batches'], ['OSS 迁移管理', '/oss-migration']]) {
         await expect(leaf(name!)).toBeVisible()
         await expect(leaf(name!)).toHaveAttribute('href', path!)
       }
@@ -56,6 +55,7 @@ test.describe('首次登录菜单', () => {
 test.describe('业务与治理分组的权限', () => {
   for (const [permission, groupName, item, pathname, denied] of [
     ['log:read', '业务', '病案图片访问审计', '/audit-images', '/database-browse'],
+    ['system:read', '数据治理', '病案工作台', '/data-relations', '/database-browse'],
     ['system:db:browse', '数据治理', '数据表浏览', '/database-browse', '/audit-images'],
     ['record:read', '数据治理', 'OSS 迁移管理', '/oss-migration', '/audit-images'],
     ['ocr:batch-run', '数据治理', '历史影像识别', '/ocr-batches', '/database-browse'],

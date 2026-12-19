@@ -201,10 +201,10 @@ test('独立病案工作台可从菜单打开，且兼容旧数据治理入口',
   await expect(page.getByRole('tab', { name: '关联覆盖', exact: true })).toBeVisible()
   const navigation = page.getByRole('navigation', { name: '次导航' })
   await expect(navigation).toBeVisible()
-  const business = navigation.getByRole('button', { name: '业务', exact: true })
+  const governance = navigation.getByRole('button', { name: '数据治理', exact: true })
   const entry = navigation.getByRole('link', { name: '病案工作台', exact: true })
   if (!await entry.isVisible()) {
-    await business.click()
+    await governance.click()
   }
   await entry.click()
   await expect(page).toHaveURL(/archive-workbench$/)

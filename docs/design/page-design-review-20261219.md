@@ -316,12 +316,12 @@
 
 - 问题：管理概览顶部 `MrrPageHeader` 卡片态高度由内容与令牌决定（2px 描边 + 上下 16px 留白 + 22px 标题 + 7px 间距 + 13px 说明，默认 90.4px），下方 `.dashboard-widget` 行高此前为 104px（≥1401px）/ 116px（1181–1400px）/ 102px（≤1180px 自然高度），与页头卡片相差 13–26px，两行查询卡为 224–248px，首屏上下节奏不一致。
 - 调整（`DashboardWorkspace.vue`，不改页头、不改卡片内容与交互）：
-  - 行高统一复用页头卡片几何令牌 `--mrr-summary-min-height`（默认 90.4px）：`@media (min-width: 761px)` 下默认网格（`:not(.has-data-widgets)`）使用 `grid-auto-rows: minmax(var(--mrr-summary-min-height), auto)`，单行卡片与页头卡片等高，跨两行查询卡为 2 行 + 16px 间距（196.8px）；用 `minmax(..., auto)` 而非固定行高，默认文案恰好落入等高，超长自定义标题/说明或编辑模式工具占位时行高可自然增长，不被 `overflow: hidden` 裁切。删除原 104px / 116px 固定行高规则。
+  - 行高下限取页头实测高度：脚本用 `ResizeObserver` 观察 `.dashboard-header`，把测量值写入网格的 `--dashboard-grid-row-min-height`（首屏测量前退回页头卡片几何令牌 `--mrr-summary-min-height`，默认 90.4px）。`@media (min-width: 761px)` 下仅在页头卡片态（`html[data-page-title-style="card"]`）与默认网格（`:not(.has-data-widgets)`）使用 `grid-auto-rows: minmax(var(--dashboard-grid-row-min-height, var(--mrr-summary-min-height)), auto)`，单行卡片与页头卡片等高，跨两行查询卡为 2 行 + 16px 间距（默认 196.8px）；页头说明因长用户名换行时页头增高，网格行高同步跟随。用 `minmax(..., auto)` 而非固定行高，超长自定义标题/说明或编辑模式工具占位时行高可自然增长，不被 `overflow: hidden` 裁切。删除原 104px / 116px 固定行高规则。
   - 卡片头部纵向留白由 16px 收到 8px（两行说明 65.4px + 16px + 2px 描边 = 83.4px ≤ 90.4px）；查询卡（`has-content` / `is-action`）头部下留白与内容区下留白均收到 4px，196px 内容落入 196.8px 两行轨道。
   - 1181–1400px 窄 4 列（单卡约 215–270px）收紧为图标 36px / 字形 18px / 图文间距 8px / 头部左右留白 8px，使「病案图片访问审计」等 8 字标题保持单行、说明最多两行（`line-clamp: 2` 保留）。
-  - 断点边界：≤760px 页头改为纵向堆叠操作区（实测 131.4px），不再是单行卡片，双列/单列卡片保持原有内容高度（102px / 84px）；启用带图表的数据组件（`has-data-widgets`）时仍由内容决定行高。
+  - 断点与样式边界：≤760px 页头改为纵向堆叠操作区（实测 131.4px），不再是单行卡片，双列/单列卡片保持原有内容高度（102px / 84px）；`pageTitleStyle` 为 `plain` 时页头不是卡片（实测 68.4px），不套用卡片行高节奏，卡片回落自然内容高度（1440px 下约 99.4px / 84px 下限）；启用带图表的数据组件（`has-data-widgets`）时仍由内容决定行高。
 - 实测（Mock 服务端口 9100，默认布局）：1920/1440/1401/1400/1280/1240/1200/1181/1180/1024/900/800/768/761 宽度下 `.dashboard-header` 90.4px，单行卡片 90.4px、查询卡 196.8px，无溢出；390/760/641 下页头 131.4px，卡片保持 102px（双列）/84px（单列，查询卡 229.4px）；明暗主题与经典/暖色主题一致；1440 编辑模式卡片因工具占位自然撑高至 125.3px（不裁切）。
-- 测试同步：`e2e/dashboard-nav-account.spec.ts` 在 ≥1024px 增加卡片高度与 `.dashboard-header` 高度差 ≤1px 的断言；`e2e/dashboard-bento.spec.ts` 高度上限收紧为查询卡 ≤200px、入口卡 ≤100px 并更新注释。
+- 测试同步：`e2e/dashboard-nav-account.spec.ts` 将卡片与 `.dashboard-header` 等高断言覆盖到 `>760px`（含 768px），并新增「长用户名换行使页头增高时卡片行高跟随实测高度」与「`plain` 页头样式不套用卡片行高节奏」两项用例；`e2e/dashboard-bento.spec.ts` 高度上限收紧为查询卡 ≤200px、入口卡 ≤100px 并更新注释。
 - 校验：`vue-tsc`、ESLint、Stylelint 通过；首页与样式门禁单测 6 文件 55 项通过；首页相关 E2E 30 项、视觉规范/页头/圆角/布局相关 E2E 31 项、档案查询与工作台布局相关 E2E 30 项通过。
 
 ### 7.15 影像档案袋卡片头部收敛（2026-12-19）
@@ -329,8 +329,15 @@
 - 问题：首页卡片与页头卡片等高后，影像档案袋（查询卡）头部仍沿用 48px 图标与 16px 标题，并保留与表单字段重复的说明小字「查询并浏览病案影像、缩略图和患者信息。」；卡头与表单、表单与卡片底部之间的留白偏紧（约 4px），在 196.8px 的两行卡片里头部显得抢眼。
 - 调整（`DashboardWorkspace.vue`，仅查询卡，不改其他入口卡）：
   - 卡头图标缩为 32px / 字形 16px（与页头图标同尺寸，各宽度统一），标题字号改用 `--mrr-font-size-md`（14px）。
-  - 查询卡不再渲染 `.dashboard-widget__description`（模板按 `widget.id !== 'archive'` 跳过；组件定义中的说明仍保留给「管理小组件」列表识别模块用途）。
-  - 间距：默认网格下卡头上下留白 8px / 4px，内容区底部留白 4px 并垂直居中表单；≤760px 内容区底部留白由 12px 收到 8px，与卡头下留白一致。
+  - 查询卡不再渲染 `.dashboard-widget__description`（模板统一经 `supportsCardDescription()` 跳过；组件定义中的说明仍保留给「管理小组件」列表识别模块用途）。编辑弹窗对查询卡同步隐藏「组件说明」与「模块说明」，预览也不再展示说明，避免出现保存后不生效的字段。
+  - 间距：默认网格下卡头上下留白 8px / 4px，内容区底部留白 4px 并垂直居中表单；≤760px 内容区底部留白收到 8px（641–760px 原 16px，≤640px 原 12px），与卡头下留白一致。
 - 实测：1440 / 1280 / 1024 / 768 下图标 32px、标题 14px、卡片 196.8px 不变，表单上/下视觉留白约 12.4px / 11.9px（图标上边距 8.5px）；390 下卡片 193px、上下留白 8.5px / 8px；无内容溢出，其他入口卡仍为 90.4px 与页头等高。
 - 测试同步：`e2e/dashboard-bento.spec.ts` 增加查询卡无说明小字、1440 下图标 32px 与标题 14px 的断言。
 - 校验：`vue-tsc`、ESLint、Stylelint 通过；首页、外观、个性化、设计词汇与档案查询相关 E2E 35 项通过。
+
+### 7.16 审查修复（2026-12-20）
+
+- `DashboardWorkspace.vue`：新增 `supportsCardDescription()` 统一收口查询卡说明（模板、编辑表单、预览一致）；网格行高改为页头实测值注入（`--dashboard-grid-row-min-height`，`ResizeObserver` 跟随页头，卸载时断开）；卡片态行高规则加 `html[data-page-title-style="card"]` 限定，`plain` 样式不再强行套用。
+- 测试：`dashboard-nav-account` 覆盖 768px、长用户名换行、`plain` 样式；`dashboard-bento` 增加查询卡编辑弹窗无说明字段断言。
+- 实测：默认卡片态 1440/1024/800/768 页头 90.39px、单行卡片 90.38px、查询卡 196.75px；长用户名换行时 1440 下页头 111.19px、800 下 160.19px，卡片逐一等高；`plain` 样式 1440 下页头 68.39px、卡片 99.39px；≤760px 布局不变。
+- 校验：`vue-tsc`、ESLint、Stylelint 通过；首页与样式门禁单测通过；`dashboard-bento` / `dashboard-nav-account` 17 项、关联首页/外观/页头 E2E 复跑通过。

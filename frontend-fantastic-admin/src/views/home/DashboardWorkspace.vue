@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ComponentPublicInstance } from 'vue'
 import type { DashboardSource } from './dashboard-data'
 import type { DashboardAppearanceMode } from './dashboard-palette'
 import type {
@@ -9,7 +10,7 @@ import type {
 } from './dashboard-widgets'
 import { useWindowSize } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
-import { computed, defineAsyncComponent, nextTick, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import MrrCommandMenu from '@/components/MrrCommandMenu/index.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
@@ -344,6 +345,11 @@ const visibleWidgets = computed(() => {
 })
 
 const welcomeDescription = computed(() => `欢迎回来${userStore.profile?.displayName ? `，${userStore.profile.displayName}` : ''}。`)
+
+// 影像档案袋（查询卡）的说明只保留在组件定义里供「管理小组件」识别用途，卡片与编辑预览均不展示。
+function supportsCardDescription(id: string | undefined) {
+  return id !== 'archive'
+}
 function widgetSource(id: string): DashboardSource | undefined {
   // These two modules are standard navigation entries, even for older stored metric selections.
   return id === 'statistics-detail' ? 'statistics' : undefined
@@ -731,12 +737,45 @@ async function resetDashboard() {
   ElMessage.success('管理概览已恢复默认布局')
 }
 
+/*
+ * 首页卡片与页头卡片等高：CSS 用 --dashboard-grid-row-min-height 作为网格行高下限。
+ * 值取 .dashboard-header 的实测高度，而不是按默认文案推算的固定值——用户名较长、
+ * 页头说明换行或标题样式切换时，页头增高/变矮后网格行高同步跟随。
+ */
+const headerRef = ref<ComponentPublicInstance | null>(null)
+const headerRowHeight = ref<number>()
+const gridRowStyle = computed(() => (headerRowHeight.value ? { '--dashboard-grid-row-min-height': `${headerRowHeight.value}px` } : undefined))
+let headerResizeObserver: ResizeObserver | undefined
+
+function measureHeaderRowHeight() {
+  const el = headerRef.value?.$el as HTMLElement | undefined
+  if (!el) { return }
+  const height = Math.round(el.getBoundingClientRect().height * 100) / 100
+  // 隐藏或过渡中测得 0 时保留上一次实测值，避免行高瞬时塌陷。
+  if (height > 0 && height !== headerRowHeight.value) { headerRowHeight.value = height }
+}
+
+onMounted(() => {
+  measureHeaderRowHeight()
+  const el = headerRef.value?.$el as HTMLElement | undefined
+  if (!el || typeof ResizeObserver === 'undefined') { return }
+  // ResizeObserver 兼容 Chrome 86 基线；同时覆盖窗口缩放与用户名/页头样式切换。
+  headerResizeObserver = new ResizeObserver(measureHeaderRowHeight)
+  headerResizeObserver.observe(el)
+})
+
+onBeforeUnmount(() => {
+  headerResizeObserver?.disconnect()
+  headerResizeObserver = undefined
+})
+
 watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: true, flush: 'sync' })
 </script>
 
 <template>
   <MrrPageShell width="fluid">
     <MrrPageHeader
+      ref="headerRef"
       class="dashboard-header"
       :class="{ 'is-editing': editMode, 'is-managing': managerVisible || editorVisible }"
       title="管理概览"
@@ -769,7 +808,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
       </div>
 
       <!-- TransitionGroup 只用于重排时的位移过渡（FLIP），卡片换位有连续轨迹而不是瞬移。 -->
-      <TransitionGroup v-if="visibleWidgets.length" tag="div" name="dashboard-widget" class="dashboard-grid" :class="{ 'is-editing': editMode, 'has-data-widgets': activeSources.length > 0, 'is-live-dragging': longPressActive }">
+      <TransitionGroup v-if="visibleWidgets.length" tag="div" name="dashboard-widget" class="dashboard-grid" :class="{ 'is-editing': editMode, 'has-data-widgets': activeSources.length > 0, 'is-live-dragging': longPressActive }" :style="gridRowStyle">
         <article
           v-for="widget in visibleWidgets"
           :key="widget.id"
@@ -818,7 +857,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
                 </span>
               </div>
               <!-- 查询卡自带带标签的输入字段，说明文字与表单重复且挤占紧凑卡头，不再渲染。 -->
-              <p v-if="widget.showDescription !== false && widget.id !== 'archive'" class="dashboard-widget__description" :title="widget.description">
+              <p v-if="widget.showDescription !== false && supportsCardDescription(widget.id)" class="dashboard-widget__description" :title="widget.description">
                 {{ widget.description }}
               </p>
             </div>
@@ -967,14 +1006,14 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
         <el-form-item label="组件名称">
           <el-input v-model="editorForm.title" maxlength="30" show-word-limit />
         </el-form-item>
-        <el-form-item label="组件说明">
+        <el-form-item v-if="supportsCardDescription(editingWidgetId)" label="组件说明">
           <el-input v-model="editorForm.description" type="textarea" :rows="4" maxlength="120" show-word-limit word-limit-position="outside" />
         </el-form-item>
         <el-form-item label="组件大小">
           <el-segmented v-model="editorForm.size" aria-label="组件大小" :options="sizeOptions" />
         </el-form-item>
         <el-form-item label="展示内容">
-          <el-checkbox v-model="editorForm.showDescription">
+          <el-checkbox v-if="supportsCardDescription(editingWidgetId)" v-model="editorForm.showDescription">
             模块说明
           </el-checkbox>
           <el-checkbox v-model="editorForm.compact">
@@ -994,7 +1033,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
         <div class="widget-editor-preview" :class="`dashboard-widget--color-${editorForm.backgroundColor}`" :style="widgetAppearanceStyle(editorForm.color, editorForm.backgroundColor, editingWidgetId, editorBackgroundChanged ? { ...appearance, mode: 'custom' } : appearance)">
           <span class="widget-manager-item__icon"><FaIcon :name="definitionsById.get(editingWidgetId)?.icon || 'i-lucide:layout-grid'" /></span>
           <strong>{{ editorForm.title }}</strong>
-          <p v-if="editorForm.showDescription">
+          <p v-if="editorForm.showDescription && supportsCardDescription(editingWidgetId)">
             {{ editorForm.description }}
           </p>
           <DashboardDataContent v-if="editorSource && editorForm.metricKeys.length" :source="editorSource" :state="dataStates[editorSource]" :size="editorForm.size" :metric-keys="editorForm.metricKeys" :show-chart="editorForm.showChart" preview />
@@ -1142,29 +1181,30 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
 
 /*
  * 首页默认网格的单行高度与顶部页头卡片（MrrPageHeader 卡片态）等高：
- * 复用页头卡片的几何令牌 --mrr-summary-min-height（2px 描边 + 上下 16px 留白 + 标题/说明行高，默认 90.4px），
+ * 行高下限取页头实测高度 --dashboard-grid-row-min-height（脚本用 ResizeObserver 跟随 .dashboard-header 注入；
+ * 首屏测量前退回卡片态几何令牌 --mrr-summary-min-height，2px 描边 + 上下 16px 留白 + 标题/说明行高，默认 90.4px），
  * 让第一行卡片与页头卡片共用同一条水平节奏；跨两行的查询卡为 2 行 + 间距（默认 196.8px）。
- * 仅在页头为单行卡片态（>760px）且未启用带图表的数据组件时生效：≤760px 页头纵向堆叠操作区，
- * 双列/单列保持内容高度；has-data-widgets 仍由图表内容决定行高。
- * 用 minmax(..., auto) 而非固定行高：默认文案恰好落入页头等高，超长自定义标题/说明可自然撑高，不被裁切。
+ * 页头说明因长用户名换行时页头增高，网格随之同步；超长自定义标题/说明由 minmax(..., auto) 自然撑高，不被裁切。
+ * 仅在页头为卡片态（html[data-page-title-style="card"]，默认）、单行宽度（>760px）且未启用带图表的数据组件时生效：
+ * ≤760px 页头纵向堆叠操作区，plain 页头样式不是卡片，两者与 has-data-widgets 一样保持内容高度。
  */
 @media (min-width: 761px) {
-  .dashboard-grid:not(.has-data-widgets) {
-    grid-auto-rows: minmax(var(--mrr-summary-min-height), auto);
+  html[data-page-title-style="card"] .dashboard-grid:not(.has-data-widgets) {
+    grid-auto-rows: minmax(var(--dashboard-grid-row-min-height, var(--mrr-summary-min-height)), auto);
   }
 
-  /* 等高后单卡 90.4px：头部纵向留白由 16px 收到 8px，两行说明（65.4px）仍完整容纳。 */
-  .dashboard-grid:not(.has-data-widgets) .dashboard-widget__header {
+  /* 卡片态单卡与页头等高（默认 90.4px）：头部纵向留白由 16px 收到 8px，两行说明（65.4px）仍完整容纳。 */
+  html[data-page-title-style="card"] .dashboard-grid:not(.has-data-widgets) .dashboard-widget__header {
     padding-top: var(--mrr-space-2);
     padding-bottom: var(--mrr-space-2);
   }
 
   /* 查询卡跨两行：头部与表单间距收到 4px，196px 内容落入 196.8px 的两行轨道。 */
-  .dashboard-grid:not(.has-data-widgets) .dashboard-widget.has-content .dashboard-widget__header {
+  html[data-page-title-style="card"] .dashboard-grid:not(.has-data-widgets) .dashboard-widget.has-content .dashboard-widget__header {
     padding-bottom: var(--mrr-space-1);
   }
 
-  .dashboard-grid:not(.has-data-widgets) .dashboard-widget.is-action .dashboard-widget__content {
+  html[data-page-title-style="card"] .dashboard-grid:not(.has-data-widgets) .dashboard-widget.is-action .dashboard-widget__content {
     padding-bottom: var(--mrr-space-1);
   }
 }

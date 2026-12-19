@@ -32,12 +32,12 @@ import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrIllustration from '@/components/MrrIllustration/index.vue'
 import MrrResizeHandle from '@/components/MrrResizeHandle/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import MrrSegmentedTabs from '@/components/MrrSegmentedTabs/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import MrrWorkspaceSwitch from '@/components/MrrWorkspaceSwitch/index.vue'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { formatDateTime } from '@/utils/display-format'
-import { handleContentTabKey } from '@/utils/segmented-tabs'
 import { hasPermission } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
@@ -64,6 +64,7 @@ const detailLoading = ref(false)
 const checking = ref(false)
 const previewLoading = ref(false)
 const activeTab = ref(props.archiveOnly ? 'archive' : 'overview')
+const detailRecordTab = ref('statistics')
 const overview = ref<DataRelationOverview | null>(null)
 const qualitySummary = ref<DataQualitySummary | null>(null)
 const issues = ref<DataQualityIssue[]>([])
@@ -710,7 +711,7 @@ onMounted(() => {
       规则检查 · {{ formatDateTime(latestRun.completedAt ?? latestRun.completed_at ?? latestRun.startedAt ?? latestRun.started_at) }}
       <span>覆盖率不含未知项，规则计数可能重复。</span>
     </p>
-    <el-tabs v-if="!archiveOnly || canReadQualitySamples" v-model="activeTab" class="workbench-tabs" :class="{ 'workbench-tabs--archive-only': archiveOnly }" @keydown="handleContentTabKey">
+    <MrrSegmentedTabs v-if="!archiveOnly || canReadQualitySamples" v-model="activeTab" label="病案工作台视图" class="workbench-tabs" :class="{ 'workbench-tabs--archive-only': archiveOnly }">
       <el-tab-pane v-if="!archiveOnly" label="关联覆盖" name="overview">
         <AppLoading v-if="overviewLoading && !overview" type="card" :cols="3" />
         <div v-else v-loading="overviewLoading" class="overview-stack">
@@ -1000,8 +1001,8 @@ onMounted(() => {
               </MrrSectionCard>
 
               <section v-show="showArchiveRecords" :data-archive-section="archiveOnly ? undefined : 'records'" :tabindex="archiveOnly ? undefined : -1" class="mrr-focus-surface" aria-label="关联记录分区">
-                <el-tabs class="detail-tabs" type="border-card" @keydown="handleContentTabKey">
-                  <el-tab-pane :label="`统计记录 (${relationDetail.statistics.length})`">
+                <MrrSegmentedTabs v-model="detailRecordTab" label="关联记录视图" class="detail-tabs">
+                  <el-tab-pane name="statistics" :label="`统计记录 (${relationDetail.statistics.length})`">
                     <el-table :data="relationDetail.statistics" max-height="420">
                       <el-table-column v-bind="tableSequenceColumn()" />
                       <el-table-column prop="id" label="ID" width="90" />
@@ -1013,7 +1014,7 @@ onMounted(() => {
                       <el-table-column prop="pages" label="登记页数" width="90" />
                     </el-table>
                   </el-tab-pane>
-                  <el-tab-pane label="患者住院记录">
+                  <el-tab-pane name="patients" label="患者住院记录">
                     <MrrSectionCard title="患者外键关联" :description="linkedPatient ? '按 archive_id 精确读取；外键存在不等于权威材料或访问授权已核实。' : '不会使用同病案号样本补齐正式关联。'">
                       <p v-if="!linkedPatient" class="mrr-muted-text" role="status">
                         {{ patientLinkLabel === '未关联' ? '尚无患者外键关联' : patientLinkLabel === '关联冲突' ? '患者外键关联存在冲突，未选择任何患者记录' : '当前服务未提供可确认的外键关联状态' }}
@@ -1048,7 +1049,7 @@ onMounted(() => {
                       </el-table>
                     </MrrSectionCard>
                   </el-tab-pane>
-                  <el-tab-pane :label="`装箱记录 (${relationDetail.boxes.length})`">
+                  <el-tab-pane name="boxes" :label="`装箱记录 (${relationDetail.boxes.length})`">
                     <el-table :data="relationDetail.boxes" max-height="420">
                       <el-table-column v-bind="tableSequenceColumn()" />
                       <el-table-column prop="id" label="ID" width="90" />
@@ -1059,7 +1060,7 @@ onMounted(() => {
                       <el-table-column prop="remark" label="备注" min-width="180" show-overflow-tooltip />
                     </el-table>
                   </el-tab-pane>
-                  <el-tab-pane :label="`扫描样本 (${relationDetail.scanSamples.length})`">
+                  <el-tab-pane name="scan" :label="`扫描样本 (${relationDetail.scanSamples.length})`">
                     <el-table :data="relationDetail.scanSamples" max-height="420">
                       <el-table-column v-bind="tableSequenceColumn()" />
                       <el-table-column prop="id" label="ID" width="100" />
@@ -1070,7 +1071,7 @@ onMounted(() => {
                       <el-table-column prop="hasOss" label="OSS 地址" width="100" />
                     </el-table>
                   </el-tab-pane>
-                </el-tabs>
+                </MrrSegmentedTabs>
               </section>
             </template>
             <MrrSectionCard v-else-if="!searchLoading" class="archive-start-card" title="病案详情" description="选择病案后在此核对相关信息">
@@ -1232,7 +1233,7 @@ onMounted(() => {
           </section>
         </div>
       </el-tab-pane>
-    </el-tabs>
+    </MrrSegmentedTabs>
 
     <MrrDrawer v-model="previewVisible" :footer="false" :destroy-on-close="false" title="只读修复预览" size="min(520px, 100%)">
       <div v-loading="previewLoading" class="preview-content">
@@ -1357,7 +1358,8 @@ p {
   display: none;
 }
 
-.workbench-tabs :deep(.el-tabs__content) {
+.workbench-tabs > :deep(.el-tabs__content) {
+  padding-top: var(--mrr-space-4);
   overflow: visible;
 }
 
@@ -1608,7 +1610,14 @@ p {
 }
 
 .detail-tabs {
+  padding: var(--mrr-card-inset);
+  background: var(--mrr-card);
+  border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-card);
+}
+
+.detail-tabs > :deep(.el-tabs__content) {
+  padding-top: var(--mrr-space-4);
 }
 
 .preview-content pre {
@@ -1807,31 +1816,52 @@ p {
 }
 
 .archive-standalone .archive-section-nav {
-  gap: var(--mrr-space-3);
-  padding: 0;
+  --archive-nav-inset: 3px;
+  --archive-nav-radius: var(--mrr-radius-lg);
+  --archive-nav-inner-radius: max(0px, calc(var(--archive-nav-radius) - var(--archive-nav-inset)));
+
+  flex-wrap: nowrap;
+  gap: 0;
+  width: max-content;
+  max-width: 100%;
+  padding: var(--archive-nav-inset);
   margin: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--mrr-segmented-track);
   border: 0;
+  border-radius: var(--archive-nav-radius);
+}
+
+.archive-standalone .archive-section-nav::-webkit-scrollbar {
+  display: none;
 }
 
 .archive-standalone .archive-section-nav :deep(.el-button) {
-  position: relative;
-  padding-inline: var(--mrr-space-2);
+  flex: none;
+  height: 30px;
+  padding: 0 0.9em;
   font-size: var(--mrr-font-size-md);
+  font-weight: 500;
+  color: var(--mrr-muted-foreground);
+  background: transparent;
+  border: 0;
+  border-radius: var(--archive-nav-inner-radius);
 }
 
-.archive-standalone .archive-section-nav :deep([aria-pressed="true"]) {
-  font-weight: var(--mrr-font-weight-label);
-  color: var(--mrr-tone-primary-ink);
+.archive-standalone .archive-section-nav :deep(.el-button:hover),
+.archive-standalone .archive-section-nav :deep(.el-button:focus-visible) {
+  color: var(--mrr-muted-foreground);
+  background: transparent;
 }
 
-.archive-standalone .archive-section-nav :deep([aria-pressed="true"]::after) {
-  position: absolute;
-  right: var(--mrr-space-2);
-  bottom: calc(-1 * var(--mrr-space-1));
-  left: var(--mrr-space-2);
-  height: 2px;
-  content: "";
-  background: currentcolor;
+.archive-standalone .archive-section-nav :deep([aria-pressed="true"]),
+.archive-standalone .archive-section-nav :deep([aria-pressed="true"]:hover),
+.archive-standalone .archive-section-nav :deep([aria-pressed="true"]:focus-visible) {
+  font-weight: 500;
+  color: var(--mrr-card-foreground);
+  background: var(--mrr-segmented-selection);
+  box-shadow: 0 0 0 0.5px var(--mrr-border), 0 1px 2px rgb(0 0 0 / 12%);
 }
 
 .archive-standalone .relation-count-grid {
@@ -1902,30 +1932,16 @@ p {
     padding-inline: var(--mrr-card-inset-compact);
   }
 
-  .archive-standalone .archive-section-nav {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
-    gap: var(--mrr-space-1);
-    width: 100%;
-  }
-
   .archive-standalone .archive-task-bar {
-    justify-content: center;
+    justify-content: flex-start;
     padding-block: var(--mrr-space-2);
-  }
-
-  .archive-standalone .archive-section-nav :deep(.el-button) {
-    min-height: 44px;
-  }
-
-  .archive-standalone .archive-section-nav :deep([aria-pressed="true"]::after) {
-    bottom: 0;
   }
 }
 
 @media (max-width: 480px) {
-  .archive-standalone .archive-section-nav {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .archive-standalone .archive-section-nav :deep(.el-button) {
+    padding-inline: 0.5em;
+    font-size: var(--mrr-font-size-xs);
   }
 }
 </style>

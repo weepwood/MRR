@@ -236,3 +236,15 @@
   - 排查全站卡片与分区头部，把「左侧标题 + 说明 / 右侧操作或状态」的 `align-items: flex-start` 统一改为 `center`：权限管理角色卡 `.role-header`（「编辑」按钮）与编辑弹窗 `.editor-heading`、病案工作台关系覆盖卡 `.relation-card__header`（状态标签）、UI 组件展厅 `.gallery-card-header`、接口响应分析 `.section-heading`（显示范围下拉）、患者导入弹窗 `.section-heading`（下载模板按钮）、系统设置开发者模式 `.trusted-sources-heading`（提示标签）与科室档案袋配色 `.department-theme-header`（操作按钮组）。
   - 保留列表行级顶部对齐（运维诊断中心 `.issue-row`、服务可用性 `.status-event`、认证测试台 `.check-row` / `.check-item` 等）：右侧状态或按钮与左侧首行标题对齐，属于多行列表项的有意排版，不属于卡片头部错位。
 - 校验：`e2e/page-header-style.spec.ts` 的「所有后台页头采用相同尺寸和左右边界」新增断言：带 `#actions` 的页头在桌面宽度下与 `.mrr-page-header__main` 同排且垂直中心偏差 ≤1px；`vue-tsc`、ESLint、Stylelint 通过；相关区域单测 32 文件 276 项通过；页头、权限、设置、监控、组件库、运维与病案工作台相关 E2E 99 项通过（2 + 42 + 55）。
+
+### 7.8 页内切换统一为分段页签（2026-12-19）
+
+- 问题：页面内视图切换同时存在四种形态——设置页与组件展厅的分段页签 `MrrSegmentedTabs`、6 处原生下划线/边框卡片 `el-tabs`（认证测试台、患者分析、数据关系外层与内层、运维诊断、OSS 迁移记录）、数据导入导出的大号全宽 `el-segmented block`、独立病案工作台的按钮式下划线分区导航，视觉语言割裂。
+- 统一结论：**页面级内容视图切换统一使用标准高度分段页签 `MrrSegmentedTabs`**（分段轨道 + 移动白色底板，与设置页、组件展厅同一语言），保留各页面原类名与 `role="tablist"` / `aria-selected` / Home·End 键盘契约；跨路由或页头级工作区切换保持页头分段控件（`MrrWorkspaceSwitch` / `el-segmented`）；表单、工具栏、弹窗内的单值选择（显示方式、时间范围、筛选模式、打印设置等）继续使用 `el-segmented`，语义是单选而非页签。
+- 改动：
+  - 认证测试台 `.test-tabs`、患者分析 `.detail-tabs`、运维诊断 `.diagnostics-tabs`、OSS 迁移记录 `.workspace-tabs`、病案工作台外层 `.workbench-tabs` 与内层 `.detail-tabs` 改用 `MrrSegmentedTabs`；内层「关联记录」页签补齐 `name`（`statistics/patients/boxes/scan`）并改为卡片包裹；各页内容区统一补 `padding-top: var(--mrr-space-4)`；窄屏（≤600/720px）页签项缩小字号与内边距，轨道内横向滚动，不撑开页面。
+  - 数据导入导出：移除页头下大号全宽 `block` 分段，改用 `MrrSegmentedTabs`（`.dataset-tabs`）承载患者信息 / 统计 / 病案主档 / 档案装箱 / 扫描记录，保留 `route.query.dataset` 双向同步与 `normalizeTab` 白名单。
+  - 独立病案工作台分区导航 `.archive-section-nav`：保留下划线按钮语义（`el-button`、`aria-pressed`、`focusArchiveSection` 滚动定位）但改为同款分段轨道样式（30px 高、`0.9em` 内边距、选中白色底板 + 细边阴影）；≤480px 收紧字号与内边距，320px 下各分区可完整显示不横向溢出。
+- 保留：页头工作区切换（`MrrWorkspaceSwitch`、运维诊断中心 `data-workspace-switch="operations"`、病案核对/关系总览）、表格/筛选工具栏内 `el-segmented`（装箱查看方式、普查类型、对账来源等）、打印工作室设置分区（密集工具面板内的单选式分区，非页面级视图切换）。
+- 同步测试：`e2e/content-tabs-keyboard.spec.ts` 新增 `/data-exchange` 用例，并断言所有页面级页签根节点带 `mrr-segmented-tabs` 类；`archive-workbench-header.spec.ts` 窄屏导航无溢出断言在 320px 下继续通过。
+- 校验：`vue-tsc`、ESLint、Stylelint 通过；相关区域单测 41 文件 420 项通过（含 `component-ownership.test.ts` 页签归属门禁）；受影响 E2E 共 156 项通过（44 + 105 + 6 + 1 重跑）。

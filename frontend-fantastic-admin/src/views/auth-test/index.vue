@@ -4,8 +4,8 @@ import { computed, ref } from 'vue'
 import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
+import MrrSegmentedTabs from '@/components/MrrSegmentedTabs/index.vue'
 import { useUserStore } from '@/store/modules/user'
-import { handleContentTabKey } from '@/utils/segmented-tabs'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 import ExternalArchiveTicketTester from './components/ExternalArchiveTicketTester.vue'
 import JwtLoginTester from './components/JwtLoginTester.vue'
@@ -79,7 +79,7 @@ function record(event: AuthTestHistoryEvent) {
       </div>
     </dl>
 
-    <el-tabs v-model="activeTab" class="test-tabs" @keydown="handleContentTabKey">
+    <MrrSegmentedTabs v-model="activeTab" label="认证接口测试视图" class="test-tabs">
       <el-tab-pane name="external" label="外部影像票据">
         <ExternalArchiveTicketTester @record="record" />
       </el-tab-pane>
@@ -124,7 +124,7 @@ function record(event: AuthTestHistoryEvent) {
           </el-table>
         </MrrSectionCard>
       </el-tab-pane>
-    </el-tabs>
+    </MrrSegmentedTabs>
   </MrrPageShell>
 </template>
 
@@ -193,7 +193,8 @@ function record(event: AuthTestHistoryEvent) {
   }
 }
 
-.test-tabs :deep(.el-tabs__content) {
+.test-tabs > :deep(.el-tabs__content) {
+  padding-top: var(--mrr-space-4);
   overflow: visible;
 }
 </style>

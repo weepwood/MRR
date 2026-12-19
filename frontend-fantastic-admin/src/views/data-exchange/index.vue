@@ -18,6 +18,7 @@ import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import MrrSegmentedTabs from '@/components/MrrSegmentedTabs/index.vue'
 import { useUserStore } from '@/store/modules/user'
 import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import useAuth from '@/utils/composables/useAuth'
@@ -38,7 +39,7 @@ const canReadRecords = computed(() => auth('record:read'))
 const canReadStatistics = computed(() => auth('statistics:read'))
 const activeTab = ref<ExchangeTab>(normalizeTab(route.query.dataset))
 
-/* 数据集切换使用分段控件；选项顺序与后端支持的数据集保持一致。 */
+/* 数据集切换使用分段页签；选项顺序与后端支持的数据集保持一致。 */
 const datasetTabs: { label: string, value: ExchangeTab }[] = [
   { label: '患者信息', value: 'patients' },
   { label: '统计数据', value: 'statistics' },
@@ -164,6 +165,15 @@ function normalizeTab(value: unknown): ExchangeTab {
   const supported: ExchangeTab[] = ['patients', 'statistics', 'archives', 'archive-boxes', 'scan']
   const normalized = Array.isArray(value) ? value[0] : value
   return supported.includes(normalized as ExchangeTab) ? normalized as ExchangeTab : 'patients'
+}
+
+function datasetTabLabel(value: ExchangeTab) {
+  return datasetTabs.find(tab => tab.value === value)?.label ?? value
+}
+
+function selectDatasetTab(value: string | number) {
+  const next = normalizeTab(value)
+  if (next !== activeTab.value) { activeTab.value = next }
 }
 
 function compactParams(source: Record<string, unknown>) {
@@ -300,303 +310,306 @@ function today() {
       </template>
     </MrrPageHeader>
 
-    <el-segmented
-      v-model="activeTab"
-      class="dataset-switch"
-      size="large"
-      :options="datasetTabs"
-      block
-      aria-label="数据集切换"
-    />
+    <MrrSegmentedTabs :model-value="activeTab" label="数据集切换" class="dataset-tabs" @update:model-value="selectDatasetTab">
+      <el-tab-pane name="patients" :label="datasetTabLabel('patients')">
+        <div class="tab-content">
+          <MrrSectionCard title="患者数据条件导出" description="导出字段与患者导入模板保持一致，可在本页面重新校验和导入。">
+            <MrrFilterBar embedded :focus-ring="false">
+              <el-input v-model="patientFilters.keyword" class="mrr-filter-field--keyword" clearable aria-label="病案号 / 姓名 / 身份证号 / 科室" placeholder="病案号 / 姓名 / 身份证号 / 科室" />
+              <template #actions>
+                <MrrFilterActionButton action="reset" @click="resetPatientFilters">
+                  重置
+                </MrrFilterActionButton>
+              </template>
+              <template #business>
+                <el-button
+                  type="primary"
+                  plain
+                  :icon="Download"
+                  :loading="exporting.patients"
+                  :disabled="!canReadRecords"
+                  @click="exportDataset('patients')"
+                >
+                  导出 CSV
+                </el-button>
+              </template>
+            </MrrFilterBar>
+            <VolumeReceipt v-if="activeTab === 'patients' && volume !== undefined" :receipt="volume" :disabled="!!exporting[activeTab] || !canExport" @next="exportDataset(activeTab, true)" />
+          </MrrSectionCard>
 
-    <div v-show="activeTab === 'patients'" class="tab-content">
-      <MrrSectionCard title="患者数据条件导出" description="导出字段与患者导入模板保持一致，可在本页面重新校验和导入。">
-        <MrrFilterBar embedded :focus-ring="false">
-          <el-input v-model="patientFilters.keyword" class="mrr-filter-field--keyword" clearable aria-label="病案号 / 姓名 / 身份证号 / 科室" placeholder="病案号 / 姓名 / 身份证号 / 科室" />
-          <template #actions>
-            <MrrFilterActionButton action="reset" @click="resetPatientFilters">
-              重置
-            </MrrFilterActionButton>
-          </template>
-          <template #business>
-            <el-button
-              type="primary"
-              plain
-              :icon="Download"
-              :loading="exporting.patients"
-              :disabled="!canReadRecords"
-              @click="exportDataset('patients')"
-            >
-              导出 CSV
-            </el-button>
-          </template>
-        </MrrFilterBar>
-        <VolumeReceipt v-if="activeTab === 'patients' && volume !== undefined" :receipt="volume" :disabled="!!exporting[activeTab] || !canExport" @next="exportDataset(activeTab, true)" />
-      </MrrSectionCard>
-
-      <DatasetImportPanel
-        v-if="canImport"
-        dataset="patients"
-        :active="activeTab === 'patients'"
-        title="患者数据导入"
-        description="复用患者管理已经验证的两步导入服务；文件内和数据库内完全重复行会自动跳过。"
-        :fields="patientFields"
-        max-file-size="单文件不超过 20 MB"
-      />
-      <MrrSectionCard v-else title="患者数据字段" description="当前账号只能导出；以下为导出文件包含的字段。">
-        <div class="mrr-field-grid">
-          <div v-for="field in patientFields" :key="field.name" class="mrr-field-item">
-            <code>{{ field.name }}</code><span>{{ field.description }}</span>
-          </div>
-        </div>
-      </MrrSectionCard>
-    </div>
-
-    <div v-show="activeTab === 'statistics'" class="tab-content">
-      <MrrSectionCard title="统计数据条件导出" description="按病案号、上架号、病案类型、日期和综合关键字筛选。">
-        <MrrFilterBar embedded :focus-ring="false">
-          <el-input v-model="statisticsFilters.bah" class="mrr-filter-field--code" clearable aria-label="病案号">
-            <template #prefix>
-              <span class="mrr-filter-prefix" aria-hidden="true">病案号</span>
-            </template>
-          </el-input>
-          <el-input v-model="statisticsFilters.sjh" class="mrr-filter-field--code" clearable aria-label="上架号">
-            <template #prefix>
-              <span class="mrr-filter-prefix" aria-hidden="true">上架号</span>
-            </template>
-          </el-input>
-          <el-input v-model="statisticsFilters.type" clearable aria-label="病案类型" placeholder="病案类型" />
-          <el-input v-model="statisticsFilters.keyword" class="mrr-filter-field--keyword" clearable aria-label="患者、科室、设备或负责人" placeholder="患者、科室、设备或负责人" />
-          <el-date-picker
-            v-model="statisticsDateRange" class="mrr-filter-field--range"
-            aria-label="日期范围"
-            type="daterange"
-            :popper-options="rangePickerPopperOptions"
-            value-format="YYYY-MM-DD"
-            range-separator="至"
-            start-placeholder="开始日期"
-            end-placeholder="结束日期"
+          <DatasetImportPanel
+            v-if="canImport"
+            dataset="patients"
+            :active="activeTab === 'patients'"
+            title="患者数据导入"
+            description="复用患者管理已经验证的两步导入服务；文件内和数据库内完全重复行会自动跳过。"
+            :fields="patientFields"
+            max-file-size="单文件不超过 20 MB"
           />
-          <template #actions>
-            <MrrFilterActionButton action="reset" @click="resetStatisticsFilters">
-              重置
-            </MrrFilterActionButton>
-          </template>
-          <template #business>
-            <el-button
-              type="primary"
-              plain
-              :icon="Download"
-              :loading="exporting.statistics"
-              :disabled="!canReadStatistics"
-              @click="exportDataset('statistics')"
-            >
-              导出 CSV
-            </el-button>
-          </template>
-        </MrrFilterBar>
-        <VolumeReceipt v-if="activeTab === 'statistics' && volume !== undefined" :receipt="volume" :disabled="!!exporting[activeTab] || !canExport" @next="exportDataset(activeTab, true)" />
-      </MrrSectionCard>
-
-      <DatasetImportPanel
-        v-if="canImport"
-        dataset="statistics"
-        :active="activeTab === 'statistics'"
-        title="统计数据导入"
-        description="非空上架号命中现有记录时更新；无上架号记录按完整业务字段精确去重，并由触发器同步病案主档。"
-        :fields="statisticsFields"
-        max-file-size="单文件不超过 50 MB"
-      />
-    </div>
-
-    <div v-show="activeTab === 'archives'" class="tab-content">
-      <MrrSectionCard title="病案主档条件导出" description="用于审计、核对和迁移前检查，不作为直接回写模板。">
-        <template #title-suffix>
-          <MrrInfoTip label="病案主档导出说明">
-            病案主档只允许导出。导出保留 mr_archive 的历史兼容属性及回填锚点，不表示已经确认的整行统计来源或当前住院事实。禁止直接导入，以免绕过触发器、破坏 archive_id 关联或制造重复上架号。
-          </MrrInfoTip>
-        </template>
-        <MrrFilterBar embedded :focus-ring="false">
-          <el-input v-model="archiveFilters.bah" class="mrr-filter-field--code" clearable aria-label="病案号">
-            <template #prefix>
-              <span class="mrr-filter-prefix" aria-hidden="true">病案号</span>
-            </template>
-          </el-input>
-          <el-input v-model="archiveFilters.sjh" class="mrr-filter-field--code" clearable aria-label="上架号">
-            <template #prefix>
-              <span class="mrr-filter-prefix" aria-hidden="true">上架号</span>
-            </template>
-          </el-input>
-          <el-input v-model="archiveFilters.patientId" class="mrr-filter-field--code" clearable aria-label="患者 ID">
-            <template #prefix>
-              <span class="mrr-filter-prefix" aria-hidden="true">患者 ID</span>
-            </template>
-          </el-input>
-          <el-input v-model="archiveFilters.type" clearable aria-label="病案类型" placeholder="病案类型" />
-          <el-input v-model="archiveFilters.keyword" class="mrr-filter-field--keyword" clearable aria-label="患者姓名 / 科室 / 设备 / 操作人" placeholder="患者姓名 / 科室 / 设备 / 操作人" />
-          <el-date-picker
-            v-model="archiveDateRange" class="mrr-filter-field--range"
-            aria-label="日期范围"
-            type="daterange"
-            :popper-options="rangePickerPopperOptions"
-            value-format="YYYY-MM-DD"
-            range-separator="至"
-            start-placeholder="开始日期"
-            end-placeholder="结束日期"
-          />
-          <template #actions>
-            <MrrFilterActionButton action="reset" @click="resetArchiveFilters">
-              重置
-            </MrrFilterActionButton>
-          </template>
-          <template #business>
-            <el-button
-              type="primary"
-              plain
-              :icon="Download"
-              :loading="exporting.archives"
-              :disabled="!canReadRecords"
-              @click="exportDataset('archives')"
-            >
-              导出 CSV
-            </el-button>
-          </template>
-        </MrrFilterBar>
-        <VolumeReceipt v-if="activeTab === 'archives' && volume !== undefined" :receipt="volume" :disabled="!!exporting[activeTab] || !canExport" @next="exportDataset(activeTab, true)" />
-      </MrrSectionCard>
-
-      <MrrSectionCard title="病案主档导出字段" description="导出文件包含以下字段，仅用于核对，不作为导入模板。">
-        <div class="mrr-field-grid">
-          <div v-for="field in archiveFields" :key="field.name" class="mrr-field-item">
-            <code>{{ field.name }}</code><span>{{ field.description }}</span>
-          </div>
+          <MrrSectionCard v-else title="患者数据字段" description="当前账号只能导出；以下为导出文件包含的字段。">
+            <div class="mrr-field-grid">
+              <div v-for="field in patientFields" :key="field.name" class="mrr-field-item">
+                <code>{{ field.name }}</code><span>{{ field.description }}</span>
+              </div>
+            </div>
+          </MrrSectionCard>
         </div>
-      </MrrSectionCard>
-    </div>
+      </el-tab-pane>
 
-    <div v-show="activeTab === 'archive-boxes'" class="tab-content">
-      <MrrSectionCard title="档案装箱条件导出" description="按病案号、上架号、箱号、状态或备注筛选装箱记录。">
-        <MrrFilterBar embedded :focus-ring="false">
-          <el-input v-model="archiveBoxFilters.bah" class="mrr-filter-field--code" clearable aria-label="病案号">
-            <template #prefix>
-              <span class="mrr-filter-prefix" aria-hidden="true">病案号</span>
+      <el-tab-pane name="statistics" :label="datasetTabLabel('statistics')">
+        <div class="tab-content">
+          <MrrSectionCard title="统计数据条件导出" description="按病案号、上架号、病案类型、日期和综合关键字筛选。">
+            <MrrFilterBar embedded :focus-ring="false">
+              <el-input v-model="statisticsFilters.bah" class="mrr-filter-field--code" clearable aria-label="病案号">
+                <template #prefix>
+                  <span class="mrr-filter-prefix" aria-hidden="true">病案号</span>
+                </template>
+              </el-input>
+              <el-input v-model="statisticsFilters.sjh" class="mrr-filter-field--code" clearable aria-label="上架号">
+                <template #prefix>
+                  <span class="mrr-filter-prefix" aria-hidden="true">上架号</span>
+                </template>
+              </el-input>
+              <el-input v-model="statisticsFilters.type" clearable aria-label="病案类型" placeholder="病案类型" />
+              <el-input v-model="statisticsFilters.keyword" class="mrr-filter-field--keyword" clearable aria-label="患者、科室、设备或负责人" placeholder="患者、科室、设备或负责人" />
+              <el-date-picker
+                v-model="statisticsDateRange" class="mrr-filter-field--range"
+                aria-label="日期范围"
+                type="daterange"
+                :popper-options="rangePickerPopperOptions"
+                value-format="YYYY-MM-DD"
+                range-separator="至"
+                start-placeholder="开始日期"
+                end-placeholder="结束日期"
+              />
+              <template #actions>
+                <MrrFilterActionButton action="reset" @click="resetStatisticsFilters">
+                  重置
+                </MrrFilterActionButton>
+              </template>
+              <template #business>
+                <el-button
+                  type="primary"
+                  plain
+                  :icon="Download"
+                  :loading="exporting.statistics"
+                  :disabled="!canReadStatistics"
+                  @click="exportDataset('statistics')"
+                >
+                  导出 CSV
+                </el-button>
+              </template>
+            </MrrFilterBar>
+            <VolumeReceipt v-if="activeTab === 'statistics' && volume !== undefined" :receipt="volume" :disabled="!!exporting[activeTab] || !canExport" @next="exportDataset(activeTab, true)" />
+          </MrrSectionCard>
+
+          <DatasetImportPanel
+            v-if="canImport"
+            dataset="statistics"
+            :active="activeTab === 'statistics'"
+            title="统计数据导入"
+            description="非空上架号命中现有记录时更新；无上架号记录按完整业务字段精确去重，并由触发器同步病案主档。"
+            :fields="statisticsFields"
+            max-file-size="单文件不超过 50 MB"
+          />
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane name="archives" :label="datasetTabLabel('archives')">
+        <div class="tab-content">
+          <MrrSectionCard title="病案主档条件导出" description="用于审计、核对和迁移前检查，不作为直接回写模板。">
+            <template #title-suffix>
+              <MrrInfoTip label="病案主档导出说明">
+                病案主档只允许导出。导出保留 mr_archive 的历史兼容属性及回填锚点，不表示已经确认的整行统计来源或当前住院事实。禁止直接导入，以免绕过触发器、破坏 archive_id 关联或制造重复上架号。
+              </MrrInfoTip>
             </template>
-          </el-input>
-          <el-input v-model="archiveBoxFilters.sjh" class="mrr-filter-field--code" clearable aria-label="上架号">
-            <template #prefix>
-              <span class="mrr-filter-prefix" aria-hidden="true">上架号</span>
-            </template>
-          </el-input>
-          <el-input v-model="archiveBoxFilters.boxNo" class="mrr-filter-field--code" clearable aria-label="箱号">
-            <template #prefix>
-              <span class="mrr-filter-prefix" aria-hidden="true">箱号</span>
-            </template>
-          </el-input>
-          <!--
+            <MrrFilterBar embedded :focus-ring="false">
+              <el-input v-model="archiveFilters.bah" class="mrr-filter-field--code" clearable aria-label="病案号">
+                <template #prefix>
+                  <span class="mrr-filter-prefix" aria-hidden="true">病案号</span>
+                </template>
+              </el-input>
+              <el-input v-model="archiveFilters.sjh" class="mrr-filter-field--code" clearable aria-label="上架号">
+                <template #prefix>
+                  <span class="mrr-filter-prefix" aria-hidden="true">上架号</span>
+                </template>
+              </el-input>
+              <el-input v-model="archiveFilters.patientId" class="mrr-filter-field--code" clearable aria-label="患者 ID">
+                <template #prefix>
+                  <span class="mrr-filter-prefix" aria-hidden="true">患者 ID</span>
+                </template>
+              </el-input>
+              <el-input v-model="archiveFilters.type" clearable aria-label="病案类型" placeholder="病案类型" />
+              <el-input v-model="archiveFilters.keyword" class="mrr-filter-field--keyword" clearable aria-label="患者姓名 / 科室 / 设备 / 操作人" placeholder="患者姓名 / 科室 / 设备 / 操作人" />
+              <el-date-picker
+                v-model="archiveDateRange" class="mrr-filter-field--range"
+                aria-label="日期范围"
+                type="daterange"
+                :popper-options="rangePickerPopperOptions"
+                value-format="YYYY-MM-DD"
+                range-separator="至"
+                start-placeholder="开始日期"
+                end-placeholder="结束日期"
+              />
+              <template #actions>
+                <MrrFilterActionButton action="reset" @click="resetArchiveFilters">
+                  重置
+                </MrrFilterActionButton>
+              </template>
+              <template #business>
+                <el-button
+                  type="primary"
+                  plain
+                  :icon="Download"
+                  :loading="exporting.archives"
+                  :disabled="!canReadRecords"
+                  @click="exportDataset('archives')"
+                >
+                  导出 CSV
+                </el-button>
+              </template>
+            </MrrFilterBar>
+            <VolumeReceipt v-if="activeTab === 'archives' && volume !== undefined" :receipt="volume" :disabled="!!exporting[activeTab] || !canExport" @next="exportDataset(activeTab, true)" />
+          </MrrSectionCard>
+
+          <MrrSectionCard title="病案主档导出字段" description="导出文件包含以下字段，仅用于核对，不作为导入模板。">
+            <div class="mrr-field-grid">
+              <div v-for="field in archiveFields" :key="field.name" class="mrr-field-item">
+                <code>{{ field.name }}</code><span>{{ field.description }}</span>
+              </div>
+            </div>
+          </MrrSectionCard>
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane name="archive-boxes" :label="datasetTabLabel('archive-boxes')">
+        <div class="tab-content">
+          <MrrSectionCard title="档案装箱条件导出" description="按病案号、上架号、箱号、状态或备注筛选装箱记录。">
+            <MrrFilterBar embedded :focus-ring="false">
+              <el-input v-model="archiveBoxFilters.bah" class="mrr-filter-field--code" clearable aria-label="病案号">
+                <template #prefix>
+                  <span class="mrr-filter-prefix" aria-hidden="true">病案号</span>
+                </template>
+              </el-input>
+              <el-input v-model="archiveBoxFilters.sjh" class="mrr-filter-field--code" clearable aria-label="上架号">
+                <template #prefix>
+                  <span class="mrr-filter-prefix" aria-hidden="true">上架号</span>
+                </template>
+              </el-input>
+              <el-input v-model="archiveBoxFilters.boxNo" class="mrr-filter-field--code" clearable aria-label="箱号">
+                <template #prefix>
+                  <span class="mrr-filter-prefix" aria-hidden="true">箱号</span>
+                </template>
+              </el-input>
+              <!--
             标签说明这是什么条件，placeholder 只补充格式或示例（DESIGN.md §4.3）。
             下拉选中后占位文字会消失，必须有常驻标签；aria-label 也应是字段名而不是占位文案。
           -->
-          <el-select id="archive-box-filters-status" v-model="archiveBoxFilters.status" class="mrr-single-select" clearable placeholder="" aria-label="状态">
-            <template #prefix>
-              <label for="archive-box-filters-status" class="mrr-filter-prefix">状态</label>
-            </template>
-            <el-option label="正常" value="NORMAL" />
-            <el-option label="缺失" value="MISSING" />
-            <el-option label="位置不一致" value="MISPLACED" />
-            <el-option label="冲突" value="CONFLICT" />
-            <el-option label="其他" value="OTHER" />
-          </el-select>
-          <el-input v-model="archiveBoxFilters.keyword" class="mrr-filter-field--keyword" clearable aria-label="综合关键字" placeholder="综合关键字" />
-          <template #actions>
-            <MrrFilterActionButton action="reset" @click="resetArchiveBoxFilters">
-              重置
-            </MrrFilterActionButton>
-          </template>
-          <template #business>
-            <el-button
-              type="primary"
-              plain
-              :icon="Download"
-              :loading="exporting['archive-boxes']"
-              :disabled="!canReadRecords"
-              @click="exportDataset('archive-boxes')"
-            >
-              导出 CSV
-            </el-button>
-          </template>
-        </MrrFilterBar>
-        <VolumeReceipt v-if="activeTab === 'archive-boxes' && volume !== undefined" :receipt="volume" :disabled="!!exporting[activeTab] || !canExport" @next="exportDataset(activeTab, true)" />
-      </MrrSectionCard>
+              <el-select id="archive-box-filters-status" v-model="archiveBoxFilters.status" class="mrr-single-select" clearable placeholder="" aria-label="状态">
+                <template #prefix>
+                  <label for="archive-box-filters-status" class="mrr-filter-prefix">状态</label>
+                </template>
+                <el-option label="正常" value="NORMAL" />
+                <el-option label="缺失" value="MISSING" />
+                <el-option label="位置不一致" value="MISPLACED" />
+                <el-option label="冲突" value="CONFLICT" />
+                <el-option label="其他" value="OTHER" />
+              </el-select>
+              <el-input v-model="archiveBoxFilters.keyword" class="mrr-filter-field--keyword" clearable aria-label="综合关键字" placeholder="综合关键字" />
+              <template #actions>
+                <MrrFilterActionButton action="reset" @click="resetArchiveBoxFilters">
+                  重置
+                </MrrFilterActionButton>
+              </template>
+              <template #business>
+                <el-button
+                  type="primary"
+                  plain
+                  :icon="Download"
+                  :loading="exporting['archive-boxes']"
+                  :disabled="!canReadRecords"
+                  @click="exportDataset('archive-boxes')"
+                >
+                  导出 CSV
+                </el-button>
+              </template>
+            </MrrFilterBar>
+            <VolumeReceipt v-if="activeTab === 'archive-boxes' && volume !== undefined" :receipt="volume" :disabled="!!exporting[activeTab] || !canExport" @next="exportDataset(activeTab, true)" />
+          </MrrSectionCard>
 
-      <DatasetImportPanel
-        v-if="canImport"
-        dataset="archive-boxes"
-        :active="activeTab === 'archive-boxes'"
-        title="档案装箱导入"
-        description="导入前解析稳定 archive_id；无法唯一关联病案主档或同一病案存在冲突时整批拒绝。"
-        :fields="archiveBoxFields"
-        max-file-size="单文件不超过 20 MB"
-      />
-    </div>
+          <DatasetImportPanel
+            v-if="canImport"
+            dataset="archive-boxes"
+            :active="activeTab === 'archive-boxes'"
+            title="档案装箱导入"
+            description="导入前解析稳定 archive_id；无法唯一关联病案主档或同一病案存在冲突时整批拒绝。"
+            :fields="archiveBoxFields"
+            max-file-size="单文件不超过 20 MB"
+          />
+        </div>
+      </el-tab-pane>
 
-    <div v-show="activeTab === 'scan'" class="tab-content">
-      <MrrSectionCard title="扫描记录条件导出" description="按 ID 升序，每卷最多 100,000 行。每次查询独立；数据有变动时请重新核对。">
-        <template #title-suffix>
-          <MrrInfoTip label="扫描记录导入说明">
-            浏览器只处理小批量扫描记录。单次最多 100,000 行。三千万级全量迁移仍应使用分卷 CSV、后端流式 COPY、任务暂停恢复、失败重试和主键游标导出，不应通过浏览器上传。
-          </MrrInfoTip>
-        </template>
-        <MrrFilterBar embedded :focus-ring="false">
-          <el-input-number v-model="scanFilters.afterId" :min="0" controls-position="right" aria-label="起始 ID（不含）" placeholder="起始 ID（不含）" />
-          <el-input v-model="scanFilters.bah" class="mrr-filter-field--code" clearable aria-label="病案号">
-            <template #prefix>
-              <span class="mrr-filter-prefix" aria-hidden="true">病案号</span>
+      <el-tab-pane name="scan" :label="datasetTabLabel('scan')">
+        <div class="tab-content">
+          <MrrSectionCard title="扫描记录条件导出" description="按 ID 升序，每卷最多 100,000 行。每次查询独立；数据有变动时请重新核对。">
+            <template #title-suffix>
+              <MrrInfoTip label="扫描记录导入说明">
+                浏览器只处理小批量扫描记录。单次最多 100,000 行。三千万级全量迁移仍应使用分卷 CSV、后端流式 COPY、任务暂停恢复、失败重试和主键游标导出，不应通过浏览器上传。
+              </MrrInfoTip>
             </template>
-          </el-input>
-          <el-input v-model="scanFilters.sjh" class="mrr-filter-field--code" clearable aria-label="上架号">
-            <template #prefix>
-              <span class="mrr-filter-prefix" aria-hidden="true">上架号</span>
-            </template>
-          </el-input>
-          <el-input v-model="scanFilters.brxh" class="mrr-filter-field--code" clearable aria-label="病人序号">
-            <template #prefix>
-              <span class="mrr-filter-prefix" aria-hidden="true">病人序号</span>
-            </template>
-          </el-input>
-          <el-input v-model="scanFilters.folder" clearable aria-label="目录" placeholder="目录" />
-          <el-input v-model="scanFilters.filename" clearable aria-label="文件名" placeholder="文件名" />
-          <el-input-number v-model="scanFilters.btype" :min="0" :max="15" controls-position="right" aria-label="图片类型" placeholder="图片类型" />
-          <template #actions>
-            <MrrFilterActionButton action="reset" @click="resetScanFilters">
-              重置
-            </MrrFilterActionButton>
-          </template>
-          <template #business>
-            <el-button
-              type="primary"
-              plain
-              :icon="Download"
-              :loading="exporting.scan"
-              :disabled="!canReadRecords"
-              @click="exportScans()"
-            >
-              导出 CSV
-            </el-button>
-          </template>
-        </MrrFilterBar>
-        <VolumeReceipt v-if="activeTab === 'scan' && volume !== undefined" :receipt="volume" :disabled="!!exporting[activeTab] || !canExport" @next="exportDataset(activeTab, true)" />
-      </MrrSectionCard>
+            <MrrFilterBar embedded :focus-ring="false">
+              <el-input-number v-model="scanFilters.afterId" :min="0" controls-position="right" aria-label="起始 ID（不含）" placeholder="起始 ID（不含）" />
+              <el-input v-model="scanFilters.bah" class="mrr-filter-field--code" clearable aria-label="病案号">
+                <template #prefix>
+                  <span class="mrr-filter-prefix" aria-hidden="true">病案号</span>
+                </template>
+              </el-input>
+              <el-input v-model="scanFilters.sjh" class="mrr-filter-field--code" clearable aria-label="上架号">
+                <template #prefix>
+                  <span class="mrr-filter-prefix" aria-hidden="true">上架号</span>
+                </template>
+              </el-input>
+              <el-input v-model="scanFilters.brxh" class="mrr-filter-field--code" clearable aria-label="病人序号">
+                <template #prefix>
+                  <span class="mrr-filter-prefix" aria-hidden="true">病人序号</span>
+                </template>
+              </el-input>
+              <el-input v-model="scanFilters.folder" clearable aria-label="目录" placeholder="目录" />
+              <el-input v-model="scanFilters.filename" clearable aria-label="文件名" placeholder="文件名" />
+              <el-input-number v-model="scanFilters.btype" :min="0" :max="15" controls-position="right" aria-label="图片类型" placeholder="图片类型" />
+              <template #actions>
+                <MrrFilterActionButton action="reset" @click="resetScanFilters">
+                  重置
+                </MrrFilterActionButton>
+              </template>
+              <template #business>
+                <el-button
+                  type="primary"
+                  plain
+                  :icon="Download"
+                  :loading="exporting.scan"
+                  :disabled="!canReadRecords"
+                  @click="exportScans()"
+                >
+                  导出 CSV
+                </el-button>
+              </template>
+            </MrrFilterBar>
+            <VolumeReceipt v-if="activeTab === 'scan' && volume !== undefined" :receipt="volume" :disabled="!!exporting[activeTab] || !canExport" @next="exportDataset(activeTab, true)" />
+          </MrrSectionCard>
 
-      <DatasetImportPanel
-        v-if="canImport"
-        dataset="scan"
-        :active="activeTab === 'scan'"
-        title="扫描记录小批量导入"
-        description="以 folder + filename 作为受控定位条件；完全重复跳过，已存在路径按模板字段更新，新路径创建扫描记录并关联病案主档。"
-        :fields="scanFields"
-        max-file-size="单文件不超过 50 MB"
-      />
-    </div>
+          <DatasetImportPanel
+            v-if="canImport"
+            dataset="scan"
+            :active="activeTab === 'scan'"
+            title="扫描记录小批量导入"
+            description="以 folder + filename 作为受控定位条件；完全重复跳过，已存在路径按模板字段更新，新路径创建扫描记录并关联病案主档。"
+            :fields="scanFields"
+            max-file-size="单文件不超过 50 MB"
+          />
+        </div>
+      </el-tab-pane>
+    </MrrSegmentedTabs>
   </MrrPageShell>
 </template>
 
@@ -609,19 +622,15 @@ function today() {
   min-width: 0;
 }
 
-/* 轨道、滑块、悬停与圆角由公共分段控件负责；本页仅控制布局。 */
-.dataset-switch {
-  width: 100%;
-  min-height: 40px;
+/* 轨道、滑块、悬停与圆角由公共分段页签负责；本页仅控制间距与窄屏密度。 */
+.dataset-tabs > :deep(.el-tabs__content) {
+  padding-top: var(--mrr-space-4);
 }
 
 @media (max-width: 720px) {
-  .dataset-switch {
+  .dataset-tabs :deep(.el-tabs__item) {
+    padding-inline: 0.55em;
     font-size: var(--mrr-font-size-xs);
-  }
-
-  .dataset-switch :deep(.el-segmented__item) {
-    padding: 0 var(--mrr-space-1);
   }
 }
 </style>

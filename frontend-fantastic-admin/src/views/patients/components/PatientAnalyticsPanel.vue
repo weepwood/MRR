@@ -14,12 +14,12 @@ import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
+import MrrSegmentedTabs from '@/components/MrrSegmentedTabs/index.vue'
 
 import { useCrudList } from '@/composables/useCrudList'
 import { useUserStore } from '@/store/modules/user'
 import useAuth from '@/utils/composables/useAuth'
 import { requiresSjhForBah, toMedicalRecordCodeSearchTerm } from '@/utils/medical-record-code'
-import { handleContentTabKey } from '@/utils/segmented-tabs'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 
 const props = withDefaults(defineProps<{
@@ -187,7 +187,7 @@ onMounted(reloadAll)
       />
     </section>
 
-    <el-tabs v-model="activeDetailTab" class="detail-tabs" @keydown="handleContentTabKey">
+    <MrrSegmentedTabs v-model="activeDetailTab" label="患者分析视图" class="detail-tabs">
       <el-tab-pane label="患者表格" name="patients">
         <slot name="patients" />
       </el-tab-pane>
@@ -298,7 +298,7 @@ onMounted(reloadAll)
           </template>
         </MrrDataTablePanel>
       </el-tab-pane>
-    </el-tabs>
+    </MrrSegmentedTabs>
   </section>
 </template>
 
@@ -313,8 +313,8 @@ onMounted(reloadAll)
   min-width: 0;
 }
 
-.detail-tabs :deep(.el-tabs__item.is-active) {
-  color: var(--mrr-navigation-active-foreground);
+.detail-tabs > :deep(.el-tabs__content) {
+  padding-top: var(--mrr-space-4);
 }
 
 .multi-filter__hint {
@@ -344,22 +344,9 @@ onMounted(reloadAll)
 }
 
 @media (max-width: 600px) {
-  .detail-tabs :deep(.el-tabs__nav) {
-    display: flex;
-    width: 100%;
-  }
-
   .detail-tabs :deep(.el-tabs__item) {
-    flex: 1 1 0;
-    min-width: 0;
-    height: auto;
-    min-height: var(--mrr-control-height);
-    padding: var(--mrr-space-2);
-    font-size: 12px;
-    line-height: 1.4;
-    text-align: center;
-    overflow-wrap: anywhere;
-    white-space: normal;
+    padding-inline: 0.6em;
+    font-size: var(--mrr-font-size-xs);
   }
 }
 </style>

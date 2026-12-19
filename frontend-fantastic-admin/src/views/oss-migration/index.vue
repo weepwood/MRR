@@ -45,13 +45,13 @@ import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import MrrSegmentedTabs from '@/components/MrrSegmentedTabs/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { migrationStatusTag, migrationStatusMeta as statusMeta } from '@/constants/migration-status'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { formatFileSize, formatNumber } from '@/utils/display-format'
 import { requiresSjhForBah } from '@/utils/medical-record-code'
-import { handleContentTabKey } from '@/utils/segmented-tabs'
 import { isAdminUser } from '@/utils/session'
 import { pageRowOffset, tableSequenceColumn } from '@/utils/table-sequence'
 import OssCapabilityDialog from '@/views/oss-browser/OssCapabilityDialog.vue'
@@ -125,6 +125,9 @@ const readiness = ref<MigrationReadiness>()
 const folders = ref<FolderSummary[]>([])
 const records = ref<MigrationScanRecord[]>([])
 const recordTab = ref<RecordTab>('pending')
+function selectRecordTab(value: string | number) {
+  recordTab.value = value === 'waiting' ? 'waiting' : 'pending'
+}
 const recordReturned = ref(0)
 const recordHasMore = ref(false)
 const selectedRecords = ref<MigrationScanRecord[]>([])
@@ -1364,7 +1367,7 @@ onMounted(() => {
       <ArchiveMigrationHistory :refresh-key="lastUpdatedAt?.getTime() ?? 0" :active="pollingActive" />
 
       <MrrSectionCard class="workspace-card">
-        <el-tabs v-model="recordTab" class="workspace-tabs" @keydown="handleContentTabKey">
+        <MrrSegmentedTabs :model-value="recordTab" label="迁移记录视图" class="workspace-tabs" @update:model-value="selectRecordTab">
           <el-tab-pane label="迁移记录" name="pending">
             <template #label>
               <span>当前可领取（{{ formatNumber(stats.pendingCount) }}）</span>
@@ -1375,7 +1378,7 @@ onMounted(() => {
               <span>等待上架号（{{ formatNumber(stats.waitingSjhCount) }}）</span>
             </template>
           </el-tab-pane>
-        </el-tabs>
+        </MrrSegmentedTabs>
 
         <div class="section-header">
           <div>

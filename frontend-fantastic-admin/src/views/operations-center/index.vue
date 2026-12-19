@@ -32,12 +32,12 @@ import AppLoading from '@/components/AppLoading/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import MrrSegmentedTabs from '@/components/MrrSegmentedTabs/index.vue'
 import { useLayoutWidth } from '@/composables/useLayoutWidth'
 import { httpStatusTone } from '@/constants/http-status'
 import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { formatDurationSeconds, formatFileSize, formatDateTime as formatTime } from '@/utils/display-format'
-import { handleContentTabKey } from '@/utils/segmented-tabs'
 import { hasAnyPermission, hasPermission } from '@/utils/session'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 import DiagnosticsTab from './components/DiagnosticsTab.vue'
@@ -709,7 +709,7 @@ onMounted(() => loadTab(activeTab.value))
         />
       </template>
     </MrrPageHeader>
-    <el-tabs :key="String(isMaintenance)" :model-value="activeTab" class="diagnostics-tabs" @keydown="handleContentTabKey" @update:model-value="selectTab(String($event))">
+    <MrrSegmentedTabs :key="String(isMaintenance)" :model-value="activeTab" label="运维诊断视图" class="diagnostics-tabs" @update:model-value="selectTab(String($event))">
       <el-tab-pane v-if="!isMaintenance" label="运维总览" name="overview">
         <div ref="dashboardRef" class="overview-dashboard" :class="{ 'overview-dashboard--compact': compactDashboard }" :aria-busy="loading.overview">
           <el-alert
@@ -1265,7 +1265,7 @@ onMounted(() => loadTab(activeTab.value))
           </el-table-column>
         </el-table>
       </el-tab-pane>
-    </el-tabs>
+    </MrrSegmentedTabs>
   </MrrPageShell>
 </template>
 
@@ -1307,10 +1307,14 @@ onMounted(() => loadTab(activeTab.value))
 }
 
 .diagnostics-tabs {
-  padding: 0 var(--mrr-card-inset) var(--mrr-card-inset);
+  padding: var(--mrr-space-3) var(--mrr-card-inset) var(--mrr-card-inset);
   border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-card);
   background: var(--mrr-card);
+}
+
+.diagnostics-tabs > :deep(.el-tabs__content) {
+  padding-top: var(--mrr-space-4);
 }
 
 .overview-dashboard,

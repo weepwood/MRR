@@ -7,10 +7,12 @@ for (const { path, selector } of [
   { path: '/oss-migration', selector: '.workspace-tabs' },
   { path: '/patients', selector: '.detail-tabs' },
   { path: '/data-relations', selector: '.workbench-tabs' },
+  { path: '/data-exchange', selector: '.dataset-tabs' },
 ]) {
   test(`${path} 内容页签首尾导航保留焦点及唯一选中状态`, async ({ page }) => {
     await isolateLocalVisualSettings(page)
     await page.goto(path)
+    await expect(page.locator(selector)).toHaveClass(/mrr-segmented-tabs/)
     const tablist = page.locator(selector).locator(':scope > .el-tabs__header').getByRole('tablist')
     const tabs = tablist.getByRole('tab')
     await expect.poll(() => tabs.count()).toBeGreaterThanOrEqual(2)

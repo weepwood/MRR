@@ -294,8 +294,8 @@ async function handleBatchDownload() {
     URL.revokeObjectURL(url)
     notify.success('批量下载已开始')
   }
-  catch (error: any) {
-    if (access === accessVersion && sessionIsCurrent()) { notify.error(error?.message || '批量下载失败') }
+  catch (error) {
+    if (access === accessVersion && sessionIsCurrent()) { notify.error(error instanceof Error && error.message ? error.message : '批量下载失败') }
   }
   finally {
     downloading.value = false
@@ -441,17 +441,17 @@ function typeLabel(value?: number | string | null) {
       >
         <el-table-column type="selection" width="48" :selectable="isSelectable" />
         <el-table-column v-bind="tableSequenceColumn(loadedRowOffset, list.length)" />
-        <!-- 短字段使用稳定宽度，文件名及目录弹性分配余量，窄屏保留原生横向滚动。 -->
-        <el-table-column prop="bah" label="病案号" width="128" show-overflow-tooltip />
-        <el-table-column prop="brxh" label="病人序号" width="112" show-overflow-tooltip />
-        <el-table-column prop="sjh" label="上架号" width="120" show-overflow-tooltip />
-        <el-table-column prop="btype" label="类型" width="136" show-overflow-tooltip>
+        <!-- 短字段使用稳定宽度，文件名及目录弹性分配余量，窄屏保留原生横向滚动；列宽预算保证 1440px 下操作列完整可见。 -->
+        <el-table-column prop="bah" label="病案号" width="104" show-overflow-tooltip />
+        <el-table-column prop="brxh" label="病人序号" width="88" show-overflow-tooltip />
+        <el-table-column prop="sjh" label="上架号" width="96" show-overflow-tooltip />
+        <el-table-column prop="btype" label="类型" width="116" show-overflow-tooltip>
           <template #default="{ row }">
             {{ typeLabel(row.btype) }}
           </template>
         </el-table-column>
-        <el-table-column prop="pages" label="页数" width="80" show-overflow-tooltip />
-        <el-table-column prop="migrationStatus" label="迁移状态" min-width="132" class-name="mrr-table-status-column">
+        <el-table-column prop="pages" label="页数" width="64" show-overflow-tooltip />
+        <el-table-column prop="migrationStatus" label="迁移状态" min-width="120" class-name="mrr-table-status-column">
           <template #default="{ row }">
             <MrrStatusTag
               v-if="row.migrationStatus"
@@ -461,9 +461,9 @@ function typeLabel(value?: number | string | null) {
             <span v-else class="text-muted">-</span>
           </template>
         </el-table-column>
-        <el-table-column prop="openerNo" label="扫描人员" width="112" show-overflow-tooltip />
-        <el-table-column prop="filename" label="文件名" min-width="240" show-overflow-tooltip />
-        <el-table-column prop="folder" label="目录" min-width="140" show-overflow-tooltip />
+        <el-table-column prop="openerNo" label="扫描人员" width="96" show-overflow-tooltip />
+        <el-table-column prop="filename" label="文件名" min-width="168" show-overflow-tooltip />
+        <el-table-column prop="folder" label="目录" min-width="96" show-overflow-tooltip />
         <el-table-column
           label="操作"
           :width="recordActionColumnWidth"

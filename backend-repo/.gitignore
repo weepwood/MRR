@@ -23,3 +23,12 @@ examples/his-integration/csharp/obj/
 
 # Maven Wrapper scripts/properties are versioned; downloaded distributions remain outside Git.
 .mvn/wrapper/*.jar
+
+# 早期迁移脚本与编译调试输出（本地临时产物，不入库）
+/errors.json
+/errors.txt
+/failed_compile.json
+/out.txt
+/out_fixed.txt
+/fix_imports.py
+/refactor_lombok.py

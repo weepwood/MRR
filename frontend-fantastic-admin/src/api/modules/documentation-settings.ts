@@ -47,7 +47,7 @@ export async function getPublicDocumentationSettings(): Promise<DocumentationSet
   try {
     const response = await getRequest<Record<string, string>>('/api/v1/public/config/documentation', {
       skipGlobalError: true,
-    } as any)
+    })
     return normalizeDocumentationSettings(response.data)
   }
   catch {

@@ -7,6 +7,7 @@ import * as z from 'zod'
 import apiUser from '@/api/modules/user'
 import { FormControl, FormField, FormItem, FormMessage } from '@/ui/shadcn/ui/form'
 import { notify } from '@/utils/notification'
+import { getRequestErrorPayload, getRequestErrorStatus, resolveResponseMessage } from '@/utils/request-error-message'
 import { toAccountSchema } from './account-schema'
 import RegisterFieldLabel from './RegisterFieldLabel.vue'
 
@@ -24,10 +25,6 @@ const loading = ref(false)
 const showPwd = ref(false)
 const showCheckPwd = ref(false)
 const isApplicationStep = ref(false)
-
-function resolveMessage(payload: any, fallback: string): string {
-  return payload?.message || payload?.msg || payload?.error || payload?.data?.message || payload?.data?.msg || fallback
-}
 
 const form = useForm({
   keepValuesOnUnmount: true,
@@ -75,9 +72,10 @@ const submitValidated = form.handleSubmit(async (values) => {
     notify.success('注册申请已提交，请等待管理员审核。审核通过后即可登录。')
     emits('onRegister', values.account.trim())
   }
-  catch (err: any) {
-    console.error('Registration failed:', err)
-    const msg = resolveMessage(err?.response?.data ?? err, '注册申请提交失败，请重试')
+  catch (err) {
+    const status = getRequestErrorStatus(err)
+    console.error('Registration failed:', status && status >= 100 && status <= 599 ? status : 'network')
+    const msg = resolveResponseMessage(getRequestErrorPayload(err) ?? err, '注册申请提交失败，请重试')
     notify.error(msg, { offset: 90 })
   }
   finally {

@@ -111,7 +111,7 @@ for (const width of [1440, 1100, 390]) {
     for (const [index, label] of ['扫描页数据', '病案数据', '统计概览', '病案数据'].entries()) {
       await group.getByText(label).click()
       await expect(group.getByRole('radio', { name: label })).toBeChecked()
-      await expect(page.getByRole('heading', { name: label === '统计概览' ? '病案扫描数据统计' : label, exact: true, level: 1 })).toBeVisible()
+      await expect(page.getByRole('heading', { name: label === '统计概览' ? '病案扫描统计' : label, exact: true, level: 1 })).toBeVisible()
       await expect.poll(rect).toEqual(origin)
       if (label === '病案数据') {
         await expect(filter).toBeVisible()

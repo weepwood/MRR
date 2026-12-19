@@ -1,4 +1,4 @@
-import { getRawRequestErrorMessage, getRequestErrorMessage, getRequestErrorMessageAsync, getRequestErrorStatus } from '../request-error-message'
+import { getRawRequestErrorMessage, getRequestErrorMessage, getRequestErrorMessageAsync, getRequestErrorPayload, getRequestErrorStatus, resolveResponseMessage } from '../request-error-message'
 
 describe('getRequestErrorMessage', () => {
   it('translates gateway errors to a user-friendly Chinese message', () => {
@@ -66,5 +66,20 @@ describe('请求错误辅助读取', () => {
     expect(getRequestErrorStatus({ response: { status: 401 } })).toBe(401)
     expect(getRequestErrorStatus({ status: 401 })).toBeUndefined()
     expect(getRequestErrorStatus(new Error('Network Error'))).toBeUndefined()
+  })
+
+  it('表单提示文案兼容 message / msg / error 与 data 包裹，未命中时回退默认提示', () => {
+    expect(resolveResponseMessage({ message: '用户名或密码错误' }, '默认提示')).toBe('用户名或密码错误')
+    expect(resolveResponseMessage({ msg: '注册信息不完整' }, '默认提示')).toBe('注册信息不完整')
+    expect(resolveResponseMessage({ error: '账号已存在' }, '默认提示')).toBe('账号已存在')
+    expect(resolveResponseMessage({ data: { message: '登录失败' } }, '默认提示')).toBe('登录失败')
+    expect(resolveResponseMessage({ message: '' }, '默认提示')).toBe('默认提示')
+    expect(resolveResponseMessage(undefined, '默认提示')).toBe('默认提示')
+  })
+
+  it('错误响应体载荷只取响应 data，非请求异常返回 undefined', () => {
+    expect(getRequestErrorPayload({ response: { status: 400, data: { message: '用户名已存在' } } }))
+      .toEqual({ message: '用户名已存在' })
+    expect(getRequestErrorPayload(new Error('Network Error'))).toBeUndefined()
   })
 })

@@ -1,0 +1,106 @@
+name: scheduled-qualification
+
+# 每周一次的补充质量检查：覆盖率回退、Chrome 86 兼容构建。
+# 不替代 PR 的 quality-gate 与发布前的完整验收，失败只在本工作流中可见。
+on:
+  schedule:
+    # 每周一 02:00（北京时间，UTC 周日 18:00）
+    - cron: '0 18 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scheduled-qualification
+  cancel-in-progress: true
+
+jobs:
+  frontend-coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: frontend-fantastic-admin
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.33.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend-fantastic-admin/.node-version
+          cache: pnpm
+          cache-dependency-path: frontend-fantastic-admin/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Unit tests with coverage and baseline comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm test:coverage
+          python3 ../scripts/vitest_coverage.py \
+            --summary coverage/coverage-summary.json \
+            --baseline ../quality/frontend-coverage-baseline.json \
+            --fail-on-regression \
+            --github-summary "${GITHUB_STEP_SUMMARY}"
+
+  backend-coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: imgapi
+          POSTGRES_USER: imgapi
+          POSTGRES_PASSWORD: imgapi
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U imgapi -d imgapi"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      MRR_TEST_POSTGRES_URL: jdbc:postgresql://localhost:5432/imgapi
+      MRR_TEST_POSTGRES_USERNAME: imgapi
+      MRR_TEST_POSTGRES_PASSWORD: imgapi
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-maven
+        with:
+          role: verify-fast
+      - name: Full verification with coverage comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash backend-repo/mvnw -B -ntp -f backend-repo/pom.xml clean verify -Dlocal.config.exclude=true
+          python3 scripts/check_test_execution.py --reports backend-repo/target/failsafe-reports
+          python3 scripts/jacoco_coverage.py \
+            --xml backend-repo/target/site/jacoco/jacoco.xml \
+            --baseline quality/coverage-baseline.json \
+            --fail-on-regression \
+            --github-summary "${GITHUB_STEP_SUMMARY}"
+          python3 scripts/jacoco_coverage.py \
+            --xml backend-repo/target/site/jacoco-combined/jacoco.xml \
+            --baseline quality/coverage-baseline.json \
+            --fail-on-regression
+
+  chrome86-compat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend-fantastic-admin
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.33.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend-fantastic-admin/.node-version
+          cache: pnpm
+          cache-dependency-path: frontend-fantastic-admin/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Production build and Chrome 86 compatibility
+        run: |
+          pnpm build
+          pnpm test:compat:chrome86

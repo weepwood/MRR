@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import apiUser from '@/api/modules/user'
 import { useConfirmedLogout } from '@/composables/useConfirmedLogout'
 import ColorScheme from '@/layouts/components/Topbar/Toolbar/ColorScheme/index.vue'
+import { getRawRequestErrorMessage } from '@/utils/request-error-message'
 
 defineOptions({ name: 'PasswordChangeRequired' })
 
@@ -58,8 +59,8 @@ async function submit() {
     ElMessage.success('密码修改成功，请使用新密码重新登录')
     await userStore.requestLogout()
   }
-  catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || error?.message || '密码修改失败')
+  catch (error) {
+    ElMessage.error(getRawRequestErrorMessage(error, '密码修改失败'))
   }
   finally {
     loading.value = false

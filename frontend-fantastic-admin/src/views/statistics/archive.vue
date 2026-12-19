@@ -1114,6 +1114,10 @@ onUnmounted(() => {
 
 <template>
   <div class="archive-page" :class="`scrollbars-${archiveDisplaySettings.archiveScrollbarMode}`">
+    <!-- 页面没有可见标题栏，这里提供主标题供读屏与路由定位；独立页与嵌入页共用。 -->
+    <h1 class="sr-only">
+      {{ isExternalTicketMode ? '外部影像档案袋' : '影像档案袋' }}
+    </h1>
     <PrintStudio v-if="printOpen" v-model="printOpen" :images="printSnapshot" :filename="printFilename" :security-mark="printSecurityMark" :security-opacity="archiveSettings.archiveWatermarkOpacity" :printing="printing || studioExporting" :can-export-pdf="auth('record:pdf:export')" @pdf="confirmStudioPdf" @print="confirmPrint" @close="closePrint" />
     <ArchiveMoreSettings
       :view-mode="viewMode"

@@ -12,16 +12,16 @@ const routes = [
   ['patients', '患者管理'],
   ['records', '扫描页数据'],
   ['logs', '日志管理'],
-  ['audit-images', '病历访问审计可视化'],
+  ['audit-images', '病案图片访问审计'],
   ['archive-boxes', '档案装箱管理'],
   ['permissions', '权限管理'],
   ['runtime-errors', '运行错误中心'],
   ['data-exchange', '数据导入导出'],
   ['operations-center', '运维诊断中心'],
-  ['statistics', '病案扫描数据统计'],
+  ['statistics', '病案扫描统计'],
   ['statistics-archives', '病案数据'],
   ['data-relations', '病案工作台'],
-  ['ocr-batches', '历史未分类影像识别'],
+  ['ocr-batches', '历史影像识别'],
 ] as const
 
 for (const palette of ['mrr', 'gr8r'] as const) {

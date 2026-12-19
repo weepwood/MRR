@@ -8,11 +8,21 @@
 `--fail-on-regression`；失败使 release-validation/qualify 失败，无法创建正式 tag 和发布。
 普通 PR 保留单测，按风险执行 PostgreSQL/浏览器检查，不逐 PR 采集全仓覆盖率。
 `coverage-baseline` 只保留手动补充报表，不能替代完整验收中的同步门禁。
+`frontend-mock` 的 Firefox / WebKit 补充矩阵每周一定时运行一次。
 Artifact 上传失败不跳过测试或改变测试结果。详见 [分层 CI](ci-tiered-verification.md)。
 
 基线来源是已成功的 main `7756c98d`，quality-gate run `39125525630`，
 2026-10-18 的真实 Artifact。容忍下降为 0.5 个百分点；新增功能应补充有意义的行为测试，
 不能为通过门禁删除断言、排除业务文件或任意调低基线。
+
+## 每周定时检查
+
+`scheduled-qualification.yml` 每周一 02:00（北京时间）运行一次，只作提前发现，不改变 PR 与发布门禁：
+
+- `frontend-coverage`：`pnpm test:coverage` 后用 `scripts/vitest_coverage.py --fail-on-regression` 对比前端基线。
+- `backend-coverage`：PostgreSQL 16 上 `clean verify`（含 JaCoCo）后对比单测与合并报告基线。
+- `chrome86-compat`：生产构建与 `pnpm test:compat:chrome86`。
+- `frontend-mock` 的 `cross-browser` 作业在同一时间跑 Firefox / WebKit 补充矩阵。
 
 ## 后端报告口径
 

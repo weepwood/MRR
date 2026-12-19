@@ -60,7 +60,7 @@ test('合并后的菜单仍可通过旧标题或 URL 打开相应视图', async 
     ['病案明细', '病案扫描统计', '/statistics-archives'],
     ['统计明细', '统计明细', '/statistics-detail'],
     ['数据关系工作台', '病案工作台', '/data-relations'],
-    ['接口响应分析', '系统监控', '/monitoring#response-analysis'],
+    ['接口响应分析', '系统与数据库监控', '/monitoring#response-analysis'],
     ['NGINX 文件浏览', '文件浏览', '/nginx-browser'],
   ]) {
     await openSearch.click()

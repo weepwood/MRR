@@ -6,6 +6,7 @@ import {
   setExternalArchiveSession,
 } from '@/api/modules/external-archive'
 import { readDemoLoggedOut } from '@/utils/auth-storage'
+import { getRequestErrorStatus } from '@/utils/request-error-message'
 import { setArchiveAccessMode } from '@/views/statistics/archive/access-mode'
 import setupProgress from './progress'
 import { asyncRoutes } from './routes'
@@ -97,9 +98,9 @@ function setupRoutes(router: Router) {
         try {
           await userStore.verifySession()
         }
-        catch (error: any) {
+        catch (error) {
           setArchiveAccessMode('internal')
-          if (!userStore.isLogin || error?.response?.status === 401) {
+          if (!userStore.isLogin || getRequestErrorStatus(error) === 401) {
             return loginRedirect('expired')
           }
           console.error('[Router Guard] Session verification unavailable:', error)

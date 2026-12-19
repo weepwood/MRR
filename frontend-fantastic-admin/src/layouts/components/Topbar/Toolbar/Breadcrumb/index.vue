@@ -7,13 +7,18 @@ const route = useRoute()
 
 const settingsStore = useSettingsStore()
 
+interface BreadcrumbEntry {
+  path: string
+  title: unknown
+}
+
 // 面包屑备份
-let breadcrumbListBackup: any = []
+let breadcrumbListBackup: BreadcrumbEntry[] = []
 const breadcrumbList = computed(() => {
   if (route.name === 'reload') {
     return breadcrumbListBackup
   }
-  const list = []
+  const list: BreadcrumbEntry[] = []
   if (settingsStore.settings.home.enable) {
     list.push({
       path: settingsStore.settings.home.fullPath,
@@ -35,7 +40,7 @@ const breadcrumbList = computed(() => {
 // 以「路径 + 标题」作为稳定 key，同一层级在导航前后保持同一节点；极少数重复项追加序号去重。
 const breadcrumbKeys = computed(() => {
   const seen = new Map<string, number>()
-  return breadcrumbList.value.map((item: { path: string, title: unknown }) => {
+  return breadcrumbList.value.map((item) => {
     const base = `${item.path}_${String(item.title)}`
     const count = seen.get(base) ?? 0
     seen.set(base, count + 1)

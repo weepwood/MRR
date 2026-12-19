@@ -515,7 +515,7 @@ onBeforeUnmount(deactivatePage)
 <template>
   <MrrPageShell class="statistics-detail-page">
     <MrrPageHeader
-      title="病案明细档案袋"
+      title="统计明细"
       description="统一查看患者、住院、归档与扫描信息，支持筛选、排序、影像查看和整袋下载。"
     >
       <template #actions>

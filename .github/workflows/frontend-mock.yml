@@ -3,6 +3,9 @@ name: frontend-mock
 on:
   # Optional supplementary mock-backed check. The required quality gate already
   # runs frontend type, unit, build, and scoped E2E checks for pull requests.
+  # 每周一 02:00（北京时间）自动跑一次 Firefox / WebKit 补充矩阵。
+  schedule:
+    - cron: '0 18 * * 0'
   workflow_dispatch:
     inputs:
       cross_browser:
@@ -23,7 +26,7 @@ concurrency:
 
 jobs:
   standalone-frontend:
-    if: inputs.cross_browser != true && inputs.shard_probe != true
+    if: github.event_name != 'schedule' && inputs.cross_browser != true && inputs.shard_probe != true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -108,7 +111,7 @@ jobs:
           exit 1
 
   cross-browser:
-    if: inputs.cross_browser == true && inputs.shard_probe != true
+    if: github.event_name == 'schedule' || (inputs.cross_browser == true && inputs.shard_probe != true)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:

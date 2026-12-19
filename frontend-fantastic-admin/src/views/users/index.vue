@@ -690,13 +690,14 @@ onMounted(loadData)
           </template>
         </el-table-column>
         <el-table-column prop="displayName" label="显示名称" width="132" show-overflow-tooltip />
-        <el-table-column label="申请信息" min-width="240" class-name="user-application-column">
+        <el-table-column label="申请信息" min-width="176" class-name="user-application-column">
           <template #default="{ row }">
             <el-button
               v-if="hasApplication(row)"
               text
               class="application-preview"
               :aria-label="`查看 ${row.username || row.displayName || '用户'} 的申请详情`"
+              :title="applicationPreview(row)"
               aria-haspopup="dialog"
               @click.stop="openApplication(row)"
             >
@@ -706,10 +707,10 @@ onMounted(loadData)
             <span v-else class="user-source">管理员创建</span>
           </template>
         </el-table-column>
-        <el-table-column label="角色" width="96" show-overflow-tooltip><template #default="{ row }">{{ row.roleName || row.roleCode }}</template></el-table-column>
-        <el-table-column label="凭据状态" width="152" class-name="mrr-table-status-column"><template #default="{ row }"><MrrStatusTag :label="credentialStatus(row).label" :tone="credentialStatus(row).tone" /></template></el-table-column>
+        <el-table-column label="角色" width="88" show-overflow-tooltip><template #default="{ row }">{{ row.roleName || row.roleCode }}</template></el-table-column>
+        <el-table-column label="凭据状态" width="144" class-name="mrr-table-status-column"><template #default="{ row }"><MrrStatusTag :label="credentialStatus(row).label" :tone="credentialStatus(row).tone" /></template></el-table-column>
         <el-table-column label="账号状态" width="96" class-name="user-status-column mrr-table-status-column"><template #default="{ row }"><MrrStatusTag :status="row.status" :label="statusDisplay(row.status).label" :tone="statusDisplay(row.status).tone" /></template></el-table-column>
-        <el-table-column prop="lastLoginAt" label="最后登录" width="176" show-overflow-tooltip><template #default="{ row }">{{ formatDateTime(row.lastLoginAt) }}</template></el-table-column>
+        <el-table-column prop="lastLoginAt" label="最后登录" width="156" show-overflow-tooltip><template #default="{ row }">{{ formatDateTime(row.lastLoginAt) }}</template></el-table-column>
         <el-table-column
           v-if="canManage"
           label="操作"

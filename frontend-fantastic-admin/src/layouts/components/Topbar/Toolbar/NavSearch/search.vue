@@ -222,7 +222,7 @@ function handleScroll() {
 
 function pageJump(path: listTypes['path'], link: listTypes['link']) {
   if (link) {
-    window.open(link, '_blank')
+    window.open(link, '_blank', 'noopener')
   }
   else {
     router.push(path)

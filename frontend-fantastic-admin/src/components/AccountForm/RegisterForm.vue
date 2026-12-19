@@ -7,6 +7,7 @@ import * as z from 'zod'
 import apiUser from '@/api/modules/user'
 import { FormControl, FormField, FormItem, FormMessage } from '@/ui/shadcn/ui/form'
 import { notify } from '@/utils/notification'
+import { getRequestErrorPayload, getRequestErrorStatus, resolveResponseMessage } from '@/utils/request-error-message'
 import { toAccountSchema } from './account-schema'
 import RegisterFieldLabel from './RegisterFieldLabel.vue'
 
@@ -24,28 +25,6 @@ const loading = ref(false)
 const showPwd = ref(false)
 const showCheckPwd = ref(false)
 const isApplicationStep = ref(false)
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : undefined
-}
-
-function pickMessage(source: unknown): string | undefined {
-  const record = asRecord(source)
-  if (!record) { return undefined }
-  for (const key of ['message', 'msg', 'error']) {
-    const value = record[key]
-    if (typeof value === 'string' && value) { return value }
-  }
-  return undefined
-}
-
-function resolveMessage(payload: unknown, fallback: string): string {
-  return pickMessage(payload) || pickMessage(asRecord(payload)?.data) || fallback
-}
-
-function errorResponseData(error: unknown): unknown {
-  return asRecord(asRecord(error)?.response)?.data
-}
 
 const form = useForm({
   keepValuesOnUnmount: true,
@@ -94,8 +73,9 @@ const submitValidated = form.handleSubmit(async (values) => {
     emits('onRegister', values.account.trim())
   }
   catch (err) {
-    console.error('Registration failed:', err)
-    const msg = resolveMessage(errorResponseData(err) ?? err, '注册申请提交失败，请重试')
+    const status = getRequestErrorStatus(err)
+    console.error('Registration failed:', status && status >= 100 && status <= 599 ? status : 'network')
+    const msg = resolveResponseMessage(getRequestErrorPayload(err) ?? err, '注册申请提交失败，请重试')
     notify.error(msg, { offset: 90 })
   }
   finally {

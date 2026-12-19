@@ -92,6 +92,30 @@ export function getRequestErrorMessage(error: unknown): string {
   return '请求失败，请稍后重试'
 }
 
+function pickPayloadMessage(value: unknown): string | undefined {
+  if (!isRecord(value)) { return undefined }
+  for (const key of ['message', 'msg', 'error']) {
+    const message = value[key]
+    if (typeof message === 'string' && message) { return message }
+  }
+  return undefined
+}
+
+/**
+ * 从响应体或错误对象中提取业务提示文案：兼容 message / msg / error 字段与 data 包裹。
+ * 与 getRequestErrorMessage 不同，不做 HTTP 状态码映射，用于保留登录、注册等表单的既有提示口径。
+ */
+export function resolveResponseMessage(payload: unknown, fallback: string): string {
+  return pickPayloadMessage(payload)
+    || pickPayloadMessage(isRecord(payload) ? payload.data : undefined)
+    || fallback
+}
+
+/** 提取请求失败时响应体中的业务数据；网络错误或非请求异常返回 undefined。 */
+export function getRequestErrorPayload(error: unknown): unknown {
+  return getResponseData(error)
+}
+
 /**
  * Blob 下载失败时，Axios 会按 responseType=blob 保留服务器返回的 JSON 错误体。
  * 仅解析小型 JSON 错误响应，继续复用既有的业务消息与 HTTP 状态映射。

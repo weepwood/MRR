@@ -8,7 +8,7 @@ import * as z from 'zod'
 import apiUser from '@/api/modules/user'
 import { FormControl, FormField, FormItem, FormMessage } from '@/ui/shadcn/ui/form'
 import { readRememberedAccount, writeRememberedAccount } from '@/utils/auth-storage'
-import { getRequestErrorStatus } from '@/utils/request-error-message'
+import { getRequestErrorPayload, getRequestErrorStatus, resolveResponseMessage } from '@/utils/request-error-message'
 import { toAccountSchema } from './account-schema'
 
 defineOptions({ name: 'LoginForm' })
@@ -28,28 +28,6 @@ const loading = ref(false)
 const showPassword = ref(false)
 const buttonText = computed(() => loading.value ? '正在验证...' : '登录系统')
 const rememberedAccount = readRememberedAccount()
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : undefined
-}
-
-function pickMessage(source: unknown): string | undefined {
-  const record = asRecord(source)
-  if (!record) { return undefined }
-  for (const key of ['message', 'msg', 'error']) {
-    const value = record[key]
-    if (typeof value === 'string' && value) { return value }
-  }
-  return undefined
-}
-
-function resolveMessage(payload: unknown, fallback: string): string {
-  return pickMessage(payload) || pickMessage(asRecord(payload)?.data) || fallback
-}
-
-function errorResponseData(error: unknown): unknown {
-  return asRecord(asRecord(error)?.response)?.data
-}
 
 const form = useForm({
   validationSchema: toAccountSchema(z.object({
@@ -73,7 +51,7 @@ const onSubmit = form.handleSubmit(async (values) => {
     const token = loginData?.token || loginData?.accessToken || loginData?.jwt
 
     if (!token) {
-      ElMessage.error(resolveMessage(payload, '登录失败，请检查账号信息'))
+      ElMessage.error(resolveResponseMessage(payload, '登录失败，请检查账号信息'))
       return
     }
 
@@ -89,7 +67,7 @@ const onSubmit = form.handleSubmit(async (values) => {
     const status = getRequestErrorStatus(error)
     console.error('Login failed:', status && status >= 100 && status <= 599 ? status : 'network')
     ElMessage({
-      message: resolveMessage(errorResponseData(error), '登录失败，请重试'),
+      message: resolveResponseMessage(getRequestErrorPayload(error), '登录失败，请重试'),
       type: 'error',
       grouping: true,
       offset: 72,

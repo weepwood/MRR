@@ -53,10 +53,13 @@ for (const [palette, theme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'lig
         await expect(card(id).locator('.dashboard-widget__content')).toHaveCount(0)
       }
       if (width >= 1024) {
+        const headerHeight = await page.locator('.dashboard-header').evaluate(el => el.getBoundingClientRect().height)
         const rows = await page.locator('.dashboard-grid').evaluate(el => getComputedStyle(el).gridTemplateRows.split(' ').map(Number.parseFloat))
         expect(Math.max(...rows) - Math.min(...rows)).toBeLessThanOrEqual(1)
-        const heights = await page.locator('.dashboard-widget:not(.is-action)').evaluateAll(els => els.map(el => (el as HTMLElement).offsetHeight))
+        const heights = await page.locator('.dashboard-widget:not(.is-action)').evaluateAll(els => els.map(el => el.getBoundingClientRect().height))
         expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(1)
+        // 首页默认网格单行卡片与顶部页头卡片等高。
+        expect(heights.every(height => Math.abs(height - headerHeight) <= 1)).toBe(true)
       }
       await page.screenshot({ path: info.outputPath(`home-${width}.png`), fullPage: true })
     }

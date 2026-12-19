@@ -1140,24 +1140,47 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
 }
 
 /*
- * 宽屏 4 列使用固定行高贴合内容：不再用 1fr 与 min-height 拉伸，避免跨两行的查询卡被拉到 360px 以上。
- * 1401px 以上行高 104px（查询卡 224px）；1181–1400px 卡片更窄、标题与描述需要两行，
- * 行高 116px 并收紧头部纵向留白。旧版带数据组件的布局（has-data-widgets）保持内容高度。
+ * 首页默认网格的单行高度与顶部页头卡片（MrrPageHeader 卡片态）等高：
+ * 复用页头卡片的几何令牌 --mrr-summary-min-height（2px 描边 + 上下 16px 留白 + 标题/说明行高，默认 90.4px），
+ * 让第一行卡片与页头卡片共用同一条水平节奏；跨两行的查询卡为 2 行 + 间距（默认 196.8px）。
+ * 仅在页头为单行卡片态（>760px）且未启用带图表的数据组件时生效：≤760px 页头纵向堆叠操作区，
+ * 双列/单列保持内容高度；has-data-widgets 仍由图表内容决定行高。
+ * 用 minmax(..., auto) 而非固定行高：默认文案恰好落入页头等高，超长自定义标题/说明可自然撑高，不被裁切。
  */
-@media (min-width: 1401px) {
+@media (min-width: 761px) {
   .dashboard-grid:not(.has-data-widgets) {
-    grid-auto-rows: 104px;
+    grid-auto-rows: minmax(var(--mrr-summary-min-height), auto);
+  }
+
+  /* 等高后单卡 90.4px：头部纵向留白由 16px 收到 8px，两行说明（65.4px）仍完整容纳。 */
+  .dashboard-grid:not(.has-data-widgets) .dashboard-widget__header {
+    padding-top: var(--mrr-space-2);
+    padding-bottom: var(--mrr-space-2);
+  }
+
+  /* 查询卡跨两行：头部与表单间距收到 4px，196px 内容落入 196.8px 的两行轨道。 */
+  .dashboard-grid:not(.has-data-widgets) .dashboard-widget.has-content .dashboard-widget__header {
+    padding-bottom: var(--mrr-space-1);
+  }
+
+  .dashboard-grid:not(.has-data-widgets) .dashboard-widget.is-action .dashboard-widget__content {
+    padding-bottom: var(--mrr-space-1);
   }
 }
 
-/* 1280 左右较窄的 4 列下描述最多两行，头部纵向留白收紧 4px，避免换行文字撑高整行、破坏等高。 */
+/*
+ * 1181–1400px 的窄 4 列（单卡约 240px）收紧图标、间距与左右留白：
+ * 标题（如「病案图片访问审计」）保持单行、说明最多两行，内容仍落入 90.4px 的等高轨道。
+ */
 @media (min-width: 1181px) and (max-width: 1400px) {
-  .dashboard-grid:not(.has-data-widgets) {
-    grid-auto-rows: 116px;
+  .dashboard-grid:not(.has-data-widgets) .dashboard-widget {
+    --widget-icon-size: 36px;
+    --widget-glyph-size: 18px;
+    --widget-heading-gap: var(--mrr-space-2);
   }
 
   .dashboard-grid:not(.has-data-widgets) .dashboard-widget__header {
-    padding-block: var(--mrr-space-3);
+    padding-inline: var(--mrr-space-2);
   }
 
   .dashboard-grid:not(.has-data-widgets) .dashboard-widget__description {
@@ -1326,13 +1349,6 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   flex: 1;
   align-items: center;
   min-height: 0;
-}
-
-/* 宽屏卡片高度固定，收紧底部留白让表单上下留白对称；中等宽度与窄屏保持原有卡高。 */
-@media (min-width: 1181px) {
-  .dashboard-widget.is-action .dashboard-widget__content {
-    padding-bottom: var(--mrr-space-2);
-  }
 }
 
 /* 历史与进入直接平铺在卡面上，与标题垂直居中；进入用强调色区分主次。 */

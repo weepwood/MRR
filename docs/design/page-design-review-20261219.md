@@ -311,3 +311,15 @@
   - 新增 `src/components/__tests__/MrrSectionCard.test.ts`（说明收进信息图标且不再渲染表头 `<p>`、无标题时使用通用名称、`title-suffix` 顺序、无说明不渲染图标、无表头退化）；`MrrChartCard.test.ts` 改为断言表头不再包含说明文本、信息按钮 `aria-description` 携带完整说明，操作按钮定位限定在 `.mrr-section-card__actions`。
   - `e2e/chart-card-layout.spec.ts` 改为点击标题后的信息图标固定提示，断言 `.mrr-info-tip-content` 可见、`white-space: normal` 且无横向溢出；`e2e/operations-dashboard.spec.ts` 4 处与 `e2e/oss-test-panel.spec.ts` 1 处改为断言信息按钮 `aria-description`（待处理问题区域键盘 Tab 顺序同步为先经过信息图标再进入首个「查看体检」按钮）；`src/views/data-relations/__tests__/index.test.ts` 2 处改为在 `.mrr-info-tip` 的 `aria-description` 中校验约束文本。
 - 校验：`vue-tsc`、ESLint、Stylelint 通过；Vitest 全量 236 文件 1696 项通过；受影响 E2E 共 32 + 81 + 32 + 8 项及监控 16 项通过（含图表卡重复 4 轮验证）；1440/390 浅色与暗色实测 8 个代表页面卡头无 `<p>`、信息图标紧跟标题、无横向溢出，提示框宽 298px 自动换行且窄屏不越界。
+
+### 7.14 首页卡片与页头卡片等高（2026-12-19）
+
+- 问题：管理概览顶部 `MrrPageHeader` 卡片态高度由内容与令牌决定（2px 描边 + 上下 16px 留白 + 22px 标题 + 7px 间距 + 13px 说明，默认 90.4px），下方 `.dashboard-widget` 行高此前为 104px（≥1401px）/ 116px（1181–1400px）/ 102px（≤1180px 自然高度），与页头卡片相差 13–26px，两行查询卡为 224–248px，首屏上下节奏不一致。
+- 调整（`DashboardWorkspace.vue`，不改页头、不改卡片内容与交互）：
+  - 行高统一复用页头卡片几何令牌 `--mrr-summary-min-height`（默认 90.4px）：`@media (min-width: 761px)` 下默认网格（`:not(.has-data-widgets)`）使用 `grid-auto-rows: minmax(var(--mrr-summary-min-height), auto)`，单行卡片与页头卡片等高，跨两行查询卡为 2 行 + 16px 间距（196.8px）；用 `minmax(..., auto)` 而非固定行高，默认文案恰好落入等高，超长自定义标题/说明或编辑模式工具占位时行高可自然增长，不被 `overflow: hidden` 裁切。删除原 104px / 116px 固定行高规则。
+  - 卡片头部纵向留白由 16px 收到 8px（两行说明 65.4px + 16px + 2px 描边 = 83.4px ≤ 90.4px）；查询卡（`has-content` / `is-action`）头部下留白与内容区下留白均收到 4px，196px 内容落入 196.8px 两行轨道。
+  - 1181–1400px 窄 4 列（单卡约 215–270px）收紧为图标 36px / 字形 18px / 图文间距 8px / 头部左右留白 8px，使「病案图片访问审计」等 8 字标题保持单行、说明最多两行（`line-clamp: 2` 保留）。
+  - 断点边界：≤760px 页头改为纵向堆叠操作区（实测 131.4px），不再是单行卡片，双列/单列卡片保持原有内容高度（102px / 84px）；启用带图表的数据组件（`has-data-widgets`）时仍由内容决定行高。
+- 实测（Mock 服务端口 9100，默认布局）：1920/1440/1401/1400/1280/1240/1200/1181/1180/1024/900/800/768/761 宽度下 `.dashboard-header` 90.4px，单行卡片 90.4px、查询卡 196.8px，无溢出；390/760/641 下页头 131.4px，卡片保持 102px（双列）/84px（单列，查询卡 229.4px）；明暗主题与经典/暖色主题一致；1440 编辑模式卡片因工具占位自然撑高至 125.3px（不裁切）。
+- 测试同步：`e2e/dashboard-nav-account.spec.ts` 在 ≥1024px 增加卡片高度与 `.dashboard-header` 高度差 ≤1px 的断言；`e2e/dashboard-bento.spec.ts` 高度上限收紧为查询卡 ≤200px、入口卡 ≤100px 并更新注释。
+- 校验：`vue-tsc`、ESLint、Stylelint 通过；首页与样式门禁单测 6 文件 55 项通过；首页相关 E2E 30 项、视觉规范/页头/圆角/布局相关 E2E 31 项、档案查询与工作台布局相关 E2E 30 项通过。

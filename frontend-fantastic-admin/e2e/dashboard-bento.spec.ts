@@ -228,10 +228,10 @@ test('默认模块在桌面与中等宽度铺满网格，不留半行空列', as
   expect(detail.top).toBe(monitoring.top)
   expect(Math.abs(detail.width - monitoring.width)).toBeLessThanOrEqual(1)
   expect(desktop.every(card => card.right >= 0 && card.left >= 0)).toBe(true)
-  // 卡片高度贴合内容：查询卡约两行高（约 260px）、入口卡约 124px，不再随视口高度拉伸到 360px 以上。
-  expect(byId(desktop, 'archive').height).toBeLessThanOrEqual(280)
-  expect(byId(desktop, 'statistics').height).toBeLessThanOrEqual(140)
-  expect(byId(desktop, 'records').height).toBeLessThanOrEqual(140)
+  // 卡片高度贴合内容：查询卡约两行高（224px）、入口卡约 104px，不再随视口高度拉伸到 360px 以上。
+  expect(byId(desktop, 'archive').height).toBeLessThanOrEqual(240)
+  expect(byId(desktop, 'statistics').height).toBeLessThanOrEqual(120)
+  expect(byId(desktop, 'records').height).toBeLessThanOrEqual(120)
 
   await page.setViewportSize({ width: 1024, height: 900 })
   await expect.poll(async () => (await measure()).find(card => card.id === 'records')?.left).toBe(0)

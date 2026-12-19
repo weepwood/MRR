@@ -860,7 +860,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
             <!-- 整卡可点，头部箭头是唯一的入口暗示；底部不再重复「进入模块 →」。 -->
             <div v-else-if="widget.id === 'archive'" class="archive-header-actions" @click.stop @keydown.stop>
               <HomeArchiveHistory :key="userStore.sessionEpoch" />
-              <el-button text circle :aria-label="`进入${widget.title}`" @click.stop="router.push(widget.path)">
+              <el-button text circle class="archive-enter-button" :aria-label="`进入${widget.title}`" :title="`进入${widget.title}`" @click.stop="router.push(widget.path)">
                 <FaIcon name="i-lucide:arrow-up-right" />
               </el-button>
             </div>
@@ -1140,18 +1140,26 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
 }
 
 /*
- * 宽屏 4 列保持卡片内容高度：行高固定为默认卡片所需（124px），不再用 1fr 与 min-height 拉伸；
- * 否则跨两行的查询卡会被拉到 360px 以上、其他入口卡也被一并拉高，卡片内部留下大片空白。
- * 旧版带数据组件的布局（has-data-widgets）保持内容高度；中等宽度与窄屏沿用原断点。
+ * 宽屏 4 列使用固定行高贴合内容：不再用 1fr 与 min-height 拉伸，避免跨两行的查询卡被拉到 360px 以上。
+ * 1401px 以上行高 104px（查询卡 224px）；1181–1400px 卡片更窄、标题与描述需要两行，
+ * 行高 116px 并收紧头部纵向留白。旧版带数据组件的布局（has-data-widgets）保持内容高度。
  */
-@media (min-width: 1181px) {
+@media (min-width: 1401px) {
   .dashboard-grid:not(.has-data-widgets) {
-    grid-auto-rows: 124px;
+    grid-auto-rows: 104px;
   }
 }
 
-/* 1280 左右较窄的 4 列下描述最多两行，避免个别卡片文字多换行撑高整行、破坏等高。 */
+/* 1280 左右较窄的 4 列下描述最多两行，头部纵向留白收紧 4px，避免换行文字撑高整行、破坏等高。 */
 @media (min-width: 1181px) and (max-width: 1400px) {
+  .dashboard-grid:not(.has-data-widgets) {
+    grid-auto-rows: 116px;
+  }
+
+  .dashboard-grid:not(.has-data-widgets) .dashboard-widget__header {
+    padding-block: var(--mrr-space-3);
+  }
+
   .dashboard-grid:not(.has-data-widgets) .dashboard-widget__description {
     display: -webkit-box;
     -webkit-box-orient: vertical;
@@ -1312,15 +1320,44 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
 .widget-editor-preview { display: grid; gap: var(--mrr-space-2); padding: var(--mrr-space-3); margin-bottom: var(--mrr-space-4); background: linear-gradient(rgb(var(--widget-tint-rgb), var(--widget-tint-alpha)), rgb(var(--widget-tint-rgb), var(--widget-tint-alpha))) var(--widget-surface, var(--mrr-card)); border: 1px solid var(--mrr-border); border-radius: var(--mrr-radius-lg); }
 .widget-editor-preview p { margin: 0; font-size: var(--mrr-font-size-xs); color: var(--mrr-muted-foreground); }
 
+/* 查询卡跨两行，内容区撑满剩余高度并让表单垂直居中，避免按钮下方留出空白带。 */
+.dashboard-widget.is-action .dashboard-widget__content {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-height: 0;
+}
+
+/* 宽屏卡片高度固定，收紧底部留白让表单上下留白对称；中等宽度与窄屏保持原有卡高。 */
+@media (min-width: 1181px) {
+  .dashboard-widget.is-action .dashboard-widget__content {
+    padding-bottom: var(--mrr-space-2);
+  }
+}
+
+/* 历史与进入直接平铺在卡面上，与标题垂直居中；进入用强调色区分主次。 */
 .archive-header-actions {
   display: flex;
   gap: var(--mrr-space-1);
   align-items: center;
-  align-self: start;
+  align-self: center;
 }
 
 .archive-header-actions :deep(.el-button + .el-button) {
   margin-left: 0;
+}
+
+.archive-header-actions :deep(.el-button) {
+  color: var(--mrr-muted-foreground);
+}
+
+.archive-header-actions :deep(.el-button:hover) {
+  color: var(--mrr-foreground);
+}
+
+.archive-header-actions :deep(.archive-enter-button),
+.archive-header-actions :deep(.archive-enter-button:hover) {
+  color: var(--widget-accent);
 }
 
 .dashboard-widget__header {

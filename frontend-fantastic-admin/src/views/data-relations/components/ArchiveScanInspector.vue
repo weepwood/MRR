@@ -109,8 +109,8 @@ function selectRow(index: number, focus = false) {
     void nextTick(() => {
       if (current !== generation || !canRead.value || targetId !== selectedId.value) { return }
       revealSelected(focus)
-      // 仅窄屏首次打开且阅读区大半在屏外时定位；切图不改变外层滚动位置。
-      if (fromDirectory && window.innerWidth <= 480 && review.value && review.value.getBoundingClientRect().top > window.innerHeight / 2) {
+      // 首次打开原图且阅读区大半在屏外时定位；切图不改变外层滚动位置。
+      if (fromDirectory && review.value && review.value.getBoundingClientRect().top > window.innerHeight / 2) {
         inspector.value?.scrollIntoView({ block: 'start' })
       }
     })
@@ -573,6 +573,15 @@ onBeforeUnmount(reset)
   background: var(--mrr-tone-primary-soft);
 }
 
+.scan-inspector--compact {
+  scroll-margin-top: calc(var(--g-page-sticky-start, 0px) + var(--mrr-space-3));
+}
+
+/* 加载中先为首幅原图预留半屏，打开后的滚动定位无需等待异步解码。 */
+.scan-inspector--compact .scan-review {
+  min-height: 50vh;
+}
+
 .scan-inspector--compact .scan-list-note {
   margin-bottom: 0;
   line-height: 1.6;
@@ -626,11 +635,6 @@ onBeforeUnmount(reset)
 @media (max-width: 480px) {
   .scan-inspector--compact {
     scroll-margin-top: calc(4 * var(--mrr-space-4));
-  }
-
-  /* 加载中先为首幅原图预留半屏，定位无需等待异步解码。 */
-  .scan-inspector--compact .scan-review {
-    min-height: 50vh;
   }
 
   .scan-inspector--compact .scan-toolbar {

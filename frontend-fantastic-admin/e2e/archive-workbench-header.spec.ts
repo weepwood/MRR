@@ -4,7 +4,7 @@ import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 import { trackResizeErrors } from './helpers/resize-errors'
 
 for (const [width, height, theme] of [[1440, 900, 'light'], [1280, 800, 'dark']] as const) {
-  test(`查找与核对各占一屏，主档和任务先于观测概况（${theme}）`, async ({ page }) => {
+  test(`页头与检索常驻，主档和任务先于观测概况（${theme}）`, async ({ page }) => {
     await isolateLocalVisualSettings(page)
     await page.addInitScript(colorScheme => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
       app: { colorScheme, enableMotion: false },
@@ -35,8 +35,11 @@ for (const [width, height, theme] of [[1440, 900, 'light'], [1280, 800, 'dark']]
     await expect(header.getByText('病案主档 #1', { exact: true })).toBeVisible()
     await expect(header.getByRole('heading', { name: '演示患者甲' })).toBeFocused()
     await expect.poll(() => page.locator('html').evaluate(el => el.classList.contains('dark'))).toBe(theme === 'dark')
+    await expect(page.getByRole('heading', { name: '病案工作台', exact: true })).toBeVisible()
     await expect(nav).toHaveCount(1)
-    await expect(finder).toHaveCount(0)
+    await expect(finder).toBeVisible()
+    await expect(search).toBeVisible()
+    await expect(search).toHaveValue('26070000')
     const workspace = (await page.locator('.archive-stack--workspace').boundingBox())!
     const images = page.getByRole('region', { name: '影像核对分区' })
     expect((await images.boundingBox())!.width).toBeGreaterThanOrEqual(workspace.width - 1)
@@ -54,9 +57,10 @@ for (const [width, height, theme] of [[1440, 900, 'light'], [1280, 800, 'dark']]
     const row = (await first.boundingBox())!
     await page.screenshot({ path: test.info().outputPath('directory.png'), animations: 'disabled' })
     expect.soft(row.width).toBeGreaterThan(workspace.width * 0.9)
-    expect.soft(row.y).toBeLessThan(255)
+    expect.soft(row.y).toBeLessThan(height)
     expect.soft(await page.getByRole('separator', { name: '调整影像列表宽度' }).count()).toBe(0)
-    expect.soft(await page.locator('.relation-workbench .mrr-page-header').count()).toBe(0)
+    expect.soft(await page.locator('.relation-workbench .mrr-page-header').count()).toBe(1)
+    await expect(page.locator('.relation-workbench .mrr-page-header')).toBeVisible()
     const review = header.getByRole('button', { name: '影像核对', exact: true })
     await expect(review).toHaveAttribute('aria-pressed', 'true')
     await expect(header.getByRole('link', { name: '浏览影像' })).toHaveAttribute('href', '/archive?sjh=90000001')
@@ -69,7 +73,7 @@ for (const [width, height, theme] of [[1440, 900, 'light'], [1280, 800, 'dark']]
     await test.info().attach('layout', { body: JSON.stringify({ width, row, viewport }), contentType: 'application/json' })
     const tools = (await images.getByRole('group', { name: '原图显示控制' }).boundingBox())!
     expect(tools.y).toBeGreaterThanOrEqual(viewport.y + viewport.height - 1)
-    expect.soft(viewport.y).toBeLessThan(270)
+    expect.soft(viewport.y).toBeLessThan(height * 0.5)
     expect.soft(Math.min(height - viewport.y, viewport.height)).toBeGreaterThanOrEqual(height * 0.53)
     await nav.getByRole('button', { name: '病案资料' }).press('Enter')
     await expect(counts).toBeVisible()
@@ -274,7 +278,8 @@ test('同名同号双主档：键盘进入、切任务保留阅片，换案回�
   await first.press('Enter')
   const identity = page.locator('.archive-header-card')
   await expect(identity).toContainText('90000001')
-  await expect(search).toHaveCount(0)
+  await expect(search).toBeVisible()
+  await expect(search).toHaveValue('26070000')
   const section = page.getByRole('region', { name: '影像核对分区' })
   const image = page.getByAltText('待核对影像')
   const list = section.getByRole('group', { name: '有效影像列表' })

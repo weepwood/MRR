@@ -505,6 +505,19 @@ async function searchArchives(openSingle = true) {
   }
 }
 
+// 选中病案后只在身份卡未完整进入视口时补一次最小滚动，避免把页头与检索区整屏推走。
+function revealArchiveDetail() {
+  const region = detailRegion.value
+  if (!region) return
+  const header = region.querySelector<HTMLElement>('.archive-header-card') ?? region
+  const bounds = header.getBoundingClientRect()
+  if (!bounds.width && !bounds.height) return
+  const margin = Number.parseFloat(getComputedStyle(header).scrollMarginTop) || 16
+  if (bounds.top >= margin && bounds.bottom <= window.innerHeight) return
+  if (bounds.top >= margin && bounds.top <= window.innerHeight - Math.min(bounds.height, 160)) return
+  window.scrollTo({ top: Math.max(0, window.scrollY + bounds.top - margin), behavior: 'auto' })
+}
+
 async function openArchive(row: ArchiveSearchResult) {
   if (!canReadQualitySamples.value) return
   if (selectedArchive.value?.id === row.id && (detailLoading.value || relationDetail.value)) return
@@ -534,7 +547,7 @@ async function openArchive(row: ArchiveSearchResult) {
     await nextTick()
     if (current === detailVersion && archiveFocused.value) {
       archiveHeading.value?.focus({ preventScroll: true })
-      detailRegion.value?.scrollIntoView?.({ block: 'start' })
+      revealArchiveDetail()
     }
   }
 }
@@ -552,6 +565,10 @@ async function focusArchiveSection(requested: ArchiveTask) {
   if (!target) return
   target.focus({ preventScroll: true })
   target.scrollIntoView?.({ block: 'start', behavior: 'auto' })
+  // 字体或异步内容可能在本帧后改变文档高度，补一次同目标定位，避免分区停在半截位置。
+  requestAnimationFrame(() => {
+    if (target.isConnected) target.scrollIntoView?.({ block: 'start', behavior: 'auto' })
+  })
 }
 
 function retryArchive() {
@@ -643,7 +660,6 @@ onMounted(() => {
 <template>
   <MrrPageShell class="relation-workbench">
     <MrrPageHeader
-      v-if="!archiveFocused"
       class="mrr-workspace-header"
       title="病案工作台"
       :description="archiveOnly ? '核对病案影像、文件完整性与关联记录。' : '关联检查、影像完整性观察与修复预览集中查看。'"
@@ -757,14 +773,14 @@ onMounted(() => {
       <!-- 治理页仅在定位异常后显示结果，保留原筛选且不把病案编号写进 URL。 -->
       <el-tab-pane v-if="canReadQualitySamples && (archiveOnly || activeTab === 'archive' || searchCompleted || searchLoading || searchError)" :label="archiveOnly ? '病案核对' : '定位结果'" name="archive">
         <div class="archive-stack archive-stack--workspace" :class="{ 'archive-standalone': archiveOnly }" :style="{ '--archive-rail-width': `${railWidth}px` }">
-          <div v-if="!archiveFocused" id="archive-search-pane" ref="archiveSearchRegion" class="archive-search-rail" role="region" aria-label="病案检索及候选">
+          <div id="archive-search-pane" ref="archiveSearchRegion" class="archive-search-rail" role="region" aria-label="病案检索及候选">
             <MrrSectionCard
               class="archive-search-card"
               :body-padding="archiveOnly ? 'normal' : 'compact'"
               :title="archiveOnly ? '开始病案核对' : '查找病案'"
               :description="archiveOnly ? '同一病案号可能对应多次住院，请核对上架号和主档 ID。' : '选择编号类型，查询病案主档及其跨表关系。'"
             >
-              <template v-if="archiveOnly" #actions>
+              <template v-if="archiveOnly && !searchLoading && !searchCompleted && !searchError" #actions>
                 <MrrIllustration variant="archive" class="archive-search-art" />
               </template>
               <MrrFilterBar embedded labelled :focus-ring="false" :layout="archiveOnly ? 'inline' : 'grid'" class="archive-search-filter">
@@ -794,10 +810,6 @@ onMounted(() => {
               </div>
             </MrrSectionCard>
             <MrrSectionCard v-if="searchLoading || searchCompleted || searchError" body-padding="compact" title="病案主档候选" :description="searchCompleted ? `本次返回 ${searchResults.length} 条，最多 20 条` : '按编号检索后选择病案'">
-              <p v-if="archiveOnly && detailLoading && selectedArchive" class="archive-detail-status" role="status">
-                正在加载病案主档 #{{ selectedArchive.id }} 的关系…
-              </p>
-              <AppError v-else-if="archiveOnly && detailError" message="病案关系加载失败，请重试" @retry="retryArchive" />
               <AppLoading v-if="searchLoading" />
               <AppError v-else-if="searchError" message="病案查询失败，请重试" @retry="searchArchives()" />
               <AppEmpty v-else-if="!searchResults.length" size="compact" :description="searchCompleted ? '当前条件未找到病案主档' : '等待检索'">
@@ -832,34 +844,24 @@ onMounted(() => {
                   <FaIcon v-if="archiveOnly" name="i-lucide:chevron-right" aria-hidden="true" />
                 </button>
               </div>
-              <el-button
-                v-if="relationDetail && !detailLoading && !detailError && selectedArchive?.id === relationDetail.archive.id && hasPermission('system:read') && hasPermission('record:read')"
-                class="archive-reader-shortcut"
-                @click="focusArchiveSection('images')"
-              >
-                定位影像核对
-              </el-button>
             </MrrSectionCard>
           </div>
 
           <MrrResizeHandle v-if="!archiveOnly" ref="railDivider" v-model="railWidth" class="archive-rail-divider" :min="220" :max="360" :default-width="260" label="调整检索栏宽度" controls="archive-search-pane" />
 
-          <div v-if="!archiveOnly || archiveFocused" ref="detailRegion" v-loading="detailLoading" class="archive-detail-stack" :aria-busy="detailLoading">
+          <div v-if="!archiveOnly || selectedArchive" ref="detailRegion" v-loading="detailLoading" class="archive-detail-stack" :aria-busy="detailLoading">
             <p v-if="detailLoading && selectedArchive" class="archive-detail-status" role="status">
               正在加载病案主档 #{{ selectedArchive.id }} 的关系…
             </p>
             <AppError v-else-if="detailError" message="病案关系加载失败，请重试" @retry="retryArchive" />
             <template v-else-if="relationDetail">
               <MrrSectionCard class="section-card archive-header-card" :body-padding="archiveOnly ? 'none' : 'normal'">
-                <h1 v-if="archiveOnly" class="sr-only">
-                  病案工作台
-                </h1>
                 <div class="archive-header">
                   <div class="archive-header__identity">
                     <div class="archive-header__title">
-                      <h3 ref="archiveHeading" class="mrr-focus-surface" :tabindex="archiveFocused ? -1 : undefined">
+                      <h2 ref="archiveHeading" class="mrr-focus-surface" :tabindex="archiveFocused ? -1 : undefined">
                         {{ relationDetail.archive.patientName || '未记录登记姓名' }}
-                      </h3>
+                      </h2>
                       <span class="archive-header__id">病案主档 #{{ relationDetail.archive.id }}</span>
                       <el-tag v-if="!archiveOnly" type="info" effect="plain">
                         旧主档兼容属性
@@ -877,8 +879,7 @@ onMounted(() => {
                     </p>
                   </div>
                   <div class="archive-header__actions">
-                    <MrrWorkspaceSwitch v-if="archiveFocused" workspace="relations" current="/archive-workbench" />
-                    <el-button v-if="archiveFocused" text @click="changeArchive">
+                    <el-button v-if="archiveOnly" text @click="changeArchive">
                       <FaIcon name="i-lucide:arrow-left-right" aria-hidden="true" />更换病案
                     </el-button>
                     <router-link v-if="hasPermission('record:read') && selectedArchive?.sjh && /^\d{4,}$/.test(selectedArchive.sjh)" class="el-button" :to="{ path: '/archive', query: { sjh: selectedArchive.sjh } }">
@@ -1509,24 +1510,6 @@ p {
   color: var(--mrr-muted-foreground);
 }
 
-.archive-reader-shortcut {
-  display: none;
-}
-
-@media (max-width: 1050px) {
-  .archive-reader-shortcut {
-    display: flex;
-    width: 100%;
-    margin-top: var(--mrr-space-2);
-  }
-}
-
-@media (pointer: coarse) {
-  .archive-reader-shortcut {
-    min-height: 44px;
-  }
-}
-
 .archive-section-nav {
   display: flex;
   flex-wrap: wrap;
@@ -1542,7 +1525,7 @@ p {
 
 [data-archive-section] {
   min-width: 0;
-  scroll-margin-top: 16px;
+  scroll-margin-top: calc(var(--g-page-sticky-start, 0px) + var(--mrr-space-3));
 }
 
 @media (max-width: 1050px) {
@@ -1583,6 +1566,7 @@ p {
 
 /* 当前对象的强调条与 OSS 迁移「当前任务」卡同宽（3px），两处语义相同：这张卡是当前焦点对象。 */
 .mrr-section-card.archive-header-card {
+  scroll-margin-top: calc(var(--g-page-sticky-start, 0px) + var(--mrr-space-3));
   border-left: 3px solid var(--mrr-primary);
 }
 
@@ -1606,9 +1590,9 @@ p {
   align-items: center;
 }
 
-.archive-header h3 {
+.archive-header h2 {
   margin: 0;
-  font-size: var(--mrr-font-size-title-compact);
+  font-size: var(--mrr-font-size-lg);
   font-weight: 650;
   line-height: 1.3;
 }
@@ -1807,7 +1791,7 @@ p {
   align-items: center;
 }
 
-.archive-standalone .archive-header h3:focus {
+.archive-standalone .archive-header h2:focus {
   outline-offset: var(--mrr-space-1);
   border-radius: var(--mrr-radius-sm);
 }
@@ -1877,18 +1861,6 @@ p {
   background: transparent;
 }
 
-@media (min-width: 1100px) and (min-height: 720px) {
-  .archive-standalone .archive-header-card {
-    position: sticky;
-    top: var(--g-page-sticky-start, 0);
-    z-index: var(--mrr-z-sticky);
-  }
-
-  .archive-standalone [data-archive-section] {
-    scroll-margin-top: calc(var(--g-page-sticky-start, 0px) + 160px);
-  }
-}
-
 @media (max-width: 640px) {
   .archive-search-card :deep(.el-card__header) {
     position: relative;
@@ -1949,6 +1921,12 @@ p {
 
   .archive-standalone .archive-section-nav :deep([aria-pressed="true"]::after) {
     bottom: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .archive-standalone .archive-section-nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 </style>

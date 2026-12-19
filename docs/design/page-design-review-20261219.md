@@ -248,3 +248,14 @@
 - 保留：页头工作区切换（`MrrWorkspaceSwitch`、运维诊断中心 `data-workspace-switch="operations"`、病案核对/关系总览）、表格/筛选工具栏内 `el-segmented`（装箱查看方式、普查类型、对账来源等）、打印工作室设置分区（密集工具面板内的单选式分区，非页面级视图切换）。
 - 同步测试：`e2e/content-tabs-keyboard.spec.ts` 新增 `/data-exchange` 用例，并断言所有页面级页签根节点带 `mrr-segmented-tabs` 类；`archive-workbench-header.spec.ts` 窄屏导航无溢出断言在 320px 下继续通过。
 - 校验：`vue-tsc`、ESLint、Stylelint 通过；相关区域单测 41 文件 420 项通过（含 `component-ownership.test.ts` 页签归属门禁）；受影响 E2E 共 156 项通过（44 + 105 + 6 + 1 重跑）。
+
+### 7.9 病案工作台分区页签独立吸顶与切换过渡（2026-12-19）
+
+- 问题：分区页签放在详情身份卡底部，点击后 `focusArchiveSection` 直接 `scrollIntoView({ behavior: 'auto' })` 并瞬时切换 `v-show` 内容：页面瞬间滚到分区顶部、文档高度在 948 / 1271 / 1487 / 1044px 之间突变，视觉上像整页硬切；页签又随身份卡一起滚出视口，长内容中切换分区要先滚回顶部。
+- 位置调整：把独立工作台的分区页签移出身份卡，改为内容区上方的独立吸顶条 `.archive-section-bar`（`position: sticky; top: var(--g-page-sticky-start)`，页面背景、`padding-block: var(--mrr-space-1)`，轨道高 44px），顺序为「身份卡 → 核对提醒 → 分区页签条 → 内容」。页签直接对应下方内容、滚动长分区时始终可见；关系总览（非独立模式）的锚点按钮仍留在身份卡内不变。按钮补齐 `min-height: 0` 使实际高度与 `MrrSegmentedTabs` 一致（30px）。
+- 切换过渡：
+  - 内容区包入 `.archive-section-stage`：独立模式下子项用 180ms 透明度淡入（`display: none → block` 时自动重播），并支持高度过渡。
+  - `switchArchiveTask` 在动效开启时先锁定当前高度，切换内容后测量新高度再做 `height` 过渡（220ms 后释放内联高度），避免文档高度骤变；关闭动效或 `prefers-reduced-motion` 时直接切换。
+  - `revealArchiveSection` 仅在内容顶部被吸顶条遮挡或落在视口下方时才滚动，并用 `scroll-margin-top`（吸顶偏移 + 页签条高 + 间距）对齐；等高度过渡完成后再滚动，避免目标被当时较短的文档高度截断。切换分区默认保持当前滚动位置，重复点击当前分区才主动回到分区顶部。
+- 测试同步：`archive-workbench-header.spec.ts` 的页签定位改为页面级导航并新增「分区页签独立吸顶，切换分区不整页跳动」（校验页签不在身份卡内、sticky、切换不改变 `scrollY`、滚动后吸顶到顶部）；`design-vocabulary-workbench.spec.ts` 同步改用独立导航定位。
+- 校验：`vue-tsc`、ESLint、Stylelint 通过；数据关系单测 8 文件 79 项通过；病案工作台、内容页签、布局、主题与修复工作台相关 E2E 56 + 7 项通过。

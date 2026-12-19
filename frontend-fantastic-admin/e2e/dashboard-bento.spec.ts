@@ -21,6 +21,8 @@ for (const [palette, theme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'lig
     const stats = page.locator('[data-widget-id="statistics"]')
     const health = page.locator('[data-widget-id="monitoring"]')
     await expect(archive.getByRole('textbox', { name: '病案号', exact: true })).toBeVisible()
+    // 查询卡卡头只保留标题与操作图标，不再渲染说明小字。
+    await expect(archive.locator('.dashboard-widget__description')).toHaveCount(0)
     await expect(health).toHaveAttribute('role', 'link')
     await expect(stats).toHaveAttribute('role', 'link')
     await expect(page.locator('.dashboard-data')).toHaveCount(0)
@@ -33,9 +35,19 @@ for (const [palette, theme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'lig
       await page.screenshot({ path: info.outputPath(`dashboard-${width}.png`), fullPage: true })
     }
     await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(archive.locator('.dashboard-widget__icon')).toHaveCSS('width', '32px')
+    await expect(archive.locator('.dashboard-widget__title-row strong')).toHaveCSS('font-size', '14px')
     await page.locator('.dashboard-header').hover()
     await page.getByRole('button', { name: '管理模块' }).click()
     const manager = page.getByRole('dialog', { name: '管理小组件' })
+    // 查询卡不渲染说明，编辑弹窗与预览也不再给出无法生效的说明字段。
+    await manager.locator('.widget-manager-item').filter({ hasText: '影像档案袋' }).getByRole('button', { name: '编辑' }).click()
+    const archiveEditor = page.getByRole('dialog', { name: '编辑小组件' })
+    await expect(archiveEditor.getByText('组件说明', { exact: true })).toHaveCount(0)
+    await expect(archiveEditor.getByText('模块说明', { exact: true })).toHaveCount(0)
+    await expect(archiveEditor.locator('.widget-editor-preview p')).toHaveCount(0)
+    await archiveEditor.getByRole('button', { name: '取消', exact: true }).click()
+    await expect(manager).toBeVisible()
     const row = manager.locator('.widget-manager-item').filter({ hasText: '病案扫描统计' })
     await row.getByRole('button', { name: '编辑' }).click()
     const editor = page.getByRole('dialog', { name: '编辑小组件' })
@@ -228,10 +240,10 @@ test('默认模块在桌面与中等宽度铺满网格，不留半行空列', as
   expect(detail.top).toBe(monitoring.top)
   expect(Math.abs(detail.width - monitoring.width)).toBeLessThanOrEqual(1)
   expect(desktop.every(card => card.right >= 0 && card.left >= 0)).toBe(true)
-  // 卡片高度贴合内容：查询卡约两行高（224px）、入口卡约 104px，不再随视口高度拉伸到 360px 以上。
-  expect(byId(desktop, 'archive').height).toBeLessThanOrEqual(240)
-  expect(byId(desktop, 'statistics').height).toBeLessThanOrEqual(120)
-  expect(byId(desktop, 'records').height).toBeLessThanOrEqual(120)
+  // 卡片高度贴合内容并与页头卡片等高：查询卡跨两行约 197px、入口卡约 90px，不再随视口高度拉伸到 360px 以上。
+  expect(byId(desktop, 'archive').height).toBeLessThanOrEqual(200)
+  expect(byId(desktop, 'statistics').height).toBeLessThanOrEqual(100)
+  expect(byId(desktop, 'records').height).toBeLessThanOrEqual(100)
 
   await page.setViewportSize({ width: 1024, height: 900 })
   await expect.poll(async () => (await measure()).find(card => card.id === 'records')?.left).toBe(0)

@@ -45,18 +45,21 @@ for (const [palette, theme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'lig
     expect(geometry.avatar).toBe(28)
     expect(geometry.left).toBeLessThanOrEqual(12)
     expect(geometry.right).toBeLessThanOrEqual(12)
-    for (const width of [1920, 1440, 1024, 760, 375]) {
+    for (const width of [1920, 1440, 1024, 768, 760, 375]) {
       await page.setViewportSize({ width, height: 900 })
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1)
       for (const id of ['statistics', 'monitoring']) {
         await expect(card(id)).toHaveAttribute('role', 'link')
         await expect(card(id).locator('.dashboard-widget__content')).toHaveCount(0)
       }
-      if (width >= 1024) {
+      if (width > 760) {
+        const headerHeight = await page.locator('.dashboard-header').evaluate(el => el.getBoundingClientRect().height)
         const rows = await page.locator('.dashboard-grid').evaluate(el => getComputedStyle(el).gridTemplateRows.split(' ').map(Number.parseFloat))
         expect(Math.max(...rows) - Math.min(...rows)).toBeLessThanOrEqual(1)
-        const heights = await page.locator('.dashboard-widget:not(.is-action)').evaluateAll(els => els.map(el => (el as HTMLElement).offsetHeight))
+        const heights = await page.locator('.dashboard-widget:not(.is-action)').evaluateAll(els => els.map(el => el.getBoundingClientRect().height))
         expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(1)
+        // 首页默认网格单行卡片与顶部页头卡片等高。
+        expect(heights.every(height => Math.abs(height - headerHeight) <= 1)).toBe(true)
       }
       await page.screenshot({ path: info.outputPath(`home-${width}.png`), fullPage: true })
     }
@@ -108,4 +111,49 @@ test('旧指标配置不再撑高两张导航卡，其他偏好保留', async ({
   await expect(stats).toHaveAttribute('role', 'link')
   await expect(stats.locator('.dashboard-widget__content')).toHaveCount(0)
   await expect(page.locator('[data-widget-id="monitoring"] .dashboard-widget__content')).toHaveCount(0)
+})
+
+test('长用户名使页头说明换行时，卡片行高跟随页头实测高度', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({ app: { enableMotion: false }, layout: { enableMobileAdaptation: true } })))
+  await page.route('**/api/v1/auth/me', async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    body.data = { ...body.data, displayName: '信息科病案统计与档案管理工作组值班管理员'.repeat(3) }
+    await route.fulfill({ response, json: body })
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  await expect(page.locator('.dashboard-header')).toContainText('值班管理员')
+  const measure = () => page.evaluate(() => ({
+    header: document.querySelector('.dashboard-header')!.getBoundingClientRect().height,
+    cards: [...document.querySelectorAll('.dashboard-widget:not(.is-action)')].map(el => el.getBoundingClientRect().height),
+  }))
+  // 页头说明换成两行后高于默认单行卡片态（90.4px）；网格行高跟随实测页头，而不是停在令牌默认值。
+  await expect.poll(async () => (await measure()).header).toBeGreaterThan(100)
+  await expect.poll(async () => {
+    const { header, cards } = await measure()
+    return cards.length > 0 && cards.every(card => Math.abs(card - header) <= 1)
+  }).toBe(true)
+})
+
+test('plain 页头样式不套用卡片行高节奏', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
+    app: { themePalette: 'mrr', colorScheme: 'light', enableMotion: false, pageTitleStyle: 'plain' },
+    menu: { mode: 'single' },
+    layout: { enableMobileAdaptation: true },
+  })))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  await expect(page.locator('html')).toHaveAttribute('data-page-title-style', 'plain')
+  await expect(page.locator('[data-widget-id="archive"] .home-lookup')).toBeVisible()
+  const metrics = await page.evaluate(() => ({
+    header: document.querySelector('.dashboard-header')!.getBoundingClientRect().height,
+    rows: getComputedStyle(document.querySelector('.dashboard-grid')!).gridTemplateRows.split(' ').map(Number.parseFloat),
+  }))
+  // plain 页头不是卡片（实测约 68px）；卡片回到内容高度与 84px 下限，不再与页头强行等高。
+  expect(metrics.header).toBeLessThan(80)
+  expect(metrics.rows.length).toBeGreaterThan(0)
+  expect(metrics.rows.every(row => row >= 83.5 && Math.abs(row - metrics.header) > 8)).toBe(true)
 })

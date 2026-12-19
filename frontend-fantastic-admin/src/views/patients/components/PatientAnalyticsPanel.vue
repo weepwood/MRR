@@ -4,7 +4,7 @@ import type {
   PatientMultiRecordGroup,
   PatientRecord,
 } from '@/api/modules/patients'
-import { onMounted, onScopeDispose, ref, toRef, useId, watch } from 'vue'
+import { computed, onMounted, onScopeDispose, ref, toRef, useId, watch } from 'vue'
 import {
   getMissingIdCardPatients,
   getPatientAnalyticsSummary,
@@ -14,7 +14,6 @@ import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
-import MrrSegmentedTabs from '@/components/MrrSegmentedTabs/index.vue'
 
 import { useCrudList } from '@/composables/useCrudList'
 import { useUserStore } from '@/store/modules/user'
@@ -24,9 +23,15 @@ import { tableSequenceColumn } from '@/utils/table-sequence'
 
 const props = withDefaults(defineProps<{
   refreshKey?: number
+  activeTab?: 'patients' | 'missing' | 'multi'
 }>(), {
   refreshKey: 0,
+  activeTab: 'patients',
 })
+
+const emit = defineEmits<{
+  'update:labels': [labels: { missing: string, multi: string }]
+}>()
 
 const currentYear = new Date().getFullYear()
 
@@ -34,7 +39,6 @@ const summaryLoading = ref(false)
 const summaryError = ref('')
 const summary = ref<PatientAnalyticsSummary>()
 
-const activeDetailTab = ref<'patients' | 'missing' | 'multi'>('patients')
 const userStore = useUserStore()
 const { auth } = useAuth()
 const allowed = () => userStore.isSessionVerified && auth('record:read')
@@ -95,6 +99,12 @@ const {
 })
 const includeSuspected = toRef(multiQuery, 'includeSuspected')
 const multiExplanationId = useId()
+// 视图切换位于页头右上角，计数标签随统计与列表结果同步给父级页签。
+const missingTabLabel = computed(() => `身份证为空记录（${summary.value?.missingIdCardRecords ?? (missingError.value ? '—' : missingTotal.value)}）`)
+const multiTabLabel = computed(() => `多病案号分组（${multiError.value ? '—' : multiTotal.value}）`)
+watch([missingTabLabel, multiTabLabel], () => {
+  emit('update:labels', { missing: missingTabLabel.value, multi: multiTabLabel.value })
+}, { immediate: true })
 
 // The statistics response only carries BAH, not a verified encounter selector.
 function canOpenArchiveByBah(bah: unknown) {
@@ -187,118 +197,125 @@ onMounted(reloadAll)
       />
     </section>
 
-    <MrrSegmentedTabs v-model="activeDetailTab" label="患者分析视图" class="detail-tabs" sticky>
-      <el-tab-pane label="患者表格" name="patients">
-        <slot name="patients" />
-      </el-tab-pane>
+    <div
+      v-show="props.activeTab === 'patients'"
+      class="detail-pane"
+      role="region"
+      aria-label="患者表格"
+    >
+      <slot name="patients" />
+    </div>
 
-      <el-tab-pane name="missing">
-        <template #label>
-          身份证为空记录（{{ summary?.missingIdCardRecords ?? (missingError ? '—' : missingTotal) }}）
+    <div
+      v-show="props.activeTab === 'missing'"
+      class="detail-pane"
+      role="region"
+      :aria-label="missingTabLabel"
+    >
+      <MrrDataTablePanel title="缺少身份证号的患者记录">
+        <AppError v-if="missingError" :message="missingError" @retry="loadMissingRecords" />
+        <el-table v-else v-loading="missingLoading" :data="missingRecords" stripe>
+          <el-table-column v-bind="tableSequenceColumn(missingRowOffset, missingRecords.length)" />
+          <el-table-column prop="bah" label="病案号" min-width="140">
+            <template #default="{ row }">
+              <router-link
+                v-if="canOpenArchiveByBah(row.bah)"
+                :to="{ path: '/archive', query: { bah: row.bah, from: 'patients' } }"
+                target="_blank"
+                class="record-link"
+              >
+                {{ row.bah }}
+              </router-link>
+              <span v-else :title="row.bah ? '仅凭此编号不能定位唯一病案，需核对上架号' : undefined">{{ row.bah || '—' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="name" label="姓名" min-width="100" />
+          <el-table-column prop="ruyuan" label="入院日期" min-width="120" />
+          <el-table-column prop="admissiontime" label="入院时间" min-width="170" />
+          <el-table-column prop="department" label="科室" min-width="140" show-overflow-tooltip />
+          <el-table-column prop="bingqu" label="病区" min-width="130" show-overflow-tooltip />
+          <el-table-column prop="chuangwei" label="床位" min-width="100" />
+        </el-table>
+        <template v-if="!missingError" #pagination>
+          <el-pagination
+            v-model:current-page="missingPage"
+            v-model:page-size="missingSize"
+            :total="missingTotal"
+            :page-sizes="[10, 20, 50, 100]"
+            layout="total, prev, pager, next, jumper, sizes"
+            @current-change="handleMissingPageChange"
+            @size-change="handleMissingSizeChange"
+          />
         </template>
-        <MrrDataTablePanel title="缺少身份证号的患者记录">
-          <AppError v-if="missingError" :message="missingError" @retry="loadMissingRecords" />
-          <el-table v-else v-loading="missingLoading" :data="missingRecords" stripe>
-            <el-table-column v-bind="tableSequenceColumn(missingRowOffset, missingRecords.length)" />
-            <el-table-column prop="bah" label="病案号" min-width="140">
-              <template #default="{ row }">
-                <router-link
-                  v-if="canOpenArchiveByBah(row.bah)"
-                  :to="{ path: '/archive', query: { bah: row.bah, from: 'patients' } }"
-                  target="_blank"
-                  class="record-link"
-                >
-                  {{ row.bah }}
-                </router-link>
-                <span v-else :title="row.bah ? '仅凭此编号不能定位唯一病案，需核对上架号' : undefined">{{ row.bah || '—' }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column prop="name" label="姓名" min-width="100" />
-            <el-table-column prop="ruyuan" label="入院日期" min-width="120" />
-            <el-table-column prop="admissiontime" label="入院时间" min-width="170" />
-            <el-table-column prop="department" label="科室" min-width="140" show-overflow-tooltip />
-            <el-table-column prop="bingqu" label="病区" min-width="130" show-overflow-tooltip />
-            <el-table-column prop="chuangwei" label="床位" min-width="100" />
-          </el-table>
-          <template v-if="!missingError" #pagination>
-            <el-pagination
-              v-model:current-page="missingPage"
-              v-model:page-size="missingSize"
-              :total="missingTotal"
-              :page-sizes="[10, 20, 50, 100]"
-              layout="total, prev, pager, next, jumper, sizes"
-              @current-change="handleMissingPageChange"
-              @size-change="handleMissingSizeChange"
-            />
-          </template>
-        </MrrDataTablePanel>
-      </el-tab-pane>
+      </MrrDataTablePanel>
+    </div>
 
-      <el-tab-pane name="multi">
-        <template #label>
-          多病案号分组（{{ multiError ? '—' : multiTotal }}）
+    <div
+      v-show="props.activeTab === 'multi'"
+      class="detail-pane"
+      role="region"
+      :aria-label="multiTabLabel"
+    >
+      <MrrDataTablePanel title="多病案号分组">
+        <template #filters>
+          <MrrFilterBar embedded :focus-ring="false" class="multi-filter" role="group" aria-label="多病案识别依据" :aria-describedby="multiExplanationId">
+            <el-switch v-model="includeSuspected" class="mrr-filter-field--option" aria-label="包含仅姓名相同的疑似分组" active-text="包含仅姓名相同的疑似分组" />
+            <span :id="multiExplanationId" class="mrr-filter-field--option multi-filter__hint">按不同 BAH 字符串分组，不代表住院次数；同证件号仍需核实，姓名相同可能是同名患者，需要人工核对。</span>
+          </MrrFilterBar>
         </template>
-        <MrrDataTablePanel title="多病案号分组">
-          <template #filters>
-            <MrrFilterBar embedded :focus-ring="false" class="multi-filter" role="group" aria-label="多病案识别依据" :aria-describedby="multiExplanationId">
-              <el-switch v-model="includeSuspected" class="mrr-filter-field--option" aria-label="包含仅姓名相同的疑似分组" active-text="包含仅姓名相同的疑似分组" />
-              <span :id="multiExplanationId" class="mrr-filter-field--option multi-filter__hint">按不同 BAH 字符串分组，不代表住院次数；同证件号仍需核实，姓名相同可能是同名患者，需要人工核对。</span>
-            </MrrFilterBar>
-          </template>
-          <AppError v-if="multiError" :message="multiError" @retry="loadMultiGroups" />
-          <el-table v-else v-loading="multiLoading" :data="multiGroups" stripe>
-            <el-table-column v-bind="tableSequenceColumn(multiRowOffset, multiGroups.length)" />
-            <el-table-column label="识别依据" width="130" class-name="mrr-table-status-column">
-              <template #default="{ row }">
-                <el-tag :type="row.matchType === 'IDCARD' ? 'success' : 'warning'">
-                  {{ row.matchType === 'IDCARD' ? '身份证一致' : '仅姓名相同' }}
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column prop="patientName" label="患者姓名" min-width="140" show-overflow-tooltip />
-            <el-table-column prop="maskedIdCard" label="身份证号" min-width="190">
-              <template #default="{ row }">
-                {{ row.maskedIdCard || '—' }}
-              </template>
-            </el-table-column>
-            <el-table-column prop="archiveCount" label="不同BAH数" width="110" />
-            <el-table-column label="病案号" min-width="280">
-              <template #default="{ row }">
-                <div class="archive-tags">
-                  <template v-for="archiveNumber in row.archiveNumbers" :key="archiveNumber">
-                    <router-link
-                      v-if="canOpenArchiveByBah(archiveNumber)"
-                      :to="{ path: '/archive', query: { bah: archiveNumber, from: 'patients' } }"
-                      target="_blank"
-                      class="record-link"
-                    >
-                      {{ archiveNumber }}
-                    </router-link>
-                    <span v-else title="仅凭此编号不能定位唯一病案，需核对上架号">{{ archiveNumber }}</span>
-                  </template>
-                </div>
-              </template>
-            </el-table-column>
-            <el-table-column label="入院日期范围" min-width="210">
-              <template #default="{ row }">
-                {{ row.firstAdmissionDate || '—' }} ～ {{ row.lastAdmissionDate || '—' }}
-              </template>
-            </el-table-column>
-          </el-table>
-          <template v-if="!multiError" #pagination>
-            <el-pagination
-              v-model:current-page="multiPage"
-              v-model:page-size="multiSize"
-              :total="multiTotal"
-              :page-sizes="[10, 20, 50, 100]"
-              layout="total, prev, pager, next, jumper, sizes"
-              @current-change="handleMultiPageChange"
-              @size-change="handleMultiSizeChange"
-            />
-          </template>
-        </MrrDataTablePanel>
-      </el-tab-pane>
-    </MrrSegmentedTabs>
+        <AppError v-if="multiError" :message="multiError" @retry="loadMultiGroups" />
+        <el-table v-else v-loading="multiLoading" :data="multiGroups" stripe>
+          <el-table-column v-bind="tableSequenceColumn(multiRowOffset, multiGroups.length)" />
+          <el-table-column label="识别依据" width="130" class-name="mrr-table-status-column">
+            <template #default="{ row }">
+              <el-tag :type="row.matchType === 'IDCARD' ? 'success' : 'warning'">
+                {{ row.matchType === 'IDCARD' ? '身份证一致' : '仅姓名相同' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="patientName" label="患者姓名" min-width="140" show-overflow-tooltip />
+          <el-table-column prop="maskedIdCard" label="身份证号" min-width="190">
+            <template #default="{ row }">
+              {{ row.maskedIdCard || '—' }}
+            </template>
+          </el-table-column>
+          <el-table-column prop="archiveCount" label="不同BAH数" width="110" />
+          <el-table-column label="病案号" min-width="280">
+            <template #default="{ row }">
+              <div class="archive-tags">
+                <template v-for="archiveNumber in row.archiveNumbers" :key="archiveNumber">
+                  <router-link
+                    v-if="canOpenArchiveByBah(archiveNumber)"
+                    :to="{ path: '/archive', query: { bah: archiveNumber, from: 'patients' } }"
+                    target="_blank"
+                    class="record-link"
+                  >
+                    {{ archiveNumber }}
+                  </router-link>
+                  <span v-else title="仅凭此编号不能定位唯一病案，需核对上架号">{{ archiveNumber }}</span>
+                </template>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="入院日期范围" min-width="210">
+            <template #default="{ row }">
+              {{ row.firstAdmissionDate || '—' }} ～ {{ row.lastAdmissionDate || '—' }}
+            </template>
+          </el-table-column>
+        </el-table>
+        <template v-if="!multiError" #pagination>
+          <el-pagination
+            v-model:current-page="multiPage"
+            v-model:page-size="multiSize"
+            :total="multiTotal"
+            :page-sizes="[10, 20, 50, 100]"
+            layout="total, prev, pager, next, jumper, sizes"
+            @current-change="handleMultiPageChange"
+            @size-change="handleMultiSizeChange"
+          />
+        </template>
+      </MrrDataTablePanel>
+    </div>
   </section>
 </template>
 
@@ -309,12 +326,10 @@ onMounted(reloadAll)
   gap: var(--mrr-space-4);
 }
 
-.detail-tabs {
+/* 视图切换在页头右上角；切换显示时重放与分段控件一致的淡入。 */
+.detail-pane {
   min-width: 0;
-}
-
-.detail-tabs > :deep(.el-tabs__content) {
-  padding-top: var(--mrr-space-4);
+  animation: mrr-segmented-pane-enter var(--mrr-motion-move) var(--mrr-ease-out) backwards;
 }
 
 .multi-filter__hint {
@@ -341,13 +356,5 @@ onMounted(reloadAll)
   display: flex;
   flex-wrap: wrap;
   gap: var(--mrr-space-2) 12px;
-}
-
-/* 三个长标签在窄屏需紧凑排布；带满 .el-tabs__header .el-tabs__nav 层级以覆盖公共页签项样式。 */
-@media (max-width: 600px) {
-  .detail-tabs :deep(.el-tabs__header .el-tabs__nav .el-tabs__item) {
-    padding-inline: 0.6em;
-    font-size: var(--mrr-font-size-xs);
-  }
 }
 </style>

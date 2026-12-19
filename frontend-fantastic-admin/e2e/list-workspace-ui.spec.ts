@@ -57,6 +57,13 @@ test('患者筛选只作用于患者列表，保留 Enter、重置和病案号',
   })))
   await page.goto('/patients')
   await expect(page.getByRole('heading', { name: '患者管理', level: 1 })).toBeVisible()
+  // 视图切换位于页头右上角；页头不再提供刷新与数据导入导出按钮。
+  const detailSwitch = page.getByRole('radiogroup', { name: '患者分析视图' })
+  await expect(detailSwitch).toHaveCount(1)
+  expect(await detailSwitch.evaluate(el => Boolean(el.closest('.mrr-page-header')))).toBe(true)
+  await expect(page.getByRole('button', { name: '刷新', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /数据导入导出/ })).toHaveCount(0)
+  await expect.poll(() => page.locator('.detail-pane:visible').first().evaluate(el => getComputedStyle(el).animationName)).toBe('mrr-segmented-pane-enter')
   const filter = page.getByRole('textbox', { name: '关键词', exact: true })
   // DESIGN.md: ordinary keyword fields use an accessible name and placeholder, not an inline label.
   await filter.click()
@@ -68,11 +75,12 @@ test('患者筛选只作用于患者列表，保留 Enter、重置和病案号',
   await filter.press('Enter')
   await result
   await expect(page.getByText('暂无患者记录')).toBeVisible()
-  await expect(page.getByRole('tabpanel', { name: '患者表格' }).locator('.el-pagination')).toHaveCount(0)
-  await page.getByRole('tab', { name: /身份证为空记录/ }).click()
+  await expect(page.getByRole('region', { name: '患者表格' }).locator('.el-pagination')).toHaveCount(0)
+  await page.locator('.detail-view-switch').getByText(/身份证为空记录/).click()
+  await expect(detailSwitch.getByRole('radio', { name: /身份证为空记录/ })).toBeChecked()
   await expect(filter).toBeHidden()
   await expect(page.getByRole('cell', { name: '00004217', exact: true })).toBeVisible()
-  await page.getByRole('tab', { name: /多病案号分组/ }).click()
+  await page.locator('.detail-view-switch').getByText(/多病案号分组/).click()
   await expect(filter).toBeHidden()
   await expect(page.getByText('仅姓名相同', { exact: true })).toBeVisible()
   const multi = page.getByRole('group', { name: '多病案识别依据' })
@@ -90,15 +98,15 @@ test('患者筛选只作用于患者列表，保留 Enter、重置和病案号',
   await suspected.press('Space')
   await expect(page.getByText('仅姓名相同', { exact: true })).toBeHidden()
   await expect(page.getByText('身份证一致', { exact: true })).toBeVisible()
-  await page.getByRole('tab', { name: '患者表格', exact: true }).click()
+  await page.locator('.detail-view-switch').getByText('患者表格', { exact: true }).click()
   await expect(filter).toHaveValue('NO-MATCH')
   await page.getByRole('button', { name: '重置', exact: true }).click()
   await expect(filter).toHaveValue('')
   await expect(page.getByRole('cell', { name: '00004217', exact: true })).toBeVisible()
   await page.setViewportSize({ width: 375, height: 844 })
-  await page.getByRole('tablist').scrollIntoViewIfNeeded()
-  for (const tab of await page.getByRole('tab').all()) {
-    await expect(tab).toBeInViewport({ ratio: 0.99 })
+  await page.locator('.detail-view-switch').scrollIntoViewIfNeeded()
+  for (const item of await page.locator('.detail-view-switch .el-segmented__item').all()) {
+    await expect(item).toBeInViewport({ ratio: 0.99 })
   }
 })
 
@@ -146,8 +154,8 @@ test('患者缺失证号查询失败不显示假零，重试恢复', async ({ pa
     json: { code: 500, message: '合成测试：缺失证号查询失败' },
   }), { times: 1 })
   await page.goto('/patients')
-  await page.getByRole('tab', { name: /身份证为空记录/ }).click()
-  const panel = page.getByRole('tabpanel', { name: /身份证为空记录/ })
+  await page.locator('.detail-view-switch').getByText(/身份证为空记录/).click()
+  const panel = page.getByRole('region', { name: /身份证为空记录/ })
   await expect(panel.getByRole('alert')).toBeVisible()
   await panel.getByRole('button', { name: '重试' }).click()
   await expect(panel.getByRole('cell', { name: patient.bah, exact: true })).toBeVisible()

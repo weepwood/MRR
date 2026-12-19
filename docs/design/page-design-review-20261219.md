@@ -284,3 +284,13 @@
   - 「新增装箱记录」移至筛选栏 `MrrFilterBar` 的 `#business` 业务位（与用户管理「创建用户」同位置），改为 `type="primary" plain` + `FaIcon i-lucide:plus`，复用 `.mrr-filter-bar__business` 的描边主色样式（文字/背景/边框/33px 高度与创建用户一致）。
 - 测试同步：`e2e/list-workspace-ui.spec.ts` 新增断言——视图切换位于 `.mrr-page-header` 内、页面无「刷新」按钮、新增按钮为 `el-button--primary` + `is-plain` 且位于 `.mrr-filter-bar__business`。
 - 校验：`vue-tsc`、ESLint、Stylelint 通过；装箱管理、页头、表格、对话框与设置监控相关 E2E 41 项通过；1440/390 实测布局与按钮计算样式和用户管理「创建用户」一致（`rgb(37, 99, 235)` 文字、`rgb(248, 250, 252)` 背景、`rgb(226, 232, 240)` 边框、33px 高），无横向溢出。
+
+### 7.12 患者管理视图切换移至页头（2026-12-19）
+
+- 问题：患者分析视图切换（患者表格 / 身份证为空记录 / 多病案号分组）位于指标卡下方，与档案装箱管理等页面将视图切换放在页头右上角的做法不一致；页头同时保留「刷新」「数据导入导出」按钮，与自动加载和侧栏「数据导入导出」入口重复。
+- 调整：
+  - 视图切换改为页头 `MrrPageHeader` `#actions` 内的 `el-segmented`（`size="small"`、`aria-label="患者分析视图"`，与档案装箱管理同款页头分段控件），仅在 `canReadPatients` 时显示；移除页头「刷新」与「数据导入导出」按钮及相关 `useRouter` / `openDataExchange` 代码，患者列表与统计仍由挂载、权限恢复及编辑保存后自动刷新。
+  - 页签状态上移到 `views/patients/index.vue`（`activeDetailTab`），计数标签由 `PatientAnalyticsPanel` 通过 `update:labels` 事件同步（「身份证为空记录（N）」「多病案号分组（N）」，加载失败显示「—」）；面板按 `activeTab` 用 `v-show` 渲染三个 `role="region"` 区块（`aria-label` 与切换项一致），切换时重放 `mrr-segmented-pane-enter` 淡入。
+  - 窄屏（≤600px）收紧 `el-segmented__item` 内边距与字号（`0.5em`/xs），375px 下三枚长标签完整显示不挤出页头。
+- 测试同步：`e2e/content-tabs-keyboard.spec.ts` 移除 `/patients` 页签用例（该页不再使用 tablist）；`e2e/list-workspace-ui.spec.ts` 患者相关交互改为操作 `.detail-view-switch` 分段项与 `region` 面板，并新增断言：切换位于 `.mrr-page-header` 内、页头无「刷新」/「数据导入导出」按钮、可见面板带淡入动画、375px 下所有分段项完整可见。
+- 校验：`vue-tsc`、ESLint、Stylelint 通过；患者列表、页签键盘、设计词汇、页头、表格、对话框、主题与设置监控相关 E2E 80 项通过（58 + 7 重跑 + 22）；1440/390/375 实测切换位于页头右侧、标签计数正常、切换后仅显示对应区块且带淡入、无横向溢出。

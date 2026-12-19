@@ -21,6 +21,8 @@ for (const [palette, theme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'lig
     const stats = page.locator('[data-widget-id="statistics"]')
     const health = page.locator('[data-widget-id="monitoring"]')
     await expect(archive.getByRole('textbox', { name: '病案号', exact: true })).toBeVisible()
+    // 查询卡卡头只保留标题与操作图标，不再渲染说明小字。
+    await expect(archive.locator('.dashboard-widget__description')).toHaveCount(0)
     await expect(health).toHaveAttribute('role', 'link')
     await expect(stats).toHaveAttribute('role', 'link')
     await expect(page.locator('.dashboard-data')).toHaveCount(0)
@@ -33,6 +35,8 @@ for (const [palette, theme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'lig
       await page.screenshot({ path: info.outputPath(`dashboard-${width}.png`), fullPage: true })
     }
     await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(archive.locator('.dashboard-widget__icon')).toHaveCSS('width', '40px')
+    await expect(archive.locator('.dashboard-widget__title-row strong')).toHaveCSS('font-size', '14px')
     await page.locator('.dashboard-header').hover()
     await page.getByRole('button', { name: '管理模块' }).click()
     const manager = page.getByRole('dialog', { name: '管理小组件' })

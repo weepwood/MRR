@@ -817,7 +817,8 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
                   <span class="sr-only">置顶</span>
                 </span>
               </div>
-              <p v-if="widget.showDescription !== false" class="dashboard-widget__description" :title="widget.description">
+              <!-- 查询卡自带带标签的输入字段，说明文字与表单重复且挤占紧凑卡头，不再渲染。 -->
+              <p v-if="widget.showDescription !== false && widget.id !== 'archive'" class="dashboard-widget__description" :title="widget.description">
                 {{ widget.description }}
               </p>
             </div>
@@ -1349,6 +1350,17 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   flex: 1;
   align-items: center;
   min-height: 0;
+  padding-bottom: var(--mrr-space-2);
+}
+
+/* 查询卡卡头只保留标题与操作图标：图标与标题比普通入口卡略小，避免两行卡里头部抢过表单。 */
+.dashboard-widget.is-action {
+  --widget-icon-size: 40px;
+  --widget-glyph-size: 20px;
+}
+
+.dashboard-widget.is-action .dashboard-widget__title-row strong {
+  font-size: var(--mrr-font-size-md);
 }
 
 /* 历史与进入直接平铺在卡面上，与标题垂直居中；进入用强调色区分主次。 */

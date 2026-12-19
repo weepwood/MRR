@@ -274,3 +274,13 @@
   - 窄屏回归修复：公共页签项选择器优先级（`body .mrr-segmented-tabs … :nth-child/:last-child`）压过患者分析与数据交换原有的窄屏紧凑规则，375px 下第三个页签被裁切；两处局部规则补全 `.el-tabs__header .el-tabs__nav` 层级（患者 ≤600px `0.6em`/xs，数据交换 ≤720px `0.55em`/xs）后恢复生效，三枚长标签在 375px 下完整可见。
 - 测试同步：`content-tabs-keyboard.spec.ts` 断言各页面吸顶节点 `position: sticky`（OSS 为 `.workspace-tabs` 根节点吸顶、header `static`）以及切换后可见页签的 `animation-name` 为 `mrr-segmented-pane-enter`（OSS 内容在页签外，无 `el-tab-pane`，仅校验吸顶）。
 - 校验：`vue-tsc`、ESLint、Stylelint 通过；相关区域单测 41 文件 420 项通过；受影响页面 E2E 共 158 项通过（含并行时序抖动用例单独重跑）；1440/390 浅色与暗色实测各页吸顶条 `top: 0`、背景分别为页面底色或卡片底色、无横向溢出。
+
+### 7.11 档案装箱管理操作区归位（2026-12-19）
+
+- 问题：视图切换（装箱明细 / 箱号视图）夹在卡片筛选区左侧并带分隔线，与页面级切换位置不一致；页头右侧同时放「刷新」「新增装箱记录」，新增操作样式（实心主色）与用户管理「创建用户」（`primary plain` 描边主色）不统一，且刷新按钮与自动加载/写入后刷新重复。
+- 调整（`views/archive-boxes/index.vue`）：
+  - 视图切换 `el-segmented` 移至 `MrrPageHeader` 的 `#actions`（页面右上角），保持 `size="small"`（32px）与 `aria-label="装箱查看方式"`；原 `.view-switcher` 分隔线与 `.view-hint` 移除，当前视图说明改由 `MrrDataTablePanel` 的 `description` 在卡片标题下呈现（「一条记录对应一份实体病案」/「点击箱号可查看箱内全部病案」）。
+  - 移除页头「刷新」按钮及未再使用的 `RefreshCw` 图标导入；数据仍由挂载、写入后及权限恢复时自动刷新。
+  - 「新增装箱记录」移至筛选栏 `MrrFilterBar` 的 `#business` 业务位（与用户管理「创建用户」同位置），改为 `type="primary" plain` + `FaIcon i-lucide:plus`，复用 `.mrr-filter-bar__business` 的描边主色样式（文字/背景/边框/33px 高度与创建用户一致）。
+- 测试同步：`e2e/list-workspace-ui.spec.ts` 新增断言——视图切换位于 `.mrr-page-header` 内、页面无「刷新」按钮、新增按钮为 `el-button--primary` + `is-plain` 且位于 `.mrr-filter-bar__business`。
+- 校验：`vue-tsc`、ESLint、Stylelint 通过；装箱管理、页头、表格、对话框与设置监控相关 E2E 41 项通过；1440/390 实测布局与按钮计算样式和用户管理「创建用户」一致（`rgb(37, 99, 235)` 文字、`rgb(248, 250, 252)` 背景、`rgb(226, 232, 240)` 边框、33px 高），无横向溢出。

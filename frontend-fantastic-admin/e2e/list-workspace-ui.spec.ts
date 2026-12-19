@@ -167,6 +167,13 @@ test('窄屏装箱切换、筛选和表单完整可达', async ({ page }) => {
   await expect(viewSwitch.getByRole('radio', { name: '装箱明细' })).toBeChecked()
   await expect(viewSwitch.locator('.el-segmented__item-selected')).toBeVisible()
   await expect(viewSwitch).toHaveCSS('height', '32px')
+  // 视图切换位于页头右上角；页头不再保留刷新按钮，新增操作与用户管理「创建用户」同样落在筛选栏业务位。
+  expect(await viewSwitch.evaluate(el => Boolean(el.closest('.mrr-page-header')))).toBe(true)
+  await expect(page.getByRole('button', { name: '刷新', exact: true })).toHaveCount(0)
+  const createButton = page.getByRole('button', { name: '新增装箱记录', exact: true })
+  await expect(createButton).toHaveClass(/el-button--primary/)
+  await expect(createButton).toHaveClass(/is-plain/)
+  expect(await createButton.evaluate(el => Boolean(el.closest('.mrr-filter-bar__business')))).toBe(true)
   const metrics = page.getByRole('region', { name: '装箱概况' })
   await expect(metrics.locator('.mrr-metric-card')).toHaveCount(4)
   // The explicitly opted-in mobile-compact variant uses two balanced rows.

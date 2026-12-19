@@ -149,7 +149,7 @@ function resetExamples() {
   display: flex;
   flex-wrap: wrap;
   gap: var(--mrr-space-3);
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
 }
 

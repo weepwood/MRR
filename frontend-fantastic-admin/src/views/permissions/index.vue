@@ -623,7 +623,7 @@ onMounted(loadPermissions)
   min-width: 0;
 }
 
-.role-header { gap: var(--mrr-space-3); align-items: flex-start; justify-content: space-between; }
+.role-header { gap: var(--mrr-space-3); justify-content: space-between; }
 
 .role-name-row strong { font-size: var(--mrr-font-size-md); font-weight: 650; line-height: 1.4; color: var(--text-primary); }
 
@@ -664,7 +664,7 @@ onMounted(loadPermissions)
 .editor-heading {
   display: flex;
   gap: var(--mrr-space-2);
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
 }
 

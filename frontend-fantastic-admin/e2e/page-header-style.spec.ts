@@ -161,6 +161,19 @@ test('所有后台页头采用相同尺寸和左右边界', async ({ page }, tes
         radius: css.borderRadius,
         shellWidth: el.closest('.mrr-page-shell')?.getBoundingClientRect().width ?? 0,
         overflow: el.scrollWidth > el.clientWidth + 1,
+        // 页头右侧操作区（工作区切换等）必须与左侧标题区垂直居中，不能贴顶对齐。
+        asideAlignment: (() => {
+          const main = el.querySelector('.mrr-page-header__main')
+          const aside = el.querySelector('.mrr-page-header__aside')
+          if (!main || !aside) { return null }
+          const mainRect = main.getBoundingClientRect()
+          const asideRect = aside.getBoundingClientRect()
+          if (!asideRect.width || !asideRect.height) { return null }
+          return {
+            sameRow: asideRect.top < mainRect.bottom && mainRect.top < asideRect.bottom,
+            centerDelta: Math.abs((mainRect.top + mainRect.height / 2) - (asideRect.top + asideRect.height / 2)),
+          }
+        })(),
       }
     })
   }
@@ -184,6 +197,10 @@ test('所有后台页头采用相同尺寸和左右边界', async ({ page }, tes
     expect(Math.abs(actual.width - baseline.width), path).toBeLessThanOrEqual(1)
     expect(Math.abs(actual.x - baseline.x), path).toBeLessThanOrEqual(1)
     expect(actual.overflow, path).toBe(false)
+    if (actual.asideAlignment) {
+      expect(actual.asideAlignment.sameRow, path).toBe(true)
+      expect(actual.asideAlignment.centerDelta, path).toBeLessThanOrEqual(1)
+    }
     await testInfo.attach(`header-geometry-${path.replace(/\//g, '_')}`, { body: JSON.stringify(actual), contentType: 'application/json' })
   }
 })

@@ -294,7 +294,7 @@ function downloadTemplate() {
 .section-heading {
   display: flex;
   gap: 16px;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
 }
 

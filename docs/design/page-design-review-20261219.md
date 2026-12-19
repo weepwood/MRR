@@ -227,3 +227,12 @@
 - 风格收敛：患者姓名由与页头同级的 22px 收敛为 16px/650；移除详情卡吸顶后与主站页面「页头 → 卡片」的自然滚动一致；按反馈去掉身份卡左侧 3px 蓝色强调条，与普通分区卡保持一致。
 - 同步更新 `e2e/archive-workbench-header.spec.ts`、`e2e/archive-workbench-search.spec.ts`、`e2e/v11-entry-quality.spec.ts`、`e2e/v11-repair-workbench.spec.ts`、`e2e/workbench-ui-layout.spec.ts` 与 `src/views/data-relations/__tests__/index.test.ts` 中依赖「专注态隐藏页头/检索/候选」的断言。
 - 校验：Stylelint、ESLint、`vue-tsc` 通过；数据关系与样式门禁单测 21 文件 196 项通过；病案工作台、菜单、导航、主题与布局相关 E2E 122 项通过（64 + 58）。
+
+### 7.7 卡片头部标题区与操作区垂直居中（2026-12-19）
+
+- 问题：`MrrPageHeader` 右侧 `#actions`（工作区切换 `MrrWorkspaceSwitch`）在 `.mrr-workspace-header` 下被单独设为 `align-self: flex-start`，而页头容器按 `align-items: center` 居中，导致切换控件与左侧「标题 + 说明」块中心错位约 27px，在「病案核对 / 关系总览」卡片中表现为贴顶对齐。
+- 修复：
+  - 移除 `.mrr-workspace-header .mrr-page-header__aside { align-self: flex-start }`，让页头右侧操作区随页头垂直居中；保留 ≤760px 的 `order: -1`（窄屏页头改为纵向堆叠时工作区切换仍在标题上方）。
+  - 排查全站卡片与分区头部，把「左侧标题 + 说明 / 右侧操作或状态」的 `align-items: flex-start` 统一改为 `center`：权限管理角色卡 `.role-header`（「编辑」按钮）与编辑弹窗 `.editor-heading`、病案工作台关系覆盖卡 `.relation-card__header`（状态标签）、UI 组件展厅 `.gallery-card-header`、接口响应分析 `.section-heading`（显示范围下拉）、患者导入弹窗 `.section-heading`（下载模板按钮）、系统设置开发者模式 `.trusted-sources-heading`（提示标签）与科室档案袋配色 `.department-theme-header`（操作按钮组）。
+  - 保留列表行级顶部对齐（运维诊断中心 `.issue-row`、服务可用性 `.status-event`、认证测试台 `.check-row` / `.check-item` 等）：右侧状态或按钮与左侧首行标题对齐，属于多行列表项的有意排版，不属于卡片头部错位。
+- 校验：`e2e/page-header-style.spec.ts` 的「所有后台页头采用相同尺寸和左右边界」新增断言：带 `#actions` 的页头在桌面宽度下与 `.mrr-page-header__main` 同排且垂直中心偏差 ≤1px；`vue-tsc`、ESLint、Stylelint 通过；相关区域单测 32 文件 276 项通过；页头、权限、设置、监控、组件库、运维与病案工作台相关 E2E 99 项通过（2 + 42 + 55）。

@@ -219,7 +219,7 @@ function formatDateKey(bucket: string) {
 .section-heading {
   display: flex;
   gap: var(--mrr-space-4);
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
 }
 

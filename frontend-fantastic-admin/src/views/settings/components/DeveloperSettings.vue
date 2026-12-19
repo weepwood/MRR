@@ -118,7 +118,7 @@ const settings = defineModel<EffectiveSystemSettings>({ required: true })
   }
 }
 
-.trusted-sources-heading { display: flex; gap: var(--mrr-space-4); align-items: flex-start; justify-content: space-between; }
+.trusted-sources-heading { display: flex; gap: var(--mrr-space-4); align-items: center; justify-content: space-between; }
 
 .trusted-sources-card :deep(.el-textarea__inner) { font-family: var(--mrr-font-mono); line-height: 1.6; }
 

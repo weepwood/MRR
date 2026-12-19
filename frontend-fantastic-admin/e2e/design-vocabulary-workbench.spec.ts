@@ -16,15 +16,7 @@ for (const [palette, theme] of [['mrr', 'light'], ['gr8r', 'dark']] as const) {
     await expect(page.locator('.archive-header-card')).toBeVisible()
     const header = page.locator('.archive-header-card')
     await expect(header).toHaveClass(/mrr-section-card/)
-    await expect(header).toHaveCSS('border-left-width', '3px')
-    await expect.poll(() => header.evaluate((el) => {
-      const probe = document.createElement('span')
-      probe.style.color = 'var(--el-color-primary)'
-      el.appendChild(probe)
-      const expected = getComputedStyle(probe).color
-      probe.remove()
-      return getComputedStyle(el).borderLeftColor === expected
-    })).toBe(true)
+    await expect(header).toHaveCSS('border-left-width', '1px')
     const shortcut = header.getByRole('button', { name: '影像核对', exact: true })
     const section = page.getByRole('region', { name: '影像核对分区' })
     const counts = page.getByRole('region', { name: '记录观测概况' })

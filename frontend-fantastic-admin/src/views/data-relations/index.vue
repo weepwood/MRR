@@ -1564,10 +1564,9 @@ p {
   color: var(--mrr-muted-foreground);
 }
 
-/* 当前对象的强调条与 OSS 迁移「当前任务」卡同宽（3px），两处语义相同：这张卡是当前焦点对象。 */
+/* 身份卡与普通分区卡一致，不另加左侧强调条。 */
 .mrr-section-card.archive-header-card {
   scroll-margin-top: calc(var(--g-page-sticky-start, 0px) + var(--mrr-space-3));
-  border-left: 3px solid var(--mrr-primary);
 }
 
 .archive-header__id {

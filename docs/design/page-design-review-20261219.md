@@ -224,6 +224,6 @@
   - 点击分区导航后补一帧同目标定位，避免字体或异步内容改变文档高度后分区停在半截；`[data-archive-section]` 与详情卡统一使用 `--g-page-sticky-start + 12px` 的滚动留白。
   - 打开首张原图时在所有宽度下按需把影像核对面板滚入视口，并为首幅原图预留半屏高度；移除候选卡底部的「定位影像核对」重复入口。
   - 窄屏分区导航在 ≤480px 改为两列均衡排布。
-- 风格收敛：患者姓名由与页头同级的 22px 收敛为 16px/650；移除详情卡吸顶后与主站页面「页头 → 卡片」的自然滚动一致；保留与 OSS 迁移「当前任务」卡共用的 3px 左侧强调条。
+- 风格收敛：患者姓名由与页头同级的 22px 收敛为 16px/650；移除详情卡吸顶后与主站页面「页头 → 卡片」的自然滚动一致；按反馈去掉身份卡左侧 3px 蓝色强调条，与普通分区卡保持一致。
 - 同步更新 `e2e/archive-workbench-header.spec.ts`、`e2e/archive-workbench-search.spec.ts`、`e2e/v11-entry-quality.spec.ts`、`e2e/v11-repair-workbench.spec.ts`、`e2e/workbench-ui-layout.spec.ts` 与 `src/views/data-relations/__tests__/index.test.ts` 中依赖「专注态隐藏页头/检索/候选」的断言。
 - 校验：Stylelint、ESLint、`vue-tsc` 通过；数据关系与样式门禁单测 21 文件 196 项通过；病案工作台、菜单、导航、主题与布局相关 E2E 122 项通过（64 + 58）。

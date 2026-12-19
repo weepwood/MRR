@@ -178,11 +178,11 @@ describe('chrome 86 color-mix 回退契约', () => {
     expect(css).toContain('--mrr-field-focus-ring: 0 0 0 2px var(--el-color-primary-light-8, #d3e0f9);')
   })
 
-  it('档案袋使用静态卡面和科室色页签，不需要选中混色回退', () => {
+  it('档案袋使用静态卡面与浅色科室底，不需要选中混色回退', () => {
     const css = read('views/statistics-detail/ArchiveDetailContent.vue')
-    expect(css).toMatch(/\.folder-tab \{[^}]*background: var\(--mrr-muted\)/)
+    expect(css).toMatch(/\.folder-tab \{[^}]*color: var\(--mrr-muted-foreground\)/)
     expect(css).toMatch(/\.folder-card-body \{[^}]*background: var\(--mrr-card\)/)
-    expect(css).toContain('border-left: 3px solid var(--folder-strip, var(--folder-accent))')
+    expect(css).toMatch(/\.folder-card-body::before \{[^}]*background: var\(--folder-accent\)/)
     expect(css).not.toContain('color-mix(')
     expect(css).not.toContain('folder-selected-label')
   })

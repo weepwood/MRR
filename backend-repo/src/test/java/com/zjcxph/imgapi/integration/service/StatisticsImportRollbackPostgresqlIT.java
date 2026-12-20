@@ -63,7 +63,7 @@ class StatisticsImportRollbackPostgresqlIT extends PostgresqlIntegrationTestSupp
                     (bah, cid, openerno, date, type, pages, sjh,
                      patientname, inpatientdepartment, patientid, dischargedate)
                 values
-                    ('1', 'C01', 'U01', '2026-01-02', '住院病案', 10, '100',
+                    ('100', 'C01', 'U01', '2026-01-02', '住院病案', 10, '100',
                      '原患者', '原科室', 'P001', '2026-01-05')
                 """);
         installFailureTrigger();
@@ -71,8 +71,8 @@ class StatisticsImportRollbackPostgresqlIT extends PostgresqlIntegrationTestSupp
         try {
             MockMultipartFile file = csv("rollback.csv", """
                     bah,cid,openerno,date,type,pages,sjh,patientname,inpatientdepartment,patientid,dischargedate
-                    1,C01,U02,2026-01-02,住院病案,20,100,更新患者,更新科室,P001,2026-01-05
-                    2,C02,U03,2026-02-03,住院病案,30,200,新增患者,新增科室,P002,2026-02-07
+                    100,C01,U02,2026-01-02,住院病案,20,100,更新患者,更新科室,P001,2026-01-05
+                    200,C02,U03,2026-02-03,住院病案,30,200,新增患者,新增科室,P002,2026-02-07
                     """);
 
             assertThatThrownBy(() -> statisticsDataExchangeService.importStatistics(file, false))

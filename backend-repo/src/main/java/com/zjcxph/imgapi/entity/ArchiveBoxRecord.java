@@ -14,6 +14,8 @@ import java.time.LocalDateTime;
 public class ArchiveBoxRecord {
     private Long id;
     private String bah;
+    /** 统计来源的展示提示，不作为装箱编号写回。 */
+    private String suggestedBah;
     private String sjh;
     private String boxNo;
     private String expectedBoxNo;

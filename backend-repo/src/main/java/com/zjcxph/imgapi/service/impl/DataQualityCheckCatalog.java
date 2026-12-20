@@ -292,14 +292,16 @@ final class DataQualityCheckCatalog {
                         ) duplicated
                         """,
                         """
-                        SELECT 'mr_archive' AS entity_type, MIN(id)::text AS entity_id,
-                               MIN(bah) AS bah, MIN(sjh) AS sjh,
-                               CONCAT('忽略前导零后，同一上架号对应 ', COUNT(*), ' 条病案主档') AS detail
-                        FROM app.mr_archive
-                        WHERE app.numeric_code_key(sjh) IS NOT NULL
-                        GROUP BY app.numeric_code_key(sjh)
-                        HAVING COUNT(*) > 1
-                        ORDER BY COUNT(*) DESC, MIN(id) DESC
+                        SELECT 'mr_archive' AS entity_type, a.id::text AS entity_id, a.bah, a.sjh,
+                               CONCAT('忽略前导零后，同一上架号对应 ', d.n, ' 条病案主档') AS detail
+                        FROM (
+                            SELECT MIN(id) AS sample_id, COUNT(*) AS n
+                            FROM app.mr_archive
+                            WHERE app.numeric_code_key(sjh) IS NOT NULL
+                            GROUP BY app.numeric_code_key(sjh)
+                            HAVING COUNT(*) > 1
+                        ) d JOIN app.mr_archive a ON a.id = d.sample_id
+                        ORDER BY d.n DESC, a.id DESC
                         """
                 ),
                 new DataQualityCheckDefinition(

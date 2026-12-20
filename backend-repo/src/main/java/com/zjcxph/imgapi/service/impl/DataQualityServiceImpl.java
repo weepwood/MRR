@@ -19,6 +19,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ColumnMapRowMapper;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -33,6 +35,7 @@ import java.util.concurrent.atomic.AtomicLong;
 public class DataQualityServiceImpl implements DataQualityService {
 
     private static final Logger logger = LoggerFactory.getLogger(DataQualityServiceImpl.class);
+    private static final int CANDIDATE_LIMIT = 5;
     private static final Set<String> LINKABLE_ENTITY_TYPES = Set.of(
             "mr_scan",
             "mr_statistics",
@@ -223,6 +226,7 @@ public class DataQualityServiceImpl implements DataQualityService {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 5)
     public Map<String, Object> previewRepair(long issueId) {
         Map<String, Object> issue = getIssue(issueId);
         String checkCode = normalize(issue.get("checkCode"));
@@ -251,6 +255,7 @@ public class DataQualityServiceImpl implements DataQualityService {
                 ? findArchiveCandidates(currentBah, currentSjh) : List.of();
         boolean deterministic = "LINK_ARCHIVE_ID".equals(suggestedAction)
                 && current && validCodes && candidates.size() == 1
+                && Boolean.TRUE.equals(candidates.getFirst().get("identityMatch"))
                 && currentEntity.get("archiveId") == null
                 && com.zjcxph.imgapi.utils.MedicalRecordCodeUtils.toSearchTerm(currentBah).equals(
                     com.zjcxph.imgapi.utils.MedicalRecordCodeUtils.toSearchTerm(normalize(candidates.getFirst().get("bah"))));
@@ -260,7 +265,8 @@ public class DataQualityServiceImpl implements DataQualityService {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("issue", issue);
         result.put("currentEntity", currentEntity);
-        result.put("candidateArchives", candidates);
+        result.put("candidateArchives", candidates.stream().limit(CANDIDATE_LIMIT).toList());
+        result.put("candidateTruncated", candidates.size() > CANDIDATE_LIMIT);
         result.put("candidateAttributeSource", com.zjcxph.imgapi.utils.ArchiveCompatibilitySemantics.ATTRIBUTE_SOURCE);
         result.put("candidateScope", "DIAGNOSTIC_CANDIDATE");
         result.put("suggestedAction", suggestedAction);
@@ -565,6 +571,8 @@ public class DataQualityServiceImpl implements DataQualityService {
                            NULLIF(BTRIM(CAST(? AS text)), '') AS sjh
                 )
                 SELECT a.id, a.bah, a.sjh, a.patient_name AS "patientName",
+                       EXISTS (SELECT 1 FROM app.resolve_archive_identity_v1(i.bah,i.sjh) r
+                               WHERE r.resolution_state='UNIQUE_MATCH' AND r.archive_id=a.id) AS "identityMatch",
                        a.inpatient_department AS "department", a.page_count AS "pageCount",
                        CASE
                            WHEN i.sjh IS NOT NULL AND BTRIM(COALESCE(a.sjh, '')) = i.sjh
@@ -585,8 +593,8 @@ public class DataQualityServiceImpl implements DataQualityService {
                            ELSE 2
                          END,
                          a.id DESC
-                LIMIT 5
-                """, bah, sjh);
+                LIMIT %d
+                """.formatted(CANDIDATE_LIMIT + 1), bah, sjh);
     }
 
     private Map<String, Object> loadCurrentEntity(String entityType, String entityId) {

@@ -57,7 +57,7 @@ SCOPES = {
     ),
     "archive-history": (
         "-Dtest=ArchiveRecordServiceImplTest,ScanServiceArchiveLookupTest,ScanServiceCacheTest,ArchiveExportSummaryServiceTest,ScanServiceImplTest,ArchiveImportClaimCheckTest,ArchiveIdentityCacheInvalidationTest,ArchiveImportFileConflictTest,ScanDataExchangeServiceTest",
-        "-Dit.test=ArchiveLookupBoundaryPostgresqlIT,ArchiveExportSummaryPostgresqlIT,LargeArchiveScanCachePostgresqlIT,"
+        "-Dit.test=ArchiveGovernancePostgresqlIT,DataQualitySamplePostgresqlIT,ArchiveLookupBoundaryPostgresqlIT,ArchiveExportSummaryPostgresqlIT,LargeArchiveScanCachePostgresqlIT,"
         "RepairOrderTransactionPostgresqlIT,DataQualityRepairOrderPostgresqlIT,ArchiveLinkRefreshPostgresqlIT,"
         "DataExchangeValidationPostgresqlIT,ArchiveReadModelPostgresqlIT,CoreDataExchangePostgresqlIT,"
         "MedicalRecordImportBoundaryPostgresqlIT,StatisticsImportRollbackPostgresqlIT,"

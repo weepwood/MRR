@@ -30,6 +30,11 @@
     <update id="update">
         UPDATE mr_scan
         <set>
+            <if test="bah == null and sjh == null and brxh == null and filename == null and btype == null
+                      and pages == null and openerNo == null and uploadDate == null and uploadFlag == null
+                      and folder == null and sourceType == null and sourceNode == null and sourceRef == null">
+                pages = pages,
+            </if>
             <if test="brxh != null">BRXH = #{brxh},</if>
             <if test="bah != null">BAH = NULLIF(#{bah}, ''),</if>
             <if test="sjh != null">sjh = NULLIF(#{sjh}, ''),</if>

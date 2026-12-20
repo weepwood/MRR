@@ -140,7 +140,13 @@ test('装箱编辑取消时不提前重置标题和字段', async ({ page }) => 
   const record = { id: 92002, bah: '00004217', sjh: '00000608', boxNo: 'BOX-DEMO-01', expectedBoxNo: 'BOX-DEMO-02', status: 'MISPLACED', remark: '合成备注', updatedAt: '2026-01-08T09:15:00' }
   await page.route(/\/api\/v1\/archive-box-records(?:\/|\?|$)/, (route) => {
     const path = new URL(route.request().url()).pathname
-    const data = path.endsWith('/summary') ? { totalRecords: 1, totalBoxes: 1, missingCount: 0, abnormalCount: 1 } : { list: [record], total: 1 }
+    if (path.endsWith(`/archive-box-records/${record.id}`)) {
+      return route.fulfill({ json: { code: 200, data: record } })
+    }
+    // 模拟列表仍保留旧展示值，编辑框必须读取最新详情。
+    const data = path.endsWith('/summary')
+      ? { totalRecords: 1, totalBoxes: 1, missingCount: 0, abnormalCount: 1 }
+      : { list: [{ ...record, bah: '00004216' }], total: 1 }
     return route.fulfill({ json: { code: 200, data } })
   })
   await page.goto('/archive-boxes')

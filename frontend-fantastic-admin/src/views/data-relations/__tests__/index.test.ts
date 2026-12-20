@@ -593,15 +593,16 @@ describe('dataRelationWorkbenchPage', () => {
     for (const [observation, expected] of [
       [undefined, '未知'],
       [{ state: 'UNLINKED', patient: null, candidateTruncated: false }, '未关联'],
-      [{ state: 'LINKED', patient, candidateTruncated: true }, '已关联'],
+      [{ state: 'LINKED', patient, candidateTruncated: true }, '已关联（编号未知）'],
       [{ state: 'LINKED', patient: { ...patient, archiveId: '8' }, candidateTruncated: false }, '关联冲突'],
       [{ state: 'CONFLICT', patient, candidateTruncated: false }, '关联冲突'],
+      [{ state: 'LINKED', patient: { ...patient, archiveId: '12' }, identityState: 'REVIEW_REQUIRED', candidateTruncated: false }, '身份待核实'],
     ] as const) {
       apiMocks.getArchiveRelationDetail.mockResolvedValueOnce({ data: { ...payload, archive: { ...payload.archive, id: archiveId }, patientRelation: observation } })
       await vm.openArchive({ id: archiveId++, matchType: 'EXACT' })
       await flushPromises()
       expect(vm.patientLinkLabel).toBe(expected)
-      expect(vm.linkedPatient).toEqual(expected === '已关联' ? patient : null)
+      expect(vm.linkedPatient).toEqual(expected === '已关联（编号未知）' ? patient : null)
       expect(wrapper.text()).toContain(expected)
     }
     wrapper.unmount()

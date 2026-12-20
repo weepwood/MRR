@@ -93,10 +93,13 @@ export interface FieldComparison {
 export interface PatientRelationObservation {
   state: 'LINKED' | 'UNLINKED' | 'CONFLICT'
   patient: Record<string, unknown> | null
+  identityState?: 'MATCH' | 'REVIEW_REQUIRED' | 'UNLINKED'
   candidateTruncated: boolean
 }
 
 export interface ArchiveRelationDetail {
+  observedAt?: string
+  sampleTruncated?: Record<'statistics' | 'patients' | 'boxes' | 'scanSamples', boolean>
   archive: Record<string, unknown>
   attributeSemantics?: { attributeSource: string, sourceStatisticsIdSemantics: string, scanPageCountSemantics: string }
   statistics: Array<Record<string, unknown>>
@@ -143,6 +146,7 @@ export interface RepairPreview {
   issue: DataQualityIssue
   currentEntity: Record<string, unknown>
   candidateArchives: ArchiveSearchResult[]
+  candidateTruncated?: boolean
   candidateAttributeSource?: string
   candidateScope?: string
   suggestedAction: string

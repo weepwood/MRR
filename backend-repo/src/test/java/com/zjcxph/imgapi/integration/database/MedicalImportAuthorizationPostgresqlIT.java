@@ -41,7 +41,7 @@ class MedicalImportAuthorizationPostgresqlIT extends PostgresqlIntegrationTestSu
     void committedRevocationDuringParsingPreventsPersistentImport(String dataset) throws Exception {
         String role="IMPORT_TEST_"+UUID.randomUUID();
         String jti="synthetic-"+UUID.randomUUID(),hash=TokenBlacklist.tokenHash(jti);
-        String bah="7654317",sjh="987654317";
+        String bah="7654317",sjh="7654317";
         jdbc.update("INSERT INTO app.mr_auth_role(code,name,permissions) VALUES (?,?,'record:edit')",role,role);
         long actor=jdbc.queryForObject("INSERT INTO app.mr_auth_user(username,password_hash,role_code,status,password_version) VALUES (?,'synthetic',?,'active',1) RETURNING id",Long.class,"synthetic-"+UUID.randomUUID(),role);
         var tx=new TransactionTemplate(manager);

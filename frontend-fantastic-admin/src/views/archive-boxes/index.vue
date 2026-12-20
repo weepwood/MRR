@@ -14,6 +14,7 @@ import {
   createArchiveBoxRecord,
   deleteArchiveBoxRecord,
   getArchiveBoxGroups,
+  getArchiveBoxRecord,
   getArchiveBoxRecords,
   getArchiveBoxSummary,
   updateArchiveBoxRecord,
@@ -142,6 +143,8 @@ const error = computed(() => activeView.value === 'records' ? recordsError.value
 let summaryGeneration = 0
 let disposed = false
 let operationGeneration = 0
+let editRequest = 0
+let originalCodes: ArchiveBoxRecordPayload['originalCodes']
 let viewGeneration = 0
 const deleting = ref(false)
 
@@ -290,6 +293,7 @@ function openBox(boxNo: string) {
 }
 
 function resetForm() {
+  originalCodes = undefined
   editingId.value = undefined
   Object.assign(form, {
     bah: '',
@@ -303,13 +307,29 @@ function resetForm() {
 
 function openCreate() {
   if (!canEdit.value || disposed || submitting.value || deleting.value) { return }
+  editRequest++
   resetForm()
   dialogVisible.value = true
 }
 
-function openEdit(row: ArchiveBoxRecord) {
-  if (!canEdit.value || disposed || submitting.value || deleting.value || !row.id) { return }
+async function openEdit(selected: ArchiveBoxRecord) {
+  if (!canEdit.value || disposed || submitting.value || deleting.value || !selected.id) { return }
+  const request = ++editRequest
+  const view = viewGeneration
+  const version = recordVersion.value
+  let row: ArchiveBoxRecord | undefined
+  try {
+    const response = await getArchiveBoxRecord(selected.id)
+    row = response.data
+  }
+  catch {
+    // 详情读取失败时禁止使用列表的历史展示值。
+    return
+  }
+  if (disposed || !canEdit.value || request !== editRequest || view !== viewGeneration
+    || version !== recordVersion.value || row?.id !== selected.id) { return }
   editingId.value = row.id
+  originalCodes = { bah: row.bah, sjh: row.sjh }
   Object.assign(form, {
     bah: row.bah ?? '',
     sjh: row.sjh ?? '',
@@ -354,7 +374,7 @@ async function submitForm() {
   const current = () => !disposed && canEdit.value && operationGeneration === token
   submitting.value = true
   try {
-    if (id) { await updateArchiveBoxRecord(id, payload) }
+    if (id) { await updateArchiveBoxRecord(id, { ...payload, originalCodes }) }
     else { await createArchiveBoxRecord(payload) }
     if (!current()) { return }
     ElMessage.success(id ? '装箱记录已更新' : '装箱记录已新增')
@@ -376,6 +396,7 @@ async function removeRecord(row: ArchiveBoxRecord) {
   const view = viewGeneration
   const version = recordVersion.value
   const current = () => !disposed && canEdit.value && operationGeneration === token
+  editRequest++
   deleting.value = true
   try {
     await actionDialog.confirm(
@@ -403,7 +424,7 @@ async function removeRecord(row: ArchiveBoxRecord) {
 
 function handleRecordAction(action: string, row: ArchiveBoxRecord) {
   if (action === 'edit') {
-    openEdit(row)
+    void openEdit(row)
   }
   else if (action === 'delete') {
     void removeRecord(row)
@@ -440,6 +461,7 @@ function afterEditClosed() {
 }
 watch(activeView, () => { viewGeneration++ }, { flush: 'sync' })
 function invalidateWrites() {
+  editRequest++
   operationGeneration++
   submitting.value = false
   deleting.value = false
@@ -570,6 +592,7 @@ onMounted(refreshAll)
           <el-table-column label="病案号" width="104" show-overflow-tooltip>
             <template #default="{ row }">
               <span class="record-code">{{ normalizeText(row.bah) }}</span>
+              <small v-if="!row.bah && row.suggestedBah">统计提示 {{ row.suggestedBah }}</small>
             </template>
           </el-table-column>
           <el-table-column label="上架号" width="104" show-overflow-tooltip>

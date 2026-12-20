@@ -10,20 +10,14 @@
 
     <sql id="RecordColumns">
         abr.id,
-        COALESCE(
-            abr.bah,
-            (
-                SELECT CASE
-                    WHEN s.bah ~ '^[0-9]{1,8}$' THEN LPAD(s.bah, 8, '0')
-                    ELSE s.bah
-                END
-                FROM mr_statistics s
-                WHERE <include refid="StatisticsSjhMatchesRecord" />
-                  AND s.bah IS NOT NULL
-                  AND TRIM(s.bah) != ''
-                LIMIT 1
-            )
-        ) AS bah,
+        abr.bah,
+        CASE WHEN abr.bah IS NULL THEN (
+            SELECT MIN(s.bah)
+            FROM mr_statistics s
+            WHERE <include refid="StatisticsSjhMatchesRecord" />
+              AND NULLIF(TRIM(s.bah), '') IS NOT NULL
+            HAVING COUNT(DISTINCT s.bah) = 1
+        ) END AS suggestedBah,
         abr.sjh,
         abr.box_no AS boxNo,
         abr.expected_box_no AS expectedBoxNo,

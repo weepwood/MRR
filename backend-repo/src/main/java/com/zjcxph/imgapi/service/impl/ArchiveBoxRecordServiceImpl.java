@@ -4,6 +4,7 @@ import com.zjcxph.imgapi.dto.req.ArchiveBoxRecordRequest;
 import com.zjcxph.imgapi.dto.resp.ArchiveBoxGroupDTO;
 import com.zjcxph.imgapi.dto.resp.ArchiveBoxSummaryDTO;
 import com.zjcxph.imgapi.entity.ArchiveBoxRecord;
+import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.mapper.ArchiveBoxRecordMapper;
 import com.zjcxph.imgapi.service.ArchiveBoxRecordService;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
@@ -16,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 
 @Service
@@ -48,7 +50,10 @@ public class ArchiveBoxRecordServiceImpl implements ArchiveBoxRecordService {
         medicalAccess.requireCurrentWrite("record:edit");
         ArchiveBoxRecord record = toEntity(null, request);
         ensureSjhNotDuplicated(record.getSjh(), null);
-        if (mapper.insert(record) > 0) ScanQueryCacheInvalidation.afterCommit(cacheManager);
+        if (mapper.insert(record) > 0) {
+            checkArchive(record.getId());
+            ScanQueryCacheInvalidation.afterCommit(cacheManager);
+        }
         return mapper.findById(record.getId());
     }
 
@@ -56,14 +61,26 @@ public class ArchiveBoxRecordServiceImpl implements ArchiveBoxRecordService {
     @Transactional
     public ArchiveBoxRecord update(Long id, ArchiveBoxRecordRequest request) {
         medicalAccess.requireCurrentWrite("record:edit");
-        ArchiveBoxRecord existing = mapper.findById(id);
+        ArchiveBoxRecord existing = mapper.lockCodes(id);
         if (existing == null) {
             return null;
         }
 
         ArchiveBoxRecord record = toEntity(id, request);
-        ensureSjhNotDuplicated(record.getSjh(), id);
-        if (mapper.update(record) > 0) ScanQueryCacheInvalidation.afterCommit(cacheManager);
+        var original = request.getOriginalCodes();
+        if (original != null && (!Objects.equals(existing.getBah(), original.bah())
+                || !Objects.equals(existing.getSjh(), original.sjh()))) {
+            throw new BusinessException(409, "装箱编号已变更，请刷新后重新编辑");
+        }
+        // PostgreSQL 的 UPDATE OF 依据 SET 列触发，即使值未改变。
+        boolean changed = !Objects.equals(normalizeCode(existing.getBah()), record.getBah())
+                || !Objects.equals(normalizeCode(existing.getSjh()), record.getSjh());
+        if (changed) ensureSjhNotDuplicated(record.getSjh(), id);
+        int updated = changed ? mapper.update(record) : mapper.updateDetails(record);
+        if (updated > 0) {
+            if (changed) checkArchive(id);
+            ScanQueryCacheInvalidation.afterCommit(cacheManager);
+        }
         return mapper.findById(id);
     }
 
@@ -236,6 +253,12 @@ public class ArchiveBoxRecordServiceImpl implements ArchiveBoxRecordService {
 
     private String normalizeSortOrder(String sortOrder) {
         return "asc".equalsIgnoreCase(trimToNull(sortOrder)) ? "asc" : "desc";
+    }
+
+    private void checkArchive(Long id) {
+        if (mapper.conflictsWithArchive(id)) {
+            throw new BusinessException(409, "装箱编号与关联主档不一致，请核实后再保存");
+        }
     }
 
     private String normalizeCode(String value) {

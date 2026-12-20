@@ -83,7 +83,7 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
     void importsStatisticsIdempotently() throws Exception {
         MockMultipartFile file = csv("statistics.csv", """
                 bah,cid,openerno,date,type,pages,sjh,patientname,inpatientdepartment,patientid,dischargedate
-                1,C01,U01,2026-01-02,住院病案,12,100,张三,内科,P001,2026-01-05
+                100,C01,U01,2026-01-02,住院病案,12,100,张三,内科,P001,2026-01-05
                 2,C02,U02,2026-02-03,,8,,李四,外科,P002,2026-02-07
                 """);
 
@@ -114,12 +114,12 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
     void updatesStatisticsBySjh() throws Exception {
         statisticsDataExchangeService.importStatistics(csv("initial.csv", """
                 bah,cid,openerno,date,type,pages,sjh,patientname,inpatientdepartment,patientid,dischargedate
-                1,C01,U01,2026-01-02,住院病案,12,100,张三,内科,P001,2026-01-05
+                100,C01,U01,2026-01-02,住院病案,12,100,张三,内科,P001,2026-01-05
                 """), false);
 
         DataExchangeImportResult result = statisticsDataExchangeService.importStatistics(csv("update.csv", """
                 bah,cid,openerno,date,type,pages,sjh,patientname,inpatientdepartment,patientid,dischargedate
-                1,C01,U02,2026-01-02,住院病案,20,100,张三,内科,P001,2026-01-05
+                100,C01,U02,2026-01-02,住院病案,20,100,张三,内科,P001,2026-01-05
                 """), false);
 
         assertThat(result.updatedRows()).isEqualTo(1);
@@ -135,13 +135,13 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
     void importsArchiveBoxesByStableArchiveId() throws Exception {
         statisticsDataExchangeService.importStatistics(csv("statistics.csv", """
                 bah,cid,openerno,date,type,pages,sjh,patientname,inpatientdepartment,patientid,dischargedate
-                1,C01,U01,2026-01-02,住院病案,12,100,张三,内科,P001,2026-01-05
+                100,C01,U01,2026-01-02,住院病案,12,100,张三,内科,P001,2026-01-05
                 2,C02,U02,2026-02-03,住院病案,8,,李四,外科,P002,2026-02-07
                 """), false);
 
         MockMultipartFile boxFile = csv("boxes.csv", """
                 bah,sjh,box_no,expected_box_no,status,remark
-                1,100,A-01,A-01,NORMAL,
+                100,100,A-01,A-01,NORMAL,
                 2,,A-02,A-02,MISSING,待补档
                 """);
 
@@ -198,13 +198,13 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
 
         statisticsDataExchangeService.importStatistics(csv("statistics.csv", """
                 bah,cid,openerno,date,type,pages,sjh,patientname,inpatientdepartment,patientid,dischargedate
-                1,C01,U01,2026-01-02,住院病案,12,100,张三,内科,P001,2026-01-05
+                100,C01,U01,2026-01-02,住院病案,12,100,张三,内科,P001,2026-01-05
                 """), false);
 
         MockMultipartFile file = csv("scans.csv", """
                 sjh,bah,brxh,folder,filename,btype,filesize
-                100,1,BR001,24.04/24.04.07/100-1,0001.jpg,3,1234
-                200,2,BR002,24.04/24.04.07/200-2,0001.jpg,4,2345
+                100,100,BR001,24.04/24.04.07/100-1,0001.jpg,3,1234
+                200,200,BR002,24.04/24.04.07/200-2,0001.jpg,4,2345
                 """);
 
         DataExchangeImportResult validation = scanDataExchangeService.importScans(file, true);
@@ -230,7 +230,7 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
 
         DataExchangeImportResult updated = scanDataExchangeService.importScans(csv("scan-update.csv", """
                 sjh,bah,brxh,folder,filename,btype,filesize
-                100,1,BR001,24.04/24.04.07/100-1,0001.jpg,5,3456
+                100,100,BR001,24.04/24.04.07/100-1,0001.jpg,5,3456
                 """), false);
 
         assertThat(updated.updatedRows()).isEqualTo(1);
@@ -244,7 +244,7 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
         assertThat(scanWriter.toString()).startsWith(
                 "\uFEFFsjh,bah,brxh,folder,filename,btype,filesize\n"
         );
-        assertThat(scanWriter.toString()).contains("100,1,BR001,24.04/24.04.07/100-1,0001.jpg,5,3456");
+        assertThat(scanWriter.toString()).contains("100,100,BR001,24.04/24.04.07/100-1,0001.jpg,5,3456");
     }
 
     @Test
@@ -252,7 +252,7 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
     void supportsGb18030AndReimportableExports() throws Exception {
         String content = """
                 bah,cid,openerno,date,type,pages,sjh,patientname,inpatientdepartment,patientid,dischargedate
-                1,C01,U01,2026-01-02,住院病案,12,100,张三,内科,P001,2026-01-05
+                100,C01,U01,2026-01-02,住院病案,12,100,张三,内科,P001,2026-01-05
                 """;
         MockMultipartFile gbFile = new MockMultipartFile(
                 "file",
@@ -293,7 +293,7 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
         jdbcTemplate.execute("""
                 create temporary table mr_scan (
                   id integer primary key, sjh text, bah text, brxh text, folder text,
-                  filename text, btype integer, file_size bigint
+                  filename text, btype integer, file_size bigint, uploadflag integer default 1
                 ) on commit drop
                 """);
         jdbcTemplate.execute("""

@@ -6,6 +6,7 @@ export type ArchiveBoxStatus = 'NORMAL' | 'MISSING' | 'MISPLACED' | 'CONFLICT' |
 export interface ArchiveBoxRecord {
   id?: number
   bah?: string
+  suggestedBah?: string
   sjh?: string
   boxNo?: string
   expectedBoxNo?: string
@@ -16,6 +17,7 @@ export interface ArchiveBoxRecord {
 }
 
 export interface ArchiveBoxRecordPayload {
+  originalCodes?: { bah?: string, sjh?: string }
   bah?: string
   sjh?: string
   boxNo?: string

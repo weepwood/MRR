@@ -143,7 +143,7 @@ const visibleComparisons = computed(() => (relationDetail.value?.comparisons ?? 
 const linkedPatient = computed(() => {
   const observation = relationDetail.value?.patientRelation
   const patient = observation?.patient
-  if (observation?.state !== 'LINKED' || !patient || patient.relationMode !== 'ARCHIVE_ID'
+  if (observation?.identityState === 'REVIEW_REQUIRED' || observation?.state !== 'LINKED' || !patient || patient.relationMode !== 'ARCHIVE_ID'
     || typeof patient.archiveId !== 'string' || patient.archiveId !== String(relationDetail.value?.archive.id)) { return null }
   return patient
 })
@@ -159,7 +159,8 @@ const pageReview = computed(() => {
 })
 const patientLinkLabel = computed(() => {
   const observation = relationDetail.value?.patientRelation
-  if (linkedPatient.value) { return '已关联' }
+  if (observation?.state === 'LINKED' && observation.identityState === 'REVIEW_REQUIRED') { return '身份待核实' }
+  if (linkedPatient.value) { return observation?.identityState === 'MATCH' ? '外键已关联，编号一致' : '已关联（编号未知）' }
   if (observation?.state === 'UNLINKED' && observation.patient === null) { return '未关联' }
   if (observation?.state === 'CONFLICT' || observation?.state === 'LINKED') { return '关联冲突' }
   return '未知'
@@ -966,6 +967,7 @@ onMounted(() => {
                       />
                     </div>
                     <p>
+                      <span v-if="relationDetail.observedAt">观察时间 {{ relationDetail.observedAt }}</span>
                       <span>病案号（BAH）：{{ relationDetail.archive.bah || '—' }}</span>
                       <span>上架号（SJH）：{{ relationDetail.archive.sjh || '—' }}</span>
                       <span v-if="!archiveOnly">登记科室：{{ relationDetail.archive.department || '—' }}</span>
@@ -1123,7 +1125,7 @@ onMounted(() => {
                     <el-tab-pane name="patients" label="患者住院记录">
                       <MrrSectionCard title="患者外键关联" :description="linkedPatient ? '按 archive_id 精确读取；外键存在不等于权威材料或访问授权已核实。' : '不会使用同病案号样本补齐正式关联。'">
                         <p v-if="!linkedPatient" class="mrr-muted-text" role="status">
-                          {{ patientLinkLabel === '未关联' ? '尚无患者外键关联' : patientLinkLabel === '关联冲突' ? '患者外键关联存在冲突，未选择任何患者记录' : '当前服务未提供可确认的外键关联状态' }}
+                          {{ patientLinkLabel === '身份待核实' ? '外键已关联，编号未能唯一确认，需复核' : patientLinkLabel === '未关联' ? '尚无患者外键关联' : patientLinkLabel === '关联冲突' ? '患者外键关联存在冲突，未选择任何患者记录' : '当前服务未提供可确认的外键关联状态' }}
                         </p>
                         <el-table v-else :data="[linkedPatient]" stripe>
                           <el-table-column prop="id" label="来源 ID" width="100" />
@@ -1377,6 +1379,9 @@ onMounted(() => {
           <h4>候选病案主档</h4>
           <p class="mrr-muted-text">
             编号候选仅供诊断，旧主档登记属性不代表已确认来源，不作为写入授权。
+          </p>
+          <p v-if="repairPreview.candidateTruncated" role="alert">
+            候选主档已截断，仅展示前 5 条。
           </p>
           <el-table :data="repairPreview.candidateArchives" empty-text="没有候选病案主档">
             <el-table-column v-bind="tableSequenceColumn()" />

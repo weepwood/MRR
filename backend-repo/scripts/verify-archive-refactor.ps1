@@ -52,13 +52,13 @@ finally {
 
 if ([string]::IsNullOrWhiteSpace($DatabaseUrl)) {
     Write-Warning 'SPRING_DATASOURCE_URL is empty; skipped PostgreSQL verification.'
-    exit 0
+    exit 2
 }
 
 $psql = Get-Command psql -ErrorAction SilentlyContinue
 if (-not $psql) {
     Write-Warning 'psql was not found; skipped PostgreSQL verification.'
-    exit 0
+    exit 2
 }
 
 $connection = Convert-ToPsqlConnectionString -JdbcUrl $DatabaseUrl
@@ -73,4 +73,4 @@ if ($LASTEXITCODE -ne 0) {
     throw "PostgreSQL verification failed with exit code $LASTEXITCODE"
 }
 
-Write-Host 'Archive refactor verification completed.'
+Write-Host 'Archive diagnostics completed. Review the reported counts and constraint states.'

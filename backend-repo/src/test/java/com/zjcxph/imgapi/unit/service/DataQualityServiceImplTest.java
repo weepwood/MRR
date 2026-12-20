@@ -91,11 +91,13 @@ class DataQualityServiceImplTest {
         when(jdbcTemplate.queryForList(contains("FROM app.mr_scan WHERE id"), eq(9L)))
                 .thenReturn(List.of(Map.of("entityId", 9L, "bah", "10000000", "sjh", "1234", "uploadFlag", 1)));
         when(jdbcTemplate.queryForList(contains("WITH input AS"), eq("10000000"), eq("1234")))
-                .thenReturn(List.of(Map.of("id", 7L, "bah", "10000000", "sjh", "1234")))
-                .thenReturn(List.of(Map.of("id", 7L, "bah", "10000001", "sjh", "1234")));
+                .thenReturn(List.of(Map.of("id", 7L, "bah", "10000000", "sjh", "1234", "identityMatch", true)))
+                .thenReturn(List.of(Map.of("id", 7L, "bah", "10000000", "sjh", "1234", "identityMatch", false)))
+                .thenReturn(List.of(Map.of("id", 7L, "bah", "10000001", "sjh", "1234", "identityMatch", true)));
         assertThat(service.previewRepair(1L)).containsEntry("deterministic", true).containsEntry("canApply", false)
                 .containsEntry("candidateAttributeSource","LEGACY_MASTER_PROJECTION")
                 .containsEntry("candidateScope","DIAGNOSTIC_CANDIDATE");
+        assertThat(service.previewRepair(1L)).containsEntry("deterministic", false).containsEntry("canApply", false);
         assertThat(service.previewRepair(1L)).containsEntry("deterministic", false).containsEntry("canApply", false);
         verify(jdbcTemplate, never()).update(anyString(), any(Object[].class));
     }

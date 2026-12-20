@@ -8,6 +8,35 @@ test('业务表格的标签与操作控件完整显示', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.route('**/api/v1/ocr/batches**', route => route.fulfill({ json: { code: 200, data: [{ id: 'synthetic-style', status: 'RUNNING', cursorId: 100, processedCount: 80, dispatchedCount: 120, successCount: 78, failedCount: 2, autoAppliedCount: 0, reviewRequiredCount: 0, autoApply: false }] } }))
   const controlsSelector = 'td.el-table__cell .mrr-status-tag, td.el-table__cell .el-tag, td.el-table__cell .mrr-table-actions, td.el-table__cell .el-progress, td.el-table__cell .el-switch, td.el-table__cell .copy-link, td.el-table__cell .mrr-table-text-link'
+  const measure = () => page.evaluate(async (selector) => {
+    await document.fonts.ready
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    const findings: unknown[] = []
+    const controls = [...document.querySelectorAll<HTMLElement>(selector)]
+    let measured = 0
+    for (const control of controls) {
+      const cell = control.closest<HTMLElement>('.cell')
+      if (!cell || !control.getClientRects().length || !control.getBoundingClientRect().width) { continue }
+      measured++
+      const label = control.querySelector('.mrr-status-tag__label')
+      if (label && /^(?:ERROR|WARNING|CRITICAL|WARN|INFO)$/.test(label.textContent?.trim() ?? '')) {
+        const range = document.createRange()
+        range.selectNodeContents(label)
+        if (range.getClientRects().length > 1) {
+          findings.push({ wrapped: label.textContent, column: cell.parentElement?.className })
+        }
+      }
+      const r = control.getBoundingClientRect()
+      const c = cell.getBoundingClientRect()
+      const cs = getComputedStyle(cell)
+      const right = c.right - Number.parseFloat(cs.paddingRight)
+      const left = c.left + Number.parseFloat(cs.paddingLeft)
+      if (r.right > right + 1.5 || r.left < left - 1.5 || control.scrollWidth > control.clientWidth + 1) {
+        findings.push({ text: control.textContent, control: control.className, width: Math.round(r.width), available: Math.round(right - left), excess: Math.round(Math.max(r.right - right, left - r.left, control.scrollWidth - control.clientWidth)), column: cell.parentElement?.className })
+      }
+    }
+    return { count: controls.length, measured, findings: [...new Map(findings.map(x => [JSON.stringify(x), x])).values()] }
+  }, controlsSelector)
   const issues: unknown[] = []
   for (const route of ['records', 'users', 'patients', 'logs', 'audit-images', 'archive-boxes', 'runtime-errors', 'statistics-archives', 'ocr-batches', 'oss-migration', 'operations-center', 'monitoring', 'data-relations', 'response-analysis', 'ui-components']) {
     await visitVisualRoute(page, `/${route}`)
@@ -17,36 +46,27 @@ test('业务表格的标签与操作控件完整显示', async ({ page }) => {
     else if (route === 'statistics-archives') {
       await expect(page.getByRole('columnheader', { name: '设备 ID（CID）', exact: true }).first()).toBeVisible()
     }
+    else if (route === 'data-relations') {
+      // 概览、规则与样本分批返回，不能把先出现的概览标签当成整页就绪。
+      const labels = page.locator('td.mrr-table-status-column .mrr-status-tag__label')
+      await expect(labels.filter({ hasText: /^WARNING$/ }).first()).toBeVisible()
+      const overview = await measure()
+      expect(overview.measured).toBeGreaterThanOrEqual(1)
+      issues.push(...overview.findings.map(issue => ({ route, tab: 'overview', issue })))
+      await page.getByRole('tab', { name: '检查与异常', exact: true }).click()
+      for (const severity of [/^WARNING$/, /^CRITICAL$/, /^警告$/, /^严重$/]) {
+        await expect(labels.filter({ hasText: severity, visible: true }).first()).toBeVisible()
+      }
+    }
     else {
       await expect(page.locator(controlsSelector).filter({ visible: true }).first()).toBeVisible()
     }
-    const result = await page.evaluate(async (selector) => {
-      await document.fonts.ready
-      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-      const findings: unknown[] = []
-      const controls = [...document.querySelectorAll<HTMLElement>(selector)]
-      for (const control of controls) {
-        const cell = control.closest<HTMLElement>('.cell')
-        if (!cell || !control.getClientRects().length || !control.getBoundingClientRect().width) { continue }
-        const label = control.querySelector('.mrr-status-tag__label')
-        if (label && /^(?:ERROR|WARNING|CRITICAL|WARN|INFO)$/.test(label.textContent?.trim() ?? '')) {
-          const range = document.createRange()
-          range.selectNodeContents(label)
-          if (range.getClientRects().length > 1) {
-            findings.push({ wrapped: label.textContent, column: cell.parentElement?.className })
-          }
-        }
-        const r = control.getBoundingClientRect()
-        const c = cell.getBoundingClientRect()
-        const cs = getComputedStyle(cell)
-        const right = c.right - Number.parseFloat(cs.paddingRight)
-        const left = c.left + Number.parseFloat(cs.paddingLeft)
-        if (r.right > right + 1.5 || r.left < left - 1.5 || control.scrollWidth > control.clientWidth + 1) {
-          findings.push({ text: control.textContent, control: control.className, width: Math.round(r.width), available: Math.round(right - left), excess: Math.round(Math.max(r.right - right, left - r.left, control.scrollWidth - control.clientWidth)), column: cell.parentElement?.className })
-        }
-      }
-      return { count: controls.length, findings: [...new Map(findings.map(x => [JSON.stringify(x), x])).values()] }
-    }, controlsSelector)
+    const result = await measure()
+    if (route === 'data-relations') {
+      // 合成基线至少包含概览标签、三条规则、两条样本及各自操作。
+      expect(result.count).toBeGreaterThanOrEqual(8)
+      expect(result.measured).toBeGreaterThanOrEqual(7)
+    }
     if (route === 'records') {
       await expect(page.locator('.records-table .mrr-status-tag').filter({ hasText: '等待上架号' }).first()).toBeVisible()
     }

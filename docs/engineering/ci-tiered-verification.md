@@ -94,6 +94,8 @@ Mock 业务 E2E 只由 Quality Gate 负责，Pages 不再重复执行同一 Vite
 
 ### 第四轮浏览器回归与时序问题
 
+#942 前两次全量验证中，浏览器回归分别为 7 分 01 秒和 6 分 43 秒，完整检查为 9 分 05 秒和 10 分 34 秒。候选包的 Chromium 安装与真实 JAR 联调共 36–38 秒，外置文档构建 30–37 秒。两者改为并行，只有完整候选包构建运行文档任务，任一失败都阻断打包。真实联调使用与 Mock 一致的无头 Chromium 缓存，仍校验当前锁定版本。
+
 对照 [#938](https://github.com/weepwood/MRR/actions/runs/50621402351)、[#939](https://github.com/weepwood/MRR/actions/runs/50634984784)、[#940](https://github.com/weepwood/MRR/actions/runs/50648173275) 和 [#941](https://github.com/weepwood/MRR/actions/runs/50652264338) 的 Playwright JSON。#941 完整检查 16:17，浏览器跨度 15:32，候选构建 6:26，恢复在浏览器结束前已完成。以下为 #941 按文件累计的用例秒数，含重试，不能当作流水线墙钟时间。
 
 | 文件 | 累计秒数 | 重复操作与处理 |

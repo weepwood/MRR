@@ -193,14 +193,11 @@ class CiBuildReuseTest(unittest.TestCase):
 
     def test_live_only_checks_install_their_browser_before_running(self):
         workflow = (ROOT / ".github/workflows/windows-release-package.yml").read_text(encoding="utf-8")
-        setup_name = "- name: Install Chromium for selected browser checks"
-        self.assertIn(setup_name, workflow)
-        setup = workflow.split(setup_name, 1)[1].split("- name:", 1)[0]
-        self.assertIn("if: inputs.full || inputs.live_checks", setup)
-        self.assertIn("working-directory: frontend-fantastic-admin", setup)
-        self.assertIn("pnpm exec playwright install --with-deps chromium", setup)
-        self.assertEqual(workflow.count("pnpm exec playwright install --with-deps chromium"), 1)
-        self.assertLess(workflow.index(setup_name), workflow.index("- name: Real login, import, query and refusal"))
+        self.assertIn("playwright-chromium-shell-", workflow)
+        self.assertIn("bash scripts/ci_verify_live.sh python -m scripts.run_live_e2e", workflow)
+        setup = (ROOT / "scripts/ci_verify_live.sh").read_text()
+        self.assertIn("pnpm exec playwright install --with-deps --only-shell chromium", setup)
+        self.assertIn("pnpm exec playwright install --only-shell chromium", setup)
 
     def test_legacy_standalone_and_normalization_workflows_are_manual(self):
         for name in ("standalone-jar-release.yml", "backend-normalization-check.yml"):

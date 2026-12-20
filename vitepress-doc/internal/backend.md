@@ -14,7 +14,7 @@
 - Caffeine Cache
 - Maven Wrapper 3.10.2（无需全局 Maven）
 
-Maven 坐标仍保留历史名称 `com.zjcxph:imgapi`；后端版本由 `${revision}` 注入，与根目录 `VERSION` 保持一致（当前为 `1.2.4`）。坐标和日志文件名不能作为产品边界的唯一依据。
+Maven 坐标仍保留历史名称 `com.zjcxph:imgapi`；后端版本由 `${revision}` 注入，与根目录 `VERSION` 保持一致（当前为 `1.2.5`）。坐标和日志文件名不能作为产品边界的唯一依据。
 
 ## 分层约定
 

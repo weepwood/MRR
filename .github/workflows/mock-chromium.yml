@@ -1,0 +1,88 @@
+name: Mock Chromium
+
+on:
+  workflow_call:
+    inputs:
+      full:
+        type: boolean
+        default: true
+      specs:
+        type: string
+        default: '[]'
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.full && '[1,2]' || '[1]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: frontend-fantastic-admin
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.33.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend-fantastic-admin/.node-version
+          cache: pnpm
+          cache-dependency-path: frontend-fantastic-admin/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Read Playwright version
+        id: playwright
+        run: echo "version=$(pnpm exec playwright --version | awk '{print $2}')" >> "${GITHUB_OUTPUT}"
+      - uses: actions/cache@v6
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-${{ runner.arch }}-playwright-chromium-${{ steps.playwright.outputs.version }}
+      - if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install --with-deps chromium
+      - if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: |
+          pnpm exec playwright install-deps chromium
+          pnpm exec playwright install chromium
+      - name: Full Chromium shard
+        if: inputs.full
+        timeout-minutes: 40
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          args=(--project=chromium --workers=2 --shard="${SHARD}/2")
+          pnpm exec playwright test "${args[@]}" --list --reporter=json > "$RUNNER_TEMP/plan.json"
+          pnpm exec playwright test "${args[@]}"
+          python3 ../scripts/ci_browser_report.py "$SHARD" "$RUNNER_TEMP/plan.json" test-results/e2e-results.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Targeted Chromium regression
+        if: '!inputs.full'
+        timeout-minutes: 20
+        env:
+          TARGETED_E2E_SPECS: ${{ inputs.specs }}
+        run: python3 ../scripts/ci_targeted_e2e.py run
+      - name: Require both browser reports
+        run: test -s test-results/e2e-junit.xml && test -s test-results/e2e-results.json
+      - name: Preserve browser results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mock-results-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            frontend-fantastic-admin/test-results/e2e-junit.xml
+            frontend-fantastic-admin/test-results/e2e-results.json
+          if-no-files-found: error
+          retention-days: 3
+      - name: Preserve failed browser diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mock-failure-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: frontend-fantastic-admin/test-results
+          if-no-files-found: ignore
+          retention-days: 2

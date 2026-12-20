@@ -29,7 +29,13 @@ COPY backend-repo/scripts/maven-wrapper-unzip.sh /tmp/mrr-wrapper-bin/unzip
 # Retry only the pinned, checksum-verified Wrapper bootstrap, not build/test failures.
 RUN set -eu; \
     chmod +x /tmp/mrr-wrapper-bin/unzip; \
+    wrapper=.mvn/wrapper/maven-wrapper.properties; \
+    grep -Eq '^distributionSha256Sum=[[:xdigit:]]{64}$' "$wrapper"; \
     for attempt in 1 2 3; do \
+        if [ "$attempt" -eq 3 ]; then \
+            sed 's|^distributionUrl=https://repo\.maven\.apache\.org/maven2/|distributionUrl=https://repo1.maven.org/maven2/|' "$wrapper" > "$wrapper.tmp"; \
+            mv "$wrapper.tmp" "$wrapper"; \
+        fi; \
         if PATH="/tmp/mrr-wrapper-bin:$PATH" bash mvnw -q -B -ntp --version; then break; fi; \
         test "$attempt" -lt 3; \
         sleep "$((attempt * 3))"; \

@@ -31,7 +31,8 @@ class TargetedMockE2eTest(unittest.TestCase):
             'frontend-fantastic-admin/e2e/monitoring-refresh-status.spec.ts',
         ])
         self.assertFalse(full)
-        self.assertEqual(specs, ['e2e/list-workspace-ui.spec.ts',
+        self.assertEqual(specs, ['e2e/dialog-close-continuity.spec.ts',
+                                 'e2e/list-workspace-ui.spec.ts',
                                  'e2e/monitoring-polling-performance.spec.ts',
                                  'e2e/monitoring-refresh-status.spec.ts'])
 

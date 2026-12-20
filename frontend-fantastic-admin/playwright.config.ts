@@ -47,7 +47,8 @@ export default defineConfig({
     storageState,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    // 全量 CI 首次失败保留截图，首次重试同时保留录像与 trace。
+    video: process.env.MRR_E2E_RETRY_VIDEO === 'true' ? 'on-first-retry' : 'retain-on-failure',
   },
   projects: [
     {

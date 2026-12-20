@@ -87,7 +87,16 @@ class CiBuildReuseTest(unittest.TestCase):
 
         package = (ROOT / ".github/workflows/windows-release-package.yml").read_text(encoding="utf-8")
         mock_e2e = package.split("  mock:", 1)[1].split("  build:", 1)[0]
-        self.assertIn("if: inputs.full", mock_e2e)
+        self.assertIn("if: inputs.full && !inputs.mock_in_parent", mock_e2e)
+        self.assertIn("mock_in_parent:\n        type: boolean\n        default: false", package)
+        self.assertNotIn("mock_in_parent:", package.split("  workflow_dispatch:", 1)[1])
+        validation = (ROOT / ".github/workflows/release-validation.yml").read_text()
+        self.assertIn("mock_in_parent: true", validation)
+        self.assertIn("  mock:\n    uses: ./.github/workflows/mock-chromium.yml", validation)
+        self.assertIn("  recovery:\n    needs: candidate\n", validation)
+        self.assertIn("needs: [candidate, recovery, mock]", validation)
+        self.assertIn("MOCK: ${{ needs.mock.result }}", validation)
+        self.assertIn('&& test "${MOCK}" = success', validation)
         self.assertIn("uses: ./.github/workflows/mock-chromium.yml", mock_e2e)
         self.assertNotIn("needs:", mock_e2e)
         self.assertNotIn("Full mock-backed browser tests", package)

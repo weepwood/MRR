@@ -54,6 +54,7 @@ jobs:
         timeout-minutes: 40
         env:
           SHARD: ${{ matrix.shard }}
+          MRR_E2E_RETRY_VIDEO: 'true'
         run: |
           set -euo pipefail
           args=(--project=chromium --workers=2 --shard="${SHARD}/3")

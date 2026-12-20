@@ -6,6 +6,9 @@ on:
       full:
         type: boolean
         default: true
+      mock_in_parent:
+        type: boolean
+        default: false
       share_backend:
         type: boolean
         default: false
@@ -40,9 +43,9 @@ permissions:
   contents: read
 
 jobs:
-  # The caller waits for both jobs. Only the build runner handles the candidate JAR.
+  # Standalone runs own Mock. Release validation runs it alongside build and recovery.
   mock:
-    if: inputs.full
+    if: inputs.full && !inputs.mock_in_parent
     uses: ./.github/workflows/mock-chromium.yml
 
   build:

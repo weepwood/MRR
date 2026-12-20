@@ -273,11 +273,15 @@ test.describe('长图触屏边缘手势', () => {
     const viewport = page.locator('.inline-image-viewport')
     const nav = page.locator('.thumb-item.active .thumb-viewport-navigator')
     await expect(nav).toBeVisible()
-    await nav.scrollIntoViewIfNeeded()
-    const bounds = (await nav.boundingBox())!
-    await page.touchscreen.tap(bounds.x + bounds.width * 0.99, bounds.y + bounds.height / 2)
-    await expect.poll(() => viewport.evaluate(el => el.scrollLeft >= el.scrollWidth - el.clientWidth - 2)).toBe(true)
     const image = viewport.locator('img')
+    await expect.poll(() => image.evaluate((el: HTMLImageElement) =>
+      el.complete && el.naturalWidth > 0 && el.parentElement!.scrollWidth > el.parentElement!.clientWidth)).toBe(true)
+    // 等滚动条和导航框就绪，再用元素内坐标触屏，避免把过期的页面坐标点到边框外。
+    await nav.scrollIntoViewIfNeeded()
+    const position = await nav.evaluate(el => ({ x: el.clientWidth - 3, y: Math.floor(el.clientHeight / 2) }))
+    await nav.tap({ position })
+    await expect.poll(() => viewport.evaluate(el =>
+      el.scrollWidth > el.clientWidth && el.scrollLeft >= el.scrollWidth - el.clientWidth - 2)).toBe(true)
     await image.evaluate((el) => {
       const rect = el.parentElement!.getBoundingClientRect()
       const event = (type: string, x: number) => new PointerEvent(type, { pointerId: 21, pointerType: 'touch', button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: rect.top + rect.height / 2, bubbles: true })

@@ -76,7 +76,10 @@ test('扫描页与详情区分暂未分类、零上传标记和缺失值', async
   const table = page.locator('.records-table')
   const rows = table.locator('tbody tr')
   await expect(rows).toHaveCount(cases.length)
-  const typeIndex = (await table.locator('thead th').allInnerTexts()).findIndex(text => text.trim() === '类型')
+  // 表体与固定表头分别渲染，行数就绪时表头可能仍在重排。
+  const typeHeader = table.getByRole('columnheader', { name: '类型', exact: true }).first()
+  await expect(typeHeader).toBeVisible()
+  const typeIndex = await typeHeader.evaluate(cell => (cell as HTMLTableCellElement).cellIndex)
   expect(typeIndex).toBeGreaterThanOrEqual(0)
   const dialog = page.getByRole('dialog', { name: '记录详情' })
   for (const [index, entry] of cases.entries()) {

@@ -3,6 +3,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { visitVisualRoute } from './helpers/visual-route'
 
 test.beforeEach(async ({ page }) => { await isolateLocalVisualSettings(page) })
 
@@ -32,7 +33,7 @@ for (const palette of ['mrr', 'gr8r'] as const) {
       const results: unknown[] = []
       for (const [route, title] of routes) {
         await page.setViewportSize({ width: 1440, height: 900 })
-        await page.goto(`/${route}`)
+        await visitVisualRoute(page, `/${route}`)
         await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible()
         await expect.poll(() => page.locator('html').evaluate(el => el.classList.contains('dark'))).toBe(theme === 'dark')
         if (palette === 'gr8r') { await expect(page.locator('html')).toHaveAttribute('data-mrr-palette', 'gr8r') }

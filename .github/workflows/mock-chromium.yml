@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(inputs.full && '[1,2,3]' || '[1]') }}
+        shard: ${{ fromJSON(inputs.full && '[1,2,3,4,5,6,7,8]' || '[1]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -42,22 +42,23 @@ jobs:
         id: playwright-cache
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-${{ runner.arch }}-playwright-chromium-${{ steps.playwright.outputs.version }}
+          key: ${{ runner.os }}-${{ runner.arch }}-playwright-chromium-shell-${{ steps.playwright.outputs.version }}
       - if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: pnpm exec playwright install --with-deps chromium
+        run: pnpm exec playwright install --with-deps --only-shell chromium
       - if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: |
           pnpm exec playwright install-deps chromium
-          pnpm exec playwright install chromium
+          pnpm exec playwright install --only-shell chromium
       - name: Full Chromium shard
         if: inputs.full
         timeout-minutes: 40
         env:
           SHARD: ${{ matrix.shard }}
+          TOTAL: ${{ strategy.job-total }}
           MRR_E2E_RETRY_VIDEO: 'true'
         run: |
           set -euo pipefail
-          args=(--project=chromium --workers=2 --shard="${SHARD}/3")
+          args=(--project=chromium --workers=2 --shard="${SHARD}/${TOTAL}")
           pnpm exec playwright test "${args[@]}" --list --reporter=json > "$RUNNER_TEMP/plan.json"
           pnpm exec playwright test "${args[@]}"
           python3 ../scripts/ci_browser_report.py "$SHARD" "$RUNNER_TEMP/plan.json" test-results/e2e-results.json >> "$GITHUB_STEP_SUMMARY"

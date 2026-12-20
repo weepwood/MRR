@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { visitVisualRoute } from './helpers/visual-route'
 
 test.beforeEach(async ({ page }) => { await isolateLocalVisualSettings(page) })
 
@@ -177,13 +178,13 @@ test('所有后台页头采用相同尺寸和左右边界', async ({ page }, tes
       }
     })
   }
-  await page.goto('/users')
+  await visitVisualRoute(page, '/users')
   const baseline = await measure()
   expect(baseline.titleSize).toBe('22px')
   expect(baseline.descriptionSize).toBe('13px')
   expect(baseline.paddingTop).toBe('16px')
   for (const path of businessRoutes) {
-    await page.goto(path)
+    await visitVisualRoute(page, path)
     await expect(page.locator('html')).toHaveAttribute('data-page-title-style', 'card')
     const actual = await measure()
     expect(actual.titleSize, path).toBe(baseline.titleSize)

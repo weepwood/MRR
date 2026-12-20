@@ -193,21 +193,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-${{ runner.arch }}-playwright-chromium-${{ steps.playwright.outputs.version }}
-      - name: Install Chromium for selected browser checks
-        working-directory: frontend-fantastic-admin
-        if: inputs.full || inputs.live_checks
-        env:
-          BROWSER_CACHE_HIT: ${{ steps.playwright-cache.outputs.cache-hit }}
-        run: |
-          set -euo pipefail
-          if [ "${BROWSER_CACHE_HIT}" = true ]; then
-            pnpm exec playwright install-deps chromium
-            # Check locked browser availability even after a cache hit.
-            pnpm exec playwright install chromium
-          else
-            pnpm exec playwright install --with-deps chromium
-          fi
+          key: ${{ runner.os }}-${{ runner.arch }}-playwright-chromium-shell-${{ steps.playwright.outputs.version }}
       - name: Build standalone JAR from the same verified backend
         if: inputs.full
         id: standalone
@@ -224,23 +210,12 @@ jobs:
         if: inputs.full || inputs.live_checks
         env:
           STANDALONE: ${{ steps.standalone.outputs.jar_name }}
+          BROWSER_CACHE_HIT: ${{ steps.playwright-cache.outputs.cache-hit }}
+          GITHUB_TOKEN: ${{ inputs.full && github.token || '' }}
         run: |
           JAR="${BACKEND_JAR}"
           if [ "${FULL}" = true ]; then JAR="build/release-assets/${STANDALONE}"; fi
-          python -m scripts.run_live_e2e --jar "${JAR}" --embedded
-      - name: Build documentation for external hosting
-        if: inputs.full
-        working-directory: vitepress-doc
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MRR_CHANGELOG_GITHUB: 'true'
-          MRR_CHANGELOG_BASE_BRANCH: main
-        run: |
-          npm ci
-          npm run docs:changelog:test
-          npm run docs:build
-          grep -R --fixed-strings "v${PRODUCT_VERSION}" .vitepress/dist-user >/dev/null
-          grep -R --fixed-strings "v${PRODUCT_VERSION}" .vitepress/dist-internal >/dev/null
+          bash scripts/ci_verify_live.sh python -m scripts.run_live_e2e --jar "${JAR}" --embedded
       - name: Cache pinned Windows runtime downloads
         if: inputs.full
         id: windows-runtime-cache

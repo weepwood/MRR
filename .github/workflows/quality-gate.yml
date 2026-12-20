@@ -270,66 +270,10 @@ jobs:
   e2e:
     needs: scope
     if: needs.scope.outputs.e2e == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    defaults:
-      run:
-        working-directory: frontend-fantastic-admin
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 10.33.0
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: frontend-fantastic-admin/.node-version
-          cache: pnpm
-          cache-dependency-path: frontend-fantastic-admin/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
-      - name: Read Playwright version
-        id: playwright
-        run: echo "version=$(pnpm exec playwright --version | awk '{print $2}')" >> "${GITHUB_OUTPUT}"
-      - uses: actions/cache@v6
-        id: playwright-cache
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-${{ runner.arch }}-playwright-chromium-${{ steps.playwright.outputs.version }}
-      - if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: pnpm exec playwright install --with-deps chromium
-      - if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: |
-          pnpm exec playwright install-deps chromium
-          pnpm exec playwright install chromium
-      - name: Mock browser regression (single owner)
-        timeout-minutes: ${{ needs.scope.outputs.mock_full == 'true' && 40 || 20 }}
-        env:
-          MOCK_FULL: ${{ needs.scope.outputs.mock_full }}
-          TARGETED_E2E_SPECS: ${{ needs.scope.outputs.targeted_e2e_specs }}
-        run: |
-          set -euo pipefail
-          case "${MOCK_FULL}" in
-            true) pnpm exec playwright test --project=chromium --workers=2 ;;
-            false) python3 ../scripts/ci_targeted_e2e.py run ;;
-            *) echo "::error::Invalid browser scope"; exit 1 ;;
-          esac
-      - name: Preserve browser results
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: mock-results-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            frontend-fantastic-admin/test-results/e2e-junit.xml
-            frontend-fantastic-admin/test-results/e2e-results.json
-          if-no-files-found: warn
-          retention-days: 3
-      - name: Preserve failed browser diagnostics
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: mock-failure-${{ github.run_id }}-${{ github.run_attempt }}
-          path: frontend-fantastic-admin/test-results
-          if-no-files-found: ignore
-          retention-days: 2
+    uses: ./.github/workflows/mock-chromium.yml
+    with:
+      full: ${{ fromJSON(needs.scope.outputs.mock_full) }}
+      specs: ${{ needs.scope.outputs.targeted_e2e_specs }}
 
   docs:
     needs: scope
@@ -385,7 +329,7 @@ jobs:
           print(f"\nCandidate required: {outputs.get('candidate_required', 'missing')}")
           print(f"\nCandidate deferred: {outputs.get('candidate_deferred', 'missing')}")
           if outputs.get('release') == 'true':
-              print("Mock browser owner: full candidate (no separate Mock job)")
+              print("Mock browser owner: full candidate (two parallel shards)")
           elif outputs.get('e2e') == 'true':
               print("Mock browser owner: quality-gate/e2e; full=" + outputs.get('mock_full', 'missing'))
           PY

@@ -37,9 +37,14 @@ permissions:
   contents: read
 
 jobs:
+  # The caller waits for both jobs. Only the build runner handles the candidate JAR.
+  mock:
+    if: inputs.full
+    uses: ./.github/workflows/mock-chromium.yml
+
   build:
     runs-on: ubuntu-latest
-    # Full candidates share one runner for PostgreSQL, coverage, browser tests and packaging.
+    # PostgreSQL, coverage, live browser checks and packaging share one verified build.
     timeout-minutes: ${{ inputs.full && 90 || 60 }}
     outputs:
       artifact: ${{ steps.candidate.outputs.artifact }}
@@ -198,29 +203,6 @@ jobs:
           else
             pnpm exec playwright install --with-deps chromium
           fi
-      - name: Full mock-backed browser tests
-        working-directory: frontend-fantastic-admin
-        if: inputs.full
-        run: |
-          pnpm test:e2e
-      - name: Preserve full mock browser results
-        if: always() && inputs.full
-        uses: actions/upload-artifact@v7
-        with:
-          name: candidate-mock-results-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            frontend-fantastic-admin/test-results/e2e-junit.xml
-            frontend-fantastic-admin/test-results/e2e-results.json
-          retention-days: 3
-          if-no-files-found: warn
-      - name: Preserve failed full mock browser diagnostics
-        if: failure() && inputs.full
-        uses: actions/upload-artifact@v7
-        with:
-          name: candidate-mock-failure-${{ github.run_id }}-${{ github.run_attempt }}
-          path: frontend-fantastic-admin/test-results
-          retention-days: 2
-          if-no-files-found: ignore
       - name: Build standalone JAR from the same verified backend
         if: inputs.full
         id: standalone

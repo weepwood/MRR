@@ -54,3 +54,41 @@ class ToolchainContractTest(unittest.TestCase):
         self.assertIn('git.commit.id=', source)
         self.assertLess(source.index('SOURCE_REVISION must be a full commit SHA'),
                         source.index('RUN pnpm install'))
+
+    def test_wrapper_fallback_preserves_checksum_and_does_not_retry_build(self):
+        docker = (ROOT / 'backend-repo/Dockerfile').read_text()
+        block = docker.split('chmod +x /tmp/mrr-wrapper-bin/unzip;', 1)[1].split('COPY backend-repo/src', 1)[0]
+        block = block.replace('/tmp/mrr-wrapper-bin', './wrapper-bin')
+        source = Path('.mvn/wrapper/maven-wrapper.properties')
+        original = (ROOT / 'backend-repo' / source).read_text()
+        primary = 'repo.maven.apache.org'
+        alternate = 'repo1.maven.org'
+        for failures, build_code, expected in [(0, 0, 0), (1, 0, 0), (2, 0, 0), (2, 7, 7), (3, 0, 1)]:
+            with self.subTest(failures=failures, build_code=build_code), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / source).parent.mkdir(parents=True)
+                (root / source).write_text(original)
+                (root / 'mvnw').write_text("""
+grep '^distributionUrl=' .mvn/wrapper/maven-wrapper.properties >> calls
+if [[ "$*" == *--version ]]; then
+    test "$(wc -l < calls)" -gt "$FAILURES"
+else
+    exit "$BUILD_CODE"
+fi
+""")
+                result = subprocess.run(['bash', '-ec', 'sleep() { :; }; ' + block],
+                                        cwd=root, env=dict(os.environ, FAILURES=str(failures), BUILD_CODE=str(build_code)))
+                self.assertEqual(result.returncode, expected)
+                calls = (root / 'calls').read_text().splitlines()
+                self.assertEqual(len(calls), 3 if failures == 3 else failures + 2)
+                for index, url in enumerate(calls):
+                    self.assertIn(alternate if failures >= 2 and index >= 2 else primary, url)
+                self.assertEqual((root / source).read_text(), original.replace(primary, alternate) if failures >= 2 else original)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / source).parent.mkdir(parents=True)
+            (root / source).write_text(original.replace('distributionSha256Sum=', 'missing='))
+            (root / 'mvnw').write_text('touch unverified')
+            result = subprocess.run(['bash', '-ec', block], cwd=root)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse((root / 'unverified').exists())

@@ -33,8 +33,8 @@ def select_specs(paths):
 # Known domain entrypoints. Shared infrastructure or unknown source changes
 # conservatively select the full mock suite rather than silently omitting tests.
 DOMAIN_SPECS = {
-    "src/views/patients/": ("list-workspace-ui", "patient-id-card"),
-    "src/views/archive-boxes/": ("list-workspace-ui",),
+    "src/views/patients/": ("list-workspace-ui", "patient-id-card", "dialog-close-continuity"),
+    "src/views/archive-boxes/": ("list-workspace-ui", "dialog-close-continuity"),
     "src/views/settings/": ("settings-layout", "settings-section-width", "settings-load-failure",
                             "settings-workspace-polish", "runtime-settings-safety", "appearance-section-layout"),
     "src/views/statistics/": ("statistics-query-results", "statistics-year-shortcut", "query-page-consistency"),
@@ -51,7 +51,7 @@ def select_plan(paths, *, critical=False):
     full = any(path in {
         "scripts/ci_targeted_e2e.py",
         "scripts/frontend_test_scope.py",
-        ".github/workflows/quality-gate.yml",
+        ".github/workflows/quality-gate.yml", ".github/workflows/mock-chromium.yml", "scripts/ci_browser_report.py",
     } for path in paths)
     for path in paths:
         if not path.startswith(FRONTEND) or path.lower().endswith('.md'):

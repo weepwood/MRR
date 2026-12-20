@@ -64,12 +64,15 @@ class CiBuildReuseTest(unittest.TestCase):
         quality = (ROOT / ".github/workflows/quality-gate.yml").read_text(encoding="utf-8")
         self.assertNotIn("pnpm test:e2e", quality)
         self.assertIn("live_checks: ${{ github.event_name != 'pull_request' || needs.scope.outputs.candidate_deferred == 'true' }}", quality)
-        self.assertIn("python3 ../scripts/ci_targeted_e2e.py run", quality)
+        self.assertIn("full: ${{ fromJSON(needs.scope.outputs.mock_full) }}", quality)
+        self.assertIn("specs: ${{ needs.scope.outputs.targeted_e2e_specs }}", quality)
 
         package = (ROOT / ".github/workflows/windows-release-package.yml").read_text(encoding="utf-8")
-        mock_e2e = package.split("- name: Full mock-backed browser tests", 1)[1].split("- name:", 1)[0]
+        mock_e2e = package.split("  mock:", 1)[1].split("  build:", 1)[0]
         self.assertIn("if: inputs.full", mock_e2e)
-        self.assertIn("pnpm test:e2e", mock_e2e)
+        self.assertIn("uses: ./.github/workflows/mock-chromium.yml", mock_e2e)
+        self.assertNotIn("needs:", mock_e2e)
+        self.assertNotIn("Full mock-backed browser tests", package)
         real_e2e = package.split("- name: Real login, import, query and refusal", 1)[1]
         self.assertIn("if: inputs.full || inputs.live_checks", real_e2e)
 
@@ -169,7 +172,6 @@ class CiBuildReuseTest(unittest.TestCase):
         self.assertIn("working-directory: frontend-fantastic-admin", setup)
         self.assertIn("pnpm exec playwright install --with-deps chromium", setup)
         self.assertEqual(workflow.count("pnpm exec playwright install --with-deps chromium"), 1)
-        self.assertLess(workflow.index(setup_name), workflow.index("- name: Full mock-backed browser tests"))
         self.assertLess(workflow.index(setup_name), workflow.index("- name: Real login, import, query and refusal"))
 
     def test_legacy_standalone_and_normalization_workflows_are_manual(self):
@@ -196,16 +198,18 @@ class CiBuildReuseTest(unittest.TestCase):
         self.assertLess(verify.index("sha256sum --strict -c ../../quality/windows-runtime-sha256.txt"),
                         verify.index("unzip -q"))
 
-    def test_shard_probe_is_opt_in_and_does_not_replace_required_mock_gate(self):
+    def test_full_mock_runs_two_required_shards_and_targeted_runs_once(self):
         workflow = (ROOT / ".github/workflows/frontend-mock.yml").read_text(encoding="utf-8")
         trigger = workflow.split("permissions:", 1)[0]
         self.assertIn("workflow_dispatch:", trigger)
         self.assertNotIn("pull_request:", trigger)
         self.assertNotIn("push:", trigger)
         self.assertRegex(trigger, r"shard_probe:\n(?:.*\n)*?\s+default: false")
-        probe = workflow.split("  chromium-shard-probe:", 1)[1]
-        self.assertIn("if: inputs.shard_probe == true", probe)
-        self.assertIn("shard: [1, 2]", probe)
+        self.assertIn("inputs.shard_probe || !inputs.cross_browser", workflow)
+        probe = (ROOT / ".github/workflows/mock-chromium.yml").read_text(encoding="utf-8")
+        self.assertIn("fromJSON(inputs.full && '[1,2]' || '[1]')", probe)
+        self.assertIn("python3 ../scripts/ci_targeted_e2e.py run", probe)
+        self.assertIn("python3 ../scripts/ci_browser_report.py", probe)
         self.assertIn("fail-fast: false", probe)
         self.assertIn('--project=chromium --workers=2 --shard="${SHARD}/2"', probe)
         self.assertIn("test-results/e2e-junit.xml", probe)
@@ -216,7 +220,9 @@ class CiBuildReuseTest(unittest.TestCase):
         self.assertIn("['json', { outputFile: 'test-results/e2e-results.json' }]", config)
         for name in ("quality-gate.yml", "windows-release-package.yml", "frontend-mock.yml"):
             workflow = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
-            self.assertIn("frontend-fantastic-admin/test-results/e2e-results.json", workflow)
+            self.assertEqual(workflow.count("uses: ./.github/workflows/mock-chromium.yml"), 1)
+        shared = (ROOT / ".github/workflows/mock-chromium.yml").read_text(encoding="utf-8")
+        self.assertIn("frontend-fantastic-admin/test-results/e2e-results.json", shared)
 
     def test_monitoring_does_not_duplicate_application_compilation(self):
         workflow = (ROOT / ".github/workflows/monitoring-validation.yml").read_text(encoding="utf-8")

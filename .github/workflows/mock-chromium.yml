@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(inputs.full && '[1,2]' || '[1]') }}
+        shard: ${{ fromJSON(inputs.full && '[1,2,3]' || '[1]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -54,9 +54,10 @@ jobs:
         timeout-minutes: 40
         env:
           SHARD: ${{ matrix.shard }}
+          MRR_E2E_RETRY_VIDEO: 'true'
         run: |
           set -euo pipefail
-          args=(--project=chromium --workers=2 --shard="${SHARD}/2")
+          args=(--project=chromium --workers=2 --shard="${SHARD}/3")
           pnpm exec playwright test "${args[@]}" --list --reporter=json > "$RUNNER_TEMP/plan.json"
           pnpm exec playwright test "${args[@]}"
           python3 ../scripts/ci_browser_report.py "$SHARD" "$RUNNER_TEMP/plan.json" test-results/e2e-results.json >> "$GITHUB_STEP_SUMMARY"

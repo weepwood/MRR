@@ -13,7 +13,7 @@ on:
         type: boolean
         default: false
       shard_probe:
-        description: Run only two full Chromium shards for an optional comparison (takes precedence over cross_browser)
+        description: Run only the full Chromium matrix (takes precedence over cross_browser)
         type: boolean
         default: false
 

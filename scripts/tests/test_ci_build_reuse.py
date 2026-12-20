@@ -36,6 +36,24 @@ class CiBuildReuseTest(unittest.TestCase):
         self.assertNotIn("ci_targeted_e2e.py run", pages)
         self.assertIn("smoke-pages-demo.mjs", pages)
 
+    def test_candidate_owns_tooling_and_selected_recovery_uses_verified_jar(self):
+        quality = (ROOT / ".github/workflows/quality-gate.yml").read_text()
+        package = (ROOT / ".github/workflows/windows-release-package.yml").read_text()
+        self.assertIn("steps.scope.outputs.tooling == 'true' && steps.scope.outputs.release != 'true'", quality)
+        self.assertIn('if [ "${FULL}" = true ]; then python -m unittest discover', package)
+        self.assertIn("share_backend: ${{ needs.scope.outputs.recovery == 'true' }}", quality)
+        self.assertIn("if: inputs.share_backend && !inputs.full", package)
+        self.assertIn("path: ${{ env.BACKEND_JAR }}", package)
+        recovery = quality.split('  recovery:\n', 1)[1].split('  release:\n', 1)[0]
+        self.assertIn('needs: [scope, backend, integration]', recovery)
+        self.assertIn('!cancelled()', recovery)
+        for owner in ('backend', 'integration'):
+            self.assertIn(f"needs.{owner}.result == 'success'", recovery)
+        name = 'backend-${{ github.run_id }}-${{ github.sha }}'
+        self.assertIn(name, package)
+        self.assertIn(name, recovery)
+        self.assertNotIn('-DskipTests', quality)
+
     def test_manual_integration_uses_distinct_check_name(self):
         workflow = (ROOT / ".github/workflows/quality-gate.yml").read_text(encoding="utf-8")
         summary = workflow.split("  pr-gate:", 1)[1]
@@ -69,7 +87,16 @@ class CiBuildReuseTest(unittest.TestCase):
 
         package = (ROOT / ".github/workflows/windows-release-package.yml").read_text(encoding="utf-8")
         mock_e2e = package.split("  mock:", 1)[1].split("  build:", 1)[0]
-        self.assertIn("if: inputs.full", mock_e2e)
+        self.assertIn("if: inputs.full && !inputs.mock_in_parent", mock_e2e)
+        self.assertIn("mock_in_parent:\n        type: boolean\n        default: false", package)
+        self.assertNotIn("mock_in_parent:", package.split("  workflow_dispatch:", 1)[1])
+        validation = (ROOT / ".github/workflows/release-validation.yml").read_text()
+        self.assertIn("mock_in_parent: true", validation)
+        self.assertIn("  mock:\n    uses: ./.github/workflows/mock-chromium.yml", validation)
+        self.assertIn("  recovery:\n    needs: candidate\n", validation)
+        self.assertIn("needs: [candidate, recovery, mock]", validation)
+        self.assertIn("MOCK: ${{ needs.mock.result }}", validation)
+        self.assertIn('&& test "${MOCK}" = success', validation)
         self.assertIn("uses: ./.github/workflows/mock-chromium.yml", mock_e2e)
         self.assertNotIn("needs:", mock_e2e)
         self.assertNotIn("Full mock-backed browser tests", package)
@@ -198,7 +225,7 @@ class CiBuildReuseTest(unittest.TestCase):
         self.assertLess(verify.index("sha256sum --strict -c ../../quality/windows-runtime-sha256.txt"),
                         verify.index("unzip -q"))
 
-    def test_full_mock_runs_two_required_shards_and_targeted_runs_once(self):
+    def test_full_mock_runs_three_required_shards_and_targeted_runs_once(self):
         workflow = (ROOT / ".github/workflows/frontend-mock.yml").read_text(encoding="utf-8")
         trigger = workflow.split("permissions:", 1)[0]
         self.assertIn("workflow_dispatch:", trigger)
@@ -207,11 +234,11 @@ class CiBuildReuseTest(unittest.TestCase):
         self.assertRegex(trigger, r"shard_probe:\n(?:.*\n)*?\s+default: false")
         self.assertIn("inputs.shard_probe || !inputs.cross_browser", workflow)
         probe = (ROOT / ".github/workflows/mock-chromium.yml").read_text(encoding="utf-8")
-        self.assertIn("fromJSON(inputs.full && '[1,2]' || '[1]')", probe)
+        self.assertIn("fromJSON(inputs.full && '[1,2,3]' || '[1]')", probe)
         self.assertIn("python3 ../scripts/ci_targeted_e2e.py run", probe)
         self.assertIn("python3 ../scripts/ci_browser_report.py", probe)
         self.assertIn("fail-fast: false", probe)
-        self.assertIn('--project=chromium --workers=2 --shard="${SHARD}/2"', probe)
+        self.assertIn('--project=chromium --workers=2 --shard="${SHARD}/3"', probe)
         self.assertIn("test-results/e2e-junit.xml", probe)
         self.assertNotIn("continue-on-error", probe)
 

@@ -133,13 +133,13 @@ class CiBuildReuseTest(unittest.TestCase):
         # workflow_call 与 workflow_dispatch 两种入口都必须默认执行前端，未显式传入时不能跳过
         self.assertEqual(2, triggers.count("frontend_checks:"))
         self.assertEqual(2, len(re.findall(r"frontend_checks:\n\s+type: boolean\n\s+default: true\n", triggers)))
-        frontend = package.split("- name: Test, build and embed frontend", 1)[1].split("- name:", 1)[0]
+        frontend = package.split("- name: Embed verified frontend", 1)[1].split("- name:", 1)[0]
         self.assertIn("if: inputs.full || inputs.live_checks || inputs.frontend_checks", frontend)
 
     def test_pnpm_cache_is_enabled_only_when_frontend_dependencies_are_installed(self):
         package = (ROOT / ".github/workflows/windows-release-package.yml").read_text(encoding="utf-8")
         setup = package.split("- uses: actions/setup-node@v7", 1)[1].split("\n      - ", 1)[0]
-        frontend = package.split("- name: Test, build and embed frontend", 1)[1].split("- name:", 1)[0]
+        frontend = package.split("- name: Embed verified frontend", 1)[1].split("- name:", 1)[0]
         cache = re.search(r"^\s+cache:\s*(.*?)\s*$", setup, re.MULTILINE).group(1)
         frontend_if = re.search(r"^\s+if:\s*(.*?)\s*$", frontend, re.MULTILINE).group(1)
 
@@ -162,7 +162,9 @@ class CiBuildReuseTest(unittest.TestCase):
         self.assertIn("cache-dependency-path: frontend-fantastic-admin/pnpm-lock.yaml", setup)
         # setup-node v7 can otherwise auto-enable npm caching from a root package.json.
         self.assertRegex(setup, r"(?m)^\s+package-manager-cache:\s*false\s*$")
-        self.assertIn("pnpm install --frozen-lockfile", frontend)
+        driver = (ROOT / "scripts/ci_verify_application.sh").read_text()
+        self.assertIn("pnpm install --frozen-lockfile", driver)
+        self.assertIn("FRONTEND: ${{ " + frontend_if + " }}", package)
         for full, live_checks, frontend_checks in product((False, True), repeat=3):
             inputs = dict(full=full, live_checks=live_checks, frontend_checks=frontend_checks)
             with self.subTest(**inputs):
@@ -172,12 +174,11 @@ class CiBuildReuseTest(unittest.TestCase):
 
     def test_main_integration_skips_jacoco_but_full_candidate_keeps_coverage(self):
         package = (ROOT / ".github/workflows/windows-release-package.yml").read_text(encoding="utf-8")
-        backend = package.split("- name: Test and package backend once", 1)[1].split(
-            "- name: Verify backend build identity", 1
-        )[0]
+        self.assertIn("run: bash scripts/ci_verify_application.sh", package)
+        backend = (ROOT / "scripts/ci_verify_application.sh").read_text()
         self.assertIn('if [ "${FULL}" != true ]; then', backend)
-        self.assertIn("jacoco_args+=(-Djacoco.skip=true)", backend)
-        self.assertIn('"${jacoco_args[@]}"', backend)
+        self.assertIn("verify_args+=(-Djacoco.skip=true)", backend)
+        self.assertIn('"${verify_args[@]}"', backend)
         self.assertIn('if [ "${FULL}" = true ]; then', backend)
         self.assertIn("jacoco_coverage.py", backend)
 

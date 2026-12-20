@@ -252,6 +252,41 @@
                 </resources>
             </build>
         </profile>
+        <!-- CI supplies two independent, disposable PostgreSQL services. -->
+        <profile>
+            <id>ci-isolated-it</id>
+            <properties>
+                <!-- JaCoCo sets argLine late unless coverage is disabled. -->
+                <argLine></argLine>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <argLine>@{argLine} -XX:TieredStopAtLevel=1</argLine>
+                        </configuration>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-failsafe-plugin</artifactId>
+                        <configuration>
+                            <argLine>@{argLine} -XX:TieredStopAtLevel=1</argLine>
+                            <forkCount>2</forkCount>
+                            <reuseForks>true</reuseForks>
+                            <runOrder>alphabetical</runOrder>
+                            <systemPropertyVariables>
+                                <mrr.ci.port>${mrr.ci.portPrefix}${surefire.forkNumber}</mrr.ci.port>
+                            </systemPropertyVariables>
+                            <environmentVariables>
+                                <MRR_TEST_POSTGRES_URL>jdbc:postgresql://localhost:${mrr.ci.portPrefix}${surefire.forkNumber}/imgapi</MRR_TEST_POSTGRES_URL>
+                            </environmentVariables>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
     </profiles>
 
     <build>

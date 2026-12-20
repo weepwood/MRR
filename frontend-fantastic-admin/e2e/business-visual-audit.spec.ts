@@ -38,8 +38,8 @@ for (const palette of ['mrr', 'gr8r'] as const) {
         if (palette === 'gr8r') { await expect(page.locator('html')).toHaveAttribute('data-mrr-palette', 'gr8r') }
         await expect.poll(() => page.locator('.mrr-page-shell').first().evaluate(el => !el.querySelector('.el-loading-mask:not([style*="display: none"]), [aria-busy="true"]'))).toBe(true)
         for (const width of [1440, 1280, 1024, 760, 375]) {
-          await page.setViewportSize({ width, height: 900 })
-          await expect.poll(() => page.evaluate(() => document.body.dataset.mode)).toBe(width < 1024 ? 'mobile' : 'pc')
+          if (width !== 1440) { await page.setViewportSize({ width, height: 900 }) }
+          await expect(page.locator('body')).toHaveAttribute('data-mode', width < 1024 ? 'mobile' : 'pc')
           await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
           const metrics = await page.evaluate(() => {
             const root = document.querySelector('.mrr-page-shell')!

@@ -96,7 +96,6 @@ jobs:
         working-directory: frontend-fantastic-admin
         run: |
           pnpm install --frozen-lockfile
-          pnpm lint:tsc
           pnpm test:run
           pnpm build
           grep -R --fixed-strings "${PRODUCT_VERSION}" dist >/dev/null

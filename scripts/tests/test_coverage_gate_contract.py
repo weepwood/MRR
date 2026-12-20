@@ -37,6 +37,8 @@ class CoverageGateContractTest(unittest.TestCase):
 
     def test_full_coverage_comparison_is_required_before_release(self):
         workflow = (ROOT / ".github/workflows/windows-release-package.yml").read_text(encoding="utf-8")
+        self.assertIn("run: bash scripts/ci_verify_application.sh", workflow)
+        workflow = (ROOT / "scripts/ci_verify_application.sh").read_text()
         self.assertGreaterEqual(workflow.count("--fail-on-regression"), 3)
         self.assertIn("scripts/check_test_execution.py", workflow)
         release = (ROOT / ".github/workflows/release-on-version-bump.yml").read_text(encoding="utf-8")

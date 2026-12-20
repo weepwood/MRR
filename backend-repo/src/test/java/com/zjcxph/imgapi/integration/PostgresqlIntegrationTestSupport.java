@@ -23,6 +23,14 @@ public abstract class PostgresqlIntegrationTestSupport {
             "imgapi"
     );
 
+    static {
+        String forkPort = System.getProperty("mrr.ci.port");
+        if (forkPort != null && (!forkPort.matches("[0-9]{1,4}[12]")
+                || !("jdbc:postgresql://localhost:" + forkPort + "/imgapi").equals(EXTERNAL_URL))) {
+            throw new IllegalStateException("PostgreSQL test fork does not own its assigned database");
+        }
+    }
+
     private static final class LocalContainerHolder {
         private static final PostgreSQLContainer<?> INSTANCE = startLocalContainer();
 

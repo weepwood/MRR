@@ -56,6 +56,16 @@ jobs:
       artifact: ${{ steps.candidate.outputs.artifact }}
       attempt: ${{ steps.candidate.outputs.attempt }}
     services:
+      postgres-first:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: imgapi
+          POSTGRES_USER: imgapi
+          POSTGRES_PASSWORD: imgapi
+        ports: ['5431:5432']
+        options: >-
+          --health-cmd "pg_isready -U imgapi -d imgapi"
+          --health-interval 5s --health-timeout 5s --health-retries 20
       postgres:
         image: postgres:16-alpine
         env:
@@ -129,19 +139,10 @@ jobs:
             try { [xml](Get-Content $_.FullName -Raw) | Out-Null } catch { $failed = $true }
           }
           if ($failed) { exit 1 }
-      - name: Test and package backend once
-        working-directory: backend-repo
-        run: |
-          jacoco_args=()
-          if [ "${FULL}" != true ]; then
-            jacoco_args+=(-Djacoco.skip=true)
-          fi
-          bash ./mvnw -B -ntp -Drevision="${PRODUCT_VERSION}" clean verify -Dlocal.config.exclude=true "${jacoco_args[@]}"
-          python ../scripts/check_test_execution.py --reports target/failsafe-reports
-          if [ "${FULL}" = true ]; then
-            python ../scripts/jacoco_coverage.py --xml target/site/jacoco/jacoco.xml --baseline ../quality/coverage-baseline.json --fail-on-regression --github-summary "${GITHUB_STEP_SUMMARY}"
-            python ../scripts/jacoco_coverage.py --xml target/site/jacoco-combined/jacoco.xml --baseline ../quality/coverage-baseline.json --fail-on-regression
-          fi
+      - name: Verify backend and selected frontend in parallel
+        env:
+          FRONTEND: ${{ inputs.full || inputs.live_checks || inputs.frontend_checks }}
+        run: bash scripts/ci_verify_application.sh
       - name: Verify backend build identity
         shell: bash
         run: |
@@ -173,20 +174,10 @@ jobs:
             backend-repo/target/site/jacoco-combined
           retention-days: 3
           if-no-files-found: ignore
-      - name: Test, build and embed frontend
+      - name: Embed verified frontend
         working-directory: frontend-fantastic-admin
         if: inputs.full || inputs.live_checks || inputs.frontend_checks
         run: |
-          pnpm install --frozen-lockfile
-          pnpm lint:tsc
-          if [ "${FULL}" = true ]; then
-            pnpm test:coverage
-            python ../scripts/vitest_coverage.py --summary coverage/coverage-summary.json --baseline ../quality/frontend-coverage-baseline.json --fail-on-regression --github-summary "${GITHUB_STEP_SUMMARY}"
-          else
-            pnpm test:run
-          fi
-          pnpm build
-          pnpm test:compat:chrome86
           grep -R --fixed-strings "${PRODUCT_VERSION}" dist >/dev/null
           grep -R --fixed-strings "${SOURCE_SHA}" dist >/dev/null
           python ../scripts/embed_frontend_in_jar.py embed --jar "../${BACKEND_JAR}" --dist dist

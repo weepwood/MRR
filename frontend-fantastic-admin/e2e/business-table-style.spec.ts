@@ -38,8 +38,8 @@ for (const [palette, theme] of [['mrr', 'light'], ['gr8r', 'dark']] as const) {
       if (palette === 'gr8r') { await expect(page.locator('html')).toHaveAttribute('data-mrr-palette', 'gr8r') }
       const panel = table.locator('xpath=ancestor::*[contains(concat(" ",normalize-space(@class)," ")," mrr-section-card ")][1]')
       for (const width of [1440, 375]) {
-        await page.setViewportSize({ width, height: 900 })
-        await expect.poll(() => page.evaluate(() => document.body.dataset.mode)).toBe(width === 375 ? 'mobile' : 'pc')
+        if (width !== 1440) { await page.setViewportSize({ width, height: 900 }) }
+        await expect(page.locator('body')).toHaveAttribute('data-mode', width === 375 ? 'mobile' : 'pc')
         const header = () => table.evaluate((el) => {
           const cell = el.querySelector('th.el-table__cell')!
           const s = getComputedStyle(cell)

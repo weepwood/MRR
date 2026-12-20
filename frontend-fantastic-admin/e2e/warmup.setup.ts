@@ -81,12 +81,8 @@ async function isApplicationMounted(page: Page): Promise<boolean> {
 
 async function waitForApplicationMount(page: Page): Promise<boolean> {
   try {
-    await expect
-      .poll(() => isApplicationMounted(page), {
-        timeout: ROUTE_MOUNT_TIMEOUT_MS,
-        intervals: [300, 600, 1_200],
-      })
-      .toBe(true)
+    // 等待首个子元素挂载，避免每次导航都跨进程轮询并等待固定间隔。
+    await page.locator('#app > *').first().waitFor({ state: 'attached', timeout: ROUTE_MOUNT_TIMEOUT_MS })
     return true
   }
   catch {

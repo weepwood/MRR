@@ -17,6 +17,7 @@ EXACT = {
     "scripts/release_baseline.py", "scripts/embed_frontend_in_jar.py",
     "scripts/build_standalone_jar.py", "scripts/tests/test_build_standalone_jar.py",
     "scripts/tests/test_embed_frontend_in_jar.py",
+    "scripts/ci_verify_application.sh", "scripts/tests/test_ci_application.py", "scripts/check_test_execution.py",
     "scripts/ci_gate.py", "scripts/release_candidate.py",
     "scripts/tests/test_ci_gate.py", "scripts/tests/test_release_candidate.py",
 }

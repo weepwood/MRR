@@ -51,9 +51,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Type check
-        run: pnpm lint:tsc
-
       - name: Unit tests
         id: unit-tests
         shell: bash

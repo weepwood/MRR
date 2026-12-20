@@ -139,7 +139,7 @@ jobs:
       - name: Production build and Chrome 86 compatibility
         if: needs.scope.outputs.build == 'true'
         run: |
-          pnpm build
+          pnpm exec vite build
           pnpm test:compat:chrome86
 
   backend:

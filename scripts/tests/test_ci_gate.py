@@ -383,6 +383,26 @@ class CiGateTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertTrue(classify_paths([path])['release'])
 
+    def test_recovery_has_one_jar_producer_even_with_integration(self):
+        restore = 'deploy/windows/restore-database.ps1'
+        identity = 'backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java'
+        for mode in ('pr', 'main', 'draft', 'integration'):
+            with self.subTest(mode=mode):
+                scope = classify_paths([restore, identity], mode=mode)
+                self.assertTrue(scope['integration'] and scope['recovery'])
+                self.assertFalse(scope['backend'])
+                for job in ('integration', 'recovery'):
+                    with self.assertRaises(ValueError):
+                        validate_results({'integration': True, 'recovery': True},
+                                         {'scope': 'success', 'integration': 'success',
+                                          'recovery': 'success', job: 'skipped'})
+        isolated = classify_paths([restore])
+        self.assertTrue(isolated['backend'] and isolated['recovery'])
+        self.assertFalse(isolated['integration'])
+        full = classify_paths([restore, identity, 'scripts/ci_gate.py'])
+        self.assertTrue(full['release'])
+        self.assertFalse(full['backend'] or full['integration'] or full['recovery'])
+
     def test_recovery_changes_use_windows_rehearsal_but_other_scripts_do_not(self):
         self.assertTrue(classify_paths(['deploy/windows/restore-database.ps1'])['recovery'])
         scope = classify_paths(['deploy/windows/mrr-manager.ps1'])

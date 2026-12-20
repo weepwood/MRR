@@ -122,7 +122,7 @@ def classify_paths(paths, mode='pr') -> dict[str, bool]:
     scope['integration_frontend'] = scope['integration'] and (mode not in ('pr', 'draft') or frontend.frontend_changed)
     if scope['integration']:
         # Production frontend/backend/live checks share one runner and no large intermediate artifacts.
-        scope.update(frontend=False, backend=recovery)
+        scope.update(frontend=False, backend=False)
     if scope['release']:
         # Full candidate validation already covers all application and Windows checks.
         # Native development lifecycle checks are additional to the production candidate.

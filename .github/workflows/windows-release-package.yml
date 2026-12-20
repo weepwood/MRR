@@ -6,6 +6,9 @@ on:
       full:
         type: boolean
         default: true
+      share_backend:
+        type: boolean
+        default: false
       live_checks:
         type: boolean
         default: false
@@ -148,6 +151,14 @@ jobs:
           grep -F "${SOURCE_SHA}" backend-git.properties || grep -F "${SOURCE_SHA:0:7}" backend-git.properties
           python -c 'from pathlib import Path; from scripts.dev import verify_local_config_excluded; import sys; verify_local_config_excluded(Path(sys.argv[1]))' "${BACKEND_JAR}"
           echo "BACKEND_JAR=${BACKEND_JAR}" >> "${GITHUB_ENV}"
+      - name: Share verified backend before embedding the frontend for integration
+        if: inputs.share_backend && !inputs.full
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-${{ github.run_id }}-${{ github.sha }}
+          path: ${{ env.BACKEND_JAR }}
+          retention-days: 1
+          if-no-files-found: error
       - name: Coverage evidence for optional manual reports
         if: always() && inputs.full
         continue-on-error: true

@@ -16,7 +16,7 @@ class BrowserWorkflowTest(unittest.TestCase):
 
     def test_full_is_sharded_but_targeted_runs_only_once(self):
         source = (ROOT / '.github/workflows/mock-chromium.yml').read_text()
-        self.assertIn("inputs.full && '[1,2]' || '[1]'", source)
+        self.assertIn("inputs.full && '[1,2,3]' || '[1]'", source)
         self.assertIn('fail-fast: false', source)
         self.assertIn('--workers=2', source)
         self.assertIn('--shard=', source)
@@ -40,7 +40,7 @@ def report():
     def spec(project):
         return dict(id=project + '-id', tests=[dict(projectName=project, status='expected',
                                                    results=[dict(status='passed')])])
-    return dict(config=dict(shard=dict(current=1, total=2)), errors=[],
+    return dict(config=dict(shard=dict(current=1, total=3)), errors=[],
                 suites=[dict(specs=[spec('warmup')], suites=[dict(specs=[spec('chromium')])])])
 
 
@@ -51,6 +51,14 @@ class ReportTest(unittest.TestCase):
         self.plan = report()
         self.actual = copy.deepcopy(self.plan)
         self.rows = self.actual['suites'][0]['suites'][0]['specs']
+
+    def test_third_shard_requires_three_way_plan(self):
+        for data in (self.plan, self.actual):
+            data['config']['shard']['current'] = 3
+        self.assertEqual(self.verify(self.plan, self.actual, 3), (1, 0))
+        self.actual['config']['shard']['total'] = 2
+        with self.assertRaises(ValueError):
+            self.verify(self.plan, self.actual, 3)
 
     def test_retry_is_visible(self):
         test = self.rows[0]['tests'][0]

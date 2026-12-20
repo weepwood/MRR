@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 def cases(report, shard, *, executed):
-    if report.get('errors') or report['config']['shard'] != {'current': shard, 'total': 2}:
+    if report.get('errors') or report['config']['shard'] != {'current': shard, 'total': 3}:
         raise ValueError('Invalid shard identity or Playwright setup error.')
     found = {}
     pending = list(report['suites'])
@@ -38,9 +38,9 @@ def verify(plan, actual, shard):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('shard', type=int, choices=(1, 2))
+    parser.add_argument('shard', type=int, choices=(1, 2, 3))
     parser.add_argument('plan', type=Path)
     parser.add_argument('actual', type=Path)
     args = parser.parse_args()
     count, flaky = verify(json.loads(args.plan.read_text()), json.loads(args.actual.read_text()), args.shard)
-    print(f'Chromium {args.shard}/2: {count} cases plus warmup, {flaky} flaky results.')
+    print(f'Chromium {args.shard}/3: {count} cases plus warmup, {flaky} flaky results.')

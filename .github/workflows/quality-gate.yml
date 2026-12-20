@@ -86,7 +86,8 @@ jobs:
         run: node --test vitepress-doc/scripts/external-archive-integration.test.mjs
 
       - name: Test CI and repository tooling when affected
-        if: steps.scope.outputs.tooling == 'true'
+        # Full candidates run this suite on the same checkout before packaging.
+        if: steps.scope.outputs.tooling == 'true' && steps.scope.outputs.release != 'true'
         run: python -m unittest discover -s scripts/tests -p 'test_*.py' -v
 
   frontend:
@@ -167,17 +168,16 @@ jobs:
         with:
           role: ${{ needs.scope.outputs.postgres == 'true' && 'verify-fast' || (needs.scope.outputs.recovery == 'true' && 'unit-package' || 'unit') }}
       # PR 与 main 集成不比较覆盖率（只在完整发布验收中阻断回退），这里关闭 JaCoCo 插桩以节省时间。
-      - name: Unit tests
+      - name: Unit tests and optional recovery package
         if: needs.scope.outputs.postgres != 'true'
-        run: bash backend-repo/mvnw -B -ntp -f backend-repo/pom.xml test -Dlocal.config.exclude=true -Djacoco.skip=true
+        env:
+          GOAL: ${{ needs.scope.outputs.recovery == 'true' && 'package' || 'test' }}
+        run: bash backend-repo/mvnw -B -ntp -f backend-repo/pom.xml "$GOAL" -Dlocal.config.exclude=true -Djacoco.skip=true
       - name: Unit and actual PostgreSQL tests
         if: needs.scope.outputs.postgres == 'true'
         run: |
           bash backend-repo/mvnw -B -ntp -f backend-repo/pom.xml verify -Dlocal.config.exclude=true -Djacoco.skip=true
           python scripts/check_test_execution.py --reports backend-repo/target/failsafe-reports
-      - name: Package compiled classes for selected real checks
-        if: needs.scope.outputs.postgres != 'true' && needs.scope.outputs.recovery == 'true'
-        run: bash backend-repo/mvnw -B -ntp -f backend-repo/pom.xml package -DskipTests -Dlocal.config.exclude=true -Djacoco.skip=true
       - name: Share the same backend JAR
         if: needs.scope.outputs.recovery == 'true'
         uses: actions/upload-artifact@v7
@@ -204,6 +204,7 @@ jobs:
     uses: ./.github/workflows/windows-release-package.yml
     with:
       full: false
+      share_backend: ${{ needs.scope.outputs.recovery == 'true' }}
       # Draft deferral must preserve real integration checks for selected risk paths.
       live_checks: ${{ github.event_name != 'pull_request' || needs.scope.outputs.candidate_deferred == 'true' }}
       # 只改后端的 PR 不使用嵌入前端的 JAR，跳过未改动前端的重复检查与构建。
@@ -243,8 +244,12 @@ jobs:
           .\deploy\windows\mrr-manager.ps1 -SelfTest -Root $PWD
 
   recovery:
-    needs: [scope, backend]
-    if: needs.scope.outputs.recovery == 'true'
+    needs: [scope, backend, integration]
+    # Exactly one producer must succeed. The other job is intentionally skipped.
+    if: >-
+      !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.recovery == 'true' &&
+      ((needs.backend.result == 'success' && needs.integration.result == 'skipped') ||
+       (needs.integration.result == 'success' && needs.backend.result == 'skipped'))
     uses: ./.github/workflows/windows-database-recovery.yml
     with:
       backend_artifact: backend-${{ github.run_id }}-${{ github.sha }}
@@ -329,7 +334,7 @@ jobs:
           print(f"\nCandidate required: {outputs.get('candidate_required', 'missing')}")
           print(f"\nCandidate deferred: {outputs.get('candidate_deferred', 'missing')}")
           if outputs.get('release') == 'true':
-              print("Mock browser owner: full candidate (two parallel shards)")
+              print("Mock browser owner: full candidate (three parallel shards)")
           elif outputs.get('e2e') == 'true':
               print("Mock browser owner: quality-gate/e2e; full=" + outputs.get('mock_full', 'missing'))
           PY

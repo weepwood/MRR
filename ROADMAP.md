@@ -7,7 +7,7 @@
 | 风险 | 工作项 | 下一步与停止条件 |
 |---|---|---|
 | P0 | [精确患者与影像访问](docs/backend/archive-route05-decision-brief-20261211.md) | 隔离验证已有记录。实际 HIS 票据、在途撤权和现场身份规则仍须核验，不能据此扩大访问范围。 |
-| P1 | [CI 提速与超时治理](docs/engineering/ci-tiered-verification.md) | #939、#940 已合入。第三轮由 Codex 在 MRR 的 `codex/ci-build-latency` 分支验证前后端并行、PostgreSQL 隔离与预热优化。 |
+| P1 | [CI 提速与超时治理](docs/engineering/ci-tiered-verification.md) | #939–#941 已合入。Codex 在 MRR 的 `codex/playwright-runtime` 分支验证浏览器回归提速、偶发失败与完整性。 |
 | P1 | [病案身份治理 A/B/C](docs/backend/archive-governance-abc.md) | 本地实现与合成回归完成。现场核实异号、旧文件及客户端兼容性，正式身份切换冻结。 |
 | P1 | [病案归属与数据生命周期](docs/backend/relation-lifecycle-20261212.md) | 先确认权威来源、恢复、保留及维护窗口。正式关联写入、读取切换和历史批量修复保持冻结。各专项见[原 R1–R6 台账](docs/engineering/roadmap-history-20261214.md)。 |
 | P1 | [医院环境验收 #350](https://github.com/weepwood/MRR/issues/350) | 现场核对 Windows 安装与恢复、等量数据性能、医疗审计容量、真实存储、外部访问及 Chrome 86。CI 演练不能代替现场验收。 |

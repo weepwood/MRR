@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { visitVisualRoute } from './helpers/visual-route'
 
 const cases = [
   { route: 'users', key: '申请信息', fixed: { 序号: 64, 用户名: 168, 显示名称: 132, 角色: 88, 凭据状态: 144, 账号状态: 96, 最后登录: 156, 操作: 96 }, elastic: { 申请信息: 176 } },
@@ -27,12 +28,12 @@ for (const [palette, theme] of [['mrr', 'light'], ['gr8r', 'dark']] as const) {
     })), { palette, theme })
     for (const entry of cases) {
       await page.setViewportSize({ width: 1920, height: 900 })
-      await page.goto(`/${entry.route}`)
+      await visitVisualRoute(page, `/${entry.route}`)
       const table = page.locator('.el-table:visible').filter({ has: page.getByRole('columnheader', { name: entry.key, exact: true }) }).first()
       await expect(table).toBeVisible()
       for (const width of [1920, 1280, 375]) {
-        await page.setViewportSize({ width, height: 900 })
-        await expect.poll(() => page.evaluate(() => document.body.dataset.mode)).toBe(width < 1024 ? 'mobile' : 'pc')
+        if (width !== 1920) { await page.setViewportSize({ width, height: 900 }) }
+        await expect(page.locator('body')).toHaveAttribute('data-mode', width < 1024 ? 'mobile' : 'pc')
         await expect.poll(() => table.evaluate((el, spec) => {
           const headers = [...el.querySelectorAll('.el-table__header thead tr:first-child th:not(.gutter)')]
           const sizes = Object.fromEntries(headers.map(h => [h.textContent!.trim(), h.getBoundingClientRect().width]))

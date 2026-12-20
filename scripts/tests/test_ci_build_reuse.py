@@ -226,7 +226,7 @@ class CiBuildReuseTest(unittest.TestCase):
         self.assertLess(verify.index("sha256sum --strict -c ../../quality/windows-runtime-sha256.txt"),
                         verify.index("unzip -q"))
 
-    def test_full_mock_runs_three_required_shards_and_targeted_runs_once(self):
+    def test_full_mock_runs_eight_required_shards_and_targeted_runs_once(self):
         workflow = (ROOT / ".github/workflows/frontend-mock.yml").read_text(encoding="utf-8")
         trigger = workflow.split("permissions:", 1)[0]
         self.assertIn("workflow_dispatch:", trigger)
@@ -235,11 +235,11 @@ class CiBuildReuseTest(unittest.TestCase):
         self.assertRegex(trigger, r"shard_probe:\n(?:.*\n)*?\s+default: false")
         self.assertIn("inputs.shard_probe || !inputs.cross_browser", workflow)
         probe = (ROOT / ".github/workflows/mock-chromium.yml").read_text(encoding="utf-8")
-        self.assertIn("fromJSON(inputs.full && '[1,2,3]' || '[1]')", probe)
+        self.assertIn("fromJSON(inputs.full && '[1,2,3,4,5,6,7,8]' || '[1]')", probe)
         self.assertIn("python3 ../scripts/ci_targeted_e2e.py run", probe)
         self.assertIn("python3 ../scripts/ci_browser_report.py", probe)
         self.assertIn("fail-fast: false", probe)
-        self.assertIn('--project=chromium --workers=2 --shard="${SHARD}/3"', probe)
+        self.assertIn('--project=chromium --workers=2 --shard="${SHARD}/${TOTAL}"', probe)
         self.assertIn("test-results/e2e-junit.xml", probe)
         self.assertNotIn("continue-on-error", probe)
 

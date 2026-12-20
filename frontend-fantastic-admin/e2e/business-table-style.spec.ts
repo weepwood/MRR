@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { visitVisualRoute } from './helpers/visual-route'
 
 const routes = [
   ['users', '用户名'],
@@ -29,7 +30,7 @@ for (const [palette, theme] of [['mrr', 'light'], ['gr8r', 'dark']] as const) {
     let reference: { height: number, font: string, background: string, radius: string } | undefined
     for (const [route, key] of routes) {
       await page.setViewportSize({ width: 1440, height: 900 })
-      await page.goto(`/${route}`)
+      await visitVisualRoute(page, `/${route}`)
       const table = page.locator('.mrr-data-table-panel__content .el-table:visible').filter({ has: page.getByRole('columnheader', { name: key, exact: true }) }).first()
       await expect(table).toBeVisible()
       await expect(table.getByRole('columnheader', { name: '序号', exact: true })).toHaveCount(1)

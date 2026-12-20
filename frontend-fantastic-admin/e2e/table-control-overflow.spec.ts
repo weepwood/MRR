@@ -1,21 +1,30 @@
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { visitVisualRoute } from './helpers/visual-route'
 
 test('业务表格的标签与操作控件完整显示', async ({ page }) => {
   test.setTimeout(180_000)
   await isolateLocalVisualSettings(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.route('**/api/v1/ocr/batches**', route => route.fulfill({ json: { code: 200, data: [{ id: 'synthetic-style', status: 'RUNNING', cursorId: 100, processedCount: 80, dispatchedCount: 120, successCount: 78, failedCount: 2, autoAppliedCount: 0, reviewRequiredCount: 0, autoApply: false }] } }))
+  const controlsSelector = 'td.el-table__cell .mrr-status-tag, td.el-table__cell .el-tag, td.el-table__cell .mrr-table-actions, td.el-table__cell .el-progress, td.el-table__cell .el-switch, td.el-table__cell .copy-link, td.el-table__cell .mrr-table-text-link'
   const issues: unknown[] = []
   for (const route of ['records', 'users', 'patients', 'logs', 'audit-images', 'archive-boxes', 'runtime-errors', 'statistics-archives', 'ocr-batches', 'oss-migration', 'operations-center', 'monitoring', 'data-relations', 'response-analysis', 'ui-components']) {
-    await page.goto(`/${route}`)
-    await page.waitForLoadState('networkidle', { timeout: 2500 }).catch(() => {})
+    await visitVisualRoute(page, `/${route}`)
     if (['records', 'users', 'patients', 'logs', 'audit-images', 'archive-boxes', 'runtime-errors', 'ocr-batches', 'oss-migration'].includes(route)) {
       await expect(page.locator('td.el-table__cell .mrr-status-tag, td.el-table__cell .el-tag, td.el-table__cell .mrr-table-actions').first()).toBeVisible()
     }
-    const result = await page.evaluate(() => {
+    else if (route === 'statistics-archives') {
+      await expect(page.getByRole('columnheader', { name: '设备 ID（CID）', exact: true }).first()).toBeVisible()
+    }
+    else {
+      await expect(page.locator(controlsSelector).filter({ visible: true }).first()).toBeVisible()
+    }
+    const result = await page.evaluate(async (selector) => {
+      await document.fonts.ready
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
       const findings: unknown[] = []
-      const controls = [...document.querySelectorAll<HTMLElement>('td.el-table__cell .mrr-status-tag, td.el-table__cell .el-tag, td.el-table__cell .mrr-table-actions, td.el-table__cell .el-progress, td.el-table__cell .el-switch, td.el-table__cell .copy-link, td.el-table__cell .mrr-table-text-link')]
+      const controls = [...document.querySelectorAll<HTMLElement>(selector)]
       for (const control of controls) {
         const cell = control.closest<HTMLElement>('.cell')
         if (!cell || !control.getClientRects().length || !control.getBoundingClientRect().width) { continue }
@@ -37,7 +46,7 @@ test('业务表格的标签与操作控件完整显示', async ({ page }) => {
         }
       }
       return { count: controls.length, findings: [...new Map(findings.map(x => [JSON.stringify(x), x])).values()] }
-    })
+    }, controlsSelector)
     if (route === 'records') {
       await expect(page.locator('.records-table .mrr-status-tag').filter({ hasText: '等待上架号' }).first()).toBeVisible()
     }
@@ -104,7 +113,7 @@ test('运行错误与关联检查的级别单行完整，固定列仅在遮挡�
   await isolateLocalVisualSettings(page)
   await page.setViewportSize({ width: 1080, height: 800 })
   for (const [route, level] of [['runtime-errors', 'ERROR'], ['data-relations', 'WARNING']]) {
-    await page.goto(`/${route}`)
+    await visitVisualRoute(page, `/${route}`)
     const badge = page.locator('td.mrr-table-status-column .mrr-status-tag__label').filter({ hasText: level }).first()
     await expect(badge).toBeVisible()
     await expect.poll(() => badge.evaluate((label) => {

@@ -150,6 +150,7 @@ const nextCursor = ref<number | undefined>()
 const hasMore = ref(false)
 const retryPage = ref(1)
 let version = 0
+let pendingRead: AbortController | undefined
 
 // 翻批只请求目标页。当前行、游标与序号偏移是同一份成功结果，不能提前切换。
 async function loadData(target = 1) {
@@ -160,22 +161,39 @@ async function loadData(target = 1) {
   if (cursor == null || offset == null) { return }
 
   const current = ++version
+  pendingRead?.abort()
+  const controller = new AbortController()
+  pendingRead = controller
   loading.value = true
   error.value = ''
   try {
     const submitted = appliedQuery.value
     const filters = { bah: submitted.bah.trim() || undefined, sjh: submitted.sjh.trim() || undefined, brxh: submitted.brxh.trim() || undefined, openerNo: submitted.openerNo.trim() || undefined, btype: submitted.btype ? Number(submitted.btype) : undefined }
-    const res = submitted.legacyContains
-      ? await getScanCursor(filters, cursor, pageSize.value, true)
-      : await getScanCursor(filters, cursor, pageSize.value)
+    const res = await getScanCursor(filters, cursor, pageSize.value, submitted.legacyContains, controller.signal)
     if (current !== version || !sessionIsCurrent()) { return }
-    if (!Array.isArray(res.data?.list)) { throw new Error('记录响应格式异常，请重试') }
-    cursors.value = [...cursors.value.slice(0, target - 1), cursor]
-    cursorRowOffsets.value = [...cursorRowOffsets.value.slice(0, target - 1), offset]
+    const page = res.data
+    if (!page || !Array.isArray(page.list) || page.list.length > pageSize.value || typeof page.hasMore !== 'boolean') {
+      throw new Error('记录响应格式异常，请重试')
+    }
+    let last = cursor
+    for (const row of page.list) {
+      if (row?.id == null || !Number.isSafeInteger(row.id) || row.id <= last) {
+        throw new Error('记录顺序异常，请重新查询')
+      }
+      last = row.id
+    }
+    if (page.hasMore && (!page.list.length || page.nextCursorId !== last)) {
+      throw new Error('记录游标异常，请重新查询')
+    }
+    // 只截断失效的后续历史，顺序翻页不再复制全部游标。
+    cursors.value.length = target - 1
+    cursorRowOffsets.value.length = target - 1
+    cursors.value.push(cursor)
+    cursorRowOffsets.value.push(offset)
     pageNum.value = target
-    list.value = res.data.list.slice()
-    hasMore.value = res.data.hasMore
-    nextCursor.value = res.data.nextCursorId
+    list.value = page.list.slice()
+    hasMore.value = page.hasMore
+    nextCursor.value = page.hasMore ? page.nextCursorId : undefined
   }
   catch (exception) {
     if (current !== version || !sessionIsCurrent()) { return }
@@ -185,6 +203,7 @@ async function loadData(target = 1) {
     error.value = list.value.length ? `第 ${target} 页读取失败，仍显示第 ${pageNum.value} 页。${message}` : message
   }
   finally {
+    if (pendingRead === controller) { pendingRead = undefined }
     if (current === version && sessionIsCurrent()) { loading.value = false }
   }
 }
@@ -225,7 +244,7 @@ function jumpToPage(target: number) {
   void loadData(target)
 }
 onMounted(() => loadData())
-onBeforeUnmount(() => { disposed = true; version++ })
+onBeforeUnmount(() => { disposed = true; version++; pendingRead?.abort() })
 function clearProtectedResults() {
   accessVersion++
   clearSelectedRows()
@@ -239,6 +258,7 @@ watch(canRead, (allowed) => {
     return
   }
   version++
+  pendingRead?.abort()
   clearProtectedResults()
   filterCache.clear()
   loading.value = false

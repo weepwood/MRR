@@ -29,7 +29,7 @@ vi.mock('@/api/modules/records', () => ({
   batchDownloadRecords: vi.fn(),
 }))
 
-const row = { id: 1, bah: '00789508', brxh: '001', filename: 'scan1.jpg', btype: 1 }
+const row = { id: 42, bah: '00789508', brxh: '001', filename: 'scan1.jpg', btype: 1 }
 const response = (list = [row], hasMore = false, nextCursorId = 0) => ({ data: { list, hasMore, nextCursorId } })
 
 function mountPage() {
@@ -79,7 +79,29 @@ describe('扫描记录查询', () => {
     clearListFilterCache()
     tableClearSelection.mockReset()
     tableToggleSelection.mockReset()
-    getScanCursor.mockReset().mockResolvedValue(response([row], true, 42))
+    getScanCursor.mockReset().mockImplementation(async (_, cursor) => cursor ? response([{ ...row, id: cursor + 1 }]) : response([row], true, 42))
+  })
+
+  it.each([response([row]), response([{ ...row, id: 43 }], true, 42), response([], true, 43)])('拒绝重复或错位游标并保留当前页 %#', async (bad) => {
+    const wrapper = mountPage()
+    await flushPromises()
+    getScanCursor.mockResolvedValueOnce(bad)
+    await button(wrapper, '下一页').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('仍显示第 1 页')
+    expect(wrapper.getComponent(ElTableStub).props('data')).toEqual([row])
+  })
+
+  it('新查询及离开页面时取消在途请求', async () => {
+    getScanCursor.mockImplementation(() => new Promise(() => {}))
+    const wrapper = mountPage()
+    const first = getScanCursor.mock.calls[0][4]
+    await wrapper.get('#records-bah').setValue('0022')
+    await wrapper.get('#records-bah').trigger('keyup.enter')
+    expect(first.aborted).toBe(true)
+    const second = getScanCursor.mock.calls[1][4]
+    wrapper.unmount()
+    expect(second.aborted).toBe(true)
   })
 
   async function selectRow(wrapper: ReturnType<typeof mountPage>, rows = [row]) {
@@ -106,7 +128,7 @@ describe('扫描记录查询', () => {
     expect(wrapper.text()).toContain('筛选条件已修改')
     await button(wrapper, '查询').trigger('click')
     await flushPromises()
-    expect(getScanCursor).toHaveBeenLastCalledWith(expect.objectContaining({ bah: '00789508' }), 0, 20)
+    expect(getScanCursor).toHaveBeenLastCalledWith(expect.objectContaining({ bah: '00789508' }), 0, 20, false, expect.any(AbortSignal))
     expect(wrapper.text()).toContain('病案号 00789508')
     expect(wrapper.text()).not.toContain('筛选条件已修改')
   })
@@ -117,11 +139,11 @@ describe('扫描记录查询', () => {
     await wrapper.get('#records-bah').setValue('00123')
     await button(wrapper, '下一页').trigger('click')
     await flushPromises()
-    expect(getScanCursor).toHaveBeenLastCalledWith(expect.objectContaining({ bah: undefined }), 42, 20)
+    expect(getScanCursor).toHaveBeenLastCalledWith(expect.objectContaining({ bah: undefined }), 42, 20, false, expect.any(AbortSignal))
     expect(wrapper.text()).toContain('筛选条件已修改')
     await wrapper.get('.el-pagination__sizes select').setValue('50')
     await flushPromises()
-    expect(getScanCursor).toHaveBeenLastCalledWith(expect.objectContaining({ bah: undefined }), 0, 50)
+    expect(getScanCursor).toHaveBeenLastCalledWith(expect.objectContaining({ bah: undefined }), 0, 50, false, expect.any(AbortSignal))
     expect(wrapper.find('.records-query-context__applied').exists()).toBe(false)
   })
 
@@ -135,10 +157,10 @@ describe('扫描记录查询', () => {
     expect(wrapper.get('.mrr-pagination-range-error').text()).toContain('1–2')
     await jump.setValue('2')
     await flushPromises()
-    expect(getScanCursor).toHaveBeenLastCalledWith(expect.anything(), 42, 20)
+    expect(getScanCursor).toHaveBeenLastCalledWith(expect.anything(), 42, 20, false, expect.any(AbortSignal))
     await jump.setValue('1')
     await flushPromises()
-    expect(getScanCursor).toHaveBeenLastCalledWith(expect.anything(), 0, 20)
+    expect(getScanCursor).toHaveBeenLastCalledWith(expect.anything(), 0, 20, false, expect.any(AbortSignal))
   })
 
   it('同一查询翻批失败不提前提交页码或游标，重试成功才替换行', async () => {
@@ -167,7 +189,7 @@ describe('扫描记录查询', () => {
     getScanCursor.mockResolvedValueOnce(response([next]))
     await button(wrapper, '重试').trigger('click')
     await flushPromises()
-    expect(getScanCursor).toHaveBeenLastCalledWith(expect.anything(), 42, 20)
+    expect(getScanCursor).toHaveBeenLastCalledWith(expect.anything(), 42, 20, false, expect.any(AbortSignal))
     expect(displayed()).toEqual([next])
     expect(wrapper.get('.el-pagination__jump input').element).toHaveProperty('value', '2')
     expect(wrapper.find('.app-error').exists()).toBe(false)
@@ -190,7 +212,7 @@ describe('扫描记录查询', () => {
     expect(button(wrapper, '下一页').attributes('disabled')).toBeDefined()
     await button(wrapper, '重试').trigger('click')
     await flushPromises()
-    expect(getScanCursor).toHaveBeenLastCalledWith(expect.anything(), 0, 20)
+    expect(getScanCursor).toHaveBeenLastCalledWith(expect.anything(), 0, 20, false, expect.any(AbortSignal))
   })
 
   it('同一会话失去病案读权限时清除旧页和选择，恢复后拒绝迟到的翻批结果', async () => {
@@ -211,7 +233,7 @@ describe('扫描记录查询', () => {
     expect(getScanCursor).toHaveBeenCalledTimes(2)
     user.permissions = ['record:read']
     await flushPromises()
-    expect(getScanCursor).toHaveBeenLastCalledWith(expect.anything(), 0, 20)
+    expect(getScanCursor).toHaveBeenLastCalledWith(expect.anything(), 0, 20, false, expect.any(AbortSignal))
     expect(wrapper.text()).toContain('已选 0 条')
     complete(response([{ ...row, id: 43 }]))
     await flushPromises()
@@ -252,7 +274,7 @@ describe('扫描记录查询', () => {
     expect(wrapper.text()).toContain('已选 0 条')
     await button(wrapper, '重试').trigger('click')
     await flushPromises()
-    expect(getScanCursor).toHaveBeenLastCalledWith(expect.objectContaining({ bah: '0022' }), 0, 20)
+    expect(getScanCursor).toHaveBeenLastCalledWith(expect.objectContaining({ bah: '0022' }), 0, 20, false, expect.any(AbortSignal))
   })
 
   it('新查询加载期间不把旧表格显示为新结果，空态可重置', async () => {
@@ -272,7 +294,7 @@ describe('扫描记录查询', () => {
     // 条件清空后连工具条一起消失，筛选栏与表头之间不留空行和分隔线。
     expect(wrapper.find('.records-query-context').exists()).toBe(false)
     expect(wrapper.find('.mrr-data-table-panel__toolbar').exists()).toBe(false)
-    expect(getScanCursor).toHaveBeenLastCalledWith(expect.objectContaining({ bah: undefined }), 0, 20)
+    expect(getScanCursor).toHaveBeenLastCalledWith(expect.objectContaining({ bah: undefined }), 0, 20, false, expect.any(AbortSignal))
   })
 
   it('较早请求的响应不会覆盖较新的查询结果', async () => {
@@ -298,11 +320,11 @@ describe('扫描记录查询', () => {
     await wrapper.get('#records-legacy-contains').setValue(true)
     await button(wrapper, '下一页').trigger('click')
     await flushPromises()
-    expect(getScanCursor).toHaveBeenLastCalledWith(expect.anything(), 42, 20)
+    expect(getScanCursor).toHaveBeenLastCalledWith(expect.anything(), 42, 20, false, expect.any(AbortSignal))
     await wrapper.get('#records-bah').setValue('00123')
     await button(wrapper, '查询').trigger('click')
     await flushPromises()
-    expect(getScanCursor).toHaveBeenLastCalledWith(expect.objectContaining({ bah: '00123' }), 0, 20, true)
+    expect(getScanCursor).toHaveBeenLastCalledWith(expect.objectContaining({ bah: '00123' }), 0, 20, true, expect.any(AbortSignal))
     expect(wrapper.text()).toContain('兼容包含')
     getScanCursor.mockRejectedValueOnce(new Error('查询超时'))
     await button(wrapper, '下一页').trigger('click')
@@ -310,7 +332,7 @@ describe('扫描记录查询', () => {
     expect(wrapper.get('.app-error').text()).toContain('查询超时')
     await button(wrapper, '重试').trigger('click')
     await flushPromises()
-    expect(getScanCursor).toHaveBeenLastCalledWith(expect.objectContaining({ bah: '00123' }), 42, 20, true)
+    expect(getScanCursor).toHaveBeenLastCalledWith(expect.objectContaining({ bah: '00123' }), 42, 20, true, expect.any(AbortSignal))
     expect(wrapper.find('.test-table').exists()).toBe(true)
   })
 
@@ -340,9 +362,11 @@ describe('扫描记录查询', () => {
     expect(wrapper.text()).toContain('已选 1 条')
     await button(wrapper, '下一页').trigger('click')
     await flushPromises()
-    expect(getScanCursor).toHaveBeenLastCalledWith(expect.anything(), 42, 20)
+    expect(getScanCursor).toHaveBeenLastCalledWith(expect.anything(), 42, 20, false, expect.any(AbortSignal))
     expect(wrapper.text()).toContain('已选 1 条')
-    expect(tableToggleSelection).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }), true)
+    await wrapper.get('.el-pagination__jump input').setValue('1')
+    await flushPromises()
+    expect(tableToggleSelection).toHaveBeenCalledWith(expect.objectContaining({ id: 42 }), true)
   })
 
   it('新查询（查询/重置）清空已选，翻批不清', async () => {
@@ -382,7 +406,7 @@ describe('扫描记录查询', () => {
 
     const second = mountPage()
     await flushPromises()
-    expect(getScanCursor).toHaveBeenLastCalledWith(expect.objectContaining({ bah: '00789508' }), 0, 50)
+    expect(getScanCursor).toHaveBeenLastCalledWith(expect.objectContaining({ bah: '00789508' }), 0, 50, false, expect.any(AbortSignal))
     expect(second.text()).toContain('病案号 00789508')
     expect((second.get('#records-bah').element as HTMLInputElement).value).toBe('00789508')
     second.unmount()

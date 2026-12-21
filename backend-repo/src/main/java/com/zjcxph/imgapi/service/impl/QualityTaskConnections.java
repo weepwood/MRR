@@ -75,20 +75,22 @@ final class QualityTaskConnections {
                     Outcome outcome;
                     try {
                         connection = source.getConnection();
+                        if (connection == null) throw new SQLException("质量任务未取得数据库连接");
                         outcome = new Outcome(connection, null);
                     } catch (SQLException failure) {
                         outcome = new Outcome(null, failure);
+                    } catch (RuntimeException failure) {
+                        LOG.warn("Quality connection acquisition failed: {}", failure.getClass().getSimpleName());
+                        outcome = new Outcome(null, new SQLException("质量任务获取数据库连接失败"));
                     }
                     long remaining = deadline - System.nanoTime();
                     if (remaining > 0) transferred = handoff.offer(outcome, remaining, TimeUnit.NANOSECONDS);
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
-                } catch (RuntimeException failure) {
-                    LOG.warn("Quality connection acquisition failed: {}", failure.getClass().getSimpleName());
                 } finally {
                     if (!transferred && connection != null) {
                         try { connection.close(); }
-                        catch (SQLException failure) { LOG.warn("Late quality connection release failed: {}", failure.getClass().getSimpleName()); }
+                        catch (SQLException | RuntimeException failure) { LOG.warn("Late quality connection release failed: {}", failure.getClass().getSimpleName()); }
                     }
                     slots.release();
                 }

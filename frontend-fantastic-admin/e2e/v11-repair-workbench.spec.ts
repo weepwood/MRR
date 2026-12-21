@@ -111,7 +111,7 @@ test('独立病案工作台直接查询、影像核对及窄屏布局', async ({
   await expect(page.getByRole('heading', { name: '病案工作台', exact: true })).toBeVisible()
   await expect(page.getByRole('textbox', { name: '病案查询值', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '执行检查', exact: true })).toHaveCount(0)
-  await expect(page.getByText('已统计记录关联覆盖率', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('关联键非空率（估算）', { exact: true })).toHaveCount(0)
   const search = page.getByRole('textbox', { name: '病案查询值', exact: true })
   await search.fill('26070000')
   await search.press('Enter')

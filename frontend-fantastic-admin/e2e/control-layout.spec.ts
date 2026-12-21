@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { trackResizeErrors } from './helpers/resize-errors'
 
 test.beforeEach(async ({ page }) => { await isolateLocalVisualSettings(page) })
 
@@ -66,6 +67,7 @@ test('记录分页各控件保持可见间距并垂直对齐', async ({ page }) 
 
 for (const section of ['archive', 'security', 'ocr', 'department', 'external-links', 'appearance']) {
   test(`设置 ${section} 在双侧栏和窄屏下控件不溢出`, async ({ page }) => {
+    const errors = await trackResizeErrors(page)
     test.setTimeout(90_000)
     await prepare(page, 1024)
     await page.goto(`/settings?section=${section}`)
@@ -96,6 +98,8 @@ for (const section of ['archive', 'security', 'ocr', 'department', 'external-lin
         }
       }
     }
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    expect(errors).toEqual([])
   })
 }
 

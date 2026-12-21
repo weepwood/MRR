@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { SettingsSection } from '../composables/useUnifiedSettings'
 import type { SettingsSearchResult } from '../settings-search'
-import { until, useElementSize, useMediaQuery } from '@vueuse/core'
+import { until, useMediaQuery } from '@vueuse/core'
 import { computed, nextTick, onUnmounted, ref, useId, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
+import { useLayoutWidth } from '@/composables/useLayoutWidth'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { useUnifiedSettings } from '../composables/useUnifiedSettings'
 import AppConfigPanel from './AppConfigPanel.vue'
@@ -61,13 +62,13 @@ const appConfigRef = ref<AppConfigPanelRef>()
 const appearanceCommandTarget = ref<HTMLElement>()
 const contentRef = ref<HTMLElement>()
 const layoutRef = ref<HTMLElement>()
-const { width: layoutWidth } = useElementSize(layoutRef)
+const layoutWidth = useLayoutWidth(layoutRef)
 const compactFallback = useMediaQuery('(max-width: 980px)')
 const narrowFallback = useMediaQuery('(max-width: 480px)')
 const compactLayout = computed(() => layoutWidth.value > 0 ? layoutWidth.value < 800 : compactFallback.value)
 const narrowLayout = computed(() => layoutWidth.value > 0 ? layoutWidth.value < 480 : narrowFallback.value)
 const panelHeaderRef = ref<HTMLElement>()
-const { width: panelHeaderWidth } = useElementSize(panelHeaderRef)
+const panelHeaderWidth = useLayoutWidth(panelHeaderRef)
 const inlineHeader = computed(() => panelHeaderWidth.value >= 820)
 const sectionSwitching = ref(false)
 const sectionHeadingRef = ref<HTMLElement>()

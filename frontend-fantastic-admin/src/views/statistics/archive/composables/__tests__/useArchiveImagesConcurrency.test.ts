@@ -77,6 +77,7 @@ describe('archive query results', () => {
     archive.searchBah.value = '123'
     const task = archive.loadImages()
     scope.stop()
+    expect(query.mock.calls[0][4]?.aborted).toBe(true)
     resolve({ data: [{ id: 1, bah: '123' }] })
     await task
     expect(archive.images.value).toEqual([])
@@ -166,6 +167,7 @@ describe('archive query results', () => {
     archive.searchBah.value = '10000001'; archive.searchSjh.value = '456'
     await archive.loadImages()
     expect(archive.patientLoading.value).toBe(false)
+    expect(patient.mock.calls[0][1]?.aborted).toBe(true)
     finish({ data: [] }); await old
     expect(archive.images.value.map(image => image.id)).toEqual([2])
     scope.stop()
@@ -180,6 +182,8 @@ describe('archive query results', () => {
     const previous = archive.loadImages()
     archive.searchBah.value = '456'
     await archive.loadImages()
+    expect(query.mock.calls[0][4]?.aborted).toBe(true)
+    expect(query.mock.calls[1][4]?.aborted).toBe(false)
     resolveOld({ data: [{ id: 1, bah: '123' }], meta: { requestId: 'old-request' } })
     await previous
     expect(archive.images.value.map(image => image.id)).toEqual([2])
@@ -213,6 +217,7 @@ describe('archive query results', () => {
 
     archive.searchBah.value = '123'
     await archive.loadImages()
+    expect(idCard.mock.calls[0][1]?.aborted).toBe(true)
     failOld(new Error('过期的身份查询错误'))
 
     expect(await previous).toBeUndefined()
@@ -248,7 +253,7 @@ describe('archive query results', () => {
     expect(query).not.toHaveBeenCalled()
     query.mockResolvedValueOnce({ data: [{ id: 1, bah: '10000001', sjh: '20000002' }] })
     await archive.loadImages(false, item)
-    expect(query).toHaveBeenCalledWith('10000001', '20000001', false, undefined)
+    expect(query).toHaveBeenCalledWith('10000001', '20000001', false, undefined, expect.any(AbortSignal))
     expect(archive.images.value).toEqual([])
     expect(archive.patientList.value).toEqual([])
     query.mockResolvedValueOnce({ data: [] })
@@ -282,7 +287,7 @@ describe('archive query results', () => {
     query.mockResolvedValue({ data: [{ id: 1, bah: '10000001', sjh: '20000001' }], meta: { linkedArchiveId: '42' } })
     exactPatient.mockResolvedValueOnce({ data: { archiveId: '42', state: 'LINKED', patient: { bah: '10000001', sjh: '20000001', name: 'Synthetic exact' } } })
     await archive.loadImages()
-    expect(exactPatient).toHaveBeenCalledWith('42', '10000001', '20000001')
+    expect(exactPatient).toHaveBeenCalledWith('42', '10000001', '20000001', expect.any(AbortSignal))
     expect(archive.patientList.value).toMatchObject([{ name: 'Synthetic exact' }])
     exactPatient.mockResolvedValueOnce({ data: { archiveId: '43', state: 'LINKED', patient: { bah: '10000001', sjh: '20000001' } } })
     await archive.loadImages()
@@ -373,6 +378,7 @@ describe('archive query results', () => {
       archive.searchBah.value = '10000002'
       archive.searchSjh.value = '20000002'
       await archive.loadImages()
+      expect(exactPatient.mock.calls[0][3]?.aborted).toBe(true)
       resolve({ data: { archiveId: '42', state: 'LINKED', patient: { bah: '10000001', sjh: '20000001' } } })
       await old
       expect(archive.patientReadState.value).toBe('review')

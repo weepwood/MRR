@@ -95,9 +95,19 @@ const settings = defineModel<EffectiveSystemSettings>({ required: true })
 <style scoped>
 .setting-section { display: grid; gap: var(--mrr-space-5); }
 
-.setting-row { display: flex; gap: var(--mrr-space-4); align-items: center; justify-content: space-between; padding: var(--settings-group-inset); background: var(--mrr-card); border: 1px solid color-mix(in srgb, var(--color-warning) 25%, var(--mrr-border)); border-radius: var(--mrr-radius-card); }
+.setting-row { display: flex; gap: var(--mrr-space-4); align-items: center; justify-content: space-between; padding: var(--settings-group-inset); background: var(--mrr-card); border-radius: var(--mrr-radius-card); }
 
-.danger-row { border-color: color-mix(in srgb, var(--el-color-danger) 35%, var(--mrr-border)); }
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .setting-row {
+    border: 1px solid color-mix(in srgb, var(--color-warning) 25%, var(--mrr-border));
+  }
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .danger-row {
+    border-color: color-mix(in srgb, var(--el-color-danger) 35%, var(--mrr-border));
+  }
+}
 
 .setting-row strong,
 .trusted-sources-card strong { font-size: var(--mrr-font-size-sm); font-weight: 600; }

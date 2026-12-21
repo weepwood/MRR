@@ -93,11 +93,11 @@ test('late patient response cannot overwrite the latest encounter', async ({ pag
     await openA(page)
     await changeEncounter(page, B)
     await expect.poll(() => calls).toContain(B.id)
+    const aborted = page.waitForEvent('requestfailed', req => new URL(req.url()).pathname.endsWith(`/archive-patient/${B.id}`))
     await changeEncounter(page, C)
     await expect(card(page)).toContainText(C.name)
-    const response = page.waitForResponse(res => new URL(res.url()).pathname.endsWith(`/archive-patient/${B.id}`))
     patientGate.release()
-    await response
+    expect((await aborted).failure()?.errorText).toContain('ERR_ABORTED')
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
     await expect(card(page)).toContainText(C.name)
     await expect(page.getByText(B.name, { exact: true })).toHaveCount(0)

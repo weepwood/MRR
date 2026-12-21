@@ -453,8 +453,8 @@ onUnmounted(() => {
             .action-icon,
             .hotkey-number {
               position: absolute;
-              inset-inline-end: var(--tab-action-inset);
               top: 50%;
+              right: var(--tab-action-inset);
               z-index: 2;
               display: grid;
               place-items: center;

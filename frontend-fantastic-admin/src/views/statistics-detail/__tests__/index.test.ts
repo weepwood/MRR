@@ -210,7 +210,7 @@ describe('statistics detail responsive pagination', () => {
     await flushPromises()
 
     expect(api.getStatisticsList).toHaveBeenCalledOnce()
-    expect(api.getStatisticsList).toHaveBeenCalledWith(expect.objectContaining({ page: 1, size: 18 }))
+    expect(api.getStatisticsList).toHaveBeenCalledWith(expect.objectContaining({ page: 1, size: 18 }), expect.any(AbortSignal))
     expect(observe).toHaveBeenCalledWith(wrapper.find('.archive-shelf').element)
     expect(wrapper.find('.pagination-stub').attributes('data-page-size')).toBe('18')
     expect(wrapper.find('.pagination-stub').attributes('data-layout')).not.toContain('sizes')
@@ -223,13 +223,13 @@ describe('statistics detail responsive pagination', () => {
     const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
     await flushPromises()
 
-    expect(api.getStatisticsList).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, size: 18 }))
+    expect(api.getStatisticsList).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, size: 18 }), expect.any(AbortSignal))
 
     triggerResize(1440)
     await flushPromises()
 
     expect(api.getStatisticsList).toHaveBeenCalledTimes(2)
-    expect(api.getStatisticsList).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, size: 20 }))
+    expect(api.getStatisticsList).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, size: 20 }), expect.any(AbortSignal))
     expect(api.getStatisticsSummary).toHaveBeenCalledOnce()
 
     triggerResize(1500)
@@ -273,6 +273,8 @@ describe('statistics detail responsive pagination', () => {
     expect(api.getStatisticsList).toHaveBeenCalledOnce()
 
     wrapper.unmount()
+    expect(api.getStatisticsList.mock.calls[0][1]?.aborted).toBe(true)
+    expect(api.getStatisticsSummary.mock.calls[0][0]?.aborted).toBe(true)
     resolveInitialRequest?.(createArchiveResponse(18, 18))
     await flushPromises()
 

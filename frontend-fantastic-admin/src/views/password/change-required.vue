@@ -166,7 +166,14 @@ async function submit() {
 .environment-badge { display: inline-flex; gap: 8px; align-items: center; padding: 7px 11px; font-size: 12px; font-weight: 650; color: var(--mrr-muted-foreground); background: var(--mrr-card); border: 1px solid var(--mrr-border); border-radius: var(--mrr-radius-pill); }
 .status-dot { width: 7px; height: 7px; background: var(--color-warning); border-radius: 50%; box-shadow: none; }
 .password-card { align-self: center; width: min(620px, 100%); padding: clamp(28px, 5vw, 48px); margin: var(--mrr-space-6) auto; background: var(--mrr-card); border: 1px solid var(--mrr-border); border-radius: var(--mrr-radius-2xl); box-shadow: var(--mrr-shadow-md); }
-.security-mark { display: grid; width: 52px; height: 52px; font-size: 25px; color: var(--color-warning); background: color-mix(in srgb, var(--color-warning) 12%, var(--mrr-card)); border: 1px solid color-mix(in srgb, var(--color-warning) 22%, var(--mrr-border)); border-radius: var(--mrr-radius-xl); place-items: center; }
+.security-mark { display: grid; width: 52px; height: 52px; font-size: 25px; color: var(--color-warning); border-radius: var(--mrr-radius-xl); place-items: center; }
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .security-mark {
+    background: color-mix(in srgb, var(--color-warning) 12%, var(--mrr-card));
+    border: 1px solid color-mix(in srgb, var(--color-warning) 22%, var(--mrr-border));
+  }
+}
 
 @supports (color: color-mix(in srgb, #000 50%, #fff)) {
   .environment-badge { background: color-mix(in srgb, var(--mrr-card) 90%, transparent); }

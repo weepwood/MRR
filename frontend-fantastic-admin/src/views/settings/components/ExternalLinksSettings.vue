@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { useElementSize } from '@vueuse/core'
 import AppEmpty from '@/components/AppEmpty/index.vue'
+import { useLayoutWidth } from '@/composables/useLayoutWidth'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { createExternalLinkId, normalizeExternalLinkUrl } from '@/utils/external-links'
 import { notify } from '@/utils/notification'
@@ -9,7 +9,7 @@ defineOptions({ name: 'ExternalLinksSettings' })
 
 const settingsStore = useSettingsStore()
 const layoutRef = ref<HTMLElement>()
-const { width: layoutWidth } = useElementSize(layoutRef)
+const layoutWidth = useLayoutWidth(layoutRef)
 const compactLayout = computed(() => layoutWidth.value > 0 && layoutWidth.value < 720)
 const narrowLayout = computed(() => layoutWidth.value > 0 && layoutWidth.value < 440)
 const draft = reactive({

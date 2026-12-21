@@ -7,6 +7,7 @@ import type { ReaderViewportSession } from '../utils/reader-viewport'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import { isMotionEnabled } from '@/utils/motion-preference'
+import { useArchiveWallPages } from '../composables/useArchiveWallPages'
 import { useImageResourceWindow } from '../composables/useImageResourceWindow'
 import { useViewerImageShape } from '../composables/useViewerImageShape'
 import { getTypeLabel } from '../constants'
@@ -47,17 +48,15 @@ const emit = defineEmits<{
   saveType: [image: GalleryImage, type: number]
 }>()
 
-const INITIAL_VISIBLE_COUNT = 60
-const LOAD_MORE_COUNT = 40
 const wallScroller = ref<HTMLElement | null>(null)
 const loadSentinel = ref<HTMLElement | null>(null)
+const { displayedImages, ensureVisible } = useArchiveWallPages(wallScroller, loadSentinel, props)
 const cardRefs = ref<(HTMLElement | null)[]>([])
 function setCardRef(index: number, element: Element | ComponentPublicInstance | null) {
   cardRefs.value[index] = element instanceof HTMLElement ? element : null
 }
 const shouldMountImage = useImageResourceWindow(wallScroller, () => props.images.length >= 100, '.archive-wall-card')
 const failedImageKeys = ref<Set<string>>(new Set())
-const visibleCount = ref(Math.max(INITIAL_VISIBLE_COUNT, props.selectedIndex + 1))
 const columnCount = ref(1)
 const imageShapes = ref<Record<string, ImageShape>>({})
 const imageRatios = ref<Record<string, number>>({})
@@ -65,11 +64,9 @@ const knownShapes = new Set<string>()
 const isImageViewerOpen = ref(false)
 const imageViewerIndex = ref(0)
 const imageViewerRef = ref<{ setActiveItem: (index: number) => void } | null>(null)
-let loadObserver: IntersectionObserver | null = null
 let resizeObserver: ResizeObserver | null = null
 let longNavigationLockUntil = 0
 
-const displayedImages = computed(() => props.images.slice(0, visibleCount.value))
 const previewList = computed(() => props.images.map(image => image.imageUrl || ''))
 const viewerImage = computed(() => props.images[imageViewerIndex.value] || null)
 const viewerLongReader = computed(() => viewerImage.value && isLongImage(imageShapes.value[imageKey(viewerImage.value, imageViewerIndex.value)] || 'normal'))
@@ -141,12 +138,6 @@ function onImgLoad(event: Event, image: GalleryImage, index: number) {
     if ((shape === 'wide' || shape === 'ultrawide') && imageRatios.value[key] !== target.naturalWidth / target.naturalHeight) {
       imageRatios.value[key] = target.naturalWidth / target.naturalHeight
     }
-  }
-}
-
-function ensureVisible(index: number) {
-  if (index >= visibleCount.value) {
-    visibleCount.value = Math.min(props.images.length, index + LOAD_MORE_COUNT)
   }
 }
 
@@ -321,22 +312,7 @@ function onItemKeydown(index: number, event: KeyboardEvent) {
   }
 }
 
-function observeLoadSentinel() {
-  loadObserver?.disconnect()
-  loadObserver = null
-  if (!loadSentinel.value || typeof IntersectionObserver === 'undefined') {
-    return
-  }
-  loadObserver = new IntersectionObserver((entries) => {
-    if (entries.some(entry => entry.isIntersecting) && visibleCount.value < props.images.length) {
-      visibleCount.value = Math.min(props.images.length, visibleCount.value + LOAD_MORE_COUNT)
-    }
-  }, { root: wallScroller.value, rootMargin: '320px 0px' })
-  loadObserver.observe(loadSentinel.value)
-}
-
 watch(() => props.images, () => {
-  visibleCount.value = Math.max(INITIAL_VISIBLE_COUNT, props.selectedIndex + 1)
   failedImageKeys.value = new Set()
   const keys = new Set(props.images.map(imageKey))
   imageShapes.value = Object.fromEntries(Object.entries(imageShapes.value).filter(([key]) => keys.has(key)))
@@ -344,7 +320,6 @@ watch(() => props.images, () => {
   for (const key of viewportSession.keys()) { if (!keys.has(key)) { viewportSession.delete(key) } }
   for (const key of knownShapes) { if (!keys.has(key)) { knownShapes.delete(key) } }
   cardRefs.value = []
-  nextTick(observeLoadSentinel)
 })
 
 watch(() => props.selectedIndex, (index) => {
@@ -356,10 +331,8 @@ watch(() => props.selectedIndex, (index) => {
   }
 })
 watch([() => props.cardWidth, () => props.density], () => nextTick(updateColumnCount))
-watch(displayedImages, () => nextTick(observeLoadSentinel))
 
 onMounted(() => {
-  observeLoadSentinel()
   updateColumnCount()
   if (typeof ResizeObserver !== 'undefined' && wallScroller.value) {
     resizeObserver = new ResizeObserver(updateColumnCount)
@@ -368,7 +341,6 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  loadObserver?.disconnect()
   resizeObserver?.disconnect()
 })
 </script>

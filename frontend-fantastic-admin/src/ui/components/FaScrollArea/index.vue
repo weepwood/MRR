@@ -97,7 +97,7 @@ defineExpose({
 <template>
   <div
     :data-mask-start="props.mask && showMaskStart" :data-mask-end="props.mask && showMaskEnd" :class="cn('relative flex overflow-hidden after:(pointer-events-none absolute z-1 from-transparent to-[var(--mask-scroll-container-gradient-color)] opacity-0 transition-opacity content-empty) before:(pointer-events-none absolute z-1 from-transparent to-[var(--mask-scroll-container-gradient-color)] opacity-0 transition-opacity content-empty)', {
-      'after:(bg-gradient-to-r rtl:bg-gradient-to-l h-full w-12 end-0) before:(bg-gradient-to-l rtl:bg-gradient-to-r h-full w-12 start-0)': props.horizontal,
+      'after:(bg-gradient-to-r rtl:bg-gradient-to-l h-full w-12 right-0 rtl:right-auto rtl:left-0) before:(bg-gradient-to-l rtl:bg-gradient-to-r h-full w-12 left-0 rtl:left-auto rtl:right-0)': props.horizontal,
       'after:(bg-gradient-to-b h-12 w-full bottom-0) before:(bg-gradient-to-t h-12 w-full)': !props.horizontal,
       'before:(opacity-100!)': props.mask && showMaskStart,
       'after:(opacity-100!)': props.mask && showMaskEnd,

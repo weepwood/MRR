@@ -250,6 +250,7 @@ class MigrationServiceImplTest {
             return 1;
         });
         when(migrationJobMapper.findById(7L)).thenAnswer(invocation -> persisted.get());
+        when(migrationJobMapper.findExecutionState(7L)).thenAnswer(invocation -> executionState(persisted.get()));
         when(migrationJobMapper.isCancelRequested(7L)).thenReturn(false);
         when(migrationJobMapper.markRunning(eq(7L), any(Date.class))).thenAnswer(call->{persisted.get().setStatus("running");return 1;});
         when(migrationJobMapper.updateProgress(eq(7L),anyLong(),anyLong(),any(BigDecimal.class))).thenReturn(1);
@@ -282,7 +283,8 @@ class MigrationServiceImplTest {
                 any(Date.class)
         );
         verify(ossService, times(1)).generatePresignedUrl(anyString());
-        // Initial and final cancellation checks remain fresh; batch/scan share the current job snapshot.
+        // Check again between fetching the batch and uploading its first image.
+        verify(migrationJobMapper, times(2)).findExecutionState(7L);
         verify(migrationJobMapper,times(2)).isCancelRequested(7L);
     }
 
@@ -310,6 +312,7 @@ class MigrationServiceImplTest {
             return 1;
         });
         when(migrationJobMapper.findById(9L)).thenReturn(persisted);
+        when(migrationJobMapper.findExecutionState(9L)).thenAnswer(invocation -> executionState(persisted));
         when(migrationJobMapper.markRunning(eq(9L), any(Date.class))).thenAnswer(call->{persisted.setStatus("running");return 1;});
         when(migrationJobMapper.updateProgress(eq(9L),anyLong(),anyLong(),any(BigDecimal.class))).thenReturn(1);
         when(migrationJobMapper.isCancelRequested(9L)).thenReturn(false, true);
@@ -758,6 +761,10 @@ class MigrationServiceImplTest {
         assertThat(migrationService.getPendingFolders().getFirst().get("cnt")).isEqualTo(1);
     }
 
+    private static MigrationJobMapper.ExecutionState executionState(MigrationJob job) {
+        return new MigrationJobMapper.ExecutionState(job.getStatus(), job.getCancelRequested(), job.getPauseRequested());
+    }
+
     @Test
     void ordinaryBatchCountsUnclaimedAttemptAsIncomplete() {
         var job = new MigrationJob();
@@ -767,6 +774,7 @@ class MigrationServiceImplTest {
         job.setStatus("running");
         Scan scan = legacyScan(4, "731542", "synthetic", "00731542");
         when(migrationJobMapper.findById(7L)).thenReturn(job);
+        when(migrationJobMapper.findExecutionState(7L)).thenAnswer(invocation -> executionState(job));
         when(migrationJobMapper.markRunning(eq(7L), any(Date.class))).thenReturn(1);
         when(scanMapper.findPendingMigrationAfterId(0, 10, null, 1)).thenReturn(List.of(scan));
         when(scanMapper.markMigrationStarted(eq(scan), anyString())).thenReturn(0);
@@ -940,6 +948,7 @@ class MigrationServiceImplTest {
         job.setMaxScanId(10);
         job.setStatus("running");
         when(migrationJobMapper.findById(7L)).thenReturn(job);
+        when(migrationJobMapper.findExecutionState(7L)).thenAnswer(invocation -> executionState(job));
         when(migrationJobMapper.markRunning(eq(7L), any(Date.class))).thenReturn(1);
         when(scanMapper.findPendingMigrationAfterId(0, 10, null, 1))
                 .thenThrow(new IllegalStateException("synthetic-internal-path"));
@@ -1114,6 +1123,7 @@ class MigrationServiceImplTest {
         job.setPauseRequested(true);
         when(migrationJobMapper.setImageConcurrency(10L, 1)).thenReturn(1);
         when(migrationJobMapper.findById(10L)).thenReturn(job);
+        when(migrationJobMapper.findExecutionState(10L)).thenAnswer(invocation -> executionState(job));
         try (var executor = Executors.newSingleThreadExecutor()) {
             var old = executor.submit(migrationService::archiveHistorySummary);
             try {
@@ -1137,6 +1147,7 @@ class MigrationServiceImplTest {
         job.setId(10L);job.setMode("auto");job.setStatus("running");job.setMaxScanId(30);
         when(migrationJobMapper.setImageConcurrency(10L,1)).thenReturn(1);
         when(migrationJobMapper.findById(10L)).thenReturn(job);
+        when(migrationJobMapper.findExecutionState(10L)).thenAnswer(invocation -> executionState(job));
         when(scanMapper.findAutomaticArchivePlan(eq(10L),eq(30),eq(0),isNull(),eq(0L),anyInt())).thenReturn(List.of());
         when(scanMapper.findNextAutomaticRetry(30)).thenReturn(new Date(System.currentTimeMillis()+60_000));
         when(migrationJobMapper.waitForRetry(eq(10L),any(Date.class))).thenAnswer(invocation->{

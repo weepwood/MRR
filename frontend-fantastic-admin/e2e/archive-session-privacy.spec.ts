@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { trackResizeErrors } from './helpers/resize-errors'
 
 test('退出档案页面后清理病案本地状态并保留偏好', async ({ page }) => {
   await page.route('**/api/v1/img/search?**', route => route.fulfill({ json: { code: 200, data: [{ id: 94001, bah: '00009401', sjh: '', filename: 'synthetic.png', btype: 3, pages: 1, uploadFlag: 1, img_url: '/synthetic.png' }] } }))
@@ -79,6 +80,7 @@ test('退出后晚到的影像刷新不重建本地病案状态', async ({ page 
 })
 
 test('沉浸式父布局在桌面和窄屏切换后退出时恢复普通页面', async ({ page }) => {
+  const resizeErrors = await trackResizeErrors(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
     app: { enableMotion: false },
@@ -93,13 +95,18 @@ test('沉浸式父布局在桌面和窄屏切换后退出时恢复普通页面',
   await expect(shell.locator('.toolbar-container')).toBeHidden()
   await expect(main).toHaveCSS('padding-top', '0px')
   await expect(main).toHaveCSS('overflow-y', 'hidden')
+  await expect(page.locator('.thumb-item').first()).toBeVisible()
   for (const width of [1100, 760, 390, 1440]) {
     await page.setViewportSize({ width, height: 900 })
+    await page.evaluate(async () => {
+      for (let frame = 0; frame < 4; frame++) { await new Promise(requestAnimationFrame) }
+    })
     await expect(main).toHaveCSS('overflow-y', width <= 1100 ? 'visible' : 'hidden')
     await expect(shell).toHaveCSS('overflow-y', width <= 1100 ? 'visible' : 'hidden')
     await expect(main).toHaveCSS('padding-top', '0px')
     await expect(page.locator('.archive-page')).toBeVisible()
   }
+  expect(resizeErrors).toEqual([])
   const nav = page.getByRole('navigation', { name: '次导航' })
   const system = nav.getByRole('button', { name: '系统', exact: true })
   const users = nav.getByRole('link', { name: '用户管理', exact: true })

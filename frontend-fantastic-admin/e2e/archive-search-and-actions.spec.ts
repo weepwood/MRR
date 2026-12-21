@@ -183,3 +183,23 @@ test('异步导出下载拒绝过期内容版本，手动重试正确版本后�
   expect(Buffer.concat(chunks)).toEqual(payload)
   expect(downloads).toBe(2)
 })
+
+test('浏览器拒绝删除选页记录时仍能刷新且不会恢复旧勾选', async ({ page }) => {
+  await mockArchive(page)
+  await page.goto('/archive?bah=00009401')
+  await page.locator('.thumb-item').first().hover()
+  await page.locator('.thumb-check').first().click()
+  await expect(page.locator('.archive-selection-count')).toHaveText(/已选\s*1\s*张/)
+  await page.evaluate(() => {
+    const remove = Storage.prototype.removeItem
+    Storage.prototype.removeItem = function (key) {
+      if (key.startsWith('MRR-ADMIN:archive-selection:')) { throw new DOMException('synthetic', 'SecurityError') }
+      remove.call(this, key)
+    }
+  })
+  const refresh = page.waitForRequest(req => new URL(req.url()).pathname.endsWith('/img/search'), { timeout: 5000 })
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await refresh
+  await expect(page.locator('.thumb-item')).toHaveCount(2)
+  await expect(page.locator('.archive-selection-count')).toHaveText(/已选\s*0\s*张/)
+})

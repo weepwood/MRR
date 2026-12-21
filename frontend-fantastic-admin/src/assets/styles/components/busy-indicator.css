@@ -25,8 +25,14 @@ body .mrr-data-table-panel__content .el-loading-mask::before {
 body .el-table > .el-loading-mask,
 body .mrr-data-table-panel__content .el-loading-mask {
   /* 浅遮罩：结果仍可辨认（知道刷新的是哪批），但明显处于「待更新」。 */
-  background-color: color-mix(in srgb, var(--mrr-card) 55%, transparent);
   animation: mrr-fade-enter var(--mrr-motion-feedback) var(--mrr-ease-out) var(--mrr-motion-busy-delay) backwards;
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  body .el-table > .el-loading-mask,
+  body .mrr-data-table-panel__content .el-loading-mask {
+    background-color: color-mix(in srgb, var(--mrr-card) 55%, transparent);
+  }
 }
 
 body .el-table > .el-loading-mask::before,

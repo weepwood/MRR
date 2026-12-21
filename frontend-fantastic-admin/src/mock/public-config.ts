@@ -1,6 +1,6 @@
 import { defineFakeRoute } from 'vite-plugin-fake-server/client'
-import { DEFAULT_LOGIN_PAGE_SETTINGS } from '@/api/modules/login-page-settings'
 import { demoError, demoOk } from '../mock-support/response'
+import { DEFAULT_LOGIN_PAGE_SETTINGS } from '../utils/login-page-defaults'
 
 export default defineFakeRoute([
   {

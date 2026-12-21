@@ -11,17 +11,25 @@ export function useViewerImageShape(source: () => string | undefined, known: (ur
     if (!url || known(url)) { return }
     const probe = new Image()
     let active = true
-    const loaded = () => {
-      if (active && probe.naturalWidth && probe.naturalHeight) {
-        record(url, classifyImage(probe.naturalWidth, probe.naturalHeight))
-      }
-    }
-    probe.onload = loaded
-    probe.src = url
-    if (probe.complete) { loaded() }
-    onCleanup(() => {
+    function release() {
       active = false
       probe.onload = null
-    })
+      probe.onerror = null
+      probe.removeAttribute('src')
+    }
+    const loaded = () => {
+      if (!active) { return }
+      const { naturalWidth, naturalHeight } = probe
+      release()
+      if (naturalWidth && naturalHeight) {
+        record(url, classifyImage(naturalWidth, naturalHeight))
+      }
+    }
+    onCleanup(() => { if (active) { release() } })
+    probe.onload = loaded
+    probe.onerror = release
+    probe.decoding = 'async'
+    probe.src = url
+    if (probe.complete) { loaded() }
   })
 }

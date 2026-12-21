@@ -55,13 +55,36 @@ class StatisticsControllerTest {
         void blankParamsAndDefaults() {
             when(statisticsService.findWithConditionAndPagination(anyInt(), anyInt(), any(), any(), any(), any(), any(), any(), any(), any()))
                     .thenReturn(List.of());
-            when(statisticsService.getTotalCountByCondition(any(), any(), any(), any(), any(), any())).thenReturn(0L);
 
             Result<PageResult<Statistics>> r = controller.getAllStatistics(1, 20, "  ", "", "  \t", null, null, null, "", "  ");
 
+            assertThat(r.getData().getTotal()).isZero();
+            verify(statisticsService, never()).getTotalCountByCondition(any(), any(), any(), any(), any(), any());
             assertThat(r.getCode()).isEqualTo(200);
             verify(statisticsService).findWithConditionAndPagination(
                     eq(1), eq(20), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq("date"), eq("desc"));
+        }
+
+        @Test
+        void partialDeepPageUsesOffsetAndReturnedRows() {
+            when(statisticsService.findWithConditionAndPagination(eq(501), eq(100), any(), any(), any(), any(), any(), any(), any(), any()))
+                    .thenReturn(List.of(new Statistics(), new Statistics()));
+            var result = controller.getAllStatistics(501, 100, "synthetic", null, null, null, null, null, null, null).getData();
+            assertThat(result.getTotal()).isEqualTo(50002L);
+            assertThat(result.getTotalPages()).isEqualTo(501);
+            verify(statisticsService, never()).getTotalCountByCondition(any(), any(), any(), any(), any(), any());
+        }
+
+        @Test
+        void fullAndOutOfRangePagesStillNeedExactFilteredCount() {
+            when(statisticsService.findWithConditionAndPagination(anyInt(), eq(1), any(), any(), any(), any(), any(), any(), any(), any()))
+                    .thenReturn(List.of(new Statistics()), List.of());
+            when(statisticsService.getTotalCountByCondition("term", null, null, "T", null, null)).thenReturn(7L);
+            for (int page : new int[]{1, 9}) {
+                var result = controller.getAllStatistics(page, 1, " term ", null, null, "T", null, null, null, null);
+                assertThat(result.getData().getTotal()).isEqualTo(7L);
+            }
+            verify(statisticsService, org.mockito.Mockito.times(2)).getTotalCountByCondition("term", null, null, "T", null, null);
         }
 
         @Test
@@ -69,7 +92,6 @@ class StatisticsControllerTest {
         void nonEmptyBahAndSjh() {
             when(statisticsService.findWithConditionAndPagination(anyInt(), anyInt(), any(), any(), any(), any(), any(), any(), any(), any()))
                     .thenReturn(List.of());
-            when(statisticsService.getTotalCountByCondition(any(), any(), any(), any(), any(), any())).thenReturn(0L);
 
             controller.getAllStatistics(1, 20, null, "0078", "SJH001", null, null, null, null, null);
 
@@ -127,7 +149,7 @@ class StatisticsControllerTest {
             item.setPatientName("张三");
             item.setDate("2026-01-02");
             item.setPages(3);
-            when(statisticsService.getTotalCountByCondition(
+            when(statisticsService.getExportCount(
                     eq("张三"), isNull(), isNull(), eq("01-病案首页"),
                     eq("2026-01-01"), eq("2026-12-31"))).thenReturn(1L);
             when(statisticsService.findWithConditionForExport(
@@ -157,9 +179,32 @@ class StatisticsControllerTest {
     }
 
     @Test
+    void exportRejectsMissingPreflightBeforeReadingRows() {
+        when(statisticsService.getExportCount(null, null, null, null, null, null)).thenReturn(null);
+        var response = new MockHttpServletResponse();
+        assertThatThrownBy(() -> controller.exportCsv(null, null, null, null, null, null, response))
+                .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(error.getCode()).isEqualTo(503));
+        verify(statisticsService, never()).findWithConditionForExport(
+                anyInt(), any(), any(), any(), any(), any(), any());
+        assertThat(response.getContentAsByteArray()).isEmpty();
+    }
+
+    @Test
+    void exportRejectsMissingRowsAfterPreflightBeforeWritingHeaders() {
+        when(statisticsService.getExportCount(null, null, null, null, null, null)).thenReturn(2L);
+        when(statisticsService.findWithConditionForExport(100001, null, null, null, null, null, null))
+                .thenReturn(List.of(new Statistics()));
+        var response = new MockHttpServletResponse();
+        assertThatThrownBy(() -> controller.exportCsv(null, null, null, null, null, null, response))
+                .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(error.getCode()).isEqualTo(409));
+        assertThat(response.getHeader("Content-Disposition")).isNull();
+        assertThat(response.getContentAsByteArray()).isEmpty();
+    }
+
+    @Test
     @DisplayName("统计导出超过上限时拒绝生成截断文件")
     void exportCsvRejectsMoreThanLimit() {
-        when(statisticsService.getTotalCountByCondition(null, null, null, null, null, null))
+        when(statisticsService.getExportCount(null, null, null, null, null, null))
                 .thenReturn(100_001L);
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -180,8 +225,16 @@ class StatisticsControllerTest {
         @DisplayName("getBAHStatistics — 透传 service")
         void getBAHStatistics() {
             when(statisticsService.getBAHStatistics()).thenReturn(List.of());
-            Result<List<BAHStatisticsDTO>> r = controller.getBAHStatistics();
+            Result<List<BAHStatisticsDTO>> r = controller.getBAHStatistics(null, null);
             assertThat(r.getCode()).isEqualTo(200);
+        }
+
+        @Test
+        void incompleteOrEmptyPaginationNeverFallsBackToFullSummary() {
+            assertThatThrownBy(() -> controller.getBAHStatistics("2", null)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> controller.getBAHStatistics(null, "5")).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> controller.getBAHStatistics("", "")).isInstanceOf(IllegalArgumentException.class);
+            verify(statisticsService, never()).getBAHStatistics();
         }
 
         @Test
@@ -195,21 +248,24 @@ class StatisticsControllerTest {
         @Test
         @DisplayName("getTotalStatistics — 聚合三个统计")
         void getTotalStatistics() {
-            when(statisticsService.getTotalStatistics()).thenReturn(Map.of());
-            when(statisticsService.getUniqueBAHCount()).thenReturn(10L);
+            when(statisticsService.getTotalStatistics()).thenReturn(
+                    Map.of("totalRecords", 20L, "totalPages", 80L, "uniqueBAHCount", 10L));
             when(statisticsService.getTypeStatistics()).thenReturn(List.of());
 
             Result<Map<String, Object>> r = controller.getTotalStatistics();
 
             assertThat(r.getCode()).isEqualTo(200);
+            verify(statisticsService).getTotalStatistics();
+            assertThat(r.getData()).containsEntry("uniqueBAHCount", 10L)
+                    .containsEntry("total", Map.of("totalRecords", 20L, "totalPages", 80L));
             assertThat(r.getData()).containsKeys("total", "uniqueBAHCount", "byType");
         }
 
         @Test
         @DisplayName("getDashboardData — 聚合面板数据")
         void getDashboardData() {
-            when(statisticsService.getTotalStatistics()).thenReturn(Map.of());
-            when(statisticsService.getUniqueBAHCount()).thenReturn(5L);
+            when(statisticsService.getTotalStatistics()).thenReturn(
+                    Map.of("totalRecords", 20L, "totalPages", 80L, "uniqueBAHCount", 5L));
             when(statisticsService.getDateStatisticsByCondition(anyString(), anyString(), isNull()))
                     .thenReturn(List.of());
             var expected = List.of(new BAHStatisticsDTO("1", 2L, 30L));
@@ -220,6 +276,9 @@ class StatisticsControllerTest {
             assertThat(r.getData().get("topBAH")).isEqualTo(expected);
 
             assertThat(r.getCode()).isEqualTo(200);
+            verify(statisticsService).getTotalStatistics();
+            assertThat(r.getData()).containsEntry("uniqueBAHCount", 5L)
+                    .containsEntry("overview", Map.of("totalRecords", 20L, "totalPages", 80L));
             assertThat(r.getData()).containsKeys("overview", "uniqueBAHCount", "recentTrend", "topBAH");
         }
     }
@@ -227,7 +286,7 @@ class StatisticsControllerTest {
     @Test
     @DisplayName("导出预检等于上限时，读到额外一条应拒绝截断")
     void exportCsvRejectsRowsAddedAfterCount() {
-        when(statisticsService.getTotalCountByCondition(null, null, null, null, null, null)).thenReturn(100_000L);
+        when(statisticsService.getExportCount(null, null, null, null, null, null)).thenReturn(100_000L);
         Statistics item = new Statistics();
         when(statisticsService.findWithConditionForExport(
                 anyInt(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull()))

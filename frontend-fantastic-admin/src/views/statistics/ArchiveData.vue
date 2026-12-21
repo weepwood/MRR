@@ -8,7 +8,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   exportStatisticsCsv,
   getStatisticsList,
-  getStatisticsSummary,
+  getTypeStatistics,
 } from '@/api/modules/statistics'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
@@ -34,7 +34,7 @@ const { auth } = useAuth()
 const pageSessionEpoch = userStore.sessionEpoch
 const canRead = computed(() => userStore.sessionEpoch === pageSessionEpoch && userStore.isSessionVerified && auth('statistics:read'))
 let disposed = false
-let typeRequestId = 0
+let typeRequest: AbortController | undefined
 let exportRequestId = 0
 function isCurrentPage() { return !disposed && canRead.value }
 
@@ -106,7 +106,7 @@ watch([listSearchKeyword, listSearchType, listSearchDateRange, pageSize, tableSo
     sort: { ...tableSort.value },
   })
 }, { deep: true })
-let listRequestId = 0
+let listRequest: AbortController | undefined
 const loadedFilters = ref<StatisticsFilterParams>()
 const canExportList = computed(() => {
   const loaded = loadedFilters.value
@@ -123,15 +123,17 @@ const typeOptions = computed(() => Array.from(new Set(archiveTypes.value)).sort(
 async function loadTypes() {
   if (!isCurrentPage()) { return }
   typesFailed.value = false
-  const id = ++typeRequestId
+  typeRequest?.abort()
+  typeRequest = new AbortController()
+  const { signal } = typeRequest
   try {
-    const { data } = await getStatisticsSummary()
-    if (isCurrentPage() && id === typeRequestId) {
-      archiveTypes.value = (data?.byType ?? []).map(item => String(item.type || '').trim()).filter(Boolean)
+    const { data } = await getTypeStatistics(signal)
+    if (isCurrentPage() && !signal.aborted) {
+      archiveTypes.value = (data ?? []).map(item => String(item.type || '').trim()).filter(Boolean)
     }
   }
   catch {
-    if (isCurrentPage() && id === typeRequestId) { typesFailed.value = true }
+    if (isCurrentPage() && !signal.aborted) { typesFailed.value = true }
   }
 }
 
@@ -167,8 +169,10 @@ function buildStatisticsFilters(): StatisticsFilterParams {
 
 async function loadStatisticsList() {
   if (!isCurrentPage()) { return }
-  const requestId = ++listRequestId
-  const current = () => isCurrentPage() && requestId === listRequestId
+  listRequest?.abort()
+  listRequest = new AbortController()
+  const { signal } = listRequest
+  const current = () => isCurrentPage() && !signal.aborted
   const filters = buildStatisticsFilters()
   loadedFilters.value = undefined
   listLoading.value = true
@@ -181,7 +185,7 @@ async function loadStatisticsList() {
       sortBy: prop || 'date',
       sortOrder: getBackendSortOrder(order),
       ...filters,
-    })
+    }, signal)
     if (!current()) {
       return
     }
@@ -276,10 +280,10 @@ async function handleExportTable() {
 }
 
 function invalidateRequests() {
-  typeRequestId++
+  typeRequest?.abort()
   archiveTypes.value = []
   typesFailed.value = false
-  listRequestId++
+  listRequest?.abort()
   exportRequestId++
   listLoading.value = false
   exportLoading.value = false

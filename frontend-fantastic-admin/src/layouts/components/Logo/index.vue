@@ -178,9 +178,14 @@ onBeforeUnmount(() => {
   color: var(--el-color-danger);
   letter-spacing: 0;
   white-space: nowrap;
-  background: color-mix(in srgb, var(--el-color-danger) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--el-color-danger) 35%, var(--mrr-navigation-border));
   border-radius: 999px;
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .developer-mode-badge {
+    background: color-mix(in srgb, var(--el-color-danger) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--el-color-danger) 35%, var(--mrr-navigation-border));
+  }
 }
 
 /* Chrome 86 回退：开发者模式徽标是「当前处于危险模式」的唯一视觉信号。 */

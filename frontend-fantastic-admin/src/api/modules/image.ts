@@ -21,8 +21,9 @@ export function getImgApiByBah(bah: string) {
 }
 
 /** GET /api/v1/img/search — 按病案号、上架号和调用方用户查询图片数据 */
-export function getImgByCode(bah?: string, sjh?: string, forceRefresh = false, userid?: string) {
+export function getImgByCode(bah?: string, sjh?: string, forceRefresh = false, userid?: string, signal?: AbortSignal) {
   return getRequest<BAHImageData[]>('/api/v1/img/search', {
+    signal,
     params: {
       bah,
       sjh,

@@ -73,13 +73,6 @@ class StatisticsServiceImplTest {
     class AggregationTests {
 
         @Test
-        @DisplayName("getUniqueBAHCount — 返回唯一BAH数")
-        void getUniqueBAHCount() {
-            when(statisticsMapper.getUniqueBAHCount()).thenReturn(50L);
-            assertThat(statisticsService.getUniqueBAHCount()).isEqualTo(50L);
-        }
-
-        @Test
         @DisplayName("getBAHStatistics — 返回BAH统计列表")
         void getBAHStatistics() {
             BAHStatisticsDTO dto = new BAHStatisticsDTO();
@@ -100,8 +93,9 @@ class StatisticsServiceImplTest {
         @Test
         @DisplayName("getTotalStatistics — 返回总量统计Map")
         void getTotalStatistics() {
-            when(statisticsMapper.getTotalStatistics()).thenReturn(Map.of("total", 100));
-            assertThat(statisticsService.getTotalStatistics()).containsEntry("total", 100);
+            Map<String, Object> totals = Map.of("totalRecords", 100L, "totalPages", 240L, "uniqueBAHCount", 50L);
+            when(statisticsMapper.getTotalStatistics()).thenReturn(totals);
+            assertThat(statisticsService.getTotalStatistics()).isEqualTo(totals);
         }
 
         @Test
@@ -156,6 +150,14 @@ class StatisticsServiceImplTest {
                     100_002, null, null, null, null, null, null))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessage("导出读取条数必须在1-100001之间");
+        }
+
+        @Test
+        void exportPreflightUsesOneExtraRow() {
+            when(statisticsMapper.getExportCount("term", "1234", "5678", "CT", null, null, 100001))
+                    .thenReturn(100001L);
+            assertThat(statisticsService.getExportCount("term", "00001234", "5678", "CT", null, null))
+                    .isEqualTo(100001L);
         }
 
         @Test

@@ -134,6 +134,23 @@ function uncoveredDirectMix(css: string): string[] {
 }
 
 describe('chrome 86 color-mix 回退契约', () => {
+  it('直接混色只在确认支持该函数的浏览器中生效', () => {
+    const offenders: string[] = []
+    for (const file of walk(srcRoot)) {
+      const raw = fs.readFileSync(file, 'utf8')
+      const css = file.endsWith('.vue') ? [...raw.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(match => match[1]).join('\n') : raw
+      if (!css.includes('color-mix(')) { continue }
+      postcss.parse(css).walkDecls((decl) => {
+        if (decl.prop.startsWith('--') || !decl.value.includes('color-mix(')) { return }
+        for (let p = decl.parent; p; p = p.parent) {
+          if (p.type === 'atrule' && p.name === 'supports' && /^\(\s*(?:background|color):\s*color-mix\(/.test(p.params)) { return }
+        }
+        offenders.push(`${path.relative(srcRoot, file)}:${decl.source?.start?.line} ${decl.prop}`)
+      })
+    }
+    expect(offenders).toEqual([])
+  })
+
   it('直接混色在逐选择器、逐属性层面具有能力增强或完整静态回退', () => {
     const offenders = walk(srcRoot).flatMap((file) => {
       const raw = fs.readFileSync(file, 'utf8')

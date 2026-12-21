@@ -150,9 +150,14 @@ onBeforeUnmount(() => {
   width: 38px;
   height: 38px;
   color: var(--mrr-primary);
-  background: color-mix(in srgb, var(--mrr-primary) 10%, var(--mrr-card));
-  border: 1px solid color-mix(in srgb, var(--mrr-primary) 18%, var(--mrr-border));
   border-radius: var(--mrr-radius-md);
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .contact-card__icon {
+    background: color-mix(in srgb, var(--mrr-primary) 10%, var(--mrr-card));
+    border: 1px solid color-mix(in srgb, var(--mrr-primary) 18%, var(--mrr-border));
+  }
 }
 .contact-card__list { display: grid; gap: var(--mrr-space-3); }
 .contact-row { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: var(--mrr-space-3); font-size: 12px; }

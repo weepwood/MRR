@@ -21,7 +21,7 @@ const { auth } = useAuth()
 const pageSessionEpoch = userStore.sessionEpoch
 const canRead = computed(() => userStore.sessionEpoch === pageSessionEpoch && userStore.isSessionVerified && auth('statistics:read'))
 let disposed = false
-let overviewRequestId = 0
+let overviewRequest: AbortController | undefined
 function isCurrentPage() { return !disposed && canRead.value }
 
 interface SummaryData {
@@ -121,14 +121,16 @@ function formatDate(dateStr?: string) {
 
 async function loadOverview() {
   if (!isCurrentPage()) { return }
-  const requestId = ++overviewRequestId
-  const current = () => isCurrentPage() && requestId === overviewRequestId
+  overviewRequest?.abort()
+  overviewRequest = new AbortController()
+  const { signal } = overviewRequest
+  const current = () => isCurrentPage() && !signal.aborted
   overviewError.value = ''
   overviewLoading.value = true
   try {
     const [summaryRes, dateRes] = await Promise.all([
-      getStatisticsSummary(),
-      getStatisticsDateSummary(),
+      getStatisticsSummary(signal),
+      getStatisticsDateSummary(signal),
     ])
     if (!current()) { return }
     summaryData.value = summaryRes.data ?? { byType: [], total: {} }
@@ -146,7 +148,7 @@ async function loadOverview() {
 }
 
 function invalidateRequests() {
-  overviewRequestId++
+  overviewRequest?.abort()
   overviewLoading.value = false
   overviewError.value = ''
 }

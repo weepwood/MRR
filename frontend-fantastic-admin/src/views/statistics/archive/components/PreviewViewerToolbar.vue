@@ -41,6 +41,15 @@ const windowSize = ref({ width: window.innerWidth, height: window.innerHeight })
 const toolbarRoot = ref<HTMLElement | null>(null)
 const hostSize = ref({ width: window.innerWidth, height: window.innerHeight })
 let hostObserver: ResizeObserver | undefined
+let resizeFrame: number | undefined
+// 工具栏折叠会改变自身尺寸，避免在同一次观察回调中再次触发布局。
+function scheduleHostResize() {
+  if (resizeFrame !== undefined) { return }
+  resizeFrame = requestAnimationFrame(() => {
+    resizeFrame = undefined
+    resize()
+  })
+}
 const vertical = computed(() => props.direction === 'vertical')
 const pageWidth = computed(() => Math.max(44, 16 + String(Math.max(1, props.total)).length * 16))
 const available = computed(() => toolbarAvailableSpace(hostSize.value, props.direction, pageWidth.value, !!props.inline))
@@ -73,11 +82,15 @@ onMounted(() => {
   window.addEventListener('resize', resize)
   const host = toolbarRoot.value?.closest('.preview-panel')
   if (props.inline && host && typeof ResizeObserver !== 'undefined') {
-    hostObserver = new ResizeObserver(resize)
+    hostObserver = new ResizeObserver(scheduleHostResize)
     hostObserver.observe(host)
   }
 })
-onBeforeUnmount(() => { hostObserver?.disconnect(); window.removeEventListener('resize', resize) })
+onBeforeUnmount(() => {
+  hostObserver?.disconnect()
+  if (resizeFrame !== undefined) { cancelAnimationFrame(resizeFrame) }
+  window.removeEventListener('resize', resize)
+})
 
 const editingPage = ref(false)
 const pageInput = ref('')

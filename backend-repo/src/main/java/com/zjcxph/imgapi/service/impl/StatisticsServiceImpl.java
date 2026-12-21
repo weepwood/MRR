@@ -92,6 +92,18 @@ public class StatisticsServiceImpl implements StatisticsService {
     }
 
     @Override
+    public Long getExportCount(String keyword, String bah, String sjh, String type, String startDate, String endDate) {
+        return statisticsMapper.getExportCount(
+                keyword,
+                normalizeSearchCode(bah),
+                normalizeSearchCode(sjh),
+                type,
+                startDate,
+                endDate, MAX_EXPORT_QUERY_LIMIT
+        );
+    }
+
+    @Override
     public List<Statistics> findByBah(String bah) {
         return statisticsMapper.findByBah(
                 MedicalRecordCodeUtils.normalizeOrEmpty(bah),
@@ -107,6 +119,11 @@ public class StatisticsServiceImpl implements StatisticsService {
     @Override
     public List<BAHStatisticsDTO> getBAHStatistics() {
         return statisticsMapper.getBAHStatistics();
+    }
+
+    @Override
+    public List<BAHStatisticsDTO> getBAHStatisticsPage(int page, int size) {
+        return statisticsMapper.getBAHStatisticsPage(PaginationUtils.calculateOffset(page, size), size);
     }
 
     @Override
@@ -127,11 +144,6 @@ public class StatisticsServiceImpl implements StatisticsService {
     @Override
     public Map<String, Object> getTotalStatistics() {
         return statisticsMapper.getTotalStatistics();
-    }
-
-    @Override
-    public Long getUniqueBAHCount() {
-        return statisticsMapper.getUniqueBAHCount();
     }
 
     @Override

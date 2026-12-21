@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { trackResizeErrors } from './helpers/resize-errors'
 
 test('监控摘要按容器分栏，运行环境与资源采样互补，连接指标可键盘直达', async ({ page }) => {
   await isolateLocalVisualSettings(page)
@@ -57,4 +58,23 @@ test('监控首次快照迟到时不把已滚动的读者拉回年度标题', as
   await expect(page.getByRole('button', { name: '立即刷新' })).toBeEnabled()
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   await expect(title).not.toBeInViewport()
+})
+
+test('禁用容器查询后监控布局仍跟随可用宽度跨越两个断点', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  const errors = await trackResizeErrors(page)
+  await page.setViewportSize({ width: 1500, height: 900 })
+  await page.goto('/monitoring')
+  const shell = page.locator('.monitoring-page')
+  await expect(shell.locator('.monitor-facts').first()).toBeVisible()
+  await page.addStyleTag({ content: '.monitoring-page { container-type: normal !important; }' })
+  for (const width of [800, 799, 510, 511, 960]) {
+    await shell.evaluate((el, size) => { el.style.width = `${size}px` }, width)
+    await expect.poll(() => shell.evaluate((el) => {
+      const columns = (selector: string) => getComputedStyle(el.querySelector(selector)!).gridTemplateColumns.split(' ').length
+      return [columns('.monitor-summary'), columns('.monitor-grid'), columns('.monitor-facts')]
+    })).toEqual([width >= 800 ? 4 : 2, width >= 800 ? 2 : 1, width <= 510 ? 1 : 2])
+  }
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  expect(errors).toEqual([])
 })

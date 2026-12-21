@@ -7,7 +7,7 @@ import { archiveScrollbarModeKey } from '../utils/reader-scrollbar'
 import { unit, wheelZoomFactor } from '../utils/reader-viewport'
 
 const props = withDefaults(defineProps<{ src: string, alt: string, fullscreenButton?: boolean, canPrevious?: boolean, canNext?: boolean, session?: ReaderViewportSession, active?: boolean, wheelGate?: ReturnType<typeof createWheelTurnGate>, inline?: boolean, fitMode?: 'height' | 'width' }>(), { active: true })
-const emit = defineEmits<{ fullscreen: [], navigate: [delta: number], viewport: [value: ViewportNavigation | null], ready: [event: Event] }>()
+const emit = defineEmits<{ fullscreen: [], navigate: [delta: number], viewport: [value: ViewportNavigation | null], ready: [event: Event], failed: [] }>()
 const scrollbarMode = inject(archiveScrollbarModeKey, computed(() => 'hidden' as const))
 const readerRoot = ref<HTMLElement | null>(null)
 const viewport = ref<HTMLElement | null>(null)
@@ -452,6 +452,7 @@ function onError() {
   invalidatePending()
   dimensions.value = { width: 0, height: 0 }
   failed.value = true
+  emit('failed')
   if (props.inline) { emit('viewport', null) }
 }
 function retryImage() {
@@ -516,7 +517,7 @@ onUnmounted(() => observer?.disconnect())
           重试当前影像
         </el-button>
       </div>
-      <img v-else :key="retryVersion" ref="image" :class="{ 'preview-image': props.inline, 'fit-image': props.inline && !special, 'is-loaded': dimensions.width > 0 && !failed, 'can-open-fullscreen': props.inline && ready && !overflow }" :src="src" :alt="alt" :style="imageStyle" draggable="false" @click="imageClick" @load="onLoad" @error="onError">
+      <img v-else :key="retryVersion" ref="image" :class="{ 'preview-image': props.inline, 'fit-image': props.inline && !special, 'is-loaded': dimensions.width > 0 && !failed, 'can-open-fullscreen': props.inline && ready && !overflow }" :src="src" :alt="alt" :style="imageStyle" decoding="async" draggable="false" @click="imageClick" @load="onLoad" @error="onError">
       <span v-if="props.inline && !failed" class="img-loading-tip" aria-hidden="true">影像加载中…</span>
     </div>
     <span v-if="props.inline && inlineHint" class="inline-reader-hint" aria-live="polite">{{ inlineHint }}</span>

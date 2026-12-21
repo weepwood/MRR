@@ -72,6 +72,12 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
   // Preserve the original lookup pair for selection keys and exact external grants.
   const loadedImageQuery = shallowRef<{ bah: string, sjh: string } | null>(null)
   let queryVersion = 0
+  // 同一次内部查询的影像和患者读取共用信号，写操作及下载独立执行。
+  let lookupController: AbortController | undefined
+  function lookupSignal() {
+    lookupController ??= new AbortController()
+    return lookupController.signal
+  }
   let disposed = false
   const searchBah = ref('')
   const searchSjh = ref('')
@@ -147,7 +153,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     }
     patientLoading.value = true
     try {
-      const res = await getPatientByBah(bah)
+      const res = await getPatientByBah(bah, lookupSignal())
       if (version !== queryVersion) { return }
       const rows = res?.data
       const expected = readEncounterIdentity({ bah })
@@ -174,7 +180,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     }
     patientLoading.value = true
     try {
-      const res = await getPatientByArchive(archiveId, bah, sjh)
+      const res = await getPatientByArchive(archiveId, bah, sjh, lookupSignal())
       if (version !== queryVersion) { return }
       const data = res.data
       patientReadState.value = 'review'
@@ -204,6 +210,8 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
 
   function resetImageLookup(reason = '') {
     queryVersion++
+    lookupController?.abort()
+    lookupController = undefined
     patientReadState.value = 'idle'
     patientList.value = []
     images.value = []
@@ -283,6 +291,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
             requestSjh || undefined,
             forceRefresh,
             userid || undefined,
+            lookupSignal(),
           ))
       if (version !== queryVersion) { return }
       requestId.value = res?.meta?.requestId || ''
@@ -406,7 +415,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     idCardLoading.value = true
     errorMsg.value = ''
     try {
-      const res = await asResult<IdCardArchiveSearchResponse>(getArchiveCasesByIdCard(idCard))
+      const res = await asResult<IdCardArchiveSearchResponse>(getArchiveCasesByIdCard(idCard, lookupSignal()))
       if (version !== queryVersion) { return undefined }
       const data = res?.data
       applyArchiveCaseResponse(data)
@@ -445,7 +454,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     idCardLoading.value = true
     errorMsg.value = ''
     try {
-      const res = await asResult<IdCardArchiveSearchResponse>(getArchiveCasesByToken(token))
+      const res = await asResult<IdCardArchiveSearchResponse>(getArchiveCasesByToken(token, lookupSignal()))
       if (version !== queryVersion) { return undefined }
       const data = res?.data
       applyArchiveCaseResponse(data)

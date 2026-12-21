@@ -3,6 +3,7 @@ import type { Router } from 'vue-router'
 import type { EffectiveSystemSettings } from './system-settings'
 import { Z_INDEX } from '@/constants/z-index'
 import { useUserStore } from '@/store/modules/user'
+import { archiveAccessMode } from './archive-access-mode'
 import {
   ARCHIVE_WATERMARK_BACKGROUND_SIZE,
   createArchiveWatermarkDataUrl,
@@ -10,7 +11,6 @@ import {
   resolveArchiveWatermarkUserId,
 } from './archive-watermark'
 import {
-
   loadEffectiveSystemSettings,
   readLocalSystemSettings,
   SYSTEM_SETTINGS_STORAGE_KEY,
@@ -36,6 +36,14 @@ export function installArchiveWatermark(router: Router, pinia: Pinia): void {
   let refreshTimer: number | null = null
   let syncVersion = 0
   let currentOpacity = 14
+  let pageRefresh: number | undefined
+  let sessionEpoch = userStore.sessionEpoch
+  let previousMode = archiveAccessMode.value
+
+  function cancelPageRefresh() {
+    window.clearTimeout(pageRefresh)
+    pageRefresh = undefined
+  }
 
   function stopRefreshTimer() {
     if (refreshTimer !== null) {
@@ -114,7 +122,29 @@ export function installArchiveWatermark(router: Router, pinia: Pinia): void {
     applyWatermarkSettings(path, settings)
   }
 
-  router.afterEach(to => void syncWatermark(to.path))
+  router.afterEach((to, from, failure) => {
+    if (failure) { return }
+    // 仅合并同一内部病案的页码变化。不延后首次显示、切换身份或病案的同步。
+    const internal = previousMode === 'internal' && archiveAccessMode.value === 'internal'
+    previousMode = archiveAccessMode.value
+    if (internal && to.path === '/archive' && from.path === to.path && to.hash === from.hash
+      && sessionEpoch === userStore.sessionEpoch
+      && watermarkElement?.isConnected && to.query.page !== from.query.page) {
+      const keys = new Set([...Object.keys(to.query), ...Object.keys(from.query)])
+      keys.delete('page')
+      if ([...keys].every(key => to.query[key] === from.query[key])) {
+        // 固定窗口，持续翻页也会同步。最后一页不必再触发一次导航。
+        pageRefresh ??= window.setTimeout(() => {
+          pageRefresh = undefined
+          void syncWatermark(router.currentRoute.value.path)
+        }, 1000)
+        return
+      }
+    }
+    cancelPageRefresh()
+    sessionEpoch = userStore.sessionEpoch
+    void syncWatermark(to.path)
+  })
 
   window.addEventListener(SYSTEM_SETTINGS_UPDATED_EVENT, (event) => {
     const settings = (event as CustomEvent<EffectiveSystemSettings>).detail

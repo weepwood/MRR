@@ -38,6 +38,9 @@ public interface StatisticsService {
     // 获取符合条件的总记录数
     Long getTotalCountByCondition(String keyword, String bah, String sjh, String type, String startDate, String endDate);
 
+    /** 返回匹配数，超限时只需返回上限加一。 */
+    Long getExportCount(String keyword, String bah, String sjh, String type, String startDate, String endDate);
+
     // 根据病案号查询
     List<Statistics> findByBah(String bah);
 
@@ -46,6 +49,8 @@ public interface StatisticsService {
 
     // 统计每个病案号的记录数和总页数
     List<BAHStatisticsDTO> getBAHStatistics();
+
+    List<BAHStatisticsDTO> getBAHStatisticsPage(int page, int size);
 
     List<BAHStatisticsDTO> getDashboardBAHStatistics();
 
@@ -57,9 +62,6 @@ public interface StatisticsService {
 
     // 获取总统计信息
     Map<String, Object> getTotalStatistics();
-
-    // 获取不同病案号的数量
-    Long getUniqueBAHCount();
 
     // 按类型统计
     List<Map<String, Object>> getTypeStatistics();

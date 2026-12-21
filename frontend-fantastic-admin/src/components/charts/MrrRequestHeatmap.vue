@@ -512,9 +512,14 @@ onBeforeUnmount(hideTooltip)
   appearance: none;
   cursor: pointer;
   outline: none;
-  border: 1px solid color-mix(in srgb, var(--el-border-color-lighter) 82%, transparent);
   border-radius: 2px;
   transition: border-color var(--mrr-motion-feedback) var(--mrr-ease-out), filter var(--mrr-motion-feedback) var(--mrr-ease-out), transform var(--mrr-motion-press) var(--mrr-ease-out);
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .heatmap-cell {
+    border: 1px solid color-mix(in srgb, var(--el-border-color-lighter) 82%, transparent);
+  }
 }
 
 .heatmap-cell:hover,
@@ -544,23 +549,32 @@ onBeforeUnmount(hideTooltip)
  * 不用「先静态值再 color-mix」的双声明：含 var() 的 color-mix 在 86 上会把属性打成
  * unset，前一条静态声明不会回来。其余纯装饰性混色不做回退，见 DESIGN.md「color-mix 降级边界」。
  */
-.level-0 {
-  background: color-mix(in srgb, var(--el-fill-color-light) 88%, transparent);
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .level-0 {
+    background: color-mix(in srgb, var(--el-fill-color-light) 88%, transparent);
+  }
 }
 
-.level-1 {
-  background: color-mix(in srgb, var(--color-primary) 24%, var(--el-bg-color));
-  border-color: color-mix(in srgb, var(--color-primary) 16%, var(--el-border-color-lighter));
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .level-1 {
+    background: color-mix(in srgb, var(--color-primary) 24%, var(--el-bg-color));
+    border-color: color-mix(in srgb, var(--color-primary) 16%, var(--el-border-color-lighter));
+  }
 }
 
-.level-2 {
-  background: color-mix(in srgb, var(--color-primary) 45%, var(--el-bg-color));
-  border-color: color-mix(in srgb, var(--color-primary) 30%, transparent);
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .level-2 {
+    background: color-mix(in srgb, var(--color-primary) 45%, var(--el-bg-color));
+    border-color: color-mix(in srgb, var(--color-primary) 30%, transparent);
+  }
 }
 
-.level-3 {
-  background: color-mix(in srgb, var(--color-primary) 70%, var(--el-bg-color));
-  border-color: color-mix(in srgb, var(--color-primary) 48%, transparent);
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .level-3 {
+    background: color-mix(in srgb, var(--color-primary) 70%, var(--el-bg-color));
+    border-color: color-mix(in srgb, var(--color-primary) 48%, transparent);
+  }
 }
 
 .level-4 {
@@ -578,12 +592,17 @@ onBeforeUnmount(hideTooltip)
   padding: var(--mrr-space-3) var(--mrr-space-3);
   color: var(--el-text-color-primary);
   pointer-events: none;
-  background: color-mix(in srgb, var(--el-bg-color-overlay) 97%, transparent);
   border: 1px solid var(--el-border-color-lighter);
   border-radius: var(--mrr-radius-lg);
   box-shadow: var(--mrr-shadow-md);
   transition: transform var(--mrr-motion-press) var(--mrr-ease-out);
   will-change: transform;
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .heatmap-tooltip {
+    background: color-mix(in srgb, var(--el-bg-color-overlay) 97%, transparent);
+  }
 }
 
 .heatmap-tooltip > span {

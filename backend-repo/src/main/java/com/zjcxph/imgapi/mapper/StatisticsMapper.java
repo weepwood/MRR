@@ -43,6 +43,16 @@ public interface StatisticsMapper {
             @Param("endDate") String endDate
     );
 
+    Long getExportCount(
+            @Param("keyword") String keyword,
+            @Param("bah") String bah,
+            @Param("sjh") String sjh,
+            @Param("type") String type,
+            @Param("startDate") String startDate,
+            @Param("endDate") String endDate,
+            @Param("limit") int limit
+    );
+
     // 根据病案号查询，兼容历史短值
     @Select("SELECT * FROM mr_statistics WHERE bah = #{normalizedBah} " +
             "OR " + BAH_SEARCH_EXPRESSION + " = #{searchCode} ORDER BY date")
@@ -75,15 +85,16 @@ public interface StatisticsMapper {
     @Select(BAH_SUMMARY_SQL)
     List<BAHStatisticsDTO> getBAHStatistics();
 
+    @Select(BAH_SUMMARY_SQL + " LIMIT #{limit} OFFSET #{offset}")
+    List<BAHStatisticsDTO> getBAHStatisticsPage(@Param("offset") int offset, @Param("limit") int limit);
+
     @Select(BAH_SUMMARY_SQL + " LIMIT 10")
     List<BAHStatisticsDTO> getDashboardBAHStatistics();
 
-    // 统计每个日期的记录数和总页数
-    @Select("SELECT date, COUNT(*) as recordCount, SUM(pages) as totalPages " +
-            "FROM mr_statistics " +
-            "GROUP BY date " +
-            "ORDER BY date")
-    List<DateStatisticsDTO> getDateStatistics();
+    // 与条件查询共用日期归一化规则，避免同一天在趋势图上出现两次。
+    default List<DateStatisticsDTO> getDateStatistics() {
+        return getDateStatisticsByCondition(null, null, null);
+    }
 
     // 按日期范围和类型统计 - XML 实现
     List<DateStatisticsDTO> getDateStatisticsByCondition(
@@ -91,17 +102,14 @@ public interface StatisticsMapper {
             @Param("endDate") String endDate,
             @Param("type") String type);
 
-    // 获取总记录数和总页数
-    @Select("SELECT COUNT(*) AS \"totalRecords\", COALESCE(SUM(pages), 0) AS \"totalPages\" FROM mr_statistics")
+    // 同一语句快照内计算三项总量，沿用病案号分组口径。
+    @Select("SELECT COUNT(*) AS \"totalRecords\", COALESCE(SUM(pages), 0) AS \"totalPages\", " +
+            "COUNT(DISTINCT " + CANONICAL_BAH_EXPRESSION + ") AS \"uniqueBAHCount\" FROM mr_statistics")
     Map<String, Object> getTotalStatistics();
 
-    // 获取规范化后不同病案号的数量
-    @Select("SELECT COUNT(DISTINCT " + CANONICAL_BAH_EXPRESSION + ") " +
-            "AS uniqueBAHCount FROM mr_statistics")
-    Long getUniqueBAHCount();
-
-    // 按类型统计
-    @Select("SELECT type, COUNT(*) as recordCount, SUM(pages) as totalPages " +
+    // PostgreSQL 会把未加引号的列名折叠成小写。保留旧键，同时提供前端契约中的驼峰键。
+    @Select("SELECT type, COUNT(*) AS recordcount, SUM(pages) AS totalpages, " +
+            "COUNT(*) AS \"recordCount\", SUM(pages) AS \"totalPages\" " +
             "FROM mr_statistics " +
             "GROUP BY type " +
             "ORDER BY type")

@@ -78,9 +78,6 @@ public class StatisticsController {
                 page, size, keyword, bah, sjh, type, startDate, endDate, sortBy, sortOrder);
 
         PaginationUtils.validatePageParams(page, size);
-        if (size > 1000) {
-            size = 1000;
-        }
 
         String normalizedKeyword = normalize(keyword);
         String normalizedBah = normalize(bah);
@@ -103,14 +100,15 @@ public class StatisticsController {
                 normalizedSortBy,
                 normalizedSortOrder
         );
-        Long totalCount = statisticsService.getTotalCountByCondition(
-                normalizedKeyword,
-                normalizedBah,
-                normalizedSjh,
-                normalizedType,
-                normalizedStartDate,
-                normalizedEndDate
-        );
+        // 非首页空页可能越界，只有非空尾页或不足一页的首页能确定精确总数。
+        long totalCount;
+        if (statistics.size() < size && (page == 1 || !statistics.isEmpty())) {
+            totalCount = (page - 1L) * size + statistics.size();
+        } else {
+            totalCount = statisticsService.getTotalCountByCondition(
+                    normalizedKeyword, normalizedBah, normalizedSjh, normalizedType,
+                    normalizedStartDate, normalizedEndDate);
+        }
 
         PageResult<Statistics> pageResult = PageResult.of(statistics, totalCount, page, size);
         return Result.success(pageResult);
@@ -151,10 +149,24 @@ public class StatisticsController {
 
     @Operation(summary = "统计每个病案号的记录数和总页数")
     @GetMapping("/bah-summary")
-    public Result<List<BAHStatisticsDTO>> getBAHStatistics() {
+    public Result<List<BAHStatisticsDTO>> getBAHStatistics(
+            @Parameter(description = "页码从 1 开始，与 size 一起传入。两者均省略时兼容全量查询")
+            @RequestParam(required = false) String page,
+            @Parameter(description = "每页 1 至 1000 组")
+            @RequestParam(required = false) String size) {
         logger.info("统计每个病案号的记录数和总页数");
-        List<BAHStatisticsDTO> bahStats = statisticsService.getBAHStatistics();
-        return Result.success(bahStats);
+        if (page == null && size == null) {
+            return Result.success(statisticsService.getBAHStatistics());
+        }
+        int pageNumber;
+        int pageSize;
+        try {
+            pageNumber = Integer.parseInt(page);
+            pageSize = Integer.parseInt(size);
+        } catch (NumberFormatException invalid) {
+            throw new IllegalArgumentException("请同时提供有效的整数页码和每页大小");
+        }
+        return Result.success(statisticsService.getBAHStatisticsPage(pageNumber, pageSize));
     }
 
     @Operation(summary = "统计每个日期的记录数和总页数")
@@ -194,18 +206,21 @@ public class StatisticsController {
         return Result.success(dateStats);
     }
 
+    private Map<String, Object> buildTotalsResponse(String totalsKey) {
+        // Keep the distinct count at the response root without mutating the MyBatis result.
+        var totals = new HashMap<>(statisticsService.getTotalStatistics());
+        Map<String, Object> response = new HashMap<>();
+        response.put("uniqueBAHCount", totals.remove("uniqueBAHCount"));
+        response.put(totalsKey, totals);
+        return response;
+    }
+
     @Operation(summary = "获取总体统计信息")
     @GetMapping("/summary")
     public Result<Map<String, Object>> getTotalStatistics() {
         logger.info("获取总体统计信息");
 
-        Map<String, Object> summary = new HashMap<>();
-        Map<String, Object> totalStats = statisticsService.getTotalStatistics();
-        summary.put("total", totalStats);
-
-        Long uniqueBAHCount = statisticsService.getUniqueBAHCount();
-        summary.put("uniqueBAHCount", uniqueBAHCount);
-
+        Map<String, Object> summary = buildTotalsResponse("total");
         List<Map<String, Object>> typeStats = statisticsService.getTypeStatistics();
         summary.put("byType", typeStats);
 
@@ -225,12 +240,7 @@ public class StatisticsController {
     public Result<Map<String, Object>> getDashboardData() {
         logger.info("获取综合统计面板数据");
 
-        Map<String, Object> dashboard = new HashMap<>();
-
-        Map<String, Object> totalStats = statisticsService.getTotalStatistics();
-        dashboard.put("overview", totalStats);
-
-        dashboard.put("uniqueBAHCount", statisticsService.getUniqueBAHCount());
+        Map<String, Object> dashboard = buildTotalsResponse("overview");
 
         LocalDate thirtyDaysAgo = LocalDate.now().minusDays(30);
         List<DateStatisticsDTO> recentDateStats = statisticsService.getDateStatisticsByCondition(
@@ -270,7 +280,7 @@ public class StatisticsController {
         String normalizedStartDate = normalize(startDate);
         String normalizedEndDate = normalize(endDate);
 
-        Long expectedCount = statisticsService.getTotalCountByCondition(
+        Long expectedCount = statisticsService.getExportCount(
                 normalizedKeyword, normalizedBah, normalizedSjh,
                 normalizedType, normalizedStartDate, normalizedEndDate);
         if (expectedCount == null) {

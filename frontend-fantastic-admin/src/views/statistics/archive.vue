@@ -18,7 +18,6 @@ import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { canSelectArchiveCase, chooseArchiveCase } from '@/utils/archive-case-selection'
 import { ARCHIVE_PRINT_MAX_IMAGES, requireArchiveExportBlob, requireArchiveExportSize } from '@/utils/archive-export-budget'
-import { ARCHIVE_SELECTION_STORAGE_PREFIX } from '@/utils/archive-local-state'
 import { formatArchiveWatermarkTime, resolveArchiveWatermarkUserId } from '@/utils/archive-watermark'
 import useAuth from '@/utils/composables/useAuth'
 import { downloadBlob } from '@/utils/file-download'
@@ -52,6 +51,7 @@ import {
 } from './archive/composables/useArchiveLocalPreferences'
 import { useArchivePrint } from './archive/composables/useArchivePrint'
 import { useArchiveSelectedZip } from './archive/composables/useArchiveSelectedZip'
+import { useArchiveSelectionStorage } from './archive/composables/useArchiveSelectionStorage'
 import { useSelection } from './archive/composables/useSelection'
 import { buildTypeStats, TYPE_OPTION_MAP } from './archive/constants'
 import { archiveDownloadLabel, isJobRunning, pdfCompactLabel, pdfExportLabel, resolveExportButtonType } from './archive/utils/export-presentation'
@@ -268,14 +268,13 @@ async function handleSelectedZipAction() {
   }
 }
 
-const selectionStorageKey = computed(() => {
-  if (!images.value.length || !loadedImageQuery.value) { return '' }
-  const { bah, sjh } = loadedImageQuery.value
-  if (!bah && !sjh) {
-    return ''
-  }
-  return `${ARCHIVE_SELECTION_STORAGE_PREFIX}${bah || 'none'}:${sjh || 'none'}`
-})
+const { selectionStorageKey, forgetSelection } = useArchiveSelectionStorage(
+  images,
+  loadedImageQuery,
+  selectedIds,
+  keyOf,
+  () => archiveSettings.archiveRememberSelection,
+)
 
 function sanitizeParam(val: unknown): string {
   const value = Array.isArray(val) ? val[0] : val
@@ -350,43 +349,6 @@ function handleRuntimeSettingsUpdated(event: Event) {
   const settings = (event as CustomEvent<EffectiveSystemSettings>).detail
   if (settings) {
     applyArchiveSettings(settings, viewModeRevision === 0)
-  }
-}
-
-let restoredSelection: Set<string> | undefined
-function restoreSelection() {
-  const key = selectionStorageKey.value
-  if (!archiveSettings.archiveRememberSelection || !key || !images.value.length) {
-    selectedIds.value = new Set()
-    return
-  }
-
-  try {
-    const raw = localStorage.getItem(key)
-    const stored = raw ? JSON.parse(raw) as string[] : []
-    const validKeys = new Set(images.value.map(keyOf))
-    selectedIds.value = new Set(stored.filter(item => validKeys.has(item)))
-  }
-  catch {
-    selectedIds.value = new Set()
-  }
-  // Restoring a selection is a read, even when the saved value was unavailable.
-  restoredSelection = selectedIds.value
-}
-
-function persistSelection() {
-  const restoring = selectedIds.value === restoredSelection
-  restoredSelection = undefined
-  if (restoring) { return }
-  const key = selectionStorageKey.value
-  if (!archiveSettings.archiveRememberSelection || !key) {
-    return
-  }
-  try {
-    localStorage.setItem(key, JSON.stringify([...selectedIds.value]))
-  }
-  catch {
-    // 存储不可用时不影响当前选择操作。
   }
 }
 
@@ -615,10 +577,7 @@ async function handleSearch() {
 }
 
 async function handleRefresh() {
-  const selectionKey = selectionStorageKey.value
-  if (selectionKey) {
-    localStorage.removeItem(selectionKey)
-  }
+  forgetSelection()
   selectedIds.value = new Set()
   await syncSearchFromRoute(true)
 }
@@ -1083,19 +1042,7 @@ watch(
 
 watch([() => route.query.page, () => route.query.type], applyPositionFromRoute)
 
-watch(
-  [images, selectionStorageKey, () => archiveSettings.archiveRememberSelection],
-  () => nextTick(restoreSelection),
-)
-
-watch(selectedIds, persistSelection)
 watch([selectionStorageKey, showSelectionStatus, () => userStore.sessionEpoch, () => userStore.isSessionVerified], () => { clearUndo(); dismissSelectionMessage() }, { flush: 'sync' })
-
-watch(() => archiveSettings.archiveRememberSelection, (enabled) => {
-  if (!enabled && selectionStorageKey.value) {
-    localStorage.removeItem(selectionStorageKey.value)
-  }
-})
 
 onMounted(() => {
   document.body.classList.add('archive-immersive')
@@ -1818,11 +1765,11 @@ onUnmounted(() => {
 }
 
 .viewer-layout::before {
-  inset-inline-start: 0;
+  left: 0;
 }
 
 .viewer-layout::after {
-  inset-inline-end: 0;
+  right: 0;
 }
 
 @media (max-width: 1100px) {

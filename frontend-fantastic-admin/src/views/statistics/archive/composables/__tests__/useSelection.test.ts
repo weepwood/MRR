@@ -3,6 +3,16 @@ import { computed, nextTick, ref } from 'vue'
 import { useSelection } from '../useSelection'
 
 describe('useSelection', () => {
+  it('skips indexing every page on an empty selection', async () => {
+    let reads = 0
+    const images = ref<{ id: number }[]>([])
+    const selection = useSelection(computed(() => images.value))
+    images.value = Array.from({ length: 1000 }, (_, index) => ({ get id() { reads++; return index + 1 } }))
+    await nextTick()
+    expect(selection.selectedCount.value).toBe(0)
+    expect(reads).toBe(0)
+  })
+
   it('toggles a group of images without clearing selections from other groups', () => {
     const images = ref([{ id: 1 }, { id: 2 }, { id: 3 }])
     const selection = useSelection(computed(() => images.value))

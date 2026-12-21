@@ -108,6 +108,7 @@ export function useSelection<T extends Selectable>(validItems: ComputedRef<T[]>)
 
   watch(validItems, () => {
     clearUndo()
+    if (!selectedIds.value.size) { return }
     const validKeys = new Set(validItems.value.map(keyOf))
     const filtered = new Set([...selectedIds.value].filter(k => validKeys.has(k)))
     if (filtered.size !== selectedIds.value.size) {

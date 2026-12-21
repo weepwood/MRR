@@ -31,8 +31,9 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -70,7 +71,7 @@ public class DeploymentReadinessService {
     private final OssService ossService;
     private final SystemSettingService systemSettingService;
     private final HttpClient httpClient;
-    private final ExecutorService ossHealthExecutor;
+    private final ThreadPoolExecutor ossHealthExecutor;
     private final long minimumFreeBytes;
     private final long maximumBackupAgeHours;
     private final long ossHealthTimeoutSeconds;
@@ -118,11 +119,13 @@ public class DeploymentReadinessService {
                 .connectTimeout(Duration.ofSeconds(2))
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
-        this.ossHealthExecutor = Executors.newSingleThreadExecutor(task -> {
-            Thread thread = new Thread(task, "mrr-oss-readiness");
-            thread.setDaemon(true);
-            return thread;
-        });
+        // SDK 调用可能忽略中断。限制等待队列，取消时清除尚未开始的探测。
+        this.ossHealthExecutor = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(1), task -> {
+                    Thread thread = new Thread(task, "mrr-oss-readiness");
+                    thread.setDaemon(true);
+                    return thread;
+                });
     }
 
     /**
@@ -485,9 +488,13 @@ public class DeploymentReadinessService {
 
     private Map<String, Object> checkOss() {
         boolean ossPreferred = "oss".equalsIgnoreCase(imageUrlService.getEffectiveImageSource());
-        Future<Boolean> future = ossHealthExecutor.submit(
-                () -> ossService.browseObjects("medical-records/", null, 1).isConfigured()
-        );
+        Future<Boolean> future;
+        try {
+            future = ossHealthExecutor.submit(
+                    () -> ossService.browseObjects("medical-records/", null, 1).isConfigured());
+        } catch (RejectedExecutionException rejected) {
+            return failed("oss", "OSS 连接", ossPreferred ? "CRITICAL" : "WARNING", rejected);
+        }
         try {
             boolean available = future.get(ossHealthTimeoutSeconds, TimeUnit.SECONDS);
             boolean passed = available || !ossPreferred;
@@ -500,7 +507,6 @@ public class DeploymentReadinessService {
                     Map.of("preferred", ossPreferred, "available", available)
             );
         } catch (TimeoutException exception) {
-            future.cancel(true);
             return check(
                     "oss",
                     "OSS 连接",
@@ -509,9 +515,15 @@ public class DeploymentReadinessService {
                     "OSS 健康检查超时",
                     Map.of("preferred", ossPreferred, "timeoutSeconds", ossHealthTimeoutSeconds)
             );
-        } catch (Exception exception) {
-            future.cancel(true);
-            return failed("oss", "OSS 连接", ossPreferred ? "CRITICAL" : "WARNING", exception);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return failed("oss", "OSS 连接", ossPreferred ? "CRITICAL" : "WARNING", interrupted);
+        } catch (java.util.concurrent.ExecutionException failure) {
+            return failed("oss", "OSS 连接", ossPreferred ? "CRITICAL" : "WARNING", failure);
+        } finally {
+            if (future.cancel(true)) {
+                ossHealthExecutor.purge();
+            }
         }
     }
 

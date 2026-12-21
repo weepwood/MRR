@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -73,13 +74,21 @@ public class IntegrityDiagnosticsService {
         if (!refreshing.compareAndSet(false, true)) {
             return false;
         }
-        refreshExecutor.execute(this::refreshSnapshot);
-        return true;
+        try {
+            refreshExecutor.execute(this::refreshSnapshot);
+            return true;
+        } catch (RejectedExecutionException rejected) {
+            refreshing.set(false);
+            return false;
+        }
     }
 
     @PreDestroy
     public void shutdown() {
-        refreshExecutor.shutdownNow();
+        // 未启动的刷新不会进入 refreshSnapshot 的 finally，运行中的任务仍自行清理。
+        if (!refreshExecutor.shutdownNow().isEmpty()) {
+            refreshing.set(false);
+        }
     }
 
     private void refreshSnapshot() {

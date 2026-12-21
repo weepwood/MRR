@@ -11,6 +11,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.Instant;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import org.springframework.test.util.ReflectionTestUtils;
+import static org.mockito.Mockito.when;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -19,6 +24,64 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 class DeploymentReadinessServiceTest {
+
+    private static DeploymentReadinessService readiness(OssService oss) {
+        var source = mock(ImageUrlService.class);
+        when(source.getEffectiveImageSource()).thenReturn("oss");
+        return new DeploymentReadinessService(mock(JdbcTemplate.class), mock(Flyway.class), new ImageProperties(),
+                new ArchiveExportProperties(), source, oss, mock(SystemSettingService.class), 0, 48, 1, 1000000);
+    }
+
+    @Test
+    void stalledProbeCannotAccumulateCancelledTasksAndRecovers() throws Exception {
+        var release = new CountDownLatch(1);
+        var entered = new CountDownLatch(1);
+        var oss = mock(OssService.class);
+        var healthy = new com.zjcxph.imgapi.dto.resp.OssBrowserPageDTO();
+        healthy.setConfigured(true);
+        when(oss.browseObjects("medical-records/", null, 1)).thenAnswer(call -> {
+            entered.countDown();
+            // Simulate an SDK call which does not return on interrupt.
+            while (release.getCount() != 0) {
+                try { release.await(); } catch (InterruptedException ignored) { /* wait for explicit release */ }
+            }
+            return healthy;
+        });
+        var service = readiness(oss);
+        try {
+            var first = (Map<?, ?>) ReflectionTestUtils.invokeMethod(service, "checkOss");
+            assertTrue(entered.await(1, TimeUnit.SECONDS));
+            assertEquals(false, first.get("passed"));
+            assertEquals("CRITICAL", first.get("severity"));
+            var retry = (Map<?, ?>) ReflectionTestUtils.invokeMethod(service, "checkOss");
+            assertEquals(false, retry.get("passed"));
+            var pool = (ThreadPoolExecutor) ReflectionTestUtils.getField(service, "ossHealthExecutor");
+            assertTrue(pool.getQueue().isEmpty());
+            release.countDown();
+            assertEquals(true, ((Map<?, ?>) ReflectionTestUtils.invokeMethod(service, "checkOss")).get("passed"));
+        } finally {
+            release.countDown();
+            service.shutdown();
+        }
+    }
+
+    @Test
+    void interruptedProbePreservesCallerInterrupt() {
+        var oss = mock(OssService.class);
+        var service = readiness(oss);
+        var release = new CountDownLatch(1);
+        when(oss.browseObjects("medical-records/", null, 1)).thenAnswer(call -> { release.await(); return null; });
+        try {
+            Thread.currentThread().interrupt();
+            var result = (Map<?, ?>) ReflectionTestUtils.invokeMethod(service, "checkOss");
+            assertTrue(Thread.interrupted());
+            assertEquals(false, result.get("passed"));
+        } finally {
+            Thread.interrupted();
+            release.countDown();
+            service.shutdown();
+        }
+    }
 
     @Test
     void databaseExceptionTextIsNotExposedInReadiness() {

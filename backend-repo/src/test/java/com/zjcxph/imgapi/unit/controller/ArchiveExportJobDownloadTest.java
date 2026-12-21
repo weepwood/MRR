@@ -170,4 +170,28 @@ class ArchiveExportJobDownloadTest {
         readOnly.getBody().writeTo(new ByteArrayOutputStream());
         verify(repository, times(2)).recordDownload("job");
     }
+
+    @Test
+    void headReturnsRangeMetadataWithoutSchedulingTransferOrCountingDownload() throws Exception {
+        var service = mock(ArchiveExportJobService.class);
+        var session = new AuthSession();
+        session.setId(1L);
+        session.setPermissions(List.of("record:download"));
+        var job = new ArchiveExportJob();
+        job.setFormat("ZIP");
+        job.setFileName("synthetic.zip");
+        var lease = mock(com.zjcxph.imgapi.service.impl.ArchiveExportTempFileManager.DownloadLease.class);
+        when(lease.length()).thenReturn(4L);
+        when(service.requireOwned(session, "job")).thenReturn(job);
+        when(service.openDownload(session, "job")).thenReturn(lease);
+        var request = new MockHttpServletRequest("HEAD", "/download");
+        request.setAttribute(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE, session);
+        var response = new ArchiveExportJobController(service, mock(DeploymentReadinessService.class))
+                .download("job", "bytes=1-2", request);
+        assertThat(response.getStatusCode().value()).isEqualTo(206);
+        assertThat(response.getHeaders().getContentLength()).isEqualTo(2L);
+        assertThat(response.getBody()).isNull();
+        verify(service, never()).recordDownloadAttempt(anyString());
+        verify(lease).close();
+    }
 }

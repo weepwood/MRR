@@ -268,3 +268,28 @@ describe('useArchiveExportJob', () => {
     expect(api.cancelArchiveExportJob).not.toHaveBeenCalled()
   })
 })
+
+describe('取消与生成并发', () => {
+  it.each([true, false])('取消时任务已完成，直接返回终态为 %s，保留手动下载', async (direct) => {
+    vi.useFakeTimers()
+    vi.clearAllMocks()
+    const scope = effectScope()
+    try {
+      const task = scope.run(() => useArchiveExportJob('PDF'))!
+      api.createArchiveExportJob.mockResolvedValue({ data: job('late', 'PROCESSING') })
+      api.cancelArchiveExportJob.mockResolvedValue({ data: job('late', direct ? 'SUCCESS' : 'PROCESSING') })
+      api.getArchiveExportJob.mockResolvedValue({ data: job('late', 'SUCCESS') })
+      await task.start({ format: 'PDF', ids: [1, 2] })
+      await task.cancel()
+      await vi.advanceTimersByTimeAsync(600)
+      expect(task.job.value?.status).toBe('SUCCESS')
+      expect(task.cancelling.value).toBe(false)
+      expect(exportDownload.downloadExportJobToBrowser).not.toHaveBeenCalled()
+      expect(message.warning).toHaveBeenCalledWith('导出文件已生成，未自动下载，可按需手动下载')
+    }
+    finally {
+      scope.stop()
+      vi.useRealTimers()
+    }
+  })
+})

@@ -150,6 +150,10 @@ public class ArchiveExportJobController {
                     : ResponseEntity.status(HttpStatus.PARTIAL_CONTENT), disposition, job, etag);
             if (range != null) builder.header(HttpHeaders.CONTENT_RANGE,
                     "bytes " + range.start() + "-" + range.end() + "/" + total);
+            // HEAD 只核对表示和区间，不进入异步传输，也不计为下载尝试。
+            if ("HEAD".equalsIgnoreCase(request.getMethod())) {
+                return builder.contentType(contentType).contentLength(length).build();
+            }
             if (!readinessService.isReadOnly()) {
                 jobService.recordDownloadAttempt(id);
             }

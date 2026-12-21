@@ -9,7 +9,7 @@ const api = vi.hoisted(() => ({
   cancelArchiveExportJob: vi.fn(),
   downloadArchiveExportJob: vi.fn(),
 }))
-const message = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }))
+const message = vi.hoisted(() => ({ warning: vi.fn(), success: vi.fn(), error: vi.fn(), info: vi.fn() }))
 vi.mock('@/api/modules/archive-export', () => api)
 vi.mock('element-plus', () => ({ ElMessage: message }))
 
@@ -122,7 +122,7 @@ describe('任务下载与当前页面操作绑定', () => {
     expect(message.success).toHaveBeenCalledTimes(1)
   })
 
-  it.each([true, false])('并发旧轮询在自动下载完成前后返回SUCCESS都不重复下载：%s', async (beforeDownload) => {
+  it.each([true, false])('取消已受理，旧轮询在手动下载前后返回SUCCESS都不重复下载：%s', async (beforeDownload) => {
     const oldPoll = deferred<{ data: ReturnType<typeof job> }>()
     const blob = deferred<Blob>()
     api.createArchiveExportJob.mockResolvedValue({ data: job('current', 'PENDING') })
@@ -134,8 +134,10 @@ describe('任务下载与当前页面操作绑定', () => {
     await vi.advanceTimersByTimeAsync(500)
     await task.cancel()
     await vi.advanceTimersByTimeAsync(500)
-    expect(api.downloadArchiveExportJob).toHaveBeenCalledTimes(1)
+    expect(api.downloadArchiveExportJob).not.toHaveBeenCalled()
+    expect(message.warning).toHaveBeenCalledOnce()
     const manual = task.download()
+    expect(api.downloadArchiveExportJob).toHaveBeenCalledTimes(1)
     if (beforeDownload) {
       oldPoll.resolve({ data: job('current') })
       await vi.advanceTimersByTimeAsync(0)

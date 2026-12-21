@@ -23,6 +23,7 @@ import AppLoading from '@/components/AppLoading/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import { useLayoutWidth } from '@/composables/useLayoutWidth'
 import { useUserStore } from '@/store/modules/user'
 import { formatDateTime as formatDate, formatDurationSeconds, formatFileSize } from '@/utils/display-format'
 import { hasPermission } from '@/utils/session'
@@ -33,6 +34,15 @@ import CurrentSystemPanel from './CurrentSystemPanel.vue'
 
 defineOptions({ name: 'MonitoringPage' })
 const emit = defineEmits<{ beforeFirstSnapshot: [] }>()
+
+// 观察占满内容列的摘要，仅跨越断点时更新布局，兼容没有容器查询的浏览器。
+const summaryRoot = ref<HTMLElement>()
+const summaryWidth = useLayoutWidth(summaryRoot)
+const layout = computed(() => {
+  const width = summaryWidth.value
+  if (width >= 800) { return 'wide' }
+  return width > 0 && width <= 510 ? 'compact' : 'regular'
+})
 
 function emptyDatabase(): DatabaseOverview {
   return {
@@ -430,7 +440,7 @@ onUnmounted(pause)
 </script>
 
 <template>
-  <MrrPageShell class="monitoring-page">
+  <MrrPageShell class="monitoring-page" :data-layout="layout">
     <MrrPageHeader
       title="系统与数据库监控"
       :description="refreshDescription"
@@ -456,7 +466,7 @@ onUnmounted(pause)
       :closable="false"
       show-icon
     />
-    <section aria-label="监控摘要与诊断入口" class="monitor-summary mrr-metric-grid mrr-metric-grid--compact mrr-metric-grid--four mrr-metric-grid--mobile-compact">
+    <section ref="summaryRoot" aria-label="监控摘要与诊断入口" class="monitor-summary mrr-metric-grid mrr-metric-grid--compact mrr-metric-grid--four mrr-metric-grid--mobile-compact">
       <MrrMetricCard
         v-for="item in summaryCards"
         :key="item.label"
@@ -663,10 +673,6 @@ onUnmounted(pause)
   color: var(--mrr-muted-foreground);
 }
 
-.monitoring-page {
-  container: monitor / inline-size;
-}
-
 .monitor-summary {
   --mrr-summary-min-height: 78px;
 
@@ -789,7 +795,7 @@ onUnmounted(pause)
   margin-bottom: var(--mrr-space-4);
 }
 
-@container monitor (min-width: 800px) {
+.monitoring-page[data-layout="wide"] {
   .monitor-summary {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -803,7 +809,7 @@ onUnmounted(pause)
   }
 }
 
-@container monitor (max-width: 510px) {
+.monitoring-page[data-layout="compact"] {
   .monitor-facts,
   .progress-grid {
     grid-template-columns: minmax(0, 1fr);

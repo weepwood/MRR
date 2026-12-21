@@ -11,8 +11,8 @@ export function getStatisticsList(params: {
   endDate?: string
   sortBy?: string
   sortOrder?: string
-}) {
-  return getRequest<PaginatedResult<StatisticsRecord>>('/api/v1/statistics', { params })
+}, signal?: AbortSignal) {
+  return getRequest<PaginatedResult<StatisticsRecord>>('/api/v1/statistics', { params, signal })
 }
 
 /** GET /api/v1/statistics/summary — 获取总体统计信息 */
@@ -21,8 +21,8 @@ export function getStatisticsSummary(signal?: AbortSignal) {
 }
 
 /** GET /api/v1/statistics/date-summary — 统计每个日期的记录数和总页数 */
-export function getStatisticsDateSummary() {
-  return getRequest<DateStatistics[]>('/api/v1/statistics/date-summary')
+export function getStatisticsDateSummary(signal?: AbortSignal) {
+  return getRequest<DateStatistics[]>('/api/v1/statistics/date-summary', { signal })
 }
 
 /** GET /api/v1/statistics/dashboard — 获取综合统计面板数据 */
@@ -46,8 +46,8 @@ export function getBAHStatistics() {
 }
 
 /** GET /api/v1/statistics/type-summary — 按类型统计 */
-export function getTypeStatistics() {
-  return getRequest<TypeStatistics[]>('/api/v1/statistics/type-summary')
+export function getTypeStatistics(signal?: AbortSignal) {
+  return getRequest<TypeStatistics[]>('/api/v1/statistics/type-summary', { signal })
 }
 
 /** GET /api/v1/statistics/date-summary/condition — 按条件统计每日数据 */

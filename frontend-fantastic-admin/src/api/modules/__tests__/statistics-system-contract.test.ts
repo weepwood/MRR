@@ -17,25 +17,25 @@ describe('统计和运维 API 请求契约', () => {
     const params = { page: 2, size: 20, type: 'synthetic', sortBy: 'date', sortOrder: 'desc' }
     const signal = new AbortController().signal
     const dateFilter = { startDate: '2026-01-01', endDate: '2026-01-31', type: 'synthetic' }
-    statistics.getStatisticsList(params)
+    statistics.getStatisticsList(params, signal)
     statistics.getStatisticsSummary(signal)
-    statistics.getStatisticsDateSummary()
+    statistics.getStatisticsDateSummary(signal)
     statistics.getDashboardData()
     statistics.getStatisticsByBah('000123')
     statistics.getStatisticsByDate('2026-01-01')
     statistics.getBAHStatistics()
-    statistics.getTypeStatistics()
+    statistics.getTypeStatistics(signal)
     statistics.getDateSummaryByCondition(dateFilter)
     statistics.getDepartments()
     expect(http.getRequest.mock.calls).toEqual([
-      ['/api/v1/statistics', { params }],
+      ['/api/v1/statistics', { params, signal }],
       ['/api/v1/statistics/summary', { signal }],
-      ['/api/v1/statistics/date-summary'],
+      ['/api/v1/statistics/date-summary', { signal }],
       ['/api/v1/statistics/dashboard'],
       ['/api/v1/statistics/bah/000123'],
       ['/api/v1/statistics/date/2026-01-01'],
       ['/api/v1/statistics/bah-summary'],
-      ['/api/v1/statistics/type-summary'],
+      ['/api/v1/statistics/type-summary', { signal }],
       ['/api/v1/statistics/date-summary/condition', { params: dateFilter }],
       ['/api/v1/statistics/departments'],
     ])

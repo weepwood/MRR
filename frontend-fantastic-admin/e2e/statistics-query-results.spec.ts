@@ -28,12 +28,12 @@ async function statsRepro(page: Page) {
   await expect.poll(() => Boolean(pending)).toBe(true)
   await expect(table.getByText('SYN-BASE', { exact: true })).toBeVisible()
   await expect(page.locator('.mrr-data-table-panel__content')).toHaveAttribute('aria-busy', 'true')
+  const aborted = page.waitForEvent('requestfailed', request => request === pending!.request())
   await filter.fill('NEW')
   await filter.press('Enter')
   await expect(table.getByText('SYN-NEW', { exact: true })).toBeVisible()
-  const oldResponse = page.waitForResponse(response => new URL(response.url()).searchParams.get('keyword') === 'OLD')
   await pending!.fulfill(payload('OLD'))
-  await (await oldResponse).finished()
+  expect((await aborted).failure()?.errorText).toContain('ERR_ABORTED')
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   await expect(table.getByText('SYN-NEW', { exact: true })).toBeVisible()
   await expect(table.getByText('SYN-OLD', { exact: true })).toHaveCount(0)
@@ -88,11 +88,11 @@ test('病案类型失败可独立重试，不清空明细和筛选、不请求�
   let attempts = 0
   const requests: string[] = []
   page.on('request', req => requests.push(new URL(req.url()).pathname))
-  await page.route('**/api/v1/statistics/summary', (route) => {
+  await page.route('**/api/v1/statistics/type-summary', (route) => {
     if (++attempts === 1) {
       return route.fulfill({ status: 503, json: { code: 503, message: '合成类型查询失败' } })
     }
-    return route.fulfill(ok({ byType: [{ type: '合成病案' }] }))
+    return route.fulfill(ok([{ type: '合成病案' }]))
   })
   await page.route(/\/api\/v1\/statistics(?:\?|$)/, route => route.fulfill(ok({ list: [{ id: 41, bah: 'SYN-BASE' }], total: 1, page: 1, size: 100 })))
   await page.goto('/statistics-archives')
@@ -106,6 +106,7 @@ test('病案类型失败可独立重试，不清空明细和筛选、不请求�
   await expect(keyword).toHaveValue('SYN-DRAFT')
   await expect(row).toBeVisible()
   expect(attempts).toBe(2)
+  expect(requests.some(path => path.endsWith('/api/v1/statistics/summary'))).toBe(false)
   expect(requests.filter(path => path.endsWith('/api/v1/statistics'))).toHaveLength(1)
   expect(requests.some(path => path.endsWith('/api/v1/statistics/date-summary'))).toBe(false)
 })

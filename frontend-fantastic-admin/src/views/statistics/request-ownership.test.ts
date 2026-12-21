@@ -1,7 +1,7 @@
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
-import { exportStatisticsCsv, getStatisticsDateSummary, getStatisticsList, getStatisticsSummary } from '@/api/modules/statistics'
+import { exportStatisticsCsv, getStatisticsDateSummary, getStatisticsList, getStatisticsSummary, getTypeStatistics } from '@/api/modules/statistics'
 import { clearListFilterCache } from '@/composables/useListFilterCache'
 import ArchiveData from './ArchiveData.vue'
 import Page from './index.vue'
@@ -10,7 +10,7 @@ const { store, message } = vi.hoisted(() => ({ store: { current: undefined as un
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => store.current }))
 vi.mock('@/utils/composables/useAuth', () => ({ default: () => ({ auth: () => store.current.allowed }) }))
 vi.mock('element-plus', async importOriginal => ({ ...await importOriginal<typeof import('element-plus')>(), ElMessage: message }))
-vi.mock('@/api/modules/statistics', () => ({ getStatisticsSummary: vi.fn(), getStatisticsDateSummary: vi.fn(), getStatisticsList: vi.fn(), exportStatisticsCsv: vi.fn() }))
+vi.mock('@/api/modules/statistics', () => ({ getStatisticsSummary: vi.fn(), getTypeStatistics: vi.fn(), getStatisticsDateSummary: vi.fn(), getStatisticsList: vi.fn(), exportStatisticsCsv: vi.fn() }))
 vi.mock('@/components/charts', () => ({ MrrChartCard: {}, MrrDualAxisChart: {} }))
 
 function deferred<T>() {
@@ -51,6 +51,7 @@ beforeEach(() => {
   })
   clearListFilterCache()
   store.current = reactive({ sessionEpoch: 1, isSessionVerified: true, allowed: true })
+  vi.mocked(getTypeStatistics).mockReset().mockResolvedValue({ data: [] } as Awaited<ReturnType<typeof getTypeStatistics>>)
   vi.mocked(getStatisticsSummary).mockReset().mockResolvedValue(summary(1))
   vi.mocked(getStatisticsDateSummary).mockReset().mockResolvedValue({ data: [] } as Awaited<ReturnType<typeof getStatisticsDateSummary>>)
   vi.mocked(getStatisticsList).mockReset().mockResolvedValue(list(1))
@@ -59,6 +60,20 @@ beforeEach(() => {
 afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 describe('统计页请求归属', () => {
+  it('类型筛选只请求分组，刷新列表只中止上一次列表查询', async () => {
+    const rows = deferred<List>()
+    vi.mocked(getStatisticsList).mockReturnValueOnce(rows.promise)
+    const { vm } = await setup()
+    expect(getStatisticsSummary).not.toHaveBeenCalled()
+    expect(getTypeStatistics).toHaveBeenCalledOnce()
+    await vm.loadStatisticsList()
+    expect(vi.mocked(getStatisticsList).mock.calls[0][1]?.aborted).toBe(true)
+    expect(vi.mocked(getStatisticsList).mock.calls[1][1]?.aborted).toBe(false)
+    expect(vi.mocked(getTypeStatistics).mock.calls[0][0]?.aborted).toBe(false)
+    rows.resolve(list(7))
+    await flushPromises()
+    expect(vm.statisticsListData.list).toEqual([{ id: 1 }])
+  })
   it('概览失败可单独重试，不触发病案列表请求', async () => {
     vi.mocked(getStatisticsDateSummary).mockRejectedValueOnce(new Error('synthetic'))
     const { vm } = await setup(Page)
@@ -75,6 +90,9 @@ describe('统计页请求归属', () => {
     vi.mocked(getStatisticsSummary).mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise)
     const a = vm.loadOverview()
     const b = vm.loadOverview()
+    const previous = vi.mocked(getStatisticsSummary).mock.calls[1][0]
+    expect(previous?.aborted).toBe(true)
+    expect(vi.mocked(getStatisticsDateSummary).mock.calls[1][0]).toBe(previous)
     old.resolve(summary(2))
     await a
     expect(vm.overviewLoading).toBe(true)

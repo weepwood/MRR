@@ -112,8 +112,8 @@ const {
 } = useTableActionLayout(archiveActions.length, 1)
 
 let resizeObserver: ResizeObserver | null = null
-let archiveListRequestId = 0
-let summaryRequestId = 0
+let archiveListRequest: AbortController | undefined
+let summaryRequest: AbortController | undefined
 let exportRequestId = 0
 let activationId = 0
 let isPageActive = false
@@ -227,10 +227,12 @@ function tableIndex(index: number) {
 async function loadSummary() {
   if (!isCurrentPage()) { return }
   summaryObserved.value = false
-  const requestId = ++summaryRequestId
-  const current = () => isCurrentPage() && requestId === summaryRequestId
+  summaryRequest?.abort()
+  summaryRequest = new AbortController()
+  const { signal } = summaryRequest
+  const current = () => isCurrentPage() && !signal.aborted
   try {
-    const res = await getStatisticsSummary()
+    const res = await getStatisticsSummary(signal)
     if (current()) {
       summaryData.value = res.data ?? { byType: [], total: {} }
       summaryObserved.value = !!res.data
@@ -274,12 +276,14 @@ async function loadArchiveList() {
   if (!isCurrentPage()) { return }
   listObserved.value = false
   observedListTotal.value = null
-  const requestId = ++archiveListRequestId
-  const current = () => isCurrentPage() && requestId === archiveListRequestId
+  archiveListRequest?.abort()
+  archiveListRequest = new AbortController()
+  const { signal } = archiveListRequest
+  const current = () => isCurrentPage() && !signal.aborted
   loading.value = true
   error.value = ''
   try {
-    const res = await getStatisticsList(buildQueryParams())
+    const res = await getStatisticsList(buildQueryParams(), signal)
     if (!current()) {
       return
     }
@@ -461,8 +465,8 @@ function stopArchiveResizeObserver() {
 
 function invalidateRequests() {
   activationId++
-  archiveListRequestId++
-  summaryRequestId++
+  archiveListRequest?.abort()
+  summaryRequest?.abort()
   exportRequestId++
   loading.value = false
   exportLoading.value = false

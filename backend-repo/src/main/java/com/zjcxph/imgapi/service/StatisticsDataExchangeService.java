@@ -17,7 +17,7 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -83,8 +83,8 @@ public class StatisticsDataExchangeService {
             return report.rejected(0, 0, 0);
         }
 
-        LinkedHashMap<String, StatisticsImportRow> uniqueRows = new LinkedHashMap<>();
-        Map<String, String> sjhFingerprints = new LinkedHashMap<>();
+        LinkedHashMap<Registration, StatisticsImportRow> uniqueRows = new LinkedHashMap<>();
+        Map<String, Registration> registrationsByShelf = new HashMap<>();
         int totalRows = 0;
         int fileDuplicateRows = 0;
 
@@ -103,30 +103,23 @@ public class StatisticsDataExchangeService {
                 continue;
             }
 
-            String fingerprint = row.fingerprint();
-            if (row.sjh() != null) {
-                String existingFingerprint = sjhFingerprints.putIfAbsent(row.sjh(), fingerprint);
-                if (existingFingerprint != null && !existingFingerprint.equals(fingerprint)) {
-                    errors.add(
-                            sourceRow.rowNumber(),
-                            "sjh",
-                            "同一上架号在文件中对应多组不同数据",
-                            row.sjh()
-                    );
+            Registration registration = row.registration();
+            String shelf = registration.sjh();
+            if (shelf != null) {
+                Registration existing = registrationsByShelf.putIfAbsent(shelf, registration);
+                if (existing != null && !existing.equals(registration)) {
+                    errors.add(sourceRow.rowNumber(), "sjh", "同一上架号在文件中对应多组不同数据", shelf);
                     continue;
                 }
             }
-
-            if (uniqueRows.containsKey(fingerprint)) {
+            if (uniqueRows.putIfAbsent(registration, row) != null) {
                 fileDuplicateRows++;
-            } else {
-                uniqueRows.put(fingerprint, row);
             }
         }
 
         if (!errors.hasErrors()) {
             ArchiveImportClaimCheck.validate(uniqueRows.values().stream()
-                    .map(r -> new ArchiveImportClaimCheck.Claim(r.sourceRow(), r.bah(), r.sjh())).toList(), errors);
+                    .map(r -> new ArchiveImportClaimCheck.Claim(r.sourceRow(), r.registration().bah(), r.registration().sjh())).toList(), errors);
         }
         if (errors.hasErrors()) {
             return report.rejected(totalRows, uniqueRows.size(), fileDuplicateRows);
@@ -198,20 +191,9 @@ public class StatisticsDataExchangeService {
         if (errors.size() > before) {
             return null;
         }
-        return new StatisticsImportRow(
-                rowNumber,
-                bah,
-                cid,
-                openerNo,
-                archiveDate,
-                type == null ? "未扫描" : type,
-                pages,
-                sjh,
-                patientName,
-                inpatientDepartment,
-                patientId,
-                dischargeDate
-        );
+        return new StatisticsImportRow(rowNumber, new Registration(
+                bah, cid, openerNo, archiveDate, type == null ? "未扫描" : type,
+                pages, sjh, patientName, inpatientDepartment, patientId, dischargeDate));
     }
 
     // The legacy trigger republishes all non-null fields, even on a one-column edit.
@@ -295,17 +277,13 @@ public class StatisticsDataExchangeService {
                         insert into pg_temp.mrr_statistics_import_stage
                         (source_row, bah, cid, openerno, archive_date, archive_type, pages, sjh,
                          patientname, inpatientdepartment, patientid, dischargedate)
-                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        values (?, app.normalize_medical_record_code(?), ?, ?, ?, ?, ?,
+                                app.normalize_medical_record_code(?), ?, ?, ?, ?)
                         """,
                 rows,
                 JDBC_BATCH_SIZE,
                 this::bindRow
         );
-        jdbcTemplate.update("""
-                update pg_temp.mrr_statistics_import_stage
-                set bah = app.normalize_medical_record_code(bah),
-                    sjh = app.normalize_medical_record_code(sjh)
-                """);
 
         ArchiveImportClaimCheck.validateExisting(jdbcTemplate, ArchiveImportClaimCheck.Stage.STATISTICS, dryRun, errors);
         if (errors.hasErrors()) return new ImportOutcome(0, 0, 0);
@@ -417,17 +395,18 @@ public class StatisticsDataExchangeService {
 
     private void bindRow(PreparedStatement statement, StatisticsImportRow row) throws SQLException {
         statement.setInt(1, row.sourceRow());
-        statement.setString(2, row.bah());
-        statement.setString(3, row.cid());
-        statement.setString(4, row.openerNo());
-        statement.setObject(5, row.archiveDate());
-        statement.setString(6, row.type());
-        statement.setObject(7, row.pages());
-        statement.setString(8, row.sjh());
-        statement.setString(9, row.patientName());
-        statement.setString(10, row.inpatientDepartment());
-        statement.setString(11, row.patientId());
-        statement.setObject(12, row.dischargeDate());
+        Registration data = row.registration();
+        statement.setString(2, data.bah());
+        statement.setString(3, data.cid());
+        statement.setString(4, data.openerNo());
+        statement.setObject(5, data.archiveDate());
+        statement.setString(6, data.type());
+        statement.setObject(7, data.pages());
+        statement.setString(8, data.sjh());
+        statement.setString(9, data.patientName());
+        statement.setString(10, data.inpatientDepartment());
+        statement.setString(11, data.patientId());
+        statement.setObject(12, data.dischargeDate());
     }
 
     private int queryCount(String sql) {
@@ -438,8 +417,10 @@ public class StatisticsDataExchangeService {
     private record ImportOutcome(int insertedRows, int updatedRows, int databaseDuplicateRows) {
     }
 
-    private record StatisticsImportRow(
-            int sourceRow,
+    private record StatisticsImportRow(int sourceRow, Registration registration) {}
+
+    // 以字段值去重，保留首行行号。文本中出现分隔字符也不会混淆字段边界。
+    private record Registration(
             String bah,
             String cid,
             String openerNo,
@@ -452,20 +433,5 @@ public class StatisticsDataExchangeService {
             String patientId,
             LocalDate dischargeDate
     ) {
-        String fingerprint() {
-            return String.join("\u0001", Arrays.asList(
-                    DataExchangeImportSupport.value(bah),
-                    DataExchangeImportSupport.value(cid),
-                    DataExchangeImportSupport.value(openerNo),
-                    DataExchangeImportSupport.value(archiveDate),
-                    DataExchangeImportSupport.value(type),
-                    DataExchangeImportSupport.value(pages),
-                    DataExchangeImportSupport.value(sjh),
-                    DataExchangeImportSupport.value(patientName),
-                    DataExchangeImportSupport.value(inpatientDepartment),
-                    DataExchangeImportSupport.value(patientId),
-                    DataExchangeImportSupport.value(dischargeDate)
-            ));
-        }
     }
 }

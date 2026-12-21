@@ -1,0 +1,120 @@
+package com.zjcxph.imgapi.interceptors;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.zjcxph.imgapi.common.AuthSession;
+import com.zjcxph.imgapi.config.FilterConfig;
+import com.zjcxph.imgapi.controller.SearchController;
+import com.zjcxph.imgapi.security.ApiRateLimiter;
+import com.zjcxph.imgapi.service.SearchService;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.servlet.HandlerMapping;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+class SensitiveRoutePrivacyTest {
+    @Test
+    void disabledLookupNeverLogsExternalIdentity() {
+        var logger = (Logger) LoggerFactory.getLogger(SearchController.class);
+        var events = new ListAppender<ILoggingEvent>();
+        events.start();
+        logger.addAppender(events);
+        try {
+            var service = mock(SearchService.class);
+            var result = new SearchController(service).getBAHByEncryptIDLegacy("unused", "SYNTHETIC-CALLER", "unused");
+            assertThat(result.getCode()).isEqualTo(410);
+            verifyNoInteractions(service);
+            assertThat(events.list).isNotEmpty().allSatisfy(event ->
+                    assertThat(event.getFormattedMessage()).doesNotContain("SYNTHETIC-CALLER"));
+        } finally {
+            logger.detachAppender(events);
+            events.stop();
+        }
+    }
+
+    @Test
+    void searchRejectsMissingOrWrongPermissionBeforeLookupAndNeverCaches() throws Exception {
+        var service = mock(SearchService.class);
+        var mvc = MockMvcBuilders.standaloneSetup(new SearchController(service))
+                .addFilters(new FilterConfig().externalArchivePrivacyFilter().getFilter())
+                .addInterceptors(new AuthorizationInterceptor()).build();
+        var session = new AuthSession();
+        session.setRoleCode("OPERATOR");
+        session.setPermissions(List.of());
+        String path = "/api/v1/search/getBAHByID";
+        String body = "{\"idCard\":\"000000000000000000\"}";
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string("Cache-Control", "private, no-store"));
+        mvc.perform(get(path + "/000000000000000000")
+                        .requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE, session))
+                .andExpect(status().isForbidden())
+                .andExpect(header().string("Referrer-Policy", "no-referrer"));
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body)
+                        .requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE, session))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(service);
+        session.setPermissions(List.of("search:read"));
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body)
+                        .requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE, session))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "private, no-store"));
+        verify(service).getBAHByID("000000000000000000");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/v1/search/*", "/api/v1/archive-search-history/*", "/api/v1/auth/*"})
+    void privacyHeadersApplyBeforeAuthorization(String pattern) throws Exception {
+        var registration = new FilterConfig().externalArchivePrivacyFilter();
+        assertThat(registration.getUrlPatterns()).contains(pattern);
+        var response = new MockHttpServletResponse();
+        registration.getFilter().doFilter(new MockHttpServletRequest(), response, (req, res) -> {
+            assertThat(response.getHeader("Cache-Control")).contains("private", "no-store");
+            assertThat(response.getHeader("Referrer-Policy")).isEqualTo("no-referrer");
+            response.setStatus(403);
+        });
+        assertThat(response.getStatus()).isEqualTo(403);
+    }
+
+    @Test
+    void throttlingUsesClientAddressAndLogsOnlyRouteTemplate() throws Exception {
+        var limiter = mock(ApiRateLimiter.class);
+        var request = new MockHttpServletRequest("GET", "/api/v1/img/download/SYNTHETIC-FILE");
+        request.setRemoteAddr("127.0.0.1");
+        request.addHeader("X-Forwarded-For", "192.0.2.33");
+        request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/api/v1/img/download/{file}");
+        var response = new MockHttpServletResponse();
+        var logger = (Logger) LoggerFactory.getLogger(RateLimitInterceptor.class);
+        var events = new ListAppender<ILoggingEvent>();
+        events.start();
+        logger.addAppender(events);
+        try {
+            assertThat(new RateLimitInterceptor(limiter).preHandle(request, response, this)).isFalse();
+            verify(limiter).tryAcquire("192.0.2.33");
+            assertThat(response.getStatus()).isEqualTo(429);
+            assertThat(events.list).singleElement().satisfies(event ->
+                    assertThat(event.getFormattedMessage()).contains("/api/v1/img/download/{file}")
+                            .doesNotContain("SYNTHETIC-FILE"));
+        } finally {
+            logger.detachAppender(events);
+            events.stop();
+        }
+    }
+}

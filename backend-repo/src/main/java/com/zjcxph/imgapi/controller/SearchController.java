@@ -88,16 +88,15 @@ public class SearchController {
         try {
             IdCardQueryTimestampValidator.validate(
                     timestamp, timestampToleranceSeconds, Instant.now().getEpochSecond());
-            logger.info("Decrypt id-card for external userId={}", userId);
             String decryptedIdCard = AESUtil.decryptIdCardWithTimestamp(EncryptID, iv, userId, timestamp, secretKey);
             List<Patient> patients = searchService.getBAHByID(decryptedIdCard);
             logger.info("Found {} records for decrypted id-card", patients.size());
             return Result.success(patients);
         } catch (IllegalArgumentException e) {
-            logger.warn("Encrypted id-card query rejected: {}", e.getMessage());
+            logger.warn("Encrypted id-card query rejected ({})", e.getClass().getSimpleName());
             return Result.fail("加密身份证查询参数无效");
         } catch (Exception e) {
-            logger.error("Encrypted id-card query failed: {}", e.getMessage());
+            logger.error("Encrypted id-card query failed ({})", e.getClass().getSimpleName());
             return Result.fail("加密身份证查询失败");
         }
     }
@@ -112,23 +111,22 @@ public class SearchController {
             @RequestParam String userId,
             @RequestParam String iv) {
         if (!legacyEncryptIdEnabled) {
-            logger.warn("Legacy encrypted id-card endpoint rejected (disabled): external userId={}", userId);
+            logger.warn("Legacy encrypted id-card endpoint rejected (disabled)");
             return Result.fail(
                     410,
                     "旧版加密身份证查询已停用，请改用 /api/v1/search/getBAHByEncryptID（带 timestamp）");
         }
-        logger.warn("Legacy encrypted id-card endpoint in use, please migrate caller: external userId={}", userId);
+        logger.warn("Legacy encrypted id-card endpoint in use, please migrate caller");
         try {
-            logger.info("Decrypt legacy id-card for external userId={}", userId);
             String decryptedIdCard = AESUtil.decryptIdCard(EncryptID, iv, userId, secretKey);
             List<Patient> patients = searchService.getBAHByID(decryptedIdCard);
             logger.info("Found {} records for decrypted legacy id-card", patients.size());
             return Result.success(patients);
         } catch (IllegalArgumentException e) {
-            logger.warn("Legacy encrypted id-card query rejected: {}", e.getMessage());
+            logger.warn("Legacy encrypted id-card query rejected ({})", e.getClass().getSimpleName());
             return Result.fail("加密身份证查询参数无效");
         } catch (Exception e) {
-            logger.error("Legacy encrypted id-card query failed: {}", e.getMessage());
+            logger.error("Legacy encrypted id-card query failed ({})", e.getClass().getSimpleName());
             return Result.fail("加密身份证查询失败");
         }
     }
@@ -165,7 +163,7 @@ public class SearchController {
                     cases
             ));
         } catch (IllegalArgumentException e) {
-            logger.warn("Invalid id-card URL token: {}", e.getMessage());
+            logger.warn("Invalid id-card URL token ({})", e.getClass().getSimpleName());
             return Result.fail("身份证查询链接无效或已被篡改");
         }
     }

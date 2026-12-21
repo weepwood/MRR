@@ -62,7 +62,7 @@ public class AuthorizationInterceptor implements HandlerInterceptor {
 
         if (requiredPermissions == null && permissionAnnotation == null && !authenticatedOnly) {
             logger.error("拒绝未声明访问策略的 API: method={}, uri={}, handler={}",
-                    request.getMethod(), request.getRequestURI(), handlerMethod.getShortLogMessage());
+                    request.getMethod(), LogInterceptor.endpointTemplate(request), handlerMethod.getShortLogMessage());
             writeJsonResponse(response, 403, "接口未配置访问策略");
             return false;
         }

@@ -58,7 +58,8 @@ public class RateLimitInterceptor implements HandlerInterceptor {
 
         String clientIp = IpUtil.getClientIp(request);
         if (!apiRateLimiter.tryAcquire(clientIp)) {
-            logger.warn("Sensitive API rate limit exceeded: path={}, clientIp={}", path, clientIp);
+            logger.warn("Sensitive API rate limit exceeded: path={}, clientIp={}",
+                    LogInterceptor.endpointTemplate(request), clientIp);
             writeRateLimitResponse(response);
             return false;
         }

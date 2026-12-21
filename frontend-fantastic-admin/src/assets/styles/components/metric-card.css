@@ -62,8 +62,13 @@
 }
 
 .mrr-metric-card:focus-within {
-  border-color: color-mix(in srgb, var(--mrr-metric-accent) 24%, var(--mrr-border));
   box-shadow: var(--mrr-shadow-sm);
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .mrr-metric-card:focus-within {
+    border-color: color-mix(in srgb, var(--mrr-metric-accent) 24%, var(--mrr-border));
+  }
 }
 
 .mrr-metric-card .el-card__body {

@@ -219,9 +219,11 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
   min-width: 0;
 }
 
-.mrr-filter-bar--focus-ring:focus-within {
-  border-color: color-mix(in srgb, var(--mrr-ring) 46%, var(--mrr-border));
-  box-shadow: var(--mrr-shadow-xs), 0 0 0 3px color-mix(in srgb, var(--mrr-ring) 10%, transparent);
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .mrr-filter-bar--focus-ring:focus-within {
+    border-color: color-mix(in srgb, var(--mrr-ring) 46%, var(--mrr-border));
+    box-shadow: var(--mrr-shadow-xs), 0 0 0 3px color-mix(in srgb, var(--mrr-ring) 10%, transparent);
+  }
 }
 
 .mrr-filter-bar--compact {

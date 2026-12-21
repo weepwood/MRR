@@ -177,8 +177,13 @@ defineExpose({ availableActions, inlineActions, overflowActions })
   margin: 0;
   font-size: 16px;
   color: var(--mrr-muted-foreground);
-  background: color-mix(in srgb, var(--mrr-muted) 68%, transparent);
   border-radius: var(--mrr-radius-md);
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .mrr-table-actions__button {
+    background: color-mix(in srgb, var(--mrr-muted) 68%, transparent);
+  }
 }
 
 .mrr-table-actions__button:hover,
@@ -189,22 +194,42 @@ defineExpose({ availableActions, inlineActions, overflowActions })
 
 .mrr-table-actions__button--primary {
   color: var(--mrr-primary);
-  background: color-mix(in srgb, var(--mrr-primary) 9%, var(--mrr-card));
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .mrr-table-actions__button--primary {
+    background: color-mix(in srgb, var(--mrr-primary) 9%, var(--mrr-card));
+  }
 }
 
 .mrr-table-actions__button--success {
   color: var(--el-color-success);
-  background: color-mix(in srgb, var(--el-color-success) 10%, var(--mrr-card));
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .mrr-table-actions__button--success {
+    background: color-mix(in srgb, var(--el-color-success) 10%, var(--mrr-card));
+  }
 }
 
 .mrr-table-actions__button--warning {
   color: var(--el-color-warning-dark-2);
-  background: color-mix(in srgb, var(--el-color-warning) 12%, var(--mrr-card));
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .mrr-table-actions__button--warning {
+    background: color-mix(in srgb, var(--el-color-warning) 12%, var(--mrr-card));
+  }
 }
 
 .mrr-table-actions__button--danger {
   color: var(--mrr-destructive);
-  background: color-mix(in srgb, var(--mrr-destructive) 10%, var(--mrr-card));
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .mrr-table-actions__button--danger {
+    background: color-mix(in srgb, var(--mrr-destructive) 10%, var(--mrr-card));
+  }
 }
 
 /* Chrome 86 回退：4 个 tone 变体的底色在 86 上会整条失效，行内按钮只剩 16px 图标，

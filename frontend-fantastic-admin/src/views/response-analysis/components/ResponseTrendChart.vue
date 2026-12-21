@@ -247,9 +247,14 @@ function formatDateKey(bucket: string) {
   flex: none;
   padding: var(--mrr-space-1) var(--mrr-space-2);
   color: var(--color-primary);
-  background: color-mix(in srgb, var(--color-primary) 8%, var(--el-bg-color));
-  border: 1px solid color-mix(in srgb, var(--color-primary) 14%, transparent);
   border-radius: var(--mrr-radius-pill);
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .section-heading small {
+    background: color-mix(in srgb, var(--color-primary) 8%, var(--el-bg-color));
+    border: 1px solid color-mix(in srgb, var(--color-primary) 14%, transparent);
+  }
 }
 
 /* Chrome 86 回退：小节标题胶囊的底色与描边不能一起失效。 */

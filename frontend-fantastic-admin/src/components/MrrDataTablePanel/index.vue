@@ -207,8 +207,13 @@ watch(() => props.resultKey, (next, previous) => {
   display: flex;
   justify-content: flex-end;
   padding: var(--mrr-space-3) var(--mrr-card-inset);
-  background: color-mix(in srgb, var(--mrr-muted) 18%, var(--mrr-card));
   border-top: 1px solid var(--mrr-shell-divider);
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .mrr-data-table-panel__pagination {
+    background: color-mix(in srgb, var(--mrr-muted) 18%, var(--mrr-card));
+  }
 }
 
 .mrr-data-table-panel__content :deep(.el-table) {

@@ -211,9 +211,14 @@ const onSubmit = form.handleSubmit(async (values) => {
   align-items: flex-start;
   padding: var(--mrr-space-4);
   color: var(--mrr-foreground);
-  background: color-mix(in srgb, var(--color-info) 7%, var(--mrr-card));
-  border: 1px solid color-mix(in srgb, var(--color-info) 22%, var(--mrr-border));
   border-radius: var(--mrr-radius-lg);
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .login-notice {
+    background: color-mix(in srgb, var(--color-info) 7%, var(--mrr-card));
+    border: 1px solid color-mix(in srgb, var(--color-info) 22%, var(--mrr-border));
+  }
 }
 
 .login-notice strong {
@@ -237,9 +242,14 @@ const onSubmit = form.handleSubmit(async (values) => {
   height: 40px;
   font-size: 18px;
   color: var(--color-info);
-  background: color-mix(in srgb, var(--color-info) 11%, var(--mrr-card));
-  border: 1px solid color-mix(in srgb, var(--color-info) 20%, var(--mrr-border));
   border-radius: var(--mrr-radius-md);
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .login-notice__icon {
+    background: color-mix(in srgb, var(--color-info) 11%, var(--mrr-card));
+    border: 1px solid color-mix(in srgb, var(--color-info) 20%, var(--mrr-border));
+  }
 }
 
 .login-fields-card {
@@ -247,9 +257,14 @@ const onSubmit = form.handleSubmit(async (values) => {
   flex-direction: column;
   gap: var(--mrr-space-3);
   padding: var(--mrr-space-4);
-  background: color-mix(in srgb, var(--mrr-muted) 42%, var(--mrr-card));
   border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-lg);
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .login-fields-card {
+    background: color-mix(in srgb, var(--mrr-muted) 42%, var(--mrr-card));
+  }
 }
 
 .login-fields-card__heading {
@@ -274,10 +289,15 @@ const onSubmit = form.handleSubmit(async (values) => {
   /* FaIcon 走 UnoCSS 分支时外层是 size-[1em]，图标实际大小由 font-size 决定（写 svg 选择器无效）。 */
   font-size: 20px;
   color: var(--mrr-primary);
-  background: color-mix(in srgb, var(--mrr-primary) 9%, var(--mrr-card));
   border: 1px solid var(--el-color-primary-light-7);
-  border-color: color-mix(in srgb, var(--mrr-primary) 18%, var(--mrr-border));
   border-radius: var(--mrr-radius-md);
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .login-fields-card__icon {
+    background: color-mix(in srgb, var(--mrr-primary) 9%, var(--mrr-card));
+    border-color: color-mix(in srgb, var(--mrr-primary) 18%, var(--mrr-border));
+  }
 }
 
 .login-fields-card__heading h2 {

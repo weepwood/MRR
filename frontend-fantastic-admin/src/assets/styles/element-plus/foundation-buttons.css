@@ -173,8 +173,13 @@ body .el-button > .el-icon + span {
 
 .el-button--danger:not(.is-link):not(.is-text):not(.is-plain):not(.is-disabled):hover {
   color: var(--mrr-destructive);
-  background: color-mix(in srgb, var(--mrr-destructive) 16%, var(--mrr-card));
   border-color: transparent;
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .el-button--danger:not(.is-link):not(.is-text):not(.is-plain):not(.is-disabled):hover {
+    background: color-mix(in srgb, var(--mrr-destructive) 16%, var(--mrr-card));
+  }
 }
 
 /* Other semantic actions remain flat and restrained. */
@@ -192,24 +197,44 @@ body .el-button.is-plain {
 body .el-button--primary.is-plain {
   color: var(--mrr-primary);
   background: var(--mrr-button-outline-bg);
-  border-color: color-mix(in srgb, var(--mrr-primary) 45%, var(--mrr-border));
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  body .el-button--primary.is-plain {
+    border-color: color-mix(in srgb, var(--mrr-primary) 45%, var(--mrr-border));
+  }
 }
 
 body .el-button--primary.is-plain:not(.is-disabled):hover {
   color: var(--mrr-primary);
-  background: color-mix(in srgb, var(--mrr-primary) 8%, var(--mrr-card));
-  border-color: color-mix(in srgb, var(--mrr-primary) 60%, var(--mrr-border));
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  body .el-button--primary.is-plain:not(.is-disabled):hover {
+    background: color-mix(in srgb, var(--mrr-primary) 8%, var(--mrr-card));
+    border-color: color-mix(in srgb, var(--mrr-primary) 60%, var(--mrr-border));
+  }
 }
 
 body .el-button--danger.is-plain {
   color: var(--mrr-destructive);
   background: var(--mrr-button-outline-bg);
-  border-color: color-mix(in srgb, var(--mrr-destructive) 38%, var(--mrr-border));
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  body .el-button--danger.is-plain {
+    border-color: color-mix(in srgb, var(--mrr-destructive) 38%, var(--mrr-border));
+  }
 }
 
 body .el-button--danger.is-plain:not(.is-disabled):hover {
   background: var(--mrr-destructive-muted);
-  border-color: color-mix(in srgb, var(--mrr-destructive) 55%, var(--mrr-border));
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  body .el-button--danger.is-plain:not(.is-disabled):hover {
+    border-color: color-mix(in srgb, var(--mrr-destructive) 55%, var(--mrr-border));
+  }
 }
 
 body .el-button--success.is-plain {
@@ -301,8 +326,13 @@ body .el-button--info.is-plain:not(.is-disabled):hover {
 
 .el-button--danger:focus-visible {
   outline-color: var(--mrr-destructive);
-  border-color: color-mix(in srgb, var(--mrr-destructive) 55%, transparent);
   box-shadow: var(--mrr-danger-focus-ring);
+}
+
+@supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .el-button--danger:focus-visible {
+    border-color: color-mix(in srgb, var(--mrr-destructive) 55%, transparent);
+  }
 }
 
 /* Chrome 86: retain semantic foreground/background contrast and borders when

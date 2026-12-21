@@ -1,26 +1,27 @@
 import type { Ref } from 'vue'
 import type { ViewMode } from '../types'
-import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 const SCROLL_LOAD_THRESHOLD = 80
+const VIRTUAL_THRESHOLD = 100
 
 export function useThumbLayout(
   thumbsContainer: Ref<HTMLElement | null>,
   viewMode: Ref<ViewMode>,
   preferredWidth: Ref<number>,
   preloadCount: Ref<number>,
+  imageCount: () => number,
 ) {
   const thumbColumns = ref(1)
   const thumbItemWidth = ref(preferredWidth.value)
   const pageSize = ref(preloadCount.value)
-  const visibleCount = ref(preloadCount.value)
+  const visibleCount = ref(Math.min(imageCount(), preloadCount.value))
 
-  let resizeObserver: ResizeObserver | null = null
-  let usesWindowResize = false
+  const isVirtual = computed(() => viewMode.value === 'list' && imageCount() >= VIRTUAL_THRESHOLD)
 
   function updatePageSize(nextPageSize: number): void {
     pageSize.value = Math.max(1, nextPageSize)
-    visibleCount.value = Math.max(visibleCount.value, pageSize.value, preloadCount.value)
+    visibleCount.value = Math.min(imageCount(), Math.max(visibleCount.value, pageSize.value, preloadCount.value))
   }
 
   function calc(): void {
@@ -53,16 +54,16 @@ export function useThumbLayout(
   }
 
   function resetVisible(): void {
-    visibleCount.value = Math.max(pageSize.value, preloadCount.value)
+    visibleCount.value = Math.min(imageCount(), pageSize.value)
   }
 
   function loadMore(): void {
-    visibleCount.value += Math.max(pageSize.value, preloadCount.value)
+    visibleCount.value = Math.min(imageCount(), visibleCount.value + pageSize.value)
   }
 
   function onScroll(): void {
     const el = thumbsContainer.value
-    if (!el) {
+    if (!el || isVirtual.value || visibleCount.value >= imageCount()) {
       return
     }
     if (el.scrollTop + el.clientHeight >= el.scrollHeight - SCROLL_LOAD_THRESHOLD) {
@@ -70,43 +71,29 @@ export function useThumbLayout(
     }
   }
 
-  onMounted(() => {
-    if (typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver(() => calc())
-      if (thumbsContainer.value) {
-        resizeObserver.observe(thumbsContainer.value)
-      }
-    }
-    else {
-      usesWindowResize = true
-      window.addEventListener('resize', calc)
-    }
-    if (thumbsContainer.value) {
-      thumbsContainer.value.addEventListener('scroll', onScroll, { passive: true })
-    }
+  // 引用可能在卸载钩子前清空。清理时始终解绑原先注册的容器。
+  watch(thumbsContainer, (container, _, onCleanup) => {
+    if (!container) { return }
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(calc)
+    if (observer) { observer.observe(container) }
+    else { window.addEventListener('resize', calc) }
+    container.addEventListener('scroll', onScroll, { passive: true })
+    onCleanup(() => {
+      container.removeEventListener('scroll', onScroll)
+      if (observer) { observer.disconnect() }
+      else { window.removeEventListener('resize', calc) }
+    })
+    calc()
+  }, { flush: 'post', immediate: true })
+
+  watch(imageCount, () => updatePageSize(pageSize.value))
+  watch([viewMode, preferredWidth, preloadCount], () => {
     calc()
     resetVisible()
-  })
-
-  onUnmounted(() => {
-    resizeObserver?.disconnect()
-    resizeObserver = null
-    if (usesWindowResize) {
-      window.removeEventListener('resize', calc)
-    }
-    if (thumbsContainer.value) {
-      thumbsContainer.value.removeEventListener('scroll', onScroll)
-    }
-  })
-
-  watch([viewMode, preferredWidth, preloadCount], () => {
-    nextTick(() => {
-      calc()
-      resetVisible()
-    })
-  })
+  }, { flush: 'post' })
 
   return {
+    isVirtual,
     thumbColumns,
     thumbItemWidth,
     pageSize,

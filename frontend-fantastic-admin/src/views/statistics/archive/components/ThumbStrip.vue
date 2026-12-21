@@ -45,17 +45,16 @@ const shouldMountImage = useImageResourceWindow(thumbsContainer, () => viewMode.
 const thumbnailSize = toRef(props, 'thumbnailSize')
 const preloadCount = toRef(props, 'preloadCount')
 
-const { thumbItemWidth, pageSize, visibleCount, resetVisible } = useThumbLayout(
+const { isVirtual, thumbItemWidth, pageSize, visibleCount, resetVisible } = useThumbLayout(
   thumbsContainer,
   viewMode,
   thumbnailSize,
   preloadCount,
+  () => props.images.length,
 )
 
 // Reuse VueUse's fixed-row virtualizer only for large list-mode dossiers.
-const VIRTUAL_THRESHOLD = 100
 const VIRTUAL_ROW_HEIGHT = 48
-const isVirtual = computed(() => viewMode.value === 'list' && props.images.length >= VIRTUAL_THRESHOLD)
 const virtualSource = computed(() => isVirtual.value ? props.images : [])
 const virtual = useVirtualList(virtualSource, { itemHeight: VIRTUAL_ROW_HEIGHT, overscan: 6 })
 const displayed = computed(() => isVirtual.value
@@ -193,7 +192,7 @@ function scrollToIndex(index: number) {
     return
   }
   if (index >= visibleCount.value) {
-    visibleCount.value = Math.max(visibleCount.value, index + pageSize.value)
+    visibleCount.value = Math.min(props.images.length, index + pageSize.value)
   }
   nextTick(() => {
     const container = thumbsContainer.value
@@ -258,6 +257,7 @@ defineExpose({ resetVisible, scrollToIndex })
               :alt="`第 ${index + 1} 张影像缩略图`"
               draggable="false"
               loading="lazy"
+              decoding="async"
               @load="onImgLoad"
               @error="onImageError(img, index)"
             >

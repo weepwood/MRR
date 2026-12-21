@@ -7,6 +7,7 @@ existing data directory. This is a developer-run entry point, not a service.
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
 import os
 from pathlib import Path
 import re
@@ -393,8 +394,7 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
     pwfile = lab / "init-password"
     with os.fdopen(os.open(pwfile, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
         handle.write(password + "\n")
-    started = False
-    attempted = False
+    servers = ExitStack()
     result = 1
 
     def command(args, *, timeout=60, extra_env=None, log=None):
@@ -407,10 +407,21 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
             raise RuntimeError(f"{Path(args[0]).name} failed ({completed.returncode}); see private lab logs")
         return completed.stdout.strip()
 
-    try:
+    def start_instance(data, prefix):
+        started = False
+
+        def stop():
+            # Also check a partially started instance. Only ever stop this newly created directory.
+            status = subprocess.run([str(pg / "pg_ctl"), "-D", str(data), "status"],
+                                    env=env, capture_output=True, timeout=15)
+            if started or status.returncode == 0:
+                command([pg / "pg_ctl", "-D", data, "-w", "-t", "30", "stop", "-m", "fast"],
+                        log=prefix + "stop.log")
+            elif status.returncode != 3:
+                raise RuntimeError(f"Unknown test server state; inspect {lab}")
+
         command([pg / "initdb", "-D", data, "-U", "imgapi", "--auth=scram-sha-256",
-                 "--pwfile", pwfile, "--no-locale", "-E", "UTF8"], log="init.log")
-        pwfile.unlink()
+                 "--pwfile", pwfile, "--no-locale", "-E", "UTF8"], log=prefix + "init.log")
         if scope == "w4-bypass":
             # Private synthetic log only. Do not log rejected SQL statements or bind values.
             with (data / "postgresql.conf").open("a", encoding="utf-8") as config:
@@ -418,10 +429,10 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
                              "log_min_error_statement = panic\nlog_error_verbosity = terse\n"
                              "log_statement = 'none'\nlog_min_messages = error\n")
         port = local_port()
-        attempted = True
-        command([pg / "pg_ctl", "-D", data, "-l", lab / "postgres.log", "-w", "-t", "30",
+        servers.callback(stop)
+        command([pg / "pg_ctl", "-D", data, "-l", lab / (prefix + "postgres.log"), "-w", "-t", "30",
                  "-o", f"-h 127.0.0.1 -p {port} -k {shlex.quote(str(sock))}", "start"],
-                log="start.log")
+                log=prefix + "start.log")
         started = True
         pg_env = dict(env, PGPASSWORD=password)
         connection = ["-h", str(sock), "-p", str(port), "-U", "imgapi"]
@@ -429,9 +440,17 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
                           "ON_ERROR_STOP=1", "-c", "SHOW data_directory"], extra_env=pg_env)
         if Path(actual).resolve() != data.resolve():
             raise RuntimeError("Isolated cluster identity mismatch; refusing test execution")
-        command([pg / "createdb", *connection, "imgapi"], extra_env=pg_env, log="createdb.log")
-        test_env = dict(env, MRR_TEST_POSTGRES_URL=f"jdbc:postgresql://127.0.0.1:{port}/imgapi",
+        command([pg / "createdb", *connection, "imgapi"], extra_env=pg_env, log=prefix + "createdb.log")
+        return f"jdbc:postgresql://127.0.0.1:{port}/imgapi"
+
+    second = lab / "data2"
+    try:
+        test_env = dict(env, MRR_TEST_POSTGRES_URL=start_instance(data, ""),
                         MRR_TEST_POSTGRES_USERNAME="imgapi", MRR_TEST_POSTGRES_PASSWORD=password)
+        # Checkpoint identity must distinguish same-named databases on distinct clusters.
+        if "CodeKeyIndexPostgresqlIT" in expected_integrations(scope):
+            test_env["MRR_TEST_POSTGRES_SECOND_URL"] = start_instance(second, "second-")
+        pwfile.unlink()
         if scope == "ld-consumer-fence":
             test_env["MRR_LD_BACKUP_BIN"] = str(pg.resolve())
         if scope == "w5-extended":
@@ -473,18 +492,12 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
                 print("\n".join(problems), file=sys.stderr)
     finally:
         pwfile.unlink(missing_ok=True)
-        if attempted:
-            # Also check a partially started instance. Only ever stop this newly created directory.
-            status = subprocess.run([str(pg / "pg_ctl"), "-D", str(data), "status"],
-                                    env=env, capture_output=True, timeout=15)
-            if started or status.returncode == 0:
-                command([pg / "pg_ctl", "-D", data, "-w", "-t", "30", "stop", "-m", "fast"],
-                        log="stop.log")
-            elif status.returncode != 3:
-                raise RuntimeError(f"Unknown test server state; inspect {lab}")
+        servers.close()
         # Retain failed labs for diagnosis; delete only our new data directory on success.
         if result == 0:
             shutil.rmtree(data)
+            if second.exists():
+                shutil.rmtree(second)
             print("PASS Maven verify; isolated cluster stopped; logs retained", flush=True)
         else:
             print(f"FAIL or interrupted; private synthetic lab retained: {lab}", flush=True)

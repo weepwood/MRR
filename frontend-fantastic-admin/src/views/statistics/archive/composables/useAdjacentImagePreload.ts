@@ -7,7 +7,7 @@ import { onBeforeUnmount, watch } from 'vue'
 export function useAdjacentImagePreload(urls: () => string[], index: () => number, enabled: () => boolean) {
   let timer: ReturnType<typeof setTimeout> | undefined
   const pending = new Map<string, HTMLImageElement>()
-  const attempted = new Set<string>()
+  const loaded = new Set<string>()
   function cancel() {
     clearTimeout(timer)
     for (const image of pending.values()) {
@@ -25,22 +25,31 @@ export function useAdjacentImagePreload(urls: () => string[], index: () => numbe
       const connection = (navigator as Navigator & { connection?: { saveData?: boolean, effectiveType?: string } }).connection
       if (connection?.saveData || connection?.effectiveType === '2g' || connection?.effectiveType === 'slow-2g') { return }
       const list = urls()
-      for (const i of [index() + 1, index() - 1]) {
+      const current = index()
+      if (!list[current]) { return }
+      for (const i of [current + 1, current - 1]) {
         const url = list[i]
-        if (!url || url.startsWith('data:') || attempted.has(url)) { continue }
+        if (!url || url.startsWith('data:') || url === list[current] || loaded.has(url) || pending.has(url)) { continue }
         const img = new Image()
-        attempted.add(url)
-        if (attempted.size > 64) { attempted.delete(attempted.values().next().value!) }
         pending.set(url, img)
-        const release = () => { if (pending.get(url) === img) { pending.delete(url) } }
-        img.onload = release
-        img.onerror = release
+        const release = (success: boolean) => {
+          if (pending.get(url) !== img) { return }
+          pending.delete(url)
+          img.onload = null
+          img.onerror = null
+          if (!success) { return }
+          loaded.add(url)
+          if (loaded.size > 64) { loaded.delete(loaded.values().next().value!) }
+        }
+        img.onload = () => release(true)
+        img.onerror = () => release(false)
+        img.decoding = 'async'
         img.src = url
       }
     }, 180)
   }
   watch([urls, index, enabled], schedule)
-  watch(urls, () => attempted.clear())
+  watch(urls, () => loaded.clear())
   onBeforeUnmount(cancel)
   return schedule
 }

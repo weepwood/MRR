@@ -54,6 +54,14 @@ describe('连续影像滚动同步', () => {
       element.scrollTop = 2300
       await stage.trigger('scroll')
       expect(frames.size).toBe(1)
+      const viewer = wrapper.vm as unknown as { openImageViewer: () => void, closeImageViewer: () => void }
+      viewer.openImageViewer()
+      runFrame()
+      expect(onSelect.mock.calls).toEqual([[1]])
+      viewer.closeImageViewer()
+      await nextTick()
+      await stage.trigger('scroll')
+      expect(frames.size).toBe(1)
       await wrapper.setProps({ previewList: ['/d.png', '/e.png'], total: 2, index: 0 })
       await nextTick()
       expect(frames.size).toBe(0)

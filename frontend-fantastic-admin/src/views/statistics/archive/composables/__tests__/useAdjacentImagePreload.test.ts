@@ -46,3 +46,45 @@ describe('adjacent image preload', () => {
     wrapper.unmount()
   })
 })
+
+describe('相邻页预加载生命周期', () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+  it('中止和失败可重试，成功页不重复加载，不请求当前页副本', async () => {
+    vi.useFakeTimers()
+    const created: HTMLImageElement[] = []
+    vi.stubGlobal('Image', class {
+      constructor() {
+        const image = document.createElement('img')
+        created.push(image)
+        return image
+      }
+    })
+    const ready = ref(false)
+    const urls = ['a', 'b', 'c']
+    const wrapper = mount(defineComponent({
+      setup() {
+        useAdjacentImagePreload(() => urls, () => 1, () => ready.value)
+        return () => null
+      },
+    }))
+    const toggle = async (value: boolean) => {
+      ready.value = value
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(200)
+    }
+    try {
+      await toggle(true)
+      created[0].dispatchEvent(new Event('error'))
+      await toggle(false)
+      expect(created[1].hasAttribute('src')).toBe(false)
+      await toggle(true)
+      expect(created.slice(2).map(img => img.getAttribute('src'))).toEqual(['c', 'a'])
+      created[2].dispatchEvent(new Event('load'))
+      await toggle(false)
+      urls[0] = 'b'
+      await toggle(true)
+      expect(created).toHaveLength(4)
+    }
+    finally { wrapper.unmount() }
+  })
+})

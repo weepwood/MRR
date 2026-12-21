@@ -6,9 +6,10 @@ import type { ImageShape } from '../utils/image-geometry'
 import type { ReaderViewportSession, ViewportNavigation } from '../utils/reader-viewport'
 import type { ToolCommand } from './ReaderToolbarTool.vue'
 import type { ArchivePreviewMode } from '@/utils/system-settings'
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import { useAdjacentImagePreload } from '../composables/useAdjacentImagePreload'
+import { useContinuousPageTracking } from '../composables/useContinuousPageTracking'
 import { useImageResourceWindow } from '../composables/useImageResourceWindow'
 import { useViewerImageShape } from '../composables/useViewerImageShape'
 import { classifyImage, isLongImage } from '../utils/image-geometry'
@@ -60,11 +61,13 @@ const emit = defineEmits<{
 
 const displayMode = defineModel<ArchivePreviewMode>('displayMode', { default: 'single' })
 const panelRoot = ref<HTMLElement | null>(null)
-const previewScroller = ref<HTMLElement | null>(null)
-const pageRefs = ref<(HTMLElement | null)[]>([])
-function setPageRef(index: number, element: Element | ComponentPublicInstance | null) {
-  pageRefs.value[index] = element instanceof HTMLElement ? element : null
-}
+const isImageViewerOpen = ref(false)
+const { previewScroller, pageRefs, setPageRef, scheduleVisiblePage } = useContinuousPageTracking(
+  props,
+  () => displayMode.value === 'scroll',
+  isImageViewerOpen,
+  index => emit('select', index),
+)
 const pageRatios = ref<Record<string, number>>({})
 const readyUrl = ref('')
 const shouldMountPage = useImageResourceWindow(previewScroller, () => props.previewList.length >= 100, '.continuous-page', '600px 0px')
@@ -73,7 +76,6 @@ function pageSizeStyle(url: string) {
   return { '--reader-page-ratio': String(pageRatios.value[url] || 0.75), '--reader-page-padding': `${100 / (pageRatios.value[url] || 0.75)}%` }
 }
 const failedImageUrls = ref<Set<string>>(new Set())
-const isImageViewerOpen = ref(false)
 const imageViewerIndex = ref(0)
 const shapes = ref<Record<string, ImageShape>>({})
 const knownShapes = new Set<string>()
@@ -115,14 +117,8 @@ const schedulePreload = useAdjacentImagePreload(
 )
 
 let touchStartX = 0
-let scrollFrame: number | null = null
-let scrollGeneration = 0
-let programmaticTop: number | null = null
 /* 滚轮连续触发会一次跳多页：一次手势只允许切换一张（300ms 锁） */
 let wheelNavLockUntil = 0
-/* Scroll-origin updates never seek back into the reading surface. */
-let scrollDrivenIndex: number | null = null
-
 const scrollPreviewStyle = computed(() => ({
   '--scroll-preview-scale': String(props.previewScale / 100),
 }))
@@ -188,75 +184,6 @@ function handleImageViewerSwitch(index: number) {
   handlePreviewSwitch(index)
 }
 
-function cancelScrollFrame() {
-  if (scrollFrame !== null) {
-    cancelAnimationFrame(scrollFrame)
-    scrollFrame = null
-  }
-}
-
-function syncCurrentPage(index: number) {
-  const container = previewScroller.value
-  const target = pageRefs.value[index]
-  if (!container || !target || !container.contains(target)) {
-    return
-  }
-  cancelScrollFrame()
-  const top = container.scrollTop + target.getBoundingClientRect().top
-    - container.getBoundingClientRect().top - container.clientTop
-    - (container.clientHeight - target.clientHeight) / 2
-  // Explicit navigation is a seek, not a sequence of intermediate selections.
-  // Only this scroll container moves; never scroll an ancestor page.
-  container.scrollTop = Math.max(0, top)
-  programmaticTop = container.scrollTop
-}
-
-function readVisibleIndex(container: HTMLElement) {
-  const center = container.getBoundingClientRect().top + container.clientTop + container.clientHeight / 2
-  // Articles are vertically ordered. Find the first bottom edge after the
-  // reading line in O(log n), including images taller than the viewport.
-  let low = 0
-  let high = props.previewList.length - 1
-  while (low < high) {
-    const middle = Math.floor((low + high) / 2)
-    const page = pageRefs.value[middle]
-    if (!page) { return null }
-    if (page.getBoundingClientRect().bottom < center) { low = middle + 1 }
-    else { high = middle }
-  }
-  const page = pageRefs.value[low]
-  if (!page || !container.contains(page)) { return null }
-  const previous = pageRefs.value[low - 1]
-  // In the inter-page gap, use the nearest edge.
-  if (previous && center < page.getBoundingClientRect().top
-    && center - previous.getBoundingClientRect().bottom < page.getBoundingClientRect().top - center) {
-    return low - 1
-  }
-  return low
-}
-
-function scheduleVisiblePage() {
-  const container = previewScroller.value
-  // Images can render before patient metadata settles. Do not drop a scroll
-  // event on an already rendered list: the parent fences URL updates by lookup
-  // generation and image-array identity. List replacement cancels queued frames.
-  if (displayMode.value !== 'scroll' || !container || !props.previewList.length || isImageViewerOpen.value || scrollFrame !== null) {
-    return
-  }
-  const generation = scrollGeneration
-  scrollFrame = requestAnimationFrame(() => {
-    scrollFrame = null
-    if (generation !== scrollGeneration || container !== previewScroller.value || displayMode.value !== 'scroll') { return }
-    if (programmaticTop !== null && Math.abs(container.scrollTop - programmaticTop) < 1) { return }
-    programmaticTop = null
-    const index = readVisibleIndex(container)
-    if (index !== null && index !== props.index) {
-      scrollDrivenIndex = index
-      emit('select', index)
-    }
-  })
-}
-
 function imageUnavailable(imageUrl: string | undefined) {
   return !imageUrl || failedImageUrls.value.has(imageUrl)
 }
@@ -300,47 +227,21 @@ function onImgLoad(event: Event) {
   }
 }
 
-function resetScrollTracking() {
-  const generation = ++scrollGeneration
-  cancelScrollFrame()
-  scrollDrivenIndex = null
-  programmaticTop = null
-  nextTick(() => {
-    if (generation === scrollGeneration && displayMode.value === 'scroll') {
-      syncCurrentPage(props.index)
-    }
-  })
-}
-
 watch(() => props.index, (index) => {
   if (isImageViewerOpen.value && index !== imageViewerIndex.value) {
     imageViewerIndex.value = index
     nextTick(() => imageViewerRef.value?.setActiveItem(index))
   }
-  const fromScroll = scrollDrivenIndex === index
-  scrollDrivenIndex = null
-  if (displayMode.value === 'scroll' && !fromScroll) {
-    nextTick(() => syncCurrentPage(index))
-  }
 })
 
-watch([displayMode, () => props.previewList, previewScroller], resetScrollTracking, { flush: 'post' })
 watch(() => props.previewList, (urls) => {
   // Failed URLs from previous searches must not accumulate indefinitely.
   const current = new Set(urls)
   failedImageUrls.value = new Set([...failedImageUrls.value].filter(url => current.has(url)))
-  pageRefs.value.length = urls.length
   pageRatios.value = Object.fromEntries(Object.entries(pageRatios.value).filter(([url]) => current.has(url)))
   shapes.value = Object.fromEntries(Object.entries(shapes.value).filter(([url]) => current.has(url)))
   for (const url of viewportSession.keys()) { if (!current.has(url)) { viewportSession.delete(url) } }
   for (const url of knownShapes) { if (!current.has(url)) { knownShapes.delete(url) } }
-})
-
-onMounted(resetScrollTracking)
-
-onUnmounted(() => {
-  scrollGeneration++
-  cancelScrollFrame()
 })
 </script>
 

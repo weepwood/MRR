@@ -113,12 +113,12 @@ final class MigrationBatchExecutor {
 
             while (processed < plannedTotal) {
                 lease.check();
-                MigrationJob observed = migrationJobMapper.findById(jobId);
+                var observed = migrationJobMapper.findExecutionState(jobId);
                 if (!isExecutingJob(observed)) {
                     invalidate.run();
                     return;
                 }
-                if (Boolean.TRUE.equals(observed.getCancelRequested())) {
+                if (Boolean.TRUE.equals(observed.cancelRequested())) {
                     cancelled = true;
                     break;
                 }
@@ -137,12 +137,12 @@ final class MigrationBatchExecutor {
 
                 for (Scan scan : batch) {
                     afterId = Math.max(afterId, scan.getId());
-                    MigrationJob current = migrationJobMapper.findById(jobId);
+                    var current = migrationJobMapper.findExecutionState(jobId);
                     if (!isExecutingJob(current)) {
                         invalidate.run();
                         return;
                     }
-                    if (Boolean.TRUE.equals(current.getCancelRequested())) {
+                    if (Boolean.TRUE.equals(current.cancelRequested())) {
                         cancelled = true;
                         break;
                     }
@@ -239,9 +239,9 @@ final class MigrationBatchExecutor {
             java.util.ArrayDeque<String> candidates=new java.util.ArrayDeque<>();
             while(true) {
                 lease.check();
-                MigrationJob observed=migrationJobMapper.findById(id);
+                var observed=migrationJobMapper.findExecutionState(id);
                 if(!isExecutingJob(observed))return;
-                if(Boolean.TRUE.equals(observed.getCancelRequested())||Boolean.TRUE.equals(observed.getPauseRequested())){
+                if(Boolean.TRUE.equals(observed.cancelRequested())||Boolean.TRUE.equals(observed.pauseRequested())){
                     migrationJobMapper.pauseAuto(id,"USER");return;
                 }
                 MigrationArchiveRecord book;
@@ -256,9 +256,9 @@ final class MigrationBatchExecutor {
                     if(candidates.isEmpty()){
                         // A pause arriving while scanning must win over normal completion.
                         lease.check();
-                        observed=migrationJobMapper.findById(id);
+                        observed=migrationJobMapper.findExecutionState(id);
                         if(!isExecutingJob(observed))return;
-                        if(Boolean.TRUE.equals(observed.getPauseRequested())||Boolean.TRUE.equals(observed.getCancelRequested())){
+                        if(Boolean.TRUE.equals(observed.pauseRequested())||Boolean.TRUE.equals(observed.cancelRequested())){
                             migrationJobMapper.pauseAuto(id,"USER");return;
                         }
                         Date retry=scanMapper.findNextAutomaticRetry(job.getMaxScanId());
@@ -269,9 +269,9 @@ final class MigrationBatchExecutor {
                             long until=System.nanoTime()+wait*1_000_000L;
                             while(System.nanoTime()<until){
                                 lease.check();
-                                observed=migrationJobMapper.findById(id);
+                                observed=migrationJobMapper.findExecutionState(id);
                                 if(!isExecutingJob(observed))return;
-                                if(Boolean.TRUE.equals(observed.getCancelRequested())||Boolean.TRUE.equals(observed.getPauseRequested()))break;
+                                if(Boolean.TRUE.equals(observed.cancelRequested())||Boolean.TRUE.equals(observed.pauseRequested()))break;
                                 try{Thread.sleep(Math.min(500L,Math.max(1L,(until-System.nanoTime())/1_000_000L)));}
                                 catch(InterruptedException interrupted){
                                     // No image is in flight while waiting between retry rounds.
@@ -311,9 +311,9 @@ final class MigrationBatchExecutor {
                 if(migrationJobMapper.updateAutoBook(id,book.getId(),total,migrated,images,failures,bytes,
                     "running",jobImages,jobFailures,processed,failed,activeMillis,jobBytes,metrics)!=1)return;
                 while(Objects.equals(book.getSjh(),scanMapper.findMigrationArchiveSjh(book.getArchiveId()))) {
-                    observed=migrationJobMapper.findById(id);
+                    observed=migrationJobMapper.findExecutionState(id);
                     if(!isExecutingJob(observed))return;
-                    if(Boolean.TRUE.equals(observed.getCancelRequested())||Boolean.TRUE.equals(observed.getPauseRequested())){
+                    if(Boolean.TRUE.equals(observed.cancelRequested())||Boolean.TRUE.equals(observed.pauseRequested())){
                         stopped=true;break;
                     }
                     var batch=scanMapper.findPendingMigrationInArchive(book.getArchiveId(),book.getSjh(),cursor,
@@ -332,9 +332,9 @@ final class MigrationBatchExecutor {
                         try{
                             for(int slot=0;slot<workers&&offset<batch.size();slot++){
                                 lease.check();
-                                observed=migrationJobMapper.findById(id);
+                                observed=migrationJobMapper.findExecutionState(id);
                                 if(!isExecutingJob(observed)){executionLost=true;break;}
-                                if(Boolean.TRUE.equals(observed.getCancelRequested())||Boolean.TRUE.equals(observed.getPauseRequested())){
+                                if(Boolean.TRUE.equals(observed.cancelRequested())||Boolean.TRUE.equals(observed.pauseRequested())){
                                     stopped=true;break;
                                 }
                                 long waited=0;
@@ -344,9 +344,9 @@ final class MigrationBatchExecutor {
                                     while(System.nanoTime()<permitted){
                                         Thread.sleep(Math.min(100L,Math.max(1L,(permitted-System.nanoTime())/1_000_000L)));
                                         lease.check();
-                                observed=migrationJobMapper.findById(id);
+                                observed=migrationJobMapper.findExecutionState(id);
                                         if(!isExecutingJob(observed)){executionLost=true;break;}
-                                        if(Boolean.TRUE.equals(observed.getCancelRequested())||Boolean.TRUE.equals(observed.getPauseRequested())){
+                                        if(Boolean.TRUE.equals(observed.cancelRequested())||Boolean.TRUE.equals(observed.pauseRequested())){
                                             stopped=true;break;
                                         }
                                     }
@@ -355,9 +355,9 @@ final class MigrationBatchExecutor {
                                 }
                                 // Recheck immediately before admitting another image.
                                 lease.check();
-                                observed=migrationJobMapper.findById(id);
+                                observed=migrationJobMapper.findExecutionState(id);
                                 if(!isExecutingJob(observed)){executionLost=true;break;}
-                                if(Boolean.TRUE.equals(observed.getCancelRequested())||Boolean.TRUE.equals(observed.getPauseRequested())){
+                                if(Boolean.TRUE.equals(observed.cancelRequested())||Boolean.TRUE.equals(observed.pauseRequested())){
                                     stopped=true;break;
                                 }
                                 if(!Objects.equals(book.getSjh(),scanMapper.findMigrationArchiveSjh(book.getArchiveId()))){
@@ -429,9 +429,9 @@ final class MigrationBatchExecutor {
                     if(stopped)break;
                 }
                 lease.check();
-                observed=migrationJobMapper.findById(id);
+                observed=migrationJobMapper.findExecutionState(id);
                 if(!isExecutingJob(observed))return;
-                if(stopped||Boolean.TRUE.equals(observed.getCancelRequested())||Boolean.TRUE.equals(observed.getPauseRequested())){
+                if(stopped||Boolean.TRUE.equals(observed.cancelRequested())||Boolean.TRUE.equals(observed.pauseRequested())){
                     migrationJobMapper.pauseAuto(id,pauseReason==null?"USER":pauseReason);return;
                 }
                 var counts=scanMapper.countArchiveMigrationImages(book.getArchiveId(),job.getMaxScanId());
@@ -514,9 +514,9 @@ final class MigrationBatchExecutor {
             if (plan.length != total || plan.length > 1000) throw new IllegalStateException("逐本迁移计划无效");
             for (String entry : plan) {
                 lease.check();
-                MigrationJob observed = migrationJobMapper.findById(id);
+                var observed = migrationJobMapper.findExecutionState(id);
                 if (!isExecutingJob(observed)) return;
-                if (Boolean.TRUE.equals(observed.getCancelRequested())) { cancelled = true; break; }
+                if (Boolean.TRUE.equals(observed.cancelRequested())) { cancelled = true; break; }
                 String[] planned = entry.split(":", 2);
                 long archiveId = Long.parseLong(planned[0]);
                 currentSjh = planned[1];
@@ -527,16 +527,16 @@ final class MigrationBatchExecutor {
                 int cursor = 0;
                 if (currentSjh.trim().matches("[0-9]{4,64}") && Objects.equals(currentSjh, scanMapper.findMigrationArchiveSjh(archiveId))) {
                     while (true) {
-                        observed = migrationJobMapper.findById(id);
+                        observed = migrationJobMapper.findExecutionState(id);
                         if (!isExecutingJob(observed)) return;
-                        if (Boolean.TRUE.equals(observed.getCancelRequested())) { cancelled = true; break; }
+                        if (Boolean.TRUE.equals(observed.cancelRequested())) { cancelled = true; break; }
                         List<Scan> batch = scanMapper.findPendingMigrationInArchive(archiveId, currentSjh, cursor,
                                 job.getMaxScanId(), JOB_BATCH_SIZE);
                         if (batch.isEmpty()) break;
                         for (Scan scan : batch) {
-                            observed = migrationJobMapper.findById(id);
+                            observed = migrationJobMapper.findExecutionState(id);
                             if (!isExecutingJob(observed)) return;
-                            if (Boolean.TRUE.equals(observed.getCancelRequested())) { cancelled = true; break; }
+                            if (Boolean.TRUE.equals(observed.cancelRequested())) { cancelled = true; break; }
                             cursor = scan.getId();
                             try {
                                 var result = uploader.uploadLoadedScanForJob(scan,lease);
@@ -610,8 +610,8 @@ final class MigrationBatchExecutor {
         }
     }
 
-    private boolean isExecutingJob(MigrationJob job) {
-        return job != null && ("running".equals(job.getStatus()) || "cancelling".equals(job.getStatus()));
+    private boolean isExecutingJob(MigrationJobMapper.ExecutionState job) {
+        return job != null && ("running".equals(job.status()) || "cancelling".equals(job.status()));
     }
 
     private void cancelUnstartedJob(Long jobId) {

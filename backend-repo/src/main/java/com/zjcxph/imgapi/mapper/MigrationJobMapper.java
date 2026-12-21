@@ -21,6 +21,13 @@ public interface MigrationJobMapper {
     @Select("select count(*) from migration_job")
     int countAll();
 
+    // 每次上传前仍重新读取控制状态，避免反复传输逐本计划和历史进度。
+    record ExecutionState(String status, Boolean cancelRequested, Boolean pauseRequested) {}
+
+    @Select("select status, cancel_requested, pause_requested from migration_job where id = #{id}")
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    ExecutionState findExecutionState(@Param("id") Long id);
+
     @Select("select * from migration_job where id = #{id}")
     MigrationJob findById(@Param("id") Long id);
 

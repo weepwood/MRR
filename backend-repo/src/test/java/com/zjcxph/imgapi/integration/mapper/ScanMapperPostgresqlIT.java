@@ -494,6 +494,14 @@ class ScanMapperPostgresqlIT extends PostgresqlIntegrationTestSupport {
     }
 
     @Test
+    void migrationPollingReadsOnlyControlFields() {
+        var statement = sqlSession.getConfiguration()
+                .getMappedStatement(MigrationJobMapper.class.getName() + ".findExecutionState");
+        assertThat(statement.getBoundSql(1L).getSql().toLowerCase(java.util.Locale.ROOT))
+                .matches("select status, cancel_requested, pause_requested from (app[.])?migration_job where id = [?]");
+    }
+
+    @Test
     @DisplayName("进度更新不会覆盖并发写入的取消状态")
     void progressUpdatePreservesCancellationState() {
         MigrationJob job = new MigrationJob();
@@ -513,6 +521,15 @@ class ScanMapperPostgresqlIT extends PostgresqlIntegrationTestSupport {
         assertThat(migrationJobMapper.requestCancel(job.getId())).isEqualTo(1);
         migrationJobMapper.updateProgress(job.getId(), 3, 1, new BigDecimal("30.00"));
 
+        var state = migrationJobMapper.findExecutionState(job.getId());
+        assertThat(state.status()).isEqualTo("cancelling");
+        assertThat(state.cancelRequested()).isTrue();
+        assertThat(state.pauseRequested()).isFalse();
+        // Direct JDBC in this transaction bypasses MyBatis. Polling must not reuse the previous result.
+        jdbcTemplate.update("update app.migration_job set pause_requested = true where id = ?", job.getId());
+        assertThat(migrationJobMapper.findExecutionState(job.getId()).pauseRequested()).isTrue();
+        jdbcTemplate.update("update app.migration_job set pause_requested = false where id = ?", job.getId());
+        assertThat(migrationJobMapper.findExecutionState(job.getId()).pauseRequested()).isFalse();
         MigrationJob updated = migrationJobMapper.findById(job.getId());
         assertThat(updated.getStatus()).isEqualTo("cancelling");
         assertThat(updated.getCancelRequested()).isTrue();

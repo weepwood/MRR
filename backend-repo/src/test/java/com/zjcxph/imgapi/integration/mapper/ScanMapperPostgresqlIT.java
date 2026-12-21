@@ -550,4 +550,62 @@ class ScanMapperPostgresqlIT extends PostgresqlIntegrationTestSupport {
         assertThat(completed.getStatus()).isEqualTo("cancelled");
         assertThat(completed.getCancelRequested()).isTrue();
     }
+
+    @Test
+    void sparseCursorKeepsOrderAndMatchesDeepCompatibilityPage() throws Exception {
+        jdbcTemplate.update("""
+                INSERT INTO app.mr_scan(bah,sjh,filename,folder,uploadflag,pages)
+                SELECT CASE WHEN n%97=0 THEN '00098761' ELSE '987610' END, '8765',
+                       'r4-'||n||'.jpg','synthetic',1,1 FROM generate_series(1,12000) n
+                """);
+        var request = new ScanRequest();
+        request.setBah("98761");
+        request.setSjh("8765");
+        var expected = jdbcTemplate.queryForList("""
+                SELECT id FROM app.mr_scan WHERE bah='00098761' AND sjh='8765' ORDER BY id
+                """, Integer.class);
+        var actual = new java.util.ArrayList<Integer>();
+        int after = 0;
+        for (int page = 0; page < 15; page++) {
+            var rows = scanMapper.findByConditionAfterId(request, after, 11);
+            if (rows.isEmpty()) break;
+            rows.forEach(row -> actual.add(row.getId()));
+            after = rows.getLast().getId();
+        }
+        assertThat(actual).hasSize(123).doesNotHaveDuplicates().containsExactlyElementsOf(expected);
+        request.setFilename("r4-");
+        var deep = scanMapper.findByConditionWithPagination(request, 11000, 21);
+        var prior = scanMapper.findByConditionWithPagination(request, 10999, 1).getFirst();
+        assertThat(scanMapper.findLegacyConditionAfterId(request, prior.getId(), 21))
+                .extracting(Scan::getId).hasSize(21).containsExactlyElementsOf(deep.stream().map(Scan::getId).toList());
+        // 更新临时测试库统计，避免刚批量插入时仍按空表估算。
+        jdbcTemplate.execute("ANALYZE app.mr_scan");
+        // 仅输出合成样本的计划计数，不输出 SQL、参数或行内容。计划选择随统计信息而变化。
+        String compatible = "SELECT * FROM app.mr_scan WHERE bah LIKE '%98761%' AND sjh LIKE '%8765%' AND filename LIKE '%r4-%'";
+        record Probe(String label, String sql, int expectedRows) {}
+        for (var probe : List.of(
+                new Probe("deep-offset", compatible + " ORDER BY id LIMIT 21 OFFSET 11000", 21),
+                new Probe("deep-cursor", compatible + " AND id > " + prior.getId() + " ORDER BY id LIMIT 21", 21),
+                new Probe("sparse", "SELECT * FROM app.mr_scan WHERE app.numeric_code_key(bah)=app.numeric_code_key('98761')"
+                        + " AND app.numeric_code_key(sjh)=app.numeric_code_key('8765') ORDER BY id LIMIT 21", 21),
+                new Probe("empty", compatible + " AND filename LIKE '%never-present%' ORDER BY id LIMIT 21", 0))) {
+            String json = jdbcTemplate.queryForObject("EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) " + probe.sql(), String.class);
+            var root = new com.fasterxml.jackson.databind.ObjectMapper().readTree(json).get(0);
+            var plan = root.get("Plan");
+            assertThat(plan.get("Actual Rows").asInt()).isEqualTo(probe.expectedRows());
+            var nodes = plan.findValues("Node Type");
+            int visited = plan.findValues("Rows Removed by Filter").stream().mapToInt(n -> n.asInt()).sum();
+            System.out.printf("MRR_SCAN_SAMPLE %s nodes=%s filtered=%d hits=%s reads=%s ms=%s%n",
+                    probe.label(), nodes, visited, plan.get("Shared Hit Blocks"), plan.get("Shared Read Blocks"),
+                    root.get("Execution Time"));
+        }
+        var source = jdbcTemplate.getDataSource();
+        if (source instanceof com.zaxxer.hikari.HikariDataSource pool) {
+            var stats = pool.getHikariPoolMXBean();
+            System.out.printf("MRR_SCAN_POOL active=%d waiting=%d total=%d%n",
+                    stats.getActiveConnections(), stats.getThreadsAwaitingConnection(), stats.getTotalConnections());
+        }
+        request.setFilename("r4-never-present");
+        assertThat(scanMapper.findLegacyConditionAfterId(request, 0, 21)).isEmpty();
+    }
 }

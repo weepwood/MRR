@@ -11,6 +11,7 @@ const coverageDisplay = computed(() => {
   const { source, coverageIncluded, coverage } = props.relation
   if (source === 'STATISTICS_UNAVAILABLE') { return { label: '统计不可用' } }
   if (source === 'PATIENT_LINK_NOT_MEASURED') { return { label: '待核实' } }
+  if (source === 'POSTGRES_STATISTICS' && props.relation.totalCount === 0) { return { label: '无样本' } }
   if (!coverageIncluded) { return { label: '遗留关联' } }
   if (coverage == null || !Number.isFinite(coverage) || coverage < 0 || coverage > 100) {
     return { label: '未知' }
@@ -26,7 +27,7 @@ function relationTagType(status: RelationCoverage['status']) {
 }
 
 function relationStatusLabel(status: RelationCoverage['status']) {
-  return { HEALTHY: '正常', WARNING: '警告', CRITICAL: '严重', LEGACY: '遗留关联', UNKNOWN: '未知' }[status] ?? status
+  return { HEALTHY: '高覆盖', WARNING: '警告', CRITICAL: '严重', LEGACY: '遗留关联', UNKNOWN: '未知' }[status] ?? status
 }
 </script>
 
@@ -37,12 +38,13 @@ function relationStatusLabel(status: RelationCoverage['status']) {
         <strong>{{ relation.label }}</strong>
         <code>{{ relation.tableName }}</code>
       </div>
-      <MrrStatusTag :label="relationStatusLabel(relation.status)" :title="relation.status" :tone="relationTagType(relation.status)" />
+      <MrrStatusTag v-if="coverageDisplay.percentage == null && relation.status !== 'LEGACY'" label="未知" tone="neutral" />
+      <MrrStatusTag v-else :label="relationStatusLabel(relation.status)" :title="relation.status" :tone="relationTagType(relation.status)" />
     </div>
     <p>{{ relation.relation }}</p>
     <div class="coverage-row">
       <strong>{{ coverageDisplay.label }}</strong>
-      <span v-if="relation.estimated && coverageDisplay.percentage != null">估算值</span>
+      <span v-if="relation.estimated && coverageDisplay.percentage != null">非空率估算，未核实孤立或冲突</span>
     </div>
     <el-progress
       v-if="coverageDisplay.percentage != null"
@@ -56,7 +58,7 @@ function relationStatusLabel(status: RelationCoverage['status']) {
         <dd>{{ formatNumber(relation.totalCount) }}</dd>
       </div>
       <div>
-        <dt>已关联</dt>
+        <dt>关联键非空</dt>
         <dd>{{ formatNumber(relation.linkedCount) }}</dd>
       </div>
       <div>

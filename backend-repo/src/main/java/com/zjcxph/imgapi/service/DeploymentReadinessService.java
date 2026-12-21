@@ -541,14 +541,16 @@ public class DeploymentReadinessService {
                 );
             }
             Instant lastBackup = parseInstant(raw);
-            long ageHours = Math.max(0L, Duration.between(lastBackup, Instant.now()).toHours());
-            boolean passed = ageHours <= maximumBackupAgeHours;
+            Duration age = Duration.between(lastBackup, Instant.now());
+            long ageHours = age.toHours();
+            boolean passed = !age.isNegative() && age.compareTo(Duration.ofHours(maximumBackupAgeHours)) <= 0;
             return check(
                     "backup",
                     "最近备份",
                     passed,
                     "WARNING",
-                    passed ? "最近备份时间在允许范围内" : "最近备份已经超过允许时间",
+                    age.isNegative() ? "最近备份时间晚于当前时间，请核对系统时钟和备份记录"
+                            : passed ? "最近备份时间在允许范围内" : "最近备份已经超过允许时间",
                     Map.of(
                             "lastSuccessfulBackupAt", lastBackup.toString(),
                             "ageHours", ageHours,

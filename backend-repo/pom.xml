@@ -19,13 +19,15 @@
 
     <properties>
         <!-- Must match the repository root VERSION file; scripts/release_baseline.py enforces it. -->
-        <revision>1.2.7</revision>
+        <revision>1.2.8</revision>
         <java.version>21</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <maven.compiler.release>${java.version}</maven.compiler.release>
 
         <!-- Dependency versions -->
+        <!-- GHSA-hjgg-fgrg-v37h: remove when the Boot BOM manages 11.0.30 or newer. -->
+        <tomcat.version>11.0.30</tomcat.version>
         <mybatis.version>4.1.0</mybatis.version>
         <java-jwt.version>4.6.2</java-jwt.version>
         <springdoc.version>3.2.1</springdoc.version>

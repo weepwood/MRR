@@ -172,6 +172,7 @@ let detailGeneration = 0
 let recordGeneration = 0
 let logGeneration = 0
 let pageGeneration = 0
+let readinessGeneration = 0
 let jobReadsSuspended = false
 let jobReadsDisposed = false
 let resumeHistory = false
@@ -402,9 +403,15 @@ async function loadStats() {
 }
 
 async function loadReadiness(showMessage = false) {
+  if (jobReadsSuspended || jobReadsDisposed) { return }
+  const page = pageGeneration
+  const request = ++readinessGeneration
+  const observed = currentJob.value
+  const isCurrent = () => pageStillActive(page) && request === readinessGeneration && currentJob.value === observed
   loading.readiness = true
   try {
     const response = await getMigrationReadiness(100)
+    if (!isCurrent()) { return }
     readiness.value = response.data
     if (response.data?.activeJob) {
       currentJob.value = response.data.activeJob
@@ -413,6 +420,7 @@ async function loadReadiness(showMessage = false) {
     else if (currentJob.value?.status === 'paused' && currentJob.value.id != null) {
       const id = currentJob.value.id
       const current = await getMigrationJob(id)
+      if (!isCurrent()) { return }
       if (currentJob.value?.id === id && currentJob.value.status === 'paused' && current.data?.id === id) { currentJob.value = current.data }
     }
     if (showMessage) {
@@ -420,7 +428,7 @@ async function loadReadiness(showMessage = false) {
     }
   }
   finally {
-    loading.readiness = false
+    if (request === readinessGeneration) { loading.readiness = false }
   }
 }
 
@@ -712,7 +720,15 @@ async function handleCancelJob() {
       return
     }
     currentJob.value = response.data
-    ElMessage.success(automatic ? '已提交安全停止请求' : '已提交安全取消请求')
+    if (response.data.status === 'cancelling') {
+      ElMessage.success(automatic ? '已提交安全停止请求' : '已提交安全取消请求')
+    }
+    else if (response.data.status === 'cancelled') {
+      ElMessage.success('任务已取消')
+    }
+    else {
+      ElMessage.warning(response.data.status === 'completed' ? '任务已完成，请核对迁移结果' : '未确认任务停止结果，请先刷新核对')
+    }
     startPolling()
   }
   catch (error: unknown) {

@@ -30,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -88,6 +89,16 @@ class ExternalArchiveAccessServiceTest {
     @org.junit.jupiter.api.AfterEach
     void clearRequestTrace() {
         org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+    }
+
+    @Test
+    void externalAuditRetainsTrustedContextWithoutRawBrowserHeader() {
+        var grant = new com.zjcxph.imgapi.security.ExternalArchiveGrant(
+                CLIENT_ID, "synthetic", false, System.currentTimeMillis() + 60000, List.of());
+        service.recordAudit(grant, null, null, "SESSION_LOGOUT", null, "192.0.2.12",
+                "synthetic-browser-marker", "synthetic-trace", "SUCCESS", null);
+        verify(accessMapper).insertAccessLog(CLIENT_ID, "synthetic", null, null, "SESSION_LOGOUT",
+                null, "192.0.2.12", null, "SUCCESS", "synthetic-trace", null);
     }
 
     @Test

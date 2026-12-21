@@ -105,6 +105,9 @@ function detectEngine(source: string): { engineName: string, engineVersion: stri
   if (/Trident\//.test(source)) {
     return { engineName: 'Trident', engineVersion: matchVersion(source, /Trident\/([\d.]+)/) }
   }
+  if (/Edge\//.test(source)) {
+    return { engineName: 'EdgeHTML', engineVersion: matchVersion(source, /Edge\/([\d.]+)/) }
+  }
   const webkitVersion = matchVersion(source, /AppleWebKit\/([\d.]+)/)
   if (webkitVersion) {
     const isBlink = /Chrome\/|Chromium\/|CriOS\/|Edg\/|EdgA\/|EdgiOS\//.test(source)
@@ -135,7 +138,7 @@ function detectBrowser(source: string): { browserName: string, browserVersion: s
     { name: '猎豹浏览器', pattern: /LBBROWSER/ },
     { name: '傲游浏览器', pattern: /Maxthon\/([\d.]+)/ },
     { name: 'Vivaldi', pattern: /Vivaldi\/([\d.]+)/ },
-    { name: 'Edge', pattern: /EdgA?\/([\d.]+)/ },
+    { name: 'Edge', pattern: /(?:Edge|EdgA?)\/([\d.]+)/ },
     { name: 'Edge', pattern: /EdgiOS\/([\d.]+)/ },
     { name: 'Opera', pattern: /OPR\/([\d.]+)/ },
     { name: 'Opera', pattern: /Opera[ /]([\d.]+)/ },

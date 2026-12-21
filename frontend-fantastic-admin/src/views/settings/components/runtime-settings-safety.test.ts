@@ -16,6 +16,7 @@ function schema() {
   ] } } as Awaited<ReturnType<typeof api.getSettingsSchema>>
 }
 interface State {
+  feedback: string
   numberValues: Record<string, number>
   savedMap: Record<string, string>
   overrides: Record<string, string>
@@ -174,6 +175,10 @@ describe('运行参数提交安全', () => {
   })
   it('非敏感项单独保存沿用无需二次确认的行为，回读成功才返回true', async () => {
     const { vm } = await setup()
+    const updated = schema()
+    updated.data!.items[1].effectiveValue = '200'
+    updated.data!.items[1].overrideValue = '200'
+    vi.mocked(api.getSettingsSchema).mockResolvedValueOnce(updated)
     vm.numberValues.accessLogCleanupBatchSize = 200
     expect(await vm.saveSettings()).toBe(true)
     expect(confirm).not.toHaveBeenCalled()
@@ -189,6 +194,10 @@ describe('运行参数提交安全', () => {
     expect(vm.schema.items.map(item => item.key)).not.toContain('imageDirectoryRoutingRules')
     expect(vm.schema.groups.map(group => group.key)).not.toContain('archive')
     expect(vm.savedMap).not.toHaveProperty('imageDirectoryRoutingRules')
+    const updated = schema()
+    updated.data!.items[0].effectiveValue = '10'
+    updated.data!.items[0].overrideValue = '10'
+    vi.mocked(api.getSettingsSchema).mockResolvedValueOnce(updated)
     vm.numberValues.loginMaxAttempts = 10
     expect(await vm.saveSettings()).toBe(true)
     expect(api.saveSystemSettings).toHaveBeenCalledExactlyOnceWith({ loginMaxAttempts: '10' })
@@ -283,4 +292,31 @@ describe('运行参数提交安全', () => {
     expect(await task).toBe(false)
     expect(api.saveSystemSettings).not.toHaveBeenCalled()
   })
+})
+
+it.each(['save', 'delete'])('写入后服务器仍返回旧覆盖值时不确认同步 %s', async (action) => {
+  const { vm } = await setup()
+  if (action === 'save') {
+    vm.numberValues.loginMaxAttempts = 10
+    expect(await vm.saveSettings()).toBe(false)
+    expect(vm.numberValues.loginMaxAttempts).toBe(10)
+  }
+  else {
+    await vm.clearOverride(vm.schema.items[0])
+  }
+  expect(vm.synced).toBe(false)
+  expect(vm.canSave).toBe(false)
+  expect(vm.feedback).toContain('不一致')
+})
+
+it('单键恢复仅在确认覆盖消失且生效值等于默认值后同步', async () => {
+  const { vm } = await setup()
+  const updated = schema()
+  updated.data!.items[0].overrideValue = null
+  updated.data!.items[0].effectiveValue = '5'
+  vi.mocked(api.getSettingsSchema).mockResolvedValueOnce(updated)
+  await vm.clearOverride(vm.schema.items[0])
+  expect(vm.synced).toBe(true)
+  expect(vm.numberValues.loginMaxAttempts).toBe(5)
+  expect(api.deleteSetting).toHaveBeenCalledExactlyOnceWith('loginMaxAttempts')
 })

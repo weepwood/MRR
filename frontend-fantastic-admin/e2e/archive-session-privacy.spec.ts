@@ -19,6 +19,7 @@ test('退出档案页面后清理病案本地状态并保留偏好', async ({ pa
   await page.getByRole('menuitem', { name: '退出登录' }).click()
   await page.getByRole('dialog', { name: '确认退出登录？' }).getByRole('button', { name: '退出登录', exact: true }).click()
   await expect(page).toHaveURL(/\/login/)
+  expect(page.url()).not.toContain('00009401')
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   const result = await page.evaluate(() => ({
     remaining: Object.keys(localStorage).filter(key => key.startsWith('MRR-ADMIN:archive-selection:') || key === 'MRR-ADMIN:archive-image-versions' || key === 'MRR-ADMIN:archive-search-history:v1'),
@@ -53,20 +54,25 @@ test('退出后晚到的影像刷新不重建本地病案状态', async ({ page 
     await expect.poll(() => requests).toBeGreaterThan(1)
     await page.locator('.account-area .account-trigger').click()
     await page.getByRole('menuitem', { name: '退出登录' }).click()
-    await page.route('**/api/v1/public/status/developer-mode', async (route) => {
+    // 直接暂停登录导航，避免依赖开发模式探测的缓存、轮询和超时。
+    await page.exposeFunction('holdLoginNavigation', async () => {
       guardStarted()
       await guardGate
-      await route.fulfill({ json: { code: 200, data: { enabled: false, accessMode: 'DISABLED' } } }).catch(() => {})
     })
     await page.evaluate(async () => {
-      const modulePath = '/src/api/modules/developer-mode.ts'
-      const module = await import(/* @vite-ignore */ modulePath)
-      module.clearDeveloperModeProbeCache()
+      const modulePath = '/src/router/index.ts'
+      const { default: router } = await import(/* @vite-ignore */ modulePath)
+      router.beforeEach(async (to: { name?: string }) => {
+        if (to.name === 'login') {
+          await (window as Window & { holdLoginNavigation: () => Promise<void> }).holdLoginNavigation()
+        }
+      })
     })
     await page.getByRole('dialog', { name: '确认退出登录？' }).getByRole('button', { name: '退出登录', exact: true }).click({ noWaitAfter: true })
     await guardPending
-    // A periodic developer-mode probe can hit the guard route before the
-    // logout confirmation finishes its leave transition. Wait for actual local invalidation.
+    // 此时权限已失效，旧影像控件应隐藏，但登录跳转尚未提交。
+    await expect(page).toHaveURL(/\/archive\/embed/)
+    await expect(page.locator('.archive-bottom-actions')).toHaveCount(0)
     await expect.poll(() => page.evaluate(() => localStorage.getItem('mrr:auth:token'))).toBeNull()
     release()
     await settled

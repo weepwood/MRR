@@ -20,10 +20,10 @@ class LogRetentionCleanerTest {
     private final LocalDateTime cutoff=LocalDateTime.of(2020,1,1,0,0);
 
     @BeforeEach void setup(){
-        when(settings.booleanValue(SettingRegistry.ACCESS_LOG_RETENTION_ENABLED)).thenReturn(true);
-        when(settings.intValue(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(1095);
-        when(settings.intValue(SettingRegistry.ACCESS_LOG_CLEANUP_BATCH_SIZE)).thenReturn(100);
-        when(settings.intValue(SettingRegistry.ACCESS_LOG_CLEANUP_MAX_BATCHES)).thenReturn(2);
+        when(settings.retentionEnabled()).thenReturn(true);
+        when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(1095);
+        when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_CLEANUP_BATCH_SIZE)).thenReturn(100);
+        when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_CLEANUP_MAX_BATCHES)).thenReturn(2);
     }
 
     @Test void manualRequestCannotShortenConfiguredRetention() {
@@ -109,8 +109,20 @@ class LogRetentionCleanerTest {
     }
 
     @Test void disabledScheduledCleanupDoesNotDelete(){
-        when(settings.booleanValue(SettingRegistry.ACCESS_LOG_RETENTION_ENABLED)).thenReturn(false);
+        when(settings.retentionEnabled()).thenReturn(false);
         cleaner.cleanExpiredLogs();
+        verifyNoInteractions(mapper);
+    }
+
+    @Test void corruptedRetentionCannotFallBackToShorterPolicy() {
+        var config = new com.zjcxph.imgapi.config.LogRetentionProperties();
+        config.setEnabled(true);
+        var settingsMapper = mock(com.zjcxph.imgapi.mapper.SystemSettingMapper.class);
+        when(settingsMapper.findByKey(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(
+                new com.zjcxph.imgapi.entity.SystemSetting(SettingRegistry.ACCESS_LOG_RETENTION_DAYS, "99999", null));
+        var guarded = new LogRetentionCleaner(mapper, new RuntimeSettingStore(settingsMapper, new SettingRegistry(config)));
+        org.assertj.core.api.Assertions.assertThatThrownBy(guarded::cleanupNow)
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
         verifyNoInteractions(mapper);
     }
 }

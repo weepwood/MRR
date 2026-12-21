@@ -11,6 +11,7 @@ import com.zjcxph.imgapi.security.TokenBlacklist;
 import com.zjcxph.imgapi.service.DeveloperApiAccessService;
 import com.zjcxph.imgapi.service.DeveloperModeService;
 import com.zjcxph.imgapi.utils.AuthContext;
+import com.zjcxph.imgapi.utils.IpUtil;
 import com.zjcxph.imgapi.utils.JwtUtil;
 import com.zjcxph.imgapi.utils.PermissionResolver;
 import jakarta.servlet.http.HttpServletRequest;
@@ -106,7 +107,7 @@ public class LoginInterceptor implements AsyncHandlerInterceptor {
             tokenExpiresAtMillis = verified.expiresAtMillis();
             tokenSession = verified.session();
         } catch (Exception exception) {
-            logger.debug("JWT verification failed: {}", exception.getMessage());
+            logger.debug("JWT verification failed: {}", exception.getClass().getSimpleName());
             writeUnauthorized(response, "Token 无效或已过期", "INVALID_OR_EXPIRED_TOKEN");
             return false;
         }
@@ -254,7 +255,7 @@ public class LoginInterceptor implements AsyncHandlerInterceptor {
         response.setHeader("X-MRR-Access-Mode", DeveloperApiAccessService.API_PERMISSION_BYPASS_MODE);
         logger.warn("Developer API permission bypass: user={}, userId={}, method={}, path={}, remoteIp={}",
                 session.getUsername(), session.getId(), request.getMethod(),
-                request.getRequestURI(), request.getRemoteAddr());
+                LogInterceptor.endpointTemplate(request), IpUtil.getRemoteIp(request));
     }
 
     private void installDeveloperSession(HttpServletRequest request,
@@ -269,7 +270,7 @@ public class LoginInterceptor implements AsyncHandlerInterceptor {
         response.setHeader("X-MRR-Developer-Mode", "enabled");
         response.setHeader("X-MRR-Access-Mode", accessMode);
         logger.warn("Developer mode access: mode={}, method={}, path={}, remoteIp={}",
-                accessMode, request.getMethod(), request.getRequestURI(), request.getRemoteAddr());
+                accessMode, request.getMethod(), LogInterceptor.endpointTemplate(request), IpUtil.getRemoteIp(request));
     }
 
     private void installSession(HttpServletRequest request, AuthSession session) {

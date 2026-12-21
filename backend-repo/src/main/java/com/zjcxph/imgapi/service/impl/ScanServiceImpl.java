@@ -237,7 +237,7 @@ public class ScanServiceImpl implements ScanService {
     @Override
     public CursorPageResult<Scan> findAfterId(Integer afterId, int size) {
         PaginationUtils.validatePageParams(1, size);
-        int safeAfterId = afterId == null ? 0 : Math.max(0, afterId);
+        int safeAfterId = checkedCursor(afterId);
         List<Scan> fetched = scanMapper.findAfterId(safeAfterId, size + 1);
         boolean hasMore = fetched.size() > size;
         List<Scan> page = hasMore ? List.copyOf(fetched.subList(0, size)) : fetched;
@@ -249,7 +249,7 @@ public class ScanServiceImpl implements ScanService {
 
     @Override
     public CursorPageResult<Scan> findByConditionAfterId(ScanRequest request, Integer afterId, int size) {
-        ScanRequest prepared = prepareSearchRequest(request);
+        ScanRequest prepared = prepareCursorRequest(request);
         if (hasText(prepared.getFilename()) || hasText(prepared.getFolder())
                 || hasText(prepared.getUploadDate()) || prepared.getPages() != null) {
             throw new BusinessException(400, "精确游标不支持这些条件，请使用兼容检索模式");
@@ -259,22 +259,34 @@ public class ScanServiceImpl implements ScanService {
 
     @Override
     public CursorPageResult<Scan> findLegacyConditionAfterId(ScanRequest request, Integer afterId, int size) {
-        return filteredCursor(prepareSearchRequest(request), afterId, size, true);
+        return filteredCursor(prepareCursorRequest(request), afterId, size, true);
+    }
+
+    private static int checkedCursor(Integer afterId) {
+        if (afterId != null && afterId < 0) throw new BusinessException(400, "扫描游标不能为负数");
+        return afterId == null ? 0 : afterId;
+    }
+
+    private ScanRequest prepareCursorRequest(ScanRequest request) {
+        // 在去除前导零之前限制原始输入，避免超长条件被缩短或变成空筛选。
+        if (request != null) {
+            for (String value : new String[]{request.getBah(), request.getSjh(), request.getBrxh(), request.getOpenerNo()}) {
+                if (value != null && value.length() > 64) throw new BusinessException(400, "筛选条件不能超过64个字符");
+            }
+        }
+        return prepareSearchRequest(request);
     }
 
     private boolean hasText(String value) { return value != null && !value.isEmpty(); }
 
     private CursorPageResult<Scan> filteredCursor(ScanRequest prepared, Integer afterId, int size, boolean legacy) {
         PaginationUtils.validatePageParams(1, size);
-        for (String value : new String[]{prepared.getBah(), prepared.getSjh(), prepared.getBrxh(), prepared.getOpenerNo()}) {
-            if (value != null && value.length() > 64) throw new BusinessException(400, "筛选条件不能超过64个字符");
-        }
         if (legacy && ((prepared.getFilename() != null && prepared.getFilename().length() > 255)
                 || (prepared.getFolder() != null && prepared.getFolder().length() > 255)
                 || (prepared.getUploadDate() != null && prepared.getUploadDate().length() > 32))) {
             throw new BusinessException(400, "兼容筛选条件长度超限");
         }
-        int cursor = afterId == null ? 0 : Math.max(0, afterId);
+        int cursor = checkedCursor(afterId);
         List<Scan> fetched = legacy ? scanMapper.findLegacyConditionAfterId(prepared, cursor, size + 1)
                 : scanMapper.findByConditionAfterId(prepared, cursor, size + 1);
         boolean more = fetched.size() > size;

@@ -49,7 +49,7 @@ class NativeBackendVerifyTest(unittest.TestCase):
                       runner.expected_integrations("all"))
         self.assertNotIn("-DskipTests", command)
 
-    def simulate_lab(self, *, maven_exit=0, matching_cluster=True, report_problems=()):
+    def simulate_lab(self, *, scope="patient-link", maven_exit=0, matching_cluster=True, report_problems=()):
         # All subprocess calls in this test are synthetic; no PostgreSQL process
         # is launched and no external server is accessed.
         temporary = tempfile.TemporaryDirectory()
@@ -65,11 +65,14 @@ class NativeBackendVerifyTest(unittest.TestCase):
             stdout = ""
             code = 0
             if name == "initdb":
-                (lab / "data").mkdir()
+                Path(args[args.index("-D") + 1]).mkdir()
                 password_file = Path(args[args.index("--pwfile") + 1])
                 self.assertEqual(password_file.stat().st_mode & 0o777, 0o600)
             elif name == "psql":
-                stdout = str(lab / ("data" if matching_cluster else "unexpected"))
+                second = "41235" in args
+                directory = "data2" if second else "data"
+                wrong = not matching_cluster or (matching_cluster == "first-only" and second)
+                stdout = str(lab / ("unexpected" if wrong else directory))
             elif name == "mvnw":
                 code = maven_exit
                 self.assertEqual(kwargs["env"]["MRR_TEST_POSTGRES_URL"],
@@ -78,20 +81,34 @@ class NativeBackendVerifyTest(unittest.TestCase):
 
         with patch.object(runner.tempfile, "mkdtemp", return_value=str(lab)), \
              patch.object(runner.shutil, "disk_usage") as disk, \
-             patch.object(runner, "local_port", return_value=41234), \
+             patch.object(runner, "local_port", side_effect=[41234, 41235]), \
              patch.object(runner.subprocess, "run", side_effect=fake_run), \
              patch("scripts.check_test_execution.validate", return_value=list(report_problems)):
             disk.return_value.free = 10 * runner.MIN_FREE_BYTES
-            if matching_cluster:
-                result = runner.run_lab(Path("/pg"), {"PATH": "/bin"}, "patient-link")
+            if matching_cluster is True:
+                result = runner.run_lab(Path("/pg"), {"PATH": "/bin"}, scope)
             else:
                 with self.assertRaisesRegex(RuntimeError, "identity mismatch"):
-                    runner.run_lab(Path("/pg"), {"PATH": "/bin"}, "patient-link")
+                    runner.run_lab(Path("/pg"), {"PATH": "/bin"}, scope)
                 result = 1
         self.assertFalse((lab / "init-password").exists())
         self.assertTrue(any(Path(args[0]).name == "pg_ctl" and "stop" in args
                             for args, _ in seen))
         return result, lab, seen
+
+    def test_all_checks_two_private_instances_and_cleans_both(self):
+        result, lab, seen = self.simulate_lab(scope="all")
+        self.assertEqual(result, 0)
+        env = next(kwargs["env"] for args, kwargs in seen if Path(args[0]).name == "mvnw")
+        self.assertEqual(env["MRR_TEST_POSTGRES_SECOND_URL"], "jdbc:postgresql://127.0.0.1:41235/imgapi")
+        self.assertEqual(sum("stop" in args for args, _ in seen), 2)
+        self.assertFalse((lab / "data2").exists())
+
+    def test_wrong_second_instance_stops_both_before_maven(self):
+        _, _, seen = self.simulate_lab(scope="all", matching_cluster="first-only")
+        self.assertEqual(sum("stop" in args for args, _ in seen), 2)
+        self.assertEqual(sum(Path(args[0]).name == "createdb" for args, _ in seen), 1)
+        self.assertFalse(any(Path(args[0]).name == "mvnw" for args, _ in seen))
 
     def test_success_stops_and_removes_only_new_data(self):
         result, lab, _ = self.simulate_lab()

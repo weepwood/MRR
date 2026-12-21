@@ -57,6 +57,21 @@ class DataRelationServiceImplTest {
     }
 
     @Test
+    void zeroDenominatorAndUnavailableScanCannotCertifyCoverage() {
+        when(repository.archiveCoverage("mr_statistics")).thenReturn(Map.of(
+                "total_count", 0, "linked_count", 0, "statistics_available", true));
+        when(repository.archiveCoverage("mr_archive_box_record")).thenReturn(Map.of(
+                "total_count", 100000, "linked_count", 99999, "statistics_available", true));
+        when(repository.estimatedScanCoverage()).thenReturn(List.of());
+        var result = service.getOverview();
+        var relations = (List<Map<String,Object>>) result.get("relations");
+        assertThat(relations.getFirst()).containsEntry("status", "UNKNOWN")
+                .containsEntry("coverage", null).containsEntry("coverageIncluded", false);
+        assertThat(relations.get(1)).containsEntry("estimatedMissingCount", null);
+        assertThat(result.get("healthScore")).isEqualTo(99.999);
+    }
+
+    @Test
     void missingPostgresStatisticsRemainUnknownAndAreExcludedFromHealthScore() {
         when(repository.archiveCoverage("mr_statistics")).thenReturn(Map.of());
         when(repository.archiveCoverage("mr_archive_box_record")).thenReturn(Map.of());

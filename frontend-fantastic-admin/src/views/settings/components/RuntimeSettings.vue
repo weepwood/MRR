@@ -91,7 +91,7 @@ function defaultValueLabel(item: SettingSchemaItem) {
 }
 
 /** 先构造完整快照，成功且仍属当前激活代次时才更新页面。 */
-async function readSettings(attempt: number): Promise<boolean> {
+async function readSettings(attempt: number, expected?: Record<string, string | null>): Promise<boolean> {
   const response = await getSettingsSchema()
   if (!isCurrent(attempt)) { return false }
   const payload = response.data
@@ -120,6 +120,20 @@ async function readSettings(attempt: number): Promise<boolean> {
       texts[item.key] = effective
       saved[item.key] = effective
     }
+  }
+  if (expected && Object.entries(expected).some(([key, value]) => {
+    const matches = items.filter(item => item.key === key)
+    if (matches.length !== 1) { return true }
+    const item = matches[0]
+    if (value === null) {
+      return item.overrideValue != null || item.effectiveValue !== item.defaultValue
+    }
+    return rawOverrides[key] !== value || saved[key] !== value
+  })) {
+    needsReload.value = true
+    feedback.value = '回读配置与本次操作不一致，请重新加载核对，不要重复提交。'
+    ElMessage.error(feedback.value)
+    return false
   }
   schema.value = { items, groups: payload.groups.filter(group => items.some(item => item.group === group.key)) }
   Object.assign(booleanValues, booleans)
@@ -190,7 +204,7 @@ async function saveSettings(): Promise<boolean> {
     if (!isCurrent(attempt)) { return false }
     await saveSystemSettings(payload)
     applied = true
-    if (!isCurrent(attempt) || !await readSettings(attempt)) { return false }
+    if (!isCurrent(attempt) || !await readSettings(attempt, payload)) { return false }
     ElMessage.success('运行参数已保存并核对最新配置')
     return true
   }
@@ -227,7 +241,7 @@ async function clearOverride(item: SettingSchemaItem) {
     if (!isCurrent(attempt)) { return }
     await deleteSetting(key)
     applied = true
-    if (!isCurrent(attempt) || !await readSettings(attempt)) { return }
+    if (!isCurrent(attempt) || !await readSettings(attempt, { [key]: null })) { return }
     ElMessage.success(`${label} 已恢复并核对最新配置`)
   }
   catch {

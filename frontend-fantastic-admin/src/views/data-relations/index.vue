@@ -774,9 +774,9 @@ onMounted(() => {
     <section v-if="!archiveOnly" class="mrr-metric-grid mrr-metric-grid--four mrr-metric-grid--mobile-compact" aria-label="数据关系健康总览">
       <MrrMetricCard
         icon="i-lucide:heart-pulse"
-        label="已统计记录关联覆盖率"
+        label="关联键非空率（估算）"
         :value="formatPercent(overview?.healthScore)"
-        note="基于可用统计估算；未知项不计入"
+        note="未知项不计入，未核实孤立或冲突"
       />
       <MrrMetricCard
         icon="i-lucide:folders"

@@ -52,13 +52,39 @@ public class RuntimeSettingStore {
      */
     public String readOverride(String key) {
         try {
-            SystemSetting setting = systemSettingMapper.findByKey(key);
-            return setting == null ? null : setting.getSettingValue();
+            return readOverrideStrict(key);
         } catch (Exception exception) {
             // 配置读取失败不应成为新的故障入口：记录后回落默认值。
-            logger.warn("读取设置项失败，将回落到默认值: key={}, reason={}", key, exception.getMessage());
+            logger.warn("读取设置项失败，将回落到默认值: key={}, errorType={}", key, exception.getClass().getSimpleName());
             return null;
         }
+    }
+
+    /** 管理页必须区分未设置和无法读取，不能把读失败展示为恢复默认。 */
+    public String readOverrideStrict(String key) {
+        try {
+            SystemSetting setting = systemSettingMapper.findByKey(key);
+            return setting == null ? null : setting.getSettingValue();
+        } catch (RuntimeException failure) {
+            throw new com.zjcxph.imgapi.exception.BusinessException(503, "运行参数读取失败，请重新加载核对");
+        }
+    }
+
+    /** 清理操作只能在策略读取成功且有效时执行。仅缺失或留空时继承部署配置。 */
+    private String requiredPolicy(String key) {
+        String override = readOverrideStrict(key);
+        String value = override == null || override.isBlank()
+                ? registry.find(key).orElseThrow().defaultRawValue() : override.trim();
+        registry.validate(key, value);
+        return value;
+    }
+
+    public boolean retentionEnabled() {
+        return Boolean.parseBoolean(requiredPolicy(SettingRegistry.ACCESS_LOG_RETENTION_ENABLED));
+    }
+
+    public int retentionLimit(String key) {
+        return Integer.parseInt(requiredPolicy(key));
     }
 
     /**

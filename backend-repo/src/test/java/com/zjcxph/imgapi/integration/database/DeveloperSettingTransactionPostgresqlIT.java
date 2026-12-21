@@ -97,4 +97,29 @@ class DeveloperSettingTransactionPostgresqlIT extends PostgresqlIntegrationTestS
             settings.saveSettings(disabled, "synthetic-test");
         }
     }
+
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @Test
+    void skippedSettingRollsBackTheOtherWriteInTheSameStatement() {
+        var tx = new TransactionTemplate(manager);
+        var before = settings.getSetting("loginMaxAttempts");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> tx.executeWithoutResult(status -> {
+            jdbc.execute("""
+                    CREATE FUNCTION pg_temp.skip_setting() RETURNS trigger LANGUAGE plpgsql AS $$
+                    BEGIN
+                        IF NEW.setting_key = 'loginLockWindowMinutes' THEN RETURN NULL; END IF;
+                        RETURN NEW;
+                    END $$
+                    """);
+            jdbc.execute("""
+                    CREATE TRIGGER synthetic_skip_setting BEFORE INSERT ON app.mr_system_settings
+                    FOR EACH ROW EXECUTE FUNCTION pg_temp.skip_setting()
+                    """);
+            settings.saveSettings(Map.of("loginMaxAttempts", "8".equals(before) ? "9" : "8",
+                    "loginLockWindowMinutes", "30"), "synthetic-test");
+        })).isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class)
+                .hasMessageContaining("未完整写入");
+        assertThat(settings.getSetting("loginMaxAttempts")).isEqualTo(before);
+    }
 }

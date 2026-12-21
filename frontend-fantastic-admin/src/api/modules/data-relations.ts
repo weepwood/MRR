@@ -15,7 +15,7 @@ export interface RelationCoverage {
   source: string
   coverageIncluded: boolean
   status: RelationStatus
-  estimatedMissingCount?: number
+  estimatedMissingCount?: number | null
   analyzedAt?: string | null
   totalBytes?: number
 }

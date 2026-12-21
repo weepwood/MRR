@@ -99,7 +99,7 @@ public class AccessLogPartitionService {
         try {
             copyRound();
         } catch (RuntimeException e) {
-            logger.warn("access_log partition copy round failed, will retry next round: {}", e.toString());
+            logger.warn("access_log partition copy round failed, will retry next round: {}", e.getClass().getSimpleName());
         }
     }
 
@@ -108,8 +108,8 @@ public class AccessLogPartitionService {
         int created = repository.maintainPartitions(Math.max(0, properties.getMonthsAhead()));
         int dropped = 0;
         LocalDateTime cutoff = null;
-        int retentionDays = settingStore.intValue(SettingRegistry.ACCESS_LOG_RETENTION_DAYS);
-        if (settingStore.booleanValue(SettingRegistry.ACCESS_LOG_RETENTION_ENABLED) && retentionDays > 0) {
+        int retentionDays = settingStore.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS);
+        if (settingStore.retentionEnabled() && retentionDays > 0) {
             cutoff = LocalDateTime.now(clock).minusDays(retentionDays);
             dropped = repository.dropExpiredPartitions(cutoff);
         }
@@ -171,7 +171,7 @@ public class AccessLogPartitionService {
         Map<String, Object> result = new LinkedHashMap<>(repository.status());
         Object source = result.get("sourceMaxId");
         Object cursor = result.get("copyCursorId");
-        Long lag = source instanceof Number s && cursor instanceof Number c ? Math.max(0L, s.longValue() - c.longValue()) : null;
+        Long lag = copyDistance(result.get("phase"), source, cursor);
         result.put("copyLag", lag);
         result.put("copyEnabled", properties.isCopyEnabled());
         result.put("copyBatchSize", properties.getCopyBatchSize());
@@ -212,16 +212,22 @@ public class AccessLogPartitionService {
         try {
             maintain();
         } catch (RuntimeException e) {
-            logger.warn("access_log partition maintenance failed, will retry next hour: {}", e.toString());
+            logger.warn("access_log partition maintenance failed, will retry next hour: {}", e.getClass().getSimpleName());
         }
     }
 
     private void updateLag(Map<String, Object> last) {
         Object cursor = last.get("cursorId");
         Object target = last.get("targetId");
-        if (cursor instanceof Number c && target instanceof Number t) {
-            copyLag.set(Math.max(0L, t.longValue() - c.longValue()));
-        }
+        Long lag = copyDistance(last.get("phase"), target, cursor);
+        copyLag.set(lag == null ? -1 : lag);
+    }
+
+    private static Long copyDistance(Object phase, Object target, Object cursor) {
+        if (!"COPYING".equals(phase) && !"READY".equals(phase)) return null;
+        if (!(cursor instanceof Number c) || !(target instanceof Number t)
+                || c.longValue() < 0 || t.longValue() < 0) return null;
+        return Math.max(0L, t.longValue() - c.longValue());
     }
 
     static BusinessException translate(DataAccessException e) {

@@ -197,7 +197,10 @@ public class ArchiveManifestRepository {
                       AND m.snapshot_count=(SELECT count(*) FROM app.mrr_archive_manifest_member WHERE manifest_id=m.id)
                       AND m.snapshot_count=(SELECT max(ordinal) FROM app.mrr_archive_manifest_member WHERE manifest_id=m.id)
                       AND m.anomalies=(SELECT count(*) FROM app.mrr_archive_manifest_anomaly WHERE manifest_id=m.id)
-                      AND NOT EXISTS(SELECT 1 FROM app.mrr_archive_manifest_anomaly WHERE manifest_id=m.id AND ordinal>m.processed)
+                      AND NOT EXISTS(SELECT 1 FROM app.mrr_archive_manifest_anomaly a
+                          LEFT JOIN app.mrr_archive_manifest_member x
+                            ON x.manifest_id=a.manifest_id AND x.ordinal=a.ordinal AND x.scan_id=a.scan_id
+                          WHERE a.manifest_id=m.id AND (a.ordinal>m.processed OR x.scan_id IS NULL))
                       AND m.recovery_count=(SELECT count(*) FROM app.mrr_archive_manifest_recovery WHERE manifest_id=m.id)
                     RETURNING id,recovery_count,processed
                 )
@@ -248,13 +251,19 @@ public class ArchiveManifestRepository {
         var parts = jdbc.query("""
                 WITH v AS MATERIALIZED (
                     SELECT id,archive_id,status,snapshot_count,processed,verified,anomalies,
-                           (status='COMPLETED' AND processed>0 AND digest_chain IS NOT NULL) AS digest,
+                           (status='COMPLETED' AND processed=snapshot_count AND processed>0
+                             AND anomalies=0 AND length(digest_chain)=64) AS digest,
                            updated_at::text AS updated
                     FROM app.mrr_archive_manifest m
                     WHERE id=? AND archive_id=? AND snapshot_count IS NOT NULL
                       AND snapshot_count=(SELECT count(*) FROM app.mrr_archive_manifest_member WHERE manifest_id=m.id)
+                      AND (status<>'COMPLETED' OR processed=snapshot_count)
+                      AND NOT EXISTS(SELECT 1 FROM app.mrr_archive_manifest_member x
+                          WHERE x.manifest_id=m.id AND x.ordinal>m.snapshot_count)
                       AND NOT EXISTS(SELECT 1 FROM app.mrr_archive_manifest_anomaly a
-                          WHERE a.manifest_id=m.id AND a.ordinal>m.processed)
+                          LEFT JOIN app.mrr_archive_manifest_member x
+                            ON x.manifest_id=a.manifest_id AND x.ordinal=a.ordinal AND x.scan_id=a.scan_id
+                          WHERE a.manifest_id=m.id AND (a.ordinal>m.processed OR x.scan_id IS NULL))
                 ), counts AS (
                     SELECT (a.ordinal-1)/5000+1 AS segment,a.status,count(*)::int AS count
                     FROM app.mrr_archive_manifest_anomaly a JOIN v ON v.id=a.manifest_id
@@ -306,7 +315,9 @@ public class ArchiveManifestRepository {
                            a.snapshot_count AS base_count,b.snapshot_count AS target_count,
                            CASE WHEN a.status='COMPLETED' AND b.status='COMPLETED'
                                       AND a.processed>0 AND b.processed>0
-                                      AND a.digest_chain IS NOT NULL AND b.digest_chain IS NOT NULL
+                                      AND a.processed=a.snapshot_count AND b.processed=b.snapshot_count
+                                      AND a.anomalies=0 AND b.anomalies=0
+                                      AND length(a.digest_chain)=64 AND length(b.digest_chain)=64
                                 THEN CASE WHEN a.digest_chain=b.digest_chain THEN 'SAME' ELSE 'DIFFERENT' END
                                 ELSE 'UNAVAILABLE' END AS digest_comparison
                     FROM app.mrr_archive_manifest a JOIN app.mrr_archive_manifest b ON a.archive_id=b.archive_id
@@ -355,7 +366,9 @@ public class ArchiveManifestRepository {
     private List<Summary> summaries(String clause, Object... args) {
         return jdbc.query("""
                 SELECT id, archive_id, status, upper_scan_id, processed, verified, anomalies, failures,
-                    CASE WHEN status='COMPLETED' AND processed>0 THEN digest_chain END,
+                    CASE WHEN status='COMPLETED' AND processed>0 AND anomalies=0
+                              AND processed=COALESCE(snapshot_count,processed) AND length(digest_chain)=64
+                         THEN digest_chain END,
                     created_at::text, updated_at::text, snapshot_count, recovery_count
                 FROM app.mrr_archive_manifest
                 """ + clause, (rs,n) -> new Summary(rs.getLong(1),rs.getLong(2),rs.getString(3),
@@ -366,10 +379,18 @@ public class ArchiveManifestRepository {
     @Transactional(readOnly = true, timeout = 5)
     public List<Anomaly> anomalies(long id, int afterOrdinal) {
         return jdbc.query("""
-                SELECT ordinal,scan_id,status,bytes_read,sha256,checked_at::text
-                FROM app.mrr_archive_manifest_anomaly WHERE manifest_id=? AND ordinal>?
-                ORDER BY ordinal LIMIT 100
-                """, (rs,n) -> new Anomaly(rs.getInt(1),rs.getInt(2),rs.getString(3),
-                rs.getLong(4),rs.getString(5),rs.getString(6)), id, Math.max(0,afterOrdinal));
+                SELECT a.ordinal,a.scan_id,a.status,a.bytes_read,a.sha256,a.checked_at::text,
+                       a.ordinal<=m.processed AND (m.snapshot_count IS NULL OR x.scan_id IS NOT NULL)
+                FROM app.mrr_archive_manifest_anomaly a
+                JOIN app.mrr_archive_manifest m ON m.id=a.manifest_id
+                LEFT JOIN app.mrr_archive_manifest_member x
+                  ON x.manifest_id=a.manifest_id AND x.ordinal=a.ordinal AND x.scan_id=a.scan_id
+                WHERE a.manifest_id=? AND a.ordinal>?
+                ORDER BY a.ordinal LIMIT 100
+                """, (rs,n) -> {
+                    if (!rs.getBoolean(7)) throw new BusinessException(409, "异常记录与校验成员不一致");
+                    return new Anomaly(rs.getInt(1),rs.getInt(2),rs.getString(3),
+                            rs.getLong(4),rs.getString(5),rs.getString(6));
+                }, id, Math.max(0,afterOrdinal));
     }
 }

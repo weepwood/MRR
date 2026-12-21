@@ -393,3 +393,11 @@ describe('archive local search history', () => {
     expect(readArchiveSearchHistory()).toEqual([])
   })
 })
+
+it('清理历史旧键失败时仍检查已更换的共享令牌', () => {
+  addArchiveSearchHistory({ bah: 'SYN-A', sjh: 'SYN-1', imageCount: 1 })
+  expect(readArchiveSearchHistory()).toHaveLength(1)
+  localStorage.setItem(AUTH_STORAGE_KEYS.token, 'synthetic-session-b')
+  vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new Error('read-only storage') })
+  expect(readArchiveSearchHistory()).toEqual([])
+})

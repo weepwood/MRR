@@ -31,7 +31,13 @@ management.endpoints.web.exposure.include=health,info,prometheus
 management.endpoint.health.show-details=never
 ```
 
-生产环境不应通过公网直接访问管理端点。
+使用 `prod` 配置时，启动前检查实际生效的管理端口。仅允许独立端口及回环地址 `127.0.0.1` 或 `::1`，HTTP 端点限定在上述三项内，健康详情必须关闭。端口 `-1` 可禁用管理 HTTP，但 Windows 安装和版本核对依赖本机 health、info，不宜禁用。启动被拒绝时先检查外部属性和环境变量，恢复上面的配置再启动。
+
+## 只读与恢复核对
+
+- 启动时维护标志缺失按未开启处理。读取失败或值非法时先只读，每 30 秒重读未确认的快照。恢复后核对维护状态和就绪检查两项，退出计划维护仍受自动降级约束。
+- 备份时间缺失、解析失败、晚于当前时间或超过允许时长时显示警告。默认时限 48 小时，超过几秒也会提示。检查备份记录、系统时钟和时区，修正后刷新。告警消失不说明备份已通过还原演练。
+- 临时目录不可写、空间不足或首选 OSS 不可用时，检查对应的严重故障。恢复目录权限、容量或存储连接后刷新就绪状态，确认所有严重故障解除。保留失败时间及响应中的 `X-Request-Id` 供查证。
 
 ## PostgreSQL 监控
 
@@ -178,6 +184,10 @@ app.log-retention.retention-days=1095
 app.log-retention.batch-size=5000
 app.log-retention.max-batches-per-run=20
 ```
+
+后台对上述参数设置的非空覆盖值优先。过期导出、按批清理和按月淘汰会核对各自用到的参数。读取失败或参数超出允许范围时，先恢复数据库连接或核对原策略，再确认本轮进度。禁止为了消除告警直接清空覆盖值。定时清理的开关只控制自动任务，手工清理仍需单独授权。
+
+分区卡片的剩余 ID 跨度仅适用于复制中与等待切换阶段。跨度包含 ID 空洞，不能据此推算行数、耗时或磁盘容量。普通刷新失败会标记旧快照，权限失效时清空。ID 跨度为零仍应核对双写一致性、长事务、WAL、回退空间及维护窗口。未确认保全范围和责任人前不要切换、退役旧表或缩短留存期。
 
 Windows 部署的 Nginx 入口日志位于 `C:\MRR\logs\nginx\`（`access.log`、`access-audit.jsonl`、`error.log`）。安装脚本注册计划任务 `MRR-Nginx-Log-Rotation`，每日 03:20 执行 `ops\rotate-nginx-logs.ps1`，将日志移入 `logs\nginx\archive` 并压缩为 `.gz`，默认保留 30 天、归档总量上限 2 GB；轮转时会短暂停止 `MRR-Gateway`（通常 1-3 秒）。详见 [Windows Server 部署](./windows-deployment.md)。
 

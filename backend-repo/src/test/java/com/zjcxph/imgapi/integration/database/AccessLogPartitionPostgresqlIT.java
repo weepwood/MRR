@@ -69,6 +69,13 @@ class AccessLogPartitionPostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertSplitAfterCutoverKeepsLegacyCopy(sql);
                 assertExpiredMonthDroppedOnlyAfterRetirement(sql);
                 assertRollback(sql, cutoverMaxId);
+                assertSameRows(sql);
+                assertThat(json(sql, "SELECT app.access_log_partition_cutover()::text").get("phase")).isEqualTo("CUTOVER");
+                insertLegacy(sql, "second-cutover", "LOCALTIMESTAMP");
+                assertThat(count(sql, "SELECT count(*) FROM app.access_log WHERE request_id='after-rollback'")).isOne();
+                assertThat(json(sql, "SELECT app.access_log_partition_rollback()::text").get("phase")).isEqualTo("READY");
+                assertThat(count(sql, "SELECT count(*) FROM app.access_log WHERE request_id='second-cutover'")).isOne();
+                assertSameRows(sql);
                 assertAbort(sql);
             }
 

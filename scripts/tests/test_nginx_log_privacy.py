@@ -37,6 +37,7 @@ class NginxLogPrivacyTest(unittest.TestCase):
             self.assertNotIn('$', output.group(1))
         for fmt in formats:
             self.assertIn('$mrr_log_route', fmt)
+            self.assertNotRegex(fmt, r'\$(?:http_\w+|remote_user)\b')
             self.assertNotRegex(fmt, r'\$(?:uri|request_uri|request|args|query_string|http_referer)\b')
 
     @unittest.skipUnless(shutil.which('nginx'), '需要本机 Nginx 运行时')
@@ -79,7 +80,12 @@ class NginxLogPrivacyTest(unittest.TestCase):
                     '/unknown/synthetic-marker',
                     '/api/v1/search/getBAHByID/synthetic%2Dmarker?ticket=synthetic-secret',
                 ):
-                    with urllib.request.urlopen(base + route, timeout=2) as response:
+                    request = urllib.request.Request(base + route, headers={
+                        'X-Forwarded-For': 'synthetic-forwarded',
+                        'User-Agent': 'synthetic-agent',
+                        'Origin': 'https://synthetic-origin.invalid',
+                    })
+                    with urllib.request.urlopen(request, timeout=2) as response:
                         self.assertEqual(response.status, 200)
             finally:
                 process.terminate()
@@ -89,6 +95,8 @@ class NginxLogPrivacyTest(unittest.TestCase):
             for log in (access, audit):
                 self.assertNotIn('synthetic-marker', log)
                 self.assertNotIn('synthetic-secret', log)
+                for marker in ('synthetic-forwarded', 'synthetic-agent', 'synthetic-origin'):
+                    self.assertNotIn(marker, log)
                 self.assertIn('/healthz.txt', log)
                 self.assertEqual(len(log.splitlines()), 6)
             rows = [json.loads(line) for line in audit.splitlines()]

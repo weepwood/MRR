@@ -131,7 +131,7 @@ public class AESUtil {
             return new String(decryptedBytes, StandardCharsets.UTF_8);
 
         } catch (Exception e) {
-            logger.error("解密身份证号码失败: {}", e.getMessage(), e);
+            logger.error("解密身份证号码失败 ({})", e.getClass().getSimpleName());
             throw new RuntimeException("解密失败", e);
         }
     }
@@ -160,7 +160,7 @@ public class AESUtil {
                 }
             }
         } catch (Exception e) {
-            logger.error("解析加密ID失败: {}", e.getMessage(), e);
+            logger.error("解析加密ID失败 ({})", e.getClass().getSimpleName());
             throw new RuntimeException("解析加密ID失败", e);
         }
     }
@@ -184,7 +184,7 @@ public class AESUtil {
                 throw new IllegalArgumentException("新版本加密ID必须使用JSON格式");
             }
         } catch (Exception e) {
-            logger.error("解析加密ID失败: {}", e.getMessage(), e);
+            logger.error("解析加密ID失败 ({})", e.getClass().getSimpleName());
             throw new RuntimeException("解析加密ID失败", e);
         }
     }

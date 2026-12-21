@@ -26,6 +26,8 @@ overrides:
   picomatch@>=4.0.0 <4.0.4: 4.0.4
   qs: ^6.16.0
   readdir-glob>minimatch: 11.0.10
+  semver@6.3.1: 6.3.2
+  semver@7.8.5: 7.8.6
   svgo@>=4.0.0 <4.1.0: 4.1.0
   terser: 5.51.3
   vite-plugin-fake-server>esbuild: 0.28.1

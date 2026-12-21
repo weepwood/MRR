@@ -4,6 +4,7 @@ import { onMounted, ref } from 'vue'
 import { getAccessLogPartitionStatus } from '@/api/modules/operations'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import { formatDateTime } from '@/utils/display-format'
+import { isSessionAccessDenied } from '@/utils/session-access-denied'
 
 defineProps<{ mode?: 'direct' | 'gateway', modeStale: boolean }>()
 
@@ -14,7 +15,7 @@ const fetchedAt = ref('')
 const phaseLabels = { COPYING: '复制中', READY: '等待切换', CUTOVER: '已切换', ABORTED: '已放弃' }
 
 function count(value?: number | null) {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
     ? new Intl.NumberFormat('zh-CN').format(value)
     : '未知'
 }
@@ -31,7 +32,11 @@ async function refresh() {
     fetchedAt.value = new Date().toISOString()
     failed.value = false
   }
-  catch {
+  catch (error) {
+    if (isSessionAccessDenied(error)) {
+      partition.value = undefined
+      fetchedAt.value = ''
+    }
     failed.value = true
   }
   finally {

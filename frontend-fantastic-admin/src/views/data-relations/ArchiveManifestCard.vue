@@ -9,6 +9,7 @@ import { actionDialog, ActionDialogCancelled } from '@/ui/components/ActionDialo
 import { formatDateTime } from '@/utils/display-format'
 import { downloadBlob } from '@/utils/file-download'
 import { hasPermission } from '@/utils/session'
+import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 
 const props = defineProps<{ archiveId: number }>()
@@ -45,8 +46,9 @@ function resetReport() {
 
 async function loadReport() {
   const archive = props.archiveId
-  const version = latest.value?.version
-  if (version == null || latest.value?.snapshotCount == null || busy.value || reportBusy.value) { return }
+  const observation = latest.value
+  const version = observation?.version
+  if (version == null || observation?.snapshotCount == null || busy.value || reportBusy.value) { return }
   const current = ++reportGeneration
   reportBusy.value = true
   reportFailed.value = false
@@ -54,13 +56,17 @@ async function loadReport() {
   try {
     const data = (await getManifestReport(archive, version)).data
     if (current !== reportGeneration) { return }
-    if (!data || data.archiveId !== archive || data.version !== version || data.segments.length > 10) {
+    if (!data || data.archiveId !== archive || data.version !== version || !Array.isArray(data.segments)
+      || data.segments.length > 10 || data.snapshotCount !== observation.snapshotCount
+      || data.status !== observation.status || data.processed !== observation.processed
+      || data.verified !== observation.verified || data.anomalies !== observation.anomalies
+      || data.completeDigestAvailable !== observation.completeDigestAvailable) {
       throw new Error('Manifest report identity mismatch')
     }
     report.value = data
   }
-  catch {
-    if (current === reportGeneration) { reportFailed.value = true }
+  catch (error) {
+    if (current === reportGeneration && !clearIfDenied(error)) { reportFailed.value = true }
   }
   finally {
     if (current === reportGeneration) { reportBusy.value = false }
@@ -105,8 +111,8 @@ async function compareVersions() {
     }
     comparison.value = result
   }
-  catch {
-    if (current === comparisonGeneration) { comparisonFailed.value = true }
+  catch (error) {
+    if (current === comparisonGeneration && !clearIfDenied(error)) { comparisonFailed.value = true }
   }
   finally {
     if (current === comparisonGeneration) { comparing.value = false }
@@ -156,6 +162,22 @@ function clear() {
   issueStatus.value = ''
 }
 
+function clearIfDenied(error: unknown) {
+  if (!isSessionAccessDenied(error)) { return false }
+  clear()
+  failed.value = true
+  return true
+}
+
+function validateIssuePage(data: ManifestIssue[] | undefined, after: number): asserts data is ManifestIssue[] {
+  if (!Array.isArray(data) || data.length > 100) { throw new Error('Invalid anomaly page') }
+  let cursor = after
+  for (const row of data) {
+    if (!Number.isSafeInteger(row.cursor) || row.cursor <= cursor) { throw new Error('Invalid anomaly cursor') }
+    cursor = row.cursor
+  }
+}
+
 async function loadMoreIssues() {
   const observation = latest.value
   if (!observation || !more.value || busy.value || moreBusy.value) { return }
@@ -167,17 +189,12 @@ async function loadMoreIssues() {
   try {
     const data = (await getManifestIssues(observation.version, after)).data
     if (current !== generation || props.archiveId !== archive || latest.value?.version !== observation.version) { return }
-    if (!Array.isArray(data) || data.length > 100) { throw new Error('Invalid anomaly page') }
-    let cursor = after
-    for (const row of data) {
-      if (!Number.isSafeInteger(row.cursor) || row.cursor <= cursor) { throw new Error('Invalid anomaly cursor') }
-      cursor = row.cursor
-    }
+    validateIssuePage(data, after)
     issues.value = [...issues.value, ...data]
     more.value = data.length === 100 && issues.value.length < observation.anomalies
   }
-  catch {
-    if (current === generation) { moreFailed.value = true }
+  catch (error) {
+    if (current === generation && !clearIfDenied(error)) { moreFailed.value = true }
   }
   finally {
     if (current === generation) { moreBusy.value = false }
@@ -264,12 +281,13 @@ async function load(mode: 'refresh' | 'start' | 'cancel' | 'resume' | 'history' 
       if (current !== generation) {
         return
       }
-      issues.value = page.data ?? []
+      validateIssuePage(page.data, 0)
+      issues.value = page.data
       more.value = (page.data?.length ?? 0) === 100 && issues.value.length < observation.anomalies
     }
   }
-  catch {
-    if (current === generation) {
+  catch (error) {
+    if (current === generation && !clearIfDenied(error)) {
       failed.value = true
     }
   }
@@ -366,7 +384,7 @@ onBeforeUnmount(clear)
         <el-button :disabled="busy" :loading="reportBusy" @click="loadReport">
           查看完整性报告
         </el-button>
-        <AppError v-if="reportFailed" message="报告读取失败，固定成员可能已清理或观察不一致" @retry="loadReport" />
+        <AppError v-if="reportFailed" message="报告读取失败或校验进度已变化，请刷新结果后再查看报告" @retry="load()" />
         <template v-if="report">
           <p>报告版本 #{{ report.version }} · 持久检查时间 {{ formatDateTime(report.updatedAt) }}</p>
           <p>计划 {{ report.snapshotCount }} · 已处理 {{ report.processed }} · 未处理 {{ report.snapshotCount - report.processed }} · 已验证 {{ report.verified }} · 异常 {{ report.anomalies }}</p>

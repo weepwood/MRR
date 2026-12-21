@@ -235,7 +235,7 @@ public class LogInterceptor implements AsyncHandlerInterceptor {
         }
     }
 
-    private String endpointTemplate(HttpServletRequest request) {
+    static String endpointTemplate(HttpServletRequest request) {
         Object pattern = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
         return pattern == null ? "UNKNOWN" : pattern.toString();
     }

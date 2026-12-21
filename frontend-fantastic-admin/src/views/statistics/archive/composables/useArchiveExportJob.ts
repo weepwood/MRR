@@ -31,6 +31,11 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
   let generation = 0
   let pollRevision = 0
   let autoDownloadGeneration = -1
+  let cancelGeneration = -1
+
+  function notifyCancelledRace() {
+    ElMessage.warning('导出文件已生成，未自动下载，可按需手动下载')
+  }
 
   function applyJob(next: ArchiveExportJob) {
     if (job.value?.id === next.id) {
@@ -75,6 +80,7 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
         stopPolling()
         cancelling.value = false
         if (job.value?.status === 'SUCCESS') {
+          if (cancelGeneration === token) { return notifyCancelledRace() }
           if (downloading.value || autoDownloadGeneration === token) { return }
           autoDownloadGeneration = token
           downloading.value = true
@@ -163,7 +169,14 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
         return
       }
       applyJob(response.data)
-      ElMessage.info(job.value?.status === 'CANCELLED' ? '导出任务已取消' : '正在取消导出任务')
+      cancelGeneration = token
+      switch (response.data.status) {
+        case 'SUCCESS': notifyCancelledRace(); break
+        case 'FAILED': ElMessage.error('导出任务已失败'); break
+        case 'EXPIRED': ElMessage.warning('导出任务已过期'); break
+        case 'CANCELLED': ElMessage.info('导出任务已取消'); break
+        default: ElMessage.info('正在取消导出任务')
+      }
       if (job.value && !isTerminal(job.value.status)) {
         // PROCESSING 任务的取消是协作式的，继续轮询直到后端写入终态。
         schedulePoll(current.id, token, 500)

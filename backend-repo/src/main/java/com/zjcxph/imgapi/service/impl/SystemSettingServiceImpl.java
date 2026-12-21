@@ -83,7 +83,9 @@ public class SystemSettingServiceImpl implements SystemSettingService {
                 .map(e -> new SystemSetting(e.getKey(), e.getValue(), null))
                 .peek(s -> s.setUpdatedBy(operator))
                 .toList();
-        systemSettingMapper.upsertAll(entities);
+        if (systemSettingMapper.upsertAll(entities) != entities.size()) {
+            throw new BusinessException(409, "设置未完整写入，请重新核对");
+        }
         invalidateDeveloperSettingsAfterCommit(settings.keySet());
         logger.info("系统设置已批量保存: {} 项, 操作者: {}", entities.size(), operator);
     }
@@ -95,7 +97,9 @@ public class SystemSettingServiceImpl implements SystemSettingService {
         String operator = resolveOperator(updatedBy);
         SystemSetting setting = new SystemSetting(key, value, null);
         setting.setUpdatedBy(operator);
-        systemSettingMapper.upsert(setting);
+        if (systemSettingMapper.upsert(setting) != 1) {
+            throw new BusinessException(409, "设置写入未确认，请重新核对");
+        }
         invalidateDeveloperSettingsAfterCommit(java.util.Set.of(key));
         logger.info("系统设置已更新: {} = ..., 操作者: {}", key, operator);
     }

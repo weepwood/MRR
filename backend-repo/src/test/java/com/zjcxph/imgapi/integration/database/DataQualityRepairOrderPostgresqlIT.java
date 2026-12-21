@@ -89,15 +89,19 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
         assertThat(service.get(order.id()).status()).isEqualTo("APPROVED");
     }
 
-    @Test
-    void failedAuditRollsBackMedicalLinkAndOrderTogether() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"throw", "audit", "status"})
+    void failedAuditRollsBackMedicalLinkAndOrderTogether(String failure) {
         var service = service(true);
         var order = service.approve(service.propose(fixture(), 11L).id(),12L);
         var failingJdbc = new JdbcTemplate(java.util.Objects.requireNonNull(jdbc.getDataSource())) {
             @Override
             public int update(String sql, Object... args) {
-                if (sql.contains("INSERT INTO app.mrr_data_quality_repair_event") && "APPLIED".equals(args[2]))
-                    throw new IllegalStateException("synthetic audit failure");
+                if ("status".equals(failure) && sql.contains("SET status='APPLIED'")) return 0;
+                if (sql.contains("INSERT INTO app.mrr_data_quality_repair_event") && "APPLIED".equals(args[2])) {
+                    if ("audit".equals(failure)) return 0;
+                    if ("throw".equals(failure)) throw new IllegalStateException("synthetic audit failure");
+                }
                 return super.update(sql,args);
             }
         };
@@ -107,7 +111,7 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
         var tx = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
         tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_NESTED);
         assertThatThrownBy(() -> tx.execute(status -> failing.apply(order.id(),12L)))
-                .hasMessageContaining("synthetic audit failure");
+                .hasMessageContaining("throw".equals(failure) ? "synthetic audit failure" : "工单");
         assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,order.scanId())).isNull();
         assertThat(service.get(order.id()).status()).isEqualTo("APPROVED");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_data_quality_repair_event WHERE order_id=?",Long.class,order.id())).isEqualTo(2L);

@@ -24,15 +24,21 @@ public class MaintenanceModeService {
     private static final int MAX_REASON_LENGTH = 300;
 
     private final SystemSettingService systemSettingService;
-    private volatile Snapshot snapshot = Snapshot.disabled();
+    private static final Snapshot UNAVAILABLE = new Snapshot(true, "维护状态未确认，暂时只读，等待重新读取", "", "");
+    private volatile Snapshot snapshot = UNAVAILABLE;
 
     public MaintenanceModeService(SystemSettingService systemSettingService) {
         this.systemSettingService = systemSettingService;
     }
 
     @PostConstruct
-    public void initialize() {
+    public synchronized void initialize() {
         snapshot = loadSnapshot();
+    }
+
+    @org.springframework.scheduling.annotation.Scheduled(initialDelay = 30000, fixedDelay = 30000)
+    public synchronized void retryUnavailableSnapshot() {
+        if (snapshot == UNAVAILABLE) snapshot = loadSnapshot();
     }
 
     public boolean isEnabled() {
@@ -61,13 +67,17 @@ public class MaintenanceModeService {
 
     private Snapshot loadSnapshot() {
         try {
-            boolean enabled = Boolean.parseBoolean(systemSettingService.getSetting(KEY_ENABLED));
+            String flag = systemSettingService.getSetting(KEY_ENABLED);
+            if (flag != null && !"true".equalsIgnoreCase(flag.trim()) && !"false".equalsIgnoreCase(flag.trim())) {
+                return UNAVAILABLE;
+            }
+            boolean enabled = flag != null && Boolean.parseBoolean(flag.trim());
             String reason = defaultString(systemSettingService.getSetting(KEY_REASON));
             String updatedAt = defaultString(systemSettingService.getSetting(KEY_UPDATED_AT));
             String updatedBy = defaultString(systemSettingService.getSetting(KEY_UPDATED_BY));
             return new Snapshot(enabled, reason, updatedAt, updatedBy);
         } catch (Exception ignored) {
-            return Snapshot.disabled();
+            return UNAVAILABLE;
         }
     }
 
@@ -97,10 +107,6 @@ public class MaintenanceModeService {
     }
 
     private record Snapshot(boolean enabled, String reason, String updatedAt, String updatedBy) {
-
-        static Snapshot disabled() {
-            return new Snapshot(false, "", "", "");
-        }
 
         Map<String, Object> toMap() {
             Map<String, Object> result = new LinkedHashMap<>();

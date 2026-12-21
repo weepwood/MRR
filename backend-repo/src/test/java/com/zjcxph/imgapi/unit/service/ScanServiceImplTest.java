@@ -227,4 +227,17 @@ class ScanServiceImplTest {
             verify(imageTypes).manual(1,2);
         }
     }
+
+    @Test
+    void malformedCursorsCannotRestartOrBroadenScan() {
+        var request = new ScanRequest();
+        request.setBah("0".repeat(65));
+        assertThatThrownBy(() -> scanService.findByConditionAfterId(request, 0, 20))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+        assertThatThrownBy(() -> scanService.findLegacyConditionAfterId(new ScanRequest(), -1, 20))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+        assertThatThrownBy(() -> scanService.findAfterId(-1, 20))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+        org.mockito.Mockito.verifyNoInteractions(scanMapper);
+    }
 }

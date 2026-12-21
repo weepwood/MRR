@@ -38,9 +38,11 @@ public class DataRelationRepository {
                 SELECT GREATEST(c.reltuples::bigint, 0) AS estimated_total,
                        COALESCE(s.null_frac, 0)::double precision AS null_fraction,
                        (s.attname IS NOT NULL AND c.reltuples >= 0) AS statistics_available,
+                       GREATEST(t.last_analyze,t.last_autoanalyze) AS analyzed_at,
                        pg_total_relation_size(c.oid) AS total_bytes
                 FROM pg_class c
                 JOIN pg_namespace n ON n.oid = c.relnamespace
+                LEFT JOIN pg_stat_all_tables t ON t.relid=c.oid
                 LEFT JOIN pg_stats s
                   ON s.schemaname = n.nspname
                  AND s.tablename = c.relname

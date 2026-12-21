@@ -288,9 +288,10 @@ class MigrationServiceImplTest {
         verify(migrationJobMapper,times(2)).isCancelRequested(7L);
     }
 
-    @Test
-    @DisplayName("进度更新后收到取消请求仍以 cancelled 收尾")
-    void cancellationAfterProgressIsNotOverwritten() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    @DisplayName("上传阻塞期间或进度更新后取消均只完成一次在途写入")
+    void cancellationAfterProgressIsNotOverwritten(boolean duringUpload) throws Exception {
         MigrationJobRequest request = new MigrationJobRequest();
         request.setMode("pilot");
         request.setLimit(1);
@@ -326,7 +327,40 @@ class MigrationServiceImplTest {
             return null;
         }).when(migrationTaskExecutor).execute(any(Runnable.class));
 
-        migrationService.createMigrationJob(request);
+        if (duringUpload) {
+            var entered = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            when(ossService.uploadMeasured(anyString(), anyString(), anyString())).thenAnswer(invocation -> {
+                entered.countDown();
+                if (!release.await(10, TimeUnit.SECONDS)) throw new AssertionError("upload not released");
+                return OssService.PutOutcome.WRITTEN;
+            });
+            when(migrationJobMapper.requestCancel(9L)).thenAnswer(call -> {
+                persisted.setStatus("cancelling");
+                persisted.setCancelRequested(true);
+                return 1;
+            });
+            when(migrationJobMapper.isCancelRequested(9L)).thenAnswer(call -> Boolean.TRUE.equals(persisted.getCancelRequested()));
+            try (var executor = Executors.newSingleThreadExecutor()) {
+                var job = executor.submit(() -> migrationService.createMigrationJob(request));
+                try {
+                    assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+                    assertThat(migrationService.cancelMigrationJob(9L).getStatus()).isEqualTo("cancelling");
+                    assertThat(job.isDone()).isFalse();
+                    verify(lease, never()).close();
+                    verify(scanMapper, never()).completeClaimedMigration(any(), anyInt(), anyString(), anyString(), anyLong(), anyString());
+                } finally {
+                    release.countDown();
+                }
+                job.get(5, TimeUnit.SECONDS);
+            }
+            verify(lease).close();
+            verify(ossService).uploadMeasured(anyString(), anyString(), anyString());
+            verify(scanMapper).completeClaimedMigration(any(), anyInt(), anyString(), anyString(), anyLong(), anyString());
+        } else {
+            migrationService.createMigrationJob(request);
+        }
+
 
         verify(migrationJobMapper).updateProgress(eq(9L), eq(1L), eq(0L), any(BigDecimal.class));
         verify(migrationJobMapper).complete(
@@ -645,6 +679,43 @@ class MigrationServiceImplTest {
         when(scanMapper.confirmCompletedMigration(any(Scan.class),anyString(),eq(3L),anyString())).thenReturn(1);
         assertThat(migrationService.uploadSingleScan(3).getStatus()).isEqualTo("success");
         verify(scanMapper).confirmCompletedMigration(any(Scan.class),anyString(),eq(3L),anyString());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void pendingOldReadCannotRepopulateAfterMigrationOrLostAcknowledgement(boolean confirmed) throws Exception {
+        prepareSuccessfulMigration(confirmed ? 1 : null);
+        if (!confirmed) {
+            when(scanMapper.completeClaimedMigration(any(), anyInt(), anyString(), anyString(), eq(3L), anyString()))
+                    .thenThrow(new IllegalStateException("synthetic lost acknowledgement"));
+            when(scanMapper.confirmCompletedMigration(any(), anyString(), eq(3L), anyString()))
+                    .thenThrow(new IllegalStateException("synthetic confirmation unavailable"));
+        }
+        var cache = new GenerationAwareScanCache(CacheConfig.SCAN_BY_ID,
+                Caffeine.newBuilder().maximumSize(100).build());
+        when(cacheManager.getCache(CacheConfig.SCAN_BY_ID)).thenReturn(cache);
+        var old = legacyScan(3, "00789510", "605748", null);
+        var fresh = legacyScan(3, "00789510", "605748", null);
+        fresh.setOssUrl("synthetic-new-source");
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var stale = executor.submit(() -> cache.lookupView().get(3, () -> {
+                entered.countDown();
+                if (!release.await(5, TimeUnit.SECONDS)) throw new AssertionError("old read not released");
+                return old;
+            }));
+            try {
+                assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+                var outcome = migrationService.uploadSingleScan(3);
+                assertThat(outcome.getStatus()).isEqualTo(confirmed ? "success" : "failed");
+                if (!confirmed) assertThat(outcome.getErrorMessage()).contains("结果未知");
+            } finally {
+                release.countDown();
+            }
+            assertThat(stale.get(5, TimeUnit.SECONDS)).isEqualTo(old);
+            assertThat(cache.lookupView().get(3, () -> fresh).getOssUrl()).isEqualTo("synthetic-new-source");
+        }
     }
 
     @Test void uncertainCommitWithoutExactConfirmationDoesNotClassifyFailureOrSign()throws Exception{

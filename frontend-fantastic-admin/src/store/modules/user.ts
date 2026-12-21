@@ -45,8 +45,10 @@ export const useUserStore = defineStore('user', () => {
   let sharedTokenTracked = Boolean(initialSession.token)
 
   function sharedSessionIsCurrent() {
-    if (!sharedTokenTracked) { return true }
-    try { return window.localStorage.getItem(AUTH_STORAGE_KEYS.token) === token.value }
+    try {
+      const stored = window.localStorage.getItem(AUTH_STORAGE_KEYS.token)
+      return stored === token.value || (!sharedTokenTracked && stored === null)
+    }
     catch { return true }
   }
 
@@ -111,7 +113,9 @@ export const useUserStore = defineStore('user', () => {
   }
 
   async function logout(redirect = router.currentRoute.value.fullPath) {
-    const redirectTarget = redirect
+    // 退出后不将原账号的查询、片段或旧身份证深链带入登录页。
+    const path = redirect.split(/[?#]/, 1)[0]
+    const redirectTarget = /^\/idcard(?:\/|$)/i.test(path) ? '/idcard' : path
     const originalToken = token.value
     clearSession()
     const revocation = !isDemoMode && originalToken
@@ -152,8 +156,9 @@ export const useUserStore = defineStore('user', () => {
     sessionEpoch.value++
     sessionGeneration++
     profileGeneration++
+    // storage 事件可能晚于退出操作，先确认共享令牌仍属于本页。
+    if (!options?.preserveStorage && sharedSessionIsCurrent()) { clearAuthSessionStorage() }
     sharedTokenTracked = false
-    if (!options?.preserveStorage) { clearAuthSessionStorage() }
     token.value = ''
     account.value = ''
     avatar.value = ''

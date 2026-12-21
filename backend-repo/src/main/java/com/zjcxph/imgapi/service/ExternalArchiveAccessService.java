@@ -257,7 +257,7 @@ public class ExternalArchiveAccessService {
             String action,
             Integer imageId,
             String clientIp,
-            String userAgent,
+            String ignoredUserAgent,
             String requestId,
             String result,
             String detail
@@ -276,7 +276,7 @@ public class ExternalArchiveAccessService {
                     truncate(action, 64),
                     imageId,
                     truncate(clientIp, 64),
-                    truncate(userAgent, 2000),
+                    null, // 与授权事件一致，不持久化客户端提供的浏览器标识。
                     truncate(result, 20),
                     truncate(requestId, 128),
                     truncate(detail, 500)

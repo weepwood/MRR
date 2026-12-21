@@ -170,4 +170,40 @@ class DeploymentReadinessServiceTest {
             service.shutdown();
         }
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(longs = {-60, 173000})
+    void futureOrSlightlyOverdueBackupIsNotHealthy(long ageSeconds) {
+        var service = readiness(mock(OssService.class));
+        try {
+            var settings = (SystemSettingService) ReflectionTestUtils.getField(service, "systemSettingService");
+            when(settings.getSetting("lastSuccessfulBackupAt"))
+                    .thenReturn(Instant.now().minusSeconds(ageSeconds).toString(), Instant.now().minusSeconds(60).toString());
+            var result = (Map<?, ?>) ReflectionTestUtils.invokeMethod(service, "checkBackupAge");
+            assertEquals(false, result.get("passed"));
+            assertEquals("WARNING", result.get("severity"));
+            var recovered = (Map<?, ?>) ReflectionTestUtils.invokeMethod(service, "checkBackupAge");
+            assertEquals(true, recovered.get("passed"));
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    @Test
+    void freeSpaceThresholdBlocksAndRecoversWithoutFillingDisk(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root) {
+        var config = new ArchiveExportProperties();
+        config.setTempDirectory(root.toString());
+        for (long threshold : new long[]{Long.MAX_VALUE, 0}) {
+            var service = new DeploymentReadinessService(mock(JdbcTemplate.class), mock(Flyway.class),
+                    new ImageProperties(), config, mock(ImageUrlService.class), mock(OssService.class),
+                    mock(SystemSettingService.class), threshold, 48, 1, 1000000);
+            try {
+                var result = (Map<?, ?>) ReflectionTestUtils.invokeMethod(service, "checkTemporaryDirectory");
+                assertEquals(threshold == 0, result.get("passed"));
+                assertEquals("CRITICAL", result.get("severity"));
+            } finally {
+                service.shutdown();
+            }
+        }
+    }
 }

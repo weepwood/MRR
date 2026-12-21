@@ -42,6 +42,7 @@ class SystemSettingServiceImplTest {
         org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
         org.springframework.transaction.support.TransactionSynchronizationManager.setActualTransactionActive(true);
         try {
+            when(mapper.upsertAll(anyList())).thenReturn(1);
             service.saveSettings(Map.of(DeveloperModeService.SETTING_KEY, "true"), "admin");
             org.mockito.Mockito.verifyNoInteractions(developerModeService, developerApiAccessService);
             var callbacks = org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations();
@@ -59,6 +60,7 @@ class SystemSettingServiceImplTest {
         org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
         org.springframework.transaction.support.TransactionSynchronizationManager.setActualTransactionActive(true);
         try {
+            when(mapper.upsert(any())).thenReturn(1);
             service.setSetting(DeveloperApiAccessService.SETTING_KEY, "true", "admin");
             org.mockito.Mockito.verifyNoInteractions(developerModeService, developerApiAccessService);
             var callbacks = org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations();
@@ -148,5 +150,17 @@ class SystemSettingServiceImplTest {
         when(mapper.deleteByKey("old.key")).thenReturn(1);
         service.deleteSetting("old.key");
         verify(mapper).deleteByKey("old.key");
+    }
+
+    @Test
+    void incompleteWritesMustNotPublishDeveloperChanges() {
+        when(mapper.upsertAll(anyList())).thenReturn(1);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.saveSettings(
+                Map.of(DeveloperModeService.SETTING_KEY, "true", "systemName", "test"), "admin"))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.setSetting(
+                DeveloperModeService.SETTING_KEY, "true", "admin"))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+        org.mockito.Mockito.verifyNoInteractions(developerModeService, developerApiAccessService);
     }
 }

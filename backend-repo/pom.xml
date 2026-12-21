@@ -26,6 +26,8 @@
         <maven.compiler.release>${java.version}</maven.compiler.release>
 
         <!-- Dependency versions -->
+        <!-- GHSA-hjgg-fgrg-v37h: remove when the Boot BOM manages 11.0.30 or newer. -->
+        <tomcat.version>11.0.30</tomcat.version>
         <mybatis.version>4.1.0</mybatis.version>
         <java-jwt.version>4.6.2</java-jwt.version>
         <springdoc.version>3.2.1</springdoc.version>

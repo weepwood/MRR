@@ -1,23 +1,7 @@
-import { readonly, ref } from 'vue'
+import type { ArchiveAccessMode } from '@/utils/archive-access-mode'
 
-export type ArchiveAccessMode = 'internal' | 'external-ticket' | 'archive-legacy'
-
-const currentArchiveAccessMode = ref<ArchiveAccessMode>('internal')
-
-export const archiveAccessMode = readonly(currentArchiveAccessMode)
-
-export function setArchiveAccessMode(mode: ArchiveAccessMode): void {
-  currentArchiveAccessMode.value = mode
-  if (typeof document === 'undefined') {
-    return
-  }
-  if (mode === 'internal') {
-    delete document.documentElement.dataset.mrrAccessMode
-  }
-  else {
-    document.documentElement.dataset.mrrAccessMode = mode
-  }
-}
+export type { ArchiveAccessMode } from '@/utils/archive-access-mode'
+export { archiveAccessMode, setArchiveAccessMode } from '@/utils/archive-access-mode'
 
 export function resolveArchiveAccessMode(
   explicitMode: 'internal' | 'external-ticket' = 'internal',

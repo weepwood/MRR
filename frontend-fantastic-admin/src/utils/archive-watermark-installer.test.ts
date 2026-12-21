@@ -1,7 +1,7 @@
 import type { Pinia } from 'pinia'
 import type { Router } from 'vue-router'
 import { expect, it, vi } from 'vitest'
-import { setArchiveAccessMode } from '@/views/statistics/archive/access-mode'
+import { setArchiveAccessMode } from './archive-access-mode'
 import { installArchiveWatermark } from './archive-watermark-installer'
 import { SYSTEM_SETTINGS_UPDATED_EVENT } from './system-settings'
 

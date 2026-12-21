@@ -3,7 +3,7 @@ import type { Router } from 'vue-router'
 import type { EffectiveSystemSettings } from './system-settings'
 import { Z_INDEX } from '@/constants/z-index'
 import { useUserStore } from '@/store/modules/user'
-import { archiveAccessMode } from '@/views/statistics/archive/access-mode'
+import { archiveAccessMode } from './archive-access-mode'
 import {
   ARCHIVE_WATERMARK_BACKGROUND_SIZE,
   createArchiveWatermarkDataUrl,

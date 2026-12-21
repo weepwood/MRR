@@ -12,6 +12,9 @@ import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.jdbc.core.JdbcTemplate;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @MybatisTest
 @org.springframework.test.context.TestPropertySource(properties = "mybatis.mapper-locations=classpath*:mapper/*.xml")
@@ -39,6 +42,31 @@ class StatisticsDashboardPostgresqlIT extends PostgresqlIntegrationTestSupport {
                 new com.zjcxph.imgapi.dto.resp.DateStatisticsDTO("2098-01-15", 2L, 10L));
     }
 
+    @Test void summaryPageIsAppliedAfterCanonicalGrouping() throws Exception {
+        jdbc.execute("TRUNCATE TABLE app.mr_statistics RESTART IDENTITY CASCADE");
+        jdbc.update("""
+                insert into app.mr_statistics(bah,pages,date,type) values
+                ('1',3,'2098-01-15','synthetic'), ('00000001',7,'2098-01-15','synthetic'),
+                ('2',5,'2098-01-15','synthetic'), ('3',6,'2098-01-15','synthetic')
+                """);
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders
+                .standaloneSetup(new StatisticsController(new StatisticsServiceImpl(mapper)))
+                .setControllerAdvice(new com.zjcxph.imgapi.handler.GlobalExceptionHandler()).build();
+        String path = "/api/v1/statistics/bah-summary";
+        mvc.perform(get(path).param("page", "2")).andExpect(status().isBadRequest());
+        mvc.perform(get(path).param("page", "").param("size", "")).andExpect(status().isBadRequest());
+        mvc.perform(get(path).param("page", "1").param("size", "1001")).andExpect(status().isBadRequest());
+        mvc.perform(get(path)).andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(3));
+        mvc.perform(get(path).param("page", "2").param("size", "2"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].bah").value("00000003"));
+        mvc.perform(get(path).param("page", "1").param("size", "2"))
+                .andExpect(jsonPath("$.data[0].recordCount").value(2))
+                .andExpect(jsonPath("$.data[0].totalPages").value(10));
+        mvc.perform(get(path).param("page", "3").param("size", "2"))
+                .andExpect(jsonPath("$.data.length()").value(0));
+    }
+
     @Test void boundedDashboardMatchesExistingCanonicalGroupingAndOrder() {
         // The isolated test transaction rolls back all synthetic fixtures.
         // Reset only the disposable integration database, inside that same transaction.
@@ -63,6 +91,17 @@ class StatisticsDashboardPostgresqlIT extends PostgresqlIntegrationTestSupport {
         var bounded=mapper.getDashboardBAHStatistics();
         long boundedMs=(System.nanoTime()-start)/1000000;
         assertThat(full).hasSize(20000);
+        var service = new StatisticsServiceImpl(mapper);
+        var pageSql = sessions.getConfiguration().getMappedStatement(StatisticsMapper.class.getName() + ".getBAHStatisticsPage")
+                .getBoundSql(java.util.Map.of("offset", 19000, "limit", 1000)).getSql();
+        var plan = jdbc.queryForList("EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) " + pageSql,
+                String.class, 1000, 19000);
+        assertThat(plan.getFirst()).startsWith("Limit").contains("actual rows=1000");
+        assertThat(service.getBAHStatisticsPage(20, 1000)).containsExactlyElementsOf(full.subList(19000, 20000));
+        for (int[] invalid : new int[][] {{0, 10}, {1, 0}, {1, 1001}, {Integer.MAX_VALUE, 1000}}) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.getBAHStatisticsPage(invalid[0], invalid[1]))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
         assertThat(bounded).hasSize(10).containsExactlyElementsOf(full.subList(0,10));
         assertThat(bounded.getFirst().getRecordCount()).isEqualTo(2L);
         assertThat(bounded.getFirst().getTotalPages()).isEqualTo(101L);

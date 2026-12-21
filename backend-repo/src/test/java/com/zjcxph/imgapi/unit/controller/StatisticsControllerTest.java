@@ -180,8 +180,16 @@ class StatisticsControllerTest {
         @DisplayName("getBAHStatistics — 透传 service")
         void getBAHStatistics() {
             when(statisticsService.getBAHStatistics()).thenReturn(List.of());
-            Result<List<BAHStatisticsDTO>> r = controller.getBAHStatistics();
+            Result<List<BAHStatisticsDTO>> r = controller.getBAHStatistics(null, null);
             assertThat(r.getCode()).isEqualTo(200);
+        }
+
+        @Test
+        void incompleteOrEmptyPaginationNeverFallsBackToFullSummary() {
+            assertThatThrownBy(() -> controller.getBAHStatistics("2", null)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> controller.getBAHStatistics(null, "5")).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> controller.getBAHStatistics("", "")).isInstanceOf(IllegalArgumentException.class);
+            verify(statisticsService, never()).getBAHStatistics();
         }
 
         @Test

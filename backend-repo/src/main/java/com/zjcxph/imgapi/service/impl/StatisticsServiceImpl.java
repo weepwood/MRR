@@ -110,6 +110,11 @@ public class StatisticsServiceImpl implements StatisticsService {
     }
 
     @Override
+    public List<BAHStatisticsDTO> getBAHStatisticsPage(int page, int size) {
+        return statisticsMapper.getBAHStatisticsPage(PaginationUtils.calculateOffset(page, size), size);
+    }
+
+    @Override
     public List<BAHStatisticsDTO> getDashboardBAHStatistics() {
         return statisticsMapper.getDashboardBAHStatistics();
     }

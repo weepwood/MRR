@@ -27,3 +27,14 @@ test('合成统计明细姓名、科室、患者ID查询与CSV一致', async ({ 
   expect(data.csv).toContain('病人姓名,病人ID,住院科室,出院日期')
   expect(data.csv).toContain('演示患者甲,320001,心内科,')
 })
+
+test('病案号汇总分页兼容旧列表并拒绝残缺参数', async ({ request }) => {
+  const url = '/proxy/api/v1/statistics/bah-summary'
+  const all = (await (await request.get(url)).json()).data
+  expect(all.length).toBeGreaterThan(1)
+  const second = (await (await request.get(`${url}?page=2&size=1`)).json()).data
+  expect(second).toEqual(all.slice(1, 2))
+  const invalid = await (await request.get(`${url}?page=2`)).json()
+  expect(invalid.code).toBe(400)
+  expect(invalid.data).toBeUndefined()
+})

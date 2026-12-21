@@ -47,6 +47,8 @@ public interface StatisticsService {
     // 统计每个病案号的记录数和总页数
     List<BAHStatisticsDTO> getBAHStatistics();
 
+    List<BAHStatisticsDTO> getBAHStatisticsPage(int page, int size);
+
     List<BAHStatisticsDTO> getDashboardBAHStatistics();
 
     // 统计每个日期的记录数和总页数

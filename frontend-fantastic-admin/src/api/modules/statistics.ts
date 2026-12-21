@@ -41,8 +41,10 @@ export function getStatisticsByDate(date: string) {
 }
 
 /** GET /api/v1/statistics/bah-summary — 统计每个病案号的记录数和总页数 */
-export function getBAHStatistics() {
-  return getRequest<BAHStatistics[]>('/api/v1/statistics/bah-summary')
+export function getBAHStatistics(params?: { page: number, size: number }, signal?: AbortSignal) {
+  const url = '/api/v1/statistics/bah-summary'
+  if (!params && !signal) { return getRequest<BAHStatistics[]>(url) }
+  return getRequest<BAHStatistics[]>(url, { params, signal })
 }
 
 /** GET /api/v1/statistics/type-summary — 按类型统计 */

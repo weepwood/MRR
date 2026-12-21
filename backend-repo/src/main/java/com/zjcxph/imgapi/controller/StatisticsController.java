@@ -151,10 +151,24 @@ public class StatisticsController {
 
     @Operation(summary = "统计每个病案号的记录数和总页数")
     @GetMapping("/bah-summary")
-    public Result<List<BAHStatisticsDTO>> getBAHStatistics() {
+    public Result<List<BAHStatisticsDTO>> getBAHStatistics(
+            @Parameter(description = "页码从 1 开始，与 size 一起传入。两者均省略时兼容全量查询")
+            @RequestParam(required = false) String page,
+            @Parameter(description = "每页 1 至 1000 组")
+            @RequestParam(required = false) String size) {
         logger.info("统计每个病案号的记录数和总页数");
-        List<BAHStatisticsDTO> bahStats = statisticsService.getBAHStatistics();
-        return Result.success(bahStats);
+        if (page == null && size == null) {
+            return Result.success(statisticsService.getBAHStatistics());
+        }
+        int pageNumber;
+        int pageSize;
+        try {
+            pageNumber = Integer.parseInt(page);
+            pageSize = Integer.parseInt(size);
+        } catch (NumberFormatException invalid) {
+            throw new IllegalArgumentException("请同时提供有效的整数页码和每页大小");
+        }
+        return Result.success(statisticsService.getBAHStatisticsPage(pageNumber, pageSize));
     }
 
     @Operation(summary = "统计每个日期的记录数和总页数")

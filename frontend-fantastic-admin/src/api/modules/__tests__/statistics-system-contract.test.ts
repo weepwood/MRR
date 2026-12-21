@@ -24,6 +24,7 @@ describe('统计和运维 API 请求契约', () => {
     statistics.getStatisticsByBah('000123')
     statistics.getStatisticsByDate('2026-01-01')
     statistics.getBAHStatistics()
+    statistics.getBAHStatistics({ page: 2, size: 20 }, signal)
     statistics.getTypeStatistics(signal)
     statistics.getDateSummaryByCondition(dateFilter)
     statistics.getDepartments()
@@ -35,6 +36,7 @@ describe('统计和运维 API 请求契约', () => {
       ['/api/v1/statistics/bah/000123'],
       ['/api/v1/statistics/date/2026-01-01'],
       ['/api/v1/statistics/bah-summary'],
+      ['/api/v1/statistics/bah-summary', { params: { page: 2, size: 20 }, signal }],
       ['/api/v1/statistics/type-summary', { signal }],
       ['/api/v1/statistics/date-summary/condition', { params: dateFilter }],
       ['/api/v1/statistics/departments'],

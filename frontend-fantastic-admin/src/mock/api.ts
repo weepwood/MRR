@@ -624,7 +624,7 @@ export default defineFakeRoute([
   },
   {
     url: '/api/v1/statistics/bah-summary',
-    response: () => {
+    response: ({ query }) => {
       const grouped = new Map<string, { bah: string, recordCount: number, totalPages: number }>()
       statisticsRows().forEach((row) => {
         const current = grouped.get(row.bah) ?? { bah: row.bah, recordCount: 0, totalPages: 0 }
@@ -632,7 +632,14 @@ export default defineFakeRoute([
         current.totalPages += row.pages
         grouped.set(row.bah, current)
       })
-      return ok([...grouped.values()])
+      const rows = [...grouped.values()].sort((a, b) => a.bah.localeCompare(b.bah))
+      if (query.page === undefined && query.size === undefined) { return ok(rows) }
+      const page = Number(firstQuery(query.page))
+      const size = Number(firstQuery(query.size))
+      if (!Number.isInteger(page) || page < 1 || !Number.isInteger(size) || size < 1 || size > 1000 || (page - 1) * size > 2147483647) {
+        return { code: 400, message: '分页参数无效' }
+      }
+      return ok(paginate(rows, query.page, query.size).list)
     },
   },
   {

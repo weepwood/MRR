@@ -75,6 +75,9 @@ public interface StatisticsMapper {
     @Select(BAH_SUMMARY_SQL)
     List<BAHStatisticsDTO> getBAHStatistics();
 
+    @Select(BAH_SUMMARY_SQL + " LIMIT #{limit} OFFSET #{offset}")
+    List<BAHStatisticsDTO> getBAHStatisticsPage(@Param("offset") int offset, @Param("limit") int limit);
+
     @Select(BAH_SUMMARY_SQL + " LIMIT 10")
     List<BAHStatisticsDTO> getDashboardBAHStatistics();
 

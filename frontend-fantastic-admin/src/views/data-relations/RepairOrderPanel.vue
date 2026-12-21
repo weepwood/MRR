@@ -188,8 +188,9 @@ async function load(append = false, focus?: number) {
       void readEvents(row)
     }
   }
-  catch {
+  catch (error) {
     if (current === generation) {
+      if (isSessionAccessDenied(error)) { clear() }
       failed.value = true
       enabled.value = false
     }
@@ -283,8 +284,9 @@ async function change(action: RepairAction | 'propose', row?: RepairOrder) {
     busy.value = false
     await load(false, result.data?.id)
   }
-  catch {
+  catch (error) {
     if (current === generation) {
+      if (isSessionAccessDenied(error)) { clear() }
       failed.value = true
       enabled.value = false
     }
@@ -366,6 +368,9 @@ onBeforeUnmount(clear)
         <h3>工单 #{{ selected.id }} · 事务审计</h3>
         <MrrStatusTag :tone="repairStatusTone(selected.status)" :label="orderStatusLabel(selected)" />
       </div>
+      <p v-if="selected.status === 'APPLIED'" role="status">
+        待复验。关联已写入，请{{ selected.entityType === 'mr_patient' ? '通过患者专用流程' : '使用复验操作' }}核对当前记录与审批依据。
+      </p>
       <p>{{ entityLabel(selected) }} · 目标主档 #{{ selected.targetArchiveId }}</p>
       <section v-if="hasCensusReference(selected)" class="repair-evidence" aria-label="普查工单来源">
         <div class="repair-audit-heading">

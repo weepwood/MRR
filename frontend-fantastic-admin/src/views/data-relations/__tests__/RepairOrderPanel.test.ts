@@ -45,6 +45,42 @@ describe('修复工单异常重开', () => {
     api.getRepairEvents.mockResolvedValue({ data: [] })
     confirm.mockResolvedValue(undefined)
   })
+  it('已执行工单显示待复验，复验后不再提示', async () => {
+    const wrapper = panel(10)
+    await flushPromises()
+    const vm = wrapper.vm as any
+    await vm.select({ ...verified, status: 'APPLIED' })
+    expect(wrapper.text()).toContain('待复验')
+    await vm.select({ ...verified, id: 2 })
+    expect(wrapper.text()).not.toContain('待复验')
+    wrapper.unmount()
+  })
+
+  it.each(['append', 'change'])('撤权后清除工单详情和事件 %s', async (kind) => {
+    api.listRepairOrders.mockResolvedValueOnce({ data: { enabled: true, actorId: 12, orders: [verified] } })
+    const wrapper = panel(10)
+    await flushPromises()
+    const vm = wrapper.vm as any
+    api.getRepairEvents.mockResolvedValueOnce({ data: [{ id: 1 }] })
+    await vm.select(verified)
+    expect(vm.selected.id).toBe(1)
+    if (kind === 'append') {
+      api.listRepairOrders.mockRejectedValueOnce({ response: { status: 403 } })
+      await vm.load(true)
+    }
+    else {
+      api.actOnRepairOrder.mockRejectedValueOnce({ code: 403 })
+      await vm.change('compensate', verified)
+      expect(api.actOnRepairOrder).toHaveBeenCalledWith(1, 'compensate')
+    }
+    expect(vm.orders).toEqual([])
+    expect(vm.events).toEqual([])
+    expect(vm.selected).toBeNull()
+    expect(vm.enabled).toBe(false)
+    expect(vm.failed).toBe(true)
+    wrapper.unmount()
+  })
+
   it('新异常明确确认后重新提议，仍等待新审批并显示前序', async () => {
     const wrapper = panel()
     await flushPromises()

@@ -333,7 +333,7 @@ public class DataQualityRepairOrderService {
         lockPatientEvidence();
         var evidence=patientEvidence(patientId,expectedTarget);
         var id=java.util.UUID.randomUUID();
-        jdbc.update("""
+        updateOne("""
                 INSERT INTO app.mrr_patient_review_material(id,patient_id,target_archive_id,evidence_fingerprint,
                     evidence_rule_version,artifact_ref,artifact_sha256,attested_by)
                 VALUES (?,?,?,?,?,?,?,?)
@@ -534,7 +534,7 @@ public class DataQualityRepairOrderService {
         if (!Objects.equals(after.archiveId(),expectedTarget) || !after.fingerprint().equals(before.fingerprint()))
             throw conflict("患者来源字段发生非预期变化");
         var linked=patientSnapshot(patientId,expectedTarget,true);
-        jdbc.update("""
+        updateOne("""
                 UPDATE app.mrr_data_quality_repair_order SET status='APPLIED',applied_revision=?,
                     patient_applied_fingerprint=?,updated_at=clock_timestamp() WHERE id=?
                 """,after.revision(),linked.fingerprint(),id);
@@ -600,7 +600,7 @@ public class DataQualityRepairOrderService {
     }
 
     private Order markApproved(long id,long actor) {
-        jdbc.update("""
+        updateOne("""
                 UPDATE app.mrr_data_quality_repair_order SET status='APPROVED',approved_by=?,approved_at=clock_timestamp(),updated_at=clock_timestamp()
                 WHERE id=?
                 """, actor, id);
@@ -628,7 +628,7 @@ public class DataQualityRepairOrderService {
             var origin=censusOrigin(Long.parseLong(o.censusJobId()),o.scanId(),true);
             requireCensusCandidate(o.scanId(),origin.shelf(),true);
         }
-        jdbc.update("UPDATE app.mrr_data_quality_repair_order SET status='APPLIED',applied_revision=?,updated_at=clock_timestamp() WHERE id=?", after.revision(), id);
+        updateOne("UPDATE app.mrr_data_quality_repair_order SET status='APPLIED',applied_revision=?,updated_at=clock_timestamp() WHERE id=?", after.revision(), id);
         audit(id, actor, "APPLIED", null, o.targetArchiveId());
         if (scope == Scope.SCAN) ScanQueryCacheInvalidation.afterCommit(cacheManager);
         return get(id);
@@ -788,12 +788,17 @@ public class DataQualityRepairOrderService {
         if (!status.equals(s.order().status())) throw conflict("工单状态不允许当前操作");
     }
 
+    // 关联事实、状态和事件必须一同确认，零行写入也应触发事务回滚。
+    private void updateOne(String sql, Object... args) {
+        if (jdbc.update(sql, args) != 1) throw conflict("工单状态或审计写入未确认");
+    }
+
     private void change(long id, String status) {
-        jdbc.update("UPDATE app.mrr_data_quality_repair_order SET status=?,updated_at=clock_timestamp() WHERE id=?",status,id);
+        updateOne("UPDATE app.mrr_data_quality_repair_order SET status=?,updated_at=clock_timestamp() WHERE id=?",status,id);
     }
 
     private void audit(long id,long actor,String action,Long before,Long after) {
-        jdbc.update("INSERT INTO app.mrr_data_quality_repair_event(order_id,actor_id,action,before_archive_id,after_archive_id) VALUES (?,?,?,?,?)",
+        updateOne("INSERT INTO app.mrr_data_quality_repair_event(order_id,actor_id,action,before_archive_id,after_archive_id) VALUES (?,?,?,?,?)",
                 id,actor,action,before,after);
     }
 

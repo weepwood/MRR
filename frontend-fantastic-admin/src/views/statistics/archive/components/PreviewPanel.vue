@@ -8,9 +8,9 @@ import type { ToolCommand } from './ReaderToolbarTool.vue'
 import type { ArchivePreviewMode } from '@/utils/system-settings'
 import { computed, nextTick, ref, watch } from 'vue'
 import AppEmpty from '@/components/AppEmpty/index.vue'
-import { useAdjacentImagePreload } from '../composables/useAdjacentImagePreload'
 import { useContinuousPageTracking } from '../composables/useContinuousPageTracking'
 import { useImageResourceWindow } from '../composables/useImageResourceWindow'
+import { usePreviewPreload } from '../composables/usePreviewPreload'
 import { useViewerImageShape } from '../composables/useViewerImageShape'
 import { classifyImage, isLongImage } from '../utils/image-geometry'
 import { focusReadingSurface } from '../utils/reader-focus'
@@ -69,7 +69,6 @@ const { previewScroller, pageRefs, setPageRef, scheduleVisiblePage } = useContin
   index => emit('select', index),
 )
 const pageRatios = ref<Record<string, number>>({})
-const readyUrl = ref('')
 const shouldMountPage = useImageResourceWindow(previewScroller, () => props.previewList.length >= 100, '.continuous-page', '600px 0px')
 function pageSizeStyle(url: string) {
   if (props.previewList.length < 100) { return undefined }
@@ -110,10 +109,12 @@ watch(() => props.image?.imageUrl, () => {
   inlineEnhanced.value = false
 })
 const imageViewerRef = ref<{ setActiveItem: (index: number) => void } | null>(null)
-const schedulePreload = useAdjacentImagePreload(
+const { markReady, clearReady } = usePreviewPreload(
   () => props.previewList,
   () => props.index,
-  () => displayMode.value === 'single' && !isImageViewerOpen.value && !!readyUrl.value && readyUrl.value === props.image?.imageUrl,
+  () => props.image?.imageUrl,
+  () => displayMode.value === 'single',
+  isImageViewerOpen,
 )
 
 let touchStartX = 0
@@ -205,8 +206,7 @@ function markImageFailed(imageUrl: string | undefined) {
 }
 
 /**
- * 图片加载完成打标：直接写目标元素 class，不进响应式状态，
- * 几百张连续页加载不会触发任何组件重渲染。慢速网络下加载占位靠该 class 退场。
+ * 直接在目标元素标记加载完成，仅在首次识别尺寸或比例变化时更新页面布局。
  */
 function onImgLoad(event: Event) {
   const target = event.target as HTMLImageElement
@@ -220,8 +220,7 @@ function onImgLoad(event: Event) {
         pageRatios.value[url] = target.naturalWidth / target.naturalHeight
       }
       if (url === props.image?.imageUrl && displayMode.value === 'single') {
-        readyUrl.value = url
-        schedulePreload()
+        markReady(url)
       }
     }
   }
@@ -280,6 +279,7 @@ watch(() => props.previewList, (urls) => {
         @fullscreen="openImageViewer"
         @viewport="emit('viewport', $event)"
         @ready="onImgLoad"
+        @failed="clearReady"
       />
 
       <div v-else-if="displayMode === 'single'" class="preview-stage">
@@ -403,6 +403,7 @@ watch(() => props.previewList, (urls) => {
             :src="imageUrl"
             :alt="`第 ${pageIndex + 1} 张影像`"
             loading="lazy"
+            decoding="async"
             @load="onImgLoad"
             @error="markImageFailed(imageUrl)"
           >

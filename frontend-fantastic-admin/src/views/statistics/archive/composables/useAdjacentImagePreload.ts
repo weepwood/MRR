@@ -19,9 +19,9 @@ export function useAdjacentImagePreload(urls: () => string[], index: () => numbe
   }
   function schedule() {
     cancel()
-    if (!enabled()) { return }
+    if (document.hidden || !enabled()) { return }
     timer = setTimeout(() => {
-      if (!enabled()) { return }
+      if (document.hidden || !enabled()) { return }
       const connection = (navigator as Navigator & { connection?: { saveData?: boolean, effectiveType?: string } }).connection
       if (connection?.saveData || connection?.effectiveType === '2g' || connection?.effectiveType === 'slow-2g') { return }
       const list = urls()
@@ -50,6 +50,10 @@ export function useAdjacentImagePreload(urls: () => string[], index: () => numbe
   }
   watch([urls, index, enabled], schedule)
   watch(urls, () => loaded.clear())
-  onBeforeUnmount(cancel)
+  document.addEventListener('visibilitychange', schedule)
+  onBeforeUnmount(() => {
+    document.removeEventListener('visibilitychange', schedule)
+    cancel()
+  })
   return schedule
 }

@@ -88,3 +88,45 @@ describe('相邻页预加载生命周期', () => {
     finally { wrapper.unmount() }
   })
 })
+
+it('切到后台时取消预取，返回后仅为仍在阅读的页面恢复', async () => {
+  vi.useFakeTimers()
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  const created: HTMLImageElement[] = []
+  vi.stubGlobal('Image', class {
+    constructor() {
+      const image = document.createElement('img')
+      created.push(image)
+      return image
+    }
+  })
+  const enabled = ref(false)
+  const urls = ['a', 'b']
+  const wrapper = mount(defineComponent({
+    setup() {
+      useAdjacentImagePreload(() => urls, () => 0, () => enabled.value)
+      return () => null
+    },
+  }))
+  const visibility = (value: boolean) => {
+    hidden.mockReturnValue(value)
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+  try {
+    enabled.value = true
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(200)
+    expect(created).toHaveLength(1)
+    visibility(true)
+    expect(created[0].hasAttribute('src')).toBe(false)
+    visibility(false)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(created).toHaveLength(2)
+    visibility(true)
+    enabled.value = false
+    visibility(false)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(created).toHaveLength(2)
+  }
+  finally { wrapper.unmount(); hidden.mockRestore(); vi.useRealTimers(); vi.unstubAllGlobals() }
+})

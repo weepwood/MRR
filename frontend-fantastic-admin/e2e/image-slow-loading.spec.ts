@@ -140,3 +140,49 @@ test('慢速网络：从已加载影像切到下一张时恢复加载提示', as
     release()
   }
 })
+
+test('百页以上连续阅读反复远跳时可解码大幅位图并回收离屏影像', async ({ page }, info) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({
+    archiveLayoutMode: 'standard',
+    archivePreviewMode: 'scroll',
+  })))
+  const png = Buffer.from(await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 2048
+    canvas.height = 3072
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.fillStyle = '#333'
+    for (let y = 10; y < canvas.height; y += 48) { ctx.fillRect(20, y, 1800, 6) }
+    return canvas.toDataURL().split(',')[1]
+  }), 'base64')
+  await mockArchivePage(page, 120)
+  await page.route('**/mock/scan-*.png', route => route.fulfill({ contentType: 'image/png', body: png }))
+  await page.goto('/archive?bah=00009301')
+  const pages = page.locator('.preview-stage .continuous-page')
+  await expect(pages).toHaveCount(120)
+  const position = page.locator('.archive-image-position')
+  const samples: number[] = []
+  let last = 1
+  for (const index of [1, 120, 60, 1, 120, 60, 1]) {
+    if (index !== last) {
+      await position.getByRole('button').click()
+      await position.getByRole('textbox').fill(String(index))
+      await position.getByRole('textbox').press('Enter')
+      await expect(pages.nth(last - 1).locator('img')).toHaveCount(0)
+    }
+    const image = pages.nth(index - 1).locator('img')
+    await expect(image).toHaveAttribute('src', `/mock/scan-${index}.png`)
+    expect(await image.evaluate(async (el: HTMLImageElement) => {
+      await el.decode()
+      return [el.naturalWidth, el.naturalHeight]
+    })).toEqual([2048, 3072])
+    samples.push(await pages.locator('img').count())
+    last = index
+  }
+  expect(Math.max(...samples)).toBeLessThan(20)
+  await info.attach('mounted-bitmap-counts', { body: JSON.stringify(samples), contentType: 'application/json' })
+})

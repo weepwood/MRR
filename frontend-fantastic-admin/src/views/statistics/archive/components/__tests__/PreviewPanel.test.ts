@@ -79,3 +79,43 @@ describe('连续影像滚动同步', () => {
     }
   })
 })
+
+it('返回旧页时必须等新实例加载完成才预取，当前页失败立即停止预取', async () => {
+  vi.useFakeTimers()
+  const created: HTMLImageElement[] = []
+  vi.stubGlobal('Image', class {
+    constructor() {
+      const image = document.createElement('img')
+      created.push(image)
+      return image
+    }
+  })
+  const urls = ['/a.png', '/b.png']
+  const row = (index: number) => ({ index, image: { imageUrl: urls[index] } as GalleryImage })
+  const wrapper = shallowMount(PreviewPanel, {
+    props: { ...row(0), previewList: urls, total: 2, isSelected: false, displayMode: 'single' },
+    global: { directives: { loading: () => {} } },
+  })
+  const ready = () => {
+    const target = document.createElement('img')
+    target.src = urls[0]
+    Object.defineProperties(target, { naturalWidth: { value: 1200 }, naturalHeight: { value: 1500 } })
+    wrapper.getComponent({ name: 'LongImageReader' }).vm.$emit('ready', { target })
+  }
+  try {
+    ready()
+    await nextTick()
+    await wrapper.setProps(row(1))
+    await wrapper.setProps(row(0))
+    await vi.advanceTimersByTimeAsync(250)
+    expect(created).toHaveLength(0)
+    ready()
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(250)
+    expect(created).toHaveLength(1)
+    wrapper.getComponent({ name: 'LongImageReader' }).vm.$emit('failed')
+    await nextTick()
+    expect(created[0].hasAttribute('src')).toBe(false)
+  }
+  finally { wrapper.unmount(); vi.useRealTimers() }
+})

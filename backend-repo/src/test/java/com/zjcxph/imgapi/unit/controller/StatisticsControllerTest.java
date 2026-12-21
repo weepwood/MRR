@@ -55,13 +55,36 @@ class StatisticsControllerTest {
         void blankParamsAndDefaults() {
             when(statisticsService.findWithConditionAndPagination(anyInt(), anyInt(), any(), any(), any(), any(), any(), any(), any(), any()))
                     .thenReturn(List.of());
-            when(statisticsService.getTotalCountByCondition(any(), any(), any(), any(), any(), any())).thenReturn(0L);
 
             Result<PageResult<Statistics>> r = controller.getAllStatistics(1, 20, "  ", "", "  \t", null, null, null, "", "  ");
 
+            assertThat(r.getData().getTotal()).isZero();
+            verify(statisticsService, never()).getTotalCountByCondition(any(), any(), any(), any(), any(), any());
             assertThat(r.getCode()).isEqualTo(200);
             verify(statisticsService).findWithConditionAndPagination(
                     eq(1), eq(20), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq("date"), eq("desc"));
+        }
+
+        @Test
+        void partialDeepPageUsesOffsetAndReturnedRows() {
+            when(statisticsService.findWithConditionAndPagination(eq(501), eq(100), any(), any(), any(), any(), any(), any(), any(), any()))
+                    .thenReturn(List.of(new Statistics(), new Statistics()));
+            var result = controller.getAllStatistics(501, 100, "synthetic", null, null, null, null, null, null, null).getData();
+            assertThat(result.getTotal()).isEqualTo(50002L);
+            assertThat(result.getTotalPages()).isEqualTo(501);
+            verify(statisticsService, never()).getTotalCountByCondition(any(), any(), any(), any(), any(), any());
+        }
+
+        @Test
+        void fullAndOutOfRangePagesStillNeedExactFilteredCount() {
+            when(statisticsService.findWithConditionAndPagination(anyInt(), eq(1), any(), any(), any(), any(), any(), any(), any(), any()))
+                    .thenReturn(List.of(new Statistics()), List.of());
+            when(statisticsService.getTotalCountByCondition("term", null, null, "T", null, null)).thenReturn(7L);
+            for (int page : new int[]{1, 9}) {
+                var result = controller.getAllStatistics(page, 1, " term ", null, null, "T", null, null, null, null);
+                assertThat(result.getData().getTotal()).isEqualTo(7L);
+            }
+            verify(statisticsService, org.mockito.Mockito.times(2)).getTotalCountByCondition("term", null, null, "T", null, null);
         }
 
         @Test
@@ -69,7 +92,6 @@ class StatisticsControllerTest {
         void nonEmptyBahAndSjh() {
             when(statisticsService.findWithConditionAndPagination(anyInt(), anyInt(), any(), any(), any(), any(), any(), any(), any(), any()))
                     .thenReturn(List.of());
-            when(statisticsService.getTotalCountByCondition(any(), any(), any(), any(), any(), any())).thenReturn(0L);
 
             controller.getAllStatistics(1, 20, null, "0078", "SJH001", null, null, null, null, null);
 

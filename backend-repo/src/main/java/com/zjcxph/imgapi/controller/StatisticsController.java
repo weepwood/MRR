@@ -78,9 +78,6 @@ public class StatisticsController {
                 page, size, keyword, bah, sjh, type, startDate, endDate, sortBy, sortOrder);
 
         PaginationUtils.validatePageParams(page, size);
-        if (size > 1000) {
-            size = 1000;
-        }
 
         String normalizedKeyword = normalize(keyword);
         String normalizedBah = normalize(bah);
@@ -103,14 +100,15 @@ public class StatisticsController {
                 normalizedSortBy,
                 normalizedSortOrder
         );
-        Long totalCount = statisticsService.getTotalCountByCondition(
-                normalizedKeyword,
-                normalizedBah,
-                normalizedSjh,
-                normalizedType,
-                normalizedStartDate,
-                normalizedEndDate
-        );
+        // 非首页空页可能越界，只有非空尾页或不足一页的首页能确定精确总数。
+        long totalCount;
+        if (statistics.size() < size && (page == 1 || !statistics.isEmpty())) {
+            totalCount = (page - 1L) * size + statistics.size();
+        } else {
+            totalCount = statisticsService.getTotalCountByCondition(
+                    normalizedKeyword, normalizedBah, normalizedSjh, normalizedType,
+                    normalizedStartDate, normalizedEndDate);
+        }
 
         PageResult<Statistics> pageResult = PageResult.of(statistics, totalCount, page, size);
         return Result.success(pageResult);

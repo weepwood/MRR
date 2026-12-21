@@ -4,6 +4,7 @@ import { getBrowseRows, getBrowseSchema, getBrowseTables } from '../database-bro
 import * as image from '../image'
 import * as ocr from '../ocr'
 import * as quality from '../quality-case-review'
+import * as search from '../search'
 import { deleteSetting, getSetting, setSetting } from '../settings'
 import user from '../user'
 
@@ -84,14 +85,28 @@ describe('实际业务 API 请求契约（仅传输替身）', () => {
     window.history.replaceState({}, '', '/?userid=synthetic-url')
     image.getImgApiByBah('000123')
     image.getImgByCode('000123', '000456')
-    image.getImgByCode('000123', '000456', true, ' synthetic-explicit ')
+    const signal = new AbortController().signal
+    image.getImgByCode('000123', '000456', true, ' synthetic-explicit ', signal)
     expect(http.getRequest.mock.calls).toEqual([
       ['/api/v1/img/000123'],
       ['/api/v1/img/search', { params: { bah: '000123', sjh: '000456', userid: 'synthetic-url' }, headers: undefined }],
       ['/api/v1/img/search', {
+        signal,
         params: { bah: '000123', sjh: '000456', userid: 'synthetic-explicit', _: 123456 },
         headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' },
       }],
+    ])
+  })
+
+  it('内部病案查询的取消信号传入请求配置', () => {
+    const signal = new AbortController().signal
+    search.getPatientByBah('123', signal)
+    search.getPatientByArchive('42', '123', '456', signal)
+    search.getArchiveCasesByToken('synthetic', signal)
+    expect(http.getRequest.mock.calls).toEqual([
+      ['/api/v1/search/patient/123', { signal }],
+      ['/api/v1/search/archive-patient/42', { params: { bah: '123', sjh: '456' }, skipGlobalError: true, signal }],
+      ['/api/v1/search/archive-cases', { params: { id: 'synthetic' }, signal }],
     ])
   })
 

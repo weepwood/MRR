@@ -44,15 +44,16 @@ export function getArchiveCasesByIdCard(idCard: string, signal?: AbortSignal) {
 }
 
 /** GET /api/v1/search/archive-cases?id=... — 从混淆 URL 令牌恢复身份证查询 */
-export function getArchiveCasesByToken(token: string) {
+export function getArchiveCasesByToken(token: string, signal?: AbortSignal) {
   return getRequest<IdCardArchiveSearchResponse>('/api/v1/search/archive-cases', {
+    signal,
     params: { id: token },
   })
 }
 
 /** GET /api/v1/search/patient/{bah} — 根据病案号查询患者信息 */
-export function getPatientByBah(bah: string) {
-  return getRequest<PatientSearchRecord[]>(`/api/v1/search/patient/${bah}`)
+export function getPatientByBah(bah: string, signal?: AbortSignal) {
+  return getRequest<PatientSearchRecord[]>(`/api/v1/search/patient/${bah}`, { signal })
 }
 
 export interface ArchivePatientReadResponse {
@@ -62,8 +63,9 @@ export interface ArchivePatientReadResponse {
 }
 
 /** Exact read after image lookup. Optional metadata must never interrupt image viewing. */
-export function getPatientByArchive(archiveId: string, bah: string, sjh: string) {
+export function getPatientByArchive(archiveId: string, bah: string, sjh: string, signal?: AbortSignal) {
   return getRequest<ArchivePatientReadResponse>(`/api/v1/search/archive-patient/${archiveId}`, {
+    signal,
     params: { bah, sjh },
     skipGlobalError: true,
   })

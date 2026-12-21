@@ -1,6 +1,8 @@
 # `mr_patient` 患者数据导入
 
-本文对应历史患者 CSV：
+日常导入使用数据交换中心的 `POST /api/v1/data-exchange/patients/import`。先预检再确认。可选列 `sjh` 参与整行去重，保留前导零。登记内容其余字段一致但一方缺少上架号时，整批退回核实，不自动补号。不同科室、病区或床位分别比较。
+
+下列历史患者 CSV 没有 `sjh` 列。历史 SQL 也不校验上架号差异，仅供隔离迁移评审，不能替代服务端导入。
 
 ```csv
 brxh,id,bah,name,idcard,ruyuan,admissiontime,department,chuangwei,bingqu,keshicode,bingqucode
@@ -50,7 +52,7 @@ pg_dump -h 127.0.0.1 -p 5432 -U postgres -d mrr-app `
   -f D:/MRR-Backup/mr_patient_before_import.sql
 ```
 
-## 完整 `psql` 脚本
+## 历史 psql 脚本（仅限隔离演练）
 
 将下列内容保存为 `import-mr-patient.sql`。`\copy` 是 `psql` 元命令，必须使用 `psql -f` 执行；不要直接粘贴到 pgAdmin Query Tool。
 

@@ -22,224 +22,39 @@ bah,sjh,box_no,expected_box_no,status,remark
 
 空状态按 `NORMAL` 处理。除 `MISSING` 外，`box_no` 必须非空。
 
-## 关联规则
+## 通过数据交换中心导入
 
-1. 优先使用非空 `sjh` 定位病案。
-2. `sjh` 非空但主档不存在时，当前数据库函数可以创建最小 `mr_archive` 记录。
-3. `sjh` 为空时，只允许唯一且低于 `10000000` 的 `bah` 自动关联。
-4. 高位病案号缺少 `sjh` 时必须进入异常记录，不能猜测 `archive_id`。
-5. 同一 `archive_id` 在一份 CSV 中只能出现一次。
+1. 使用有 `record:edit` 权限的账号上传原文件。页面调用 `POST /api/v1/data-exchange/archive-boxes/import`，使用 multipart 字段 `file`，默认 `dryRun=true`。
+2. 检查接口结果和 `canImport`，核对错误行、重复行、预计新增和更新数量。预检不会创建主档或更新装箱记录。失败时先核对源数据，不能仅凭 HTTP 成功判断允许导入。
+3. 使用同一文件确认写入（`dryRun=false`）。服务重新校验身份、目标记录与写权限。预检通过后数据仍可能发生变化，正式结果以本次事务为准。
+4. 核对结果。相同文件重复导入时已存在的装箱记录按更新统计，不能据此推断又新增了同样数量的记录。
 
-## 导入前检查
+## 关联与冲突
 
-```sql
-SELECT column_name, data_type
-FROM information_schema.columns
-WHERE table_schema = 'app'
-  AND table_name = 'mr_archive_box_record'
-ORDER BY ordinal_position;
+- 优先按非空 `sjh` 定位。新上架号通过校验后可在正式事务中建档。已有记录不能通过导入改写病案编号或转移归属。
+- 缺少 `sjh` 时须唯一解析主档。数字病案号达到 10000000 时必须提供上架号。编号按文本保留，不能自行补零或去零。
+- 规范化后整行相同的记录只保留首行。同一业务键内容不同、不同输入命中同一主档或一个输入命中多条旧记录时，整批退回。
+- 发现未关联或有争议的记录，先在批准的只读副本运行 `mrr-db/diagnostics/archive-link-coverage.sql`，再由授权人员复核工单。旧回填入口已停用。
+- 停用旧版手册中的直接更新脚本。旧脚本可能仅凭上架号改写原病案号，且不经过服务端权限和身份复核。若曾执行，保留原始文件与批次证据，核对变更前后的归属，勿用反向 SQL 猜测恢复。
 
-SELECT count(*) AS unlinked_existing_rows
-FROM app.mr_archive_box_record
-WHERE archive_id IS NULL;
-```
+## 可选的 psql 文件检查
 
-如果已有未关联装箱记录，先执行仓库提供的病案关联回填并核对结果。
-
-## 完整 `psql` 脚本
-
-保存为 `import-mr-archive-box-record.sql`：
+仅在授权隔离环境中核对 UTF-8 文件路径和六列顺序。将路径替换为运行 psql 的客户端路径。以下脚本只装载临时表并返回计数，不能替代页面预检，也不向正式表写入。系统导出的文本保护前缀由页面导入处理。
 
 ```sql
 \set ON_ERROR_STOP on
-SET client_encoding TO 'UTF8';
-
-CREATE TEMP TABLE import_archive_box_raw (
-    bah             text,
-    sjh             text,
-    box_no          text,
-    expected_box_no text,
-    status_text     text,
-    remark          text
-);
-
-\copy import_archive_box_raw FROM 'D:/MRR-Data/mr_archive_box_record.csv' WITH (FORMAT csv, HEADER true, ENCODING 'UTF8')
-
-CREATE TEMP TABLE import_archive_box_normalized AS
-SELECT
-    NULLIF(BTRIM(bah), '') AS bah,
-    NULLIF(BTRIM(sjh), '') AS sjh,
-    NULLIF(BTRIM(box_no), '') AS box_no,
-    NULLIF(BTRIM(expected_box_no), '') AS expected_box_no,
-    COALESCE(NULLIF(UPPER(BTRIM(status_text)), ''), 'NORMAL') AS status,
-    NULLIF(BTRIM(remark), '') AS remark
-FROM import_archive_box_raw;
-
-DO $$
-BEGIN
-    IF EXISTS (
-        SELECT 1
-        FROM import_archive_box_normalized
-        WHERE bah IS NULL AND sjh IS NULL
-    ) THEN
-        RAISE EXCEPTION '存在 bah 与 sjh 同时为空的装箱记录';
-    END IF;
-
-    IF EXISTS (
-        SELECT 1
-        FROM import_archive_box_normalized
-        WHERE status NOT IN ('NORMAL', 'MISSING', 'MISPLACED', 'CONFLICT', 'OTHER')
-    ) THEN
-        RAISE EXCEPTION 'status 存在不支持的值';
-    END IF;
-
-    IF EXISTS (
-        SELECT 1
-        FROM import_archive_box_normalized
-        WHERE status <> 'MISSING'
-          AND box_no IS NULL
-    ) THEN
-        RAISE EXCEPTION '除 MISSING 外，box_no 不能为空';
-    END IF;
-
-    IF EXISTS (
-        SELECT 1
-        FROM import_archive_box_normalized
-        WHERE sjh IS NULL
-          AND bah ~ '^\d+$'
-          AND bah::numeric >= 10000000
-    ) THEN
-        RAISE EXCEPTION '病案号达到 10000000 时必须同时提供 sjh';
-    END IF;
-
-    IF EXISTS (
-        SELECT 1
-        FROM import_archive_box_normalized
-        WHERE sjh IS NOT NULL
-        GROUP BY sjh
-        HAVING count(*) > 1
-    ) THEN
-        RAISE EXCEPTION 'CSV 内存在重复的非空 sjh';
-    END IF;
-END
-$$;
-
 BEGIN;
-
-CREATE TEMP TABLE import_archive_box_resolved AS
-SELECT
-    n.*,
-    app.resolve_archive_id(n.bah, n.sjh, n.sjh IS NOT NULL) AS archive_id
-FROM import_archive_box_normalized n;
-
-DO $$
-BEGIN
-    IF EXISTS (
-        SELECT 1
-        FROM import_archive_box_resolved
-        WHERE archive_id IS NULL
-    ) THEN
-        RAISE EXCEPTION '存在无法唯一关联 mr_archive 的装箱记录';
-    END IF;
-
-    IF EXISTS (
-        SELECT 1
-        FROM import_archive_box_resolved
-        GROUP BY archive_id
-        HAVING count(*) > 1
-    ) THEN
-        RAISE EXCEPTION 'CSV 内多行解析到同一个 archive_id';
-    END IF;
-END
-$$;
-
--- 兼容旧记录：先按 sjh 补齐 archive_id。
-UPDATE app.mr_archive_box_record t
-SET
-    archive_id = s.archive_id,
-    bah = s.bah,
-    box_no = s.box_no,
-    expected_box_no = s.expected_box_no,
-    status = s.status,
-    remark = s.remark,
-    updated_at = CURRENT_TIMESTAMP
-FROM import_archive_box_resolved s
-WHERE s.sjh IS NOT NULL
-  AND t.sjh = s.sjh;
-
--- 已有关联的记录按稳定主键更新。
-UPDATE app.mr_archive_box_record t
-SET
-    bah = s.bah,
-    sjh = s.sjh,
-    box_no = s.box_no,
-    expected_box_no = s.expected_box_no,
-    status = s.status,
-    remark = s.remark,
-    updated_at = CURRENT_TIMESTAMP
-FROM import_archive_box_resolved s
-WHERE t.archive_id = s.archive_id;
-
--- 只插入尚不存在的病案装箱记录。
-INSERT INTO app.mr_archive_box_record (
-    archive_id,
-    bah,
-    sjh,
-    box_no,
-    expected_box_no,
-    status,
-    remark
-)
-SELECT
-    s.archive_id,
-    s.bah,
-    s.sjh,
-    s.box_no,
-    s.expected_box_no,
-    s.status,
-    s.remark
-FROM import_archive_box_resolved s
-WHERE NOT EXISTS (
-    SELECT 1
-    FROM app.mr_archive_box_record t
-    WHERE t.archive_id = s.archive_id
-);
-
-COMMIT;
-
-ANALYZE app.mr_archive_box_record;
-
-SELECT
-    (SELECT count(*) FROM import_archive_box_raw) AS csv_rows,
-    (SELECT count(*) FROM app.mr_archive_box_record) AS target_total_rows,
-    (SELECT count(*) FROM app.mr_archive_box_record WHERE archive_id IS NULL) AS unlinked_rows;
+CREATE TEMP TABLE import_archive_box_raw (
+    bah text, sjh text, box_no text, expected_box_no text, status text, remark text
+) ON COMMIT DROP;
+\copy import_archive_box_raw FROM 'D:/MRR-Data/mr_archive_box_record.csv' WITH (FORMAT csv, HEADER MATCH, ENCODING 'UTF8')
+SELECT count(*) AS csv_rows,
+       count(*) FILTER (WHERE length(btrim(box_no)) > 64
+                           OR length(btrim(expected_box_no)) > 64
+                           OR length(btrim(remark)) > 1000) AS overlong_rows
+FROM import_archive_box_raw;
+ROLLBACK;
 ```
-
-执行：
-
-```powershell
-psql -h 127.0.0.1 -p 5432 -U postgres -d mrr-app `
-  -v ON_ERROR_STOP=1 `
-  -f D:/MRR-Scripts/import-mr-archive-box-record.sql
-```
-
-## `No such file or directory` 的处理
-
-出现：
-
-```text
-psql:import-mr-archive-box-record.sql:...: No such file or directory
-```
-
-按以下顺序检查：
-
-1. `\copy` 中的路径是执行 `psql` 的那台 Windows 主机上的路径。
-2. 使用正斜杠，例如 `D:/MRR-Data/mr_archive_box_record.csv`。
-3. 文件名、扩展名和目录拼写完全一致。
-4. SQL 文件保存为 UTF-8，`\copy` 独占一行。
-5. 在 PowerShell 中先执行 `Test-Path 'D:/MRR-Data/mr_archive_box_record.csv'`。
-
-`COPY` 与 `\copy` 不同：`COPY` 由 PostgreSQL 服务进程读取服务器路径；`\copy` 由本机 `psql` 读取客户端路径。
 
 ## 导入后校验
 
@@ -268,4 +83,4 @@ GROUP BY archive_id
 HAVING count(*) > 1;
 ```
 
-最后一条查询正常应返回零行；若存在重复，先人工确认后再合并，不能只按 `bah` 批量删除。
+最后一条查询正常应返回零行；若存在重复，保留原记录并交由授权人员复核，不直接合并或删除。

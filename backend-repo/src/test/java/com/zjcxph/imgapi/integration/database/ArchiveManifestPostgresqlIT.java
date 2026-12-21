@@ -21,6 +21,39 @@ class ArchiveManifestPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired JdbcTemplate jdbc;
 
     @Test
+    void mismatchedAnomalyCannotBeReportedAgainstAnotherMember() {
+        long archive = archive();
+        scan(archive, 1, 1);
+        int second = scan(archive, 2, 1);
+        var repo = new ArchiveManifestRepository(jdbc);
+        long job = repo.create(archive, 7L).orElseThrow();
+        var lease = repo.claim(UUID.randomUUID()).orElseThrow();
+        var candidate = repo.next(lease).orElseThrow();
+        assertThat(candidate.id()).isNotEqualTo(second);
+        assertThat(repo.advance(lease, candidate, "MISSING_OR_UNREADABLE", 0, "")).isTrue();
+        assertThat(repo.report(archive, job)).isPresent();
+        jdbc.update("UPDATE app.mrr_archive_manifest_anomaly SET scan_id=? WHERE manifest_id=?", second, job);
+        assertThat(repo.report(archive, job)).isEmpty();
+        jdbc.update("UPDATE app.mrr_archive_manifest SET status='FAILED' WHERE id=?", job);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> org.assertj.core.api.Assertions.assertThatThrownBy(() -> repo.anomalies(job, 0))
+                        .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class),
+                () -> assertThat(repo.resume(archive, job, 7L)).isFalse());
+    }
+
+    @Test
+    void completedFlagAloneCannotPublishAnUnfinishedDigest() {
+        long archive = archive();
+        scan(archive, 1, 1);
+        scan(archive, 2, 1);
+        var repo = new ArchiveManifestRepository(jdbc);
+        long job = repo.create(archive, 7L).orElseThrow();
+        jdbc.update("UPDATE app.mrr_archive_manifest SET processed=1,verified=1,status='COMPLETED' WHERE id=?", job);
+        assertThat(repo.get(job).orElseThrow().digestChain()).isNull();
+        assertThat(repo.report(archive, job)).isEmpty();
+    }
+
+    @Test
     void versionedObservationResumesAndOnlyRecordsExceptions() {
         long archive = archive();
         int first = scan(archive, 1, 1);

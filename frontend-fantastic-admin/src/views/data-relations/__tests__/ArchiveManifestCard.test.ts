@@ -53,6 +53,48 @@ describe('archiveManifestCard', () => {
     api.getManifestIssues.mockResolvedValue({ data: [{ cursor: 1, scanId: 123 }] })
   })
 
+  it('拒绝同版本不同进度的报告及导出', async () => {
+    const latest = { ...observation(1), status: 'RUNNING', snapshotCount: 4 }
+    api.getLatestManifest.mockResolvedValue({ data: { enabled: true, latest } })
+    api.getManifestReport.mockResolvedValue({ data: { ...latest, processed: 4, verified: 3, segments: [], anomalyCounts: { TIMEOUT: 1 } } })
+    const wrapper = card()
+    await flushPromises()
+    const vm = wrapper.vm as any
+    await vm.loadReport()
+    expect(vm.reportFailed).toBe(true)
+    expect(vm.report).toBeNull()
+    expect(wrapper.text()).not.toContain('下载完整性报告 JSON')
+    wrapper.unmount()
+  })
+
+  it('拒绝首批异常中的重复游标', async () => {
+    api.getLatestManifest.mockResolvedValue({ data: { enabled: true, latest: { ...observation(1), anomalies: 2, verified: 1 } } })
+    api.getManifestIssues.mockResolvedValueOnce({ data: [{ cursor: 1, scanId: 5 }, { cursor: 1, scanId: 6 }] })
+    const wrapper = card()
+    await flushPromises()
+    expect((wrapper.vm as any).failed).toBe(true)
+    expect((wrapper.vm as any).issues).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('报告请求被拒时清除当前病案、历史和预览', async () => {
+    const latest = { ...observation(1), snapshotCount: 3 }
+    api.getLatestManifest.mockResolvedValue({ data: { enabled: true, latest } })
+    api.getManifestHistory.mockResolvedValue({ data: [latest] })
+    api.getManifestReport.mockRejectedValueOnce({ code: 403 })
+    const wrapper = card()
+    await flushPromises()
+    const vm = wrapper.vm as any
+    vm.scanPreview = 123
+    await vm.loadReport()
+    expect(api.getManifestReport).toHaveBeenCalledWith(1, 101)
+    expect(vm.latest).toBeNull()
+    expect(vm.history).toEqual([])
+    expect(vm.scanPreview).toBeNull()
+    expect(vm.issues).toEqual([])
+    wrapper.unmount()
+  })
+
   it('shows persisted observations while disabled and never offers start', async () => {
     api.getLatestManifest.mockResolvedValue({ data: { enabled: false, latest: observation(1) } })
     const wrapper = card()
@@ -92,8 +134,8 @@ describe('archiveManifestCard', () => {
   })
 
   it('loads an explicit fixed-membership report and rejects late results from a previous archive', async () => {
-    api.getLatestManifest.mockResolvedValue({ data: { enabled: false, latest: { ...observation(1), snapshotCount: 4 } } })
-    api.getManifestReport.mockResolvedValue({ data: { ...observation(1), snapshotCount: 4, segments: [{ number: 1, firstOrdinal: 1, lastOrdinal: 4, planned: 4, processed: 3, verified: 2, anomalies: 1 }], anomalyCounts: { MISSING_OR_UNREADABLE: 1 } } })
+    api.getLatestManifest.mockResolvedValue({ data: { enabled: false, latest: { ...observation(1), status: 'CANCELLED', snapshotCount: 4 } } })
+    api.getManifestReport.mockResolvedValue({ data: { ...observation(1), status: 'CANCELLED', snapshotCount: 4, segments: [{ number: 1, firstOrdinal: 1, lastOrdinal: 4, planned: 4, processed: 3, verified: 2, anomalies: 1 }], anomalyCounts: { MISSING_OR_UNREADABLE: 1 } } })
     const wrapper = card()
     await flushPromises()
     const button = () => wrapper.findAll('button').find(b => b.text() === '查看完整性报告')!
@@ -109,7 +151,7 @@ describe('archiveManifestCard', () => {
     api.getLatestManifest.mockResolvedValue({ data: { enabled: false, latest: { ...observation(2), snapshotCount: 4 } } })
     await wrapper.setProps({ archiveId: 2 })
     await flushPromises()
-    resolve({ data: { ...observation(1), snapshotCount: 4, segments: [], anomalyCounts: {} } })
+    resolve({ data: { ...observation(1), status: 'CANCELLED', snapshotCount: 4, segments: [], anomalyCounts: {} } })
     await flushPromises()
     expect(wrapper.text()).not.toContain('下载完整性报告 JSON')
     wrapper.unmount()

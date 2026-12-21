@@ -43,6 +43,16 @@ public interface StatisticsMapper {
             @Param("endDate") String endDate
     );
 
+    Long getExportCount(
+            @Param("keyword") String keyword,
+            @Param("bah") String bah,
+            @Param("sjh") String sjh,
+            @Param("type") String type,
+            @Param("startDate") String startDate,
+            @Param("endDate") String endDate,
+            @Param("limit") int limit
+    );
+
     // 根据病案号查询，兼容历史短值
     @Select("SELECT * FROM mr_statistics WHERE bah = #{normalizedBah} " +
             "OR " + BAH_SEARCH_EXPRESSION + " = #{searchCode} ORDER BY date")

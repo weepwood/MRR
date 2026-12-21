@@ -92,6 +92,18 @@ public class StatisticsServiceImpl implements StatisticsService {
     }
 
     @Override
+    public Long getExportCount(String keyword, String bah, String sjh, String type, String startDate, String endDate) {
+        return statisticsMapper.getExportCount(
+                keyword,
+                normalizeSearchCode(bah),
+                normalizeSearchCode(sjh),
+                type,
+                startDate,
+                endDate, MAX_EXPORT_QUERY_LIMIT
+        );
+    }
+
+    @Override
     public List<Statistics> findByBah(String bah) {
         return statisticsMapper.findByBah(
                 MedicalRecordCodeUtils.normalizeOrEmpty(bah),

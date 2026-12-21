@@ -280,7 +280,7 @@ public class StatisticsController {
         String normalizedStartDate = normalize(startDate);
         String normalizedEndDate = normalize(endDate);
 
-        Long expectedCount = statisticsService.getTotalCountByCondition(
+        Long expectedCount = statisticsService.getExportCount(
                 normalizedKeyword, normalizedBah, normalizedSjh,
                 normalizedType, normalizedStartDate, normalizedEndDate);
         if (expectedCount == null) {

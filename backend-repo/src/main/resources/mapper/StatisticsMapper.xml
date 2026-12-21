@@ -17,9 +17,8 @@
         ) LIKE '%' || #{keyword} || '%'
     </sql>
 
-    <!-- 动态条件查询（带分页和排序） -->
-    <select id="findWithConditionAndPagination" resultType="com.zjcxph.imgapi.entity.Statistics">
-        SELECT * FROM mr_statistics
+    <!-- 列表、精确计数与导出预检共享筛选条件 -->
+    <sql id="statisticsFilters">
         <where>
             <if test="keyword != null and keyword != ''">
                 <include refid="statisticsKeywordPredicate"/>
@@ -40,6 +39,19 @@
                 AND REPLACE(date, '/', '-') &lt;= #{endDate}
             </if>
         </where>
+    </sql>
+
+    <select id="getExportCount" resultType="java.lang.Long">
+        SELECT COUNT(*) FROM (
+            SELECT 1 FROM mr_statistics
+            <include refid="statisticsFilters"/>
+            LIMIT #{limit}
+        ) matched
+    </select>
+
+    <select id="findWithConditionAndPagination" resultType="com.zjcxph.imgapi.entity.Statistics">
+        SELECT * FROM mr_statistics
+        <include refid="statisticsFilters"/>
         ORDER BY
         <choose>
             <when test="sortBy == 'bah'">bah</when>
@@ -66,26 +78,7 @@
     <!-- 根据条件统计总数 -->
     <select id="getTotalCountByCondition" resultType="java.lang.Long">
         SELECT COUNT(*) FROM mr_statistics
-        <where>
-            <if test="keyword != null and keyword != ''">
-                <include refid="statisticsKeywordPredicate"/>
-            </if>
-            <if test="bah != null and bah != ''">
-                AND bah LIKE '%' || #{bah} || '%'
-            </if>
-            <if test="sjh != null and sjh != ''">
-                AND sjh LIKE '%' || #{sjh} || '%'
-            </if>
-            <if test="type != null and type != ''">
-                AND type = #{type}
-            </if>
-            <if test="startDate != null and startDate != ''">
-                AND REPLACE(date, '/', '-') &gt;= #{startDate}
-            </if>
-            <if test="endDate != null and endDate != ''">
-                AND REPLACE(date, '/', '-') &lt;= #{endDate}
-            </if>
-        </where>
+        <include refid="statisticsFilters"/>
     </select>
 
     <!-- 按日期范围和类型统计 -->

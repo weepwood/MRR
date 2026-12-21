@@ -38,6 +38,9 @@ public interface StatisticsService {
     // 获取符合条件的总记录数
     Long getTotalCountByCondition(String keyword, String bah, String sjh, String type, String startDate, String endDate);
 
+    /** 返回匹配数，超限时只需返回上限加一。 */
+    Long getExportCount(String keyword, String bah, String sjh, String type, String startDate, String endDate);
+
     // 根据病案号查询
     List<Statistics> findByBah(String bah);
 

@@ -153,6 +153,14 @@ class StatisticsServiceImplTest {
         }
 
         @Test
+        void exportPreflightUsesOneExtraRow() {
+            when(statisticsMapper.getExportCount("term", "1234", "5678", "CT", null, null, 100001))
+                    .thenReturn(100001L);
+            assertThat(statisticsService.getExportCount("term", "00001234", "5678", "CT", null, null))
+                    .isEqualTo(100001L);
+        }
+
+        @Test
         @DisplayName("getTotalCountByCondition — 条件总数")
         void getTotalCountByCondition() {
             when(statisticsMapper.getTotalCountByCondition("007", null, null, "CT", null, null)).thenReturn(5L);

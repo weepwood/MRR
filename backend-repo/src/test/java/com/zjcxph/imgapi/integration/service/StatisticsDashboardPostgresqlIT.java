@@ -145,4 +145,22 @@ class StatisticsDashboardPostgresqlIT extends PostgresqlIntegrationTestSupport {
         }
     }
 
+
+    @Test void exportPreflightStopsAtOverflowButPageCountRemainsExact() {
+        jdbc.execute("TRUNCATE TABLE app.mr_statistics RESTART IDENTITY CASCADE");
+        jdbc.update("""
+                insert into app.mr_statistics(bah,sjh,pages,date,type,patientname)
+                select '00001234','5678'||i,1,'2098/01/15','test','synthetic'
+                from generate_series(1,5) i
+                """);
+        var service = new StatisticsServiceImpl(mapper);
+        assertThat(mapper.getExportCount("synthetic", "1234", "5678", "test",
+                "2098-01-15", "2098-01-15", 3)).isEqualTo(3L);
+        assertThat(service.getExportCount("synthetic", "1234", "5678", "test",
+                "2098-01-15", "2098-01-15")).isEqualTo(5L);
+        assertThat(service.getTotalCountByCondition("synthetic", "1234", "5678", "test",
+                "2098-01-15", "2098-01-15")).isEqualTo(5L);
+        assertThat(service.getExportCount(null, null, null, "other", null, null)).isZero();
+        assertThat(service.getExportCount(null, null, null, null, "2098-01-16", null)).isZero();
+    }
 }

@@ -149,7 +149,7 @@ class StatisticsControllerTest {
             item.setPatientName("张三");
             item.setDate("2026-01-02");
             item.setPages(3);
-            when(statisticsService.getTotalCountByCondition(
+            when(statisticsService.getExportCount(
                     eq("张三"), isNull(), isNull(), eq("01-病案首页"),
                     eq("2026-01-01"), eq("2026-12-31"))).thenReturn(1L);
             when(statisticsService.findWithConditionForExport(
@@ -179,9 +179,32 @@ class StatisticsControllerTest {
     }
 
     @Test
+    void exportRejectsMissingPreflightBeforeReadingRows() {
+        when(statisticsService.getExportCount(null, null, null, null, null, null)).thenReturn(null);
+        var response = new MockHttpServletResponse();
+        assertThatThrownBy(() -> controller.exportCsv(null, null, null, null, null, null, response))
+                .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(error.getCode()).isEqualTo(503));
+        verify(statisticsService, never()).findWithConditionForExport(
+                anyInt(), any(), any(), any(), any(), any(), any());
+        assertThat(response.getContentAsByteArray()).isEmpty();
+    }
+
+    @Test
+    void exportRejectsMissingRowsAfterPreflightBeforeWritingHeaders() {
+        when(statisticsService.getExportCount(null, null, null, null, null, null)).thenReturn(2L);
+        when(statisticsService.findWithConditionForExport(100001, null, null, null, null, null, null))
+                .thenReturn(List.of(new Statistics()));
+        var response = new MockHttpServletResponse();
+        assertThatThrownBy(() -> controller.exportCsv(null, null, null, null, null, null, response))
+                .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(error.getCode()).isEqualTo(409));
+        assertThat(response.getHeader("Content-Disposition")).isNull();
+        assertThat(response.getContentAsByteArray()).isEmpty();
+    }
+
+    @Test
     @DisplayName("统计导出超过上限时拒绝生成截断文件")
     void exportCsvRejectsMoreThanLimit() {
-        when(statisticsService.getTotalCountByCondition(null, null, null, null, null, null))
+        when(statisticsService.getExportCount(null, null, null, null, null, null))
                 .thenReturn(100_001L);
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -263,7 +286,7 @@ class StatisticsControllerTest {
     @Test
     @DisplayName("导出预检等于上限时，读到额外一条应拒绝截断")
     void exportCsvRejectsRowsAddedAfterCount() {
-        when(statisticsService.getTotalCountByCondition(null, null, null, null, null, null)).thenReturn(100_000L);
+        when(statisticsService.getExportCount(null, null, null, null, null, null)).thenReturn(100_000L);
         Statistics item = new Statistics();
         when(statisticsService.findWithConditionForExport(
                 anyInt(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull()))

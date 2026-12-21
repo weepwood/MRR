@@ -1,31 +1,11 @@
-import type { LoginBranding } from '@/utils/login-branding'
-import { defaultLoginBranding } from '@/utils/login-branding'
+import type { LoginPageSettings } from '@/utils/login-page-defaults'
+import { DEFAULT_LOGIN_PAGE_SETTINGS } from '@/utils/login-page-defaults'
 import { getRequest } from '../index'
 
+export { DEFAULT_LOGIN_PAGE_SETTINGS }
+export type { LoginPageSettings }
+
 export const LOGIN_PAGE_SETTINGS_UPDATED_EVENT = 'mrr:login-page-settings-updated'
-
-export interface LoginPageSettings extends LoginBranding {
-  systemAdminContactVisible: boolean
-  systemAdminDisplayName: string
-  systemAdminDepartment: string
-  systemAdminPhone: string
-  systemAdminExtension: string
-  systemAdminEmail: string
-  systemAdminServiceHours: string
-  systemAdminDescription: string
-}
-
-export const DEFAULT_LOGIN_PAGE_SETTINGS: LoginPageSettings = {
-  ...defaultLoginBranding,
-  systemAdminContactVisible: false,
-  systemAdminDisplayName: '系统管理员',
-  systemAdminDepartment: '信息科',
-  systemAdminPhone: '',
-  systemAdminExtension: '',
-  systemAdminEmail: '',
-  systemAdminServiceHours: '',
-  systemAdminDescription: '',
-}
 
 function parseBoolean(value: unknown, fallback: boolean): boolean {
   if (typeof value === 'boolean') { return value }

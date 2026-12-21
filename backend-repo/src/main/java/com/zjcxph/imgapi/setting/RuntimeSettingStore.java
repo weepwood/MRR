@@ -52,12 +52,21 @@ public class RuntimeSettingStore {
      */
     public String readOverride(String key) {
         try {
-            SystemSetting setting = systemSettingMapper.findByKey(key);
-            return setting == null ? null : setting.getSettingValue();
+            return readOverrideStrict(key);
         } catch (Exception exception) {
             // 配置读取失败不应成为新的故障入口：记录后回落默认值。
-            logger.warn("读取设置项失败，将回落到默认值: key={}, reason={}", key, exception.getMessage());
+            logger.warn("读取设置项失败，将回落到默认值: key={}, errorType={}", key, exception.getClass().getSimpleName());
             return null;
+        }
+    }
+
+    /** 管理页必须区分未设置和无法读取，不能把读失败展示为恢复默认。 */
+    public String readOverrideStrict(String key) {
+        try {
+            SystemSetting setting = systemSettingMapper.findByKey(key);
+            return setting == null ? null : setting.getSettingValue();
+        } catch (RuntimeException failure) {
+            throw new com.zjcxph.imgapi.exception.BusinessException(503, "运行参数读取失败，请重新加载核对");
         }
     }
 

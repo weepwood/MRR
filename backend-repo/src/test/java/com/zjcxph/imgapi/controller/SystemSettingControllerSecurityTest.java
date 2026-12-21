@@ -67,4 +67,32 @@ class SystemSettingControllerSecurityTest {
         assertThat(result.getCode()).isEqualTo(200);
         verify(service).deleteSetting(DeveloperModeService.SETTING_KEY);
     }
+
+    @Test
+    void schemaCannotPresentReadFailureAsRestoredDefault() {
+        var registry = new SettingRegistry(new LogRetentionProperties());
+        var mapper = mock(SystemSettingMapper.class);
+        org.mockito.Mockito.when(mapper.findByKey(SettingRegistry.LOGIN_MAX_ATTEMPTS))
+                .thenThrow(new IllegalStateException("synthetic-private"));
+        var controller = new SystemSettingController(mock(SystemSettingService.class), registry,
+                new RuntimeSettingStore(mapper, registry));
+        org.assertj.core.api.Assertions.assertThatThrownBy(controller::getSettingsSchema)
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class)
+                .hasMessageNotContaining("synthetic-private");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"operationsMaintenanceEnabled", "lastSuccessfulBackupAt",
+            "unregisteredKey", "spring.datasource.password"})
+    void internalAndUnknownSettingsAreNotManagedByGenericEndpoints(String key) {
+        var service = mock(SystemSettingService.class);
+        var controller = controller(service);
+        assertThat(controller.setSetting(key, Map.of("value", "synthetic")).getCode()).isEqualTo(400);
+        assertThat(controller.deleteSetting(key).getCode()).isEqualTo(400);
+        assertThat(controller.saveSettings(Map.of("systemName", "test", key, "test")).getCode()).isEqualTo(400);
+        assertThat(controller.getSetting(key).getCode()).isEqualTo(404);
+        org.mockito.Mockito.verifyNoInteractions(service);
+        org.mockito.Mockito.when(service.getAllSettings()).thenReturn(Map.of("systemName", "test", key, "synthetic"));
+        assertThat(controller.getAllSettings().getData()).containsOnlyKeys("systemName");
+    }
 }

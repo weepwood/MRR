@@ -45,7 +45,7 @@ class SystemSettingControllerTest {
     }
 
     @Test
-    @DisplayName("GET /api/v1/settings — 返回全部设置")
+    @DisplayName("GET /api/v1/settings — 只返回允许管理的设置")
     void getAllSettings() {
         Map<String, String> settings = new LinkedHashMap<>();
         settings.put("systemName", "MRR");
@@ -55,7 +55,7 @@ class SystemSettingControllerTest {
         Result<Map<String, String>> result = systemSettingController.getAllSettings();
 
         assertThat(result.getCode()).isEqualTo(200);
-        assertThat(result.getData()).containsEntry("systemName", "MRR");
+        assertThat(result.getData()).containsEntry("systemName", "MRR").doesNotContainKey("logLevel");
     }
 
     @Test
@@ -82,9 +82,9 @@ class SystemSettingControllerTest {
     @Test
     @DisplayName("GET /api/v1/settings/{key} — 存在时返回 200")
     void getSetting_found() {
-        when(systemSettingService.getSetting("logLevel")).thenReturn("info");
+        when(systemSettingService.getSetting("systemDescription")).thenReturn("info");
 
-        Result<String> result = systemSettingController.getSetting("logLevel");
+        Result<String> result = systemSettingController.getSetting("systemDescription");
 
         assertThat(result.getCode()).isEqualTo(200);
         assertThat(result.getData()).isEqualTo("info");
@@ -93,9 +93,9 @@ class SystemSettingControllerTest {
     @Test
     @DisplayName("GET /api/v1/settings/{key} — 不存在返回 404")
     void getSetting_notFound() {
-        when(systemSettingService.getSetting("unknown")).thenReturn(null);
+        when(systemSettingService.getSetting("loginMaxAttempts")).thenReturn(null);
 
-        Result<String> result = systemSettingController.getSetting("unknown");
+        Result<String> result = systemSettingController.getSetting("loginMaxAttempts");
 
         assertThat(result.getCode()).isEqualTo(404);
     }
@@ -103,9 +103,9 @@ class SystemSettingControllerTest {
     @Test
     @DisplayName("DELETE /api/v1/settings/{key} — 删除成功")
     void deleteSetting() {
-        doNothing().when(systemSettingService).deleteSetting("key");
+        doNothing().when(systemSettingService).deleteSetting("loginMaxAttempts");
 
-        Result<Void> result = systemSettingController.deleteSetting("key");
+        Result<Void> result = systemSettingController.deleteSetting("loginMaxAttempts");
 
         assertThat(result.getCode()).isEqualTo(200);
     }

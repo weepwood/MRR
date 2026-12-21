@@ -48,6 +48,29 @@ public class SystemSettingController {
      */
     public static final String UI_SETTINGS_KEY = "adminAppSettings";
 
+    // 通用设置页仅管理注册项和现有专用表单。维护状态及备份证明由各自服务持有。
+    private static final java.util.Set<String> FORM_KEYS = java.util.Set.of(
+            UI_SETTINGS_KEY, "systemName", "systemShortName", "systemEnglishName", "organizationName",
+            "systemDescription", "loginEnvironmentLabel", "loginFormDescription", "loginHelpText",
+            "loginFooterText", "loginFeatureEnabled", "loginFeature1Title", "loginFeature1Description",
+            "loginFeature2Title", "loginFeature2Description", "loginFeature3Title",
+            "loginFeature3Description", "systemAdminContactEnabled", "systemAdminPublicVisible",
+            "systemAdminDisplayName", "systemAdminDepartment", "systemAdminPhone", "systemAdminExtension",
+            "systemAdminEmail", "systemAdminServiceHours", "systemAdminDescription",
+            "documentationUserGuideUrl", "documentationDeveloperUrl", "documentationOperationsUrl",
+            "imageSource", "archiveDefaultView", "archivePreviewMode", "archiveThumbnailSize",
+            "archivePreloadCount", "archiveAutoFit", "archiveRememberSelection", "archiveWatermarkEnabled",
+            "archiveWatermarkOpacity", "archiveIpMaxChanges", "patientIdCardRevealEnabled",
+            "patientIdCardCopyEnabled", "developerModeEnabled", "developerModeApiAccessEnabled",
+            "developerModeAllowedSources", "archiveDepartmentThemes", "ocrEnabled", "ocrProfile",
+            "ocrLanguages", "ocrMaxConcurrency", "ocrPageTimeoutSeconds", "ocrMaxOutputBytes",
+            "ocrAutoProcessNewScans", "ocrLowConfidenceThreshold", "classificationBatchReviewThreshold",
+            "classificationAutoApplyEnabled");
+
+    private boolean managedKey(String key) {
+        return key != null && (FORM_KEYS.contains(key) || settingRegistry.find(key).isPresent());
+    }
+
     private static final Logger logger = LoggerFactory.getLogger(SystemSettingController.class);
 
     /** 分组展示名。未列出的分组直接使用分组键本身。 */
@@ -117,8 +140,9 @@ public class SystemSettingController {
                 item.put("valid", false);
             }
         } else {
-            item.put("overrideValue", runtimeSettingStore.readOverride(definition.key()));
-            item.put("effectiveValue", runtimeSettingStore.resolveRaw(definition.key()));
+            String override = runtimeSettingStore.readOverrideStrict(definition.key());
+            item.put("overrideValue", override);
+            item.put("effectiveValue", override == null || override.isBlank() ? definition.defaultRawValue() : override.trim());
         }
         return item;
     }
@@ -128,7 +152,11 @@ public class SystemSettingController {
     @RequirePermissions("system:read")
     public Result<Map<String, String>> getAllSettings() {
         logger.debug("获取全部系统设置");
-        return Result.success(systemSettingService.getAllSettings());
+        Map<String, String> visible = new LinkedHashMap<>();
+        systemSettingService.getAllSettings().forEach((key, value) -> {
+            if (managedKey(key)) visible.put(key, value);
+        });
+        return Result.success(visible);
     }
 
     @Operation(summary = "获取全局界面外观与导航外链设置（仅需登录）")
@@ -147,6 +175,7 @@ public class SystemSettingController {
     @GetMapping("/settings/{key}")
     @RequirePermissions("system:read")
     public Result<String> getSetting(@PathVariable String key) {
+        if (!managedKey(key)) return Result.fail(404, "设置项不存在");
         String value = systemSettingService.getSetting(key);
         if (value == null) {
             return Result.fail(404, "设置项不存在: " + key);
@@ -161,6 +190,7 @@ public class SystemSettingController {
         if (settings == null || settings.isEmpty()) {
             return Result.fail(400, "设置内容不能为空");
         }
+        if (!settings.keySet().stream().allMatch(this::managedKey)) return Result.fail(400, "包含不可管理的设置项");
         systemSettingService.saveSettings(settings, null);
         logger.info("系统设置已更新: {} 项", settings.size());
         return Result.<Void>success(null).message("设置已保存");
@@ -174,6 +204,7 @@ public class SystemSettingController {
         if (value == null) {
             return Result.fail(400, "value 不能为空");
         }
+        if (!managedKey(key)) return Result.fail(400, "不可管理的设置项");
         systemSettingService.setSetting(key, value, null);
         return Result.<Void>success(null).message("设置已更新");
     }
@@ -182,6 +213,7 @@ public class SystemSettingController {
     @DeleteMapping("/settings/{key}")
     @RequirePermissions("system:manage")
     public Result<Void> deleteSetting(@PathVariable String key) {
+        if (!managedKey(key)) return Result.fail(400, "不可管理的设置项");
         systemSettingService.deleteSetting(key);
         return Result.<Void>success(null).message("设置已删除");
     }

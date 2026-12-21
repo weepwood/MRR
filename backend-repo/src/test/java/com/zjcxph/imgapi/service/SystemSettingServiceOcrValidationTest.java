@@ -65,6 +65,7 @@ class SystemSettingServiceOcrValidationTest {
 
     @Test
     void shouldAllowDisablingOcrAndClearingProfileTogether() {
+        when(mapper.upsertAll(anyList())).thenAnswer(call -> ((java.util.List<?>) call.getArgument(0)).size());
         assertDoesNotThrow(() -> service.saveSettings(Map.of(
                 "ocrEnabled", "false",
                 "ocrProfile", ""
@@ -78,6 +79,7 @@ class SystemSettingServiceOcrValidationTest {
         when(mapper.findByKey("ocrProfile"))
                 .thenReturn(new SystemSetting("ocrProfile", "tesseract-local", null));
 
+        when(mapper.upsertAll(anyList())).thenAnswer(call -> ((java.util.List<?>) call.getArgument(0)).size());
         assertDoesNotThrow(() -> service.saveSettings(Map.of(
                 "ocrEnabled", "true"
         ), "admin"));
@@ -116,6 +118,7 @@ class SystemSettingServiceOcrValidationTest {
                 "classificationBatchReviewThreshold", "0.92"
         );
 
+        when(mapper.upsertAll(anyList())).thenAnswer(call -> ((java.util.List<?>) call.getArgument(0)).size());
         assertDoesNotThrow(() -> service.saveSettings(settings, "admin"));
         verify(mapper).upsertAll(anyList());
     }

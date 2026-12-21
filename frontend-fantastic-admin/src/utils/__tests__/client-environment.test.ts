@@ -197,3 +197,15 @@ describe('格式化辅助函数', () => {
     expect(parseVersionParts('')).toEqual([])
   })
 })
+
+it.each([108, 109, 110, 111])('核对 Edge %i 按自身版本判断认证下限', (version) => {
+  const info = parseUserAgent(EDGE_WINDOWS.replace('Edg/141', `Edg/${version}`))
+  expect(evaluateBrowserSupport(info).supported).toBe(version >= 111)
+})
+
+it('旧版 EdgeHTML 不按 UA 中的 Chrome 版本判断', () => {
+  const info = parseUserAgent(EDGE_WINDOWS.replace('Edg/141', 'Edge/18'))
+  expect(info.browserName).toBe('Edge')
+  expect(info.engineName).toBe('EdgeHTML')
+  expect(evaluateBrowserSupport(info).supported).toBe(false)
+})

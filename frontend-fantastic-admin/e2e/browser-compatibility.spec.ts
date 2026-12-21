@@ -48,3 +48,20 @@ test('缺少不可补齐的 Proxy 才阻断应用', async ({ page }) => {
   await expect(page.locator('#app')).toBeEmpty()
   expect(await page.evaluate(() => window.__MRR_APP_STARTUP_BLOCKED__)).toBe(true)
 })
+
+for (const version of [108, 109, 110, 111]) {
+  test(`Edge ${version} 入口按 111 基线提示，保留登录能力`, async ({ browser }) => {
+    const context = await browser.newContext({
+      baseURL: test.info().project.use.baseURL,
+      storageState: { cookies: [], origins: [] },
+      userAgent: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/${version}.0.0.0 Safari/537.36 Edg/${version}.0.0.0`,
+    })
+    try {
+      const page = await context.newPage()
+      await page.goto('/login')
+      await expect(page.locator('.login-page')).toBeVisible()
+      await expect(page.locator('#browser-compat-notice')).toBeVisible({ visible: version < 111 })
+    }
+    finally { await context.close() }
+  })
+}

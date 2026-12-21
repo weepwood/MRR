@@ -53,4 +53,22 @@ class MaintenanceModeServiceTest {
                 eq("operator")
         );
     }
+
+    @Test
+    void unreadableOrInvalidMaintenanceFlagMustNotReopenWrites() {
+        var settings = mock(SystemSettingService.class);
+        org.mockito.Mockito.when(settings.getSetting("operationsMaintenanceEnabled"))
+                .thenThrow(new IllegalStateException("synthetic-private")).thenReturn("unknown", "false");
+        var service = new MaintenanceModeService(settings);
+        service.initialize();
+        assertTrue(service.isEnabled());
+        assertFalse(service.getStatus().toString().contains("synthetic-private"));
+        service.retryUnavailableSnapshot();
+        assertTrue(service.isEnabled());
+        service.retryUnavailableSnapshot();
+        assertFalse(service.isEnabled());
+        service.enable("维护", "operator");
+        service.retryUnavailableSnapshot();
+        assertTrue(service.isEnabled());
+    }
 }

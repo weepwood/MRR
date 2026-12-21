@@ -321,3 +321,19 @@ it('任务刷新同时读取全局统计与最近任务', async () => {
   expect(api.getExportCenter).toHaveBeenCalledTimes(2)
   expect(api.getOperationsOverview).toHaveBeenCalledTimes(2)
 })
+
+it.each([true, false])('维护响应未确认目标状态 %s 时要求重新核对', async (enabled) => {
+  vi.mocked(api.getMaintenanceStatus).mockResolvedValue({ enabled: !enabled })
+  const vm = await setup()
+  if (enabled) {
+    prompt.mockResolvedValueOnce({ value: 'synthetic' })
+    vi.mocked(api.enableMaintenanceMode).mockResolvedValueOnce({ enabled: false })
+    await vm.enableMaintenance()
+  }
+  else {
+    vi.mocked(api.disableMaintenanceMode).mockResolvedValueOnce({ enabled: true })
+    await vm.disableMaintenance(new MouseEvent('click'))
+  }
+  expect(vm.maintenance).toBeUndefined()
+  expect(vm.maintenanceError).toContain('重新检查')
+})

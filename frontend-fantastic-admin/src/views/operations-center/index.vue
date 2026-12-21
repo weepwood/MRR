@@ -547,6 +547,7 @@ async function enableMaintenance() {
     if (!reason?.trim() || !current() || maintenance.value?.enabled !== false) { return }
     const status = await enableMaintenanceMode(reason.trim())
     if (!current()) { return }
+    if (status?.enabled !== true) { throw new Error('未确认维护状态') }
     maintenance.value = status
     ElMessage.warning('系统已进入主动维护只读模式')
     await overviewRequest
@@ -589,6 +590,7 @@ async function disableMaintenance(event: MouseEvent) {
     if (!current() || maintenance.value?.enabled !== true) { return }
     const status = await disableMaintenanceMode()
     if (!current()) { return }
+    if (status?.enabled !== false) { throw new Error('未确认维护状态') }
     maintenance.value = status
     ElMessage.success('主动维护模式已关闭')
     await overviewRequest

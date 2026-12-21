@@ -53,8 +53,8 @@ const childJobs = ref<string[]>([])
 const selectedJob = ref('')
 const visibility = useDocumentVisibility()
 const scope = computed(() => `${form.afterId}:${form.upperId}:${form.maxPages}:${form.autoApply}`)
-const validPreview = computed(() => preview.value && previewScope.value === scope.value && (!form.autoApply || preview.value.autoAvailable))
 const autoAvailable = ref(false)
+const validPreview = computed(() => preview.value && previewScope.value === scope.value && (!form.autoApply || autoAvailable.value))
 const rollbackId = ref('')
 const rollbackOpen = ref(false)
 const rollbackAfter = ref(0)
@@ -123,7 +123,11 @@ watch([visibility, batches], () => {
 watch(visibility, (value) => {
   if (value === 'visible' && !loading.value) { void reload() }
 })
-watch(scope, () => { preview.value = null; form.idempotencyKey = '' })
+watch(scope, () => {
+  preview.value = null
+  autoAvailable.value = false
+  form.idempotencyKey = ''
+}, { flush: 'sync' })
 /*
  * 统一操作包装。失败提示走仓库统一的中文映射（getRequestErrorMessage）：
  * 服务端带中文 message 时原样透出（夜班排障需要线索），网络/超时/状态码
@@ -140,10 +144,19 @@ async function attempt(work: (current: () => boolean) => Promise<void>) {
 }
 async function inspect() {
   await attempt(async (current) => {
+    preview.value = null
+    autoAvailable.value = false
     const requestedScope = scope.value
     form.idempotencyKey ||= `batch-${Date.now()}-${Math.random().toString(36).slice(2)}`
     const result = await previewOcrBatch({ ...form })
-    if (current() && scope.value === requestedScope && form.idempotencyKey) { preview.value = result.data || null; previewScope.value = requestedScope; autoAvailable.value = !!result.data?.autoAvailable }
+    if (!current() || scope.value !== requestedScope || !form.idempotencyKey) { return }
+    const data = result.data
+    autoAvailable.value = data?.autoAvailable === true
+      && typeof data.policyChecksum === 'string' && /^[a-f0-9]{64}$/i.test(data.policyChecksum)
+      && Array.isArray(data.autoTypes) && data.autoTypes.length > 0
+      && data.autoTypes.every(type => Number.isInteger(type) && type >= 1 && type <= 15)
+    preview.value = data || null
+    previewScope.value = requestedScope
   })
 }
 async function create() {
@@ -152,6 +165,7 @@ async function create() {
     await createOcrBatch({ ...form, upperId: preview.value!.upperId, policyChecksum: form.autoApply ? preview.value!.policyChecksum : undefined })
     if (!current()) { return }
     preview.value = null
+    autoAvailable.value = false
     form.idempotencyKey = ''
     await loadPage('')
   })
@@ -287,7 +301,7 @@ async function skipRollbackPage() {
       </el-form>
 
       <div v-if="auth('classification:auto-apply') && auth('classification:review')" class="ocr-batches__auto-apply">
-        <el-checkbox v-model="form.autoApply" :disabled="!autoAvailable">
+        <el-checkbox v-model="form.autoApply" :disabled="!autoAvailable && !form.autoApply">
           授权本批次仅对已验收类别自动归类，其余页面进入人工审核
         </el-checkbox>
         <span v-if="!autoAvailable" class="ocr-batches__hint">请先预览；没有对应模型、规则与类别的独立验收证据时不可开启。</span>

@@ -3,23 +3,28 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import Page from './index.vue'
 
-const { store, confirm, list, act, preview, rollback } = vi.hoisted(() => ({
+const { store, confirm, list, act, inspectBatch, preview, rollback } = vi.hoisted(() => ({
   store: { current: { allowed: true, sessionEpoch: 1 } },
   confirm: vi.fn(),
   list: vi.fn(),
   act: vi.fn(),
+  inspectBatch: vi.fn(),
   preview: vi.fn(),
   rollback: vi.fn(),
 }))
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => store.current }))
 vi.mock('@/utils/composables/useAuth', () => ({ default: () => ({ auth: () => store.current.allowed }) }))
 vi.mock('@/ui/components/ActionDialog', () => ({ actionDialog: { confirm } }))
-vi.mock('@/api/modules/ocr-batches', () => ({ listOcrBatches: list, actOnOcrBatch: act, previewOcrRollback: preview, rollbackOcrBatchPage: rollback }))
+vi.mock('@/api/modules/ocr-batches', () => ({ previewOcrBatch: inspectBatch, listOcrBatches: list, actOnOcrBatch: act, previewOcrRollback: preview, rollbackOcrBatchPage: rollback }))
 vi.mock('../statistics/archive/components/ClassificationReview.vue', () => ({ default: {} }))
 vi.mock('@/composables/useTableActionLayout', () => ({ useTableActionLayout: () => ({ maxInlineActions: 1, actionColumnWidth: 120 }) }))
 vi.mock('element-plus', async original => ({ ...await original<typeof import('element-plus')>(), ElMessage: { error: vi.fn() } }))
 const wrappers: ReturnType<typeof shallowMount>[] = []
 interface State {
+  inspect: () => Promise<void>
+  validPreview: boolean
+  autoAvailable: boolean
+  form: { autoApply: boolean, idempotencyKey: string }
   nextPage: () => Promise<void>
   reload: () => Promise<void>
   action: (id: string, value: string) => Promise<void>
@@ -140,4 +145,27 @@ it('回退提交绑定展示的整页，不能只提交游标或只传可回退�
   await vm.rollbackPage()
   expect(rollback).toHaveBeenCalledExactlyOnceWith('a', 0, rows)
   expect(vm.rollbackRows).toEqual([])
+})
+
+it('复验失败时撤销旧预览，保留幂等键，缺少凭据时不能自动分类', async () => {
+  const { vm } = await setup()
+  const data = { autoAvailable: true, autoTypes: [3], policyChecksum: 'a'.repeat(64), eligibleInLimit: 1 }
+  inspectBatch.mockResolvedValue({ data })
+  await vm.inspect()
+  expect(vm.autoAvailable).toBe(true)
+  vm.form.autoApply = true
+  await flushPromises()
+  await vm.inspect()
+  expect(vm.validPreview).toBeTruthy()
+  const key = vm.form.idempotencyKey
+  inspectBatch.mockRejectedValueOnce(new Error('failed'))
+  await vm.inspect()
+  expect(vm.validPreview).toBeFalsy()
+  expect(vm.form.idempotencyKey).toBe(key)
+  for (const invalid of [{ autoTypes: [] }, { autoTypes: [16] }, { policyChecksum: '' }, { autoAvailable: false }]) {
+    inspectBatch.mockResolvedValueOnce({ data: { ...data, ...invalid } })
+    await vm.inspect()
+    expect(vm.validPreview).toBeFalsy()
+    expect(vm.autoAvailable).toBe(false)
+  }
 })

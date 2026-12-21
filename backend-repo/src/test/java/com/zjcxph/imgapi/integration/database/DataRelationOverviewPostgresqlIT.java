@@ -336,6 +336,8 @@ class DataRelationOverviewPostgresqlIT extends PostgresqlIntegrationTestSupport 
         var relations=(List<Map<String,Object>>)service.getOverview().get("relations");
         assertThat(relations).allSatisfy(row->assertThat(row.get("estimated")).isEqualTo(true));
         var scans=relations.stream().filter(row->"mr_scan".equals(row.get("tableName"))).findFirst().orElseThrow();
+        assertThat(scans).containsKey("analyzedAt");
+        assertThat(scans.get("estimatedMissingCount")).isEqualTo(scans.get("missingCount"));
         assertThat(scans.get("source")).isEqualTo("POSTGRES_STATISTICS");
         assertThat(repository.archiveCoverage("mr_statistics")).containsKeys("statistics_available","analyzed_at");
         assertThatThrownBy(()->repository.archiveCoverage("mr_scan; DELETE FROM app.mr_scan")).isInstanceOf(IllegalArgumentException.class);

@@ -9,8 +9,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -58,7 +56,7 @@ public class DataRelationServiceImpl implements DataRelationService {
         result.put("generatedAt", Instant.now().toString());
         result.put("archiveCount", repository.countTable("mr_archive"));
         result.put("healthScore", relationTotal == 0 ? null : percentage(linkedTotal, relationTotal));
-        result.put("healthScoreScope", "基于可用统计估算；未知项不计为健康");
+        result.put("healthScoreScope", "仅估算 archive_id 非空率，未核实孤立或冲突，未知项不计入");
         result.put("relations", relations);
         var run = repository.latestQualityRun();
         result.put("latestQualityRun", run);
@@ -235,10 +233,11 @@ public class DataRelationServiceImpl implements DataRelationService {
                 "POSTGRES_STATISTICS",
                 true
         );
-        overview.put("estimatedMissingCount", missing);
+        overview.put("analyzedAt", rows.isEmpty() ? null : rows.getFirst().get("analyzed_at"));
         if (rows.isEmpty() || !Boolean.TRUE.equals(rows.getFirst().get("statistics_available"))) {
             markUnavailable(overview);
         }
+        overview.put("estimatedMissingCount", overview.get("missingCount"));
         overview.put("totalBytes", rows.isEmpty() ? 0 : number(rows.getFirst().get("total_bytes")));
         return overview;
     }
@@ -287,11 +286,11 @@ public class DataRelationServiceImpl implements DataRelationService {
         result.put("totalCount", total);
         result.put("linkedCount", linked);
         result.put("missingCount", Math.max(0, total - linked));
-        result.put("coverage", percentage(linked, total));
+        result.put("coverage", total > 0 ? percentage(linked, total) : null);
         result.put("estimated", estimated);
         result.put("source", source);
-        result.put("coverageIncluded", coverageIncluded);
-        result.put("status", coverageStatus(linked, total));
+        result.put("coverageIncluded", coverageIncluded && total > 0);
+        result.put("status", total > 0 ? coverageStatus(linked, total) : "UNKNOWN");
         return result;
     }
 
@@ -370,13 +369,8 @@ public class DataRelationServiceImpl implements DataRelationService {
     }
 
     private double percentage(long numerator, long denominator) {
-        if (denominator <= 0) {
-            return 100.0;
-        }
-        return BigDecimal.valueOf(numerator)
-                .multiply(BigDecimal.valueOf(100))
-                .divide(BigDecimal.valueOf(denominator), 2, RoundingMode.HALF_UP)
-                .doubleValue();
+        // Round only for display so a small number of missing keys cannot disappear.
+        return 100.0 * numerator / denominator;
     }
 
     private String coverageStatus(long linked, long total) {

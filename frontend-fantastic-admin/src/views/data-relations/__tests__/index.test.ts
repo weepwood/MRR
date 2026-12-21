@@ -192,7 +192,7 @@ describe('dataRelationWorkbenchPage', () => {
     expect(finder.get('h2').text()).toBe('开始病案核对')
     expect(finder.get('label[for="relation-search-type"]').text()).toBe('查询类型')
     expect(finder.get('label[for="relation-search-value"]').text()).toBe('查询值')
-    expect(wrapper.text()).not.toContain('已统计记录关联覆盖率')
+    expect(wrapper.text()).not.toContain('关联键非空率（估算）')
     expect(wrapper.text()).not.toContain('执行检查')
     expect(apiMocks.getDataRelationOverview).not.toHaveBeenCalled()
     expect(apiMocks.getDataQualitySummary).not.toHaveBeenCalled()
@@ -245,6 +245,8 @@ describe('dataRelationWorkbenchPage', () => {
           { ...sample, source: 'STATISTICS_UNAVAILABLE', coverage: 0 },
           { ...sample, tableName: 'patient', source: 'PATIENT_LINK_NOT_MEASURED', coverage: 0 },
           { ...sample, tableName: 'missing', coverage: null },
+          { ...sample, tableName: 'empty', totalCount: 0, coverage: 100, status: 'HEALTHY' },
+          { ...sample, tableName: 'near', coverage: 99.999 },
           { ...sample, tableName: 'zero', coverage: 0 },
         ],
       },
@@ -252,8 +254,10 @@ describe('dataRelationWorkbenchPage', () => {
     const wrapper = mountPage()
     await flushPromises()
     const cards = wrapper.findAll('.relation-card')
-    expect(cards.map(card => card.get('.coverage-row strong').text())).toEqual(['统计不可用', '待核实', '未知', '0%'])
-    expect(cards.map(card => card.find('progress').exists())).toEqual([false, false, false, true])
+    expect(cards.map(card => card.get('.coverage-row strong').text())).toEqual(['统计不可用', '待核实', '未知', '无样本', '<100%', '0%'])
+    expect(cards[3].text()).not.toContain('正常')
+    expect(cards[4].text()).toContain('未核实孤立或冲突')
+    expect(cards.map(card => card.find('progress').exists())).toEqual([false, false, false, false, true, true])
     wrapper.unmount()
   })
 

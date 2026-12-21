@@ -18,7 +18,6 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -73,7 +72,7 @@ public class PatientImportService {
             return result(file, parsedFile.encoding(), dryRun, false, 0, 0, 0, 0, errors);
         }
 
-        LinkedHashMap<String, PatientRow> uniqueRows = new LinkedHashMap<>();
+        Map<Registration, PatientRow> uniqueRows = new LinkedHashMap<>();
         int totalRows = 0;
         int fileDuplicateRows = 0;
 
@@ -84,16 +83,14 @@ public class PatientImportService {
             totalRows++;
 
             Map<String, String> values = toValueMap(headers, sourceRow.values());
-            PatientRow patientRow = normalizeRow(sourceRow.rowNumber(), values, errors);
-            if (patientRow == null) {
+            Registration registration = normalizeRow(sourceRow.rowNumber(), values, errors);
+            if (registration == null) {
                 continue;
             }
 
-            String fingerprint = patientRow.fingerprint();
-            if (uniqueRows.containsKey(fingerprint)) {
+            // 同次登记按规范化字段判重，保留首次出现的源行号。
+            if (uniqueRows.putIfAbsent(registration, new PatientRow(sourceRow.rowNumber(), registration)) != null) {
                 fileDuplicateRows++;
-            } else {
-                uniqueRows.put(fingerprint, patientRow);
             }
         }
 
@@ -153,7 +150,7 @@ public class PatientImportService {
         return headers;
     }
 
-    private PatientRow normalizeRow(int rowNumber, Map<String, String> values, ErrorCollector errors) {
+    private Registration normalizeRow(int rowNumber, Map<String, String> values, ErrorCollector errors) {
         int before = errors.size();
         String bah = normalizeText(values.get("bah"));
         String sjh = null;
@@ -190,7 +187,7 @@ public class PatientImportService {
         if (errors.size() > before) {
             return null;
         }
-        return new PatientRow(rowNumber, bah, name, idCard, ruyuan, admissionTime, department, bingqu, chuangwei, sjh);
+        return new Registration(bah, name, idCard, ruyuan, admissionTime, department, bingqu, chuangwei, sjh);
     }
 
     private LocalDate parseDate(int rowNumber, String rawValue, ErrorCollector errors) {
@@ -334,16 +331,17 @@ public class PatientImportService {
     }
 
     private void bindPatientRow(PreparedStatement statement, PatientRow row) throws SQLException {
-        statement.setInt(1, row.sequence());
-        statement.setString(2, row.bah());
-        statement.setString(3, row.name());
-        statement.setString(4, row.idCard());
-        statement.setObject(5, row.ruyuan());
-        statement.setString(6, row.admissionTime());
-        statement.setString(7, row.department());
-        statement.setString(8, row.bingqu());
-        statement.setString(9, row.chuangwei());
-        statement.setString(10, row.sjh());
+        statement.setInt(1, row.sourceRow());
+        Registration data = row.registration();
+        statement.setString(2, data.bah());
+        statement.setString(3, data.name());
+        statement.setString(4, data.idCard());
+        statement.setObject(5, data.ruyuan());
+        statement.setString(6, data.admissionTime());
+        statement.setString(7, data.department());
+        statement.setString(8, data.bingqu());
+        statement.setString(9, data.chuangwei());
+        statement.setString(10, data.sjh());
     }
 
     private PatientImportResult result(
@@ -464,8 +462,9 @@ public class PatientImportService {
     private record DatabaseImportOutcome(int databaseDuplicateRows, int insertedRows) {
     }
 
-    private record PatientRow(
-            int sequence,
+    private record PatientRow(int sourceRow, Registration registration) {}
+
+    private record Registration(
             String bah,
             String name,
             String idCard,
@@ -475,16 +474,5 @@ public class PatientImportService {
             String bingqu,
             String chuangwei,
             String sjh
-    ) {
-        String fingerprint() {
-            return String.join("\u0001", Arrays.asList(
-                    value(bah), value(name), value(idCard), value(ruyuan), value(admissionTime),
-                    value(department), value(bingqu), value(chuangwei), value(sjh)
-            ));
-        }
-
-        private static String value(Object value) {
-            return value == null ? "\u0000" : value.toString();
-        }
-    }
+    ) {}
 }

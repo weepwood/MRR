@@ -18,7 +18,6 @@ import java.io.IOException;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -87,8 +86,7 @@ public class ArchiveBoxDataExchangeService {
             return report.rejected(0, 0, 0);
         }
 
-        LinkedHashMap<String, ArchiveBoxImportRow> uniqueRows = new LinkedHashMap<>();
-        Map<String, String> recordFingerprints = new LinkedHashMap<>();
+        Map<String, ArchiveBoxImportRow> uniqueRows = new LinkedHashMap<>();
         List<ArchiveImportClaimCheck.Claim> identityClaims = new ArrayList<>();
         int totalRows = 0;
         int fileDuplicateRows = 0;
@@ -103,29 +101,28 @@ public class ArchiveBoxDataExchangeService {
                     sourceRow.values(),
                     Set.of()
             );
-            ArchiveBoxImportRow row = normalizeRow(sourceRow.rowNumber(), values, errors);
+            BoxData row = normalizeRow(sourceRow.rowNumber(), values, errors);
             if (row == null) {
                 continue;
             }
-            identityClaims.add(new ArchiveImportClaimCheck.Claim(row.sourceRow(), row.bah(), row.sjh()));
+            identityClaims.add(new ArchiveImportClaimCheck.Claim(sourceRow.rowNumber(), row.bah(), row.sjh()));
 
-            String fingerprint = row.fingerprint();
-            String recordKey = row.recordKey();
-            String existingFingerprint = recordFingerprints.putIfAbsent(recordKey, fingerprint);
-            if (existingFingerprint != null && !existingFingerprint.equals(fingerprint)) {
+            // 业务键决定冲突范围，完整字段决定是否重复。首行的行号和顺序只用于暂存及报错。
+            String key = row.recordKey();
+            ArchiveBoxImportRow existing = uniqueRows.putIfAbsent(key,
+                    new ArchiveBoxImportRow(uniqueRows.size() + 1, sourceRow.rowNumber(), row));
+            if (existing == null) {
+                continue;
+            }
+            if (existing.data().equals(row)) {
+                fileDuplicateRows++;
+            } else {
                 errors.add(
                         sourceRow.rowNumber(),
                         row.sjh() == null ? "bah" : "sjh",
                         "同一病案在文件中存在多组不同装箱数据",
-                        row.sjh() == null ? row.bah() : row.sjh()
+                        ""
                 );
-                continue;
-            }
-
-            if (uniqueRows.containsKey(fingerprint)) {
-                fileDuplicateRows++;
-            } else {
-                uniqueRows.put(fingerprint, row.withSequence(uniqueRows.size() + 1));
             }
         }
 
@@ -149,7 +146,7 @@ public class ArchiveBoxDataExchangeService {
                 fileDuplicateRows);
     }
 
-    private ArchiveBoxImportRow normalizeRow(
+    private BoxData normalizeRow(
             int rowNumber,
             Map<String, String> values,
             DataExchangeImportSupport.ErrorCollector errors
@@ -186,16 +183,7 @@ public class ArchiveBoxDataExchangeService {
         if (errors.size() > before) {
             return null;
         }
-        return new ArchiveBoxImportRow(
-                0,
-                bah,
-                sjh,
-                boxNo,
-                expectedBoxNo,
-                status,
-                remark,
-                rowNumber
-        );
+        return new BoxData(bah, sjh, boxNo, expectedBoxNo, status, remark);
     }
 
     private String normalizeStatus(String value) {
@@ -259,6 +247,19 @@ public class ArchiveBoxDataExchangeService {
                 "bah",
                 "病案号无法唯一关联到病案主档，请先导入统计数据或补充上架号",
                 resultSet.getString("bah")
+        ));
+        // 按病案号和按上架号提交的不同文件键，可能在解析后指向同一主档。
+        // 排除尚未建档的空值，避免把不同的新上架号误报为同一目标。
+        jdbcTemplate.query("""
+                select source_row from (
+                    select source_row, count(*) over (partition by archive_id) as matches
+                    from pg_temp.mrr_archive_box_import_stage
+                    where archive_id is not null
+                ) resolved
+                where matches > 1
+                order by source_row
+                """, (RowCallbackHandler) row -> errors.add(
+                row.getInt("source_row"), "bah/sjh", "文件中多条装箱记录指向同一主档，请核实来源", ""
         ));
         jdbcTemplate.query("""
                 select s.source_row, s.sjh
@@ -340,12 +341,13 @@ public class ArchiveBoxDataExchangeService {
     private void bindRow(PreparedStatement statement, ArchiveBoxImportRow row) throws SQLException {
         statement.setInt(1, row.sequence());
         statement.setInt(2, row.sourceRow());
-        statement.setString(3, row.bah());
-        statement.setString(4, row.sjh());
-        statement.setString(5, row.boxNo());
-        statement.setString(6, row.expectedBoxNo());
-        statement.setString(7, row.status());
-        statement.setString(8, row.remark());
+        BoxData data = row.data();
+        statement.setString(3, data.bah());
+        statement.setString(4, data.sjh());
+        statement.setString(5, data.boxNo());
+        statement.setString(6, data.expectedBoxNo());
+        statement.setString(7, data.status());
+        statement.setString(8, data.remark());
     }
 
     private int queryCount(String sql) {
@@ -356,42 +358,12 @@ public class ArchiveBoxDataExchangeService {
     private record ImportOutcome(int insertedRows, int updatedRows) {
     }
 
-    private record ArchiveBoxImportRow(
-            int sequence,
-            String bah,
-            String sjh,
-            String boxNo,
-            String expectedBoxNo,
-            String status,
-            String remark,
-            int sourceRow
-    ) {
-        ArchiveBoxImportRow withSequence(int sequence) {
-            return new ArchiveBoxImportRow(
-                    sequence,
-                    bah,
-                    sjh,
-                    boxNo,
-                    expectedBoxNo,
-                    status,
-                    remark,
-                    sourceRow
-            );
-        }
+    private record ArchiveBoxImportRow(int sequence, int sourceRow, BoxData data) {}
 
+    private record BoxData(String bah, String sjh, String boxNo, String expectedBoxNo,
+                           String status, String remark) {
         String recordKey() {
-            return sjh == null ? "BAH:" + DataExchangeImportSupport.value(bah) : "SJH:" + sjh;
-        }
-
-        String fingerprint() {
-            return String.join("\u0001", Arrays.asList(
-                    DataExchangeImportSupport.value(bah),
-                    DataExchangeImportSupport.value(sjh),
-                    DataExchangeImportSupport.value(boxNo),
-                    DataExchangeImportSupport.value(expectedBoxNo),
-                    DataExchangeImportSupport.value(status),
-                    DataExchangeImportSupport.value(remark)
-            ));
+            return sjh == null ? "BAH:" + bah : "SJH:" + sjh;
         }
     }
 }

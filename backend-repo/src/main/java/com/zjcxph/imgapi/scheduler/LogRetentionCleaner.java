@@ -30,22 +30,22 @@ public class LogRetentionCleaner {
      * 是否启用自动清理。取自系统设置，数据库留空时沿用 {@code app.log-retention.enabled}。
      */
     boolean isCleanupEnabled() {
-        return settingStore.booleanValue(SettingRegistry.ACCESS_LOG_RETENTION_ENABLED);
+        return settingStore.retentionEnabled();
     }
 
     /** 保留天数。取自系统设置，数据库留空时沿用 {@code app.log-retention.retention-days}。 */
     int retentionDays() {
-        return settingStore.intValue(SettingRegistry.ACCESS_LOG_RETENTION_DAYS);
+        return settingStore.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS);
     }
 
     /** 单批删除条数。 */
     int batchSize() {
-        return settingStore.intValue(SettingRegistry.ACCESS_LOG_CLEANUP_BATCH_SIZE);
+        return settingStore.retentionLimit(SettingRegistry.ACCESS_LOG_CLEANUP_BATCH_SIZE);
     }
 
     /** 单次最多批次数。 */
     int maxBatchesPerRun() {
-        return settingStore.intValue(SettingRegistry.ACCESS_LOG_CLEANUP_MAX_BATCHES);
+        return settingStore.retentionLimit(SettingRegistry.ACCESS_LOG_CLEANUP_MAX_BATCHES);
     }
 
     /**

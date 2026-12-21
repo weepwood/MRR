@@ -125,13 +125,13 @@ public class LogController {
     @Operation(summary = "导出过期日志为CSV")
     @GetMapping("/retention/export")
     public ResponseEntity<StreamingResponseBody> exportRetentionLogs() {
-        int retentionDays = settings.intValue(SettingRegistry.ACCESS_LOG_RETENTION_DAYS);
+        int retentionDays = settings.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS);
         if (retentionDays <= 0) {
             return ResponseEntity.badRequest().build();
         }
 
         LocalDateTime cutoff = LocalDateTime.now().minusDays(retentionDays);
-        int batchSize = Math.max(1, settings.intValue(SettingRegistry.ACCESS_LOG_CLEANUP_BATCH_SIZE));
+        int batchSize = Math.max(1, settings.retentionLimit(SettingRegistry.ACCESS_LOG_CLEANUP_BATCH_SIZE));
         int total = logService.countOlderThan(cutoff);
         String fileName = "access-log-retention-" + DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").format(LocalDateTime.now()) + ".csv";
 

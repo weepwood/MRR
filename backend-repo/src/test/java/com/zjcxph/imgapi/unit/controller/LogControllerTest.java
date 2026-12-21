@@ -50,8 +50,8 @@ class LogControllerTest {
 
     @Test
     void exportHonorsRuntimeRetentionInsteadOfStartupDefaults() throws Exception {
-        when(settings.intValue(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(90);
-        when(settings.intValue(SettingRegistry.ACCESS_LOG_CLEANUP_BATCH_SIZE)).thenReturn(100);
+        when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(90);
+        when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_CLEANUP_BATCH_SIZE)).thenReturn(100);
         var before = java.time.LocalDateTime.now().minusDays(90);
         var response = controller.exportRetentionLogs();
         var cutoff = java.time.LocalDateTime.parse(response.getHeaders().getFirst("X-Export-Cutoff"));
@@ -65,8 +65,8 @@ class LogControllerTest {
         var log = new Log();
         log.setUsername("=1+1");
         log.setQueryString("  +1+1");
-        when(settings.intValue(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(30);
-        when(settings.intValue(SettingRegistry.ACCESS_LOG_CLEANUP_BATCH_SIZE)).thenReturn(10);
+        when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(30);
+        when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_CLEANUP_BATCH_SIZE)).thenReturn(10);
         when(logService.countOlderThan(any())).thenReturn(1);
         when(logService.findOlderThan(any(), eq(10), eq(0))).thenReturn(List.of(log));
         when(logService.findOlderThan(any(), eq(10), eq(1))).thenReturn(List.of());
@@ -310,5 +310,14 @@ class LogControllerTest {
             assertThat(r.getCode()).isEqualTo(200);
             verify(logRetentionCleaner).cleanupNow(cutoff);
         }
+    }
+
+    @Test
+    void unreadableRetentionCannotDefineTheExportWindow() {
+        when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS))
+                .thenThrow(new com.zjcxph.imgapi.exception.BusinessException(503, "unavailable"));
+        org.assertj.core.api.Assertions.assertThatThrownBy(controller::exportRetentionLogs)
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+        verifyNoInteractions(logService);
     }
 }

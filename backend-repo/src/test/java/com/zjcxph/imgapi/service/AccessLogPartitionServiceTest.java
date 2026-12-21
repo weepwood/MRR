@@ -101,8 +101,8 @@ class AccessLogPartitionServiceTest {
     @Test
     @DisplayName("保留期开启时按保留天数删除整月分区")
     void maintenanceDropsExpiredMonthsWhenRetentionEnabled() {
-        when(settings.booleanValue(SettingRegistry.ACCESS_LOG_RETENTION_ENABLED)).thenReturn(true);
-        when(settings.intValue(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(1095);
+        when(settings.retentionEnabled()).thenReturn(true);
+        when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(1095);
         when(repository.maintainPartitions(2)).thenReturn(1);
         when(repository.dropExpiredPartitions(NOW.minusDays(1095))).thenReturn(2);
 
@@ -115,12 +115,12 @@ class AccessLogPartitionServiceTest {
     @Test
     @DisplayName("保留期关闭或天数非正时只预建分区，不删除任何分区")
     void maintenanceNeverDropsWhenRetentionDisabled() {
-        when(settings.booleanValue(SettingRegistry.ACCESS_LOG_RETENTION_ENABLED)).thenReturn(false);
-        when(settings.intValue(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(1095);
+        when(settings.retentionEnabled()).thenReturn(false);
+        when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(1095);
         service.maintain();
 
-        when(settings.booleanValue(SettingRegistry.ACCESS_LOG_RETENTION_ENABLED)).thenReturn(true);
-        when(settings.intValue(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(0);
+        when(settings.retentionEnabled()).thenReturn(true);
+        when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(0);
         service.maintain();
 
         verify(repository, times(2)).maintainPartitions(anyInt());
@@ -198,5 +198,26 @@ class AccessLogPartitionServiceTest {
 
     private static UncategorizedSQLException sqlFailure(String sqlState, String message) {
         return new UncategorizedSQLException("access_log partition", "SELECT 1", new SQLException(message, sqlState));
+    }
+
+    @Test
+    void failedPolicyReadCannotAuthorizeExpiryEvenIfFileDefaultEnablesCleanup() {
+        var config = new com.zjcxph.imgapi.config.LogRetentionProperties();
+        config.setEnabled(true);
+        var mapper = mock(com.zjcxph.imgapi.mapper.SystemSettingMapper.class);
+        when(mapper.findByKey(SettingRegistry.ACCESS_LOG_RETENTION_DAYS))
+                .thenThrow(new IllegalStateException("synthetic-private"));
+        var store = new RuntimeSettingStore(mapper, new SettingRegistry(config));
+        var guarded = new AccessLogPartitionService(repository, properties, store, meters);
+        assertThatThrownBy(guarded::maintain).isInstanceOf(BusinessException.class)
+                .hasMessageNotContaining("synthetic-private");
+        verify(repository, never()).dropExpiredPartitions(any());
+    }
+
+    @Test
+    void inactivePhaseCannotReportZeroOrStaleCopyLag() {
+        when(repository.status()).thenReturn(Map.of("phase", "CUTOVER", "sourceMaxId", 500, "copyCursorId", 500));
+        assertThat(service.status().get("copyLag")).isNull();
+        assertThat(meters.get("mrr.access_log.partition.copy.lag").gauge().value()).isEqualTo(-1D);
     }
 }

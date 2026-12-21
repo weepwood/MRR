@@ -70,6 +70,23 @@ public class RuntimeSettingStore {
         }
     }
 
+    /** 清理操作只能在策略读取成功且有效时执行。仅缺失或留空时继承部署配置。 */
+    private String requiredPolicy(String key) {
+        String override = readOverrideStrict(key);
+        String value = override == null || override.isBlank()
+                ? registry.find(key).orElseThrow().defaultRawValue() : override.trim();
+        registry.validate(key, value);
+        return value;
+    }
+
+    public boolean retentionEnabled() {
+        return Boolean.parseBoolean(requiredPolicy(SettingRegistry.ACCESS_LOG_RETENTION_ENABLED));
+    }
+
+    public int retentionLimit(String key) {
+        return Integer.parseInt(requiredPolicy(key));
+    }
+
     /**
      * 以整数读取设置项，越界或非法值时回落到默认值。
      * <p>

@@ -185,6 +185,10 @@ app.log-retention.batch-size=5000
 app.log-retention.max-batches-per-run=20
 ```
 
+后台对上述参数设置的非空覆盖值优先。过期导出、按批清理和按月淘汰会核对各自用到的参数。读取失败或参数超出允许范围时，先恢复数据库连接或核对原策略，再确认本轮进度。禁止为了消除告警直接清空覆盖值。定时清理的开关只控制自动任务，手工清理仍需单独授权。
+
+分区卡片的剩余 ID 跨度仅适用于复制中与等待切换阶段。跨度包含 ID 空洞，不能据此推算行数、耗时或磁盘容量。普通刷新失败会标记旧快照，权限失效时清空。ID 跨度为零仍应核对双写一致性、长事务、WAL、回退空间及维护窗口。未确认保全范围和责任人前不要切换、退役旧表或缩短留存期。
+
 Windows 部署的 Nginx 入口日志位于 `C:\MRR\logs\nginx\`（`access.log`、`access-audit.jsonl`、`error.log`）。安装脚本注册计划任务 `MRR-Nginx-Log-Rotation`，每日 03:20 执行 `ops\rotate-nginx-logs.ps1`，将日志移入 `logs\nginx\archive` 并压缩为 `.gz`，默认保留 30 天、归档总量上限 2 GB；轮转时会短暂停止 `MRR-Gateway`（通常 1-3 秒）。详见 [Windows Server 部署](./windows-deployment.md)。
 
 定期检查日志目录空间、访问日志增长、清理任务和敏感信息泄露。

@@ -22,6 +22,14 @@ test.describe('登录状态迁移与自愈', () => {
     })
   })
 
+  test('匿名访问旧身份证深链时不把标识带入登录地址', async ({ page }) => {
+    await installLegacySession(page, { 'mrr:demo:logged-out': '1' })
+    await page.goto('/idcard/SYNTHETIC-A?from=SYNTHETIC-B')
+    await expect(page).toHaveURL(/\/login/)
+    expect(new URL(page.url()).searchParams.get('redirect')).toBe('/idcard')
+    expect(page.url()).not.toContain('SYNTHETIC')
+  })
+
   test('旧版强制改密与权限在服务端验证前不会成为最终状态', async ({ page }) => {
     await installLegacySession(page, {
       token: 'legacy-token',
@@ -116,6 +124,15 @@ test.describe('登录状态迁移与自愈', () => {
   })
 
   test('认证服务 503 时保留候选 Token 并进入可恢复登录状态', async ({ page }) => {
+    await page.addInitScript(() => {
+      const original = console.error.bind(console)
+      console.error = (...args: unknown[]) => {
+        if (args.some(arg => typeof arg === 'string' && arg.includes('Session verification unavailable'))) {
+          document.documentElement.dataset.sessionLog = typeof args.at(-1)
+        }
+        original(...args)
+      }
+    })
     await installLegacySession(page, {
       'token': 'candidate-token',
       'profile': JSON.stringify({ username: 'doctor', mustChangePassword: true }),
@@ -139,6 +156,7 @@ test.describe('登录状态迁移与自愈', () => {
       legacyToken: localStorage.getItem('token'),
       businessPreference: localStorage.getItem('mrr:archive:preference'),
     }))
+    expect(await page.locator('html').getAttribute('data-session-log')).toBe('number')
     expect(state.token).toBe('candidate-token')
     expect(state.legacyToken).toBeNull()
     expect(state.businessPreference).toBe('keep-me')

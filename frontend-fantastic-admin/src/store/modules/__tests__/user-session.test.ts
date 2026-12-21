@@ -9,6 +9,7 @@ const storage = vi.hoisted(() => ({ clear: vi.fn(), write: vi.fn(), profile: vi.
 vi.mock('@/api/modules/user', () => ({ default: api }))
 vi.mock('@/router', () => ({ default: { currentRoute: { value: { fullPath: '/logs', name: 'logs' } }, push } }))
 vi.mock('@/utils/auth-storage', () => ({
+  AUTH_STORAGE_KEYS: { token: 'mrr:auth:token' },
   readAuthStorage: () => ({ account: '', token: '', avatar: '', permissions: [], profile: {} }),
   clearAuthSessionStorage: storage.clear,
   writeAuthSession: storage.write,
@@ -196,4 +197,58 @@ describe('会话校验失败的状态归类', () => {
     const store = await verifyWithRejection(new Error('Network Error'))
     expect(store.sessionStatus).toBe('unavailable')
   })
+})
+
+it.each(['logout', 'requestLogout'] as const)('另一标签页已更换账号时 %s 不清除新账号', async (action) => {
+  localStorage.setItem('mrr:auth:token', 'a')
+  try {
+    const store = useUserStore()
+    store.setSession({ token: 'a', user: user('alpha') })
+    localStorage.setItem('mrr:auth:token', 'b')
+    await store[action]()
+    expect(store.token).toBe('')
+    expect(storage.clear).not.toHaveBeenCalled()
+  }
+  finally {
+    localStorage.removeItem('mrr:auth:token')
+  }
+})
+
+it.each([
+  ['/idcard/SYNTHETIC-A', '/idcard'],
+  ['/archive?bah=SYNTHETIC-A#private', '/archive'],
+  ['/logs', '/logs'],
+])('退出时登录地址不携带旧查询 %s', async (url, expected) => {
+  const store = useUserStore()
+  store.setSession({ token: 'a', user: user('alpha') })
+  await store.logout(url)
+  expect(push).toHaveBeenCalledWith({ name: 'login', query: { redirect: expected } })
+})
+
+it('仅在内存登录的页面也不能覆盖后来出现的其他账号', async () => {
+  const store = useUserStore()
+  store.setSession({ token: 'memory-a', user: user('alpha') })
+  localStorage.setItem('mrr:auth:token', 'other-b')
+  try {
+    store.markPasswordChangeRequired()
+    store.clearSession()
+    expect(storage.profile).not.toHaveBeenCalled()
+    expect(storage.clear).not.toHaveBeenCalled()
+  }
+  finally {
+    localStorage.removeItem('mrr:auth:token')
+  }
+})
+
+it('当前账号正常退出仍清除自己的共享会话', async () => {
+  localStorage.setItem('mrr:auth:token', 'a')
+  try {
+    const store = useUserStore()
+    store.setSession({ token: 'a', user: user('alpha') })
+    await store.logout()
+    expect(storage.clear).toHaveBeenCalledOnce()
+  }
+  finally {
+    localStorage.removeItem('mrr:auth:token')
+  }
 })

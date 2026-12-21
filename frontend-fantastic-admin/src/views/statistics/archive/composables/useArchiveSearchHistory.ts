@@ -53,6 +53,11 @@ export function captureArchiveSearchHistorySession(): HistorySession | null {
   let storedToken: string | null | undefined
   try {
     localStorage.removeItem(ARCHIVE_SEARCH_HISTORY_STORAGE_KEY)
+  }
+  catch {
+    // 删除旧键失败不影响读取共享会话。
+  }
+  try {
     storedToken = localStorage.getItem(AUTH_STORAGE_KEYS.token)
   }
   catch {

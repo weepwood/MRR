@@ -77,11 +77,13 @@ function setupRoutes(router: Router) {
     const userStore = useUserStore()
     const routeStore = useRouteStore()
     const menuStore = useMenuStore()
+    // 未登录时不把旧深链中的身份证复制到登录地址。
+    const loginTarget = to.name === 'scanImg' || to.name === 'idcardSearch' ? '/idcard' : to.fullPath
     const loginRedirect = (reason?: string) => ({
       name: 'login',
       replace: true,
       query: {
-        ...(to.fullPath !== settingsStore.settings.home.fullPath ? { redirect: to.fullPath } : {}),
+        ...(loginTarget !== settingsStore.settings.home.fullPath ? { redirect: loginTarget } : {}),
         ...(reason ? { session: reason } : {}),
       },
     })
@@ -103,7 +105,7 @@ function setupRoutes(router: Router) {
           if (!userStore.isLogin || getRequestErrorStatus(error) === 401) {
             return loginRedirect('expired')
           }
-          console.error('[Router Guard] Session verification unavailable:', error)
+          console.error('[Router Guard] Session verification unavailable:', getRequestErrorStatus(error) ?? 'network')
           if (to.name === 'login') {
             return true
           }
@@ -160,8 +162,8 @@ function setupRoutes(router: Router) {
           routeStore.setCurrentRemoveRoutes(removeRoutes)
           return { path: to.path, query: to.query, hash: to.hash, replace: true }
         }
-        catch (error) {
-          console.error('[Router Guard] Failed to generate routes:', error)
+        catch {
+          console.error('[Router Guard] Failed to generate routes')
           void userStore.logout()
           return loginRedirect()
         }

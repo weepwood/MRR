@@ -70,6 +70,8 @@ Get-FileHash D:/MRR-Export/mr_scan_000000001_001000000.csv -Algorithm SHA256
 
 ## 完整分卷导入脚本
 
+> 以下为历史分卷迁移参考，仅限隔离演练。脚本中的聚合建档不具备应用的身份冲突校验，不能以聚合值认定归属。不得用于日常导入或未经批准的批量回填。
+
 将下列内容保存为 `import-mr-scan-part.sql`。每次只修改 `\copy` 的分卷路径，然后执行一次。
 
 ```sql
@@ -359,49 +361,9 @@ ANALYZE app.mr_archive;
 sjh,bah,brxh,folder,filename,btype,filesize
 ```
 
-该格式没有稳定源 `id`，不适合可恢复的 3000 万行迁移。只建议用于空表初始化或小批补录。
+该格式没有稳定源 `id`，不适合可恢复的三千万行迁移。小批量补录走数据交换中心的 `POST /api/v1/data-exchange/scan/import`，先预检再确认。
 
-```sql
-\set ON_ERROR_STOP on
-
-CREATE TEMP TABLE import_mr_scan_minimal (
-    sjh text,
-    bah text,
-    brxh text,
-    folder text,
-    filename text,
-    btype_text text,
-    filesize_text text
-);
-
-\copy import_mr_scan_minimal FROM 'D:/MRR-Data/mr_scan.csv' WITH (FORMAT csv, HEADER true, ENCODING 'UTF8')
-
-DO $$
-BEGIN
-    IF EXISTS (SELECT 1 FROM app.mr_scan LIMIT 1) THEN
-        RAISE EXCEPTION '简化格式没有源 id，只允许在确认空表时使用';
-    END IF;
-END
-$$;
-
-INSERT INTO app.mr_scan (
-    sjh, bah, brxh, folder, filename, btype, file_size,
-    uploadflag, migration_status
-)
-SELECT
-    NULLIF(BTRIM(sjh), ''),
-    NULLIF(BTRIM(bah), ''),
-    NULLIF(BTRIM(brxh), ''),
-    NULLIF(BTRIM(folder), ''),
-    NULLIF(BTRIM(filename), ''),
-    COALESCE(NULLIF(BTRIM(btype_text), '')::integer, 0),
-    NULLIF(BTRIM(filesize_text), '')::bigint,
-    1,
-    'not_migrated'
-FROM import_mr_scan_minimal;
-```
-
-正式大数据迁移应优先保留旧表 `id`，这样才能可靠分卷、跳过已完成批次并定位冲突。
+目录和文件名分别比较。同一路径整行相同只计一次，内容不同则拒绝整批。已有路径对应多行、停用、状态未知或病案归属不同，也需核实后再导入。简化 CSV 不携带原始启用状态，不能用作恢复备份。不要再用旧的简化 SQL 直接插入。
 
 ## 导入卡住但没有报错
 

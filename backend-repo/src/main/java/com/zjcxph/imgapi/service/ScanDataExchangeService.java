@@ -18,7 +18,6 @@ import java.io.IOException;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -79,8 +78,7 @@ public class ScanDataExchangeService {
             return report.rejected(0, 0, 0);
         }
 
-        LinkedHashMap<String, ScanImportRow> uniqueRows = new LinkedHashMap<>();
-        Map<String, String> pathFingerprints = new LinkedHashMap<>();
+        Map<ScanPath, ScanImportRow> uniqueRows = new LinkedHashMap<>();
         List<ArchiveImportClaimCheck.Claim> identityClaims = new ArrayList<>();
         int totalRows = 0;
         int fileDuplicateRows = 0;
@@ -95,29 +93,28 @@ public class ScanDataExchangeService {
                     sourceRow.values(),
                     Set.of()
             );
-            ScanImportRow row = normalizeRow(sourceRow.rowNumber(), values, errors);
+            ScanData row = normalizeRow(sourceRow.rowNumber(), values, errors);
             if (row == null) {
                 continue;
             }
-            identityClaims.add(new ArchiveImportClaimCheck.Claim(row.sourceRow(), row.bah(), row.sjh()));
+            identityClaims.add(new ArchiveImportClaimCheck.Claim(sourceRow.rowNumber(), row.bah(), row.sjh()));
 
-            String fingerprint = row.fingerprint();
-            String pathKey = row.pathKey();
-            String existingFingerprint = pathFingerprints.putIfAbsent(pathKey, fingerprint);
-            if (existingFingerprint != null && !existingFingerprint.equals(fingerprint)) {
+            // 业务键决定冲突范围，完整字段决定是否重复。首行的行号和顺序只用于暂存及报错。
+            ScanPath key = new ScanPath(row.folder(), row.filename());
+            ScanImportRow existing = uniqueRows.putIfAbsent(key,
+                    new ScanImportRow(uniqueRows.size() + 1, sourceRow.rowNumber(), row));
+            if (existing == null) {
+                continue;
+            }
+            if (existing.data().equals(row)) {
+                fileDuplicateRows++;
+            } else {
                 errors.add(
                         sourceRow.rowNumber(),
                         "folder/filename",
                         "同一目录和文件名在文件中对应多组不同扫描数据",
-                        row.folder() + "/" + row.filename()
+                        ""
                 );
-                continue;
-            }
-
-            if (uniqueRows.containsKey(fingerprint)) {
-                fileDuplicateRows++;
-            } else {
-                uniqueRows.put(fingerprint, row.withSequence(uniqueRows.size() + 1));
             }
         }
 
@@ -139,7 +136,7 @@ public class ScanDataExchangeService {
                 fileDuplicateRows + outcome.databaseDuplicateRows());
     }
 
-    private ScanImportRow normalizeRow(
+    private ScanData normalizeRow(
             int rowNumber,
             Map<String, String> values,
             DataExchangeImportSupport.ErrorCollector errors
@@ -188,17 +185,7 @@ public class ScanDataExchangeService {
         if (errors.size() > before) {
             return null;
         }
-        return new ScanImportRow(
-                0,
-                rowNumber,
-                sjh,
-                bah,
-                brxh,
-                folder,
-                filename,
-                btype == null ? 0 : btype,
-                fileSize
-        );
+        return new ScanData(sjh, bah, brxh, folder, filename, btype == null ? 0 : btype, fileSize);
     }
 
     private ImportOutcome stageAndImport(
@@ -358,13 +345,14 @@ public class ScanDataExchangeService {
     private void bindRow(PreparedStatement statement, ScanImportRow row) throws SQLException {
         statement.setInt(1, row.sequence());
         statement.setInt(2, row.sourceRow());
-        statement.setString(3, row.sjh());
-        statement.setString(4, row.bah());
-        statement.setString(5, row.brxh());
-        statement.setString(6, row.folder());
-        statement.setString(7, row.filename());
-        statement.setInt(8, row.btype());
-        statement.setObject(9, row.fileSize());
+        ScanData data = row.data();
+        statement.setString(3, data.sjh());
+        statement.setString(4, data.bah());
+        statement.setString(5, data.brxh());
+        statement.setString(6, data.folder());
+        statement.setString(7, data.filename());
+        statement.setInt(8, data.btype());
+        statement.setObject(9, data.fileSize());
     }
 
     private int queryCount(String sql) {
@@ -375,47 +363,10 @@ public class ScanDataExchangeService {
     private record ImportOutcome(int insertedRows, int updatedRows, int databaseDuplicateRows) {
     }
 
-    private record ScanImportRow(
-            int sequence,
-            int sourceRow,
-            String sjh,
-            String bah,
-            String brxh,
-            String folder,
-            String filename,
-            int btype,
-            Long fileSize
-    ) {
-        ScanImportRow withSequence(int sequence) {
-            return new ScanImportRow(
-                    sequence,
-                    sourceRow,
-                    sjh,
-                    bah,
-                    brxh,
-                    folder,
-                    filename,
-                    btype,
-                    fileSize
-            );
-        }
+    private record ScanImportRow(int sequence, int sourceRow, ScanData data) {}
 
-        String pathKey() {
-            return DataExchangeImportSupport.value(folder)
-                    + "\u0001"
-                    + DataExchangeImportSupport.value(filename);
-        }
+    private record ScanPath(String folder, String filename) {}
 
-        String fingerprint() {
-            return String.join("\u0001", Arrays.asList(
-                    DataExchangeImportSupport.value(sjh),
-                    DataExchangeImportSupport.value(bah),
-                    DataExchangeImportSupport.value(brxh),
-                    DataExchangeImportSupport.value(folder),
-                    DataExchangeImportSupport.value(filename),
-                    DataExchangeImportSupport.value(btype),
-                    DataExchangeImportSupport.value(fileSize)
-            ));
-        }
-    }
+    private record ScanData(String sjh, String bah, String brxh, String folder, String filename,
+                            int btype, Long fileSize) {}
 }

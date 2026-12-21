@@ -89,7 +89,8 @@ public class TabularImportFileReader {
             int columnCount = Math.max(0, headerRow.getLastCellNum());
             List<String> headers = new ArrayList<>(columnCount);
             for (int column = 0; column < columnCount; column++) {
-                headers.add(formatter.formatCellValue(headerRow.getCell(column), evaluator));
+                headers.add(checkText(formatter.formatCellValue(headerRow.getCell(column), evaluator),
+                        headerRow.getRowNum() + 1));
             }
 
             List<SourceRow> rows = new ArrayList<>();
@@ -108,7 +109,7 @@ public class TabularImportFileReader {
                 List<String> values = new ArrayList<>(columnCount);
                 for (int column = 0; column < columnCount; column++) {
                     Cell cell = row == null ? null : row.getCell(column);
-                    values.add(formatExcelCell(cell, headers.get(column), formatter, evaluator));
+                    values.add(checkText(formatExcelCell(cell, headers.get(column), formatter, evaluator), rowIndex + 1));
                 }
                 if (!DataExchangeImportSupport.isBlankRow(values)) {
                     checkRowLimit(rows.size(), maxRows);
@@ -148,18 +149,18 @@ public class TabularImportFileReader {
 
     private DecodedText decodeCsv(byte[] bytes) {
         if (startsWith(bytes, (byte) 0xEF, (byte) 0xBB, (byte) 0xBF)) {
-            return new DecodedText(new String(bytes, 3, bytes.length - 3, StandardCharsets.UTF_8), "UTF-8 (BOM)");
+            return new DecodedText(decodeStrict(bytes, 3, StandardCharsets.UTF_8), "UTF-8 (BOM)");
         }
         if (startsWith(bytes, (byte) 0xFF, (byte) 0xFE)) {
-            return new DecodedText(new String(bytes, 2, bytes.length - 2, StandardCharsets.UTF_16LE), "UTF-16LE");
+            return new DecodedText(decodeStrict(bytes, 2, StandardCharsets.UTF_16LE), "UTF-16LE");
         }
         if (startsWith(bytes, (byte) 0xFE, (byte) 0xFF)) {
-            return new DecodedText(new String(bytes, 2, bytes.length - 2, StandardCharsets.UTF_16BE), "UTF-16BE");
+            return new DecodedText(decodeStrict(bytes, 2, StandardCharsets.UTF_16BE), "UTF-16BE");
         }
 
         Charset utf16 = detectUtf16WithoutBom(bytes);
         if (utf16 != null) {
-            return new DecodedText(new String(bytes, utf16), utf16.displayName());
+            return new DecodedText(decodeStrict(bytes, 0, utf16), utf16.displayName());
         }
 
         try {
@@ -171,8 +172,28 @@ public class TabularImportFileReader {
             return new DecodedText(text, "UTF-8");
         } catch (CharacterCodingException ignored) {
             Charset gb18030 = Charset.forName("GB18030");
-            return new DecodedText(new String(bytes, gb18030), "GB18030");
+            return new DecodedText(decodeStrict(bytes, 0, gb18030), "GB18030");
         }
+    }
+
+    // 已选定的编码不能以替换字符吞掉损坏的编号或文本。
+    private String decodeStrict(byte[] bytes, int offset, Charset charset) {
+        try {
+            return charset.newDecoder().decode(ByteBuffer.wrap(bytes, offset, bytes.length - offset)).toString();
+        } catch (CharacterCodingException invalid) {
+            throw new IllegalArgumentException("CSV 编码错误或文件不完整，请检查后重新导入");
+        }
+    }
+
+    private String checkText(String value, int rowNumber) {
+        if (value.indexOf('\0') >= 0) {
+            throw invalidNul(rowNumber);
+        }
+        return value;
+    }
+
+    private IllegalArgumentException invalidNul(int rowNumber) {
+        return new IllegalArgumentException("第 " + rowNumber + " 行包含空字符（NUL），请检查原文件");
     }
 
     private Charset detectUtf16WithoutBom(byte[] bytes) {
@@ -223,6 +244,9 @@ public class TabularImportFileReader {
 
         for (int index = 0; index < text.length(); index++) {
             char current = text.charAt(index);
+            if (current == '\0') {
+                throw invalidNul(rowNumber);
+            }
             if (quoted) {
                 if (current == '"') {
                     if (index + 1 < text.length() && text.charAt(index + 1) == '"') {

@@ -142,6 +142,41 @@ class TabularImportFileReaderTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"UTF-8", "UTF-16LE", "UTF-16BE", "GB18030"})
+    void rejectsTruncatedTextInsteadOfSilentlyReplacingData(String encoding) {
+        String text = (encoding.equals("GB18030") ? "" : "\uFEFF") + "a,b\n1,private-中";
+        byte[] bytes = text.getBytes(Charset.forName(encoding));
+        var file = new MockMultipartFile("file", "test.csv", "text/csv",
+                java.util.Arrays.copyOf(bytes, bytes.length - 1));
+        assertThatThrownBy(() -> reader.read(file, 1_000_000, 10))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("编码").hasMessageNotContaining("private");
+    }
+
+    @Test
+    void rejectsNulBeforeItIsTrimmedOrReachesPostgres() {
+        assertThatThrownBy(() -> readCsv("a,b\n1,\"private\000value\"", 10))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("第 2 行").hasMessageNotContaining("private");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"xls", "xlsx"})
+    void rejectsExcelNulBeforeNormalization(String extension) throws Exception {
+        try (Workbook workbook = extension.equals("xls") ? new HSSFWorkbook() : new XSSFWorkbook()) {
+            var sheet = workbook.createSheet();
+            sheet.createRow(0).createCell(0).setCellValue("a");
+            // XSSF 写入原始 NUL 时会替换为问号，使用 OOXML 的转义表示生成真实输入。
+            String nul = extension.equals("xls") ? "\000" : "_x0000_";
+            sheet.createRow(2).createCell(0).setCellValue("private" + nul + "value");
+            var file = excel(workbook, extension);
+            assertThatThrownBy(() -> reader.read(file, 1_000_000, 10))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("第 3 行").hasMessageNotContaining("private");
+        }
+    }
+
     private TabularImportFileReader.ParsedTable readCsv(String text, int maxRows) throws Exception {
         return reader.read(new MockMultipartFile("file", "data.csv", "text/csv",
                 text.getBytes(StandardCharsets.UTF_8)), 1_000_000, maxRows);

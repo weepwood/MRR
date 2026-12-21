@@ -82,31 +82,32 @@ final class NasOperationIsolation implements AutoCloseable {
         };
         var result = new CompletableFuture<T>();
         var claimed = new CompletableFuture<Boolean>();
-        try {
-            workers.execute(() -> {
-                try {
-                    long remaining = deadline - System.nanoTime();
-                    if (claimed.isDone() || remaining <= 0) {
-                        releaseSlot.run();
-                        result.completeExceptionally(new SocketTimeoutException("NAS operation timed out"));
-                        return;
-                    }
-                    try (var budget = SourceOpenBudget.start(Duration.ofNanos(remaining))) {
-                        T value = operation.run(() -> {
-                            if (claimed.isDone()) throw new java.util.concurrent.CancellationException("NAS caller departed");
-                            nativeStarted.set(true);
-                        });
-                        result.complete(value);
-                        // Only the worker discards a late result; the caller never blocks on its close.
-                        if (!claimed.join()) discard.accept(value);
-                    }
-                } catch (IOException | RuntimeException failure) {
+        Runnable task = () -> {
+            try {
+                long remaining = deadline - System.nanoTime();
+                if (claimed.isDone() || remaining <= 0) {
                     releaseSlot.run();
-                    result.completeExceptionally(failure);
-                } finally {
-                    releaseSlot.run();
+                    result.completeExceptionally(new SocketTimeoutException("NAS operation timed out"));
+                    return;
                 }
-            });
+                try (var budget = SourceOpenBudget.start(Duration.ofNanos(remaining))) {
+                    T value = operation.run(() -> {
+                        if (claimed.isDone()) throw new java.util.concurrent.CancellationException("NAS caller departed");
+                        nativeStarted.set(true);
+                    });
+                    result.complete(value);
+                    // Only the worker discards a late result; the caller never blocks on its close.
+                    if (!claimed.join()) discard.accept(value);
+                }
+            } catch (IOException | RuntimeException failure) {
+                releaseSlot.run();
+                result.completeExceptionally(failure);
+            } finally {
+                releaseSlot.run();
+            }
+        };
+        try {
+            workers.execute(task);
         } catch (RejectedExecutionException rejected) {
             releaseSlot.run();
             circuit.finish(attempt, SourceNodeCircuit.Outcome.NEUTRAL);
@@ -141,7 +142,8 @@ final class NasOperationIsolation implements AutoCloseable {
             if (failure.getCause() instanceof RuntimeException runtime) throw runtime;
             throw new IOException("NAS operation failed", failure.getCause());
         } finally {
-            claimed.complete(false);
+            // 只有成功移出队列才说明任务尚未启动。运行中的原生调用仍由工作线程释放许可。
+            if (claimed.complete(false) && workers.remove(task)) releaseSlot.run();
             if (!handedOff) circuit.finish(attempt, outcome);
             // A successful caller owns the already-opened stream; its source permit
             // remains held by the stream, not by the now-finished NAS open operation.

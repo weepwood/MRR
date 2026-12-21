@@ -58,9 +58,6 @@ public interface StatisticsService {
     // 获取总统计信息
     Map<String, Object> getTotalStatistics();
 
-    // 获取不同病案号的数量
-    Long getUniqueBAHCount();
-
     // 按类型统计
     List<Map<String, Object>> getTypeStatistics();
 

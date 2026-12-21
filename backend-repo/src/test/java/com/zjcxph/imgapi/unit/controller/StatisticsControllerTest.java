@@ -195,21 +195,24 @@ class StatisticsControllerTest {
         @Test
         @DisplayName("getTotalStatistics — 聚合三个统计")
         void getTotalStatistics() {
-            when(statisticsService.getTotalStatistics()).thenReturn(Map.of());
-            when(statisticsService.getUniqueBAHCount()).thenReturn(10L);
+            when(statisticsService.getTotalStatistics()).thenReturn(
+                    Map.of("totalRecords", 20L, "totalPages", 80L, "uniqueBAHCount", 10L));
             when(statisticsService.getTypeStatistics()).thenReturn(List.of());
 
             Result<Map<String, Object>> r = controller.getTotalStatistics();
 
             assertThat(r.getCode()).isEqualTo(200);
+            verify(statisticsService).getTotalStatistics();
+            assertThat(r.getData()).containsEntry("uniqueBAHCount", 10L)
+                    .containsEntry("total", Map.of("totalRecords", 20L, "totalPages", 80L));
             assertThat(r.getData()).containsKeys("total", "uniqueBAHCount", "byType");
         }
 
         @Test
         @DisplayName("getDashboardData — 聚合面板数据")
         void getDashboardData() {
-            when(statisticsService.getTotalStatistics()).thenReturn(Map.of());
-            when(statisticsService.getUniqueBAHCount()).thenReturn(5L);
+            when(statisticsService.getTotalStatistics()).thenReturn(
+                    Map.of("totalRecords", 20L, "totalPages", 80L, "uniqueBAHCount", 5L));
             when(statisticsService.getDateStatisticsByCondition(anyString(), anyString(), isNull()))
                     .thenReturn(List.of());
             var expected = List.of(new BAHStatisticsDTO("1", 2L, 30L));
@@ -220,6 +223,9 @@ class StatisticsControllerTest {
             assertThat(r.getData().get("topBAH")).isEqualTo(expected);
 
             assertThat(r.getCode()).isEqualTo(200);
+            verify(statisticsService).getTotalStatistics();
+            assertThat(r.getData()).containsEntry("uniqueBAHCount", 5L)
+                    .containsEntry("overview", Map.of("totalRecords", 20L, "totalPages", 80L));
             assertThat(r.getData()).containsKeys("overview", "uniqueBAHCount", "recentTrend", "topBAH");
         }
     }

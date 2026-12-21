@@ -194,18 +194,21 @@ public class StatisticsController {
         return Result.success(dateStats);
     }
 
+    private Map<String, Object> buildTotalsResponse(String totalsKey) {
+        // Keep the distinct count at the response root without mutating the MyBatis result.
+        var totals = new HashMap<>(statisticsService.getTotalStatistics());
+        Map<String, Object> response = new HashMap<>();
+        response.put("uniqueBAHCount", totals.remove("uniqueBAHCount"));
+        response.put(totalsKey, totals);
+        return response;
+    }
+
     @Operation(summary = "获取总体统计信息")
     @GetMapping("/summary")
     public Result<Map<String, Object>> getTotalStatistics() {
         logger.info("获取总体统计信息");
 
-        Map<String, Object> summary = new HashMap<>();
-        Map<String, Object> totalStats = statisticsService.getTotalStatistics();
-        summary.put("total", totalStats);
-
-        Long uniqueBAHCount = statisticsService.getUniqueBAHCount();
-        summary.put("uniqueBAHCount", uniqueBAHCount);
-
+        Map<String, Object> summary = buildTotalsResponse("total");
         List<Map<String, Object>> typeStats = statisticsService.getTypeStatistics();
         summary.put("byType", typeStats);
 
@@ -225,12 +228,7 @@ public class StatisticsController {
     public Result<Map<String, Object>> getDashboardData() {
         logger.info("获取综合统计面板数据");
 
-        Map<String, Object> dashboard = new HashMap<>();
-
-        Map<String, Object> totalStats = statisticsService.getTotalStatistics();
-        dashboard.put("overview", totalStats);
-
-        dashboard.put("uniqueBAHCount", statisticsService.getUniqueBAHCount());
+        Map<String, Object> dashboard = buildTotalsResponse("overview");
 
         LocalDate thirtyDaysAgo = LocalDate.now().minusDays(30);
         List<DateStatisticsDTO> recentDateStats = statisticsService.getDateStatisticsByCondition(

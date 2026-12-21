@@ -130,11 +130,6 @@ public class StatisticsServiceImpl implements StatisticsService {
     }
 
     @Override
-    public Long getUniqueBAHCount() {
-        return statisticsMapper.getUniqueBAHCount();
-    }
-
-    @Override
     public List<Map<String, Object>> getTypeStatistics() {
         return statisticsMapper.getTypeStatistics();
     }

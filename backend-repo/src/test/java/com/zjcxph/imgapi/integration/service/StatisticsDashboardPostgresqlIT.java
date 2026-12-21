@@ -21,6 +21,24 @@ class StatisticsDashboardPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired StatisticsMapper mapper;
     @Autowired JdbcTemplate jdbc;
 
+    @Test void emptySummaryPreservesZerosAndResponseShape() {
+        jdbc.execute("TRUNCATE TABLE app.mr_statistics RESTART IDENTITY CASCADE");
+        var summary = new StatisticsController(new StatisticsServiceImpl(mapper)).getTotalStatistics().getData();
+        assertThat(summary).containsEntry("uniqueBAHCount", 0L)
+                .containsEntry("total", java.util.Map.of("totalRecords", 0L, "totalPages", 0L))
+                .containsEntry("byType", java.util.List.of());
+    }
+
+    @Test void overviewCombinesBothSeparatorsForTheSameDay() {
+        jdbc.execute("TRUNCATE TABLE app.mr_statistics RESTART IDENTITY CASCADE");
+        jdbc.update("""
+                insert into app.mr_statistics(bah,pages,date,type) values
+                ('1',3,'2098-01-15','synthetic'), ('2',7,'2098/01/15','synthetic')
+                """);
+        assertThat(mapper.getDateStatistics()).containsExactly(
+                new com.zjcxph.imgapi.dto.resp.DateStatisticsDTO("2098-01-15", 2L, 10L));
+    }
+
     @Test void boundedDashboardMatchesExistingCanonicalGroupingAndOrder() {
         // The isolated test transaction rolls back all synthetic fixtures.
         // Reset only the disposable integration database, inside that same transaction.
@@ -31,6 +49,13 @@ class StatisticsDashboardPostgresqlIT extends PostgresqlIntegrationTestSupport {
                 from generate_series(1,20000) i
                 """);
         jdbc.update("insert into app.mr_statistics(bah,pages,date,type) values ('00000001',99,'2026-01-01','synthetic')");
+        var totals = mapper.getTotalStatistics();
+        assertThat(totals).containsEntry("totalRecords", 20001L)
+                .containsEntry("totalPages", 510099L)
+                .containsEntry("uniqueBAHCount", 20000L);
+        assertThat(mapper.getTypeStatistics()).singleElement().satisfies(row ->
+                assertThat(row).containsEntry("recordCount", 20001L).containsEntry("totalPages", 510099L)
+                        .containsEntry("recordcount", 20001L).containsEntry("totalpages", 510099L));
         long start=System.nanoTime();
         var full=mapper.getBAHStatistics();
         long fullMs=(System.nanoTime()-start)/1000000;

@@ -1765,11 +1765,11 @@ onUnmounted(() => {
 }
 
 .viewer-layout::before {
-  inset-inline-start: 0;
+  left: 0;
 }
 
 .viewer-layout::after {
-  inset-inline-end: 0;
+  right: 0;
 }
 
 @media (max-width: 1100px) {

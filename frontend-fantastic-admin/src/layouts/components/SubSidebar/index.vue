@@ -90,15 +90,15 @@ watch(() => menuStore.actived, (val, oldVal) => {
 <style scoped>
 .sub-sidebar-container {
   position: absolute;
-  inset-inline-start: 0;
   top: 0;
   bottom: 0;
+  left: 0;
   display: flex;
   flex-direction: column;
   width: var(--g-sub-sidebar-width);
   color: var(--text-primary);
   background: var(--mrr-navigation-bg-solid);
-  transition: background-color var(--mrr-motion-feedback) var(--mrr-ease-out), inset-inline-start var(--mrr-motion-move) var(--mrr-ease-out), width var(--mrr-motion-move) var(--mrr-ease-out);
+  transition: background-color var(--mrr-motion-feedback) var(--mrr-ease-out), left var(--mrr-motion-move) var(--mrr-ease-out), width var(--mrr-motion-move) var(--mrr-ease-out);
 
   &.is-collapse {
     width: var(--g-sub-sidebar-collapse-width);
@@ -147,7 +147,7 @@ watch(() => menuStore.actived, (val, oldVal) => {
     :deep(.menu-inline-branch::before) {
       position: absolute;
       inset-block: 4px;
-      inset-inline-start: var(--mrr-menu-guide-offset);
+      left: var(--mrr-menu-guide-offset);
       z-index: 1;
       width: 1px;
       pointer-events: none;

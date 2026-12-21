@@ -173,6 +173,8 @@ final class MigrationImageUploader {
                     try{updated=scanMapper.confirmCompletedMigration(scan,ossKey,fileSize,md5);}
                     catch(RuntimeException unavailable){updated=0;}
                     if(updated!=1){
+                        // 提交可能已经生效。阻止旧来源重新填充缓存，仍保留未知结果供复核。
+                        invalidateScanSourceCachesAfterCommit(scanId, scan.getArchiveId());
                         logger.warn("Migration database outcome unknown: scanId={}",scanId);
                         return new OssUploadResult(scanId,"failed","迁移提交结果未知，请核对当前记录");
                     }

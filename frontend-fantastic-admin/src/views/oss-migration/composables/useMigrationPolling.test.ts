@@ -32,6 +32,25 @@ describe('migration polling lifecycle', () => {
     vi.restoreAllMocks()
   })
 
+  it.each(['resolve', 'reject'])('同一任务的旧轮询不能覆盖停止回执或终止后续轮询 %s', async (outcome) => {
+    const { job, polling } = setup()
+    let finish!: () => void
+    vi.mocked(getMigrationJob).mockReturnValueOnce(new Promise((resolve, reject) => {
+      finish = () => outcome === 'resolve'
+        ? resolve({ data: { id: 1, status: 'running' } } as Awaited<ReturnType<typeof getMigrationJob>>)
+        : reject(new Error('synthetic'))
+    })).mockResolvedValueOnce({ data: { id: 1, status: 'cancelled' } } as Awaited<ReturnType<typeof getMigrationJob>>)
+    polling.startPolling()
+    await vi.advanceTimersByTimeAsync(2000)
+    job.value = { id: 1, status: 'cancelling' }
+    polling.startPolling()
+    finish()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(job.value.status).toBe('cancelling')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(job.value.status).toBe('cancelled')
+  })
+
   it('does not overlap slow job requests', async () => {
     const context = setup()
     vi.mocked(getMigrationJob).mockReturnValue(new Promise(() => {}))

@@ -39,7 +39,8 @@ export function useMigrationPolling(
   }
 
   async function pollJob(started: number) {
-    const jobId = currentJob.value?.id
+    const observed = currentJob.value
+    const jobId = observed?.id
     if (jobId == null) {
       stopPolling()
       return
@@ -50,7 +51,7 @@ export function useMigrationPolling(
     jobBusy = true
     try {
       const response = await getMigrationJob(jobId)
-      if (!canPoll() || generation !== started || currentJob.value?.id !== jobId) {
+      if (!canPoll() || generation !== started || currentJob.value !== observed) {
         return
       }
       // A malformed or misrouted response must not replace the selected task.
@@ -64,7 +65,7 @@ export function useMigrationPolling(
       }
     }
     catch {
-      if (canPoll() && generation === started && currentJob.value?.id === jobId) {
+      if (canPoll() && generation === started && currentJob.value === observed) {
         stopPolling()
       }
     }

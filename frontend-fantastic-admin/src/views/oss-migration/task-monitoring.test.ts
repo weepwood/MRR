@@ -1,5 +1,6 @@
 import type { MigrationJob } from '@/api/modules/oss'
 import { flushPromises, mount, shallowMount } from '@vue/test-utils'
+import { ElMessage } from 'element-plus'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h, KeepAlive, nextTick, ref } from 'vue'
 import { getReviewImage } from '@/api/modules/classification'
@@ -22,6 +23,8 @@ vi.mock('@/api/modules/classification', () => ({ getReviewImage: vi.fn() }))
 vi.mock('@/api/modules/oss', () => Object.fromEntries(['cancelMigrationJob', 'createMigrationJob', 'getMigrationJob', 'getMigrationJobs', 'getMigrationLogs', 'getMigrationReadiness', 'getMigrationStatistics', 'getPendingFolders', 'getPendingManagementRecords', 'getWaitingSjhRecords', 'retryMigrationScans', 'uploadByBah', 'uploadToOss'].map(name => [name, vi.fn()])))
 
 interface State {
+  handleCancelJob: () => Promise<void>
+  loadReadiness: () => Promise<void>
   autoRefresh: boolean
   currentJob?: MigrationJob
   jobs: MigrationJob[]
@@ -74,6 +77,16 @@ beforeEach(() => {
 afterEach(() => {
   wrappers.splice(0).forEach(wrapper => wrapper.unmount())
   vi.restoreAllMocks()
+})
+
+it('任务已先完成时不把取消响应提示为停止成功', async () => {
+  const { vm } = await setup()
+  vi.mocked(api.cancelMigrationJob).mockResolvedValueOnce({ data: { id: 99, status: 'completed' } } as Awaited<ReturnType<typeof api.cancelMigrationJob>>)
+  await vm.handleCancelJob()
+  expect(api.cancelMigrationJob).toHaveBeenCalledWith(99)
+  expect(vm.currentJob?.status).toBe('completed')
+  expect(ElMessage.success).not.toHaveBeenCalled()
+  expect(ElMessage.warning).toHaveBeenCalledWith('任务已完成，请核对迁移结果')
 })
 
 describe('迁移受控影像预览', () => {
@@ -352,4 +365,15 @@ describe('oSS任务监控一致性', () => {
       expect(vm.jobs[0]?.id).toBe(2)
     }
   })
+})
+
+it('旧预检不能将已停止中的同一任务改回运行中', async () => {
+  const { vm } = await setup()
+  const result = deferred<Awaited<ReturnType<typeof api.getMigrationReadiness>>>()
+  vi.mocked(api.getMigrationReadiness).mockReturnValueOnce(result.promise)
+  const pending = vm.loadReadiness()
+  vm.currentJob = { id: 99, status: 'cancelling' }
+  result.resolve({ data: { activeJob: { id: 99, status: 'running' } } } as Awaited<ReturnType<typeof api.getMigrationReadiness>>)
+  await pending
+  expect(vm.currentJob.status).toBe('cancelling')
 })

@@ -752,11 +752,11 @@ onMounted(() => {
 </script>
 
 <template>
-  <MrrPageShell class="relation-workbench">
+  <MrrPageShell compact class="relation-workbench">
     <MrrPageHeader
       class="mrr-workspace-header"
       title="病案工作台"
-      :description="archiveOnly ? '核对病案影像、文件完整性与关联记录。' : '关联检查、影像完整性观察与修复预览集中查看。'"
+      :description="archiveOnly ? '按病案号、上架号或主档 ID 查找病案，核对影像与关联记录。' : '关联检查、影像完整性观察与修复预览集中查看。'"
     >
       <template v-if="canReadQualitySamples" #actions>
         <MrrWorkspaceSwitch workspace="relations" :current="archiveOnly ? '/archive-workbench' : '/data-relations'" />
@@ -771,7 +771,7 @@ onMounted(() => {
       </template>
     </AppEmpty>
 
-    <section v-if="!archiveOnly" class="mrr-metric-grid mrr-metric-grid--four mrr-metric-grid--mobile-compact" aria-label="数据关系健康总览">
+    <section v-if="!archiveOnly" class="mrr-metric-grid mrr-metric-grid--four mrr-metric-grid--dense mrr-metric-grid--mobile-compact" aria-label="数据关系健康总览">
       <MrrMetricCard
         icon="i-lucide:heart-pulse"
         label="关联键非空率（估算）"
@@ -874,8 +874,8 @@ onMounted(() => {
               :title="archiveOnly ? '开始病案核对' : '查找病案'"
               :description="archiveOnly ? '同一病案号可能对应多次住院，请核对上架号和主档 ID。' : undefined"
             >
-              <template v-if="archiveOnly && !searchLoading && !searchCompleted && !searchError" #actions>
-                <MrrIllustration variant="archive" class="archive-search-art" />
+              <template v-if="searchCompleted" #actions>
+                <span class="candidate-count" role="status">病案主档候选 {{ searchResults.length }} 条<span v-if="searchResults.length >= 20">（最多 20 条）</span></span>
               </template>
               <MrrFilterBar embedded labelled :focus-ring="false" :layout="archiveOnly ? 'inline' : 'grid'" class="archive-search-filter">
                 <div class="mrr-filter-field mrr-filter-field--code">
@@ -888,7 +888,11 @@ onMounted(() => {
                 </div>
                 <div class="mrr-filter-field mrr-filter-field--keyword">
                   <label for="relation-search-value">查询值</label>
-                  <el-input id="relation-search-value" ref="archiveSearchInput" v-model="searchValue" aria-label="病案查询值" clearable :placeholder="searchPrompt" @keyup.enter="searchArchives()" />
+                  <el-input id="relation-search-value" ref="archiveSearchInput" v-model="searchValue" aria-label="病案查询值" clearable :placeholder="searchPrompt" @keyup.enter="searchArchives()">
+                    <template #prefix>
+                      <FaIcon name="i-lucide:search" aria-hidden="true" />
+                    </template>
+                  </el-input>
                 </div>
                 <template #actions>
                   <MrrFilterActionButton type="primary" action="search" feedback="request" :pending="searchLoading" :busy="searchLoading" @click="searchArchives()">
@@ -896,48 +900,66 @@ onMounted(() => {
                   </MrrFilterActionButton>
                 </template>
               </MrrFilterBar>
-              <div v-if="archiveOnly && mockExamples.length && !searchLoading && !searchCompleted && !searchError" class="archive-examples" role="group" aria-label="合成演示病案">
-                <span>合成示例</span>
-                <el-button v-for="example in mockExamples" :key="example.bah" text @click="tryExample(example.bah)">
-                  {{ example.title }} · {{ example.bah }}
-                </el-button>
-              </div>
-            </MrrSectionCard>
-            <MrrSectionCard v-if="searchLoading || searchCompleted || searchError" body-padding="compact" title="病案主档候选" :description="searchCompleted ? `本次返回 ${searchResults.length} 条，最多 20 条` : undefined">
-              <AppLoading v-if="searchLoading" />
-              <AppError v-else-if="searchError" message="病案查询失败，请重试" @retry="searchArchives()" />
-              <AppEmpty v-else-if="!searchResults.length" size="compact" :description="searchCompleted ? '当前条件未找到病案主档' : '等待检索'">
-                <template v-if="archiveOnly" #detail>
-                  <el-button @click="focusSearch">
-                    返回检索
+              <div v-if="archiveOnly && !searchLoading && !searchCompleted && !searchError" class="archive-search-guide">
+                <MrrIllustration variant="archive" class="archive-search-art" />
+                <strong>输入编号查找病案</strong>
+                <p>同一病案号可能有多次住院。请根据上架号和主档 ID 选择本次记录。</p>
+                <div v-if="mockExamples.length" class="archive-examples" role="group" aria-label="合成演示病案">
+                  <span>合成示例</span>
+                  <el-button v-for="example in mockExamples" :key="example.bah" text @click="tryExample(example.bah)">
+                    {{ example.title }} · {{ example.bah }}
                   </el-button>
-                </template>
-              </AppEmpty>
-              <div v-else class="archive-candidates">
-                <button
-                  v-for="candidate in searchResults" :key="candidate.id"
-                  type="button" class="archive-candidate" :data-candidate-id="candidate.id"
-                  :aria-pressed="selectedArchive?.id === candidate.id"
-                  :aria-label="`查看病案主档 ${candidate.id} 的关系`"
-                  :aria-describedby="archiveOnly ? `archive-shelf-${candidate.id} archive-match-${candidate.id}` : undefined"
-                  @click="openArchive(candidate)"
-                >
-                  <span class="candidate-heading">
-                    <strong><template v-if="archiveOnly && candidate.bah">病案号 </template><span>{{ candidate.bah || '未记录病案号' }}</span></strong>
-                    <small>{{ archiveOnly ? '主档 ' : '' }}#{{ candidate.id }}</small>
-                  </span>
-                  <span v-if="archiveOnly" class="candidate-heading">
-                    <strong :id="`archive-shelf-${candidate.id}`">上架号 <span>{{ candidate.sjh || '—' }}</span></strong>
-                    <small>{{ candidate.scanCount ?? '未知' }} 张扫描</small>
-                  </span>
-                  <span>历史登记：{{ candidate.patientName || '未记录姓名' }} · {{ candidate.department || '—' }}</span>
-                  <small v-if="!archiveOnly">上架号 {{ candidate.sjh || '—' }} · {{ candidate.scanCount ?? '未知' }} 张扫描</small>
-                  <el-tag :id="archiveOnly ? `archive-match-${candidate.id}` : undefined" size="small" effect="plain" :type="candidate.matchType === 'EXACT' ? 'success' : 'warning'">
-                    {{ matchLabel(candidate.matchType) }}
-                  </el-tag>
-                  <FaIcon v-if="archiveOnly" name="i-lucide:chevron-right" aria-hidden="true" />
-                </button>
+                </div>
               </div>
+              <section v-if="searchLoading || searchCompleted || searchError" class="candidate-results" aria-label="病案主档候选">
+                <AppLoading v-if="searchLoading" />
+                <AppError v-else-if="searchError" message="病案查询失败，请重试" @retry="searchArchives()" />
+                <AppEmpty v-else-if="!searchResults.length" size="compact" :description="searchCompleted ? '当前条件未找到病案主档' : '等待检索'">
+                  <template v-if="archiveOnly" #detail>
+                    <el-button @click="focusSearch">
+                      返回检索
+                    </el-button>
+                  </template>
+                </AppEmpty>
+                <div v-else class="archive-candidates">
+                  <div v-if="archiveOnly" class="candidate-columns" aria-hidden="true">
+                    <span>病案号</span>
+                    <span>上架号</span>
+                    <span>主档 ID</span>
+                    <span>历史登记</span>
+                    <span>扫描张数</span>
+                    <span>匹配方式</span>
+                  </div>
+                  <button
+                    v-for="candidate in searchResults" :key="candidate.id"
+                    type="button" class="archive-candidate" :data-candidate-id="candidate.id"
+                    :aria-pressed="selectedArchive?.id === candidate.id"
+                    :aria-label="`查看病案主档 ${candidate.id} 的关系`"
+                    :aria-describedby="archiveOnly ? `archive-shelf-${candidate.id} archive-match-${candidate.id}` : undefined"
+                    @click="openArchive(candidate)"
+                  >
+                    <template v-if="archiveOnly">
+                      <strong><span class="candidate-label">病案号 </span><span>{{ candidate.bah || '未记录病案号' }}</span></strong>
+                      <strong :id="`archive-shelf-${candidate.id}`" class="candidate-shelf"><span class="candidate-label">上架号 </span><span>{{ candidate.sjh || '—' }}</span></strong>
+                      <span class="candidate-id"><span class="candidate-label">主档 </span>#{{ candidate.id }}</span>
+                      <span class="candidate-patient">{{ candidate.patientName || '未记录姓名' }} · {{ candidate.department || '—' }}</span>
+                      <span class="candidate-pages">{{ candidate.scanCount ?? '未知' }}<span class="candidate-label"> 张扫描</span></span>
+                    </template>
+                    <template v-else>
+                      <span class="candidate-heading">
+                        <strong>{{ candidate.bah || '未记录病案号' }}</strong>
+                        <small>#{{ candidate.id }}</small>
+                      </span>
+                      <span>历史登记：{{ candidate.patientName || '未记录姓名' }} · {{ candidate.department || '—' }}</span>
+                      <small>上架号 {{ candidate.sjh || '—' }} · {{ candidate.scanCount ?? '未知' }} 张扫描</small>
+                    </template>
+                    <el-tag :id="archiveOnly ? `archive-match-${candidate.id}` : undefined" class="candidate-match" size="small" effect="plain" :type="candidate.matchType === 'EXACT' ? 'success' : 'warning'">
+                      {{ matchLabel(candidate.matchType) }}
+                    </el-tag>
+                    <FaIcon v-if="archiveOnly" name="i-lucide:chevron-right" aria-hidden="true" />
+                  </button>
+                </div>
+              </section>
             </MrrSectionCard>
           </div>
 
@@ -967,7 +989,7 @@ onMounted(() => {
                       />
                     </div>
                     <p>
-                      <span v-if="relationDetail.observedAt">观察时间 {{ relationDetail.observedAt }}</span>
+                      <span v-if="relationDetail.observedAt">观察时间 {{ formatDateTime(relationDetail.observedAt) }}</span>
                       <span>病案号（BAH）：{{ relationDetail.archive.bah || '—' }}</span>
                       <span>上架号（SJH）：{{ relationDetail.archive.sjh || '—' }}</span>
                       <span v-if="!archiveOnly">登记科室：{{ relationDetail.archive.department || '—' }}</span>
@@ -1213,8 +1235,10 @@ onMounted(() => {
         <CensusWorkbench :active="activeTab === 'census'" @locate="locateCensusShelf" />
       </el-tab-pane>
       <el-tab-pane v-if="!archiveOnly && canRepair" label="修复工单" name="repairs">
-        <RepairOrderPanel v-if="activeTab === 'repairs'" />
-        <QualityCaseReview v-if="activeTab === 'repairs'" />
+        <div v-if="activeTab === 'repairs'" class="quality-stack">
+          <RepairOrderPanel />
+          <QualityCaseReview />
+        </div>
       </el-tab-pane>
       <el-tab-pane v-if="!archiveOnly" label="检查与异常" name="quality">
         <div class="quality-stack">
@@ -1473,6 +1497,10 @@ p {
 .workbench-tabs > :deep(.el-tabs__content) {
   padding-top: var(--mrr-space-4);
   overflow: visible;
+}
+
+.workbench-tabs--archive-only > :deep(.el-tabs__content) {
+  padding-top: 0;
 }
 
 .overview-stack,
@@ -1789,13 +1817,20 @@ p {
   }
 }
 
-.archive-search-card :deep(.mrr-section-card__header) {
-  flex-wrap: nowrap;
+.archive-standalone .archive-search-card :deep(.mrr-section-card__header) {
+  flex-flow: row wrap;
+  gap: var(--mrr-space-2);
+  align-items: center;
+}
+
+.archive-standalone .archive-search-card :deep(.mrr-section-card__actions) {
+  flex: none;
+  width: auto;
 }
 
 .archive-search-card :deep(.archive-search-art) {
-  width: 76px;
-  margin: 0;
+  width: 108px;
+  margin: 0 auto var(--mrr-space-1);
 }
 
 .archive-standalone .archive-search-filter .mrr-filter-field--keyword {
@@ -1810,31 +1845,79 @@ p {
   grid-template-columns: minmax(0, 1fr);
 }
 
-.archive-standalone .archive-examples {
-  justify-content: flex-start;
-  padding: var(--mrr-space-3) 0 0;
-  margin-top: 0;
-  border-top: 0;
+.archive-search-guide {
+  display: grid;
+  gap: var(--mrr-space-2);
+  justify-items: center;
+  padding: var(--mrr-space-6) 0;
+  text-align: center;
 }
 
-/* 候选列表按表格行排布，去掉逐条卡片边框，让主档号与上架号纵向对齐。 */
+.archive-search-guide p,
+.candidate-count {
+  margin: 0;
+  font-size: var(--mrr-font-size-sm);
+  line-height: 1.6;
+  color: var(--mrr-muted-foreground);
+}
+
+.archive-search-guide,
+.candidate-results {
+  padding-top: var(--mrr-space-4);
+  margin-top: var(--mrr-space-4);
+  border-top: 1px solid var(--mrr-border);
+}
+
+.archive-standalone .candidate-results {
+  padding-top: 0;
+  border: 0;
+}
+
 .archive-standalone .archive-candidates {
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
-  max-height: none;
-  margin: calc(-1 * var(--mrr-space-3));
+  max-height: min(44vh, 480px);
+}
+
+.archive-standalone .archive-candidate,
+.candidate-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr 0.9fr 2fr 0.8fr 1fr 16px;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  padding: var(--mrr-space-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.candidate-columns {
+  position: sticky;
+  top: 0;
+  z-index: var(--mrr-z-sticky);
+  min-height: var(--mrr-table-header-height);
+  padding-block: var(--mrr-space-2);
+  font-size: var(--mrr-font-size-sm);
+  font-weight: 600;
+  color: var(--mrr-muted-foreground);
+  background: var(--mrr-muted);
+  box-shadow: 0 -1px var(--mrr-muted);
 }
 
 .archive-standalone .archive-candidate {
-  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.6fr) 100px 20px;
-  gap: var(--mrr-space-2);
-  align-items: center;
-  padding: var(--mrr-space-3) var(--mrr-card-inset);
-  font-variant-numeric: tabular-nums;
+  font-size: var(--mrr-font-size-md);
+  scroll-margin-top: var(--mrr-table-header-height);
   background: transparent;
   border: 0;
   border-bottom: 1px solid var(--mrr-border);
   border-radius: 0;
+}
+
+.archive-standalone .archive-candidate > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.archive-standalone .archive-candidate:nth-of-type(even) {
+  background: var(--mrr-table-stripe-bg);
 }
 
 .archive-standalone .archive-candidate:last-child {
@@ -1851,23 +1934,20 @@ p {
   border-color: var(--mrr-border);
 }
 
-.archive-standalone .candidate-heading {
-  flex-direction: column;
-  gap: var(--mrr-space-1);
-}
-
-.archive-standalone .candidate-heading strong {
-  font-size: var(--mrr-font-size-md);
-  color: var(--mrr-foreground);
-}
-
-.archive-standalone .candidate-heading strong span {
-  display: inline-block;
-  max-width: 100%;
-}
-
-.archive-standalone .candidate-heading small {
+.candidate-id,
+.candidate-label {
   font-size: var(--mrr-font-size-sm);
+  color: var(--mrr-muted-foreground);
+}
+
+@media (min-width: 961px) {
+  .candidate-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 .archive-review-notices,
@@ -1882,8 +1962,11 @@ p {
 }
 
 .archive-review-notices {
-  padding-inline: var(--mrr-space-3);
+  padding: var(--mrr-space-2) var(--mrr-space-3);
+  line-height: 1.6;
   color: var(--mrr-tone-warning-ink);
+  background: var(--mrr-tone-warning-soft);
+  border-radius: var(--mrr-radius-md);
 }
 
 .archive-review-notices > span {
@@ -2026,36 +2109,44 @@ p {
   background: transparent;
 }
 
-@media (max-width: 640px) {
-  .archive-search-card :deep(.el-card__header) {
-    position: relative;
-  }
-
-  .archive-search-card :deep(.mrr-section-card__heading) {
-    padding-right: 64px;
-  }
-
-  .archive-search-card :deep(.mrr-section-card__actions) {
-    position: absolute;
-    top: var(--mrr-space-3);
-    right: var(--mrr-card-inset-compact);
-    width: auto;
-  }
-}
-
-@media (max-width: 760px) {
-  .archive-search-card :deep(.archive-search-art) {
-    width: 56px;
-  }
-
-  .archive-standalone .archive-candidate {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
+@media (max-width: 960px) {
+  .candidate-columns,
   .archive-standalone .archive-candidate > :last-child {
     display: none;
   }
 
+  .archive-standalone .archive-candidate {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.45fr) minmax(0, 0.55fr);
+    scroll-margin-top: 0;
+  }
+
+  .candidate-shelf {
+    grid-column: 2 / -1;
+  }
+
+  .candidate-id {
+    grid-column: 1;
+  }
+
+  .candidate-pages {
+    grid-row: 2;
+    grid-column: 3;
+    justify-self: end;
+  }
+
+  .candidate-patient {
+    grid-row: 2;
+    grid-column: 1 / 3;
+  }
+
+  .archive-standalone .candidate-match {
+    grid-row: 3;
+    grid-column: 2 / -1;
+    justify-self: end;
+  }
+}
+
+@media (max-width: 760px) {
   .archive-standalone .page-review,
   .archive-standalone .relation-count-grid {
     column-gap: var(--mrr-space-3);

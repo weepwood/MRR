@@ -32,26 +32,30 @@ function relationStatusLabel(status: RelationCoverage['status']) {
 </script>
 
 <template>
-  <MrrSectionCard class="relation-card">
-    <div class="relation-card__header">
-      <div>
-        <strong>{{ relation.label }}</strong>
-        <code>{{ relation.tableName }}</code>
-      </div>
+  <MrrSectionCard
+    class="relation-card"
+    :title="relation.label"
+    :description="`数据表 ${relation.tableName} · ${relation.relation} · 来源 ${relation.source}`"
+  >
+    <template #actions>
       <MrrStatusTag v-if="coverageDisplay.percentage == null && relation.status !== 'LEGACY'" label="未知" tone="neutral" />
       <MrrStatusTag v-else :label="relationStatusLabel(relation.status)" :title="relation.status" :tone="relationTagType(relation.status)" />
-    </div>
-    <p>{{ relation.relation }}</p>
+    </template>
     <div class="coverage-row">
       <strong>{{ coverageDisplay.label }}</strong>
-      <span v-if="relation.estimated && coverageDisplay.percentage != null">非空率估算，未核实孤立或冲突</span>
+      <el-progress
+        v-if="coverageDisplay.percentage != null"
+        :percentage="coverageDisplay.percentage"
+        :stroke-width="6"
+        :show-text="false"
+      />
     </div>
-    <el-progress
-      v-if="coverageDisplay.percentage != null"
-      :percentage="coverageDisplay.percentage"
-      :stroke-width="8"
-      :show-text="false"
-    />
+    <p v-if="relation.estimated && coverageDisplay.percentage != null">
+      非空率估算，未核实孤立或冲突
+    </p>
+    <p v-else-if="relation.source === 'PATIENT_LINK_NOT_MEASURED'">
+      患者关联尚未统计
+    </p>
     <dl>
       <div>
         <dt>总数</dt>
@@ -68,31 +72,32 @@ function relationStatusLabel(status: RelationCoverage['status']) {
         </dd>
       </div>
     </dl>
-    <small class="relation-card__provenance">来源：{{ relation.source }} · 统计时间：{{ formatDateTime(relation.analyzedAt) }}</small>
+    <small class="relation-card__provenance">统计时间 {{ formatDateTime(relation.analyzedAt) }}</small>
   </MrrSectionCard>
 </template>
 
 <style scoped>
-.relation-card__header,
+.relation-card :deep(.mrr-section-card__header) {
+  flex-flow: row wrap;
+  gap: var(--mrr-space-2);
+  align-items: center;
+}
+
+.relation-card :deep(.mrr-section-card__actions) {
+  flex: none;
+  width: auto;
+}
+
 .coverage-row {
   display: flex;
-  flex-wrap: wrap;
   gap: var(--mrr-space-3);
   align-items: center;
-  justify-content: space-between;
-}
-
-.relation-card__header > div {
-  display: grid;
-  flex: 1 1 auto;
-  gap: var(--mrr-space-1);
   min-width: 0;
-  overflow-wrap: anywhere;
 }
 
-.relation-card code {
-  font-size: var(--mrr-font-size-xs);
-  color: var(--mrr-muted-foreground);
+.coverage-row :deep(.el-progress) {
+  flex: 1;
+  min-width: 0;
 }
 
 .relation-card p {
@@ -111,9 +116,9 @@ function relationStatusLabel(status: RelationCoverage['status']) {
 
 .relation-card dl {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 96px), 1fr));
-  gap: var(--mrr-space-3);
-  padding: var(--mrr-space-2) 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--mrr-space-1);
+  padding: var(--mrr-space-3) 0;
   margin: var(--mrr-space-2) 0;
   border-top: 1px solid var(--mrr-border);
   border-bottom: 1px solid var(--mrr-border);

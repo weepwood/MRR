@@ -131,3 +131,40 @@ test('只读双权限的合成病案示例使用真实 Mock 链路，统计和�
   await expect(page.getByRole('textbox', { name: '病案查询值' })).toHaveValue('')
   await expect(page.getByText('病案主档 #1', { exact: true })).toHaveCount(0)
 })
+
+test('多次住院共用检索面板，窄屏保留编号、匹配方式与键盘定位', async ({ page }) => {
+  const data = Array.from({ length: 20 }, (_, index) => ({
+    id: index + 1,
+    bah: '26070000',
+    sjh: String(90000001 + index),
+    patientName: '合成登记',
+    department: '合成科室',
+    scanCount: index,
+    matchType: 'EXACT',
+  }))
+  await page.route('**/api/v1/system/data-relations/archives/search?*', route => route.fulfill({ json: { code: 200, data } }))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/archive-workbench')
+  const panel = page.locator('.archive-search-card')
+  const search = panel.getByRole('textbox', { name: '病案查询值' })
+  await expect(panel.getByText('输入编号查找病案')).toBeVisible()
+  await search.fill('26070000')
+  await search.press('Enter')
+  await expect(panel.getByRole('status')).toContainText('20 条')
+  const rows = panel.locator('.archive-candidate')
+  await expect(rows).toHaveCount(20)
+  await expect(panel.locator('.candidate-columns')).toBeVisible()
+  await rows.last().focus()
+  await expect(rows.last()).toBeInViewport()
+  await expect(panel.locator('.candidate-columns')).toBeInViewport()
+  for (const width of [768, 390, 320]) {
+    await page.setViewportSize({ width, height: 850 })
+    await expect(panel.locator('.candidate-columns')).toBeHidden()
+    await expect(rows.last()).toHaveAccessibleDescription(/上架号\s*90000020.*精确匹配/)
+    await expect.poll(() => rows.last().evaluate(row => row.scrollWidth <= row.clientWidth + 1)).toBe(true)
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
+  }
+  await search.clear()
+  await expect(rows).toHaveCount(0)
+  await expect(panel.getByText('输入编号查找病案')).toBeVisible()
+})

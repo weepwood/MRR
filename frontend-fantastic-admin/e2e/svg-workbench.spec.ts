@@ -16,6 +16,8 @@ for (const [palette, theme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'lig
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: 900 })
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1)
+        // 侧栏收起与筛选栏换行会在视口变化后分帧完成。
+        await expect(art(variant)).toBeInViewport({ ratio: 1 })
         const box = (await art(variant).boundingBox())!
         expect(box.width).toBeGreaterThan(20)
         expect(box.x).toBeGreaterThanOrEqual(0)

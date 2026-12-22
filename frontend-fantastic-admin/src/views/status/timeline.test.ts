@@ -82,7 +82,8 @@ describe('incident range in the history dialog', () => {
     expect(formatIncidentRange({ ...outage, startedAt: '2026-05-14T23:58:00' }, date)).toBe('2026-05-14 23:58:00 至 2026-05-15 00:02:00')
   })
   it('distinguishes ongoing events from missing timestamps', () => {
-    expect(formatIncidentRange({ ...outage, endedAt: null, ongoing: true }, date)).toBe('2026-05-15 00:01:38 至 仍在持续')
+    expect(formatIncidentRange({ ...outage, endedAt: null, ongoing: true }, date)).toBe('00:01:38 至今')
+    expect(formatIncidentRange({ ...outage, endedAt: null, ongoing: true }, '2026-05-16')).toBe('2026-05-15 00:01:38 至今')
     expect(formatIncidentRange({ ...outage, startedAt: '', endedAt: null }, date)).toBe('暂无数据 至 暂无数据')
   })
 })

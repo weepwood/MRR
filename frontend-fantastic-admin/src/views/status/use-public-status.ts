@@ -100,17 +100,19 @@ export function usePublicStatus() {
   const outages = computed(() => timeline.value.runs.filter(run => run.status === 'DOWN'))
   const lastSample = computed(() => timeline.value.runs.filter(run => run.status !== 'NO_DATA').at(-1))
   const historyOpen = ref(false)
-  type StatusEvent = ReturnType<typeof buildEventRows>[number]
+  const eventGroups = computed(() => {
+    const groups = new Map<string, typeof eventRows.value>()
+    for (const row of eventRows.value) {
+      const date = selectedDate.value ?? (Number.isFinite(row.at) ? dayjs(row.at).format('YYYY-MM-DD') : '日期未知')
+      const rows = groups.get(date)
+      if (rows) { rows.push(row) }
+      else { groups.set(date, [row]) }
+    }
+    const dates = new Set(daily.value.map(item => item.date))
+    return Array.from(groups, ([date, rows]) => ({ date, rows, canOpen: !selectedDate.value && dates.has(date) }))
+  })
 
-  function eventDay(row: StatusEvent) {
-    if (row.source !== 'record' || !row.incident.startedAt) { return null }
-    const date = dayjs(row.incident.startedAt).format('YYYY-MM-DD')
-    return date !== detailDate.value && daily.value.some(item => item.date === date) ? date : null
-  }
-
-  function revealEventDay(row: StatusEvent) {
-    const date = eventDay(row)
-    if (!date) { return }
+  function revealEventDay(date: string) {
     historyOpen.value = false
     void selectDay(date)
   }
@@ -318,11 +320,10 @@ export function usePublicStatus() {
     detailDate,
     timeline,
     currentState,
-    eventRows,
+    eventGroups,
     outages,
     lastSample,
     historyOpen,
-    eventDay,
     revealEventDay,
     statusCopy,
     uptimeText,

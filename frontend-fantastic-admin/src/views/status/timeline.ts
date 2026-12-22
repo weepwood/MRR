@@ -93,8 +93,9 @@ export function formatIncidentRange(incident: SystemStatusIncident, selectedDate
   const sameDay = hasStart && hasEnd && !incident.ongoing && start.isSame(end, 'day')
   const full = 'YYYY-MM-DD HH:mm:ss'
   const time = 'HH:mm:ss'
-  const from = hasStart ? start.format(sameDay && selectedDate === start.format('YYYY-MM-DD') ? time : full) : '暂无数据'
-  if (incident.ongoing) { return `${from} 至 仍在持续` }
+  const dateInHeading = (sameDay || incident.ongoing) && selectedDate === start.format('YYYY-MM-DD')
+  const from = hasStart ? start.format(dateInHeading ? time : full) : '暂无数据'
+  if (incident.ongoing) { return hasStart ? `${from} 至今` : '开始时间未知，仍在持续' }
   const to = hasEnd ? end.format(sameDay ? time : full) : '暂无数据'
   return `${from} 至 ${to}`
 }

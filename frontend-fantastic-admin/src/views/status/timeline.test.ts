@@ -1,6 +1,6 @@
 import type { SystemStatusIncident } from '@/api/modules/system-status'
 import { describe, expect, it } from 'vitest'
-import { buildEventRows, buildTimeline, DAY_MINUTES, eventTrackRange, minuteLabel, overlapsRun } from './timeline'
+import { buildEventRows, buildTimeline, DAY_MINUTES, formatIncidentRange, minuteLabel, overlapsRun } from './timeline'
 
 const date = '2026-05-15'
 
@@ -66,7 +66,7 @@ describe('unified availability rows', () => {
   })
 })
 
-describe('event position on the daily axis', () => {
+describe('incident range in the history dialog', () => {
   const outage: SystemStatusIncident = {
     startedAt: '2026-05-15T00:01:38',
     endedAt: '2026-05-15T00:02:00',
@@ -74,18 +74,15 @@ describe('event position on the daily axis', () => {
     durationSeconds: 22,
     ongoing: false,
   }
-  it('keeps sub-minute start and end positions', () => {
-    const span = eventTrackRange(outage, date)
-    expect(span?.start).toBeCloseTo(98 / 60)
-    expect(span?.end).toBe(2)
+  it('keeps seconds and prints the date only when absent from the heading', () => {
+    expect(formatIncidentRange(outage, date)).toBe('00:01:38 至 00:02:00')
+    expect(formatIncidentRange(outage, null)).toBe('2026-05-15 00:01:38 至 00:02:00')
   })
-  it('clips cross-day and ongoing records without painting future minutes', () => {
-    expect(eventTrackRange({ ...outage, startedAt: '2026-05-14T23:58:00' }, date)).toEqual({ start: 0, end: 2 })
-    const now = new Date('2026-05-15T00:03:00').valueOf()
-    expect(eventTrackRange({ ...outage, endedAt: null, ongoing: true }, date, now)?.end).toBe(3)
+  it('keeps both dates across midnight', () => {
+    expect(formatIncidentRange({ ...outage, startedAt: '2026-05-14T23:58:00' }, date)).toBe('2026-05-14 23:58:00 至 2026-05-15 00:02:00')
   })
-  it('does not position an event on a date it never touched', () => {
-    expect(eventTrackRange(outage, '2026-05-16')).toBeNull()
-    expect(eventTrackRange({ ...outage, startedAt: '' }, date)).toBeNull()
+  it('distinguishes ongoing events from missing timestamps', () => {
+    expect(formatIncidentRange({ ...outage, endedAt: null, ongoing: true }, date)).toBe('2026-05-15 00:01:38 至 仍在持续')
+    expect(formatIncidentRange({ ...outage, startedAt: '', endedAt: null }, date)).toBe('暂无数据 至 暂无数据')
   })
 })

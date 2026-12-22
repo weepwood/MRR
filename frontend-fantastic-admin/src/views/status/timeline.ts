@@ -85,13 +85,16 @@ export function buildEventRows(date: string, runs: MinuteRun[], incidents: Syste
   return rows.sort((a, b) => b.at - a.at)
 }
 
-/** Represent a recorded event within the displayed day, without rounding its duration. */
-export function eventTrackRange(incident: SystemStatusIncident, date: string, now = Date.now()) {
-  if (!incident.startedAt || (!incident.endedAt && !incident.ongoing)) { return null }
-  const midnight = dayjs(date).startOf('day').valueOf()
-  const from = dayjs(incident.startedAt).valueOf()
-  const to = incident.ongoing ? now : dayjs(incident.endedAt).valueOf()
-  const start = Math.max(0, (from - midnight) / 60_000)
-  const end = Math.min(DAY_MINUTES, (to - midnight) / 60_000)
-  return Number.isFinite(start) && Number.isFinite(end) && end > start ? { start, end } : null
+export function formatIncidentRange(incident: SystemStatusIncident, selectedDate: string | null) {
+  const start = dayjs(incident.startedAt)
+  const end = dayjs(incident.endedAt)
+  const hasStart = Boolean(incident.startedAt) && start.isValid()
+  const hasEnd = Boolean(incident.endedAt) && end.isValid()
+  const sameDay = hasStart && hasEnd && !incident.ongoing && start.isSame(end, 'day')
+  const full = 'YYYY-MM-DD HH:mm:ss'
+  const time = 'HH:mm:ss'
+  const from = hasStart ? start.format(sameDay && selectedDate === start.format('YYYY-MM-DD') ? time : full) : '暂无数据'
+  if (incident.ongoing) { return `${from} 至 仍在持续` }
+  const to = hasEnd ? end.format(sameDay ? time : full) : '暂无数据'
+  return `${from} 至 ${to}`
 }

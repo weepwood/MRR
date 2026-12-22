@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-test('监控完整状态页打开同一条时间轴，预览日期复用已取得的样本', async ({ page, context }) => {
+test('监控完整状态页打开当日采样摘要，预览日期复用已取得的样本', async ({ page, context }) => {
   let minuteReads = 0
   await context.route(/\/api\/v1\/public\/status\/minutes(?:\?|$)/, async (route) => {
     minuteReads++
@@ -15,8 +15,8 @@ test('监控完整状态页打开同一条时间轴，预览日期复用已取�
   const status = await statusTab
   await expect(status).toHaveURL(/\/status$/)
   await expect(status.locator('.day-cell')).toHaveCount(90)
-  await expect(status.locator('.availability-track svg')).toBeVisible()
-  await expect(status.locator('.hour-tick')).toHaveCount(25)
+  await expect(status.locator('.day-samples')).toBeVisible()
+  await expect(status.locator('.hour-tick')).toHaveCount(0)
   await expect(status.locator('.minute-cell, .minute-toggle, .availability-chart-card')).toHaveCount(0)
   await status.locator('.day-cell').first().focus()
   await expect(status.locator('.day-tooltip')).toBeVisible()

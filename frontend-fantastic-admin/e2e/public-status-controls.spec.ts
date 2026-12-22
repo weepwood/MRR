@@ -76,7 +76,7 @@ test('公开状态页按日期查看明细，键盘预览不请求，切换失�
       const track = el.querySelector('.availability-track svg')!.getBoundingClientRect()
       const day = el.querySelector('.day-cell')!.getBoundingClientRect()
       const blocks = [el, ...el.querySelectorAll('.daily-track, .track-axis, .state-panel, .incidents-card')]
-      return Math.abs(day.width - day.height) <= 1 && ticks.length === 25 && ticks.every((box, index) => Math.abs(box.left - track.left - index * track.width / 24) < 1)
+      return day.height >= 24 && day.width > 0 && day.height > day.width && ticks.length === 25 && ticks.every((box, index) => Math.abs(box.left - track.left - index * track.width / 24) < 1)
         && labels.length === (window.innerWidth <= 560 ? 5 : 9)
         && labels.every((box, index) => index === 0 || box.left >= labels[index - 1]!.right)
         && blocks.every(node => node.scrollWidth <= node.clientWidth + 1)
@@ -164,7 +164,10 @@ test('异常事件和轨道双向定位，刻度标签保持单行', async ({ pa
   await expect(section.locator('.track-selected')).toHaveAttribute('width', '15')
   await button.press('Enter')
   await expect(section.locator('.track-selected')).toHaveCount(0)
+  await page.getByRole('button', { name: '收起事件记录' }).click()
+  await expect(row).toBeHidden()
   await outage.click()
+  await expect(row).toBeVisible()
   await expect(button).toBeFocused()
   await expect(button).toHaveAttribute('aria-pressed', 'true')
   expect(reads).toBe(2)
@@ -301,7 +304,7 @@ test.describe('公开状态页分区刷新', () => {
   })
 })
 
-test('日历与事件局部失败不遮挡摘要，刷新恢复后可逐日查看', async ({ page }) => {
+test('每日记录与事件局部失败不遮挡摘要，刷新恢复后可逐日查看', async ({ page }) => {
   let failed = true
   await page.route(/\/api\/v1\/public\/status\/(daily|incidents)\?/, async (route) => {
     if (failed) { return route.fulfill({ status: 503 }) }
@@ -309,7 +312,7 @@ test('日历与事件局部失败不遮挡摘要，刷新恢复后可逐日查�
   })
   await page.goto('/status')
   await expect(page.getByText('所有服务正常运行', { exact: true })).toBeVisible()
-  await expect(page.getByText(/运行日历暂时无法读取/)).toBeVisible()
+  await expect(page.getByText(/每日记录暂时无法读取/)).toBeVisible()
   await expect(page.getByText(/异常事件读取失败/)).toBeVisible()
   await expect(page.getByText('没有异常事件记录')).toHaveCount(0)
   const refresh = page.getByRole('button', { name: '刷新状态' })
@@ -328,23 +331,34 @@ test('日历与事件局部失败不遮挡摘要，刷新恢复后可逐日查�
   await expect(days.first()).toHaveAttribute('aria-pressed', 'true')
   failed = true
   await refresh.click()
-  await expect(page.getByText(/运行日历刷新失败/)).toBeVisible()
+  await expect(page.getByText(/每日记录刷新失败/)).toBeVisible()
   await expect(days.first()).toHaveAttribute('aria-pressed', 'true')
 })
 
-test('桌面日历同日号按月对齐，窄屏月份标记不换行', async ({ page }) => {
+test('90 天色条在桌面连续排列，窄屏按 30 天换行并支持跨行导航', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/status')
   const days = page.locator('.day-cell')
   await expect(days).toHaveCount(90)
-  await expect(page.locator('.month-label').first()).toBeVisible()
-  const starts = days.filter({ has: page.locator('.month-start') })
-  const first = starts.first()
-  await first.focus()
-  await first.press('ArrowDown')
-  await expect(starts.nth(1)).toBeFocused()
-  expect((await first.boundingBox())!.x).toBeCloseTo((await starts.nth(1).boundingBox())!.x, 0)
+  const rows = () => days.evaluateAll(nodes => new Set(nodes.map(node => node.getBoundingClientRect().top)).size)
+  await expect.poll(rows).toBe(1)
   await page.setViewportSize({ width: 320, height: 844 })
-  await expect(page.locator('.month-label').first()).toBeHidden()
-  await expect.poll(() => page.locator('.month-start').evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1))).toBe(true)
+  await expect.poll(rows).toBe(3)
+  await days.first().press('ArrowDown')
+  await expect(days.nth(30)).toBeFocused()
+  await days.nth(30).press('ArrowUp')
+  await expect(days.first()).toBeFocused()
+})
+
+test('正常时历史事件可按需展开，选择异常日后自动显示对应记录', async ({ page }) => {
+  await page.goto('/status')
+  await expect(page.locator('.day-cell')).toHaveCount(90)
+  const events = page.locator('#status-incidents')
+  await expect(events).toBeHidden()
+  await page.getByRole('button', { name: '查看历史事件' }).click()
+  await expect(events).toBeVisible()
+  await page.getByRole('button', { name: '收起事件记录' }).click()
+  await expect(events).toBeHidden()
+  await page.locator('.day-cell.is-down').first().click()
+  await expect(events.locator('.incident-row')).toBeVisible()
 })

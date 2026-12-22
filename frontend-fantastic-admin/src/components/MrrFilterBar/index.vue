@@ -188,7 +188,7 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
       </div>
     </div>
     <p v-if="showSummary" class="mrr-filter-bar__summary" role="status">
-      列表已应用 {{ props.appliedAdvancedCount }} 项高级条件<span v-if="props.advancedDirty"> · 当前高级条件与列表结果不同</span>
+      列表已应用 {{ props.appliedAdvancedCount }} 项高级条件<slot name="summary" /><span v-if="props.advancedDirty"> · 当前高级条件与列表结果不同</span>
     </p>
   </div>
 </template>
@@ -307,6 +307,7 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
   font-size: var(--mrr-font-size-xs);
   line-height: var(--mrr-line-height-label);
   color: var(--mrr-muted-foreground);
+  overflow-wrap: anywhere;
 }
 
 /*

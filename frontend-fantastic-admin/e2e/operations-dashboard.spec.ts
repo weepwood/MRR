@@ -790,3 +790,11 @@ test('窄屏按需打开运行历史，键盘可收起，异常提示始终可�
   await expect(page.getByRole('button', { name: '展开历史与网关详情' })).toHaveAttribute('aria-expanded', 'false')
   await expect(page.getByText('待处理问题', { exact: true })).toBeVisible()
 })
+
+test('堆内存未采集时不展示零负载进度', async ({ page }) => {
+  const data = snapshot('READ_WRITE')
+  await page.route(overviewUrl, route => route.fulfill({ json: { code: 200, data: { ...data, runtime: { ...data.runtime, heapUsedBytes: null } } } }))
+  await page.goto('/operations-center')
+  await expect(page.locator('.runtime-facts')).toContainText('未知 /')
+  await expect(page.getByLabel('JVM 堆内存使用率')).toHaveCount(0)
+})

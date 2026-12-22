@@ -60,29 +60,46 @@
     </select>
 
     <select id="findWithConditionAndPagination" resultType="com.zjcxph.imgapi.entity.Statistics">
-        SELECT * FROM mr_statistics
-        <include refid="statisticsFilters"/>
-        ORDER BY
         <choose>
-            <when test="sortBy == 'bah'">bah</when>
-            <when test="sortBy == 'cid'">cid</when>
-            <when test="sortBy == 'openerNo'">openerno</when>
-            <when test="sortBy == 'date'">REPLACE(date, '/', '-')</when>
-            <when test="sortBy == 'type'">type</when>
-            <when test="sortBy == 'pages'">pages</when>
-            <when test="sortBy == 'sjh'">sjh</when>
-            <when test="sortBy == 'patientName'">patientname</when>
-            <when test="sortBy == 'inpatientDepartment'">inpatientdepartment</when>
-            <when test="sortBy == 'patientId'">patientid</when>
-            <when test="sortBy == 'dischargeDate'">REPLACE(dischargedate, '/', '-')</when>
-            <otherwise>REPLACE(date, '/', '-')</otherwise>
+            <!-- 深分页先定位本页主键，避免为跳过的记录读取整行。外层显式恢复稳定顺序。 -->
+            <when test="offset >= 10000 and sortBy == 'date' and sortOrder == 'desc'">
+                SELECT detail.*
+                FROM (
+                    SELECT id, REPLACE(date, '/', '-') AS day_key, bah
+                    FROM mr_statistics
+                    <include refid="statisticsFilters"/>
+                    ORDER BY day_key DESC, bah ASC, id ASC
+                    LIMIT #{limit} OFFSET #{offset}
+                ) page_keys
+                JOIN mr_statistics detail ON detail.id = page_keys.id
+                ORDER BY page_keys.day_key DESC, page_keys.bah ASC, page_keys.id ASC
+            </when>
+            <otherwise>
+                SELECT * FROM mr_statistics
+                <include refid="statisticsFilters"/>
+                ORDER BY
+                <choose>
+                    <when test="sortBy == 'bah'">bah</when>
+                    <when test="sortBy == 'cid'">cid</when>
+                    <when test="sortBy == 'openerNo'">openerno</when>
+                    <when test="sortBy == 'date'">REPLACE(date, '/', '-')</when>
+                    <when test="sortBy == 'type'">type</when>
+                    <when test="sortBy == 'pages'">pages</when>
+                    <when test="sortBy == 'sjh'">sjh</when>
+                    <when test="sortBy == 'patientName'">patientname</when>
+                    <when test="sortBy == 'inpatientDepartment'">inpatientdepartment</when>
+                    <when test="sortBy == 'patientId'">patientid</when>
+                    <when test="sortBy == 'dischargeDate'">REPLACE(dischargedate, '/', '-')</when>
+                    <otherwise>REPLACE(date, '/', '-')</otherwise>
+                </choose>
+                <choose>
+                    <when test="sortOrder == 'asc'">ASC</when>
+                    <otherwise>DESC</otherwise>
+                </choose>
+                , bah ASC, id ASC
+                LIMIT #{limit} OFFSET #{offset}
+            </otherwise>
         </choose>
-        <choose>
-            <when test="sortOrder == 'asc'">ASC</when>
-            <otherwise>DESC</otherwise>
-        </choose>
-        , bah ASC, id ASC
-        LIMIT #{limit} OFFSET #{offset}
     </select>
 
     <!-- 根据条件统计总数 -->

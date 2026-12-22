@@ -105,19 +105,17 @@ public class PatientAnalyticsService {
                        archive_count, archive_numbers, first_admission_date, last_admission_date
                 from all_groups
                 where match_type = 'IDCARD' or ?
-                order by sort_order, archive_count desc, patient_name
+                order by sort_order, archive_count desc, patient_name, idcard
                 limit ? offset ?
                 """;
         return jdbcTemplate.query(sql, (resultSet, rowNum) -> mapMultiRecordGroup(resultSet), includeSuspected, size, offset);
     }
 
     public long countMultiRecordGroups(boolean includeSuspected) {
-        String sql = multiRecordGroupCte() + """
-                select count(*)
-                from all_groups
-                where match_type = 'IDCARD' or ?
-                """;
-        return count(sql, includeSuspected);
+        if (!includeSuspected) {
+            return countConfirmedGroups();
+        }
+        return count("select count(*) from (" + CONFIRMED_KEYS + " union all " + SUSPECTED_KEYS + ") groups");
     }
 
     private List<PatientAnalyticsSummary.DateCount> loadDateCounts(
@@ -172,33 +170,32 @@ public class PatientAnalyticsService {
         ), startDate, endDate);
     }
 
+    // 先按证件号和病案号确定多病案分组，再为命中行拼接姓名和病案号列表。
+    private static final String CONFIRMED_KEYS = """
+            select btrim(idcard) as card
+            from mr_patient
+            where nullif(btrim(idcard), '') is not null
+              and nullif(btrim(bah), '') is not null
+            group by btrim(idcard)
+            having count(distinct btrim(bah)) > 1
+            """;
+
     private long countConfirmedGroups() {
-        return count("""
-                select count(*)
-                from (
-                    select btrim(idcard)
-                    from mr_patient
-                    where nullif(btrim(idcard), '') is not null
-                      and nullif(btrim(bah), '') is not null
-                    group by btrim(idcard)
-                    having count(distinct btrim(bah)) > 1
-                ) confirmed_groups
-                """);
+        return count("select count(*) from (" + CONFIRMED_KEYS + ") confirmed_groups");
     }
 
+    private static final String SUSPECTED_KEYS = """
+            select lower(btrim(name))
+            from mr_patient
+            where nullif(btrim(idcard), '') is null
+              and nullif(btrim(name), '') is not null
+              and nullif(btrim(bah), '') is not null
+            group by lower(btrim(name))
+            having count(distinct btrim(bah)) > 1
+            """;
+
     private long countSuspectedGroups() {
-        return count("""
-                select count(*)
-                from (
-                    select lower(btrim(name))
-                    from mr_patient
-                    where nullif(btrim(idcard), '') is null
-                      and nullif(btrim(name), '') is not null
-                      and nullif(btrim(bah), '') is not null
-                    group by lower(btrim(name))
-                    having count(distinct btrim(bah)) > 1
-                ) suspected_groups
-                """);
+        return count("select count(*) from (" + SUSPECTED_KEYS + ") suspected_groups");
     }
 
     private String multiRecordGroupCte() {
@@ -222,8 +219,8 @@ public class PatientAnalyticsService {
                     from mr_patient
                     where nullif(btrim(idcard), '') is not null
                       and nullif(btrim(bah), '') is not null
+                      and btrim(idcard) in (%s)
                     group by btrim(idcard)
-                    having count(distinct btrim(bah)) > 1
                 ),
                 suspected_groups as (
                     select
@@ -252,6 +249,7 @@ public class PatientAnalyticsService {
                 """.formatted(
                 EVENT_DATE_EXPRESSION,
                 EVENT_DATE_EXPRESSION,
+                CONFIRMED_KEYS,
                 EVENT_DATE_EXPRESSION,
                 EVENT_DATE_EXPRESSION
         );

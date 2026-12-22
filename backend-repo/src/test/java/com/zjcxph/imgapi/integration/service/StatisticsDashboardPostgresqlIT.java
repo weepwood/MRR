@@ -24,6 +24,26 @@ class StatisticsDashboardPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired StatisticsMapper mapper;
     @Autowired JdbcTemplate jdbc;
 
+    @Test void deepDatePageKeepsFiltersTiesAndLastPartialPage() {
+        jdbc.execute("TRUNCATE TABLE app.mr_statistics RESTART IDENTITY CASCADE");
+        jdbc.update("""
+                insert into app.mr_statistics(bah, pages, date, type)
+                select (i % 100)::text, i, case when i % 2 = 0 then '2025/01/01' else '2025-01-01' end,
+                       case when i <= 10003 then 'included' else 'excluded' end
+                from generate_series(1, 10100) i
+                """);
+        var expected = jdbc.queryForList("""
+                select id from app.mr_statistics where type = 'included'
+                order by replace(date, '/', '-') desc, bah, id offset 10000 limit 10
+                """, Long.class);
+        assertThat(expected).hasSize(3);
+        assertThat(mapper.findWithConditionAndPagination(10000, 10, null, null, null,
+                "included", "2025-01-01", "2025-01-01", "date", "desc"))
+                .extracting(row -> row.getId()).containsExactlyElementsOf(expected);
+        assertThat(mapper.findWithConditionAndPagination(10010, 10, null, null, null,
+                "included", null, null, "date", "desc")).isEmpty();
+    }
+
     @Test void keywordFindsBothEncountersAndNarrowsByShelfAcrossExports() throws Exception {
         jdbc.execute("TRUNCATE TABLE app.mr_statistics RESTART IDENTITY CASCADE");
         jdbc.update("""

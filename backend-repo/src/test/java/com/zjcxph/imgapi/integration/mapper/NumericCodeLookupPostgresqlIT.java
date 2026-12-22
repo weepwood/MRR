@@ -77,6 +77,15 @@ class NumericCodeLookupPostgresqlIT extends PostgresqlIntegrationTestSupport {
         jdbc.update("INSERT INTO app.mr_statistics(bah,sjh,date,pages) VALUES (?, ?, ?, 1)",
                 "00062741", "62741-C", "2026-01-01");
 
+        jdbc.update("INSERT INTO app.mr_statistics(bah,sjh,date,pages) VALUES (?, ?, ?, 1)",
+                "00062741", "62741-A", "2026-01-02");
+        for (String query : java.util.List.of("62741", "00062741")) {
+            assertThat(boxes.findPage(0, 10, null, query, "62741", null, null, "SYN-KEY",
+                    null, "updatedAt", "desc")).extracting(ArchiveBoxRecord::getSjh)
+                    .containsExactlyInAnyOrder("62741-A", "62741-B", "62741-C");
+            assertThat(boxes.countPage(null, query, "62741", null, null, "SYN-KEY", null)).isEqualTo(3);
+        }
+
         assertThat(boxes.findByRecordCode("62741", "62741"))
                 .extracting(ArchiveBoxRecord::getSjh)
                 .containsExactlyInAnyOrder("62741-A", "62741-C");

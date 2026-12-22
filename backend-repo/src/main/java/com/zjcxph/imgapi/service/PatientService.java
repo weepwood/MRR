@@ -46,7 +46,7 @@ public class PatientService {
         int offset = PaginationUtils.calculateOffset(page, size);
         var rows = searchMapper.findAllPaginated(offset, size, filter);
         return PageResult.of(rows.stream().map(PatientResponse::from).toList(),
-                searchMapper.countAll(filter), page, size);
+                page == 1 && rows.size() < size ? rows.size() : searchMapper.countAll(filter), page, size);
     }
 
     public List<PatientResponse> findByBah(String bah) {

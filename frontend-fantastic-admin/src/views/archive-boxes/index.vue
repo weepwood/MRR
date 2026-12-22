@@ -81,7 +81,7 @@ const {
   resultVersion: recordVersion,
 } = useCrudList<ArchiveBoxRecord, { keyword: string, bah: string, sjh: string, boxNo: string, status: ArchiveBoxStatus | '' }>({
   defaultQuery: { keyword: '', bah: '', sjh: '', boxNo: '', status: '' },
-  defaultPageSize: 100,
+  defaultPageSize: 20,
   immediate: false,
   session: { ...session, onReset: () => { recordsError.value = '' } },
   fetchApi: async (params, { isCurrent }) => {

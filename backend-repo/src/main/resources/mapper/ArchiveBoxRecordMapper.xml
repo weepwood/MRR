@@ -45,37 +45,53 @@
                     )
                 )
             </if>
+            <!-- 去零前后搜索词相同时，原值子串匹配已覆盖去零后的匹配。 -->
             <if test="bah != null and bah != ''">
-                AND (
-                    abr.bah ILIKE '%' || #{bah} || '%'
-                    <if test="bahSearchCode != null and bahSearchCode != ''">
-                        OR (
-                            abr.bah ~ '^[0-9]+$'
-                            AND COALESCE(NULLIF(LTRIM(abr.bah, '0'), ''), '0')
-                                LIKE '%' || #{bahSearchCode} || '%'
+                <choose>
+                    <!-- 长数字检索分别利用两个来源的索引。按装箱主键去重，保留上架号反查。 -->
+                    <when test="bah == bahSearchCode and bah.matches('[1-9][0-9]{4,}')">
+                        AND abr.id IN (
+                            SELECT direct.id FROM mr_archive_box_record direct
+                            WHERE direct.bah ILIKE '%' || #{bah} || '%'
+                            UNION
+                            SELECT linked.id FROM mr_statistics s
+                            JOIN mr_archive_box_record linked ON linked.sjh = s.sjh
+                            WHERE s.bah ILIKE '%' || #{bah} || '%'
                         )
-                    </if>
-                    OR EXISTS (
-                        SELECT 1
-                        FROM mr_statistics s
-                        WHERE <include refid="StatisticsSjhMatchesRecord" />
-                          AND (
-                              s.bah ILIKE '%' || #{bah} || '%'
-                              <if test="bahSearchCode != null and bahSearchCode != ''">
-                                  OR (
-                                      s.bah ~ '^[0-9]+$'
-                                      AND COALESCE(NULLIF(LTRIM(s.bah, '0'), ''), '0')
-                                          LIKE '%' || #{bahSearchCode} || '%'
+                    </when>
+                    <otherwise>
+                        AND (
+                            abr.bah ILIKE '%' || #{bah} || '%'
+                            <if test="bahSearchCode != null and bahSearchCode != '' and bahSearchCode != bah">
+                                OR (
+                                    abr.bah ~ '^[0-9]+$'
+                                    AND COALESCE(NULLIF(LTRIM(abr.bah, '0'), ''), '0')
+                                        LIKE '%' || #{bahSearchCode} || '%'
+                                )
+                            </if>
+                            OR EXISTS (
+                                SELECT 1
+                                FROM mr_statistics s
+                                WHERE <include refid="StatisticsSjhMatchesRecord" />
+                                  AND (
+                                      s.bah ILIKE '%' || #{bah} || '%'
+                                      <if test="bahSearchCode != null and bahSearchCode != '' and bahSearchCode != bah">
+                                          OR (
+                                              s.bah ~ '^[0-9]+$'
+                                              AND COALESCE(NULLIF(LTRIM(s.bah, '0'), ''), '0')
+                                                  LIKE '%' || #{bahSearchCode} || '%'
+                                          )
+                                      </if>
                                   )
-                              </if>
-                          )
-                    )
-                )
+                            )
+                        )
+                    </otherwise>
+                </choose>
             </if>
             <if test="sjh != null and sjh != ''">
                 AND (
                     abr.sjh ILIKE '%' || #{sjh} || '%'
-                    <if test="sjhSearchCode != null and sjhSearchCode != ''">
+                    <if test="sjhSearchCode != null and sjhSearchCode != '' and sjhSearchCode != sjh">
                         OR (
                             abr.sjh ~ '^[0-9]+$'
                             AND COALESCE(NULLIF(LTRIM(abr.sjh, '0'), ''), '0')

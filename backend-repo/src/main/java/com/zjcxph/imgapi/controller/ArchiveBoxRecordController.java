@@ -57,7 +57,8 @@ public class ArchiveBoxRecordController {
         size = Math.min(size, MAX_PAGE_SIZE);
         List<ArchiveBoxRecord> list = service.findPage(
                 page, size, keyword, bah, sjh, boxNo, status, sortBy, sortOrder);
-        long total = service.countPage(keyword, bah, sjh, boxNo, status);
+        long total = page == 1 && list.size() < size ? list.size()
+                : service.countPage(keyword, bah, sjh, boxNo, status);
         return Result.success(PageResult.of(list, total, page, size));
     }
 

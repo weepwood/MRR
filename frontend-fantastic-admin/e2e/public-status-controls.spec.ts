@@ -18,14 +18,17 @@ test('公开状态页刷新、日期过滤与清除保持匿名可用', async ({
   await refresh.press('Enter')
   await expect.poll(() => summaries).toBeGreaterThan(initial)
   await expect(refresh).toBeEnabled()
+  const today = page.getByRole('button', { name: '今天', exact: true })
+  await expect(today).toBeDisabled()
   const day = page.locator('.day-cell.is-down').first()
   await day.click()
   await expect(day).toHaveAttribute('aria-pressed', 'true')
-  const clear = page.getByRole('button', { name: '查看全部', exact: true })
-  await expect(clear).toHaveClass(/el-button/)
-  await clear.click()
+  await expect(today).toBeEnabled()
+  await expect(page.getByRole('button', { name: '查看当天事件' })).toBeVisible()
+  await today.click()
   await expect(day).toHaveAttribute('aria-pressed', 'false')
-  await expect(clear).toHaveCount(0)
+  await expect(today).toBeDisabled()
+  await expect(page.getByRole('button', { name: '查看历史事件' })).toBeVisible()
   await page.setViewportSize({ width: 390, height: 844 })
   await expect.poll(() => page.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
 })
@@ -68,12 +71,19 @@ test('公开状态页按日期查看明细，键盘预览不请求，切换失�
   await page.getByRole('button', { name: '重试' }).click()
   await expect(page.locator('.sample-ranges')).toContainText('15 个异常分钟')
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  for (const width of [1440, 1100, 760, 390, 320]) {
+  for (const width of [1440, 1100, 760, 601, 600, 401, 390, 320]) {
     await page.setViewportSize({ width, height: 900 })
     await expect.poll(() => page.locator('.status-page').evaluate((el) => {
       const day = el.querySelector('.day-cell')!.getBoundingClientRect()
+      const box = (selector: string) => el.querySelector(selector)!.getBoundingClientRect()
+      const legend = box('.legend')
+      const action = box('.history-action')
+      const title = box('.day-detail h2')
+      const controls = box('.date-controls')
+      const aligned = (a: DOMRect, b: DOMRect) => a.right <= b.left && Math.abs(a.top + a.height / 2 - b.top - b.height / 2) < 1
       const blocks = [el, ...el.querySelectorAll('.daily-track, .sample-counts, .sample-ranges, .state-panel, .day-detail')]
       return day.height >= 24 && day.width > 0 && day.height > day.width
+        && aligned(legend, action) && aligned(title, controls)
         && blocks.every(node => node.scrollWidth <= node.clientWidth + 1)
     })).toBe(true)
   }

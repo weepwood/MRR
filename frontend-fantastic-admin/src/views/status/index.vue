@@ -116,10 +116,16 @@ const {
             <div class="section-heading panel-heading">
               <h2>系统状态</h2>
               <span>最近 {{ HISTORY_DAYS }} 天</span>
-              <div class="legend" aria-label="状态图例">
-                <span><i class="up" />正常</span>
-                <span><i class="down" />异常</span>
-                <span><i class="no-data" />未采样</span>
+              <div class="history-tools">
+                <div class="legend" aria-label="状态图例">
+                  <span><i class="up" />正常</span>
+                  <span><i class="down" />异常</span>
+                  <span><i class="no-data" />未采样</span>
+                </div>
+                <el-button class="history-action" text aria-haspopup="dialog" @click="historyOpen = true">
+                  <i class="i-lucide:calendar-days" aria-hidden="true" />
+                  {{ selectedDate ? '查看当天事件' : '查看历史事件' }}
+                </el-button>
               </div>
             </div>
             <div class="history-body">
@@ -183,19 +189,22 @@ const {
 
           <section class="day-detail" aria-label="分时明细" :aria-busy="minuteLoading">
             <div class="section-heading">
-              <h2>{{ detailDate }} · {{ selectedDate ? '所选日期' : '今日' }}</h2>
+              <h2>{{ detailDate }}<span class="date-context"> · {{ selectedDate ? '所选日期' : '今日' }}</span></h2>
               <div v-if="daily.length || selectedDate" class="date-controls" role="group" aria-label="切换分时日期">
                 <el-button-group>
                   <el-button aria-label="前一天" :disabled="!previousDay" @click="previousDay && selectDay(previousDay)">
                     <i class="i-lucide:chevron-left" aria-hidden="true" />
                   </el-button>
+                  <el-button
+                    :disabled="!selectedDate" :auto-insert-space="false" title="回到今天并清除日期筛选"
+                    @click="selectDay(null)"
+                  >
+                    今天
+                  </el-button>
                   <el-button aria-label="后一天" :disabled="!nextDay" @click="nextDay && selectDay(nextDay)">
                     <i class="i-lucide:chevron-right" aria-hidden="true" />
                   </el-button>
                 </el-button-group>
-                <el-button v-if="selectedDate" type="primary" plain :auto-insert-space="false" class="clear-date-filter" @click="selectDay(null)">
-                  查看全部
-                </el-button>
               </div>
             </div>
             <p v-if="minuteLoading" role="status" class="no-records">
@@ -237,12 +246,6 @@ const {
           </section>
         </div>
 
-        <div class="history-action">
-          <el-button aria-haspopup="dialog" @click="historyOpen = true">
-            <i class="i-lucide:calendar-days" aria-hidden="true" />
-            {{ selectedDate ? '查看当天事件' : '查看历史事件' }}
-          </el-button>
-        </div>
         <p v-if="incidentsStale && !historyOpen" class="inline-warning" role="alert">
           异常事件读取失败，请刷新重试。
         </p>
@@ -441,7 +444,8 @@ const {
 
 .state-meta,
 .track-labels,
-.panel-heading span,
+.panel-heading > span,
+.legend,
 .durations,
 .uptime,
 .no-records,
@@ -489,11 +493,30 @@ const {
 
 .section-heading,
 .durations,
-.legend,
 .day-preview { flex-wrap: wrap; }
 
 .panel-heading { justify-content: flex-start; }
-.legend { gap: var(--mrr-space-3); margin-inline-start: auto; }
+
+.history-tools {
+  display: flex;
+  gap: var(--mrr-space-3);
+  align-items: center;
+  margin-inline-start: auto;
+}
+
+.legend {
+  gap: var(--mrr-space-3);
+  padding-inline-end: var(--mrr-space-4);
+  border-inline-end: 1px solid var(--mrr-border);
+}
+
+.history-action.el-button {
+  padding-inline: var(--mrr-space-1);
+  font-size: var(--mrr-font-size-xs);
+}
+
+.history-action i { margin-inline-end: var(--mrr-space-1); }
+
 .legend span { gap: var(--mrr-space-1); }
 .legend i { width: 8px; height: 8px; border-radius: 2px; }
 .legend .up { background: var(--healthy); }
@@ -640,13 +663,6 @@ const {
   margin-top: var(--mrr-space-2);
 }
 
-.clear-date-filter.el-button {
-  flex: none;
-  padding-inline: var(--mrr-space-3);
-  font-size: var(--mrr-font-size-xs);
-  border-radius: var(--mrr-radius-sm);
-}
-
 .incident-list {
   max-height: 60vh;
   overflow-y: auto;
@@ -703,9 +719,6 @@ const {
   flex: none;
 }
 
-.history-action { align-self: center; }
-.history-action i { margin-inline-end: var(--mrr-space-2); }
-
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
@@ -719,7 +732,10 @@ const {
   .status-shell { gap: var(--mrr-space-4); }
   .daily-track { grid-template-columns: repeat(30, minmax(0, 1fr)); row-gap: 2px; }
   .day-cell { height: 24px; }
-  .legend { margin: 0; }
+  .panel-heading { row-gap: var(--mrr-space-1); }
+  .history-tools { gap: var(--mrr-space-1); justify-content: space-between; width: 100%; }
+  .legend { gap: var(--mrr-space-2); padding: 0; border: 0; }
+  .date-controls :deep(.el-button-group .el-button) { padding-inline: var(--mrr-space-2); }
   .track-labels span:nth-child(2) { display: none; }
   .day-detail .section-heading { gap: var(--mrr-space-2); }
   .incident-row { display: grid; grid-template-columns: 9px minmax(0, 1fr); align-items: start; }
@@ -730,6 +746,10 @@ const {
     grid-column: 2;
   }
   .incident-copy > div { flex-wrap: wrap; }
+}
+
+@media (max-width: 400px) {
+  .date-context { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

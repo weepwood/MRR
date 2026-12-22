@@ -40,8 +40,23 @@ const batchStatusMeta: Record<string, { label: string, tone: 'success' | 'info' 
 function statusMeta(status: string) {
   return batchStatusMeta[status] ?? { label: status || '-', tone: 'neutral' as const }
 }
+const reasonLabels = new Map([
+  ['READY', '运行条件已满足'],
+  ['OUTSIDE_WINDOW', '等待夜间运行时段'],
+  ['MEASUREMENT_UNAVAILABLE', '等待系统资源采样'],
+  ['MEMORY_PRESSURE', '可用内存不足'],
+  ['CPU_PRESSURE', '处理器持续高负载'],
+  ['P95_UNAVAILABLE', '等待影像响应时间或基线数据'],
+  ['IMAGE_LATENCY', '影像响应时间超出基线要求'],
+  ['USER_PAUSED', '手动暂停'],
+])
 const { auth } = useAuth()
 const form = reactive<OcrBatchRequest>({ afterId: 0, upperId: 0, maxPages: 10000, idempotencyKey: '', autoApply: false })
+const rangeError = computed(() => {
+  if (![form.afterId, form.upperId, form.maxPages].every(Number.isInteger)) { return '请填写完整的整数范围和页数上限' }
+  if (form.upperId !== 0 && form.upperId < form.afterId) { return '终点影像 ID 不能小于起点，填 0 表示当前最大值' }
+  return ''
+})
 const batches = ref<OcrBatch[]>([])
 const preview = ref<OcrBatchPreview | null>(null)
 const previewScope = ref('')
@@ -143,6 +158,7 @@ async function attempt(work: (current: () => boolean) => Promise<void>) {
   finally { busy.value = false }
 }
 async function inspect() {
+  if (rangeError.value) { return }
   await attempt(async (current) => {
     preview.value = null
     autoAvailable.value = false
@@ -261,15 +277,15 @@ async function skipRollbackPage() {
 </script>
 
 <template>
-  <MrrPageShell v-loading="busy" class="ocr-batches" width="fluid">
+  <MrrPageShell v-loading="busy" compact class="ocr-batches" width="fluid">
     <MrrPageHeader
       title="历史影像识别"
-      description="只处理有效、病案关联已核验且仍未分类的页面。批次有明确上界，每次最多 10,000 页，主要在北京时间 22:00–06:00 运行。"
+      description="仅识别有效、已核验病案关联且未分类的影像。主要运行时段为北京时间 22:00–06:00。"
     >
       <template #actions>
         <el-button @click="loadPage('')">
           <FaIcon name="i-lucide:refresh-cw" />
-          首批 / 刷新
+          刷新首批
         </el-button>
       </template>
     </MrrPageHeader>
@@ -279,13 +295,7 @@ async function skipRollbackPage() {
       title="批次范围"
       body-padding="normal"
     >
-      <template #actions>
-        <el-button @click="inspect">
-          预览范围
-        </el-button>
-      </template>
-
-      <el-form class="ocr-batches__form mrr-edit-form mrr-edit-form--multi mrr-edit-form--bounded" label-position="top">
+      <el-form class="ocr-batches__form mrr-edit-form mrr-edit-form--multi" label-position="top" @submit.prevent="inspect">
         <el-form-item label="起点影像 ID">
           <el-input-number v-model="form.afterId" :min="0" :max="2147483647" aria-describedby="ocr-start-hint" />
           <span id="ocr-start-hint" class="mrr-edit-form__hint">不包含起点 ID</span>
@@ -298,18 +308,33 @@ async function skipRollbackPage() {
           <el-input-number v-model="form.maxPages" :min="1" :max="10000" aria-describedby="ocr-pages-hint" />
           <span id="ocr-pages-hint" class="mrr-edit-form__hint">每批最多 10,000 页</span>
         </el-form-item>
+        <el-button type="primary" native-type="submit" :disabled="!!rangeError || busy">
+          <FaIcon name="i-lucide:scan-search" />预览范围
+        </el-button>
       </el-form>
+      <p v-if="rangeError" class="range-error" role="alert">
+        {{ rangeError }}
+      </p>
 
       <div v-if="auth('classification:auto-apply') && auth('classification:review')" class="ocr-batches__auto-apply">
         <el-checkbox v-model="form.autoApply" :disabled="!autoAvailable && !form.autoApply">
           授权本批次仅对已验收类别自动归类，其余页面进入人工审核
         </el-checkbox>
-        <span v-if="!autoAvailable" class="ocr-batches__hint">请先预览；没有对应模型、规则与类别的独立验收证据时不可开启。</span>
+        <span v-if="!autoAvailable" class="ocr-batches__hint">{{ preview ? '未取得完整的独立验收依据，自动归类不可用。' : '请先预览范围，确认模型、规则和类别的验收状态。' }}</span>
       </div>
 
       <div v-if="validPreview && preview" class="batch-preview">
-        <p>扫描上界 {{ preview.upperId }}；本次范围内最多处理 {{ preview.eligibleInLimit }} 页{{ preview.truncated ? '，仍有更多候选，后续批次继续处理' : '' }}。</p>
-        <p>运行条件：{{ preview.readiness }}。未达到资源或延迟基线要求时保持等待。</p>
+        <div class="batch-preview__summary" role="status">
+          <strong>扫描上界 {{ preview.upperId }}</strong>
+          <span>本批最多处理 {{ preview.eligibleInLimit }} 页</span>
+          <MrrStatusTag :label="reasonLabels.get(preview.readiness) ?? preview.readiness" :title="preview.readiness" :tone="preview.readiness === 'READY' ? 'success' : 'neutral'" />
+        </div>
+        <p v-if="preview.truncated">
+          范围内还有更多候选，请在后续批次继续处理。
+        </p>
+        <p v-if="preview.readiness !== 'READY'">
+          创建后将等待运行时段、系统资源和影像响应时间满足要求。
+        </p>
         <p v-if="form.autoApply">
           将自动归类的类型编号：{{ preview.autoTypes.join('、') }}。授权人由当前登录账号记录，已分类页面不会被自动覆盖。
         </p>
@@ -330,12 +355,9 @@ async function skipRollbackPage() {
 
       <AppLoading v-if="loading && !batches.length" type="table" :rows="5" />
       <AppError v-else-if="loadError && !batches.length" :message="loadError" @retry="reload" />
+      <AppEmpty v-else-if="!batches.length" size="compact" description="暂无批次记录，可在上方创建" />
       <el-table v-else :data="batches" stripe>
         <el-table-column v-bind="tableSequenceColumn(0, batches.length)" />
-        <!-- 成功但为空走共享空态（DESIGN.md §5.1），不用 el-table 默认「暂无数据」 -->
-        <template #empty>
-          <AppEmpty size="compact" description="暂无批次记录，可在上方创建" />
-        </template>
         <el-table-column prop="id" label="批次" min-width="200" show-overflow-tooltip>
           <template #default="{ row }">
             <span class="ocr-batches__mono">{{ row.id }}</span>
@@ -368,7 +390,7 @@ async function skipRollbackPage() {
         </el-table-column>
         <el-table-column prop="reasonCode" label="等待原因" min-width="150" show-overflow-tooltip>
           <template #default="{ row }">
-            <span v-if="row.reasonCode" class="ocr-batches__mono">{{ row.reasonCode }}</span>
+            <span v-if="row.reasonCode" :title="row.reasonCode">{{ reasonLabels.get(row.reasonCode) ?? row.reasonCode }}</span>
             <span v-else class="ocr-batches__unit">—</span>
           </template>
         </el-table-column>
@@ -432,14 +454,52 @@ async function skipRollbackPage() {
   min-width: 0;
 }
 
+.ocr-batches__form.mrr-edit-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  gap: var(--mrr-space-4);
+  align-items: start;
+}
+
+.ocr-batches__form :deep(.el-input-number) {
+  width: 100%;
+}
+
+.ocr-batches__form > .el-button {
+  margin-top: calc(var(--mrr-font-size-sm) * var(--mrr-line-height-label) + var(--mrr-space-2));
+}
+
+@media (max-width: 960px) {
+  .ocr-batches__form.mrr-edit-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ocr-batches__form > .el-button {
+    margin-top: 0;
+  }
+}
+
+.range-error {
+  margin: var(--mrr-space-2) 0 0;
+  font-size: var(--mrr-font-size-sm);
+  color: var(--mrr-tone-danger);
+}
+
 .ocr-batches__auto-apply {
   display: grid;
   gap: var(--mrr-space-2);
+  padding-top: var(--mrr-space-3);
   margin-top: var(--mrr-space-4);
+  border-top: 1px solid var(--mrr-border);
 }
 
 .ocr-batches__auto-apply :deep(.el-checkbox) {
+  height: auto;
   white-space: normal;
+}
+
+.ocr-batches__auto-apply :deep(.el-checkbox__label) {
+  line-height: 1.6;
 }
 
 .ocr-batches__hint {
@@ -456,6 +516,14 @@ async function skipRollbackPage() {
   background: var(--mrr-muted);
   border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-lg);
+}
+
+.batch-preview__summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-3);
+  align-items: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .batch-preview p {

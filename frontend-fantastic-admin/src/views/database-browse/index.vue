@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { DbBrowseColumnView, DbBrowsePage, DbBrowseTableSchema, DbBrowseTableSummary } from '@/api/modules/database-browse'
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { describeBrowseError, getBrowseRows, getBrowseSchema, getBrowseTables } from '@/api/modules/database-browse'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import { useUserStore } from '@/store/modules/user'
 import { hasPermission } from '@/utils/session'
 import { tableSequenceColumn } from '@/utils/table-sequence'
@@ -20,6 +21,15 @@ const loading = ref(false)
 const errorMessage = ref('')
 const featureDisabled = ref(false)
 const tables = ref<DbBrowseTableSummary[]>([])
+const directory = ref<HTMLElement>()
+const directoryPage = ref(1)
+const directorySize = 8
+const directoryPages = computed(() => Math.ceil(tables.value.length / directorySize))
+const directoryItems = computed(() => {
+  const start = (directoryPage.value - 1) * directorySize
+  return tables.value.slice(start, start + directorySize)
+})
+watch(tables, () => { directoryPage.value = 1 })
 const tableKey = ref('')
 const schema = ref<DbBrowseTableSchema>()
 const page = ref<DbBrowsePage>()
@@ -119,6 +129,25 @@ function clearSelection() {
   pageIndex.value = 1
   activeFilter.value = undefined
   Object.keys(filterValues).forEach(name => delete filterValues[name])
+}
+
+async function jumpToDirectoryPage(target: number) {
+  directoryPage.value = target
+  await nextTick()
+  const first = directory.value?.querySelector<HTMLButtonElement>('.directory-item')
+  if (first && first.getBoundingClientRect().top < 0) {
+    first.focus()
+  }
+}
+
+async function returnToDirectory() {
+  const index = tables.value.findIndex(item => item.tableKey === tableKey.value)
+  if (index >= 0) { directoryPage.value = Math.floor(index / directorySize) + 1 }
+  cancelRequest()
+  clearSelection()
+  errorMessage.value = ''
+  await nextTick()
+  directory.value?.querySelectorAll<HTMLButtonElement>('.directory-item')[index % directorySize]?.focus()
 }
 
 function resetSession() {
@@ -277,14 +306,20 @@ onMounted(loadTables)
 </script>
 
 <template>
-  <MrrPageShell class="db-browse-page">
+  <MrrPageShell compact class="db-browse-page">
     <MrrPageHeader
       title="数据表浏览"
-      description="只读浏览已授权的数据表。含个人信息的字段已脱敏，大表限制单页行数；离开页面后结果即被丢弃，不做缓存。"
+      description="只读浏览授权表，个人信息已脱敏。离开页面后不保留查询结果。"
     />
 
     <!-- 两块原为无标题 el-card：补分区标题，与其他业务页的「条件卡 + 结果卡」结构一致（DESIGN.md §3.4）。 -->
     <MrrSectionCard title="选择数据表" description="只列出当前账号已授权的表；部分大表必须带过滤条件才会返回数据。" icon="i-lucide:database">
+      <template #actions>
+        <el-button v-if="tableKey" @click="returnToDirectory">
+          <FaIcon name="i-lucide:arrow-left" />返回目录
+        </el-button>
+        <span v-else-if="tables.length" class="directory-caption">已授权 {{ tables.length }} 张数据表</span>
+      </template>
       <div class="toolbar">
         <label class="toolbar-label" for="db-table-select">数据表</label>
         <el-select
@@ -293,7 +328,7 @@ onMounted(loadTables)
           class="table-select"
           aria-label="数据表"
           :disabled="loading"
-          placeholder="选择要查看的表"
+          placeholder="搜索表名或标识"
           filterable
           @change="selectTable"
         >
@@ -335,18 +370,28 @@ onMounted(loadTables)
         :title="errorMessage"
       />
 
-      <section v-if="!tableKey && tables.length && !loading && !featureDisabled && !errorMessage" class="table-directory" aria-label="已授权数据表">
-        <p class="directory-caption">
-          已授权 {{ tables.length }} 张数据表{{ tables.length > 6 ? '，下方展示前 6 张，更多可通过上方搜索选择' : '，点击下方卡片开始浏览' }}。
-        </p>
+      <section v-if="!tableKey && tables.length && !loading && !featureDisabled && !errorMessage" ref="directory" class="table-directory" aria-label="已授权数据表">
         <div class="directory-grid">
-          <button v-for="item in tables.slice(0, 6)" :key="item.tableKey" type="button" class="directory-item" :aria-label="`浏览${item.label}`" @click="selectTable(item.tableKey)">
+          <div class="directory-header" aria-hidden="true">
+            <span>数据表</span><span>表标识 · 行数</span><span>说明</span>
+          </div>
+          <button v-for="item in directoryItems" :key="item.tableKey" type="button" class="directory-item" :aria-label="`浏览${item.label}`" @click="selectTable(item.tableKey)">
             <span class="directory-name"><FaIcon name="i-lucide:table-2" aria-hidden="true" /> <strong>{{ item.label }}</strong></span>
             <span class="directory-meta">{{ item.tableKey }} · {{ formatRowCount(item.estimatedRows, item.estimated) }}</span>
-            <span class="directory-description">{{ item.description }}</span>
-            <span v-if="item.requireFilter" class="directory-meta">需要过滤条件</span>
+            <span class="directory-description">{{ item.description }}<MrrStatusTag v-if="item.requireFilter" label="需要过滤条件" tone="warning" /></span>
+            <FaIcon name="i-lucide:chevron-right" class="directory-arrow" aria-hidden="true" />
           </button>
         </div>
+        <MrrCursorPagination
+          v-if="directoryPages > 1"
+          :page="directoryPage" :max-reachable-page="directoryPages"
+          :can-previous="directoryPage > 1" :can-next="directoryPage < directoryPages"
+          @jump="jumpToDirectoryPage"
+        >
+          <template #summary>
+            <span class="directory-caption">第 {{ (directoryPage - 1) * directorySize + 1 }}–{{ (directoryPage - 1) * directorySize + directoryItems.length }} 张</span>
+          </template>
+        </MrrCursorPagination>
       </section>
 
       <div v-if="errorMessage && !loading && retryAction" class="retry-row">
@@ -488,32 +533,49 @@ onMounted(loadTables)
 }
 
 .directory-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
-  gap: var(--mrr-space-3);
-}
-
-.directory-item {
-  display: grid;
-  gap: var(--mrr-space-2);
-  min-width: 0;
-  padding: var(--mrr-space-4);
-  color: var(--mrr-card-foreground);
-  text-align: left;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-  background: var(--mrr-card);
-  border: 1px solid var(--mrr-border);
+  overflow: hidden;
   border-radius: var(--mrr-radius-md);
 }
 
-.directory-item:hover {
-  border-color: var(--mrr-primary);
+.directory-header,
+.directory-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 2.5fr) 16px;
+  gap: var(--mrr-space-3);
+  align-items: center;
+  width: 100%;
+  padding: var(--mrr-space-3);
+  font-size: var(--mrr-font-size-sm);
+  color: var(--mrr-card-foreground);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.directory-header {
+  font-weight: 600;
+  color: var(--mrr-muted-foreground);
+  background: var(--mrr-muted);
+}
+
+.directory-item {
+  cursor: pointer;
+  background: var(--mrr-card);
+  border: 0;
+  border-bottom: 1px solid var(--mrr-border);
+}
+
+.directory-item:nth-of-type(even) {
+  background: var(--mrr-table-stripe-bg);
+}
+
+.directory-item:hover,
+.directory-item:focus-visible {
+  background: var(--mrr-tone-primary-soft);
 }
 
 .directory-item:focus-visible {
   outline: 2px solid var(--mrr-primary);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .directory-name {
@@ -522,15 +584,40 @@ onMounted(loadTables)
   align-items: center;
 }
 
-.directory-name strong {
-  font-size: var(--mrr-font-size-sm);
+.directory-name :deep(svg) {
+  flex: none;
+  color: var(--mrr-primary);
 }
 
 .directory-meta,
+.directory-arrow,
 .directory-description {
-  font-size: var(--mrr-font-size-xs);
   line-height: 1.5;
   color: var(--mrr-muted-foreground);
+}
+
+.directory-meta {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 960px) {
+  .directory-header {
+    display: none;
+  }
+
+  .directory-item {
+    grid-template-columns: minmax(0, 1fr) 16px;
+    gap: var(--mrr-space-1);
+  }
+
+  .directory-arrow {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .directory-description {
+    grid-column: 1 / -1;
+  }
 }
 
 .option-name {

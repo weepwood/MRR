@@ -62,9 +62,20 @@ for (const path of ['/nginx-browser', '/oss-browser']) {
   test(`${path} 占满整个右侧内容区，盖住顶栏且锁住背后页面`, async ({ page }) => {
     const viewport = { width: 1440, height: 900 }
     await page.setViewportSize(viewport)
-    await page.goto(path)
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => { release = resolve })
+    const endpoint = path === '/oss-browser' ? '**/api/v1/oss/browser?*' : '**/api/v1/nginx-browser/servers'
+    await page.route(endpoint, async (route) => {
+      await pending
+      await route.fallback()
+    })
+    await page.goto(path, { waitUntil: 'domcontentloaded' })
     const browser = page.locator('.storage-browser')
+    await expect(browser.locator('.file-pane')).toHaveAttribute('aria-busy', 'true')
     const initial = await browser.boundingBox()
+    release()
+    await expect(browser.getByRole('table', { name: '文件列表' })).toBeVisible()
+    await expect.poll(async () => (await browser.boundingBox())?.height).toBeCloseTo(initial!.height, 0)
     const contentLeft = Math.round((await page.locator('.main').boundingBox())!.x)
     expect(initial).not.toBeNull()
 

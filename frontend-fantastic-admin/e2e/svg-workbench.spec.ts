@@ -76,6 +76,7 @@ test('存储读取失败与未配置不展示成功空目录插画', async ({ pa
   await page.route('**/api/v1/oss/browser?*', route => route.fulfill({ status: 403, json: { code: 403, message: '没有权限' } }))
   await page.goto('/oss-browser')
   await expect(page.locator('.browser-notice')).toBeVisible()
+  await expect(page.locator('.details-pane, .browser-footer')).toHaveCount(0)
   await expect(page.locator('svg[data-illustration]')).toHaveCount(0)
 })
 

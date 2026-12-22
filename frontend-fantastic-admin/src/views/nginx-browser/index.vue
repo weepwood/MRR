@@ -421,7 +421,7 @@ onBeforeUnmount(cancelRequests)
 </script>
 
 <template>
-  <MrrPageShell>
+  <MrrPageShell compact>
     <MrrPageHeader
       class="mrr-workspace-header"
       title="Nginx 文件浏览"

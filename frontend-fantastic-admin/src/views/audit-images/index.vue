@@ -28,6 +28,7 @@ import { formatDateTime } from '@/utils/display-format'
 import { checkSessionPermission } from '@/utils/permission'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
+import { actionLabel, actionOptions, protectedTarget, targetLabel } from './audit-display'
 import AuditAnalytics from './components/AuditAnalytics.vue'
 
 defineOptions({ name: 'ImageAuditPage' })
@@ -75,12 +76,6 @@ function createEmptyAnalytics(): ImageAuditAnalytics {
 }
 
 const analytics = ref<ImageAuditAnalytics>(createEmptyAnalytics())
-const actionOptions = [
-  { label: '查询病案图片列表', value: 'LIST' },
-  { label: '查看本地病案图片', value: 'VIEW_IMAGE' },
-  { label: '查看 OSS 病案图片', value: 'VIEW_OSS_IMAGE' },
-  { label: '下载病案压缩包', value: 'DOWNLOAD' },
-]
 const statusOptions = [
   { label: '全部', value: '' },
   { label: '2xx', value: '2' },
@@ -174,7 +169,7 @@ function auditIdentifiers(row?: LogRecord | null): AuditIdentifiers {
       || '',
   ).trim()
 
-  if (target && target !== 'search') {
+  if (target && target !== 'search' && !protectedTarget(target)) {
     if (target.startsWith('sjh:')) {
       sjh ||= target.slice(4)
     }
@@ -188,7 +183,8 @@ function auditIdentifiers(row?: LogRecord | null): AuditIdentifiers {
     }
   }
 
-  return { bah: bah || '-', sjh: sjh || '-', idCard: idCard || '-' }
+  const display = (value: string) => protectedTarget(value) ? '已脱敏' : value || '-'
+  return { bah: display(bah), sjh: display(sjh), idCard: display(idCard) }
 }
 
 type AdvancedKey = 'clientIp' | 'auditAction' | 'responseStatus'
@@ -196,6 +192,8 @@ const advancedKeys: AdvancedKey[] = ['clientIp', 'auditAction', 'responseStatus'
 function advancedSnapshot(values: Partial<Record<AdvancedKey, unknown>>) {
   return advancedKeys.map(key => String(values[key] ?? '').trim())
 }
+// 分页和导出只使用已提交的条件，输入框中的草稿留给下一次查询。
+const submittedFilters = ref<ImageAuditFilterParams>({})
 const appliedAdvanced = ref<string[] | null>(null)
 
 const {
@@ -217,8 +215,8 @@ const {
   fetchApi: async (params, { isCurrent }) => {
     error.value = ''
     try {
-      const { page, size, ...filters } = params
-      const apiParams = buildAuditParams(filters)
+      const { page, size } = params
+      const apiParams = submittedFilters.value
       const response = await searchImageAuditLogs({ ...apiParams, page, size }, userStore.token)
       if (isCurrent()) { appliedAdvanced.value = advancedSnapshot(apiParams) }
       return response
@@ -238,6 +236,9 @@ const {
   immediate: false,
 })
 
+const draftChanged = computed(() => JSON.stringify(buildAuditParams(query)) !== JSON.stringify(submittedFilters.value))
+const rows = computed(() => list.value.map(row => ({ ...row, identifiers: auditIdentifiers(row) })))
+const hasProtectedTargets = computed(() => list.value.some(row => protectedTarget(row.auditTarget ?? '')))
 const advancedCount = computed(() => advancedSnapshot(query).filter(Boolean).length)
 const appliedAdvancedCount = computed(() => appliedAdvanced.value?.filter(Boolean).length)
 const advancedDirty = computed(() => appliedAdvanced.value !== null && JSON.stringify(advancedSnapshot(query)) !== JSON.stringify(appliedAdvanced.value))
@@ -253,6 +254,7 @@ function clearDetail() {
   currentLog.value = null
 }
 function resetAuditSession() {
+  submittedFilters.value = {}
   appliedAdvanced.value = null
   analyticsGeneration++
   exportGeneration++
@@ -277,7 +279,7 @@ async function loadAnalytics() {
   analyticsLoading.value = true
   analyticsError.value = ''
   try {
-    const res = await getImageAuditAnalytics(buildAuditParams(query), userStore.token)
+    const res = await getImageAuditAnalytics(submittedFilters.value, userStore.token)
     if (!isCurrent()) return
     analytics.value = {
       totalAccesses: res.data?.totalAccesses ?? 0,
@@ -308,6 +310,7 @@ async function loadAnalytics() {
 }
 
 async function loadData() {
+  submittedFilters.value = buildAuditParams(query)
   await Promise.all([loadListData(), loadAnalytics()])
 }
 
@@ -323,6 +326,7 @@ function handleFilterEnter(event: Event | KeyboardEvent) {
 }
 
 async function resetFilters() {
+  submittedFilters.value = {}
   await Promise.all([resetListFilters(), loadAnalytics()])
 }
 
@@ -361,11 +365,12 @@ function handleDetailAction(action: string, row: LogRecord) {
 
 async function exportAudit(scope: 'all' | 'user' | 'target', value?: string) {
   if (disposed || !canReadAudit.value || exportLoading.value) return
+  if (scope === 'all' ? loading.value || error.value : analyticsLoading.value || analyticsError.value) return
   const generation = ++exportGeneration
   const isCurrent = () => !disposed && generation === exportGeneration && canReadAudit.value
   exportLoading.value = true
   try {
-    const response = await exportImageAuditLogs({ ...buildAuditParams(query), scope, value }, userStore.token)
+    const response = await exportImageAuditLogs({ ...submittedFilters.value, scope, value }, userStore.token)
     if (!isCurrent()) return
     const blob = response.data
     if (!(blob instanceof Blob)) throw new TypeError('导出接口未返回有效的文件数据')
@@ -390,16 +395,12 @@ async function exportAudit(scope: 'all' | 'user' | 'target', value?: string) {
   }
 }
 
-function actionLabel(value?: string) {
-  return actionOptions.find(item => item.value === value)?.label || value || '-'
-}
-
 onMounted(loadData)
 </script>
 
 <template>
-  <MrrPageShell>
-    <MrrPageHeader title="病案图片访问审计" description="按用户和病历双向追溯访问关系，并导出完整审计证据。">
+  <MrrPageShell compact>
+    <MrrPageHeader title="病案图片访问审计" description="按用户和访问目标追溯影像访问，导出已查询范围内的明细。">
       <template #actions>
         <el-button :loading="loading || analyticsLoading" @click="() => loadData()"><FaIcon name="i-lucide:refresh-cw" aria-hidden="true" />刷新</el-button>
       </template>
@@ -407,7 +408,7 @@ onMounted(loadData)
 
     <el-form label-position="top" @submit.prevent>
       <MrrFilterBar class="audit-filter-bar" :focus-ring="false" :advanced-count="advancedCount" :applied-advanced-count="appliedAdvancedCount" :advanced-dirty="advancedDirty">
-        <el-form-item class="mrr-filter-field--keyword" label="关键字" for="audit-keyword"><el-input id="audit-keyword" v-model="query.keyword" clearable placeholder="病案号 / 上架号 / 身份证号 / URI" @keydown.enter="handleFilterEnter" /></el-form-item>
+        <el-form-item class="mrr-filter-field--keyword" label="关键字" for="audit-keyword"><el-input id="audit-keyword" v-model="query.keyword" clearable placeholder="病案号、上架号等" @keydown.enter="handleFilterEnter" /></el-form-item>
         <el-form-item label="访问时间" class="mrr-filter-field--datetime"><el-date-picker v-model="query.timeRange" aria-label="访问时间" type="datetimerange" :popper-options="rangePickerPopperOptions" range-separator="至" start-placeholder="开始时间" end-placeholder="结束时间" value-format="YYYY-MM-DD HH:mm:ss" format="YYYY-MM-DD HH:mm:ss" /></el-form-item>
         <el-form-item class="mrr-filter-field--keyword" label="用户" for="audit-username"><MrrUserSearchSelect id="audit-username" v-model="query.username" placeholder="搜索已存在用户名" @update:model-value="handleSearch" /></el-form-item>
         <template #advanced>
@@ -417,10 +418,13 @@ onMounted(loadData)
         </template>
         <template #actions><MrrFilterActionButton action="search" :pending="loading || analyticsLoading" :busy="loading" @click="handleSearch">查询</MrrFilterActionButton><MrrFilterActionButton action="reset" :pending="loading || analyticsLoading" :busy="loading" @click="resetFilters">重置</MrrFilterActionButton></template>
       </MrrFilterBar>
+      <p v-if="draftChanged" class="draft-notice" role="status">
+        筛选条件已修改。翻页和导出仍使用上次查询条件，请点击查询后再查看新结果。
+      </p>
     </el-form>
 
     <el-alert v-if="analyticsError" type="error" show-icon :closable="false" :title="`分析数据加载失败：${analyticsError}`" />
-    <AuditAnalytics :analytics="analytics" :loading="analyticsLoading" @export-user="value => exportAudit('user', value)" @export-target="value => exportAudit('target', value)" />
+    <AuditAnalytics v-else :analytics="analytics" :loading="analyticsLoading" @export-user="value => exportAudit('user', value)" @export-target="value => exportAudit('target', value)" />
 
     <MrrDataTablePanel title="最近访问明细" :loading="loading" :result-key="resultVersion">
       <!--
@@ -428,22 +432,25 @@ onMounted(loadData)
         只保留明细卡头这一处：导出的就是这张表的当前筛选结果，按钮应紧挨它的对象。
       -->
       <template #actions>
-        <el-button :loading="exportLoading" @click="exportAudit('all')"><FaIcon name="i-lucide:download" aria-hidden="true" />导出当前明细</el-button>
+        <el-button :disabled="loading || !!error" :loading="exportLoading" @click="exportAudit('all')"><FaIcon name="i-lucide:download" aria-hidden="true" />导出当前明细</el-button>
       </template>
       <AppLoading v-if="loading && !list.length" type="table" :rows="8" />
       <AppError v-else-if="error" :message="error" @retry="loadListData" />
       <AppEmpty v-else-if="!list.length" description="暂无审计记录" />
-      <el-table v-else :data="list" stripe>
+      <el-table v-else :data="rows" stripe>
         <el-table-column v-bind="tableSequenceColumn(loadedRowOffset, list.length)" />
         <el-table-column prop="accessTime" label="访问时间" width="176"><template #default="{ row }">{{ formatDateTime(row.accessTime) }}</template></el-table-column>
         <el-table-column prop="username" label="用户" width="132" show-overflow-tooltip><template #default="{ row }">{{ row.username || '-' }}</template></el-table-column>
-        <el-table-column label="病案号" width="128" show-overflow-tooltip><template #default="{ row }">{{ auditIdentifiers(row).bah }}</template></el-table-column>
-        <el-table-column label="上架号" width="128" show-overflow-tooltip><template #default="{ row }">{{ auditIdentifiers(row).sjh }}</template></el-table-column>
-        <el-table-column label="身份证号" width="190" show-overflow-tooltip><template #default="{ row }"><span class="audit-mono">{{ auditIdentifiers(row).idCard }}</span></template></el-table-column>
-        <el-table-column prop="auditDescription" label="访问类型" min-width="160" class-name="mrr-table-status-column"><template #default="{ row }"><el-tag effect="plain">{{ row.auditDescription || actionLabel(row.auditAction) }}</el-tag></template></el-table-column>
-        <el-table-column prop="clientIp" label="客户端 IP" width="148" show-overflow-tooltip><template #default="{ row }"><span class="audit-mono">{{ row.clientIp || '-' }}</span></template></el-table-column>
+        <el-table-column v-if="hasProtectedTargets" label="脱敏目标" width="168" show-overflow-tooltip>
+          <template #default="{ row }">{{ protectedTarget(row.auditTarget || '') ? targetLabel(row.auditTarget) : '-' }}</template>
+        </el-table-column>
+        <el-table-column prop="auditDescription" label="访问类型" min-width="194" class-name="mrr-table-status-column"><template #default="{ row }"><el-tag effect="plain">{{ row.auditDescription || actionLabel(row.auditAction) }}</el-tag></template></el-table-column>
         <el-table-column prop="responseStatus" label="状态码" width="92" class-name="mrr-table-status-column"><template #default="{ row }"><MrrStatusTag :tone="httpStatusTone(row.responseStatus)" :label="String(row.responseStatus || '-')" /></template></el-table-column>
         <el-table-column prop="executeTime" label="耗时(ms)" width="105" align="right" />
+        <el-table-column prop="clientIp" label="客户端 IP" width="148" show-overflow-tooltip><template #default="{ row }"><span class="audit-mono">{{ row.clientIp || '-' }}</span></template></el-table-column>
+        <el-table-column label="病案号" width="128" show-overflow-tooltip><template #default="{ row }">{{ row.identifiers.bah }}</template></el-table-column>
+        <el-table-column label="上架号" width="128" show-overflow-tooltip><template #default="{ row }">{{ row.identifiers.sjh }}</template></el-table-column>
+        <el-table-column label="身份证号" width="190" show-overflow-tooltip><template #default="{ row }"><span class="audit-mono">{{ row.identifiers.idCard }}</span></template></el-table-column>
         <el-table-column label="操作" :width="detailActionColumnWidth" fixed="right" align="center">
           <template #default="{ row }">
             <MrrTableActions
@@ -466,6 +473,7 @@ onMounted(loadData)
         <el-descriptions-item label="Request ID">{{ currentLog.requestId || '-' }}</el-descriptions-item>
         <el-descriptions-item label="用户">{{ currentLog.username || '-' }}</el-descriptions-item>
         <el-descriptions-item label="访问类型">{{ currentLog.auditDescription || actionLabel(currentLog.auditAction) }}</el-descriptions-item>
+        <el-descriptions-item v-if="currentLog.auditTarget && protectedTarget(currentLog.auditTarget)" label="脱敏目标">{{ targetLabel(currentLog.auditTarget) }}</el-descriptions-item>
         <el-descriptions-item label="病案号">{{ auditIdentifiers(currentLog).bah }}</el-descriptions-item>
         <el-descriptions-item label="上架号">{{ auditIdentifiers(currentLog).sjh }}</el-descriptions-item>
         <el-descriptions-item label="身份证号">{{ auditIdentifiers(currentLog).idCard }}</el-descriptions-item>
@@ -482,6 +490,12 @@ onMounted(loadData)
 </template>
 
 <style scoped>
+.draft-notice {
+  margin: var(--mrr-space-2) 0 0;
+  font-size: var(--mrr-font-size-sm);
+  color: var(--mrr-tone-warning-ink);
+}
+
 /*
  * 三个主行条件（关键字、访问时间、用户）与查询/重置/高级筛选在桌面宽度下必须同排。
  * 默认基准 280+420+280 会占满整行并把命令组挤到第二行左对齐；在 1280px 及以上把

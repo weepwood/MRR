@@ -3,13 +3,15 @@
 import type { ImageAuditAnalytics } from '@/api/types'
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import type { MrrLineSeries } from '@/types/chart'
+import { useMediaQuery } from '@vueuse/core'
 import { computed } from 'vue'
-import { MrrChartCard, MrrLineChart } from '@/components/charts'
+import { MrrBarChart, MrrChartCard, MrrHorizontalBarChart, MrrLineChart } from '@/components/charts'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { mrrChartColorToken } from '@/config/chart-theme'
 import { formatNumber } from '@/utils/display-format'
+import { actionLabel, targetLabel } from '../audit-display'
 
 defineOptions({ name: 'AuditAnalytics' })
 
@@ -23,6 +25,7 @@ const emit = defineEmits<{
   exportTarget: [target: string]
 }>()
 
+const compact = useMediaQuery('(max-width: 520px)')
 const userActions: MrrTableAction[] = [{
   key: 'export-user',
   label: '导出访问明细',
@@ -42,12 +45,16 @@ const {
   actionColumnWidth,
 } = useTableActionLayout(1, 1)
 
-const topTargets = computed(() => ((props.analytics as ImageAuditAnalytics & { topTargets?: { label: string, count: number }[] }).topTargets ?? []))
+const topTargets = computed(() => props.analytics.topTargets ?? [])
 const maxUserCount = computed(() => Math.max(1, ...props.analytics.topUsers.map(item => item.count)))
 const maxTargetCount = computed(() => Math.max(1, ...topTargets.value.map(item => item.count)))
 const abnormalRate = computed(() => props.analytics.totalAccesses
   ? props.analytics.abnormalAccesses / props.analytics.totalAccesses * 100
   : 0)
+const distribution = computed(() => props.analytics.actionDistribution.map(({ label, count }) => ({
+  label: actionLabel(label),
+  count,
+})))
 const trendCategories = computed(() => props.analytics.trend.map(item => formatDate(item.date)))
 const trendSeries = computed<MrrLineSeries[]>(() => [{
   name: '访问次数',
@@ -84,12 +91,12 @@ function handleTargetAction(action: string, target: string) {
         :value="loading ? '—' : formatNumber(analytics.uniqueUsers)"
       />
       <MrrMetricCard
-        label="被访问病历数"
+        label="访问目标数"
         icon="i-lucide:files"
         :value="loading ? '—' : formatNumber(analytics.uniqueTargets)"
       />
       <MrrMetricCard
-        label="总访问次数"
+        label="访问次数"
         icon="i-lucide:chart-no-axes-combined"
         :value="loading ? '—' : formatNumber(analytics.totalAccesses)"
       />
@@ -98,7 +105,7 @@ function handleTargetAction(action: string, target: string) {
         icon="i-lucide:triangle-alert"
         tone="danger"
         :value="loading ? '—' : formatNumber(analytics.abnormalAccesses)"
-        :suffix="`${abnormalRate.toFixed(1)}%`"
+        :suffix="loading ? '' : `${abnormalRate.toFixed(1)}%`"
       />
       <MrrMetricCard
         label="平均响应耗时"
@@ -114,10 +121,10 @@ function handleTargetAction(action: string, target: string) {
         <template #actions>
           <el-tag type="info" effect="plain">可导出</el-tag>
         </template>
-        <el-table :data="analytics.topUsers" size="small" table-layout="fixed">
-          <el-table-column type="index" label="排名" width="64" />
-          <el-table-column prop="label" label="用户" min-width="140" show-overflow-tooltip />
-          <el-table-column label="访问次数" min-width="220">
+        <el-table :data="analytics.topUsers" stripe :max-height="226" table-layout="fixed">
+          <el-table-column v-if="!compact" type="index" label="排名" width="54" />
+          <el-table-column prop="label" label="用户" min-width="80" show-overflow-tooltip />
+          <el-table-column label="访问次数" min-width="82">
             <template #default="{ row }">
               <div class="count-cell"><div class="bar-track"><span :style="{ width: `${row.count / maxUserCount * 100}%` }" /></div><b>{{ formatNumber(row.count) }}</b></div>
             </template>
@@ -134,14 +141,16 @@ function handleTargetAction(action: string, target: string) {
         </el-table>
       </MrrSectionCard>
 
-      <MrrSectionCard class="ranking-card" title="按病历查看">
+      <MrrSectionCard class="ranking-card" title="按访问目标查看" description="脱敏目标仅显示摘要前八位，导出按完整目标匹配。">
         <template #actions>
           <el-tag type="success" effect="plain">可导出</el-tag>
         </template>
-        <el-table :data="topTargets" size="small" table-layout="fixed">
-          <el-table-column type="index" label="排名" width="64" />
-          <el-table-column prop="label" label="病历号" min-width="150" show-overflow-tooltip />
-          <el-table-column label="总访问次数" min-width="220">
+        <el-table :data="topTargets" stripe :max-height="226" table-layout="fixed">
+          <el-table-column v-if="!compact" type="index" label="排名" width="54" />
+          <el-table-column prop="label" label="访问目标" min-width="96" show-overflow-tooltip>
+            <template #default="{ row }">{{ targetLabel(row.label) }}</template>
+          </el-table-column>
+          <el-table-column label="访问次数" min-width="82">
             <template #default="{ row }">
               <div class="count-cell"><div class="bar-track bar-track--teal"><span :style="{ width: `${row.count / maxTargetCount * 100}%` }" /></div><b>{{ formatNumber(row.count) }}</b></div>
             </template>
@@ -160,11 +169,11 @@ function handleTargetAction(action: string, target: string) {
     </div>
 
     <div class="trend-grid">
-      <MrrChartCard title="用户访问趋势" :loading="loading" :empty="!analytics.trend.length" empty-description="暂无趋势数据">
-        <MrrLineChart :categories="trendCategories" :series="trendSeries" y-axis-name="访问次数" unit="次" :show-legend="false" :height="250" />
+      <MrrChartCard title="每日访问次数" description="按访问日期统计，最多显示最近 14 个有记录的日期。" :loading="loading" :empty="!analytics.trend.length" empty-description="暂无趋势数据">
+        <component :is="trendCategories.length === 1 ? MrrBarChart : MrrLineChart" :categories="trendCategories" :series="trendSeries" y-axis-name="访问次数" unit="次" :show-legend="false" :height="250" />
       </MrrChartCard>
-      <MrrChartCard title="病历访问趋势" :loading="loading" :empty="!analytics.trend.length" empty-description="暂无趋势数据">
-        <MrrLineChart :categories="trendCategories" :series="trendSeries" y-axis-name="访问次数" unit="次" :show-legend="false" :height="250" />
+      <MrrChartCard title="访问类型分布" :loading="loading" :empty="!distribution.some(item => item.count > 0)" empty-description="暂无访问记录">
+        <MrrHorizontalBarChart :data="distribution" unit="次" :show-rank="false" :height="250" />
       </MrrChartCard>
     </div>
   </section>
@@ -172,16 +181,23 @@ function handleTargetAction(action: string, target: string) {
 
 <style scoped>
 /* stylelint-disable @stylistic/selector-list-comma-newline-after, order/properties-order, at-rule-empty-line-before, media-feature-range-notation */
-.analytics-shell { display: grid; gap: var(--mrr-space-4); }
+.analytics-shell { display: grid; min-width: 0; gap: var(--mrr-space-4); }
 .ranking-grid, .trend-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--mrr-space-4); }
 
 /* 排行卡与下方图表卡共用 MrrSectionCard 标题样式，保持同一字号与留白。 */
 .ranking-card { min-width: 0; }
-.count-cell { display: grid; grid-template-columns: minmax(90px, 1fr) 64px; gap: var(--mrr-space-3); align-items: center; }
+.ranking-card :deep(.mrr-section-card__header) { flex-flow: row wrap; align-items: center; }
+.ranking-card :deep(.mrr-section-card__actions) { width: auto; }
+.count-cell { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--mrr-space-3); align-items: center; }
 .count-cell b { font-variant-numeric: tabular-nums; text-align: right; }
-.bar-track { height: 8px; overflow: hidden; background: var(--el-fill-color-light); border-radius: var(--mrr-radius-pill); }
+.bar-track { height: 6px; overflow: hidden; background: var(--el-fill-color-light); border-radius: var(--mrr-radius-pill); }
 .bar-track span { display: block; height: 100%; background: var(--color-primary); border-radius: inherit; }
 .bar-track--teal span { background: var(--mrr-tone-teal); }
+@media (max-width: 1160px) and (min-width: 901px), (max-width: 520px) {
+  .bar-track { display: none; }
+  .count-cell { display: block; text-align: right; }
+}
+
 @media (max-width: 900px) { .ranking-grid, .trend-grid { grid-template-columns: 1fr; } }
 
 @media (max-width: 600px) {

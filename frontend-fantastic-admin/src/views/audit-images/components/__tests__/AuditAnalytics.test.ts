@@ -18,6 +18,7 @@ const analyticsStubs = {
     props: ['empty', 'emptyDescription'],
     template: '<section><span v-if="empty">{{ emptyDescription }}</span><slot v-else /></section>',
   },
+  'MrrHorizontalBarChart': { name: 'MrrHorizontalBarChart', props: ['data'], template: '<div />' },
   'MrrLineChart': {
     name: 'MrrLineChart',
     props: ['height'],
@@ -46,7 +47,7 @@ const analytics = {
 }
 
 describe('auditAnalytics', () => {
-  it('renders summary metrics and all three chart views', () => {
+  it('keeps the access trend separate from action counts', () => {
     const wrapper = mount(AuditAnalytics, {
       props: { analytics },
       global: {
@@ -57,7 +58,11 @@ describe('auditAnalytics', () => {
     expect(wrapper.text()).toContain('128')
     expect(wrapper.text()).toContain('访问用户数')
     expect(wrapper.text()).toContain('异常访问告警')
-    expect(wrapper.findAllComponents({ name: 'MrrLineChart' })).toHaveLength(2)
+    expect(wrapper.findAllComponents({ name: 'MrrLineChart' })).toHaveLength(1)
+    expect(wrapper.findComponent({ name: 'MrrHorizontalBarChart' }).props('data')).toEqual([
+      { label: '查看本地病案图片', count: 80 },
+      { label: '下载病案压缩包', count: 48 },
+    ])
     expect(wrapper.text()).toContain('按用户查看')
   })
 

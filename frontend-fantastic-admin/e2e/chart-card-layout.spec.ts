@@ -38,7 +38,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(auditCards).toHaveCount(2)
     for (const width of [1440, 375]) {
       await page.setViewportSize({ width, height: 1000 })
-      for (const title of ['用户访问趋势', '病历访问趋势']) {
+      for (const title of ['每日访问次数', '访问类型分布']) {
         await expect(page.getByRole('heading', { name: title, level: 2 })).toBeVisible()
       }
       await expect.poll(() => auditCards.evaluateAll(elements => elements.every(element => element.scrollWidth <= element.clientWidth + 1))).toBe(true)
@@ -46,3 +46,30 @@ for (const theme of ['light', 'dark'] as const) {
     }
   })
 }
+
+test('脱敏访问目标在排行和明细使用同一简写，导出使用原目标与已查询条件', async ({ page }) => {
+  const auditTarget = 'hmac:v1:1234abcd5678ffff'
+  await page.route('**/api/v1/logs/audit/images**', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname.endsWith('/export')) {
+      await route.fulfill({ contentType: 'text/csv', body: 'synthetic' })
+      return
+    }
+    const data = url.pathname.endsWith('/analytics')
+      ? { totalAccesses: 1, topTargets: [{ label: auditTarget, count: 1 }], trend: [{ date: '2026-07-01', count: 1 }], actionDistribution: [{ label: 'LIST', count: 1 }] }
+      : { list: [{ id: 1, auditTarget, auditAction: 'LIST' }], total: 1, page: 1, size: 20 }
+    await route.fulfill({ json: { code: 200, data } })
+  })
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await page.goto('/audit-images')
+  const keyword = page.locator('#audit-keyword')
+  await keyword.fill('draft')
+  await expect(page.locator('.draft-notice')).toBeVisible()
+  await expect(page.getByText('脱敏目标 · 1234abcd', { exact: true })).toHaveCount(2)
+  await expect(page.getByText(/^(hmac|v1)$/)).toHaveCount(0)
+  const request = page.waitForRequest(req => req.url().includes('/audit/images/export'))
+  await page.getByRole('button', { name: '导出访问人员' }).click()
+  const params = new URL((await request).url()).searchParams
+  expect(params.get('keyword')).toBeNull()
+  expect(params.get('value')).toBe(auditTarget)
+})

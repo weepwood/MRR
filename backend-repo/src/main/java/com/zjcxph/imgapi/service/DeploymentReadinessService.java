@@ -425,6 +425,22 @@ public class DeploymentReadinessService {
         }
     }
 
+    private Map<String, Object> checkLocalImageDirectory() {
+        String basePath = imageProperties.getBasePath();
+        boolean accessible = false;
+        if (basePath != null && !basePath.isBlank()) {
+            try {
+                Path root = Path.of(basePath).toAbsolutePath().normalize();
+                accessible = Files.isDirectory(root) && Files.isReadable(root) && Files.isExecutable(root);
+            } catch (java.nio.file.InvalidPathException | SecurityException ignored) {
+                // 不在诊断信息中暴露本地路径。
+            }
+        }
+        return check("local-images", "网关本地影像目录", accessible, "CRITICAL",
+                accessible ? "影像目录可访问" : "请检查影像目录配置、挂载和读取权限",
+                Map.of("state", accessible ? "AVAILABLE" : "UNAVAILABLE"));
+    }
+
     private Map<String, Object> checkNginxSources() {
         Map<String, String> configured = new LinkedHashMap<>();
         addSource(configured, "default", imageProperties.getServerUrlDefault());
@@ -434,6 +450,10 @@ public class DeploymentReadinessService {
         addSource(configured, "fallback", imageProperties.getUrl());
 
         boolean localPreferred = "local".equalsIgnoreCase(imageUrlService.getEffectiveImageSource());
+        // 仅网关能直接读取文件。配置过 HTTP 节点时仍执行原有节点探测，不能掩盖节点故障。
+        if (configured.isEmpty() && localPreferred && imageUrlService.isGatewayDelivery()) {
+            return checkLocalImageDirectory();
+        }
         if (configured.isEmpty()) {
             return check(
                     "nginx-images",

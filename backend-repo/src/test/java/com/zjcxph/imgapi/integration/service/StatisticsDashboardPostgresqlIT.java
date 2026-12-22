@@ -24,6 +24,30 @@ class StatisticsDashboardPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired StatisticsMapper mapper;
     @Autowired JdbcTemplate jdbc;
 
+    @Test void keywordFindsBothEncountersAndNarrowsByShelfAcrossExports() throws Exception {
+        jdbc.execute("TRUNCATE TABLE app.mr_statistics RESTART IDENTITY CASCADE");
+        jdbc.update("""
+                insert into app.mr_statistics(bah,sjh,pages,date,type) values
+                ('99000123','77000101',57,'2098-01-15','synthetic'),
+                ('99000123','77000102',53,'2098-02-15','synthetic'),
+                ('99000124','77000103',12,'2098-02-15','synthetic')
+                """);
+        assertThat(mapper.findWithConditionAndPagination(0, 10, "99000123", null, null,
+                null, null, null, "date", "desc")).hasSize(2);
+        assertThat(mapper.getTotalCountByCondition("99000123", null, "77000102", null, null, null)).isOne();
+        assertThat(mapper.getExportCount("77000101", null, null, null, null, null, 100)).isOne();
+        assertThat(mapper.getTotalCountByCondition("SYNTHETIC", null, null, null, null, null)).isEqualTo(3);
+        assertThat(mapper.getTotalCountByCondition("%", null, null, null, null, null)).isZero();
+        assertThat(mapper.getTotalCountByCondition("7700010_", null, null, null, null, null)).isZero();
+        var export = new com.zjcxph.imgapi.service.DataExchangeExportService(jdbc);
+        var csv = new java.io.StringWriter();
+        export.exportStatistics("99000123", null, null, null, null, null, csv);
+        assertThat(csv.toString()).contains("77000101", "77000102").doesNotContain("77000103");
+        csv = new java.io.StringWriter();
+        export.exportStatistics("77000101", null, null, null, null, null, csv);
+        assertThat(csv.toString()).contains("99000123").doesNotContain("77000102", "77000103");
+    }
+
     @Test void emptySummaryPreservesZerosAndResponseShape() {
         jdbc.execute("TRUNCATE TABLE app.mr_statistics RESTART IDENTITY CASCADE");
         var summary = new StatisticsController(new StatisticsServiceImpl(mapper)).getTotalStatistics().getData();

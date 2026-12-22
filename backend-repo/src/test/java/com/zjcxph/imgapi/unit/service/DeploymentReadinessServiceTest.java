@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -34,6 +36,33 @@ class DeploymentReadinessServiceTest {
         when(source.getEffectiveImageSource()).thenReturn(preferred);
         return new DeploymentReadinessService(mock(JdbcTemplate.class), mock(Flyway.class), new ImageProperties(),
                 new ArchiveExportProperties(), source, oss, mock(SystemSettingService.class), 0, 48, 1, 1000000);
+    }
+
+    @Test
+    void localDirectoryOnlySupportsGatewayDelivery(@org.junit.jupiter.api.io.TempDir Path root) throws Exception {
+        var service = readiness(mock(OssService.class), "local");
+        try {
+            var properties = (ImageProperties) ReflectionTestUtils.getField(service, "imageProperties");
+            var source = (ImageUrlService) ReflectionTestUtils.getField(service, "imageUrlService");
+            properties.setBasePath(root.toString());
+            assertEquals("CRITICAL", imageCheck(service).get("severity"));
+            when(source.isGatewayDelivery()).thenReturn(true);
+            assertEquals(true, imageCheck(service).get("passed"));
+            assertTrue(!imageCheck(service).toString().contains(root.toString()));
+            for (String path : new String[]{"", root.resolve("missing").toString(),
+                    Files.createFile(root.resolve("file")).toString()}) {
+                properties.setBasePath(path);
+                var check = imageCheck(service);
+                assertEquals("CRITICAL", check.get("severity"));
+                assertEquals(false, check.get("passed"));
+            }
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    private static Map<?, ?> imageCheck(DeploymentReadinessService service) {
+        return ReflectionTestUtils.invokeMethod(service, "checkNginxSources");
     }
 
     @Test

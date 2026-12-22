@@ -69,6 +69,21 @@ describe('scan-img 查看器小修包', () => {
     getImgApiByBah.mockReset().mockResolvedValue({ data: imageList })
   })
 
+  it('使用患者查询接口的小写入院时间，兼容旧响应并隐藏无效值', async () => {
+    getBAHByIdCard.mockResolvedValueOnce({ data: [
+      { id: 1, bah: '00790000', admissiontime: '2024-09-05 08:30:00' },
+      { ...record, id: 2, bah: '00790001' },
+      { id: 3, bah: '00790002', admissiontime: 'invalid' },
+    ] })
+    const wrapper = mountPage()
+    await flushPromises()
+    const times = wrapper.findAll('.rec-time').map(item => item.text())
+    expect(times[0]).toContain('2024')
+    expect(times[1]).toContain('2019')
+    expect(times[2]).toBe('-')
+    wrapper.unmount()
+  })
+
   it('不自动选择重复、异常或上架号矛盾的历史患者记录', async () => {
     getBAHByIdCard.mockResolvedValueOnce({ data: [
       record,

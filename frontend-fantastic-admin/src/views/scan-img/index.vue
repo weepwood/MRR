@@ -314,7 +314,8 @@ function getTypeName(type?: number | null) {
 
 function formatDate(dateString?: string) {
   if (!dateString) { return '-' }
-  return new Date(dateString).toLocaleString('zh-CN')
+  const date = new Date(dateString)
+  return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString('zh-CN')
 }
 
 function retryLoad() { loadImages() }
@@ -472,7 +473,7 @@ watch(currentImage, () => {
               </div>
               <div class="rec-row">
                 <span class="rec-name">{{ rec.name }}</span>
-                <span class="rec-time">{{ formatDate(rec.admissionTime) }}</span>
+                <span class="rec-time">{{ formatDate(rec.admissiontime || rec.admissionTime) }}</span>
               </div>
             </div>
           </div>

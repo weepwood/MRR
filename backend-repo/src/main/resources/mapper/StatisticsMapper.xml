@@ -4,17 +4,27 @@
 
 <mapper namespace="com.zjcxph.imgapi.mapper.StatisticsMapper">
 
+    <!-- 关键词按字面子串处理，与数据交换导出一致，避免 % 和 _ 意外扩大匹配范围。 -->
+    <sql id="statisticsKeywordPattern">
+        '%' || replace(replace(replace(#{keyword}, chr(92), chr(92) || chr(92)),
+            '%', chr(92) || '%'), '_', chr(92) || '_') || '%'
+    </sql>
+
     <sql id="statisticsKeywordPredicate">
         AND (
-            COALESCE(cid, '')
-            || CHR(1) || COALESCE(openerno, '')
-            || CHR(1) || COALESCE(date, '')
-            || CHR(1) || COALESCE(type, '')
-            || CHR(1) || COALESCE(patientname, '')
-            || CHR(1) || COALESCE(inpatientdepartment, '')
-            || CHR(1) || COALESCE(patientid, '')
-            || CHR(1) || COALESCE(dischargedate, '')
-        ) LIKE '%' || #{keyword} || '%'
+            bah ILIKE <include refid="statisticsKeywordPattern"/>
+            OR sjh ILIKE <include refid="statisticsKeywordPattern"/>
+            OR (
+                COALESCE(cid, '')
+                || CHR(1) || COALESCE(openerno, '')
+                || CHR(1) || COALESCE(date, '')
+                || CHR(1) || COALESCE(type, '')
+                || CHR(1) || COALESCE(patientname, '')
+                || CHR(1) || COALESCE(inpatientdepartment, '')
+                || CHR(1) || COALESCE(patientid, '')
+                || CHR(1) || COALESCE(dischargedate, '')
+            ) ILIKE <include refid="statisticsKeywordPattern"/>
+        )
     </sql>
 
     <!-- 列表、精确计数与导出预检共享筛选条件 -->

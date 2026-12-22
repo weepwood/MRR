@@ -392,7 +392,9 @@ public class DataExchangeExportService {
         if (normalizedKeyword != null) {
             sql.append("""
                      and (
-                         coalesce(cid, '') ilike ?
+                         bah ilike ?
+                         or sjh ilike ?
+                         or coalesce(cid, '') ilike ?
                          or coalesce(openerno, '') ilike ?
                          or coalesce(date, '') ilike ?
                          or coalesce(type, '') ilike ?
@@ -403,7 +405,7 @@ public class DataExchangeExportService {
                      )
                     """);
             String pattern = containsPattern(normalizedKeyword);
-            for (int index = 0; index < 8; index++) {
+            for (int index = 0; index < 10; index++) {
                 arguments.add(pattern);
             }
         }

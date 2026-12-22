@@ -19,6 +19,10 @@ const {
   loading,
   refreshing,
   summaryStale,
+  dailyStale,
+  incidentsStale,
+  previousDay,
+  nextDay,
   minuteStale,
   initialFailed,
   minuteLoading,
@@ -70,7 +74,7 @@ const {
             <small>Medical Record Repository</small>
           </span>
         </a>
-        <el-button class="refresh-button mrr-button-flow" :auto-insert-space="false" :disabled="refreshing || loading" :aria-busy="refreshing" @click="refreshCurrentStatus">
+        <el-button class="refresh-button mrr-button-flow" :auto-insert-space="false" :disabled="refreshing || loading" :aria-busy="refreshing" @click="refreshCurrentStatus(true)">
           <i class="i-lucide:refresh-cw" :class="{ spinning: refreshing }" aria-hidden="true" />
           刷新状态
         </el-button>
@@ -148,6 +152,9 @@ const {
             </article>
           </section>
 
+          <p v-if="dailyStale" role="alert" class="inline-warning">
+            {{ daily.length ? '运行日历刷新失败，显示上次记录。' : '运行日历暂时无法读取，请刷新重试。' }}
+          </p>
           <div v-if="daily.length" class="daily-track" role="group" aria-label="按方向键查看日期，回车筛选" @mouseleave="hideDay">
             <button
               v-for="(item, index) in daily"
@@ -177,7 +184,7 @@ const {
               :style="{ '--hint-x': `${hintX}px`, 'bottom': `${hintY}px` }"
             >{{ dailyTitle(hoveredDay) }}</span>
           </div>
-          <p v-else class="no-records">
+          <p v-else-if="!dailyStale" class="no-records">
             暂无每日记录
           </p>
           <div v-if="daily.length" class="track-labels">
@@ -189,9 +196,19 @@ const {
         <section class="day-detail" aria-label="分时明细" :aria-busy="minuteLoading">
           <div class="section-heading">
             <h2>{{ detailDate }} · {{ selectedDate ? '所选日期' : '今日' }}</h2>
-            <el-button v-if="selectedDate" type="primary" plain :auto-insert-space="false" class="clear-date-filter" @click="selectDay(null)">
-              查看全部
-            </el-button>
+            <div v-if="daily.length || selectedDate" class="date-controls" role="group" aria-label="切换分时日期">
+              <el-button-group>
+                <el-button aria-label="前一天" :disabled="!previousDay" @click="previousDay && selectDay(previousDay)">
+                  <i class="i-lucide:chevron-left" aria-hidden="true" />
+                </el-button>
+                <el-button aria-label="后一天" :disabled="!nextDay" @click="nextDay && selectDay(nextDay)">
+                  <i class="i-lucide:chevron-right" aria-hidden="true" />
+                </el-button>
+              </el-button-group>
+              <el-button v-if="selectedDate" type="primary" plain :auto-insert-space="false" class="clear-date-filter" @click="selectDay(null)">
+                查看全部
+              </el-button>
+            </div>
           </div>
           <p v-if="minuteLoading" role="status" class="no-records">
             正在读取当天运行记录…
@@ -263,8 +280,11 @@ const {
           <section class="incidents-card linked-incidents" aria-label="异常运行区间">
             <div class="section-heading">
               <h2>{{ selectedDate ? `${selectedDate} 异常运行区间` : '异常运行区间' }}</h2>
-              <span class="event-count">{{ eventRows.length }} 条</span>
+              <span class="event-count">{{ incidentsStale ? '事件未更新' : `${eventRows.length} 条` }}</span>
             </div>
+            <p v-if="incidentsStale" class="inline-warning" role="alert">
+              异常事件读取失败，当前列表可能不完整。
+            </p>
             <div v-if="eventRows.length" ref="eventList" class="incident-list">
               <article v-for="row in eventRows" :key="row.key" class="incident-row" :class="{ 'is-located': selectedTrackEvent?.key === row.key }" :data-source="row.source">
                 <span class="incident-marker" aria-hidden="true" />
@@ -300,7 +320,7 @@ const {
                 </el-button>
               </article>
             </div>
-            <p v-else class="no-records">
+            <p v-else-if="!incidentsStale" class="no-records">
               {{ minuteFailed || minuteLoading ? '暂无事件记录，分钟数据尚未取得。' : '没有异常事件记录' }}
             </p>
           </section>
@@ -604,6 +624,17 @@ const {
 .section-heading {
   gap: var(--mrr-space-3);
   align-items: center;
+}
+
+.date-controls {
+  display: flex;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  margin-inline-start: auto;
+}
+
+.date-controls :deep(.el-button-group .el-button) {
+  padding-inline: var(--mrr-space-3);
 }
 
 .section-heading h2 {

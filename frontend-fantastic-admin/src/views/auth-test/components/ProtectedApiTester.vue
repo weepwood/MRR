@@ -82,11 +82,14 @@ function responseTone(value: AuthTestResult | null) {
 }
 
 async function sendRequest() {
+  if (loading.value) { return }
+  const { method, path } = request
+  result.value = null
   loading.value = true
   try {
     const response = await executeAuthTestRequest({
-      method: request.method,
-      path: request.path,
+      method,
+      path,
       token: request.useToken ? request.token : '',
       headers: parseJsonObject(request.headersText, '请求头'),
       body: parseJsonBody(request.bodyText),
@@ -94,8 +97,8 @@ async function sendRequest() {
     result.value = response
     emit('record', {
       name: '自定义请求',
-      method: String(request.method),
-      path: request.path,
+      method: String(method),
+      path,
       status: response.status,
       durationMs: response.durationMs,
     })
@@ -117,12 +120,6 @@ function useCurrentToken() {
 <template>
   <div class="tester-grid">
     <MrrSectionCard title="自定义当前后端请求" description="故意测试 401/403 不会触发后台全局退出">
-      <template #actions>
-        <el-button text @click="useCurrentToken">
-          使用当前 Token
-        </el-button>
-      </template>
-
       <el-form label-position="top">
         <div class="method-grid">
           <el-form-item label="方法">
@@ -134,11 +131,14 @@ function useCurrentToken() {
             <el-input v-model="request.path" placeholder="/api/v1/auth/me" />
           </el-form-item>
         </div>
-        <el-form-item>
+        <div class="token-options">
           <el-checkbox v-model="request.useToken">
             添加 Authorization: Bearer Token
           </el-checkbox>
-        </el-form-item>
+          <el-button text type="primary" :disabled="loading" @click="useCurrentToken">
+            使用当前 Token
+          </el-button>
+        </div>
         <el-form-item v-if="request.useToken" label="Bearer Token">
           <el-input v-model="request.token" type="textarea" :rows="3" />
         </el-form-item>
@@ -148,9 +148,11 @@ function useCurrentToken() {
         <el-form-item label="请求体 JSON">
           <el-input v-model="request.bodyText" type="textarea" :rows="7" placeholder="GET 请求可以留空" />
         </el-form-item>
-        <el-button type="primary" :icon="Connection" :loading="loading" @click="sendRequest">
-          发送请求
-        </el-button>
+        <div class="send-actions">
+          <el-button type="primary" :icon="Connection" :loading="loading" @click="sendRequest">
+            发送请求
+          </el-button>
+        </div>
       </el-form>
     </MrrSectionCard>
 
@@ -173,6 +175,26 @@ function useCurrentToken() {
 </template>
 
 <style scoped>
+.token-options,
+.send-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.token-options {
+  justify-content: space-between;
+  margin-bottom: var(--mrr-space-3);
+}
+
+.token-options :deep(.el-checkbox) {
+  height: auto;
+  margin: 0;
+  white-space: normal;
+}
+
 .tester-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

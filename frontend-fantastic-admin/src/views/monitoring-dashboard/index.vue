@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import { useUserStore } from '@/store/modules/user'
 import MonitoringPage from '@/views/monitoring/index.vue'
 import ResponseAnalysis from '@/views/response-analysis/index.vue'
 import ServiceAvailability from './ServiceAvailability.vue'
@@ -8,6 +9,7 @@ import ServiceAvailability from './ServiceAvailability.vue'
 defineOptions({ name: 'MonitoringDashboardPage' })
 
 const responseSection = ref<HTMLElement>()
+const userStore = useUserStore()
 const showResponse = ref(false)
 const route = useRoute()
 let observer: IntersectionObserver | undefined
@@ -87,11 +89,14 @@ onUnmounted(suspend)
   <MonitoringPage class="monitoring-dashboard" @before-first-snapshot="alignAfterSnapshot">
     <template #response>
       <section id="response-analysis" ref="responseSection" class="response-section mrr-focus-surface" aria-label="接口响应分析" tabindex="-1">
-        <ResponseAnalysis v-if="showResponse" />
+        <ResponseAnalysis v-if="showResponse" :key="userStore.sessionEpoch" />
         <MrrSectionCard v-else title="接口响应分析" icon="i-lucide:gauge" description="最近 365 天 · 请求量、响应耗时与慢接口排行">
-          <el-button @click="revealResponse">
-            加载响应分析
-          </el-button>
+          <template #actions>
+            <el-button @click="revealResponse">
+              加载响应分析
+            </el-button>
+          </template>
+          <span class="response-placeholder">最近 365 天 · 请求量、响应耗时与慢接口排行</span>
         </MrrSectionCard>
       </section>
     </template>
@@ -103,6 +108,11 @@ onUnmounted(suspend)
 </template>
 
 <style scoped>
+.response-placeholder {
+  font-size: var(--mrr-font-size-sm);
+  color: var(--mrr-muted-foreground);
+}
+
 .response-section {
   min-width: 0;
   scroll-margin-top: calc(var(--g-page-sticky-start, 0px) + var(--mrr-page-gap));

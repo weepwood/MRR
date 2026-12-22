@@ -36,13 +36,18 @@ export function usePublicStatus(templateRefs: {
   const loading = ref(true)
   const refreshing = ref(false)
   const summaryStale = ref(false)
+  const dailyStale = ref(false)
+  const incidentsStale = ref(false)
   const minuteStale = ref(false)
   const initialFailed = ref(false)
   const minuteLoading = ref(false)
   const minuteFailed = ref(false)
   const hoveredDay = ref<DailySystemAvailability>()
   const focusedDay = ref<string>()
-  const tabDate = computed(() => focusedDay.value ?? selectedDate.value ?? daily.value.at(-1)?.date)
+  const tabDate = computed(() => {
+    const preferred = focusedDay.value ?? selectedDate.value
+    return daily.value.some(item => item.date === preferred) ? preferred : daily.value.at(-1)?.date
+  })
   const hasCoverage = computed(() => (summary.value?.monitoredSeconds ?? 0) > 0)
   const hintX = ref(0)
   const hintY = ref(0)
@@ -200,26 +205,30 @@ export function usePublicStatus(templateRefs: {
     return `当前状态已持续 ${formatDuration(Math.max(0, dayjs().diff(dayjs(since), 'second')))}`
   })
 
+  let historyDate = ''
+  async function refreshHistory() {
+    const date = currentDate()
+    const [days, events] = await Promise.allSettled([
+      getDailySystemAvailability(HISTORY_DAYS),
+      getSystemStatusIncidents(HISTORY_DAYS),
+    ])
+    dailyStale.value = days.status !== 'fulfilled' || !Array.isArray(days.value.data)
+    incidentsStale.value = events.status !== 'fulfilled' || !Array.isArray(events.value.data)
+    if (days.status === 'fulfilled' && Array.isArray(days.value.data)) {
+      historyDate = date
+      daily.value = days.value.data
+      if (hoveredDay.value) { hoveredDay.value = daily.value.find(day => day.date === hoveredDay.value?.date) }
+    }
+    if (events.status === 'fulfilled' && Array.isArray(events.value.data)) {
+      incidents.value = events.value.data
+    }
+  }
+
   async function loadAll() {
     loading.value = true
-    initialFailed.value = false
-    const date = currentDate()
-    summaryStale.value = false
     try {
-      const [summaryResponse, dailyResponse, minuteResponse, incidentResponse] = await Promise.all([
-        getSystemStatusSummary(HISTORY_DAYS),
-        getDailySystemAvailability(HISTORY_DAYS),
-        getMinuteSystemAvailability(date),
-        getSystemStatusIncidents(HISTORY_DAYS),
-      ])
-      summary.value = summaryResponse.data ?? null
-      daily.value = dailyResponse.data ?? []
-      minutes.value = minuteResponse.data ?? []
-      today.value = date
-      incidents.value = incidentResponse.data ?? []
-    }
-    catch {
-      initialFailed.value = true
+      await Promise.all([refreshSummary(), refreshHistory(), selectDay(null)])
+      initialFailed.value = !summary.value
     }
     finally {
       loading.value = false
@@ -237,7 +246,7 @@ export function usePublicStatus(templateRefs: {
     }
   }
 
-  async function refreshCurrentStatus() {
+  async function refreshCurrentStatus(manual = false) {
     if (loading.value || refreshing.value) {
       return
     }
@@ -247,10 +256,11 @@ export function usePublicStatus(templateRefs: {
     }
     refreshing.value = true
     try {
-      // 分区独立更新；两边都结束之前，手动刷新和轮询继续共用同一个忙碌状态。
+      // 自动刷新不覆盖正在查阅的历史日期。手动刷新同时校准日历和事件。
       await Promise.all([
         refreshSummary(),
-        selectedDate.value || minuteLoading.value ? undefined : selectDay(null, 'refresh'),
+        manual || dailyStale.value || incidentsStale.value || historyDate !== currentDate() ? refreshHistory() : undefined,
+        minuteLoading.value || (!manual && selectedDate.value) ? undefined : selectDay(selectedDate.value, 'refresh'),
       ])
     }
     finally {
@@ -298,8 +308,9 @@ export function usePublicStatus(templateRefs: {
     try {
       const response = await getMinuteSystemAvailability(requested)
       if (requestVersion !== minuteRequestVersion) { return }
-      minuteStale.value = keepTrack && response.data == null
-      if (!minuteStale.value) { minutes.value = response.data ?? [] }
+      if (!Array.isArray(response.data)) { throw new TypeError('分时记录不可用') }
+      minuteStale.value = false
+      minutes.value = response.data
     }
     catch {
       if (requestVersion !== minuteRequestVersion) { return }
@@ -310,6 +321,10 @@ export function usePublicStatus(templateRefs: {
       if (requestVersion === minuteRequestVersion) { minuteLoading.value = false }
     }
   }
+
+  const dayIndex = computed(() => daily.value.findIndex(item => item.date === detailDate.value))
+  const previousDay = computed(() => daily.value[dayIndex.value - 1]?.date)
+  const nextDay = computed(() => dayIndex.value < 0 ? undefined : daily.value[dayIndex.value + 1]?.date)
 
   function moveDay(event: KeyboardEvent, index: number) {
     const track = (event.currentTarget as HTMLElement).parentElement
@@ -346,6 +361,10 @@ export function usePublicStatus(templateRefs: {
     loading,
     refreshing,
     summaryStale,
+    dailyStale,
+    incidentsStale,
+    previousDay,
+    nextDay,
     minuteStale,
     initialFailed,
     minuteLoading,

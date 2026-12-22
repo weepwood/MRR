@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AuthTestHistoryEvent, AuthTestHistoryItem } from './types'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
@@ -19,6 +19,11 @@ const activeTab = ref('external')
 const history = ref<AuthTestHistoryItem[]>([])
 let historySequence = 0
 
+watch(() => userStore.sessionEpoch, () => {
+  history.value = []
+  activeTab.value = 'external'
+}, { flush: 'sync' })
+
 const apiBaseUrl = computed(() => import.meta.env.DEV ? '/proxy/' : import.meta.env.VITE_APP_API_BASEURL)
 const permissionCount = computed(() => userStore.permissions.length)
 
@@ -33,7 +38,7 @@ function record(event: AuthTestHistoryEvent) {
 </script>
 
 <template>
-  <MrrPageShell class="auth-test-page">
+  <MrrPageShell compact class="auth-test-page">
     <MrrPageHeader
       title="认证与外部访问测试台"
       description="选择测试场景，查看配置与响应。请求记录仅保留在当前页面，刷新后清空。"
@@ -41,10 +46,8 @@ function record(event: AuthTestHistoryEvent) {
       <template #badge>
         <MrrInfoTip label="生产 Secret 安全说明" content="生产 HMAC Secret 不应保存在前端。测试页中的 Secret 只存在于当前页面内存，正式 HIS/EMR 接入必须由外部系统后端签名。" />
       </template>
-      <template #actions>
-        <el-tag type="warning" effect="plain">
-          仅 user:manage 权限可见
-        </el-tag>
+      <template #meta>
+        <span>访问权限 · user:manage</span>
       </template>
     </MrrPageHeader>
 
@@ -79,20 +82,35 @@ function record(event: AuthTestHistoryEvent) {
       </div>
     </dl>
 
-    <MrrSegmentedTabs v-model="activeTab" label="认证接口测试视图" class="test-tabs" sticky>
-      <el-tab-pane name="external" label="外部影像票据">
+    <MrrSegmentedTabs :key="userStore.sessionEpoch" v-model="activeTab" label="认证接口测试视图" class="test-tabs" sticky>
+      <el-tab-pane name="external">
+        <template #label>
+          <span class="tab-full">外部影像票据</span><span class="tab-short" aria-hidden="true">票据</span>
+        </template>
         <ExternalArchiveTicketTester @record="record" />
       </el-tab-pane>
-      <el-tab-pane name="login" label="内部登录与 JWT">
+      <el-tab-pane name="login">
+        <template #label>
+          <span class="tab-full">内部登录与 JWT</span><span class="tab-short" aria-hidden="true">登录</span>
+        </template>
         <JwtLoginTester @record="record" />
       </el-tab-pane>
-      <el-tab-pane name="request" label="受保护接口调试">
+      <el-tab-pane name="request">
+        <template #label>
+          <span class="tab-full">受保护接口调试</span><span class="tab-short" aria-hidden="true">接口</span>
+        </template>
         <ProtectedApiTester @record="record" />
       </el-tab-pane>
-      <el-tab-pane name="oss" label="OSS 检查">
+      <el-tab-pane name="oss">
+        <template #label>
+          <span class="tab-full">OSS 检查</span><span class="tab-short" aria-hidden="true">OSS</span>
+        </template>
         <OssDiagnosticsTester v-if="activeTab === 'oss'" @record="record" />
       </el-tab-pane>
-      <el-tab-pane name="history" label="请求记录">
+      <el-tab-pane name="history">
+        <template #label>
+          <span class="tab-full">请求记录</span><span class="tab-short" aria-hidden="true">记录</span>
+        </template>
         <MrrSectionCard title="本页请求记录" description="最多保留最近 30 条。HTTP 状态表示请求结果，检查结论表示业务校验结果。">
           <template #actions>
             <el-button text :disabled="!history.length" @click="history = []">
@@ -196,5 +214,38 @@ function record(event: AuthTestHistoryEvent) {
 .test-tabs > :deep(.el-tabs__content) {
   padding-top: var(--mrr-space-4);
   overflow: visible;
+}
+
+.tab-short {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .test-tabs {
+    --mrr-segmented-item-padding: 0;
+    --mrr-segmented-item-flex: 1 1 0;
+  }
+
+  .test-tabs > :deep(.el-tabs__header .el-tabs__nav-wrap),
+  .test-tabs > :deep(.el-tabs__header .el-tabs__nav-scroll),
+  .test-tabs > :deep(.el-tabs__header .el-tabs__nav) {
+    width: 100%;
+  }
+
+  .tab-short {
+    display: inline;
+  }
+
+  .tab-full {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .test-context > div {
+    padding-inline: var(--mrr-space-3);
+  }
 }
 </style>

@@ -162,7 +162,12 @@ test('年度响应热力图宽屏填满周轨道，窄屏只在图内滚动', as
       const month = el.querySelector('.month-labels')!.getBoundingClientRect()
       const aligned = Math.abs(grid.left - month.left) < 1 && Math.abs(grid.right - month.right) < 1
       const overflow = scroll.scrollWidth - scroll.clientWidth
-      return { aligned, fullWidth: Math.abs(scroll.getBoundingClientRect().left + scroll.clientLeft + scroll.clientWidth - grid.right) < 2, scrolled: overflow > 1 }
-    })).toEqual({ aligned: true, fullWidth: width !== 390, scrolled: width === 390 })
+      return {
+        aligned,
+        rightAligned: Math.abs(scroll.getBoundingClientRect().left + scroll.clientLeft + scroll.clientWidth - grid.right) < 2,
+        scrolled: overflow > 1,
+        latestVisible: Math.abs(overflow - scroll.scrollLeft) < 2,
+      }
+    })).toEqual({ aligned: true, rightAligned: true, scrolled: width === 390, latestVisible: true })
   }
 })

@@ -299,3 +299,34 @@ test.describe('公开状态页分区刷新', () => {
     await expect(detail.getByRole('alert')).toHaveCount(0)
   })
 })
+
+test('日历与事件局部失败不遮挡摘要，刷新恢复后可逐日查看', async ({ page }) => {
+  let failed = true
+  await page.route(/\/api\/v1\/public\/status\/(daily|incidents)\?/, async (route) => {
+    if (failed) { return route.fulfill({ status: 503 }) }
+    await route.fallback()
+  })
+  await page.goto('/status')
+  await expect(page.getByText('所有服务正常运行', { exact: true })).toBeVisible()
+  await expect(page.getByText(/运行日历暂时无法读取/)).toBeVisible()
+  await expect(page.getByText(/异常事件读取失败/)).toBeVisible()
+  await expect(page.getByText('没有异常事件记录')).toHaveCount(0)
+  const refresh = page.getByRole('button', { name: '刷新状态' })
+  failed = false
+  await refresh.click()
+  const days = page.locator('.day-cell')
+  await expect(days).toHaveCount(90)
+  await expect(page.getByText(/异常事件读取失败/)).toHaveCount(0)
+  await days.first().click()
+  const prev = page.getByRole('button', { name: '前一天' })
+  await expect(prev).toBeDisabled()
+  await page.getByRole('button', { name: '后一天' }).click()
+  await expect(days.nth(1)).toHaveAttribute('aria-pressed', 'true')
+  await page.setViewportSize({ width: 320, height: 800 })
+  await prev.click()
+  await expect(days.first()).toHaveAttribute('aria-pressed', 'true')
+  failed = true
+  await refresh.click()
+  await expect(page.getByText(/运行日历刷新失败/)).toBeVisible()
+  await expect(days.first()).toHaveAttribute('aria-pressed', 'true')
+})

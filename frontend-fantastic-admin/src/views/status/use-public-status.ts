@@ -43,9 +43,8 @@ export function usePublicStatus(templateRefs: {
   const minuteLoading = ref(false)
   const minuteFailed = ref(false)
   const hoveredDay = ref<DailySystemAvailability>()
-  const focusedDay = ref<string>()
   const tabDate = computed(() => {
-    const preferred = focusedDay.value ?? selectedDate.value
+    const preferred = selectedDate.value
     return daily.value.some(item => item.date === preferred) ? preferred : daily.value.at(-1)?.date
   })
   const hasCoverage = computed(() => (summary.value?.monitoredSeconds ?? 0) > 0)
@@ -174,6 +173,12 @@ export function usePublicStatus(templateRefs: {
   }
 
   const statusCopy = computed(() => {
+    if (summaryStale.value) {
+      return {
+        title: '暂时无法确认当前状态',
+        description: `上次检查结果为「${stateLabels[currentState.value]}」，请稍后刷新。`,
+      }
+    }
     if (currentState.value === 'UP') {
       return {
         title: '所有服务正常运行',
@@ -283,13 +288,13 @@ export function usePublicStatus(templateRefs: {
     return `${item.date} · 可用率 ${availability} · 异常 ${downtimePercentage} · ${formatDuration(item.downtimeSeconds)}`
   }
 
-  function dailyCellStyle(item: DailySystemAvailability) {
-    if (item.status !== 'DOWN' || !item.monitoredSeconds) {
-      return undefined
-    }
+  const months = computed(() => [...new Set(daily.value.map(item => item.date.slice(0, 7)))])
 
-    const downtimeRatio = Math.min(1, item.downtimeSeconds / item.monitoredSeconds)
-    return { '--day-down-opacity': `${0.70 + downtimeRatio * 0.30}` }
+  function dailyCellStyle(item: DailySystemAvailability) {
+    return {
+      '--calendar-row': months.value.indexOf(item.date.slice(0, 7)) + 1,
+      '--calendar-column': Number(item.date.slice(-2)) + 1,
+    }
   }
 
   async function selectDay(date: string | null, mode: 'select' | 'refresh' = 'select') {
@@ -330,11 +335,30 @@ export function usePublicStatus(templateRefs: {
     const track = (event.currentTarget as HTMLElement).parentElement
     if (!track) { return }
     const columns = getComputedStyle(track).gridTemplateColumns.split(' ').length
+    // 按月排版时，同一列是相同的日号。月末和首尾不完整月份取最近的可见日期。
+    function vertical(offset: number) {
+      const current = daily.value[index]
+      if (!current || columns !== 32) { return index + offset * columns }
+      const month = months.value[months.value.indexOf(current.date.slice(0, 7)) + offset]
+      if (!month) { return index }
+      const desired = Number(current.date.slice(-2))
+      let nearest = index
+      let distance = Infinity
+      daily.value.forEach((item, i) => {
+        if (!item.date.startsWith(month)) { return }
+        const difference = Math.abs(Number(item.date.slice(-2)) - desired)
+        if (difference < distance) {
+          distance = difference
+          nearest = i
+        }
+      })
+      return nearest
+    }
     const targets: Record<string, number> = {
       ArrowLeft: index - 1,
       ArrowRight: index + 1,
-      ArrowUp: index - columns,
-      ArrowDown: index + columns,
+      ArrowUp: vertical(-1),
+      ArrowDown: vertical(1),
       Home: 0,
       End: daily.value.length - 1,
     }
@@ -399,6 +423,7 @@ export function usePublicStatus(templateRefs: {
     formatDateTime,
     dailyTitle,
     dailyCellStyle,
+    months,
     selectDay,
     moveDay,
     refreshCurrentStatus,

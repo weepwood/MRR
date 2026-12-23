@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { ImageAuditFilterParams } from '@/api/modules/logs'
-/* eslint-disable antfu/if-newline, curly, style/indent-binary-ops, vue/singleline-html-element-content-newline */
+/* eslint-disable antfu/if-newline, curly, vue/singleline-html-element-content-newline */
 import type { ImageAuditAnalytics, LogRecord } from '@/api/types'
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import { useMediaQuery } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
-import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
+import { computed, onDeactivated, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { exportImageAuditLogs, getImageAuditAnalytics, getLogById, searchImageAuditLogs } from '@/api/modules/logs'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
@@ -41,7 +41,7 @@ const detailError = ref('')
 const detailTarget = ref<LogRecord | null>(null)
 let detailGeneration = 0
 let detailController: AbortController | undefined
-let exportGeneration = 0
+let exportController: AbortController | undefined
 const isNarrowScreen = useMediaQuery('(max-width: 760px)')
 const currentLog = ref<LogRecord | null>(null)
 const error = ref('')
@@ -120,56 +120,15 @@ function buildAuditParams(source: AuditQuery): ImageAuditFilterParams {
   return params
 }
 
-function parseEncodedParams(value?: string) {
-  const params = new URLSearchParams()
-  if (!value) return params
-  const source = value.startsWith('?') ? value.slice(1) : value
-  for (const pair of source.split('&')) {
-    const separator = pair.indexOf('=')
-    if (separator < 0) continue
-    const key = pair.slice(0, separator)
-    const rawValue = pair.slice(separator + 1)
-    try {
-      params.set(decodeURIComponent(key.replaceAll('+', ' ')), decodeURIComponent(rawValue.replaceAll('+', ' ')))
-    }
-    catch {
-      params.set(key, rawValue)
-    }
-  }
-  return params
-}
-
-function parseJsonIdentifiers(body?: string) {
-  if (!body?.trim().startsWith('{')) return {} as Record<string, unknown>
-  try {
-    return JSON.parse(body) as Record<string, unknown>
-  }
-  catch {
-    return {} as Record<string, unknown>
-  }
-}
-
 function auditIdentifiers(row?: LogRecord | null): AuditIdentifiers {
-  if (!row) return { bah: '-', sjh: '-', idCard: '-' }
-  const queryParams = parseEncodedParams(row.queryString)
-  const body = parseJsonIdentifiers(row.requestBody)
+  if (!row || protectedTarget(row.auditTarget ?? '')) return { bah: '-', sjh: '-', idCard: '-' }
+  // 仅使用接口明示的标识与历史目标，不从请求载荷重建患者身份。
   const target = String(row.auditTarget || '').trim()
-  let bah = String(row.bah || queryParams.get('bah') || body.bah || '').trim()
-  let sjh = String(row.sjh || queryParams.get('sjh') || body.sjh || '').trim()
-  const idCard = String(
-    row.patientId
-      || queryParams.get('idCard')
-      || queryParams.get('idcard')
-      || queryParams.get('patientId')
-      || queryParams.get('patientid')
-      || body.idCard
-      || body.idcard
-      || body.patientId
-      || body.patientid
-      || '',
-  ).trim()
+  let bah = String(row.bah || '').trim()
+  let sjh = String(row.sjh || '').trim()
+  const idCard = String(row.patientId || '').trim()
 
-  if (target && target !== 'search' && !protectedTarget(target)) {
+  if (target && target !== 'search') {
     if (target.startsWith('sjh:')) {
       sjh ||= target.slice(4)
     }
@@ -253,16 +212,22 @@ function clearDetail() {
   detailTarget.value = null
   currentLog.value = null
 }
+function cancelExport() {
+  exportController?.abort()
+  exportController = undefined
+  exportLoading.value = false
+}
+onDeactivated(cancelExport)
+
 function resetAuditSession() {
   submittedFilters.value = {}
   appliedAdvanced.value = null
   analyticsGeneration++
-  exportGeneration++
   analytics.value = createEmptyAnalytics()
   analyticsLoading.value = false
   analyticsError.value = ''
   error.value = ''
-  exportLoading.value = false
+  cancelExport()
   detailVisible.value = false
   clearDetail()
 }
@@ -309,8 +274,14 @@ async function loadAnalytics() {
   }
 }
 
+function applyFilters(filters: ImageAuditFilterParams) {
+  cancelExport()
+  detailVisible.value = false
+  submittedFilters.value = filters
+}
+
 async function loadData() {
-  submittedFilters.value = buildAuditParams(query)
+  applyFilters(buildAuditParams(query))
   await Promise.all([loadListData(), loadAnalytics()])
 }
 
@@ -326,7 +297,7 @@ function handleFilterEnter(event: Event | KeyboardEvent) {
 }
 
 async function resetFilters() {
-  submittedFilters.value = {}
+  applyFilters({})
   await Promise.all([resetListFilters(), loadAnalytics()])
 }
 
@@ -366,14 +337,17 @@ function handleDetailAction(action: string, row: LogRecord) {
 async function exportAudit(scope: 'all' | 'user' | 'target', value?: string) {
   if (disposed || !canReadAudit.value || exportLoading.value) return
   if (scope === 'all' ? loading.value || error.value : analyticsLoading.value || analyticsError.value) return
-  const generation = ++exportGeneration
-  const isCurrent = () => !disposed && generation === exportGeneration && canReadAudit.value
+  if (scope !== 'all' && !value?.trim()) return
+  if (scope === 'target' && value?.includes('[REDACTED]')) return
+  const controller = new AbortController()
+  exportController = controller
+  const isCurrent = () => !disposed && !controller.signal.aborted && canReadAudit.value
   exportLoading.value = true
   try {
-    const response = await exportImageAuditLogs({ ...submittedFilters.value, scope, value }, userStore.token)
+    const response = await exportImageAuditLogs({ ...submittedFilters.value, scope, value }, userStore.token, controller.signal)
     if (!isCurrent()) return
     const blob = response.data
-    if (!(blob instanceof Blob)) throw new TypeError('导出接口未返回有效的文件数据')
+    if (!(blob instanceof Blob) || !blob.size || /html|json/i.test(blob.type)) throw new TypeError('导出接口未返回有效的文件数据')
     const disposition = String(response.headers?.['content-disposition'] || '')
     const matchedName = disposition.match(/filename=([^;]+)/i)?.[1]?.replaceAll('"', '')
     const filename = matchedName || `image-audit-${scope}-${Date.now()}.csv`
@@ -382,16 +356,21 @@ async function exportAudit(scope: 'all' | 'user' | 'target', value?: string) {
     anchor.href = url
     anchor.download = filename
     document.body.appendChild(anchor)
-    anchor.click()
-    anchor.remove()
-    URL.revokeObjectURL(url)
+    try { anchor.click() }
+    finally {
+      anchor.remove()
+      URL.revokeObjectURL(url)
+    }
     ElMessage.success('审计数据已导出')
   }
   catch (err: unknown) {
     if (isCurrent()) ElMessage.error((err instanceof Error ? err.message : '') || '导出失败')
   }
   finally {
-    if (isCurrent()) exportLoading.value = false
+    if (exportController === controller) {
+      exportLoading.value = false
+      exportController = undefined
+    }
   }
 }
 

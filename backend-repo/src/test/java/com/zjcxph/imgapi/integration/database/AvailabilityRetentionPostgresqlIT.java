@@ -2,6 +2,7 @@ package com.zjcxph.imgapi.integration.database;
 
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import com.zjcxph.imgapi.repository.SystemAvailabilityRepository;
+import com.zjcxph.imgapi.service.SystemAvailabilityService;
 import org.junit.jupiter.api.Test;
 import org.mybatis.spring.boot.test.autoconfigure.MybatisTest;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,6 +18,30 @@ import static org.assertj.core.api.Assertions.assertThat;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 class AvailabilityRetentionPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired JdbcTemplate jdbc;
+
+    @Test
+    void historicalDayAndIncidentUseSameLocalMidnight() {
+        jdbc.update("DELETE FROM app.system_availability_period");
+        var service = new SystemAvailabilityService(new SystemAvailabilityRepository(jdbc), jdbc,
+                true, 120000, 3000, "", 365, "Asia/Shanghai");
+        try {
+            var day = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).minusDays(1);
+            var start = day.atStartOfDay().atOffset(java.time.ZoneOffset.ofHours(8));
+            jdbc.update("""
+                    INSERT INTO app.system_availability_period(status, started_at, ended_at, last_heartbeat_at, reason)
+                    VALUES ('DOWN', ?, ?, ?, 'internal')
+                    """, start.minusSeconds(5), start.plusSeconds(60), start.plusSeconds(60));
+            assertThat(service.getSummary(2)).containsEntry("downtimeSeconds", 60L);
+            assertThat(service.getDaily(2).getFirst()).containsEntry("downtimeSeconds", 60L);
+            assertThat(service.getIncidents(2).getFirst()).containsEntry("durationSeconds", 60L)
+                    .containsEntry("reason", "服务不可用");
+            var minutes = service.getMinuteAvailability(day);
+            assertThat(minutes.getFirst()).containsEntry("status", "DOWN");
+            assertThat(minutes.get(1)).containsEntry("status", "NO_DATA");
+        } finally {
+            service.shutdown();
+        }
+    }
 
     @Test
     void boundedCleanupPreservesOpenRecentAndCutoffPeriods() {

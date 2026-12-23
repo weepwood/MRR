@@ -35,6 +35,7 @@ const confirming = ref(false)
 const userStore = useUserStore()
 const pageSessionEpoch = userStore.sessionEpoch
 const canEdit = computed(() => userStore.isSessionVerified && userStore.sessionEpoch === pageSessionEpoch && hasPermission('role:manage'))
+let loadGeneration = 0
 let editGeneration = 0
 let disposed = false
 onBeforeUnmount(() => { disposed = true; editGeneration++ })
@@ -151,8 +152,8 @@ function permLabel(value: string): string {
 }
 
 function startEdit(role: AuthRole) {
-  if (!canEdit.value || editingCode.value || !role.code || isAdminRole(role.code) || saving.value || confirming.value || userStore.sessionEpoch !== pageSessionEpoch) { return }
-  if (!role.editVersion) { ElMessage.error('缺少角色编辑版本，请刷新页面后重试'); return }
+  if (!canEdit.value || loading.value || loadError.value || editingCode.value || !role.code || isAdminRole(role.code) || saving.value || confirming.value || userStore.sessionEpoch !== pageSessionEpoch) { return }
+  if (!role.editVersion || !/^[0-9a-f]{64}$/.test(role.editVersion)) { ElMessage.error('角色编辑版本缺失或无效，请刷新页面后重试'); return }
   editGeneration++
   editVersion.value = role.editVersion
   editBaseline = { ...role }
@@ -206,10 +207,20 @@ function togglePermission(key: string) {
   }
 }
 
+function requireRoleRefresh(message: string) {
+  editConflict.value = true
+  loadGeneration++
+  loading.value = false
+  roles.value = []
+  loadError.value = message
+  ElMessage.error(message)
+}
+
 async function saveEdit(code: string) {
   if (!canEdit.value || saving.value || confirming.value || editConflict.value || !editVersion.value || disposed || editingCode.value !== code || !userStore.isSessionVerified || userStore.sessionEpoch !== pageSessionEpoch) { return }
   const role = editBaseline
   if (!role || role.code !== code || isAdminRole(code)) { return }
+  if (!editForm.name.trim()) { ElMessage.error('角色名称不能为空'); return }
   const expectedVersion = editVersion.value
   const generation = editGeneration
   const sessionEpoch = userStore.sessionEpoch
@@ -251,13 +262,18 @@ async function saveEdit(code: string) {
     )
     if (!confirmed || !current() || !unchanged()) { return }
     saving.value = true
-    await apiUser.updateRole(code, {
+    const response = await apiUser.updateRole(code, {
       expectedVersion,
-      name: snapshot.name || undefined,
+      name: snapshot.name,
       description: snapshot.description,
-      permissions: permissions.join(','),
+      // Metadata edits must not remove stored grants that are also inherited.
+      permissions: changes.changed.size ? permissions.join(',') : role.permissions ?? '',
     })
     if (!current()) { return }
+    if (response?.data?.code !== code || !/^[0-9a-f]{64}$/.test(response.data.editVersion ?? '')) {
+      requireRoleRefresh('未能确认角色保存结果，请刷新后核对')
+      return
+    }
     ElMessage.success('角色更新成功')
     editingCode.value = null
     editVersion.value = null
@@ -267,8 +283,16 @@ async function saveEdit(code: string) {
   catch (error: unknown) {
     if (current()) {
       const failure = error as { response?: { status?: number }, code?: number | string, status?: number | string }
-      editConflict.value = Number(failure?.response?.status ?? failure?.code ?? failure?.status) === 409
-      ElMessage.error(getRequestErrorMessage(error))
+      const status = Number(failure?.response?.status ?? failure?.code ?? failure?.status)
+      if (status === 409) {
+        requireRoleRefresh('角色已被其他操作修改，请刷新后重新编辑')
+      }
+      else if (saving.value && (!status || status === 408 || status >= 500)) {
+        requireRoleRefresh('未能确认角色保存结果，请刷新后核对')
+      }
+      else {
+        ElMessage.error(getRequestErrorMessage(error))
+      }
     }
   }
   finally {
@@ -285,26 +309,25 @@ async function reloadRoleEdit() {
 
 async function loadPermissions() {
   if (disposed || userStore.sessionEpoch !== pageSessionEpoch) { return }
+  const request = ++loadGeneration
+  const current = () => request === loadGeneration && !disposed && userStore.sessionEpoch === pageSessionEpoch
   loading.value = true
   loadError.value = ''
   try {
     const response = await apiUser.getRoles()
-    if (disposed || userStore.sessionEpoch !== pageSessionEpoch) { return }
-    roles.value = Array.isArray((response as { data?: AuthRole[] }).data)
-      ? (response as { data: AuthRole[] }).data
-      : []
+    if (!current()) { return }
+    if (!Array.isArray(response?.data) || response.data.some(role => !role?.code)) {
+      throw new Error('角色列表响应无效，请重试')
+    }
+    roles.value = response.data
   }
   catch (error: unknown) {
-    if (disposed || userStore.sessionEpoch !== pageSessionEpoch) { return }
-    const message = (error as { message?: string })?.message || '角色列表加载失败'
-    loadError.value = message
-    // 已有角色时（如保存后刷新失败）保留旧列表，仍用轻提示告知。
-    if (roles.value.length) {
-      ElMessage.error(message)
-    }
+    if (!current()) { return }
+    roles.value = []
+    loadError.value = getRequestErrorMessage(error) || '角色列表加载失败'
   }
   finally {
-    loading.value = false
+    if (current()) { loading.value = false }
   }
 }
 
@@ -323,7 +346,7 @@ onMounted(loadPermissions)
     </MrrPageHeader>
 
     <!-- 加载失败与“确实没有角色”必须区分，见 DESIGN.md §5.1。 -->
-    <AppError v-if="!loading && loadError && !sortedRoles.length" :message="loadError" @retry="loadPermissions" />
+    <AppError v-if="!loading && loadError" :message="loadError" @retry="loadPermissions" />
     <AppEmpty v-else-if="!loading && !sortedRoles.length" icon="i-lucide:shield" description="暂无角色数据" />
     <!-- 首次加载用骨架屏；保存后刷新仍保留已有角色，只叠加 v-loading。 -->
     <AppLoading v-else-if="loading && !sortedRoles.length" type="card" :cols="3" />
@@ -569,7 +592,7 @@ onMounted(loadPermissions)
           <el-button size="small" :disabled="saving || confirming" @click="cancelEdit">
             取消
           </el-button>
-          <el-button size="small" type="primary" :loading="saving" :disabled="confirming || editConflict" @click="editingCode && saveEdit(editingCode)">
+          <el-button size="small" type="primary" :loading="saving" :disabled="confirming || editConflict || !editForm.name.trim()" @click="editingCode && saveEdit(editingCode)">
             保存
           </el-button>
         </div>

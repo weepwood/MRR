@@ -136,15 +136,21 @@ public class SystemAvailabilityService {
     public Map<String, Object> getSummary(int requestedDays) {
         int days = normalizeDays(requestedDays);
         Instant rangeEnd = Instant.now();
-        Instant rangeStart = rangeEnd.minus(days, ChronoUnit.DAYS);
+        Instant rangeStart = windowStart(rangeEnd, days);
         List<Period> periods = repository.findOverlapping(rangeStart, rangeEnd);
-        Optional<Period> current = repository.findOpenPeriod();
+        // 以同一份查询快照判断当前状态和覆盖时长，避免状态切换时两次读取不一致。
+        Optional<Period> latest = periods.stream().filter(period -> period.endedAt() == null).findFirst();
+        Optional<Period> current = latest.filter(period -> enabled && !expired(period, rangeEnd));
         DurationSummary durationSummary = summarize(periods, rangeStart, rangeEnd);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("currentStatus", current.map(Period::status).orElse(STATUS_NO_DATA));
         result.put("currentStatusSince", current.map(Period::startedAt).orElse(null));
-        result.put("lastCheckedAt", current.map(Period::lastHeartbeatAt).orElse(null));
+        result.put("lastCheckedAt", latest.map(Period::lastHeartbeatAt).orElse(null));
+        result.put("heartbeatExpired", enabled && latest.filter(period -> expired(period, rangeEnd)).isPresent());
+        result.put("monitoringEnabled", enabled);
+        result.put("frontendChecked", !frontendHealthUrl.isBlank());
+        result.put("zoneId", zoneId.getId());
         result.put("rangeStartedAt", rangeStart);
         result.put("rangeEndedAt", rangeEnd);
         result.put("days", days);
@@ -156,10 +162,9 @@ public class SystemAvailabilityService {
 
     public List<Map<String, Object>> getDaily(int requestedDays) {
         int days = normalizeDays(requestedDays);
-        LocalDate today = LocalDate.now(zoneId);
-        LocalDate firstDay = today.minusDays(days - 1L);
-        Instant rangeStart = firstDay.atStartOfDay(zoneId).toInstant();
         Instant rangeEnd = Instant.now();
+        Instant rangeStart = windowStart(rangeEnd, days);
+        LocalDate firstDay = rangeStart.atZone(zoneId).toLocalDate();
         List<Period> periods = repository.findOverlapping(rangeStart, rangeEnd);
         List<Map<String, Object>> result = new ArrayList<>(days);
 
@@ -172,9 +177,9 @@ public class SystemAvailabilityService {
             }
 
             DurationSummary summary = summarize(periods, dayStart, dayEnd);
-            String status = summary.coverageSeconds() == 0
+            String status = !summary.observed()
                     ? STATUS_NO_DATA
-                    : summary.downtimeSeconds() > 0 ? STATUS_DOWN : STATUS_UP;
+                    : summary.hadOutage() ? STATUS_DOWN : STATUS_UP;
 
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("date", date);
@@ -206,28 +211,32 @@ public class SystemAvailabilityService {
     }
 
     private List<Map<String, Object>> buildMinuteAvailability(Instant rangeStart, Instant rangeEnd) {
-        List<Period> periods = repository.findOverlapping(rangeStart, rangeEnd);
-        List<Map<String, Object>> result = new ArrayList<>(1_440);
         Instant now = Instant.now();
-
-        for (int offset = 0; offset < 1_440; offset++) {
-            Instant startedAt = rangeStart.plus(offset, ChronoUnit.MINUTES);
-            Instant endedAt = startedAt.plus(1, ChronoUnit.MINUTES);
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("startedAt", startedAt);
-            item.put("status", startedAt.isBefore(now)
-                    ? minuteStatus(periods, startedAt, endedAt)
-                    : STATUS_NO_DATA);
-            result.add(item);
+        int count = Math.toIntExact(ChronoUnit.MINUTES.between(rangeStart, rangeEnd));
+        String[] states = new String[count];
+        java.util.Arrays.fill(states, STATUS_NO_DATA);
+        // 按实际相交的分钟填充，异常优先。当地换夏令时的日子不一定是 1440 分钟。
+        for (Period period : repository.findOverlapping(rangeStart, rangeEnd)) {
+            Instant start = max(period.startedAt(), rangeStart);
+            Instant end = observedEnd(period, min(rangeEnd, now));
+            if (!end.isAfter(start)) continue;
+            int first = (int) ChronoUnit.MINUTES.between(rangeStart, start);
+            int last = (int) ChronoUnit.MINUTES.between(rangeStart, end.minusNanos(1));
+            for (int index = first; index <= last; index++) {
+                if (!STATUS_DOWN.equals(states[index])) states[index] = period.status();
+            }
         }
-
+        List<Map<String, Object>> result = new ArrayList<>(count);
+        for (int index = 0; index < count; index++) {
+            result.add(Map.of("startedAt", rangeStart.plus(index, ChronoUnit.MINUTES), "status", states[index]));
+        }
         return result;
     }
 
     public List<Map<String, Object>> getIncidents(int requestedDays) {
         int days = normalizeDays(requestedDays);
         Instant rangeEnd = Instant.now();
-        Instant rangeStart = rangeEnd.minus(days, ChronoUnit.DAYS);
+        Instant rangeStart = windowStart(rangeEnd, days);
         List<Map<String, Object>> incidents = new ArrayList<>();
 
         for (Period period : repository.findOverlapping(rangeStart, rangeEnd)) {
@@ -236,12 +245,16 @@ public class SystemAvailabilityService {
             }
 
             Instant startedAt = max(period.startedAt(), rangeStart);
-            Instant endedAt = min(period.endedAt() == null ? rangeEnd : period.endedAt(), rangeEnd);
+            Instant endedAt = observedEnd(period, rangeEnd);
+            if (!endedAt.isAfter(startedAt)) continue;
+            boolean lost = period.endedAt() == null && (!enabled || expired(period, rangeEnd));
+            boolean ongoing = period.endedAt() == null && !lost;
             Map<String, Object> incident = new LinkedHashMap<>();
             incident.put("startedAt", startedAt);
-            incident.put("endedAt", period.endedAt() == null ? null : endedAt);
+            incident.put("endedAt", ongoing ? null : endedAt);
             incident.put("durationSeconds", positiveSeconds(startedAt, endedAt));
-            incident.put("ongoing", period.endedAt() == null);
+            incident.put("ongoing", ongoing);
+            incident.put("observationLost", lost);
             incident.put("reason", sanitizeReason(period.reason()));
             incidents.add(incident);
         }
@@ -345,43 +358,34 @@ public class SystemAvailabilityService {
         return HealthResult.up();
     }
 
-    private DurationSummary summarize(List<Period> periods, Instant rangeStart, Instant rangeEnd) {
-        long coverageSeconds = 0;
-        long downtimeSeconds = 0;
-
-        for (Period period : periods) {
-            Instant startedAt = max(period.startedAt(), rangeStart);
-            Instant endedAt = min(period.endedAt() == null ? rangeEnd : period.endedAt(), rangeEnd);
-            long seconds = positiveSeconds(startedAt, endedAt);
-            coverageSeconds += seconds;
-            if (STATUS_DOWN.equals(period.status())) {
-                downtimeSeconds += seconds;
-            }
-        }
-
-        Double uptimePercentage = coverageSeconds == 0
-                ? null
-                : roundPercentage((coverageSeconds - downtimeSeconds) * 100.0 / coverageSeconds);
-        return new DurationSummary(coverageSeconds, downtimeSeconds, uptimePercentage);
+    private Instant windowStart(Instant end, int days) {
+        return end.atZone(zoneId).toLocalDate().minusDays(days - 1L).atStartOfDay(zoneId).toInstant();
     }
 
-    private String minuteStatus(List<Period> periods, Instant minuteStart, Instant minuteEnd) {
-        boolean hasUp = false;
+    private boolean expired(Period period, Instant now) {
+        return period.lastHeartbeatAt().plus(heartbeatTimeout).isBefore(now);
+    }
 
+    // 只统计已确认的区间。缺口由下一次心跳事务补录，读取不写库，也不提前判定恢复。
+    private Instant observedEnd(Period period, Instant end) {
+        if (period.endedAt() != null) return min(period.endedAt(), end);
+        Instant cutoff = enabled ? period.lastHeartbeatAt().plus(heartbeatTimeout) : period.lastHeartbeatAt();
+        return min(cutoff, end);
+    }
+
+    private DurationSummary summarize(List<Period> periods, Instant rangeStart, Instant rangeEnd) {
+        long coverage = 0;
+        long downtime = 0;
         for (Period period : periods) {
-            Instant endedAt = period.endedAt() == null ? minuteEnd : period.endedAt();
-            if (!period.startedAt().isBefore(minuteEnd) || !endedAt.isAfter(minuteStart)) {
-                continue;
-            }
-            if (STATUS_DOWN.equals(period.status())) {
-                return STATUS_DOWN;
-            }
-            if (STATUS_UP.equals(period.status())) {
-                hasUp = true;
-            }
+            Instant start = max(period.startedAt(), rangeStart);
+            Instant end = observedEnd(period, rangeEnd);
+            if (!end.isAfter(start)) continue;
+            long nanos = Duration.between(start, end).toNanos();
+            coverage += nanos;
+            if (STATUS_DOWN.equals(period.status())) downtime += nanos;
         }
-
-        return hasUp ? STATUS_UP : STATUS_NO_DATA;
+        Double percentage = coverage == 0 ? null : roundPercentage((coverage - downtime) * 100.0 / coverage);
+        return new DurationSummary(Math.round(coverage / 1e9), Math.round(downtime / 1e9), percentage, coverage > 0, downtime > 0);
     }
 
     private int normalizeDays(int requestedDays) {
@@ -392,7 +396,7 @@ public class SystemAvailabilityService {
         if (!endedAt.isAfter(startedAt)) {
             return 0;
         }
-        return Duration.between(startedAt, endedAt).getSeconds();
+        return Math.round(Duration.between(startedAt, endedAt).toNanos() / 1e9);
     }
 
     private static Instant max(Instant left, Instant right) {
@@ -408,7 +412,10 @@ public class SystemAvailabilityService {
     }
 
     private static String sanitizeReason(String reason) {
-        return reason == null || reason.isBlank() ? "服务不可用" : reason;
+        return switch (reason == null ? "" : reason) {
+            case "服务心跳中断", "数据库健康检查失败", "数据库连接失败", "前端服务健康检查失败", "前端服务无法访问" -> reason;
+            default -> "服务不可用";
+        };
     }
 
     private record HealthResult(String status, String reason) {
@@ -421,6 +428,7 @@ public class SystemAvailabilityService {
         }
     }
 
-    private record DurationSummary(long coverageSeconds, long downtimeSeconds, Double uptimePercentage) {
+    private record DurationSummary(long coverageSeconds, long downtimeSeconds, Double uptimePercentage,
+                                   boolean observed, boolean hadOutage) {
     }
 }

@@ -12,7 +12,7 @@ CREATE INDEX CONCURRENTLY idx_stats_canonical_totals ON app.mr_statistics
 CREATE INDEX CONCURRENTLY idx_patient_bah_totals ON app.mr_patient (btrim(bah)) INCLUDE (bah)
     WHERE nullif(btrim(bah),'') is not null;
 CREATE INDEX CONCURRENTLY idx_box_bah_trgm ON app.mr_archive_box_record USING gin (bah public.gin_trgm_ops);
-CREATE INDEX CONCURRENTLY idx_stats_date_page ON app.mr_statistics (replace(date, '/', '-') DESC, bah, id) INCLUDE (date);
+CREATE INDEX CONCURRENTLY idx_stats_calendar_page ON app.mr_statistics (app.try_parse_date(replace(date, '.', '-')) DESC, bah, id) INCLUDE (date);
 CREATE INDEX CONCURRENTLY idx_stats_sjh_trgm ON app.mr_statistics USING gin (sjh public.gin_trgm_ops);
 CREATE INDEX CONCURRENTLY idx_stats_details_trgm ON app.mr_statistics USING gin ((
     COALESCE(cid, '') || chr(1) || COALESCE(openerno, '') || chr(1) || COALESCE(date, '')

@@ -79,6 +79,39 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+it.each(['pending', 'running', 'cancelling', 'paused'])('概览无活动任务时核对原任务 %s 的最终状态', async (status) => {
+  const { vm } = await setup()
+  vm.currentJob = { id: 99, status }
+  vi.mocked(api.getMigrationReadiness).mockResolvedValueOnce({ data: { ready: true } } as Awaited<ReturnType<typeof api.getMigrationReadiness>>)
+  vi.mocked(api.getMigrationJob).mockResolvedValueOnce({ data: { id: 99, status: 'cancelled' } } as Awaited<ReturnType<typeof api.getMigrationJob>>)
+  await vm.loadReadiness()
+  expect(api.getMigrationJob).toHaveBeenCalledWith(99)
+  expect(vm.currentJob.status).toBe('cancelled')
+})
+
+it('核对原任务时不接受其他任务的终态', async () => {
+  const { vm } = await setup()
+  vm.currentJob = { id: 99, status: 'cancelling' }
+  vi.mocked(api.getMigrationReadiness).mockResolvedValueOnce({ data: { ready: true } } as Awaited<ReturnType<typeof api.getMigrationReadiness>>)
+  vi.mocked(api.getMigrationJob).mockResolvedValueOnce({ data: { id: 98, status: 'cancelled' } } as Awaited<ReturnType<typeof api.getMigrationJob>>)
+  await expect(vm.loadReadiness()).rejects.toThrow('未确认原任务状态')
+  expect(vm.currentJob).toEqual({ id: 99, status: 'cancelling' })
+})
+
+it('同一任务的停止回执迟到时不能覆盖已确认终态', async () => {
+  const { vm } = await setup()
+  const result = deferred<Awaited<ReturnType<typeof api.cancelMigrationJob>>>()
+  vi.mocked(api.cancelMigrationJob).mockReturnValueOnce(result.promise)
+  const pending = vm.handleCancelJob()
+  await flushPromises()
+  expect(api.cancelMigrationJob).toHaveBeenCalledWith(99)
+  vm.currentJob = { id: 99, status: 'cancelled' }
+  result.resolve({ data: { id: 99, status: 'cancelling' } } as Awaited<ReturnType<typeof api.cancelMigrationJob>>)
+  await pending
+  expect(vm.currentJob.status).toBe('cancelled')
+  expect(ElMessage.success).not.toHaveBeenCalled()
+})
+
 it('任务已先完成时不把取消响应提示为停止成功', async () => {
   const { vm } = await setup()
   vi.mocked(api.cancelMigrationJob).mockResolvedValueOnce({ data: { id: 99, status: 'completed' } } as Awaited<ReturnType<typeof api.cancelMigrationJob>>)

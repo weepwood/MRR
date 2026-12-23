@@ -17,7 +17,13 @@ test('权限草稿：检索、选择、筛选、重置与矩阵隔离', async ({
   const summary = editor.locator('.editor-summary')
   await expect(dialog.getByRole('heading', { name: '权限选择' })).toBeVisible()
   await expect(dialog.getByRole('heading', { name: '变更预览' })).toBeVisible()
-  await expect(dialog.getByRole('textbox', { name: '角色名称' })).toBeVisible()
+  const roleName = dialog.getByRole('textbox', { name: '角色名称' })
+  await expect(roleName).toBeVisible()
+  const originalName = await roleName.inputValue()
+  await roleName.fill('   ')
+  await expect(dialog.getByRole('button', { name: '保存', exact: true })).toBeDisabled()
+  await roleName.fill(originalName)
+  await expect(dialog.getByRole('button', { name: '保存', exact: true })).toBeEnabled()
   await expect(dialog.getByRole('textbox', { name: '角色描述' })).toBeVisible()
   await expect.poll(() => editor.evaluate((node) => {
     const fields = node.querySelector('.editor-metadata')!.getBoundingClientRect()
@@ -55,4 +61,35 @@ test('权限草稿：检索、选择、筛选、重置与矩阵隔离', async ({
   await expect(role.getByRole('button', { name: '编辑' })).toBeFocused()
   await page.getByLabel('搜索权限矩阵').fill('record:pdf:export')
   await expect(page.locator('.matrix-card .el-table__row')).toHaveCount(1)
+})
+
+test('角色保存后列表异常时提供重试，恢复后只用已确认的新版本', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  let role = { code: 'SYNTHETIC', name: '合成角色', description: '原说明', permissions: 'record:read,record:edit', editVersion: 'a'.repeat(64) }
+  let failRefresh = false
+  const writes: unknown[] = []
+  await page.route('**/api/v1/auth/roles**', async (route) => {
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON()
+      writes.push(body)
+      role = { ...role, description: body.description, editVersion: 'b'.repeat(64) }
+      failRefresh = true
+      await route.fulfill({ json: { code: 200, data: role } })
+      return
+    }
+    await route.fulfill({ json: { code: 200, data: failRefresh ? null : [role] } })
+    failRefresh = false
+  })
+  await page.goto('/permissions')
+  const card = page.locator('.role-card').filter({ hasText: '合成角色' })
+  await card.getByRole('button', { name: '编辑' }).click()
+  const dialog = page.getByRole('dialog', { name: /编辑角色/ })
+  await dialog.getByRole('textbox', { name: '角色描述' }).fill('新说明')
+  await dialog.getByRole('button', { name: '保存', exact: true }).click()
+  await page.getByRole('button', { name: '确认保存', exact: true }).click()
+  await expect(page.getByText('角色列表响应无效，请重试')).toBeVisible()
+  await expect(card).toHaveCount(0)
+  await page.getByRole('button', { name: '重试', exact: true }).click()
+  await expect(card).toContainText('新说明')
+  expect(writes).toEqual([expect.objectContaining({ expectedVersion: 'a'.repeat(64), permissions: 'record:read,record:edit' })])
 })

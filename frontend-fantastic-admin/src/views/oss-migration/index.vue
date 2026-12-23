@@ -60,6 +60,7 @@ import MigrationEfficiency from './components/MigrationEfficiency.vue'
 import MigrationStageMetrics from './components/MigrationStageMetrics.vue'
 import UploadResultDialog from './components/UploadResultDialog.vue'
 import { useMigrationPolling } from './composables/useMigrationPolling'
+import { ACTIVE_STATUSES, validJob } from './job-status'
 
 defineOptions({ name: 'OssMigrationPage' })
 
@@ -88,7 +89,6 @@ interface RecordFilterState {
   limit: number
 }
 
-const ACTIVE_STATUSES = new Set(['pending', 'running', 'cancelling', 'paused'])
 const jobActions: MrrTableAction[] = [{
   key: 'detail',
   label: '查看任务详情',
@@ -141,6 +141,7 @@ const capabilityDialog = ref<InstanceType<typeof OssCapabilityDialog>>()
 const currentJob = ref<MigrationJob>()
 const advancedVisible = ref(false)
 const controlBusy = ref(false)
+const stopping = computed(() => currentJob.value?.status === 'cancelling')
 const autoSession = computed(() => currentJob.value?.mode === 'auto')
 const pauseReasonLabels: Record<string, string> = {
   USER: '管理员已申请暂停',
@@ -198,7 +199,7 @@ const uploadResultVisible = ref(false)
 const autoRefresh = ref(true)
 const lastUpdatedAt = ref<Date>()
 const pollingActive = ref(true)
-const { startPolling, startOverviewRefresh, stopOverviewRefresh } = useMigrationPolling(
+const { pollFailed, startPolling, startOverviewRefresh, stopOverviewRefresh } = useMigrationPolling(
   currentJob,
   refreshAll,
   () => refreshOverview(true),
@@ -414,16 +415,23 @@ async function loadReadiness(showMessage = false) {
   try {
     const response = await getMigrationReadiness(100)
     if (!isCurrent()) { return }
+    const active = response.data?.activeJob
+    if (active && (active.id == null || !validJob(active, active.id) || !ACTIVE_STATUSES.has(active.status ?? ''))) {
+      throw new Error('活动任务状态无效，请重新刷新')
+    }
     readiness.value = response.data
-    if (response.data?.activeJob) {
-      currentJob.value = response.data.activeJob
+    if (active) {
+      currentJob.value = active
       if (currentJob.value.status !== 'paused') { startPolling() }
     }
-    else if (currentJob.value?.status === 'paused' && currentJob.value.id != null) {
-      const id = currentJob.value.id
+    else if (hasActiveJob.value && observed?.id != null) {
+      // A missing active job alone cannot confirm how the last task ended.
+      const id = observed.id
       const current = await getMigrationJob(id)
       if (!isCurrent()) { return }
-      if (currentJob.value?.id === id && currentJob.value.status === 'paused' && current.data?.id === id) { currentJob.value = current.data }
+      if (!validJob(current.data, id)) { throw new Error('未确认原任务状态，请重新刷新') }
+      currentJob.value = current.data
+      if (hasActiveJob.value && current.data.status !== 'paused') { startPolling() }
     }
     if (showMessage) {
       ElMessage.success('迁移前检查已重新执行')
@@ -623,8 +631,8 @@ async function confirmJobStart(payload: MigrationJobPayload, description: string
     }
     const response = await createMigrationJob(payload)
     if (!pageStillActive(generation)) { return }
-    if (!response.data?.id || !Number.isSafeInteger(response.data.id) || response.data.id < 1) {
-      ElMessage.warning('未收到有效的迁移任务编号，请先刷新核对，不要重复提交。')
+    if (!response.data?.id || !validJob(response.data, response.data.id)) {
+      ElMessage.warning('未收到有效的迁移任务编号或状态，请先刷新核对，不要重复提交。')
     }
     else if (!hasActiveJob.value || currentJob.value?.id === response.data.id) {
       currentJob.value = response.data
@@ -664,7 +672,8 @@ async function handleAutoControl(action: 'pause' | 'resume') {
     if (action === 'pause' && (currentJob.value?.status !== 'running' || currentJob.value.pauseRequested)) { return }
     const response = action === 'pause' ? await pauseMigrationJob(jobId) : await resumeMigrationJob(jobId)
     if (!isCurrent()) { return }
-    if (response.data?.id === jobId) { currentJob.value = response.data; startPolling() }
+    if (!hasActiveJob.value || stopping.value) { return }
+    if (validJob(response.data, jobId)) { currentJob.value = response.data; startPolling() }
     else { ElMessage.warning('未确认任务控制结果，请先刷新核对') }
     await refreshOverview()
   }
@@ -702,8 +711,6 @@ async function handleStartJob() {
   )
 }
 
-const stopping = computed(() => currentJob.value?.status === 'cancelling')
-
 async function handleCancelJob() {
   const jobId = currentJob.value?.id
   if (jobId == null || jobActionBlocked() || stopping.value || !hasActiveJob.value) { return }
@@ -722,8 +729,8 @@ async function handleCancelJob() {
     catch { return }
     if (!isCurrent() || stopping.value || !hasActiveJob.value || automatic !== autoSession.value) { return }
     const response = await cancelMigrationJob(jobId)
-    if (!isCurrent()) { return }
-    if (response.data?.id !== jobId) {
+    if (!isCurrent() || !hasActiveJob.value) { return }
+    if (!validJob(response.data, jobId)) {
       ElMessage.warning('未确认任务停止结果，请先刷新核对')
       return
     }
@@ -1190,6 +1197,7 @@ onMounted(() => {
           </div>
         </template>
 
+        <el-alert v-if="pollFailed" type="warning" :closable="false" title="任务状态更新中断，当前显示上次结果。请点击「刷新全部」核对进度。" />
         <el-progress
           v-if="!autoSession || ['completed', 'completed_with_errors'].includes(currentJob.status ?? '')"
           :percentage="jobPercentage"

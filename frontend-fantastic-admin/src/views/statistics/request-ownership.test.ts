@@ -153,6 +153,19 @@ describe('统计页请求归属', () => {
     expect(vm.exportLoading).toBe(false)
     await vi.waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:synthetic'))
   })
+  it('导出期间更改筛选条件后，旧结果不会触发下载且可重新查询导出', async () => {
+    const { vm } = await setup()
+    vi.mocked(exportStatisticsCsv).mockResolvedValueOnce({ data: new Blob(['synthetic']) } as Awaited<ReturnType<typeof exportStatisticsCsv>>)
+    const task = vm.handleExportTable()
+    expect(exportStatisticsCsv).toHaveBeenCalledOnce()
+    vm.listSearchKeyword = 'changed'
+    await task
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+    expect(vm.exportLoading).toBe(false)
+    expect(vm.canExportList).toBe(false)
+    await vm.loadStatisticsList()
+    expect(vm.canExportList).toBe(true)
+  })
   it('当前授权下正常导出并释放临时URL', async () => {
     const { vm } = await setup()
     vi.mocked(exportStatisticsCsv).mockResolvedValueOnce({ data: new Blob(['synthetic']) } as Awaited<ReturnType<typeof exportStatisticsCsv>>)

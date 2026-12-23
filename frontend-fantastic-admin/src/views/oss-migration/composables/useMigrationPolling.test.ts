@@ -75,7 +75,7 @@ describe('migration polling lifecycle', () => {
     context.scope.stop()
   })
 
-  it.each([null, { id: 2, status: 'completed' }, { status: 'running' }])('rejects invalid job payload %j and permits explicit recovery', async (data) => {
+  it.each([null, { id: 1 }, { id: 1, status: 'unknown' }, { id: 2, status: 'completed' }, { status: 'running' }])('rejects invalid job payload %j and permits explicit recovery', async (data) => {
     const context = setup()
     vi.mocked(getMigrationJob).mockResolvedValueOnce({ data } as any)
     context.polling.startPolling()
@@ -122,9 +122,13 @@ describe('migration polling lifecycle', () => {
     context.polling.startPolling()
     await vi.advanceTimersByTimeAsync(6_000)
     expect(getMigrationJob).toHaveBeenCalledTimes(1)
+    expect(context.polling.pollFailed.value).toBe(true)
+    vi.mocked(getMigrationJob).mockResolvedValueOnce({ data: { id: 1, status: 'cancelled' } } as any)
     context.polling.startPolling()
     await vi.advanceTimersByTimeAsync(2_000)
     expect(getMigrationJob).toHaveBeenCalledTimes(2)
+    expect(context.polling.pollFailed.value).toBe(false)
+    expect(context.job.value.status).toBe('cancelled')
     context.scope.stop()
   })
 

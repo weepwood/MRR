@@ -301,6 +301,44 @@ class LastActiveAdminPostgresqlIT extends PostgresqlIntegrationTestSupport {
     }
 
     @Test
+    void protectedRoleAndBlankNamesAreRejectedWithoutAudit() {
+        installActor(secondId);
+        var tx = new TransactionTemplate(transactionManager);
+        String code = "SYNTHETIC_" + UUID.randomUUID();
+        jdbc.update("insert into app.mr_auth_role(code,name,permissions) values (?, 'Original', 'role:read')", code);
+        try {
+            for (String target : java.util.List.of(code, "ADMIN")) {
+                var before = roleMapper.findByCode(target);
+                assertThatThrownBy(() -> tx.executeWithoutResult(status -> {
+                    status.setRollbackOnly();
+                    service.updateRole(target, target.equals(code) ? "   " : "Changed", null, null, null, before.getEditVersion());
+                })).isInstanceOf(BusinessException.class).hasMessage(target.equals(code) ? "角色名称不能为空" : "管理员角色不可修改");
+                assertThat(roleMapper.findByCode(target).getEditVersion()).isEqualTo(before.getEditVersion());
+            }
+            assertThat(jdbc.queryForObject("select count(*) from app.mr_security_change_audit where actor_user_id=?", Integer.class, secondId)).isZero();
+        } finally {
+            jdbc.update("delete from app.mr_auth_role where code = ?", code);
+        }
+    }
+
+    @Test
+    void roleMetadataEditDoesNotReportGrantChanges() {
+        installActor(secondId);
+        var tx = new TransactionTemplate(transactionManager);
+        String code = "SYNTHETIC_" + UUID.randomUUID();
+        jdbc.update("insert into app.mr_auth_role(code,name,permissions) values (?, 'Original', 'role:read,user:read')", code);
+        try {
+            tx.executeWithoutResult(status -> service.updateRole(code, null, "Description", "user:read, role:read,user:read",
+                    null, roleMapper.findByCode(code).getEditVersion()));
+            assertThat(roleMapper.findByCode(code).getDescription()).isEqualTo("Description");
+            assertThat(roleMapper.findByCode(code).getPermissions()).isEqualTo("role:read,user:read");
+            assertThat(jdbc.queryForObject("select permissions_edited from app.mr_security_change_audit where target_role_code=?", Boolean.class, code)).isFalse();
+        } finally {
+            jdbc.update("delete from app.mr_auth_role where code = ?", code);
+        }
+    }
+
+    @Test
     void roleChangeSecurityAuditIdentifiesActorAndOnlyReportsCommittedSuccess() {
         String code = "SYNTHETIC_" + UUID.randomUUID();
         jdbc.update("insert into app.mr_auth_role(code,name,permissions) values (?, 'Synthetic role', 'role:read')", code);

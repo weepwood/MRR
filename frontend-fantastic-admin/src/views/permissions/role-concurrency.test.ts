@@ -45,6 +45,109 @@ describe('角色编辑前置条件', () => {
     finally { wrapper.unmount() }
   })
 
+  it('只改描述时不清理原有显式授权，即使它也能被继承', async () => {
+    const role = { ...initial, permissions: 'record:read,record:edit,legacy:unlisted' }
+    getRoles.mockResolvedValue({ data: [role] })
+    updateRole.mockResolvedValue({ data: newer })
+    const wrapper = shallowMount(Page)
+    try {
+      await flushPromises()
+      const vm = wrapper.vm as any
+      vm.startEdit(role)
+      vm.editForm.description = '更新说明'
+      await vm.saveEdit(role.code)
+      expect(updateRole).toHaveBeenCalledExactlyOnceWith(role.code, expect.objectContaining({ permissions: role.permissions }))
+    }
+    finally { wrapper.unmount() }
+  })
+
+  it.each(['', '   '])('空白名称 %j 不进入确认或提交', async (name) => {
+    const wrapper = shallowMount(Page)
+    try {
+      await flushPromises()
+      const vm = wrapper.vm as any
+      vm.startEdit(initial)
+      vm.editForm.name = name
+      await vm.saveEdit(initial.code)
+      expect(confirmDanger).not.toHaveBeenCalled()
+      expect(updateRole).not.toHaveBeenCalled()
+      expect(vm.editingCode).toBe(initial.code)
+    }
+    finally { wrapper.unmount() }
+  })
+
+  it.each([null, { ...newer, code: 'OTHER' }, { ...newer, editVersion: '' }])('异常回执 %j 保留草稿并阻止重复保存', async (data) => {
+    const wrapper = shallowMount(Page)
+    try {
+      await flushPromises()
+      const vm = wrapper.vm as any
+      updateRole.mockResolvedValue({ data })
+      vm.startEdit(initial)
+      vm.editForm.description = '草稿'
+      await vm.saveEdit(initial.code)
+      await vm.saveEdit(initial.code)
+      expect(updateRole).toHaveBeenCalledTimes(1)
+      expect(success).not.toHaveBeenCalled()
+      expect(vm.editConflict).toBe(true)
+      expect(vm.editForm.description).toBe('草稿')
+    }
+    finally { wrapper.unmount() }
+  })
+
+  it.each([{ response: { status: 409 } }, new Error('网络中断')])('保存结果冲突或未知时关闭弹窗不能重用旧列表 %j', async (failure) => {
+    const wrapper = shallowMount(Page)
+    try {
+      await flushPromises()
+      const vm = wrapper.vm as any
+      vm.startEdit(initial)
+      updateRole.mockRejectedValueOnce(failure)
+      await vm.saveEdit(initial.code)
+      expect(vm.editConflict).toBe(true)
+      vm.cancelEdit()
+      vm.startEdit(initial)
+      expect(vm.editingCode).toBeNull()
+      expect(vm.loadError).toBeTruthy()
+    }
+    finally { wrapper.unmount() }
+  })
+
+  it('较早的列表请求迟到时不覆盖新版本', async () => {
+    const wrapper = shallowMount(Page)
+    try {
+      await flushPromises()
+      const vm = wrapper.vm as any
+      let finish!: () => void
+      getRoles.mockReturnValueOnce(new Promise((resolve) => { finish = () => resolve({ data: [initial] }) }))
+      const pending = vm.loadPermissions()
+      getRoles.mockResolvedValueOnce({ data: [newer] })
+      await vm.loadPermissions()
+      finish()
+      await pending
+      expect(vm.roles).toEqual([newer])
+    }
+    finally { wrapper.unmount() }
+  })
+
+  it('保存后列表刷新失败时禁止使用旧版本，重试恢复', async () => {
+    const wrapper = shallowMount(Page)
+    try {
+      await flushPromises()
+      const vm = wrapper.vm as any
+      vm.startEdit(initial)
+      updateRole.mockResolvedValue({ data: newer })
+      getRoles.mockRejectedValueOnce(new Error('刷新失败'))
+      await vm.saveEdit(initial.code)
+      expect(vm.loadError).toBeTruthy()
+      vm.startEdit(initial)
+      expect(vm.editingCode).toBeNull()
+      getRoles.mockResolvedValueOnce({ data: [newer] })
+      await vm.loadPermissions()
+      vm.startEdit(newer)
+      expect(vm.editVersion).toBe(newer.editVersion)
+    }
+    finally { wrapper.unmount() }
+  })
+
   it('只读角色不能启动编辑或提交更新', async () => {
     access.manage = false
     const wrapper = shallowMount(Page)

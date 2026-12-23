@@ -2,7 +2,7 @@ import JSZip from 'jszip'
 import { getMedicalRecordTypeLabel } from '@/constants/medical-record-types'
 import { createCsvText } from '@/utils/file-download'
 import { demoArchiveBoxStore } from './archive-box-store'
-import { demoRecords, matchesLegacyScan } from './records'
+import { demoRecords, matchesLegacyScan, matchesPatient } from './records'
 import { demoError, demoOk } from './response'
 import { filterDemoStatistics } from './statistics'
 
@@ -27,8 +27,8 @@ const term = (value: unknown) => String(value ?? '').trim().toLowerCase()
 const includes = (value: unknown, query: unknown) => term(value).includes(term(query))
 function dates(date: string, query: Query) { return (!query.startDate || date >= String(query.startDate)) && (!query.endDate || date <= String(query.endDate)) }
 function patientRows(query: Query): Cell[][] {
-  return demoRecords.patients.filter(p => includes([p.bah, p.name, p.idCard, p.department].join(' '), query.keyword))
-    .map(p => [p.bah, p.name, '', p.admissiontime.slice(0, 10), p.admissiontime, p.department, '', '', ''])
+  return demoRecords.patients.filter(p => matchesPatient(p, query.keyword))
+    .map(p => [p.bah, p.name, '', p.admissiontime.slice(0, 10), p.admissiontime, p.department, p.bingqu, p.chuangwei, ''])
 }
 function rows(dataset: string, query: Query): Cell[][] {
   const { scans, patients } = demoRecords

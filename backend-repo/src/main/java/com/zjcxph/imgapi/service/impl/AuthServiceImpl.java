@@ -524,16 +524,24 @@ public class AuthServiceImpl implements AuthService {
         if (expectedVersion == null || !expectedVersion.equals(role.getEditVersion())) {
             throw new BusinessException(409, "角色已被其他操作修改，请刷新后重新编辑");
         }
+        if (isAdminRole(role.getCode())) {
+            throw new BusinessException(403, "管理员角色不可修改");
+        }
+        if (name != null && !StringUtils.hasText(name)) {
+            throw new BusinessException("角色名称不能为空");
+        }
+        // Compare stored grants before expanding inheritance. A repeated field is not a permission change.
+        boolean permissionsEdited = permissions != null && !java.util.Set.copyOf(splitPermissions(permissions))
+                .equals(java.util.Set.copyOf(splitPermissions(role.getPermissions())));
         if (name != null) role.setName(name);
         if (description != null) role.setDescription(description);
-        if (permissions != null) role.setPermissions(permissions);
+        if (permissionsEdited) role.setPermissions(permissions);
         if (sortOrder != null) role.setSortOrder(sortOrder);
         if (authRoleMapper.update(role) != 1) {
             throw new BusinessException(409, "角色状态已发生变化，请刷新后重试");
         }
         Long actorId = AuthContext.getCurrentUser().getId();
         String roleCode = role.getCode();
-        boolean permissionsEdited = permissions != null;
         // A successful security event must refer to the committed role change, not a rolled-back write.
         persistSecurityChange("ROLE_UPDATED", actorId, null, roleCode, permissionsEdited);
         auditSuccessAfterCommit(false, "event=ROLE_UPDATED actorUserId={} roleCode={} permissionsEdited={} result=SUCCESS",

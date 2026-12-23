@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import type { SystemStatusIncident, SystemStatusSummary } from '@/api/modules/system-status'
 import { useIntersectionObserver } from '@vueuse/core'
-import dayjs from 'dayjs'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { getSystemStatusIncidents, getSystemStatusSummary } from '@/api/modules/system-status'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import { formatDurationSeconds as formatDuration } from '@/utils/display-format'
+import { snapshotIncident, statusTime } from '../status/timeline'
 
 const HISTORY_DAYS = 90
 const section = ref<HTMLElement>()
@@ -21,7 +21,7 @@ let disposed = false
 const stateLabels = { UP: '服务正常', DOWN: '服务异常', NO_DATA: '暂无状态' }
 const recentIncidents = computed(() => [...(incidents.value ?? [])].sort((a, b) =>
   Number(b.ongoing) - Number(a.ongoing) || b.startedAt.localeCompare(a.startedAt),
-).slice(0, 3))
+).slice(0, 3).map(item => incidentsFailed.value ? snapshotIncident(item) : item))
 const hasCoverage = computed(() => (summary.value?.monitoredSeconds ?? 0) > 0)
 const uptime = computed(() => {
   const rate = summary.value?.uptimePercentage
@@ -29,7 +29,11 @@ const uptime = computed(() => {
 })
 
 function formatTime(value?: string | null) {
-  return value && dayjs(value).isValid() ? dayjs(value).format('YYYY-MM-DD HH:mm') : '暂无数据'
+  try {
+    const time = statusTime(value, summary.value?.zoneId)
+    return value && time.isValid() ? time.format('YYYY-MM-DD HH:mm') : '暂无数据'
+  }
+  catch { return '暂无数据' }
 }
 
 async function load() {
@@ -42,12 +46,12 @@ async function load() {
   ])
   if (disposed) { return }
 
-  summaryFailed.value = summaryResult.status === 'rejected'
-  incidentsFailed.value = incidentsResult.status === 'rejected'
-  if (summaryResult.status === 'fulfilled') {
+  summaryFailed.value = summaryResult.status === 'rejected' || !summaryResult.value.data
+  incidentsFailed.value = incidentsResult.status === 'rejected' || !Array.isArray(incidentsResult.value.data)
+  if (summaryResult.status === 'fulfilled' && !summaryFailed.value) {
     summary.value = summaryResult.value.data ?? undefined
   }
-  if (incidentsResult.status === 'fulfilled') {
+  if (incidentsResult.status === 'fulfilled' && !incidentsFailed.value) {
     incidents.value = incidentsResult.value.data ?? []
   }
   loading.value = false
@@ -68,7 +72,8 @@ onBeforeUnmount(() => { disposed = true })
       icon="i-lucide:activity"
     >
       <template #title-suffix>
-        <MrrStatusTag v-if="summary" :status="summary.currentStatus" :label="stateLabels[summary.currentStatus] || '暂无状态'" />
+        <MrrStatusTag v-if="summaryFailed || summary?.heartbeatExpired" tone="warning" label="当前状态未知" />
+        <MrrStatusTag v-else-if="summary" :status="summary.currentStatus" :label="stateLabels[summary.currentStatus] || '暂无状态'" />
       </template>
       <template #actions>
         <el-button :loading="loading" @click="load">
@@ -115,7 +120,7 @@ onBeforeUnmount(() => { disposed = true })
                     <span>{{ incident.ongoing ? '仍在持续' : formatTime(incident.endedAt) }}</span>
                   </div>
                 </div>
-                <MrrStatusTag :tone="incident.ongoing ? 'warning' : 'neutral'" :label="incident.ongoing ? '处理中' : formatDuration(incident.durationSeconds)" />
+                <MrrStatusTag :tone="incident.ongoing ? 'warning' : 'neutral'" :label="incident.observationLost ? '后续状态未知' : incident.ongoing ? '处理中' : formatDuration(incident.durationSeconds)" />
               </li>
             </ul>
             <p v-else-if="!incidentsFailed" class="status-note">

@@ -1,0 +1,97 @@
+package com.zjcxph.imgapi.integration.service;
+
+import com.zjcxph.imgapi.controller.ImageAuditExportController;
+import com.zjcxph.imgapi.dto.req.ImageAuditExportQuery;
+import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
+import com.zjcxph.imgapi.mapper.LogMapper;
+import com.zjcxph.imgapi.service.impl.LogServiceImpl;
+import org.junit.jupiter.api.Test;
+import org.mybatis.spring.boot.test.autoconfigure.MybatisTest;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@MybatisTest(properties = "mybatis.mapper-locations=classpath*:mapper/*.xml")
+@Import(LogServiceImpl.class)
+@ImportAutoConfiguration(FlywayAutoConfiguration.class)
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+class ImageAuditScopePostgresqlIT extends PostgresqlIntegrationTestSupport {
+    @Autowired LogServiceImpl service;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired LogMapper mapper;
+    private static final String TARGET = "hmac:v1:" + "a".repeat(64);
+
+    private String export(String scope, String value, String keyword) throws Exception {
+        var response = new ImageAuditExportController(service).export(
+                scope, value, keyword, "fixture", null, null, null, null, null);
+        var out = new ByteArrayOutputStream();
+        response.getBody().writeTo(out);
+        return out.toString(StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void exportUsesExactUserAndIntersectionWithTarget() throws Exception {
+        jdbc.update("""
+                insert into app.access_log(request_id,username,audit_action,audit_target,access_time,client_ip)
+                values ('scope-a','fixture_1','LIST',?,now(),'test%1'),
+                       ('scope-b','fixture_10','DOWNLOAD',?,now(),'testB1'),
+                       ('scope-c','fixtureX1','VIEW_IMAGE',?,now(),'testC1')
+                """, TARGET, TARGET, TARGET);
+        assertThat(export("user", "fixture_1", null)).contains("scope-a").doesNotContain("scope-b", "scope-c");
+        assertThat(export("target", TARGET, "test%1")).contains("scope-a").doesNotContain("scope-b", "scope-c");
+    }
+
+    @Test
+    void specialCharactersAreLiteralInListCountAndAnalytics() {
+        jdbc.update("""
+                insert into app.access_log(request_id,username,audit_action,audit_target,access_time,client_ip)
+                values ('scope-d','fixture_1','LIST',?,now(),'test%1'),
+                       ('scope-e','fixtureX1','LIST',?,now(),'testX1')
+                """, TARGET, TARGET);
+        assertThat(mapper.countImageAudit("test%1", "fixture", null, null, null, null, null)).isOne();
+        assertThat(mapper.searchImageAudit(null, "fixture_1", null, null, null, null, null, 20, 0)).hasSize(1);
+        assertThat(mapper.getImageAuditOverview(null, "fixture", "test%1", null, null, null, null)
+                .getTotalAccesses()).isOne();
+    }
+
+    @Test
+    void protectedTargetIsMatchedInFullAndDoesNotReconstructIdentifiers() throws Exception {
+        jdbc.update("""
+                insert into app.access_log(request_id,username,audit_action,audit_target,access_time,query_string,request_body)
+                values ('scope-hit','fixture','LIST',?,now(),'bah=synthetic-query','{"idCard":"synthetic-body"}'),
+                       ('scope-miss','fixture','LIST',?,now(),null,null)
+                """, TARGET, TARGET.substring(0, TARGET.length() - 1) + "b");
+        assertThat(export("target", TARGET, null)).contains("scope-hit")
+                .doesNotContain("scope-miss", "synthetic-query", "synthetic-body", TARGET);
+    }
+
+    @Test
+    void exportCrossesBatchBoundaryWithNoRepeatedOrMissingRows() throws Exception {
+        jdbc.update("""
+                insert into app.access_log(request_id,username,audit_action,audit_target,access_time)
+                select 'scope-' || n, 'fixture-batch', 'LIST', ?, now() from generate_series(1,401) n
+                """, TARGET);
+        var filters = new ImageAuditExportQuery(null, null, null, null, null, null, null, "fixture-batch", null);
+        var ids = new java.util.ArrayList<String>();
+        service.streamImageAuditLogs(filters, row -> {
+            ids.add(row.getRequestId());
+            if (ids.size() == 200) {
+                jdbc.update("""
+                        insert into app.access_log(request_id,username,audit_action,audit_target,access_time)
+                        values ('scope-later', 'fixture-batch', 'LIST', ?, now())
+                        """, TARGET);
+            }
+        });
+        assertThat(ids).hasSize(401).doesNotHaveDuplicates().doesNotContain("scope-later");
+        String csv = export("user", "fixture-batch", null);
+        assertThat(csv.lines().skip(1)).hasSize(402).doesNotHaveDuplicates();
+    }
+}

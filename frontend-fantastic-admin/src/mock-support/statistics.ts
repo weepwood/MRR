@@ -28,18 +28,32 @@ export function demoStatisticsRows({ patients, scans }: DemoRecords) {
   })
 }
 
+function searchCode(value: unknown) {
+  const text = normalize(value)
+  return /^\d+$/.test(text) ? text.replace(/^0+(?=\d)/, '') : text
+}
+
+export function calendarDay(value: unknown) {
+  const parts = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(normalize(value))
+  if (!parts) { return undefined }
+  const day = `${parts[1]}-${parts[2].padStart(2, '0')}-${parts[3].padStart(2, '0')}`
+  const parsed = new Date(day)
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().startsWith(day) ? day : undefined
+}
+
 export function filterDemoStatistics(records: DemoRecords, query: Record<string, unknown>) {
   const keyword = normalize(query.keyword)
-  const bah = normalize(query.bah)
-  const sjh = normalize(query.sjh)
-  const type = normalize(query.type)
-  const startDate = normalize(query.startDate)
-  const endDate = normalize(query.endDate)
+  const bah = searchCode(query.bah)
+  const sjh = searchCode(query.sjh)
+  const type = String(query.type ?? '').trim()
+  const startDate = calendarDay(query.startDate)
+  const endDate = calendarDay(query.endDate)
+  if ((normalize(query.startDate) && !startDate) || (normalize(query.endDate) && !endDate)) { return [] }
   return demoStatisticsRows(records).filter(row =>
     (!keyword || [row.bah, row.sjh, row.cid, row.openerNo, row.date, row.type, row.patientName, row.patientId, row.inpatientDepartment, row.dischargeDate].some(value => normalize(value).includes(keyword)))
     && (!bah || normalize(row.bah).includes(bah))
     && (!sjh || normalize(row.sjh).includes(sjh))
-    && (!type || normalize(row.type) === type)
+    && (!type || row.type === type)
     && (!startDate || row.date >= startDate)
     && (!endDate || row.date <= endDate),
   )

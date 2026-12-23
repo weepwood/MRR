@@ -2,6 +2,9 @@ package com.zjcxph.imgapi.integration.service;
 
 import com.zjcxph.imgapi.dto.resp.DataExchangeImportResult;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
+import com.zjcxph.imgapi.mapper.SearchMapper;
+import com.zjcxph.imgapi.mapper.StatisticsMapper;
+import com.zjcxph.imgapi.mapper.ArchiveBoxRecordMapper;
 import com.zjcxph.imgapi.service.ArchiveBoxDataExchangeService;
 import com.zjcxph.imgapi.service.DataExchangeExportService;
 import com.zjcxph.imgapi.service.ScanDataExchangeService;
@@ -68,6 +71,15 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
      */
     @MockitoBean
     private org.springframework.cache.CacheManager cacheManager;
+
+    @Autowired
+    private SearchMapper patients;
+
+    @Autowired
+    private StatisticsMapper statistics;
+
+    @Autowired
+    private ArchiveBoxRecordMapper boxes;
 
     @BeforeEach
     void resetTables() {
@@ -389,5 +401,77 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
         org.assertj.core.api.Assertions.assertThatThrownBy(() ->
                 exportService.exportScan(null, null, null, null, null, null, null, failed))
                 .isInstanceOf(java.io.IOException.class).hasMessageContaining("interrupted");
+    }
+
+    @Test
+    void patientListCountAndCsvMatchLiteralSubstring() throws Exception {
+        jdbcTemplate.update("insert into app.mr_patient(bah,name) values ('870001',?), ('870002','DemoX')", "Demo_%\\");
+        for (String keyword : new String[]{"demo", "_", "%", "\\"}) {
+            int expected = keyword.equals("demo") ? 2 : 1;
+            assertThat(patients.findAllPaginated(0, 10, keyword)).hasSize(expected);
+            assertThat(patients.countAll(keyword)).isEqualTo(expected);
+            StringWriter csv = new StringWriter();
+            exportService.exportPatients(keyword, csv);
+            assertThat(csv.toString().lines()).hasSize(expected + 1);
+            assertThat(csv.toString()).contains("870001");
+        }
+    }
+
+    @Test
+    void statisticsListCountAndCsvMatchCalendarDayAndLiteralCodes() throws Exception {
+        jdbcTemplate.update("""
+                insert into app.mr_statistics(bah,sjh,date,pages) values
+                ('Demo_1','Shelf%1','2026/2/3',1), ('DemoX1','Shelf21','2026.02.03',2),
+                ('Demo_2','Shelf%2','2026/2/30',3)
+                """);
+        String day = "2026-02-03";
+        assertThat(statistics.findWithConditionAndPagination(0, 10, null, "demo_", "shelf%", null,
+                day, day, "date", "asc")).extracting("bah").containsExactly("Demo_1");
+        assertThat(statistics.getTotalCountByCondition(null, "demo_", "shelf%", null, day, day)).isOne();
+        StringWriter csv = new StringWriter();
+        assertThat(statistics.getExportCount(null, "demo_", "shelf%", null, day, day, 100001)).isOne();
+        assertThat(statistics.findByDate("2026.02.03")).hasSize(2);
+        assertThat(statistics.findByDate("%")).isEmpty();
+        assertThat(statistics.getDateStatisticsByCondition(day, day, null)).extracting("date").containsExactly(day);
+        exportService.exportStatistics(null, "demo_", "shelf%", null, day, day, csv);
+        assertThat(csv.toString().lines()).hasSize(2);
+        assertThat(csv.toString()).contains("Demo_1");
+    }
+
+    @Test
+    void numericStatisticsCsvMatchesSearchTermsWithoutChangingSource() throws Exception {
+        jdbcTemplate.update("insert into app.mr_statistics(bah,sjh,date,pages) values ('12345','98765','2026/1/1',1)");
+        StringWriter csv = new StringWriter();
+        exportService.exportStatistics(null, " 0012345 ", "098765", null, null, null, csv);
+        assertThat(csv.toString()).contains("12345", "98765").doesNotContain("0012345", "098765");
+    }
+
+    @Test
+    void linkedBoxMatchesOnceWithoutWritingSuggestedCodeIntoCsv() throws Exception {
+        jdbcTemplate.update("""
+                insert into app.mr_statistics(bah,sjh,date,pages) values
+                ('876543','712345','2026-02-03',1), ('876543','712345','2026-02-04',2)
+                """);
+        jdbcTemplate.update("""
+                insert into app.mr_archive_box_record(bah,sjh,box_no) values
+                (null,'712345','Box_1'), ('876543','712346','BoxX1')
+                """);
+        for (String keyword : new String[]{null, "876543"}) {
+            String bah = keyword == null ? "00876543" : null;
+            String key = keyword == null ? "876543" : null;
+            assertThat(boxes.findPage(0, 10, keyword, bah, key, "00712345", "712345", "box_", null, null, null))
+                    .extracting("sjh").containsExactly("712345");
+            assertThat(boxes.countPage(keyword, bah, key, "00712345", "712345", "box_", null)).isOne();
+            StringWriter csv = new StringWriter();
+            exportService.exportArchiveBoxes(keyword, bah, "00712345", "box_", null, csv);
+            assertThat(csv.toString().lines()).hasSize(2);
+            assertThat(csv.toString()).contains("712345").doesNotContain("876543");
+        }
+        assertThat(boxes.countPage(null, null, null, null, null, "box_", null)).isOne();
+        StringWriter normal = new StringWriter();
+        exportService.exportArchiveBoxes(null, null, null, "box_", " 正常 ", normal);
+        assertThat(normal.toString()).contains("712345").doesNotContain("712346");
+        assertThat(boxes.countBoxGroups("box_")).isOne();
+        assertThat(boxes.findBoxGroups(0, 10, "box_")).extracting("boxNo").containsExactly("Box_1");
     }
 }

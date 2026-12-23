@@ -15,7 +15,7 @@ import {
 } from '@/api/modules/system-status'
 import useVisibleInterval from '@/utils/composables/useVisibleInterval'
 import { formatDurationSeconds as formatDuration } from '@/utils/display-format'
-import { buildEventRows, buildTimeline } from './timeline'
+import { buildEventRows, buildTimeline, snapshotIncident, statusTime } from './timeline'
 
 /** 公共状态页的数据读取、刷新节奏与日期筛选。 */
 export function usePublicStatus() {
@@ -68,27 +68,29 @@ export function usePublicStatus() {
     hoveredDay.value = undefined
   }
 
+  const zone = computed(() => summary.value?.zoneId)
   const today = ref(currentDate())
   const detailDate = computed(() => selectedDate.value ?? today.value)
-  const timeline = computed(() => buildTimeline(detailDate.value, minutes.value))
+  const timeline = computed(() => buildTimeline(detailDate.value, minutes.value, zone.value))
   const stateLabels = { UP: '正常', DOWN: '异常', NO_DATA: '未采样' }
   let minuteRequestVersion = 0
 
   function currentDate() {
-    return dayjs().format('YYYY-MM-DD')
+    return statusTime(zone.value && summary.value?.rangeEndedAt ? summary.value.rangeEndedAt : Date.now(), zone.value).format('YYYY-MM-DD')
   }
 
   const currentState = computed(() => summary.value?.currentStatus ?? 'NO_DATA')
   const filteredIncidents = computed(() => {
+    const records = incidentsStale.value ? incidents.value.map(snapshotIncident) : incidents.value
     if (!selectedDate.value) {
-      return incidents.value
+      return records
     }
 
-    const dayStart = dayjs(selectedDate.value).startOf('day')
+    const dayStart = dayjs.utc(selectedDate.value).startOf('day')
     const dayEnd = dayStart.add(1, 'day')
-    return incidents.value.filter((incident) => {
-      const incidentStart = dayjs(incident.startedAt)
-      const incidentEnd = incident.endedAt ? dayjs(incident.endedAt) : dayjs()
+    return records.filter((incident) => {
+      const incidentStart = statusTime(incident.startedAt, zone.value)
+      const incidentEnd = statusTime(incident.ongoing ? summary.value?.rangeEndedAt ?? Date.now() : incident.endedAt, zone.value)
       return incidentEnd.isAfter(dayStart) && incidentStart.isBefore(dayEnd)
     })
   })
@@ -96,6 +98,7 @@ export function usePublicStatus() {
     detailDate.value,
     minuteLoading.value || minuteFailed.value ? [] : timeline.value.runs,
     filteredIncidents.value,
+    zone.value,
   ))
   const outages = computed(() => timeline.value.runs.filter(run => run.status === 'DOWN'))
   const lastSample = computed(() => timeline.value.runs.filter(run => run.status !== 'NO_DATA').at(-1))
@@ -103,7 +106,7 @@ export function usePublicStatus() {
   const eventGroups = computed(() => {
     const groups = new Map<string, typeof eventRows.value>()
     for (const row of eventRows.value) {
-      const date = selectedDate.value ?? (Number.isFinite(row.at) ? dayjs(row.at).format('YYYY-MM-DD') : '日期未知')
+      const date = selectedDate.value ?? (Number.isFinite(row.at) ? dayjs.utc(row.at).format('YYYY-MM-DD') : '日期未知')
       const rows = groups.get(date)
       if (rows) { rows.push(row) }
       else { groups.set(date, [row]) }
@@ -123,6 +126,15 @@ export function usePublicStatus() {
         title: '暂时无法确认当前状态',
         description: `上次检查结果为「${stateLabels[currentState.value]}」，请稍后刷新。`,
       }
+    }
+    if (summary.value?.monitoringEnabled === false) {
+      return { title: '服务监测已停用', description: '仅展示已记录的历史数据。' }
+    }
+    if (summary.value?.heartbeatExpired) {
+      return { title: '服务心跳已超时', description: '暂时无法确认当前状态，等待下一次健康检查。' }
+    }
+    if (currentState.value === 'UP' && summary.value?.frontendChecked === false) {
+      return { title: '已监测的服务正常运行', description: '后端与数据库检查正常，未配置前端健康检查。' }
     }
     if (currentState.value === 'UP') {
       return {
@@ -144,7 +156,7 @@ export function usePublicStatus() {
 
   const uptimeText = computed(() => {
     const percentage = summary.value?.uptimePercentage
-    return hasCoverage.value && typeof percentage === 'number' ? `${percentage.toFixed(3)}%` : '暂无数据'
+    return hasCoverage.value && typeof percentage === 'number' && Number.isFinite(percentage) ? `${percentage.toFixed(3)}%` : '暂无数据'
   })
 
   const currentDurationText = computed(() => {
@@ -152,12 +164,10 @@ export function usePublicStatus() {
     if (!since || !dayjs(since).isValid()) {
       return '暂无持续时间数据'
     }
-    return `当前状态已持续 ${formatDuration(Math.max(0, dayjs().diff(dayjs(since), 'second')))}`
+    return `当前状态已持续 ${formatDuration(Math.max(0, dayjs(summary.value?.rangeEndedAt ?? Date.now()).diff(dayjs(since), 'second')))}`
   })
 
-  let historyDate = ''
   async function refreshHistory() {
-    const date = currentDate()
     const [days, events] = await Promise.allSettled([
       getDailySystemAvailability(HISTORY_DAYS),
       getSystemStatusIncidents(HISTORY_DAYS),
@@ -165,7 +175,6 @@ export function usePublicStatus() {
     dailyStale.value = days.status !== 'fulfilled' || !Array.isArray(days.value.data)
     incidentsStale.value = events.status !== 'fulfilled' || !Array.isArray(events.value.data)
     if (days.status === 'fulfilled' && Array.isArray(days.value.data)) {
-      historyDate = date
       daily.value = days.value.data
       if (hoveredDay.value) { hoveredDay.value = daily.value.find(day => day.date === hoveredDay.value?.date) }
     }
@@ -177,7 +186,7 @@ export function usePublicStatus() {
   async function loadAll() {
     loading.value = true
     try {
-      await Promise.all([refreshSummary(), refreshHistory(), selectDay(null)])
+      await Promise.all([refreshSummary().then(() => selectDay(null)), refreshHistory()])
       initialFailed.value = !summary.value
     }
     finally {
@@ -188,8 +197,10 @@ export function usePublicStatus() {
   async function refreshSummary() {
     try {
       const { data } = await getSystemStatusSummary(HISTORY_DAYS)
-      summaryStale.value = data == null
-      if (data) { summary.value = data }
+      if (!data || !Object.hasOwn(stateLabels, data.currentStatus)) { throw new TypeError('无效的服务状态') }
+      if (data.zoneId) { statusTime(Date.now(), data.zoneId) }
+      summary.value = data
+      summaryStale.value = false
     }
     catch {
       summaryStale.value = true
@@ -206,12 +217,12 @@ export function usePublicStatus() {
     }
     refreshing.value = true
     try {
-      // 自动刷新不覆盖正在查阅的历史日期。手动刷新同时校准日历和事件。
-      await Promise.all([
-        refreshSummary(),
-        manual || dailyStale.value || incidentsStale.value || historyDate !== currentDate() ? refreshHistory() : undefined,
-        minuteLoading.value || (!manual && selectedDate.value) ? undefined : selectDay(selectedDate.value, 'refresh'),
-      ])
+      // 更新事件和日历时保留用户选择。摘要返回后用服务端日期决定是否已跨日。
+      await Promise.all([refreshHistory(), refreshSummary().then(async () => {
+        if (minuteLoading.value) { return }
+        if (!manual && selectedDate.value && selectedDate.value !== currentDate() && !minuteFailed.value && !minuteStale.value) { return }
+        await selectDay(selectedDate.value, 'refresh')
+      })])
     }
     finally {
       refreshing.value = false
@@ -219,12 +230,12 @@ export function usePublicStatus() {
   }
 
   function formatDateTime(value?: string | null) {
-    return value && dayjs(value).isValid() ? dayjs(value).format('YYYY-MM-DD HH:mm:ss') : '暂无数据'
+    return value && dayjs(value).isValid() ? statusTime(value, zone.value).format('YYYY-MM-DD HH:mm:ss') : '暂无数据'
   }
 
   function dailyTitle(item: DailySystemAvailability) {
     if (!item.monitoredSeconds || item.status === 'NO_DATA') { return `${item.date} · 暂无数据` }
-    const availability = typeof item.uptimePercentage === 'number'
+    const availability = Number.isFinite(item.uptimePercentage) && typeof item.uptimePercentage === 'number'
       ? `${item.uptimePercentage.toFixed(3)}%`
       : '暂无数据'
     const downtimePercentage = item.monitoredSeconds
@@ -238,6 +249,7 @@ export function usePublicStatus() {
     // 只允许同日刷新沿用已有采样。切日（包括跨午夜）失败时不能给旧数据换日期。
     const keepSamples = mode === 'refresh' && !minuteFailed.value && requested === detailDate.value
     if (!keepSamples) {
+      minutes.value = []
       selectedDate.value = date
       if (!date) { today.value = requested }
       minuteLoading.value = true

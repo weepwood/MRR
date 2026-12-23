@@ -1,6 +1,6 @@
 import type { SystemStatusIncident } from '@/api/modules/system-status'
 import { describe, expect, it } from 'vitest'
-import { buildEventRows, buildTimeline, DAY_MINUTES, formatIncidentRange, minuteLabel, overlapsRun } from './timeline'
+import { buildEventRows, buildTimeline, DAY_MINUTES, formatIncidentRange, minuteLabel, overlapsRun, snapshotIncident } from './timeline'
 
 const date = '2026-05-15'
 
@@ -86,4 +86,26 @@ describe('incident range in the history dialog', () => {
     expect(formatIncidentRange({ ...outage, endedAt: null, ongoing: true }, '2026-05-16')).toBe('2026-05-15 00:01:38 至今')
     expect(formatIncidentRange({ ...outage, startedAt: '', endedAt: null }, date)).toBe('暂无数据 至 暂无数据')
   })
+})
+
+describe('按服务所在时区归属采样和事件', () => {
+  it('同一秒在不同日历上正确归日，精确到午夜的结束时间不占用下一分钟', () => {
+    const incident = { startedAt: '2026-05-14T16:00:20Z', endedAt: '2026-05-14T16:01:00Z', durationSeconds: 40, ongoing: false, reason: 'test' }
+    const samples = [{ startedAt: '2026-05-14T16:00:00Z', status: 'DOWN' as const }]
+    expect(buildTimeline(date, samples, 'UTC').counts.DOWN).toBe(0)
+    const track = buildTimeline(date, samples, 'Asia/Shanghai')
+    expect(track.cells[0]).toBe('DOWN')
+    expect(buildEventRows(date, track.runs, [incident], 'Asia/Shanghai')).toHaveLength(1)
+    expect(formatIncidentRange(incident, date, 'Asia/Shanghai')).toBe('00:00:20 至 00:01:00')
+    expect(formatIncidentRange({ ...incident, observationLost: true }, date, 'Asia/Shanghai')).toContain('后续状态未知')
+  })
+})
+
+it('事件读取失败时，旧的进行中记录不能遮住新出现的异常采样', () => {
+  const incident = { startedAt: '2026-05-15T00:00:30Z', endedAt: null, durationSeconds: 30, ongoing: true, reason: 'test' }
+  const frozen = snapshotIncident(incident)
+  expect(incident.ongoing).toBe(true)
+  expect(frozen).toMatchObject({ ongoing: false, observationLost: true, endedAt: '2026-05-15T00:01:00.000Z' })
+  const rows = buildEventRows(date, [{ start: 0, end: 2, status: 'DOWN' }], [frozen], 'UTC')
+  expect(rows[0]).toMatchObject({ source: 'sample', start: 1, end: 2 })
 })

@@ -1,6 +1,7 @@
 package com.zjcxph.imgapi.controller;
 
 import com.zjcxph.imgapi.annotation.RequirePermissions;
+import com.zjcxph.imgapi.dto.req.ImageAuditExportQuery;
 import com.zjcxph.imgapi.entity.Log;
 import com.zjcxph.imgapi.service.LogService;
 import com.zjcxph.imgapi.service.importer.DataExchangeImportSupport;
@@ -17,15 +18,11 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 
 import java.io.BufferedWriter;
 import java.io.OutputStreamWriter;
-import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.List;
 import java.util.Locale;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 @RestController
 @RequestMapping("/api/v1/logs/audit/images")
@@ -33,10 +30,8 @@ import java.util.regex.Pattern;
 @RequirePermissions({"log:read"})
 public class ImageAuditExportController {
 
-    private static final int EXPORT_BATCH_SIZE = 200;
     private static final DateTimeFormatter FILE_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
     private static final DateTimeFormatter DISPLAY_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
-    private static final Pattern JSON_STRING_FIELD = Pattern.compile("\"([^\"]+)\"\\s*:\\s*\"([^\"]*)\"");
 
     private final LogService logService;
 
@@ -57,10 +52,21 @@ public class ImageAuditExportController {
             @RequestParam(required = false) String startTime,
             @RequestParam(required = false) String endTime
     ) {
-        String normalizedScope = normalizeScope(scope);
-        String effectiveUsername = "user".equals(normalizedScope) ? normalize(value) : normalize(username);
-        String effectiveKeyword = "target".equals(normalizedScope) ? normalize(value) : normalize(keyword);
-        String target = "target".equals(normalizedScope) ? normalize(value) : null;
+        String normalizedScope = scope == null ? "all" : scope.trim().toLowerCase(Locale.ROOT);
+        String selected = normalize(value);
+        if (!"all".equals(normalizedScope) && !"user".equals(normalizedScope) && !"target".equals(normalizedScope)) {
+            throw new IllegalArgumentException("无效的审计导出范围");
+        }
+        if ("all".equals(normalizedScope)) {
+            if (selected != null) throw new IllegalArgumentException("全部导出不能指定排行项");
+        } else if (selected == null) {
+            throw new IllegalArgumentException("请指定审计排行项");
+        } else if ("target".equals(normalizedScope) && (selected.contains("[REDACTED]") || "search".equals(selected))) {
+            throw new IllegalArgumentException("无法根据该标记唯一确定访问目标");
+        }
+        var filters = new ImageAuditExportQuery(normalize(keyword), normalize(username), normalize(clientIp),
+                normalize(auditAction), normalize(responseStatus), normalize(startTime), normalize(endTime),
+                "user".equals(normalizedScope) ? value : null, "target".equals(normalizedScope) ? selected : null);
         String fileName = "image-audit-" + normalizedScope + "-" + FILE_TIME.format(LocalDateTime.now()) + ".csv";
 
         StreamingResponseBody body = outputStream -> {
@@ -69,37 +75,21 @@ public class ImageAuditExportController {
                 writer.write("访问时间,用户,病案号,上架号,身份证号,访问动作,客户端IP,请求URI,状态码,耗时毫秒,Request ID");
                 writer.newLine();
 
-                int page = 1;
-                while (true) {
-                    List<Log> batch = logService.searchImageAuditLogs(
-                            effectiveKeyword, effectiveUsername, normalize(clientIp), normalize(auditAction),
-                            normalize(responseStatus), normalize(startTime), normalize(endTime), page, EXPORT_BATCH_SIZE);
-                    if (batch.isEmpty()) {
-                        break;
-                    }
-                    for (Log log : batch) {
-                        if (target != null && !target.equals(log.getAuditTarget())) {
-                            continue;
-                        }
-                        AuditIdentifiers identifiers = parseIdentifiers(log);
-                        writer.write(csv(formatTime(log)) + ','
-                                + csv(log.getUsername()) + ','
-                                + csv(identifiers.bah()) + ','
-                                + csv(identifiers.sjh()) + ','
-                                + csv(identifiers.idCard()) + ','
-                                + csv(log.getAuditDescription() != null ? log.getAuditDescription() : log.getAuditAction()) + ','
-                                + csv(log.getClientIp()) + ','
-                                + csv(log.getRequestUri()) + ','
-                                + csv(log.getResponseStatus()) + ','
-                                + csv(log.getExecuteTime()) + ','
-                                + csv(log.getRequestId()));
-                        writer.newLine();
-                    }
-                    if (batch.size() < EXPORT_BATCH_SIZE) {
-                        break;
-                    }
-                    page++;
-                }
+                logService.streamImageAuditLogs(filters, log -> {
+                    AuditIdentifiers identifiers = parseIdentifiers(log);
+                    writer.write(csv(formatTime(log)) + ','
+                            + csv(log.getUsername()) + ','
+                            + csv(identifiers.bah()) + ','
+                            + csv(identifiers.sjh()) + ','
+                            + csv(identifiers.idCard()) + ','
+                            + csv(log.getAuditDescription() != null ? log.getAuditDescription() : log.getAuditAction()) + ','
+                            + csv(log.getClientIp()) + ','
+                            + csv(log.getRequestUri()) + ','
+                            + csv(log.getResponseStatus()) + ','
+                            + csv(log.getExecuteTime()) + ','
+                            + csv(log.getRequestId()));
+                    writer.newLine();
+                });
                 writer.flush();
             }
         };
@@ -114,97 +104,14 @@ public class ImageAuditExportController {
     }
 
     private AuditIdentifiers parseIdentifiers(Log log) {
-        if (log.getAuditTarget() != null && (log.getAuditTarget().startsWith("hmac:") || log.getAuditTarget().equals("[REDACTED]"))) {
+        // 保留旧版列顺序。只解释显式目标，禁止从请求正文或查询参数反推身份。
+        String target = normalize(log.getAuditTarget());
+        if (target == null || target.contains("hmac:") || target.contains("[REDACTED]") || "search".equalsIgnoreCase(target)) {
             return new AuditIdentifiers("", "", "");
         }
-        String bah = queryValue(log.getQueryString(), "bah");
-        String sjh = queryValue(log.getQueryString(), "sjh");
-        String idCard = firstNonBlank(
-                queryValue(log.getQueryString(), "idCard"),
-                queryValue(log.getQueryString(), "idcard"),
-                queryValue(log.getQueryString(), "patientId"),
-                queryValue(log.getQueryString(), "patientid"),
-                jsonValue(log.getRequestBody(), "idCard"),
-                jsonValue(log.getRequestBody(), "idcard"),
-                jsonValue(log.getRequestBody(), "patientId"),
-                jsonValue(log.getRequestBody(), "patientid")
-        );
-
-        String target = normalize(log.getAuditTarget());
-        if (target != null && !"search".equalsIgnoreCase(target)) {
-            if (target.startsWith("sjh:")) {
-                sjh = firstNonBlank(sjh, target.substring(4));
-            } else if (target.contains(":")) {
-                String[] parts = target.split(":", 2);
-                bah = firstNonBlank(bah, parts[0]);
-                sjh = firstNonBlank(sjh, parts[1]);
-            } else {
-                bah = firstNonBlank(bah, target);
-            }
-        }
-        return new AuditIdentifiers(blankToEmpty(bah), blankToEmpty(sjh), blankToEmpty(idCard));
-    }
-
-    private String queryValue(String queryString, String expectedName) {
-        if (queryString == null || queryString.isBlank()) {
-            return null;
-        }
-        for (String pair : queryString.split("&")) {
-            int separator = pair.indexOf('=');
-            if (separator < 0) {
-                continue;
-            }
-            String name = decode(pair.substring(0, separator));
-            if (expectedName.equals(name)) {
-                return normalize(decode(pair.substring(separator + 1)));
-            }
-        }
-        return null;
-    }
-
-    private String jsonValue(String body, String expectedName) {
-        if (body == null || body.isBlank() || !body.trim().startsWith("{")) {
-            return null;
-        }
-        Matcher matcher = JSON_STRING_FIELD.matcher(body);
-        while (matcher.find()) {
-            if (expectedName.equals(matcher.group(1))) {
-                return normalize(matcher.group(2));
-            }
-        }
-        return null;
-    }
-
-    private String decode(String value) {
-        try {
-            return URLDecoder.decode(value, StandardCharsets.UTF_8);
-        } catch (IllegalArgumentException exception) {
-            return value;
-        }
-    }
-
-    private String firstNonBlank(String... values) {
-        for (String value : values) {
-            String normalized = normalize(value);
-            if (normalized != null) {
-                return normalized;
-            }
-        }
-        return null;
-    }
-
-    private String blankToEmpty(String value) {
-        return value == null ? "" : value;
-    }
-
-    private String normalizeScope(String scope) {
-        if ("user".equalsIgnoreCase(scope)) {
-            return "user";
-        }
-        if ("target".equalsIgnoreCase(scope)) {
-            return "target";
-        }
-        return "all";
+        if (target.startsWith("sjh:")) return new AuditIdentifiers("", target.substring(4), "");
+        String[] parts = target.split(":", 2);
+        return new AuditIdentifiers(parts[0], parts.length == 2 ? parts[1] : "", "");
     }
 
     private String normalize(String value) {

@@ -42,6 +42,25 @@ final class MigrationImageUploader {
     }
 
     private static final Logger logger = LoggerFactory.getLogger(MigrationServiceImpl.class);
+    private org.springframework.scheduling.TaskScheduler warningScheduler;
+
+    void setWarningScheduler(org.springframework.scheduling.TaskScheduler scheduler) {
+        this.warningScheduler = scheduler;
+    }
+
+    // Observation only. A timeout cannot prove a remote PUT has stopped.
+    private java.util.concurrent.ScheduledFuture<?> watchPut(Integer scanId) {
+        if (warningScheduler == null) return null;
+        try {
+            return warningScheduler.schedule(
+                () -> logger.warn("Migration PUT still pending; retaining execution lease: scanId={}", scanId),
+                warningScheduler.getClock().instant().plusSeconds(30));
+        } catch (org.springframework.core.task.TaskRejectedException unavailable) {
+            logger.warn("Migration PUT warning scheduler unavailable");
+            return null;
+        }
+    }
+
     private static final int MAX_ATTEMPTS = 3;
     private final Object[] objectWriteLocks=java.util.stream.IntStream.range(0,256).mapToObj(i->new Object()).toArray();
 
@@ -147,6 +166,7 @@ final class MigrationImageUploader {
                 } else {
                     lease.check();
                     if (metrics != null) metrics.putRequestedBytes += fileSize;
+                    var warning = watchPut(scanId);
                     long putStart = System.nanoTime();
                     try {
                         put = ossService.uploadMeasured(sourcePath, ossKey, md5);
@@ -155,6 +175,7 @@ final class MigrationImageUploader {
                             else if (put == OssService.PutOutcome.REUSED) metrics.reusedBytes += fileSize;
                         }
                     } finally {
+                        if (warning != null) warning.cancel(false);
                         if (metrics != null) metrics.putNanos += MigrationStageMetrics.elapsed(putStart);
                     }
                 }

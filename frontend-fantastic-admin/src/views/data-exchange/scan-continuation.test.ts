@@ -20,6 +20,10 @@ vi.mock('./scan-volume', () => ({ readScanVolume: receipt, readDatasetVolume: re
 const wrappers: ReturnType<typeof shallowMount>[] = []
 
 interface State {
+  patientFilters: { keyword: string }
+  statisticsFilters: { bah: string }
+  statisticsDateRange: null
+  archiveBoxFilters: { boxNo: string }
   scanFilters: { afterId?: number, folder?: string }
   archiveFilters: { keyword: string }
   volume?: { count: number, next?: number | string }
@@ -94,4 +98,23 @@ it('主档续卷原样使用大整数游标，失败保留，筛选变化作废'
   ])
   expect(download).toHaveBeenCalledOnce()
   expect(vm.volume).toBeUndefined()
+})
+
+it('患者、统计和装箱导出清理首尾空格，保留字面符号、前导零和空日期', async () => {
+  const { vm } = mount()
+  vm.activeTab = 'patients'
+  vm.patientFilters.keyword = ' A_% '
+  await vm.exportDataset('patients')
+  vm.activeTab = 'statistics'
+  vm.statisticsFilters.bah = ' 00123 '
+  vm.statisticsDateRange = null
+  await vm.exportDataset('statistics')
+  vm.activeTab = 'archive-boxes'
+  vm.archiveBoxFilters.boxNo = ' Box_ '
+  await vm.exportDataset('archive-boxes')
+  expect(request.mock.calls).toEqual([
+    ['patients', { keyword: 'A_%' }],
+    ['statistics', { bah: '00123' }],
+    ['archive-boxes', { boxNo: 'Box_' }],
+  ])
 })

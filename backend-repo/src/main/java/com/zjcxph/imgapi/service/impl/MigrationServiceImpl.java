@@ -125,6 +125,11 @@ public class MigrationServiceImpl implements MigrationService {
     }
 
     @org.springframework.beans.factory.annotation.Autowired
+    void configureUploadWarnings(org.springframework.scheduling.TaskScheduler scheduler) {
+        uploader.setWarningScheduler(scheduler);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
     private MigrationMaintenanceRecovery maintenanceRecovery;
     @org.springframework.beans.factory.annotation.Autowired
     private com.zjcxph.imgapi.service.OssCapabilityProbe capabilityProbe;

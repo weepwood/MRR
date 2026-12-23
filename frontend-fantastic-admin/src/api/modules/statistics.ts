@@ -1,14 +1,19 @@
 import type { BAHStatistics, DashboardData, DateStatistics, PaginatedResult, StatisticsRecord, StatisticsSummary, TypeStatistics } from '../types'
 import api, { getRequest } from '../index'
 
-/** GET /api/v1/statistics — 获取所有统计数据(分页+条件) */
-export function getStatisticsList(params: {
-  page: number
-  size: number
+export interface StatisticsFilters {
   keyword?: string
+  bah?: string
+  sjh?: string
   type?: string
   startDate?: string
   endDate?: string
+}
+
+/** GET /api/v1/statistics — 获取所有统计数据(分页+条件) */
+export function getStatisticsList(params: StatisticsFilters & {
+  page: number
+  size: number
   sortBy?: string
   sortOrder?: string
 }, signal?: AbortSignal) {
@@ -62,14 +67,7 @@ export function getDateSummaryByCondition(params?: {
 }
 
 /** GET /api/v1/statistics/export/csv — 导出统计明细 CSV（blob 下载，不走 Result 包装） */
-export function exportStatisticsCsv(params: {
-  keyword?: string
-  bah?: string
-  sjh?: string
-  type?: string
-  startDate?: string
-  endDate?: string
-}) {
+export function exportStatisticsCsv(params: StatisticsFilters) {
   return api.get<Blob>('/api/v1/statistics/export/csv', {
     params,
     responseType: 'blob',

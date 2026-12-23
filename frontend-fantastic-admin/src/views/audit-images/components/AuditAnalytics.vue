@@ -157,7 +157,9 @@ function handleTargetAction(action: string, target: string) {
           </el-table-column>
           <el-table-column label="操作" :width="actionColumnWidth" align="center">
             <template #default="{ row }">
+              <span v-if="!row.label?.trim() || row.label.includes('[REDACTED]')" title="脱敏标记无法唯一确定访问目标">无法区分</span>
               <MrrTableActions
+                v-else
                 :actions="targetActions"
                 :max-inline="maxInlineActions"
                 @select="handleTargetAction($event, row.label)"

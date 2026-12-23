@@ -4,10 +4,10 @@ import { defineFakeRoute } from 'vite-plugin-fake-server/client'
 import { MEDICAL_RECORD_TYPES } from '@/constants/medical-record-types'
 import { createCsvText } from '@/utils/file-download'
 import { demoClock } from '../mock-support/clock'
-import { demoRecords, matchesLegacyScan } from '../mock-support/records'
+import { demoRecords, matchesLegacyScan, matchesPatient } from '../mock-support/records'
 import { demoError, demoOk } from '../mock-support/response'
 import { registeredRuntimeSetting, runtimeSchema, validateRuntimeSetting } from '../mock-support/runtime-settings'
-import { demoStatisticsRows, filterDemoStatistics } from '../mock-support/statistics'
+import { calendarDay, demoStatisticsRows, filterDemoStatistics } from '../mock-support/statistics'
 import { createAdditionalMockUsers, createBaseMockUsers, filterMockUsers, orderMockUsers } from '../mock-support/users'
 
 type QueryValue = string | string[] | undefined
@@ -306,12 +306,16 @@ function imageAuditAnalytics(filteredLogs = logs) {
   const trendMap = new Map<string, number>()
   const actionMap = new Map<string, number>()
   const userMap = new Map<string, number>()
+  const targetMap = new Map<string, number>()
 
   auditLogs.forEach((item) => {
     const date = item.accessTime.slice(0, 10)
     trendMap.set(date, (trendMap.get(date) ?? 0) + 1)
     actionMap.set(item.auditAction, (actionMap.get(item.auditAction) ?? 0) + 1)
     userMap.set(item.username, (userMap.get(item.username) ?? 0) + 1)
+    if (item.auditTarget && item.auditTarget !== 'search') {
+      targetMap.set(item.auditTarget, (targetMap.get(item.auditTarget) ?? 0) + 1)
+    }
   })
 
   return {
@@ -324,9 +328,14 @@ function imageAuditAnalytics(filteredLogs = logs) {
       .map(([date, count]) => ({ date, count }))
       .sort((a, b) => a.date.localeCompare(b.date)),
     actionDistribution: [...actionMap.entries()].map(([label, count]) => ({ label, count })),
+    topTargets: [...targetMap.entries()]
+      .map(([label, count]) => ({ label, count }))
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+      .slice(0, 10),
     topUsers: [...userMap.entries()]
       .map(([label, count]) => ({ label, count }))
-      .sort((a, b) => b.count - a.count),
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+      .slice(0, 5),
   }
 }
 
@@ -467,6 +476,8 @@ export default defineFakeRoute([
       if (!role) { return demoError(404, '角色不存在') }
       if (!body?.expectedVersion) { return demoError(400, '缺少角色编辑版本，请刷新后重试') }
       if (body.expectedVersion !== role.editVersion) { return demoError(409, '角色已被其他操作修改，请刷新后重新编辑') }
+      if (role.code.toUpperCase() === 'ADMIN') { return demoError(403, '管理员角色不可修改') }
+      if (typeof body.name === 'string' && !body.name.trim()) { return demoError(400, '角色名称不能为空') }
       const next = { ...role, editVersion: (Number.parseInt(role.editVersion.slice(-8), 16) + 1).toString(16).padStart(64, '0') }
       if (typeof body.name === 'string') { next.name = body.name }
       if (typeof body.description === 'string') { next.description = body.description }
@@ -664,7 +675,7 @@ export default defineFakeRoute([
   },
   {
     url: '/api/v1/statistics/date/:date',
-    response: ({ params }) => ok(statisticsRows().filter(item => item.date === String(params.date))),
+    response: ({ params }) => ok(statisticsRows().filter(item => item.date === calendarDay(params.date))),
   },
   {
     url: '/api/v1/statistics/export/csv',
@@ -683,9 +694,7 @@ export default defineFakeRoute([
     url: '/api/v1/patients',
     response: ({ query }) => {
       const keyword = normalize(firstQuery(query.keyword))
-      const filtered = patients.filter(item =>
-        !keyword || normalize(`${item.name} ${item.bah} ${item.idCard} ${item.department}`).includes(keyword),
-      )
+      const filtered = patients.filter(item => matchesPatient(item, keyword))
       return ok(paginate(filtered, query.page, query.size))
     },
   },
@@ -694,9 +703,7 @@ export default defineFakeRoute([
     method: 'POST',
     response: ({ body }) => {
       const keyword = normalize(body?.keyword)
-      const filtered = patients.filter(item =>
-        !keyword || normalize(`${item.name} ${item.bah} ${item.idCard} ${item.department}`).includes(keyword),
-      )
+      const filtered = patients.filter(item => matchesPatient(item, keyword))
       return ok(paginate(filtered, String(body?.page ?? 1), String(body?.size ?? 20)))
     },
   },
@@ -728,7 +735,7 @@ export default defineFakeRoute([
     response: ({ query }) => {
       const scope = String(query.scope ?? 'all')
       const value = String(query.value ?? '')
-      if (!['all', 'user', 'target'].includes(scope) || (scope !== 'all' && !value)) { return demoError(400, '无效审计导出范围') }
+      if (!['all', 'user', 'target'].includes(scope) || (scope !== 'all' && !value.trim()) || (scope === 'target' && value.includes('[REDACTED]'))) { return demoError(400, '无效审计导出范围') }
       const rows = filterLogs(query, true).filter(row => scope === 'all' || (scope === 'user' ? row.username === value : row.auditTarget === value))
       return demoOk({
         name: 'mrr-demo-image-audit.csv',

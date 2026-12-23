@@ -381,6 +381,12 @@ class BackendMixedHttpPostgresqlIT extends PostgresqlIntegrationTestSupport {
                     .timeout(Duration.ofSeconds(8)).header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
                     .PUT(HttpRequest.BodyPublishers.ofString("{\"description\":\"" + description
                             + "\",\"expectedVersion\":\"" + authRoles.findByCode(target).getEditVersion() + "\"}")).build();
+            var blankName = HttpRequest.newBuilder(URI.create(base)).timeout(Duration.ofSeconds(8))
+                    .header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
+                    .PUT(HttpRequest.BodyPublishers.ofString("{\"name\":\"   \",\"expectedVersion\":\""
+                            + authRoles.findByCode(target).getEditVersion() + "\"}")).build();
+            assertThat(client.send(blankName, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(400);
+            assertThat(authRoles.findByCode(target).getName()).isEqualTo(target);
             var stale = HttpRequest.newBuilder(URI.create(base)).timeout(Duration.ofSeconds(8))
                     .header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
                     .PUT(HttpRequest.BodyPublishers.ofString("{\"description\":\"stale-write\",\"expectedVersion\":\"" + "0".repeat(64) + "\"}")).build();

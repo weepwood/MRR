@@ -4,6 +4,7 @@ import com.zjcxph.imgapi.dto.resp.DataExchangeImportResult;
 import com.zjcxph.imgapi.service.importer.ArchiveImportClaimCheck;
 import com.zjcxph.imgapi.service.importer.ArchiveImportMasterWriter;
 import com.zjcxph.imgapi.service.importer.DataExchangeImportSupport;
+import com.zjcxph.imgapi.utils.ArchiveBoxStatus;
 import com.zjcxph.imgapi.service.importer.TabularImportFileReader;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.cache.CacheManager;
@@ -21,7 +22,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -41,16 +41,7 @@ public class ArchiveBoxDataExchangeService {
     private static final long MAX_FILE_SIZE = 20L * 1024L * 1024L;
     private static final int MAX_ROWS = 100_000;
     private static final int JDBC_BATCH_SIZE = 1_000;
-    private static final String STATUS_MISSING = "MISSING";
     private static final Set<String> REQUIRED_HEADERS = new LinkedHashSet<>(TEMPLATE_HEADERS);
-    private static final Set<String> SUPPORTED_STATUSES = Set.of(
-            "NORMAL",
-            STATUS_MISSING,
-            "MISPLACED",
-            "CONFLICT",
-            "OTHER"
-    );
-
     private final JdbcTemplate jdbcTemplate;
     private final TabularImportFileReader fileReader;
     private final MedicalAccess medicalAccess;
@@ -173,10 +164,10 @@ public class ArchiveBoxDataExchangeService {
         if (sjh == null && DataExchangeImportSupport.isHighNumericBah(rawBah)) {
             errors.add(rowNumber, "sjh", "病案号达到 10000000 时必须同时提供上架号", rawBah);
         }
-        if (!SUPPORTED_STATUSES.contains(status)) {
+        if (!ArchiveBoxStatus.SUPPORTED_STATUSES.contains(status)) {
             errors.add(rowNumber, "status", "不支持的装箱状态", status);
         }
-        if (!STATUS_MISSING.equals(status) && boxNo == null) {
+        if (!ArchiveBoxStatus.STATUS_MISSING.equals(status) && boxNo == null) {
             errors.add(rowNumber, "box_no", "除 MISSING 外，实际箱号不能为空", "");
         }
 
@@ -191,13 +182,7 @@ public class ArchiveBoxDataExchangeService {
         if (normalized == null) {
             return "NORMAL";
         }
-        return switch (normalized) {
-            case "正常" -> "NORMAL";
-            case "缺失" -> STATUS_MISSING;
-            case "存放在其他箱子" -> "MISPLACED";
-            case "正常(箱号冲突)", "正常（箱号冲突）" -> "CONFLICT";
-            default -> normalized.toUpperCase(Locale.ROOT);
-        };
+        return ArchiveBoxStatus.canonical(normalized);
     }
 
     private ImportOutcome stageAndImport(

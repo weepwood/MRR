@@ -37,6 +37,53 @@ class SystemAvailabilityServiceTest {
     private JdbcTemplate jdbcTemplate;
 
     @Test
+    void calendarWindowExcludesPreviousDayAndClipsCrossingIncidents() {
+        var start = LocalDate.now(ZoneOffset.UTC).minusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC);
+        var down = new Period(1, "DOWN", start.minusSeconds(600), start.plusSeconds(15), start, "服务心跳中断");
+        when(repository.findOverlapping(any(), any())).thenReturn(List.of(down));
+        var service = createService();
+        var summary = service.getSummary(2);
+        assertEquals(start, summary.get("rangeStartedAt"));
+        assertEquals(15L, summary.get("downtimeSeconds"));
+        assertEquals(15L, service.getDaily(2).getFirst().get("downtimeSeconds"));
+        var incident = service.getIncidents(2).getFirst();
+        assertEquals(start, incident.get("startedAt"));
+        assertEquals(15L, incident.get("durationSeconds"));
+    }
+
+    @Test
+    void staleHeartbeatStopsCoverageWithoutInventingRecoveryOrExposingInternalReason() {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MINUTES);
+        var last = now.minusSeconds(600);
+        var up = new Period(1, "UP", last.minusSeconds(60), null, last, null);
+        var down = new Period(2, "DOWN", last.minusSeconds(60), null, last, "internal diagnostics");
+        when(repository.findOverlapping(any(), any())).thenReturn(List.of(up), List.of(up), List.of(down));
+        var service = createService();
+        var summary = service.getSummary(2);
+        assertEquals("NO_DATA", summary.get("currentStatus"));
+        assertEquals(last, summary.get("lastCheckedAt"));
+        assertEquals(180L, summary.get("monitoredSeconds"));
+        assertEquals("NO_DATA", service.getMinuteAvailability().getLast().get("status"));
+        var incident = service.getIncidents(2).getFirst();
+        assertEquals(false, incident.get("ongoing"));
+        assertEquals(true, incident.get("observationLost"));
+        assertEquals(180L, incident.get("durationSeconds"));
+        assertEquals("服务不可用", incident.get("reason"));
+    }
+
+    @Test
+    void fractionalDurationsAreAggregatedBeforeRounding() {
+        Instant start = Instant.now().minusSeconds(60);
+        var split = start.plusMillis(800);
+        var end = split.plusMillis(800);
+        when(repository.findOverlapping(any(), any())).thenReturn(List.of(
+                new Period(1, "UP", start, split, start, null),
+                new Period(2, "DOWN", split, end, split, null)));
+        var summary = createService().getSummary(2);
+        assertEquals(50.0, summary.get("uptimePercentage"));
+    }
+
+    @Test
     void summaryUsesRecordedDurationInsteadOfHeartbeatCount() {
         Instant now = Instant.now();
         Period down = new Period(
@@ -56,10 +103,9 @@ class SystemAvailabilityServiceTest {
                 null
         );
         when(repository.findOverlapping(any(), any())).thenReturn(List.of(down, up));
-        when(repository.findOpenPeriod()).thenReturn(Optional.of(up));
 
         SystemAvailabilityService service = createService();
-        Map<String, Object> summary = service.getSummary(1);
+        Map<String, Object> summary = service.getSummary(2);
 
         assertEquals("UP", summary.get("currentStatus"));
         assertNotNull(summary.get("uptimePercentage"));

@@ -41,14 +41,16 @@ export function getImageAuditAnalytics(params: ImageAuditFilterParams, authSessi
 export async function exportImageAuditLogs(params: ImageAuditFilterParams & {
   scope?: 'all' | 'user' | 'target'
   value?: string
-}, authSessionToken?: string) {
+}, authSessionToken?: string, signal?: AbortSignal) {
   if (isDemoFileMode) {
-    return getRequest<{ text: string, name: string }>('/api/v1/logs/audit/images/export', { params, authSessionToken, skipResponseMetrics: true }).then(r => demoCsvResponse(r.data))
+    return getRequest<{ text: string, name: string }>('/api/v1/logs/audit/images/export', { params, authSessionToken, signal, retry: false, skipResponseMetrics: true }).then(r => demoCsvResponse(r.data))
   }
   // The global Axios response interceptor returns response.data directly.
   // Normalize the Blob back to the shape expected by the download caller.
   const blob = await api.get<Blob>('/api/v1/logs/audit/images/export', {
     params,
+    signal,
+    retry: false,
     responseType: 'blob',
     authSessionToken,
     skipResponseMetrics: true,

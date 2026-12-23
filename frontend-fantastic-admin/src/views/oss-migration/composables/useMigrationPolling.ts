@@ -1,10 +1,9 @@
 import type { Ref } from 'vue'
 import type { MigrationJob } from '@/api/modules/oss'
 import { useDocumentVisibility } from '@vueuse/core'
-import { onScopeDispose, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { getMigrationJob } from '@/api/modules/oss'
-
-const TERMINAL_STATUSES = new Set(['cancelled', 'interrupted', 'completed', 'completed_with_errors', 'failed', 'paused'])
+import { TERMINAL_STATUSES, validJob } from '../job-status'
 
 /** Own only this page's timers; API, permissions and backend task state stay unchanged. */
 export function useMigrationPolling(
@@ -13,6 +12,8 @@ export function useMigrationPolling(
   refreshOverview: () => Promise<void>,
   active: Ref<boolean> = ref(true),
 ) {
+  const failedSnapshot = shallowRef<MigrationJob>()
+  const pollFailed = computed(() => !!failedSnapshot.value && failedSnapshot.value === currentJob.value)
   const visibility = useDocumentVisibility()
   let jobTimer: ReturnType<typeof setInterval> | undefined
   let overviewTimer: ReturnType<typeof setInterval> | undefined
@@ -55,7 +56,7 @@ export function useMigrationPolling(
         return
       }
       // A malformed or misrouted response must not replace the selected task.
-      if (!response.data || response.data.id !== jobId) {
+      if (!validJob(response.data, jobId)) {
         throw new Error('Invalid migration job response')
       }
       currentJob.value = response.data
@@ -66,6 +67,7 @@ export function useMigrationPolling(
     }
     catch {
       if (canPoll() && generation === started && currentJob.value === observed) {
+        failedSnapshot.value = observed
         stopPolling()
       }
     }
@@ -146,5 +148,5 @@ export function useMigrationPolling(
     stopOverviewRefresh()
   })
 
-  return { startPolling, stopPolling, startOverviewRefresh, stopOverviewRefresh }
+  return { pollFailed, startPolling, stopPolling, startOverviewRefresh, stopOverviewRefresh }
 }

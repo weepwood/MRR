@@ -868,6 +868,23 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
         var entered=new java.util.concurrent.CountDownLatch(2);
         var release=new java.util.concurrent.CountDownLatch(1);
         var firstDone=new java.util.concurrent.CountDownLatch(1);
+        // Advance the warning deadline without sleeping through the production interval.
+        var scheduler=new org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler(){
+            @Override public java.util.concurrent.ScheduledFuture<?> schedule(Runnable task, java.time.Instant when){
+                long seconds=java.time.Duration.between(getClock().instant(),when).toSeconds();
+                assertThat(seconds).isBetween(28L,30L);
+                return super.schedule(task,getClock().instant().plusMillis(100));
+            }
+        };
+        var putEntered=new java.util.concurrent.CountDownLatch(1);
+        var warned=new java.util.concurrent.CountDownLatch(1);
+        var log=(ch.qos.logback.classic.Logger)org.slf4j.LoggerFactory.getLogger(com.zjcxph.imgapi.service.impl.MigrationServiceImpl.class);
+        var listener=new ch.qos.logback.core.AppenderBase<ch.qos.logback.classic.spi.ILoggingEvent>(){
+            protected void append(ch.qos.logback.classic.spi.ILoggingEvent event){
+                if(event.getLevel()==ch.qos.logback.classic.Level.WARN &&
+                    event.getFormattedMessage().equals("Migration PUT still pending; retaining execution lease: scanId="+second))warned.countDown();
+            }
+        };
         var order=new java.util.concurrent.CopyOnWriteArrayList<Integer>();
         var file=java.nio.file.Files.write(temporary.resolve("parallel.jpg"),new byte[]{1,2,3});
         var oss=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.OssService.class);
@@ -883,7 +900,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
             if(scan.getId()==first||scan.getId()==second){
                 entered.countDown();
                 if(!entered.await(10,java.util.concurrent.TimeUnit.SECONDS))throw new IllegalStateException("worker overlap not observed");
-                if(scan.getId()==second&&!release.await(10,java.util.concurrent.TimeUnit.SECONDS))throw new IllegalStateException("fixture timeout");
+                if(scan.getId()==second&&!"stop".equals(action)&&!release.await(10,java.util.concurrent.TimeUnit.SECONDS))throw new IllegalStateException("fixture timeout");
             }
             if(scan.getId()==lower){
                 assertThat(scanMapper.findById(first).getOssUrl()).isNotBlank();
@@ -894,6 +911,10 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
         });
         org.mockito.Mockito.when(oss.uploadMeasured(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString())).thenAnswer(call->{
             String key=call.getArgument(1);
+            if(key.endsWith("second.jpg")&&"stop".equals(action)){
+                putEntered.countDown();
+                if(!release.await(15,java.util.concurrent.TimeUnit.SECONDS))throw new AssertionError("PUT not released");
+            }
             if(key.endsWith("first.jpg")){
                 firstDone.countDown();
                 if("permission".equals(action))throw software.amazon.awssdk.services.s3.model.S3Exception.builder().statusCode(403).build();
@@ -916,6 +937,10 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
         var executor=java.util.concurrent.Executors.newSingleThreadExecutor();
         Long jobId=null;
         try{
+            scheduler.initialize();
+            org.springframework.test.util.ReflectionTestUtils.invokeMethod(service,"configureUploadWarnings",scheduler);
+            listener.start();
+            log.addAppender(listener);
             var running=executor.submit(()->service.createMigrationJob(request));
             assertThat(entered.await(10,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
             var active=migrationJobs.findLatestActive();jobId=active.getId();
@@ -946,7 +971,15 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
                 return;
             }
             if("pause".equals(action))service.pauseMigrationJob(jobId);
-            if("stop".equals(action))service.cancelMigrationJob(jobId);
+            if("stop".equals(action)){
+                assertThat(putEntered.await(5,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                assertThat(service.cancelMigrationJob(jobId).getStatus()).isEqualTo("cancelling");
+                assertThat(warned.await(3,java.util.concurrent.TimeUnit.SECONDS)).as("pending PUT warning").isTrue();
+                assertThat(migrationJobs.findById(jobId).getStatus()).isEqualTo("cancelling");
+                assertThat(scanMapper.findById(second).getOssUrl()).isNull();
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->other.acquire("manual")).isInstanceOf(IllegalStateException.class);
+                org.assertj.core.api.Assertions.assertThatThrownBy(recovery::recoverExclusive).isInstanceOf(IllegalStateException.class);
+            }
             assertThat(migrationJobs.findById(jobId).getStatus()).isIn("running","cancelling");
             assertThat(running.isDone()).isFalse();
             assertThat(order).containsExactlyInAnyOrder(first,second);
@@ -974,6 +1007,9 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
                 assertThat(order.subList(2,4)).containsExactly(third,lower);
             }
         }finally{
+            log.detachAppender(listener);
+            listener.stop();
+            scheduler.shutdown();
             release.countDown();executor.shutdown();
             executor.awaitTermination(20,java.util.concurrent.TimeUnit.SECONDS);
             if(jobId!=null){

@@ -42,7 +42,8 @@ test('认证测试台窄屏五个页签可直接操作，令牌操作与发送�
     await expect(tab).toBeInViewport({ ratio: 0.99 })
     await tab.click()
     await expect(tab).toHaveAttribute('aria-selected', 'true')
-    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+    // 非浮动滚动条会占用视口宽度，按实际可用区域检查横向溢出。
+    await expect.poll(() => page.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
     if (name === '受保护接口调试') {
       await expect(page.locator('.token-options').getByRole('button', { name: '使用当前 Token' })).toBeVisible()
       await expect(page.locator('.send-actions').getByRole('button', { name: '发送请求' })).toBeVisible()

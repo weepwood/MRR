@@ -1342,7 +1342,7 @@ onMounted(() => loadTab(activeTab.value))
   margin: 0;
   padding: var(--mrr-space-3);
   white-space: normal;
-  border: 1px solid var(--mrr-border);
+  border: 1px solid transparent;
 }
 
 .investigation-grid .investigation-link:hover,

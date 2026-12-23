@@ -484,7 +484,9 @@ onBeforeUnmount(() => {
 .heatmap-scroll {
   padding: 3px 0 8px;
   overflow: auto hidden;
-  scrollbar-gutter: stable;
+
+  /* 仅横向滚动，预留纵向滚动条槽会使最后一周偏离容器右边缘。 */
+  scrollbar-gutter: auto;
   scrollbar-width: thin;
 }
 

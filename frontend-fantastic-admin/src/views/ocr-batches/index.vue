@@ -295,7 +295,7 @@ async function skipRollbackPage() {
       title="批次范围"
       body-padding="normal"
     >
-      <el-form class="ocr-batches__form mrr-edit-form mrr-edit-form--multi" label-position="top" @submit.prevent="inspect">
+      <el-form class="ocr-batches__form mrr-edit-form mrr-edit-form--bounded" label-position="top" @submit.prevent="inspect">
         <el-form-item label="起点影像 ID">
           <el-input-number v-model="form.afterId" :min="0" :max="2147483647" aria-describedby="ocr-start-hint" />
           <span id="ocr-start-hint" class="mrr-edit-form__hint">不包含起点 ID</span>
@@ -456,13 +456,9 @@ async function skipRollbackPage() {
 
 .ocr-batches__form.mrr-edit-form {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  grid-template-columns: repeat(3, minmax(0, 260px)) max-content;
   gap: var(--mrr-space-4);
   align-items: start;
-}
-
-.ocr-batches__form :deep(.el-input-number) {
-  width: 100%;
 }
 
 .ocr-batches__form > .el-button {

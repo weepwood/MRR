@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /* eslint-disable vue/first-attribute-linebreak, vue/html-closing-bracket-newline, vue/html-indent */
+import type { StatisticsFilters } from '@/api/modules/statistics'
 import type { StatisticsRecord, StatisticsSummary, TypeStatistics } from '@/api/types'
 import type { MetricTone } from '@/components/MrrMetricCard/types'
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
@@ -48,19 +49,6 @@ interface ListData {
   totalPages: number
   page: number
   list: ArchiveItem[]
-}
-
-interface DetailQueryParams {
-  page: number
-  size: number
-  sortBy: string
-  sortOrder: string
-  keyword?: string
-  bah?: string
-  sjh?: string
-  type?: string
-  startDate?: string
-  endDate?: string
 }
 
 const router = useRouter()
@@ -124,7 +112,7 @@ const filters = reactive({
   bah: '',
   sjh: '',
   type: '',
-  dateRange: [] as string[],
+  dateRange: [] as string[] | null,
 })
 
 const sortKey = ref('date-desc')
@@ -149,7 +137,7 @@ const currentSort = computed(() => sortOptions.find(item => item.key === sortKey
 
 // 高级筛选只收日期范围与排序；病案号、上架号是主行条件。计数只表示「填了几项」，
 // 不代表已提交（排序恒有值，不计入）。
-const advancedCount = computed(() => (filters.dateRange.length ? 1 : 0))
+const advancedCount = computed(() => (filters.dateRange?.length ? 1 : 0))
 
 interface SummaryCard {
   label: string
@@ -246,13 +234,18 @@ async function loadSummary() {
   }
 }
 
-function buildQueryParams(): DetailQueryParams {
-  const params: DetailQueryParams = {
-    page: currentPage.value,
-    size: pageSize.value,
-    sortBy: currentSort.value.prop,
-    sortOrder: currentSort.value.order,
-  }
+const loadedFilters = ref<StatisticsFilters>()
+const canExport = computed(() => {
+  const loaded = loadedFilters.value
+  const draft = buildFilters()
+  return Boolean(isCurrentPage() && !loading.value && loaded
+    && loaded.keyword === draft.keyword && loaded.type === draft.type
+    && loaded.bah === draft.bah && loaded.sjh === draft.sjh
+    && loaded.startDate === draft.startDate && loaded.endDate === draft.endDate)
+})
+
+function buildFilters(): StatisticsFilters {
+  const params: StatisticsFilters = {}
   if (filters.keyword.trim()) {
     params.keyword = filters.keyword.trim()
   }
@@ -265,7 +258,7 @@ function buildQueryParams(): DetailQueryParams {
   if (filters.type) {
     params.type = filters.type
   }
-  if (filters.dateRange.length === 2) {
+  if (filters.dateRange?.length === 2) {
     params.startDate = filters.dateRange[0]
     params.endDate = filters.dateRange[1]
   }
@@ -274,6 +267,7 @@ function buildQueryParams(): DetailQueryParams {
 
 async function loadArchiveList() {
   if (!isCurrentPage()) { return }
+  loadedFilters.value = undefined
   listObserved.value = false
   observedListTotal.value = null
   archiveListRequest?.abort()
@@ -283,7 +277,14 @@ async function loadArchiveList() {
   loading.value = true
   error.value = ''
   try {
-    const res = await getStatisticsList(buildQueryParams(), signal)
+    const submitted = buildFilters()
+    const res = await getStatisticsList({
+      ...submitted,
+      page: currentPage.value,
+      size: pageSize.value,
+      sortBy: currentSort.value.prop,
+      sortOrder: currentSort.value.order,
+    }, signal)
     if (!current()) {
       return
     }
@@ -299,6 +300,7 @@ async function loadArchiveList() {
     }
     observedListTotal.value = observedCount(payload.total) ? payload.total : null
     listObserved.value = list.length === payload.list.length
+    if (listObserved.value) { loadedFilters.value = submitted }
   }
   catch (err: unknown) {
     if (!current()) {
@@ -418,26 +420,10 @@ function goBackToStatistics() {
 }
 
 async function handleExportCsv() {
-  if (!isCurrentPage() || exportLoading.value) { return }
-  const params: Record<string, string> = {}
-  if (filters.keyword.trim()) {
-    params.keyword = filters.keyword.trim()
-  }
-  if (filters.bah.trim()) {
-    params.bah = filters.bah.trim()
-  }
-  if (filters.sjh.trim()) {
-    params.sjh = filters.sjh.trim()
-  }
-  if (filters.type) {
-    params.type = filters.type
-  }
-  if (filters.dateRange.length === 2) {
-    params.startDate = filters.dateRange[0]
-    params.endDate = filters.dateRange[1]
-  }
+  const params = loadedFilters.value
+  if (!params || !canExport.value || exportLoading.value) { return }
   const requestId = ++exportRequestId
-  const current = () => isCurrentPage() && requestId === exportRequestId
+  const current = () => isCurrentPage() && requestId === exportRequestId && canExport.value && params === loadedFilters.value
   exportLoading.value = true
   try {
     const response = await exportStatisticsCsv(params)
@@ -453,7 +439,7 @@ async function handleExportCsv() {
     if (current()) { ElMessage.error(`导出失败：${getRequestErrorMessage(error)}`) }
   }
   finally {
-    if (current()) { exportLoading.value = false }
+    if (requestId === exportRequestId) { exportLoading.value = false }
   }
 }
 
@@ -472,6 +458,7 @@ function invalidateRequests() {
   exportLoading.value = false
   error.value = ''
   summaryObserved.value = false
+  loadedFilters.value = undefined
   listObserved.value = false
   observedListTotal.value = null
   summaryData.value = { byType: [], total: {} }
@@ -523,7 +510,7 @@ onBeforeUnmount(deactivatePage)
       description="统一查看患者、住院、归档与扫描信息，支持筛选、排序、影像查看和整袋下载。"
     >
       <template #actions>
-        <el-button :icon="Download" :loading="exportLoading" :disabled="!canRead" @click="handleExportCsv">
+        <el-button :icon="Download" :loading="exportLoading" :disabled="!canExport" :title="canExport ? '导出当前筛选结果' : '查询当前筛选条件后可导出'" @click="handleExportCsv">
           导出 CSV
         </el-button>
         <el-button :icon="Refresh" :loading="loading" @click="refreshAll">

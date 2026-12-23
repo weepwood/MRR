@@ -4,10 +4,10 @@ import { defineFakeRoute } from 'vite-plugin-fake-server/client'
 import { MEDICAL_RECORD_TYPES } from '@/constants/medical-record-types'
 import { createCsvText } from '@/utils/file-download'
 import { demoClock } from '../mock-support/clock'
-import { demoRecords, matchesLegacyScan } from '../mock-support/records'
+import { demoRecords, matchesLegacyScan, matchesPatient } from '../mock-support/records'
 import { demoError, demoOk } from '../mock-support/response'
 import { registeredRuntimeSetting, runtimeSchema, validateRuntimeSetting } from '../mock-support/runtime-settings'
-import { demoStatisticsRows, filterDemoStatistics } from '../mock-support/statistics'
+import { calendarDay, demoStatisticsRows, filterDemoStatistics } from '../mock-support/statistics'
 import { createAdditionalMockUsers, createBaseMockUsers, filterMockUsers, orderMockUsers } from '../mock-support/users'
 
 type QueryValue = string | string[] | undefined
@@ -664,7 +664,7 @@ export default defineFakeRoute([
   },
   {
     url: '/api/v1/statistics/date/:date',
-    response: ({ params }) => ok(statisticsRows().filter(item => item.date === String(params.date))),
+    response: ({ params }) => ok(statisticsRows().filter(item => item.date === calendarDay(params.date))),
   },
   {
     url: '/api/v1/statistics/export/csv',
@@ -683,9 +683,7 @@ export default defineFakeRoute([
     url: '/api/v1/patients',
     response: ({ query }) => {
       const keyword = normalize(firstQuery(query.keyword))
-      const filtered = patients.filter(item =>
-        !keyword || normalize(`${item.name} ${item.bah} ${item.idCard} ${item.department}`).includes(keyword),
-      )
+      const filtered = patients.filter(item => matchesPatient(item, keyword))
       return ok(paginate(filtered, query.page, query.size))
     },
   },
@@ -694,9 +692,7 @@ export default defineFakeRoute([
     method: 'POST',
     response: ({ body }) => {
       const keyword = normalize(body?.keyword)
-      const filtered = patients.filter(item =>
-        !keyword || normalize(`${item.name} ${item.bah} ${item.idCard} ${item.department}`).includes(keyword),
-      )
+      const filtered = patients.filter(item => matchesPatient(item, keyword))
       return ok(paginate(filtered, String(body?.page ?? 1), String(body?.size ?? 20)))
     },
   },

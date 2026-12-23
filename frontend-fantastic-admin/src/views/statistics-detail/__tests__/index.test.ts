@@ -5,6 +5,7 @@ import { defineComponent, h, KeepAlive, reactive, ref } from 'vue'
 
 import { ARCHIVE_DEPARTMENT_THEME_LOCAL_KEY, ARCHIVE_DEPARTMENT_THEME_SETTING_KEY } from '@/utils/archive-department-theme'
 import { downloadBlob } from '@/utils/file-download'
+import ArchiveDetailContent from '../ArchiveDetailContent.vue'
 import StatisticsDetailPage from '../index.vue'
 
 const api = vi.hoisted(() => ({
@@ -117,6 +118,32 @@ describe('statistics detail responsive pagination', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
+  })
+
+  it('仅导出本次成功查询的筛选条件，拒绝草稿和迟到下载', async () => {
+    const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
+    await flushPromises()
+    const vm = wrapper.getComponent(ArchiveDetailContent).vm as unknown as {
+      filters: { bah: string, sjh: string, dateRange: null }
+      handleSearch: () => void
+      handleExportCsv: () => Promise<void>
+    }
+    vm.filters.bah = ' 00A_% '
+    vm.filters.sjh = ' 007 '
+    await vm.handleExportCsv()
+    expect(api.exportStatisticsCsv).not.toHaveBeenCalled()
+    vm.filters.dateRange = null
+    vm.handleSearch()
+    await flushPromises()
+    const expected = { bah: '00A_%', sjh: '007' }
+    expect(api.getStatisticsList).toHaveBeenLastCalledWith(expect.objectContaining(expected), expect.any(AbortSignal))
+    api.exportStatisticsCsv.mockResolvedValueOnce(new Blob(['fixture']))
+    const pending = vm.handleExportCsv()
+    expect(api.exportStatisticsCsv).toHaveBeenCalledWith(expected)
+    vm.filters.bah = 'changed'
+    await pending
+    expect(downloadBlob).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('shows the export limit message when the CSV request is rejected', async () => {

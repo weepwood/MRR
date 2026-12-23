@@ -72,7 +72,11 @@ public interface StatisticsMapper {
     }
 
     // 根据日期查询（使用 LIKE 模糊匹配，支持多种格式）
-    @Select("SELECT * FROM mr_statistics WHERE date LIKE '%' || #{date} || '%' ORDER BY bah")
+    @Select("""
+            SELECT * FROM mr_statistics
+            WHERE app.try_parse_date(replace(date, '.', '-')) = app.try_parse_date(replace(#{date}, '.', '-'))
+            ORDER BY bah, id
+            """)
     List<Statistics> findByDate(@Param("date") String date);
 
     // 统计每个病案号的记录数和总页数，合并短值与补零值

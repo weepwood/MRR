@@ -7,6 +7,7 @@ import com.zjcxph.imgapi.entity.ArchiveBoxRecord;
 import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.mapper.ArchiveBoxRecordMapper;
 import com.zjcxph.imgapi.service.ArchiveBoxRecordService;
+import com.zjcxph.imgapi.utils.ArchiveBoxStatus;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
 import com.zjcxph.imgapi.utils.PaginationUtils;
 import org.springframework.stereotype.Service;
@@ -16,22 +17,10 @@ import com.zjcxph.imgapi.security.MedicalAccess;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
-import java.util.Set;
 
 @Service
 public class ArchiveBoxRecordServiceImpl implements ArchiveBoxRecordService {
-
-    private static final String STATUS_NORMAL = "NORMAL";
-    private static final String STATUS_MISSING = "MISSING";
-    private static final Set<String> SUPPORTED_STATUSES = Set.of(
-            STATUS_NORMAL,
-            STATUS_MISSING,
-            "MISPLACED",
-            "CONFLICT",
-            "OTHER"
-    );
 
     private final ArchiveBoxRecordMapper mapper;
 
@@ -121,7 +110,7 @@ public class ArchiveBoxRecordServiceImpl implements ArchiveBoxRecordService {
                 normalizeCode(sjh),
                 searchCodeOrNull(sjh),
                 trimToNull(boxNo),
-                normalizeStatusFilter(status),
+                ArchiveBoxStatus.filter(status),
                 normalizeSortBy(sortBy),
                 normalizeSortOrder(sortOrder)
         );
@@ -136,7 +125,7 @@ public class ArchiveBoxRecordServiceImpl implements ArchiveBoxRecordService {
                 normalizeCode(sjh),
                 searchCodeOrNull(sjh),
                 trimToNull(boxNo),
-                normalizeStatusFilter(status)
+                ArchiveBoxStatus.filter(status)
         );
     }
 
@@ -184,13 +173,13 @@ public class ArchiveBoxRecordServiceImpl implements ArchiveBoxRecordService {
         String sjh = normalizeCode(request.getSjh());
         String boxNo = trimToNull(request.getBoxNo());
         String expectedBoxNo = trimToNull(request.getExpectedBoxNo());
-        String status = normalizeStatus(request.getStatus());
+        String status = ArchiveBoxStatus.forWrite(request.getStatus());
         String remark = trimToNull(request.getRemark());
 
         if (bah == null && sjh == null) {
             throw new IllegalArgumentException("病案号和上架号至少填写一项");
         }
-        if (!STATUS_MISSING.equals(status) && boxNo == null) {
+        if (!ArchiveBoxStatus.STATUS_MISSING.equals(status) && boxNo == null) {
             throw new IllegalArgumentException("非缺失状态必须填写实际箱号");
         }
 
@@ -213,31 +202,6 @@ public class ArchiveBoxRecordServiceImpl implements ArchiveBoxRecordService {
         if (duplicate != null && !duplicate.getId().equals(currentId)) {
             throw new IllegalArgumentException("上架号已存在装箱记录");
         }
-    }
-
-    private String normalizeStatus(String status) {
-        String value = trimToNull(status);
-        if (value == null) {
-            return STATUS_NORMAL;
-        }
-
-        String normalized = switch (value) {
-            case "正常" -> STATUS_NORMAL;
-            case "缺失" -> STATUS_MISSING;
-            case "存放在其他箱子" -> "MISPLACED";
-            case "正常(箱号冲突)", "正常（箱号冲突）" -> "CONFLICT";
-            default -> value.toUpperCase(Locale.ROOT);
-        };
-
-        if (!SUPPORTED_STATUSES.contains(normalized)) {
-            throw new IllegalArgumentException("不支持的装箱状态");
-        }
-        return normalized;
-    }
-
-    private String normalizeStatusFilter(String status) {
-        String value = trimToNull(status);
-        return value == null ? null : normalizeStatus(value);
     }
 
     private String normalizeSortBy(String sortBy) {

@@ -25,3 +25,22 @@ test('审计页面导出真实合成明细而非JSON成功消息', async ({ page
   expect(csv).toContain('id,username,auditAction,auditTarget,responseStatus,accessTime,executeTime')
   expect(csv.split('\r\n')).toHaveLength(74)
 })
+
+for (const [dataset, field, term, expected] of [
+  ['patients', '病案号 / 姓名 / 身份证号 / 科室', ' demo-bed-32 ', 'DEMO-BED-32'],
+  ['statistics', '上架号', ' 0090000001 ', '90000001'],
+  ['archive-boxes', '上架号', ' 0090000001 ', '90000001'],
+]) {
+  test(`条件导出 ${dataset} 只下载命中的一条合成记录`, async ({ page }) => {
+    await page.goto(`/data-exchange?dataset=${dataset}`)
+    await page.getByRole('textbox', { name: field, exact: true }).fill(term)
+    if (dataset === 'archive-boxes') {
+      await page.getByRole('textbox', { name: '综合关键字' }).fill('normal')
+      await page.getByRole('textbox', { name: '箱号', exact: true }).fill('box-00')
+    }
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '导出 CSV', exact: true }).click()])
+    const csv = await readFile(await download.path(), 'utf8')
+    expect(csv.trim().split(/\r?\n/)).toHaveLength(2)
+    expect(csv).toContain(expected)
+  })
+}

@@ -30,38 +30,40 @@
     <sql id="RecordFilters">
         <where>
             <if test="keyword != null and keyword != ''">
+                <bind name="keywordPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(keyword)"/>
                 AND (
-                    COALESCE(abr.bah, '') ILIKE '%' || #{keyword} || '%'
-                    OR COALESCE(abr.sjh, '') ILIKE '%' || #{keyword} || '%'
-                    OR COALESCE(abr.box_no, '') ILIKE '%' || #{keyword} || '%'
-                    OR COALESCE(abr.expected_box_no, '') ILIKE '%' || #{keyword} || '%'
-                    OR COALESCE(abr.status, '') ILIKE '%' || #{keyword} || '%'
-                    OR COALESCE(abr.remark, '') ILIKE '%' || #{keyword} || '%'
+                    COALESCE(abr.bah, '') ILIKE #{keywordPattern}
+                    OR COALESCE(abr.sjh, '') ILIKE #{keywordPattern}
+                    OR COALESCE(abr.box_no, '') ILIKE #{keywordPattern}
+                    OR COALESCE(abr.expected_box_no, '') ILIKE #{keywordPattern}
+                    OR COALESCE(abr.status, '') ILIKE #{keywordPattern}
+                    OR COALESCE(abr.remark, '') ILIKE #{keywordPattern}
                     OR EXISTS (
                         SELECT 1
                         FROM mr_statistics s
                         WHERE <include refid="StatisticsSjhMatchesRecord" />
-                          AND COALESCE(s.bah, '') ILIKE '%' || #{keyword} || '%'
+                          AND COALESCE(s.bah, '') ILIKE #{keywordPattern}
                     )
                 )
             </if>
             <!-- 去零前后搜索词相同时，原值子串匹配已覆盖去零后的匹配。 -->
             <if test="bah != null and bah != ''">
+                <bind name="bahPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(bah)"/>
                 <choose>
                     <!-- 长数字检索分别利用两个来源的索引。按装箱主键去重，保留上架号反查。 -->
                     <when test="bah == bahSearchCode and bah.matches('[1-9][0-9]{4,}')">
                         AND abr.id IN (
                             SELECT direct.id FROM mr_archive_box_record direct
-                            WHERE direct.bah ILIKE '%' || #{bah} || '%'
+                            WHERE direct.bah ILIKE #{bahPattern}
                             UNION
                             SELECT linked.id FROM mr_statistics s
                             JOIN mr_archive_box_record linked ON linked.sjh = s.sjh
-                            WHERE s.bah ILIKE '%' || #{bah} || '%'
+                            WHERE s.bah ILIKE #{bahPattern}
                         )
                     </when>
                     <otherwise>
                         AND (
-                            abr.bah ILIKE '%' || #{bah} || '%'
+                            abr.bah ILIKE #{bahPattern}
                             <if test="bahSearchCode != null and bahSearchCode != '' and bahSearchCode != bah">
                                 OR (
                                     abr.bah ~ '^[0-9]+$'
@@ -74,7 +76,7 @@
                                 FROM mr_statistics s
                                 WHERE <include refid="StatisticsSjhMatchesRecord" />
                                   AND (
-                                      s.bah ILIKE '%' || #{bah} || '%'
+                                      s.bah ILIKE #{bahPattern}
                                       <if test="bahSearchCode != null and bahSearchCode != '' and bahSearchCode != bah">
                                           OR (
                                               s.bah ~ '^[0-9]+$'
@@ -89,8 +91,9 @@
                 </choose>
             </if>
             <if test="sjh != null and sjh != ''">
+                <bind name="sjhPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(sjh)"/>
                 AND (
-                    abr.sjh ILIKE '%' || #{sjh} || '%'
+                    abr.sjh ILIKE #{sjhPattern}
                     <if test="sjhSearchCode != null and sjhSearchCode != '' and sjhSearchCode != sjh">
                         OR (
                             abr.sjh ~ '^[0-9]+$'
@@ -101,7 +104,8 @@
                 )
             </if>
             <if test="boxNo != null and boxNo != ''">
-                AND abr.box_no ILIKE '%' || #{boxNo} || '%'
+                <bind name="boxNoPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(boxNo)"/>
+                AND abr.box_no ILIKE #{boxNoPattern}
             </if>
             <if test="status != null and status != ''">
                 AND abr.status = #{status}
@@ -186,17 +190,22 @@
         FROM mr_archive_box_record
     </select>
 
+    <sql id="BoxGroupFilters">
+        WHERE box_no IS NOT NULL
+          AND TRIM(box_no) != ''
+        <if test="keyword != null and keyword != ''">
+            <bind name="keywordPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(keyword)"/>
+            AND box_no ILIKE #{keywordPattern}
+        </if>
+    </sql>
+
     <select id="findBoxGroups" resultType="com.zjcxph.imgapi.dto.resp.ArchiveBoxGroupDTO">
         SELECT box_no AS boxNo,
                COUNT(*) AS recordCount,
                SUM(CASE WHEN status != 'NORMAL' THEN 1 ELSE 0 END) AS abnormalCount,
                MAX(updated_at) AS updatedAt
         FROM mr_archive_box_record
-        WHERE box_no IS NOT NULL
-          AND TRIM(box_no) != ''
-        <if test="keyword != null and keyword != ''">
-            AND box_no ILIKE '%' || #{keyword} || '%'
-        </if>
+        <include refid="BoxGroupFilters"/>
         GROUP BY box_no
         ORDER BY box_no
         LIMIT #{limit} OFFSET #{offset}
@@ -207,11 +216,7 @@
         FROM (
             SELECT box_no
             FROM mr_archive_box_record
-            WHERE box_no IS NOT NULL
-              AND TRIM(box_no) != ''
-            <if test="keyword != null and keyword != ''">
-                AND box_no ILIKE '%' || #{keyword} || '%'
-            </if>
+            <include refid="BoxGroupFilters"/>
             GROUP BY box_no
         ) boxes
     </select>

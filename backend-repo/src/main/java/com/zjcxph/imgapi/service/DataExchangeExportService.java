@@ -1,6 +1,8 @@
 package com.zjcxph.imgapi.service;
 
 import com.zjcxph.imgapi.service.importer.DataExchangeImportSupport;
+import com.zjcxph.imgapi.utils.ArchiveBoxStatus;
+import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.PreparedStatementCreator;
 import org.springframework.jdbc.core.ResultSetExtractor;
@@ -15,8 +17,9 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import java.util.function.Consumer;
+
+import static com.zjcxph.imgapi.utils.SearchPattern.containsPattern;
 
 @Service
 @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -213,17 +216,27 @@ public class DataExchangeExportService {
     ) throws IOException {
         StringBuilder sql = new StringBuilder("""
                 select id, bah, sjh, box_no, expected_box_no, status, remark
-                from mr_archive_box_record
+                from mr_archive_box_record abr
                 where 1 = 1
                 """);
         List<Object> arguments = new ArrayList<>();
-        appendContains(sql, arguments, "bah", bah);
-        appendContains(sql, arguments, "sjh", sjh);
+        // 与 RecordFilters 一致。反查仅决定入选资格，不能把候选病案号写入导出列。
+        if (trimToNull(bah) != null) {
+            sql.append(" and (");
+            appendBoxCode(sql, arguments, "abr.bah", bah.trim());
+            sql.append(" or exists (select 1 from mr_statistics s where s.sjh = abr.sjh and ");
+            appendBoxCode(sql, arguments, "s.bah", bah.trim());
+            sql.append("))");
+        }
+        if (trimToNull(sjh) != null) {
+            sql.append(" and ");
+            appendBoxCode(sql, arguments, "abr.sjh", sjh.trim());
+        }
         appendContains(sql, arguments, "box_no", boxNo);
-        String normalizedStatus = trimToNull(status);
+        String normalizedStatus = ArchiveBoxStatus.filter(status);
         if (normalizedStatus != null) {
             sql.append(" and status = ?");
-            arguments.add(normalizedStatus.toUpperCase(Locale.ROOT));
+            arguments.add(normalizedStatus);
         }
         String normalizedKeyword = trimToNull(keyword);
         if (normalizedKeyword != null) {
@@ -235,10 +248,11 @@ public class DataExchangeExportService {
                          or coalesce(expected_box_no, '') ilike ?
                          or coalesce(status, '') ilike ?
                          or coalesce(remark, '') ilike ?
+                         or exists (select 1 from mr_statistics s where s.sjh = abr.sjh and s.bah ilike ?)
                      )
                     """);
             String pattern = containsPattern(normalizedKeyword);
-            for (int index = 0; index < 6; index++) {
+            for (int index = 0; index < 7; index++) {
                 arguments.add(pattern);
             }
         }
@@ -361,6 +375,18 @@ public class DataExchangeExportService {
         };
     }
 
+    private void appendBoxCode(StringBuilder sql, List<Object> arguments, String column, String code) {
+        sql.append("(").append(column).append(" ilike ?");
+        arguments.add(containsPattern(code));
+        String key = MedicalRecordCodeUtils.toSearchTerm(code);
+        if (!key.equals(code)) {
+            sql.append(" or (").append(column).append(" ~ '^[0-9]+$' and coalesce(nullif(ltrim(")
+                    .append(column).append(", '0'), ''), '0') like ?)");
+            arguments.add(containsPattern(key));
+        }
+        sql.append(")");
+    }
+
     private void appendStatisticsFilters(
             StringBuilder sql,
             List<Object> arguments,
@@ -371,8 +397,8 @@ public class DataExchangeExportService {
             String startDate,
             String endDate
     ) {
-        appendContains(sql, arguments, "bah", bah);
-        appendContains(sql, arguments, "sjh", sjh);
+        appendContains(sql, arguments, "bah", MedicalRecordCodeUtils.toSearchTerm(bah));
+        appendContains(sql, arguments, "sjh", MedicalRecordCodeUtils.toSearchTerm(sjh));
         String normalizedType = trimToNull(type);
         if (normalizedType != null) {
             sql.append(" and type = ?");
@@ -380,12 +406,12 @@ public class DataExchangeExportService {
         }
         String normalizedStartDate = trimToNull(startDate);
         if (normalizedStartDate != null) {
-            sql.append(" and app.try_parse_date(date) >= app.try_parse_date(?)");
+            sql.append(" and app.try_parse_date(replace(date, '.', '-')) >= app.try_parse_date(replace(?, '.', '-'))");
             arguments.add(normalizedStartDate);
         }
         String normalizedEndDate = trimToNull(endDate);
         if (normalizedEndDate != null) {
-            sql.append(" and app.try_parse_date(date) <= app.try_parse_date(?)");
+            sql.append(" and app.try_parse_date(replace(date, '.', '-')) <= app.try_parse_date(replace(?, '.', '-'))");
             arguments.add(normalizedEndDate);
         }
         String normalizedKeyword = trimToNull(keyword);
@@ -442,12 +468,6 @@ public class DataExchangeExportService {
         }
         sql.append(" and coalesce(").append(column).append(", '') ilike ? escape '\\'");
         arguments.add(containsPattern(normalized));
-    }
-
-    private String containsPattern(String value) {
-        return "%" + value.replace("\\", "\\\\")
-                .replace("%", "\\%")
-                .replace("_", "\\_") + "%";
     }
 
     private void writeHeader(Writer writer, List<String> headers) throws IOException {

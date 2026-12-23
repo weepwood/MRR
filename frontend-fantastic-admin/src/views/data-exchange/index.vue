@@ -58,7 +58,7 @@ const statisticsFilters = reactive<StatisticsExchangeFilters>({
   startDate: '',
   endDate: '',
 })
-const statisticsDateRange = ref<string[]>([])
+const statisticsDateRange = ref<string[] | null>([])
 const archiveFilters = reactive<ArchiveExchangeFilters>({
   keyword: '',
   bah: '',
@@ -68,7 +68,7 @@ const archiveFilters = reactive<ArchiveExchangeFilters>({
   startDate: '',
   endDate: '',
 })
-const archiveDateRange = ref<string[]>([])
+const archiveDateRange = ref<string[] | null>([])
 const archiveBoxFilters = reactive<ArchiveBoxExchangeFilters>({
   keyword: '',
   bah: '',
@@ -178,7 +178,9 @@ function selectDatasetTab(value: string | number) {
 
 function compactParams(source: Record<string, unknown>) {
   return Object.fromEntries(
-    Object.entries(source).filter(([, value]) => value !== undefined && value !== null && String(value).trim() !== ''),
+    Object.entries(source)
+      .map(([key, value]) => [key, typeof value === 'string' ? value.trim() : value])
+      .filter(([, value]) => value !== undefined && value !== null && value !== ''),
   ) as Record<string, string | number | undefined>
 }
 
@@ -206,8 +208,8 @@ function exportParams(tab: ExchangeTab) {
     case 'patients': return patientFilters
     case 'archive-boxes': return archiveBoxFilters
     case 'scan': return scanFilters
-    case 'statistics': return { ...statisticsFilters, startDate: statisticsDateRange.value[0], endDate: statisticsDateRange.value[1] }
-    case 'archives': return { ...archiveFilters, startDate: archiveDateRange.value[0], endDate: archiveDateRange.value[1] }
+    case 'statistics': return { ...statisticsFilters, startDate: statisticsDateRange.value?.[0], endDate: statisticsDateRange.value?.[1] }
+    case 'archives': return { ...archiveFilters, startDate: archiveDateRange.value?.[0], endDate: archiveDateRange.value?.[1] }
   }
 }
 
@@ -316,7 +318,7 @@ function today() {
         <div class="tab-content">
           <MrrSectionCard title="患者数据条件导出" description="导出字段与患者导入模板保持一致，可在本页面重新校验和导入。">
             <MrrFilterBar embedded :focus-ring="false">
-              <el-input v-model="patientFilters.keyword" class="mrr-filter-field--keyword" clearable aria-label="病案号 / 姓名 / 身份证号 / 科室" placeholder="病案号 / 姓名 / 身份证号 / 科室" />
+              <el-input v-model="patientFilters.keyword" class="mrr-filter-field--keyword" clearable aria-label="病案号 / 姓名 / 身份证号 / 科室" placeholder="病案号、姓名、证件号、科室、病区或床位" />
               <template #actions>
                 <MrrFilterActionButton action="reset" @click="resetPatientFilters">
                   重置
@@ -516,7 +518,7 @@ function today() {
                 <el-option label="冲突" value="CONFLICT" />
                 <el-option label="其他" value="OTHER" />
               </el-select>
-              <el-input v-model="archiveBoxFilters.keyword" class="mrr-filter-field--keyword" clearable aria-label="综合关键字" placeholder="综合关键字" />
+              <el-input v-model="archiveBoxFilters.keyword" class="mrr-filter-field--keyword" clearable aria-label="综合关键字" placeholder="编号、箱号、状态或备注" />
               <template #actions>
                 <MrrFilterActionButton action="reset" @click="resetArchiveBoxFilters">
                   重置

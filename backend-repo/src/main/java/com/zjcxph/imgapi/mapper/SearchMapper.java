@@ -119,24 +119,19 @@ public interface SearchMapper {
         );
     }
 
-    @Select("<script>" +
-            "select " + PATIENT_SELECT_COLUMNS + " from mr_patient" +
-            " <where>" +
-            "   <if test='keyword != null and keyword != \"\"'>" +
-            "     and (bah like '%' || #{keyword} || '%' or name like '%' || #{keyword} || '%' or idcard like '%' || #{keyword} || '%' or department like '%' || #{keyword} || '%' or bingqu like '%' || #{keyword} || '%' or chuangwei like '%' || #{keyword} || '%')" +
-            "   </if>" +
-            " </where>" +
-            " order by id limit #{size} offset #{offset}" +
-            "</script>")
+    String PATIENT_FILTER = """
+            <if test="keyword != null and keyword != ''">
+                <bind name="keywordPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(keyword)"/>
+                where (bah ilike #{keywordPattern} or name ilike #{keywordPattern}
+                    or idcard ilike #{keywordPattern} or department ilike #{keywordPattern}
+                    or bingqu ilike #{keywordPattern} or chuangwei ilike #{keywordPattern})
+            </if>
+            """;
+
+    @Select("<script>select " + PATIENT_SELECT_COLUMNS + " from mr_patient " + PATIENT_FILTER +
+            " order by id limit #{size} offset #{offset}</script>")
     List<Patient> findAllPaginated(@Param("offset") int offset, @Param("size") int size, @Param("keyword") String keyword);
 
-    @Select("<script>" +
-            "select count(*) from mr_patient" +
-            " <where>" +
-            "   <if test='keyword != null and keyword != \"\"'>" +
-            "     and (bah like '%' || #{keyword} || '%' or name like '%' || #{keyword} || '%' or idcard like '%' || #{keyword} || '%' or department like '%' || #{keyword} || '%' or bingqu like '%' || #{keyword} || '%' or chuangwei like '%' || #{keyword} || '%')" +
-            "   </if>" +
-            " </where>" +
-            "</script>")
+    @Select("<script>select count(*) from mr_patient " + PATIENT_FILTER + "</script>")
     int countAll(@Param("keyword") String keyword);
 }

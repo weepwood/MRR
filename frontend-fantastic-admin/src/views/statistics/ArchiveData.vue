@@ -251,7 +251,7 @@ async function handleExportTable() {
   const year = filters.startDate?.slice(0, 4)
   const scope = year && filters.startDate === `${year}-01-01` && filters.endDate === `${year}-12-31` ? year : 'all'
   const requestId = ++exportRequestId
-  const current = () => isCurrentPage() && requestId === exportRequestId
+  const current = () => isCurrentPage() && requestId === exportRequestId && canExportList.value && filters === loadedFilters.value
   exportLoading.value = true
   try {
     const response = await exportStatisticsCsv(filters)
@@ -275,7 +275,7 @@ async function handleExportTable() {
     }
   }
   finally {
-    if (current()) { exportLoading.value = false }
+    if (requestId === exportRequestId) { exportLoading.value = false }
   }
 }
 

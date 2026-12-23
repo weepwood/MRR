@@ -33,3 +33,11 @@ describe('archive box demo', () => {
     expect(store.remove(record.id!)).toBe(false)
   })
 })
+
+it('装箱按状态和部分箱号查询，关联上架号仅用于筛选', () => {
+  const { scans } = createDemoRecords()
+  const store = createArchiveBoxStore([...scans, { ...scans[0], bah: 'Linked_1' }])
+  expect(store.list({ keyword: 'NORMAL', boxNo: 'box-00', bah: 'linked_' })[0]?.bah).toBe(scans[0].bah)
+  expect(store.list({ keyword: 'LINKED_1' })).toHaveLength(1)
+  expect(store.byBox('box-00')).toEqual([])
+})

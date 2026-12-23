@@ -51,6 +51,8 @@ export function createDemoRecords(clock = demoClock, scenario: DemoScenario = 's
     admissiontime: clock.dateTime(archiveAge(index) + 3 + index % 5, 2),
     dischargeDate: clock.date(archiveAge(index) + 1),
     department: departments[index % departments.length],
+    bingqu: `演示病区${index % 4 + 1}`,
+    chuangwei: `DEMO-BED-${index + 1}`,
   }))
 
   const scans: MockScanRecord[] = patients.flatMap((patient, patientIndex) =>
@@ -128,4 +130,10 @@ export function matchesLegacyScan(row: MockScanRecord, filters: Record<string, u
 
 function escapeRegex(char: string) {
   return /[.*+?^$(){}|[\]\\]/.test(char) ? `\\${char}` : char
+}
+
+export function matchesPatient(patient: typeof demoRecords.patients[number], keyword: unknown) {
+  const term = String(keyword ?? '').trim().toLowerCase()
+  return !term || [patient.name, patient.bah, patient.idCard, patient.department, patient.bingqu, patient.chuangwei]
+    .some(field => field.toLowerCase().includes(term))
 }

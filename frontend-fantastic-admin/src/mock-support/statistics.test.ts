@@ -47,3 +47,20 @@ describe('synthetic statistics projection', () => {
     expect(demoStatisticsRows(source)[0].cid).toBe('CID-00002')
   })
 })
+
+it('统计编号允许额外的前导零，关键词保留字面值', () => {
+  const source = records()
+  expect(filterDemoStatistics(source, { bah: '0026070000', sjh: '0090000001' })).toHaveLength(1)
+  expect(filterDemoStatistics(source, { keyword: '0026070000' })).toHaveLength(0)
+})
+
+it('演示日期按日历比较，患者按独立字段筛选', () => {
+  const source = records()
+  const day = demoStatisticsRows(source)[0].date
+  expect(filterDemoStatistics(source, { startDate: day.replaceAll('-', '.'), endDate: day })).toHaveLength(
+    filterDemoStatistics(source, { startDate: day, endDate: day }).length,
+  )
+  expect(filterDemoStatistics(source, { endDate: '2026/2/30' })).toEqual([])
+  expect(demoCsv('patients', { keyword: ' demo-bed-32 ' }).data?.text).toContain('DEMO-BED-32')
+  expect(demoCsv('patients', { keyword: '26070000 演示患者甲' }).data?.text.split('\r\n')).toHaveLength(2)
+})

@@ -21,6 +21,7 @@ import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import MrrSegmentedTabs from '@/components/MrrSegmentedTabs/index.vue'
 import { useUserStore } from '@/store/modules/user'
 import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
+import { statusOptions } from '@/utils/archive-box-status'
 import useAuth from '@/utils/composables/useAuth'
 import { downloadBlob } from '@/utils/file-download'
 import DatasetImportPanel from './components/DatasetImportPanel.vue'
@@ -512,11 +513,7 @@ function today() {
                 <template #prefix>
                   <label for="archive-box-filters-status" class="mrr-filter-prefix">状态</label>
                 </template>
-                <el-option label="正常" value="NORMAL" />
-                <el-option label="缺失" value="MISSING" />
-                <el-option label="位置不一致" value="MISPLACED" />
-                <el-option label="冲突" value="CONFLICT" />
-                <el-option label="其他" value="OTHER" />
+                <el-option v-for="item in statusOptions" :key="item.value" :label="item.label" :value="item.value" />
               </el-select>
               <el-input v-model="archiveBoxFilters.keyword" class="mrr-filter-field--keyword" clearable aria-label="综合关键字" placeholder="编号、箱号、状态或备注" />
               <template #actions>

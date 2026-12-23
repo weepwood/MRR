@@ -64,3 +64,9 @@ describe('演示数据交换与运行参数', () => {
     expect(runtimeSchema({ imageDirectoryRoutingRules: '[]' }).items.find(i => i.key === 'imageDirectoryRoutingRules')?.effectiveValue).toBe('[]')
   })
 })
+
+it.each([['位置不一致', 'MISPLACED'], ['箱号冲突', 'CONFLICT'], ['冲突', 'CONFLICT'], ['其他异常', 'OTHER'], ['其他', 'OTHER']])('装箱中文筛选 %s 与状态代码一致', (label, status) => {
+  const expected = demoArchiveBoxStore.list({ status })
+  expect(expected.length).toBeGreaterThan(0)
+  expect(demoArchiveBoxStore.list({ status: label })).toEqual(expected)
+})

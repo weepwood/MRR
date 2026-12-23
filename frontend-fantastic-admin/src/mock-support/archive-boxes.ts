@@ -1,7 +1,20 @@
 import type { MockScanRecord } from './records'
 import type { ArchiveBoxGroup, ArchiveBoxRecord, ArchiveBoxStatus } from '@/api/modules/archive-boxes'
 
-const statuses: ArchiveBoxStatus[] = ['NORMAL', 'MISSING', 'MISPLACED', 'CONFLICT', 'OTHER']
+import { statusOptions } from '@/utils/archive-box-status'
+
+const statuses = statusOptions.map(item => item.value)
+const statusAliases = new Map<string, ArchiveBoxStatus>(statusOptions.map(item => [item.label, item.value]))
+statusAliases.set('位置不一致', 'MISPLACED')
+statusAliases.set('冲突', 'CONFLICT')
+statusAliases.set('正常(箱号冲突)', 'CONFLICT')
+statusAliases.set('正常（箱号冲突）', 'CONFLICT')
+statusAliases.set('其他', 'OTHER')
+
+function normalizeStatus(raw: unknown) {
+  const value = clean(raw)
+  return value && (statusAliases.get(value) ?? value.toUpperCase())
+}
 
 function clean(value: unknown) {
   return typeof value === 'string' ? value.trim() || undefined : undefined
@@ -47,7 +60,7 @@ export function createArchiveBoxStore(scans: readonly MockScanRecord[]) {
     const bah = clean(query.bah)?.toLowerCase()
     const sjh = clean(query.sjh)?.toLowerCase()
     const boxNo = clean(query.boxNo)?.toLowerCase()
-    const status = clean(query.status)?.toUpperCase()
+    const status = normalizeStatus(query.status)
     const sort = ['bah', 'sjh', 'boxNo', 'status', 'createdAt', 'updatedAt'].includes(String(query.sortBy))
       ? query.sortBy as keyof ArchiveBoxRecord
       : 'updatedAt'
@@ -87,7 +100,7 @@ export function createArchiveBoxStore(scans: readonly MockScanRecord[]) {
     const boxNo = clean(payload?.boxNo)
     const expectedBoxNo = clean(payload?.expectedBoxNo)
     const remark = clean(payload?.remark)
-    const status = (clean(payload?.status)?.toUpperCase() ?? 'NORMAL') as ArchiveBoxStatus
+    const status = (normalizeStatus(payload?.status) ?? 'NORMAL') as ArchiveBoxStatus
     if (!statuses.includes(status)) { throw new Error('不支持的装箱状态') }
     if (!bah && !sjh) { throw new Error('病案号和上架号至少填写一项') }
     if (status !== 'MISSING' && !boxNo) { throw new Error('非缺失状态必须填写实际箱号') }

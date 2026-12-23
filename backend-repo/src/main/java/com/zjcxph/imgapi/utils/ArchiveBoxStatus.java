@@ -29,8 +29,9 @@ public final class ArchiveBoxStatus {
         return switch (status.trim()) {
             case "正常" -> STATUS_NORMAL;
             case "缺失" -> STATUS_MISSING;
-            case "存放在其他箱子" -> "MISPLACED";
-            case "正常(箱号冲突)", "正常（箱号冲突）" -> "CONFLICT";
+            case "存放在其他箱子", "位置不一致" -> "MISPLACED";
+            case "其他异常", "其他" -> "OTHER";
+            case "箱号冲突", "冲突", "正常(箱号冲突)", "正常（箱号冲突）" -> "CONFLICT";
             default -> status.trim().toUpperCase(Locale.ROOT);
         };
     }

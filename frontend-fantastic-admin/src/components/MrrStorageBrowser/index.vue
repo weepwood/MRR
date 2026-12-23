@@ -47,6 +47,7 @@ const emit = defineEmits<{
 
 const address = defineModel<string>('address', { required: true })
 const filter = defineModel<string>('filter', { required: true })
+const showDetails = computed(() => Boolean(props.selected || (props.available && !props.error && props.entries.length)))
 const columns = [
   { key: 'name', label: '名称' },
   { key: 'type', label: '类型' },
@@ -430,7 +431,7 @@ onBeforeUnmount(() => {
         </el-button>
       </div>
 
-      <div class="explorer-layout" :class="{ 'has-selection': selected }">
+      <div class="explorer-layout" :class="{ 'has-selection': selected, 'without-details': !showDetails }">
         <section ref="filePane" v-loading="loading" class="file-pane mrr-focus-surface" tabindex="-1" aria-label="目录内容" :aria-busy="loading" @keydown="onNavigationKey">
           <div v-if="!visibleEntries.length" class="empty-pane">
             <AppEmpty
@@ -527,7 +528,7 @@ onBeforeUnmount(() => {
           </table>
         </section>
 
-        <aside ref="detailsPane" class="details-pane" aria-label="文件详情">
+        <aside v-if="showDetails" ref="detailsPane" class="details-pane" aria-label="文件详情">
           <template v-if="selected">
             <div class="details-heading">
               <h3 class="selection-name">
@@ -559,14 +560,12 @@ onBeforeUnmount(() => {
               <code>{{ location(selected) }}</code>
             </div>
           </template>
-          <PageOverview v-else-if="available && !error" :entries="visibleEntries" :filtered="Boolean(keyword)" />
-          <p v-else class="details-hint">
-            {{ loading ? '正在读取目录…' : '暂无文件详情' }}
-          </p>
+          <PageOverview v-else :entries="visibleEntries" :filtered="Boolean(keyword)" />
         </aside>
       </div>
 
-      <div class="browser-footer">
+      <!-- 首次读取时保留分页高度，避免加载完成后整个工作区跳动。 -->
+      <div v-if="loading || (available && (entries.length || canPreviousPage || canNextPage))" class="browser-footer" :class="{ 'browser-footer--pending': loading && !entries.length }">
         <MrrCursorPagination :page="pageNumber" :max-reachable-page="maxReachablePage" :loading="loading" :can-previous="canPreviousPage" :can-next="canNextPage" @jump="emit('jump', $event)">
           <template #summary>
             <div class="page-statistics">
@@ -619,7 +618,9 @@ onBeforeUnmount(() => {
 .source-bar {
   min-height: 56px;
   padding: var(--mrr-space-3) var(--mrr-space-4);
+  background: var(--mrr-section-heading-bg);
   border-bottom: 1px solid var(--mrr-border);
+  border-radius: var(--mrr-radius-card) var(--mrr-radius-card) 0 0;
 }
 
 .source-identity :deep(.source-icon) {
@@ -719,7 +720,6 @@ onBeforeUnmount(() => {
 }
 
 .crumb-divider,
-.details-hint,
 .page-statistics span,
 .entry-location > span,
 .details-pane :deep(dt) {
@@ -774,6 +774,19 @@ onBeforeUnmount(() => {
   overflow: hidden;
   border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-lg);
+}
+
+.explorer-layout.without-details {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.browser-footer--pending {
+  visibility: hidden;
+}
+
+.without-details .file-pane[aria-busy="false"] {
+  display: grid;
+  min-height: 0;
 }
 
 .file-pane {
@@ -1008,11 +1021,6 @@ onBeforeUnmount(() => {
   margin: 0;
 }
 
-.details-hint {
-  margin: var(--mrr-space-3) 0 0;
-  font-size: var(--mrr-font-size-sm);
-}
-
 .selection-name {
   flex: 1;
   margin: 0;
@@ -1143,7 +1151,7 @@ onBeforeUnmount(() => {
   }
 
   /* 概览按内容收紧，选中后详情和列表各自滚动。 */
-  .storage-browser--maximized .explorer-layout {
+  .storage-browser--maximized .explorer-layout:not(.without-details) {
     grid-template-rows: auto minmax(0, 1fr);
   }
 

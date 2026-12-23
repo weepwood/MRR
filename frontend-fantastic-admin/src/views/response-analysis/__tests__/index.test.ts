@@ -114,6 +114,31 @@ describe('responseAnalysisSection', () => {
     expect(wrapper.text()).toContain('GET /api/v1/statistics/summary')
   })
 
+  it('does not invent server success or duration without server logs', async () => {
+    getResponseMetricAnalysis.mockResolvedValue({ data: {
+      ...analysisData,
+      overview: { totalRequests: 0, frontendSampleCount: 2, successRate: 0, avgServerDurationMs: 0, p95ClientDurationMs: 120 },
+    } })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.findAll('.response-summary dd').map(node => node.text())).toEqual(['0', '—', '120 ms', '—'])
+  })
+
+  it('distinguishes a missing client sample from a recorded zero and keeps the last good snapshot', async () => {
+    getResponseMetricAnalysis.mockResolvedValueOnce({ data: {
+      ...analysisData,
+      overview: { totalRequests: 1, frontendSampleCount: 0, successRate: 0, avgServerDurationMs: 0, p95ClientDurationMs: 0 },
+    } }).mockResolvedValueOnce({ data: null })
+    const wrapper = mountPage()
+    await flushPromises()
+    const values = () => wrapper.findAll('.response-summary dd').map(node => node.text())
+    expect(values()).toEqual(['1', '0%', '—', '0 ms'])
+    await wrapper.findAll('button').find(btn => btn.text().includes('刷新分析'))!.trigger('click')
+    await flushPromises()
+    expect(values()).toEqual(['1', '0%', '—', '0 ms'])
+    expect(wrapper.find('el-alert-stub').exists()).toBe(true)
+  })
+
   it('shows an error state when loading fails', async () => {
     getResponseMetricAnalysis.mockRejectedValue(new Error('request failed'))
     const wrapper = mountPage()

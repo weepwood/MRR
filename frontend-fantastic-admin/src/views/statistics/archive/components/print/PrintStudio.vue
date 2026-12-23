@@ -3,7 +3,7 @@ import type { GalleryImage } from '../../types'
 import type { PrintPlan, PrintSettings } from '../../utils/print-document'
 import type { PrintPreset } from '../../utils/print-presets'
 import { ArrowDownWideNarrow, ArrowLeft, ArrowRight, Ellipsis, GripVertical, PanelLeft, PanelRight, Pencil, Printer, X } from 'lucide-vue-next'
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, toRaw, watch } from 'vue'
 import MrrCommandMenu from '@/components/MrrCommandMenu/index.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import { Z_INDEX } from '@/constants/z-index'
@@ -30,6 +30,16 @@ const emit = defineEmits<{ print: [plan: PrintPlan], pdf: [plan: PrintPlan], clo
 const open = defineModel<boolean>({ required: true })
 const originalItems = props.images.map(image => ({ ...image }))
 const items = ref(originalItems.slice())
+const sourceOrder = new Map(originalItems.map((item, i) => [item, i]))
+function originalIndex(image: GalleryImage) {
+  return sourceOrder.get(toRaw(image))!
+}
+function sourcePage(image: GalleryImage) {
+  return image.pages == null ? `选图 ${originalIndex(image) + 1}` : `P${image.pages}`
+}
+const removed: { image: GalleryImage, position: number }[] = reactive([])
+const thumbnails = ref<HTMLElement>()
+const settingsScroll = ref<HTMLElement>()
 const settings = reactive<PrintSettings>(defaultPrintSettings())
 const defaultSettings = defaultPrintSettings()
 function setToneLevels([blackPoint, whitePoint]: [number, number]) {
@@ -285,6 +295,17 @@ function useTextPreset() { settings.enhancement = { ...defaultEnhancement(), tex
 // Pagination describes the selected layout, not the lifetime of the processed image URLs.
 const totalPages = computed(() => Math.ceil(items.value.length / settings.perPage))
 const sheet = computed(() => Math.max(0, Math.min(totalPages.value - 1, Math.floor(index.value / settings.perPage))))
+const sheetSources = computed(() => {
+  const start = sheet.value * settings.perPage
+  return items.value.slice(start, start + settings.perPage).map(sourcePage).join(' · ')
+})
+watch([index, showList, () => items.value.length], () => {
+  const active = thumbnails.value?.querySelector<HTMLElement>('.print-thumbnail-row.active')
+  if (showList.value && active) { active.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }
+}, { flush: 'post' })
+watch(settingsTab, () => {
+  if (settingsScroll.value) { settingsScroll.value.scrollTop = 0 }
+}, { flush: 'post' })
 const html = computed(() => plan.value ? buildPrintDocument(plan.value, 0) : '')
 const fitScale = computed(() => plan.value ? Math.min(1, Math.max(0.1, (available.value.width - 24) / (plan.value.width * 96 / 25.4)), Math.max(0.1, (available.value.height - 24) / (plan.value.height * 96 / 25.4))) : 1)
 const scale = computed(() => fitScale.value * zoom.value)
@@ -342,13 +363,22 @@ onMounted(() => {
 })
 onUnmounted(() => { clearAdvice(); observer?.disconnect(); clearTimeout(loadTimer); controller?.abort(); releasePrepared?.() })
 function remove(i: number) {
+  if (props.printing || !items.value[i]) { return }
+  removed.push({ image: items.value[i], position: i })
   items.value.splice(i, 1)
   index.value = Math.max(0, Math.min(index.value > i ? index.value - 1 : index.value, items.value.length - 1))
 }
+function undoRemove() {
+  if (props.printing) { return }
+  const entry = removed.pop()
+  if (!entry) { return }
+  index.value = Math.min(entry.position, items.value.length)
+  items.value.splice(index.value, 0, entry.image)
+}
+
 function sortItems(byType = false) {
   const current = items.value[index.value]
-  const originalOrder = (item: GalleryImage) => originalItems.findIndex(original => original === item || (original.id && original.id === item.id) || (original.filename === item.filename && Boolean(original.filename)))
-  items.value.sort((a, b) => (byType ? Number(a.btype || 0) - Number(b.btype || 0) : 0) || originalOrder(a) - originalOrder(b))
+  items.value.sort((a, b) => (byType ? Number(a.btype || 0) - Number(b.btype || 0) : 0) || originalIndex(a) - originalIndex(b))
   index.value = Math.max(0, items.value.indexOf(current))
 }
 
@@ -416,18 +446,21 @@ function confirm() {
             </MrrCommandMenu>
           </div>
         </div>
-        <div class="print-thumbnail-list">
-          <div v-for="(image, i) in items" :key="image.id || image.filename || image.imageUrl" class="print-thumbnail-row" :class="{ 'active': i === index, 'on-sheet': Math.floor(i / settings.perPage) === sheet, 'drop-target': dropIndex === i && dragIndex !== i }" @dragover="dragOver(i, $event)" @drop="drop(i, $event)">
-            <button type="button" class="print-drag" :draggable="items.length > 1 && !printing" :disabled="items.length < 2 || printing" :aria-label="`排序影像 P${image.pages ?? i + 1}`" title="拖动排序；Alt+方向键移动" @dragstart="startDrag(i, $event)" @dragend="finishDrag" @keydown.alt.up.prevent="reorder(i, i - 1)" @keydown.alt.down.prevent="reorder(i, i + 1)">
+        <div ref="thumbnails" class="print-thumbnail-list">
+          <div v-for="(image, i) in items" :key="originalIndex(image)" class="print-thumbnail-row" :class="{ 'active': i === index, 'on-sheet': Math.floor(i / settings.perPage) === sheet, 'drop-target': dropIndex === i && dragIndex !== i }" @dragover="dragOver(i, $event)" @drop="drop(i, $event)">
+            <button type="button" class="print-drag" :draggable="items.length > 1 && !printing" :disabled="items.length < 2 || printing" :aria-label="`排序影像 ${sourcePage(image)}`" title="拖动排序；Alt+方向键移动" @dragstart="startDrag(i, $event)" @dragend="finishDrag" @keydown.alt.up.prevent="reorder(i, i - 1)" @keydown.alt.down.prevent="reorder(i, i + 1)">
               <GripVertical :size="14" />
             </button>
-            <button type="button" class="print-thumbnail" :aria-current="i === index ? 'true' : undefined" :aria-label="`预览原始影像 P${image.pages ?? i + 1}`" @click="index = i">
+            <button type="button" class="print-thumbnail" :aria-current="i === index ? 'true' : undefined" :aria-label="`预览原始影像 ${sourcePage(image)}`" @click="index = i">
               <img :src="image.imageUrl" alt="" loading="lazy" draggable="false">
-              <span><b>P{{ image.pages ?? i + 1 }}</b><small :title="getTypeLabel(image.btype)">{{ getTypeLabel(image.btype) }}</small><small v-if="settings.perPage > 1">打印页 {{ Math.floor(i / settings.perPage) + 1 }}</small></span>
+              <span><b>{{ sourcePage(image) }}</b><small :title="getTypeLabel(image.btype)">{{ getTypeLabel(image.btype) }}</small><small v-if="settings.perPage > 1">打印页 {{ Math.floor(i / settings.perPage) + 1 }}</small></span>
             </button>
-            <el-button text size="small" :icon="X" :aria-label="`移除原始影像 P${image.pages ?? i + 1}`" @click="remove(i)" />
+            <el-button text size="small" :icon="X" :aria-label="`移除原始影像 ${sourcePage(image)}`" @click="remove(i)" />
           </div>
         </div>
+        <el-button v-if="removed.length" class="print-undo" text type="primary" size="small" :disabled="printing" @click="undoRemove">
+          撤销移除（{{ removed.length }}）
+        </el-button>
       </aside>
       <section class="print-preview">
         <div class="print-section-heading">
@@ -447,6 +480,9 @@ function confirm() {
             </el-button>
             <el-button text size="small" :icon="PanelRight" aria-label="切换打印设置" :aria-pressed="showSettings" @click="showSettings = !showSettings" />
           </div>
+        </div>
+        <div v-if="sheetSources && !comparisonOpen" class="print-source-pages" role="status">
+          <span>本页原图</span><strong>{{ sheetSources }}</strong>
         </div>
         <PrintImageCompare v-if="comparisonOpen && comparisonPair" :key="comparisonPair.output" v-bind="comparisonPair" :security-mark="securityMark" :security-opacity="securityOpacity" />
         <div v-show="!comparisonOpen" ref="viewport" class="print-paper-viewport">
@@ -534,7 +570,7 @@ function confirm() {
           </p>
         </div>
         <el-segmented v-model="settingsTab" aria-label="打印设置分区" :options="[{ label: '排版', value: 'layout' }, { label: '影像', value: 'image' }, { label: '输出', value: 'output' }]" block class="print-settings-tabs" />
-        <div class="print-settings-scroll">
+        <div ref="settingsScroll" class="print-settings-scroll">
           <div v-show="settingsTab === 'layout'" class="print-settings-section">
             <h3>纸张与排版</h3>
             <label class="print-field print-paper-size"><span>纸张规格</span><el-select v-model="settings.paper" popper-class="print-studio-popper" aria-label="纸张规格"><el-option v-for="paper in Object.keys(PRINT_PAPERS)" :key="paper" :label="`${paper} · ${PRINT_PAPERS[paper as keyof typeof PRINT_PAPERS].join(' × ')} mm`" :value="paper" /></el-select></label>
@@ -701,7 +737,7 @@ function confirm() {
     <template #footer>
       <div class="print-footer">
         <div class="print-output-summary">
-          <div v-if="filenameEditing" class="print-filename-edit">
+          <div v-if="filenameEditing" class="print-filename-edit is-editing">
             <el-input v-model="filenameDraft" size="small" aria-label="输出文件名称" @keydown.enter.prevent="saveFilename" @keydown.esc.stop="cancelFilename" /><el-button size="small" @click="saveFilename">
               确定名称
             </el-button><el-button text size="small" @click="cancelFilename">
@@ -709,12 +745,15 @@ function confirm() {
             </el-button>
           </div>
           <div v-else class="print-filename-edit">
+            <span class="print-output-label">输出文件</span>
             <span class="print-output-filename" :title="`${filename}.pdf`">{{ filename }}.pdf</span><el-button text size="small" :icon="Pencil" aria-label="修改输出文件名称" :disabled="printing" @click="editFilename" />
           </div>
           <span v-if="filenameError" role="alert">{{ filenameError }}</span>
           <span v-if="preparing" role="status">正在增强 {{ processingProgress }} / {{ items.length }} 张 · 暂停输出</span>
         </div>
         <span v-if="failed" role="alert">部分影像加载失败</span>
+        <span v-else-if="comparisonOpen || comparingOriginal" role="status">退出对照后可输出</span>
+        <span v-else-if="canExportPdf && items.length > 20" role="status">PDF 每次最多 20 张</span>
         <div class="print-footer-actions">
           <el-button @click="open = false">
             取消
@@ -734,7 +773,7 @@ function confirm() {
 <style scoped>
 .print-studio {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr) 324px;
+  grid-template-columns: 216px minmax(0, 1fr) 324px;
   height: 100%;
   min-height: 0;
   overflow: hidden;
@@ -752,7 +791,7 @@ function confirm() {
 .print-studio-list,
 .print-settings { gap: 6px; padding: 12px 16px; }
 .print-studio.list-hidden { grid-template-columns: minmax(0, 1fr) 324px; }
-.print-studio.settings-hidden { grid-template-columns: 200px minmax(0, 1fr); }
+.print-studio.settings-hidden { grid-template-columns: 216px minmax(0, 1fr); }
 .print-studio.list-hidden.settings-hidden { grid-template-columns: minmax(0, 1fr); }
 .print-preview { background: var(--surface-muted); border-inline: 1px solid var(--divider); }
 
@@ -762,8 +801,9 @@ function confirm() {
   gap: 8px;
   align-items: center;
   justify-content: space-between;
-  min-height: 32px;
-  font-size: 13px;
+  min-height: 38px;
+  font-size: var(--mrr-font-size-md);
+  color: var(--mrr-card-foreground);
 }
 
 .print-section-heading span,
@@ -771,6 +811,30 @@ function confirm() {
 .print-thumbnail small,
 .print-footer { font-size: 12px; color: var(--text-secondary); }
 .print-preview > .print-section-heading { padding: 8px 16px; }
+
+.print-studio-list > .print-section-heading,
+.print-settings > .print-section-heading {
+  padding-bottom: var(--mrr-space-2);
+  border-bottom: 1px solid var(--mrr-border);
+}
+
+.print-source-pages {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2);
+  justify-content: center;
+  margin-bottom: var(--mrr-space-2);
+  font-size: var(--mrr-font-size-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--mrr-muted-foreground);
+}
+
+.print-source-pages strong { color: var(--mrr-card-foreground); }
+.print-output-label { flex: none; padding-right: var(--mrr-space-1); color: var(--mrr-muted-foreground); }
+.print-undo { align-self: center; }
+.print-footer-actions :deep(.el-button + .el-button) { margin-left: 0; }
+
 .print-dialog-title { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; min-width: 0; }
 .print-dialog-title .mrr-overlay-title { padding-right: 0; }
 .print-header-summary { white-space: nowrap; }
@@ -825,7 +889,7 @@ function confirm() {
 .print-presets > :deep(.el-button + .el-button) { margin-left: 0; }
 .print-thumbnail-row { display: flex; flex: 0 0 auto; gap: 2px; align-items: center; min-width: 0; padding: 4px; border: 1px solid transparent; border-radius: var(--mrr-radius-md); }
 .print-thumbnail-row:hover { background: var(--surface-muted); }
-.print-thumbnail-row.active { background: var(--mrr-navigation-active); border-color: var(--color-primary); }
+.print-thumbnail-row.active { background: var(--mrr-tone-primary-soft); border-color: var(--color-primary); }
 .print-thumbnail { display: flex; flex: 1; gap: 8px; align-items: center; min-width: 0; padding: 4px; color: inherit; text-align: start; cursor: pointer; background: transparent; border: 0; }
 .print-thumbnail-row > :deep(.el-button) { flex: none; margin: 0; }
 .print-thumbnail img { flex: none; width: 44px; height: 62px; object-fit: contain; background: #fff; border: 1px solid var(--divider); border-radius: 2px; }
@@ -903,16 +967,37 @@ function confirm() {
   .print-studio:not(.list-hidden) { grid-template-rows: 112px minmax(100px, 1fr) minmax(180px, 38%); }
   .print-studio:not(.list-hidden).settings-hidden { grid-template-rows: 122px minmax(0, 1fr); }
   .print-studio.list-hidden.settings-hidden { grid-template-rows: minmax(0, 1fr); }
-  .print-studio-list { padding: 4px 8px; }
+  .print-studio-list { position: relative; padding: 4px 8px; }
+  .print-undo { position: absolute; top: 4px; right: 68px; padding-inline: 2px; }
+  .print-section-heading { min-height: 28px; font-size: var(--mrr-font-size-sm); }
+  .print-source-pages { gap: 4px; margin: 0; font-size: var(--mrr-font-size-xs); }
+  .print-output-label { display: none; }
+  .print-navigation { gap: 4px; padding: 4px; }
+  .print-footer-actions :deep(.el-button) { padding-inline: 8px; }
   .print-thumbnail-list { flex-direction: row; overflow: auto hidden; }
-  .print-thumbnail-row { width: 136px; }
+  .print-thumbnail-row { width: 168px; padding: 2px; }
+  .print-thumbnail { padding: 2px; }
+  .print-thumbnail small + small { display: none; }
   .print-thumbnail img { width: 32px; height: 44px; }
-  .print-settings { padding: 8px; }
+  .print-settings { padding: 8px; overflow-y: auto; }
+  .print-settings-scroll { flex: none; overflow: visible; }
+  .print-settings-tabs { position: sticky; top: 0; z-index: 2; }
   .print-preview { min-width: 0; }
   .print-footer { flex-wrap: wrap; }
   .print-output-summary { flex-basis: 100%; }
   .print-footer-actions { justify-content: flex-end; width: 100%; }
-  .print-filename-edit { flex-wrap: wrap; }
+  .print-filename-edit.is-editing { flex-wrap: wrap; }
+}
+
+@media (max-width: 850px) and (max-height: 700px) {
+  .print-studio { overflow-y: auto; }
+  .print-studio:not(.settings-hidden) { grid-template-rows: minmax(220px, 1fr) 260px; }
+}
+
+@media (max-width: 520px) and (max-height: 760px) {
+  .print-studio { overflow-y: auto; }
+  .print-studio:not(.list-hidden):not(.settings-hidden) { grid-template-rows: 112px 280px 260px; }
+  .print-studio.list-hidden:not(.settings-hidden) { grid-template-rows: 280px 260px; }
 }
 </style>
 

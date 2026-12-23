@@ -195,3 +195,37 @@ it('撤销审计权限后迟到统计、详情和导出均不能恢复', async (
   }
   finally { click.mockRestore(); wrapper.unmount() }
 })
+
+it('不会把脱敏标记当成病案号或上架号，保留可识别的历史组合', async () => {
+  Object.assign(session.store!, { token: 'demo-token', isSessionVerified: true, permissions: ['log:read'] })
+  const wrapper = mount(AuditImagesPage, { global: { stubs } })
+  await flushPromises()
+  const state = (wrapper.vm as any).$.setupState
+  for (const auditTarget of ['hmac:v1:12345678', '[REDACTED]:hmac:v1:12345678', '[REDACTED]']) {
+    expect(state.auditIdentifiers({ auditTarget })).toEqual({ bah: '-', sjh: '-', idCard: '-' })
+  }
+  expect(state.auditIdentifiers({ auditTarget: '123:456' })).toMatchObject({ bah: '123', sjh: '456' })
+  expect(state.auditIdentifiers({ auditTarget: 'sjh:789' })).toMatchObject({ bah: '-', sjh: '789' })
+  wrapper.unmount()
+})
+
+it('翻页与导出沿用已查询的条件，重置后清除快照', async () => {
+  Object.assign(session.store!, { token: 'demo-token', isSessionVerified: true, permissions: ['log:read'] })
+  api.searchImageAuditLogs.mockResolvedValue({ data: { list: [], total: 0 } })
+  api.getImageAuditAnalytics.mockResolvedValue({ data: { totalAccesses: 0 } })
+  const wrapper = mount(AuditImagesPage, { global: { stubs } })
+  await flushPromises()
+  const state = (wrapper.vm as any).$.setupState
+  state.query.keyword = 'applied'
+  await state.handleSearch()
+  state.query.keyword = 'draft'
+  await state.handlePageChange(2)
+  expect(api.searchImageAuditLogs).toHaveBeenLastCalledWith({ keyword: 'applied', page: 2, size: 20 }, 'demo-token')
+  api.exportImageAuditLogs.mockRejectedValueOnce(new Error('synthetic'))
+  await state.exportAudit('target', 'hmac:v1:12345678abcd')
+  expect(api.exportImageAuditLogs).toHaveBeenLastCalledWith({ keyword: 'applied', scope: 'target', value: 'hmac:v1:12345678abcd' }, 'demo-token')
+  await state.resetFilters()
+  expect(api.searchImageAuditLogs).toHaveBeenLastCalledWith({ page: 1, size: 20 }, 'demo-token')
+  expect(api.getImageAuditAnalytics).toHaveBeenLastCalledWith({}, 'demo-token')
+  wrapper.unmount()
+})

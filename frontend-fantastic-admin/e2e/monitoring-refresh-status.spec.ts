@@ -30,10 +30,12 @@ async function monitoringRepro(page: Page) {
   await expect(subtitle).toContainText('12:00:00', { timeout: 30_000 })
   await expect(page.getByText('17/100', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '暂停刷新', exact: true }).click()
+  await expect(page.getByText('尚未执行数据质量检查', { exact: true })).toBeVisible()
+  await expect(page.locator('#monitor-issues')).toContainText('完成首次检查后可查看异常样本')
   failed = true
   await page.clock.setFixedTime(new Date('2026-11-21T12:03:00+08:00'))
   await page.getByRole('button', { name: '立即刷新', exact: true }).click()
-  await expect.poll(() => failureCount).toBe(7)
+  await expect.poll(() => failureCount).toBe(6)
   await expect(page.getByRole('alert').filter({ hasText: '本次监控刷新未完整完成' })).toBeVisible()
   await expect(page.getByRole('alert').filter({ hasText: '本次监控刷新未完整完成' })).toContainText('健康状态上次取得数据 12:00:00')
   await expect(subtitle).toContainText('12:00:00')
@@ -56,6 +58,7 @@ test('部分区域持续失败时可分辨各分区最后一次取得数据的�
   let qualityFailure = true
   await page.route(/\/api\/v1\/system\/(health|runtime|memory|info|database\/overview|data-quality\/(?:summary|issues))(?:\?|$)/, (route) => {
     const pathname = new URL(route.request().url()).pathname
+    if (!qualityFailure && pathname.endsWith('/summary')) { return route.fulfill(ok({ enabled: true, running: false, latestRun: { id: 41, status: 'SUCCESS' }, checks: [] })) }
     if (qualityFailure && (pathname.endsWith('/data-quality/summary') || pathname.endsWith('/data-quality/issues'))) {
       return route.fulfill({ status: 503, json: { code: 503, message: '合成监控故障' } })
     }
@@ -192,7 +195,7 @@ test('严重数据异常不指向刷新失败或上次检查的旧样本，恢�
   // 已暂停轮询，立即检查只能解除实际恢复的分区，不能清除无关的健康故障。
   const check = page.getByRole('button', { name: '立即检查', exact: true })
   await check.click()
-  await expect.poll(() => state.reads.length).toBe(4)
+  await expect.poll(() => state.reads).toEqual(['31:100', '32:100', '32:100'])
   await expect(check).toBeEnabled()
   await expect(alert).toContainText('健康状态、数据质量明细', { timeout: 3000 })
   await expect(panel).toContainText('上次读取的样本')
@@ -212,7 +215,7 @@ test('严重数据异常不指向刷新失败或上次检查的旧样本，恢�
   await expect(panel).not.toContainText('合成检查')
   await link.click()
   await expect(panel).toBeFocused()
-  expect(state.reads).toEqual(['31:100', '32:100', 'null:100', '32:100', '35:100', '35:100'])
+  expect(state.reads).toEqual(['31:100', '32:100', '32:100', '35:100', '35:100'])
 })
 
 test('严重数据异常仅有系统读取权限时跳到权限提示，不请求病案样本', async ({ page }) => {
@@ -226,6 +229,7 @@ test('严重数据异常仅有系统读取权限时跳到权限提示，不请�
   const panel = page.locator('#monitor-issues')
   await expect(page.locator('.mrr-page-header__description')).toContainText('上次完整刷新')
   await expect(panel).toContainText('查看异常样本需要病案读取权限')
+  await expect(page.getByRole('button', { name: '立即检查', exact: true })).toHaveCount(0)
   await page.getByRole('link', { name: '查看严重数据异常明细' }).press('Enter')
   await expect(panel).toBeFocused()
   await expect(panel.locator('tbody tr')).toHaveCount(0)
@@ -276,5 +280,18 @@ test('监控区分未采集与零负载，样本和容量明细各占一行', as
       const samples = node.querySelector('#monitor-issues')!
       return samples.clientWidth >= node.clientWidth - 4 && node.scrollWidth <= node.clientWidth + 1
     })).toBe(true)
+  }
+})
+
+test('手动检查未成功或批次缺失时不会提示成功或读取无范围样本', async ({ page }) => {
+  const { state } = await qualitySamples(page)
+  const check = page.getByRole('button', { name: '立即检查', exact: true })
+  for (const [status, message] of [['FAILED', '数据质量检查未成功完成'], ['SUCCESS', '缺少检查批次']] as const) {
+    await page.route('**/api/v1/system/data-quality/run', route => route.fulfill(ok({ enabled: true, running: false, latestRun: { status }, checks: [] })))
+    await check.click()
+    await expect(page.getByText(message, { exact: true })).toBeVisible()
+    await expect(page.getByText('数据质量检查已完成')).toHaveCount(0)
+    await expect(page.locator('#monitor-issues')).toContainText('上次读取的样本')
+    expect(state.reads).toEqual(['31:100'])
   }
 })

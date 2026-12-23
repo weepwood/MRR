@@ -66,10 +66,10 @@ class PatientControllerTest {
         patient.setDepartment("内科");
 
         when(searchMapper.findAllPaginated(anyInt(), anyInt(), any())).thenReturn(List.of(patient));
-        when(searchMapper.countAll(any())).thenReturn(1);
 
         Result<PageResult<PatientResponse>> result = patientController.listPatients(1, 20, null);
 
+        verify(searchMapper, never()).countAll(any());
         assertThat(result.getCode()).isEqualTo(200);
         assertThat(result.getData().getList()).hasSize(1);
         assertThat(result.getData().getList().get(0).bah()).isEqualTo("00789508");
@@ -89,7 +89,6 @@ class PatientControllerTest {
     @DisplayName("GET /api/v1/patients — 关键词搜索")
     void listPatients_withKeyword() {
         when(searchMapper.findAllPaginated(anyInt(), anyInt(), any())).thenReturn(List.of());
-        when(searchMapper.countAll(any())).thenReturn(0);
 
         Result<PageResult<PatientResponse>> result = patientController.listPatients(1, 20, "张三");
 

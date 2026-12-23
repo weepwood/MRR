@@ -3,7 +3,7 @@ import type { AuthTestHistoryEvent } from '../types'
 import type { AuthTestResult } from '@/api/modules/auth-test'
 import { ElMessage } from 'element-plus'
 import { Copy as CopyDocument, KeyRound as Key, RefreshCw as Refresh, LogOut as SwitchButton, Eye as View } from 'lucide-vue-next'
-import { computed, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import { executeAuthTestRequest } from '@/api/modules/auth-test'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import { useUserStore } from '@/store/modules/user'
@@ -21,7 +21,9 @@ const loading = ref(false)
 const result = ref<AuthTestResult | null>(null)
 const form = reactive({ account: '', password: '' })
 const testedToken = ref(userStore.token || '')
-const testedUser = ref<JsonRecord>({ ...userStore.profile })
+const applying = ref(false)
+let disposed = false
+onBeforeUnmount(() => { disposed = true })
 
 const hasToken = computed(() => Boolean(testedToken.value.trim()))
 const tokenIsCurrent = computed(() => Boolean(
@@ -63,12 +65,11 @@ function unwrapResultData(value: unknown): JsonRecord {
   return root.data && typeof root.data === 'object' ? root.data as JsonRecord : root
 }
 
-function extractLoginData(value: unknown): { token: string, user: JsonRecord } {
+function extractLoginData(value: unknown): { token: string } {
   const payload = unwrapResultData(value)
   const nested = payload.data && typeof payload.data === 'object' ? payload.data as JsonRecord : payload
   return {
     token: String(nested.token || nested.accessToken || nested.jwt || ''),
-    user: (nested.user || nested.profile || payload.user || {}) as JsonRecord,
   }
 }
 
@@ -110,6 +111,7 @@ function record(name: string, method: string, path: string, response: AuthTestRe
 }
 
 async function sendLogin() {
+  if (loading.value) { return }
   if (!form.account.trim() || !form.password) {
     ElMessage.warning('请输入用户名和密码')
     return
@@ -131,7 +133,6 @@ async function sendLogin() {
     const loginData = extractLoginData(response.data)
     if (response.status >= 200 && response.status < 300 && loginData.token) {
       testedToken.value = loginData.token
-      testedUser.value = loginData.user
       ElMessage.success('已取得测试 Token，当前后台会话尚未改变')
     }
   }
@@ -144,20 +145,35 @@ async function sendLogin() {
 }
 
 async function applyTestSession() {
-  const loginData = extractLoginData(result.value?.data)
-  const token = testedToken.value.trim() || loginData.token
+  const token = testedToken.value.trim()
   if (!token) {
     ElMessage.warning('当前没有可应用的测试 Token')
     return
   }
-  const user = Object.keys(testedUser.value).length ? testedUser.value : loginData.user
-  userStore.setSession({ token, user })
+  if (loading.value || tokenIsCurrent.value) { return }
+  const epoch = userStore.sessionEpoch
+  applying.value = true
+  loading.value = true
   try {
-    await userStore.getPermissions()
+    // 先通过测试通道核实身份。普通请求会带入当前后台会话。
+    const response = await executeAuthTestRequest({ method: 'GET', path: '/api/v1/auth/me', token })
+    if (disposed || epoch !== userStore.sessionEpoch || testedToken.value.trim() !== token) { return }
+    record('切换会话前核验', 'GET', '/api/v1/auth/me', response)
+    const envelope = response.data as { code?: number } | null
+    const user = unwrapResultData(response.data)
+    if (response.status !== 200 || envelope?.code !== 200 || !user.id || !user.username || !Array.isArray(user.permissions)) {
+      ElMessage.warning('无法确认测试账号，已保留当前会话')
+      return
+    }
+    userStore.setSession({ token, user })
     ElMessage.success('测试 Token 已应用为当前后台会话')
   }
   catch {
-    ElMessage.warning('Token 已写入当前会话，但读取用户权限失败')
+    if (!disposed && epoch === userStore.sessionEpoch) { ElMessage.warning('核验失败，已保留当前会话') }
+  }
+  finally {
+    applying.value = false
+    loading.value = false
   }
 }
 
@@ -207,7 +223,7 @@ async function testLogout() {
     })
     result.value = response
     record('注销', 'POST', '/api/v1/auth/logout', response)
-    if (tokenIsCurrent.value && response.status >= 200 && response.status < 300) {
+    if (token === userStore.token?.trim() && response.status >= 200 && response.status < 300) {
       userStore.requestLogout()
     }
   }
@@ -223,7 +239,6 @@ async function testLogout() {
 
 function useCurrentToken() {
   testedToken.value = userStore.token || ''
-  testedUser.value = { ...userStore.profile }
 }
 
 async function copyToken() {
@@ -257,10 +272,10 @@ async function copyToken() {
           />
         </el-form-item>
         <div class="button-row">
-          <el-button type="primary" :icon="Key" :loading="loading" @click="sendLogin">
+          <el-button type="primary" :icon="Key" :loading="loading && !applying" @click="sendLogin">
             发送登录请求
           </el-button>
-          <el-button :disabled="!hasToken" @click="applyTestSession">
+          <el-button :loading="applying" :disabled="loading || !hasToken || tokenIsCurrent" @click="applyTestSession">
             应用到当前会话
           </el-button>
         </div>
@@ -277,24 +292,24 @@ async function copyToken() {
 
     <MrrSectionCard title="JWT 查看与验证" description="本地解析不代表后端签名验证通过">
       <template #actions>
-        <el-button text :icon="Refresh" @click="useCurrentToken">
+        <el-button text :disabled="loading" :icon="Refresh" @click="useCurrentToken">
           使用当前 Token
         </el-button>
       </template>
 
       <el-form label-position="top">
         <el-form-item label="测试 JWT Token">
-          <el-input v-model="testedToken" type="textarea" :rows="4" placeholder="登录成功后自动填入，也可手动粘贴" />
+          <el-input v-model="testedToken" :disabled="loading" type="textarea" :rows="4" placeholder="登录成功后自动填入，也可手动粘贴" />
         </el-form-item>
         <div class="button-row">
-          <el-button :icon="View" :loading="loading" @click="testCurrentUser">
+          <el-button :icon="View" :disabled="loading || !hasToken" @click="testCurrentUser">
             调用 /auth/me
           </el-button>
-          <el-button type="danger" plain :icon="SwitchButton" :loading="loading" @click="testLogout">
-            测试注销
-          </el-button>
-          <el-button :icon="CopyDocument" @click="copyToken">
+          <el-button :disabled="!hasToken" :icon="CopyDocument" @click="copyToken">
             复制
+          </el-button>
+          <el-button class="logout-action" type="danger" plain :disabled="loading || !hasToken" :icon="SwitchButton" @click="testLogout">
+            测试注销
           </el-button>
         </div>
       </el-form>
@@ -332,6 +347,14 @@ async function copyToken() {
   display: flex;
   gap: var(--mrr-space-3);
   align-items: center;
+}
+
+.button-row :deep(.el-button + .el-button) {
+  margin-inline-start: 0;
+}
+
+.button-row .logout-action.el-button {
+  margin-inline-start: auto;
 }
 
 .response-summary span {

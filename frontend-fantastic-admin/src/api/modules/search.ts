@@ -2,6 +2,7 @@ import type { BAHRecord } from '../types'
 import { getRequest, postRequest } from '../index'
 
 export interface PatientSearchRecord extends BAHRecord {
+  admissiontime?: string | null
   sjh?: string
   ruyuan?: string
   bingqu?: string

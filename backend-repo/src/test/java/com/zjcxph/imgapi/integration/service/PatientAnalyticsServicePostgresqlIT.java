@@ -54,6 +54,20 @@ class PatientAnalyticsServicePostgresqlIT extends PostgresqlIntegrationTestSuppo
     }
 
     @Test
+    void repeatedAdmissionsWithOneTrimmedBahAreNotMultipleArchives() {
+        jdbcTemplate.update("""
+                insert into app.mr_patient(bah,name,idcard) values
+                ('00000005', '重复入院', ' 330101199002020022 '),
+                ('00000006', '别名', ' 330101199001010011 ')
+                """);
+        assertThat(patientAnalyticsService.countMultiRecordGroups(false)).isOne();
+        assertThat(patientAnalyticsService.countMultiRecordGroups(true)).isEqualTo(2);
+        var confirmed = patientAnalyticsService.findMultiRecordGroups(1, 10, false);
+        assertThat(confirmed).hasSize(1);
+        assertThat(confirmed.getFirst().archiveNumbers()).containsExactly("00000001", "00000002", "00000006");
+    }
+
+    @Test
     @DisplayName("按年度统计身份证缺失、日期趋势和科室分布")
     void summarizesPatientDataQualityAndYearDistribution() {
         PatientAnalyticsSummary summary = patientAnalyticsService.getSummary(2026);

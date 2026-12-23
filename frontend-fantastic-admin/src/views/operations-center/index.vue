@@ -297,9 +297,9 @@ const taskStates = [
 const taskTotal = computed(() => taskStates.reduce((sum, state) => sum + (taskCounts.value[state.code] || 0), 0))
 
 const heapUsage = computed(() => {
-  const used = Number(overview.value?.runtime.heapUsedBytes || 0)
-  const max = Number(overview.value?.runtime.heapMaxBytes || 0)
-  return max > 0 ? Math.min(100, Number(((used / max) * 100).toFixed(1))) : 0
+  const { heapUsedBytes: used, heapMaxBytes: max } = overview.value?.runtime ?? {}
+  if (used == null || max == null || !Number.isFinite(used) || !Number.isFinite(max) || used < 0 || max <= 0) { return undefined }
+  return Math.min(100, Number(((used / max) * 100).toFixed(1)))
 })
 
 function formatNumber(value?: number) {
@@ -683,7 +683,7 @@ onMounted(() => loadTab(activeTab.value))
 </script>
 
 <template>
-  <MrrPageShell class="operations-center">
+  <MrrPageShell compact class="operations-center">
     <MrrPageHeader
       class="mrr-workspace-header"
       title="运维诊断中心"
@@ -728,6 +728,7 @@ onMounted(() => loadTab(activeTab.value))
 
           <template v-if="overview">
             <el-alert
+              v-if="overviewFailed || overview.readiness.readOnly || overview.readiness.automaticReadOnly || overview.readiness.maintenanceReadOnly"
               :title="overviewFailed ? `上次记录：${modeLabel(overview.readiness.mode)}` : modeLabel(overview.readiness.mode)"
               :type="overviewFailed ? 'info' : overview.readiness.mode === 'READ_ONLY_DEGRADED' ? 'error' : overview.readiness.readOnly ? 'warning' : 'success'"
               :closable="false"
@@ -739,17 +740,15 @@ onMounted(() => loadTab(activeTab.value))
               <p v-if="!overviewFailed && overview.readiness.maintenanceReadOnly">
                 主动维护已开启，业务写入暂停。
               </p>
-              <p v-if="!overviewFailed && !overview.readiness.readOnly">
-                当前允许业务写入。
-              </p>
-              <div class="snapshot-times">
-                <span>总览快照 {{ formatTime(overview.generatedAt) }}</span>
-                <span>依赖检查 {{ overviewChecks.length ? formatTime(overview.readiness.checkedAt) : '等待首次检查' }}</span>
-              </div>
             </el-alert>
+            <div class="snapshot-times">
+              <strong v-if="!overviewFailed && !overview.readiness.readOnly">当前允许业务写入。</strong>
+              <span>总览快照 {{ formatTime(overview.generatedAt) }}</span>
+              <span>依赖检查 {{ overviewChecks.length ? formatTime(overview.readiness.checkedAt) : '等待首次检查' }}</span>
+            </div>
 
             <section class="mrr-metric-grid mrr-metric-grid--four mrr-metric-grid--mobile-compact overview-metrics" aria-label="核心指标">
-              <MrrMetricCard :label="overviewFailed ? '上次运行模式' : '运行模式'" icon="i-lucide:activity" compact-value :value="modeLabel(overview.readiness.mode)" :value-tone="modeType(overview.readiness.mode)" />
+              <MrrMetricCard :label="overviewFailed ? '上次运行模式' : '运行模式'" icon="i-lucide:activity" compact-value :value="modeLabel(overview.readiness.mode)" :value-tone="overviewFailed ? undefined : modeType(overview.readiness.mode)" />
               <MrrMetricCard
                 :label="overviewFailed ? '上次待处理检查' : '待处理检查'"
                 icon="i-lucide:clipboard-check"
@@ -770,7 +769,7 @@ onMounted(() => loadTab(activeTab.value))
                 label="近 24 小时 5xx"
                 icon="i-lucide:triangle-alert"
                 :value="overview.recentServerErrorsAvailable ? formatNumber(overview.recentServerErrors) : '不可用'"
-                :value-tone="overview.recentServerErrorsAvailable && overview.recentServerErrors > 0 ? 'danger' : undefined"
+                :value-tone="!overviewFailed && overview.recentServerErrorsAvailable && overview.recentServerErrors > 0 ? 'danger' : undefined"
                 :action-label="canViewLogs ? '查看日志' : undefined"
                 @activate="navigate('/logs')"
               />
@@ -807,19 +806,14 @@ onMounted(() => loadTab(activeTab.value))
                 </MrrSectionCard>
 
                 <MrrSectionCard title="后端运行">
-                  <el-descriptions :column="1" size="small">
-                    <el-descriptions-item label="应用版本">
-                      {{ overview.runtime.applicationVersion || '未知' }}
-                    </el-descriptions-item>
-                    <el-descriptions-item label="启动时间">
-                      {{ formatTime(overview.runtime.startedAt) }}
-                    </el-descriptions-item>
-                    <el-descriptions-item label="运行时长">
-                      {{ formatDurationSeconds(overview.runtime.uptimeMs == null ? undefined : overview.runtime.uptimeMs / 1000) }}
-                    </el-descriptions-item>
-                  </el-descriptions>
-                  <p>JVM 堆内存 {{ formatFileSize(overview.runtime.heapUsedBytes) }} / {{ overview.runtime.heapMaxBytes > 0 ? formatFileSize(overview.runtime.heapMaxBytes) : '上限未知' }}</p>
-                  <el-progress v-if="overview.runtime.heapMaxBytes > 0" aria-label="JVM 堆内存使用率" :percentage="heapUsage" />
+                  <dl class="runtime-facts">
+                    <dt>应用版本</dt><dd>{{ overview.runtime.applicationVersion || '未知' }}</dd>
+                    <dt>启动时间</dt><dd>{{ formatTime(overview.runtime.startedAt) }}</dd>
+                    <dt>运行时长</dt><dd>{{ formatDurationSeconds(overview.runtime.uptimeMs == null ? undefined : overview.runtime.uptimeMs / 1000) }}</dd>
+
+                    <dt>JVM 堆内存</dt><dd>{{ overview.runtime.heapUsedBytes == null || overview.runtime.heapUsedBytes < 0 ? '未知' : formatFileSize(overview.runtime.heapUsedBytes) }} / {{ overview.runtime.heapMaxBytes > 0 ? formatFileSize(overview.runtime.heapMaxBytes) : '上限未知' }}</dd>
+                  </dl>
+                  <el-progress v-if="heapUsage != null" aria-label="JVM 堆内存使用率" :percentage="heapUsage" />
                 </MrrSectionCard>
               </div>
 
@@ -1197,7 +1191,7 @@ onMounted(() => loadTab(activeTab.value))
           </template>
         </el-alert>
         <section v-if="maintenance && readiness && !operationPending" class="mrr-metric-grid mrr-metric-grid--three section-card">
-          <MrrMetricCard icon="i-lucide:activity" label="有效模式" compact-value :value="modeLabel(readiness?.mode)" :value-tone="modeType(readiness?.mode)" />
+          <MrrMetricCard icon="i-lucide:activity" label="有效模式" compact-value :value="modeLabel(readiness?.mode)" :value-tone="overviewFailed ? undefined : modeType(readiness?.mode)" />
           <MrrMetricCard
             icon="i-lucide:shield-alert"
             label="自动降级"
@@ -1354,7 +1348,7 @@ onMounted(() => loadTab(activeTab.value))
 .investigation-grid .investigation-link:hover,
 .investigation-grid .investigation-link:focus-visible {
   background: var(--mrr-muted);
-  border-color: var(--mrr-border);
+  border-color: var(--el-color-primary);
 }
 
 .investigation-grid .investigation-link:focus-visible {
@@ -1389,6 +1383,32 @@ onMounted(() => loadTab(activeTab.value))
 .investigation-region--stack {
   display: grid;
   gap: var(--mrr-space-4);
+}
+
+.runtime-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--mrr-space-3);
+  margin: 0 0 var(--mrr-space-3);
+  font-size: var(--mrr-font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.runtime-facts dd {
+  margin: 0;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.snapshot-times,
+.runtime-facts dt {
+  color: var(--el-text-color-secondary);
+  font-size: var(--mrr-font-size-sm);
+}
+
+.snapshot-times strong {
+  color: var(--el-text-color-regular);
+  margin-inline-end: auto;
 }
 
 .snapshot-times,

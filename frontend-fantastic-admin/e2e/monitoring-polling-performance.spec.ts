@@ -28,7 +28,8 @@ test('监控仅在可见的活动路由轮询，返回后尊重手动暂停', as
       reads++
       await slowOverview
     }
-    const data = new URL(route.request().url()).pathname.endsWith('/issues') ? [] : {}
+    const path = new URL(route.request().url()).pathname
+    const data = path.endsWith('/summary') ? { enabled: true, running: false, latestRun: { id: 12, status: 'SUCCESS' }, checks: [] } : path.endsWith('/issues') ? [] : {}
     await route.fulfill({ json: { code: 200, data } })
   })
   await page.clock.install()

@@ -275,8 +275,8 @@ function methodTagType(method: string) {
 </script>
 
 <template>
-  <MrrPageShell>
-    <MrrPageHeader title="日志管理" description="按请求 ID、真实 URI、接口模板、业务参数、用户、IP、状态码和时间范围追溯接口访问。">
+  <MrrPageShell compact>
+    <MrrPageHeader title="日志管理" description="按请求 ID、接口、用户和时间追溯访问记录。">
       <!-- 自动刷新说明放 #meta（DESIGN.md §3.3），与运行错误中心一致；原来与刷新按钮挤在操作区，窄屏下把按钮推出页头。 -->
       <template #meta>
         <span class="auto-refresh-note" aria-live="polite">每 30 秒自动刷新<template v-if="lastRefreshedAt"> · 上次 {{ lastRefreshedAt }}</template></span>
@@ -292,13 +292,13 @@ function methodTagType(method: string) {
     <MrrDataTablePanel title="日志记录" :loading="loading" :result-key="resultVersion">
       <template #filters>
         <el-form label-position="top" @submit.prevent>
-          <MrrFilterBar embedded :focus-ring="false" :advanced-count="advancedCount" :applied-advanced-count="appliedAdvancedCount" :advanced-dirty="advancedDirty">
+          <MrrFilterBar class="log-filter-bar" embedded :focus-ring="false" :advanced-count="advancedCount" :applied-advanced-count="appliedAdvancedCount" :advanced-dirty="advancedDirty">
             <el-form-item class="mrr-filter-field--keyword" label="关键字" for="logs-keyword">
               <el-input
                 id="logs-keyword"
                 v-model="query.keyword"
                 clearable
-                placeholder="Request ID / URI / 参数 / 审计目标"
+                placeholder="请求 ID、URI 等"
                 @keydown.enter="handleFilterEnter"
               />
             </el-form-item>
@@ -482,6 +482,19 @@ function methodTagType(method: string) {
 </template>
 
 <style scoped>
+@media (min-width: 1280px) {
+  .log-filter-bar :deep(.el-form-item.mrr-filter-field--keyword) {
+    flex: 1 1 148px;
+    width: 148px;
+  }
+
+  .log-filter-bar :deep(.mrr-filter-bar__row .el-form-item.mrr-filter-field--datetime) {
+    flex: 2 1 360px;
+    width: 360px;
+    max-width: 460px;
+  }
+}
+
 .auto-refresh-note {
   font-variant-numeric: tabular-nums;
 }

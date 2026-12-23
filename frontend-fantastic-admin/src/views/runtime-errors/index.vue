@@ -162,8 +162,25 @@ function rangeStart(range: string) {
   return undefined
 }
 
+const applied = ref<{ module: string, level: string }>()
+const listStale = ref(false)
 const { clearResults, query, list, total, loadedRowOffset, loading, resultVersion, pageNum: page, pageSize: size, loadData, handleSearch, handlePageChange, handleSizeChange } = useCrudList<SystemErrorEvent, typeof defaultQuery>({
-  session: { resetQuery: defaultQuery, key: () => userStore.token, allowed: () => canReadErrors.value, onReset: () => { resetOverview(); lastRefreshedAt.value = null; error.value = ''; linkedRequestId.value = ''; moduleGeneration++; moduleOptions.value = []; closeDetail() } },
+  session: {
+    resetQuery: defaultQuery,
+    key: () => userStore.token,
+    allowed: () => canReadErrors.value,
+    onReset: () => {
+      resetOverview()
+      applied.value = undefined
+      listStale.value = false
+      lastRefreshedAt.value = null
+      error.value = ''
+      linkedRequestId.value = ''
+      moduleGeneration++
+      moduleOptions.value = []
+      closeDetail()
+    },
+  },
   defaultQuery: { ...defaultQuery, keyword: linkedRequestId.value },
   fetchApi: async ({ page, size, keyword, level, module, range }, { isCurrent, silent, signal }) => {
     void loadOverview()
@@ -178,6 +195,8 @@ const { clearResults, query, list, total, loadedRowOffset, loading, resultVersio
       }, userStore.token, { signal, silent })
       if (isCurrent()) {
         error.value = ''
+        listStale.value = false
+        applied.value = { module: module.trim(), level }
         lastRefreshedAt.value = new Date()
       }
       return pageResult
@@ -188,6 +207,7 @@ const { clearResults, query, list, total, loadedRowOffset, loading, resultVersio
         error.value = exception instanceof Error ? exception.message : '访问权限不足，请重试'
         return undefined
       }
+      if (isCurrent()) { listStale.value = silent && !!lastRefreshedAt.value && !error.value }
       if (isCurrent() && !silent) {
         error.value = exception instanceof Error ? exception.message : '加载运行错误失败'
       }
@@ -197,7 +217,9 @@ const { clearResults, query, list, total, loadedRowOffset, loading, resultVersio
 })
 
 // 高级筛选只收模块与级别；计数表示「填了几项」，不代表已提交。
-const advancedCount = computed(() => [query.module, query.level].filter(Boolean).length)
+const advancedCount = computed(() => [query.module.trim(), query.level].filter(Boolean).length)
+const appliedFilters = computed(() => [applied.value?.module, applied.value?.level].filter(Boolean))
+const advancedDirty = computed(() => !!applied.value && (query.module.trim() !== applied.value.module || query.level !== applied.value.level))
 
 async function loadOverview() {
   if (!canReadErrors.value || route.path !== '/runtime-errors') { return }
@@ -340,14 +362,14 @@ function openAccessLog(requestId?: string) {
 
 /** 指标卡点击即按级别套用筛选；再点同卡视为取消。 */
 function applyLevelFilter(level: string) {
-  query.level = query.level === level ? '' : level
+  query.level = applied.value?.level === level ? '' : level
   handleSearch()
 }
 
 /** 表格里的模块名点击即按该模块筛选，再点同值取消。 */
 function filterByModule(module?: string) {
   if (!module) { return }
-  query.module = query.module.trim() === module ? '' : module
+  query.module = applied.value?.module === module ? '' : module
   handleSearch()
 }
 
@@ -368,7 +390,7 @@ function levelTone(level: string) {
 </script>
 
 <template>
-  <MrrPageShell class="runtime-errors-page">
+  <MrrPageShell compact class="runtime-errors-page">
     <MrrPageHeader
       title="运行错误中心"
       description="集中查看后端 WARN / ERROR，按指纹合并重复事件，并通过错误编号、Request ID 关联接口访问日志。"
@@ -385,11 +407,12 @@ function levelTone(level: string) {
     </MrrPageHeader>
 
     <section class="mrr-metric-grid mrr-metric-grid--four mrr-metric-grid--mobile-compact" :aria-busy="overviewLoading" aria-label="运行错误概览">
-      <MrrMetricCard icon="i-lucide:circle-x" label="ERROR 错误组" :value="overviewValue(overview.errorGroups)" value-tone="danger" action-label="点击仅看 ERROR 错误组" @activate="applyLevelFilter('ERROR')" />
-      <MrrMetricCard icon="i-lucide:triangle-alert" label="WARN 错误组" :value="overviewValue(overview.warnGroups)" value-tone="warning" action-label="点击仅看 WARN 错误组" @activate="applyLevelFilter('WARN')" />
+      <MrrMetricCard icon="i-lucide:circle-x" label="ERROR 错误组" :value="overviewValue(overview.errorGroups)" :tone="overviewReady && overview.errorGroups > 0 ? 'danger' : 'slate'" :value-tone="overviewReady && overview.errorGroups > 0 ? 'danger' : undefined" action-label="点击仅看 ERROR 错误组" @activate="applyLevelFilter('ERROR')" />
+      <MrrMetricCard icon="i-lucide:triangle-alert" label="WARN 错误组" :value="overviewValue(overview.warnGroups)" :tone="overviewReady && overview.warnGroups > 0 ? 'warning' : 'slate'" :value-tone="overviewReady && overview.warnGroups > 0 ? 'warning' : undefined" action-label="点击仅看 WARN 错误组" @activate="applyLevelFilter('WARN')" />
       <MrrMetricCard icon="i-lucide:activity" label="近24小时活跃错误组" :value="overviewValue(overview.recentOccurrences)" note="按最后发生时间统计" />
       <MrrMetricCard icon="i-lucide:layers" label="累计错误组" :value="overviewValue(overview.totalGroups)" :note="overviewReady ? `累计 ${overview.totalOccurrences} 次` : undefined" action-label="点击查看全部错误组" @activate="resetFilters" />
     </section>
+    <div v-if="listStale" class="overview-status" role="status">列表自动刷新失败，显示上次成功的数据。</div>
     <div v-if="overviewError" class="overview-status">
       <span role="status">{{ overviewReady ? '概览刷新失败，显示上次成功的数据。' : '概览加载失败，不影响错误列表。' }}</span>
       <el-button size="small" :loading="overviewLoading" @click="loadOverview">重试概览</el-button>
@@ -402,7 +425,7 @@ function levelTone(level: string) {
           标签说明这是什么条件，placeholder 只补充格式或示例（DESIGN.md §4.3）——下拉选中后
           占位文字会消失，没有常驻标签就看不出当前是哪个条件。
         -->
-        <MrrFilterBar embedded :focus-ring="false" :advanced-count="advancedCount">
+        <MrrFilterBar embedded :focus-ring="false" :advanced-count="advancedCount" :applied-advanced-count="appliedFilters.length" :advanced-dirty="advancedDirty">
           <div class="runtime-errors-filter__field runtime-errors-filter__keyword mrr-filter-field--keyword">
             <el-input
               id="runtime-errors-keyword"
@@ -426,6 +449,9 @@ function levelTone(level: string) {
             </el-select>
           </div>
           <!-- 模块与级别是低频条件，收进折叠区；折叠区不清值、不提交。 -->
+          <template #summary>
+            <span v-if="appliedFilters.length"> · {{ appliedFilters.join(' · ') }}</span>
+          </template>
           <template #advanced>
             <div class="runtime-errors-filter__field runtime-errors-filter__select">
               <el-select
@@ -491,6 +517,14 @@ function levelTone(level: string) {
             </el-button>
           </template>
         </el-table-column>
+        <el-table-column prop="occurrenceCount" label="次数" width="90" align="right" />
+        <el-table-column prop="recent24hCount" label="近24h" width="90" align="right">
+          <template #default="{ row }">
+            <span :class="{ 'recent-hot': (row.recent24hCount ?? 0) >= 10 }" :title="row.recent24hCount == null ? '尚未统计' : `最近 24 小时发生 ${row.recent24hCount} 次（最多统计最近 50 次）`">
+              {{ row.recent24hCount ?? '—' }}
+            </span>
+          </template>
+        </el-table-column>
         <el-table-column label="错误摘要" min-width="300" show-overflow-tooltip>
           <template #default="{ row }">
             <span>{{ summaryDisplay(row as SystemErrorEvent) }}</span>
@@ -498,14 +532,6 @@ function levelTone(level: string) {
         </el-table-column>
         <el-table-column prop="requestId" label="Request ID" width="176" show-overflow-tooltip>
           <template #default="{ row }"><span class="detail-code runtime-errors__id">{{ row.requestId || '-' }}</span></template>
-        </el-table-column>
-        <el-table-column prop="occurrenceCount" label="次数" width="90" align="right" />
-        <el-table-column prop="recent24hCount" label="近24h" width="90" align="right">
-          <template #default="{ row }">
-            <span :class="{ 'recent-hot': (row.recent24hCount ?? 0) >= 10 }" :title="`最近 24 小时发生 ${row.recent24hCount ?? 0} 次（最多统计最近 50 次）`">
-              {{ row.recent24hCount ?? 0 }}
-            </span>
-          </template>
         </el-table-column>
         <el-table-column label="操作" :width="detailActionColumnWidth" fixed="right" align="center">
           <template #default="{ row }">
@@ -571,6 +597,13 @@ function levelTone(level: string) {
 
 <style scoped>
 /* stylelint-disable order/properties-order, declaration-property-value-keyword-no-deprecated, media-feature-range-notation */
+@media (max-width: 600px) {
+  .runtime-errors-filter__select {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+}
+
 .detail-links {
   display: flex;
   flex-wrap: wrap;

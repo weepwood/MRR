@@ -61,3 +61,18 @@ test('游标结果刷新期间保留上一页，首次查询使用独立骨架',
     release?.()
   }
 })
+
+test('授权目录可翻到最后一张表，返回清除结果并保留目录页', async ({ page }) => {
+  const data = Array.from({ length: 9 }, (_, i) => ({ label: `合成表${i}`, tableKey: i === 8 ? 'scan' : `table_${i}`, estimatedRows: 64, estimated: false }))
+  await page.route('**/api/v1/system/database/browse/tables', route => route.fulfill({ json: { code: 200, data } }))
+  await page.goto('/database-browse')
+  const directory = page.getByRole('region', { name: '已授权数据表' })
+  await directory.getByRole('button', { name: '下一页', exact: true }).click()
+  const last = directory.getByRole('button', { name: '浏览合成表8' })
+  await last.press('Enter')
+  await expect(page.locator('.result-table')).toBeVisible()
+  await page.getByRole('button', { name: '返回目录' }).click()
+  await expect(last).toBeFocused()
+  await expect(page.locator('.result-table')).toHaveCount(0)
+  await expect(directory.getByRole('button', { name: '下一页', exact: true })).toBeDisabled()
+})

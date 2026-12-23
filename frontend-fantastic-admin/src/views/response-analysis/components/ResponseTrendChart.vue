@@ -9,6 +9,7 @@ defineOptions({ name: 'ResponseTrendChart' })
 
 const props = defineProps<{
   data: ResponseMetricTrendPoint[]
+  clientSamples?: number
 }>()
 
 const visiblePoints = ref(16)
@@ -17,9 +18,10 @@ const requestHeatmap = computed<MrrRequestHeatmapItem[]>(() => props.data.map(it
   date: formatDateKey(item.bucket),
   total: item.requestCount ?? 0,
   error: item.errorCount ?? 0,
-  avgClientDurationMs: item.avgClientDurationMs ?? 0,
-  avgServerDurationMs: item.avgServerDurationMs ?? 0,
+  avgClientDurationMs: props.clientSamples === 0 ? undefined : item.avgClientDurationMs,
+  avgServerDurationMs: item.avgServerDurationMs,
 })))
+const totalRequests = computed(() => props.data.reduce((sum, item) => sum + (item.requestCount ?? 0), 0))
 const durationSeries = computed<MrrLineSeries[]>(() => [
   {
     name: '客户端耗时',
@@ -35,24 +37,25 @@ const durationSeries = computed<MrrLineSeries[]>(() => [
     smooth: false,
     dashed: true,
   },
-])
+].filter((_, index) => index === 0 ? props.clientSamples !== 0 : totalRequests.value > 0))
 
 const peakRequests = computed(() => Math.max(0, ...props.data.map(item => item.requestCount ?? 0)))
-const totalRequests = computed(() => props.data.reduce((sum, item) => sum + (item.requestCount ?? 0), 0))
 const totalErrors = computed(() => props.data.reduce((sum, item) => sum + (item.errorCount ?? 0), 0))
-const overallErrorRate = computed(() => totalRequests.value > 0 ? totalErrors.value / totalRequests.value * 100 : 0)
-const averageClientDuration = computed(() => average(props.data.map(item => item.avgClientDurationMs ?? 0)))
-const averageServerDuration = computed(() => average(props.data.map(item => item.avgServerDurationMs ?? 0)))
+const overallErrorRate = computed(() => totalRequests.value > 0 ? totalErrors.value / totalRequests.value * 100 : undefined)
+const averageClientDuration = computed(() => props.clientSamples === 0 ? undefined : average(props.data.map(item => item.avgClientDurationMs)))
+const averageServerDuration = computed(() => average(props.data.filter(item => item.requestCount > 0).map(item => item.avgServerDurationMs)))
 
 function average(values: number[]) {
-  return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0
+  const valid = values.filter(value => Number.isFinite(value) && value >= 0)
+  return valid.length ? valid.reduce((sum, value) => sum + value, 0) / valid.length : undefined
 }
 
 function formatNumber(value: number) {
   return value.toLocaleString('zh-CN', { maximumFractionDigits: 1 })
 }
 
-function formatDuration(value: number) {
+function formatDuration(value?: number) {
+  if (value == null) { return '—' }
   if (value >= 1000) {
     return `${(value / 1000).toLocaleString('zh-CN', { maximumFractionDigits: 1 })} s`
   }
@@ -76,7 +79,7 @@ function formatDateKey(bucket: string) {
       <div class="overview-item error-overview">
         <span>近一年错误请求</span>
         <strong>{{ formatNumber(totalErrors) }}</strong>
-        <i>{{ overallErrorRate.toFixed(2) }}%</i>
+        <i v-if="overallErrorRate != null">{{ overallErrorRate.toFixed(2) }}%</i>
       </div>
       <div class="overview-item client-overview">
         <span>客户端日均耗时</span>
@@ -297,8 +300,13 @@ function formatDateKey(bucket: string) {
     border-top: 0;
   }
 
+  .trend-range {
+    width: 100%;
+  }
+
   .section-heading {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .section-heading small {

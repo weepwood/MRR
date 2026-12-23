@@ -1,4 +1,3 @@
-import type { ShallowRef } from 'vue'
 import type {
   DailySystemAvailability,
   MinuteSystemAvailability,
@@ -6,7 +5,7 @@ import type {
   SystemStatusSummary,
 } from '@/api/modules/system-status'
 import dayjs from 'dayjs'
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   getDailySystemAvailability,
@@ -16,14 +15,10 @@ import {
 } from '@/api/modules/system-status'
 import useVisibleInterval from '@/utils/composables/useVisibleInterval'
 import { formatDurationSeconds as formatDuration } from '@/utils/display-format'
-import { buildEventRows, buildTimeline, eventTrackRange, minuteLabel } from './timeline'
+import { buildEventRows, buildTimeline } from './timeline'
 
-/** 公共状态页的数据读取、刷新节奏与时间轴交互。 */
-export function usePublicStatus(templateRefs: {
-  eventList: Readonly<ShallowRef<HTMLElement | null>>
-  trackRegion: Readonly<ShallowRef<HTMLElement | null>>
-}) {
-  const { eventList, trackRegion } = templateRefs
+/** 公共状态页的数据读取、刷新节奏与日期筛选。 */
+export function usePublicStatus() {
   const router = useRouter()
   const homeHref = router.resolve('/').href
   const demoStatus = import.meta.env.VITE_APP_MOCK === 'true' || import.meta.env.MODE === 'pages' || import.meta.env.MODE === 'mock'
@@ -36,13 +31,17 @@ export function usePublicStatus(templateRefs: {
   const loading = ref(true)
   const refreshing = ref(false)
   const summaryStale = ref(false)
+  const dailyStale = ref(false)
+  const incidentsStale = ref(false)
   const minuteStale = ref(false)
   const initialFailed = ref(false)
   const minuteLoading = ref(false)
   const minuteFailed = ref(false)
   const hoveredDay = ref<DailySystemAvailability>()
-  const focusedDay = ref<string>()
-  const tabDate = computed(() => focusedDay.value ?? selectedDate.value ?? daily.value.at(-1)?.date)
+  const tabDate = computed(() => {
+    const preferred = selectedDate.value
+    return daily.value.some(item => item.date === preferred) ? preferred : daily.value.at(-1)?.date
+  })
   const hasCoverage = computed(() => (summary.value?.monitoredSeconds ?? 0) > 0)
   const hintX = ref(0)
   const hintY = ref(0)
@@ -73,7 +72,6 @@ export function usePublicStatus(templateRefs: {
   const detailDate = computed(() => selectedDate.value ?? today.value)
   const timeline = computed(() => buildTimeline(detailDate.value, minutes.value))
   const stateLabels = { UP: '正常', DOWN: '异常', NO_DATA: '未采样' }
-  const tickMinutes = Array.from({ length: 25 }, (_, hour) => hour * 60)
   let minuteRequestVersion = 0
 
   function currentDate() {
@@ -99,76 +97,33 @@ export function usePublicStatus(templateRefs: {
     minuteLoading.value || minuteFailed.value ? [] : timeline.value.runs,
     filteredIncidents.value,
   ))
-  const anomalyCount = computed(() => timeline.value.runs.filter(run => run.status === 'DOWN').length)
-
-  type StatusEvent = ReturnType<typeof buildEventRows>[number]
-  const selectedEventKey = ref<string>()
-  const positionableEvents = computed(() => {
-    if (minuteFailed.value || minuteLoading.value) { return [] }
-    return eventRows.value.flatMap((row) => {
-      const range = row.source === 'sample' ? { start: row.start, end: row.end } : eventTrackRange(row.incident, detailDate.value)
-      return range ? [{ key: row.key, range }] : []
-    })
-  })
-  const selectedTrackEvent = computed(() => positionableEvents.value.find(event => event.key === selectedEventKey.value))
-  const selectedEventTitle = computed(() => {
-    const row = eventRows.value.find(item => item.key === selectedTrackEvent.value?.key)
-    if (!row) { return '' }
-    return row.source === 'record' ? row.incident.reason : `分钟采样异常 ${minuteLabel(row.start)}–${minuteLabel(row.end)}`
+  const outages = computed(() => timeline.value.runs.filter(run => run.status === 'DOWN'))
+  const lastSample = computed(() => timeline.value.runs.filter(run => run.status !== 'NO_DATA').at(-1))
+  const historyOpen = ref(false)
+  const eventGroups = computed(() => {
+    const groups = new Map<string, typeof eventRows.value>()
+    for (const row of eventRows.value) {
+      const date = selectedDate.value ?? (Number.isFinite(row.at) ? dayjs(row.at).format('YYYY-MM-DD') : '日期未知')
+      const rows = groups.get(date)
+      if (rows) { rows.push(row) }
+      else { groups.set(date, [row]) }
+    }
+    const dates = new Set(daily.value.map(item => item.date))
+    return Array.from(groups, ([date, rows]) => ({ date, rows, canOpen: !selectedDate.value && dates.has(date) }))
   })
 
-  function eventButton(key: string) {
-    return Array.from(eventList.value?.querySelectorAll<HTMLButtonElement>('button[data-event-key]') ?? [])
-      .find(button => button.dataset.eventKey === key)
-  }
-
-  function canLocate(row: StatusEvent) {
-    return positionableEvents.value.some(event => event.key === row.key)
-  }
-
-  function focusTrack() {
-    trackRegion.value?.focus({ preventScroll: true })
-    trackRegion.value?.scrollIntoView({ block: 'nearest' })
-  }
-
-  function selectTrackEvent(row: StatusEvent) {
-    if (!canLocate(row)) { return }
-    selectedEventKey.value = selectedEventKey.value === row.key ? undefined : row.key
-    if (selectedEventKey.value) { focusTrack() }
-  }
-
-  function revealSelectedEvent() {
-    eventButton(selectedEventKey.value ?? '')?.focus()
-  }
-
-  function selectRun(start: number, end: number) {
-    const matches = positionableEvents.value.filter(({ range }) => range.start < end && range.end > start)
-    const match = matches.find(event => event.key === selectedEventKey.value) ?? matches[0]
-    if (!match) { return }
-    selectedEventKey.value = match.key
-    revealSelectedEvent()
-  }
-
-  function eventDay(row: StatusEvent) {
-    if (row.source !== 'record' || !row.incident.startedAt) { return null }
-    const date = dayjs(row.incident.startedAt).format('YYYY-MM-DD')
-    return date !== detailDate.value && daily.value.some(item => item.date === date) ? date : null
-  }
-
-  async function revealEventDay(row: StatusEvent) {
-    if (row.source !== 'record') { return }
-    const date = eventDay(row)
-    if (!date) { return }
-    const nextVersion = minuteRequestVersion + 1
-    await selectDay(date)
-    if (selectedDate.value !== date || minuteRequestVersion !== nextVersion || minuteFailed.value) { return }
-    const current = eventRows.value.find(item => item.source === 'record' && item.incident === row.incident)
-    if (current && canLocate(current)) { selectedEventKey.value = current.key }
-    await nextTick()
-    focusTrack()
+  function revealEventDay(date: string) {
+    historyOpen.value = false
+    void selectDay(date)
   }
 
   const statusCopy = computed(() => {
+    if (summaryStale.value) {
+      return {
+        title: '暂时无法确认当前状态',
+        description: `上次检查结果为「${stateLabels[currentState.value]}」，请稍后刷新。`,
+      }
+    }
     if (currentState.value === 'UP') {
       return {
         title: '所有服务正常运行',
@@ -200,26 +155,30 @@ export function usePublicStatus(templateRefs: {
     return `当前状态已持续 ${formatDuration(Math.max(0, dayjs().diff(dayjs(since), 'second')))}`
   })
 
+  let historyDate = ''
+  async function refreshHistory() {
+    const date = currentDate()
+    const [days, events] = await Promise.allSettled([
+      getDailySystemAvailability(HISTORY_DAYS),
+      getSystemStatusIncidents(HISTORY_DAYS),
+    ])
+    dailyStale.value = days.status !== 'fulfilled' || !Array.isArray(days.value.data)
+    incidentsStale.value = events.status !== 'fulfilled' || !Array.isArray(events.value.data)
+    if (days.status === 'fulfilled' && Array.isArray(days.value.data)) {
+      historyDate = date
+      daily.value = days.value.data
+      if (hoveredDay.value) { hoveredDay.value = daily.value.find(day => day.date === hoveredDay.value?.date) }
+    }
+    if (events.status === 'fulfilled' && Array.isArray(events.value.data)) {
+      incidents.value = events.value.data
+    }
+  }
+
   async function loadAll() {
     loading.value = true
-    initialFailed.value = false
-    const date = currentDate()
-    summaryStale.value = false
     try {
-      const [summaryResponse, dailyResponse, minuteResponse, incidentResponse] = await Promise.all([
-        getSystemStatusSummary(HISTORY_DAYS),
-        getDailySystemAvailability(HISTORY_DAYS),
-        getMinuteSystemAvailability(date),
-        getSystemStatusIncidents(HISTORY_DAYS),
-      ])
-      summary.value = summaryResponse.data ?? null
-      daily.value = dailyResponse.data ?? []
-      minutes.value = minuteResponse.data ?? []
-      today.value = date
-      incidents.value = incidentResponse.data ?? []
-    }
-    catch {
-      initialFailed.value = true
+      await Promise.all([refreshSummary(), refreshHistory(), selectDay(null)])
+      initialFailed.value = !summary.value
     }
     finally {
       loading.value = false
@@ -237,7 +196,7 @@ export function usePublicStatus(templateRefs: {
     }
   }
 
-  async function refreshCurrentStatus() {
+  async function refreshCurrentStatus(manual = false) {
     if (loading.value || refreshing.value) {
       return
     }
@@ -247,10 +206,11 @@ export function usePublicStatus(templateRefs: {
     }
     refreshing.value = true
     try {
-      // 分区独立更新；两边都结束之前，手动刷新和轮询继续共用同一个忙碌状态。
+      // 自动刷新不覆盖正在查阅的历史日期。手动刷新同时校准日历和事件。
       await Promise.all([
         refreshSummary(),
-        selectedDate.value || minuteLoading.value ? undefined : selectDay(null, 'refresh'),
+        manual || dailyStale.value || incidentsStale.value || historyDate !== currentDate() ? refreshHistory() : undefined,
+        minuteLoading.value || (!manual && selectedDate.value) ? undefined : selectDay(selectedDate.value, 'refresh'),
       ])
     }
     finally {
@@ -273,21 +233,11 @@ export function usePublicStatus(templateRefs: {
     return `${item.date} · 可用率 ${availability} · 异常 ${downtimePercentage} · ${formatDuration(item.downtimeSeconds)}`
   }
 
-  function dailyCellStyle(item: DailySystemAvailability) {
-    if (item.status !== 'DOWN' || !item.monitoredSeconds) {
-      return undefined
-    }
-
-    const downtimeRatio = Math.min(1, item.downtimeSeconds / item.monitoredSeconds)
-    return { '--day-down-opacity': `${0.70 + downtimeRatio * 0.30}` }
-  }
-
   async function selectDay(date: string | null, mode: 'select' | 'refresh' = 'select') {
     const requested = date ?? currentDate()
-    // 只允许同日刷新沿用已有轨道。切日（包括跨午夜）失败时不能给旧轨道换日期。
-    const keepTrack = mode === 'refresh' && !minuteFailed.value && requested === detailDate.value
-    if (!keepTrack) {
-      selectedEventKey.value = undefined
+    // 只允许同日刷新沿用已有采样。切日（包括跨午夜）失败时不能给旧数据换日期。
+    const keepSamples = mode === 'refresh' && !minuteFailed.value && requested === detailDate.value
+    if (!keepSamples) {
       selectedDate.value = date
       if (!date) { today.value = requested }
       minuteLoading.value = true
@@ -298,18 +248,23 @@ export function usePublicStatus(templateRefs: {
     try {
       const response = await getMinuteSystemAvailability(requested)
       if (requestVersion !== minuteRequestVersion) { return }
-      minuteStale.value = keepTrack && response.data == null
-      if (!minuteStale.value) { minutes.value = response.data ?? [] }
+      if (!Array.isArray(response.data)) { throw new TypeError('分时记录不可用') }
+      minuteStale.value = false
+      minutes.value = response.data
     }
     catch {
       if (requestVersion !== minuteRequestVersion) { return }
-      minuteStale.value = keepTrack
-      minuteFailed.value = !keepTrack
+      minuteStale.value = keepSamples
+      minuteFailed.value = !keepSamples
     }
     finally {
       if (requestVersion === minuteRequestVersion) { minuteLoading.value = false }
     }
   }
+
+  const dayIndex = computed(() => daily.value.findIndex(item => item.date === detailDate.value))
+  const previousDay = computed(() => daily.value[dayIndex.value - 1]?.date)
+  const nextDay = computed(() => dayIndex.value < 0 ? undefined : daily.value[dayIndex.value + 1]?.date)
 
   function moveDay(event: KeyboardEvent, index: number) {
     const track = (event.currentTarget as HTMLElement).parentElement
@@ -346,6 +301,10 @@ export function usePublicStatus(templateRefs: {
     loading,
     refreshing,
     summaryStale,
+    dailyStale,
+    incidentsStale,
+    previousDay,
+    nextDay,
     minuteStale,
     initialFailed,
     minuteLoading,
@@ -360,26 +319,17 @@ export function usePublicStatus(templateRefs: {
     dismissDay,
     detailDate,
     timeline,
-    stateLabels,
-    tickMinutes,
     currentState,
-    eventRows,
-    anomalyCount,
-    selectedEventKey,
-    selectedTrackEvent,
-    selectedEventTitle,
-    canLocate,
-    selectTrackEvent,
-    revealSelectedEvent,
-    selectRun,
-    eventDay,
+    eventGroups,
+    outages,
+    lastSample,
+    historyOpen,
     revealEventDay,
     statusCopy,
     uptimeText,
     currentDurationText,
     formatDateTime,
     dailyTitle,
-    dailyCellStyle,
     selectDay,
     moveDay,
     refreshCurrentStatus,

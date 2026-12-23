@@ -18,6 +18,7 @@ import {
   getSystemMemory,
   getSystemRuntime,
 } from '@/api/modules/system'
+import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
@@ -72,10 +73,22 @@ const qualityIssues = ref<DataQualityIssue[]>([])
 const sampledRunId = ref<number>()
 const currentSamples = ref<CurrentResourceSample[]>([])
 const userStore = useUserStore()
-watch(() => userStore.sessionEpoch, () => { currentSamples.value = [] }, { flush: 'sync' })
+watch(() => userStore.sessionEpoch, () => {
+  currentSamples.value = []
+  healthStatus.value = {}
+  runtimeInfo.value = {}
+  memoryInfo.value = { heap: {}, nonHeap: {} }
+  systemInfo.value = { application: {}, jvm: {}, operatingSystem: {} }
+  databaseOverview.value = emptyDatabase()
+  qualitySummary.value = { enabled: true, running: false, latestRun: null, checks: [] }
+  failedSections.value = []
+  lastRefresh.value = ''
+  for (const key of Object.keys(sectionRefreshedAt)) { delete sectionRefreshedAt[key] }
+}, { flush: 'sync' })
+const canRunQualityCheck = computed(() => hasPermission('system:manage') && hasPermission('system:read'))
 const canReadQualitySamples = computed(() => hasPermission('record:read') && hasPermission('system:read'))
 let sampleAccessVersion = 0
-watch([() => useUserStore().token, canReadQualitySamples], () => {
+watch([() => userStore.sessionEpoch, () => userStore.token, canReadQualitySamples], () => {
   ++sampleAccessVersion
   sampledRunId.value = undefined
   qualityIssues.value = []
@@ -135,24 +148,36 @@ const criticalTone = computed<MetricTone>(() => {
 // 手动检查会先替换摘要再读取明细；明细失败时，旧批次仍可查看但不能作为本次跳转目标。
 const samplesStale = computed(() => hasStaleData('数据质量摘要', '数据质量明细') || sampledRunId.value !== latestRun.value?.id)
 const checking = computed(() => qualityRunning.value || qualitySummary.value.running)
+const qualityState = computed(() => {
+  if (!qualityReady.value) { return '待获取' }
+  if (checking.value) { return 'RUNNING' }
+  return latestRun.value?.status || '尚未检查'
+})
+const emptySamples = computed(() => {
+  if (checking.value) { return '正在检查，请稍后查看样本' }
+  if (samplesStale.value) { return '最新样本暂不可用' }
+  if (!latestRun.value) { return '完成首次检查后可查看异常样本' }
+  return latestRun.value.status === 'SUCCESS' ? '没有异常样本' : '本次检查尚无可用样本'
+})
 const firstCriticalIndex = computed(() => {
-  if (!canReadQualitySamples.value || !issuesReady.value || samplesStale.value || checking.value) { return -1 }
+  if (!canReadQualitySamples.value || !issuesReady.value || samplesStale.value || checking.value || latestRun.value?.status !== 'SUCCESS') { return -1 }
   return qualityIssues.value.findIndex(issue => issue.severity === 'CRITICAL')
 })
 const samplesDescription = computed(() => {
   const scope = '最多显示最近 100 条'
   if (!canReadQualitySamples.value || !issuesReady.value) { return scope }
   if (checking.value) { return `${scope} · 正在检查` }
-  if (samplesStale.value) { return `${scope} · 以下为上次读取的样本` }
+  if (samplesStale.value) { return qualityIssues.value.length ? `${scope} · 以下为上次读取的样本` : scope }
   if (firstCriticalIndex.value >= 0) { return scope }
   if (latestRun.value === null) { return `${scope} · 尚未执行检查` }
+  if (latestRun.value?.status !== 'SUCCESS') { return `${scope} · 检查未成功完成` }
   if (criticalIssues.value === 0 && latestRun.value?.status === 'SUCCESS') { return `${scope} · 本次检查严重异常为 0` }
   if (criticalIssues.value == null) { return `${scope} · 严重异常总数未知` }
   return `${scope} · 当前样本未包含严重异常`
 })
 
 const qualityNote = computed(() => {
-  if (qualitySummary.value.running) { return '检查中' }
+  if (checking.value) { return '检查中' }
   if (latestRun.value?.completed_at) { return `最近检查 ${formatDate(latestRun.value.completed_at)}` }
   if (latestRun.value) { return '尚未完成检查' }
   return qualityReady.value ? '尚未执行检查' : '尚未取得检查结果'
@@ -234,16 +259,26 @@ function statusTone(status?: string) {
   return 'danger'
 }
 
+async function readQualitySamples(runId?: number) {
+  if (!runId || !Number.isSafeInteger(runId) || runId < 1) { throw new Error('缺少检查批次') }
+  const response = await getDataQualityIssues(100, runId)
+  if (!Array.isArray(response.data)) { throw new Error('未取得检查明细') }
+  return { data: response.data }
+}
+
 let firstSnapshot = true
 async function fetchMonitoringSnapshot() {
   const currentSession = userStore.sessionEpoch
   const currentSampleAccess = sampleAccessVersion
   const summaryRequest = getDataQualitySummary()
   const sampleRequest = canReadQualitySamples.value
-    ? summaryRequest.then(
-        response => response.data?.latestRun === null ? { data: [] as DataQualityIssue[] } : getDataQualityIssues(100, response.data?.latestRun?.id),
-        () => getDataQualityIssues(100),
-      )
+    ? summaryRequest.then(({ data }) => {
+        if (!data || currentSession !== userStore.sessionEpoch || currentSampleAccess !== sampleAccessVersion || !canReadQualitySamples.value) {
+          throw new Error('无法确认样本范围')
+        }
+        if (data.latestRun === null) { return { data: [] as DataQualityIssue[] } }
+        return readQualitySamples(data.latestRun?.id)
+      })
     : Promise.resolve({ data: [] as DataQualityIssue[] })
   const results = await Promise.allSettled([
     getSystemHealth(),
@@ -254,6 +289,7 @@ async function fetchMonitoringSnapshot() {
     summaryRequest,
     sampleRequest,
   ])
+  if (currentSession !== userStore.sessionEpoch || !userStore.isSessionVerified) { return }
   const [healthRes, runtimeRes, memoryRes, infoRes, databaseRes, qualityRes, issuesRes] = results
 
   if (firstSnapshot) {
@@ -290,15 +326,13 @@ async function fetchMonitoringSnapshot() {
   const labels = ['健康状态', '运行时间', '内存', '系统信息', '数据库概览', '数据质量摘要', '数据质量明细']
   // 同一轮刷新只取一次当前时间，避免秒边界跨越导致分区时间差 1 秒。
   const now = new Date()
-  if (currentSession === userStore.sessionEpoch && userStore.isSessionVerified) {
-    currentSamples.value = recordCurrentSample(currentSamples.value, {
-      at: now.getTime(),
-      load: infoRes.status === 'fulfilled' ? nonNegativeMetric(infoRes.value.data?.operatingSystem?.systemLoadAverage) : null,
-      heap: memoryRes.status === 'fulfilled' ? nonNegativeMetric(memoryRes.value.data?.usagePercent, true) : null,
-      connections: databaseRes.status === 'fulfilled' ? nonNegativeMetric(databaseRes.value.data?.connections?.total) : null,
-      databaseBytes: databaseRes.status === 'fulfilled' ? nonNegativeMetric(databaseRes.value.data?.database?.size_bytes) : null,
-    })
-  }
+  currentSamples.value = recordCurrentSample(currentSamples.value, {
+    at: now.getTime(),
+    load: infoRes.status === 'fulfilled' ? nonNegativeMetric(infoRes.value.data?.operatingSystem?.systemLoadAverage) : null,
+    heap: memoryRes.status === 'fulfilled' ? nonNegativeMetric(memoryRes.value.data?.usagePercent, true) : null,
+    connections: databaseRes.status === 'fulfilled' ? nonNegativeMetric(databaseRes.value.data?.connections?.total) : null,
+    databaseBytes: databaseRes.status === 'fulfilled' ? nonNegativeMetric(databaseRes.value.data?.database?.size_bytes) : null,
+  })
   labels.forEach((label, index) => {
     const result = results[index]
     if ((index !== 6 || (currentSampleAccess === sampleAccessVersion && canReadQualitySamples.value && qualityRes.status === 'fulfilled')) && result?.status === 'fulfilled' && result.value.data != null) {
@@ -316,6 +350,7 @@ async function fetchMonitoringSnapshot() {
 
 let refreshInFlight: Promise<void> | undefined
 function loadAll(showLoading = true) {
+  if (qualityRunning.value) { return }
   if (showLoading) {
     loading.value = true
   }
@@ -333,31 +368,44 @@ function markQualitySectionFresh(section: '数据质量摘要' | '数据质量�
 }
 
 async function runQualityCheck() {
+  if (checking.value || !canRunQualityCheck.value) { return }
+  let section = '数据质量摘要'
   const currentSampleAccess = sampleAccessVersion
   const currentSession = userStore.sessionEpoch
   const stillCurrent = () => currentSampleAccess === sampleAccessVersion && currentSession === userStore.sessionEpoch && userStore.isSessionVerified
   qualityRunning.value = true
   try {
+    await refreshInFlight
+    if (!stillCurrent() || qualitySummary.value.running || !canRunQualityCheck.value) { return }
     const response = await runDataQualityChecks()
-    if (!stillCurrent() || !hasPermission('system:read')) { return }
-    if (response.data != null) {
-      qualitySummary.value = response.data
-      markQualitySectionFresh('数据质量摘要')
+    if (!stillCurrent() || !canRunQualityCheck.value) { return }
+    if (!response.data) { throw new Error('未取得数据质量检查结果') }
+    qualitySummary.value = response.data
+    markQualitySectionFresh('数据质量摘要')
+    const run = response.data.latestRun
+    if (response.data.running || run?.status === 'RUNNING') {
+      ElMessage.info('数据质量检查正在进行中')
+      return
+    }
+    if (run?.status !== 'SUCCESS') {
+      ElMessage.warning('数据质量检查未成功完成')
+      return
     }
     if (canReadQualitySamples.value) {
-      const runId = response.data?.latestRun?.id
-      const issues = await getDataQualityIssues(100, runId)
+      section = '数据质量明细'
+      const runId = run.id
+      const issues = await readQualitySamples(runId)
       if (!stillCurrent() || !canReadQualitySamples.value || runId !== latestRun.value?.id) { return }
-      if (response.data != null && issues.data != null) {
-        sampledRunId.value = runId
-        qualityIssues.value = issues.data
-        markQualitySectionFresh('数据质量明细')
-      }
+      sampledRunId.value = runId
+      qualityIssues.value = issues.data
+      markQualitySectionFresh('数据质量明细')
     }
     ElMessage.success('数据质量检查已完成')
   }
   catch (error: unknown) {
-    if (currentSampleAccess === sampleAccessVersion && isSessionAccessDenied(error)) {
+    if (!stillCurrent()) { return }
+    if (!failedSections.value.includes(section)) { failedSections.value.push(section) }
+    if (isSessionAccessDenied(error)) {
       qualityIssues.value = []
       delete sectionRefreshedAt['数据质量明细']
     }
@@ -440,7 +488,7 @@ onUnmounted(pause)
 </script>
 
 <template>
-  <MrrPageShell class="monitoring-page" :data-layout="layout">
+  <MrrPageShell compact class="monitoring-page" :data-layout="layout">
     <MrrPageHeader
       title="系统与数据库监控"
       :description="refreshDescription"
@@ -452,7 +500,7 @@ onUnmounted(pause)
         <el-button @click="autoRefresh = !autoRefresh">
           {{ autoRefresh ? '暂停刷新' : '恢复刷新' }}
         </el-button>
-        <el-button type="primary" :loading="loading" @click="loadAll()">
+        <el-button type="primary" :loading="loading" :disabled="qualityRunning" @click="loadAll()">
           立即刷新
         </el-button>
       </template>
@@ -562,15 +610,19 @@ onUnmounted(pause)
     <MrrSectionCard class="monitor-card" icon="i-lucide:clipboard-check" title="数据质量监控" description="最近一次检查结果 · 按批次汇总">
       <template #actions>
         <div class="quality-actions">
-          <MrrStatusTag :tone="statusTone(qualitySummary.running ? 'RUNNING' : latestRun?.status)" :label="qualitySummary.running ? 'RUNNING' : latestRun?.status || 'NOT_RUN'" />
-          <el-button type="primary" :loading="qualityRunning || qualitySummary.running" @click="runQualityCheck">
+          <MrrStatusTag :tone="statusTone(checking ? 'RUNNING' : latestRun?.status)" :label="qualityState" />
+          <el-button v-if="canRunQualityCheck" type="primary" :loading="checking" @click="runQualityCheck">
             立即检查
           </el-button>
         </div>
       </template>
 
+      <p v-if="qualityReady && qualitySummary.enabled === false" class="monitor-samples-note">
+        定时检查未启用{{ canRunQualityCheck ? '，可手动执行检查。' : '。' }}
+      </p>
       <AppLoading v-if="loading && !qualityReady" type="stats" :cols="4" />
       <AppError v-else-if="!qualityReady" size="compact" message="尚未取得数据质量摘要" @retry="loadAll()" />
+      <AppEmpty v-else-if="!latestRun && !qualitySummary.checks?.length" size="compact" icon="i-lucide:clipboard-check" :description="checking ? '正在执行数据质量检查' : '尚未执行数据质量检查'" />
       <template v-else>
         <div class="quality-summary mrr-stat-strip mrr-stat-strip--4">
           <div class="mrr-stat-tile">
@@ -610,7 +662,8 @@ onUnmounted(pause)
       <el-alert v-if="!canReadQualitySamples" title="查看异常样本需要病案读取权限" type="info" :closable="false" />
       <AppLoading v-else-if="loading && !issuesReady" type="table" :rows="4" />
       <AppError v-else-if="!issuesReady" size="compact" message="尚未取得异常样本" @retry="loadAll()" />
-      <el-table v-else :data="qualityIssues" stripe border max-height="460" empty-text="没有异常样本">
+      <AppEmpty v-else-if="!qualityIssues.length" size="compact" :description="emptySamples" />
+      <el-table v-else :data="qualityIssues" stripe border max-height="460">
         <el-table-column v-bind="tableSequenceColumn()" />
         <el-table-column prop="severity" label="级别" width="128" class-name="mrr-table-status-column">
           <template #default="scope">

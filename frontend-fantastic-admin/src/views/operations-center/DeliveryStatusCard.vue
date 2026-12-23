@@ -67,34 +67,73 @@ onMounted(refresh)
     </el-descriptions>
     <el-alert v-if="failed" :title="partition ? '刷新失败，以下为上次分区状态' : '未取得分区状态'" type="warning" :closable="false" show-icon />
     <AppLoading v-if="loading && !partition" type="text" :rows="3" />
-    <el-descriptions v-if="partition" :column="1" size="small">
-      <el-descriptions-item label="迁移阶段">
-        {{ partition.phase ? phaseLabels[partition.phase] || '未知' : '未知' }}
-      </el-descriptions-item>
-      <el-descriptions-item label="自动复制">
-        {{ state(partition.copyEnabled, '已开启', '已关闭') }}
-      </el-descriptions-item>
-      <el-descriptions-item label="分区数量">
-        {{ count(partition.partitionCount) }}
-      </el-descriptions-item>
-      <el-descriptions-item label="已复制行数">
-        {{ count(partition.rowsCopied) }}
-      </el-descriptions-item>
-      <el-descriptions-item label="剩余 ID 跨度（非行数）">
-        {{ count(partition.copyLag) }}
-      </el-descriptions-item>
-      <el-descriptions-item label="默认分区">
-        <MrrStatusTag :tone="partition.defaultPartitionHasRows === true ? 'warning' : 'info'" :label="state(partition.defaultPartitionHasRows, '有数据', '无数据')" />
-      </el-descriptions-item>
-      <el-descriptions-item label="切换后旧表">
-        {{ state(partition.legacyTablePresent, '仍保留', '不存在') }}
-      </el-descriptions-item>
-      <el-descriptions-item label="状态获取时间">
-        {{ fetchedAt ? formatDateTime(fetchedAt) : '未知' }}
-      </el-descriptions-item>
-      <el-descriptions-item label="迁移状态更新时间">
-        {{ partition.updatedAt ? formatDateTime(partition.updatedAt) : '未知' }}
-      </el-descriptions-item>
-    </el-descriptions>
+    <dl v-if="partition" class="partition-facts">
+      <div>
+        <dt>迁移阶段</dt>
+        <dd>{{ partition.phase ? phaseLabels[partition.phase] || '未知' : '未知' }}</dd>
+      </div>
+      <div>
+        <dt>自动复制</dt>
+        <dd>{{ state(partition.copyEnabled, '已开启', '已关闭') }}</dd>
+      </div>
+      <div>
+        <dt>分区数量</dt>
+        <dd>{{ count(partition.partitionCount) }}</dd>
+      </div>
+      <div>
+        <dt>已复制行数</dt>
+        <dd>{{ count(partition.rowsCopied) }}</dd>
+      </div>
+      <div>
+        <dt>剩余 ID 跨度（非行数）</dt>
+        <dd>{{ count(partition.copyLag) }}</dd>
+      </div>
+      <div>
+        <dt>默认分区</dt>
+        <dd><MrrStatusTag :tone="partition.defaultPartitionHasRows === true ? 'warning' : 'info'" :label="state(partition.defaultPartitionHasRows, '有数据', '无数据')" /></dd>
+      </div>
+      <div>
+        <dt>切换后旧表</dt>
+        <dd>{{ state(partition.legacyTablePresent, '仍保留', '不存在') }}</dd>
+      </div>
+      <div>
+        <dt>状态获取时间</dt>
+        <dd>{{ fetchedAt ? formatDateTime(fetchedAt) : '未知' }}</dd>
+      </div>
+      <div>
+        <dt>迁移状态更新时间</dt>
+        <dd>{{ partition.updatedAt ? formatDateTime(partition.updatedAt) : '未知' }}</dd>
+      </div>
+    </dl>
   </MrrSectionCard>
 </template>
+
+<style scoped>
+.partition-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 0 var(--mrr-space-5);
+  margin: var(--mrr-space-2) 0 0;
+  font-size: var(--mrr-font-size-sm);
+}
+
+.partition-facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  justify-content: space-between;
+  padding-block: var(--mrr-space-3);
+  border-top: 1px solid var(--mrr-border);
+}
+
+.partition-facts dt {
+  color: var(--el-text-color-secondary);
+}
+
+.partition-facts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+</style>

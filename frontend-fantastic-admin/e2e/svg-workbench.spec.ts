@@ -16,6 +16,8 @@ for (const [palette, theme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'lig
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: 900 })
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1)
+        // 侧栏收起与筛选栏换行会在视口变化后分帧完成。
+        await expect(art(variant)).toBeInViewport({ ratio: 1 })
         const box = (await art(variant).boundingBox())!
         expect(box.width).toBeGreaterThan(20)
         expect(box.x).toBeGreaterThanOrEqual(0)
@@ -74,6 +76,7 @@ test('存储读取失败与未配置不展示成功空目录插画', async ({ pa
   await page.route('**/api/v1/oss/browser?*', route => route.fulfill({ status: 403, json: { code: 403, message: '没有权限' } }))
   await page.goto('/oss-browser')
   await expect(page.locator('.browser-notice')).toBeVisible()
+  await expect(page.locator('.details-pane, .browser-footer')).toHaveCount(0)
   await expect(page.locator('svg[data-illustration]')).toHaveCount(0)
 })
 

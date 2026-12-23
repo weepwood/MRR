@@ -55,6 +55,13 @@ test('患者筛选只作用于患者列表，保留 Enter、重置和病案号',
     app: { enableMotion: false },
     layout: { enableMobileAdaptation: true },
   })))
+  const details: string[] = []
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname
+    if (/\/patients\/analytics\/(?:missing-idcard|multi-record-groups)$/.test(path)) {
+      details.push(path.split('/').at(-1)!)
+    }
+  })
   await page.goto('/patients')
   await expect(page.getByRole('heading', { name: '患者管理', level: 1 })).toBeVisible()
   // 视图切换位于页头右上角；页头不再提供刷新与数据导入导出按钮。
@@ -76,13 +83,17 @@ test('患者筛选只作用于患者列表，保留 Enter、重置和病案号',
   await result
   await expect(page.getByText('暂无患者记录')).toBeVisible()
   await expect(page.getByRole('region', { name: '患者表格' }).locator('.el-pagination')).toHaveCount(0)
+  await expect(detailSwitch).toContainText('多病案号分组（2）')
+  expect(details).toEqual([])
   await page.locator('.detail-view-switch').getByText(/身份证为空记录/).click()
   await expect(detailSwitch.getByRole('radio', { name: /身份证为空记录/ })).toBeChecked()
   await expect(filter).toBeHidden()
   await expect(page.getByRole('cell', { name: '00004217', exact: true })).toBeVisible()
+  expect(details).toEqual(['missing-idcard'])
   await page.locator('.detail-view-switch').getByText(/多病案号分组/).click()
   await expect(filter).toBeHidden()
   await expect(page.getByText('仅姓名相同', { exact: true })).toBeVisible()
+  expect(details).toEqual(['missing-idcard', 'multi-record-groups'])
   const multi = page.getByRole('group', { name: '多病案识别依据' })
   const suspected = multi.getByRole('switch', { name: '包含仅姓名相同的疑似分组' })
   await expect(multi).toBeVisible()

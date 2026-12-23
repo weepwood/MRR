@@ -8,6 +8,7 @@ import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import { formatNumber } from '@/utils/display-format'
+import { isSessionAccessDenied } from '@/utils/session-access-denied'
 
 defineOptions({ name: 'ResponseAnalysisSection' })
 
@@ -17,7 +18,17 @@ const ANALYSIS_DAYS = 365
 const loading = ref(false)
 const error = ref('')
 const hasLoaded = ref(false)
+const refreshedAt = ref('')
+const container = ref<HTMLElement>()
 const analysis = ref<ResponseMetricAnalysis | null>(null)
+const hasServerRequests = computed(() => (analysis.value?.overview.totalRequests ?? 0) > 0)
+const hasClientSamples = computed(() => analysis.value?.overview.frontendSampleCount !== 0)
+
+function jumpTo(section: 'trend' | 'ranking') {
+  const target = container.value?.querySelector<HTMLElement>(section === 'trend' ? '.response-trend-card' : '.slow-endpoint-card')
+  target?.focus({ preventScroll: true })
+  target?.scrollIntoView({ block: 'start' })
+}
 
 const isEmpty = computed(() => {
   if (!analysis.value) { return true }
@@ -28,27 +39,39 @@ const isEmpty = computed(() => {
 })
 
 function formatPercent(value: number | undefined) {
+  if (value == null || !Number.isFinite(value)) { return '—' }
   return `${formatNumber(value, 2)}%`
 }
 
 function formatDuration(value: number | undefined) {
+  if (value == null || !Number.isFinite(value) || value < 0) { return '—' }
   return `${formatNumber(value, 2)} ms`
 }
 
 function errorRate(errorCount: number, requestCount: number) {
-  return requestCount > 0 ? errorCount / requestCount * 100 : 0
+  return requestCount > 0 && Number.isFinite(errorCount) ? errorCount / requestCount * 100 : undefined
 }
 
 async function loadData() {
   if (loading.value) { return }
   loading.value = true
-  error.value = ''
   try {
     const response = await getResponseMetricAnalysis(ANALYSIS_DAYS)
-    analysis.value = response.data ?? null
+    const data = response.data
+    if (!data?.overview || !Array.isArray(data.trend) || !Array.isArray(data.slowEndpoints)) {
+      throw new Error('响应分析数据不完整')
+    }
+    analysis.value = data
+    refreshedAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+    error.value = ''
     hasLoaded.value = true
   }
-  catch {
+  catch (exception) {
+    if (isSessionAccessDenied(exception)) {
+      analysis.value = null
+      refreshedAt.value = ''
+      hasLoaded.value = false
+    }
     error.value = '响应分析数据加载失败'
   }
   finally {
@@ -60,15 +83,24 @@ onMounted(loadData)
 </script>
 
 <template>
-  <div class="analysis-stack">
-    <MrrSectionCard class="response-trend-card" title="接口响应分析" icon="i-lucide:gauge" description="最近 365 天 · 独立刷新，不随运行指标轮询">
+  <div ref="container" class="analysis-stack" :aria-busy="loading">
+    <MrrSectionCard class="response-trend-card mrr-focus-surface" tabindex="-1" title="接口响应分析" icon="i-lucide:gauge" description="最近 365 天 · 独立刷新，不随运行指标轮询">
       <template #actions>
+        <el-button v-if="analysis?.slowEndpoints.length" text type="primary" @click="jumpTo('ranking')">
+          慢接口排行
+          <el-icon><FaIcon name="i-lucide:arrow-down" /></el-icon>
+        </el-button>
         <el-button :loading="loading" @click="loadData">
           <el-icon><Refresh /></el-icon>
           刷新分析
         </el-button>
       </template>
 
+      <div class="analysis-scope">
+        <span>最近 365 天 · 单独刷新</span>
+        <span v-if="analysis?.overview.frontendSampleCount != null">浏览器采样 {{ formatNumber(analysis.overview.frontendSampleCount) }} 次</span>
+        <span v-if="refreshedAt">上次成功刷新 {{ refreshedAt }}</span>
+      </div>
       <AppError v-if="error && !hasLoaded" :message="`${error}，请稍后重试或检查后端服务状态。`" retry-text="重新加载" @retry="loadData" />
 
       <AppEmpty v-else-if="hasLoaded && isEmpty && !error" icon="i-lucide:activity" description="近一年暂无响应指标数据" />
@@ -78,28 +110,34 @@ onMounted(loadData)
 
       <template v-else>
         <el-alert v-if="error" type="warning" :closable="false" show-icon title="刷新失败，保留上次响应分析结果。">
-          <el-button text type="primary" @click="loadData">
+          <el-button text type="primary" :disabled="loading" @click="loadData">
             重试分析
           </el-button>
         </el-alert>
         <AppEmpty v-if="isEmpty" icon="i-lucide:activity" description="上次读取暂无响应指标数据" />
         <template v-else-if="analysis">
           <dl class="response-summary" aria-label="近一年响应指标总览">
-            <div><dt>总请求数</dt><dd>{{ formatNumber(analysis.overview.totalRequests, 2) }}</dd></div>
-            <div><dt>HTTP 成功率（2xx）</dt><dd>{{ formatPercent(analysis.overview.successRate) }}</dd></div>
-            <div><dt>客户端 P95</dt><dd>{{ formatDuration(analysis.overview.p95ClientDurationMs) }}</dd></div>
-            <div><dt>服务端平均耗时</dt><dd>{{ formatDuration(analysis.overview.avgServerDurationMs) }}</dd></div>
+            <div><dt>服务端请求数</dt><dd>{{ formatNumber(analysis.overview.totalRequests) }}</dd></div>
+            <div><dt>HTTP 成功率（2xx）</dt><dd>{{ hasServerRequests ? formatPercent(analysis.overview.successRate) : '—' }}</dd></div>
+            <div><dt>客户端 P95</dt><dd>{{ hasClientSamples ? formatDuration(analysis.overview.p95ClientDurationMs) : '—' }}</dd></div>
+            <div><dt>服务端平均耗时</dt><dd>{{ hasServerRequests ? formatDuration(analysis.overview.avgServerDurationMs) : '—' }}</dd></div>
           </dl>
           <h3 class="trend-title">
             近一年响应趋势
           </h3>
-          <ResponseTrendChart v-if="analysis?.trend.length" :data="analysis.trend" />
+          <ResponseTrendChart v-if="analysis?.trend.length" :data="analysis.trend" :client-samples="analysis.overview.frontendSampleCount" />
           <AppEmpty v-else icon="i-lucide:chart-line" description="近一年暂无趋势数据" />
         </template>
       </template>
     </MrrSectionCard>
 
-    <MrrSectionCard v-if="analysis && !isEmpty" v-loading="loading" class="slow-endpoint-card" icon="i-lucide:timer" title="慢接口排行" description="按最近一年客户端 P95 响应耗时排序">
+    <MrrSectionCard v-if="analysis && !isEmpty" v-loading="loading" class="slow-endpoint-card mrr-focus-surface" tabindex="-1" icon="i-lucide:timer" title="慢接口排行" description="按最近一年客户端 P95 响应耗时排序">
+      <template #actions>
+        <el-button text type="primary" @click="jumpTo('trend')">
+          返回分析概览
+          <el-icon><FaIcon name="i-lucide:arrow-up" /></el-icon>
+        </el-button>
+      </template>
       <el-table
         v-if="analysis?.slowEndpoints.length"
         :data="analysis.slowEndpoints"
@@ -146,6 +184,21 @@ onMounted(loadData)
 </template>
 
 <style scoped>
+.analysis-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-1) var(--mrr-space-4);
+  margin-bottom: var(--mrr-space-4);
+  font-size: var(--mrr-font-size-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--mrr-muted-foreground);
+}
+
+.response-trend-card,
+.slow-endpoint-card {
+  scroll-margin-top: calc(var(--g-page-sticky-start, 0px) + var(--mrr-space-3));
+}
+
 .response-summary {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

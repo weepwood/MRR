@@ -48,6 +48,26 @@ beforeEach(() => {
 afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()) })
 
 describe('患者统计请求归属', () => {
+  it('默认只取摘要，切换和刷新仅查询可见明细', async () => {
+    await setup()
+    const panel = wrappers.at(-1)!
+    expect(getMissingIdCardPatients).not.toHaveBeenCalled()
+    expect(getPatientMultiRecordGroups).not.toHaveBeenCalled()
+    expect(panel.emitted('update:labels')?.at(-1)?.[0]).toEqual({
+      missing: '身份证为空记录（1）',
+      multi: '多病案号分组（0）',
+    })
+    await panel.setProps({ activeTab: 'multi' })
+    await flushPromises()
+    expect(getPatientMultiRecordGroups).toHaveBeenCalledTimes(1)
+    expect(getMissingIdCardPatients).not.toHaveBeenCalled()
+    await panel.setProps({ activeTab: 'missing', refreshKey: 1 })
+    await flushPromises()
+    expect(getMissingIdCardPatients).toHaveBeenCalledTimes(1)
+    expect(getPatientMultiRecordGroups).toHaveBeenCalledTimes(1)
+    expect(getPatientAnalyticsSummary).toHaveBeenCalledTimes(2)
+  })
+
   it('摘要显示历史病案号计数，不冒充已确认的住院份数', async () => {
     await setup()
     const cards = wrappers.at(-1)!.findAll('.test-metric')

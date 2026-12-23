@@ -288,13 +288,15 @@ const isMigrationStarted = computed(() => (stats.value.migratedCount ?? 0) > 0)
 const hasActiveJob = computed(() => Boolean(
   currentJob.value && ACTIVE_STATUSES.has(currentJob.value.status ?? ''),
 ))
-const canStartJob = computed(() => Boolean(readiness.value?.ready && !hasActiveJob.value))
+const canStartJob = computed(() => Boolean(!loading.readiness && readiness.value?.ready && !hasActiveJob.value))
 const autoCanStart = computed(() => Boolean(canStartJob.value))
 const startDisabledReason = computed(() => {
   if (hasActiveJob.value) {
     return '已有迁移任务正在运行'
   }
-  if (!readiness.value?.ossConfigured) {
+  if (loading.readiness) { return '正在检查迁移条件' }
+  if (!readiness.value) { return '请重新执行迁移前检查' }
+  if (!readiness.value.ossConfigured) {
     return 'OSS 配置未通过'
   }
   if (!readiness.value?.sourcePathReadable) {
@@ -426,6 +428,12 @@ async function loadReadiness(showMessage = false) {
     if (showMessage) {
       ElMessage.success('迁移前检查已重新执行')
     }
+  }
+  catch (error) {
+    if (!isCurrent()) { return }
+    readiness.value = undefined
+    if (!showMessage) { throw error }
+    ElMessage.error(errorMessage(error, '迁移前检查失败，请重试'))
   }
   finally {
     if (request === readinessGeneration) { loading.readiness = false }
@@ -1102,7 +1110,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <MrrPageShell v-loading="loading.page && initialLoadDone" class="oss-migration-page">
+  <MrrPageShell v-loading="loading.page && initialLoadDone" compact class="oss-migration-page">
     <MrrPageHeader
       title="OSS 迁移管理"
       description="统一通过 Nginx 获取原图，按上架号分组上传；缺少上架号的记录保留等待补齐。"
@@ -1230,7 +1238,9 @@ onMounted(() => {
         <MrrSectionCard title="迁移前检查" description="只抽样检查配置和 Nginx 可读性，不上传文件、不更新迁移状态。">
           <template #actions>
             <div class="header-actions">
-              <MrrStatusTag :tone="readiness?.ready ? 'success' : 'warning'" :label="readiness?.ready ? '可开始迁移' : '需要处理'" />
+              <MrrStatusTag v-if="loading.readiness" tone="neutral" label="检查中" />
+              <MrrStatusTag v-else-if="!readiness" tone="warning" label="待检查" />
+              <MrrStatusTag v-else :tone="readiness.ready ? 'success' : 'warning'" :label="readiness?.ready ? '可开始迁移' : '需要处理'" />
               <el-button
                 :loading="loading.readiness"
                 :icon="Refresh"
@@ -1241,54 +1251,59 @@ onMounted(() => {
             </div>
           </template>
 
-          <p v-if="readiness?.ossConnection?.checkedAt" class="performance-note">
-            最近 OSS 只读检测：{{ formatDate(readiness.ossConnection.checkedAt) }} · {{ readiness.ossConnection.message }}（不代表写入权限）
+          <p v-if="!readiness" role="status" class="performance-note">
+            {{ loading.readiness ? '正在读取迁移前检查结果…' : '未取得迁移前检查结果，请重新检查。' }}
           </p>
-          <div class="check-grid">
-            <div class="check-item" :class="{ ok: readiness?.ossConfigured }">
-              <span>OSS 实际连接</span>
-              <strong>{{ readiness?.ossConfigured ? '列表通过' : readiness?.ossConnection?.status === 'unknown' ? '待确认' : '未通过' }}</strong>
+          <template v-else>
+            <p v-if="readiness?.ossConnection?.checkedAt" class="performance-note">
+              最近 OSS 只读检测：{{ formatDate(readiness.ossConnection.checkedAt) }} · {{ readiness.ossConnection.message }}（不代表写入权限）
+            </p>
+            <div class="check-grid">
+              <div class="check-item" :class="{ ok: readiness?.ossConfigured }">
+                <span>OSS 实际连接</span>
+                <strong>{{ readiness?.ossConfigured ? '列表通过' : readiness?.ossConnection?.status === 'unknown' ? '待确认' : '未通过' }}</strong>
+              </div>
+              <div class="check-item" :class="{ ok: readiness?.sourcePathReadable }">
+                <span>Nginx 图片源</span>
+                <strong>{{ readiness?.sourcePathReadable ? '可读取' : '不可读取' }}</strong>
+              </div>
+              <div class="check-item" :class="{ ok: readiness?.noActiveJob }">
+                <span>活动任务</span>
+                <strong>{{ readiness?.noActiveJob ? '无' : '已有任务' }}</strong>
+              </div>
+              <div class="check-item" :class="{ ok: (readiness?.sampleReadableCount ?? 0) > 0 }">
+                <span>抽样文件</span>
+                <strong>{{ readiness?.sampleReadableCount ?? 0 }} / {{ readiness?.sampleSize ?? 0 }} 可读</strong>
+              </div>
             </div>
-            <div class="check-item" :class="{ ok: readiness?.sourcePathReadable }">
-              <span>Nginx 图片源</span>
-              <strong>{{ readiness?.sourcePathReadable ? '可读取' : '不可读取' }}</strong>
-            </div>
-            <div class="check-item" :class="{ ok: readiness?.noActiveJob }">
-              <span>活动任务</span>
-              <strong>{{ readiness?.noActiveJob ? '无' : '已有任务' }}</strong>
-            </div>
-            <div class="check-item" :class="{ ok: (readiness?.sampleReadableCount ?? 0) > 0 }">
-              <span>抽样文件</span>
-              <strong>{{ readiness?.sampleReadableCount ?? 0 }} / {{ readiness?.sampleSize ?? 0 }} 可读</strong>
-            </div>
-          </div>
 
-          <div class="facts readiness-facts">
-            <span>抽样缺失 {{ readiness?.sampleMissingCount ?? 0 }}</span>
-            <span>路径异常 {{ readiness?.sampleInvalidCount ?? 0 }}</span>
-            <span>当前可领取 {{ formatNumber(readiness?.pendingCount) }}</span>
-            <span>等待上架号 {{ formatNumber(stats.waitingSjhCount) }}</span>
-          </div>
+            <div class="facts readiness-facts">
+              <span>抽样缺失 {{ readiness?.sampleMissingCount ?? 0 }}</span>
+              <span>路径异常 {{ readiness?.sampleInvalidCount ?? 0 }}</span>
+              <span>当前可领取 {{ formatNumber(readiness?.pendingCount) }}</span>
+              <span>等待上架号 {{ formatNumber(stats.waitingSjhCount) }}</span>
+            </div>
 
-          <el-alert
-            v-if="readiness?.recommendedAction"
-            :title="readiness.recommendedAction"
-            type="success"
-            :closable="false"
-            show-icon
-          >
-            <template #default>
-              <el-button link type="success" @click="applyRecommendedMode">
-                应用推荐阶段
-              </el-button>
-            </template>
-          </el-alert>
+            <el-alert
+              v-if="readiness?.recommendedAction"
+              :title="readiness.recommendedAction"
+              type="info"
+              :closable="false"
+              show-icon
+            >
+              <template #default>
+                <el-button link type="primary" @click="applyRecommendedMode">
+                  应用推荐阶段
+                </el-button>
+              </template>
+            </el-alert>
 
-          <ul v-if="readiness?.warnings?.length" class="warning-list">
-            <li v-for="warning in readiness.warnings" :key="warning">
-              {{ warning }}
-            </li>
-          </ul>
+            <ul v-if="readiness?.warnings?.length" class="warning-list">
+              <li v-for="warning in readiness.warnings" :key="warning">
+                {{ warning }}
+              </li>
+            </ul>
+          </template>
         </MrrSectionCard>
 
         <MrrSectionCard title="自动迁移" description="按上架号从大到小，自动逐本领取，无需设置批次。">
@@ -1900,14 +1915,18 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   padding: var(--mrr-space-3);
-  background: var(--el-color-warning-light-9);
-  border: 1px solid var(--el-color-warning-light-5);
+  font-size: var(--mrr-font-size-sm);
+  background: var(--mrr-section-heading-bg);
   border-radius: var(--mrr-radius-md);
 }
 
-.check-item.ok {
-  background: var(--el-color-success-light-9);
-  border-color: var(--el-color-success-light-5);
+.check-item strong {
+  font-variant-numeric: tabular-nums;
+  color: var(--mrr-tone-warning-ink);
+}
+
+.check-item.ok strong {
+  color: var(--mrr-tone-success-ink);
 }
 
 .facts {
@@ -1936,7 +1955,10 @@ onMounted(() => {
   gap: var(--mrr-space-2);
   padding-left: var(--mrr-space-5);
   margin: var(--mrr-space-3) 0 0;
-  color: var(--el-color-warning-dark-2);
+  font-size: var(--mrr-font-size-sm);
+  line-height: 1.6;
+  color: var(--mrr-tone-warning-ink);
+  list-style: disc;
 }
 
 .disabled-reason {

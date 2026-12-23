@@ -26,6 +26,10 @@ for (const [palette, theme] of [['mrr', 'light'], ['gr8r', 'dark']] as const) {
       menu: { mode: 'single' },
       layout: { enableMobileAdaptation: true },
     })), { palette, theme })
+    // 空批次显示空态。列宽回归需要一行可渲染的合成数据。
+    await page.route('**/api/v1/ocr/batches**', route => route.fulfill({ json: { code: 200, data: [
+      { id: 'synthetic-width', status: 'SUCCESS', afterId: 0, upperId: 20, cursorId: 20, maxPages: 20, dispatchedCount: 20, processedCount: 20, successCount: 20, failedCount: 0, autoAppliedCount: 0, reviewRequiredCount: 0, autoApply: false },
+    ] } }))
     for (const entry of cases) {
       await page.setViewportSize({ width: 1920, height: 900 })
       await visitVisualRoute(page, `/${entry.route}`)

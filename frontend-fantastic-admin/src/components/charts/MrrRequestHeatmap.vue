@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { MrrRequestHeatmapItem } from '@/types/chart'
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { formatNumber } from '@/utils/display-format'
 
 defineOptions({ name: 'MrrRequestHeatmap' })
@@ -24,8 +24,6 @@ interface HeatmapDay extends MrrRequestHeatmapItem {
   date: string
   total: number
   error: number
-  avgClientDurationMs: number
-  avgServerDurationMs: number
   inRange: boolean
   level: number
 }
@@ -58,14 +56,13 @@ const normalizedData = computed(() => {
       date,
       total: normalizeNumber(item.total),
       error: normalizeNumber(item.error),
-      avgClientDurationMs: normalizeNumber(item.avgClientDurationMs),
-      avgServerDurationMs: normalizeNumber(item.avgServerDurationMs),
     })
   }
   return map
 })
 
 const rangeEnd = computed(() => startOfDay(new Date()))
+const lastDate = computed(() => toDateKey(rangeEnd.value))
 const rangeStart = computed(() => addDays(rangeEnd.value, -(Math.max(1, props.days) - 1)))
 const calendarStart = computed(() => addDays(rangeStart.value, -rangeStart.value.getDay()))
 const calendarEnd = computed(() => addDays(rangeEnd.value, 6 - rangeEnd.value.getDay()))
@@ -88,8 +85,8 @@ const calendarDays = computed<HeatmapDay[]>(() => {
       date,
       total,
       error,
-      avgClientDurationMs: inRange ? normalizeNumber(source?.avgClientDurationMs) : 0,
-      avgServerDurationMs: inRange ? normalizeNumber(source?.avgServerDurationMs) : 0,
+      avgClientDurationMs: inRange ? source?.avgClientDurationMs : undefined,
+      avgServerDurationMs: total > 0 ? source?.avgServerDurationMs : undefined,
       inRange,
       level: inRange ? intensityLevel(total, maxRequestCount.value) : 0,
     })
@@ -201,7 +198,8 @@ function formatDate(value: string) {
   })
 }
 
-function formatDuration(value: number) {
+function formatDuration(value?: number) {
+  if (value == null || !Number.isFinite(value) || value < 0) { return '—' }
   if (value >= 1000) {
     return `${formatNumber(value / 1000, 2)} s`
   }
@@ -209,7 +207,7 @@ function formatDuration(value: number) {
 }
 
 function formatErrorRate(day: HeatmapDay) {
-  return day.total > 0 ? `${(day.error / day.total * 100).toFixed(2)}%` : '0.00%'
+  return day.total > 0 ? `${(day.error / day.total * 100).toFixed(2)}%` : '—'
 }
 
 function dayAriaLabel(day: HeatmapDay) {
@@ -284,7 +282,53 @@ function hideTooltip() {
   activeDay.value = null
 }
 
-onBeforeUnmount(hideTooltip)
+const scroller = ref<HTMLElement>()
+let resize: ResizeObserver | undefined
+
+// 缩窄时保持最新一周可见，主动向前翻阅或键盘定位后不抢回滚动位置。
+let previousLimit = 0
+function alignRecent() {
+  const el = scroller.value
+  if (!el?.clientWidth) { return }
+  const atEnd = el.scrollLeft >= previousLimit - 1
+  previousLimit = Math.max(0, el.scrollWidth - el.clientWidth)
+  if (atEnd && !el.contains(document.activeElement)) { el.scrollLeft = previousLimit }
+}
+
+onMounted(() => {
+  if (!props.fitWidth || !scroller.value) { return }
+  if (typeof ResizeObserver !== 'undefined') {
+    resize = new ResizeObserver(alignRecent)
+    resize.observe(scroller.value)
+  }
+  alignRecent()
+})
+
+function moveDate(event: KeyboardEvent) {
+  const cell = event.target
+  if (!(cell instanceof HTMLButtonElement)) { return }
+  const buttons = scroller.value?.querySelectorAll<HTMLButtonElement>('button.heatmap-cell')
+  if (!buttons?.length) { return }
+  const index = Array.prototype.indexOf.call(buttons, cell)
+  const targets: Record<string, number> = {
+    ArrowLeft: index - 7,
+    ArrowRight: index + 7,
+    ArrowUp: index - 1,
+    ArrowDown: index + 1,
+    Home: 0,
+    End: buttons.length - 1,
+  }
+  const target = targets[event.key]
+  if (typeof target !== 'number') { return }
+  event.preventDefault()
+  buttons[Math.min(buttons.length - 1, Math.max(0, target))]?.focus()
+}
+
+watch(calendarDays, hideTooltip)
+onBeforeUnmount(() => {
+  resize?.disconnect()
+  hideTooltip()
+})
 </script>
 
 <template>
@@ -306,7 +350,7 @@ onBeforeUnmount(hideTooltip)
     </header>
 
     <div class="heatmap-viewport" @pointerleave="hideTooltip">
-      <div class="heatmap-scroll" @scroll.passive="hideTooltip" @wheel.passive="hideTooltip">
+      <div ref="scroller" class="heatmap-scroll" @keydown="moveDate" @scroll.passive="hideTooltip" @wheel.passive="hideTooltip">
         <div class="heatmap-content" :class="{ 'is-fluid': fitWidth }">
           <div class="month-labels" aria-hidden="true">
             <span
@@ -338,6 +382,7 @@ onBeforeUnmount(hideTooltip)
                   class="heatmap-cell"
                   :class="`level-${day.level}`"
                   :aria-label="dayAriaLabel(day)"
+                  :tabindex="day.date === lastDate ? 0 : -1"
                   @pointerenter="showTooltip(day, $event)"
                   @focus="showTooltip(day, $event)"
                   @blur="hideTooltip"
@@ -439,7 +484,9 @@ onBeforeUnmount(hideTooltip)
 .heatmap-scroll {
   padding: 3px 0 8px;
   overflow: auto hidden;
-  scrollbar-gutter: stable;
+
+  /* 仅横向滚动，预留纵向滚动条槽会使最后一周偏离容器右边缘。 */
+  scrollbar-gutter: auto;
   scrollbar-width: thin;
 }
 

@@ -15,7 +15,7 @@ const capabilityDialog = ref<InstanceType<typeof OssCapabilityDialog>>()
 </script>
 
 <template>
-  <MrrPageShell>
+  <MrrPageShell compact>
     <MrrPageHeader
       class="mrr-workspace-header"
       title="OSS 文件浏览"

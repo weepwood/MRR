@@ -18,14 +18,17 @@ test('公开状态页刷新、日期过滤与清除保持匿名可用', async ({
   await refresh.press('Enter')
   await expect.poll(() => summaries).toBeGreaterThan(initial)
   await expect(refresh).toBeEnabled()
+  const today = page.getByRole('button', { name: '今天', exact: true })
+  await expect(today).toBeDisabled()
   const day = page.locator('.day-cell.is-down').first()
   await day.click()
   await expect(day).toHaveAttribute('aria-pressed', 'true')
-  const clear = page.getByRole('button', { name: '查看全部', exact: true })
-  await expect(clear).toHaveClass(/el-button/)
-  await clear.click()
+  await expect(today).toBeEnabled()
+  await expect(page.getByRole('button', { name: '查看当天事件' })).toBeVisible()
+  await today.click()
   await expect(day).toHaveAttribute('aria-pressed', 'false')
-  await expect(clear).toHaveCount(0)
+  await expect(today).toBeDisabled()
+  await expect(page.getByRole('button', { name: '查看历史事件' })).toBeVisible()
   await page.setViewportSize({ width: 390, height: 844 })
   await expect.poll(() => page.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
 })
@@ -47,7 +50,7 @@ test('公开状态页按日期查看明细，键盘预览不请求，切换失�
   const days = page.locator('.day-cell')
   await expect(days).toHaveCount(90)
   await expect(page.locator('.day-cell[tabindex="0"]')).toHaveCount(1)
-  await expect(page.locator('.hour-tick')).toHaveCount(25)
+  await expect(page.locator('.day-samples')).toBeVisible()
   await expect(page.locator('.minute-cell, .minute-toggle, .availability-chart-card')).toHaveCount(0)
   await days.first().hover()
   await expect(page.locator('.day-tooltip')).toHaveText((await days.first().getAttribute('aria-label'))!)
@@ -66,19 +69,21 @@ test('公开状态页按日期查看明细，键盘预览不请求，切换失�
   await expect(page.locator('.minute-cell')).toHaveCount(0)
   fail = false
   await page.getByRole('button', { name: '重试' }).click()
-  await expect(page.locator('.track-DOWN')).toHaveAttribute('width', '15')
-  await expect(page.locator('.incident-row')).toHaveCount(1)
-  for (const width of [1440, 1100, 760, 390, 320]) {
+  await expect(page.locator('.sample-ranges')).toContainText('共 15 分钟')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  for (const width of [1440, 1100, 760, 601, 600, 401, 390, 320]) {
     await page.setViewportSize({ width, height: 900 })
     await expect.poll(() => page.locator('.status-page').evaluate((el) => {
-      const ticks = [...el.querySelectorAll('.hour-tick')].map(node => node.getBoundingClientRect())
-      const labels = [...el.querySelectorAll('.hour-tick > span')].map(node => node.getBoundingClientRect()).filter(box => box.width > 0)
-      const track = el.querySelector('.availability-track svg')!.getBoundingClientRect()
       const day = el.querySelector('.day-cell')!.getBoundingClientRect()
-      const blocks = [el, ...el.querySelectorAll('.daily-track, .track-axis, .state-panel, .incidents-card')]
-      return Math.abs(day.width - day.height) <= 1 && ticks.length === 25 && ticks.every((box, index) => Math.abs(box.left - track.left - index * track.width / 24) < 1)
-        && labels.length === (window.innerWidth <= 560 ? 5 : 9)
-        && labels.every((box, index) => index === 0 || box.left >= labels[index - 1]!.right)
+      const box = (selector: string) => el.querySelector(selector)!.getBoundingClientRect()
+      const legend = box('.legend')
+      const action = box('.history-action')
+      const title = box('.day-detail h2')
+      const controls = box('.date-controls')
+      const aligned = (a: DOMRect, b: DOMRect) => a.right <= b.left && Math.abs(a.top + a.height / 2 - b.top - b.height / 2) < 1
+      const blocks = [el, ...el.querySelectorAll('.daily-track, .sample-counts, .sample-ranges, .state-panel, .day-detail')]
+      return day.height >= 24 && day.width > 0 && day.height > day.width
+        && aligned(legend, action) && aligned(title, controls)
         && blocks.every(node => node.scrollWidth <= node.clientWidth + 1)
     })).toBe(true)
   }
@@ -105,7 +110,7 @@ test('公开状态页首次失败可以重试，无采样不会宣称正常或�
   await expect(page.locator('.state-meta strong')).toHaveText('暂无数据')
 })
 
-test('公开时间轴精确保留一分钟异常、未采样缺口，合并进行中事件与独立采样', async ({ page }) => {
+test('当日明细精确保留一分钟异常、未采样缺口，合并进行中事件与独立采样', async ({ page }) => {
   const date = '2026-02-12'
   let reads = 0
   await page.route('**/api/v1/public/status/daily**', route => route.fulfill({ json: { code: 200, data: [
@@ -122,16 +127,15 @@ test('公开时间轴精确保留一分钟异常、未采样缺口，合并进�
     { startedAt: '2026-02-12T00:01:38', endedAt: null, ongoing: true, reason: '合成中断', durationSeconds: 22 },
   ] } }))
   await page.goto('/status')
-  const track = page.locator('.availability-track')
-  await expect(track.locator('.track-NO_DATA')).toHaveAttribute('width', '1440')
-  await expect(track.locator('.outage-link')).toHaveCount(0)
+  const detail = page.locator('.day-samples')
+  await expect(detail).toContainText('当天暂无有效采样')
   await page.locator('.day-cell').click()
-  await expect(track.locator('.track-DOWN')).toHaveAttribute('x', '1')
-  await expect(track.locator('.track-DOWN')).toHaveAttribute('width', '1')
-  await expect(track.locator('.track-NO_DATA')).toHaveAttribute('width', '1438')
+  await expect(detail.locator('.sample-ranges')).toContainText('00:01 – 00:02')
+  await expect(detail.locator('dd')).toHaveText(['1 分钟', '1 分钟', '1438 分钟'])
+  await page.getByRole('button', { name: '查看当天事件' }).click()
   await expect(page.locator('.incident-row')).toHaveCount(1)
   const event = page.locator('.incident-row[data-source="record"]')
-  await expect(event).toContainText('仍在持续')
+  await expect(event).toContainText('00:01:38 至今')
   await expect(event).toContainText('22 秒')
   await expect(page.locator('.outage-link, .incident-jump, .minute-cell')).toHaveCount(0)
   expect(reads).toBe(2)
@@ -141,45 +145,27 @@ test('仅采样命中时保留异常分钟，不补造事件或按整分钟推�
   await page.route('**/api/v1/public/status/incidents**', route => route.fulfill({ json: { code: 200, data: [] } }))
   await page.goto('/status')
   await page.locator('.day-cell.is-down').first().click()
+  await page.getByRole('button', { name: '查看当天事件' }).click()
   const row = page.locator('.incident-row[data-source="sample"]')
   await expect(row).toHaveCount(1)
-  await expect(row).toContainText('15 个异常分钟')
+  await expect(row).toContainText('采样时段 15 分钟')
   await expect(row).toContainText('实际中断时长未知')
   await expect(page.locator('.incident-row[data-source="record"]')).toHaveCount(0)
 })
 
-test('异常事件和轨道双向定位，刻度标签保持单行', async ({ page }) => {
+test('从历史事件切换到相应日期，自动关闭弹窗并显示当天采样', async ({ page }) => {
   let reads = 0
   await page.route('**/api/v1/public/status/minutes**', async (route) => { reads++; await route.fallback() })
   await page.goto('/status')
-  await page.locator('.day-cell.is-down').first().click()
-  const section = page.getByRole('region', { name: '全天运行时间轴', exact: true })
-  const row = page.locator('.incident-row[data-source="record"]').first()
-  const button = row.getByRole('button', { name: '在时间轴定位' })
-  const outage = section.locator('.track-DOWN').first()
-  await expect(outage).toHaveAttribute('width', '15')
-  await button.press('Enter', { timeout: 5_000 })
-  await expect(button).toHaveAttribute('aria-pressed', 'true')
-  await expect(section.locator('.track-selected')).toHaveAttribute('x', (await outage.getAttribute('x'))!)
-  await expect(section.locator('.track-selected')).toHaveAttribute('width', '15')
-  await button.press('Enter')
-  await expect(section.locator('.track-selected')).toHaveCount(0)
-  await outage.click()
-  await expect(button).toBeFocused()
-  await expect(button).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.day-samples')).toBeVisible()
+  await page.getByRole('button', { name: '查看历史事件' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: '查看当天' }).first().click()
+  await expect(dialog).toBeHidden()
+  await expect(page.locator('.day-cell.is-down[aria-pressed="true"]')).toHaveCount(1)
+  await expect(page.locator('.sample-ranges')).toContainText('共 15 分钟')
   expect(reads).toBe(2)
-  for (const width of [1440, 760, 390, 320]) {
-    await page.setViewportSize({ width, height: 900 })
-    await expect.poll(() => section.locator('.hour-tick > span').evaluateAll(nodes =>
-      nodes.filter(node => node.getClientRects().length > 0).every((node) => {
-        const style = getComputedStyle(node)
-        const rect = node.getBoundingClientRect()
-        return style.whiteSpace === 'nowrap' && rect.width > 10 && rect.height < 24
-      }),
-    )).toBe(true)
-  }
-  await page.getByRole('button', { name: '查看全部' }).click()
-  await expect(section.locator('.track-selected')).toHaveCount(0)
 })
 
 test.describe('公开状态页分区刷新', () => {
@@ -208,7 +194,7 @@ test.describe('公开状态页分区刷新', () => {
     await page.goto('/status')
     const detail = page.getByRole('region', { name: '分时明细' })
     await expect(page.locator('.state-panel h1')).toHaveText('所有服务正常运行')
-    await expect(detail.locator('.track-UP')).toHaveAttribute('x', '4')
+    await expect(detail.locator('.sample-caption')).toContainText('最后采样 00:04')
     return { detail, refresh: page.getByRole('button', { name: '刷新状态', exact: true }) }
   }
 
@@ -224,13 +210,14 @@ test.describe('公开状态页分区刷新', () => {
       await refresh.click()
       await expect(page.locator('.state-panel h1')).toHaveText('服务当前存在异常')
       await expect(refresh).toBeDisabled()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
     }
     finally {
       release.resolve()
     }
     await expect(refresh).toBeEnabled()
     await expect(detail.getByRole('alert')).toContainText(/分钟.*刷新失败.*上次/)
-    await expect(detail.locator('.track-UP')).toHaveAttribute('x', '4')
+    await expect(detail.locator('.sample-caption')).toContainText('最后采样 00:04')
     await expect(page.locator('.state-meta strong')).toHaveText('2026-02-12 12:00:00')
     await page.route(minutesUrl, route => route.fulfill({ json: { code: 200, data: [
       { startedAt: '2026-02-12T12:00:00', status: 'DOWN' },
@@ -240,7 +227,7 @@ test.describe('公开状态页分区刷新', () => {
     await expect(refresh).toBeEnabled()
     await expect(page.getByRole('alert')).toHaveCount(0)
     await expect(page.locator('.state-meta strong')).toHaveText('2026-02-12 12:01:00')
-    await expect(detail.locator('.track-DOWN')).toHaveAttribute('x', '720')
+    await expect(detail.locator('.sample-ranges')).toContainText('12:00')
   })
 
   test('历史日已选中时忽略迟到的今日分钟失败', async ({ page }) => {
@@ -255,7 +242,7 @@ test.describe('公开状态页分区刷新', () => {
       await refresh.click()
       await sent
       await page.locator('.day-cell').click()
-      await expect(detail.locator('.track-DOWN')).toHaveAttribute('x', '123')
+      await expect(detail.locator('.sample-ranges')).toContainText('02:03')
     }
     finally {
       release.resolve()
@@ -263,7 +250,7 @@ test.describe('公开状态页分区刷新', () => {
     await expect(refresh).toBeEnabled()
     await expect(page.getByRole('alert')).toHaveCount(0)
     await expect(detail.getByRole('heading', { name: '2026-02-11 · 所选日期' })).toBeVisible()
-    await expect(detail.locator('.track-DOWN')).toHaveAttribute('x', '123')
+    await expect(detail.locator('.sample-ranges')).toContainText('02:03')
   })
 
   test('摘要失败保留上次检查时间，分钟仍更新且独立恢复', async ({ page }) => {
@@ -274,10 +261,11 @@ test.describe('公开状态页分区刷新', () => {
     ] } }), { times: 1 })
     await refresh.click()
     await expect(refresh).toBeEnabled()
-    await expect(detail.locator('.track-DOWN')).toHaveAttribute('x', '5')
+    await expect(detail.locator('.sample-ranges')).toContainText('00:05')
     await expect(detail.getByRole('alert')).toHaveCount(0)
     await expect(page.locator('.state-meta strong')).toHaveText('2026-02-12 11:59:00')
     await expect(page.getByRole('alert')).toContainText(/摘要.*刷新失败.*上次/)
+    await expect(page.locator('.state-panel h1')).toHaveText('暂时无法确认当前状态')
     await page.route(summaryUrl, route => route.fulfill(summaryResponse('DOWN', '2026-02-12T12:01:00')), { times: 1 })
     await refresh.click()
     await expect(page.locator('.state-meta strong')).toHaveText('2026-02-12 12:01:00')
@@ -285,7 +273,7 @@ test.describe('公开状态页分区刷新', () => {
     await expect(page.getByRole('alert')).toHaveCount(0)
   })
 
-  test('跨日刷新失败不把昨日轨道当成今日记录', async ({ page }) => {
+  test('跨日刷新失败不把昨日采样当成今日记录', async ({ page }) => {
     const { detail, refresh } = await openStatus(page)
     await page.clock.setFixedTime(new Date('2026-02-13T00:01:00+08:00'))
     await page.route(minutesUrl, route => route.fulfill({ status: 503 }), { times: 1 })
@@ -293,9 +281,125 @@ test.describe('公开状态页分区刷新', () => {
     await expect(refresh).toBeEnabled()
     await expect(detail.getByRole('heading', { name: '2026-02-13 · 今日' })).toBeVisible()
     await expect(detail.getByRole('alert')).toContainText('当天分钟记录读取失败')
-    await expect(detail.locator('.availability-track')).toHaveCount(0)
+    await expect(detail.locator('.day-samples')).toHaveCount(0)
     await detail.getByRole('button', { name: '重试' }).click()
-    await expect(detail.locator('.track-UP')).toHaveAttribute('x', '4')
+    await expect(detail.locator('.sample-caption')).toContainText('最后采样 00:04')
     await expect(detail.getByRole('alert')).toHaveCount(0)
   })
+})
+
+test('每日记录与事件局部失败不遮挡摘要，刷新恢复后可逐日查看', async ({ page }) => {
+  let failed = true
+  await page.route(/\/api\/v1\/public\/status\/(daily|incidents)\?/, async (route) => {
+    if (failed) { return route.fulfill({ status: 503 }) }
+    await route.fallback()
+  })
+  await page.goto('/status')
+  await expect(page.getByText('所有服务正常运行', { exact: true })).toBeVisible()
+  await expect(page.getByText(/每日记录暂时无法读取/)).toBeVisible()
+  await expect(page.getByText(/异常事件读取失败/)).toBeVisible()
+  await page.getByRole('button', { name: '查看历史事件' }).click()
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('异常事件读取失败')
+  await expect(page.getByText('暂无异常事件记录')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toBeHidden()
+  const refresh = page.getByRole('button', { name: '刷新状态' })
+  failed = false
+  await refresh.click()
+  const days = page.locator('.day-cell')
+  await expect(days).toHaveCount(90)
+  await expect(page.getByText(/异常事件读取失败/)).toHaveCount(0)
+  await days.first().click()
+  const prev = page.getByRole('button', { name: '前一天' })
+  await expect(prev).toBeDisabled()
+  await page.getByRole('button', { name: '后一天' }).click()
+  await expect(days.nth(1)).toHaveAttribute('aria-pressed', 'true')
+  await page.setViewportSize({ width: 320, height: 800 })
+  await prev.click()
+  await expect(days.first()).toHaveAttribute('aria-pressed', 'true')
+  failed = true
+  await refresh.click()
+  await expect(page.getByText(/每日记录刷新失败/)).toBeVisible()
+  await expect(days.first()).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('90 天色条在桌面连续排列，窄屏按 30 天换行并支持跨行导航', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/status')
+  const days = page.locator('.day-cell')
+  await expect(days).toHaveCount(90)
+  const rows = () => days.evaluateAll(nodes => new Set(nodes.map(node => node.getBoundingClientRect().top)).size)
+  await expect.poll(rows).toBe(1)
+  await page.setViewportSize({ width: 320, height: 844 })
+  await expect.poll(rows).toBe(3)
+  await days.first().press('ArrowDown')
+  await expect(days.nth(30)).toBeFocused()
+  await days.nth(30).press('ArrowUp')
+  await expect(days.first()).toBeFocused()
+})
+
+test('选日不展开事件，显式打开后可按 Escape 关闭', async ({ page }) => {
+  await page.goto('/status')
+  await expect(page.locator('.day-cell')).toHaveCount(90)
+  await expect(page.locator('footer, .availability-track, .hour-tick')).toHaveCount(0)
+  const events = page.getByRole('dialog')
+  await expect(events).toBeHidden()
+  await page.locator('.day-cell.is-down').first().click()
+  await expect(page.locator('.sample-ranges')).toBeVisible()
+  await expect(events).toBeHidden()
+  await page.getByRole('button', { name: '查看当天事件' }).click()
+  await expect(events.locator('.incident-row')).toBeVisible()
+  await expect(page.getByText('收起事件记录')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(events).toBeHidden()
+  await expect(page.locator('.day-cell.is-down').first()).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('历史事件按日期倒序分组，同一天只显示一个入口，窄屏可查跨日事件', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const data = ['2026-04-10', '2026-04-11'].map(date => ({ date, status: 'DOWN', monitoredSeconds: 3600, downtimeSeconds: 30 }))
+  await page.route('**/api/v1/public/status/daily**', route => route.fulfill({ json: { code: 200, data } }))
+  await page.route('**/api/v1/public/status/minutes**', route => route.fulfill({ json: { code: 200, data: [] } }))
+  const record = { startedAt: '2026-04-10T23:59:50', endedAt: '2026-04-11T00:00:20', durationSeconds: 30, reason: '跨日异常', ongoing: false }
+  await page.route('**/api/v1/public/status/incidents**', route => route.fulfill({ json: { code: 200, data: [
+    record,
+    { ...record, startedAt: '2026-04-11T01:00:00', endedAt: '2026-04-11T01:00:30', reason: '长文本'.repeat(20) },
+    { ...record, startedAt: '2026-04-11T02:00:00', endedAt: '2026-04-11T02:00:30', reason: '最新事件' },
+  ] } }))
+  await page.goto('/status')
+  await page.getByRole('button', { name: '查看历史事件' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.locator('h3')).toHaveText(['2026-04-11', '2026-04-10'])
+  await expect(dialog.locator('.incident-row').first()).toContainText('最新事件')
+  await expect(dialog.getByRole('button', { name: '查看当天' })).toHaveCount(2)
+  await expect(dialog.locator('.incident-row').last()).toContainText('2026-04-10 23:59:50 至 2026-04-11 00:00:20')
+  await expect.poll(() => dialog.locator('.incident-list').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await dialog.getByRole('button', { name: '查看当天' }).first().click()
+  await expect(dialog).toBeHidden()
+  await page.getByRole('button', { name: '查看当天事件' }).click()
+  await expect(dialog.locator('.events-heading')).toContainText('2026-04-11')
+  await expect(dialog.locator('.incident-row')).toHaveCount(3)
+  await expect(dialog.locator('.incident-date')).toHaveCount(0)
+})
+
+test('无事件时显示空状态，30 分钟采样不推算为实际中断时长', async ({ page }) => {
+  await page.route('**/api/v1/public/status/incidents**', route => route.fulfill({ json: { code: 200, data: [] } }))
+  await page.route('**/api/v1/public/status/minutes**', (route) => {
+    const date = new URL(route.request().url()).searchParams.get('date')
+    const data = Array.from({ length: 30 }, (_, i) => ({ startedAt: `${date}T09:${String(i).padStart(2, '0')}:00`, status: 'DOWN' }))
+    return route.fulfill({ json: { code: 200, data } })
+  })
+  await page.route('**/api/v1/public/status/minutes**', route => route.fulfill({ json: { code: 200, data: [] } }), { times: 1 })
+  await page.goto('/status')
+  await page.getByRole('button', { name: '查看历史事件' }).click()
+  await expect(page.getByText('暂无异常事件记录')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await page.locator('.day-cell').first().click()
+  await expect(page.locator('.sample-ranges')).toContainText('共 30 分钟')
+  await page.getByRole('button', { name: '查看当天事件' }).click()
+  const row = page.locator('.incident-row')
+  await expect(row).toContainText('采样时段 30 分钟')
+  await expect(row).toContainText('实际中断时长未知')
+  await expect(row).not.toContainText('持续 30 分钟')
 })

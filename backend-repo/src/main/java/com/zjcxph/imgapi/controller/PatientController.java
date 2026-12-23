@@ -109,7 +109,8 @@ public class PatientController {
         PaginationUtils.validatePageParams(page, size);
         size = Math.min(size, MAX_ANALYTICS_PAGE_SIZE);
         List<Patient> records = patientAnalyticsService.findMissingIdCardRecords(page, size);
-        long total = patientAnalyticsService.countMissingIdCardRecords();
+        long total = page == 1 && records.size() < size ? records.size()
+                : patientAnalyticsService.countMissingIdCardRecords();
         return Result.success(PageResult.of(records.stream().map(PatientResponse::from).toList(), total, page, size));
     }
 
@@ -128,7 +129,8 @@ public class PatientController {
                 size,
                 includeSuspected
         );
-        long total = patientAnalyticsService.countMultiRecordGroups(includeSuspected);
+        long total = page == 1 && groups.size() < size ? groups.size()
+                : patientAnalyticsService.countMultiRecordGroups(includeSuspected);
         return Result.success(PageResult.of(groups, total, page, size));
     }
 

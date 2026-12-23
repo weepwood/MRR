@@ -32,7 +32,7 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 const record = (id: number): ArchiveBoxRecord => ({ id, bah: `synthetic-${id}`, boxNo: 'BOX-SYNTHETIC', status: 'NORMAL' })
-const result = (id: number, page = 1) => ({ data: { list: [record(id)], page, size: 100, total: 300 } })
+const result = (id: number, page = 1, size = 20) => ({ data: { list: [record(id)], page, size, total: 300 } })
 const groups = { data: { list: [{ boxNo: 'BOX-SYNTHETIC', recordCount: 1, abnormalCount: 0 }], page: 1, size: 100, total: 1 } }
 interface State {
   records: ArchiveBoxRecord[]
@@ -42,6 +42,7 @@ interface State {
   openCreate: () => void
   recordRowOffset: number
   page: number
+  changeRecordSize: (size: number) => Promise<void>
   loading: boolean
   error: string
   dialogVisible: boolean
@@ -74,6 +75,14 @@ beforeEach(() => {
 afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()) })
 
 describe('装箱操作归属', () => {
+  it('首屏按 20 条请求，切换到 100 条后重置页码', async () => {
+    const vm = await setup()
+    expect(getArchiveBoxRecords).toHaveBeenCalledWith(expect.objectContaining({ page: 1, size: 20 }))
+    vm.page = 3
+    vi.mocked(getArchiveBoxRecords).mockResolvedValueOnce(result(1, 1, 100))
+    await vm.changeRecordSize(100)
+    expect(getArchiveBoxRecords).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, size: 100 }))
+  })
   it('旧页结果不得覆盖新页及序号', async () => {
     const vm = await setup()
     const old = deferred<ReturnType<typeof result>>()
@@ -84,7 +93,7 @@ describe('装箱操作归属', () => {
     old.resolve(result(2))
     await a
     expect(vm.records).toEqual([record(3)])
-    expect(vm.recordRowOffset).toBe(200)
+    expect(vm.recordRowOffset).toBe(40)
   })
   it('旧明细错误不影响当前箱号视图', async () => {
     const vm = await setup()

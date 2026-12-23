@@ -100,8 +100,20 @@ const {
 const includeSuspected = toRef(multiQuery, 'includeSuspected')
 const multiExplanationId = useId()
 // 视图切换位于页头右上角，计数标签随统计与列表结果同步给父级页签。
-const missingTabLabel = computed(() => `身份证为空记录（${summary.value?.missingIdCardRecords ?? (missingError.value ? '—' : missingTotal.value)}）`)
-const multiTabLabel = computed(() => `多病案号分组（${multiError.value ? '—' : multiTotal.value}）`)
+const missingTabLabel = computed(() => {
+  const showListTotal = props.activeTab === 'missing' && !missingLoading.value
+  const total = showListTotal ? (missingError.value ? '—' : missingTotal.value) : summary.value?.missingIdCardRecords
+  return `身份证为空记录（${total ?? '—'}）`
+})
+const multiTabLabel = computed(() => {
+  const counts = summary.value
+  const fromSummary = counts
+    ? counts.confirmedMultiRecordGroups + (includeSuspected.value ? counts.suspectedMultiRecordGroups : 0)
+    : '—'
+  const showListTotal = props.activeTab === 'multi' && !multiLoading.value
+  const total = showListTotal ? (multiError.value ? '—' : multiTotal.value) : fromSummary
+  return `多病案号分组（${total}）`
+})
 watch([missingTabLabel, multiTabLabel], () => {
   emit('update:labels', { missing: missingTabLabel.value, multi: multiTabLabel.value })
 }, { immediate: true })
@@ -146,15 +158,19 @@ async function loadSummary() {
   }
 }
 
-function reloadAll() {
-  void loadSummary()
-  void loadMissingRecords()
-  void loadMultiGroups()
+// 概览已包含两组总数，只有可见页签需要分页明细。
+function loadVisibleDetails() {
+  if (props.activeTab === 'missing') { void loadMissingRecords() }
+  if (props.activeTab === 'multi') { void loadMultiGroups() }
 }
 
 watch(includeSuspected, () => { void searchMultiGroups() })
-watch(() => props.refreshKey, reloadAll)
-onMounted(reloadAll)
+watch(() => props.refreshKey, loadSummary)
+watch([() => props.activeTab, () => props.refreshKey], loadVisibleDetails)
+onMounted(() => {
+  void loadSummary()
+  loadVisibleDetails()
+})
 </script>
 
 <template>

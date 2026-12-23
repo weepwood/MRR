@@ -100,3 +100,22 @@ test('自动迁移无需批次参数，暂停继续同一任务并查看完整�
   await expect(page.getByText('完整迁移时间', { exact: true }).last()).toBeVisible()
   expect(controls).toEqual(['start', 'pause', 'resume', 'stop'])
 })
+
+test('迁移检查失败撤销上次通过状态，重新检查后恢复', async ({ page }) => {
+  let fail = false
+  await page.route('**/api/v1/oss/migration/readiness**', route => route.fulfill(fail
+    ? { json: { code: 500, message: '合成检查失败' } }
+    : { json: { code: 200, data: { ready: true, ossConfigured: true, sourcePathReadable: true, noActiveJob: true, pendingCount: 18, sampleSize: 1, sampleReadableCount: 1 } } }))
+  await page.goto('/oss-migration')
+  const start = page.getByRole('button', { name: '开始迁移', exact: true })
+  const refresh = page.getByRole('button', { name: '重新检查', exact: true })
+  await expect(start).toBeEnabled()
+  fail = true
+  await refresh.click()
+  await expect(page.getByText('未取得迁移前检查结果，请重新检查。')).toBeVisible()
+  await expect(start).toBeDisabled()
+  await expect(page.getByText('可开始迁移')).toHaveCount(0)
+  fail = false
+  await refresh.click()
+  await expect(start).toBeEnabled()
+})

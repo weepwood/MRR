@@ -717,10 +717,10 @@ onMounted(() => {
             <el-switch v-model="form.manualSignature" active-text="使用手工签名" inactive-text="发送前自动重新签名" />
           </el-form-item>
           <div class="button-row">
-            <el-button :loading="signing" @click="signOnly">
+            <el-button :disabled="loading" :loading="signing" @click="signOnly">
               仅生成签名
             </el-button>
-            <el-button type="primary" :icon="Promotion" :loading="loading" @click="sendTicket()">
+            <el-button type="primary" :disabled="signing" :icon="Promotion" :loading="loading" @click="sendTicket()">
               发送票据请求
             </el-button>
           </div>
@@ -731,7 +731,7 @@ onMounted(() => {
         <span class="code-label">SHA-256(rawBody)</span>
         <div class="copy-line">
           <code>{{ bodyHash || '尚未计算' }}</code>
-          <el-button text :icon="CopyDocument" @click="copyText(bodyHash, 'Body Hash')" />
+          <el-button text aria-label="复制 Body Hash" :disabled="!bodyHash" :icon="CopyDocument" @click="copyText(bodyHash, 'Body Hash')" />
         </div>
         <span class="code-label">Canonical Text</span>
         <pre class="code-panel compact">{{ canonicalText || '尚未计算' }}</pre>
@@ -806,7 +806,12 @@ onMounted(() => {
   align-items: center;
 }
 
+.button-row {
+  justify-content: flex-end;
+}
+
 .config-header {
+  flex-wrap: wrap;
   justify-content: space-between;
 }
 
@@ -906,7 +911,10 @@ onMounted(() => {
 }
 
 .scenario-buttons {
-  margin-bottom: 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 124px), 1fr));
+  gap: var(--mrr-space-2);
+  margin-bottom: var(--mrr-space-3);
 }
 
 .response-summary {

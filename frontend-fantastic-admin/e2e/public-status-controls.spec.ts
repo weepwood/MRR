@@ -403,3 +403,32 @@ test('无事件时显示空状态，30 分钟采样不推算为实际中断时�
   await expect(row).toContainText('实际中断时长未知')
   await expect(row).not.toContainText('持续 30 分钟')
 })
+
+test('自动刷新同步更新每日记录和已打开的事件，不把过期心跳显示成正常', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-04-12T02:00:00Z') })
+  let recovered = false
+  await page.route('**/api/v1/public/status/summary**', route => route.fulfill({ json: { code: 200, data: {
+    currentStatus: recovered ? 'UP' : 'NO_DATA',
+    heartbeatExpired: !recovered,
+    zoneId: 'Asia/Shanghai',
+    frontendChecked: false,
+    lastCheckedAt: '2026-04-12T01:50:00Z',
+    rangeEndedAt: '2026-04-12T02:00:00Z',
+  } } }))
+  await page.route('**/api/v1/public/status/daily**', route => route.fulfill({ json: { code: 200, data: [
+    { date: '2026-04-12', status: recovered ? 'DOWN' : 'UP', monitoredSeconds: 120, downtimeSeconds: recovered ? 60 : 0 },
+  ] } }))
+  await page.route('**/api/v1/public/status/minutes**', route => route.fulfill({ json: { code: 200, data: [] } }))
+  await page.route('**/api/v1/public/status/incidents**', route => route.fulfill({ json: { code: 200, data: [
+    { startedAt: '2026-04-12T01:59:00Z', endedAt: recovered ? '2026-04-12T02:00:00Z' : null, durationSeconds: 60, ongoing: !recovered, reason: '合成事件' },
+  ] } }))
+  await page.goto('/status')
+  await expect(page.getByRole('heading', { name: '服务心跳已超时' })).toBeVisible()
+  await page.getByRole('button', { name: '查看历史事件' }).click()
+  await expect(page.locator('.incident-row')).toContainText('09:59:00 至今')
+  recovered = true
+  await page.clock.fastForward(61000)
+  await expect(page.locator('.incident-row')).toContainText('09:59:00 至 10:00:00')
+  await expect(page.locator('.day-cell')).toHaveAttribute('aria-label', /异常 50/)
+  await expect(page.getByText('已监测的服务正常运行')).toBeVisible()
+})

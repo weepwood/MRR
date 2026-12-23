@@ -37,8 +37,11 @@ for (const width of [1440, 390]) {
     await expect(section.getByText('最近事件刷新失败，保留上次结果。')).toBeVisible()
     await expect(section.getByText('99.750%', { exact: true })).toBeVisible()
     await expect(section.getByText('合成中断事件', { exact: true })).toBeVisible()
+    await expect(section.getByText('仍在持续', { exact: true })).toHaveCount(0)
+    await expect(section.getByText('后续状态未知')).toBeVisible()
     failIncidents = false
     await refresh.click()
+    await expect(section.getByText('仍在持续', { exact: true })).toBeVisible()
     await expect(section.getByText('最近事件刷新失败，保留上次结果。')).toHaveCount(0)
     expect([...reads].sort()).toEqual(['incidents', 'incidents', 'incidents', 'summary', 'summary', 'summary'])
   })

@@ -277,13 +277,13 @@ const {
               <article v-for="row in group.rows" :key="row.key" class="incident-row" :data-source="row.source">
                 <template v-if="row.source === 'record'">
                   <i v-if="row.incident.ongoing" class="i-lucide:circle-alert incident-icon ongoing" aria-label="进行中" role="img" />
-                  <i v-else-if="row.incident.endedAt" class="i-lucide:circle-check incident-icon ended" aria-label="已结束" role="img" />
+                  <i v-else-if="row.incident.endedAt && !row.incident.observationLost" class="i-lucide:circle-check incident-icon ended" aria-label="已结束" role="img" />
                   <i v-else class="i-lucide:clock incident-icon" aria-hidden="true" />
                   <div class="incident-copy">
                     <strong>{{ row.incident.reason || '服务异常' }}</strong>
-                    <p>{{ formatIncidentRange(row.incident, group.date) }}</p>
+                    <p>{{ formatIncidentRange(row.incident, group.date, summary?.zoneId) }}</p>
                   </div>
-                  <span class="incident-duration">{{ row.incident.ongoing ? '已持续' : '持续' }} {{ formatDuration(row.incident.durationSeconds) }}</span>
+                  <span class="incident-duration">{{ row.incident.observationLost ? '已观测' : row.incident.ongoing ? '已持续' : '持续' }} {{ formatDuration(row.incident.durationSeconds) }}</span>
                 </template>
                 <template v-else>
                   <i class="i-lucide:activity incident-icon sample" aria-hidden="true" />

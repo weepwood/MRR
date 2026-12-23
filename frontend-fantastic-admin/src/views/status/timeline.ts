@@ -1,5 +1,44 @@
 import type { MinuteSystemAvailability, SystemAvailabilityState, SystemStatusIncident } from '@/api/modules/system-status'
 import dayjs from 'dayjs'
+import utc from 'dayjs/plugin/utc'
+
+dayjs.extend(utc)
+
+// 以 UTC 对象承载服务端的墙上时间，避免浏览器所在时区及其夏令时改变日历坐标。
+let formatter: Intl.DateTimeFormat | undefined
+let cachedZone: string | undefined
+export function statusTime(value: string | number | null | undefined, zone?: string) {
+  const instant = dayjs(value ?? null)
+  if (!instant.isValid()) { return instant }
+  if (!zone) { return instant.utc(true) }
+  if (!formatter || cachedZone !== zone) {
+    formatter = new Intl.DateTimeFormat('en-GB', {
+      timeZone: zone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+    cachedZone = zone
+  }
+  const parts = Object.fromEntries(formatter.formatToParts(instant.toDate()).map(part => [part.type, part.value]))
+  return dayjs.utc(Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute), Number(parts.second), instant.millisecond()))
+}
+
+// 刷新失败时只覆盖上次已知的秒数，不将历史事件无限延伸到未来。
+export function snapshotIncident(incident: SystemStatusIncident): SystemStatusIncident {
+  if (!incident.ongoing) { return incident }
+  const until = dayjs(incident.startedAt).add(incident.durationSeconds, 'second')
+  return {
+    ...incident,
+    ongoing: false,
+    observationLost: true,
+    endedAt: incident.startedAt && until.isValid() ? until.toISOString() : null,
+  }
+}
 
 export const DAY_MINUTES = 24 * 60
 
@@ -13,11 +52,11 @@ export interface MinuteRun {
   status: SystemAvailabilityState
 }
 
-export function buildTimeline(date: string, samples: MinuteSystemAvailability[]) {
+export function buildTimeline(date: string, samples: MinuteSystemAvailability[], zone?: string) {
   // Use the same local calendar as the date filter. Never compact missing minutes.
   const cells = Array.from<SystemAvailabilityState>({ length: DAY_MINUTES }).fill('NO_DATA')
   for (const sample of samples) {
-    const time = dayjs(sample.startedAt)
+    const time = statusTime(sample.startedAt, zone)
     if (!sample.startedAt || !time.isValid() || time.format('YYYY-MM-DD') !== date) { continue }
     const offset = time.hour() * 60 + time.minute()
     // A minute containing any observed failure stays marked, even for duplicate samples.
@@ -37,25 +76,25 @@ export function buildTimeline(date: string, samples: MinuteSystemAvailability[])
   return { cells, counts, runs }
 }
 
-export function overlapsRun(incident: SystemStatusIncident, date: string, run: MinuteRun) {
+export function overlapsRun(incident: SystemStatusIncident, date: string, run: MinuteRun, zone?: string) {
   if (!incident.startedAt || (!incident.endedAt && !incident.ongoing)) { return false }
-  const start = dayjs(incident.startedAt).valueOf()
-  const end = incident.ongoing ? Infinity : dayjs(incident.endedAt).valueOf()
-  const day = dayjs(date).startOf('day')
+  const start = statusTime(incident.startedAt, zone).valueOf()
+  const end = incident.ongoing ? Infinity : statusTime(incident.endedAt, zone).valueOf()
+  const day = dayjs.utc(date).startOf('day')
   return end > start && start < day.add(run.end, 'minute').valueOf() && end > day.add(run.start, 'minute').valueOf()
 }
 
 // Preserve server intervals exactly. Only unaccounted DOWN minutes become sample-only rows.
-export function buildEventRows(date: string, runs: MinuteRun[], incidents: SystemStatusIncident[]) {
+export function buildEventRows(date: string, runs: MinuteRun[], incidents: SystemStatusIncident[], zone?: string) {
   type EventRow
     = | { source: 'record', at: number, incident: SystemStatusIncident, key: string }
       | { source: 'sample', at: number, start: number, end: number, key: string }
 
-  const midnight = dayjs(date).startOf('day')
+  const midnight = dayjs.utc(date).startOf('day')
   const covered = new Int32Array(DAY_MINUTES + 1)
   const rows: EventRow[] = incidents.map((incident, index) => {
-    const from = dayjs(incident.startedAt).valueOf()
-    const until = incident.ongoing ? Infinity : incident.endedAt ? dayjs(incident.endedAt).valueOf() : Number.NaN
+    const from = statusTime(incident.startedAt, zone).valueOf()
+    const until = incident.ongoing ? Infinity : incident.endedAt ? statusTime(incident.endedAt, zone).valueOf() : Number.NaN
     if (incident.startedAt && until > from) {
       const start = Math.max(0, Math.floor((from - midnight.valueOf()) / 60_000))
       const end = Math.min(DAY_MINUTES, Math.ceil((until - midnight.valueOf()) / 60_000))
@@ -85,9 +124,9 @@ export function buildEventRows(date: string, runs: MinuteRun[], incidents: Syste
   return rows.sort((a, b) => b.at - a.at)
 }
 
-export function formatIncidentRange(incident: SystemStatusIncident, selectedDate: string | null) {
-  const start = dayjs(incident.startedAt)
-  const end = dayjs(incident.endedAt)
+export function formatIncidentRange(incident: SystemStatusIncident, selectedDate: string | null, zone?: string) {
+  const start = statusTime(incident.startedAt, zone)
+  const end = statusTime(incident.endedAt, zone)
   const hasStart = Boolean(incident.startedAt) && start.isValid()
   const hasEnd = Boolean(incident.endedAt) && end.isValid()
   const sameDay = hasStart && hasEnd && !incident.ongoing && start.isSame(end, 'day')
@@ -97,5 +136,5 @@ export function formatIncidentRange(incident: SystemStatusIncident, selectedDate
   const from = hasStart ? start.format(dateInHeading ? time : full) : '暂无数据'
   if (incident.ongoing) { return hasStart ? `${from} 至今` : '开始时间未知，仍在持续' }
   const to = hasEnd ? end.format(sameDay ? time : full) : '暂无数据'
-  return `${from} 至 ${to}`
+  return `${from} 至 ${to}${incident.observationLost ? '，后续状态未知' : ''}`
 }

@@ -3,6 +3,10 @@ import { getRequest } from '../index'
 export type SystemAvailabilityState = 'UP' | 'DOWN' | 'NO_DATA'
 
 export interface SystemStatusSummary {
+  zoneId?: string
+  heartbeatExpired?: boolean
+  monitoringEnabled?: boolean
+  frontendChecked?: boolean
   currentStatus: SystemAvailabilityState
   currentStatusSince?: string | null
   lastCheckedAt?: string | null
@@ -32,6 +36,7 @@ export interface SystemStatusIncident {
   endedAt?: string | null
   durationSeconds: number
   ongoing: boolean
+  observationLost?: boolean
   reason: string
 }
 

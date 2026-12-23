@@ -476,6 +476,8 @@ export default defineFakeRoute([
       if (!role) { return demoError(404, '角色不存在') }
       if (!body?.expectedVersion) { return demoError(400, '缺少角色编辑版本，请刷新后重试') }
       if (body.expectedVersion !== role.editVersion) { return demoError(409, '角色已被其他操作修改，请刷新后重新编辑') }
+      if (role.code.toUpperCase() === 'ADMIN') { return demoError(403, '管理员角色不可修改') }
+      if (typeof body.name === 'string' && !body.name.trim()) { return demoError(400, '角色名称不能为空') }
       const next = { ...role, editVersion: (Number.parseInt(role.editVersion.slice(-8), 16) + 1).toString(16).padStart(64, '0') }
       if (typeof body.name === 'string') { next.name = body.name }
       if (typeof body.description === 'string') { next.description = body.description }

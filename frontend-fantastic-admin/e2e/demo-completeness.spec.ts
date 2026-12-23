@@ -44,3 +44,23 @@ for (const [dataset, field, term, expected] of [
     expect(csv).toContain(expected)
   })
 }
+
+test('审计排行导出保留已查询的关键词并精确选择用户或目标', async ({ page }) => {
+  await page.goto('/audit-images')
+  const input = page.locator('#audit-keyword')
+  await input.fill('10.10.0.20')
+  const analytics = page.waitForResponse(r => r.url().includes('/audit/images/analytics?') && r.url().includes('10.10.0.20'))
+  await input.press('Enter')
+  await analytics
+  await expect(page.getByRole('button', { name: '导出访问人员', exact: true })).toHaveCount(1)
+  await input.fill('10.10.0.21')
+  for (const name of ['导出访问人员', '导出访问明细']) {
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name, exact: true }).click(),
+    ])
+    const lines = (await readFile(await download.path(), 'utf8')).trim().split(/\r?\n/)
+    expect(lines).toHaveLength(2)
+    expect(lines[1]).toMatch(/^1,[^,]+,LIST,26070000,/)
+  }
+})

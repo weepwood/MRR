@@ -306,12 +306,16 @@ function imageAuditAnalytics(filteredLogs = logs) {
   const trendMap = new Map<string, number>()
   const actionMap = new Map<string, number>()
   const userMap = new Map<string, number>()
+  const targetMap = new Map<string, number>()
 
   auditLogs.forEach((item) => {
     const date = item.accessTime.slice(0, 10)
     trendMap.set(date, (trendMap.get(date) ?? 0) + 1)
     actionMap.set(item.auditAction, (actionMap.get(item.auditAction) ?? 0) + 1)
     userMap.set(item.username, (userMap.get(item.username) ?? 0) + 1)
+    if (item.auditTarget && item.auditTarget !== 'search') {
+      targetMap.set(item.auditTarget, (targetMap.get(item.auditTarget) ?? 0) + 1)
+    }
   })
 
   return {
@@ -324,9 +328,14 @@ function imageAuditAnalytics(filteredLogs = logs) {
       .map(([date, count]) => ({ date, count }))
       .sort((a, b) => a.date.localeCompare(b.date)),
     actionDistribution: [...actionMap.entries()].map(([label, count]) => ({ label, count })),
+    topTargets: [...targetMap.entries()]
+      .map(([label, count]) => ({ label, count }))
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+      .slice(0, 10),
     topUsers: [...userMap.entries()]
       .map(([label, count]) => ({ label, count }))
-      .sort((a, b) => b.count - a.count),
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+      .slice(0, 5),
   }
 }
 
@@ -724,7 +733,7 @@ export default defineFakeRoute([
     response: ({ query }) => {
       const scope = String(query.scope ?? 'all')
       const value = String(query.value ?? '')
-      if (!['all', 'user', 'target'].includes(scope) || (scope !== 'all' && !value)) { return demoError(400, '无效审计导出范围') }
+      if (!['all', 'user', 'target'].includes(scope) || (scope !== 'all' && !value.trim()) || (scope === 'target' && value.includes('[REDACTED]'))) { return demoError(400, '无效审计导出范围') }
       const rows = filterLogs(query, true).filter(row => scope === 'all' || (scope === 'user' ? row.username === value : row.auditTarget === value))
       return demoOk({
         name: 'mrr-demo-image-audit.csv',

@@ -119,7 +119,6 @@ class SensitiveDownloadCacheHttpTest {
 
     @Test
     void auditCsvHasPrivateHeadersBeforeAndAfterStreaming() throws Exception {
-        when(logService.searchImageAuditLogs(null, null, null, null, null, null, null, 1, 200)).thenReturn(List.of());
         byte[] csv = ("\ufeff访问时间,用户,病案号,上架号,身份证号,访问动作,客户端IP,请求URI,状态码,耗时毫秒,Request ID"
                 + System.lineSeparator()).getBytes(StandardCharsets.UTF_8);
         assertPrivateDownload(get("/api/v1/logs/audit/images/export").requestAttr(SESSION, session("log:read")), csv);

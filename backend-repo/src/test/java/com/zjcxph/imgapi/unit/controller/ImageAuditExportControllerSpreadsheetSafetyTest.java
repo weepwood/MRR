@@ -12,10 +12,12 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.when;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class ImageAuditExportControllerSpreadsheetSafetyTest {
@@ -31,9 +33,10 @@ class ImageAuditExportControllerSpreadsheetSafetyTest {
         event.setAuditDescription("@NOW()");
         event.setRequestUri("+malicious");
         event.setClientIp("192.0.2.1");
-        when(logService.searchImageAuditLogs(
-                null, null, null, null, null, null, null, 1, 200))
-                .thenReturn(List.of(event));
+        doAnswer(call -> {
+            call.getArgument(1, LogService.AuditRowWriter.class).write(event);
+            return null;
+        }).when(logService).streamImageAuditLogs(any(), any());
 
         ImageAuditExportController controller = new ImageAuditExportController(logService);
         ResponseEntity<StreamingResponseBody> response = controller.export(
@@ -47,5 +50,17 @@ class ImageAuditExportControllerSpreadsheetSafetyTest {
         assertThat(csv).contains("\"'@NOW()\"");
         assertThat(csv).contains("\"'+malicious\"");
         assertThat(csv).contains("\"192.0.2.1\"");
+    }
+
+    @Test
+    void invalidScopeNeverStartsAnUnrestrictedDownload() {
+        var controller = new ImageAuditExportController(logService);
+        for (String scope : new String[]{"unknown", "user", "target"}) {
+            assertThatIllegalArgumentException().isThrownBy(() ->
+                    controller.export(scope, " ", null, null, null, null, null, null, null));
+        }
+        assertThatIllegalArgumentException().isThrownBy(() ->
+                controller.export("target", "[REDACTED]", null, null, null, null, null, null, null));
+        verifyNoInteractions(logService);
     }
 }

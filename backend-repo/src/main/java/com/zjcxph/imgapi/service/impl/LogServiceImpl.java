@@ -2,6 +2,7 @@ package com.zjcxph.imgapi.service.impl;
 
 import com.zjcxph.imgapi.dto.resp.ImageAuditAnalyticsDTO;
 import com.zjcxph.imgapi.mapper.LogMapper;
+import com.zjcxph.imgapi.dto.req.ImageAuditExportQuery;
 import com.zjcxph.imgapi.entity.Log;
 import com.zjcxph.imgapi.service.LogService;
 import com.zjcxph.imgapi.utils.PaginationUtils;
@@ -89,6 +90,20 @@ public class LogServiceImpl implements LogService {
     @Override
     public int countSearchLogs(String keyword, String username, String clientIp, String requestUri, String method, String responseStatus, String startTime, String endTime) {
         return logMapper.countSearch(keyword, username, clientIp, requestUri, method, responseStatus, startTime, endTime);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public void streamImageAuditLogs(ImageAuditExportQuery filters, AuditRowWriter writer) throws java.io.IOException {
+        // 单条查询持有同一快照。旧记录可能存原始目标，必须经过与排行榜一致的脱敏后再精确比较。
+        try (var cursor = logMapper.streamImageAudit(filters)) {
+            for (Log row : cursor) {
+                Log safe = privateLog(row);
+                if (filters.exactTarget() == null || filters.exactTarget().equals(safe.getAuditTarget())) {
+                    writer.write(safe);
+                }
+            }
+        }
     }
 
     @Override

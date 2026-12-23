@@ -202,8 +202,9 @@ it('不会把脱敏标记当成病案号或上架号，保留可识别的历史�
   await flushPromises()
   const state = (wrapper.vm as any).$.setupState
   for (const auditTarget of ['hmac:v1:12345678', '[REDACTED]:hmac:v1:12345678', '[REDACTED]']) {
-    expect(state.auditIdentifiers({ auditTarget })).toEqual({ bah: '-', sjh: '-', idCard: '-' })
+    expect(state.auditIdentifiers({ auditTarget, queryString: 'bah=secret', requestBody: '{"idCard":"secret"}' })).toEqual({ bah: '-', sjh: '-', idCard: '-' })
   }
+  expect(state.auditIdentifiers({ queryString: 'bah=secret', requestBody: '{"idCard":"secret"}' })).toEqual({ bah: '-', sjh: '-', idCard: '-' })
   expect(state.auditIdentifiers({ auditTarget: '123:456' })).toMatchObject({ bah: '123', sjh: '456' })
   expect(state.auditIdentifiers({ auditTarget: 'sjh:789' })).toMatchObject({ bah: '-', sjh: '789' })
   wrapper.unmount()
@@ -223,9 +224,43 @@ it('翻页与导出沿用已查询的条件，重置后清除快照', async () =
   expect(api.searchImageAuditLogs).toHaveBeenLastCalledWith({ keyword: 'applied', page: 2, size: 20 }, 'demo-token')
   api.exportImageAuditLogs.mockRejectedValueOnce(new Error('synthetic'))
   await state.exportAudit('target', 'hmac:v1:12345678abcd')
-  expect(api.exportImageAuditLogs).toHaveBeenLastCalledWith({ keyword: 'applied', scope: 'target', value: 'hmac:v1:12345678abcd' }, 'demo-token')
+  expect(api.exportImageAuditLogs).toHaveBeenLastCalledWith({ keyword: 'applied', scope: 'target', value: 'hmac:v1:12345678abcd' }, 'demo-token', expect.any(AbortSignal))
   await state.resetFilters()
   expect(api.searchImageAuditLogs).toHaveBeenLastCalledWith({ page: 1, size: 20 }, 'demo-token')
   expect(api.getImageAuditAnalytics).toHaveBeenLastCalledWith({}, 'demo-token')
   wrapper.unmount()
+})
+
+it('重新查询后丢弃旧导出，拒绝按空值或纯遮盖标记导出', async () => {
+  Object.assign(session.store!, { token: 'demo-token', isSessionVerified: true, permissions: ['log:read'] })
+  api.searchImageAuditLogs.mockResolvedValue({ data: { list: [{ id: 1 }], total: 1 } })
+  api.getImageAuditAnalytics.mockResolvedValue({ data: { totalAccesses: 1 } })
+  const wrapper = mount(AuditImagesPage, { global: { stubs } })
+  await flushPromises()
+  const state = (wrapper.vm as any).$.setupState
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = vi.fn(() => 'blob:fixture')
+    static revokeObjectURL = vi.fn()
+  })
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  try {
+    api.exportImageAuditLogs.mockClear()
+    api.exportImageAuditLogs.mockResolvedValue({ data: new Blob(['fixture']), headers: {} })
+    const pending = state.exportAudit('all')
+    state.query.keyword = 'changed'
+    await Promise.all([pending, state.handleSearch()])
+    expect(api.exportImageAuditLogs.mock.calls[0][2]?.aborted).toBe(true)
+    expect(click).not.toHaveBeenCalled()
+    expect(state.exportLoading).toBe(false)
+    await state.exportAudit('user', '  ')
+    await state.exportAudit('target', '[REDACTED]')
+    expect(api.exportImageAuditLogs).toHaveBeenCalledOnce()
+    api.exportImageAuditLogs.mockResolvedValueOnce({ data: new Blob(['<html>error</html>'], { type: 'text/html' }) })
+    await state.exportAudit('all')
+    expect(click).not.toHaveBeenCalled()
+    await state.exportAudit('user', 'fixture_1')
+    expect(click).toHaveBeenCalledOnce()
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:fixture')
+  }
+  finally { vi.unstubAllGlobals(); click.mockRestore(); wrapper.unmount() }
 })

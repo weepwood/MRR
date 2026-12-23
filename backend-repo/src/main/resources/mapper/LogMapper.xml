@@ -51,7 +51,8 @@
 
     <sql id="logKeywordCommonPredicate">
         <bind name="protectedKeyword" value="@com.zjcxph.imgapi.utils.AuditPayloadSanitizer@searchKey(keyword)"/>
-        AND (<include refid="logKeywordCommonExpression"/> LIKE '%' || #{keyword} || '%'
+        <bind name="keywordPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(keyword)"/>
+        AND (<include refid="logKeywordCommonExpression"/> LIKE #{keywordPattern}
         <if test="protectedKeyword != null">OR audit_target LIKE '%' || #{protectedKeyword} || '%'</if>)
     </sql>
 
@@ -61,16 +62,18 @@
             <include refid="logKeywordCommonPredicate"/>
         </if>
         <if test="username != null and username != ''">
-            AND username LIKE '%' || #{username} || '%'
+            <bind name="usernamePattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(username)"/>
+            AND username LIKE #{usernamePattern}
         </if>
         <if test="clientIp != null and clientIp != ''">
-            AND client_ip LIKE '%' || #{clientIp} || '%'
+            <bind name="clientIpPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(clientIp)"/>
+            AND client_ip LIKE #{clientIpPattern}
         </if>
         <if test="auditAction != null and auditAction != ''">
             AND audit_action = #{auditAction}
         </if>
         <if test="responseStatus != null and responseStatus != ''">
-            AND response_status LIKE #{responseStatus} || '%'
+            AND LEFT(response_status, LENGTH(#{responseStatus})) = #{responseStatus}
         </if>
         <if test="startTime != null and startTime != ''">
             AND access_time &gt;= CAST(#{startTime} AS timestamp)
@@ -151,47 +154,29 @@
         </where>
     </select>
 
+    <!-- 按需读取导出列，不读取请求正文或回查患者信息，避免翻页期间新增日志导致偏移。 -->
+    <select id="streamImageAudit" resultType="com.zjcxph.imgapi.entity.Log" fetchSize="200" resultSetType="FORWARD_ONLY">
+        SELECT request_id AS requestId, username, client_ip AS clientIp, endpoint_template AS endpointTemplate,
+               access_time AS accessTime, response_status AS responseStatus, execute_time AS executeTime,
+               audit_action AS auditAction, audit_target AS auditTarget, audit_description AS auditDescription
+        FROM access_log
+        <where>
+            <include refid="imageAuditFilters"/>
+            <if test="exactUsername != null">AND username = #{exactUsername}</if>
+            <if test="exactTarget != null">
+                AND audit_target IS NOT NULL AND audit_target != 'search'
+                AND (audit_target = #{exactTarget} OR audit_target NOT LIKE 'hmac:%')
+            </if>
+        </where>
+        ORDER BY access_time DESC, id DESC
+    </select>
+
     <select id="searchImageAudit" resultType="com.zjcxph.imgapi.entity.Log">
-        WITH filtered AS (
-            SELECT <include refid="baseColumns"/>
-            FROM access_log
-            <where><include refid="imageAuditFilters"/></where>
-            ORDER BY access_time DESC, id DESC
-            LIMIT #{limit} OFFSET #{offset}
-        ), identifiers AS (
-            SELECT filtered.*,
-                   CASE
-                       WHEN auditTarget LIKE 'hmac:%' OR auditTarget = '[REDACTED]' THEN NULL
-                       WHEN auditTarget LIKE 'sjh:%' THEN NULL
-                       WHEN POSITION(':' IN auditTarget) &gt; 0
-                           THEN SUBSTRING(auditTarget, 1, POSITION(':' IN auditTarget) - 1)
-                       WHEN auditTarget IS NULL OR auditTarget = '' OR auditTarget = 'search' THEN NULL
-                       ELSE auditTarget
-                   END AS bah,
-                   CASE
-                       WHEN auditTarget LIKE 'hmac:%' OR auditTarget = '[REDACTED]' THEN NULL
-                       WHEN auditTarget LIKE 'sjh:%' THEN SUBSTRING(auditTarget FROM 5)
-                       WHEN POSITION(':' IN auditTarget) &gt; 0
-                           THEN SUBSTRING(auditTarget, POSITION(':' IN auditTarget) + 1)
-                       ELSE NULL
-                   END AS sjh
-            FROM filtered
-        )
-        SELECT identifiers.*,
-               (
-                   SELECT NULLIF(TRIM(stat.patientid), '')
-                   FROM mr_statistics stat
-                   WHERE NULLIF(TRIM(stat.patientid), '') IS NOT NULL
-                     AND (
-                         (identifiers.bah IS NOT NULL AND stat.bah = identifiers.bah
-                          AND (identifiers.sjh IS NULL OR identifiers.sjh = '' OR stat.sjh = identifiers.sjh))
-                         OR (identifiers.bah IS NULL AND identifiers.sjh IS NOT NULL AND stat.sjh = identifiers.sjh)
-                     )
-                   ORDER BY stat.id DESC
-                   LIMIT 1
-               ) AS patientId
-        FROM identifiers
-        ORDER BY accessTime DESC, id DESC
+        SELECT <include refid="baseColumns"/>
+        FROM access_log
+        <where><include refid="imageAuditFilters"/></where>
+        ORDER BY access_time DESC, id DESC
+        LIMIT #{limit} OFFSET #{offset}
     </select>
 
     <select id="countImageAudit" resultType="java.lang.Integer">

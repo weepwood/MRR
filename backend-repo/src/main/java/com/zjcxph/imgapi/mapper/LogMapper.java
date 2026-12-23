@@ -3,6 +3,7 @@ package com.zjcxph.imgapi.mapper;
 import com.zjcxph.imgapi.dto.resp.ImageAuditAnalyticsDTO;
 import com.zjcxph.imgapi.dto.resp.ImageAuditCountDTO;
 import com.zjcxph.imgapi.dto.resp.ImageAuditTrendDTO;
+import com.zjcxph.imgapi.dto.req.ImageAuditExportQuery;
 import com.zjcxph.imgapi.entity.Log;
 import org.apache.ibatis.annotations.*;
 
@@ -93,6 +94,8 @@ public interface LogMapper {
                           @Param("requestUri") String requestUri, @Param("method") String method, @Param("responseStatus") String responseStatus,
                           @Param("startTime") String startTime, @Param("endTime") String endTime,
                           @Param("cursorAccessTime") LocalDateTime cursorAccessTime, @Param("cursorId") Long cursorId, @Param("limit") int limit);
+
+    org.apache.ibatis.cursor.Cursor<Log> streamImageAudit(ImageAuditExportQuery filters);
 
     List<Log> searchImageAudit(@Param("keyword") String keyword, @Param("username") String username, @Param("clientIp") String clientIp,
                                @Param("auditAction") String auditAction, @Param("responseStatus") String responseStatus,

@@ -297,14 +297,14 @@ class LogInterceptorTest {
     void hashesIdCardQueryParameter() throws Exception {
         MockHttpServletRequest request =
                 new MockHttpServletRequest("GET", "/api/v1/search/archive-cases");
-        request.setQueryString("idCard=330961199001011234&page=1");
+        request.setQueryString("idCard=330961199001011234&page=1&id=synthetic-link");
 
         Log savedLog = captureSavedLog(request);
 
         assertThat(savedLog.getQueryString())
                 .startsWith("idCard=%5BREDACTED%5D")
                 .contains("page=1")
-                .doesNotContain("330961199001011234");
+                .doesNotContain("330961199001011234", "synthetic-link");
     }
 
     @Test

@@ -35,7 +35,7 @@ watch(() => [form.bah, form.sjh, form.idCard], () => {
   cancelLookup()
   errorMessage.value = ''
 }, { flush: 'sync' })
-watch(() => [userStore.sessionEpoch, userStore.isSessionVerified, hasPermission('record:read'), route.path, props.editing], clearSensitive, { flush: 'sync' })
+watch(() => [userStore.sessionEpoch, userStore.isSessionVerified, hasPermission('record:read'), hasPermission('search:read'), route.path, props.editing], clearSensitive, { flush: 'sync' })
 onDeactivated(clearSensitive)
 onBeforeUnmount(clearSensitive)
 
@@ -46,6 +46,11 @@ async function submit() {
   const idCard = normalizeIdCardInput(form.idCard)
   errorMessage.value = ''
   if (idCard) {
+    if (!hasPermission('search:read')) {
+      form.idCard = ''
+      errorMessage.value = '缺少病案搜索权限'
+      return
+    }
     if (!ID_CARD_PATTERN.test(idCard)) {
       errorMessage.value = describeIdCardInput(idCard).message || '请输入正确的 15 位或 18 位身份证号'
       return
@@ -53,7 +58,7 @@ async function submit() {
     const revision = ++generation
     controller = new AbortController()
     loading.value = true
-    const valid = () => revision === generation && userStore.isSessionVerified && hasPermission('record:read') && !props.editing && route.path === '/'
+    const valid = () => revision === generation && userStore.isSessionVerified && hasPermission('record:read') && hasPermission('search:read') && !props.editing && route.path === '/'
     try {
       const response = await getArchiveCasesByIdCard(idCard, controller.signal)
       if (!valid()) { return }

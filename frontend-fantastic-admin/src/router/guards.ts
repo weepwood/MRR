@@ -77,8 +77,11 @@ function setupRoutes(router: Router) {
     const userStore = useUserStore()
     const routeStore = useRouteStore()
     const menuStore = useMenuStore()
-    // 未登录时不把旧深链中的身份证复制到登录地址。
-    const loginTarget = to.name === 'scanImg' || to.name === 'idcardSearch' ? '/idcard' : to.fullPath
+    // 嵌入页在登录后才动态注册，匿名访问时不能依赖路由名识别。
+    const isArchive = /^\/archive(?:\/embed)?\/?$/i.test(to.path)
+    const loginTarget = to.name === 'scanImg' || to.name === 'idcardSearch'
+      ? '/idcard'
+      : isArchive ? to.path : to.fullPath
     const loginRedirect = (reason?: string) => ({
       name: 'login',
       replace: true,

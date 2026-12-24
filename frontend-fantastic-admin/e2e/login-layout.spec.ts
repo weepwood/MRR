@@ -530,3 +530,16 @@ test('登录与注册在混色计算失效时保留完整边框', async ({ page 
     }
   }
 })
+
+test('登录跳转清除档案袋令牌、病案参数和旧身份证深链', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('mrr:demo:logged-out', '1'))
+  for (const [source, target] of [
+    ['/archive/embed?id=old-token&bah=00094001&sjh=00001234', '/archive/embed'],
+    ['/archive?id=000000000000000&bah=00094001', '/archive'],
+    ['/idcard/000000000000000', '/idcard'],
+  ]) {
+    await page.goto(source)
+    await expect(page).toHaveURL(/\/login\?/)
+    expect(new URL(page.url()).searchParams.get('redirect')).toBe(target)
+  }
+})

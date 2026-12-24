@@ -7,6 +7,7 @@ import com.zjcxph.imgapi.dto.resp.IdCardArchiveSearchResponse;
 import com.zjcxph.imgapi.entity.Patient;
 import com.zjcxph.imgapi.service.SearchService;
 import com.zjcxph.imgapi.utils.AESUtil;
+import com.zjcxph.imgapi.utils.AuthContext;
 import com.zjcxph.imgapi.utils.IdCardQueryTimestampValidator;
 import com.zjcxph.imgapi.utils.IdCardUrlTokenUtil;
 import com.zjcxph.imgapi.utils.IpUtil;
@@ -136,9 +137,13 @@ public class SearchController {
     @RequirePermissions({"search:read"})
     public Result<IdCardArchiveSearchResponse> getArchiveCasesByIdCard(
             @Valid @RequestBody IdCardQueryRequest request) {
+        String binding = archiveSessionBinding();
+        if (binding == null) {
+            return Result.fail(401, "请重新登录");
+        }
         String idCard = request.getIdCard().trim();
         List<IdCardArchiveSearchResponse.ArchiveCase> cases = searchService.getArchiveCasesByID(idCard);
-        String token = IdCardUrlTokenUtil.encrypt(idCard, secretKey);
+        String token = IdCardUrlTokenUtil.encrypt(idCard, secretKey, binding, Instant.now().getEpochSecond());
         logger.info("Found {} archive cases by id-card", cases.size());
         return Result.success(new IdCardArchiveSearchResponse(
                 token,
@@ -150,22 +155,30 @@ public class SearchController {
     @Operation(summary = "通过 URL 安全令牌恢复身份证影像档案查询")
     @GetMapping("/archive-cases")
     public Result<IdCardArchiveSearchResponse> getArchiveCasesByToken(@RequestParam("id") String token) {
-        try {
-            String idCard = IdCardUrlTokenUtil.decrypt(token, secretKey);
-            if (!ID_CARD_PATTERN.matcher(idCard).matches()) {
-                return Result.fail("身份证查询参数无效");
-            }
-            List<IdCardArchiveSearchResponse.ArchiveCase> cases = searchService.getArchiveCasesByID(idCard);
-            logger.info("Restored {} archive cases from id-card URL token", cases.size());
-            return Result.success(new IdCardArchiveSearchResponse(
-                    token,
-                    IdCardUrlTokenUtil.mask(idCard),
-                    cases
-            ));
-        } catch (IllegalArgumentException e) {
-            logger.warn("Invalid id-card URL token ({})", e.getClass().getSimpleName());
-            return Result.fail("身份证查询链接无效或已被篡改");
+        String binding = archiveSessionBinding();
+        if (binding == null) {
+            return Result.fail(401, "请重新登录");
         }
+        String idCard;
+        try {
+            idCard = IdCardUrlTokenUtil.decrypt(token, secretKey, binding, Instant.now().getEpochSecond());
+        } catch (IllegalArgumentException e) {
+            return Result.fail(400, "身份证查询链接无效或已过期，请重新查询");
+        }
+        if (!ID_CARD_PATTERN.matcher(idCard).matches()) {
+            return Result.fail(400, "身份证查询链接无效或已过期，请重新查询");
+        }
+        var cases = searchService.getArchiveCasesByID(idCard);
+        return Result.success(new IdCardArchiveSearchResponse(token, IdCardUrlTokenUtil.mask(idCard), cases));
+    }
+
+    private static String archiveSessionBinding() {
+        var user = AuthContext.getCurrentUser();
+        String hash = AuthContext.getCurrentTokenHash();
+        if (user == null || user.getId() == null || hash == null || hash.isBlank()) {
+            return null;
+        }
+        return user.getId() + ":" + user.effectivePasswordVersion() + ":" + hash;
     }
 
     @Operation(summary = "按影像主档外键读取最小患者头部")

@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
+import { hasPermission } from '@/utils/session'
 
 const ScanImgPage = defineAsyncComponent(() => import('../scan-img/index.vue'))
 const userStore = useUserStore()
@@ -12,13 +13,14 @@ const idCard = ref('')
 const activeId = ref('')
 
 const validId = (value: string) => /^\d{15}(?:\d{2}[\dX])?$/i.test(value)
-const isValid = computed(() => validId(idCard.value.trim()))
+const canSearch = computed(() => hasPermission('search:read'))
+const isValid = computed(() => canSearch.value && validId(idCard.value.trim()))
 
 const invalid = computed(() => Boolean(idCard.value) && !isValid.value)
 
 // 保留已授权的旧深链；普通查询不再生成它。旧URL仍可能出现在历史/代理日志。
 watch(() => route.params.idCard, (value) => {
-  activeId.value = typeof value === 'string' && validId(value) ? value : ''
+  activeId.value = canSearch.value && typeof value === 'string' && validId(value) ? value : ''
   idCard.value = ''
 }, { immediate: true, flush: 'sync' })
 
@@ -44,6 +46,9 @@ async function returnToSearch() {
 
 // 账号切换/退出时同步销毁当前查询；刷新或离开路由也不会恢复身份证。
 watch(() => userStore.token, resetSearch, { flush: 'sync' })
+watch(canSearch, (allowed) => {
+  if (!allowed) { resetSearch() }
+}, { flush: 'sync' })
 </script>
 
 <template>
@@ -71,6 +76,7 @@ watch(() => userStore.token, resetSearch, { flush: 'sync' })
         id="patient-id"
         ref="searchInput"
         v-model="idCard"
+        :disabled="!canSearch"
         size="large"
         placeholder="请输入15位或18位身份证号"
         maxlength="18"
@@ -81,7 +87,7 @@ watch(() => userStore.token, resetSearch, { flush: 'sync' })
         @keyup.enter="handleSearch"
       />
       <p id="search-hint" class="search-hint" :class="{ invalid }" aria-live="polite">
-        {{ invalid ? '请检查格式，应为 15 位数字或 18 位号码，末位可为 X。' : '支持 15 位或 18 位身份证号。' }}
+        {{ !canSearch ? '缺少病案搜索权限' : invalid ? '请检查格式，应为 15 位数字或 18 位号码，末位可为 X。' : '支持 15 位或 18 位身份证号。' }}
       </p>
       <MrrFilterActionButton
         action="search"

@@ -28,6 +28,7 @@ import {
   toMedicalRecordCodeSearchTerm,
 } from '@/utils/medical-record-code'
 import { getRequestErrorMessage } from '@/utils/request-error-message'
+import { hasPermission } from '@/utils/session'
 import { archiveAccessMode } from '../access-mode'
 import { readArchiveImageVersion, resolveImageUrl, writeArchiveImageVersion } from '../constants'
 import { useArchiveExportJob } from './useArchiveExportJob'
@@ -412,6 +413,11 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
       return null
     }
     const version = resetImageLookup()
+    clearIdCardSearch()
+    if (!hasPermission('search:read') || !hasPermission('record:read')) {
+      errorMsg.value = '缺少病案搜索或读取权限'
+      return null
+    }
     idCardLoading.value = true
     errorMsg.value = ''
     try {
@@ -451,12 +457,21 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
       }
     }
     const version = resetImageLookup()
+    clearIdCardSearch()
+    if (!hasPermission('search:read') || !hasPermission('record:read')) {
+      errorMsg.value = '缺少病案搜索或读取权限'
+      return null
+    }
     idCardLoading.value = true
     errorMsg.value = ''
     try {
       const res = await asResult<IdCardArchiveSearchResponse>(getArchiveCasesByToken(token, lookupSignal()))
       if (version !== queryVersion) { return undefined }
       const data = res?.data
+      if (!data || !token || data.token !== token || !Array.isArray(data.cases)) {
+        errorMsg.value = '身份证查询链接无效或已过期，请重新查询'
+        return null
+      }
       applyArchiveCaseResponse(data)
       if (!archiveCases.value.length) {
         errorMsg.value = '未查询到该患者的影像病案'
@@ -466,7 +481,11 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     catch (err: unknown) {
       if (version !== queryVersion) { return undefined }
       applyArchiveCaseResponse(undefined)
-      errorMsg.value = (err as { message?: string })?.message || '身份证查询链接无效'
+      const failure = err as { code?: number, response?: { status?: number, data?: { code?: number } } }
+      const code = failure?.response?.data?.code ?? failure?.code ?? failure?.response?.status
+      errorMsg.value = code === 400
+        ? '身份证查询链接无效或已过期，请重新查询'
+        : '无法恢复档案，请检查网络和访问权限后重新查询'
       return null
     }
     finally {

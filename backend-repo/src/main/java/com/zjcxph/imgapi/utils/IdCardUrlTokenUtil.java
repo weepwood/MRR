@@ -15,16 +15,18 @@ import java.util.Base64;
  * <p>令牌采用 AES-GCM 加密并携带随机 IV，既不暴露身份证原文，也能检测参数是否被篡改。</p>
  */
 public final class IdCardUrlTokenUtil {
-    private static final byte TOKEN_VERSION = 1;
+    private static final byte TOKEN_VERSION = 2;
+    private static final long TTL_SECONDS = 600;
+    private static final long CLOCK_SKEW_SECONDS = 30;
     private static final int IV_LENGTH = 12;
     private static final int GCM_TAG_LENGTH = 128;
-    private static final byte[] AAD = "MRR-IDCARD-URL-V1".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] AAD = "MRR-ARCHIVE-CASES-V2".getBytes(StandardCharsets.UTF_8);
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private IdCardUrlTokenUtil() {
     }
 
-    public static String encrypt(String idCard, String secret) {
+    public static String encrypt(String idCard, String secret, String sessionBinding, long now) {
         if (idCard == null || idCard.isBlank()) {
             throw new IllegalArgumentException("身份证号不能为空");
         }
@@ -35,7 +37,10 @@ public final class IdCardUrlTokenUtil {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, deriveKey(secret), new GCMParameterSpec(GCM_TAG_LENGTH, iv));
             cipher.updateAAD(AAD);
-            byte[] ciphertext = cipher.doFinal(idCard.trim().getBytes(StandardCharsets.UTF_8));
+            cipher.updateAAD(sessionBinding.getBytes(StandardCharsets.UTF_8));
+            byte[] value = idCard.trim().getBytes(StandardCharsets.UTF_8);
+            byte[] ciphertext = cipher.doFinal(ByteBuffer.allocate(Long.BYTES + value.length)
+                    .putLong(now).put(value).array());
 
             ByteBuffer payload = ByteBuffer.allocate(1 + IV_LENGTH + ciphertext.length);
             payload.put(TOKEN_VERSION);
@@ -47,13 +52,15 @@ public final class IdCardUrlTokenUtil {
         }
     }
 
-    public static String decrypt(String token, String secret) {
-        if (token == null || token.isBlank()) {
-            throw new IllegalArgumentException("身份证查询令牌不能为空");
+    public static String decrypt(String token, String secret, String sessionBinding, long now) {
+        if (token == null || token.isBlank() || token.length() > 128) {
+            throw new IllegalArgumentException("身份证查询令牌格式无效");
         }
         try {
             byte[] payload = Base64.getUrlDecoder().decode(token);
-            if (payload.length <= 1 + IV_LENGTH || payload[0] != TOKEN_VERSION) {
+            if (payload.length <= 1 + IV_LENGTH + Long.BYTES + GCM_TAG_LENGTH / 8
+                    || payload[0] != TOKEN_VERSION
+                    || !Base64.getUrlEncoder().withoutPadding().encodeToString(payload).equals(token)) {
                 throw new IllegalArgumentException("身份证查询令牌格式无效");
             }
 
@@ -65,7 +72,13 @@ public final class IdCardUrlTokenUtil {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, deriveKey(secret), new GCMParameterSpec(GCM_TAG_LENGTH, iv));
             cipher.updateAAD(AAD);
-            return new String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8);
+            cipher.updateAAD(sessionBinding.getBytes(StandardCharsets.UTF_8));
+            byte[] clear = cipher.doFinal(ciphertext);
+            long issued = ByteBuffer.wrap(clear).getLong();
+            if (issued > now + CLOCK_SKEW_SECONDS || issued <= now - TTL_SECONDS) {
+                throw new IllegalArgumentException("身份证查询链接已失效");
+            }
+            return new String(clear, Long.BYTES, clear.length - Long.BYTES, StandardCharsets.UTF_8);
         } catch (IllegalArgumentException e) {
             throw e;
         } catch (Exception e) {

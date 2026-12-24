@@ -14,27 +14,27 @@ class IdCardUrlTokenUtilTest {
     void shouldRoundTripIdCardWithoutExposingPlaintext() {
         String idCard = "11010519491231002X";
 
-        String token = IdCardUrlTokenUtil.encrypt(idCard, SECRET);
+        String token = IdCardUrlTokenUtil.encrypt(idCard, SECRET, "session-a", 1000);
 
         assertFalse(token.contains(idCard));
-        assertEquals(idCard, IdCardUrlTokenUtil.decrypt(token, SECRET));
+        assertEquals(idCard, IdCardUrlTokenUtil.decrypt(token, SECRET, "session-a", 1000));
     }
 
     @Test
     void shouldUseRandomIvForRepeatedEncryption() {
         String idCard = "11010519491231002X";
 
-        String first = IdCardUrlTokenUtil.encrypt(idCard, SECRET);
-        String second = IdCardUrlTokenUtil.encrypt(idCard, SECRET);
+        String first = IdCardUrlTokenUtil.encrypt(idCard, SECRET, "session-a", 1000);
+        String second = IdCardUrlTokenUtil.encrypt(idCard, SECRET, "session-a", 1000);
 
         assertFalse(first.equals(second));
-        assertEquals(idCard, IdCardUrlTokenUtil.decrypt(first, SECRET));
-        assertEquals(idCard, IdCardUrlTokenUtil.decrypt(second, SECRET));
+        assertEquals(idCard, IdCardUrlTokenUtil.decrypt(first, SECRET, "session-a", 1000));
+        assertEquals(idCard, IdCardUrlTokenUtil.decrypt(second, SECRET, "session-a", 1000));
     }
 
     @Test
     void shouldRejectTamperedToken() {
-        String token = IdCardUrlTokenUtil.encrypt("11010519491231002X", SECRET);
+        String token = IdCardUrlTokenUtil.encrypt("11010519491231002X", SECRET, "session-a", 1000);
         int changedIndex = token.length() / 2;
         char replacement = token.charAt(changedIndex) == 'A' ? 'B' : 'A';
         String tampered = token.substring(0, changedIndex)
@@ -42,7 +42,29 @@ class IdCardUrlTokenUtilTest {
                 + token.substring(changedIndex + 1);
 
         assertThrows(IllegalArgumentException.class,
-                () -> IdCardUrlTokenUtil.decrypt(tampered, SECRET));
+                () -> IdCardUrlTokenUtil.decrypt(tampered, SECRET, "session-a", 1000));
+    }
+
+    @Test
+    void limitsLifetimeAndRejectsOtherSessionsAndLegacyLinks() {
+        String id = "000000000000000000";
+        String token = IdCardUrlTokenUtil.encrypt(id, SECRET, "session-a", 1000);
+        for (long now : new long[]{970, 1599}) {
+            assertEquals(id, IdCardUrlTokenUtil.decrypt(token, SECRET, "session-a", now));
+        }
+        for (long now : new long[]{969, 1600, 1601}) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> IdCardUrlTokenUtil.decrypt(token, SECRET, "session-a", now));
+        }
+        assertThrows(IllegalArgumentException.class,
+                () -> IdCardUrlTokenUtil.decrypt(token, SECRET, "session-b", 1000));
+        byte[] legacy = java.util.Base64.getUrlDecoder().decode(token);
+        legacy[0] = 1;
+        String old = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(legacy);
+        for (String invalid : new String[]{old, token + "=", "external-ticket", "a".repeat(129)}) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> IdCardUrlTokenUtil.decrypt(invalid, SECRET, "session-a", 1000));
+        }
     }
 
     @Test

@@ -3,7 +3,8 @@ import { effectScope, ref } from 'vue'
 import { setArchiveAccessMode } from '../../access-mode'
 import { useArchiveImages } from '../useArchiveImages'
 
-const { query, patient, exactPatient, idCard, update, externalQuery } = vi.hoisted(() => ({
+const { restore, query, patient, exactPatient, idCard, update, externalQuery } = vi.hoisted(() => ({
+  restore: vi.fn(),
   query: vi.fn(),
   patient: vi.fn(async () => ({ data: [] })),
   exactPatient: vi.fn(),
@@ -14,12 +15,44 @@ const { query, patient, exactPatient, idCard, update, externalQuery } = vi.hoist
 vi.mock('@/api/modules/archive-export', () => ({ downloadArchiveZip: vi.fn(), getArchiveZipExportPlan: vi.fn() }))
 vi.mock('@/api/modules/external-archive', () => ({ downloadExternalArchive: vi.fn(), externalArchiveSession: { value: null }, getExternalArchiveImages: externalQuery }))
 vi.mock('@/api/modules/image', () => ({ getImgByCode: query, updateImageType: update }))
+vi.mock('@/utils/session', () => ({ hasPermission: () => true }))
 vi.mock('@/utils/composables/useAuth', () => ({ default: () => ({ auth: () => true }) }))
-vi.mock('@/api/modules/search', () => ({ getPatientByBah: patient, getPatientByArchive: exactPatient, getArchiveCasesByIdCard: idCard, getArchiveCasesByToken: vi.fn() }))
+vi.mock('@/api/modules/search', () => ({ getPatientByBah: patient, getPatientByArchive: exactPatient, getArchiveCasesByIdCard: idCard, getArchiveCasesByToken: restore }))
 vi.mock('../useArchiveSearchHistory', () => ({ addArchiveSearchHistory: vi.fn(), captureArchiveSearchHistorySession: vi.fn(() => null) }))
 vi.mock('../useArchiveExportJob', () => ({ useArchiveExportJob: () => ({ job: {}, cancelling: false, downloading: false, discard: vi.fn() }) }))
 
 describe('archive query results', () => {
+  it.each(['000000000000000', 'external-ticket', 'prefix-000000000000000', 'a/b'])('拒绝不安全的签发响应 %s', async (token) => {
+    const scope = effectScope()
+    try {
+      const archive = scope.run(() => useArchiveImages({ externalSession: ref(null) }))!
+      idCard.mockResolvedValueOnce({ data: { token, cases: [{ bah: '123' }] } })
+      expect(await archive.loadArchiveCasesByIdCard('000000000000000')).toBeNull()
+      expect(archive.idCardToken.value).toBe('')
+      expect(archive.archiveCases.value).toEqual([])
+      expect(archive.errorMsg.value).toContain('重新查询')
+    }
+    finally { scope.stop() }
+  })
+
+  it('切换链接立即清空旧档案，拒绝错配令牌并提示重新查询', async () => {
+    const scope = effectScope()
+    try {
+      const archive = scope.run(() => useArchiveImages({ externalSession: ref(null) }))!
+      const data = { token: 'old', maskedIdCard: 'masked', cases: [{ bah: '123' }] }
+      restore.mockResolvedValue({ data })
+      await archive.loadArchiveCasesByToken('old')
+      expect(archive.archiveCases.value).toHaveLength(1)
+      const pending = archive.loadArchiveCasesByToken('new')
+      expect(archive.archiveCases.value).toEqual([])
+      expect(archive.idCardToken.value).toBe('')
+      expect(await pending).toBeNull()
+      expect(archive.errorMsg.value).toContain('重新查询')
+      expect(archive.maskedIdCard.value).toBe('')
+    }
+    finally { scope.stop() }
+  })
+
   beforeEach(() => {
     setArchiveAccessMode('internal')
     query.mockReset()

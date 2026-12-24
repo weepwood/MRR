@@ -76,14 +76,16 @@ public class DataQualityRepairOrderService {
     private record State(Order order, String sourceFingerprint, String targetFingerprint, String appliedRevision, boolean fresh) {}
     public boolean enabled() { return enabled; }
 
-    public record Workbench(boolean enabled, long actorId, List<Order> orders, Map<String,String> compensationHints) {}
+    public record Workbench(boolean enabled, long actorId, List<Order> orders, Map<String,String> compensationHints,
+                            Map<String,String> transitionBlocks) {}
     public record Event(long id,long actorId,String action,Long beforeArchiveId,Long afterArchiveId,String createdAt) {}
 
     @Transactional(readOnly = true, timeout = 5)
     public Workbench list(Long archiveId, Long issueId, Long before, long actor) {
         if (actor<=0 || (archiveId!=null && archiveId<=0) || (issueId!=null && issueId<=0) || (before!=null && before<=0))
             throw new BusinessException(400,"无效查询参数");
-        StringBuilder sql=new StringBuilder("SELECT id,issue_id,scan_id,target_archive_id,status,proposed_by,approved_by,reopened_from,entity_type,entity_id,census_job_id,census_review_event_id FROM app.mrr_data_quality_repair_order WHERE true");
+        StringBuilder sql=new StringBuilder("SELECT id,issue_id,scan_id,target_archive_id,status,proposed_by,approved_by,reopened_from,entity_type,entity_id,census_job_id,census_review_event_id,"
+                + " approved_at <= clock_timestamp()-interval '24 hours' AS expired FROM app.mrr_data_quality_repair_order WHERE true");
         java.util.ArrayList<Object> args=new java.util.ArrayList<>();
         if (archiveId!=null) { sql.append(" AND target_archive_id=?"); args.add(archiveId); }
         if (issueId!=null) {
@@ -101,10 +103,21 @@ public class DataQualityRepairOrderService {
         }
         if (before!=null) { sql.append(" AND id<?"); args.add(before); }
         sql.append(" ORDER BY id DESC LIMIT 50");
-        List<Order> orders=jdbc.query(sql.toString(),(rs,n)->new Order(rs.getLong(1),rs.getObject(2,Long.class),rs.getObject(3,Integer.class),
-                rs.getLong(4),rs.getString(5),rs.getLong(6),rs.getObject(7,Long.class),rs.getObject(8,Long.class),rs.getString(9),rs.getString(10),rs.getString(11),rs.getString(12)),args.toArray());
+        Map<String,String> blocks = new java.util.HashMap<>();
+        List<Order> orders=jdbc.query(sql.toString(),(rs,n)-> {
+            Order order = new Order(rs.getLong(1),rs.getObject(2,Long.class),rs.getObject(3,Integer.class),
+                    rs.getLong(4),rs.getString(5),rs.getLong(6),rs.getObject(7,Long.class),rs.getObject(8,Long.class),
+                    rs.getString(9),rs.getString(10),rs.getString(11),rs.getString(12));
+            String key = Long.toString(order.id());
+            if (order.censusJobId()!=null && !censusRepairEnabled && List.of("PROPOSED","APPROVED").contains(order.status())) {
+                blocks.put(key,"CENSUS_DISABLED");
+            } else if ("APPROVED".equals(order.status()) && !"mr_patient".equals(order.entityType()) && rs.getBoolean("expired")) {
+                blocks.put(key,"APPROVAL_EXPIRED");
+            }
+            return order;
+        },args.toArray());
         return new Workbench(enabled && !readiness.isReadOnly() && !maintenance.isEnabled(), actor, orders,
-                RepairCompensationPreview.read(jdbc, orders));
+                RepairCompensationPreview.read(jdbc, orders), blocks);
     }
 
     @Transactional(readOnly = true, timeout = 5)
@@ -798,8 +811,17 @@ public class DataQualityRepairOrderService {
     }
 
     private void audit(long id,long actor,String action,Long before,Long after) {
-        updateOne("INSERT INTO app.mrr_data_quality_repair_event(order_id,actor_id,action,before_archive_id,after_archive_id) VALUES (?,?,?,?,?)",
-                id,actor,action,before,after);
+        Long eventId;
+        try {
+            eventId = jdbc.queryForObject("""
+                    INSERT INTO app.mrr_data_quality_repair_event(order_id,actor_id,action,before_archive_id,after_archive_id)
+                    VALUES (?,?,?,?,?) RETURNING id
+                    """, Long.class, id,actor,action,before,after);
+        } catch (org.springframework.dao.IncorrectResultSizeDataAccessException failure) {
+            throw conflict("工单审计写入未确认");
+        }
+        if (eventId == null || eventId <= 0) throw conflict("工单审计写入未确认");
+        com.zjcxph.imgapi.audit.RepairEventAudit.linkAfterCommit(eventId, action);
     }
 
     private static BusinessException conflict(String message) { return new BusinessException(409,message); }

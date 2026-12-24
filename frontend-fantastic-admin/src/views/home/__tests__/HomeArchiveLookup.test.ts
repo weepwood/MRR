@@ -8,7 +8,7 @@ enableAutoUnmount(afterEach)
 const push = vi.fn()
 const search = vi.hoisted(() => ({ getArchiveCasesByIdCard: vi.fn() }))
 vi.mock('@/api/modules/search', () => search)
-const session = reactive({ token: 'test-session', sessionEpoch: 1, isSessionVerified: true, profile: { id: 1 }, permitted: true })
+const session = reactive({ token: 'test-session', sessionEpoch: 1, isSessionVerified: true, profile: { id: 1 }, permitted: true, searchRead: true })
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push }),
@@ -20,7 +20,7 @@ vi.mock('@/store/modules/user', () => ({
   useUserStore: () => session,
 }))
 
-vi.mock('@/utils/session', () => ({ hasPermission: () => session.permitted }))
+vi.mock('@/utils/session', () => ({ hasPermission: (key: string) => session.permitted && (key !== 'search:read' || session.searchRead) }))
 
 const history = vi.hoisted(() => ({
   ARCHIVE_SEARCH_HISTORY_STORAGE_KEY: 'test-history',
@@ -64,7 +64,7 @@ function item(overrides: Record<string, unknown>) {
 
 describe('home archive lookup', () => {
   beforeEach(() => {
-    Object.assign(session, { token: 'test-session', sessionEpoch: 1, isSessionVerified: true, profile: { id: 1 }, permitted: true })
+    Object.assign(session, { token: 'test-session', sessionEpoch: 1, isSessionVerified: true, profile: { id: 1 }, permitted: true, searchRead: true })
     search.getArchiveCasesByIdCard.mockReset()
     push.mockReset().mockResolvedValue(undefined)
     history.loadArchiveSearchHistory.mockReset().mockResolvedValue([])
@@ -120,6 +120,51 @@ describe('home archive lookup', () => {
     await input.trigger('keyup.enter')
     expect(push).not.toHaveBeenCalled()
     expect(search.getArchiveCasesByIdCard).not.toHaveBeenCalled()
+  })
+
+  it('撤销搜索权限时终止身份证查询并保留普通病案查询能力', async () => {
+    let resolve!: (value: unknown) => void
+    search.getArchiveCasesByIdCard.mockReturnValueOnce(new Promise((done) => { resolve = done }))
+    const wrapper = mount(HomeArchiveLookup, { global: { stubs } })
+    const input = wrapper.get('input[aria-label="身份证号"]')
+    await input.setValue('000000000000000')
+    await input.trigger('keyup.enter')
+    session.searchRead = false
+    expect(search.getArchiveCasesByIdCard.mock.calls[0][1].aborted).toBe(true)
+    resolve({ data: { token: 'old', cases: [{ bah: '00000001' }] } })
+    await flushPromises()
+    expect(input.element.value).toBe('')
+    await input.setValue('000000000000000')
+    await input.trigger('keyup.enter')
+    expect(search.getArchiveCasesByIdCard).toHaveBeenCalledTimes(1)
+    expect(push).not.toHaveBeenCalled()
+    await input.setValue('')
+    const bah = wrapper.get('input[aria-label="病案号"]')
+    await bah.setValue('123')
+    await bah.trigger('keyup.enter')
+    expect(push).toHaveBeenCalledTimes(1)
+  })
+
+  it('换会话时清空首页所有患者查询字段', async () => {
+    const wrapper = mount(HomeArchiveLookup, { global: { stubs } })
+    const inputs = wrapper.findAll('input')
+    expect(inputs).toHaveLength(3)
+    for (const input of inputs) { await input.setValue('1234') }
+    session.sessionEpoch++
+    await flushPromises()
+    expect(inputs.map(input => input.element.value)).toEqual(['', '', ''])
+  })
+
+  it('签发响应误将明文证件号用作令牌时禁止导航', async () => {
+    const value = '000000000000000'
+    search.getArchiveCasesByIdCard.mockResolvedValueOnce({ data: { token: value, cases: [{ bah: '00000001' }] } })
+    const wrapper = mount(HomeArchiveLookup, { global: { stubs } })
+    const input = wrapper.get('input[aria-label="身份证号"]')
+    await input.setValue(value)
+    await input.trigger('keyup.enter')
+    await flushPromises()
+    expect(push).not.toHaveBeenCalled()
+    expect(wrapper.get('[role="alert"]').text()).toContain('重新查询')
   })
 
   it('uses only the server-issued token in the route and never the raw identifier', async () => {

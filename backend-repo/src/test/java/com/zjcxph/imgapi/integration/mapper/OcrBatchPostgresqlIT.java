@@ -68,6 +68,30 @@ class OcrBatchPostgresqlIT extends PostgresqlIntegrationTestSupport {
             assertThat(batches.jobs(batchId,"")).isEmpty();
         } finally {jdbc.execute("ALTER TABLE app.mr_smart_classification_job_item DROP CONSTRAINT ck_test_batch_registration");}
     }
+    @Test void registrationFailurePausesOnlyBrokenBatchAndResumesFromCommittedCursor() {
+        batchId=service.create(actor,new OcrBatchService.Request(first-1,last,10,UUID.randomUUID().toString(),false)).id();
+        String other=service.create(actor,new OcrBatchService.Request(last,last,1,UUID.randomUUID().toString(),false)).id();
+        jdbc.update("UPDATE app.mr_ocr_batch SET created_at=NOW()-interval '1 hour' WHERE id=?",batchId);
+        try {
+            jdbc.execute("ALTER TABLE app.mr_smart_classification_job_item ADD CONSTRAINT ck_test_batch_isolation CHECK(scan_id<>"+first+")");
+            try {
+                assertThatThrownBy(service::dispatch).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+                assertThat(batches.batch(batchId).getStatus()).isEqualTo("PAUSED");
+                assertThat(batches.batch(batchId).getReasonCode()).isEqualTo("REGISTRATION_FAILED");
+                assertThat(batches.batch(batchId).getCursorId()).isEqualTo(first-1);
+                assertThat(batches.batch(other).isDiscoveryDone()).isTrue();
+            } finally {
+                jdbc.execute("ALTER TABLE app.mr_smart_classification_job_item DROP CONSTRAINT ck_test_batch_isolation");
+            }
+            service.action(actor,batchId,"resume");
+            service.dispatch();
+            assertThat(batches.batch(batchId).getDispatchedCount()).isEqualTo(10);
+            assertThat(batches.jobs(batchId,"")).hasSize(1);
+        } finally {
+            jdbc.update("DELETE FROM app.mr_ocr_batch WHERE id=?",other);
+        }
+    }
+
     @Test void dispatchFailureAfterRollbackCannotOverwriteCommittedCancellation() throws Exception {
         batchId=service.create(actor,new OcrBatchService.Request(first-1,last,10,UUID.randomUUID().toString(),false)).id();
         var rolledBack=new java.util.concurrent.CountDownLatch(1);

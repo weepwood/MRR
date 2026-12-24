@@ -284,8 +284,8 @@ public class ArchiveExportJobRepository {
                 """, id);
     }
 
-    public void recordDownload(String id) {
-        jdbcTemplate.update("""
+    public int recordDownload(String id) {
+        return jdbcTemplate.update("""
                 UPDATE app.archive_export_job
                 SET download_count = COALESCE(download_count, 0) + 1,
                     last_downloaded_at = CURRENT_TIMESTAMP,

@@ -4,6 +4,8 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.zjcxph.imgapi.common.AuthSession;
+import com.zjcxph.imgapi.utils.AuthContext;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import com.zjcxph.imgapi.config.FilterConfig;
 import com.zjcxph.imgapi.controller.SearchController;
 import com.zjcxph.imgapi.security.ApiRateLimiter;
@@ -30,6 +32,59 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class SensitiveRoutePrivacyTest {
+    @Test
+    void archiveLinkCannotBeReplayedAfterSessionChange() throws Exception {
+        var service = mock(SearchService.class);
+        var controller = new SearchController(service);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "secretKey", "synthetic-test-key");
+        var session = new AuthSession();
+        session.setId(42L);
+        session.setPermissions(List.of("search:read"));
+        var mvc = MockMvcBuilders.standaloneSetup(controller)
+                .addFilters(new FilterConfig().externalArchivePrivacyFilter().getFilter())
+                .addInterceptors(new AuthorizationInterceptor()).build();
+        String path = "/api/v1/search/archive-cases";
+        String attr = AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE;
+        try {
+            AuthContext.setCurrentUser(session, "a".repeat(64));
+            String body = "{\"idCard\":\"000000000000000000\"}";
+            var issued = mvc.perform(post(path).requestAttr(attr, session)
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(header().string("Cache-Control", "private, no-store"))
+                    .andExpect(jsonPath("$.data.token").isNotEmpty())
+                    .andReturn().getResponse().getContentAsString();
+            assertThat(issued).doesNotContain("000000000000000000", "a".repeat(64));
+            String token = com.jayway.jsonpath.JsonPath.read(issued, "$.data.token");
+            mvc.perform(get(path).param("id", token).requestAttr(attr, session))
+                    .andExpect(jsonPath("$.data.token").value(token))
+                    .andExpect(header().string("Cache-Control", "private, no-store"));
+            org.mockito.Mockito.clearInvocations(service);
+            session.setId(43L);
+            mvc.perform(get(path).param("id", token).requestAttr(attr, session))
+                    .andExpect(jsonPath("$.code").value(400));
+            session.setId(42L);
+            session.setPasswordVersion(2);
+            mvc.perform(get(path).param("id", token).requestAttr(attr, session))
+                    .andExpect(jsonPath("$.code").value(400));
+            session.setPasswordVersion(1);
+            AuthContext.setCurrentUser(session);
+            mvc.perform(post(path).requestAttr(attr, session)
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(jsonPath("$.code").value(401));
+            AuthContext.setCurrentUser(session, "b".repeat(64));
+            mvc.perform(get(path).param("id", token).requestAttr(attr, session))
+                    .andExpect(jsonPath("$.data").doesNotExist());
+            AuthContext.setCurrentUser(session, "a".repeat(64));
+            session.setPermissions(List.of());
+            mvc.perform(get(path).param("id", token).requestAttr(attr, session))
+                    .andExpect(status().isForbidden())
+                    .andExpect(header().string("Referrer-Policy", "no-referrer"));
+            verifyNoInteractions(service);
+        } finally {
+            AuthContext.clear();
+        }
+    }
+
     @Test
     void disabledLookupNeverLogsExternalIdentity() {
         var logger = (Logger) LoggerFactory.getLogger(SearchController.class);
@@ -80,7 +135,10 @@ class SensitiveRoutePrivacyTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/api/v1/search/*", "/api/v1/archive-search-history/*", "/api/v1/auth/*"})
+    @ValueSource(strings = {"/api/v1/search/*", "/api/v1/archive-search-history/*", "/api/v1/auth/*", "/api/v1/operations/*",
+            "/api/v1/logs", "/api/v1/logs/*", "/api/v1/system-errors", "/api/v1/system-errors/*",
+            "/api/v1/ocr/*", "/api/v1/system/data-quality/*",
+            "/api/v1/system/data-relations/census/scan/*"})
     void privacyHeadersApplyBeforeAuthorization(String pattern) throws Exception {
         var registration = new FilterConfig().externalArchivePrivacyFilter();
         assertThat(registration.getUrlPatterns()).contains(pattern);

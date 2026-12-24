@@ -26,6 +26,36 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class DiagnosticEndpointPermissionsTest {
     @Test
+    void operationsDataRequiresBothPermissionsAndCannotBeCached() throws Exception {
+        var diagnostics = mock(OperationsDiagnosticsService.class);
+        var center = mock(OperationsCenterService.class);
+        var controller = new OperationsDiagnosticsController(diagnostics, center,
+                mock(ImageSourceDiagnosticsService.class), mock(IntegrityDiagnosticsService.class),
+                mock(MaintenanceModeService.class), new ImageDeliveryProperties());
+        var registration = new com.zjcxph.imgapi.config.FilterConfig().externalArchivePrivacyFilter();
+        var mvc = MockMvcBuilders.standaloneSetup(controller)
+                .addInterceptors(new AuthorizationInterceptor())
+                .addFilter(registration.getFilter(), registration.getUrlPatterns().toArray(String[]::new)).build();
+        for (var route : java.util.Map.of("exports", "record:read", "operation-audit", "log:read",
+                "permission-matrix", "role:read").entrySet()) {
+            String path = "/api/v1/operations/" + route.getKey();
+            for (var grants : List.of(List.of("system:read"), List.of(route.getValue()),
+                    List.of("system:read", route.getValue()))) {
+                var session = request("GET", path, grants).getAttribute(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE);
+                mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path)
+                        .requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE, session))
+                        .andExpect(status().is(grants.size() == 2 ? 200 : 403))
+                        .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                                .string("Cache-Control", "private, no-store"));
+            }
+        }
+        verify(center).recentOperations(50);
+        verify(diagnostics).exportCenter(100);
+        verify(diagnostics).permissionMatrix(anyBoolean());
+        verifyNoMoreInteractions(diagnostics, center);
+    }
+
+    @Test
     void windowsGatewayObservationRequiresManageAndNoStore() throws Exception {
         var service=mock(com.zjcxph.imgapi.service.WindowsGatewayObservation.class);
         var controller=new com.zjcxph.imgapi.controller.WindowsGatewayObservationController(service);
@@ -389,6 +419,22 @@ class DiagnosticEndpointPermissionsTest {
         var controller = new com.zjcxph.imgapi.controller.DataQualityRepairOrderController(service);
         var authorization = new AuthorizationInterceptor();
         String base = "/api/v1/system/data-quality/repair-orders";
+        for (var method : controller.getClass().getDeclaredMethods()) {
+            if (!method.isAnnotationPresent(org.springframework.web.bind.annotation.GetMapping.class)) continue;
+            var handler = new HandlerMethod(controller, method);
+            String path = base + switch (method.getName()) {
+                case "get" -> "/9";
+                case "events" -> "/9/events";
+                default -> "";
+            };
+            for (var permissions : List.of(List.of("system:manage"),List.of("record:manage"),List.of("system:read","record:read"))) {
+                var response = new MockHttpServletResponse();
+                assertThat(authorization.preHandle(request("GET",path,permissions),response,handler)).isFalse();
+                assertThat(response.getStatus()).isEqualTo(403);
+            }
+            assertThat(authorization.preHandle(request("GET",path,List.of("system:manage","record:manage")),
+                    new MockHttpServletResponse(),handler)).isTrue();
+        }
         for (String action : List.of("propose","approve","apply","verify","cancel","compensate")) {
             var handler = new HandlerMethod(controller, controller.getClass().getMethod(
                     action, long.class, jakarta.servlet.http.HttpServletResponse.class));

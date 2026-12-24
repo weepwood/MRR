@@ -118,6 +118,27 @@ afterEach(() => {
 })
 
 describe('日志管理', () => {
+  it('详情拒绝撤下整页快照且晚到的列表不能恢复旧数据', async () => {
+    const wrapper = openPage()
+    await flushPromises()
+    const state = setupState(wrapper)
+    expect(state.list).toHaveLength(1)
+    let finish!: () => void
+    api.searchSystemLogs.mockReturnValueOnce(new Promise((done) => {
+      finish = () => done({ data: { list: [rowFixture], total: 1 } })
+    }))
+    const pending = (state.loadData as () => Promise<void>)()
+    api.getLogById.mockRejectedValueOnce({ response: { status: 403 } })
+    await (state.openDetail as (row: typeof rowFixture) => Promise<void>)(rowFixture)
+    finish()
+    await pending
+    expect(state.detailVisible).toBe(false)
+    expect(state.detailTarget).toBeNull()
+    expect(state.list).toEqual([])
+    expect(state.total).toBe(0)
+    expect(state.error).toContain('权限')
+  })
+
   it('服务端403静默刷新清除上次成功结果，普通网络失败保持结果', async () => {
     const wrapper = openPage()
     await flushPromises()
@@ -224,6 +245,23 @@ describe('日志管理', () => {
     await vi.advanceTimersByTimeAsync(30_000)
     expect(wrapper.text()).toContain('req-synthetic-001')
     expect(wrapper.find('.query-error').exists()).toBe(false)
+  })
+
+  it.each([
+    ['INTERRUPTED', 'RECORDED', '传输中断', '已计入尝试'],
+    ['WRITTEN', 'READ_ONLY', '服务端已写出', '只读未计数'],
+    ['NOT_STARTED', 'UNCONFIRMED', '未开始写出', '计数未确认'],
+  ])('hTTP 200 日志单独显示下载结果 %s', async (result, count, label, counter) => {
+    const wrapper = openPage()
+    await flushPromises()
+    const row = { ...rowFixture, method: 'GET', auditAction: 'EXPORT_TRANSFER', auditDescription: `${result} offset=8 length=4 written=${result === 'WRITTEN' ? 4 : 0} count=${count}` }
+    api.getLogById.mockResolvedValueOnce({ data: row })
+    await (setupState(wrapper).openDetail as (row: typeof rowFixture) => Promise<void>)(row)
+    const text = wrapper.get('[data-label="审计描述"]').text()
+    expect(text).toContain(label)
+    expect(text).toContain(counter)
+    expect(text).toContain('偏移 8')
+    expect(text).toContain('无法确认客户端收齐')
   })
 
   it('错位详情及请求失败不以列表摘要冒充详情', async () => {

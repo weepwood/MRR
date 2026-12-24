@@ -72,7 +72,7 @@ function statusType(status: string): 'success' | 'danger' | 'warning' | 'info' {
         {{ formatTime(scope.row.expires_at) }}
       </template>
     </el-table-column>
-    <el-table-column prop="download_count" label="下载次数" width="100" />
+    <el-table-column prop="download_count" label="下载尝试" width="100" />
     <el-table-column label="状态" width="110" fixed="right" class-name="mrr-table-status-column">
       <template #default="scope">
         <MrrStatusTag :tone="statusType(scope.row.status)" :label="taskLabels[scope.row.status] ?? scope.row.status" />

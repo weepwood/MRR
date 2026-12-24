@@ -115,3 +115,22 @@ test('首页复用三字段查询，身份证仅通过POST换取令牌', async (
   expect(urls.some(url => url.includes(synthetic))).toBe(false)
   expect(page.url()).not.toContain(synthetic)
 })
+
+test('档案袋刷新遇到失效链接时提示重新查询，不降级到病案号', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  let restores = 0
+  const reads: string[] = []
+  await page.route('**/api/v1/search/archive-cases**', async (route) => {
+    restores++
+    await route.fulfill({ json: { code: 400, message: '链接已过期', data: null } })
+  })
+  page.on('request', (request) => {
+    if (request.url().includes('/api/v1/') && request.url().includes('00094001')) { reads.push(request.url()) }
+  })
+  await page.goto('/archive/embed?id=expired-test-link&bah=00094001')
+  await expect(page.getByText(/重新查询/).first()).toBeVisible()
+  await page.reload()
+  await expect(page.getByText(/重新查询/).first()).toBeVisible()
+  expect(restores).toBe(2)
+  expect(reads).toEqual([])
+})

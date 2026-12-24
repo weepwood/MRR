@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AccessLogPartitionStatus } from '@/api/modules/operations'
-import { onMounted, ref } from 'vue'
+import { onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import { getAccessLogPartitionStatus } from '@/api/modules/operations'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import { formatDateTime } from '@/utils/display-format'
@@ -24,15 +24,31 @@ function state(value: boolean | undefined, yes: string, no: string) {
   return value === true ? yes : value === false ? no : '未知'
 }
 
+let active = true
+let generation = 0
+function clearSnapshot() {
+  active = false
+  generation++
+  loading.value = false
+  partition.value = undefined
+  fetchedAt.value = ''
+  failed.value = false
+}
+
 async function refresh() {
-  if (loading.value) { return }
+  if (!active || loading.value) { return }
+  const version = ++generation
   loading.value = true
   try {
-    partition.value = await getAccessLogPartitionStatus()
+    const snapshot = await getAccessLogPartitionStatus()
+    if (version !== generation) { return }
+    if (!snapshot) { throw new Error('分区状态缺失') }
+    partition.value = snapshot
     fetchedAt.value = new Date().toISOString()
     failed.value = false
   }
   catch (error) {
+    if (version !== generation) { return }
     if (isSessionAccessDenied(error)) {
       partition.value = undefined
       fetchedAt.value = ''
@@ -40,11 +56,18 @@ async function refresh() {
     failed.value = true
   }
   finally {
-    loading.value = false
+    if (version === generation) { loading.value = false }
   }
 }
 
 onMounted(refresh)
+onDeactivated(clearSnapshot)
+onBeforeUnmount(clearSnapshot)
+onActivated(() => {
+  if (active) { return }
+  active = true
+  void refresh()
+})
 </script>
 
 <template>

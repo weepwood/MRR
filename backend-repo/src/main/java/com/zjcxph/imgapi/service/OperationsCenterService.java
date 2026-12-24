@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.service;
 
+import com.zjcxph.imgapi.exception.BusinessException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -241,9 +242,9 @@ public class OperationsCenterService {
                     ORDER BY access_time DESC, id DESC
                     LIMIT ?
                     """, safeLimit);
-        } catch (Exception exception) {
-            logger.debug("Recent operations query failed: {}", exception.getClass().getSimpleName());
-            return List.of();
+        } catch (org.springframework.dao.DataAccessException exception) {
+            logger.warn("Recent operations query unavailable: {}", exception.getClass().getSimpleName());
+            throw new BusinessException(503, "运维操作审计暂不可用，请稍后重试");
         }
     }
 

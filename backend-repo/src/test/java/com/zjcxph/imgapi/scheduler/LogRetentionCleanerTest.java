@@ -26,6 +26,36 @@ class LogRetentionCleanerTest {
         when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_CLEANUP_MAX_BATCHES)).thenReturn(2);
     }
 
+    @Test void longerRetentionStopsBeforeNextDeletion() {
+        when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(1095, 3650);
+        when(mapper.deleteOlderThan(cutoff,100)).thenReturn(100);
+        var result = cleaner.cleanupNow(cutoff);
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getDeleted()).isEqualTo(100);
+        assertThat(result.getBatches()).isOne();
+        assertThat(result.isDeletionOutcomeUncertain()).isFalse();
+        assertThat(result.isRemainingCountKnown()).isFalse();
+        verify(mapper).deleteOlderThan(cutoff,100);
+        verifyNoMoreInteractions(mapper);
+    }
+
+    @Test void policyReadFailureBetweenBatchesPreservesConfirmedDeletion() {
+        when(settings.retentionEnabled()).thenReturn(true).thenThrow(new IllegalStateException("offline"));
+        when(mapper.deleteOlderThan(cutoff,100)).thenReturn(80);
+        var result = cleaner.cleanupNow(cutoff);
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.isDeletionOutcomeUncertain()).isFalse();
+        assertThat(result.getDeleted()).isEqualTo(80);
+        verify(mapper).deleteOlderThan(cutoff,100);
+    }
+
+    @Test void disablingScheduledCleanupStopsNextBatch() {
+        when(settings.retentionEnabled()).thenReturn(true,false);
+        when(mapper.deleteOlderThan(any(),eq(100))).thenReturn(100);
+        cleaner.cleanExpiredLogs();
+        verify(mapper).deleteOlderThan(any(),eq(100));
+    }
+
     @Test void manualRequestCannotShortenConfiguredRetention() {
         var result = cleaner.cleanupNow(LocalDateTime.now().minusDays(1));
         assertThat(result.isSuccess()).isFalse();

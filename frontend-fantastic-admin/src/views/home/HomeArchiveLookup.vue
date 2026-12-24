@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { getArchiveCasesByIdCard } from '@/api/modules/search'
 import { useUserStore } from '@/store/modules/user'
 import { chooseArchiveCase } from '@/utils/archive-case-selection'
-import { describeIdCardInput, ID_CARD_PATTERN, normalizeIdCardInput } from '@/utils/identifier-input'
+import { describeIdCardInput, ID_CARD_PATTERN, isSafeArchiveLinkToken, normalizeIdCardInput } from '@/utils/identifier-input'
 import { getArchiveLookupValidationMessage, normalizeMedicalRecordCode } from '@/utils/medical-record-code'
 import { hasPermission } from '@/utils/session'
 import ArchiveSearchBar from '@/views/statistics/archive/components/ArchiveSearchBar.vue'
@@ -28,6 +28,8 @@ function cancelLookup() {
 }
 function clearSensitive() {
   cancelLookup()
+  form.bah = ''
+  form.sjh = ''
   form.idCard = ''
   errorMessage.value = ''
 }
@@ -35,7 +37,7 @@ watch(() => [form.bah, form.sjh, form.idCard], () => {
   cancelLookup()
   errorMessage.value = ''
 }, { flush: 'sync' })
-watch(() => [userStore.sessionEpoch, userStore.isSessionVerified, hasPermission('record:read'), route.path, props.editing], clearSensitive, { flush: 'sync' })
+watch(() => [userStore.sessionEpoch, userStore.isSessionVerified, hasPermission('record:read'), hasPermission('search:read'), route.path, props.editing], clearSensitive, { flush: 'sync' })
 onDeactivated(clearSensitive)
 onBeforeUnmount(clearSensitive)
 
@@ -46,6 +48,11 @@ async function submit() {
   const idCard = normalizeIdCardInput(form.idCard)
   errorMessage.value = ''
   if (idCard) {
+    if (!hasPermission('search:read')) {
+      form.idCard = ''
+      errorMessage.value = '缺少病案搜索权限'
+      return
+    }
     if (!ID_CARD_PATTERN.test(idCard)) {
       errorMessage.value = describeIdCardInput(idCard).message || '请输入正确的 15 位或 18 位身份证号'
       return
@@ -53,7 +60,7 @@ async function submit() {
     const revision = ++generation
     controller = new AbortController()
     loading.value = true
-    const valid = () => revision === generation && userStore.isSessionVerified && hasPermission('record:read') && !props.editing && route.path === '/'
+    const valid = () => revision === generation && userStore.isSessionVerified && hasPermission('record:read') && hasPermission('search:read') && !props.editing && route.path === '/'
     try {
       const response = await getArchiveCasesByIdCard(idCard, controller.signal)
       if (!valid()) { return }
@@ -61,6 +68,10 @@ async function submit() {
       const first = chooseArchiveCase(result?.cases || [])
       if (!result?.token || !result.cases?.length) {
         errorMessage.value = '未查询到该患者的影像病案'
+        return
+      }
+      if (!isSafeArchiveLinkToken(result.token, idCard)) {
+        errorMessage.value = '身份证查询链接无效，请重新查询'
         return
       }
       const firstBah = normalizeMedicalRecordCode(first?.bah)

@@ -24,6 +24,7 @@ import { downloadBlob } from '@/utils/file-download'
 import { describeIdCardInput, ID_CARD_PATTERN, normalizeIdCardInput } from '@/utils/identifier-input'
 import { getArchiveLookupValidationMessage, requiresSjhForBah } from '@/utils/medical-record-code'
 import { notify } from '@/utils/notification'
+import { hasPermission } from '@/utils/session'
 import {
   createDefaultSystemSettings,
   loadEffectiveSystemSettings,
@@ -361,6 +362,17 @@ function clearArchiveState(message = '', reason = '') {
   selectedImageIndex.value = 0
   selectedIds.value = new Set()
 }
+
+watch([() => userStore.sessionEpoch, () => userStore.isSessionVerified, () => hasPermission('search:read'), () => hasPermission('record:read')], ([epoch, verified, search, read], [previousEpoch, wasVerified, couldSearch, couldRead]) => {
+  if (isExternalTicketMode.value) { return }
+  if (epoch !== previousEpoch || (wasVerified && !verified) || (couldSearch && !search) || (couldRead && !read)) {
+    clearArchiveState()
+    clearIdCardSearch()
+    searchBah.value = ''
+    searchSjh.value = ''
+    searchIdCard.value = ''
+  }
+}, { flush: 'sync' })
 
 async function loadSelectedArchiveCase(archiveCase: IdCardArchiveCase, forceRefresh = false) {
   searchBah.value = sanitizeParam(archiveCase.bah)

@@ -169,3 +169,52 @@ it('复验失败时撤销旧预览，保留幂等键，缺少凭据时不能自�
     expect(vm.autoAvailable).toBe(false)
   }
 })
+
+it('轮询被拒立即清除批次和回退预览，旧确认不能提交', async () => {
+  const { vm } = await setup()
+  await vm.inspectRollback('a')
+  expect(vm.rollbackRows).toHaveLength(1)
+  let release!: () => void
+  confirm.mockReturnValueOnce(new Promise<void>((done) => { release = done }))
+  const pending = vm.action('a', 'cancel')
+  list.mockRejectedValueOnce({ response: { status: 403 } })
+  await vm.reload()
+  release()
+  await pending
+  expect(vm.batches).toEqual([])
+  expect(vm.rollbackRows).toEqual([])
+  expect(vm.loadError).toContain('权限')
+  expect(act).not.toHaveBeenCalled()
+  await vm.reload()
+  expect(vm.batches).toHaveLength(1)
+})
+
+it('操作被拒清空已有批次，普通网络失败保留快照', async () => {
+  const { vm } = await setup()
+  list.mockRejectedValueOnce(new Error('offline'))
+  await vm.reload()
+  expect(vm.batches).toHaveLength(1)
+  await vm.reload()
+  act.mockRejectedValueOnce({ code: 401 })
+  await vm.action('a', 'pause')
+  expect(vm.batches).toEqual([])
+  expect(vm.loadError).toContain('权限')
+})
+
+it('旧会话未结束的预览不阻塞新会话，也不释放新请求的忙态', async () => {
+  const { vm } = await setup()
+  let oldDone!: () => void
+  let newDone!: () => void
+  inspectBatch.mockReturnValueOnce(new Promise((done) => { oldDone = () => done({ data: null }) }))
+    .mockReturnValueOnce(new Promise((done) => { newDone = () => done({ data: null }) }))
+  const old = vm.inspect()
+  store.current.sessionEpoch++
+  const fresh = vm.inspect()
+  oldDone()
+  await old
+  expect(inspectBatch).toHaveBeenCalledTimes(2)
+  await vm.inspect()
+  expect(inspectBatch).toHaveBeenCalledTimes(2)
+  newDone()
+  await fresh
+})

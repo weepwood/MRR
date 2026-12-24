@@ -8,7 +8,7 @@ const api = vi.hoisted(() => ({ getQualityReview: vi.fn(), listQualityReviews: v
 const confirm = vi.hoisted(() => vi.fn())
 vi.mock('@/api/modules/quality-case-review', () => api)
 vi.mock('@/ui/components/ActionDialog', async importOriginal => ({ ...await importOriginal<typeof import('@/ui/components/ActionDialog')>(), actionDialog: { confirm } }))
-const session = reactive({ token: 'synthetic', allowed: true })
+const session = reactive({ token: 'synthetic', allowed: true, sessionEpoch: 1 })
 vi.mock('@/utils/session', () => ({ hasPermission: () => session.allowed }))
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => session }))
 const old = { id: '1', entityType: 'mr_scan', entityId: '4', checkCode: 'SCAN_ARCHIVE_LINK_MISSING_ESTIMATED', issueId: '10', runId: '1', status: 'CONFIRMED', revision: 1, actorId: '11', updatedAt: '2026-11-01T00:00:00Z' }
@@ -35,6 +35,23 @@ describe('异常人工决策', () => {
     session.token = 'synthetic'
     confirm.mockResolvedValue(undefined)
   })
+  it('令牌不变但会话更新时丢弃旧确认及材料', async () => {
+    api.getQualityReview.mockResolvedValueOnce({ data: ctx() })
+    const w = panel(20)
+    try {
+      await flushPromises()
+      let finish!: () => void
+      confirm.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
+      await button(w, '确认异常').trigger('click')
+      session.sessionEpoch++
+      finish()
+      await flushPromises()
+      expect(api.decideQualityReview).not.toHaveBeenCalled()
+      expect(w.text()).not.toContain('本次样本尚未记录决策')
+    }
+    finally { w.unmount() }
+  })
+
   it('旧样本决策不等于本次处理，明确确认并提交原版本', async () => {
     api.getQualityReview.mockResolvedValueOnce({ data: ctx() })
     const w = panel(20)

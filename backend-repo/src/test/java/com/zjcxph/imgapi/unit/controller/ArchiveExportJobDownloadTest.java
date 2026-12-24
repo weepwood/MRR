@@ -104,8 +104,10 @@ class ArchiveExportJobDownloadTest {
         assertThat(manager.getConcurrentResult()).isInstanceOf(org.springframework.core.task.TaskRejectedException.class);
         rejectedRequest.getAsyncContext().complete();
         verify(repository).recordDownload(job.getId());
-        doThrow(new IllegalStateException("synthetic")).doNothing().when(repository).recordDownload(job.getId());
-        var first = controller.download(job.getId(), null, requests.get());
+        assertThat(transferSummary(rejectedRequest)).startsWith("NOT_STARTED ").contains("written=0","count=UNCONFIRMED");
+        doThrow(new IllegalStateException("synthetic")).doReturn(1).when(repository).recordDownload(job.getId());
+        var firstRequest = requests.get();
+        var first = controller.download(job.getId(), null, firstRequest);
         var second = controller.download(job.getId(), "bytes=1-2", requests.get());
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.download(job.getId(), null, requests.get()))
                 .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class)
@@ -116,6 +118,7 @@ class ArchiveExportJobDownloadTest {
         first.getBody().writeTo(bytes);
         assertThat(bytes.toByteArray()).containsExactly((byte)1,(byte)2,(byte)3,(byte)4);
         assertThat(files.deleteManagedFile(file.toString())).isFalse();
+        assertThat(transferSummary(firstRequest)).isEqualTo("WRITTEN offset=0 length=4 written=4 count=UNCONFIRMED");
         // A failed client write releases its handle and quota as well.
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> second.getBody().writeTo(new java.io.OutputStream() {
             @Override public void write(int value) throws java.io.IOException { throw new java.io.IOException("synthetic disconnect"); }
@@ -169,6 +172,18 @@ class ArchiveExportJobDownloadTest {
         var readOnly = controller.download("job", null, request);
         readOnly.getBody().writeTo(new ByteArrayOutputStream());
         verify(repository, times(2)).recordDownload("job");
+        assertThat(transferSummary(request)).endsWith("count=READ_ONLY");
+        var flushFailure = controller.download("job","bytes=1-2",request);
+        assertThatThrownBy(() -> flushFailure.getBody().writeTo(new ByteArrayOutputStream() {
+            @Override public void flush() throws java.io.IOException { throw new java.io.IOException("synthetic"); }
+        })).isInstanceOf(java.io.IOException.class);
+        assertThat(transferSummary(request)).isEqualTo("INTERRUPTED offset=1 length=2 written=2 count=READ_ONLY");
+    }
+
+    private String transferSummary(MockHttpServletRequest request) {
+        var log = new com.zjcxph.imgapi.entity.Log();
+        com.zjcxph.imgapi.audit.ExportTransferAudit.from(request).annotate(log, false);
+        return log.getAuditDescription();
     }
 
     @Test

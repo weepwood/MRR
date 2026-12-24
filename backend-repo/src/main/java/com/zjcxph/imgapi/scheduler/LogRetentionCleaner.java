@@ -160,10 +160,20 @@ public class LogRetentionCleaner {
         int totalDeleted = 0;
         int batches = 0;
         boolean deletionInFlight = false;
+        boolean checkingPolicy = false;
 
         try {
             // 分批删除过期日志，避免长时间锁表
             while (batches < maxBatches) {
+                // 各批独立提交。策略变更或读取失败时只报告已确认结果，下一次由新策略重新计算。
+                if (batches > 0) {
+                    checkingPolicy = true;
+                    if (enabled != isCleanupEnabled() || retentionDays != retentionDays()
+                            || batchSize != batchSize() || maxBatches != maxBatchesPerRun()) {
+                        throw new IllegalStateException("Retention policy changed");
+                    }
+                    checkingPolicy = false;
+                }
                 deletionInFlight = true;
                 int deleted = logMapper.deleteOlderThan(cutoff, batchSize);
                 if (deleted < 0 || deleted > batchSize) {
@@ -216,7 +226,9 @@ public class LogRetentionCleaner {
             result.setBatches(batches);
             result.setDeletionOutcomeUncertain(deletionInFlight);
             result.setSuccess(false);
-            result.setMessage(deletionInFlight
+            result.setMessage(checkingPolicy
+                    ? "日志清理已停止，留存策略变更或无法读取，请核对已完成批次"
+                    : deletionInFlight
                     ? "log retention cleanup stopped; last deletion outcome unknown; verify before retry"
                     : "log retention cleanup stopped; remaining count unavailable");
             logger.error("access_log retention cleanup failed: type={}, confirmedDeleted={}, batches={}, deletionOutcomeUncertain={}",

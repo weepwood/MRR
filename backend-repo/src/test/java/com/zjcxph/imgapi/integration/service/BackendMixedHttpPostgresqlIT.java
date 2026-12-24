@@ -69,6 +69,7 @@ class BackendMixedHttpPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired JdbcTemplate jdbc;
     @Autowired DataSource dataSource;
     @Autowired AuthUserMapper users;
+    @Autowired com.zjcxph.imgapi.mapper.LogMapper accessLogs;
     @Autowired com.zjcxph.imgapi.mapper.AuthRoleMapper authRoles;
     @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
     @Autowired ScanMapper scans;
@@ -242,10 +243,11 @@ class BackendMixedHttpPostgresqlIT extends PostgresqlIntegrationTestSupport {
         var connector = tomcat.getConnector(); connector.setProperty("address","127.0.0.1");
         var context = tomcat.addContext("",directory.toString());
         var mvc = new AnnotationConfigWebApplicationContext(); mvc.register(MvcConfig.class,com.zjcxph.imgapi.config.MedicalAuditWebConfig.class);
+        var access = new com.zjcxph.imgapi.service.impl.AsyncLogServiceImpl(accessLogs);
         mvc.addBeanFactoryPostProcessor(beans -> {
             beans.registerSingleton("loginInterceptor",login);
             beans.registerSingleton("disclosureLog",new com.zjcxph.imgapi.interceptors.LogInterceptor(
-                    org.mockito.Mockito.mock(com.zjcxph.imgapi.service.AsyncLogService.class),
+                    access,
                     new SimpleMeterRegistry(),org.mockito.Mockito.mock(com.zjcxph.imgapi.setting.SettingRegistry.class)));
             beans.registerSingleton("medicalAuditAdmissionInterceptor",new com.zjcxph.imgapi.audit.MedicalAuditAdmissionInterceptor(
                     beans.getBeanProvider(com.zjcxph.imgapi.audit.MedicalAuditAdmission.class),jdbc,transactionManager));
@@ -276,7 +278,8 @@ class BackendMixedHttpPostgresqlIT extends PostgresqlIntegrationTestSupport {
             Callable<Long> range=()->{
                 long start=System.nanoTime();
                 var request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path)).timeout(Duration.ofSeconds(15))
-                        .header("Authorization","Bearer "+token).header("Range","bytes=0-0").GET().build();
+                        .header("Authorization","Bearer "+token).header("Range","bytes=0-0")
+                        .header("If-Range", "\""+digest+"\"").GET().build();
                 var response=client.send(request,HttpResponse.BodyHandlers.ofByteArray());
                 assertThat(response.statusCode()).isEqualTo(206);
                 assertThat(response.body()).containsExactly(block[0]);
@@ -299,6 +302,8 @@ class BackendMixedHttpPostgresqlIT extends PostgresqlIntegrationTestSupport {
             for(int i=0;i<3;i++) System.out.println("MRR_EXPORT_HTTP_RANGE_128M_MS "+range.call());
             var first=workers.submit(range);var second=workers.submit(range);
             System.out.println("MRR_EXPORT_HTTP_CONCURRENT_128M_MS "+first.get(20,TimeUnit.SECONDS)+" "+second.get(20,TimeUnit.SECONDS));
+            assertThat(repository.findById(id).orElseThrow().getDownloadCount()).isEqualTo(6);
+            String abortedTrace;
             long aborted;
             try(var socket=new java.net.Socket()) {
                 socket.setReceiveBufferSize(4096);socket.setSoTimeout(15000);
@@ -308,6 +313,9 @@ class BackendMixedHttpPostgresqlIT extends PostgresqlIntegrationTestSupport {
                 int matched=0;byte[] end={13,10,13,10};
                 while(matched<4 && headers.size()<16384){int b=in.read();assertThat(b).isNotEqualTo(-1);headers.write(b);matched=b==end[matched]?matched+1:(b==13?1:0);}
                 assertThat(headers.toString(java.nio.charset.StandardCharsets.US_ASCII)).startsWith("HTTP/1.1 200");
+                abortedTrace = headers.toString(java.nio.charset.StandardCharsets.US_ASCII).lines()
+                        .filter(line -> line.toLowerCase(java.util.Locale.ROOT).startsWith("x-request-id:"))
+                        .findFirst().orElseThrow().split(":",2)[1].trim();
                 assertThat(in.read()).isEqualTo(Byte.toUnsignedInt(block[0]));
                 synchronized(files) { assertThat((Integer)ReflectionTestUtils.getField(files,"downloadCount")).isGreaterThan(0); }
                 socket.setSoLinger(true,0);aborted=System.nanoTime();
@@ -319,12 +327,62 @@ class BackendMixedHttpPostgresqlIT extends PostgresqlIntegrationTestSupport {
             System.out.println("MRR_EXPORT_HTTP_ABORT_RELEASE_MS "+(System.nanoTime()-aborted)/1000000);
             range.call();
             assertThat(repository.findById(id).orElseThrow().getStatus()).isEqualTo("SUCCESS");
+            assertThat(repository.findById(id).orElseThrow().getDownloadCount()).isEqualTo(8);
+            // A stale validator must return a complete representation, not an appended suffix.
+            var base = HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path))
+                    .timeout(Duration.ofSeconds(30)).header("Authorization","Bearer "+token);
+            var full = client.send(base.copy().header("Range","bytes=1-2").header("If-Range","\"stale\"")
+                    .GET().build(),HttpResponse.BodyHandlers.ofInputStream());
+            try (var body = full.body()) {
+                assertThat(full.statusCode()).isEqualTo(200);
+                assertThat(full.headers().firstValue("Content-Range")).isEmpty();
+                assertThat(org.apache.commons.codec.digest.DigestUtils.sha256Hex(body)).isEqualTo(digest);
+            }
+            String trace = full.headers().firstValue("X-Request-Id").orElseThrow();
+            var head = client.send(base.copy().method("HEAD",HttpRequest.BodyPublishers.noBody()).build(),
+                    HttpResponse.BodyHandlers.ofByteArray());
+            var invalid = client.send(base.copy().header("Range","bytes="+size+"-").GET().build(),
+                    HttpResponse.BodyHandlers.ofByteArray());
+            assertThat(head.statusCode()).isEqualTo(200);
+            assertThat(head.body()).isEmpty();
+            assertThat(invalid.statusCode()).isEqualTo(416);
+            assertThat(invalid.body()).isEmpty();
+            assertThat(repository.findById(id).orElseThrow().getDownloadCount()).isEqualTo(9);
+            long until = System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
+            while (access.pendingCount()<11 && System.nanoTime()<until) Thread.sleep(20);
+            access.flushPendingLogs();
+            assertThat(access.pendingCount()).isZero();
+            assertThat(access.droppedCount()).isZero();
+            assertThat(jdbc.queryForList("SELECT observation FROM app.medical_audit_event WHERE request_id=? AND actor_id=? ORDER BY phase",
+                    String.class,abortedTrace,actor)).containsExactly("ADMITTED","HTTP_EXCEPTION");
+            for (var response : List.of(full,head,invalid)) {
+                String requestId = response.headers().firstValue("X-Request-Id").orElseThrow();
+                assertThat(jdbc.queryForList("SELECT observation FROM app.medical_audit_event WHERE request_id=? AND actor_id=? ORDER BY phase",
+                        String.class,requestId,actor)).containsExactly("ADMITTED","HTTP_COMPLETED");
+            }
+            var descriptions = jdbc.queryForList("""
+                    SELECT l.audit_description FROM app.access_log l
+                    JOIN app.medical_audit_event m ON m.request_id=l.request_id AND m.phase='OUTCOME'
+                    WHERE l.username=? AND m.actor_id=? AND l.audit_action='EXPORT_TRANSFER'
+                    AND l.response_status=m.http_status AND l.audit_target<>?
+                    """,String.class,username,actor,id);
+            assertThat(descriptions).hasSize(9);
+            assertThat(descriptions).filteredOn("WRITTEN offset=0 length=1 written=1 count=RECORDED"::equals).hasSize(7);
+            assertThat(jdbc.queryForObject("SELECT audit_description FROM app.access_log WHERE request_id=?",String.class,trace))
+                    .isEqualTo("WRITTEN offset=0 length="+size+" written="+size+" count=RECORDED");
+            String interrupted = jdbc.queryForObject("SELECT audit_description FROM app.access_log WHERE request_id=?",String.class,abortedTrace);
+            assertThat(interrupted).matches("INTERRUPTED offset=0 length="+size+" written=[0-9]+ count=RECORDED");
+            long written = Long.parseLong(interrupted.split("written=")[1].split(" ")[0]);
+            assertThat(written).isBetween(0L,size-1);
+            System.out.println("MRR_EXPORT_ABORT_WRITTEN_BYTES "+written);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app.access_log WHERE username=?",Integer.class,username)).isEqualTo(11);
             assertThat(files.deleteManagedFile(file.toString())).isTrue();
             assertThat(dataSource.unwrap(HikariDataSource.class).getHikariPoolMXBean().getActiveConnections()).isZero();
         } finally {
             workers.shutdownNow();
             try {tomcat.stop();} finally {tomcat.destroy();mvc.close();}
             jdbc.update("DELETE FROM app.archive_export_job WHERE id=CAST(? AS UUID)",id);
+            jdbc.update("DELETE FROM app.access_log WHERE username=?",username);
             jdbc.update("DELETE FROM app.medical_audit_event WHERE actor_id IN (SELECT id FROM app.mr_auth_user WHERE username=?)",username);
             jdbc.update("DELETE FROM app.mr_auth_user WHERE username=?",username);
             jdbc.update("DELETE FROM app.mr_auth_role WHERE code=?",role);

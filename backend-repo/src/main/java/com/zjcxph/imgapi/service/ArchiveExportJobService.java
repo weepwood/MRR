@@ -102,11 +102,12 @@ public class ArchiveExportJobService {
     }
 
     /** Best-effort counter for accepted requests, independent of transfer completion and audit. */
-    public void recordDownloadAttempt(String id) {
+    public boolean recordDownloadAttempt(String id) {
         try {
-            repository.recordDownload(id);
+            return repository.recordDownload(id) == 1;
         } catch (RuntimeException exception) {
-            logger.warn("记录导出下载次数失败，不影响文件下载: errorType={}", exception.getClass().getSimpleName());
+            logger.warn("记录导出下载尝试失败，不影响文件下载: errorType={}", exception.getClass().getSimpleName());
+            return false;
         }
     }
 

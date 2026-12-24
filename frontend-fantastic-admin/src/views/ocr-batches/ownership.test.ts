@@ -13,7 +13,7 @@ const { store, confirm, list, act, inspectBatch, preview, rollback } = vi.hoiste
   rollback: vi.fn(),
 }))
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => store.current }))
-vi.mock('@/utils/composables/useAuth', () => ({ default: () => ({ auth: () => store.current.allowed }) }))
+vi.mock('@/utils/session', () => ({ hasPermission: () => store.current.allowed }))
 vi.mock('@/ui/components/ActionDialog', () => ({ actionDialog: { confirm } }))
 vi.mock('@/api/modules/ocr-batches', () => ({ previewOcrBatch: inspectBatch, listOcrBatches: list, actOnOcrBatch: act, previewOcrRollback: preview, rollbackOcrBatchPage: rollback }))
 vi.mock('../statistics/archive/components/ClassificationReview.vue', () => ({ default: {} }))

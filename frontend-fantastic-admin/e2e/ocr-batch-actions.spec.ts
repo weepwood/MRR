@@ -190,3 +190,22 @@ test('登记失败说明暂停原因，拒绝访问后清除批次，恢复权�
   await page.getByRole('button', { name: '刷新首批' }).click()
   await expect(row).toBeVisible()
 })
+
+test('实际终态展示完成、部分成功和失败，不能再暂停或取消', async ({ page }) => {
+  await page.route('**/api/v1/ocr/batches**', route => route.fulfill({
+    json: reply(['SUCCESS', 'PARTIAL_SUCCESS', 'FAILED'].map((status, i) => ({
+      ...runningBatch,
+      id: `synthetic-end-${i}`,
+      status,
+      processedCount: 120,
+      successCount: 120 - i * 60,
+      failedCount: i * 60,
+    }))),
+  }))
+  await page.goto('/ocr-batches')
+  for (const [i, label] of ['已完成', '部分成功', '失败'].entries()) {
+    const row = page.getByRole('row').filter({ hasText: `synthetic-end-${i}` })
+    await expect(row.getByText(label, { exact: true })).toBeVisible()
+    await expect(row.getByRole('button', { name: /暂停|取消|续跑/ })).toHaveCount(0)
+  }
+})

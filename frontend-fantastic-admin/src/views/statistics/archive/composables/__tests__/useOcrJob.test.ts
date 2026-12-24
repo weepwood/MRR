@@ -8,6 +8,44 @@ vi.mock('@/api/modules/ocr', () => ({ getOcrJob: getJob }))
 describe('oCR task polling', () => {
   afterEach(() => { vi.useRealTimers(); vi.clearAllMocks() })
 
+  it('临时失败继续查询，访问拒绝清空进度并停止重试', async () => {
+    const { useOcrJob } = await import('../useOcrJob')
+    vi.useFakeTimers()
+    getJob.mockResolvedValueOnce({ data: { id: 'job', archiveId: 1, status: 'RUNNING' } })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce({ response: { status: 403 } })
+    const scope = effectScope()
+    try {
+      const poll = scope.run(() => useOcrJob())!
+      poll.follow('job', 1)
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(poll.tracking.value).toBe(true)
+      expect(poll.job.value?.id).toBe('job')
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(poll.job.value).toBeNull()
+      expect(poll.tracking.value).toBe(false)
+      await vi.advanceTimersByTimeAsync(12000)
+      expect(getJob).toHaveBeenCalledTimes(3)
+    }
+    finally { scope.stop() }
+  })
+
+  it('未知任务状态不能持续轮询或被当成正常终态', async () => {
+    const { useOcrJob } = await import('../useOcrJob')
+    getJob.mockResolvedValueOnce({ data: { id: 'job', archiveId: 1, status: 'UNKNOWN' } })
+    const scope = effectScope()
+    try {
+      const poll = scope.run(() => useOcrJob())!
+      poll.follow('job', 1)
+      await flushPromises()
+      expect(poll.job.value).toBeNull()
+      expect(poll.tracking.value).toBe(false)
+      expect(poll.error.value).toContain('状态')
+    }
+    finally { scope.stop() }
+  })
+
   it('rejects wrong job or archive and stops polling until explicit refresh', async () => {
     const { useOcrJob } = await import('../useOcrJob')
     vi.useFakeTimers()

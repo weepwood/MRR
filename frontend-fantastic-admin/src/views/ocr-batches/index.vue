@@ -18,8 +18,8 @@ import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
-import useAuth from '@/utils/composables/useAuth'
 import { getRequestErrorMessage } from '@/utils/request-error-message'
+import { hasPermission as auth } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 import ClassificationReview from '../statistics/archive/components/ClassificationReview.vue'
@@ -35,6 +35,8 @@ const batchStatusMeta: Record<string, { label: string, tone: 'success' | 'info' 
   PAUSED: { label: '已暂停', tone: 'warning' },
   CANCEL_REQUESTED: { label: '取消中', tone: 'warning' },
   CANCELLED: { label: '已取消', tone: 'neutral' },
+  SUCCESS: { label: '已完成', tone: 'success' },
+  PARTIAL_SUCCESS: { label: '部分成功', tone: 'warning' },
   COMPLETED: { label: '已完成', tone: 'success' },
   FAILED: { label: '失败', tone: 'danger' },
 }
@@ -57,7 +59,6 @@ const reasonLabels = new Map([
   ['WAITING_AUTO_APPLY', '等待自动归类'],
   ['AUTO_APPLY_DISABLED', '自动归类已停用'],
 ])
-const { auth } = useAuth()
 const form = reactive<OcrBatchRequest>({ afterId: 0, upperId: 0, maxPages: 10000, idempotencyKey: '', autoApply: false })
 const rangeError = computed(() => {
   if (![form.afterId, form.upperId, form.maxPages].every(Number.isInteger)) { return '请填写完整的整数范围和页数上限' }
@@ -216,6 +217,7 @@ async function create() {
 async function action(id: string, value: 'pause' | 'resume' | 'cancel') {
   const status = batches.value.find(row => row.id === id)?.status
   if (!status || !['RUNNING', 'PAUSED'].includes(status)) { return }
+  if ((value === 'pause' && status !== 'RUNNING') || (value === 'resume' && status !== 'PAUSED')) { return }
   await attempt(async (current) => {
     if (value === 'cancel') {
       try {

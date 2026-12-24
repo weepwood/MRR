@@ -5,21 +5,21 @@ import { cancelOcrJob, createOcrJob, getOcrFact, getOcrJobs } from '@/api/module
 import MrrDrawer from '@/components/MrrDrawer/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import { Z_INDEX } from '@/constants/z-index'
-import useAuth from '@/utils/composables/useAuth'
+import { hasPermission as auth } from '@/utils/session'
+import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { useOcrJob } from '../composables/useOcrJob'
 import ClassificationReview from './ClassificationReview.vue'
 
 const props = defineProps<{ scanId: number, imageUrl?: string, unclassified: boolean, expectedArchiveId?: number, inline?: boolean, externalTrigger?: boolean }>()
 const emit = defineEmits<{ openChange: [open: boolean] }>()
-const { auth } = useAuth()
 const userStore = useUserStore()
-const { job, error: pollingError, tracking, follow, stop } = useOcrJob()
+const { job, error: pollingError, tracking, follow, stop } = useOcrJob(clearSession)
 const open = ref(false)
 const fact = ref<OcrFact | null>(null)
 const busy = ref(false)
 const loading = ref(false)
 const cancelBusy = ref(false)
-const canRead = computed(() => auth('ocr:read'))
+const canRead = computed(() => auth('record:read') && auth('ocr:read'))
 const canText = computed(() => auth('ocr:text-read'))
 const loadError = ref('')
 const actionError = ref('')
@@ -87,8 +87,10 @@ async function load(resume = false) {
       }
     }
   }
-  catch {
-    if (version === generation) { loadError.value = '无法读取文字识别结果' }
+  catch (error) {
+    if (version !== generation) { return }
+    if (isSessionAccessDenied(error)) { clearSession(); return }
+    loadError.value = '无法读取文字识别结果'
   }
   finally { if (version === generation) { loading.value = false; readController = undefined } }
 }
@@ -105,8 +107,10 @@ async function run(wholeArchive = false) {
       follow(result.data.id, result.data.archiveId)
     }
   }
-  catch {
-    if (action === actionGeneration) { actionError.value = '创建识别任务未确认，请刷新核对实际状态' }
+  catch (error) {
+    if (action !== actionGeneration) { return }
+    if (isSessionAccessDenied(error)) { clearSession(); return }
+    actionError.value = '创建识别任务未确认，请刷新核对实际状态'
   }
   finally {
     if (action === actionGeneration) { busy.value = false }
@@ -114,12 +118,26 @@ async function run(wholeArchive = false) {
 }
 
 async function cancel() {
-  if (!open.value || !canRead.value || !auth('ocr:run') || !job.value || !running.value || cancelBusy.value || actionError.value) { return }
+  if (!open.value || !canRead.value || !auth('ocr:run') || !job.value || !running.value || job.value.cancelRequested || job.value.status === 'CANCEL_REQUESTED' || cancelBusy.value || actionError.value) { return }
   const action = actionGeneration
   const id = job.value.id
   cancelBusy.value = true
-  try { await cancelOcrJob(id) }
-  catch { if (action === actionGeneration) { actionError.value = '取消请求未确认，请刷新核对实际状态' } }
+  const archiveId = job.value.archiveId
+  try {
+    const result = await cancelOcrJob(id)
+    if (action !== actionGeneration || job.value?.id !== id || !running.value) { return }
+    if (result.data?.id !== id || result.data.archiveId !== archiveId
+      || !['CANCEL_REQUESTED', 'CANCELLED', 'SUCCESS', 'PARTIAL_SUCCESS', 'FAILED', 'INTERRUPTED'].includes(result.data.status)) {
+      throw new Error('Invalid OCR cancellation response')
+    }
+    if (result.data.status !== 'CANCEL_REQUESTED') { stop() }
+    job.value = result.data
+  }
+  catch (error) {
+    if (action !== actionGeneration) { return }
+    if (isSessionAccessDenied(error)) { clearSession(); return }
+    actionError.value = '取消请求未确认，请刷新核对实际状态'
+  }
   finally { if (action === actionGeneration) { cancelBusy.value = false } }
 }
 
@@ -204,7 +222,7 @@ watch(() => job.value?.status, (status) => {
           <el-button :disabled="!canStart" @click="run(true)">
             识别本病案未分类页
           </el-button>
-          <el-button v-if="running" :disabled="job?.cancelRequested || cancelBusy || !!actionError" :loading="cancelBusy" @click="cancel">
+          <el-button v-if="running" :disabled="job?.cancelRequested || job?.status === 'CANCEL_REQUESTED' || cancelBusy || !!actionError" :loading="cancelBusy" @click="cancel">
             取消任务
           </el-button>
         </template>

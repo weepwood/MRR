@@ -12,7 +12,7 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('@/api/modules/ocr', () => api)
 const permissions = reactive({ read: true, text: true })
-vi.mock('@/utils/composables/useAuth', () => ({ default: () => ({ auth: (p: string) => p === 'ocr:read' ? permissions.read : p === 'ocr:text-read' ? permissions.text : true }) }))
+vi.mock('@/utils/session', () => ({ hasPermission: (p: string) => p === 'ocr:read' ? permissions.read : p === 'ocr:text-read' ? permissions.text : true }))
 vi.mock('../ClassificationReview.vue', () => ({ default: { template: '<div />' } }))
 const session = reactive({ token: 'synthetic-a', sessionEpoch: 1 })
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => session }))
@@ -39,6 +39,59 @@ function panel() {
 
 describe('病案工作台 OCR 身份隔离', () => {
   beforeEach(() => { permissions.read = true; permissions.text = true; vi.resetAllMocks() })
+  it.each(['CANCELLED', 'CANCEL_REQUESTED'])('取消返回 %s 后旧进度不能重新开放取消', async (status) => {
+    api.getOcrFact.mockResolvedValue({ data: { scanId: 11, archiveId: 1, status: 'PENDING' } })
+    api.getOcrJobs.mockResolvedValue({ data: [{ id: 'task', archiveId: 1 }] })
+    api.getOcrJob.mockResolvedValue({ data: { id: 'task', archiveId: 1, status: 'RUNNING' } })
+    api.cancelOcrJob.mockResolvedValue({ data: { id: 'task', archiveId: 1, status } })
+    vi.useFakeTimers()
+    let resolveLate!: (response: unknown) => void
+    const wrapper = panel()
+    try {
+      await wrapper.get('button').trigger('click')
+      await flushPromises()
+      const vm = wrapper.vm as any
+      api.getOcrJob.mockImplementationOnce(() => new Promise((resolve) => { resolveLate = resolve }))
+      await vi.advanceTimersByTimeAsync(3000)
+      await vm.cancel()
+      resolveLate({ data: { id: 'task', archiveId: 1, status: 'RUNNING' } })
+      await flushPromises()
+      expect(vm.job.status).toBe(status)
+      expect(vm.tracking).toBe(status === 'CANCEL_REQUESTED')
+      await vm.cancel()
+      expect(api.cancelOcrJob).toHaveBeenCalledTimes(1)
+      api.getOcrJob.mockResolvedValue({ data: { id: 'task', archiveId: 1, status: 'CANCELLED' } })
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(vm.job.status).toBe('CANCELLED')
+      expect(vm.tracking).toBe(false)
+      expect(api.getOcrJob).toHaveBeenCalledTimes(status === 'CANCELLED' ? 2 : 3)
+    }
+    finally { wrapper.unmount(); vi.useRealTimers() }
+  })
+
+  it.each(['list', 'poll', 'cancel'])('%s 拒绝访问时关闭抽屉并清除全文', async (step) => {
+    api.getOcrFact.mockResolvedValue({ data: { scanId: 11, archiveId: 1, text: '合成文字' } })
+    api.getOcrJobs.mockResolvedValue({ data: [{ id: 'task', archiveId: 1 }] })
+    api.getOcrJob.mockResolvedValue({ data: { id: 'task', archiveId: 1, status: 'RUNNING' } })
+    const denied = { code: 403 }
+    if (step === 'list') { api.getOcrJobs.mockRejectedValueOnce(denied) }
+    if (step === 'poll') { api.getOcrJob.mockRejectedValueOnce(denied) }
+    const wrapper = panel()
+    try {
+      await wrapper.get('button').trigger('click')
+      await flushPromises()
+      const vm = wrapper.vm as any
+      if (step === 'cancel') {
+        api.cancelOcrJob.mockRejectedValueOnce(denied)
+        await vm.cancel()
+      }
+      expect(vm.open).toBe(false)
+      expect(vm.fact).toBeNull()
+      expect(vm.job).toBeNull()
+    }
+    finally { wrapper.unmount() }
+  })
+
   it('读取、低置信度、成功、未知和失败状态不会混淆', async () => {
     let resolve!: (value: unknown) => void
     api.getOcrFact.mockImplementationOnce(() => new Promise(r => resolve = r))

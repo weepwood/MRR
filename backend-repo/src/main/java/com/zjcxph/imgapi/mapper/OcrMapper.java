@@ -36,7 +36,7 @@ public interface OcrMapper {
         (id,archive_id,scope,owner_user_id,created_by,idempotency_key,selected_scan_id,config_snapshot,rule_set_version,lexicon_version,batch_id)
         VALUES(#{id},#{archiveId},'UNCLASSIFIED',#{ownerUserId},#{createdBy},#{idempotencyKey},#{selectedScanId},
         CAST(#{configSnapshot} AS jsonb),#{ruleSetVersion},#{lexiconVersion},#{batchId})
-        """) void insert(Job job);
+        """) int insert(Job job);
     @Insert("INSERT INTO app.mr_smart_classification_job_item(job_id,scan_id,original_type,original_type_version) SELECT #{job},id,btype,type_version FROM app.mr_scan WHERE id=#{scan}")
     void insertItem(@Param("job") String job, @Param("scan") Integer scan);
     /** 批量写入任务明细：一条语句完成整批插入，避免逐页往返；调用方保证 scans 非空。 */
@@ -45,17 +45,29 @@ public interface OcrMapper {
         "SELECT #{job},id,btype,type_version FROM app.mr_scan WHERE id IN ",
         "<foreach collection='scans' item='scan' open='(' separator=',' close=')'>#{scan}</foreach>",
         "</script>"})
-    void insertItems(@Param("job") String job, @Param("scans") List<Integer> scans);
+    int insertItems(@Param("job") String job, @Param("scans") List<Integer> scans);
     @Update("UPDATE app.mr_smart_classification_job SET planned_count=#{count} WHERE id=#{id}")
-    void planned(@Param("id") String id, @Param("count") int count);
+    int planned(@Param("id") String id, @Param("count") int count);
+    // 退避中的任务让出队首。取消和没有待办页的任务仍可领取并结算。
+    // 租约至少两分钟，长任务额外预留源读取（最多 30 秒）和结果提交时间。
     @Select(value = """
-        WITH target AS (SELECT id FROM app.mr_smart_classification_job
+        WITH target AS (SELECT id FROM app.mr_smart_classification_job candidate
         WHERE status IN ('PENDING','RUNNING','CANCEL_REQUESTED')
           AND (lease_until IS NULL OR lease_until < NOW())
+          AND (cancel_requested OR EXISTS (
+              SELECT 1 FROM app.mr_smart_classification_job_item i
+              WHERE i.job_id=candidate.id AND i.status IN ('PENDING','PROCESSING')
+                AND (i.next_attempt_at IS NULL OR i.next_attempt_at<=NOW()))
+            OR NOT EXISTS (
+              SELECT 1 FROM app.mr_smart_classification_job_item i
+              WHERE i.job_id=candidate.id AND i.status IN ('PENDING','PROCESSING')))
           AND (cancel_requested OR batch_id IS NULL OR (#{allowBatch} AND EXISTS
             (SELECT 1 FROM app.mr_ocr_batch b WHERE b.id=batch_id AND b.status='RUNNING')))
         ORDER BY CASE WHEN batch_id IS NULL THEN 0 ELSE 1 END,created_at,id FOR UPDATE SKIP LOCKED LIMIT 1)
-        UPDATE app.mr_smart_classification_job j SET lease_token=#{token}, lease_until=NOW()+INTERVAL '2 minutes',
+        UPDATE app.mr_smart_classification_job j SET lease_token=#{token}, lease_until=NOW()+make_interval(secs =>
+            CASE WHEN j.config_snapshot->>'timeout' ~ '^[0-9]{1,3}$'
+                 THEN GREATEST(120, LEAST(300,(j.config_snapshot->>'timeout')::int)+60)
+                 ELSE 120 END),
           status=CASE WHEN cancel_requested THEN 'CANCEL_REQUESTED' ELSE 'RUNNING' END,
           started_at=COALESCE(started_at,NOW()),updated_at=NOW()
         FROM target WHERE j.id=target.id RETURNING j.*
@@ -91,12 +103,20 @@ public interface OcrMapper {
           next_attempt_at=NOW()+INTERVAL '10 seconds',updated_at=NOW()
         WHERE job_id=#{job} AND scan_id=#{scan}
         """) void retry(@Param("job") String job, @Param("scan") Integer scan, @Param("failure") String failure);
+    // 进程中断或临时停用不消耗识别重试额度，持有任务行锁时才可重新排队。
+    @Update("""
+        UPDATE app.mr_smart_classification_job_item SET status='PENDING', attempts=GREATEST(0,attempts-1),
+          next_attempt_at=NOW()+INTERVAL '10 seconds',updated_at=NOW()
+        WHERE job_id=#{job} AND scan_id=#{scan} AND status='PROCESSING'
+        """)
+    int requeueInterrupted(@Param("job") String job,@Param("scan") Integer scan);
     @Update("UPDATE app.mr_smart_classification_job_item SET status='CANCELLED',updated_at=NOW() WHERE job_id=#{id} AND status IN ('PENDING','PROCESSING')")
     void cancelItems(String id);
     @Update("""
         UPDATE app.mr_smart_classification_job j SET
           processed_count=t.done,ocr_success_count=t.success,failed_count=t.failed,
           status=CASE WHEN cancel_requested THEN 'CANCELLED' WHEN t.pending>0 THEN 'RUNNING'
+             WHEN j.planned_count<=0 OR t.done<>j.planned_count THEN 'FAILED'
              WHEN t.failed=0 THEN 'SUCCESS' WHEN t.success>0 THEN 'PARTIAL_SUCCESS' ELSE 'FAILED' END,
           finished_at=CASE WHEN t.pending=0 OR cancel_requested THEN NOW() ELSE NULL END,
           lease_token=NULL,lease_until=NULL,updated_at=NOW()

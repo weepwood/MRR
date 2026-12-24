@@ -8,6 +8,7 @@ import com.zjcxph.imgapi.mapper.OcrMapper;
 import com.zjcxph.imgapi.mapper.ScanMapper;
 import com.zjcxph.imgapi.ocr.*;
 import com.zjcxph.imgapi.ocr.OcrModels.*;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -56,13 +57,21 @@ public class OcrJobService {
                 job.setConfigSnapshot(json(config));
                 job.setRuleSetVersion(Objects.requireNonNullElse(mapper.ruleVersion(),"none"));
                 job.setLexiconVersion(Objects.requireNonNullElse(mapper.lexiconVersion(),"none"));
-                mapper.insert(job);
-                mapper.insertItems(job.getId(),candidates);
-                mapper.planned(job.getId(),candidates.size()); job.setPlannedCount(candidates.size());
+                register(mapper,job,candidates);
                 return JobView.from(job);
             });
         } catch (DuplicateKeyException e) { throw new BusinessException(409,"该病案已有活动 OCR 任务"); }
     }
+    /** 单病案和批次均在调用方事务内登记，任一步少写都不能提交计划或推进游标。 */
+    static void register(OcrMapper queue, Job job, List<Integer> pages) {
+        if (pages.isEmpty() || queue.insert(job)!=1
+                || queue.insertItems(job.getId(),pages)!=pages.size()
+                || queue.planned(job.getId(),pages.size())!=1) {
+            throw new DataIntegrityViolationException("OCR job registration incomplete");
+        }
+        job.setPlannedCount(pages.size());
+    }
+
     public Job owned(AuthSession session,String id,String permission) {
         AuthSession actor=access.require(session==null?null:session.getId(),"record:read",permission);
         Job job=mapper.job(id);
@@ -102,7 +111,10 @@ public class OcrJobService {
             requireJobOwner(job);
             item=mapper.next(job.getId());
             if (item==null) { finish(job,token,null,null,null); return; }
-            if (mapper.processing(job.getId(),item.getScanId(),token)!=1) return;
+            if (mapper.processing(job.getId(),item.getScanId(),token)!=1) {
+                finish(job,token,null,null,null);
+                return;
+            }
             var scan=scans.findById(item.getScanId());
             if (scan==null || !Integer.valueOf(0).equals(scan.getBtype()) || !mapper.belongs(item.getScanId(),job.getArchiveId())) {
                 finish(job,token,item,null,"SKIPPED"); return;
@@ -142,7 +154,10 @@ public class OcrJobService {
         transactions.executeWithoutResult(tx -> {
             Job current=mapper.lock(job.getId());
             if (current==null || !token.equals(current.getLeaseToken()) || current.getLeaseUntil().isBefore(java.time.LocalDateTime.now())) return;
-            if (current.isCancelRequested() || "CANCELLED".equals(failure)) { mapper.cancel(job.getId()); mapper.cancelItems(job.getId()); }
+            if (current.isCancelRequested()) { mapper.cancelItems(job.getId()); }
+            else if ("CANCELLED".equals(failure) && item!=null) {
+                mapper.requeueInterrupted(job.getId(),item.getScanId());
+            }
             else if (item!=null) {
                 if (failure!=null && new OcrFailure(failure).retryable() && item.getAttempts()<2) {
                     mapper.retry(job.getId(),item.getScanId(),failure);
@@ -154,8 +169,7 @@ public class OcrJobService {
     private void saveThenClassify(Job job,String token,Item item,Fact fact) {
         boolean saved=Boolean.TRUE.equals(transactions.execute(tx->{
             requireJobOwnerWrite(job);
-            mapper.lock(job.getId());
-            if(!mapper.alive(job.getId(),token)) return false;
+            if(!lockCurrentStage(job,token)) return false;
             if(!mapper.belongs(item.getScanId(),job.getArchiveId())) throw new OcrFailure("SOURCE_CHANGED");
             Fact old=mapper.fact(item.getScanId());
             if(old==null || !Objects.equals(old.getResultVersion(),fact.getResultVersion())) {
@@ -168,7 +182,7 @@ public class OcrJobService {
         try {
             transactions.executeWithoutResult(tx->{
                 boolean authorized=classificationAuthorization(job);
-                if(!lockClassificationStage(job,token)) return;
+                if(!lockCurrentStage(job,token)) return;
                 if(!validateClassificationInput(job,token,item,fact,authorized)) return;
                 mapper.complete(job.getId(),item.getScanId(),"LOW_CONFIDENCE".equals(fact.getStatus())?"LOW_CONFIDENCE":"NO_MATCH",fact.getStatus(),fact.getResultVersion(),null);
                 classification.classify(job,item,fact);
@@ -177,7 +191,7 @@ public class OcrJobService {
         } catch(Exception failure) {
             transactions.executeWithoutResult(tx->{
                 boolean authorized=classificationAuthorization(job);
-                if(!lockClassificationStage(job,token)) return;
+                if(!lockCurrentStage(job,token)) return;
                 if(!validateClassificationInput(job,token,item,fact,authorized)) return;
                 mapper.complete(job.getId(),item.getScanId(),"NO_MATCH",fact.getStatus(),fact.getResultVersion(),"CLASSIFICATION_FAILED");
                 mapper.release(job.getId(),token);
@@ -187,7 +201,7 @@ public class OcrJobService {
     /** Under the job row lock, only its current claimant may settle cancellation.
      * Cancellation is monotonic; even an expired but not replaced claim may settle it,
      * but no expired claim can publish a classification result. */
-    private boolean lockClassificationStage(Job job,String token) {
+    private boolean lockCurrentStage(Job job,String token) {
         Job current=mapper.lock(job.getId());
         if(current==null || !token.equals(current.getLeaseToken())) return false;
         if(current.isCancelRequested()) {

@@ -2,9 +2,12 @@ import type { OcrJob } from '@/api/modules/ocr'
 import { onScopeDispose, ref } from 'vue'
 import { getOcrJob } from '@/api/modules/ocr'
 
+import { isSessionAccessDenied } from '@/utils/session-access-denied'
+
+const active = new Set(['PENDING', 'RUNNING', 'CANCEL_REQUESTED'])
 const terminal = new Set(['SUCCESS', 'PARTIAL_SUCCESS', 'FAILED', 'CANCELLED', 'INTERRUPTED'])
 
-export function useOcrJob() {
+export function useOcrJob(onDenied?: () => void) {
   const job = ref<OcrJob | null>(null)
   const error = ref('')
   const tracking = ref(false)
@@ -39,12 +42,28 @@ export function useOcrJob() {
         stop()
         return
       }
-      job.value = result.data
-      tracking.value = !terminal.has(result.data.status)
+      if (!active.has(result.data.status) && !terminal.has(result.data.status)) {
+        job.value = null
+        error.value = '任务状态异常，请刷新后重新核对'
+        stop()
+        return
+      }
+      // 取消已被确认时，延迟返回的旧进度不能重新开放操作。
+      const finished = terminal.has(result.data.status)
+      if (finished || job.value?.status !== 'CANCEL_REQUESTED') { job.value = result.data }
+      tracking.value = !finished
       error.value = ''
     }
-    catch {
-      if (version === generation) { error.value = '任务进度读取失败，可稍后刷新' }
+    catch (failure) {
+      if (version !== generation) { return }
+      if (isSessionAccessDenied(failure)) {
+        job.value = null
+        error.value = '无法继续访问任务，请重新确认权限'
+        stop()
+        onDenied?.()
+        return
+      }
+      error.value = '任务进度读取失败，可稍后刷新'
     }
     finally { if (controller === request) { controller = undefined } }
     if (version === generation && !document.hidden && !terminal.has(job.value?.status || '')) {

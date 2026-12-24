@@ -52,7 +52,7 @@ public class ArchiveManifestRepository {
         if (created.isEmpty()) return created;
         long id = created.get();
         // One statement/MVCC snapshot for the complete membership. Abort, never silently truncate.
-        int count = jdbc.queryForObject("""
+        var counts = jdbc.queryForMap("""
                 WITH members AS MATERIALIZED (SELECT id,pages, """ + SOURCE_FINGERPRINT + """
                      AS fingerprint FROM app.mr_scan WHERE archive_id=? AND uploadflag<>0
                      ORDER BY pages NULLS LAST,id LIMIT 50001),
@@ -62,10 +62,17 @@ public class ArchiveManifestRepository {
                     FROM members WHERE (SELECT count(*) FROM members)<=50000
                     RETURNING ordinal
                 )
-                SELECT count(*)::integer FROM members
-                """, Integer.class, archiveId,id);
+                SELECT count(*)::integer AS expected, (SELECT count(*)::integer FROM captured) AS written FROM members
+                """, archiveId,id);
+        int count = (Integer) counts.get("expected");
         if (count > MAX_SNAPSHOT_FILES) throw new BusinessException(409,"病案超过当前快照容量，未创建截断快照");
-        jdbc.update("UPDATE app.mrr_archive_manifest SET snapshot_count=?, upper_scan_id=COALESCE((SELECT max(scan_id) FROM app.mrr_archive_manifest_member WHERE manifest_id=?),0) WHERE id=?", count,id,id);
+        if (!counts.get("expected").equals(counts.get("written")) || jdbc.update("""
+                UPDATE app.mrr_archive_manifest SET snapshot_count=?,
+                    upper_scan_id=COALESCE((SELECT max(scan_id) FROM app.mrr_archive_manifest_member WHERE manifest_id=?),0)
+                WHERE id=?
+                """, count,id,id)!=1) {
+            throw new BusinessException(409,"核验成员快照未完整登记，请重新创建");
+        }
         return created;
     }
 
@@ -151,11 +158,13 @@ public class ArchiveManifestRepository {
                 """, candidate.page(), candidate.id(), verified ? 1 : 0, verified ? 0 : 1,
                 verified, candidate.id(), digest, lease.id(), lease.token());
         if (count == 0) return false;
-        if (!verified) jdbc.update("""
+        if (!verified && jdbc.update("""
                 INSERT INTO app.mrr_archive_manifest_anomaly
                     (manifest_id,ordinal,scan_id,status,bytes_read,sha256)
                 VALUES (?,?,?,?,?,?)
-                """, lease.id(), owned.getFirst()+1, candidate.id(), status, bytes, digest);
+                """, lease.id(), owned.getFirst()+1, candidate.id(), status, bytes, digest)!=1) {
+            throw new BusinessException(409,"核验异常明细未保存，不能推进游标");
+        }
         return true;
     }
 
@@ -186,7 +195,7 @@ public class ArchiveManifestRepository {
      */
     @Transactional(timeout = 5)
     public boolean resume(long archiveId, long version, long actorId) {
-        return jdbc.update("""
+        var counts = jdbc.queryForMap("""
                 WITH resumed AS (
                     UPDATE app.mrr_archive_manifest m SET status='PENDING', failures=0,
                         recovery_count=recovery_count+1, updated_at=clock_timestamp()
@@ -203,10 +212,19 @@ public class ArchiveManifestRepository {
                           WHERE a.manifest_id=m.id AND (a.ordinal>m.processed OR x.scan_id IS NULL))
                       AND m.recovery_count=(SELECT count(*) FROM app.mrr_archive_manifest_recovery WHERE manifest_id=m.id)
                     RETURNING id,recovery_count,processed
+                ), audited AS (
+                    INSERT INTO app.mrr_archive_manifest_recovery(manifest_id,attempt,actor_id,processed)
+                    SELECT id,recovery_count,?,processed FROM resumed
+                    RETURNING manifest_id
                 )
-                INSERT INTO app.mrr_archive_manifest_recovery(manifest_id,attempt,actor_id,processed)
-                SELECT id,recovery_count,?,processed FROM resumed
-                """,version,archiveId,actorId)==1;
+                SELECT (SELECT count(*) FROM resumed) AS resumed_count,
+                       (SELECT count(*) FROM audited) AS audited_count
+                """,version,archiveId,actorId);
+        // Reject a missing audit inside this transaction, before the caller sees the result.
+        if (!counts.get("resumed_count").equals(counts.get("audited_count"))) {
+            throw new BusinessException(409,"核验恢复记录未保存，任务未恢复");
+        }
+        return Long.valueOf(1L).equals(counts.get("resumed_count"));
     }
 
     @Transactional(timeout = 5)

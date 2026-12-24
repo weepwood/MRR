@@ -625,6 +625,24 @@ test('体检分区卡保留三类状态强调条和详情展开', async ({ page 
   await expect(cards.last().locator('.detail-json')).toContainText('"observed": "critical"')
 })
 
+test('空扫描窗口及空表在新旧接口下均不展示满覆盖', async ({ page }) => {
+  await page.route('**/api/v1/operations/integrity', route => route.fulfill({ json: { code: 200, data: {
+    status: 'READY',
+    generatedAt: '2026-12-24T00:00:00Z',
+    totalActiveScans: 0,
+    archiveCoverage: 1,
+    ossCoverage: null,
+    missingSjh: 0,
+    brokenLinks: 0,
+    duplicateArchiveGroups: 0,
+    tables: [{ table: 'mr_scan', total: 0, linked: 0, unlinked: 0, coverage: 1 }],
+  } } }))
+  await page.goto('/operations-center?tab=integrity')
+  const panel = page.getByRole('tabpanel', { name: '病案数据完整性' })
+  await expect(panel.getByText('无样本', { exact: true })).toHaveCount(3)
+  await expect(panel.getByText('100.00%', { exact: true })).toHaveCount(0)
+})
+
 test('完整性覆盖率按比例显示，刷新失败后隐藏旧快照并支持重试', async ({ page }) => {
   await page.goto('/operations-center?tab=integrity')
   const panel = page.getByRole('tabpanel', { name: '病案数据完整性' })

@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
 import { ActionDialogCancelled } from '@/ui/components/ActionDialog'
 import ArchiveManifestCard from '../ArchiveManifestCard.vue'
 
@@ -18,7 +19,8 @@ const confirm = vi.hoisted(() => vi.fn())
 vi.mock('@/ui/components/ActionDialog', async importOriginal => ({ ...await importOriginal<typeof import('@/ui/components/ActionDialog')>(), actionDialog: { confirm } }))
 vi.mock('@/api/modules/archive-manifest', () => api)
 vi.mock('@/api/modules/classification', () => ({ getReviewImage: vi.fn() }))
-vi.mock('@/utils/session', () => ({ hasPermission: () => true }))
+const access = reactive({ read: true, manage: true })
+vi.mock('@/utils/session', () => ({ hasPermission: (p: string) => p === 'system:manage' ? access.manage : access.read }))
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => ({ token: 'synthetic-session' }) }))
 
 function observation(id: number) {
@@ -48,9 +50,58 @@ function card() {
 
 describe('archiveManifestCard', () => {
   beforeEach(() => {
+    access.read = true
+    access.manage = true
     vi.resetAllMocks()
     api.getManifestHistory.mockResolvedValue({ data: [] })
     api.getManifestIssues.mockResolvedValue({ data: [{ cursor: 1, scanId: 123 }] })
+  })
+
+  it.each(['缺段', '异常总数错误', '已处理数错误', '更新时间变化'])('拒绝导出不一致的核验报告 %s', async (fault) => {
+    const latest = { ...observation(1), snapshotCount: 3 }
+    api.getLatestManifest.mockResolvedValue({ data: { enabled: true, latest } })
+    const segment = { number: 1, firstOrdinal: 1, lastOrdinal: 3, planned: 3, processed: fault === '已处理数错误' ? 2 : 3, verified: 2, anomalies: 1 }
+    api.getManifestReport.mockResolvedValue({ data: {
+      ...latest,
+      updatedAt: fault === '更新时间变化' ? '2026-07-22T00:00:00Z' : latest.updatedAt,
+      segments: fault === '缺段' ? [] : [segment],
+      anomalyCounts: { TIMEOUT: fault === '异常总数错误' ? 2 : 1 },
+    } })
+    const wrapper = card()
+    await flushPromises()
+    const vm = wrapper.vm as any
+    await vm.loadReport()
+    expect(vm.reportFailed).toBe(true)
+    expect(vm.report).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('同一会话撤销读取权限立即清空预览、历史与已加载的异常', async () => {
+    const latest = { ...observation(1), snapshotCount: 3 }
+    api.getLatestManifest.mockResolvedValue({ data: { enabled: true, latest } })
+    api.getManifestHistory.mockResolvedValue({ data: [latest] })
+    const wrapper = card()
+    await flushPromises()
+    const vm = wrapper.vm as any
+    expect(vm.issues).toHaveLength(1)
+    vm.scanPreview = 123
+    access.read = false
+    expect(vm.latest).toBeNull()
+    expect(vm.history).toEqual([])
+    expect(vm.issues).toEqual([])
+    expect(vm.scanPreview).toBeNull()
+    await vm.load()
+    expect(api.getLatestManifest).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('摘要存在异常时空页不能当作读完', async () => {
+    api.getLatestManifest.mockResolvedValue({ data: { enabled: true, latest: observation(1) } })
+    api.getManifestIssues.mockResolvedValueOnce({ data: [] })
+    const wrapper = card()
+    await flushPromises()
+    expect((wrapper.vm as any).failed).toBe(true)
+    wrapper.unmount()
   })
 
   it('拒绝同版本不同进度的报告及导出', async () => {
@@ -104,6 +155,36 @@ describe('archiveManifestCard', () => {
     expect(wrapper.text()).toContain('后台校验功能尚未启用')
     expect(wrapper.text()).not.toContain('开始校验')
     expect(api.startManifest).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it.each(['SAME', 'UNAVAILABLE'])('拒绝摘要不可用却判同或成员总数不一致的比较 %s', async (digestComparison) => {
+    const latest = { ...observation(1), snapshotCount: 3 }
+    api.getLatestManifest.mockResolvedValue({ data: { enabled: true, latest } })
+    api.getManifestHistory.mockResolvedValue({ data: [latest, { ...latest, version: 100 }] })
+    api.getManifestComparison.mockResolvedValue({ data: { archiveId: 1, baseVersion: 100, targetVersion: 101, baseCount: 3, targetCount: 3, added: 0, removed: 0, changed: 0, unchanged: digestComparison === 'SAME' ? 3 : 2, digestComparison } })
+    const wrapper = card()
+    await flushPromises()
+    await wrapper.get('select[aria-label="完整性比较基准版本"]').setValue('100')
+    await wrapper.findAll('button').find(button => button.text() === '比较版本')!.trigger('click')
+    await flushPromises()
+    expect((wrapper.vm as any).comparisonFailed).toBe(true)
+    expect(wrapper.text()).not.toContain('下载比较摘要 JSON')
+    wrapper.unmount()
+  })
+
+  it('确认框打开期间失去管理权限不能提交恢复操作', async () => {
+    api.getLatestManifest.mockResolvedValue({ data: { enabled: true, latest: { ...observation(1), status: 'FAILED', snapshotCount: 4 } } })
+    const wrapper = card()
+    await flushPromises()
+    let resolve!: () => void
+    confirm.mockImplementationOnce(() => new Promise<void>((r) => { resolve = r }))
+    await wrapper.findAll('button').find(b => b.text() === '恢复失败任务')!.trigger('click')
+    access.manage = false
+    resolve()
+    await flushPromises()
+    expect(api.resumeManifest).not.toHaveBeenCalled()
+    expect((wrapper.vm as any).busy).toBe(false)
     wrapper.unmount()
   })
 
@@ -202,8 +283,8 @@ describe('archiveManifestCard', () => {
     api.getManifestHistory.mockResolvedValue({ data: [latest, { ...latest, version: 100 }] })
     api.getManifestIssues.mockResolvedValueOnce({ data: Array.from({ length: 100 }, (_, i) => ({ cursor: i + 1, scanId: i + 1000, status: 'TIMEOUT' })) })
       .mockResolvedValueOnce({ data: [{ cursor: 101, scanId: 1100, status: 'MISSING_OR_UNREADABLE' }] })
-    api.getManifestReport.mockResolvedValue({ data: { ...latest, segments: [], anomalyCounts: { TIMEOUT: 100, MISSING_OR_UNREADABLE: 1 } } })
-    api.getManifestComparison.mockResolvedValue({ data: { archiveId: 1, baseVersion: 100, targetVersion: 101, added: 0, removed: 0, changed: 0, unchanged: 150, digestComparison: 'SAME' } })
+    api.getManifestReport.mockResolvedValue({ data: { ...latest, segments: [{ number: 1, firstOrdinal: 1, lastOrdinal: 150, planned: 150, processed: 150, verified: 49, anomalies: 101 }], anomalyCounts: { TIMEOUT: 100, MISSING_OR_UNREADABLE: 1 } } })
+    api.getManifestComparison.mockResolvedValue({ data: { archiveId: 1, baseVersion: 100, targetVersion: 101, baseCount: 150, targetCount: 150, added: 0, removed: 0, changed: 0, unchanged: 150, digestComparison: 'UNAVAILABLE' } })
     const wrapper = card()
     await flushPromises()
     const button = (label: string) => wrapper.findAll('button').find(b => b.text() === label)!
@@ -228,7 +309,7 @@ describe('archiveManifestCard', () => {
     api.getManifestIssues.mockResolvedValueOnce({ data: Array.from({ length: 100 }, (_, i) => ({ cursor: i + 1, scanId: i + 1000, status: 'TIMEOUT' })) })
       .mockRejectedValueOnce(new Error('synthetic failure'))
       .mockResolvedValueOnce({ data: [{ cursor: 101, scanId: 1100, status: 'TIMEOUT' }] })
-    api.getManifestReport.mockResolvedValue({ data: { ...latest, segments: [], anomalyCounts: { TIMEOUT: 101 } } })
+    api.getManifestReport.mockResolvedValue({ data: { ...latest, segments: [{ number: 1, firstOrdinal: 1, lastOrdinal: 150, planned: 150, processed: 150, verified: 49, anomalies: 101 }], anomalyCounts: { TIMEOUT: 101 } } })
     const wrapper = card()
     await flushPromises()
     const button = (label: string) => wrapper.findAll('button').find(b => b.text() === label)!

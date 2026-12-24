@@ -20,6 +20,57 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ArchiveManifestPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired JdbcTemplate jdbc;
 
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"member","snapshot","anomaly","recovery"})
+    void silentlySkippedWriteMustRollBackCheckpoint(String phase) {
+        long archive=archive();
+        scan(archive,1,1);
+        scan(archive,2,1);
+        var repo=new ArchiveManifestRepository(jdbc);
+        var tx=new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_NESTED);
+        // DDL and data stay inside the rollback-only test transaction.
+        jdbc.execute("CREATE FUNCTION pg_temp.skip_manifest_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$");
+        String event=switch(phase) {
+            case "member" -> "BEFORE INSERT ON app.mrr_archive_manifest_member";
+            case "snapshot" -> "BEFORE UPDATE OF snapshot_count ON app.mrr_archive_manifest";
+            case "recovery" -> "BEFORE INSERT ON app.mrr_archive_manifest_recovery";
+            default -> "BEFORE INSERT ON app.mrr_archive_manifest_anomaly";
+        };
+        jdbc.execute("CREATE TRIGGER test_skip_manifest " + event + " FOR EACH ROW EXECUTE FUNCTION pg_temp.skip_manifest_write()");
+        if (phase.equals("member") || phase.equals("snapshot")) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> tx.execute(s -> repo.create(archive,7L)))
+                    .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_archive_manifest WHERE archive_id=?",Integer.class,archive)).isZero();
+            return;
+        }
+        long id=repo.create(archive,7L).orElseThrow();
+        if (phase.equals("recovery")) {
+            jdbc.update("UPDATE app.mrr_archive_manifest SET status='FAILED' WHERE id=?",id);
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> tx.execute(s -> repo.resume(archive,id,7L)))
+                    .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+            var previous=repo.get(id).orElseThrow();
+            assertThat(previous.status()).isEqualTo("FAILED");
+            assertThat(previous.recoveryCount()).isZero();
+            jdbc.execute("DROP TRIGGER test_skip_manifest ON app.mrr_archive_manifest_recovery");
+            assertThat(repo.resume(archive,id,7L)).isTrue();
+            assertThat(repo.get(id).orElseThrow().recoveryCount()).isOne();
+            return;
+        }
+        var lease=repo.claim(UUID.randomUUID()).orElseThrow();
+        var candidate=repo.next(lease).orElseThrow();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> tx.execute(s ->
+                repo.advance(lease,candidate,"MISSING_OR_UNREADABLE",0,"")))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+        assertThat(repo.get(id).orElseThrow().processed()).isZero();
+        assertThat(repo.next(lease)).contains(candidate);
+        jdbc.execute("DROP TRIGGER test_skip_manifest ON app.mrr_archive_manifest_anomaly");
+        assertThat(repo.advance(lease,candidate,"MISSING_OR_UNREADABLE",0,"")).isTrue();
+        assertThat(repo.report(archive,id).orElseThrow().anomalies()).isOne();
+    }
+
     @Test
     void mismatchedAnomalyCannotBeReportedAgainstAnotherMember() {
         long archive = archive();

@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.controller;
 
+import com.zjcxph.imgapi.audit.ExportTransferAudit;
 import com.zjcxph.imgapi.annotation.AuthenticatedOnly;
 import com.zjcxph.imgapi.annotation.RequirePermissions;
 import com.zjcxph.imgapi.common.AuthSession;
@@ -129,7 +130,20 @@ public class ArchiveExportJobController {
             }
             long offset = range == null ? 0 : range.start();
             long length = range == null ? total : range.length();
+            var builder = baseHeaders(range == null ? ResponseEntity.ok()
+                    : ResponseEntity.status(HttpStatus.PARTIAL_CONTENT), disposition, job, etag);
+            if (range != null) builder.header(HttpHeaders.CONTENT_RANGE,
+                    "bytes " + range.start() + "-" + range.end() + "/" + total);
+            // HEAD 只核对表示和区间，不进入异步传输，也不计为下载尝试。
+            if ("HEAD".equalsIgnoreCase(request.getMethod())) {
+                return builder.contentType(contentType).contentLength(length).build();
+            }
+            var count = readinessService.isReadOnly() ? ExportTransferAudit.Count.READ_ONLY
+                    : jobService.recordDownloadAttempt(id) ? ExportTransferAudit.Count.RECORDED
+                    : ExportTransferAudit.Count.UNCONFIRMED;
+            var transfer = new ExportTransferAudit(request, job.getId(), offset, length, count);
             StreamingResponseBody body = output -> {
+                transfer.start();
                 long started = System.nanoTime();
                 try (lease) {
                     lease.seek(offset);
@@ -139,24 +153,16 @@ public class ArchiveExportJobController {
                         int read = lease.read(buffer, 0, (int) Math.min(buffer.length, remaining));
                         if (read < 0) throw new java.io.EOFException("Export file changed during transfer");
                         output.write(buffer, 0, read);
+                        transfer.wrote(read);
                         if (remaining == length && read > 0) lease.recordFirstWrite();
                         remaining -= read;
                     }
                 } finally {
                     lease.recordTransfer(started);
                 }
+                output.flush();
+                transfer.finish();
             };
-            var builder = baseHeaders(range == null ? ResponseEntity.ok()
-                    : ResponseEntity.status(HttpStatus.PARTIAL_CONTENT), disposition, job, etag);
-            if (range != null) builder.header(HttpHeaders.CONTENT_RANGE,
-                    "bytes " + range.start() + "-" + range.end() + "/" + total);
-            // HEAD 只核对表示和区间，不进入异步传输，也不计为下载尝试。
-            if ("HEAD".equalsIgnoreCase(request.getMethod())) {
-                return builder.contentType(contentType).contentLength(length).build();
-            }
-            if (!readinessService.isReadOnly()) {
-                jobService.recordDownloadAttempt(id);
-            }
             var response = builder.contentType(contentType).contentLength(length)
                     .body(PendingImageStream.wrap(request, lease, body, () -> {}));
             handedOff = true;

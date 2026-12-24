@@ -146,7 +146,10 @@ public class MedicalAuditAdmissionInterceptor implements AsyncHandlerInterceptor
     @Override public void afterCompletion(HttpServletRequest request,HttpServletResponse response,Object handler,Exception ex){
         if(request.getAttribute(DIRECT) instanceof Disclosure event){
             request.removeAttribute(DIRECT);
-            try { persistDisclosure(event,true,response.getStatus(),ex!=null); }
+            var transfer = ExportTransferAudit.from(request);
+            // A resolved async exception may leave both a committed 200/206 and a null MVC exception.
+            boolean failed = ex != null || (transfer != null && !transfer.complete());
+            try { persistDisclosure(event,true,response.getStatus(),failed); }
             catch(RuntimeException failure) {
                 // An acknowledged INTENT remains durable. No fabricated success or replay.
                 logger.error("Medical disclosure outcome unavailable: errorType={}",failure.getClass().getSimpleName());

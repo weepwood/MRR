@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.interceptors;
 
+import com.zjcxph.imgapi.audit.ExportTransferAudit;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -205,6 +206,8 @@ public class LogInterceptor implements AsyncHandlerInterceptor {
             log.setErrorMessage(formatError(ex));
 
             enrichAuditFields(log, request);
+            var transfer = ExportTransferAudit.from(request);
+            if (transfer != null) transfer.annotate(log, ex != null);
             if (log.getAuditTarget() != null && (log.getAuditAction() == null || !log.getAuditAction().startsWith("SETTING_"))) {
                 log.setAuditTarget(com.zjcxph.imgapi.utils.AuditPayloadSanitizer.protectedTarget(log.getAuditTarget()));
             }

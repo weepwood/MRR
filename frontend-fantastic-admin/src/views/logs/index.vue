@@ -48,6 +48,17 @@ const resultsTable = useTemplateRef<TableInstance>('resultsTable')
 useInitialTableLayout(resultsTable)
 const isNarrowScreen = useMediaQuery('(max-width: 760px)')
 const currentLog = ref<LogRecord | null>(null)
+const auditDescription = computed(() => {
+  const log = currentLog.value
+  const description = log?.auditDescription || '-'
+  if (log?.auditAction !== 'EXPORT_TRANSFER') { return description }
+  const parts = /^(WRITTEN|INTERRUPTED|NOT_STARTED) offset=(\d+) length=(\d+) written=(\d+) count=(RECORDED|READ_ONLY|UNCONFIRMED)$/.exec(description)
+  if (!parts) { return description }
+  const [, result, offset, length, written, count] = parts
+  const status = result === 'WRITTEN' ? '服务端已写出' : result === 'INTERRUPTED' ? '传输中断' : '未开始写出'
+  const counter = count === 'RECORDED' ? '已计入尝试' : count === 'READ_ONLY' ? '只读未计数' : '计数未确认'
+  return `${status} · 偏移 ${offset} 字节 · 已写出 ${written} / ${length} 字节 · ${counter}。无法确认客户端收齐。`
+})
 const detailLoading = ref(false)
 const detailError = ref('')
 const detailTarget = ref<LogRecord | null>(null)
@@ -464,7 +475,7 @@ function methodTagType(method: string) {
         <el-descriptions-item label="审计动作">{{ currentLog.auditAction || '-' }}</el-descriptions-item>
         <el-descriptions-item label="审计目标">{{ currentLog.auditTarget || '-' }}</el-descriptions-item>
         <el-descriptions-item label="审计描述" :span="isNarrowScreen ? 1 : 2">
-          <span class="detail-value">{{ currentLog.auditDescription || '-' }}</span>
+          <span class="detail-value">{{ auditDescription }}</span>
         </el-descriptions-item>
         <el-descriptions-item label="异常信息" :span="isNarrowScreen ? 1 : 2">
           <el-alert

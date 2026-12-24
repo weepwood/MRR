@@ -226,6 +226,23 @@ describe('日志管理', () => {
     expect(wrapper.find('.query-error').exists()).toBe(false)
   })
 
+  it.each([
+    ['INTERRUPTED', 'RECORDED', '传输中断', '已计入尝试'],
+    ['WRITTEN', 'READ_ONLY', '服务端已写出', '只读未计数'],
+    ['NOT_STARTED', 'UNCONFIRMED', '未开始写出', '计数未确认'],
+  ])('hTTP 200 日志单独显示下载结果 %s', async (result, count, label, counter) => {
+    const wrapper = openPage()
+    await flushPromises()
+    const row = { ...rowFixture, method: 'GET', auditAction: 'EXPORT_TRANSFER', auditDescription: `${result} offset=8 length=4 written=${result === 'WRITTEN' ? 4 : 0} count=${count}` }
+    api.getLogById.mockResolvedValueOnce({ data: row })
+    await (setupState(wrapper).openDetail as (row: typeof rowFixture) => Promise<void>)(row)
+    const text = wrapper.get('[data-label="审计描述"]').text()
+    expect(text).toContain(label)
+    expect(text).toContain(counter)
+    expect(text).toContain('偏移 8')
+    expect(text).toContain('无法确认客户端收齐')
+  })
+
   it('错位详情及请求失败不以列表摘要冒充详情', async () => {
     const wrapper = openPage()
     await flushPromises()

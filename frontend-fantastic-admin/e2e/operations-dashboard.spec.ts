@@ -693,9 +693,12 @@ test('后台任务刷新会重新取全局统计，列表状态和范围显示�
     await route.fulfill({ json: { code: 200, data } })
   })
   await page.route('**/api/v1/operations/exports*', route => route.fulfill({
-    json: { code: 200, data: [{ id: 'synthetic', scope: 'WHOLE_ARCHIVE', format: 'ZIP', status: updated ? 'SUCCESS' : 'PROCESSING', planned_count: 1, processed_count: updated ? 1 : 0 }] },
+    json: { code: 200, data: [{ id: 'synthetic', scope: 'WHOLE_ARCHIVE', format: 'ZIP', status: updated ? 'SUCCESS' : 'PROCESSING', download_count: 7, planned_count: 1, processed_count: updated ? 1 : 0 }] },
   }))
   await page.goto('/operations-center?tab=tasks')
+  await expect(page.getByText('下载尝试', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText(/续传.*断流.*完整接收/)).toBeVisible()
+  await expect(page.locator('.job-table').getByText('7', { exact: true })).toBeVisible()
   const summary = page.locator('.task-summary')
   await expect(summary.getByText('200', { exact: true })).toBeVisible()
   const row = page.locator('.job-table .el-table__row').first()

@@ -41,7 +41,7 @@ describe('resumable archive export download', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.useRealTimers()
-    vi.clearAllMocks()
+    api.downloadArchiveExportJob.mockReset()
     delete (window as Window & { showSaveFilePicker?: unknown }).showSaveFilePicker
   })
 
@@ -204,6 +204,21 @@ describe('resumable archive export download', () => {
     expect(api.downloadArchiveExportJob).toHaveBeenCalledOnce()
   })
 
+  it.each(['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'])('does not repeat an interrupted first Range as a full GET (%s)', async (code) => {
+    const truncate = vi.fn()
+    const close = vi.fn()
+    ;(window as Window & { showSaveFilePicker?: unknown }).showSaveFilePicker = vi.fn().mockResolvedValue({
+      getFile: async () => new File([], 'partial.zip'),
+      createWritable: async () => ({ truncate, close }),
+    })
+    const error = Object.assign(new Error('interrupted'), { code })
+    api.downloadArchiveExportJob.mockRejectedValueOnce(error)
+    await expect(downloadExportJobWithResume(job())).rejects.toBe(error)
+    expect(api.downloadArchiveExportJob).toHaveBeenCalledTimes(1)
+    expect(truncate).toHaveBeenCalledWith(0)
+    expect(close).toHaveBeenCalledOnce()
+  })
+
   it('restores an empty target when the proxy rejects the first Range request', async () => {
     mockBlobDownloadDom()
     const write = vi.fn().mockResolvedValue(undefined)
@@ -216,13 +231,11 @@ describe('resumable archive export download', () => {
     })
     api.downloadArchiveExportJob
       .mockRejectedValueOnce(new Error('Range unsupported'))
-      .mockResolvedValueOnce(new Blob([new Uint8Array(10)]))
     const currentJob = job()
 
-    await expect(downloadExportJobWithResume(currentJob)).resolves.toBe('blob')
-
-    expect(api.downloadArchiveExportJob).toHaveBeenNthCalledWith(1, currentJob.id, 'bytes=0-9', { bytes: 10, sha256: undefined })
-    expect(api.downloadArchiveExportJob).toHaveBeenNthCalledWith(2, currentJob.id, undefined, { bytes: 10, sha256: undefined })
+    await expect(downloadExportJobWithResume(currentJob)).rejects.toThrow('Range unsupported')
+    expect(api.downloadArchiveExportJob).toHaveBeenCalledTimes(1)
+    expect(api.downloadArchiveExportJob).toHaveBeenCalledWith(currentJob.id, 'bytes=0-9', { bytes: 10, sha256: undefined })
     expect(truncate).toHaveBeenCalledWith(0)
     expect(close).toHaveBeenCalled()
   })
@@ -244,12 +257,11 @@ describe('resumable archive export download', () => {
       .mockResolvedValueOnce(new Blob([existingBytes]))
       .mockResolvedValueOnce(new Blob([new Uint8Array(chunkSize)]))
       .mockRejectedValueOnce(new Error('second range failed'))
-      .mockResolvedValueOnce(new Blob([new Uint8Array(totalBytes)]))
 
-    await expect(downloadExportJobWithResume(job(totalBytes))).resolves.toBe('blob')
+    await expect(downloadExportJobWithResume(job(totalBytes))).rejects.toThrow('second range failed')
 
     expect(truncate).toHaveBeenCalledWith(existing.size)
     expect(close).toHaveBeenCalled()
-    expect(api.downloadArchiveExportJob).toHaveBeenLastCalledWith('12345678-abcd', undefined, { bytes: totalBytes, sha256: undefined })
+    expect(api.downloadArchiveExportJob).toHaveBeenCalledTimes(3)
   })
 })

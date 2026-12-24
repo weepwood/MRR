@@ -161,6 +161,40 @@ class ArchiveExportJobStatePostgresqlIT extends PostgresqlIntegrationTestSupport
         } finally { jdbc.update("DELETE FROM app.archive_export_job WHERE id=CAST(? AS UUID)",id); }
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"CANCELLED","FAILED","EXPIRED"})
+    void unavailableFileDoesNotRegisterAnAttempt(String status) throws Exception {
+        var repository = new ArchiveExportJobRepository(jdbc);
+        String id = insert(repository);
+        var exporter = exporter();
+        doAnswer(call -> {
+            call.<OutputStream>getArgument(1).write(new byte[]{1,2,3});
+            if ("FAILED".equals(status)) throw new IOException("synthetic missing second page");
+            if ("CANCELLED".equals(status)) repository.requestCancel(id);
+            return null;
+        }).when(exporter).writeBatchZip(any(),any(),any());
+        var service = service(repository, exporter);
+        ReflectionTestUtils.invokeMethod(service, "runJob", id);
+        if ("EXPIRED".equals(status)) {
+            jdbc.update("UPDATE app.archive_export_job SET expires_at=now()-interval '1 minute' WHERE id=CAST(? AS UUID)",id);
+        }
+        var session = new com.zjcxph.imgapi.common.AuthSession();
+        session.setId(1L); session.setUsername("synthetic-export-user");
+        session.setPermissions(List.of("record:read","record:download"));
+        var request = new org.springframework.mock.web.MockHttpServletRequest("GET","/download");
+        request.setAttribute(com.zjcxph.imgapi.interceptors.AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE,session);
+        var controller = new com.zjcxph.imgapi.controller.ArchiveExportJobController(service,
+                mock(com.zjcxph.imgapi.service.DeploymentReadinessService.class));
+        assertThatThrownBy(() -> controller.download(id,null,request))
+                .isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo("EXPIRED".equals(status) ? 410 : 409));
+        var job = repository.findById(id).orElseThrow();
+        assertThat(job.getStatus()).isEqualTo(status);
+        assertThat(job.getDownloadCount()).isZero();
+        assertThat(job.getLastDownloadedAt()).isNull();
+        assertThat(directory.resolve(id + ".zip")).doesNotExist();
+    }
+
     @Test
     void workerFailureDoesNotExposeStorageDetails() throws Exception {
         ArchiveExportJobRepository repository = new ArchiveExportJobRepository(jdbc);

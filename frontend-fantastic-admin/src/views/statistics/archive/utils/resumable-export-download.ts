@@ -115,6 +115,7 @@ export async function downloadExportJobWithResume(job: ArchiveExportJob, isCurre
   let writable: FileSystemWritableFileStreamLike | undefined
   let originalSize = 0
   let closeStarted = false
+  let rangeRequested = false
 
   async function restoreWritable(): Promise<boolean> {
     if (!writable) { return true }
@@ -167,6 +168,7 @@ export async function downloadExportJobWithResume(job: ArchiveExportJob, isCurre
     originalSize = existingFile.size
 
     // 文件不是当前任务的有效前缀时，不修改用户选择的原文件，直接走普通下载。
+    rangeRequested = originalSize > 0 && originalSize <= totalBytes
     if (originalSize > totalBytes || !(await hasMatchingPrefix(job, existingFile, isCurrent))) {
       return downloadAsBlob(job, fileName, isCurrent)
     }
@@ -179,6 +181,7 @@ export async function downloadExportJobWithResume(job: ArchiveExportJob, isCurre
       assertCurrent(isCurrent)
       const end = Math.min(totalBytes - 1, offset + DOWNLOAD_CHUNK_BYTES - 1)
       const expectedLength = end - offset + 1
+      rangeRequested = true
       const chunk = await downloadArchiveExportJob(job.id, `bytes=${offset}-${end}`, representation(job))
       assertCurrent(isCurrent)
       if (!(chunk instanceof Blob) || chunk.size !== expectedLength) {
@@ -200,12 +203,14 @@ export async function downloadExportJobWithResume(job: ArchiveExportJob, isCurre
     const restored = await restoreWritable()
     // 普通网络错误也可能在操作失效后返回；恢复等待期间同样可能切页。
     assertCurrent(isCurrent)
+    if (!restored) {
+      throw new Error('断点下载中断且原文件恢复失败，请检查所选文件后重试')
+    }
+    // A dropped response can already have consumed a full request on the server.
+    if (rangeRequested) { throw error }
     if (error instanceof ArchiveExportBudgetError || error instanceof ArchiveExportIntegrityError || (error as { name?: string })?.name === 'AbortError' || isRequestCanceled(error)
       || (error as { response?: { status?: number } })?.response?.status !== undefined) {
       throw error
-    }
-    if (!restored) {
-      throw new Error('断点下载中断且原文件恢复失败，请检查所选文件后重试')
     }
     return downloadAsBlob(job, fileName, isCurrent)
   }

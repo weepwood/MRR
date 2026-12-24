@@ -1156,7 +1156,7 @@ onMounted(() => loadTab(activeTab.value))
         </div>
         <el-alert v-if="taskWarning" type="warning" :closable="false" :title="taskWarning" />
         <p class="overview-hint">
-          全局统计 · {{ overview?.generatedAt ? formatTime(overview.generatedAt) : '尚无快照' }} · 列表仅筛选最近 200 条任务
+          全局统计 · {{ overview?.generatedAt ? formatTime(overview.generatedAt) : '尚无快照' }} · 列表仅筛选最近 200 条任务。下载尝试按受理请求计，续传分段分别计数，断流也可能计入，不代表完整接收。只读模式或记录失败时不保证计入。
         </p>
         <section class="mrr-metric-grid mrr-metric-grid--three mrr-metric-grid--mobile-compact task-summary">
           <MrrMetricCard icon="i-lucide:list-todo" label="等待与处理中" value-tone="warning" :value="tasksAvailable ? formatNumber(overview?.taskSummary.active) : '不可用'" />

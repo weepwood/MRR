@@ -70,7 +70,7 @@ function failure(error: unknown) {
   errorText.value = getRequestErrorMessage(error)
 }
 async function load(append = false, preserveError = false) {
-  if (!allowed.value || loading.value || rechecking.value) { return }
+  if (!allowed.value || loading.value || saving.value || rechecking.value) { return }
   const before = append ? context.value?.nextBefore : 0
   if (before == null) { return }
   const current = ++generation
@@ -141,12 +141,16 @@ async function decide(action: CensusReviewAction) {
   finally {
     if (current === generation && allowed.value) {
       // Always read the committed state, even after a conflict or uncertain response.
-      await load(false, true)
       saving.value = false
+      await load(false, true)
     }
   }
 }
-watch([allowed, () => useUserStore().token], () => { invalidate(); emit('close') }, { flush: 'sync' })
+watch([allowed, () => useUserStore().token, () => useUserStore().sessionEpoch], () => { invalidate(); emit('close') }, { flush: 'sync' })
+watch([() => props.target.kind, () => props.target.job, () => props.target.entity, () => props.boundEventId], () => {
+  invalidate()
+  void load()
+}, { flush: 'sync' })
 onMounted(() => { void load() })
 onBeforeUnmount(invalidate)
 </script>

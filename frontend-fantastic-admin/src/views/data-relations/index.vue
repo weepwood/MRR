@@ -13,7 +13,7 @@ import type {
 /* eslint-disable antfu/if-newline, curly */
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import { ElMessage } from 'element-plus'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import {
   getArchiveRelationDetail,
   getDataQualityIssues,
@@ -247,6 +247,7 @@ function invalidateArchiveSearch() {
 }
 watch([searchType, () => searchValue.value.trim()], invalidateArchiveSearch, { flush: 'sync' })
 
+let deactivated = false
 function resetPage() {
   previewVisible.value = false
   invalidatePreview()
@@ -270,7 +271,7 @@ function resetPage() {
   railWidth.value = 260
   issueSeverity.value = 'ALL'
 }
-watch(() => useUserStore().token, resetPage, { flush: 'sync' })
+watch([() => useUserStore().token, () => useUserStore().sessionEpoch], resetPage, { flush: 'sync' })
 watch(canReadQualitySamples, (allowed) => {
   if (!allowed) {
     invalidateArchiveSearch()
@@ -284,12 +285,21 @@ watch(canReadQualitySamples, (allowed) => {
     invalidatePreview()
     previewVisible.value = false
   }
-  if (!props.archiveOnly) void loadQualityData().catch(() => {})
+  if (!deactivated && !props.archiveOnly && hasPermission('system:read')) void loadQualityData().catch(() => {})
 }, { flush: 'sync' })
 watch(() => props.archiveOnly, () => {
   resetPage()
   if (!props.archiveOnly) void loadDashboard()
 }, { flush: 'sync' })
+onDeactivated(() => {
+  deactivated = true
+  resetPage()
+})
+onActivated(() => {
+  if (!deactivated) return
+  deactivated = false
+  if (!props.archiveOnly) void loadDashboard()
+})
 onBeforeUnmount(() => {
   railDivider.value?.cancel()
   invalidatePreview()
@@ -417,6 +427,14 @@ async function loadOverview() {
   }
 }
 
+function clearQualityEvidence() {
+  previewVisible.value = false
+  qualityLoaded.value = false
+  qualitySummary.value = null
+  issues.value = []
+  resetIssueFilters()
+}
+
 async function loadQualityData() {
   const current = ++qualityVersion
   qualityLoading.value = true
@@ -428,12 +446,15 @@ async function loadQualityData() {
     const sampleRequest = canReadQualitySamples.value
       ? summaryRequest.then(
           (response) => {
+            if (current !== qualityVersion || !canReadQualitySamples.value) { return { data: [] as DataQualityIssue[] } }
             const run = response.data?.latestRun
             if (run === null) { return { data: [] as DataQualityIssue[] } }
             if (!run || !Number.isSafeInteger(run.id) || run.id <= 0) { throw new Error('检查批次编号无效') }
             return getDataQualityIssues(300, run.id)
           },
-          () => getDataQualityIssues(300),
+          error => current === qualityVersion && canReadQualitySamples.value && !isSessionAccessDenied(error)
+            ? getDataQualityIssues(300)
+            : { data: [] as DataQualityIssue[] },
         )
       : Promise.resolve({ data: [] as DataQualityIssue[] })
     const [summaryResult, issueResult] = await Promise.allSettled([summaryRequest, sampleRequest])
@@ -445,6 +466,10 @@ async function loadQualityData() {
     const summaryResponse = summaryResult.value
     const issueResponse = issueResult.value
     if (!summaryResponse.data || !Array.isArray(issueResponse.data)) throw new Error('Invalid quality response')
+    if (previewIssue.value && (qualitySummary.value?.latestRun?.id !== summaryResponse.data.latestRun?.id
+      || !issueResponse.data.some(issue => issue.id === previewIssue.value?.id))) {
+      previewVisible.value = false
+    }
     qualitySummary.value = summaryResponse.data
     issues.value = canReadQualitySamples.value ? issueResponse.data : []
     qualityLoaded.value = canReadQualitySamples.value
@@ -453,10 +478,7 @@ async function loadQualityData() {
     if (current === qualityVersion) {
       qualityFailed.value = true
       if (isSessionAccessDenied(error)) {
-        qualityLoaded.value = false
-        qualitySummary.value = null
-        issues.value = []
-        resetIssueFilters()
+        clearQualityEvidence()
       }
     }
     throw error
@@ -471,11 +493,12 @@ function retryQualityData() {
 }
 
 async function loadDashboard() {
+  const current = sessionVersion
   try {
     await Promise.all([loadOverview(), loadQualityData()])
   }
   catch {
-    ElMessage.error('病案工作台加载失败')
+    if (current === sessionVersion) ElMessage.error('病案工作台加载失败')
   }
 }
 
@@ -702,8 +725,16 @@ async function showRepairPreview(issue: DataQualityIssue) {
     if (!response.data || response.data.issue.id !== issue.id) throw new Error('Preview identity mismatch')
     repairPreview.value = response.data
   }
-  catch {
-    if (current === previewVersion) previewError.value = true
+  catch (error) {
+    if (current !== previewVersion) return
+    if (isSessionAccessDenied(error)) {
+      ++qualityVersion
+      qualityLoading.value = false
+      qualityFailed.value = true
+      clearQualityEvidence()
+      return
+    }
+    previewError.value = true
   }
   finally {
     if (current === previewVersion) previewLoading.value = false

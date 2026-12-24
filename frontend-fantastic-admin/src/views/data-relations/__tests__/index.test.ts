@@ -184,6 +184,76 @@ describe('dataRelationWorkbenchPage', () => {
     })
   })
 
+  it.each(['denied', 'newRun'])('样本拒绝或批次更换时废弃未完成的工单预览 %s', async (kind) => {
+    const wrapper = mountPage()
+    try {
+      await flushPromises()
+      const vm = wrapper.vm as unknown as {
+        showRepairPreview: (issue: { id: number }) => Promise<void>
+        loadQualityData: () => Promise<void>
+        previewVisible: boolean
+        repairPreview: unknown
+      }
+      let finish!: (result: unknown) => void
+      apiMocks.getDataQualityRepairPreview.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+      const reading = vm.showRepairPreview({ id: 10 })
+      expect(vm.previewVisible).toBe(true)
+      if (kind === 'denied') {
+        apiMocks.getDataQualityIssues.mockRejectedValueOnce({ code: 403 })
+        await expect(vm.loadQualityData()).rejects.toMatchObject({ code: 403 })
+      }
+      else {
+        apiMocks.getDataQualitySummary.mockResolvedValueOnce({ data: { latestRun: { id: 8 }, checks: [] } })
+        await vm.loadQualityData()
+      }
+      finish({ data: { issue: { id: 10 } } })
+      await reading
+      expect(vm.previewVisible).toBe(false)
+      expect(vm.repairPreview).toBeNull()
+    }
+    finally { wrapper.unmount() }
+  })
+
+  it('预览被拒后清空样本并阻止在途刷新恢复旧证据', async () => {
+    const wrapper = mountPage()
+    try {
+      await flushPromises()
+      const vm = wrapper.vm as unknown as {
+        showRepairPreview: (issue: { id: number }) => Promise<void>
+        loadQualityData: () => Promise<void>
+        previewVisible: boolean
+        issues: unknown[]
+        qualityFailed: boolean
+      }
+      let finish!: (result: unknown) => void
+      apiMocks.getDataQualityIssues.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+      const pending = vm.loadQualityData()
+      await flushPromises()
+      apiMocks.getDataQualityRepairPreview.mockRejectedValueOnce({ response: { status: 403 } })
+      await vm.showRepairPreview({ id: 10 })
+      finish({ data: [{ id: 10 }] })
+      await pending
+      expect(vm.previewVisible).toBe(false)
+      expect(vm.issues).toEqual([])
+      expect(vm.qualityFailed).toBe(true)
+    }
+    finally { wrapper.unmount() }
+  })
+
+  it('过期汇总不能继续请求旧批次的样本', async () => {
+    let finish!: (result: unknown) => void
+    apiMocks.getDataQualitySummary.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    const wrapper = mountPage()
+    try {
+      await flushPromises()
+      await (wrapper.vm as unknown as { loadQualityData: () => Promise<void> }).loadQualityData()
+      finish({ data: { latestRun: { id: 6 } } })
+      await flushPromises()
+      expect(apiMocks.getDataQualityIssues).toHaveBeenCalledExactlyOnceWith(300, 7)
+    }
+    finally { wrapper.unmount() }
+  })
+
   it('独立病案入口直接展示查询且不请求全局治理数据', async () => {
     const wrapper = mountPage(true)
     await flushPromises()

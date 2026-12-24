@@ -147,7 +147,7 @@ async function decide(action: ReviewAction) {
   }
 }
 watch([() => props.issueId, allowed], () => { reset(); void load() }, { immediate: true, flush: 'sync' })
-watch(() => useUserStore().token, reset, { flush: 'sync' })
+watch([() => useUserStore().token, () => useUserStore().sessionEpoch], reset, { flush: 'sync' })
 onBeforeUnmount(reset)
 </script>
 

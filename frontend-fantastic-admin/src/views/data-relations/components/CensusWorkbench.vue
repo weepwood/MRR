@@ -206,7 +206,7 @@ function resetFilters() {
 }
 watch([filter, link, candidate], () => { if (selected.value && props.active) { resetFilters() } })
 watch(kind, () => { reset(); void loadJobs() })
-watch([allowed, () => useUserStore().token], () => {
+watch([allowed, () => useUserStore().token, () => useUserStore().sessionEpoch], () => {
   reset()
   pendingCreate = undefined
   from.value = ''

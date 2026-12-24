@@ -20,6 +20,18 @@ function count(value?: number | null) {
     : '未知'
 }
 
+function capacity(bytes?: number | null) {
+  if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 0) { return '未知' }
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']
+  let value = bytes
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit++
+  }
+  return `${new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 }).format(value)} ${units[unit]}`
+}
+
 function state(value: boolean | undefined, yes: string, no: string) {
   return value === true ? yes : value === false ? no : '未知'
 }
@@ -42,7 +54,7 @@ async function refresh() {
   try {
     const snapshot = await getAccessLogPartitionStatus()
     if (version !== generation) { return }
-    if (!snapshot) { throw new Error('分区状态缺失') }
+    if (!snapshot?.phase || !Object.keys(phaseLabels).includes(snapshot.phase)) { throw new Error('分区状态缺失') }
     partition.value = snapshot
     fetchedAt.value = new Date().toISOString()
     failed.value = false
@@ -74,7 +86,7 @@ onActivated(() => {
   <MrrSectionCard
     class="delivery-status-card"
     title="影像下发与访问日志分区"
-    description="只读配置和迁移状态，不执行切换；现场可用性及源站隔离需单独验收。"
+    description="只读查看迁移进度和日志表占用。总量已含索引，不含 WAL 和备份。"
   >
     <template #actions>
       <el-button text type="primary" :loading="loading" @click="refresh">
@@ -114,6 +126,22 @@ onActivated(() => {
       <div>
         <dt>默认分区</dt>
         <dd><MrrStatusTag :tone="partition.defaultPartitionHasRows === true ? 'warning' : 'info'" :label="state(partition.defaultPartitionHasRows, '有数据', '无数据')" /></dd>
+      </div>
+      <div>
+        <dt>日志总占用</dt>
+        <dd>{{ capacity(partition.totalBytes) }}</dd>
+      </div>
+      <div>
+        <dt>{{ partition.phase === 'CUTOVER' ? '回退旧表占用' : '普通表占用' }}</dt>
+        <dd>{{ capacity(partition.ordinaryBytes) }}</dd>
+      </div>
+      <div>
+        <dt>分区占用（含默认分区）</dt>
+        <dd>{{ capacity(partition.partitionBytes) }}</dd>
+      </div>
+      <div>
+        <dt>其中索引占用</dt>
+        <dd>{{ capacity(partition.indexBytes) }}</dd>
       </div>
       <div>
         <dt>切换后旧表</dt>

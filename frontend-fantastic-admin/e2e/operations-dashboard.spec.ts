@@ -263,6 +263,10 @@ test('shows configured delivery mode and read-only partition status, labels stal
   await page.route('**/api/v1/operations/access-log-partition/status', async (route) => {
     expect(route.request().method()).toBe('GET')
     calls++
+    if (calls === 3) {
+      await route.fulfill({ status: 403, json: { code: 403 } })
+      return
+    }
     if (calls > 1) {
       await route.fulfill({ status: 503, json: { code: 503, message: '模拟状态失败' } })
       return
@@ -270,6 +274,10 @@ test('shows configured delivery mode and read-only partition status, labels stal
     await route.fulfill({ json: { code: 200, data: {
       phase: 'COPYING',
       partitionCount: 4,
+      totalBytes: 3221225472,
+      ordinaryBytes: 2147483648,
+      partitionBytes: 1073741824,
+      indexBytes: 536870912,
       rowsCopied: 1200,
       copyLag: 42,
       copyEnabled: false,
@@ -286,10 +294,17 @@ test('shows configured delivery mode and read-only partition status, labels stal
   await expect(card.getByText('42', { exact: true })).toBeVisible()
   await expect(card.getByText('状态获取时间', { exact: true })).toBeVisible()
   await expect(card.getByText('迁移状态更新时间', { exact: true })).toBeVisible()
+  for (const value of ['3 GiB', '2 GiB', '1 GiB', '512 MiB']) {
+    await expect(card.getByText(value, { exact: true })).toBeVisible()
+  }
   await expect(card.getByText('有数据', { exact: true })).toBeVisible()
   await card.getByRole('button', { name: '刷新分区状态' }).click()
   await expect(card.getByText('刷新失败，以下为上次分区状态')).toBeVisible()
   await expect(card.getByText('1,200', { exact: true })).toBeVisible()
+  await expect(card.getByText('3 GiB', { exact: true })).toBeVisible()
+  await card.getByRole('button', { name: '刷新分区状态' }).click()
+  await expect(card.getByText('未取得分区状态')).toBeVisible()
+  await expect(card.locator('.partition-facts')).toHaveCount(0)
   await expect(card.getByRole('button', { name: /切换|回退|启动复制|放弃/ })).toHaveCount(0)
 })
 

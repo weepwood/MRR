@@ -109,7 +109,9 @@ public class AccessLogPartitionService {
         int dropped = 0;
         LocalDateTime cutoff = null;
         int retentionDays = settingStore.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS);
-        if (settingStore.retentionEnabled() && retentionDays > 0) {
+        if (settingStore.retentionEnabled() && retentionDays > 0
+                && settingStore.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS) == retentionDays
+                && settingStore.retentionEnabled()) {
             cutoff = LocalDateTime.now(clock).minusDays(retentionDays);
             dropped = repository.dropExpiredPartitions(cutoff);
         }
@@ -162,13 +164,22 @@ public class AccessLogPartitionService {
                         last.get("phase"), batches, copied, last.get("cursorId"), last.get("targetId"));
             }
             return result;
+        } catch (RuntimeException failure) {
+            copyLag.set(-1);
+            throw failure;
         } finally {
             copying.set(false);
         }
     }
 
     public Map<String, Object> status() {
-        Map<String, Object> result = new LinkedHashMap<>(repository.status());
+        Map<String, Object> result;
+        try {
+            result = new LinkedHashMap<>(repository.status());
+        } catch (RuntimeException failure) {
+            copyLag.set(-1);
+            throw failure;
+        }
         Object source = result.get("sourceMaxId");
         Object cursor = result.get("copyCursorId");
         Long lag = copyDistance(result.get("phase"), source, cursor);
@@ -198,9 +209,7 @@ public class AccessLogPartitionService {
             Map<String, Object> result = call.get();
             // 固定操作名和结果留在日志模板中，操作者由 requestId 关联至受控访问日志。
             securityAudit.info("event=ACCESS_LOG_PARTITION_" + action + " result=SUCCESS actor={}", actor);
-            if ("CUTOVER".equals(action)) {
-                copyLag.set(-1);
-            }
+            copyLag.set(-1);
             return result;
         } catch (DataAccessException e) {
             securityAudit.warn("event=ACCESS_LOG_PARTITION_" + action + " result=REJECTED actor={}", actor);

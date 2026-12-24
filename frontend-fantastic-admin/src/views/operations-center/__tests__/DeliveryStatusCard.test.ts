@@ -34,3 +34,21 @@ it('卸载后不恢复上一次会话的分区容量快照', async () => {
   expect(vm.partition).toBeUndefined()
   expect(vm.fetchedAt).toBe('')
 })
+
+it('总占用含两份表，索引不重复计算，缺失值与零分开', async () => {
+  const snapshot = { phase: 'READY' as const, totalBytes: 3145728, partitionBytes: 2097152, ordinaryBytes: 1048576, indexBytes: 0 }
+  vi.mocked(getAccessLogPartitionStatus).mockResolvedValueOnce(snapshot).mockResolvedValueOnce({ phase: 'READY' })
+  const wrapper = shallowMount(DeliveryStatusCard, {
+    props: { modeStale: false },
+    global: { renderStubDefaultSlot: true, stubs: { 'el-alert': true, 'el-button': true, 'AppLoading': true } },
+  })
+  await flushPromises()
+  expect(wrapper.text()).toContain('3 MiB')
+  expect(wrapper.text()).toContain('2 MiB')
+  expect(wrapper.text()).toContain('1 MiB')
+  expect(wrapper.text()).toContain('0 B')
+  await (wrapper.vm as unknown as { refresh: () => Promise<void> }).refresh()
+  expect(wrapper.text()).not.toContain('MiB')
+  expect(wrapper.text()).not.toContain('0 B')
+  wrapper.unmount()
+})

@@ -58,8 +58,7 @@ class LogMapperIT {
                 null, null, null, null, null, null, null);
         List<ImageAuditTrendDTO> trend = logMapper.getImageAuditTrend(
                 null, null, null, null, null, null, null);
-        List<ImageAuditCountDTO> actions = logMapper.getImageAuditActionDistribution(
-                null, null, null, null, null, null, null);
+        List<ImageAuditCountDTO> actions = overview.getActionDistribution();
         List<ImageAuditCountDTO> users = logMapper.getTopImageAuditUsers(
                 null, null, null, null, null, null, null);
 
@@ -87,8 +86,7 @@ class LogMapperIT {
                 null, "bob", null, null, null, null, null);
         ImageAuditAnalyticsDTO overview = logMapper.getImageAuditOverview(
                 null, "bob", null, null, null, null, null);
-        List<ImageAuditCountDTO> actions = logMapper.getImageAuditActionDistribution(
-                null, "bob", null, null, null, null, null);
+        List<ImageAuditCountDTO> actions = overview.getActionDistribution();
 
         assertThat(list).hasSize(2);
         assertThat(count).isEqualTo(2);

@@ -68,8 +68,8 @@ describe('audit images page', () => {
     const wrapper = mount(AuditImagesPage, { global: { stubs } })
     await flushPromises()
 
-    expect(api.searchImageAuditLogs).toHaveBeenCalledWith({ page: 1, size: 20 }, 'demo-token')
-    expect(api.getImageAuditAnalytics).toHaveBeenCalledWith({}, 'demo-token')
+    expect(api.searchImageAuditLogs).toHaveBeenCalledWith({ page: 1, size: 20 }, 'demo-token', expect.any(AbortSignal))
+    expect(api.getImageAuditAnalytics).toHaveBeenCalledWith({}, 'demo-token', expect.any(AbortSignal))
 
     const refreshButton = wrapper.findAll('button').find(button => button.text() === '刷新')
     expect(refreshButton).toBeDefined()
@@ -105,6 +105,8 @@ describe('audit images page', () => {
     api.getImageAuditAnalytics.mockResolvedValue({ data: { totalAccesses: 2 } })
     await wrapper.findAll('button').find(button => button.text() === '刷新')!.trigger('click')
     await flushPromises()
+    expect(api.searchImageAuditLogs.mock.calls[0][2]?.aborted).toBe(true)
+    expect(api.getImageAuditAnalytics.mock.calls[0][2]?.aborted).toBe(true)
     resolveList({ data: { list: [{ id: 1 }], total: 1 } })
     resolveStats({ data: { totalAccesses: 1 } })
     await flushPromises()
@@ -222,13 +224,13 @@ it('翻页与导出沿用已查询的条件，重置后清除快照', async () =
   await state.handleSearch()
   state.query.keyword = 'draft'
   await state.handlePageChange(2)
-  expect(api.searchImageAuditLogs).toHaveBeenLastCalledWith({ keyword: 'applied', page: 2, size: 20 }, 'demo-token')
+  expect(api.searchImageAuditLogs).toHaveBeenLastCalledWith({ keyword: 'applied', page: 2, size: 20 }, 'demo-token', expect.any(AbortSignal))
   api.exportImageAuditLogs.mockRejectedValueOnce(new Error('synthetic'))
   await state.exportAudit('target', 'hmac:v1:12345678abcd')
   expect(api.exportImageAuditLogs).toHaveBeenLastCalledWith({ keyword: 'applied', scope: 'target', value: 'hmac:v1:12345678abcd' }, 'demo-token', expect.any(AbortSignal))
   await state.resetFilters()
-  expect(api.searchImageAuditLogs).toHaveBeenLastCalledWith({ page: 1, size: 20 }, 'demo-token')
-  expect(api.getImageAuditAnalytics).toHaveBeenLastCalledWith({}, 'demo-token')
+  expect(api.searchImageAuditLogs).toHaveBeenLastCalledWith({ page: 1, size: 20 }, 'demo-token', expect.any(AbortSignal))
+  expect(api.getImageAuditAnalytics).toHaveBeenLastCalledWith({}, 'demo-token', expect.any(AbortSignal))
   wrapper.unmount()
 })
 

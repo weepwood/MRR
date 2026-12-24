@@ -126,8 +126,6 @@ public class LogServiceImpl implements LogService {
                 keyword, username, clientIp, auditAction, responseStatus, startTime, endTime);
         analytics.setTrend(logMapper.getImageAuditTrend(
                 keyword, username, clientIp, auditAction, responseStatus, startTime, endTime));
-        analytics.setActionDistribution(logMapper.getImageAuditActionDistribution(
-                keyword, username, clientIp, auditAction, responseStatus, startTime, endTime));
         analytics.setTopUsers(logMapper.getTopImageAuditUsers(
                 keyword, username, clientIp, auditAction, responseStatus, startTime, endTime));
         analytics.setTopTargets(logMapper.getTopImageAuditTargets(
@@ -143,9 +141,15 @@ public class LogServiceImpl implements LogService {
     }
 
     @Override
-    public List<Log> findOlderThan(LocalDateTime cutoff, int batchSize, int offset) {
-        return privateLogs(logMapper.findOlderThan(cutoff, batchSize, offset));
+    @Transactional(readOnly = true)
+    public void streamOlderThan(LocalDateTime cutoff, AuditRowWriter writer) throws java.io.IOException {
+        try (var cursor = logMapper.streamOlderThan(cutoff)) {
+            for (Log row : cursor) {
+                writer.write(privateLog(row));
+            }
+        }
     }
+
     private List<Log> privateLogs(List<Log> rows) {
         if (rows == null) return List.of();
         rows.forEach(this::privateLog);

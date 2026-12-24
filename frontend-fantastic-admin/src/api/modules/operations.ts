@@ -352,6 +352,10 @@ export interface AccessLogPartitionStatus {
   phase?: 'COPYING' | 'READY' | 'CUTOVER' | 'ABORTED' | null
   partitionCount?: number
   defaultPartitionHasRows?: boolean
+  totalBytes?: number | null
+  ordinaryBytes?: number | null
+  partitionBytes?: number | null
+  indexBytes?: number | null
   rowsCopied?: number | null
   copyLag?: number | null
   copyEnabled?: boolean

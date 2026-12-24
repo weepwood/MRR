@@ -220,4 +220,22 @@ class AccessLogPartitionServiceTest {
         assertThat(service.status().get("copyLag")).isNull();
         assertThat(meters.get("mrr.access_log.partition.copy.lag").gauge().value()).isEqualTo(-1D);
     }
+
+    @Test
+    void changedRetentionPolicyCannotAuthorizeWholeMonthDeletion() {
+        when(settings.retentionEnabled()).thenReturn(true, true, false);
+        when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(30, 90, 90, 90);
+        service.maintain();
+        service.maintain();
+        verify(repository, never()).dropExpiredPartitions(any());
+    }
+
+    @Test
+    void failedStatusDoesNotLeaveAHealthyGauge() {
+        when(repository.status()).thenReturn(Map.of("phase","READY","sourceMaxId",9,"copyCursorId",9))
+                .thenThrow(new IllegalStateException("offline"));
+        service.status();
+        assertThatThrownBy(service::status).isInstanceOf(IllegalStateException.class);
+        assertThat(meters.get("mrr.access_log.partition.copy.lag").gauge().value()).isEqualTo(-1D);
+    }
 }

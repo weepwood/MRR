@@ -22,6 +22,19 @@ vi.mock('../useArchiveSearchHistory', () => ({ addArchiveSearchHistory: vi.fn(),
 vi.mock('../useArchiveExportJob', () => ({ useArchiveExportJob: () => ({ job: {}, cancelling: false, downloading: false, discard: vi.fn() }) }))
 
 describe('archive query results', () => {
+  it.each(['000000000000000', 'external-ticket', 'prefix-000000000000000', 'a/b'])('拒绝不安全的签发响应 %s', async (token) => {
+    const scope = effectScope()
+    try {
+      const archive = scope.run(() => useArchiveImages({ externalSession: ref(null) }))!
+      idCard.mockResolvedValueOnce({ data: { token, cases: [{ bah: '123' }] } })
+      expect(await archive.loadArchiveCasesByIdCard('000000000000000')).toBeNull()
+      expect(archive.idCardToken.value).toBe('')
+      expect(archive.archiveCases.value).toEqual([])
+      expect(archive.errorMsg.value).toContain('重新查询')
+    }
+    finally { scope.stop() }
+  })
+
   it('切换链接立即清空旧档案，拒绝错配令牌并提示重新查询', async () => {
     const scope = effectScope()
     try {

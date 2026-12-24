@@ -21,6 +21,7 @@ import { canSelectArchiveCase } from '@/utils/archive-case-selection'
 import useAuth from '@/utils/composables/useAuth'
 import { isArchiveIdentityId, observeImageEncounter, readEncounterIdentity, sameReadEncounter } from '@/utils/encounter-read-identity'
 import { downloadBlob } from '@/utils/file-download'
+import { isSafeArchiveLinkToken } from '@/utils/identifier-input'
 import {
   normalizeMedicalRecordCode,
   requiresSjhForBah,
@@ -424,6 +425,10 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
       const res = await asResult<IdCardArchiveSearchResponse>(getArchiveCasesByIdCard(idCard, lookupSignal()))
       if (version !== queryVersion) { return undefined }
       const data = res?.data
+      if (data?.cases?.length && !isSafeArchiveLinkToken(data.token, idCard)) {
+        errorMsg.value = '身份证查询链接无效，请重新查询'
+        return null
+      }
       applyArchiveCaseResponse(data)
       if (!archiveCases.value.length) {
         errorMsg.value = '未查询到该患者的影像病案'

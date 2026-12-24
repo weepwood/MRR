@@ -145,6 +145,28 @@ describe('home archive lookup', () => {
     expect(push).toHaveBeenCalledTimes(1)
   })
 
+  it('换会话时清空首页所有患者查询字段', async () => {
+    const wrapper = mount(HomeArchiveLookup, { global: { stubs } })
+    const inputs = wrapper.findAll('input')
+    expect(inputs).toHaveLength(3)
+    for (const input of inputs) { await input.setValue('1234') }
+    session.sessionEpoch++
+    await flushPromises()
+    expect(inputs.map(input => input.element.value)).toEqual(['', '', ''])
+  })
+
+  it('签发响应误将明文证件号用作令牌时禁止导航', async () => {
+    const value = '000000000000000'
+    search.getArchiveCasesByIdCard.mockResolvedValueOnce({ data: { token: value, cases: [{ bah: '00000001' }] } })
+    const wrapper = mount(HomeArchiveLookup, { global: { stubs } })
+    const input = wrapper.get('input[aria-label="身份证号"]')
+    await input.setValue(value)
+    await input.trigger('keyup.enter')
+    await flushPromises()
+    expect(push).not.toHaveBeenCalled()
+    expect(wrapper.get('[role="alert"]').text()).toContain('重新查询')
+  })
+
   it('uses only the server-issued token in the route and never the raw identifier', async () => {
     search.getArchiveCasesByIdCard.mockResolvedValue({ data: { token: 'synthetic-token', cases: [{ bah: '00000001', sjh: '' }] } })
     const wrapper = mount(HomeArchiveLookup, { global: { stubs } })

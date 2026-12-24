@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { getArchiveCasesByIdCard } from '@/api/modules/search'
 import { useUserStore } from '@/store/modules/user'
 import { chooseArchiveCase } from '@/utils/archive-case-selection'
-import { describeIdCardInput, ID_CARD_PATTERN, normalizeIdCardInput } from '@/utils/identifier-input'
+import { describeIdCardInput, ID_CARD_PATTERN, isSafeArchiveLinkToken, normalizeIdCardInput } from '@/utils/identifier-input'
 import { getArchiveLookupValidationMessage, normalizeMedicalRecordCode } from '@/utils/medical-record-code'
 import { hasPermission } from '@/utils/session'
 import ArchiveSearchBar from '@/views/statistics/archive/components/ArchiveSearchBar.vue'
@@ -28,6 +28,8 @@ function cancelLookup() {
 }
 function clearSensitive() {
   cancelLookup()
+  form.bah = ''
+  form.sjh = ''
   form.idCard = ''
   errorMessage.value = ''
 }
@@ -66,6 +68,10 @@ async function submit() {
       const first = chooseArchiveCase(result?.cases || [])
       if (!result?.token || !result.cases?.length) {
         errorMessage.value = '未查询到该患者的影像病案'
+        return
+      }
+      if (!isSafeArchiveLinkToken(result.token, idCard)) {
+        errorMessage.value = '身份证查询链接无效，请重新查询'
         return
       }
       const firstBah = normalizeMedicalRecordCode(first?.bah)

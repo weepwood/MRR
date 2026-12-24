@@ -83,3 +83,10 @@ export function describeIdCardInput(value: unknown): IdentifierInputHint {
     message: `应为 ${ID_CARD_LEGACY_LENGTH} 位或 ${ID_CARD_FULL_LENGTH} 位，当前 ${length} 位`,
   }
 }
+
+/** 内部档案袋签发结果只能使用不透明 URL 参数，不能触发旧明文或外部票据入口。 */
+export function isSafeArchiveLinkToken(value: unknown, idCard: string): value is string {
+  return typeof value === 'string' && /^[\w-]{1,128}$/.test(value)
+    && value !== 'external-ticket' && !ID_CARD_PATTERN.test(value)
+    && !value.toUpperCase().includes(normalizeIdCardInput(idCard))
+}

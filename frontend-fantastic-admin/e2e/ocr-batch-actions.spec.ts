@@ -169,3 +169,24 @@ test('OCR 回退只提交当前展示页，冲突时不降级重试', async ({ p
   await expect(rollback).toBeDisabled()
   expect(writes).toEqual([{ path: 'synthetic-running/rollback/v2', body: { afterAuditId: 0, limit: 50, expectedRows: rows } }])
 })
+
+test('登记失败说明暂停原因，拒绝访问后清除批次，恢复权限可重新读取', async ({ page }) => {
+  let denied = false
+  await page.route('**/api/v1/ocr/batches**', async (route) => {
+    if (denied) {
+      await route.fulfill({ status: 403, json: { code: 403, message: '无权读取' } })
+      return
+    }
+    await route.fulfill({ json: reply([{ ...runningBatch, status: 'PAUSED', reasonCode: 'REGISTRATION_FAILED' }]) })
+  })
+  await page.goto('/ocr-batches')
+  const row = page.getByRole('row', { name: /synthetic-running/ })
+  await expect(row).toContainText('任务登记失败')
+  denied = true
+  await page.getByRole('button', { name: '刷新首批' }).click()
+  await expect(row).toHaveCount(0)
+  await expect(page.getByText('会话或权限已失效，请核对权限后刷新')).toBeVisible()
+  denied = false
+  await page.getByRole('button', { name: '刷新首批' }).click()
+  await expect(row).toBeVisible()
+})

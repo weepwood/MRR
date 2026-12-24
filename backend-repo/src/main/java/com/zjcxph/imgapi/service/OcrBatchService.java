@@ -9,6 +9,7 @@ import com.zjcxph.imgapi.mapper.OcrBatchMapper.*;
 import com.zjcxph.imgapi.mapper.OcrMapper;
 import com.zjcxph.imgapi.ocr.*;
 import com.zjcxph.imgapi.ocr.OcrModels.Job;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -98,10 +99,20 @@ public class OcrBatchService {
     }
     @Scheduled(fixedDelayString="${ocr.runtime.batch-poll-millis:3000}") public void dispatch() {
         if(!jobs.enabled()) return;
+        int registrationFailures = 0;
         for(String id:mapper.runnable()) {
             try {transactions.executeWithoutResult(tx->advance(id));}
             catch(BusinessException e) {mapper.pauseRunningOnDispatchFailure(id);}
             catch(org.springframework.dao.DuplicateKeyException e) { /* Same archive raced a manual request; cursor transaction rolls back. */ }
+            catch (DataIntegrityViolationException failure) {
+                // 登记事务已回滚。只暂停仍在运行的批次，保留已提交的取消和游标。
+                mapper.pauseRunningOnRegistrationFailure(id);
+                registrationFailures++;
+            }
+        }
+        if (registrationFailures > 0) {
+            // 保留调度失败信号，避免数据库异常详情携带影像和任务信息。
+            throw new DataIntegrityViolationException("OCR batch registration failures: " + registrationFailures);
         }
     }
     private void advance(String id) {

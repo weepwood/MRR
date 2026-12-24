@@ -20,6 +20,7 @@ import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import useAuth from '@/utils/composables/useAuth'
 import { getRequestErrorMessage } from '@/utils/request-error-message'
+import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 import ClassificationReview from '../statistics/archive/components/ClassificationReview.vue'
 
@@ -49,6 +50,12 @@ const reasonLabels = new Map([
   ['P95_UNAVAILABLE', '等待影像响应时间或基线数据'],
   ['IMAGE_LATENCY', '影像响应时间超出基线要求'],
   ['USER_PAUSED', '手动暂停'],
+  ['AUTH_REVOKED', '权限已撤销，请核对授权'],
+  ['AUTH_OR_QUEUE_BLOCKED', '请核对授权和任务队列后续跑'],
+  ['REGISTRATION_FAILED', '任务登记失败，请排查数据后续跑'],
+  ['QUEUE_FULL', '等待队列空位'],
+  ['WAITING_AUTO_APPLY', '等待自动归类'],
+  ['AUTO_APPLY_DISABLED', '自动归类已停用'],
 ])
 const { auth } = useAuth()
 const form = reactive<OcrBatchRequest>({ afterId: 0, upperId: 0, maxPages: 10000, idempotencyKey: '', autoApply: false })
@@ -62,6 +69,7 @@ const preview = ref<OcrBatchPreview | null>(null)
 const previewScope = ref('')
 const busy = ref(false)
 const loadError = ref('')
+const denied = ref(false)
 const after = ref('')
 const childBatch = ref('')
 const childJobs = ref<string[]>([])
@@ -90,12 +98,16 @@ async function loadPage(cursor: string) {
   try {
     const result = await listOcrBatches(cursor)
     if (version !== generation) { return }
+    if (!Array.isArray(result.data)) { throw new Error('批次响应无效') }
+    denied.value = false
     after.value = cursor
-    batches.value = result.data || []
+    batches.value = result.data
     loadError.value = ''
   }
-  catch {
-    if (version === generation) { loadError.value = '批次读取失败，请稍后刷新' }
+  catch (error) {
+    if (version !== generation) { return }
+    if (isSessionAccessDenied(error)) { resetContext(true) }
+    else { loadError.value = '批次读取失败，请稍后刷新' }
   }
   finally {
     if (version === generation) { loading.value = false }
@@ -105,7 +117,14 @@ function reload() { return loadPage(after.value) }
 const polling = useIntervalFn(() => {
   if (!loading.value) { void reload() }
 }, 3000, { immediate: false })
-watch([available, canRollback, () => user.sessionEpoch, () => auth('classification:read'), () => auth('classification:auto-apply'), () => auth('classification:review')], () => {
+function resetContext(accessDenied = false) {
+  denied.value = accessDenied
+  busy.value = false
+  rollbackAfter.value = 0
+  previewScope.value = ''
+  form.afterId = 0
+  form.upperId = 0
+  form.maxPages = 10000
   generation++
   context++
   polling.pause()
@@ -124,6 +143,10 @@ watch([available, canRollback, () => user.sessionEpoch, () => auth('classificati
   rollbackRows.value = []
   rollbackMessage.value = ''
   rollbackId.value = ''
+  if (accessDenied) { loadError.value = '会话或权限已失效，请核对权限后刷新' }
+}
+watch([available, canRollback, () => user.sessionEpoch, () => auth('classification:read'), () => auth('classification:auto-apply'), () => auth('classification:review')], () => {
+  resetContext()
   if (available.value) { void reload() }
 }, { flush: 'sync' })
 onActivated(() => { active.value = true })
@@ -149,13 +172,17 @@ watch(scope, () => {
  * 也有各自的中文文案——不把 axios 的 "Network Error" 这类英文原文丢给操作员。
  */
 async function attempt(work: (current: () => boolean) => Promise<void>) {
-  if (busy.value || !available.value) { return }
+  if (busy.value || denied.value || !available.value) { return }
   const version = context
   const current = () => available.value && version === context
   busy.value = true
   try { await work(current) }
-  catch (error) { if (current()) { ElMessage.error(getRequestErrorMessage(error)) } }
-  finally { busy.value = false }
+  catch (error) {
+    if (!current()) { return }
+    if (isSessionAccessDenied(error)) { resetContext(true) }
+    else { ElMessage.error(getRequestErrorMessage(error)) }
+  }
+  finally { if (current()) { busy.value = false } }
 }
 async function inspect() {
   if (rangeError.value) { return }
@@ -292,6 +319,7 @@ async function skipRollbackPage() {
 
     <el-alert v-if="loadError && batches.length" :title="`${loadError}，当前显示上次读取结果`" type="error" :closable="false" />
     <MrrSectionCard
+      v-if="available && !denied"
       title="批次范围"
       body-padding="normal"
     >

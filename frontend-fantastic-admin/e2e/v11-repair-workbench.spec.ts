@@ -55,6 +55,48 @@ test('修复工单必须显式确认，审批执行复验和审计按服务器�
   await page.screenshot({ path: test.info().outputPath('repair-workbench.png'), fullPage: true })
 })
 
+test('第二页取消后单独核实工单，保留首页分页游标并展示事件编号', async ({ page }) => {
+  const row = { id: 2, issueId: 1, scanId: 3, targetArchiveId: 4, proposedBy: 12, approvedBy: null, status: 'PROPOSED' }
+  const latest = Array.from({ length: 50 }, (_, index) => ({ ...row, id: 52 - index, status: 'CANCELLED' }))
+  const writes: string[] = []
+  const cursors: string[] = []
+  await page.route('**/api/v1/system/data-quality/repair-orders**', async (route) => {
+    const url = new URL(route.request().url())
+    let data: unknown
+    if (route.request().method() === 'POST') {
+      writes.push(url.pathname.replace(/^\/proxy(?=\/api\/)/, ''))
+      data = { ...row, status: 'CANCELLED' }
+    }
+    else if (url.pathname.endsWith('/2/events')) {
+      data = [{ id: 88, actorId: 12, action: 'CANCELLED', beforeArchiveId: null, afterArchiveId: null, createdAt: '2026-12-24T09:00:00Z' }]
+    }
+    else if (url.pathname.endsWith('/2')) {
+      data = { ...row, status: 'CANCELLED' }
+    }
+    else {
+      const before = url.searchParams.get('before')
+      if (before) { cursors.push(before) }
+      data = { actorId: 12, enabled: true, orders: before ? [{ ...row, status: writes.length ? 'CANCELLED' : 'PROPOSED' }] : latest }
+    }
+    await route.fulfill({ json: { code: 200, data } })
+  })
+  await page.goto('/data-relations')
+  await page.getByRole('tab', { name: '修复工单', exact: true }).click()
+  const pane = page.getByRole('tabpanel').filter({ visible: true })
+  const next = pane.getByRole('button', { name: '加载更多工单' })
+  await next.click()
+  await pane.getByRole('button', { name: '取消工单', exact: true }).click()
+  await page.getByRole('dialog', { name: '取消工单' }).getByRole('button', { name: '取消工单' }).click()
+  const audit = pane.getByRole('region', { name: '工单事务审计' })
+  await expect(audit).toContainText('工单 #2')
+  await expect(audit).toContainText('事件 #88')
+  await expect(audit).toContainText('已取消')
+  await next.click()
+  await expect(next).toHaveCount(0)
+  expect(cursors).toEqual(['3', '3'])
+  expect(writes).toEqual(['/api/v1/system/data-quality/repair-orders/2/cancel'])
+})
+
 test('演示病案完整性显示固定成员与版本，写操作关闭', async ({ page }) => {
   await page.goto('/data-relations')
   await page.getByRole('radiogroup', { name: '病案核对与数据关系' }).getByText('病案核对').click()

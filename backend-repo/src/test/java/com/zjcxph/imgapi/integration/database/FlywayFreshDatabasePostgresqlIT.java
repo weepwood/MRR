@@ -979,6 +979,14 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(order.issueId()).isNull();
                 assertThat(order.censusJobId()).isEqualTo(Long.toString(job));
                 assertThat(order.censusReviewEventId()).isNotBlank();
+                org.springframework.test.util.ReflectionTestUtils.setField(repair,"censusRepairEnabled",false);
+                assertThat(repair.list(order.targetArchiveId(),null,null,43).transitionBlocks())
+                    .containsEntry(Long.toString(order.id()),"CENSUS_DISABLED");
+                org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->repair.approve(order.id(),43)))
+                    .hasMessageContaining("关闭");
+                org.springframework.test.util.ReflectionTestUtils.setField(repair,"censusRepairEnabled",true);
+                assertThat(repair.list(order.targetArchiveId(),null,null,43).transitionBlocks())
+                    .doesNotContainKey(Long.toString(order.id()));
                 assertThat(order.status()).isEqualTo("PROPOSED");
                 assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,scanId)).isNull();
                 org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->repair.proposeCensus(job,scanId,fresh.confirmationToken(),42)))

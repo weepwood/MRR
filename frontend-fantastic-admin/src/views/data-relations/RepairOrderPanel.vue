@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { CensusReviewTarget } from '@/api/modules/census'
 import type { RepairAction, RepairEvent, RepairOrder } from '@/api/modules/repair-orders'
-import { actOnRepairOrder, getRepairEvents, listRepairOrders, proposeRepairOrder } from '@/api/modules/repair-orders'
+import { actOnRepairOrder, getRepairEvents, getRepairOrder, listRepairOrders, proposeRepairOrder } from '@/api/modules/repair-orders'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import MrrIllustration from '@/components/MrrIllustration/index.vue'
@@ -9,11 +9,15 @@ import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import { actionDialog, ActionDialogCancelled } from '@/ui/components/ActionDialog'
 import { formatDateTime } from '@/utils/display-format'
 import { isPositiveBigintId } from '@/utils/positive-bigint-id'
+import { hasPermission } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 import CensusReviewDialog from './components/CensusReviewDialog.vue'
 
 const props = defineProps<{ archiveId?: number, issueId?: number, deterministic?: boolean }>()
+const session = useUserStore()
+const active = ref(true)
+const authorized = computed(() => active.value && session.isSessionVerified && hasPermission('system:manage') && hasPermission('record:manage'))
 const orders = ref<RepairOrder[]>([])
 const events = ref<RepairEvent[]>([])
 const selected = ref<RepairOrder | null>(null)
@@ -28,6 +32,14 @@ const originTarget = computed<CensusReviewTarget | undefined>(() => {
 })
 function hasCensusReference(row: RepairOrder) {
   return row.censusJobId != null || row.censusReviewEventId != null
+}
+const blocks = ref<Record<string, string>>({})
+function transitionHint(row: RepairOrder) {
+  switch (blocks.value[row.id]) {
+    case 'CENSUS_DISABLED': return '普查修复已关闭'
+    case 'APPROVAL_EXPIRED': return '审批已过期'
+    default: return ''
+  }
 }
 const hints = ref<Record<string, string>>({})
 function compensationHint(row: RepairOrder) {
@@ -107,7 +119,7 @@ function clearAudit() {
   auditAppend = false
 }
 const recurrence = computed(() => orders.value.find(row => isLegacyRepair(row) && row.status === 'VERIFIED' && row.issueId != null && row.issueId !== props.issueId))
-const canPropose = computed(() => enabled.value && props.deterministic && props.issueId && !orders.value.some(row =>
+const canPropose = computed(() => authorized.value && enabled.value && props.deterministic && props.issueId && !orders.value.some(row =>
   !['CANCELLED', 'COMPENSATED', 'SUPERSEDED'].includes(row.status) && row.id !== recurrence.value?.id))
 
 function isLegacyRepair(row: RepairOrder) {
@@ -128,8 +140,11 @@ function orderStatusLabel(row: RepairOrder) {
 }
 
 function actions(row: RepairOrder): RepairAction[] {
-  if (!enabled.value || !actor.value || !isLegacyRepair(row)) {
+  if (!authorized.value || !enabled.value || !actor.value || !isLegacyRepair(row)) {
     return []
+  }
+  if (blocks.value[row.id] && ['PROPOSED', 'APPROVED'].includes(row.status)) {
+    return row.proposedBy === actor.value || row.approvedBy === actor.value ? ['cancel'] : []
   }
   if (row.status === 'PROPOSED') {
     return row.proposedBy === actor.value ? ['cancel'] : ['approve']
@@ -150,6 +165,7 @@ function clear() {
   generation++
   orders.value = []
   hints.value = {}
+  blocks.value = {}
   clearAudit()
   actor.value = 0
   enabled.value = false
@@ -159,7 +175,7 @@ function clear() {
 }
 
 async function load(append = false, focus?: number) {
-  if (busy.value) {
+  if (!authorized.value || busy.value) {
     return
   }
   const current = ++generation
@@ -168,6 +184,8 @@ async function load(append = false, focus?: number) {
   const before = append ? orders.value.at(-1)?.id : undefined
   if (!append) {
     orders.value = []
+    more.value = false
+    enabled.value = false
     clearAudit()
   }
   try {
@@ -175,16 +193,35 @@ async function load(append = false, focus?: number) {
     if (current !== generation) {
       return
     }
-    if (!data || !Array.isArray(data.orders)) {
+    if (!data || !Array.isArray(data.orders) || data.orders.length > 50
+      || !Number.isSafeInteger(data.actorId) || data.actorId <= 0 || typeof data.enabled !== 'boolean') {
       throw new Error('Invalid repair response')
     }
+    if (append && actor.value !== data.actorId) {
+      clear()
+      failed.value = true
+      return
+    }
+    let cursor = before
+    for (const row of data.orders) {
+      if (!Number.isSafeInteger(row.id) || row.id <= 0 || (cursor !== undefined && row.id >= cursor)) {
+        throw new Error('Invalid repair cursor')
+      }
+      cursor = row.id
+    }
+    blocks.value = { ...(append ? blocks.value : {}), ...data.transitionBlocks }
     hints.value = { ...(append ? hints.value : {}), ...data.compensationHints }
     actor.value = data.actorId
     enabled.value = data.enabled
     orders.value = [...orders.value, ...data.orders]
     more.value = data.orders.length === 50
-    const row = orders.value.find(item => item.id === focus)
-    if (row) {
+    if (focus !== undefined) {
+      // The updated order may be outside the first page. Keep its detail separate from the cursor.
+      const row = orders.value.find(item => item.id === focus) ?? (await getRepairOrder(focus)).data
+      if (current !== generation) { return }
+      if (row?.id !== focus || (props.archiveId !== undefined && row.targetArchiveId !== props.archiveId)) {
+        throw new Error('Invalid repair detail')
+      }
       void readEvents(row)
     }
   }
@@ -203,6 +240,7 @@ async function load(append = false, focus?: number) {
 }
 
 async function readEvents(row: RepairOrder, append = false) {
+  if (!authorized.value) { return }
   if (append && (auditBusy.value || selected.value?.id !== row.id || !auditMore.value)) { return }
   const current = ++auditGeneration
   const after = append ? events.value.at(-1)?.id ?? 0 : 0
@@ -252,8 +290,23 @@ function moreAudit() {
   if (selected.value && !busy.value) { void readEvents(selected.value, true) }
 }
 
+const expectedStatus = {
+  propose: 'PROPOSED',
+  approve: 'APPROVED',
+  apply: 'APPLIED',
+  verify: 'VERIFIED',
+  cancel: 'CANCELLED',
+  compensate: 'COMPENSATED',
+} as const
+
 async function change(action: RepairAction | 'propose', row?: RepairOrder) {
-  if (busy.value || !enabled.value || (action === 'propose' ? !canPropose.value : !row || !actions(row).includes(action))) {
+  const allowed = () => {
+    if (!authorized.value || !enabled.value) { return false }
+    if (action === 'propose') { return canPropose.value }
+    const listed = orders.value.find(item => item.id === row?.id)
+    return listed && listed.status === row?.status && actions(listed).includes(action)
+  }
+  if (busy.value || !allowed()) {
     return
   }
   const current = ++generation
@@ -273,16 +326,19 @@ async function change(action: RepairAction | 'propose', row?: RepairOrder) {
       if (error instanceof ActionDialogCancelled) { return }
       throw error
     }
-    if (current !== generation) {
-      return
-    }
+    if (current !== generation || !allowed()) { return }
     clearAudit()
     const result = action === 'propose' ? await proposeRepairOrder(issue!) : await actOnRepairOrder(row!.id, action)
     if (current !== generation) {
       return
     }
+    const updated = result.data
+    if (!updated || !Number.isSafeInteger(updated.id) || updated.id <= 0 || updated.status !== expectedStatus[action]
+      || (action === 'propose' ? updated.issueId !== issue : updated.id !== row?.id)) {
+      throw new Error('Unexpected repair transition')
+    }
     busy.value = false
-    await load(false, result.data?.id)
+    await load(false, updated.id)
   }
   catch (error) {
     if (current === generation) {
@@ -298,13 +354,17 @@ async function change(action: RepairAction | 'propose', row?: RepairOrder) {
   }
 }
 
-watch(() => [props.archiveId, props.issueId], () => { clear(); void load() }, { immediate: true })
-watch(() => useUserStore().token, clear, { flush: 'sync' })
+watch([authorized, () => session.token, () => session.sessionEpoch, () => props.archiveId, () => props.issueId], () => {
+  clear()
+  if (authorized.value) { void load() }
+}, { immediate: true, flush: 'sync' })
+onActivated(() => { active.value = true })
+onDeactivated(() => { active.value = false })
 onBeforeUnmount(clear)
 </script>
 
 <template>
-  <MrrSectionCard title="关联修复工单" description="审批、执行与审计分离；仅处理唯一确定的关联。">
+  <MrrSectionCard v-if="authorized" title="关联修复工单" description="审批、执行与审计分离；仅处理唯一确定的关联。">
     <template #actions>
       <el-button :loading="busy" @click="load()">
         刷新工单
@@ -342,6 +402,9 @@ onBeforeUnmount(clear)
       <el-table-column label="状态" min-width="125" class-name="mrr-table-status-column">
         <template #default="{ row }">
           <MrrStatusTag :tone="repairStatusTone(row.status)" :label="orderStatusLabel(row as RepairOrder)" />
+          <div v-if="transitionHint(row as RepairOrder)" class="repair-audit-note">
+            {{ transitionHint(row as RepairOrder) }}
+          </div>
         </template>
       </el-table-column>
       <el-table-column label="操作" min-width="220">
@@ -417,7 +480,7 @@ onBeforeUnmount(clear)
       </p>
       <el-timeline v-if="events.length">
         <el-timeline-item v-for="event in events" :key="event.id" :timestamp="formatDateTime(event.createdAt)">
-          {{ selected.entityType === 'mr_patient' && event.action === 'APPROVED' ? '技术复核通过' : labels[event.action] || event.action }} · 操作者 #{{ event.actorId }}
+          {{ selected.entityType === 'mr_patient' && event.action === 'APPROVED' ? '技术复核通过' : labels[event.action] || event.action }} · 操作者 #{{ event.actorId }} · 事件 #{{ event.id }}
           <div v-if="['APPLIED', 'VERIFIED', 'COMPENSATED'].includes(event.action)" class="repair-audit-note">
             {{ archiveLabel(event.beforeArchiveId) }} → {{ archiveLabel(event.afterArchiveId) }}
           </div>

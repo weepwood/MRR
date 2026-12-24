@@ -1,10 +1,12 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
 import { ActionDialogCancelled } from '@/ui/components/ActionDialog'
 import RepairOrderPanel from '../RepairOrderPanel.vue'
 
 const api = vi.hoisted(() => ({
   listRepairOrders: vi.fn(),
+  getRepairOrder: vi.fn(),
   getRepairEvents: vi.fn(),
   proposeRepairOrder: vi.fn(),
   actOnRepairOrder: vi.fn(),
@@ -12,7 +14,13 @@ const api = vi.hoisted(() => ({
 const confirm = vi.hoisted(() => vi.fn())
 vi.mock('@/api/modules/repair-orders', () => api)
 vi.mock('@/ui/components/ActionDialog', async importOriginal => ({ ...await importOriginal<typeof import('@/ui/components/ActionDialog')>(), actionDialog: { confirm } }))
-vi.mock('@/store/modules/user', () => ({ useUserStore: () => ({ token: 'synthetic' }) }))
+const session = reactive({ token: 'synthetic', sessionEpoch: 1, isSessionVerified: true, permissions: ['system:manage', 'record:manage'] })
+vi.mock('@/store/modules/user', () => ({ useUserStore: () => session }))
+beforeEach(() => {
+  session.permissions = ['system:manage', 'record:manage']
+  session.isSessionVerified = true
+  session.sessionEpoch = 1
+})
 const verified = { id: 1, issueId: 10, scanId: 4, targetArchiveId: 2, status: 'VERIFIED', proposedBy: 11, approvedBy: 12 }
 const proposed = { ...verified, id: 2, issueId: 20, status: 'PROPOSED', proposedBy: 13, approvedBy: null, reopenedFrom: 1 }
 
@@ -45,6 +53,113 @@ describe('修复工单异常重开', () => {
     api.getRepairEvents.mockResolvedValue({ data: [] })
     confirm.mockResolvedValue(undefined)
   })
+  it.each(['system:manage', 'record:manage', 'epoch', 'unverified'])('共享确认期间撤权或会话失效不提交 %s', async (kind) => {
+    const wrapper = panel()
+    try {
+      await flushPromises()
+      let release!: () => void
+      confirm.mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve }))
+      await wrapper.findAll('button').find(button => button.text() === '重新提交工单')!.trigger('click')
+      expect(confirm).toHaveBeenCalledOnce()
+      if (kind === 'epoch') { session.sessionEpoch++ }
+      else if (kind === 'unverified') { session.isSessionVerified = false }
+      else { session.permissions = [kind] }
+      release()
+      await flushPromises()
+      expect(api.proposeRepairOrder).not.toHaveBeenCalled()
+      if (kind !== 'epoch') {
+        expect(wrapper.text()).not.toContain('重新提交工单')
+        expect(api.listRepairOrders).toHaveBeenCalledOnce()
+      }
+    }
+    finally { wrapper.unmount() }
+  })
+
+  it('确认时唯一候选资格失效不再提交', async () => {
+    const wrapper = panel()
+    try {
+      await flushPromises()
+      confirm.mockImplementationOnce(async () => { await wrapper.setProps({ deterministic: false }) })
+      await wrapper.findAll('button').find(button => button.text() === '重新提交工单')!.trigger('click')
+      await flushPromises()
+      expect(api.proposeRepairOrder).not.toHaveBeenCalled()
+    }
+    finally { wrapper.unmount() }
+  })
+
+  it('操作回执错单或状态不符不跳转到另一工单', async () => {
+    const wrapper = panel()
+    try {
+      await flushPromises()
+      const vm = wrapper.vm as unknown as { change: (kind: string) => Promise<void>, failed: boolean }
+      api.proposeRepairOrder.mockResolvedValueOnce({ data: { ...proposed, id: 1, status: 'APPROVED' } })
+      await vm.change('propose')
+      expect(vm.failed).toBe(true)
+      expect(api.getRepairEvents).not.toHaveBeenCalled()
+    }
+    finally { wrapper.unmount() }
+  })
+
+  it.each(['CENSUS_DISABLED', 'APPROVAL_EXPIRED'])('禁止继续执行时保留原审批人的取消操作 %s', async (reason) => {
+    const row = { ...verified, status: 'APPROVED' }
+    api.listRepairOrders.mockResolvedValueOnce({ data: { enabled: true, actorId: 12, orders: [row], transitionBlocks: { 1: reason } } })
+    const wrapper = panel()
+    try {
+      await flushPromises()
+      const vm = wrapper.vm as unknown as { actions: (item: typeof row) => string[] }
+      expect(vm.actions(row)).toEqual(['cancel'])
+    }
+    finally { wrapper.unmount() }
+  })
+
+  it('换页时服务端操作者变化清空旧列表和审计', async () => {
+    const wrapper = panel()
+    try {
+      await flushPromises()
+      const vm = wrapper.vm as unknown as { select: (row: typeof verified) => Promise<void>, load: (append: boolean) => Promise<void>, orders: unknown[], selected: unknown }
+      await vm.select(verified)
+      api.listRepairOrders.mockResolvedValueOnce({ data: { actorId: 14, enabled: true, orders: [] } })
+      await vm.load(true)
+      expect(vm.selected).toBeNull()
+      expect(vm.orders).toEqual([])
+    }
+    finally { wrapper.unmount() }
+  })
+
+  it('旧会话的异步详情被拒不清空新会话的列表', async () => {
+    const wrapper = panel()
+    try {
+      await flushPromises()
+      let reject!: (error: unknown) => void
+      api.getRepairOrder.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail }))
+      const vm = wrapper.vm as unknown as { load: (append: boolean, id: number) => Promise<void>, orders: unknown[], failed: boolean }
+      const prior = vm.load(false, 2)
+      await flushPromises()
+      api.listRepairOrders.mockResolvedValueOnce({ data: { enabled: true, actorId: 14, orders: [proposed] } })
+      session.sessionEpoch++
+      await flushPromises()
+      reject({ response: { status: 403 } })
+      await prior
+      expect(vm.failed).toBe(false)
+      expect(vm.orders).toEqual([proposed])
+      expect(api.getRepairEvents).not.toHaveBeenCalled()
+    }
+    finally { wrapper.unmount() }
+  })
+
+  it('重复游标拒绝写入且不混入列表', async () => {
+    api.listRepairOrders.mockResolvedValueOnce({ data: { enabled: true, actorId: 13, orders: [proposed, proposed] } })
+    const wrapper = panel()
+    try {
+      await flushPromises()
+      const vm = wrapper.vm as unknown as { failed: boolean, enabled: boolean, orders: unknown[] }
+      expect(vm.failed).toBe(true)
+      expect(vm.enabled).toBe(false)
+      expect(vm.orders).toEqual([])
+    }
+    finally { wrapper.unmount() }
+  })
+
   it('已执行工单显示待复验，复验后不再提示', async () => {
     const wrapper = panel(10)
     await flushPromises()
@@ -276,4 +391,34 @@ describe('修复工单异常重开', () => {
     expect(wrapper.text()).not.toContain('提交工单')
     wrapper.unmount()
   })
+})
+
+it('对第二页工单操作成功后仍可核实该单最新状态和事件', async () => {
+  vi.resetAllMocks()
+  const latest = Array.from({ length: 50 }, (_, i) => ({ ...verified, id: 52 - i }))
+  const result = (orders: unknown[]) => ({ data: { actorId: 13, enabled: true, orders } })
+  api.listRepairOrders.mockResolvedValueOnce(result(latest)).mockResolvedValueOnce(result([proposed])).mockResolvedValue(result(latest))
+  api.getRepairEvents.mockResolvedValue({ data: [] })
+  confirm.mockResolvedValue(undefined)
+  api.actOnRepairOrder.mockResolvedValue({ data: { ...proposed, status: 'CANCELLED' } })
+  api.getRepairOrder.mockResolvedValue({ data: { ...proposed, status: 'CANCELLED' } })
+  const wrapper = panel()
+  try {
+    const vm = wrapper.vm as unknown as {
+      load: (append: boolean) => Promise<void>
+      change: (action: string, row: typeof proposed) => Promise<void>
+      orders: (typeof proposed)[]
+      selected: typeof proposed | null
+    }
+    await flushPromises()
+    await vm.load(true)
+    expect(vm.orders).toHaveLength(51)
+    await vm.change('cancel', vm.orders[50])
+    expect(api.actOnRepairOrder).toHaveBeenCalledWith(2, 'cancel')
+    expect(api.getRepairOrder).toHaveBeenCalledWith(2)
+    expect(vm.selected?.id).toBe(2)
+    expect(vm.selected?.status).toBe('CANCELLED')
+    expect(api.getRepairEvents).toHaveBeenCalledWith(2, 0)
+  }
+  finally { wrapper.unmount() }
 })

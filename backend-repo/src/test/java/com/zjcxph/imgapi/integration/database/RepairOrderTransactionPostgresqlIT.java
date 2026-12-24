@@ -54,12 +54,12 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
         boolean failAudit;
         String failReviewAction;
         TestJdbc(DataSource source) { super(source); }
-        @Override public int update(String sql,Object... args) {
+        @Override public <T> T queryForObject(String sql,Class<T> type,Object... args) {
             if (failAudit && sql.contains("INSERT INTO app.mrr_data_quality_repair_event") && "APPLIED".equals(args[2]))
                 throw new IllegalStateException("synthetic audit failure");
             if (failReviewAction!=null && sql.contains("INSERT INTO app.mrr_data_quality_repair_event") && failReviewAction.equals(args[2]))
                 throw new IllegalStateException("synthetic review audit failure");
-            return super.update(sql,args);
+            return super.queryForObject(sql,type,args);
         }
     }
 
@@ -373,6 +373,51 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
         }
     }
 
+    @Autowired com.zjcxph.imgapi.mapper.LogMapper logs;
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
+    private final java.util.Set<String> requestIds = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private DataQualityRepairOrderService.Order observed(String operation, long actor,
+            java.util.function.Supplier<DataQualityRepairOrderService.Order> call) {
+        var request = new org.springframework.mock.web.MockHttpServletRequest("POST",
+                "/api/v1/system/data-quality/repair-orders"+(operation.isEmpty() ? "" : "/"+operation));
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+        var user = new com.zjcxph.imgapi.common.AuthSession();
+        user.setId(actor);
+        user.setUsername("synthetic-repair-"+actor);
+        request.setAttribute(com.zjcxph.imgapi.interceptors.AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE,user);
+        var sink = new com.zjcxph.imgapi.service.impl.AsyncLogServiceImpl(logs);
+        var interceptor = new com.zjcxph.imgapi.interceptors.LogInterceptor(sink, new SimpleMeterRegistry(), null);
+        var context = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                new org.springframework.web.context.request.ServletRequestAttributes(request));
+        DataQualityRepairOrderService.Order result = null;
+        try {
+            interceptor.preHandle(request,response,this);
+            result = call.get();
+            return result;
+        } finally {
+            org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(context);
+            if (result == null) response.setStatus(409);
+            interceptor.afterCompletion(request,response,this,null);
+            sink.flushPendingLogs();
+            String trace = response.getHeader("X-Request-Id");
+            assertThat(trace).isNotBlank();
+            assertThat(requestIds.add(trace)).isTrue();
+            var log = jdbc.queryForMap("SELECT username,audit_action,audit_description FROM app.access_log WHERE request_id=?",trace);
+            assertThat(log.get("username")).isEqualTo(user.getUsername());
+            if (result == null) {
+                assertThat(log.get("audit_description")).isNull();
+            } else {
+                var event = service.events(result.id(),0).getLast();
+                assertThat(event.actorId()).isEqualTo(actor);
+                assertThat(event.action()).isEqualTo(result.status());
+                assertThat(log.get("audit_action")).isEqualTo("REPAIR_EVENT");
+                assertThat(log.get("audit_description")).isEqualTo(event.action()+" #"+event.id());
+            }
+        }
+    }
+
     @Test
     void realProxyRollsBackAndIndependentConnectionRejectsContendedRows() throws Exception {
         assertThat(AopUtils.isAopProxy(service)).isTrue();
@@ -388,31 +433,40 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
                 INSERT INTO app.mrr_data_quality_issue(run_id,check_code,check_name,severity,entity_type,entity_id,bah,detail)
                 VALUES (?,'SCAN_ARCHIVE_LINK_MISSING_ESTIMATED','synthetic','WARNING','mr_scan',?,?,'synthetic') RETURNING id
                 """,Long.class,run,Integer.toString(scan),bah);
-            long id=service.propose(issue,11).id();
+            long id=observed("",11,()->service.propose(issue,11)).id();
             order=id;
+            assertThatThrownBy(() -> observed(id+"/approve",11,()->service.approve(id,11)))
+                    .hasMessageContaining("不同");
+            var transaction = new org.springframework.transaction.support.TransactionTemplate(transactions);
+            assertThatThrownBy(() -> observed(id+"/approve",12,()-> transaction.execute(status -> {
+                service.approve(id,12);
+                throw new IllegalStateException("synthetic rollback after insert");
+            }))).hasMessageContaining("synthetic rollback after insert");
+            assertThat(service.get(id).status()).isEqualTo("PROPOSED");
+            assertThat(service.events(id,0)).hasSize(1);
             assertThat(service.list(archive,issue,null,11).orders()).extracting(DataQualityRepairOrderService.Order::id).containsExactly(id);
             assertThat(service.list(archive,issue,id,11).orders()).isEmpty();
-            assertThat(service.approve(id,12).status()).isEqualTo("APPROVED");
+            assertThat(observed(id+"/approve",12,()->service.approve(id,12)).status()).isEqualTo("APPROVED");
             try (Connection lock=dataSource.getConnection()) {
                 lock.setAutoCommit(false);
                 try (var stmt=lock.prepareStatement("SELECT id FROM app.mr_scan WHERE id=? FOR UPDATE")) {
                     stmt.setInt(1,scan);
                     try (var rows=stmt.executeQuery()) { assertThat(rows.next()).isTrue(); }
                 }
-                assertThatThrownBy(()->service.apply(id,12)).isInstanceOf(DataAccessException.class);
+                assertThatThrownBy(()->observed(id+"/apply",12,()->service.apply(id,12))).isInstanceOf(DataAccessException.class);
                 lock.rollback();
             }
             try (Connection lock=dataSource.getConnection()) {
                 lock.setAutoCommit(false);
                 try (var stmt=lock.createStatement()) { stmt.execute("LOCK TABLE app.mr_archive IN ROW EXCLUSIVE MODE"); }
-                assertThatThrownBy(()->service.apply(id,12)).isInstanceOf(DataAccessException.class);
+                assertThatThrownBy(()->observed(id+"/apply",12,()->service.apply(id,12))).isInstanceOf(DataAccessException.class);
                 lock.rollback();
             }
             assertThat(service.get(id).status()).isEqualTo("APPROVED");
             assertThat(service.events(id,0)).hasSize(2);
             assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,scan)).isNull();
             jdbc.failAudit=true;
-            assertThatThrownBy(()->service.apply(id,12)).hasMessageContaining("synthetic audit failure");
+            assertThatThrownBy(()->observed(id+"/apply",12,()->service.apply(id,12))).hasMessageContaining("synthetic audit failure");
             jdbc.failAudit=false;
             assertThat(scanCache.get(scan, String.class)).isEqualTo("unlinked");
             assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,scan)).isNull();
@@ -423,7 +477,7 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
             try {
                 java.util.concurrent.Callable<Boolean> apply=()->{
                     gate.await();
-                    try { return "APPLIED".equals(service.apply(id,12).status()); }
+                    try { return "APPLIED".equals(observed(id+"/apply",12,()->service.apply(id,12)).status()); }
                     catch (DataAccessException | com.zjcxph.imgapi.exception.BusinessException conflict) { return false; }
                 };
                 var first=contenders.submit(apply);var second=contenders.submit(apply);
@@ -435,19 +489,21 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
                         .containsExactly("PROPOSED","APPROVED","APPLIED");
             } finally { contenders.shutdownNow(); }
             assertThat(scanCache.get(scan)).isNull();
-            assertThat(service.verify(id,13).status()).isEqualTo("VERIFIED");
+            assertThat(observed(id+"/verify",13,()->service.verify(id,13)).status()).isEqualTo("VERIFIED");
             assertThat(service.events(id,0)).extracting(DataQualityRepairOrderService.Event::action)
                 .containsExactly("PROPOSED","APPROVED","APPLIED","VERIFIED");
             assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,scan)).isEqualTo(archive);
             scanCache.put(scan, "linked");
-            assertThatThrownBy(() -> service.compensate(id,12)).hasMessageContaining("重新关联");
+            assertThatThrownBy(() -> observed(id+"/compensate",12,()->service.compensate(id,12))).hasMessageContaining("重新关联");
             assertThat(scanCache.get(scan, String.class)).isEqualTo("linked");
             duplicate=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES (?) RETURNING id",Long.class,bah);
-            assertThat(service.compensate(id,12).status()).isEqualTo("COMPENSATED");
+            assertThat(observed(id+"/compensate",12,()->service.compensate(id,12)).status()).isEqualTo("COMPENSATED");
+            assertThat(requestIds).hasSize(12);
             assertThat(scanCache.get(scan)).isNull();
             assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,scan)).isNull();
         } finally {
             jdbc.failAudit=false;
+            for (String trace : requestIds) jdbc.update("DELETE FROM app.access_log WHERE request_id=?",trace);
             if(order!=0) {
                 jdbc.update("DELETE FROM app.mrr_data_quality_repair_event WHERE order_id=?",order);
                 jdbc.update("DELETE FROM app.mrr_data_quality_repair_order WHERE id=?",order);

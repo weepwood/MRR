@@ -27,12 +27,16 @@ export interface RepairWorkbench {
   enabled: boolean
   actorId: number
   orders: RepairOrder[]
+  transitionBlocks?: Record<string, 'CENSUS_DISABLED' | 'APPROVAL_EXPIRED'>
   compensationHints?: Record<string, 'UNKNOWN' | 'RELINK' | 'SHELF' | 'CONDITIONAL'>
 }
 
 const base = '/api/v1/system/data-quality/repair-orders'
 export function listRepairOrders(filters: { archiveId?: number, issueId?: number, before?: number } = {}) {
   return getRequest<RepairWorkbench>(base, { params: filters })
+}
+export function getRepairOrder(id: number) {
+  return getRequest<RepairOrder>(`${base}/${id}`)
 }
 export function getRepairEvents(id: number, after = 0) {
   return getRequest<RepairEvent[]>(`${base}/${id}/events`, { params: { after } })

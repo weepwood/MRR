@@ -24,6 +24,26 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
     @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     @Test
+    void cancellationAndReplayPreserveTheOnlyCommittedTransition() {
+        var service = service(true);
+        var order = service.propose(fixture(),11);
+        long id = order.id();
+        assertThatThrownBy(() -> service.cancel(id,12)).hasMessageContaining("提交人");
+        service.approve(id,12);
+        assertThatThrownBy(() -> service.apply(id,11)).hasMessageContaining("审批人");
+        assertThatThrownBy(() -> service.verify(id,12)).hasMessageContaining("状态");
+        assertThatThrownBy(() -> service.cancel(id,13)).hasMessageContaining("提交人");
+        assertThat(service.cancel(id,11).status()).isEqualTo("CANCELLED");
+        assertThatThrownBy(() -> service.cancel(id,11)).hasMessageContaining("不可取消");
+        assertThatThrownBy(() -> service.apply(id,12)).hasMessageContaining("状态");
+        assertThat(service.events(id,0)).extracting(DataQualityRepairOrderService.Event::action)
+                .containsExactly("PROPOSED","APPROVED","CANCELLED");
+        assertThat(service.events(id,0)).extracting(DataQualityRepairOrderService.Event::actorId)
+                .containsExactly(11L,12L,11L);
+        assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,order.scanId())).isNull();
+    }
+
+    @Test
     void approvalRechecksImplicitShelfAgainstNewExplicitClaim() {
         var service = service(true);
         var order = service.propose(fixture(), 11L);
@@ -98,11 +118,15 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
             @Override
             public int update(String sql, Object... args) {
                 if ("status".equals(failure) && sql.contains("SET status='APPLIED'")) return 0;
+                return super.update(sql,args);
+            }
+            @Override
+            public <T> T queryForObject(String sql, Class<T> type, Object... args) {
                 if (sql.contains("INSERT INTO app.mrr_data_quality_repair_event") && "APPLIED".equals(args[2])) {
-                    if ("audit".equals(failure)) return 0;
+                    if ("audit".equals(failure)) throw new org.springframework.dao.EmptyResultDataAccessException(1);
                     if ("throw".equals(failure)) throw new IllegalStateException("synthetic audit failure");
                 }
-                return super.update(sql,args);
+                return super.queryForObject(sql,type,args);
             }
         };
         var failing = new DataQualityRepairOrderService(failingJdbc,
@@ -124,6 +148,8 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
         jdbc.update("INSERT INTO app.mr_archive(bah) VALUES ('7654321')");
         assertThatThrownBy(() -> service.apply(order.id(),12L)).hasMessageContaining("不唯一");
         jdbc.update("UPDATE app.mrr_data_quality_repair_order SET approved_at=clock_timestamp()-interval '25 hours' WHERE id=?",order.id());
+        assertThat(service.list(null,null,null,12).transitionBlocks())
+                .containsEntry(Long.toString(order.id()),"APPROVAL_EXPIRED");
         assertThatThrownBy(() -> service.apply(order.id(),12L)).hasMessageContaining("过期");
         assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,order.scanId())).isNull();
     }

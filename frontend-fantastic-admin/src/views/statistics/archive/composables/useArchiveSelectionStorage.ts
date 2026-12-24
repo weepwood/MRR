@@ -1,7 +1,7 @@
 import type { Ref } from 'vue'
 import type { GalleryImage } from '../types'
 import { computed, watch } from 'vue'
-import { ARCHIVE_SELECTION_STORAGE_PREFIX } from '@/utils/archive-local-state'
+import { ARCHIVE_SELECTION_STORAGE_PREFIX, archiveStorageAvailable, forgetArchiveKey } from '@/utils/archive-local-state'
 
 export function useArchiveSelectionStorage(
   images: Ref<GalleryImage[]>,
@@ -16,23 +16,19 @@ export function useArchiveSelectionStorage(
     return bah || sjh ? `${ARCHIVE_SELECTION_STORAGE_PREFIX}${bah || 'none'}:${sjh || 'none'}` : ''
   })
 
-  // 删除和覆盖都被浏览器拒绝时，本页面停止恢复旧值，刷新仍可继续。
-  let unavailable = false
   function forgetSelection() {
     const key = selectionStorageKey.value
     if (!key) { return }
-    try { localStorage.removeItem(key) }
-    catch {
-      try { localStorage.setItem(key, '[]') }
-      catch { unavailable = true }
-    }
+    try { forgetArchiveKey(localStorage, key) }
+    catch { /* 终端禁止访问存储。 */ }
   }
 
   function readSelection() {
     const key = selectionStorageKey.value
     const result = new Set<string>()
-    if (!key || !remember() || unavailable) { return result }
+    if (!key || !remember()) { return result }
     try {
+      if (!archiveStorageAvailable(localStorage)) { return result }
       const raw = localStorage.getItem(key)
       if (!raw) { return result }
       const stored: unknown = JSON.parse(raw)
@@ -59,8 +55,8 @@ export function useArchiveSelectionStorage(
     const restoring = selection === restored
     restored = undefined
     const key = selectionStorageKey.value
-    if (restoring || !key || key !== restoredKey || !remember() || unavailable) { return }
-    try { localStorage.setItem(key, JSON.stringify([...selection])) }
+    if (restoring || !key || key !== restoredKey || !remember()) { return }
+    try { if (archiveStorageAvailable(localStorage)) { localStorage.setItem(key, JSON.stringify([...selection])) } }
     catch { /* 存储不可用时仍允许当前选择。 */ }
   })
 

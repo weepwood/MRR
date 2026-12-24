@@ -174,8 +174,10 @@ function migrateRememberAccount(storage: Storage): void {
 export function clearAuthSessionStorage(storage?: Storage): void {
   const target = resolveStorage(storage)
   if (!target) {
+    clearArchiveCaseLocalState()
     return
-  }[...CURRENT_SESSION_KEYS, ...LEGACY_SESSION_KEYS].forEach(key => safeRemove(target, key))
+  }
+  ;[...CURRENT_SESSION_KEYS, ...LEGACY_SESSION_KEYS].forEach(key => safeRemove(target, key))
   clearArchiveCaseLocalState(target)
   safeSet(target, AUTH_STORAGE_KEYS.schemaVersion, AUTH_STORAGE_SCHEMA_VERSION)
 }

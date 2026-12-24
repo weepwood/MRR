@@ -4,6 +4,12 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.zjcxph.imgapi.common.AuthSession;
+import com.zjcxph.imgapi.controller.ImageContentController;
+import com.zjcxph.imgapi.service.ImageContentService;
+import com.zjcxph.imgapi.service.AsyncLogService;
+import com.zjcxph.imgapi.entity.Log;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import com.zjcxph.imgapi.utils.AuthContext;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import com.zjcxph.imgapi.config.FilterConfig;
@@ -32,6 +38,50 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class SensitiveRoutePrivacyTest {
+    @Test
+    void thumbnailGatewayChecksEachReadIncludingRevocationAndMissingImage() throws Exception {
+        var images = mock(ImageContentService.class);
+        var audit = mock(AsyncLogService.class);
+        var log = new LogInterceptor(audit, new io.micrometer.core.instrument.simple.SimpleMeterRegistry(),
+                mock(com.zjcxph.imgapi.setting.SettingRegistry.class));
+        var mvc = MockMvcBuilders.standaloneSetup(new ImageContentController(images))
+                .setControllerAdvice(new com.zjcxph.imgapi.handler.GlobalExceptionHandler())
+                .addFilters(new FilterConfig().externalArchivePrivacyFilter().getFilter())
+                .addInterceptors(log, new AuthorizationInterceptor()).build();
+        String path = "/api/v1/img/content/432198";
+        String attr = AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE;
+        var user = new AuthSession();
+        user.setPermissions(List.of("record:read"));
+        when(images.open(432198)).thenReturn(new ImageContentService.ImageContent(
+                new java.io.ByteArrayInputStream(new byte[]{1,2}), "preview.jpg", MediaType.IMAGE_JPEG, 2L, "SYNTHETIC-CASE"))
+                .thenThrow(new com.zjcxph.imgapi.exception.BusinessException(404, "影像不存在"));
+        var denied = mvc.perform(get(path)).andExpect(status().isUnauthorized()).andReturn();
+        verifyNoInteractions(images);
+        var started = mvc.perform(get(path).requestAttr(attr, user)).andReturn();
+        var ok = mvc.perform(asyncDispatch(started)).andExpect(status().isOk()).andReturn();
+        assertThat(ok.getResponse().getContentAsByteArray()).containsExactly(1,2);
+        user.setPermissions(List.of());
+        var revoked = mvc.perform(get(path).requestAttr(attr, user)).andExpect(status().isForbidden()).andReturn();
+        verify(images).open(432198);
+        user.setPermissions(List.of("record:read"));
+        var missing = mvc.perform(get(path).requestAttr(attr, user)).andExpect(status().isNotFound()).andReturn();
+        var saved = org.mockito.ArgumentCaptor.forClass(Log.class);
+        verify(audit, org.mockito.Mockito.times(4)).saveLogAsync(saved.capture());
+        var responses = List.of(denied, ok, revoked, missing);
+        for (int i = 0; i < responses.size(); i++) {
+            var response = responses.get(i).getResponse();
+            assertThat(response.getHeader("Cache-Control")).contains("no-store");
+            assertThat(response.getHeader("Referrer-Policy")).isEqualTo("no-referrer");
+            assertThat(response.getContentAsString()).doesNotContain("432198", "SYNTHETIC-CASE", path);
+            Log entry = saved.getAllValues().get(i);
+            assertThat(entry.getRequestUri()).isEqualTo("/api/v1/img/content/{id}");
+            assertThat(entry.getAuditAction()).isEqualTo("VIEW_IMAGE");
+            assertThat(entry.getAuditTarget()).isNotBlank().doesNotContain("432198", "SYNTHETIC-CASE");
+            assertThat(entry.getResponseStatus()).isEqualTo(String.valueOf(response.getStatus()));
+            assertThat(entry.getRequestId()).isNotBlank().isEqualTo(response.getHeader("X-Request-Id"));
+        }
+    }
+
     @Test
     void archiveLinkCannotBeReplayedAfterSessionChange() throws Exception {
         var service = mock(SearchService.class);
@@ -135,7 +185,7 @@ class SensitiveRoutePrivacyTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/api/v1/search/*", "/api/v1/archive-search-history/*", "/api/v1/auth/*", "/api/v1/operations/*",
+    @ValueSource(strings = {"/api/v1/img/*", "/api/v1/classification/*", "/api/v1/search/*", "/api/v1/archive-search-history/*", "/api/v1/auth/*", "/api/v1/operations/*",
             "/api/v1/logs", "/api/v1/logs/*", "/api/v1/system-errors", "/api/v1/system-errors/*",
             "/api/v1/ocr/*", "/api/v1/system/data-quality/*",
             "/api/v1/system/data-relations/census/scan/*"})

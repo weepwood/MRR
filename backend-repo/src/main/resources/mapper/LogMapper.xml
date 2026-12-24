@@ -57,7 +57,7 @@
     </sql>
 
     <sql id="imageAuditFilters">
-        audit_action IN ('LIST', 'DOWNLOAD', 'VIEW_IMAGE', 'VIEW_OSS_IMAGE')
+        audit_action IN ('LIST', 'DOWNLOAD', 'TYPE_CHANGE', 'VIEW_IMAGE', 'VIEW_OSS_IMAGE')
         <if test="keyword != null and keyword != ''">
             <include refid="logKeywordCommonPredicate"/>
         </if>
@@ -212,6 +212,7 @@
         FROM (
             SELECT 'LIST' AS label
             UNION ALL SELECT 'DOWNLOAD'
+            UNION ALL SELECT 'TYPE_CHANGE'
             UNION ALL SELECT 'VIEW_IMAGE'
             UNION ALL SELECT 'VIEW_OSS_IMAGE'
         ) actions

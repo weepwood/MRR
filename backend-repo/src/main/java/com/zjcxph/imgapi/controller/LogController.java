@@ -336,7 +336,15 @@ public class LogController {
         String action;
         String target;
         String description;
-        if (uri.contains("/download/")) {
+        if (uri.startsWith("/api/v1/img/updateImageType/") && "PUT".equals(log.getMethod())) {
+            action = "TYPE_CHANGE";
+            target = null;
+            description = "请求变更影像类型";
+        } else if (uri.startsWith("/api/v1/img/content/")) {
+            action = "VIEW_IMAGE";
+            target = null;
+            description = "经内容网关查看病案图片";
+        } else if (uri.contains("/download/")) {
             action = "DOWNLOAD";
             target = uri.substring(uri.lastIndexOf('/') + 1);
             description = "下载病案图片压缩包";

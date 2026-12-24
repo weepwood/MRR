@@ -5,6 +5,7 @@ import { computed, ref } from 'vue'
 import apiUser from '@/api/modules/user'
 import { clearListFilterCache } from '@/composables/useListFilterCache'
 import router from '@/router'
+import { clearArchiveCaseLocalState } from '@/utils/archive-local-state'
 import {
   AUTH_STORAGE_KEYS,
   clearAuthSessionStorage,
@@ -13,6 +14,7 @@ import {
   writeAuthSession,
   writeDemoLoggedOut,
 } from '@/utils/auth-storage'
+import { checkSessionPermission } from '@/utils/permission'
 import { getRequestErrorStatus } from '@/utils/request-error-message'
 import { useMenuStore } from './menu'
 import { useRouteStore } from './route'
@@ -57,6 +59,11 @@ export const useUserStore = defineStore('user', () => {
   const mustChangePassword = computed(() => isSessionVerified.value && Boolean(profile.value.mustChangePassword))
 
   function persistProfile(nextProfile: AuthProfile) {
+    if (['record:read', 'search:read'].some(key =>
+      checkSessionPermission(profile.value.roleCode, permissions.value, key)
+      && !checkSessionPermission(nextProfile.roleCode, nextProfile.permissions, key))) {
+      clearArchiveCaseLocalState()
+    }
     profile.value = nextProfile
     permissions.value = Array.isArray(nextProfile.permissions) ? nextProfile.permissions : []
     account.value = nextProfile.displayName || nextProfile.username || account.value || ''
@@ -70,6 +77,7 @@ export const useUserStore = defineStore('user', () => {
       clearSession()
       return
     }
+    clearArchiveCaseLocalState()
     sessionGeneration++
     profileGeneration++
     clearListFilterCache()

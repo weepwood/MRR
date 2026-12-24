@@ -18,6 +18,7 @@ import {
   getPatientByBah,
 } from '@/api/modules/search'
 import { canSelectArchiveCase } from '@/utils/archive-case-selection'
+import { clearArchiveCaseLocalState } from '@/utils/archive-local-state'
 import useAuth from '@/utils/composables/useAuth'
 import { isArchiveIdentityId, observeImageEncounter, readEncounterIdentity, sameReadEncounter } from '@/utils/encounter-read-identity'
 import { downloadBlob } from '@/utils/file-download'
@@ -30,10 +31,11 @@ import {
 } from '@/utils/medical-record-code'
 import { getRequestErrorMessage } from '@/utils/request-error-message'
 import { hasPermission } from '@/utils/session'
+import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { archiveAccessMode } from '../access-mode'
 import { readArchiveImageVersion, resolveImageUrl, writeArchiveImageVersion } from '../constants'
 import { useArchiveExportJob } from './useArchiveExportJob'
-import { addArchiveSearchHistory, captureArchiveSearchHistorySession } from './useArchiveSearchHistory'
+import { addArchiveSearchHistory, captureArchiveSearchHistorySession, clearArchiveSearchHistory } from './useArchiveSearchHistory'
 
 export interface UseArchiveImagesOptions {
   externalSession?: Readonly<Ref<ExternalArchiveSession | null | undefined>>
@@ -229,6 +231,18 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     return queryVersion
   }
 
+  function clearDeniedLookup(error: unknown) {
+    if (isExternalTicketMode() || !isSessionAccessDenied(error)) { return false }
+    resetImageLookup()
+    clearExternalViewState('访问权限已失效，请重新确认权限')
+    searchBah.value = ''
+    searchSjh.value = ''
+    searchIdCard.value = ''
+    clearArchiveCaseLocalState()
+    clearArchiveSearchHistory()
+    return true
+  }
+
   async function loadImages(forceRefresh = false, archiveCase?: IdCardArchiveCase): Promise<void> {
     if (disposed) { return }
     const version = resetImageLookup()
@@ -379,6 +393,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     }
     catch (err: unknown) {
       if (version !== queryVersion) { return }
+      if (clearDeniedLookup(err)) { return }
       const failed = err as { payload?: ApiResult, response?: { data?: ApiResult, headers?: Record<string, unknown> } }
       requestId.value = failed.payload?.meta?.requestId || failed.response?.data?.meta?.requestId || String(failed.response?.headers?.['x-request-id'] || '') || requestId.value
       loadedImageQuery.value = null
@@ -437,6 +452,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     }
     catch (err: unknown) {
       if (version !== queryVersion) { return undefined }
+      if (clearDeniedLookup(err)) { return null }
       applyArchiveCaseResponse(undefined)
       errorMsg.value = (err as { message?: string })?.message || '身份证查询失败'
       return null
@@ -485,6 +501,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     }
     catch (err: unknown) {
       if (version !== queryVersion) { return undefined }
+      if (clearDeniedLookup(err)) { return null }
       applyArchiveCaseResponse(undefined)
       const failure = err as { code?: number, response?: { status?: number, data?: { code?: number } } }
       const code = failure?.response?.data?.code ?? failure?.code ?? failure?.response?.status
@@ -603,27 +620,21 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     const id = img.id
     const index = images.value.findIndex(item => item.id === id)
     if (index < 0 || images.value[index] !== img) { return }
-    const previousType = images.value[index].btype
+    if (!hasPermission('record:edit') || img.btype === nextType) { return }
     const version = queryVersion
     const current = () => !disposed && version === queryVersion
-    const next = images.value.slice()
-    next[index] = { ...next[index], btype: nextType }
-    images.value = next
-
     savingType.value = true
     try {
       await asResult<unknown>(updateImageType(id, { btype: nextType }))
-      if (current()) { ElMessage.success('影像类型已更新') }
+      if (!current() || !hasPermission('record:edit') || images.value[index] !== img) { return }
+      const next = images.value.slice()
+      next[index] = { ...img, btype: nextType }
+      images.value = next
+      ElMessage.success('影像类型已更新')
     }
     catch (err: unknown) {
-      if (!current()) { return }
-      const currentIndex = images.value.findIndex(item => item.id === id)
-      if (currentIndex >= 0 && images.value[currentIndex].btype === nextType) {
-        const rollback = images.value.slice()
-        rollback[currentIndex] = { ...rollback[currentIndex], btype: previousType }
-        images.value = rollback
-      }
-      ElMessage.error((err as { message?: string })?.message || '类型更新失败')
+      if (!current() || clearDeniedLookup(err)) { return }
+      ElMessage.error('类型更新失败，请重新查询后确认')
     }
     finally {
       if (current()) { savingType.value = false }

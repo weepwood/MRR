@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
 
 import ScanImgPage from '../index.vue'
 
@@ -17,6 +18,9 @@ vi.mock('element-plus', () => ({
   ElMessage: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }),
 }))
 
+const edit = ref(true)
+const read = ref(true)
+vi.mock('@/utils/session', () => ({ hasPermission: (key: string) => key === 'record:edit' ? edit.value : read.value }))
 const record = { id: 1, bah: '00790000', department: '内科', name: '测试', admissionTime: '2019-01-01T00:00:00' }
 const imageList = [
   { id: 11, bah: '00790000', btype: 1, pages: 1, img_url: 'https://example.test/p1.jpg' },
@@ -65,6 +69,8 @@ function activeThumbIndex(wrapper: ReturnType<typeof mountPage>) {
 
 describe('scan-img 查看器小修包', () => {
   beforeEach(() => {
+    read.value = true
+    edit.value = true
     getBAHByIdCard.mockReset().mockResolvedValue({ data: [record] })
     getImgApiByBah.mockReset().mockResolvedValue({ data: imageList })
   })
@@ -200,5 +206,20 @@ describe('scan-img 查看器小修包', () => {
     expect(wrapper.find('.type-picker').exists()).toBe(false)
     expect(document.activeElement).toBe(toggle.element)
     wrapper.unmount()
+  })
+  it('撤销改类权限关闭选单，撤销读取清空缩略图和患者', async () => {
+    const wrapper = await mountLoadedPage()
+    try {
+      await wrapper.get('.type-picker-toggle').trigger('click')
+      edit.value = false
+      await flushPromises()
+      expect(wrapper.find('.type-picker').exists()).toBe(false)
+      expect(wrapper.find('.type-picker-toggle').exists()).toBe(false)
+      read.value = false
+      await flushPromises()
+      expect(wrapper.findAll('.thumb-item')).toHaveLength(0)
+      expect(wrapper.text()).not.toContain(record.bah)
+    }
+    finally { wrapper.unmount() }
   })
 })

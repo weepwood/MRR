@@ -80,14 +80,15 @@ describe('audit images page', () => {
     expect(api.getImageAuditAnalytics).toHaveBeenCalledTimes(2)
   })
 
-  it('only offers the four image access actions', async () => {
+  it('only offers image access and type change actions', async () => {
     const wrapper = mount(AuditImagesPage, { global: { stubs } })
     await flushPromises()
 
     const labels = wrapper.findAll('.audit-option').map(item => item.text())
     expect(labels).toEqual(expect.arrayContaining([
       '查询病案图片列表',
-      '查看本地病案图片',
+      '查看病案图片',
+      '变更影像类型请求',
       '查看 OSS 病案图片',
       '下载病案压缩包',
     ]))

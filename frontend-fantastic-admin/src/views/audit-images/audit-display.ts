@@ -1,6 +1,7 @@
 export const actionOptions = [
   { label: '查询病案图片列表', value: 'LIST' },
-  { label: '查看本地病案图片', value: 'VIEW_IMAGE' },
+  { label: '变更影像类型请求', value: 'TYPE_CHANGE' },
+  { label: '查看病案图片', value: 'VIEW_IMAGE' },
   { label: '查看 OSS 病案图片', value: 'VIEW_OSS_IMAGE' },
   { label: '下载病案压缩包', value: 'DOWNLOAD' },
 ]

@@ -175,6 +175,7 @@ class ArchiveIdentityCacheInvalidationTest {
         scan.setId(1); scan.setTypeVersion(2);
         var actor=new com.zjcxph.imgapi.common.AuthSession();
         when(mapper.change(1,15,2)).thenReturn(1);
+        when(mapper.audit(scan,15,"MANUAL_EDIT",null,actor,org.slf4j.MDC.get("requestId"),3,"HUMAN",null,null,null)).thenReturn(1);
         warm(); begin();
         TransactionSynchronizationManager.setActualTransactionActive(true);
         try {

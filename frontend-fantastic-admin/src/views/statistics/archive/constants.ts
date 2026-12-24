@@ -3,7 +3,7 @@ import {
   getMedicalRecordTypeLabel,
   MEDICAL_RECORD_TYPES,
 } from '@/constants/medical-record-types'
-import { ARCHIVE_IMAGE_VERSIONS_STORAGE_KEY } from '@/utils/archive-local-state'
+import { ARCHIVE_IMAGE_VERSIONS_STORAGE_KEY, archiveStorageAvailable } from '@/utils/archive-local-state'
 
 export const TYPE_OPTIONS: TypeOption[] = MEDICAL_RECORD_TYPES.map(item => ({ ...item }))
 
@@ -64,6 +64,7 @@ function imageVersionKey(bah: string, sjh: string): string {
 
 function readImageVersions(): Record<string, number> {
   try {
+    if (!archiveStorageAvailable(localStorage)) { return {} }
     const raw = localStorage.getItem(ARCHIVE_IMAGE_VERSIONS_STORAGE_KEY)
     const parsed = raw ? JSON.parse(raw) : {}
     if (!parsed || typeof parsed !== 'object') {
@@ -89,6 +90,7 @@ export function readArchiveImageVersion(bah: string, sjh: string): number | unde
 
 export function writeArchiveImageVersion(bah: string, sjh: string, version: number): void {
   try {
+    if (!archiveStorageAvailable(localStorage)) { return }
     localStorage.setItem(ARCHIVE_IMAGE_VERSIONS_STORAGE_KEY, JSON.stringify({
       ...readImageVersions(),
       [imageVersionKey(bah, sjh)]: version,

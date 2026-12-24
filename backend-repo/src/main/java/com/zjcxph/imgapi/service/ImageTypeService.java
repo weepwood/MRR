@@ -79,7 +79,9 @@ public class ImageTypeService {
     public void apply(TypeState scan,int type,String operation,Suggestion suggestion,AuthSession actor,String mode,String batch,String policy,Long reverts) {
         if(!TransactionSynchronizationManager.isActualTransactionActive()) throw new IllegalStateException("类型变更需要事务");
         if(mapper.change(scan.getId(),type,scan.getTypeVersion())!=1) throw new BusinessException(409,"影像类型已变化");
-        mapper.audit(scan,type,operation,suggestion,actor,MDC.get("requestId"),scan.getTypeVersion()+1,mode,batch,policy,reverts);
+        if(mapper.audit(scan,type,operation,suggestion,actor,MDC.get("requestId"),scan.getTypeVersion()+1,mode,batch,policy,reverts)!=1) {
+            throw new BusinessException(409,"影像类型审计写入未确认");
+        }
         ScanQueryCacheInvalidation.afterCommit(caches);
     }
     private void requireActive(TypeState scan) {

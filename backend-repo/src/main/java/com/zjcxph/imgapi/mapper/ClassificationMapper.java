@@ -28,7 +28,7 @@ public interface ClassificationMapper {
           #{suggestion.jobId,jdbcType=VARCHAR},#{suggestion.ruleSetVersion,jdbcType=VARCHAR},#{suggestion.ruleScore,jdbcType=NUMERIC},
           #{suggestion.ocrConfidence,jdbcType=NUMERIC},#{actor.id},#{actor.username},#{request,jdbcType=VARCHAR},
           #{version},#{suggestion.ocrResultVersion,jdbcType=VARCHAR},#{mode},#{batch,jdbcType=VARCHAR},#{policy,jdbcType=VARCHAR},#{reverts,jdbcType=BIGINT})
-        """) void audit(@Param("scan") TypeState scan,@Param("type") int type,@Param("operation") String operation,
+        """) int audit(@Param("scan") TypeState scan,@Param("type") int type,@Param("operation") String operation,
                          @Param("suggestion") Suggestion suggestion,@Param("actor") com.zjcxph.imgapi.common.AuthSession actor,
                          @Param("request") String request,@Param("version") long version,@Param("mode") String mode,
                          @Param("batch") String batch,@Param("policy") String policy,@Param("reverts") Long reverts);

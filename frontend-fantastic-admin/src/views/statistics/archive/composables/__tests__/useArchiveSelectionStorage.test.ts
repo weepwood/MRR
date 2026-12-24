@@ -1,7 +1,7 @@
 import type { GalleryImage } from '../../types'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { computed, effectScope, nextTick, ref } from 'vue'
-import { ARCHIVE_SELECTION_STORAGE_PREFIX } from '@/utils/archive-local-state'
+import { ARCHIVE_SELECTION_STORAGE_PREFIX, clearArchiveCaseLocalState } from '@/utils/archive-local-state'
 import { useArchiveSelectionStorage } from '../useArchiveSelectionStorage'
 import { useSelection } from '../useSelection'
 
@@ -69,4 +69,38 @@ describe('档案选页记忆', () => {
     }
     finally { state.scope.stop() }
   })
+})
+
+it('无法枚举时重挂也不恢复前一会话的选页', async () => {
+  localStorage.setItem(firstKey, '["1"]')
+  const key = vi.spyOn(Storage.prototype, 'key').mockImplementation(() => { throw new Error('blocked') })
+  clearArchiveCaseLocalState(localStorage)
+  key.mockRestore()
+  const state = setup()
+  try {
+    state.images.value = [{ id: 1 }]
+    await nextTick()
+    expect(state.selectedIds.value.size).toBe(0)
+  }
+  finally {
+    state.scope.stop()
+    clearArchiveCaseLocalState(localStorage)
+  }
+})
+
+it('清理时 localStorage 本身被禁用，恢复访问后仍隔离旧选择', async () => {
+  localStorage.setItem(firstKey, '["1"]')
+  const getter = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => { throw new Error('blocked') })
+  clearArchiveCaseLocalState()
+  getter.mockRestore()
+  const state = setup()
+  try {
+    state.images.value = [{ id: 1 }]
+    await nextTick()
+    expect(state.selectedCount.value).toBe(0)
+  }
+  finally {
+    state.scope.stop()
+    clearArchiveCaseLocalState()
+  }
 })

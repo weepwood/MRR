@@ -34,6 +34,18 @@ class OperationsOverviewTest {
     }
 
     @Test
+    void auditUnavailableMustNotLookLikeAnEmptyAudit() {
+        when(jdbc.queryForList(anyString(), eq(100))).thenThrow(new DataAccessResourceFailureException("synthetic private detail"));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.recentOperations(100))
+                .isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class,
+                        error -> assertThat(error.getCode()).isEqualTo(503))
+                .hasMessage("运维操作审计暂不可用，请稍后重试");
+        when(jdbc.queryForList(anyString(), eq(200))).thenReturn(List.of());
+        assertThat(service.recentOperations(500)).isEmpty();
+        verify(jdbc).queryForList(anyString(), eq(200));
+    }
+
+    @Test
     void overviewReturnsSafeSummaryWithBothReadOnlyReasons() {
         when(jdbc.queryForList(anyString(), eq(1))).thenReturn(List.of(
                 Map.of("error_message", "synthetic raw audit", "request_uri", "/private")));

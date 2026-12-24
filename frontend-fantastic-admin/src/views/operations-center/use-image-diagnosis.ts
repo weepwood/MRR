@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import { onBeforeUnmount, onDeactivated, reactive, ref, watch } from 'vue'
 import { diagnoseImageSource, verifyImageContent } from '@/api/modules/operations'
 import { useUserStore } from '@/store/modules/user'
+import { isSessionAccessDenied } from '@/utils/session-access-denied'
 
 export function useImageDiagnosis(activeTab: Ref<string>, allowed: Readonly<Ref<boolean>>, loading: { image: boolean, content: boolean }) {
   const session = useUserStore()
@@ -44,12 +45,14 @@ export function useImageDiagnosis(activeTab: Ref<string>, allowed: Readonly<Ref<
     loading.image = false
     loading.content = false
   }
-  watch([imageForm, activeTab, allowed, () => session.token, () => session.sessionEpoch, () => session.isSessionVerified], invalidate, { flush: 'sync', deep: true })
-  watch([allowed, () => session.sessionEpoch, () => session.isSessionVerified], () => {
+  watch([imageForm, activeTab], invalidate, { flush: 'sync', deep: true })
+  function clearDiagnosis() {
+    invalidate()
     Object.assign(imageForm, { bah: '', sjh: '', imageId: undefined })
-  }, { flush: 'sync' })
-  onDeactivated(invalidate)
-  onBeforeUnmount(invalidate)
+  }
+  watch([allowed, () => session.token, () => session.sessionEpoch, () => session.isSessionVerified], clearDiagnosis, { flush: 'sync' })
+  onDeactivated(clearDiagnosis)
+  onBeforeUnmount(clearDiagnosis)
 
   async function runImageDiagnosis() {
     if (!available() || loading.image) { return }
@@ -65,8 +68,10 @@ export function useImageDiagnosis(activeTab: Ref<string>, allowed: Readonly<Ref<
       const result = await diagnoseImageSource({ bah: bah.trim() || undefined, sjh: sjh.trim() || undefined, imageId })
       if (current === generation && available()) { imageDiagnosis.value = result }
     }
-    catch {
-      if (current === generation && available()) { ElMessage.error('来源诊断失败，请重新查询') }
+    catch (error) {
+      if (current !== generation || !available()) { return }
+      if (isSessionAccessDenied(error)) { clearDiagnosis() }
+      ElMessage.error('来源诊断失败，请重新查询')
     }
     finally {
       if (current === generation) { loading.image = false }
@@ -82,8 +87,10 @@ export function useImageDiagnosis(activeTab: Ref<string>, allowed: Readonly<Ref<
       const result = await verifyImageContent(id)
       if (current === contentGeneration && result.imageId === id) { contentVerification.value = result }
     }
-    catch {
-      if (current === contentGeneration) { contentError.value = '影像正文校验失败，请重试' }
+    catch (error) {
+      if (current !== contentGeneration || !available()) { return }
+      if (isSessionAccessDenied(error)) { clearDiagnosis() }
+      contentError.value = '影像正文校验失败，请重试'
     }
     finally { if (current === contentGeneration) { loading.content = false } }
   }

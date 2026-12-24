@@ -755,7 +755,7 @@ test('只读账号不能通过深链接打开编辑或影像诊断', async ({ pa
   await page.route('**/api/v1/auth/me', route => route.fulfill({ json: { code: 200, data: profile } }))
   const writes: string[] = []
   page.on('request', (request) => {
-    if (request.url().includes('/image-source') || (request.url().includes('/roles') && request.method() !== 'GET')) {
+    if (request.url().includes('/readiness/refresh') || request.url().includes('/image-source') || (request.url().includes('/roles') && request.method() !== 'GET')) {
       writes.push(request.method())
     }
   })
@@ -769,6 +769,13 @@ test('只读账号不能通过深链接打开编辑或影像诊断', async ({ pa
   await expect(page.getByRole('button', { name: '刷新看板' })).toBeVisible()
   await expect(page.getByRole('button', { name: '开始诊断' })).toHaveCount(0)
   await expect(page.getByRole('tab', { name: '操作审计' })).toHaveCount(0)
+  await page.goto('/operations-center?tab=maintenance')
+  const refresh = page.getByRole('button', { name: '刷新状态', exact: true })
+  await expect(refresh).toBeEnabled()
+  await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/api/v1/operations/readiness') && response.request().method() === 'GET'),
+    refresh.click(),
+  ])
   expect(writes).toEqual([])
 })
 
@@ -798,3 +805,33 @@ test('堆内存未采集时不展示零负载进度', async ({ page }) => {
   await expect(page.locator('.runtime-facts')).toContainText('未知 /')
   await expect(page.getByLabel('JVM 堆内存使用率')).toHaveCount(0)
 })
+
+for (const [tab, endpoint] of [['tasks', 'exports'], ['audit', 'operation-audit']] as const) {
+  test(`运维 ${tab} 刷新收到拒绝时移除旧内容，恢复权限后仅显示新记录`, async ({ page }) => {
+    await isolateLocalVisualSettings(page)
+    let denied = false
+    let value = 'SYNTHETIC-OLD'
+    await page.route(`**/api/v1/operations/${endpoint}*`, async (route) => {
+      if (denied) {
+        await route.fulfill({ status: 403, json: { code: 403, message: '无权查看' } })
+        return
+      }
+      const row = tab === 'tasks'
+        ? { id: 'sample', status: 'SUCCESS', scope: 'WHOLE_ARCHIVE', format: 'ZIP', bah: value, planned_count: 1, processed_count: 1 }
+        : { id: 1, username: value, method: 'POST', response_status: '200' }
+      await route.fulfill({ json: { code: 200, data: [row] } })
+    })
+    await page.goto(`/operations-center?tab=${tab}`)
+    const refresh = page.locator('.toolbar-row:visible').getByRole('button', { name: '刷新', exact: true })
+    await expect(page.locator('.operations-center')).toContainText(value)
+    denied = true
+    await refresh.click()
+    await expect(page.getByText(/读取失败，请重新核对权限并刷新/)).toBeVisible()
+    await expect(page.getByText('SYNTHETIC-OLD', { exact: false })).toHaveCount(0)
+    value = 'SYNTHETIC-NEW'
+    denied = false
+    await refresh.click()
+    await expect(page.locator('.operations-center')).toContainText(value)
+    await expect(page.getByText(/读取失败，请重新核对权限并刷新/)).toHaveCount(0)
+  })
+}

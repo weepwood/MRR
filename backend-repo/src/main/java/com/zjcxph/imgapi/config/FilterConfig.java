@@ -28,7 +28,7 @@ public class FilterConfig {
         registration.setFilter(new com.zjcxph.imgapi.filter.ExternalArchivePrivacyFilter());
         registration.addUrlPatterns("/api/v1/external/archive/*", "/api/v1/integration/archive/tickets",
                 "/api/v1/search/*", "/api/v1/archive-search-history/*", "/api/v1/auth/*",
-                "/api/v1/patients", "/api/v1/patients/*", "/api/v1/oss/*");
+                "/api/v1/patients", "/api/v1/patients/*", "/api/v1/oss/*", "/api/v1/operations/*");
         registration.setOrder(0);
         registration.setAsyncSupported(true);
         registration.setName("externalArchivePrivacyFilter");

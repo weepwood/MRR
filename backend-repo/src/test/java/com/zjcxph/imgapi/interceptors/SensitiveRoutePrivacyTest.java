@@ -80,7 +80,7 @@ class SensitiveRoutePrivacyTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/api/v1/search/*", "/api/v1/archive-search-history/*", "/api/v1/auth/*"})
+    @ValueSource(strings = {"/api/v1/search/*", "/api/v1/archive-search-history/*", "/api/v1/auth/*", "/api/v1/operations/*"})
     void privacyHeadersApplyBeforeAuthorization(String pattern) throws Exception {
         var registration = new FilterConfig().externalArchivePrivacyFilter();
         assertThat(registration.getUrlPatterns()).contains(pattern);

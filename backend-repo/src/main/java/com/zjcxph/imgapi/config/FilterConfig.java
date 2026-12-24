@@ -29,7 +29,8 @@ public class FilterConfig {
         registration.addUrlPatterns("/api/v1/external/archive/*", "/api/v1/integration/archive/tickets",
                 "/api/v1/search/*", "/api/v1/archive-search-history/*", "/api/v1/auth/*",
                 "/api/v1/patients", "/api/v1/patients/*", "/api/v1/oss/*", "/api/v1/operations/*",
-                "/api/v1/system/data-quality/*",
+                "/api/v1/logs", "/api/v1/logs/*", "/api/v1/system-errors", "/api/v1/system-errors/*",
+                "/api/v1/ocr/*", "/api/v1/system/data-quality/*",
                 "/api/v1/system/data-relations/census/scan/*");
         registration.setOrder(0);
         registration.setAsyncSupported(true);

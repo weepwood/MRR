@@ -253,8 +253,14 @@ async function openDetail(row: LogRecord) {
     }
     currentLog.value = response.data
   }
-  catch {
-    if (isCurrent()) { detailError.value = '无法读取访问日志详情，请重试' }
+  catch (failure) {
+    if (!isCurrent()) { return }
+    if (isSessionAccessDenied(failure)) {
+      clearResults()
+      error.value = '访问权限已失效，请核对授权后刷新'
+      return
+    }
+    detailError.value = '无法读取访问日志详情，请重试'
   }
   finally {
     if (isCurrent()) { detailLoading.value = false; detailController = undefined }

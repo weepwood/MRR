@@ -118,6 +118,27 @@ afterEach(() => {
 })
 
 describe('日志管理', () => {
+  it('详情拒绝撤下整页快照且晚到的列表不能恢复旧数据', async () => {
+    const wrapper = openPage()
+    await flushPromises()
+    const state = setupState(wrapper)
+    expect(state.list).toHaveLength(1)
+    let finish!: () => void
+    api.searchSystemLogs.mockReturnValueOnce(new Promise((done) => {
+      finish = () => done({ data: { list: [rowFixture], total: 1 } })
+    }))
+    const pending = (state.loadData as () => Promise<void>)()
+    api.getLogById.mockRejectedValueOnce({ response: { status: 403 } })
+    await (state.openDetail as (row: typeof rowFixture) => Promise<void>)(rowFixture)
+    finish()
+    await pending
+    expect(state.detailVisible).toBe(false)
+    expect(state.detailTarget).toBeNull()
+    expect(state.list).toEqual([])
+    expect(state.total).toBe(0)
+    expect(state.error).toContain('权限')
+  })
+
   it('服务端403静默刷新清除上次成功结果，普通网络失败保持结果', async () => {
     const wrapper = openPage()
     await flushPromises()

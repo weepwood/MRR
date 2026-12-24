@@ -339,8 +339,14 @@ async function openDetail(row: SystemErrorEvent) {
     }
     current.value = response.data
   }
-  catch {
-    if (isCurrent()) { detailError.value = '无法读取运行错误详情，请重试' }
+  catch (failure) {
+    if (!isCurrent()) { return }
+    if (isSessionAccessDenied(failure)) {
+      clearResults()
+      error.value = '访问权限已失效，请核对授权后刷新'
+      return
+    }
+    detailError.value = '无法读取运行错误详情，请重试'
   }
   finally {
     if (isCurrent()) {

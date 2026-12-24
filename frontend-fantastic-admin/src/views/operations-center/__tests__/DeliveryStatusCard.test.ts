@@ -20,3 +20,17 @@ it('普通刷新失败保留快照，权限被撤销后清除快照和时间', a
   expect(vm.fetchedAt).toBe('')
   wrapper.unmount()
 })
+
+it('卸载后不恢复上一次会话的分区容量快照', async () => {
+  let release!: () => void
+  vi.mocked(getAccessLogPartitionStatus).mockReturnValueOnce(new Promise((done) => {
+    release = () => done({ phase: 'READY', rowsCopied: 500 })
+  }))
+  const wrapper = shallowMount(DeliveryStatusCard, { props: { modeStale: false } })
+  const vm = wrapper.vm as unknown as { partition?: unknown, fetchedAt: string }
+  wrapper.unmount()
+  release()
+  await flushPromises()
+  expect(vm.partition).toBeUndefined()
+  expect(vm.fetchedAt).toBe('')
+})

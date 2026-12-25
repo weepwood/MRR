@@ -259,7 +259,7 @@ export default defineFakeRoute([
   {
     url: '/api/v1/system/data-quality/repair-orders/:id/events',
     response: ({ params, query }) => Number(params.id) === 1
-      ? demoOk(Number(query?.after ?? 0) < 1 ? [{ id: 1, actorId: 2, action: 'PROPOSED', beforeArchiveId: null, afterArchiveId: null, createdAt: hoursAgo(2) }] : [])
+      ? demoOk(Number(query?.after ?? 0) < 1 ? [{ id: 1, orderId: 1, actorId: 2, action: 'PROPOSED', beforeArchiveId: null, afterArchiveId: null, createdAt: hoursAgo(2) }] : [])
       : demoError(404, '演示工单不存在'),
   },
   {

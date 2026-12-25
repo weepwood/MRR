@@ -22,6 +22,7 @@ beforeEach(() => {
   session.sessionEpoch = 1
 })
 const verified = { id: 1, issueId: 10, scanId: 4, targetArchiveId: 2, status: 'VERIFIED', proposedBy: 11, approvedBy: 12 }
+const verifiedEvent = { id: 1, orderId: 1, action: 'VERIFIED', actorId: 12, beforeArchiveId: 2, afterArchiveId: 2, createdAt: '2026-12-25T09:00:00Z' }
 const proposed = { ...verified, id: 2, issueId: 20, status: 'PROPOSED', proposedBy: 13, approvedBy: null, reopenedFrom: 1 }
 
 function panel(issueId = 20) {
@@ -176,7 +177,7 @@ describe('修复工单异常重开', () => {
     const wrapper = panel(10)
     await flushPromises()
     const vm = wrapper.vm as any
-    api.getRepairEvents.mockResolvedValueOnce({ data: [{ id: 1 }] })
+    api.getRepairEvents.mockResolvedValueOnce({ data: [verifiedEvent] })
     await vm.select(verified)
     expect(vm.selected.id).toBe(1)
     if (kind === 'append') {
@@ -249,7 +250,7 @@ describe('修复工单异常重开', () => {
   it('患者工单按独立来源展示且不允许通用操作', async () => {
     const patient = { ...proposed, scanId: null, issueId: null, entityType: 'mr_patient', entityId: '7', status: 'APPROVED', proposedBy: 11, approvedBy: 13, reopenedFrom: null }
     api.listRepairOrders.mockResolvedValue({ data: { enabled: true, actorId: 13, orders: [patient] } })
-    api.getRepairEvents.mockResolvedValue({ data: [{ id: 1, action: 'APPROVED', actorId: 13 }] })
+    api.getRepairEvents.mockResolvedValue({ data: [{ ...verifiedEvent, orderId: 2, action: 'APPROVED', actorId: 13, beforeArchiveId: null, afterArchiveId: null }] })
     const wrapper = panel()
     await flushPromises()
     const vm = wrapper.vm as any
@@ -314,7 +315,7 @@ describe('修复工单异常重开', () => {
     const vm = wrapper.vm as any
     let resolve!: (value: unknown) => void
     api.getRepairEvents.mockImplementationOnce(() => new Promise((r) => { resolve = r }))
-      .mockResolvedValueOnce({ data: [{ id: 2, action: 'APPROVED', actorId: 12 }] })
+      .mockResolvedValueOnce({ data: [{ ...verifiedEvent, id: 2, orderId: 2, action: 'APPROVED', beforeArchiveId: null, afterArchiveId: null }] })
     void vm.select(verified)
     await flushPromises()
     expect(vm.busy).toBe(false)
@@ -328,6 +329,64 @@ describe('修复工单异常重开', () => {
     wrapper.unmount()
   })
 
+  it.each([{ orderId: 2 }, { actorId: 0 }, { afterArchiveId: 9 }, { action: 'UNKNOWN' }])('不接收无法归属的事务证据 %o', async (patch) => {
+    const wrapper = panel()
+    await flushPromises()
+    const vm = wrapper.vm as any
+    api.getRepairEvents.mockResolvedValueOnce({ data: [{ id: 1, action: 'VERIFIED', actorId: 12, orderId: 1, beforeArchiveId: 2, afterArchiveId: 2, createdAt: '2026-12-25T09:00:00Z', ...patch }] })
+    await vm.select(verified)
+    expect(vm.auditFailed).toBe(true)
+    expect(vm.events).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('完整事件末态与列表不符时明确提示刷新', async () => {
+    const wrapper = panel()
+    await flushPromises()
+    api.getRepairEvents.mockResolvedValueOnce({ data: [{ id: 1, orderId: 1, actorId: 12, action: 'APPLIED', beforeArchiveId: null, afterArchiveId: 2, createdAt: '2026-12-25T09:00:00Z' }] })
+    await (wrapper.vm as any).select(verified)
+    expect(wrapper.text()).toContain('工单状态与最后事件不一致')
+    wrapper.unmount()
+  })
+
+  it.each([false, true])('写入完成但刷新失败时区分网络错误和撤权 %s', async (denied) => {
+    const wrapper = panel()
+    await flushPromises()
+    api.proposeRepairOrder.mockResolvedValueOnce({ data: proposed, meta: { requestId: '0123456789abcdef' } })
+    api.listRepairOrders.mockRejectedValueOnce(denied ? { code: 403 } : new Error('synthetic'))
+    await (wrapper.vm as any).change('propose')
+    expect(wrapper.text().includes('0123456789abcdef')).toBe(!denied)
+    expect(api.proposeRepairOrder).toHaveBeenCalledOnce()
+    session.sessionEpoch++
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('0123456789abcdef')
+    wrapper.unmount()
+  })
+
+  it('同号但目标变化的回执不读取审计', async () => {
+    api.listRepairOrders.mockResolvedValueOnce({ data: { enabled: true, actorId: 13, orders: [proposed] } })
+    const wrapper = panel()
+    await flushPromises()
+    api.actOnRepairOrder.mockResolvedValueOnce({ data: { ...proposed, status: 'CANCELLED', targetArchiveId: 99 } })
+    const vm = wrapper.vm as any
+    await vm.change('cancel', proposed)
+    expect(vm.failed).toBe(true)
+    expect(api.getRepairEvents).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('不展示非服务端格式的请求号或读请求号', async () => {
+    const wrapper = panel()
+    await flushPromises()
+    api.proposeRepairOrder.mockResolvedValueOnce({ data: proposed, meta: { requestId: 'synthetic-sensitive' } })
+    api.listRepairOrders.mockResolvedValueOnce({ data: { enabled: true, actorId: 13, orders: [proposed] }, meta: { requestId: 'abcdef0123456789' } })
+    await (wrapper.vm as any).change('propose')
+    await flushPromises()
+    expect(wrapper.text()).toContain('请求号 未取得')
+    expect(wrapper.text()).not.toMatch(/synthetic-sensitive|abcdef0123456789/)
+    wrapper.unmount()
+  })
+
   it('审计失败独立重试，不冒充空审计也不重新读取工单', async () => {
     const wrapper = panel()
     await flushPromises()
@@ -338,7 +397,7 @@ describe('修复工单异常重开', () => {
     expect(wrapper.text()).toContain('审计记录读取失败')
     expect(vm.failed).toBe(false)
     expect(vm.auditFailed).toBe(true)
-    api.getRepairEvents.mockResolvedValueOnce({ data: [{ id: 1, action: 'VERIFIED', actorId: 12 }] })
+    api.getRepairEvents.mockResolvedValueOnce({ data: [verifiedEvent] })
     await wrapper.findAll('button').find(b => b.text() === '重试审计')!.trigger('click')
     await flushPromises()
     expect(api.listRepairOrders).toHaveBeenCalledTimes(1)
@@ -351,9 +410,9 @@ describe('修复工单异常重开', () => {
     const wrapper = panel()
     await flushPromises()
     const vm = wrapper.vm as any
-    api.getRepairEvents.mockResolvedValueOnce({ data: Array.from({ length: 100 }, (_, i) => ({ id: i + 1, action: 'VERIFIED', actorId: 12 })) })
+    api.getRepairEvents.mockResolvedValueOnce({ data: Array.from({ length: 100 }, (_, i) => ({ ...verifiedEvent, id: i + 1 })) })
       .mockRejectedValueOnce(new Error('synthetic paging failure'))
-      .mockResolvedValueOnce({ data: [{ id: 101, action: 'VERIFIED', actorId: 12 }] })
+      .mockResolvedValueOnce({ data: [{ ...verifiedEvent, id: 101 }] })
     await vm.select(verified)
     await flushPromises()
     const button = (label: string) => wrapper.findAll('button').find(b => b.text() === label)!
@@ -372,7 +431,7 @@ describe('修复工单异常重开', () => {
     const wrapper = panel()
     await flushPromises()
     const vm = wrapper.vm as any
-    api.getRepairEvents.mockResolvedValueOnce({ data: Array.from({ length: 100 }, (_, i) => ({ id: i + 1 })) })
+    api.getRepairEvents.mockResolvedValueOnce({ data: Array.from({ length: 100 }, (_, i) => ({ ...verifiedEvent, id: i + 1 })) })
       .mockRejectedValueOnce({ code: 403 })
     await vm.select(verified)
     await wrapper.findAll('button').find(b => b.text() === '加载更多审计')!.trigger('click')

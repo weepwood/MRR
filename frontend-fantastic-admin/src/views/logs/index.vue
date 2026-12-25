@@ -29,6 +29,7 @@ import useVisibleInterval from '@/utils/composables/useVisibleInterval'
 import { copyText } from '@/utils/copy-text'
 import { formatDateTime, isRedactedLogText } from '@/utils/display-format'
 import { checkSessionPermission } from '@/utils/permission'
+import { isPositiveBigintId } from '@/utils/positive-bigint-id'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 
@@ -48,9 +49,34 @@ const resultsTable = useTemplateRef<TableInstance>('resultsTable')
 useInitialTableLayout(resultsTable)
 const isNarrowScreen = useMediaQuery('(max-width: 760px)')
 const currentLog = ref<LogRecord | null>(null)
+const repairActions = new Map([
+  ['PROPOSED', '提交工单'],
+  ['APPROVED', '审批通过'],
+  ['APPLIED', '执行关联'],
+  ['VERIFIED', '复验通过'],
+  ['CANCELLED', '取消工单'],
+  ['COMPENSATED', '补偿关联'],
+  ['SUPERSEDED', '旧单被替代'],
+])
+
+function repairDescription(value: string) {
+  const invalid = '工单事件格式异常，请按请求号核对原始审计记录'
+  if (typeof value !== 'string' || value.length > 100) return invalid
+  const entries = value.split(', ')
+  if (entries.length > 2) return invalid
+  const events: string[] = []
+  for (const entry of entries) {
+    const match = /^([A-Z]+) #(\d+)$/.exec(entry)
+    if (!match || !repairActions.has(match[1]) || !isPositiveBigintId(match[2])) return invalid
+    events.push(`${repairActions.get(match[1])} · 事件 #${match[2]}`)
+  }
+  return events.join('；')
+}
+
 const auditDescription = computed(() => {
   const log = currentLog.value
   const description = log?.auditDescription || '-'
+  if (log?.auditAction === 'REPAIR_EVENT') return repairDescription(description)
   if (log?.auditAction !== 'EXPORT_TRANSFER') { return description }
   const parts = /^(WRITTEN|INTERRUPTED|NOT_STARTED) offset=(\d+) length=(\d+) written=(\d+) count=(RECORDED|READ_ONLY|UNCONFIRMED)$/.exec(description)
   if (!parts) { return description }

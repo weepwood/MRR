@@ -21,7 +21,7 @@ for (const target of targets) {
         app: { themePalette: palette, colorScheme: scheme, enableMotion: true },
         layout: { enableMobileAdaptation: true },
       })), { palette, scheme })
-      const data = { id: 101, requestId: 'synthetic-geometry-101', username: 'synthetic', method: 'GET', responseStatus: 200, requestUri: `/synthetic/${'x'.repeat(240)}`, requestBody: 'synthetic\n'.repeat(80), userAgent: 'synthetic agent', queryString: 'synthetic='.repeat(120), errorId: 'ERR-SYNTHETIC-101', level: 'ERROR', occurrenceCount: 1, summary: 'synthetic summary', stackTrace: 'synthetic stack\n'.repeat(100) }
+      const data = { ...(target.path === '/logs' ? { auditAction: 'REPAIR_EVENT', auditDescription: 'SUPERSEDED #9007199254740993, PROPOSED #9007199254740994' } : {}), id: 101, requestId: 'synthetic-geometry-101', username: 'synthetic', method: 'GET', responseStatus: 200, requestUri: `/synthetic/${'x'.repeat(240)}`, requestBody: 'synthetic\n'.repeat(80), userAgent: 'synthetic agent', queryString: 'synthetic='.repeat(120), errorId: 'ERR-SYNTHETIC-101', level: 'ERROR', occurrenceCount: 1, summary: 'synthetic summary', stackTrace: 'synthetic stack\n'.repeat(100) }
       await page.route(`**${target.endpoint}?*`, route => route.fulfill({ json: { code: 200, data: { list: [data], total: 1, page: 1, size: 20 } } }))
       let releaseFailure!: () => void
       let releaseSuccess!: () => void
@@ -66,6 +66,9 @@ for (const target of targets) {
       const retrying = await measure()
       releaseSuccess()
       await expect(dialog.getByText(target.path === '/runtime-errors' ? 'ERR-SYNTHETIC-101' : 'synthetic-geometry-101', { exact: true })).toBeVisible()
+      if (target.path === '/logs') {
+        await expect(dialog).toContainText('旧单被替代 · 事件 #9007199254740993；提交工单 · 事件 #9007199254740994')
+      }
       const loaded = await measure()
       const metrics = { loading, failed, retrying, loaded }
       await info.attach('dialog-geometry', { body: JSON.stringify(metrics), contentType: 'application/json' })

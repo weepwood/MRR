@@ -248,6 +248,22 @@ describe('日志管理', () => {
   })
 
   it.each([
+    ['APPLIED #123', '执行关联 · 事件 #123'],
+    ['SUPERSEDED #9007199254740993, PROPOSED #9007199254740994', '旧单被替代 · 事件 #9007199254740993；提交工单 · 事件 #9007199254740994'],
+    ['VERIFIED #42, synthetic-sensitive', '工单事件格式异常'],
+    ['VERIFIED #9223372036854775808', '工单事件格式异常'],
+  ])('按请求展示事务事件，不推断人工原因 %s', async (description, expected) => {
+    const wrapper = openPage()
+    await flushPromises()
+    const row = { ...rowFixture, auditAction: 'REPAIR_EVENT', auditDescription: description }
+    api.getLogById.mockResolvedValueOnce({ data: row })
+    await (setupState(wrapper).openDetail as (row: typeof rowFixture) => Promise<void>)(row)
+    const text = wrapper.get('[data-label="审计描述"]').text()
+    expect(text).toContain(expected)
+    expect(text).not.toContain('synthetic-sensitive')
+  })
+
+  it.each([
     ['INTERRUPTED', 'RECORDED', '传输中断', '已计入尝试'],
     ['WRITTEN', 'READ_ONLY', '服务端已写出', '只读未计数'],
     ['NOT_STARTED', 'UNCONFIRMED', '未开始写出', '计数未确认'],

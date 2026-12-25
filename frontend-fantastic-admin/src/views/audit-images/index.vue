@@ -25,6 +25,7 @@ import { httpStatusTone } from '@/constants/http-status'
 import { useUserStore } from '@/store/modules/user'
 import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import { formatDateTime } from '@/utils/display-format'
+import { sameLogIdentity } from '@/utils/log-identity'
 import { checkSessionPermission } from '@/utils/permission'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
@@ -310,6 +311,14 @@ async function resetFilters() {
   await Promise.all([resetListFilters(), loadAnalytics()])
 }
 
+function clearDeniedAudit(err: unknown) {
+  if (!isSessionAccessDenied(err)) return false
+  clearResults()
+  error.value = '访问权限已失效，请核对授权后刷新'
+  analyticsError.value = error.value
+  return true
+}
+
 async function openDetail(row: LogRecord) {
   if (!canReadAudit.value || row.id == null) return
   clearDetail()
@@ -323,11 +332,11 @@ async function openDetail(row: LogRecord) {
   try {
     const res = await getLogById(row.id, controller.signal, userStore.token)
     if (!isCurrent()) return
-    if (!res.data || String(res.data.id) !== String(row.id) || (row.requestId && res.data.requestId !== row.requestId)) throw new Error('Unexpected audit identity')
+    if (!res.data || !sameLogIdentity(row, res.data)) throw new Error('Unexpected audit identity')
     currentLog.value = res.data
   }
-  catch {
-    if (isCurrent()) detailError.value = '无法读取审计详情，请重试'
+  catch (err: unknown) {
+    if (isCurrent() && !clearDeniedAudit(err)) detailError.value = '无法读取审计详情，请重试'
   }
   finally {
     if (isCurrent()) { detailLoading.value = false; detailController = undefined }
@@ -373,7 +382,7 @@ async function exportAudit(scope: 'all' | 'user' | 'target', value?: string) {
     ElMessage.success('审计数据已导出')
   }
   catch (err: unknown) {
-    if (isCurrent()) ElMessage.error((err instanceof Error ? err.message : '') || '导出失败')
+    if (isCurrent() && !clearDeniedAudit(err)) ElMessage.error((err instanceof Error ? err.message : '') || '导出失败')
   }
   finally {
     if (exportController === controller) {

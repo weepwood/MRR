@@ -80,7 +80,9 @@ public interface LogMapper {
     @Select("SELECT " + BASE_COLUMNS + " FROM access_log WHERE request_uri = #{requestUri} ORDER BY access_time DESC LIMIT #{limit} OFFSET #{offset}")
     List<Log> findByRequestUri(@Param("requestUri") String requestUri, @Param("limit") int limit, @Param("offset") int offset);
 
-    @Select("SELECT " + BASE_COLUMNS + " FROM access_log WHERE id = #{id}")
+    // A legacy detail link carries only the ID. Never pick an arbitrary partition on collision.
+    @Select("WITH candidates AS (SELECT * FROM access_log WHERE id = #{id} LIMIT 2) "
+            + "SELECT " + BASE_COLUMNS + " FROM candidates WHERE (SELECT COUNT(*) FROM candidates) = 1")
     Log findById(@Param("id") Long id);
 
     int deleteOlderThan(@Param("cutoff") LocalDateTime cutoff, @Param("limit") int limit);

@@ -28,6 +28,7 @@ import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import useVisibleInterval from '@/utils/composables/useVisibleInterval'
 import { copyText } from '@/utils/copy-text'
 import { formatDateTime, isRedactedLogText } from '@/utils/display-format'
+import { sameLogIdentity } from '@/utils/log-identity'
 import { checkSessionPermission } from '@/utils/permission'
 import { isPositiveBigintId } from '@/utils/positive-bigint-id'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
@@ -277,7 +278,7 @@ async function openDetail(row: LogRecord) {
   try {
     const response = await getLogById(row.id, controller.signal, userStore.token)
     if (!isCurrent()) { return }
-    if (!response.data || String(response.data.id) !== String(row.id) || (row.requestId && response.data.requestId !== row.requestId)) {
+    if (!response.data || !sameLogIdentity(row, response.data)) {
       throw new Error('Unexpected log identity')
     }
     currentLog.value = response.data

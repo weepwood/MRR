@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { settleGeometry } from './helpers/settled-geometry'
 
 for (const palette of ['mrr', 'gr8r']) {
   for (const theme of ['light', 'dark']) {
@@ -26,6 +27,7 @@ for (const palette of ['mrr', 'gr8r']) {
       await expect(current).toHaveCSS('border-left-color', 'rgba(0, 0, 0, 0)')
       expect((await current.evaluate(rail)).duration).toContain('0.18s')
       const icon = target.locator('.menu-item-container-icon')
+      await settleGeometry(nav)
       const before = await icon.boundingBox()
       // The rail remains inside the link, separate from the branch guide and icon.
       const geometry = await current.evaluate((el) => {

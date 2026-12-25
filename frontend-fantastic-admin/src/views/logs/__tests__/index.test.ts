@@ -287,6 +287,19 @@ describe('日志管理', () => {
     expect(text).toContain('无法确认客户端收齐')
   })
 
+  it.each([
+    { ...rowFixture, requestId: '' },
+    { ...rowFixture, accessTime: '2025-01-01 00:00:00' },
+  ])('跨分区同 ID 的详情不能替换旧列表行', async (row) => {
+    const wrapper = openPage()
+    await flushPromises()
+    const state = setupState(wrapper)
+    api.getLogById.mockResolvedValueOnce({ data: rowFixture })
+    await (state.openDetail as (item: typeof rowFixture) => Promise<void>)(row)
+    expect(state.currentLog).toBeNull()
+    expect(wrapper.get('.query-error').text()).toContain('无法读取访问日志详情')
+  })
+
   it('错位详情及请求失败不以列表摘要冒充详情', async () => {
     const wrapper = openPage()
     await flushPromises()

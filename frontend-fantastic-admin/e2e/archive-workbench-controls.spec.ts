@@ -83,7 +83,8 @@ test('事务审计慢请求允许切换工单，失败可独立重试和分页',
       await route.fulfill({ status: 400, json: { code: 400, message: 'synthetic audit failure' } })
       return
     }
-    const event = (id: number) => ({ id, actorId: 12, action: 'VERIFIED', beforeArchiveId: null, afterArchiveId: 2, createdAt: '2026-11-25T00:00:00Z' })
+    const orderId = Number(url.pathname.split('/').at(-2))
+    const event = (id: number) => ({ id, orderId, actorId: 12, action: 'VERIFIED', beforeArchiveId: 2, afterArchiveId: 2, createdAt: '2026-11-25T00:00:00Z' })
     await route.fulfill({ json: { code: 200, data: after ? [event(101)] : Array.from({ length: 100 }, (_, i) => event(i + 1)) } }).catch(() => {})
   })
   await page.goto('/data-relations')

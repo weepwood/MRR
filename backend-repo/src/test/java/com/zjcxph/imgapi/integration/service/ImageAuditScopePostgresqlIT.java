@@ -96,6 +96,18 @@ class ImageAuditScopePostgresqlIT extends PostgresqlIntegrationTestSupport {
     }
 
     @Test
+    void detailRequiresOnePhysicalRowAcrossPartitions() {
+        jdbc.execute("SET LOCAL search_path = pg_temp, app, public");
+        jdbc.execute("CREATE TEMP TABLE access_log (LIKE app.access_log INCLUDING DEFAULTS) PARTITION BY RANGE(access_time)");
+        jdbc.execute("CREATE TEMP TABLE older_detail_logs PARTITION OF access_log FOR VALUES FROM (MINVALUE) TO ('2026-01-01')");
+        jdbc.execute("CREATE TEMP TABLE newer_detail_logs PARTITION OF access_log DEFAULT");
+        jdbc.execute("INSERT INTO access_log(id,request_id,access_time) VALUES (7,'first','2025-01-01'),(7,'second','2026-01-01'),(8,'unique','2026-01-02')");
+        assertThat(service.getLogById(7L)).isNull();
+        assertThat(service.getLogById(8L).getRequestId()).isEqualTo("unique");
+        assertThat(service.getLogById(9L)).isNull();
+    }
+
+    @Test
     void deletionTargetsOnlyTheSelectedPhysicalRowsAcrossMonths() {
         jdbc.execute("SET LOCAL search_path = pg_temp, app, public");
         jdbc.execute("CREATE TEMP TABLE access_log(id bigint,access_time timestamp) PARTITION BY RANGE(access_time)");

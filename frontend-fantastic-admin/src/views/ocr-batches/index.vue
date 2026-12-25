@@ -195,16 +195,24 @@ async function inspect() {
     const result = await previewOcrBatch({ ...form })
     if (!current() || scope.value !== requestedScope || !form.idempotencyKey) { return }
     const data = result.data
-    autoAvailable.value = data?.autoAvailable === true
+    // 创建时上界 0 会重新取最大 ID，不能用异常响应替代用户确认的范围。
+    if (!data || !Number.isInteger(data.upperId) || data.upperId < form.afterId || data.upperId > 2147483647
+      || (form.upperId !== 0 && data.upperId !== form.upperId)
+      || !Number.isInteger(data.eligibleInLimit) || data.eligibleInLimit < 0
+      || data.eligibleInLimit > Math.min(form.maxPages, data.upperId - form.afterId)
+      || typeof data.truncated !== 'boolean' || (data.truncated && data.eligibleInLimit !== form.maxPages)) {
+      throw new Error('批次预览范围或页数异常，请重新预览')
+    }
+    autoAvailable.value = data.autoAvailable === true
       && typeof data.policyChecksum === 'string' && /^[a-f0-9]{64}$/i.test(data.policyChecksum)
       && Array.isArray(data.autoTypes) && data.autoTypes.length > 0
       && data.autoTypes.every(type => Number.isInteger(type) && type >= 1 && type <= 15)
-    preview.value = data || null
+    preview.value = data
     previewScope.value = requestedScope
   })
 }
 async function create() {
-  if (!validPreview.value || !preview.value) { return }
+  if (!validPreview.value || !preview.value || !preview.value.eligibleInLimit) { return }
   await attempt(async (current) => {
     await createOcrBatch({ ...form, upperId: preview.value!.upperId, policyChecksum: form.autoApply ? preview.value!.policyChecksum : undefined })
     if (!current()) { return }

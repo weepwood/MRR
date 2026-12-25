@@ -65,3 +65,21 @@ for (const version of [108, 109, 110, 111]) {
     finally { await context.close() }
   })
 }
+
+test('未知版本允许登录，自检明确要求现场核验', async ({ browser }) => {
+  const context = await browser.newContext({
+    baseURL: test.info().project.use.baseURL,
+    storageState: { cookies: [], origins: [] },
+    userAgent: 'SyntheticTerminal/1.0',
+  })
+  try {
+    const page = await context.newPage()
+    await page.goto('/login')
+    await expect(page.locator('.login-page')).toBeVisible()
+    await page.getByRole('button', { name: /MRR v/ }).hover()
+    const panel = page.locator('#login-environment-panel')
+    await expect(panel).toContainText('无法识别版本，需现场核验')
+    await expect(panel).not.toContainText('满足基线')
+  }
+  finally { await context.close() }
+})

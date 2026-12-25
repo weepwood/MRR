@@ -240,3 +240,13 @@ describe('collectDeviceSnapshot 与报告的集成', () => {
     expect(view.reportText.length).toBeGreaterThan(0)
   })
 })
+
+it('未知版本保留登录能力，环境自检和复制报告均不标为通过', () => {
+  const info = parseUserAgent('')
+  const support = evaluateBrowserSupport(info)
+  const view = buildLoginEnvironmentView(info, ONLINE_NETWORK, DEVICE, support, REACHABLE_PROBE, '', Date.now())
+  expect(support.supported).toBe(true)
+  expect(findItem(view, 'client', '浏览器兼容性')?.tone).toBe('warn')
+  expect(view.reportText).toContain('无法识别')
+  expect(view.reportText).not.toContain('满足基线')
+})

@@ -41,6 +41,9 @@ public interface OcrBatchMapper {
     @Select("SELECT COUNT(*) FROM app.mr_smart_classification_job WHERE batch_id=#{id} AND status IN ('PENDING','RUNNING','CANCEL_REQUESTED')") int pending(String id);
     @Select("""
         SELECT CASE WHEN COALESCE(SUM(planned_count),0) <> #{dispatched} THEN 'FAILED'
+                    WHEN BOOL_OR(planned_count<=0 OR processed_count<0 OR processed_count>planned_count
+                         OR ocr_success_count<0 OR failed_count<0 OR ocr_success_count::bigint+failed_count>processed_count
+                         OR (status='SUCCESS' AND (processed_count<>planned_count OR failed_count<>0))) THEN 'FAILED'
                     WHEN COUNT(*) FILTER (WHERE status <> 'SUCCESS') = 0 THEN 'SUCCESS'
                     WHEN COUNT(*) FILTER (WHERE status = 'SUCCESS' OR ocr_success_count>0) > 0 THEN 'PARTIAL_SUCCESS'
                     ELSE 'FAILED' END

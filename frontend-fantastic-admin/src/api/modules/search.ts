@@ -30,8 +30,8 @@ export interface IdCardArchiveSearchResponse {
 }
 
 /** POST /api/v1/search/getBAHByID — 身份证原文仅进入请求体 */
-export function getBAHByIdCard(idCard: string) {
-  return postRequest<PatientSearchRecord[]>('/api/v1/search/getBAHByID', { idCard })
+export function getBAHByIdCard(idCard: string, signal?: AbortSignal) {
+  return postRequest<PatientSearchRecord[]>('/api/v1/search/getBAHByID', { idCard }, { signal })
 }
 
 /** POST /api/v1/search/archive-cases — 查询身份证对应全部影像档案并生成 URL 令牌 */

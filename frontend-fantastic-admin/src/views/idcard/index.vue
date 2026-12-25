@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import { hasPermission } from '@/utils/session'
@@ -13,15 +13,34 @@ const idCard = ref('')
 const activeId = ref('')
 
 const validId = (value: string) => /^\d{15}(?:\d{2}[\dX])?$/i.test(value)
-const canSearch = computed(() => hasPermission('search:read'))
+const canSearch = computed(() => hasPermission('search:read') && hasPermission('record:read'))
+const notice = ref('')
+let generation = 0
 const isValid = computed(() => canSearch.value && validId(idCard.value.trim()))
 
 const invalid = computed(() => Boolean(idCard.value) && !isValid.value)
 
-// 保留已授权的旧深链；普通查询不再生成它。旧URL仍可能出现在历史/代理日志。
-watch(() => route.params.idCard, (value) => {
-  activeId.value = canSearch.value && typeof value === 'string' && validId(value) ? value : ''
-  idCard.value = ''
+// 先替换历史条目，再把旧深链中的号码交给当前会话。首次请求仍须由代理脱敏。
+watch(() => route.fullPath, async () => {
+  if (route.name !== 'scanImg' && route.name !== 'idcardSearch') { return }
+  if (route.name === 'idcardSearch' && !route.hash && !Object.keys(route.query).length) { return }
+  const value = route.params.idCard
+  const legacy = route.name === 'scanImg'
+  const allowed = canSearch.value
+  resetSearch()
+  const current = generation
+  try {
+    const failure = await router.replace({ name: 'idcardSearch', query: {}, hash: '' })
+    if (current !== generation || !legacy || !allowed || !canSearch.value) { return }
+    if (failure || route.name !== 'idcardSearch' || typeof value !== 'string' || !validId(value)) {
+      notice.value = '旧查询链接无效，请重新输入身份证号'
+      return
+    }
+    activeId.value = value
+  }
+  catch {
+    if (current === generation) { notice.value = '无法清理旧查询链接，请重新打开查询页' }
+  }
 }, { immediate: true, flush: 'sync' })
 
 function handleSearch() {
@@ -29,13 +48,21 @@ function handleSearch() {
     return
   }
   // 仅在当前页面内存传递，不进入路由、浏览器历史或持久化存储。
+  generation++
+  notice.value = ''
   activeId.value = idCard.value.trim()
   idCard.value = ''
 }
 function resetSearch() {
+  generation++
+  notice.value = ''
   activeId.value = ''
   idCard.value = ''
-  if (route.params.idCard) { void router.replace({ name: 'idcardSearch', query: {}, hash: '' }) }
+}
+
+function denied() {
+  resetSearch()
+  notice.value = '访问权限已失效，请重新确认登录和权限'
 }
 
 async function returnToSearch() {
@@ -45,7 +72,8 @@ async function returnToSearch() {
 }
 
 // 账号切换/退出时同步销毁当前查询；刷新或离开路由也不会恢复身份证。
-watch(() => userStore.token, resetSearch, { flush: 'sync' })
+onBeforeUnmount(resetSearch)
+watch([() => userStore.token, () => userStore.sessionEpoch], resetSearch, { flush: 'sync' })
 watch(canSearch, (allowed) => {
   if (!allowed) { resetSearch() }
 }, { flush: 'sync' })
@@ -58,7 +86,7 @@ watch(canSearch, (allowed) => {
         返回查询
       </el-button>
     </div>
-    <ScanImgPage :key="activeId" :id-card="activeId" />
+    <ScanImgPage :key="activeId" :id-card="activeId" @denied="denied" />
   </div>
   <main v-else class="search-page">
     <section class="search-card" aria-labelledby="search-title">
@@ -87,7 +115,10 @@ watch(canSearch, (allowed) => {
         @keyup.enter="handleSearch"
       />
       <p id="search-hint" class="search-hint" :class="{ invalid }" aria-live="polite">
-        {{ !canSearch ? '缺少病案搜索权限' : invalid ? '请检查格式，应为 15 位数字或 18 位号码，末位可为 X。' : '支持 15 位或 18 位身份证号。' }}
+        {{ !canSearch ? '查询需要病案搜索和影像读取权限' : invalid ? '请检查格式，应为 15 位数字或 18 位号码，末位可为 X。' : '支持 15 位或 18 位身份证号。' }}
+      </p>
+      <p v-if="notice" role="alert" class="search-hint invalid">
+        {{ notice }}
       </p>
       <MrrFilterActionButton
         action="search"

@@ -723,7 +723,9 @@ export default defineFakeRoute([
   },
   {
     url: '/api/v1/patients/idcard/:idCard',
-    response: ({ params }) => ok(patients.filter(item => item.idCard === String(params.idCard))),
+    response: ({ params }) => /^\d{15}(?:\d{2}[0-9X])?$/i.test(String(params.idCard))
+      ? ok(patients.filter(item => item.idCard === String(params.idCard)))
+      : { code: 400, message: '身份证号格式不正确', data: null },
   },
   {
     url: '/api/v1/logs/search',

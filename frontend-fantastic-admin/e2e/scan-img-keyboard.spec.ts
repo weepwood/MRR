@@ -183,10 +183,10 @@ test('返回查询后忽略迟到的身份证响应，不继续请求旧病案�
   })
   try {
     await submitIdCard(page, ID_CARD)
+    const cancelled = page.waitForEvent('requestfailed', request => request.url().endsWith('/api/v1/search/getBAHByID'))
     await page.getByRole('button', { name: '返回查询', exact: true }).click()
-    const response = page.waitForResponse(res => new URL(res.url()).pathname.endsWith('/api/v1/search/getBAHByID'))
     releaseLookup()
-    await response
+    await cancelled
     await page.getByRole('textbox', { name: '患者身份证号' }).fill(EMPTY_ID_CARD)
     await page.getByRole('button', { name: '查询病案', exact: true }).click()
     await expect(page.getByText('未查询到相关住院记录')).toBeVisible()
@@ -277,4 +277,28 @@ test('千页病案仅挂载窗口内的缩略图，末页、切换视图及键�
   await record(page, '00800002').click()
   await expect(items).toHaveCount(6)
   await expect(items.first()).toBeInViewport()
+})
+
+test('兼容深链先清理地址再查一次，刷新不再恢复患者', async ({ page }) => {
+  const requests: string[] = []
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/v1/search/getBAHByID')) { requests.push(request.method()) }
+  })
+  await page.goto(`/idcard/${ID_CARD}?legacy=1#detail`)
+  await expect(page.getByText('查询出 3 条患者记录')).toBeVisible()
+  await expect(page).toHaveURL(/\/idcard$/)
+  await page.reload()
+  await expect(page.getByRole('textbox', { name: '患者身份证号' })).toHaveValue('')
+  expect(requests).toEqual(['POST'])
+})
+
+test('格式无效的旧深链只清理地址，不触发搜索', async ({ page }) => {
+  let lookups = 0
+  page.on('request', (request) => {
+    if (request.url().includes('/api/v1/search/getBAHByID')) { lookups++ }
+  })
+  await page.goto('/idcard/invalid?source=legacy')
+  await expect(page).toHaveURL(/\/idcard$/)
+  await expect(page.getByText('旧查询链接无效，请重新输入身份证号')).toBeVisible()
+  expect(lookups).toBe(0)
 })

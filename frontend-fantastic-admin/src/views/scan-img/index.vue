@@ -19,9 +19,11 @@ import ThumbWindow from './ThumbWindow.vue'
 
 defineOptions({ name: 'ScanImgPage' })
 
-// 身份证只由当前查询页面内存传入，不读取路由。
 const props = defineProps<{ idCard: string }>()
-
+// 身份证只由当前查询页面内存传入，不读取路由。
+const emit = defineEmits<{ denied: [] }>()
+const lookupController = new AbortController()
+const lookupFailed = ref(false)
 // ==================== 图片扩展类型 ====================
 interface GalleryImage extends BAHImageData {
   cx?: string
@@ -193,10 +195,11 @@ async function searchByIdCard(idCard: string) {
   images.value = []
   errorMsg.value = ''
   try {
-    const res = await getBAHByIdCard(idCard)
+    const res = await getBAHByIdCard(idCard, lookupController.signal)
     if (!current()) { return }
     const data = res.data
-    idSearchResults.value = Array.isArray(data) ? data : []
+    if (!Array.isArray(data) || data.some(row => !row || typeof row !== 'object' || Array.isArray(row))) { throw new Error('Invalid query response') }
+    idSearchResults.value = data
     // 优先自动选中在可访问区间内的第一条
     const firstInRange = idSearchResults.value.find(isRecordClickable)
     if (firstInRange) {
@@ -206,7 +209,7 @@ async function searchByIdCard(idCard: string) {
   catch (error) {
     if (current() && isSessionAccessDenied(error)) { clearScan(); return }
     if (current()) {
-      ElMessage.error('身份证查询失败，请检查网络')
+      lookupFailed.value = true
       idSearchResults.value = []
     }
   }
@@ -398,7 +401,9 @@ function clearScan() {
   loading.value = false
   idSearchLoading.value = false
   errorMsg.value = '访问权限已失效'
+  lookupController.abort()
   clearArchiveCaseLocalState()
+  emit('denied')
 }
 watch(canRead, (allowed) => { if (!allowed && !accessDenied.value) { clearScan() } }, { flush: 'sync' })
 watch(canEdit, cancelEdit, { flush: 'sync' })
@@ -448,6 +453,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   disposed = true
+  lookupController.abort()
   idLookupVersion++
   imageRequestId++
 })
@@ -487,6 +493,9 @@ watch(currentImage, () => {
               <i class="i-lucide:loader-circle animate-spin" />
             </el-icon>
             查询中...
+          </div>
+          <div v-else-if="lookupFailed" role="alert" class="id-results-empty">
+            查询失败，请返回后重新查询
           </div>
           <!-- 病案结果列表 -->
           <div v-else-if="idSearchResults.length" class="id-results">

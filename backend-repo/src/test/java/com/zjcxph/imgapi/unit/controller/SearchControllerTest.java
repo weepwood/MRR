@@ -2,6 +2,7 @@ package com.zjcxph.imgapi.unit.controller;
 
 import com.zjcxph.imgapi.common.Result;
 import com.zjcxph.imgapi.controller.SearchController;
+import com.zjcxph.imgapi.utils.AESUtil;
 import com.zjcxph.imgapi.dto.req.IdCardQueryRequest;
 import com.zjcxph.imgapi.entity.Patient;
 import com.zjcxph.imgapi.service.SearchService;
@@ -156,6 +157,35 @@ class SearchControllerTest {
 
             assertThat(r.getCode()).isEqualTo(400);
             assertThat(r.getMessage()).isEqualTo("加密身份证查询失败");
+        }
+    }
+
+    @Test
+    void invalidLegacyIdentityNeverReachesSearch() {
+        assertThat(controller.getBAHByiDCard("invalid").getCode()).isEqualTo(400);
+        verifyNoInteractions(searchService);
+    }
+
+    @Test
+    void decryptedInvalidIdentityIsNotAQuery() {
+        ReflectionTestUtils.setField(controller, "legacyEncryptIdEnabled", true);
+        String now = String.valueOf(Instant.now().getEpochSecond());
+        try (var aes = org.mockito.Mockito.mockStatic(AESUtil.class)) {
+            aes.when(() -> AESUtil.decryptIdCard("test", "iv", "user", "test-secret-key-32bytes!!"))
+                    .thenReturn(" ");
+            aes.when(() -> AESUtil.decryptIdCardWithTimestamp("test", "iv", "user", now, "test-secret-key-32bytes!!"))
+                    .thenReturn("invalid");
+            assertThat(controller.getBAHByEncryptIDLegacy("test", "user", "iv").getCode()).isEqualTo(400);
+            assertThat(controller.getBAHByEncryptID("test", "user", "iv", now).getCode()).isEqualTo(400);
+            verifyNoInteractions(searchService);
+        }
+    }
+
+    @Test
+    void legacyPathPreservesExactFifteenDigitAndLowercaseX() {
+        for (String id : List.of("000000000000000", "00000000000000000x")) {
+            assertThat(controller.getBAHByiDCard(id).getCode()).isEqualTo(200);
+            org.mockito.Mockito.verify(searchService).getBAHByID(id);
         }
     }
 }

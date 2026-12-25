@@ -28,7 +28,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.regex.Pattern;
 
 @RestController
 @RequestMapping("/api/v1/search")
@@ -37,7 +36,6 @@ import java.util.regex.Pattern;
 public class SearchController {
 
     private static final Logger logger = LoggerFactory.getLogger(SearchController.class);
-    private static final Pattern ID_CARD_PATTERN = Pattern.compile("^\\d{15}(\\d{2}[0-9Xx])?$");
 
     private final SearchService searchService;
 
@@ -90,6 +88,9 @@ public class SearchController {
             IdCardQueryTimestampValidator.validate(
                     timestamp, timestampToleranceSeconds, Instant.now().getEpochSecond());
             String decryptedIdCard = AESUtil.decryptIdCardWithTimestamp(EncryptID, iv, userId, timestamp, secretKey);
+            if (!IdCardQueryRequest.validFormat(decryptedIdCard)) {
+                return Result.fail(400, "加密身份证查询参数无效");
+            }
             List<Patient> patients = searchService.getBAHByID(decryptedIdCard);
             logger.info("Found {} records for decrypted id-card", patients.size());
             return Result.success(patients);
@@ -120,6 +121,9 @@ public class SearchController {
         logger.warn("Legacy encrypted id-card endpoint in use, please migrate caller");
         try {
             String decryptedIdCard = AESUtil.decryptIdCard(EncryptID, iv, userId, secretKey);
+            if (!IdCardQueryRequest.validFormat(decryptedIdCard)) {
+                return Result.fail(400, "加密身份证查询参数无效");
+            }
             List<Patient> patients = searchService.getBAHByID(decryptedIdCard);
             logger.info("Found {} records for decrypted legacy id-card", patients.size());
             return Result.success(patients);
@@ -165,7 +169,7 @@ public class SearchController {
         } catch (IllegalArgumentException e) {
             return Result.fail(400, "身份证查询链接无效或已过期，请重新查询");
         }
-        if (!ID_CARD_PATTERN.matcher(idCard).matches()) {
+        if (!IdCardQueryRequest.validFormat(idCard)) {
             return Result.fail(400, "身份证查询链接无效或已过期，请重新查询");
         }
         var cases = searchService.getArchiveCasesByID(idCard);
@@ -206,6 +210,9 @@ public class SearchController {
     @Operation(summary = "通过身份证号查询病案号（已弃用，使用POST版本）")
     @GetMapping("/getBAHByID/{idCard}")
     public Result<List<Patient>> getBAHByiDCard(@PathVariable String idCard) {
+        if (!IdCardQueryRequest.validFormat(idCard)) {
+            return Result.fail(400, "身份证号格式不正确");
+        }
         List<Patient> patients = searchService.getBAHByID(idCard);
         logger.info("Found {} records for id-card path lookup", patients.size());
         return Result.success(patients);

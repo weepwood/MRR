@@ -166,6 +166,9 @@ public class PatientController {
     @GetMapping("/idcard/{idCard}")
     public Result<List<PatientResponse>> getByIdCard(@PathVariable String idCard, HttpServletResponse response) {
         response.setHeader("Cache-Control", "private, no-store");
+        if (!IdCardQueryRequest.validFormat(idCard)) {
+            return Result.fail(400, "身份证号格式不正确");
+        }
         return Result.success(patientService.findByIdCard(idCard));
     }
 

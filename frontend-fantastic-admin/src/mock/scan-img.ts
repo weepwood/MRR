@@ -200,6 +200,7 @@ export default defineFakeRoute([
     url: '/api/v1/search/getBAHByID/:idCard',
     response: ({ params }) => {
       const idCard = String(params.idCard)
+      if (!/^\d{15}(?:\d{2}[0-9X])?$/i.test(idCard)) { return { code: 400, message: '身份证号格式不正确', data: null } }
       if (idCard === MOCK_SCAN_IMG_ID_CARD) {
         return ok(records)
       }

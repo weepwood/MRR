@@ -3,24 +3,28 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import Page from './index.vue'
 
-const { store, confirm, list, act, inspectBatch, preview, rollback } = vi.hoisted(() => ({
-  store: { current: { allowed: true, sessionEpoch: 1 } },
+const { store, confirm, list, listJobs, act, inspectBatch, preview, rollback } = vi.hoisted(() => ({
+  store: { current: { allowed: true, readClassification: true, sessionEpoch: 1 } },
   confirm: vi.fn(),
   list: vi.fn(),
+  listJobs: vi.fn(),
   act: vi.fn(),
   inspectBatch: vi.fn(),
   preview: vi.fn(),
   rollback: vi.fn(),
 }))
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => store.current }))
-vi.mock('@/utils/session', () => ({ hasPermission: () => store.current.allowed }))
+vi.mock('@/utils/session', () => ({ hasPermission: (key: string) => store.current.allowed && (key !== 'classification:read' || store.current.readClassification) }))
 vi.mock('@/ui/components/ActionDialog', () => ({ actionDialog: { confirm } }))
-vi.mock('@/api/modules/ocr-batches', () => ({ previewOcrBatch: inspectBatch, listOcrBatches: list, actOnOcrBatch: act, previewOcrRollback: preview, rollbackOcrBatchPage: rollback }))
+vi.mock('@/api/modules/ocr-batches', () => ({ previewOcrBatch: inspectBatch, listOcrBatches: list, listOcrBatchJobs: listJobs, actOnOcrBatch: act, previewOcrRollback: preview, rollbackOcrBatchPage: rollback }))
 vi.mock('../statistics/archive/components/ClassificationReview.vue', () => ({ default: {} }))
 vi.mock('@/composables/useTableActionLayout', () => ({ useTableActionLayout: () => ({ maxInlineActions: 1, actionColumnWidth: 120 }) }))
 vi.mock('element-plus', async original => ({ ...await original<typeof import('element-plus')>(), ElMessage: { error: vi.fn() } }))
 const wrappers: ReturnType<typeof shallowMount>[] = []
 interface State {
+  children: (id: string) => Promise<void>
+  batchActions: (row: typeof running) => { key: string, visible?: boolean }[]
+  childJobs: string[]
   inspect: () => Promise<void>
   validPreview: boolean
   autoAvailable: boolean
@@ -50,7 +54,7 @@ async function setup() {
 }
 beforeEach(() => {
   vi.resetAllMocks()
-  store.current = reactive({ allowed: true, sessionEpoch: 1 })
+  store.current = reactive({ allowed: true, readClassification: true, sessionEpoch: 1 })
   list.mockResolvedValue({ data: [{ ...running }] })
   preview.mockResolvedValue({ data: [{ auditId: 8, eligible: true }] })
 })
@@ -217,4 +221,23 @@ it('旧会话未结束的预览不阻塞新会话，也不释放新请求的忙�
   expect(inspectBatch).toHaveBeenCalledTimes(2)
   newDone()
   await fresh
+})
+
+it('仅持批次操作权限时不提供分类审核入口，也不读取子任务', async () => {
+  store.current.readClassification = false
+  const { vm } = await setup()
+  expect(vm.batchActions(running).find(item => item.key === 'children')?.visible).toBe(false)
+  await vm.children('a')
+  expect(listJobs).not.toHaveBeenCalled()
+})
+
+it('分类权限撤销后迟到的子任务不能恢复明细', async () => {
+  const { vm } = await setup()
+  let finish!: (value: unknown) => void
+  listJobs.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+  const pending = vm.children('a')
+  store.current.readClassification = false
+  finish({ data: ['synthetic-job'] })
+  await pending
+  expect(vm.childJobs).toEqual([])
 })

@@ -235,6 +235,7 @@ async function action(id: string, value: 'pause' | 'resume' | 'cancel') {
   })
 }
 async function children(id: string, next = false) {
+  if (!auth('classification:read')) { return }
   await attempt(async (current) => {
     const cursor = next && childBatch.value === id ? childJobs.value[childJobs.value.length - 1] || '' : ''
     const jobs = (await listOcrBatchJobs(id, cursor)).data || []
@@ -247,7 +248,7 @@ async function children(id: string, next = false) {
 const { maxInlineActions, actionColumnWidth } = useTableActionLayout(4, 2)
 function batchActions(row: OcrBatch): MrrTableAction[] {
   return [
-    { key: 'children', label: '查看明细与审核', icon: 'i-lucide:eye', placement: 'inline' },
+    { key: 'children', label: '查看明细与审核', visible: auth('classification:read'), icon: 'i-lucide:eye', placement: 'inline' },
     { key: 'pause', label: '暂停', icon: 'i-lucide:pause', visible: row.status === 'RUNNING' },
     { key: 'resume', label: '续跑', icon: 'i-lucide:play', visible: row.status === 'PAUSED' },
     { key: 'cancel', label: '取消', icon: 'i-lucide:circle-stop', tone: 'danger', visible: ['RUNNING', 'PAUSED'].includes(row.status) },

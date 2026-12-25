@@ -44,6 +44,31 @@ class OcrBatchPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @AfterEach void cleanup() {
         com.zjcxph.imgapi.integration.OcrTestDataCleanup.purge(jdbc,manager,archive,batchId);
     }
+    @Test void rejectedBatchCancellationMustNotCancelChildren() {
+        batchId=service.create(actor,new OcrBatchService.Request(first-1,last,2,UUID.randomUUID().toString(),false)).id();
+        service.dispatch();
+        String child=batches.jobs(batchId,"").getFirst();
+        jdbc.execute("CREATE FUNCTION app.test_skip_batch_status() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$");
+        try {
+            jdbc.execute("CREATE TRIGGER test_skip_batch_status BEFORE UPDATE OF status ON app.mr_ocr_batch FOR EACH ROW EXECUTE FUNCTION app.test_skip_batch_status()");
+            assertThatThrownBy(()->service.action(actor,batchId,"cancel")).isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+            assertThat(batches.batch(batchId).getStatus()).isEqualTo("RUNNING");
+            assertThat(queue.job(child).isCancelRequested()).isFalse();
+        } finally {
+            jdbc.execute("DROP TRIGGER IF EXISTS test_skip_batch_status ON app.mr_ocr_batch");
+            jdbc.execute("DROP FUNCTION app.test_skip_batch_status()");
+        }
+    }
+
+    @Test void mismatchedPlanCannotPublishSuccessfulBatch() {
+        batchId=service.create(actor,new OcrBatchService.Request(first-1,last,2,UUID.randomUUID().toString(),false)).id();
+        service.dispatch();
+        completeChildren();
+        jdbc.update("UPDATE app.mr_ocr_batch SET dispatched_count=1 WHERE id=?",batchId);
+        service.dispatch();
+        assertThat(batches.batch(batchId).getStatus()).isEqualTo("FAILED");
+    }
+
     @Test void lostCursorWriteMustAlsoRollBackChildRegistration() {
         batchId=service.create(actor,new OcrBatchService.Request(first-1,last,10,UUID.randomUUID().toString(),false)).id();
         jdbc.execute("CREATE FUNCTION app.test_skip_ocr_cursor() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$");

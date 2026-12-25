@@ -92,9 +92,9 @@ public class OcrBatchService {
             Batch batch=mapper.lock(id);
             if("cancel".equals(action)) {
                 if(!Set.of("RUNNING","PAUSED","CANCEL_REQUESTED").contains(batch.getStatus())) return;
-                mapper.status(id,"CANCEL_REQUESTED",null);mapper.cancelJobs(id);
-            } else if("pause".equals(action)&&"RUNNING".equals(batch.getStatus())) mapper.status(id,"PAUSED","USER_PAUSED");
-            else if("resume".equals(action)&&"PAUSED".equals(batch.getStatus())) mapper.status(id,"RUNNING",null);
+                updateStatus(id,"CANCEL_REQUESTED",null);mapper.cancelJobs(id);
+            } else if("pause".equals(action)&&"RUNNING".equals(batch.getStatus())) updateStatus(id,"PAUSED","USER_PAUSED");
+            else if("resume".equals(action)&&"PAUSED".equals(batch.getStatus())) updateStatus(id,"RUNNING",null);
             else throw new BusinessException(409,"批次状态不支持此操作");
         });return get(session,id);
     }
@@ -116,6 +116,10 @@ public class OcrBatchService {
             throw new DataIntegrityViolationException("OCR batch registration failures: " + registrationFailures);
         }
     }
+    private void updateStatus(String id,String status,String reason) {
+        if(mapper.status(id,status,reason)!=1) throw new BusinessException(409,"批次状态未保存，请刷新核对");
+    }
+
     private void advanceCursor(String id,int cursor,int count,boolean done) {
         if(mapper.advance(id,cursor,count,done)!=1)
             throw new DataIntegrityViolationException("OCR batch checkpoint not confirmed");
@@ -127,15 +131,15 @@ public class OcrBatchService {
         if(batch==null||!Set.of("RUNNING","CANCEL_REQUESTED").contains(batch.getStatus())) return;
         int pending=mapper.pending(id);
         // 最后一个子任务可能刚刚结束，确认无在途任务后再汇总最终计数。
-        mapper.progress(id);
+        if(mapper.progress(id)!=1) throw new BusinessException(409,"批次进度未保存");
         if("CANCEL_REQUESTED".equals(batch.getStatus())) {
-            mapper.cancelJobs(id);if(pending==0) mapper.status(id,"CANCELLED",null);return;
+            mapper.cancelJobs(id);if(pending==0) updateStatus(id,"CANCELLED",null);return;
         }
         access.require(batch.getOwnerUserId(),"record:read","ocr:run","ocr:batch-run");
         if(pending>0) return;
         if(batch.isDiscoveryDone()) {
             if(mapper.pendingAutomatic(id)>0) {mapper.reason(id,quality.enabled()?"WAITING_AUTO_APPLY":"AUTO_APPLY_DISABLED");return;}
-            mapper.status(id,mapper.outcome(id),null);return;
+            updateStatus(id,mapper.outcome(id,batch.getDispatchedCount()),null);return;
         }
         if(!guard.allowed()) {mapper.reason(id,guard.reason());return;}
         int available=100-queue.queued();if(available<=0) {mapper.reason(id,"QUEUE_FULL");return;}

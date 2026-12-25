@@ -99,6 +99,7 @@ class OcrBatchInsertTest {
         batch.setMaxPages(100);
         batch.setCursorId(0);
         batch.setUpperId(1000);
+        when(mapper.progress("batch-1")).thenReturn(1);
         when(mapper.lock("batch-1")).thenReturn(batch);
         when(mapper.pending("batch-1")).thenReturn(0);
         when(access.require(42L, "record:read", "ocr:run", "ocr:batch-run")).thenReturn(actor);

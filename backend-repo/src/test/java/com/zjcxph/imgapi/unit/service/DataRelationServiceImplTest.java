@@ -116,8 +116,8 @@ class DataRelationServiceImplTest {
 
     @Test
     void exactPatientLinkIsIndependentOfCandidateLimitAndNeverUsesAnotherArchive() {
-        when(repository.findArchive(42L)).thenReturn(Map.of("id",42L,"bah","10000001","sjh","456"));
-        var exact=Map.<String,Object>of("id",1,"archiveId","42","relationMode","ARCHIVE_ID","bah","10000001");
+        when(repository.findArchive(42L)).thenReturn(Map.of("id",42L,"bah","10000001","sjh","456","resolutionState","UNIQUE_MATCH"));
+        var exact=Map.<String,Object>of("id",1,"archiveId","42","relationMode","ARCHIVE_ID","bah","10000001","sjh","456","identityMatch",true);
         var rows=new java.util.ArrayList<Map<String,Object>>();
         for(int i=0;i<51;i++) rows.add(Map.of("id",100+i,"relationMode","LEGACY_BAH_EXACT"));
         rows.add(exact);
@@ -147,9 +147,9 @@ class DataRelationServiceImplTest {
 
     @Test
     void legacyAttributesAndFirstSampleComparisonsAreExplicitlyNonAuthoritative() {
-        when(repository.findArchive(42L)).thenReturn(Map.of("id",42L,"bah","123","patientName","Synthetic","pageCount",3));
+        when(repository.findArchive(42L)).thenReturn(Map.of("id",42L,"bah","123","patientName","Synthetic","pageCount",3,"resolutionState","UNIQUE_MATCH"));
         when(repository.relatedStatistics(42L,"123",null)).thenReturn(List.of(
-                Map.of("id",1,"bah","123","patientName","Synthetic","relationMode","ARCHIVE_ID"),
+                Map.of("id",1,"archiveId",42L,"bah","123","patientName","Synthetic","relationMode","ARCHIVE_ID"),
                 Map.of("id",2,"bah","456","patientName","Other synthetic","relationMode","ARCHIVE_ID")));
         when(repository.scanSummary(42L,"123",null)).thenReturn(Map.of("active_count",2));
         var result=service.getArchiveRelation(42L);

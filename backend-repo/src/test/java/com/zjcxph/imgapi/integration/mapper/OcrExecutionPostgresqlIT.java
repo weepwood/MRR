@@ -23,6 +23,23 @@ class OcrExecutionPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired OcrMapper mapper;
     @Autowired JdbcTemplate jdbc;
 
+    @Test void cancellationRemainsClaimableUntilPendingPagesAreSettled() {
+        Job job=job();
+        String id=job.getId();
+        mapper.insert(job);
+        mapper.insertItem(id,scan(job.getArchiveId()));
+        mapper.planned(id,1);
+        mapper.claim("first");
+        mapper.cancel(id);
+        mapper.release(id,"first");
+        assertThat(mapper.job(id).getStatus()).isEqualTo("CANCEL_REQUESTED");
+        assertThat(jdbc.queryForObject("SELECT finished_at IS NULL FROM app.mr_smart_classification_job WHERE id=?",Boolean.class,id)).isTrue();
+        assertThat(mapper.claimEligible("recovery",false).getId()).isEqualTo(id);
+        mapper.cancelItems(id);
+        mapper.release(id,"recovery");
+        assertThat(mapper.job(id).getStatus()).isEqualTo("CANCELLED");
+    }
+
     @Test void longTimeoutHasRoomForSourceReadAndInference() {
         Job current=job();
         current.setConfigSnapshot("{\"timeout\":300}");

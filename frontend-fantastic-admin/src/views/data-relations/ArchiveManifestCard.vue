@@ -285,15 +285,23 @@ async function load(mode: 'refresh' | 'start' | 'cancel' | 'resume' | 'history' 
     newest.value = response.data.latest
     if (mode !== 'version') {
       const appendHistory = mode === 'history'
-      const page = await getManifestHistory(archiveId, appendHistory ? history.value.at(-1)?.version : undefined)
+      const before = appendHistory ? history.value.at(-1)?.version : undefined
+      const page = await getManifestHistory(archiveId, before)
       if (current !== generation) {
         return
       }
-      if (page.data?.some(row => row.archiveId !== archiveId)) {
-        throw new Error('History identity mismatch')
+      if (!Array.isArray(page.data) || page.data.length > 50) {
+        throw new Error('Invalid manifest history page')
       }
-      history.value = [...(appendHistory ? history.value : []), ...(page.data ?? [])]
-      historyMore.value = (page.data?.length ?? 0) === 50
+      let previous = before ?? Number.POSITIVE_INFINITY
+      for (const row of page.data) {
+        if (row.archiveId !== archiveId || !Number.isSafeInteger(row.version) || row.version <= 0 || row.version >= previous) {
+          throw new Error('Manifest history identity or cursor mismatch')
+        }
+        previous = row.version
+      }
+      history.value = appendHistory ? [...history.value, ...page.data] : page.data
+      historyMore.value = page.data.length === 50
     }
     let observation = response.data.latest
     if (mode !== 'start' && mode !== 'cancel' && mode !== 'resume' && requestedVersion != null && requestedVersion !== observation?.version) {

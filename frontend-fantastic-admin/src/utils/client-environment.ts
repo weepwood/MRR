@@ -65,10 +65,12 @@ export interface DeviceSnapshot {
 }
 
 export interface BrowserSupport {
+  /** 未识别版本时保留访问能力，但不能据此认证。 */
+  versionUnknown?: boolean
   supported: boolean
   /** 判定所用基线的可读名称，例如 Chrome 86 */
   baselineLabel: string
-  /** 未达标时的说明；达标时为空串 */
+  /** 未达标或无法判定时的说明 */
   reason: string
 }
 
@@ -267,6 +269,7 @@ export function evaluateBrowserSupport(info: BrowserInfo): BrowserSupport {
   const parts = parseVersionParts(measured)
   if (!parts.length) {
     return {
+      versionUnknown: true,
       supported: true,
       baselineLabel: baseline.label,
       reason: `无法识别当前浏览器版本，建议使用 ${baseline.label} 及以上版本。`,

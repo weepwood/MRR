@@ -57,6 +57,21 @@ describe('archiveManifestCard', () => {
     api.getManifestIssues.mockResolvedValue({ data: [{ cursor: 1, scanId: 123 }] })
   })
 
+  it.each([51, 52, 53, 0, 1.5])('历史追加检查跨页严格递减的版本号 %i', async (version) => {
+    const latest = observation(1)
+    const first = Array.from({ length: 50 }, (_, i) => ({ ...latest, version: 101 - i }))
+    api.getLatestManifest.mockResolvedValue({ data: { enabled: true, latest } })
+    api.getManifestHistory.mockResolvedValueOnce({ data: first }).mockResolvedValueOnce({ data: [{ ...latest, version }] })
+    const wrapper = card()
+    await flushPromises()
+    const vm = wrapper.vm as any
+    await vm.load('history')
+    expect(api.getManifestHistory).toHaveBeenLastCalledWith(1, 52)
+    expect(vm.failed).toBe(version !== 51)
+    expect(vm.history).toHaveLength(version === 51 ? 51 : 0)
+    wrapper.unmount()
+  })
+
   it.each(['缺段', '异常总数错误', '已处理数错误', '更新时间变化'])('拒绝导出不一致的核验报告 %s', async (fault) => {
     const latest = { ...observation(1), snapshotCount: 3 }
     api.getLatestManifest.mockResolvedValue({ data: { enabled: true, latest } })

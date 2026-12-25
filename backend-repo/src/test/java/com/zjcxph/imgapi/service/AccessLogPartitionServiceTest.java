@@ -238,4 +238,28 @@ class AccessLogPartitionServiceTest {
         assertThatThrownBy(service::status).isInstanceOf(IllegalStateException.class);
         assertThat(meters.get("mrr.access_log.partition.copy.lag").gauge().value()).isEqualTo(-1D);
     }
+
+    @Test
+    void badCopyReceiptStopsAndNextRoundCanResume() {
+        properties.setCopyBatchSize(10);
+        when(repository.copyBatch(10)).thenReturn(Map.of("phase","READY","cursorId",12,"targetId",12),
+                batch("COPYING",1,2,11,12), batch("READY",1,1,12,12));
+        for (int i=0; i<2; i++) {
+            assertThatThrownBy(service::copyRound).isInstanceOf(IllegalStateException.class);
+            assertThat(meters.get("mrr.access_log.partition.copy.lag").gauge().value()).isEqualTo(-1D);
+            assertThat(meters.get("mrr.access_log.partition.copied.rows").counter().count()).isZero();
+        }
+        assertThat(service.copyRound()).containsEntry("copied",1L);
+    }
+
+    @Test
+    void retentionReadFailureKeepsCapacityButDoesNotImplyHold() {
+        when(repository.status()).thenReturn(Map.of("phase","READY","totalBytes",123L));
+        when(settings.retentionEnabled()).thenReturn(false).thenThrow(new IllegalStateException("offline"));
+        when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(90);
+        assertThat(service.status()).containsEntry("retentionEnabled",false).containsEntry("retentionDays",90);
+        assertThat(service.status()).containsEntry("totalBytes",123L).containsEntry("retentionEnabled",null)
+                .containsEntry("retentionDays",null);
+        verify(repository,never()).dropExpiredPartitions(any());
+    }
 }

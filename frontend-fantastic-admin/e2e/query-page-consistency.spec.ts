@@ -36,9 +36,12 @@ for (const item of pages) {
         body.data.list[0] = { ...body.data.list[0], requestUri: longUri, queryString: longQuery }
         await route.fulfill({ response, json: body })
       })
-      await page.route(/\/api\/v1\/logs\/\d+(?:\?.*)?$/, route => route.fulfill({
-        json: { code: 200, message: 'success', data: { id: 1, requestUri: longUri, queryString: longQuery } },
-      }))
+      await page.route(/\/api\/v1\/logs\/\d+(?:\?.*)?$/, async (route) => {
+        const response = await route.fetch()
+        const body = await response.json()
+        expect(String(body.data.id)).toBe(new URL(route.request().url()).pathname.split('/').at(-1))
+        await route.fulfill({ response, json: { ...body, data: { ...body.data, requestUri: longUri, queryString: longQuery } } })
+      })
       await openPage(page, item.path, theme)
       await expect(page.getByRole('heading', { level: 1, name: item.title, exact: true })).toBeVisible()
       const form = page.locator('form').first()

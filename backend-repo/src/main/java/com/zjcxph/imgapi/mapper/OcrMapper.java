@@ -115,10 +115,11 @@ public interface OcrMapper {
     @Update("""
         UPDATE app.mr_smart_classification_job j SET
           processed_count=t.done,ocr_success_count=t.success,failed_count=t.failed,
-          status=CASE WHEN cancel_requested THEN 'CANCELLED' WHEN t.pending>0 THEN 'RUNNING'
+          status=CASE WHEN cancel_requested AND t.pending>0 THEN 'CANCEL_REQUESTED'
+             WHEN cancel_requested THEN 'CANCELLED' WHEN t.pending>0 THEN 'RUNNING'
              WHEN j.planned_count<=0 OR t.done<>j.planned_count THEN 'FAILED'
              WHEN t.failed=0 THEN 'SUCCESS' WHEN t.success>0 THEN 'PARTIAL_SUCCESS' ELSE 'FAILED' END,
-          finished_at=CASE WHEN t.pending=0 OR cancel_requested THEN NOW() ELSE NULL END,
+          finished_at=CASE WHEN t.pending=0 THEN NOW() ELSE NULL END,
           lease_token=NULL,lease_until=NULL,updated_at=NOW()
         FROM (SELECT COUNT(*) FILTER(WHERE status NOT IN ('PENDING','PROCESSING')) AS done,
               COUNT(*) FILTER(WHERE ocr_status IN ('SUCCEEDED','LOW_CONFIDENCE')) AS success,

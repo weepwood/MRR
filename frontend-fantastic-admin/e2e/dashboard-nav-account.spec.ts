@@ -53,13 +53,19 @@ for (const [palette, theme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'lig
         await expect(card(id).locator('.dashboard-widget__content')).toHaveCount(0)
       }
       if (width > 760) {
-        const headerHeight = await page.locator('.dashboard-header').evaluate(el => el.getBoundingClientRect().height)
-        const rows = await page.locator('.dashboard-grid').evaluate(el => getComputedStyle(el).gridTemplateRows.split(' ').map(Number.parseFloat))
-        expect(Math.max(...rows) - Math.min(...rows)).toBeLessThanOrEqual(1)
-        const heights = await page.locator('.dashboard-widget:not(.is-action)').evaluateAll(els => els.map(el => el.getBoundingClientRect().height))
-        expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(1)
-        // 首页默认网格单行卡片与顶部页头卡片等高。
-        expect(heights.every(height => Math.abs(height - headerHeight) <= 1)).toBe(true)
+        // 窗口改变后等 ResizeObserver 同步行高，在同一帧检查网格、卡片与页头。
+        await expect.poll(() => page.evaluate(() => {
+          const header = document.querySelector('.dashboard-header')!.getBoundingClientRect().height
+          const grid = document.querySelector('.dashboard-grid')!
+          const rows = getComputedStyle(grid).gridTemplateRows.split(' ').map(Number.parseFloat)
+          const cards = Array.from(document.querySelectorAll('.dashboard-widget:not(.is-action)'), el => el.getBoundingClientRect().height)
+          if (!cards.length || !rows.length || header <= 0) { return Number.POSITIVE_INFINITY }
+          return Math.max(
+            Math.max(...rows) - Math.min(...rows),
+            Math.max(...cards) - Math.min(...cards),
+            ...cards.map(height => Math.abs(height - header)),
+          )
+        })).toBeLessThanOrEqual(1)
       }
       await page.screenshot({ path: info.outputPath(`home-${width}.png`), fullPage: true })
     }

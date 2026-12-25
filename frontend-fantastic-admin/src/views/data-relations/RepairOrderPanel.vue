@@ -107,8 +107,35 @@ function evidenceLabel(event: RepairEvent) {
 const auditFailed = ref(false)
 const auditMore = ref(false)
 let auditAppend = false
+interface WriteReceipt {
+  order: RepairOrder
+  requestId?: string
+  actorId: number
+}
+const receipt = ref<WriteReceipt>()
+const auditMismatch = computed(() => !auditBusy.value && !auditFailed.value && !auditMore.value
+  && events.value.length > 0 && events.value.at(-1)?.action !== selected.value?.status)
+
+function sameOrder(left: RepairOrder, right: RepairOrder) {
+  return left.id === right.id && left.targetArchiveId === right.targetArchiveId && left.issueId === right.issueId
+    && left.scanId === right.scanId && left.entityType === right.entityType && left.entityId === right.entityId
+    && left.proposedBy === right.proposedBy && left.censusJobId === right.censusJobId
+    && left.censusReviewEventId === right.censusReviewEventId && left.reopenedFrom === right.reopenedFrom
+}
+
+function validEvent(event: RepairEvent, row: RepairOrder) {
+  if (event.orderId !== row.id || !Number.isSafeInteger(event.actorId) || event.actorId <= 0
+    || typeof event.action !== 'string' || !Object.hasOwn(labels, event.action)
+    || typeof event.createdAt !== 'string' || !Number.isFinite(Date.parse(event.createdAt))) {
+    return false
+  }
+  const before = ['VERIFIED', 'COMPENSATED'].includes(event.action) ? row.targetArchiveId : null
+  const after = ['APPLIED', 'VERIFIED'].includes(event.action) ? row.targetArchiveId : null
+  return event.beforeArchiveId === before && event.afterArchiveId === after
+}
 
 function clearAudit() {
+  receipt.value = undefined
   originOpen.value = false
   auditGeneration++
   selected.value = null
@@ -140,7 +167,7 @@ function orderStatusLabel(row: RepairOrder) {
 }
 
 function actions(row: RepairOrder): RepairAction[] {
-  if (!authorized.value || !enabled.value || !actor.value || !isLegacyRepair(row)) {
+  if (!authorized.value || !enabled.value || !actor.value || !isLegacyRepair(row) || (selected.value?.id === row.id && auditMismatch.value)) {
     return []
   }
   if (blocks.value[row.id] && ['PROPOSED', 'APPROVED'].includes(row.status)) {
@@ -174,7 +201,7 @@ function clear() {
   more.value = false
 }
 
-async function load(append = false, focus?: number) {
+async function load(append = false, focus?: number, write?: WriteReceipt) {
   if (!authorized.value || busy.value) {
     return
   }
@@ -187,6 +214,7 @@ async function load(append = false, focus?: number) {
     more.value = false
     enabled.value = false
     clearAudit()
+    receipt.value = write
   }
   try {
     const { data } = await listRepairOrders({ archiveId: props.archiveId, issueId: props.issueId, before })
@@ -197,14 +225,14 @@ async function load(append = false, focus?: number) {
       || !Number.isSafeInteger(data.actorId) || data.actorId <= 0 || typeof data.enabled !== 'boolean') {
       throw new Error('Invalid repair response')
     }
-    if (append && actor.value !== data.actorId) {
+    if ((append && actor.value !== data.actorId) || (write && write.actorId !== data.actorId)) {
       clear()
       failed.value = true
       return
     }
     let cursor = before
     for (const row of data.orders) {
-      if (!Number.isSafeInteger(row.id) || row.id <= 0 || (cursor !== undefined && row.id >= cursor)) {
+      if (!Number.isSafeInteger(row.id) || row.id <= 0 || !Number.isSafeInteger(row.targetArchiveId) || row.targetArchiveId <= 0 || (cursor !== undefined && row.id >= cursor)) {
         throw new Error('Invalid repair cursor')
       }
       cursor = row.id
@@ -219,7 +247,7 @@ async function load(append = false, focus?: number) {
       // The updated order may be outside the first page. Keep its detail separate from the cursor.
       const row = orders.value.find(item => item.id === focus) ?? (await getRepairOrder(focus)).data
       if (current !== generation) { return }
-      if (row?.id !== focus || (props.archiveId !== undefined && row.targetArchiveId !== props.archiveId)) {
+      if (row?.id !== focus || (write && !sameOrder(write.order, row)) || (props.archiveId !== undefined && row.targetArchiveId !== props.archiveId)) {
         throw new Error('Invalid repair detail')
       }
       void readEvents(row)
@@ -242,6 +270,7 @@ async function load(append = false, focus?: number) {
 async function readEvents(row: RepairOrder, append = false) {
   if (!authorized.value) { return }
   if (append && (auditBusy.value || selected.value?.id !== row.id || !auditMore.value)) { return }
+  if (receipt.value?.order.id !== row.id) { receipt.value = undefined }
   const current = ++auditGeneration
   const after = append ? events.value.at(-1)?.id ?? 0 : 0
   if (!append) {
@@ -259,7 +288,7 @@ async function readEvents(row: RepairOrder, append = false) {
     if (!Array.isArray(data) || data.length > 100) { throw new Error('Invalid audit page') }
     let cursor = after
     for (const event of data) {
-      if (!Number.isSafeInteger(event.id) || event.id <= cursor) { throw new Error('Invalid audit cursor') }
+      if (!Number.isSafeInteger(event.id) || event.id <= cursor || !validEvent(event, row)) { throw new Error('Invalid audit cursor') }
       cursor = event.id
     }
     events.value = [...events.value, ...data]
@@ -334,11 +363,16 @@ async function change(action: RepairAction | 'propose', row?: RepairOrder) {
     }
     const updated = result.data
     if (!updated || !Number.isSafeInteger(updated.id) || updated.id <= 0 || updated.status !== expectedStatus[action]
-      || (action === 'propose' ? updated.issueId !== issue : updated.id !== row?.id)) {
+      || (action === 'propose' ? updated.issueId !== issue : !row || !sameOrder(updated, row))) {
       throw new Error('Unexpected repair transition')
     }
     busy.value = false
-    await load(false, updated.id)
+    const trace = result.meta?.requestId
+    await load(false, updated.id, {
+      order: updated,
+      actorId: actor.value,
+      requestId: typeof trace === 'string' && /^[0-9a-f]{16}$/.test(trace) ? trace : undefined,
+    })
   }
   catch (error) {
     if (current === generation) {
@@ -373,6 +407,9 @@ onBeforeUnmount(clear)
         {{ recurrence ? '重新提交工单' : '提交工单' }}
       </el-button>
     </template>
+    <p v-if="failed && receipt && !selected" role="alert" class="repair-audit-note">
+      工单 #{{ receipt.order.id }} 已收到写入回执，刷新未完成，请先核对结果，勿重复提交。请求号 {{ receipt.requestId || '未取得' }}
+    </p>
     <AppError v-if="failed" message="工单读取或操作失败，请刷新核对实际状态" @retry="load()" />
     <el-alert v-if="!enabled" title="修复写入不可用，现有工单仅供查看" type="info" :closable="false" />
     <el-table v-if="orders.length" :data="orders" row-key="id" highlight-current-row @row-click="select">
@@ -431,6 +468,15 @@ onBeforeUnmount(clear)
         <h3>工单 #{{ selected.id }} · 事务审计</h3>
         <MrrStatusTag :tone="repairStatusTone(selected.status)" :label="orderStatusLabel(selected)" />
       </div>
+      <p v-if="receipt" class="repair-audit-note">
+        本次写入回执 · {{ orderStatusLabel(receipt.order) }} · 请求号 {{ receipt.requestId || '未取得' }}
+      </p>
+      <p class="repair-audit-note">
+        工单事件未单独保存请求号和人工操作原因。按事件编号核对访问日志，日志缺失或到期时可能无法追溯请求。
+      </p>
+      <p v-if="auditMismatch" role="alert">
+        工单状态与最后事件不一致，请刷新并核实操作结果。
+      </p>
       <p v-if="selected.status === 'APPLIED'" role="status">
         待复验。关联已写入，请{{ selected.entityType === 'mr_patient' ? '通过患者专用流程' : '使用复验操作' }}核对当前记录与审批依据。
       </p>

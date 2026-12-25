@@ -14,12 +14,12 @@ test('修复工单必须显式确认，审批执行复验和审计按服务器�
       const action = url.pathname.split('/').at(-1)!
       changes.push(action)
       status = ({ approve: 'APPROVED', apply: 'APPLIED', verify: 'VERIFIED' } as Record<string, string>)[action] || status
-      await route.fulfill({ json: { code: 200, data: order() } })
+      await route.fulfill({ json: { code: 200, meta: { requestId: '0123456789abcdef' }, data: order() } })
       return
     }
     if (url.pathname.endsWith('/events')) {
       const events = ['PROPOSED', ...changes.map(action => ({ approve: 'APPROVED', apply: 'APPLIED', verify: 'VERIFIED' } as Record<string, string>)[action])]
-      await route.fulfill({ json: { code: 200, data: events.map((action, i) => ({ id: i + 1, actorId: i ? 12 : 11, action, beforeArchiveId: action === 'VERIFIED' ? 2 : null, afterArchiveId: ['APPLIED', 'VERIFIED'].includes(action) ? 2 : null, createdAt: '2026-07-21T00:00:00Z' })) } })
+      await route.fulfill({ json: { code: 200, data: events.map((action, i) => ({ id: i + 1, orderId: 901, actorId: i ? 12 : 11, action, beforeArchiveId: action === 'VERIFIED' ? 2 : null, afterArchiveId: ['APPLIED', 'VERIFIED'].includes(action) ? 2 : null, createdAt: '2026-07-21T00:00:00Z' })) } })
       return
     }
     await route.fulfill({ json: { code: 200, data: { enabled: true, actorId: 12, orders: [order()], compensationHints: { 901: 'RELINK' } } } })
@@ -44,6 +44,8 @@ test('修复工单必须显式确认，审批执行复验和审计按服务器�
     await expect(pane.locator(`.el-table .mrr-status-tag--${tone}`).filter({ hasText: target })).toBeVisible()
     await expect(pane.getByRole('region', { name: '工单事务审计' }).locator(`.mrr-status-tag--${tone}`).filter({ hasText: target })).toBeVisible()
   }
+  await expect(pane.getByText(/本次写入回执.*0123456789abcdef/)).toBeVisible()
+  await expect(pane.getByText(/工单状态与最后事件不一致/)).toHaveCount(0)
   expect(changes).toEqual(['approve', 'apply', 'verify'])
   await expect(pane.getByRole('heading', { name: '工单 #901 · 事务审计' })).toBeVisible()
   await expect(pane.getByRole('region', { name: '最近已加载关联证据' })).toContainText('复验时关联观察')
@@ -68,7 +70,7 @@ test('第二页取消后单独核实工单，保留首页分页游标并展示�
       data = { ...row, status: 'CANCELLED' }
     }
     else if (url.pathname.endsWith('/2/events')) {
-      data = [{ id: 88, actorId: 12, action: 'CANCELLED', beforeArchiveId: null, afterArchiveId: null, createdAt: '2026-12-24T09:00:00Z' }]
+      data = [{ id: 88, orderId: 2, actorId: 12, action: 'CANCELLED', beforeArchiveId: null, afterArchiveId: null, createdAt: '2026-12-24T09:00:00Z' }]
     }
     else if (url.pathname.endsWith('/2')) {
       data = { ...row, status: 'CANCELLED' }

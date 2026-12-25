@@ -213,8 +213,8 @@ export function buildLoginEnvironmentView(
   }
   clientItems.push({
     label: '浏览器兼容性',
-    value: support.supported ? `满足基线（${support.baselineLabel}）` : `低于基线（${support.baselineLabel}）`,
-    tone: support.supported ? 'ok' : 'warn',
+    value: support.versionUnknown ? '无法识别版本，需现场核验' : support.supported ? `满足基线（${support.baselineLabel}）` : `低于基线（${support.baselineLabel}）`,
+    tone: support.supported && !support.versionUnknown ? 'ok' : 'warn',
   })
 
   const groups: EnvironmentGroup[] = [
@@ -235,7 +235,7 @@ export function buildLoginEnvironmentView(
     reportLines.push('')
     reportLines.push(`User-Agent：${userAgent}`)
   }
-  if (!support.supported && support.reason) {
+  if (support.reason) {
     reportLines.push('')
     reportLines.push(`提示：${support.reason}`)
   }

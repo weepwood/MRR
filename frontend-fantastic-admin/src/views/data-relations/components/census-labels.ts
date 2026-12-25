@@ -19,8 +19,8 @@ export const censusLabels: Record<string, string> = {
   NOT_CHECKED: '未检查',
   BAH_MATCH_OBSERVED: '病案号匹配',
   NO_BAH_MATCH_OBSERVED: '未发现病案号匹配',
-  LINKED_ACTIVE_OBSERVED: '存在有效关联影像',
-  NO_LINKED_ACTIVE_OBSERVED: '未发现有效关联影像',
+  LINKED_ACTIVE_OBSERVED: '有在用扫描外键，编号未核实',
+  NO_LINKED_ACTIVE_OBSERVED: '未见在用扫描外键',
   ACTIVITY_UNKNOWN: '有效状态未知',
   UNLINKED: '未关联',
   ORPHAN: '孤立关联',
@@ -56,7 +56,7 @@ export const shelfFilters: Record<string, string> = {
   RELATION_CONFLICT: '关联冲突',
   UNLINKED: '未关联候选',
   LIMIT_REACHED: '达到检查上限',
-  SCAN_NO_LINKED_ACTIVE: '未发现有效关联影像',
+  SCAN_NO_LINKED_ACTIVE: '未见在用扫描外键',
   BOX_EXCEPTION: '装箱异常',
 }
 export const linkFilters = ['ACTIVITY_UNKNOWN', 'UNLINKED', 'ORPHAN', 'LINKED_WRONG_TARGET', 'LINKED_CODE_CONFLICT', 'LINKED_UNVERIFIED']

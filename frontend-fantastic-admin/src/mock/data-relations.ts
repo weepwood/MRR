@@ -163,7 +163,7 @@ export default defineFakeRoute([
       // This fixture has no authoritative patient foreign-key field. Never infer one from shared IDs.
       const patients = demoRecords.patients.filter(p => key(p.bah) === key(archive.bah)).slice(0, 51).map(p => ({ id: p.id, name: p.name, bah: p.bah, department: p.department, archiveId: null, relationMode: 'DEMO_BAH_SAMPLE' }))
       return demoOk({
-        archive,
+        archive: { ...archive, resolutionState: archive.sjh && archives().filter(a => key(a.sjh) === key(archive.sjh)).length === 1 ? 'UNIQUE_MATCH' : 'REVIEW_REQUIRED' },
         statistics,
         patients: patients.slice(0, 50),
         patientRelation: { state: 'UNLINKED', patient: null, candidateTruncated: patients.length > 50 },
@@ -259,7 +259,7 @@ export default defineFakeRoute([
   {
     url: '/api/v1/system/data-quality/repair-orders/:id/events',
     response: ({ params, query }) => Number(params.id) === 1
-      ? demoOk(Number(query?.after ?? 0) < 1 ? [{ id: 1, actorId: 2, action: 'PROPOSED', beforeArchiveId: null, afterArchiveId: null, createdAt: hoursAgo(2) }] : [])
+      ? demoOk(Number(query?.after ?? 0) < 1 ? [{ id: 1, orderId: 1, actorId: 2, action: 'PROPOSED', beforeArchiveId: null, afterArchiveId: null, createdAt: hoursAgo(2) }] : [])
       : demoError(404, '演示工单不存在'),
   },
   {

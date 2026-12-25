@@ -105,6 +105,7 @@ class ArchiveGovernancePostgresqlIT extends PostgresqlIntegrationTestSupport {
         db.update("insert into app.mr_patient(bah,idcard,archive_id) values('7673','SYN_CASE_B',?)", a);
         assertThat(m1("7672", null)).isEqualTo("UNIQUE_MATCH");
         assertThat(state(a)).isEqualTo("REVIEW_REQUIRED");
+        assertThat(((Map<?,?>)workbench.getArchiveRelation(a).get("patientRelation")).get("patient")).isNull();
         assertThat(search.getArchiveCasesByID("SYN_CASE_B").getFirst().getRelationState()).isEqualTo("REVIEW_REQUIRED");
         assertThat(search.getPatientByArchive(a,"7672", null).state()).isEqualTo("REVIEW_REQUIRED");
     }

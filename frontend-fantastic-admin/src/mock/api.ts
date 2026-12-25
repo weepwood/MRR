@@ -68,6 +68,7 @@ const logs = Array.from({ length: 72 }, (_, index) => {
 
   return {
     id: index + 1,
+    requestId: (index + 1).toString(16).padStart(16, '0'),
     username: baseUsers[index % baseUsers.length].username,
     clientIp: `10.10.${Math.floor(index / 20)}.${20 + index % 20}`,
     requestUri: action === 'TYPE_CHANGE'
@@ -285,7 +286,11 @@ function filterLogs(query: Record<string, QueryValue>, onlyAudit = false) {
     const start = String(firstQuery(query.startTime) ?? '').replace('T', ' ')
     const end = String(firstQuery(query.endTime) ?? '').replace('T', ' ')
     if ((start && item.accessTime < start) || (end && item.accessTime > end)) { return false }
-    if (keyword && ![
+    if (!onlyAudit && /^request-id:[a-f0-9]{16}$/.test(keyword)) {
+      if (item.requestId !== keyword.slice(11)) { return false }
+    }
+    else if (keyword && ![
+      item.requestId,
       item.username,
       item.clientIp,
       item.requestUri,
@@ -723,7 +728,9 @@ export default defineFakeRoute([
   },
   {
     url: '/api/v1/patients/idcard/:idCard',
-    response: ({ params }) => ok(patients.filter(item => item.idCard === String(params.idCard))),
+    response: ({ params }) => /^\d{15}(?:\d{2}[0-9X])?$/i.test(String(params.idCard))
+      ? ok(patients.filter(item => item.idCard === String(params.idCard)))
+      : { code: 400, message: '身份证号格式不正确', data: null },
   },
   {
     url: '/api/v1/logs/search',

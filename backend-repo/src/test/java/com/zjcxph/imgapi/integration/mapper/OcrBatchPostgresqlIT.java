@@ -44,6 +44,14 @@ class OcrBatchPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @AfterEach void cleanup() {
         com.zjcxph.imgapi.integration.OcrTestDataCleanup.purge(jdbc,manager,archive,batchId);
     }
+    @Test void staleSuccessWithMissingProgressFailsBatch() {
+        batchId=service.create(actor,new OcrBatchService.Request(first-1,last,2,UUID.randomUUID().toString(),false)).id();
+        service.dispatch();
+        jdbc.update("UPDATE app.mr_smart_classification_job SET status='SUCCESS',processed_count=1,ocr_success_count=1 WHERE batch_id=?",batchId);
+        service.dispatch();
+        assertThat(batches.batch(batchId).getStatus()).isEqualTo("FAILED");
+    }
+
     @Test void rejectedBatchCancellationMustNotCancelChildren() {
         batchId=service.create(actor,new OcrBatchService.Request(first-1,last,2,UUID.randomUUID().toString(),false)).id();
         service.dispatch();

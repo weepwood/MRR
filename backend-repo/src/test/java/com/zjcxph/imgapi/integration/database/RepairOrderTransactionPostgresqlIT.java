@@ -52,6 +52,7 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
 
     static class TestJdbc extends JdbcTemplate {
         boolean failAudit;
+        String drift;
         String failReviewAction;
         TestJdbc(DataSource source) { super(source); }
         @Override public <T> T queryForObject(String sql,Class<T> type,Object... args) {
@@ -59,7 +60,12 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
                 throw new IllegalStateException("synthetic audit failure");
             if (failReviewAction!=null && sql.contains("INSERT INTO app.mrr_data_quality_repair_event") && failReviewAction.equals(args[2]))
                 throw new IllegalStateException("synthetic review audit failure");
-            return super.queryForObject(sql,type,args);
+            T result = super.queryForObject(sql,type,args);
+            if (drift != null && sql.contains("INSERT INTO app.mrr_data_quality_repair_event")) {
+                if ("event".equals(drift)) update("UPDATE app.mrr_data_quality_repair_event SET actor_id=99 WHERE id=?", result);
+                else update("UPDATE app.mrr_data_quality_repair_order SET status='APPROVED' WHERE id=?", args[0]);
+            }
+            return result;
         }
     }
 
@@ -410,6 +416,7 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
                 assertThat(log.get("audit_description")).isNull();
             } else {
                 var event = service.events(result.id(),0).getLast();
+                assertThat(event.orderId()).isEqualTo(result.id());
                 assertThat(event.actorId()).isEqualTo(actor);
                 assertThat(event.action()).isEqualTo(result.status());
                 assertThat(log.get("audit_action")).isEqualTo("REPAIR_EVENT");
@@ -472,6 +479,19 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
             assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,scan)).isNull();
             assertThat(service.get(id).status()).isEqualTo("APPROVED");
             assertThat(service.events(id,0)).hasSize(2);
+            for (String drift : java.util.List.of("event", "status")) {
+                jdbc.drift = drift;
+                try {
+                    assertThatThrownBy(() -> observed(id+"/apply",12,()->service.apply(id,12)))
+                            .hasMessageContaining("工单审计");
+                } finally {
+                    jdbc.drift = null;
+                }
+                assertThat(service.get(id).status()).isEqualTo("APPROVED");
+                assertThat(service.events(id,0)).hasSize(2);
+                assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,scan)).isNull();
+                assertThat(scanCache.get(scan, String.class)).isEqualTo("unlinked");
+            }
             var contenders=java.util.concurrent.Executors.newFixedThreadPool(2);
             var gate=new java.util.concurrent.CountDownLatch(1);
             try {
@@ -498,7 +518,7 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
             assertThat(scanCache.get(scan, String.class)).isEqualTo("linked");
             duplicate=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES (?) RETURNING id",Long.class,bah);
             assertThat(observed(id+"/compensate",12,()->service.compensate(id,12)).status()).isEqualTo("COMPENSATED");
-            assertThat(requestIds).hasSize(12);
+            assertThat(requestIds).hasSize(14);
             assertThat(scanCache.get(scan)).isNull();
             assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,scan)).isNull();
         } finally {

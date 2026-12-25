@@ -78,7 +78,7 @@ public class DataQualityRepairOrderService {
 
     public record Workbench(boolean enabled, long actorId, List<Order> orders, Map<String,String> compensationHints,
                             Map<String,String> transitionBlocks) {}
-    public record Event(long id,long actorId,String action,Long beforeArchiveId,Long afterArchiveId,String createdAt) {}
+    public record Event(long id,long orderId,long actorId,String action,Long beforeArchiveId,Long afterArchiveId,String createdAt) {}
 
     @Transactional(readOnly = true, timeout = 5)
     public Workbench list(Long archiveId, Long issueId, Long before, long actor) {
@@ -124,10 +124,10 @@ public class DataQualityRepairOrderService {
     public List<Event> events(long id, long after) {
         get(id);
         return jdbc.query("""
-                SELECT id,actor_id,action,before_archive_id,after_archive_id,created_at::text
+                SELECT id,actor_id,action,before_archive_id,after_archive_id,created_at::text,order_id
                 FROM app.mrr_data_quality_repair_event WHERE order_id=? AND id>?
                 ORDER BY id LIMIT 100
-                """,(rs,n)->new Event(rs.getLong(1),rs.getLong(2),rs.getString(3),
+                """,(rs,n)->new Event(rs.getLong(1),rs.getLong(7),rs.getLong(2),rs.getString(3),
                 rs.getObject(4,Long.class),rs.getObject(5,Long.class),rs.getString(6)),id,Math.max(0,after));
     }
 
@@ -821,6 +821,21 @@ public class DataQualityRepairOrderService {
             throw conflict("工单审计写入未确认");
         }
         if (eventId == null || eventId <= 0) throw conflict("工单审计写入未确认");
+        // Re-read by primary key after statement triggers, before publishing the request association.
+        boolean consistent = Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM app.mrr_data_quality_repair_event e
+                    JOIN app.mrr_data_quality_repair_order o ON o.id=e.order_id
+                    WHERE e.id=? AND e.order_id=? AND e.actor_id=? AND e.action=? AND o.status=e.action
+                      AND e.before_archive_id IS NOT DISTINCT FROM ?::bigint
+                      AND e.after_archive_id IS NOT DISTINCT FROM ?::bigint
+                      AND (e.before_archive_id IS NULL OR e.before_archive_id=o.target_archive_id)
+                      AND (e.after_archive_id IS NULL OR e.after_archive_id=o.target_archive_id)
+                      AND (e.action <> 'PROPOSED' OR e.actor_id=o.proposed_by)
+                      AND (e.action NOT IN ('APPROVED','APPLIED') OR e.actor_id=o.approved_by)
+                )
+                """, Boolean.class, eventId, id, actor, action, before, after));
+        if (!consistent) throw conflict("工单审计与状态不一致，操作已回滚");
         com.zjcxph.imgapi.audit.RepairEventAudit.linkAfterCommit(eventId, action);
     }
 

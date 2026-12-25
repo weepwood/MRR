@@ -138,7 +138,7 @@ public class LogController {
         StreamingResponseBody body = outputStream -> {
             try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(outputStream, StandardCharsets.UTF_8))) {
                 writer.write('\ufeff');
-                writer.write("id,username,client_ip,request_uri,method,user_agent,access_time,query_string,request_body,response_status,execute_time,referer");
+                writer.write("id,username,client_ip,request_uri,method,user_agent,access_time,query_string,request_body,response_status,execute_time,referer,request_id,repair_events");
                 writer.newLine();
 
                 logService.streamOlderThan(cutoff, log -> {
@@ -370,6 +370,27 @@ public class LogController {
         return value == null || value.isBlank();
     }
 
+    private static final java.util.regex.Pattern REQUEST_ID = java.util.regex.Pattern.compile("[0-9a-f]{16}");
+    private static final java.util.regex.Pattern REPAIR_EVENT = java.util.regex.Pattern.compile(
+            "(?:PROPOSED|APPROVED|APPLIED|VERIFIED|CANCELLED|COMPENSATED|SUPERSEDED) #([1-9][0-9]{0,18})");
+
+    // The retention cursor projects only REPAIR_EVENT descriptions. Never export free text here.
+    private static String repairEvidence(String value) {
+        if (value == null || value.length() > 100) return "";
+        String[] events = value.split(", ", -1);
+        if (events.length > 2) return "";
+        for (String event : events) {
+            var m = REPAIR_EVENT.matcher(event);
+            if (!m.matches()) return "";
+            try {
+                Long.parseLong(m.group(1));
+            } catch (NumberFormatException invalid) {
+                return "";
+            }
+        }
+        return value;
+    }
+
     private String toCsvRow(Log log) {
         return String.join(",",
                 csvCell(log.getId()),
@@ -383,7 +404,9 @@ public class LogController {
                 csvCell(log.getRequestBody()),
                 csvCell(log.getResponseStatus()),
                 csvCell(log.getExecuteTime()),
-                csvCell(log.getReferer())
+                csvCell(log.getReferer()),
+                csvCell(log.getRequestId() != null && REQUEST_ID.matcher(log.getRequestId()).matches() ? log.getRequestId() : ""),
+                csvCell(repairEvidence(log.getAuditDescription()))
         );
     }
 

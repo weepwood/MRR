@@ -351,3 +351,35 @@ test('分区页签独立吸顶，切换分区不整页跳动', async ({ page }) 
   await expect.poll(() => bar.evaluate(el => Math.round(el.getBoundingClientRect().top))).toBe(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
+
+test('病案资料逐行显示三表编号核对，歧义主档不提供按上架号跳转', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  const codes = { bah: '26070000', sjh: '90000001' }
+  await page.route('**/api/v1/system/data-relations/archives/1', route => route.fulfill({
+    json: { code: 200, data: {
+      archive: { id: 1, ...codes, resolutionState: 'AMBIGUOUS' },
+      statistics: [
+        { id: 11, archiveId: 1, ...codes, identityState: 'REVIEW_REQUIRED' },
+        { id: 12, archiveId: 1, ...codes, sjh: '090000002', identityState: 'CODE_CONFLICT' },
+      ],
+      boxes: [{ id: 21, archiveId: 1, ...codes, identityState: 'REVIEW_REQUIRED' }],
+      scanSamples: [{ id: 31, archiveId: 1, ...codes, bah: '26070001', identityState: 'CODE_CONFLICT', uploadFlag: 0 }],
+      scanSummary: {},
+      comparisons: [],
+      patients: [],
+      warnings: ['主档编号未能唯一确认'],
+    } },
+  }))
+  await page.goto('/archive-workbench')
+  const search = page.getByRole('textbox', { name: '病案查询值' })
+  await search.fill(codes.bah)
+  await search.press('Enter')
+  await expect(page.getByRole('region', { name: '病案核对提醒' })).toContainText('主档编号未能唯一确认')
+  await expect(page.getByRole('link', { name: '浏览影像' })).toHaveCount(0)
+  await page.getByRole('navigation', { name: '病案详情分区' }).getByRole('button', { name: '病案资料' }).press('Enter')
+  const records = page.getByRole('region', { name: '关联记录分区' })
+  for (const [tab, state, code] of [['统计记录 (2)', '编号冲突', '090000002'], ['装箱记录 (1)', '待核实', codes.sjh], ['扫描样本 (1)', '编号冲突', '已删除']]) {
+    await records.getByRole('tab', { name: tab }).click()
+    await expect(records.locator('tr:visible').filter({ hasText: state })).toContainText(code)
+  }
+})

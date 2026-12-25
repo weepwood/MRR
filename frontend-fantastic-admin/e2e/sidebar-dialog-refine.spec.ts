@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { settleGeometry } from './helpers/settled-geometry'
 
 for (const [palette, theme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'light'], ['gr8r', 'dark']] as const) {
   test(`${palette}/${theme} 侧栏等高与个人设置弹窗`, async ({ page }, info) => {
@@ -40,6 +41,7 @@ for (const [palette, theme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'lig
       await inputs.nth(1).fill('New-Synthetic-456')
       await inputs.nth(2).fill('New-Synthetic-456')
       await expect(messages).toHaveCount(0)
+      await settleGeometry(dialog)
       const baseline = await geometry()
       for (let i = 0; i < 3; i++) { await inputs.nth(i).fill('') }
       await save.click()

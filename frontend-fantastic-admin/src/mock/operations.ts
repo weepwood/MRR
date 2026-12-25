@@ -110,6 +110,8 @@ export default defineFakeRoute([
     response: () => demoOk({
       phase: 'COPYING',
       partitionCount: 4,
+      retentionEnabled: false,
+      retentionDays: 90,
       defaultPartitionHasRows: false,
       totalBytes: 402653184,
       ordinaryBytes: 268435456,

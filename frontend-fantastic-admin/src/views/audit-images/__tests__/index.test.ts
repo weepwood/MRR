@@ -267,3 +267,32 @@ it('重新查询后丢弃旧导出，拒绝按空值或纯遮盖标记导出', a
   }
   finally { vi.unstubAllGlobals(); click.mockRestore(); wrapper.unmount() }
 })
+
+it.each(['detail', 'export'])('%s 被服务端拒绝时撤下列表和统计并忽略迟到统计', async (source) => {
+  Object.assign(session.store!, { token: 'demo-token', isSessionVerified: true, permissions: ['log:read'] })
+  const row = { id: 1, requestId: 'synthetic' }
+  api.searchImageAuditLogs.mockResolvedValue({ data: { list: [row], total: 1 } })
+  api.getImageAuditAnalytics.mockResolvedValue({ data: { totalAccesses: 1 } })
+  const wrapper = mount(AuditImagesPage, { global: { stubs } })
+  await flushPromises()
+  const state = (wrapper.vm as any).$.setupState
+  expect(state.list).toHaveLength(1)
+  let finish!: (value: unknown) => void
+  api.getImageAuditAnalytics.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+  const pending = state.loadAnalytics()
+  if (source === 'detail') {
+    api.getLogById.mockRejectedValueOnce({ response: { status: 403 } })
+    await state.openDetail(row)
+  }
+  else {
+    api.exportImageAuditLogs.mockRejectedValueOnce({ code: 401 })
+    await state.exportAudit('all')
+  }
+  finish({ data: { totalAccesses: 8 } })
+  await pending
+  expect(state.list).toEqual([])
+  expect(state.analytics.totalAccesses).toBe(0)
+  expect(state.detailVisible).toBe(false)
+  expect(state.exportLoading).toBe(false)
+  wrapper.unmount()
+})

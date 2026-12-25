@@ -682,6 +682,44 @@ describe('dataRelationWorkbenchPage', () => {
     wrapper.unmount()
   })
 
+  it('详情请求被拒后立即清除查询值、候选、已选病案和旧预览', async () => {
+    const wrapper = mountPage(true)
+    const vm = wrapper.vm as any
+    vm.searchValue = '007777'
+    apiMocks.searchDataRelationArchives.mockResolvedValueOnce({ data: [{ id: 7, matchType: 'EXACT', patientName: '合成候选' }] })
+    apiMocks.getArchiveRelationDetail.mockRejectedValueOnce({ response: { status: 403 } })
+    await vm.searchArchives()
+    await flushPromises()
+    expect(vm.searchValue).toBe('')
+    expect(vm.searchResults).toEqual([])
+    expect(vm.selectedArchive).toBeNull()
+    expect(vm.relationDetail).toBeNull()
+    expect(wrapper.text()).not.toContain('合成候选')
+    wrapper.unmount()
+  })
+
+  it.each([['AMBIGUOUS', '007777', null], ['UNIQUE_MATCH', '007778', null], ['UNIQUE_MATCH', '007777', '007777']])('影像跳转同时校验主档解析和本次上架号 %s %s', async (resolutionState, sjh, expected) => {
+    const wrapper = mountPage(true)
+    const vm = wrapper.vm as any
+    const row = { id: 7, bah: '10000007', sjh: '007777', matchType: 'EXACT' }
+    apiMocks.getArchiveRelationDetail.mockResolvedValueOnce({ data: { archive: { ...row, sjh, resolutionState }, statistics: [], patients: [], boxes: [], scanSummary: {}, scanSamples: [], comparisons: [], warnings: [] } })
+    await vm.openArchive(row)
+    expect(vm.archiveShelf).toBe(expected)
+    wrapper.unmount()
+  })
+
+  it('不接受超过安全整数范围的主档编号或混入其他主档的明细', async () => {
+    const wrapper = mountPage(true)
+    const vm = wrapper.vm as any
+    await vm.openArchive({ id: Number.MAX_SAFE_INTEGER + 1 })
+    expect(apiMocks.getArchiveRelationDetail).not.toHaveBeenCalled()
+    apiMocks.getArchiveRelationDetail.mockResolvedValueOnce({ data: { archive: { id: 7 }, statistics: [], patients: [], boxes: [], scanSummary: {}, scanSamples: [{ archiveId: 8 }], comparisons: [], warnings: [] } })
+    await vm.openArchive({ id: 7 })
+    expect(vm.detailError).toBe(true)
+    expect(vm.relationDetail).toBeNull()
+    wrapper.unmount()
+  })
+
   it('详情失败时不显示旧详情，并可重试当前病案', async () => {
     const wrapper = mountPage()
     await flushPromises()

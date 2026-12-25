@@ -28,7 +28,7 @@ interface State {
   inspect: () => Promise<void>
   validPreview: boolean
   autoAvailable: boolean
-  form: { autoApply: boolean, idempotencyKey: string }
+  form: { upperId: number, autoApply: boolean, idempotencyKey: string }
   nextPage: () => Promise<void>
   reload: () => Promise<void>
   action: (id: string, value: string) => Promise<void>
@@ -153,7 +153,7 @@ it('回退提交绑定展示的整页，不能只提交游标或只传可回退�
 
 it('复验失败时撤销旧预览，保留幂等键，缺少凭据时不能自动分类', async () => {
   const { vm } = await setup()
-  const data = { autoAvailable: true, autoTypes: [3], policyChecksum: 'a'.repeat(64), eligibleInLimit: 1 }
+  const data = { upperId: 10, truncated: false, readiness: 'READY', autoAvailable: true, autoTypes: [3], policyChecksum: 'a'.repeat(64), eligibleInLimit: 1 }
   inspectBatch.mockResolvedValue({ data })
   await vm.inspect()
   expect(vm.autoAvailable).toBe(true)
@@ -240,4 +240,12 @@ it('分类权限撤销后迟到的子任务不能恢复明细', async () => {
   finish({ data: ['synthetic-job'] })
   await pending
   expect(vm.childJobs).toEqual([])
+})
+
+it.each([[0, 1], [11, 1], [10, -1], [10, 1.5], [10, 11]])('预览上界 %i 或候选页数 %i 与请求范围不符时禁止提交', async (upperId, eligibleInLimit) => {
+  const { vm } = await setup()
+  vm.form.upperId = 10
+  inspectBatch.mockResolvedValue({ data: { upperId, eligibleInLimit, truncated: false, readiness: 'READY', autoAvailable: false } })
+  await vm.inspect()
+  expect(vm.validPreview).toBeFalsy()
 })

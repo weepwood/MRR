@@ -28,7 +28,9 @@ import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import useVisibleInterval from '@/utils/composables/useVisibleInterval'
 import { copyText } from '@/utils/copy-text'
 import { formatDateTime, isRedactedLogText } from '@/utils/display-format'
+import { sameLogIdentity } from '@/utils/log-identity'
 import { checkSessionPermission } from '@/utils/permission'
+import { isPositiveBigintId } from '@/utils/positive-bigint-id'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 
@@ -48,9 +50,34 @@ const resultsTable = useTemplateRef<TableInstance>('resultsTable')
 useInitialTableLayout(resultsTable)
 const isNarrowScreen = useMediaQuery('(max-width: 760px)')
 const currentLog = ref<LogRecord | null>(null)
+const repairActions = new Map([
+  ['PROPOSED', '提交工单'],
+  ['APPROVED', '审批通过'],
+  ['APPLIED', '执行关联'],
+  ['VERIFIED', '复验通过'],
+  ['CANCELLED', '取消工单'],
+  ['COMPENSATED', '补偿关联'],
+  ['SUPERSEDED', '旧单被替代'],
+])
+
+function repairDescription(value: string) {
+  const invalid = '工单事件格式异常，请按请求号核对原始审计记录'
+  if (typeof value !== 'string' || value.length > 100) return invalid
+  const entries = value.split(', ')
+  if (entries.length > 2) return invalid
+  const events: string[] = []
+  for (const entry of entries) {
+    const match = /^([A-Z]+) #(\d+)$/.exec(entry)
+    if (!match || !repairActions.has(match[1]) || !isPositiveBigintId(match[2])) return invalid
+    events.push(`${repairActions.get(match[1])} · 事件 #${match[2]}`)
+  }
+  return events.join('；')
+}
+
 const auditDescription = computed(() => {
   const log = currentLog.value
   const description = log?.auditDescription || '-'
+  if (log?.auditAction === 'REPAIR_EVENT') return repairDescription(description)
   if (log?.auditAction !== 'EXPORT_TRANSFER') { return description }
   const parts = /^(WRITTEN|INTERRUPTED|NOT_STARTED) offset=(\d+) length=(\d+) written=(\d+) count=(RECORDED|READ_ONLY|UNCONFIRMED)$/.exec(description)
   if (!parts) { return description }
@@ -114,7 +141,10 @@ const defaultQuery: LogsQuery = {
   responseStatus: '',
   timeRange: [],
 }
-const routeRequestId = computed(() => typeof route.query.requestId === 'string' ? route.query.requestId.trim() : '')
+const routeRequestId = computed(() => {
+  const id = typeof route.query.requestId === 'string' ? route.query.requestId.trim() : ''
+  return /^[0-9a-f]{16}$/.test(id) ? `request-id:${id}` : id
+})
 const linkedRequestId = ref(routeRequestId.value)
 
 type AdvancedKey = 'clientIp' | 'requestUri' | 'method' | 'responseStatus'
@@ -248,7 +278,7 @@ async function openDetail(row: LogRecord) {
   try {
     const response = await getLogById(row.id, controller.signal, userStore.token)
     if (!isCurrent()) { return }
-    if (!response.data || String(response.data.id) !== String(row.id) || (row.requestId && response.data.requestId !== row.requestId)) {
+    if (!response.data || !sameLogIdentity(row, response.data)) {
       throw new Error('Unexpected log identity')
     }
     currentLog.value = response.data
@@ -315,7 +345,7 @@ function methodTagType(method: string) {
                 id="logs-keyword"
                 v-model="query.keyword"
                 clearable
-                placeholder="请求 ID、URI 等"
+                placeholder="关键字或 request-id:请求号"
                 @keydown.enter="handleFilterEnter"
               />
             </el-form-item>

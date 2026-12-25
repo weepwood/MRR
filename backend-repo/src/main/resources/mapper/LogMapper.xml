@@ -41,12 +41,19 @@
     </sql>
 
     <sql id="logKeywordWithRefererPredicate">
-        <bind name="protectedKeyword" value="@com.zjcxph.imgapi.utils.AuditPayloadSanitizer@searchKey(keyword)"/>
-        AND (
-            <include refid="logKeywordCommonExpression"/> LIKE '%' || #{keyword} || '%'
-            OR referer LIKE '%' || #{keyword} || '%'
-            <if test="protectedKeyword != null">OR audit_target LIKE '%' || #{protectedKeyword} || '%'</if>
-        )
+        <bind name="exactId" value="@com.zjcxph.imgapi.utils.SearchPattern@exactRequestId(keyword)"/>
+        <choose>
+            <when test="exactId != null">AND request_id = #{exactId}</when>
+            <otherwise>
+                <bind name="protectedKeyword" value="@com.zjcxph.imgapi.utils.AuditPayloadSanitizer@searchKey(keyword)"/>
+                <bind name="keywordPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(keyword)"/>
+                AND (
+                    <include refid="logKeywordCommonExpression"/> LIKE #{keywordPattern}
+                    OR referer LIKE #{keywordPattern}
+                    <if test="protectedKeyword != null">OR audit_target LIKE '%' || #{protectedKeyword} || '%'</if>
+                )
+            </otherwise>
+        </choose>
     </sql>
 
     <sql id="logKeywordCommonPredicate">
@@ -104,6 +111,8 @@
     <!-- 流式读取与删除批量解耦，不传输会被丢弃的原始路径、来源和代理字段。 -->
     <select id="streamOlderThan" resultType="com.zjcxph.imgapi.entity.Log" fetchSize="200" resultSetType="FORWARD_ONLY">
         SELECT id, username, client_ip AS clientIp, endpoint_template AS endpointTemplate,
+               request_id AS requestId,
+               CASE WHEN audit_action='REPAIR_EVENT' THEN audit_description END AS auditDescription,
                method, access_time AS accessTime, query_string AS queryString, request_body AS requestBody,
                response_status AS responseStatus, execute_time AS executeTime
         FROM access_log
@@ -111,18 +120,31 @@
         ORDER BY access_time, id
     </select>
 
+    <sql id="accessLogFilters">
+        <if test="keyword != null and keyword != ''"><include refid="logKeywordWithRefererPredicate"/></if>
+        <if test="username != null and username != ''">
+            <bind name="usernamePattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(username)"/>
+            AND username LIKE #{usernamePattern}
+        </if>
+        <if test="clientIp != null and clientIp != ''">
+            <bind name="ipPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(clientIp)"/>
+            AND client_ip LIKE #{ipPattern}
+        </if>
+        <if test="requestUri != null and requestUri != ''">
+            <bind name="uriPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(requestUri)"/>
+            AND (request_uri LIKE #{uriPattern} OR endpoint_template LIKE #{uriPattern})
+        </if>
+        <if test="method != null and method != ''">AND method = #{method}</if>
+        <if test="responseStatus != null and responseStatus != ''">AND LEFT(response_status, LENGTH(#{responseStatus})) = #{responseStatus}</if>
+        <if test="startTime != null and startTime != ''">AND access_time &gt;= CAST(#{startTime} AS timestamp)</if>
+        <if test="endTime != null and endTime != ''">AND access_time &lt;= CAST(#{endTime} AS timestamp)</if>
+    </sql>
+
     <select id="search" resultType="com.zjcxph.imgapi.entity.Log">
         SELECT <include refid="baseColumns"/>
         FROM access_log
         <where>
-            <if test="keyword != null and keyword != ''"><include refid="logKeywordWithRefererPredicate"/></if>
-            <if test="username != null and username != ''">AND username LIKE '%' || #{username} || '%'</if>
-            <if test="clientIp != null and clientIp != ''">AND client_ip LIKE '%' || #{clientIp} || '%'</if>
-            <if test="requestUri != null and requestUri != ''">AND (request_uri LIKE '%' || #{requestUri} || '%' OR endpoint_template LIKE '%' || #{requestUri} || '%')</if>
-            <if test="method != null and method != ''">AND method = #{method}</if>
-            <if test="responseStatus != null and responseStatus != ''">AND response_status LIKE #{responseStatus} || '%'</if>
-            <if test="startTime != null and startTime != ''">AND access_time &gt;= CAST(#{startTime} AS timestamp)</if>
-            <if test="endTime != null and endTime != ''">AND access_time &lt;= CAST(#{endTime} AS timestamp)</if>
+            <include refid="accessLogFilters"/>
         </where>
         ORDER BY access_time DESC, id DESC
         LIMIT #{limit} OFFSET #{offset}
@@ -133,14 +155,7 @@
         FROM access_log
         <where>
             AND (access_time, id) &lt; (#{cursorAccessTime}, #{cursorId})
-            <if test="keyword != null and keyword != ''"><include refid="logKeywordWithRefererPredicate"/></if>
-            <if test="username != null and username != ''">AND username LIKE '%' || #{username} || '%'</if>
-            <if test="clientIp != null and clientIp != ''">AND client_ip LIKE '%' || #{clientIp} || '%'</if>
-            <if test="requestUri != null and requestUri != ''">AND (request_uri LIKE '%' || #{requestUri} || '%' OR endpoint_template LIKE '%' || #{requestUri} || '%')</if>
-            <if test="method != null and method != ''">AND method = #{method}</if>
-            <if test="responseStatus != null and responseStatus != ''">AND response_status LIKE #{responseStatus} || '%'</if>
-            <if test="startTime != null and startTime != ''">AND access_time &gt;= CAST(#{startTime} AS timestamp)</if>
-            <if test="endTime != null and endTime != ''">AND access_time &lt;= CAST(#{endTime} AS timestamp)</if>
+            <include refid="accessLogFilters"/>
         </where>
         ORDER BY access_time DESC, id DESC
         LIMIT #{limit}
@@ -149,14 +164,7 @@
     <select id="countSearch" resultType="java.lang.Integer">
         SELECT COUNT(*) FROM access_log
         <where>
-            <if test="keyword != null and keyword != ''"><include refid="logKeywordWithRefererPredicate"/></if>
-            <if test="username != null and username != ''">AND username LIKE '%' || #{username} || '%'</if>
-            <if test="clientIp != null and clientIp != ''">AND client_ip LIKE '%' || #{clientIp} || '%'</if>
-            <if test="requestUri != null and requestUri != ''">AND (request_uri LIKE '%' || #{requestUri} || '%' OR endpoint_template LIKE '%' || #{requestUri} || '%')</if>
-            <if test="method != null and method != ''">AND method = #{method}</if>
-            <if test="responseStatus != null and responseStatus != ''">AND response_status LIKE #{responseStatus} || '%'</if>
-            <if test="startTime != null and startTime != ''">AND access_time &gt;= CAST(#{startTime} AS timestamp)</if>
-            <if test="endTime != null and endTime != ''">AND access_time &lt;= CAST(#{endTime} AS timestamp)</if>
+            <include refid="accessLogFilters"/>
         </where>
     </select>
 

@@ -52,3 +52,18 @@ it('总占用含两份表，索引不重复计算，缺失值与零分开', asyn
   expect(wrapper.text()).not.toContain('0 B')
   wrapper.unmount()
 })
+
+it('关闭自动清理不等于保全，策略未知和容量矛盾均不可显示为已确认', async () => {
+  const snapshot = { phase: 'READY' as const, retentionEnabled: false, retentionDays: 90, partitionBytes: 100, ordinaryBytes: 200, totalBytes: 100, indexBytes: 400 }
+  vi.mocked(getAccessLogPartitionStatus).mockResolvedValueOnce(snapshot).mockResolvedValueOnce({ phase: 'READY' })
+  const wrapper = shallowMount(DeliveryStatusCard, { props: { modeStale: false }, global: { renderStubDefaultSlot: true } })
+  await flushPromises()
+  expect(wrapper.text()).toContain('90 天')
+  expect(wrapper.text()).toContain('手动清理')
+  expect(wrapper.text()).toContain('工单')
+  expect(wrapper.text()).not.toContain('100 B')
+  await (wrapper.vm as any).refresh()
+  expect(wrapper.text()).not.toContain('90 天')
+  expect(wrapper.text()).toContain('留存策略未确认')
+  wrapper.unmount()
+})

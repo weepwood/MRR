@@ -383,7 +383,7 @@ onBeforeUnmount(() => {
               </div>
 
               <div class="environment-footer">
-                <p v-if="!browserSupport.supported" class="environment-warning">
+                <p v-if="browserSupport.reason" class="environment-warning">
                   <FaIcon name="i-lucide:triangle-alert" />
                   <span>{{ browserSupport.reason }}</span>
                 </p>

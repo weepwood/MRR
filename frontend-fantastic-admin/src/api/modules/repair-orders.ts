@@ -16,6 +16,7 @@ export interface RepairOrder {
   reopenedFrom?: number | null
 }
 export interface RepairEvent {
+  orderId: number
   id: number
   actorId: number
   action: string

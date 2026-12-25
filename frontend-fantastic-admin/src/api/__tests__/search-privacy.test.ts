@@ -8,7 +8,7 @@ it('身份证搜索仅提交请求体，不再导出旧加密 GET 包装', () =>
   search.getBAHByIdCard('SYN-ID')
   search.getArchiveCasesByIdCard('SYN-ID')
   expect(requests.postRequest.mock.calls).toEqual([
-    ['/api/v1/search/getBAHByID', { idCard: 'SYN-ID' }],
+    ['/api/v1/search/getBAHByID', { idCard: 'SYN-ID' }, { signal: undefined }],
     ['/api/v1/search/archive-cases', { idCard: 'SYN-ID' }, { signal: undefined }],
   ])
   expect(requests.getRequest).not.toHaveBeenCalled()

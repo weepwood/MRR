@@ -274,6 +274,8 @@ test('shows configured delivery mode and read-only partition status, labels stal
     await route.fulfill({ json: { code: 200, data: {
       phase: 'COPYING',
       partitionCount: 4,
+      retentionDays: 90,
+      retentionEnabled: false,
       totalBytes: 3221225472,
       ordinaryBytes: 2147483648,
       partitionBytes: 1073741824,
@@ -291,6 +293,8 @@ test('shows configured delivery mode and read-only partition status, labels stal
   await expect(card.getByText('受控网关', { exact: true })).toBeVisible()
   await expect(card.getByText('复制中', { exact: true })).toBeVisible()
   await expect(card.getByText('1,200', { exact: true })).toBeVisible()
+  await expect(card.getByText('90 天', { exact: true })).toBeVisible()
+  await expect(card.getByText(/手动清理.*工单请求号/)).toBeVisible()
   await expect(card.getByText('42', { exact: true })).toBeVisible()
   await expect(card.getByText('状态获取时间', { exact: true })).toBeVisible()
   await expect(card.getByText('迁移状态更新时间', { exact: true })).toBeVisible()

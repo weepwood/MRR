@@ -91,4 +91,13 @@ class PatientIdCardProtocolTest {
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(mapper);
     }
+
+    @Test
+    void malformedLegacyPathNeverQueriesOrEchoesInput() throws Exception {
+        mvc.perform(get("/api/v1/patients/idcard/not-an-id"))
+                .andExpect(header().string("Cache-Control", "private, no-store"))
+                .andExpect(jsonPath("$.code").value(400))
+                .andExpect(jsonPath("$.message").value("身份证号格式不正确"));
+        verifyNoInteractions(mapper);
+    }
 }

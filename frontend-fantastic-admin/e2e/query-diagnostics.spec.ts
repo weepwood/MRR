@@ -46,7 +46,7 @@ test('从病案诊断追踪访问日志和运行错误，重置后恢复普通�
     json: { code: 200, data: { readOnly: true, steps: [{ code: 'REQUEST_RECEIVED', status: 'OK', message: '找到访问记录' }] } },
   }))
   await page.route('**/api/v1/logs/search?**', (route) => {
-    const matches = new URL(route.request().url()).searchParams.get('keyword') === requestId
+    const matches = new URL(route.request().url()).searchParams.get('keyword') === `request-id:${requestId}`
     return route.fulfill({ json: { code: 200, data: { list: matches ? [accessLog] : [], total: Number(matches) } } })
   })
   await page.route('**/api/v1/logs/921', route => route.fulfill({ json: { code: 200, data: accessLog } }))
@@ -62,7 +62,7 @@ test('从病案诊断追踪访问日志和运行错误，重置后恢复普通�
   await page.getByRole('button', { name: '排查本次查询' }).click()
   await page.getByRole('link', { name: '查看原请求访问日志' }).click()
   await expect(page).toHaveURL(`/logs?requestId=${requestId}`)
-  await expect(page.getByLabel('关键字', { exact: true })).toHaveValue(requestId)
+  await expect(page.getByLabel('关键字', { exact: true })).toHaveValue(`request-id:${requestId}`)
   await page.getByRole('row').filter({ hasText: requestId }).getByRole('button', { name: '查看详情' }).click()
   await page.getByRole('button', { name: '查看相关运行错误' }).click()
 

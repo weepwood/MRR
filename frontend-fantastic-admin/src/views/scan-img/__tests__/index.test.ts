@@ -75,6 +75,37 @@ describe('scan-img 查看器小修包', () => {
     getImgApiByBah.mockReset().mockResolvedValue({ data: imageList })
   })
 
+  it('身份查询被拒时通知父页面销毁明文且不读取影像', async () => {
+    getBAHByIdCard.mockRejectedValueOnce({ response: { status: 403 } })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.emitted('denied')).toHaveLength(1)
+    expect(getImgApiByBah).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('离开时取消查询，忽略未响应取消的迟到结果', async () => {
+    let resolve!: (value: unknown) => void
+    getBAHByIdCard.mockReturnValueOnce(new Promise((done) => { resolve = done }))
+    const wrapper = mountPage()
+    await flushPromises()
+    const signal = getBAHByIdCard.mock.calls[0][1] as AbortSignal
+    wrapper.unmount()
+    expect(signal.aborted).toBe(true)
+    resolve({ data: [record] })
+    await flushPromises()
+    expect(getImgApiByBah).not.toHaveBeenCalled()
+  })
+
+  it('异常响应不能展示为查无记录', async () => {
+    getBAHByIdCard.mockResolvedValueOnce({ data: null })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.text()).toContain('查询失败')
+    expect(wrapper.text()).not.toContain('未查询到相关住院记录')
+    wrapper.unmount()
+  })
+
   it('使用患者查询接口的小写入院时间，兼容旧响应并隐藏无效值', async () => {
     getBAHByIdCard.mockResolvedValueOnce({ data: [
       { id: 1, bah: '00790000', admissiontime: '2024-09-05 08:30:00' },

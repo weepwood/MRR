@@ -180,6 +180,13 @@ describe('日志管理', () => {
     expect(api.searchSystemLogs).toHaveBeenLastCalledWith({ page: 1, size: 20 }, 'demo-token', expect.objectContaining({ signal: expect.any(AbortSignal), silent: false }))
   })
 
+  it('服务端请求号追踪走精确条件，避免误中其他日志正文', async () => {
+    routeState.route!.query = { requestId: 'a123456789abcdef' }
+    openPage()
+    await flushPromises()
+    expect(api.searchSystemLogs).toHaveBeenCalledWith(expect.objectContaining({ keyword: 'request-id:a123456789abcdef' }), 'demo-token', expect.anything())
+  })
+
   it('首次打开追踪链接后重置可恢复全部日志', async () => {
     routeState.route!.query = { requestId: 'req-500-001' }
     const wrapper = openPage()
@@ -248,6 +255,22 @@ describe('日志管理', () => {
   })
 
   it.each([
+    ['APPLIED #123', '执行关联 · 事件 #123'],
+    ['SUPERSEDED #9007199254740993, PROPOSED #9007199254740994', '旧单被替代 · 事件 #9007199254740993；提交工单 · 事件 #9007199254740994'],
+    ['VERIFIED #42, synthetic-sensitive', '工单事件格式异常'],
+    ['VERIFIED #9223372036854775808', '工单事件格式异常'],
+  ])('按请求展示事务事件，不推断人工原因 %s', async (description, expected) => {
+    const wrapper = openPage()
+    await flushPromises()
+    const row = { ...rowFixture, auditAction: 'REPAIR_EVENT', auditDescription: description }
+    api.getLogById.mockResolvedValueOnce({ data: row })
+    await (setupState(wrapper).openDetail as (row: typeof rowFixture) => Promise<void>)(row)
+    const text = wrapper.get('[data-label="审计描述"]').text()
+    expect(text).toContain(expected)
+    expect(text).not.toContain('synthetic-sensitive')
+  })
+
+  it.each([
     ['INTERRUPTED', 'RECORDED', '传输中断', '已计入尝试'],
     ['WRITTEN', 'READ_ONLY', '服务端已写出', '只读未计数'],
     ['NOT_STARTED', 'UNCONFIRMED', '未开始写出', '计数未确认'],
@@ -262,6 +285,19 @@ describe('日志管理', () => {
     expect(text).toContain(counter)
     expect(text).toContain('偏移 8')
     expect(text).toContain('无法确认客户端收齐')
+  })
+
+  it.each([
+    { ...rowFixture, requestId: '' },
+    { ...rowFixture, accessTime: '2025-01-01 00:00:00' },
+  ])('跨分区同 ID 的详情不能替换旧列表行', async (row) => {
+    const wrapper = openPage()
+    await flushPromises()
+    const state = setupState(wrapper)
+    api.getLogById.mockResolvedValueOnce({ data: rowFixture })
+    await (state.openDetail as (item: typeof rowFixture) => Promise<void>)(row)
+    expect(state.currentLog).toBeNull()
+    expect(wrapper.get('.query-error').text()).toContain('无法读取访问日志详情')
   })
 
   it('错位详情及请求失败不以列表摘要冒充详情', async () => {

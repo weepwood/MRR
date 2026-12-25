@@ -94,6 +94,20 @@ describe('病案影像核对', () => {
     wrapper.unmount()
   })
 
+  it('跨组请求被拒时清除已选影像并通知工作台清理病案', async () => {
+    api.getArchiveScanPage.mockResolvedValueOnce({ data: { archiveId: 1, rows: [row(11)], nextCursor: { pages: 1, id: 11 } } })
+      .mockRejectedValueOnce({ response: { status: 403 } })
+    const wrapper = card()
+    await flushPromises()
+    await wrapper.get('.scan-row').trigger('click')
+    await wrapper.findAll('button').find(b => b.text() === '下一张')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('denied')).toHaveLength(1)
+    expect(wrapper.find('.scan-row').exists()).toBe(false)
+    expect(wrapper.find('[data-test="image"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('跨组失败不显示旧原图，重试保留显式导航意图，普通翻组仍不选图', async () => {
     const first = { data: { archiveId: 1, rows: [row(11)], nextCursor: { pages: 1, id: 11 } } }
     const second = { data: { archiveId: 1, rows: [row(12)], nextCursor: null } }

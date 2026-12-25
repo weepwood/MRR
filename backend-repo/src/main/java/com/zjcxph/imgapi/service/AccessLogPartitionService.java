@@ -145,10 +145,24 @@ public class AccessLogPartitionService {
             while (batches < maxBatches) {
                 last = repository.copyBatch(batchSize);
                 batches++;
-                long batchCopied = number(last.get("copied"));
+                long scanned = receiptCount(last.get("scanned"));
+                long batchCopied = receiptCount(last.get("copied"));
+                Object phase = last.get("phase");
+                boolean active = "COPYING".equals(phase) || "READY".equals(phase);
+                if (scanned > batchSize || batchCopied > scanned
+                        || (!active && (scanned != 0 || !("CUTOVER".equals(phase) || "ABORTED".equals(phase))))) {
+                    throw new IllegalStateException("分区复制批次回执不一致");
+                }
+                if (active) {
+                    long cursor = receiptCount(last.get("cursorId"));
+                    long target = receiptCount(last.get("targetId"));
+                    if ("READY".equals(phase) ? cursor < target : scanned == 0 || cursor >= target) {
+                        throw new IllegalStateException("分区复制阶段与游标不一致");
+                    }
+                }
                 copied += batchCopied;
                 copiedRows.increment(batchCopied);
-                if (number(last.get("scanned")) == 0 || !"COPYING".equals(last.get("phase"))) {
+                if (scanned == 0 || !"COPYING".equals(last.get("phase"))) {
                     break;
                 }
             }
@@ -187,6 +201,16 @@ public class AccessLogPartitionService {
         result.put("copyEnabled", properties.isCopyEnabled());
         result.put("copyBatchSize", properties.getCopyBatchSize());
         result.put("copyMaxBatchesPerRun", properties.getCopyMaxBatchesPerRun());
+        // Observation only. A failed policy read must not be interpreted as a retention hold.
+        try {
+            boolean enabled = settingStore.retentionEnabled();
+            int days = settingStore.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS);
+            result.put("retentionEnabled", enabled);
+            result.put("retentionDays", days);
+        } catch (RuntimeException unavailable) {
+            result.put("retentionEnabled", null);
+            result.put("retentionDays", null);
+        }
         copyLag.set(lag == null ? -1 : lag);
         return result;
     }
@@ -279,7 +303,10 @@ public class AccessLogPartitionService {
         return message.substring(index, end);
     }
 
-    private static long number(Object value) {
-        return value instanceof Number n ? n.longValue() : 0L;
+    private static long receiptCount(Object value) {
+        if ((value instanceof Integer || value instanceof Long) && ((Number) value).longValue() >= 0) {
+            return ((Number) value).longValue();
+        }
+        throw new IllegalStateException("分区复制回执缺少有效计数或游标");
     }
 }

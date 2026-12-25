@@ -73,10 +73,27 @@ class ClassificationAuditPostgresqlIT extends PostgresqlIntegrationTestSupport {
         assertThat(ocr.fact(scan).getOcrText()).isEqualTo("合成标题");
         assertThat(ocr.items(job.id(),0,50).getFirst().getFailureCode()).isEqualTo("CLASSIFICATION_FAILED");
     }
+    @Test void zeroRowAuditMustRollBackTypeAndVersion() {
+        jdbc.execute("CREATE FUNCTION app.test_suppress_type_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$");
+        try {
+            jdbc.execute("CREATE TRIGGER test_suppress_type_audit BEFORE INSERT ON app.mr_image_type_audit FOR EACH ROW WHEN (NEW.scan_id = "+scan+") EXECUTE FUNCTION app.test_suppress_type_audit()");
+            assertThatThrownBy(()->service.manual(scan,11)).isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+            assertThat(mapper.scan(scan).getBtype()).isZero();
+            assertThat(mapper.scan(scan).getTypeVersion()).isZero();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM app.mr_image_type_audit WHERE scan_id=?",Integer.class,scan)).isZero();
+        } finally {
+            jdbc.execute("DROP TRIGGER IF EXISTS test_suppress_type_audit ON app.mr_image_type_audit");
+            jdbc.execute("DROP FUNCTION app.test_suppress_type_audit()");
+        }
+    }
+
     @Test void persistsRealActorAndVersionAndAuditFailureRollsBackType() {
         var scanCache = caches.getCache(CacheConfig.SCAN_BY_ID);
         scanCache.put(scan, 0);
-        service.manual(scan,15);
+        try (var ignored = org.slf4j.MDC.putCloseable("requestId", "synthetic137")) {
+            service.manual(scan,15);
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM app.mr_image_type_audit WHERE scan_id=? AND old_type=0 AND new_type=15 AND type_version=1 AND operation='MANUAL_EDIT' AND request_id='synthetic137' AND operator_user_id=?",Integer.class,scan,actor.getId())).isOne();
         assertThat(scanCache.get(scan)).isNull();
         assertThat(mapper.scan(scan).getTypeVersion()).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT operator_user_id FROM app.mr_image_type_audit WHERE scan_id=?",Long.class,scan)).isEqualTo(actor.getId());

@@ -94,4 +94,56 @@ class ImageAuditScopePostgresqlIT extends PostgresqlIntegrationTestSupport {
         String csv = export("user", "fixture-batch", null);
         assertThat(csv.lines().skip(1)).hasSize(402).doesNotHaveDuplicates();
     }
+
+    @Test
+    void deletionTargetsOnlyTheSelectedPhysicalRowsAcrossMonths() {
+        jdbc.execute("SET LOCAL search_path = pg_temp, app, public");
+        jdbc.execute("CREATE TEMP TABLE access_log(id bigint,access_time timestamp) PARTITION BY RANGE(access_time)");
+        jdbc.execute("CREATE TEMP TABLE expired_logs PARTITION OF access_log FOR VALUES FROM (MINVALUE) TO ('2026-01-01')");
+        jdbc.execute("CREATE TEMP TABLE retained_logs PARTITION OF access_log DEFAULT");
+        jdbc.execute("INSERT INTO access_log VALUES(7,'2025-01-01'),(7,'2025-01-01'),(7,'2026-01-01'),(7,NULL)");
+        var cutoff = java.time.LocalDateTime.of(2026,1,1,0,0);
+        assertThat(mapper.deleteOlderThan(cutoff, 1)).isOne();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM expired_logs", Integer.class)).isOne();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM retained_logs", Integer.class)).isEqualTo(2);
+    }
+
+    @Test
+    void overviewIncludesAllFiveActionsInOneRead() {
+        jdbc.update("""
+            INSERT INTO app.access_log(request_id,username,audit_action,access_time)
+            VALUES ('cap-a','cap167','TYPE_CHANGE',now()),('cap-b','cap167','LIST',now()),
+                   ('cap-c','cap167','OTHER',now())
+            """);
+        var summary = mapper.getImageAuditOverview(null,"cap167",null,null,null,null,null);
+        assertThat(summary.getTotalAccesses()).isEqualTo(2);
+        assertThat(summary.getActionDistribution()).extracting(row -> row.getLabel())
+                .containsExactly("LIST","TYPE_CHANGE","DOWNLOAD","VIEW_IMAGE","VIEW_OSS_IMAGE");
+        assertThat(summary.getActionDistribution()).extracting(row -> row.getCount()).containsExactly(1L,1L,0L,0L,0L);
+    }
+
+    @Test
+    void retentionExportKeepsOneSnapshotIfCleanupDeletesEarlierRowsDuringOutput() throws Exception {
+        jdbc.execute("""
+            INSERT INTO app.access_log(request_id,username,access_time,method,request_uri)
+            SELECT 'ret167-'||i, 'synthetic167-'||i, timestamp '2001-01-01'+i*interval '1 second',
+                   'GET', repeat('x', 128) FROM generate_series(1,600) i
+            """);
+        var settings = org.mockito.Mockito.mock(com.zjcxph.imgapi.setting.RuntimeSettingStore.class);
+        org.mockito.Mockito.when(settings.retentionLimit(org.mockito.ArgumentMatchers.anyString())).thenReturn(50);
+        var controller = new com.zjcxph.imgapi.controller.LogController(service, null, settings);
+        var output = new ByteArrayOutputStream() {
+            boolean deleted;
+            @Override public synchronized void write(byte[] bytes, int offset, int length) {
+                if (!deleted) {
+                    deleted = true;
+                    assertThat(jdbc.update("DELETE FROM app.access_log WHERE request_id LIKE 'ret167-%' AND access_time <= timestamp '2001-01-01 00:00:20'")).isEqualTo(20);
+                }
+                super.write(bytes, offset, length);
+            }
+        };
+        controller.exportRetentionLogs().getBody().writeTo(output);
+        assertThat(output.deleted).isTrue();
+        assertThat(output.toString(StandardCharsets.UTF_8).lines().filter(line -> line.contains("synthetic167-")).distinct().count()).isEqualTo(600);
+    }
 }

@@ -8,6 +8,7 @@ import com.zjcxph.imgapi.entity.Log;
 import org.apache.ibatis.annotations.*;
 
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
 
 public interface LogMapper {
@@ -84,7 +85,7 @@ public interface LogMapper {
 
     int deleteOlderThan(@Param("cutoff") LocalDateTime cutoff, @Param("limit") int limit);
     int countOlderThan(@Param("cutoff") LocalDateTime cutoff);
-    List<Log> findOlderThan(@Param("cutoff") LocalDateTime cutoff, @Param("limit") int limit, @Param("offset") int offset);
+    org.apache.ibatis.cursor.Cursor<Log> streamOlderThan(@Param("cutoff") LocalDateTime cutoff);
 
     List<Log> search(@Param("keyword") String keyword, @Param("username") String username, @Param("clientIp") String clientIp,
                      @Param("requestUri") String requestUri, @Param("method") String method, @Param("responseStatus") String responseStatus,
@@ -105,7 +106,34 @@ public interface LogMapper {
                         @Param("auditAction") String auditAction, @Param("responseStatus") String responseStatus,
                         @Param("startTime") String startTime, @Param("endTime") String endTime);
 
-    ImageAuditAnalyticsDTO getImageAuditOverview(@Param("keyword") String keyword, @Param("username") String username,
+    record AuditTotals(long totalAccesses, long uniqueUsers, long uniqueTargets, long abnormalAccesses,
+                       double averageDurationMs, long lists, long downloads, long changes, long views, long ossViews) {
+        ImageAuditAnalyticsDTO overview() {
+            var result = new ImageAuditAnalyticsDTO();
+            result.setTotalAccesses(totalAccesses);
+            result.setUniqueUsers(uniqueUsers);
+            result.setUniqueTargets(uniqueTargets);
+            result.setAbnormalAccesses(abnormalAccesses);
+            result.setAverageDurationMs(averageDurationMs);
+            result.setActionDistribution(List.of(
+                    new ImageAuditCountDTO("LIST", lists),
+                    new ImageAuditCountDTO("DOWNLOAD", downloads),
+                    new ImageAuditCountDTO("TYPE_CHANGE", changes),
+                    new ImageAuditCountDTO("VIEW_IMAGE", views),
+                    new ImageAuditCountDTO("VIEW_OSS_IMAGE", ossViews)
+            ).stream().sorted(Comparator.comparingLong(ImageAuditCountDTO::getCount).reversed()
+                    .thenComparing(ImageAuditCountDTO::getLabel)).toList());
+            return result;
+        }
+    }
+
+    // 同一快照返回总量与五类分布，避免额外扫描和并发写入导致的计数差异。
+    default ImageAuditAnalyticsDTO getImageAuditOverview(String keyword, String username, String clientIp,
+            String auditAction, String responseStatus, String startTime, String endTime) {
+        return aggregateImageAudit(keyword, username, clientIp, auditAction, responseStatus, startTime, endTime).overview();
+    }
+
+    AuditTotals aggregateImageAudit(@Param("keyword") String keyword, @Param("username") String username,
                                                   @Param("clientIp") String clientIp, @Param("auditAction") String auditAction,
                                                   @Param("responseStatus") String responseStatus, @Param("startTime") String startTime,
                                                   @Param("endTime") String endTime);
@@ -115,10 +143,6 @@ public interface LogMapper {
                                                  @Param("responseStatus") String responseStatus, @Param("startTime") String startTime,
                                                  @Param("endTime") String endTime);
 
-    List<ImageAuditCountDTO> getImageAuditActionDistribution(@Param("keyword") String keyword, @Param("username") String username,
-                                                              @Param("clientIp") String clientIp, @Param("auditAction") String auditAction,
-                                                              @Param("responseStatus") String responseStatus, @Param("startTime") String startTime,
-                                                              @Param("endTime") String endTime);
 
     List<ImageAuditCountDTO> getTopImageAuditUsers(@Param("keyword") String keyword, @Param("username") String username,
                                                    @Param("clientIp") String clientIp, @Param("auditAction") String auditAction,

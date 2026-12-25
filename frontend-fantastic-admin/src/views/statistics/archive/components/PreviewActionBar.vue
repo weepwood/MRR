@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import type { SelectionIntent } from '../composables/useSelection'
 import type { GalleryImage } from '../types'
+import { ElMessage } from 'element-plus'
 import { ArrowLeft, ArrowRight, ListFilter, Square, SquareCheck } from 'lucide-vue-next'
-import { computed, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { actionDialog } from '@/ui/components/ActionDialog'
+import { hasPermission } from '@/utils/session'
+import { archiveAccessMode } from '../access-mode'
 import { getTypeLabel, TYPE_OPTIONS } from '../constants'
 import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
 import { useToolbarAppearance } from '../utils/reader-settings'
@@ -63,10 +66,16 @@ const pendingType = ref(0)
 
 const currentType = computed(() => Number(props.image?.btype || 0))
 
+const canEdit = computed(() => archiveAccessMode.value !== 'external-ticket' && hasPermission('record:edit') && !props.savingType)
+let revision = 0
+let disposed = false
+onScopeDispose(() => { disposed = true; revision++ })
+
 async function confirmType() {
+  const version = ++revision
   const image = props.image
   const type = pendingType.value
-  if (!image || type === currentType.value) {
+  if (!canEdit.value || !image || type === currentType.value) {
     return
   }
   const label = getTypeLabel(type, props.showTypeCode)
@@ -76,16 +85,19 @@ async function confirmType() {
       '确认分类变更',
       { confirmButtonText: '确认切换', cancelButtonText: '取消', type: 'warning' },
     )
-    emit('saveType', image, type)
+    if (version === revision && canEdit.value) { emit('saveType', image, type) }
+    else if (!disposed && canEdit.value && image !== props.image) { ElMessage.warning('当前影像已切换，请重新确认分类') }
   }
-  catch {
-    pendingType.value = currentType.value
+  catch { /* 用户取消 */ }
+  finally {
+    if (version === revision) { pendingType.value = currentType.value }
   }
 }
 
-watch(() => props.image, () => {
+watch([() => props.image, canEdit], () => {
+  revision++
   pendingType.value = currentType.value
-}, { immediate: true })
+}, { immediate: true, flush: 'sync' })
 </script>
 
 <template>
@@ -102,7 +114,7 @@ watch(() => props.image, () => {
       :title="getTypeLabel(currentType, props.showTypeCode)"
       :placement="props.compact ? 'right-start' : 'bottom-start'"
       :fallback-placements="props.compact ? ['left-start', 'bottom-start', 'top-start'] : ['top-start', 'right-start', 'left-start']"
-      :loading="props.savingType"
+      :disabled="!canEdit" :loading="props.savingType"
       size="small"
       @change="confirmType"
     >

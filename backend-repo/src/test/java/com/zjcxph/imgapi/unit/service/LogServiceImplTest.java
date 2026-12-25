@@ -181,8 +181,7 @@ class LogServiceImplTest {
                     .thenReturn(overview);
             when(logMapper.getImageAuditTrend(any(), any(), any(), any(), any(), any(), any()))
                     .thenReturn(trend);
-            when(logMapper.getImageAuditActionDistribution(any(), any(), any(), any(), any(), any(), any()))
-                    .thenReturn(actions);
+            overview.setActionDistribution(actions);
             when(logMapper.getTopImageAuditUsers(any(), any(), any(), any(), any(), any(), any()))
                     .thenReturn(users);
 

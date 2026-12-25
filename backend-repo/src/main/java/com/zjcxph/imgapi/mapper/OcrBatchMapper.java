@@ -31,7 +31,7 @@ public interface OcrBatchMapper {
           config_snapshot,rule_set_version,lexicon_version,auto_apply,policy_checksum)
         VALUES(#{id},#{ownerUserId},#{createdBy},#{idempotencyKey},#{afterId},#{upperId},#{afterId},#{maxPages},
           CAST(#{configSnapshot} AS jsonb),#{ruleSetVersion},#{lexiconVersion},#{autoApply},#{policyChecksum})
-        """) void insert(Batch batch);
+        """) int insert(Batch batch);
     @Select("SELECT * FROM app.mr_ocr_batch WHERE id=#{id}") Batch batch(String id);
     @Select("SELECT * FROM app.mr_ocr_batch WHERE id=#{id} FOR UPDATE") Batch lock(String id);
     @Select("SELECT id FROM app.mr_ocr_batch WHERE status IN ('RUNNING','CANCEL_REQUESTED') ORDER BY created_at,id LIMIT 10") List<String> runnable();
@@ -39,16 +39,23 @@ public interface OcrBatchMapper {
     List<Batch> list(@Param("owner") Long owner,@Param("admin") boolean admin,@Param("after") String after);
     @Select("SELECT EXISTS(SELECT 1 FROM app.mr_smart_classification_job WHERE archive_id=#{archive} AND status IN ('PENDING','RUNNING','CANCEL_REQUESTED'))") boolean busyArchive(Long archive);
     @Select("SELECT COUNT(*) FROM app.mr_smart_classification_job WHERE batch_id=#{id} AND status IN ('PENDING','RUNNING','CANCEL_REQUESTED')") int pending(String id);
-    @Select("SELECT COUNT(*) FROM app.mr_smart_classification_job WHERE batch_id=#{id} AND status IN ('FAILED','PARTIAL_SUCCESS','CANCELLED')") int failed(String id);
+    @Select("""
+        SELECT CASE WHEN COALESCE(SUM(planned_count),0) <> #{dispatched} THEN 'FAILED'
+                    WHEN COUNT(*) FILTER (WHERE status <> 'SUCCESS') = 0 THEN 'SUCCESS'
+                    WHEN COUNT(*) FILTER (WHERE status = 'SUCCESS' OR ocr_success_count>0) > 0 THEN 'PARTIAL_SUCCESS'
+                    ELSE 'FAILED' END
+        FROM app.mr_smart_classification_job WHERE batch_id=#{id}
+        """)
+    String outcome(@Param("id") String id,@Param("dispatched") int dispatched);
     @Select("""
         SELECT COUNT(*) FROM app.mr_image_classification_suggestion s JOIN app.mr_smart_classification_job j ON j.id=s.job_id
         JOIN app.mr_ocr_batch b ON b.id=j.batch_id WHERE b.id=#{id} AND b.auto_apply AND s.auto_eligible
           AND s.review_status='PENDING' AND s.auto_status='PENDING'
         """) int pendingAutomatic(String id);
     @Update("UPDATE app.mr_ocr_batch SET cursor_id=#{cursor},dispatched_count=dispatched_count+#{count},discovery_done=#{done},reason_code=NULL,updated_at=NOW() WHERE id=#{id}")
-    void advance(@Param("id") String id,@Param("cursor") int cursor,@Param("count") int count,@Param("done") boolean done);
+    int advance(@Param("id") String id,@Param("cursor") int cursor,@Param("count") int count,@Param("done") boolean done);
     @Update("UPDATE app.mr_ocr_batch SET status=#{status},reason_code=#{reason},updated_at=NOW() WHERE id=#{id}")
-    void status(@Param("id") String id,@Param("status") String status,@Param("reason") String reason);
+    int status(@Param("id") String id,@Param("status") String status,@Param("reason") String reason);
     // A failure is handled after the discovery transaction rolls back. Never revive a concurrent cancel/terminal state.
     @Update("UPDATE app.mr_ocr_batch SET status='PAUSED',reason_code='AUTH_OR_QUEUE_BLOCKED',updated_at=NOW() WHERE id=#{id} AND status='RUNNING'")
     int pauseRunningOnDispatchFailure(String id);
@@ -63,7 +70,7 @@ public interface OcrBatchMapper {
           review_required_count=(SELECT COUNT(*) FROM app.mr_image_classification_suggestion s JOIN app.mr_smart_classification_job j ON j.id=s.job_id WHERE j.batch_id=#{id} AND s.review_status='PENDING')
         FROM (SELECT COALESCE(SUM(processed_count),0) AS processed,COALESCE(SUM(ocr_success_count),0) AS success,
           COALESCE(SUM(failed_count),0) AS failed FROM app.mr_smart_classification_job WHERE batch_id=#{id}) t WHERE b.id=#{id}
-        """) void progress(String id);
+        """) int progress(String id);
     @Update("UPDATE app.mr_smart_classification_job SET cancel_requested=true,status='CANCEL_REQUESTED' WHERE batch_id=#{id} AND status IN ('PENDING','RUNNING')") void cancelJobs(String id);
     @Select("SELECT id FROM app.mr_smart_classification_job WHERE batch_id=#{id} AND id>#{after} ORDER BY id LIMIT 50")
     List<String> jobs(@Param("id") String id,@Param("after") String after);

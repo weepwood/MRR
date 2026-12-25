@@ -149,6 +149,18 @@ class LogInterceptorTest {
     }
 
     @Test
+    void distinguishesTypeChangeRequestsFromListReads() throws Exception {
+        var request = new MockHttpServletRequest("PUT", "/api/v1/img/updateImageType/432198");
+        request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/api/v1/img/updateImageType/{id}");
+        request.addHeader("X-Request-Id", "untrusted");
+        Log saved = captureSavedLog(request);
+        assertThat(saved.getAuditAction()).isEqualTo("TYPE_CHANGE");
+        assertThat(saved.getAuditTarget()).isNotBlank().doesNotContain("432198");
+        assertThat(saved.getRequestUri()).isEqualTo("/api/v1/img/updateImageType/{id}");
+        assertThat(saved.getRequestId()).isNotBlank().isNotEqualTo("untrusted");
+    }
+
+    @Test
     void auditsContentGatewayReadsAsImageViewsWithArchiveTarget() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/img/content/42");
         request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/api/v1/img/content/{id}");

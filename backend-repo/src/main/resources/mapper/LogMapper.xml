@@ -57,7 +57,7 @@
     </sql>
 
     <sql id="imageAuditFilters">
-        audit_action IN ('LIST', 'DOWNLOAD', 'VIEW_IMAGE', 'VIEW_OSS_IMAGE')
+        audit_action IN ('LIST', 'DOWNLOAD', 'TYPE_CHANGE', 'VIEW_IMAGE', 'VIEW_OSS_IMAGE')
         <if test="keyword != null and keyword != ''">
             <include refid="logKeywordCommonPredicate"/>
         </if>
@@ -84,25 +84,31 @@
     </sql>
 
     <delete id="deleteOlderThan">
+        <!-- 分区间 ID 可重复。物理定位仅在本语句使用，外层保留时间边界供分区裁剪。 -->
         WITH target AS (
-            SELECT id FROM access_log
+            SELECT tableoid, ctid, id, access_time FROM access_log
             WHERE access_time &lt; #{cutoff}
             ORDER BY access_time, id
             LIMIT #{limit}
         )
-        DELETE FROM access_log WHERE id IN (SELECT id FROM target)
+        DELETE FROM access_log AS logs USING target
+        WHERE logs.access_time &lt; #{cutoff}
+          AND logs.id = target.id AND logs.access_time = target.access_time
+          AND logs.tableoid = target.tableoid AND logs.ctid = target.ctid
     </delete>
 
     <select id="countOlderThan" resultType="java.lang.Integer">
         SELECT COUNT(*) FROM access_log WHERE access_time &lt; #{cutoff}
     </select>
 
-    <select id="findOlderThan" resultType="com.zjcxph.imgapi.entity.Log">
-        SELECT <include refid="baseColumns"/>
+    <!-- 流式读取与删除批量解耦，不传输会被丢弃的原始路径、来源和代理字段。 -->
+    <select id="streamOlderThan" resultType="com.zjcxph.imgapi.entity.Log" fetchSize="200" resultSetType="FORWARD_ONLY">
+        SELECT id, username, client_ip AS clientIp, endpoint_template AS endpointTemplate,
+               method, access_time AS accessTime, query_string AS queryString, request_body AS requestBody,
+               response_status AS responseStatus, execute_time AS executeTime
         FROM access_log
         WHERE access_time &lt; #{cutoff}
         ORDER BY access_time, id
-        LIMIT #{limit} OFFSET #{offset}
     </select>
 
     <select id="search" resultType="com.zjcxph.imgapi.entity.Log">
@@ -184,12 +190,17 @@
         <where><include refid="imageAuditFilters"/></where>
     </select>
 
-    <select id="getImageAuditOverview" resultType="com.zjcxph.imgapi.dto.resp.ImageAuditAnalyticsDTO">
+    <select id="aggregateImageAudit" resultType="com.zjcxph.imgapi.mapper.LogMapper$AuditTotals">
         SELECT COUNT(*) AS "totalAccesses",
                COUNT(DISTINCT NULLIF(TRIM(username), '')) AS "uniqueUsers",
                COUNT(DISTINCT NULLIF(NULLIF(TRIM(audit_target), ''), '[REDACTED]')) AS "uniqueTargets",
                COALESCE(SUM(CASE WHEN response_status LIKE '4%' OR response_status LIKE '5%' THEN 1 ELSE 0 END), 0) AS "abnormalAccesses",
-               ROUND(COALESCE(AVG(execute_time), 0), 1) AS "averageDurationMs"
+               ROUND(COALESCE(AVG(execute_time), 0), 1) AS "averageDurationMs",
+               COUNT(CASE WHEN audit_action = 'LIST' THEN 1 END) AS "lists",
+               COUNT(CASE WHEN audit_action = 'DOWNLOAD' THEN 1 END) AS "downloads",
+               COUNT(CASE WHEN audit_action = 'TYPE_CHANGE' THEN 1 END) AS "changes",
+               COUNT(CASE WHEN audit_action = 'VIEW_IMAGE' THEN 1 END) AS "views",
+               COUNT(CASE WHEN audit_action = 'VIEW_OSS_IMAGE' THEN 1 END) AS "ossViews"
         FROM access_log
         <where><include refid="imageAuditFilters"/></where>
     </select>
@@ -205,22 +216,6 @@
             LIMIT 14
         ) recent
         ORDER BY recent.audit_date ASC
-    </select>
-
-    <select id="getImageAuditActionDistribution" resultType="com.zjcxph.imgapi.dto.resp.ImageAuditCountDTO">
-        SELECT actions.label AS "label", COUNT(filtered.audit_action) AS "count"
-        FROM (
-            SELECT 'LIST' AS label
-            UNION ALL SELECT 'DOWNLOAD'
-            UNION ALL SELECT 'VIEW_IMAGE'
-            UNION ALL SELECT 'VIEW_OSS_IMAGE'
-        ) actions
-        LEFT JOIN (
-            SELECT audit_action FROM access_log
-            <where><include refid="imageAuditFilters"/></where>
-        ) filtered ON filtered.audit_action = actions.label
-        GROUP BY actions.label
-        ORDER BY COUNT(filtered.audit_action) DESC, actions.label ASC
     </select>
 
     <select id="getTopImageAuditUsers" resultType="com.zjcxph.imgapi.dto.resp.ImageAuditCountDTO">

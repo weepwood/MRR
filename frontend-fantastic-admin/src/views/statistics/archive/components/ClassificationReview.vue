@@ -5,11 +5,11 @@ import { getClassificationSuggestions, getOcrItems, getRecordTypes, reviewClassi
 import { updateImageType } from '@/api/modules/image'
 import MrrScanContentDialog from '@/components/MrrScanContentDialog/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
-import useAuth from '@/utils/composables/useAuth'
+import { hasPermission as auth } from '@/utils/session'
+import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 
 const props = defineProps<{ jobId: string }>()
-const { auth } = useAuth()
 const userStore = useUserStore()
 const suggestions = ref<ClassificationSuggestion[]>([])
 const unresolved = ref<OcrItem[]>([])
@@ -62,6 +62,26 @@ watch(canRead, (allowed) => {
   else if (!sessionInvalidated.value) { void load(true) }
 }, { flush: 'sync' })
 
+watch([() => auth('classification:review'), () => auth('classification:override'), () => auth('record:edit')], (current, previous) => {
+  if (!previous.some((allowed, index) => allowed && !current[index])) { return }
+  manualTypes.value = {}
+  if (busy.value) {
+    actionGeneration++
+    busy.value = false
+    actionError.value = '权限已变化，请刷新核对实际状态'
+  }
+}, { flush: 'sync' })
+
+function failAction(version: number, error: unknown, message: string) {
+  if (version !== actionGeneration) { return }
+  if (isSessionAccessDenied(error)) {
+    clear()
+    actionError.value = '访问权限已失效，请重新确认权限'
+    return
+  }
+  actionError.value = message
+}
+
 async function load(reset = false, next?: { after: number, itemAfter: number }) {
   if (sessionInvalidated.value || !canRead.value || !props.jobId) { return }
   const target = reset ? { after: 0, itemAfter: 0 } : next ?? { after: after.value, itemAfter: itemAfter.value }
@@ -93,8 +113,7 @@ async function load(reset = false, next?: { after: number, itemAfter: number }) 
   catch (error) {
     if (version !== generation) { return }
     request.abort()
-    const status = (error as { response?: { status?: number } })?.response?.status
-    if (status === 401 || status === 403) {
+    if (isSessionAccessDenied(error)) {
       clear()
     }
     loadError.value = '审核队列读取失败，请刷新核对'
@@ -117,8 +136,8 @@ async function review(row: ClassificationSuggestion, action: 'ACCEPT' | 'REJECT'
     await reviewClassification(row.id, action, action === 'OVERRIDE' ? type : undefined)
     if (current === actionGeneration) { await load() }
   }
-  catch {
-    if (current === actionGeneration) { actionError.value = '审核结果未确认，请刷新核对实际状态' }
+  catch (error) {
+    failAction(current, error, '审核结果未确认，请刷新核对实际状态')
   }
   finally { if (current === actionGeneration) { busy.value = false } }
 }
@@ -132,8 +151,8 @@ async function manual(row: OcrItem) {
     await updateImageType(row.scanId, { btype: type! }, true)
     if (current === actionGeneration) { unresolved.value = unresolved.value.filter(item => item.scanId !== row.scanId) }
   }
-  catch {
-    if (current === actionGeneration) { actionError.value = '人工分类结果未确认，请刷新核对实际状态' }
+  catch (error) {
+    failAction(current, error, '人工分类结果未确认，请刷新核对实际状态')
   }
   finally { if (current === actionGeneration) { busy.value = false } }
 }

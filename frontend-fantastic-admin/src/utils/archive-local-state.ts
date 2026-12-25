@@ -2,21 +2,42 @@ export const ARCHIVE_IMAGE_VERSIONS_STORAGE_KEY = 'MRR-ADMIN:archive-image-versi
 export const ARCHIVE_SELECTION_STORAGE_PREFIX = 'MRR-ADMIN:archive-selection:'
 export const ARCHIVE_SEARCH_HISTORY_STORAGE_KEY = 'MRR-ADMIN:archive-search-history:v1'
 
-/** Best effort: a browser can independently deny enumeration and deletion. */
-export function clearArchiveCaseLocalState(storage: Storage): void {
-  const remove = (key: string) => {
-    try { storage.removeItem(key) }
-    catch { /* Storage may be blocked; logout must still continue. */ }
+// 清理失败时，各次挂载都不能重新读取旧病案，直至该存储完成一次清理。
+const blocked = new WeakSet<Storage>()
+let storageInaccessible = false
+
+export function archiveStorageAvailable(storage: Storage) {
+  return !storageInaccessible && !blocked.has(storage)
+}
+
+export function forgetArchiveKey(storage: Storage, key: string) {
+  try { storage.removeItem(key) }
+  catch {
+    try { storage.setItem(key, key === ARCHIVE_IMAGE_VERSIONS_STORAGE_KEY ? '{}' : '[]') }
+    catch { blocked.add(storage) }
   }
-  remove(ARCHIVE_IMAGE_VERSIONS_STORAGE_KEY)
-  remove(ARCHIVE_SEARCH_HISTORY_STORAGE_KEY)
-  try {
-    const keys: string[] = []
-    for (let index = 0; index < storage.length; index++) {
-      const key = storage.key(index)
-      if (key?.startsWith(ARCHIVE_SELECTION_STORAGE_PREFIX)) { keys.push(key) }
+}
+
+export function clearArchiveCaseLocalState(storage?: Storage): void {
+  try { storage ??= window.localStorage }
+  catch {
+    storageInaccessible = true
+    return
+  }
+  if (storageInaccessible) {
+    try {
+      if (storage === window.localStorage) { storageInaccessible = false }
     }
-    keys.forEach(remove)
+    catch { /* 其他存储清理成功也不能恢复当前终端的读取。 */ }
   }
-  catch { /* Enumeration can fail even when fixed-key removal succeeds. */ }
+  blocked.delete(storage)
+  forgetArchiveKey(storage, ARCHIVE_IMAGE_VERSIONS_STORAGE_KEY)
+  forgetArchiveKey(storage, ARCHIVE_SEARCH_HISTORY_STORAGE_KEY)
+  try {
+    for (let index = storage.length - 1; index >= 0; index--) {
+      const key = storage.key(index)
+      if (key?.startsWith(ARCHIVE_SELECTION_STORAGE_PREFIX)) { forgetArchiveKey(storage, key) }
+    }
+  }
+  catch { blocked.add(storage) }
 }

@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import java.sql.ResultSetMetaData;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -96,12 +97,12 @@ public class IntegrityDiagnosticsService {
         try {
             cachedSnapshot = buildSnapshot();
         } catch (Exception exception) {
-            logger.error("刷新病案完整性快照失败", exception);
+            logger.error("刷新病案完整性快照失败，异常类型 {}", safeMessage(exception));
             Map<String, Object> failed = new LinkedHashMap<>(cachedSnapshot);
             failed.put("status", "ERROR");
             failed.put("lastAttemptAt", attemptAt);
             failed.put("lastError", safeMessage(exception));
-            cachedSnapshot = Map.copyOf(failed);
+            cachedSnapshot = Collections.unmodifiableMap(failed);
         } finally {
             refreshing.set(false);
         }
@@ -112,6 +113,7 @@ public class IntegrityDiagnosticsService {
                 SELECT
                     COUNT(*) AS total,
                     COUNT(*) FILTER (WHERE archive_id IS NOT NULL) AS archive_linked,
+                    COUNT(*) FILTER (WHERE archive_id IS NOT NULL AND linked_id IS NULL) AS broken_links,
                     COUNT(*) FILTER (WHERE NULLIF(BTRIM(oss_url), '') IS NOT NULL) AS oss_linked,
                     COUNT(*) FILTER (
                         WHERE NULLIF(BTRIM(sjh), '') IS NULL
@@ -123,13 +125,14 @@ public class IntegrityDiagnosticsService {
                     ) AS missing_sjh
                 FROM (
                     SELECT
-                        archive_id,
-                        oss_url,
-                        sjh,
-                        app.normalize_medical_record_code(bah) AS normalized_bah
-                    FROM app.mr_scan
-                    WHERE uploadflag <> 0
-                      AND id > GREATEST((SELECT COALESCE(MAX(id),0) FROM app.mr_scan)-1000000,0)
+                        s.archive_id, a.id AS linked_id,
+                        s.oss_url,
+                        s.sjh,
+                        app.normalize_medical_record_code(s.bah) AS normalized_bah
+                    FROM app.mr_scan s
+                    LEFT JOIN app.mr_archive a ON a.id=s.archive_id
+                    WHERE s.uploadflag <> 0
+                      AND s.id > GREATEST((SELECT COALESCE(MAX(id),0) FROM app.mr_scan)-1000000,0)
                 ) active_scans
                 """);
 
@@ -137,15 +140,7 @@ public class IntegrityDiagnosticsService {
         long scanArchiveLinked = number(scans.get("archive_linked"));
         long ossLinked = number(scans.get("oss_linked"));
 
-        long brokenLinks = queryForLong("""
-                SELECT COUNT(*)
-                FROM app.mr_scan s
-                LEFT JOIN app.mr_archive a ON a.id = s.archive_id
-                WHERE s.uploadflag <> 0
-                  AND s.id > GREATEST((SELECT COALESCE(MAX(id),0) FROM app.mr_scan)-1000000,0)
-                  AND s.archive_id IS NOT NULL
-                  AND a.id IS NULL
-                """);
+        long brokenLinks = number(scans.get("broken_links"));
 
         Map<String, Object> duplicateGroups = queryForMap("""
                 WITH normalized_archive AS MATERIALIZED (
@@ -209,7 +204,7 @@ public class IntegrityDiagnosticsService {
         ));
         result.put("totalActiveScans", totalScans);
         result.put("tables", List.copyOf(tables));
-        return Map.copyOf(result);
+        return Collections.unmodifiableMap(result);
     }
 
     private Map<String, Object> loadCoverage(String table, String filter) {
@@ -221,13 +216,13 @@ public class IntegrityDiagnosticsService {
     }
 
     private Map<String, Object> coverage(String table, long total, long linked) {
-        return Map.of(
-                "table", table,
-                "total", total,
-                "linked", linked,
-                "unlinked", Math.max(0L, total - linked),
-                "coverage", ratio(linked, total)
-        );
+        Map<String,Object> row = new LinkedHashMap<>();
+        row.put("table",table);
+        row.put("total",total);
+        row.put("linked",linked);
+        row.put("unlinked",Math.max(0L,total-linked));
+        row.put("coverage",ratio(linked,total));
+        return Collections.unmodifiableMap(row);
     }
 
     private Map<String, Object> queryForMap(String sql) {
@@ -248,18 +243,9 @@ public class IntegrityDiagnosticsService {
         );
     }
 
-    private long queryForLong(String sql) {
-        Long value = jdbcTemplate.query(
-                sql,
-                statement -> statement.setQueryTimeout(queryTimeoutSeconds),
-                resultSet -> resultSet.next() ? resultSet.getLong(1) : 0L
-        );
-        return value == null ? 0L : value;
-    }
-
-    private double ratio(long value, long total) {
+    private Double ratio(long value, long total) {
         if (total <= 0) {
-            return 1.0d;
+            return null;
         }
         return Math.round((value * 10000.0d / total)) / 10000.0d;
     }

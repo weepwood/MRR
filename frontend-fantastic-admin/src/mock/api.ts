@@ -58,7 +58,7 @@ let settings: Record<string, string> = {
 }
 
 const logs = Array.from({ length: 72 }, (_, index) => {
-  const actions = ['LIST', 'VIEW_IMAGE', 'VIEW_OSS_IMAGE', 'DOWNLOAD']
+  const actions = ['LIST', 'VIEW_IMAGE', 'VIEW_OSS_IMAGE', 'DOWNLOAD', 'TYPE_CHANGE']
   const action = actions[index % actions.length]
   const status = index % 17 === 0 ? 404 : index % 29 === 0 ? 500 : 200
   const scan = scans[index % scans.length]
@@ -70,14 +70,16 @@ const logs = Array.from({ length: 72 }, (_, index) => {
     id: index + 1,
     username: baseUsers[index % baseUsers.length].username,
     clientIp: `10.10.${Math.floor(index / 20)}.${20 + index % 20}`,
-    requestUri: action === 'DOWNLOAD'
-      ? `/api/v1/img/download/${target}`
-      : action === 'VIEW_IMAGE'
-        ? `/api/v1/img/image/${target}/${scan.id}`
-        : action === 'VIEW_OSS_IMAGE'
-          ? `/api/v1/img/oss-image/${scan.id}`
-          : `/api/v1/img/${target}`,
-    method: 'GET',
+    requestUri: action === 'TYPE_CHANGE'
+      ? '/api/v1/img/updateImageType/{id}'
+      : action === 'DOWNLOAD'
+        ? `/api/v1/img/download/${target}`
+        : action === 'VIEW_IMAGE'
+          ? `/api/v1/img/image/${target}/${scan.id}`
+          : action === 'VIEW_OSS_IMAGE'
+            ? `/api/v1/img/oss-image/${scan.id}`
+            : `/api/v1/img/${target}`,
+    method: action === 'TYPE_CHANGE' ? 'PUT' : 'GET',
     userAgent: 'Mozilla/5.0 Mock Browser',
     accessTime: candidateTime < earliestTime ? earliestTime : candidateTime,
     queryString: '',
@@ -89,6 +91,7 @@ const logs = Array.from({ length: 72 }, (_, index) => {
     auditTarget: target,
     auditDescription: {
       LIST: '查询病案图片列表',
+      TYPE_CHANGE: '请求变更影像类型',
       VIEW_IMAGE: '查看本地病案图片',
       VIEW_OSS_IMAGE: '查看 OSS 病案图片',
       DOWNLOAD: '下载病案图片压缩包',

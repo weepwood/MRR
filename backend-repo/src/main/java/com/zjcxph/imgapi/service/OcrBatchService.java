@@ -70,7 +70,8 @@ public class OcrBatchService {
             batch.setMaxPages(request.maxPages());batch.setStatus("RUNNING");batch.setAutoApply(request.autoApply());
             batch.setPolicyChecksum(request.autoApply()?quality.checksum():null);
             batch.setConfigSnapshot(json(config));batch.setRuleSetVersion(ruleVersion);
-            batch.setLexiconVersion(Objects.requireNonNullElse(queue.lexiconVersion(),"none"));mapper.insert(batch);
+            batch.setLexiconVersion(Objects.requireNonNullElse(queue.lexiconVersion(),"none"));
+            if(mapper.insert(batch)!=1) throw new DataIntegrityViolationException("OCR batch registration not confirmed");
             return View.from(batch);
         });
     }
@@ -91,9 +92,9 @@ public class OcrBatchService {
             Batch batch=mapper.lock(id);
             if("cancel".equals(action)) {
                 if(!Set.of("RUNNING","PAUSED","CANCEL_REQUESTED").contains(batch.getStatus())) return;
-                mapper.status(id,"CANCEL_REQUESTED",null);mapper.cancelJobs(id);
-            } else if("pause".equals(action)&&"RUNNING".equals(batch.getStatus())) mapper.status(id,"PAUSED","USER_PAUSED");
-            else if("resume".equals(action)&&"PAUSED".equals(batch.getStatus())) mapper.status(id,"RUNNING",null);
+                updateStatus(id,"CANCEL_REQUESTED",null);mapper.cancelJobs(id);
+            } else if("pause".equals(action)&&"RUNNING".equals(batch.getStatus())) updateStatus(id,"PAUSED","USER_PAUSED");
+            else if("resume".equals(action)&&"PAUSED".equals(batch.getStatus())) updateStatus(id,"RUNNING",null);
             else throw new BusinessException(409,"批次状态不支持此操作");
         });return get(session,id);
     }
@@ -115,25 +116,35 @@ public class OcrBatchService {
             throw new DataIntegrityViolationException("OCR batch registration failures: " + registrationFailures);
         }
     }
+    private void updateStatus(String id,String status,String reason) {
+        if(mapper.status(id,status,reason)!=1) throw new BusinessException(409,"批次状态未保存，请刷新核对");
+    }
+
+    private void advanceCursor(String id,int cursor,int count,boolean done) {
+        if(mapper.advance(id,cursor,count,done)!=1)
+            throw new DataIntegrityViolationException("OCR batch checkpoint not confirmed");
+    }
+
     private void advance(String id) {
         if(!queue.creationLock()) return;
         Batch batch=mapper.lock(id);
         if(batch==null||!Set.of("RUNNING","CANCEL_REQUESTED").contains(batch.getStatus())) return;
-        mapper.progress(id);
         int pending=mapper.pending(id);
+        // 最后一个子任务可能刚刚结束，确认无在途任务后再汇总最终计数。
+        if(mapper.progress(id)!=1) throw new BusinessException(409,"批次进度未保存");
         if("CANCEL_REQUESTED".equals(batch.getStatus())) {
-            mapper.cancelJobs(id);if(pending==0) mapper.status(id,"CANCELLED",null);return;
+            mapper.cancelJobs(id);if(pending==0) updateStatus(id,"CANCELLED",null);return;
         }
         access.require(batch.getOwnerUserId(),"record:read","ocr:run","ocr:batch-run");
         if(pending>0) return;
         if(batch.isDiscoveryDone()) {
             if(mapper.pendingAutomatic(id)>0) {mapper.reason(id,quality.enabled()?"WAITING_AUTO_APPLY":"AUTO_APPLY_DISABLED");return;}
-            mapper.status(id,mapper.failed(id)>0?"PARTIAL_SUCCESS":"SUCCESS",null);return;
+            updateStatus(id,mapper.outcome(id,batch.getDispatchedCount()),null);return;
         }
         if(!guard.allowed()) {mapper.reason(id,guard.reason());return;}
         int available=100-queue.queued();if(available<=0) {mapper.reason(id,"QUEUE_FULL");return;}
         int remaining=batch.getMaxPages()-batch.getDispatchedCount();
-        if(remaining<=0) {mapper.advance(id,batch.getCursorId(),0,true);return;}
+        if(remaining<=0) {advanceCursor(id,batch.getCursorId(),0,true);return;}
         List<Candidate> candidates=mapper.candidates(batch.getCursorId(),batch.getUpperId(),Math.min(200,remaining));
         Map<Long,List<Integer>> grouped=new LinkedHashMap<>();int cursor=batch.getCursorId();int selected=0;
         for(Candidate candidate:candidates) {
@@ -146,12 +157,11 @@ public class OcrBatchService {
         for(var entry:grouped.entrySet()) {
             Job job=new Job();job.setId(UUID.randomUUID().toString());job.setArchiveId(entry.getKey());job.setBatchId(id);
             job.setOwnerUserId(batch.getOwnerUserId());job.setCreatedBy(batch.getCreatedBy());job.setConfigSnapshot(batch.getConfigSnapshot());
-            job.setRuleSetVersion(batch.getRuleSetVersion());job.setLexiconVersion(batch.getLexiconVersion());queue.insert(job);
-            queue.insertItems(job.getId(),entry.getValue());
-            queue.planned(job.getId(),entry.getValue().size());
+            job.setRuleSetVersion(batch.getRuleSetVersion());job.setLexiconVersion(batch.getLexiconVersion());
+            OcrJobService.register(queue,job,entry.getValue());
         }
         boolean done=candidates.isEmpty()||batch.getDispatchedCount()+selected>=batch.getMaxPages()||cursor>=batch.getUpperId();
-        mapper.advance(id,cursor,selected,done);
+        advanceCursor(id,cursor,selected,done);
     }
     private AuthSession authorize(AuthSession session) {return access.require(session==null?null:session.getId(),"record:read","ocr:run","ocr:batch-run");}
     private void validate(Request r) {

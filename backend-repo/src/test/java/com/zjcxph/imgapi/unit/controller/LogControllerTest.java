@@ -51,13 +51,12 @@ class LogControllerTest {
     @Test
     void exportHonorsRuntimeRetentionInsteadOfStartupDefaults() throws Exception {
         when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(90);
-        when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_CLEANUP_BATCH_SIZE)).thenReturn(100);
         var before = java.time.LocalDateTime.now().minusDays(90);
         var response = controller.exportRetentionLogs();
         var cutoff = java.time.LocalDateTime.parse(response.getHeaders().getFirst("X-Export-Cutoff"));
         assertThat(cutoff).isBetween(before, java.time.LocalDateTime.now().minusDays(90));
         response.getBody().writeTo(new java.io.ByteArrayOutputStream());
-        verify(logService).findOlderThan(cutoff, 100, 0);
+        verify(logService).streamOlderThan(eq(cutoff), any());
     }
 
     @Test
@@ -66,10 +65,11 @@ class LogControllerTest {
         log.setUsername("=1+1");
         log.setQueryString("  +1+1");
         when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(30);
-        when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_CLEANUP_BATCH_SIZE)).thenReturn(10);
         when(logService.countOlderThan(any())).thenReturn(1);
-        when(logService.findOlderThan(any(), eq(10), eq(0))).thenReturn(List.of(log));
-        when(logService.findOlderThan(any(), eq(10), eq(1))).thenReturn(List.of());
+        doAnswer(invocation -> {
+            invocation.<LogService.AuditRowWriter>getArgument(1).write(log);
+            return null;
+        }).when(logService).streamOlderThan(any(), any());
         var output = new java.io.ByteArrayOutputStream();
         controller.exportRetentionLogs().getBody().writeTo(output);
         assertThat(output.toString(java.nio.charset.StandardCharsets.UTF_8)).contains("\"'=1+1\"", "\"'  +1+1\"");

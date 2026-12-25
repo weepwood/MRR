@@ -30,12 +30,12 @@ export function searchSystemLogs(params: {
 export function searchImageAuditLogs(params: ImageAuditFilterParams & {
   page: number
   size: number
-}, authSessionToken?: string) {
-  return getRequest<PaginatedResult<LogRecord>>('/api/v1/logs/audit/images', { params, authSessionToken })
+}, authSessionToken?: string, signal?: AbortSignal) {
+  return getRequest<PaginatedResult<LogRecord>>('/api/v1/logs/audit/images', { params, authSessionToken, signal })
 }
 
-export function getImageAuditAnalytics(params: ImageAuditFilterParams, authSessionToken?: string) {
-  return getRequest<ImageAuditAnalytics>('/api/v1/logs/audit/images/analytics', { params, authSessionToken })
+export function getImageAuditAnalytics(params: ImageAuditFilterParams, authSessionToken?: string, signal?: AbortSignal) {
+  return getRequest<ImageAuditAnalytics>('/api/v1/logs/audit/images/analytics', { params, authSessionToken, signal })
 }
 
 export async function exportImageAuditLogs(params: ImageAuditFilterParams & {

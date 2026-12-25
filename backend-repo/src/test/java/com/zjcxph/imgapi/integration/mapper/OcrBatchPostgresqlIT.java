@@ -44,6 +44,86 @@ class OcrBatchPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @AfterEach void cleanup() {
         com.zjcxph.imgapi.integration.OcrTestDataCleanup.purge(jdbc,manager,archive,batchId);
     }
+    @Test void rejectedBatchCancellationMustNotCancelChildren() {
+        batchId=service.create(actor,new OcrBatchService.Request(first-1,last,2,UUID.randomUUID().toString(),false)).id();
+        service.dispatch();
+        String child=batches.jobs(batchId,"").getFirst();
+        jdbc.execute("CREATE FUNCTION app.test_skip_batch_status() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$");
+        try {
+            jdbc.execute("CREATE TRIGGER test_skip_batch_status BEFORE UPDATE OF status ON app.mr_ocr_batch FOR EACH ROW EXECUTE FUNCTION app.test_skip_batch_status()");
+            assertThatThrownBy(()->service.action(actor,batchId,"cancel")).isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+            assertThat(batches.batch(batchId).getStatus()).isEqualTo("RUNNING");
+            assertThat(queue.job(child).isCancelRequested()).isFalse();
+        } finally {
+            jdbc.execute("DROP TRIGGER IF EXISTS test_skip_batch_status ON app.mr_ocr_batch");
+            jdbc.execute("DROP FUNCTION app.test_skip_batch_status()");
+        }
+    }
+
+    @Test void mismatchedPlanCannotPublishSuccessfulBatch() {
+        batchId=service.create(actor,new OcrBatchService.Request(first-1,last,2,UUID.randomUUID().toString(),false)).id();
+        service.dispatch();
+        completeChildren();
+        jdbc.update("UPDATE app.mr_ocr_batch SET dispatched_count=1 WHERE id=?",batchId);
+        service.dispatch();
+        assertThat(batches.batch(batchId).getStatus()).isEqualTo("FAILED");
+    }
+
+    @Test void lostCursorWriteMustAlsoRollBackChildRegistration() {
+        batchId=service.create(actor,new OcrBatchService.Request(first-1,last,10,UUID.randomUUID().toString(),false)).id();
+        jdbc.execute("CREATE FUNCTION app.test_skip_ocr_cursor() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$");
+        try {
+            jdbc.execute("CREATE TRIGGER test_skip_ocr_cursor BEFORE UPDATE OF cursor_id ON app.mr_ocr_batch FOR EACH ROW EXECUTE FUNCTION app.test_skip_ocr_cursor()");
+            assertThatThrownBy(service::dispatch).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+            assertThat(batches.batch(batchId).getReasonCode()).isEqualTo("REGISTRATION_FAILED");
+            assertThat(batches.batch(batchId).getDispatchedCount()).isZero();
+            assertThat(batches.jobs(batchId,"")).isEmpty();
+        } finally {
+            jdbc.execute("DROP TRIGGER IF EXISTS test_skip_ocr_cursor ON app.mr_ocr_batch");
+            jdbc.execute("DROP FUNCTION app.test_skip_ocr_cursor()");
+        }
+    }
+
+    @Test void partialChildRetainsSuccessfulPageCounts() {
+        batchId=service.create(actor,new OcrBatchService.Request(first-1,last,2,UUID.randomUUID().toString(),false)).id();
+        service.dispatch();
+        jdbc.update("UPDATE app.mr_smart_classification_job SET status='PARTIAL_SUCCESS',processed_count=2,ocr_success_count=1,failed_count=1 WHERE batch_id=?",batchId);
+        service.dispatch();
+        var completed=batches.batch(batchId);
+        assertThat(completed.getStatus()).isEqualTo("PARTIAL_SUCCESS");
+        assertThat(completed.getFailedCount()).isOne();
+        assertThat(completed.getSuccessCount()).isOne();
+        assertThat(completed.getProcessedCount()).isEqualTo(2);
+    }
+
+    @Test void silentlySkippedRegistrationCannotAdvanceAndResumeIsExact() {
+        batchId=service.create(actor,new OcrBatchService.Request(first-1,last,10,UUID.randomUUID().toString(),false)).id();
+        jdbc.execute("CREATE FUNCTION app.test_skip_ocr_item() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$");
+        try {
+            jdbc.execute("CREATE TRIGGER test_skip_ocr_item BEFORE INSERT ON app.mr_smart_classification_job_item FOR EACH ROW WHEN (NEW.scan_id="+first+") EXECUTE FUNCTION app.test_skip_ocr_item()");
+            assertThatThrownBy(service::dispatch).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+            assertThat(batches.batch(batchId).getReasonCode()).isEqualTo("REGISTRATION_FAILED");
+            assertThat(batches.batch(batchId).getCursorId()).isEqualTo(first-1);
+            assertThat(batches.batch(batchId).getDispatchedCount()).isZero();
+            assertThat(batches.jobs(batchId,"")).isEmpty();
+        } finally {
+            jdbc.execute("DROP TRIGGER IF EXISTS test_skip_ocr_item ON app.mr_smart_classification_job_item");
+            jdbc.execute("DROP FUNCTION app.test_skip_ocr_item()");
+        }
+        service.action(actor,batchId,"resume");
+        service.dispatch();
+        assertThat(batches.jobs(batchId,"")).hasSize(1);
+        assertThat(queue.items(batches.jobs(batchId,"").getFirst(),0,50)).hasSize(10);
+    }
+
+    @Test void interruptedChildCannotProduceSuccessfulBatch() {
+        batchId=service.create(actor,new OcrBatchService.Request(first-1,last,1,UUID.randomUUID().toString(),false)).id();
+        service.dispatch();
+        jdbc.update("UPDATE app.mr_smart_classification_job SET status='INTERRUPTED' WHERE batch_id=?",batchId);
+        service.dispatch();
+        assertThat(batches.batch(batchId).getStatus()).isEqualTo("FAILED");
+    }
+
     @Test void boundedCursorAndChildrenResumeWithoutDuplicates() {
         batchId=service.create(actor,new OcrBatchService.Request(first-1,last,201,UUID.randomUUID().toString(),false)).id();
         service.dispatch();assertThat(batches.batch(batchId).getDispatchedCount()).isEqualTo(200);

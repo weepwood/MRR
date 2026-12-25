@@ -60,7 +60,7 @@ describe('auditAnalytics', () => {
     expect(wrapper.text()).toContain('异常访问告警')
     expect(wrapper.findAllComponents({ name: 'MrrLineChart' })).toHaveLength(1)
     expect(wrapper.findComponent({ name: 'MrrHorizontalBarChart' }).props('data')).toEqual([
-      { label: '查看本地病案图片', count: 80 },
+      { label: '查看病案图片', count: 80 },
       { label: '下载病案压缩包', count: 48 },
     ])
     expect(wrapper.text()).toContain('按用户查看')

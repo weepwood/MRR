@@ -261,7 +261,7 @@ public class ImageController {
         }
         int result = scanService.updateImageType(id, imageType);
         if (result != 1) {
-            logger.error("修改图片 {} 的类型为 {} 失败", id, imageType);
+            logger.error("修改图片类型失败");
             return Result.fail("修改图片类型失败");
         }
         return Result.success("修改图片类型成功");

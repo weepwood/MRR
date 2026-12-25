@@ -9,7 +9,7 @@ const updateType = vi.hoisted(() => vi.fn())
 vi.mock('element-plus/es/components/image-viewer/style/css', () => ({}))
 vi.mock('element-plus', async importOriginal => ({ ...await importOriginal<typeof import('element-plus')>(), ElMessage: { error: vi.fn() } }))
 vi.mock('@/api/modules/image', () => ({ updateImageType: updateType }))
-vi.mock('@/store/modules/user', () => ({ useUserStore: () => ({ sessionEpoch: 1, isSessionVerified: true }) }))
+vi.mock('@/store/modules/user', () => ({ useUserStore: () => ({ sessionEpoch: 1, isSessionVerified: true, permissions: ['record:edit'] }) }))
 vi.mock('@/utils/composables/useAuth', () => ({ default: () => ({ auth: () => true }) }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ path: '/archive', query: {} }), useRouter: () => ({ replace: vi.fn() }) }))
 vi.mock('@/utils/system-settings', async (importOriginal) => {
@@ -122,7 +122,7 @@ describe('档案袋分类选择状态', () => {
     expect(states().slice(0, 2)).toEqual([[true, false], [true, false]])
   })
 
-  it('乐观重分类与失败回滚按新行重算，换案复用编号时不沿用旧分类选择', async () => {
+  it('改类确认前与失败后保持原分类，换案复用编号时不沿用旧分类选择', async () => {
     const { vm, states } = await openArchive([{ id: 1, btype: 1 }, { id: 2, btype: 2 }])
     vm.selectedIds = new Set(['1'])
     await nextTick()
@@ -131,7 +131,8 @@ describe('档案袋分类选择状态', () => {
     updateType.mockReturnValueOnce(new Promise((_, fail) => { reject = fail }))
     const save = vm.saveImageType(vm.images[0]!, 2)
     await flushPromises()
-    expect(states().slice(0, 2)).toEqual([[false, false], [false, true]])
+    expect(updateType).toHaveBeenCalledTimes(1)
+    expect(states().slice(0, 2)).toEqual([[true, false], [false, false]])
     reject(new Error('合成回滚'))
     await save
     await flushPromises()

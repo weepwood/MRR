@@ -29,7 +29,26 @@ public class AccessLogPartitionRepository {
     }
 
     public Map<String, Object> status() {
-        return json("SELECT app.access_log_partition_status()::text");
+        // 同一条语句识别切换前后的普通表和叶分区，父表不占用数据页，不能用父表大小代替。
+        return json("""
+                WITH relations AS (
+                    SELECT c.oid AS relid, false AS leaf
+                    FROM pg_class c
+                    WHERE c.oid IN (to_regclass('app.access_log'), to_regclass('app.access_log_legacy'))
+                      AND c.relkind = 'r'
+                    UNION ALL
+                    SELECT relid, true FROM pg_partition_tree(app.access_log_partition_parent()) WHERE isleaf
+                ), sizes AS MATERIALIZED (
+                    SELECT leaf, pg_total_relation_size(relid) AS bytes, pg_indexes_size(relid) AS indexes
+                    FROM relations
+                )
+                SELECT (app.access_log_partition_status() || jsonb_build_object(
+                    'totalBytes', sum(bytes),
+                    'ordinaryBytes', coalesce(sum(bytes) FILTER (WHERE NOT leaf), 0),
+                    'partitionBytes', coalesce(sum(bytes) FILTER (WHERE leaf), 0),
+                    'indexBytes', sum(indexes)
+                ))::text FROM sizes
+                """);
     }
 
     public Map<String, Object> copyBatch(int limit) {

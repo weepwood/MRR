@@ -27,6 +27,29 @@ class DataRelationOverviewPostgresqlIT extends PostgresqlIntegrationTestSupport 
     @Autowired DataRelationServiceImpl service;
 
     @Test
+    void emptyScanWindowCannotClaimFullCoverage() {
+        // An inactive high ID places the sample window past the synthetic seed rows.
+        jdbc.update("INSERT INTO app.mr_scan(id,uploadflag,bah) VALUES (2147483646,0,'synthetic')");
+        var diagnostics = new com.zjcxph.imgapi.service.IntegrityDiagnosticsService(jdbc,10);
+        try {
+            org.springframework.test.util.ReflectionTestUtils.invokeMethod(diagnostics,"refreshSnapshot");
+            var snapshot=diagnostics.getSnapshot();
+            assertThat(snapshot).containsEntry("status","READY").containsEntry("totalActiveScans",0L)
+                    .containsEntry("archiveCoverage",null).containsEntry("ossCoverage",null);
+            assertThat(((List<?>)snapshot.get("tables")).getFirst()).isInstanceOfSatisfying(Map.class,
+                    row -> assertThat(row.get("coverage")).isNull());
+            Long archive=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('synthetic') RETURNING id",Long.class);
+            jdbc.update("""
+                    INSERT INTO app.mr_scan(id,uploadflag,bah,archive_id,oss_url)
+                    VALUES (2147483645,1,'synthetic',?,' '),(2147483644,1,'10001234',NULL,'synthetic')
+                    """,archive);
+            org.springframework.test.util.ReflectionTestUtils.invokeMethod(diagnostics,"refreshSnapshot");
+            assertThat(diagnostics.getSnapshot()).containsEntry("status","READY").containsEntry("totalActiveScans",2L)
+                    .containsEntry("archiveCoverage",0.5d).containsEntry("ossCoverage",0.5d).containsEntry("brokenLinks",0L);
+        } finally { diagnostics.shutdown(); }
+    }
+
+    @Test
     void historicalMasterFieldsAndSampleScopeStayDistinctFromSourceRows() throws Exception {
         long archive = jdbc.queryForObject(
                 "INSERT INTO app.mr_archive(bah,sjh) VALUES ('30100001','7310001') RETURNING id", Long.class);

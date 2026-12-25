@@ -13,16 +13,14 @@ const api = vi.hoisted(() => ({
 vi.mock('@/api/modules/classification', () => api)
 vi.mock('@/api/modules/image', () => api)
 const permissions = reactive({ read: true, review: true, override: true, edit: true })
-vi.mock('@/utils/composables/useAuth', () => ({
-  default: () => ({
-    auth: (p: string) => ({
-      'classification:read': permissions.read,
-      'record:read': permissions.read,
-      'classification:review': permissions.review,
-      'classification:override': permissions.override,
-      'record:edit': permissions.edit,
-    })[p] ?? false,
-  }),
+vi.mock('@/utils/session', () => ({
+  hasPermission: (p: string) => ({
+    'classification:read': permissions.read,
+    'record:read': permissions.read,
+    'classification:review': permissions.review,
+    'classification:override': permissions.override,
+    'record:edit': permissions.edit,
+  })[p] ?? false,
 }))
 const session = reactive({ token: 'synthetic', sessionEpoch: 1 })
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => session }))
@@ -181,6 +179,30 @@ describe('分类审核写入与读取隔离', () => {
       const count = api.getClassificationSuggestions.mock.calls.length
       await wrapper.setProps({ jobId: 'new-job' })
       expect(api.getClassificationSuggestions).toHaveBeenCalledTimes(count)
+    }
+    finally { wrapper.unmount() }
+  })
+
+  it.each(['manual', 'review'])('%s 写入被拒绝立即清空队列和预览', async (action) => {
+    const wrapper = openReview()
+    try {
+      await flushPromises()
+      const vm = state(wrapper)
+      vm.showImage(101)
+      vm.manualTypes[5] = 1
+      if (action === 'manual') {
+        api.updateImageType.mockRejectedValueOnce({ code: 403 })
+        await vm.manual(vm.unresolved[0])
+      }
+      else {
+        api.reviewClassification.mockRejectedValueOnce({ response: { status: 401 } })
+        await vm.review(vm.suggestions[0], 'ACCEPT')
+      }
+      expect(vm.suggestions).toEqual([])
+      expect(vm.unresolved).toEqual([])
+      expect(vm.previewScan).toBeNull()
+      expect(vm.manualTypes).toEqual({})
+      expect(vm.busy).toBe(false)
     }
     finally { wrapper.unmount() }
   })

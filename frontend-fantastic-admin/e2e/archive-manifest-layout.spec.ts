@@ -9,7 +9,7 @@ test('完整性报告与异常分页独立，筛选已加载数据且窄屏布�
     latestRequests++
     return route.fulfill({ json: { code: 200, data: { enabled: false, latest } } })
   })
-  await page.route(`**${base}/1001/report?*`, route => route.fulfill({ json: { code: 200, data: { ...latest, segments: [], anomalyCounts: { TIMEOUT: 100, MISSING_OR_UNREADABLE: 1 } } } }))
+  await page.route(`**${base}/1001/report?*`, route => route.fulfill({ json: { code: 200, data: { ...latest, segments: [{ number: 1, firstOrdinal: 1, lastOrdinal: 150, planned: 150, processed: 150, verified: 49, anomalies: 101 }], anomalyCounts: { TIMEOUT: 100, MISSING_OR_UNREADABLE: 1 } } } }))
   await page.route(`**${base}/1001/anomalies?*`, (route) => {
     const after = Number(new URL(route.request().url()).searchParams.get('after') ?? 0)
     if (after && fail) {

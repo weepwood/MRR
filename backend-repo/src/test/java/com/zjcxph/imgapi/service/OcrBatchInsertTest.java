@@ -53,6 +53,9 @@ class OcrBatchInsertTest {
         when(settings.getSetting("ocrEnabled")).thenReturn("true");
         when(settings.getSetting("ocrProfile")).thenReturn("fast");
         when(engine.fingerprint("fast")).thenReturn("fingerprint");
+        when(mapper.insert(any())).thenReturn(1);
+        when(mapper.insertItems(anyString(),any())).thenAnswer(inv -> inv.<List<Integer>>getArgument(1).size());
+        when(mapper.planned(anyString(),anyInt())).thenReturn(1);
         when(mapper.creationLock()).thenReturn(true);
         when(mapper.ruleSnapshotLock()).thenReturn(true);
         when(mapper.queued()).thenReturn(0);
@@ -96,10 +99,14 @@ class OcrBatchInsertTest {
         batch.setMaxPages(100);
         batch.setCursorId(0);
         batch.setUpperId(1000);
+        when(mapper.progress("batch-1")).thenReturn(1);
         when(mapper.lock("batch-1")).thenReturn(batch);
         when(mapper.pending("batch-1")).thenReturn(0);
         when(access.require(42L, "record:read", "ocr:run", "ocr:batch-run")).thenReturn(actor);
         when(guard.allowed()).thenReturn(true);
+        when(queue.insert(any())).thenReturn(1);
+        when(queue.insertItems(anyString(),any())).thenAnswer(inv -> inv.<List<Integer>>getArgument(1).size());
+        when(queue.planned(anyString(),anyInt())).thenReturn(1);
         when(queue.creationLock()).thenReturn(true);
         when(queue.queued()).thenReturn(0);
         when(mapper.candidates(0, 1000, 100)).thenReturn(List.of(
@@ -115,6 +122,7 @@ class OcrBatchInsertTest {
         }).when(transactions).executeWithoutResult(any());
 
         OcrBatchService service = new OcrBatchService(mapper, queue, access, jobs, guard, transactions, quality);
+        when(mapper.advance("batch-1", 12, 3, false)).thenReturn(1);
         service.dispatch();
 
         verify(queue, times(1)).insertItems(anyString(), eq(List.of(10, 11)));

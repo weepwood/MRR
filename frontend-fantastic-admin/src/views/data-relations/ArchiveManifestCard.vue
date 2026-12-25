@@ -44,6 +44,30 @@ function resetReport() {
   reportFailed.value = false
 }
 
+function validReport(data: ManifestReport) {
+  const { snapshotCount, processed, verified, anomalies, segments, anomalyCounts } = data
+  if (![snapshotCount, processed, verified, anomalies].every(n => Number.isSafeInteger(n) && n >= 0)
+    || snapshotCount > 50000 || processed > snapshotCount || verified + anomalies !== processed
+    || (data.status === 'COMPLETED' && processed !== snapshotCount)
+    || (data.completeDigestAvailable && (data.status !== 'COMPLETED' || !processed || anomalies !== 0))
+    || segments.length !== Math.ceil(snapshotCount / 5000)
+    || !anomalyCounts || typeof anomalyCounts !== 'object' || Array.isArray(anomalyCounts)) { return false }
+  const counts = Object.values(anomalyCounts)
+  if (counts.some(n => !Number.isSafeInteger(n) || n <= 0) || counts.reduce((total, n) => total + n, 0) !== anomalies) { return false }
+  let total = 0
+  for (const [index, segment] of segments.entries()) {
+    const first = index * 5000 + 1
+    const last = Math.min(snapshotCount, first + 4999)
+    const done = Math.max(0, Math.min(processed, last) - first + 1)
+    if (segment.number !== index + 1 || segment.firstOrdinal !== first || segment.lastOrdinal !== last
+      || segment.planned !== last - first + 1 || segment.processed !== done
+      || !Number.isSafeInteger(segment.anomalies) || segment.anomalies < 0 || segment.anomalies > done
+      || segment.verified !== done - segment.anomalies) { return false }
+    total += segment.anomalies
+  }
+  return total === anomalies
+}
+
 async function loadReport() {
   const archive = props.archiveId
   const observation = latest.value
@@ -57,7 +81,7 @@ async function loadReport() {
     const data = (await getManifestReport(archive, version)).data
     if (current !== reportGeneration) { return }
     if (!data || data.archiveId !== archive || data.version !== version || !Array.isArray(data.segments)
-      || data.segments.length > 10 || data.snapshotCount !== observation.snapshotCount
+      || data.updatedAt !== observation.updatedAt || !validReport(data) || data.snapshotCount !== observation.snapshotCount
       || data.status !== observation.status || data.processed !== observation.processed
       || data.verified !== observation.verified || data.anomalies !== observation.anomalies
       || data.completeDigestAvailable !== observation.completeDigestAvailable) {
@@ -106,7 +130,14 @@ async function compareVersions() {
   try {
     const result = (await getManifestComparison(archive, base, target)).data
     if (current !== comparisonGeneration) { return }
-    if (!result || result.archiveId !== archive || result.baseVersion !== base || result.targetVersion !== target) {
+    const source = compareOptions.value.find(row => row.version === base)
+    if (!source || !result || result.archiveId !== archive || result.baseVersion !== base || result.targetVersion !== target
+      || result.baseCount !== source.snapshotCount || result.targetCount !== latest.value?.snapshotCount
+      || ![result.added, result.removed, result.changed, result.unchanged].every(n => Number.isSafeInteger(n) && n >= 0)
+      || result.removed + result.changed + result.unchanged !== result.baseCount
+      || result.added + result.changed + result.unchanged !== result.targetCount
+      || !['SAME', 'DIFFERENT', 'UNAVAILABLE'].includes(result.digestComparison)
+      || (result.digestComparison !== 'UNAVAILABLE' && (!source.completeDigestAvailable || !latest.value?.completeDigestAvailable))) {
       throw new Error('Manifest comparison identity mismatch')
     }
     comparison.value = result
@@ -139,7 +170,8 @@ const canResume = computed(() => {
     && row.snapshotCount != null && row.processed < row.snapshotCount && (row.recoveryCount ?? 0) < 3
 })
 
-const canManage = computed(() => hasPermission('system:manage') && hasPermission('record:read'))
+const canRead = computed(() => hasPermission('system:read') && hasPermission('record:read'))
+const canManage = computed(() => canRead.value && hasPermission('system:manage'))
 const labels: Record<string, string> = { PENDING: '等待校验', RUNNING: '校验中', COMPLETED: '本次观察结束', PARTIAL: '达到处理上限', FAILED: '任务失败', CANCELLED: '已取消' }
 
 function clear() {
@@ -169,11 +201,11 @@ function clearIfDenied(error: unknown) {
   return true
 }
 
-function validateIssuePage(data: ManifestIssue[] | undefined, after: number): asserts data is ManifestIssue[] {
-  if (!Array.isArray(data) || data.length > 100) { throw new Error('Invalid anomaly page') }
+function validateIssuePage(data: ManifestIssue[] | undefined, after: number, observation: ManifestObservation, loaded: number): asserts data is ManifestIssue[] {
+  if (!Array.isArray(data) || data.length !== Math.min(100, observation.anomalies - loaded)) { throw new Error('Invalid anomaly page') }
   let cursor = after
   for (const row of data) {
-    if (!Number.isSafeInteger(row.cursor) || row.cursor <= cursor) { throw new Error('Invalid anomaly cursor') }
+    if (!Number.isSafeInteger(row.cursor) || row.cursor <= cursor || row.cursor > observation.processed || !Number.isSafeInteger(row.scanId) || row.scanId <= 0) { throw new Error('Invalid anomaly cursor') }
     cursor = row.cursor
   }
 }
@@ -189,7 +221,7 @@ async function loadMoreIssues() {
   try {
     const data = (await getManifestIssues(observation.version, after)).data
     if (current !== generation || props.archiveId !== archive || latest.value?.version !== observation.version) { return }
-    validateIssuePage(data, after)
+    validateIssuePage(data, after, observation, issues.value.length)
     issues.value = [...issues.value, ...data]
     more.value = data.length === 100 && issues.value.length < observation.anomalies
   }
@@ -202,9 +234,10 @@ async function loadMoreIssues() {
 }
 
 async function load(mode: 'refresh' | 'start' | 'cancel' | 'resume' | 'history' | 'version' = 'refresh') {
-  if (busy.value) {
-    return
-  }
+  if (busy.value || !canRead.value) { return }
+  if (['start', 'cancel', 'resume'].includes(mode) && (!canManage.value || !viewingLatest.value)) { return }
+  if (mode === 'start' && (!enabled.value || active.value)) { return }
+  if (mode === 'cancel' && !active.value) { return }
   resetComparison()
   resetReport()
   moreBusy.value = false
@@ -229,7 +262,7 @@ async function load(mode: 'refresh' | 'start' | 'cancel' | 'resume' | 'history' 
         if (error instanceof ActionDialogCancelled) { return }
         throw error
       }
-      if (current !== generation || archiveId !== props.archiveId) { return }
+      if (current !== generation || archiveId !== props.archiveId || !canManage.value) { return }
       await resumeManifest(archiveId, version)
     }
     if (mode === 'cancel' && newest.value?.version != null) {
@@ -281,13 +314,14 @@ async function load(mode: 'refresh' | 'start' | 'cancel' | 'resume' | 'history' 
       if (current !== generation) {
         return
       }
-      validateIssuePage(page.data, 0)
+      validateIssuePage(page.data, 0, observation, 0)
       issues.value = page.data
       more.value = (page.data?.length ?? 0) === 100 && issues.value.length < observation.anomalies
     }
   }
-  catch (error) {
-    if (current === generation && !clearIfDenied(error)) {
+  catch {
+    if (current === generation) {
+      clear()
       failed.value = true
     }
   }
@@ -299,7 +333,11 @@ async function load(mode: 'refresh' | 'start' | 'cancel' | 'resume' | 'history' 
 }
 
 watch(() => props.archiveId, () => { clear(); void load() }, { immediate: true })
-watch(() => useUserStore().token, clear, { flush: 'sync' })
+watch([() => useUserStore().token, () => useUserStore().sessionEpoch], clear, { flush: 'sync' })
+watch(canRead, (allowed) => {
+  if (!allowed) { clear() }
+  else { void load() }
+}, { flush: 'sync' })
 onBeforeUnmount(clear)
 </script>
 

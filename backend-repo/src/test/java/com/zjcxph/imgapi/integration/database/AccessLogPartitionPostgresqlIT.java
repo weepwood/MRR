@@ -59,16 +59,19 @@ class AccessLogPartitionPostgresqlIT extends PostgresqlIntegrationTestSupport {
 
             try (Connection connection = connection(url); Statement sql = connection.createStatement()) {
                 assertInitialState(sql);
+                assertCapacity(url, sql, "access_log", "access_log_partitioned");
                 assertCopyUntilReady(sql);
                 assertDeletedLogDoesNotReturnAtCutover(sql);
                 assertDefaultPartitionIsSplitOut(sql);
                 assertCutoverLockWaitIsBounded(url, sql);
                 long cutoverMaxId = assertCutover(sql);
+                assertCapacity(url, sql, "access_log_legacy", "access_log");
                 assertPartitionedAuditAcknowledgementRecovery(url, sql);
                 assertPartitionedRowEstimate(url, sql);
                 assertSplitAfterCutoverKeepsLegacyCopy(sql);
                 assertExpiredMonthDroppedOnlyAfterRetirement(sql);
                 assertRollback(sql, cutoverMaxId);
+                assertCapacity(url, sql, "access_log", "access_log_partitioned");
                 assertSameRows(sql);
                 assertThat(json(sql, "SELECT app.access_log_partition_cutover()::text").get("phase")).isEqualTo("CUTOVER");
                 insertLegacy(sql, "second-cutover", "LOCALTIMESTAMP");
@@ -77,6 +80,7 @@ class AccessLogPartitionPostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(count(sql, "SELECT count(*) FROM app.access_log WHERE request_id='second-cutover'")).isOne();
                 assertSameRows(sql);
                 assertAbort(sql);
+                assertCapacity(url, sql, "access_log", "");
             }
 
             assertThat(flyway(url, null).migrate().migrationsExecuted).isZero();
@@ -124,6 +128,19 @@ class AccessLogPartitionPostgresqlIT extends PostgresqlIntegrationTestSupport {
                 } finally {pool.shutdownNow();}
             }
         } finally {execute(adminUrl,"DROP DATABASE IF EXISTS \""+db+"\" WITH (FORCE)");}
+    }
+
+    private static void assertCapacity(String url, Statement sql, String ordinary, String parts) throws SQLException {
+        var ds = new DriverManagerDataSource(url, postgresqlUsername(), postgresqlPassword());
+        var repository = new com.zjcxph.imgapi.repository.AccessLogPartitionRepository(
+                new org.springframework.jdbc.core.JdbcTemplate(ds), JSON);
+        var status = repository.status();
+        long plain = count(sql, "SELECT pg_total_relation_size('app." + ordinary + "')");
+        long partitioned = parts.isEmpty() ? 0 : count(sql, "SELECT sum(pg_total_relation_size(inhrelid)) FROM pg_inherits WHERE inhparent='app." + parts + "'::regclass");
+        assertThat(((Number)status.get("ordinaryBytes")).longValue()).isEqualTo(plain);
+        assertThat(((Number)status.get("partitionBytes")).longValue()).isEqualTo(partitioned);
+        assertThat(((Number)status.get("totalBytes")).longValue()).isEqualTo(plain + partitioned);
+        assertThat(((Number)status.get("indexBytes")).longValue()).isPositive().isLessThanOrEqualTo(plain + partitioned);
     }
 
     private static void assertInitialState(Statement sql) throws SQLException {

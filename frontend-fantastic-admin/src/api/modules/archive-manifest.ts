@@ -30,7 +30,7 @@ export function getLatestManifest(archiveId: number) {
 }
 
 export function startManifest(archiveId: number) {
-  return postRequest<ManifestObservation>(base, undefined, { params: { archiveId } })
+  return postRequest<ManifestObservation>(base, undefined, { params: { archiveId }, retry: false })
 }
 
 export function resumeManifest(archiveId: number, version: number) {
@@ -38,7 +38,7 @@ export function resumeManifest(archiveId: number, version: number) {
 }
 
 export function cancelManifest(version: number) {
-  return postRequest<ManifestObservation>(`${base}/${version}/cancel`)
+  return postRequest<ManifestObservation>(`${base}/${version}/cancel`, undefined, { retry: false })
 }
 
 export function getManifestIssues(version: number, after = 0) {

@@ -23,7 +23,7 @@ export interface IntegrityTableCoverage {
   total: number
   linked: number
   unlinked: number
-  coverage: number
+  coverage: number | null
 }
 
 export interface IntegritySummary {
@@ -33,8 +33,8 @@ export interface IntegritySummary {
   lastAttemptAt?: string
   lastError?: string
   refreshing?: boolean
-  archiveCoverage: number
-  ossCoverage: number
+  archiveCoverage: number | null
+  ossCoverage: number | null
   missingSjh: number
   brokenLinks: number
   duplicateArchiveGroups: number
@@ -352,6 +352,10 @@ export interface AccessLogPartitionStatus {
   phase?: 'COPYING' | 'READY' | 'CUTOVER' | 'ABORTED' | null
   partitionCount?: number
   defaultPartitionHasRows?: boolean
+  totalBytes?: number | null
+  ordinaryBytes?: number | null
+  partitionBytes?: number | null
+  indexBytes?: number | null
   rowsCopied?: number | null
   copyLag?: number | null
   copyEnabled?: boolean

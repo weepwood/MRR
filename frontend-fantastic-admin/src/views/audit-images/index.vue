@@ -171,12 +171,12 @@ const {
   handlePageChange,
 } = useCrudList<LogRecord, AuditQuery>({
   session: { key: () => userStore.token, allowed: () => canReadAudit.value, onReset: resetAuditSession },
-  fetchApi: async (params, { isCurrent }) => {
+  fetchApi: async (params, { isCurrent, signal }) => {
     error.value = ''
     try {
       const { page, size } = params
       const apiParams = submittedFilters.value
-      const response = await searchImageAuditLogs({ ...apiParams, page, size }, userStore.token)
+      const response = await searchImageAuditLogs({ ...apiParams, page, size }, userStore.token, signal)
       if (isCurrent()) { appliedAdvanced.value = advancedSnapshot(apiParams) }
       return response
     }
@@ -202,6 +202,7 @@ const advancedCount = computed(() => advancedSnapshot(query).filter(Boolean).len
 const appliedAdvancedCount = computed(() => appliedAdvanced.value?.filter(Boolean).length)
 const advancedDirty = computed(() => appliedAdvanced.value !== null && JSON.stringify(advancedSnapshot(query)) !== JSON.stringify(appliedAdvanced.value))
 let analyticsGeneration = 0
+let analyticsController: AbortController | undefined
 let disposed = false
 function clearDetail() {
   detailGeneration++
@@ -223,6 +224,8 @@ function resetAuditSession() {
   submittedFilters.value = {}
   appliedAdvanced.value = null
   analyticsGeneration++
+  analyticsController?.abort()
+  analyticsController = undefined
   analytics.value = createEmptyAnalytics()
   analyticsLoading.value = false
   analyticsError.value = ''
@@ -240,11 +243,14 @@ onScopeDispose(() => {
 async function loadAnalytics() {
   if (disposed || !canReadAudit.value) return
   const token = ++analyticsGeneration
+  analyticsController?.abort()
+  const request = new AbortController()
+  analyticsController = request
   const isCurrent = () => !disposed && token === analyticsGeneration && canReadAudit.value
   analyticsLoading.value = true
   analyticsError.value = ''
   try {
-    const res = await getImageAuditAnalytics(submittedFilters.value, userStore.token)
+    const res = await getImageAuditAnalytics(submittedFilters.value, userStore.token, request.signal)
     if (!isCurrent()) return
     analytics.value = {
       totalAccesses: res.data?.totalAccesses ?? 0,
@@ -270,7 +276,10 @@ async function loadAnalytics() {
     analyticsError.value = err instanceof Error ? err.message : '分析数据加载失败'
   }
   finally {
-    if (isCurrent()) analyticsLoading.value = false
+    if (isCurrent()) {
+      analyticsLoading.value = false
+      analyticsController = undefined
+    }
   }
 }
 

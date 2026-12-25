@@ -8,7 +8,9 @@ import { tableSequenceColumn } from '@/utils/table-sequence'
 defineProps<{ integrity?: IntegritySummary, loading: boolean, failed: boolean }>()
 const emit = defineEmits<{ refresh: [] }>()
 
-function formatPercent(value: number) {
+function formatPercent(value: number | null, total: number) {
+  if (total === 0) { return '无样本' }
+  if (value == null || !Number.isSafeInteger(total) || total < 0) { return '未取得' }
   return Number.isFinite(value) && value >= 0 && value <= 1 ? `${(value * 100).toFixed(2)}%` : '未取得'
 }
 
@@ -29,8 +31,8 @@ function formatNumber(value: number) {
     <el-alert v-else-if="integrity && integrity.status !== 'READY'" title="完整性快照尚未就绪或检查失败，不能判断为无异常" type="warning" :closable="false" />
     <template v-else-if="integrity?.status === 'READY'">
       <section aria-label="完整性样本指标" class="mrr-metric-grid mrr-metric-grid--three">
-        <MrrMetricCard icon="i-lucide:file-check" label="样本 archive_id 覆盖率" :value="formatPercent(integrity.archiveCoverage)" />
-        <MrrMetricCard icon="i-lucide:cloud" label="样本 OSS 覆盖率" :value="formatPercent(integrity.ossCoverage)" />
+        <MrrMetricCard icon="i-lucide:file-check" label="样本 archive_id 非空率" :value="formatPercent(integrity.archiveCoverage, integrity.totalActiveScans)" />
+        <MrrMetricCard icon="i-lucide:cloud" label="样本 OSS 地址非空率" :value="formatPercent(integrity.ossCoverage, integrity.totalActiveScans)" />
         <MrrMetricCard icon="i-lucide:file-question" label="样本缺失上架号" :value="formatNumber(integrity.missingSjh)" />
         <MrrMetricCard icon="i-lucide:unlink" label="样本断链记录" value-tone="danger" :value="formatNumber(integrity.brokenLinks)" />
         <MrrMetricCard icon="i-lucide:files" label="重复病案组" value-tone="danger" :value="formatNumber(integrity.duplicateArchiveGroups)" />
@@ -41,11 +43,11 @@ function formatNumber(value: number) {
           <el-table-column v-bind="tableSequenceColumn()" />
           <el-table-column prop="table" label="数据表" min-width="180" />
           <el-table-column prop="total" label="统计范围内总数" min-width="130" />
-          <el-table-column prop="linked" label="已关联" min-width="130" />
-          <el-table-column prop="unlinked" label="未关联" min-width="130" />
-          <el-table-column label="覆盖率" min-width="130">
+          <el-table-column prop="linked" label="已填关联 ID" min-width="130" />
+          <el-table-column prop="unlinked" label="缺少关联 ID" min-width="130" />
+          <el-table-column label="关联 ID 非空率" min-width="130">
             <template #default="scope">
-              {{ formatPercent(scope.row.coverage) }}
+              {{ formatPercent(scope.row.coverage, scope.row.total) }}
             </template>
           </el-table-column>
         </el-table>

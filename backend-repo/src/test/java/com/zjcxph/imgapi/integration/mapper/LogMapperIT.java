@@ -46,14 +46,19 @@ class LogMapperIT {
     }
 
     @Test
+    void includesTypeChangesInFilteredImageAudit() {
+        insert("editor", "TYPE_CHANGE", "protected", "403", 7L, LocalDateTime.of(2026, 7, 11, 12, 0));
+        assertThat(logMapper.countImageAudit(null, "editor", null, null, null, null, null)).isOne();
+    }
+
+    @Test
     @DisplayName("严格限定四种图片动作并正确聚合")
     void aggregatesOnlyImageAuditActions() {
         ImageAuditAnalyticsDTO overview = logMapper.getImageAuditOverview(
                 null, null, null, null, null, null, null);
         List<ImageAuditTrendDTO> trend = logMapper.getImageAuditTrend(
                 null, null, null, null, null, null, null);
-        List<ImageAuditCountDTO> actions = logMapper.getImageAuditActionDistribution(
-                null, null, null, null, null, null, null);
+        List<ImageAuditCountDTO> actions = overview.getActionDistribution();
         List<ImageAuditCountDTO> users = logMapper.getTopImageAuditUsers(
                 null, null, null, null, null, null, null);
 
@@ -66,8 +71,8 @@ class LogMapperIT {
                 .containsExactly(LocalDate.of(2026, 7, 10), LocalDate.of(2026, 7, 11));
         assertThat(trend).extracting(ImageAuditTrendDTO::getCount).containsExactly(3L, 2L);
         assertThat(actions).extracting(ImageAuditCountDTO::getLabel)
-                .containsExactly("VIEW_IMAGE", "DOWNLOAD", "LIST", "VIEW_OSS_IMAGE");
-        assertThat(actions).extracting(ImageAuditCountDTO::getCount).containsExactly(2L, 1L, 1L, 1L);
+                .containsExactly("VIEW_IMAGE", "DOWNLOAD", "LIST", "VIEW_OSS_IMAGE", "TYPE_CHANGE");
+        assertThat(actions).extracting(ImageAuditCountDTO::getCount).containsExactly(2L, 1L, 1L, 1L, 0L);
         assertThat(users).extracting(ImageAuditCountDTO::getLabel).containsExactly("alice", "bob");
         assertThat(users).extracting(ImageAuditCountDTO::getCount).containsExactly(2L, 2L);
     }
@@ -81,15 +86,14 @@ class LogMapperIT {
                 null, "bob", null, null, null, null, null);
         ImageAuditAnalyticsDTO overview = logMapper.getImageAuditOverview(
                 null, "bob", null, null, null, null, null);
-        List<ImageAuditCountDTO> actions = logMapper.getImageAuditActionDistribution(
-                null, "bob", null, null, null, null, null);
+        List<ImageAuditCountDTO> actions = overview.getActionDistribution();
 
         assertThat(list).hasSize(2);
         assertThat(count).isEqualTo(2);
         assertThat(overview.getTotalAccesses()).isEqualTo(2);
         assertThat(actions).extracting(ImageAuditCountDTO::getLabel)
-                .containsExactly("LIST", "VIEW_OSS_IMAGE", "DOWNLOAD", "VIEW_IMAGE");
-        assertThat(actions).extracting(ImageAuditCountDTO::getCount).containsExactly(1L, 1L, 0L, 0L);
+                .containsExactly("LIST", "VIEW_OSS_IMAGE", "DOWNLOAD", "TYPE_CHANGE", "VIEW_IMAGE");
+        assertThat(actions).extracting(ImageAuditCountDTO::getCount).containsExactly(1L, 1L, 0L, 0L, 0L);
     }
 
     @Test

@@ -146,7 +146,7 @@ describe('实际业务 API 请求契约（仅传输替身）', () => {
     ])
   })
 
-  it('oCR 默认不请求全文，任务创建保留选中影像与独立请求标识', () => {
+  it('oCR 默认不请求全文，任务创建保留选中影像与独立请求标识，写操作不自动重试', () => {
     const signal = new AbortController().signal
     ocr.getOcrFact(7)
     ocr.getOcrFact(7, true, signal)
@@ -161,8 +161,8 @@ describe('实际业务 API 请求契约（仅传输替身）', () => {
       ['/api/v1/archive-records/8/ocr/jobs', { signal, skipGlobalError: true }],
     ])
     expect(http.postRequest.mock.calls).toEqual([
-      ['/api/v1/archive-records/8/ocr/jobs', { scanId: 7, idempotencyKey: expect.stringMatching(/^ocr-123456-[a-z0-9]+$/) }, { skipGlobalError: true }],
-      ['/api/v1/ocr/jobs/synthetic-job/cancel', undefined, { skipGlobalError: true }],
+      ['/api/v1/archive-records/8/ocr/jobs', { scanId: 7, idempotencyKey: expect.stringMatching(/^ocr-123456-[a-z0-9]+$/) }, { skipGlobalError: true, retry: false }],
+      ['/api/v1/ocr/jobs/synthetic-job/cancel', undefined, { skipGlobalError: true, retry: false }],
     ])
   })
 

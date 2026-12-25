@@ -23,6 +23,75 @@ class OcrExecutionPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired OcrMapper mapper;
     @Autowired JdbcTemplate jdbc;
 
+    @Test void longTimeoutHasRoomForSourceReadAndInference() {
+        Job current=job();
+        current.setConfigSnapshot("{\"timeout\":300}");
+        mapper.insert(current);
+        mapper.insertItem(current.getId(),scan(current.getArchiveId()));
+        mapper.planned(current.getId(),1);
+        mapper.claim("slow-worker");
+        assertThat(jdbc.queryForObject("SELECT lease_until>NOW()+interval '330 seconds' FROM app.mr_smart_classification_job WHERE id=?",Boolean.class,current.getId())).isTrue();
+    }
+
+    @Test void interruptedWorkerPreservesPageUnlessOwnerCancelled() {
+        Job current=job();
+        int page=scan(current.getArchiveId());
+        current.setConfigSnapshot("{\"profile\":\"test\",\"fingerprint\":\"synthetic\",\"timeout\":30,\"maxOutput\":65536,\"lowConfidence\":0.7}");
+        mapper.insert(current);
+        mapper.insertItem(current.getId(),page);
+        mapper.planned(current.getId(),1);
+        var engine=org.mockito.Mockito.mock(com.zjcxph.imgapi.ocr.OcrEngine.class);
+        var input=org.mockito.Mockito.mock(com.zjcxph.imgapi.ocr.OcrInput.class);
+        var settings=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.SystemSettingService.class);
+        org.mockito.Mockito.when(settings.getSetting("ocrEnabled")).thenReturn("true");
+        org.mockito.Mockito.when(engine.fingerprint("test")).thenReturn("synthetic");
+        org.mockito.Mockito.when(input.prepare(org.mockito.ArgumentMatchers.eq(page),org.mockito.ArgumentMatchers.any()))
+                .thenThrow(new com.zjcxph.imgapi.ocr.OcrFailure("CANCELLED"));
+        var service=new com.zjcxph.imgapi.service.OcrJobService(mapper,scans,
+                org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class),engine,input,settings,
+                new org.springframework.transaction.support.TransactionTemplate(transactionManager),
+                org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ClassificationService.class),
+                org.mockito.Mockito.mock(com.zjcxph.imgapi.ocr.OcrLoadGuard.class));
+        service.runOne();
+        assertThat(mapper.job(current.getId()).getStatus()).isEqualTo("RUNNING");
+        assertThat(mapper.job(current.getId()).getLeaseToken()).isNull();
+        assertThat(mapper.job(current.getId()).isCancelRequested()).isFalse();
+        assertThat(mapper.items(current.getId(),0,10).getFirst().getStatus()).isEqualTo("PENDING");
+        mapper.cancel(current.getId());
+        service.runOne();
+        assertThat(mapper.job(current.getId()).getStatus()).isEqualTo("CANCELLED");
+        assertThat(mapper.items(current.getId(),0,10).getFirst().getStatus()).isEqualTo("CANCELLED");
+    }
+
+    @Test void deferredRetryYieldsToReadyJobAndCancellationStillWins() {
+        Job delayed=job(), ready=job();
+        int page=scan(delayed.getArchiveId());
+        mapper.insert(delayed);
+        mapper.insertItem(delayed.getId(),page);
+        mapper.planned(delayed.getId(),1);
+        mapper.claim("first");
+        mapper.processing(delayed.getId(),page,"first");
+        mapper.retry(delayed.getId(),page,"TIMEOUT");
+        mapper.release(delayed.getId(),"first");
+        jdbc.update("UPDATE app.mr_smart_classification_job SET created_at=NOW()-interval '1 hour' WHERE id=?",delayed.getId());
+        mapper.insert(ready);
+        mapper.insertItem(ready.getId(),scan(ready.getArchiveId()));
+        mapper.planned(ready.getId(),1);
+        assertThat(mapper.claim("second").getId()).isEqualTo(ready.getId());
+        assertThat(mapper.claim("idle")).isNull();
+        mapper.cancel(delayed.getId());
+        assertThat(mapper.claim("cancel").getId()).isEqualTo(delayed.getId());
+    }
+
+    @Test void missingPageCannotProduceSuccessfulJob() {
+        Job current=job();
+        mapper.insert(current);
+        mapper.planned(current.getId(),1);
+        mapper.claim("worker");
+        mapper.release(current.getId(),"worker");
+        assertThat(mapper.job(current.getId()).getStatus()).isEqualTo("FAILED");
+    }
+
     @Test void currentFactRequiresMatchingArchiveAndValidImage(){
         Job current=job(), historical=job();int scan=scan(current.getArchiveId());
         Fact original=fact(scan,current.getArchiveId());mapper.saveFact(original);

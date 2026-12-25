@@ -35,6 +35,6 @@ public interface LogService {
     /** 统计早于 cutoff 时间点的日志数量（保留清理导出用） */
     int countOlderThan(LocalDateTime cutoff);
 
-    /** 分批获取早于 cutoff 时间点的日志（保留清理导出用） */
-    List<Log> findOlderThan(LocalDateTime cutoff, int batchSize, int offset);
+    /** 保留期导出在单个只读快照中逐行脱敏，避免清理并发导致翻页遗漏。 */
+    void streamOlderThan(LocalDateTime cutoff, AuditRowWriter writer) throws java.io.IOException;
 }

@@ -11,7 +11,10 @@ import AppLoading from '@/components/AppLoading/index.vue'
 import MrrTooltip from '@/components/MrrTooltip/index.vue'
 import { getMedicalRecordTypeLabel, MEDICAL_RECORD_TYPE_CODES } from '@/constants/medical-record-types'
 import { Z_INDEX } from '@/constants/z-index'
+import { clearArchiveCaseLocalState } from '@/utils/archive-local-state'
 import { observeImageEncounter, readEncounterIdentity } from '@/utils/encounter-read-identity'
+import { hasPermission } from '@/utils/session'
+import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import ThumbWindow from './ThumbWindow.vue'
 
 defineOptions({ name: 'ScanImgPage' })
@@ -42,7 +45,10 @@ let imageRequestId = 0
 let idLookupVersion = 0
 
 // ==================== 身份证相关 ====================
-const idCardParam = computed(() => props.idCard)
+const accessDenied = ref(false)
+const canRead = computed(() => !accessDenied.value && hasPermission('record:read') && hasPermission('search:read'))
+const canEdit = computed(() => canRead.value && hasPermission('record:edit'))
+const idCardParam = computed(() => canRead.value ? props.idCard : '')
 // 脱敏显示（保留前3位和后4位）
 const displayIdCard = computed(() => {
   const v = idCardParam.value
@@ -142,7 +148,7 @@ function onViewerClose() {
 
 // ==================== 数据加载 ====================
 async function loadImages() {
-  if (disposed || !searchBah.value) { return }
+  if (disposed || !canRead.value || !searchBah.value) { return }
   const requestId = ++imageRequestId
   const isCurrent = () => !disposed && requestId === imageRequestId
   loading.value = true
@@ -165,7 +171,8 @@ async function loadImages() {
     selectedType.value = 'all'
     selectedImageIndex.value = 0
   }
-  catch {
+  catch (error) {
+    if (isCurrent() && isSessionAccessDenied(error)) { clearScan(); return }
     if (isCurrent()) { errorMsg.value = '图片加载失败，请重试' }
   }
   finally {
@@ -196,7 +203,8 @@ async function searchByIdCard(idCard: string) {
       selectRecord(firstInRange)
     }
   }
-  catch {
+  catch (error) {
+    if (current() && isSessionAccessDenied(error)) { clearScan(); return }
     if (current()) {
       ElMessage.error('身份证查询失败，请检查网络')
       idSearchResults.value = []
@@ -370,26 +378,55 @@ function setThumbsViewMode(mode: 'icons' | 'details') {
 }
 
 // ==================== 类型修改 ====================
+const savingType = ref(false)
+let editVersion = 0
+function cancelEdit() {
+  editVersion++
+  savingType.value = false
+  hideTypePicker()
+}
+function clearScan() {
+  accessDenied.value = true
+  imageRequestId++
+  idLookupVersion++
+  cancelEdit()
+  isPreviewOpen.value = false
+  selectedRecord.value = null
+  idSearchResults.value = []
+  images.value = []
+  searchBah.value = ''
+  loading.value = false
+  idSearchLoading.value = false
+  errorMsg.value = '访问权限已失效'
+  clearArchiveCaseLocalState()
+}
+watch(canRead, (allowed) => { if (!allowed && !accessDenied.value) { clearScan() } }, { flush: 'sync' })
+watch(canEdit, cancelEdit, { flush: 'sync' })
+
 async function onPickType(newType: number) {
-  if (!currentImage.value) { return }
   const img = currentImage.value
-  if (img.btype === newType) { hideTypePicker(); return }
-  if (!img.id) { ElMessage.error('无法识别图片ID，无法修改类型'); return }
-  const prevType = img.btype
-  img.btype = newType
+  if (!img?.id || !canEdit.value || savingType.value || disposed) { return }
+  hideTypePicker()
+  if (img.btype === newType) { return }
+  const version = ++editVersion
+  const request = imageRequestId
+  const current = () => !disposed && version === editVersion && request === imageRequestId
+  savingType.value = true
   try {
     const res = await updateImageType(img.id, { btype: newType })
-    const ok = res?.code === 200
-    if (!ok) { throw new Error('更新失败') }
-    hideTypePicker()
-    ElMessage({
-      type: 'success',
-      dangerouslyUseHTMLString: true,
-      message: `类型切换成功 <strong>P${img.pages}</strong> 从 <strong class="type-success-prev">${getTypeName(prevType)}</strong> 切换到 <strong class="type-success-new">${getTypeName(newType)}</strong>`,
-      duration: 5000,
-    })
+    if (!current()) { return }
+    if (res?.code !== 200) { throw res }
+    img.btype = newType
+    ElMessage.success('影像类型已更新')
   }
-  catch { img.btype = prevType; ElMessage.error('修改类型失败，请重试') }
+  catch (error) {
+    if (!current()) { return }
+    if (isSessionAccessDenied(error)) { clearScan(); return }
+    ElMessage.error('修改类型失败，请重新查询后确认')
+  }
+  finally {
+    if (!disposed && version === editVersion) { savingType.value = false }
+  }
 }
 
 // ==================== 生命周期 ====================
@@ -656,7 +693,7 @@ watch(currentImage, () => {
               P{{ currentImage.pages }} - {{ getTypeName(currentImage.btype) }}
               <!-- 信息条整体 pointer-events:none 保持不挡图，仅按钮与浮层单独开启交互 -->
               <button
-                ref="typePickerToggleRef"
+                v-if="canEdit" ref="typePickerToggleRef" :disabled="savingType"
                 type="button"
                 class="type-picker-toggle"
                 :aria-expanded="showTypePicker"
@@ -664,7 +701,7 @@ watch(currentImage, () => {
               >
                 切换类型
               </button>
-              <div v-if="showTypePicker" ref="typePickerRef" class="type-picker" @click.stop @keydown.esc.stop="closeTypePickerWithFocusRestore">
+              <div v-if="showTypePicker && canEdit" ref="typePickerRef" class="type-picker" @click.stop @keydown.esc.stop="closeTypePickerWithFocusRestore">
                 <div class="type-picker-title">
                   切换类型
                 </div>

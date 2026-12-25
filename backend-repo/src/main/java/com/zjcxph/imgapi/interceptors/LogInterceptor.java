@@ -400,7 +400,11 @@ public class LogInterceptor implements AsyncHandlerInterceptor {
         String archiveTarget = stringAttribute(request, ArchiveAccessAttributes.AUDIT_TARGET);
         String ipAuditNote = stringAttribute(request, ArchiveAccessAttributes.IP_AUDIT_NOTE);
 
-        if (uri.contains("/download/")) {
+        if (uri.startsWith("/api/v1/img/updateImageType/") && "PUT".equals(request.getMethod())) {
+            log.setAuditAction("TYPE_CHANGE");
+            log.setAuditTarget(uri.substring(uri.lastIndexOf('/') + 1));
+            log.setAuditDescription("请求变更影像类型");
+        } else if (uri.contains("/download/")) {
             log.setAuditAction("DOWNLOAD");
             log.setAuditTarget(archiveTarget != null ? archiveTarget : uri.substring(uri.lastIndexOf('/') + 1));
             log.setAuditDescription(withIpAuditNote("下载病案图片压缩包", ipAuditNote));

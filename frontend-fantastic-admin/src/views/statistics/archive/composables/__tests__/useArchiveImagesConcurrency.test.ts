@@ -15,10 +15,11 @@ const { restore, query, patient, exactPatient, idCard, update, externalQuery } =
 vi.mock('@/api/modules/archive-export', () => ({ downloadArchiveZip: vi.fn(), getArchiveZipExportPlan: vi.fn() }))
 vi.mock('@/api/modules/external-archive', () => ({ downloadExternalArchive: vi.fn(), externalArchiveSession: { value: null }, getExternalArchiveImages: externalQuery }))
 vi.mock('@/api/modules/image', () => ({ getImgByCode: query, updateImageType: update }))
-vi.mock('@/utils/session', () => ({ hasPermission: () => true }))
+const access = vi.hoisted(() => ({ edit: true, history: vi.fn(), clear: vi.fn() }))
+vi.mock('@/utils/session', () => ({ hasPermission: (key: string) => key !== 'record:edit' || access.edit }))
 vi.mock('@/utils/composables/useAuth', () => ({ default: () => ({ auth: () => true }) }))
 vi.mock('@/api/modules/search', () => ({ getPatientByBah: patient, getPatientByArchive: exactPatient, getArchiveCasesByIdCard: idCard, getArchiveCasesByToken: restore }))
-vi.mock('../useArchiveSearchHistory', () => ({ addArchiveSearchHistory: vi.fn(), captureArchiveSearchHistorySession: vi.fn(() => null) }))
+vi.mock('../useArchiveSearchHistory', () => ({ addArchiveSearchHistory: access.history, clearArchiveSearchHistory: access.clear, captureArchiveSearchHistorySession: vi.fn(() => null) }))
 vi.mock('../useArchiveExportJob', () => ({ useArchiveExportJob: () => ({ job: {}, cancelling: false, downloading: false, discard: vi.fn() }) }))
 
 describe('archive query results', () => {
@@ -55,6 +56,9 @@ describe('archive query results', () => {
 
   beforeEach(() => {
     setArchiveAccessMode('internal')
+    access.edit = true
+    access.history.mockClear()
+    access.clear.mockClear()
     query.mockReset()
     update.mockReset().mockResolvedValue({ data: null })
     externalQuery.mockReset()
@@ -64,6 +68,40 @@ describe('archive query results', () => {
     patient.mockResolvedValue({ data: [] })
   })
   afterEach(() => setArchiveAccessMode('internal'))
+  it('拒绝无编辑权和相同类型的写入，服务端拒绝时清空当前病案', async () => {
+    query.mockResolvedValueOnce({ data: [{ id: 1, bah: '123', btype: 1 }] })
+    const scope = effectScope()
+    try {
+      const archive = scope.run(() => useArchiveImages({ externalSession: ref(null) }))!
+      archive.searchBah.value = '123'
+      await archive.loadImages()
+      const image = archive.images.value[0]
+      await archive.saveImageType(image, 1)
+      access.edit = false
+      await archive.saveImageType(image, 2)
+      expect(update).not.toHaveBeenCalled()
+      access.edit = true
+      update.mockRejectedValueOnce({ response: { status: 403 } })
+      await archive.saveImageType(image, 2)
+      expect(archive.images.value).toEqual([])
+      expect(archive.searchBah.value).toBe('')
+      expect(archive.savingType.value).toBe(false)
+    }
+    finally { scope.stop() }
+  })
+  it('拒绝访问时不追加失败历史', async () => {
+    query.mockRejectedValueOnce({ code: 401 })
+    const scope = effectScope()
+    try {
+      const archive = scope.run(() => useArchiveImages({ externalSession: ref(null) }))!
+      archive.searchBah.value = '123'
+      await archive.loadImages()
+      expect(access.history).not.toHaveBeenCalled()
+      expect(access.clear).toHaveBeenCalled()
+      expect(archive.searchBah.value).toBe('')
+    }
+    finally { scope.stop() }
+  })
   it('does not roll back the next archive when a previous classification fails', async () => {
     let reject!: (reason: Error) => void
     update.mockReturnValueOnce(new Promise((_, fail) => { reject = fail }))

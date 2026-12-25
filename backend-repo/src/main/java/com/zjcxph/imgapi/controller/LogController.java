@@ -131,7 +131,7 @@ public class LogController {
         }
 
         LocalDateTime cutoff = LocalDateTime.now().minusDays(retentionDays);
-        int batchSize = Math.max(1, settings.retentionLimit(SettingRegistry.ACCESS_LOG_CLEANUP_BATCH_SIZE));
+        // 兼容旧客户端的预估总数。实际导出以流开始时的查询快照为准。
         int total = logService.countOlderThan(cutoff);
         String fileName = "access-log-retention-" + DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").format(LocalDateTime.now()) + ".csv";
 
@@ -141,18 +141,10 @@ public class LogController {
                 writer.write("id,username,client_ip,request_uri,method,user_agent,access_time,query_string,request_body,response_status,execute_time,referer");
                 writer.newLine();
 
-                int offset = 0;
-                while (true) {
-                    List<Log> logs = logService.findOlderThan(cutoff, batchSize, offset);
-                    if (logs.isEmpty()) {
-                        break;
-                    }
-                    for (Log log : logs) {
-                        writer.write(toCsvRow(log));
-                        writer.newLine();
-                    }
-                    offset += logs.size();
-                }
+                logService.streamOlderThan(cutoff, log -> {
+                    writer.write(toCsvRow(log));
+                    writer.newLine();
+                });
                 writer.flush();
             }
         };
@@ -336,7 +328,15 @@ public class LogController {
         String action;
         String target;
         String description;
-        if (uri.contains("/download/")) {
+        if (uri.startsWith("/api/v1/img/updateImageType/") && "PUT".equals(log.getMethod())) {
+            action = "TYPE_CHANGE";
+            target = null;
+            description = "请求变更影像类型";
+        } else if (uri.startsWith("/api/v1/img/content/")) {
+            action = "VIEW_IMAGE";
+            target = null;
+            description = "经内容网关查看病案图片";
+        } else if (uri.contains("/download/")) {
             action = "DOWNLOAD";
             target = uri.substring(uri.lastIndexOf('/') + 1);
             description = "下载病案图片压缩包";

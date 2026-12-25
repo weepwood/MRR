@@ -48,6 +48,7 @@ const key = (value: unknown) => String(value ?? '').trim().replace(/^0+(?=\d)/, 
 
 const manifestMembers = new Map(demoRecords.patients.map(patient => [patient.id, activeScans(patient.id).map(scan => scan.id)]))
 
+const manifestUpdated = [hoursAgo(25), hoursAgo(1)]
 function manifestVersion(version: number) {
   const archiveId = version > 1000 ? version - 1000 : version
   const members = manifestMembers.get(archiveId)
@@ -55,7 +56,7 @@ function manifestVersion(version: number) {
   const ids = version > 1000 ? members : members.slice(0, Math.max(0, members.length - 1))
   return {
     ids,
-    observation: { version, archiveId, status: 'COMPLETED', processed: ids.length, verified: 0, anomalies: ids.length, snapshotCount: ids.length, completeDigestAvailable: false, createdAt: hoursAgo(version > 1000 ? 2 : 26), updatedAt: hoursAgo(version > 1000 ? 1 : 25) },
+    observation: { version, archiveId, status: 'COMPLETED', processed: ids.length, verified: 0, anomalies: ids.length, snapshotCount: ids.length, completeDigestAvailable: false, createdAt: hoursAgo(version > 1000 ? 2 : 26), updatedAt: manifestUpdated[version > 1000 ? 1 : 0] },
   }
 }
 

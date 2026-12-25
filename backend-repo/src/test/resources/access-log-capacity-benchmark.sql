@@ -40,3 +40,21 @@ EXPLAIN (ANALYZE, BUFFERS, TIMING OFF) EXECUTE capacity_page;
 EXPLAIN (ANALYZE, BUFFERS, TIMING OFF) EXECUTE capacity_count;
 SELECT sum(pg_relation_size(relid)) AS candidate_index_bytes
 FROM pg_partition_tree('pg_temp.capacity_five') WHERE isleaf;
+
+-- 独立比较请求号检索。只在当前会话的合成数据上模拟已有按月请求号索引。
+CREATE TEMP TABLE request_log (id bigint, access_time timestamp, request_id text, body text)
+    PARTITION BY RANGE (access_time);
+CREATE TEMP TABLE request_jan PARTITION OF request_log FOR VALUES FROM ('2026-01-01') TO ('2026-02-01');
+CREATE TEMP TABLE request_feb PARTITION OF request_log FOR VALUES FROM ('2026-02-01') TO ('2026-03-01');
+CREATE TEMP TABLE request_default PARTITION OF request_log DEFAULT;
+INSERT INTO pg_temp.request_log
+SELECT id, access_time, lpad(to_hex(id),16,'0'),
+       CASE WHEN id=42 THEN '000000000007a120' ELSE username END
+FROM pg_temp.capacity_log;
+CREATE INDEX request_by_id ON pg_temp.request_log (request_id) WHERE request_id IS NOT NULL;
+VACUUM ANALYZE pg_temp.request_log;
+EXPLAIN (ANALYZE, BUFFERS, TIMING OFF)
+SELECT id FROM pg_temp.request_log
+WHERE (coalesce(request_id,'') || chr(1) || coalesce(body,'')) LIKE '%000000000007a120%';
+EXPLAIN (ANALYZE, BUFFERS, TIMING OFF)
+SELECT id FROM pg_temp.request_log WHERE request_id='000000000007a120';

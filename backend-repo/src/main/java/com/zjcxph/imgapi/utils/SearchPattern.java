@@ -4,6 +4,11 @@ package com.zjcxph.imgapi.utils;
 public final class SearchPattern {
     private SearchPattern() {}
 
+    /** Only an explicit request-id selector changes ordinary keyword semantics. */
+    public static String exactRequestId(String value) {
+        return value != null && value.matches("request-id:[0-9a-f]{16}") ? value.substring(11) : null;
+    }
+
     public static String containsPattern(String value) {
         return "%" + value.replace("\\", "\\\\")
                 .replace("%", "\\%")

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AccessLogPartitionStatus } from '@/api/modules/operations'
-import { onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import { getAccessLogPartitionStatus } from '@/api/modules/operations'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import { formatDateTime } from '@/utils/display-format'
@@ -13,6 +13,21 @@ const loading = ref(false)
 const failed = ref(false)
 const fetchedAt = ref('')
 const phaseLabels = { COPYING: '复制中', READY: '等待切换', CUTOVER: '已切换', ABORTED: '已放弃' }
+
+const retentionKnown = computed(() => {
+  const days = partition.value?.retentionDays
+  return typeof partition.value?.retentionEnabled === 'boolean' && typeof days === 'number' && Number.isSafeInteger(days) && days > 0
+})
+
+function checkedCapacity(snapshot: AccessLogPartitionStatus) {
+  const { totalBytes: total, ordinaryBytes: ordinary, partitionBytes: parts, indexBytes: indexes } = snapshot
+  if ([total, ordinary, parts, indexes].some(value => value != null && (!Number.isSafeInteger(value) || value < 0))
+    || (total != null && ((indexes != null && indexes > total) || (ordinary != null && ordinary > total)
+      || (parts != null && parts > total) || (ordinary != null && parts != null && ordinary + parts !== total)))) {
+    return { ...snapshot, totalBytes: null, ordinaryBytes: null, partitionBytes: null, indexBytes: null }
+  }
+  return snapshot
+}
 
 function count(value?: number | null) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
@@ -32,7 +47,7 @@ function capacity(bytes?: number | null) {
   return `${new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 }).format(value)} ${units[unit]}`
 }
 
-function state(value: boolean | undefined, yes: string, no: string) {
+function state(value: boolean | null | undefined, yes: string, no: string) {
   return value === true ? yes : value === false ? no : '未知'
 }
 
@@ -55,7 +70,7 @@ async function refresh() {
     const snapshot = await getAccessLogPartitionStatus()
     if (version !== generation) { return }
     if (!snapshot?.phase || !Object.keys(phaseLabels).includes(snapshot.phase)) { throw new Error('分区状态缺失') }
-    partition.value = snapshot
+    partition.value = checkedCapacity(snapshot)
     fetchedAt.value = new Date().toISOString()
     failed.value = false
   }
@@ -148,6 +163,14 @@ onActivated(() => {
         <dd>{{ state(partition.legacyTablePresent, '仍保留', '不存在') }}</dd>
       </div>
       <div>
+        <dt>自动清理</dt>
+        <dd>{{ retentionKnown ? state(partition.retentionEnabled, '已开启', '已关闭') : '未知' }}</dd>
+      </div>
+      <div>
+        <dt>配置保留期</dt>
+        <dd>{{ retentionKnown ? `${partition.retentionDays} 天` : '未知' }}</dd>
+      </div>
+      <div>
         <dt>状态获取时间</dt>
         <dd>{{ fetchedAt ? formatDateTime(fetchedAt) : '未知' }}</dd>
       </div>
@@ -156,6 +179,10 @@ onActivated(() => {
         <dd>{{ partition.updatedAt ? formatDateTime(partition.updatedAt) : '未知' }}</dd>
       </div>
     </dl>
+    <p v-if="partition" class="mrr-muted-text">
+      <strong v-if="!retentionKnown">留存策略未确认。</strong>
+      关闭自动清理后仍可能手动清理。清理或移除分区前，请核对工单请求号、审计保全和备份恢复结果。
+    </p>
   </MrrSectionCard>
 </template>
 

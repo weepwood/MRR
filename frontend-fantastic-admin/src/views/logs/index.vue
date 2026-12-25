@@ -140,7 +140,10 @@ const defaultQuery: LogsQuery = {
   responseStatus: '',
   timeRange: [],
 }
-const routeRequestId = computed(() => typeof route.query.requestId === 'string' ? route.query.requestId.trim() : '')
+const routeRequestId = computed(() => {
+  const id = typeof route.query.requestId === 'string' ? route.query.requestId.trim() : ''
+  return /^[0-9a-f]{16}$/.test(id) ? `request-id:${id}` : id
+})
 const linkedRequestId = ref(routeRequestId.value)
 
 type AdvancedKey = 'clientIp' | 'requestUri' | 'method' | 'responseStatus'
@@ -341,7 +344,7 @@ function methodTagType(method: string) {
                 id="logs-keyword"
                 v-model="query.keyword"
                 clearable
-                placeholder="请求 ID、URI 等"
+                placeholder="关键字或 request-id:请求号"
                 @keydown.enter="handleFilterEnter"
               />
             </el-form-item>

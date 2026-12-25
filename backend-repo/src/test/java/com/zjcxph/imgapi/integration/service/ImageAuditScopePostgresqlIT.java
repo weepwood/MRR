@@ -146,4 +146,37 @@ class ImageAuditScopePostgresqlIT extends PostgresqlIntegrationTestSupport {
         assertThat(output.deleted).isTrue();
         assertThat(output.toString(StandardCharsets.UTF_8).lines().filter(line -> line.contains("synthetic167-")).distinct().count()).isEqualTo(600);
     }
+
+    @Test
+    void exactRequestAndLiteralFiltersAgreeAcrossPages() {
+        jdbc.update("""
+                INSERT INTO app.access_log(request_id,username,access_time,client_ip,request_uri,referer) VALUES
+                ('a123456789abcdef','op_167',timestamp '2001-02-01','ip%167','/a_167','ref%167'),
+                ('b123456789abcdef','opX167',timestamp '2001-02-02','ipX167','/aX167','refX167 a123456789abcdef')
+                """);
+        for (String term : java.util.List.of("request-id:a123456789abcdef","ref%167","op_167")) {
+            assertThat(mapper.countSearch(term,null,null,null,null,null,null,null)).isOne();
+            assertThat(mapper.search(term,null,null,null,null,null,null,null,10,0)).singleElement()
+                    .satisfies(row -> assertThat(row.getRequestId()).isEqualTo("a123456789abcdef"));
+            assertThat(mapper.searchAfter(term,null,null,null,null,null,null,null,
+                    java.time.LocalDateTime.of(2002,1,1,0,0),1L,10)).hasSize(1);
+        }
+        assertThat(mapper.countSearch(null,"op_167","ip%167","/a_167",null,null,null,null)).isOne();
+    }
+
+    @Test
+    void retentionExportKeepsOnlyStructuredRepairEvidence() throws Exception {
+        jdbc.update("""
+                INSERT INTO app.access_log(request_id,username,access_time,audit_action,audit_description) VALUES
+                ('d0123456789abcde','repair167',timestamp '2001-01-01','REPAIR_EVENT','SUPERSEDED #123, PROPOSED #124'),
+                ('synthetic-private','invalid167',timestamp '2001-01-01','REPAIR_EVENT','VERIFIED #125, synthetic-private'),
+                ('e0123456789abcde','other167',timestamp '2001-01-01','OTHER','synthetic-private')
+                """);
+        var settings = org.mockito.Mockito.mock(com.zjcxph.imgapi.setting.RuntimeSettingStore.class);
+        org.mockito.Mockito.when(settings.retentionLimit(org.mockito.ArgumentMatchers.anyString())).thenReturn(50);
+        var output = new ByteArrayOutputStream();
+        new com.zjcxph.imgapi.controller.LogController(service, null, settings).exportRetentionLogs().getBody().writeTo(output);
+        assertThat(output.toString(StandardCharsets.UTF_8)).contains("request_id,repair_events","d0123456789abcde",
+                "SUPERSEDED #123, PROPOSED #124").doesNotContain("synthetic-private","VERIFIED #125");
+    }
 }

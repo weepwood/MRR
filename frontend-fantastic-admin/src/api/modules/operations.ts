@@ -349,6 +349,8 @@ export function getDeploymentReadiness(refresh = false) {
 }
 
 export interface AccessLogPartitionStatus {
+  retentionEnabled?: boolean | null
+  retentionDays?: number | null
   phase?: 'COPYING' | 'READY' | 'CUTOVER' | 'ABORTED' | null
   partitionCount?: number
   defaultPartitionHasRows?: boolean

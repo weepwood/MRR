@@ -180,6 +180,13 @@ describe('日志管理', () => {
     expect(api.searchSystemLogs).toHaveBeenLastCalledWith({ page: 1, size: 20 }, 'demo-token', expect.objectContaining({ signal: expect.any(AbortSignal), silent: false }))
   })
 
+  it('服务端请求号追踪走精确条件，避免误中其他日志正文', async () => {
+    routeState.route!.query = { requestId: 'a123456789abcdef' }
+    openPage()
+    await flushPromises()
+    expect(api.searchSystemLogs).toHaveBeenCalledWith(expect.objectContaining({ keyword: 'request-id:a123456789abcdef' }), 'demo-token', expect.anything())
+  })
+
   it('首次打开追踪链接后重置可恢复全部日志', async () => {
     routeState.route!.query = { requestId: 'req-500-001' }
     const wrapper = openPage()

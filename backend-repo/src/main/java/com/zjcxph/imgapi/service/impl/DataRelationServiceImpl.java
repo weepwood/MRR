@@ -126,8 +126,12 @@ public class DataRelationServiceImpl implements DataRelationService {
 
         String bah = DataRelationComparisonUtils.normalizeText(archive.get("bah"));
         String sjh = DataRelationComparisonUtils.normalizeText(archive.get("sjh"));
+        List<String> warnings = new ArrayList<>();
+        var master = identityOf(archive);
+        boolean unique = master != null && "UNIQUE_MATCH".equals(archive.get("resolutionState"));
+        if (!unique) warnings.add("主档编号未能唯一确认，关联记录仅供复核");
         var statisticsRows = repository.relatedStatistics(archiveId, bah, sjh);
-        var statistics = statisticsRows.stream().limit(limit).toList();
+        var statistics = reviewedSamples(statisticsRows, archiveId, master, unique, "统计", warnings);
         List<Map<String, Object>> patientRows = repository.patientRelationRows(archiveId);
         List<Map<String, Object>> linkedPatients = patientRows.stream()
                 .filter(row -> "ARCHIVE_ID".equals(row.get("relationMode"))).toList();
@@ -141,19 +145,19 @@ public class DataRelationServiceImpl implements DataRelationService {
         boolean validLinkedPatient = linkedPatients.size() == 1
                 && Long.toString(archiveId).equals(linkedPatients.getFirst().get("archiveId"));
         patientRelation.put("state", linkedPatients.isEmpty() ? "UNLINKED" : validLinkedPatient ? "LINKED" : "CONFLICT");
-        boolean matches = validLinkedPatient && Boolean.TRUE.equals(linkedPatients.getFirst().get("identityMatch"))
-                && EncounterReadIdentity.same(EncounterReadIdentity.read(bah, sjh),
+        boolean matches = unique && validLinkedPatient && Boolean.TRUE.equals(linkedPatients.getFirst().get("identityMatch"))
+                && EncounterReadIdentity.same(master,
                     EncounterReadIdentity.read((String) linkedPatients.getFirst().get("bah"),
                                                (String) linkedPatients.getFirst().get("sjh")));
         patientRelation.put("identityState", linkedPatients.isEmpty() ? "UNLINKED" : matches ? "MATCH" : "REVIEW_REQUIRED");
-        patientRelation.put("patient", validLinkedPatient ? linkedPatients.getFirst() : null);
+        patientRelation.put("patient", matches ? linkedPatients.getFirst() : null);
         patientRelation.put("candidateTruncated", patientSampleTruncated);
         var boxRows = repository.relatedBoxes(archiveId, bah, sjh);
-        var boxes = boxRows.stream().limit(limit).toList();
+        var boxes = reviewedSamples(boxRows, archiveId, master, unique, "装箱", warnings);
         Map<String, Object> rawScanSummary = repository.scanSummary(archiveId, bah, sjh);
         Map<String, Object> scanSummary = normalizeScanSummary(rawScanSummary);
         var scanRows = repository.scanSamples(archiveId);
-        var scanSamples = scanRows.stream().limit(limit).toList();
+        var scanSamples = reviewedSamples(scanRows, archiveId, master, unique, "扫描", warnings);
         Map<String, Object> migrationSummary = repository.migrationSummary(archiveId);
         List<Map<String, Object>> comparisons = buildComparisons(
                 archive,
@@ -163,7 +167,6 @@ public class DataRelationServiceImpl implements DataRelationService {
                 scanSummary
         );
 
-        List<String> warnings = new ArrayList<>();
         warnings.add("未关联患者记录仅为同病案号（BAH）有限样本，不能确认本次住院，不参与主档字段对比");
         if ("CONFLICT".equals(patientRelation.get("state"))) {
             warnings.add("患者外键关联存在冲突，未选取任何患者作为本次住院记录");
@@ -175,7 +178,7 @@ public class DataRelationServiceImpl implements DataRelationService {
         if (patientSampleTruncated) warnings.add("未关联患者样本达到50条上限，不能据此判断全部候选");
         warnings.add("未关联扫描候选仅检查最近100万ID窗口；样本为0不能证明全库没有未关联记录");
         if (number(scanSummary.get("unlinkedCandidateCount")) > 0) {
-            warnings.add("发现编号完全相同但 archive_id 为空的扫描记录，需要进入异常中心确认关联");
+            warnings.add("发现未关联扫描候选，仅按单项编号匹配，须复核另一编号及历史归属");
         }
         if (number(scanSummary.get("duplicatePageCount")) > 0) {
             warnings.add("有效扫描行中有空页值或同页多行，不能据此认定重复影像");
@@ -192,7 +195,9 @@ public class DataRelationServiceImpl implements DataRelationService {
         result.put("sampleTruncated", Map.of("statistics", statisticsRows.size() > limit,
                 "boxes", boxRows.size() > limit, "scanSamples", scanRows.size() > limit,
                 "patients", patientSampleTruncated));
-        result.put("archive", archive);
+        var detailArchive = new LinkedHashMap<>(archive);
+        if (master == null) detailArchive.put("resolutionState", "REVIEW_REQUIRED");
+        result.put("archive", detailArchive);
         result.put("attributeSemantics", ArchiveCompatibilitySemantics.DETAIL);
         result.put("statistics", statistics);
         result.put("patients", patients);
@@ -205,6 +210,44 @@ public class DataRelationServiceImpl implements DataRelationService {
         result.put("warnings", warnings);
         result.put("readOnly", true);
         return result;
+    }
+
+    private static EncounterReadIdentity.Identity identityOf(Map<String, Object> row) {
+        return EncounterReadIdentity.read((String) row.get("bah"), (String) row.get("sjh"));
+    }
+
+    private static List<Map<String, Object>> reviewedSamples(List<Map<String, Object>> rows, long archiveId,
+            EncounterReadIdentity.Identity master, boolean unique, String label, List<String> warnings) {
+        List<Map<String, Object>> samples = new ArrayList<>();
+        int conflicts = 0;
+        int pending = 0;
+        for (var row : rows) {
+            if (samples.size() == DataRelationRepository.DETAIL_SAMPLE_LIMIT) break;
+            var sample = new LinkedHashMap<>(row);
+            var source = identityOf(row);
+            Object linked = row.get("archiveId");
+            String state;
+            if (linked != null && !Long.toString(archiveId).equals(linked.toString())) {
+                throw new BusinessException(409, "关联样本主档不一致，请重新查询");
+            }
+            if (source != null && master != null && !EncounterReadIdentity.same(master, source)) {
+                state = "CODE_CONFLICT";
+                conflicts++;
+            } else if (!unique || source == null) {
+                state = "REVIEW_REQUIRED";
+                pending++;
+            } else {
+                state = linked == null ? "UNLINKED_CANDIDATE" : "MATCH";
+            }
+            if (!"MATCH".equals(state)) {
+                sample.keySet().removeAll(List.of("patientName", "patientId", "department", "dischargeDate", "remark", "filename"));
+            }
+            sample.put("identityState", state);
+            samples.add(sample);
+        }
+        if (conflicts > 0) warnings.add(label + "样本中有 " + conflicts + " 条编号冲突");
+        if (pending > 0) warnings.add(label + "样本中有 " + pending + " 条编号待核实");
+        return samples;
     }
 
     private Map<String, Object> estimatedArchiveCoverage(String tableName, String label, String relation) {

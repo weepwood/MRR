@@ -502,6 +502,35 @@ async function loadDashboard() {
   }
 }
 
+const archiveShelf = computed(() => {
+  const archive = relationDetail.value?.archive
+  const sjh = archive?.sjh
+  return canReadQualitySamples.value && archive?.resolutionState === 'UNIQUE_MATCH'
+    && typeof sjh === 'string' && /^\d{4,}$/.test(sjh)
+    && selectedArchive.value?.sjh === sjh && selectedArchive.value.bah === archive.bah
+    ? sjh
+    : null
+})
+
+function identityLabel(state: unknown) {
+  switch (state) {
+    case 'MATCH': return '编号一致'
+    case 'CODE_CONFLICT': return '编号冲突'
+    case 'REVIEW_REQUIRED': return '待核实'
+    case 'UNLINKED_CANDIDATE': return '未关联候选'
+    default: return '未核实'
+  }
+}
+
+function validArchive(row: ArchiveSearchResult) {
+  return Number.isSafeInteger(row?.id) && row.id > 0
+}
+
+function clearDeniedArchive() {
+  resetPage()
+  searchError.value = true
+}
+
 async function searchArchives(openSingle = true) {
   if (!canReadQualitySamples.value) return
   const value = searchValue.value.trim()
@@ -519,14 +548,17 @@ async function searchArchives(openSingle = true) {
   try {
     const response = await searchDataRelationArchives(searchType.value, value, 20, controller.signal)
     if (current !== searchVersion) return
-    searchResults.value = response.data ?? []
+    if (!Array.isArray(response.data) || !response.data.every(validArchive)) throw new Error('Invalid archive search results')
+    searchResults.value = response.data
     searchCompleted.value = true
     if (openSingle && searchResults.value.length === 1) {
       void openArchive(searchResults.value[0])
     }
   }
-  catch {
-    if (current === searchVersion) searchError.value = true
+  catch (error) {
+    if (current !== searchVersion) return
+    if (isSessionAccessDenied(error)) clearDeniedArchive()
+    else searchError.value = true
   }
   finally {
     if (current === searchVersion) {
@@ -553,6 +585,10 @@ async function openArchive(row: ArchiveSearchResult) {
   if (!canReadQualitySamples.value) return
   if (selectedArchive.value?.id === row.id && (detailLoading.value || relationDetail.value)) return
   invalidateArchiveDetail()
+  if (!validArchive(row)) {
+    detailError.value = true
+    return
+  }
   const current = detailVersion
   const controller = new AbortController()
   detailController = controller
@@ -562,11 +598,19 @@ async function openArchive(row: ArchiveSearchResult) {
   try {
     const response = await getArchiveRelationDetail(row.id, controller.signal)
     if (current !== detailVersion) return
-    if (!response.data || Number(response.data.archive.id) !== row.id) throw new Error('Archive detail identity mismatch')
-    relationDetail.value = response.data
+    const data = response.data
+    const sameId = (id: unknown) => id === row.id || id === String(row.id)
+    if (!data || !sameId(data.archive?.id) || ![data.statistics, data.boxes, data.scanSamples].every(rows =>
+      Array.isArray(rows) && rows.every(sample => sample && typeof sample === 'object' && !Array.isArray(sample) && (sample.archiveId == null || sameId(sample.archiveId))),
+    )) {
+      throw new Error('Archive detail identity mismatch')
+    }
+    relationDetail.value = data
   }
-  catch {
-    if (current === detailVersion) detailError.value = true
+  catch (error) {
+    if (current !== detailVersion) return
+    if (isSessionAccessDenied(error)) clearDeniedArchive()
+    else detailError.value = true
   }
   finally {
     if (current === detailVersion) {
@@ -1030,7 +1074,7 @@ onMounted(() => {
                     <el-button v-if="archiveOnly" text @click="changeArchive">
                       <FaIcon name="i-lucide:arrow-left-right" aria-hidden="true" />更换病案
                     </el-button>
-                    <router-link v-if="hasPermission('record:read') && selectedArchive?.sjh && /^\d{4,}$/.test(selectedArchive.sjh)" class="el-button" :to="{ path: '/archive', query: { sjh: selectedArchive.sjh } }">
+                    <router-link v-if="archiveShelf" class="el-button" :to="{ path: '/archive', query: { sjh: archiveShelf } }">
                       浏览影像
                     </router-link>
                   </div>
@@ -1136,7 +1180,7 @@ onMounted(() => {
                 </template>
 
                 <section v-if="selectedArchive && hasPermission('system:read') && hasPermission('record:read')" v-show="!archiveOnly || archiveTask === 'images'" class="mrr-focus-surface" data-archive-section="images" tabindex="-1" aria-label="影像核对分区">
-                  <ArchiveScanInspector :key="`scan-${selectedArchive.id}`" :archive-id="selectedArchive.id" :compact="archiveOnly" />
+                  <ArchiveScanInspector :key="`scan-${selectedArchive.id}`" :archive-id="selectedArchive.id" :compact="archiveOnly" @denied="clearDeniedArchive" />
                 </section>
                 <section v-if="selectedArchive && hasPermission('system:read') && hasPermission('record:read')" v-show="!archiveOnly || archiveTask === 'manifest'" class="mrr-focus-surface" data-archive-section="manifest" tabindex="-1" aria-label="文件完整性分区">
                   <ArchiveManifestCard :key="selectedArchive.id" :archive-id="selectedArchive.id" />
@@ -1165,6 +1209,11 @@ onMounted(() => {
                   <MrrSegmentedTabs v-model="detailRecordTab" label="关联记录视图" class="detail-tabs">
                     <el-tab-pane name="statistics" :label="`统计记录 (${relationDetail.statistics.length})`">
                       <el-table :data="relationDetail.statistics" max-height="420">
+                        <el-table-column label="编号核对" width="120">
+                          <template #default="{ row }">
+                            {{ identityLabel(row.identityState) }}
+                          </template>
+                        </el-table-column>
                         <el-table-column v-bind="tableSequenceColumn()" />
                         <el-table-column prop="id" label="ID" width="90" />
                         <el-table-column prop="relationMode" label="关联方式" width="130" />
@@ -1212,6 +1261,13 @@ onMounted(() => {
                     </el-tab-pane>
                     <el-tab-pane name="boxes" :label="`装箱记录 (${relationDetail.boxes.length})`">
                       <el-table :data="relationDetail.boxes" max-height="420">
+                        <el-table-column label="编号核对" width="120">
+                          <template #default="{ row }">
+                            {{ identityLabel(row.identityState) }}
+                          </template>
+                        </el-table-column>
+                        <el-table-column prop="bah" label="BAH" width="120" />
+                        <el-table-column prop="sjh" label="SJH" width="120" />
                         <el-table-column v-bind="tableSequenceColumn()" />
                         <el-table-column prop="id" label="ID" width="90" />
                         <el-table-column prop="relationMode" label="关联方式" width="130" />
@@ -1223,6 +1279,18 @@ onMounted(() => {
                     </el-tab-pane>
                     <el-tab-pane name="scan" :label="`扫描样本 (${relationDetail.scanSamples.length})`">
                       <el-table :data="relationDetail.scanSamples" max-height="420">
+                        <el-table-column label="编号核对" width="120">
+                          <template #default="{ row }">
+                            {{ identityLabel(row.identityState) }}
+                          </template>
+                        </el-table-column>
+                        <el-table-column prop="bah" label="BAH" width="120" />
+                        <el-table-column prop="sjh" label="SJH" width="120" />
+                        <el-table-column label="扫描状态" width="100">
+                          <template #default="{ row }">
+                            {{ row.uploadFlag == null ? '未知' : row.uploadFlag === 0 ? '已删除' : '在用' }}
+                          </template>
+                        </el-table-column>
                         <el-table-column v-bind="tableSequenceColumn()" />
                         <el-table-column prop="id" label="ID" width="100" />
                         <el-table-column prop="pages" label="页码" width="90" />

@@ -12,9 +12,11 @@ import { useLayoutWidth } from '@/composables/useLayoutWidth'
 import { getMedicalRecordTypeLabel } from '@/constants/medical-record-types'
 import { migrationStatusMeta } from '@/constants/migration-status'
 import { hasPermission } from '@/utils/session'
+import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import OcrPanel from '@/views/statistics/archive/components/OcrPanel.vue'
 
 const props = defineProps<{ archiveId: number, compact?: boolean }>()
+const emit = defineEmits<{ denied: [] }>()
 const selectedId = ref<number | null>(null)
 const rows = ref<Record<string, unknown>[]>([])
 const nextCursor = ref<ArchiveScanCursor | null>(null)
@@ -222,8 +224,14 @@ async function load(index = 0, intent?: NavigationIntent) {
       }
     }
   }
-  catch {
-    if (current === generation) { failed.value = true }
+  catch (error) {
+    if (current !== generation) { return }
+    if (isSessionAccessDenied(error)) {
+      reset()
+      emit('denied')
+      return
+    }
+    failed.value = true
   }
   finally {
     if (current === generation) { busy.value = false; crossing.value = false }
@@ -235,7 +243,7 @@ function retryPage() {
 }
 
 watch([() => props.archiveId, canRead], () => { reset(); void load() }, { immediate: true, flush: 'sync' })
-watch(() => useUserStore().token, reset, { flush: 'sync' })
+watch([() => useUserStore().token, () => useUserStore().sessionEpoch], reset, { flush: 'sync' })
 onBeforeUnmount(reset)
 </script>
 

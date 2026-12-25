@@ -26,6 +26,51 @@ class DataRelationOverviewPostgresqlIT extends PostgresqlIntegrationTestSupport 
     @Autowired DataRelationRepository repository;
     @Autowired DataRelationServiceImpl service;
 
+    @Test void allSourceSamplesExposeHistoricalConflictsWithoutPublishingStoragePaths() {
+        jdbc.execute("SET LOCAL session_replication_role = replica");
+        long id=jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000777','7000777') RETURNING id",Long.class);
+        jdbc.update("""
+                INSERT INTO app.mr_statistics(archive_id,bah,sjh,patientname) VALUES
+                (?,'10000777','7000778','Other'),(?,'010000777','07000777','Matched'),(NULL,'10000777','7000777','Candidate')
+                """,id,id);
+        jdbc.update("INSERT INTO app.mr_archive_box_record(archive_id,bah,sjh,status) VALUES (?,'10000777',NULL,'MISSING')",id);
+        jdbc.update("""
+                INSERT INTO app.mr_scan(archive_id,bah,sjh,uploadflag,pages,folder) VALUES
+                (?,'10000777','7000777',1,1,'synthetic-private'),(?,'10000778','7000777',1,2,'synthetic-private')
+                """,id,id);
+        jdbc.execute("SET LOCAL session_replication_role = origin");
+        var detail=service.getArchiveRelation(id);
+        var stats=(List<Map<String,Object>>)detail.get("statistics");
+        assertThat(stats).extracting(r->r.get("identityState")).containsExactly("MATCH","CODE_CONFLICT","UNLINKED_CANDIDATE");
+        assertThat(stats.getFirst()).containsEntry("bah","010000777").containsEntry("sjh","07000777").containsEntry("patientName","Matched");
+        assertThat(stats.subList(1,3)).allSatisfy(row -> assertThat(row).doesNotContainKeys("patientName","patientId","department","dischargeDate"));
+        assertThat((List<Map<String,Object>>)detail.get("boxes")).extracting(r->r.get("identityState")).containsExactly("REVIEW_REQUIRED");
+        assertThat((List<Map<String,Object>>)detail.get("scanSamples"))
+                .allSatisfy(r->assertThat(r).doesNotContainKeys("folder","ossUrl","oss_url"))
+                .extracting(r->r.get("identityState")).containsExactly("MATCH","CODE_CONFLICT");
+        assertThat((List<String>)detail.get("warnings")).anyMatch(w->w.contains("统计") && w.contains("编号冲突"))
+                .anyMatch(w->w.contains("扫描") && w.contains("编号冲突")).anyMatch(w->w.contains("装箱") && w.contains("待核实"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mr_statistics WHERE archive_id IS NULL AND sjh='7000777'",Integer.class)).isOne();
+    }
+
+    @Test void ambiguousMasterCannotConfirmIdenticalSourceCodes() {
+        jdbc.execute("SET LOCAL session_replication_role = replica");
+        long id=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('07000771') RETURNING id",Long.class);
+        jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000771','7000771')");
+        jdbc.update("INSERT INTO app.mr_scan(archive_id,bah,uploadflag) VALUES (?,'07000771',1)",id);
+        jdbc.execute("SET LOCAL session_replication_role = origin");
+        var detail=service.getArchiveRelation(id);
+        assertThat((List<Map<String,Object>>)detail.get("scanSamples")).extracting(r->r.get("identityState")).containsExactly("REVIEW_REQUIRED");
+        assertThat((List<String>)detail.get("warnings")).anyMatch(w->w.contains("主档") && w.contains("唯一"));
+    }
+
+    @Test void zeroBahCannotCountAsPresentEvenWithValidShelf() {
+        jdbc.execute("SET LOCAL session_replication_role = replica");
+        jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('0000','7000772')");
+        jdbc.execute("SET LOCAL session_replication_role = origin");
+        assertThat(service.reconcileShelves(7000772,7000772).getFirst()).containsEntry("master_state","CONFLICT");
+    }
+
     @Test
     void emptyScanWindowCannotClaimFullCoverage() {
         // An inactive high ID places the sample window past the synthetic seed rows.

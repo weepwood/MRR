@@ -163,7 +163,7 @@ export default defineFakeRoute([
       // This fixture has no authoritative patient foreign-key field. Never infer one from shared IDs.
       const patients = demoRecords.patients.filter(p => key(p.bah) === key(archive.bah)).slice(0, 51).map(p => ({ id: p.id, name: p.name, bah: p.bah, department: p.department, archiveId: null, relationMode: 'DEMO_BAH_SAMPLE' }))
       return demoOk({
-        archive,
+        archive: { ...archive, resolutionState: archive.sjh && archives().filter(a => key(a.sjh) === key(archive.sjh)).length === 1 ? 'UNIQUE_MATCH' : 'REVIEW_REQUIRED' },
         statistics,
         patients: patients.slice(0, 50),
         patientRelation: { state: 'UNLINKED', patient: null, candidateTruncated: patients.length > 50 },

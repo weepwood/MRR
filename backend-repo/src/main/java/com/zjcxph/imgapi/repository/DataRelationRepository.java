@@ -261,8 +261,11 @@ public class DataRelationRepository {
                        operator_no AS "operatorNo", archive_date AS "archiveDate",
                        discharge_date AS "dischargeDate", archive_type AS "archiveType",
                        page_count AS "pageCount", source_statistics_id AS "sourceStatisticsId",
-                       created_at AS "createdAt", updated_at AS "updatedAt"
-                FROM app.mr_archive
+                       created_at AS "createdAt", updated_at AS "updatedAt",
+                       (SELECT CASE WHEN r.resolution_state='UNIQUE_MATCH' AND r.archive_id IS DISTINCT FROM a.id
+                                    THEN 'CODE_CONFLICT' ELSE r.resolution_state END
+                        FROM app.resolve_archive_identity_v1(a.bah,a.sjh) r) AS "resolutionState"
+                FROM app.mr_archive a
                 WHERE id = ?
                 """, archiveId);
         return rows.isEmpty() ? null : rows.getFirst();
@@ -430,7 +433,7 @@ public class DataRelationRepository {
     public List<Map<String, Object>> scanSamples(long archiveId) {
         return jdbcTemplate.queryForList("""
                 SELECT id, archive_id AS "archiveId", bah, sjh, filename, btype, pages,
-                       uploadflag AS "uploadFlag", folder, migration_status AS "migrationStatus",
+                       uploadflag AS "uploadFlag", migration_status AS "migrationStatus",
                        CASE WHEN NULLIF(BTRIM(COALESCE(oss_url, '')), '') IS NULL
                             THEN false ELSE true END AS "hasOss"
                 FROM app.mr_scan

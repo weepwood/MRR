@@ -540,7 +540,7 @@ onBeforeUnmount(deactivatePage)
       </template>
     </MrrPageHeader>
 
-    <section class="mrr-metric-grid">
+    <section class="mrr-metric-grid mrr-metric-grid--four mrr-metric-grid--mobile-compact" aria-label="统计明细概览">
       <MrrMetricCard v-for="item in summaryCards" :key="item.label" v-bind="item" />
     </section>
 

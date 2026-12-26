@@ -155,7 +155,7 @@ onMounted(loadOverview)
       </template>
     </MrrPageHeader>
 
-    <section v-if="hasMetricActivity" class="mrr-metric-grid mrr-metric-grid--mobile-compact" aria-label="核心统计指标">
+    <section v-if="hasMetricActivity" class="mrr-metric-grid mrr-metric-grid--four mrr-metric-grid--mobile-compact" aria-label="核心统计指标">
       <MrrMetricCard
         label="总记录数"
         icon="i-lucide:layout-grid"

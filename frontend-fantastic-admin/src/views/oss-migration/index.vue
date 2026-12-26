@@ -919,7 +919,7 @@ onMounted(() => {
       />
 
       <AppError v-if="statsFailed" size="compact" message="迁移统计读取失败" retry-text="重试统计" @retry="loadStats" />
-      <section v-else class="mrr-metric-grid mrr-metric-grid--four" aria-label="迁移核心指标">
+      <section v-else class="mrr-metric-grid mrr-metric-grid--four mrr-metric-grid--mobile-compact" aria-label="迁移核心指标">
         <MrrMetricCard
           v-for="item in summaryCards"
           :key="item.label"

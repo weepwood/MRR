@@ -85,3 +85,50 @@ test('触屏信息入口可打开、关闭与外部关闭', async ({ browser, ba
     await context.close()
   }
 })
+
+for (const path of ['/statistics', '/statistics-detail', '/operations-center', '/oss-migration']) {
+  test(`${path} 四项指标按实际空间成对换行，窄屏不裁切`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(path)
+    const grid = page.locator('.mrr-metric-grid').first()
+    const cards = grid.locator('.mrr-metric-card')
+    await expect(cards).toHaveCount(4)
+    const rows = () => cards.evaluateAll((nodes) => {
+      const tops = nodes.map(el => Math.round(el.getBoundingClientRect().top))
+      return [...new Set(tops)].map(y => tops.filter(top => top === y).length)
+    })
+    await expect.poll(rows).toEqual([4])
+    // 同一视口换成较窄的工作区，覆盖展开导航或嵌入分栏的情形。
+    await grid.evaluate(el => el.style.maxWidth = '800px')
+    await expect.poll(rows).toEqual([2, 2])
+    await grid.evaluate(el => el.style.removeProperty('max-width'))
+    for (const width of [1100, 760, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 })
+      await expect.poll(rows).toEqual(width === 320 ? [1, 1, 1, 1] : [2, 2])
+      await expect.poll(() => cards.evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth + 1
+        && [...node.querySelectorAll('.mrr-metric-card__heading, .mrr-metric-card__value')].every(el => el.scrollWidth <= el.clientWidth + 1)))).toBe(true)
+    }
+  })
+}
+
+test('移动统计时间范围每个日期独占完整一行，大数值保留全部数字', async ({ page }) => {
+  await page.route('**/api/v1/statistics/summary*', route => route.fulfill({ json: {
+    code: 200,
+    data: { total: { totalRecords: 31800000, totalPages: 123456789 }, uniqueBAHCount: 1000000, byType: [] },
+  } }))
+  await page.route('**/api/v1/statistics/date-summary*', route => route.fulfill({ json: {
+    code: 200,
+    data: [{ date: '2025-11-30', recordCount: 1, totalPages: 1 }, { date: '2026-12-27', recordCount: 2, totalPages: 2 }],
+  } }))
+  await page.goto('/statistics')
+  const grid = page.getByRole('region', { name: '核心统计指标' })
+  const range = grid.locator('.statistics-range-metric .mrr-metric-card__value')
+  await expect(range).toHaveText('2025-11-30 至 2026-12-27')
+  await expect(grid.getByText('123,456,789', { exact: true })).toBeVisible()
+  for (const width of [390, 350, 321, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    await expect.poll(() => range.evaluate(el => Math.round(el.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(el).lineHeight)))).toBe(2)
+    await expect.poll(() => grid.locator('.mrr-metric-card__value').evaluateAll(nodes => nodes.length === 4
+      && nodes.every(el => el.scrollWidth <= el.clientWidth + 1 && getComputedStyle(el).textOverflow !== 'ellipsis'))).toBe(true)
+  }
+})

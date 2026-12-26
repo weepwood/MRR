@@ -1515,10 +1515,6 @@ onMounted(() => loadTab(activeTab.value))
   min-width: 0;
 }
 
-.overview-dashboard--compact .overview-metrics {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--mrr-metric-min-width)), 1fr));
-}
-
 .overview-dashboard--compact .two-column-layout {
   grid-template-columns: minmax(0, 1fr);
 }

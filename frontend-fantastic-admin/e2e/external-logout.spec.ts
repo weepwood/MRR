@@ -43,3 +43,10 @@ test('退出失败立即隐藏病案，只在用户确认后重试注销', async
   expect(methods).toEqual(['POST', 'POST'])
   expect(contexts).toBe(1)
 })
+
+test('演示服务无法确认外调注销，不签发 Cookie 或返回成功回执', async ({ request }) => {
+  const response = await request.post('/proxy/api/v1/external/archive/logout')
+  expect(response.status()).toBe(503)
+  expect(response.headers()['set-cookie']).toBeUndefined()
+  expect(await response.json()).toMatchObject({ code: 503 })
+})

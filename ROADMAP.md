@@ -15,7 +15,6 @@
 | P1 | [隐私 #137 与会话 #101](docs/engineering/privacy-session-20261222.md) | 本地回归完成，待复核部署配置、院内共享出口与终端，现场证据归 #350。 |
 | P1 | [角色编辑并发 #903](https://github.com/weepwood/MRR/issues/903) | #904 已实现版本校验。本地已补验授权保留、变更审计与冲突恢复。待 #350 核对院内调用方及多终端表现。 |
 | P1 | [功能审查与复现记录](docs/engineering/functional-review-20261214.md) | 已在本地修复分卷校验、打印状态、Mock 类型改写和迁移重复停止。已模拟阻塞上传，待 #350 核实真实存储长阻塞、告警投递和恢复。 |
-| P2 | [Mock 覆盖缺口](docs/engineering/frontend-storage-pilot.md#未通过项及范围) | 外调 logout 在 dev、pages 静态检查缺失，本地 Mock 返回 404。按外调契约单独修复。OSS 上传 v2 的动态注册需补静态识别，保留原门禁。 |
 | P2 | [侧栏展开回归 #893](docs/engineering/sidebar-login-menu-893.md) | 保留隔离测试，核对原 CI 失败与旧浏览器表现。 |
 | P2 | [打印工作台](docs/engineering/print-development-roadmap-20261129.md) | 关注有复现证据的交互缺陷，暂停新增图像算法和扫描缺陷研究。 |
 
@@ -24,6 +23,8 @@
 [实验候选及发布阻塞](docs/backend/governance-stage-freeze-batch13.md) 是既有边界。自定义审计存储、双阶段分组、快照优化、条件OSS、外部严格候选保持默认关闭；不删除密文/账本/钥匙，不自动删除孤儿对象。无新生产证据不重复性能基准，不增加新框架、消息中间件或部署组件。
 
 ## 最近交付
+
+- **2026-12-27 · P2 · Mock 覆盖修复**　外调注销按受限演示策略返回 503。OSS 新旧整案上传路由显式注册并复用相同处理，oss 与 oss-capabilities 加入严格检查。dev、pages 静态匹配各 265/265，扫描器单测 5 项、Mock Chromium 10 项和类型检查通过。未修改生产接口，回退本提交会恢复原覆盖缺口。
 
 - **2026-12-27 · P2 · [前端架构阶段 0、1](docs/engineering/frontend-storage-pilot.md)**　[ADR-0012](docs/adr/0012-frontend-feature-boundaries.md) 落地，OSS 两页互引清零。19 项治理、160 项 Vitest、63 项 Playwright 检查及生产构建通过。全局 Mock 严格检查仍有基线缺口。阶段 2 未启动。
 

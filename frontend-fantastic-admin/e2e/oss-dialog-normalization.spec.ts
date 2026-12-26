@@ -119,3 +119,11 @@ test('整份上传接口不兼容时停止，不回退旧路径或重传', async
   await expect(page.getByRole('button', { name: '上传整份病案', exact: true })).toBeEnabled()
   expect(paths).toEqual(['POST /proxy/api/v1/oss/upload/archive/v2/bah/0010000000'])
 })
+
+test('整案上传新旧 Mock 路由都在缺少上架号时拒绝请求', async ({ request }) => {
+  for (const prefix of ['archive/v2/bah', 'bah']) {
+    const response = await request.post(`/proxy/api/v1/oss/upload/${prefix}/0010000000`, { data: {} })
+    expect(response.ok()).toBe(true)
+    expect(await response.json()).toMatchObject({ code: 400, message: '请提供对应上架号' })
+  }
+})

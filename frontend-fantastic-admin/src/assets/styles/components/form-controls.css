@@ -372,10 +372,25 @@ body .el-segmented .el-segmented__item-selected.is-focus-visible::before {
   max-width: 100%;
   margin: 0;
   overflow: auto hidden;
-  scrollbar-width: none;
 }
 
-.mrr-segmented-tabs > .el-tabs__header .el-tabs__nav-wrap::-webkit-scrollbar { display: none; }
+.mrr-segmented-tabs > .el-tabs__header .el-tabs__nav-wrap::-webkit-scrollbar {
+  height: var(--mrr-space-2);
+}
+
+/* 只在尚有内容的一端提示横向滚动，滚到尽头时首尾选项保持完整。 */
+.mrr-segmented-tabs[data-mask-start="true"] > .el-tabs__header .el-tabs__nav-wrap {
+  --mrr-tab-fade-start: var(--mrr-space-3);
+}
+
+.mrr-segmented-tabs[data-mask-end="true"] > .el-tabs__header .el-tabs__nav-wrap {
+  --mrr-tab-fade-end: var(--mrr-space-3);
+}
+
+.mrr-segmented-tabs[data-mask-start="true"] > .el-tabs__header .el-tabs__nav-wrap,
+.mrr-segmented-tabs[data-mask-end="true"] > .el-tabs__header .el-tabs__nav-wrap {
+  mask-image: linear-gradient(to right, transparent, black var(--mrr-tab-fade-start, 0%), black calc(100% - var(--mrr-tab-fade-end, 0%)), transparent);
+}
 
 .mrr-segmented-tabs > .el-tabs__header .el-tabs__nav-scroll {
   width: max-content;
@@ -398,7 +413,7 @@ body .el-segmented .el-segmented__item-selected.is-focus-visible::before {
   align-items: center;
   width: max-content;
   min-width: 0;
-  max-width: 100%;
+  max-width: none;
   padding: var(--mrr-segmented-inset);
   background: var(--mrr-segmented-track);
   border-radius: var(--mrr-segmented-radius);

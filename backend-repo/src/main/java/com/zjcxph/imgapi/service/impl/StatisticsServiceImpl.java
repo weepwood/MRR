@@ -8,7 +8,11 @@ import com.zjcxph.imgapi.service.StatisticsService;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
 import com.zjcxph.imgapi.utils.PaginationUtils;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -139,6 +143,34 @@ public class StatisticsServiceImpl implements StatisticsService {
     @Override
     public List<DateStatisticsDTO> getDateStatisticsByCondition(String startDate, String endDate, String type) {
         return statisticsMapper.getDateStatisticsByCondition(startDate, endDate, type);
+    }
+
+    private Map<String, Object> buildTotalsResponse(String totalsKey) {
+        // Keep the distinct count at the response root without mutating the MyBatis result.
+        var totals = new HashMap<>(getTotalStatistics());
+        Map<String, Object> response = new HashMap<>();
+        response.put("uniqueBAHCount", totals.remove("uniqueBAHCount"));
+        response.put(totalsKey, totals);
+        return response;
+    }
+
+    // 并发导入期间，同一响应中的总量和分组必须使用同一个 PostgreSQL 快照。
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Map<String, Object> getSummarySnapshot() {
+        var summary = buildTotalsResponse("total");
+        summary.put("byType", getTypeStatistics());
+        return summary;
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Map<String, Object> getDashboardSnapshot() {
+        var dashboard = buildTotalsResponse("overview");
+        LocalDate today = LocalDate.now();
+        dashboard.put("recentTrend", getDateStatisticsByCondition(today.minusDays(30).toString(), today.toString(), null));
+        dashboard.put("topBAH", getDashboardBAHStatistics());
+        return dashboard;
     }
 
     @Override

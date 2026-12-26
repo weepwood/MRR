@@ -1,5 +1,6 @@
 import type { DashboardSnapshot, DashboardSource } from './dashboard-data'
 import { nextTick, onActivated, onDeactivated, onMounted, onScopeDispose, reactive, watch } from 'vue'
+import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { loadDashboardSource } from './dashboard-data'
 
 export interface SourceState { status: 'idle' | 'loading' | 'ready' | 'error' | 'stale', snapshot?: DashboardSnapshot, at?: number }
@@ -37,8 +38,11 @@ export function useDashboardData(session: () => number, sources: () => Dashboard
     state.status = 'loading'
     const request = loadDashboardSource(source, controller.signal).then((snapshot) => {
       if (valid()) { states[source] = { status: 'ready', snapshot, at: Date.now() } }
-    }).catch(() => {
-      if (valid()) { states[source] = { ...states[source], status: 'error' } }
+    }).catch((error: unknown) => {
+      if (!valid()) { return }
+      states[source] = isSessionAccessDenied(error)
+        ? { status: 'error' }
+        : { ...states[source], status: 'error' }
     }).finally(() => {
       if (pending.get(source)?.controller === controller) {
         pending.delete(source)

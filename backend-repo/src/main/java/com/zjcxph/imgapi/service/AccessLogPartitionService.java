@@ -105,6 +105,7 @@ public class AccessLogPartitionService {
 
     /** 预建分区、迁出默认分区并删除过期整月分区。 */
     public Map<String, Object> maintain() {
+        checkInterrupted();
         int created = repository.maintainPartitions(Math.max(0, properties.getMonthsAhead()));
         int dropped = 0;
         LocalDateTime cutoff = null;
@@ -113,6 +114,7 @@ public class AccessLogPartitionService {
                 && settingStore.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS) == retentionDays
                 && settingStore.retentionEnabled()) {
             cutoff = LocalDateTime.now(clock).minusDays(retentionDays);
+            checkInterrupted();
             dropped = repository.dropExpiredPartitions(cutoff);
         }
         if (created > 0 || dropped > 0) {
@@ -145,6 +147,7 @@ public class AccessLogPartitionService {
             Long roundTarget = null;
             Map<String, Object> last = Map.of();
             while (batches < maxBatches) {
+                checkInterrupted();
                 last = repository.copyBatch(batchSize);
                 batches++;
                 long scanned = receiptCount(last.get("scanned"));
@@ -205,7 +208,10 @@ public class AccessLogPartitionService {
         Object cursor = result.get("copyCursorId");
         Long lag = copyDistance(result.get("phase"), source, cursor);
         Object target = result.get("copyTargetId");
-        if (target != null && lag != null) {
+        // The first COPYING snapshot may precede target selection. READY cannot.
+        if (target == null && "READY".equals(result.get("phase"))) {
+            lag = null;
+        } else if (target != null && lag != null) {
             Long targetLag = copyDistance(result.get("phase"), target, cursor);
             if (targetLag == null || ("READY".equals(result.get("phase")) != (targetLag == 0))) lag = null;
         }
@@ -250,6 +256,12 @@ public class AccessLogPartitionService {
         } catch (DataAccessException e) {
             securityAudit.warn("event=ACCESS_LOG_PARTITION_" + action + " result=REJECTED actor={}", actor);
             throw translate(e);
+        }
+    }
+
+    private static void checkInterrupted() {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new IllegalStateException("日志分区任务已中断");
         }
     }
 

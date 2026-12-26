@@ -18,6 +18,7 @@ public class ResponseMetricAnalysisDTO {
         private Long totalRequests = 0L;
         private Long frontendSampleCount = 0L;
         private Double successRate = 0.0;
+        private Long serverDurationSampleCount = 0L;
         private Double avgServerDurationMs = 0.0;
         private Double avgClientDurationMs = 0.0;
         private Double p95ClientDurationMs = 0.0;
@@ -26,8 +27,10 @@ public class ResponseMetricAnalysisDTO {
     @Data
     public static class TrendPoint {
         private LocalDateTime bucket;
+        private Long frontendSampleCount = 0L;
         private Long requestCount = 0L;
         private Long errorCount = 0L;
+        private Long serverDurationSampleCount = 0L;
         private Double avgServerDurationMs = 0.0;
         private Double avgClientDurationMs = 0.0;
     }
@@ -38,6 +41,7 @@ public class ResponseMetricAnalysisDTO {
         private String method;
         private Long requestCount = 0L;
         private Long errorCount = 0L;
+        private Long serverDurationSampleCount = 0L;
         private Double avgServerDurationMs = 0.0;
         private Double avgClientDurationMs = 0.0;
         private Double p95ClientDurationMs = 0.0;

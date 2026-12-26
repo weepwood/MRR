@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { useBaseUserFixture } from './helpers/base-user-fixture'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { trackResizeErrors, waitForSelectExit } from './helpers/resize-errors'
 
 test.beforeEach(async ({ page }) => {
   await useBaseUserFixture(page)
@@ -121,6 +122,7 @@ test('用户列表采用公共默认表格、独立身份字段及单一计数',
 })
 
 test('每页条数使用下拉，回到第一页且只发一次查询', async ({ page }) => {
+  const errors = await trackResizeErrors(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.route('**/api/v1/auth/users?**', async (route) => {
     const response = await route.fetch()
@@ -140,12 +142,15 @@ test('每页条数使用下拉，回到第一页且只发一次查询', async ({
   page.on('request', (request) => {
     if (request.method() === 'GET' && new URL(request.url()).pathname.endsWith('/auth/users')) { requests.push(request.url()) }
   })
+  const initialWidth = await size.evaluate(el => el.offsetWidth)
   for (const [index, count] of [50, 100, 10, 20].entries()) {
     const response = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/auth/users'))
     await size.click()
     await page.getByRole('option', { name: `${count} 条/页`, exact: true }).click()
     await response
+    await waitForSelectExit(page)
     await expect(size).toHaveText(`${count} 条/页`)
+    expect(await size.evaluate(el => el.offsetWidth)).toBe(initialWidth)
     await expect(footer.locator('.el-pagination__sizes [role=combobox]')).toBeEnabled()
     await expect(footer.locator('.el-pager .is-active')).toHaveText('1')
     expect(requests).toHaveLength(index + 1)
@@ -156,6 +161,7 @@ test('每页条数使用下拉，回到第一页且只发一次查询', async ({
   await expect.poll(() => footer.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   await expect(size).toBeVisible()
   await expect.poll(() => footer.locator('.el-pager .is-active').evaluate(el => el.getBoundingClientRect().height)).toBe(32)
+  expect(errors).toEqual([])
 })
 
 test('克制型用户操作菜单统一尺寸与危险语义，自身账号操作仍禁用', async ({ page }) => {

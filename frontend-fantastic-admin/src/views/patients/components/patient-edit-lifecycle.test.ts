@@ -31,7 +31,7 @@ const Form = defineComponent({
 interface State {
   submit: () => Promise<void>
   saving: boolean
-  form: { bah: string, sjh: string }
+  form: { bah: string, sjh: string, admissiontime: string | null, ruyuan: string | null }
   afterDialogClosed: () => void
 }
 const wrappers: ReturnType<typeof shallowMount>[] = []
@@ -52,6 +52,27 @@ beforeEach(() => {
 afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()) })
 
 describe('患者编辑提交归属', () => {
+  it('按打开时的版本保存，错位回执保留草稿且不关闭', async () => {
+    const { vm, wrapper } = setup()
+    const versioned = { ...patient(1), editVersion: 'a'.repeat(64) }
+    await wrapper.setProps({ patient: versioned })
+    vm.form.bah = 'draft'
+    vi.mocked(updatePatient).mockResolvedValueOnce({ data: patient(2) })
+    await vm.submit()
+    expect(updatePatient).toHaveBeenCalledWith(1, expect.objectContaining({ expectedVersion: versioned.editVersion }))
+    expect(success).not.toHaveBeenCalled()
+    expect(wrapper.emitted('saved')).toBeUndefined()
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    expect(vm.form.bah).toBe('draft')
+    expect(vm.saving).toBe(false)
+  })
+  it('清空两个日期控件后允许提交空值', async () => {
+    const { vm } = setup()
+    vm.form.admissiontime = null
+    vm.form.ruyuan = null
+    await vm.submit()
+    expect(updatePatient).toHaveBeenCalledWith(1, expect.objectContaining({ admissiontime: null, ruyuan: null }))
+  })
   it('普通关闭立即禁止写入，但隐藏后才清空表单', async () => {
     const { vm, wrapper } = setup()
     await wrapper.setProps({ modelValue: false })

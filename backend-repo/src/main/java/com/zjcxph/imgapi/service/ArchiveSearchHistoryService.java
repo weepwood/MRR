@@ -2,8 +2,10 @@ package com.zjcxph.imgapi.service;
 
 import com.zjcxph.imgapi.dto.req.ArchiveSearchHistoryRequest;
 import com.zjcxph.imgapi.entity.ArchiveSearchHistory;
+import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.mapper.ArchiveSearchHistoryMapper;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -30,6 +32,7 @@ public class ArchiveSearchHistoryService {
         return mapper.findPageByUserId(owner, limit, beforeSearchedAt, beforeId);
     }
 
+    @Transactional
     public ArchiveSearchHistory create(Long userId, ArchiveSearchHistoryRequest request) {
         if (request == null || (isBlank(request.getBah()) && isBlank(request.getSjh()))) {
             throw new IllegalArgumentException("病案号和上架号不能同时为空");
@@ -44,7 +47,9 @@ public class ArchiveSearchHistoryService {
         history.setFailureReason(ArchiveSearchHistory.safeFailureReason(request.isSuccess()));
         history.setFavorite(request.isFavorite());
         history.setSearchedAt(request.getSearchedAt() == null ? LocalDateTime.now() : request.getSearchedAt());
-        mapper.insert(history);
+        if (mapper.insert(history) != 1 || history.getId() == null || history.getId() <= 0) {
+            throw new BusinessException(409, "查询历史保存未确认，请刷新后核对");
+        }
         return history;
     }
 

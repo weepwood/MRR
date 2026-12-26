@@ -1,8 +1,6 @@
 package com.zjcxph.imgapi.service.impl;
 
 import com.zjcxph.imgapi.service.SystemInfoService;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -17,7 +15,6 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Properties;
 
 /**
  * 系统信息服务实现。
@@ -29,8 +26,6 @@ import java.util.Properties;
  */
 @Service
 public class SystemInfoServiceImpl implements SystemInfoService {
-
-    private static final Logger logger = LoggerFactory.getLogger(SystemInfoServiceImpl.class);
 
     @Value("${server.port:8045}")
     private String serverPort;
@@ -68,7 +63,6 @@ public class SystemInfoServiceImpl implements SystemInfoService {
         Runtime runtime = Runtime.getRuntime();
         jvmInfo.put("javaVersion", System.getProperty("java.version"));
         jvmInfo.put("javaVendor", System.getProperty("java.vendor"));
-        jvmInfo.put("javaHome", System.getProperty("java.home"));
         jvmInfo.put("availableProcessors", runtime.availableProcessors());
         jvmInfo.put("maxMemory", formatBytes(runtime.maxMemory()));
         jvmInfo.put("totalMemory", formatBytes(runtime.totalMemory()));
@@ -120,12 +114,9 @@ public class SystemInfoServiceImpl implements SystemInfoService {
         Map<String, Object> runtimeInfo = new HashMap<>();
         RuntimeMXBean runtimeMXBean = ManagementFactory.getRuntimeMXBean();
 
-        runtimeInfo.put("name", runtimeMXBean.getName());
         runtimeInfo.put("startTime", runtimeMXBean.getStartTime());
         runtimeInfo.put("uptimeMillis", runtimeMXBean.getUptime());
         runtimeInfo.put("uptimeFormatted", formatDuration(runtimeMXBean.getUptime()));
-        runtimeInfo.put("classPath", System.getProperty("java.class.path"));
-        runtimeInfo.put("inputArguments", runtimeMXBean.getInputArguments());
 
         return runtimeInfo;
     }
@@ -156,7 +147,6 @@ public class SystemInfoServiceImpl implements SystemInfoService {
                 dbHealth.put("status", conn.isValid(3) ? "UP" : "DOWN");
             } catch (Exception e) {
                 dbHealth.put("status", "DOWN");
-                dbHealth.put("error", e.getMessage());
             }
         } else {
             dbHealth.put("status", "UNKNOWN");
@@ -170,18 +160,18 @@ public class SystemInfoServiceImpl implements SystemInfoService {
     @Override
     public Map<String, String> getSystemProperties() {
         Map<String, String> properties = new HashMap<>();
-        Properties props = System.getProperties();
+        // 诊断端点仅返回必要字段，避免暴露账户、主机路径和 JVM 启动参数。
 
         String[] commonProps = {
-                "java.version", "java.vendor", "java.home",
+                "java.version", "java.vendor",
                 "os.name", "os.version", "os.arch",
-                "user.name", "user.dir", "user.home",
                 "file.encoding", "sun.stdout.encoding"
         };
 
         for (String prop : commonProps) {
-            if (props.containsKey(prop)) {
-                properties.put(prop, props.getProperty(prop));
+            String value = System.getProperty(prop);
+            if (value != null) {
+                properties.put(prop, value);
             }
         }
         return properties;

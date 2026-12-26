@@ -8,6 +8,8 @@ import java.time.LocalDate;
 @Data
 public class Patient {
     private Integer id;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private String editVersion;
     // 身份证号
     private String idCard;
     // 病人序号

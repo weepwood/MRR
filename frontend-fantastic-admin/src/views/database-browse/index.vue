@@ -297,9 +297,17 @@ async function jumpToPage(target: number) {
   await fetchRows({ page: target, cursor: stack[stack.length - 1], filter: activeFilter.value, stack, offsets })
 }
 
-watch([() => userStore.token, canBrowse], () => {
+// 同一令牌刷新角色或附加权限时，目录与当前表的授权都可能改变。
+const browseScope = computed(() => JSON.stringify([
+  userStore.profile?.roleCode,
+  [...new Set(userStore.permissions)].sort(),
+]))
+watch([() => userStore.token, canBrowse, browseScope], async () => {
   resetSession()
-  if (canBrowse.value) { void loadTables() }
+  // 先同步清除旧行，再等同一轮 profile 和 permissions 写完后只读取一次目录。
+  const version = generation
+  await nextTick()
+  if (version === generation && canBrowse.value) { await loadTables() }
 }, { flush: 'sync' })
 onBeforeUnmount(resetSession)
 onMounted(loadTables)

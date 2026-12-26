@@ -1,6 +1,8 @@
 package com.zjcxph.imgapi.integration.mapper;
 
 import com.zjcxph.imgapi.security.MedicalAccess;
+import com.zjcxph.imgapi.entity.Scan;
+import com.zjcxph.imgapi.service.impl.ScanServiceImpl;
 
 import com.zjcxph.imgapi.common.AuthSession;
 import com.zjcxph.imgapi.exception.BusinessException;
@@ -60,6 +62,46 @@ class AutomaticClassificationPostgresqlIT extends PostgresqlIntegrationTestSuppo
             var s=new ClassificationMapper.Suggestion();s.setJobId(jobId);s.setScanId(scan);s.setOriginalType(0);s.setOriginalTypeVersion(0);s.setSuggestedType(3);s.setRuleScore(1.);s.setOcrConfidence(.99);s.setRuleSetVersion("rules");s.setLexiconVersion("lexicon");s.setOcrContentHash(sourceHash);s.setOcrResultVersion(fact.getResultVersion());s.setMatchedRules("[]");s.setExcludedRules("[]");s.setAutoEligible(true);s.setReasonCode("EXACT_TITLE");classifications.suggest(s);
         }
     }
+    @Autowired ScanMapper scanMapper;
+
+    @Test void genericTypeOnlyUpdateUsesOneVersionedWrite() {
+        var scanService = new ScanServiceImpl(scanMapper, types, access, new ConcurrentMapCacheManager());
+        var patch = new Scan();
+        patch.setId(scans.getFirst());
+        patch.setBtype(3);
+        var before = classifications.scan(patch.getId());
+        new TransactionTemplate(manager).executeWithoutResult(status -> {
+            jdbc.execute("CREATE FUNCTION pg_temp.guard_type() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'duplicate type write'; END $$");
+            jdbc.execute("CREATE TRIGGER guard_type BEFORE UPDATE OF btype ON app.mr_scan FOR EACH ROW WHEN (NEW.type_version = OLD.type_version) EXECUTE FUNCTION pg_temp.guard_type()");
+            assertThat(scanService.update(patch).getBtype()).isEqualTo(3);
+            jdbc.execute("DROP TRIGGER guard_type ON app.mr_scan");
+        });
+        assertThat(classifications.scan(patch.getId()).getTypeVersion()).isEqualTo(before.getTypeVersion() + 1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mr_image_type_audit WHERE scan_id=? AND operation='MANUAL_EDIT'",
+                Integer.class, patch.getId())).isOne();
+    }
+
+    @Test void suppressedMetadataWriteRollsBackManualTypeAndAudit() {
+        var scanService = new ScanServiceImpl(scanMapper, types, access, new ConcurrentMapCacheManager());
+        var patch = new Scan();
+        patch.setId(scans.getFirst());
+        patch.setBtype(3);
+        patch.setFilename("suppressed.jpg");
+        var before = classifications.scan(patch.getId());
+        var tx = new TransactionTemplate(manager);
+        assertThatThrownBy(() -> tx.executeWithoutResult(status -> {
+            jdbc.execute("CREATE FUNCTION pg_temp.skip_metadata() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$");
+            jdbc.execute("CREATE TRIGGER skip_metadata BEFORE UPDATE OF filename ON app.mr_scan FOR EACH ROW EXECUTE FUNCTION pg_temp.skip_metadata()");
+            scanService.update(patch);
+            jdbc.execute("DROP TRIGGER skip_metadata ON app.mr_scan");
+        })).isInstanceOf(BusinessException.class).hasMessageContaining("扫描记录");
+        var after = classifications.scan(patch.getId());
+        assertThat(after.getBtype()).isEqualTo(before.getBtype());
+        assertThat(after.getTypeVersion()).isEqualTo(before.getTypeVersion());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mr_image_type_audit WHERE scan_id=?",
+                Integer.class, patch.getId())).isZero();
+    }
+
     @AfterEach void cleanup() {service.close();com.zjcxph.imgapi.integration.OcrTestDataCleanup.purge(jdbc,manager,archive,batchId);AuthContext.clear();}
     @Test void automaticApplyIsAuditedAndReplayDoesNotWriteTwice() {
         service.runOne();service.runOne();service.runOne();

@@ -60,6 +60,10 @@ public interface StatisticsService {
     // 按条件统计（日期范围和类型）
     List<DateStatisticsDTO> getDateStatisticsByCondition(String startDate, String endDate, String type);
 
+    Map<String, Object> getSummarySnapshot();
+
+    Map<String, Object> getDashboardSnapshot();
+
     // 获取总统计信息
     Map<String, Object> getTotalStatistics();
 

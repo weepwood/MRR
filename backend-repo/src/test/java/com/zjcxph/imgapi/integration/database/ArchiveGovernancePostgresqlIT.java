@@ -195,6 +195,35 @@ class ArchiveGovernancePostgresqlIT extends PostgresqlIntegrationTestSupport {
         boxes.update(id, form);
         assertThat(db.queryForObject(fk, Long.class, id)).isNull();
     }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"box", "expected", "status", "remark"})
+    void staleDetailsCannotOverwriteAnotherBoxEdit(String field) {
+        var form = new ArchiveBoxRecordRequest();
+        form.setBah("7614");
+        form.setBoxNo("SYN");
+        form.setStatus("NORMAL");
+        long id = boxes.create(form).getId();
+        form.setOriginalCodes(new ArchiveBoxRecordRequest.OriginalCodes("7614", null));
+        form.setOriginalDetails(new ArchiveBoxRecordRequest.OriginalDetails("SYN", null, "NORMAL", null));
+        var other = new ArchiveBoxRecordRequest();
+        other.setBah("7614");
+        other.setBoxNo("box".equals(field) ? "OTHER" : "SYN");
+        other.setExpectedBoxNo("expected".equals(field) ? "NEXT" : null);
+        other.setStatus("status".equals(field) ? "MISPLACED" : "NORMAL");
+        other.setRemark("remark".equals(field) ? "second" : null);
+        var saved = boxes.update(id, other);
+
+        form.setRemark("stale");
+        assertThatThrownBy(() -> boxes.update(id, form))
+                .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(error.getCode()).isEqualTo(409));
+        assertThat(boxes.findById(id)).isEqualTo(saved);
+
+        form.setOriginalDetails(new ArchiveBoxRecordRequest.OriginalDetails(
+                saved.getBoxNo(), saved.getExpectedBoxNo(), saved.getStatus(), saved.getRemark()));
+        form.setRemark("reviewed");
+        assertThat(boxes.update(id, form).getRemark()).isEqualTo("reviewed");
+    }
+
     @Test
     void staleBoxFormCannotRestorePreviousCodes() {
         var form = new ArchiveBoxRecordRequest();
@@ -227,6 +256,23 @@ class ArchiveGovernancePostgresqlIT extends PostgresqlIntegrationTestSupport {
             assertThat(scanIn.importScans(scan, preview).canImport()).isFalse();
         }
         assertThat(db.queryForObject("select count(*) from app.mr_scan where bah='6412'", Integer.class)).isZero();
+    }
+
+    @Test
+    void partialPatientInsertCannotBeReportedAsSuccess() throws Exception {
+        var file = csv("bah,name,idcard,ruyuan,admissiontime,department,bingqu,chuangwei,sjh\n"
+                + "10178882,SYNTHETIC,,,,,,,\n10178883,SYNTHETIC,,,,,,,\n");
+        db.execute("CREATE FUNCTION pg_temp.skip_patient() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$");
+        db.execute("CREATE TRIGGER skip_patient BEFORE INSERT ON app.mr_patient FOR EACH ROW "
+                + "WHEN (NEW.bah='10178883') EXECUTE FUNCTION pg_temp.skip_patient()");
+        assertThatThrownBy(() -> patients.importPatients(file, false))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("导入");
+        org.springframework.test.context.transaction.TestTransaction.end();
+        org.springframework.test.context.transaction.TestTransaction.start();
+        assertThat(db.queryForObject("SELECT count(*) FROM app.mr_patient WHERE bah IN ('10178882','10178883')",
+                Integer.class)).isZero();
+        assertThat(patients.importPatients(file, false).insertedRows()).isEqualTo(2);
+        assertThat(patients.importPatients(file, false).duplicateRows()).isEqualTo(2);
     }
 
     @Test

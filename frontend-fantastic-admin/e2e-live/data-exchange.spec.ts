@@ -1,7 +1,9 @@
 import type { Page } from '@playwright/test'
 import { Buffer } from 'node:buffer'
+import { readFile } from 'node:fs/promises'
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
+import JSZip from 'jszip'
 
 const card = '000000000000073'
 const csv = `bah,name,idcard,ruyuan,admissiontime,department,bingqu,chuangwei\r\nE2E-SYNTHETIC-0001,Synthetic Patient,${card},,,Synthetic Unit,,\r\n`
@@ -111,4 +113,116 @@ test('real read-only account receives 403 on write', async ({ page, request }) =
     multipart: { file: { name: 'denied.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) } },
   })
   expect(response.status()).toBe(403)
+})
+
+test('装箱表单与其他写入冲突时保留最新箱号及草稿，只读账号不得覆盖', async ({ page, request, browser, baseURL }) => {
+  const editor = await login(page, 'e2e_editor')
+  const headers = { Authorization: `Bearer ${editor}` }
+  const url = `${apiPrefix}/api/v1/archive-box-records`
+  const initial = { bah: '00007621', boxNo: 'SYN-FIRST', status: 'NORMAL' }
+  const created = await (await request.post(url, { headers, data: initial })).json()
+  expect(created.code).toBe(200)
+  expect(created.data.id).toBeGreaterThan(0)
+  const target = `${url}/${created.data.id}`
+
+  await page.goto('/archive-boxes')
+  const row = page.getByRole('row').filter({ hasText: initial.boxNo })
+  await row.getByRole('button', { name: '编辑装箱记录', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '编辑装箱记录' })
+  const box = dialog.getByRole('textbox', { name: '实际箱号' })
+  await expect(box).toHaveValue(initial.boxNo)
+  await box.fill('SYN-DRAFT')
+  const other = { ...initial, boxNo: 'SYN-OTHER' }
+  const changed = await request.put(target, { headers, data: other })
+  expect((await changed.json()).data.boxNo).toBe(other.boxNo)
+  const saving = page.waitForResponse(r => r.url().endsWith(target) && r.request().method() === 'PUT')
+  await dialog.getByRole('button', { name: '保存' }).click()
+  const conflict = await saving
+  expect(conflict.status()).toBe(409)
+  expect((await conflict.json()).code).toBe(409)
+  await expect(box).toHaveValue('SYN-DRAFT')
+
+  const readerPage = await browser.newPage({ baseURL })
+  try {
+    const reader = await login(readerPage, 'e2e_reader')
+    const denied = await request.put(target, { headers: { Authorization: `Bearer ${reader}` }, data: initial })
+    expect(denied.status()).toBe(403)
+  }
+  finally { await readerPage.close() }
+  const actual = await (await request.get(target, { headers })).json()
+  expect(actual.data).toMatchObject({ ...other, id: created.data.id })
+})
+
+test('导入后编辑患者时拒绝旧版本，重新查询后允许保存', async ({ page, request }) => {
+  const editor = await login(page, 'e2e_editor')
+  const headers = { Authorization: `Bearer ${editor}` }
+  const url = `${apiPrefix}/api/v1/patients`
+  const bah = 'E2E-SYNTHETIC-0001'
+  const query = async () => {
+    const result = await request.post(`${url}/query`, { headers, data: { page: 1, size: 20, keyword: bah } })
+    const body = await result.json()
+    expect(body.data.list).toHaveLength(1)
+    return body.data.list[0]
+  }
+  const original = await query()
+  expect(original.editVersion).toMatch(/^[0-9a-f]{64}$/)
+  await page.goto('/patients')
+  await page.getByRole('button', { name: '编辑患者', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '编辑患者信息' })
+  const department = dialog.getByRole('textbox', { name: '科室', exact: true })
+  await expect(department).toHaveValue('Synthetic Unit')
+  await department.fill('Draft')
+  const target = `${url}/${original.id}`
+  const data = { bah, name: original.name, idCard: card, department: 'Second', expectedVersion: original.editVersion }
+  const changed = await request.put(target, { headers, data })
+  expect((await changed.json()).data.department).toBe('Second')
+  const saving = page.waitForResponse(r => r.url().endsWith(target) && r.request().method() === 'PUT')
+  await dialog.getByRole('button', { name: '保存修改' }).click()
+  expect((await saving).status()).toBe(409)
+  await expect(department).toHaveValue('Draft')
+  const current = await query()
+  expect(current.department).toBe('Second')
+  expect(current.editVersion).not.toBe(original.editVersion)
+  const retry = await request.put(target, {
+    headers,
+    data: { ...data, expectedVersion: current.editVersion, department: 'Reviewed' },
+  })
+  expect(retry.status()).toBe(200)
+  expect((await query()).department).toBe('Reviewed')
+})
+
+test('扫描批量下载验证真实 ZIP 内容、私有响应和只读拒绝', async ({ page, browser, baseURL, request }) => {
+  await login(page, 'e2e_zip')
+  page.setDefaultTimeout(12000)
+  const cursor = page.waitForResponse(r => r.url().includes('/scan/cursor/condition'), { timeout: 15000 })
+  await page.goto('/records')
+  const records = (await (await cursor).json()).data.list
+  expect(records).toHaveLength(1)
+  await page.locator('.records-table tbody tr').first().locator('.el-checkbox').click({ timeout: 10000 })
+  const path = '/api/v1/scan/batch-download'
+  const response = page.waitForResponse(r => r.url().endsWith(path), { timeout: 15000 })
+  const saved = page.waitForEvent('download', { timeout: 20000 })
+  await page.getByRole('button', { name: '批量下载' }).click()
+  const reply = await response
+  expect(reply.status()).toBe(200)
+  expect(reply.headers()['content-type']).toContain('application/octet-stream')
+  expect(reply.headers()['cache-control']).toContain('no-store')
+  const file = await saved
+  expect(await file.failure()).toBeNull()
+  const zip = await JSZip.loadAsync(await readFile(await file.path()), { checkCRC32: true })
+  expect(Object.keys(zip.files)).toEqual(['7654300/synthetic.jpg'])
+  expect(await zip.file('7654300/synthetic.jpg')!.async('string')).toBe('synthetic-zip-image')
+  const view = await browser.newPage({ baseURL })
+  try {
+    const reader = await login(view, 'e2e_view')
+    await view.goto('/records')
+    await view.locator('.records-table tbody tr').first().locator('.el-checkbox').click({ timeout: 10000 })
+    await expect(view.getByRole('button', { name: '批量下载' })).toBeDisabled()
+    const denied = await request.post(`${apiPrefix}${path}`, {
+      headers: { Authorization: `Bearer ${reader}` },
+      data: { ids: [records[0].id] },
+    })
+    expect(denied.status()).toBe(403)
+  }
+  finally { await view.close() }
 })

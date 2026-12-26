@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { trackResizeErrors } from './helpers/resize-errors'
 
 for (const { path, selector } of [
   { path: '/auth-test', selector: '.test-tabs' },
@@ -10,6 +11,7 @@ for (const { path, selector } of [
 ]) {
   test(`${path} 内容页签首尾导航保留焦点及唯一选中状态`, async ({ page }) => {
     await isolateLocalVisualSettings(page)
+    const errors = await trackResizeErrors(page)
     await page.goto(path)
     await expect(page.locator(selector)).toHaveClass(/mrr-segmented-tabs/)
     const tablist = page.locator(selector).locator(':scope > .el-tabs__header').getByRole('tablist')
@@ -49,5 +51,22 @@ for (const { path, selector } of [
         await expect(card.locator('.mrr-filter-bar')).toBeVisible()
       }
     }
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+    expect(errors).toEqual([])
   })
 }
+
+test('迁移记录长目录保持单行并可查看完整内容', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  const errors = await trackResizeErrors(page)
+  await page.goto('/oss-migration')
+  const card = page.locator('.workspace-card')
+  const folder = card.locator('tbody tr').first().locator('td').nth(5).locator('.cell')
+  await expect(folder).toBeVisible()
+  await expect.poll(() => folder.evaluate(el => el.scrollWidth > el.clientWidth && getComputedStyle(el).whiteSpace === 'nowrap')).toBe(true)
+  const directory = (await folder.textContent())?.trim() ?? ''
+  expect(directory.length).toBeGreaterThan(0)
+  await folder.hover()
+  await expect(page.getByRole('tooltip').filter({ hasText: directory })).toBeVisible()
+  expect(errors).toEqual([])
+})

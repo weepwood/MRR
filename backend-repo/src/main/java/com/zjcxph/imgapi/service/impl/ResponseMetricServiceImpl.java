@@ -50,6 +50,7 @@ public class ResponseMetricServiceImpl implements ResponseMetricService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public ResponseMetricAnalysisDTO getAnalysis(int days) {
         if (days < 1 || days > MAX_ANALYSIS_DAYS) {
             throw new IllegalArgumentException("days 必须在 1 到 " + MAX_ANALYSIS_DAYS + " 之间");
@@ -124,6 +125,7 @@ public class ResponseMetricServiceImpl implements ResponseMetricService {
                         frontendPoint.getBucket(),
                         ignored -> newTrendPoint(frontendPoint.getBucket())
                 );
+                target.setFrontendSampleCount(frontendPoint.getFrontendSampleCount());
                 target.setAvgClientDurationMs(frontendPoint.getAvgClientDurationMs());
             }
         }

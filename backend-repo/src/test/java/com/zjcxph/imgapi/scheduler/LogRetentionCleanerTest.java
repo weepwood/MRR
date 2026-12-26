@@ -26,6 +26,26 @@ class LogRetentionCleanerTest {
         when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_CLEANUP_MAX_BATCHES)).thenReturn(2);
     }
 
+    @Test void interruptAfterCommittedBatchPreventsNextDelete() {
+        when(mapper.deleteOlderThan(cutoff,100)).thenAnswer(invocation -> {
+            Thread.currentThread().interrupt();
+            return 100;
+        });
+        try {
+            var result = cleaner.cleanupNow(cutoff);
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+            assertThat(result.isSuccess()).isFalse();
+            assertThat(result.getDeleted()).isEqualTo(100);
+            assertThat(result.getBatches()).isOne();
+            assertThat(result.isDeletionOutcomeUncertain()).isFalse();
+            assertThat(result.isRemainingCountKnown()).isFalse();
+            verify(mapper).deleteOlderThan(cutoff,100);
+            verifyNoMoreInteractions(mapper);
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
     @Test void longerRetentionStopsBeforeNextDeletion() {
         when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(1095, 1095, 3650);
         when(mapper.deleteOlderThan(cutoff,100)).thenReturn(100);

@@ -12,6 +12,13 @@ public class ArchiveBoxRecordRequest {
     /** 新版编辑表单带回读取时的原始编号，旧调用方可省略。 */
     private OriginalCodes originalCodes;
 
+    /** 原始明细与编号分别比较，兼容只传 originalCodes 的旧客户端。 */
+    @jakarta.validation.Valid
+    private OriginalDetails originalDetails;
+
+    public record OriginalDetails(@Size(max = 64) String boxNo, @Size(max = 64) String expectedBoxNo,
+                                  @Size(max = 32) String status, @Size(max = 1000) String remark) {}
+
     public record OriginalCodes(String bah, String sjh) {}
 
     @Size(max = 64, message = "病案号长度不能超过 64 个字符")

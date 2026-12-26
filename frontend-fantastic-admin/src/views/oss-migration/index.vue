@@ -1512,7 +1512,7 @@ onMounted(() => {
               {{ row.sjh || '未填写' }}
             </template>
           </el-table-column>
-          <el-table-column prop="folder" label="原目录" width="130" />
+          <el-table-column prop="folder" label="原目录" width="130" show-overflow-tooltip />
           <el-table-column prop="filename" label="文件名" min-width="180" show-overflow-tooltip />
           <el-table-column prop="migrationAttempts" label="尝试" width="80">
             <template #default="{ row }">

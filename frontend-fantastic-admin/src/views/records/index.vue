@@ -23,7 +23,9 @@ import { getMedicalRecordTypeLabel, MEDICAL_RECORD_TYPES } from '@/constants/med
 import { migrationStatusTag } from '@/constants/migration-status'
 import { useMenuStore } from '@/store/modules/menu'
 import { useUserStore } from '@/store/modules/user'
+import { downloadBlob } from '@/utils/file-download'
 import { notify } from '@/utils/notification'
+import { checkSessionPermission } from '@/utils/permission'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 
@@ -44,7 +46,18 @@ const sessionEpoch = userStore.sessionEpoch
 const { auth } = useAuth()
 // 同一会话刷新个人资料也可能失去读取权，沿用菜单的管理员、继承权限和配置口径。
 const canRead = computed(() => userStore.sessionEpoch === sessionEpoch && auth('record:read'))
-let accessVersion = 0
+const canDownload = computed(() => canRead.value
+  && checkSessionPermission(userStore.profile?.roleCode, userStore.permissions, 'record:download'))
+let pendingDownload: AbortController | undefined
+function cancelDownload() {
+  pendingDownload?.abort()
+  pendingDownload = undefined
+  downloading.value = false
+}
+watch(canDownload, (allowed) => {
+  if (!allowed) { cancelDownload() }
+}, { flush: 'sync' })
+onBeforeUnmount(cancelDownload)
 let disposed = false
 function sessionIsCurrent() {
   return !disposed && canRead.value
@@ -246,7 +259,6 @@ function jumpToPage(target: number) {
 onMounted(() => loadData())
 onBeforeUnmount(() => { disposed = true; version++; pendingRead?.abort() })
 function clearProtectedResults() {
-  accessVersion++
   clearSelectedRows()
   clearResults()
   currentRecord.value = null
@@ -289,8 +301,21 @@ function handleRecordAction(action: string, row: ScanRecord) {
   }
 }
 
+// The synchronous scan endpoint writes an un-commented ZIP with one file per selected ID.
+// Only read the fixed end record, never inflate medical images in the browser.
+async function hasBatchDirectory(blob: Blob, count: number) {
+  if (!(blob instanceof Blob) || blob.size < 22) { return false }
+  const end = new DataView(await blob.slice(-22).arrayBuffer())
+  const length = end.getUint32(12, true)
+  const offset = end.getUint32(16, true)
+  return end.getUint32(0, true) === 0x06054B50 && end.getUint32(4, true) === 0
+    && end.getUint16(8, true) === count && end.getUint16(10, true) === count
+    && end.getUint16(20, true) === 0 && length >= count * 46 && offset >= count * 30
+    && offset + length === blob.size - 22
+}
+
 async function handleBatchDownload() {
-  if (loading.value || error.value || downloading.value || !list.value.length || !sessionIsCurrent()) { return }
+  if (!canDownload.value || loading.value || error.value || downloading.value || !list.value.length || !sessionIsCurrent()) { return }
   if (!selectedIds.value.length) {
     notify.warning('请先选择要下载的记录')
     return
@@ -300,25 +325,31 @@ async function handleBatchDownload() {
     notify.warning(`每次最多下载 ${MAX_BATCH_DOWNLOAD_COUNT} 条记录，请减少选择数量`)
     return
   }
-  const access = accessVersion
+  const ids = [...selectedIds.value]
+  const controller = new AbortController()
+  pendingDownload = controller
+  const current = () => pendingDownload === controller && canDownload.value && sessionIsCurrent()
   downloading.value = true
   try {
-    const result = await batchDownloadRecords([...selectedIds.value])
-    if (access !== accessVersion || !sessionIsCurrent()) { return }
-    const blob = result instanceof Blob ? result : result?.data
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `scan-batch-${Date.now()}.zip`
-    link.click()
-    URL.revokeObjectURL(url)
+    const blob = await batchDownloadRecords(ids, controller.signal)
+    if (!current()) { return }
+    const complete = await hasBatchDirectory(blob, ids.length)
+    if (!current()) { return }
+    if (!complete) {
+      notify.error('下载包不完整，请重新下载')
+      return
+    }
+    downloadBlob(blob, `scan-batch-${Date.now()}.zip`)
     notify.success('批量下载已开始')
   }
-  catch (error) {
-    if (access === accessVersion && sessionIsCurrent()) { notify.error(error instanceof Error && error.message ? error.message : '批量下载失败') }
+  catch {
+    if (current()) { notify.error('批量下载失败，请重试') }
   }
   finally {
-    downloading.value = false
+    if (pendingDownload === controller) {
+      pendingDownload = undefined
+      downloading.value = false
+    }
   }
 }
 
@@ -419,7 +450,7 @@ function typeLabel(value?: number | string | null) {
               清空已选
             </el-button>
             <span v-if="selectionLimitExceeded" role="status">每次最多下载 {{ MAX_BATCH_DOWNLOAD_COUNT }} 条</span>
-            <el-button type="primary" plain :loading="downloading" :disabled="loading || !!error || !list.length || !selectedIds.length || selectionLimitExceeded" @click="handleBatchDownload">
+            <el-button type="primary" plain :loading="downloading" :disabled="!canDownload || loading || !!error || !list.length || !selectedIds.length || selectionLimitExceeded" @click="handleBatchDownload">
               <FaIcon name="i-lucide:download" aria-hidden="true" />
               批量下载
             </el-button>

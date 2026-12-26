@@ -56,6 +56,7 @@ class AuthServicePasswordLengthTest {
     void register_acceptsSixCharacterPassword() {
         RegisterRequest request = registrationRequest("Ab1234");
         AuthUser created = pendingUser();
+        when(authUserMapper.insertUser(org.mockito.ArgumentMatchers.any(AuthUser.class))).thenReturn(1);
         when(authUserMapper.findByUsername("six.user")).thenReturn(null, created);
         when(authRoleMapper.findByCode("READER")).thenReturn(role());
 
@@ -94,6 +95,7 @@ class AuthServicePasswordLengthTest {
     void register_recordsAttemptForIp() {
         RegisterRequest request = registrationRequest("Ab1234");
         AuthUser created = pendingUser();
+        when(authUserMapper.insertUser(org.mockito.ArgumentMatchers.any(AuthUser.class))).thenReturn(1);
         when(authUserMapper.findByUsername("six.user")).thenReturn(null, created);
         when(authRoleMapper.findByCode("READER")).thenReturn(role());
 

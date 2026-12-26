@@ -120,7 +120,7 @@ onMounted(loadData)
             <div><dt>服务端请求数</dt><dd>{{ formatNumber(analysis.overview.totalRequests) }}</dd></div>
             <div><dt>HTTP 成功率（2xx）</dt><dd>{{ hasServerRequests ? formatPercent(analysis.overview.successRate) : '—' }}</dd></div>
             <div><dt>客户端 P95</dt><dd>{{ hasClientSamples ? formatDuration(analysis.overview.p95ClientDurationMs) : '—' }}</dd></div>
-            <div><dt>服务端平均耗时</dt><dd>{{ hasServerRequests ? formatDuration(analysis.overview.avgServerDurationMs) : '—' }}</dd></div>
+            <div><dt>服务端平均耗时</dt><dd>{{ hasServerRequests && analysis.overview.serverDurationSampleCount !== 0 ? formatDuration(analysis.overview.avgServerDurationMs) : '—' }}</dd></div>
           </dl>
           <h3 class="trend-title">
             近一年响应趋势
@@ -174,7 +174,7 @@ onMounted(loadData)
         </el-table-column>
         <el-table-column label="服务端平均" width="116" align="right">
           <template #default="{ row }">
-            {{ formatDuration(row.avgServerDurationMs) }}
+            {{ row.serverDurationSampleCount === 0 ? '—' : formatDuration(row.avgServerDurationMs) }}
           </template>
         </el-table-column>
       </el-table>

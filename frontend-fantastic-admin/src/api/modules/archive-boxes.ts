@@ -17,6 +17,7 @@ export interface ArchiveBoxRecord {
 }
 
 export interface ArchiveBoxRecordPayload {
+  originalDetails?: Pick<ArchiveBoxRecord, 'boxNo' | 'expectedBoxNo' | 'status' | 'remark'>
   originalCodes?: { bah?: string, sjh?: string }
   bah?: string
   sjh?: string

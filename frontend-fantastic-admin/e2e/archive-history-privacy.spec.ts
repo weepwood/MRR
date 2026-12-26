@@ -68,3 +68,17 @@ test('受限终端直接换账号，旧病案不能恢复且阅读偏好保留',
   })
   expect(result).toEqual({ before: 17, hidden: true, selection: '[]', preference: 'keep' })
 })
+
+test('相同查询重复保存时获得独立的历史编号', async ({ request }) => {
+  const data = { bah: 'SYNTHETIC-REPEAT', sjh: '', success: false, imageCount: 0, queryCount: 0, favorite: false }
+  const save = async () => {
+    const response = await request.post('/proxy/api/v1/archive-search-history', { data })
+    expect(response.ok()).toBe(true)
+    const body = await response.json()
+    expect(body.code).toBe(200)
+    expect(body.data.id).toBeGreaterThan(0)
+    return body.data.id
+  }
+  const first = await save()
+  expect(await save()).not.toBe(first)
+})

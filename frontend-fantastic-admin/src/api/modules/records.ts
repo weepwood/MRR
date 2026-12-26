@@ -1,4 +1,5 @@
 import type { PaginatedResult, ScanRecord, ScanRequest } from '../types'
+import { isDemoFileMode } from '../demo-file'
 import api, { deleteRequest, getRequest, postRequest, putRequest } from '../index'
 
 /** GET /api/v1/scan/page — 分页获取扫描记录 */
@@ -44,10 +45,16 @@ export function deleteScan(id: string | number) {
 }
 
 /** POST /api/v1/scan/batch-download — 批量打包下载 */
-export function batchDownloadRecords(ids: (string | number)[]) {
-  return api.post('/api/v1/scan/batch-download', { ids }, {
-    responseType: 'blob',
-  })
+export async function batchDownloadRecords(ids: (string | number)[], signal?: AbortSignal): Promise<Blob> {
+  const url = '/api/v1/scan/batch-download'
+  if (isDemoFileMode) {
+    const { data } = await postRequest<{ base64: string }>(url, { ids }, { signal })
+    if (typeof data?.base64 !== 'string' || data.base64.length > 256 * 1024) {
+      throw new Error('演示下载包无效')
+    }
+    return new Blob([Uint8Array.from(atob(data.base64), c => c.charCodeAt(0))], { type: 'application/zip' })
+  }
+  return api.post<Blob, Blob>(url, { ids }, { signal, responseType: 'blob' })
 }
 
 /** POST /api/v1/scan/condition — 根据条件查询(无分页) */

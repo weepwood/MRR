@@ -133,6 +133,7 @@ let disposed = false
 let operationGeneration = 0
 let editRequest = 0
 let originalCodes: ArchiveBoxRecordPayload['originalCodes']
+let originalDetails: ArchiveBoxRecordPayload['originalDetails']
 let viewGeneration = 0
 const deleting = ref(false)
 
@@ -282,6 +283,7 @@ function openBox(boxNo: string) {
 
 function resetForm() {
   originalCodes = undefined
+  originalDetails = undefined
   editingId.value = undefined
   Object.assign(form, {
     bah: '',
@@ -318,6 +320,7 @@ async function openEdit(selected: ArchiveBoxRecord) {
     || version !== recordVersion.value || row?.id !== selected.id) { return }
   editingId.value = row.id
   originalCodes = { bah: row.bah, sjh: row.sjh }
+  originalDetails = { boxNo: row.boxNo, expectedBoxNo: row.expectedBoxNo, status: row.status, remark: row.remark }
   Object.assign(form, {
     bah: row.bah ?? '',
     sjh: row.sjh ?? '',
@@ -362,9 +365,14 @@ async function submitForm() {
   const current = () => !disposed && canEdit.value && operationGeneration === token
   submitting.value = true
   try {
-    if (id) { await updateArchiveBoxRecord(id, { ...payload, originalCodes }) }
-    else { await createArchiveBoxRecord(payload) }
+    const response = id
+      ? await updateArchiveBoxRecord(id, { ...payload, originalCodes, originalDetails })
+      : await createArchiveBoxRecord(payload)
     if (!current()) { return }
+    if (!response.data?.id || (id && response.data.id !== id)) {
+      ElMessage.warning('无法确认保存结果，请先刷新核对，避免重复提交')
+      return
+    }
     ElMessage.success(id ? '装箱记录已更新' : '装箱记录已新增')
     dialogVisible.value = false
     await refreshAll()

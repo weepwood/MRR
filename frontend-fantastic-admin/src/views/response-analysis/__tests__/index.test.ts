@@ -124,6 +124,16 @@ describe('responseAnalysisSection', () => {
     expect(wrapper.findAll('.response-summary dd').map(node => node.text())).toEqual(['0', '—', '120 ms', '—'])
   })
 
+  it('保留 HTTP 统计并隐藏缺少耗时的服务端均值', async () => {
+    getResponseMetricAnalysis.mockResolvedValueOnce({ data: {
+      ...analysisData,
+      overview: { totalRequests: 1, frontendSampleCount: 0, serverDurationSampleCount: 0, successRate: 100, avgServerDurationMs: 0 },
+    } })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.findAll('.response-summary dd').map(node => node.text())).toEqual(['1', '100%', '—', '—'])
+  })
+
   it('distinguishes a missing client sample from a recorded zero and keeps the last good snapshot', async () => {
     getResponseMetricAnalysis.mockResolvedValueOnce({ data: {
       ...analysisData,

@@ -2,6 +2,7 @@ package com.zjcxph.imgapi.service;
 
 import com.zjcxph.imgapi.dto.req.ArchiveSearchHistoryRequest;
 import com.zjcxph.imgapi.entity.ArchiveSearchHistory;
+import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.mapper.ArchiveSearchHistoryMapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -16,6 +17,21 @@ class ArchiveSearchHistoryServiceTest {
     private final ArchiveSearchHistoryMapper mapper = mock(ArchiveSearchHistoryMapper.class);
     private final ArchiveSearchHistoryService service = new ArchiveSearchHistoryService(mapper);
 
+    private void successfulInsert() {
+        when(mapper.insert(any())).thenAnswer(call -> {
+            call.<ArchiveSearchHistory>getArgument(0).setId(91L);
+            return 1;
+        });
+    }
+
+    @Test void unconfirmedInsertCannotReturnSuccess() {
+        var request = new ArchiveSearchHistoryRequest();
+        request.setBah("SYNTHETIC-ONLY");
+        when(mapper.insert(any())).thenReturn(0, 1);
+        assertThrows(BusinessException.class, () -> service.create(7L, request));
+        assertThrows(BusinessException.class, () -> service.create(7L, request));
+    }
+
     @Test void rejectsBlankRecordWithoutWriting() {
         var request = new ArchiveSearchHistoryRequest();
         request.setBah("  ");
@@ -24,6 +40,7 @@ class ArchiveSearchHistoryServiceTest {
     }
 
     @Test void normalizesCountsAndUsesAuthenticatedOwner() {
+        successfulInsert();
         var request = new ArchiveSearchHistoryRequest();
         request.setBah("SYNTHETIC-ONLY");
         request.setSuccess(true);
@@ -34,7 +51,7 @@ class ArchiveSearchHistoryServiceTest {
         var captured = ArgumentCaptor.forClass(ArchiveSearchHistory.class);
         verify(mapper).insert(captured.capture());
         var history = captured.getValue();
-        assertNull(history.getId());
+        assertEquals(91L, history.getId());
         assertEquals(7L, history.getUserId());
         assertEquals(0, history.getImageCount());
         assertEquals(1, history.getQueryCount());
@@ -42,6 +59,7 @@ class ArchiveSearchHistoryServiceTest {
     }
 
     @Test void failedSearchHasZeroQueryCountAndPreservesExplicitTime() {
+        successfulInsert();
         var request = new ArchiveSearchHistoryRequest();
         request.setSjh("SYNTHETIC-ONLY");
         request.setQueryCount(999);
@@ -52,6 +70,7 @@ class ArchiveSearchHistoryServiceTest {
     }
 
     @Test void storesOnlyFixedFailureStatusRegardlessOfClientText() {
+        successfulInsert();
         var request = new ArchiveSearchHistoryRequest();
         request.setBah("SYNTHETIC-ONLY");
         request.setFailureReason("SYNTHETIC INTERNAL DETAIL");

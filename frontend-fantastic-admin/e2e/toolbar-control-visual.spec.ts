@@ -89,6 +89,13 @@ test('工具栏保持主题切换、全屏、刷新、搜索及账号菜单键�
   await page.keyboard.press('Enter')
   const menu = page.getByRole('menu')
   await expect(menu.getByText('个人设置', { exact: true })).toBeVisible()
+  // 分别覆盖焦点仍在触发按钮和已进入菜单的 Escape。
+  await account.press('Escape')
+  await expect(menu).toBeHidden()
+  await expect(account).toBeFocused()
+  await account.press('Enter')
+  await expect(menu.getByText('个人设置', { exact: true })).toBeVisible()
+  await expect.poll(() => menu.evaluate(el => el.contains(document.activeElement))).toBe(true)
   await page.keyboard.press('Escape')
   await expect(menu).toBeHidden()
   await expect(account).toBeFocused()

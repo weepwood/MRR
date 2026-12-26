@@ -1,5 +1,6 @@
 import type { MockScanRecord } from '../mock-support/records'
 import type { MockUser } from '../mock-support/users'
+import JSZip from 'jszip'
 import { defineFakeRoute } from 'vite-plugin-fake-server/client'
 import { MEDICAL_RECORD_TYPES } from '@/constants/medical-record-types'
 import { createCsvText } from '@/utils/file-download'
@@ -215,6 +216,8 @@ function buildResponseAnalysis(days: number) {
     return {
       bucket: demoClock.date(pointCount - index - 1),
       requestCount: 720 + index * 41,
+      frontendSampleCount: 720 + index * 41,
+      serverDurationSampleCount: 720 + index * 41,
       errorCount: index % 6 === 0 ? 9 : 3,
       avgServerDurationMs: 88 + (index * 11) % 54,
       avgClientDurationMs: 132 + (index * 13) % 81,
@@ -223,6 +226,7 @@ function buildResponseAnalysis(days: number) {
 
   return {
     overview: {
+      serverDurationSampleCount: trend.reduce((sum, item) => sum + item.serverDurationSampleCount, 0),
       totalRequests: trend.reduce((sum, item) => sum + item.requestCount, 0),
       frontendSampleCount: trend.reduce((sum, item) => sum + item.requestCount, 0),
       successRate: 99.24,
@@ -236,6 +240,7 @@ function buildResponseAnalysis(days: number) {
         routePattern: '/api/v1/statistics',
         method: 'GET',
         requestCount: 1240,
+        serverDurationSampleCount: 1240,
         errorCount: 4,
         avgServerDurationMs: 238,
         avgClientDurationMs: 331,
@@ -245,6 +250,7 @@ function buildResponseAnalysis(days: number) {
         routePattern: '/api/v1/logs/audit/images',
         method: 'GET',
         requestCount: 885,
+        serverDurationSampleCount: 885,
         errorCount: 8,
         avgServerDurationMs: 194,
         avgClientDurationMs: 286,
@@ -254,6 +260,7 @@ function buildResponseAnalysis(days: number) {
         routePattern: '/api/v1/scan/page/condition',
         method: 'POST',
         requestCount: 672,
+        serverDurationSampleCount: 672,
         errorCount: 2,
         avgServerDurationMs: 151,
         avgClientDurationMs: 226,
@@ -263,6 +270,7 @@ function buildResponseAnalysis(days: number) {
         routePattern: '/api/v1/oss/migration/logs',
         method: 'GET',
         requestCount: 311,
+        serverDurationSampleCount: 311,
         errorCount: 1,
         avgServerDurationMs: 127,
         avgClientDurationMs: 205,
@@ -356,7 +364,6 @@ const systemInfo = {
   jvm: {
     javaVersion: '21.0.7',
     javaVendor: 'Eclipse Adoptium',
-    javaHome: '/mock/jvm',
     availableProcessors: 8,
     maxMemory: '4.00 GB',
     totalMemory: '1.50 GB',
@@ -389,12 +396,9 @@ const memoryInfo = {
 }
 
 const runtimeInfo = {
-  name: 'MRR-MOCK@localhost',
   startTime: 1783939200000,
   uptimeMillis: 20_520_000,
   uptimeFormatted: '5小时 42分钟',
-  classPath: '/mock/mrr-backend.jar',
-  inputArguments: ['-Xms256m', '-Xmx4g', '-Dspring.profiles.active=mock'],
 }
 
 const healthInfo = {
@@ -410,10 +414,11 @@ const healthInfo = {
 }
 
 const systemProperties = {
-  'spring.profiles.active': 'mock',
-  'server.port': '18045',
-  'database.vendor': 'PostgreSQL Mock',
-  'storage.mode': 'local + OSS mock',
+  'java.version': systemInfo.jvm.javaVersion,
+  'java.vendor': systemInfo.jvm.javaVendor,
+  'os.name': systemInfo.operatingSystem.name,
+  'os.version': systemInfo.operatingSystem.version,
+  'os.arch': systemInfo.operatingSystem.arch,
 }
 
 export default defineFakeRoute([
@@ -544,11 +549,13 @@ export default defineFakeRoute([
   {
     url: '/api/v1/scan/batch-download',
     method: 'POST',
-    headers: {
-      'content-type': 'application/zip',
-      'content-disposition': 'attachment; filename="mock-records.zip"',
+    response: async ({ body }) => {
+      const ids = body?.ids
+      if (!Array.isArray(ids) || !ids.length || ids.length > 200) { return demoError(400, '请选择 1 至 200 条记录') }
+      const zip = new JSZip()
+      ids.forEach((_, i) => zip.file(`demo-${i + 1}.txt`, 'MRR synthetic record'))
+      return ok({ base64: await zip.generateAsync({ type: 'base64' }) })
     },
-    response: () => 'MRR mock archive',
   },
   {
     url: '/api/v1/scan/condition',

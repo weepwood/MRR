@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { expect } from '@playwright/test'
 
 // Chromium dispatches these as window error events even without a thrown exception.
 export async function trackResizeErrors(page: Page) {
@@ -12,4 +13,10 @@ export async function trackResizeErrors(page: Page) {
     })
   })
   return errors
+}
+
+// A scaled exit transition can have zero bounds while its observers are still active.
+export async function waitForSelectExit(page: Page) {
+  await expect.poll(() => page.locator('.el-select__popper').evaluateAll(nodes =>
+    nodes.every(node => getComputedStyle(node).display === 'none'))).toBe(true)
 }

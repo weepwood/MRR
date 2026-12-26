@@ -3,6 +3,7 @@ import { demoWorkbookBlob, isDemoFileMode } from '../demo-file'
 import api, { getRequest, postRequest, putRequest } from '../index'
 
 export interface PatientRecord {
+  editVersion?: string
   id?: number
   idCard?: string
   bah?: string
@@ -16,6 +17,7 @@ export interface PatientRecord {
 }
 
 export interface PatientUpdatePayload {
+  expectedVersion?: string
   bah: string
   sjh?: string | null
   idCard?: string | null

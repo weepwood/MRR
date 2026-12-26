@@ -221,12 +221,17 @@ public class ScanServiceImpl implements ScanService {
         normalizeStoredCodes(scan);
         if (scan.getBtype()!=null) imageTypes.manual(scan.getId(),scan.getBtype());
         Scan patch = withoutUnchangedCodes(scan);
-        if (scanMapper.update(patch) > 0) {
-            ScanQueryCacheInvalidation.afterCommit(cacheManager);
-            // 数据库可能根据新的 BAH/SJH 更新 archive_id，返回持久化后的完整记录。
-            return scanMapper.findById(scan.getId());
+        int updated = scanMapper.update(patch);
+        if (updated == 0 && scan.getBtype() == null) return null;
+        // 改类及审计已加入本事务，后续写入未确认时必须一并回滚。
+        if (updated != 1) throw new BusinessException(409, "扫描记录更新未确认");
+        Scan stored = scanMapper.findById(scan.getId());
+        if (stored == null || stored.getId() == null || !stored.getId().equals(scan.getId())
+                || (scan.getBtype() != null && !scan.getBtype().equals(stored.getBtype()))) {
+            throw new BusinessException(409, "扫描记录回读不一致");
         }
-        return null;
+        ScanQueryCacheInvalidation.afterCommit(cacheManager);
+        return stored;
     }
 
     @Override

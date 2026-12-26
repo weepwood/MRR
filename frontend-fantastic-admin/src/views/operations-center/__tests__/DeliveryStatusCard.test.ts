@@ -1,9 +1,13 @@
 import { flushPromises, shallowMount } from '@vue/test-utils'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { getAccessLogPartitionStatus } from '@/api/modules/operations'
 import DeliveryStatusCard from '../DeliveryStatusCard.vue'
 
 vi.mock('@/api/modules/operations', () => ({ getAccessLogPartitionStatus: vi.fn() }))
+
+afterEach(() => {
+  vi.mocked(getAccessLogPartitionStatus).mockReset()
+})
 
 it('普通刷新失败保留快照，权限被撤销后清除快照和时间', async () => {
   vi.mocked(getAccessLogPartitionStatus).mockResolvedValueOnce({ phase: 'READY', rowsCopied: 100 }).mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce({ response: { status: 403 } })
@@ -68,7 +72,25 @@ it('关闭自动清理不等于保全，策略未知和容量矛盾均不可显�
   wrapper.unmount()
 })
 
+it('首轮尚未固定复制目标时允许展示可核对的来源跨度', async () => {
+  vi.mocked(getAccessLogPartitionStatus).mockResolvedValueOnce({
+    phase: 'COPYING',
+    copyTargetId: null,
+    copyCursorId: 0,
+    sourceMaxId: 32,
+    copyLag: 32,
+  })
+  const wrapper = shallowMount(DeliveryStatusCard, { props: { modeStale: false }, global: { renderStubDefaultSlot: true } })
+  await flushPromises()
+  expect(wrapper.text()).toContain('复制中')
+  expect(wrapper.findAll('dd').some(cell => cell.text() === '32')).toBe(true)
+  wrapper.unmount()
+})
+
 it.each([
+  { phase: 'COPYING' as const, copyLag: 0 },
+  { phase: 'READY' as const, copyLag: 0 },
+  { phase: 'READY' as const, copyCursorId: 0, sourceMaxId: 0, copyLag: 0 },
   { phase: 'READY' as const, copyTargetId: 80, copyCursorId: 70, sourceMaxId: 70, copyLag: 0 },
   { phase: 'COPYING' as const, copyTargetId: 80, copyCursorId: 70, sourceMaxId: 100, copyLag: 0 },
   { phase: 'COPYING' as const, copyTargetId: 90, copyCursorId: Number.MAX_SAFE_INTEGER + 1, sourceMaxId: 100, copyLag: 0 },

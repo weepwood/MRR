@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 
-const patient = { id: 92001, bah: '00004217', name: '合成患者甲', department: '示例科室', bingqu: '示例病区', chuangwei: 'A-08', ruyuan: '2026-01-08', admissiontime: '2026-01-08 08:30:00' }
+const patient = { id: 92001, editVersion: 'a'.repeat(64), bah: '00004217', name: '合成患者甲', department: '示例科室', bingqu: '示例病区', chuangwei: 'A-08', ruyuan: '2026-01-08', admissiontime: '2026-01-08 08:30:00' }
 const record = { id: 92002, bah: '00004217', sjh: '00000608', boxNo: 'BOX-DEMO-01', expectedBoxNo: 'BOX-DEMO-02', status: 'MISPLACED', remark: '合成记录：核对实际箱号', updatedAt: '2026-01-08T09:15:00' }
 const group = { boxNo: 'BOX-DEMO-01', recordCount: 1, abnormalCount: 1, updatedAt: '2026-01-08T09:15:00' }
 async function mockLists(page: Page) {
@@ -154,7 +154,7 @@ test('患者编辑保存期间锁定表单，成功后正常关闭', async ({ pa
     await expect(dialog.getByRole('textbox', { name: '姓名', exact: true })).toBeDisabled()
     release()
     await expect(dialog).toBeHidden()
-    expect(writes).toEqual([expect.objectContaining({ bah: patient.bah, name: '合成更新患者' })])
+    expect(writes).toEqual([expect.objectContaining({ expectedVersion: patient.editVersion, bah: patient.bah, name: '合成更新患者' })])
   }
   finally { release() }
 })
@@ -249,6 +249,51 @@ test('箱号查询失败时可在当前视图重试', async ({ page }) => {
   await failed.getByRole('button', { name: '重试' }).click()
   await expect(page.getByRole('button', { name: 'BOX-DEMO-01', exact: true })).toBeVisible()
   await expect(failed).toBeHidden()
+})
+
+test('装箱编辑保留冲突草稿，重开后按最新详情提交', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  let writes = 0
+  let detail = { ...record, boxNo: 'FIRST' }
+  await page.route('**/api/v1/archive-box-records/92002', async (route) => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({ json: { code: 200, data: detail } })
+      return
+    }
+    expect(route.request().method()).toBe('PUT')
+    expect(route.request().postDataJSON()).toMatchObject({
+      originalCodes: { bah: record.bah, sjh: record.sjh },
+      originalDetails: { boxNo: detail.boxNo, expectedBoxNo: record.expectedBoxNo, status: record.status, remark: record.remark },
+      boxNo: 'REVIEWED',
+    })
+    writes++
+    if (writes === 1) {
+      detail = { ...record, boxNo: 'SECOND' }
+      await route.fulfill({ status: 409, json: { code: 409, message: '装箱明细已变更' } })
+      return
+    }
+    await route.fulfill({ json: { code: 200, data: { ...detail, boxNo: 'REVIEWED' } } })
+  })
+  await page.goto('/archive-boxes')
+  const edit = page.getByRole('button', { name: '编辑装箱记录', exact: true }).first()
+  const dialog = page.getByRole('dialog', { name: '编辑装箱记录' })
+  const box = dialog.getByRole('textbox', { name: '实际箱号' })
+  const save = dialog.getByRole('button', { name: '保存' })
+  await edit.click()
+  await expect(box).toHaveValue('FIRST')
+  await box.fill('REVIEWED')
+  await save.click()
+  await expect.poll(() => writes).toBe(1)
+  await expect(save).toBeEnabled()
+  await expect(box).toHaveValue('REVIEWED')
+  await dialog.getByRole('button', { name: '取消' }).click()
+  await expect(dialog).toBeHidden()
+  await edit.click()
+  await expect(box).toHaveValue('SECOND')
+  await box.fill('REVIEWED')
+  await save.click()
+  await expect(dialog).toBeHidden()
+  expect(writes).toBe(2)
 })
 
 test('装箱删除确认显示目标，取消不写入，确认只删除对应记录', async ({ page }) => {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Settings } from '#/global'
-import { useElementSize } from '@vueuse/core'
 import MrrSegmentedTabs from '@/components/MrrSegmentedTabs/index.vue'
+import { useLayoutWidth } from '@/composables/useLayoutWidth'
 import settingsDefault from '@/settings.default'
 import { notify } from '@/utils/notification'
 import { diffTwoObj } from '@/utils/object'
@@ -21,7 +21,7 @@ const settingsStore = useSettingsStore()
 const autoSaveState = ref<'idle' | 'saving' | 'saved'>('idle')
 const tabsId = useId()
 const panelRef = ref<HTMLElement>()
-const { width: panelWidth } = useElementSize(panelRef)
+const panelWidth = useLayoutWidth(panelRef)
 const compactRows = computed(() => panelWidth.value > 0 && panelWidth.value < 560)
 const iconOnlyGroups = computed(() => props.drawer || (panelWidth.value > 0 && panelWidth.value < 680))
 

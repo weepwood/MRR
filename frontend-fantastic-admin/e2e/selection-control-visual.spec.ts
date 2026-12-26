@@ -4,6 +4,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { trackResizeErrors, waitForSelectExit } from './helpers/resize-errors'
 
 test.beforeEach(async ({ page }) => { await isolateLocalVisualSettings(page) })
 
@@ -48,6 +49,7 @@ async function compare(region: Locator, key: string, selectors: string[]) {
 for (const palette of ['mrr', 'gr8r'] as const) {
   for (const theme of ['light', 'dark'] as const) {
     test(`${palette}/${theme} 外观圆角滑块与展厅选择器视觉`, async ({ page }) => {
+      const errors = await trackResizeErrors(page)
       await page.addInitScript(({ palette, theme }) => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({ app: { colorScheme: theme, themePalette: palette, enableMotion: false, radius: 0.5 }, menu: { mode: 'single' } })), { palette, theme })
       for (const width of [1440, 760]) {
         await page.setViewportSize({ width, height: 900 })
@@ -65,6 +67,7 @@ for (const palette of ['mrr', 'gr8r'] as const) {
         await slider.blur()
         await page.mouse.move(0, 0)
         await compare(page.locator('.radius-control'), `${palette}-${theme}-${width}-radius`, ['.fa-slider__track, .el-slider__runway', '.fa-slider__thumb, .el-slider__button', '.radius-value'])
+        expect(errors).toEqual([])
         await page.goto('/ui-components')
         await page.getByLabel('查找组件', { exact: true }).fill('ElSelect')
         const row = page.locator('.example-field').filter({ has: page.getByText('示例来源', { exact: true }) })
@@ -77,8 +80,11 @@ for (const palette of ['mrr', 'gr8r'] as const) {
           await row.locator('.el-select__wrapper').click()
           await expect(select).toHaveAttribute('aria-expanded', 'true')
           await page.getByRole('option', { name: '归档示例', exact: true }).click()
+          await expect(select).toHaveAttribute('aria-expanded', 'false')
+          await waitForSelectExit(page)
           await expect(row.locator('.el-select__selected-item:not(.el-select__input-wrapper)')).toHaveText('归档示例')
         }
+        expect(errors).toEqual([])
       }
     })
   }

@@ -55,12 +55,6 @@ public class OssCredentialVault {
 
     public boolean isEnabled() { return enabled; }
 
-    public long latestGeneration() {
-        if (!enabled) return 0;
-        Long value = jdbc.queryForObject("SELECT COALESCE(MAX(generation),0) FROM app.mrr_oss_credential", Long.class);
-        return value == null ? 0 : value;
-    }
-
     @Transactional(rollbackFor = Exception.class)
     public void save(String id, String secret, String password) {
         save(id, secret, password, null, null);

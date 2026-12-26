@@ -172,6 +172,13 @@ public class LogRetentionCleaner {
                     throw new IllegalStateException("Retention policy changed");
                 }
                 checkingPolicy = false;
+                if (Thread.currentThread().isInterrupted()) {
+                    result.setDeleted(totalDeleted);
+                    result.setBatches(batches);
+                    result.setSuccess(false);
+                    result.setMessage("日志清理已中断，请核对已完成批次");
+                    return result;
+                }
                 deletionInFlight = true;
                 int deleted = logMapper.deleteOlderThan(cutoff, batchSize);
                 if (deleted < 0 || deleted > batchSize) {

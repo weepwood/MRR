@@ -49,7 +49,7 @@ public interface ClassificationMapper {
         VALUES(#{scanId},#{jobId},#{originalType},#{originalTypeVersion},#{suggestedType},#{ruleScore},#{ocrConfidence},
           CAST(#{matchedRules} AS jsonb),CAST(#{excludedRules} AS jsonb),#{ruleSetVersion},#{lexiconVersion},
           #{ocrContentHash},#{ocrResultVersion},#{autoEligible},#{reasonCode}) ON CONFLICT(job_id,scan_id) DO NOTHING
-        """) void suggest(Suggestion suggestion);
+        """) int suggest(Suggestion suggestion);
     @Select("SELECT * FROM app.mr_image_classification_suggestion WHERE id=#{id} FOR UPDATE") Suggestion lockSuggestion(Long id);
     @Select("SELECT * FROM app.mr_image_classification_suggestion WHERE job_id=#{job} AND id>#{after} ORDER BY id LIMIT 50")
     List<Suggestion> suggestions(@Param("job") String job,@Param("after") long after);
@@ -58,5 +58,5 @@ public interface ClassificationMapper {
     @Update("UPDATE app.mr_image_classification_suggestion SET review_status='SUPERSEDED',updated_at=NOW() WHERE scan_id=#{scan} AND review_status='PENDING' AND ocr_result_version IS DISTINCT FROM #{version}")
     void supersede(@Param("scan") Integer scan,@Param("version") String version);
     @Update("UPDATE app.mr_smart_classification_job_item SET suggested_type=#{type},rule_score=#{score},ocr_confidence=#{confidence},status=#{status} WHERE job_id=#{job} AND scan_id=#{scan}")
-    void classified(@Param("job") String job,@Param("scan") Integer scan,@Param("type") Integer type,@Param("score") double score,@Param("confidence") double confidence,@Param("status") String status);
+    int classified(@Param("job") String job,@Param("scan") Integer scan,@Param("type") Integer type,@Param("score") double score,@Param("confidence") double confidence,@Param("status") String status);
 }

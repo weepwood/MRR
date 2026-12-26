@@ -27,7 +27,6 @@ import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -206,25 +205,12 @@ public class StatisticsController {
         return Result.success(dateStats);
     }
 
-    private Map<String, Object> buildTotalsResponse(String totalsKey) {
-        // Keep the distinct count at the response root without mutating the MyBatis result.
-        var totals = new HashMap<>(statisticsService.getTotalStatistics());
-        Map<String, Object> response = new HashMap<>();
-        response.put("uniqueBAHCount", totals.remove("uniqueBAHCount"));
-        response.put(totalsKey, totals);
-        return response;
-    }
-
     @Operation(summary = "获取总体统计信息")
     @GetMapping("/summary")
     public Result<Map<String, Object>> getTotalStatistics() {
         logger.info("获取总体统计信息");
 
-        Map<String, Object> summary = buildTotalsResponse("total");
-        List<Map<String, Object>> typeStats = statisticsService.getTypeStatistics();
-        summary.put("byType", typeStats);
-
-        return Result.success(summary);
+        return Result.success(statisticsService.getSummarySnapshot());
     }
 
     @Operation(summary = "按类型统计")
@@ -240,20 +226,7 @@ public class StatisticsController {
     public Result<Map<String, Object>> getDashboardData() {
         logger.info("获取综合统计面板数据");
 
-        Map<String, Object> dashboard = buildTotalsResponse("overview");
-
-        LocalDate thirtyDaysAgo = LocalDate.now().minusDays(30);
-        List<DateStatisticsDTO> recentDateStats = statisticsService.getDateStatisticsByCondition(
-                thirtyDaysAgo.format(DateTimeFormatter.ofPattern("yyyy-MM-dd")),
-                LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd")),
-                null
-        );
-        dashboard.put("recentTrend", recentDateStats);
-
-        // Preserve the existing first-ten-by-BAH contract without materializing all groups.
-        dashboard.put("topBAH", statisticsService.getDashboardBAHStatistics());
-
-        return Result.success(dashboard);
+        return Result.success(statisticsService.getDashboardSnapshot());
     }
 
     @Operation(summary = "导出统计明细 CSV")

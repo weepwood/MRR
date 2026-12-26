@@ -2,11 +2,13 @@
 import type { OssCredentialStatus } from '@/api/modules/oss-credentials'
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
-import { computed, onBeforeUnmount, onDeactivated, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onDeactivated, reactive, ref, watch } from 'vue'
 import { getBackendRestartStatus, requestBackendRestart } from '@/api/modules/backend-restart'
 import { getOssCredentialStatus, resetOssStorageDemo, saveOssCredentials } from '@/api/modules/oss-credentials'
 import MrrDialog from '@/components/MrrDialog/index.vue'
+import { useUserStore } from '@/store/modules/user'
 
+const user = useUserStore()
 const demoMode = import.meta.env.VITE_APP_DEMO_MODE
 const visible = ref(false)
 const loading = ref(false)
@@ -21,13 +23,13 @@ const restartMessage = ref('')
 let requestGeneration = 0
 const secure = computed(() => window.isSecureContext || ['localhost', '127.0.0.1', '::1', '[::1]'].includes(window.location.hostname))
 const restartBusy = computed(() => restartPhase.value === 'waiting')
-const disabled = computed(() => !status.value?.enabled || !secure.value || saving.value || restartPhase.value !== 'idle')
+const disabled = computed(() => !visible.value || !status.value?.enabled || !secure.value || saving.value || restartPhase.value !== 'idle')
 async function readRestartAvailability() {
   const generation = requestGeneration
   try {
     const response = await getBackendRestartStatus()
     if (generation === requestGeneration) {
-      restartAvailable.value = !!response.data?.available
+      restartAvailable.value = response.data?.available === true && response.data.restarting === false
       if (response.data?.restarting) {
         restartPhase.value = 'timeout'
         restartMessage.value = '已有重启请求，不能重复提交，请核对服务状态。'
@@ -95,12 +97,21 @@ async function submit() {
     ElMessage.success('凭据已保存，重启服务后生效')
     void readRestartAvailability()
   }
-  catch { ElMessage.error('保存失败，请检查权限、管理员密码、服务器配置及系统是否处于只读模式') }
-  finally { reset(); saving.value = false }
+  catch {
+    if (generation === requestGeneration && visible.value) {
+      ElMessage.error('未确认保存结果，请核对配置状态、权限和管理员密码后再操作')
+    }
+  }
+  finally {
+    if (generation === requestGeneration) {
+      reset()
+      saving.value = false
+    }
+  }
 }
 
 async function restart() {
-  if (!secure.value || !restartAvailable.value || restartPhase.value !== 'confirm' || !restartPassword.value) { return }
+  if (!visible.value || saving.value || !status.value?.pendingRestart || !secure.value || !restartAvailable.value || restartPhase.value !== 'confirm' || !restartPassword.value) { return }
   if (demoMode && restartPassword.value !== 'synthetic-password') {
     restartPassword.value = ''
     ElMessage.warning('演示仅接受 synthetic-password')
@@ -112,10 +123,11 @@ async function restart() {
   let oldBootId: string
   try {
     const before = await getBackendRestartStatus()
-    if (!before.data?.available || before.data.restarting || !before.data.bootId) { throw new Error('restart unavailable') }
+    if (before.data?.available !== true || before.data.restarting !== false || typeof before.data.bootId !== 'string' || !before.data.bootId.trim()) { throw new Error('restart unavailable') }
     oldBootId = before.data.bootId
   }
   catch {
+    if (generation !== requestGeneration || !visible.value) { return }
     restartPassword.value = ''
     restartPhase.value = 'idle'
     ElMessage.error('无法确认当前服务状态，未发送重启请求')
@@ -124,6 +136,7 @@ async function restart() {
   if (generation !== requestGeneration || !visible.value) { return }
   try {
     await requestBackendRestart(restartPassword.value)
+    if (generation !== requestGeneration || !visible.value) { return }
     restartMessage.value = '重启申请已提交，正在检查新服务是否恢复…'
   }
   catch (error) {
@@ -140,7 +153,9 @@ async function restart() {
     // A lost HTTP response or 5xx is not proof that the task was not dispatched.
     restartMessage.value = '重启申请结果暂未确认，正在核对服务状态；不会自动重复提交。'
   }
-  finally { restartPassword.value = '' }
+  finally {
+    if (generation === requestGeneration) { restartPassword.value = '' }
+  }
   const deadline = Date.now() + 180000
   while (Date.now() < deadline) {
     if (generation !== requestGeneration || !visible.value) { return }
@@ -148,17 +163,18 @@ async function restart() {
     if (generation !== requestGeneration || !visible.value) { return }
     try {
       const current = await getBackendRestartStatus()
-      if (current.data?.bootId && current.data.bootId !== oldBootId && !current.data.restarting) {
+      if (generation !== requestGeneration || !visible.value) { return }
+      if (typeof current.data?.bootId === 'string' && current.data.bootId.trim() && current.data.bootId !== oldBootId && current.data.restarting === false) {
         const config = await getOssCredentialStatus({ retry: false, timeout: 4000, skipResponseMetrics: true })
         if (generation !== requestGeneration || !visible.value) { return }
-        if (config.data && !config.data.pendingRestart) {
+        if (config.data?.enabled === true && config.data.saved === true && config.data.pendingRestart === false) {
           status.value = config.data
           restartPhase.value = 'idle'
           restartMessage.value = '后端已恢复，新配置已加载。'
           ElMessage.success(restartMessage.value)
           return
         }
-        restartMessage.value = '后端已恢复，但配置仍待生效，请联系管理员。'
+        restartMessage.value = '后端已恢复，但无法确认配置生效，请联系管理员。'
         restartPhase.value = 'timeout'
         return
       }
@@ -172,6 +188,12 @@ async function restart() {
 }
 function close() {
   requestGeneration++
+  loading.value = false
+  saving.value = false
+  status.value = undefined
+  restartAvailable.value = false
+  restartPhase.value = 'idle'
+  restartMessage.value = ''
   restartPassword.value = ''
   reset()
   visible.value = false
@@ -179,12 +201,14 @@ function close() {
 
 async function resetDemo() {
   if (!demoMode || saving.value || loading.value || restartPhase.value !== 'idle') { return }
+  const generation = requestGeneration
   loading.value = true
   try {
     await resetOssStorageDemo()
-    await open()
+    if (generation === requestGeneration && visible.value) { await open() }
   }
   catch {
+    if (generation !== requestGeneration || !visible.value) { return }
     loading.value = false
     ElMessage.error('演示配置重置失败')
   }
@@ -194,6 +218,7 @@ function fillDemo() {
   Object.assign(form, { accessKeyId: 'synthetic-id', accessKeySecret: 'synthetic-secret', currentPassword: 'synthetic-password' })
 }
 
+watch(() => user.sessionEpoch, close, { flush: 'sync' })
 onDeactivated(close)
 onBeforeUnmount(close)
 defineExpose({ open })

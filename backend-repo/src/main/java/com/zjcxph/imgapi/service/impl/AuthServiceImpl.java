@@ -187,16 +187,7 @@ public class AuthServiceImpl implements AuthService {
         user.setMustChangePassword(false);
         user.setPasswordVersion(1);
 
-        try {
-            authUserMapper.insertUser(user);
-        } catch (DuplicateKeyException exception) {
-            throw new BusinessException("用户名已存在");
-        }
-
-        AuthUser created = authUserMapper.findByUsername(username);
-        if (created == null) {
-            throw new BusinessException("注册申请保存失败，请稍后重试");
-        }
+        AuthUser created = insertAndReadUser(user, "注册申请保存失败，请稍后重试");
         persistSecurityChange("USER_REGISTRATION_SUBMITTED", null, created.getId(), null, null);
         auditSuccessAfterCommit(false, "event=USER_REGISTRATION_SUBMITTED targetUserId={} username={} sourceIp={} status=PENDING result=SUCCESS",
                 created.getId(), username, clientIp);
@@ -330,13 +321,26 @@ public class AuthServiceImpl implements AuthService {
         user.setPasswordVersion(1);
         user.setTemporaryPasswordExpiresAt(expiresAt);
         user.setCreatedBy(administratorId);
-        authUserMapper.insertUser(user);
-
-        AuthUser created = authUserMapper.findByUsername(username);
-        persistSecurityChange("USER_CREATED", administratorId, created == null ? null : created.getId(), null, null);
+        AuthUser created = insertAndReadUser(user, "用户保存失败，请稍后重试");
+        persistSecurityChange("USER_CREATED", administratorId, created.getId(), null, null);
         auditSuccessAfterCommit(false, "event=USER_CREATED actorUserId={} targetUserId={} username={} roleCode={} sourceIp={} tempExpiresAt={} result=SUCCESS",
-                administratorId, created == null ? null : created.getId(), username, roleCode, clientIp, expiresAt);
+                administratorId, created.getId(), username, roleCode, clientIp, expiresAt);
         return new UserCredentialResultDTO(toProfile(created), temporaryPassword, expiresAt);
+    }
+
+    private AuthUser insertAndReadUser(AuthUser user, String failureMessage) {
+        try {
+            if (authUserMapper.insertUser(user) != 1) {
+                throw new BusinessException(failureMessage);
+            }
+        } catch (DuplicateKeyException exception) {
+            throw new BusinessException("用户名已存在");
+        }
+        AuthUser created = authUserMapper.findByUsername(user.getUsername());
+        if (created == null || created.getId() == null || !user.getUsername().equals(created.getUsername())) {
+            throw new BusinessException(failureMessage);
+        }
+        return created;
     }
 
     @Override
@@ -377,10 +381,14 @@ public class AuthServiceImpl implements AuthService {
         }
 
         AuthUser updated = authUserMapper.findById(userId);
+        if (updated == null || !userId.equals(updated.getId()) || !updated.isPasswordChangeRequired()
+                || updated.effectivePasswordVersion() != target.effectivePasswordVersion() + 1) {
+            throw credentialChanged();
+        }
         persistSecurityChange("USER_PASSWORD_RESET", administratorId, userId, null, null);
         auditSuccessAfterCommit(true, "event=USER_PASSWORD_RESET actorUserId={} targetUserId={} username={} sourceIp={} passwordVersion={} tempExpiresAt={} result=SUCCESS",
                 administratorId, userId, target.getUsername(), clientIp,
-                updated == null ? null : updated.effectivePasswordVersion(), expiresAt);
+                updated.effectivePasswordVersion(), expiresAt);
         return new UserCredentialResultDTO(toProfile(updated), temporaryPassword, expiresAt);
     }
 

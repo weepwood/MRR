@@ -381,20 +381,49 @@ async function handleReopen() {
   }
 }
 
+let credentialGeneration = 0
+
+function clearCredentialDialogs() {
+  credentialGeneration++
+  createVisible.value = false
+  resetVisible.value = false
+  resetTarget.value = null
+  resetForm.administratorPassword = ''
+  credentialVisible.value = false
+  credentialResult.value = null
+  credentialAcknowledged.value = false
+  createSaving.value = false
+  resetSaving.value = false
+}
+
+watch([() => userStore.sessionEpoch, canManage], clearCredentialDialogs, { flush: 'sync' })
+onDeactivated(clearCredentialDialogs)
+onBeforeUnmount(clearCredentialDialogs)
+watch(resetVisible, (visible) => {
+  if (!visible) {
+    resetForm.administratorPassword = ''
+    resetTarget.value = null
+  }
+}, { flush: 'sync' })
+
 function openCreate() {
+  if (!canManage.value || createSaving.value || resetSaving.value || credentialVisible.value) return
   Object.assign(createForm, {
     username: '',
     displayName: '',
-    roleCode: roles.value[0]?.code || '',
+    roleCode: '',
     temporaryPasswordValidHours: 24,
   })
   createVisible.value = true
 }
 
 async function handleCreate() {
-  await createFormRef.value?.validate()
+  if (!canManage.value || !createVisible.value || createSaving.value) return
+  const generation = credentialGeneration
   createSaving.value = true
   try {
+    const valid = await createFormRef.value?.validate().catch(() => false)
+    if (!valid || generation !== credentialGeneration || !createVisible.value) return
     const response = await apiUser.createUser({
       username: createForm.username.trim(),
       displayName: createForm.displayName.trim() || undefined,
@@ -402,15 +431,17 @@ async function handleCreate() {
       status: 'active',
       temporaryPasswordValidHours: createForm.temporaryPasswordValidHours,
     })
+    if (generation !== credentialGeneration) return
     createVisible.value = false
     showCredentialResult('账号创建成功', response.data)
     await loadData()
   }
   catch (err: unknown) {
+    if (generation !== credentialGeneration) return
     ElMessage.error(getRawRequestErrorMessage(err, '创建用户失败'))
   }
   finally {
-    createSaving.value = false
+    if (generation === credentialGeneration) createSaving.value = false
   }
 }
 
@@ -523,7 +554,7 @@ async function handleSaveEdit() {
 }
 
 function openReset(row: CredentialAwareUser) {
-  if (!isActive(row)) return
+  if (!canManage.value || createSaving.value || resetSaving.value || credentialVisible.value || !isActive(row) || isSelf(row.id)) return
   resetTarget.value = row
   resetForm.administratorPassword = ''
   resetForm.temporaryPasswordValidHours = 24
@@ -531,20 +562,27 @@ function openReset(row: CredentialAwareUser) {
 }
 
 async function handleResetPassword() {
-  await resetFormRef.value?.validate()
-  if (!resetTarget.value?.id) return
+  const id = resetTarget.value?.id
+  if (!id || isSelf(id)) return
+  if (!canManage.value || !resetVisible.value || resetSaving.value) return
+  const generation = credentialGeneration
   resetSaving.value = true
   try {
-    const response = await apiUser.resetUserPassword(resetTarget.value.id, { ...resetForm })
+    const valid = await resetFormRef.value?.validate().catch(() => false)
+    if (!valid || generation !== credentialGeneration || !resetVisible.value) return
+    const response = await apiUser.resetUserPassword(id, { ...resetForm })
+    if (generation !== credentialGeneration) return
     resetVisible.value = false
     showCredentialResult('密码重置成功', response.data)
     await loadData()
   }
   catch (err: unknown) {
+    if (generation !== credentialGeneration) return
+    resetForm.administratorPassword = ''
     ElMessage.error(getRawRequestErrorMessage(err, '密码重置失败'))
   }
   finally {
-    resetSaving.value = false
+    if (generation === credentialGeneration) resetSaving.value = false
   }
 }
 
@@ -791,9 +829,9 @@ onMounted(loadData)
       </template>
     </MrrDialog>
 
-    <MrrDialog v-model="createVisible" title="创建用户" width="520px" :close-on-click-overlay="false">
+    <MrrDialog v-model="createVisible" :closable="!createSaving" :close-on-press-escape="!createSaving" title="创建用户" width="520px" :close-on-click-overlay="false">
       <el-alert type="info" :closable="false" show-icon title="管理员创建的用户默认启用。系统将生成一次性临时密码，首次登录后必须修改。" />
-      <el-form ref="createFormRef" :model="createForm" :rules="createRules" label-position="top" class="dialog-form mrr-edit-form mrr-edit-form--paired">
+      <el-form ref="createFormRef" :disabled="createSaving" :model="createForm" :rules="createRules" label-position="top" class="dialog-form mrr-edit-form mrr-edit-form--paired">
         <h3 class="mrr-edit-form__section">账号信息</h3>
         <el-form-item label="用户名" prop="username"><el-input v-model="createForm.username" autocomplete="off" placeholder="例如 zhangsan" /></el-form-item>
         <el-form-item label="显示名称"><el-input v-model="createForm.displayName" placeholder="例如 张三" /></el-form-item>
@@ -801,7 +839,7 @@ onMounted(loadData)
         <el-form-item label="角色" prop="roleCode"><el-select v-model="createForm.roleCode" class="full-width"><el-option v-for="role in roles" :key="role.code" :label="role.name || role.code" :value="role.code!" /></el-select></el-form-item>
         <el-form-item label="临时密码有效期"><el-input-number v-model="createForm.temporaryPasswordValidHours" :min="1" :max="168" /><span class="mrr-edit-form__unit">小时</span></el-form-item>
       </el-form>
-      <template #footer><el-button @click="createVisible = false">取消</el-button><el-button type="primary" :loading="createSaving" @click="handleCreate">创建用户</el-button></template>
+      <template #footer><el-button :disabled="createSaving" @click="createVisible = false">取消</el-button><el-button type="primary" :loading="createSaving" @click="handleCreate">创建用户</el-button></template>
     </MrrDialog>
 
     <MrrDialog v-model="editVisible" title="编辑用户" width="480px" :close-on-click-overlay="false">
@@ -816,13 +854,13 @@ onMounted(loadData)
       <template #footer><el-button @click="editVisible = false">取消</el-button><el-button type="primary" :loading="editSaving" @click="handleSaveEdit">保存修改</el-button></template>
     </MrrDialog>
 
-    <MrrDialog v-model="resetVisible" title="重置用户密码" width="500px" :close-on-click-overlay="false">
+    <MrrDialog v-model="resetVisible" :closable="!resetSaving" :close-on-press-escape="!resetSaving" title="重置用户密码" width="500px" :close-on-click-overlay="false">
       <el-alert type="warning" :closable="false" show-icon :title="`重置后「${resetTarget?.displayName || resetTarget?.username}」的旧 Token 将立即失效，下次登录必须修改密码。`" />
-      <el-form ref="resetFormRef" :model="resetForm" :rules="resetRules" label-position="top" class="dialog-form mrr-edit-form">
+      <el-form ref="resetFormRef" :disabled="resetSaving" :model="resetForm" :rules="resetRules" label-position="top" class="dialog-form mrr-edit-form">
         <el-form-item label="当前管理员密码" prop="administratorPassword"><el-input v-model="resetForm.administratorPassword" type="password" autocomplete="current-password" show-password /></el-form-item>
         <el-form-item label="临时密码有效期"><el-input-number v-model="resetForm.temporaryPasswordValidHours" :min="1" :max="168" /><span class="mrr-edit-form__unit">小时</span></el-form-item>
       </el-form>
-      <template #footer><el-button @click="resetVisible = false">取消</el-button><el-button type="danger" :icon="KeyRound" :loading="showResetLoading" :disabled="resetSaving" @click="handleResetPassword">确认重置</el-button></template>
+      <template #footer><el-button :disabled="resetSaving" @click="resetVisible = false">取消</el-button><el-button type="danger" :icon="KeyRound" :loading="showResetLoading" :disabled="resetSaving" @click="handleResetPassword">确认重置</el-button></template>
     </MrrDialog>
 
     <MrrDialog
@@ -862,6 +900,12 @@ onMounted(loadData)
 </template>
 
 <style scoped>
+/* 为三位数页长预留空间，避免菜单退场时触发器跟随位数反复变宽和收窄。 */
+.users-pagination :deep(.el-pagination__sizes .el-select__wrapper) {
+  justify-content: flex-end;
+  min-width: 104px;
+}
+
 /* stylelint-disable @stylistic/block-closing-brace-newline-after, @stylistic/selector-list-comma-newline-after, at-rule-empty-line-before, order/properties-order */
 
 .users-state { display: grid; min-height: 280px; padding: var(--mrr-space-5); place-items: center; }

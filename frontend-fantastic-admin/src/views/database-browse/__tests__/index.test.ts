@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import DatabaseBrowsePage from '../index.vue'
 
 const api = vi.hoisted(() => ({ getBrowseTables: vi.fn(), getBrowseSchema: vi.fn(), getBrowseRows: vi.fn() }))
-const session = vi.hoisted(() => ({ store: null as null | { token: string, allowed: boolean } }))
+const session = vi.hoisted(() => ({ store: null as null | { token: string, allowed: boolean, permissions: string[], profile: { roleCode: string } } }))
 vi.mock('@/store/modules/user', async () => {
   const { reactive } = await import('vue')
-  session.store = reactive({ token: 'synthetic', allowed: true })
+  session.store = reactive({ token: 'synthetic', allowed: true, permissions: [] as string[], profile: { roleCode: 'USER' } })
   return { useUserStore: () => session.store }
 })
 vi.mock('@/utils/session', () => ({ hasPermission: () => session.store!.allowed }))
@@ -37,6 +37,8 @@ function open() {
 beforeEach(() => {
   vi.resetAllMocks()
   session.store!.allowed = true
+  session.store!.profile.roleCode = 'USER'
+  session.store!.permissions = ['system:db:browse', 'record:read']
   session.store!.token = 'synthetic'
   api.getBrowseTables.mockResolvedValue([summary('scan'), summary('patients')])
   api.getBrowseSchema.mockImplementation(async key => schema(key))
@@ -92,6 +94,41 @@ describe('数据表浏览请求生命周期', () => {
     expect(state.pageSize).toBe(20)
     expect(state.cursorStack).toEqual([])
     expect(api.getBrowseRows.mock.lastCall?.[1]).toMatchObject({ page: 1, size: 20 })
+  })
+  it.each(['permission', 'role'])('保留入口但表访问范围变化时清除旧行并丢弃在途分页 %s', async (change) => {
+    if (change === 'role') {
+      session.store!.profile.roleCode = 'ADMIN'
+      session.store!.permissions = ['system:db:browse']
+    }
+    const state = open()
+    await flushPromises()
+    await state.selectTable('scan')
+    state.filterValues.id = 'synthetic'
+    let finish!: (value: unknown) => void
+    api.getBrowseRows.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+    const pending = state.jumpToPage(2)
+    const signal = api.getBrowseRows.mock.lastCall?.[2]
+    api.getBrowseTables.mockResolvedValueOnce([summary('dictionary')])
+    if (change === 'role') { session.store!.profile.roleCode = 'USER' }
+    else { session.store!.permissions = ['system:db:browse'] }
+    expect(signal.aborted).toBe(true)
+    expect(state.rows).toEqual([])
+    expect(state.filterValues).toEqual({})
+    expect(state.tableKey).toBe('')
+    finish(result('scan', 2))
+    await pending
+    await flushPromises()
+    expect(state.rows).toEqual([])
+    expect(state.tables).toEqual([summary('dictionary')])
+  })
+  it('相同权限仅顺序变化保留已加载页面', async () => {
+    const state = open()
+    await flushPromises()
+    await state.selectTable('scan')
+    session.store!.permissions = ['record:read', 'system:db:browse']
+    await flushPromises()
+    expect(state.rows).toEqual([{ id: 'scan' }])
+    expect(api.getBrowseTables).toHaveBeenCalledTimes(1)
   })
   it('权限撤销清除行与过滤条件，拒绝迟到结果', async () => {
     const state = open()

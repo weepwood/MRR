@@ -295,3 +295,37 @@ test('手动检查未成功或批次缺失时不会提示成功或读取无范�
     expect(state.reads).toEqual(['31:100'])
   }
 })
+
+test('系统读取被拒时立即清空快照，迟到的成功响应不能恢复旧数据，重新授权后可刷新', async ({ page }) => {
+  let denied = false
+  const release = Promise.withResolvers<void>()
+  await page.route('**/api/v1/system/health', route => denied
+    ? route.fulfill({ status: 403, json: { code: 403, message: '合成拒绝' } })
+    : route.fulfill(ok({ status: 'UP', components: { database: { status: 'UP' } } })))
+  await page.route('**/api/v1/system/database/overview*', async (route) => {
+    const pending = denied
+    if (pending) { await release.promise }
+    await route.fulfill(ok({ database: { max_connections: 100 }, connections: { total: pending ? 39 : 17 }, hikari: {}, transactions: {}, contention: {}, tables: [] }))
+  })
+  await page.goto('/monitoring#response-analysis')
+  const refresh = page.getByRole('button', { name: '立即刷新', exact: true })
+  const count = page.getByText('17/100', { exact: true })
+  const analysis = page.locator('#response-analysis .response-summary')
+  await expect(count).toBeVisible()
+  await expect(analysis).toBeVisible()
+  await page.getByRole('button', { name: '暂停刷新', exact: true }).click()
+  denied = true
+  try {
+    await refresh.click()
+    await expect(count).toHaveCount(0, { timeout: 5000 })
+    await expect(analysis).toHaveCount(0)
+  }
+  finally { release.resolve() }
+  await expect(refresh).toBeEnabled()
+  await expect(page.getByText('39/100', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('监控读取权限已失效', { exact: true })).toBeVisible()
+  denied = false
+  await refresh.click()
+  await expect(count).toBeVisible()
+  await expect(analysis).toBeVisible()
+})

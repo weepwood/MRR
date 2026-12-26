@@ -62,7 +62,8 @@ const appConfigRef = ref<AppConfigPanelRef>()
 const appearanceCommandTarget = ref<HTMLElement>()
 const contentRef = ref<HTMLElement>()
 const layoutRef = ref<HTMLElement>()
-const layoutWidth = useLayoutWidth(layoutRef)
+const widthProbe = ref<HTMLElement>()
+const layoutWidth = useLayoutWidth(widthProbe)
 const compactFallback = useMediaQuery('(max-width: 980px)')
 const narrowFallback = useMediaQuery('(max-width: 480px)')
 const compactLayout = computed(() => layoutWidth.value > 0 ? layoutWidth.value < 800 : compactFallback.value)
@@ -449,6 +450,8 @@ onUnmounted(() => {
     </MrrPageHeader>
 
     <div ref="layoutRef" class="settings-layout" :class="{ 'settings-layout--compact': compactLayout, 'settings-layout--narrow': narrowLayout }">
+      <!-- 表格重排会改变外框高度，断点只观察独立的等宽零高元素。 -->
+      <span ref="widthProbe" class="settings-width-probe" aria-hidden="true" />
       <aside class="settings-sidebar mrr-directory-panel" aria-label="设置目录">
         <SettingsSearch @select="openSearchResult" />
         <nav class="settings-nav" aria-label="设置分类" @keydown="handleNavKey">

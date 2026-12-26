@@ -29,7 +29,6 @@ const progressUnknown = computed(() => {
   if (!snapshot || (snapshot.phase !== 'COPYING' && snapshot.phase !== 'READY')) { return false }
   const { copyLag, copyCursorId, copyTargetId, sourceMaxId } = snapshot
   if (!validId(copyLag)) { return true }
-  if (copyCursorId === undefined && sourceMaxId === undefined && copyTargetId === undefined) { return false }
   if (!validId(copyCursorId) || !validId(sourceMaxId) || copyLag !== Math.max(0, sourceMaxId - copyCursorId)) { return true }
   if (copyTargetId == null) { return snapshot.phase === 'READY' }
   return !validId(copyTargetId) || (snapshot.phase === 'READY') !== (copyCursorId >= copyTargetId)

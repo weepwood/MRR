@@ -157,6 +157,7 @@ export interface FrontendResponseMetric {
 
 /** 接口响应分析总览 */
 export interface ResponseMetricOverview {
+  serverDurationSampleCount?: number
   totalRequests: number
   frontendSampleCount?: number
   successRate: number
@@ -167,6 +168,8 @@ export interface ResponseMetricOverview {
 
 /** 接口响应趋势点 */
 export interface ResponseMetricTrendPoint {
+  serverDurationSampleCount?: number
+  frontendSampleCount?: number
   bucket: string
   requestCount: number
   errorCount: number
@@ -176,6 +179,7 @@ export interface ResponseMetricTrendPoint {
 
 /** 慢接口排行项 */
 export interface SlowEndpointMetric {
+  serverDurationSampleCount?: number
   routePattern: string
   method: string
   requestCount: number
@@ -361,7 +365,6 @@ export interface MigrationLogRecord {
 export interface JvmInfo {
   javaVersion?: string
   javaVendor?: string
-  javaHome?: string
   availableProcessors?: number
   maxMemory?: string
   totalMemory?: string
@@ -409,19 +412,15 @@ export interface MemoryInfo {
 
 /** 运行时信息（GET /system/runtime） */
 export interface RuntimeInfo {
-  name?: string
   startTime?: number
   uptimeMillis?: number
   uptimeFormatted?: string
-  classPath?: string
-  inputArguments?: string[]
 }
 
 /** 组件健康状态 */
 export interface ComponentHealth {
   status?: string
   usagePercent?: string
-  error?: string
 }
 
 /** 健康检查（GET /system/health） */

@@ -163,13 +163,6 @@ export default defineFakeRoute([
     url: '/api/v1/archive-search-history',
     method: 'POST',
     response: ({ body }) => {
-      const existing = archiveHistory.find(item => item.bah === body?.bah && item.sjh === body?.sjh && item.success === body?.success)
-      if (existing) {
-        existing.queryCount = existing.success ? existing.queryCount + 1 : 0
-        existing.imageCount = Number(body?.imageCount ?? existing.imageCount)
-        existing.searchedAt = new Date().toISOString()
-        return ok(existing)
-      }
       const item = { favorite: false, queryCount: 1, imageCount: 0, success: true, ...body, id: archiveHistoryId++, searchedAt: new Date().toISOString() }
       archiveHistory.push(item)
       return ok(item)

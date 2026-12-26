@@ -153,7 +153,7 @@ public class ArchiveExportServiceImpl implements ArchiveExportService {
         byte[] buffer = new byte[COPY_BUFFER_SIZE];
         int completed = 0;
 
-        try (ZipOutputStream zip = new ZipOutputStream(new ExportSizeLimitOutputStream(outputStream, exportProperties.getMaxFileBytes()))) {
+        try (var zip = new BatchZipStream(new ExportSizeLimitOutputStream(outputStream, exportProperties.getMaxFileBytes()))) {
             for (PathDO item : export.items()) {
                 ensureNotCancelled(effectiveProgress);
                 String entryName = uniqueEntryName(item, usedEntryNames);
@@ -180,7 +180,24 @@ public class ArchiveExportServiceImpl implements ArchiveExportService {
                 effectiveProgress.onItemCompleted(completed, export.itemCount(), item);
             }
             ensureNotCancelled(effectiveProgress);
-            zip.finish();
+            zip.complete();
+        }
+    }
+
+    // ZipOutputStream.close() calls finish() even during exception unwinding.
+    // Only a fully written plan may publish the central directory.
+    private static final class BatchZipStream extends ZipOutputStream {
+        private BatchZipStream(OutputStream output) {
+            super(output);
+        }
+
+        void complete() throws IOException {
+            super.finish();
+        }
+
+        @Override
+        public void finish() {
+            // close() still releases the deflater and closes the underlying stream.
         }
     }
 

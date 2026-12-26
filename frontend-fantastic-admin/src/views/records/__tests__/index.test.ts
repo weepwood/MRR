@@ -2,10 +2,13 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 
+import { batchDownloadRecords } from '@/api/modules/records'
 import { clearListFilterCache } from '@/composables/useListFilterCache'
 import RecordsPage from '../index.vue'
 
 const { getScanCursor, tableClearSelection, tableToggleSelection } = vi.hoisted(() => ({ getScanCursor: vi.fn(), tableClearSelection: vi.fn(), tableToggleSelection: vi.fn() }))
+const feedback = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }))
+vi.mock('@/utils/notification', () => ({ notify: feedback }))
 vi.mock('@/store/modules/menu', () => ({ useMenuStore: () => ({ hasWorkspaceSwitch: () => false }) }))
 let user: { sessionEpoch: number, isSessionVerified: boolean, profile: { roleCode: string }, permissions: string[] }
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => user }))
@@ -76,6 +79,9 @@ describe('扫描记录查询', () => {
   beforeEach(() => {
     user = reactive({ sessionEpoch: 0, isSessionVerified: true, profile: { roleCode: 'DOCTOR' }, permissions: ['record:read'] })
     // 筛选缓存是模块级状态，逐个用例清掉，避免上一个用例保存的筛选被下一个挂载恢复。
+    vi.mocked(batchDownloadRecords).mockReset()
+    feedback.success.mockClear()
+    feedback.error.mockClear()
     clearListFilterCache()
     tableClearSelection.mockReset()
     tableToggleSelection.mockReset()
@@ -108,6 +114,41 @@ describe('扫描记录查询', () => {
     await wrapper.findComponent(ElTableStub).vm.$emit('select', rows)
     await flushPromises()
   }
+
+  it('只读账号选择扫描页后仍不可下载', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    await selectRow(wrapper)
+    expect(button(wrapper, '批量下载').attributes('disabled')).toBeDefined()
+    await button(wrapper, '批量下载').trigger('click')
+    expect(batchDownloadRecords).not.toHaveBeenCalled()
+  })
+
+  it.each(['success', 'failure'])('单独撤销下载权中止请求，恢复权限后忽略旧响应 %s', async (outcome) => {
+    user.permissions = ['record:read', 'record:download']
+    const pending = Promise.withResolvers<Awaited<ReturnType<typeof batchDownloadRecords>>>()
+    vi.mocked(batchDownloadRecords).mockReturnValueOnce(pending.promise)
+    const wrapper = mountPage()
+    await flushPromises()
+    await selectRow(wrapper)
+    await button(wrapper, '批量下载').trigger('click')
+    expect(batchDownloadRecords).toHaveBeenCalledTimes(1)
+    const signal = vi.mocked(batchDownloadRecords).mock.calls[0]?.[1]
+    user.permissions = ['record:read']
+    await flushPromises()
+    expect(signal?.aborted).toBe(true)
+    expect(wrapper.getComponent(ElTableStub).props('data')).toEqual([row])
+    user.permissions = ['record:read', 'record:download']
+    const stale = new Blob(['synthetic-archive-content'])
+    const readTrailer = vi.spyOn(stale, 'slice')
+    if (outcome === 'success') { pending.resolve(stale) }
+    else { pending.reject(new Error('stale')) }
+    await flushPromises()
+    expect(readTrailer).not.toHaveBeenCalled()
+    expect(feedback.error).not.toHaveBeenCalled()
+    expect(feedback.success).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
 
   it('显示关联的字段标签，并保留已提交条件和前导零', async () => {
     const wrapper = mountPage()
@@ -164,6 +205,7 @@ describe('扫描记录查询', () => {
   })
 
   it('同一查询翻批失败不提前提交页码或游标，重试成功才替换行', async () => {
+    user.permissions = ['record:read', 'record:download']
     const wrapper = mountPage()
     await flushPromises()
     await selectRow(wrapper)

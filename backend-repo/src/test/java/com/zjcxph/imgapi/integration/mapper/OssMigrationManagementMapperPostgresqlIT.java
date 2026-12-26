@@ -71,6 +71,15 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
                 assertThat(jdbcTemplate.queryForObject("SELECT migration_claim_id FROM app.mr_scan WHERE id=?",String.class,id)).isEqualTo("synthetic-maintenance");
             }finally{release.countDown();}
             blocker.get(10,java.util.concurrent.TimeUnit.SECONDS);
+            var skipped = org.mockito.Mockito.mock(com.zjcxph.imgapi.mapper.ScanMapper.class,
+                    org.mockito.AdditionalAnswers.delegatesTo(scanMapper));
+            org.mockito.Mockito.doReturn(0).when(skipped).recoverInterruptedMigrations();
+            var incomplete = new com.zjcxph.imgapi.service.impl.MigrationMaintenanceRecovery(
+                    jdbcTemplate, migrationJobs, skipped, transactionManager);
+            org.assertj.core.api.Assertions.assertThatThrownBy(incomplete::recoverExclusive)
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("迁移");
+            assertThat(migrationJobs.findById(job).getStatus()).isEqualTo("running");
+            assertThat(migrationJobs.hasUnsettledImageClaims()).isTrue();
             var recovered=recovery.recoverExclusive();
             assertThat(recovered.jobs()).isGreaterThanOrEqualTo(1);
             assertThat(recovered.scans()).isGreaterThanOrEqualTo(1);

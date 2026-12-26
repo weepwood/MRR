@@ -630,10 +630,12 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     if (!hasPermission('record:edit') || img.btype === nextType) { return }
     const epoch = options.sessionEpoch?.()
     const version = queryVersion
-    const current = () => !disposed && version === queryVersion
+    const sameQuery = () => !disposed && version === queryVersion
+    const current = () => sameQuery() && epoch === options.sessionEpoch?.()
     savingType.value = true
     try {
-      await asResult<unknown>(updateImageType(id, { btype: nextType }))
+      const result = await updateImageType(id, { btype: nextType })
+      if (result?.code !== 200) { throw result }
       if (!current() || !hasPermission('record:edit') || images.value[index] !== img) { return }
       const next = images.value.slice()
       next[index] = { ...img, btype: nextType }
@@ -645,7 +647,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
       ElMessage.error('类型更新失败，请重新查询后确认')
     }
     finally {
-      if (current()) { savingType.value = false }
+      if (sameQuery()) { savingType.value = false }
     }
   }
 

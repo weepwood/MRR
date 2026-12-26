@@ -29,6 +29,7 @@ import { copyText as copyToClipboard } from '@/utils/copy-text'
 import { downloadBlob } from '@/utils/file-download'
 import { formatMedicalRecordCode } from '@/utils/medical-record-code'
 import { getRequestErrorMessage } from '@/utils/request-error-message'
+import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { pageRowOffset, tableSequenceColumn } from '@/utils/table-sequence'
 import { ARCHIVE_DEFAULT_PAGE_SIZE, getArchivePageSize } from './archive-layout'
 
@@ -103,6 +104,7 @@ let resizeObserver: ResizeObserver | null = null
 let archiveListRequest: AbortController | undefined
 let summaryRequest: AbortController | undefined
 let exportRequestId = 0
+let needsFullRefresh = false
 let activationId = 0
 let isPageActive = false
 function isCurrentPage() { return isPageActive && canRead.value }
@@ -228,8 +230,8 @@ async function loadSummary() {
   }
   catch (err) {
     if (current()) {
+      if (isSessionAccessDenied(err)) { denyStatistics(); return }
       summaryData.value = { byType: [], total: {} }
-      console.error('加载统计摘要失败:', err)
     }
   }
 }
@@ -265,7 +267,12 @@ function buildFilters(): StatisticsFilters {
   return params
 }
 
-async function loadArchiveList() {
+function loadArchiveList() {
+  // 拒绝访问会清空摘要并停止尺寸观察，重试时一并恢复。
+  return needsFullRefresh ? refreshActivePage() : fetchArchiveList()
+}
+
+async function fetchArchiveList() {
   if (!isCurrentPage()) { return }
   loadedFilters.value = undefined
   listObserved.value = false
@@ -306,6 +313,7 @@ async function loadArchiveList() {
     if (!current()) {
       return
     }
+    if (isSessionAccessDenied(err)) { denyStatistics(); return }
     const msg = err instanceof Error ? err.message : '病案明细加载失败'
     error.value = msg
     ElMessage.error(error.value)
@@ -316,10 +324,6 @@ async function loadArchiveList() {
       loading.value = false
     }
   }
-}
-
-async function refreshAll() {
-  await Promise.all([loadSummary(), loadArchiveList()])
 }
 
 function handleSearch() {
@@ -436,7 +440,9 @@ async function handleExportCsv() {
     ElMessage.success('导出成功')
   }
   catch (error: unknown) {
-    if (current()) { ElMessage.error(`导出失败：${getRequestErrorMessage(error)}`) }
+    if (!current()) { return }
+    if (isSessionAccessDenied(error)) { denyStatistics(); return }
+    ElMessage.error(`导出失败：${getRequestErrorMessage(error)}`)
   }
   finally {
     if (requestId === exportRequestId) { exportLoading.value = false }
@@ -468,9 +474,10 @@ function invalidateRequests() {
 
 async function refreshActivePage() {
   if (!isCurrentPage()) { return }
+  needsFullRefresh = false
   const id = ++activationId
   updateArchivePageSize(archiveShelfRef.value?.clientWidth ?? 0, false)
-  await refreshAll()
+  await Promise.all([loadSummary(), fetchArchiveList()])
   if (isCurrentPage() && id === activationId) { startArchiveResizeObserver() }
 }
 
@@ -486,8 +493,7 @@ function deactivatePage() {
   invalidateRequests()
 }
 
-watch(canRead, (allowed) => {
-  if (allowed) { void refreshActivePage(); return }
+function clearStatistics() {
   invalidateRequests()
   filters.keyword = ''
   filters.bah = ''
@@ -496,6 +502,17 @@ watch(canRead, (allowed) => {
   filters.dateRange = []
   currentPage.value = 1
   sortKey.value = 'date-desc'
+}
+
+function denyStatistics() {
+  clearStatistics()
+  needsFullRefresh = true
+  error.value = '统计访问权限已失效，请重新确认权限后重试'
+}
+
+watch(canRead, (allowed) => {
+  if (allowed) { void refreshActivePage(); return }
+  clearStatistics()
 }, { flush: 'sync' })
 onMounted(activatePage)
 onActivated(activatePage)
@@ -513,7 +530,7 @@ onBeforeUnmount(deactivatePage)
         <el-button :icon="Download" :loading="exportLoading" :disabled="!canExport" :title="canExport ? '导出当前筛选结果' : '查询当前筛选条件后可导出'" @click="handleExportCsv">
           导出 CSV
         </el-button>
-        <el-button :icon="Refresh" :loading="loading" @click="refreshAll">
+        <el-button :icon="Refresh" :loading="loading" @click="refreshActivePage">
           刷新
         </el-button>
         <el-button :icon="DataBoard" @click="goBackToStatistics">

@@ -196,7 +196,7 @@ public class LogController {
                         normalizedMethod, normalizedResponseStatus, startTimeText, endTimeText, page, safeSize);
         boolean hasMore = cursorMode && fetched.size() > safeSize;
         List<Log> list = hasMore ? new ArrayList<>(fetched.subList(0, safeSize)) : fetched;
-        int total = logService.countSearchLogs(
+        int total = !cursorMode && page == 1 && list.size() < safeSize ? list.size() : logService.countSearchLogs(
                 normalizedKeyword,
                 normalizedUsername,
                 normalizedClientIp,
@@ -258,7 +258,7 @@ public class LogController {
                 safeSize
         );
         list.forEach(this::decorateAuditLog);
-        int total = logService.countImageAuditLogs(
+        int total = page == 1 && list.size() < safeSize ? list.size() : logService.countImageAuditLogs(
                 normalizedKeyword,
                 normalizedUsername,
                 normalizedClientIp,
@@ -379,11 +379,16 @@ public class LogController {
         if (value == null || value.length() > 100) return "";
         String[] events = value.split(", ", -1);
         if (events.length > 2) return "";
+        // Only reopening links two events to one HTTP request, in commit callback order.
+        if (events.length == 2 && (!events[0].startsWith("SUPERSEDED #") || !events[1].startsWith("PROPOSED #"))) return "";
+        long previousId = 0;
         for (String event : events) {
             var m = REPAIR_EVENT.matcher(event);
             if (!m.matches()) return "";
             try {
-                Long.parseLong(m.group(1));
+                long id = Long.parseLong(m.group(1));
+                if (id == previousId) return "";
+                previousId = id;
             } catch (NumberFormatException invalid) {
                 return "";
             }

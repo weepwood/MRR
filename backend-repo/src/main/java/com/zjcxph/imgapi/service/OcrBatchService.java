@@ -43,15 +43,18 @@ public class OcrBatchService {
         return new Preview(Math.min(rows.size(),request.maxPages()),upper,rows.size()>request.maxPages(),guard.reason(),!types.isEmpty(),quality.checksum(),types);
     }
     public View create(AuthSession session,Request request) {
-        AuthSession actor=authorize(session);validate(request);
+        AuthSession initial=authorize(session);validate(request);
         var config=jobs.configuration();
         String ruleVersion=Objects.requireNonNullElse(queue.ruleVersion(),"none");
         if(request.autoApply()) {
-            access.require(actor.getId(),"classification:auto-apply","classification:review");
+            access.require(initial.getId(),"classification:auto-apply","classification:review");
             if(!Objects.equals(request.policyChecksum(),quality.checksum())||quality.types(ruleVersion,config.fingerprint()).isEmpty())
                 throw new BusinessException(409,"验收策略已变化或缺少独立证据，请重新预览");
         }
         return transactions.execute(tx->{
+            AuthSession actor=request.autoApply()
+                    ? access.requireWrite(initial.getId(),"record:read","ocr:run","ocr:batch-run","classification:auto-apply","classification:review")
+                    : authorizeWrite(initial);
             if(!queue.creationLock()) throw new BusinessException(429,"OCR 队列繁忙");
             if(!queue.ruleSnapshotLock()) throw new BusinessException(409,"规则正在发布，请稍后重试");
             if(!Objects.equals(ruleVersion,Objects.requireNonNullElse(queue.ruleVersion(),"none"))) throw new BusinessException(409,"规则已变化，请重新预览");
@@ -60,6 +63,8 @@ public class OcrBatchService {
                 if(existing.getAfterId()!=request.afterId() || (request.upperId()!=0 && existing.getUpperId()!=request.upperId())
                         || existing.getMaxPages()!=request.maxPages() || existing.isAutoApply()!=request.autoApply())
                     throw new BusinessException(409,"幂等键已用于其他批次范围");
+                if(request.autoApply() && !Objects.equals(existing.getPolicyChecksum(),request.policyChecksum()))
+                    throw new BusinessException(409,"幂等键已绑定其他验收策略，请先核对原批次");
                 return View.from(existing);
             }
             if(mapper.activeCount()>=10) throw new BusinessException(429,"历史活动批次已达到上限 10");
@@ -76,7 +81,12 @@ public class OcrBatchService {
         });
     }
     public Batch owned(AuthSession session,String id) {
-        AuthSession actor=authorize(session);Batch batch=mapper.batch(id);
+        return requireOwner(authorize(session),mapper.batch(id));
+    }
+    private AuthSession authorizeWrite(AuthSession session) {
+        return access.requireWrite(session==null?null:session.getId(),"record:read","ocr:run","ocr:batch-run");
+    }
+    private Batch requireOwner(AuthSession actor,Batch batch) {
         if(batch==null) throw new BusinessException(404,"历史批次不存在");
         if(!actor.isAdmin()&&!actor.getId().equals(batch.getOwnerUserId())) throw new BusinessException(403,"无权访问此批次");
         return batch;
@@ -87,12 +97,12 @@ public class OcrBatchService {
     }
     public List<String> children(AuthSession session,String id,String after) {owned(session,id);return mapper.jobs(id,after);}
     public View action(AuthSession session,String id,String action) {
-        owned(session,id);
         transactions.executeWithoutResult(tx->{
-            Batch batch=mapper.lock(id);
+            AuthSession actor=authorizeWrite(session);
+            Batch batch=requireOwner(actor,mapper.lock(id));
             if("cancel".equals(action)) {
                 if(!Set.of("RUNNING","PAUSED","CANCEL_REQUESTED").contains(batch.getStatus())) return;
-                updateStatus(id,"CANCEL_REQUESTED",null);mapper.cancelJobs(id);
+                updateStatus(id,"CANCEL_REQUESTED",null);cancelChildren(id);
             } else if("pause".equals(action)&&"RUNNING".equals(batch.getStatus())) updateStatus(id,"PAUSED","USER_PAUSED");
             else if("resume".equals(action)&&"PAUSED".equals(batch.getStatus())) updateStatus(id,"RUNNING",null);
             else throw new BusinessException(409,"批次状态不支持此操作");
@@ -116,6 +126,12 @@ public class OcrBatchService {
             throw new DataIntegrityViolationException("OCR batch registration failures: " + registrationFailures);
         }
     }
+    private void cancelChildren(String id) {
+        mapper.cancelJobs(id);
+        // 已完成的子任务无需取消，不能用登记总数判断取消是否完整。
+        if(mapper.hasUncancelledJobs(id)) throw new BusinessException(409,"子任务取消未保存，请刷新核对");
+    }
+
     private void updateStatus(String id,String status,String reason) {
         if(mapper.status(id,status,reason)!=1) throw new BusinessException(409,"批次状态未保存，请刷新核对");
     }
@@ -133,7 +149,7 @@ public class OcrBatchService {
         // 最后一个子任务可能刚刚结束，确认无在途任务后再汇总最终计数。
         if(mapper.progress(id)!=1) throw new BusinessException(409,"批次进度未保存");
         if("CANCEL_REQUESTED".equals(batch.getStatus())) {
-            mapper.cancelJobs(id);if(pending==0) updateStatus(id,"CANCELLED",null);return;
+            cancelChildren(id);if(pending==0) updateStatus(id,"CANCELLED",null);return;
         }
         access.require(batch.getOwnerUserId(),"record:read","ocr:run","ocr:batch-run");
         if(pending>0) return;

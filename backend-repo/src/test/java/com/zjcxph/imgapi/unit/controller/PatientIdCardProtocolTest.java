@@ -33,7 +33,9 @@ class PatientIdCardProtocolTest {
     @Test
     void legacyPathStillQueriesPatientsAndForbidsCaching() throws Exception {
         String synthetic = "000000000000000000";
-        when(mapper.findBAHByIDCard(synthetic)).thenReturn(List.of(new Patient()));
+        var patient = new Patient();
+        patient.setIdCard(synthetic);
+        when(mapper.findBAHByIDCard(synthetic)).thenReturn(List.of(patient));
         mvc.perform(get("/api/v1/patients/idcard/" + synthetic))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "private, no-store"))
@@ -44,7 +46,9 @@ class PatientIdCardProtocolTest {
     @Test
     void postKeepsExactLookupAndForbidsCaching() throws Exception {
         String synthetic = "000000000000000000";
-        when(mapper.findBAHByIDCard(synthetic)).thenReturn(List.of(new Patient()));
+        var patient = new Patient();
+        patient.setIdCard(synthetic);
+        when(mapper.findBAHByIDCard(synthetic)).thenReturn(List.of(patient));
         mvc.perform(post("/api/v1/patients/idcard")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"idCard\":\"" + synthetic + "\"}"))
@@ -76,7 +80,9 @@ class PatientIdCardProtocolTest {
                         .requestAttr(com.zjcxph.imgapi.interceptors.AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE, denied))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(mapper);
-        when(mapper.findBAHByIDCard(synthetic)).thenReturn(List.of(new Patient()));
+        var patient = new Patient();
+        patient.setIdCard(synthetic);
+        when(mapper.findBAHByIDCard(synthetic)).thenReturn(List.of(patient));
         guarded.perform(post("/api/v1/patients/idcard").contentType(MediaType.APPLICATION_JSON).content(body)
                         .requestAttr(com.zjcxph.imgapi.interceptors.AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE, allowed))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(1));
@@ -99,5 +105,21 @@ class PatientIdCardProtocolTest {
                 .andExpect(jsonPath("$.code").value(400))
                 .andExpect(jsonPath("$.message").value("身份证号格式不正确"));
         verifyNoInteractions(mapper);
+    }
+
+    @Test
+    void queryDiagnosticsExcludeSensitiveKeywords() {
+        String id = "0".repeat(15);
+        org.assertj.core.api.Assertions.assertThat(new PatientController.PatientQuery(1, 20, id).toString()
+                + new PatientController.PatientExportQuery(id)).doesNotContain(id);
+    }
+
+    @Test
+    void missingExactIdentityIsNotDisclosed() {
+        String id = "0".repeat(15);
+        when(mapper.findBAHByIDCard(id)).thenReturn(List.of(new Patient()));
+        var service = new PatientService(mapper, mock(MedicalAccess.class));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.findByIdCard(id))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
     }
 }

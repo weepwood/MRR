@@ -21,7 +21,7 @@ public interface SearchMapper {
     List<Patient> findBAHByIDCard(String idCard);
 
     @Select("""
-            SELECT p.id,p.bah,p.sjh,p.name,p.ruyuan,p.admissiontime,p.department,p.bingqu,p.chuangwei,
+            SELECT p.id,p.idcard AS "idCard",p.bah,p.sjh,p.name,p.ruyuan,p.admissiontime,p.department,p.bingqu,p.chuangwei,
                    p.archive_id AS "archiveId",a.bah AS "masterBah",a.sjh AS "masterSjh"
             FROM app.mr_patient p LEFT JOIN app.mr_archive a ON a.id=p.archive_id
             WHERE p.idcard=#{idCard}

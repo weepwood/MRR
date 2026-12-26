@@ -139,9 +139,11 @@ test('窄屏主档编号随字段整体换行，不挤出操作', async ({ page 
   await page.getByRole('group', { name: '有效影像列表' }).getByRole('button').last().press('Enter')
   await expect.poll(() => page.getByAltText('待核对影像').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  const prev = (await page.getByRole('button', { name: '上一张', exact: true }).boundingBox())!
-  const next = (await page.getByRole('button', { name: '下一张', exact: true }).boundingBox())!
-  expect(prev.y).toBeCloseTo(next.y, 0)
+  // 阅读区自动滚动时，跨帧的视口坐标不可直接比较。
+  const steps = page.getByRole('button', { name: /^(上一张|下一张)$/ })
+  await expect(steps).toHaveCount(2)
+  const [prev, next] = await steps.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().y))
+  expect(prev).toBeCloseTo(next, 0)
   await page.screenshot({ path: test.info().outputPath('reader-320.png'), animations: 'disabled', fullPage: true })
   await page.getByRole('button', { name: '关闭原图' }).press('Enter')
   await expect(page.getByRole('group', { name: '有效影像列表' }).getByRole('button').last()).toBeFocused()
@@ -366,7 +368,7 @@ test('病案资料逐行显示三表编号核对，歧义主档不提供按上�
       scanSamples: [{ id: 31, archiveId: 1, ...codes, bah: '26070001', identityState: 'CODE_CONFLICT', uploadFlag: 0 }],
       scanSummary: {},
       comparisons: [],
-      patients: [],
+      patients: [{ id: 8, ...codes, idcard: 'synthetic-private-id', name: '合成未确认姓名' }],
       warnings: ['主档编号未能唯一确认'],
     } },
   }))
@@ -378,6 +380,12 @@ test('病案资料逐行显示三表编号核对，歧义主档不提供按上�
   await expect(page.getByRole('link', { name: '浏览影像' })).toHaveCount(0)
   await page.getByRole('navigation', { name: '病案详情分区' }).getByRole('button', { name: '病案资料' }).press('Enter')
   const records = page.getByRole('region', { name: '关联记录分区' })
+  await records.getByRole('tab', { name: '患者住院记录' }).click()
+  const candidates = records.getByRole('tabpanel').filter({ visible: true })
+  await expect(candidates).toContainText('同病案号患者样本 (1)')
+  await expect(candidates).toContainText(codes.sjh)
+  await expect(candidates).not.toContainText('synthetic-private-id')
+  await expect(candidates).not.toContainText('合成未确认姓名')
   for (const [tab, state, code] of [['统计记录 (2)', '编号冲突', '090000002'], ['装箱记录 (1)', '待核实', codes.sjh], ['扫描样本 (1)', '编号冲突', '已删除']]) {
     await records.getByRole('tab', { name: tab }).click()
     await expect(records.locator('tr:visible').filter({ hasText: state })).toContainText(code)

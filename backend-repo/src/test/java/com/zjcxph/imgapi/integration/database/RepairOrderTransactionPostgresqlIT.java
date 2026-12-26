@@ -63,6 +63,15 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
             T result = super.queryForObject(sql,type,args);
             if (drift != null && sql.contains("INSERT INTO app.mrr_data_quality_repair_event")) {
                 if ("event".equals(drift)) update("UPDATE app.mrr_data_quality_repair_event SET actor_id=99 WHERE id=?", result);
+                else if ("proposer".equals(drift)) {
+                    update("UPDATE app.mrr_data_quality_repair_order SET proposed_by=99 WHERE id=?",args[0]);
+                    update("UPDATE app.mrr_data_quality_repair_event SET actor_id=99 WHERE order_id=? AND action='PROPOSED'",args[0]);
+                }
+                else if ("prior".equals(drift)) update("UPDATE app.mrr_data_quality_repair_event SET actor_id=99 WHERE order_id=? AND action='APPROVED'",args[0]);
+                else if ("duplicate".equals(drift)) update("""
+                        INSERT INTO app.mrr_data_quality_repair_event(order_id,actor_id,action,before_archive_id,after_archive_id)
+                        SELECT order_id,actor_id,action,before_archive_id,after_archive_id FROM app.mrr_data_quality_repair_event WHERE id=?
+                        """,result);
                 else update("UPDATE app.mrr_data_quality_repair_order SET status='APPROVED' WHERE id=?", args[0]);
             }
             return result;
@@ -361,7 +370,10 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
             // Simulated expired approval, using only the isolated fixture database.
             jdbc.update("UPDATE app.mrr_data_quality_repair_order SET status='APPROVED',approved_by=12,approved_at=clock_timestamp()-interval '25 hours' WHERE id=?",third);
             assertThatThrownBy(()->service.executePatientLink(third,archive,current,sha,12L)).hasMessageContaining("过期");
+            // Preserve cancellation without fabricating a historical approval event.
             service.cancel(third,11L);
+            assertThat(service.events(third,0)).extracting(DataQualityRepairOrderService.Event::action)
+                    .containsExactly("PROPOSED", "CANCELLED");
             long fourth=service.proposePatientReview(patient,archive,current,11L).id();
             service.approvePatientReview(fourth,archive,current,12L);
             service.executePatientLink(fourth,archive,current,sha,12L);
@@ -479,7 +491,7 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
             assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,scan)).isNull();
             assertThat(service.get(id).status()).isEqualTo("APPROVED");
             assertThat(service.events(id,0)).hasSize(2);
-            for (String drift : java.util.List.of("event", "status")) {
+            for (String drift : java.util.List.of("event", "status", "prior", "duplicate", "proposer")) {
                 jdbc.drift = drift;
                 try {
                     assertThatThrownBy(() -> observed(id+"/apply",12,()->service.apply(id,12)))
@@ -488,7 +500,7 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
                     jdbc.drift = null;
                 }
                 assertThat(service.get(id).status()).isEqualTo("APPROVED");
-                assertThat(service.events(id,0)).hasSize(2);
+                assertThat(service.events(id,0)).extracting(DataQualityRepairOrderService.Event::actorId).containsExactly(11L, 12L);
                 assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,scan)).isNull();
                 assertThat(scanCache.get(scan, String.class)).isEqualTo("unlinked");
             }
@@ -518,7 +530,7 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
             assertThat(scanCache.get(scan, String.class)).isEqualTo("linked");
             duplicate=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES (?) RETURNING id",Long.class,bah);
             assertThat(observed(id+"/compensate",12,()->service.compensate(id,12)).status()).isEqualTo("COMPENSATED");
-            assertThat(requestIds).hasSize(14);
+            assertThat(requestIds).hasSize(17);
             assertThat(scanCache.get(scan)).isNull();
             assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,scan)).isNull();
         } finally {

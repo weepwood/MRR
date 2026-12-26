@@ -167,7 +167,23 @@ public class LogInterceptor implements AsyncHandlerInterceptor {
 
     @Override
     public void afterConcurrentHandlingStarted(HttpServletRequest request, HttpServletResponse response, Object handler) {
-        MDC.clear();
+        try {
+            var transfer = ExportTransferAudit.from(request);
+            if (transfer != null) {
+                transfer.onAsyncCompletion(request, () -> {
+                    // Servlet completion can run on a container thread with an unrelated MDC.
+                    var previous = MDC.getCopyOfContextMap();
+                    MDC.clear();
+                    try {
+                        afterCompletion(request, response, handler, null);
+                    } finally {
+                        if (previous != null) MDC.setContextMap(previous);
+                    }
+                });
+            }
+        } finally {
+            MDC.clear();
+        }
     }
 
     @Override
@@ -177,6 +193,8 @@ public class LogInterceptor implements AsyncHandlerInterceptor {
         }
 
         try {
+            var transfer = ExportTransferAudit.from(request);
+            if (transfer != null && !transfer.claimAccessLog()) return;
             Long startTime = (Long) request.getAttribute(START_TIME_ATTR);
             long executeTime = startTime != null ? System.currentTimeMillis() - startTime : 0;
             Log log = new Log();
@@ -207,7 +225,6 @@ public class LogInterceptor implements AsyncHandlerInterceptor {
 
             enrichAuditFields(log, request);
             com.zjcxph.imgapi.audit.RepairEventAudit.annotate(request, log);
-            var transfer = ExportTransferAudit.from(request);
             if (transfer != null) transfer.annotate(log, ex != null);
             if (log.getAuditTarget() != null && (log.getAuditAction() == null || !log.getAuditAction().startsWith("SETTING_"))) {
                 log.setAuditTarget(com.zjcxph.imgapi.utils.AuditPayloadSanitizer.protectedTarget(log.getAuditTarget()));

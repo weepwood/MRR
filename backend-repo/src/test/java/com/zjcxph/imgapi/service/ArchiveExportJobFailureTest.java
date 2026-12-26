@@ -105,6 +105,28 @@ class ArchiveExportJobFailureTest {
         verify(files, never()).openOutput(any());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"WHOLE_ARCHIVE", "SELECTED_IMAGES", "UNKNOWN"})
+    void inconsistentStoredSelectionFailsBeforeLoadingAnyImages(String scope) {
+        var repository = mock(ArchiveExportJobRepository.class);
+        var exporter = mock(ArchiveExportService.class);
+        var files = mock(ArchiveExportTempFileManager.class);
+        var job = cancellableJob("PENDING");
+        job.setScope(scope);
+        job.setBah("123");
+        job.setScanIds("1,2");
+        job.setPlannedCount(1);
+        when(repository.findById(job.getId())).thenReturn(Optional.of(job));
+        when(repository.markProcessing(eq(job.getId()), any(), any(), any())).thenReturn(1);
+        var service = new ArchiveExportJobService(exporter, repository, files, new ArchiveExportProperties(),
+                Runnable::run, com.zjcxph.imgapi.support.ArchiveExportAccessFixtures.allow());
+
+        ReflectionTestUtils.invokeMethod(service, "runJob", job.getId());
+
+        verify(repository).markFailed(eq(job.getId()), anyString(), any());
+        verifyNoInteractions(exporter, files);
+    }
+
     @Test
     void oversizedWholeArchiveFailsBeforeOutputAndDoesNotReportAByteQuota() {
         var repository = mock(ArchiveExportJobRepository.class);
@@ -133,7 +155,10 @@ class ArchiveExportJobFailureTest {
                 exporter, repository, files, new ArchiveExportProperties(), Runnable::run, com.zjcxph.imgapi.support.ArchiveExportAccessFixtures.allow());
         ArchiveExportJob job = cancellableJob("PENDING");
         when(repository.findById(job.getId())).thenReturn(Optional.of(job));
-        when(repository.requestCancel(job.getId())).thenReturn(1);
+        when(repository.requestCancel(job.getId())).thenAnswer(call -> {
+            job.setCancelRequested(true);
+            return 1;
+        });
         when(repository.isCancelRequested(job.getId())).thenReturn(true);
         when(repository.markProcessing(eq(job.getId()), any(), any(), any())).thenAnswer(invocation -> {
             service.cancel(session(), job.getId());
@@ -156,7 +181,10 @@ class ArchiveExportJobFailureTest {
                 new ArchiveExportProperties(), Runnable::run, com.zjcxph.imgapi.support.ArchiveExportAccessFixtures.allow());
         ArchiveExportJob job = cancellableJob("PROCESSING");
         when(repository.findById(job.getId())).thenReturn(Optional.of(job));
-        when(repository.requestCancel(job.getId())).thenReturn(1);
+        when(repository.requestCancel(job.getId())).thenAnswer(call -> {
+            job.setCancelRequested(true);
+            return 1;
+        });
         Map<String, AtomicBoolean> flags = (Map<String, AtomicBoolean>)
                 ReflectionTestUtils.getField(service, "cancellationFlags");
         AtomicBoolean ownedFlag = new AtomicBoolean();

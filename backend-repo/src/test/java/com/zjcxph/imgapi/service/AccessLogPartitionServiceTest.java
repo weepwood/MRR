@@ -262,4 +262,27 @@ class AccessLogPartitionServiceTest {
                 .containsEntry("retentionDays",null);
         verify(repository,never()).dropExpiredPartitions(any());
     }
+
+    @Test
+    void contradictoryCopyProgressStopsBeforeCountingAndCanResume() {
+        properties.setCopyBatchSize(10);
+        properties.setCopyMaxBatchesPerRun(2);
+        var first = batch("COPYING", 2, 2, 10, 20);
+        when(repository.copyBatch(10)).thenReturn(first, batch("COPYING",1,1,10,20),
+                first, batch("COPYING",2,2,11,20), first, batch("READY",1,1,11,11),
+                batch("READY",0,0,20,20));
+        for (int i = 1; i <= 3; i++) {
+            assertThatThrownBy(service::copyRound).isInstanceOf(IllegalStateException.class);
+            assertThat(meters.get("mrr.access_log.partition.copied.rows").counter().count()).isEqualTo(2D * i);
+            assertThat(meters.get("mrr.access_log.partition.copy.lag").gauge().value()).isEqualTo(-1D);
+        }
+        assertThat(service.copyRound()).containsEntry("phase","READY");
+    }
+
+    @Test
+    void impossibleCheckpointDoesNotReportCaughtUp() {
+        when(repository.status()).thenReturn(Map.of("phase","READY","copyTargetId",20,"copyCursorId",10,"sourceMaxId",10));
+        assertThat(service.status().get("copyLag")).isNull();
+        assertThat(meters.get("mrr.access_log.partition.copy.lag").gauge().value()).isEqualTo(-1D);
+    }
 }

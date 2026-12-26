@@ -27,7 +27,7 @@ class LogRetentionCleanerTest {
     }
 
     @Test void longerRetentionStopsBeforeNextDeletion() {
-        when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(1095, 3650);
+        when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(1095, 1095, 3650);
         when(mapper.deleteOlderThan(cutoff,100)).thenReturn(100);
         var result = cleaner.cleanupNow(cutoff);
         assertThat(result.isSuccess()).isFalse();
@@ -40,7 +40,7 @@ class LogRetentionCleanerTest {
     }
 
     @Test void policyReadFailureBetweenBatchesPreservesConfirmedDeletion() {
-        when(settings.retentionEnabled()).thenReturn(true).thenThrow(new IllegalStateException("offline"));
+        when(settings.retentionEnabled()).thenReturn(true,true).thenThrow(new IllegalStateException("offline"));
         when(mapper.deleteOlderThan(cutoff,100)).thenReturn(80);
         var result = cleaner.cleanupNow(cutoff);
         assertThat(result.isSuccess()).isFalse();
@@ -50,7 +50,7 @@ class LogRetentionCleanerTest {
     }
 
     @Test void disablingScheduledCleanupStopsNextBatch() {
-        when(settings.retentionEnabled()).thenReturn(true,false);
+        when(settings.retentionEnabled()).thenReturn(true,true,false);
         when(mapper.deleteOlderThan(any(),eq(100))).thenReturn(100);
         cleaner.cleanExpiredLogs();
         verify(mapper).deleteOlderThan(any(),eq(100));
@@ -154,5 +154,30 @@ class LogRetentionCleanerTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(guarded::cleanupNow)
                 .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
         verifyNoInteractions(mapper);
+    }
+
+    @Test void policyChangeBeforeFirstBatchPreventsDeletion() {
+        when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(1095, 3650);
+        var result = cleaner.cleanupNow(cutoff);
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.isDeletionOutcomeUncertain()).isFalse();
+        verifyNoInteractions(mapper);
+    }
+
+    @Test void invalidRemainingCountPreservesConfirmedDeletion() {
+        when(mapper.deleteOlderThan(cutoff,100)).thenReturn(10,0);
+        when(mapper.countOlderThan(cutoff)).thenReturn(-1);
+        var result = cleaner.cleanupNow(cutoff);
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.isRemainingCountKnown()).isFalse();
+        assertThat(result.getDeleted()).isEqualTo(10);
+    }
+
+    @Test void concurrentExpiryNeverReportsEmptyWhenRowsRemain() {
+        when(mapper.deleteOlderThan(cutoff,100)).thenReturn(0);
+        when(mapper.countOlderThan(cutoff)).thenReturn(3);
+        var result = cleaner.cleanupNow(cutoff);
+        assertThat(result.getRemainingOlderThanCutoff()).isEqualTo(3);
+        assertThat(result.getMessage()).contains("expired logs remain");
     }
 }

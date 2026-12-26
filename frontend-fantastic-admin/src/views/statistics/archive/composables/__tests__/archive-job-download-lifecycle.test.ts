@@ -20,7 +20,7 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 function job(id: string, status = 'SUCCESS') {
-  return { id, status, format: 'ZIP', outputBytes: 3, fileName: 'test.zip' }
+  return { id, status, format: 'ZIP', scope: 'SELECTED_IMAGES', plannedCount: 1, outputBytes: 3, fileName: 'test.zip' }
 }
 
 describe('任务下载与当前页面操作绑定', () => {
@@ -100,7 +100,7 @@ describe('任务下载与当前页面操作绑定', () => {
     api.downloadArchiveExportJob.mockReturnValue(blob.promise)
     api.createArchiveExportJob.mockResolvedValue({ data: job('old') })
     const { scope, task } = setup()
-    await task.start({ format: 'PDF', ids: [1] })
+    await task.start({ format: 'ZIP', ids: [1] })
     const running = task.download()
     scope.stop()
     blob.reject(new Error('late error'))

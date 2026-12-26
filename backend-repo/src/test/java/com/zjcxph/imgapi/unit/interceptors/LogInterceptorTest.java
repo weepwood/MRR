@@ -45,6 +45,58 @@ class LogInterceptorTest {
     }
 
     @Test
+    void interruptedExportCompletesAccessLogWithoutMvcRedispatch() throws Exception {
+        var request = new MockHttpServletRequest("GET", "/api/v1/archive-exports/jobs/synthetic/download");
+        var response = new MockHttpServletResponse();
+        request.setAsyncSupported(true);
+        request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/api/v1/archive-exports/jobs/{id}/download");
+        Object handler = new Object();
+        interceptor.preHandle(request, response, handler);
+        var transfer = new com.zjcxph.imgapi.audit.ExportTransferAudit(request, "synthetic", 0, 8,
+                com.zjcxph.imgapi.audit.ExportTransferAudit.Count.RECORDED);
+        var async = request.startAsync(request, response);
+        interceptor.afterConcurrentHandlingStarted(request, response, handler);
+        transfer.start();
+        transfer.wrote(3);
+        async.complete();
+
+        var captured = org.mockito.ArgumentCaptor.forClass(Log.class);
+        verify(asyncLogService).saveLogAsync(captured.capture());
+        assertThat(captured.getValue().getRequestId()).isEqualTo(response.getHeader("X-Request-Id"));
+        assertThat(captured.getValue().getAuditDescription()).isEqualTo("INTERRUPTED offset=0 length=8 written=3 count=RECORDED");
+        interceptor.afterCompletion(request, response, handler, null);
+        org.mockito.Mockito.verifyNoMoreInteractions(asyncLogService);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"error", "timeout", "success"})
+    void asyncExportUsesContainerSignalAndPreservesCompletionThreadContext(String signal) throws Exception {
+        var request = new MockHttpServletRequest("GET", "/api/v1/archive-exports/jobs/synthetic/download");
+        var response = new MockHttpServletResponse();
+        request.setAsyncSupported(true);
+        Object handler = new Object();
+        interceptor.preHandle(request, response, handler);
+        var transfer = new com.zjcxph.imgapi.audit.ExportTransferAudit(request, "synthetic", 0, 8,
+                com.zjcxph.imgapi.audit.ExportTransferAudit.Count.RECORDED);
+        var async = (org.springframework.mock.web.MockAsyncContext) request.startAsync(request, response);
+        interceptor.afterConcurrentHandlingStarted(request, response, handler);
+        transfer.start();
+        transfer.wrote(8);
+        transfer.finish();
+        var event = new jakarta.servlet.AsyncEvent(async);
+        for (var listener : async.getListeners()) {
+            if ("error".equals(signal)) listener.onError(event);
+            if ("timeout".equals(signal)) listener.onTimeout(event);
+        }
+        MDC.put("requestId", "other-request");
+        async.complete();
+        assertThat(MDC.get("requestId")).isEqualTo("other-request");
+        var captured = org.mockito.ArgumentCaptor.forClass(Log.class);
+        verify(asyncLogService).saveLogAsync(captured.capture());
+        assertThat(captured.getValue().getAuditDescription()).startsWith("success".equals(signal) ? "WRITTEN " : "INTERRUPTED ");
+    }
+
+    @Test
     void asyncHandoffPreservesOriginalTraceAndClearsThreadContext() throws Exception {
         var request = new MockHttpServletRequest("GET", "/api/v1/img/content/42");
         var response = new MockHttpServletResponse();

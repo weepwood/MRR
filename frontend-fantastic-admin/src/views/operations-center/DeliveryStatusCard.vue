@@ -19,6 +19,22 @@ const retentionKnown = computed(() => {
   return typeof partition.value?.retentionEnabled === 'boolean' && typeof days === 'number' && Number.isSafeInteger(days) && days > 0
 })
 
+function validId(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
+// The initial copy target stays fixed. New writes may advance the source even after READY.
+const progressUnknown = computed(() => {
+  const snapshot = partition.value
+  if (!snapshot || (snapshot.phase !== 'COPYING' && snapshot.phase !== 'READY')) { return false }
+  const { copyLag, copyCursorId, copyTargetId, sourceMaxId } = snapshot
+  if (!validId(copyLag)) { return true }
+  if (copyCursorId === undefined && sourceMaxId === undefined && copyTargetId === undefined) { return false }
+  if (!validId(copyCursorId) || !validId(sourceMaxId) || copyLag !== Math.max(0, sourceMaxId - copyCursorId)) { return true }
+  if (copyTargetId == null) { return snapshot.phase === 'READY' }
+  return !validId(copyTargetId) || (snapshot.phase === 'READY') !== (copyCursorId >= copyTargetId)
+})
+
 function checkedCapacity(snapshot: AccessLogPartitionStatus) {
   const { totalBytes: total, ordinaryBytes: ordinary, partitionBytes: parts, indexBytes: indexes } = snapshot
   if ([total, ordinary, parts, indexes].some(value => value != null && (!Number.isSafeInteger(value) || value < 0))
@@ -120,7 +136,7 @@ onActivated(() => {
     <dl v-if="partition" class="partition-facts">
       <div>
         <dt>迁移阶段</dt>
-        <dd>{{ partition.phase ? phaseLabels[partition.phase] || '未知' : '未知' }}</dd>
+        <dd>{{ progressUnknown ? '复制进度待核对' : partition.phase ? phaseLabels[partition.phase] || '未知' : '未知' }}</dd>
       </div>
       <div>
         <dt>自动复制</dt>
@@ -136,7 +152,7 @@ onActivated(() => {
       </div>
       <div>
         <dt>剩余 ID 跨度（非行数）</dt>
-        <dd>{{ count(partition.copyLag) }}</dd>
+        <dd>{{ count(!progressUnknown && (partition.phase === 'READY' || partition.phase === 'COPYING') ? partition.copyLag : null) }}</dd>
       </div>
       <div>
         <dt>默认分区</dt>
@@ -180,8 +196,9 @@ onActivated(() => {
       </div>
     </dl>
     <p v-if="partition" class="mrr-muted-text">
+      <strong v-if="progressUnknown">请核对数据库检查点和对账结果，勿重置游标。</strong>
       <strong v-if="!retentionKnown">留存策略未确认。</strong>
-      关闭自动清理后仍可能手动清理。清理或移除分区前，请核对工单请求号、审计保全和备份恢复结果。
+      关闭自动清理后仍可能手动清理。清理或移除分区前，请核对工单请求号、事件编号、审计保全和备份恢复结果。导出仅覆盖当次过期快照，无法补齐缺失的请求号和人工原因。
     </p>
   </MrrSectionCard>
 </template>

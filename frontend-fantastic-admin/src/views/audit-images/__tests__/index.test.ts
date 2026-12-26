@@ -213,21 +213,21 @@ it('不会把脱敏标记当成病案号或上架号，保留可识别的历史�
   wrapper.unmount()
 })
 
-it('翻页与导出沿用已查询的条件，重置后清除快照', async () => {
+it.each(['applied', 'request-id:a123456789abcdef'])('翻页与导出沿用已查询的条件，重置后清除快照 %s', async (keyword) => {
   Object.assign(session.store!, { token: 'demo-token', isSessionVerified: true, permissions: ['log:read'] })
   api.searchImageAuditLogs.mockResolvedValue({ data: { list: [], total: 0 } })
   api.getImageAuditAnalytics.mockResolvedValue({ data: { totalAccesses: 0 } })
   const wrapper = mount(AuditImagesPage, { global: { stubs } })
   await flushPromises()
   const state = (wrapper.vm as any).$.setupState
-  state.query.keyword = 'applied'
+  state.query.keyword = keyword
   await state.handleSearch()
   state.query.keyword = 'draft'
   await state.handlePageChange(2)
-  expect(api.searchImageAuditLogs).toHaveBeenLastCalledWith({ keyword: 'applied', page: 2, size: 20 }, 'demo-token', expect.any(AbortSignal))
+  expect(api.searchImageAuditLogs).toHaveBeenLastCalledWith({ keyword, page: 2, size: 20 }, 'demo-token', expect.any(AbortSignal))
   api.exportImageAuditLogs.mockRejectedValueOnce(new Error('synthetic'))
   await state.exportAudit('target', 'hmac:v1:12345678abcd')
-  expect(api.exportImageAuditLogs).toHaveBeenLastCalledWith({ keyword: 'applied', scope: 'target', value: 'hmac:v1:12345678abcd' }, 'demo-token', expect.any(AbortSignal))
+  expect(api.exportImageAuditLogs).toHaveBeenLastCalledWith({ keyword, scope: 'target', value: 'hmac:v1:12345678abcd' }, 'demo-token', expect.any(AbortSignal))
   await state.resetFilters()
   expect(api.searchImageAuditLogs).toHaveBeenLastCalledWith({ page: 1, size: 20 }, 'demo-token', expect.any(AbortSignal))
   expect(api.getImageAuditAnalytics).toHaveBeenLastCalledWith({}, 'demo-token', expect.any(AbortSignal))

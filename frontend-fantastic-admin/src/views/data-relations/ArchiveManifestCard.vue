@@ -9,8 +9,8 @@ import { actionDialog, ActionDialogCancelled } from '@/ui/components/ActionDialo
 import { formatDateTime } from '@/utils/display-format'
 import { downloadBlob } from '@/utils/file-download'
 import { hasPermission } from '@/utils/session'
-import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
+import { captureDenialHandler } from './session-denial'
 
 const props = defineProps<{ archiveId: number }>()
 const scanPreview = ref<number | null>(null)
@@ -73,6 +73,7 @@ async function loadReport() {
   const observation = latest.value
   const version = observation?.version
   if (version == null || observation?.snapshotCount == null || busy.value || reportBusy.value) { return }
+  const handleDenial = captureDenialHandler(denyAccess)
   const current = ++reportGeneration
   reportBusy.value = true
   reportFailed.value = false
@@ -90,7 +91,7 @@ async function loadReport() {
     report.value = data
   }
   catch (error) {
-    if (current === reportGeneration && !clearIfDenied(error)) { reportFailed.value = true }
+    if (!handleDenial(error) && current === reportGeneration) { reportFailed.value = true }
   }
   finally {
     if (current === reportGeneration) { reportBusy.value = false }
@@ -123,6 +124,7 @@ async function compareVersions() {
   const target = latest.value?.version
   const archive = props.archiveId
   if (base == null || target == null || base === target || comparing.value || busy.value) { return }
+  const handleDenial = captureDenialHandler(denyAccess)
   const current = ++comparisonGeneration
   comparing.value = true
   comparison.value = null
@@ -143,7 +145,7 @@ async function compareVersions() {
     comparison.value = result
   }
   catch (error) {
-    if (current === comparisonGeneration && !clearIfDenied(error)) { comparisonFailed.value = true }
+    if (!handleDenial(error) && current === comparisonGeneration) { comparisonFailed.value = true }
   }
   finally {
     if (current === comparisonGeneration) { comparing.value = false }
@@ -194,11 +196,9 @@ function clear() {
   issueStatus.value = ''
 }
 
-function clearIfDenied(error: unknown) {
-  if (!isSessionAccessDenied(error)) { return false }
+function denyAccess() {
   clear()
   failed.value = true
-  return true
 }
 
 function validateIssuePage(data: ManifestIssue[] | undefined, after: number, observation: ManifestObservation, loaded: number): asserts data is ManifestIssue[] {
@@ -213,6 +213,7 @@ function validateIssuePage(data: ManifestIssue[] | undefined, after: number, obs
 async function loadMoreIssues() {
   const observation = latest.value
   if (!observation || !more.value || busy.value || moreBusy.value) { return }
+  const handleDenial = captureDenialHandler(denyAccess)
   const current = generation
   const archive = props.archiveId
   const after = issues.value.at(-1)?.cursor ?? 0
@@ -226,7 +227,7 @@ async function loadMoreIssues() {
     more.value = data.length === 100 && issues.value.length < observation.anomalies
   }
   catch (error) {
-    if (current === generation && !clearIfDenied(error)) { moreFailed.value = true }
+    if (!handleDenial(error) && current === generation) { moreFailed.value = true }
   }
   finally {
     if (current === generation) { moreBusy.value = false }
@@ -244,6 +245,7 @@ async function load(mode: 'refresh' | 'start' | 'cancel' | 'resume' | 'history' 
   moreFailed.value = false
   issueStatus.value = ''
   scanPreview.value = null
+  const handleDenial = captureDenialHandler(denyAccess)
   const current = ++generation
   const archiveId = props.archiveId
   const requestedVersion = typeof selectedVersion.value === 'number' ? selectedVersion.value : undefined
@@ -327,11 +329,8 @@ async function load(mode: 'refresh' | 'start' | 'cancel' | 'resume' | 'history' 
       more.value = (page.data?.length ?? 0) === 100 && issues.value.length < observation.anomalies
     }
   }
-  catch {
-    if (current === generation) {
-      clear()
-      failed.value = true
-    }
+  catch (error) {
+    if (!handleDenial(error) && current === generation) { denyAccess() }
   }
   finally {
     if (current === generation) {

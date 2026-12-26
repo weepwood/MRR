@@ -124,6 +124,11 @@ public class MedicalAuditAdmissionInterceptor implements AsyncHandlerInterceptor
         }
     }
     @Override public void afterConcurrentHandlingStarted(HttpServletRequest request,HttpServletResponse response,Object handler){
+        var transfer = ExportTransferAudit.from(request);
+        if (transfer != null && request.getAttribute(DIRECT) instanceof Disclosure) {
+            transfer.onAsyncCompletion(request, () -> afterCompletion(request, response, handler, null));
+            return;
+        }
         if(!(request.getAttribute(ADMISSION) instanceof String correlation))return;
         // MVC final redispatch normally completes the reservation. The listener also handles
         // an async completion whose redispatch is rejected before this interceptor is reached.
@@ -145,8 +150,9 @@ public class MedicalAuditAdmissionInterceptor implements AsyncHandlerInterceptor
     }
     @Override public void afterCompletion(HttpServletRequest request,HttpServletResponse response,Object handler,Exception ex){
         if(request.getAttribute(DIRECT) instanceof Disclosure event){
-            request.removeAttribute(DIRECT);
             var transfer = ExportTransferAudit.from(request);
+            if (transfer != null && !transfer.claimDisclosure()) return;
+            request.removeAttribute(DIRECT);
             // A resolved async exception may leave both a committed 200/206 and a null MVC exception.
             boolean failed = ex != null || (transfer != null && !transfer.complete());
             try { persistDisclosure(event,true,response.getStatus(),failed); }

@@ -69,6 +69,21 @@ class ArchiveExportJobStatePostgresqlIT extends PostgresqlIntegrationTestSupport
     }
 
     @Test
+    void missingSelectionFailsWithoutPublishingOrLoadingImages() throws Exception {
+        var repository = new ArchiveExportJobRepository(jdbc);
+        String id = insert(repository);
+        jdbc.update("UPDATE app.archive_export_job SET scan_ids=NULL WHERE id=CAST(? AS UUID)", id);
+        var exporter = mock(ArchiveExportService.class);
+
+        ReflectionTestUtils.invokeMethod(service(repository, exporter), "runJob", id);
+
+        var failed = repository.findById(id).orElseThrow();
+        assertThat(failed.getStatus()).isEqualTo("FAILED");
+        assertThat(failed.getFilePath()).isNull();
+        verifyNoInteractions(exporter);
+    }
+
+    @Test
     void cancellationAtEndOfWritingCannotPublishASuccessfulFile() throws Exception {
         ArchiveExportJobRepository repository = new ArchiveExportJobRepository(jdbc);
         String id = insert(repository);
@@ -569,6 +584,7 @@ class ArchiveExportJobStatePostgresqlIT extends PostgresqlIntegrationTestSupport
         job.setOwnerUsername("synthetic-export-user");
         job.setFormat("ZIP");
         job.setScope("SELECTED_IMAGES");
+        job.setScanIds("1");
         job.setStatus("PENDING");
         job.setPlannedCount(1);
         job.setEstimatedBytes(1L);

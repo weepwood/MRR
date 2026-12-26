@@ -19,9 +19,9 @@ const confirm = vi.hoisted(() => vi.fn())
 vi.mock('@/ui/components/ActionDialog', async importOriginal => ({ ...await importOriginal<typeof import('@/ui/components/ActionDialog')>(), actionDialog: { confirm } }))
 vi.mock('@/api/modules/archive-manifest', () => api)
 vi.mock('@/api/modules/classification', () => ({ getReviewImage: vi.fn() }))
-const access = reactive({ read: true, manage: true })
+const access = reactive({ read: true, manage: true, token: 'synthetic-session', sessionEpoch: 1 })
 vi.mock('@/utils/session', () => ({ hasPermission: (p: string) => p === 'system:manage' ? access.manage : access.read }))
-vi.mock('@/store/modules/user', () => ({ useUserStore: () => ({ token: 'synthetic-session' }) }))
+vi.mock('@/store/modules/user', () => ({ useUserStore: () => access }))
 
 function observation(id: number) {
   return { version: id + 100, archiveId: id, status: 'COMPLETED', processed: 3, verified: 2, anomalies: 1, completeDigestAvailable: false, createdAt: '2026-07-21T00:00:00Z', updatedAt: '2026-07-21T00:00:00Z' }
@@ -141,6 +141,31 @@ describe('archiveManifestCard', () => {
     expect((wrapper.vm as any).failed).toBe(true)
     expect((wrapper.vm as any).issues).toEqual([])
     wrapper.unmount()
+  })
+
+  it.each(['denied', 'network', 'changed'])('切换主档后按会话处理旧报告错误 %s', async (kind) => {
+    api.getLatestManifest.mockResolvedValueOnce({ data: { enabled: true, latest: { ...observation(1), snapshotCount: 3 } } })
+      .mockResolvedValueOnce({ data: { enabled: true, latest: { ...observation(2), snapshotCount: 3 } } })
+    const wrapper = card()
+    try {
+      await flushPromises()
+      const vm = wrapper.vm as any
+      let reject!: (error: unknown) => void
+      api.getManifestReport.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail }))
+      const prior = vm.loadReport()
+      if (kind === 'changed') { access.sessionEpoch++ }
+      await wrapper.setProps({ archiveId: 2 })
+      await flushPromises()
+      expect(vm.latest.archiveId).toBe(2)
+      vm.scanPreview = 123
+      reject(kind === 'network' ? new Error('synthetic') : { response: { status: 403 } })
+      await prior
+      expect(vm.failed).toBe(kind === 'denied')
+      expect(vm.latest?.archiveId).toBe(kind === 'denied' ? undefined : 2)
+      expect(vm.scanPreview).toBe(kind === 'denied' ? null : 123)
+      expect(vm.issues).toHaveLength(kind === 'denied' ? 0 : 1)
+    }
+    finally { wrapper.unmount() }
   })
 
   it('报告请求被拒时清除当前病案、历史和预览', async () => {

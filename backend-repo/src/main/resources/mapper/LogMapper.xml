@@ -57,10 +57,16 @@
     </sql>
 
     <sql id="logKeywordCommonPredicate">
-        <bind name="protectedKeyword" value="@com.zjcxph.imgapi.utils.AuditPayloadSanitizer@searchKey(keyword)"/>
-        <bind name="keywordPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(keyword)"/>
-        AND (<include refid="logKeywordCommonExpression"/> LIKE #{keywordPattern}
-        <if test="protectedKeyword != null">OR audit_target LIKE '%' || #{protectedKeyword} || '%'</if>)
+        <bind name="exactId" value="@com.zjcxph.imgapi.utils.SearchPattern@exactRequestId(keyword)"/>
+        <choose>
+            <when test="exactId != null">AND request_id = #{exactId}</when>
+            <otherwise>
+                <bind name="protectedKeyword" value="@com.zjcxph.imgapi.utils.AuditPayloadSanitizer@searchKey(keyword)"/>
+                <bind name="keywordPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(keyword)"/>
+                AND (<include refid="logKeywordCommonExpression"/> LIKE #{keywordPattern}
+                <if test="protectedKeyword != null">OR audit_target LIKE '%' || #{protectedKeyword} || '%'</if>)
+            </otherwise>
+        </choose>
     </sql>
 
     <sql id="imageAuditFilters">

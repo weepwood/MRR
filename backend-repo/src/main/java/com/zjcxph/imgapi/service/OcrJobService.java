@@ -32,13 +32,14 @@ public class OcrJobService {
     }
     public boolean enabled() { return "true".equalsIgnoreCase(settings.getSetting("ocrEnabled")); }
     public JobView create(AuthSession session, Long archive, Create request) {
-        AuthSession actor=access.require(session==null?null:session.getId(), "record:read", "ocr:run");
+        AuthSession initial=access.require(session==null?null:session.getId(), "record:read", "ocr:run");
         if (!enabled()) throw new BusinessException(409,"OCR 尚未启用");
         if (archive==null || archive<=0 || request==null || request.idempotencyKey()==null
                 || !request.idempotencyKey().matches("[A-Za-z0-9._:-]{1,128}")) throw new BusinessException(400,"OCR 任务参数无效");
         Config config=configuration();
         try {
             return transactions.execute(tx -> {
+                AuthSession actor=access.requireWrite(initial.getId(),"record:read","ocr:run");
                 if (!mapper.creationLock()) throw new BusinessException(429,"OCR 队列繁忙，请稍后重试");
                 if (!mapper.ruleSnapshotLock()) throw new BusinessException(409,"规则正在发布，请稍后重试");
                 Job existing=mapper.idempotent(actor.getId(),request.idempotencyKey());
@@ -74,12 +75,25 @@ public class OcrJobService {
 
     public Job owned(AuthSession session,String id,String permission) {
         AuthSession actor=access.require(session==null?null:session.getId(),"record:read",permission);
-        Job job=mapper.job(id);
+        return requireOwner(actor, mapper.job(id));
+    }
+    private Job requireOwner(AuthSession actor, Job job) {
         if (job==null) throw new BusinessException(404,"OCR 任务不存在");
         if (!actor.isAdmin() && !actor.getId().equals(job.getOwnerUserId())) throw new BusinessException(403,"无权访问此任务");
         return job;
     }
-    public JobView cancel(AuthSession session,String id) { owned(session,id,"ocr:run"); mapper.cancel(id); return JobView.from(mapper.job(id)); }
+    public JobView cancel(AuthSession session,String id) {
+        return transactions.execute(tx -> {
+            AuthSession actor=access.requireWrite(session==null?null:session.getId(),"record:read","ocr:run");
+            Job job=requireOwner(actor,mapper.lock(id));
+            if (!"PENDING".equals(job.getStatus()) && !"RUNNING".equals(job.getStatus())) return JobView.from(job);
+            if (mapper.cancel(id)!=1) throw new BusinessException(409,"取消请求未写入，请刷新核对任务状态");
+            Job confirmed=requireOwner(actor,mapper.job(id));
+            if (!confirmed.isCancelRequested() || !"CANCEL_REQUESTED".equals(confirmed.getStatus()))
+                throw new BusinessException(409,"取消状态未确认，请刷新核对任务状态");
+            return JobView.from(confirmed);
+        });
+    }
     public List<JobView> jobs(AuthSession session,Long archive) {
         AuthSession actor=access.require(session==null?null:session.getId(),"record:read","ocr:read");
         return mapper.jobs(archive).stream().filter(j -> actor.isAdmin()||actor.getId().equals(j.getOwnerUserId())).map(JobView::from).toList();
@@ -100,6 +114,14 @@ public class OcrJobService {
         Fact fact=mapper.factForCurrentArchive(scan,image.getArchiveId());
         return fact==null?new FactView(scan,image.getArchiveId(),"PENDING",null,null,null,null,null,null):fact.view(full);
     }
+    // A missed write must roll back its stage and leave recovery to the lease owner.
+    private static final class MissedWrite extends IllegalStateException {
+        MissedWrite() { super("OCR 持久化未命中预期记录"); }
+    }
+    private static void requireWrite(int rows) {
+        if (rows != 1) throw new MissedWrite();
+    }
+
     /** Claims one page, keeping database transactions out of file IO and inference. */
     public void runOne() {
         if (!enabled()) return;
@@ -138,6 +160,8 @@ public class OcrJobService {
                 }
                 finish(job,token,item,fact,null);
             }
+        } catch (MissedWrite | org.springframework.dao.DataAccessException | org.springframework.transaction.TransactionException persistence) {
+            throw persistence;
         } catch (Exception failure) {
             String code=failure instanceof OcrFailure f?f.code():failure instanceof BusinessException?"AUTH_REVOKED":"OCR_FAILED";
             finish(job,token,item,null,code);
@@ -156,14 +180,14 @@ public class OcrJobService {
             if (current==null || !token.equals(current.getLeaseToken()) || current.getLeaseUntil().isBefore(java.time.LocalDateTime.now())) return;
             if (current.isCancelRequested()) { mapper.cancelItems(job.getId()); }
             else if ("CANCELLED".equals(failure) && item!=null) {
-                mapper.requeueInterrupted(job.getId(),item.getScanId());
+                requireWrite(mapper.requeueInterrupted(job.getId(),item.getScanId()));
             }
             else if (item!=null) {
                 if (failure!=null && new OcrFailure(failure).retryable() && item.getAttempts()<2) {
-                    mapper.retry(job.getId(),item.getScanId(),failure);
-                } else mapper.complete(job.getId(),item.getScanId(),"SKIPPED".equals(failure)?"SKIPPED":"FAILED","FAILED",null,failure);
-            } else if ("AUTH_REVOKED".equals(failure)) { mapper.cancel(job.getId()); mapper.cancelItems(job.getId()); }
-            mapper.release(job.getId(),token);
+                    requireWrite(mapper.retry(job.getId(),item.getScanId(),failure));
+                } else requireWrite(mapper.complete(job.getId(),item.getScanId(),"SKIPPED".equals(failure)?"SKIPPED":"FAILED","FAILED",null,failure));
+            } else if ("AUTH_REVOKED".equals(failure)) { requireWrite(mapper.cancel(job.getId())); mapper.cancelItems(job.getId()); }
+            requireWrite(mapper.release(job.getId(),token));
         });
     }
     private void saveThenClassify(Job job,String token,Item item,Fact fact) {
@@ -171,9 +195,12 @@ public class OcrJobService {
             requireJobOwnerWrite(job);
             if(!lockCurrentStage(job,token)) return false;
             if(!mapper.belongs(item.getScanId(),job.getArchiveId())) throw new OcrFailure("SOURCE_CHANGED");
-            Fact old=mapper.fact(item.getScanId());
+            Fact old=mapper.lockFact(item.getScanId());
             if(old==null || !Objects.equals(old.getResultVersion(),fact.getResultVersion())) {
-                mapper.archiveFact(item.getScanId(),UUID.randomUUID().toString());mapper.saveFact(fact);
+                if (old != null && old.getOcrText() != null) {
+                    requireWrite(mapper.archiveFact(item.getScanId(),UUID.randomUUID().toString()));
+                }
+                requireWrite(mapper.saveFact(fact));
             }
             // Keep PROCESSING until classification completes: a crash reuses this committed OCR version.
             return true;
@@ -184,17 +211,19 @@ public class OcrJobService {
                 boolean authorized=classificationAuthorization(job);
                 if(!lockCurrentStage(job,token)) return;
                 if(!validateClassificationInput(job,token,item,fact,authorized)) return;
-                mapper.complete(job.getId(),item.getScanId(),"LOW_CONFIDENCE".equals(fact.getStatus())?"LOW_CONFIDENCE":"NO_MATCH",fact.getStatus(),fact.getResultVersion(),null);
+                requireWrite(mapper.complete(job.getId(),item.getScanId(),"LOW_CONFIDENCE".equals(fact.getStatus())?"LOW_CONFIDENCE":"NO_MATCH",fact.getStatus(),fact.getResultVersion(),null));
                 classification.classify(job,item,fact);
-                mapper.release(job.getId(),token);
+                requireWrite(mapper.release(job.getId(),token));
             });
-        } catch(Exception failure) {
+        } catch (MissedWrite | org.springframework.dao.DataAccessException | org.springframework.transaction.TransactionException persistence) {
+            throw persistence;
+        } catch (Exception failure) {
             transactions.executeWithoutResult(tx->{
                 boolean authorized=classificationAuthorization(job);
                 if(!lockCurrentStage(job,token)) return;
                 if(!validateClassificationInput(job,token,item,fact,authorized)) return;
-                mapper.complete(job.getId(),item.getScanId(),"NO_MATCH",fact.getStatus(),fact.getResultVersion(),"CLASSIFICATION_FAILED");
-                mapper.release(job.getId(),token);
+                requireWrite(mapper.complete(job.getId(),item.getScanId(),"NO_MATCH",fact.getStatus(),fact.getResultVersion(),"CLASSIFICATION_FAILED"));
+                requireWrite(mapper.release(job.getId(),token));
             });
         }
     }
@@ -206,7 +235,7 @@ public class OcrJobService {
         if(current==null || !token.equals(current.getLeaseToken())) return false;
         if(current.isCancelRequested()) {
             mapper.cancelItems(job.getId());
-            mapper.release(job.getId(),token);
+            requireWrite(mapper.release(job.getId(),token));
             return false;
         }
         return mapper.alive(job.getId(),token);
@@ -228,8 +257,8 @@ public class OcrJobService {
             }
         }
         if (failure==null) return true;
-        mapper.complete(job.getId(),item.getScanId(),"FAILED","FAILED",null,failure);
-        mapper.release(job.getId(),token);
+        requireWrite(mapper.complete(job.getId(),item.getScanId(),"FAILED","FAILED",null,failure));
+        requireWrite(mapper.release(job.getId(),token));
         return false;
     }
     private void requireJobOwner(Job job) {

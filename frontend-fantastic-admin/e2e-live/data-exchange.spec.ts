@@ -3,7 +3,8 @@ import { Buffer } from 'node:buffer'
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
 
-const csv = 'bah,name,idcard,ruyuan,admissiontime,department,bingqu,chuangwei\r\nE2E-SYNTHETIC-0001,Synthetic Patient,,,,Synthetic Unit,,\r\n'
+const card = '000000000000073'
+const csv = `bah,name,idcard,ruyuan,admissiontime,department,bingqu,chuangwei\r\nE2E-SYNTHETIC-0001,Synthetic Patient,${card},,,Synthetic Unit,,\r\n`
 const apiPrefix = process.env.MRR_LIVE_API_PREFIX ?? '/proxy'
 
 async function login(page: Page, account: string) {
@@ -53,6 +54,54 @@ test('real login, invalid file, dry run, commit and query', async ({ page, reque
   const result = await after.json()
   expect(result.data.total).toBe(1)
   expect(result.data.list[0].bah).toBe('E2E-SYNTHETIC-0001')
+})
+
+test('导入后两条身份查询返回同一病案，档案令牌只允许原会话恢复', async ({ page, request, browser, baseURL }) => {
+  const editor = await login(page, 'e2e_editor')
+  const headers = { Authorization: `Bearer ${editor}` }
+  const data = { idCard: card }
+  const search = `${apiPrefix}/api/v1/search`
+  const patients = await (await request.post(`${search}/getBAHByID`, { headers, data })).json()
+  expect(patients.code).toBe(200)
+  expect(patients.data.map((row: { bah: string }) => row.bah)).toEqual(['E2E-SYNTHETIC-0001'])
+  const endpoint = `${search}/archive-cases`
+  const archive = await (await request.post(endpoint, { headers, data })).json()
+  expect(archive.code).toBe(200)
+  expect(archive.data.maskedIdCard).toBe('0000*******0073')
+  expect(archive.data.cases).toHaveLength(1)
+  expect(archive.data.cases[0].patientRecordId).toBe(patients.data[0].id)
+  expect(archive.data.cases[0].bah).toBe(patients.data[0].bah)
+  expect(JSON.stringify(archive.data.cases)).not.toContain(card)
+  const params = { id: archive.data.token }
+  const restored = await (await request.get(endpoint, { headers, params })).json()
+  expect(restored.code).toBe(200)
+  expect(restored.data.cases).toEqual(archive.data.cases)
+
+  const other = await browser.newContext({ baseURL })
+  try {
+    const reader = await login(await other.newPage(), 'e2e_reader')
+    const denied = await (await request.get(endpoint, {
+      headers: { Authorization: `Bearer ${reader}` },
+      params,
+    })).json()
+    expect(denied.code).toBe(403)
+    expect(denied.data?.cases).toBeUndefined()
+  }
+  finally { await other.close() }
+
+  // 只读账号在权限检查即被拒；另一个有查询权的会话才能验证令牌绑定。
+  const second = await browser.newContext({ baseURL })
+  try {
+    const next = await login(await second.newPage(), 'e2e_editor')
+    expect(next !== editor).toBe(true)
+    const auth = { Authorization: `Bearer ${next}` }
+    const fresh = await (await request.post(endpoint, { headers: auth, data })).json()
+    expect(fresh.code).toBe(200)
+    const denied = await (await request.get(endpoint, { headers: auth, params })).json()
+    expect(denied.code).toBe(400)
+    expect(denied.data?.cases).toBeUndefined()
+  }
+  finally { await second.close() }
 })
 
 test('real read-only account receives 403 on write', async ({ page, request }) => {

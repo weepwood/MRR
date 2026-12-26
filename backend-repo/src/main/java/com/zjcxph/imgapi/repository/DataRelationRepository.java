@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.repository;
 
+import com.zjcxph.imgapi.utils.EncounterReadIdentity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -271,6 +272,12 @@ public class DataRelationRepository {
         return rows.isEmpty() ? null : rows.getFirst();
     }
 
+    // Low BAH may also be stored without a shelf number. A high BAH alone cannot identify a stay.
+    private static boolean implicitShelfAllowed(String bah, String sjh) {
+        var identity = EncounterReadIdentity.read(bah, sjh);
+        return identity != null && !identity.high();
+    }
+
     public List<Map<String, Object>> relatedStatistics(long archiveId, String bah, String sjh) {
         return jdbcTemplate.queryForList("""
                 WITH input AS (
@@ -289,13 +296,13 @@ public class DataRelationRepository {
                         s.archive_id IS NULL
                         AND (
                             (i.sjh IS NOT NULL AND app.numeric_code_key(s.sjh) = app.numeric_code_key(i.sjh))
-                            OR (i.sjh IS NULL AND i.bah IS NOT NULL
+                            OR ((i.sjh IS NULL OR (? AND NULLIF(BTRIM(s.sjh), '') IS NULL)) AND i.bah IS NOT NULL
                                 AND app.numeric_code_key(s.bah) = app.numeric_code_key(i.bah))
                         )
                    )
                 ORDER BY CASE WHEN s.archive_id = ? THEN 0 ELSE 1 END, s.id DESC
                 LIMIT ?
-                """, bah, sjh, archiveId, archiveId, archiveId, DETAIL_SAMPLE_LIMIT + 1);
+                """, bah, sjh, archiveId, archiveId, implicitShelfAllowed(bah, sjh), archiveId, DETAIL_SAMPLE_LIMIT + 1);
     }
 
     /** One statement snapshot; linked rows have their own bound and cannot be displaced by samples. */
@@ -304,8 +311,8 @@ public class DataRelationRepository {
                 WITH target AS (
                     SELECT id, bah, sjh FROM app.mr_archive WHERE id = ?
                 ), linked AS (
-                    SELECT p.id, p.archive_id::text AS "archiveId", p.idcard, p.bah, p.sjh,
-                           p.admissiontime, p.department, p.name, p.ruyuan, p.bingqu, p.chuangwei,
+                    SELECT p.id, p.archive_id::text AS "archiveId", p.bah, p.sjh,
+                           p.department, p.name, p.ruyuan,
                            EXISTS (
                                SELECT 1 FROM app.resolve_archive_identity_v1(p.bah,p.sjh) source
                                JOIN app.resolve_archive_identity_v1(t.bah,t.sjh) master USING (archive_id)
@@ -315,8 +322,8 @@ public class DataRelationRepository {
                     FROM app.mr_patient p JOIN target t ON p.archive_id = t.id
                     ORDER BY p.id LIMIT 2
                 ), candidates AS (
-                    SELECT p.id, p.archive_id::text AS "archiveId", p.idcard, p.bah, p.sjh,
-                           p.admissiontime, p.department, p.name, p.ruyuan, p.bingqu, p.chuangwei,
+                    SELECT p.id, p.archive_id::text AS "archiveId", p.bah, p.sjh,
+                           NULL AS department, NULL AS name, NULL::date AS ruyuan,
                            NULL::boolean AS "identityMatch",
                            CASE WHEN BTRIM(COALESCE(p.bah, '')) = BTRIM(t.bah)
                                 THEN 'LEGACY_BAH_EXACT' ELSE 'LEGACY_BAH_FORMAT' END AS "relationMode"
@@ -349,14 +356,14 @@ public class DataRelationRepository {
                         b.archive_id IS NULL
                         AND (
                             (i.sjh IS NOT NULL AND app.numeric_code_key(b.sjh) = app.numeric_code_key(i.sjh))
-                            OR (i.sjh IS NULL AND i.bah IS NOT NULL
+                            OR ((i.sjh IS NULL OR (? AND NULLIF(BTRIM(b.sjh), '') IS NULL)) AND i.bah IS NOT NULL
                                 AND app.numeric_code_key(b.bah) = app.numeric_code_key(i.bah))
                         )
                    )
                 ORDER BY CASE WHEN b.archive_id = ? THEN 0 ELSE 1 END,
                          b.updated_at DESC, b.id DESC
                 LIMIT ?
-                """, bah, sjh, archiveId, archiveId, archiveId, DETAIL_SAMPLE_LIMIT + 1);
+                """, bah, sjh, archiveId, archiveId, implicitShelfAllowed(bah, sjh), archiveId, DETAIL_SAMPLE_LIMIT + 1);
     }
 
     public Map<String, Object> scanSummary(long archiveId, String bah, String sjh) {
@@ -393,10 +400,10 @@ public class DataRelationRepository {
                   AND s.uploadflag <> 0
                   AND (
                         (i.sjh IS NOT NULL AND BTRIM(COALESCE(s.sjh, '')) = i.sjh)
-                        OR (i.sjh IS NULL AND i.bah IS NOT NULL
+                        OR ((i.sjh IS NULL OR (? AND NULLIF(BTRIM(s.sjh), '') IS NULL)) AND i.bah IS NOT NULL
                             AND BTRIM(COALESCE(s.bah, '')) = i.bah)
                   )
-                """, Long.class, bah, sjh);
+                """, Long.class, bah, sjh, implicitShelfAllowed(bah, sjh));
         summary.put("unlinked_candidate_count", unlinkedCandidates == null ? 0L : unlinkedCandidates);
         return summary;
     }

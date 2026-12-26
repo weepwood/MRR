@@ -57,6 +57,37 @@ test('修复工单必须显式确认，审批执行复验和审计按服务器�
   await page.screenshot({ path: test.info().outputPath('repair-workbench.png'), fullPage: true })
 })
 
+test('审批人冲突时暂停执行，重新核对完整审计后恢复', async ({ page }) => {
+  let consistent = false
+  const row = { id: 901, issueId: 2, scanId: 3, targetArchiveId: 2, status: 'APPROVED', proposedBy: 11, approvedBy: 12 }
+  await page.route('**/api/v1/system/data-quality/repair-orders**', async (route) => {
+    const data = route.request().url().includes('/events')
+      ? ['PROPOSED', 'APPROVED'].map((action, i) => ({
+          id: i + 1,
+          orderId: row.id,
+          actorId: i === 0 ? 11 : consistent ? 12 : 99,
+          action,
+          beforeArchiveId: null,
+          afterArchiveId: null,
+          createdAt: '2026-07-21T00:00:00Z',
+        }))
+      : { enabled: true, actorId: 12, orders: [row] }
+    await route.fulfill({ json: { code: 200, data } })
+  })
+  await page.goto('/data-relations')
+  await page.getByRole('tab', { name: '修复工单', exact: true }).click()
+  const pane = page.getByRole('tabpanel').filter({ visible: true })
+  const audit = pane.getByRole('button', { name: '审计', exact: true })
+  await audit.click()
+  await expect(pane.getByText(/审计证据不完整或冲突/)).toBeVisible()
+  await expect(pane.getByRole('button', { name: '确认执行' })).toHaveCount(0)
+  consistent = true
+  await pane.getByRole('button', { name: '刷新工单' }).click()
+  await audit.click()
+  await expect(pane.getByText('已审批 · 操作者 #12')).toBeVisible()
+  await expect(pane.getByRole('button', { name: '确认执行' })).toBeVisible()
+})
+
 test('第二页取消后单独核实工单，保留首页分页游标并展示事件编号', async ({ page }) => {
   const row = { id: 2, issueId: 1, scanId: 3, targetArchiveId: 4, proposedBy: 12, approvedBy: null, status: 'PROPOSED' }
   const latest = Array.from({ length: 50 }, (_, index) => ({ ...row, id: 52 - index, status: 'CANCELLED' }))
@@ -485,4 +516,38 @@ test('普查工单只读追溯绑定来源，不将最新复核作为原审批�
   await dialog.getByRole('button', { name: '关闭', exact: true }).last().click()
   await expect(dialog).toBeHidden()
   expect(writes).toBe(0)
+})
+
+test('换到第二张工单后第一张审计迟到的 403 仍撤下列表和写入操作', async ({ page }) => {
+  const orders = [902, 901].map(id => ({ id, issueId: id, scanId: id, targetArchiveId: 2, status: 'PROPOSED', proposedBy: 11, approvedBy: null }))
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const root = '**/api/v1/system/data-quality/repair-orders'
+  await page.route(`${root}**`, async (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path.endsWith('/902/events')) {
+      await gate
+      return route.fulfill({ status: 403, json: { code: 403, message: 'synthetic denial' } })
+    }
+    const data = path.endsWith('/901/events')
+      ? [{ id: 17, orderId: 901, actorId: 11, action: 'PROPOSED', beforeArchiveId: null, afterArchiveId: null, createdAt: '2026-12-25T09:00:00Z' }]
+      : { enabled: true, actorId: 12, orders }
+    return route.fulfill({ json: { code: 200, data } })
+  })
+  await page.goto('/data-relations')
+  await page.getByRole('tab', { name: '修复工单', exact: true }).click()
+  const pane = page.getByRole('tabpanel').filter({ visible: true })
+  const audit = pane.getByRole('button', { name: '审计', exact: true })
+  try {
+    await expect(audit).toHaveCount(2)
+    await Promise.all([page.waitForRequest(req => new URL(req.url()).pathname.endsWith('/902/events')), audit.first().click()])
+    await audit.last().click()
+    await expect(pane.getByRole('region', { name: '工单事务审计' })).toContainText('事件 #17')
+    await expect(pane.getByRole('button', { name: '审批通过', exact: true }).last()).toBeEnabled()
+  }
+  finally { release() }
+  await expect(pane).toContainText('工单读取或操作失败')
+  await expect(audit).toHaveCount(0)
+  await expect(pane.getByRole('button', { name: '审批通过', exact: true })).toHaveCount(0)
+  await expect(pane.getByRole('region', { name: '工单事务审计' })).toHaveCount(0)
 })

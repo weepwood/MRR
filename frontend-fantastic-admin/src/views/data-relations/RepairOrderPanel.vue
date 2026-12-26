@@ -10,9 +10,9 @@ import { actionDialog, ActionDialogCancelled } from '@/ui/components/ActionDialo
 import { formatDateTime } from '@/utils/display-format'
 import { isPositiveBigintId } from '@/utils/positive-bigint-id'
 import { hasPermission } from '@/utils/session'
-import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 import CensusReviewDialog from './components/CensusReviewDialog.vue'
+import { captureDenialHandler } from './session-denial'
 
 const props = defineProps<{ archiveId?: number, issueId?: number, deterministic?: boolean }>()
 const session = useUserStore()
@@ -60,7 +60,7 @@ const more = ref(false)
 function openOrigin() {
   if (!busy.value && originTarget.value) { originOpen.value = true }
 }
-function denyOrigin() {
+function denyAccess() {
   clear()
   failed.value = true
 }
@@ -116,6 +116,60 @@ const receipt = ref<WriteReceipt>()
 const auditMismatch = computed(() => !auditBusy.value && !auditFailed.value && !auditMore.value
   && events.value.length > 0 && events.value.at(-1)?.action !== selected.value?.status)
 
+// 一张工单只有一条审批链。重开产生新单，原单止于 SUPERSEDED。
+function consistentHistory(row: RepairOrder, history: RepairEvent[]) {
+  let previous = ''
+  let approved = false
+  for (const event of history) {
+    const approver = event.actorId === row.approvedBy
+    switch (event.action) {
+      case 'PROPOSED':
+        if (previous || event.actorId !== row.proposedBy) { return false }
+        break
+      case 'APPROVED':
+        if (previous !== 'PROPOSED' || !approver || event.actorId === row.proposedBy) { return false }
+        approved = true
+        break
+      case 'APPLIED':
+        if (previous !== 'APPROVED' || !approver) { return false }
+        break
+      case 'VERIFIED':
+        if (previous !== 'APPLIED' || (row.entityType === 'mr_patient' && approver)) { return false }
+        break
+      case 'COMPENSATED':
+        if (!['APPLIED', 'VERIFIED'].includes(previous) || !approver) { return false }
+        break
+      case 'CANCELLED':
+        if (!['PROPOSED', 'APPROVED'].includes(previous) || (!approver && event.actorId !== row.proposedBy)) { return false }
+        break
+      case 'SUPERSEDED':
+        if (previous !== 'VERIFIED') { return false }
+        break
+      default: return false
+    }
+    previous = event.action
+  }
+  return history.length > 0 && previous === row.status && approved === (row.approvedBy != null)
+}
+
+const evidenceConflict = computed(() => {
+  const row = selected.value
+  if (!row || auditBusy.value || auditFailed.value || auditMore.value) { return false }
+  const write = receipt.value
+  return !consistentHistory(row, events.value) || (!!write && !events.value.some(event =>
+    event.action === write.order.status && event.actorId === write.actorId))
+})
+const auditBlocked = computed(() => auditBusy.value || auditFailed.value || auditMore.value || evidenceConflict.value)
+
+function validOrder(row: RepairOrder | undefined): row is RepairOrder {
+  if (!row || !Number.isSafeInteger(row.id) || row.id <= 0 || !Number.isSafeInteger(row.targetArchiveId) || row.targetArchiveId <= 0
+    || (props.archiveId !== undefined && row.targetArchiveId !== props.archiveId)
+    || typeof row.status !== 'string' || !Object.hasOwn(labels, row.status)
+    || !Number.isSafeInteger(row.proposedBy) || row.proposedBy <= 0) { return false }
+  if (row.approvedBy == null) { return row.status === 'PROPOSED' || row.status === 'CANCELLED' }
+  return row.status !== 'PROPOSED' && Number.isSafeInteger(row.approvedBy) && row.approvedBy > 0 && row.approvedBy !== row.proposedBy
+}
+
 function sameOrder(left: RepairOrder, right: RepairOrder) {
   return left.id === right.id && left.targetArchiveId === right.targetArchiveId && left.issueId === right.issueId
     && left.scanId === right.scanId && left.entityType === right.entityType && left.entityId === right.entityId
@@ -146,7 +200,8 @@ function clearAudit() {
   auditAppend = false
 }
 const recurrence = computed(() => orders.value.find(row => isLegacyRepair(row) && row.status === 'VERIFIED' && row.issueId != null && row.issueId !== props.issueId))
-const canPropose = computed(() => authorized.value && enabled.value && props.deterministic && props.issueId && !orders.value.some(row =>
+const canPropose = computed(() => authorized.value && enabled.value && props.deterministic && props.issueId
+  && !(recurrence.value && selected.value?.id === recurrence.value.id && auditBlocked.value) && !orders.value.some(row =>
   !['CANCELLED', 'COMPENSATED', 'SUPERSEDED'].includes(row.status) && row.id !== recurrence.value?.id))
 
 function isLegacyRepair(row: RepairOrder) {
@@ -167,8 +222,17 @@ function orderStatusLabel(row: RepairOrder) {
 }
 
 function actions(row: RepairOrder): RepairAction[] {
-  if (!authorized.value || !enabled.value || !actor.value || !isLegacyRepair(row) || (selected.value?.id === row.id && auditMismatch.value)) {
+  if (!authorized.value || !enabled.value || !actor.value || !isLegacyRepair(row)) {
     return []
+  }
+  if (selected.value?.id === row.id && auditBlocked.value) {
+    // 旧版工单可能缺少早期事件。仅允许责任人关闭未执行的旧单。
+    const legacyGap = evidenceConflict.value && (events.value.length === 0
+      || (events.value.length === 1 && events.value[0].action === 'PROPOSED' && events.value[0].actorId === row.proposedBy))
+    return legacyGap && ['PROPOSED', 'APPROVED'].includes(row.status)
+      && (row.proposedBy === actor.value || row.approvedBy === actor.value)
+      ? ['cancel']
+      : []
   }
   if (blocks.value[row.id] && ['PROPOSED', 'APPROVED'].includes(row.status)) {
     return row.proposedBy === actor.value || row.approvedBy === actor.value ? ['cancel'] : []
@@ -205,6 +269,7 @@ async function load(append = false, focus?: number, write?: WriteReceipt) {
   if (!authorized.value || busy.value) {
     return
   }
+  const handleDenial = captureDenialHandler(denyAccess)
   const current = ++generation
   busy.value = true
   failed.value = false
@@ -232,7 +297,7 @@ async function load(append = false, focus?: number, write?: WriteReceipt) {
     }
     let cursor = before
     for (const row of data.orders) {
-      if (!Number.isSafeInteger(row.id) || row.id <= 0 || !Number.isSafeInteger(row.targetArchiveId) || row.targetArchiveId <= 0 || (cursor !== undefined && row.id >= cursor)) {
+      if (!validOrder(row) || (cursor !== undefined && row.id >= cursor)) {
         throw new Error('Invalid repair cursor')
       }
       cursor = row.id
@@ -247,15 +312,14 @@ async function load(append = false, focus?: number, write?: WriteReceipt) {
       // The updated order may be outside the first page. Keep its detail separate from the cursor.
       const row = orders.value.find(item => item.id === focus) ?? (await getRepairOrder(focus)).data
       if (current !== generation) { return }
-      if (row?.id !== focus || (write && !sameOrder(write.order, row)) || (props.archiveId !== undefined && row.targetArchiveId !== props.archiveId)) {
+      if (!validOrder(row) || row.id !== focus || (write && !sameOrder(write.order, row))) {
         throw new Error('Invalid repair detail')
       }
       void readEvents(row)
     }
   }
   catch (error) {
-    if (current === generation) {
-      if (isSessionAccessDenied(error)) { clear() }
+    if (!handleDenial(error) && current === generation) {
       failed.value = true
       enabled.value = false
     }
@@ -271,6 +335,7 @@ async function readEvents(row: RepairOrder, append = false) {
   if (!authorized.value) { return }
   if (append && (auditBusy.value || selected.value?.id !== row.id || !auditMore.value)) { return }
   if (receipt.value?.order.id !== row.id) { receipt.value = undefined }
+  const handleDenial = captureDenialHandler(denyAccess)
   const current = ++auditGeneration
   const after = append ? events.value.at(-1)?.id ?? 0 : 0
   if (!append) {
@@ -295,13 +360,7 @@ async function readEvents(row: RepairOrder, append = false) {
     auditMore.value = data.length === 100
   }
   catch (error) {
-    if (current === auditGeneration) {
-      if (isSessionAccessDenied(error)) {
-        clear()
-        failed.value = true
-      }
-      else { auditFailed.value = true }
-    }
+    if (!handleDenial(error) && current === auditGeneration) { auditFailed.value = true }
   }
   finally {
     if (current === auditGeneration) { auditBusy.value = false }
@@ -338,6 +397,7 @@ async function change(action: RepairAction | 'propose', row?: RepairOrder) {
   if (busy.value || !allowed()) {
     return
   }
+  const handleDenial = captureDenialHandler(denyAccess)
   const current = ++generation
   const issue = props.issueId
   busy.value = true
@@ -362,8 +422,10 @@ async function change(action: RepairAction | 'propose', row?: RepairOrder) {
       return
     }
     const updated = result.data
-    if (!updated || !Number.isSafeInteger(updated.id) || updated.id <= 0 || updated.status !== expectedStatus[action]
-      || (action === 'propose' ? updated.issueId !== issue : !row || !sameOrder(updated, row))) {
+    if (!validOrder(updated) || updated.status !== expectedStatus[action]
+      || (action === 'propose'
+        ? updated.issueId !== issue || updated.proposedBy !== actor.value || updated.approvedBy != null
+        : !row || !sameOrder(updated, row) || updated.approvedBy !== (action === 'approve' ? actor.value : row.approvedBy))) {
       throw new Error('Unexpected repair transition')
     }
     busy.value = false
@@ -375,8 +437,7 @@ async function change(action: RepairAction | 'propose', row?: RepairOrder) {
     })
   }
   catch (error) {
-    if (current === generation) {
-      if (isSessionAccessDenied(error)) { clear() }
+    if (!handleDenial(error) && current === generation) {
       failed.value = true
       enabled.value = false
     }
@@ -477,6 +538,9 @@ onBeforeUnmount(clear)
       <p v-if="auditMismatch" role="alert">
         工单状态与最后事件不一致，请刷新并核实操作结果。
       </p>
+      <p v-else-if="evidenceConflict" role="alert">
+        审计证据不完整或冲突，请刷新核对事件顺序、责任人及写入回执。缺少历史记录的未执行工单仅限责任人取消。
+      </p>
       <p v-if="selected.status === 'APPLIED'" role="status">
         待复验。关联已写入，请{{ selected.entityType === 'mr_patient' ? '通过患者专用流程' : '使用复验操作' }}核对当前记录与审批依据。
       </p>
@@ -507,7 +571,7 @@ onBeforeUnmount(clear)
         前序工单 #{{ selected.reopenedFrom }} · 新工单独立审批
       </p>
       <p>提交人 #{{ selected.proposedBy }} · 审批人 {{ selected.approvedBy ? `#${selected.approvedBy}` : '未审批' }}</p>
-      <section v-if="latestRelationEvent" class="repair-evidence" aria-label="最近已加载关联证据">
+      <section v-if="latestRelationEvent && !auditBlocked" class="repair-evidence" aria-label="最近已加载关联证据">
         <div class="repair-audit-heading">
           <strong>{{ evidenceLabel(latestRelationEvent) }}</strong>
           <span class="repair-audit-note">{{ formatDateTime(latestRelationEvent.createdAt) }}</span>
@@ -558,7 +622,7 @@ onBeforeUnmount(clear)
       :bound-event-id="selected.censusReviewEventId ?? undefined"
       :read-only="true"
       @close="originOpen = false"
-      @denied="denyOrigin"
+      @denied="denyAccess"
     />
   </MrrSectionCard>
 </template>

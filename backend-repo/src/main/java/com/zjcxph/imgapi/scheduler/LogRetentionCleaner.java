@@ -166,14 +166,12 @@ public class LogRetentionCleaner {
             // 分批删除过期日志，避免长时间锁表
             while (batches < maxBatches) {
                 // 各批独立提交。策略变更或读取失败时只报告已确认结果，下一次由新策略重新计算。
-                if (batches > 0) {
-                    checkingPolicy = true;
-                    if (enabled != isCleanupEnabled() || retentionDays != retentionDays()
-                            || batchSize != batchSize() || maxBatches != maxBatchesPerRun()) {
-                        throw new IllegalStateException("Retention policy changed");
-                    }
-                    checkingPolicy = false;
+                checkingPolicy = true;
+                if (enabled != isCleanupEnabled() || retentionDays != retentionDays()
+                        || batchSize != batchSize() || maxBatches != maxBatchesPerRun()) {
+                    throw new IllegalStateException("Retention policy changed");
                 }
+                checkingPolicy = false;
                 deletionInFlight = true;
                 int deleted = logMapper.deleteOlderThan(cutoff, batchSize);
                 if (deleted < 0 || deleted > batchSize) {
@@ -189,6 +187,7 @@ public class LogRetentionCleaner {
 
             // 统计剩余过期记录数并填充执行结果
             int remaining = logMapper.countOlderThan(cutoff);
+            if (remaining < 0) throw new IllegalStateException("Invalid retention count");
             result.setDeleted(totalDeleted);
             result.setRemainingOlderThanCutoff(remaining);
             result.setRemainingCountKnown(true);
@@ -209,6 +208,9 @@ public class LogRetentionCleaner {
             }
 
             // 如果还有剩余过期记录但已达到最大批次数，记录警告信息
+            if (remaining > 0 && batches < maxBatches) {
+                result.setMessage("expired logs remain; verify concurrent writes before the next run");
+            }
             if (remaining > 0 && batches >= maxBatches) {
                 result.setMessage(result.getMessage() + ", more expired logs remain for the next run");
                 logger.warn(

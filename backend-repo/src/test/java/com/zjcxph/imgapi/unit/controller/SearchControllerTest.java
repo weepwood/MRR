@@ -1,6 +1,9 @@
 package com.zjcxph.imgapi.unit.controller;
 
 import com.zjcxph.imgapi.common.Result;
+import com.zjcxph.imgapi.common.AuthSession;
+import com.zjcxph.imgapi.dto.req.IdCardQueryRequest;
+import com.zjcxph.imgapi.utils.AuthContext;
 import com.zjcxph.imgapi.controller.SearchController;
 import com.zjcxph.imgapi.utils.AESUtil;
 import com.zjcxph.imgapi.dto.req.IdCardQueryRequest;
@@ -186,6 +189,33 @@ class SearchControllerTest {
         for (String id : List.of("000000000000000", "00000000000000000x")) {
             assertThat(controller.getBAHByiDCard(id).getCode()).isEqualTo(200);
             org.mockito.Mockito.verify(searchService).getBAHByID(id);
+        }
+    }
+
+    @Test
+    void archiveLookupRequiresSessionForBothIssueAndRestore() {
+        var request = new IdCardQueryRequest();
+        request.setIdCard("0".repeat(15));
+        var actor = new AuthSession();
+        actor.setId(123L);
+        AuthContext.clear();
+        try {
+            assertThat(controller.getArchiveCasesByIdCard(request).getCode()).isEqualTo(401);
+            assertThat(controller.getArchiveCasesByToken("synthetic").getCode()).isEqualTo(401);
+            AuthContext.setCurrentUser(actor);
+            assertThat(controller.getArchiveCasesByIdCard(request).getCode()).isEqualTo(401);
+            assertThat(controller.getArchiveCasesByToken("synthetic").getCode()).isEqualTo(401);
+            verifyNoInteractions(searchService);
+
+            AuthContext.setCurrentUser(actor, "synthetic-session-a");
+            String token = controller.getArchiveCasesByIdCard(request).getData().getToken();
+            assertThat(controller.getArchiveCasesByToken(token).getCode()).isEqualTo(200);
+            AuthContext.setCurrentUser(actor, "synthetic-session-b");
+            assertThat(controller.getArchiveCasesByToken(token).getCode()).isEqualTo(400);
+            org.mockito.Mockito.verify(searchService, org.mockito.Mockito.times(2)).getArchiveCasesByID(request.getIdCard());
+            org.mockito.Mockito.verifyNoMoreInteractions(searchService);
+        } finally {
+            AuthContext.clear();
         }
     }
 }

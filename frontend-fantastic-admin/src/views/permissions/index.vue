@@ -167,7 +167,9 @@ function startEdit(role: AuthRole) {
 }
 
 function focusPermissionSearch() {
-  editorBody.value?.querySelector<HTMLInputElement>('.editor-tools input')?.focus({ preventScroll: true })
+  const body = editorBody.value
+  if (!body || body.contains(document.activeElement)) { return }
+  body.querySelector<HTMLInputElement>('.editor-tools input')?.focus({ preventScroll: true })
 }
 
 function restoreEditFocus() {

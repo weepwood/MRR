@@ -257,6 +257,9 @@ describe('日志管理', () => {
   it.each([
     ['APPLIED #123', '执行关联 · 事件 #123'],
     ['SUPERSEDED #9007199254740993, PROPOSED #9007199254740994', '旧单被替代 · 事件 #9007199254740993；提交工单 · 事件 #9007199254740994'],
+    ['SUPERSEDED #42, PROPOSED #42', '工单事件格式异常'],
+    ['APPLIED #42, VERIFIED #43', '工单事件格式异常'],
+    ['PROPOSED #42, SUPERSEDED #43', '工单事件格式异常'],
     ['VERIFIED #42, synthetic-sensitive', '工单事件格式异常'],
     ['VERIFIED #9223372036854775808', '工单事件格式异常'],
   ])('按请求展示事务事件，不推断人工原因 %s', async (description, expected) => {

@@ -46,6 +46,40 @@ class SearchServiceImplTest {
     }
 
     @Test
+    void invalidCardNeverLoadsArchiveSources() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> searchService.getArchiveCasesByID("invalid"))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class)
+                .hasMessage("身份证号格式不正确");
+        org.mockito.Mockito.verifyNoInteractions(searchMapper);
+    }
+
+    @Test
+    void internalCardIsExcludedFromArchiveSerialization() {
+        var row = new com.zjcxph.imgapi.entity.PatientArchiveSource();
+        String id = "0".repeat(15);
+        row.setIdCard(id);
+        when(searchMapper.findArchiveSourcesByIdCard(id)).thenReturn(List.of(row));
+        var json = tools.jackson.databind.json.JsonMapper.builder().build();
+        assertThat(json.writeValueAsString(row)).doesNotContain(id, "idCard");
+        assertThat(json.writeValueAsString(searchService.getArchiveCasesByID(id))).doesNotContain(id, "idCard");
+    }
+
+    @Test
+    void archiveCasesRejectMixedAndUnconfirmedCardsBeforeMapping() {
+        String id = "0".repeat(15);
+        var match = new com.zjcxph.imgapi.entity.PatientArchiveSource();
+        match.setIdCard(id);
+        var other = new com.zjcxph.imgapi.entity.PatientArchiveSource();
+        when(searchMapper.findArchiveSourcesByIdCard(id)).thenReturn(List.of(match, other));
+        for (String returned : new String[]{null, "1".repeat(15)}) {
+            other.setIdCard(returned);
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> searchService.getArchiveCasesByID(id))
+                    .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class)
+                    .hasMessage("患者查询结果不一致，请重新核实");
+        }
+    }
+
+    @Test
     @DisplayName("身份证档案查询 — 仅精确外键返回可定位的高位住院")
     void getArchiveCasesByID_includesWardFields() {
         var patient = new com.zjcxph.imgapi.entity.PatientArchiveSource();
@@ -72,6 +106,7 @@ class SearchServiceImplTest {
         conflict.setArchiveId(43L);
         conflict.setMasterBah("10000001");
         conflict.setMasterSjh("20000004");
+        List.of(patient,unlinked,low,conflict).forEach(row -> row.setIdCard("110101199001011234"));
         when(searchMapper.findArchiveSourcesByIdCard("110101199001011234"))
                 .thenReturn(List.of(patient,unlinked,low,conflict));
         var result=searchService.getArchiveCasesByID("110101199001011234");
@@ -92,5 +127,28 @@ class SearchServiceImplTest {
     void getBAHByID_notFound() {
         when(searchMapper.findBAHByIDCard("000000000000000000")).thenReturn(List.of());
         assertThat(searchService.getBAHByID("000000000000000000")).isEmpty();
+    }
+
+    @Test
+    void rejectsMixedExactResultsWithoutReturningPartialRecords() {
+        var id = "0".repeat(15);
+        var match = new Patient();
+        match.setIdCard(id);
+        var other = new Patient();
+        other.setIdCard("1".repeat(15));
+        when(searchMapper.findBAHByIDCard(id)).thenReturn(List.of(match, other));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> searchService.getBAHByID(id))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class)
+                .hasMessageNotContaining(id).hasMessageNotContaining(other.getIdCard());
+    }
+
+    @Test
+    void queryDiagnosticsOmitInputsTokensAndCaseDetails() {
+        var request = new com.zjcxph.imgapi.dto.req.IdCardQueryRequest();
+        request.setIdCard("0".repeat(15));
+        var row = new IdCardArchiveSearchResponse.ArchiveCase(1,"synthetic-code",null,"synthetic-name",
+                null,null,null,null,null);
+        var response = new IdCardArchiveSearchResponse("synthetic-token","synthetic-mask",List.of(row));
+        assertThat(request.toString() + response + row).doesNotContain(request.getIdCard(),"synthetic-");
     }
 }

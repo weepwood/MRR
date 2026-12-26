@@ -36,6 +36,8 @@ test('监控仅在可见的活动路由轮询，返回后尊重手动暂停', as
   await page.goto('/monitoring')
   const status = page.locator('.mrr-page-header__description').filter({ hasText: '上次完整刷新' })
   await expect(status).toContainText(/上次完整刷新 \d/)
+  // 数据先于首屏揭示完成时，冻结时钟会同时冻结移除启动遮罩所需的动画帧。
+  await expect(page.locator('[data-app-loading]')).toHaveCount(0)
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000))
   expect(reads).toBe(1)
   const availability = page.getByRole('region', { name: '服务可用性状态' })

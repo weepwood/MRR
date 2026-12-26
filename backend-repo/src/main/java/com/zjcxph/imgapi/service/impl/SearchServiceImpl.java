@@ -7,6 +7,7 @@ import com.zjcxph.imgapi.entity.PatientReadObservation;
 import com.zjcxph.imgapi.entity.Patient;
 import com.zjcxph.imgapi.mapper.SearchMapper;
 import com.zjcxph.imgapi.service.SearchService;
+import com.zjcxph.imgapi.service.ExactPatientLookup;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
 import com.zjcxph.imgapi.utils.EncounterReadIdentity;
 import org.springframework.stereotype.Service;
@@ -24,12 +25,12 @@ public class SearchServiceImpl implements SearchService {
 
     @Override
     public List<Patient> getBAHByID(String id) {
-        return searchMapper.findBAHByIDCard(id);
+        return ExactPatientLookup.find(searchMapper, id);
     }
 
     @Override
     public List<IdCardArchiveSearchResponse.ArchiveCase> getArchiveCasesByID(String idCard) {
-        return searchMapper.findArchiveSourcesByIdCard(idCard).stream().map(patient -> {
+        return ExactPatientLookup.findArchiveSources(searchMapper, idCard).stream().map(patient -> {
             String bah = MedicalRecordCodeUtils.normalizeOrEmpty(patient.getBah());
             var sourceIdentity = EncounterReadIdentity.read(patient.getBah(), patient.getSjh());
             boolean linked = hasConsistentLink(patient);

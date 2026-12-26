@@ -114,7 +114,17 @@ test.describe('触控长按', () => {
     await records.scrollIntoViewIfNeeded()
     const client = await context.newCDPSession(page)
     const point = async (id: typeof records) => {
-      const rect = (await id.locator('.dashboard-widget__icon').boundingBox())!
+      const icon = id.locator('.dashboard-widget__icon')
+      // CDP 直接使用屏幕坐标，先确认入场及重排结束，触点仍命中目标卡片。
+      await expect.poll(() => icon.evaluate((el) => {
+        for (let node: Element | null = el; node; node = node.parentElement) {
+          if (node.getAnimations().some(a => a.pending || a.playState === 'running')) { return false }
+        }
+        const rect = el.getBoundingClientRect()
+        const hit = document.elementFromPoint(Math.round(rect.x + 15), Math.round(rect.y + 15))
+        return !!hit && el.closest('[data-widget-id]')?.contains(hit)
+      })).toBe(true)
+      const rect = (await icon.boundingBox())!
       return { x: Math.round(rect.x + 15), y: Math.round(rect.y + 15) }
     }
     const start = await point(records)

@@ -3,6 +3,18 @@ import { downloadArchiveExportJob } from '@/api/modules/archive-export'
 import { ArchiveExportBudgetError, ArchiveExportIntegrityError, requireArchiveExportSize } from '@/utils/archive-export-budget'
 import { downloadBlob } from '@/utils/file-download'
 import { isRequestCanceled } from '@/utils/request-retry'
+import { isSessionAccessDenied } from '@/utils/session-access-denied'
+
+export class ArchiveFileRecoveryError extends Error {
+  readonly accessDenied: boolean
+
+  constructor(accessDenied: boolean) {
+    super(accessDenied
+      ? '导出访问已被拒绝，原文件恢复失败，请检查所选文件并重新确认权限'
+      : '断点下载中断且原文件恢复失败，请检查所选文件后重试')
+    this.accessDenied = accessDenied
+  }
+}
 
 // Prefix comparison reads two buffers. Keep that budget small and coalesce only new data.
 const PREFIX_CHUNK_BYTES = 8 * 1024 * 1024
@@ -204,7 +216,7 @@ export async function downloadExportJobWithResume(job: ArchiveExportJob, isCurre
     // 普通网络错误也可能在操作失效后返回；恢复等待期间同样可能切页。
     assertCurrent(isCurrent)
     if (!restored) {
-      throw new Error('断点下载中断且原文件恢复失败，请检查所选文件后重试')
+      throw new ArchiveFileRecoveryError(isSessionAccessDenied(error))
     }
     // A dropped response can already have consumed a full request on the server.
     if (rangeRequested) { throw error }

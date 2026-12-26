@@ -92,6 +92,8 @@ describe('useArchivePrint', () => {
   it('服务端规划为 BACKEND_JOB 时始终创建固定选中影像任务', async () => {
     api.getSelectedImagesPdfExportPlan.mockResolvedValue({
       data: {
+        format: 'PDF',
+        selectedCount: 2,
         executionMode: 'BACKEND_JOB',
         wholeArchive: false,
       },
@@ -132,7 +134,7 @@ describe('useArchivePrint', () => {
 
   it('选中数量等于当前全部图片时仍提交固定 IDs', async () => {
     api.getSelectedImagesPdfExportPlan.mockResolvedValue({
-      data: { executionMode: 'BACKEND_STREAM', wholeArchive: false },
+      data: { format: 'PDF', selectedCount: 2, executionMode: 'BACKEND_STREAM', wholeArchive: false },
     })
     api.downloadSelectedImagesPdf.mockResolvedValue(new Blob(['pdf']))
     const images: GalleryImage[] = [
@@ -150,6 +152,8 @@ describe('useArchivePrint', () => {
   it('选中图片变化后不会继续显示或下载上一次 PDF 任务', async () => {
     api.getSelectedImagesPdfExportPlan.mockResolvedValue({
       data: {
+        format: 'PDF',
+        selectedCount: 2,
         executionMode: 'BACKEND_JOB',
         wholeArchive: false,
       },

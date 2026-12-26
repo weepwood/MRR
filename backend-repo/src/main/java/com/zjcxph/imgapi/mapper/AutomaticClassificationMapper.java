@@ -23,7 +23,7 @@ public interface AutomaticClassificationMapper {
         JOIN app.mr_ocr_batch b ON b.id=j.batch_id WHERE s.id=#{id}
         """) Target target(Long id);
     @Update("UPDATE app.mr_image_classification_suggestion SET auto_status=#{status},reason_code=#{reason},updated_at=NOW() WHERE id=#{id} AND auto_status='PENDING' AND review_status='PENDING'")
-    void status(@Param("id") Long id,@Param("status") String status,@Param("reason") String reason);
+    int status(@Param("id") Long id,@Param("status") String status,@Param("reason") String reason);
     @Select("""
         SELECT a.id AS audit_id,a.scan_id,a.new_type,a.type_version,
           (s.type_version=a.type_version AND s.btype=a.new_type AND s.uploadflag<>0

@@ -54,7 +54,7 @@ public class PatientService {
     }
 
     public List<PatientResponse> findByIdCard(String idCard) {
-        return searchMapper.findBAHByIDCard(idCard).stream().map(PatientResponse::from).toList();
+        return ExactPatientLookup.find(searchMapper, idCard).stream().map(PatientResponse::from).toList();
     }
 
     public List<Patient> forExport(String keyword) {

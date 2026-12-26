@@ -123,12 +123,16 @@ public class DataQualityRepairOrderService {
     @Transactional(readOnly = true, timeout = 5)
     public List<Event> events(long id, long after) {
         get(id);
+        return readEvents(id, after, 100);
+    }
+
+    private List<Event> readEvents(long id, long after, int limit) {
         return jdbc.query("""
                 SELECT id,actor_id,action,before_archive_id,after_archive_id,created_at::text,order_id
                 FROM app.mrr_data_quality_repair_event WHERE order_id=? AND id>?
-                ORDER BY id LIMIT 100
+                ORDER BY id LIMIT ?
                 """,(rs,n)->new Event(rs.getLong(1),rs.getLong(7),rs.getLong(2),rs.getString(3),
-                rs.getObject(4,Long.class),rs.getObject(5,Long.class),rs.getString(6)),id,Math.max(0,after));
+                rs.getObject(4,Long.class),rs.getObject(5,Long.class),rs.getString(6)),id,Math.max(0,after),limit);
     }
 
     @Transactional(readOnly = true, timeout = 5)
@@ -166,16 +170,17 @@ public class DataQualityRepairOrderService {
                         AND r.completed_at IS NOT NULL AND i.detected_at>=r.started_at)
                     """,Boolean.class,issueId,prior,scope.check));
             if (!recurrent) throw conflict("该记录已有有效修复工单，需在复验后重新成功检查");
+            Order previous = get(prior);
             change(prior,"SUPERSEDED");
             // This event records an order transition, not a modification of the medical link.
-            audit(prior,actor,"SUPERSEDED",null,null);
+            audit(previous,actor,"SUPERSEDED",null,null);
         }
         Long id = jdbc.queryForObject("""
                 INSERT INTO app.mrr_data_quality_repair_order(issue_id,scan_id,target_archive_id,source_fingerprint,target_fingerprint,status,proposed_by,reopened_from,entity_type,entity_id)
                 VALUES (?,?,?,?,?,'PROPOSED',?,?,?,?) RETURNING id
                 """, Long.class, issueId, scope==Scope.SCAN ? (int)entity : null, candidate.archiveId(), source.fingerprint(), candidate.fingerprint(), actor,prior,scope.type,entity);
-        audit(id, actor, "PROPOSED", null, null);
-        return get(id);
+        return audit(new Order(id, issueId, scope == Scope.SCAN ? (int) entity : null, candidate.archiveId(),
+                "PROPOSED", actor, null, prior, scope.type, Long.toString(entity), null, null), actor, null, null);
     }
 
     public record CensusPreview(String jobId,String scanId,String observedShelf,String targetArchiveId,
@@ -272,8 +277,9 @@ public class DataQualityRepairOrderService {
                 VALUES (?,?,?,?,'PROPOSED',?,'mr_scan',?,?,?) RETURNING id
                 """,Long.class,scanId,proposal.candidate().archiveId(),proposal.source().fingerprint(),
                 proposal.candidate().fingerprint(),actor,scanId,job,proposal.origin().eventId());
-        audit(id,actor,"PROPOSED",null,null);
-        return get(id);
+        return audit(new Order(id, null, scanId, proposal.candidate().archiveId(), "PROPOSED", actor, null,
+                null, "mr_scan", Integer.toString(scanId), Long.toString(job), Long.toString(proposal.origin().eventId())),
+                actor, null, null);
     }
 
     // Internal patient governance. No patient write controller entry is provided.
@@ -408,8 +414,8 @@ public class DataQualityRepairOrderService {
                 VALUES (?,?,?,'PROPOSED',?,'mr_patient',?,?,?,?,?) RETURNING id
                 """,Long.class,evidence.targetId(),sourceFingerprint,target(expectedTarget).fingerprint(),
                 actor,patientId,reviewRef,evidence.fingerprint(),evidence.ruleVersion(),reviewRef);
-        audit(id,actor,"PROPOSED",null,null);
-        return get(id);
+        return audit(new Order(id, null, null, evidence.targetId(), "PROPOSED", actor, null,
+                null, "mr_patient", Integer.toString(patientId), null, null), actor, null, null);
     }
 
     @Transactional(timeout = 5)
@@ -429,7 +435,7 @@ public class DataQualityRepairOrderService {
             throw conflict("患者关联证据已变化，请取消后重新申请");
         requireCurrentPatientMaterial(reviewRef,Integer.parseInt(s.order().entityId()),expectedTarget,
                 s.order().proposedBy(),current);
-        return markApproved(id,actor);
+        return markApproved(s.order(),actor);
     }
 
     private void requirePatientExecution(long actor) {
@@ -551,8 +557,7 @@ public class DataQualityRepairOrderService {
                 UPDATE app.mrr_data_quality_repair_order SET status='APPLIED',applied_revision=?,
                     patient_applied_fingerprint=?,updated_at=clock_timestamp() WHERE id=?
                 """,after.revision(),linked.fingerprint(),id);
-        audit(id,actor,"APPLIED",null,expectedTarget);
-        return get(id);
+        return audit(s.order(),actor,"APPLIED",null,expectedTarget);
     }
 
     @Transactional(timeout = 5)
@@ -569,8 +574,7 @@ public class DataQualityRepairOrderService {
         requireCurrentPatientMaterial(origin.ref(),patientId,s.order().targetArchiveId(),s.order().proposedBy(),
                 new PatientEvidence(s.order().targetArchiveId(),origin.fingerprint(),origin.ruleVersion()));
         change(id,"VERIFIED");
-        audit(id,actor,"VERIFIED",s.order().targetArchiveId(),s.order().targetArchiveId());
-        return get(id);
+        return audit(s.order(),actor,"VERIFIED",s.order().targetArchiveId(),s.order().targetArchiveId());
     }
 
     @Transactional(timeout = 5)
@@ -594,8 +598,7 @@ public class DataQualityRepairOrderService {
             throw conflict("患者补偿结果不一致");
         patientEvidence(patientId,targetId);
         change(id,"COMPENSATED");
-        audit(id,actor,"COMPENSATED",targetId,null);
-        return get(id);
+        return audit(s.order(),actor,"COMPENSATED",targetId,null);
     }
 
     private static boolean isPatient(State s) { return "mr_patient".equals(s.order().entityType()); }
@@ -609,16 +612,16 @@ public class DataQualityRepairOrderService {
         if (s.order().proposedBy() == actor) throw conflict("审批人与提交人必须不同");
         lockArchive();
         recheck(s, false);
-        return markApproved(id,actor);
+        return markApproved(s.order(),actor);
     }
 
-    private Order markApproved(long id,long actor) {
+    private Order markApproved(Order locked,long actor) {
+        long id = locked.id();
         updateOne("""
                 UPDATE app.mrr_data_quality_repair_order SET status='APPROVED',approved_by=?,approved_at=clock_timestamp(),updated_at=clock_timestamp()
                 WHERE id=?
                 """, actor, id);
-        audit(id, actor, "APPROVED", null, null);
-        return get(id);
+        return audit(locked, actor, "APPROVED", null, null);
     }
 
     @Transactional(timeout = 5)
@@ -642,9 +645,9 @@ public class DataQualityRepairOrderService {
             requireCensusCandidate(o.scanId(),origin.shelf(),true);
         }
         updateOne("UPDATE app.mrr_data_quality_repair_order SET status='APPLIED',applied_revision=?,updated_at=clock_timestamp() WHERE id=?", after.revision(), id);
-        audit(id, actor, "APPLIED", null, o.targetArchiveId());
+        Order confirmed = audit(s.order(), actor, "APPLIED", null, o.targetArchiveId());
         if (scope == Scope.SCAN) ScanQueryCacheInvalidation.afterCommit(cacheManager);
-        return get(id);
+        return confirmed;
     }
 
     @Transactional(timeout = 5)
@@ -656,8 +659,7 @@ public class DataQualityRepairOrderService {
         lockArchive();
         recheck(s, true);
         change(id, "VERIFIED");
-        audit(id, actor, "VERIFIED", s.order().targetArchiveId(), s.order().targetArchiveId());
-        return get(id);
+        return audit(s.order(), actor, "VERIFIED", s.order().targetArchiveId(), s.order().targetArchiveId());
     }
 
     @Transactional(timeout = 5)
@@ -667,8 +669,7 @@ public class DataQualityRepairOrderService {
         if (!List.of("PROPOSED","APPROVED").contains(s.order().status())) throw conflict("工单不可取消");
         if (s.order().proposedBy() != actor && !Objects.equals(s.order().approvedBy(), actor)) throw conflict("仅提交人或审批人可取消");
         change(id, "CANCELLED");
-        audit(id, actor, "CANCELLED", null, null);
-        return get(id);
+        return audit(s.order(), actor, "CANCELLED", null, null);
     }
 
     @Transactional(timeout = 5)
@@ -692,9 +693,9 @@ public class DataQualityRepairOrderService {
         Source after = source(scope,entity);
         if (after.archiveId() != null || !after.fingerprint().equals(s.sourceFingerprint())) throw conflict("补偿结果不一致");
         change(id, "COMPENSATED");
-        audit(id, actor, "COMPENSATED", o.targetArchiveId(), null);
+        Order confirmed = audit(s.order(), actor, "COMPENSATED", o.targetArchiveId(), null);
         if (scope == Scope.SCAN) ScanQueryCacheInvalidation.afterCommit(cacheManager);
-        return get(id);
+        return confirmed;
     }
 
     private void requireCensusWriteTransaction() {
@@ -810,7 +811,17 @@ public class DataQualityRepairOrderService {
         updateOne("UPDATE app.mrr_data_quality_repair_order SET status=?,updated_at=clock_timestamp() WHERE id=?",status,id);
     }
 
-    private void audit(long id,long actor,String action,Long before,Long after) {
+    private Order audit(Order locked, long actor, String action, Long before, Long after) {
+        // Compare against the locked row even if the order and its prior events drift together.
+        Long approver = "APPROVED".equals(action) ? Long.valueOf(actor) : locked.approvedBy();
+        return audit(new Order(locked.id(), locked.issueId(), locked.scanId(), locked.targetArchiveId(), action,
+                locked.proposedBy(), approver, locked.reopenedFrom(), locked.entityType(), locked.entityId(),
+                locked.censusJobId(), locked.censusReviewEventId()), actor, before, after);
+    }
+
+    private Order audit(Order expected, long actor, Long before, Long after) {
+        long id = expected.id();
+        String action = expected.status();
         Long eventId;
         try {
             eventId = jdbc.queryForObject("""
@@ -821,22 +832,52 @@ public class DataQualityRepairOrderService {
             throw conflict("工单审计写入未确认");
         }
         if (eventId == null || eventId <= 0) throw conflict("工单审计写入未确认");
-        // Re-read by primary key after statement triggers, before publishing the request association.
-        boolean consistent = Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS (
-                    SELECT 1 FROM app.mrr_data_quality_repair_event e
-                    JOIN app.mrr_data_quality_repair_order o ON o.id=e.order_id
-                    WHERE e.id=? AND e.order_id=? AND e.actor_id=? AND e.action=? AND o.status=e.action
-                      AND e.before_archive_id IS NOT DISTINCT FROM ?::bigint
-                      AND e.after_archive_id IS NOT DISTINCT FROM ?::bigint
-                      AND (e.before_archive_id IS NULL OR e.before_archive_id=o.target_archive_id)
-                      AND (e.after_archive_id IS NULL OR e.after_archive_id=o.target_archive_id)
-                      AND (e.action <> 'PROPOSED' OR e.actor_id=o.proposed_by)
-                      AND (e.action NOT IN ('APPROVED','APPLIED') OR e.actor_id=o.approved_by)
-                )
-                """, Boolean.class, eventId, id, actor, action, before, after));
-        if (!consistent) throw conflict("工单审计与状态不一致，操作已回滚");
+        // The longest legal path has five events. The sixth row detects overflow without scanning history.
+        Order order = get(id);
+        List<Event> history = readEvents(id, 0, 6);
+        if (!expected.equals(order) || !consistentHistory(order, history)) throw conflict("工单审计与状态不一致，操作已回滚");
+        Event last = history.getLast();
+        if (last.id() != eventId || last.actorId() != actor || !action.equals(last.action())
+                || !Objects.equals(before, last.beforeArchiveId()) || !Objects.equals(after, last.afterArchiveId())) {
+            throw conflict("工单审计与本次操作不一致，操作已回滚");
+        }
         com.zjcxph.imgapi.audit.RepairEventAudit.linkAfterCommit(eventId, action);
+        return order;
+    }
+
+    private static boolean consistentHistory(Order order, List<Event> history) {
+        String previous = "";
+        boolean approved = false;
+        for (Event event : history) {
+            long actor = event.actorId();
+            boolean approver = Objects.equals(order.approvedBy(), actor);
+            boolean allowed = switch (event.action()) {
+                case "PROPOSED" -> previous.isEmpty() && actor == order.proposedBy();
+                case "APPROVED" -> previous.equals("PROPOSED") && approver && actor != order.proposedBy();
+                case "APPLIED" -> previous.equals("APPROVED") && approver;
+                case "VERIFIED" -> previous.equals("APPLIED") && (!"mr_patient".equals(order.entityType()) || !approver);
+                case "COMPENSATED" -> (previous.equals("APPLIED") || previous.equals("VERIFIED")) && approver;
+                // Older orders can lack the proposal or approval. Allow closing them without changing a link.
+                case "CANCELLED" -> (previous.isEmpty() || previous.equals("PROPOSED") || previous.equals("APPROVED"))
+                        && (actor == order.proposedBy() || approver);
+                case "SUPERSEDED" -> previous.equals("VERIFIED");
+                default -> false;
+            };
+            if (!allowed || event.orderId() != order.id() || actor <= 0) return false;
+            Long before = switch (event.action()) {
+                case "VERIFIED", "COMPENSATED" -> order.targetArchiveId();
+                default -> null;
+            };
+            Long after = switch (event.action()) {
+                case "APPLIED", "VERIFIED" -> order.targetArchiveId();
+                default -> null;
+            };
+            if (!Objects.equals(event.beforeArchiveId(), before) || !Objects.equals(event.afterArchiveId(), after)) return false;
+            approved |= event.action().equals("APPROVED");
+            previous = event.action();
+        }
+        return !history.isEmpty() && previous.equals(order.status())
+                && (previous.equals("CANCELLED") || approved == (order.approvedBy() != null));
     }
 
     private static BusinessException conflict(String message) { return new BusinessException(409,message); }

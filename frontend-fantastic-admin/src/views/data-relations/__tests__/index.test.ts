@@ -214,6 +214,54 @@ describe('dataRelationWorkbenchPage', () => {
     finally { wrapper.unmount() }
   })
 
+  it.each(['summary', 'preview'])('新结果显示后迟到的 %s 权限拒绝仍清空质量证据', async (kind) => {
+    const wrapper = mountPage()
+    try {
+      await flushPromises()
+      const vm = wrapper.vm as any
+      let reject!: (error: unknown) => void
+      const request = kind === 'summary' ? apiMocks.getDataQualitySummary : apiMocks.getDataQualityRepairPreview
+      request.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail }))
+      const prior = kind === 'summary' ? vm.loadQualityData() : vm.showRepairPreview({ id: 10 })
+      await vm.loadQualityData()
+      apiMocks.getDataQualityRepairPreview.mockResolvedValueOnce({ data: { issue: { id: 11 }, currentEntity: { entityId: 1 }, candidateArchives: [], deterministic: false, canApply: false } })
+      await vm.showRepairPreview({ id: 11 })
+      expect(vm.repairPreview.issue.id).toBe(11)
+      reject({ code: 403 })
+      await prior
+      await flushPromises()
+      expect(vm.qualityFailed).toBe(true)
+      expect(vm.qualitySummary).toBeNull()
+      expect(vm.issues).toEqual([])
+      expect(vm.repairPreview).toBeNull()
+      expect(vm.previewVisible).toBe(false)
+    }
+    finally { wrapper.unmount() }
+  })
+
+  it.each(['search', 'detail'])('旧 %s 在新主档打开后返回 403 时清除档案', async (kind) => {
+    const wrapper = mountPage(true)
+    try {
+      const vm = wrapper.vm as any
+      let reject!: (error: unknown) => void
+      const request = kind === 'search' ? apiMocks.searchDataRelationArchives : apiMocks.getArchiveRelationDetail
+      request.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail }))
+      vm.searchValue = '00001'
+      const prior = kind === 'search' ? vm.searchArchives() : vm.openArchive({ id: 1 })
+      vm.searchValue = '00002'
+      apiMocks.getArchiveRelationDetail.mockResolvedValueOnce({ data: { archive: { id: 2 }, statistics: [], patients: [], boxes: [], scanSummary: {}, scanSamples: [], comparisons: [], warnings: [] } })
+      await vm.openArchive({ id: 2 })
+      expect(vm.relationDetail.archive.id).toBe(2)
+      reject({ response: { status: 403 } })
+      await prior
+      expect(vm.selectedArchive).toBeNull()
+      expect(vm.relationDetail).toBeNull()
+      expect(vm.searchValue).toBe('')
+      expect(vm.searchError).toBe(true)
+    }
+    finally { wrapper.unmount() }
+  })
+
   it('预览被拒后清空样本并阻止在途刷新恢复旧证据', async () => {
     const wrapper = mountPage()
     try {
@@ -667,7 +715,7 @@ describe('dataRelationWorkbenchPage', () => {
     for (const [observation, expected] of [
       [undefined, '未知'],
       [{ state: 'UNLINKED', patient: null, candidateTruncated: false }, '未关联'],
-      [{ state: 'LINKED', patient, candidateTruncated: true }, '已关联（编号未知）'],
+      [{ state: 'LINKED', patient, candidateTruncated: true }, '身份待核实'],
       [{ state: 'LINKED', patient: { ...patient, archiveId: '8' }, candidateTruncated: false }, '关联冲突'],
       [{ state: 'CONFLICT', patient, candidateTruncated: false }, '关联冲突'],
       [{ state: 'LINKED', patient: { ...patient, archiveId: '12' }, identityState: 'REVIEW_REQUIRED', candidateTruncated: false }, '身份待核实'],
@@ -676,9 +724,100 @@ describe('dataRelationWorkbenchPage', () => {
       await vm.openArchive({ id: archiveId++, matchType: 'EXACT' })
       await flushPromises()
       expect(vm.patientLinkLabel).toBe(expected)
-      expect(vm.linkedPatient).toEqual(expected === '已关联（编号未知）' ? patient : null)
+      expect(vm.linkedPatient).toBeNull()
       expect(wrapper.text()).toContain(expected)
     }
+    wrapper.unmount()
+  })
+
+  it('旧响应只保留未关联患者编号，已关联患者同时核对主档及两码', async () => {
+    const wrapper = mountPage(true)
+    const vm = wrapper.vm as any
+    const row = { id: 42, bah: '10000001', sjh: '007777', matchType: 'EXACT' }
+    const data = (sjh: string) => ({
+      archive: { ...row, resolutionState: 'UNIQUE_MATCH' },
+      patients: [{ id: 8, name: '旧姓名', idcard: '旧标识', bah: row.bah }],
+      patientRelation: { state: 'LINKED', identityState: 'MATCH', patient: {
+        archiveId: '42',
+        relationMode: 'ARCHIVE_ID',
+        bah: row.bah,
+        sjh,
+        name: '合成姓名',
+      } },
+      statistics: [],
+      boxes: [],
+      scanSamples: [],
+      scanSummary: {},
+      comparisons: [],
+      warnings: [],
+    })
+    apiMocks.getArchiveRelationDetail.mockResolvedValueOnce({ data: data('7778') })
+    await vm.openArchive(row)
+    expect(vm.linkedPatient).toBeNull()
+    expect(JSON.stringify(vm.relationDetail)).not.toMatch(/旧姓名|旧标识|合成姓名/)
+    vm.invalidateArchiveDetail()
+    apiMocks.getArchiveRelationDetail.mockResolvedValueOnce({ data: data('7777') })
+    await vm.openArchive(row)
+    expect(vm.linkedPatient?.name).toBe('合成姓名')
+    wrapper.unmount()
+  })
+
+  it.each(['statistics', 'boxes', 'scanSamples'])('%s 伪一致或超限响应清空旧详情，重试可恢复', async (key) => {
+    const wrapper = mountPage(true)
+    const vm = wrapper.vm as any
+    const row = { id: 42, bah: '10000001', sjh: '007777', matchType: 'EXACT' }
+    const archive = { ...row, resolutionState: 'UNIQUE_MATCH' }
+    const detail = { archive, patients: [], statistics: [], boxes: [], scanSamples: [], scanSummary: {}, comparisons: [], warnings: [] }
+    const sample = { archiveId: 42, identityState: 'MATCH', bah: row.bah, sjh: '7777' }
+    for (const rows of [[{ ...sample, sjh: '7778' }], Array.from({ length: 51 }).fill(sample)]) {
+      apiMocks.getArchiveRelationDetail.mockResolvedValueOnce({ data: { ...detail, [key]: rows } })
+      await vm.openArchive(row)
+      expect(vm.detailError).toBe(true)
+      expect(vm.relationDetail).toBeNull()
+      expect(vm.archiveShelf).toBeNull()
+    }
+    apiMocks.getArchiveRelationDetail.mockResolvedValueOnce({ data: { ...detail, [key]: [sample] } })
+    await vm.openArchive(row)
+    expect(vm.detailError).toBe(false)
+    expect(vm.relationDetail[key]).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('旧服务未核实的三表明细与对比不保留个人字段，仍保留编号观察', async () => {
+    const wrapper = mountPage(true)
+    const vm = wrapper.vm as any
+    const row = { id: 42, bah: '10000001', sjh: '007777', matchType: 'EXACT' }
+    apiMocks.getArchiveRelationDetail.mockResolvedValueOnce({ data: {
+      archive: row,
+      patients: [],
+      scanSummary: {},
+      warnings: [],
+      statistics: [{ bah: row.bah, patientName: '敏感姓名' }],
+      boxes: [{ identityState: 'CODE_CONFLICT', remark: '敏感备注' }],
+      scanSamples: [{ filename: '敏感文件名' }],
+      comparisons: [{ field: '患者姓名', source: 'mr_statistics', sourceValue: '敏感姓名' }],
+    } })
+    await vm.openArchive(row)
+    expect(vm.relationDetail.statistics[0].bah).toBe(row.bah)
+    expect(JSON.stringify(vm.relationDetail)).not.toContain('敏感')
+    wrapper.unmount()
+  })
+
+  it('同主键编号变更不能沿用旧详情，检索后重试只接受新编号', async () => {
+    const wrapper = mountPage(true)
+    const vm = wrapper.vm as any
+    const row = { id: 42, bah: '10000001', sjh: '007777', matchType: 'EXACT' }
+    const next = { ...row, sjh: '007778' }
+    const detail = { archive: { ...row, resolutionState: 'UNIQUE_MATCH' }, patients: [], statistics: [], boxes: [], scanSamples: [], scanSummary: {}, comparisons: [], warnings: [] }
+    apiMocks.getArchiveRelationDetail.mockResolvedValueOnce({ data: detail }).mockResolvedValueOnce({ data: detail }).mockResolvedValueOnce({ data: { ...detail, archive: { ...next, resolutionState: 'UNIQUE_MATCH' } } })
+    await vm.openArchive(row)
+    expect(vm.archiveShelf).toBe(row.sjh)
+    await vm.openArchive(next)
+    expect(vm.detailError).toBe(true)
+    expect(vm.relationDetail).toBeNull()
+    vm.retryArchive()
+    await flushPromises()
+    expect(vm.archiveShelf).toBe(next.sjh)
     wrapper.unmount()
   })
 

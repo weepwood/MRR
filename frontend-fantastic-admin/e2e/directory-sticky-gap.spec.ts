@@ -31,6 +31,8 @@ for (const { name, route, selector } of directories) {
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeGreaterThan(240)
       await page.evaluate(() => window.scrollTo(0, 220))
       await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(220)
+      // scrollY 同步变化，顶栏依赖异步 scroll 事件。先确认向下滚动已被处理，再反向滚动。
+      if (mode === 'sticky') { await expect(topbar).toHaveClass(/\bhide\b/) }
       const gap = () => directory.evaluate((el, mode) => {
         const bottom = document.querySelector(`.topbar-${mode}`)!.getBoundingClientRect().bottom
         return el.getBoundingClientRect().top - Math.max(0, bottom)

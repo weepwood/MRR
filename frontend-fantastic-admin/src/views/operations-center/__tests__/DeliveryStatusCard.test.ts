@@ -67,3 +67,27 @@ it('关闭自动清理不等于保全，策略未知和容量矛盾均不可显�
   expect(wrapper.text()).toContain('留存策略未确认')
   wrapper.unmount()
 })
+
+it.each([
+  { phase: 'READY' as const, copyTargetId: 80, copyCursorId: 70, sourceMaxId: 70, copyLag: 0 },
+  { phase: 'COPYING' as const, copyTargetId: 80, copyCursorId: 70, sourceMaxId: 100, copyLag: 0 },
+  { phase: 'COPYING' as const, copyTargetId: 90, copyCursorId: Number.MAX_SAFE_INTEGER + 1, sourceMaxId: 100, copyLag: 0 },
+])('复制进度不可信时不呈现已追平，并支持刷新恢复 %#', async (snapshot) => {
+  vi.mocked(getAccessLogPartitionStatus).mockResolvedValueOnce(snapshot).mockResolvedValueOnce({
+    phase: 'READY',
+    copyCursorId: 80,
+    copyTargetId: 80,
+    sourceMaxId: 90,
+    copyLag: 10,
+  })
+  const wrapper = shallowMount(DeliveryStatusCard, { props: { modeStale: false }, global: { renderStubDefaultSlot: true } })
+  await flushPromises()
+  expect(wrapper.text()).toContain('复制进度待核对')
+  expect(wrapper.text()).not.toContain('等待切换')
+  expect(wrapper.findAll('dd').some(cell => cell.text() === '0')).toBe(false)
+  await (wrapper.vm as any).refresh()
+  expect(wrapper.text()).toContain('等待切换')
+  expect(wrapper.text()).not.toContain('复制进度待核对')
+  expect(wrapper.findAll('dd').some(cell => cell.text() === '10')).toBe(true)
+  wrapper.unmount()
+})

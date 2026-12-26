@@ -40,6 +40,7 @@ interface State {
   rollbackPage: () => Promise<void>
   rollbackRows: { auditId: number }[]
   rollbackAfter: number
+  rollbackMessage: string
 }
 const running = { id: 'a', status: 'RUNNING' }
 async function setup() {
@@ -56,7 +57,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   store.current = reactive({ allowed: true, readClassification: true, sessionEpoch: 1 })
   list.mockResolvedValue({ data: [{ ...running }] })
-  preview.mockResolvedValue({ data: [{ auditId: 8, eligible: true }] })
+  preview.mockResolvedValue({ data: [{ auditId: 8, scanId: 901, newType: 5, typeVersion: 3, eligible: true }] })
 })
 afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()) })
 it('翻页优先，迟到失败不能覆盖新页或解除新页忙态', async () => {
@@ -248,4 +249,60 @@ it.each([[0, 1], [11, 1], [10, -1], [10, 1.5], [10, 11]])('预览上界 %i 或�
   inspectBatch.mockResolvedValue({ data: { upperId, eligibleInLimit, truncated: false, readiness: 'READY', autoAvailable: false } })
   await vm.inspect()
   expect(vm.validPreview).toBeFalsy()
+})
+
+it.each([
+  { reverted: 1, skipped: 0, nextAfterAuditId: 9 },
+  { reverted: 1, skipped: 1, nextAfterAuditId: 8 },
+  { reverted: 2, skipped: -1, nextAfterAuditId: 8 },
+])('回退回执异常时保留核对提示并停止翻页 %j', async (data) => {
+  const { vm } = await setup()
+  await vm.inspectRollback('a')
+  rollback.mockResolvedValueOnce({ data })
+  await vm.rollbackPage()
+  expect(vm.rollbackMessage).toContain('不要直接重试')
+  expect(preview).toHaveBeenCalledOnce()
+  expect(vm.rollbackRows).toEqual([])
+})
+
+it('拒绝重复审计号的回退预览', async () => {
+  const { vm } = await setup()
+  const row = { auditId: 7, scanId: 902, newType: 8, typeVersion: 2, eligible: true }
+  preview.mockResolvedValueOnce({ data: [row, row] })
+  await vm.inspectRollback('a')
+  expect(vm.rollbackRows).toEqual([])
+  await vm.rollbackPage()
+  expect(rollback).not.toHaveBeenCalled()
+})
+
+it('回退成功后拒绝未越过原游标的下一页', async () => {
+  const { vm } = await setup()
+  await vm.inspectRollback('a')
+  rollback.mockResolvedValueOnce({ data: { reverted: 1, skipped: 0, nextAfterAuditId: 8 } })
+  await vm.rollbackPage()
+  expect(vm.rollbackMessage).toContain('已回退 1 页')
+  expect(vm.rollbackRows).toEqual([])
+  await vm.rollbackPage()
+  expect(rollback).toHaveBeenCalledOnce()
+})
+
+it.each([false, true])('迟到的批次拒绝仅清理原会话，切换账号 %s', async (changed) => {
+  const { vm } = await setup()
+  await vm.inspectRollback('a')
+  let reject!: () => void
+  const denied = Object.assign(new Error('拒绝访问'), { response: { status: 403 } })
+  list.mockReturnValueOnce(new Promise((_, no) => { reject = () => no(denied) }))
+  const old = vm.reload()
+  list.mockResolvedValueOnce({ data: [{ id: 'b', status: 'PAUSED' }] })
+  if (changed) {
+    store.current.sessionEpoch++
+    await flushPromises()
+  }
+  else { await vm.nextPage() }
+  expect(vm.batches[0].id).toBe('b')
+  reject()
+  await old
+  expect(vm.batches.map(row => row.id)).toEqual(changed ? ['b'] : [])
+  expect(vm.rollbackRows).toEqual([])
+  expect(Boolean(vm.loadError)).toBe(!changed)
 })

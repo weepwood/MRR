@@ -191,4 +191,24 @@ class ImageAuditScopePostgresqlIT extends PostgresqlIntegrationTestSupport {
         assertThat(output.toString(StandardCharsets.UTF_8)).contains("request_id,repair_events","d0123456789abcde",
                 "SUPERSEDED #123, PROPOSED #124").doesNotContain("synthetic-private","VERIFIED #125");
     }
+
+    @Test
+    void imageAuditRequestLookupDoesNotMatchAnotherRequestsBody() throws Exception {
+        jdbc.update("""
+                INSERT INTO app.access_log(request_id,username,audit_action,access_time,request_body) VALUES
+                ('a123456789abcdef','trace167','TYPE_CHANGE',now(),null),
+                ('b123456789abcdef','trace167','DOWNLOAD',now(),'request-id:a123456789abcdef')
+                """);
+        String term = "request-id:a123456789abcdef";
+        assertThat(mapper.searchImageAudit(term,"trace167",null,null,null,null,null,20,0))
+                .extracting(row -> row.getRequestId()).containsExactly("a123456789abcdef");
+        assertThat(mapper.countImageAudit(term,"trace167",null,null,null,null,null)).isOne();
+        assertThat(mapper.getImageAuditOverview(term,"trace167",null,null,null,null,null).getTotalAccesses()).isOne();
+        var exported = new java.util.ArrayList<String>();
+        service.streamImageAuditLogs(new ImageAuditExportQuery(term,null,null,null,null,null,null,"trace167",null),
+                row -> exported.add(row.getRequestId()));
+        assertThat(exported).containsExactly("a123456789abcdef");
+        assertThat(mapper.countImageAudit(term,"trace167",null,"DOWNLOAD",null,null,null)).isZero();
+        assertThat(mapper.countImageAudit("a123456789abcdef","trace167",null,null,null,null,null)).isEqualTo(2);
+    }
 }

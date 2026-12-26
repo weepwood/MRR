@@ -75,6 +75,28 @@ class LogControllerTest {
         assertThat(output.toString(java.nio.charset.StandardCharsets.UTF_8)).contains("\"'=1+1\"", "\"'  +1+1\"");
     }
 
+    @Test
+    void retentionExportRejectsUnrelatedOrDuplicateReopenEvents() throws Exception {
+        when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(30);
+        var descriptions = List.of("SUPERSEDED #41, PROPOSED #42", "APPLIED #43, VERIFIED #44",
+                "SUPERSEDED #45, PROPOSED #45", "PROPOSED #46, SUPERSEDED #47");
+        when(logService.countOlderThan(any())).thenReturn(descriptions.size());
+        doAnswer(invocation -> {
+            var writer = invocation.<LogService.AuditRowWriter>getArgument(1);
+            for (var description : descriptions) {
+                var log = new Log();
+                log.setAuditDescription(description);
+                log.setRequestId("0123456789abcdef");
+                writer.write(log);
+            }
+            return null;
+        }).when(logService).streamOlderThan(any(), any());
+        var output = new java.io.ByteArrayOutputStream();
+        controller.exportRetentionLogs().getBody().writeTo(output);
+        assertThat(output.toString(java.nio.charset.StandardCharsets.UTF_8))
+                .contains(descriptions.getFirst()).doesNotContain("#43", "#44", "#45", "#46", "#47");
+    }
+
     @Nested
     @DisplayName("getLogById")
     class GetLogById {
@@ -140,11 +162,12 @@ class LogControllerTest {
         void sizeCapped() {
             when(logService.searchLogs(any(), any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt()))
                     .thenReturn(List.of());
-            when(logService.countSearchLogs(any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(5);
 
             Result<PageResult<Log>> r = controller.searchLogs(1, 500, null, null, null, null, null, null, null, null);
 
             verify(logService).searchLogs(any(), any(), any(), any(), any(), any(), any(), any(), eq(1), eq(200));
+            verify(logService, never()).countSearchLogs(any(), any(), any(), any(), any(), any(), any(), any());
+            assertThat(r.getData().getTotal()).isZero();
             assertThat(r.getCode()).isEqualTo(200);
         }
 
@@ -153,13 +176,26 @@ class LogControllerTest {
         void blankParamsNormalized() {
             when(logService.searchLogs(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), anyInt(), anyInt()))
                     .thenReturn(List.of());
-            when(logService.countSearchLogs(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull()))
-                    .thenReturn(0);
 
             Result<PageResult<Log>> r = controller.searchLogs(1, 20, "   ", "", null, "\t", null, null, null, null);
 
             assertThat(r.getCode()).isEqualTo(200);
             verify(logService).searchLogs(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(1), eq(20));
+        }
+
+        @Test
+        void fullAndLaterPagesStillCountAllMatches() {
+            var row = new Log();
+            row.setId(1L);
+            row.setAccessTime(new Date());
+            when(logService.searchLogs(any(),any(),any(),any(),any(),any(),any(),any(),anyInt(),anyInt()))
+                    .thenReturn(List.of(row), List.of());
+            when(logService.countSearchLogs(any(),any(),any(),any(),any(),any(),any(),any())).thenReturn(2);
+            for (int page : List.of(1, 3)) {
+                assertThat(controller.searchLogs(page,1,null,null,null,null,null,null,null,null)
+                        .getData().getTotal()).isEqualTo(2);
+            }
+            verify(logService,times(2)).countSearchLogs(any(),any(),any(),any(),any(),any(),any(),any());
         }
 
         @Test
@@ -247,11 +283,12 @@ class LogControllerTest {
             log.setAuditDescription("stored-description");
             when(logService.searchImageAuditLogs(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt()))
                     .thenReturn(List.of(log));
-            when(logService.countImageAuditLogs(any(), any(), any(), any(), any(), any(), any())).thenReturn(1);
 
             Result<PageResult<Log>> result = controller.searchImageAuditLogs(
                     1, 20, null, null, null, null, null, null, null);
 
+            assertThat(result.getData().getTotal()).isOne();
+            verify(logService, never()).countImageAuditLogs(any(), any(), any(), any(), any(), any(), any());
             Log returned = result.getData().getList().getFirst();
             assertThat(returned.getAuditAction()).isEqualTo("DOWNLOAD");
             assertThat(returned.getAuditTarget()).isEqualTo("stored-target");
@@ -266,11 +303,12 @@ class LogControllerTest {
             log.setAuditDescription("stored-description");
             when(logService.searchImageAuditLogs(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt()))
                     .thenReturn(List.of(log));
-            when(logService.countImageAuditLogs(any(), any(), any(), any(), any(), any(), any())).thenReturn(1);
 
             Result<PageResult<Log>> result = controller.searchImageAuditLogs(
                     1, 20, null, null, null, null, null, null, null);
 
+            assertThat(result.getData().getTotal()).isOne();
+            verify(logService, never()).countImageAuditLogs(any(), any(), any(), any(), any(), any(), any());
             Log returned = result.getData().getList().getFirst();
             assertThat(returned.getAuditAction()).isEqualTo("LIST");
             assertThat(returned.getAuditTarget()).isEqualTo("123456");

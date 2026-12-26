@@ -54,26 +54,33 @@ public class AutomaticClassificationService {
                     var config=config(target);
                     if(!Objects.equals(quality.checksum(),batch.getPolicyChecksum())
                             ||!quality.permits(suggestion.getRuleSetVersion(),config.fingerprint(),suggestion.getSuggestedType())) {
-                        mapper.status(id,"REVIEW_REQUIRED","UNVALIDATED_CATEGORY");return;
+                        markLockedSuggestion(id,"REVIEW_REQUIRED","UNVALIDATED_CATEGORY");return;
                     }
                     if(!suggestion.isAutoEligible()||suggestion.getOriginalType()!=0||scan==null||scan.getBtype()==null||scan.getBtype()!=0
                             ||scan.getUploadflag()==null||scan.getUploadflag()==0||scan.getTypeVersion()!=suggestion.getOriginalTypeVersion()
                             ||!Objects.equals(scan.getArchiveId(),target.getArchiveId())||!ocr.belongs(scan.getId(),target.getArchiveId())) {
-                        mapper.status(id,"REVIEW_REQUIRED","TYPE_OR_ARCHIVE_CHANGED");return;
+                        markLockedSuggestion(id,"REVIEW_REQUIRED","TYPE_OR_ARCHIVE_CHANGED");return;
                     }
                     if(fact==null||!Objects.equals(fact.getResultVersion(),suggestion.getOcrResultVersion())
                             ||!Objects.equals(fact.getModelChecksum(),config.fingerprint())||!"SUCCEEDED".equals(fact.getStatus())
                             ||!prepared.hash().equals(suggestion.getOcrContentHash())||!prepared.hash().equals(fact.getContentHash())) {
-                        ocr.stale(suggestion.getScanId(),suggestion.getOcrContentHash());mapper.status(id,"REVIEW_REQUIRED","SOURCE_CHANGED");return;
+                        ocr.stale(suggestion.getScanId(),suggestion.getOcrContentHash());markLockedSuggestion(id,"REVIEW_REQUIRED","SOURCE_CHANGED");return;
                     }
                     types.apply(scan,suggestion.getSuggestedType(),"AUTO_APPLY_UNCLASSIFIED",suggestion,actor,"BACKGROUND",batch.getId(),batch.getPolicyChecksum(),null);
-                    mapper.status(id,"APPLIED","EXACT_TITLE");
+                    markLockedSuggestion(id,"APPLIED","EXACT_TITLE");
                     if(classifications.reviewed(id,"ACCEPTED",suggestion.getSuggestedType(),actor.getUsername())!=1) throw new BusinessException(409,"建议已被处理");
                 });
             }
         } catch(BusinessException revoked) {batches.pauseRunningOnAuthorizationFailure(target.getBatchId());}
         catch(RuntimeException failed) {mapper.status(id,"REVIEW_REQUIRED","AUTO_APPLY_FAILED");}
     }
+    // The suggestion is locked and pending. A missed transition must undo type and audit writes.
+    private void markLockedSuggestion(Long id, String status, String reason) {
+        if (mapper.status(id,status,reason) != 1) {
+            throw new IllegalStateException("自动归类状态未写入");
+        }
+    }
+
     public record RollbackPreview(Long auditId, Integer scanId, int newType, long typeVersion, boolean eligible) {}
 
     private static RollbackPreview toPreview(Revert row) {

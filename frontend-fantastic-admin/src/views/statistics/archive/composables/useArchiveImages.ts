@@ -38,6 +38,7 @@ import { useArchiveExportJob } from './useArchiveExportJob'
 import { addArchiveSearchHistory, captureArchiveSearchHistorySession, clearArchiveSearchHistory } from './useArchiveSearchHistory'
 
 export interface UseArchiveImagesOptions {
+  sessionEpoch?: () => number
   externalSession?: Readonly<Ref<ExternalArchiveSession | null | undefined>>
 }
 
@@ -166,7 +167,8 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
       patientList.value = match ? rows : []
       patientReadState.value = match ? 'legacy' : Array.isArray(rows) ? 'review' : 'unavailable'
     }
-    catch {
+    catch (error) {
+      if (isSessionAccessDenied(error)) { throw error }
       if (version !== queryVersion) { return }
       patientList.value = []
       patientReadState.value = 'unavailable'
@@ -201,7 +203,8 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
       patientList.value = [data.patient]
       patientReadState.value = 'linked'
     }
-    catch {
+    catch (error) {
+      if (isSessionAccessDenied(error)) { throw error }
       if (version === queryVersion) {
         patientList.value = []
         patientReadState.value = 'unavailable'
@@ -231,8 +234,10 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     return queryVersion
   }
 
-  function clearDeniedLookup(error: unknown) {
-    if (isExternalTicketMode() || !isSessionAccessDenied(error)) { return false }
+  // 查询切换不能吞掉同一会话的拒绝。旧账号或外部票据的回执不能清理新会话。
+  function clearDeniedLookup(error: unknown, epoch: number | undefined) {
+    if (disposed || epoch !== options.sessionEpoch?.() || isExternalTicketMode() || !isSessionAccessDenied(error)) { return false }
+    exportJob.dismiss()
     resetImageLookup()
     clearExternalViewState('访问权限已失效，请重新确认权限')
     searchBah.value = ''
@@ -245,6 +250,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
 
   async function loadImages(forceRefresh = false, archiveCase?: IdCardArchiveCase): Promise<void> {
     if (disposed) { return }
+    const epoch = options.sessionEpoch?.()
     const version = resetImageLookup()
     patientList.value = []
     const historySession = captureArchiveSearchHistorySession()
@@ -392,8 +398,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
       }
     }
     catch (err: unknown) {
-      if (version !== queryVersion) { return }
-      if (clearDeniedLookup(err)) { return }
+      if ((!externalSession && clearDeniedLookup(err, epoch)) || version !== queryVersion) { return }
       const failed = err as { payload?: ApiResult, response?: { data?: ApiResult, headers?: Record<string, unknown> } }
       requestId.value = failed.payload?.meta?.requestId || failed.response?.data?.meta?.requestId || String(failed.response?.headers?.['x-request-id'] || '') || requestId.value
       loadedImageQuery.value = null
@@ -428,6 +433,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     if (disposed || isExternalTicketMode()) {
       return null
     }
+    const epoch = options.sessionEpoch?.()
     const version = resetImageLookup()
     clearIdCardSearch()
     if (!hasPermission('search:read') || !hasPermission('record:read')) {
@@ -451,8 +457,8 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
       return data || null
     }
     catch (err: unknown) {
+      if (clearDeniedLookup(err, epoch)) { return null }
       if (version !== queryVersion) { return undefined }
-      if (clearDeniedLookup(err)) { return null }
       applyArchiveCaseResponse(undefined)
       errorMsg.value = (err as { message?: string })?.message || '身份证查询失败'
       return null
@@ -477,6 +483,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
         cases: archiveCases.value,
       }
     }
+    const epoch = options.sessionEpoch?.()
     const version = resetImageLookup()
     clearIdCardSearch()
     if (!hasPermission('search:read') || !hasPermission('record:read')) {
@@ -500,8 +507,8 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
       return data || null
     }
     catch (err: unknown) {
+      if (clearDeniedLookup(err, epoch)) { return null }
       if (version !== queryVersion) { return undefined }
-      if (clearDeniedLookup(err)) { return null }
       applyArchiveCaseResponse(undefined)
       const failure = err as { code?: number, response?: { status?: number, data?: { code?: number } } }
       const code = failure?.response?.data?.code ?? failure?.code ?? failure?.response?.status
@@ -621,6 +628,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     const index = images.value.findIndex(item => item.id === id)
     if (index < 0 || images.value[index] !== img) { return }
     if (!hasPermission('record:edit') || img.btype === nextType) { return }
+    const epoch = options.sessionEpoch?.()
     const version = queryVersion
     const current = () => !disposed && version === queryVersion
     savingType.value = true
@@ -633,7 +641,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
       ElMessage.success('影像类型已更新')
     }
     catch (err: unknown) {
-      if (!current() || clearDeniedLookup(err)) { return }
+      if (clearDeniedLookup(err, epoch) || !current()) { return }
       ElMessage.error('类型更新失败，请重新查询后确认')
     }
     finally {

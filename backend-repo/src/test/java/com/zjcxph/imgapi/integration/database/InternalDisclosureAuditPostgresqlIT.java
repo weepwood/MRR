@@ -60,6 +60,42 @@ class InternalDisclosureAuditPostgresqlIT extends PostgresqlIntegrationTestSuppo
     }
 
     @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void exportOutcomeIsRecordedOnceWithOrWithoutMvcRedispatch(boolean redispatch) throws Exception {
+        var request = new org.springframework.mock.web.MockHttpServletRequest("GET", "/api/v1/archive-exports/jobs/synthetic/download");
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+        var actor = new AuthSession();
+        actor.setId(ACTOR);
+        String trace = "synthetic-" + UUID.randomUUID();
+        request.setAttribute(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE, actor);
+        request.setAttribute("requestId", trace);
+        request.setAttribute(org.springframework.web.servlet.HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE,
+                "/api/v1/archive-exports/jobs/{id}/download");
+        request.setAsyncSupported(true);
+        var handler = new org.springframework.web.method.HandlerMethod(
+                new ArchiveExportJobController(mock(ArchiveExportJobService.class), mock(DeploymentReadinessService.class)),
+                "download", String.class, String.class, jakarta.servlet.http.HttpServletRequest.class);
+        try {
+            assertThat(gate.preHandle(request, response, handler)).isTrue();
+            var transfer = new com.zjcxph.imgapi.audit.ExportTransferAudit(request, "synthetic", 0, 8,
+                    com.zjcxph.imgapi.audit.ExportTransferAudit.Count.RECORDED);
+            var async = request.startAsync(request, response);
+            gate.afterConcurrentHandlingStarted(request, response, handler);
+            transfer.start();
+            transfer.wrote(redispatch ? 8 : 3);
+            if (redispatch) {
+                transfer.finish();
+                gate.afterCompletion(request, response, handler, null);
+            }
+            async.complete();
+            assertThat(jdbc.queryForList("SELECT observation FROM app.medical_audit_event WHERE request_id=? ORDER BY phase",
+                    String.class, trace)).containsExactly("ADMITTED", redispatch ? "HTTP_COMPLETED" : "HTTP_EXCEPTION");
+        } finally {
+            jdbc.update("DELETE FROM app.medical_audit_event WHERE request_id=?", trace);
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(strings={"image","zip","csv","idcard"})
     void dedicatedLedgerFailurePreventsActualMvcDisclosure(String action) throws Exception {
         String trace="synthetic-"+UUID.randomUUID();

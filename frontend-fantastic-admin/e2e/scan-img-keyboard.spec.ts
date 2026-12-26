@@ -302,3 +302,17 @@ test('格式无效的旧深链只清理地址，不触发搜索', async ({ page 
   await expect(page.getByText('旧查询链接无效，请重新输入身份证号')).toBeVisible()
   expect(lookups).toBe(0)
 })
+
+test('页面隐藏进入历史缓存时撤下住院记录，恢复后可重新查询', async ({ page }) => {
+  await openPage(page)
+  await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+  })
+  await expect(page.locator('.id-result-item')).toHaveCount(0)
+  const input = page.getByRole('textbox', { name: '患者身份证号' })
+  await expect(input).toHaveValue('')
+  await input.fill(ID_CARD)
+  await input.press('Enter')
+  await expect(page.getByText('查询出 3 条患者记录')).toBeVisible()
+})

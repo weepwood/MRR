@@ -174,7 +174,7 @@ async function loadImages() {
     selectedImageIndex.value = 0
   }
   catch (error) {
-    if (isCurrent() && isSessionAccessDenied(error)) { clearScan(); return }
+    if (isSessionAccessDenied(error)) { clearScan(); return }
     if (isCurrent()) { errorMsg.value = '图片加载失败，请重试' }
   }
   finally {
@@ -199,7 +199,10 @@ async function searchByIdCard(idCard: string) {
     if (!current()) { return }
     const data = res.data
     if (!Array.isArray(data) || data.some(row => !row || typeof row !== 'object' || Array.isArray(row))) { throw new Error('Invalid query response') }
-    idSearchResults.value = data
+    // 兼容未回传证件号的旧协议。出现矛盾时拒绝整批，避免部分结果被当成唯一住院。
+    if (data.some(row => 'idCard' in row && row.idCard !== idCard)) { throw new Error('Inconsistent query response') }
+    idSearchResults.value = data.map(({ id, bah, sjh, name, department, admissiontime, admissionTime }) =>
+      ({ id, bah, sjh, name, department, admissiontime, admissionTime }))
     // 优先自动选中在可访问区间内的第一条
     const firstInRange = idSearchResults.value.find(isRecordClickable)
     if (firstInRange) {
@@ -207,7 +210,7 @@ async function searchByIdCard(idCard: string) {
     }
   }
   catch (error) {
-    if (current() && isSessionAccessDenied(error)) { clearScan(); return }
+    if (isSessionAccessDenied(error)) { clearScan(); return }
     if (current()) {
       lookupFailed.value = true
       idSearchResults.value = []
@@ -389,6 +392,8 @@ function cancelEdit() {
   hideTypePicker()
 }
 function clearScan() {
+  // 切换住院只淘汰旧数据。拒绝访问仍作用于当前会话，卸载后不能影响新页面。
+  if (disposed || accessDenied.value) { return }
   accessDenied.value = true
   imageRequestId++
   idLookupVersion++
@@ -425,8 +430,8 @@ async function onPickType(newType: number) {
     ElMessage.success('影像类型已更新')
   }
   catch (error) {
-    if (!current()) { return }
     if (isSessionAccessDenied(error)) { clearScan(); return }
+    if (!current()) { return }
     ElMessage.error('修改类型失败，请重新查询后确认')
   }
   finally {

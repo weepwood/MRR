@@ -161,20 +161,21 @@ export default defineFakeRoute([
           }))
         : []
       // This fixture has no authoritative patient foreign-key field. Never infer one from shared IDs.
-      const patients = demoRecords.patients.filter(p => key(p.bah) === key(archive.bah)).slice(0, 51).map(p => ({ id: p.id, name: p.name, bah: p.bah, department: p.department, archiveId: null, relationMode: 'DEMO_BAH_SAMPLE' }))
+      const patients = demoRecords.patients.filter(p => key(p.bah) === key(archive.bah)).slice(0, 51).map(p => ({ id: p.id, bah: p.bah, relationMode: 'DEMO_BAH_SAMPLE' }))
       return demoOk({
         archive: { ...archive, resolutionState: archive.sjh && archives().filter(a => key(a.sjh) === key(archive.sjh)).length === 1 ? 'UNIQUE_MATCH' : 'REVIEW_REQUIRED' },
-        statistics,
+        statistics: statistics.slice(0, 50),
         patients: patients.slice(0, 50),
         patientRelation: { state: 'UNLINKED', patient: null, candidateTruncated: patients.length > 50 },
-        boxes,
+        boxes: boxes.slice(0, 50),
+        sampleTruncated: { statistics: statistics.length > 50, boxes: boxes.length > 50, patients: patients.length > 50, scanSamples: scans.length > 50 },
         scanSummary: {
           activeCount: scans.length,
           unlinkedCandidateCount: 0,
           missingPageValueCount: scans.length - numbered.length,
           repeatedPageValueExcess: numbered.length - new Set(numbered.map(scan => scan.pages)).size,
         },
-        scanSamples: scans.map(s => ({ id: s.id, archiveId: s.archiveId, uploadFlag: s.uploadFlag, pages: s.pages, filename: s.filename, btype: s.btype, migrationStatus: s.migrationStatus, hasOss: Boolean(s.ossUrl) })),
+        scanSamples: scans.slice(0, 50).map(s => ({ id: s.id, archiveId: s.archiveId, uploadFlag: s.uploadFlag, pages: s.pages, filename: s.filename, btype: s.btype, migrationStatus: s.migrationStatus, hasOss: Boolean(s.ossUrl) })),
         migrationSummary: {},
         comparisons,
         warnings: ['合成演示记录，不能用于真实关联修复'],

@@ -27,6 +27,28 @@ describe('角色编辑前置条件', () => {
     getRoles.mockResolvedValue({ data: [initial] })
   })
 
+  it('弹窗打开回调保留编辑区内用户已选择的焦点', async () => {
+    const wrapper = shallowMount(Page)
+    const body = document.createElement('div')
+    body.innerHTML = '<div class="editor-tools"><input></div><input name="role">'
+    document.body.append(body)
+    try {
+      await flushPromises()
+      const vm = wrapper.vm as unknown as { editorBody: HTMLElement, focusPermissionSearch: () => void }
+      vm.editorBody = body
+      const [search, name] = body.querySelectorAll('input')
+      vm.focusPermissionSearch()
+      expect(document.activeElement).toBe(search)
+      name.focus()
+      vm.focusPermissionSearch()
+      expect(document.activeElement).toBe(name)
+    }
+    finally {
+      body.remove()
+      wrapper.unmount()
+    }
+  })
+
   it('变更角色描述时保留未知历史权限，不把继承项改成直接授权', async () => {
     const role = { ...initial, permissions: 'record:edit,legacy:unlisted' }
     getRoles.mockResolvedValue({ data: [role] })

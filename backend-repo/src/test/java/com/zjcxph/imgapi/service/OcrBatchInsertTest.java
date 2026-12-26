@@ -50,6 +50,7 @@ class OcrBatchInsertTest {
         actor.setId(42L);
         actor.setUsername("tester");
         when(access.require(42L, "record:read", "ocr:run")).thenReturn(actor);
+        when(access.requireWrite(42L, "record:read", "ocr:run")).thenReturn(actor);
         when(settings.getSetting("ocrEnabled")).thenReturn("true");
         when(settings.getSetting("ocrProfile")).thenReturn("fast");
         when(engine.fingerprint("fast")).thenReturn("fingerprint");
@@ -71,6 +72,7 @@ class OcrBatchInsertTest {
         OcrJobService service = new OcrJobService(mapper, scans, access, engine, input, settings, transactions, classification, loadGuard);
         var view = service.create(actor, 7L, new Create("idem-key", null));
 
+        verify(access).requireWrite(42L, "record:read", "ocr:run");
         assertThat(view.plannedCount()).isEqualTo(3);
         verify(mapper, times(1)).insertItems(anyString(), eq(candidates));
         verify(mapper, never()).insertItem(anyString(), anyInt());

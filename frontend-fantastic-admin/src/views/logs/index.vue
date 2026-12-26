@@ -65,10 +65,13 @@ function repairDescription(value: string) {
   if (typeof value !== 'string' || value.length > 100) return invalid
   const entries = value.split(', ')
   if (entries.length > 2) return invalid
+  if (entries.length === 2 && (!entries[0].startsWith('SUPERSEDED #') || !entries[1].startsWith('PROPOSED #'))) return invalid
+  let previousId = ''
   const events: string[] = []
   for (const entry of entries) {
     const match = /^([A-Z]+) #(\d+)$/.exec(entry)
-    if (!match || !repairActions.has(match[1]) || !isPositiveBigintId(match[2])) return invalid
+    if (!match || !repairActions.has(match[1]) || !isPositiveBigintId(match[2]) || previousId === match[2]) return invalid
+    previousId = match[2]
     events.push(`${repairActions.get(match[1])} · 事件 #${match[2]}`)
   }
   return events.join('；')

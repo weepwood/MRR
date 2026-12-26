@@ -2,6 +2,7 @@ import type { EffectScope, Ref } from 'vue'
 import type { GalleryImage } from '../../types'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, ref } from 'vue'
+import { setArchiveAccessMode } from '../../access-mode'
 import { useArchivePrint } from '../useArchivePrint'
 
 const api = vi.hoisted(() => ({
@@ -27,7 +28,8 @@ function deferred<T>() {
 
 const images: GalleryImage[] = [{ id: 1, bah: 'TEST', imageUrl: '/test-1.jpg' }]
 const otherImages: GalleryImage[] = [{ id: 2, bah: 'TEST', imageUrl: '/test-2.jpg' }]
-const pendingJob = { id: 'old-pdf', format: 'PDF', scope: 'SELECTED_IMAGES', status: 'PENDING' }
+const selectedPlan = { format: 'PDF', selectedCount: 1, wholeArchive: false }
+const pendingJob = { id: 'old-pdf', format: 'PDF', scope: 'SELECTED_IMAGES', plannedCount: 1, status: 'PENDING' }
 
 describe('选页 PDF 异步生命周期', () => {
   const scopes: EffectScope[] = []
@@ -54,10 +56,59 @@ describe('选页 PDF 异步生命周期', () => {
   })
   afterEach(() => {
     scopes.splice(0).forEach(scope => scope.stop())
+    setArchiveAccessMode('internal')
     vi.clearAllTimers()
     vi.useRealTimers()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  it.each([undefined, 0, -1, 1, 1.5, Number.MAX_SAFE_INTEGER + 1])('选页记录缺失、重复或无效时停止规划 %s', async (id) => {
+    const { pdf } = setup()
+    await pdf.exportSelectedPdf([...images, { ...otherImages[0], id }])
+    expect(message.warning).toHaveBeenCalledOnce()
+    expect(api.getSelectedImagesPdfExportPlan).not.toHaveBeenCalled()
+  })
+
+  it.each(['external-ticket', 'archive-legacy'] as const)('切换到 %s 后作废在途规划，禁止新建内部任务', async (mode) => {
+    const { pdf } = setup()
+    const plan = deferred<unknown>()
+    api.getSelectedImagesPdfExportPlan.mockReturnValueOnce(plan.promise)
+    const pending = pdf.exportSelectedPdf(images)
+    setArchiveAccessMode(mode)
+    await pdf.exportSelectedPdf(images)
+    setArchiveAccessMode('internal')
+    plan.resolve({ data: { ...selectedPlan, executionMode: 'BACKEND_JOB' } })
+    await pending
+    expect(api.getSelectedImagesPdfExportPlan).toHaveBeenCalledOnce()
+    expect(api.createArchiveExportJob).not.toHaveBeenCalled()
+    expect(api.cancelArchiveExportJob).not.toHaveBeenCalled()
+    expect(pdf.exportingPdf.value).toBe(false)
+  })
+
+  it.each([
+    { executionMode: 'UNKNOWN' },
+    { executionMode: 'BACKEND_STREAM', format: 'ZIP' },
+    { executionMode: 'BACKEND_STREAM', selectedCount: 0 },
+    { executionMode: 'BACKEND_STREAM', wholeArchive: true },
+  ])('异常选页规划不能触发下载 %j', async (data) => {
+    api.getSelectedImagesPdfExportPlan.mockResolvedValue({ data: { ...selectedPlan, ...data } })
+    const { pdf } = setup()
+    await pdf.exportSelectedPdf(images)
+    expect(api.downloadSelectedImagesPdf).not.toHaveBeenCalled()
+    expect(message.error).toHaveBeenCalledOnce()
+  })
+
+  it('权限撤销后迟到的 PDF 规划不能继续执行', async () => {
+    const plan = deferred<{ data: { executionMode: string } }>()
+    api.getSelectedImagesPdfExportPlan.mockReturnValue(plan.promise)
+    const { pdf } = setup()
+    const running = pdf.exportSelectedPdf(images)
+    pdf.dismissPdfJob()
+    plan.resolve({ data: { ...selectedPlan, executionMode: 'BACKEND_STREAM' } })
+    await running
+    expect(api.downloadSelectedImagesPdf).not.toHaveBeenCalled()
+    expect(pdf.exportingPdf.value).toBe(false)
   })
 
   it.each(['BACKEND_JOB', 'CLIENT_PDF', 'BACKEND_STREAM'])('规划返回前切页不再执行旧 %s', async (mode) => {
@@ -69,7 +120,7 @@ describe('选页 PDF 异步生命周期', () => {
     const { pdf } = setup()
     const running = pdf.exportSelectedPdf(images)
     changeSelection()
-    plan.resolve({ data: { executionMode: mode } })
+    plan.resolve({ data: { ...selectedPlan, executionMode: mode } })
     await running
     expect(api.createArchiveExportJob).not.toHaveBeenCalled()
     expect(api.downloadSelectedImagesPdf).not.toHaveBeenCalled()
@@ -78,7 +129,7 @@ describe('选页 PDF 异步生命周期', () => {
   })
 
   it('创建请求未返回时切页会丢弃旧任务并取消迟到任务', async () => {
-    api.getSelectedImagesPdfExportPlan.mockResolvedValue({ data: { executionMode: 'BACKEND_JOB' } })
+    api.getSelectedImagesPdfExportPlan.mockResolvedValue({ data: { ...selectedPlan, executionMode: 'BACKEND_JOB' } })
     const created = deferred<{ data: typeof pendingJob }>()
     api.createArchiveExportJob.mockReturnValue(created.promise)
     const { pdf } = setup()
@@ -94,7 +145,7 @@ describe('选页 PDF 异步生命周期', () => {
   })
 
   it('创建请求未返回时离页会取消迟到任务', async () => {
-    api.getSelectedImagesPdfExportPlan.mockResolvedValue({ data: { executionMode: 'BACKEND_JOB' } })
+    api.getSelectedImagesPdfExportPlan.mockResolvedValue({ data: { ...selectedPlan, executionMode: 'BACKEND_JOB' } })
     const created = deferred<{ data: typeof pendingJob }>()
     api.createArchiveExportJob.mockReturnValue(created.promise)
     const { scope, pdf } = setup()
@@ -109,7 +160,7 @@ describe('选页 PDF 异步生命周期', () => {
   })
 
   it('旧创建迟到只取消旧任务，不清除新请求的 loading 和任务', async () => {
-    api.getSelectedImagesPdfExportPlan.mockResolvedValue({ data: { executionMode: 'BACKEND_JOB' } })
+    api.getSelectedImagesPdfExportPlan.mockResolvedValue({ data: { ...selectedPlan, executionMode: 'BACKEND_JOB' } })
     const oldCreated = deferred<{ data: typeof pendingJob }>()
     const newCreated = deferred<{ data: typeof pendingJob }>()
     api.createArchiveExportJob.mockReturnValueOnce(oldCreated.promise).mockReturnValueOnce(newCreated.promise)
@@ -132,7 +183,7 @@ describe('选页 PDF 异步生命周期', () => {
   })
 
   it.each(['CLIENT_PDF', 'BACKEND_STREAM'])('%s 返回前切页不会保存旧文件', async (mode) => {
-    api.getSelectedImagesPdfExportPlan.mockResolvedValue({ data: { executionMode: mode } })
+    api.getSelectedImagesPdfExportPlan.mockResolvedValue({ data: { ...selectedPlan, executionMode: mode } })
     const blob = deferred<Blob>()
     clientPdf.createPdfFromImageUrls.mockReturnValue(blob.promise)
     api.downloadSelectedImagesPdf.mockReturnValue(blob.promise)
@@ -151,7 +202,7 @@ describe('选页 PDF 异步生命周期', () => {
     const blob = deferred<Blob>()
     api.getSelectedImagesPdfExportPlan.mockReturnValue(mode === 'PLAN'
       ? plan.promise
-      : Promise.resolve({ data: { executionMode: mode } }))
+      : Promise.resolve({ data: { ...selectedPlan, executionMode: mode } }))
     clientPdf.createPdfFromImageUrls.mockReturnValue(blob.promise)
     api.downloadSelectedImagesPdf.mockReturnValue(blob.promise)
     api.createArchiveExportJob.mockResolvedValue({ data: pendingJob })
@@ -159,7 +210,7 @@ describe('选页 PDF 异步生命周期', () => {
     const running = pdf.exportSelectedPdf(images)
     await Promise.resolve()
     scope.stop()
-    plan.resolve({ data: { executionMode: 'BACKEND_JOB' } })
+    plan.resolve({ data: { ...selectedPlan, executionMode: 'BACKEND_JOB' } })
     blob.resolve(new Blob(['old-pdf']))
     await running
     expect(api.createArchiveExportJob).not.toHaveBeenCalled()
@@ -168,7 +219,7 @@ describe('选页 PDF 异步生命周期', () => {
   })
 
   it.each(['selection', 'dispose'])('客户端合成在 %s 后主动取消取图', async (action) => {
-    api.getSelectedImagesPdfExportPlan.mockResolvedValue({ data: { executionMode: 'CLIENT_PDF' } })
+    api.getSelectedImagesPdfExportPlan.mockResolvedValue({ data: { ...selectedPlan, executionMode: 'CLIENT_PDF' } })
     const blob = deferred<Blob>()
     clientPdf.createPdfFromImageUrls.mockReturnValue(blob.promise)
     const { scope, pdf } = setup()
@@ -197,7 +248,7 @@ describe('选页 PDF 异步生命周期', () => {
     await oldRun
     expect(message.error).not.toHaveBeenCalled()
     expect(pdf.exportingPdf.value).toBe(true)
-    newPlan.resolve({ data: { executionMode: 'BACKEND_STREAM' } })
+    newPlan.resolve({ data: { ...selectedPlan, executionMode: 'BACKEND_STREAM' } })
     await newRun
     expect(pdf.exportingPdf.value).toBe(false)
     expect(api.downloadSelectedImagesPdf).toHaveBeenCalledWith([2])
@@ -211,7 +262,7 @@ describe('选页 PDF 异步生命周期', () => {
     const { pdf } = setup()
     const first = pdf.exportSelectedPdf(images)
     const second = pdf.exportSelectedPdf(images)
-    plan.resolve({ data: { executionMode: 'BACKEND_STREAM' } })
+    plan.resolve({ data: { ...selectedPlan, executionMode: 'BACKEND_STREAM' } })
     await Promise.all([first, second])
     expect(api.getSelectedImagesPdfExportPlan).toHaveBeenCalledTimes(1)
   })
@@ -225,7 +276,7 @@ describe('选页 PDF 异步生命周期', () => {
     const running = pdf.exportSelectedPdf(mutable)
     selected.value = images.map(image => ({ ...image }))
     mutable[0].imageUrl = '/changed-after-start.jpg'
-    plan.resolve({ data: { executionMode: 'CLIENT_PDF' } })
+    plan.resolve({ data: { ...selectedPlan, executionMode: 'CLIENT_PDF' } })
     await running
     expect(clientPdf.createPdfFromImageUrls).toHaveBeenCalledWith(['/test-1.jpg'], undefined, expect.any(AbortSignal))
     expect(message.success).toHaveBeenCalledTimes(1)

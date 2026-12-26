@@ -30,13 +30,17 @@ import static org.mockito.ArgumentMatchers.*;
 class OcrBatchPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired OcrBatchMapper batches;@Autowired OcrMapper queue;@Autowired JdbcTemplate jdbc;@Autowired PlatformTransactionManager manager;
     OcrBatchService service;OcrLoadGuard guard;AuthSession actor;int first;int last;String batchId;Long archive;
+    MedicalAccess access;
+    OcrQualityGate quality;
     @BeforeEach void setup() {
         actor=new AuthSession();actor.setId(888L);actor.setUsername("synthetic-batch-operator");actor.setRoleCode("ADMIN");
-        var access=mock(MedicalAccess.class);when(access.require(anyLong(),any(String[].class))).thenReturn(actor);
+        access=mock(MedicalAccess.class);when(access.require(anyLong(),any(String[].class))).thenReturn(actor);
+        when(access.requireWrite(anyLong(),any(String[].class))).thenReturn(actor);
         var jobs=mock(OcrJobService.class);when(jobs.enabled()).thenReturn(true);
         when(jobs.configuration()).thenReturn(new OcrModels.Config("test","b".repeat(64),30,4194304,.7));
         guard=mock(OcrLoadGuard.class);when(guard.allowed()).thenReturn(true);
-        service=new OcrBatchService(batches,queue,access,jobs,guard,new TransactionTemplate(manager),mock(OcrQualityGate.class));
+        quality=mock(OcrQualityGate.class);
+        service=new OcrBatchService(batches,queue,access,jobs,guard,new TransactionTemplate(manager),quality);
         String code=UUID.randomUUID().toString();archive=jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES(?,?) RETURNING id",Long.class,code,code);
         var ids=jdbc.queryForList("INSERT INTO app.mr_scan(archive_id,bah,sjh,filename,folder,btype,uploadflag) SELECT a.id,a.bah,a.sjh,'synthetic-'||g||'.jpg','synthetic',0,1 FROM app.mr_archive a CROSS JOIN generate_series(1,205) g WHERE a.id=? RETURNING id",Integer.class,archive);
         first=ids.getFirst();last=ids.getLast();batchId=null;
@@ -44,6 +48,32 @@ class OcrBatchPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @AfterEach void cleanup() {
         com.zjcxph.imgapi.integration.OcrTestDataCleanup.purge(jdbc,manager,archive,batchId);
     }
+    @Test void automaticReplayCannotAcknowledgeDifferentApproval() {
+        String key=UUID.randomUUID().toString();
+        String original="a".repeat(64),replacement="c".repeat(64);
+        when(quality.checksum()).thenReturn(original);
+        when(quality.types(anyString(),anyString())).thenReturn(java.util.List.of(3));
+        var request=new OcrBatchService.Request(first-1,last,2,key,true,original);
+        batchId=service.create(actor,request).id();
+        assertThat(service.create(actor,request).id()).isEqualTo(batchId);
+        when(quality.checksum()).thenReturn(replacement);
+        var changed=new OcrBatchService.Request(first-1,last,2,key,true,replacement);
+        assertThatThrownBy(()->service.create(actor,changed))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class)
+                .hasMessageContaining("幂等键");
+        assertThat(batches.idempotent(actor.getId(),key).getPolicyChecksum()).isEqualTo(original);
+    }
+
+    @Test void revokedWriteCannotPauseOrCreateBatch() {
+        var request=new OcrBatchService.Request(first-1,last,2,UUID.randomUUID().toString(),false);
+        batchId=service.create(actor,request).id();
+        when(access.requireWrite(actor.getId(),"record:read","ocr:run","ocr:batch-run"))
+                .thenThrow(new com.zjcxph.imgapi.exception.BusinessException(403,"synthetic revoked"));
+        assertThatThrownBy(()->service.action(actor,batchId,"pause")).hasMessage("synthetic revoked");
+        assertThat(batches.batch(batchId).getStatus()).isEqualTo("RUNNING");
+        assertThatThrownBy(()->service.create(actor,request)).hasMessage("synthetic revoked");
+    }
+
     @Test void staleSuccessWithMissingProgressFailsBatch() {
         batchId=service.create(actor,new OcrBatchService.Request(first-1,last,2,UUID.randomUUID().toString(),false)).id();
         service.dispatch();
@@ -66,6 +96,34 @@ class OcrBatchPostgresqlIT extends PostgresqlIntegrationTestSupport {
             jdbc.execute("DROP TRIGGER IF EXISTS test_skip_batch_status ON app.mr_ocr_batch");
             jdbc.execute("DROP FUNCTION app.test_skip_batch_status()");
         }
+    }
+
+    @Test void missingChildCancellationRollsBackParent() {
+        batchId=service.create(actor,new OcrBatchService.Request(first-1,last,2,UUID.randomUUID().toString(),false)).id();
+        service.dispatch();
+        String child=batches.jobs(batchId,"").getFirst();
+        jdbc.execute("CREATE FUNCTION app.test_skip_child_cancel() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$");
+        try {
+            jdbc.execute("CREATE TRIGGER test_skip_child_cancel BEFORE UPDATE OF cancel_requested ON app.mr_smart_classification_job FOR EACH ROW EXECUTE FUNCTION app.test_skip_child_cancel()");
+            assertThatThrownBy(()->service.action(actor,batchId,"cancel")).isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+            assertThat(batches.batch(batchId).getStatus()).isEqualTo("RUNNING");
+            assertThat(queue.job(child).isCancelRequested()).isFalse();
+        } finally {
+            jdbc.execute("DROP TRIGGER IF EXISTS test_skip_child_cancel ON app.mr_smart_classification_job");
+            jdbc.execute("DROP FUNCTION app.test_skip_child_cancel()");
+        }
+    }
+
+    @Test void dispatchRepairsMissingCancellationFlagWithoutReopeningBatch() {
+        batchId=service.create(actor,new OcrBatchService.Request(first-1,last,2,UUID.randomUUID().toString(),false)).id();
+        service.dispatch();
+        String child=batches.jobs(batchId,"").getFirst();
+        service.action(actor,batchId,"cancel");
+        jdbc.update("UPDATE app.mr_smart_classification_job SET cancel_requested=false WHERE id=?",child);
+        service.dispatch();
+        assertThat(queue.job(child).isCancelRequested()).isTrue();
+        assertThat(batches.batch(batchId).getStatus()).isEqualTo("CANCEL_REQUESTED");
+        assertThat(service.action(actor,batchId,"cancel").status()).isEqualTo("CANCEL_REQUESTED");
     }
 
     @Test void mismatchedPlanCannotPublishSuccessfulBatch() {

@@ -23,6 +23,27 @@ class OcrExecutionPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired OcrMapper mapper;
     @Autowired JdbcTemplate jdbc;
 
+    @Test void cancellationRequiresCurrentActorAndConfirmedWrite() {
+        Job job=job();
+        mapper.insert(job);
+        var actor=new com.zjcxph.imgapi.common.AuthSession();
+        actor.setId(job.getOwnerUserId());
+        var access=org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class);
+        org.mockito.Mockito.when(access.require(actor.getId(),"record:read","ocr:run")).thenReturn(actor);
+        org.mockito.Mockito.when(access.requireWrite(actor.getId(),"record:read","ocr:run"))
+                .thenThrow(new com.zjcxph.imgapi.exception.BusinessException(403,"synthetic revoked")).thenReturn(actor);
+        var tx=new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_NESTED);
+        var worker=new com.zjcxph.imgapi.service.OcrJobService(mapper,scans,access,null,null,null,tx,null,null);
+        assertThatThrownBy(()->worker.cancel(actor,job.getId())).hasMessage("synthetic revoked");
+        jdbc.execute("CREATE RULE skip_cancel AS ON UPDATE TO app.mr_smart_classification_job WHERE NEW.cancel_requested DO INSTEAD NOTHING");
+        assertThatThrownBy(()->worker.cancel(actor,job.getId())).hasMessageContaining("取消");
+        assertThat(mapper.job(job.getId()).isCancelRequested()).isFalse();
+        jdbc.execute("DROP RULE skip_cancel ON app.mr_smart_classification_job");
+        assertThat(worker.cancel(actor,job.getId()).status()).isEqualTo("CANCEL_REQUESTED");
+        assertThat(worker.cancel(actor,job.getId()).cancelRequested()).isTrue();
+    }
+
     @Test void cancellationRemainsClaimableUntilPendingPagesAreSettled() {
         Job job=job();
         String id=job.getId();
@@ -126,9 +147,10 @@ class OcrExecutionPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans={true,false})
-    void workerReusesFactOnlyForCurrentArchive(boolean sameArchive,
+    @org.junit.jupiter.params.provider.ValueSource(strings={"reuse","replace","history","fact","complete","release"})
+    void workerPreservesVersionsAndRecoversMissedWrites(String scenario,
             @org.junit.jupiter.api.io.TempDir java.nio.file.Path temp)throws Exception{
+        boolean sameArchive="reuse".equals(scenario);
         Job current=job(), historical=job();
         int scan=scan(current.getArchiveId());
         String hash="a".repeat(64),fingerprint="b".repeat(64);
@@ -152,8 +174,36 @@ class OcrExecutionPostgresqlIT extends PostgresqlIntegrationTestSupport {
         org.mockito.Mockito.when(engine.recognize(org.mockito.ArgumentMatchers.eq("synthetic"),org.mockito.ArgumentMatchers.eq(path),
                 org.mockito.ArgumentMatchers.eq(30),org.mockito.ArgumentMatchers.eq(65536),org.mockito.ArgumentMatchers.any()))
                 .thenReturn(new com.zjcxph.imgapi.ocr.OcrProtocol.Result("synthetic",1,1,java.util.List.of(),"synthetic"));
-        var service=new com.zjcxph.imgapi.service.OcrJobService(mapper,scans,access,engine,input,settings,
-                new org.springframework.transaction.support.TransactionTemplate(transactionManager),classification,guard);
+        var tx=new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_NESTED);
+        var service=new com.zjcxph.imgapi.service.OcrJobService(mapper,scans,access,engine,input,settings,tx,classification,guard);
+        String table=switch(scenario) {
+            case "history" -> "mr_scan_ocr_history";
+            case "fact" -> "mr_scan_ocr";
+            case "complete" -> "mr_smart_classification_job_item";
+            case "release" -> "mr_smart_classification_job";
+            default -> null;
+        };
+        if(table!=null) {
+            String operation=scenario.equals("history") ? "INSERT" : "UPDATE";
+            String condition=switch(scenario) {
+                case "complete" -> " WHEN (NEW.status NOT IN ('PENDING','PROCESSING'))";
+                case "release" -> " WHEN (NEW.lease_token IS NULL)";
+                default -> "";
+            };
+            jdbc.execute("CREATE FUNCTION pg_temp.skip_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$");
+            jdbc.execute("CREATE TRIGGER skip_write BEFORE "+operation+" ON app."+table
+                    +" FOR EACH ROW"+condition+" EXECUTE FUNCTION pg_temp.skip_write()");
+            assertThatThrownBy(service::runOne).isInstanceOf(IllegalStateException.class).hasMessageContaining("OCR");
+            assertThat(mapper.items(current.getId(),0,50).getFirst().getStatus()).isEqualTo("PROCESSING");
+            if(scenario.equals("history") || scenario.equals("fact"))
+                assertThat(mapper.fact(scan).getResultVersion()).isEqualTo(old.getResultVersion());
+            if(!scenario.equals("release")) org.mockito.Mockito.verifyNoInteractions(classification);
+            jdbc.execute("DROP TRIGGER skip_write ON app."+table);
+            jdbc.update("UPDATE app.mr_smart_classification_job SET lease_until=NOW()-INTERVAL '1 second' WHERE id=?",current.getId());
+            org.mockito.Mockito.clearInvocations(classification);
+            if(scenario.equals("history") || scenario.equals("fact")) org.mockito.Mockito.clearInvocations(engine);
+        }
         service.runOne();
         Fact actual=mapper.fact(scan);
         assertThat(actual.getArchiveId()).isEqualTo(current.getArchiveId());

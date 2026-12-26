@@ -141,6 +141,8 @@ public class AccessLogPartitionService {
             int maxBatches = Math.max(1, properties.getCopyMaxBatchesPerRun());
             long copied = 0;
             int batches = 0;
+            long previousCursor = 0;
+            Long roundTarget = null;
             Map<String, Object> last = Map.of();
             while (batches < maxBatches) {
                 last = repository.copyBatch(batchSize);
@@ -156,9 +158,14 @@ public class AccessLogPartitionService {
                 if (active) {
                     long cursor = receiptCount(last.get("cursorId"));
                     long target = receiptCount(last.get("targetId"));
-                    if ("READY".equals(phase) ? cursor < target : scanned == 0 || cursor >= target) {
+                    // The source has unique positive ids. Gaps are legal, but each scanned row
+                    // must advance the cursor by at least one. The initial target is fixed per round.
+                    if ((roundTarget != null && target != roundTarget) || cursor - previousCursor < scanned
+                            || ("READY".equals(phase) ? cursor < target : scanned == 0 || cursor >= target)) {
                         throw new IllegalStateException("分区复制阶段与游标不一致");
                     }
+                    previousCursor = cursor;
+                    roundTarget = target;
                 }
                 copied += batchCopied;
                 copiedRows.increment(batchCopied);
@@ -197,6 +204,11 @@ public class AccessLogPartitionService {
         Object source = result.get("sourceMaxId");
         Object cursor = result.get("copyCursorId");
         Long lag = copyDistance(result.get("phase"), source, cursor);
+        Object target = result.get("copyTargetId");
+        if (target != null && lag != null) {
+            Long targetLag = copyDistance(result.get("phase"), target, cursor);
+            if (targetLag == null || ("READY".equals(result.get("phase")) != (targetLag == 0))) lag = null;
+        }
         result.put("copyLag", lag);
         result.put("copyEnabled", properties.isCopyEnabled());
         result.put("copyBatchSize", properties.getCopyBatchSize());
@@ -258,9 +270,10 @@ public class AccessLogPartitionService {
 
     private static Long copyDistance(Object phase, Object target, Object cursor) {
         if (!"COPYING".equals(phase) && !"READY".equals(phase)) return null;
-        if (!(cursor instanceof Number c) || !(target instanceof Number t)
-                || c.longValue() < 0 || t.longValue() < 0) return null;
-        return Math.max(0L, t.longValue() - c.longValue());
+        if (!(cursor instanceof Long || cursor instanceof Integer) || !(target instanceof Long || target instanceof Integer)) return null;
+        long start = ((Number) cursor).longValue();
+        long end = ((Number) target).longValue();
+        return start < 0 || end < 0 ? null : Math.max(0L, end - start);
     }
 
     static BusinessException translate(DataAccessException e) {

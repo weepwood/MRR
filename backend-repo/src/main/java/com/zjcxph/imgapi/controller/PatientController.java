@@ -76,7 +76,9 @@ public class PatientController {
         return Result.success(patientService.listPatients(page, size, keyword));
     }
 
-    public record PatientQuery(Integer page, Integer size, String keyword) {}
+    public record PatientQuery(Integer page, Integer size, String keyword) {
+        @Override public String toString() { return getClass().getSimpleName(); }
+    }
 
     @Operation(summary = "分页查询患者列表（请求体）")
     @PostMapping("/query")
@@ -234,7 +236,9 @@ public class PatientController {
         }
     }
 
-    public record PatientExportQuery(String keyword) {}
+    public record PatientExportQuery(String keyword) {
+        @Override public String toString() { return getClass().getSimpleName(); }
+    }
 
     @Operation(summary = "导出患者列表为 Excel（请求体）")
     @PostMapping("/export/excel")

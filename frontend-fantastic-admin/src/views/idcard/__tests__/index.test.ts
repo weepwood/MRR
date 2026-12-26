@@ -57,3 +57,49 @@ it('子页面拒绝后回到空查询表单', async () => {
   expect(page.text()).toContain('访问权限已失效')
   page.unmount()
 })
+
+it('清理旧地址失败时禁止从含号码的页面继续提交', async () => {
+  replace.mockRejectedValueOnce(new Error('navigation failed'))
+  const page = mountPage()
+  await flushPromises()
+  const vm = page.vm as any
+  vm.idCard = '0'.repeat(15)
+  vm.handleSearch()
+  await flushPromises()
+  expect(page.find('.query-results').exists()).toBe(false)
+  expect(page.text()).toContain('无法清理')
+  page.unmount()
+})
+
+it('页面进入浏览器历史缓存前清空结果和输入', async () => {
+  const page = mountPage()
+  await flushPromises()
+  expect(page.find('.query-results').exists()).toBe(true)
+  window.dispatchEvent(new Event('pagehide'))
+  await flushPromises()
+  expect(page.find('.query-results').exists()).toBe(false)
+  expect((page.vm as any).idCard).toBe('')
+  page.unmount()
+})
+
+it('地址替换尚未完成时离开页面，迟到的成功不能恢复查询', async () => {
+  let release!: () => void
+  replace.mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve }))
+  const page = mountPage()
+  window.dispatchEvent(new Event('pagehide'))
+  route.name = 'idcardSearch'
+  route.fullPath = '/idcard'
+  release()
+  await flushPromises()
+  expect(page.find('.query-results').exists()).toBe(false)
+  page.unmount()
+})
+
+it('路由返回导航失败时提示重新打开，不能引导在原地址输入号码', async () => {
+  replace.mockResolvedValueOnce(new Error('cancelled'))
+  const page = mountPage()
+  await flushPromises()
+  expect(page.text()).toContain('无法清理旧查询链接')
+  expect(page.find('.query-results').exists()).toBe(false)
+  page.unmount()
+})

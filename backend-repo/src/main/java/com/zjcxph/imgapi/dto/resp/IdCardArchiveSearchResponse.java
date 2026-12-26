@@ -11,6 +11,7 @@ import java.util.List;
  * <p>响应不返回身份证原文，只返回可安全放入 URL 的服务端令牌和脱敏展示值。</p>
  */
 @Data
+@lombok.ToString(onlyExplicitlyIncluded = true)
 public class IdCardArchiveSearchResponse {
     private String token;
     private String maskedIdCard;
@@ -23,6 +24,7 @@ public class IdCardArchiveSearchResponse {
     }
 
     @Data
+    @lombok.ToString(onlyExplicitlyIncluded = true)
     public static class ArchiveCase {
         private Integer patientRecordId;
         private String bah;

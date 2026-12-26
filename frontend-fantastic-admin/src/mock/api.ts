@@ -286,7 +286,7 @@ function filterLogs(query: Record<string, QueryValue>, onlyAudit = false) {
     const start = String(firstQuery(query.startTime) ?? '').replace('T', ' ')
     const end = String(firstQuery(query.endTime) ?? '').replace('T', ' ')
     if ((start && item.accessTime < start) || (end && item.accessTime > end)) { return false }
-    if (!onlyAudit && /^request-id:[a-f0-9]{16}$/.test(keyword)) {
+    if (/^request-id:[a-f0-9]{16}$/.test(keyword)) {
       if (item.requestId !== keyword.slice(11)) { return false }
     }
     else if (keyword && ![

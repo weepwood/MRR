@@ -38,6 +38,7 @@ import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import MrrWorkspaceSwitch from '@/components/MrrWorkspaceSwitch/index.vue'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { formatDateTime } from '@/utils/display-format'
+import { readEncounterIdentity, sameReadEncounter } from '@/utils/encounter-read-identity'
 import { hasPermission } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
@@ -143,7 +144,7 @@ const visibleComparisons = computed(() => (relationDetail.value?.comparisons ?? 
 const linkedPatient = computed(() => {
   const observation = relationDetail.value?.patientRelation
   const patient = observation?.patient
-  if (observation?.identityState === 'REVIEW_REQUIRED' || observation?.state !== 'LINKED' || !patient || patient.relationMode !== 'ARCHIVE_ID'
+  if (observation?.identityState !== 'MATCH' || observation?.state !== 'LINKED' || !patient || patient.relationMode !== 'ARCHIVE_ID'
     || typeof patient.archiveId !== 'string' || patient.archiveId !== String(relationDetail.value?.archive.id)) { return null }
   return patient
 })
@@ -160,7 +161,7 @@ const pageReview = computed(() => {
 const patientLinkLabel = computed(() => {
   const observation = relationDetail.value?.patientRelation
   if (observation?.state === 'LINKED' && observation.identityState === 'REVIEW_REQUIRED') { return '身份待核实' }
-  if (linkedPatient.value) { return observation?.identityState === 'MATCH' ? '外键已关联，编号一致' : '已关联（编号未知）' }
+  if (linkedPatient.value) { return '外键已关联，编号一致' }
   if (observation?.state === 'UNLINKED' && observation.patient === null) { return '未关联' }
   if (observation?.state === 'CONFLICT' || observation?.state === 'LINKED') { return '关联冲突' }
   return '未知'
@@ -428,6 +429,9 @@ async function loadOverview() {
 }
 
 function clearQualityEvidence() {
+  ++qualityVersion
+  qualityLoading.value = false
+  qualityFailed.value = true
   previewVisible.value = false
   qualityLoaded.value = false
   qualitySummary.value = null
@@ -436,6 +440,7 @@ function clearQualityEvidence() {
 }
 
 async function loadQualityData() {
+  const session = sessionVersion
   const current = ++qualityVersion
   qualityLoading.value = true
   qualityFailed.value = false
@@ -458,9 +463,13 @@ async function loadQualityData() {
         )
       : Promise.resolve({ data: [] as DataQualityIssue[] })
     const [summaryResult, issueResult] = await Promise.allSettled([summaryRequest, sampleRequest])
-    if (current !== qualityVersion) return
+    if (session !== sessionVersion) return
     const failures = [summaryResult, issueResult].filter(result => result.status === 'rejected')
     const failure = failures.find(result => isSessionAccessDenied(result.reason)) ?? failures[0]
+    if (current !== qualityVersion) {
+      if (failure && isSessionAccessDenied(failure.reason)) clearQualityEvidence()
+      return
+    }
     if (failure) throw failure.reason
     if (summaryResult.status !== 'fulfilled' || issueResult.status !== 'fulfilled') throw new Error('Invalid quality response')
     const summaryResponse = summaryResult.value
@@ -532,6 +541,7 @@ function clearDeniedArchive() {
 }
 
 async function searchArchives(openSingle = true) {
+  const session = sessionVersion
   if (!canReadQualitySamples.value) return
   const value = searchValue.value.trim()
   if (!value) {
@@ -556,9 +566,9 @@ async function searchArchives(openSingle = true) {
     }
   }
   catch (error) {
-    if (current !== searchVersion) return
+    if (session !== sessionVersion) return
     if (isSessionAccessDenied(error)) clearDeniedArchive()
-    else searchError.value = true
+    else if (current === searchVersion) searchError.value = true
   }
   finally {
     if (current === searchVersion) {
@@ -581,9 +591,61 @@ function revealArchiveDetail() {
   window.scrollTo({ top: Math.max(0, window.scrollY + bounds.top - margin), behavior: 'auto' })
 }
 
+function reviewedDetail(data: ArchiveRelationDetail | undefined, row: ArchiveSearchResult): ArchiveRelationDetail {
+  const sameId = (id: unknown) => id === row.id || id === String(row.id)
+  if (!data || !sameId(data.archive?.id)
+    || (row.bah !== undefined && row.bah !== data.archive.bah)
+    || (row.sjh !== undefined && row.sjh !== data.archive.sjh)) {
+    throw new Error('Archive detail identity mismatch')
+  }
+  const master = data.archive.resolutionState === 'UNIQUE_MATCH' ? readEncounterIdentity(data.archive) : null
+  const matches = (sample: Record<string, unknown>) => master && sameId(sample.archiveId)
+    && sameReadEncounter(master, readEncounterIdentity(sample))
+  for (const rows of [data.statistics, data.boxes, data.scanSamples, data.patients]) {
+    if (!Array.isArray(rows) || rows.length > 50 || rows.some(sample =>
+      !sample || typeof sample !== 'object' || Array.isArray(sample)
+      || (sample.archiveId != null && !sameId(sample.archiveId))
+      || (sample.identityState === 'MATCH' && !matches(sample)))) {
+      throw new Error('Invalid archive sample')
+    }
+  }
+  if (data.patients.some(patient => patient.archiveId != null)) { throw new Error('Invalid patient candidate') }
+  const patients = data.patients.map(({ id, bah, sjh, relationMode }) => ({ id, bah, sjh, relationMode }))
+  let patientRelation = data.patientRelation
+  if (patientRelation?.patient) {
+    const patient = patientRelation.patient
+    const linked = patientRelation.state === 'LINKED' && patient.relationMode === 'ARCHIVE_ID'
+      && patient.archiveId === String(row.id)
+    if (!linked || patientRelation.identityState !== 'MATCH' || !matches(patient)) {
+      patientRelation = { ...patientRelation, state: linked ? 'LINKED' : 'CONFLICT', identityState: 'REVIEW_REQUIRED', patient: null }
+    }
+  }
+  // 兼容旧服务。未核实样本只保留编号和业务状态，避免从首行对比再次显示个人字段。
+  const reviewedSamples = (rows: Record<string, unknown>[]) => rows.map((sample) => {
+    if (sample.identityState === 'MATCH') { return sample }
+    const { id, archiveId, bah, sjh, relationMode, identityState, pages, boxNo, expectedBoxNo, status, btype, uploadFlag, migrationStatus, hasOss } = sample
+    return { id, archiveId, bah, sjh, relationMode, identityState, pages, boxNo, expectedBoxNo, status, btype, uploadFlag, migrationStatus, hasOss }
+  })
+  const comparisons = data.comparisons.filter(item => item.source !== 'mr_patient'
+    && (item.source !== 'mr_statistics' || ['BAH', 'SJH'].includes(item.field) || data.statistics[0]?.identityState === 'MATCH'))
+  return {
+    ...data,
+    patients,
+    patientRelation,
+    comparisons,
+    statistics: reviewedSamples(data.statistics),
+    boxes: reviewedSamples(data.boxes),
+    scanSamples: reviewedSamples(data.scanSamples),
+  }
+}
+
 async function openArchive(row: ArchiveSearchResult) {
+  const session = sessionVersion
   if (!canReadQualitySamples.value) return
-  if (selectedArchive.value?.id === row.id && (detailLoading.value || relationDetail.value)) return
+  if (selectedArchive.value?.id === row.id && selectedArchive.value.bah === row.bah
+    && selectedArchive.value.sjh === row.sjh && (detailLoading.value || relationDetail.value)) {
+    return
+  }
   invalidateArchiveDetail()
   if (!validArchive(row)) {
     detailError.value = true
@@ -598,19 +660,12 @@ async function openArchive(row: ArchiveSearchResult) {
   try {
     const response = await getArchiveRelationDetail(row.id, controller.signal)
     if (current !== detailVersion) return
-    const data = response.data
-    const sameId = (id: unknown) => id === row.id || id === String(row.id)
-    if (!data || !sameId(data.archive?.id) || ![data.statistics, data.boxes, data.scanSamples].every(rows =>
-      Array.isArray(rows) && rows.every(sample => sample && typeof sample === 'object' && !Array.isArray(sample) && (sample.archiveId == null || sameId(sample.archiveId))),
-    )) {
-      throw new Error('Archive detail identity mismatch')
-    }
-    relationDetail.value = data
+    relationDetail.value = reviewedDetail(response.data, row)
   }
   catch (error) {
-    if (current !== detailVersion) return
+    if (session !== sessionVersion) return
     if (isSessionAccessDenied(error)) clearDeniedArchive()
-    else detailError.value = true
+    else if (current === detailVersion) detailError.value = true
   }
   finally {
     if (current === detailVersion) {
@@ -756,6 +811,7 @@ async function runChecks() {
 }
 
 async function showRepairPreview(issue: DataQualityIssue) {
+  const session = sessionVersion
   if (!canReadQualitySamples.value) return
   const current = ++previewVersion
   previewIssue.value = issue
@@ -770,15 +826,9 @@ async function showRepairPreview(issue: DataQualityIssue) {
     repairPreview.value = response.data
   }
   catch (error) {
-    if (current !== previewVersion) return
-    if (isSessionAccessDenied(error)) {
-      ++qualityVersion
-      qualityLoading.value = false
-      qualityFailed.value = true
-      clearQualityEvidence()
-      return
-    }
-    previewError.value = true
+    if (session !== sessionVersion) return
+    if (isSessionAccessDenied(error)) clearQualityEvidence()
+    else if (current === previewVersion) previewError.value = true
   }
   finally {
     if (current === previewVersion) previewLoading.value = false
@@ -1251,11 +1301,7 @@ onMounted(() => {
                             </template>
                           </el-table-column>
                           <el-table-column prop="bah" label="BAH" width="120" />
-                          <el-table-column prop="name" label="姓名" width="120" />
-                          <el-table-column prop="idcard" label="患者标识" min-width="170" show-overflow-tooltip />
-                          <el-table-column prop="department" label="科室" min-width="130" />
-                          <el-table-column prop="bingqu" label="病区" min-width="120" />
-                          <el-table-column prop="chuangwei" label="床位" width="100" />
+                          <el-table-column prop="sjh" label="SJH" min-width="120" />
                         </el-table>
                       </MrrSectionCard>
                     </el-tab-pane>

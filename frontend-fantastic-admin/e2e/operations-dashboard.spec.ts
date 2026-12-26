@@ -281,6 +281,9 @@ test('shows configured delivery mode and read-only partition status, labels stal
       partitionBytes: 1073741824,
       indexBytes: 536870912,
       rowsCopied: 1200,
+      copyCursorId: 1200,
+      copyTargetId: 1240,
+      sourceMaxId: 1242,
       copyLag: 42,
       copyEnabled: false,
       defaultPartitionHasRows: true,
@@ -296,6 +299,7 @@ test('shows configured delivery mode and read-only partition status, labels stal
   await expect(card.getByText('90 天', { exact: true })).toBeVisible()
   await expect(card.getByText(/手动清理.*工单请求号/)).toBeVisible()
   await expect(card.getByText('42', { exact: true })).toBeVisible()
+  await expect(card.getByText(/导出仅覆盖当次过期快照/)).toBeVisible()
   await expect(card.getByText('状态获取时间', { exact: true })).toBeVisible()
   await expect(card.getByText('迁移状态更新时间', { exact: true })).toBeVisible()
   for (const value of ['3 GiB', '2 GiB', '1 GiB', '512 MiB']) {

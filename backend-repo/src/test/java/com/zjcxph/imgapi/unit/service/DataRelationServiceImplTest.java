@@ -107,7 +107,8 @@ class DataRelationServiceImplTest {
         when(repository.patientRelationRows(42L)).thenReturn(samples);
         when(repository.scanSummary(42L,"10000001","456")).thenReturn(Map.of());
         var result=service.getArchiveRelation(42L);
-        assertThat(result.get("patients")).isEqualTo(samples);
+        assertThat((List<Map<String,Object>>)result.get("patients")).hasSize(2).allSatisfy(row ->
+                assertThat(row).containsEntry("bah","10000001").doesNotContainKey("name"));
         var comparisons=(List<Map<String,Object>>)result.get("comparisons");
         assertThat(comparisons).noneMatch(row->"mr_patient".equals(row.get("source")));
         assertThat(comparisons).anyMatch(row->"mr_statistics".equals(row.get("source")));

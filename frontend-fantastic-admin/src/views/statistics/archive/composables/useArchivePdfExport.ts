@@ -7,6 +7,8 @@ import { requireArchiveExportBlob } from '@/utils/archive-export-budget'
 import { createPdfFromImageUrls } from '@/utils/client-pdf'
 import useAuth from '@/utils/composables/useAuth'
 import { downloadBlob } from '@/utils/file-download'
+import { archiveAccessMode } from '../access-mode'
+import { selectedExportIds } from '../utils/export-selection'
 import { useArchiveExportJob } from './useArchiveExportJob'
 
 function saveBlob(blob: Blob, fileName: string) {
@@ -28,14 +30,14 @@ export function useArchivePdfExport(selectedImages?: Readonly<Ref<readonly Galle
   let disposed = false
   let clientPdfController: AbortController | undefined
 
-  function invalidate() {
+  function invalidate(localOnly = false) {
     generation++
     clientPdfController?.abort()
     clientPdfController = undefined
     boundSelection = null
     exportingPdf.value = false
-    // 即使创建响应尚未返回，也须让已有任务机制失效并取消迟到任务。
-    void exportJob.discard()
+    if (localOnly) { exportJob.dismiss() }
+    else { void exportJob.discard() }
   }
 
   if (selectedImages) {
@@ -46,8 +48,8 @@ export function useArchivePdfExport(selectedImages?: Readonly<Ref<readonly Galle
 
   async function exportSelectedPdf(selection: GalleryImage[]): Promise<void> {
     if (disposed) { return }
-    if (!auth('record:pdf:export')) {
-      ElMessage.warning('当前账号没有病案 PDF 导出权限')
+    if (archiveAccessMode.value !== 'internal' || !auth('record:pdf:export')) {
+      ElMessage.warning(archiveAccessMode.value === 'internal' ? '当前账号没有病案 PDF 导出权限' : '当前访问模式不支持选页 PDF 导出')
       return
     }
     if (!selection.length) {
@@ -66,9 +68,10 @@ export function useArchivePdfExport(selectedImages?: Readonly<Ref<readonly Galle
       ElMessage.warning('选中的影像不属于同一个档案袋')
       return
     }
-    const ids = images.map(image => image.id).filter((id): id is number => id !== undefined)
-    if (ids.length !== images.length) {
-      throw new Error('部分影像缺少记录 ID，无法生成 PDF')
+    const ids = selectedExportIds(images)
+    if (!ids) {
+      ElMessage.warning('部分影像 ID 缺失、无效或重复，请刷新选择后重试')
+      return
     }
 
     const bah = String(images[0].bah || '').trim()
@@ -81,7 +84,12 @@ export function useArchivePdfExport(selectedImages?: Readonly<Ref<readonly Galle
     try {
       const response = await getSelectedImagesPdfExportPlan(ids)
       if (!isCurrent()) { return }
-      const mode = response?.data?.executionMode
+      const plan = response?.data
+      const mode = plan?.executionMode
+      if (!plan || plan.format !== 'PDF' || plan.wholeArchive !== false || plan.selectedCount !== ids.length
+        || (mode !== 'BACKEND_JOB' && mode !== 'CLIENT_PDF' && mode !== 'BACKEND_STREAM')) {
+        throw new Error('PDF 导出规划与当前选择不一致，请重新选择后再试')
+      }
 
       if (mode === 'CLIENT_PDF') {
         exportJob.dismiss()
@@ -123,6 +131,9 @@ export function useArchivePdfExport(selectedImages?: Readonly<Ref<readonly Galle
   }
 
   if (getCurrentScope()) {
+    watch(archiveAccessMode, (mode) => {
+      if (mode !== 'internal' && exportingPdf.value) { invalidate(true) }
+    }, { flush: 'sync' })
     onScopeDispose(() => {
       disposed = true
       invalidate()
@@ -137,6 +148,6 @@ export function useArchivePdfExport(selectedImages?: Readonly<Ref<readonly Galle
     exportSelectedPdf,
     cancelPdfJob: exportJob.cancel,
     downloadPreparedPdf: exportJob.download,
-    dismissPdfJob: exportJob.dismiss,
+    dismissPdfJob: () => invalidate(true),
   }
 }

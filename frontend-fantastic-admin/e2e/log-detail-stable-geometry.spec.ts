@@ -93,3 +93,15 @@ for (const target of targets) {
     })
   }
 }
+
+test('影像审计按请求号精确检索，详情与列表对应同一请求', async ({ page }) => {
+  await page.goto('/audit-images')
+  const keyword = page.locator('#audit-keyword')
+  const requestId = '0000000000000005'
+  await keyword.fill(`request-id:${requestId}`)
+  await keyword.press('Enter')
+  const details = page.getByRole('button', { name: '查看审计详情' })
+  await expect(details).toHaveCount(1)
+  await details.click()
+  await expect(page.getByRole('dialog', { name: '审计详情' })).toContainText(requestId)
+})

@@ -140,6 +140,28 @@ class ExactPatientDisclosurePostgresqlIT extends PostgresqlIntegrationTestSuppor
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({"P0_SEARCH,200","P0_RECORD,403"})
+    void exactSearchGetAndPostKeepSearchPermissionAndIdentity(String role, int expected) throws Exception {
+        String card = "0".repeat(17) + "X";
+        jdbc.update("UPDATE app.mr_patient SET idcard=? WHERE archive_id=?", card, MASTER);
+        String jwt = token(role);
+        String path = "/api/v1/search/getBAHByID";
+        var post = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path)
+                .contentType("application/json").content("{\"idCard\":\"" + card + "\"}");
+        for (var request : java.util.List.of(get(path + "/" + card), post)) {
+            var result = mvc.perform(request.header("Authorization", "Bearer " + jwt).requestAttr("requestId", trace()))
+                    .andExpect(status().is(expected));
+            if (expected == 200) {
+                result.andExpect(jsonPath("$.data.length()").value(1))
+                        .andExpect(jsonPath("$.data[0].name").value(NAME))
+                        .andExpect(jsonPath("$.data[0].bah").value(BAH));
+            } else {
+                assertThat(result.andReturn().getResponse().getContentAsString()).doesNotContain(NAME, card);
+            }
+        }
+    }
+
     @Test void wrongMasterAndWrongCodeNeverDisclose() throws Exception {
         String jwt=token("ADMIN");
         jdbc.update("INSERT INTO app.mr_archive(id,bah,sjh) VALUES (?,?,?)",OTHER,"10100292","7400292");

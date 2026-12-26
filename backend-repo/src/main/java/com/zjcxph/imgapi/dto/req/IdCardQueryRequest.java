@@ -5,6 +5,7 @@ import jakarta.validation.constraints.Pattern;
 import lombok.Data;
 
 @Data
+@lombok.ToString(onlyExplicitlyIncluded = true)
 public class IdCardQueryRequest {
     private static final String FORMAT = "^\\d{15}(\\d{2}[0-9Xx])?$";
     private static final java.util.regex.Pattern EXACT = java.util.regex.Pattern.compile(FORMAT);

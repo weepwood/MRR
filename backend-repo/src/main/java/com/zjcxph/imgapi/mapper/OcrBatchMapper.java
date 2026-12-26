@@ -74,7 +74,16 @@ public interface OcrBatchMapper {
         FROM (SELECT COALESCE(SUM(processed_count),0) AS processed,COALESCE(SUM(ocr_success_count),0) AS success,
           COALESCE(SUM(failed_count),0) AS failed FROM app.mr_smart_classification_job WHERE batch_id=#{id}) t WHERE b.id=#{id}
         """) int progress(String id);
-    @Update("UPDATE app.mr_smart_classification_job SET cancel_requested=true,status='CANCEL_REQUESTED' WHERE batch_id=#{id} AND status IN ('PENDING','RUNNING')") void cancelJobs(String id);
+    @Update("""
+        UPDATE app.mr_smart_classification_job SET cancel_requested=true,status='CANCEL_REQUESTED',updated_at=NOW()
+        WHERE batch_id=#{id} AND (status IN ('PENDING','RUNNING')
+          OR (status='CANCEL_REQUESTED' AND cancel_requested IS NOT TRUE))
+        """) void cancelJobs(String id);
+    @Select("""
+        SELECT EXISTS (SELECT 1 FROM app.mr_smart_classification_job
+          WHERE batch_id=#{id} AND (status IN ('PENDING','RUNNING')
+            OR (status='CANCEL_REQUESTED' AND cancel_requested IS NOT TRUE)))
+        """) boolean hasUncancelledJobs(String id);
     @Select("SELECT id FROM app.mr_smart_classification_job WHERE batch_id=#{id} AND id>#{after} ORDER BY id LIMIT 50")
     List<String> jobs(@Param("id") String id,@Param("after") String after);
 }

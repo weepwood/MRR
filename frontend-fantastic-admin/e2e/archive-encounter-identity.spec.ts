@@ -140,3 +140,25 @@ test('legacy viewer rejects normalized duplicate candidates and mixed image rows
   expect(imageCalls).toBe(1)
   await expect(thumbs(page)).toHaveCount(0)
 })
+
+test('影像已到达但患者读取被拒时移除预览、缩略图与患者', async ({ page }) => {
+  await setup(page)
+  await openA(page)
+  const patientGate = gate()
+  await page.route(`**/api/v1/search/archive-patient/${B.id}?**`, async (route) => {
+    await patientGate.pending
+    await route.fulfill({ status: 403, json: { code: 403, message: 'Synthetic denial' } })
+  })
+  try {
+    const pending = page.waitForRequest(req => new URL(req.url()).pathname.endsWith(`/archive-patient/${B.id}`))
+    await changeEncounter(page, B)
+    await pending
+    await expect(thumbs(page)).toHaveCount(1)
+    patientGate.release()
+    await expect(page.getByText('访问权限已失效，请重新确认权限', { exact: true }).first()).toBeVisible()
+    await expect(thumbs(page)).toHaveCount(0)
+    await expect(page.locator('.preview-image')).toHaveCount(0)
+    await expect(card(page).locator('.patient-field')).toHaveCount(0)
+  }
+  finally { patientGate.release() }
+})

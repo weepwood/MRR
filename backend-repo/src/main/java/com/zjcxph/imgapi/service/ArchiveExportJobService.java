@@ -199,22 +199,27 @@ public class ArchiveExportJobService {
 
     public ArchiveExportJobResponse cancel(AuthSession session, String id) {
         ArchiveExportJob job = requireOwned(session, id);
-        requirePermission(session, job.getFormat());
         if (Set.of("SUCCESS", "FAILED", "CANCELLED", "EXPIRED").contains(job.getStatus())) {
             return ArchiveExportJobResponse.from(job);
         }
-        if (repository.requestCancel(id) == 0) {
-            return ArchiveExportJobResponse.from(requireOwned(session, id));
+        repository.requestCancel(id);
+        ArchiveExportJob current = requireOwned(session, id);
+        if (Set.of("SUCCESS", "FAILED", "CANCELLED", "EXPIRED").contains(current.getStatus())) {
+            return ArchiveExportJobResponse.from(current);
+        }
+        if (!Boolean.TRUE.equals(current.getCancelRequested())) {
+            throw new BusinessException(409, "取消请求未确认，请刷新任务状态");
         }
         // 仅Worker拥有内存标志；尚未领取的取消由数据库状态承载，避免领取失败后遗留条目。
         AtomicBoolean cancellation = cancellationFlags.get(id);
         if (cancellation != null) {
             cancellation.set(true);
         }
-        if ("PENDING".equals(job.getStatus())) {
+        if ("PENDING".equals(current.getStatus())) {
             repository.markPendingCancelled(id, LocalDateTime.now());
+            current = requireOwned(session, id);
         }
-        return ArchiveExportJobResponse.from(requireOwned(session, id));
+        return ArchiveExportJobResponse.from(current);
     }
 
     public Path requireDownloadFile(AuthSession session, String id) throws IOException {
@@ -222,7 +227,6 @@ public class ArchiveExportJobService {
     }
 
     private Path requireDownloadFile(AuthSession session, ArchiveExportJob job) throws IOException {
-        requirePermission(session, job.getFormat());
         if (Set.of("PENDING", "PROCESSING").contains(job.getStatus())) {
             throw new BusinessException(409, "导出任务尚未完成");
         }
@@ -269,6 +273,7 @@ public class ArchiveExportJobService {
         if (!isOwnedBy(session, job)) {
             throw new BusinessException(403, "无权访问该导出任务");
         }
+        requirePermission(session, job.getFormat());
         return job;
     }
 
@@ -588,7 +593,16 @@ public class ArchiveExportJobService {
 
     private ArchiveExportService.BatchZipExport prepare(ArchiveExportJob job) {
         if ("SELECTED_IMAGES".equals(job.getScope())) {
-            return archiveExportService.prepareSelectedArchive(parseIds(job.getScanIds()));
+            List<String> ids = parseIds(job.getScanIds());
+            if (ids.isEmpty() || ids.size() > MAX_SELECTED_JOB_ITEMS
+                    || !Integer.valueOf(ids.size()).equals(job.getPlannedCount())) {
+                throw new IllegalStateException("选页记录与导出计划不一致");
+            }
+            return archiveExportService.prepareSelectedArchive(ids);
+        }
+        if (!"WHOLE_ARCHIVE".equals(job.getScope())
+                || (job.getScanIds() != null && !job.getScanIds().isBlank())) {
+            throw new IllegalStateException("导出范围与影像记录不一致");
         }
         return archiveExportService.prepareArchive(job.getBah(), job.getSjh());
     }
@@ -708,6 +722,9 @@ public class ArchiveExportJobService {
     }
 
     private void requirePermission(AuthSession session, String format) {
+        if (!"ZIP".equals(format) && !"PDF".equals(format)) {
+            throw new BusinessException(403, "导出任务格式无效");
+        }
         String permission = "PDF".equals(format) ? "record:pdf:export" : "record:download";
         if (!session.hasPermission(permission)) {
             throw new BusinessException(403, "没有病案导出权限");

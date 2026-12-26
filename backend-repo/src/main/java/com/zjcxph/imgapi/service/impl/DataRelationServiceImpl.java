@@ -140,7 +140,11 @@ public class DataRelationServiceImpl implements DataRelationService {
                         && ("LEGACY_BAH_EXACT".equals(row.get("relationMode"))
                             || "LEGACY_BAH_FORMAT".equals(row.get("relationMode")))).toList();
         boolean patientSampleTruncated = candidates.size() > limit;
-        List<Map<String, Object>> patients = candidates.stream().limit(limit).toList();
+        List<Map<String, Object>> patients = candidates.stream().limit(limit).map(row -> {
+            Map<String, Object> candidate = new LinkedHashMap<>();
+            for (String key : List.of("id", "bah", "sjh", "relationMode")) candidate.put(key, row.get(key));
+            return candidate;
+        }).toList();
         Map<String, Object> patientRelation = new LinkedHashMap<>();
         boolean validLinkedPatient = linkedPatients.size() == 1
                 && Long.toString(archiveId).equals(linkedPatients.getFirst().get("archiveId"));

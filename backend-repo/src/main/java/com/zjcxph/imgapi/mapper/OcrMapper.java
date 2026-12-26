@@ -91,18 +91,18 @@ public interface OcrMapper {
     @Select("SELECT EXISTS(SELECT 1 FROM app.mr_smart_classification_job WHERE id=#{id} AND lease_token=#{token} AND lease_until>NOW() AND NOT cancel_requested)")
     boolean alive(@Param("id") String id, @Param("token") String token);
     @Update("UPDATE app.mr_smart_classification_job SET cancel_requested=true,status='CANCEL_REQUESTED',updated_at=NOW() WHERE id=#{id} AND status IN ('PENDING','RUNNING')")
-    void cancel(String id);
+    int cancel(String id);
     @Update("""
         UPDATE app.mr_smart_classification_job_item SET status=#{status},ocr_status=#{ocrStatus},
         ocr_result_version=#{version},failure_code=#{failure},processed_at=NOW(),updated_at=NOW()
         WHERE job_id=#{job} AND scan_id=#{scan}
-        """) void complete(@Param("job") String job, @Param("scan") Integer scan, @Param("status") String status,
+        """) int complete(@Param("job") String job, @Param("scan") Integer scan, @Param("status") String status,
                             @Param("ocrStatus") String ocrStatus, @Param("version") String version, @Param("failure") String failure);
     @Update("""
         UPDATE app.mr_smart_classification_job_item SET status='PENDING',failure_code=#{failure},
           next_attempt_at=NOW()+INTERVAL '10 seconds',updated_at=NOW()
         WHERE job_id=#{job} AND scan_id=#{scan}
-        """) void retry(@Param("job") String job, @Param("scan") Integer scan, @Param("failure") String failure);
+        """) int retry(@Param("job") String job, @Param("scan") Integer scan, @Param("failure") String failure);
     // 进程中断或临时停用不消耗识别重试额度，持有任务行锁时才可重新排队。
     @Update("""
         UPDATE app.mr_smart_classification_job_item SET status='PENDING', attempts=GREATEST(0,attempts-1),
@@ -127,7 +127,7 @@ public interface OcrMapper {
               COUNT(*) FILTER(WHERE status IN ('PENDING','PROCESSING')) AS pending
               FROM app.mr_smart_classification_job_item WHERE job_id=#{id}) t
         WHERE j.id=#{id} AND j.lease_token=#{token}
-        """) void release(@Param("id") String id, @Param("token") String token);
+        """) int release(@Param("id") String id, @Param("token") String token);
     @Select("SELECT * FROM app.mr_scan_ocr WHERE scan_id=#{scan}") Fact fact(Integer scan);
     /** One snapshot: the current OCR fact must belong to the currently authorized archive. */
     @Options(useCache=false,flushCache=Options.FlushCachePolicy.TRUE)
@@ -149,7 +149,7 @@ public interface OcrMapper {
         SELECT COALESCE(result_version,#{legacyVersion}),scan_id,archive_id,content_hash,engine_version,
           model_checksum,preprocessing_version,ocr_text,lines_json,confidence,image_width,image_height,processed_at
         FROM app.mr_scan_ocr WHERE scan_id=#{scan} AND ocr_text IS NOT NULL ON CONFLICT DO NOTHING
-        """) void archiveFact(@Param("scan") Integer scan, @Param("legacyVersion") String legacyVersion);
+        """) int archiveFact(@Param("scan") Integer scan, @Param("legacyVersion") String legacyVersion);
     @Insert("""
         INSERT INTO app.mr_scan_ocr(scan_id,archive_id,status,engine,engine_version,ocr_text,confidence,text_length,
           content_hash,result_version,model_checksum,preprocessing_version,lines_json,image_width,image_height,processed_at)
@@ -162,7 +162,7 @@ public interface OcrMapper {
           preprocessing_version=EXCLUDED.preprocessing_version,lines_json=EXCLUDED.lines_json,
           image_width=EXCLUDED.image_width,image_height=EXCLUDED.image_height,processed_at=NOW(),
           error_code=NULL,error_message=NULL,updated_at=NOW()
-        """) void saveFact(Fact fact);
+        """) int saveFact(Fact fact);
     @Select("""
         SELECT job_id,scan_id,original_type,original_type_version,status,attempts,failure_code,ocr_result_version,suggested_type,rule_score,ocr_confidence
         FROM app.mr_smart_classification_job_item WHERE job_id=#{job} AND scan_id>#{after}

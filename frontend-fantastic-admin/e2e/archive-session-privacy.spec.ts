@@ -59,10 +59,14 @@ test('退出后晚到的影像刷新不重建本地病案状态', async ({ page 
       guardStarted()
       await guardGate
     })
-    await page.evaluate(async () => {
-      const modulePath = '/src/router/index.ts'
-      const { default: router } = await import(/* @vite-ignore */ modulePath)
-      router.beforeEach(async (to: { name?: string }) => {
+    await page.evaluate(() => {
+      // Vite 热更新后无版本的动态导入可能创建第二个路由，只拦截已挂载应用的导航。
+      const root = document.querySelector<HTMLElement & { __vue_app__?: import('vue').App }>('#app')
+      const router = root?.__vue_app__?.config.globalProperties.$router
+      if (!router || router.currentRoute.value.path !== '/archive/embed') {
+        throw new Error('未找到当前档案袋页面的路由')
+      }
+      router.beforeEach(async (to) => {
         if (to.name === 'login') {
           await (window as Window & { holdLoginNavigation: () => Promise<void> }).holdLoginNavigation()
         }

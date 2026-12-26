@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import { hasPermission } from '@/utils/session'
@@ -16,14 +16,15 @@ const validId = (value: string) => /^\d{15}(?:\d{2}[\dX])?$/i.test(value)
 const canSearch = computed(() => hasPermission('search:read') && hasPermission('record:read'))
 const notice = ref('')
 let generation = 0
-const isValid = computed(() => canSearch.value && validId(idCard.value.trim()))
+const cleanRoute = computed(() => route.name === 'idcardSearch' && !route.hash && !Object.keys(route.query).length)
+const isValid = computed(() => canSearch.value && cleanRoute.value && validId(idCard.value.trim()))
 
 const invalid = computed(() => Boolean(idCard.value) && !isValid.value)
 
 // 先替换历史条目，再把旧深链中的号码交给当前会话。首次请求仍须由代理脱敏。
 watch(() => route.fullPath, async () => {
   if (route.name !== 'scanImg' && route.name !== 'idcardSearch') { return }
-  if (route.name === 'idcardSearch' && !route.hash && !Object.keys(route.query).length) { return }
+  if (cleanRoute.value) { return }
   const value = route.params.idCard
   const legacy = route.name === 'scanImg'
   const allowed = canSearch.value
@@ -31,8 +32,13 @@ watch(() => route.fullPath, async () => {
   const current = generation
   try {
     const failure = await router.replace({ name: 'idcardSearch', query: {}, hash: '' })
-    if (current !== generation || !legacy || !allowed || !canSearch.value) { return }
-    if (failure || route.name !== 'idcardSearch' || typeof value !== 'string' || !validId(value)) {
+    if (current !== generation) { return }
+    if (failure || !cleanRoute.value) {
+      notice.value = '无法清理旧查询链接，请重新打开查询页'
+      return
+    }
+    if (!legacy || !allowed || !canSearch.value) { return }
+    if (typeof value !== 'string' || !validId(value)) {
       notice.value = '旧查询链接无效，请重新输入身份证号'
       return
     }
@@ -72,7 +78,11 @@ async function returnToSearch() {
 }
 
 // 账号切换/退出时同步销毁当前查询；刷新或离开路由也不会恢复身份证。
-onBeforeUnmount(resetSearch)
+onMounted(() => window.addEventListener('pagehide', resetSearch))
+onBeforeUnmount(() => {
+  window.removeEventListener('pagehide', resetSearch)
+  resetSearch()
+})
 watch([() => userStore.token, () => userStore.sessionEpoch], resetSearch, { flush: 'sync' })
 watch(canSearch, (allowed) => {
   if (!allowed) { resetSearch() }
@@ -104,7 +114,7 @@ watch(canSearch, (allowed) => {
         id="patient-id"
         ref="searchInput"
         v-model="idCard"
-        :disabled="!canSearch"
+        :disabled="!canSearch || !cleanRoute"
         size="large"
         placeholder="请输入15位或18位身份证号"
         maxlength="18"

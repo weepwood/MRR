@@ -129,6 +129,47 @@ test('影像已返回但病案信息尚在加载时，整份下载等待查询�
   finally { release() }
 })
 
+test('整档任务由预估三页核定为两页后继续轮询并下载一次', async ({ page }) => {
+  await mockArchive(page)
+  const id = 'synthetic-whole-replan'
+  const payload = Buffer.from('synthetic-whole-export')
+  const job = {
+    id,
+    format: 'ZIP',
+    scope: 'WHOLE_ARCHIVE',
+    plannedCount: 2,
+    processedCount: 0,
+    failedCount: 0,
+    estimatedBytes: payload.length,
+    outputBytes: 0,
+    cancelRequested: false,
+    fileName: 'synthetic.zip',
+  }
+  const path = '**/api/v1/archive-exports/jobs'
+  await page.route(path, route => route.fulfill({ json: reply({ ...job, status: 'PENDING', plannedCount: 3 }) }))
+  let polls = 0
+  await page.route(`${path}/${id}`, route => route.fulfill({
+    json: reply(++polls === 1
+      ? { ...job, status: 'PROCESSING', processedCount: 1 }
+      : { ...job, status: 'SUCCESS', processedCount: 2, outputBytes: payload.length }),
+  }))
+  let downloads = 0
+  await page.route(`${path}/${id}/download`, (route) => {
+    downloads++
+    return route.fulfill({ contentType: 'application/zip', body: payload })
+  })
+  await page.goto('/archive?bah=00009401')
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('.archive-bottom-actions').getByRole('button', { name: /下载病案/ }).click(),
+  ])
+  const chunks = []
+  for await (const chunk of await download.createReadStream()) { chunks.push(chunk) }
+  expect(Buffer.concat(chunks)).toEqual(payload)
+  expect(polls).toBe(2)
+  expect(downloads).toBe(1)
+})
+
 test('异步导出下载拒绝过期内容版本，手动重试正确版本后保存', async ({ page }) => {
   await mockArchive(page)
   await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { configurable: true, value: undefined }))
@@ -202,4 +243,46 @@ test('浏览器拒绝删除选页记录时仍能刷新且不会恢复旧勾选',
   await refresh
   await expect(page.locator('.thumb-item')).toHaveCount(2)
   await expect(page.locator('.archive-selection-count')).toHaveText(/已选\s*0\s*张/)
+})
+
+test('选中 ZIP 进度被拒后撤下任务，重新选择不能取消旧任务', async ({ page }) => {
+  await mockArchive(page)
+  const job = {
+    id: 'synthetic-denied',
+    format: 'ZIP',
+    scope: 'SELECTED_IMAGES',
+    status: 'PROCESSING',
+    plannedCount: 1,
+    processedCount: 0,
+    failedCount: 0,
+    estimatedBytes: 12,
+    outputBytes: 0,
+    cancelRequested: false,
+  }
+  const gate = Promise.withResolvers<void>()
+  const unexpected: string[] = []
+  await page.route('**/api/v1/archive-exports/jobs', route => route.fulfill({ json: reply(job) }))
+  await page.route('**/api/v1/archive-exports/jobs/synthetic-denied/**', (route) => {
+    unexpected.push(route.request().url())
+    return route.abort()
+  })
+  await page.route('**/api/v1/archive-exports/jobs/synthetic-denied', async (route) => {
+    await gate.promise
+    await route.fulfill({ status: 403, json: { code: 403, message: '合成拒绝' } })
+  })
+  await page.goto('/archive?bah=00009401')
+  await page.locator('.thumb-item').first().hover()
+  await page.locator('.thumb-check').first().click()
+  const start = page.getByRole('button', { name: /导出选中 ZIP（1）/ })
+  await start.click()
+  try {
+    await expect(page.getByRole('button', { name: /取消选中 ZIP/ })).toBeVisible()
+  }
+  finally { gate.resolve() }
+  await expect(page.getByText('导出访问已被拒绝，请重新确认权限', { exact: true })).toBeVisible()
+  await expect(start).toBeVisible()
+  await page.locator('.thumb-item').nth(1).hover()
+  await page.locator('.thumb-check').nth(1).click()
+  await expect(page.getByRole('button', { name: /导出选中 ZIP（2）/ })).toBeVisible()
+  expect(unexpected).toEqual([])
 })

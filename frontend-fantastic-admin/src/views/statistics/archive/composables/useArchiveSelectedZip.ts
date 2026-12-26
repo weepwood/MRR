@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import { watch } from 'vue'
 import useAuth from '@/utils/composables/useAuth'
 import { archiveAccessMode } from '../access-mode'
+import { selectedExportIds } from '../utils/export-selection'
 import { useArchiveExportJob } from './useArchiveExportJob'
 
 /** 选中ZIP与整案ZIP分别持有任务，执行及下载仍使用同一任务机制。 */
@@ -25,9 +26,8 @@ export function useArchiveSelectedZip(selection: Readonly<Ref<GalleryImage[]>>) 
       ElMessage.warning('请先选择要导出的影像')
       return
     }
-    const ids = images.map(image => image.id)
-    if (ids.some(id => typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0)
-      || new Set(ids).size !== ids.length) {
+    const ids = selectedExportIds(images)
+    if (!ids) {
       ElMessage.warning('部分影像 ID 缺失、无效或重复，请刷新选择后重试')
       return
     }
@@ -38,7 +38,7 @@ export function useArchiveSelectedZip(selection: Readonly<Ref<GalleryImage[]>>) 
       return
     }
     try {
-      await task.start({ format: 'ZIP', bah: bah || undefined, sjh: sjh || undefined, ids: ids as number[] })
+      await task.start({ format: 'ZIP', bah: bah || undefined, sjh: sjh || undefined, ids })
     }
     catch (error: unknown) {
       ElMessage.error((error as { message?: string })?.message || '选中 ZIP 导出失败')

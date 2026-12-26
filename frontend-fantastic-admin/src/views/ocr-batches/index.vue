@@ -94,6 +94,7 @@ let context = 0
 
 async function loadPage(cursor: string) {
   if (!available.value || visibility.value === 'hidden') { return }
+  const requestContext = context
   const version = ++generation
   loading.value = true
   try {
@@ -106,9 +107,10 @@ async function loadPage(cursor: string) {
     loadError.value = ''
   }
   catch (error) {
-    if (version !== generation) { return }
+    if (requestContext !== context) { return }
+    // 翻页只淘汰旧数据，当前会话的权限拒绝仍须清空所有批次详情。
     if (isSessionAccessDenied(error)) { resetContext(true) }
-    else { loadError.value = '批次读取失败，请稍后刷新' }
+    else if (version === generation) { loadError.value = '批次读取失败，请稍后刷新' }
   }
   finally {
     if (version === generation) { loading.value = false }
@@ -271,10 +273,22 @@ function selectBatchAction(key: string, row: OcrBatch) {
 }
 function nextPage() { return loadPage(batches.value.at(-1)?.id || '') }
 onMounted(() => void reload())
+function validPreviewRows(rows: OcrRevert[] | undefined, after: number) {
+  if (!Array.isArray(rows) || rows.length > 50 || !rows.every((row, index) =>
+    row && Number.isSafeInteger(row.auditId) && row.auditId > (index ? rows[index - 1].auditId : after)
+    && Number.isSafeInteger(row.scanId) && row.scanId > 0
+    && Number.isSafeInteger(row.newType) && row.newType > 0
+    && Number.isSafeInteger(row.typeVersion) && row.typeVersion >= 0
+    && typeof row.eligible === 'boolean',
+  )) {
+    throw new Error('回退预览数据异常，请重新预览')
+  }
+  return rows
+}
 async function inspectRollback(id: string) {
   if (!canRollback.value) { return }
   await attempt(async (current) => {
-    const rows = (await previewOcrRollback(id)).data || []
+    const rows = validPreviewRows((await previewOcrRollback(id)).data, 0)
     if (!current()) { return }
     rollbackId.value = id
     rollbackAfter.value = 0
@@ -292,10 +306,13 @@ async function rollbackPage() {
     rollbackRows.value = []
     rollbackMessage.value = '回退按条处理，可能部分完成。请核对结果并重新预览，不要直接重试。'
     const result = (await rollbackOcrBatchPage(id, rollbackAfter.value, expectedRows)).data
-    if (!current() || !result) { return }
+    if (!current() || !result || result.nextAfterAuditId !== expectedRows.at(-1)?.auditId
+      || !Number.isSafeInteger(result.reverted) || result.reverted < 0
+      || result.reverted > expectedRows.filter(row => row.eligible).length
+      || result.skipped !== expectedRows.length - result.reverted) { return }
     rollbackMessage.value = `已回退 ${result.reverted} 页，跳过 ${result.skipped} 页`
     if (!rollbackOpen.value) { return }
-    const rows = (await previewOcrRollback(id, result.nextAfterAuditId)).data || []
+    const rows = validPreviewRows((await previewOcrRollback(id, result.nextAfterAuditId)).data, result.nextAfterAuditId)
     if (!current() || !rollbackOpen.value) { return }
     rollbackAfter.value = result.nextAfterAuditId
     rollbackRows.value = rows
@@ -306,7 +323,7 @@ async function skipRollbackPage() {
   if (!canRollback.value || !rollbackOpen.value || !rollbackRows.value.length) { return }
   await attempt(async (current) => {
     const cursor = rollbackRows.value.at(-1)!.auditId
-    const rows = (await previewOcrRollback(rollbackId.value, cursor)).data || []
+    const rows = validPreviewRows((await previewOcrRollback(rollbackId.value, cursor)).data, cursor)
     if (!current() || !rollbackOpen.value) { return }
     rollbackAfter.value = cursor
     rollbackRows.value = rows

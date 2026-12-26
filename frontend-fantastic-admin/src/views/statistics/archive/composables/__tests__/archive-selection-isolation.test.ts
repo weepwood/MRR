@@ -31,9 +31,9 @@ describe('档案袋选择与PDF实例隔离', () => {
   }
   beforeEach(() => {
     vi.resetAllMocks()
-    api.getSelectedImagesPdfExportPlan.mockResolvedValue({ data: { executionMode: 'BACKEND_JOB' } })
+    api.getSelectedImagesPdfExportPlan.mockResolvedValue({ data: { format: 'PDF', selectedCount: 1, wholeArchive: false, executionMode: 'BACKEND_JOB' } })
     api.createArchiveExportJob.mockImplementation(async ({ ids }) => ({
-      data: { id: `job-${ids[0]}`, status: 'SUCCESS', format: 'PDF', outputBytes: 3 },
+      data: { id: `job-${ids[0]}`, status: 'SUCCESS', format: 'PDF', scope: 'SELECTED_IMAGES', plannedCount: 1, outputBytes: 3 },
     }))
   })
   afterEach(() => {
@@ -53,7 +53,7 @@ describe('档案袋选择与PDF实例隔离', () => {
   })
 
   it('新的B选择实例初始化不取消A正在运行的任务', async () => {
-    api.createArchiveExportJob.mockResolvedValue({ data: { id: 'a-pending', status: 'PENDING', format: 'PDF' } })
+    api.createArchiveExportJob.mockResolvedValue({ data: { id: 'a-pending', status: 'PENDING', format: 'PDF', scope: 'SELECTED_IMAGES', plannedCount: 1 } })
     const a = page(1)
     await a.pdf.exportSelectedPdf(a.selection.selectedItems.value)
     page(2)

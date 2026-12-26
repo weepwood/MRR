@@ -5,14 +5,15 @@ import { ref } from 'vue'
 import ScanImgPage from '../index.vue'
 
 // 身份证查询命中区间内病案后会自动加载图片，借此走通页面的真实数据链路。
-const { getBAHByIdCard, getImgApiByBah } = vi.hoisted(() => ({
+const { getBAHByIdCard, getImgApiByBah, updateImageType } = vi.hoisted(() => ({
   getBAHByIdCard: vi.fn(),
   getImgApiByBah: vi.fn(),
+  updateImageType: vi.fn(),
 }))
 vi.mock('@/api/modules/search', () => ({ getBAHByIdCard }))
 vi.mock('@/api/modules/image', () => ({
   getImgApiByBah,
-  updateImageType: vi.fn(),
+  updateImageType,
 }))
 vi.mock('element-plus', () => ({
   ElMessage: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }),
@@ -73,6 +74,67 @@ describe('scan-img 查看器小修包', () => {
     edit.value = true
     getBAHByIdCard.mockReset().mockResolvedValue({ data: [record] })
     getImgApiByBah.mockReset().mockResolvedValue({ data: imageList })
+  })
+
+  it('精确查询混入其他号码时拒绝整批并阻止自动读图', async () => {
+    getBAHByIdCard.mockResolvedValueOnce({ data: [record, { ...record, bah: '00790001', idCard: '0'.repeat(15), name: 'synthetic-other' }] })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(getImgApiByBah).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('synthetic-other')
+    expect(wrapper.get('[role=alert]').text()).toContain('查询失败')
+    wrapper.unmount()
+  })
+
+  it.each([403, 503])('切换住院后同一会话的迟到影像错误 %i', async (status) => {
+    let reject!: (error: unknown) => void
+    getBAHByIdCard.mockResolvedValueOnce({ data: [record, { ...record, id: 2, bah: '00790001' }] })
+    getImgApiByBah.mockReturnValueOnce(new Promise((_, fail) => { reject = fail }))
+      .mockResolvedValueOnce({ data: imageList.map(row => ({ ...row, bah: '00790001' })) })
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.findAll('.id-result-item')[1].trigger('click')
+    await flushPromises()
+    expect(getImgApiByBah).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('.stub-img').exists()).toBe(true)
+    reject({ response: { status } })
+    await flushPromises()
+    expect(wrapper.emitted('denied')?.length ?? 0).toBe(status === 403 ? 1 : 0)
+    expect(wrapper.findAll('.id-result-item')).toHaveLength(status === 403 ? 0 : 2)
+    expect(wrapper.find('.stub-img').exists()).toBe(status !== 403)
+    wrapper.unmount()
+  })
+
+  it('改类请求在切换住院后被拒仍清除同一会话数据', async () => {
+    let reject!: (error: unknown) => void
+    getBAHByIdCard.mockResolvedValueOnce({ data: [record, { ...record, id: 2, bah: '00790001' }] })
+    updateImageType.mockReturnValueOnce(new Promise((_, fail) => { reject = fail }))
+    const wrapper = await mountLoadedPage()
+    await wrapper.get('.type-picker-toggle').trigger('click')
+    await wrapper.get('.type-option:not(.active)').trigger('click')
+    expect(updateImageType).toHaveBeenCalledOnce()
+    await wrapper.findAll('.id-result-item')[1].trigger('click')
+    await flushPromises()
+    reject({ response: { status: 401 } })
+    await flushPromises()
+    expect(wrapper.emitted('denied')).toHaveLength(1)
+    expect(wrapper.findAll('.id-result-item')).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  it('旧页面卸载后影像拒绝不影响新会话', async () => {
+    let reject!: (error: unknown) => void
+    getImgApiByBah.mockReturnValueOnce(new Promise((_, fail) => { reject = fail }))
+    const old = mountPage()
+    await flushPromises()
+    expect(getImgApiByBah).toHaveBeenCalledOnce()
+    old.unmount()
+    const current = await mountLoadedPage()
+    reject({ response: { status: 403 } })
+    await flushPromises()
+    expect(old.emitted('denied')).toBeUndefined()
+    expect(current.find('.stub-img').exists()).toBe(true)
+    current.unmount()
   })
 
   it('身份查询被拒时通知父页面销毁明文且不读取影像', async () => {

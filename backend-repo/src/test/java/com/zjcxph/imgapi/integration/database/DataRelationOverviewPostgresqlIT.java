@@ -26,6 +26,38 @@ class DataRelationOverviewPostgresqlIT extends PostgresqlIntegrationTestSupport 
     @Autowired DataRelationRepository repository;
     @Autowired DataRelationServiceImpl service;
 
+    @Test void lowArchiveWithExplicitShelfFindsUnlinkedBahOnlyRowsWithoutWriting() {
+        jdbc.execute("SET LOCAL session_replication_role = replica");
+        long id=jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('07000321','7000321') RETURNING id",Long.class);
+        jdbc.update("INSERT INTO app.mr_statistics(bah,patientname) VALUES ('7000321','Other stay')");
+        jdbc.update("INSERT INTO app.mr_archive_box_record(bah,status) VALUES ('07000321','MISSING')");
+        jdbc.update("INSERT INTO app.mr_scan(bah,uploadflag,pages) VALUES ('07000321',1,1),('07000321',0,2)");
+        jdbc.execute("SET LOCAL session_replication_role = origin");
+        var detail=service.getArchiveRelation(id);
+        for (String table : List.of("statistics","boxes")) {
+            assertThat((List<Map<String,Object>>)detail.get(table)).singleElement().satisfies(row ->
+                    assertThat(row).containsEntry("identityState","UNLINKED_CANDIDATE").doesNotContainKey("patientName"));
+        }
+        assertThat(((Number)((Map<?,?>)detail.get("scanSummary")).get("unlinkedCandidateCount")).longValue()).isOne();
+        assertThat((List<?>)detail.get("scanSamples")).isEmpty();
+        for (String table : List.of("mr_scan","mr_statistics","mr_archive_box_record")) {
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app."+table+" WHERE archive_id=?",Long.class,id)).isZero();
+        }
+    }
+
+    @Test void highArchiveNeverExpandsCandidatesByBahWhenShelfIsKnown() {
+        jdbc.execute("SET LOCAL session_replication_role = replica");
+        long id=jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000321','7000321') RETURNING id",Long.class);
+        jdbc.update("INSERT INTO app.mr_statistics(bah) VALUES ('10000321')");
+        jdbc.update("INSERT INTO app.mr_archive_box_record(bah,status) VALUES ('10000321','MISSING')");
+        jdbc.update("INSERT INTO app.mr_scan(bah,uploadflag,pages) VALUES ('10000321',1,1)");
+        jdbc.execute("SET LOCAL session_replication_role = origin");
+        var detail=service.getArchiveRelation(id);
+        assertThat((List<?>)detail.get("statistics")).isEmpty();
+        assertThat((List<?>)detail.get("boxes")).isEmpty();
+        assertThat(((Number)((Map<?,?>)detail.get("scanSummary")).get("unlinkedCandidateCount")).longValue()).isZero();
+    }
+
     @Test void allSourceSamplesExposeHistoricalConflictsWithoutPublishingStoragePaths() {
         jdbc.execute("SET LOCAL session_replication_role = replica");
         long id=jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000777','7000777') RETURNING id",Long.class);
@@ -391,7 +423,8 @@ class DataRelationOverviewPostgresqlIT extends PostgresqlIntegrationTestSupport 
                 .singleElement().satisfies(row->assertThat(row).containsEntry("id",exact).containsEntry("archiveId",Long.toString(first)));
         var detail=service.getArchiveRelation(first);
         assertThat((Map<String,Object>)detail.get("patientRelation")).containsEntry("state","LINKED").containsEntry("candidateTruncated",true);
-        assertThat((List<Map<String,Object>>)detail.get("patients")).hasSize(50).allSatisfy(row->assertThat(row.get("archiveId")).isNull());
+        assertThat((List<Map<String,Object>>)detail.get("patients")).hasSize(50).allSatisfy(row->
+                assertThat(row).containsEntry("bah","010004321").containsOnlyKeys("id","bah","sjh","relationMode"));
         assertThat((Map<String,Object>)service.getArchiveRelation(other).get("patientRelation")).containsEntry("state","LINKED");
     }
 

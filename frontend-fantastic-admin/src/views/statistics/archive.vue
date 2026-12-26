@@ -106,7 +106,7 @@ const {
   downloadPreparedArchive,
   dismissDownloadJob,
   saveImageType,
-} = useArchiveImages()
+} = useArchiveImages({ sessionEpoch: () => userStore.sessionEpoch })
 
 const archiveSettings = reactive<EffectiveSystemSettings>(createDefaultSystemSettings())
 const selectedType = ref<number | 'all'>('all')
@@ -256,7 +256,7 @@ async function handleSelectedZipAction() {
     }
     else if (job && isJobRunning(job)) {
       if (await confirmCancel('选中 ZIP')) {
-        await cancelSelectedZip()
+        await cancelSelectedZip(job.id)
       }
     }
     else {
@@ -366,12 +366,25 @@ function clearArchiveState(message = '', reason = '') {
 watch([() => userStore.sessionEpoch, () => userStore.isSessionVerified, () => hasPermission('search:read'), () => hasPermission('record:read')], ([epoch, verified, search, read], [previousEpoch, wasVerified, couldSearch, couldRead]) => {
   if (isExternalTicketMode.value) { return }
   if (epoch !== previousEpoch || (wasVerified && !verified) || (couldSearch && !search) || (couldRead && !read)) {
+    dismissDownloadJob()
+    dismissSelectedZip()
+    dismissPdfJob()
     clearArchiveState()
     clearIdCardSearch()
     searchBah.value = ''
     searchSjh.value = ''
     searchIdCard.value = ''
   }
+}, { flush: 'sync' })
+
+watch(() => auth('record:download'), (allowed) => {
+  if (!allowed) {
+    dismissDownloadJob()
+    dismissSelectedZip()
+  }
+}, { flush: 'sync' })
+watch(() => auth('record:pdf:export'), (allowed) => {
+  if (!allowed) { dismissPdfJob() }
 }, { flush: 'sync' })
 
 async function loadSelectedArchiveCase(archiveCase: IdCardArchiveCase, forceRefresh = false) {
@@ -863,7 +876,7 @@ async function handleDownloadAction() {
   }
   if (isJobRunning(current)) {
     if (await confirmCancel('病案 ZIP')) {
-      await cancelDownloadJob()
+      await cancelDownloadJob(current.id)
     }
     return
   }
@@ -884,7 +897,7 @@ async function handleExportPdfAction() {
   }
   if (isJobRunning(current)) {
     if (await confirmCancel('病案 PDF')) {
-      await cancelPdfJob()
+      await cancelPdfJob(current.id)
     }
     return
   }

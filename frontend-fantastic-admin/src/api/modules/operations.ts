@@ -359,6 +359,9 @@ export interface AccessLogPartitionStatus {
   partitionBytes?: number | null
   indexBytes?: number | null
   rowsCopied?: number | null
+  copyCursorId?: number | null
+  copyTargetId?: number | null
+  sourceMaxId?: number | null
   copyLag?: number | null
   copyEnabled?: boolean
   legacyTablePresent?: boolean

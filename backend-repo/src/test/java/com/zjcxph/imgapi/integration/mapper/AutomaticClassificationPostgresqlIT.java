@@ -157,6 +157,23 @@ class AutomaticClassificationPostgresqlIT extends PostgresqlIntegrationTestSuppo
         assertThat(classifications.scan(scans.getLast()).getBtype()).isZero();
         assertThat(ocr.fact(scans.getLast()).getStatus()).isEqualTo("STALE");
     }
+    @Test void missingAppliedStatusRollsBackTypeAuditAndAcceptance() {
+        jdbc.execute("""
+            CREATE RULE skip_applied AS ON UPDATE TO app.mr_image_classification_suggestion
+            WHERE NEW.auto_status='APPLIED' DO INSTEAD NOTHING
+            """);
+        try {
+            service.runOne();
+            assertThat(classifications.scan(scans.getFirst()).getBtype()).isZero();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM app.mr_image_type_audit WHERE batch_id=?",Integer.class,batchId)).isZero();
+            assertThat(jdbc.queryForObject("""
+                SELECT auto_status || '/' || review_status FROM app.mr_image_classification_suggestion
+                WHERE scan_id=?
+                """,String.class,scans.getFirst())).isEqualTo("REVIEW_REQUIRED/PENDING");
+        } finally {
+            jdbc.execute("DROP RULE skip_applied ON app.mr_image_classification_suggestion");
+        }
+    }
     @Test void failedAuditRollsBackAutomaticTypeAndFallsBackToReview() {
         jdbc.execute("ALTER TABLE app.mr_image_type_audit ADD CONSTRAINT ck_test_auto_failure CHECK(operation<>'AUTO_APPLY_UNCLASSIFIED') NOT VALID");
         try {

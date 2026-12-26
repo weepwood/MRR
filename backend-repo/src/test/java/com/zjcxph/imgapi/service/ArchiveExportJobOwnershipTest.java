@@ -26,6 +26,36 @@ class ArchiveExportJobOwnershipTest {
     @TempDir Path directory;
 
     @Test
+    void ownedJobStillRequiresItsFormatPermission() {
+        var repository = mock(ArchiveExportJobRepository.class);
+        var job = job(7L, "owner");
+        when(repository.findById("job-1")).thenReturn(Optional.of(job));
+        var service = service(repository);
+        var owner = session(7L, "owner");
+        job.setFormat("PDF");
+        assertThatThrownBy(() -> service.get(owner, "job-1")).isInstanceOf(BusinessException.class);
+        job.setFormat("UNKNOWN");
+        assertThatThrownBy(() -> service.requireOwned(owner, "job-1")).isInstanceOf(BusinessException.class);
+        job.setFormat("ZIP");
+        assertThat(service.get(owner, "job-1")).isNotNull();
+    }
+
+    @Test
+    void missingCancellationMustNotReturnAnActiveJobAsAcknowledged() {
+        var repository = mock(ArchiveExportJobRepository.class);
+        var job = job(7L, "owner");
+        job.setStatus("PROCESSING");
+        job.setCancelRequested(false);
+        when(repository.findById("job-1")).thenReturn(Optional.of(job));
+        when(repository.requestCancel("job-1")).thenReturn(0, 1);
+        var service = service(repository);
+        for (int i = 0; i < 2; i++) {
+            assertThatThrownBy(() -> service.cancel(session(7L, "owner"), "job-1"))
+                    .isInstanceOf(BusinessException.class).hasMessageContaining("取消");
+        }
+    }
+
+    @Test
     void refusesAnExistingFileBeyondTheCurrentBudgetWithoutDeletingIt() throws Exception {
         Path file = Files.write(directory.resolve("synthetic.zip"), new byte[11]);
         var properties = new ArchiveExportProperties();

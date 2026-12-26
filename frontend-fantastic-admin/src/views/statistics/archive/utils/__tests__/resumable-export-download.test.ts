@@ -189,6 +189,23 @@ describe('resumable archive export download', () => {
     expect(api.downloadArchiveExportJob).toHaveBeenNthCalledWith(2, currentJob.id, `bytes=${chunk}-${chunk + 1}`, { bytes: chunk + 4, sha256: currentJob.sha256 })
   })
 
+  it.each([{ response: { status: 403 } }, { code: 401 }, { code: 'ERR_NETWORK' }])('恢复文件失败时保留拒绝访问的判定 %j', async (failure) => {
+    const abort = vi.fn().mockRejectedValue(new Error('synthetic abort failure'))
+    const truncate = vi.fn().mockRejectedValue(new Error('synthetic disk failure'))
+    ;(window as Window & { showSaveFilePicker?: unknown }).showSaveFilePicker = vi.fn().mockResolvedValue({
+      getFile: async () => new File([], 'partial.zip'),
+      createWritable: async () => ({ truncate, abort }),
+    })
+    api.downloadArchiveExportJob.mockRejectedValueOnce(failure)
+    await expect(downloadExportJobWithResume(job())).rejects.toMatchObject({
+      message: expect.stringContaining('原文件恢复失败'),
+      accessDenied: failure.code !== 'ERR_NETWORK',
+    })
+    expect(truncate).toHaveBeenCalledWith(0)
+    expect(abort).toHaveBeenCalledOnce()
+    expect(api.downloadArchiveExportJob).toHaveBeenCalledOnce()
+  })
+
   it('does not fall back when the downloaded representation changes mid-transfer', async () => {
     const write = vi.fn()
     const truncate = vi.fn().mockResolvedValue(undefined)

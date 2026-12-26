@@ -24,6 +24,8 @@
 
 ## 最近交付
 
+- **2026-12-26 · P3 · 侧栏动效采样**　[PR #955](https://github.com/weepwood/MRR/pull/955) 第 7 组四项中间帧断言失败。[侧栏测试](frontend-fantastic-admin/e2e/sidebar-selection-motion.spec.ts)在选中后计时并采样原生过渡，保留逐帧互斥与单调断言。延迟释放 1.3 秒旧测试四项失败，新测试正常四项通过，延迟复核三项通过、刻意禁用变换的对照组按预期失败。ESLint 通过，AI 自审。未改生产样式，远端门禁待重跑，单独回退该测试提交即可。
+
 - **2026-12-26 · P3 · 导航搜索可见行数**　[共享面板](frontend-fantastic-admin/src/assets/styles/components/glass-surface.css)从固定 5 行调整为桌面 8、10 或 12 行，窄屏 6 行，短屏按高度收缩。保留 48px 行高。先复现翻页仍移动 5 行，再通过 Chromium Mock 18 项、样式单测 119 项、变更文件类型及 lint 检查。AI 自审，未实测 Chrome 86，可独立回退。
 
 - **2026-12-26 · P2 · 分层导航搜索与拼音匹配**　顶栏和展厅复用[导航搜索](frontend-fantastic-admin/src/layouts/components/Topbar/Toolbar/NavSearch/search.vue)。输入卡和选中底板均为 46px，去掉列表标题与快捷键栏。先复现 `da` 漏搜，再验证词中首字母、全拼、汉字拼音混输和「影视档案袋」别名。仍只搜索授权菜单和已准入的旧入口。展厅仅预览。[专项测试](frontend-fantastic-admin/e2e/nav-search.spec.ts)覆盖输入法、键盘、拒绝路径、空态和焦点恢复。Chromium Mock 44 项、样式单测 119 项、类型与变更文件 lint 通过。AI 自审，未实测 Chrome 86 或院内终端。可独立回退本次提交。

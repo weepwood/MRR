@@ -44,12 +44,13 @@ const actionCount = ref(0)
     </div>
     <div class="example-field">
       <strong>复合字段紧凑操作</strong>
-      <div class="special-field">
-        <el-input model-value="DEMO-TRACE-001" readonly aria-label="演示追踪编号" />
-        <el-button text class="mrr-embedded-icon-action" aria-label="触发紧凑示例操作" @click="actionCount++">
-          <FaIcon name="i-lucide:copy" aria-hidden="true" />
-        </el-button>
-      </div>
+      <el-input class="special-field mrr-readonly-field" model-value="DEMO-TRACE-001" readonly aria-label="演示追踪编号">
+        <template #suffix>
+          <el-button text class="mrr-embedded-icon-action" aria-label="触发紧凑示例操作" @click.stop="actionCount++">
+            <FaIcon name="i-lucide:copy" aria-hidden="true" />
+          </el-button>
+        </template>
+      </el-input>
       <p class="example-note" role="status">
         已触发紧凑操作 {{ actionCount }} 次（不写入系统剪贴板）
       </p>
@@ -84,24 +85,7 @@ const actionCount = ref(0)
 }
 
 .special-field {
-  display: flex;
-  gap: var(--mrr-space-1);
-  align-items: center;
   min-width: 0;
   max-width: 400px;
-  padding: 0 var(--mrr-space-1);
-  background: var(--mrr-control-bg);
-  border: 1px solid var(--mrr-border);
-  border-radius: var(--mrr-radius-sm);
-}
-
-.special-field :deep(.el-input) {
-  flex: 1;
-  min-width: 0;
-}
-
-.special-field :deep(.el-input__wrapper) {
-  background: transparent;
-  box-shadow: none;
 }
 </style>

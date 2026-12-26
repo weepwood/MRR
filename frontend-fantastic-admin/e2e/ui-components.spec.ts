@@ -224,8 +224,15 @@ test('动效示例：刷新期间保留结果并标记忙碌，结束后换成�
 for (const theme of ['light', 'dark'] as const) {
   test(`${theme} 主题目录、字段与浮层在宽窄屏可用`, async ({ page }) => {
     await openGallery(page, theme)
+    const trace = page.getByRole('textbox', { name: '演示追踪编号' })
+    const compact = page.getByRole('button', { name: '触发紧凑示例操作' })
+    await expect(trace).toHaveJSProperty('readOnly', true)
     for (const width of [1920, 1440, 1366, 768, 375]) {
       await page.setViewportSize({ width, height: 900 })
+      const bounds = await trace.evaluate(el => el.closest('.el-input__wrapper')!.getBoundingClientRect().toJSON())
+      const button = await compact.evaluate(el => el.getBoundingClientRect().toJSON())
+      expect(button.right).toBeLessThanOrEqual(bounds.right)
+      expect(Math.abs(button.top + button.height / 2 - bounds.top - bounds.height / 2)).toBeLessThanOrEqual(1)
       await expect(page.getByRole('heading', { name: 'UI 组件', exact: true })).toBeVisible()
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     }
@@ -309,7 +316,8 @@ test('专用滚动区域随内容增减更新遮罩，保留原生水平滚动�
   await expect(first).toHaveValue('0')
   await expect(last).toHaveValue('5')
   const compact = page.getByRole('button', { name: '触发紧凑示例操作' })
-  await compact.focus()
+  await page.getByRole('textbox', { name: '演示追踪编号' }).press('Tab')
+  await expect(compact).toBeFocused()
   await compact.press('Enter')
   await expect(page.getByText(/已触发紧凑操作 1 次/)).toBeVisible()
 })

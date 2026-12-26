@@ -24,6 +24,8 @@
 
 ## 最近交付
 
+- **2026-12-26 · P3 · 组件展厅**　[复合字段](frontend-fantastic-admin/src/views/ui-components/components/SpecialExamples.vue)改用只读输入框后缀容纳操作按钮，移除双层边框。原按钮越出输入框 28px。[展厅回归](frontend-fantastic-admin/e2e/ui-components.spec.ts)在关闭演示会话的 Chromium Mock 下 14 项通过，覆盖双主题、五档宽度和键盘操作。ESLint、Stylelint 通过。未实测 Chrome 86，可独立回退。
+
 - **2026-12-26 · P3 · AI 接手说明**　已补[业务索引与验证示例](docs/README.md#按业务追踪代码)、[交接模板](docs/engineering/ai-handoff.md#交接模板)和归档指引。在 `c20c4a28` 基线上核对文档及架构检查，45 项治理测试、导出示例 38 项 Vitest、7 项 JUnit 和 1 项 Chromium Mock 下载用例（另含预热）通过。仅改说明，可独立回退。未验真实存储、现场环境和 Chrome 86。
 
 - **2026-12-26 · P3 · 本地分支维护**　已将发版合入后的自动归档、独立恢复验证和开发分支对齐写入 [AGENTS.md](AGENTS.md#发版合并后自动归档开发历史并对齐主线)。1.2.15 已从 bundle 恢复核对 68 个提交，原开发基线由本地标签 `archive/local-development-1.2.15` 保留。

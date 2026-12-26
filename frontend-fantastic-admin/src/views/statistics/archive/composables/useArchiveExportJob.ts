@@ -9,8 +9,8 @@ import {
   createArchiveExportJob,
   getArchiveExportJob,
 } from '@/api/modules/archive-export'
+import { archiveAccessMode } from '@/utils/archive-access-mode'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
-import { archiveAccessMode } from '../access-mode'
 import {
   ArchiveFileRecoveryError,
   downloadExportJobToBrowser,

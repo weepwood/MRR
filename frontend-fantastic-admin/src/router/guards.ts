@@ -1,13 +1,14 @@
 import type { Router, RouteRecordRaw } from 'vue-router'
+import { isNavigationFailure, NavigationFailureType } from 'vue-router'
 import { canUseArchiveLegacyRoute, getRuntimeDeveloperModeStatus } from '@/api/modules/developer-mode'
 import {
   clearExternalArchiveSession,
   getExternalArchiveContext,
   setExternalArchiveSession,
 } from '@/api/modules/external-archive'
+import { beginArchiveEntry, firstQueryValue, isExternalTicketArchiveRoute, setArchiveAccessMode } from '@/utils/archive-access-mode'
 import { readDemoLoggedOut } from '@/utils/auth-storage'
 import { getRequestErrorStatus } from '@/utils/request-error-message'
-import { setArchiveAccessMode } from '@/views/statistics/archive/access-mode'
 import setupProgress from './progress'
 import { asyncRoutes } from './routes'
 import '@/assets/styles/nprogress.css'
@@ -18,24 +19,16 @@ const PASSWORD_CHANGE_ROUTE_NAME = 'passwordChangeRequired'
 const EXTERNAL_TICKET_ACCESS_MODE = 'external-ticket'
 const EXTERNAL_CONTEXT_TIMEOUT = 5_000
 
-function firstQueryValue(value: unknown): string {
-  return String(Array.isArray(value) ? value[0] : value ?? '').trim()
-}
-
-function isExternalTicketArchiveRoute(name: unknown, query: Record<string, unknown>): boolean {
-  return name === 'archive'
-    && (firstQueryValue(query.external) === 'ticket'
-      || firstQueryValue(query.id) === EXTERNAL_TICKET_ACCESS_MODE)
-}
-
-function setupRoutes(router: Router) {
+export function setupRoutes(router: Router) {
+  let navigation: AbortController | undefined
+  // 重复导航会取消挂起的跳转，但 Vue Router 不再执行 beforeEach。
+  router.afterEach((_to, _from, failure) => {
+    if (isNavigationFailure(failure, NavigationFailureType.duplicated)) { navigation?.abort() }
+  })
   router.beforeEach(async (to) => {
-    if (to.name === 'publicStatus') {
-      clearExternalArchiveSession()
-      setArchiveAccessMode('internal')
-      return true
-    }
-    if (to.name === 'externalArchive') {
+    navigation = beginArchiveEntry()
+    const { signal } = navigation
+    if (to.name === 'publicStatus' || to.name === 'externalArchive') {
       clearExternalArchiveSession()
       setArchiveAccessMode('internal')
       return true
@@ -43,7 +36,8 @@ function setupRoutes(router: Router) {
 
     if (isExternalTicketArchiveRoute(to.name, to.query)) {
       try {
-        const response = await getExternalArchiveContext({ timeout: EXTERNAL_CONTEXT_TIMEOUT })
+        const response = await getExternalArchiveContext({ timeout: EXTERNAL_CONTEXT_TIMEOUT, signal })
+        if (signal.aborted) { return false }
         const session = response.data
         if (!session?.cases?.length) {
           throw new Error('外部系统未授权任何可访问的影像病案')
@@ -53,6 +47,7 @@ function setupRoutes(router: Router) {
         return true
       }
       catch {
+        if (signal.aborted) { return false }
         clearExternalArchiveSession()
         setArchiveAccessMode('internal')
         const bah = firstQueryValue(to.query.bah)
@@ -102,8 +97,10 @@ function setupRoutes(router: Router) {
       else {
         try {
           await userStore.verifySession()
+          if (signal.aborted) { return false }
         }
         catch (error) {
+          if (signal.aborted) { return false }
           setArchiveAccessMode('internal')
           if (!userStore.isLogin || getRequestErrorStatus(error) === 401) {
             return loginRedirect('expired')
@@ -199,6 +196,7 @@ function setupRoutes(router: Router) {
     }
     else {
       const developerModeStatus = await getRuntimeDeveloperModeStatus()
+      if (signal.aborted) { return false }
       if (canUseArchiveLegacyRoute(to.name, developerModeStatus)) {
         setArchiveAccessMode('archive-legacy')
         return true

@@ -63,6 +63,26 @@ describe('外部影像客户端请求契约', () => {
     expect(externalArchiveSession.value).toEqual(synthetic)
   })
 
+  it('导航已取消的请求仍然拒绝，但迟到的 401 不清理新会话', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    setExternalArchiveSession(synthetic)
+    const config = { url: '/api/v1/external/archive/context', signal: controller.signal }
+    await expect(onResponse({ config, data: { code: 401 } })).rejects.toThrow()
+    expect(externalArchiveSession.value).toEqual(synthetic)
+    const error = { config, response: { status: 401 } }
+    await expect(onFailure(error)).rejects.toBe(error)
+    expect(externalArchiveSession.value).toEqual(synthetic)
+  })
+
+  it('票据交换和上下文校验将导航取消信号交给实际客户端', () => {
+    const { signal } = new AbortController()
+    exchangeExternalArchiveTicket('synthetic-ticket', { signal })
+    getExternalArchiveContext({ signal })
+    expect(transport.instance.post.mock.calls[0][2].signal).toBe(signal)
+    expect(transport.instance.get.mock.calls[0][1].signal).toBe(signal)
+  })
+
   it('旧注销请求的 401 不清除后来建立的会话', async () => {
     setExternalArchiveSession(synthetic)
     const config = { url: '/api/v1/external/archive/logout' }

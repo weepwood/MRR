@@ -17,6 +17,7 @@ import {
   getPatientByArchive,
   getPatientByBah,
 } from '@/api/modules/search'
+import { archiveAccessMode } from '@/utils/archive-access-mode'
 import { canSelectArchiveCase } from '@/utils/archive-case-selection'
 import { clearArchiveCaseLocalState } from '@/utils/archive-local-state'
 import useAuth from '@/utils/composables/useAuth'
@@ -32,7 +33,6 @@ import {
 import { getRequestErrorMessage } from '@/utils/request-error-message'
 import { hasPermission } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
-import { archiveAccessMode } from '../access-mode'
 import { readArchiveImageVersion, resolveImageUrl, writeArchiveImageVersion } from '../constants'
 import { useArchiveExportJob } from './useArchiveExportJob'
 import { addArchiveSearchHistory, captureArchiveSearchHistorySession, clearArchiveSearchHistory } from './useArchiveSearchHistory'

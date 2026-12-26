@@ -16,6 +16,7 @@ const router = vi.hoisted(() => ({
 }))
 
 const route = vi.hoisted(() => ({
+  name: 'externalArchive',
   query: {
     ticket: 'ticket-123',
   } as Record<string, string>,
@@ -42,6 +43,7 @@ const session = {
 
 const stubs = {
   'el-button': {
+    emits: ['click'],
     template: '<button type="button" @click="$emit(\'click\')"><slot /></button>',
   },
   'el-result': {
@@ -66,6 +68,21 @@ describe('external archive timeout recovery', () => {
     api.setExternalArchiveSession.mockReset()
     router.back.mockReset()
     router.replace.mockReset().mockResolvedValue(undefined)
+  })
+
+  it.each(['success', 'failure'])('卸载后忽略迟到的票据交换 %s', async (outcome) => {
+    let finish!: () => void
+    api.exchangeExternalArchiveTicket.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      finish = () => outcome === 'success' ? resolve({ data: session }) : reject(new Error('expired'))
+    }))
+    const page = mountPage()
+    page.unmount()
+    api.clearExternalArchiveSession.mockClear()
+    finish()
+    await flushPromises()
+    expect(api.setExternalArchiveSession).not.toHaveBeenCalled()
+    expect(api.clearExternalArchiveSession).not.toHaveBeenCalled()
+    expect(router.replace).not.toHaveBeenCalled()
   })
 
   it('redirects to the current archive page after the Ticket is exchanged', async () => {
@@ -115,7 +132,7 @@ describe('external archive timeout recovery', () => {
     await flushPromises()
     await wrapper.vm.$nextTick()
 
-    expect(api.getExternalArchiveContext).toHaveBeenCalledWith({ timeout: 180_000 })
+    expect(api.getExternalArchiveContext).toHaveBeenCalledExactlyOnceWith({ timeout: 180_000, signal: expect.any(AbortSignal) })
     expect(api.setExternalArchiveSession).toHaveBeenCalledWith(session)
     expect(router.replace).toHaveBeenCalledWith({
       path: '/archive',

@@ -50,3 +50,35 @@ test('演示服务无法确认外调注销，不签发 Cookie 或返回成功回
   expect(response.headers()['set-cookie']).toBeUndefined()
   expect(await response.json()).toMatchObject({ code: 503 })
 })
+
+test('从外调返回内部入口再后退时重新核验，过期会话不恢复影像', async ({ page }) => {
+  let expired = false
+  let images = 0
+  await page.route('**/api/v1/external/archive/context**', route => expired
+    ? route.fulfill({ status: 401, json: { code: 401, message: '合成会话已过期' } })
+    : route.fulfill({ json: { code: 200, data: {
+        clientId: 'synthetic',
+        externalUserId: 'test',
+        allowDownload: false,
+        expiresIn: 60,
+        cases: [{ bah: '00009301' }],
+      } } }))
+  await page.route('**/api/v1/external/archive/images**', (route) => {
+    images++
+    return route.fulfill({ json: { code: 200, data: [] } })
+  })
+  await page.goto('/archive?id=external-ticket&bah=00009301')
+  await expect(page.getByRole('button', { name: '退出调阅' })).toBeVisible()
+  await expect.poll(() => images).toBeGreaterThan(0)
+  await page.goto('/archive/embed')
+  await expect(page.locator('.archive-page')).toBeVisible()
+  await expect(page.getByRole('button', { name: '退出调阅' })).toHaveCount(0)
+  await expect(page.locator('html')).not.toHaveAttribute('data-mrr-access-mode', 'external-ticket')
+  expired = true
+  const prior = images
+  await page.goBack()
+  await expect(page.getByText('无法访问影像档案袋')).toBeVisible()
+  await expect(page.locator('.archive-page')).toHaveCount(0)
+  await expect(page.locator('html')).not.toHaveAttribute('data-mrr-access-mode', 'external-ticket')
+  expect(images).toBe(prior)
+})

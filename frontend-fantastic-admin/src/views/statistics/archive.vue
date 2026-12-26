@@ -17,6 +17,7 @@ import { logoutExternalArchive } from '@/api/modules/external-archive'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
+import { archiveAccessMode } from '@/utils/archive-access-mode'
 import { canSelectArchiveCase, chooseArchiveCase } from '@/utils/archive-case-selection'
 import { ARCHIVE_PRINT_MAX_IMAGES, requireArchiveExportBlob, requireArchiveExportSize } from '@/utils/archive-export-budget'
 import { formatArchiveWatermarkTime, resolveArchiveWatermarkUserId } from '@/utils/archive-watermark'
@@ -31,7 +32,6 @@ import {
   loadEffectiveSystemSettings,
   SYSTEM_SETTINGS_UPDATED_EVENT,
 } from '@/utils/system-settings'
-import { archiveAccessMode } from './archive/access-mode'
 import ArchiveCaseList from './archive/components/ArchiveCaseList.vue'
 import ArchiveHeader from './archive/components/ArchiveHeader.vue'
 import ArchiveMoreSettings from './archive/components/ArchiveMoreSettings.vue'

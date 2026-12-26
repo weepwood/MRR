@@ -3,15 +3,15 @@ import { computed, ref, useId, watch } from 'vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrInputLengthBadge from '@/components/MrrInputLengthBadge/index.vue'
 import {
+  archiveAccessMode,
+  shouldShowArchiveSearchCard,
+} from '@/utils/archive-access-mode'
+import {
   describeIdCardInput,
   describeMedicalRecordCodeInput,
   normalizeIdCardInput,
 } from '@/utils/identifier-input'
 import { MEDICAL_RECORD_CODE_LENGTH, requiresSjhForBah } from '@/utils/medical-record-code'
-import {
-  archiveAccessMode,
-  shouldShowArchiveSearchCard,
-} from '../access-mode'
 import { ARCHIVE_SEARCH_RULES } from './archive-search-rules'
 
 defineOptions({ name: 'ArchiveSearchBar' })

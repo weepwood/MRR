@@ -2,7 +2,7 @@ import type { EffectScope, Ref } from 'vue'
 import type { GalleryImage } from '../../types'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, ref } from 'vue'
-import { setArchiveAccessMode } from '../../access-mode'
+import { setArchiveAccessMode } from '@/utils/archive-access-mode'
 import { useArchivePrint } from '../useArchivePrint'
 
 const api = vi.hoisted(() => ({

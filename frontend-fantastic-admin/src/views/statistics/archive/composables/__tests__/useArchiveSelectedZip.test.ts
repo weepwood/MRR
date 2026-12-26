@@ -1,7 +1,7 @@
 import type { GalleryImage } from '../../types'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, ref } from 'vue'
-import { setArchiveAccessMode } from '../../access-mode'
+import { setArchiveAccessMode } from '@/utils/archive-access-mode'
 import { useArchiveSelectedZip } from '../useArchiveSelectedZip'
 
 const mocks = vi.hoisted(() => ({ start: vi.fn(), discard: vi.fn(), auth: vi.fn(() => true), warning: vi.fn(), error: vi.fn() }))

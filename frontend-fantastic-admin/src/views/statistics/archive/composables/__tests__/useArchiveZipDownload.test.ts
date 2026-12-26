@@ -1,7 +1,7 @@
 import type { ExternalArchiveSession } from '@/api/modules/external-archive'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, ref } from 'vue'
-import { setArchiveAccessMode } from '../../access-mode'
+import { setArchiveAccessMode } from '@/utils/archive-access-mode'
 import { useArchiveImages } from '../useArchiveImages'
 
 const { query, start, plan, stream, externalDownload, allowed, message } = vi.hoisted(() => ({

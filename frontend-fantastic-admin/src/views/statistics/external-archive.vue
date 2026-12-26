@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onScopeDispose, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   clearExternalArchiveSession,
@@ -9,6 +9,7 @@ import {
   logoutExternalArchive,
   setExternalArchiveSession,
 } from '@/api/modules/external-archive'
+import { beginArchiveEntry, firstQueryValue } from '@/utils/archive-access-mode'
 
 const DEFAULT_REQUEST_TIMEOUT = 60_000
 const EXTENDED_REQUEST_TIMEOUT = 180_000
@@ -35,9 +36,8 @@ const loading = ref(true)
 const errorMessage = ref('')
 const recoverableError = ref(false)
 
-function firstQueryValue(value: unknown): string {
-  return String(Array.isArray(value) ? value[0] : value ?? '').trim()
-}
+let pending: AbortController | undefined
+onScopeDispose(() => pending?.abort())
 
 function isRecoverableError(error: unknown): boolean {
   const candidate = error as ExternalArchiveError
@@ -57,8 +57,8 @@ function isRecoverableError(error: unknown): boolean {
   return /timeout|timed out|network error/i.test(candidate.message || '')
 }
 
-async function requestExternalSession(ticket: string, options: Required<InitializeOptions>) {
-  const requestOptions = { timeout: options.timeout }
+async function requestExternalSession(ticket: string, options: Required<InitializeOptions>, signal: AbortSignal) {
+  const requestOptions = { timeout: options.timeout, signal }
   if (!ticket) {
     return getExternalArchiveContext(requestOptions)
   }
@@ -68,7 +68,7 @@ async function requestExternalSession(ticket: string, options: Required<Initiali
       return await getExternalArchiveContext(requestOptions)
     }
     catch (error: unknown) {
-      if (isRecoverableError(error)) {
+      if (signal.aborted || isRecoverableError(error)) {
         throw error
       }
     }
@@ -78,6 +78,8 @@ async function requestExternalSession(ticket: string, options: Required<Initiali
 }
 
 async function initialize(options: InitializeOptions = {}) {
+  pending = beginArchiveEntry()
+  const { signal } = pending
   const resolvedOptions: Required<InitializeOptions> = {
     timeout: options.timeout ?? DEFAULT_REQUEST_TIMEOUT,
     preferExistingContext: options.preferExistingContext ?? false,
@@ -89,7 +91,8 @@ async function initialize(options: InitializeOptions = {}) {
   clearExternalArchiveSession()
   try {
     const ticket = firstQueryValue(route.query.ticket)
-    const response = await requestExternalSession(ticket, resolvedOptions)
+    const response = await requestExternalSession(ticket, resolvedOptions, signal)
+    if (signal.aborted) { return }
     const nextSession = response.data
     if (!nextSession?.cases?.length) {
       throw new Error('外部系统未授权任何可访问的影像病案')
@@ -111,6 +114,7 @@ async function initialize(options: InitializeOptions = {}) {
     })
   }
   catch (error: unknown) {
+    if (signal.aborted) { return }
     clearExternalArchiveSession()
     if (isRecoverableError(error)) {
       recoverableError.value = true
@@ -121,7 +125,7 @@ async function initialize(options: InitializeOptions = {}) {
     errorMessage.value = (error as ExternalArchiveError)?.message || '外部影像访问链接无效或已过期'
   }
   finally {
-    loading.value = false
+    if (!signal.aborted) { loading.value = false }
   }
 }
 
@@ -143,9 +147,9 @@ function goBack() {
   router.back()
 }
 
-onMounted(() => {
-  if (route.query.exit !== '1') { void initialize() }
-})
+watch(() => route.query, () => {
+  if (route.name === 'externalArchive' && route.query.exit !== '1') { void initialize() }
+}, { immediate: true })
 </script>
 
 <template>

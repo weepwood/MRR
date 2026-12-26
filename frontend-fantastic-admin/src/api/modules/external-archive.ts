@@ -21,6 +21,7 @@ export interface ExternalArchiveSession {
 
 export interface ExternalArchiveRequestOptions {
   timeout?: number
+  signal?: AbortSignal
 }
 
 const externalArchiveSessionState = shallowRef<ExternalArchiveSession | null>(null)
@@ -58,14 +59,14 @@ externalApi.interceptors.response.use((response) => {
     return payload
   }
   // 注销发出前已清空旧会话，迟到的拒绝不能再次清理新会话。
-  if (payload?.code === 401 && response.config.url !== LOGOUT_PATH) {
+  if (payload?.code === 401 && !response.config.signal?.aborted && response.config.url !== LOGOUT_PATH) {
     clearExternalArchiveSession()
   }
   const error = new Error(payload?.message || '外部影像访问失败')
   Object.assign(error, { response })
   return Promise.reject(error)
 }, (error) => {
-  if (error?.response?.status === 401 && error.config?.url !== LOGOUT_PATH) {
+  if (error?.response?.status === 401 && !error.config?.signal?.aborted && error.config?.url !== LOGOUT_PATH) {
     clearExternalArchiveSession()
   }
   return Promise.reject(error)
@@ -89,13 +90,14 @@ export function exchangeExternalArchiveTicket(ticket: string, options: ExternalA
   return externalApi.post<unknown, ApiResult<ExternalArchiveSession>>(
     '/api/v1/external/archive/session',
     { ticket },
-    { timeout: options.timeout },
+    { timeout: options.timeout, signal: options.signal },
   )
 }
 
 export function getExternalArchiveContext(options: ExternalArchiveRequestOptions = {}) {
   return externalApi.get<unknown, ApiResult<ExternalArchiveSession>>('/api/v1/external/archive/context', {
     timeout: options.timeout,
+    signal: options.signal,
   })
 }
 

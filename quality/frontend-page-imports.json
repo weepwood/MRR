@@ -1,7 +1,5 @@
 {
-  "App.vue": ["views/statistics/archive/access-mode"],
   "layouts/components/AppSetting/index.vue": ["views/settings/components/AppConfigPanel.vue"],
-  "router/guards.ts": ["views/statistics/archive/access-mode"],
   "views/data-relations/components/ArchiveScanInspector.vue": ["views/statistics/archive/components/OcrPanel.vue"],
   "views/home/HomeArchiveHistory.vue": [
     "views/statistics/archive/components/ArchiveRecentLookups.vue",

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, ref } from 'vue'
-import { setArchiveAccessMode } from '../../access-mode'
+import { setArchiveAccessMode } from '@/utils/archive-access-mode'
 import { useArchiveImages } from '../useArchiveImages'
 
 const { restore, query, patient, exactPatient, idCard, update, externalQuery } = vi.hoisted(() => ({

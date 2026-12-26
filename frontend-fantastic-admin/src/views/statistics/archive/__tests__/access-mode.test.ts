@@ -3,14 +3,24 @@ import {
   archiveAccessMode,
   canRenderArchiveRoute,
   isExternalArchiveAccessMode,
+  isExternalTicketArchiveRoute,
   resolveArchiveAccessMode,
   setArchiveAccessMode,
   shouldShowArchiveSearchCard,
-} from '../access-mode'
+} from '@/utils/archive-access-mode'
 
 describe('archive access mode', () => {
   afterEach(() => {
     setArchiveAccessMode('internal')
+  })
+
+  it('仅独立档案入口识别外调标识，重复参数只取首项', () => {
+    expect(isExternalTicketArchiveRoute('archive', { external: [' ticket ', 'other'] })).toBe(true)
+    expect(isExternalTicketArchiveRoute('archive', { id: 'external-ticket' })).toBe(true)
+    expect(isExternalTicketArchiveRoute('archive', { external: [null, 'ticket'] })).toBe(false)
+    expect(isExternalTicketArchiveRoute('archiveEmbedded', { external: 'ticket' })).toBe(false)
+    expect(isExternalTicketArchiveRoute('archive', { ticket: 'synthetic' })).toBe(false)
+    expect(canRenderArchiveRoute('archiveEmbedded', 'external-ticket')).toBe(false)
   })
 
   it('shows the search card only for internal access', () => {

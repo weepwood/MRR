@@ -6,13 +6,13 @@ import AppEmpty from '@/components/AppEmpty/index.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
 import { useUserStore } from '@/store/modules/user'
-import { AUTH_STORAGE_KEYS } from '@/utils/auth-storage'
-import { isMotionEnabled } from '@/utils/motion-preference'
-import { hasPermission } from '@/utils/session'
 import {
   archiveAccessMode,
   isExternalArchiveAccessMode,
-} from '../access-mode'
+} from '@/utils/archive-access-mode'
+import { AUTH_STORAGE_KEYS } from '@/utils/auth-storage'
+import { isMotionEnabled } from '@/utils/motion-preference'
+import { hasPermission } from '@/utils/session'
 import {
   ARCHIVE_SEARCH_HISTORY_DISPLAY_LIMIT,
   ARCHIVE_SEARCH_HISTORY_STORAGE_KEY,

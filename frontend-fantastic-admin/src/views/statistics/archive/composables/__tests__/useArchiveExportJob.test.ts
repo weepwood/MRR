@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, ref } from 'vue'
-import { setArchiveAccessMode } from '../../access-mode'
+import { setArchiveAccessMode } from '@/utils/archive-access-mode'
 import { ArchiveFileRecoveryError } from '../../utils/resumable-export-download'
 import { useArchiveExportJob } from '../useArchiveExportJob'
 import { useArchiveSelectedZip } from '../useArchiveSelectedZip'

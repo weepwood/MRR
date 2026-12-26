@@ -91,25 +91,26 @@ async function copyTrace() {
 
     <div v-if="props.requestId" class="query-failure-trace">
       <span class="trace-label">追踪编号</span>
-      <div class="trace-field">
-        <el-input
-          :model-value="props.requestId"
-          readonly
-          aria-label="本次请求追踪编号"
-          class="trace-input"
-          @focus="selectTrace"
-        />
-        <el-button
-          text
-          :auto-insert-space="false"
-          class="trace-copy mrr-embedded-icon-action"
-          aria-label="复制追踪编号"
-          title="复制追踪编号"
-          @click="copyTrace"
-        >
-          <FaIcon name="i-lucide:copy" aria-hidden="true" />
-        </el-button>
-      </div>
+      <el-input
+        :model-value="props.requestId"
+        readonly
+        aria-label="本次请求追踪编号"
+        class="trace-input mrr-readonly-field"
+        @focus="selectTrace"
+      >
+        <template #suffix>
+          <el-button
+            text
+            :auto-insert-space="false"
+            class="trace-copy mrr-embedded-icon-action"
+            aria-label="复制追踪编号"
+            title="复制追踪编号"
+            @click.stop="copyTrace"
+          >
+            <FaIcon name="i-lucide:copy" aria-hidden="true" />
+          </el-button>
+        </template>
+      </el-input>
     </div>
 
     <div v-if="props.query" class="query-failure-actions">
@@ -213,46 +214,13 @@ async function copyTrace() {
   color: var(--mrr-muted-foreground);
 }
 
-.trace-field {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-  padding: 0 4px 0 8px;
-  background: var(--el-fill-color-light);
-  border: 1px solid transparent;
-  border-radius: var(--mrr-radius-sm);
-}
-
-.trace-field:focus-within {
-  outline: 2px solid var(--mrr-ring);
-  outline-offset: 1px;
-  border-color: var(--el-color-primary-light-5);
-}
-
 .trace-input {
-  flex: 1;
   min-width: 0;
-  height: var(--mrr-input-height);
-  font-family: var(--mrr-font-mono);
-  font-size: 12px;
-  color: var(--text-primary);
-  background: transparent;
-  border: 0;
-}
-
-.trace-input :deep(.el-input__wrapper) {
-  padding: 0;
-  background: transparent;
-  box-shadow: none;
 }
 
 .trace-input :deep(.el-input__inner) {
-  font: inherit;
-  color: inherit;
-}
-
-.trace-input :deep(.el-input__wrapper.is-focus) {
-  box-shadow: none;
+  font-family: var(--mrr-font-mono);
+  font-size: var(--mrr-font-size-xs);
 }
 
 .trace-copy.el-button {

@@ -132,7 +132,7 @@ const previewStyle = computed(() => {
         </div>
         <el-form label-position="top" class="mrr-edit-form mrr-edit-form--paired">
           <el-form-item label="只读示例">
-            <el-input model-value="不可修改" readonly />
+            <el-input model-value="不可修改" readonly class="mrr-readonly-field" />
           </el-form-item>
           <el-form-item label="校验示例" :error="validation.trim() ? '' : '请输入示例值'">
             <el-input v-model="validation" aria-label="局部校验输入" />

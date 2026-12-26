@@ -369,6 +369,8 @@ Element Plus 是同类基础业务控件的唯一目标，禁止新增重复 Fa 
 
 共享布局由对应公共组件或共享样式承担。设置滑块共用 `mrr-settings-slider-control`；局部字段单位宽度、复合字段及导航几何可以保留，需记录理由。服务端主题偏好优先级不因视觉测试修改；指定本地视觉状态的 Mock 用例须隔离共享 UI 配置，真实同步用例仍验证服务端行为。
 
+单行只读编号使用 `ElInput readonly` 和 `mrr-readonly-field`，确保不支持 `:has()` 的浏览器也能显示只读底色。复制等字段内操作放入 `#suffix`，输入框统一绘制背景、边框和焦点反馈，避免外层重复描边。检查长编号在窄屏下是否挤压按钮，并用 Tab 验证焦点顺序。对照[展厅示例](src/views/ui-components/components/SpecialExamples.vue)和[档案袋查询反馈](src/views/statistics/archive/components/ArchiveQueryFailure.vue)。
+
 复合字段内部的小型命令采用 ElButton text + `mrr-embedded-icon-action`，以 `--mrr-embedded-action-size` 和 `--mrr-embedded-action-icon-size` 明确局部尺寸，保留可访问名称和外层字段焦点。普通业务图标优先经 FaIcon 使用 Lucide 名称，不再新增相同含义的独立导入；Element Plus 原生加载与功能图标仍由组件自身管理。
 
 兼容旧浏览器时，危险操作悬停文字、主次操作描边及当前选择状态必须具有独立回退；优先复用语义令牌，现代效果由 @supports 增强或在 @supports not 中明确降级。装饰性效果可降级，但不能导致边界或文字消失。

@@ -24,6 +24,8 @@
 
 ## 最近交付
 
+- **2026-12-26 · P3 · 前端复合字段审查**　扫描 232 个 Vue 文件，抽查 33 个入口或状态的明暗主题与桌面、窄屏布局。[档案袋](frontend-fantastic-admin/e2e/query-diagnostics.spec.ts)追踪编号按钮原越出内框 28px，改用后缀并保留全选、复制和 Tab 顺序。[展厅主题示例](frontend-fantastic-admin/e2e/ui-v12-deep.spec.ts)补齐无 `:has()` 时的只读底色。两例先失败后通过。基线业务布局 35 项、修复后控件和交互 110 项 Chromium Mock 通过，另通过样式归属单测 25 项、类型和变更文件 lint。未实测 Chrome 86，未穷举所有弹层和权限组合。可独立回退本次提交。
+
 - **2026-12-26 · P3 · 组件展厅**　[复合字段](frontend-fantastic-admin/src/views/ui-components/components/SpecialExamples.vue)改用只读输入框后缀容纳操作按钮，移除双层边框。原按钮越出输入框 28px。[展厅回归](frontend-fantastic-admin/e2e/ui-components.spec.ts)在关闭演示会话的 Chromium Mock 下 14 项通过，覆盖双主题、五档宽度和键盘操作。ESLint、Stylelint 通过。未实测 Chrome 86，可独立回退。
 
 - **2026-12-26 · P3 · AI 接手说明**　已补[业务索引与验证示例](docs/README.md#按业务追踪代码)、[交接模板](docs/engineering/ai-handoff.md#交接模板)和归档指引。在 `c20c4a28` 基线上核对文档及架构检查，45 项治理测试、导出示例 38 项 Vitest、7 项 JUnit 和 1 项 Chromium Mock 下载用例（另含预热）通过。仅改说明，可独立回退。未验真实存储、现场环境和 Chrome 86。

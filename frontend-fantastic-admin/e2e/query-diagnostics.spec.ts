@@ -15,6 +15,27 @@ function emptyResult(reasonCode: string) {
   }
 }
 
+test('追踪编号与复制按钮共用一个只读输入框，窄屏也可键盘操作', async ({ page }) => {
+  await page.route('**/api/v1/img/search?**', route => route.fulfill({ json: emptyResult('NO_MATCHING_IMAGES') }))
+  await page.goto('/archive?bah=123')
+  const trace = page.getByRole('textbox', { name: '本次请求追踪编号' })
+  const copy = page.getByRole('button', { name: '复制追踪编号' })
+  await expect(trace).toHaveValue('0123456789abcdef')
+  await expect(trace).toHaveJSProperty('readOnly', true)
+  for (const width of [1440, 375]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(copy).toBeVisible()
+    const field = await trace.evaluate(el => el.closest('.el-input__wrapper')!.getBoundingClientRect().toJSON())
+    const button = await copy.evaluate(el => el.getBoundingClientRect().toJSON())
+    expect(button.right).toBeLessThanOrEqual(field.right)
+    expect(Math.abs(button.top + button.height / 2 - field.top - field.height / 2)).toBeLessThanOrEqual(1)
+  }
+  await trace.focus()
+  expect(await trace.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd])).toEqual([0, 16])
+  await trace.press('Tab')
+  await expect(copy).toBeFocused()
+})
+
 test('空影像查询显示追踪编号，管理员显式触发深入诊断', async ({ page }) => {
   let diagnoses = 0
   await page.route('**/api/v1/img/search?**', route => route.fulfill({ json: emptyResult('NO_MATCHING_IMAGES') }))

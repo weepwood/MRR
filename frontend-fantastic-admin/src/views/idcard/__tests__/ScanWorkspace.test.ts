@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 
-import ScanImgPage from '../index.vue'
+import ScanImgPage from '../ScanWorkspace.vue'
 
 // 身份证查询命中区间内病案后会自动加载图片，借此走通页面的真实数据链路。
 const { getBAHByIdCard, getImgApiByBah, updateImageType } = vi.hoisted(() => ({

@@ -309,7 +309,7 @@ class CiGateTest(unittest.TestCase):
             'frontend-fantastic-admin/src/views/users/index.vue',
             'frontend-fantastic-admin/src/views/patients/index.vue',
             'frontend-fantastic-admin/src/views/idcard/index.vue',
-            'frontend-fantastic-admin/src/views/scan-img/index.vue',
+            'frontend-fantastic-admin/src/views/idcard/ScanWorkspace.vue',
             'frontend-fantastic-admin/src/views/statistics/archive.vue',
             'frontend-fantastic-admin/src/views/settings/index.vue',
             'frontend-fantastic-admin/src/views/operations-center/index.vue',

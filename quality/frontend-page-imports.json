@@ -1,4 +1,3 @@
 {
-  "views/idcard/index.vue": ["views/scan-img/index.vue"],
   "views/index.vue": ["views/home/DashboardWorkspace.vue"]
 }

@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import { hasPermission } from '@/utils/session'
 
-const ScanImgPage = defineAsyncComponent(() => import('../scan-img/index.vue'))
+const ScanImgPage = defineAsyncComponent(() => import('./ScanWorkspace.vue'))
 const userStore = useUserStore()
 const route = useRoute()
 const router = useRouter()

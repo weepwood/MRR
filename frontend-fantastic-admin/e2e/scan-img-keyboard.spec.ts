@@ -292,15 +292,24 @@ test('兼容深链先清理地址再查一次，刷新不再恢复患者', async
   expect(requests).toEqual(['POST'])
 })
 
-test('格式无效的旧深链只清理地址，不触发搜索', async ({ page }) => {
+test('无效旧深链只清理地址，提交有效查询时才加载影像工作区', async ({ page }) => {
+  let workspaceLoaded = false
   let lookups = 0
   page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/views/idcard/ScanWorkspace.vue')) { workspaceLoaded = true }
     if (request.url().includes('/api/v1/search/getBAHByID')) { lookups++ }
   })
   await page.goto('/idcard/invalid?source=legacy')
   await expect(page).toHaveURL(/\/idcard$/)
   await expect(page.getByText('旧查询链接无效，请重新输入身份证号')).toBeVisible()
   expect(lookups).toBe(0)
+  expect(workspaceLoaded).toBe(false)
+  await page.getByRole('textbox', { name: '患者身份证号' }).fill(ID_CARD)
+  await page.getByRole('button', { name: '查询病案', exact: true }).click()
+  await expect(page.getByText('查询出 3 条患者记录')).toBeVisible()
+  expect(workspaceLoaded).toBe(true)
+  expect(lookups).toBe(1)
+  await expect(page).toHaveURL(/\/idcard$/)
 })
 
 test('页面隐藏进入历史缓存时撤下住院记录，恢复后可重新查询', async ({ page }) => {

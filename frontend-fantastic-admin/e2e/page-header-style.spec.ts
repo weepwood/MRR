@@ -205,3 +205,31 @@ test('所有后台页头采用相同尺寸和左右边界', async ({ page }, tes
     await testInfo.attach(`header-geometry-${path.replace(/\//g, '_')}`, { body: JSON.stringify(actual), contentType: 'application/json' })
   }
 })
+
+for (const style of ['plain', 'card']) {
+  test(`${style} 窄屏页头操作和标题左对齐，工作区切换优先`, async ({ page }) => {
+    await page.addInitScript(style => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
+      app: { pageTitleStyle: style, enableMotion: false },
+      menu: { mode: 'single' },
+      layout: { enableMobileAdaptation: true },
+    })), style)
+    await page.setViewportSize({ width: 390, height: 844 })
+    for (const [path, title, workspace] of [['/logs', '日志管理', false], ['/records', '扫描页数据', true]] as const) {
+      await page.goto(path)
+      const header = page.locator('.mrr-page-header')
+      await expect(header.getByRole('heading', { name: title, level: 1 })).toBeVisible()
+      const measure = () => header.evaluate((el) => {
+        const h1 = el.querySelector('h1')!.getBoundingClientRect()
+        const actions = el.querySelector('.mrr-page-header__aside')!
+        const first = Array.from(actions.children).find(node => node.getBoundingClientRect().width > 0)!
+        const rect = first.getBoundingClientRect()
+        return { aligned: Math.abs(rect.left - h1.left) <= 1, before: rect.bottom <= h1.top }
+      })
+      await expect.poll(measure).toEqual({ aligned: true, before: workspace })
+      await expect(page.locator('.toolbar-leading [aria-current=page]')).toHaveText(title)
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(page.getByRole('navigation', { name: '面包屑导航' })).toBeVisible()
+    await expect(page.locator('.toolbar-leading [aria-current=page]')).toHaveCount(1)
+  })
+}

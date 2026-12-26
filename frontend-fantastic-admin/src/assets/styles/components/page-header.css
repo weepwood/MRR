@@ -15,9 +15,65 @@
   min-height: 0;
 }
 
+.mrr-page-header__main {
+  display: flex;
+  flex: 1 1 auto;
+  gap: var(--mrr-space-3);
+  align-items: center;
+  min-width: 0;
+}
+
+.mrr-page-header__icon {
+  display: grid;
+  flex: 0 0 32px;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  font-size: 16px;
+  color: var(--mrr-tone-primary-ink);
+
+  /* 非交互图标底座用淡色分组，不重复描边。 */
+  background: var(--mrr-tone-primary-soft);
+  border: 1px solid transparent;
+  border-radius: var(--mrr-radius-md);
+}
+
+.mrr-page-header__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2);
+  align-items: center;
+}
+
+.mrr-page-header__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  margin-top: var(--mrr-space-1);
+  font-size: var(--mrr-font-size-xs);
+  color: var(--mrr-muted-foreground);
+}
+
+.mrr-page-header__aside {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mrr-page-header__aside .el-button + .el-button {
+  margin-left: 0;
+}
+
 .mrr-page-header__copy {
   display: block;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .mrr-page-header h1 {
@@ -92,7 +148,11 @@ html[data-page-title-style="card"] .mrr-page-header__meta > * {
     padding: var(--mrr-space-3) var(--mrr-card-inset-compact);
   }
 
-  .mrr-page-header .mrr-page-header__aside {
+  .mrr-workspace-header > .mrr-page-header__aside {
+    order: -1;
+  }
+
+  .mrr-page-header__aside {
     justify-content: flex-start;
     width: 100%;
   }

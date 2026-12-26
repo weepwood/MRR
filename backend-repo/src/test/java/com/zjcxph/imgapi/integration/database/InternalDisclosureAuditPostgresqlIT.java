@@ -45,6 +45,64 @@ class InternalDisclosureAuditPostgresqlIT extends PostgresqlIntegrationTestSuppo
     final DataExchangeExportService exports=mock(DataExchangeExportService.class);
     final SearchMapper patients=mock(SearchMapper.class);
 
+    @ParameterizedTest
+    @ValueSource(strings = {"getBAHByEncryptID", "getBAHByEncryptIDLegacy"})
+    void encryptedSearchRequiresPermissionAndCommittedAuditBeforeLookup(String method) throws Exception {
+        String trace = "synthetic-" + UUID.randomUUID();
+        String path = "/api/v1/search/" + method;
+        String now = Long.toString(java.time.Instant.now().getEpochSecond());
+        var search = mock(SearchService.class);
+        var controller = new SearchController(search);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "secretKey", "synthetic");
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "legacyEncryptIdEnabled", true);
+        var mvc = MockMvcBuilders.standaloneSetup(controller)
+                .addFilters(new com.zjcxph.imgapi.config.FilterConfig().externalArchivePrivacyFilter().getFilter())
+                .addInterceptors(new AuthorizationInterceptor(), gate).build();
+        var actor = new AuthSession();
+        actor.setId(ACTOR);
+        actor.setRoleCode("OPERATOR");
+        actor.setPermissions(java.util.List.of("record:read"));
+        java.util.function.Supplier<MockHttpServletRequestBuilder> request = () -> get(path)
+                .queryParam("EncryptID", "synthetic-input").queryParam("userId", "synthetic-caller")
+                .queryParam("iv", "synthetic-iv").queryParam("timestamp", now);
+        String session = AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE;
+        String phases = "SELECT phase FROM app.medical_audit_event WHERE request_id=? AND actor_id=? AND route=?";
+        String identity = "0".repeat(15);
+        try (var aes = mockStatic(com.zjcxph.imgapi.utils.AESUtil.class)) {
+            mvc.perform(request.get()).andExpect(status().isUnauthorized())
+                    .andExpect(header().string("Cache-Control", "private, no-store"));
+            mvc.perform(request.get().requestAttr(session, actor)).andExpect(status().isForbidden())
+                    .andExpect(header().string("Referrer-Policy", "no-referrer"));
+            actor.setPermissions(java.util.List.of("search:read"));
+            mvc.perform(request.get().requestAttr(session, actor)).andExpect(status().isServiceUnavailable());
+            aes.verifyNoInteractions();
+            verifyNoInteractions(search);
+
+            if (method.endsWith("Legacy")) {
+                aes.when(() -> com.zjcxph.imgapi.utils.AESUtil.decryptIdCard(
+                        "synthetic-input", "synthetic-iv", "synthetic-caller", "synthetic")).thenReturn(identity);
+            } else {
+                aes.when(() -> com.zjcxph.imgapi.utils.AESUtil.decryptIdCardWithTimestamp(
+                        "synthetic-input", "synthetic-iv", "synthetic-caller", now, "synthetic")).thenReturn(identity);
+            }
+            when(search.getBAHByID(identity)).thenAnswer(call -> {
+                assertThat(jdbc.queryForList(phases, String.class, trace, ACTOR, path)).containsExactly("INTENT");
+                return java.util.List.of();
+            });
+            mvc.perform(request.get().requestAttr(session, actor).requestAttr("requestId", trace))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(200))
+                    .andExpect(header().string("Cache-Control", "private, no-store"));
+            verify(search).getBAHByID(identity);
+            assertThat(jdbc.queryForList(phases, String.class, trace, ACTOR, path))
+                    .containsExactlyInAnyOrder("INTENT", "OUTCOME");
+            assertThat(jdbc.queryForList("SELECT target FROM app.medical_audit_event WHERE request_id=?", String.class, trace))
+                    .hasSize(2).allSatisfy(target -> assertThat(target).isNotBlank()
+                            .doesNotContain("synthetic-input", "synthetic-caller", "synthetic-iv", identity));
+        } finally {
+            jdbc.update("DELETE FROM app.medical_audit_event WHERE request_id=?", trace);
+        }
+    }
+
     private MockMvc mvc() {
         return MockMvcBuilders.standaloneSetup(new ImageContentController(images),
                 new ArchiveExportController(archiveExports),

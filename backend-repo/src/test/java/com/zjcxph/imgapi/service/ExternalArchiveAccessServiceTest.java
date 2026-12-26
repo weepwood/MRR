@@ -337,6 +337,26 @@ class ExternalArchiveAccessServiceTest {
                 anyString(),any(LocalDateTime.class),anyString());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"disabled", "expired", "invalid-signature"})
+    void rejectedCallerCannotStartTicketWork(String scenario) throws Exception {
+        var request = new ExternalArchiveTicketRequest();
+        request.setExternalUserId("synthetic");
+        request.setBah("123");
+        String body = objectMapper.writeValueAsString(request);
+        String timestamp = Long.toString(Instant.now().minusSeconds("expired".equals(scenario) ? 3600 : 0).getEpochSecond());
+        String nonce = UUID.randomUUID().toString();
+        String signed = signature(timestamp, nonce, body);
+        if ("disabled".equals(scenario)) {
+            properties.getClients().getFirst().setEnabled(false);
+        }
+        String supplied = "invalid-signature".equals(scenario) ? "invalid" : signed;
+        assertThatThrownBy(() -> service.createTicket(
+                CLIENT_ID, timestamp, nonce, supplied, "POST", PATH, body, "127.0.0.1", request))
+                .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(error.getCode()).isEqualTo(401));
+        org.mockito.Mockito.verifyNoInteractions(accessMapper, scanService);
+    }
+
     @Test
     void rejectsReplayedNonce() throws Exception {
         when(scanService.getFreshImageListByCode(anyString(), anyString(), anyString(), anyString()))

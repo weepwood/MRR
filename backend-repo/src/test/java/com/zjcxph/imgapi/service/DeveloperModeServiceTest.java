@@ -153,6 +153,12 @@ class DeveloperModeServiceTest {
         service.refreshFromValue("true");
         service.refreshAllowedSourcesFromValue("192.168.10.0/24");
 
+        for (String endpoint : List.of("getBAHByEncryptID", "getBAHByEncryptIDLegacy")) {
+            assertThat(service.isArchiveLegacyRequestAllowed(
+                    proxiedRequest("GET", "/api/v1/search/" + endpoint, "127.0.0.1", "192.168.10.25")))
+                    .as("兼容档案袋白名单不授予加密患者搜索权限：%s", endpoint)
+                    .isFalse();
+        }
         assertThat(service.isArchiveLegacyRequestAllowed(
                 proxiedRequest("GET", "/api/v1/img/search", "127.0.0.1", "192.168.10.25")))
                 .isTrue();

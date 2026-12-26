@@ -164,6 +164,27 @@ describe('archive query results', () => {
     }
     finally { scope.stop() }
   })
+  it.each(['failure', 'session'])('改类未获当前会话确认时保留原类型并允许重试 %s', async (scenario) => {
+    let epoch = 1
+    const scope = effectScope()
+    try {
+      const archive = scope.run(() => useArchiveImages({ externalSession: ref(null), sessionEpoch: () => epoch }))!
+      query.mockResolvedValueOnce({ data: [{ id: 1, bah: '123', btype: 1 }] })
+      archive.searchBah.value = '123'
+      await archive.loadImages()
+      update.mockResolvedValueOnce({ code: scenario === 'failure' ? 409 : 200 })
+      const task = archive.saveImageType(archive.images.value[0], 2)
+      if (scenario === 'session') { epoch++ }
+      await task
+      expect(archive.images.value[0].btype).toBe(1)
+      expect(archive.savingType.value).toBe(false)
+      update.mockResolvedValueOnce({ code: 200 })
+      await archive.saveImageType(archive.images.value[0], 2)
+      expect(archive.images.value[0].btype).toBe(2)
+      expect(update).toHaveBeenCalledTimes(2)
+    }
+    finally { scope.stop() }
+  })
   it('blocks duplicate classification until current write settles and rolls back current failure', async () => {
     let reject!: (reason: Error) => void
     update.mockReturnValue(new Promise((_, fail) => { reject = fail }))
@@ -226,6 +247,7 @@ describe('archive query results', () => {
     finally { scope.stop() }
   })
   it('keeps current successful classification and its original image identity', async () => {
+    update.mockResolvedValueOnce({ code: 200 })
     query.mockResolvedValue({ data: [{ id: 1, bah: '123', btype: 1 }, { id: 2, bah: '123', btype: 3 }] })
     const scope = effectScope()
     try {

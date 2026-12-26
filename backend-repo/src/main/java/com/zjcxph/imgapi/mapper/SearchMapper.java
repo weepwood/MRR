@@ -10,6 +10,10 @@ import java.util.List;
 
 public interface SearchMapper {
     String PATIENT_SELECT_COLUMNS = "id, idcard, bah, name, ruyuan, admissiontime, department, bingqu, chuangwei, sjh";
+    // Bind the form to the row and its values, including successive edits in one transaction.
+    String PATIENT_EDIT_COLUMNS = PATIENT_SELECT_COLUMNS
+            + ", encode(sha256(convert_to(jsonb_build_array(" + PATIENT_SELECT_COLUMNS
+            + ", xmin::text)::text, 'UTF8')), 'hex') AS editVersion";
     String BAH_SEARCH_EXPRESSION = "app.numeric_code_key(bah)";
     String SCAN_BAH_SEARCH_EXPRESSION = "app.numeric_code_key(BAH)";
 
@@ -52,10 +56,10 @@ public interface SearchMapper {
     @org.apache.ibatis.annotations.Options(useCache = false, timeout = 4)
     List<com.zjcxph.imgapi.entity.ArchivePatientObservation> observeArchivePatient(@Param("archiveId") long archiveId);
 
-    @Select("select " + PATIENT_SELECT_COLUMNS + " from mr_patient where id = #{id}")
+    @Select("select " + PATIENT_EDIT_COLUMNS + " from mr_patient where id = #{id}")
     Patient findPatientById(@Param("id") Integer id);
 
-    @Select("select " + PATIENT_SELECT_COLUMNS + ", archive_id as archiveId from mr_patient where id = #{id} for update")
+    @Select("select " + PATIENT_EDIT_COLUMNS + ", archive_id as archiveId from mr_patient where id = #{id} for update")
     Patient findPatientByIdForUpdate(@Param("id") Integer id);
 
     @Select("""
@@ -127,6 +131,10 @@ public interface SearchMapper {
                     or bingqu ilike #{keywordPattern} or chuangwei ilike #{keywordPattern})
             </if>
             """;
+
+    @Select("<script>select " + PATIENT_EDIT_COLUMNS + " from mr_patient " + PATIENT_FILTER +
+            " order by id limit #{size} offset #{offset}</script>")
+    List<Patient> findPatientEditPage(@Param("offset") int offset, @Param("size") int size, @Param("keyword") String keyword);
 
     @Select("<script>select " + PATIENT_SELECT_COLUMNS + " from mr_patient " + PATIENT_FILTER +
             " order by id limit #{size} offset #{offset}</script>")

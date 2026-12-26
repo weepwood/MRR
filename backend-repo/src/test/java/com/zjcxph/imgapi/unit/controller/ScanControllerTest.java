@@ -101,6 +101,23 @@ class ScanControllerTest {
     }
 
     @Test
+    void creationLogOmitsMedicalIdentifiers() {
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(ScanController.class);
+        var events = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        events.start();
+        logger.addAppender(events);
+        try {
+            validRequest.setBah("synthetic-private-bah");
+            when(scanService.create(any())).thenReturn(mockScan);
+            assertThat(scanController.create(validRequest).getData()).isSameAs(mockScan);
+            assertThat(events.list).noneMatch(event -> event.getFormattedMessage().contains("synthetic-private-bah"));
+        } finally {
+            logger.detachAppender(events);
+            events.stop();
+        }
+    }
+
+    @Test
     void create_success() {
         when(scanService.create(any())).thenReturn(mockScan);
         Result<Scan> result = scanController.create(validRequest);

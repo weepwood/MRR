@@ -66,6 +66,34 @@ class AuthServiceCredentialLifecycleTest {
         com.zjcxph.imgapi.utils.AuthContext.setCurrentUser(session);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"zero", "missing", "duplicate"})
+    void failedCreationNeverIssuesCredentialsOrRecordsSuccess(String failure) {
+        AdminCreateUserRequest request = createRequest("active");
+
+        AuthUser administrator = createdUser(1L, "admin", "ADMIN", false, 1);
+        AuthRole role = new AuthRole();
+        role.setCode("DOCTOR");
+        installAdministrator(administrator);
+        when(authUserMapper.findById(1L)).thenReturn(administrator);
+        when(authRoleMapper.findByCode("DOCTOR")).thenReturn(role);
+        boolean missing = "missing".equals(failure);
+        boolean duplicate = "duplicate".equals(failure);
+        AuthUser existing = createdUser(20L, "doctor.test", "DOCTOR", true, 1);
+        when(authUserMapper.findByUsername("doctor.test")).thenReturn(null, missing ? null : existing);
+        if (duplicate) {
+            when(authUserMapper.insertUser(any(AuthUser.class)))
+                    .thenThrow(new org.springframework.dao.DuplicateKeyException("synthetic"));
+        } else {
+            when(authUserMapper.insertUser(any(AuthUser.class))).thenReturn(missing ? 1 : 0);
+        }
+
+        assertThatThrownBy(() -> service.createUser(request, 1L, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class).hasMessageContaining(duplicate ? "用户名已存在" : "保存失败");
+        verify(authUserMapper, org.mockito.Mockito.times(missing ? 2 : 1)).findByUsername("doctor.test");
+        verify(authUserMapper, never()).insertSecurityChangeAudit(any(), any(), any(), any(), any());
+    }
+
     @Test
     void shouldCreateUserWithOneTimeTemporaryPassword() {
         AdminCreateUserRequest request = createRequest("active");
@@ -80,6 +108,7 @@ class AuthServiceCredentialLifecycleTest {
                 .thenReturn(null)
                 .thenAnswer(invocation -> createdUser(20L, "doctor.test", "DOCTOR", true, 1));
 
+        when(authUserMapper.insertUser(any(AuthUser.class))).thenReturn(1);
         UserCredentialResultDTO result = service.createUser(request, 1L, "127.0.0.1");
 
         assertThat(result.getTemporaryPassword()).hasSize(16);
@@ -109,6 +138,34 @@ class AuthServiceCredentialLifecycleTest {
                 .hasMessageContaining("初始状态必须为启用");
 
         verify(authUserMapper, never()).insertUser(any(AuthUser.class));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"missing", "wrongId", "oldVersion", "notTemporary"})
+    void invalidResetReadbackNeverIssuesCredential(String failure) {
+        AuthUser administrator = createdUser(1L, "admin", "ADMIN", false, 3);
+        administrator.setPasswordHash(PasswordUtil.encode("AdministratorPassword123"));
+        AuthUser target = createdUser(2L, "doctor", "DOCTOR", false, 4);
+        AuthUser updated = switch (failure) {
+            case "missing" -> null;
+            case "wrongId" -> createdUser(3L, "other", "DOCTOR", true, 5);
+            case "oldVersion" -> createdUser(2L, "doctor", "DOCTOR", true, 4);
+            default -> createdUser(2L, "doctor", "DOCTOR", false, 5);
+        };
+
+        installAdministrator(administrator);
+        when(authUserMapper.findById(1L)).thenReturn(administrator);
+        when(authUserMapper.findById(2L)).thenReturn(target, updated);
+        when(authUserMapper.resetPassword(eq(2L), any(String.class), any(LocalDateTime.class), eq(1L), eq(4))).thenReturn(1);
+
+        AdminResetPasswordRequest request = new AdminResetPasswordRequest();
+        request.setAdministratorPassword("AdministratorPassword123");
+        request.setTemporaryPasswordValidHours(24);
+
+        assertThatThrownBy(() -> service.resetPassword(2L, request, 1L, "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(error -> assertThat(((BusinessException) error).getCode()).isEqualTo(409));
+        verify(authUserMapper, never()).insertSecurityChangeAudit(any(), any(), any(), any(), any());
     }
 
     @Test

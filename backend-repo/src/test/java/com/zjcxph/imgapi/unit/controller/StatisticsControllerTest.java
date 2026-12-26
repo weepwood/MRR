@@ -7,7 +7,9 @@ import com.zjcxph.imgapi.dto.resp.DateStatisticsDTO;
 import com.zjcxph.imgapi.dto.resp.PageResult;
 import com.zjcxph.imgapi.entity.Statistics;
 import com.zjcxph.imgapi.exception.BusinessException;
+import com.zjcxph.imgapi.mapper.StatisticsMapper;
 import com.zjcxph.imgapi.service.StatisticsService;
+import com.zjcxph.imgapi.service.impl.StatisticsServiceImpl;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -25,6 +27,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -248,14 +251,16 @@ class StatisticsControllerTest {
         @Test
         @DisplayName("getTotalStatistics — 聚合三个统计")
         void getTotalStatistics() {
-            when(statisticsService.getTotalStatistics()).thenReturn(
+            var mapper = mock(StatisticsMapper.class);
+            var endpoint = new StatisticsController(new StatisticsServiceImpl(mapper));
+            when(mapper.getTotalStatistics()).thenReturn(
                     Map.of("totalRecords", 20L, "totalPages", 80L, "uniqueBAHCount", 10L));
-            when(statisticsService.getTypeStatistics()).thenReturn(List.of());
+            when(mapper.getTypeStatistics()).thenReturn(List.of());
 
-            Result<Map<String, Object>> r = controller.getTotalStatistics();
+            Result<Map<String, Object>> r = endpoint.getTotalStatistics();
 
             assertThat(r.getCode()).isEqualTo(200);
-            verify(statisticsService).getTotalStatistics();
+            verify(mapper).getTotalStatistics();
             assertThat(r.getData()).containsEntry("uniqueBAHCount", 10L)
                     .containsEntry("total", Map.of("totalRecords", 20L, "totalPages", 80L));
             assertThat(r.getData()).containsKeys("total", "uniqueBAHCount", "byType");
@@ -264,19 +269,21 @@ class StatisticsControllerTest {
         @Test
         @DisplayName("getDashboardData — 聚合面板数据")
         void getDashboardData() {
-            when(statisticsService.getTotalStatistics()).thenReturn(
+            var mapper = mock(StatisticsMapper.class);
+            var endpoint = new StatisticsController(new StatisticsServiceImpl(mapper));
+            when(mapper.getTotalStatistics()).thenReturn(
                     Map.of("totalRecords", 20L, "totalPages", 80L, "uniqueBAHCount", 5L));
-            when(statisticsService.getDateStatisticsByCondition(anyString(), anyString(), isNull()))
+            when(mapper.getDateStatisticsByCondition(anyString(), anyString(), isNull()))
                     .thenReturn(List.of());
             var expected = List.of(new BAHStatisticsDTO("1", 2L, 30L));
-            when(statisticsService.getDashboardBAHStatistics()).thenReturn(expected);
-            Result<Map<String, Object>> r = controller.getDashboardData();
-            verify(statisticsService, never()).getBAHStatistics();
-            verify(statisticsService).getDashboardBAHStatistics();
+            when(mapper.getDashboardBAHStatistics()).thenReturn(expected);
+            Result<Map<String, Object>> r = endpoint.getDashboardData();
+            verify(mapper, never()).getBAHStatistics();
+            verify(mapper).getDashboardBAHStatistics();
             assertThat(r.getData().get("topBAH")).isEqualTo(expected);
 
             assertThat(r.getCode()).isEqualTo(200);
-            verify(statisticsService).getTotalStatistics();
+            verify(mapper).getTotalStatistics();
             assertThat(r.getData()).containsEntry("uniqueBAHCount", 5L)
                     .containsEntry("overview", Map.of("totalRecords", 20L, "totalPages", 80L));
             assertThat(r.getData()).containsKeys("overview", "uniqueBAHCount", "recentTrend", "topBAH");

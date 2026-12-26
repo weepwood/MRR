@@ -13,7 +13,6 @@ import java.io.IOException;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
@@ -40,18 +39,10 @@ public class PatientImportService {
     private static final Set<String> ALLOWED_IGNORED_HEADERS = Set.of(
             "brxh", "id", "keshicode", "bingqucode"
     );
-    private static final DateTimeFormatter NORMALIZED_DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final List<DateTimeFormatter> DATE_FORMATTERS = List.of(
             DateTimeFormatter.ofPattern("uuuu-M-d").withResolverStyle(ResolverStyle.STRICT),
             DateTimeFormatter.ISO_LOCAL_DATE
     );
-    private static final List<DateTimeFormatter> DATE_TIME_FORMATTERS = List.of(
-            DateTimeFormatter.ofPattern("uuuu-M-d H:m").withResolverStyle(ResolverStyle.STRICT),
-            DateTimeFormatter.ofPattern("uuuu-M-d H:m:s").withResolverStyle(ResolverStyle.STRICT),
-            DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm").withResolverStyle(ResolverStyle.STRICT),
-            DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss").withResolverStyle(ResolverStyle.STRICT)
-    );
-
     private final JdbcTemplate jdbcTemplate;
     private final TabularImportFileReader fileReader;
     private final MedicalAccess medicalAccess;
@@ -216,15 +207,11 @@ public class PatientImportService {
         if (value == null) {
             return null;
         }
-        String normalized = value.replace('/', '-').replace('.', '-').replace('T', ' ');
-        for (DateTimeFormatter formatter : DATE_TIME_FORMATTERS) {
-            try {
-                return LocalDateTime.parse(normalized, formatter).format(NORMALIZED_DATE_TIME);
-            } catch (DateTimeParseException ignored) {
-                // 尝试下一种格式。
-            }
+        try {
+            return PatientAdmissionTime.normalize(value);
+        } catch (IllegalArgumentException invalid) {
+            errors.add(rowNumber, "admissiontime", invalid.getMessage(), value);
         }
-        errors.add(rowNumber, "admissiontime", "入院时间必须是 YYYY-MM-DD HH:MM 或 YYYY-MM-DD HH:MM:SS", value);
         return null;
     }
 
@@ -314,6 +301,9 @@ public class PatientImportService {
                 where exists (
                 """ + EXACT_PATIENT + ")", Integer.class);
 
+        if (databaseDuplicates == null || databaseDuplicates < 0 || databaseDuplicates > rows.size()) {
+            throw new IllegalStateException("患者导入重复行统计异常");
+        }
         int insertedRows = 0;
         if (!dryRun) {
             // Parsing and temporary staging stay outside the authorization fence.
@@ -326,8 +316,11 @@ public class PatientImportService {
                     from pg_temp.mrr_patient_import_stage s
                     where not exists (
                     """ + EXACT_PATIENT + ") order by s.seq");
+            if (insertedRows != rows.size() - databaseDuplicates) {
+                throw new IllegalStateException("患者导入写入行数与预期不符");
+            }
         }
-        return new DatabaseImportOutcome(databaseDuplicates == null ? 0 : databaseDuplicates, insertedRows);
+        return new DatabaseImportOutcome(databaseDuplicates, insertedRows);
     }
 
     private void bindPatientRow(PreparedStatement statement, PatientRow row) throws SQLException {

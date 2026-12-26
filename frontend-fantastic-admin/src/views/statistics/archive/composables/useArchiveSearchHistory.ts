@@ -37,6 +37,11 @@ export interface AddArchiveSearchHistoryInput {
   failureReason?: string | null
 }
 
+interface SavedHistory {
+  id?: number
+  favorite: boolean
+}
+
 interface HistorySession {
   userId: number
   token: string
@@ -45,7 +50,7 @@ interface HistorySession {
   incomplete: boolean
   items: ArchiveSearchHistoryItem[]
   revision: number
-  favoriteRequests: Map<string, symbol>
+  writes: Map<string, Promise<SavedHistory>>
 }
 let activeSession: HistorySession | null = null
 
@@ -72,7 +77,7 @@ export function captureArchiveSearchHistorySession(): HistorySession | null {
     return null
   }
   if (activeSession?.userId !== userId || activeSession.token !== user.token || activeSession.epoch !== user.sessionEpoch) {
-    activeSession = { userId, token: user.token, epoch: user.sessionEpoch, accessDenied: false, incomplete: false, items: [], revision: 0, favoriteRequests: new Map() }
+    activeSession = { userId, token: user.token, epoch: user.sessionEpoch, accessDenied: false, incomplete: false, items: [], revision: 0, writes: new Map() }
   }
   return activeSession
 }
@@ -131,7 +136,7 @@ function notifyUpdated() {
 // A later authorized list response may re-enable history for this same identity.
 function denyHistoryAccess(session: HistorySession) {
   if (!isCurrent(session)) { return }
-  activeSession = { ...session, accessDenied: true, incomplete: false, items: [], revision: 0, favoriteRequests: new Map() }
+  activeSession = { ...session, accessDenied: true, incomplete: false, items: [], revision: 0, writes: new Map() }
   notifyUpdated()
 }
 
@@ -155,28 +160,46 @@ export function readArchiveSearchHistory(): ArchiveSearchHistoryItem[] {
   return session.items.map(item => ({ ...item }))
 }
 
-function persistHistory(session: HistorySession, item: ArchiveSearchHistoryItem): void {
-  void import('@/api/modules/archive-search-history').then(async ({ createArchiveSearchHistory }) => {
-    if (!isCurrent(session) || session.accessDenied) { return }
-    const { data } = await createArchiveSearchHistory({
-      bah: item.bah,
-      sjh: item.sjh,
-      success: item.status === 'success',
-      imageCount: item.imageCount,
-      queryCount: item.queryCount,
-      failureReason: item.failureReason,
-      favorite: item.favorite,
-      searchedAt: new Date(item.searchedAt).toISOString().slice(0, 19),
-    }, session.token)
-    const id = Number(data?.id)
-    if (isCurrent(session) && Number.isSafeInteger(id) && id > 0) {
-      writeHistory(session, session.items.map(history => history.key === item.key && history.searchedAt === item.searchedAt
-        ? { ...history, id }
-        : history))
+// 同一次查询只创建一条记录。收藏跟随创建回执，按键串行，并保留最后确认的值。
+function persistHistory(session: HistorySession, item: ArchiveSearchHistoryItem, previous?: ArchiveSearchHistoryItem): void {
+  const key = item.key
+  const pending = session.writes.get(key)
+  const initial = { id: previous?.id, favorite: previous?.favorite ?? item.favorite }
+  const operation: Promise<SavedHistory> = (pending ?? Promise.resolve(initial)).then(async (saved) => {
+    const baseline = previous ? saved : initial
+    try {
+      if (!isCurrent(session) || session.accessDenied) { return baseline }
+      const api = await import('@/api/modules/archive-search-history')
+      if (!isCurrent(session) || session.accessDenied) { return baseline }
+      if (previous) {
+        if (!saved.id || session.writes.get(key) !== operation) { return saved }
+        await api.updateArchiveSearchHistoryFavorite(saved.id, item.favorite, session.token)
+        return { id: saved.id, favorite: item.favorite }
+      }
+      const { data } = await api.createArchiveSearchHistory({
+        bah: item.bah,
+        sjh: item.sjh,
+        success: item.status === 'success',
+        imageCount: item.imageCount,
+        queryCount: item.queryCount,
+        failureReason: item.failureReason,
+        favorite: item.favorite,
+        searchedAt: new Date(item.searchedAt).toISOString().slice(0, 19),
+      }, session.token)
+      const id = Number(data?.id)
+      return Number.isSafeInteger(id) && id > 0 ? { id, favorite: item.favorite } : baseline
     }
-  }).catch((error: unknown) => {
-    if (isSessionAccessDenied(error)) { denyHistoryAccess(session) }
-    // Other history failures must not interrupt record queries.
+    catch (error: unknown) {
+      if (isSessionAccessDenied(error)) { denyHistoryAccess(session) }
+      return baseline
+    }
+  })
+  session.writes.set(key, operation)
+  void operation.then((saved) => {
+    if (session.writes.get(key) !== operation) { return }
+    session.writes.delete(key)
+    if (!isCurrent(session)) { return }
+    writeHistory(session, session.items.map(row => row.key === key ? { ...row, ...saved } : row))
   })
 }
 
@@ -218,6 +241,12 @@ export async function loadArchiveSearchHistory(): Promise<ArchiveSearchHistoryIt
       // Preserve the server's raw timestamp, including sub-millisecond precision.
       page = { limit: HISTORY_PAGE_SIZE, beforeSearchedAt, beforeId }
     }
+    if (session.writes.size) {
+      // 保留正在保存的记录，其他查询仍按服务端结果刷新。
+      const pending = session.items.filter(item => session.writes.has(item.key))
+      items = [...pending, ...items.filter(item => !session.writes.has(item.key))]
+        .sort((left, right) => right.searchedAt - left.searchedAt)
+    }
     session.accessDenied = false
     session.incomplete = incomplete
     return writeHistory(session, items)
@@ -240,7 +269,6 @@ export function addArchiveSearchHistory(input: AddArchiveSearchHistoryInput, ses
   const key = createHistoryKey(bah, sjh, status)
   const existing = session.items.find(item => item.key === key)
   const item: ArchiveSearchHistoryItem = {
-    ...(existing?.id ? { id: existing.id } : {}),
     key,
     bah,
     sjh,
@@ -267,27 +295,8 @@ export function toggleArchiveSearchHistoryFavorite(key: string): ArchiveSearchHi
   const previous = readArchiveSearchHistory()
   const items = writeHistory(session, previous.map(item => item.key === key ? { ...item, favorite: !item.favorite } : item))
   const changed = items.find(item => item.key === key)
-  if (!changed) { return items }
-  if (!changed.id) {
-    persistHistory(session, changed)
-    return items
-  }
-  const operation = Symbol(key)
-  session.favoriteRequests.set(key, operation)
-  void import('@/api/modules/archive-search-history').then(async ({ updateArchiveSearchHistoryFavorite }) => {
-    if (isCurrent(session)) { await updateArchiveSearchHistoryFavorite(changed.id!, changed.favorite, session.token) }
-  }).catch((error: unknown) => {
-    if (isSessionAccessDenied(error)) {
-      denyHistoryAccess(session)
-      return
-    }
-    if (isCurrent(session) && session.favoriteRequests.get(key) === operation) {
-      const favorite = previous.find(item => item.key === key)?.favorite ?? false
-      writeHistory(session, session.items.map(item => item.key === key ? { ...item, favorite } : item))
-    }
-  }).finally(() => {
-    if (session.favoriteRequests.get(key) === operation) { session.favoriteRequests.delete(key) }
-  })
+  const original = previous.find(item => item.key === key)
+  if (changed && original) { persistHistory(session, changed, original) }
   return items
 }
 

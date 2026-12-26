@@ -10,7 +10,8 @@ export interface MrrChartSeries {
   color?: string
 }
 
-export interface MrrLineSeries extends MrrChartSeries {
+export interface MrrLineSeries extends Omit<MrrChartSeries, 'data'> {
+  data: (number | '-')[]
   area?: boolean
   smooth?: boolean
   dashed?: boolean

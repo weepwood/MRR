@@ -131,6 +131,9 @@ public interface MigrationJobMapper {
     @Select("SELECT EXISTS(SELECT 1 FROM app.mr_scan WHERE migration_status='migrating')")
     boolean hasUnsettledImageClaims();
 
+    @Select("SELECT EXISTS(SELECT 1 FROM app.migration_job WHERE status IN ('pending','running','cancelling'))")
+    boolean hasInterruptedWorkRemaining();
+
     @Update("""
         WITH stopped AS (
           UPDATE app.migration_job SET status=CASE WHEN status IN ('paused','pending') THEN 'cancelled' ELSE 'cancelling' END,

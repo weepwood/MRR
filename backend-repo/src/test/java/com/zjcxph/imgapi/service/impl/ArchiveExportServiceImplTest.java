@@ -96,7 +96,7 @@ class ArchiveExportServiceImplTest {
     }
 
     @Test
-    void streamsZipAndAvoidsAllEntryNameCollisions() throws Exception {
+    void streamsZipAndAvoidsAllEntryNameCollisions(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root) throws Exception {
         List<String> ids = List.of("1", "2", "3");
         when(scanService.findActiveByIds(List.of(1, 2, 3))).thenReturn(List.of(
                 scan(1, 1L, "00789508", "", 1, "page.jpg"),
@@ -119,6 +119,11 @@ class ArchiveExportServiceImplTest {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
 
         service.writeBatchZip(export, output);
+
+        var file = java.nio.file.Files.write(root.resolve("complete.zip"), output.toByteArray());
+        try (var zip = new java.util.zip.ZipFile(file.toFile())) {
+            assertThat(zip.size()).isEqualTo(3);
+        }
 
         List<String> names = new ArrayList<>();
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(output.toByteArray()))) {
@@ -156,6 +161,40 @@ class ArchiveExportServiceImplTest {
             logger.detachAppender(appender);
             appender.stop();
         }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"open", "empty", "read"})
+    void failedZipMustNotFinalizePartialArchive(String failure, @org.junit.jupiter.api.io.TempDir java.nio.file.Path root) throws Exception {
+        var first = new PathDO("synthetic", "a.jpg", "1", "10000001");
+        var second = new PathDO("synthetic", "b.jpg", "1", "10000001");
+        when(imageStorage.open(first)).thenReturn(new ByteArrayInputStream(ONE_PIXEL_PNG));
+        if ("open".equals(failure)) {
+            when(imageStorage.open(second)).thenThrow(new IOException("synthetic"));
+        } else if ("empty".equals(failure)) {
+            when(imageStorage.open(second)).thenReturn(new ByteArrayInputStream(new byte[0]));
+        } else {
+            when(imageStorage.open(second)).thenReturn(new java.io.InputStream() {
+                private boolean started;
+                @Override public int read() throws IOException {
+                    if (started) throw new IOException("synthetic");
+                    started = true;
+                    return 1;
+                }
+            });
+        }
+        var service = new ArchiveExportServiceImpl(scanService, imageStorage);
+        var plan = new ArchiveExportService.BatchZipExport(List.of(first, second));
+        var file = root.resolve("partial.zip");
+        try (var out = java.nio.file.Files.newOutputStream(file)) {
+            assertThatThrownBy(() -> service.writeBatchZip(plan, out)).isInstanceOf(IOException.class);
+        }
+        assertThat(java.nio.file.Files.size(file)).isPositive();
+        assertThatThrownBy(() -> {
+            try (var zip = new java.util.zip.ZipFile(file.toFile())) {
+                zip.size();
+            }
+        }).isInstanceOf(java.util.zip.ZipException.class);
     }
 
     @Test

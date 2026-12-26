@@ -73,7 +73,19 @@ const qualityIssues = ref<DataQualityIssue[]>([])
 const sampledRunId = ref<number>()
 const currentSamples = ref<CurrentResourceSample[]>([])
 const userStore = useUserStore()
-watch(() => userStore.sessionEpoch, () => {
+const canReadSystem = computed(() => hasPermission('system:read'))
+const readDenied = ref(false)
+let snapshotVersion = 0
+let sampleAccessVersion = 0
+function clearQualitySamples() {
+  ++sampleAccessVersion
+  sampledRunId.value = undefined
+  qualityIssues.value = []
+  delete sectionRefreshedAt['数据质量明细']
+}
+function clearSnapshot() {
+  ++snapshotVersion
+  clearQualitySamples()
   currentSamples.value = []
   healthStatus.value = {}
   runtimeInfo.value = {}
@@ -84,16 +96,18 @@ watch(() => userStore.sessionEpoch, () => {
   failedSections.value = []
   lastRefresh.value = ''
   for (const key of Object.keys(sectionRefreshedAt)) { delete sectionRefreshedAt[key] }
+}
+function denySnapshot() {
+  readDenied.value = true
+  clearSnapshot()
+}
+watch([() => userStore.sessionEpoch, canReadSystem], () => {
+  readDenied.value = !canReadSystem.value
+  clearSnapshot()
 }, { flush: 'sync' })
-const canRunQualityCheck = computed(() => hasPermission('system:manage') && hasPermission('system:read'))
+const canRunQualityCheck = computed(() => !readDenied.value && hasPermission('system:manage') && canReadSystem.value)
 const canReadQualitySamples = computed(() => hasPermission('record:read') && hasPermission('system:read'))
-let sampleAccessVersion = 0
-watch([() => userStore.sessionEpoch, () => userStore.token, canReadQualitySamples], () => {
-  ++sampleAccessVersion
-  sampledRunId.value = undefined
-  qualityIssues.value = []
-  delete sectionRefreshedAt['数据质量明细']
-}, { flush: 'sync' })
+watch([() => userStore.token, canReadQualitySamples], clearQualitySamples, { flush: 'sync' })
 
 function hasStaleData(...sections: string[]) {
   return sections.some(key => failedSections.value.includes(key) && !!sectionRefreshedAt[key])
@@ -270,7 +284,15 @@ let firstSnapshot = true
 async function fetchMonitoringSnapshot() {
   const currentSession = userStore.sessionEpoch
   const currentSampleAccess = sampleAccessVersion
-  const summaryRequest = getDataQualitySummary()
+  const version = snapshotVersion
+  // 系统读取被拒时立即撤下整个快照，不等待其他分区。明细额外要求病案读取权，单独处理。
+  function systemRead<T>(request: Promise<T>) {
+    return request.catch((error: unknown) => {
+      if (version === snapshotVersion && isSessionAccessDenied(error)) { denySnapshot() }
+      throw error
+    })
+  }
+  const summaryRequest = systemRead(getDataQualitySummary())
   const sampleRequest = canReadQualitySamples.value
     ? summaryRequest.then(({ data }) => {
         if (!data || currentSession !== userStore.sessionEpoch || currentSampleAccess !== sampleAccessVersion || !canReadQualitySamples.value) {
@@ -281,15 +303,19 @@ async function fetchMonitoringSnapshot() {
       })
     : Promise.resolve({ data: [] as DataQualityIssue[] })
   const results = await Promise.allSettled([
-    getSystemHealth(),
-    getSystemRuntime(),
-    getSystemMemory(),
-    getSystemInfo(),
-    getDatabaseOverview(),
+    systemRead(getSystemHealth()),
+    systemRead(getSystemRuntime()),
+    systemRead(getSystemMemory()),
+    systemRead(getSystemInfo()),
+    systemRead(getDatabaseOverview()),
     summaryRequest,
     sampleRequest,
   ])
-  if (currentSession !== userStore.sessionEpoch || !userStore.isSessionVerified) { return }
+  if (version !== snapshotVersion || currentSession !== userStore.sessionEpoch || !canReadSystem.value) { return }
+  if (readDenied.value) {
+    if (!results.slice(0, -1).some(result => result.status === 'fulfilled' && result.value.data != null)) { return }
+    readDenied.value = false
+  }
   const [healthRes, runtimeRes, memoryRes, infoRes, databaseRes, qualityRes, issuesRes] = results
 
   if (firstSnapshot) {
@@ -350,7 +376,7 @@ async function fetchMonitoringSnapshot() {
 
 let refreshInFlight: Promise<void> | undefined
 function loadAll(showLoading = true) {
-  if (qualityRunning.value) { return }
+  if (qualityRunning.value || !canReadSystem.value) { return }
   if (showLoading) {
     loading.value = true
   }
@@ -431,6 +457,7 @@ const visibility = useDocumentVisibility()
 // 页头说明：刷新状态文案。E2E 通过 .mrr-page-header__description 读取「上次完整刷新」时间。
 // 从未完整刷新过时给可读的说明，而不是恒显时间占位符「--」。
 const refreshDescription = computed(() => {
+  if (readDenied.value) { return '监控读取权限已失效' }
   const mode = autoRefresh.value ? '每 15 秒自动刷新' : '自动刷新已暂停'
   const timing = lastRefresh.value ? `上次完整刷新 ${lastRefresh.value}` : '尚未完成过一次完整刷新'
   return `运行指标${mode} · ${timing}`
@@ -450,7 +477,7 @@ const alertDescription = computed(() => {
   const base = `${failedSections.value.join('、')}未取得新数据，相应区域可能显示上次读取的值。`
   return sectionRefreshSummary.value ? `${base} ${sectionRefreshSummary.value}` : base
 })
-const shouldPoll = computed(() => active.value && autoRefresh.value && visibility.value === 'visible')
+const shouldPoll = computed(() => active.value && canReadSystem.value && !readDenied.value && autoRefresh.value && visibility.value === 'visible')
 const { pause, resume } = useIntervalFn(() => {
   if (shouldPoll.value) {
     void loadAll(false)
@@ -497,10 +524,10 @@ onUnmounted(pause)
         <el-button @click="openGrafana">
           Grafana 看板
         </el-button>
-        <el-button @click="autoRefresh = !autoRefresh">
+        <el-button :disabled="readDenied" @click="autoRefresh = !autoRefresh">
           {{ autoRefresh ? '暂停刷新' : '恢复刷新' }}
         </el-button>
-        <el-button type="primary" :loading="loading" :disabled="qualityRunning" @click="loadAll()">
+        <el-button type="primary" :loading="loading" :disabled="qualityRunning || !canReadSystem" @click="loadAll()">
           立即刷新
         </el-button>
       </template>
@@ -684,8 +711,8 @@ onUnmounted(pause)
     </MrrSectionCard>
 
     <!-- 两个按视区加载的历史区块紧邻放置，避免样本跳转途中扩高而改变落点。 -->
-    <slot name="response" />
-    <slot name="availability" />
+    <slot v-if="canReadSystem && !readDenied" name="response" />
+    <slot v-if="canReadSystem && !readDenied" name="availability" />
 
     <MrrSectionCard class="monitor-card" icon="i-lucide:hard-drive" title="数据库占用最大的表" description="按表与索引合计占用量统计">
       <AppLoading v-if="loading && !databaseReady" type="table" :rows="4" />

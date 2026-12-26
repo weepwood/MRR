@@ -31,21 +31,24 @@ public class OssCredentialController {
     @GetMapping
     public Result<Map<String, Object>> status(HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
-        long saved = vault.latestGeneration();
+        var stored = vault.loadForStartup();
+        long saved = stored == null ? 0 : stored.generation();
+        long loaded = provider.loadedGeneration();
+        if (saved < loaded || (stored != null && saved <= 0)) {
+            throw new BusinessException(409, "OSS 配置版本不一致，请核对服务与存储状态");
+        }
         var result = new java.util.LinkedHashMap<String, Object>();
         var properties = provider.effectiveProperties();
         var target = OssStorageTarget.from(properties);
-        if (saved > 0) {
-            var stored = vault.loadForStartup();
-            if (stored != null) {
-                var pending = vault.decryptForStartup(stored).target();
-                if (pending != null) target = pending.pathStyleAccess()==null?pending.withPathStyle(properties.isPathStyleAccess()):pending;
-                saved = stored.generation();
+        if (stored != null) {
+            var pending = vault.decryptForStartup(stored).target();
+            if (pending != null) {
+                target = pending.pathStyleAccess() == null ? pending.withPathStyle(properties.isPathStyleAccess()) : pending;
             }
         }
         result.put("enabled", vault.isEnabled());
         result.put("saved", saved > 0);
-        result.put("pendingRestart", saved > 0 && saved != provider.loadedGeneration());
+        result.put("pendingRestart", saved > loaded);
         result.put("target", target == null ? Map.of("endpoint", java.util.Objects.toString(properties.getEndpoint(), ""),
                 "bucket", java.util.Objects.toString(properties.getBucket(), ""), "region", java.util.Objects.toString(properties.getRegion(), ""), "pathStyleAccess", properties.isPathStyleAccess()) : target);
         result.put("targetLocked", target != null || OssStorageTarget.anyConfigured(properties));

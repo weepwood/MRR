@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { useBaseUserFixture } from './helpers/base-user-fixture'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { trackResizeErrors, waitForSelectExit } from './helpers/resize-errors'
 
 test.beforeEach(async ({ page }) => {
   await useBaseUserFixture(page)
@@ -73,6 +74,7 @@ test('用户筛选从首次加载到空结果及恢复均保持顶部指标与�
 })
 
 test('无标题工具栏焦点光环有完整边界，选择器浮层正常打开关闭', async ({ page }) => {
+  const errors = await trackResizeErrors(page)
   await isolateLocalVisualSettings(page)
   await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
     app: { pageTitleStyle: 'card', enableMotion: false },
@@ -96,6 +98,8 @@ test('无标题工具栏焦点光环有完整边界，选择器浮层正常打�
     await panel.locator('.users-filter__select .el-select__wrapper').first().click()
     await expect(page.getByRole('option', { name: '管理员', exact: true })).toBeVisible()
     await page.keyboard.press('Escape')
+    await waitForSelectExit(page)
     await expect(page.getByRole('option', { name: '管理员', exact: true })).not.toBeVisible()
   }
+  expect(errors).toEqual([])
 })

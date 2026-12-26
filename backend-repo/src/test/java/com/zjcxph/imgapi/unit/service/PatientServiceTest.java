@@ -34,6 +34,34 @@ class PatientServiceTest {
     @InjectMocks
     private PatientService patientService;
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"2025-02-29 09:30", "2026-04-31 08:30:00", "2026-01-01 24:00"})
+    void invalidTimesCannotBeSilentlyAdjusted(String value) {
+        var request = new PatientUpdateRequest();
+        request.setBah("00007210");
+        request.setAdmissiontime(value);
+        when(searchMapper.findPatientByIdForUpdate(7)).thenReturn(new Patient());
+        assertThatThrownBy(() -> patientService.update(7, request))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("入院时间");
+        verify(searchMapper, never()).updatePatient(any());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"missing", "wrongId", "multiple"})
+    void invalidWriteReceiptDoesNotReturnSuccess(String mode) {
+        var request = new PatientUpdateRequest();
+        request.setBah("00007210");
+        var other = new Patient();
+        other.setId(8);
+        when(searchMapper.findPatientByIdForUpdate(7)).thenReturn(new Patient());
+        when(searchMapper.updatePatient(any())).thenReturn("multiple".equals(mode) ? 2 : 1);
+        if (!"multiple".equals(mode)) {
+            when(searchMapper.findPatientById(7)).thenReturn("missing".equals(mode) ? null : other);
+        }
+        assertThatThrownBy(() -> patientService.update(7, request))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+    }
+
     @Test
     @DisplayName("按记录 ID 更新患者并清理空白字段")
     void updatesPatientById() {

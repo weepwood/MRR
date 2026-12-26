@@ -39,11 +39,11 @@ public class ArchiveBoxRecordServiceImpl implements ArchiveBoxRecordService {
         medicalAccess.requireCurrentWrite("record:edit");
         ArchiveBoxRecord record = toEntity(null, request);
         ensureSjhNotDuplicated(record.getSjh(), null);
-        if (mapper.insert(record) > 0) {
-            checkArchive(record.getId());
-            ScanQueryCacheInvalidation.afterCommit(cacheManager);
+        if (mapper.insert(record) != 1 || record.getId() == null) {
+            throw new BusinessException("新增装箱记录失败，请刷新后核对");
         }
-        return mapper.findById(record.getId());
+        checkArchive(record.getId());
+        return readSavedRecord(record.getId());
     }
 
     @Override
@@ -61,16 +61,32 @@ public class ArchiveBoxRecordServiceImpl implements ArchiveBoxRecordService {
                 || !Objects.equals(existing.getSjh(), original.sjh()))) {
             throw new BusinessException(409, "装箱编号已变更，请刷新后重新编辑");
         }
+        var details = request.getOriginalDetails();
+        if (details != null && (!Objects.equals(existing.getBoxNo(), details.boxNo())
+                || !Objects.equals(existing.getExpectedBoxNo(), details.expectedBoxNo())
+                || !Objects.equals(existing.getStatus(), details.status())
+                || !Objects.equals(existing.getRemark(), details.remark()))) {
+            throw new BusinessException(409, "装箱明细已变更，请重新打开记录核对后再保存");
+        }
         // PostgreSQL 的 UPDATE OF 依据 SET 列触发，即使值未改变。
         boolean changed = !Objects.equals(normalizeCode(existing.getBah()), record.getBah())
                 || !Objects.equals(normalizeCode(existing.getSjh()), record.getSjh());
         if (changed) ensureSjhNotDuplicated(record.getSjh(), id);
         int updated = changed ? mapper.update(record) : mapper.updateDetails(record);
-        if (updated > 0) {
-            if (changed) checkArchive(id);
-            ScanQueryCacheInvalidation.afterCommit(cacheManager);
+        if (updated != 1) {
+            throw new BusinessException(409, "装箱记录未更新，请刷新后核对");
         }
-        return mapper.findById(id);
+        if (changed) checkArchive(id);
+        return readSavedRecord(id);
+    }
+
+    private ArchiveBoxRecord readSavedRecord(Long id) {
+        ArchiveBoxRecord saved = mapper.findById(id);
+        if (saved == null || !id.equals(saved.getId())) {
+            throw new BusinessException("装箱记录保存核验失败，请刷新后核对");
+        }
+        ScanQueryCacheInvalidation.afterCommit(cacheManager);
+        return saved;
     }
 
     @Override

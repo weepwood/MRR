@@ -1,5 +1,5 @@
-import { Buffer } from 'node:buffer'
 import { expect, test } from '@playwright/test'
+import JSZip from 'jszip'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 
 test('免登录模式下可以查看扫描记录详情', async ({ page }) => {
@@ -227,10 +227,23 @@ test('跨批选择在真实表格换页后仍精确反映下载 ID，新查询�
       size: 20,
     } } })
   })
+  const zip = new JSZip()
+  zip.file('first.txt', 'synthetic')
+  const incomplete = await zip.generateAsync({ type: 'base64' })
+  zip.file('second.txt', 'synthetic')
+  const truncated = (await zip.generateAsync({ type: 'base64' })).slice(0, -8)
+  const invalid = [incomplete, truncated]
+  let savedCount = 0
+  page.on('download', () => { savedCount++ })
   const downloads: unknown[] = []
   await page.route('**/api/v1/scan/batch-download', async (route) => {
+    const base64 = invalid.shift()
+    if (base64) {
+      await route.fulfill({ json: { code: 200, data: { base64 } } })
+      return
+    }
     downloads.push(route.request().postDataJSON())
-    await route.fulfill({ contentType: 'application/zip', body: Buffer.from('synthetic') })
+    await route.fallback()
   })
   await page.goto('/records')
   const table = page.locator('.records-table')
@@ -246,7 +259,16 @@ test('跨批选择在真实表格换页后仍精确反映下载 ID，新查询�
   await page.getByRole('button', { name: '上一页', exact: true }).click()
   await expect(table.getByText('SYN-A', { exact: true })).toBeVisible()
   await expect(select('SYN-A').locator('.el-checkbox__input')).toHaveClass(/is-checked/)
+  const failed = page.getByText('下载包不完整，请重新下载', { exact: true })
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole('button', { name: '批量下载' }).click()
+    await expect(failed).toBeVisible()
+    await expect(failed).toBeHidden()
+    expect(savedCount).toBe(0)
+  }
+  const saved = page.waitForEvent('download')
   await page.getByRole('button', { name: '批量下载' }).click()
+  expect((await saved).suggestedFilename()).toMatch(/^scan-batch-\d+\.zip$/)
   await expect.poll(() => downloads).toEqual([{ ids: [101, 202] }])
   await select('SYN-A').click()
   await expect(count).toHaveText('已选 1 条')

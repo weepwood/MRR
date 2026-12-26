@@ -35,6 +35,7 @@ const record = (id: number): ArchiveBoxRecord => ({ id, bah: `synthetic-${id}`, 
 const result = (id: number, page = 1, size = 20) => ({ data: { list: [record(id)], page, size, total: 300 } })
 const groups = { data: { list: [{ boxNo: 'BOX-SYNTHETIC', recordCount: 1, abnormalCount: 0 }], page: 1, size: 100, total: 1 } }
 interface State {
+  form: ArchiveBoxRecord
   records: ArchiveBoxRecord[]
   summary?: { totalRecords: number }
   summaryError: string
@@ -111,6 +112,40 @@ describe('装箱操作归属', () => {
     await flushPromises()
     expect(vm.loading).toBe(false)
     expect(vm.error).toBe('')
+  })
+  it('提交使用详情原值核对并发变更，冲突后保留草稿且新增不携带旧快照', async () => {
+    const vm = await setup()
+    const original = { boxNo: 'DETAIL', expectedBoxNo: 'NEXT', status: 'MISPLACED' as const, remark: ' original ' }
+    vi.mocked(getArchiveBoxRecord).mockResolvedValueOnce({ data: { ...record(1), ...original } })
+    await vm.openEdit(record(1))
+    vm.form.boxNo = 'REVIEWED'
+    vm.form.remark = 'draft'
+    vi.mocked(updateArchiveBoxRecord).mockRejectedValueOnce(Object.assign(new Error('conflict'), { code: 409 }))
+    await vm.submitForm()
+    expect(updateArchiveBoxRecord).toHaveBeenCalledWith(1, expect.objectContaining({
+      originalCodes: { bah: 'synthetic-1' },
+      originalDetails: original,
+      boxNo: 'REVIEWED',
+      remark: 'draft',
+    }))
+    expect(vm.dialogVisible).toBe(true)
+    expect(vm.form.remark).toBe('draft')
+    expect(success).not.toHaveBeenCalled()
+    vm.dialogVisible = false
+    vm.openCreate()
+    Object.assign(vm.form, { bah: 'synthetic-2', boxNo: 'NEW' })
+    await vm.submitForm()
+    expect(createArchiveBoxRecord).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(createArchiveBoxRecord).mock.calls[0]![0]).not.toHaveProperty('originalDetails')
+  })
+  it('保存回执指向其他记录时不关闭编辑窗口或报告成功', async () => {
+    const vm = await setup()
+    await vm.openEdit(record(1))
+    vi.mocked(updateArchiveBoxRecord).mockResolvedValueOnce({ data: record(2) })
+    await vm.submitForm()
+    expect(success).not.toHaveBeenCalled()
+    expect(vm.dialogVisible).toBe(true)
+    expect(vm.submitting).toBe(false)
   })
   it('统计提示不进入装箱编辑请求', async () => {
     const vm = await setup()

@@ -85,8 +85,12 @@ test.describe('用户凭据生命周期', () => {
         ] }),
       })
     })
+    const creation = Promise.withResolvers<void>()
+    let submitted = 0
     await page.route('**/api/v1/auth/users*', async (route) => {
       if (route.request().method() === 'POST') {
+        submitted++
+        await creation.promise
         expect(route.request().postDataJSON()).toMatchObject({
           username: 'doctor.test',
           roleCode: 'DOCTOR',
@@ -127,15 +131,79 @@ test.describe('用户凭据生命周期', () => {
     await page.getByLabel('用户名').fill('doctor.test')
     await page.getByLabel('显示名称').fill('测试医生')
     const roleField = page.locator('.el-form-item').filter({ hasText: '角色' }).locator('.el-select__wrapper')
+    await expect(roleField).not.toContainText('管理员')
+    await page.getByRole('button', { name: '创建用户', exact: true }).last().click()
+    await expect(page.getByText('请选择角色', { exact: true })).toBeVisible()
+    expect(submitted).toBe(0)
     await roleField.click()
     await page.getByRole('option', { name: '医生' }).click()
     await page.getByRole('button', { name: '创建用户', exact: true }).last().click()
 
+    try {
+      await expect.poll(() => submitted).toBe(1)
+      await expect(page.getByRole('button', { name: '取消' })).toBeDisabled()
+      await page.keyboard.press('Escape')
+      await expect(page.getByLabel('用户名')).toBeVisible()
+    }
+    finally {
+      creation.resolve()
+    }
     await expect(page.getByText('TempPass123!ABCD', { exact: true })).toBeVisible()
     await expect(page.getByText('临时密码关闭窗口后无法再次查看')).toBeVisible()
     await expect(page.getByRole('button', { name: '完成' })).toBeDisabled()
     await page.getByText('我已通过安全方式保存或交付临时密码').click()
     await expect(page.getByRole('button', { name: '完成' })).toBeEnabled()
+  })
+
+  test('重置密码拒绝后清空管理员密码，重试期间锁定目标且只提交一次', async ({ page }) => {
+    const user = { id: 20, username: 'doctor.test', displayName: '测试医生', roleCode: 'DOCTOR', status: 'active' }
+    let attempts = 0
+    const retry = Promise.withResolvers<void>()
+    await page.addInitScript((profile) => {
+      localStorage.setItem('token', 'admin-token')
+      localStorage.setItem('profile', JSON.stringify(profile))
+      localStorage.setItem('permissions', JSON.stringify(profile.permissions))
+    }, adminProfile)
+    await page.route('**/api/v1/auth/me', route => route.fulfill({ json: { code: 200, data: adminProfile } }))
+    await page.route('**/api/v1/auth/users?*', route => route.fulfill({ json: { code: 200, data: { list: [user], total: 1 } } }))
+    await page.route('**/api/v1/auth/users/20/password/reset', async (route) => {
+      attempts++
+      if (attempts === 1) {
+        await route.fulfill({ status: 409, json: { code: 409, message: '账号状态已变化' } })
+        return
+      }
+      await retry.promise
+      await route.fulfill({ json: { code: 200, data: {
+        user,
+        temporaryPassword: 'SyntheticResetOnly',
+        temporaryPasswordExpiresAt: '2030-01-01T00:00:00',
+      } } })
+    })
+    await page.goto('/users')
+    await page.getByRole('row').filter({ hasText: '测试医生' }).getByRole('button', { name: '更多操作' }).click()
+    await page.getByRole('menuitem', { name: '重置密码' }).click()
+    const dialog = page.getByRole('dialog', { name: '重置用户密码' })
+    const password = dialog.getByLabel('当前管理员密码')
+    const confirm = dialog.getByRole('button', { name: '确认重置' })
+    await password.fill('synthetic-first')
+    await confirm.click()
+    await expect.poll(() => attempts).toBe(1)
+    await expect(password).toHaveValue('')
+    await expect(confirm).toBeEnabled()
+    await password.fill('synthetic-second')
+    await confirm.click()
+    try {
+      await expect.poll(() => attempts).toBe(2)
+      await expect(dialog.getByRole('button', { name: '取消' })).toBeDisabled()
+      await expect(confirm).toBeDisabled()
+      await page.keyboard.press('Escape')
+      await expect(dialog).toBeVisible()
+    }
+    finally {
+      retry.resolve()
+    }
+    await expect(page.getByText('SyntheticResetOnly', { exact: true })).toBeVisible()
+    expect(attempts).toBe(2)
   })
 
   test('禁用用户对话框仅在确认后提交，拒绝后保留账号状态并允许重试', async ({ page }) => {

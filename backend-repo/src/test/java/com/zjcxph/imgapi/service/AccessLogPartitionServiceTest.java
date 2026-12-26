@@ -231,8 +231,53 @@ class AccessLogPartitionServiceTest {
     }
 
     @Test
+    void readyRequiresFixedTargetEvenWhenSourceEqualsCursor() {
+        when(repository.status()).thenReturn(Map.of("phase","READY","sourceMaxId",9,"copyCursorId",9));
+        assertThat(service.status().get("copyLag")).isNull();
+        assertThat(meters.get("mrr.access_log.partition.copy.lag").gauge().value()).isEqualTo(-1D);
+    }
+
+    @Test
+    void interruptDuringMaintenancePreventsExpiry() {
+        when(settings.retentionEnabled()).thenReturn(true);
+        when(settings.retentionLimit(SettingRegistry.ACCESS_LOG_RETENTION_DAYS)).thenReturn(1095);
+        when(repository.maintainPartitions(2)).thenAnswer(call -> {
+            Thread.currentThread().interrupt();
+            return 1;
+        });
+        try {
+            assertThatThrownBy(service::maintain).isInstanceOf(IllegalStateException.class).hasMessageContaining("中断");
+            verify(repository, never()).dropExpiredPartitions(any());
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
+    void interruptBetweenBatchesReleasesRoundAndPreservesCount() {
+        properties.setCopyBatchSize(10);
+        properties.setCopyMaxBatchesPerRun(2);
+        when(repository.copyBatch(10)).thenAnswer(call -> {
+            Thread.currentThread().interrupt();
+            return batch("COPYING",10,9,10,20);
+        }).thenReturn(batch("READY",10,10,20,20));
+        try {
+            assertThatThrownBy(service::copyRound).isInstanceOf(IllegalStateException.class).hasMessageContaining("中断");
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+            verify(repository).copyBatch(10);
+            assertThat(meters.get("mrr.access_log.partition.copied.rows").counter().count()).isEqualTo(9D);
+            assertThat(meters.get("mrr.access_log.partition.copy.lag").gauge().value()).isEqualTo(-1D);
+        } finally {
+            Thread.interrupted();
+        }
+        assertThat(service.copyRound()).containsEntry("phase","READY").containsEntry("copied",10L);
+        assertThat(meters.get("mrr.access_log.partition.copied.rows").counter().count()).isEqualTo(19D);
+    }
+
+    @Test
     void failedStatusDoesNotLeaveAHealthyGauge() {
-        when(repository.status()).thenReturn(Map.of("phase","READY","sourceMaxId",9,"copyCursorId",9))
+        when(repository.status()).thenReturn(Map.of("phase","READY","sourceMaxId",9,"copyCursorId",9,"copyTargetId",9))
                 .thenThrow(new IllegalStateException("offline"));
         service.status();
         assertThatThrownBy(service::status).isInstanceOf(IllegalStateException.class);

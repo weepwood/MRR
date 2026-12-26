@@ -192,6 +192,90 @@ describe('archive local search history', () => {
     expect(localStorage.getItem(ARCHIVE_SEARCH_HISTORY_STORAGE_KEY)).toBeNull()
   })
 
+  it.each([false, true])('新查询等待生成的 ID 后再收藏，不重建或修改上一条记录，重复查询 %s', async (repeat) => {
+    if (repeat) {
+      api.getArchiveSearchHistory.mockResolvedValueOnce({ data: [{ id: 11, bah: 'SYNTHETIC-A', searchedAt: new Date().toISOString() }] })
+      await loadArchiveSearchHistory()
+    }
+    const created = Promise.withResolvers<unknown>()
+    api.createArchiveSearchHistory.mockReturnValueOnce(created.promise)
+    const [row] = addArchiveSearchHistory({ bah: 'SYNTHETIC-A' })
+    await flushPromises()
+    toggleArchiveSearchHistoryFavorite(row.key)
+    await flushPromises()
+    expect(api.createArchiveSearchHistory).toHaveBeenCalledTimes(1)
+    expect(api.updateArchiveSearchHistoryFavorite).not.toHaveBeenCalled()
+    created.resolve({ data: { id: 22 } })
+    await flushPromises()
+    expect(api.updateArchiveSearchHistoryFavorite).toHaveBeenCalledExactlyOnceWith(22, true, user.token)
+    expect(readArchiveSearchHistory()).toMatchObject([{ id: 22, favorite: true }])
+  })
+
+  it.each([true, false])('串行保存同条收藏，末次失败回到最后确认值，首次成功 %s', async (confirmed) => {
+    api.getArchiveSearchHistory.mockResolvedValueOnce({ data: [{ id: 21, bah: 'SYNTHETIC-A', searchedAt: new Date().toISOString() }] })
+    const [row] = await loadArchiveSearchHistory()
+    const first = Promise.withResolvers<unknown>()
+    api.updateArchiveSearchHistoryFavorite.mockReturnValueOnce(first.promise).mockRejectedValueOnce(new Error('second'))
+    toggleArchiveSearchHistoryFavorite(row.key)
+    await flushPromises()
+    toggleArchiveSearchHistoryFavorite(row.key)
+    await flushPromises()
+    expect(api.updateArchiveSearchHistoryFavorite).toHaveBeenCalledTimes(1)
+    if (confirmed) { first.resolve({ data: '' }) }
+    else { first.reject(new Error('first')) }
+    await flushPromises()
+    expect(api.updateArchiveSearchHistoryFavorite).toHaveBeenNthCalledWith(2, 21, false, user.token)
+    expect(readArchiveSearchHistory()[0].favorite).toBe(confirmed)
+  })
+
+  it('收藏在途时旧列表不能覆盖乐观值，确认后允许重新加载', async () => {
+    const original = { id: 21, bah: 'SYNTHETIC-A', favorite: false, searchedAt: new Date().toISOString() }
+    api.getArchiveSearchHistory.mockResolvedValue({ data: [original] })
+    const [row] = await loadArchiveSearchHistory()
+    const saved = Promise.withResolvers<unknown>()
+    api.updateArchiveSearchHistoryFavorite.mockReturnValueOnce(saved.promise)
+    toggleArchiveSearchHistoryFavorite(row.key)
+    await flushPromises()
+    await loadArchiveSearchHistory()
+    expect(readArchiveSearchHistory()[0].favorite).toBe(true)
+    saved.resolve({ data: '' })
+    await flushPromises()
+    expect((await loadArchiveSearchHistory())[0].favorite).toBe(false)
+  })
+
+  it('保存中的收藏不影响其他历史的刷新，换号后不发送排队的更新', async () => {
+    const original = { id: 31, bah: 'SYNTHETIC-A', searchedAt: new Date().toISOString() }
+    api.getArchiveSearchHistory.mockResolvedValueOnce({ data: [original] })
+      .mockResolvedValueOnce({ data: [original, { ...original, id: 32, bah: 'SYNTHETIC-B' }] })
+    const [row] = await loadArchiveSearchHistory()
+    const saved = Promise.withResolvers<unknown>()
+    api.updateArchiveSearchHistoryFavorite.mockReturnValueOnce(saved.promise)
+    toggleArchiveSearchHistoryFavorite(row.key)
+    await flushPromises()
+    const refreshed = await loadArchiveSearchHistory()
+    expect(refreshed.find(item => item.id === 31)?.favorite).toBe(true)
+    expect(refreshed.some(item => item.id === 32)).toBe(true)
+    toggleArchiveSearchHistoryFavorite(row.key)
+    user.sessionEpoch++
+    saved.resolve({ data: '' })
+    await flushPromises()
+    expect(api.updateArchiveSearchHistoryFavorite).toHaveBeenCalledTimes(1)
+    expect(readArchiveSearchHistory()).toEqual([])
+  })
+
+  it('创建未获有效 ID 时不重复创建或借用旧 ID', async () => {
+    api.getArchiveSearchHistory.mockResolvedValueOnce({ data: [{ id: 44, bah: 'SYNTHETIC-A', searchedAt: new Date().toISOString() }] })
+    await loadArchiveSearchHistory()
+    api.createArchiveSearchHistory.mockResolvedValueOnce({ data: { id: 0 } })
+    const [row] = addArchiveSearchHistory({ bah: 'SYNTHETIC-A' })
+    toggleArchiveSearchHistoryFavorite(row.key)
+    await flushPromises()
+    expect(api.createArchiveSearchHistory).toHaveBeenCalledTimes(1)
+    expect(api.updateArchiveSearchHistoryFavorite).not.toHaveBeenCalled()
+    expect(readArchiveSearchHistory()[0].id).toBeUndefined()
+    expect(readArchiveSearchHistory()[0].favorite).toBe(false)
+  })
+
   it('persists a record favorite state', () => {
     addArchiveSearchHistory({ bah: '12345678', imageCount: 12 })
     const [historyItem] = readArchiveSearchHistory()

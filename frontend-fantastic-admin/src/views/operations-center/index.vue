@@ -90,8 +90,8 @@ const loading = reactive({
 
 const overview = ref<OperationsOverview>()
 const overviewFailed = ref(false)
-const dashboardRef = ref<HTMLElement>()
-const dashboardWidth = useLayoutWidth(dashboardRef)
+const dashboardWidthProbe = ref<HTMLElement>()
+const dashboardWidth = useLayoutWidth(dashboardWidthProbe)
 const compactDashboard = computed(() => dashboardWidth.value > 0 && dashboardWidth.value < 850)
 const narrowDashboard = computed(() => dashboardWidth.value > 0 && dashboardWidth.value < 520)
 const detailsExpanded = ref(false)
@@ -762,7 +762,9 @@ onMounted(() => loadTab(activeTab.value))
     <el-alert v-if="!canRead" type="warning" title="当前会话无运维查看权限" :closable="false" />
     <MrrSegmentedTabs v-else :key="String(isMaintenance)" :model-value="activeTab" label="运维诊断视图" class="diagnostics-tabs" sticky @update:model-value="selectTab(String($event))">
       <el-tab-pane v-if="!isMaintenance" label="运维总览" name="overview">
-        <div ref="dashboardRef" class="overview-dashboard" :class="{ 'overview-dashboard--compact': compactDashboard }" :aria-busy="loading.overview">
+        <div class="overview-dashboard" :class="{ 'overview-dashboard--compact': compactDashboard }" :aria-busy="loading.overview">
+          <!-- 表格和滚动条改变高度时不触发宽度观察。 -->
+          <span ref="dashboardWidthProbe" class="dashboard-width-probe" aria-hidden="true" />
           <el-alert
             v-if="overviewFailed && overview"
             title="刷新失败，当前为上次成功数据"
@@ -1363,6 +1365,19 @@ onMounted(() => loadTab(activeTab.value))
 
 .diagnostics-tabs > :deep(.el-tabs__content) {
   padding-top: var(--mrr-space-4);
+}
+
+.overview-dashboard {
+  position: relative;
+}
+
+.dashboard-width-probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 0;
+  pointer-events: none;
 }
 
 .overview-dashboard,

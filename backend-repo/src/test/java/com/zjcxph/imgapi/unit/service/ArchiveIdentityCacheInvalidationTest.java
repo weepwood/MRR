@@ -21,7 +21,10 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
+import com.zjcxph.imgapi.exception.BusinessException;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
 
@@ -109,11 +112,45 @@ class ArchiveIdentityCacheInvalidationTest {
         cleanup(); assertWarm(true);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"noInsert", "missingId", "noUpdate", "missingRead", "wrongId"})
+    void unsuccessfulBoxWritesCannotScheduleInvalidation(String failure) {
+        warm(); begin();
+        var mapper = mock(ArchiveBoxRecordMapper.class);
+        var service = new ArchiveBoxRecordServiceImpl(mapper, access, caches);
+        var request = new ArchiveBoxRecordRequest();
+        request.setBah("10000001");
+        request.setBoxNo("A");
+        var row = new ArchiveBoxRecord();
+        row.setId(42L);
+        row.setBah(request.getBah());
+        if ("noInsert".equals(failure) || "missingId".equals(failure)) {
+            when(mapper.insert(any())).thenReturn("noInsert".equals(failure) ? 0 : 1);
+            assertThatThrownBy(() -> service.create(request)).isInstanceOf(BusinessException.class);
+        } else {
+            when(mapper.lockCodes(42L)).thenReturn(row);
+            when(mapper.updateDetails(any())).thenReturn("noUpdate".equals(failure) ? 0 : 1);
+            var other = new ArchiveBoxRecord();
+            other.setId(43L);
+            when(mapper.findById(42L)).thenReturn("missingRead".equals(failure) ? null : other);
+            assertThatThrownBy(() -> service.update(42L, request)).isInstanceOf(BusinessException.class);
+            if ("noUpdate".equals(failure)) verify(mapper, never()).findById(anyLong());
+        }
+        assertThat(TransactionSynchronizationManager.getSynchronizations()).isEmpty();
+        assertWarm(true);
+    }
+
     @Test
     void boxMutationSchedulesInvalidationOnlyForChangedRows() {
         warm(); begin();
         var mapper=mock(ArchiveBoxRecordMapper.class);
-        when(mapper.insert(any(ArchiveBoxRecord.class))).thenReturn(1);
+        when(mapper.insert(any(ArchiveBoxRecord.class))).thenAnswer(call -> {
+            call.<ArchiveBoxRecord>getArgument(0).setId(42L);
+            return 1;
+        });
+        var saved = new ArchiveBoxRecord();
+        saved.setId(42L);
+        when(mapper.findById(42L)).thenReturn(saved);
         var request=new ArchiveBoxRecordRequest();
         request.setBah("10000001");request.setSjh("20000001");request.setBoxNo("A");
         var service=new ArchiveBoxRecordServiceImpl(mapper,access,caches);

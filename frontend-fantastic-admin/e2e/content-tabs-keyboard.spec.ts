@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { trackResizeErrors } from './helpers/resize-errors'
 
 for (const { path, selector } of [
   { path: '/auth-test', selector: '.test-tabs' },
@@ -10,6 +11,7 @@ for (const { path, selector } of [
 ]) {
   test(`${path} 内容页签首尾导航保留焦点及唯一选中状态`, async ({ page }) => {
     await isolateLocalVisualSettings(page)
+    const errors = await trackResizeErrors(page)
     await page.goto(path)
     await expect(page.locator(selector)).toHaveClass(/mrr-segmented-tabs/)
     const tablist = page.locator(selector).locator(':scope > .el-tabs__header').getByRole('tablist')
@@ -49,5 +51,7 @@ for (const { path, selector } of [
         await expect(card.locator('.mrr-filter-bar')).toBeVisible()
       }
     }
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+    expect(errors).toEqual([])
   })
 }

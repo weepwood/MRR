@@ -203,7 +203,25 @@ class ScanServiceImplTest {
         }
 
         @Test
+        void updateRejectsMissingOrMismatchedReadback() {
+            Scan wrong = new Scan();
+            wrong.setId(2);
+            wrong.setBtype(1);
+            Scan stale = new Scan();
+            stale.setId(1);
+            stale.setBtype(3);
+            when(scanMapper.update(mockScan)).thenReturn(1);
+            when(scanMapper.findById(1)).thenReturn(null, wrong, stale);
+            for (int attempt = 0; attempt < 3; attempt++) {
+                assertThatThrownBy(() -> scanService.update(mockScan))
+                        .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class)
+                        .hasMessageContaining("扫描记录");
+            }
+        }
+
+        @Test
         void update_fail() {
+            mockScan.setBtype(null);
             when(scanMapper.update(mockScan)).thenReturn(0);
             assertThat(scanService.update(mockScan)).isNull();
         }

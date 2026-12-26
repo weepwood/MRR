@@ -193,3 +193,21 @@ test('响应分析窄屏初次显示最近一周，方向键和首尾键可定�
   await days.first().press('End')
   await expect(days.last()).toBeFocused()
 })
+
+test('慢接口按各自的服务端耗时样本数区分缺测与零值', async ({ page }) => {
+  await page.route('**/api/v1/response-metrics/analysis?*', async (route) => {
+    const row = { method: 'GET', requestCount: 1, errorCount: 0, avgClientDurationMs: 1, p95ClientDurationMs: 1, avgServerDurationMs: 0 }
+    await route.fulfill({ json: { code: 200, data: {
+      overview: { totalRequests: 1, serverDurationSampleCount: 1, frontendSampleCount: 2, avgServerDurationMs: 0, successRate: 100, p95ClientDurationMs: 1 },
+      trend: [],
+      slowEndpoints: [
+        { ...row, routePattern: '/synthetic/missing', serverDurationSampleCount: 0 },
+        { ...row, routePattern: '/synthetic/zero', serverDurationSampleCount: 1 },
+      ],
+    } } })
+  })
+  await page.goto('/monitoring#response-analysis')
+  const rows = page.locator('#response-analysis .el-table__body tr')
+  await expect(rows.filter({ hasText: '/synthetic/missing' }).locator('td').last()).toHaveText('—')
+  await expect(rows.filter({ hasText: '/synthetic/zero' }).locator('td').last()).toHaveText('0 ms')
+})

@@ -236,10 +236,22 @@ class AuthServiceImplTest {
     class RegistrationReviewTests {
 
         @Test
+        void registrationRequiresOneInsertedRow() {
+            when(authUserMapper.findByUsername("new.doctor")).thenReturn(null, pendingUser());
+            when(authRoleMapper.findByCode("READER")).thenReturn(role("READER"));
+            when(authUserMapper.insertUser(org.mockito.ArgumentMatchers.any(AuthUser.class))).thenReturn(0);
+
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> authService.register(registrationRequest(), "127.0.0.1"))
+                    .isInstanceOf(BusinessException.class).hasMessageContaining("保存失败");
+            verify(authUserMapper).findByUsername("new.doctor");
+        }
+
+        @Test
         @DisplayName("自主注册只能创建 pending 账号且不签发 JWT")
         void register_createsPendingUserWithoutToken() {
             RegisterRequest request = registrationRequest();
             AuthUser created = pendingUser();
+            when(authUserMapper.insertUser(org.mockito.ArgumentMatchers.any(AuthUser.class))).thenReturn(1);
             when(authUserMapper.findByUsername("new.doctor")).thenReturn(null, created);
             when(authRoleMapper.findByCode("READER")).thenReturn(role("READER"));
 
@@ -259,6 +271,7 @@ class AuthServiceImplTest {
         void register_doesNotGrantEditingRoleByDefault() {
             RegisterRequest request = registrationRequest();
             AuthUser created = pendingUser();
+            when(authUserMapper.insertUser(org.mockito.ArgumentMatchers.any(AuthUser.class))).thenReturn(1);
             when(authUserMapper.findByUsername("new.doctor")).thenReturn(null, created);
             when(authRoleMapper.findByCode("READER")).thenReturn(role("READER"));
 

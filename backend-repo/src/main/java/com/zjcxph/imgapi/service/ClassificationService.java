@@ -1,5 +1,8 @@
 package com.zjcxph.imgapi.service;
 
+import com.zjcxph.imgapi.service.OcrWrite.MissedWrite;
+import static com.zjcxph.imgapi.service.OcrWrite.requireWrite;
+
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.zjcxph.imgapi.mapper.ClassificationMapper;
 import com.zjcxph.imgapi.mapper.OcrMapper;
@@ -55,10 +58,11 @@ public class ClassificationService {
             suggestion.setOcrContentHash(fact.getContentHash());suggestion.setOcrResultVersion(fact.getResultVersion());
             suggestion.setRuleSetVersion(job.getRuleSetVersion());suggestion.setLexiconVersion(job.getLexiconVersion());
             suggestion.setAutoEligible(outcome.autoEligible()&&scan!=null&&scan.getTypeVersion()==item.getOriginalTypeVersion());
-            suggestion.setReasonCode(outcome.reason());mapper.suggest(suggestion);
-            mapper.classified(job.getId(),item.getScanId(),outcome.targetType(),outcome.score(),fact.getConfidence(),
-                    "SUCCEEDED".equals(fact.getStatus())?"SUGGESTED":"LOW_CONFIDENCE");
-        } catch(OcrFailure e) {throw e;} catch(Exception e) {throw new OcrFailure("CLASSIFICATION_FAILED");}
+            suggestion.setReasonCode(outcome.reason());
+            requireWrite(mapper.suggest(suggestion));
+            requireWrite(mapper.classified(job.getId(),item.getScanId(),outcome.targetType(),outcome.score(),fact.getConfidence(),
+                    "SUCCEEDED".equals(fact.getStatus())?"SUGGESTED":"LOW_CONFIDENCE"));
+        } catch(OcrFailure | MissedWrite | org.springframework.dao.DataAccessException e) {throw e;} catch(Exception e) {throw new OcrFailure("CLASSIFICATION_FAILED");}
     }
     private List<String> strings(String json) throws java.io.IOException {return OcrProtocol.JSON.readValue(json,new TypeReference<>(){});}
 }

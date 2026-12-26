@@ -54,7 +54,6 @@ public class ScanController {
     @PostMapping
     @RequirePermissions({"record:edit"})
     public Result<Scan> create(@Valid @RequestBody ScanRequest request) {
-        logger.info("创建扫描记录：BAH={}", request.getBah());
         Scan scan = new Scan(
                 null,
                 request.getBrxh(),

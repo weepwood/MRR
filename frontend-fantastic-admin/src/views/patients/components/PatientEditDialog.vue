@@ -13,8 +13,8 @@ interface PatientEditForm {
   sjh: string
   name: string
   idCard: string
-  ruyuan: string
-  admissiontime: string
+  ruyuan: string | null
+  admissiontime: string | null
   department: string
   bingqu: string
   chuangwei: string
@@ -82,8 +82,8 @@ function fillForm(patient?: PatientRecord) {
   formRef.value?.clearValidate()
 }
 
-function normalizeOptional(value: string) {
-  const normalized = value.trim()
+function normalizeOptional(value: string | null) {
+  const normalized = value?.trim()
   return normalized || null
 }
 
@@ -119,6 +119,7 @@ async function submit() {
     if (!valid || !isCurrent()) { return }
 
     const payload: PatientUpdatePayload = {
+      expectedVersion: props.patient?.editVersion,
       bah: form.bah.trim(),
       // Do not clear a value that an older API did not return.
       sjh: props.patient?.sjh === undefined && !form.sjh.trim() ? undefined : form.sjh.trim(),
@@ -132,7 +133,11 @@ async function submit() {
     }
 
     const response = await updatePatient(id, payload)
-    if (!isCurrent() || !response.data) { return }
+    if (!isCurrent()) { return }
+    if (response.data?.id !== id) {
+      ElMessage.error('无法确认保存结果，请重新查询并核对患者记录')
+      return
+    }
     ElMessage.success('患者信息保存成功')
     emit('saved', response.data)
     closeDialog()

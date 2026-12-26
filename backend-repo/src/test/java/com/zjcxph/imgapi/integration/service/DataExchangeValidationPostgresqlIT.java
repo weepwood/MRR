@@ -109,6 +109,33 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
     @Autowired private com.zjcxph.imgapi.mapper.SearchMapper patientMapper;
 
     @Test
+    void oldPatientFormCannotOverwriteAnotherDepartment() {
+        Integer id = jdbc.queryForObject("insert into app.mr_patient(bah,department) values ('10008871','first') returning id", Integer.class);
+        var request = new com.zjcxph.imgapi.dto.req.PatientUpdateRequest();
+        request.setBah("10008871");
+        request.setDepartment("draft");
+        String version = patientEditor.listPatients(1, 10, "10008871").getList().getFirst().editVersion();
+        assertThat(version).matches("[0-9a-f]{64}");
+        var exported = patientEditor.forExport("10008871");
+        assertThat(exported).hasSize(1);
+        assertThat(exported.getFirst().getEditVersion()).isNull();
+        request.setExpectedVersion(version);
+        jdbc.update("update app.mr_patient set department='second' where id=?", id);
+        assertThatThrownBy(() -> patientEditor.update(id, request))
+                .isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class,
+                        error -> assertThat(error.getCode()).isEqualTo(409));
+        var current = patientMapper.findPatientById(id);
+        assertThat(current.getDepartment()).isEqualTo("second");
+        assertThat(current.getEditVersion()).isNotEqualTo(version);
+        request.setExpectedVersion(current.getEditVersion());
+        request.setAdmissiontime("2024/2/29 9:30");
+        var saved = patientEditor.update(id, request);
+        assertThat(saved.getAdmissiontime()).isEqualTo("2024-02-29 09:30:00");
+        assertThat(saved.getDepartment()).isEqualTo("draft");
+        assertThat(saved.getEditVersion()).isNotEqualTo(current.getEditVersion());
+    }
+
+    @Test
     void patientEditPreservesOmittedShelfAndRejectsLinkedRecord() {
         Integer id = jdbc.queryForObject("insert into app.mr_patient(bah,sjh) values ('10000001','000456') returning id",Integer.class);
         var request = new com.zjcxph.imgapi.dto.req.PatientUpdateRequest();

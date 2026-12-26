@@ -2,6 +2,8 @@ package com.zjcxph.imgapi.integration.database;
 
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import com.zjcxph.imgapi.mapper.ArchiveSearchHistoryMapper;
+import com.zjcxph.imgapi.dto.req.ArchiveSearchHistoryRequest;
+import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.service.ArchiveSearchHistoryService;
 import org.junit.jupiter.api.Test;
 import org.mybatis.spring.boot.test.autoconfigure.MybatisTest;
@@ -12,6 +14,7 @@ import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabas
 import org.springframework.jdbc.core.JdbcTemplate;
 import java.util.HashSet;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @MybatisTest
 @ImportAutoConfiguration(FlywayAutoConfiguration.class)
@@ -19,6 +22,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ArchiveSearchHistoryPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired JdbcTemplate jdbc;
     @Autowired ArchiveSearchHistoryMapper mapper;
+
+    @Test void generatedIdTargetsOnlyTheOwnerAndSuppressedInsertFails() {
+        var service = new ArchiveSearchHistoryService(mapper);
+        var request = new ArchiveSearchHistoryRequest();
+        request.setBah("SYNTHETIC-HISTORY");
+        request.setSuccess(true);
+        var row = service.create(870003L, request);
+        assertThat(row.getId()).isPositive();
+        assertThat(service.updateFavorite(870004L, row.getId(), true)).isFalse();
+        assertThat(service.list(870003L)).singleElement().matches(item -> !item.isFavorite());
+        assertThat(service.updateFavorite(870003L, row.getId(), true)).isTrue();
+        jdbc.execute("CREATE FUNCTION pg_temp.skip_history() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$");
+        jdbc.execute("CREATE TRIGGER skip_history BEFORE INSERT ON app.mr_archive_search_history FOR EACH ROW EXECUTE FUNCTION pg_temp.skip_history()");
+        assertThatThrownBy(() -> service.create(870003L, request)).isInstanceOf(BusinessException.class);
+        assertThat(service.list(870003L)).singleElement().matches(item -> item.isFavorite());
+    }
 
     @Test void cursorIsBoundedStableAndOwnerScopedEvenAtIdenticalTimestamps() {
         jdbc.update("""

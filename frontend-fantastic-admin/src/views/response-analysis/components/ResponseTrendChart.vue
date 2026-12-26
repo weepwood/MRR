@@ -18,35 +18,35 @@ const requestHeatmap = computed<MrrRequestHeatmapItem[]>(() => props.data.map(it
   date: formatDateKey(item.bucket),
   total: item.requestCount ?? 0,
   error: item.errorCount ?? 0,
-  avgClientDurationMs: props.clientSamples === 0 ? undefined : item.avgClientDurationMs,
-  avgServerDurationMs: item.avgServerDurationMs,
+  avgClientDurationMs: props.clientSamples === 0 || item.frontendSampleCount === 0 ? undefined : item.avgClientDurationMs,
+  avgServerDurationMs: item.requestCount > 0 && item.serverDurationSampleCount !== 0 ? item.avgServerDurationMs : undefined,
 })))
 const totalRequests = computed(() => props.data.reduce((sum, item) => sum + (item.requestCount ?? 0), 0))
 const durationSeries = computed<MrrLineSeries[]>(() => [
   {
     name: '客户端耗时',
-    data: props.data.map(item => item.avgClientDurationMs ?? 0),
+    data: requestHeatmap.value.map(item => item.avgClientDurationMs ?? '-' as const),
     color: mrrChartColorToken('primary'),
     smooth: false,
     area: true,
   },
   {
     name: '服务端耗时',
-    data: props.data.map(item => item.avgServerDurationMs ?? 0),
+    data: requestHeatmap.value.map(item => item.avgServerDurationMs ?? '-' as const),
     color: mrrChartColorToken('neutral'),
     smooth: false,
     dashed: true,
   },
-].filter((_, index) => index === 0 ? props.clientSamples !== 0 : totalRequests.value > 0))
+].filter(series => series.data.some(value => value !== '-')))
 
 const peakRequests = computed(() => Math.max(0, ...props.data.map(item => item.requestCount ?? 0)))
 const totalErrors = computed(() => props.data.reduce((sum, item) => sum + (item.errorCount ?? 0), 0))
 const overallErrorRate = computed(() => totalRequests.value > 0 ? totalErrors.value / totalRequests.value * 100 : undefined)
-const averageClientDuration = computed(() => props.clientSamples === 0 ? undefined : average(props.data.map(item => item.avgClientDurationMs)))
-const averageServerDuration = computed(() => average(props.data.filter(item => item.requestCount > 0).map(item => item.avgServerDurationMs)))
+const averageClientDuration = computed(() => average(requestHeatmap.value.map(item => item.avgClientDurationMs)))
+const averageServerDuration = computed(() => average(requestHeatmap.value.map(item => item.avgServerDurationMs)))
 
-function average(values: number[]) {
-  const valid = values.filter(value => Number.isFinite(value) && value >= 0)
+function average(values: (number | undefined)[]) {
+  const valid = values.filter((value): value is number => value != null && Number.isFinite(value) && value >= 0)
   return valid.length ? valid.reduce((sum, value) => sum + value, 0) / valid.length : undefined
 }
 

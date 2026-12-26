@@ -38,6 +38,9 @@ public final class MigrationMaintenanceRecovery {
             int interrupted=jobs.interruptActiveJobs();
             jobs.settleOrphanBooks();
             int released=scans.recoverInterruptedMigrations();
+            if (jobs.hasInterruptedWorkRemaining() || jobs.hasUnsettledImageClaims()) {
+                throw new IllegalStateException("迁移恢复未完成，保留执行保护并回滚");
+            }
             // Same transaction: never clear the durable guard if recovery rolls back.
             jdbc.update("DELETE FROM app.migration_execution_fence WHERE singleton");
             return new Recovered(paused+interrupted,released);

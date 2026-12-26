@@ -8,15 +8,18 @@
         <result property="totalRequests" column="total_requests"/>
         <result property="frontendSampleCount" column="frontend_sample_count"/>
         <result property="successRate" column="success_rate"/>
+        <result property="serverDurationSampleCount" column="server_duration_sample_count"/>
         <result property="avgServerDurationMs" column="avg_server_duration_ms"/>
         <result property="avgClientDurationMs" column="avg_client_duration_ms"/>
         <result property="p95ClientDurationMs" column="p95_client_duration_ms"/>
     </resultMap>
 
     <resultMap id="trendMap" type="com.zjcxph.imgapi.dto.resp.ResponseMetricAnalysisDTO$TrendPoint">
+        <result property="frontendSampleCount" column="frontend_sample_count"/>
         <result property="bucket" column="bucket"/>
         <result property="requestCount" column="request_count"/>
         <result property="errorCount" column="error_count"/>
+        <result property="serverDurationSampleCount" column="server_duration_sample_count"/>
         <result property="avgServerDurationMs" column="avg_server_duration_ms"/>
         <result property="avgClientDurationMs" column="avg_client_duration_ms"/>
     </resultMap>
@@ -26,6 +29,7 @@
         <result property="method" column="method"/>
         <result property="requestCount" column="request_count"/>
         <result property="errorCount" column="error_count"/>
+        <result property="serverDurationSampleCount" column="server_duration_sample_count"/>
         <result property="avgServerDurationMs" column="avg_server_duration_ms"/>
         <result property="avgClientDurationMs" column="avg_client_duration_ms"/>
         <result property="p95ClientDurationMs" column="p95_client_duration_ms"/>
@@ -53,9 +57,11 @@
                    ROUND(100.0 * COUNT(*) FILTER (WHERE response_status LIKE '2%') / NULLIF(COUNT(*), 0), 2),
                    0
                ) AS success_rate,
+               COUNT(execute_time) AS server_duration_sample_count,
                COALESCE(AVG(execute_time), 0) AS avg_server_duration_ms
         FROM access_log
         WHERE access_time &gt;= CURRENT_TIMESTAMP - (#{days} * INTERVAL '1 day')
+          AND access_time &lt;= CURRENT_TIMESTAMP
           AND request_uri NOT LIKE '/api/v1/response-metrics/%'
     </select>
 
@@ -68,6 +74,7 @@
                ) AS p95_client_duration_ms
         FROM frontend_response_metric
         WHERE occurred_at &gt;= CURRENT_TIMESTAMP - (#{days} * INTERVAL '1 day')
+          AND occurred_at &lt;= CURRENT_TIMESTAMP
     </select>
 
     <select id="getServerTrend" resultMap="trendMap">
@@ -77,9 +84,11 @@
                END AS bucket,
                COUNT(*) AS request_count,
                COUNT(*) FILTER (WHERE COALESCE(response_status, '') NOT LIKE '2%') AS error_count,
+               COUNT(execute_time) AS server_duration_sample_count,
                COALESCE(AVG(execute_time), 0) AS avg_server_duration_ms
         FROM access_log
         WHERE access_time &gt;= CURRENT_TIMESTAMP - (#{days} * INTERVAL '1 day')
+          AND access_time &lt;= CURRENT_TIMESTAMP
           AND request_uri NOT LIKE '/api/v1/response-metrics/%'
         GROUP BY bucket
         ORDER BY bucket
@@ -94,9 +103,11 @@
                        'day', occurred_at AT TIME ZONE current_setting('TIMEZONE')
                    )
                END AS bucket,
+               COUNT(*) AS frontend_sample_count,
                COALESCE(AVG(client_duration_ms), 0) AS avg_client_duration_ms
         FROM frontend_response_metric
         WHERE occurred_at &gt;= CURRENT_TIMESTAMP - (#{days} * INTERVAL '1 day')
+          AND occurred_at &lt;= CURRENT_TIMESTAMP
         GROUP BY bucket
         ORDER BY bucket
     </select>
@@ -106,6 +117,7 @@
                method,
                COUNT(*) AS request_count,
                COUNT(*) FILTER (WHERE NOT success) AS error_count,
+               COUNT(server_duration_ms) AS server_duration_sample_count,
                COALESCE(AVG(server_duration_ms), 0) AS avg_server_duration_ms,
                COALESCE(AVG(client_duration_ms), 0) AS avg_client_duration_ms,
                COALESCE(
@@ -114,8 +126,9 @@
                ) AS p95_client_duration_ms
         FROM frontend_response_metric
         WHERE occurred_at &gt;= CURRENT_TIMESTAMP - (#{days} * INTERVAL '1 day')
+          AND occurred_at &lt;= CURRENT_TIMESTAMP
         GROUP BY route_pattern, method
-        ORDER BY p95_client_duration_ms DESC
+        ORDER BY p95_client_duration_ms DESC, route_pattern, method
         LIMIT #{limit}
     </select>
 

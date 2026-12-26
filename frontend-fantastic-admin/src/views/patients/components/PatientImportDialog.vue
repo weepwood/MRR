@@ -3,9 +3,11 @@ import type { UploadFile, UploadFiles, UploadInstance, UploadRawFile, UploadUser
 import type { PatientImportResult } from '@/api/modules/patients'
 import { ElMessage, genFileId } from 'element-plus'
 import { Download, Upload as UploadFilled } from 'lucide-vue-next'
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { importPatients } from '@/api/modules/patients'
 import MrrDialog from '@/components/MrrDialog/index.vue'
+import { useUserStore } from '@/store/modules/user'
+import useAuth from '@/utils/composables/useAuth'
 
 const props = defineProps<{
   modelValue: boolean
@@ -35,40 +37,43 @@ const validationResult = ref<PatientImportResult>()
 const validating = ref(false)
 const importing = ref(false)
 
+const user = useUserStore()
+const { auth } = useAuth()
+const available = computed(() => props.modelValue && auth('record:edit'))
+let generation = 0
 const dialogVisible = computed({
-  get: () => props.modelValue,
+  get: () => available.value,
   set: value => emit('update:modelValue', value),
 })
 
 const canCommit = computed(() => {
   const result = validationResult.value
-  return !!selectedFile.value && !!result?.canImport && result.dryRun && result.errorRows === 0
+  return available.value && !!selectedFile.value && !!result?.canImport && result.dryRun && result.errorRows === 0
 })
 
-function resetState() {
-  uploadRef.value?.clearFiles()
-  fileList.value = []
-  selectedFile.value = undefined
+function invalidate() {
+  generation++
   validationResult.value = undefined
   validating.value = false
   importing.value = false
 }
 
-watch(() => props.modelValue, (visible) => {
-  if (!visible) {
-    resetState()
-  }
-})
+watch([available, () => user.sessionEpoch], () => {
+  invalidate()
+  uploadRef.value?.clearFiles()
+  fileList.value = []
+  selectedFile.value = undefined
+}, { flush: 'sync' })
+watch(selectedFile, invalidate, { flush: 'sync' })
+onBeforeUnmount(() => { generation++ })
 
 function handleFileChange(uploadFile: UploadFile, uploadFiles: UploadFiles) {
   selectedFile.value = uploadFile.raw
   fileList.value = uploadFiles.slice(-1)
-  validationResult.value = undefined
 }
 
 function handleFileRemove() {
   selectedFile.value = undefined
-  validationResult.value = undefined
 }
 
 function handleExceed(files: File[]) {
@@ -79,17 +84,24 @@ function handleExceed(files: File[]) {
 }
 
 async function validateFile() {
-  if (validating.value || importing.value) { return }
+  if (!available.value || validating.value || importing.value) { return }
   if (!selectedFile.value) {
     ElMessage.warning('请先选择患者数据文件')
     return
   }
 
+  const version = generation
+  validationResult.value = undefined
   validating.value = true
   try {
     const response = await importPatients(selectedFile.value, true)
+    if (version !== generation || !available.value) { return }
+    if (response.data?.dryRun !== true) {
+      ElMessage.warning('校验回执不匹配，请重新校验')
+      return
+    }
     validationResult.value = response.data
-    if (response.data?.canImport) {
+    if (canCommit.value) {
       ElMessage.success('文件校验通过，可以确认导入')
     }
     else {
@@ -97,7 +109,7 @@ async function validateFile() {
     }
   }
   finally {
-    validating.value = false
+    if (version === generation) { validating.value = false }
   }
 }
 
@@ -106,19 +118,27 @@ async function commitImport() {
     return
   }
 
+  const version = generation
+  validationResult.value = undefined
   importing.value = true
   try {
     const response = await importPatients(selectedFile.value, false)
-    if (!response.data) {
+    if (version !== generation || !available.value) { return }
+    if (response.data?.dryRun !== false) {
+      ElMessage.warning('未能确认导入结果，请核对后重新校验')
       return
     }
     validationResult.value = response.data
+    if (response.data.canImport !== true || response.data.errorRows !== 0) {
+      ElMessage.warning('正式导入未通过，请重新校验')
+      return
+    }
     ElMessage.success(`导入完成，新增 ${response.data.insertedRows} 条，跳过重复 ${response.data.duplicateRows} 条`)
     emit('imported', response.data)
     dialogVisible.value = false
   }
   finally {
-    importing.value = false
+    if (version === generation) { importing.value = false }
   }
 }
 

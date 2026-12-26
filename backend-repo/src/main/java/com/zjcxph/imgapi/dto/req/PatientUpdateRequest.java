@@ -12,6 +12,10 @@ import java.time.LocalDate;
 @Data
 public class PatientUpdateRequest {
 
+    /** 旧客户端可省略，新表单提交列表读取时的版本。 */
+    @Size(min = 64, max = 64)
+    private String expectedVersion;
+
     @NotBlank(message = "病案号不能为空")
     @Size(max = 2000, message = "病案号长度不能超过 2000 个字符")
     private String bah;

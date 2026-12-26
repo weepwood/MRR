@@ -12,6 +12,41 @@ import static org.mockito.Mockito.*;
 
 class OssCredentialControllerTest {
     @Test
+    void statusUsesOneStoredSnapshotForTargetAndGeneration() {
+        var vault = mock(OssCredentialVault.class);
+        var provider = mock(OssCredentialsProvider.class);
+        when(provider.effectiveProperties()).thenReturn(new com.zjcxph.imgapi.config.OssProperties());
+        when(provider.loadedGeneration()).thenReturn(1L);
+        when(vault.isEnabled()).thenReturn(true);
+        var stored = new OssCredentialVault.StoredCredential("synthetic-envelope", 2);
+        when(vault.loadForStartup()).thenReturn(stored);
+        var target = com.zjcxph.imgapi.security.OssStorageTarget.parse("https://oss.example.test", "synthetic", "test", true);
+        when(vault.decryptForStartup(stored)).thenReturn(
+                new com.zjcxph.imgapi.security.OssCredentialCipher.Credentials("synthetic-id","synthetic-secret",target));
+        var response = new MockHttpServletResponse();
+        var status = new OssCredentialController(vault, provider).status(response).getData();
+        assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
+        assertThat(status).containsEntry("saved", true).containsEntry("pendingRestart", true)
+                .containsEntry("target",target).containsEntry("targetLocked",true);
+        assertThat(status.toString()).doesNotContain("synthetic-id","synthetic-secret","synthetic-envelope");
+        verify(vault).loadForStartup();
+        verify(vault).decryptForStartup(stored);
+        verify(vault).isEnabled();
+        verifyNoMoreInteractions(vault);
+    }
+
+    @Test
+    void lostStoredSnapshotCannotBeReportedAsInitialConfiguration() {
+        var vault = mock(OssCredentialVault.class);
+        var provider = mock(OssCredentialsProvider.class);
+        when(provider.effectiveProperties()).thenReturn(new com.zjcxph.imgapi.config.OssProperties());
+        when(provider.loadedGeneration()).thenReturn(1L);
+        var controller = new OssCredentialController(vault, provider);
+        assertThatThrownBy(() -> controller.status(new MockHttpServletResponse()))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("版本");
+    }
+
+    @Test
     void refusesPlainRemoteAndUntrustedForwardedHttps() {
         var vault = mock(OssCredentialVault.class);
         var controller = new OssCredentialController(vault, mock(OssCredentialsProvider.class));

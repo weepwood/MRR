@@ -65,7 +65,7 @@ class PatientControllerTest {
         patient.setName("张三");
         patient.setDepartment("内科");
 
-        when(searchMapper.findAllPaginated(anyInt(), anyInt(), any())).thenReturn(List.of(patient));
+        when(searchMapper.findPatientEditPage(anyInt(), anyInt(), any())).thenReturn(List.of(patient));
 
         Result<PageResult<PatientResponse>> result = patientController.listPatients(1, 20, null);
 
@@ -88,7 +88,7 @@ class PatientControllerTest {
     @Test
     @DisplayName("GET /api/v1/patients — 关键词搜索")
     void listPatients_withKeyword() {
-        when(searchMapper.findAllPaginated(anyInt(), anyInt(), any())).thenReturn(List.of());
+        when(searchMapper.findPatientEditPage(anyInt(), anyInt(), any())).thenReturn(List.of());
 
         Result<PageResult<PatientResponse>> result = patientController.listPatients(1, 20, "张三");
 

@@ -120,6 +120,47 @@ describe('statistics detail responsive pagination', () => {
     vi.restoreAllMocks()
   })
 
+  it.each(['summary', 'list', 'export'])('统计读取被拒后清空关联结果并支持重新读取 %s', async (source) => {
+    const denied = { response: { status: 403 } }
+    const pending = Promise.withResolvers<unknown>()
+    const valid = createArchiveResponse(2, 18)
+    api.getStatisticsList.mockResolvedValue(valid)
+    api.getStatisticsSummary.mockResolvedValue({ data: { byType: [], total: { totalPages: 17 }, uniqueBAHCount: 2 } })
+    if (source === 'summary') {
+      api.getStatisticsSummary.mockRejectedValueOnce(denied)
+      api.getStatisticsList.mockReturnValueOnce(pending.promise)
+    }
+    if (source === 'list') { api.getStatisticsList.mockRejectedValueOnce(denied) }
+    const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
+    try {
+      const vm = wrapper.getComponent(ArchiveDetailContent).vm as unknown as {
+        handleExportCsv: () => Promise<void>
+        loadArchiveList: () => Promise<void>
+      }
+      await flushPromises()
+      if (source === 'export') {
+        api.exportStatisticsCsv.mockRejectedValueOnce(denied)
+        await vm.handleExportCsv()
+        expect(api.exportStatisticsCsv).toHaveBeenCalledOnce()
+      }
+      pending.resolve(valid)
+      await flushPromises()
+      expect(wrapper.findAll('.archive-folder-card')).toHaveLength(0)
+      expect(wrapper.findAll('.mrr-metric-card').map(card => card.text())).toHaveLength(4)
+      expect(wrapper.findAll('.mrr-metric-card').every(card => card.text().includes('|未知|'))).toBe(true)
+      api.exportStatisticsCsv.mockClear()
+      await vm.handleExportCsv()
+      expect(api.exportStatisticsCsv).not.toHaveBeenCalled()
+      expect(downloadBlob).not.toHaveBeenCalled()
+      observe.mockClear()
+      await vm.loadArchiveList()
+      await flushPromises()
+      expect(wrapper.findAll('.archive-folder-card')).toHaveLength(2)
+      expect(observe).toHaveBeenCalled()
+    }
+    finally { wrapper.unmount() }
+  })
+
   it('仅导出本次成功查询的筛选条件，拒绝草稿和迟到下载', async () => {
     const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
     await flushPromises()

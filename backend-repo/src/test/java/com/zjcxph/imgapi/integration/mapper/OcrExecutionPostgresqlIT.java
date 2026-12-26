@@ -21,6 +21,7 @@ import static org.assertj.core.api.Assertions.*;
 @TestPropertySource(properties={"mybatis.mapper-locations=classpath*:mapper/*.xml", "mybatis.configuration.map-underscore-to-camel-case=true"})
 class OcrExecutionPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired OcrMapper mapper;
+    @Autowired com.zjcxph.imgapi.mapper.ClassificationMapper suggestions;
     @Autowired JdbcTemplate jdbc;
 
     @Test void cancellationRequiresCurrentActorAndConfirmedWrite() {
@@ -147,7 +148,7 @@ class OcrExecutionPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings={"reuse","replace","history","fact","complete","release"})
+    @org.junit.jupiter.params.provider.ValueSource(strings={"reuse","replace","history","fact","complete","release","suggest","classified"})
     void workerPreservesVersionsAndRecoversMissedWrites(String scenario,
             @org.junit.jupiter.api.io.TempDir java.nio.file.Path temp)throws Exception{
         boolean sameArchive="reuse".equals(scenario);
@@ -164,7 +165,14 @@ class OcrExecutionPostgresqlIT extends PostgresqlIntegrationTestSupport {
         var engine=org.mockito.Mockito.mock(com.zjcxph.imgapi.ocr.OcrEngine.class);
         var input=org.mockito.Mockito.mock(com.zjcxph.imgapi.ocr.OcrInput.class);
         var settings=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.SystemSettingService.class);
-        var classification=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ClassificationService.class);
+        boolean matching = scenario.equals("suggest") || scenario.equals("classified");
+        var catalog = org.mockito.Mockito.mock(com.zjcxph.imgapi.mapper.ClassificationMapper.class,
+                org.mockito.AdditionalAnswers.delegatesTo(suggestions));
+        org.mockito.Mockito.doReturn(java.util.List.of(new com.zjcxph.imgapi.ocr.ClassificationEngine.Rule(
+                1L, 1, "合成标题", "TITLE", "EXACT", 1, false, false, 100, true))).when(catalog).rules("none");
+        var classification = matching
+                ? org.mockito.Mockito.spy(new com.zjcxph.imgapi.service.ClassificationService(catalog, mapper))
+                : org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ClassificationService.class);
         var guard=org.mockito.Mockito.mock(com.zjcxph.imgapi.ocr.OcrLoadGuard.class);
         var path=java.nio.file.Files.createFile(temp.resolve("synthetic.ocr"));
         org.mockito.Mockito.when(settings.getSetting("ocrEnabled")).thenReturn("true");
@@ -173,20 +181,23 @@ class OcrExecutionPostgresqlIT extends PostgresqlIntegrationTestSupport {
                 .thenReturn(new com.zjcxph.imgapi.ocr.OcrInput.Prepared(path,hash));
         org.mockito.Mockito.when(engine.recognize(org.mockito.ArgumentMatchers.eq("synthetic"),org.mockito.ArgumentMatchers.eq(path),
                 org.mockito.ArgumentMatchers.eq(30),org.mockito.ArgumentMatchers.eq(65536),org.mockito.ArgumentMatchers.any()))
-                .thenReturn(new com.zjcxph.imgapi.ocr.OcrProtocol.Result("synthetic",1,1,java.util.List.of(),"synthetic"));
+                .thenReturn(new com.zjcxph.imgapi.ocr.OcrProtocol.Result("synthetic",100,100,java.util.List.of(
+                        new com.zjcxph.imgapi.ocr.OcrProtocol.Line("合成标题",.99,java.util.List.of(0.,0.,80.,20.))),"synthetic"));
         var tx=new org.springframework.transaction.support.TransactionTemplate(transactionManager);
         tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_NESTED);
         var service=new com.zjcxph.imgapi.service.OcrJobService(mapper,scans,access,engine,input,settings,tx,classification,guard);
         String table=switch(scenario) {
             case "history" -> "mr_scan_ocr_history";
             case "fact" -> "mr_scan_ocr";
-            case "complete" -> "mr_smart_classification_job_item";
+            case "suggest" -> "mr_image_classification_suggestion";
+            case "complete", "classified" -> "mr_smart_classification_job_item";
             case "release" -> "mr_smart_classification_job";
             default -> null;
         };
         if(table!=null) {
-            String operation=scenario.equals("history") ? "INSERT" : "UPDATE";
+            String operation=scenario.equals("history") || scenario.equals("suggest") ? "INSERT" : "UPDATE";
             String condition=switch(scenario) {
+                case "classified" -> " WHEN (NEW.suggested_type IS NOT NULL)";
                 case "complete" -> " WHEN (NEW.status NOT IN ('PENDING','PROCESSING'))";
                 case "release" -> " WHEN (NEW.lease_token IS NULL)";
                 default -> "";
@@ -198,7 +209,8 @@ class OcrExecutionPostgresqlIT extends PostgresqlIntegrationTestSupport {
             assertThat(mapper.items(current.getId(),0,50).getFirst().getStatus()).isEqualTo("PROCESSING");
             if(scenario.equals("history") || scenario.equals("fact"))
                 assertThat(mapper.fact(scan).getResultVersion()).isEqualTo(old.getResultVersion());
-            if(!scenario.equals("release")) org.mockito.Mockito.verifyNoInteractions(classification);
+            if (matching) assertThat(suggestions.suggestions(current.getId(),0)).isEmpty();
+            else if(!scenario.equals("release")) org.mockito.Mockito.verifyNoInteractions(classification);
             jdbc.execute("DROP TRIGGER skip_write ON app."+table);
             jdbc.update("UPDATE app.mr_smart_classification_job SET lease_until=NOW()-INTERVAL '1 second' WHERE id=?",current.getId());
             org.mockito.Mockito.clearInvocations(classification);
@@ -219,6 +231,11 @@ class OcrExecutionPostgresqlIT extends PostgresqlIntegrationTestSupport {
                     org.mockito.ArgumentMatchers.eq(path),org.mockito.ArgumentMatchers.eq(30),org.mockito.ArgumentMatchers.eq(65536),org.mockito.ArgumentMatchers.any());
         }
         var item=mapper.items(current.getId(),0,50).getFirst();
+        if (matching) {
+            assertThat(item.getStatus()).isIn("SUGGESTED", "LOW_CONFIDENCE");
+            assertThat(suggestions.suggestions(current.getId(),0)).singleElement()
+                    .satisfies(row -> assertThat(row.getOcrResultVersion()).isEqualTo(actual.getResultVersion()));
+        }
         assertThat(item.getOcrResultVersion()).isEqualTo(actual.getResultVersion());
         org.mockito.Mockito.verify(classification).classify(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.argThat(f->current.getArchiveId().equals(f.getArchiveId())));

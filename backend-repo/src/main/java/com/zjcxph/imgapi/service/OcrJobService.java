@@ -1,5 +1,8 @@
 package com.zjcxph.imgapi.service;
 
+import com.zjcxph.imgapi.service.OcrWrite.MissedWrite;
+import static com.zjcxph.imgapi.service.OcrWrite.requireWrite;
+
 import com.zjcxph.imgapi.security.MedicalAccess;
 
 import com.zjcxph.imgapi.common.AuthSession;
@@ -114,14 +117,6 @@ public class OcrJobService {
         Fact fact=mapper.factForCurrentArchive(scan,image.getArchiveId());
         return fact==null?new FactView(scan,image.getArchiveId(),"PENDING",null,null,null,null,null,null):fact.view(full);
     }
-    // A missed write must roll back its stage and leave recovery to the lease owner.
-    private static final class MissedWrite extends IllegalStateException {
-        MissedWrite() { super("OCR 持久化未命中预期记录"); }
-    }
-    private static void requireWrite(int rows) {
-        if (rows != 1) throw new MissedWrite();
-    }
-
     /** Claims one page, keeping database transactions out of file IO and inference. */
     public void runOne() {
         if (!enabled()) return;

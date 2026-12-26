@@ -5,6 +5,14 @@ from scripts.frontend_test_scope import classify_paths
 
 class FrontendTestScopeTest(unittest.TestCase):
 
+    def test_storage_entry_and_shared_implementation_trigger_browser_tests(self):
+        for module in ("features/storage/OssCapabilityDialog.vue", "views/oss-browser/index.vue",
+                       "views/oss-migration/index.vue", "features/storage/OssFileExplorer.vue"):
+            with self.subTest(module=module):
+                scope = classify_paths(["frontend-fantastic-admin/src/" + module])
+                self.assertTrue(scope.frontend_changed)
+                self.assertTrue(scope.e2e_changed)
+
     def test_backend_only_skips_frontend(self):
         scope = classify_paths([
             "backend-repo/src/main/java/com/zjcxph/imgapi/controller/AuthController.java",

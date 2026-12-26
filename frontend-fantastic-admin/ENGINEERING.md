@@ -29,6 +29,10 @@
 
 ## 2. 项目结构
 
+遵循 [ADR-0012](../docs/adr/0012-frontend-feature-boundaries.md)。跨页业务组件按文件导入，由页面负责装配。不要从其他页面私有目录借用实现。公共控件保留在 components 或 ui，业务模块不得互相导入或反向依赖页面、路由实现和布局。
+
+在仓库根运行 `python3 scripts/check_architecture_boundaries.py`。检查覆盖相对路径、@/、字面量动态导入和转出。移除旧引用时同步缩减 [逐文件清单](../quality/frontend-page-imports.json)，不要用目录通配符放行。动态拼接和自动导入仍需代码审查。
+
 ```
 src/
 ├── api/                      # API 层
@@ -48,6 +52,7 @@ src/
 │   │   └── profile.vue
 │   ├── AccountForm/          # 登录/注册/密码表单
 │   └── shared/               # 共享业务组件
+├── features/                 # 跨页业务组件及其私有实现
 ├── layouts/                  # 布局组件
 │   ├── index.vue             # 主布局
 │   └── components/

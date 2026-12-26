@@ -36,7 +36,7 @@ docs/adr/                  架构决策记录
 ```text
 views / layouts
       ↓
-业务组件 / store / composables
+业务组件（含 features） / store / composables
       ↓
 api/modules
       ↓
@@ -45,6 +45,7 @@ api/modules
 
 约束：
 
+- [跨页业务组件](docs/adr/0012-frontend-feature-boundaries.md)置于前端 `src/features/<业务>/`。保留页面装配方向，业务模块不得反向依赖页面或外壳。
 - 页面不得自行创建第二个 Axios 实例或绕过统一鉴权；
 - 页面不得直接拼接受保护影像源 URL；
 - 公共 UI 组件不得依赖具体病案业务；

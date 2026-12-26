@@ -1,0 +1,18 @@
+{
+  "App.vue": ["views/statistics/archive/access-mode"],
+  "layouts/components/AppSetting/index.vue": ["views/settings/components/AppConfigPanel.vue"],
+  "router/guards.ts": ["views/statistics/archive/access-mode"],
+  "views/data-relations/components/ArchiveScanInspector.vue": ["views/statistics/archive/components/OcrPanel.vue"],
+  "views/home/HomeArchiveHistory.vue": [
+    "views/statistics/archive/components/ArchiveRecentLookups.vue",
+    "views/statistics/archive/composables/useArchiveSearchHistory"
+  ],
+  "views/home/HomeArchiveLookup.vue": ["views/statistics/archive/components/ArchiveSearchBar.vue"],
+  "views/idcard/index.vue": ["views/scan-img/index.vue"],
+  "views/index.vue": ["views/home/DashboardWorkspace.vue"],
+  "views/monitoring-dashboard/ServiceAvailability.vue": ["views/status/timeline"],
+  "views/monitoring-dashboard/index.vue": ["views/monitoring/index.vue", "views/response-analysis/index.vue"],
+  "views/ocr-batches/index.vue": ["views/statistics/archive/components/ClassificationReview.vue"],
+  "views/oss-browser/index.vue": ["views/oss-migration/components/OssFileExplorer.vue"],
+  "views/oss-migration/index.vue": ["views/oss-browser/OssCapabilityDialog.vue"]
+}

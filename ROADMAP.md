@@ -24,6 +24,8 @@
 
 ## 最近交付
 
+- **2026-12-27 · P2 · [前端架构阶段 0](docs/engineering/frontend-storage-pilot.md)**　完成依赖清单、测试范围及构建和 Mock 浏览器基线。[ADR-0012](docs/adr/0012-frontend-feature-boundaries.md) 约束现有业务组件层。下一步迁移 OSS 两个组件并删除两条跨页例外。
+
 - **2026-12-27 · P1 · [外部调阅一键检查与离线分析](deploy/windows/external-access-check.md)**　#715、#350。中文风险分级、整改和退役清单已完成合成回归，Windows 实机与院内签认待办。[验证记录](docs/engineering/external-retirement-20261226.md)
 
 - **2026-12-27 · P1 · [外部调阅现场只读检查](deploy/windows/external-access-check.md)**　#715、#350。本地工具及合成回归完成，Windows 实机和院内证据待核。[验证记录](docs/engineering/external-retirement-20261226.md)

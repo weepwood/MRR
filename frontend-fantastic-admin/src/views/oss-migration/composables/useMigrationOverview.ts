@@ -31,7 +31,9 @@ export function useMigrationOverview(loading: { readiness: boolean }, currentJob
 
   function loadStats() {
     return statistics.run(({ signal }) => getMigrationStatistics(signal), ({ data }) => {
-      if (!data) { throw new Error('统计响应为空') }
+      if (!data || ![data.totalCount, data.migratedCount, data.pendingCount].every(
+        count => typeof count === 'number' && Number.isSafeInteger(count) && count >= 0,
+      )) { throw new TypeError('迁移统计数据不完整') }
       stats.value = data
       statsFailed.value = false
     }, { onError() { statsFailed.value = true; stats.value = {} } })
@@ -54,7 +56,8 @@ export function useMigrationOverview(loading: { readiness: boolean }, currentJob
     try {
       const response = await getMigrationReadiness(100)
       if (!isCurrent()) { return }
-      const active = response.data?.activeJob
+      if (typeof response.data?.ready !== 'boolean') { throw new TypeError('迁移前检查结果不完整，请重新检查') }
+      const active = response.data.activeJob
       if (active && (active.id == null || !validJob(active, active.id) || !ACTIVE_STATUSES.has(active.status ?? ''))) {
         throw new Error('活动任务状态无效，请重新刷新')
       }

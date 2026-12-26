@@ -52,9 +52,9 @@ async function setup() {
 beforeEach(() => {
   vi.resetAllMocks()
   confirm.mockResolvedValue(undefined)
-  vi.mocked(api.getMigrationReadiness).mockResolvedValue({ data: {} } as Awaited<ReturnType<typeof api.getMigrationReadiness>>)
+  vi.mocked(api.getMigrationReadiness).mockResolvedValue({ data: { ready: false } } as Awaited<ReturnType<typeof api.getMigrationReadiness>>)
   vi.mocked(api.getMigrationJobs).mockResolvedValue({ data: { list: [] } } as Awaited<ReturnType<typeof api.getMigrationJobs>>)
-  vi.mocked(api.getMigrationStatistics).mockResolvedValue({ data: {} } as Awaited<ReturnType<typeof api.getMigrationStatistics>>)
+  vi.mocked(api.getMigrationStatistics).mockResolvedValue({ data: { totalCount: 0, migratedCount: 0, pendingCount: 0 } } as Awaited<ReturnType<typeof api.getMigrationStatistics>>)
   vi.mocked(api.getPendingFolders).mockResolvedValue({ data: [] } as Awaited<ReturnType<typeof api.getPendingFolders>>)
   vi.mocked(api.getPendingManagementRecords).mockResolvedValue({ data: { list: [] } } as Awaited<ReturnType<typeof api.getPendingManagementRecords>>)
   vi.mocked(api.getMigrationLogs).mockResolvedValue({ data: { list: [] } } as Awaited<ReturnType<typeof api.getMigrationLogs>>)

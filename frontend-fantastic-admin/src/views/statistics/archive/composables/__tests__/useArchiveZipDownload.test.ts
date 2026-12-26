@@ -182,3 +182,30 @@ describe('internal archive ZIP download', () => {
     finally { vi.unstubAllGlobals() }
   })
 })
+
+it('整案 ZIP 创建未返回时切换就诊，新任务不受旧任务失败和清理影响', async () => {
+  const value = archive()
+  async function load(sjh: string) {
+    value.searchBah.value = '10000201'
+    value.searchSjh.value = sjh
+    query.mockResolvedValueOnce({ data: [{ id: 1, bah: '10000201', sjh, img_url: '/synthetic.png' }] })
+    await value.loadImages()
+  }
+  await load('20000201')
+  let fail!: (error: Error) => void
+  let finish!: () => void
+  start.mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+    .mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve }))
+  const first = value.handleDownload()
+  await load('20000202')
+  const second = value.handleDownload()
+  expect(start).toHaveBeenCalledTimes(2)
+  expect(start).toHaveBeenLastCalledWith({ format: 'ZIP', bah: '10000201', sjh: '20000202' })
+  fail(new Error('late'))
+  await first
+  expect(message.error).not.toHaveBeenCalled()
+  expect(value.downloading.value).toBe(true)
+  finish()
+  await second
+  expect(value.downloading.value).toBe(false)
+})

@@ -6,7 +6,6 @@ import type { ApiResult, BAHImageData } from '@/api/types'
 import { ElMessage } from 'element-plus'
 import { onScopeDispose, ref, shallowRef, watch } from 'vue'
 import {
-  downloadExternalArchive,
   externalArchiveSession,
   getExternalArchiveImages,
 } from '@/api/modules/external-archive'
@@ -23,7 +22,6 @@ import { canSelectArchiveCase } from '@/utils/archive-case-selection'
 import { clearArchiveCaseLocalState } from '@/utils/archive-local-state'
 import useAuth from '@/utils/composables/useAuth'
 import { isArchiveIdentityId, observeImageEncounter, readEncounterIdentity, sameReadEncounter } from '@/utils/encounter-read-identity'
-import { downloadBlob } from '@/utils/file-download'
 import { isSafeArchiveLinkToken } from '@/utils/identifier-input'
 import {
   normalizeMedicalRecordCode,
@@ -35,7 +33,7 @@ import { getRequestErrorMessage } from '@/utils/request-error-message'
 import { hasPermission } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { readArchiveImageVersion, resolveImageUrl, writeArchiveImageVersion } from '../constants'
-import { useArchiveExportJob } from './useArchiveExportJob'
+import { useArchiveZip } from './useArchiveZip'
 
 export interface UseArchiveImagesOptions {
   sessionEpoch?: () => number
@@ -60,7 +58,6 @@ function externalCaseToArchiveCase(item: ExternalArchiveCase): IdCardArchiveCase
 
 export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
   const { auth } = useAuth()
-  const exportJob = useArchiveExportJob('ZIP')
   const images = shallowRef<GalleryImage[]>([])
   const patientList = shallowRef<PatientInfo[]>([])
   const archiveCases = shallowRef<IdCardArchiveCase[]>([])
@@ -68,7 +65,6 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
   const patientLoading = ref(false)
   const patientReadState = ref<PatientReadState>('idle')
   const idCardLoading = ref(false)
-  const downloading = ref(false)
   const savingType = ref(false)
   const errorMsg = ref('')
   const requestId = ref('')
@@ -90,11 +86,19 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
   const searchIdCard = ref('')
   const idCardToken = ref('')
   const maskedIdCard = ref('')
-  let downloadArchiveKey = ''
 
   const sessionSource = options.externalSession || externalArchiveSession
   const currentExternalSession = () => sessionSource.value || null
   const isExternalTicketMode = () => archiveAccessMode.value === 'external-ticket'
+
+  const { bindDownloadArchive, resetExternalDownload, ...zip } = useArchiveZip({
+    images,
+    loading,
+    idCardLoading,
+    loadedImageQuery,
+    submittedImageQuery,
+    currentExternalSession,
+  })
 
   function clearExternalViewState(message = '') {
     images.value = []
@@ -123,14 +127,6 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
       normalizeMedicalRecordCode(item.bah) === normalizedBah
       && normalizeMedicalRecordCode(item.sjh || '') === normalizedSjh,
     )
-  }
-
-  function bindDownloadArchive(bah: string, sjh: string) {
-    const nextKey = `${normalizeMedicalRecordCode(bah)}|${normalizeMedicalRecordCode(sjh)}`
-    if (downloadArchiveKey && downloadArchiveKey !== nextKey) {
-      void exportJob.discard()
-    }
-    downloadArchiveKey = nextKey
   }
 
   async function loadPatient(bah: string, sjh = ''): Promise<void> {
@@ -223,7 +219,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     patientList.value = []
     images.value = []
     savingType.value = false
-    if (isExternalTicketMode()) { downloading.value = false }
+    resetExternalDownload()
     loading.value = false
     patientLoading.value = false
     idCardLoading.value = false
@@ -237,7 +233,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
   // 查询切换不能吞掉同一会话的拒绝。旧账号或外部票据的回执不能清理新会话。
   function clearDeniedLookup(error: unknown, epoch: number | undefined) {
     if (disposed || epoch !== options.sessionEpoch?.() || isExternalTicketMode() || !isSessionAccessDenied(error)) { return false }
-    exportJob.dismiss()
+    zip.dismissDownloadJob()
     resetImageLookup()
     clearExternalViewState('访问权限已失效，请重新确认权限')
     searchBah.value = ''
@@ -544,76 +540,6 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     maskedIdCard.value = ''
   }
 
-  async function handleDownload(): Promise<void> {
-    if (disposed || downloading.value || loading.value || idCardLoading.value) { return }
-    const externalSession = currentExternalSession()
-    const firstImage = images.value[0]
-    // Only the accepted result identifies the export. Search fields may contain a different draft.
-    const source = isExternalTicketMode() ? loadedImageQuery.value ?? firstImage : firstImage
-    const bah = normalizeMedicalRecordCode(source?.bah)
-    const sjh = isExternalTicketMode()
-      ? normalizeMedicalRecordCode(source?.sjh)
-      : submittedImageQuery.value?.sjh || ''
-
-    if (isExternalTicketMode()) {
-      if (!externalSession) {
-        ElMessage.warning('外部影像会话已失效，请重新发起访问')
-        return
-      }
-      if (!externalSession.allowDownload) {
-        ElMessage.warning('外部系统未授予批量下载权限')
-        return
-      }
-      if (!images.value.length) {
-        ElMessage.warning('当前档案没有可下载的影像')
-        return
-      }
-      const version = queryVersion
-      const current = () => !disposed && version === queryVersion && currentExternalSession() === externalSession && isExternalTicketMode()
-      downloading.value = true
-      try {
-        const response = await downloadExternalArchive(bah, sjh || undefined)
-        if (!current()) { return }
-        const archiveBlob = response.data
-        if (!(archiveBlob instanceof Blob) || archiveBlob.size <= 0) {
-          throw new Error('服务器返回的 ZIP 文件为空')
-        }
-        downloadBlob(archiveBlob, `${bah || 'archive'}${sjh ? `-${sjh}` : ''}.zip`, 1000)
-        ElMessage.success('外部档案袋已开始下载')
-      }
-      catch (err: unknown) {
-        if (current()) { ElMessage.error((err as { message?: string })?.message || '档案下载失败') }
-      }
-      finally {
-        if (current()) { downloading.value = false }
-      }
-      return
-    }
-
-    if (!auth('record:download')) {
-      ElMessage.warning('当前账号没有病案下载权限')
-      return
-    }
-    if (!images.value.length) {
-      ElMessage.warning('当前档案没有可下载的影像')
-      return
-    }
-    bindDownloadArchive(bah, sjh)
-
-    downloading.value = true
-    try {
-      // The server always plans internal ZIP exports as BACKEND_JOB; avoid preparing
-      // the entire archive once more merely to obtain that constant routing decision.
-      await exportJob.start({ format: 'ZIP', bah: bah || undefined, sjh: sjh || undefined })
-    }
-    catch (err: unknown) {
-      ElMessage.error((err as { message?: string })?.message || '下载失败')
-    }
-    finally {
-      downloading.value = false
-    }
-  }
-
   async function saveImageType(img: GalleryImage, nextType: number): Promise<void> {
     if (isExternalTicketMode()) {
       ElMessage.warning('外部影像会话为只读模式，不能修改图片类型')
@@ -669,7 +595,6 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     disposed = true
     resetImageLookup()
     clearExternalViewState()
-    downloading.value = false
   })
 
   return {
@@ -680,7 +605,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     patientLoading,
     patientReadState,
     idCardLoading,
-    downloading,
+    ...zip,
     savingType,
     errorMsg,
     requestId,
@@ -693,19 +618,12 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     searchIdCard,
     idCardToken,
     maskedIdCard,
-    downloadJob: exportJob.job,
-    downloadJobCancelling: exportJob.cancelling,
-    downloadJobDownloading: exportJob.downloading,
     loadImages,
     resetImageLookup,
     getImageLookupVersion: () => queryVersion,
     loadArchiveCasesByIdCard,
     loadArchiveCasesByToken,
     clearIdCardSearch,
-    handleDownload,
-    cancelDownloadJob: exportJob.cancel,
-    downloadPreparedArchive: exportJob.download,
-    dismissDownloadJob: exportJob.dismiss,
     saveImageType,
   }
 }

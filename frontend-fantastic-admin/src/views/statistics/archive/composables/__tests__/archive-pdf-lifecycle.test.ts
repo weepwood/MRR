@@ -281,4 +281,17 @@ describe('选页 PDF 异步生命周期', () => {
     expect(clientPdf.createPdfFromImageUrls).toHaveBeenCalledWith(['/test-1.jpg'], undefined, expect.any(AbortSignal))
     expect(message.success).toHaveBeenCalledTimes(1)
   })
+
+  it('同一影像编号切换上架号时丢弃旧 PDF 规划，不能触发下载', async () => {
+    const { pdf } = setup()
+    selected.value = [{ id: 1, bah: '10000201', sjh: '20000201' }]
+    const plan = deferred<unknown>()
+    api.getSelectedImagesPdfExportPlan.mockReturnValueOnce(plan.promise)
+    const pending = pdf.exportSelectedPdf(selected.value)
+    selected.value = [{ id: 1, bah: '10000201', sjh: '20000202' }]
+    plan.resolve({ data: { ...selectedPlan, executionMode: 'BACKEND_STREAM' } })
+    await pending
+    expect(api.downloadSelectedImagesPdf).not.toHaveBeenCalled()
+    expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled()
+  })
 })

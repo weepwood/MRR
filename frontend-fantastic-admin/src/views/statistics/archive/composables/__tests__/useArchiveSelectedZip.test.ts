@@ -62,3 +62,10 @@ describe('selected ZIP', () => {
     expect(mocks.discard).not.toHaveBeenCalled()
   })
 })
+
+it('同一影像编号切换上架号也要作废选页 ZIP', async () => {
+  const { selection, task } = setup([{ id: 1, bah: '10000201', sjh: '20000201' }])
+  await task.start()
+  selection.value = [{ id: 1, bah: '10000201', sjh: '20000202' }]
+  expect(mocks.discard).toHaveBeenCalledOnce()
+})

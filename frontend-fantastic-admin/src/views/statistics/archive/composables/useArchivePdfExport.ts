@@ -8,16 +8,12 @@ import { requireArchiveExportBlob } from '@/utils/archive-export-budget'
 import { createPdfFromImageUrls } from '@/utils/client-pdf'
 import useAuth from '@/utils/composables/useAuth'
 import { downloadBlob } from '@/utils/file-download'
-import { selectedExportIds } from '../utils/export-selection'
+import { exportSelectionKey, selectedExportIds } from '../utils/export-selection'
 import { useArchiveExportJob } from './useArchiveExportJob'
 
 function saveBlob(blob: Blob, fileName: string) {
   requireArchiveExportBlob(blob)
   downloadBlob(blob, fileName, 1000)
-}
-
-function selectionSignature(images: readonly GalleryImage[]): string {
-  return images.map(image => String(image.id || image.filename || '').trim()).filter(Boolean).sort().join(',')
 }
 
 /** 只编排选页 PDF；后台任务状态、轮询和取消继续由 useArchiveExportJob 管理。 */
@@ -41,7 +37,7 @@ export function useArchivePdfExport(selectedImages?: Readonly<Ref<readonly Galle
   }
 
   if (selectedImages) {
-    watch(() => selectionSignature(selectedImages.value), (nextSignature) => {
+    watch(() => exportSelectionKey(selectedImages.value), (nextSignature) => {
       if (boundSelection !== null && boundSelection !== nextSignature) { invalidate() }
     }, { flush: 'sync' })
   }
@@ -59,7 +55,7 @@ export function useArchivePdfExport(selectedImages?: Readonly<Ref<readonly Galle
 
     // 规划、执行与保存使用同一次选择快照，不读取等待期间被修改的原对象。
     const images = selection.map(image => ({ ...image }))
-    const nextSignature = selectionSignature(images)
+    const nextSignature = exportSelectionKey(images)
     if (boundSelection !== null && boundSelection !== nextSignature) { invalidate() }
     if (exportingPdf.value) { return }
 

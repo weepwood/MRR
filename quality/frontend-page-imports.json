@@ -1,9 +1,7 @@
 {
   "layouts/components/AppSetting/index.vue": ["views/settings/components/AppConfigPanel.vue"],
-  "views/data-relations/components/ArchiveScanInspector.vue": ["views/statistics/archive/components/OcrPanel.vue"],
   "views/idcard/index.vue": ["views/scan-img/index.vue"],
   "views/index.vue": ["views/home/DashboardWorkspace.vue"],
   "views/monitoring-dashboard/ServiceAvailability.vue": ["views/status/timeline"],
-  "views/monitoring-dashboard/index.vue": ["views/monitoring/index.vue", "views/response-analysis/index.vue"],
-  "views/ocr-batches/index.vue": ["views/statistics/archive/components/ClassificationReview.vue"]
+  "views/monitoring-dashboard/index.vue": ["views/monitoring/index.vue", "views/response-analysis/index.vue"]
 }

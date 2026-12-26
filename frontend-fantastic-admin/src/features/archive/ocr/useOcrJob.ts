@@ -11,6 +11,8 @@ export function useOcrJob(onDenied?: () => void) {
   const job = ref<OcrJob | null>(null)
   const error = ref('')
   const tracking = ref(false)
+  // 可见性切换仅替换请求，任务切换才解除拒绝回执的归属。
+  let followVersion = 0
   let generation = 0
   let disposed = false
   let currentId = ''
@@ -31,6 +33,7 @@ export function useOcrJob(onDenied?: () => void) {
 
   async function poll(version: number) {
     if (disposed || !currentId || document.hidden || version !== generation) { return }
+    const owner = followVersion
     const request = new AbortController()
     controller = request
     try {
@@ -55,7 +58,7 @@ export function useOcrJob(onDenied?: () => void) {
       error.value = ''
     }
     catch (failure) {
-      if (version !== generation) { return }
+      if (owner !== followVersion) { return }
       if (isSessionAccessDenied(failure)) {
         job.value = null
         error.value = '无法继续访问任务，请重新确认权限'
@@ -63,6 +66,7 @@ export function useOcrJob(onDenied?: () => void) {
         onDenied?.()
         return
       }
+      if (version !== generation) { return }
       error.value = '任务进度读取失败，可稍后刷新'
     }
     finally { if (controller === request) { controller = undefined } }
@@ -72,6 +76,7 @@ export function useOcrJob(onDenied?: () => void) {
   }
 
   function stop() {
+    followVersion++
     generation++
     currentId = ''
     tracking.value = false

@@ -17,7 +17,7 @@ vi.mock('@/store/modules/user', () => ({ useUserStore: () => store.current }))
 vi.mock('@/utils/session', () => ({ hasPermission: (key: string) => store.current.allowed && (key !== 'classification:read' || store.current.readClassification) }))
 vi.mock('@/ui/components/ActionDialog', () => ({ actionDialog: { confirm } }))
 vi.mock('@/api/modules/ocr-batches', () => ({ previewOcrBatch: inspectBatch, listOcrBatches: list, listOcrBatchJobs: listJobs, actOnOcrBatch: act, previewOcrRollback: preview, rollbackOcrBatchPage: rollback }))
-vi.mock('../statistics/archive/components/ClassificationReview.vue', () => ({ default: {} }))
+vi.mock('@/features/archive/ocr/ClassificationReview.vue', () => ({ default: {} }))
 vi.mock('@/composables/useTableActionLayout', () => ({ useTableActionLayout: () => ({ maxInlineActions: 1, actionColumnWidth: 120 }) }))
 vi.mock('element-plus', async original => ({ ...await original<typeof import('element-plus')>(), ElMessage: { error: vi.fn() } }))
 const wrappers: ReturnType<typeof shallowMount>[] = []

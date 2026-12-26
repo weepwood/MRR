@@ -85,6 +85,7 @@ function failAction(version: number, error: unknown, message: string) {
 async function load(reset = false, next?: { after: number, itemAfter: number }) {
   if (sessionInvalidated.value || !canRead.value || !props.jobId) { return }
   const target = reset ? { after: 0, itemAfter: 0 } : next ?? { after: after.value, itemAfter: itemAfter.value }
+  const jobId = props.jobId
   const version = ++generation
   controller?.abort()
   const request = new AbortController()
@@ -111,11 +112,10 @@ async function load(reset = false, next?: { after: number, itemAfter: number }) 
     actionError.value = ''
   }
   catch (error) {
-    if (version !== generation) { return }
+    const denied = isSessionAccessDenied(error)
+    if (sessionInvalidated.value || jobId !== props.jobId || (version !== generation && !denied)) { return }
     request.abort()
-    if (isSessionAccessDenied(error)) {
-      clear()
-    }
+    if (denied) { clear() }
     loadError.value = '审核队列读取失败，请刷新核对'
   }
   finally {

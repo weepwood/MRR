@@ -11,9 +11,9 @@ import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import { useLayoutWidth } from '@/composables/useLayoutWidth'
 import { getMedicalRecordTypeLabel } from '@/constants/medical-record-types'
 import { migrationStatusMeta } from '@/constants/migration-status'
+import OcrPanel from '@/features/archive/ocr/OcrPanel.vue'
 import { hasPermission } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
-import OcrPanel from '@/views/statistics/archive/components/OcrPanel.vue'
 
 const props = defineProps<{ archiveId: number, compact?: boolean }>()
 const emit = defineEmits<{ denied: [] }>()

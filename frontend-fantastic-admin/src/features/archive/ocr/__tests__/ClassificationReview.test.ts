@@ -226,4 +226,23 @@ describe('分类审核写入与读取隔离', () => {
     }
     finally { wrapper.unmount() }
   })
+
+  it.each([false, true])('迟到拒绝按审核任务清除预览与队列，切换任务 %s', async (switchJob) => {
+    const pending = deferred()
+    api.getClassificationSuggestions.mockReturnValueOnce(pending.promise)
+    const wrapper = openReview()
+    try {
+      const vm = state(wrapper)
+      if (switchJob) { await wrapper.setProps({ jobId: 'job-b' }) }
+      else { await vm.load(true) }
+      await flushPromises()
+      vm.showImage(101)
+      expect(vm.previewScan).toBe(101)
+      pending.reject({ code: 401 })
+      await flushPromises()
+      expect(vm.previewScan).toBe(switchJob ? 101 : null)
+      expect(vm.suggestions).toHaveLength(switchJob ? 1 : 0)
+    }
+    finally { wrapper.unmount() }
+  })
 })

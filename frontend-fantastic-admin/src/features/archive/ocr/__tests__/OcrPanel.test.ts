@@ -305,4 +305,29 @@ describe('病案工作台 OCR 身份隔离', () => {
     expect(api.getOcrJobs).not.toHaveBeenCalled()
     wrapper.unmount()
   })
+
+  it.each(['same', 'scan', 'session'])('迟到拒绝只清除同一会话及影像的全文 %s', async (scope) => {
+    let reject!: (cause: unknown) => void
+    api.getOcrFact.mockReturnValueOnce(new Promise((_, fail) => { reject = fail }))
+      .mockResolvedValueOnce({ data: { scanId: scope === 'scan' ? 12 : 11, archiveId: 1, status: 'SUCCEEDED', text: '合成结果' } })
+    api.getOcrJobs.mockResolvedValue({ data: [] })
+    const wrapper = panel()
+    try {
+      const vm = wrapper.vm as any
+      await wrapper.get('button').trigger('click')
+      if (scope === 'scan') { await wrapper.setProps({ scanId: 12 }) }
+      else if (scope === 'session') {
+        session.sessionEpoch++
+        await wrapper.get('button').trigger('click')
+      }
+      else { await vm.load(true) }
+      await flushPromises()
+      expect(vm.fact?.text).toBe('合成结果')
+      reject({ response: { status: 403 } })
+      await flushPromises()
+      expect(vm.open).toBe(scope !== 'same')
+      expect(vm.fact?.text).toBe(scope === 'same' ? undefined : '合成结果')
+    }
+    finally { wrapper.unmount() }
+  })
 })

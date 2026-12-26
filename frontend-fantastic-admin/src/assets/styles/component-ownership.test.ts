@@ -275,7 +275,7 @@ describe('唯一基础控件归属', () => {
   it('已迁移的业务字段不恢复重复原生实现', () => {
     const fields = [
       ['views/data-relations/ArchiveManifestCard.vue', /<select\b/, '<el-select'],
-      ['views/statistics/archive/components/OcrPanel.vue', /<textarea\b/, '<el-input'],
+      ['features/archive/ocr/OcrPanel.vue', /<textarea\b/, '<el-input'],
       ['views/statistics/archive/components/ArchiveQueryFailure.vue', /<input\b/, '<el-input'],
       ['layouts/components/Topbar/Toolbar/NavSearch/search.vue', /<input\b/, '<el-input'],
     ] as const

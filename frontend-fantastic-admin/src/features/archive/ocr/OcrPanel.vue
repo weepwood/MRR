@@ -7,8 +7,8 @@ import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import { Z_INDEX } from '@/constants/z-index'
 import { hasPermission as auth } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
-import { useOcrJob } from '../composables/useOcrJob'
 import ClassificationReview from './ClassificationReview.vue'
+import { useOcrJob } from './useOcrJob'
 
 const props = defineProps<{ scanId: number, imageUrl?: string, unclassified: boolean, expectedArchiveId?: number, inline?: boolean, externalTrigger?: boolean }>()
 const emit = defineEmits<{ openChange: [open: boolean] }>()
@@ -23,6 +23,8 @@ const canRead = computed(() => auth('record:read') && auth('ocr:read'))
 const canText = computed(() => auth('ocr:text-read'))
 const loadError = ref('')
 const actionError = ref('')
+// 同一影像的刷新可替换成功结果，不能让迟到的权限拒绝失效。
+let imageScope = 0
 let generation = 0
 let readController: AbortController | undefined
 function invalidateRead() {
@@ -64,6 +66,7 @@ async function load(resume = false) {
   if (!open.value || !canRead.value) { return }
   invalidateRead()
   const version = generation
+  const scope = imageScope
   const request = new AbortController()
   readController = request
   loading.value = true
@@ -88,8 +91,8 @@ async function load(resume = false) {
     }
   }
   catch (error) {
+    if (scope === imageScope && isSessionAccessDenied(error)) { clearSession(); return }
     if (version !== generation) { return }
-    if (isSessionAccessDenied(error)) { clearSession(); return }
     loadError.value = '无法读取文字识别结果'
   }
   finally { if (version === generation) { loading.value = false; readController = undefined } }
@@ -159,6 +162,7 @@ watch(open, (value) => {
   else { invalidateRead(); actionGeneration++; stop(); fact.value = null; job.value = null; busy.value = false; loading.value = false; cancelBusy.value = false; pollingError.value = ''; loadError.value = ''; actionError.value = '' }
 }, { flush: 'sync' })
 watch(() => [props.scanId, props.expectedArchiveId], () => {
+  imageScope++
   invalidateRead()
   actionGeneration++
   stop()
@@ -172,6 +176,7 @@ watch(() => [props.scanId, props.expectedArchiveId], () => {
   if (open.value && auth('ocr:read')) { void load(true) }
 })
 function clearSession() {
+  imageScope++
   invalidateRead()
   actionGeneration++
   stop()

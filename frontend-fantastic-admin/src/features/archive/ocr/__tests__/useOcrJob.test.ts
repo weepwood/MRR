@@ -125,4 +125,30 @@ describe('oCR task polling', () => {
     expect(getJob).toHaveBeenCalledTimes(2)
     scope.stop()
   })
+
+  it('恢复可见后同任务迟到拒绝仍须停止轮询', async () => {
+    const { useOcrJob } = await import('../useOcrJob')
+    let reject!: (cause: unknown) => void
+    getJob.mockReturnValueOnce(new Promise((_, fail) => { reject = fail }))
+      .mockResolvedValueOnce({ data: { id: 'job', archiveId: 1, status: 'RUNNING' } })
+    const scope = effectScope()
+    const denied = vi.fn()
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    try {
+      const poll = scope.run(() => useOcrJob(denied))!
+      poll.follow('job', 1)
+      hidden.mockReturnValue(true)
+      document.dispatchEvent(new Event('visibilitychange'))
+      hidden.mockReturnValue(false)
+      document.dispatchEvent(new Event('visibilitychange'))
+      await flushPromises()
+      expect(poll.tracking.value).toBe(true)
+      reject({ code: 403 })
+      await flushPromises()
+      expect(denied).toHaveBeenCalledOnce()
+      expect(poll.job.value).toBeNull()
+      expect(poll.tracking.value).toBe(false)
+    }
+    finally { scope.stop(); hidden.mockRestore() }
+  })
 })

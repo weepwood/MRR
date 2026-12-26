@@ -13,6 +13,7 @@ import { FileText as Document, Download, Printer, Settings } from 'lucide-vue-ne
 import { computed, nextTick, onMounted, onUnmounted, provide, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getSelectedImagesPdfExportPlan } from '@/api/modules/archive-export'
+import { logoutExternalArchive } from '@/api/modules/external-archive'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
@@ -195,6 +196,12 @@ const archiveWorkspaceStyle = computed(() => ({
 const archivePath = computed(() => route.name === 'archiveEmbedded' ? '/archive/embed' : '/archive')
 const showBackToStatisticsDetail = computed(() => route.query.from === 'statistics-detail')
 const isExternalTicketMode = computed(() => archiveAccessMode.value === 'external-ticket')
+function exitExternalArchive() {
+  if (!isExternalTicketMode.value) { return }
+  void logoutExternalArchive()
+  void router.replace({ name: 'externalArchive', query: { exit: '1' } })
+}
+
 const showSelectionStatus = computed(() => archiveAccessMode.value === 'internal')
 // Distinguish an empty successful response from transport/validation failures.
 const viewerEmptyKind = computed(() => {
@@ -1191,7 +1198,10 @@ onUnmounted(() => {
               <span class="archive-wall-selected-count" aria-live="polite">已选 {{ selectedCount }} 张</span>
             </template>
 
-            <div v-if="!isExternalTicketMode" class="archive-wall-toolbar-actions">
+            <el-button v-if="isExternalTicketMode" size="small" @click="exitExternalArchive">
+              退出调阅
+            </el-button>
+            <div v-else class="archive-wall-toolbar-actions">
               <el-button
                 size="small"
                 :type="downloadButtonType || undefined"
@@ -1249,6 +1259,7 @@ onUnmounted(() => {
             :image-index="selectedImageIndex"
             :image-total="filteredImages.length"
             @jump="selectImage"
+            @logout="exitExternalArchive"
             @back="goBack"
             @refresh="handleRefresh"
             @search="handleSearch"

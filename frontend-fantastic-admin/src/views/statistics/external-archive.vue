@@ -4,7 +4,9 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   clearExternalArchiveSession,
   exchangeExternalArchiveTicket,
+  externalLogoutStatus,
   getExternalArchiveContext,
+  logoutExternalArchive,
   setExternalArchiveSession,
 } from '@/api/modules/external-archive'
 
@@ -141,11 +143,25 @@ function goBack() {
   router.back()
 }
 
-onMounted(() => void initialize())
+onMounted(() => {
+  if (route.query.exit !== '1') { void initialize() }
+})
 </script>
 
 <template>
-  <div v-if="loading" class="external-archive-state">
+  <div v-if="route.query.exit === '1'" class="external-archive-state" role="status">
+    <el-result v-if="externalLogoutStatus === 'pending'" icon="info" title="正在退出外部调阅" />
+    <el-result v-else-if="externalLogoutStatus === 'done'" icon="success" title="已退出外部调阅" sub-title="请关闭此页面。" />
+    <el-result v-else-if="externalLogoutStatus === 'failed'" icon="warning" title="尚未确认退出" sub-title="请在此页重试。若已在其他窗口重新调阅，请从新窗口退出。">
+      <template #extra>
+        <el-button type="primary" @click="logoutExternalArchive">
+          重试退出
+        </el-button>
+      </template>
+    </el-result>
+    <el-result v-else icon="warning" title="无法确认退出状态" sub-title="请联系管理员确认会话状态。" />
+  </div>
+  <div v-else-if="loading" class="external-archive-state">
     <el-result icon="info" title="正在验证外部影像访问票据" sub-title="验证完成后将自动打开影像档案袋" />
   </div>
   <div v-else-if="recoverableError" class="external-archive-state">

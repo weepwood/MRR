@@ -252,6 +252,8 @@ proxy_set_header X-Forwarded-For $remote_addr;
 backend-repo/scripts/create-external-archive-ticket.py
 ```
 
+模拟器仅供隔离环境使用，使用合成标识和一次性测试凭据，避免真实密钥进入命令历史。指定明确病案范围，禁止身份证选择器。模拟器直接读取受控影像流，不跟随重定向。取得外部会话 Cookie 后，即使读取失败也会尝试注销。仅在连接异常、超时或 502、503、504 时使用独立 Cookie 容器再试一次，不重新申请或兑换票据。注销未确认时以失败退出。正式浏览器由用户手动重试。
+
 模拟 Ticket、Session、上下文、影像、下载和退出完整链路：
 
 ```text

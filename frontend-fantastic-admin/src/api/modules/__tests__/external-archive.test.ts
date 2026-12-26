@@ -4,8 +4,10 @@ import {
   downloadExternalArchive,
   exchangeExternalArchiveTicket,
   externalArchiveSession,
+  externalLogoutStatus,
   getExternalArchiveContext,
   getExternalArchiveImages,
+  logoutExternalArchive,
   setExternalArchiveSession,
 } from '../external-archive'
 
@@ -36,6 +38,41 @@ afterEach(() => {
 })
 
 describe('外部影像客户端请求契约', () => {
+  it('注销期间清空会话、合并重复点击，超时后可手动重试', async () => {
+    setExternalArchiveSession(synthetic)
+    transport.instance.post.mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce({ code: 200 })
+    const first = logoutExternalArchive()
+    expect(externalArchiveSession.value).toBeNull()
+    expect(externalLogoutStatus.value).toBe('pending')
+    await Promise.all([first, logoutExternalArchive()])
+    expect(externalLogoutStatus.value).toBe('failed')
+    expect(transport.instance.post).toHaveBeenCalledExactlyOnceWith('/api/v1/external/archive/logout', null, { timeout: 15000 })
+    await logoutExternalArchive()
+    expect(externalLogoutStatus.value).toBe('done')
+    expect(transport.instance.post).toHaveBeenCalledTimes(2)
+    expect(transport.instance.get).not.toHaveBeenCalled()
+  })
+
+  it('迟到的注销失败不能对新会话显示重试', async () => {
+    setExternalArchiveSession(synthetic)
+    transport.instance.post.mockRejectedValueOnce(new Error('timeout'))
+    const first = logoutExternalArchive()
+    setExternalArchiveSession(synthetic)
+    await first
+    expect(externalLogoutStatus.value).toBe('idle')
+    expect(externalArchiveSession.value).toEqual(synthetic)
+  })
+
+  it('旧注销请求的 401 不清除后来建立的会话', async () => {
+    setExternalArchiveSession(synthetic)
+    const config = { url: '/api/v1/external/archive/logout' }
+    await expect(onResponse({ config, data: { code: 401 } })).rejects.toThrow()
+    expect(externalArchiveSession.value).toEqual(synthetic)
+    const error = { config, response: { status: 401 } }
+    await expect(onFailure(error)).rejects.toBe(error)
+    expect(externalArchiveSession.value).toEqual(synthetic)
+  })
+
   it('使用独立凭据客户端，票据交换及上下文保留调用超时', () => {
     expect(clientConfiguration).toEqual(expect.objectContaining({ withCredentials: true, responseType: 'json' }))
     exchangeExternalArchiveTicket('synthetic-ticket', { timeout: 5000 })

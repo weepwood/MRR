@@ -1,0 +1,45 @@
+import { expect, test } from '@playwright/test'
+
+test('退出失败立即隐藏病案，只在用户确认后重试注销', async ({ page }) => {
+  const methods: string[] = []
+  let contexts = 0
+  await page.route('**/api/v1/external/archive/context**', (route) => {
+    contexts++
+    return route.fulfill({ json: { code: 200, data: {
+      clientId: 'synthetic',
+      externalUserId: 'test',
+      allowDownload: false,
+      expiresIn: 60,
+      cases: [{ bah: '00009301' }],
+    } } })
+  })
+  await page.route('**/api/v1/external/archive/images**', route => route.fulfill({ json: { code: 200, data: [] } }))
+  let releaseFailure!: () => void
+  const failure = new Promise<void>((resolve) => { releaseFailure = resolve })
+  await page.route('**/api/v1/external/archive/logout', async (route) => {
+    methods.push(route.request().method())
+    const status = methods.length === 1 ? 503 : 200
+    if (status === 503) { await failure }
+    return route.fulfill({ status, json: { code: status, message: 'synthetic-detail' } })
+  })
+  await page.goto('/archive?external=ticket&bah=00009301')
+  await page.getByRole('button', { name: '退出调阅' }).click({ timeout: 10000 })
+  await expect(page).toHaveURL(/\/archive\/external\?exit=1$/)
+  try {
+    await expect(page.getByText('正在退出外部调阅')).toBeVisible()
+    await expect(page.locator('.archive-page')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '重试退出' })).toHaveCount(0)
+  }
+  finally {
+    releaseFailure()
+  }
+  await expect(page.getByText('尚未确认退出')).toBeVisible()
+  await expect(page.locator('body')).not.toContainText(/00009301|synthetic-detail/)
+  expect(methods).toEqual(['POST'])
+  await page.getByRole('button', { name: '重试退出' }).click()
+  await expect(page.getByText('已退出外部调阅')).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('无法确认退出状态')).toBeVisible()
+  expect(methods).toEqual(['POST', 'POST'])
+  expect(contexts).toBe(1)
+})

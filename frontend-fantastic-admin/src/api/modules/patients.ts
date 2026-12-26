@@ -85,8 +85,8 @@ export interface PatientMultiRecordGroup {
 }
 
 /** POST /api/v1/patients/query — 关键词仅进入请求体 */
-export function getPatients(params: { page: number, size: number, keyword?: string }) {
-  return postRequest<PaginatedResult<PatientRecord>>('/api/v1/patients/query', params)
+export function getPatients(params: { page: number, size: number, keyword?: string }, signal?: AbortSignal) {
+  return postRequest<PaginatedResult<PatientRecord>>('/api/v1/patients/query', params, { signal })
 }
 
 /** PUT /api/v1/patients/{id} — 更新患者信息 */
@@ -102,8 +102,8 @@ export function getPatientAnalyticsSummary(year: number) {
 }
 
 /** GET /api/v1/patients/analytics/missing-idcard — 身份证号为空的病案 */
-export function getMissingIdCardPatients(params: { page: number, size: number }) {
-  return getRequest<PaginatedResult<PatientRecord>>('/api/v1/patients/analytics/missing-idcard', { params })
+export function getMissingIdCardPatients(params: { page: number, size: number }, signal?: AbortSignal) {
+  return getRequest<PaginatedResult<PatientRecord>>('/api/v1/patients/analytics/missing-idcard', { params, signal })
 }
 
 /** GET /api/v1/patients/analytics/multi-record-groups — 同一患者多病案分组 */
@@ -111,8 +111,8 @@ export function getPatientMultiRecordGroups(params: {
   page: number
   size: number
   includeSuspected: boolean
-}) {
-  return getRequest<PaginatedResult<PatientMultiRecordGroup>>('/api/v1/patients/analytics/multi-record-groups', { params })
+}, signal?: AbortSignal) {
+  return getRequest<PaginatedResult<PatientMultiRecordGroup>>('/api/v1/patients/analytics/multi-record-groups', { params, signal })
 }
 
 /** POST /api/v1/patients/import — 校验或正式导入患者文件 */

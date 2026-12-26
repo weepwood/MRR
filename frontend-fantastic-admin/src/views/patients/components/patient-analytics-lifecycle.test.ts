@@ -48,6 +48,28 @@ beforeEach(() => {
 afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()) })
 
 describe('患者统计请求归属', () => {
+  it('分组和缺失列表分别持有请求，卸载时同时终止', async () => {
+    const vm = await setup()
+    const a = deferred<ReturnType<typeof missing>>()
+    const b = deferred<ReturnType<typeof multi>>()
+    vi.mocked(getMissingIdCardPatients).mockReturnValueOnce(a.promise)
+    vi.mocked(getPatientMultiRecordGroups).mockReturnValueOnce(b.promise)
+    const requests = [vm.loadMissingRecords(), vm.loadMultiGroups()]
+    const left = vi.mocked(getMissingIdCardPatients).mock.lastCall?.[1]
+    const right = vi.mocked(getPatientMultiRecordGroups).mock.lastCall?.[1]
+    expect(left?.aborted).toBe(false)
+    expect(right?.aborted).toBe(false)
+    expect(left).not.toBe(right)
+    wrappers.pop()!.unmount()
+    expect(left?.aborted).toBe(true)
+    expect(right?.aborted).toBe(true)
+    a.resolve(missing(9))
+    b.resolve(multi('late'))
+    await Promise.all(requests)
+    expect(vm.missingRecords).toEqual([])
+    expect(vm.multiGroups).toEqual([])
+  })
+
   it('默认只取摘要，切换和刷新仅查询可见明细', async () => {
     await setup()
     const panel = wrappers.at(-1)!

@@ -75,10 +75,10 @@ const {
       editingPatient.value = undefined
     },
   },
-  fetchApi: async (params, { isCurrent }) => {
+  fetchApi: async (params, { isCurrent, signal }) => {
     if (isCurrent()) { error.value = '' }
     try {
-      const res = await getPatients({ page: params.page, size: params.size, ...(params.keyword.trim() && { keyword: params.keyword.trim() }) })
+      const res = await getPatients({ page: params.page, size: params.size, ...(params.keyword.trim() && { keyword: params.keyword.trim() }) }, signal)
       if (isCurrent()) { revealedIdCards.value.clear() }
       const payload = res.data
       return {

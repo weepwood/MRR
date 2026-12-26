@@ -56,7 +56,9 @@ describe('患者列表请求归属', () => {
     const old = deferred<Response>()
     vi.mocked(getPatients).mockReturnValueOnce(old.promise).mockResolvedValueOnce(response(3, 3))
     const first = vm.loadData()
+    const signal = vi.mocked(getPatients).mock.lastCall?.[1]
     vm.handlePageChange(3)
+    expect(signal?.aborted).toBe(true)
     await flushPromises()
     old.resolve(response(2))
     await first
@@ -85,7 +87,9 @@ describe('患者列表请求归属', () => {
     const pending = deferred<Response>()
     vi.mocked(getPatients).mockReturnValueOnce(pending.promise)
     const task = vm.loadData()
+    const signal = vi.mocked(getPatients).mock.lastCall?.[1]
     store.current.sessionEpoch++
+    expect(signal?.aborted).toBe(true)
     store.current.isSessionVerified = false
     await flushPromises()
     pending.resolve(response(9))

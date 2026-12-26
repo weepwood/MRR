@@ -1,0 +1,26 @@
+import { expect, it, vi } from 'vitest'
+import { getRequest, postRequest } from '@/api'
+import { getArchiveBoxGroups, getArchiveBoxRecords } from '../archive-boxes'
+import { getMissingIdCardPatients, getPatientMultiRecordGroups, getPatients } from '../patients'
+
+vi.mock('@/api', () => ({ getRequest: vi.fn(), postRequest: vi.fn(), default: {} }))
+
+it('五个分页入口将取消信号交给传输层，不混入查询参数或请求体', () => {
+  const { signal } = new AbortController()
+  const page = { page: 2, size: 20 }
+  getPatients({ ...page, keyword: 'synthetic' }, signal)
+  getMissingIdCardPatients(page, signal)
+  getPatientMultiRecordGroups({ ...page, includeSuspected: false }, signal)
+  getArchiveBoxRecords(page, signal)
+  getArchiveBoxGroups(page, signal)
+
+  expect(postRequest).toHaveBeenCalledExactlyOnceWith('/api/v1/patients/query', { page: 2, size: 20, keyword: 'synthetic' }, { signal })
+  expect(vi.mocked(getRequest).mock.calls).toEqual([
+    ['/api/v1/patients/analytics/missing-idcard', { params: { page: 2, size: 20 }, signal }],
+    ['/api/v1/patients/analytics/multi-record-groups', { params: { page: 2, size: 20, includeSuspected: false }, signal }],
+    ['/api/v1/archive-box-records', { params: { page: 2, size: 20 }, signal }],
+    ['/api/v1/archive-box-records/boxes', { params: { page: 2, size: 20 }, signal }],
+  ])
+  for (const [, config] of vi.mocked(getRequest).mock.calls) { expect(config?.signal).toBe(signal) }
+  expect(vi.mocked(postRequest).mock.calls[0][2]?.signal).toBe(signal)
+})

@@ -78,24 +78,41 @@ afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()) })
 describe('装箱操作归属', () => {
   it('首屏按 20 条请求，切换到 100 条后重置页码', async () => {
     const vm = await setup()
-    expect(getArchiveBoxRecords).toHaveBeenCalledWith(expect.objectContaining({ page: 1, size: 20 }))
+    expect(getArchiveBoxRecords).toHaveBeenCalledWith(expect.objectContaining({ page: 1, size: 20 }), expect.any(AbortSignal))
     vm.page = 3
     vi.mocked(getArchiveBoxRecords).mockResolvedValueOnce(result(1, 1, 100))
     await vm.changeRecordSize(100)
-    expect(getArchiveBoxRecords).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, size: 100 }))
+    expect(getArchiveBoxRecords).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, size: 100 }), expect.any(AbortSignal))
   })
   it('旧页结果不得覆盖新页及序号', async () => {
     const vm = await setup()
     const old = deferred<ReturnType<typeof result>>()
     vi.mocked(getArchiveBoxRecords).mockReturnValueOnce(old.promise).mockResolvedValueOnce(result(3, 3))
     const a = vm.loadRecords()
+    const signal = vi.mocked(getArchiveBoxRecords).mock.lastCall?.[1]
     vm.page = 3
     await vm.loadRecords()
+    expect(signal?.aborted).toBe(true)
     old.resolve(result(2))
     await a
     expect(vm.records).toEqual([record(3)])
     expect(vm.recordRowOffset).toBe(40)
   })
+  it('箱号分组在卸载时中止，迟到异常不进入错误态', async () => {
+    const vm = await setup()
+    const task = deferred<typeof groups>()
+    vi.mocked(getArchiveBoxGroups).mockReturnValueOnce(task.promise)
+    vm.handleViewChange('boxes')
+    await flushPromises()
+    const signal = vi.mocked(getArchiveBoxGroups).mock.lastCall?.[1]
+    expect(signal?.aborted).toBe(false)
+    wrappers.pop()!.unmount()
+    expect(signal?.aborted).toBe(true)
+    task.reject(new Error('late'))
+    await flushPromises()
+    expect(vm.error).toBe('')
+  })
+
   it('旧明细错误不影响当前箱号视图', async () => {
     const vm = await setup()
     const old = deferred<ReturnType<typeof result>>()

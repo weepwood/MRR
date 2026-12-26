@@ -72,7 +72,7 @@ const {
   defaultPageSize: 20,
   immediate: false,
   session: { ...session, onReset: () => { recordsError.value = '' } },
-  fetchApi: async (params, { isCurrent }) => {
+  fetchApi: async (params, { isCurrent, signal }) => {
     if (isCurrent()) { recordsError.value = '' }
     try {
       return await getArchiveBoxRecords({
@@ -85,7 +85,7 @@ const {
         ...(params.sjh.trim() && { sjh: params.sjh.trim() }),
         ...(params.boxNo.trim() && { boxNo: params.boxNo.trim() }),
         ...(params.status && { status: params.status }),
-      })
+      }, signal)
     }
     catch (cause: unknown) {
       if (isCurrent()) { recordsError.value = cause instanceof Error ? cause.message : '装箱明细加载失败' }
@@ -111,10 +111,10 @@ const {
   defaultPageSize: 100,
   immediate: false,
   session: { ...session, onReset: () => { boxesError.value = '' } },
-  fetchApi: async (params, { isCurrent }) => {
+  fetchApi: async (params, { isCurrent, signal }) => {
     if (isCurrent()) { boxesError.value = '' }
     try {
-      return await getArchiveBoxGroups({ page: params.page, size: params.size, ...(params.keyword.trim() && { keyword: params.keyword.trim() }) })
+      return await getArchiveBoxGroups({ page: params.page, size: params.size, ...(params.keyword.trim() && { keyword: params.keyword.trim() }) }, signal)
     }
     catch (cause: unknown) {
       if (isCurrent()) { boxesError.value = cause instanceof Error ? cause.message : '箱号汇总加载失败' }

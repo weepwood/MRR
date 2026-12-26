@@ -61,9 +61,9 @@ const {
   defaultPageSize: 10,
   immediate: false,
   session: { ...session, onReset: () => { missingError.value = '' } },
-  fetchApi: async (params, { isCurrent }) => {
+  fetchApi: async (params, { isCurrent, signal }) => {
     if (isCurrent()) { missingError.value = '' }
-    try { return await getMissingIdCardPatients(params) }
+    try { return await getMissingIdCardPatients(params, signal) }
     catch (error: unknown) {
       if (isCurrent()) { missingError.value = error instanceof Error ? error.message : '缺少身份证号病案加载失败' }
       return { list: [], total: 0, page: params.page, size: params.size }
@@ -88,9 +88,9 @@ const {
   defaultPageSize: 10,
   immediate: false,
   session: { ...session, onReset: () => { multiError.value = '' } },
-  fetchApi: async (params, { isCurrent }) => {
+  fetchApi: async (params, { isCurrent, signal }) => {
     if (isCurrent()) { multiError.value = '' }
-    try { return await getPatientMultiRecordGroups(params) }
+    try { return await getPatientMultiRecordGroups(params, signal) }
     catch (error: unknown) {
       if (isCurrent()) { multiError.value = error instanceof Error ? error.message : '多病案分组加载失败' }
       return { list: [], total: 0, page: params.page, size: params.size }

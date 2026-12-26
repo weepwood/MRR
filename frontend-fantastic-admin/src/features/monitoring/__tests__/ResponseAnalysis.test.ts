@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import ResponseAnalysisSection from '../index.vue'
+import { defineComponent, h, KeepAlive, nextTick, ref } from 'vue'
+import ResponseAnalysisSection from '../ResponseAnalysis.vue'
 
 const { getResponseMetricAnalysis } = vi.hoisted(() => ({
   getResponseMetricAnalysis: vi.fn(),
@@ -66,7 +67,7 @@ describe('responseAnalysisSection', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    expect(getResponseMetricAnalysis).toHaveBeenCalledWith(365)
+    expect(getResponseMetricAnalysis).toHaveBeenCalledWith(365, expect.any(AbortSignal))
     expect(wrapper.text()).toContain('120')
     expect(wrapper.text()).toContain('98.5%')
     expect(wrapper.text()).toContain('320.4 ms')
@@ -156,4 +157,30 @@ describe('responseAnalysisSection', () => {
 
     expect(wrapper.text()).toContain('响应分析数据加载失败')
   })
+})
+
+it('响应分析停用时取消读取，激活只恢复一次，迟到结果不覆盖新数据', async () => {
+  let resolve!: (value: unknown) => void
+  getResponseMetricAnalysis.mockReset()
+    .mockReturnValueOnce(new Promise((done) => { resolve = done }))
+    .mockResolvedValueOnce({ data: analysisData })
+  const visible = ref(true)
+  const wrapper = mount(defineComponent({
+    setup: () => () => h(KeepAlive, () => visible.value ? h(ResponseAnalysisSection) : null),
+  }), { global: { stubs: { 'ResponseTrendChart': true, 'el-table': true, 'el-table-column': true, 'el-button': true }, directives: { loading: () => {} } } })
+  try {
+    expect(getResponseMetricAnalysis).toHaveBeenCalledTimes(1)
+    const signal = getResponseMetricAnalysis.mock.calls[0][1]
+    visible.value = false
+    await nextTick()
+    expect(signal?.aborted).toBe(true)
+    visible.value = true
+    await flushPromises()
+    expect(getResponseMetricAnalysis).toHaveBeenCalledTimes(2)
+    resolve({ data: { ...analysisData, overview: { totalRequests: 999 } } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('120')
+    expect(wrapper.text()).not.toContain('999')
+  }
+  finally { wrapper.unmount() }
 })

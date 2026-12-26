@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ResponseMetricAnalysis } from '@/api/types'
 import { RefreshCw as Refresh } from 'lucide-vue-next'
-import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onActivated, onDeactivated, onMounted, onScopeDispose, ref } from 'vue'
 import { getResponseMetricAnalysis } from '@/api/modules/response-metrics'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
@@ -52,11 +52,17 @@ function errorRate(errorCount: number, requestCount: number) {
   return requestCount > 0 && Number.isFinite(errorCount) ? errorCount / requestCount * 100 : undefined
 }
 
+let pending: AbortController | undefined
+let active = false
+let interrupted = false
 async function loadData() {
-  if (loading.value) { return }
+  if (!active || pending) { return }
+  const request = new AbortController()
+  pending = request
   loading.value = true
   try {
-    const response = await getResponseMetricAnalysis(ANALYSIS_DAYS)
+    const response = await getResponseMetricAnalysis(ANALYSIS_DAYS, request.signal)
+    if (request.signal.aborted) { return }
     const data = response.data
     if (!data?.overview || !Array.isArray(data.trend) || !Array.isArray(data.slowEndpoints)) {
       throw new Error('响应分析数据不完整')
@@ -67,6 +73,7 @@ async function loadData() {
     hasLoaded.value = true
   }
   catch (exception) {
+    if (request.signal.aborted) { return }
     if (isSessionAccessDenied(exception)) {
       analysis.value = null
       refreshedAt.value = ''
@@ -75,11 +82,32 @@ async function loadData() {
     error.value = '响应分析数据加载失败'
   }
   finally {
-    loading.value = false
+    if (pending === request) {
+      pending = undefined
+      loading.value = false
+    }
   }
 }
 
-onMounted(loadData)
+function suspend() {
+  active = false
+  if (!pending) { return }
+  interrupted = true
+  pending.abort()
+  pending = undefined
+  loading.value = false
+}
+
+onMounted(() => { active = true; void loadData() })
+onDeactivated(suspend)
+onScopeDispose(suspend)
+onActivated(() => {
+  active = true
+  if (interrupted) {
+    interrupted = false
+    void loadData()
+  }
+})
 </script>
 
 <template>

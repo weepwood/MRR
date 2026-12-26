@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import MrrDialog from '@/components/MrrDialog/index.vue'
+import { formatIncidentRange, minuteLabel } from '@/features/monitoring/timeline'
 import { formatDurationSeconds as formatDuration } from '@/utils/display-format'
-import { formatIncidentRange, minuteLabel } from './timeline'
 import { usePublicStatus } from './use-public-status'
 
 defineOptions({ name: 'PublicSystemStatusPage' })

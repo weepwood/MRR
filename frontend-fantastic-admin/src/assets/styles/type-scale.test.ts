@@ -17,7 +17,7 @@ const GUARDED_FILES = [
   'components/charts/MrrRequestHeatmap.vue',
   'views/statistics-detail/ArchiveDetailContent.vue',
   'assets/styles/pages/statistics-detail-typography.css',
-  'views/settings/components/AppConfigPanel.vue',
+  'features/settings/AppConfigPanel.vue',
 ]
 
 function styleOf(file: string) {

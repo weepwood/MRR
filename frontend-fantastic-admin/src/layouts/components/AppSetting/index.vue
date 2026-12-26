@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import AppConfigPanel from '@/views/settings/components/AppConfigPanel.vue'
+import AppConfigPanel from '@/features/settings/AppConfigPanel.vue'
 
 defineOptions({
   name: 'AppSetting',

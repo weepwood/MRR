@@ -11,8 +11,9 @@ export function reportFrontendResponseMetrics(metrics: FrontendResponseMetric[])
 }
 
 /** GET /api/v1/response-metrics/analysis — 默认获取最近 365 天响应分析 */
-export function getResponseMetricAnalysis(days = 365) {
+export function getResponseMetricAnalysis(days = 365, signal?: AbortSignal) {
   return getRequest<ResponseMetricAnalysis>('/api/v1/response-metrics/analysis', {
     params: { days },
+    signal,
   })
 }

@@ -256,7 +256,7 @@ describe('chrome 86 color-mix 回退契约', () => {
   })
 
   it('导航模式示意图和影像分类选中态先有可用基线，再按能力增强', () => {
-    const settings = read('views/settings/components/AppConfigPanel.vue')
+    const settings = read('features/settings/AppConfigPanel.vue')
     expect(settings).toMatch(/\.mode::after\s*\{[^}]*background: var\(--el-color-primary\);[^}]*opacity: 0\.6;/)
     expect(settings).toMatch(/\.mode-container\s*\{[^}]*background: var\(--mrr-tone-primary-soft\);/)
     expect(settings).toMatch(/@supports \(color: color-mix\([^)]*\)\)\s*\{\s*\.mode-container\s*\{/)

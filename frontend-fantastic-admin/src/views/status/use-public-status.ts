@@ -13,9 +13,9 @@ import {
   getSystemStatusIncidents,
   getSystemStatusSummary,
 } from '@/api/modules/system-status'
+import { buildEventRows, buildTimeline, snapshotIncident, statusTime } from '@/features/monitoring/timeline'
 import useVisibleInterval from '@/utils/composables/useVisibleInterval'
 import { formatDurationSeconds as formatDuration } from '@/utils/display-format'
-import { buildEventRows, buildTimeline, snapshotIncident, statusTime } from './timeline'
 
 /** 公共状态页的数据读取、刷新节奏与日期筛选。 */
 export function usePublicStatus() {

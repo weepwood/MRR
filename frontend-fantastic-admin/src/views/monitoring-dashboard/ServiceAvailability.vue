@@ -5,8 +5,8 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { getSystemStatusIncidents, getSystemStatusSummary } from '@/api/modules/system-status'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
+import { snapshotIncident, statusTime } from '@/features/monitoring/timeline'
 import { formatDurationSeconds as formatDuration } from '@/utils/display-format'
-import { snapshotIncident, statusTime } from '../status/timeline'
 
 const HISTORY_DAYS = 90
 const section = ref<HTMLElement>()

@@ -13,6 +13,13 @@ class FrontendTestScopeTest(unittest.TestCase):
                 self.assertTrue(scope.frontend_changed)
                 self.assertTrue(scope.e2e_changed)
 
+    def test_workspace_modules_trigger_browser_tests(self):
+        for module in ("features/monitoring/MonitoringPanel.vue", "features/settings/AppConfigPanel.vue",
+                       "views/monitoring-dashboard/index.vue", "views/home/useDashboardData.ts",
+                       "views/data-relations/useRelationOverview.ts", "views/settings/composables/useUnifiedSettings.ts"):
+            with self.subTest(module=module):
+                self.assertTrue(classify_paths(["frontend-fantastic-admin/src/" + module]).e2e_changed)
+
     def test_storage_entry_and_shared_implementation_trigger_browser_tests(self):
         for module in ("features/storage/OssCapabilityDialog.vue", "views/oss-browser/index.vue",
                        "views/oss-migration/index.vue", "features/storage/OssFileExplorer.vue"):

@@ -19,6 +19,7 @@ import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrWorkspaceSwitch from '@/components/MrrWorkspaceSwitch/index.vue'
+import { useLatestQuery } from '@/composables/useLatestQuery'
 import { useListFilterCache } from '@/composables/useListFilterCache'
 import { compareArchiveTypeLabels } from '@/constants/archive-types'
 import { useUserStore } from '@/store/modules/user'
@@ -34,7 +35,6 @@ const { auth } = useAuth()
 const pageSessionEpoch = userStore.sessionEpoch
 const canRead = computed(() => userStore.sessionEpoch === pageSessionEpoch && userStore.isSessionVerified && auth('statistics:read'))
 let disposed = false
-let typeRequest: AbortController | undefined
 let exportRequestId = 0
 function isCurrentPage() { return !disposed && canRead.value }
 
@@ -53,7 +53,9 @@ interface StatisticsFilterParams {
   endDate?: string
 }
 
-const listLoading = ref(false)
+const typesQuery = useLatestQuery(isCurrentPage)
+const listQuery = useLatestQuery(isCurrentPage)
+const listLoading = listQuery.loading
 const listError = ref('')
 const exportLoading = ref(false)
 const typesFailed = ref(false)
@@ -106,7 +108,6 @@ watch([listSearchKeyword, listSearchType, listSearchDateRange, pageSize, tableSo
     sort: { ...tableSort.value },
   })
 }, { deep: true })
-let listRequest: AbortController | undefined
 const loadedFilters = ref<StatisticsFilterParams>()
 const canExportList = computed(() => {
   const loaded = loadedFilters.value
@@ -120,21 +121,13 @@ const canExportList = computed(() => {
 // 接口返回顺序不稳定，这里按名称排序并把「未扫描」压到最后。
 const typeOptions = computed(() => Array.from(new Set(archiveTypes.value)).sort(compareArchiveTypeLabels))
 
-async function loadTypes() {
-  if (!isCurrentPage()) { return }
-  typesFailed.value = false
-  typeRequest?.abort()
-  typeRequest = new AbortController()
-  const { signal } = typeRequest
-  try {
-    const { data } = await getTypeStatistics(signal)
-    if (isCurrentPage() && !signal.aborted) {
-      archiveTypes.value = (data ?? []).map(item => String(item.type || '').trim()).filter(Boolean)
-    }
-  }
-  catch {
-    if (isCurrentPage() && !signal.aborted) { typesFailed.value = true }
-  }
+function loadTypes() {
+  return typesQuery.run(({ signal }) => {
+    typesFailed.value = false
+    return getTypeStatistics(signal)
+  }, ({ data }) => {
+    archiveTypes.value = (data ?? []).map(item => String(item.type || '').trim()).filter(Boolean)
+  }, { onError: () => { typesFailed.value = true } })
 }
 
 const yearShortcuts = computed(() => {
@@ -167,28 +160,20 @@ function buildStatisticsFilters(): StatisticsFilterParams {
   return params
 }
 
-async function loadStatisticsList() {
-  if (!isCurrentPage()) { return }
-  listRequest?.abort()
-  listRequest = new AbortController()
-  const { signal } = listRequest
-  const current = () => isCurrentPage() && !signal.aborted
+function loadStatisticsList() {
   const filters = buildStatisticsFilters()
-  loadedFilters.value = undefined
-  listLoading.value = true
-  listError.value = ''
-  try {
+  return listQuery.run(({ signal }) => {
+    loadedFilters.value = undefined
+    listError.value = ''
     const { prop, order } = tableSort.value
-    const res = await getStatisticsList({
+    return getStatisticsList({
       page: currentPage.value,
       size: pageSize.value,
       sortBy: prop || 'date',
       sortOrder: getBackendSortOrder(order),
       ...filters,
     }, signal)
-    if (!current()) {
-      return
-    }
+  }, (res) => {
     const raw = res.data ?? { list: [], total: 0, page: 1, size: 20 }
     statisticsListData.value = {
       ...raw,
@@ -198,18 +183,12 @@ async function loadStatisticsList() {
         : [],
     }
     loadedFilters.value = filters
-  }
-  catch (error: unknown) {
-    if (current()) {
+  }, {
+    onError(error) {
       const message = error instanceof Error ? error.message : '未知错误'
       listError.value = `加载病案列表失败：${message}`
-    }
-  }
-  finally {
-    if (current()) {
-      listLoading.value = false
-    }
-  }
+    },
+  })
 }
 
 async function refreshAll() {
@@ -280,12 +259,11 @@ async function handleExportTable() {
 }
 
 function invalidateRequests() {
-  typeRequest?.abort()
+  typesQuery.cancel()
   archiveTypes.value = []
   typesFailed.value = false
-  listRequest?.abort()
+  listQuery.cancel()
   exportRequestId++
-  listLoading.value = false
   exportLoading.value = false
   loadedFilters.value = undefined
 }

@@ -23,6 +23,10 @@ type List = Awaited<ReturnType<typeof getStatisticsList>>
 const summary = (n: number) => ({ data: { total: { totalRecords: n, totalPages: n }, byType: [] } }) as Summary
 const list = (n: number) => ({ data: { list: [{ id: n }], total: 1, page: 1, size: 100 } }) as List
 interface State {
+  loadTypes: () => Promise<void>
+  archiveTypes: string[]
+  typesFailed: boolean
+  listError: string
   loadOverview: () => Promise<void>
   loadStatisticsList: () => Promise<void>
   handleExportTable: () => Promise<void>
@@ -194,4 +198,72 @@ describe('统计页请求归属', () => {
     expect(message.error).not.toHaveBeenCalled()
     expect(vm.exportLoading).toBe(false)
   })
+})
+
+it('概览部分失败立即取消同组在途请求，保留上次完整结果并允许重试', async () => {
+  const { vm } = await setup(Page)
+  const pending = deferred<Summary>()
+  vi.mocked(getStatisticsSummary).mockReturnValueOnce(pending.promise)
+  vi.mocked(getStatisticsDateSummary).mockRejectedValueOnce(new Error('synthetic-date'))
+  await vm.loadOverview()
+  const signal = vi.mocked(getStatisticsSummary).mock.lastCall?.[0]
+  expect(signal?.aborted).toBe(true)
+  expect(vm.overviewError).toContain('synthetic-date')
+  expect(vm.overviewLoading).toBe(false)
+  expect(vm.summaryData.total?.totalRecords).toBe(1)
+  vi.mocked(getStatisticsSummary).mockResolvedValueOnce(summary(3))
+  await vm.loadOverview()
+  pending.resolve(summary(8))
+  await flushPromises()
+  expect(vm.summaryData.total?.totalRecords).toBe(3)
+  expect(vm.overviewError).toBe('')
+})
+
+it('类型重试与明细请求独立，旧分组不能覆盖新结果或结束明细加载', async () => {
+  const { vm } = await setup()
+  type Types = Awaited<ReturnType<typeof getTypeStatistics>>
+  const stale = deferred<Types>()
+  const pending = deferred<List>()
+  vi.mocked(getStatisticsList).mockReturnValueOnce(pending.promise)
+  const rows = vm.loadStatisticsList()
+  const signal = vi.mocked(getStatisticsList).mock.lastCall?.[1]
+  vi.mocked(getTypeStatistics).mockReturnValueOnce(stale.promise).mockRejectedValueOnce(new Error('offline'))
+  const old = vm.loadTypes()
+  const previous = vi.mocked(getTypeStatistics).mock.lastCall?.[0]
+  await vm.loadTypes()
+  expect(previous?.aborted).toBe(true)
+  expect(vm.typesFailed).toBe(true)
+  vi.mocked(getTypeStatistics).mockResolvedValueOnce({ data: [{ type: 'current' }] } as Types)
+  await vm.loadTypes()
+  stale.resolve({ data: [{ type: 'obsolete' }] } as Types)
+  await old
+  expect(vm.archiveTypes).toEqual(['current'])
+  expect(vm.typesFailed).toBe(false)
+  expect(getStatisticsList).toHaveBeenCalledTimes(2)
+  expect(signal?.aborted).toBe(false)
+  expect(vm.listLoading).toBe(true)
+  pending.resolve(list(4))
+  await rows
+  expect(vm.statisticsListData.list).toEqual([{ id: 4 }])
+})
+
+it('卸载同时取消分组与明细，迟到响应和排队重试不再生效', async () => {
+  const { vm, wrapper } = await setup()
+  const rows = deferred<List>()
+  const types = deferred<Awaited<ReturnType<typeof getTypeStatistics>>>()
+  vi.mocked(getStatisticsList).mockReturnValueOnce(rows.promise)
+  vi.mocked(getTypeStatistics).mockReturnValueOnce(types.promise)
+  const inflight = [vm.loadTypes(), vm.loadStatisticsList()]
+  wrapper.unmount()
+  wrappers.pop()
+  expect(vi.mocked(getStatisticsList).mock.lastCall?.[1]?.aborted).toBe(true)
+  expect(vi.mocked(getTypeStatistics).mock.lastCall?.[0]?.aborted).toBe(true)
+  rows.resolve(list(8))
+  types.resolve({ data: [] })
+  await Promise.all(inflight)
+  await Promise.all([vm.loadTypes(), vm.loadStatisticsList()])
+  expect(getStatisticsList).toHaveBeenCalledTimes(2)
+  expect(getTypeStatistics).toHaveBeenCalledTimes(2)
+  expect(vm.statisticsListData.list).toEqual([{ id: 1 }])
+  expect(vm.listLoading).toBe(false)
 })

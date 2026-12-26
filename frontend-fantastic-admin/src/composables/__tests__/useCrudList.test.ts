@@ -1,5 +1,6 @@
+import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
-import { effectScope, ref } from 'vue'
+import { defineComponent, effectScope, h, KeepAlive, nextTick, ref } from 'vue'
 import { useCrudList } from '../useCrudList'
 
 function deferred<T>() {
@@ -302,4 +303,48 @@ describe('筛选重置', () => {
     }
     finally { scope.stop() }
   })
+})
+
+it('完成后的上下文不能再用于写回，即使尚未发起下一次查询', async () => {
+  const scope = effectScope()
+  const fetchApi = vi.fn().mockResolvedValueOnce(result('current')).mockRejectedValueOnce(new Error('retry'))
+  const state = scope.run(() => useCrudList({ fetchApi, defaultQuery: {}, immediate: false }))!
+  try {
+    await state.loadData()
+    expect(fetchApi.mock.calls[0][1].isCurrent()).toBe(false)
+    await expect(state.loadData()).rejects.toThrow('retry')
+    expect(fetchApi.mock.calls[1][1].isCurrent()).toBe(false)
+    expect(state.loading.value).toBe(false)
+  }
+  finally { scope.stop() }
+})
+
+it('keepAlive 停用时取消轮询且忽略排队刷新，恢复后仍只使用已提交快照', async () => {
+  const pending = deferred<ReturnType<typeof result>>()
+  const fetchApi = vi.fn().mockResolvedValueOnce(result('first')).mockReturnValueOnce(pending.promise).mockResolvedValue(result('next'))
+  const visible = ref(true)
+  const createList = () => useCrudList<string, { keyword: string }>({ fetchApi, defaultQuery: { keyword: 'saved' }, immediate: false })
+  let state!: ReturnType<typeof createList>
+  const child = defineComponent({ setup() { state = createList(); return () => h('div') } })
+  const host = mount({ setup: () => () => h(KeepAlive, null, { default: () => visible.value ? h(child) : null }) })
+  try {
+    await state.loadData()
+    state.query.keyword = 'draft'
+    const old = state.loadData({ silent: true })
+    visible.value = false
+    await nextTick()
+    expect(fetchApi.mock.calls[1][1].signal.aborted).toBe(true)
+    await state.loadData({ silent: true })
+    expect(fetchApi).toHaveBeenCalledTimes(2)
+    pending.resolve(result('late'))
+    await old
+    expect(state.list.value).toEqual(['first'])
+    visible.value = true
+    await nextTick()
+    await state.loadData({ silent: true })
+    expect(fetchApi.mock.lastCall?.[0].keyword).toBe('saved')
+    expect(state.list.value).toEqual(['next'])
+    expect(state.resultVersion.value).toBe(1)
+  }
+  finally { host.unmount() }
 })

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { MrrBarSeries, MrrLineSeries } from '@/types/chart'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   getStatisticsDateSummary,
   getStatisticsSummary,
@@ -10,6 +10,7 @@ import { MrrChartCard, MrrDualAxisChart } from '@/components/charts'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrWorkspaceSwitch from '@/components/MrrWorkspaceSwitch/index.vue'
+import { useLatestQuery } from '@/composables/useLatestQuery'
 import { useUserStore } from '@/store/modules/user'
 import useAuth from '@/utils/composables/useAuth'
 import { formatNumber } from '@/utils/display-format'
@@ -20,9 +21,8 @@ const userStore = useUserStore()
 const { auth } = useAuth()
 const pageSessionEpoch = userStore.sessionEpoch
 const canRead = computed(() => userStore.sessionEpoch === pageSessionEpoch && userStore.isSessionVerified && auth('statistics:read'))
-let disposed = false
-let overviewRequest: AbortController | undefined
-function isCurrentPage() { return !disposed && canRead.value }
+const overview = useLatestQuery(() => canRead.value)
+const overviewLoading = overview.loading
 
 interface SummaryData {
   total?: { totalRecords?: number, totalPages?: number }
@@ -38,7 +38,6 @@ interface DateStatItem {
 }
 
 const overviewError = ref('')
-const overviewLoading = ref(false)
 const summaryData = ref<SummaryData>({
   total: { totalRecords: undefined, totalPages: undefined },
   uniqueBAHCount: undefined,
@@ -119,47 +118,28 @@ function formatDate(dateStr?: string) {
   return dateStr.replace(/\//g, '-')
 }
 
-async function loadOverview() {
-  if (!isCurrentPage()) { return }
-  overviewRequest?.abort()
-  overviewRequest = new AbortController()
-  const { signal } = overviewRequest
-  const current = () => isCurrentPage() && !signal.aborted
-  overviewError.value = ''
-  overviewLoading.value = true
-  try {
-    const [summaryRes, dateRes] = await Promise.all([
-      getStatisticsSummary(signal),
-      getStatisticsDateSummary(signal),
-    ])
-    if (!current()) { return }
+function loadOverview() {
+  return overview.run(({ signal }) => {
+    overviewError.value = ''
+    return Promise.all([getStatisticsSummary(signal), getStatisticsDateSummary(signal)])
+  }, ([summaryRes, dateRes]) => {
     summaryData.value = summaryRes.data ?? { byType: [], total: {} }
     dateSummaryData.value = Array.isArray(dateRes.data) ? dateRes.data : []
-  }
-  catch (error: unknown) {
-    if (current()) {
+  }, {
+    onError(error) {
       const message = error instanceof Error ? error.message : '未知错误'
       overviewError.value = `加载统计概览失败：${message}`
-    }
-  }
-  finally {
-    if (current()) { overviewLoading.value = false }
-  }
-}
-
-function invalidateRequests() {
-  overviewRequest?.abort()
-  overviewLoading.value = false
-  overviewError.value = ''
+    },
+  })
 }
 
 watch(canRead, (allowed) => {
   if (allowed) { void loadOverview(); return }
-  invalidateRequests()
+  overview.cancel()
+  overviewError.value = ''
   summaryData.value = { total: {}, byType: [] }
   dateSummaryData.value = []
 }, { flush: 'sync' })
-onBeforeUnmount(() => { disposed = true; invalidateRequests() })
 onMounted(loadOverview)
 </script>
 

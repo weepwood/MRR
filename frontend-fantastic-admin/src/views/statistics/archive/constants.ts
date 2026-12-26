@@ -13,6 +13,17 @@ export const TYPE_OPTION_MAP = new Map<number, TypeOption>(
 
 export const MIN_BAH_LENGTH = 1
 
+// 缩略图和主预览使用同一查询状态，不把失败或筛选无结果描述成病案没有影像。
+export const ARCHIVE_EMPTY_COPY = {
+  idle: { preview: '暂无可预览影像', thumbnails: '等待查询' },
+  loading: { preview: '正在查询影像', thumbnails: '正在查询…' },
+  empty: { preview: '未查询到影像', thumbnails: '暂无缩略图' },
+  filtered: { preview: '当前类型暂无影像', thumbnails: '当前类型暂无缩略图' },
+  error: { preview: '查询未完成', thumbnails: '查询未完成，未加载缩略图' },
+} as const
+
+export type ArchiveEmptyKind = keyof typeof ARCHIVE_EMPTY_COPY
+
 export function getTypeLabel(type?: number | string | null, showCode = false): string {
   const label = type ? getMedicalRecordTypeLabel(type) : '未分类'
   return showCode ? label : label.replace(/^\d{2}-/, '')

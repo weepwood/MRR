@@ -390,6 +390,8 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
       }
 
       if (!images.value.length) {
+        // 外调及旧接口可能只返回空数组，只有校验通过的成功响应可以推断无匹配。
+        lookupReason.value ||= 'NO_MATCHING_IMAGES'
         errorMsg.value = '该病案暂未查询到影像'
       }
     }
@@ -398,7 +400,8 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
       const failed = err as { payload?: ApiResult, response?: { data?: ApiResult, headers?: Record<string, unknown> } }
       requestId.value = failed.payload?.meta?.requestId || failed.response?.data?.meta?.requestId || String(failed.response?.headers?.['x-request-id'] || '') || requestId.value
       loadedImageQuery.value = null
-      lookupReason.value = failed.payload?.meta?.reasonCode || failed.response?.data?.meta?.reasonCode || 'QUERY_FAILED'
+      const reason = failed.payload?.meta?.reasonCode || failed.response?.data?.meta?.reasonCode
+      lookupReason.value = reason && reason !== 'NO_MATCHING_IMAGES' ? reason : 'QUERY_FAILED'
       errorMsg.value = getRequestErrorMessage(err)
       images.value = []
       patientList.value = []

@@ -90,6 +90,8 @@ describe('archive query results', () => {
       archive.searchSjh.value = sjh
       await archive.loadImages()
       expect(query.mock.calls[0].slice(0, 2)).toEqual(sent)
+      if (outcome === 'empty') { expect(archive.lookupReason.value).toBe('NO_MATCHING_IMAGES') }
+      if (outcome === 'error') { expect(archive.lookupReason.value).toBe('QUERY_FAILED') }
       expect(access.history).toHaveBeenCalledExactlyOnceWith(outcome === 'hit'
         ? { bah, sjh: expected, imageCount: 1 }
         : { bah, sjh: expected, status: 'failure', failureReason: outcome === 'error' ? '查询失败' : '未查询到影像' }, null)

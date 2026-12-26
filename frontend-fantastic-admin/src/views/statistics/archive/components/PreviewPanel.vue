@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ArchiveFitMode } from '../composables/useArchiveLocalPreferences'
 import type { SelectionIntent } from '../composables/useSelection'
+import type { ArchiveEmptyKind } from '../constants'
 import type { GalleryImage } from '../types'
 import type { ImageShape } from '../utils/image-geometry'
 import type { ReaderViewportSession, ViewportNavigation } from '../utils/reader-viewport'
@@ -12,6 +13,7 @@ import { useContinuousPageTracking } from '../composables/useContinuousPageTrack
 import { useImageResourceWindow } from '../composables/useImageResourceWindow'
 import { usePreviewPreload } from '../composables/usePreviewPreload'
 import { useViewerImageShape } from '../composables/useViewerImageShape'
+import { ARCHIVE_EMPTY_COPY } from '../constants'
 import { classifyImage, isLongImage } from '../utils/image-geometry'
 import { focusReadingSurface } from '../utils/reader-focus'
 import { readReaderPreferences } from '../utils/reader-settings'
@@ -38,17 +40,16 @@ const props = withDefaults(defineProps<{
   loading?: boolean
   fitMode?: ArchiveFitMode
   previewScale?: number
-  emptyDescription?: string
-  emptyKind?: 'loading' | 'filtered' | 'empty' | 'error' | 'idle'
+  emptyKind?: ArchiveEmptyKind
   showTypeCode?: boolean
 }>(), {
+  emptyKind: 'idle',
   showTypeCode: false,
   savingType: false,
   showSelectionStatus: true,
   loading: false,
   fitMode: 'height',
   previewScale: 100,
-  emptyDescription: '请选择影像',
 })
 
 const emit = defineEmits<{
@@ -413,7 +414,7 @@ watch(() => props.previewList, (urls) => {
       </div>
     </template>
     <div v-else class="archive-preview-empty" :aria-busy="props.loading">
-      <AppEmpty v-if="!props.loading" :icon="props.emptyKind === 'error' ? 'i-lucide:circle-alert' : 'i-lucide:image-off'" :description="props.emptyDescription">
+      <AppEmpty v-if="!props.loading" :icon="props.emptyKind === 'error' ? 'i-lucide:circle-alert' : 'i-lucide:image-off'" :description="ARCHIVE_EMPTY_COPY[props.emptyKind].preview">
         <template v-if="props.emptyKind === 'empty' || props.emptyKind === 'filtered'" #illustration>
           <ArchiveEmptyIllustration />
         </template>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ArchiveLocalPreferences, ArchiveTypeDisplayMode } from './archive/composables/useArchiveLocalPreferences'
 import type { SelectionIntent } from './archive/composables/useSelection'
+import type { ArchiveEmptyKind } from './archive/constants'
 import type { GalleryImage, ViewMode } from './archive/types'
 import type { PrintPlan } from './archive/utils/print-document'
 import type { ReadingSettingsTab } from './archive/utils/reader-settings'
@@ -231,19 +232,12 @@ function exitExternalArchive() {
 }
 
 // Distinguish an empty successful response from transport/validation failures.
-const viewerEmptyKind = computed(() => {
-  if (loading.value || idCardLoading.value) { return 'loading' as const }
-  if (images.value.length) { return 'filtered' as const }
-  if (lookupReason.value === 'NO_MATCHING_IMAGES' || (!lookupReason.value && errorMsg.value === '该病案暂未查询到影像')) { return 'empty' as const }
-  return errorMsg.value ? 'error' as const : 'idle' as const
+const viewerEmptyKind = computed<ArchiveEmptyKind>(() => {
+  if (loading.value || idCardLoading.value) { return 'loading' }
+  if (images.value.length) { return 'filtered' }
+  if (lookupReason.value === 'NO_MATCHING_IMAGES') { return 'empty' }
+  return errorMsg.value ? 'error' : 'idle'
 })
-const viewerEmptyDescription = computed(() => ({
-  loading: '正在查询影像',
-  filtered: '当前类型暂无影像',
-  empty: '未查询到影像',
-  error: '查询未完成',
-  idle: '暂无可预览影像',
-}[viewerEmptyKind.value]))
 
 const downloadButtonLoading = computed(() =>
   downloading.value || downloadJobDownloading.value || downloadJobCancelling.value,
@@ -1288,7 +1282,10 @@ onUnmounted(() => {
             :query="submittedImageQuery"
             @retry="handleRefresh"
           />
-          <el-alert v-else-if="errorMsg" :title="errorMsg" type="error" show-icon />
+          <el-alert
+            v-else-if="errorMsg && (!showViewer || viewerEmptyKind !== 'empty')"
+            :title="errorMsg" :type="viewerEmptyKind === 'empty' ? 'info' : 'error'" show-icon
+          />
 
           <template v-if="images.length > 0">
             <TypeFilterBar
@@ -1427,7 +1424,6 @@ onUnmounted(() => {
           :fit-mode="archiveDisplaySettings.archiveFitMode"
           :show-type-code="archiveDisplaySettings.archiveShowTypeCode"
           :preview-scale="archiveDisplaySettings.archivePreviewScale"
-          :empty-description="viewerEmptyDescription"
           :empty-kind="viewerEmptyKind"
           @toggle="toggleCurrent"
           @save-type="handleSaveType"

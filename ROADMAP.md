@@ -15,6 +15,7 @@
 | P1 | [隐私 #137 与会话 #101](docs/engineering/privacy-session-20261222.md) | 本地回归完成，待复核部署配置、院内共享出口与终端，现场证据归 #350。 |
 | P1 | [角色编辑并发 #903](https://github.com/weepwood/MRR/issues/903) | #904 已实现版本校验。本地已补验授权保留、变更审计与冲突恢复。待 #350 核对院内调用方及多终端表现。 |
 | P1 | [功能审查与复现记录](docs/engineering/functional-review-20261214.md) | 已在本地修复分卷校验、打印状态、Mock 类型改写和迁移重复停止。已模拟阻塞上传，待 #350 核实真实存储长阻塞、告警投递和恢复。 |
+| P2 | [Mock 覆盖缺口](docs/engineering/frontend-storage-pilot.md#未通过项及范围) | 外调 logout 在 dev、pages 静态检查缺失，本地 Mock 返回 404。按外调契约单独修复。OSS 上传 v2 的动态注册需补静态识别，保留原门禁。 |
 | P2 | [侧栏展开回归 #893](docs/engineering/sidebar-login-menu-893.md) | 保留隔离测试，核对原 CI 失败与旧浏览器表现。 |
 | P2 | [打印工作台](docs/engineering/print-development-roadmap-20261129.md) | 关注有复现证据的交互缺陷，暂停新增图像算法和扫描缺陷研究。 |
 
@@ -24,7 +25,7 @@
 
 ## 最近交付
 
-- **2026-12-27 · P2 · [前端架构阶段 0](docs/engineering/frontend-storage-pilot.md)**　完成依赖清单、测试范围及构建和 Mock 浏览器基线。[ADR-0012](docs/adr/0012-frontend-feature-boundaries.md) 约束现有业务组件层。下一步迁移 OSS 两个组件并删除两条跨页例外。
+- **2026-12-27 · P2 · [前端架构阶段 0、1](docs/engineering/frontend-storage-pilot.md)**　[ADR-0012](docs/adr/0012-frontend-feature-boundaries.md) 落地，OSS 两页互引清零。19 项治理、160 项 Vitest、63 项 Playwright 检查及生产构建通过。全局 Mock 严格检查仍有基线缺口。阶段 2 未启动。
 
 - **2026-12-27 · P1 · [外部调阅一键检查与离线分析](deploy/windows/external-access-check.md)**　#715、#350。中文风险分级、整改和退役清单已完成合成回归，Windows 实机与院内签认待办。[验证记录](docs/engineering/external-retirement-20261226.md)
 

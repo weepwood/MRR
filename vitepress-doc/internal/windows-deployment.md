@@ -104,6 +104,10 @@ C:\MRR\logs\service\nginx-log-rotate.log
 - 默认保留 30 天、归档总量不超过 2 GB，可用 `-RetentionDays` 与 `-MaxArchiveBytes` 调整；
 - 运行记录写入 `logs\service\nginx-log-rotate.log`。
 
+**升级前核对日志配置。** 安装脚本仅补齐缺失文件。已有实例需在受控窗口备份并比对 `config/nginx/nginx.conf`、所有 include 和前置代理。合并新版固定路由分类、两种日志格式及 HTTP 层 `error_log ... emerg`，保留进程级 `warn`。使用服务实际的前缀和配置路径运行 `nginx -t`，通过后再按运维流程重载。不要用未替换变量的模板直接覆盖现场文件。
+
+上游断开时，常规 HTTP 错误详情会带上原始请求和来源页。新配置抑制这些详情，排查时按时间、路由类别、HTTP 和上游状态、耗时及可用的请求 ID 关联应用审计。紧急错误、来源地址、历史归档及采集副本仍需限制访问。只在隔离环境用合成路径、票据及来源页测试正常和故障流量，核对三份日志及轮转归档，禁止在生产临时开启详细请求日志。
+
 手动执行：
 
 ```powershell

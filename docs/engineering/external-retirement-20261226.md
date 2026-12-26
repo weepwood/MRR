@@ -37,3 +37,12 @@ API 省略 `/api/v1`。依据[权限矩阵](../backend/api-access-matrix.tsv)、
 - **信息科与各厂商** 核实 HIS、EMR、门户、旧客户端、定时任务、直连地址、版本、负责人、停用窗口及回退演练。核对例外开关、来源名单、真实代理跳数及各节点一致性。
 - **联调人员** 在隔离验收环境用合成记录验证真实浏览器和嵌入窗口的 Cookie 路径、HTTPS、SameSite、多标签与换人。503 后检查仍可重试，成功后检查清 Cookie、旧会话访问被拒及 SESSION_LOGOUT 审计。共享 Cookie 的其他窗口可能换会话，旧窗口不要继续重试。超时后先确认状态，未能确认时按仍可能有效处理。
 - **运维与审计** 按[部署说明](../../vitepress-doc/internal/windows-deployment.md)逐台比对生效配置。安装只补缺失文件。核查上级代理、采集器、错误日志、历史压缩档、访问权限和留存政策。合成验证正常、拒绝、维护、上游中断及超时，检查轮转后仍脱敏且可定位故障。不得直接清除历史审计。
+
+## 现场只读检查工具验收
+
+2026-12-27 · P1 · #715、#350 · 基线 7780fdb3 · [操作说明与字段口径](../../deploy/windows/external-access-check.md)
+
+- 独立 JDK 21 源文件随现有发布目录分发。默认读取标准路径及 PID 进程证据，显式选择 psql 后才查询本机开关。输出仅含固定分类、日期、状态及计数。未调整现有安装和轮转流程。未执行现场命令。
+- AI 自审了 Nginx 模板、WinSW 参数、DeveloperModeService、DeveloperApiAccessService、SearchController、SystemSettingMapper 和调用统计。修复了 Cookie 转发误报、HTTP 层重复 warn 漏报、非标准路径漏报和配置漂移时统计缺口未标记的问题。检查前后逐文件比较合成目录文件大小、修改时间和文件集合。
+- JDK 21 下设置 MRR_CHECK_PG16_BIN 为本机 PostgreSQL 16 bin 目录，运行 `python3 -m unittest scripts.tests.test_external_access_check scripts.tests.test_nginx_log_privacy scripts.tests.test_windows_bundled_nginx scripts.tests.test_windows_nginx_log_rotation`，33 项通过。包含独立临时 PostgreSQL 角色只读查询、本机 Nginx 故障测试、损坏归档、字段缺失、错误 PID、路径隔离和脱敏断言。便携包解压后在独立目录用合成安装目录生成 JSON，核对模板一致、旧入口 4xx 为 1、隐私命中为 0 及 SHA-256。
+- Windows 服务、PowerShell 5.1、进程参数可见性、现场环境覆盖、真实上级代理和重载状态待院内确认。缺失证据不能作为退役批准。停止使用时撤下独立工具，按院方制度保留报告。代码回滚可在干净开发分支 revert 本次独立提交。

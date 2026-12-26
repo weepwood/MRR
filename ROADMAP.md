@@ -24,6 +24,8 @@
 
 ## 最近交付
 
+- **2026-12-27 · P1 · [外部调阅现场只读检查](deploy/windows/external-access-check.md)**　#715、#350。本地工具及合成回归完成，Windows 实机和院内证据待核。[验证记录](docs/engineering/external-retirement-20261226.md)
+
 - **2026-12-26 · P1 · [外部调用入口和退役计划](docs/engineering/external-retirement-20261226.md)**　#715、#350。本地已修复注销重试、联调清理和代理故障日志。院内调用清点、真实会话与代理验证待办，尚未停用接口。
 
 - **2026-12-26 · P1 · [外部查询、授权和审计复核](docs/engineering/external-access-review-20261226.md)**　关联 #715、#350。补测加密查询拒绝、审计顺序、兼容模式及外部签发前置条件。保持旧 V2 未接入，Legacy 默认关闭，未变更原权限和审计策略。现场调用方迁移仍待验收。

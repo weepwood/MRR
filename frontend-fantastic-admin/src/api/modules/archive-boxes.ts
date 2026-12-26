@@ -69,8 +69,8 @@ export function getArchiveBoxRecordsByBox(boxNo: string) {
   return getRequest<ArchiveBoxRecord[]>(`/api/v1/archive-box-records/box/${encodeURIComponent(boxNo)}`)
 }
 
-export function getArchiveBoxSummary() {
-  return getRequest<ArchiveBoxSummary>('/api/v1/archive-box-records/summary')
+export function getArchiveBoxSummary(signal?: AbortSignal) {
+  return getRequest<ArchiveBoxSummary>('/api/v1/archive-box-records/summary', { signal })
 }
 
 export function getArchiveBoxGroups(params: { page: number, size: number, keyword?: string }, signal?: AbortSignal) {

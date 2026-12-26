@@ -95,9 +95,10 @@ export function updatePatient(id: number, payload: PatientUpdatePayload) {
 }
 
 /** GET /api/v1/patients/analytics/summary — 患者数据质量与年度统计 */
-export function getPatientAnalyticsSummary(year: number) {
+export function getPatientAnalyticsSummary(year: number, signal?: AbortSignal) {
   return getRequest<PatientAnalyticsSummary>('/api/v1/patients/analytics/summary', {
     params: { year },
+    signal,
   })
 }
 

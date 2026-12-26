@@ -3,6 +3,7 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, reactive } from 'vue'
 import { getMissingIdCardPatients, getPatientAnalyticsSummary, getPatientMultiRecordGroups } from '@/api/modules/patients'
+import AppError from '@/components/AppError/index.vue'
 import Panel from './PatientAnalyticsPanel.vue'
 
 const { store } = vi.hoisted(() => ({ store: { current: undefined as unknown as { sessionEpoch: number, isSessionVerified: boolean } } }))
@@ -107,12 +108,30 @@ describe('患者统计请求归属', () => {
       expect(vm.canOpenArchiveByBah(bah)).toBe(false)
     }
   })
+  it('摘要失败可单独重试，不重复加载可见明细', async () => {
+    const vm = await setup()
+    const panel = wrappers.at(-1)!
+    await panel.setProps({ activeTab: 'missing' })
+    await flushPromises()
+    expect(getMissingIdCardPatients).toHaveBeenCalledTimes(1)
+    vi.mocked(getPatientAnalyticsSummary).mockRejectedValueOnce(new Error('synthetic failure'))
+    await vm.loadSummary()
+    const retry = panel.getComponent(AppError)
+    expect(retry.props('message')).toBe('synthetic failure')
+    retry.vm.$emit('retry')
+    await flushPromises()
+    expect(vm.summary?.totalRecords).toBe(1)
+    expect(panel.findComponent(AppError).exists()).toBe(false)
+    expect(getMissingIdCardPatients).toHaveBeenCalledTimes(1)
+    expect(getPatientMultiRecordGroups).not.toHaveBeenCalled()
+  })
   it('摘要迟到结果不覆盖新刷新', async () => {
     const vm = await setup()
     const old = deferred<ReturnType<typeof summary>>()
     vi.mocked(getPatientAnalyticsSummary).mockReturnValueOnce(old.promise).mockResolvedValueOnce(summary(3))
     const a = vm.loadSummary()
     await vm.loadSummary()
+    expect(vi.mocked(getPatientAnalyticsSummary).mock.calls[1][1]?.aborted).toBe(true)
     old.resolve(summary(2))
     await a
     expect(vm.summary?.totalRecords).toBe(3)

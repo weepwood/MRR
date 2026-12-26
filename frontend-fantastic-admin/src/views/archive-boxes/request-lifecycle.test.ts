@@ -290,6 +290,8 @@ describe('装箱操作归属', () => {
     expect(vm.summary).toBeUndefined()
     expect(vm.summaryError).toBe('synthetic summary failure')
     await vm.loadSummary()
+    expect(getArchiveBoxRecords).toHaveBeenCalledTimes(1)
+    expect(getArchiveBoxGroups).not.toHaveBeenCalled()
     expect(vm.summaryError).toBe('')
     expect(vm.summary?.totalRecords).toBe(1)
     const a = deferred<Awaited<ReturnType<typeof getArchiveBoxSummary>>>()
@@ -299,6 +301,7 @@ describe('装箱操作归属', () => {
     const tasks = [vm.loadSummary(), vm.loadRecords()]
     store.current.sessionEpoch++
     store.current.isSessionVerified = false
+    expect(vi.mocked(getArchiveBoxSummary).mock.lastCall?.[0]?.aborted).toBe(true)
     a.resolve({ data: { totalRecords: 9, totalBoxes: 9, missingCount: 9, abnormalCount: 9 } })
     b.resolve(result(9))
     await Promise.all(tasks)

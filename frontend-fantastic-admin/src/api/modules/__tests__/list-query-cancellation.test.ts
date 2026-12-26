@@ -1,9 +1,11 @@
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { getRequest, postRequest } from '@/api'
-import { getArchiveBoxGroups, getArchiveBoxRecords } from '../archive-boxes'
-import { getMissingIdCardPatients, getPatientMultiRecordGroups, getPatients } from '../patients'
+import { getArchiveBoxGroups, getArchiveBoxRecords, getArchiveBoxSummary } from '../archive-boxes'
+import { getMissingIdCardPatients, getPatientAnalyticsSummary, getPatientMultiRecordGroups, getPatients } from '../patients'
 
 vi.mock('@/api', () => ({ getRequest: vi.fn(), postRequest: vi.fn(), default: {} }))
+
+beforeEach(() => { vi.clearAllMocks() })
 
 it('五个分页入口将取消信号交给传输层，不混入查询参数或请求体', () => {
   const { signal } = new AbortController()
@@ -23,4 +25,15 @@ it('五个分页入口将取消信号交给传输层，不混入查询参数或�
   ])
   for (const [, config] of vi.mocked(getRequest).mock.calls) { expect(config?.signal).toBe(signal) }
   expect(vi.mocked(postRequest).mock.calls[0][2]?.signal).toBe(signal)
+})
+
+it('两类摘要将相同的取消信号传递给请求层', () => {
+  const { signal } = new AbortController()
+  getPatientAnalyticsSummary(2026, signal)
+  getArchiveBoxSummary(signal)
+  expect(vi.mocked(getRequest).mock.calls).toEqual([
+    ['/api/v1/patients/analytics/summary', { params: { year: 2026 }, signal }],
+    ['/api/v1/archive-box-records/summary', { signal }],
+  ])
+  for (const [, config] of vi.mocked(getRequest).mock.calls) { expect(config?.signal).toBe(signal) }
 })

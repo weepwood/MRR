@@ -122,14 +122,25 @@ test('患者筛选只作用于患者列表，保留 Enter、重置和病案号',
 })
 
 test('患者汇总失败时，列表可见且指标不显示假零', async ({ page }) => {
-  await page.route('**/api/v1/patients/analytics/summary?**', route => route.fulfill({
+  let searches = 0
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/patients/query')) { searches++ }
+  })
+  const summary = '**/api/v1/patients/analytics/summary?**'
+  await page.route(summary, route => route.fulfill({
     status: 500,
     json: { code: 500, message: '合成测试：患者汇总暂不可用' },
   }))
   await page.goto('/patients')
-  await expect(page.locator('.analytics-panel .el-alert')).toBeVisible()
+  await expect(page.locator('.analytics-panel').getByRole('alert')).toBeVisible()
   await expect(page.getByText('患者数据行', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('cell', { name: '00004217', exact: true })).toBeVisible()
+  expect(searches).toBe(1)
+  await page.unroute(summary)
+  await page.getByRole('button', { name: '重试加载患者概况' }).click()
+  await expect(page.getByText('患者数据行', { exact: true })).toBeVisible()
+  await expect(page.locator('.analytics-panel').getByRole('alert')).toHaveCount(0)
+  expect(searches).toBe(1)
 })
 
 test('患者编辑保存期间锁定表单，成功后正常关闭', async ({ page }) => {

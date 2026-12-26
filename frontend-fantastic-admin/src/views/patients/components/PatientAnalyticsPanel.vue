@@ -4,7 +4,7 @@ import type {
   PatientMultiRecordGroup,
   PatientRecord,
 } from '@/api/modules/patients'
-import { computed, onMounted, onScopeDispose, ref, toRef, useId, watch } from 'vue'
+import { computed, onMounted, ref, toRef, useId, watch } from 'vue'
 import {
   getMissingIdCardPatients,
   getPatientAnalyticsSummary,
@@ -16,6 +16,7 @@ import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 
 import { useCrudList } from '@/composables/useCrudList'
+import { useLatestQuery } from '@/composables/useLatestQuery'
 import { useUserStore } from '@/store/modules/user'
 import useAuth from '@/utils/composables/useAuth'
 import { requiresSjhForBah, toMedicalRecordCodeSearchTerm } from '@/utils/medical-record-code'
@@ -35,7 +36,6 @@ const emit = defineEmits<{
 
 const currentYear = new Date().getFullYear()
 
-const summaryLoading = ref(false)
 const summaryError = ref('')
 const summary = ref<PatientAnalyticsSummary>()
 
@@ -123,39 +123,28 @@ function canOpenArchiveByBah(bah: unknown) {
   return /^[1-9]\d*$/.test(toMedicalRecordCodeSearchTerm(bah)) && !requiresSjhForBah(bah)
 }
 
-let summaryGeneration = 0
-let disposed = false
+const summaryQuery = useLatestQuery(allowed)
+const summaryLoading = summaryQuery.loading
 watch([session.key, allowed], () => {
-  summaryGeneration++
+  summaryQuery.cancel()
   summary.value = undefined
   summaryError.value = ''
-  summaryLoading.value = false
 }, { flush: 'sync' })
-onScopeDispose(() => {
-  disposed = true
-  summaryGeneration++
-  summaryLoading.value = false
-})
 
-async function loadSummary() {
-  if (disposed || !allowed()) { return }
-  const token = ++summaryGeneration
-  const isCurrent = () => !disposed && token === summaryGeneration && allowed()
-  summaryLoading.value = true
-  summaryError.value = ''
-  try {
-    const response = await getPatientAnalyticsSummary(currentYear)
-    if (isCurrent()) { summary.value = response.data }
-  }
-  catch (error: unknown) {
-    if (isCurrent()) {
-      summary.value = undefined
-      summaryError.value = error instanceof Error ? error.message : '患者统计加载失败'
-    }
-  }
-  finally {
-    if (isCurrent()) { summaryLoading.value = false }
-  }
+function loadSummary() {
+  return summaryQuery.run(
+    ({ signal }) => {
+      summaryError.value = ''
+      return getPatientAnalyticsSummary(currentYear, signal)
+    },
+    (response) => { summary.value = response.data },
+    {
+      onError(error) {
+        summary.value = undefined
+        summaryError.value = error instanceof Error ? error.message : '患者统计加载失败'
+      },
+    },
+  )
 }
 
 // 概览已包含两组总数，只有可见页签需要分页明细。
@@ -175,14 +164,7 @@ onMounted(() => {
 
 <template>
   <section class="analytics-panel">
-    <el-alert
-      v-if="summaryError"
-      :title="summaryError"
-      type="error"
-      show-icon
-      :closable="false"
-    />
-
+    <AppError v-if="summaryError" size="compact" :message="summaryError" retry-text="重试加载患者概况" @retry="loadSummary" />
     <AppLoading v-else-if="summaryLoading && !summary" type="stats" />
     <section v-if="summary" v-loading="summaryLoading" class="mrr-metric-grid mrr-metric-grid--four mrr-metric-grid--dense mrr-metric-grid--mobile-compact" aria-label="患者数据概况">
       <MrrMetricCard

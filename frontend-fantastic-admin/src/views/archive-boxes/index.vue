@@ -31,6 +31,7 @@ import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useCrudList } from '@/composables/useCrudList'
+import { useLatestQuery } from '@/composables/useLatestQuery'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
@@ -128,7 +129,7 @@ const boxKeyword = toRef(boxQuery, 'keyword')
 // 低频条件，因此不再渲染「高级筛选」。
 const loading = computed(() => activeView.value === 'records' ? recordsLoading.value : boxesLoading.value)
 const error = computed(() => activeView.value === 'records' ? recordsError.value : boxesError.value)
-let summaryGeneration = 0
+const summaryQuery = useLatestQuery(session.allowed)
 let disposed = false
 let operationGeneration = 0
 let editRequest = 0
@@ -250,21 +251,20 @@ function formatDateTime(value?: string) {
   return value.replace('T', ' ').slice(0, 19)
 }
 
-async function loadSummary() {
-  if (disposed || !canRead.value) { return }
-  const token = ++summaryGeneration
-  const current = () => !disposed && token === summaryGeneration && canRead.value
-  summaryError.value = ''
-  try {
-    const response = await getArchiveBoxSummary()
-    if (current()) { summary.value = response.data }
-  }
-  catch (cause: unknown) {
-    if (current()) {
-      summary.value = undefined
-      summaryError.value = cause instanceof Error ? cause.message : '装箱概况加载失败'
-    }
-  }
+function loadSummary() {
+  return summaryQuery.run(
+    ({ signal }) => {
+      summaryError.value = ''
+      return getArchiveBoxSummary(signal)
+    },
+    (response) => { summary.value = response.data },
+    {
+      onError(error) {
+        summary.value = undefined
+        summaryError.value = error instanceof Error ? error.message : '装箱概况加载失败'
+      },
+    },
+  )
 }
 
 async function refreshAll() {
@@ -465,7 +465,7 @@ function invalidateWrites() {
   resetForm()
 }
 watch([session.key, canRead], () => {
-  summaryGeneration++
+  summaryQuery.cancel()
   summary.value = undefined
   summaryError.value = ''
   invalidateWrites()
@@ -476,7 +476,6 @@ watch([session.key, canRead], ([, allowed]) => {
 })
 onScopeDispose(() => {
   disposed = true
-  summaryGeneration++
   invalidateWrites()
 })
 

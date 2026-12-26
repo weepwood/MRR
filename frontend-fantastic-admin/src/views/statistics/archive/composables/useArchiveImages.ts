@@ -379,14 +379,14 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
         if (firstImage) {
           addArchiveSearchHistory({
             bah: firstImage.bah || bah,
-            sjh: firstImage.sjh || sjh,
+            sjh: firstImage.sjh || requestSjh,
             imageCount: images.value.length,
           }, historySession)
         }
         else {
           addArchiveSearchHistory({
             bah,
-            sjh,
+            sjh: requestSjh,
             status: 'failure',
             failureReason: '未查询到影像',
           }, historySession)
@@ -410,7 +410,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
       if (!externalSession) {
         addArchiveSearchHistory({
           bah,
-          sjh,
+          sjh: requestSjh,
           status: 'failure',
           failureReason: '查询失败',
         }, historySession)

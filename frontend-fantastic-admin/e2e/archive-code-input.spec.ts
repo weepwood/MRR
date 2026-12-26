@@ -187,3 +187,17 @@ test('三种编号在默认侧栏宽度下完整显示，字号与徽标符合�
   expect(idCardX!.value).toBe('11010119900101123X')
   expect(idCardX!.textWidth).toBeLessThanOrEqual(idCardX!.clientWidth)
 })
+
+test('按低位病案号查询时历史请求不携带未使用的上架号', async ({ page }) => {
+  await mockArchivePage(page)
+  await page.goto('/archive')
+  await page.locator('input[name="archive-bah"]').fill('00009301')
+  await page.locator('input[name="archive-sjh"]').fill('00000902')
+  const image = page.waitForRequest('**/api/v1/img/search?**')
+  const history = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/api/v1/archive-search-history'))
+  await page.locator('.search-card').getByRole('button', { name: '查询', exact: true }).click()
+  const params = new URL((await image).url()).searchParams
+  expect(params.get('bah')).toBe('00009301')
+  expect(params.has('sjh')).toBe(false)
+  expect((await history).postDataJSON()).toMatchObject({ bah: '00009301', sjh: '', success: true, imageCount: 1 })
+})

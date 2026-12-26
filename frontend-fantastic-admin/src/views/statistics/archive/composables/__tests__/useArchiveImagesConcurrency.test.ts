@@ -69,6 +69,53 @@ describe('archive query results', () => {
     patient.mockResolvedValue({ data: [] })
   })
   afterEach(() => setArchiveAccessMode('internal'))
+  it.each([
+    { outcome: 'hit', bah: '321', sjh: '902', sent: ['321', undefined], returned: undefined, expected: '' },
+    { outcome: 'hit', bah: '321', sjh: '902', sent: ['321', undefined], returned: '00000321', expected: '00000321' },
+    { outcome: 'empty', bah: '321', sjh: '902', sent: ['321', undefined], expected: '' },
+    { outcome: 'error', bah: '321', sjh: '902', sent: ['321', undefined], expected: '' },
+    { outcome: 'empty', bah: '10000000', sjh: '00000241', sent: [undefined, '00000241'], expected: '00000241' },
+    { outcome: 'error', bah: '', sjh: '00000241', sent: [undefined, '00000241'], expected: '00000241' },
+  ])('历史只记影像返回或实际提交的上架号：$outcome / $bah / $expected', async ({ outcome, bah, sjh, sent, returned, expected }) => {
+    if (outcome === 'error') {
+      query.mockRejectedValueOnce(new Error('synthetic'))
+    }
+    else {
+      query.mockResolvedValueOnce({ data: outcome === 'hit' ? [{ id: 9, bah: '321', sjh: returned }] : [] })
+    }
+    const scope = effectScope()
+    try {
+      const archive = scope.run(() => useArchiveImages({ externalSession: ref(null) }))!
+      archive.searchBah.value = bah
+      archive.searchSjh.value = sjh
+      await archive.loadImages()
+      expect(query.mock.calls[0].slice(0, 2)).toEqual(sent)
+      expect(access.history).toHaveBeenCalledExactlyOnceWith(outcome === 'hit'
+        ? { bah, sjh: expected, imageCount: 1 }
+        : { bah, sjh: expected, status: 'failure', failureReason: outcome === 'error' ? '查询失败' : '未查询到影像' }, null)
+    }
+    finally { scope.stop() }
+  })
+
+  it('病案号达到一千万时缺少上架号不发请求也不记历史，补全后保留前导零', async () => {
+    const scope = effectScope()
+    try {
+      const archive = scope.run(() => useArchiveImages({ externalSession: ref(null) }))!
+      archive.searchBah.value = '10000000'
+      await archive.loadImages()
+      expect(archive.lookupReason.value).toBe('NEEDS_SJH')
+      expect(query).not.toHaveBeenCalled()
+      expect(access.history).not.toHaveBeenCalled()
+
+      archive.searchSjh.value = '00000241'
+      query.mockResolvedValueOnce({ data: [{ id: 10, bah: '10000000', sjh: '00000241' }] })
+      await archive.loadImages()
+      expect(query.mock.calls[0].slice(0, 2)).toEqual([undefined, '00000241'])
+      expect(access.history).toHaveBeenCalledExactlyOnceWith({ bah: '10000000', sjh: '00000241', imageCount: 1 }, null)
+    }
+    finally { scope.stop() }
+  })
+
   it('拒绝无编辑权和相同类型的写入，服务端拒绝时清空当前病案', async () => {
     query.mockResolvedValueOnce({ data: [{ id: 1, bah: '123', btype: 1 }] })
     const scope = effectScope()
@@ -287,6 +334,7 @@ describe('archive query results', () => {
       archive.searchSjh.value = '987'
       await archive.loadImages()
       expect(archive.images.value).toMatchObject([{ id: 2 }])
+      expect(access.history).not.toHaveBeenCalled()
     }
     finally { scope.stop() }
   })

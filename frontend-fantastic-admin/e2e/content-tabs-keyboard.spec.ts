@@ -12,6 +12,32 @@ for (const { path, selector } of [
   test(`${path} 内容页签首尾导航保留焦点及唯一选中状态`, async ({ page }) => {
     await isolateLocalVisualSettings(page)
     const errors = await trackResizeErrors(page)
+    if (path === '/oss-migration') {
+      await page.addInitScript(() => {
+        const sizes = new Map<Element, ResizeObserverSize>()
+        window.ResizeObserver = class extends ResizeObserver {
+          constructor(callback: ResizeObserverCallback) {
+            super((entries, observer) => {
+              for (const entry of entries) { sizes.set(entry.target, entry.borderBoxSize[0]) }
+              callback(entries, observer)
+            })
+          }
+        }
+        window.addEventListener('error', (event) => {
+          if (!event.message?.includes('ResizeObserver')) { return }
+          const changes: string[] = []
+          for (const [node, size] of sizes) {
+            if (!(node instanceof HTMLElement) || !node.isConnected || !size) { continue }
+            const { width, height } = node.getBoundingClientRect()
+            if (width !== size.inlineSize || height !== size.blockSize) {
+              changes.push(`${node.classList[0]} ${size.inlineSize}x${size.blockSize} -> ${width}x${height}`)
+            }
+          }
+          const diagnostic = window as typeof window & { recordResizeError: (message: string) => void }
+          diagnostic.recordResizeError(JSON.stringify([window.innerWidth, changes.slice(0, 20)]))
+        })
+      })
+    }
     await page.goto(path)
     await expect(page.locator(selector)).toHaveClass(/mrr-segmented-tabs/)
     const tablist = page.locator(selector).locator(':scope > .el-tabs__header').getByRole('tablist')

@@ -12,32 +12,6 @@ for (const { path, selector } of [
   test(`${path} 内容页签首尾导航保留焦点及唯一选中状态`, async ({ page }) => {
     await isolateLocalVisualSettings(page)
     const errors = await trackResizeErrors(page)
-    if (path === '/oss-migration') {
-      await page.addInitScript(() => {
-        const sizes = new Map<Element, ResizeObserverSize>()
-        window.ResizeObserver = class extends ResizeObserver {
-          constructor(callback: ResizeObserverCallback) {
-            super((entries, observer) => {
-              for (const entry of entries) { sizes.set(entry.target, entry.borderBoxSize[0]) }
-              callback(entries, observer)
-            })
-          }
-        }
-        window.addEventListener('error', (event) => {
-          if (!event.message?.includes('ResizeObserver')) { return }
-          const changes: string[] = []
-          for (const [node, size] of sizes) {
-            if (!(node instanceof HTMLElement) || !node.isConnected || !size) { continue }
-            const { width, height } = node.getBoundingClientRect()
-            if (width !== size.inlineSize || height !== size.blockSize) {
-              changes.push(`${node.classList[0]} ${size.inlineSize}x${size.blockSize} -> ${width}x${height}`)
-            }
-          }
-          const diagnostic = window as typeof window & { recordResizeError: (message: string) => void }
-          diagnostic.recordResizeError(JSON.stringify([window.innerWidth, changes.slice(0, 20)]))
-        })
-      })
-    }
     await page.goto(path)
     await expect(page.locator(selector)).toHaveClass(/mrr-segmented-tabs/)
     const tablist = page.locator(selector).locator(':scope > .el-tabs__header').getByRole('tablist')
@@ -81,3 +55,18 @@ for (const { path, selector } of [
     expect(errors).toEqual([])
   })
 }
+
+test('迁移记录长目录保持单行并可查看完整内容', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  const errors = await trackResizeErrors(page)
+  await page.goto('/oss-migration')
+  const card = page.locator('.workspace-card')
+  const folder = card.locator('tbody tr').first().locator('td').nth(5).locator('.cell')
+  await expect(folder).toBeVisible()
+  await expect.poll(() => folder.evaluate(el => el.scrollWidth > el.clientWidth && getComputedStyle(el).whiteSpace === 'nowrap')).toBe(true)
+  const directory = (await folder.textContent())?.trim() ?? ''
+  expect(directory.length).toBeGreaterThan(0)
+  await folder.hover()
+  await expect(page.getByRole('tooltip').filter({ hasText: directory })).toBeVisible()
+  expect(errors).toEqual([])
+})

@@ -334,6 +334,24 @@ describe('dataRelationWorkbenchPage', () => {
     wrapper.unmount()
   })
 
+  it('概览失败可单独重试，不重复拉取已成功的质量证据或执行检查', async () => {
+    apiMocks.getDataRelationOverview.mockRejectedValueOnce(new Error('unavailable'))
+    const wrapper = mountPage()
+    try {
+      await flushPromises()
+      const retry = wrapper.findAll('button').find(button => button.text() === '重试关联概览')
+      expect(retry).toBeDefined()
+      await retry!.trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain('98.75%')
+      expect(apiMocks.getDataRelationOverview).toHaveBeenCalledTimes(2)
+      expect(apiMocks.getDataQualitySummary).toHaveBeenCalledTimes(1)
+      expect(apiMocks.getDataQualityIssues).toHaveBeenCalledTimes(1)
+      expect(apiMocks.runDataQualityChecks).not.toHaveBeenCalled()
+    }
+    finally { wrapper.unmount() }
+  })
+
   it('loads overview and latest quality results without starting a new check', async () => {
     const wrapper = mountPage()
     await flushPromises()

@@ -2,10 +2,10 @@
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrWorkspaceSwitch from '@/components/MrrWorkspaceSwitch/index.vue'
+import OssCapabilityDialog from '@/features/storage/OssCapabilityDialog.vue'
 import OssFileExplorer from '@/features/storage/OssFileExplorer.vue'
 import { useMenuStore } from '@/store/modules/menu'
 import { isAdminUser } from '@/utils/session'
-import OssCapabilityDialog from './OssCapabilityDialog.vue'
 import OssCredentialDialog from './OssCredentialDialog.vue'
 
 defineOptions({ name: 'OssBrowserPage' })

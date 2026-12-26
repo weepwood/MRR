@@ -12,6 +12,5 @@
   "views/index.vue": ["views/home/DashboardWorkspace.vue"],
   "views/monitoring-dashboard/ServiceAvailability.vue": ["views/status/timeline"],
   "views/monitoring-dashboard/index.vue": ["views/monitoring/index.vue", "views/response-analysis/index.vue"],
-  "views/ocr-batches/index.vue": ["views/statistics/archive/components/ClassificationReview.vue"],
-  "views/oss-migration/index.vue": ["views/oss-browser/OssCapabilityDialog.vue"]
+  "views/ocr-batches/index.vue": ["views/statistics/archive/components/ClassificationReview.vue"]
 }

@@ -18,7 +18,8 @@ for (const palette of ['mrr', 'gr8r'] as const) {
       await expect(search).toBeFocused()
       await expect(page.locator('.el-overlay.mrr-vscode-search-overlay:visible')).toHaveCSS('background-color', 'rgba(15, 23, 42, 0.28)')
       await search.fill('yx')
-      const selected = dialog.locator('[data-index] > a.bg-accent').first()
+      const selected = dialog.locator('.mrr-nav-slider')
+      await expect(dialog.getByRole('option', { selected: true })).toHaveCount(1)
       await expect(selected).toBeVisible()
       const problems: string[] = []
       const paint = await selected.evaluate((el) => {
@@ -26,7 +27,7 @@ for (const palette of ['mrr', 'gr8r'] as const) {
         probe.style.backgroundColor = 'var(--mrr-tone-primary-soft)'
         probe.style.borderColor = 'var(--mrr-tone-primary-border)'
         el.append(probe)
-        const actual = getComputedStyle(el)
+        const actual = getComputedStyle(el, '::before')
         const target = getComputedStyle(probe)
         const result = { actual: actual.backgroundColor, expected: target.backgroundColor, border: actual.borderTopColor, expectedBorder: target.borderTopColor }
         probe.remove()
@@ -44,7 +45,7 @@ for (const palette of ['mrr', 'gr8r'] as const) {
           ctx.fillRect(0, 0, 1, 1)
           return [...ctx.getImageData(0, 0, 1, 1).data]
         }
-        const bg = read(getComputedStyle(el.closest('.mrr-vscode-search')!).backgroundColor)
+        const bg = read(getComputedStyle(el.closest('.mrr-nav-results')!).backgroundColor)
         const fg = read(getComputedStyle(el).color)
         const alpha = fg[3] / 255
         const lum = (rgb: number[]) => rgb.slice(0, 3).map(v => v / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0)

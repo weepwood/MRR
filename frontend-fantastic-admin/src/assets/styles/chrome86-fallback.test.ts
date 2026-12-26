@@ -183,7 +183,7 @@ describe('chrome 86 color-mix 回退契约', () => {
     expect([...css.matchAll(/--mrr-tone-primary-soft:\s*var\(--el-color-primary-light-9, #[a-f0-9]{6}\);/g)]).toHaveLength(2)
     expect([...css.matchAll(/--mrr-tone-primary-border:\s*var\(--el-color-primary-light-7, #[a-f0-9]{6}\);/g)]).toHaveLength(2)
     const search = read('assets/styles/components/glass-surface.css')
-    expect(search).toMatch(/\[data-index\] > a\.bg-accent \{[^}]*background-color: var\(--mrr-tone-primary-soft\);[^}]*border-color: var\(--mrr-tone-primary-border\);/)
+    expect(search).toMatch(/\.mrr-nav-slider::before \{[^}]*background-color: var\(--mrr-tone-primary-soft\);[^}]*border-color: var\(--mrr-tone-primary-border\);/)
   })
 
   it('旧浏览器导航及焦点环复用运行时主色色阶', () => {

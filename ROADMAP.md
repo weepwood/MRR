@@ -24,6 +24,8 @@
 
 ## 最近交付
 
+- **2026-12-26 · P2 · 分层导航搜索与拼音匹配**　顶栏和展厅复用[导航搜索](frontend-fantastic-admin/src/layouts/components/Topbar/Toolbar/NavSearch/search.vue)。输入卡和选中底板均为 46px，去掉列表标题与快捷键栏。先复现 `da` 漏搜，再验证词中首字母、全拼、汉字拼音混输和「影视档案袋」别名。仍只搜索授权菜单和已准入的旧入口。展厅仅预览。[专项测试](frontend-fantastic-admin/e2e/nav-search.spec.ts)覆盖输入法、键盘、拒绝路径、空态和焦点恢复。Chromium Mock 44 项、样式单测 119 项、类型与变更文件 lint 通过。AI 自审，未实测 Chrome 86 或院内终端。可独立回退本次提交。
+
 - **2026-12-26 · P2 · 深色层级与暖色表单**　提亮经典和暖色深色表面，统一展厅浮层、导航与表格层次。暖色亮屏输入框三边改用浅暖灰，底边保留 3:1 定位线。按[设计规范](frontend-fantastic-admin/DESIGN.md)补测[文字对比度](frontend-fantastic-admin/e2e/text-token-contrast.spec.ts)，经典深色错误提示在三种表面上最低值由 2.48:1 提至 4.85:1。Chromium Mock 80 项、单测 166 项、类型与变更文件 lint 通过。AI 自审，未穷举所有页面或实测 Chrome 86 与现场终端。可独立回退本次提交。
 
 - **2026-12-26 · P2 · 前端双向切换动效**　扫描 232 个 Vue 文件及相关样式与脚本。展厅与业务页共用[切换曲线及分档时长](frontend-fantastic-admin/DESIGN.md)，修复分段底板约 7.6px 回弹及快速切换主题时的取消异常。[专项回归](frontend-fantastic-admin/e2e/switch-motion.spec.ts)覆盖导航、开关、档案袋、减少动态效果和浏览器降级。Chromium Mock 91 项、单测 122 项、类型及变更文件 lint 通过。未逐页穷举或实测 Chrome 86。可独立回退本次提交。

@@ -12,33 +12,51 @@ body .mrr-vscode-glass {
 }
 
 /* Modal mask paint is owned by element-plus/overlay-shells.css. */
-body .mrr-vscode-search {
-  background-color: var(--mrr-popover);
-  border-color: var(--mrr-border);
-  box-shadow: var(--mrr-shadow-lg);
-}
-
 body .mrr-vscode-glass .el-dialog__header,
 body .mrr-vscode-glass .el-dialog__footer {
   background-color: transparent;
 }
 
-body .mrr-vscode-search {
-  outline: 1px solid rgb(15 23 42 / 4%);
-  outline-offset: -4px;
-  border-radius: var(--mrr-radius-dialog);
+.mrr-nav-search-field,
+.mrr-nav-results {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  color: var(--mrr-foreground);
+  background: var(--mrr-popover);
+  border: 1px solid var(--mrr-border);
+  border-radius: var(--nav-radius);
 }
 
-body .mrr-vscode-search > :first-child,
-body .mrr-vscode-search > :last-child {
+.mrr-nav-search-field {
+  gap: 12px;
+  align-items: center;
+  height: calc(var(--nav-row) - 2px);
+  padding: 0 16px;
+  color: var(--mrr-muted-foreground);
+  box-shadow: var(--mrr-shadow-xs);
+}
+
+.mrr-nav-search-field:focus-within {
+  color: var(--mrr-tone-primary-ink);
+  border-color: var(--mrr-tone-primary-border);
+}
+
+body .mrr-vscode-search .mrr-nav-search-input {
+  flex: 1;
+  min-width: 0;
+}
+
+body .mrr-vscode-search .mrr-nav-search-input .el-input__wrapper {
+  height: 100%;
+  padding: 0;
   background: transparent;
+  box-shadow: none;
 }
 
 body .mrr-vscode-search input {
-  min-width: 0;
   font-size: 15px;
   font-weight: 500;
-  letter-spacing: 0.01em;
 }
 
 body .mrr-vscode-search input::placeholder {
@@ -46,48 +64,145 @@ body .mrr-vscode-search input::placeholder {
   opacity: 1;
 }
 
-body .mrr-vscode-search [data-index] {
-  padding: 2px 16px;
-  cursor: pointer;
-}
-
-body .mrr-vscode-search [data-index] > a {
-  min-height: 48px;
-  border-color: transparent;
-  border-radius: var(--mrr-radius-md);
-  transition: background-color var(--mrr-motion-feedback) var(--mrr-ease-out), border-color var(--mrr-motion-feedback) var(--mrr-ease-out);
-}
-
-body .mrr-vscode-search [data-index]:hover > a {
-  background-color: var(--mrr-tone-primary-soft);
-  border-color: var(--mrr-tone-primary-border);
-}
-
-body .mrr-vscode-search [data-index] > a.bg-accent {
+.mrr-nav-count {
+  min-width: 22px;
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
   color: var(--mrr-foreground);
+  text-align: center;
+  background: var(--mrr-muted);
+  border: 1px solid var(--mrr-border);
+  border-radius: 12px;
+}
+
+.mrr-nav-results {
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.mrr-nav-results .mrr-nav-scroll {
+  flex: none;
+  height: min(calc(5 * var(--nav-row)), calc(90vh - 104px));
+  margin: 7px 4px 7px 8px;
+}
+
+.mrr-nav-list {
+  position: relative;
+  margin-right: 4px;
+}
+
+.mrr-nav-slider {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--nav-row);
+  pointer-events: none;
+  transition: transform var(--mrr-motion-move) var(--mrr-ease-switch);
+}
+
+.mrr-nav-slider::before {
+  position: absolute;
+  inset: 1px 0;
+  content: "";
   background-color: var(--mrr-tone-primary-soft);
+  border: 1px solid;
   border-color: var(--mrr-tone-primary-border);
+  border-radius: var(--mrr-radius-md);
 }
 
-body .mrr-vscode-search [data-index] > a > div:last-child {
-  border-color: var(--mrr-border);
-}
-
-:root.dark body .mrr-vscode-search {
-  outline-color: rgb(255 255 255 / 5%);
-}
-
-@media (max-width: 640px) {
-  body .mrr-vscode-search {
-    border-radius: var(--mrr-radius-card);
-  }
-}
-
-/* Navigation search is a compound, borderless field inside the dialog header.
- * Element Plus owns focus and input behavior; the shell owns its outer surface. */
-body .mrr-vscode-search .mrr-nav-search-input .el-input__wrapper {
-  height: 100%;
-  padding: 0 0 0 16px;
+.mrr-nav-list [data-index] > a {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  height: var(--nav-row);
+  padding: 0 12px;
+  color: var(--mrr-foreground);
+  cursor: pointer;
   background: transparent;
-  box-shadow: none;
+}
+
+.mrr-nav-icon {
+  display: grid;
+  flex: 0 0 30px;
+  place-items: center;
+  height: 30px;
+  color: var(--mrr-muted-foreground);
+  background: var(--mrr-card);
+  border: 1px solid var(--mrr-border);
+  border-radius: var(--mrr-radius-md);
+  box-shadow: var(--mrr-shadow-xs);
+  transition: color var(--mrr-motion-feedback) var(--mrr-ease-out);
+}
+
+.mrr-nav-title,
+.mrr-nav-hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mrr-nav-title {
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.mrr-nav-title mark,
+.mrr-nav-list .bg-accent .mrr-nav-icon {
+  font-weight: 600;
+  color: var(--mrr-tone-primary-ink);
+}
+
+.mrr-nav-title mark {
+  background: transparent;
+}
+
+.mrr-nav-hint {
+  max-width: 40%;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--mrr-muted-foreground);
+}
+
+.mrr-nav-return {
+  visibility: hidden;
+  flex: none;
+  color: var(--mrr-tone-primary-ink);
+}
+
+.mrr-nav-list [aria-selected="true"] .mrr-nav-return {
+  visibility: visible;
+}
+
+.mrr-nav-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+  padding: 32px 0;
+  font-size: 13px;
+  color: var(--mrr-muted-foreground);
+}
+
+.mrr-nav-empty strong {
+  color: var(--mrr-foreground);
+}
+
+@media (max-width: 540px) {
+  .mrr-nav-search-field {
+    gap: 6px;
+    padding: 0 10px;
+  }
+
+  body .mrr-vscode-search input::placeholder {
+    font-size: 13px;
+  }
+
+  .mrr-nav-list [data-index] > a {
+    gap: 8px;
+    padding: 0 8px;
+  }
 }

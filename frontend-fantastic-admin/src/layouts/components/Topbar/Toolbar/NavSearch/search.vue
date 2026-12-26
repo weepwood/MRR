@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import type { ElInput } from 'element-plus'
 import type { Menu } from '@/types/global'
-import { pinyin } from 'pinyin-pro'
-import Breadcrumb from '@/layouts/components/Breadcrumb/index.vue'
-import BreadcrumbItem from '@/layouts/components/Breadcrumb/item.vue'
+import { match } from 'pinyin-pro'
 import { workspaces } from '@/store/menu-workspaces'
 import { resolveRoutePath } from '@/utils'
 
@@ -11,17 +9,23 @@ defineOptions({
   name: 'NavSearchModal',
 })
 
+const props = defineProps<{ preview?: boolean }>()
+
+const emit = defineEmits<{ previewSelect: [title: string], closed: [] }>()
+
 const isShow = defineModel<boolean>({
   default: false,
 })
 
+const listId = useId()
 const router = useRouter()
 const settingsStore = useSettingsStore()
 const routeStore = useRouteStore()
 const menuStore = useMenuStore()
 
-interface listTypes {
+interface SearchItem {
   path: string
+  group?: string
   icon?: string
   title?: string | (() => string)
   link?: string
@@ -29,33 +33,35 @@ interface listTypes {
 
 const searchInput = ref('')
 const searchInputRef = useTemplateRef<InstanceType<typeof ElInput>>('searchInputRef')
-const sourceList = ref<listTypes[]>([])
-const actived = ref(0)
+const sourceList = ref<SearchItem[]>([])
+const activeIndex = ref(0)
 
 const searchResultRef = useTemplateRef('searchResultRef')
 const searchResultItemRef = useTemplateRef<HTMLElement[]>('searchResultItemRef')
 
-function getResultTitle(item: listTypes) {
+function getResultTitle(item: SearchItem) {
   return (typeof item.title === 'function' ? item.title() : item.title) ?? '[ 无标题 ]'
 }
 
-function getResultBreadcrumbs(item: listTypes) {
-  const title = getResultTitle(item)
-  return routeStore.getRouteMatchedByPath(item.path).filter((route) => {
-    const breadcrumbTitle = typeof route.meta?.title === 'function' ? route.meta.title() : route.meta?.title
-    return (breadcrumbTitle ?? '[ 无标题 ]') !== title
-  })
+// 先用首字母定位连续词组，避免 da 只高亮「档」的前两个拼音字母。
+function matchLabel(label: string, keyword: string) {
+  const text = label.toLowerCase()
+  const start = text.indexOf(keyword)
+  if (start >= 0) {
+    return { start, end: start + keyword.length, score: text === keyword ? 8 : start === 0 ? 7 : 6 }
+  }
+  if (!/[a-z]/.test(keyword) || keyword.length > 256) { return }
+  const initials = match(label, keyword, { continuous: true, precision: 'first', lastPrecision: 'first' })
+  const positions = initials ?? match(label, keyword, { continuous: true, precision: 'start', lastPrecision: 'start' })
+  if (!positions?.length) { return }
+  // 同一档内前缀优先，首字母词组排在单字拼音片段之前。
+  const score = (initials ? 4 : 2) + (positions[0] === 0 ? 1 : 0)
+  return { start: positions[0], end: positions[positions.length - 1] + 1, score }
 }
 
-function getTitleInitials(title: string) {
-  return pinyin(title, { pattern: 'first', toneType: 'none', type: 'array' })
-    .join('')
-    .replace(/\s+/g, '')
-    .toLowerCase()
-}
-
-const titleInitials = computed(() => new Map(sourceList.value.map(item => [item, getTitleInitials(getResultTitle(item))])))
-const aliasesByPath = new Map<string, readonly string[]>()
+const aliasesByPath = new Map<string, readonly string[]>([
+  ['/archive/embed', ['影视档案袋']],
+])
 for (const workspace of Object.values(workspaces)) {
   for (const view of workspace.views) {
     if ('searchAliases' in view && Array.isArray(view.searchAliases)) {
@@ -63,49 +69,42 @@ for (const workspace of Object.values(workspaces)) {
     }
   }
 }
-const workspaceSearchTerms = computed(() => new Map(Object.values(menuStore.workspacePaths).flat().map((path) => {
-  const title = routeStore.getRouteMatchedByPath(path).at(-1)?.meta?.title
-  const aliases = aliasesByPath.get(path) ?? []
-  const labels = [...aliases, (typeof title === 'function' ? title() : title) ?? '']
-  return [path, {
-    aliases: aliases.map(alias => alias.toLowerCase()),
-    initials: labels.map(getTitleInitials),
-  }]
-})))
-
-function routeMatches(path: string, keyword: string) {
-  return path.toLowerCase().includes(keyword) || routeStore.getRouteMatchedByPath(path).some((route) => {
-    const title = typeof route.meta?.title === 'function' ? route.meta.title() : route.meta?.title
-    return title?.toLowerCase().includes(keyword) ?? false
+// 只从当前菜单及其授权投影建立索引，保留合并前各入口的真实目标。
+const entries = computed(() => sourceList.value.map((item) => {
+  const title = getResultTitle(item)
+  const paths = new Set([item.path, ...(menuStore.workspacePaths[item.path] ?? [])])
+  const targets = Array.from(paths, (path) => {
+    const labels = routeStore.getRouteMatchedByPath(path).flatMap((route) => {
+      const name = typeof route.meta?.title === 'function' ? route.meta.title() : route.meta?.title
+      return name && name !== title ? [name] : []
+    })
+    return { path, labels, aliases: aliasesByPath.get(path) ?? [] }
   })
-}
+  return { item, title, targets, group: item.group || targets[0].labels.join(' / ') }
+}))
 
-const resultList = computed(() => {
-  const keyword = searchInput.value.trim().toLowerCase()
-  if (!keyword) {
-    return sourceList.value
-  }
+const results = computed(() => {
+  const keyword = searchInput.value.toLowerCase().replace(/\s+/g, '')
+  return entries.value.flatMap(({ item, title, targets, group }) => {
+    const base = { item, title, start: -1, end: 0, score: 0, hint: group }
+    if (!keyword) { return [base] }
+    const hit = matchLabel(title, keyword)
+    if (hit) { return [{ ...base, ...hit }] }
 
-  const initials = /^[a-z]+$/.test(keyword) ? keyword : ''
-
-  function matchesPath(path: string) {
-    const terms = workspaceSearchTerms.value.get(path)
-    return routeMatches(path, keyword)
-      || Boolean(terms?.aliases.some(alias => alias.includes(keyword)))
-      || Boolean(initials && terms?.initials.some(label => label.startsWith(initials)))
-  }
-
-  return sourceList.value.flatMap((item) => {
-    if (getResultTitle(item).toLowerCase().includes(keyword) || matchesPath(item.path)
-      || (initials && titleInitials.value.get(item)?.startsWith(initials))) {
-      return [item]
+    for (const { path, aliases, labels } of targets) {
+      const alias = aliases.find(name => matchLabel(name, keyword))
+      const label = labels.find(name => matchLabel(name, keyword))
+      const hint = alias ? `别名 · ${alias}` : label || (path.toLowerCase().includes(keyword) ? path : '')
+      if (hint) { return [{ ...base, item: { ...item, path }, hint, score: alias || label ? 1 : 0 }] }
     }
-
-    // 旧标题或 URL 可以直接打开同组页面，但只搜索菜单投影中已获准的成员。
-    const match = menuStore.workspacePaths[item.path]?.find(path => path !== item.path && matchesPath(path))
-    return match ? [{ ...item, path: match }] : []
-  })
+    return []
+  }).sort((a, b) => b.score - a.score)
 })
+
+function clearSearch() {
+  searchInput.value = ''
+  searchInputRef.value?.focus()
+}
 
 watch(isShow, (show) => {
   if (!show) {
@@ -113,11 +112,11 @@ watch(isShow, (show) => {
   }
 
   searchInput.value = ''
-  actived.value = 0
+  activeIndex.value = 0
 }, { immediate: true })
-watch(() => resultList.value, () => {
-  actived.value = 0
-  handleScroll()
+watch(results, () => {
+  activeIndex.value = 0
+  void nextTick(handleScroll)
 })
 
 watch(() => menuStore.allMenus, initSourceList, { immediate: true })
@@ -125,7 +124,7 @@ watch(() => menuStore.allMenus, initSourceList, { immediate: true })
 function initSourceList() {
   sourceList.value = []
   menuStore.allMenus.forEach((item) => {
-    getSourceList(item.children)
+    getSourceList(item.children, undefined, undefined, item.meta?.title)
   })
 }
 
@@ -136,14 +135,16 @@ function hasChildren(item: Menu.recordRaw) {
   }
   return flag
 }
-function getSourceList(arr: Menu.recordRaw[], basePath?: string, icon?: string) {
+function getSourceList(arr: Menu.recordRaw[], basePath?: string, icon?: string, parent?: SearchItem['title']) {
+  const group = typeof parent === 'function' ? parent() : parent
   arr.forEach((item) => {
     if (item.meta?.menu !== false) {
       if (item.children && hasChildren(item)) {
-        getSourceList(item.children, resolveRoutePath(basePath, item.path), item.meta?.icon ?? icon)
+        getSourceList(item.children, resolveRoutePath(basePath, item.path), item.meta?.icon ?? icon, item.meta?.title ?? group)
       }
       else {
         sourceList.value.push({
+          group,
           path: resolveRoutePath(basePath, item.path),
           icon: item.meta?.icon ?? icon,
           title: item.meta?.title,
@@ -162,66 +163,42 @@ function handleSearchKeydown(event: Event) {
     return
   }
   if (event.defaultPrevented) { return }
-  if (event.key === 'ArrowUp') {
+  const count = results.value.length
+  if (event.key === 'Enter') {
     event.preventDefault()
-    keyUp()
+    const result = results.value[activeIndex.value]
+    if (result && !event.repeat) { pageJump(result.item) }
+    return
   }
-  else if (event.key === 'ArrowDown') {
-    event.preventDefault()
-    keyDown()
+  if (!count) { return }
+  if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+    activeIndex.value = (activeIndex.value + (event.key === 'ArrowUp' ? -1 : 1) + count) % count
   }
-  else if (event.key === 'Enter') {
-    event.preventDefault()
-    keyEnter()
+  else if (event.key === 'PageUp' || event.key === 'PageDown') {
+    const height = searchResultRef.value?.viewport?.clientHeight ?? 0
+    const step = Math.max(1, Math.floor(height / (searchResultItemRef.value?.[0]?.clientHeight || 1)))
+    activeIndex.value = Math.max(0, Math.min(count - 1, activeIndex.value + (event.key === 'PageDown' ? step : -step)))
   }
+  else { return }
+  event.preventDefault()
+  handleScroll()
 }
 
-function keyUp() {
-  if (resultList.value.length) {
-    actived.value -= 1
-    if (actived.value < 0) {
-      actived.value = resultList.value.length - 1
-    }
-    handleScroll()
-  }
-}
-function keyDown() {
-  if (resultList.value.length) {
-    actived.value += 1
-    if (actived.value > resultList.value.length - 1) {
-      actived.value = 0
-    }
-    handleScroll()
-  }
-}
-function keyEnter() {
-  searchResultItemRef.value?.find(item => Number.parseInt(item.dataset.index!) === actived.value)?.click()
-}
 function handleScroll() {
-  if (searchResultRef.value?.viewport) {
-    const contentDom = searchResultRef.value.viewport
-    let scrollTo = 0
-    if (resultList.value.length > 0) {
-      scrollTo = contentDom.scrollTop
-      const activedOffsetTop = searchResultItemRef.value?.find(item => Number.parseInt(item.dataset.index!) === actived.value)?.offsetTop ?? 0
-      const activedClientHeight = searchResultItemRef.value?.find(item => Number.parseInt(item.dataset.index!) === actived.value)?.clientHeight ?? 0
-      const searchScrollTop = contentDom.scrollTop
-      const searchClientHeight = contentDom.clientHeight
-      if (activedOffsetTop + activedClientHeight > searchScrollTop + searchClientHeight) {
-        scrollTo = activedOffsetTop + activedClientHeight - searchClientHeight
-      }
-      else if (activedOffsetTop <= searchScrollTop) {
-        scrollTo = activedOffsetTop - 16
-      }
-    }
-    contentDom.scrollTo({
-      top: scrollTo,
-    })
-  }
+  const viewport = searchResultRef.value?.viewport
+  const row = searchResultItemRef.value?.find(el => Number(el.dataset.index) === activeIndex.value)
+  if (!viewport || !row) { return }
+  const bottom = row.offsetTop + row.clientHeight
+  if (row.offsetTop < viewport.scrollTop) { viewport.scrollTop = row.offsetTop }
+  else if (bottom > viewport.scrollTop + viewport.clientHeight) { viewport.scrollTop = bottom - viewport.clientHeight }
 }
 
-function pageJump(path: listTypes['path'], link: listTypes['link']) {
-  if (link) {
+function pageJump(item: SearchItem) {
+  const { path, link } = item
+  if (props.preview) {
+    emit('previewSelect', getResultTitle(item))
+  }
+  else if (link) {
     window.open(link, '_blank', 'noopener')
   }
   else {
@@ -232,79 +209,39 @@ function pageJump(path: listTypes['path'], link: listTypes['link']) {
 </script>
 
 <template>
-  <MrrDialog v-model="isShow" title="导航搜索" appearance="custom" :align-center="false" border :footer="settingsStore.mode === 'pc'" :closable="false" overlay-class="mrr-vscode-overlay mrr-vscode-search-overlay" class="mrr-vscode-glass mrr-vscode-search w-full lg-max-w-[40rem]" content-class="flex flex-col p-0 min-h-auto" header-class="p-0" footer-class="p-0" @opened="searchInputRef?.focus()">
+  <MrrDialog v-model="isShow" title="导航搜索" appearance="custom" :align-center="false" :border="false" :footer="false" :closable="false" overlay-class="mrr-vscode-overlay mrr-vscode-search-overlay" class="mrr-vscode-glass mrr-vscode-search" @opened="searchInputRef?.focus()" @closed="emit('closed')">
     <template #header>
-      <div class="h-12 flex flex-shrink-0 items-center">
-        <div class="h-full w-20 flex-center flex-shrink-0 pl-4">
-          <FaIcon name="i-lucide:search" class="size-5 text-foreground/30" />
-        </div>
-        <el-input ref="searchInputRef" v-model="searchInput" aria-label="搜索页面" placeholder="搜索页面标题、URL 或拼音首字母" class="mrr-nav-search-input h-full min-w-0 w-full" @keydown="handleSearchKeydown" />
-        <div v-if="settingsStore.mode === 'mobile'" class="h-full w-14 flex-center border-s">
-          <el-button text class="mrr-button-square" aria-label="关闭导航搜索" @click="isShow = false">
-            <FaIcon name="i-lucide:x" class="size-4" />
-          </el-button>
-        </div>
+      <div class="mrr-nav-search-field">
+        <FaIcon name="i-lucide:search" class="size-5" />
+        <el-input ref="searchInputRef" v-model="searchInput" aria-label="搜索页面" :aria-controls="listId" :aria-activedescendant="results.length ? `${listId}-${activeIndex}` : undefined" aria-autocomplete="list" :placeholder="preview ? '预览搜索，仅演示不跳转' : '搜索页面、拼音或路径'" class="mrr-nav-search-input" @keydown="handleSearchKeydown" />
+        <el-button v-if="searchInput && settingsStore.mode === 'pc'" text class="mrr-button-square" aria-label="清空搜索" @click="clearSearch">
+          <FaIcon name="i-lucide:circle-x" class="size-4" />
+        </el-button>
+        <span class="mrr-nav-count" role="status" :aria-label="`${results.length} 个页面`">{{ results.length }}</span>
+        <el-button v-if="settingsStore.mode !== 'pc'" text class="mrr-button-square" aria-label="关闭导航搜索" @click="isShow = false">
+          <FaIcon name="i-lucide:x" class="size-4" />
+        </el-button>
       </div>
     </template>
-    <template #footer>
-      <div class="w-full flex justify-between px-4 py-3">
-        <div class="flex gap-8">
-          <div class="inline-flex items-center gap-1 text-xs">
-            <FaKbd>
-              <FaIcon name="i-lucide:corner-down-left" class="size-4" />
-            </FaKbd>
-            <span>访问</span>
-          </div>
-          <div class="inline-flex items-center gap-1 text-xs">
-            <FaKbd>
-              <FaIcon name="i-lucide:chevron-up" class="size-4" />
-            </FaKbd>
-            <FaKbd>
-              <FaIcon name="i-lucide:chevron-down" class="size-4" />
-            </FaKbd>
-            <span>切换</span>
+    <div class="mrr-nav-results">
+      <FaScrollArea ref="searchResultRef" class="mrr-nav-scroll">
+        <div :id="listId" class="mrr-nav-list" role="listbox" aria-label="页面列表">
+          <div v-if="results.length" :key="searchInput" class="mrr-nav-slider" aria-hidden="true" :style="{ transform: `translateY(${activeIndex * 100}%)` }" />
+          <div v-for="({ item, title, start, end, hint }, index) in results" :id="`${listId}-${index}`" ref="searchResultItemRef" :key="item.path" :data-index="index" role="option" :aria-selected="index === activeIndex" @click="pageJump(item)" @pointermove="$event.pointerType === 'mouse' && (activeIndex = index)" @mousedown.prevent>
+            <a :class="{ 'bg-accent': index === activeIndex }">
+              <span class="mrr-nav-icon"><FaIcon :name="item.icon || 'i-lucide:layout-grid'" class="size-4" /></span>
+              <span class="mrr-nav-title" :title="title"><template v-if="start >= 0">{{ title.slice(0, start) }}<mark>{{ title.slice(start, end) }}</mark>{{ title.slice(end) }}</template><template v-else>{{ title }}</template></span>
+              <span class="mrr-nav-hint" :title="hint">{{ hint }}</span>
+              <FaIcon name="i-lucide:corner-down-left" class="mrr-nav-return size-4" />
+            </a>
           </div>
         </div>
-        <div v-if="settingsStore.settings.navSearch.enableHotkeys" class="inline-flex items-center gap-1 text-xs">
-          <FaKbd>
-            ESC
-          </FaKbd>
-          <span>退出</span>
+        <div v-if="!results.length" class="mrr-nav-empty" role="status">
+          <FaIcon name="i-lucide:search-x" class="size-6" />
+          <strong>{{ searchInput.trim() ? '没有找到你想要的' : '暂无页面' }}</strong>
+          <span v-if="searchInput.trim()">试试更短的名称或拼音</span>
         </div>
-      </div>
-    </template>
-    <FaScrollArea ref="searchResultRef">
-      <template v-if="resultList.length > 0">
-        <div v-for="(item, index) in resultList" ref="searchResultItemRef" :key="item.path" class="p-4" :data-index="index" @click="pageJump(item.path, item.link)" @mouseover="actived = index">
-          <a class="flex cursor-pointer items-center border rounded-lg" :class="{ 'bg-accent': index === actived }">
-            <FaIcon v-if="item.icon" :name="item.icon" class="size-5 basis-16 transition" :class="{ 'scale-120 text-primary': index === actived }" />
-            <div class="flex flex-1 flex-col gap-1 truncate border-s px-4 py-1.5">
-              <div class="truncate text-start text-base font-bold">{{ getResultTitle(item) }}</div>
-              <Breadcrumb v-if="getResultBreadcrumbs(item).length" class="truncate">
-                <BreadcrumbItem v-for="(bc, bcIndex) in getResultBreadcrumbs(item)" :key="bcIndex" class="text-xs">
-                  {{ (typeof bc.meta?.title === 'function' ? bc.meta?.title() : bc.meta?.title) ?? '[ 无标题 ]' }}
-                </BreadcrumbItem>
-              </Breadcrumb>
-            </div>
-          </a>
-        </div>
-      </template>
-      <template v-else-if="searchInput === ''">
-        <div class="h-full flex-col-center py-6 text-muted-foreground">
-          <FaIcon name="i-lucide:smile" class="size-10" />
-          <p class="m-2 text-base">
-            输入你要搜索的导航
-          </p>
-        </div>
-      </template>
-      <template v-else>
-        <div class="h-full flex-col-center py-6 text-muted-foreground">
-          <FaIcon name="i-lucide:meh" class="size-10" />
-          <p class="m-2 text-base">
-            没有找到你想要的
-          </p>
-        </div>
-      </template>
-    </FaScrollArea>
+      </FaScrollArea>
+    </div>
   </MrrDialog>
 </template>

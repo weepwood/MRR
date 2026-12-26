@@ -17,7 +17,7 @@ function openSearch() {
 }
 
 function handleSearchShortcut(event: KeyboardEvent) {
-  if (settingsStore.settings.navSearch.enableHotkeys) {
+  if (!event.isComposing && !event.repeat && !event.altKey && settingsStore.settings.navSearch.enableHotkeys) {
     event.preventDefault()
     openSearch()
   }
@@ -33,10 +33,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <el-button :text="settingsStore.mode !== 'pc'" :auto-insert-space="false" class="mrr-migrated-toolbar" :class="settingsStore.mode === 'pc' ? 'mrr-toolbar-search group' : 'mrr-toolbar-icon'" @click="openSearch">
+  <el-button aria-label="搜索页面" :text="settingsStore.mode !== 'pc'" :auto-insert-space="false" class="mrr-migrated-toolbar" :class="settingsStore.mode === 'pc' ? 'mrr-toolbar-search group' : 'mrr-toolbar-icon'" @click="openSearch">
     <FaIcon name="i-lucide:search" class="size-4" />
     <template v-if="settingsStore.mode === 'pc'">
-      <span class="text-sm text-muted-foreground transition group-hover-text-foreground">搜索</span>
+      <span class="text-sm text-muted-foreground transition group-hover-text-foreground">搜索页面</span>
       <FaKbd v-if="settingsStore.settings.navSearch.enableHotkeys" class="-me-1">
         {{ settingsStore.os === 'mac' ? '⌘' : 'Ctrl' }} K
       </FaKbd>

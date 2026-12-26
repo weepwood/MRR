@@ -23,10 +23,13 @@ test('退出失败立即隐藏病案，只在用户确认后重试注销', async
     return route.fulfill({ status, json: { code: status, message: 'synthetic-detail' } })
   })
   await page.goto('/archive?external=ticket&bah=00009301')
+  await expect(page.getByRole('main').getByRole('heading', { level: 1, name: '外部影像档案袋' })).toHaveCount(1)
   await page.getByRole('button', { name: '退出调阅' }).click({ timeout: 10000 })
   await expect(page).toHaveURL(/\/archive\/external\?exit=1$/)
   try {
-    await expect(page.getByText('正在退出外部调阅')).toBeVisible()
+    const exit = page.getByRole('main')
+    await expect(exit.getByRole('heading', { level: 1, name: '退出外部调阅' })).toHaveCount(1)
+    await expect(exit.getByRole('status').getByText('正在退出外部调阅')).toBeVisible()
     await expect(page.locator('.archive-page')).toHaveCount(0)
     await expect(page.getByRole('button', { name: '重试退出' })).toHaveCount(0)
   }
@@ -71,6 +74,8 @@ test('从外调返回内部入口再后退时重新核验，过期会话不恢�
   await expect(page.getByRole('button', { name: '退出调阅' })).toBeVisible()
   await expect.poll(() => images).toBeGreaterThan(0)
   await page.goto('/archive/embed')
+  await expect(page.getByRole('main')).toHaveCount(1)
+  await expect(page.getByRole('main').getByRole('heading', { level: 1, name: '影像档案袋' })).toHaveCount(1)
   await expect(page.locator('.archive-page')).toBeVisible()
   await expect(page.getByRole('button', { name: '退出调阅' })).toHaveCount(0)
   await expect(page.locator('html')).not.toHaveAttribute('data-mrr-access-mode', 'external-ticket')

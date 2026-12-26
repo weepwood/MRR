@@ -153,41 +153,46 @@ watch(() => route.query, () => {
 </script>
 
 <template>
-  <div v-if="route.query.exit === '1'" class="external-archive-state" role="status">
-    <el-result v-if="externalLogoutStatus === 'pending'" icon="info" title="正在退出外部调阅" />
-    <el-result v-else-if="externalLogoutStatus === 'done'" icon="success" title="已退出外部调阅" sub-title="请关闭此页面。" />
-    <el-result v-else-if="externalLogoutStatus === 'failed'" icon="warning" title="尚未确认退出" sub-title="请在此页重试。若已在其他窗口重新调阅，请从新窗口退出。">
-      <template #extra>
-        <el-button type="primary" @click="logoutExternalArchive">
-          重试退出
-        </el-button>
-      </template>
-    </el-result>
-    <el-result v-else icon="warning" title="无法确认退出状态" sub-title="请联系管理员确认会话状态。" />
-  </div>
-  <div v-else-if="loading" class="external-archive-state">
-    <el-result icon="info" title="正在验证外部影像访问票据" sub-title="验证完成后将自动打开影像档案袋" />
-  </div>
-  <div v-else-if="recoverableError" class="external-archive-state">
-    <el-result icon="warning" title="连接时间较长" :sub-title="errorMessage">
-      <template #extra>
-        <div class="recovery-actions">
-          <el-button type="primary" @click="continueWaiting">
-            继续等待
+  <main class="external-archive-state">
+    <h1 class="sr-only">
+      {{ route.query.exit === '1' ? '退出外部调阅' : '外部影像调阅' }}
+    </h1>
+    <div v-if="route.query.exit === '1'" role="status">
+      <el-result v-if="externalLogoutStatus === 'pending'" icon="info" title="正在退出外部调阅" />
+      <el-result v-else-if="externalLogoutStatus === 'done'" icon="success" title="已退出外部调阅" sub-title="请关闭此页面。" />
+      <el-result v-else-if="externalLogoutStatus === 'failed'" icon="warning" title="尚未确认退出" sub-title="请在此页重试。若已在其他窗口重新调阅，请从新窗口退出。">
+        <template #extra>
+          <el-button type="primary" @click="logoutExternalArchive">
+            重试退出
           </el-button>
-          <el-button @click="retry">
-            重新尝试
-          </el-button>
-          <el-button @click="goBack">
-            返回上一页
-          </el-button>
-        </div>
-      </template>
-    </el-result>
-  </div>
-  <div v-else-if="errorMessage" class="external-archive-state">
-    <el-result icon="error" title="无法访问影像档案袋" :sub-title="errorMessage" />
-  </div>
+        </template>
+      </el-result>
+      <el-result v-else icon="warning" title="无法确认退出状态" sub-title="请联系管理员确认会话状态。" />
+    </div>
+    <div v-else-if="loading">
+      <el-result icon="info" title="正在验证外部影像访问票据" sub-title="验证完成后将自动打开影像档案袋" />
+    </div>
+    <div v-else-if="recoverableError">
+      <el-result icon="warning" title="连接时间较长" :sub-title="errorMessage">
+        <template #extra>
+          <div class="recovery-actions">
+            <el-button type="primary" @click="continueWaiting">
+              继续等待
+            </el-button>
+            <el-button @click="retry">
+              重新尝试
+            </el-button>
+            <el-button @click="goBack">
+              返回上一页
+            </el-button>
+          </div>
+        </template>
+      </el-result>
+    </div>
+    <div v-else-if="errorMessage">
+      <el-result icon="error" title="无法访问影像档案袋" :sub-title="errorMessage" />
+    </div>
+  </main>
 </template>
 
 <style scoped>

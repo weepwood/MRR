@@ -53,6 +53,7 @@ const isToolbarHide = computed(() => {
     })
 })
 
+const mainContent = useTemplateRef('mainContent')
 const sidebar = useTemplateRef('sidebar')
 const isMobileSidebarOpen = computed(() => settingsStore.mode === 'mobile' && !settingsStore.settings.menu.subMenuCollapse)
 
@@ -63,28 +64,22 @@ function closeMobileSidebar(event: KeyboardEvent) {
   }
 }
 
-watch(isMobileSidebarOpen, (open) => {
+watch(isMobileSidebarOpen, (open, _, onCleanup) => {
+  // 只释放本抽屉添加的锁；切换到桌面和卸载布局时也会清理。
+  if (open && !document.body.classList.contains('overflow-hidden')) {
+    document.body.classList.add('overflow-hidden')
+    onCleanup(() => document.body.classList.remove('overflow-hidden'))
+  }
   if (!open && sidebar.value?.contains(document.activeElement)) {
     document.getElementById('mrr-mobile-sidebar-toggle')?.focus()
   }
-})
+}, { immediate: true })
 
 const isLink = computed(() => !!routeInfo.meta.link)
 
 function toggleHotkeysIntro() {
   hotkeysIntroVisible.value = !hotkeysIntroVisible.value
 }
-
-watch(() => settingsStore.settings.menu.subMenuCollapse, (val) => {
-  if (settingsStore.mode === 'mobile') {
-    if (!val) {
-      document.body.classList.add('overflow-hidden')
-    }
-    else {
-      document.body.classList.remove('overflow-hidden')
-    }
-  }
-})
 
 watch(() => routeInfo.path, () => {
   if (settingsStore.mode === 'mobile') {
@@ -116,6 +111,9 @@ onBeforeUnmount(() => {
       '--g-toolbar-actual-height': isToolbarHide ? '0px' : 'var(--g-toolbar-height)',
     }"
   >
+    <a class="skip-to-content" href="#mrr-main-content" @click.prevent="mainContent?.focus()">
+      跳至主内容
+    </a>
     <div id="app-main">
       <Header />
       <div class="wrapper">
@@ -127,7 +125,7 @@ onBeforeUnmount(() => {
         <button type="button" aria-label="关闭侧栏导航" tabindex="-1" class="mobile-sidebar-mask" :class="{ 'is-visible': isMobileSidebarOpen }" @click="settingsStore.toggleSidebarCollapse()" />
         <div class="main-container pb-[var(--g-main-container-padding-bottom)]">
           <Topbar />
-          <div class="main">
+          <main id="mrr-main-content" ref="mainContent" class="main mrr-focus-surface" tabindex="-1">
             <RouterView v-if="userStore.isSessionVerified" :key="userStore.sessionEpoch" v-slot="{ Component, route }">
               <!-- 主内容不使用离场过渡，避免新旧页面在重页面切换时叠加闪烁。 -->
               <KeepAlive :include="keepAliveStore.list" :max="10">
@@ -135,7 +133,7 @@ onBeforeUnmount(() => {
               </KeepAlive>
             </RouterView>
             <LinkView v-if="userStore.isSessionVerified && isLink" />
-          </div>
+          </main>
           <FaCopyright />
         </div>
       </div>
@@ -189,6 +187,24 @@ onBeforeUnmount(() => {
 .layout {
   min-height: 100%;
   background: var(--mrr-app-shell-bg);
+}
+
+.skip-to-content {
+  position: fixed;
+  top: var(--mrr-space-2);
+  left: var(--mrr-space-2);
+  z-index: var(--mrr-z-header);
+  padding: var(--mrr-space-2) var(--mrr-space-4);
+  color: var(--mrr-primary-foreground);
+  background: var(--mrr-primary);
+  border-radius: var(--mrr-radius-md);
+  transform: translateY(calc(-100% - var(--mrr-space-4)));
+
+  &:focus {
+    outline: 2px solid var(--mrr-ring);
+    outline-offset: 2px;
+    transform: none;
+  }
 }
 
 #app-main {

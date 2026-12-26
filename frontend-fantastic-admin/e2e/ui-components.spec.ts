@@ -17,8 +17,10 @@ async function openGallery(page: Page, theme = 'light') {
 
 test('目录支持搜索、分类、无匹配恢复与重置', async ({ page }) => {
   await openGallery(page)
-  await expect(page.getByRole('main', { name: '组件预览' }).locator('article')).toHaveCount(examples.length)
-  const preview = page.getByRole('main', { name: '组件预览' })
+  await expect(page.getByRole('main')).toHaveCount(1)
+  await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveCount(1)
+  await expect(page.getByRole('main').getByRole('region', { name: '组件预览' }).locator('article')).toHaveCount(examples.length)
+  const preview = page.getByRole('region', { name: '组件预览' })
   const resultStatus = preview.locator(':scope > [role="status"]')
   await expect.poll(() => preview.evaluate((el) => {
     const firstExample = el.querySelector('article')!
@@ -26,14 +28,14 @@ test('目录支持搜索、分类、无匹配恢复与重置', async ({ page }) 
   }), { timeout: 5_000 }).toBeLessThanOrEqual(1)
   await page.getByRole('button', { name: /表单与选择/ }).click()
   await expect(page.getByRole('heading', { name: '输入与筛选', exact: true })).toBeVisible()
-  await expect(page.getByRole('main', { name: '组件预览' }).locator('article')).toHaveCount(2)
+  await expect(page.getByRole('region', { name: '组件预览' }).locator('article')).toHaveCount(2)
   await expect(resultStatus).toHaveText('显示 2 组示例')
   await page.getByLabel('查找组件', { exact: true }).fill('ElInput')
-  await expect(page.getByRole('main', { name: '组件预览' }).locator('article')).toHaveCount(1)
+  await expect(page.getByRole('region', { name: '组件预览' }).locator('article')).toHaveCount(1)
   await page.getByLabel('查找组件', { exact: true }).fill('不存在的组件')
   await expect(page.getByText('没有匹配的组件，试试其他名称或分类。')).toBeVisible()
   await page.getByRole('button', { name: '显示全部组件' }).click()
-  await expect(page.getByRole('main', { name: '组件预览' }).locator('article')).toHaveCount(examples.length)
+  await expect(page.getByRole('region', { name: '组件预览' }).locator('article')).toHaveCount(examples.length)
 })
 
 test('按钮间距统一，状态选择器紧凑并共用分段控件', async ({ page }) => {

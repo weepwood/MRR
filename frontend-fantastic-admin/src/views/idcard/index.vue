@@ -9,6 +9,7 @@ const userStore = useUserStore()
 const route = useRoute()
 const router = useRouter()
 const searchInput = ref<{ focus: () => void }>()
+const resultTitle = ref<HTMLHeadingElement>()
 const idCard = ref('')
 const activeId = ref('')
 
@@ -48,6 +49,19 @@ watch(() => route.fullPath, async () => {
     if (current === generation) { notice.value = '无法清理旧查询链接，请重新打开查询页' }
   }
 }, { immediate: true, flush: 'sync' })
+
+watch(activeId, (id, _, onCleanup) => {
+  if (!id) { return }
+  const focusTitle = () => resultTitle.value?.focus()
+  // 旧链接直达时，启动遮罩尚未移除，浏览器会忽略隐藏内容的 focus。
+  if (document.documentElement.dataset.mrrStartup === 'pending') {
+    window.addEventListener('mrr:app-ready', focusTitle, { once: true })
+    onCleanup(() => window.removeEventListener('mrr:app-ready', focusTitle))
+  }
+  else {
+    focusTitle()
+  }
+}, { flush: 'post' })
 
 function handleSearch() {
   if (!isValid.value) {
@@ -90,14 +104,17 @@ watch(canSearch, (allowed) => {
 </script>
 
 <template>
-  <div v-if="activeId" class="query-results">
+  <main v-if="activeId" class="query-results">
     <div class="query-results-toolbar">
+      <h1 ref="resultTitle" class="mrr-focus-surface" tabindex="-1">
+        病案图像查询结果
+      </h1>
       <el-button @click="returnToSearch">
         返回查询
       </el-button>
     </div>
     <ScanImgPage :key="activeId" :id-card="activeId" @denied="denied" />
-  </div>
+  </main>
   <main v-else class="search-page">
     <section class="search-card" aria-labelledby="search-title">
       <header class="search-header">
@@ -154,10 +171,21 @@ watch(canSearch, (allowed) => {
 }
 
 .query-results-toolbar {
+  display: flex;
   flex: none;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  justify-content: space-between;
   padding: var(--mrr-space-2) var(--mrr-space-4);
   background: var(--mrr-card);
   border-bottom: 1px solid var(--mrr-border);
+}
+
+.query-results-toolbar h1 {
+  margin: 0;
+  font-size: var(--mrr-font-size-lg);
+  font-weight: 700;
+  color: var(--mrr-foreground);
 }
 
 .query-results :deep(.image-gallery) {

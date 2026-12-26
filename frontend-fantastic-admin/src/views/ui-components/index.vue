@@ -68,7 +68,7 @@ function resetExamples() {
         </nav>
       </aside>
 
-      <main class="gallery-content" aria-label="组件预览">
+      <section class="gallery-content" aria-label="组件预览">
         <p class="sr-only" role="status">
           显示 {{ visibleExamples.length }} 组示例
         </p>
@@ -108,7 +108,7 @@ function resetExamples() {
             </div>
           </MrrSectionCard>
         </article>
-      </main>
+      </section>
     </div>
   </MrrPageShell>
 </template>

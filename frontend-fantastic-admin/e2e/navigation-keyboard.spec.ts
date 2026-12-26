@@ -141,3 +141,46 @@ test('移动侧栏关闭后退出 Tab 顺序，Escape 将焦点交回工具栏',
   await expect(toggle).toBeFocused()
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
 })
+
+test('首个键盘入口直达主内容，不更改地址或调起侧栏', async ({ page }) => {
+  await page.goto('/users')
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  const skip = page.getByRole('link', { name: '跳至主内容' })
+  await expect(skip).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(skip).toBeFocused()
+  await expect(skip).toBeInViewport()
+  await page.keyboard.press('Enter')
+  const main = page.getByRole('main')
+  await expect(main).toBeFocused()
+  await expect(page).toHaveURL(/\/users$/)
+  await page.keyboard.press('Tab')
+  expect(await main.evaluate(element => element.contains(document.activeElement))).toBe(true)
+})
+
+test('展开移动侧栏时切回桌面，页面恢复滚动', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 700 })
+  await page.addInitScript(() => {
+    localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
+      layout: { enableMobileAdaptation: true },
+      menu: { mode: 'side' },
+    }))
+  })
+  await page.goto('/users')
+  const toggle = page.getByRole('button', { name: '切换侧栏导航' })
+  await toggle.click()
+  await expect(page.locator('body')).toHaveClass(/\boverflow-hidden\b/)
+  await page.setViewportSize({ width: 1440, height: 700 })
+  await expect(toggle).toBeHidden()
+  await expect(page.locator('body')).not.toHaveClass(/\boverflow-hidden\b/)
+  // 其他界面已持有的锁不能被抽屉关闭时释放。
+  await page.setViewportSize({ width: 720, height: 700 })
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await page.locator('body').evaluate(body => body.classList.add('overflow-hidden'))
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await page.getByRole('button', { name: '关闭侧栏导航' }).click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.locator('body')).toHaveClass(/\boverflow-hidden\b/)
+  await page.locator('body').evaluate(body => body.classList.remove('overflow-hidden'))
+})

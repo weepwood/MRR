@@ -58,5 +58,7 @@ node scripts/verify-chrome86-build.mjs "$OUT"
 
 ### 未通过项及范围
 
+以下为阶段 1 原始结果。两项均已在后续提交 d78a4e1f 修复，见[阶段 2 验收](frontend-navigation-phase2.md)。
+
 - `pnpm mock:check:strict` 在 dev 和 pages 都报告缺少 POST /api/v1/external/archive/logout。隔离 Mock 服务实际返回 404。用 git archive 提取 e9a36d8c 的 src/api/modules 和 src/mock 后调用同一 audit，完整报告与本轮深比较一致，检查器也无差异。此项需按外调协议单独修复，不得把本轮结果当作全局门禁通过。
 - 另行将 OSS 纳入静态扫描时，`node scripts/mock-coverage.mjs --strict=oss,oss-capabilities` 对整案上传 v2 报缺失。src/mock/oss-migration.ts 使用数组 map 注册该路由。向本地 Mock 发送缺少上架号的合成请求，实际命中预期业务码 400 和对应提示。仅验证拒绝分支。单独扫描 oss-capabilities 通过。未修改 Mock 或降低检查要求。

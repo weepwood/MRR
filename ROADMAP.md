@@ -24,6 +24,8 @@
 
 ## 最近交付
 
+- **2026-12-27 · P1 · [前端架构阶段 2](docs/engineering/frontend-navigation-phase2.md)**　完成档案访问模式归位、在途校验失效处理和授权菜单别名投影。全量 Vitest 2071 项、专项 Chromium 75 项含预热、生产和 Pages 构建通过。前期 Mock 缺口已修复。现场权限与外调验收仍归 #350，未启动阶段 3。
+
 - **2026-12-27 · P2 · Mock 覆盖修复**　外调注销按受限演示策略返回 503。OSS 新旧整案上传路由显式注册并复用相同处理，oss 与 oss-capabilities 加入严格检查。dev、pages 静态匹配各 265/265，扫描器单测 5 项、Mock Chromium 10 项和类型检查通过。未修改生产接口，回退本提交会恢复原覆盖缺口。
 
 - **2026-12-27 · P2 · [前端架构阶段 0、1](docs/engineering/frontend-storage-pilot.md)**　[ADR-0012](docs/adr/0012-frontend-feature-boundaries.md) 落地，OSS 两页互引清零。19 项治理、160 项 Vitest、63 项 Playwright 检查及生产构建通过。全局 Mock 严格检查仍有基线缺口。阶段 2 未启动。

@@ -19,7 +19,6 @@ import ArchiveRecentLookups from '@/features/archive/lookup/ArchiveRecentLookups
 import ArchiveSearchBar from '@/features/archive/lookup/ArchiveSearchBar.vue'
 import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
-import { archiveAccessMode } from '@/utils/archive-access-mode'
 import { canSelectArchiveCase, chooseArchiveCase } from '@/utils/archive-case-selection'
 import { ARCHIVE_PRINT_MAX_IMAGES, requireArchiveExportBlob, requireArchiveExportSize } from '@/utils/archive-export-budget'
 import { formatArchiveWatermarkTime, resolveArchiveWatermarkUserId } from '@/utils/archive-watermark'
@@ -44,6 +43,7 @@ import PreviewPanel from './archive/components/PreviewPanel.vue'
 import PrintStudio from './archive/components/print/PrintStudio.vue'
 import ThumbStrip from './archive/components/ThumbStrip.vue'
 import TypeFilterBar from './archive/components/TypeFilterBar.vue'
+import { useArchiveAccessScope } from './archive/composables/useArchiveAccessScope'
 import { useArchiveImages } from './archive/composables/useArchiveImages'
 import {
   clearArchiveLocalPreferences,
@@ -195,14 +195,41 @@ const archiveWorkspaceStyle = computed(() => ({
 }))
 const archivePath = computed(() => route.name === 'archiveEmbedded' ? '/archive/embed' : '/archive')
 const showBackToStatisticsDetail = computed(() => route.query.from === 'statistics-detail')
-const isExternalTicketMode = computed(() => archiveAccessMode.value === 'external-ticket')
+const {
+  job: selectedZipJob,
+  creating: selectedZipCreating,
+  cancelling: selectedZipCancelling,
+  downloading: selectedZipDownloading,
+  start: startSelectedZip,
+  cancel: cancelSelectedZip,
+  download: downloadSelectedZip,
+  dismiss: dismissSelectedZip,
+} = useArchiveSelectedZip(selectedItems)
+
+const { isExternalTicketMode, showSelectionStatus } = useArchiveAccessScope(() => ({
+  epoch: userStore.sessionEpoch,
+  verified: userStore.isSessionVerified,
+  search: hasPermission('search:read'),
+  read: hasPermission('record:read'),
+  zip: auth('record:download'),
+  pdf: auth('record:pdf:export'),
+}), {
+  zip() { dismissDownloadJob(); dismissSelectedZip() },
+  pdf: dismissPdfJob,
+  clear() {
+    clearArchiveState()
+    clearIdCardSearch()
+    searchBah.value = ''
+    searchSjh.value = ''
+    searchIdCard.value = ''
+  },
+})
 function exitExternalArchive() {
   if (!isExternalTicketMode.value) { return }
   void logoutExternalArchive()
   void router.replace({ name: 'externalArchive', query: { exit: '1' } })
 }
 
-const showSelectionStatus = computed(() => archiveAccessMode.value === 'internal')
 // Distinguish an empty successful response from transport/validation failures.
 const viewerEmptyKind = computed(() => {
   if (loading.value || idCardLoading.value) { return 'loading' as const }
@@ -230,16 +257,6 @@ const downloadButtonLabel = computed(() => archiveDownloadLabel(downloadJob.valu
 const pdfButtonLabel = computed(() => pdfExportLabel(pdfJob.value, selectedCount.value))
 const pdfShortLabel = computed(() => pdfCompactLabel(pdfJob.value))
 
-const {
-  job: selectedZipJob,
-  creating: selectedZipCreating,
-  cancelling: selectedZipCancelling,
-  downloading: selectedZipDownloading,
-  start: startSelectedZip,
-  cancel: cancelSelectedZip,
-  download: downloadSelectedZip,
-  dismiss: dismissSelectedZip,
-} = useArchiveSelectedZip(selectedItems)
 const selectedZipLabel = computed(() => {
   const job = selectedZipJob.value
   if (job && isJobRunning(job)) {
@@ -369,30 +386,6 @@ function clearArchiveState(message = '', reason = '') {
   selectedImageIndex.value = 0
   selectedIds.value = new Set()
 }
-
-watch([() => userStore.sessionEpoch, () => userStore.isSessionVerified, () => hasPermission('search:read'), () => hasPermission('record:read')], ([epoch, verified, search, read], [previousEpoch, wasVerified, couldSearch, couldRead]) => {
-  if (isExternalTicketMode.value) { return }
-  if (epoch !== previousEpoch || (wasVerified && !verified) || (couldSearch && !search) || (couldRead && !read)) {
-    dismissDownloadJob()
-    dismissSelectedZip()
-    dismissPdfJob()
-    clearArchiveState()
-    clearIdCardSearch()
-    searchBah.value = ''
-    searchSjh.value = ''
-    searchIdCard.value = ''
-  }
-}, { flush: 'sync' })
-
-watch(() => auth('record:download'), (allowed) => {
-  if (!allowed) {
-    dismissDownloadJob()
-    dismissSelectedZip()
-  }
-}, { flush: 'sync' })
-watch(() => auth('record:pdf:export'), (allowed) => {
-  if (!allowed) { dismissPdfJob() }
-}, { flush: 'sync' })
 
 async function loadSelectedArchiveCase(archiveCase: IdCardArchiveCase, forceRefresh = false) {
   searchBah.value = sanitizeParam(archiveCase.bah)

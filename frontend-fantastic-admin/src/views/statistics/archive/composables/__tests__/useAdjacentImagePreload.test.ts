@@ -39,7 +39,6 @@ describe('adjacent image preload', () => {
     expect(created.map(img => img.src)).toEqual(['c', 'a'])
     ready.value = false
     urls.value = ['new-case']
-    await nextTick()
     expect(created.every(img => img.src === '' && img.onload === null && img.onerror === null)).toBe(true)
     await vi.advanceTimersByTimeAsync(500)
     expect(created).toHaveLength(2)

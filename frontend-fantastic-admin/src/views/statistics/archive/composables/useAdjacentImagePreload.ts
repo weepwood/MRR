@@ -48,7 +48,7 @@ export function useAdjacentImagePreload(urls: () => string[], index: () => numbe
       }
     }, 180)
   }
-  watch([urls, index, enabled], schedule)
+  watch([urls, index, enabled], schedule, { flush: 'sync' })
   watch(urls, () => loaded.clear())
   document.addEventListener('visibilitychange', schedule)
   onBeforeUnmount(() => {

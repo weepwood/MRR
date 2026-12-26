@@ -43,6 +43,9 @@ export function useArchiveSelectionStorage(
   }
 
   // 影像替换会先清理无效选择，待新档案完成恢复后才允许写入它的存储键。
+  watch(selectionStorageKey, () => {
+    if (selectedIds.value.size) { selectedIds.value = new Set() }
+  }, { flush: 'sync' })
   let restoredKey = ''
   let restored: Set<string> | undefined
   watch([images, selectionStorageKey, remember], () => {

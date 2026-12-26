@@ -83,6 +83,9 @@
   --mrr-motion-busy-delay: 200ms;
   --mrr-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 
+  /* 同一窗口内的双向切换，缓起后加速穿过中点，再减速落位。 */
+  --mrr-ease-switch: cubic-bezier(0.32, 0, 0.24, 1);
+
   /* 离场与收起：先慢后快，配合 ease-out 入场，避免「进出同速」显得拖沓。 */
   --mrr-ease-in: cubic-bezier(0.55, 0, 0.75, 0.2);
 

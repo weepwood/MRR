@@ -441,6 +441,7 @@ onBeforeUnmount(() => {
                 @on-register="handleRegistrationSubmitted"
               />
             </Transition>
+            <span :key="authMode" class="auth-mode-edge" aria-hidden="true" />
           </div>
 
           <SystemAdminContactPopover
@@ -603,7 +604,7 @@ onBeforeUnmount(() => {
 .feature-list strong { display: block; font-size: 14px; line-height: 20px; }
 .feature-list p { margin: 2px 0 0; font-size: 12px; line-height: 18px; color: var(--mrr-muted-foreground); }
 .brand-footer { position: relative; z-index: 1; display: flex; gap: var(--mrr-space-2); align-items: center; margin-top: auto; padding-top: var(--mrr-space-6); font-size: 11px; color: var(--mrr-foreground); opacity: 0.72; }
-.form-panel { --auth-input-height: 38px; --auth-switch-duration: var(--mrr-motion-overlay); --auth-switch-ease: var(--mrr-ease-out); display: flex; flex-direction: column; gap: var(--mrr-space-4); min-width: 0; padding: 44px 48px; background: var(--mrr-card); }
+.form-panel { --auth-input-height: 38px; --auth-switch-duration: var(--mrr-motion-overlay); --auth-switch-ease: var(--mrr-ease-switch); display: flex; flex-direction: column; gap: var(--mrr-space-4); min-width: 0; padding: 44px 48px; background: var(--mrr-card); }
 .form-panel__content { display: flex; flex-direction: column; justify-content: flex-start; gap: var(--mrr-space-4); min-width: 0; }
 
 /* 切换器与下方表单卡同处一列，圆角必须同源，否则两层外框对不齐。 */
@@ -636,6 +637,30 @@ onBeforeUnmount(() => {
 .auth-mode-stage { position: relative; min-width: 0; padding: var(--mrr-space-1); margin: calc(0px - var(--mrr-space-1)); overflow: hidden; }
 .auth-mode-stage > :deep(.auth-mode-forward-leave-active),
 .auth-mode-stage > :deep(.auth-mode-backward-leave-active) { position: absolute; top: var(--mrr-space-1); left: var(--mrr-space-1); width: calc(100% - var(--mrr-space-1) - var(--mrr-space-1)); pointer-events: none; }
+
+/* 柔边固定在裁切窗口，随进入表单一起启动。反向切换时用新节点重播。 */
+.auth-mode-edge {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  background: linear-gradient(to right, var(--mrr-card), transparent 24px, transparent calc(100% - 24px), var(--mrr-card));
+  opacity: 0;
+}
+
+.auth-mode-stage > :deep(.auth-mode-forward-enter-to ~ .auth-mode-edge),
+.auth-mode-stage > :deep(.auth-mode-backward-enter-to ~ .auth-mode-edge) {
+  animation: auth-edge-fade var(--auth-switch-duration) linear;
+}
+
+@keyframes auth-edge-fade {
+  0%, 100% { opacity: 0; }
+  15%, 64% { opacity: 1; }
+}
+
 .copyright { width: 100%; padding: var(--mrr-space-4) 0 0; margin: 0; }
 
 /* Static colors remain readable on Chrome 86; blending is enhancement only. */

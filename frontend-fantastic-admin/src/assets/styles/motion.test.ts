@@ -191,6 +191,7 @@ describe('动效令牌与关闭策略', () => {
       '--mrr-motion-loop',
       '--mrr-motion-loop-soft',
       '--mrr-ease-out',
+      '--mrr-ease-switch',
     ]) {
       expect(tokensCss).toContain(`${token}:`)
       // motion.css 只消费令牌，重新定义会造出第二份来源，历史上正是因此出现 15 种时长。

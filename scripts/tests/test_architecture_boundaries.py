@@ -125,6 +125,21 @@ class ArchitectureBoundaryTest(unittest.TestCase):
                 path.write_text(statement, encoding="utf-8")
             self.assertEqual(violations(root), [])
 
+    def test_extensionless_page_allowance_resolves_existing_module(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            baseline = root / "quality/frontend-page-imports.json"
+            baseline.parent.mkdir()
+            baseline.write_text('{"App.vue":["views/a/mode"]}', encoding="utf-8")
+            src = root / "frontend-fantastic-admin/src"
+            target = src / "views/a/mode.ts"
+            target.parent.mkdir(parents=True)
+            target.touch()
+            (src / "App.vue").write_text("import '@/views/a/mode'", encoding="utf-8")
+            self.assertEqual(violations(root), [])
+            target.unlink()
+            self.assertTrue(any("missing page import target" in issue for issue in violations(root)))
+
     def test_page_allowance_is_exact_and_must_be_removed_when_unused(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -133,8 +148,15 @@ class ArchitectureBoundaryTest(unittest.TestCase):
             baseline.write_text('{"views/a/index.vue":["views/b/legacy.vue"]}', encoding="utf-8")
             path = root / "frontend-fantastic-admin/src/views/a/index.vue"
             path.parent.mkdir(parents=True)
+            target = root / "frontend-fantastic-admin/src/views/b/legacy.vue"
+            target.parent.mkdir(parents=True)
+            target.touch()
             path.write_text("import '../b/legacy.vue'", encoding="utf-8")
             self.assertEqual(violations(root), [])
+            target.unlink()
+            missing = violations(root)
+            self.assertEqual(len(missing), 1)
+            self.assertIn("missing page import target", missing[0])
             path.write_text("import '@/views/b/new.vue'", encoding="utf-8")
             issues = violations(root)
             self.assertEqual(len(issues), 2)

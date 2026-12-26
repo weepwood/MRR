@@ -75,6 +75,14 @@ def frontend_violations(root: Path) -> list[str]:
                 if caller in {"router/routes.ts", "router/index.ts"} and match["dynamic"] and path.suffix == ".vue":
                     continue
                 observed.add((caller, dest.as_posix()))
+    for caller, target in sorted(observed & allowed):
+        path = src / target
+        candidates = [path]
+        if not path.suffix:
+            for suffix in (".ts", ".tsx", ".js", ".jsx", ".vue"):
+                candidates.extend((path.with_suffix(suffix), path / ("index" + suffix)))
+        if not any(candidate.is_file() for candidate in candidates):
+            problems.append(f"{caller}: missing page import target ({target})")
     for caller, target in sorted(observed - allowed):
         problems.append(f"{caller}: unexpected page import ({target})")
     for caller, target in sorted(allowed - observed):

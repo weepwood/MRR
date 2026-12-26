@@ -13,6 +13,12 @@ class FrontendTestScopeTest(unittest.TestCase):
                 self.assertTrue(scope.frontend_changed)
                 self.assertTrue(scope.e2e_changed)
 
+    def test_idcard_workspace_triggers_browser_tests(self):
+        for module in ("index.vue", "ScanWorkspace.vue", "ThumbWindow.vue"):
+            with self.subTest(module=module):
+                self.assertTrue(classify_paths(["frontend-fantastic-admin/src/views/idcard/" + module]).e2e_changed)
+
+
     def test_workspace_modules_trigger_browser_tests(self):
         for module in ("features/monitoring/MonitoringPanel.vue", "features/settings/AppConfigPanel.vue",
                        "views/monitoring-dashboard/index.vue", "views/home/useDashboardData.ts",

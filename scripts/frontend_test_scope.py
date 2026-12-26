@@ -19,6 +19,7 @@ CI_CONTROL_PATHS = {
 }
 
 E2E_PREFIXES = (
+    "frontend-fantastic-admin/src/views/idcard/",
     "frontend-fantastic-admin/src/features/monitoring/",
     "frontend-fantastic-admin/src/features/settings/",
     "frontend-fantastic-admin/src/views/monitoring-dashboard/",

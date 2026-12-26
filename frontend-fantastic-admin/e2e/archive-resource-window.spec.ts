@@ -131,6 +131,10 @@ for (const layout of ['standard', 'wall']) {
       if (i % 4 === 0) { await client.send('HeapProfiler.collectGarbage') }
       samples.push({ total, mounted, fetched, heap: (await client.send('Runtime.getHeapUsage')).usedSize })
     }
+    // 固定静置采样间隔以区分切换期间峰值和保留量，不参与 UI 就绪判断。
+    await page.waitForTimeout(5000)
+    await client.send('HeapProfiler.collectGarbage')
+    await info.attach('idle-heap', { body: String((await client.send('Runtime.getHeapUsage')).usedSize), contentType: 'text/plain' })
     await info.attach('resource-window', { body: JSON.stringify(samples), contentType: 'application/json' })
   })
 }

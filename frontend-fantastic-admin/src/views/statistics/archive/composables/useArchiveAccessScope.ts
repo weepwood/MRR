@@ -19,9 +19,11 @@ export function useArchiveAccessScope(
   const showSelectionStatus = computed(() => archiveAccessMode.value === 'internal')
 
   watch([archiveAccessMode, access], ([mode, next], [previousMode, previous]) => {
+    // 票据的撤销由外部会话监听处理，内部能力变化不能中断已授权的外调下载。
+    if (mode === 'external-ticket' && mode === previousMode) { return }
     const lostRead = next.epoch !== previous.epoch || (previous.verified && !next.verified)
       || (previous.search && !next.search) || (previous.read && !next.read)
-    const clear = mode !== previousMode || (mode !== 'external-ticket' && lostRead)
+    const clear = mode !== previousMode || lostRead
     if (clear || (previous.zip && !next.zip)) { invalidate.zip() }
     if (clear || (previous.pdf && !next.pdf)) { invalidate.pdf() }
     if (clear) { invalidate.clear() }

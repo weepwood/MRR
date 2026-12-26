@@ -26,7 +26,15 @@ it('会话、访问模式和能力同步失效，外调票据独立于内部账�
     expect(access.isExternalTicketMode.value).toBe(false)
     setArchiveAccessMode('external-ticket')
     expect(access.isExternalTicketMode.value).toBe(true)
+    zip.mockClear()
+    pdf.mockClear()
+    state.zip = true
+    state.pdf = true
     state.epoch++
+    state.zip = false
+    state.pdf = false
+    expect(zip).not.toHaveBeenCalled()
+    expect(pdf).not.toHaveBeenCalled()
     expect(clear).toHaveBeenCalledTimes(4)
     setArchiveAccessMode('internal')
     expect(clear).toHaveBeenCalledTimes(5)

@@ -644,7 +644,7 @@ onMounted(() => {
 
     <MrrSectionCard title="第三步：填写票据授权范围" description="仅支持明确病案编号；身份证候选授权暂停，精确病案使用 archives">
       <template #actions>
-        <el-switch v-model="form.allowDownload" active-text="允许下载" inactive-text="只读" />
+        <el-switch v-model="form.allowDownload" aria-label="允许下载" active-text="允许下载" inactive-text="只读" />
       </template>
 
       <el-form label-position="top">
@@ -714,7 +714,7 @@ onMounted(() => {
             <el-input v-model="rawBody" type="textarea" :rows="9" placeholder="先填写业务参数并生成 JSON" />
           </el-form-item>
           <el-form-item>
-            <el-switch v-model="form.manualSignature" active-text="使用手工签名" inactive-text="发送前自动重新签名" />
+            <el-switch v-model="form.manualSignature" aria-label="使用手工签名" active-text="使用手工签名" inactive-text="发送前自动重新签名" />
           </el-form-item>
           <div class="button-row">
             <el-button :disabled="loading" :loading="signing" @click="signOnly">
@@ -735,8 +735,8 @@ onMounted(() => {
         </div>
         <span class="code-label">Canonical Text</span>
         <pre class="code-panel compact">{{ canonicalText || '尚未计算' }}</pre>
-        <span class="code-label">X-MRR-Signature</span>
-        <el-input v-model="signature" type="textarea" :rows="4" />
+        <label for="archive-test-signature" class="code-label">X-MRR-Signature</label>
+        <el-input id="archive-test-signature" v-model="signature" type="textarea" :rows="4" />
       </MrrSectionCard>
     </div>
 

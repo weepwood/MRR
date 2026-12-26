@@ -20,6 +20,7 @@ import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { actionDialog, ActionDialogCancelled } from '@/ui/components/ActionDialog'
+import { vPageSizeLabel } from '@/ui/provider/control-labels'
 import { copyText } from '@/utils/copy-text'
 import { formatDateTime } from '@/utils/display-format'
 import { getRawRequestErrorMessage } from '@/utils/request-error-message'
@@ -768,7 +769,7 @@ onMounted(loadData)
       </el-table>
 
       <template #pagination>
-        <el-pagination v-model:current-page="page" v-model:page-size="size" class="users-pagination" :total="total" :page-sizes="pageSizes" :pager-count="compactPagination ? 5 : 7" :layout="paginationLayout" :disabled="loading" @size-change="handleSizeChange" @current-change="handlePageChange" />
+        <el-pagination v-model:current-page="page" v-model:page-size="size" v-page-size-label class="users-pagination" :total="total" :page-sizes="pageSizes" :pager-count="compactPagination ? 5 : 7" :layout="paginationLayout" :disabled="loading" @size-change="handleSizeChange" @current-change="handlePageChange" />
       </template>
     </MrrDataTablePanel>
 

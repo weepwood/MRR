@@ -42,6 +42,7 @@ import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { migrationStatusTag, migrationStatusMeta as statusMeta } from '@/constants/migration-status'
 import OssCapabilityDialog from '@/features/storage/OssCapabilityDialog.vue'
 import { actionDialog } from '@/ui/components/ActionDialog'
+import { vPageSizeLabel } from '@/ui/provider/control-labels'
 import { formatFileSize, formatNumber } from '@/utils/display-format'
 import { requiresSjhForBah } from '@/utils/medical-record-code'
 import { isAdminUser } from '@/utils/session'
@@ -888,6 +889,7 @@ onMounted(() => {
           <span>最后刷新：{{ formatDate(lastUpdatedAt) }}</span>
           <el-switch
             v-model="autoRefresh"
+            aria-label="自动刷新迁移状态"
             inline-prompt
             active-text="自动"
             inactive-text="手动"
@@ -1416,6 +1418,7 @@ onMounted(() => {
           <el-pagination
             v-model:current-page="jobPage"
             v-model:page-size="jobSize"
+            v-page-size-label="'迁移任务历史'"
             :disabled="loading.jobs"
             :page-sizes="[10, 20, 50]"
             :total="jobTotal"
@@ -1530,6 +1533,7 @@ onMounted(() => {
           <el-pagination
             v-model:current-page="logPage"
             v-model:page-size="logSize"
+            v-page-size-label="'迁移日志'"
             :page-sizes="[10, 20, 50, 100]"
             :total="logTotal"
             layout="total, prev, pager, next, jumper, sizes"

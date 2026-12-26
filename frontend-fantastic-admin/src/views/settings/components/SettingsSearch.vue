@@ -2,6 +2,7 @@
 import type { AutocompleteInstance } from 'element-plus'
 import type { SettingsSearchResult } from '../settings-search'
 import { computed, ref } from 'vue'
+import { vAutocompleteLabel } from '@/ui/provider/control-labels'
 import { searchSettings } from '../settings-search'
 
 const emit = defineEmits<{
@@ -36,7 +37,7 @@ function selectResult(result: SettingsSearchResult) {
 </script>
 
 <template>
-  <div class="settings-search" @keydown.esc="dismissEmptyState">
+  <div v-autocomplete-label class="settings-search" @keydown.esc="dismissEmptyState">
     <el-autocomplete
       ref="autocomplete"
       v-model="query"

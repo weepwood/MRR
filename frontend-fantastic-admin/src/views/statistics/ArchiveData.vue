@@ -23,6 +23,7 @@ import { useLatestQuery } from '@/composables/useLatestQuery'
 import { useListFilterCache } from '@/composables/useListFilterCache'
 import { compareArchiveTypeLabels } from '@/constants/archive-types'
 import { useUserStore } from '@/store/modules/user'
+import { vPageSizeLabel } from '@/ui/provider/control-labels'
 import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import useAuth from '@/utils/composables/useAuth'
 import { downloadBlob } from '@/utils/file-download'
@@ -403,6 +404,7 @@ onMounted(refreshAll)
         <el-pagination
           v-model:current-page="currentPage"
           v-model:page-size="pageSize"
+          v-page-size-label
           :total="statisticsListData.total ?? 0"
           :page-sizes="[20, 50, 100, 200]"
           layout="total, prev, pager, next, jumper, sizes"

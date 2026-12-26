@@ -18,6 +18,7 @@ import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import { useCrudList } from '@/composables/useCrudList'
 import { useLatestQuery } from '@/composables/useLatestQuery'
 import { useUserStore } from '@/store/modules/user'
+import { vPageSizeLabel } from '@/ui/provider/control-labels'
 import useAuth from '@/utils/composables/useAuth'
 import { requiresSjhForBah, toMedicalRecordCodeSearchTerm } from '@/utils/medical-record-code'
 import { tableSequenceColumn } from '@/utils/table-sequence'
@@ -238,6 +239,7 @@ onMounted(() => {
           <el-pagination
             v-model:current-page="missingPage"
             v-model:page-size="missingSize"
+            v-page-size-label="'缺少身份证号的患者记录'"
             :total="missingTotal"
             :page-sizes="[10, 20, 50, 100]"
             layout="total, prev, pager, next, jumper, sizes"
@@ -305,6 +307,7 @@ onMounted(() => {
           <el-pagination
             v-model:current-page="multiPage"
             v-model:page-size="multiSize"
+            v-page-size-label="'多病案号分组'"
             :total="multiTotal"
             :page-sizes="[10, 20, 50, 100]"
             layout="total, prev, pager, next, jumper, sizes"

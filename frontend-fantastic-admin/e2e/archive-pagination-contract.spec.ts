@@ -60,6 +60,7 @@ test('扫描批次与病案档案袋使用公共分页和表格外观', async ({
   await expect.poll(() => firstRow.evaluate(el => el.getBoundingClientRect().height)).toBeLessThanOrEqual(48)
   await expect(table.locator('td.mrr-table-sequence .cell').first()).toHaveText('1')
   await expect(panel.locator('.el-pagination__sizes')).toHaveCount(1)
+  await expect(panel.getByRole('combobox', { name: '每页条数' })).toBeVisible()
   await panel.locator('.el-pagination__sizes .el-select__wrapper').click()
   await page.getByRole('option', { name: '10 条/页', exact: true }).click()
   await expect(panel.locator('.el-pagination__sizes .el-select__placeholder')).toHaveText('10 条/页')

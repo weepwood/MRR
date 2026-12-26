@@ -6,6 +6,7 @@ import { getMigrationArchiveHistory, getMigrationArchiveIssues, getMigrationArch
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
 import MrrDrawer from '@/components/MrrDrawer/index.vue'
 import { migrationStatusMeta, migrationStatusTag } from '@/constants/migration-status'
+import { vPageSizeLabel } from '@/ui/provider/control-labels'
 
 const props = defineProps<{ refreshKey: number, active: boolean }>()
 const rows = ref<MigrationArchiveRecord[]>([])
@@ -250,7 +251,7 @@ onBeforeUnmount(() => { generation++; controller?.abort(); issueController?.abor
       </el-table-column>
     </el-table>
     <template #pagination>
-      <el-pagination v-model:current-page="page" v-model:page-size="size" :total="total" :page-sizes="[10, 20, 50]" :disabled="busy" layout="total, prev, pager, next, jumper, sizes" @current-change="load()" @size-change="load()" />
+      <el-pagination v-model:current-page="page" v-model:page-size="size" v-page-size-label="'病案迁移历史'" :total="total" :page-sizes="[10, 20, 50]" :disabled="busy" layout="total, prev, pager, next, jumper, sizes" @current-change="load()" @size-change="load()" />
     </template>
   </MrrDataTablePanel>
   <MrrDrawer v-model="detailVisible" :footer="false" :destroy-on-close="false" title="病案迁移详情" size="460px">

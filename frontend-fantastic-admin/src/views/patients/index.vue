@@ -17,6 +17,7 @@ import { useCrudList } from '@/composables/useCrudList'
 import { useListFilterCache } from '@/composables/useListFilterCache'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { useUserStore } from '@/store/modules/user'
+import { vPageSizeLabel } from '@/ui/provider/control-labels'
 import useAuth from '@/utils/composables/useAuth'
 import { copyText as copyToClipboard } from '@/utils/copy-text'
 import { loadEffectiveSystemSettings, readLocalSystemSettings, SYSTEM_SETTINGS_STORAGE_KEY, SYSTEM_SETTINGS_UPDATED_EVENT } from '@/utils/system-settings'
@@ -397,6 +398,7 @@ onBeforeUnmount(() => {
             <el-pagination
               v-model:current-page="page"
               v-model:page-size="size"
+              v-page-size-label
               :total="total"
               :page-sizes="[10, 20, 50, 100]"
               layout="total, prev, pager, next, jumper, sizes"

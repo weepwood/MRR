@@ -23,6 +23,7 @@ import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { compareArchiveTypeLabels } from '@/constants/archive-types'
 import { useUserStore } from '@/store/modules/user'
+import { vPageSizeLabel } from '@/ui/provider/control-labels'
 import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import useAuth from '@/utils/composables/useAuth'
 import { copyText as copyToClipboard } from '@/utils/copy-text'
@@ -732,7 +733,7 @@ onBeforeUnmount(deactivatePage)
         </div>
 </div>
         <template #pagination>
-          <el-pagination v-model:current-page="currentPage" :page-size="pageSize" :page-sizes="archivePageSizes" :total="listData.total"
+          <el-pagination v-model:current-page="currentPage" v-page-size-label :page-size="pageSize" :page-sizes="archivePageSizes" :total="listData.total"
             :pager-count="compactPagination ? 5 : 7" :disabled="loading"
             :layout="paginationLayout" @update:page-size="handleListSizeChange" @current-change="handleArchivePageChange" />
         </template>

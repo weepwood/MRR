@@ -2,6 +2,7 @@
 import { useMediaQuery } from '@vueuse/core'
 import { ElPagination } from 'element-plus'
 import { computed, ref, watch } from 'vue'
+import { vPageSizeLabel } from '@/ui/provider/control-labels'
 import 'element-plus/es/components/pagination/style/css'
 
 // Cursor pagination adapts the data contract only; all controls and geometry
@@ -56,6 +57,7 @@ function guardJump(event: Event) {
 <template>
   <div class="mrr-pagination-adapter" @change.capture="guardJump">
     <ElPagination
+      v-page-size-label
       class="mrr-cursor-pagination"
       aria-label="分页"
       :title="`可前往 1–${reachablePageCount} 页`"

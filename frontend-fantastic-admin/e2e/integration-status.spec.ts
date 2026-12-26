@@ -12,6 +12,13 @@ test('集成状态不完整时提示重试，恢复后展示有效状态', async
   await page.getByRole('tab', { name: '外部影像票据', exact: true }).click()
   const error = page.getByText('集成状态响应不完整，请检查接口后重试', { exact: true })
   await expect(error).toBeVisible()
+  for (const name of ['允许下载', '使用手工签名']) {
+    const control = page.getByRole('switch', { name, exact: true })
+    await expect(page.locator('.el-switch').filter({ has: control })).toBeVisible()
+    await control.focus()
+    await expect(control).toBeFocused()
+  }
+  await expect(page.getByRole('textbox', { name: 'X-MRR-Signature', exact: true })).toBeVisible()
   const meta = page.locator('.status-meta')
   await expect(meta.locator('span')).toHaveText(['状态接口 HTTP：200', 'Ticket：—', 'Session：—', '时间容差：—', '单次最多：—'])
   complete = true

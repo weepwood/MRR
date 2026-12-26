@@ -35,6 +35,7 @@ import { useLatestQuery } from '@/composables/useLatestQuery'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
+import { vPageSizeLabel } from '@/ui/provider/control-labels'
 import { statusOptions } from '@/utils/archive-box-status'
 import useAuth from '@/utils/composables/useAuth'
 
@@ -694,6 +695,7 @@ onMounted(refreshAll)
           v-if="activeView === 'records'"
           v-model:current-page="page"
           v-model:page-size="size"
+          v-page-size-label
           :total="total"
           :page-sizes="[10, 20, 50, 100]"
           layout="total, prev, pager, next, jumper, sizes"
@@ -704,6 +706,7 @@ onMounted(refreshAll)
           v-else
           v-model:current-page="boxPage"
           v-model:page-size="boxSize"
+          v-page-size-label
           :total="boxTotal"
           :page-sizes="[10, 20, 50, 100]"
           layout="total, prev, pager, next, jumper, sizes"

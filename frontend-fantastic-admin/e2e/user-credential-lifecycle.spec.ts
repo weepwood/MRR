@@ -57,6 +57,15 @@ test.describe('用户凭据生命周期', () => {
     await expect(page.locator('.security-mark')).toHaveCSS('border-top-width', '1px')
     await expect(page.locator('.security-mark')).toHaveCSS('border-top-style', 'solid')
 
+    for (const name of ['当前初始密码', '新密码']) {
+      const field = page.getByLabel(name, { exact: true })
+      await expect(field).toHaveAttribute('type', 'password')
+      await page.getByRole('button', { name: `显示${name}`, exact: true }).press('Space')
+      await expect(field).toHaveAttribute('type', 'text')
+      await expect(page.getByLabel('确认新密码', { exact: true })).toHaveAttribute('type', 'password')
+      await page.getByRole('button', { name: `隐藏${name}`, exact: true }).press('Enter')
+      await expect(field).toHaveAttribute('type', 'password')
+    }
     await page.getByPlaceholder('输入当前使用的初始密码').fill('TemporaryPassword123')
     await page.getByPlaceholder('至少 6 位，建议使用更长的易记口令').fill('A brand new password 123')
     await page.getByPlaceholder('再次输入新密码').fill('A brand new password 123')

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useMediaQuery } from '@vueuse/core'
 import { inject } from 'vue'
+import { vPageSizeLabel } from '@/ui/provider/control-labels'
 import { mrrDataTablePanelLoadingKey } from './context'
 
 // Only for lists with a real total. Cursor-based tables use MrrCursorPagination.
@@ -13,6 +14,7 @@ const compact = useMediaQuery('(max-width: 760px)')
 <template>
   <!-- Keep the menu wide enough for 100 条/页 as the trigger label changes. -->
   <el-pagination
+    v-page-size-label
     aria-label="分页"
     :popper-style="{ minWidth: '10em' }"
     :current-page="page"

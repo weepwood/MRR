@@ -15,6 +15,7 @@ test('普通分页条数靠右且文字紧凑，保留原生选择及跳页', as
   const pager = page.locator('.mrr-data-table-panel__pagination .el-pagination')
   await expect(pager).toBeVisible()
   const sizes = pager.locator('.el-pagination__sizes')
+  await expect(sizes.getByRole('combobox', { name: '每页条数', exact: true })).toBeVisible()
   const jump = pager.locator('.el-pagination__jump')
   const input = jump.locator('input')
   await expect.poll(() => pager.evaluate((el) => {
@@ -60,4 +61,20 @@ test('日志翻页期间锁定页码和跳页，结果返回后恢复', async ({
   finally { release() }
   await expect(next).toBeEnabled()
   await expect(pager.locator('.el-pager .is-active')).toHaveText('2')
+})
+
+test('游标分页和同页多表分页各有明确的条数名称', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.goto('/records')
+  await expect(page.getByRole('combobox', { name: '每页条数', exact: true })).toBeVisible()
+  await page.goto('/oss-migration')
+  const refresh = page.getByRole('switch', { name: '自动刷新迁移状态' })
+  await expect(page.locator('.el-switch').filter({ has: refresh })).toBeVisible()
+  await refresh.focus()
+  await expect(refresh).toBeFocused()
+  for (const name of ['病案迁移历史', '迁移任务历史', '迁移日志']) {
+    await expect(page.getByRole('combobox', { name: `${name}每页条数`, exact: true })).toBeVisible()
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.locator('.el-pagination__sizes').getByRole('combobox', { name: '', exact: true })).toHaveCount(0)
 })

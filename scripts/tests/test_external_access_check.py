@@ -213,3 +213,123 @@ class ExternalCheckTest(unittest.TestCase):
         data = self.check_report()
         self.assertIn(data['liveProcess'], ('MISMATCH', 'UNKNOWN'))
         self.assertTrue(data['partial'])
+
+    def analyze(self, data, invalid=False):
+        directory = self.root.parent
+        source = directory / '合成 输入.json'
+        text = data if isinstance(data, str) else json.dumps(data, indent=2)
+        source.write_text(text, encoding='utf-8-sig')
+        before = set(directory.iterdir())
+        result = subprocess.run([JAVA, '--source', '21', str(SOURCE), '--analyze', str(source), str(directory)],
+                                capture_output=True, timeout=20)
+        self.assertNotIn(MARKER.encode(), result.stderr + result.stdout)
+        self.assertEqual(source.read_text(encoding='utf-8-sig'), text)
+        created = set(directory.iterdir()) - before
+        if invalid:
+            self.assertEqual(result.returncode, 2)
+            self.assertFalse(created)
+            return
+        self.assertEqual(result.returncode, 0, result.stderr[:200])
+        self.assertEqual(len(created), 1)
+        folder = created.pop()
+        self.assertEqual([f.name for f in folder.iterdir()], ['review.md'])
+        review = (folder / 'review.md').read_text(encoding='utf-8-sig')
+        self.assertNotIn(MARKER, review)
+        return review
+
+    def test_review_denied_and_unknown_evidence(self):
+        review = self.analyze(self.check_report())
+        self.assertIn('中风险', review)
+        self.assertIn('仅见拒绝', review)
+        self.assertIn('未核实数据库', review)
+        self.assertIn('证据不足', review)
+        self.assertNotIn('可直接退役', review)
+        self.assertIn('保留注销', review)
+
+    def test_review_critical_findings_and_order(self):
+        (self.logs / 'error.log').write_text('ticket=' + MARKER)
+        self.audit.write_text(event('/api/v1/external/archive/logout', 503, 'POST')
+                              + event('/api/v1/search/getBAHByEncryptIDLegacy'))
+        self.props.write_text('mrr.developer-mode.allowed=true')
+        data = self.check_report()
+        data.update(databaseRequested=True, databaseApi='ON', databaseMode='ON', allowedSources='CONFIGURED')
+        review = self.analyze(data)
+        self.assertIn('高风险', review)
+        self.assertIn('注销 5xx 共 1', review)
+        self.assertIn('错误日志 1', review)
+        self.assertIn('已有 2xx', review)
+        self.assertLess(review.index('1. 开发者 API'), review.index('2. 无时间戳'))
+        self.assertLess(review.index('3. 迁移旧档案袋'), review.index('4. 关闭档案袋'))
+        self.assertIn('暂停退役', review)
+
+    def test_low_requires_complete_and_ambiguous_does_not_pass(self):
+        self.audit.write_text(event('/healthz.txt'))
+        data = self.check_report()
+        data.update(databaseRequested=True, databaseMode='OFF', databaseApi='OFF', allowedSources='EMPTY',
+                    wrapperOverrides='NOT_DETECTED', liveProcess='ARGS_MATCH', partial=False)
+        review = self.analyze(data)
+        self.assertIn('低风险', review)
+        self.assertIn('未观察到', review)
+        self.assertIn('完整业务周期', review)
+        data.update(ambiguousRoutes=1, countsIncomplete=True, partial=True)
+        self.assertIn('证据不足', self.analyze(data))
+
+    def test_reject_tampered_reports_without_writing(self):
+        data = self.check_report()
+        for bad in [dict(data, schemaVersion=3), dict(data, privacyLines=-1),
+                    dict(data, liveProcess=MARKER), dict(data, extra=MARKER),
+                    dict(data, auditRows=0), dict(data, fileErrors=True),
+                    json.dumps(data).replace('{', '{"schemaVersion":1,'), '{}', 'x' * 70000]:
+            self.analyze(bad, invalid=True)
+
+    def test_run_creates_separate_reports_and_preserves_prior_output(self):
+        directory = self.root.parent
+        for index in range(2):
+            subprocess.run([JAVA, '--source', '21', str(SOURCE), '--run', str(self.root), str(directory)],
+                           capture_output=True, check=True, timeout=20)
+            folders = list(directory.glob('MRR-check-*'))
+            self.assertEqual(len(folders), index+1)
+            for folder in folders:
+                raw = (folder / 'check.json').read_text()
+                review = (folder / 'review.md').read_text(encoding='utf-8-sig')
+                self.assertNotIn(MARKER, raw + review)
+                self.assertEqual(json.loads(raw)['legacyEncrypted_4xx'], 1)
+                self.assertIn('仅见拒绝', review)
+
+    def test_one_click_contract_and_real_windows_when_available(self):
+        launcher = WINDOWS / 'MRR-External-Check.cmd'
+        script = launcher.read_text(encoding='utf-8')
+        self.assertIn('DisableDelayedExpansion', script)
+        self.assertIn('--run "%MRR_CHECK_ROOT%" "."', script)
+        self.assertIn('--analyze "%~f1" "."', script)
+        self.assertNotIn('--psql', script)
+        self.assertNotIn('%*', script)
+        if os.name != 'nt':
+            return
+        work = self.root.parent / 'portable package'
+        work.mkdir()
+        shutil.copy(launcher, work)
+        shutil.copy(SOURCE, work)
+        shutil.copytree(WINDOWS / 'templates', work / 'templates')
+        env = dict(os.environ, MRR_CHECK_ROOT=str(self.root), JAVA_HOME=str(Path(JAVA).parent.parent))
+        for index in range(2):
+            args = [str(work / launcher.name)]
+            if index:
+                args.append(str(next(work.glob('MRR-check-*/check.json'))))
+            subprocess.run(args, env=env, cwd=work, check=True, input=b'\n', timeout=30)
+            self.assertEqual(len(list(work.glob('MRR-check-*/review.md'))), index+1)
+        self.assertEqual(len(list(work.glob('MRR-check-*/check.json'))), 1)
+
+    def test_unknown_flags_cannot_hide_an_incomplete_scan(self):
+        data = self.check_report()
+        data.update(partial=False, countsIncomplete=False, auditRows=0, legacyEncrypted_4xx=0,
+                    legacyReview=False, firstUtcDay='UNKNOWN', lastUtcDay='UNKNOWN')
+        review = self.analyze(data)
+        self.assertIn('证据不足', review)
+        self.assertNotIn('低风险', review)
+
+    def test_logout_only_is_not_a_legacy_dependency(self):
+        self.audit.write_text(event('/api/v1/external/archive/logout', method='POST'))
+        review = self.analyze(self.check_report())
+        self.assertIn('注销共 1 次', review)
+        self.assertNotIn('观察到旧入口或候选流量', review)

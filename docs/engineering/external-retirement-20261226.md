@@ -46,3 +46,12 @@ API 省略 `/api/v1`。依据[权限矩阵](../backend/api-access-matrix.tsv)、
 - AI 自审了 Nginx 模板、WinSW 参数、DeveloperModeService、DeveloperApiAccessService、SearchController、SystemSettingMapper 和调用统计。修复了 Cookie 转发误报、HTTP 层重复 warn 漏报、非标准路径漏报和配置漂移时统计缺口未标记的问题。检查前后逐文件比较合成目录文件大小、修改时间和文件集合。
 - JDK 21 下设置 MRR_CHECK_PG16_BIN 为本机 PostgreSQL 16 bin 目录，运行 `python3 -m unittest scripts.tests.test_external_access_check scripts.tests.test_nginx_log_privacy scripts.tests.test_windows_bundled_nginx scripts.tests.test_windows_nginx_log_rotation`，33 项通过。包含独立临时 PostgreSQL 角色只读查询、本机 Nginx 故障测试、损坏归档、字段缺失、错误 PID、路径隔离和脱敏断言。便携包解压后在独立目录用合成安装目录生成 JSON，核对模板一致、旧入口 4xx 为 1、隐私命中为 0 及 SHA-256。
 - Windows 服务、PowerShell 5.1、进程参数可见性、现场环境覆盖、真实上级代理和重载状态待院内确认。缺失证据不能作为退役批准。停止使用时撤下独立工具，按院方制度保留报告。代码回滚可在干净开发分支 revert 本次独立提交。
+
+## 一键检查与离线分析
+
+2026-12-27 · P1 · #715、#350 · 基线 d0f6182a · [运行与分级说明](../../deploy/windows/external-access-check.md)
+
+- 现有 JDK 21 入口增加 --run 和 --analyze。双击只采集本机文件和进程摘要，拖入既有脱敏报告仅离线读取。每次使用新目录。保留原命令和可选数据库查询，未修改服务、数据库、Nginx 配置或开关。退出成功仅表示生成报告。
+- AI 自审覆盖输入字段和计数一致性、分类优先级、兼容开关与退役顺序、输出目录和敏感字段。先验证旧入口不支持报告，再验证高、中、低、仅 4xx、全零、未知证据、超限、重复键、版本不符、只见注销以及重跑不覆盖。规则不能验证证据真实性或院内调用周期。
+- 本机 JDK 21、独立 PostgreSQL 16 和合成目录，设置 MRR_CHECK_PG16_BIN 后执行 `python3 -m unittest scripts.tests.test_external_access_check scripts.tests.test_nginx_log_privacy scripts.tests.test_windows_bundled_nginx scripts.tests.test_windows_nginx_log_rotation scripts.tests.test_windows_one_click_manager`。53 项中 51 项通过，既有 Windows ACL 和 CMD 集成 2 项跳过。新增 CMD 入口在 macOS 只检查脚本契约，实际双击和拖放仍待 Windows 验证。解压便携包后已复核旧版合成 JSON，当前合成高风险样本的两种模式报告逐字节一致，SHA-256 校验通过。
+- 现场继续核对可信 JDK、目录权限、实际重载、来源范围、全部调用方和回退窗口。停用新入口可继续使用原 JSON 命令，代码可在干净开发分支 revert 本次独立提交。未部署或发布。

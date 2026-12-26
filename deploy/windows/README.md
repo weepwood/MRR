@@ -4,7 +4,7 @@
 
 可选 OCR 使用单独的不可变离线运行时包；部署、校验与关闭步骤见 [OCR Windows 交付说明](../../backend-repo/docs/ocr-windows-release.md)。未安装或未启用 OCR 不影响影像调阅。
 
-现场核查请使用[外部调阅只读检查工具](external-access-check.md)，在发布包目录执行，无需重新安装。
+现场核查请使用[外部调阅只读检查工具](external-access-check.md)，解压后双击 `MRR-External-Check.cmd` 生成 JSON 和中文复核清单，或拖入已有脱敏 JSON 离线分析。
 
 ## 组成
 

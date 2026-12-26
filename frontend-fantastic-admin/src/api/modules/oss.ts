@@ -174,8 +174,8 @@ export function getOssBrowserUrl(key: string, signal?: AbortSignal) {
   return getRequest<{ key: string, ossUrl: string }>('/api/v1/oss/browser/url', { params: { key }, signal, skipGlobalError: true })
 }
 
-export function getMigrationStatistics() {
-  return getRequest<MigrationStatistics>('/api/v1/oss/migration/statistics')
+export function getMigrationStatistics(signal?: AbortSignal) {
+  return getRequest<MigrationStatistics>('/api/v1/oss/migration/statistics', { signal })
 }
 
 export function getMigrationReadiness(sampleSize = 100) {
@@ -194,8 +194,8 @@ export function getWaitingSjhRecords(params: MigrationRecordQuery = {}) {
   return getRequest<MigrationRecordResult>('/api/v1/oss/migration/management/waiting-sjh', { params })
 }
 
-export function getPendingFolders() {
-  return getRequest<{ folder: string, cnt: number }[]>('/api/v1/oss/migration/pending-folders')
+export function getPendingFolders(signal?: AbortSignal) {
+  return getRequest<{ folder: string, cnt: number }[]>('/api/v1/oss/migration/pending-folders', { signal })
 }
 
 export function getMigrationLogs(

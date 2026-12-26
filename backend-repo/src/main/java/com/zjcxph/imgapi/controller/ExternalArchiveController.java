@@ -272,7 +272,16 @@ public class ExternalArchiveController {
                 // Cookie 仍需清理。
             }
             externalArchiveAccessService.auditRevocationIntent(grant,IpUtil.getClientIp(request));
-            externalArchiveAccessService.revokeSession(sessionToken);
+            try {
+                externalArchiveAccessService.revokeSession(sessionToken);
+            } catch (RuntimeException failure) {
+                externalArchiveAccessService.recordAudit(
+                        grant, null, null, "SESSION_LOGOUT", null,
+                        IpUtil.getClientIp(request), null, requestId(request),
+                        "FAILED", "REVOCATION_UNCONFIRMED");
+                logger.warn("External logout not confirmed: type={}", failure.getClass().getSimpleName());
+                throw new BusinessException(503, "外部影像会话退出未确认，请重试");
+            }
         }
         ResponseCookie cookie = ResponseCookie.from(ExternalArchiveAccessService.SESSION_COOKIE_NAME, "")
                 .httpOnly(true)

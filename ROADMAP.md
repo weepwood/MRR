@@ -24,6 +24,8 @@
 
 ## 最近交付
 
+- **2026-12-26 · P1 · 外部调阅注销回执（#350，ADR-0003）**　从 27b3afe7 修复外部会话撤销零行仍报成功。零行复查仅在会话已失效时接受；未确认返回业务码 503，已识别会话尝试记失败，保留 Cookie 供重试。审计故障不阻断撤销。临时 PostgreSQL 16 触发器下旧实现未拒绝，修复后 ld-consumer-regression 的 136 项单测、174 项集成通过。AI 自审核对重复注销、失败及重试，不变更表或授权。未验现场客户端；单独 revert 会恢复误报风险。
+
 - **2026-12-26 · P3 · [36 个备份差异文件复核](docs/engineering/archive-history-review-20261226.md)**　身份回归已纳入 f7c59e2a，旧 V2 外部查询协议留作独立评估，其余沿用当前实现。仅文档，可单独回退。
 
 - **2026-12-26 · P1 · 档案袋查询历史上架号（#469、#480）**　从 feb474ec 修复[历史写入](frontend-fantastic-admin/src/views/statistics/archive/composables/useArchiveImages.ts)。命中优先采用已核验的影像上架号，缺失、空结果和异常只回退到实际提交值。旧版三项单测和一项 Chromium 请求断言复现草稿误写。修复后相关 Vitest 107 项、Chromium Mock 16 项（含预热）、类型及改动文件 ESLint 通过。AI 自审核对权限拒绝、外部会话、前导零与高号补全；不改接口、存量记录或数据库，未验医院环境、真实持久化和 Chrome 86。可独立 revert 本次提交。

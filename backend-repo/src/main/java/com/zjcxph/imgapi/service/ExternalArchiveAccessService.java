@@ -163,7 +163,12 @@ public class ExternalArchiveAccessService {
 
     public void revokeSession(String sessionToken) {
         if (StringUtils.hasText(sessionToken)) {
-            accessMapper.revokeSession(sha256Hex(sessionToken.trim()));
+            String hash = sha256Hex(sessionToken.trim());
+            int updated = accessMapper.revokeSession(hash);
+            // Zero rows can mean a concurrent logout. Only accept it if the session is inactive.
+            if (updated != 1 && (updated != 0 || accessMapper.findSession(hash) != null)) {
+                throw new BusinessException(503, "外部影像会话退出未确认，请重试");
+            }
         }
     }
 

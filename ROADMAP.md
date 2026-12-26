@@ -24,6 +24,8 @@
 
 ## 最近交付
 
+- **2026-12-27 · P1 · [前端架构阶段 4](docs/engineering/frontend-archive-phase4.md)**　档案袋共用检索、阅读与访问范围、ZIP 和 PDF 任务隔离、OCR 与分类分批落地。Vitest 2092 项、后端专项 36 项通过。浏览器分轮 199、7 项，外调隔离修复后重跑 35 项，均含预热。生产与 Pages 构建通过，现场验收仍归 #350。阶段 5 未启动。
+
 - **2026-12-27 · P2 · [前端架构阶段 3](docs/engineering/frontend-query-phase3.md)**　普通分页与复合查询统一取消和结果归属，患者概况支持独立重试。全量 Vitest 2081 项、专项 Playwright 57 项含预热、生产构建与 Chrome 86 静态检查通过。阶段 4 未启动。
 
 - **2026-12-27 · P1 · [前端架构阶段 2](docs/engineering/frontend-navigation-phase2.md)**　完成档案访问模式归位、在途校验失效处理和授权菜单别名投影。全量 Vitest 2071 项、专项 Chromium 75 项含预热、生产和 Pages 构建通过。前期 Mock 缺口已修复。现场权限与外调验收仍归 #350，未启动阶段 3。

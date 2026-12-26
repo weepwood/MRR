@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isMotionEnabled } from '@/utils/motion-preference'
+import { switchTiming } from '@/utils/motion-preference'
 
 defineOptions({
   name: 'ColorScheme',
@@ -8,11 +8,12 @@ defineOptions({
 const settingsStore = useSettingsStore()
 
 function toggleColorScheme(event: MouseEvent) {
-  if (!document.startViewTransition || !isMotionEnabled()) {
+  const timing = switchTiming(document.documentElement, 'overlay')
+  if (!document.startViewTransition || !timing) {
     settingsStore.currentColorScheme && settingsStore.setColorScheme(settingsStore.currentColorScheme === 'dark' ? 'light' : 'dark')
     return
   }
-  const target = event.target as HTMLElement
+  const target = event.currentTarget as HTMLElement
   const { left, top, width, height } = target.getBoundingClientRect()
   const x = left + width / 2
   const y = top + height / 2
@@ -35,15 +36,17 @@ function toggleColorScheme(event: MouseEvent) {
     ]
     document.documentElement.animate(
       {
-        clipPath: settingsStore.currentColorScheme === 'light' ? clipPath : clipPath.toReversed(),
+        clipPath: settingsStore.currentColorScheme === 'light' ? clipPath : clipPath.reverse(),
       },
       {
-        duration: 500,
-        easing: 'ease-in-out',
+        ...timing,
         fill: 'both',
         pseudoElement: settingsStore.currentColorScheme === 'light' ? '::view-transition-new(root)' : '::view-transition-old(root)',
       },
     )
+  }, (error: unknown) => {
+    // 连续切换时，浏览器会取消上一轮截图，主题更新本身仍会完成。
+    if (!(error instanceof DOMException && error.name === 'AbortError')) { throw error }
   })
 }
 </script>

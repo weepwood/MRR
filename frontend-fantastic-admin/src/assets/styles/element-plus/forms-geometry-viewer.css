@@ -77,7 +77,7 @@ body .el-switch .el-switch__core {
   border-color: transparent;
   border-radius: 9999px;
   box-shadow: none;
-  transition: background-color var(--mrr-motion-feedback) var(--mrr-ease-out);
+  transition: background-color var(--mrr-motion-move) var(--mrr-ease-switch);
 }
 
 body .el-switch.is-checked .el-switch__core {
@@ -89,7 +89,7 @@ body .el-switch .el-switch__core .el-switch__action {
   width: var(--mrr-switch-thumb);
   height: var(--mrr-switch-thumb);
   box-shadow: 0 1px 2px rgb(0 0 0 / 16%);
-  transition: left var(--mrr-motion-move) var(--mrr-ease-out);
+  transition: left var(--mrr-motion-move) var(--mrr-ease-switch);
 }
 
 body .el-switch.is-checked .el-switch__core .el-switch__action {

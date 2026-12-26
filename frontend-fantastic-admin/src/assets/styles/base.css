@@ -126,7 +126,9 @@ textarea {
   opacity: 0;
   transform: translateY(-50%) scaleY(0);
   transform-origin: center;
-  transition: transform var(--mrr-motion-move) var(--mrr-ease-out);
+
+  /* 选中归属即时更新，只有新指示线展开，避免同时标亮两项。 */
+  transition: transform var(--mrr-motion-move) var(--mrr-ease-switch);
 }
 
 .mrr-nav-leaf[aria-current="page"]::after,

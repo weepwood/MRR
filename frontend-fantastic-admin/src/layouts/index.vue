@@ -155,9 +155,9 @@ onBeforeUnmount(() => {
     /* Only the mobile drawer needs delayed visibility when closing.
      * Desktop must not inherit a visibility delay when the startup shell is removed. */
     transition:
-      width var(--mrr-motion-move) var(--mrr-ease-out),
+      width var(--mrr-motion-move) var(--mrr-ease-switch),
       top var(--mrr-motion-move) var(--mrr-ease-out),
-      transform var(--mrr-motion-overlay) var(--mrr-ease-out),
+      transform var(--mrr-motion-overlay) var(--mrr-ease-switch),
       box-shadow var(--mrr-motion-overlay) var(--mrr-ease-out),
       visibility 0s linear var(--mrr-motion-overlay);
 
@@ -220,9 +220,9 @@ onBeforeUnmount(() => {
      * visibility 的延迟仅用于上方移动端抽屉，不参与桌面首屏揭示。
      */
     transition:
-      width var(--mrr-motion-move) var(--mrr-ease-out),
+      width var(--mrr-motion-move) var(--mrr-ease-switch),
       top var(--mrr-motion-move) var(--mrr-ease-out),
-      transform var(--mrr-motion-overlay) var(--mrr-ease-out),
+      transform var(--mrr-motion-overlay) var(--mrr-ease-switch),
       box-shadow var(--mrr-motion-overlay) var(--mrr-ease-out);
   }
 
@@ -236,7 +236,7 @@ onBeforeUnmount(() => {
     min-height: 100%;
     margin-left: calc(var(--g-main-sidebar-actual-width) + var(--g-sub-sidebar-actual-width));
     background: transparent;
-    transition: margin-left var(--mrr-motion-move) var(--mrr-ease-out);
+    transition: margin-left var(--mrr-motion-move) var(--mrr-ease-switch);
 
     .topbar-pinned:not(.topbar-retracted) + .main,
     .topbar-pinned:focus-within + .main {

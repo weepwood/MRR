@@ -219,8 +219,12 @@ tokens.css（语义令牌，唯一数值源）
 | `--mrr-motion-stagger` | 30ms | 兄弟元素依次入场的间隔（页面区块、骨架行），最多叠 3 档 |
 | `--mrr-motion-attention` | 900ms | 数据已更新的提示淡出（指标数值），只表达「刚变过」 |
 | `--mrr-ease-out` | `cubic-bezier(0.22, 1, 0.36, 1)` | 入场、状态变化 |
-| `--mrr-ease-switch` | `cubic-bezier(0.32, 0, 0.24, 1)` | 登录与注册横向切换，表单和选中底板同步，24px 柔边仅在切换时显示 |
+| `--mrr-ease-switch` | `cubic-bezier(0.32, 0, 0.24, 1)` | 同一区域内的双向切换，缓起、加速、减速落位，避免越过目标再回弹 |
 | `--mrr-ease-in` | `cubic-bezier(0.55, 0, 0.75, 0.2)` | 离场、收起 |
+
+**双向切换**共用 `--mrr-ease-switch`。分段底板、页签、开关、侧栏宽度与主内容偏移、档案袋编号及影像工具栏用 move（180ms）。菜单分支与箭头、移动侧栏、明暗主题和登录与注册的整屏或大范围切换用 overlay（220ms）。普通悬停与文字颜色反馈保留 feedback（120ms）。导航旧标记即时隐藏，仅展开新标记。登录表单与底板同步，双侧 24px 柔边仅在横移时显示，紧凑控件保持文字清晰。
+
+脚本驱动的切换用 [switchTiming](src/utils/motion-preference.ts) 读取元素的时长与曲线。关闭动效、系统减少动态效果或缺少所需动画 API 时直接应用最终状态。
 
 **进出不对称**：入场用 overlay（或 move）+ ease-out，离场用 move + ease-in，比入场短一档。Element Plus 的 `--el-transition-duration` 已映射到 overlay，`-fast` 映射到 feedback，与自研抽屉同节奏。UnoCSS 过渡类用 [uno.config.ts](uno.config.ts) 里的令牌别名：`duration-mrr-press / -feedback / -move / -overlay`、`ease-mrr-out / -in`，直接读 `tokens.css`；`transition`、`transition-colors` 等工具类的默认时长与曲线也已指向 feedback + ease-out。`<Transition>` 的 `enterActiveClass` / `leaveActiveClass` 不写 `duration-300`、`ease-in-out` 这类字面量，也不用 `transition-all`。presetAnimations 的 `animate-duration-*` 仍读不到变量，用到时数值须与令牌一致。
 
@@ -230,7 +234,7 @@ tokens.css（语义令牌，唯一数值源）
 - 主内容区的可用宽度确实改变，页面必须按新宽度重排，`transform` 只能移动画面，替代不了这次重排；
 - 标签栏 / 工具栏（`FaSmartFixedBlock`）与页面里的 `position: fixed` 浮层（档案袋设置与工具条、影像查询遮罩、热力图提示、存储浏览器最大化）都位于主内容区之内，给主内容区加 `transform` 会让它们在动画期间改为相对主内容区定位而跳位；
 - 代价有界：约 180ms、十来次布局；图表尺寸跟随有 80ms 防抖，不会逐帧重绘。
-关闭动效（`data-motion="off"`）与系统「减少动效」已由 motion.css 全局清零过渡，这里不另做处理。新增壳层元素若需随侧栏同步，沿用同一 move 档与 `--mrr-ease-out`，不要引入第二种节奏。
+关闭动效（`data-motion="off"`）与系统「减少动效」已由 motion.css 全局清零过渡，这里不另做处理。新增壳层元素若需随侧栏同步，沿用同一 move 档与 `--mrr-ease-switch`，不要引入第二种节奏。
 
 **三条边界**（[motion.test.ts](src/assets/styles/motion.test.ts) 扫全仓）：
 
@@ -1102,7 +1106,7 @@ V1.2 当前实施顺序与证据台账见 [全站 UI 规范与组件治理](../d
 按用户反馈将选中色条移至菜单项左侧内部，距内边缘3px，保留宽3px、高22px及180ms中心scaleY伸展。分组竖线保持8px外部间距，图标和文字几何不变，不增加重复缩进；覆盖两套配色及明暗主题。
 
 ### 2026-11-26 · 侧栏引导线与展开收起精修
-子菜单起始内边距10→14px，选中色条与图标实测间距4→8px，右内边距10px、侧栏232px、外部引导线间距8px不变。分组灰色引导线改为独立伪元素，只有支持悬停的指针悬停其父菜单时才淡入，移到子菜单或其他区域即淡出；真实选中主色线不受影响。展开式内联分组保留内容实例，ResizeObserver测量内容高度，通过220ms缓出高度过渡并裁剪内容，快速反向切换承接当前高度，不依赖calc-size或重复卸载。收起即退出指针/键盘交互和辅助技术树，焦点必要时交还父按钮，兼容无inert浏览器的tabindex降级；关闭动效/减少动态效果立即切换。折叠浮层保留原交互路径。
+子菜单起始内边距10→14px，选中色条与图标实测间距4→8px，右内边距10px、侧栏232px、外部引导线间距8px不变。分组灰色引导线改为独立伪元素，只有支持悬停的指针悬停其父菜单时才淡入，移到子菜单或其他区域即淡出；真实选中主色线不受影响。展开式内联分组保留内容实例，ResizeObserver测量内容高度，通过 220ms 双向切换曲线调整高度并裁剪内容，快速反向切换承接当前高度，不依赖calc-size或重复卸载。收起即退出指针/键盘交互和辅助技术树，焦点必要时交还父按钮，兼容无inert浏览器的tabindex降级；关闭动效/减少动态效果立即切换。折叠浮层保留原交互路径。
 
 ### 2026-11-26 · 侧栏常驻浅灰引导线
 依据实际视觉反馈，修订上一节的仅父菜单hover显示规则：展开分组的灰色引导线默认常驻，使用导航边框令牌及0.8不透明度，父菜单hover增强至1；收起时随内容裁剪。引导线至子菜单外框8→12px，子菜单整体右移4px，至蓝色选中线实测16px，蓝线至图标仍8px；232px侧栏和12px右边距不变。保留220ms可中断高度过渡、选中指示动效及键盘隔离。

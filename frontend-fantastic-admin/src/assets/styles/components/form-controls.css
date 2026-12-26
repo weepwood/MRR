@@ -279,8 +279,8 @@ body .el-segmented,
   --mrr-segmented-radius: var(--mrr-radius-lg);
   --mrr-segmented-inner-radius: max(0px, calc(var(--mrr-segmented-radius) - var(--mrr-segmented-inset) - var(--mrr-segmented-border-width, 0px)));
   --mrr-segmented-shadow: 0 0 0 0.5px var(--mrr-border), 0 1px 2px rgb(0 0 0 / 12%);
-  --mrr-segmented-motion: 380ms cubic-bezier(0.3, 1.25, 0.4, 1);
-  --mrr-segmented-color-motion: 200ms cubic-bezier(0.23, 1, 0.32, 1);
+  --mrr-segmented-motion: var(--mrr-motion-move) var(--mrr-ease-switch);
+  --mrr-segmented-color-motion: var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
 body .el-segmented {
@@ -500,7 +500,7 @@ body .mrr-segmented-tabs > .el-tabs__header .el-tabs__item.is-active {
 
 /* Element Plus toggles panes with v-show; showing a pane replays this soft fade. */
 .mrr-segmented-tabs > .el-tabs__content > .el-tab-pane {
-  animation: mrr-segmented-pane-enter var(--mrr-motion-move) var(--mrr-ease-out) backwards;
+  animation: mrr-segmented-pane-enter var(--mrr-motion-move) var(--mrr-ease-switch) backwards;
 }
 
 @keyframes mrr-segmented-pane-enter {

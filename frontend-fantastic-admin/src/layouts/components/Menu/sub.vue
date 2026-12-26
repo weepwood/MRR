@@ -228,7 +228,7 @@ onBeforeUnmount(() => clearTimeout(hoverTimer))
   flex: none;
   min-height: 0;
   overflow: hidden;
-  transition: height var(--mrr-motion-overlay) var(--mrr-ease-out), visibility 0s linear var(--mrr-motion-overlay);
+  transition: height var(--mrr-motion-overlay) var(--mrr-ease-switch), visibility 0s linear var(--mrr-motion-overlay);
 }
 
 .menu-inline-branch.is-open {

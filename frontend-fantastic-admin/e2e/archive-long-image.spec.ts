@@ -662,6 +662,7 @@ test('工具栏快速反转动画不重排目标内部布局，结束后解除�
   await bar.evaluate((el) => {
     const animate = el.animate.bind(el)
     el.animate = (frames, options) => {
+      el.setAttribute('data-morph-easing', (options as KeyframeAnimationOptions).easing ?? '')
       // Keep the animation running long enough to deterministically interrupt.
       return animate(frames, { ...(options as KeyframeAnimationOptions), duration: 500 })
     }
@@ -672,6 +673,7 @@ test('工具栏快速反转动画不重排目标内部布局，结束后解除�
   await bar.getByRole('button', { name: '展开工具栏' }).dispatchEvent('click')
   await expect(bar).toHaveClass(/is-toolbar-morphing/)
   const inner = bar.locator('.el-image-viewer__actions__inner')
+  await expect(bar).toHaveAttribute('data-morph-easing', 'cubic-bezier(0.32, 0, 0.24, 1)')
   const lockedWidth = await inner.evaluate(el => el.style.width)
   expect(lockedWidth).not.toBe('')
   await expect.poll(() => inner.evaluate(el => el.style.width)).toBe('')
@@ -964,7 +966,7 @@ test('全屏工具栏快速拖放、释放事件补偿及捕获丢失后保留�
   }
   // Model coalescing: no intermediate pointermove reaches the toolbar.
   // Only the terminal event carries the new pointer coordinates.
-  await handle.evaluate((el) => {
+  await handle.evaluate((el: HTMLElement) => {
     el.addEventListener('pointerdown', (event) => {
       el.dataset.testPointer = String(event.pointerId)
     }, { once: true })

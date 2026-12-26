@@ -2138,11 +2138,11 @@ p {
 .archive-standalone .archive-section-stage {
   gap: var(--mrr-space-3);
   scroll-margin-top: calc(var(--g-page-sticky-start, 0px) + var(--archive-section-bar-height) + var(--mrr-space-3));
-  transition: height var(--mrr-motion-move) var(--mrr-ease-out);
+  transition: height var(--mrr-motion-move) var(--mrr-ease-switch);
 }
 
 .archive-standalone .archive-section-stage > * {
-  animation: archive-section-enter var(--mrr-motion-move) var(--mrr-ease-out) backwards;
+  animation: archive-section-enter var(--mrr-motion-move) var(--mrr-ease-switch) backwards;
 }
 
 @keyframes archive-section-enter {

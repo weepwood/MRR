@@ -59,6 +59,7 @@ for (const colorScheme of ['light', 'dark']) {
       return { start, end, samples, final: left() }
     })
     expect(motion.samples.some(x => x > motion.start + 2 && x < motion.end - 2)).toBe(true)
+    expect(Math.max(...motion.samples)).toBeLessThanOrEqual(motion.end + 1)
     expect(Math.abs(motion.final - motion.end)).toBeLessThanOrEqual(1)
     await expect(tabs.last()).toHaveAttribute('aria-selected', 'true')
     await page.emulateMedia({ reducedMotion: 'reduce' })

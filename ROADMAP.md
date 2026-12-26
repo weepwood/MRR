@@ -24,6 +24,8 @@
 
 ## 最近交付
 
+- **2026-12-26 · P2 · 前端双向切换动效**　扫描 232 个 Vue 文件及相关样式与脚本。展厅与业务页共用[切换曲线及分档时长](frontend-fantastic-admin/DESIGN.md)，修复分段底板约 7.6px 回弹及快速切换主题时的取消异常。[专项回归](frontend-fantastic-admin/e2e/switch-motion.spec.ts)覆盖导航、开关、档案袋、减少动态效果和浏览器降级。Chromium Mock 91 项、单测 122 项、类型及变更文件 lint 通过。未逐页穷举或实测 Chrome 86。可独立回退本次提交。
+
 - **2026-12-26 · P3 · 登录与注册切换**　[登录页](frontend-fantastic-admin/src/views/login.vue)在横移期间显示双侧 24px 柔边，表单与选中底板共用 220ms 双向切换曲线。未改认证与提交逻辑。[切换采样](frontend-fantastic-admin/e2e/login-switch-spacing.spec.ts)已复现旧版无柔边、前 20% 时间位移约 67% 的问题。修复后登录专项 Chromium Mock 33 项、动效与令牌单测 15 项、类型和变更文件 lint 通过，复核双主题、反向点击和减少动效。未实测 Chrome 86，可独立回退。
 
 - **2026-12-26 · P3 · 前端复合字段审查**　扫描 232 个 Vue 文件，抽查 33 个入口或状态的明暗主题与桌面、窄屏布局。[档案袋](frontend-fantastic-admin/e2e/query-diagnostics.spec.ts)追踪编号按钮原越出内框 28px，改用后缀并保留全选、复制和 Tab 顺序。[展厅主题示例](frontend-fantastic-admin/e2e/ui-v12-deep.spec.ts)补齐无 `:has()` 时的只读底色。两例先失败后通过。基线业务布局 35 项、修复后控件和交互 110 项 Chromium Mock 通过，另通过样式归属单测 25 项、类型和变更文件 lint。未实测 Chrome 86，未穷举所有弹层和权限组合。可独立回退本次提交。

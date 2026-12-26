@@ -192,7 +192,7 @@ a.menu-item-container:not(.active):active {
   position: absolute;
   inset: 0;
   margin: auto;
-  transition: opacity var(--mrr-motion-move) var(--mrr-ease-out), transform var(--mrr-motion-move) var(--mrr-ease-out);
+  transition: opacity var(--mrr-motion-move) var(--mrr-ease-out), transform var(--mrr-motion-overlay) var(--mrr-ease-switch);
 }
 
 .menu-leading-control-arrow {

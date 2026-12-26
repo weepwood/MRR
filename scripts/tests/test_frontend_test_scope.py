@@ -5,6 +5,14 @@ from scripts.frontend_test_scope import classify_paths
 
 class FrontendTestScopeTest(unittest.TestCase):
 
+    def test_archive_pages_and_shared_features_trigger_browser_tests(self):
+        for module in ("features/archive/lookup/ArchiveSearchBar.vue", "features/archive/ocr/OcrPanel.vue",
+                       "views/statistics/archive.vue", "views/statistics/archive/composables/useSelection.ts"):
+            with self.subTest(module=module):
+                scope = classify_paths(["frontend-fantastic-admin/src/" + module])
+                self.assertTrue(scope.frontend_changed)
+                self.assertTrue(scope.e2e_changed)
+
     def test_storage_entry_and_shared_implementation_trigger_browser_tests(self):
         for module in ("features/storage/OssCapabilityDialog.vue", "views/oss-browser/index.vue",
                        "views/oss-migration/index.vue", "features/storage/OssFileExplorer.vue"):

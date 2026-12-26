@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ArchiveSearchHistoryItem } from '@/views/statistics/archive/composables/useArchiveSearchHistory'
+import type { ArchiveSearchHistoryItem } from './useArchiveSearchHistory'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useUserStore } from '@/store/modules/user'
 import { AUTH_STORAGE_KEYS } from '@/utils/auth-storage'
@@ -10,7 +10,7 @@ import {
   isArchiveSearchHistoryIncomplete,
   loadArchiveSearchHistory,
   readArchiveSearchHistory,
-} from '@/views/statistics/archive/composables/useArchiveSearchHistory'
+} from './useArchiveSearchHistory'
 
 /*
  * 最近成功查询的只读列表，首页与档案袋空态共用。

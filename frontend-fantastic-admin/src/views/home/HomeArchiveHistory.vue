@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import type { ArchiveSearchHistoryItem } from '@/views/statistics/archive/composables/useArchiveSearchHistory'
+import type { ArchiveSearchHistoryItem } from '@/features/archive/lookup/useArchiveSearchHistory'
 import { useWindowSize } from '@vueuse/core'
 import { computed, nextTick, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import ArchiveRecentLookups from '@/views/statistics/archive/components/ArchiveRecentLookups.vue'
+import ArchiveRecentLookups from '@/features/archive/lookup/ArchiveRecentLookups.vue'
 
 const router = useRouter()
 const open = ref(false)

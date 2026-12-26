@@ -19,6 +19,9 @@ CI_CONTROL_PATHS = {
 }
 
 E2E_PREFIXES = (
+    "frontend-fantastic-admin/src/features/archive/",
+    "frontend-fantastic-admin/src/views/statistics/archive/",
+    "frontend-fantastic-admin/src/views/statistics/archive.vue",
     "frontend-fantastic-admin/src/features/storage/",
     "frontend-fantastic-admin/src/views/oss-browser/",
     "frontend-fantastic-admin/src/views/oss-migration/",

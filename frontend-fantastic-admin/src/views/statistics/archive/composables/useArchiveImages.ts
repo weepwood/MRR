@@ -17,6 +17,7 @@ import {
   getPatientByArchive,
   getPatientByBah,
 } from '@/api/modules/search'
+import { addArchiveSearchHistory, captureArchiveSearchHistorySession, clearArchiveSearchHistory } from '@/features/archive/lookup/useArchiveSearchHistory'
 import { archiveAccessMode } from '@/utils/archive-access-mode'
 import { canSelectArchiveCase } from '@/utils/archive-case-selection'
 import { clearArchiveCaseLocalState } from '@/utils/archive-local-state'
@@ -35,7 +36,6 @@ import { hasPermission } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { readArchiveImageVersion, resolveImageUrl, writeArchiveImageVersion } from '../constants'
 import { useArchiveExportJob } from './useArchiveExportJob'
-import { addArchiveSearchHistory, captureArchiveSearchHistorySession, clearArchiveSearchHistory } from './useArchiveSearchHistory'
 
 export interface UseArchiveImagesOptions {
   sessionEpoch?: () => number

@@ -23,7 +23,7 @@ vi.mock('@/api/modules/external-archive', () => ({
 vi.mock('@/api/modules/image', () => ({ getImgByCode: query, updateImageType: vi.fn() }))
 vi.mock('@/api/modules/search', () => ({ getPatientByBah: vi.fn(), getPatientByArchive: vi.fn(), getArchiveCasesByIdCard: vi.fn(), getArchiveCasesByToken: vi.fn() }))
 vi.mock('@/utils/composables/useAuth', () => ({ default: () => ({ auth: () => allowed.value }) }))
-vi.mock('../useArchiveSearchHistory', () => ({
+vi.mock('@/features/archive/lookup/useArchiveSearchHistory', () => ({
   addArchiveSearchHistory: vi.fn(),
   captureArchiveSearchHistorySession: vi.fn(() => null),
 }))

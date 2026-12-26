@@ -29,7 +29,7 @@ const history = vi.hoisted(() => ({
   loadArchiveSearchHistory: vi.fn(),
   readArchiveSearchHistory: vi.fn(),
 }))
-vi.mock('@/views/statistics/archive/composables/useArchiveSearchHistory', () => history)
+vi.mock('@/features/archive/lookup/useArchiveSearchHistory', () => history)
 
 const stubs = {
   'FaIcon': true,

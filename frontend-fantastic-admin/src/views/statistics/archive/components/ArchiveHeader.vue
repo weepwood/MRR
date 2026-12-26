@@ -1,18 +1,11 @@
 <script setup lang="ts">
-import type { ArchiveSearchHistoryItem } from '../composables/useArchiveSearchHistory'
+import type { ArchiveSearchHistoryItem } from '@/features/archive/lookup/useArchiveSearchHistory'
 import { CircleCheck, CircleX, Clock3 as Clock, RefreshCw as Refresh, Settings } from 'lucide-vue-next'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
-import { useUserStore } from '@/store/modules/user'
-import {
-  archiveAccessMode,
-  isExternalArchiveAccessMode,
-} from '@/utils/archive-access-mode'
-import { AUTH_STORAGE_KEYS } from '@/utils/auth-storage'
-import { isMotionEnabled } from '@/utils/motion-preference'
-import { hasPermission } from '@/utils/session'
+import { ARCHIVE_SEARCH_RULES } from '@/features/archive/lookup/archive-search-rules'
 import {
   ARCHIVE_SEARCH_HISTORY_DISPLAY_LIMIT,
   ARCHIVE_SEARCH_HISTORY_STORAGE_KEY,
@@ -21,9 +14,16 @@ import {
   loadArchiveSearchHistory,
   readArchiveSearchHistory,
   toggleArchiveSearchHistoryFavorite,
-} from '../composables/useArchiveSearchHistory'
+} from '@/features/archive/lookup/useArchiveSearchHistory'
+import { useUserStore } from '@/store/modules/user'
+import {
+  archiveAccessMode,
+  isExternalArchiveAccessMode,
+} from '@/utils/archive-access-mode'
+import { AUTH_STORAGE_KEYS } from '@/utils/auth-storage'
+import { isMotionEnabled } from '@/utils/motion-preference'
+import { hasPermission } from '@/utils/session'
 import { openReadingSettings } from '../utils/reader-settings'
-import { ARCHIVE_SEARCH_RULES } from './archive-search-rules'
 
 defineOptions({ name: 'ArchiveHeader' })
 

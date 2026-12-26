@@ -19,7 +19,7 @@ const access = vi.hoisted(() => ({ edit: true, dismiss: vi.fn(), history: vi.fn(
 vi.mock('@/utils/session', () => ({ hasPermission: (key: string) => key !== 'record:edit' || access.edit }))
 vi.mock('@/utils/composables/useAuth', () => ({ default: () => ({ auth: () => true }) }))
 vi.mock('@/api/modules/search', () => ({ getPatientByBah: patient, getPatientByArchive: exactPatient, getArchiveCasesByIdCard: idCard, getArchiveCasesByToken: restore }))
-vi.mock('../useArchiveSearchHistory', () => ({ addArchiveSearchHistory: access.history, clearArchiveSearchHistory: access.clear, captureArchiveSearchHistorySession: vi.fn(() => null) }))
+vi.mock('@/features/archive/lookup/useArchiveSearchHistory', () => ({ addArchiveSearchHistory: access.history, clearArchiveSearchHistory: access.clear, captureArchiveSearchHistorySession: vi.fn(() => null) }))
 vi.mock('../useArchiveExportJob', () => ({ useArchiveExportJob: () => ({ job: {}, cancelling: false, downloading: false, discard: vi.fn(), dismiss: access.dismiss }) }))
 
 describe('archive query results', () => {

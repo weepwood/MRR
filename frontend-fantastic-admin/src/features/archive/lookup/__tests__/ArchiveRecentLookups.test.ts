@@ -11,7 +11,7 @@ const history = vi.hoisted(() => ({
   loadArchiveSearchHistory: vi.fn(),
   readArchiveSearchHistory: vi.fn(),
 }))
-vi.mock('@/views/statistics/archive/composables/useArchiveSearchHistory', () => history)
+vi.mock('../useArchiveSearchHistory', () => history)
 
 const user = reactive({ permissions: ['record:read'], sessionEpoch: 0, token: 'current-test-session', isSessionVerified: true, profile: { id: 1 } })
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => user }))

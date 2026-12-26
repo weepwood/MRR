@@ -206,6 +206,7 @@ test('导航搜索窄屏关闭按钮按 Enter 只关闭弹窗，不打开高亮�
 
 test('分层搜索保持列表高度，方向键接管指针并清理空态', async ({ page }) => {
   await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({ app: { enableMotion: true } })))
   await page.goto('/users')
@@ -237,7 +238,7 @@ test('分层搜索保持列表高度，方向键接管指针并清理空态', as
   await input.press('ArrowDown')
   await expect(active).toHaveAttribute('data-index', '2')
   await input.press('PageDown')
-  await expect(active).toHaveAttribute('data-index', '7')
+  await expect(active).toHaveAttribute('data-index', '12')
   await expect(active).toBeInViewport({ ratio: 0.98 })
   await expect.poll(async () => Math.abs((await slider.boundingBox())!.y - (await active.boundingBox())!.y)).toBeLessThan(1)
   await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -253,6 +254,17 @@ test('分层搜索保持列表高度，方向键接管指针并清理空态', as
   await dialog.getByRole('button', { name: '清空搜索' }).click()
   await expect(input).toBeFocused()
   await expect(active).toHaveAttribute('data-index', '0')
+
+  const list = dialog.locator('.mrr-nav-scroll')
+  for (const [width, height, rows] of [[1440, 900, 10], [1920, 1080, 12], [1280, 720, 8], [390, 844, 6]]) {
+    await page.setViewportSize({ width, height })
+    await expect(list).toHaveCSS('height', `${rows * 48}px`)
+    await expect(options.nth(rows - 1)).toBeInViewport({ ratio: 0.98 })
+    await expect(options.nth(rows)).not.toBeInViewport({ ratio: 0.1 })
+  }
+  await page.setViewportSize({ width: 844, height: 390 })
+  await expect(dialog).toBeInViewport({ ratio: 0.99 })
+  await expect(options.nth(4)).toBeInViewport({ ratio: 0.98 })
 })
 
 test('展厅复用导航搜索，选择仅反馈不跳转', async ({ page }) => {

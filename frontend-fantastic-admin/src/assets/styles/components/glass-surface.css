@@ -79,14 +79,34 @@ body .mrr-vscode-search input::placeholder {
 }
 
 .mrr-nav-results {
+  --nav-visible-rows: 8;
+
   flex-direction: column;
   overflow: hidden;
 }
 
 .mrr-nav-results .mrr-nav-scroll {
   flex: none;
-  height: min(calc(5 * var(--nav-row)), calc(90vh - 104px));
+  height: min(calc(var(--nav-visible-rows) * var(--nav-row)), calc(90vh - 104px));
   margin: 7px 4px 7px 8px;
+}
+
+@media (min-width: 768px) and (min-height: 800px) {
+  .mrr-nav-results {
+    --nav-visible-rows: 10;
+  }
+}
+
+@media (min-width: 768px) and (min-height: 1000px) {
+  .mrr-nav-results {
+    --nav-visible-rows: 12;
+  }
+}
+
+@media (max-width: 767px) {
+  .mrr-nav-results {
+    --nav-visible-rows: 6;
+  }
 }
 
 .mrr-nav-list {

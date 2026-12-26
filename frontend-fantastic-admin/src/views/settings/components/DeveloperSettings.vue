@@ -18,7 +18,7 @@ const settings = defineModel<EffectiveSystemSettings>({ required: true })
         <strong data-settings-search-target="legacy-archive" tabindex="-1">兼容旧版影像档案袋调用</strong>
         <p>允许白名单中的旧系统无 Token 读取影像档案袋；不会开放其他后台接口。</p>
       </div>
-      <el-switch v-model="settings.developerModeEnabled" inline-prompt active-text="启用" inactive-text="关闭" />
+      <el-switch v-model="settings.developerModeEnabled" aria-label="兼容旧版影像档案袋调用" inline-prompt active-text="启用" inactive-text="关闭" />
     </div>
 
     <div class="setting-row danger-row">
@@ -28,6 +28,7 @@ const settings = defineModel<EffectiveSystemSettings>({ required: true })
       </div>
       <el-switch
         v-model="settings.developerModeApiAccessEnabled"
+        aria-label="登录后跳过 API 业务权限"
         :disabled="!settings.developerModeEnabled"
         inline-prompt
         active-text="启用"

@@ -1145,7 +1145,10 @@ onMounted(() => loadTab(activeTab.value))
       <el-tab-pane v-if="!isMaintenance && canViewTasks" label="后台任务" name="tasks">
         <div class="toolbar-row">
           <div class="toolbar-actions">
-            <el-select v-model="exportStatus" clearable placeholder="全部状态" class="export-status-filter">
+            <el-select id="operations-task-status" v-model="exportStatus" clearable placeholder="全部" class="export-status-filter mrr-single-select" aria-label="任务状态">
+              <template #prefix>
+                <label for="operations-task-status" class="mrr-filter-prefix">任务状态</label>
+              </template>
               <el-option v-for="(label, status) in taskLabels" :key="status" :label="label" :value="status" />
             </el-select>
             <el-button plain @click="navigate('/oss-migration')">
@@ -1569,7 +1572,7 @@ onMounted(() => loadTab(activeTab.value))
 }
 
 .export-status-filter {
-  width: 160px;
+  width: min(100%, 216px);
 }
 
 .endpoint-filter {
@@ -1717,10 +1720,15 @@ onMounted(() => loadTab(activeTab.value))
   flex-wrap: wrap;
 }
 
+/* 许可用量与节点入口均有最小阅读宽度，空间不足时各占一行。 */
+.network-runtime-row > div {
+  flex: 1 1 200px;
+}
+
 .network-node-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--mrr-space-2);
 }
 
 .storage-trend {

@@ -879,3 +879,33 @@ for (const [tab, endpoint] of [['tasks', 'exports'], ['audit', 'operation-audit'
     await expect(page.getByText(/读取失败，请重新核对权限并刷新/)).toHaveCount(0)
   })
 }
+
+test('窄屏网络节点的历史入口不被诊断卡片裁切', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.goto('/operations-center')
+  const history = page.locator('.network-node-tags').getByRole('button', { name: /历史事件/ })
+  await expect(history.first()).toBeVisible()
+  for (const width of [320, 350, 390, 760, 1100]) {
+    await page.setViewportSize({ width, height: 844 })
+    await expect.poll(() => history.evaluateAll(nodes => nodes.length > 0 && nodes.every((button) => {
+      const card = button.closest('.el-card__body')!
+      const row = button.closest('.issue-row')!.getBoundingClientRect()
+      const rect = button.getBoundingClientRect()
+      return card.scrollWidth <= card.clientWidth + 1 && rect.left >= row.left - 1 && rect.right <= row.right + 1
+    }))).toBe(true)
+  }
+})
+
+test('任务状态筛选保留可见名称与选中值', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/operations-center?tab=tasks')
+  const status = page.getByRole('combobox', { name: '任务状态', exact: true })
+  await expect(status).toHaveAccessibleName('任务状态')
+  const selector = page.locator('.export-status-filter')
+  await selector.click()
+  await page.getByRole('option', { name: '已完成', exact: true }).click()
+  await expect(selector.getByText('任务状态', { exact: true })).toBeVisible()
+  await expect(selector).toContainText('已完成')
+  await expect(status).toHaveAccessibleName('任务状态')
+})

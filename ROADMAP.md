@@ -24,6 +24,8 @@
 
 ## 最近交付
 
+- **2026-12-27 · P2 · [前端架构阶段 3](docs/engineering/frontend-query-phase3.md)**　普通分页与复合查询统一取消和结果归属，患者概况支持独立重试。全量 Vitest 2081 项、专项 Playwright 57 项含预热、生产构建与 Chrome 86 静态检查通过。阶段 4 未启动。
+
 - **2026-12-27 · P1 · [前端架构阶段 2](docs/engineering/frontend-navigation-phase2.md)**　完成档案访问模式归位、在途校验失效处理和授权菜单别名投影。全量 Vitest 2071 项、专项 Chromium 75 项含预热、生产和 Pages 构建通过。前期 Mock 缺口已修复。现场权限与外调验收仍归 #350，未启动阶段 3。
 
 - **2026-12-27 · P2 · Mock 覆盖修复**　外调注销按受限演示策略返回 503。OSS 新旧整案上传路由显式注册并复用相同处理，oss 与 oss-capabilities 加入严格检查。dev、pages 静态匹配各 265/265，扫描器单测 5 项、Mock Chromium 10 项和类型检查通过。未修改生产接口，回退本提交会恢复原覆盖缺口。

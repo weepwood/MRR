@@ -574,6 +574,10 @@ UnoCSS 原子类 (首选) → scoped CSS → 全局 CSS
 
 ### 8.4 页面布局模式
 
+普通分页使用 [useCrudList](src/composables/useCrudList.ts)。将 `fetchApi` 第二个参数中的 `signal` 透传给现有 API，若回调内需要写入额外状态，先检查 `isCurrent()`。静默刷新只使用已提交的扁平条件快照（标量或标量数组），有请求在途或页面停用时跳过。轮询计时仍由 `useVisibleInterval` 管理。
+
+同页有多块可独立重试的只读数据时，参照[统计概览](src/views/statistics/index.vue)和[统计明细](src/views/statistics/ArchiveData.vue)，每块分别创建 [useLatestQuery](src/composables/useLatestQuery.ts) 实例。仅在必须同时成功时共用一次 `run` 和同一个信号。调用方提供权限判断，会话或权限变化时同步 `cancel()` 并清除数据和错误。组件销毁自动取消。此机制不处理保存、删除、导出或外部票据。
+
 真实总数列表可参考[接口日志](src/views/logs/index.vue)。把筛选、结果和分页放在同一个 [MrrDataTablePanel](src/components/MrrDataTablePanel/index.vue) 内。[TablePagination](src/components/MrrDataTablePanel/TablePagination.vue) 从面板读取加载状态，页码和每页条数交给 [useCrudList](src/composables/useCrudList.ts) 管理。以下模板片段省略页面特有的列和错误提示。
 
 ```vue

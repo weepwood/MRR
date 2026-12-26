@@ -520,24 +520,24 @@ onBeforeUnmount(() => {
 .tone-text-warn { color: var(--color-warning); }
 .tone-text-danger { color: var(--color-danger); }
 .tone-text-neutral { color: var(--mrr-muted-foreground); }
-.product-version { font-family: inherit; font-size: 11px; color: var(--mrr-primary); }
+.product-version { font-family: inherit; font-size: 11px; color: var(--mrr-tone-primary-ink); }
 .environment-panel { max-height: min(68vh, 620px); padding: 0; margin: 0; overflow-y: auto; background: transparent; border: 0; box-shadow: none; scrollbar-color: var(--mrr-border-strong) transparent; scrollbar-width: thin; }
 .environment-panel__header { display: flex; gap: var(--mrr-space-4); align-items: center; justify-content: space-between; padding: 0; margin-bottom: var(--mrr-space-2); }
-.environment-panel__eyebrow { font-size: var(--mrr-font-size-xs); font-weight: 750; color: var(--mrr-primary); letter-spacing: 0.08em; }
+.environment-panel__eyebrow { font-size: var(--mrr-font-size-xs); font-weight: 750; color: var(--mrr-tone-primary-ink); letter-spacing: 0.08em; }
 .environment-panel__header h2 { margin: 3px 0 0; font-size: 16px; font-weight: 750; color: var(--mrr-foreground); }
 .environment-status { display: inline-flex; flex: 0 0 auto; gap: var(--mrr-space-2); align-items: center; padding: 6px 10px; font-size: 11px; font-weight: 700; background: var(--mrr-muted); border: 1px solid var(--mrr-border); border-radius: var(--mrr-radius-pill); }
 .environment-status .status-dot { width: 6px; height: 6px; }
 .environment-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--mrr-space-3); }
 .environment-group { min-width: 0; padding: var(--mrr-space-3); background: var(--mrr-card); border: 1px solid var(--mrr-border); border-radius: var(--mrr-radius-md); }
 .environment-group--client { grid-column: 1 / -1; }
-.environment-group h3 { margin: 0 0 var(--mrr-space-3); font-size: var(--mrr-font-size-xs); font-weight: 750; color: var(--mrr-primary); letter-spacing: 0.08em; }
+.environment-group h3 { margin: 0 0 var(--mrr-space-3); font-size: var(--mrr-font-size-xs); font-weight: 750; color: var(--mrr-tone-primary-ink); letter-spacing: 0.08em; }
 .environment-group dl { display: grid; gap: 7px; margin: 0; }
 .environment-group--client dl { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--mrr-space-5); }
 .environment-item { display: flex; gap: var(--mrr-space-3); align-items: baseline; justify-content: space-between; }
 .environment-group--client .environment-item--wide { grid-column: 1 / -1; }
 .environment-item dt { display: inline-flex; flex: 0 0 auto; gap: 5px; align-items: center; font-size: 11px; color: var(--mrr-muted-foreground); }
 .environment-item-info { display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center; padding: 0; color: var(--mrr-muted-foreground); cursor: help; background: transparent; border: 0; border-radius: 50%; }
-.environment-item-info:hover, .environment-item-info:focus-visible { color: var(--mrr-primary); outline: none; }
+.environment-item-info:hover, .environment-item-info:focus-visible { color: var(--mrr-tone-primary-ink); outline: none; }
 .environment-item-info :deep(svg) { width: 13px; height: 13px; }
 .environment-item dd { margin: 0; font-size: 12px; font-weight: 600; color: var(--mrr-foreground); text-align: right; overflow-wrap: anywhere; }
 .environment-item--single-line dd { white-space: nowrap; }
@@ -545,9 +545,9 @@ onBeforeUnmount(() => {
 .environment-warning { display: flex; flex: 1 1 100%; gap: var(--mrr-space-2); align-items: center; margin: 0; font-size: 11px; color: var(--color-warning); }
 .environment-actions { grid-column: 1 / -1; display: flex; gap: var(--mrr-space-2); justify-content: flex-end; }
 .environment-actions button { height: var(--mrr-control-height); padding: 0 12px; font-family: inherit; font-size: 11px; font-weight: 650; color: var(--mrr-muted-foreground); cursor: pointer; background: var(--mrr-card); border: 1px solid var(--mrr-border); border-radius: var(--mrr-control-radius); transition: color var(--mrr-motion-feedback) var(--mrr-ease-out), background-color var(--mrr-motion-feedback) var(--mrr-ease-out), border-color var(--mrr-motion-feedback) var(--mrr-ease-out); }
-.environment-actions button:hover:not(:disabled):not([aria-disabled="true"]) { color: var(--mrr-primary); background-color: var(--el-color-primary-light-9); border-color: var(--el-color-primary-light-5); }
+.environment-actions button:hover:not(:disabled):not([aria-disabled="true"]) { color: var(--mrr-tone-primary-ink); background-color: var(--el-color-primary-light-9); border-color: var(--el-color-primary-light-5); }
 .environment-actions button[aria-disabled="true"] { cursor: default; opacity: 0.6; }
-.environment-actions button.is-primary { color: var(--mrr-primary); background: var(--mrr-tone-primary-soft); border-color: var(--mrr-tone-primary-border); }
+.environment-actions button.is-primary { color: var(--mrr-tone-primary-ink); background: var(--mrr-tone-primary-soft); border-color: var(--mrr-tone-primary-border); }
 .environment-actions button.is-primary:hover:not(:disabled):not([aria-disabled="true"]) { color: var(--mrr-primary-foreground); background-color: var(--color-primary-hover); border-color: var(--color-primary-hover); }
 :global(.login-environment-popper.el-popover) { padding: 18px; color: var(--mrr-popover-foreground); background: var(--mrr-popover); border-color: var(--mrr-border); border-radius: var(--mrr-radius-lg); box-shadow: var(--mrr-shadow-lg); }
 .login-shell {
@@ -600,7 +600,7 @@ onBeforeUnmount(() => {
  * 账号信息卡 / 登录须知卡完全一致（LoginForm.vue 同名注释），两行文案
  * 必须写死行高，否则字号一动图标就不再对齐。
  */
-.feature-icon { display: grid; flex: 0 0 auto; width: 40px; height: 40px; font-size: 20px; color: var(--mrr-primary); background: var(--mrr-tone-primary-soft); border: 1px solid var(--mrr-tone-primary-border); border-radius: var(--mrr-radius-md); place-items: center; }
+.feature-icon { display: grid; flex: 0 0 auto; width: 40px; height: 40px; font-size: 20px; color: var(--mrr-tone-primary-ink); background: var(--mrr-tone-primary-soft); border: 1px solid var(--mrr-tone-primary-border); border-radius: var(--mrr-radius-md); place-items: center; }
 .feature-list strong { display: block; font-size: 14px; line-height: 20px; }
 .feature-list p { margin: 2px 0 0; font-size: 12px; line-height: 18px; color: var(--mrr-muted-foreground); }
 .brand-footer { position: relative; z-index: 1; display: flex; gap: var(--mrr-space-2); align-items: center; margin-top: auto; padding-top: var(--mrr-space-6); font-size: 11px; color: var(--mrr-foreground); opacity: 0.72; }

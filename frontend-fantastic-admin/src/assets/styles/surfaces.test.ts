@@ -60,6 +60,12 @@ const THEMES: Array<[string, Theme]> = [
 ]
 
 describe('表面层级契约', () => {
+  it('经典深色使用柔和的蓝灰底，浮层与卡面保持独立层级', () => {
+    expect(hsl(darkTheme, '--background').l).toBe(14)
+    expect(hsl(darkTheme, '--card').l).toBe(18)
+    expect(hsl(darkTheme, '--popover').l).toBe(21)
+  })
+
   it.each(THEMES)('%s：背景 ≤ 卡面 ≤ 浮层，亮度只能递增', (_name, theme) => {
     // 唯一的硬约束是「相邻层不得倒挂」。历史上暗色卡面一度比工作区更暗，
     // 卡片看起来像陷进底里，图底关系整个翻转。

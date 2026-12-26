@@ -100,6 +100,11 @@
   --mrr-tone-neutral-ink: var(--mrr-muted-foreground);
 }
 
+/* 浅蓝底上的小字需要比按钮填色深一档。 */
+:root:not(.dark):not([data-mrr-palette="gr8r"]) {
+  --mrr-tone-primary-ink: var(--color-primary-hover);
+}
+
 :root.dark:not([data-mrr-palette="gr8r"]) {
   --mrr-tone-success-ink: #65d394;
   --mrr-tone-warning-ink: #f2bd68;

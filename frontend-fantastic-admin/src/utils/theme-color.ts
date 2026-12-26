@@ -58,8 +58,8 @@ export const themeColorPresets: readonly ThemeColorPreset[] = [
 /** 后端与设置默认值共用的兜底主色，同时也是预设里的蓝色。 */
 export const DEFAULT_THEME_COLOR = themeColorPresets[0].color
 
-/** Element Plus 暗色主题的基底色，`light-x` 向它混合才符合暗色约定。 */
-const DARK_SURFACE_COLOR = '#141414'
+/** 经典深色卡面基底色，`light-x` 向它混合才符合暗色约定。 */
+const DARK_SURFACE_COLOR = '#252c37'
 
 /** 白字与主色的最低对比度（WCAG AA 正文） */
 export const MIN_CONTRAST_ON_PRIMARY = 4.5

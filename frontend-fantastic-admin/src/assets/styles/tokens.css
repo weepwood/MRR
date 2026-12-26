@@ -326,13 +326,13 @@
   --color-border-strong: rgb(0 0 0 / 18%);
 
   &.dark {
-    --mrr-chart-loading-mask: rgb(16 20 28 / 72%);
-    --mrr-section-heading-bg: #1c202a;
-    --mrr-segmented-track: #252b34;
-    --mrr-segmented-selection: #394352;
-    --mrr-switch-track: #687588;
-    --mrr-scroll-thumb: #4d596b;
-    --mrr-scroll-thumb-hover: #78869b;
+    --mrr-chart-loading-mask: rgb(28 34 44 / 72%);
+    --mrr-section-heading-bg: #2b3340;
+    --mrr-segmented-track: #303947;
+    --mrr-segmented-selection: #455267;
+    --mrr-switch-track: #79879b;
+    --mrr-scroll-thumb: #5e6b7f;
+    --mrr-scroll-thumb-hover: #8997ac;
 
     color-scheme: dark;
 
@@ -342,13 +342,15 @@
     --mrr-table-stripe-bg: var(--mrr-background);
     --mrr-control-bg-disabled: color-mix(in srgb, var(--mrr-muted) 80%, black);
     --mrr-control-border-hover: color-mix(in srgb, var(--mrr-foreground) 24%, var(--mrr-input));
+    --mrr-destructive: hsl(var(--destructive));
+    --mrr-destructive-foreground: hsl(var(--destructive-foreground));
     --mrr-destructive-muted: color-mix(in srgb, var(--mrr-destructive) 20%, var(--mrr-card));
-    --mrr-navigation-bg-solid: #131821;
+    --mrr-navigation-bg-solid: #1e2530;
     --mrr-navigation-border: rgb(255 255 255 / 8%);
-    --mrr-navigation-hover: #1c2330;
-    --mrr-navigation-rail-bg: #1c2330;
-    --mrr-navigation-rail-hover: #262f3f;
-    --mrr-navigation-active: color-mix(in srgb, var(--color-primary) 19%, #131821);
+    --mrr-navigation-hover: #2a3342;
+    --mrr-navigation-rail-bg: #2a3342;
+    --mrr-navigation-rail-hover: #374354;
+    --mrr-navigation-active: color-mix(in srgb, var(--color-primary) 19%, #1e2530);
     --mrr-navigation-active-foreground: color-mix(in srgb, var(--color-primary) 40%, #fff);
     --mrr-navigation-active-border: color-mix(in srgb, var(--color-primary) 36%, transparent);
     --mrr-shell-divider: rgb(255 255 255 / 7%);
@@ -358,8 +360,8 @@
     --mrr-shadow-md: 0 16px 36px rgb(0 0 0 / 32%);
     --mrr-shadow-lg: 0 28px 72px rgb(0 0 0 / 48%);
 
-    /* 暗色卡面本身接近黑，18% 的黑渐隐看不出来；压到 55% 才形成可读的遮挡提示。 */
-    --mrr-fixed-column-fade: rgb(0 0 0 / 55%);
+    /* 深色卡面提亮后减弱固定列遮挡阴影。 */
+    --mrr-fixed-column-fade: rgb(0 0 0 / 42%);
     --color-text: rgb(255 255 255 / 95%);
     --color-text-muted: #aaa7a2;
     --color-text-placeholder: #706d69;

@@ -24,6 +24,8 @@
 
 ## 最近交付
 
+- **2026-12-26 · P2 · 深色层级与暖色表单**　提亮经典和暖色深色表面，统一展厅浮层、导航与表格层次。暖色亮屏输入框三边改用浅暖灰，底边保留 3:1 定位线。按[设计规范](frontend-fantastic-admin/DESIGN.md)补测[文字对比度](frontend-fantastic-admin/e2e/text-token-contrast.spec.ts)，经典深色错误提示在三种表面上最低值由 2.48:1 提至 4.85:1。Chromium Mock 80 项、单测 166 项、类型与变更文件 lint 通过。AI 自审，未穷举所有页面或实测 Chrome 86 与现场终端。可独立回退本次提交。
+
 - **2026-12-26 · P2 · 前端双向切换动效**　扫描 232 个 Vue 文件及相关样式与脚本。展厅与业务页共用[切换曲线及分档时长](frontend-fantastic-admin/DESIGN.md)，修复分段底板约 7.6px 回弹及快速切换主题时的取消异常。[专项回归](frontend-fantastic-admin/e2e/switch-motion.spec.ts)覆盖导航、开关、档案袋、减少动态效果和浏览器降级。Chromium Mock 91 项、单测 122 项、类型及变更文件 lint 通过。未逐页穷举或实测 Chrome 86。可独立回退本次提交。
 
 - **2026-12-26 · P3 · 登录与注册切换**　[登录页](frontend-fantastic-admin/src/views/login.vue)在横移期间显示双侧 24px 柔边，表单与选中底板共用 220ms 双向切换曲线。未改认证与提交逻辑。[切换采样](frontend-fantastic-admin/e2e/login-switch-spacing.spec.ts)已复现旧版无柔边、前 20% 时间位移约 67% 的问题。修复后登录专项 Chromium Mock 33 项、动效与令牌单测 15 项、类型和变更文件 lint 通过，复核双主题、反向点击和减少动效。未实测 Chrome 86，可独立回退。

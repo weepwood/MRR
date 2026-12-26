@@ -18,7 +18,7 @@
 .el-select__wrapper {
   min-height: var(--mrr-input-height);
   padding-inline: var(--mrr-field-padding-x);
-  box-shadow: 0 0 0 1px var(--mrr-control-border) inset, var(--mrr-field-shadow);
+  box-shadow: var(--mrr-field-outline, 0 0 0 1px var(--mrr-control-border) inset), var(--mrr-field-shadow);
 }
 
 .el-input--small .el-input__wrapper,
@@ -46,7 +46,7 @@ body .el-select .el-select__wrapper {
   font-size: var(--mrr-field-font-size);
   background: var(--mrr-control-bg);
   border-radius: var(--mrr-control-radius);
-  box-shadow: 0 0 0 1px var(--mrr-control-border) inset, var(--mrr-field-shadow);
+  box-shadow: var(--mrr-field-outline, 0 0 0 1px var(--mrr-control-border) inset), var(--mrr-field-shadow);
 }
 
 body .el-select.el-select--small .el-select__wrapper {
@@ -64,7 +64,7 @@ body .el-select.el-select--large .el-select__wrapper {
 body .el-select .el-select__wrapper:not(.is-disabled):hover,
 body .el-select .el-select__wrapper.is-hovering:not(.is-disabled) {
   background: var(--mrr-control-bg-hover);
-  box-shadow: 0 0 0 1px var(--mrr-control-border-hover) inset, var(--mrr-field-shadow);
+  box-shadow: var(--mrr-field-outline-hover, 0 0 0 1px var(--mrr-control-border-hover) inset), var(--mrr-field-shadow);
 }
 
 .el-input__wrapper.is-focus,
@@ -80,7 +80,7 @@ body .el-select .el-select__wrapper.is-focused:not(.is-disabled) {
   padding: var(--mrr-textarea-padding-y) var(--mrr-field-padding-x);
   line-height: var(--mrr-textarea-line-height);
   border: 0;
-  box-shadow: 0 0 0 1px var(--mrr-control-border) inset, var(--mrr-field-shadow);
+  box-shadow: var(--mrr-field-outline, 0 0 0 1px var(--mrr-control-border) inset), var(--mrr-field-shadow);
 }
 
 .el-textarea__inner:focus {
@@ -310,11 +310,11 @@ body .el-select .el-select__wrapper.is-warning {
 
 body .el-input-number {
   overflow: hidden;
-  box-shadow: 0 0 0 1px var(--mrr-control-border) inset, var(--mrr-field-shadow);
+  box-shadow: var(--mrr-field-outline, 0 0 0 1px var(--mrr-control-border) inset), var(--mrr-field-shadow);
 }
 
 body .el-input-number:not(.is-disabled):hover {
-  box-shadow: 0 0 0 1px var(--mrr-control-border-hover) inset, var(--mrr-field-shadow);
+  box-shadow: var(--mrr-field-outline-hover, 0 0 0 1px var(--mrr-control-border-hover) inset), var(--mrr-field-shadow);
 }
 
 body .el-input-number:not(.is-disabled):focus-within {

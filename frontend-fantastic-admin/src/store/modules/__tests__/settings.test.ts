@@ -128,7 +128,7 @@ describe('settings store — 全站界面配置同步', () => {
 
     store.settings.app.colorScheme = 'dark'
     await nextTick()
-    expect(root.style.getPropertyValue('--g-main-area-bg')).toBe('#1B1B1A')
+    expect(root.style.getPropertyValue('--g-main-area-bg')).toBe('#252421')
     expect(root.style.getPropertyValue('--color-primary')).toBe('#9DA8F7')
     expect(root.classList.contains('dark')).toBe(true)
 

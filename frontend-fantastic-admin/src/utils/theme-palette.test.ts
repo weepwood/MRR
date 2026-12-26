@@ -15,7 +15,7 @@ describe('暖色扁平风格配色方案', () => {
     expect(normalizeThemePalette('gr8r')).toBe('gr8r')
   })
 
-  it('忠实映射独立组件库 v0.2.0 的明暗核心色', () => {
+  it('保留暖色品牌和状态色并区分明暗表面', () => {
     expect(GR8R_COLORS.light).toMatchObject({
       canvas: '#FAF9F7',
       sidebar: '#F3F2EF',
@@ -26,13 +26,13 @@ describe('暖色扁平风格配色方案', () => {
       danger: '#B63E38',
     })
     expect(GR8R_COLORS.dark).toMatchObject({
-      canvas: '#1B1B1A',
-      sidebar: '#171716',
-      surface: '#222220',
+      canvas: '#252421',
+      sidebar: '#21201E',
+      surface: '#2E2D2A',
       ink: '#EAE8E3',
       accent: '#9DA8F7',
       success: '#76C3A0',
-      danger: '#EC928C',
+      danger: '#F39B94',
     })
     expect(gr8rPrimary('light')).toBe('#5362CE')
     expect(gr8rPrimary('dark')).toBe('#9DA8F7')
@@ -47,7 +47,7 @@ describe('暖色扁平风格配色方案', () => {
     expect(light['--mrr-tone-success']).toBe('#226C4F')
     expect(light['--mrr-tone-danger']).toBe('#B63E38')
     expect(light['--mrr-control-border']).toBe('#99938A')
-    expect(dark['--mrr-navigation-bg-solid']).toBe('#171716')
+    expect(dark['--mrr-navigation-bg-solid']).toBe('#21201E')
     expect(dark['--mrr-tone-success']).toBe('#76C3A0')
     expect(dark['--mrr-primary-foreground']).toBe('#1D2449')
 
@@ -89,8 +89,8 @@ describe('暖色扁平风格配色方案', () => {
     expect(light['--mrr-control-bg-hover']).toBe(GR8R_COLORS.light.mutedSurface)
     expect(light['--mrr-control-border']).toBe(GR8R_COLORS.light.controlLine)
     expect(dark['--mrr-control-border']).toBe(GR8R_COLORS.dark.controlLine)
-    expect(light['--mrr-control-border-hover']).toBe('#918B83')
-    expect(dark['--mrr-control-border-hover']).toBe('#858178')
+    expect(light['--mrr-control-border-hover']).toBe('#B4AC9F')
+    expect(dark['--mrr-control-border-hover']).toBe('#938F85')
     for (const c of [GR8R_COLORS.light, GR8R_COLORS.dark]) {
       expect(contrastRatio(c.controlLine, c.surface)).toBeGreaterThanOrEqual(3)
     }
@@ -107,8 +107,8 @@ describe('暖色扁平风格配色方案', () => {
     expect(root.style.getPropertyValue('--g-header-bg')).toBe('#FFFFFF')
 
     applyThemePalette(root, 'gr8r', 'dark')
-    expect(root.style.getPropertyValue('--mrr-control-bg')).toBe('#222220')
-    expect(root.style.getPropertyValue('--g-header-bg')).toBe('#222220')
+    expect(root.style.getPropertyValue('--mrr-control-bg')).toBe('#2E2D2A')
+    expect(root.style.getPropertyValue('--g-header-bg')).toBe('#2E2D2A')
 
     applyThemePalette(root, 'mrr', 'light')
     expect(root.style.getPropertyValue('--mrr-control-bg')).toBe('')

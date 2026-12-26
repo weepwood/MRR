@@ -14,9 +14,14 @@ for (const colorScheme of ['light', 'dark']) {
     await page.goto('/users')
     const field = page.locator('.users-filter-bar .el-input__wrapper').first()
     await expect(field).toBeVisible()
-    const border = colorScheme === 'light' ? 'rgb(153, 147, 138)' : 'rgb(113, 110, 102)'
+    const border = colorScheme === 'light' ? 'rgb(207, 201, 190)' : 'rgb(126, 122, 113)'
     await page.mouse.move(0, 0)
     await expect.poll(() => field.evaluate(el => getComputedStyle(el).boxShadow)).toContain(border)
+    if (colorScheme === 'light') {
+      expect(await field.evaluate(el => getComputedStyle(el).boxShadow)).toContain('rgb(153, 147, 138) 0px -1px')
+    }
+    await field.hover()
+    await expect.poll(() => field.evaluate(el => getComputedStyle(el).boxShadow)).toContain(colorScheme === 'light' ? 'rgb(180, 172, 159)' : 'rgb(147, 143, 133)')
     await field.locator('input').focus()
     await expect.poll(() => field.evaluate(el => getComputedStyle(el).boxShadow)).toContain(colorScheme === 'light' ? 'rgb(83, 98, 206)' : 'rgb(157, 168, 247)')
     await page.getByRole('button', { name: '打开应用外观设置' }).click()

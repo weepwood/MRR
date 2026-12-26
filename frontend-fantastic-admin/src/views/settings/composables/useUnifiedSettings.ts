@@ -7,13 +7,13 @@ import { actionDialog } from '@/ui/components/ActionDialog'
 import { getRawRequestErrorMessage } from '@/utils/request-error-message'
 import {
   createDefaultSystemSettings,
-  isAllowedDocumentationUrl,
   loadEffectiveSystemSettings,
   parseSystemSettings,
   serializeSystemSettings,
   writeLocalSystemSettings,
 } from '@/utils/system-settings'
 import { describeSettingChanges } from '../settings-changes'
+import { settingsValidationError } from '../settings-validation'
 
 export type SettingsSection = 'system' | 'login-support' | 'documentation' | 'archive' | 'ocr' | 'security' | 'runtime' | 'developer' | 'department' | 'external-links' | 'appearance'
 
@@ -30,39 +30,6 @@ export const settingsNavItems = [
   { key: 'external-links', title: '外部链接', description: '维护“其他”导航入口', icon: 'i-lucide:link-2' },
   { key: 'appearance', title: '界面外观', description: '主题、导航与页面样式', icon: 'i-lucide:layout-dashboard' },
 ] as const
-
-function splitDeveloperSources(value: string): string[] {
-  return value
-    .split(/[,;\r\n]+/)
-    .map(item => item.trim())
-    .filter(Boolean)
-}
-
-function isValidDeveloperSourceShape(value: string): boolean {
-  const parts = value.split('/')
-  if (parts.length > 2 || !/^[0-9a-f:.]+$/i.test(parts[0] || '')) { return false }
-  const address = parts[0] || ''
-  if (!address.includes('.') && !address.includes(':')) { return false }
-  if (parts.length === 1) { return true }
-
-  const prefix = Number(parts[1])
-  const maxPrefix = address.includes(':') ? 128 : 32
-  return Number.isInteger(prefix) && prefix >= 0 && prefix <= maxPrefix
-}
-
-function isValidEmailAddress(value: string): boolean {
-  const email = value.trim()
-  if (!email || /\s/.test(email)) { return false }
-
-  const atIndex = email.indexOf('@')
-  if (atIndex <= 0 || atIndex !== email.lastIndexOf('@')) { return false }
-
-  const domain = email.slice(atIndex + 1)
-  if (!domain || domain.startsWith('.') || domain.endsWith('.')) { return false }
-
-  const labels = domain.split('.')
-  return labels.length >= 2 && labels.every(label => label.length > 0)
-}
 
 export function useUnifiedSettings() {
   const route = useRoute()
@@ -133,9 +100,9 @@ export function useUnifiedSettings() {
   async function loadSettings(showMessage = false): Promise<boolean> {
     loading.value = true
     try {
-      const result = await loadEffectiveSystemSettings()
+      const result = await loadEffectiveSystemSettings().catch(() => undefined)
       if (disposed) { return false }
-      if (!result.serverReachable) {
+      if (!result?.serverReachable) {
         // 回退值只供只读页面降级使用。已有服务器基线时保留当前表单与基线；首次失败由页面显示错误与重试。
         loadError.value = '系统设置读取失败'
         if (loaded.value || showMessage) { ElMessage.error('系统设置读取失败，当前内容未更新，请稍后重新加载') }
@@ -152,50 +119,6 @@ export function useUnifiedSettings() {
     finally {
       loading.value = false
     }
-  }
-
-  function validateSettings() {
-    const value = settings.value
-    if (!value.systemName.trim() || !value.systemShortName.trim() || !value.systemEnglishName.trim()) {
-      ElMessage.warning('系统名称、简称和英文名称不能为空')
-      return false
-    }
-    if (value.systemAdminEmail && !isValidEmailAddress(value.systemAdminEmail)) {
-      ElMessage.warning('系统管理员邮箱格式不正确')
-      return false
-    }
-    if (value.systemAdminContactEnabled && value.systemAdminPublicVisible && !value.systemAdminPhone && !value.systemAdminEmail) {
-      ElMessage.warning('公开管理员信息时至少填写联系电话或联系邮箱')
-      return false
-    }
-
-    const documentationLinks = [
-      ['用户使用手册', value.documentationUserGuideUrl],
-      ['开发文档', value.documentationDeveloperUrl],
-      ['运维指南', value.documentationOperationsUrl],
-    ] as const
-    const invalidDocumentationLink = documentationLinks.find(([, url]) => !isAllowedDocumentationUrl(url))
-    if (invalidDocumentationLink) {
-      ElMessage.warning(`${invalidDocumentationLink[0]}链接仅允许 HTTP(S) 地址或以 / 开头的站内路径`)
-      return false
-    }
-
-    if (!Number.isInteger(value.archiveIpMaxChanges) || value.archiveIpMaxChanges < 0 || value.archiveIpMaxChanges > 20) {
-      ElMessage.warning('每日 IP 切换次数必须是 0 到 20 之间的整数')
-      return false
-    }
-
-    const developerSources = splitDeveloperSources(value.developerModeAllowedSources)
-    if (value.developerModeEnabled && developerSources.length === 0) {
-      ElMessage.warning('启用开发者模式前，至少配置一个允许访问的 IP 或网段')
-      return false
-    }
-    const invalidSource = developerSources.find(item => !isValidDeveloperSourceShape(item))
-    if (invalidSource) {
-      ElMessage.warning(`可信来源格式不正确：${invalidSource}`)
-      return false
-    }
-    return true
   }
 
   async function confirmDeveloperModeEnable() {
@@ -239,7 +162,11 @@ export function useUnifiedSettings() {
       ElMessage.warning('系统设置尚未从服务器读取成功，请重新加载后再保存')
       return false
     }
-    if (!validateSettings()) { return false }
+    const validationError = settingsValidationError(settings.value)
+    if (validationError) {
+      ElMessage.warning(validationError)
+      return false
+    }
 
     // Reserve the operation and its exact payload before either confirmation.
     const payload = { ...currentSnapshot.value }

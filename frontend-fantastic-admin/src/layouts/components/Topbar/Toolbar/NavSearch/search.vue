@@ -2,7 +2,6 @@
 import type { ElInput } from 'element-plus'
 import type { Menu } from '@/types/global'
 import { match } from 'pinyin-pro'
-import { workspaces } from '@/store/menu-workspaces'
 import { resolveRoutePath } from '@/utils'
 
 defineOptions({
@@ -59,16 +58,6 @@ function matchLabel(label: string, keyword: string) {
   return { start: positions[0], end: positions[positions.length - 1] + 1, score }
 }
 
-const aliasesByPath = new Map<string, readonly string[]>([
-  ['/archive/embed', ['影视档案袋']],
-])
-for (const workspace of Object.values(workspaces)) {
-  for (const view of workspace.views) {
-    if ('searchAliases' in view && Array.isArray(view.searchAliases)) {
-      aliasesByPath.set(view.value, view.searchAliases)
-    }
-  }
-}
 // 只从当前菜单及其授权投影建立索引，保留合并前各入口的真实目标。
 const entries = computed(() => sourceList.value.map((item) => {
   const title = getResultTitle(item)
@@ -78,7 +67,8 @@ const entries = computed(() => sourceList.value.map((item) => {
       const name = typeof route.meta?.title === 'function' ? route.meta.title() : route.meta?.title
       return name && name !== title ? [name] : []
     })
-    return { path, labels, aliases: aliasesByPath.get(path) ?? [] }
+    const aliases = path === '/archive/embed' ? ['影视档案袋'] : menuStore.workspaceAliases[path] ?? []
+    return { path, labels, aliases }
   })
   return { item, title, targets, group: item.group || targets[0].labels.join(' / ') }
 }))

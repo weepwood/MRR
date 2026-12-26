@@ -123,6 +123,7 @@ export const useMenuStore = defineStore(
     })
     const allMenus = computed(() => projection.value.menus)
     const workspaceEntry = computed(() => projection.value.workspaceEntry)
+    const workspaceAliases = computed(() => projection.value.workspaceAliases)
     const workspacePaths = computed(() => projection.value.workspacePaths)
     function hasWorkspaceSwitch(path: string) {
       const entry = workspaceEntry.value[path]
@@ -245,6 +246,7 @@ export const useMenuStore = defineStore(
       allMenus,
       workspaceEntry,
       workspacePaths,
+      workspaceAliases,
       hasWorkspaceSwitch,
       sidebarMenus,
       sidebarMenusFirstDeepestPath,

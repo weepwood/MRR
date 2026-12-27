@@ -22,6 +22,10 @@ export const filterPages: ReviewPage[] = [
     'data-relations',
     'operations-center',
   ].join(',')),
+  ...['data-relations-scan', 'data-relations-issues'].map(key => ({
+    ...selectCases(uiPages, 'data-relations')[0],
+    key,
+  })),
   ...['patients', 'statistics', 'archives', 'archive-boxes', 'scan'].map(dataset => ({
     key: `data-exchange-${dataset}`,
     path: `/data-exchange?dataset=${dataset}`,
@@ -81,8 +85,17 @@ export async function openScenario(page: Page, item: ReviewPage, filters: boolea
     await page.getByRole('button', { name: '浏览影像记录（合成）' }).click()
     await expect(page.locator('.result-table')).toBeVisible()
   }
-  if (key === 'data-relations') {
+  if (key === 'data-relations' || key === 'data-relations-scan') {
     await page.getByRole('tab', { name: '历史普查', exact: true }).click()
+    await expect(page.getByRole('combobox', { name: '矩阵状态筛选' })).toBeEnabled()
+    if (key === 'data-relations-scan') {
+      await page.getByText('影像普查', { exact: true }).click()
+      await expect(page.getByRole('combobox', { name: '影像候选状态' })).toBeEnabled()
+    }
+  }
+  if (key === 'data-relations-issues') {
+    await page.getByRole('tab', { name: '检查与异常', exact: true }).click()
+    await expect(page.getByRole('textbox', { name: '异常关键字筛选' })).toBeVisible()
   }
   if (key.startsWith('data-exchange-')) {
     await expect(page.locator(`#tab-${key.slice('data-exchange-'.length)}`)).toHaveAttribute('aria-selected', 'true')
@@ -95,7 +108,7 @@ export async function checkFilters(page: Page, filename: string) {
   }
   const bars = page.locator('.mrr-filter-bar:visible')
   await expect(bars.first()).toBeVisible()
-  // 展开历史区会新挂载筛选栏，待 ResizeObserver 发布容器宽度后再量取列数和边界。
+  // 历史区展开或恢复可见后，待 ResizeObserver 发布容器宽度再测量。
   await settleGeometry(bars.first())
   const measurements = await bars.evaluateAll(els => els.map((el) => {
     const boundary = el.getBoundingClientRect()

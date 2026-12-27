@@ -309,6 +309,14 @@ const {
 const relationRunChanged = computed(() => !!overview.value && !!qualitySummary.value
   && overview.value.latestQualityRun?.id !== qualitySummary.value.latestRun?.id)
 const latestRun = computed(() => qualitySummary.value ? qualitySummary.value.latestRun : overview.value?.latestQualityRun ?? null)
+const snapshotTime = computed(() => {
+  const run = latestRun.value
+  if (run) {
+    return formatDateTime(run.completedAt ?? run.completed_at ?? run.startedAt ?? run.started_at)
+  }
+  if (qualitySummary.value?.latestRun === null && !qualityFailed.value) { return '暂无批次' }
+  return qualityLoading.value || overviewLoading.value ? '正在读取' : '时间未知'
+})
 const checks = computed<QualityCheck[]>(() => qualitySummary.value?.checks ?? [])
 const issueRules = computed(() => [...new Map([...checks.value.map(check => [checkCode(check), checkName(check)] as const), ...issues.value.map(issue => [issueCode(issue), issueName(issue)] as const)])].filter(([code]) => !!code).map(([code, name]) => ({ code, name })))
 watch(issueRules, (rules) => {
@@ -643,8 +651,9 @@ onMounted(() => {
       />
     </section>
 
-    <p v-if="!archiveOnly && latestRun" class="quality-snapshot-time">
-      规则检查 · {{ formatDateTime(latestRun.completedAt ?? latestRun.completed_at ?? latestRun.startedAt ?? latestRun.started_at) }}
+    <!-- 先占好时间行，异步结果到达时保持下方页签的位置。 -->
+    <p v-if="!archiveOnly" class="quality-snapshot-time">
+      <span>规则检查 · {{ snapshotTime }}</span>
       <span>覆盖率不含未知项，规则计数可能重复。</span>
     </p>
     <MrrSegmentedTabs v-if="!archiveOnly || canReadQualitySamples" v-model="activeTab" label="病案工作台视图" class="workbench-tabs" sticky :class="{ 'workbench-tabs--archive-only': archiveOnly }">
@@ -1165,21 +1174,24 @@ onMounted(() => {
                   刷新样本
                 </el-button>
               </template>
-              <MrrFilterBar embedded :focus-ring="false">
+              <MrrFilterBar embedded labelled :focus-ring="false">
                 <div class="mrr-filter-field">
-                  <el-select v-model="issueSeverity" aria-label="异常级别筛选">
+                  <label for="issue-filter-severity">异常级别</label>
+                  <el-select id="issue-filter-severity" v-model="issueSeverity" class="mrr-single-select" aria-label="异常级别筛选">
                     <el-option label="全部级别" value="ALL" />
                     <el-option label="严重" value="CRITICAL" />
                     <el-option label="警告" value="WARNING" />
                   </el-select>
                 </div>
                 <div class="mrr-filter-field mrr-filter-field--code">
-                  <el-select v-model="issueRule" aria-label="异常规则筛选" class="issue-rule-select" clearable placeholder="全部规则">
+                  <label for="issue-filter-rule">异常规则</label>
+                  <el-select id="issue-filter-rule" v-model="issueRule" aria-label="异常规则筛选" class="issue-rule-select mrr-single-select" clearable placeholder="全部规则">
                     <el-option v-for="rule in issueRules" :key="rule.code" :label="rule.name || rule.code" :value="rule.code" />
                   </el-select>
                 </div>
                 <div class="mrr-filter-field mrr-filter-field--keyword">
-                  <el-input v-model="issueKeyword" aria-label="异常关键字筛选" clearable placeholder="筛选规则、表、BAH 或 SJH" />
+                  <label for="issue-filter-keyword">异常关键字</label>
+                  <el-input id="issue-filter-keyword" v-model="issueKeyword" aria-label="异常关键字筛选" clearable placeholder="规则、表、病案号或上架号" />
                 </div>
                 <template #actions>
                   <MrrFilterActionButton action="reset" feedback="request" :disabled="!issueFiltersActive" aria-label="重置异常样本筛选" @click="resetIssueFilters" />
@@ -1300,6 +1312,11 @@ onMounted(() => {
   margin: 0;
   font-size: var(--mrr-font-size-xs);
   color: var(--mrr-muted-foreground);
+}
+
+.quality-snapshot-time > span:first-child {
+  min-width: min(100%, 18em);
+  font-variant-numeric: tabular-nums;
 }
 
 .relation-workbench {

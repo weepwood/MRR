@@ -289,11 +289,10 @@ onMounted(refreshAll)
 <template>
   <MrrPageShell class="statistics-archives-page">
     <MrrPageHeader
-      class="mrr-workspace-header"
       title="病案数据"
       description="按病案类型和归档日期筛选，导出已查询的病案明细。"
     >
-      <template #actions>
+      <template #workspace>
         <MrrWorkspaceSwitch workspace="scan" current="/statistics-archives" />
       </template>
     </MrrPageHeader>

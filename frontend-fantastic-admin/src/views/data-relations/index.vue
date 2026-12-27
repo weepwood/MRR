@@ -598,11 +598,10 @@ onMounted(() => {
 <template>
   <MrrPageShell compact class="relation-workbench">
     <MrrPageHeader
-      class="mrr-workspace-header"
       title="病案工作台"
       :description="archiveOnly ? '按病案号、上架号或主档 ID 查找病案，核对影像与关联记录。' : '关联检查、影像完整性观察与修复预览集中查看。'"
     >
-      <template v-if="canReadQualitySamples" #actions>
+      <template v-if="canReadQualitySamples" #workspace>
         <MrrWorkspaceSwitch workspace="relations" :current="archiveOnly ? '/archive-workbench' : '/data-relations'" />
       </template>
     </MrrPageHeader>

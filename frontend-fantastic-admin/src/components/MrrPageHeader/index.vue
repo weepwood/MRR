@@ -32,6 +32,9 @@ const props = defineProps<{
       </div>
     </div>
 
+    <div v-if="$slots.workspace" class="mrr-page-header__aside mrr-page-header__workspace">
+      <slot name="workspace" />
+    </div>
     <div v-if="$slots.actions" class="mrr-page-header__aside">
       <slot name="actions" />
     </div>

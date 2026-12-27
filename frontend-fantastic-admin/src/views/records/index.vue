@@ -363,11 +363,10 @@ function typeLabel(value?: number | string | null) {
 <template>
   <MrrPageShell class="records-page">
     <MrrPageHeader
-      class="mrr-workspace-header"
       title="扫描页数据"
       description="按完整编号检索，支持兼容包含查询；按批次读取，不统计全量总数。"
     >
-      <template v-if="menu.hasWorkspaceSwitch('/records')" #actions>
+      <template v-if="menu.hasWorkspaceSwitch('/records')" #workspace>
         <MrrWorkspaceSwitch workspace="scan" current="/records" />
       </template>
     </MrrPageHeader>

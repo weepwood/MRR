@@ -146,11 +146,10 @@ onMounted(loadOverview)
 <template>
   <MrrPageShell class="statistics-page">
     <MrrPageHeader
-      class="mrr-workspace-header"
       title="病案扫描统计"
       description="汇总病案扫描规模，查看每日扫描页数和记录数变化。"
     >
-      <template #actions>
+      <template #workspace>
         <MrrWorkspaceSwitch workspace="scan" current="/statistics" />
       </template>
     </MrrPageHeader>

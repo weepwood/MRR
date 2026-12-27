@@ -17,7 +17,6 @@ const capabilityDialog = ref<InstanceType<typeof OssCapabilityDialog>>()
 <template>
   <MrrPageShell compact>
     <MrrPageHeader
-      class="mrr-workspace-header"
       title="OSS 文件浏览"
       description="浏览受管 Bucket 中的目录与对象。"
     >
@@ -26,7 +25,7 @@ const capabilityDialog = ref<InstanceType<typeof OssCapabilityDialog>>()
           只读
         </el-tag>
       </template>
-      <template v-if="menu.hasWorkspaceSwitch('/oss-browser')" #actions>
+      <template v-if="menu.hasWorkspaceSwitch('/oss-browser')" #workspace>
         <MrrWorkspaceSwitch workspace="storage" current="/oss-browser" />
       </template>
     </MrrPageHeader>

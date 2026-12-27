@@ -733,30 +733,29 @@ onMounted(() => loadTab(activeTab.value))
 <template>
   <MrrPageShell compact class="operations-center">
     <MrrPageHeader
-      class="mrr-workspace-header"
       title="运维诊断中心"
       :description="isMaintenance ? '核对维护状态与权限变化，确认后再执行操作。' : '查看运行状态、排查异常并追踪操作记录。'"
     >
       <template #badge>
         <MrrStatusTag v-if="activeTab !== 'overview' && readiness && !operationPending && (activeTab !== 'maintenance' || maintenance)" :tone="modeType(readiness.mode)" :label="modeLabel(readiness.mode)" />
       </template>
-      <template v-if="canRead" #actions>
-        <template v-if="!isMaintenance && (canManage || activeTab === 'overview')">
-          <el-button v-if="canManage" :loading="loading.report" @click="downloadDiagnosticReport">
-            导出诊断报告
-          </el-button>
-          <el-button v-if="activeTab === 'overview'" :loading="loading.overview" :disabled="loading.diagnostics || loading.maintenance" @click="loadOverview">
-            刷新看板
-          </el-button>
-          <el-button v-if="canManage && activeTab !== 'diagnostics'" type="primary" :loading="loading.diagnostics" :disabled="loading.overview" @click="runFullDiagnostic">
-            一键全面体检
-          </el-button>
-        </template>
+      <template v-if="canRead" #workspace>
         <el-segmented
           data-workspace-switch="operations" aria-label="运维工作区"
           :model-value="isMaintenance ? 'maintenance' : 'diagnosis'" :options="workspaceOptions"
           @update:model-value="changeWorkspace"
         />
+      </template>
+      <template v-if="canRead && !isMaintenance && (canManage || activeTab === 'overview')" #actions>
+        <el-button v-if="canManage" :loading="loading.report" @click="downloadDiagnosticReport">
+          导出诊断报告
+        </el-button>
+        <el-button v-if="activeTab === 'overview'" :loading="loading.overview" :disabled="loading.diagnostics || loading.maintenance" @click="loadOverview">
+          刷新看板
+        </el-button>
+        <el-button v-if="canManage && activeTab !== 'diagnostics'" type="primary" :loading="loading.diagnostics" :disabled="loading.overview" @click="runFullDiagnostic">
+          一键全面体检
+        </el-button>
       </template>
     </MrrPageHeader>
     <el-alert v-if="!canRead" type="warning" title="当前会话无运维查看权限" :closable="false" />

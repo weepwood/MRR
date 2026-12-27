@@ -23,4 +23,18 @@ describe('mrrPageHeader', () => {
     expect(wrapper.find('.mrr-page-header__meta .meta-stub').exists()).toBe(true)
     expect(wrapper.find('.mrr-page-header__aside button').exists()).toBe(true)
   })
+
+  it('工作区入口与任务操作分组且只挂载一次', () => {
+    const wrapper = mount(MrrPageHeader, {
+      props: { title: '运维诊断中心' },
+      slots: {
+        workspace: '<button>维护操作</button>',
+        actions: '<button>刷新看板</button>',
+      },
+      global: { stubs },
+    })
+    expect(wrapper.findAll('button').map(button => button.text())).toEqual(['维护操作', '刷新看板'])
+    expect(wrapper.get('.mrr-page-header__workspace').text()).toBe('维护操作')
+    expect(wrapper.findAll('h1')).toHaveLength(1)
+  })
 })

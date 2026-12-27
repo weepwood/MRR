@@ -41,6 +41,8 @@ public class OperationsDiagnosticsService {
 
     private static final Logger logger = LoggerFactory.getLogger(OperationsDiagnosticsService.class);
     private static final int MAX_SNAPSHOT_VERSION_LENGTH = 128;
+    private static final Map<String, Object> NO_SNAPSHOT = Map.of("version", "", "createdAt", "");
+    private static final Map<String, Object> NO_COMPARISON = Map.of("available", false, "changes", List.of());
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() { };
     private static final AntPathMatcher PATH_MATCHER = new AntPathMatcher();
     private static final List<ConditionalPermissionRule> CONDITIONAL_PERMISSION_RULES = List.of(
@@ -93,7 +95,7 @@ public class OperationsDiagnosticsService {
         if (comparePrevious && previous.get("matrix") instanceof Map<?, ?> previousMatrix) {
             result.put("diff", diffPermissionMatrix(castMap(previousMatrix), current));
         } else {
-            result.put("diff", Map.of("available", false, "changes", List.of()));
+            result.put("diff", NO_COMPARISON);
         }
         return result;
     }
@@ -104,8 +106,9 @@ public class OperationsDiagnosticsService {
         String actor = AuthContext.getCurrentUser() == null
                 ? "unknown"
                 : AuthContext.getCurrentUser().getUsername();
+        int inserted;
         try {
-            jdbcTemplate.update("""
+            inserted = jdbcTemplate.update("""
                     INSERT INTO app.permission_matrix_snapshot(version, matrix_json, created_by)
                     VALUES (?, CAST(? AS jsonb), ?)
                     """, normalizedVersion, objectMapper.writeValueAsString(matrix), actor);
@@ -113,6 +116,9 @@ public class OperationsDiagnosticsService {
             throw new BusinessException(409, "权限矩阵版本名称已存在");
         } catch (Exception exception) {
             throw new IllegalStateException("保存权限矩阵快照失败", exception);
+        }
+        if (inserted != 1) {
+            throw new IllegalStateException("保存权限矩阵快照失败，未确认写入");
         }
         return Map.of("version", normalizedVersion, "createdBy", actor, "saved", true);
     }
@@ -291,7 +297,7 @@ public class OperationsDiagnosticsService {
                     LIMIT 1
                     """);
             if (rows.isEmpty()) {
-                return Map.of("version", "", "createdAt", "", "matrix", Map.of());
+                return NO_SNAPSHOT;
             }
             Map<String, Object> row = rows.getFirst();
             Map<String, Object> result = new LinkedHashMap<>();
@@ -301,13 +307,18 @@ public class OperationsDiagnosticsService {
             return result;
         } catch (Exception exception) {
             logger.debug("Permission matrix snapshot unavailable: {}", exception.getClass().getSimpleName());
-            return Map.of("version", "", "createdAt", "", "matrix", Map.of());
+            return NO_SNAPSHOT;
         }
     }
 
     private Map<String, Object> diffPermissionMatrix(Map<String, Object> previous, Map<String, Object> current) {
-        Map<String, Map<String, Object>> previousEndpoints = indexByKey(previous.get("endpoints"));
-        Map<String, Map<String, Object>> currentEndpoints = indexByKey(current.get("endpoints"));
+        Map<String, Map<String, Object>> previousEndpoints = new LinkedHashMap<>();
+        Map<String, Map<String, Object>> currentEndpoints = new LinkedHashMap<>();
+        // 历史缺失、结构不全或同一键出现两次，都无法得出可信的新增、删除或变更。
+        if (!indexEndpoints(previous.get("endpoints"), previousEndpoints)
+                || !indexEndpoints(current.get("endpoints"), currentEndpoints)) {
+            return NO_COMPARISON;
+        }
         Set<String> keys = new LinkedHashSet<>();
         keys.addAll(previousEndpoints.keySet());
         keys.addAll(currentEndpoints.keySet());
@@ -336,21 +347,29 @@ public class OperationsDiagnosticsService {
         );
     }
 
-    private Map<String, Map<String, Object>> indexByKey(Object raw) {
-        Map<String, Map<String, Object>> result = new LinkedHashMap<>();
+    private boolean indexEndpoints(Object raw, Map<String, Map<String, Object>> target) {
         if (!(raw instanceof List<?> list)) {
-            return result;
+            return false;
         }
         for (Object item : list) {
-            if (item instanceof Map<?, ?> map) {
-                Map<String, Object> cast = castMap(map);
-                Object key = cast.get("key");
-                if (key != null) {
-                    result.put(String.valueOf(key), cast);
-                }
+            if (!(item instanceof Map<?, ?> row) || !(row.get("key") instanceof String key) || key.isBlank()) {
+                return false;
+            }
+            Map<String, Object> endpoint = castMap(row);
+            if (!hasComparablePolicy(endpoint) || target.putIfAbsent(key, endpoint) != null) {
+                return false;
             }
         }
-        return result;
+        return true;
+    }
+
+    private boolean hasComparablePolicy(Map<String, Object> endpoint) {
+        return endpoint.get("policy") instanceof String policy && !policy.isBlank()
+                && endpoint.getOrDefault("permissionMode", "ALL") instanceof String mode && !mode.isBlank()
+                && endpoint.get("requiredPermissions") instanceof List<?> permissions
+                && permissions.stream().allMatch(String.class::isInstance)
+                && endpoint.get("roleAccess") instanceof Map<?, ?> roles
+                && roles.values().stream().allMatch(Boolean.class::isInstance);
     }
 
     private Map<String, Object> castMap(Map<?, ?> value) {

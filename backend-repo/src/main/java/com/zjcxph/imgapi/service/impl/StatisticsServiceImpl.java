@@ -34,10 +34,8 @@ public class StatisticsServiceImpl implements StatisticsService {
                                                   String type, String startDate, String endDate, String sortBy, String sortOrder) {
         List<Statistics> rows = findWithConditionAndPagination(
                 page, size, keyword, bah, sjh, type, startDate, endDate, sortBy, sortOrder);
-        // 不足一页的首页或非空尾页可直接推导总数，越界空页仍需精确计数。
-        long total = rows.size() < size && (page == 1 || !rows.isEmpty())
-                ? (page - 1L) * size + rows.size()
-                : getTotalCountByCondition(keyword, bah, sjh, type, startDate, endDate);
+        long total = PaginationUtils.resolveTotal(page, size, rows.size(),
+                () -> getTotalCountByCondition(keyword, bah, sjh, type, startDate, endDate));
         return PageResult.of(rows, total, page, size);
     }
 

@@ -1,11 +1,15 @@
 package com.zjcxph.imgapi.service;
 
 import com.zjcxph.imgapi.utils.PaginationUtils;
+import com.zjcxph.imgapi.dto.resp.PageResult;
 import com.zjcxph.imgapi.dto.resp.PatientAnalyticsSummary;
 import com.zjcxph.imgapi.dto.resp.PatientMultiRecordGroup;
+import com.zjcxph.imgapi.dto.resp.PatientResponse;
 import com.zjcxph.imgapi.entity.Patient;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -27,6 +31,7 @@ public class PatientAnalyticsService {
         this.jdbcTemplate = jdbcTemplate;
     }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PatientAnalyticsSummary getSummary(Integer requestedYear) {
         int currentYear = LocalDate.now().getYear();
         int year = requestedYear == null ? currentYear : requestedYear;
@@ -74,6 +79,13 @@ public class PatientAnalyticsService {
         );
     }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PageResult<PatientResponse> getMissingIdCardPage(int page, int size) {
+        var rows = findMissingIdCardRecords(page, size);
+        long total = PaginationUtils.resolveTotal(page, size, rows.size(), this::countMissingIdCardRecords);
+        return PageResult.of(rows.stream().map(PatientResponse::from).toList(), total, page, size);
+    }
+
     public List<Patient> findMissingIdCardRecords(int page, int size) {
         int offset = PaginationUtils.calculateOffset(page, size);
         String sql = """
@@ -92,6 +104,14 @@ public class PatientAnalyticsService {
                 from mr_patient
                 where nullif(btrim(idcard), '') is null
                 """);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PageResult<PatientMultiRecordGroup> getMultiRecordPage(int page, int size, boolean includeSuspected) {
+        var groups = findMultiRecordGroups(page, size, includeSuspected);
+        long total = PaginationUtils.resolveTotal(page, size, groups.size(),
+                () -> countMultiRecordGroups(includeSuspected));
+        return PageResult.of(groups, total, page, size);
     }
 
     public List<PatientMultiRecordGroup> findMultiRecordGroups(

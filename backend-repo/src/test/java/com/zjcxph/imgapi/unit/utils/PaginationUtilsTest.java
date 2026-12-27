@@ -6,11 +6,33 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import java.util.concurrent.atomic.AtomicInteger;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @DisplayName("PaginationUtils 分页工具测试")
 class PaginationUtilsTest {
+
+    @ParameterizedTest
+    @CsvSource({
+            "1, 10, 0, 0, 0",
+            "1, 10, 4, 4, 0",
+            "1, 10, 10, 24, 1",
+            "2, 10, 10, 24, 1",
+            "3, 10, 4, 24, 0",
+            "4, 10, 0, 24, 1",
+            "2147484, 1000, 999, 2147483999, 0"
+    })
+    void resolveTotalCountsOnlyWhenRowsCannotDetermineTotal(int page, int size, int rows, long expected, int queries) {
+        var calls = new AtomicInteger();
+        long total = PaginationUtils.resolveTotal(page, size, rows, () -> {
+            calls.incrementAndGet();
+            return 24L;
+        });
+        assertThat(total).isEqualTo(expected);
+        assertThat(calls).hasValue(queries);
+    }
 
     @ParameterizedTest
     @CsvSource({

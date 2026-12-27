@@ -268,3 +268,30 @@ for (const style of ['plain', 'card']) {
     await expect(workspace).toBeVisible()
   })
 }
+
+test('最窄工作区切换仍能完整读出三个视图并用键盘切换', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
+      app: { enableMotion: false, pageTitleStyle: 'card' },
+      layout: { enableMobileAdaptation: true },
+    }))
+  })
+  await page.setViewportSize({ width: 320, height: 900 })
+  await page.goto('/statistics-archives')
+  const views = page.getByRole('radiogroup', { name: '病案扫描视图' })
+  const captions = views.locator('.el-segmented__item-label')
+  await expect(captions).toHaveText(['统计概览', '扫描页数据', '病案数据'])
+  for (const width of [320, 390, 760, 1440, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    // Element Plus 在少于 1px 的空间不足时也会显示省略号，整数 scrollWidth 无法辨别。
+    await expect.poll(() => captions.evaluateAll(els => els.map((el) => {
+      const text = document.createRange()
+      text.selectNodeContents(el)
+      const box = el.getBoundingClientRect()
+      return box.width > 0 && text.getBoundingClientRect().width <= box.width
+    })), { message: `${width}px 下视图名称不能被截断`, timeout: 3000 }).toEqual([true, true, true])
+  }
+  await views.getByRole('radio', { name: '病案数据' }).press('ArrowLeft')
+  await expect(page).toHaveURL(/\/records$/)
+  await expect(views.getByRole('radio', { name: '扫描页数据' })).toBeChecked()
+})

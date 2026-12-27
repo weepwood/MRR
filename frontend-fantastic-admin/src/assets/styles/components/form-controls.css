@@ -334,6 +334,13 @@ body .el-segmented .el-segmented__item {
   font-weight: 500;
 }
 
+/* 320px 的卡片页头在三项切换时可能只差半个像素就触发省略号。 */
+@media (max-width: 360px) {
+  body .el-segmented[data-workspace-switch] .el-segmented__item {
+    padding-inline: var(--mrr-space-2);
+  }
+}
+
 body .el-segmented .el-segmented__item-label {
   transition: color var(--mrr-segmented-color-motion);
 }

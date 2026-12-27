@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import type { ReviewPage } from './ui-page-catalog'
 import { expect } from '@playwright/test'
+import { settleGeometry } from './settled-geometry'
 import { selectCases, uiPages } from './ui-page-catalog'
 
 export const filterPages: ReviewPage[] = [
@@ -94,6 +95,8 @@ export async function checkFilters(page: Page, filename: string) {
   }
   const bars = page.locator('.mrr-filter-bar:visible')
   await expect(bars.first()).toBeVisible()
+  // 展开历史区会新挂载筛选栏，待 ResizeObserver 发布容器宽度后再量取列数和边界。
+  await settleGeometry(bars.first())
   const measurements = await bars.evaluateAll(els => els.map((el) => {
     const boundary = el.getBoundingClientRect()
     const visible = (node: Element) => node.getBoundingClientRect().width > 0 && node.getBoundingClientRect().height > 0
@@ -111,7 +114,9 @@ export async function checkFilters(page: Page, filename: string) {
   }))
   expect(measurements.length).toBeGreaterThan(0)
   for (const [index, bar] of measurements.entries()) {
-    await bars.nth(index).screenshot({ path: `${filename}-${index}.png`, animations: 'disabled' })
+    const png = await bars.nth(index).screenshot({ path: `${filename}-${index}.png`, animations: 'disabled', scale: 'css' })
+    // IHDR 记录实际截图高度。上下边界分别取整，合计最多相差两个 CSS 像素。
+    expect(Math.abs(png.readUInt32BE(20) - bar.height), '筛选栏截图与布局测量应来自同一状态').toBeLessThanOrEqual(2)
     expect(bar.scroll).toBeLessThanOrEqual(bar.width + 1)
     expect(bar.out).toBe(0)
     expect(bar.overlap).toBe(false)

@@ -14,6 +14,7 @@ import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
 import TablePagination from '@/components/MrrDataTablePanel/TablePagination.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
+import MrrFilterDateRange from '@/components/MrrFilterBar/FilterDateRange.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
@@ -24,7 +25,6 @@ import { useInitialTableLayout } from '@/composables/useInitialTableLayout'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { httpStatusTone } from '@/constants/http-status'
 import { useUserStore } from '@/store/modules/user'
-import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import useVisibleInterval from '@/utils/composables/useVisibleInterval'
 import { copyText } from '@/utils/copy-text'
 import { formatDateTime, isRedactedLogText } from '@/utils/display-format'
@@ -353,16 +353,7 @@ function methodTagType(method: string) {
               />
             </el-form-item>
             <el-form-item label="访问时间" class="mrr-filter-field--datetime">
-              <el-date-picker
-                v-model="query.timeRange"
-                aria-label="访问时间（未选择则不限时间）" type="datetimerange"
-                :popper-options="rangePickerPopperOptions"
-                range-separator="至"
-                start-placeholder="开始时间"
-                end-placeholder="结束时间"
-                value-format="YYYY-MM-DD HH:mm:ss"
-                format="YYYY-MM-DD HH:mm:ss"
-              />
+              <MrrFilterDateRange v-model="query.timeRange" label="访问时间" with-time hint="（未选择则不限时间）" />
             </el-form-item>
             <el-form-item class="mrr-filter-field--keyword" label="用户" for="logs-username">
               <MrrUserSearchSelect

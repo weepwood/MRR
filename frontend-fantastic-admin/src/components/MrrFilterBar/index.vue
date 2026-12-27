@@ -343,6 +343,50 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
   white-space: nowrap;
 }
 
+/* 日期框使用文字前缀代替日历图标，保留完整日期及清除按钮。 */
+.mrr-filter-bar :deep(.mrr-filter-field--range .el-range__icon) {
+  display: none;
+}
+
+.mrr-filter-bar :deep(.mrr-filter-field--range .mrr-filter-prefix) {
+  order: -1;
+  margin-right: var(--mrr-space-1);
+}
+
+.mrr-filter-bar :deep(.el-range-editor .el-range-input) {
+  flex: 1 1 0;
+}
+
+.mrr-filter-bar :deep(.el-range-editor .el-range-separator) {
+  flex: none;
+  width: var(--mrr-space-4);
+  padding: 0;
+}
+
+.mrr-filter-bar--tiny :deep(.el-range-editor) {
+  padding-inline: var(--mrr-space-1);
+}
+
+/* 访问时间精确到秒。小容器已选中区间时分两行显示，空值沿用原有单行高度。 */
+.mrr-filter-bar--narrow :deep(.has-time-range.el-range-editor) {
+  display: grid;
+  grid-template-rows: repeat(2, var(--mrr-input-height));
+  grid-template-columns: var(--mrr-space-4) minmax(0, 1fr) var(--mrr-space-4);
+  grid-auto-flow: column;
+  height: auto;
+  padding: 0 var(--mrr-space-1);
+}
+
+.mrr-filter-bar--narrow :deep(.has-time-range .el-range-input) {
+  grid-column: 2;
+  width: 100%;
+}
+
+.mrr-filter-bar--narrow :deep(.has-time-range .el-range__close-icon) {
+  grid-row: 1 / -1;
+  grid-column: 3;
+}
+
 .mrr-filter-bar :deep(.el-form-item) {
   display: flex;
   flex-direction: row;

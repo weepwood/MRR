@@ -14,6 +14,7 @@ import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
 import TablePagination from '@/components/MrrDataTablePanel/TablePagination.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
+import MrrFilterDateRange from '@/components/MrrFilterBar/FilterDateRange.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
@@ -23,7 +24,6 @@ import { useCrudList } from '@/composables/useCrudList'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { httpStatusTone } from '@/constants/http-status'
 import { useUserStore } from '@/store/modules/user'
-import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import { formatDateTime } from '@/utils/display-format'
 import { sameLogIdentity } from '@/utils/log-identity'
 import { checkSessionPermission } from '@/utils/permission'
@@ -406,7 +406,7 @@ onMounted(loadData)
     <el-form label-position="top" @submit.prevent>
       <MrrFilterBar class="audit-filter-bar" :focus-ring="false" :advanced-count="advancedCount" :applied-advanced-count="appliedAdvancedCount" :advanced-dirty="advancedDirty">
         <el-form-item class="mrr-filter-field--keyword" label="关键字" for="audit-keyword"><el-input id="audit-keyword" v-model="query.keyword" clearable placeholder="关键字或 request-id:请求号" @keydown.enter="handleFilterEnter" /></el-form-item>
-        <el-form-item label="访问时间" class="mrr-filter-field--datetime"><el-date-picker v-model="query.timeRange" aria-label="访问时间" type="datetimerange" :popper-options="rangePickerPopperOptions" range-separator="至" start-placeholder="开始时间" end-placeholder="结束时间" value-format="YYYY-MM-DD HH:mm:ss" format="YYYY-MM-DD HH:mm:ss" /></el-form-item>
+        <el-form-item label="访问时间" class="mrr-filter-field--datetime"><MrrFilterDateRange v-model="query.timeRange" label="访问时间" with-time /></el-form-item>
         <el-form-item class="mrr-filter-field--keyword" label="用户" for="audit-username"><MrrUserSearchSelect id="audit-username" v-model="query.username" placeholder="搜索已存在用户名" @update:model-value="handleSearch" /></el-form-item>
         <template #advanced>
           <el-form-item label="客户端 IP" for="audit-client-ip"><el-input id="audit-client-ip" v-model="query.clientIp" clearable placeholder="127.0.0.1" @keydown.enter="handleFilterEnter" /></el-form-item>

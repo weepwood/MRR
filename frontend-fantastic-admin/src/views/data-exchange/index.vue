@@ -14,13 +14,13 @@ import { computed, onBeforeUnmount, onDeactivated, reactive, ref, watch } from '
 import { useRoute, useRouter } from 'vue-router'
 import { exportDataExchangeCsv } from '@/api/modules/data-exchange'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
+import MrrFilterDateRange from '@/components/MrrFilterBar/FilterDateRange.vue'
 import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import MrrSegmentedTabs from '@/components/MrrSegmentedTabs/index.vue'
 import { useUserStore } from '@/store/modules/user'
-import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import { statusOptions } from '@/utils/archive-box-status'
 import useAuth from '@/utils/composables/useAuth'
 import { downloadBlob } from '@/utils/file-download'
@@ -376,16 +376,7 @@ function today() {
               </el-input>
               <el-input v-model="statisticsFilters.type" clearable aria-label="病案类型" placeholder="病案类型" />
               <el-input v-model="statisticsFilters.keyword" class="mrr-filter-field--keyword" clearable aria-label="患者、科室、设备或负责人" placeholder="患者、科室、设备或负责人" />
-              <el-date-picker
-                v-model="statisticsDateRange" class="mrr-filter-field--range"
-                aria-label="日期范围"
-                type="daterange"
-                :popper-options="rangePickerPopperOptions"
-                value-format="YYYY-MM-DD"
-                range-separator="至"
-                start-placeholder="开始日期"
-                end-placeholder="结束日期"
-              />
+              <MrrFilterDateRange v-model="statisticsDateRange" label="日期" />
               <template #actions>
                 <MrrFilterActionButton action="reset" @click="resetStatisticsFilters">
                   重置
@@ -445,16 +436,7 @@ function today() {
               </el-input>
               <el-input v-model="archiveFilters.type" clearable aria-label="病案类型" placeholder="病案类型" />
               <el-input v-model="archiveFilters.keyword" class="mrr-filter-field--keyword" clearable aria-label="患者姓名 / 科室 / 设备 / 操作人" placeholder="患者姓名 / 科室 / 设备 / 操作人" />
-              <el-date-picker
-                v-model="archiveDateRange" class="mrr-filter-field--range"
-                aria-label="日期范围"
-                type="daterange"
-                :popper-options="rangePickerPopperOptions"
-                value-format="YYYY-MM-DD"
-                range-separator="至"
-                start-placeholder="开始日期"
-                end-placeholder="结束日期"
-              />
+              <MrrFilterDateRange v-model="archiveDateRange" label="日期" />
               <template #actions>
                 <MrrFilterActionButton action="reset" @click="resetArchiveFilters">
                   重置

@@ -15,6 +15,7 @@ import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
+import MrrFilterDateRange from '@/components/MrrFilterBar/FilterDateRange.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
@@ -24,7 +25,6 @@ import { useListFilterCache } from '@/composables/useListFilterCache'
 import { compareArchiveTypeLabels } from '@/constants/archive-types'
 import { useUserStore } from '@/store/modules/user'
 import { vPageSizeLabel } from '@/ui/provider/control-labels'
-import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import useAuth from '@/utils/composables/useAuth'
 import { downloadBlob } from '@/utils/file-download'
 import { pageRowOffset, tableSequenceColumn } from '@/utils/table-sequence'
@@ -354,18 +354,9 @@ onMounted(refreshAll)
               :value="item"
             />
           </el-select>
-          <el-date-picker
-            v-model="listSearchDateRange"
-            aria-label="归档日期范围"
-            type="daterange"
-            :popper-options="rangePickerPopperOptions"
-            :shortcuts="yearShortcuts"
-            range-separator="至"
-            start-placeholder="开始日期"
-            end-placeholder="结束日期"
-            value-format="YYYY-MM-DD"
-            class="search-date mrr-filter-field--range"
-            @change="handleDateRangeChange"
+          <MrrFilterDateRange
+            v-model="listSearchDateRange" label="归档日期" class="search-date"
+            :shortcuts="yearShortcuts" @change="handleDateRangeChange"
           />
           <template #actions>
             <MrrFilterActionButton action="search" :pending="listLoading" :busy="listLoading" @click="handleListSearch">

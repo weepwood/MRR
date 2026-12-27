@@ -17,6 +17,7 @@ import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
+import MrrFilterDateRange from '@/components/MrrFilterBar/FilterDateRange.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
@@ -24,7 +25,6 @@ import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { compareArchiveTypeLabels } from '@/constants/archive-types'
 import { useUserStore } from '@/store/modules/user'
 import { vPageSizeLabel } from '@/ui/provider/control-labels'
-import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import useAuth from '@/utils/composables/useAuth'
 import { copyText as copyToClipboard } from '@/utils/copy-text'
 import { downloadBlob } from '@/utils/file-download'
@@ -580,9 +580,11 @@ onBeforeUnmount(deactivatePage)
               折叠区不清值、不提交；计数只提示填了几项。
             -->
             <template #advanced>
-              <el-date-picker v-model="filters.dateRange" class="filter-date mrr-filter-field--range" aria-label="归档日期范围" type="daterange" :popper-options="rangePickerPopperOptions" range-separator="至"
-                start-placeholder="归档开始日期" end-placeholder="归档结束日期" value-format="YYYY-MM-DD" />
-              <el-select v-model="sortKey" class="filter-sort mrr-single-select" aria-label="排序方式" @change="handleSearch">
+              <MrrFilterDateRange v-model="filters.dateRange" label="归档日期" class="filter-date" />
+              <el-select id="detail-filter-sort" v-model="sortKey" class="filter-sort mrr-single-select" aria-label="排序方式" @change="handleSearch">
+                <template #prefix>
+                  <label for="detail-filter-sort" class="mrr-filter-prefix">排序</label>
+                </template>
                 <el-option v-for="item in sortOptions" :key="item.key" :label="item.label" :value="item.key" />
               </el-select>
             </template>
@@ -743,6 +745,12 @@ onBeforeUnmount(deactivatePage)
 </template>
 
 <style scoped>
+.archive-filters :deep(.filter-sort) {
+  flex: 0 1 196px;
+  grid-column: 1 / -1;
+  width: 196px;
+}
+
 /* 「病案类型」标签比默认 144px 字段宽，给值留出完整显示的空间。 */
 .archive-filters :deep(.filter-type) {
   flex: 0 1 160px;

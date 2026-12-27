@@ -224,6 +224,7 @@ public class LogInterceptor implements AsyncHandlerInterceptor {
             log.setErrorMessage(formatError(ex));
 
             enrichAuditFields(log, request);
+            com.zjcxph.imgapi.audit.UserOperation.annotate(request, log);
             com.zjcxph.imgapi.audit.RepairEventAudit.annotate(request, log);
             if (transfer != null) transfer.annotate(log, ex != null);
             if (log.getAuditTarget() != null && (log.getAuditAction() == null || !log.getAuditAction().startsWith("SETTING_"))) {

@@ -101,6 +101,81 @@ const logs = Array.from({ length: 72 }, (_, index) => {
   }
 })
 
+// 复用同一批演示日志，保证操作回查的请求号和详情一致。图片专项仍只用原有五类事件。
+const examples = [
+  ['BOX_IMPORT', '装箱导入请求', 'POST', 'data-exchange/archive-boxes/import', '正式导入未通过', 200],
+  ['LOGIN', '登录', 'POST', 'auth/login', '', 200],
+  ['PATIENT_EDIT', '修改患者资料', 'PUT', 'patients/{id}', '', 403],
+  ['EXPORT_JOB', '提交影像导出', 'POST', 'archive-exports/jobs', '', 200],
+  ['BOX_IMPORT', '装箱导入请求', 'POST', 'data-exchange/archive-boxes/import', '正式导入 新增 8 更新 2 重复 0', 200],
+  ['SCAN_QUERY', '查询扫描记录', 'GET', 'scan/cursor', '', 200],
+  ['SCAN_EDIT', '修改扫描记录', 'PUT', 'scan/{id}', '', 409],
+  ['EXPORT_TRANSFER', '传输导出文件', 'GET', 'archive-exports/jobs/{id}/download', '传输中断', 200],
+] as const
+const exampleLogs = Array.from({ length: 32 }, (_, i) => {
+  const [auditAction, , method, path, auditDescription, responseStatus] = examples[i % examples.length]
+  const id = 8000 + i
+  return {
+    ...logs[i],
+    id,
+    method,
+    auditAction,
+    responseStatus,
+    auditDescription,
+    auditTarget: '',
+    requestUri: `/api/v1/${path}`,
+    requestId: id.toString(16).padStart(16, '0'),
+    accessTime: demoClock.dateTime(0, 0, i * 2 + 1),
+  }
+})
+const accessRows = [...exampleLogs, ...logs].sort((a, b) => b.accessTime.localeCompare(a.accessTime) || b.id - a.id)
+
+function operationReport(query: Record<string, QueryValue>) {
+  const get = (name: string) => String(firstQuery(query[name]) || '')
+  const startTime = get('startTime') || demoClock.dateTime(1)
+  const endTime = get('endTime') || demoClock.dateTime()
+  const labels = Object.fromEntries([...logs, ...exampleLogs].map(row => [row.auditAction, row.auditDescription]))
+  for (const [code, label] of examples) { labels[code] = label }
+  const rows = accessRows.filter(row => row.accessTime >= startTime && row.accessTime <= endTime)
+    .map((row) => {
+      const denied = [401, 403].includes(row.responseStatus)
+      const failed = row.responseStatus >= 400 || ['传输中断', '正式导入未通过'].includes(row.auditDescription ?? '')
+      return {
+        id: String(row.id),
+        time: row.accessTime.replace(' ', 'T'),
+        username: row.username,
+        clientIp: row.clientIp,
+        requestId: row.requestId,
+        action: row.auditAction,
+        outcome: denied ? 'DENIED' : failed ? 'FAILED' : 'RETURNED',
+        status: String(row.responseStatus),
+        inferred: false,
+        note: row.id >= 8000 ? row.auditDescription : null,
+      }
+    })
+    .filter(row => (!get('username') || row.username === get('username'))
+      && (!get('action') || row.action === get('action')) && (!get('outcome') || row.outcome === get('outcome')))
+  function counts(key: 'username' | 'action') {
+    const totals = new Map<string, number>()
+    rows.forEach(row => totals.set(row[key], (totals.get(row[key]) ?? 0) + 1))
+    return Array.from(totals, ([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value))
+  }
+  const page = rows.filter(row => !get('beforeTime') || row.time < get('beforeTime')
+    || (row.time === get('beforeTime') && Number(row.id) < Number(get('beforeId'))))
+  return {
+    startTime,
+    endTime,
+    total: rows.length,
+    labels,
+    accounts: counts('username').slice(0, 8),
+    actions: counts('action'),
+    failed: rows.filter(row => row.outcome === 'FAILED').length,
+    denied: rows.filter(row => row.outcome === 'DENIED').length,
+    hasMore: page.length > 25,
+    rows: page.slice(0, 25),
+  }
+}
+
 function firstQuery(value: QueryValue) {
   return Array.isArray(value) ? value[0] : value
 }
@@ -281,7 +356,7 @@ function buildResponseAnalysis(days: number) {
 }
 
 function filterLogs(query: Record<string, QueryValue>, onlyAudit = false) {
-  return logs.filter((item) => {
+  return (onlyAudit ? logs : accessRows).filter((item) => {
     const keyword = normalize(firstQuery(query.keyword))
     const username = normalize(firstQuery(query.username))
     const clientIp = normalize(firstQuery(query.clientIp))
@@ -740,6 +815,10 @@ export default defineFakeRoute([
       : { code: 400, message: '身份证号格式不正确', data: null },
   },
   {
+    url: '/api/v1/logs/audit/operations',
+    response: ({ query }) => ok(operationReport(query)),
+  },
+  {
     url: '/api/v1/logs/search',
     response: ({ query }) => ok(paginate(filterLogs(query), query.page, query.size)),
   },
@@ -779,7 +858,7 @@ export default defineFakeRoute([
   },
   {
     url: '/api/v1/logs/:id',
-    response: ({ params }) => ok(logs.find(item => item.id === Number(params.id)) ?? null),
+    response: ({ params }) => ok(accessRows.find(item => item.id === Number(params.id)) ?? null),
   },
   {
     url: '/api/v1/response-metrics/frontend/batch',

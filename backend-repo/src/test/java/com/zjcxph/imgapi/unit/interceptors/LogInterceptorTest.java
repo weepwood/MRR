@@ -440,6 +440,39 @@ class LogInterceptorTest {
         assertThat(MDC.get(LogInterceptor.MDC_USER_ROLE)).isNull();
     }
 
+    @Test
+    void patientEditUsesTrustedTemplateAndOnlyProtectedRecordReference() throws Exception {
+        var request = new MockHttpServletRequest("PUT", "/api/v1/patients/987654");
+        request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/api/v1/patients/{id}");
+        request.setAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE, Map.of("id","987654"));
+        var session = new AuthSession();
+        session.setUsername("operator-a");
+        request.setAttribute("AUTH_SESSION", session);
+        request.addHeader("X-User-Id", "forged");
+        var log = captureSavedLog(request);
+        assertThat(log.getAuditAction()).isEqualTo("PATIENT_EDIT");
+        assertThat(log.getUsername()).isEqualTo("operator-a");
+        assertThat(log.getAuditTarget()).isNotBlank().doesNotContain("987654");
+        assertThat(log.toString()).doesNotContain("forged", "987654");
+    }
+
+    @Test
+    void unknownTemplateAndMetricsAreNotUserActions() throws Exception {
+        var request = new MockHttpServletRequest("PUT", "/api/v1/patients/9999");
+        request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/api/v1/response-metrics/frontend/batch");
+        assertThat(captureSavedLog(request).getAuditAction()).isNull();
+    }
+
+    @Test
+    void rejectedLoginNeverAttributesAFormValueToAnAccount() throws Exception {
+        var request = jsonRequest("POST", "/api/v1/auth/login", "{\"username\":\"unverified\",\"password\":\"fictional\"}");
+        request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/api/v1/auth/login");
+        var log = captureSavedLog(request);
+        assertThat(log.getAuditAction()).isEqualTo("LOGIN");
+        assertThat(log.getUsername()).isNull();
+        assertThat(log.toString()).doesNotContain("unverified", "fictional");
+    }
+
     private Log captureSavedLog(HttpServletRequest request) throws Exception {
         MockHttpServletResponse response = new MockHttpServletResponse();
         interceptor.preHandle(request, response, new Object());

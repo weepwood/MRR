@@ -35,6 +35,7 @@ import { checkSessionPermission } from '@/utils/permission'
 import { isPositiveBigintId } from '@/utils/positive-bigint-id'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
+import UserOperationAudit from './UserOperationAudit.vue'
 
 defineOptions({ name: 'LogsPage' })
 
@@ -224,6 +225,12 @@ watch([() => route.path, routeRequestId], ([path, requestId]) => {
   void searchFromStart(requestId)
 })
 
+function locateOperation(id: string) {
+  if (!canReadLogs.value || !/^[0-9a-f]{16}$/.test(id)) { return }
+  if (route.query.requestId === id) { return searchFromStart(`request-id:${id}`) }
+  return router.replace({ query: { ...route.query, requestId: id } })
+}
+
 function handleFilterEnter(event: Event | KeyboardEvent) {
   if (!(event instanceof KeyboardEvent) || event.isComposing || event.repeat) { return }
   event.preventDefault()
@@ -335,7 +342,9 @@ function methodTagType(method: string) {
 <template>
   <MrrPageShell compact>
     <MrrPageHeader title="日志管理" description="按请求 ID、接口、用户和时间追溯访问记录。">
-      <template #actions />
+      <template #actions>
+        <UserOperationAudit @locate="locateOperation" />
+      </template>
     </MrrPageHeader>
 
     <div v-if="listStale" class="list-status" role="status">列表自动刷新失败，显示上次成功的数据。</div>

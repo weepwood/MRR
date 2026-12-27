@@ -255,4 +255,65 @@
         LIMIT 10
     </select>
 
+    <!-- 历史兼容仅匹配 Spring 的精确方法和模板。没有模板时禁止解析原始路径或载荷。
+         时间下限包含、上限不包含，保留分区裁剪。汇总与翻页共用相同筛选。 -->
+    <sql id="userOperations">
+        WITH routes(verb, template, code) AS (VALUES
+            <foreach collection="q.routes" item="r" separator=",">
+                (#{r.method}, #{r.template}, #{r.action})
+            </foreach>
+        ), classified AS (
+            SELECT l.id, l.access_time, l.username, l.client_ip, l.request_id,
+                COALESCE(l.audit_action, r.code) AS action,
+                CASE
+                    WHEN l.response_status IN ('401','403') THEN 'DENIED'
+                    WHEN l.response_status ~ '^[45][0-9]{2}$'
+                        OR l.error_message IS NOT NULL AND l.error_message != ''
+                        OR (l.audit_action='EXPORT_TRANSFER' AND (l.audit_description LIKE 'INTERRUPTED %'
+                            OR l.audit_description LIKE 'NOT_STARTED %'))
+                        OR (l.audit_action IN ('PATIENT_IMPORT','STATISTICS_IMPORT','SCAN_IMPORT','BOX_IMPORT')
+                            AND l.audit_description IN ('正式导入未通过','预校验未通过')) THEN 'FAILED'
+                    WHEN l.response_status ~ '^2[0-9]{2}$' THEN 'RETURNED'
+                    ELSE 'OTHER'
+                END AS outcome,
+                CASE WHEN l.response_status ~ '^[1-5][0-9]{2}$' THEN l.response_status END AS status,
+                l.audit_target, l.audit_description, l.audit_action IS NULL AS inferred
+            FROM access_log l
+            LEFT JOIN routes r ON l.audit_action IS NULL AND l.method = r.verb AND l.endpoint_template = r.template
+            WHERE l.access_time &gt;= #{q.start} AND l.access_time &lt; #{q.until}
+            <if test="q.username != null">AND l.username = #{q.username}</if>
+        ), matched AS (
+            SELECT * FROM classified WHERE action IN
+            <foreach collection="q.codes" item="code" open="(" close=")" separator=",">#{code}</foreach>
+            <if test="q.action != null">AND action = #{q.action}</if>
+            <if test="q.outcome != null">AND outcome = #{q.outcome}</if>
+        )
+    </sql>
+
+    <select id="operationSummary" resultType="com.zjcxph.imgapi.dto.resp.UserOperationReport$Aggregate" timeout="8" useCache="false">
+        <include refid="userOperations"/>
+        , counts AS (
+            SELECT CASE WHEN GROUPING(action) = 1 THEN 'account' ELSE 'action' END AS kind,
+                   COALESCE(action, username) AS value, COUNT(*) AS amount,
+                   COUNT(*) FILTER (WHERE outcome = 'DENIED') AS denied,
+                   COUNT(*) FILTER (WHERE outcome = 'FAILED') AS failed
+            FROM matched GROUP BY GROUPING SETS ((action), (username))
+        )
+        SELECT * FROM counts WHERE kind='action'
+        UNION ALL
+        (SELECT * FROM counts WHERE kind='account' AND NULLIF(TRIM(value),'') IS NOT NULL
+         ORDER BY amount DESC, value LIMIT 8)
+        ORDER BY amount DESC, value
+    </select>
+
+    <select id="operationRows" resultType="com.zjcxph.imgapi.dto.resp.UserOperationReport$Source" timeout="8" useCache="false">
+        <include refid="userOperations"/>
+        SELECT id, access_time AS "time", username, client_ip AS "clientIp", request_id AS "requestId",
+               action, outcome, status, audit_target AS target, audit_description AS description, inferred
+        FROM matched
+        <if test="q.beforeTime != null">
+            WHERE (access_time, id) &lt; (#{q.beforeTime}, #{q.beforeId})
+        </if>
+        ORDER BY access_time DESC, id DESC LIMIT #{limit}
+    </select>
 </mapper>

@@ -102,3 +102,52 @@ export function exportLogRetentionLogs() {
     responseType: 'blob',
   })
 }
+
+export type OperationOutcome = 'RETURNED' | 'DENIED' | 'FAILED' | 'OTHER'
+
+export interface OperationQuery {
+  username?: string
+  action?: string
+  outcome?: OperationOutcome
+  startTime?: string
+  endTime?: string
+  beforeTime?: string
+  beforeId?: string
+}
+
+export interface OperationRow {
+  id: string
+  time: string
+  username?: string | null
+  clientIp?: string | null
+  requestId?: string | null
+  action: string
+  outcome: OperationOutcome
+  status?: string | null
+  target?: string | null
+  note?: string | null
+  inferred: boolean
+}
+
+export interface OperationReport {
+  startTime: string
+  endTime: string
+  total: number
+  failed: number
+  denied: number
+  hasMore: boolean
+  labels: Record<string, string>
+  accounts: { value: string, count: number }[]
+  actions: { value: string, count: number }[]
+  rows: OperationRow[]
+}
+
+export function getUserOperations(params: OperationQuery, authSessionToken: string, signal: AbortSignal) {
+  return getRequest<OperationReport>('/api/v1/logs/audit/operations', {
+    params,
+    authSessionToken,
+    signal,
+    retry: false,
+    skipGlobalError: true,
+  })
+}

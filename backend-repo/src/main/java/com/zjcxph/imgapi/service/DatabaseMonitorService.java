@@ -46,18 +46,19 @@ public class DatabaseMonitorService {
                 FROM pg_stat_activity
                 WHERE datname = current_database()
                 """));
-        result.put("transactions", jdbcTemplate.queryForMap("""
+        var transactions = new LinkedHashMap<>(jdbcTemplate.queryForMap("""
                 SELECT xact_commit AS commits,
                        xact_rollback AS rollbacks,
                        deadlocks,
                        temp_files,
                        temp_bytes,
-                       CASE WHEN blks_hit + blks_read = 0 THEN 100
-                            ELSE ROUND((blks_hit::numeric * 100) / (blks_hit + blks_read), 2)
-                       END AS cache_hit_ratio
+                       ROUND(blks_hit::numeric * 100 / NULLIF(blks_hit::numeric + blks_read, 0), 2) AS cache_hit_ratio
                 FROM pg_stat_database
                 WHERE datname = current_database()
                 """));
+        // 无样本时不提供命中率，保留实测的 0% 和 100%。
+        transactions.remove("cache_hit_ratio", null);
+        result.put("transactions", transactions);
         result.put("contention", jdbcTemplate.queryForMap("""
                 SELECT COUNT(*) FILTER (WHERE wait_event_type = 'Lock') AS lock_waiters,
                        COUNT(*) FILTER (
@@ -126,23 +127,25 @@ public class DatabaseMonitorService {
 
     private Map<String, Object> getHikariOverview() {
         Map<String, Object> hikari = new LinkedHashMap<>();
-        if (!(dataSource instanceof HikariDataSource hikariDataSource)) {
-            hikari.put("available", false);
+        hikari.put("available", false);
+        if (!(dataSource instanceof HikariDataSource poolSource) || poolSource.isClosed()) {
             return hikari;
         }
-        hikari.put("available", true);
-        hikari.put("maximum_pool_size", hikariDataSource.getMaximumPoolSize());
-        hikari.put("minimum_idle", hikariDataSource.getMinimumIdle());
+        hikari.put("maximum_pool_size", poolSource.getMaximumPoolSize());
+        hikari.put("minimum_idle", poolSource.getMinimumIdle());
         try {
-            HikariPoolMXBean pool = hikariDataSource.getHikariPoolMXBean();
+            HikariPoolMXBean pool = poolSource.getHikariPoolMXBean();
             if (pool != null) {
-                hikari.put("active", pool.getActiveConnections());
-                hikari.put("idle", pool.getIdleConnections());
-                hikari.put("total", pool.getTotalConnections());
-                hikari.put("pending", pool.getThreadsAwaitingConnection());
+                // 四个读数必须全部取得，避免半份采样被当成可用数据。
+                hikari.putAll(Map.of(
+                        "active", pool.getActiveConnections(),
+                        "idle", pool.getIdleConnections(),
+                        "total", pool.getTotalConnections(),
+                        "pending", pool.getThreadsAwaitingConnection()));
+                hikari.put("available", true);
             }
-        } catch (Exception e) {
-            logger.debug("Hikari pool MXBean is not available yet: {}", e.getMessage());
+        } catch (RuntimeException e) {
+            logger.debug("Hikari pool metrics unavailable: {}", e.getClass().getSimpleName());
         }
         return hikari;
     }

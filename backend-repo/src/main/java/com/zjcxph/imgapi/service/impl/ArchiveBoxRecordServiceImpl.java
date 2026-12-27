@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.service.impl;
 
+import com.zjcxph.imgapi.audit.OperationChanges;
 import com.zjcxph.imgapi.dto.req.ArchiveBoxRecordRequest;
 import com.zjcxph.imgapi.dto.resp.ArchiveBoxGroupDTO;
 import com.zjcxph.imgapi.dto.resp.ArchiveBoxSummaryDTO;
@@ -79,7 +80,9 @@ public class ArchiveBoxRecordServiceImpl implements ArchiveBoxRecordService {
             throw new BusinessException(409, "装箱记录未更新，请刷新后核对");
         }
         if (changed) checkArchive(id);
-        return readSavedRecord(id);
+        ArchiveBoxRecord saved = readSavedRecord(id);
+        OperationChanges.box(existing, saved);
+        return saved;
     }
 
     private ArchiveBoxRecord readSavedRecord(Long id) {

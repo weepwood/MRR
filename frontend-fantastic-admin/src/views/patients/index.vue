@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { TableInstance } from 'element-plus'
 import type { PatientRecord } from '@/api/modules/patients'
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import type { EffectiveSystemSettings } from '@/utils/system-settings'
@@ -17,6 +18,7 @@ import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useCrudList } from '@/composables/useCrudList'
+import { useDesktopTableViewport } from '@/composables/useDesktopTableViewport'
 import { useListFilterCache } from '@/composables/useListFilterCache'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { useUserStore } from '@/store/modules/user'
@@ -102,6 +104,8 @@ const {
   },
 })
 // 关键字只在提交时写入列表查询。草稿和查询一起保留在当前会话内存中。
+const resultsTable = ref<TableInstance>()
+const tableViewport = useDesktopTableViewport(resultsTable, () => tableData.value)
 const cachedFilters = canReadPatients.value ? filterCache.restore() : undefined
 if (cachedFilters) {
   Object.assign(filters, cachedFilters.query)
@@ -349,7 +353,7 @@ onBeforeUnmount(() => {
           <AppError v-else-if="error" ref="listFailure" :message="error" @retry="retryList" />
           <AppEmpty v-else-if="!tableData.length" :description="filters.keyword ? '没有符合查询条件的患者记录' : '暂无患者记录'" />
           <!-- 短字段使用稳定宽度，科室、病区弹性分配余量，窄屏保留原生横向滚动。 -->
-          <el-table v-else :data="tableData" stripe class="patients-table">
+          <el-table v-else ref="resultsTable" v-bind="tableViewport" :data="tableData" stripe class="patients-table">
             <el-table-column v-bind="tableSequenceColumn(loadedRowOffset, tableData.length)" />
             <el-table-column prop="bah" label="病案号" width="132" show-overflow-tooltip>
               <template #default="{ row }">

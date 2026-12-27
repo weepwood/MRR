@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.service.impl;
 
+import com.zjcxph.imgapi.audit.OperationChanges;
 import com.zjcxph.imgapi.dto.resp.ImageAuditAnalyticsDTO;
 import com.zjcxph.imgapi.mapper.LogMapper;
 import com.zjcxph.imgapi.dto.req.ImageAuditExportQuery;
@@ -30,7 +31,7 @@ public class LogServiceImpl implements LogService {
 
     @Override
     public Log getLogById(Long id) {
-        return privateLog(logMapper.findById(id));
+        return displayLog(logMapper.findById(id));
     }
 
     @Override
@@ -154,8 +155,16 @@ public class LogServiceImpl implements LogService {
 
     private List<Log> privateLogs(List<Log> rows) {
         if (rows == null) return List.of();
-        rows.forEach(this::privateLog);
+        rows.forEach(this::displayLog);
         return rows;
+    }
+
+    private Log displayLog(Log row) {
+        Log log = privateLog(row);
+        if (log != null) {
+            log.setAuditDescription(OperationChanges.display(log.getAuditAction(), log.getAuditDescription()));
+        }
+        return log;
     }
 
     private Log privateLog(Log log) {

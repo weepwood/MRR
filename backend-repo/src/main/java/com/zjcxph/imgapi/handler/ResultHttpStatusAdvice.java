@@ -45,6 +45,9 @@ public class ResultHttpStatusAdvice implements ResponseBodyAdvice<Object> {
             if (requestId != null) meta.put("requestId", requestId);
             if (Integer.valueOf(409).equals(result.getCode()) && path.equals("/api/v1/img/search")) meta.put("reasonCode", "AMBIGUOUS_CODE");
             result.setMeta(meta);
+            if (result.isSuccess() && request instanceof org.springframework.http.server.ServletServerHttpRequest incoming) {
+                com.zjcxph.imgapi.audit.UserOperation.captureImport(incoming.getServletRequest(), result.getData());
+            }
         }
         if (!(body instanceof Result<?> result) || result.isSuccess()) {
             return body;

@@ -94,15 +94,15 @@ test('导入卡片只保留一个说明入口，校验要求常显，扫描记�
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/data-exchange?dataset=patients')
   for (const [dataset, title, rule] of [
-    ['patients', '患者数据导入', '完全重复'],
-    ['statistics', '统计数据导入', '上架号'],
-    ['archive-boxes', '档案装箱导入', '整批拒绝'],
-    ['scan', '扫描记录小批量导入', '全量迁移'],
+    ['patients', '数据导入', '完全重复'],
+    ['statistics', '数据导入', '上架号'],
+    ['archive-boxes', '数据导入', '整批拒绝'],
+    ['scan', '小批量导入', '全量迁移'],
   ]) {
     const tab = page.locator(`#tab-${dataset}`)
     await tab.click()
     await expect(tab).toHaveAttribute('aria-selected', 'true')
-    const card = page.locator('.dataset-card:visible').filter({ has: page.getByRole('heading', { name: title, exact: true }) })
+    const card = page.locator(`#pane-${dataset} .dataset-card:visible`).filter({ has: page.getByRole('heading', { name: title, exact: true }) })
     await expect(card.locator('.mrr-info-tip')).toHaveCount(1)
     await expect(card.getByText(/表头必须与模板一致/)).toBeVisible()
     await expect(card.getByText(/格式或关联错误时/)).toBeVisible()
@@ -121,10 +121,91 @@ test('导入卡片只保留一个说明入口，校验要求常显，扫描记�
     await expect(help).toBeFocused()
     await expect(page.locator('.mrr-info-tip-content:visible')).toHaveCount(0)
   }
+  const scan = page.locator('#pane-scan')
+  await expect(scan.locator('.dataset-card')).toContainText('整批暂停')
+  await expect(scan.locator('.mrr-section-card').filter({ has: page.getByRole('heading', { name: '条件导出' }) })).toContainText('不能用于恢复')
   const exportInfo = page.getByRole('button', { name: '扫描记录导出说明', exact: true })
   await exportInfo.focus()
   const tip = page.locator('.mrr-info-tip-content:visible')
   await expect(tip).toContainText('每卷最多 100,000 行')
   await expect(tip).not.toContainText('上传')
   expect(transfers).toEqual([])
+})
+
+test('桌面端数据集页签靠右并在页头垂直居中，五个页签可见，切换时筛选值保留', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await page.goto('/data-exchange?dataset=patients')
+  const header = page.locator('.data-exchange-page .mrr-page-header')
+  await expect(header.getByRole('heading', { name: '数据导入导出', exact: true })).toBeVisible()
+  const tabs = page.getByRole('tablist', { name: '数据集切换' })
+  await expect(tabs.getByRole('tab')).toHaveCount(5)
+  await settleGeometry(header)
+  const standardHeight = (await header.boundingBox())!.height
+  for (const width of [1366, 1440, 1536, 1920, 1024, 960]) {
+    await page.setViewportSize({ width, height: 768 })
+    // 跨过侧栏折叠断点时，外层布局也会过渡，取稳定后的卡片尺寸。
+    await settleGeometry(page.locator('body'))
+    const card = await header.evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      const css = getComputedStyle(el)
+      return {
+        height: box.height,
+        center: box.top + box.height / 2,
+        right: box.right - Number.parseFloat(css.paddingRight) - Number.parseFloat(css.borderRightWidth),
+        copyRight: el.querySelector('.mrr-page-header__copy')!.getBoundingClientRect().right,
+      }
+    })
+    const rail = (await tabs.boundingBox())!
+    expect(Math.abs(card.height - standardHeight), String(width)).toBeLessThanOrEqual(1)
+    expect(Math.abs(card.right - rail.x - rail.width), String(width)).toBeLessThanOrEqual(1)
+    expect(Math.abs(card.center - rail.y - rail.height / 2), String(width)).toBeLessThanOrEqual(1)
+    expect(rail.x - card.copyRight, String(width)).toBeGreaterThanOrEqual(16)
+    await expect(tabs.getByRole('tab').first()).toBeInViewport({ ratio: 1 })
+    await expect(tabs.getByRole('tab').last()).toBeInViewport({ ratio: 1 })
+    if (width === 1366) {
+      await expect(page.getByRole('button', { name: '校验文件' })).toBeInViewport({ ratio: 1 })
+      await expect(page.getByRole('button', { name: '确认导入' })).toBeInViewport({ ratio: 1 })
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
+  }
+  const tip = page.getByRole('button', { name: '数据交换说明' })
+  await tip.focus()
+  await expect(tip).toHaveAccessibleDescription(/预定义数据集.*100,000/)
+  await tip.press('Escape')
+  const query = page.getByRole('textbox', { name: '病案号 / 姓名 / 身份证号 / 科室' })
+  await query.fill('sample')
+  await tabs.getByRole('tab', { name: '病案主档' }).click()
+  await expect(page).toHaveURL(/dataset=archives/)
+  await expect(page.getByRole('heading', { name: '病案主档导出字段' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '确认导入' })).toHaveCount(0)
+  await tabs.getByRole('tab', { name: '患者信息' }).click()
+  await expect(query).toHaveValue('sample')
+})
+
+test('数据集页头与标准页头同宽同高，滚动时标题和页签一同离开视口', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1366, height: 768 })
+  const header = page.locator('.mrr-page-header')
+  await page.goto('/help')
+  await settleGeometry(header)
+  const reference = (await header.boundingBox())!
+  await page.goto('/data-exchange?dataset=statistics')
+  const tabs = page.getByRole('tablist', { name: '数据集切换' })
+  await expect(tabs.getByRole('tab', { name: '统计数据' })).toHaveAttribute('aria-selected', 'true')
+  await settleGeometry(page.locator('.data-exchange-page'))
+  const current = (await header.boundingBox())!
+  const field = page.locator('#pane-statistics').getByText('inpatientdepartment', { exact: true })
+  await expect(field).toBeVisible()
+  expect(await field.evaluate(node => node.clientHeight <= Number.parseFloat(getComputedStyle(node).lineHeight) + 1)).toBe(true)
+  expect(Math.abs(current.height - reference.height)).toBeLessThanOrEqual(1)
+  expect(Math.abs(current.width - reference.width)).toBeLessThanOrEqual(1)
+  expect(Math.abs(current.x - reference.x)).toBeLessThanOrEqual(1)
+  await expect(header.locator('.mrr-page-header__description')).toBeVisible()
+  await page.setViewportSize({ width: 1366, height: 520 })
+  await page.mouse.move(700, 340)
+  await page.mouse.wheel(0, 470)
+  await expect(header).not.toBeInViewport()
+  await expect(tabs).not.toBeInViewport()
+  await expect(page.getByRole('button', { name: '校验文件' })).toBeInViewport()
 })

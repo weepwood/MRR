@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { settleGeometry } from './helpers/settled-geometry'
 import { prepareVisualPage } from './helpers/ui-page-review'
 
 test('统计概况单独重试，调整档案袋列数不会提交草稿，显式查询和重置才切换结果', async ({ page }) => {
@@ -138,5 +139,45 @@ test('窄屏统计明细能看全选中的类型、病案号和上架号', async
         .evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
     }
   }
+  expect(errors).toEqual([])
+})
+
+test('统计明细页头无重复操作，绿色导出在高级筛选右侧，档案袋只有箭头且键盘可用', async ({ page }) => {
+  const errors = await prepareVisualPage(page, 'light')
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await page.goto('/statistics-detail')
+  const details = page.locator('.statistics-detail-page')
+  await expect(details.getByRole('heading', { name: '统计明细' })).toBeVisible()
+  await expect(details.locator('.mrr-page-header').getByRole('button')).toHaveCount(0)
+  const filters = details.locator('.archive-filters')
+  const csv = filters.getByRole('button', { name: '导出 CSV' })
+  const advanced = filters.getByRole('button', { name: /高级筛选/ })
+  await expect(csv).toBeEnabled()
+  await expect(csv).toHaveClass(/el-button--success/)
+  const rgb = await csv.evaluate(el => getComputedStyle(el).color.match(/\d+/g)?.map(Number))
+  expect(rgb).toBeDefined()
+  expect(rgb![1]).toBeGreaterThan(Math.max(rgb![0], rgb![2]))
+  for (const width of [1366, 1920, 1280]) {
+    await page.setViewportSize({ width, height: 768 })
+    await settleGeometry(filters)
+    const a = (await advanced.boundingBox())!
+    const b = (await csv.boundingBox())!
+    const row = (await filters.boundingBox())!
+    expect(b.x).toBeGreaterThan(a.x + a.width)
+    expect(Math.abs(a.y - b.y)).toBeLessThanOrEqual(1)
+    expect(Math.abs(row.x + row.width - b.x - b.width)).toBeLessThanOrEqual(1)
+    if (width >= 1366) {
+      expect(Math.abs(row.y - b.y)).toBeLessThanOrEqual(1)
+    }
+  }
+  const arrow = details.locator('.archive-folder-card').first().getByRole('button', { name: '查看影像', exact: true })
+  await expect(arrow).toHaveText('')
+  await expect(arrow.locator('.folder-action-icon')).toBeVisible()
+  await expect(csv).toBeEnabled()
+  const download = page.waitForEvent('download')
+  await csv.click()
+  expect((await download).suggestedFilename()).toMatch(/^statistics-\d+\.csv$/)
+  await arrow.press('Enter')
+  await expect(page).toHaveURL(/\/archive\/embed\?.*from=statistics-detail/)
   expect(errors).toEqual([])
 })

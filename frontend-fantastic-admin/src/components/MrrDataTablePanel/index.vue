@@ -222,6 +222,11 @@ watch(() => props.resultKey, (next, previous) => {
   }
 }
 
+.mrr-data-table-panel__content :deep(.el-table__body-wrapper .el-scrollbar__wrap[tabindex="0"]:focus-visible) {
+  outline: 2px solid var(--mrr-ring);
+  outline-offset: -2px;
+}
+
 .mrr-data-table-panel__content :deep(.el-table) {
   --el-table-border-color: var(--mrr-border);
 

@@ -196,8 +196,11 @@ test('所有后台页头采用相同尺寸和左右边界', async ({ page }, tes
     expect(actual.paddingRight, path).toBe(baseline.paddingRight)
     expect(actual.radius, path).toBe(baseline.radius)
     expect(Math.abs(actual.width - actual.shellWidth), path).toBeLessThanOrEqual(1)
-    expect(Math.abs(actual.width - baseline.width), path).toBeLessThanOrEqual(1)
-    expect(Math.abs(actual.x - baseline.x), path).toBeLessThanOrEqual(1)
+    // 帮助文档保留调整前的双列上限，页头和卡片仍需同宽、居中。
+    const width = path === '/help' ? Math.min(1720, baseline.width) : baseline.width
+    const left = baseline.x + (baseline.width - width) / 2
+    expect(Math.abs(actual.width - width), path).toBeLessThanOrEqual(1)
+    expect(Math.abs(actual.x - left), path).toBeLessThanOrEqual(1)
     expect(actual.overflow, path).toBe(false)
     if (actual.asideAlignment) {
       expect(actual.asideAlignment.sameRow, path).toBe(true)

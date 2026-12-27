@@ -36,8 +36,17 @@ for (const { path, selector } of [
       await expect(page.locator('.workspace-tabs > .el-tabs__header')).toHaveCSS('position', 'static')
     }
     else {
-      await expect(page.locator(`${selector}.mrr-segmented-tabs--sticky`)).toHaveCount(1)
-      await expect(page.locator(`${selector} > .el-tabs__header`)).toHaveCSS('position', 'sticky')
+      if (path === '/auth-test') {
+        await expect(page.locator(`${selector} > .el-tabs__header`)).toHaveCSS('position', 'static')
+      }
+      else if (path === '/data-exchange') {
+        await expect(page.locator(`${selector}.mrr-segmented-tabs--sticky`)).toHaveCount(0)
+        await expect(page.locator(`${selector} > .el-tabs__header`)).not.toHaveCSS('position', 'sticky')
+      }
+      else {
+        await expect(page.locator(`${selector}.mrr-segmented-tabs--sticky`)).toHaveCount(1)
+        await expect(page.locator(`${selector} > .el-tabs__header`)).toHaveCSS('position', 'sticky')
+      }
       // 页签切换由 v-show 完成，显示时重放淡入动画，避免内容硬切。
       await expect.poll(() => page.locator(`${selector} .el-tab-pane:visible`).first().evaluate(el => getComputedStyle(el).animationName)).toBe('mrr-segmented-pane-enter')
     }
@@ -56,6 +65,40 @@ for (const { path, selector } of [
     expect(errors).toEqual([])
   })
 }
+
+test('认证测试台五个页签与页头右侧对齐，切换时保留环境提示', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.goto('/auth-test')
+  const header = page.locator('.auth-test-page .mrr-page-header')
+  const tabs = page.getByRole('tablist', { name: '认证接口测试视图' })
+  const context = page.getByRole('definition').filter({ hasText: 'user:manage' })
+  await expect(tabs.getByRole('tab')).toHaveCount(5)
+  for (const width of [1366, 1280, 1200, 1024, 960]) {
+    await page.setViewportSize({ width, height: 768 })
+    await settleGeometry(page.locator('body'))
+    // 侧栏跨断点时会重排。用同一帧的读数检查最终位置，避免拼接不同帧的尺寸。
+    await expect.poll(() => header.evaluate((el) => {
+      const card = el.getBoundingClientRect()
+      const copy = el.querySelector('.mrr-page-header__copy')!.getBoundingClientRect()
+      const rail = el.parentElement!.querySelector('[role="tablist"]')!.getBoundingClientRect()
+      const css = getComputedStyle(el)
+      const inset = Number.parseFloat(css.paddingRight) + Number.parseFloat(css.borderRightWidth)
+      return {
+        centered: Math.abs(card.top + card.height / 2 - rail.top - rail.height / 2) <= 1,
+        aligned: Math.abs(card.right - rail.right - inset) <= 1,
+        separated: rail.left - copy.right >= 16,
+      }
+    }), { message: String(width) }).toEqual({ centered: true, aligned: true, separated: true })
+    await expect(tabs.getByRole('tab').first()).toBeInViewport({ ratio: 1 })
+    await expect(tabs.getByRole('tab').last()).toBeInViewport({ ratio: 1 })
+  }
+  await expect(header.getByRole('button', { name: '生产 Secret 安全说明' })).toBeVisible()
+  await tabs.getByRole('tab', { name: '请求记录' }).click()
+  await expect(context).toBeVisible()
+  await expect(page.locator('.test-context')).toContainText('刷新后清空')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.locator('.test-tabs > .el-tabs__header')).toHaveCSS('position', 'sticky')
+})
 
 test('迁移记录长目录保持单行并可查看完整内容', async ({ page }) => {
   await isolateLocalVisualSettings(page)

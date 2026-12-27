@@ -30,7 +30,7 @@ function statusType(status: string): 'success' | 'danger' | 'warning' | 'info' {
 </script>
 
 <template>
-  <el-table :data="jobs" border height="600" class="job-table">
+  <el-table :data="jobs" border max-height="600" class="job-table">
     <el-table-column type="expand" width="44">
       <template #default="{ row }">
         <div class="job-details">

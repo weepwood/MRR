@@ -74,7 +74,10 @@ public class UserController {
         if (response.getToken() == null || response.getToken().isBlank()) {
             return Result.<LoginResponseDTO>unauthorized("用户名或密码错误");
         }
-        logger.info("User {} logged in successfully, nextAction={}", req.getUsername(), response.getNextAction());
+        if (response.getUser() != null) {
+            com.zjcxph.imgapi.audit.UserOperation.authenticated(httpRequest, response.getUser().getUsername());
+        }
+        logger.info("Login succeeded, nextAction={}", response.getNextAction());
         return Result.success("登录成功", response);
     }
 

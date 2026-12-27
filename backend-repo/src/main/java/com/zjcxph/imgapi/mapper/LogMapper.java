@@ -5,6 +5,8 @@ import com.zjcxph.imgapi.dto.resp.ImageAuditCountDTO;
 import com.zjcxph.imgapi.dto.resp.ImageAuditTrendDTO;
 import com.zjcxph.imgapi.dto.req.ImageAuditExportQuery;
 import com.zjcxph.imgapi.entity.Log;
+import com.zjcxph.imgapi.dto.req.UserOperationQuery;
+import com.zjcxph.imgapi.dto.resp.UserOperationReport;
 import org.apache.ibatis.annotations.*;
 
 import java.time.LocalDateTime;
@@ -175,4 +177,11 @@ public interface LogMapper {
             "(#{log.requestId}, #{log.username}, #{log.clientIp}, #{log.requestUri}, #{log.endpointTemplate}, #{log.method}, #{log.userAgent}, #{log.accessTime}, #{log.queryString}, #{log.requestBody}, #{log.responseStatus}, #{log.executeTime}, #{log.referer}, #{log.errorMessage}, #{log.auditAction}, #{log.auditTarget}, #{log.auditDescription})",
             "</foreach>", "</script>"})
     int batchInsert(@Param("list") List<Log> logs);
+
+    List<UserOperationReport.Aggregate> operationSummary(@Param("q") UserOperationQuery query);
+
+    List<UserOperationReport.Alert> operationAlerts(@Param("q") UserOperationQuery query,
+                                                    @Param("rules") UserOperationReport.Rules rules);
+
+    List<UserOperationReport.Source> operationRows(@Param("q") UserOperationQuery query, @Param("limit") int limit);
 }

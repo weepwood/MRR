@@ -6,7 +6,7 @@ import type { MetricTone } from '@/components/MrrMetricCard/types'
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import { useMediaQuery } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
-import { LayoutDashboard as DataBoard, Download, RefreshCw as Refresh } from 'lucide-vue-next'
+import { Download } from 'lucide-vue-next'
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 
 import { useRouter } from 'vue-router'
@@ -456,10 +456,6 @@ function handleArchiveAction(action: string, item: ArchiveItem) {
   }
 }
 
-function goBackToStatistics() {
-  router.push('/statistics')
-}
-
 async function handleExportCsv() {
   const params = loadedFilters.value
   if (!params || !canExport.value || exportLoading.value) { return }
@@ -565,19 +561,7 @@ onBeforeUnmount(deactivatePage)
     <MrrPageHeader
       title="统计明细"
       description="统一查看患者、住院、归档与扫描信息，支持筛选、排序、影像查看和整袋下载。"
-    >
-      <template #actions>
-        <el-button :icon="Download" :loading="exportLoading" :disabled="!canExport" :title="canExport ? '导出当前筛选结果' : '查询当前筛选条件后可导出'" @click="handleExportCsv">
-          导出 CSV
-        </el-button>
-        <el-button :icon="Refresh" :loading="loading" @click="refreshActivePage">
-          刷新
-        </el-button>
-        <el-button :icon="DataBoard" @click="goBackToStatistics">
-          返回统计
-        </el-button>
-      </template>
-    </MrrPageHeader>
+    />
 
     <section ref="summarySection" class="mrr-metric-grid mrr-metric-grid--four mrr-metric-grid--mobile-compact mrr-focus-surface" aria-label="统计明细概览" tabindex="-1" :aria-busy="summaryLoading">
       <MrrMetricCard v-for="item in summaryCards" :key="item.label" v-bind="item" />
@@ -637,6 +621,11 @@ onBeforeUnmount(deactivatePage)
                 重置
               </MrrFilterActionButton>
             </template>
+            <template #business>
+              <el-button type="success" plain :icon="Download" :loading="exportLoading" :disabled="!canExport" :title="canExport ? '导出当前筛选结果' : '查询当前筛选条件后可导出'" @click="handleExportCsv">
+                导出 CSV
+              </el-button>
+            </template>
           </MrrFilterBar>
         </template>
 
@@ -690,8 +679,7 @@ onBeforeUnmount(deactivatePage)
                     <span class="folder-discharge">出院 <time class="folder-date">{{ formatDate(item.dischargeDate) }}</time></span>
                   </template>
                 </p>
-                <el-button class="folder-action" text type="primary" @click.stop="openArchive(item)">
-                  查看影像
+                <el-button class="folder-action" text circle type="primary" aria-label="查看影像" @click.stop="openArchive(item)">
                   <FaIcon name="i-lucide:arrow-right" class="folder-action-icon" aria-hidden="true" />
                 </el-button>
               </footer>
@@ -811,14 +799,14 @@ onBeforeUnmount(deactivatePage)
   }
 }
 
-/*
- * 主行有四个条件：综合搜索、病案类型、病案号、上架号。综合搜索的默认基准 280px
- * 在 1366 视口（内容区约 1052px）会把「查询 / 重置 / 高级筛选」挤到第二行，
- * 这里压到 240px 作为基准，宽屏时仍可伸展到 360px。
- */
+/* 默认条件与命令在常用桌面宽度共用一行，长条件计数出现时由筛选栏整组换行。 */
 .archive-filters :deep(.filter-keyword) {
-  flex: 1 1 240px;
+  flex: 1 1 144px;
   max-width: 360px;
+}
+
+.archive-filters :deep(.mrr-filter-bar__business) {
+  --mrr-button-padding-x: var(--mrr-button-padding-x-sm);
 }
 
 .content-layout,
@@ -1053,16 +1041,12 @@ onBeforeUnmount(deactivatePage)
 
 .folder-action {
   flex: none;
-  padding-inline: var(--mrr-space-1);
   margin-left: auto;
-  font-weight: 500;
 }
 
 .folder-action-icon {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  margin-left: var(--mrr-space-1);
+  width: 16px;
+  height: 16px;
 }
 
 /* 极窄卡片将科室和出院日期上下排列，右侧操作不随科室名长度换行。 */

@@ -9,6 +9,7 @@ const access = vi.hoisted(() => ({ isSessionVerified: true, token: 'demo-token',
 const routeState = vi.hoisted(() => ({ route: null as { path: string, query: Record<string, unknown> } | null }))
 const api = vi.hoisted(() => ({
   searchSystemLogs: vi.fn(),
+  getOperationWatch: vi.fn(),
   getLogById: vi.fn(),
 }))
 vi.mock('@/api/modules/logs', () => api)
@@ -23,7 +24,10 @@ vi.mock('@/store/modules/user', async () => {
   const store = reactive(access)
   return { useUserStore: () => store }
 })
-vi.mock('@vueuse/core', () => ({ useMediaQuery: () => ({ value: false }) }))
+vi.mock('@vueuse/core', async importOriginal => ({
+  ...await importOriginal<typeof import('@vueuse/core')>(),
+  useMediaQuery: () => ({ value: false }),
+}))
 vi.mock('element-plus', () => ({ ElMessage: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/api/modules/user', () => ({ default: { getUsers: vi.fn().mockResolvedValue({ data: { list: [], total: 0 } }) } }))
 
@@ -109,6 +113,7 @@ beforeEach(() => {
     return Promise.resolve()
   })
   api.searchSystemLogs.mockResolvedValue({ data: { list: [rowFixture], total: 1 } })
+  api.getOperationWatch.mockResolvedValue({ data: { count: 0, startTime: '2026-12-01 10:00:00', endTime: '2026-12-01 10:09:59', hasMore: false } })
   api.getLogById.mockResolvedValue({ data: failedRowFixture })
 })
 
@@ -152,6 +157,7 @@ describe('日志管理', () => {
     expect(state.list).toEqual([])
     expect(state.total).toBe(0)
     expect(state.error).toBe('synthetic denied')
+    expect(wrapper.text()).not.toContain('上次成功的数据')
   })
 
   it('缓存页面打开追踪链接时清除旧筛选，重置可清除链接中的编号', async () => {
@@ -197,11 +203,11 @@ describe('日志管理', () => {
     expect(api.searchSystemLogs).toHaveBeenLastCalledWith({ page: 1, size: 20 }, 'demo-token', expect.objectContaining({ signal: expect.any(AbortSignal), silent: false }))
   })
 
-  it('列表正常渲染且头部显示自动刷新说明', async () => {
+  it('列表正常渲染且头部不重复显示刷新入口和说明', async () => {
     const wrapper = openPage()
     await flushPromises()
     expect(wrapper.text()).toContain('req-synthetic-001')
-    expect(wrapper.text()).toContain('每 30 秒自动刷新')
+    expect(wrapper.get('.page-header').text()).not.toContain('刷新')
   })
 
   it('复制 Request ID 写入剪贴板并提示成功', async () => {
@@ -214,16 +220,18 @@ describe('日志管理', () => {
     expect(writeText).toHaveBeenCalledWith('req-synthetic-001')
   })
 
-  it('30 秒静默自动刷新：不置 loading，头部更新上次刷新时间', async () => {
+  it('30 秒静默自动刷新不置 loading，成功后更新列表', async () => {
     vi.useFakeTimers({ shouldClearNativeTimers: true })
     const wrapper = openPage()
     await vi.advanceTimersByTimeAsync(0)
     expect(api.searchSystemLogs).toHaveBeenCalledTimes(1)
 
+    api.searchSystemLogs.mockResolvedValueOnce({ data: { list: [{ ...rowFixture, requestId: 'req-updated' }], total: 1 } })
     await vi.advanceTimersByTimeAsync(30_000)
     expect(api.searchSystemLogs).toHaveBeenCalledTimes(2)
     expect(wrapper.find('.loading').exists()).toBe(false)
-    expect(wrapper.text()).toContain('上次')
+    expect(wrapper.get('.rows').text()).toBe('req-updated')
+    expect(wrapper.get('.page-header').text()).not.toContain('上次')
   })
 
   it('自动刷新不提交未确认的关键字草稿', async () => {
@@ -252,6 +260,9 @@ describe('日志管理', () => {
     await vi.advanceTimersByTimeAsync(30_000)
     expect(wrapper.text()).toContain('req-synthetic-001')
     expect(wrapper.find('.query-error').exists()).toBe(false)
+    expect(wrapper.get('[role="status"]').text()).toContain('上次成功')
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
   })
 
   it.each([

@@ -22,6 +22,7 @@ import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useTableDetailFocus } from '@/components/MrrTableActions/useTableDetailFocus'
 import MrrUserSearchSelect from '@/components/MrrUserSearchSelect/index.vue'
 import { useCrudList } from '@/composables/useCrudList'
+import { useDesktopTableViewport } from '@/composables/useDesktopTableViewport'
 import { useInitialTableLayout } from '@/composables/useInitialTableLayout'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { httpStatusTone } from '@/constants/http-status'
@@ -34,6 +35,7 @@ import { checkSessionPermission } from '@/utils/permission'
 import { isPositiveBigintId } from '@/utils/positive-bigint-id'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
+import UserOperationAudit from './UserOperationAudit.vue'
 
 defineOptions({ name: 'LogsPage' })
 
@@ -98,7 +100,7 @@ const detailFocus = useTableDetailFocus(detailVisible, () => canReadLogs.value &
 let detailGeneration = 0
 let detailController: AbortController | undefined
 const error = ref('')
-const lastRefreshedAt = ref('')
+const listStale = ref(false)
 
 const methodOptions = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS']
 const statusOptions = [
@@ -163,7 +165,7 @@ const { clearResults, list, total, loadedRowOffset, loading, resultVersion, page
   LogRecord,
   LogsQuery
 >({
-  session: { resetQuery: defaultQuery, key: () => userStore.token, allowed: () => canReadLogs.value, onReset: () => { appliedAdvanced.value = null; error.value = ''; lastRefreshedAt.value = ''; linkedRequestId.value = ''; closeDetail() } },
+  session: { resetQuery: defaultQuery, key: () => userStore.token, allowed: () => canReadLogs.value, onReset: () => { appliedAdvanced.value = null; error.value = ''; listStale.value = false; linkedRequestId.value = ''; closeDetail() } },
   fetchApi: async (params, { isCurrent, silent, signal }) => {
     const { page, size, keyword, username, clientIp, requestUri, method, responseStatus, timeRange } = params
     const apiParams: Parameters<typeof searchSystemLogs>[0] = { page, size }
@@ -182,7 +184,7 @@ const { clearResults, list, total, loadedRowOffset, loading, resultVersion, page
       if (isCurrent()) {
         appliedAdvanced.value = advancedSnapshot(apiParams)
         error.value = ''
-        lastRefreshedAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+        listStale.value = false
       }
       return response
     }
@@ -192,6 +194,7 @@ const { clearResults, list, total, loadedRowOffset, loading, resultVersion, page
         error.value = e instanceof Error ? e.message : '访问权限不足，请重试'
         return undefined
       }
+      if (isCurrent()) { listStale.value = silent && !!appliedAdvanced.value && !error.value }
       // 静默轮询失败返回 undefined：useCrudList 保留现有列表，不进空态/错误态。
       if (silent) { return undefined }
       const msg = e instanceof Error ? e.message : '加载日志记录失败'
@@ -201,6 +204,9 @@ const { clearResults, list, total, loadedRowOffset, loading, resultVersion, page
   },
   defaultQuery: { ...defaultQuery, keyword: linkedRequestId.value },
 })
+
+// 静默刷新只替换数据，不打断用户当前阅读的位置。
+const tableViewport = useDesktopTableViewport(resultsTable, resultVersion)
 
 const advancedCount = computed(() => advancedSnapshot(query).filter(Boolean).length)
 const appliedAdvancedCount = computed(() => appliedAdvanced.value?.filter(Boolean).length)
@@ -218,6 +224,12 @@ watch([() => route.path, routeRequestId], ([path, requestId]) => {
   detailVisible.value = false
   void searchFromStart(requestId)
 })
+
+function locateOperation(id: string) {
+  if (!canReadLogs.value || !/^[0-9a-f]{16}$/.test(id)) { return }
+  if (route.query.requestId === id) { return searchFromStart(`request-id:${id}`) }
+  return router.replace({ query: { ...route.query, requestId: id } })
+}
 
 function handleFilterEnter(event: Event | KeyboardEvent) {
   if (!(event instanceof KeyboardEvent) || event.isComposing || event.repeat) { return }
@@ -330,18 +342,12 @@ function methodTagType(method: string) {
 <template>
   <MrrPageShell compact>
     <MrrPageHeader title="日志管理" description="按请求 ID、接口、用户和时间追溯访问记录。">
-      <!-- 自动刷新说明放 #meta（DESIGN.md §3.3），与运行错误中心一致；原来与刷新按钮挤在操作区，窄屏下把按钮推出页头。 -->
-      <template #meta>
-        <span class="auto-refresh-note" aria-live="polite">每 30 秒自动刷新<template v-if="lastRefreshedAt"> · 上次 {{ lastRefreshedAt }}</template></span>
-      </template>
       <template #actions>
-        <el-button :loading="loading" @click="loadData()">
-          <FaIcon name="i-lucide:refresh-cw" aria-hidden="true" />
-          刷新
-        </el-button>
+        <UserOperationAudit @locate="locateOperation" />
       </template>
     </MrrPageHeader>
 
+    <div v-if="listStale" class="list-status" role="status">列表自动刷新失败，显示上次成功的数据。</div>
     <MrrDataTablePanel title="日志记录" :loading="loading" :result-key="resultVersion">
       <template #filters>
         <el-form label-position="top" @submit.prevent>
@@ -402,7 +408,7 @@ function methodTagType(method: string) {
         v-else-if="!list.length"
         :description="linkedRequestId && query.keyword === linkedRequestId ? '未找到该 Request ID 对应的访问日志' : '暂无日志记录'"
       />
-      <el-table v-else ref="resultsTable" :data="list" stripe>
+      <el-table v-else ref="resultsTable" v-bind="tableViewport" :data="list" stripe>
         <el-table-column v-bind="tableSequenceColumn(loadedRowOffset, list.length)" />
         <el-table-column prop="accessTime" label="访问时间" width="176">
           <template #default="{ row }">{{ formatDateTime(row.accessTime) }}</template>
@@ -528,8 +534,9 @@ function methodTagType(method: string) {
 </template>
 
 <style scoped>
-.auto-refresh-note {
-  font-variant-numeric: tabular-nums;
+.list-status {
+  font-size: var(--mrr-font-size-xs);
+  color: var(--mrr-muted-foreground);
 }
 
 /* Request ID、IP、URI 是要逐字比对或复制的标识符，用等宽字体。 */

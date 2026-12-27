@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { TableInstance } from 'element-plus'
 import type { ScanRecord } from '@/api/types'
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import { useMediaQuery } from '@vueuse/core'
@@ -18,6 +19,7 @@ import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useTableDetailFocus } from '@/components/MrrTableActions/useTableDetailFocus'
 import MrrWorkspaceSwitch from '@/components/MrrWorkspaceSwitch/index.vue'
+import { useDesktopTableViewport } from '@/composables/useDesktopTableViewport'
 import { useListFilterCache } from '@/composables/useListFilterCache'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { getMedicalRecordTypeLabel, MEDICAL_RECORD_TYPES } from '@/constants/medical-record-types'
@@ -40,7 +42,7 @@ const currentRecord = ref<ScanRecord | null>(null)
 const selectedIds = ref<(string | number)[]>([])
 const MAX_BATCH_DOWNLOAD_COUNT = 200
 const selectionLimitExceeded = computed(() => selectedIds.value.length > MAX_BATCH_DOWNLOAD_COUNT)
-const tableRef = ref<{ clearSelection: () => void, toggleRowSelection: (row: ScanRecord, selected: boolean) => void } | null>(null)
+const tableRef = ref<TableInstance | null>(null)
 const userStore = useUserStore()
 const menu = useMenuStore()
 const sessionEpoch = userStore.sessionEpoch
@@ -97,6 +99,7 @@ const {
 
 // 大表按稳定 ID 游标读取，显示已加载范围，不把估算当精确总数。
 const list = ref<ScanRecord[]>([])
+const tableViewport = useDesktopTableViewport(tableRef, () => list.value)
 // 原表保留到成功换页，同一实例替换行后也要按已选 ID 恢复勾选。
 watch([tableRef, list], ([table, rows]) => {
   if (!table || !sessionIsCurrent()) { return }
@@ -485,6 +488,7 @@ function typeLabel(value?: number | string | null) {
       <el-table
         v-else-if="list.length"
         ref="tableRef"
+        v-bind="tableViewport"
         :data="list"
         row-key="id"
         stripe

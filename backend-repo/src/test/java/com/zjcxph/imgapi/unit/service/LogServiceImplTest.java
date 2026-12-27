@@ -61,6 +61,32 @@ class LogServiceImplTest {
         }
 
         @Test
+        @DisplayName("列表与回查显示提交后差异，损坏或缺少动作的标记不透出原文")
+        void displayCommittedChangesWithoutExposingInternalTokens() {
+            Log box = new Log();
+            box.setAuditAction("BOX_EDIT");
+            box.setAuditDescription("DIFF1|BOX_STATUS:NORMAL:MISSING|BOX_NO:SET:EMPTY");
+            Log patient = new Log();
+            patient.setAuditAction("PATIENT_EDIT");
+            patient.setAuditDescription("DIFF1|NAME:SET:SET");
+            Log malformed = new Log();
+            malformed.setAuditAction("BOX_EDIT");
+            malformed.setAuditDescription("DIFF1|BOX_NO:SET:private-remark");
+            Log unknown = new Log();
+            unknown.setAuditDescription("DIFF1|BOX_NO:SET:EMPTY");
+            Log ordinary = new Log();
+            ordinary.setAuditDescription("查询账号");
+            when(logMapper.findById(5L)).thenReturn(box);
+            when(logMapper.findAll(10, 0)).thenReturn(List.of(patient, malformed, unknown, ordinary));
+
+            assertThat(logService.getLogById(5L).getAuditDescription())
+                    .isEqualTo("提交后变更 · 装箱状态 正常 → 缺失；实际箱号 已填写（脱敏） → 未填写");
+            assertThat(logService.getAllLogs(1, 10)).extracting(Log::getAuditDescription)
+                    .containsExactly("提交后变更 · 姓名 已填写（脱敏） → 已修改（脱敏）",
+                            "未能识别字段变更", "未能识别字段变更", "查询账号");
+        }
+
+        @Test
         @DisplayName("getLogById — 只放行异常类名，历史完整异常正文仍隐藏")
         void getLogById_keepsExceptionClassNameOnly() {
             Log className = new Log();

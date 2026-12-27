@@ -907,7 +907,114 @@ test('堆内存未采集时不展示零负载进度', async ({ page }) => {
   await expect(page.getByLabel('JVM 堆内存使用率')).toHaveCount(0)
 })
 
+test('权限矩阵筛选后表格随内容收起，清空筛选后可滚到末行', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1366, height: 768 })
+  const endpoints = Array.from({ length: 36 }, (_, i) => ({
+    key: `GET /sample/${i}`,
+    method: 'GET',
+    path: `/sample/${i}`,
+    operation: `查询样例 ${i}`,
+    policy: 'PERMISSION',
+    requiredPermissions: ['audit:read'],
+    roleAccess: { AUDITOR: true, VIEWER: false },
+  }))
+  await page.route('**/api/v1/operations/permission-matrix?*', route => route.fulfill({
+    json: {
+      code: 200,
+      data: {
+        generatedAt: snapshotTime,
+        endpoints,
+        roles: [
+          { code: 'AUDITOR', name: '审计员', permissions: ['audit:read'] },
+          { code: 'VIEWER', name: '浏览者', permissions: [] },
+        ],
+        diff: { available: false, changeCount: 0, changes: [] },
+      },
+    },
+  }))
+  await page.goto('/operations-center?tab=permissions')
+  const pane = page.locator('#pane-permissions')
+  const table = pane.locator('.el-table').first()
+  const rows = table.locator('tbody tr.el-table__row')
+  const keyword = pane.getByRole('textbox', { name: '搜索接口、操作或权限' })
+  await expect(rows).toHaveCount(endpoints.length)
+  await settleGeometry(pane)
+  const save = (await pane.getByRole('button', { name: '保存版本快照' }).boundingBox())!
+  const refresh = (await pane.getByRole('button', { name: '刷新' }).boundingBox())!
+  const search = (await keyword.boundingBox())!
+  expect(Math.abs(search.y + search.height / 2 - refresh.y - refresh.height / 2)).toBeLessThanOrEqual(1)
+  expect(Math.abs(save.y - refresh.y)).toBeLessThanOrEqual(1)
+  expect(refresh.x - save.x - save.width).toBeCloseTo(8, 0)
+
+  await keyword.fill('/sample/35')
+  await expect(rows).toHaveCount(1)
+  const bottomGap = () => table.evaluate((el) => {
+    const last = el.querySelector('tbody tr:last-child')!
+    return Math.abs(el.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom)
+  })
+  await expect.poll(bottomGap).toBeLessThanOrEqual(18)
+  const scroll = table.locator('.el-table__body-wrapper .el-scrollbar__wrap')
+  await expect(rows.first()).toContainText('拒绝')
+  await expect.poll(() => scroll.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await settleGeometry(pane)
+  await expect.poll(() => scroll.evaluate(el => el.scrollWidth - el.clientWidth)).toBeGreaterThan(0)
+  await scroll.evaluate((el) => { el.scrollLeft = el.scrollWidth })
+  await expect(rows.first().getByText('拒绝')).toBeInViewport({ ratio: 1 })
+  await expect(rows.first().getByText('/sample/35')).toBeInViewport({ ratio: 1 })
+  await keyword.fill('无匹配项')
+  await expect(table.locator('.el-table__empty-block')).toBeVisible()
+  await expect.poll(() => table.evaluate(el => el.clientHeight)).toBeLessThan(300)
+  await keyword.clear()
+  await expect(rows).toHaveCount(endpoints.length)
+  await settleGeometry(table)
+  expect((await table.boundingBox())!.height).toBeLessThanOrEqual(600)
+  await scroll.evaluate((el) => { el.scrollTop = el.scrollHeight })
+  await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  await expect.poll(bottomGap).toBeLessThanOrEqual(18)
+})
+
 for (const [tab, endpoint] of [['tasks', 'exports'], ['audit', 'operation-audit']] as const) {
+  test(`运维 ${tab} 短表底边贴合末行，长表可滚到最后一行`, async ({ page }) => {
+    await isolateLocalVisualSettings(page)
+    await page.setViewportSize({ width: 1366, height: 768 })
+    let count = 1
+    await page.route(`**/api/v1/operations/${endpoint}*`, route => route.fulfill({
+      json: {
+        code: 200,
+        data: Array.from({ length: count }, (_, i) => tab === 'tasks'
+          ? { id: String(i), format: 'ZIP', status: 'SUCCESS', scope: 'WHOLE_ARCHIVE', planned_count: 1, processed_count: 1 }
+          : { id: i, username: '示例用户', method: 'POST', response_status: '200' }),
+      },
+    }))
+    await page.goto(`/operations-center?tab=${tab}`)
+    const pane = page.locator(`#pane-${tab}`)
+    const table = pane.locator('.el-table')
+    const rows = table.locator('tbody tr.el-table__row')
+    await expect(rows).toHaveCount(1)
+    const bottomGap = () => table.evaluate((el) => {
+      const last = el.querySelector('tbody tr:last-child')!
+      return Math.abs(el.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom)
+    })
+    await expect.poll(bottomGap).toBeLessThanOrEqual(18)
+    if (tab === 'tasks') {
+      await table.locator('.el-table__expand-icon').click()
+      await expect(table.locator('.job-details')).toBeVisible()
+      await expect.poll(bottomGap).toBeLessThanOrEqual(18)
+    }
+    count = 36
+    await pane.getByRole('button', { name: '刷新', exact: true }).click()
+    await expect(rows).toHaveCount(count)
+    await settleGeometry(table)
+    expect((await table.boundingBox())!.height).toBeLessThanOrEqual(tab === 'tasks' ? 600 : 640)
+    const scroll = table.locator('.el-table__body-wrapper .el-scrollbar__wrap')
+    await scroll.evaluate((el) => { el.scrollTop = el.scrollHeight })
+    await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+    await expect.poll(bottomGap).toBeLessThanOrEqual(18)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
+  })
+
   test(`运维 ${tab} 刷新收到拒绝时移除旧内容，恢复权限后仅显示新记录`, async ({ page }) => {
     await isolateLocalVisualSettings(page)
     let denied = false

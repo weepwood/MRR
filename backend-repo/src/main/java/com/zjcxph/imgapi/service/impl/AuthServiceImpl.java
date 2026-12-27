@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.service.impl;
 
+import com.zjcxph.imgapi.audit.OperationChanges;
 import com.zjcxph.imgapi.utils.PaginationUtils;
 import com.zjcxph.imgapi.common.AuthSession;
 import com.zjcxph.imgapi.common.Permissions;
@@ -216,6 +217,7 @@ public class AuthServiceImpl implements AuthService {
         persistSecurityChange("USER_REGISTRATION_APPROVED", administratorId, userId, null, null);
         auditSuccessAfterCommit(false, "event=USER_REGISTRATION_APPROVED actorUserId={} targetUserId={} username={} roleCode={} sourceIp={} result=SUCCESS",
                 administratorId, userId, target.getUsername(), roleCode, clientIp);
+        if (approved != null) OperationChanges.account("REGISTRATION_APPROVE", target, approved.getRoleCode(), approved.getStatus(), approved.getDisplayName());
         return toProfile(approved);
     }
 
@@ -242,6 +244,7 @@ public class AuthServiceImpl implements AuthService {
         persistSecurityChange("USER_REGISTRATION_REJECTED", administratorId, userId, null, null);
         auditSuccessAfterCommit(true, "event=USER_REGISTRATION_REJECTED actorUserId={} targetUserId={} username={} sourceIp={} reason={} result=SUCCESS",
                 administratorId, userId, target.getUsername(), clientIp, sanitizeAuditText(rejectReason));
+        if (rejected != null) OperationChanges.account("REGISTRATION_REJECT", target, rejected.getRoleCode(), rejected.getStatus(), rejected.getDisplayName());
         return toProfile(rejected);
     }
 
@@ -261,6 +264,7 @@ public class AuthServiceImpl implements AuthService {
         if (authUserMapper.reopenRegistration(userId) != 1) {
             throw new BusinessException(409, "注册申请状态已发生变化，请刷新后重试");
         }
+        OperationChanges.account("REGISTRATION_REOPEN", target, target.getRoleCode(), "pending", target.getDisplayName());
         persistSecurityChange("USER_REGISTRATION_REOPENED", administratorId, userId, null, null);
         auditSuccessAfterCommit(true, "event=USER_REGISTRATION_REOPENED actorUserId={} targetUserId={} username={} sourceIp={} result=SUCCESS",
                 administratorId, userId, target.getUsername(), clientIp);
@@ -452,6 +456,10 @@ public class AuthServiceImpl implements AuthService {
             throw lastActiveAdminRequired();
         }
 
+        AuthUser previous = new AuthUser();
+        previous.setDisplayName(user.getDisplayName());
+        previous.setRoleCode(user.getRoleCode());
+        previous.setStatus(user.getStatus());
         user.setDisplayName(StringUtils.hasText(request.getDisplayName()) ? request.getDisplayName().trim() : null);
         user.setRoleCode(nextRoleCode);
         user.setStatus(nextStatus);
@@ -463,7 +471,9 @@ public class AuthServiceImpl implements AuthService {
         auditSuccessAfterCommit(false, "event=USER_ROLE_OR_STATUS_CHANGED actorUserId={} targetUserId={} roleCode={} status={} result=SUCCESS",
                 AuthContext.getCurrentUser() == null ? null : AuthContext.getCurrentUser().getId(),
                 id, nextRoleCode, nextStatus);
-        return toProfile(authUserMapper.findById(id));
+        AuthUser saved = authUserMapper.findById(id);
+        if (saved != null) OperationChanges.account("USER_UPDATED", previous, saved.getRoleCode(), saved.getStatus(), saved.getDisplayName());
+        return toProfile(saved);
     }
 
     @Override
@@ -483,6 +493,7 @@ public class AuthServiceImpl implements AuthService {
         }
         int updated = authUserMapper.updateStatus(id, "disabled");
         if (updated > 0) {
+            OperationChanges.account("USER_DISABLED", user, user.getRoleCode(), "disabled", user.getDisplayName());
             persistSecurityChange("USER_DISABLED", AuthContext.getCurrentUser().getId(), id, null, null);
             auditSuccessAfterCommit(true, "event=USER_DISABLED actorUserId={} targetUserId={} previousStatus={} result=SUCCESS",
                     AuthContext.getCurrentUser() == null ? null : AuthContext.getCurrentUser().getId(),
@@ -541,6 +552,8 @@ public class AuthServiceImpl implements AuthService {
         // Compare stored grants before expanding inheritance. A repeated field is not a permission change.
         boolean permissionsEdited = permissions != null && !java.util.Set.copyOf(splitPermissions(permissions))
                 .equals(java.util.Set.copyOf(splitPermissions(role.getPermissions())));
+        OperationChanges.role(role, name, description, sortOrder, splitPermissions(role.getPermissions()),
+                splitPermissions(permissionsEdited ? permissions : role.getPermissions()));
         if (name != null) role.setName(name);
         if (description != null) role.setDescription(description);
         if (permissionsEdited) role.setPermissions(permissions);

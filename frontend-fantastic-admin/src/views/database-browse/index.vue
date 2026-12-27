@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import type { TableInstance } from 'element-plus'
 import type { DbBrowseColumnView, DbBrowsePage, DbBrowseTableSchema, DbBrowseTableSummary } from '@/api/modules/database-browse'
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
 import { describeBrowseError, getBrowseRows, getBrowseSchema, getBrowseTables } from '@/api/modules/database-browse'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
+import { useDesktopTableViewport } from '@/composables/useDesktopTableViewport'
 import { useUserStore } from '@/store/modules/user'
 import { hasPermission } from '@/utils/session'
 import { tableSequenceColumn } from '@/utils/table-sequence'
@@ -53,6 +55,8 @@ const missingFilter = computed(() => Boolean(schema.value?.requireFilter && !dra
 const pageRequestFailed = ref(false)
 const retryAtFooter = computed(() => Boolean(pageRequestFailed.value && page.value && errorMessage.value))
 const rows = computed(() => page.value?.rows ?? [])
+const resultsTable = useTemplateRef<TableInstance>('resultsTable')
+const tableViewport = useDesktopTableViewport(resultsTable, page)
 const columns = computed(() => page.value?.columns ?? schema.value?.columns ?? [])
 
 const estimateText = computed(() => formatRowCount(page.value?.estimatedRows, page.value?.estimated ?? true))
@@ -500,7 +504,7 @@ onMounted(loadTables)
 
     <MrrDataTablePanel v-if="schema && (loading || page)" title="查询结果" :loading="loading && Boolean(page)" :result-key="page">
       <AppLoading v-if="loading && !page" type="table" :rows="3" />
-      <el-table v-else :data="rows" stripe border class="result-table">
+      <el-table v-else ref="resultsTable" v-bind="tableViewport" :data="rows" stripe border class="result-table">
         <el-table-column v-bind="tableSequenceColumn(loadedRowOffset, rows.length)" />
         <el-table-column
           v-for="column in columns"

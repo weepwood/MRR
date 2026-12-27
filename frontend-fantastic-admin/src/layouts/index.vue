@@ -302,15 +302,18 @@ onBeforeUnmount(() => {
     .main {
       /* 页面内吸顶控件只避让仍可见的顶栏；工作区初始留白保持不变。 */
       --g-page-sticky-start: calc(var(--g-header-actual-height) + var(--g-page-pinned-topbar-height, 0px));
+      --g-page-bars-height: calc(var(--g-tabbar-actual-height) + var(--g-toolbar-actual-height));
 
       position: relative;
       flex: auto;
       min-width: 0;
-      min-height: calc(100vh - var(--g-header-actual-height));
+
+      /* 顶部栏已由外边距留位，短页不能再次计入最小高度。 */
+      min-height: calc(100vh - var(--g-header-actual-height) - var(--g-page-bars-height));
 
       /* 工作区留白与页面间距同一档（16–24px），不再出现 18/28 这类网格外数值。 */
       padding: clamp(var(--mrr-space-4), 2vw, var(--mrr-page-gap));
-      margin: calc(var(--g-tabbar-actual-height) + var(--g-toolbar-actual-height)) 0 0;
+      margin: var(--g-page-bars-height) 0 0;
       overflow: hidden;
 
       /* overflow: clip 同样裁剪内容，但不产生滚动容器——页面内 position: sticky

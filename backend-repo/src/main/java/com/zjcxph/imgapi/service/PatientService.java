@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.service;
 
+import com.zjcxph.imgapi.audit.OperationChanges;
 import com.zjcxph.imgapi.dto.req.PatientUpdateRequest;
 import com.zjcxph.imgapi.dto.resp.PageResult;
 import com.zjcxph.imgapi.dto.resp.PatientResponse;
@@ -120,6 +121,7 @@ public class PatientService {
         if (saved == null || !id.equals(saved.getId())) {
             throw new BusinessException("患者信息保存核验失败，请刷新后核对");
         }
+        OperationChanges.patient(existing, saved);
         return saved;
     }
 

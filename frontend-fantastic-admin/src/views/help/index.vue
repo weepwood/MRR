@@ -164,6 +164,11 @@ onMounted(() => loadDocumentation())
 </template>
 
 <style scoped>
+/* 保持原先的双列阅读宽度，按钮仍在说明右侧。 */
+.help-center {
+  --mrr-content-fluid: 1720px;
+}
+
 .documentation-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -87,6 +87,20 @@ class UserControllerTest {
     }
 
     @Test
+    void loginAuditUsesReturnedIdentityOnlyAfterAuthentication() {
+        var request = new org.springframework.mock.web.MockHttpServletRequest("POST", "/api/v1/auth/login");
+        var log = new com.zjcxph.imgapi.entity.Log();
+        log.setMethod("POST");
+        log.setEndpointTemplate("/api/v1/auth/login");
+        validRequest.setUsername("different-input");
+        when(authService.login(any(), anyString())).thenReturn(loginResponse);
+        userController.login(validRequest, request);
+        com.zjcxph.imgapi.audit.UserOperation.annotate(request, log);
+        assertThat(log.getUsername()).isEqualTo("admin");
+        assertThat(log.toString()).doesNotContain("different-input", "test.jwt.token");
+    }
+
+    @Test
     @DisplayName("POST login — Token 为空返回 401")
     void login_emptyToken() {
         loginResponse.setToken(null);

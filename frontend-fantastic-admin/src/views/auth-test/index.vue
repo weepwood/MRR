@@ -38,16 +38,13 @@ function record(event: AuthTestHistoryEvent) {
 </script>
 
 <template>
-  <MrrPageShell compact class="auth-test-page">
+  <MrrPageShell compact class="auth-test-page mrr-page-shell--header-tabs">
     <MrrPageHeader
       title="认证与外部访问测试台"
-      description="选择测试场景，查看配置与响应。请求记录仅保留在当前页面，刷新后清空。"
+      description="检查认证配置，查看接口响应。"
     >
       <template #badge>
         <MrrInfoTip label="生产 Secret 安全说明" content="生产 HMAC Secret 不应保存在前端。测试页中的 Secret 只存在于当前页面内存，正式 HIS/EMR 接入必须由外部系统后端签名。" />
-      </template>
-      <template #meta>
-        <span>访问权限 · user:manage</span>
       </template>
     </MrrPageHeader>
 
@@ -63,7 +60,7 @@ function record(event: AuthTestHistoryEvent) {
         <dt>当前权限</dt>
         <dd>{{ permissionCount }} 项</dd>
         <dd class="context-note">
-          后端按数据库权限实时校验
+          需 user:manage，后端实时校验
         </dd>
       </div>
       <div>
@@ -77,7 +74,7 @@ function record(event: AuthTestHistoryEvent) {
         <dt>最近记录</dt>
         <dd>{{ history.length }} / 30</dd>
         <dd class="context-note">
-          刷新后清空
+          仅本页保留，刷新后清空
         </dd>
       </div>
     </dl>
@@ -211,11 +208,6 @@ function record(event: AuthTestHistoryEvent) {
   }
 }
 
-.test-tabs > :deep(.el-tabs__content) {
-  padding-top: var(--mrr-space-4);
-  overflow: visible;
-}
-
 .tab-short {
   display: none;
 }
@@ -232,6 +224,13 @@ function record(event: AuthTestHistoryEvent) {
     width: 100%;
   }
 
+  .test-context > div {
+    padding-inline: var(--mrr-space-3);
+  }
+}
+
+/* 窄桌面复用短标签，完整名称仍供辅助技术读取。 */
+@media (max-width: 720px), (min-width: 960px) and (max-width: 1199px) {
   .tab-short {
     display: inline;
   }
@@ -243,9 +242,11 @@ function record(event: AuthTestHistoryEvent) {
     overflow: hidden;
     clip-path: inset(50%);
   }
+}
 
-  .test-context > div {
-    padding-inline: var(--mrr-space-3);
+@media (min-width: 1200px) {
+  .auth-test-page {
+    --mrr-header-tabs-width: calc(40 * var(--mrr-font-size-md));
   }
 }
 </style>

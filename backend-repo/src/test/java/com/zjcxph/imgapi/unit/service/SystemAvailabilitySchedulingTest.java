@@ -11,6 +11,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -72,6 +73,7 @@ class SystemAvailabilitySchedulingTest {
             context.register(SchedulingEnabled.class, SchedulingConfig.class, SystemAvailabilityService.class);
             context.registerBean(SystemAvailabilityRepository.class, () -> repository);
             context.registerBean(JdbcTemplate.class, () -> jdbc);
+            context.registerBean(TransactionOperations.class, TransactionOperations::withoutTransaction);
             context.registerBean(MeterRegistry.class, () -> registry);
             Instant before = Instant.now();
             context.refresh();
@@ -100,7 +102,8 @@ class SystemAvailabilitySchedulingTest {
     void nonPositiveRetentionConfigurationIsClampedToOneDay() {
         var repository = mock(SystemAvailabilityRepository.class);
         var jdbc = mock(JdbcTemplate.class);
-        var service = new SystemAvailabilityService(repository, jdbc, true, 120000, 3000, "", 0, "UTC");
+        var service = new SystemAvailabilityService(repository, jdbc, TransactionOperations.withoutTransaction(),
+                true, 120000, 3000, "", 0, "UTC");
         Instant before = Instant.now().minus(1, ChronoUnit.DAYS);
         service.cleanupHistory();
         Instant after = Instant.now().minus(1, ChronoUnit.DAYS);

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { TableInstance } from 'element-plus'
 import type { AuthRole, AuthUserUpdatePayload } from '@/api/types'
 /* eslint-disable antfu/consistent-list-newline, antfu/if-newline, curly, regexp/prefer-w, regexp/use-ignore-case, vue/singleline-html-element-content-newline */
 import type { CredentialAwareUser, UserCredentialResult } from '@/api/user-credential-types'
@@ -19,6 +20,7 @@ import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
+import { useDesktopTableViewport } from '@/composables/useDesktopTableViewport'
 import { actionDialog, ActionDialogCancelled } from '@/ui/components/ActionDialog'
 import { vPageSizeLabel } from '@/ui/provider/control-labels'
 import { copyText } from '@/utils/copy-text'
@@ -39,6 +41,8 @@ const hasLoaded = ref(false)
 const hasMetricSnapshot = ref(false)
 const dataLoadingAction = ref<'search' | 'reset' | null>(null)
 const users = ref<CredentialAwareUser[]>([])
+const resultsTable = ref<TableInstance>()
+const tableViewport = useDesktopTableViewport(resultsTable, () => users.value)
 
 // 查询是读操作：新结果到达由 MrrDataTablePanel 的顶边进度条与行淡入反馈，
 // 不再弹「查询成功」toast，也不设置人为的最低加载时长（原来的 320ms 下限单纯放慢高频操作）。
@@ -718,7 +722,7 @@ onMounted(loadData)
       <div v-else-if="error" class="users-state"><AppError :message="error" @retry="loadData" /></div>
       <div v-else-if="!users.length" class="users-state"><AppEmpty description="暂无符合条件的用户记录" /></div>
 
-      <el-table v-else :data="users" row-key="id" stripe>
+      <el-table v-else ref="resultsTable" v-bind="tableViewport" :data="users" row-key="id" stripe>
         <el-table-column v-bind="tableSequenceColumn(loadedRowOffset, users.length)" />
         <el-table-column prop="username" label="用户名" width="168" show-overflow-tooltip>
           <template #default="{ row }">

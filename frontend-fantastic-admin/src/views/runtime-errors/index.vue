@@ -7,7 +7,6 @@ import type {
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 /* eslint-disable vue/singleline-html-element-content-newline */
 import { useMediaQuery } from '@vueuse/core'
-import { RefreshCw as Refresh } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onDeactivated, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -30,6 +29,7 @@ import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useTableDetailFocus } from '@/components/MrrTableActions/useTableDetailFocus'
 import { useCrudList } from '@/composables/useCrudList'
+import { useDesktopTableViewport } from '@/composables/useDesktopTableViewport'
 import { useInitialTableLayout } from '@/composables/useInitialTableLayout'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { useUserStore } from '@/store/modules/user'
@@ -71,7 +71,6 @@ const detailFocus = useTableDetailFocus(detailVisible, () => canReadErrors.value
 let detailGeneration = 0
 let detailController: AbortController | undefined
 const current = ref<SystemErrorEvent | null>(null)
-const lastRefreshedAt = ref<Date | null>(null)
 
 function emptyOverview(): SystemErrorOverview {
   return {
@@ -155,7 +154,6 @@ const { clearResults, query, list, total, loadedRowOffset, loading, resultVersio
       resetOverview()
       applied.value = undefined
       listStale.value = false
-      lastRefreshedAt.value = null
       error.value = ''
       linkedRequestId.value = ''
       moduleGeneration++
@@ -179,7 +177,6 @@ const { clearResults, query, list, total, loadedRowOffset, loading, resultVersio
         error.value = ''
         listStale.value = false
         applied.value = { module: module.trim(), level }
-        lastRefreshedAt.value = new Date()
       }
       return pageResult
     }
@@ -189,7 +186,7 @@ const { clearResults, query, list, total, loadedRowOffset, loading, resultVersio
         error.value = exception instanceof Error ? exception.message : '访问权限不足，请重试'
         return undefined
       }
-      if (isCurrent()) { listStale.value = silent && !!lastRefreshedAt.value && !error.value }
+      if (isCurrent()) { listStale.value = silent && !!applied.value && !error.value }
       if (isCurrent() && !silent) {
         error.value = exception instanceof Error ? exception.message : '加载运行错误失败'
       }
@@ -197,6 +194,9 @@ const { clearResults, query, list, total, loadedRowOffset, loading, resultVersio
     }
   },
 })
+
+// 静默刷新只替换数据，不打断用户当前阅读的位置。
+const tableViewport = useDesktopTableViewport(resultsTable, resultVersion)
 
 // 高级筛选只收模块与级别；计数表示「填了几项」，不代表已提交。
 const advancedCount = computed(() => [query.module.trim(), query.level].filter(Boolean).length)
@@ -377,17 +377,7 @@ function levelTone(level: string) {
     <MrrPageHeader
       title="运行错误中心"
       description="集中查看后端 WARN / ERROR，按指纹合并重复事件，并通过错误编号、Request ID 关联接口访问日志。"
-    >
-      <template #meta>
-        <span class="auto-refresh-note" aria-live="polite">每 30 秒自动刷新<template v-if="lastRefreshedAt"> · 列表上次 {{ formatDateTime(lastRefreshedAt) }}</template></span>
-      </template>
-      <template #actions>
-        <el-button :loading="loading" @click="loadData()">
-          <el-icon><Refresh /></el-icon>
-          刷新
-        </el-button>
-      </template>
-    </MrrPageHeader>
+    />
 
     <section class="mrr-metric-grid mrr-metric-grid--four mrr-metric-grid--mobile-compact" :aria-busy="overviewLoading" aria-label="运行错误概览">
       <MrrMetricCard icon="i-lucide:circle-x" label="ERROR 错误组" :value="overviewValue(overview.errorGroups)" :tone="overviewReady && overview.errorGroups > 0 ? 'danger' : 'slate'" :value-tone="overviewReady && overview.errorGroups > 0 ? 'danger' : undefined" action-label="点击仅看 ERROR 错误组" @activate="applyLevelFilter('ERROR')" />
@@ -480,7 +470,7 @@ function levelTone(level: string) {
         v-else-if="!list.length"
         :description="linkedRequestId && query.keyword === linkedRequestId ? '未找到相关运行错误。错误组仅保留最近一次关联的 Request ID。' : '暂无运行错误事件'"
       />
-      <el-table v-else ref="resultsTable" :data="list" stripe class="runtime-errors-table">
+      <el-table v-else ref="resultsTable" v-bind="tableViewport" :data="list" stripe class="runtime-errors-table">
         <el-table-column v-bind="tableSequenceColumn(loadedRowOffset, list.length)" />
         <el-table-column prop="lastSeenAt" label="最后发生" width="176">
           <template #default="{ row }">{{ formatDateTime(row.lastSeenAt) }}</template>
@@ -633,10 +623,6 @@ function levelTone(level: string) {
   gap: var(--mrr-space-2);
   color: var(--el-text-color-secondary);
   font-size: var(--mrr-font-size-xs);
-}
-
-.auto-refresh-note {
-  font-variant-numeric: tabular-nums;
 }
 
 .error-detail-content {

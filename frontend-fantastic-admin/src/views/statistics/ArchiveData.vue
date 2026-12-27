@@ -24,6 +24,7 @@ import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrWorkspaceSwitch from '@/components/MrrWorkspaceSwitch/index.vue'
+import { useDesktopTableViewport } from '@/composables/useDesktopTableViewport'
 import { useLatestQuery } from '@/composables/useLatestQuery'
 import { useListFilterCache } from '@/composables/useListFilterCache'
 import { compareArchiveTypeLabels } from '@/constants/archive-types'
@@ -76,6 +77,7 @@ const statisticsListData = ref<StatisticsListResult>({
   list: [],
 })
 
+const tableViewport = useDesktopTableViewport(listTable, () => statisticsListData.value.list)
 const currentPage = ref(1)
 const pageSize = ref(100)
 const listSearchKeyword = ref('')
@@ -420,6 +422,7 @@ onMounted(refreshAll)
         v-if="canRead"
         v-show="!listError && statisticsListData.list.length > 0"
         ref="listTable"
+        v-bind="tableViewport"
         :data="statisticsListData.list"
         :default-sort="tableSort"
         stripe

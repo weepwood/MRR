@@ -59,7 +59,7 @@ const rowFixture = {
 
 const stubs = {
   'AppEmpty': { props: ['description'], template: '<p class="empty">{{ description }}</p>' },
-  'AppError': { props: ['message'], template: '<div class="query-error">{{ message }}</div>' },
+  'AppError': { props: ['message'], emits: ['retry'], template: '<div class="query-error">{{ message }}<button @click="$emit(\'retry\')">重试</button></div>' },
   'AppLoading': { props: ['type'], template: '<div class="loading" />' },
   'MrrMetricCard': { props: ['label', 'value', 'actionLabel'], emits: ['activate'], template: '<div><p class="metric">{{ label }} {{ value }}</p><button v-if="actionLabel" :title="actionLabel" @click="$emit(\'activate\')" /></div>' },
   'MrrFilterActionButton': { props: ['action'], template: '<button :data-action="action"><slot /></button>' },
@@ -149,6 +149,7 @@ describe('运行错误中心', () => {
     expect(state.list).toEqual([])
     expect(state.total).toBe(0)
     expect(state.error).toBe('synthetic denied')
+    expect(wrapper.text()).not.toContain('上次成功的数据')
   })
 
   it('概览未完成时列表独立展示，概览失败后单独重试', async () => {
@@ -176,7 +177,7 @@ describe('运行错误中心', () => {
     expect(wrapper.get('.query-error').text()).toContain('synthetic list failure')
     expect(wrapper.get('.metric').text()).toContain('9')
     api.getSystemErrorOverview.mockRejectedValueOnce(new Error('synthetic overview failure'))
-    await button(wrapper, '刷新').trigger('click')
+    await wrapper.get('.query-error button').trigger('click')
     await flushPromises()
     expect(wrapper.get('.rows').text()).toBe(rowFixture.errorId)
     expect(wrapper.get('.metric').text()).toContain('9')
@@ -188,14 +189,14 @@ describe('运行错误中心', () => {
     api.getSystemErrorOverview.mockReturnValueOnce(new Promise((resolve) => { finishOld = resolve }))
     const wrapper = openPage()
     await flushPromises()
-    await button(wrapper, '刷新').trigger('click')
+    await wrapper.get('[data-action="search"]').trigger('click')
     await flushPromises()
     finishOld({ data: { ...overviewFixture, errorGroups: 999 } })
     await flushPromises()
     expect(wrapper.get('.metric').text()).toContain('9')
     expect(wrapper.text()).not.toContain('999')
     api.getSystemErrorOverview.mockRejectedValueOnce(Object.assign(new Error('synthetic denied'), { response: { status: 403 } }))
-    await button(wrapper, '刷新').trigger('click')
+    await wrapper.get('[data-action="search"]').trigger('click')
     await flushPromises()
     expect(setupState(wrapper).list).toEqual([])
     expect(wrapper.get('.metric').text()).toContain('—')
@@ -207,7 +208,7 @@ describe('运行错误中心', () => {
     api.getSystemErrorOverview.mockReturnValueOnce(new Promise((_, reject) => { rejectOld = reject }))
     const wrapper = openPage()
     await flushPromises()
-    await button(wrapper, '刷新').trigger('click')
+    await wrapper.get('[data-action="search"]').trigger('click')
     await flushPromises()
     rejectOld(Object.assign(new Error('old denied'), { response: { status: 403 } }))
     await flushPromises()
@@ -218,7 +219,7 @@ describe('运行错误中心', () => {
     let finishList!: (value: unknown) => void
     api.searchSystemErrors.mockReturnValueOnce(new Promise((resolve) => { finishList = resolve }))
     api.getSystemErrorOverview.mockRejectedValueOnce(Object.assign(new Error('current denied'), { response: { status: 403 } }))
-    await button(wrapper, '刷新').trigger('click')
+    await wrapper.get('[data-action="search"]').trigger('click')
     await flushPromises()
     finishList({ data: { list: [rowFixture], total: 1 } })
     await flushPromises()
@@ -238,6 +239,18 @@ describe('运行错误中心', () => {
     await flushPromises()
     expect(wrapper.get('.metric').text()).toContain('—')
     expect(setupState(wrapper).list).toEqual([])
+  })
+
+  it('页头精简后仍可主动查询，不显示例行刷新状态', async () => {
+    const wrapper = openPage()
+    await flushPromises()
+    const header = wrapper.get('.mrr-page-header')
+    expect(header.text()).toContain('运行错误中心')
+    expect(header.text()).not.toContain('刷新')
+    await wrapper.get('[data-action="search"]').trigger('click')
+    await flushPromises()
+    expect(api.searchSystemErrors).toHaveBeenCalledTimes(2)
+    expect(api.getSystemErrorOverview).toHaveBeenCalledTimes(2)
   })
 
   it('自动刷新不提交未确认的关键字草稿', async () => {
@@ -298,7 +311,7 @@ describe('运行错误中心', () => {
     const wrapper = openPage()
     await flushPromises()
     expect(wrapper.get('.query-error').text()).toContain('temporary synthetic failure')
-    await button(wrapper, '刷新').trigger('click')
+    await wrapper.get('.query-error button').trigger('click')
     await flushPromises()
     expect(api.searchSystemErrors).toHaveBeenLastCalledWith(expect.objectContaining({ keyword: 'req-synthetic-001' }), 'demo-token', expect.objectContaining({ signal: expect.any(AbortSignal), silent: false }))
     expect(wrapper.get('.rows').text()).toBe(rowFixture.errorId)

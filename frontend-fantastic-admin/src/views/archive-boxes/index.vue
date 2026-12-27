@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { TableInstance } from 'element-plus'
 import type {
   ArchiveBoxGroup,
   ArchiveBoxRecord,
@@ -9,7 +10,7 @@ import type {
 import type { MetricTone, MetricValueTone } from '@/components/MrrMetricCard/types'
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import { ElMessage } from 'element-plus'
-import { computed, nextTick, onMounted, onScopeDispose, reactive, ref, toRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onScopeDispose, reactive, ref, toRef, useTemplateRef, watch } from 'vue'
 import {
   createArchiveBoxRecord,
   deleteArchiveBoxRecord,
@@ -31,6 +32,7 @@ import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useCrudList } from '@/composables/useCrudList'
+import { useDesktopTableViewport } from '@/composables/useDesktopTableViewport'
 import { useLatestQuery } from '@/composables/useLatestQuery'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { useUserStore } from '@/store/modules/user'
@@ -128,6 +130,9 @@ const {
   },
 })
 const boxKeyword = toRef(boxQuery, 'keyword')
+const resultsTable = useTemplateRef<TableInstance>('resultsTable')
+const activeRows = computed(() => activeView.value === 'records' ? records.value : boxes.value)
+const tableViewport = useDesktopTableViewport(resultsTable, activeRows)
 
 // 病案号、上架号、箱号是反查位置的三条主路径，全部留在主行；本页没有需要折叠的
 // 低频条件，因此不再渲染「高级筛选」。
@@ -547,7 +552,7 @@ onMounted(refreshAll)
       :title="activeView === 'records' ? '装箱明细' : '箱号列表'"
       :count="!loading && !error && !resultCount ? 0 : undefined"
       :loading="loading"
-      :result-key="activeView === 'records' ? records : boxes"
+      :result-key="activeRows"
     >
       <template #actions>
         <el-button v-if="sourceBox" class="archive-box-return" @click="returnToBoxes">
@@ -627,7 +632,7 @@ onMounted(refreshAll)
       />
       <template v-else-if="activeView === 'records'">
         <AppEmpty v-if="!records.length" description="暂无符合条件的装箱记录" />
-        <el-table v-else :data="records" stripe>
+        <el-table v-else ref="resultsTable" v-bind="tableViewport" :data="records" stripe>
           <el-table-column v-bind="tableSequenceColumn(recordRowOffset, records.length)" />
           <el-table-column label="病案号" width="104" show-overflow-tooltip>
             <template #default="{ row }">
@@ -694,7 +699,7 @@ onMounted(refreshAll)
       </template>
       <template v-else>
         <AppEmpty v-if="!boxes.length" description="暂无箱号记录" />
-        <el-table v-else :data="boxes" stripe>
+        <el-table v-else ref="resultsTable" v-bind="tableViewport" :data="boxes" stripe>
           <el-table-column v-bind="tableSequenceColumn(boxRowOffset, boxes.length)" />
           <el-table-column label="箱号" min-width="220">
             <template #default="{ row }">

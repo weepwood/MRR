@@ -12,6 +12,7 @@ import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrWorkspaceSwitch from '@/components/MrrWorkspaceSwitch/index.vue'
 import { useLatestQuery } from '@/composables/useLatestQuery'
+import { useLayoutWidth } from '@/composables/useLayoutWidth'
 import { useUserStore } from '@/store/modules/user'
 import useAuth from '@/utils/composables/useAuth'
 import { formatObservedCount, isObservedCount } from '@/utils/display-format'
@@ -73,6 +74,8 @@ const sortedDateData = computed(() => dateSummaryData.value.flatMap((item) => {
 
 const trendCategories = computed(() => sortedDateData.value.map(item => item.date))
 const hasDays = computed(() => !overviewLoading.value && trendCategories.value.length > 0)
+const trendWidth = useLayoutWidth(computed<HTMLElement | undefined>(() => trendCard.value?.$el))
+const wideTrend = computed(() => hasDays.value && trendWidth.value >= 1360)
 const dateRange = computed(() => {
   const days = trendCategories.value
   return days.length ? `${days[0]}\n至 ${days[days.length - 1]}` : '暂无有效日期'
@@ -192,6 +195,7 @@ onMounted(loadOverview)
       v-else
       ref="trendCard"
       class="mrr-focus-surface"
+      :class="{ 'statistics-trend--wide': wideTrend }"
       role="region"
       aria-label="扫描趋势"
       tabindex="-1"
@@ -237,7 +241,7 @@ onMounted(loadOverview)
         left-unit="页"
         right-unit="条"
         :initial-visible-count="90"
-        :height="340"
+        :height="wideTrend ? 'clamp(340px, 42vh, 540px)' : 340"
       />
     </MrrChartCard>
   </MrrPageShell>
@@ -247,5 +251,32 @@ onMounted(loadOverview)
 .statistics-range-metric :deep(.mrr-metric-card__value) {
   line-height: 1.4;
   white-space: pre-line;
+}
+
+.statistics-trend--wide :deep(> .el-card__body) {
+  display: grid;
+  grid-template-columns: clamp(184px, 13%, 240px) minmax(0, 1fr);
+  gap: var(--mrr-space-5);
+}
+
+.statistics-trend--wide :deep(.mrr-chart-card__summary) {
+  min-width: 0;
+  margin: 0;
+}
+
+.statistics-trend--wide .mrr-stat-strip {
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
+  height: 100%;
+}
+
+.statistics-trend--wide .mrr-stat-tile {
+  gap: var(--mrr-space-2);
+  align-content: center;
+  padding-inline: var(--mrr-card-inset);
+}
+
+.statistics-trend--wide .mrr-stat-tile__value--text {
+  font-size: var(--mrr-font-size-lg);
 }
 </style>

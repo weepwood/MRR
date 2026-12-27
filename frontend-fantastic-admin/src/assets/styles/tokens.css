@@ -22,7 +22,9 @@
   --mrr-font-mono: ui-monospace, "SFMono-Regular", "Menlo", "Monaco", "Consolas", "Liberation Mono", "Microsoft YaHei", "HarmonyOS Sans SC", monospace;
 
   /* 页面宽度 */
-  --mrr-content-fluid: 1720px;
+
+  /* 2K 工作区容纳六列档案袋，超宽屏继续居中，限制跨行阅读距离。 */
+  --mrr-content-fluid: 2160px;
   --mrr-content-standard: 1440px;
   --mrr-content-narrow: 1120px;
   --mrr-page-gap: var(--mrr-space-5);

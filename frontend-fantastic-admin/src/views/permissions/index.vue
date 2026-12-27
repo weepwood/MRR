@@ -15,6 +15,7 @@ import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import MrrTooltip from '@/components/MrrTooltip/index.vue'
 import { confirmDanger } from '@/composables/useDangerConfirm'
+import { useLayoutWidth } from '@/composables/useLayoutWidth'
 import { useUserStore } from '@/store/modules/user'
 import { PERMISSION_DEFINITIONS, PERMISSION_HIERARCHY, resolvePermissions } from '@/utils/permission'
 import { getRequestErrorMessage } from '@/utils/request-error-message'
@@ -26,6 +27,7 @@ defineOptions({ name: 'PermissionsPage' })
 const permissionDefs = PERMISSION_DEFINITIONS
 const adminExpanded = ref(false)
 const roleGrid = ref<HTMLElement>()
+const roleGridWidth = useLayoutWidth(roleGrid)
 const editorBody = ref<HTMLElement>()
 const editorReview = ref<HTMLElement>()
 let editFocusCode: string | null = null
@@ -362,7 +364,7 @@ onMounted(loadPermissions)
           </h2>
           <span class="permission-section__count">{{ sortedRoles.length }} 个角色{{ canEdit ? '' : ' · 仅可查看权限' }}</span>
         </div>
-        <div ref="roleGrid" class="roles-grid">
+        <div ref="roleGrid" class="roles-grid" :class="{ 'roles-grid--summary': !adminExpanded && roleGridWidth >= 1328 }">
           <MrrSectionCard
             v-for="role in sortedRoles"
             :key="role.code"
@@ -642,6 +644,13 @@ onMounted(loadPermissions)
 .role-expand-toggle { justify-self: start; }
 
 .mrr-section-card.role-card.admin { grid-column: 1 / -1; border-color: var(--mrr-tone-primary-border); }
+
+.roles-grid--summary {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 432px), 1fr));
+
+  .role-card { align-self: stretch; }
+  .mrr-section-card.role-card.admin { grid-column: auto; }
+}
 
 .role-card.admin .permission-groups { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
 

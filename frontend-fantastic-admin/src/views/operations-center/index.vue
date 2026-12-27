@@ -775,7 +775,7 @@ onMounted(() => loadTab(activeTab.value))
     <el-alert v-if="!canRead" type="warning" title="当前会话无运维查看权限" :closable="false" />
     <MrrSegmentedTabs v-else :key="String(isMaintenance)" :model-value="activeTab" label="运维诊断视图" class="diagnostics-tabs" sticky @update:model-value="selectTab(String($event))">
       <el-tab-pane v-if="!isMaintenance" label="运维总览" name="overview">
-        <div class="overview-dashboard" :class="{ 'overview-dashboard--compact': compactDashboard }" :aria-busy="loading.overview">
+        <div class="overview-dashboard" :class="{ 'overview-dashboard--compact': compactDashboard, 'overview-dashboard--wide': dashboardWidth >= 1500 }" :aria-busy="loading.overview">
           <!-- 表格和滚动条改变高度时不触发宽度观察。 -->
           <span ref="dashboardWidthProbe" class="dashboard-width-probe" aria-hidden="true" />
           <el-alert
@@ -840,7 +840,7 @@ onMounted(() => loadTab(activeTab.value))
             </section>
 
             <section class="overview-priority" aria-label="当前问题与运行状态">
-              <div class="two-column-layout">
+              <div class="two-column-layout overview-signals">
                 <MrrSectionCard
                   id="operations-issues" class="investigation-region mrr-focus-surface"
                   role="region" tabindex="-1" :aria-label="issueTitle"
@@ -902,7 +902,7 @@ onMounted(() => loadTab(activeTab.value))
                 </div>
               </MrrSectionCard>
 
-              <div class="two-column-layout">
+              <div class="two-column-layout overview-checks">
                 <MrrSectionCard title="依赖检查" description="最近一次部署就绪检查">
                   <el-table :data="overviewChecks" empty-text="等待首次依赖检查">
                     <el-table-column v-bind="tableSequenceColumn()" />
@@ -951,7 +951,7 @@ onMounted(() => loadTab(activeTab.value))
             <section v-if="detailsMounted" v-show="showDetails" ref="storageSection" class="investigation-region mrr-focus-surface" tabindex="-1" aria-label="存储事件排查区">
               <StorageCircuitHistoryCard v-model:source="storageSource" />
             </section>
-            <section v-if="detailsMounted" v-show="showDetails" ref="nginxSection" class="investigation-region investigation-region--stack mrr-focus-surface" tabindex="-1" aria-label="网关诊断区">
+            <section v-if="detailsMounted" v-show="showDetails" ref="nginxSection" class="investigation-region overview-pair mrr-focus-surface" tabindex="-1" aria-label="网关诊断区">
               <NginxConfigurationCard />
               <NginxRuntimeCard />
             </section>
@@ -968,106 +968,110 @@ onMounted(() => loadTab(activeTab.value))
               </p>
             </MrrSectionCard>
 
-            <MrrSectionCard v-if="overview.nasRuntime" title="NAS 节点运行状态" description="本进程被动观测 · 不主动探测网络或文件">
-              <p>
-                全局许可 {{ overview.nasRuntime.inUse }} / {{ overview.nasRuntime.limit }}<template v-if="overview.nasRuntime.waiting !== undefined">
-                  · 等待约 {{ overview.nasRuntime.waiting }}
-                </template>
-              </p>
-              <AppEmpty v-if="!overview.nasRuntime.nodes.length" description="未配置 NAS 节点" />
-              <div v-else class="issue-list">
-                <div v-for="node in overview.nasRuntime.nodes" :key="node.ordinal" class="issue-row">
-                  <div><strong>节点 {{ node.ordinal }}</strong><p>实际占用 {{ node.inUse }} / {{ node.limit }}</p></div>
-                  <MrrStatusTag :tone="node.state === 'OPEN' ? 'danger' : node.state === 'CLOSED' ? 'info' : 'warning'" :label="({ CLOSED: '未熔断', OPEN: '熔断冷却', HALF_OPEN_READY: '等待探针', HALF_OPEN_ACTIVE: '探针进行中' })[node.state]" />
-                </div>
-              </div>
-              <el-button text type="primary" @click="focusInvestigation('storage', 'NAS')">
-                查看 NAS 历史事件
-              </el-button>
-              <p class="overview-hint">
-                编号按配置键排序，不显示节点名或路径；未熔断不等于现场可用。
-              </p>
-            </MrrSectionCard>
-
-            <MrrSectionCard v-if="overview.networkRuntime" title="网络影像来源" description="异常节点优先 · 应用许可与 OSS SDK 采样分开显示">
-              <template v-if="overviewFailed">
-                <el-alert title="以下为上次成功快照" type="info" :closable="false" />
-              </template>
-              <p v-if="!overviewFailed && networkChanges.length" class="overview-hint" role="status">
-                较上次成功快照，熔断或半开数量变化：{{ networkChanges.join('、') }}
-              </p>
-              <div class="issue-list">
-                <div v-for="source in networkSources" :key="source.kind" class="issue-row network-runtime-row">
-                  <div>
-                    <strong>{{ source.kind }}</strong>
-                    <p>应用许可 {{ source.inUse }} / {{ source.limit }} · 等待约 {{ source.waiting }}</p>
-                    <p v-if="!source.nodes.length">
-                      未配置节点
-                    </p>
-                    <p v-if="source.kind === 'OSS'">
-                      <template v-if="source.poolSample?.sampledAt">
-                        SDK 最近采样：租用 {{ source.poolSample.leased }} / {{ source.poolSample.max }} · 可用 {{ source.poolSample.available }} · 等待 {{ source.poolSample.pending }} · {{ formatTime(source.poolSample.sampledAt) }}
-                      </template>
-                      <template v-else>
-                        SDK 池尚无有效采样
-                      </template>
-                    </p>
-                  </div>
-                  <div class="network-node-tags">
-                    <el-button text type="primary" @click="focusInvestigation('storage', source.kind)">
-                      查看 {{ source.kind }} 历史事件
-                    </el-button>
-                    <MrrStatusTag v-for="node in source.nodes" :key="node.ordinal" :tone="node.state === 'OPEN' ? 'danger' : node.state.startsWith('HALF_OPEN') ? 'warning' : 'info'" :label="`节点 ${node.ordinal} · ${circuitLabels[node.state] || '未知'}`" />
-                  </div>
-                </div>
-              </div>
-              <p class="overview-hint">
-                未熔断不等于现场健康。HTTP/Nginx 的 JDK 客户端不提供连接池内部实时指标，以上许可并非 TCP 连接数；OSS 为请求时采样，非实时池状态。
-              </p>
-              <el-button v-if="canViewLogs" text type="primary" @click="navigate('/logs')">
-                查看运行日志
-              </el-button>
-              <el-button v-if="canManage" text type="primary" @click="selectTab('diagnostics')">
-                查看体检
-              </el-button>
-            </MrrSectionCard>
-
-            <MrrSectionCard v-if="storageHistory.available" title="存储异常事件" description="进程内累计计数与最近事件 · 重启清空，非持久审计">
-              <div class="mrr-metric-grid">
-                <MrrMetricCard icon="i-lucide:shield-alert" label="进入熔断次数" compact-value :value="storageHistory.opened" />
-                <MrrMetricCard icon="i-lucide:activity" label="半开探针次数" compact-value :value="storageHistory.probes" />
-                <MrrMetricCard icon="i-lucide:refresh-cw" label="恢复次数" compact-value :value="storageHistory.recovered" />
-              </div>
-              <div v-if="storageHistory.events.length" class="storage-trend">
-                <p class="overview-hint">
-                  最近 30 分钟已保留事件（每 5 分钟，非完整统计）
+            <div v-if="overview.nasRuntime || overview.networkRuntime" class="overview-pair">
+              <MrrSectionCard v-if="overview.nasRuntime" title="NAS 节点运行状态" description="本进程被动观测 · 不主动探测网络或文件">
+                <p>
+                  全局许可 {{ overview.nasRuntime.inUse }} / {{ overview.nasRuntime.limit }}<template v-if="overview.nasRuntime.waiting !== undefined">
+                    · 等待约 {{ overview.nasRuntime.waiting }}
+                  </template>
                 </p>
-                <div v-for="bucket in storageHistory.buckets" :key="bucket.label" class="storage-trend-row">
-                  <span>{{ bucket.label }}</span>
-                  <el-tag type="danger" effect="plain">
-                    熔断 {{ bucket.opened }}
-                  </el-tag>
-                  <el-tag type="success" effect="plain">
-                    恢复 {{ bucket.recovered }}
-                  </el-tag>
-                </div>
-              </div>
-              <AppEmpty v-if="!storageHistory.events.length" description="本进程暂无熔断事件" />
-              <div v-else class="issue-list">
-                <div v-for="event in storageHistory.events" :key="`${event.kind}-${event.ordinal}-${event.sequence}`" class="issue-row">
-                  <div>
-                    <strong>{{ event.kind }} 节点 {{ event.ordinal }} · {{ storageEventLabels[event.type] }}</strong>
-                    <p>{{ formatTime(event.at) }} · {{ storageEventAdvice[event.type] }}</p>
+                <AppEmpty v-if="!overview.nasRuntime.nodes.length" description="未配置 NAS 节点" />
+                <div v-else class="issue-list">
+                  <div v-for="node in overview.nasRuntime.nodes" :key="node.ordinal" class="issue-row">
+                    <div><strong>节点 {{ node.ordinal }}</strong><p>实际占用 {{ node.inUse }} / {{ node.limit }}</p></div>
+                    <MrrStatusTag :tone="node.state === 'OPEN' ? 'danger' : node.state === 'CLOSED' ? 'info' : 'warning'" :label="({ CLOSED: '未熔断', OPEN: '熔断冷却', HALF_OPEN_READY: '等待探针', HALF_OPEN_ACTIVE: '探针进行中' })[node.state]" />
                   </div>
-                  <MrrStatusTag :tone="event.type === 'OPENED' ? 'danger' : event.type === 'RECOVERED' ? 'success' : 'warning'" :label="storageEventLabels[event.type]" />
                 </div>
-              </div>
-              <p class="overview-hint">
-                每节点保留最近 16 条，合计展示最近 12 条。累计次数不是故障率；重启前记录和未采样事件不可恢复。
-              </p>
-            </MrrSectionCard>
+                <el-button text type="primary" @click="focusInvestigation('storage', 'NAS')">
+                  查看 NAS 历史事件
+                </el-button>
+                <p class="overview-hint">
+                  编号按配置键排序，不显示节点名或路径；未熔断不等于现场可用。
+                </p>
+              </MrrSectionCard>
 
-            <DeliveryStatusCard :mode="overview.imageDeliveryMode" :mode-stale="overviewFailed" />
+              <MrrSectionCard v-if="overview.networkRuntime" title="网络影像来源" description="异常节点优先 · 应用许可与 OSS SDK 采样分开显示">
+                <template v-if="overviewFailed">
+                  <el-alert title="以下为上次成功快照" type="info" :closable="false" />
+                </template>
+                <p v-if="!overviewFailed && networkChanges.length" class="overview-hint" role="status">
+                  较上次成功快照，熔断或半开数量变化：{{ networkChanges.join('、') }}
+                </p>
+                <div class="issue-list">
+                  <div v-for="source in networkSources" :key="source.kind" class="issue-row network-runtime-row">
+                    <div>
+                      <strong>{{ source.kind }}</strong>
+                      <p>应用许可 {{ source.inUse }} / {{ source.limit }} · 等待约 {{ source.waiting }}</p>
+                      <p v-if="!source.nodes.length">
+                        未配置节点
+                      </p>
+                      <p v-if="source.kind === 'OSS'">
+                        <template v-if="source.poolSample?.sampledAt">
+                          SDK 最近采样：租用 {{ source.poolSample.leased }} / {{ source.poolSample.max }} · 可用 {{ source.poolSample.available }} · 等待 {{ source.poolSample.pending }} · {{ formatTime(source.poolSample.sampledAt) }}
+                        </template>
+                        <template v-else>
+                          SDK 池尚无有效采样
+                        </template>
+                      </p>
+                    </div>
+                    <div class="network-node-tags">
+                      <el-button text type="primary" @click="focusInvestigation('storage', source.kind)">
+                        查看 {{ source.kind }} 历史事件
+                      </el-button>
+                      <MrrStatusTag v-for="node in source.nodes" :key="node.ordinal" :tone="node.state === 'OPEN' ? 'danger' : node.state.startsWith('HALF_OPEN') ? 'warning' : 'info'" :label="`节点 ${node.ordinal} · ${circuitLabels[node.state] || '未知'}`" />
+                    </div>
+                  </div>
+                </div>
+                <p class="overview-hint">
+                  未熔断不等于现场健康。HTTP/Nginx 的 JDK 客户端不提供连接池内部实时指标，以上许可并非 TCP 连接数；OSS 为请求时采样，非实时池状态。
+                </p>
+                <el-button v-if="canViewLogs" text type="primary" @click="navigate('/logs')">
+                  查看运行日志
+                </el-button>
+                <el-button v-if="canManage" text type="primary" @click="selectTab('diagnostics')">
+                  查看体检
+                </el-button>
+              </MrrSectionCard>
+            </div>
+
+            <div class="overview-pair">
+              <MrrSectionCard v-if="storageHistory.available" title="存储异常事件" description="进程内累计计数与最近事件 · 重启清空，非持久审计">
+                <div class="mrr-metric-grid">
+                  <MrrMetricCard icon="i-lucide:shield-alert" label="进入熔断次数" compact-value :value="storageHistory.opened" />
+                  <MrrMetricCard icon="i-lucide:activity" label="半开探针次数" compact-value :value="storageHistory.probes" />
+                  <MrrMetricCard icon="i-lucide:refresh-cw" label="恢复次数" compact-value :value="storageHistory.recovered" />
+                </div>
+                <div v-if="storageHistory.events.length" class="storage-trend">
+                  <p class="overview-hint">
+                    最近 30 分钟已保留事件（每 5 分钟，非完整统计）
+                  </p>
+                  <div v-for="bucket in storageHistory.buckets" :key="bucket.label" class="storage-trend-row">
+                    <span>{{ bucket.label }}</span>
+                    <el-tag type="danger" effect="plain">
+                      熔断 {{ bucket.opened }}
+                    </el-tag>
+                    <el-tag type="success" effect="plain">
+                      恢复 {{ bucket.recovered }}
+                    </el-tag>
+                  </div>
+                </div>
+                <AppEmpty v-if="!storageHistory.events.length" description="本进程暂无熔断事件" />
+                <div v-else class="issue-list">
+                  <div v-for="event in storageHistory.events" :key="`${event.kind}-${event.ordinal}-${event.sequence}`" class="issue-row">
+                    <div>
+                      <strong>{{ event.kind }} 节点 {{ event.ordinal }} · {{ storageEventLabels[event.type] }}</strong>
+                      <p>{{ formatTime(event.at) }} · {{ storageEventAdvice[event.type] }}</p>
+                    </div>
+                    <MrrStatusTag :tone="event.type === 'OPENED' ? 'danger' : event.type === 'RECOVERED' ? 'success' : 'warning'" :label="storageEventLabels[event.type]" />
+                  </div>
+                </div>
+                <p class="overview-hint">
+                  每节点保留最近 16 条，合计展示最近 12 条。累计次数不是故障率；重启前记录和未采样事件不可恢复。
+                </p>
+              </MrrSectionCard>
+
+              <DeliveryStatusCard :mode="overview.imageDeliveryMode" :mode-stale="overviewFailed" />
+            </div>
 
             <MrrSectionCard v-if="quickLinks.length" title="运维快捷入口">
               <div class="overview-links">
@@ -1207,13 +1211,13 @@ onMounted(() => loadTab(activeTab.value))
           </div>
         </div>
         <AppError v-if="permissionError" :message="permissionError" @retry="loadPermissions" />
-        <el-table v-else :data="filteredEndpoints" border height="600">
+        <el-table v-else :data="filteredEndpoints" border max-height="600">
           <el-table-column v-bind="tableSequenceColumn()" fixed />
           <el-table-column prop="method" label="方法" width="90" fixed />
-          <el-table-column prop="path" label="接口" min-width="260" show-overflow-tooltip fixed />
-          <el-table-column prop="operation" label="操作" min-width="230" show-overflow-tooltip />
-          <el-table-column prop="policy" label="策略" width="160" />
-          <el-table-column label="所需权限" min-width="220">
+          <el-table-column prop="path" label="接口" min-width="216" show-overflow-tooltip fixed />
+          <el-table-column prop="operation" label="操作" min-width="144" show-overflow-tooltip />
+          <el-table-column prop="policy" label="策略" width="128" />
+          <el-table-column label="所需权限" min-width="148">
             <template #default="scope">
               {{ scope.row.requiredPermissions.join(', ') || '-' }}
             </template>
@@ -1312,7 +1316,7 @@ onMounted(() => loadTab(activeTab.value))
           </div>
         </div>
         <el-alert v-if="auditError" type="warning" :title="auditError" :closable="false" />
-        <el-table v-if="!auditError || auditEntries.length" :data="auditEntries" border height="640">
+        <el-table v-if="!auditError || auditEntries.length" :data="auditEntries" border max-height="640">
           <el-table-column v-bind="tableSequenceColumn()" />
           <el-table-column prop="access_time" label="时间" width="180">
             <template #default="scope">
@@ -1467,9 +1471,31 @@ onMounted(() => loadTab(activeTab.value))
   scroll-margin-top: calc(var(--g-page-sticky-start, 0px) + 36px + var(--mrr-space-2) + var(--mrr-space-3));
 }
 
-.investigation-region--stack {
+.overview-pair {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mrr-space-4);
+}
+
+.overview-dashboard--wide {
+  .overview-priority {
+    grid-template-columns: minmax(0, 53fr) minmax(0, 47fr);
+  }
+
+  .overview-signals {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+    align-items: stretch;
+  }
+
+  .overview-checks,
+  .overview-pair > :only-child {
+    grid-column: 1 / -1;
+  }
+
+  .overview-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
 }
 
 .runtime-facts {
@@ -1605,6 +1631,10 @@ onMounted(() => loadTab(activeTab.value))
 
 .toolbar-actions {
   flex-wrap: wrap;
+}
+
+.toolbar-actions > .el-button + .el-button {
+  margin-left: 0;
 }
 
 /*

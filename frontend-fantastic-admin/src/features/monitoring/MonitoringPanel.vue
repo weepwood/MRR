@@ -39,6 +39,7 @@ const emit = defineEmits<{ beforeFirstSnapshot: [] }>()
 // 观察占满内容列的摘要，仅跨越断点时更新布局，兼容没有容器查询的浏览器。
 const summaryRoot = ref<HTMLElement>()
 const summaryWidth = useLayoutWidth(summaryRoot)
+const paired = computed(() => summaryWidth.value >= 1584)
 const layout = computed(() => {
   const width = summaryWidth.value
   if (width >= 800) { return 'wide' }
@@ -515,7 +516,7 @@ onUnmounted(pause)
 </script>
 
 <template>
-  <MrrPageShell compact class="monitoring-page" :data-layout="layout">
+  <MrrPageShell compact class="monitoring-page" :class="{ 'monitoring-page--paired': paired }" :data-layout="layout">
     <MrrPageHeader
       title="系统与数据库监控"
       :description="refreshDescription"
@@ -634,106 +635,110 @@ onUnmounted(pause)
       </MrrSectionCard>
     </section>
 
-    <MrrSectionCard class="monitor-card" icon="i-lucide:clipboard-check" title="数据质量监控" description="最近一次检查结果 · 按批次汇总">
-      <template #actions>
-        <div class="quality-actions">
-          <MrrStatusTag :tone="statusTone(checking ? 'RUNNING' : latestRun?.status)" :label="qualityState" />
-          <el-button v-if="canRunQualityCheck" type="primary" :loading="checking" @click="runQualityCheck">
-            立即检查
-          </el-button>
-        </div>
-      </template>
+    <div class="monitor-comparison">
+      <MrrSectionCard class="monitor-card" icon="i-lucide:clipboard-check" title="数据质量监控" description="最近一次检查结果 · 按批次汇总">
+        <template #actions>
+          <div class="quality-actions">
+            <MrrStatusTag :tone="statusTone(checking ? 'RUNNING' : latestRun?.status)" :label="qualityState" />
+            <el-button v-if="canRunQualityCheck" type="primary" :loading="checking" @click="runQualityCheck">
+              立即检查
+            </el-button>
+          </div>
+        </template>
 
-      <p v-if="qualityReady && qualitySummary.enabled === false" class="monitor-samples-note">
-        定时检查未启用{{ canRunQualityCheck ? '，可手动执行检查。' : '。' }}
-      </p>
-      <AppLoading v-if="loading && !qualityReady" type="stats" :cols="4" />
-      <AppError v-else-if="!qualityReady" size="compact" message="尚未取得数据质量摘要" @retry="loadAll()" />
-      <AppEmpty v-else-if="!latestRun && !qualitySummary.checks?.length" size="compact" icon="i-lucide:clipboard-check" :description="checking ? '正在执行数据质量检查' : '尚未执行数据质量检查'" />
-      <template v-else>
-        <div class="quality-summary mrr-stat-strip mrr-stat-strip--4">
-          <div class="mrr-stat-tile">
-            <span class="mrr-stat-tile__label">严重异常</span><strong class="mrr-stat-tile__value" :class="{ 'mrr-stat-tile__value--danger': (criticalIssues ?? 0) > 0 }">{{ latestRun ? formatNumber(criticalIssues) : '—' }}</strong>
+        <p v-if="qualityReady && qualitySummary.enabled === false" class="monitor-samples-note">
+          定时检查未启用{{ canRunQualityCheck ? '，可手动执行检查。' : '。' }}
+        </p>
+        <AppLoading v-if="loading && !qualityReady" type="stats" :cols="4" />
+        <AppError v-else-if="!qualityReady" size="compact" message="尚未取得数据质量摘要" @retry="loadAll()" />
+        <AppEmpty v-else-if="!latestRun && !qualitySummary.checks?.length" size="compact" icon="i-lucide:clipboard-check" :description="checking ? '正在执行数据质量检查' : '尚未执行数据质量检查'" />
+        <template v-else>
+          <div class="quality-summary mrr-stat-strip mrr-stat-strip--4">
+            <div class="mrr-stat-tile">
+              <span class="mrr-stat-tile__label">严重异常</span><strong class="mrr-stat-tile__value" :class="{ 'mrr-stat-tile__value--danger': (criticalIssues ?? 0) > 0 }">{{ latestRun ? formatNumber(criticalIssues) : '—' }}</strong>
+            </div>
+            <div class="mrr-stat-tile">
+              <span class="mrr-stat-tile__label">警告</span><strong class="mrr-stat-tile__value" :class="{ 'mrr-stat-tile__value--warning': (warningIssues ?? 0) > 0 }">{{ latestRun ? formatNumber(warningIssues) : '—' }}</strong>
+            </div>
+            <div class="mrr-stat-tile">
+              <span class="mrr-stat-tile__label">检查项</span><strong class="mrr-stat-tile__value">{{ latestRun?.check_count ?? '—' }}</strong>
+            </div>
+            <div class="mrr-stat-tile">
+              <span class="mrr-stat-tile__label">完成时间</span><strong class="mrr-stat-tile__value mrr-stat-tile__value--text">{{ formatDate(latestRun?.completed_at) }}</strong>
+            </div>
           </div>
-          <div class="mrr-stat-tile">
-            <span class="mrr-stat-tile__label">警告</span><strong class="mrr-stat-tile__value" :class="{ 'mrr-stat-tile__value--warning': (warningIssues ?? 0) > 0 }">{{ latestRun ? formatNumber(warningIssues) : '—' }}</strong>
-          </div>
-          <div class="mrr-stat-tile">
-            <span class="mrr-stat-tile__label">检查项</span><strong class="mrr-stat-tile__value">{{ latestRun?.check_count ?? '—' }}</strong>
-          </div>
-          <div class="mrr-stat-tile">
-            <span class="mrr-stat-tile__label">完成时间</span><strong class="mrr-stat-tile__value mrr-stat-tile__value--text">{{ formatDate(latestRun?.completed_at) }}</strong>
-          </div>
-        </div>
 
-        <el-table :data="qualitySummary.checks" stripe border empty-text="尚未执行数据质量检查">
+          <el-table :data="qualitySummary.checks" stripe border empty-text="尚未执行数据质量检查">
+            <el-table-column v-bind="tableSequenceColumn()" />
+            <el-table-column prop="check_name" label="检查项" :min-width="paired ? 156 : 220" />
+            <el-table-column prop="check_code" label="代码" :min-width="paired ? 158 : 210" />
+            <el-table-column label="级别" width="128" class-name="mrr-table-status-column">
+              <template #default="scope">
+                <MrrStatusTag :tone="scope.row.severity === 'CRITICAL' ? 'danger' : 'warning'" :label="scope.row.severity" />
+              </template>
+            </el-table-column>
+            <el-table-column prop="issue_count" align="right" label="异常数" width="110" sortable />
+            <el-table-column prop="sampled_count" align="right" label="已保存样本" width="120" />
+          </el-table>
+        </template>
+      </MrrSectionCard>
+
+      <MrrSectionCard id="monitor-issues" tabindex="-1" class="monitor-card mrr-focus-surface" icon="i-lucide:triangle-alert" title="异常样本">
+        <!-- 样本范围与新鲜度是实时状态，保留在卡片正文中可见，不收入标题说明图标。 -->
+        <p class="monitor-samples-note">
+          {{ samplesDescription }}
+        </p>
+        <el-alert v-if="!canReadQualitySamples" title="查看异常样本需要病案读取权限" type="info" :closable="false" />
+        <AppLoading v-else-if="loading && !issuesReady" type="table" :rows="4" />
+        <AppError v-else-if="!issuesReady" size="compact" message="尚未取得异常样本" @retry="loadAll()" />
+        <AppEmpty v-else-if="!qualityIssues.length" size="compact" :description="emptySamples" />
+        <el-table v-else :data="qualityIssues" stripe border max-height="460">
           <el-table-column v-bind="tableSequenceColumn()" />
-          <el-table-column prop="check_name" label="检查项" min-width="220" />
-          <el-table-column prop="check_code" label="代码" min-width="210" />
-          <el-table-column label="级别" width="128" class-name="mrr-table-status-column">
+          <el-table-column prop="severity" label="级别" width="128" class-name="mrr-table-status-column">
             <template #default="scope">
-              <MrrStatusTag :tone="scope.row.severity === 'CRITICAL' ? 'danger' : 'warning'" :label="scope.row.severity" />
+              <MrrStatusTag
+                v-if="scope.$index === firstCriticalIndex"
+                id="monitor-first-critical" :key="scope.row.id" tabindex="-1"
+                role="group" :aria-label="`严重异常样本：${scope.row.check_name}`"
+                tone="danger" :label="scope.row.severity"
+              />
+              <MrrStatusTag v-else :tone="scope.row.severity === 'CRITICAL' ? 'danger' : 'warning'" :label="scope.row.severity" />
             </template>
           </el-table-column>
-          <el-table-column prop="issue_count" align="right" label="异常数" width="110" sortable />
-          <el-table-column prop="sampled_count" align="right" label="已保存样本" width="120" />
+          <el-table-column prop="check_name" label="检查项" :min-width="paired ? 144 : 180" />
+          <el-table-column prop="bah" label="病案号" :width="paired ? 104 : 120" />
+          <el-table-column prop="sjh" label="上架号" :width="paired ? 104 : 120" />
+          <el-table-column prop="detail" label="说明" :min-width="paired ? 180 : 260" show-overflow-tooltip />
         </el-table>
-      </template>
-    </MrrSectionCard>
-
-    <MrrSectionCard id="monitor-issues" tabindex="-1" class="monitor-card mrr-focus-surface" icon="i-lucide:triangle-alert" title="异常样本">
-      <!-- 样本范围与新鲜度是实时状态，保留在卡片正文中可见，不收入标题说明图标。 -->
-      <p class="monitor-samples-note">
-        {{ samplesDescription }}
-      </p>
-      <el-alert v-if="!canReadQualitySamples" title="查看异常样本需要病案读取权限" type="info" :closable="false" />
-      <AppLoading v-else-if="loading && !issuesReady" type="table" :rows="4" />
-      <AppError v-else-if="!issuesReady" size="compact" message="尚未取得异常样本" @retry="loadAll()" />
-      <AppEmpty v-else-if="!qualityIssues.length" size="compact" :description="emptySamples" />
-      <el-table v-else :data="qualityIssues" stripe border max-height="460">
-        <el-table-column v-bind="tableSequenceColumn()" />
-        <el-table-column prop="severity" label="级别" width="128" class-name="mrr-table-status-column">
-          <template #default="scope">
-            <MrrStatusTag
-              v-if="scope.$index === firstCriticalIndex"
-              id="monitor-first-critical" :key="scope.row.id" tabindex="-1"
-              role="group" :aria-label="`严重异常样本：${scope.row.check_name}`"
-              tone="danger" :label="scope.row.severity"
-            />
-            <MrrStatusTag v-else :tone="scope.row.severity === 'CRITICAL' ? 'danger' : 'warning'" :label="scope.row.severity" />
-          </template>
-        </el-table-column>
-        <el-table-column prop="check_name" label="检查项" min-width="180" />
-        <el-table-column prop="bah" label="病案号" width="120" />
-        <el-table-column prop="sjh" label="上架号" width="120" />
-        <el-table-column prop="detail" label="说明" min-width="260" show-overflow-tooltip />
-      </el-table>
-    </MrrSectionCard>
+      </MrrSectionCard>
+    </div>
 
     <!-- 两个按视区加载的历史区块紧邻放置，避免样本跳转途中扩高而改变落点。 -->
     <slot v-if="canReadSystem && !readDenied" name="response" />
-    <slot v-if="canReadSystem && !readDenied" name="availability" />
+    <div class="monitor-comparison monitor-comparison--capacity">
+      <slot v-if="canReadSystem && !readDenied" name="availability" />
 
-    <MrrSectionCard class="monitor-card" icon="i-lucide:hard-drive" title="数据库占用最大的表" description="按表与索引合计占用量统计">
-      <AppLoading v-if="loading && !databaseReady" type="table" :rows="4" />
-      <AppError v-else-if="!databaseReady" size="compact" message="尚未取得表容量数据" @retry="loadAll()" />
-      <el-table v-else :data="databaseOverview.tables" stripe border max-height="460" empty-text="暂无表统计">
-        <el-table-column v-bind="tableSequenceColumn()" />
-        <el-table-column prop="table_name" label="表" min-width="180" />
-        <el-table-column label="总大小" align="right" width="120">
-          <template #default="scope">
-            {{ formatFileSize(scope.row.total_bytes) }}
-          </template>
-        </el-table-column>
-        <el-table-column prop="live_rows" align="right" label="有效行" width="110" />
-        <el-table-column prop="dead_rows" align="right" label="死元组" width="110" />
-        <el-table-column label="最近自动清理" min-width="180">
-          <template #default="scope">
-            {{ formatDate(scope.row.last_autovacuum) }}
-          </template>
-        </el-table-column>
-      </el-table>
-    </MrrSectionCard>
+      <MrrSectionCard class="monitor-card" icon="i-lucide:hard-drive" title="数据库占用最大的表" description="按表与索引合计占用量统计">
+        <AppLoading v-if="loading && !databaseReady" type="table" :rows="4" />
+        <AppError v-else-if="!databaseReady" size="compact" message="尚未取得表容量数据" @retry="loadAll()" />
+        <el-table v-else :data="databaseOverview.tables" stripe border max-height="460" empty-text="暂无表统计">
+          <el-table-column v-bind="tableSequenceColumn()" />
+          <el-table-column prop="table_name" label="表" min-width="180" />
+          <el-table-column label="总大小" align="right" width="120">
+            <template #default="scope">
+              {{ formatFileSize(scope.row.total_bytes) }}
+            </template>
+          </el-table-column>
+          <el-table-column prop="live_rows" align="right" label="有效行" width="110" />
+          <el-table-column prop="dead_rows" align="right" label="死元组" width="110" />
+          <el-table-column label="最近自动清理" min-width="180">
+            <template #default="scope">
+              {{ formatDate(scope.row.last_autovacuum) }}
+            </template>
+          </el-table-column>
+        </el-table>
+      </MrrSectionCard>
+    </div>
   </MrrPageShell>
 </template>
 
@@ -772,6 +777,22 @@ onUnmounted(pause)
   border-radius: var(--mrr-radius-md);
 }
 
+.monitoring-page--paired {
+  .monitor-comparison {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .monitor-comparison--capacity {
+    grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+  }
+
+  .monitor-comparison > :only-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.monitor-comparison,
 .monitor-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

@@ -249,11 +249,17 @@ public class ArchiveExportTempFileManager {
         }
         try {
             Path path = Path.of(filePath).toAbsolutePath().normalize();
-            if (root.equals(path.getParent()) && !Files.isSymbolicLink(path)) {
+            if (root.equals(path.getParent())) {
                 if (activeDownloads.containsKey(path)) return false;
-                Files.deleteIfExists(path);
-                return true;
+                var attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                String name = path.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+                if (attributes.isRegularFile() && (name.endsWith(".zip") || name.endsWith(".pdf"))) {
+                    Files.deleteIfExists(path);
+                    return true;
+                }
             }
+        } catch (NoSuchFileException alreadyRemoved) {
+            return true;
         } catch (IOException | InvalidPathException | SecurityException exception) {
             // 保留任务路径，由后续清理重试；日志不记录内部路径和异常正文。
         }
@@ -311,7 +317,7 @@ public class ArchiveExportTempFileManager {
     }
 
     private String requireExtension(String extension) throws IOException {
-        String normalized = extension == null ? "" : extension.trim().toLowerCase();
+        String normalized = extension == null ? "" : extension.trim().toLowerCase(java.util.Locale.ROOT);
         if (!normalized.equals("zip") && !normalized.equals("pdf")) {
             throw new IOException("导出文件扩展名不受支持");
         }

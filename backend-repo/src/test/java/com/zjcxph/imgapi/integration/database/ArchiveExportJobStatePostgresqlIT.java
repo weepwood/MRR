@@ -246,6 +246,52 @@ class ArchiveExportJobStatePostgresqlIT extends PostgresqlIntegrationTestSupport
     }
 
     @Test
+    void dailyCleanupUsesRegisteredExpiryAndProtectsDownloads() throws Exception {
+        var repository = new ArchiveExportJobRepository(jdbc);
+        var properties = new ArchiveExportProperties();
+        properties.setTempDirectory(directory.toString());
+        var files = new ArchiveExportTempFileManager(properties);
+        files.initialize();
+        var exports = new ArchiveExportJobService(mock(ArchiveExportService.class), repository, files,
+                properties, Runnable::run, com.zjcxph.imgapi.support.ArchiveExportAccessFixtures.allow());
+        var cleaner = new com.zjcxph.imgapi.scheduler.TempZipCleaner(exports);
+        Path root = directory.toRealPath();
+        Path pending = Files.writeString(root.resolve("pending.zip"), "pending");
+        Path active = Files.writeString(root.resolve("active.zip"), "active");
+        Path expired = Files.writeString(root.resolve("expired.zip"), "expired");
+        Path unknown = Files.writeString(root.resolve("unknown.zip"), "unknown");
+        Path legacy = Files.writeString(root.resolve("legacy.temp"), "legacy");
+        for (Path file : List.of(unknown, legacy, pending)) {
+            Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.from(
+                    java.time.Instant.now().minus(2, java.time.temporal.ChronoUnit.DAYS)));
+        }
+        String pendingId = insert(repository);
+        String activeId = insert(repository);
+        String expiredId = insert(repository);
+        String prepare = """
+                UPDATE app.archive_export_job SET status='SUCCESS', file_path=?,
+                    expires_at=CURRENT_TIMESTAMP + ? * INTERVAL '1 hour' WHERE id=CAST(? AS UUID)
+                """;
+        jdbc.update(prepare, pending.toString(), 1, pendingId);
+        jdbc.update(prepare, active.toString(), -1, activeId);
+        jdbc.update(prepare, expired.toString(), -1, expiredId);
+        try (var lease = files.openDownload(active.toString(), 1L)) {
+            cleaner.cleanUpTempZips();
+            assertThat(expired).doesNotExist();
+            assertThat(repository.findById(expiredId).orElseThrow().getStatus()).isEqualTo("EXPIRED");
+            assertThat(repository.findById(expiredId).orElseThrow().getFilePath()).isNull();
+            assertThat(active).exists();
+            assertThat(repository.findById(activeId).orElseThrow().getStatus()).isEqualTo("SUCCESS");
+            assertThat(lease.read(new byte[6], 0, 6)).isEqualTo(6);
+        }
+        exports.cleanupExpiredFiles();
+        assertThat(active).doesNotExist();
+        assertThat(repository.findById(activeId).orElseThrow().getStatus()).isEqualTo("EXPIRED");
+        assertThat(repository.findById(pendingId).orElseThrow().getStatus()).isEqualTo("SUCCESS");
+        for (Path safe : List.of(pending, unknown, legacy)) assertThat(safe).exists();
+    }
+
+    @Test
     void failedCleanupBatchDoesNotStarveLaterExpiredFiles() throws Exception {
         ArchiveExportJobRepository repository = new ArchiveExportJobRepository(jdbc);
         Path blocked = Files.createDirectory(directory.toRealPath().resolve("synthetic-blocked.zip"));

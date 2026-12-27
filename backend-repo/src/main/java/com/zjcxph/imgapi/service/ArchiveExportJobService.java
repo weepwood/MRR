@@ -60,6 +60,7 @@ public class ArchiveExportJobService {
     private final ArchiveExportExecutionAccess executionAccess;
     private final ConcurrentHashMap<String, AtomicBoolean> cancellationFlags = new ConcurrentHashMap<>();
     private final Set<String> submittedJobIds = ConcurrentHashMap.newKeySet();
+    private final AtomicBoolean cleaningExpiredFiles = new AtomicBoolean();
     private final ArchiveExportExitRecovery exits = new ArchiveExportExitRecovery();
     private boolean recoveryRequested;
     private boolean recoveryInitialized;
@@ -379,8 +380,13 @@ public class ArchiveExportJobService {
 
     @Scheduled(fixedDelayString = "${archive.export.cleanup-interval:PT15M}")
     public void cleanupExpiredFiles() {
-        for (ArchiveExportJob job : repository.findExpired(LocalDateTime.now())) {
-            expireFile(job);
+        if (!cleaningExpiredFiles.compareAndSet(false, true)) return;
+        try {
+            for (ArchiveExportJob job : repository.findExpired(LocalDateTime.now())) {
+                expireFile(job);
+            }
+        } finally {
+            cleaningExpiredFiles.set(false);
         }
     }
 

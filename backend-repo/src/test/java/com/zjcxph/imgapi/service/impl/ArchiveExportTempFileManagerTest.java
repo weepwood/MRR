@@ -75,6 +75,23 @@ class ArchiveExportTempFileManagerTest {
     }
 
     @Test
+    void cleanupIgnoresDirectoriesAndFilesThatAreNotExportArtifacts() throws Exception {
+        var manager = new ArchiveExportTempFileManager(properties(100, 10));
+        manager.initialize();
+        Path folder = Files.createDirectory(tempDir.toRealPath().resolve("synthetic.zip"));
+        Path unrelated = Files.writeString(tempDir.toRealPath().resolve("synthetic.temp"), "other");
+        Path pdf = Files.writeString(tempDir.toRealPath().resolve("synthetic.pdf"), "pdf");
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertThat(manager.deleteManagedFile(folder.toString())).isFalse(),
+                () -> assertThat(folder).isDirectory(),
+                () -> assertThat(manager.deleteManagedFile(unrelated.toString())).isFalse(),
+                () -> assertThat(unrelated).hasContent("other"),
+                () -> assertThat(manager.deleteManagedFile(pdf.toString())).isTrue(),
+                () -> assertThat(pdf).doesNotExist(),
+                () -> assertThat(manager.deleteManagedFile(pdf.toString())).isTrue());
+    }
+
+    @Test
     void globalDownloadQuotaIsSharedAndReleasedExactlyOnce() throws Exception {
         var props = properties(20, 10);
         props.setMaxConcurrentDownloads(2);

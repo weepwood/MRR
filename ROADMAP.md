@@ -7,6 +7,7 @@
 | 风险 | 工作项 | 下一步与停止条件 |
 |---|---|---|
 | P0 | [精确患者与影像访问](docs/backend/archive-route05-decision-brief-20261211.md) | 隔离验证已有记录。实际 HIS 票据、在途撤权和现场身份规则仍须核验，不能据此扩大访问范围。 |
+| P1 | [装箱删除、扫描导入与原生恢复](docs/engineering/phase-one-integrity-20261228.md) | `c90c1fc1` 本地回归通过，浏览器按维护者要求仅验 Chromium。待 #350 核对客户端与代理版本头、同等规模批次锁等待、真实存储及 Windows 恢复。禁止批量改写历史数据。 |
 | P1 | [CI 提速与超时治理](docs/engineering/ci-tiered-verification.md) | #939–#941 已合入。`codex/playwright-runtime` 为历史验证分支。后续从统一开发入口按当前 SHA 核对浏览器耗时、偶发失败及用例完整性。 |
 | P1 | [病案身份治理 A/B/C](docs/backend/archive-governance-abc.md) | 本地实现与合成回归完成。现场核实异号、旧文件及客户端兼容性，正式身份切换冻结。 |
 | P1 | [病案归属与数据生命周期](docs/backend/relation-lifecycle-20261212.md) | 先确认权威来源、恢复、保留及维护窗口。正式关联写入、读取切换和历史批量修复保持冻结。各专项见[原 R1–R6 台账](docs/engineering/roadmap-history-20261214.md)。 |

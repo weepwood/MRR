@@ -7,6 +7,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, toRaw, watch } from 'v
 import MrrCommandMenu from '@/components/MrrCommandMenu/index.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import { Z_INDEX } from '@/constants/z-index'
+import { ARCHIVE_LAYOUT_PDF_MAX_IMAGES } from '@/utils/archive-export-budget'
 import { getTypeLabel } from '../../constants'
 import { buildPrintDocument, createPrintPlan, defaultPrintSettings, preparePrintImages, PRINT_PAPERS } from '../../utils/print-document'
 import { defaultEnhancement, enhancementActive, toneMapping } from '../../utils/print-enhancement'
@@ -34,8 +35,15 @@ const sourceOrder = new Map(originalItems.map((item, i) => [item, i]))
 function originalIndex(image: GalleryImage) {
   return sourceOrder.get(toRaw(image))!
 }
+// 根据原始快照消歧，删除同页值的另一张或调整顺序后仍使用原选图编号。
+const sourceCounts = new Map<number, number>()
+for (const image of originalItems) {
+  if (image.pages != null) { sourceCounts.set(image.pages, (sourceCounts.get(image.pages) ?? 0) + 1) }
+}
 function sourcePage(image: GalleryImage) {
-  return image.pages == null ? `选图 ${originalIndex(image) + 1}` : `P${image.pages}`
+  const origin = `选图 ${originalIndex(image) + 1}`
+  if (image.pages == null) { return origin }
+  return sourceCounts.get(image.pages) === 1 ? `P${image.pages}` : `${origin} · P${image.pages}`
 }
 const removed: { image: GalleryImage, position: number }[] = reactive([])
 const thumbnails = ref<HTMLElement>()
@@ -279,7 +287,7 @@ watch([processingKey, retry], () => {
   }, 180)
 }, { immediate: true, flush: 'sync' })
 const pdfSupported = computed(() => !!plan.value && supportsDirectPdf(plan.value))
-const pdfReady = computed(() => props.canExportPdf && items.value.length <= 20 && !comparingOriginal.value && !comparisonOpen.value && !filenameEditing.value && pdfSupported.value && loaded.value && !failed.value && !props.printing)
+const pdfReady = computed(() => props.canExportPdf && items.value.length <= ARCHIVE_LAYOUT_PDF_MAX_IMAGES && !comparingOriginal.value && !comparisonOpen.value && !filenameEditing.value && pdfSupported.value && loaded.value && !failed.value && !props.printing)
 function exportPdf() {
   if (pdfReady.value && plan.value) { emit('pdf', plan.value) }
 }
@@ -753,13 +761,13 @@ function confirm() {
         </div>
         <span v-if="failed" role="alert">部分影像加载失败</span>
         <span v-else-if="comparisonOpen || comparingOriginal" role="status">退出对照后可输出</span>
-        <span v-else-if="canExportPdf && items.length > 20" role="status">PDF 每次最多 20 张</span>
+        <span v-else-if="canExportPdf && items.length > ARCHIVE_LAYOUT_PDF_MAX_IMAGES" role="status">排版 PDF 每次最多 {{ ARCHIVE_LAYOUT_PDF_MAX_IMAGES }} 张</span>
         <div class="print-footer-actions">
           <el-button @click="open = false">
             取消
           </el-button>
-          <el-button v-if="canExportPdf" :disabled="!pdfReady" :title="items.length > 20 ? '直接 PDF 最多20张，请分批导出' : '300 DPI 排版 PDF'" @click="exportPdf">
-            保存 PDF
+          <el-button v-if="canExportPdf" :disabled="!pdfReady" :title="items.length > ARCHIVE_LAYOUT_PDF_MAX_IMAGES ? `排版 PDF 最多 ${ARCHIVE_LAYOUT_PDF_MAX_IMAGES} 张，请分批导出` : '300 DPI 排版 PDF'" @click="exportPdf">
+            保存排版 PDF
           </el-button>
           <el-button type="primary" :icon="Printer" :loading="printing" :disabled="!plan || !loaded || failed || comparingOriginal || comparisonOpen || filenameEditing" @click="confirm">
             确认打印
@@ -894,7 +902,7 @@ function confirm() {
 .print-thumbnail-row > :deep(.el-button) { flex: none; margin: 0; }
 .print-thumbnail img { flex: none; width: 44px; height: 62px; object-fit: contain; background: #fff; border: 1px solid var(--divider); border-radius: 2px; }
 .print-thumbnail span { display: grid; gap: 3px; min-width: 0; }
-.print-thumbnail b { font-size: 13px; font-variant-numeric: tabular-nums; }
+.print-thumbnail b { font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .print-thumbnail small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .print-paper-viewport { display: flex; flex: 1; min-height: 0; overflow: auto; }
 .print-plan-error { width: 100%; margin: auto; }

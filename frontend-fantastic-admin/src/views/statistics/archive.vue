@@ -21,7 +21,7 @@ import ArchiveSearchBar from '@/features/archive/lookup/ArchiveSearchBar.vue'
 import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { canSelectArchiveCase, chooseArchiveCase } from '@/utils/archive-case-selection'
-import { ARCHIVE_PRINT_MAX_IMAGES, requireArchiveExportBlob, requireArchiveExportSize } from '@/utils/archive-export-budget'
+import { ARCHIVE_LAYOUT_PDF_MAX_IMAGES, ARCHIVE_PRINT_MAX_IMAGES, requireArchiveExportBlob, requireArchiveExportSize } from '@/utils/archive-export-budget'
 import { formatArchiveWatermarkTime, resolveArchiveWatermarkUserId } from '@/utils/archive-watermark'
 import useAuth from '@/utils/composables/useAuth'
 import { downloadBlob } from '@/utils/file-download'
@@ -39,6 +39,7 @@ import ArchiveHeader from './archive/components/ArchiveHeader.vue'
 import ArchiveLookupNotice from './archive/components/ArchiveLookupNotice.vue'
 import ArchiveMoreSettings from './archive/components/ArchiveMoreSettings.vue'
 import ArchiveQueryFailure from './archive/components/ArchiveQueryFailure.vue'
+import ArchiveSelectionReview from './archive/components/ArchiveSelectionReview.vue'
 import ArchiveWall from './archive/components/ArchiveWall.vue'
 import PatientCard from './archive/components/PatientCard.vue'
 import PreviewPanel from './archive/components/PreviewPanel.vue'
@@ -738,6 +739,24 @@ function selectType(value: number | 'all') {
   syncPositionToRoute()
 }
 
+const selectionReviewOpen = ref(false)
+const selectionNotice = computed(() => {
+  const otherCount = selectedType.value === 'all' ? 0 : selectedItems.value.filter(image => Number(image.btype) !== selectedType.value).length
+  return [
+    otherCount ? `另含其他分类 ${otherCount} 张` : '',
+    selectedCount.value > ARCHIVE_PRINT_MAX_IMAGES ? `每次最多打印 ${ARCHIVE_PRINT_MAX_IMAGES} 张` : '',
+  ].filter(Boolean).join(' · ')
+})
+
+function locateSelected(image: GalleryImage) {
+  if (!canSelect.value || !isSelected(image)) { return }
+  const position = images.value.indexOf(image)
+  if (position < 0) { return }
+  const visibleIndex = filteredImages.value.indexOf(image)
+  if (visibleIndex < 0) { selectedType.value = 'all' }
+  selectImage(visibleIndex < 0 ? position : visibleIndex)
+}
+
 function imagesOfType(type: number) {
   return images.value.filter(image => Number(image.btype) === type)
 }
@@ -848,7 +867,7 @@ async function confirmStudioPdf(plan: PrintPlan) {
     const authorization = response?.data
     if (!authorization || authorization.format !== 'PDF' || authorization.executionMode !== 'CLIENT_PDF'
       || authorization.selectedCount !== ids.length || !Number.isSafeInteger(authorization.clientPdfMaxImages)
-      || authorization.clientPdfMaxImages < 1 || ids.length > Math.min(20, authorization.clientPdfMaxImages)) {
+      || authorization.clientPdfMaxImages < 1 || ids.length > Math.min(ARCHIVE_LAYOUT_PDF_MAX_IMAGES, authorization.clientPdfMaxImages)) {
       throw new Error('本次选页不符合客户端 PDF 导出条件，请分批导出或使用原有导出功能')
     }
     requireArchiveExportSize(authorization.estimatedBytes)
@@ -976,7 +995,7 @@ function isActivatableTarget(target: HTMLElement | null): boolean {
 }
 
 function onKeydown(e: KeyboardEvent) {
-  if (printOpen.value || readingSettingsOpen.value) { return }
+  if (selectionReviewOpen.value || printOpen.value || readingSettingsOpen.value) { return }
   if (e.defaultPrevented || e.isComposing || e.altKey) {
     return
   }
@@ -1082,7 +1101,7 @@ watch(
 
 watch([() => route.query.page, () => route.query.type], applyPositionFromRoute)
 
-watch([selectionStorageKey, showSelectionStatus, () => userStore.sessionEpoch, () => userStore.isSessionVerified], () => { clearUndo(); dismissSelectionMessage() }, { flush: 'sync' })
+watch([selectionStorageKey, showSelectionStatus, () => userStore.sessionEpoch, () => userStore.isSessionVerified], () => { selectionReviewOpen.value = false; clearUndo(); dismissSelectionMessage() }, { flush: 'sync' })
 
 onMounted(() => {
   document.body.classList.add('archive-immersive')
@@ -1105,6 +1124,16 @@ onUnmounted(() => {
     <h1 class="sr-only">
       {{ isExternalTicketMode ? '外部影像档案袋' : '影像档案袋' }}
     </h1>
+    <ArchiveSelectionReview
+      v-if="canSelect"
+      v-model="selectionReviewOpen"
+      :images="images"
+      :is-selected="isSelected"
+      :selected-type="selectedType"
+      :show-type-code="archiveDisplaySettings.archiveShowTypeCode"
+      @jump="locateSelected"
+      @remove="toggleImageSelection($event, 'deselect')"
+    />
     <PrintStudio v-if="printOpen" v-model="printOpen" :images="printSnapshot" :filename="printFilename" :security-mark="printSecurityMark" :security-opacity="archiveSettings.archiveWatermarkOpacity" :printing="printing || studioExporting" :can-export-pdf="auth('record:pdf:export')" @pdf="confirmStudioPdf" @print="confirmPrint" @close="closePrint" />
     <ArchiveMoreSettings
       :view-mode="viewMode"
@@ -1203,7 +1232,10 @@ onUnmounted(() => {
               <el-button size="small" :disabled="!canSelect" :type="filteredImagesSelected ? 'primary' : undefined" plain @click="toggleFilteredSelection">
                 {{ filteredImagesSelected ? '取消当前全选' : '全选当前类型' }}
               </el-button>
-              <span class="archive-wall-selected-count" aria-live="polite">已选 {{ selectedCount }} 张</span>
+              <span v-if="selectionNotice" class="archive-selection-notice" role="status">{{ selectionNotice }}</span>
+              <button type="button" class="archive-wall-selected-count" aria-live="polite" :disabled="!selectedCount || !canSelect" :aria-label="`查看已选 ${selectedCount} 张影像`" @click="selectionReviewOpen = true">
+                已选 {{ selectedCount }} 张
+              </button>
             </template>
 
             <el-button v-if="isExternalTicketMode" size="small" @click="exitExternalArchive">
@@ -1361,10 +1393,11 @@ onUnmounted(() => {
           -->
           <div v-if="images.length > 0 && (showSelectionStatus || !isExternalTicketMode)" class="archive-bottom-actions">
             <ArchiveLookupNotice v-if="showSelectionStatus" :pending="pendingResult" :changed="draftChanged" @restore="restoreLoaded" />
+            <span v-if="selectionNotice" class="archive-selection-notice" role="status">{{ selectionNotice }}</span>
             <div class="archive-selection-actions" role="group" :aria-label="`对已选 ${selectedCount} 张影像的操作`">
-              <span v-if="showSelectionStatus" class="archive-selection-count" aria-live="polite" :class="{ 'is-empty': !selectedCount }">
+              <button v-if="showSelectionStatus" type="button" class="archive-selection-count" aria-live="polite" :class="{ 'is-empty': !selectedCount }" :disabled="!selectedCount || !canSelect" :aria-label="`查看已选 ${selectedCount} 张影像`" @click="selectionReviewOpen = true">
                 已选 <b>{{ selectedCount }}</b> 张
-              </span>
+              </button>
               <el-button
                 v-if="showSelectionStatus"
                 :icon="Download"
@@ -1575,12 +1608,23 @@ onUnmounted(() => {
   min-width: 0;
 }
 
+.archive-selection-notice {
+  grid-column: 1 / -1;
+  font-size: var(--mrr-font-size-xs);
+  color: var(--text-primary);
+}
+
+.archive-selection-count,
 .archive-wall-selected-count {
   flex: none;
+  padding: var(--mrr-space-1) 0;
   font-size: var(--mrr-font-size-xs);
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
   white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-radius: var(--mrr-radius-sm);
 }
 
 .archive-wall-toolbar :deep(.el-button),
@@ -1635,11 +1679,12 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
-.archive-selection-count {
-  flex: none;
-  font-size: var(--mrr-font-size-xs);
-  color: var(--mrr-muted-foreground);
-  white-space: nowrap;
+.archive-selection-count:enabled,
+.archive-wall-selected-count:enabled {
+  color: var(--el-color-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 
 .archive-selection-count b {

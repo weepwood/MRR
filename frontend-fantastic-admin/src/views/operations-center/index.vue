@@ -128,17 +128,26 @@ async function focusInvestigation(section: 'history' | 'storage' | 'nginx', sour
   const target = { history: historySection, storage: storageSection, nginx: nginxSection }[section].value
   if (!target?.isConnected) { return }
   target.focus({ preventScroll: true })
-  // 窄屏展开后，表格与图表在首帧完成量宽。等布局稳定再定位，避免按旧高度滚过标题。
-  const top = window.scrollY
+  // 视口收窄后，前面的卡片和表格会连续多帧重排。按实际位置稳定后再定位，
+  // 并保留用户期间的滚动或焦点切换。持续变化的面板也只等待有限时间。
+  const initialScroll = window.scrollY
+  const deadline = performance.now() + 450
+  let previousTop: number | undefined
+  let stableFrames = 0
+  function alignWhenStable(now: number) {
+    investigationFrame = undefined
+    if (!target?.isConnected || document.activeElement !== target || window.scrollY !== initialScroll) { return }
+    const top = Math.round(target.getBoundingClientRect().top)
+    stableFrames = top === previousTop ? stableFrames + 1 : 0
+    previousTop = top
+    if (stableFrames >= 2 || now >= deadline) {
+      target.scrollIntoView({ block: 'start' })
+      return
+    }
+    investigationFrame = requestAnimationFrame(alignWhenStable)
+  }
   if (investigationFrame !== undefined) { cancelAnimationFrame(investigationFrame) }
-  investigationFrame = requestAnimationFrame(() => {
-    investigationFrame = requestAnimationFrame(() => {
-      investigationFrame = undefined
-      if (target.isConnected && document.activeElement === target && window.scrollY === top) {
-        target.scrollIntoView({ block: 'start' })
-      }
-    })
-  })
+  investigationFrame = requestAnimationFrame(alignWhenStable)
 }
 
 const quickLinks = computed(() => (overview.value?.quickLinks || []).filter((link) => {

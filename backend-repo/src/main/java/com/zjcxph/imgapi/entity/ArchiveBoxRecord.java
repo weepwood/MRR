@@ -13,6 +13,8 @@ import java.time.LocalDateTime;
 @Data
 public class ArchiveBoxRecord {
     private Long id;
+    /** 绑定已展示的装箱行，仅用于并发核对。 */
+    private String editVersion;
     private String bah;
     /** 统计来源的展示提示，不作为装箱编号写回。 */
     private String suggestedBah;

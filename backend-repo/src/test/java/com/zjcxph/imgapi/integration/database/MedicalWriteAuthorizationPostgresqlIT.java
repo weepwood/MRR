@@ -89,7 +89,7 @@ class MedicalWriteAuthorizationPostgresqlIT extends PostgresqlIntegrationTestSup
                     case "patient" -> {var req=new PatientUpdateRequest();req.setBah(bah);req.setName("synthetic-changed");patientService.update(p,req);}
                     case "scan-update" -> {var req=new Scan();req.setId(s);req.setFilename("synthetic-changed.png");scanService.update(req);}
                     case "scan-delete" -> scanService.softDeleteById(s);
-                    case "box-delete" -> boxService.delete(b);
+                    case "box-delete" -> boxService.delete(b, boxes.findById(b).getEditVersion());
                     case "repair-apply" -> repair.apply(o,actor);
                     default -> throw new AssertionError(operation);
                 }

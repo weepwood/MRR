@@ -153,6 +153,51 @@ test('装箱表单与其他写入冲突时保留最新箱号及草稿，只读�
   expect(actual.data).toMatchObject({ ...other, id: created.data.id })
 })
 
+test('装箱旧确认不能删掉另一页已保存的修改，刷新后重新确认可删除', async ({ page, context, request }) => {
+  const editor = await login(page, 'e2e_editor')
+  const headers = { Authorization: `Bearer ${editor}` }
+  const url = `${apiPrefix}/api/v1/archive-box-records`
+  const initial = { bah: '00741251', sjh: '00741251', boxNo: 'SYN-DELETE-A', status: 'NORMAL' }
+  const created = await (await request.post(url, { headers, data: initial })).json()
+  expect(created.code).toBe(200)
+  const target = `${url}/${created.data.id}`
+  await page.goto('/archive-boxes')
+  const row = (box: string) => page.getByRole('row').filter({ hasText: box })
+  await row(initial.boxNo).getByRole('button', { name: '删除装箱记录', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '删除装箱记录' })
+  await expect(dialog).toContainText(initial.bah)
+  const second = await context.newPage()
+  await second.goto('/archive-boxes')
+  await second.getByRole('row').filter({ hasText: initial.boxNo }).getByRole('button', { name: '编辑装箱记录', exact: true }).click()
+  const edit = second.getByRole('dialog', { name: '编辑装箱记录' })
+  await edit.getByRole('textbox', { name: '实际箱号' }).fill('SYN-DELETE-B')
+  const saving = second.waitForResponse(r => r.url().endsWith(target) && r.request().method() === 'PUT')
+  await edit.getByRole('button', { name: '保存' }).click()
+  const newer = (await (await saving).json()).data
+  expect(newer.boxNo).toBe('SYN-DELETE-B')
+  await page.bringToFront()
+  const confirm = async () => {
+    const result = page.waitForResponse(r => r.url().endsWith(target) && r.request().method() === 'DELETE')
+    await dialog.getByRole('button', { name: '删除', exact: true }).click()
+    return result
+  }
+  const conflict = await confirm()
+  expect(conflict.status()).toBe(409)
+  expect((await conflict.json()).code).toBe(409)
+  expect(conflict.request().headers()['x-record-version']).toBe(created.data.editVersion)
+  expect((await request.delete(target, { headers })).status()).toBe(409)
+  expect((await (await request.get(target, { headers })).json()).data).toMatchObject({ boxNo: newer.boxNo, editVersion: newer.editVersion })
+  await row(newer.boxNo).getByRole('button', { name: '删除装箱记录', exact: true }).click()
+  await expect(dialog).toContainText(newer.boxNo)
+  const removed = await confirm()
+  expect(removed.status()).toBe(200)
+  expect((await removed.json()).code).toBe(200)
+  expect(removed.request().headers()['x-record-version']).toBe(newer.editVersion)
+  await second.reload()
+  await expect(second.getByRole('button', { name: '新增装箱记录', exact: true })).toBeVisible()
+  await expect(second.getByRole('row').filter({ hasText: newer.boxNo })).toHaveCount(0)
+})
+
 test('导入后编辑患者时拒绝旧版本，重新查询后允许保存', async ({ page, request }) => {
   const editor = await login(page, 'e2e_editor')
   const headers = { Authorization: `Bearer ${editor}` }

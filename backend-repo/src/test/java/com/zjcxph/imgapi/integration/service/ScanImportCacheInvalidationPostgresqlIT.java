@@ -338,6 +338,33 @@ class ScanImportCacheInvalidationPostgresqlIT extends PostgresqlIntegrationTestS
         assertThat(lookupCache().get("1:1")).isNull();
     }
 
+    @Test
+    void deleteRequiresTheListedVersionEvenForRemarkOnlyChanges() {
+        var input = new ArchiveBoxRecordRequest();
+        input.setBah("732196");
+        input.setBoxNo("BOX-A");
+        input.setStatus("NORMAL");
+        var created = boxRecords.create(input);
+        var id = created.getId();
+        var listed = boxRecords.getRecordPage(1, 10, null, null, null, null, null, null, null)
+                .getList().getFirst();
+        assertThat(listed.getEditVersion()).matches("[0-9a-f]{64}").isEqualTo(created.getEditVersion());
+        input.setRemark("synthetic change");
+        var edited = boxRecords.update(id, input);
+        assertThat(edited.getEditVersion()).isNotEqualTo(listed.getEditVersion());
+        for (String stale : new String[] {null, "", listed.getEditVersion()}) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> boxRecords.delete(id, stale))
+                    .isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class,
+                            error -> assertThat(error.getCode()).isEqualTo(409));
+            assertThat(boxRecords.findById(id).getRemark()).isEqualTo("synthetic change");
+        }
+        seedTwoLookups();
+        assertThat(boxRecords.delete(id, edited.getEditVersion())).isTrue();
+        assertThat(lookupCache().get("1:1")).isNull();
+        assertThat(boxRecords.findById(id)).isNull();
+        assertThat(boxRecords.delete(id, edited.getEditVersion())).isFalse();
+    }
+
     private void seedTwoLookups() {
         assertThat(importScans(false, """
                 sjh,bah,brxh,folder,filename,btype,filesize

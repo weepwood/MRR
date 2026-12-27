@@ -40,7 +40,7 @@ import { actionDialog } from '@/ui/components/ActionDialog'
 import { vPageSizeLabel } from '@/ui/provider/control-labels'
 import { statusOptions } from '@/utils/archive-box-status'
 import useAuth from '@/utils/composables/useAuth'
-
+import { getRequestErrorStatus } from '@/utils/request-error-message'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 
 defineOptions({ name: 'ArchiveBoxesPage' })
@@ -423,6 +423,12 @@ async function submitForm() {
 async function removeRecord(row: ArchiveBoxRecord) {
   const id = row.id
   if (!id || !canEdit.value || disposed || deleting.value || submitting.value || loading.value || activeView.value !== 'records') { return }
+  const expectedVersion = row.editVersion
+  if (!expectedVersion) {
+    ElMessage.warning('缺少装箱记录版本，请刷新页面后重新核对')
+    await loadRecords()
+    return
+  }
   const token = operationGeneration
   const view = viewGeneration
   const version = recordVersion.value
@@ -431,7 +437,7 @@ async function removeRecord(row: ArchiveBoxRecord) {
   deleting.value = true
   try {
     await actionDialog.confirm(
-      `确定删除病案号 ${normalizeText(row.bah)}、上架号 ${normalizeText(row.sjh)} 的装箱记录吗？`,
+      `确定删除病案号 ${normalizeText(row.bah)}、上架号 ${normalizeText(row.sjh)} 的装箱记录吗？实际箱号 ${normalizeText(row.boxNo)}，计划箱号 ${normalizeText(row.expectedBoxNo)}。`,
       '删除装箱记录',
       { confirmButtonText: '删除', confirmButtonType: 'danger', cancelButtonText: '取消', type: 'warning' },
     )
@@ -440,13 +446,17 @@ async function removeRecord(row: ArchiveBoxRecord) {
       ElMessage.warning('装箱列表已变化，请重新确认删除对象')
       return
     }
-    await deleteArchiveBoxRecord(id)
+    await deleteArchiveBoxRecord(id, expectedVersion)
     if (!current()) { return }
     ElMessage.success('装箱记录已删除')
     await refreshAll()
   }
-  catch {
-    // Cancellation or an API failure must not be reported as success.
+  catch (error) {
+    // 冲突只刷新列表。新版记录必须由用户重新确认。
+    const status = getRequestErrorStatus(error) ?? Number((error as { code?: number })?.code)
+    if (current() && view === viewGeneration && version === recordVersion.value && (status === 409 || status === 404)) {
+      await refreshAll()
+    }
   }
   finally {
     if (current()) { deleting.value = false }

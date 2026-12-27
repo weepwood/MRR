@@ -14,7 +14,7 @@ public interface ArchiveBoxRecordService {
 
     ArchiveBoxRecord update(Long id, ArchiveBoxRecordRequest request);
 
-    boolean delete(Long id);
+    boolean delete(Long id, String expectedVersion);
 
     ArchiveBoxRecord findById(Long id);
 

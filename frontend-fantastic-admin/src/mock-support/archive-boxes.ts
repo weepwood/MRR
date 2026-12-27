@@ -38,11 +38,14 @@ export function createArchiveBoxStore(scans: readonly MockScanRecord[]) {
     codes.push(scan.bah)
     linkedCodes.set(scan.sjh, codes)
   }
+  let revision = 0
+  const nextVersion = () => (++revision).toString(16).padStart(64, '0')
   const records: ArchiveBoxRecord[] = scans.filter(scan => /^\d{4,}$/.test(scan.sjh)).slice(0, 24).map((scan, index) => {
     const status = statuses[index % statuses.length]
     const expectedBoxNo = `DEMO-BOX-${String(Math.floor(index / 4) + 1).padStart(3, '0')}`
     return {
       id: index + 1,
+      editVersion: nextVersion(),
       bah: scan.bah,
       sjh: scan.sjh,
       boxNo: status === 'MISSING' ? undefined : status === 'MISPLACED' ? 'DEMO-BOX-099' : expectedBoxNo,
@@ -109,7 +112,7 @@ export function createArchiveBoxStore(scans: readonly MockScanRecord[]) {
     }
     if (sjh && records.some(row => code(row.sjh) === sjh && row.id !== id)) { throw new Error('上架号已存在装箱记录') }
     const now = new Date().toISOString()
-    const row = { id: id ?? nextId++, bah, sjh, boxNo, expectedBoxNo, remark, status, createdAt: current?.createdAt ?? now, updatedAt: now }
+    const row = { id: id ?? nextId++, editVersion: nextVersion(), bah, sjh, boxNo, expectedBoxNo, remark, status, createdAt: current?.createdAt ?? now, updatedAt: now }
     if (current) { Object.assign(current, row) }
     else { records.push(row) }
     return { ...row }
@@ -136,9 +139,10 @@ export function createArchiveBoxStore(scans: readonly MockScanRecord[]) {
       return clean(value) ? list().filter(row => row.boxNo === clean(value)) : []
     },
     save,
-    remove(id: number) {
+    remove(id: number, expectedVersion: string) {
       const index = records.findIndex(row => row.id === id)
       if (index < 0) { return false }
+      if (!expectedVersion || records[index].editVersion !== expectedVersion) { return false }
       records.splice(index, 1)
       return true
     },

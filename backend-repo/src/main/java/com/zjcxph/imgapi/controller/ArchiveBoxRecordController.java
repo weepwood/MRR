@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -123,7 +124,12 @@ public class ArchiveBoxRecordController {
     @Operation(summary = "删除装箱记录")
     @DeleteMapping("/{id}")
     @RequirePermissions({"record:edit"})
-    public Result<String> delete(@PathVariable Long id) {
-        return service.delete(id) ? Result.success("删除成功") : Result.fail("未找到装箱记录");
+    public Result<String> delete(@PathVariable Long id,
+            @Parameter(description = "打开删除确认时列表行的 editVersion", required = true)
+            @RequestHeader(value = "X-Record-Version", required = false) String expectedVersion) {
+        if (!service.delete(id, expectedVersion)) {
+            throw new com.zjcxph.imgapi.exception.BusinessException(404, "未找到装箱记录，请刷新核对");
+        }
+        return Result.success("删除成功");
     }
 }

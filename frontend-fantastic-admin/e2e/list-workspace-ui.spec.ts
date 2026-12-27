@@ -4,7 +4,7 @@ import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 import { expectSegmentLabels, settleGeometry } from './helpers/settled-geometry'
 
 const patient = { id: 92001, editVersion: 'a'.repeat(64), bah: '00004217', name: '合成患者甲', department: '示例科室', bingqu: '示例病区', chuangwei: 'A-08', ruyuan: '2026-01-08', admissiontime: '2026-01-08 08:30:00' }
-const record = { id: 92002, bah: '00004217', sjh: '00000608', boxNo: 'BOX-DEMO-01', expectedBoxNo: 'BOX-DEMO-02', status: 'MISPLACED', remark: '合成记录：核对实际箱号', updatedAt: '2026-01-08T09:15:00' }
+const record = { id: 92002, editVersion: 'b'.repeat(64), bah: '00004217', sjh: '00000608', boxNo: 'BOX-DEMO-01', expectedBoxNo: 'BOX-DEMO-02', status: 'MISPLACED', remark: '合成记录：核对实际箱号', updatedAt: '2026-01-08T09:15:00' }
 const group = { boxNo: 'BOX-DEMO-01', recordCount: 1, abnormalCount: 1, updatedAt: '2026-01-08T09:15:00' }
 async function mockLists(page: Page) {
   await page.route(/\/api\/v1\/(patients|archive-box-records)(?:\/|\?|$)/, async (route) => {
@@ -385,6 +385,7 @@ test('装箱删除确认显示目标，取消不写入，确认只删除对应�
   const writes: string[] = []
   await page.route('**/api/v1/archive-box-records/92002', async (route) => {
     if (route.request().method() !== 'DELETE') { await route.fallback(); return }
+    expect(route.request().headers()['x-record-version']).toBe(record.editVersion)
     writes.push(new URL(route.request().url()).pathname)
     await route.fulfill({ json: { code: 200, data: 'ok' } })
   })

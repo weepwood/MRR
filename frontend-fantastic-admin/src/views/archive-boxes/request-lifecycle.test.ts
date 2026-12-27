@@ -31,7 +31,7 @@ function deferred<T>() {
   const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
   return { promise, resolve, reject }
 }
-const record = (id: number): ArchiveBoxRecord => ({ id, bah: `synthetic-${id}`, boxNo: 'BOX-SYNTHETIC', status: 'NORMAL' })
+const record = (id: number): ArchiveBoxRecord => ({ id, editVersion: 'a'.repeat(64), bah: `synthetic-${id}`, boxNo: 'BOX-SYNTHETIC', status: 'NORMAL' })
 const result = (id: number, page = 1, size = 20) => ({ data: { list: [record(id)], page, size, total: 300 } })
 const groups = { data: { list: [{ boxNo: 'BOX-SYNTHETIC', recordCount: 1, abnormalCount: 0 }], page: 1, size: 100, total: 1 } }
 interface State {
@@ -276,10 +276,31 @@ describe('装箱操作归属', () => {
     await Promise.all([a, b])
     expect(confirm).toHaveBeenCalledTimes(1)
     expect(deleteArchiveBoxRecord).toHaveBeenCalledTimes(1)
-    expect(deleteArchiveBoxRecord).toHaveBeenCalledWith(1)
+    expect(deleteArchiveBoxRecord).toHaveBeenCalledWith(1, 'a'.repeat(64))
     confirm.mockRejectedValueOnce(new Error('synthetic cancel'))
     await vm.removeRecord(record(1))
     expect(deleteArchiveBoxRecord).toHaveBeenCalledTimes(1)
+  })
+  it('缺少版本的旧列表不发送删除，重新查询后再确认', async () => {
+    const vm = await setup()
+    await vm.removeRecord({ ...record(1), editVersion: undefined })
+    expect(confirm).not.toHaveBeenCalled()
+    expect(deleteArchiveBoxRecord).not.toHaveBeenCalled()
+    expect(getArchiveBoxRecords).toHaveBeenCalledTimes(2)
+  })
+  it('删除冲突后重新查询，不自动替用户确认新版本', async () => {
+    const vm = await setup()
+    vi.mocked(deleteArchiveBoxRecord).mockRejectedValueOnce({ response: { status: 409 } })
+    const original = record(1)
+    const pending = deferred<void>()
+    confirm.mockReturnValueOnce(pending.promise)
+    const removal = vm.removeRecord(original)
+    original.editVersion = 'b'.repeat(64)
+    pending.resolve()
+    await removal
+    expect(deleteArchiveBoxRecord).toHaveBeenCalledExactlyOnceWith(1, 'a'.repeat(64))
+    expect(getArchiveBoxRecords).toHaveBeenCalledTimes(2)
+    expect(success).not.toHaveBeenCalled()
   })
   it('确认期间列表刷新或切换视图，不删除旧对象', async () => {
     const vm = await setup()

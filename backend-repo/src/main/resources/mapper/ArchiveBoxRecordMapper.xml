@@ -8,23 +8,35 @@
         s.sjh = abr.sjh
     </sql>
 
+    <!-- 列表、详情和锁内复核共用同一版本。统计提示不属于装箱记录本身。 -->
+    <sql id="StoredColumns">
+        abr.id, abr.bah, abr.sjh, abr.box_no AS boxNo, abr.expected_box_no AS expectedBoxNo,
+        abr.status, abr.remark, abr.created_at AS createdAt, abr.updated_at AS updatedAt,
+        encode(sha256(convert_to(jsonb_build_array(
+            abr.id, abr.bah, abr.sjh, abr.box_no, abr.expected_box_no, abr.status, abr.remark,
+            abr.archive_id, abr.xmin::text
+        )::text, 'UTF8')), 'hex') AS editVersion
+    </sql>
+
+    <select id="findById" resultType="com.zjcxph.imgapi.entity.ArchiveBoxRecord">
+        SELECT <include refid="StoredColumns" />
+        FROM mr_archive_box_record abr WHERE abr.id = #{id}
+    </select>
+
+    <select id="lockCodes" resultType="com.zjcxph.imgapi.entity.ArchiveBoxRecord">
+        SELECT <include refid="StoredColumns" />
+        FROM mr_archive_box_record abr WHERE abr.id = #{id} FOR UPDATE
+    </select>
+
     <sql id="RecordColumns">
-        abr.id,
-        abr.bah,
+        <include refid="StoredColumns" />,
         CASE WHEN abr.bah IS NULL THEN (
             SELECT MIN(s.bah)
             FROM mr_statistics s
             WHERE <include refid="StatisticsSjhMatchesRecord" />
               AND NULLIF(TRIM(s.bah), '') IS NOT NULL
             HAVING COUNT(DISTINCT s.bah) = 1
-        ) END AS suggestedBah,
-        abr.sjh,
-        abr.box_no AS boxNo,
-        abr.expected_box_no AS expectedBoxNo,
-        abr.status,
-        abr.remark,
-        abr.created_at AS createdAt,
-        abr.updated_at AS updatedAt
+        ) END AS suggestedBah
     </sql>
 
     <sql id="RecordFilters">

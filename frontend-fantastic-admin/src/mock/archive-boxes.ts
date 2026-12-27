@@ -58,6 +58,13 @@ export default defineFakeRoute([
   {
     url: '/api/v1/archive-box-records/:id',
     method: 'delete',
-    response: ({ params }) => store.remove(Number(params.id)) ? demoOk('删除成功') : demoError(404, '未找到装箱记录'),
+    response: ({ params, headers }) => {
+      const id = Number(params.id)
+      if (!store.get(id)) { return demoError(404, '未找到装箱记录') }
+      const version = headers['x-record-version'] ?? headers['X-Record-Version']
+      return typeof version === 'string' && store.remove(id, version)
+        ? demoOk('删除成功')
+        : demoError(409, '装箱记录已变更，请刷新核对后重新确认删除')
+    },
   },
 ])

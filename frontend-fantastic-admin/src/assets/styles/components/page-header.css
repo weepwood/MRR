@@ -143,6 +143,46 @@ html[data-page-title-style="card"] .mrr-page-header__meta > * {
   }
 }
 
+.mrr-page-shell--header-tabs > .mrr-segmented-tabs > .el-tabs__content {
+  padding-top: var(--mrr-space-4);
+}
+
+/* 一级页签与页头共享首行，摘要和面板仍按文档顺序排布，保留原生键盘导航。 */
+@media (min-width: 960px) {
+  .mrr-page-shell--header-tabs > .mrr-page-header {
+    grid-area: 1 / 1;
+  }
+
+  .mrr-page-shell--header-tabs > .mrr-page-header .mrr-page-header__main {
+    margin-right: calc(var(--mrr-header-tabs-width, 30 * var(--mrr-font-size-md)) + var(--mrr-space-4));
+  }
+
+  .mrr-page-shell--header-tabs > .mrr-segmented-tabs {
+    display: contents;
+  }
+
+  .mrr-page-shell--header-tabs > .mrr-segmented-tabs > .el-tabs__header {
+    position: static;
+    z-index: auto;
+    grid-area: 1 / 1;
+    place-self: center end;
+    min-width: 0;
+    padding-block: 0;
+    margin-right: calc(var(--mrr-card-inset) + 1px);
+    background: transparent;
+  }
+
+  html[data-page-title-style="plain"] .mrr-page-shell--header-tabs > .mrr-segmented-tabs > .el-tabs__header {
+    margin-top: var(--mrr-space-1);
+    margin-right: 2px;
+  }
+
+  .mrr-page-shell--header-tabs > .mrr-segmented-tabs > .el-tabs__content {
+    min-width: 0;
+    padding-top: 0;
+  }
+}
+
 @media (max-width: 760px) {
   .mrr-page-header {
     flex-direction: column;

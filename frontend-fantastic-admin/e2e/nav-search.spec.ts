@@ -24,6 +24,7 @@ test('使用拼音首字母搜索导航并打开影像档案袋', async ({ page 
   await expect(dialog.locator('.mrr-nav-title').nth(1)).toHaveText('影像档案袋')
   await search.fill('dad')
   await expect(dialog.getByRole('option', { selected: true })).toContainText('影像档案袋')
+  await expect(dialog.locator('.mrr-nav-return')).toHaveCount(0)
   await search.fill(' YXDAD ')
   await expect(archive).toBeVisible()
 

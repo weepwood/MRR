@@ -222,7 +222,6 @@ function pageJump(item: SearchItem) {
               <span class="mrr-nav-icon"><FaIcon :name="item.icon || 'i-lucide:layout-grid'" class="size-4" /></span>
               <span class="mrr-nav-title" :title="title"><template v-if="start >= 0">{{ title.slice(0, start) }}<mark>{{ title.slice(start, end) }}</mark>{{ title.slice(end) }}</template><template v-else>{{ title }}</template></span>
               <span class="mrr-nav-hint" :title="hint">{{ hint }}</span>
-              <FaIcon name="i-lucide:corner-down-left" class="mrr-nav-return size-4" />
             </a>
           </div>
         </div>

@@ -41,6 +41,11 @@ const canReadRecords = computed(() => auth('record:read'))
 const canReadStatistics = computed(() => auth('statistics:read'))
 const activeTab = ref<ExchangeTab>(normalizeTab(route.query.dataset))
 
+const pageDescription = computed(() => {
+  if (activeTab.value === 'archives') { return '病案主档仅供导出核对。' }
+  return canImport.value ? '按条件导出 CSV，校验后导入。' : '当前账号仅支持按权限导出数据。'
+})
+
 /* 数据集切换使用分段页签；选项顺序与后端支持的数据集保持一致。 */
 const datasetTabs: { label: string, value: ExchangeTab }[] = [
   { label: '患者信息', value: 'patients' },
@@ -303,13 +308,14 @@ function today() {
 </script>
 
 <template>
-  <MrrPageShell class="data-exchange-page">
+  <MrrPageShell class="data-exchange-page mrr-page-shell--header-tabs">
     <MrrPageHeader
       title="数据导入导出"
-      description="患者、统计、病案主档、档案装箱和扫描记录统一在此导入导出。系统只开放预定义数据集，不接受任意表名、SQL 或服务器路径。"
+      :description="pageDescription"
     >
       <template #badge>
-        <MrrInfoTip label="数据交换说明">
+        <MrrInfoTip label="数据交换说明" placement="bottom">
+          系统只开放预定义数据集，不接受任意表名、SQL 或服务器路径。<br>
           <span v-if="canImport">统计、装箱和扫描导入时，低位病案号与数字上架号去除前导零后须一致。患者登记其余字段相同但一方缺少上架号时，整批暂停，请核实来源。<br></span>
           <span v-if="!canImport">当前账号只有读取权限。可以按权限导出数据；正式导入患者、统计、装箱和扫描记录需要 record:edit 权限。<br></span>
           导出采用受控行数上限：所有条件导出单次最多返回 100,000 行。可使用服务端游标导出下一卷。每卷独立查询，数据变动后请重新核对。
@@ -317,10 +323,10 @@ function today() {
       </template>
     </MrrPageHeader>
 
-    <MrrSegmentedTabs :model-value="activeTab" label="数据集切换" class="dataset-tabs" sticky @update:model-value="selectDatasetTab">
+    <MrrSegmentedTabs :model-value="activeTab" label="数据集切换" class="dataset-tabs" @update:model-value="selectDatasetTab">
       <el-tab-pane name="patients" :label="datasetTabLabel('patients')">
         <div class="tab-content">
-          <MrrSectionCard title="患者数据条件导出" description="导出字段与患者导入模板保持一致，可在本页面重新校验和导入。">
+          <MrrSectionCard title="条件导出" description="导出字段与患者导入模板保持一致，可在本页面重新校验和导入。">
             <MrrFilterBar embedded :focus-ring="false">
               <ExchangeFilterInput v-model="patientFilters.keyword" label="病案号 / 姓名 / 身份证号 / 科室" search-placeholder="病案号/姓名/证件号/科室/病区/床位" />
               <template #actions>
@@ -365,7 +371,7 @@ function today() {
 
       <el-tab-pane name="statistics" :label="datasetTabLabel('statistics')">
         <div class="tab-content">
-          <MrrSectionCard title="统计数据条件导出">
+          <MrrSectionCard title="条件导出">
             <MrrFilterBar embedded :focus-ring="false">
               <ExchangeFilterInput v-model="statisticsFilters.bah" label="病案号" />
               <ExchangeFilterInput v-model="statisticsFilters.sjh" label="上架号" />
@@ -407,7 +413,7 @@ function today() {
 
       <el-tab-pane name="archives" :label="datasetTabLabel('archives')">
         <div class="tab-content">
-          <MrrSectionCard title="病案主档条件导出">
+          <MrrSectionCard title="条件导出">
             <template #title-suffix>
               <MrrInfoTip label="病案主档导出说明">
                 用于审计、核对和迁移前检查，不作为直接回写模板。病案主档只允许导出。导出保留 mr_archive 的历史兼容属性及回填锚点，不表示已经确认的整行统计来源或当前住院事实。禁止直接导入，以免绕过触发器、破坏 archive_id 关联或制造重复上架号。
@@ -442,7 +448,7 @@ function today() {
           </MrrSectionCard>
 
           <MrrSectionCard title="病案主档导出字段" description="导出文件包含以下字段，仅用于核对，不作为导入模板。">
-            <div class="mrr-field-grid">
+            <div class="mrr-field-grid archive-fields">
               <div v-for="field in archiveFields" :key="field.name" class="mrr-field-item">
                 <code>{{ field.name }}</code><span>{{ field.description }}</span>
               </div>
@@ -453,7 +459,7 @@ function today() {
 
       <el-tab-pane name="archive-boxes" :label="datasetTabLabel('archive-boxes')">
         <div class="tab-content">
-          <MrrSectionCard title="档案装箱条件导出">
+          <MrrSectionCard title="条件导出">
             <MrrFilterBar embedded :focus-ring="false">
               <ExchangeFilterInput v-model="archiveBoxFilters.bah" label="病案号" />
               <ExchangeFilterInput v-model="archiveBoxFilters.sjh" label="上架号" />
@@ -503,12 +509,14 @@ function today() {
       </el-tab-pane>
 
       <el-tab-pane name="scan" :label="datasetTabLabel('scan')">
-        <p>仅导出有效扫描记录，排除停用及状态未知记录。导入命中停用或状态未知的同路径记录时，整批暂停。CSV 不含状态、页码和病案关联，不能用于恢复。</p>
         <div class="tab-content">
-          <MrrSectionCard title="扫描记录条件导出">
+          <MrrSectionCard title="条件导出">
             <template #title-suffix>
               <MrrInfoTip label="扫描记录导出说明" content="按 ID 升序导出，每卷最多 100,000 行。各卷独立查询，数据有变动时请重新核对。" />
             </template>
+            <p class="scan-export-notice">
+              仅导出有效扫描记录，排除停用及状态未知记录。CSV 不含状态、页码和病案关联，不能用于恢复。
+            </p>
             <MrrFilterBar embedded :focus-ring="false">
               <el-input-number
                 :id="afterIdInput"
@@ -580,11 +588,19 @@ function today() {
 /* 页面级间距、宽度与页头由 MrrPageShell / MrrPageHeader 统一提供，这里只保留页内分组的 16px。 */
 .tab-content {
   --exchange-code-width: 184px;
+  --mrr-embedded-filter-bottom-space: 0px;
+  --mrr-embedded-filter-divider-width: 0px;
 
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--mrr-space-4);
   min-width: 0;
+}
+
+.scan-export-notice {
+  margin: 0 0 var(--mrr-space-3);
+  font-size: var(--mrr-font-size-sm);
+  color: var(--mrr-muted-foreground);
 }
 
 /* 常驻标签与八位编号同时可读。容器无法容纳两列时让字段占满一行。 */
@@ -609,8 +625,10 @@ function today() {
 }
 
 /* 轨道、滑块、悬停与圆角由公共分段页签负责；本页控制内容间距与窄屏密度。 */
-.dataset-tabs > :deep(.el-tabs__content) {
-  padding-top: var(--mrr-space-4);
+@media (min-width: 960px) {
+  .archive-fields {
+    --mrr-field-name-width: 20ch;
+  }
 }
 
 /* 多数据集页签在窄屏需紧凑排布；带满 .el-tabs__header .el-tabs__nav 层级以覆盖公共页签项样式。 */

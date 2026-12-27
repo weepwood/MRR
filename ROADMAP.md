@@ -17,6 +17,10 @@
 | P1 | [功能审查与复现记录](docs/engineering/functional-review-20261214.md) | 已在本地修复分卷校验、打印状态、Mock 类型改写和迁移重复停止。已模拟阻塞上传，待 #350 核实真实存储长阻塞、告警投递和恢复。 |
 | P2 | [侧栏展开回归 #893](docs/engineering/sidebar-login-menu-893.md) | 保留隔离测试，核对原 CI 失败与旧浏览器表现。 |
 | P2 | [打印工作台](docs/engineering/print-development-roadmap-20261129.md) | 关注有复现证据的交互缺陷，暂停新增图像算法和扫描缺陷研究。 |
+| P3 | [运行错误中心和日志管理的刷新入口](docs/design/desktop-layout-20261227.md#刷新入口取舍)（2026-12-27） | `integration/local-development` 基线 `ae2e2c27` 本地待验。去掉两页常驻刷新提示、时间和按钮，保留 30 秒静默更新、手动查询、异常提示、重试及日志审计。AI 自审，`vitest run --maxWorkers=1` 旧版 4 项失败，修复后两页 53 项通过。Chrome Mock 19683 `playwright test --workers=1` 5 项通过，含滚动位置、故障恢复和审计入口。1280、1366px 实测页头均约 90px。定向 ESLint、Stylelint 通过。未跑全量、真实后端或 Chrome 86。回退仅反向应用本轮两页和单测差异，保留用户操作审计和桌面表格改动。 |
+| P3 | [网页端布局精简与验收计划](docs/design/desktop-layout-20261227.md)（2026-12-27） | `integration/local-development` 基线 `ae2e2c27` 本地待验。16 个视图在 1280、1366px 的 Chrome Mock 首轮检查完成。认证测试台共用数据交换页签布局，权限矩阵收紧列宽、按钮间距及底边。AI 自审，19683 `playwright test --workers=1` 13 项分别通过，含操作审计首轮超时、原断言单项重跑通过。另验四角色横滚与长字段提示。去除重复内边距后复测数据交换首屏。定向 `vitest run --maxWorkers=1` 37 项、ESLint、Stylelint、tsc 通过，定向 vue-tsc 补入已有审计类型声明后通过。未跑全量、真实后端或 Chrome 86。后续按计划分批验收，回退仅反向应用本轮差异。 |
+| P3 | 全局搜索、运维表格与统计明细（2026-12-27） | `integration/local-development` 基线 `ae2e2c27` 用户认可后继续其他页面。搜索去掉回车图标，保留键盘导航。任务与审计改为最大高度，短表末行到外框实测 1px。统计明细移除页头操作，档案袋只留可访问的箭头，绿色导出移至筛选栏右端。AI 自审，Chrome Mock 19683 `playwright test --workers=1` 4 项修正前失败、修正后通过，另 7 项通过。`vitest run --maxWorkers=1` 定向 60 项通过，含导出拒绝、重复提交和迟到响应。未跑全量、Chrome 86 或真实后端。回退仅反向应用本轮前端及测试差异，保留既有运维页布局。 |
+| P3 | 桌面端双页验收（2026-12-27） | `integration/local-development` 基线 `ae2e2c27` 本地待验。帮助页恢复双列和原阅读宽度。数据导入导出沿用标准页头，五个页签在卡片右侧垂直居中，随页滚动。仅改两页展示，接口、权限及确认写入不变。Chrome Mock `playwright test --workers=1`（19683）定向 16 项通过，字段列宽微调后复测 3 项和五个页签，1366×768 页头高度差由 27.8px 降至 0，覆盖滚动、键盘、筛选、导入失败及帮助重试。按验收反馈修正对齐后，5 项 Chrome 回归通过。1366×768 实测与患者管理的右边距（含边框 21px）、中心线一致。`vitest run --maxWorkers=1` 交换模块 44 项及定向 `tsc`、`vue-tsc` 通过，AI 自审完成。未跑全量、真实后端或 Chrome 86。验收前不推广，回退仅反向应用本次两页和关联测试的差异，保留上一轮其他工作。 |
 
 ## 冻结及非目标
 

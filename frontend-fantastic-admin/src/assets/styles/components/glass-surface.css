@@ -187,16 +187,6 @@ body .mrr-vscode-search input::placeholder {
   color: var(--mrr-muted-foreground);
 }
 
-.mrr-nav-return {
-  visibility: hidden;
-  flex: none;
-  color: var(--mrr-tone-primary-ink);
-}
-
-.mrr-nav-list [aria-selected="true"] .mrr-nav-return {
-  visibility: visible;
-}
-
 .mrr-nav-empty {
   display: flex;
   flex-direction: column;

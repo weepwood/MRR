@@ -9,6 +9,7 @@ import {
   importDataExchangeFile,
 } from '@/api/modules/data-exchange'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import { useLayoutWidth } from '@/composables/useLayoutWidth'
 import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import useAuth from '@/utils/composables/useAuth'
@@ -38,6 +39,8 @@ const fileList = ref<UploadUserFile[]>([])
 const selectedFile = ref<File>()
 const result = ref<DataExchangeImportResult>()
 const fileIssue = ref('')
+const importPanel = ref<HTMLElement>()
+const panelWidth = useLayoutWidth(importPanel)
 const actions = useTemplateRef<HTMLElement>('actions')
 const feedback = useTemplateRef<HTMLElement>('feedback')
 const validating = ref(false)
@@ -231,71 +234,76 @@ function today() {
 </script>
 
 <template>
-  <MrrSectionCard class="dataset-card" :title="title" :description="description">
+  <MrrSectionCard class="dataset-card" :title="dataset === 'scan' ? '小批量导入' : '数据导入'" :description="description">
     <template #actions>
       <el-button :icon="Download" :loading="downloadingTemplate" @click="downloadTemplate">
         下载模板
       </el-button>
     </template>
 
-    <div class="panel-content">
-      <div class="mrr-field-grid">
+    <div ref="importPanel" class="panel-content" :class="{ 'panel-content--paired': panelWidth >= 1024 }">
+      <div class="mrr-field-grid" :class="{ 'statistics-fields': dataset === 'statistics' }">
         <div v-for="field in fields" :key="field.name" class="mrr-field-item">
           <code>{{ field.name }}</code>
           <span>{{ field.description }}</span>
         </div>
       </div>
 
-      <el-upload
-        ref="uploadRef"
-        v-model:file-list="fileList"
-        drag
-        action="#"
-        accept=".csv,.xlsx,.xls"
-        :auto-upload="false"
-        :limit="1"
-        :disabled="validating || importing"
-        :on-change="handleFileChange"
-        :on-remove="handleFileRemove"
-        :on-exceed="handleExceed"
-      >
-        <el-icon class="el-icon--upload">
-          <UploadFilled />
-        </el-icon>
-        <div class="el-upload__text">
-          拖入数据文件，或<em>点击选择</em>
-        </div>
-        <template #tip>
-          <div class="el-upload__tip">
-            支持 CSV / XLSX / XLS，{{ maxFileSize }}，最多 100,000 行。CSV 支持 UTF-8、UTF-16 和 GB18030。
-            <p class="import-safety">
-              <strong>先校验，后写入。</strong>表头必须与模板一致。存在格式或关联错误时，本次文件不会写入数据库。
-            </p>
-            <p class="import-safety">
-              Excel 中的编号请对照原始资料按文本录入，保留前导零和完整位数。
-            </p>
+      <div class="import-file">
+        <el-upload
+          ref="uploadRef"
+          v-model:file-list="fileList"
+          drag
+          action="#"
+          accept=".csv,.xlsx,.xls"
+          :auto-upload="false"
+          :limit="1"
+          :disabled="validating || importing"
+          :on-change="handleFileChange"
+          :on-remove="handleFileRemove"
+          :on-exceed="handleExceed"
+        >
+          <el-icon class="el-icon--upload">
+            <UploadFilled />
+          </el-icon>
+          <div class="el-upload__text">
+            拖入数据文件，或<em>点击选择</em>
           </div>
-        </template>
-      </el-upload>
+          <template #tip>
+            <div class="el-upload__tip">
+              支持 CSV / XLSX / XLS，{{ maxFileSize }}，最多 100,000 行。CSV 支持 UTF-8、UTF-16 和 GB18030。
+              <p class="import-safety">
+                <strong>先校验，后写入。</strong>表头必须与模板一致。存在格式或关联错误时，本次文件不会写入数据库。
+              </p>
+              <p v-if="dataset === 'scan'" class="import-safety">
+                导入命中停用或状态未知的同路径记录时，整批暂停。
+              </p>
+              <p class="import-safety">
+                Excel 中的编号请对照原始资料按文本录入，保留前导零和完整位数。
+              </p>
+            </div>
+          </template>
+        </el-upload>
 
-      <div ref="actions" class="action-row">
-        <el-button
-          type="primary"
-          plain
-          :loading="validating"
-          :disabled="!selectedFile || importing"
-          @click="validateFile"
-        >
-          校验文件
-        </el-button>
-        <el-button
-          type="primary"
-          :loading="importing"
-          :disabled="!canCommit || validating"
-          @click="commitImport"
-        >
-          确认导入
-        </el-button>
+        <div ref="actions" class="action-row">
+          <el-button
+            type="primary"
+            plain
+            :loading="validating"
+            :disabled="!selectedFile || importing"
+            @click="validateFile"
+          >
+            校验文件
+          </el-button>
+          <el-button
+            type="primary"
+            :loading="importing"
+            :disabled="!canCommit || validating"
+            @click="commitImport"
+          >
+            确认导入
+          </el-button>
+        </div>
       </div>
 
       <div v-if="fileIssue || result" ref="feedback" class="import-feedback">
@@ -388,9 +396,33 @@ function today() {
 }
 
 .panel-content,
+.import-file,
 .result-section {
   display: grid;
   gap: var(--mrr-space-4);
+  min-width: 0;
+}
+
+.panel-content--paired {
+  grid-template-columns: minmax(0, 1fr) clamp(400px, 38%, 660px);
+  align-items: start;
+}
+
+.panel-content--paired .mrr-field-grid {
+  --mrr-field-name-width: 15ch;
+}
+
+/* 统计模板的 inpatientdepartment 是连续的 19 个等宽字符。 */
+@media (min-width: 960px) {
+  .panel-content .statistics-fields {
+    --mrr-field-name-width: 19ch;
+  }
+}
+
+.import-feedback,
+.result-section {
+  grid-column: 1 / -1;
+  min-width: 0;
 }
 
 .import-feedback {

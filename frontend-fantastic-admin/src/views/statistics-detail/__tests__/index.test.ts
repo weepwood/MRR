@@ -34,6 +34,11 @@ const stubs = {
   'AppEmpty': true,
   'AppError': true,
   'AppLoading': true,
+  'FaIcon': true,
+  // 只模拟筛选栏插槽，保留实际导出按钮及事件，避免额外的尺寸观察器干扰档案袋列数测试。
+  'MrrFilterBar': {
+    template: '<div><slot/><slot name="actions"/><div class="business-actions"><slot name="business"/></div></div>',
+  },
   // 全局注册的指标卡在测试环境不会自动解析，用轻量 stub 暴露 label/value/note 供文本断言。
   'MrrMetricCard': {
     props: ['label', 'value', 'note', 'suffix'],
@@ -195,7 +200,7 @@ describe('statistics detail responsive pagination', () => {
     const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
     await flushPromises()
 
-    await wrapper.get('.mrr-page-header__aside button').trigger('click')
+    await wrapper.get('.archive-filters .business-actions button').trigger('click')
     await flushPromises()
 
     expect(showError).toHaveBeenCalledWith(`导出失败：${limitMessage}`)
@@ -208,7 +213,7 @@ describe('statistics detail responsive pagination', () => {
     const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
     await flushPromises()
 
-    await wrapper.get('.mrr-page-header__aside button').trigger('click')
+    await wrapper.get('.archive-filters .business-actions button').trigger('click')
     await flushPromises()
 
     expect(downloadBlob).toHaveBeenCalledOnce()
@@ -228,7 +233,9 @@ describe('statistics detail responsive pagination', () => {
     expect(card.attributes('tabindex')).toBeUndefined()
     expect(card.findAll('button.folder-copy').map(button => button.attributes('aria-label')))
       .toEqual([expect.stringContaining('复制病案号'), expect.stringContaining('复制上架号')])
-    expect(card.get('button.folder-action').text()).toContain('查看影像')
+    const action = card.get('button.folder-action')
+    expect(action.attributes('aria-label')).toBe('查看影像')
+    expect(action.text()).toBe('')
     await card.trigger('click')
     expect(wrapper.findAll('.archive-folder-card.is-selected')).toHaveLength(0)
     expect(wrapper.text()).not.toContain('已选中')
@@ -464,7 +471,7 @@ describe('statistics detail responsive pagination', () => {
     api.exportStatisticsCsv.mockReturnValueOnce(new Promise((yes) => { resolve = yes }))
     const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
     await flushPromises()
-    await wrapper.get('.mrr-page-header__aside button').trigger('click')
+    await wrapper.get('.archive-filters .business-actions button').trigger('click')
     expect(api.exportStatisticsCsv).toHaveBeenCalledOnce()
     if (kind === 'session') { session.current.sessionEpoch++ }
     else if (kind === 'permission') { session.current.allowed = false }
@@ -485,7 +492,7 @@ describe('statistics detail responsive pagination', () => {
     const wrapper = mount(Host, { global: { stubs } })
     await flushPromises()
     expect(api.getStatisticsList).toHaveBeenCalledOnce()
-    await wrapper.get('.mrr-page-header__aside button').trigger('click')
+    await wrapper.get('.archive-filters .business-actions button').trigger('click')
     active.value = false
     await flushPromises()
     expect(disconnect).toHaveBeenCalled()
@@ -506,7 +513,7 @@ describe('statistics detail responsive pagination', () => {
     api.exportStatisticsCsv.mockReturnValue(new Promise((yes) => { resolve = yes }))
     const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
     await flushPromises()
-    const button = wrapper.get('.mrr-page-header__aside button')
+    const button = wrapper.get('.archive-filters .business-actions button')
     await button.trigger('click')
     await button.trigger('click')
     expect(api.exportStatisticsCsv).toHaveBeenCalledOnce()

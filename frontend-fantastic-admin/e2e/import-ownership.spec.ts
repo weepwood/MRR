@@ -49,6 +49,7 @@ test('仅用合成回执：患者校验不显示预计新增零，确认后不�
   await expect(panel).not.toContainText('预计新增')
   await commit.click()
   const dialog = page.getByRole('dialog', { name: '确认正式导入' })
+  await expect(dialog).toContainText('患者数据导入')
   await expect(dialog).toContainText('有效唯一行 1 条')
   await expect(dialog).not.toContainText('预计新增')
   await dialog.getByRole('button', { name: '确认写入' }).click()

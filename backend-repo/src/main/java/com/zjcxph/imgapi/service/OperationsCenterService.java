@@ -387,13 +387,12 @@ public class OperationsCenterService {
 
     private Long recentServerErrorCount() {
         try {
-            Long value = jdbcTemplate.queryForObject("""
+            return jdbcTemplate.queryForObject("""
                     SELECT COUNT(*)
                     FROM app.access_log
                     WHERE access_time >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
                       AND response_status LIKE '5%'
                     """, Long.class);
-            return value == null ? 0L : value;
         } catch (Exception exception) {
             logger.debug("Recent server error count query failed: {}", exception.getClass().getSimpleName());
             return null;
@@ -421,6 +420,11 @@ public class OperationsCenterService {
 
     private Map<String, Object> exportBacklogCheck() {
         Map<String, Object> summary = taskSummary();
+        if (!Boolean.TRUE.equals(summary.get("available"))) {
+            return diagnosticCheck("background-tasks", "后台导出任务", false, "WARNING",
+                    "导出任务统计暂不可用，无法判断是否积压或失败", Map.of("available", false),
+                    "请检查任务查询是否可用，恢复后重新执行全面体检。", "查看任务中心", "/operations-center?tab=tasks");
+        }
         long active = numberValue(summary.get("active"));
         long failed = numberValue(summary.get("failed"));
         boolean passed = active < EXPORT_BACKLOG_WARNING && failed == 0;
@@ -438,8 +442,12 @@ public class OperationsCenterService {
     }
 
     private Map<String, Object> recentErrorsCheck() {
-        Long count = recentServerErrorCount();
-        long errors = count == null ? 0L : count;
+        Long errors = recentServerErrorCount();
+        if (errors == null) {
+            return diagnosticCheck("recent-server-errors", "近 24 小时服务端错误", false, "WARNING",
+                    "近 24 小时服务端错误统计暂不可用", Map.of("available", false, "warningThreshold", RECENT_ERROR_WARNING),
+                    "请检查访问日志查询是否可用，恢复后重新执行全面体检。", "查看日志", "/logs");
+        }
         boolean passed = errors <= RECENT_ERROR_WARNING;
         return diagnosticCheck(
                 "recent-server-errors",

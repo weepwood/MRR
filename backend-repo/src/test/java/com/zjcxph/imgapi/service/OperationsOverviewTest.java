@@ -76,6 +76,56 @@ class OperationsOverviewTest {
     }
 
     @Test
+    void fullDiagnosticsReportUnavailableCountersAsWarningsWithoutClaimingZero() {
+        when(readiness.refreshSnapshot()).thenReturn(Map.of("readOnly", false, "checks", List.of()));
+        var outage = new DataAccessResourceFailureException("synthetic counter failure");
+        when(jdbc.queryForList(anyString())).thenThrow(outage);
+        when(jdbc.queryForObject(anyString(), eq(Long.class))).thenThrow(outage);
+
+        var report = service.diagnosticReport();
+        var result = (Map<?, ?>) report.get("diagnostics");
+        for (String code : List.of("recent-server-errors", "background-tasks")) {
+            var failed = check(result, code);
+            assertThat(failed.get("passed")).isEqualTo(false);
+            assertThat(failed.get("severity")).isEqualTo("WARNING");
+            assertThat(failed.get("message").toString()).contains("不可用");
+            var details = (Map<?, ?>) failed.get("details");
+            assertThat(details.get("available")).isEqualTo(false);
+            assertThat(details.containsKey("count") || details.containsKey("active")).isFalse();
+        }
+        assertThat(((Number) ((Map<?, ?>) result.get("summary")).get("warnings")).longValue())
+                .isGreaterThanOrEqualTo(2);
+        assertThat(report.toString()).doesNotContain(outage.getMessage());
+    }
+
+    @Test
+    void eachDiagnosticCounterRecoversIndependentlyAndKeepsItsThreshold() {
+        when(readiness.refreshSnapshot()).thenReturn(Map.of("readOnly", false, "checks", List.of()));
+        when(jdbc.queryForList(anyString())).thenThrow(new DataAccessResourceFailureException("unavailable"))
+                .thenReturn(List.of(), List.of(Map.of("status", "PENDING", "count", 19L)),
+                        List.of(Map.of("status", "PENDING", "count", 19L), Map.of("status", "PROCESSING", "count", 1L)),
+                        List.of(Map.of("status", "FAILED", "count", 1L)));
+        when(jdbc.queryForObject(anyString(), eq(Long.class))).thenReturn(0L, null, 10L, 11L, 0L);
+
+        assertCounterChecks(false, true);  // 任务查询失败，错误数为零
+        assertCounterChecks(true, false);  // 无任务，错误计数缺失
+        assertCounterChecks(true, true);   // 19 个任务、10 次错误
+        assertCounterChecks(false, false); // 20 个任务、11 次错误
+        assertCounterChecks(false, true);  // 有失败任务，错误计数恢复
+    }
+
+    private void assertCounterChecks(boolean tasksPassed, boolean errorsPassed) {
+        var result = service.runFullDiagnostics();
+        assertThat(check(result, "background-tasks").get("passed")).isEqualTo(tasksPassed);
+        assertThat(check(result, "recent-server-errors").get("passed")).isEqualTo(errorsPassed);
+    }
+
+    private static Map<?, ?> check(Map<?, ?> result, String code) {
+        return ((List<?>) result.get("checks")).stream().map(Map.class::cast)
+                .filter(item -> code.equals(item.get("code"))).findFirst().orElseThrow();
+    }
+
+    @Test
     void unavailableCountsAreDistinguishedFromSuccessfulZero() {
         var failure = new DataAccessResourceFailureException("synthetic database failure");
         when(jdbc.queryForList(anyString())).thenThrow(failure);

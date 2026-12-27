@@ -2,6 +2,9 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 import { trackResizeErrors } from './helpers/resize-errors'
+import { settleGeometry } from './helpers/settled-geometry'
+import { openScenario } from './helpers/ui-matrix-scenarios'
+import { selectCases, uiPages } from './helpers/ui-page-catalog'
 
 test.beforeEach(async ({ page }) => { await isolateLocalVisualSettings(page) })
 
@@ -181,3 +184,53 @@ for (const viewport of [{ width: 375, height: 480 }, { width: 320, height: 550 }
     await expect(editor.locator('.el-range-input').nth(1)).toHaveValue(/13:45:30/)
   })
 }
+
+test('320px 改密标题和新密码提示完整可读', async ({ page }) => {
+  await prepare(page, 320)
+  const [item] = selectCases(uiPages, 'password')
+  await openScenario(page, item, false)
+  const title = page.getByRole('heading', { name: '首次登录，请设置新密码', exact: true })
+  const field = page.getByPlaceholder('至少 6 位，建议使用更长的易记口令', { exact: true })
+  await expect(title).toBeVisible()
+  await expect(field).toBeVisible()
+  await settleGeometry(page.locator('main'))
+  const lines = await title.evaluate(el => Math.round(el.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(el).lineHeight)))
+  expect.soft(lines).toBe(1)
+  // 占位文本不计入输入框的 scrollWidth，按实际字体测量可用区域。
+  const sizes = await field.evaluate((input: HTMLInputElement) => {
+    const text = getComputedStyle(input, '::placeholder')
+    const style = getComputedStyle(input)
+    const ctx = document.createElement('canvas').getContext('2d')!
+    ctx.font = `${text.fontWeight} ${text.fontSize} ${text.fontFamily}`
+    return {
+      available: input.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight),
+      required: Math.ceil(ctx.measureText(input.placeholder).width),
+    }
+  })
+  expect(sizes.required).toBeGreaterThan(0)
+  expect(sizes.available).toBeGreaterThanOrEqual(sizes.required)
+})
+
+test('组件目录在极窄屏保留分类全名和数量，切换后仍可读', async ({ page }) => {
+  await prepare(page, 320)
+  await page.goto('/ui-components')
+  const directory = page.getByRole('navigation', { name: '组件分类' })
+  const labels = directory.locator('.mrr-directory-nav-label')
+  await expect(labels).toHaveText(['全部组件', '基础与导航', '表单与选择', '数据与组合', '反馈与浮层', '设计令牌'])
+  await expect(directory.locator('.mrr-directory-nav-count')).toHaveText(['15', '4', '2', '4', '4', '1'])
+  const check = async () => {
+    await settleGeometry(directory)
+    const clipped = await labels.evaluateAll(items => items.filter((item) => {
+      const range = document.createRange()
+      range.selectNodeContents(item)
+      return range.getBoundingClientRect().width > item.getBoundingClientRect().width
+    }).map(item => item.textContent))
+    expect.soft(clipped).toEqual([])
+  }
+  await check()
+  const forms = directory.getByRole('button', { name: /表单与选择/ })
+  await forms.press('Enter')
+  await expect(forms).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('region', { name: '组件预览' }).locator('article')).toHaveCount(2)
+  await check()
+})

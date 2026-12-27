@@ -294,4 +294,11 @@ function resetExamples() {
     --gallery-field-columns: minmax(0, 1fr);
   }
 }
+
+@media (max-width: 360px) {
+  .gallery-categories .gallery-category {
+    gap: var(--mrr-space-1);
+    padding-inline: var(--mrr-space-2);
+  }
+}
 </style>

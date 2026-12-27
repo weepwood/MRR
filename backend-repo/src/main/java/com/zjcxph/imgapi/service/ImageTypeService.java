@@ -63,7 +63,10 @@ public class ImageTypeService {
                 // Same lock order as automatic application: suggestion -> scan -> OCR fact.
                 // Keep the verified OCR version stable through the type + audit commit.
                 var fact=ocr.lockFact(current.getScanId());
-                if(fact==null || !Objects.equals(fact.getResultVersion(),current.getOcrResultVersion())
+                var job = ocr.job(current.getJobId());
+                if (job == null || fact == null || !Objects.equals(current.getScanId(), snapshot.getScanId())
+                        || !Objects.equals(job.getArchiveId(), scan.getArchiveId())
+                        || !fact.matchesSource(job.getArchiveId(), current.getOcrResultVersion(), current.getOcrContentHash())
                         || !source.hash().equals(current.getOcrContentHash()) || !ocr.belongs(scan.getId(),scan.getArchiveId())
                         || scan.getTypeVersion()!=current.getOriginalTypeVersion() || !Objects.equals(scan.getBtype(),current.getOriginalType()))
                     throw new BusinessException(409,"影像或类型已变化，请重新生成建议");

@@ -110,6 +110,48 @@ class AutomaticClassificationPostgresqlIT extends PostgresqlIntegrationTestSuppo
         assertThat(jdbc.queryForList("SELECT execution_mode FROM app.mr_image_type_audit WHERE batch_id=?",String.class,batchId)).containsOnly("BACKGROUND");
         assertThat(jdbc.queryForList("SELECT operator_user_id FROM app.mr_image_type_audit WHERE batch_id=?",Long.class,batchId)).containsOnly(actor.getId());
     }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "stricter", "missing-score", "missing-suggestion-score", "low",
+            "newer-version", "different-model", "different-archive"
+    })
+    void queuedSuggestionCannotChangeTypeOrInvalidateAnUnchangedSource(String scenario) {
+        int scan = scans.getFirst();
+        switch (scenario) {
+            case "stricter" -> jdbc.update("""
+                    UPDATE app.mr_smart_classification_job
+                    SET config_snapshot=jsonb_set(config_snapshot,'{lowConfidence}','1.0') WHERE id=?
+                    """, jobId);
+            case "missing-score" -> jdbc.update("UPDATE app.mr_scan_ocr SET confidence=NULL WHERE scan_id=?", scan);
+            case "missing-suggestion-score" -> jdbc.update("""
+                    UPDATE app.mr_image_classification_suggestion SET ocr_confidence=NULL WHERE job_id=? AND scan_id=?
+                    """, jobId, scan);
+            case "low" -> jdbc.update("UPDATE app.mr_scan_ocr SET status='LOW_CONFIDENCE' WHERE scan_id=?", scan);
+            case "newer-version" -> jdbc.update("UPDATE app.mr_scan_ocr SET result_version=? WHERE scan_id=?",
+                    UUID.randomUUID().toString(), scan);
+            case "different-model" -> jdbc.update("UPDATE app.mr_scan_ocr SET model_checksum=? WHERE scan_id=?",
+                    "e".repeat(64), scan);
+            case "different-archive" -> jdbc.update("UPDATE app.mr_scan_ocr SET archive_id=NULL WHERE scan_id=?", scan);
+            default -> throw new AssertionError(scenario);
+        }
+        var before = ocr.fact(scan);
+        service.runOne();
+        assertThat(classifications.scan(scan).getBtype()).isZero();
+        assertThat(classifications.scan(scan).getTypeVersion()).isZero();
+        assertThat(ocr.fact(scan)).isEqualTo(before);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mr_image_type_audit WHERE scan_id=?", Integer.class, scan))
+                .isZero();
+        var reason = Set.of("stricter", "missing-score", "missing-suggestion-score", "low").contains(scenario)
+                ? "LOW_CONFIDENCE" : "SOURCE_CHANGED";
+        assertThat(jdbc.queryForMap("""
+                SELECT review_status,auto_status,reason_code FROM app.mr_image_classification_suggestion
+                WHERE job_id=? AND scan_id=?
+                """, jobId, scan)).containsEntry("review_status", "PENDING")
+                .containsEntry("auto_status", "REVIEW_REQUIRED").containsEntry("reason_code", reason);
+        // 当前建议退出自动队列，不阻塞后续任务。
+        assertThat(mapper.target(mapper.candidate()).getScanId()).isEqualTo(scans.getLast());
+    }
+
     @Test void disablingOcrDuringSourceReadPreventsAutomaticTypeCommit() {
         when(input.prepare(anyInt(),any())).thenAnswer(i->{
             when(jobs.enabled()).thenReturn(false);
@@ -199,6 +241,27 @@ class AutomaticClassificationPostgresqlIT extends PostgresqlIntegrationTestSuppo
         assertThat(classifications.scan(scans.getLast()).getBtype()).isZero();
         assertThat(ocr.fact(scans.getLast()).getStatus()).isEqualTo("STALE");
     }
+    @Test void missedStaleWriteCannotClaimThatTheSourceWasInvalidated() {
+        int scan = scans.getFirst();
+        sourceHash = "d".repeat(64);
+        jdbc.execute("""
+                CREATE RULE skip_stale AS ON UPDATE TO app.mr_scan_ocr
+                WHERE NEW.status='STALE' DO INSTEAD NOTHING
+                """);
+        try {
+            service.runOne();
+            assertThat(ocr.fact(scan).getStatus()).isEqualTo("SUCCEEDED");
+            assertThat(classifications.scan(scan).getBtype()).isZero();
+            assertThat(jdbc.queryForMap("""
+                    SELECT auto_status,reason_code FROM app.mr_image_classification_suggestion
+                    WHERE job_id=? AND scan_id=?
+                    """, jobId, scan)).containsEntry("auto_status", "REVIEW_REQUIRED")
+                    .containsEntry("reason_code", "AUTO_APPLY_FAILED");
+        } finally {
+            jdbc.execute("DROP RULE skip_stale ON app.mr_scan_ocr");
+        }
+    }
+
     @Test void missingAppliedStatusRollsBackTypeAuditAndAcceptance() {
         jdbc.execute("""
             CREATE RULE skip_applied AS ON UPDATE TO app.mr_image_classification_suggestion

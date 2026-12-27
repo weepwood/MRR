@@ -37,7 +37,7 @@ public class ClassificationService {
     private final OcrMapper ocr;
     private final ClassificationEngine engine=new ClassificationEngine();
     public ClassificationService(ClassificationMapper mapper,OcrMapper ocr) { this.mapper=mapper;this.ocr=ocr; }
-    public void classify(Job job,Item item,Fact fact) {
+    public void classify(Job job, Item item, Fact fact, boolean confident) {
         try {
             var rules=mapper.rules(job.getRuleSetVersion());
             var rows=mapper.lexicon(job.getLexiconVersion());
@@ -57,11 +57,12 @@ public class ClassificationService {
             suggestion.setMatchedRules(OcrProtocol.JSON.writeValueAsString(outcome.matched()));suggestion.setExcludedRules(OcrProtocol.JSON.writeValueAsString(outcome.excluded()));
             suggestion.setOcrContentHash(fact.getContentHash());suggestion.setOcrResultVersion(fact.getResultVersion());
             suggestion.setRuleSetVersion(job.getRuleSetVersion());suggestion.setLexiconVersion(job.getLexiconVersion());
-            suggestion.setAutoEligible(outcome.autoEligible()&&scan!=null&&scan.getTypeVersion()==item.getOriginalTypeVersion());
-            suggestion.setReasonCode(outcome.reason());
+            suggestion.setAutoEligible(confident && outcome.autoEligible() && scan != null
+                    && scan.getTypeVersion() == item.getOriginalTypeVersion());
+            suggestion.setReasonCode(!confident && outcome.autoEligible() ? "LOW_CONFIDENCE" : outcome.reason());
             requireWrite(mapper.suggest(suggestion));
             requireWrite(mapper.classified(job.getId(),item.getScanId(),outcome.targetType(),outcome.score(),fact.getConfidence(),
-                    "SUCCEEDED".equals(fact.getStatus())?"SUGGESTED":"LOW_CONFIDENCE"));
+                    confident ? "SUGGESTED" : "LOW_CONFIDENCE"));
         } catch(OcrFailure | MissedWrite | org.springframework.dao.DataAccessException e) {throw e;} catch(Exception e) {throw new OcrFailure("CLASSIFICATION_FAILED");}
     }
     private List<String> strings(String json) throws java.io.IOException {return OcrProtocol.JSON.readValue(json,new TypeReference<>(){});}

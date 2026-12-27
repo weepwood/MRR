@@ -16,6 +16,7 @@ import com.zjcxph.imgapi.exception.ArchiveExportCancelledException;
 import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.service.ArchiveExportService;
 import com.zjcxph.imgapi.service.ScanService;
+import com.zjcxph.imgapi.storage.ImageReadStream;
 import com.zjcxph.imgapi.storage.ImageStorage;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
 import com.zjcxph.imgapi.utils.EncounterReadIdentity;
@@ -158,14 +159,19 @@ public class ArchiveExportServiceImpl implements ArchiveExportService {
                 ensureNotCancelled(effectiveProgress);
                 String entryName = uniqueEntryName(item, usedEntryNames);
                 try (InputStream input = imageStorage.open(item)) {
+                    long expected = expectedImageBytes(item, input);
                     zip.putNextEntry(new ZipEntry(entryName));
                     long entryBytes = 0;
                     int read;
                     while ((read = input.read(buffer)) != -1) {
                         ensureNotCancelled(effectiveProgress);
-                        zip.write(buffer, 0, read);
+                        if (read == 0) throw new IOException("导出影像未取得数据");
                         entryBytes += read;
+                        if (expected >= 0 && entryBytes > expected) throw new IOException("导出影像长度不符");
+                        zip.write(buffer, 0, read);
                     }
+                    ensureNotCancelled(effectiveProgress);
+                    verifyImageBytes(expected, entryBytes);
                     if (entryBytes <= 0) {
                         throw new IOException("图片内容为空");
                     }
@@ -214,8 +220,10 @@ public class ArchiveExportServiceImpl implements ArchiveExportService {
                 ensureNotCancelled(effectiveProgress);
                 String imageName = sanitizeSegment(item.getFilename(), "image");
                 byte[] imageBytes;
+                long expected;
                 try (InputStream input = imageStorage.open(item)) {
-                    imageBytes = readPdfImage(input, effectiveProgress);
+                    expected = expectedImageBytes(item, input);
+                    imageBytes = readPdfImage(input, effectiveProgress, expected);
                 } catch (ArchiveExportCancelledException exception) {
                     throw exception;
                 } catch (IOException exception) {
@@ -229,6 +237,7 @@ public class ArchiveExportServiceImpl implements ArchiveExportService {
                     throw new IOException("单张影像超过 PDF 导出大小上限: " + imageName);
                 }
 
+                verifyImageBytes(expected, imageBytes.length);
                 ImageData image;
                 try {
                     image = ImageDataFactory.create(imageBytes);
@@ -265,7 +274,20 @@ public class ArchiveExportServiceImpl implements ArchiveExportService {
         }
     }
 
-    private byte[] readPdfImage(InputStream input, ExportProgress progress) throws IOException {
+    // 与整图核验一致。旧记录的非正长度表示未知，图源显式声明的零长度仍需核对。
+    private static long expectedImageBytes(PathDO item, InputStream input) throws IOException {
+        long declared = input instanceof ImageReadStream source ? source.length() : -1L;
+        Long stored = item.getFileSize();
+        if (stored == null || stored <= 0) return declared;
+        verifyImageBytes(declared, stored);
+        return stored;
+    }
+
+    private static void verifyImageBytes(long expected, long actual) throws IOException {
+        if (expected >= 0 && expected != actual) throw new IOException("导出影像长度不符");
+    }
+
+    private byte[] readPdfImage(InputStream input, ExportProgress progress, long expected) throws IOException {
         // Retain the existing per-image size limit while observing cancellation between reads.
         // readNBytes already implements bounded chunk allocation; wrap its underlying reads.
         InputStream cancellable = new java.io.FilterInputStream(input) {
@@ -273,6 +295,7 @@ public class ArchiveExportServiceImpl implements ArchiveExportService {
                 ensureNotCancelled(progress);
                 int read = super.read(buffer, offset, Math.min(count, COPY_BUFFER_SIZE));
                 ensureNotCancelled(progress);
+                if (read == 0 && count > 0) throw new IOException("导出影像未取得数据");
                 return read;
             }
             @Override public int read() throws IOException {
@@ -282,7 +305,8 @@ public class ArchiveExportServiceImpl implements ArchiveExportService {
                 return read;
             }
         };
-        return cancellable.readNBytes(MAX_PDF_IMAGE_BYTES + 1);
+        int limit = expected < 0 ? MAX_PDF_IMAGE_BYTES : (int) Math.min(expected, MAX_PDF_IMAGE_BYTES);
+        return cancellable.readNBytes(limit + 1);
     }
 
     private IOException exportReadFailure(String prefix, IOException exception) {

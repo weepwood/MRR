@@ -16,6 +16,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { getSelectedImagesPdfExportPlan } from '@/api/modules/archive-export'
 import { logoutExternalArchive } from '@/api/modules/external-archive'
 import AppEmpty from '@/components/AppEmpty/index.vue'
+import { getArchiveIdCardError } from '@/features/archive/lookup/archive-search-rules'
 import ArchiveRecentLookups from '@/features/archive/lookup/ArchiveRecentLookups.vue'
 import ArchiveSearchBar from '@/features/archive/lookup/ArchiveSearchBar.vue'
 import { useUserStore } from '@/store/modules/user'
@@ -24,7 +25,7 @@ import { ARCHIVE_LAYOUT_PDF_MAX_IMAGES, ARCHIVE_PRINT_MAX_IMAGES, requireArchive
 import { formatArchiveWatermarkTime, resolveArchiveWatermarkUserId } from '@/utils/archive-watermark'
 import useAuth from '@/utils/composables/useAuth'
 import { downloadBlob } from '@/utils/file-download'
-import { describeIdCardInput, ID_CARD_PATTERN, normalizeIdCardInput } from '@/utils/identifier-input'
+import { ID_CARD_PATTERN, normalizeIdCardInput } from '@/utils/identifier-input'
 import { getArchiveLookupValidationMessage, requiresSjhForBah } from '@/utils/medical-record-code'
 import { notify } from '@/utils/notification'
 import { hasPermission } from '@/utils/session'
@@ -36,6 +37,7 @@ import {
 import ArchiveCaseList from './archive/components/ArchiveCaseList.vue'
 import ArchiveHeader from './archive/components/ArchiveHeader.vue'
 import ArchiveMoreSettings from './archive/components/ArchiveMoreSettings.vue'
+import ArchiveNextLookup from './archive/components/ArchiveNextLookup.vue'
 import ArchiveOutputActions from './archive/components/ArchiveOutputActions.vue'
 import ArchiveQueryFailure from './archive/components/ArchiveQueryFailure.vue'
 import ArchiveSelectionReview from './archive/components/ArchiveSelectionReview.vue'
@@ -137,6 +139,8 @@ function selectViewMode(mode: ViewMode) {
 const previewMode = ref<ArchivePreviewMode>('single')
 const typeDisplayMode = ref<ArchiveTypeDisplayMode>('double-column')
 const archiveLocalPreferences = ref<ArchiveLocalPreferences>(readArchiveLocalPreferences())
+const searchBarRef = ref<InstanceType<typeof ArchiveSearchBar>>()
+const nextLookupOpen = ref(false)
 const archiveHeaderRef = ref<InstanceType<typeof ArchiveHeader> | null>(null)
 const thumbStripRef = ref<InstanceType<typeof ThumbStrip> | null>(null)
 const previewPanelRef = ref<InstanceType<typeof PreviewPanel> | null>(null)
@@ -243,6 +247,9 @@ const { resultBah, resultSjh, draftChanged, restoreLoaded, pendingResult, canSel
     id: sanitizeParam(route.query.id),
     bah: sanitizeParam(route.query.bah),
   }))
+
+const canLookupNext = computed(() => canSelect.value && userStore.isSessionVerified && auth('record:read') && auth('search:read'))
+watch([isWallLayout, canLookupNext], () => { nextLookupOpen.value = false }, { flush: 'sync' })
 
 function exitExternalArchive() {
   if (!isExternalTicketMode.value) { return }
@@ -477,8 +484,8 @@ function syncPositionToRoute() {
 
 async function handleIdCardSearch() {
   const idCard = normalizeIdCardInput(searchIdCard.value)
-  if (!ID_CARD_PATTERN.test(idCard)) {
-    const message = describeIdCardInput(idCard).message || '请输入正确的 15 位或 18 位身份证号'
+  const message = getArchiveIdCardError(idCard)
+  if (message) {
     clearArchiveState(message, 'INVALID_INPUT')
     ElMessage.warning(message)
     return
@@ -568,6 +575,11 @@ async function selectArchiveCase(archiveCase: IdCardArchiveCase) {
   }
   const bah = sanitizeParam(archiveCase.bah)
   const sjh = sanitizeParam(archiveCase.sjh)
+  // 已接受同一住院时不切换、不清空选择。仅按规范化的完整编号对比较。
+  if (canSelect.value && loadedImageQuery.value?.bah === bah && loadedImageQuery.value.sjh === sjh) {
+    restoreLoaded()
+    return
+  }
   const location = {
     path: archivePath.value,
     query: {
@@ -903,8 +915,9 @@ function isSelectionExportBusy() {
   return isExportActive(outputControls.value.zip) || isExportActive(outputControls.value.pdf)
 }
 
-function selectRecentLookup(item: ArchiveSearchHistoryItem) {
-  searchIdCard.value = ''
+function searchFromLookup(item: Pick<ArchiveSearchHistoryItem, 'bah' | 'sjh'>, identity = '') {
+  if (!showSelectionStatus.value) { return }
+  searchIdCard.value = identity
   searchBah.value = item.bah
   searchSjh.value = item.sjh
   void handleSearch()
@@ -958,7 +971,7 @@ function isActivatableTarget(target: HTMLElement | null): boolean {
 }
 
 function onKeydown(e: KeyboardEvent) {
-  if (selectionReviewOpen.value || printOpen.value || readingSettingsOpen.value) { return }
+  if (nextLookupOpen.value || selectionReviewOpen.value || printOpen.value || readingSettingsOpen.value) { return }
   if (e.defaultPrevented || e.isComposing || e.altKey) {
     return
   }
@@ -1092,6 +1105,23 @@ onUnmounted(() => {
     <h1 class="sr-only">
       {{ isExternalTicketMode ? '外部影像档案袋' : '影像档案袋' }}
     </h1>
+    <ArchiveNextLookup
+      v-if="isWallLayout && canLookupNext"
+      v-model="nextLookupOpen"
+      :recent-limit="recentLookupLimit"
+      @search="searchFromLookup"
+      @closed="archiveWallRef?.focusReader()"
+    >
+      <ArchiveCaseList
+        v-if="archiveCases.length"
+        :cases="archiveCases"
+        :active-bah="loadedImageQuery?.bah"
+        :active-sjh="loadedImageQuery?.sjh"
+        :masked-id-card="maskedIdCard"
+        :department-colors-enabled="archiveDisplaySettings.archiveDepartmentColorsEnabled"
+        @select="nextLookupOpen = false; selectArchiveCase($event)"
+      />
+    </ArchiveNextLookup>
     <ArchiveSelectionReview
       v-if="canSelect"
       v-model="selectionReviewOpen"
@@ -1188,6 +1218,9 @@ onUnmounted(() => {
 
         <div class="archive-wall-toolbar" aria-label="全景平铺操作工具条">
           <div class="archive-wall-summary">
+            <el-button v-if="showSelectionStatus" type="primary" plain size="small" :disabled="!canLookupNext" @click="nextLookupOpen = true">
+              查下一份
+            </el-button>
             <strong>病案号 {{ resultBah || '-' }}</strong>
             <span v-if="resultSjh">上架号 {{ resultSjh }}</span>
             <span>{{ filteredImages.length }} 张影像</span>
@@ -1235,10 +1268,12 @@ onUnmounted(() => {
             :loading="loading || idCardLoading"
             :show-back="showBackToStatisticsDetail"
             :can-refresh="showViewer"
+            :can-lookup-next="canLookupNext"
             :lookup-presentation="!showViewer"
             :show-history-trigger="showViewer"
             :image-index="selectedImageIndex"
             :image-total="filteredImages.length"
+            @next-lookup="searchBarRef?.focusRecordNumber()"
             @jump="selectImage"
             @logout="exitExternalArchive"
             @back="goBack"
@@ -1247,6 +1282,7 @@ onUnmounted(() => {
           />
 
           <ArchiveSearchBar
+            ref="searchBarRef"
             v-model:search-id-card="searchIdCard"
             v-model:search-bah="searchBah"
             v-model:search-sjh="searchSjh"
@@ -1305,7 +1341,7 @@ onUnmounted(() => {
               class="archive-empty-recent"
               heading-tag="h3"
               :limit="recentLookupLimit"
-              @select="selectRecentLookup"
+              @select="searchFromLookup"
             >
               <template #actions>
                 <el-button class="archive-history-link" text size="small" @click="archiveHeaderRef?.openAllHistory()">
@@ -1372,8 +1408,8 @@ onUnmounted(() => {
           :fit-mode="archiveDisplaySettings.archiveFitMode"
           :show-type-code="archiveDisplaySettings.archiveShowTypeCode"
           :preview-scale="archiveDisplaySettings.archivePreviewScale"
-          @print-page="handlePrint"
           :empty-kind="viewerEmptyKind"
+          @print-page="handlePrint"
           @toggle="toggleCurrent"
           @save-type="handleSaveType"
           @navigate="navigate"

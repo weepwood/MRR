@@ -74,6 +74,7 @@ test('病案顶部图标工具栏紧凑对齐，设置入口随阅读布局切�
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/archive?bah=00800003')
   const header = page.locator('.archive-header')
+  const next = header.getByRole('button', { name: '查下一份', exact: true })
   const refresh = header.getByRole('button', { name: '刷新', exact: true })
   const recent = header.getByRole('button', { name: '最近查询', exact: true })
   const settings = header.getByRole('button', { name: '更多显示设置', exact: true })
@@ -85,9 +86,9 @@ test('病案顶部图标工具栏紧凑对齐，设置入口随阅读布局切�
   await expect(patient.locator('.patient-field--record-number .field-value')).toHaveCSS('font-weight', '400')
   await expect(patient.locator('.patient-field--admission-time .field-value')).toHaveCSS('font-variant-numeric', 'tabular-nums')
   await expect(patient.locator('.patient-field--department .field-value')).toHaveCSS('font-weight', '400')
-  await expect(header.locator('.archive-heading-action')).toHaveCount(3)
+  await expect(header.locator('.archive-heading-action')).toHaveCount(4)
   await expect(page.getByRole('button', { name: '更多显示设置', exact: true })).toHaveCount(1)
-  for (const button of [refresh, recent, settings]) {
+  for (const button of [next, refresh, recent, settings]) {
     await expect(button).toBeVisible()
     await expect(button).toHaveText('')
     await expect(button).toHaveAttribute('title', /.+/)
@@ -130,6 +131,7 @@ test('病案顶部图标工具栏紧凑对齐，设置入口随阅读布局切�
   await expect(position).toContainText('1 / 8 张')
   await page.goto('/archive')
   await expect(header.getByRole('button', { name: '更多显示设置', exact: true })).toBeVisible()
+  await expect(next).toHaveCount(0)
   await expect(refresh).toHaveCount(0)
   await expect(recent).toHaveCount(0)
 })

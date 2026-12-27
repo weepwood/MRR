@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { InputInstance } from 'element-plus'
 import { computed, ref, useId, watch } from 'vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrInputLengthBadge from '@/components/MrrInputLengthBadge/index.vue'
@@ -39,6 +40,14 @@ const emit = defineEmits<{
 const searchBah = defineModel<string>('searchBah', { default: '' })
 const searchSjh = defineModel<string>('searchSjh', { default: '' })
 const searchIdCard = defineModel<string>('searchIdCard', { default: '' })
+
+const recordInput = ref<InputInstance>()
+function focusRecordNumber() {
+  if (!recordInput.value || props.disabled) { return }
+  recordInput.value.focus()
+  recordInput.value.select()
+}
+defineExpose({ focusRecordNumber })
 
 const showSearchCard = computed(() => shouldShowArchiveSearchCard(archiveAccessMode.value))
 const hintId = `archive-search-hint-${useId()}`
@@ -99,6 +108,7 @@ function onFieldBlur() {
           <component :is="fieldTag" class="search-field">
             <span v-if="props.labelled" class="search-field__label">病案号</span>
             <el-input
+              ref="recordInput"
               v-model="searchBah"
               name="archive-bah"
               class="archive-identifier-input"

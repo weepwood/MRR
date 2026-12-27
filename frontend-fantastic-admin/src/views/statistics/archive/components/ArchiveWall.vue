@@ -12,6 +12,7 @@ import { useImageResourceWindow } from '../composables/useImageResourceWindow'
 import { useViewerImageShape } from '../composables/useViewerImageShape'
 import { getTypeLabel } from '../constants'
 import { classifyImage, isLongImage } from '../utils/image-geometry'
+import { focusReadingSurface } from '../utils/reader-focus'
 import { createWheelTurnGate } from '../utils/reader-viewport'
 import { handleSelectionControlKey } from '../utils/selection-shortcuts'
 import { isFocusSelectSuppressed, suppressFocusSelect } from '../utils/viewer-close-focus-guard'
@@ -174,6 +175,9 @@ function closeImageViewer() {
 
 /* 页面级快捷键（空格开/关全屏）通过 ref 调用：不带参时默认打开当前预览卡 */
 defineExpose({
+  focusReader() {
+    if (wallScroller.value) { focusReadingSurface(wallScroller.value) }
+  },
   openImageViewer: (index?: number) => openImageViewer(index ?? props.selectedIndex),
   closeImageViewer,
 })

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onClickOutside, useEventListener } from '@vueuse/core'
 
-defineOptions({ name: 'MrrInfoTip' })
+defineOptions({ name: 'MrrInfoTip', inheritAttrs: false })
 
 /**
  * Shared information trigger. Hover/focus opens, click pins the explanation
@@ -14,6 +14,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   placement: 'right',
 })
+const contentId = useId()
 const trigger = ref<HTMLElement>()
 const contentRef = ref<HTMLElement>()
 const visible = ref(false)
@@ -54,19 +55,21 @@ onBeforeUnmount(() => clearTimeout(closeTimer))
 </script>
 
 <template>
-  <span class="mrr-info-tip-wrap">
-    <MrrTooltip :visible="visible" :placement="props.placement" :show-after="0" :enterable="true">
-      <template #content>
-        <div ref="contentRef" class="mrr-info-tip-content" @pointerenter="show" @pointerleave="leave">
-          <slot>{{ props.content }}</slot>
-        </div>
-      </template>
+  <MrrTooltip :visible="visible" :placement="props.placement" :show-after="0" :enterable="true">
+    <template #content>
+      <div :id="contentId" ref="contentRef" class="mrr-info-tip-content" @pointerenter="show" @pointerleave="leave">
+        <slot>{{ props.content }}</slot>
+      </div>
+    </template>
+    <!-- Element Plus 会覆盖直接子节点的 ARIA 属性。外层负责定位，按钮保留真实开关状态与说明关联。 -->
+    <span v-bind="$attrs" class="mrr-info-tip-wrap">
       <button
         ref="trigger"
         type="button"
         class="mrr-info-tip"
         :aria-label="props.label"
         :aria-description="props.content"
+        :aria-describedby="visible ? contentId : undefined"
         :aria-expanded="visible"
         data-corner="round"
         @pointerenter="show"
@@ -77,8 +80,8 @@ onBeforeUnmount(() => clearTimeout(closeTimer))
       >
         <FaIcon name="i-lucide:info" aria-hidden="true" />
       </button>
-    </MrrTooltip>
-  </span>
+    </span>
+  </MrrTooltip>
 </template>
 
 <style scoped>

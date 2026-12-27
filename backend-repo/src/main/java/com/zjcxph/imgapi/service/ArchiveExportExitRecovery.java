@@ -28,16 +28,23 @@ final class ArchiveExportExitRecovery {
 
     // Called only from the existing serialized polling loop. Rotate failures to avoid starving unrelated claims.
     void reconcile(ArchiveExportJobRepository repository, ArchiveExportTempFileManager files) {
-        for (int i = 0; i < 200; i++) {
+        // 每轮每个退出记录只处理一次，未确认的轮转到下次，避免持续重试同一行。
+        int limit = Math.min(200, pending.size());
+        for (int i = 0; i < limit; i++) {
             var exit = pending.peek();
             if (exit == null) return;
             try {
                 repository.settleExitedClaim(exit.id(), exit.expiry());
                 var row = repository.findById(exit.id()).orElse(null);
-                if (row != null && exit.expiry().equals(row.getExpiresAt())
-                        && ("FAILED".equals(row.getStatus()) || "CANCELLED".equals(row.getStatus()))
-                        && row.getFilePath() != null) {
-                    files.deleteManagedFile(row.getFilePath());
+                if (row != null && exit.expiry().equals(row.getExpiresAt())) {
+                    if ("PROCESSING".equals(row.getStatus())) {
+                        pending.add(pending.remove());
+                        continue;
+                    }
+                    if (("FAILED".equals(row.getStatus()) || "CANCELLED".equals(row.getStatus()))
+                            && row.getFilePath() != null) {
+                        files.deleteManagedFile(row.getFilePath());
+                    }
                 }
                 pending.remove();
             } catch (DataAccessException outage) {

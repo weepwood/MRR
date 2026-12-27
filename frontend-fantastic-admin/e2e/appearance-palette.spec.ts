@@ -22,7 +22,7 @@ test('暖色扁平风格可切换明暗、持久保存，并安全返回 MRR 配
 
   const themeTabs = page.locator('.theme-tabs')
   await themeTabs.getByRole('tab', { name: '暗黑' }).click()
-  await expect.poll(() => readVariable(page, '--g-main-area-bg')).toBe('#1b1b1a')
+  await expect.poll(() => readVariable(page, '--g-main-area-bg')).toBe('#252421')
   await expect.poll(() => readVariable(page, '--color-primary')).toBe('#9da8f7')
 
   await themeTabs.getByRole('tab', { name: '明亮' }).click()

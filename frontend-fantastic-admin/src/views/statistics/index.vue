@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import type { MrrBarSeries, MrrLineSeries } from '@/types/chart'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import {
   getStatisticsDateSummary,
   getStatisticsSummary,
 } from '@/api/modules/statistics'
+import { focusRetryResult } from '@/components/AppError/focus'
 import AppError from '@/components/AppError/index.vue'
 import { MrrChartCard, MrrDualAxisChart } from '@/components/charts'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrWorkspaceSwitch from '@/components/MrrWorkspaceSwitch/index.vue'
+import { useLatestQuery } from '@/composables/useLatestQuery'
 import { useUserStore } from '@/store/modules/user'
 import useAuth from '@/utils/composables/useAuth'
-import { formatNumber } from '@/utils/display-format'
+import { formatObservedCount, isObservedCount } from '@/utils/display-format'
 
 defineOptions({ name: 'StatisticsPage' })
 
@@ -20,9 +22,8 @@ const userStore = useUserStore()
 const { auth } = useAuth()
 const pageSessionEpoch = userStore.sessionEpoch
 const canRead = computed(() => userStore.sessionEpoch === pageSessionEpoch && userStore.isSessionVerified && auth('statistics:read'))
-let disposed = false
-let overviewRequest: AbortController | undefined
-function isCurrentPage() { return !disposed && canRead.value }
+const overview = useLatestQuery(() => canRead.value)
+const overviewLoading = overview.loading
 
 interface SummaryData {
   total?: { totalRecords?: number, totalPages?: number }
@@ -38,7 +39,6 @@ interface DateStatItem {
 }
 
 const overviewError = ref('')
-const overviewLoading = ref(false)
 const summaryData = ref<SummaryData>({
   total: { totalRecords: undefined, totalPages: undefined },
   uniqueBAHCount: undefined,
@@ -51,170 +51,162 @@ const hasMetricActivity = computed(() => [
   summaryData.value.total?.totalRecords,
   summaryData.value.total?.totalPages,
   summaryData.value.uniqueBAHCount,
-].some(value => Number(value ?? 0) > 0))
-const sortedDateData = computed<DateStatItem[]>(() => {
-  const valid = (dateSummaryData.value ?? []).filter(
-    item => item && item.date && item.date.trim() !== '' && item.date !== 'NULL',
-  )
-  return [...valid].sort((left, right) => {
-    const leftDate = new Date(left.date.replace(/\//g, '-'))
-    const rightDate = new Date(right.date.replace(/\//g, '-'))
-    return leftDate.getTime() - rightDate.getTime()
-  })
-})
+].some(value => isObservedCount(value) && value > 0))
 
+const trendCard = ref<InstanceType<typeof MrrChartCard>>()
+const trendFailure = ref<InstanceType<typeof AppError>>()
+
+// 同时接受历史斜杠日期。非法日历日期不能自动滚动到下个月。
+function statisticsDay(value: unknown) {
+  if (typeof value !== 'string') { return }
+  const parts = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(value.trim())
+  if (!parts) { return }
+  const day = `${parts[1]}-${parts[2].padStart(2, '0')}-${parts[3].padStart(2, '0')}`
+  const date = new Date(day)
+  if (Number.isFinite(date.getTime()) && date.toISOString().startsWith(day)) { return day }
+}
+
+const sortedDateData = computed(() => dateSummaryData.value.flatMap((item) => {
+  const date = statisticsDay(item?.date)
+  return date ? [{ ...item, date }] : []
+}).sort((left, right) => left.date.localeCompare(right.date)))
+
+const trendCategories = computed(() => sortedDateData.value.map(item => item.date))
+const hasDays = computed(() => !overviewLoading.value && trendCategories.value.length > 0)
 const dateRange = computed(() => {
-  if (!sortedDateData.value.length) {
-    return { start: '-', end: '-' }
-  }
-  return {
-    start: formatDate(sortedDateData.value[0]?.date),
-    end: formatDate(sortedDateData.value.at(-1)?.date),
-  }
+  const days = trendCategories.value
+  return days.length ? `${days[0]}\n至 ${days[days.length - 1]}` : '暂无有效日期'
 })
 
-const trendCategories = computed(() => sortedDateData.value.map(item => formatDate(item.date)))
-const trendBars = computed<MrrBarSeries[]>(() => [{
+// ECharts 用 '-' 留空。两个序列分别汇总，任一天缺测时不以零替代或缩小分母。
+function chartCount(value: unknown) {
+  return isObservedCount(value) ? value : '-'
+}
+
+function summarizeDays(counts: (number | '-')[]) {
+  if (!counts.length) { return }
+  let total = 0
+  let peak = -1
+  let peakDay = ''
+  for (const [index, count] of counts.entries()) {
+    if (count === '-') { return }
+    total += count
+    // 按日期排序后，并列峰值取最早一天。
+    if (count > peak) {
+      peak = count
+      peakDay = trendCategories.value[index]
+    }
+  }
+  return { peakDay, average: Number.isSafeInteger(total) ? Math.round(total / counts.length) : undefined }
+}
+
+const pageCounts = computed(() => sortedDateData.value.map(item => chartCount(item.totalPages ?? item.pages)))
+const recordCounts = computed(() => sortedDateData.value.map(item => chartCount(item.recordCount)))
+const pageSummary = computed(() => summarizeDays(pageCounts.value))
+const recordSummary = computed(() => summarizeDays(recordCounts.value))
+const trendBars = computed<MrrBarSeries<number | '-'>[]>(() => [{
   name: '扫描页数',
-  data: sortedDateData.value.map(item => Number(item.totalPages ?? item.pages ?? 0)),
+  data: pageCounts.value,
 }])
-// 逐日数据不做平滑：样条在相邻两天骤降时会画出低于 0 或高于实际值的弧线，看起来像真实波动。
+// 逐日数据不做平滑，避免曲线超出相邻两日实际值。
 const trendLines = computed<MrrLineSeries[]>(() => [{
   name: '扫描记录数',
-  data: sortedDateData.value.map(item => Number(item.recordCount ?? 0)),
+  data: recordCounts.value,
   smooth: false,
 }])
 
-const trendRecordTotal = computed(() => sortedDateData.value.reduce(
-  (total, item) => total + Number(item.recordCount ?? 0),
-  0,
-))
-const trendPageTotal = computed(() => sortedDateData.value.reduce(
-  (total, item) => total + Number(item.totalPages ?? item.pages ?? 0),
-  0,
-))
-const averageDailyPages = computed(() => sortedDateData.value.length
-  ? Math.round(trendPageTotal.value / sortedDateData.value.length)
-  : 0)
-const averageDailyRecords = computed(() => sortedDateData.value.length
-  ? Math.round(trendRecordTotal.value / sortedDateData.value.length)
-  : 0)
-/* 峰值日按页数取，日期并列时取更早的一天，避免同值在不同刷新之间来回跳。 */
-const peakPageDay = computed(() => {
-  let peak: DateStatItem | undefined
-  let peakPages = -1
-  for (const item of sortedDateData.value) {
-    const pages = Number(item.totalPages ?? item.pages ?? 0)
-    if (pages > peakPages) {
-      peak = item
-      peakPages = pages
+function loadOverview() {
+  return overview.run(({ signal }) => {
+    overviewError.value = ''
+    return Promise.all([getStatisticsSummary(signal), getStatisticsDateSummary(signal)])
+  }, ([summaryRes, dateRes]) => {
+    const summary = summaryRes.data
+    if (!summary || typeof summary !== 'object' || Array.isArray(summary) || !Array.isArray(dateRes.data)) {
+      throw new TypeError('未取得有效统计概览')
     }
-  }
-  return peak ? { date: formatDate(peak.date), pages: peakPages } : undefined
-})
-function formatDate(dateStr?: string) {
-  if (!dateStr) {
-    return '无日期'
-  }
-  return dateStr.replace(/\//g, '-')
-}
-
-async function loadOverview() {
-  if (!isCurrentPage()) { return }
-  overviewRequest?.abort()
-  overviewRequest = new AbortController()
-  const { signal } = overviewRequest
-  const current = () => isCurrentPage() && !signal.aborted
-  overviewError.value = ''
-  overviewLoading.value = true
-  try {
-    const [summaryRes, dateRes] = await Promise.all([
-      getStatisticsSummary(signal),
-      getStatisticsDateSummary(signal),
-    ])
-    if (!current()) { return }
-    summaryData.value = summaryRes.data ?? { byType: [], total: {} }
-    dateSummaryData.value = Array.isArray(dateRes.data) ? dateRes.data : []
-  }
-  catch (error: unknown) {
-    if (current()) {
+    summaryData.value = summary
+    dateSummaryData.value = dateRes.data
+  }, {
+    onError(error) {
       const message = error instanceof Error ? error.message : '未知错误'
       overviewError.value = `加载统计概览失败：${message}`
-    }
-  }
-  finally {
-    if (current()) { overviewLoading.value = false }
-  }
+    },
+  })
 }
 
-function invalidateRequests() {
-  overviewRequest?.abort()
-  overviewLoading.value = false
-  overviewError.value = ''
+async function retryOverview() {
+  await loadOverview()
+  await nextTick()
+  if (!canRead.value || overviewLoading.value) { return }
+  focusRetryResult(trendCard.value?.$el, trendFailure.value)
 }
 
 watch(canRead, (allowed) => {
   if (allowed) { void loadOverview(); return }
-  invalidateRequests()
+  overview.cancel()
+  overviewError.value = ''
   summaryData.value = { total: {}, byType: [] }
   dateSummaryData.value = []
 }, { flush: 'sync' })
-onBeforeUnmount(() => { disposed = true; invalidateRequests() })
 onMounted(loadOverview)
 </script>
 
 <template>
   <MrrPageShell class="statistics-page">
     <MrrPageHeader
-      class="mrr-workspace-header"
       title="病案扫描统计"
       description="汇总病案扫描规模，查看每日扫描页数和记录数变化。"
     >
-      <template #actions>
+      <template #workspace>
         <MrrWorkspaceSwitch workspace="scan" current="/statistics" />
       </template>
     </MrrPageHeader>
 
-    <section v-if="hasMetricActivity" class="mrr-metric-grid mrr-metric-grid--mobile-compact" aria-label="核心统计指标">
+    <section v-if="hasMetricActivity" class="mrr-metric-grid mrr-metric-grid--four mrr-metric-grid--mobile-compact" aria-label="核心统计指标">
       <MrrMetricCard
         label="总记录数"
         icon="i-lucide:layout-grid"
-        :value="formatNumber(summaryData.total?.totalRecords ?? 0)"
+        :value="formatObservedCount(summaryData.total?.totalRecords)"
       />
       <MrrMetricCard
         label="总扫描页数"
         icon="i-lucide:ticket"
-        :value="formatNumber(summaryData.total?.totalPages ?? 0)"
+        :value="formatObservedCount(summaryData.total?.totalPages)"
       />
       <MrrMetricCard
         label="扫描病案数"
         icon="i-lucide:file-text"
-        :value="formatNumber(summaryData.uniqueBAHCount ?? 0)"
+        :value="formatObservedCount(summaryData.uniqueBAHCount)"
       />
       <MrrMetricCard
         label="统计时间范围"
         class="statistics-range-metric"
         icon="i-lucide:chart-no-axes-combined"
         compact-value
-        :value="`${dateRange.start}\n至 ${dateRange.end}`"
+        :value="dateRange"
       />
     </section>
 
-    <AppError v-if="overviewError" :message="overviewError" @retry="loadOverview" />
+    <AppError v-if="overviewError" ref="trendFailure" :message="overviewError" @retry="retryOverview" />
     <MrrChartCard
       v-else
+      ref="trendCard"
+      class="mrr-focus-surface"
+      role="region"
+      aria-label="扫描趋势"
+      tabindex="-1"
       title="扫描趋势"
-      description="柱形展示扫描页数，折线展示扫描记录数；默认展示最近 90 个有数据的统计日，可在图表内滚动鼠标滚轮调整时间范围"
+      description="柱形展示扫描页数，折线展示扫描记录数。默认展示最近 90 个统计日，滚轮可调整范围。统计日仅含有效日期，缺少计数时对应均值或峰值显示为未知。"
       :loading="overviewLoading"
       :empty="!sortedDateData.length"
       empty-description="暂无扫描趋势数据"
     >
-      <template #actions>
+      <template v-if="hasDays" #actions>
         <el-tag size="small" type="success">
           共 {{ sortedDateData.length }} 个统计日
         </el-tag>
       </template>
-      <template #summary>
+      <template v-if="hasDays" #summary>
         <!--
           摘要只放顶部指标卡没有的信息：顶部是全库总量（总记录数 / 总扫描页数），
           这里按逐日数据给均值与峰值。两者口径不同（逐日数据不含无日期记录），
@@ -223,15 +215,15 @@ onMounted(loadOverview)
         <div class="mrr-stat-strip mrr-stat-strip--3" aria-label="已返回统计日的均值与峰值">
           <div class="mrr-stat-tile">
             <span class="mrr-stat-tile__label">统计日均页数</span>
-            <strong class="mrr-stat-tile__value">{{ formatNumber(averageDailyPages) }}</strong>
+            <strong class="mrr-stat-tile__value">{{ formatObservedCount(pageSummary?.average) }}</strong>
           </div>
           <div class="mrr-stat-tile">
             <span class="mrr-stat-tile__label">统计日均记录数</span>
-            <strong class="mrr-stat-tile__value">{{ formatNumber(averageDailyRecords) }}</strong>
+            <strong class="mrr-stat-tile__value">{{ formatObservedCount(recordSummary?.average) }}</strong>
           </div>
           <div class="mrr-stat-tile">
             <span class="mrr-stat-tile__label">页数峰值日</span>
-            <strong class="mrr-stat-tile__value mrr-stat-tile__value--text">{{ peakPageDay ? peakPageDay.date : '—' }}</strong>
+            <strong class="mrr-stat-tile__value mrr-stat-tile__value--text">{{ pageSummary?.peakDay ?? '未知' }}</strong>
           </div>
         </div>
       </template>

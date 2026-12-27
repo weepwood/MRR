@@ -15,9 +15,6 @@ const props = withDefaults(defineProps<{
 type BodyPadding = 'none' | 'compact' | 'normal'
 
 const slots = useSlots()
-const hasHeader = computed(() => Boolean(
-  props.title || props.description || props.icon || slots.header || slots.actions,
-))
 </script>
 
 <template>
@@ -26,7 +23,7 @@ const hasHeader = computed(() => Boolean(
     class="mrr-section-card"
     :class="`mrr-section-card--padding-${props.bodyPadding}`"
   >
-    <template v-if="hasHeader" #header>
+    <template v-if="props.title || props.description || props.icon || slots.header || slots.actions" #header>
       <slot name="header">
         <div class="mrr-section-card__header">
           <div class="mrr-section-card__heading">

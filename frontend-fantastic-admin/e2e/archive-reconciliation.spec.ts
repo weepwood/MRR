@@ -142,3 +142,28 @@ test('患者住院对账区分关联候选、身份不足与重复来源且拒�
   await expect(pane.getByText('主数据对账访问权限不足')).toBeVisible()
   await expect(candidate).toHaveCount(0)
 })
+
+test('对账来源在窄屏内完整显示，键盘可选中最后一项', async ({ page }) => {
+  await page.goto('/data-relations')
+  await page.getByRole('tab', { name: '主数据对账', exact: true }).click()
+  const sources = page.getByRole('radiogroup', { name: '对账来源' })
+  await expect(sources.getByRole('radio')).toHaveCount(4)
+  await expect(page.getByText('本页 50 条', { exact: false })).toBeVisible()
+  for (const width of [390, 320, 760, 1100]) {
+    await page.setViewportSize({ width, height: 844 })
+    await expect.poll(() => sources.evaluate((root) => {
+      const panel = root.closest('.el-card__body')!
+      const labels = Array.from(root.querySelectorAll('.el-segmented__item-label'))
+      return panel.scrollWidth <= panel.clientWidth + 1 && labels.length === 4 && labels.every((label) => {
+        const box = label.getBoundingClientRect()
+        const track = root.getBoundingClientRect()
+        return label.scrollWidth <= label.clientWidth + 1 && label.scrollHeight <= label.clientHeight + 1
+          && box.left >= track.left && box.right <= track.right
+      })
+    })).toBe(true)
+  }
+  await page.setViewportSize({ width: 320, height: 844 })
+  await sources.getByRole('radio', { name: '病案主档' }).press('ArrowLeft')
+  await expect(sources.getByRole('radio', { name: '患者住院来源' })).toBeChecked()
+  await expect(page.getByText(/同一病案目标最多一条患者住院记录/)).toBeVisible()
+})

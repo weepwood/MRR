@@ -17,8 +17,10 @@ async function openGallery(page: Page, theme = 'light') {
 
 test('目录支持搜索、分类、无匹配恢复与重置', async ({ page }) => {
   await openGallery(page)
-  await expect(page.getByRole('main', { name: '组件预览' }).locator('article')).toHaveCount(examples.length)
-  const preview = page.getByRole('main', { name: '组件预览' })
+  await expect(page.getByRole('main')).toHaveCount(1)
+  await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveCount(1)
+  await expect(page.getByRole('main').getByRole('region', { name: '组件预览' }).locator('article')).toHaveCount(examples.length)
+  const preview = page.getByRole('region', { name: '组件预览' })
   const resultStatus = preview.locator(':scope > [role="status"]')
   await expect.poll(() => preview.evaluate((el) => {
     const firstExample = el.querySelector('article')!
@@ -26,14 +28,14 @@ test('目录支持搜索、分类、无匹配恢复与重置', async ({ page }) 
   }), { timeout: 5_000 }).toBeLessThanOrEqual(1)
   await page.getByRole('button', { name: /表单与选择/ }).click()
   await expect(page.getByRole('heading', { name: '输入与筛选', exact: true })).toBeVisible()
-  await expect(page.getByRole('main', { name: '组件预览' }).locator('article')).toHaveCount(2)
+  await expect(page.getByRole('region', { name: '组件预览' }).locator('article')).toHaveCount(2)
   await expect(resultStatus).toHaveText('显示 2 组示例')
   await page.getByLabel('查找组件', { exact: true }).fill('ElInput')
-  await expect(page.getByRole('main', { name: '组件预览' }).locator('article')).toHaveCount(1)
+  await expect(page.getByRole('region', { name: '组件预览' }).locator('article')).toHaveCount(1)
   await page.getByLabel('查找组件', { exact: true }).fill('不存在的组件')
   await expect(page.getByText('没有匹配的组件，试试其他名称或分类。')).toBeVisible()
   await page.getByRole('button', { name: '显示全部组件' }).click()
-  await expect(page.getByRole('main', { name: '组件预览' }).locator('article')).toHaveCount(examples.length)
+  await expect(page.getByRole('region', { name: '组件预览' }).locator('article')).toHaveCount(examples.length)
 })
 
 test('按钮间距统一，状态选择器紧凑并共用分段控件', async ({ page }) => {
@@ -224,8 +226,15 @@ test('动效示例：刷新期间保留结果并标记忙碌，结束后换成�
 for (const theme of ['light', 'dark'] as const) {
   test(`${theme} 主题目录、字段与浮层在宽窄屏可用`, async ({ page }) => {
     await openGallery(page, theme)
+    const trace = page.getByRole('textbox', { name: '演示追踪编号' })
+    const compact = page.getByRole('button', { name: '触发紧凑示例操作' })
+    await expect(trace).toHaveJSProperty('readOnly', true)
     for (const width of [1920, 1440, 1366, 768, 375]) {
       await page.setViewportSize({ width, height: 900 })
+      const bounds = await trace.evaluate(el => el.closest('.el-input__wrapper')!.getBoundingClientRect().toJSON())
+      const button = await compact.evaluate(el => el.getBoundingClientRect().toJSON())
+      expect(button.right).toBeLessThanOrEqual(bounds.right)
+      expect(Math.abs(button.top + button.height / 2 - bounds.top - bounds.height / 2)).toBeLessThanOrEqual(1)
       await expect(page.getByRole('heading', { name: 'UI 组件', exact: true })).toBeVisible()
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     }
@@ -309,7 +318,8 @@ test('专用滚动区域随内容增减更新遮罩，保留原生水平滚动�
   await expect(first).toHaveValue('0')
   await expect(last).toHaveValue('5')
   const compact = page.getByRole('button', { name: '触发紧凑示例操作' })
-  await compact.focus()
+  await page.getByRole('textbox', { name: '演示追踪编号' }).press('Tab')
+  await expect(compact).toBeFocused()
   await compact.press('Enter')
   await expect(page.getByText(/已触发紧凑操作 1 次/)).toBeVisible()
 })

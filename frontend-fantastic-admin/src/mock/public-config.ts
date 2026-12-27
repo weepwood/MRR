@@ -17,7 +17,10 @@ export default defineFakeRoute([
   {
     url: '/api/v1/public/config/client-environment',
     // No actual server behind Pages. Do not return a fabricated client IP or online backend.
-    response: () => demoError(503, '演示不提供真实后端或客户端地址探测'),
+    response: () => ({
+      ...demoError(503, '演示不提供真实后端或客户端地址探测'),
+      meta: { reasonCode: 'DEMO_UNAVAILABLE' },
+    }),
   },
   {
     url: '/api/v1/public/config/documentation',

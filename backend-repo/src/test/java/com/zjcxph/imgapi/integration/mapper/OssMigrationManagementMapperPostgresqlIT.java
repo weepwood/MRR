@@ -44,9 +44,19 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
 
     @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
 
+    private void prepareRecoveryTables() {
+        // Discard earlier fixtures' dead rows before testing deliberate NOWAIT conflicts.
+        // VACUUM must run outside the test transaction, before writing any new fixture.
+        var maintenance = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        maintenance.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_NOT_SUPPORTED);
+        maintenance.executeWithoutResult(ignored -> jdbcTemplate.execute(
+                "VACUUM (ANALYZE) app.migration_job, app.migration_archive_record, app.mr_scan"));
+    }
+
     @Test
     @org.springframework.transaction.annotation.Transactional(propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     void maintenanceConflictRollsBackAndExclusiveRecoveryUpdatesBothDomains()throws Exception{
+        prepareRecoveryTables();
         int id=jdbcTemplate.queryForObject("""
             INSERT INTO app.mr_scan(bah,sjh,brxh,filename,folder,uploadflag,source_type,source_ref)
             VALUES ('8765453','12345678','8765453','synthetic.jpg','synthetic',1,'LOCAL','synthetic.jpg') RETURNING id
@@ -92,6 +102,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
     @Test
     @org.springframework.transaction.annotation.Transactional(propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     void durableExecutionFenceSurvivesSessionDeathAndRequiresExplicitRecovery(){
+        prepareRecoveryTables();
         var one=new com.zjcxph.imgapi.service.impl.MigrationExecutionFence(jdbcTemplate.getDataSource());
         var two=new com.zjcxph.imgapi.service.impl.MigrationExecutionFence(jdbcTemplate.getDataSource());
         var recovery=new com.zjcxph.imgapi.service.impl.MigrationMaintenanceRecovery(jdbcTemplate,migrationJobs,scanMapper,transactionManager);
@@ -142,7 +153,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
             var source=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.impl.MigrationSourceResolver.class);
             var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(
                 org.mockito.Mockito.mock(com.zjcxph.imgapi.service.OssService.class),scanMapper,migrationLogs,jobs,source,Runnable::run,
-                org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence());
+                org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence(), transactionManager);
             org.springframework.test.util.ReflectionTestUtils.invokeMethod(service,"runMigrationJob",id);
             var current=migrationJobs.findById(id);
             assertThat(current.getStatus()).isEqualTo("cancelling");
@@ -162,7 +173,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
             var source=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.impl.MigrationSourceResolver.class);
             var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(
                 org.mockito.Mockito.mock(com.zjcxph.imgapi.service.OssService.class),scanMapper,migrationLogs,migrationJobs,source,Runnable::run,
-                org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence());
+                org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence(), transactionManager);
             org.springframework.test.util.ReflectionTestUtils.invokeMethod(service,"runMigrationJob",id);
             var current=migrationJobs.findById(id);
             assertThat(current.getStatus()).isEqualTo("cancelled");
@@ -193,7 +204,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
                 if("ack-loss".equals(scenario)) throw new org.springframework.dao.DataAccessResourceFailureException("synthetic terminal acknowledgement lost");
                 return changed;
             }).when(jobs).complete(org.mockito.ArgumentMatchers.eq(id),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyLong(),org.mockito.ArgumentMatchers.anyLong(),org.mockito.ArgumentMatchers.anyLong(),org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.nullable(String.class),org.mockito.ArgumentMatchers.any());
-            var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(org.mockito.Mockito.mock(com.zjcxph.imgapi.service.OssService.class),scans,migrationLogs,jobs,org.mockito.Mockito.mock(com.zjcxph.imgapi.service.impl.MigrationSourceResolver.class),Runnable::run,org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence());
+            var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(org.mockito.Mockito.mock(com.zjcxph.imgapi.service.OssService.class),scans,migrationLogs,jobs,org.mockito.Mockito.mock(com.zjcxph.imgapi.service.impl.MigrationSourceResolver.class),Runnable::run,org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence(), transactionManager);
             org.springframework.test.util.ReflectionTestUtils.invokeMethod(service,"runMigrationJob",id);
             var current=migrationJobs.findById(id);
             String expected=switch(scenario){case "cancel"->"cancelled";case "interrupt"->"interrupted";default->"completed";};
@@ -223,7 +234,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
                 throw new org.springframework.dao.DataAccessResourceFailureException("synthetic initial claim acknowledgement unknown");
             }).when(jobs).markRunning(org.mockito.ArgumentMatchers.eq(id),org.mockito.ArgumentMatchers.any());
             var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(oss,scans,migrationLogs,jobs,source,Runnable::run,
-                org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence());
+                org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence(), transactionManager);
             org.springframework.test.util.ReflectionTestUtils.invokeMethod(service,"runMigrationJob",id);
             var current=migrationJobs.findById(id);
             assertThat(current.getStatus()).isEqualTo(committed?"running":"pending");
@@ -258,7 +269,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
             var second=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(
                 org.mockito.Mockito.mock(com.zjcxph.imgapi.service.OssService.class),scanMapper,migrationLogs,migrationJobs,
                 org.mockito.Mockito.mock(com.zjcxph.imgapi.service.impl.MigrationSourceResolver.class),Runnable::run,
-                org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence());
+                org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence(), transactionManager);
             second.recoverInterruptedMigrationState();
             assertThat(jdbcTemplate.queryForObject("SELECT migration_claim_id FROM app.mr_scan WHERE id=?",String.class,id)).isEqualTo("live-worker");
             assertThat(migrationJobs.findById(job).getStatus()).isEqualTo("running");
@@ -340,7 +351,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
         org.mockito.Mockito.when(oss.uploadMeasured(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString()))
             .thenAnswer(call->{java.nio.file.Files.copy(source,object);throw new RuntimeException("synthetic connection acknowledgement lost");});
         var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(oss,scanMapper,migrationLogs,migrationJobs,
-            resolver,Runnable::run,org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence());
+            resolver,Runnable::run,org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence(), transactionManager);
         try{
             assertThat(service.uploadSingleScan(id).getStatus()).isEqualTo("retry_wait");
             assertThat(scanMapper.findById(id).getOssUrl()).isNull();
@@ -383,7 +394,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
                     return com.zjcxph.imgapi.service.OssService.PutOutcome.WRITTEN;
                 });
         var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(oss,scanMapper,migrationLogs,migrationJobs,
-                resolver,Runnable::run,org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence());
+                resolver,Runnable::run,org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence(), transactionManager);
         try{
             var result=service.uploadSingleScan(id);
             assertThat(result.getStatus()).isEqualTo("failed");
@@ -567,7 +578,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
         org.mockito.Mockito.when(oss.calculateMd5(file.toString())).thenReturn("0123456789abcdef0123456789abcdef");
         org.mockito.Mockito.when(oss.getFileSize(file.toString())).thenReturn(3L);
         var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(oss,scanMapper,migrationLogs,migrationJobs,source,Runnable::run,
-            org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence());
+            org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence(), transactionManager);
         var request=new com.zjcxph.imgapi.dto.req.MigrationJobRequest();
         request.setMode("batch");request.setMigrationUnit("archive");request.setLimit(2);
         request.setMinSjh("09999");request.setMaxSjh("100000");
@@ -615,7 +626,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
             return com.zjcxph.imgapi.service.OssService.PutOutcome.WRITTEN;
         });
         var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(oss,scanMapper,migrationLogs,migrationJobs,source,Runnable::run,
-            org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence());
+            org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence(), transactionManager);
         var request=new com.zjcxph.imgapi.dto.req.MigrationJobRequest();
         request.setMode("batch");request.setMigrationUnit("archive");request.setLimit(1);
         request.setMinSjh("500000");request.setMaxSjh("500001");
@@ -667,7 +678,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
             return com.zjcxph.imgapi.service.OssService.PutOutcome.WRITTEN;
         });
         var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(oss,scanMapper,migrationLogs,migrationJobs,source,Runnable::run,
-            org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence());
+            org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence(), transactionManager);
         var request=new com.zjcxph.imgapi.dto.req.MigrationJobRequest();
         request.setMode("auto");request.setMigrationUnit("archive");
         var paused=migrationJobs.findById(service.createMigrationJob(request).getId());
@@ -730,7 +741,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
         org.mockito.Mockito.when(oss.uploadMeasured(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString()))
             .thenThrow(new RuntimeException("opaque upload failure",cause));
         var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(oss,scanMapper,migrationLogs,migrationJobs,source,Runnable::run,
-            org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence());
+            org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence(), transactionManager);
         var request=new com.zjcxph.imgapi.dto.req.MigrationJobRequest();request.setMode("auto");request.setMigrationUnit("archive");
         var paused=migrationJobs.findById(service.createMigrationJob(request).getId());
         assertThat(paused.getStatus()).isEqualTo("paused");
@@ -782,7 +793,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
             return com.zjcxph.imgapi.service.OssService.PutOutcome.WRITTEN;
         });
         var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(oss,scanMapper,migrationLogs,migrationJobs,source,Runnable::run,
-            org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence());
+            org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence(), transactionManager);
         org.springframework.test.util.ReflectionTestUtils.setField(service,"automaticMaxImagesPerSecond",5);
         var request=new com.zjcxph.imgapi.dto.req.MigrationJobRequest();request.setMode("auto");request.setMigrationUnit("archive");
         var result=migrationJobs.findById(service.createMigrationJob(request).getId());
@@ -820,6 +831,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
 
     @Test
     void explicitOfflineRecoveryPreservesAutomaticJobAndReconcilesAlreadyWrittenObject() throws Exception {
+        prepareRecoveryTables();
         long archive=archiveFixture("930000","776000");
         int first=archiveScan(archive,"930000","776000","already.jpg","synthetic-completed");
         int second=archiveScan(archive,"930000","776000","uncertain.jpg",null);
@@ -846,7 +858,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
         org.mockito.Mockito.when(source.describe(org.mockito.ArgumentMatchers.any())).thenReturn("synthetic");
         org.mockito.Mockito.when(oss.doesObjectExist(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         org.mockito.Mockito.when(oss.verifyUploadIntegrity(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
-        var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(oss,scanMapper,migrationLogs,migrationJobs,source,Runnable::run,org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence());
+        var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(oss,scanMapper,migrationLogs,migrationJobs,source,Runnable::run,org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), isolatedFence(), transactionManager);
         var result=service.resumeMigrationJob(id);
         assertThat(result.getStatus()).isEqualTo("completed");
         assertThat(result.getProcessedCount()).isEqualTo(1L);
@@ -866,9 +878,10 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings={"pause","stop","permission","lost"})
+    @org.junit.jupiter.params.provider.ValueSource(strings={"pause","stop","permission","lost","interrupt-reject"})
     @org.springframework.transaction.annotation.Transactional(propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     void parallelWaveDrainsBeforeTerminalControlAndNeverCrossesArchive(String action)throws Exception{
+        prepareRecoveryTables();
         long high=archiveFixture("940001","777001"),low=archiveFixture("940000","777000");
         int first=archiveScan(high,"940001","777001","first.jpg",null);
         int second=archiveScan(high,"940001","777001","second.jpg",null);
@@ -931,8 +944,23 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
             return com.zjcxph.imgapi.service.OssService.PutOutcome.WRITTEN;
         });
         var fence=new com.zjcxph.imgapi.service.impl.MigrationExecutionFence(jdbcTemplate.getDataSource());
-        var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(oss,scanMapper,migrationLogs,migrationJobs,source,Runnable::run,
-            org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), fence);
+        boolean interruptAndReject = "interrupt-reject".equals(action);
+        var coordinator = new java.util.concurrent.atomic.AtomicReference<Thread>();
+        var interruptRestored = new java.util.concurrent.atomic.AtomicBoolean();
+        var workerJobs = migrationJobs;
+        if (interruptAndReject) {
+            workerJobs = org.mockito.Mockito.mock(com.zjcxph.imgapi.mapper.MigrationJobMapper.class,
+                    org.mockito.AdditionalAnswers.delegatesTo(migrationJobs));
+            org.mockito.Mockito.doReturn(0).when(workerJobs).updateAutoBook(
+                    org.mockito.ArgumentMatchers.argThat(progress -> progress.jobImages() > 0));
+        }
+        java.util.concurrent.Executor dispatcher = interruptAndReject ? task -> {
+            coordinator.set(Thread.currentThread());
+            try { task.run(); }
+            finally { interruptRestored.set(Thread.interrupted()); }
+        } : Runnable::run;
+        var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(oss,scanMapper,migrationLogs,workerJobs,source,dispatcher,
+            org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), fence, transactionManager);
         org.springframework.test.util.ReflectionTestUtils.setField(service,"capabilityProbe",probe);
         org.springframework.test.util.ReflectionTestUtils.setField(service,"automaticImageConcurrency",2);
         assertThat((Integer)org.springframework.test.util.ReflectionTestUtils.invokeMethod(service,"effectiveImageConcurrency")).isEqualTo(1);
@@ -979,6 +1007,15 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
                 assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM app.migration_execution_fence",Long.class)).isZero();
                 return;
             }
+            if (interruptAndReject) {
+                // 第二张仍在等待放行。让协调线程收到中断并重新等待排空，再释放工作线程。
+                Thread thread = coordinator.get();
+                org.awaitility.Awaitility.await().atMost(3, java.util.concurrent.TimeUnit.SECONDS)
+                        .until(() -> thread.getState() == Thread.State.WAITING);
+                thread.interrupt();
+                org.awaitility.Awaitility.await().atMost(3, java.util.concurrent.TimeUnit.SECONDS)
+                        .until(() -> !thread.isInterrupted() && thread.getState() == Thread.State.WAITING);
+            }
             if("pause".equals(action))service.pauseMigrationJob(jobId);
             if("stop".equals(action)){
                 assertThat(putEntered.await(5,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
@@ -997,6 +1034,19 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
             assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM app.migration_execution_fence",Long.class)).isZero();
             var settled=migrationJobs.findById(jobId);
             assertThat(settled.getStatus()).isEqualTo("stop".equals(action)?"cancelled":"paused");
+            if (interruptAndReject) {
+                assertThat(settled.getPauseReason()).isEqualTo("UNCERTAIN_WRITE");
+                assertThat(settled.getProcessedImages()).isZero();
+                assertThat(migrationJobs.latestBook(jobId).getProcessedImages()).isZero();
+                assertThat(scanMapper.findById(first).getOssUrl()).isNotBlank();
+                assertThat(scanMapper.findById(second).getOssUrl()).isNotBlank();
+                assertThat(scanMapper.findById(third).getOssUrl()).isNull();
+                assertThat(scanMapper.findById(lower).getOssUrl()).isNull();
+                org.mockito.Mockito.verify(workerJobs).updateAutoBook(
+                        org.mockito.ArgumentMatchers.argThat(progress -> progress.jobImages() == 2));
+                assertThat(interruptRestored.get()).isTrue();
+                return;
+            }
             assertThat(settled.getProcessedImages()).isEqualTo(2L);
             assertThat(settled.getObservedAttempts()).isEqualTo(2L);
             assertThat(settled.getSourceBytes()).isEqualTo(6L);

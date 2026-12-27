@@ -63,27 +63,27 @@ export const lightTheme = {
 export const darkTheme = {
   'color-scheme': 'dark',
   // shadcn
-  '--background': '222 28% 9%',
+  '--background': '218 22% 14%',
   '--foreground': '216 28% 95%',
-  '--card': '222 23% 12%',
+  '--card': '218 19% 18%',
   '--card-foreground': '216 28% 95%',
-  '--popover': '222 22% 14%',
+  '--popover': '217 18% 21%',
   '--popover-foreground': '0 0% 98%',
   // 暗色首帧同样使用品牌蓝。原值是 shadcn 默认的近白色：JS 接管前 FaButton 主按钮是白底黑字，
   // 而 Element Plus 主按钮是蓝底，两套按钮在暗色下首帧颜色完全不同。
   '--primary': '221.2 83.2% 53.3%',
   '--primary-foreground': '0 0% 100%',
-  '--secondary': '220 20% 18%',
+  '--secondary': '217 17% 23%',
   '--secondary-foreground': '0 0% 98%',
-  '--muted': '220 20% 18%',
-  '--muted-foreground': '215 16% 70%',
-  '--accent': '220 20% 18%',
+  '--muted': '217 17% 23%',
+  '--muted-foreground': '215 16% 75%',
+  '--accent': '217 17% 23%',
   '--accent-foreground': '0 0% 98%',
-  // 原 #7F1D1D 在暗色卡面上只有 1.7:1，注册/改密表单的错误提示几乎看不见；提亮到 5.7:1。
-  '--destructive': '0 80% 68%',
+  // 表单错误文字在卡面、浮层和次级底色上均保持至少 4.5:1。
+  '--destructive': '0 80% 74%',
   '--destructive-foreground': '222 28% 9%',
-  '--border': '218 18% 25%',
-  '--input': '218 18% 25%',
+  '--border': '217 15% 31%',
+  '--input': '217 15% 31%',
   '--ring': '221.2 83.2% 53.3%',
   // 主要区域
   '--g-main-area-bg': 'hsl(var(--background))',

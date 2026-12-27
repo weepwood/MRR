@@ -110,10 +110,7 @@ public class PatientController {
     ) {
         PaginationUtils.validatePageParams(page, size);
         size = Math.min(size, MAX_ANALYTICS_PAGE_SIZE);
-        List<Patient> records = patientAnalyticsService.findMissingIdCardRecords(page, size);
-        long total = page == 1 && records.size() < size ? records.size()
-                : patientAnalyticsService.countMissingIdCardRecords();
-        return Result.success(PageResult.of(records.stream().map(PatientResponse::from).toList(), total, page, size));
+        return Result.success(patientAnalyticsService.getMissingIdCardPage(page, size));
     }
 
     @Operation(summary = "分页查询同一患者对应多份病案的分组")
@@ -126,14 +123,7 @@ public class PatientController {
     ) {
         PaginationUtils.validatePageParams(page, size);
         size = Math.min(size, MAX_ANALYTICS_PAGE_SIZE);
-        List<PatientMultiRecordGroup> groups = patientAnalyticsService.findMultiRecordGroups(
-                page,
-                size,
-                includeSuspected
-        );
-        long total = page == 1 && groups.size() < size ? groups.size()
-                : patientAnalyticsService.countMultiRecordGroups(includeSuspected);
-        return Result.success(PageResult.of(groups, total, page, size));
+        return Result.success(patientAnalyticsService.getMultiRecordPage(page, size, includeSuspected));
     }
 
     @Operation(summary = "校验或导入患者 CSV/Excel 文件")

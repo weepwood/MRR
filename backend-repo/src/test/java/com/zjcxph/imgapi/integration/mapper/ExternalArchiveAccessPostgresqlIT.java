@@ -23,6 +23,64 @@ class ExternalArchiveAccessPostgresqlIT extends PostgresqlIntegrationTestSupport
     @Autowired com.zjcxph.imgapi.mapper.ScanMapper scans;
 
     @Test
+    void logoutRequiresConfirmedRevocationAndAllowsIdempotentRetry() throws Exception {
+        String token = java.util.UUID.randomUUID().toString();
+        String hash = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        String client = "synthetic-logout-confirm";
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        String cases = json.writeValueAsString(java.util.Map.of("version", 2, "cases", java.util.List.of(
+                new com.zjcxph.imgapi.dto.resp.ExternalArchiveCaseDTO("123456", "", null, null, null))));
+        var access = new com.zjcxph.imgapi.service.ExternalArchiveAccessService(
+                new com.zjcxph.imgapi.config.IntegrationProperties(),
+                org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ScanService.class), mapper, json);
+        var controller = new com.zjcxph.imgapi.controller.ExternalArchiveController(json, access,
+                org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ArchiveExportService.class),
+                org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ImageContentService.class));
+        var request = new org.springframework.mock.web.MockHttpServletRequest("POST", "/api/v1/external/archive/logout");
+        request.setCookies(new jakarta.servlet.http.Cookie(
+                com.zjcxph.imgapi.service.ExternalArchiveAccessService.SESSION_COOKIE_NAME, token));
+        request.setAttribute("requestId", "synthetic-logout-first");
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+        var previous = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                new org.springframework.web.context.request.ServletRequestAttributes(request));
+        try {
+            assertThat(mapper.insertSession(hash, client, "synthetic", false, cases,
+                    LocalDateTime.now().plusMinutes(2), "127.0.0.1")).isOne();
+            // MybatisTest rolls back the trigger and the synthetic rows with this test.
+            jdbc.execute("CREATE FUNCTION pg_temp.skip_logout() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$");
+            jdbc.execute("""
+                    CREATE TRIGGER skip_logout BEFORE UPDATE OF revoked_at ON app.mr_external_archive_session
+                    FOR EACH ROW WHEN (OLD.client_id = 'synthetic-logout-confirm')
+                    EXECUTE FUNCTION pg_temp.skip_logout()
+                    """);
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.logout(request, response))
+                    .isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class,
+                            failure -> assertThat(failure.getCode()).isEqualTo(503));
+            assertThat(mapper.findSession(hash)).isNotNull();
+            assertThat(response.getHeader("Set-Cookie")).isNull();
+            String audit = """
+                    SELECT result FROM app.mr_external_archive_access_log
+                    WHERE client_id=? AND action='SESSION_LOGOUT' AND request_id=?
+                    """;
+            assertThat(jdbc.queryForList(audit, String.class, client, "synthetic-logout-first"))
+                    .containsExactlyInAnyOrder("INTENT", "FAILED");
+            jdbc.execute("DROP TRIGGER skip_logout ON app.mr_external_archive_session");
+            request.setAttribute("requestId", "synthetic-logout-retry");
+            assertThat(controller.logout(request, response).getCode()).isEqualTo(200);
+            assertThat(mapper.findSession(hash)).isNull();
+            assertThat(response.getHeader("Set-Cookie")).contains("Max-Age=0");
+            assertThat(controller.logout(request, new org.springframework.mock.web.MockHttpServletResponse())
+                    .getCode()).isEqualTo(200);
+            assertThat(jdbc.queryForList(audit, String.class, client, "synthetic-logout-retry"))
+                    .containsExactlyInAnyOrder("INTENT", "SUCCESS");
+        } finally {
+            org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(previous);
+        }
+    }
+
+    @Test
     @org.springframework.transaction.annotation.Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     void actualReassignedScanCannotOpenAnotherArchivesLocalFile() throws Exception {
         var root=java.nio.file.Files.createTempDirectory("mrr-external-scope-");

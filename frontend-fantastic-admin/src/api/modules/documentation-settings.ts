@@ -44,13 +44,11 @@ export function normalizeDocumentationSettings(
 
 /** 帮助中心只读取后端白名单后的三个文档入口。 */
 export async function getPublicDocumentationSettings(): Promise<DocumentationSettings> {
-  try {
-    const response = await getRequest<Record<string, string>>('/api/v1/public/config/documentation', {
-      skipGlobalError: true,
-    })
-    return normalizeDocumentationSettings(response.data)
+  const { data } = await getRequest<Record<string, string>>('/api/v1/public/config/documentation', {
+    skipGlobalError: true,
+  })
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('文档链接配置无效')
   }
-  catch {
-    return { ...DEFAULT_DOCUMENTATION_SETTINGS }
-  }
+  return normalizeDocumentationSettings(data)
 }

@@ -178,8 +178,10 @@ public class DeploymentReadinessService {
         checks.add(checkArchiveForeignKeys());
         checks.add(checkScanCodeKeyIndexes());
         checks.add(checkTemporaryDirectory());
-        checks.add(checkNginxSources());
-        checks.add(checkOss());
+        // 两种存储共用本轮的来源选择，防止探测期间切源造成双主或无主。
+        String preferredSource = imageUrlService.getEffectiveImageSource();
+        checks.add(checkNginxSources(preferredSource));
+        checks.add(checkOss(preferredSource));
         checks.add(checkBackupAge());
 
         boolean criticalFailure = checks.stream().anyMatch(check ->
@@ -238,14 +240,21 @@ public class DeploymentReadinessService {
     private Map<String, Object> checkArchiveForeignKeys() {
         try {
             List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
-                    SELECT conname, convalidated
-                    FROM pg_constraint
-                    WHERE conname IN (
-                        'fk_mr_statistics_archive',
-                        'fk_mr_scan_archive',
-                        'fk_archive_box_record_archive'
-                    )
-                    ORDER BY conname
+                    SELECT c.conname, c.convalidated
+                    FROM (VALUES
+                        ('fk_mr_statistics_archive', 'app.mr_statistics'::regclass),
+                        ('fk_mr_scan_archive', 'app.mr_scan'::regclass),
+                        ('fk_archive_box_record_archive', 'app.mr_archive_box_record'::regclass)
+                    ) AS expected(name, source_table)
+                    JOIN pg_catalog.pg_constraint c
+                      ON c.conrelid = expected.source_table AND c.conname = expected.name
+                    JOIN pg_catalog.pg_attribute src
+                      ON src.attrelid = c.conrelid AND src.attname = 'archive_id' AND c.conkey = ARRAY[src.attnum]
+                    JOIN pg_catalog.pg_attribute dst
+                      ON dst.attrelid = c.confrelid AND dst.attname = 'id' AND c.confkey = ARRAY[dst.attnum]
+                    WHERE c.contype = 'f' AND c.confrelid = 'app.mr_archive'::regclass
+                      AND c.confdeltype = 'n' -- ON DELETE SET NULL
+                    ORDER BY c.conname
                     """);
             long invalid = rows.stream().filter(row -> !Boolean.TRUE.equals(row.get("convalidated"))).count();
             boolean passed = rows.size() == 3 && invalid == 0;
@@ -254,7 +263,7 @@ public class DeploymentReadinessService {
                     "病案主数据外键",
                     passed,
                     "WARNING",
-                    passed ? "病案关联外键均已验证" : "仍有未建立或未验证的病案关联外键",
+                    passed ? "病案关联外键均已验证" : "仍有缺失、定义不符或未验证的病案关联外键",
                     Map.of("expected", 3, "found", rows.size(), "notValidated", invalid)
             );
         } catch (Exception exception) {
@@ -441,7 +450,7 @@ public class DeploymentReadinessService {
                 Map.of("state", accessible ? "AVAILABLE" : "UNAVAILABLE"));
     }
 
-    private Map<String, Object> checkNginxSources() {
+    private Map<String, Object> checkNginxSources(String preferredSource) {
         Map<String, String> configured = new LinkedHashMap<>();
         addSource(configured, "default", imageProperties.getServerUrlDefault());
         addSource(configured, "ba01", imageProperties.getServerUrlBa01());
@@ -449,7 +458,7 @@ public class DeploymentReadinessService {
         addSource(configured, "ba03", imageProperties.getServerUrlBa03());
         addSource(configured, "fallback", imageProperties.getUrl());
 
-        boolean localPreferred = "local".equalsIgnoreCase(imageUrlService.getEffectiveImageSource());
+        boolean localPreferred = "local".equalsIgnoreCase(preferredSource);
         // 仅网关能直接读取文件。配置过 HTTP 节点时仍执行原有节点探测，不能掩盖节点故障。
         if (configured.isEmpty() && localPreferred && imageUrlService.isGatewayDelivery()) {
             return checkLocalImageDirectory();
@@ -506,8 +515,8 @@ public class DeploymentReadinessService {
         );
     }
 
-    private Map<String, Object> checkOss() {
-        boolean ossPreferred = "oss".equalsIgnoreCase(imageUrlService.getEffectiveImageSource());
+    private Map<String, Object> checkOss(String preferredSource) {
+        boolean ossPreferred = "oss".equalsIgnoreCase(preferredSource);
         Future<Boolean> future;
         try {
             future = ossHealthExecutor.submit(

@@ -2,6 +2,9 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 import { trackResizeErrors } from './helpers/resize-errors'
+import { expectInputHints, settleGeometry } from './helpers/settled-geometry'
+import { openScenario } from './helpers/ui-matrix-scenarios'
+import { selectCases, uiPages } from './helpers/ui-page-catalog'
 
 test.beforeEach(async ({ page }) => { await isolateLocalVisualSettings(page) })
 
@@ -147,7 +150,7 @@ for (const path of ['/logs', '/statistics-detail']) {
   })
 }
 
-for (const viewport of [{ width: 375, height: 480 }, { width: 320, height: 550 }]) {
+for (const viewport of [{ width: 375, height: 480 }, { width: 320, height: 550 }, { width: 844, height: 390 }]) {
   test(`${viewport.width}×${viewport.height} 日期时间嵌套面板可见且能确认`, async ({ page }) => {
     await prepare(page, viewport.width)
     await page.setViewportSize(viewport)
@@ -155,22 +158,90 @@ for (const viewport of [{ width: 375, height: 480 }, { width: 320, height: 550 }
     const editor = page.locator('.el-date-editor')
     await editor.click()
     const popup = page.locator('.el-picker__popper:visible')
+    await expect(popup).toBeInViewport({ ratio: 0.99, timeout: 3000 })
     await popup.locator('.is-left td.available:not(.prev-month):not(.next-month)').nth(3).click()
     await popup.locator('.is-right td.available:not(.prev-month):not(.next-month)').nth(7).click()
-    const endTime = popup.locator('.el-date-range-picker__editors-wrap.is-right input').nth(1)
-    await endTime.click()
-    const timePanel = popup.locator('.el-time-panel:visible')
-    await expect(timePanel).toBeVisible()
-    await expect.poll(() => timePanel.evaluate((element) => {
-      const rect = element.getBoundingClientRect()
-      const parent = element.closest('.el-date-range-picker')!.getBoundingClientRect()
-      return rect.left >= parent.left - 1 && rect.right <= parent.right + 1 && rect.top >= -1 && rect.bottom <= innerHeight + 1
-    })).toBe(true)
-    await endTime.fill('13:45:30')
-    await timePanel.getByRole('button', { name: '确定', exact: true }).click()
-    await expect(timePanel).toBeHidden()
+    for (const [index, time] of ['09:15:07', '13:45:30'].entries()) {
+      const field = popup.locator('.el-date-range-picker__editors-wrap').nth(index).locator('input').nth(1)
+      await field.click()
+      const timePanel = popup.locator('.el-time-panel:visible')
+      await expect(timePanel).toBeVisible()
+      await expect.poll(() => timePanel.evaluate((element) => {
+        const rect = element.getBoundingClientRect()
+        const parent = element.closest('.el-date-range-picker')!.getBoundingClientRect()
+        return rect.left >= parent.left - 1 && rect.right <= parent.right + 1
+          && rect.top >= Math.max(-1, parent.top - 1) && rect.bottom <= Math.min(innerHeight + 1, parent.bottom + 1)
+      }), { timeout: 3000, message: `${index ? '结束' : '开始'}时间选择器应在日期面板内` }).toBe(true)
+      const confirm = timePanel.getByRole('button', { name: '确定', exact: true })
+      await expect(confirm).toBeInViewport({ ratio: 0.99 })
+      await field.fill(time)
+      await confirm.click()
+      await expect(timePanel).toBeHidden()
+    }
     await popup.locator('.el-picker-panel__footer').getByRole('button', { name: '确定', exact: true }).click()
     await expect(popup).toBeHidden()
+    await expect(editor.locator('.el-range-input').first()).toHaveValue(/09:15:07/)
     await expect(editor.locator('.el-range-input').nth(1)).toHaveValue(/13:45:30/)
+  })
+}
+
+test('320px 改密标题和新密码提示完整可读', async ({ page }) => {
+  await prepare(page, 320)
+  const [item] = selectCases(uiPages, 'password')
+  await openScenario(page, item, false)
+  const title = page.getByRole('heading', { name: '首次登录，请设置新密码', exact: true })
+  const field = page.getByPlaceholder('至少 6 位，建议使用更长的易记口令', { exact: true })
+  await expect(title).toBeVisible()
+  await expect(field).toBeVisible()
+  await settleGeometry(page.locator('main'))
+  const lines = await title.evaluate(el => Math.round(el.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(el).lineHeight)))
+  expect.soft(lines).toBe(1)
+  await expect(field).toHaveValue('')
+  await expectInputHints(field, 320)
+})
+
+test('组件目录在极窄屏保留分类全名和数量，切换后仍可读', async ({ page }) => {
+  await prepare(page, 320)
+  await page.goto('/ui-components')
+  const directory = page.getByRole('navigation', { name: '组件分类' })
+  const labels = directory.locator('.mrr-directory-nav-label')
+  await expect(labels).toHaveText(['全部组件', '基础与导航', '表单与选择', '数据与组合', '反馈与浮层', '设计令牌'])
+  await expect(directory.locator('.mrr-directory-nav-count')).toHaveText(['15', '4', '2', '4', '4', '1'])
+  const check = async () => {
+    await settleGeometry(directory)
+    const clipped = await labels.evaluateAll(items => items.filter((item) => {
+      const range = document.createRange()
+      range.selectNodeContents(item)
+      return range.getBoundingClientRect().width > item.getBoundingClientRect().width
+    }).map(item => item.textContent))
+    expect.soft(clipped).toEqual([])
+  }
+  await check()
+  const forms = directory.getByRole('button', { name: /表单与选择/ })
+  await forms.press('Enter')
+  await expect(forms).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('region', { name: '组件预览' }).locator('article')).toHaveCount(2)
+  await check()
+})
+
+for (const [path, hint] of [
+  ['/nginx-browser', '输入目录路径'],
+  ['/settings?section=ocr', '测试影像 ID'],
+]) {
+  test(`${path} 320px 下${hint}提示可读且操作未出界`, async ({ page }) => {
+    await prepare(page, 320)
+    await page.goto(path)
+    const field = page.getByPlaceholder(hint, { exact: true })
+    await expect(field).toBeVisible()
+    await expect(field).toHaveValue('')
+    const group = page.locator('.location-bar,.rule-toolbar').filter({ has: field })
+    await settleGeometry(group)
+    await expectInputHints(field, 320)
+    const rects = await group.locator('button:visible,input:visible').evaluateAll(nodes => nodes.map(el => el.getBoundingClientRect()))
+    expect(rects.length).toBeGreaterThanOrEqual(2)
+    for (const rect of rects) {
+      expect(rect.left).toBeGreaterThanOrEqual(0)
+      expect(rect.right).toBeLessThanOrEqual(320)
+    }
   })
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatDateTime, formatDurationSeconds, formatFileSize, formatNumber, isRedactedLogText } from '../display-format'
+import { formatDateTime, formatDurationSeconds, formatFileSize, formatNumber, formatObservedCount, isRedactedLogText } from '../display-format'
 
 describe('日志正文占位符识别', () => {
   it('识别后端历史占位符，避免被当成渲染失败', () => {
@@ -19,6 +19,13 @@ describe('日志正文占位符识别', () => {
 })
 
 describe('跨页面指标展示', () => {
+  it('登记计数只展示已返回的非负安全整数，缺测不能补零', () => {
+    expect(formatObservedCount(0)).toBe('0')
+    expect(formatObservedCount(1234567)).toBe('1,234,567')
+    for (const value of [NaN, Infinity, null, undefined, '0', -1, 1.2, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(formatObservedCount(value)).toBe('未知')
+    }
+  })
   it('区分零值、缺测及无效日期', () => {
     expect(formatDateTime('invalid-value')).toBe('—')
     expect(formatFileSize(0)).toBe('0 B')

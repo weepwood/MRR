@@ -3,7 +3,7 @@
 
 The tool exercises the complete server-to-server/browser hand-off:
 ticket request, one-time ticket exchange, context lookup, image lookup,
-optional image redirect/download, and logout. It uses only Python stdlib.
+optional image stream/download, and logout. It uses only Python stdlib.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import hmac
+import http.client
 import json
 import sys
 import time
@@ -49,7 +50,7 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
         "allowDownload": args.allow_download,
     }
     if args.id_card:
-        payload["idCard"] = args.id_card
+        raise ValueError("外部身份证选择器已停用，请提供明确病案范围")
     if len(args.bah) == 1:
         payload["bah"] = args.bah[0]
     elif args.bah:
@@ -60,8 +61,8 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
         payload["sjhs"] = args.sjh
     if args.archive:
         payload["archives"] = args.archive
-    if not any(key in payload for key in ("idCard", "bah", "sjh", "bahs", "sjhs", "archives")):
-        raise ValueError("至少提供一种访问条件：身份证、病案号、上架号或精确病案配对")
+    if not any(key in payload for key in ("bah", "sjh", "bahs", "sjhs", "archives")):
+        raise ValueError("至少提供一种访问条件：病案号、上架号或精确病案配对")
     return payload
 
 
@@ -93,33 +94,43 @@ def request_json(
         with opener.open(request, timeout=timeout) as response:
             status, raw, _ = read_response(response)
     except urllib.error.HTTPError as exc:
-        status, raw, _ = read_response(exc)
-    except urllib.error.URLError as exc:
-        raise RuntimeError(f"请求失败 {url}: {exc.reason}") from exc
+        with exc:
+            status, raw, _ = read_response(exc)
     try:
         data = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise RuntimeError(f"接口返回不是 JSON（HTTP {status}）: {raw[:200]!r}") from exc
+        if status >= 400:
+            return status, {}
+        raise RuntimeError(f"接口返回不是 JSON（HTTP {status}）") from exc
     if not isinstance(data, dict):
         raise RuntimeError(f"接口返回格式异常（HTTP {status}）")
     return status, data
 
 
-def require_success(step: str, status: int, data: dict[str, Any]) -> dict[str, Any]:
-    if status < 200 or status >= 300 or data.get("code") not in (None, 200):
-        raise RuntimeError(f"{step}失败: HTTP {status}, response={json.dumps(data, ensure_ascii=False)}")
-    return data.get("data") or {}
+def require_success(step: str, status: int, data: dict[str, Any]) -> Any:
+    if status < 200 or status >= 300 or data.get("code") != 200:
+        raise RuntimeError(f"{step}失败: HTTP {status}")
+    return data.get("data", {})
 
 
-def request_image_redirect(
-    opener: urllib.request.OpenerDirector, url: str, timeout: int
-) -> tuple[int, str | None]:
-    request = urllib.request.Request(url, method="GET")
-    try:
-        with opener.open(request, timeout=timeout) as response:
-            return response.status, response.headers.get("Location")
-    except urllib.error.HTTPError as exc:
-        return exc.code, exc.headers.get("Location")
+def logout(opener: urllib.request.OpenerDirector, url: str, timeout: int) -> None:
+    # This opener owns one isolated session. Never exchange the ticket again.
+    for attempt in range(2):
+        try:
+            status, payload = request_json(opener, url, method="POST", timeout=timeout)
+        except RuntimeError as exc:
+            raise RuntimeError("退出未确认") from exc
+        except (OSError, http.client.HTTPException) as exc:
+            if attempt:
+                raise RuntimeError("退出未确认") from exc
+        else:
+            if status == 200 and payload.get("code") == 200:
+                print_step("退出外部会话", status, "已确认")
+                return
+            failure = payload.get("code") if status == 200 else status
+            if attempt or failure not in (502, 503, 504):
+                raise RuntimeError(f"退出未确认（HTTP {status}）")
+        time.sleep(0.25)
 
 
 def download_archive(
@@ -134,17 +145,17 @@ def download_archive(
             try:
                 with zipfile.ZipFile(output) as archive:
                     if not archive.infolist():
-                        raise RuntimeError(f"下载的 ZIP 不包含任何影像文件: {output}")
+                        raise RuntimeError("下载的 ZIP 不包含任何影像文件")
             except zipfile.BadZipFile as exc:
-                raise RuntimeError(f"下载结果不是有效 ZIP: {output}") from exc
+                raise RuntimeError("下载结果不是有效 ZIP") from exc
             return response.status
     except urllib.error.HTTPError as exc:
-        detail = exc.read(200).decode("utf-8", errors="replace")
-        raise RuntimeError(f"下载失败: HTTP {exc.code}, {detail}") from exc
+        exc.close()
+        raise RuntimeError(f"下载失败: HTTP {exc.code}") from exc
     except urllib.error.URLError as exc:
-        raise RuntimeError(f"下载失败: {exc.reason}") from exc
+        raise RuntimeError("下载失败") from exc
     except OSError as exc:
-        raise RuntimeError(f"无法写入下载文件 {output}: {exc}") from exc
+        raise RuntimeError("无法写入下载文件") from exc
 
 
 def print_step(name: str, status: int, detail: str) -> None:
@@ -157,13 +168,13 @@ def main() -> int:
     parser.add_argument("--client-id", required=True, help="外部系统 client-id")
     parser.add_argument("--secret", required=True, help="外部系统 HMAC 密钥")
     parser.add_argument("--external-user-id", required=True, help="外部系统当前用户 ID")
-    parser.add_argument("--id-card", help="身份证号")
+    parser.add_argument("--id-card", help="历史参数，已停用")
     parser.add_argument("--bah", action="append", default=[], help="病案号，可重复")
     parser.add_argument("--sjh", action="append", default=[], help="上架号，可重复")
     parser.add_argument("--archive", action="append", type=parse_pair, default=[], metavar="BAH:SJH", help="精确病案配对，可重复")
     parser.add_argument("--allow-download", action="store_true", help="申请批量下载权限")
     parser.add_argument("--download", metavar="ZIP_PATH", help="下载首个档案 ZIP 到指定文件")
-    parser.add_argument("--image-id", type=int, help="指定要测试重定向的影像 ID；默认使用首个影像")
+    parser.add_argument("--image-id", type=int, help="指定要测试读取的影像 ID；默认使用首个影像")
     parser.add_argument("--timeout", type=int, default=30, help="每个请求超时秒数，默认 30")
     args = parser.parse_args()
 
@@ -185,8 +196,7 @@ def main() -> int:
         }
 
         cookie_jar = urllib.request.HTTPCookieProcessor()
-        opener = urllib.request.build_opener(cookie_jar)
-        no_redirect_opener = urllib.request.build_opener(cookie_jar, NoRedirectHandler())
+        opener = urllib.request.build_opener(cookie_jar, NoRedirectHandler())
         ticket_status, ticket_json = request_json(
             opener, api_url(args.base_url, TICKET_PATH), method="POST", body=body,
             headers=ticket_headers, timeout=args.timeout,
@@ -194,51 +204,65 @@ def main() -> int:
         ticket_data = require_success("申请票据", ticket_status, ticket_json)
         ticket = ticket_data.get("ticket")
         if not ticket:
-            raise RuntimeError(f"申请票据响应缺少 ticket: {ticket_data}")
-        print_step("申请一次性票据", ticket_status, f"archiveCount={ticket_data.get('archiveCount')}, expiresIn={ticket_data.get('expiresIn')}s")
+            raise RuntimeError("申请票据响应缺少 ticket")
+        print_step("申请一次性票据", ticket_status, "已签发")
 
-        session_status, session_json = request_json(
-            opener, api_url(args.base_url, SESSION_PATH), method="POST",
-            body=json.dumps({"ticket": ticket}, separators=(",", ":")).encode("utf-8"),
-            headers={"Content-Type": "application/json"}, timeout=args.timeout,
-        )
-        session_data = require_success("兑换会话", session_status, session_json)
-        print_step("兑换短期会话", session_status, f"clientId={session_data.get('clientId')}, allowDownload={session_data.get('allowDownload')}")
+        def has_session() -> bool:
+            return any(cookie.name == "MRR_ARCHIVE_SESSION" and cookie.value for cookie in cookie_jar.cookiejar)
 
-        context_status, context_json = request_json(opener, api_url(args.base_url, CONTEXT_PATH), timeout=args.timeout)
-        context_data = require_success("读取会话上下文", context_status, context_json)
-        cases = context_data.get("cases") or []
-        print_step("读取会话上下文", context_status, f"authorizedArchives={len(cases)}")
-        if not cases:
-            raise RuntimeError("会话未返回任何授权档案")
+        try:
+            session_status, session_json = request_json(
+                opener, api_url(args.base_url, SESSION_PATH), method="POST",
+                body=json.dumps({"ticket": ticket}, separators=(",", ":")).encode("utf-8"),
+                headers={"Content-Type": "application/json"}, timeout=args.timeout,
+            )
+            require_success("兑换会话", session_status, session_json)
+            if not has_session():
+                raise RuntimeError("未收到外部会话 Cookie")
+            print_step("兑换短期会话", session_status, "已兑换")
 
-        selected = cases[0]
-        bah, sjh = selected.get("bah", ""), selected.get("sjh", "")
-        query = urllib.parse.urlencode({key: value for key, value in (("bah", bah), ("sjh", sjh)) if value})
-        images_status, images_json = request_json(opener, api_url(args.base_url, f"{IMAGES_PATH}?{query}"), timeout=args.timeout)
-        images_data = require_success("读取档案影像", images_status, images_json)
-        print_step("读取档案影像", images_status, f"bah={bah}, sjh={sjh}, images={len(images_data) if isinstance(images_data, list) else 0}")
+            context_status, context_json = request_json(opener, api_url(args.base_url, CONTEXT_PATH), timeout=args.timeout)
+            context_data = require_success("读取会话上下文", context_status, context_json)
+            cases = context_data.get("cases") or []
+            print_step("读取会话上下文", context_status, f"authorizedArchives={len(cases)}")
+            if not cases:
+                raise RuntimeError("会话未返回任何授权档案")
 
-        image_id = args.image_id
-        if image_id is None and isinstance(images_data, list) and images_data:
-            image_id = images_data[0].get("id")
-        if image_id is not None:
-            redirect_status, location = request_image_redirect(no_redirect_opener, api_url(args.base_url, f"{IMAGE_PATH}/{image_id}"), args.timeout)
-            if redirect_status not in (301, 302, 303, 307, 308) or not location:
-                raise RuntimeError(f"读取影像重定向失败: HTTP {redirect_status}, location={location}")
-            print_step("读取影像地址", redirect_status, f"imageId={image_id}, location={location}")
+            selected = cases[0]
+            bah, sjh = selected.get("bah", ""), selected.get("sjh", "")
+            query = urllib.parse.urlencode({key: value for key, value in (("bah", bah), ("sjh", sjh)) if value})
+            images_status, images_json = request_json(opener, api_url(args.base_url, f"{IMAGES_PATH}?{query}"), timeout=args.timeout)
+            images_data = require_success("读取档案影像", images_status, images_json)
+            print_step("读取档案影像", images_status, f"images={len(images_data) if isinstance(images_data, list) else 0}")
 
-        if args.download:
-            download_query = urllib.parse.urlencode({key: value for key, value in (("bah", bah), ("sjh", sjh)) if value})
-            download_status = download_archive(opener, api_url(args.base_url, f"{DOWNLOAD_PATH}?{download_query}"), Path(args.download), args.timeout)
-            print_step("下载档案 ZIP", download_status, f"file={args.download}")
+            image_id = args.image_id
+            if image_id is None and isinstance(images_data, list) and images_data:
+                image_id = images_data[0].get("id")
+            if image_id is not None:
+                with opener.open(api_url(args.base_url, f"{IMAGE_PATH}/{int(image_id)}"), timeout=args.timeout) as response:
+                    media = response.headers.get_content_type()
+                    if response.status != 200 or not (media.startswith("image/") or media == "application/octet-stream"):
+                        raise RuntimeError("影像响应格式异常")
+                    received = 0
+                    while chunk := response.read(65536):
+                        received += len(chunk)
+                    if not received or (response.length is not None and response.length > 0):
+                        raise RuntimeError("未收到影像内容")
+                    print_step("读取影像", response.status, "已收到影像流")
 
-        logout_status, logout_json = request_json(opener, api_url(args.base_url, LOGOUT_PATH), method="POST", timeout=args.timeout)
-        require_success("退出会话", logout_status, logout_json)
-        print_step("退出外部会话", logout_status, "session revoked")
+            if args.download:
+                download_query = urllib.parse.urlencode({key: value for key, value in (("bah", bah), ("sjh", sjh)) if value})
+                download_status = download_archive(opener, api_url(args.base_url, f"{DOWNLOAD_PATH}?{download_query}"), Path(args.download), args.timeout)
+                print_step("下载档案 ZIP", download_status, "已下载")
+        finally:
+            if has_session():
+                logout(opener, api_url(args.base_url, LOGOUT_PATH), args.timeout)
         print("模拟访问完成")
         return 0
-    except (RuntimeError, ValueError) as exc:
+    except (OSError, http.client.HTTPException, ValueError, TypeError, AttributeError):
+        print("模拟访问失败，请核对连接和响应格式", file=sys.stderr)
+        return 1
+    except RuntimeError as exc:
         print(f"模拟访问失败: {exc}", file=sys.stderr)
         return 1
 

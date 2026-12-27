@@ -2,10 +2,10 @@
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrWorkspaceSwitch from '@/components/MrrWorkspaceSwitch/index.vue'
+import OssCapabilityDialog from '@/features/storage/OssCapabilityDialog.vue'
+import OssFileExplorer from '@/features/storage/OssFileExplorer.vue'
 import { useMenuStore } from '@/store/modules/menu'
 import { isAdminUser } from '@/utils/session'
-import OssFileExplorer from '@/views/oss-migration/components/OssFileExplorer.vue'
-import OssCapabilityDialog from './OssCapabilityDialog.vue'
 import OssCredentialDialog from './OssCredentialDialog.vue'
 
 defineOptions({ name: 'OssBrowserPage' })
@@ -17,7 +17,6 @@ const capabilityDialog = ref<InstanceType<typeof OssCapabilityDialog>>()
 <template>
   <MrrPageShell compact>
     <MrrPageHeader
-      class="mrr-workspace-header"
       title="OSS 文件浏览"
       description="浏览受管 Bucket 中的目录与对象。"
     >
@@ -26,7 +25,7 @@ const capabilityDialog = ref<InstanceType<typeof OssCapabilityDialog>>()
           只读
         </el-tag>
       </template>
-      <template v-if="menu.hasWorkspaceSwitch('/oss-browser')" #actions>
+      <template v-if="menu.hasWorkspaceSwitch('/oss-browser')" #workspace>
         <MrrWorkspaceSwitch workspace="storage" current="/oss-browser" />
       </template>
     </MrrPageHeader>

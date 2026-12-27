@@ -102,8 +102,8 @@ onUnmounted(() => {
 
       .menu-item-container {
         min-height: 56px;
-        padding: 8px 5px;
-        font-size: 11px;
+        padding: var(--mrr-space-2) 0;
+        font-size: var(--mrr-font-size-xs);
         font-weight: 550;
         line-height: 1.2;
         color: var(--text-secondary);
@@ -122,10 +122,6 @@ onUnmounted(() => {
           height: 19px;
           font-size: 19px;
           transform: none;
-        }
-
-        span {
-          font-size: 11px;
         }
       }
 

@@ -98,7 +98,7 @@ watch(() => menuStore.actived, (val, oldVal) => {
   width: var(--g-sub-sidebar-width);
   color: var(--text-primary);
   background: var(--mrr-navigation-bg-solid);
-  transition: background-color var(--mrr-motion-feedback) var(--mrr-ease-out), left var(--mrr-motion-move) var(--mrr-ease-out), width var(--mrr-motion-move) var(--mrr-ease-out);
+  transition: background-color var(--mrr-motion-feedback) var(--mrr-ease-out), left var(--mrr-motion-move) var(--mrr-ease-switch), width var(--mrr-motion-move) var(--mrr-ease-switch);
 
   &.is-collapse {
     width: var(--g-sub-sidebar-collapse-width);
@@ -326,7 +326,7 @@ watch(() => menuStore.actived, (val, oldVal) => {
 .sub-sidebar-x-end-enter-active,
 .sub-sidebar-y-start-enter-active,
 .sub-sidebar-y-end-enter-active {
-  transition: opacity var(--mrr-motion-move) var(--mrr-ease-out), transform var(--mrr-motion-move) var(--mrr-ease-out);
+  transition: opacity var(--mrr-motion-move) var(--mrr-ease-switch), transform var(--mrr-motion-move) var(--mrr-ease-switch);
 }
 
 .sub-sidebar-x-start-enter-from,

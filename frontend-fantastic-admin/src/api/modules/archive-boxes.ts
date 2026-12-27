@@ -53,8 +53,8 @@ export interface ArchiveBoxQuery {
   sortOrder?: 'asc' | 'desc'
 }
 
-export function getArchiveBoxRecords(params: ArchiveBoxQuery) {
-  return getRequest<PaginatedResult<ArchiveBoxRecord>>('/api/v1/archive-box-records', { params })
+export function getArchiveBoxRecords(params: ArchiveBoxQuery, signal?: AbortSignal) {
+  return getRequest<PaginatedResult<ArchiveBoxRecord>>('/api/v1/archive-box-records', { params, signal })
 }
 
 export function getArchiveBoxRecord(id: number) {
@@ -69,12 +69,12 @@ export function getArchiveBoxRecordsByBox(boxNo: string) {
   return getRequest<ArchiveBoxRecord[]>(`/api/v1/archive-box-records/box/${encodeURIComponent(boxNo)}`)
 }
 
-export function getArchiveBoxSummary() {
-  return getRequest<ArchiveBoxSummary>('/api/v1/archive-box-records/summary')
+export function getArchiveBoxSummary(signal?: AbortSignal) {
+  return getRequest<ArchiveBoxSummary>('/api/v1/archive-box-records/summary', { signal })
 }
 
-export function getArchiveBoxGroups(params: { page: number, size: number, keyword?: string }) {
-  return getRequest<PaginatedResult<ArchiveBoxGroup>>('/api/v1/archive-box-records/boxes', { params })
+export function getArchiveBoxGroups(params: { page: number, size: number, keyword?: string }, signal?: AbortSignal) {
+  return getRequest<PaginatedResult<ArchiveBoxGroup>>('/api/v1/archive-box-records/boxes', { params, signal })
 }
 
 export function createArchiveBoxRecord(payload: ArchiveBoxRecordPayload) {

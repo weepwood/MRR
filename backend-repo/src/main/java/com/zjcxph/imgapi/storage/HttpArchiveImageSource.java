@@ -55,12 +55,7 @@ public class HttpArchiveImageSource implements ArchiveImageSource {
             try {
                 HttpResponse<InputStream> response = client(image.getSourceNode(), node).send(
                         request.build(), TimedHttpBody.handler(orDefault(node.getReadTimeout(), Duration.ofSeconds(60))));
-                if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                    response.body().close();
-                    throw new SourceHttpStatusException("HTTP", response.statusCode());
-                }
-                return ImageReadStream.withLength(response.body(),
-                        ImageReadStream.httpLength(response.headers()));
+                return ImageReadStream.fromFullResponse("HTTP", response);
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
                 throw new IOException("HTTP 图片读取被中断", exception);
@@ -85,8 +80,8 @@ public class HttpArchiveImageSource implements ArchiveImageSource {
                 if (response.statusCode() == 502 || response.statusCode() == 503 || response.statusCode() == 504) {
                     throw new SourceHttpStatusException("HTTP", response.statusCode());
                 }
-                if (response.statusCode() < 200 || response.statusCode() >= 300) return -1L;
-                return response.headers().firstValueAsLong("Content-Length").orElse(-1L);
+                return ImageReadStream.isFullHttpResponse(response)
+                        ? ImageReadStream.httpLength(response.headers()) : -1L;
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
                 throw new IOException("HTTP 图片大小查询被中断", exception);

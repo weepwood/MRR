@@ -1,18 +1,11 @@
 <script setup lang="ts">
-import type { ArchiveSearchHistoryItem } from '../composables/useArchiveSearchHistory'
+import type { ArchiveSearchHistoryItem } from '@/features/archive/lookup/useArchiveSearchHistory'
 import { CircleCheck, CircleX, Clock3 as Clock, RefreshCw as Refresh, Settings } from 'lucide-vue-next'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
-import { useUserStore } from '@/store/modules/user'
-import { AUTH_STORAGE_KEYS } from '@/utils/auth-storage'
-import { isMotionEnabled } from '@/utils/motion-preference'
-import { hasPermission } from '@/utils/session'
-import {
-  archiveAccessMode,
-  isExternalArchiveAccessMode,
-} from '../access-mode'
+import { ARCHIVE_SEARCH_RULES } from '@/features/archive/lookup/archive-search-rules'
 import {
   ARCHIVE_SEARCH_HISTORY_DISPLAY_LIMIT,
   ARCHIVE_SEARCH_HISTORY_STORAGE_KEY,
@@ -21,9 +14,16 @@ import {
   loadArchiveSearchHistory,
   readArchiveSearchHistory,
   toggleArchiveSearchHistoryFavorite,
-} from '../composables/useArchiveSearchHistory'
+} from '@/features/archive/lookup/useArchiveSearchHistory'
+import { useUserStore } from '@/store/modules/user'
+import {
+  archiveAccessMode,
+  isExternalArchiveAccessMode,
+} from '@/utils/archive-access-mode'
+import { AUTH_STORAGE_KEYS } from '@/utils/auth-storage'
+import { isMotionEnabled } from '@/utils/motion-preference'
+import { hasPermission } from '@/utils/session'
 import { openReadingSettings } from '../utils/reader-settings'
-import { ARCHIVE_SEARCH_RULES } from './archive-search-rules'
 
 defineOptions({ name: 'ArchiveHeader' })
 
@@ -52,6 +52,7 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
+  logout: []
   back: []
   refresh: []
   search: []
@@ -297,6 +298,9 @@ defineExpose({ openAllHistory })
         <span v-if="accessModeLabel" class="access-mode-label">{{ accessModeLabel }}</span>
       </div>
       <div class="heading-actions">
+        <el-button v-if="archiveAccessMode === 'external-ticket'" size="small" @click="emit('logout')">
+          退出调阅
+        </el-button>
         <el-button v-if="props.canRefresh" class="archive-heading-action" text size="small" :icon="Refresh" :loading="props.loading" aria-label="刷新" title="刷新病案" @click="emit('refresh')" />
         <template v-if="!externalAccess">
           <el-popover
@@ -713,7 +717,7 @@ defineExpose({ openAllHistory })
 }
 
 .history-filter-button.is-active {
-  color: var(--el-color-primary);
+  color: var(--mrr-tone-primary-ink);
   background: var(--el-bg-color);
   box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
 }
@@ -735,8 +739,7 @@ defineExpose({ openAllHistory })
 }
 
 .history-filter-button.is-active .history-filter-count {
-  color: var(--el-color-primary);
-  background: var(--el-color-primary-light-9);
+  background: var(--mrr-tone-primary-soft);
 }
 
 .history-status {
@@ -744,8 +747,8 @@ defineExpose({ openAllHistory })
   padding: 2px var(--mrr-space-2);
   font-size: 10px;
   font-weight: 600;
-  color: var(--el-color-danger);
-  background: var(--el-color-danger-light-9);
+  color: var(--mrr-tone-danger-ink);
+  background: var(--mrr-tone-danger-soft);
   border-radius: var(--mrr-radius-sm);
 }
 
@@ -979,7 +982,7 @@ defineExpose({ openAllHistory })
   padding: 2px var(--mrr-space-2);
   font-size: 12px;
   line-height: 1.4;
-  color: var(--el-color-primary-dark-2);
+  color: var(--mrr-tone-primary-ink);
   background: var(--el-color-primary-light-9);
   border: 1px solid var(--el-color-primary-light-5);
   border-radius: var(--mrr-radius-pill);

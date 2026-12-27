@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.integration.service;
 
+import com.zjcxph.imgapi.controller.DataExchangeController;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import com.zjcxph.imgapi.service.ArchiveBoxDataExchangeService;
 import com.zjcxph.imgapi.service.DataExchangeExportService;
@@ -7,6 +8,8 @@ import com.zjcxph.imgapi.service.PatientImportService;
 import com.zjcxph.imgapi.service.ScanDataExchangeService;
 import com.zjcxph.imgapi.service.StatisticsDataExchangeService;
 import com.zjcxph.imgapi.service.importer.TabularImportFileReader;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -20,12 +23,18 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.io.ByteArrayOutputStream;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @MybatisTest
 @Import({TabularImportFileReader.class, PatientImportService.class, com.zjcxph.imgapi.service.PatientService.class, StatisticsDataExchangeService.class,
@@ -57,6 +66,149 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
     void clearData() {
         jdbc.execute("truncate app.mr_patient, app.mr_scan, app.mr_archive_box_record, "
                 + "app.mr_statistics, app.mr_archive restart identity cascade");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void patientPanelCanDistinguishFileRejectionFromRowErrors(boolean dryRun) throws Exception {
+        var controller = new DataExchangeController(patients, statistics, boxes, scans, exports);
+        var mvc = MockMvcBuilders.standaloneSetup(controller).build();
+        String url = "/api/v1/data-exchange/patients/import";
+        try (var workbook = new XSSFWorkbook()) {
+            var row = sheetWithHeaders(workbook, PATIENT_HEADERS).createRow(1);
+            row.createCell(0).setCellValue(1_000_000_000_000_001d);
+            mvc.perform(multipart(url).file(xlsx(workbook)).param("dryRun", Boolean.toString(dryRun)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(400))
+                    .andExpect(jsonPath("$.message").value("第 2 行第 1 列长数字可能已丢失精度，请核对原始资料并重新录为文本"))
+                    .andExpect(jsonPath("$.data").doesNotExist());
+            assertThat(count("mr_patient")).isZero();
+
+            row.getCell(0).setCellValue("00000123");
+            row.createCell(3).setCellValue("2024-02-30");
+            mvc.perform(multipart(url).file(xlsx(workbook)).param("dryRun", Boolean.toString(dryRun)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.canImport").value(false))
+                    .andExpect(jsonPath("$.data.dryRun").value(dryRun))
+                    .andExpect(jsonPath("$.data.errors[0].rowNumber").value(2))
+                    .andExpect(jsonPath("$.data.errors[0].field").value("ruyuan"));
+            assertThat(count("mr_patient")).isZero();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void excelErrorInLastPatientStopsTheEntireImport(boolean dryRun) throws Exception {
+        try (var workbook = new XSSFWorkbook()) {
+            var sheet = sheetWithHeaders(workbook, PATIENT_HEADERS);
+            sheet.createRow(1).createCell(0).setCellValue("00000123");
+            var invalid = sheet.createRow(2);
+            invalid.createCell(0).setCellValue("00000124");
+            invalid.createCell(1).setCellFormula("123456/0");
+            var file = xlsx(workbook);
+
+            assertThatThrownBy(() -> patients.importPatients(file, dryRun))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("第 3 行第 2 列").hasMessageNotContaining("123456");
+            assertThat(count("mr_patient")).isZero();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void roundedFormulaCannotCreateADifferentPatientCode(boolean dryRun) throws Exception {
+        try (var workbook = new XSSFWorkbook()) {
+            var sheet = sheetWithHeaders(workbook, PATIENT_HEADERS);
+            sheet.createRow(1).createCell(0).setCellValue("00000123");
+            var code = sheet.createRow(2).createCell(0);
+            code.setCellFormula("1236/10");
+            var style = workbook.createCellStyle();
+            style.setDataFormat(workbook.createDataFormat().getFormat("00000000"));
+            code.setCellStyle(style);
+            var file = xlsx(workbook);
+
+            assertThatThrownBy(() -> patients.importPatients(file, dryRun))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("第 3 行第 1 列").hasMessageContaining("文本")
+                    .hasMessageNotContaining("1236").hasMessageNotContaining("00000124");
+            assertThat(count("mr_patient")).isZero();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void patientFormulasUseTheWorkbookCalendarAndReplayOnlyOnce(boolean date1904) throws Exception {
+        try (var workbook = new XSSFWorkbook()) {
+            workbook.getCTWorkbook().getWorkbookPr().setDate1904(date1904);
+            var row = sheetWithHeaders(workbook, PATIENT_HEADERS).createRow(1);
+            row.createCell(0).setCellValue("00000123");
+            row.createCell(1).setCellFormula("A2&\"-synthetic\"");
+            row.createCell(2).setCellValue("990000200001010001");
+            var style = workbook.createCellStyle();
+            style.setDataFormat(workbook.createDataFormat().getFormat("yyyy-mm-dd hh:mm:ss"));
+            var source = row.createCell(3);
+            source.setCellValue(LocalDateTime.of(2024, 2, 27, 0, 0));
+            source.setCellStyle(style);
+            var admission = row.createCell(4);
+            admission.setCellFormula("D2+1");
+            admission.setCellStyle(style);
+            workbook.getCreationHelper().createFormulaEvaluator().evaluateFormulaCell(admission);
+            source.setCellValue(LocalDateTime.of(2024, 2, 28, 0, 0));
+            var file = xlsx(workbook);
+
+            assertThat(patients.importPatients(file, true).canImport()).isTrue();
+            assertThat(count("mr_patient")).isZero();
+            assertThat(patients.importPatients(file, false).insertedRows()).isOne();
+            assertThat(patients.importPatients(file, false).duplicateRows()).isOne();
+            assertThat(jdbc.queryForMap("""
+                    select bah, name, idcard, to_char(ruyuan, 'YYYY-MM-DD') as ruyuan, admissiontime
+                    from app.mr_patient
+                    """)).containsEntry("bah", "00000123").containsEntry("name", "00000123-synthetic")
+                    .containsEntry("idcard", "990000200001010001").containsEntry("ruyuan", "2024-02-28")
+                    .containsEntry("admissiontime", "2024-02-29 00:00:00");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void displayRoundingCannotTurnFractionsIntoValidScanMetadata(boolean dryRun) throws Exception {
+        try (var workbook = new XSSFWorkbook()) {
+            var sheet = sheetWithHeaders(workbook, SCAN_HEADERS);
+            var row = sheet.createRow(1);
+            row.createCell(0).setCellValue("7000001");
+            row.createCell(1).setCellValue("10000001");
+            row.createCell(3).setCellValue("synthetic");
+            row.createCell(4).setCellValue("page.jpg");
+            var integerStyle = workbook.createCellStyle();
+            integerStyle.setDataFormat(workbook.createDataFormat().getFormat("0"));
+            row.createCell(5).setCellValue(1.6);
+            row.getCell(5).setCellStyle(integerStyle);
+            row.createCell(6).setCellFormula("21/2");
+            row.getCell(6).setCellStyle(integerStyle);
+
+            var result = scans.importScans(xlsx(workbook), dryRun);
+            assertThat(result.canImport()).isFalse();
+            assertThat(result.errors()).extracting("field").containsExactly("btype", "filesize");
+            assertThat(count("mr_scan")).isZero();
+            assertThat(count("mr_archive")).isZero();
+        }
+    }
+
+    private Sheet sheetWithHeaders(XSSFWorkbook workbook, String headers) {
+        var sheet = workbook.createSheet();
+        var header = sheet.createRow(0);
+        var columns = headers.strip().split(",");
+        for (int i = 0; i < columns.length; i++) {
+            header.createCell(i).setCellValue(columns[i]);
+        }
+        return sheet;
+    }
+
+    private MockMultipartFile xlsx(XSSFWorkbook workbook) throws Exception {
+        var output = new ByteArrayOutputStream();
+        workbook.write(output);
+        return new MockMultipartFile("file", "synthetic.xlsx", "application/octet-stream", output.toByteArray());
     }
 
     @Test

@@ -6,6 +6,7 @@
  * 登录页据此展示离线提示，不影响其他登录流程。
  */
 
+import { isDemoUnavailable } from '@/utils/demo-availability'
 import { getRequest } from '../index'
 
 export interface ClientEnvironmentPayload {
@@ -19,6 +20,8 @@ export interface ClientEnvironmentPayload {
 export interface ClientEnvironmentProbe {
   /** 后端是否可达 */
   reachable: boolean
+  /** Mock 明确不提供现场探测时，不应自动重试。 */
+  demoUnavailable?: boolean
   /** 本次探测耗时（毫秒），四舍五入到整数 */
   latencyMs: number
   payload?: ClientEnvironmentPayload
@@ -75,9 +78,11 @@ export async function getPublicClientEnvironment(): Promise<ClientEnvironmentPro
       payload: normalizeClientEnvironment(response.data),
     }
   }
-  catch {
+  catch (error) {
+    const payload = (error as { payload?: { code?: unknown } } | null)?.payload
     return {
       reachable: false,
+      demoUnavailable: payload?.code === 503 && isDemoUnavailable(payload),
       latencyMs: Math.round(nowMs() - startedAt),
     }
   }

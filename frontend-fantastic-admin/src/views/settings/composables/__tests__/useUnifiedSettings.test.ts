@@ -59,6 +59,36 @@ beforeEach(() => {
 afterEach(() => wrappers.splice(0).forEach(wrapper => wrapper.unmount()))
 
 describe('系统设置的可保存基线只来自服务器', () => {
+  it('读取器异常时继续禁止写回，重试成功后才允许保存', async () => {
+    const state = await setup(serverDown())
+    vi.mocked(loadEffectiveSystemSettings).mockRejectedValueOnce(new Error('synthetic'))
+    await state.handleReload()
+    expect(error).toHaveBeenCalledWith('系统设置读取失败，当前内容未更新，请稍后重新加载')
+    expect(state.loaded.value).toBe(false)
+    expect(await state.handleSave()).toBe(false)
+    expect(api.saveSystemSettings).not.toHaveBeenCalled()
+    vi.mocked(loadEffectiveSystemSettings).mockResolvedValueOnce(fromServer())
+    await state.handleReload()
+    expect(state.loaded.value).toBe(true)
+    expect(state.loadError.value).toBe('')
+  })
+
+  it.each([
+    [{ systemAdminEmail: 'invalid' }, '系统管理员邮箱格式不正确'],
+    [{ documentationUserGuideUrl: 'file:///invalid' }, '用户使用手册链接仅允许 HTTP(S) 地址或以 / 开头的站内路径'],
+    [{ archiveIpMaxChanges: 21 }, '每日 IP 切换次数必须是 0 到 20 之间的整数'],
+  ] as const)('校验失败时不确认、不写入，纠正后允许保存 %o', async (invalid, message) => {
+    const state = await setup(fromServer())
+    Object.assign(state.settings.value, invalid)
+    expect(await state.handleSave()).toBe(false)
+    expect(warning).toHaveBeenCalledWith(message)
+    expect(confirm).not.toHaveBeenCalled()
+    expect(api.saveSystemSettings).not.toHaveBeenCalled()
+    Object.assign(state.settings.value, serverSettings, { archiveIpMaxChanges: 20 })
+    expect(await state.handleSave()).toBe(true)
+    expect(api.saveSystemSettings).toHaveBeenCalledWith(expect.objectContaining({ archiveIpMaxChanges: '20' }))
+  })
+
   it('首次读取失败：不显示缓存值、不算修改、任何保存都不发请求', async () => {
     const state = await setup(serverDown())
 

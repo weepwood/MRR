@@ -34,6 +34,27 @@ public final class ImageReadStream extends FilterInputStream {
         }
     }
 
+    /** 图源 GET 与 HEAD 都未请求分段，不能把分片长度用于整图。 */
+    public static boolean isFullHttpResponse(java.net.http.HttpResponse<?> response) {
+        return response.statusCode() == 200 && response.headers().firstValue("Content-Range").isEmpty();
+    }
+
+    static ImageReadStream fromFullResponse(String source, java.net.http.HttpResponse<InputStream> response)
+            throws IOException {
+        if (!isFullHttpResponse(response)) {
+            IOException failure = response.statusCode() == 200
+                    ? new IOException("图片来源返回了未请求的分段")
+                    : new SourceHttpStatusException(source, response.statusCode());
+            try {
+                response.body().close();
+            } catch (IOException | RuntimeException closeFailure) {
+                failure.addSuppressed(closeFailure);
+            }
+            throw failure;
+        }
+        return withLength(response.body(), httpLength(response.headers()));
+    }
+
     static long httpLength(java.net.http.HttpHeaders headers) {
         try {
             return headers.firstValueAsLong("Content-Length").orElse(-1L);

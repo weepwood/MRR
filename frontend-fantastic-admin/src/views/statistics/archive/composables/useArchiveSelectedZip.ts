@@ -2,16 +2,16 @@ import type { Ref } from 'vue'
 import type { GalleryImage } from '../types'
 import { ElMessage } from 'element-plus'
 import { watch } from 'vue'
+import { archiveAccessMode } from '@/utils/archive-access-mode'
 import useAuth from '@/utils/composables/useAuth'
-import { archiveAccessMode } from '../access-mode'
-import { selectedExportIds } from '../utils/export-selection'
+import { exportSelectionKey, selectedExportIds } from '../utils/export-selection'
 import { useArchiveExportJob } from './useArchiveExportJob'
 
 /** 选中ZIP与整案ZIP分别持有任务，执行及下载仍使用同一任务机制。 */
 export function useArchiveSelectedZip(selection: Readonly<Ref<GalleryImage[]>>) {
   const task = useArchiveExportJob('ZIP')
   const { auth } = useAuth()
-  watch(() => JSON.stringify(selection.value.map(image => image.id)), () => {
+  watch(() => exportSelectionKey(selection.value), () => {
     // discard也推进创建中的代数，迟到响应不能重新出现为当前选择的任务。
     void task.discard()
   }, { flush: 'sync' })

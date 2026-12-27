@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { computed, defineComponent, h, inject } from 'vue'
 import { mrrDataTablePanelLoadingKey } from '../MrrDataTablePanel/context'
 import MrrDataTablePanel from '../MrrDataTablePanel/index.vue'
@@ -29,6 +29,34 @@ const LoadingProbe = defineComponent({
 })
 
 describe('mrrDataTablePanel 刷新反馈', () => {
+  it.each(['识别批次', ''])('异步显示和移除操作时同步更新表头，标题为「%s」', async (title) => {
+    const host = defineComponent({
+      components: { MrrDataTablePanel },
+      props: { ready: Boolean },
+      setup() { return { title } },
+      template: `
+        <MrrDataTablePanel :title="title">
+          <template v-if="ready" #actions><button>下一页</button></template>
+          <p>结果</p>
+        </MrrDataTablePanel>`,
+    })
+    const wrapper = mount(host, { global: { stubs } })
+    try {
+      const body = wrapper.get('p').element
+      expect(wrapper.find('button').exists()).toBe(false)
+      expect(wrapper.classes().includes('mrr-data-table-panel--headerless')).toBe(!title)
+      await wrapper.setProps({ ready: true })
+      expect(wrapper.get('button').text()).toBe('下一页')
+      expect(wrapper.classes()).not.toContain('mrr-data-table-panel--headerless')
+      await wrapper.setProps({ ready: false })
+      expect(wrapper.find('button').exists()).toBe(false)
+      expect(wrapper.find('.mrr-section-card__header').exists()).toBe(Boolean(title))
+      expect(wrapper.classes().includes('mrr-data-table-panel--headerless')).toBe(!title)
+      expect(wrapper.get('p').element).toBe(body)
+    }
+    finally { wrapper.unmount() }
+  })
+
   it('无可见标题的面板保留区域名称，并标记独立留白合同', () => {
     const wrapper = mount(MrrDataTablePanel, {
       props: { appearance: 'quiet' },
@@ -39,7 +67,7 @@ describe('mrrDataTablePanel 刷新反馈', () => {
     expect(wrapper.classes()).toContain('mrr-data-table-panel--headerless')
     expect(wrapper.attributes('aria-label')).toBe('用户列表')
     expect(wrapper.find('h2').exists()).toBe(false)
-    expect(wrapper.get('input').exists()).toBe(true)
+    expect(wrapper.get('input').attributes('aria-label')).toBe('关键词')
     expect(mountPanel().classes()).not.toContain('mrr-data-table-panel--headerless')
   })
 

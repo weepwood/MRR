@@ -85,6 +85,47 @@ test('操作失败时展示服务端错误信息而不是泛化文案', async ({
   await expect(page.getByText('OCR 服务中断（合成错误）')).toBeVisible({ timeout: 10_000 })
 })
 
+test('完整批次翻到末尾保留原表，空任务有反馈，返回批次后收起明细', async ({ page }) => {
+  const cursors: string[] = []
+  const rows = Array.from({ length: 20 }, (_, i) => ({
+    ...runningBatch,
+    id: `batch-${String(i + 1).padStart(2, '0')}`,
+    status: 'SUCCESS',
+  }))
+  await page.route('**/api/v1/ocr/batches**', async (route) => {
+    const url = new URL(route.request().url())
+    const jobs = url.pathname.endsWith('/jobs')
+    const cursor = url.searchParams.get('after') ?? ''
+    if (!jobs) { cursors.push(cursor) }
+    await route.fulfill({ json: reply(jobs || cursor ? [] : rows) })
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/ocr-batches')
+  const first = page.getByRole('row', { name: /batch-01/ })
+  const next = page.getByRole('button', { name: '下一页批次' })
+  await expect(first).toBeVisible()
+  await next.press('Enter')
+  await expect(page.getByRole('status').filter({ hasText: '已到最后一页' })).toBeVisible()
+  await expect(next).toBeDisabled()
+  await expect(page.getByRole('status').filter({ hasText: '已到最后一页' })).toBeFocused()
+  await expect(first).toBeVisible()
+  await expect(page.getByText('暂无批次记录，可在上方创建')).toHaveCount(0)
+  const actions = first.getByRole('button', { name: '更多操作' })
+  await actions.press('Enter')
+  await page.getByRole('menuitem', { name: '查看明细与审核' }).press('Enter')
+  const details = page.getByRole('region', { name: '批次任务与人工审核' })
+  await expect(details).toBeInViewport()
+  await expect(details.getByText('此批次暂无病案任务')).toBeVisible()
+  await expect(details.getByText('batch-01', { exact: true })).toBeVisible()
+  await expect(details.getByRole('combobox')).toHaveCount(0)
+  await page.setViewportSize({ width: 320, height: 760 })
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
+  await details.getByRole('button', { name: '返回批次列表' }).press('Enter')
+  await expect(details).toHaveCount(0)
+  await expect(actions).toBeFocused()
+  expect(cursors).toEqual(['', 'batch-20'])
+})
+
 test('批次首次加载、读取失败与空结果使用明确的独立反馈', async ({ page }) => {
   let release!: () => void
   const gate = new Promise<void>((resolve) => { release = resolve })

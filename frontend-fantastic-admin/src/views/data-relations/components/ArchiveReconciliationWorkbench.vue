@@ -382,6 +382,7 @@ onBeforeUnmount(reset)
 .reconciliation-body,
 .reconciliation-support {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mrr-space-3);
   min-width: 0;
 }
@@ -389,6 +390,19 @@ onBeforeUnmount(reset)
 .reconciliation-support {
   justify-items: start;
   min-height: 60px;
+}
+
+@media (max-width: 480px) {
+  .reconciliation-body > :deep(.el-segmented .el-segmented__item) {
+    padding: var(--mrr-space-1);
+    font-size: var(--mrr-font-size-sm);
+  }
+
+  .reconciliation-body > :deep(.el-segmented .el-segmented__item-label) {
+    line-height: 1.4;
+    text-wrap: balance;
+    white-space: normal;
+  }
 }
 
 .reconciliation-note {

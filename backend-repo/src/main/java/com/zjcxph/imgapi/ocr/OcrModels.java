@@ -5,7 +5,17 @@ import java.time.LocalDateTime;
 
 public final class OcrModels {
     private OcrModels() {}
-    public record Config(String profile, String fingerprint, int timeout, int maxOutput, double lowConfidence) {}
+    public record Config(String profile, String fingerprint, int timeout, int maxOutput, double lowConfidence) {
+        public boolean meetsThreshold(Double confidence) {
+            return confidence != null && lowConfidence >= 0 && lowConfidence <= 1
+                    && confidence >= lowConfidence && confidence <= 1;
+        }
+
+        // 复用识别文字和版本，不沿用较宽松的质量判断，也不提升既有的低质量结果。
+        public boolean confident(Fact fact) {
+            return "SUCCEEDED".equals(fact.getStatus()) && meetsThreshold(fact.getConfidence());
+        }
+    }
     public record Create(String idempotencyKey, Integer scanId) {}
     public record JobView(String id, Long archiveId, String status, int plannedCount, int processedCount,
                           int ocrSuccessCount, int failedCount, boolean cancelRequested) {
@@ -37,6 +47,13 @@ public final class OcrModels {
         private String resultVersion; private String modelChecksum; private String preprocessingVersion;
         private String ocrText; private String linesJson; private Double confidence; private String contentHash;
         private Integer imageWidth; private Integer imageHeight; private LocalDateTime processedAt;
+        public boolean matchesSource(Long archive, String version, String hash) {
+            return archive != null && archive.equals(archiveId)
+                    && version != null && !version.isBlank() && version.equals(resultVersion)
+                    && hash != null && !hash.isBlank() && hash.equals(contentHash)
+                    && ("SUCCEEDED".equals(status) || "LOW_CONFIDENCE".equals(status));
+        }
+
         public FactView view(boolean full) {
             return new FactView(scanId, archiveId, status, confidence, resultVersion, contentHash,
                     engineVersion, processedAt, full ? ocrText : null);

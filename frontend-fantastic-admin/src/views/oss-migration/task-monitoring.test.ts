@@ -67,9 +67,9 @@ async function setup() {
 beforeEach(() => {
   vi.clearAllMocks()
   pollingMode.real = false
-  vi.mocked(api.getMigrationReadiness).mockResolvedValue({ data: { activeJob: { id: 99, status: 'running' } } } as Awaited<ReturnType<typeof api.getMigrationReadiness>>)
+  vi.mocked(api.getMigrationReadiness).mockResolvedValue({ data: { ready: false, activeJob: { id: 99, status: 'running' } } } as Awaited<ReturnType<typeof api.getMigrationReadiness>>)
   vi.mocked(api.getMigrationJobs).mockResolvedValue(history(1) as Awaited<ReturnType<typeof api.getMigrationJobs>>)
-  vi.mocked(api.getMigrationStatistics).mockResolvedValue({ data: {} } as Awaited<ReturnType<typeof api.getMigrationStatistics>>)
+  vi.mocked(api.getMigrationStatistics).mockResolvedValue({ data: { totalCount: 0, migratedCount: 0, pendingCount: 0 } } as Awaited<ReturnType<typeof api.getMigrationStatistics>>)
   vi.mocked(api.getPendingFolders).mockResolvedValue({ data: [] } as Awaited<ReturnType<typeof api.getPendingFolders>>)
   vi.mocked(api.getPendingManagementRecords).mockResolvedValue({ data: { list: [] } } as Awaited<ReturnType<typeof api.getPendingManagementRecords>>)
   vi.mocked(api.getMigrationLogs).mockResolvedValue({ data: { list: [] } } as Awaited<ReturnType<typeof api.getMigrationLogs>>)
@@ -369,7 +369,7 @@ describe('oSS任务监控一致性', () => {
   ])('真实轮询缓存恢复：自动刷新$autoRefresh，中断历史$interrupted', async ({ autoRefresh, interrupted }) => {
     pollingMode.real = true
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
-    vi.mocked(api.getMigrationReadiness).mockResolvedValue({ data: {} } as Awaited<ReturnType<typeof api.getMigrationReadiness>>)
+    vi.mocked(api.getMigrationReadiness).mockResolvedValue({ data: { ready: false } } as Awaited<ReturnType<typeof api.getMigrationReadiness>>)
     const visible = ref(true)
     const parent = mount({ setup: () => () => h(KeepAlive, null, { default: () => visible.value ? h(Page) : h('div') }) }, { global: globalOptions })
     wrappers.push(parent)
@@ -406,7 +406,70 @@ it('旧预检不能将已停止中的同一任务改回运行中', async () => {
   vi.mocked(api.getMigrationReadiness).mockReturnValueOnce(result.promise)
   const pending = vm.loadReadiness()
   vm.currentJob = { id: 99, status: 'cancelling' }
-  result.resolve({ data: { activeJob: { id: 99, status: 'running' } } } as Awaited<ReturnType<typeof api.getMigrationReadiness>>)
+  result.resolve({ data: { ready: false, activeJob: { id: 99, status: 'running' } } } as Awaited<ReturnType<typeof api.getMigrationReadiness>>)
   await pending
   expect(vm.currentJob.status).toBe('cancelling')
+})
+
+it('整页刷新被替换后旧统计、文件夹及 finally 不影响新结果', async () => {
+  const { vm } = await setup()
+  const page = vm as State & { refreshAll: () => Promise<void>, stats: { totalCount: number }, folders: { folder: string }[], loading: { page: boolean } }
+  const old = deferred<Awaited<ReturnType<typeof api.getMigrationStatistics>>>()
+  const folders = deferred<Awaited<ReturnType<typeof api.getPendingFolders>>>()
+  vi.mocked(api.getMigrationStatistics).mockReturnValueOnce(old.promise).mockResolvedValueOnce({ data: { totalCount: 2, migratedCount: 0, pendingCount: 2 } } as Awaited<ReturnType<typeof api.getMigrationStatistics>>)
+  vi.mocked(api.getPendingFolders).mockReturnValueOnce(folders.promise).mockResolvedValueOnce({ data: [{ folder: 'new', cnt: 2 }] } as Awaited<ReturnType<typeof api.getPendingFolders>>)
+  const a = page.refreshAll()
+  await page.refreshAll()
+  expect(page.loading.page).toBe(false)
+  old.resolve({ data: { totalCount: 1, migratedCount: 0, pendingCount: 1 } } as Awaited<ReturnType<typeof api.getMigrationStatistics>>)
+  folders.resolve({ data: [{ folder: 'old', cnt: 1 }] } as Awaited<ReturnType<typeof api.getPendingFolders>>)
+  await a
+  expect(page.stats.totalCount).toBe(2)
+  expect(page.folders[0]?.folder).toBe('new')
+})
+
+it('日志失败清空旧选择，单独恢复不刷新任务、不自动重派写入', async () => {
+  const { vm } = await setup()
+  const page = vm as State & { logsFailed: boolean, selectedLogs: { scanId: number }[] }
+  page.selectedLogs = [{ scanId: 1 }]
+  page.logs = [{ scanId: 1 }]
+  vi.mocked(api.getMigrationLogs).mockRejectedValueOnce(new Error('synthetic'))
+  await page.loadLogs()
+  expect(page.logs).toEqual([])
+  expect(page.selectedLogs).toEqual([])
+  expect(page.logsFailed).toBe(true)
+  await page.loadLogs()
+  expect(page.logsFailed).toBe(false)
+  expect(api.getMigrationJobs).toHaveBeenCalledTimes(1)
+  expect(api.createMigrationJob).not.toHaveBeenCalled()
+  expect(api.retryMigrationScans).not.toHaveBeenCalled()
+})
+
+it('统计读取故障可单独恢复，保留独立的就绪度和历史页', async () => {
+  vi.mocked(api.getMigrationStatistics).mockRejectedValueOnce(new Error('synthetic'))
+  const { vm } = await setup()
+  const page = vm as State & { statsFailed: boolean, loadStats: () => Promise<void>, lastUpdatedAt?: Date }
+  expect(page.statsFailed).toBe(true)
+  expect(page.lastUpdatedAt).toBeUndefined()
+  expect(page.currentJob?.id).toBe(99)
+  await page.loadStats()
+  expect(page.statsFailed).toBe(false)
+  expect(api.getMigrationReadiness).toHaveBeenCalledTimes(1)
+  expect(api.getMigrationJobs).toHaveBeenCalledTimes(1)
+  expect(api.createMigrationJob).not.toHaveBeenCalled()
+})
+
+it('空统计和缺失就绪结论均不能计作成功，真实零值允许恢复', async () => {
+  vi.mocked(api.getMigrationStatistics).mockResolvedValueOnce({ data: {} } as Awaited<ReturnType<typeof api.getMigrationStatistics>>)
+  vi.mocked(api.getMigrationReadiness).mockResolvedValueOnce({ data: {} } as Awaited<ReturnType<typeof api.getMigrationReadiness>>)
+  const { vm } = await setup()
+  const page = vm as State & { statsFailed: boolean, readiness?: { ready: boolean }, lastUpdatedAt?: Date, loadStats: () => Promise<void> }
+  expect(page.lastUpdatedAt).toBeUndefined()
+  expect(page.statsFailed).toBe(true)
+  expect(page.readiness).toBeUndefined()
+  await page.loadStats()
+  expect(page.statsFailed).toBe(false)
+  await page.loadReadiness()
+  expect(page.readiness?.ready).toBe(false)
+  expect(api.createMigrationJob).not.toHaveBeenCalled()
 })

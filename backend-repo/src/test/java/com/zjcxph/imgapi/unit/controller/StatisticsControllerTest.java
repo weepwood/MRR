@@ -45,61 +45,90 @@ class StatisticsControllerTest {
     @Nested
     @DisplayName("getAllStatistics")
     class GetAllStatistics {
+        private final StatisticsMapper mapper = mock(StatisticsMapper.class);
+        private final StatisticsController pagedController = new StatisticsController(new StatisticsServiceImpl(mapper));
 
         @Test
         @DisplayName("page<1 抛异常")
         void invalidPage() {
-            assertThatThrownBy(() -> controller.getAllStatistics(0, 10, null, null, null, null, null, null, null, null))
+            assertThatThrownBy(() -> pagedController.getAllStatistics(0, 10, null, null, null, null, null, null, null, null))
                     .isInstanceOf(IllegalArgumentException.class);
         }
 
         @Test
         @DisplayName("空白参数规范化为null，sortBy默认date")
         void blankParamsAndDefaults() {
-            when(statisticsService.findWithConditionAndPagination(anyInt(), anyInt(), any(), any(), any(), any(), any(), any(), any(), any()))
+            when(mapper.findWithConditionAndPagination(anyInt(), anyInt(), any(), any(), any(), any(), any(), any(), any(), any()))
                     .thenReturn(List.of());
 
-            Result<PageResult<Statistics>> r = controller.getAllStatistics(1, 20, "  ", "", "  \t", null, null, null, "", "  ");
+            Result<PageResult<Statistics>> r = pagedController.getAllStatistics(1, 20, "  ", "", "  \t", null, null, null, "", "  ");
 
             assertThat(r.getData().getTotal()).isZero();
-            verify(statisticsService, never()).getTotalCountByCondition(any(), any(), any(), any(), any(), any());
+            verify(mapper, never()).getTotalCountByCondition(any(), any(), any(), any(), any(), any());
             assertThat(r.getCode()).isEqualTo(200);
-            verify(statisticsService).findWithConditionAndPagination(
-                    eq(1), eq(20), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq("date"), eq("desc"));
+            verify(mapper).findWithConditionAndPagination(
+                    eq(0), eq(20), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq("date"), eq("desc"));
         }
 
         @Test
         void partialDeepPageUsesOffsetAndReturnedRows() {
-            when(statisticsService.findWithConditionAndPagination(eq(501), eq(100), any(), any(), any(), any(), any(), any(), any(), any()))
+            when(mapper.findWithConditionAndPagination(eq(50000), eq(100), any(), any(), any(), any(), any(), any(), any(), any()))
                     .thenReturn(List.of(new Statistics(), new Statistics()));
-            var result = controller.getAllStatistics(501, 100, "synthetic", null, null, null, null, null, null, null).getData();
+            var result = pagedController.getAllStatistics(501, 100, "synthetic", null, null, null, null, null, null, null).getData();
             assertThat(result.getTotal()).isEqualTo(50002L);
             assertThat(result.getTotalPages()).isEqualTo(501);
-            verify(statisticsService, never()).getTotalCountByCondition(any(), any(), any(), any(), any(), any());
+            verify(mapper, never()).getTotalCountByCondition(any(), any(), any(), any(), any(), any());
         }
 
         @Test
         void fullAndOutOfRangePagesStillNeedExactFilteredCount() {
-            when(statisticsService.findWithConditionAndPagination(anyInt(), eq(1), any(), any(), any(), any(), any(), any(), any(), any()))
+            when(mapper.findWithConditionAndPagination(anyInt(), eq(1), any(), any(), any(), any(), any(), any(), any(), any()))
                     .thenReturn(List.of(new Statistics()), List.of());
-            when(statisticsService.getTotalCountByCondition("term", null, null, "T", null, null)).thenReturn(7L);
+            when(mapper.getTotalCountByCondition("term", null, null, "T", null, null)).thenReturn(7L);
             for (int page : new int[]{1, 9}) {
-                var result = controller.getAllStatistics(page, 1, " term ", null, null, "T", null, null, null, null);
+                var result = pagedController.getAllStatistics(page, 1, " term ", null, null, "T", null, null, null, null);
                 assertThat(result.getData().getTotal()).isEqualTo(7L);
             }
-            verify(statisticsService, org.mockito.Mockito.times(2)).getTotalCountByCondition("term", null, null, "T", null, null);
+            verify(mapper, org.mockito.Mockito.times(2)).getTotalCountByCondition("term", null, null, "T", null, null);
         }
 
         @Test
         @DisplayName("传递非空 bah 和 sjh")
         void nonEmptyBahAndSjh() {
-            when(statisticsService.findWithConditionAndPagination(anyInt(), anyInt(), any(), any(), any(), any(), any(), any(), any(), any()))
+            when(mapper.findWithConditionAndPagination(anyInt(), anyInt(), any(), any(), any(), any(), any(), any(), any(), any()))
                     .thenReturn(List.of());
 
-            controller.getAllStatistics(1, 20, null, "0078", "SJH001", null, null, null, null, null);
+            pagedController.getAllStatistics(1, 20, null, "0078", "SJH001", null, null, null, null, null);
 
-            verify(statisticsService).findWithConditionAndPagination(
-                    eq(1), eq(20), isNull(), eq("0078"), eq("SJH001"), isNull(), isNull(), isNull(), eq("date"), eq("desc"));
+            verify(mapper).findWithConditionAndPagination(
+                    eq(0), eq(20), isNull(), eq("78"), eq("SJH001"), isNull(), isNull(), isNull(), eq("date"), eq("desc"));
+        }
+    }
+
+    @Test
+    void statisticsQueryLogsKeepPagingButOmitSearchValues() {
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(StatisticsController.class);
+        var events = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        events.start();
+        logger.addAppender(events);
+        try {
+            var mapper = mock(StatisticsMapper.class);
+            var endpoint = new StatisticsController(new StatisticsServiceImpl(mapper));
+            String key = "synthetic-private";
+            var date = java.time.LocalDate.of(2031, 5, 9);
+            assertThat(endpoint.getAllStatistics(1, 20, key, key + "-bah", key + "-shelf", key + "-type",
+                    date.toString(), null, key + "-sort", key + "-order").getData().getList()).isEmpty();
+            assertThat(endpoint.getStatisticsByBah(key + "-bah").getCode()).isEqualTo(200);
+            assertThat(endpoint.getStatisticsByDate(date.toString()).getCode()).isEqualTo(200);
+            assertThat(endpoint.getDateStatisticsByCondition(date, date, key + "-type").getCode()).isEqualTo(200);
+            assertThat(events.list).anyMatch(event -> event.getFormattedMessage().contains("page=1, size=20"));
+            assertThat(events.list).allSatisfy(event -> {
+                assertThat(event.getFormattedMessage()).doesNotContain(key, date.toString());
+                assertThat(java.util.Arrays.toString(event.getArgumentArray())).doesNotContain(key, date.toString());
+            });
+        } finally {
+            logger.detachAppender(events);
+            events.stop();
         }
     }
 

@@ -2,7 +2,11 @@ package com.zjcxph.imgapi.unit.service;
 
 import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.service.DatabaseMonitorService;
+import com.zaxxer.hikari.HikariDataSource;
+import com.zaxxer.hikari.HikariPoolMXBean;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.PreparedStatementSetter;
@@ -24,6 +28,46 @@ import static org.mockito.Mockito.when;
 class DatabaseMonitorServiceTest {
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final DatabaseMonitorService service = new DatabaseMonitorService(jdbc, mock(DataSource.class));
+
+    @ParameterizedTest
+    @ValueSource(strings = {"notStarted", "unavailable", "partial", "closed"})
+    void incompletePoolMetricsAreUnavailableInsteadOfPartlyValid(String state) {
+        var dataSource = mock(HikariDataSource.class);
+        when(dataSource.getMaximumPoolSize()).thenReturn(12);
+        var pool = mock(HikariPoolMXBean.class);
+        if ("unavailable".equals(state)) {
+            when(dataSource.getHikariPoolMXBean()).thenThrow(new IllegalStateException("synthetic"));
+        } else if (!"notStarted".equals(state)) {
+            when(dataSource.getHikariPoolMXBean()).thenReturn(pool);
+            when(pool.getActiveConnections()).thenReturn(3);
+            if ("partial".equals(state)) {
+                when(pool.getIdleConnections()).thenThrow(new IllegalStateException("synthetic"));
+            } else {
+                when(dataSource.isClosed()).thenReturn(true);
+            }
+        }
+        var result = new DatabaseMonitorService(jdbc, dataSource).getOverview();
+        var metrics = (Map<?, ?>) result.get("hikari");
+        assertThat(metrics.get("available")).isEqualTo(false);
+        for (String key : List.of("active", "idle", "total", "pending")) {
+            assertThat(metrics.containsKey(key)).as(key).isFalse();
+        }
+    }
+
+    @Test
+    void completePoolSnapshotRetainsRealZeroValues() {
+        var dataSource = mock(HikariDataSource.class);
+        var pool = mock(HikariPoolMXBean.class);
+        when(dataSource.getHikariPoolMXBean()).thenReturn(pool);
+        when(dataSource.getMaximumPoolSize()).thenReturn(12);
+        when(dataSource.getMinimumIdle()).thenReturn(4);
+        when(pool.getIdleConnections()).thenReturn(4);
+        when(pool.getTotalConnections()).thenReturn(4);
+        assertThat(new DatabaseMonitorService(jdbc, dataSource).getOverview().get("hikari"))
+                .isEqualTo(Map.of("available", true, "active", 0, "idle", 4, "total", 4, "pending", 0,
+                        "maximum_pool_size", 12, "minimum_idle", 4));
+        assertThat(service.getOverview().get("hikari")).isEqualTo(Map.of("available", false));
+    }
 
     @Test
     void boundedProjectionNeverReturnsRawQueryText() throws Exception {

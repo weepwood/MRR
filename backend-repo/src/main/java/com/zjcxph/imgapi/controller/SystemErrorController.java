@@ -49,10 +49,7 @@ public class SystemErrorController {
     ) {
         PaginationUtils.validatePageParams(page, size);
         int safeSize = Math.min(size, MAX_PAGE_SIZE);
-        List<SystemErrorEvent> list = service.search(keyword, level, status, module, since, page, safeSize);
-        long total = service.count(keyword, level, status, module, since);
-        return Result.<PageResult<SystemErrorEvent>>success()
-                .data(PageResult.of(list, total, page, safeSize));
+        return Result.success(service.searchPage(keyword, level, status, module, since, page, safeSize));
     }
 
     @GetMapping("/overview")

@@ -8,6 +8,42 @@ vi.mock('@/api/modules/statistics', () => ({ getStatisticsSummary: summary }))
 vi.mock('@/api/modules/system', () => ({ getSystemHealth: vi.fn() }))
 
 describe('首页统计快照', () => {
+  it('隐藏时停止计时并取消在途统计，重新显示只恢复一个时钟且忽略迟到结果', async () => {
+    vi.useFakeTimers()
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    const timers = vi.getTimerCount()
+    const wrapper = mount({
+      setup: () => useDashboardData(() => 1, () => ['statistics']),
+      template: '<div />',
+    })
+    try {
+      let finish!: () => void
+      summary.mockImplementationOnce(() => new Promise((resolve) => {
+        finish = () => resolve({ data: { total: { totalRecords: 17 }, byType: [] } })
+      }))
+      const pending = wrapper.vm.refresh('statistics')
+      const signal = summary.mock.calls[0][0] as AbortSignal
+      hidden.mockReturnValue(true)
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(signal.aborted).toBe(true)
+      expect(vi.getTimerCount()).toBe(timers)
+      hidden.mockReturnValue(false)
+      document.dispatchEvent(new Event('visibilitychange'))
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(vi.getTimerCount()).toBe(timers + 1)
+      finish()
+      await pending
+      expect(wrapper.vm.states.statistics).toEqual({ status: 'idle' })
+      expect(summary).toHaveBeenCalledTimes(1)
+    }
+    finally {
+      wrapper.unmount()
+      hidden.mockRestore()
+      summary.mockReset()
+      vi.useRealTimers()
+    }
+  })
+
   it.each([401, 403])('临时故障保留上次快照，收到 %i 后清除并可重新读取', async (status) => {
     const epoch = ref(1)
     const wrapper = mount({

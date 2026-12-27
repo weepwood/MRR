@@ -279,8 +279,8 @@ body .el-segmented,
   --mrr-segmented-radius: var(--mrr-radius-lg);
   --mrr-segmented-inner-radius: max(0px, calc(var(--mrr-segmented-radius) - var(--mrr-segmented-inset) - var(--mrr-segmented-border-width, 0px)));
   --mrr-segmented-shadow: 0 0 0 0.5px var(--mrr-border), 0 1px 2px rgb(0 0 0 / 12%);
-  --mrr-segmented-motion: 380ms cubic-bezier(0.3, 1.25, 0.4, 1);
-  --mrr-segmented-color-motion: 200ms cubic-bezier(0.23, 1, 0.32, 1);
+  --mrr-segmented-motion: var(--mrr-motion-move) var(--mrr-ease-switch);
+  --mrr-segmented-color-motion: var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
 body .el-segmented {
@@ -334,6 +334,13 @@ body .el-segmented .el-segmented__item {
   font-weight: 500;
 }
 
+/* 320px 的卡片页头在三项切换时可能只差半个像素就触发省略号。 */
+@media (max-width: 360px) {
+  body .el-segmented[data-workspace-switch] .el-segmented__item {
+    padding-inline: var(--mrr-space-2);
+  }
+}
+
 body .el-segmented .el-segmented__item-label {
   transition: color var(--mrr-segmented-color-motion);
 }
@@ -372,10 +379,25 @@ body .el-segmented .el-segmented__item-selected.is-focus-visible::before {
   max-width: 100%;
   margin: 0;
   overflow: auto hidden;
-  scrollbar-width: none;
 }
 
-.mrr-segmented-tabs > .el-tabs__header .el-tabs__nav-wrap::-webkit-scrollbar { display: none; }
+.mrr-segmented-tabs > .el-tabs__header .el-tabs__nav-wrap::-webkit-scrollbar {
+  height: var(--mrr-space-2);
+}
+
+/* 只在尚有内容的一端提示横向滚动，滚到尽头时首尾选项保持完整。 */
+.mrr-segmented-tabs[data-mask-start="true"] > .el-tabs__header .el-tabs__nav-wrap {
+  --mrr-tab-fade-start: var(--mrr-space-3);
+}
+
+.mrr-segmented-tabs[data-mask-end="true"] > .el-tabs__header .el-tabs__nav-wrap {
+  --mrr-tab-fade-end: var(--mrr-space-3);
+}
+
+.mrr-segmented-tabs[data-mask-start="true"] > .el-tabs__header .el-tabs__nav-wrap,
+.mrr-segmented-tabs[data-mask-end="true"] > .el-tabs__header .el-tabs__nav-wrap {
+  mask-image: linear-gradient(to right, transparent, black var(--mrr-tab-fade-start, 0%), black calc(100% - var(--mrr-tab-fade-end, 0%)), transparent);
+}
 
 .mrr-segmented-tabs > .el-tabs__header .el-tabs__nav-scroll {
   width: max-content;
@@ -398,7 +420,7 @@ body .el-segmented .el-segmented__item-selected.is-focus-visible::before {
   align-items: center;
   width: max-content;
   min-width: 0;
-  max-width: 100%;
+  max-width: none;
   padding: var(--mrr-segmented-inset);
   background: var(--mrr-segmented-track);
   border-radius: var(--mrr-segmented-radius);
@@ -500,7 +522,7 @@ body .mrr-segmented-tabs > .el-tabs__header .el-tabs__item.is-active {
 
 /* Element Plus toggles panes with v-show; showing a pane replays this soft fade. */
 .mrr-segmented-tabs > .el-tabs__content > .el-tab-pane {
-  animation: mrr-segmented-pane-enter var(--mrr-motion-move) var(--mrr-ease-out) backwards;
+  animation: mrr-segmented-pane-enter var(--mrr-motion-move) var(--mrr-ease-switch) backwards;
 }
 
 @keyframes mrr-segmented-pane-enter {

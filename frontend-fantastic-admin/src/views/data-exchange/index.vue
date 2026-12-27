@@ -10,21 +10,22 @@ import type {
 } from '@/api/modules/data-exchange'
 import { ElMessage } from 'element-plus'
 import { Download } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, onDeactivated, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onDeactivated, reactive, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { exportDataExchangeCsv } from '@/api/modules/data-exchange'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
+import MrrFilterDateRange from '@/components/MrrFilterBar/FilterDateRange.vue'
 import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import MrrSegmentedTabs from '@/components/MrrSegmentedTabs/index.vue'
 import { useUserStore } from '@/store/modules/user'
-import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import { statusOptions } from '@/utils/archive-box-status'
 import useAuth from '@/utils/composables/useAuth'
 import { downloadBlob } from '@/utils/file-download'
 import DatasetImportPanel from './components/DatasetImportPanel.vue'
+import ExchangeFilterInput from './components/ExchangeFilterInput.vue'
 import VolumeReceipt from './components/VolumeReceipt.vue'
 import { readDatasetVolume, readScanVolume } from './scan-volume'
 
@@ -77,6 +78,8 @@ const archiveBoxFilters = reactive<ArchiveBoxExchangeFilters>({
   boxNo: '',
   status: '',
 })
+const afterIdInput = useId()
+const imageTypeInput = useId()
 const scanFilters = reactive<ScanExchangeFilters>({
   bah: '',
   sjh: '',
@@ -319,7 +322,7 @@ function today() {
         <div class="tab-content">
           <MrrSectionCard title="患者数据条件导出" description="导出字段与患者导入模板保持一致，可在本页面重新校验和导入。">
             <MrrFilterBar embedded :focus-ring="false">
-              <el-input v-model="patientFilters.keyword" class="mrr-filter-field--keyword" clearable aria-label="病案号 / 姓名 / 身份证号 / 科室" placeholder="病案号、姓名、证件号、科室、病区或床位" />
+              <ExchangeFilterInput v-model="patientFilters.keyword" label="病案号 / 姓名 / 身份证号 / 科室" search-placeholder="病案号/姓名/证件号/科室/病区/床位" />
               <template #actions>
                 <MrrFilterActionButton action="reset" @click="resetPatientFilters">
                   重置
@@ -346,7 +349,7 @@ function today() {
             dataset="patients"
             :active="activeTab === 'patients'"
             title="患者数据导入"
-            description="复用患者管理已经验证的两步导入服务；文件内和数据库内完全重复行会自动跳过。"
+            description="系统会跳过文件内完全重复的行，以及与数据库已有记录完全重复的行。"
             :fields="patientFields"
             max-file-size="单文件不超过 20 MB"
           />
@@ -364,28 +367,11 @@ function today() {
         <div class="tab-content">
           <MrrSectionCard title="统计数据条件导出">
             <MrrFilterBar embedded :focus-ring="false">
-              <el-input v-model="statisticsFilters.bah" class="mrr-filter-field--code" clearable aria-label="病案号">
-                <template #prefix>
-                  <span class="mrr-filter-prefix" aria-hidden="true">病案号</span>
-                </template>
-              </el-input>
-              <el-input v-model="statisticsFilters.sjh" class="mrr-filter-field--code" clearable aria-label="上架号">
-                <template #prefix>
-                  <span class="mrr-filter-prefix" aria-hidden="true">上架号</span>
-                </template>
-              </el-input>
-              <el-input v-model="statisticsFilters.type" clearable aria-label="病案类型" placeholder="病案类型" />
-              <el-input v-model="statisticsFilters.keyword" class="mrr-filter-field--keyword" clearable aria-label="患者、科室、设备或负责人" placeholder="患者、科室、设备或负责人" />
-              <el-date-picker
-                v-model="statisticsDateRange" class="mrr-filter-field--range"
-                aria-label="日期范围"
-                type="daterange"
-                :popper-options="rangePickerPopperOptions"
-                value-format="YYYY-MM-DD"
-                range-separator="至"
-                start-placeholder="开始日期"
-                end-placeholder="结束日期"
-              />
+              <ExchangeFilterInput v-model="statisticsFilters.bah" label="病案号" />
+              <ExchangeFilterInput v-model="statisticsFilters.sjh" label="上架号" />
+              <ExchangeFilterInput v-model="statisticsFilters.type" label="病案类型" />
+              <ExchangeFilterInput v-model="statisticsFilters.keyword" label="患者、科室、设备或负责人" search-placeholder="患者、科室、设备或负责人" />
+              <MrrFilterDateRange v-model="statisticsDateRange" label="日期" />
               <template #actions>
                 <MrrFilterActionButton action="reset" @click="resetStatisticsFilters">
                   重置
@@ -428,33 +414,12 @@ function today() {
               </MrrInfoTip>
             </template>
             <MrrFilterBar embedded :focus-ring="false">
-              <el-input v-model="archiveFilters.bah" class="mrr-filter-field--code" clearable aria-label="病案号">
-                <template #prefix>
-                  <span class="mrr-filter-prefix" aria-hidden="true">病案号</span>
-                </template>
-              </el-input>
-              <el-input v-model="archiveFilters.sjh" class="mrr-filter-field--code" clearable aria-label="上架号">
-                <template #prefix>
-                  <span class="mrr-filter-prefix" aria-hidden="true">上架号</span>
-                </template>
-              </el-input>
-              <el-input v-model="archiveFilters.patientId" class="mrr-filter-field--code" clearable aria-label="患者 ID">
-                <template #prefix>
-                  <span class="mrr-filter-prefix" aria-hidden="true">患者 ID</span>
-                </template>
-              </el-input>
-              <el-input v-model="archiveFilters.type" clearable aria-label="病案类型" placeholder="病案类型" />
-              <el-input v-model="archiveFilters.keyword" class="mrr-filter-field--keyword" clearable aria-label="患者姓名 / 科室 / 设备 / 操作人" placeholder="患者姓名 / 科室 / 设备 / 操作人" />
-              <el-date-picker
-                v-model="archiveDateRange" class="mrr-filter-field--range"
-                aria-label="日期范围"
-                type="daterange"
-                :popper-options="rangePickerPopperOptions"
-                value-format="YYYY-MM-DD"
-                range-separator="至"
-                start-placeholder="开始日期"
-                end-placeholder="结束日期"
-              />
+              <ExchangeFilterInput v-model="archiveFilters.bah" label="病案号" />
+              <ExchangeFilterInput v-model="archiveFilters.sjh" label="上架号" />
+              <ExchangeFilterInput v-model="archiveFilters.patientId" label="患者 ID" />
+              <ExchangeFilterInput v-model="archiveFilters.type" label="病案类型" />
+              <ExchangeFilterInput v-model="archiveFilters.keyword" label="患者姓名 / 科室 / 设备 / 操作人" search-placeholder="患者姓名 / 科室 / 设备 / 操作人" />
+              <MrrFilterDateRange v-model="archiveDateRange" label="日期" />
               <template #actions>
                 <MrrFilterActionButton action="reset" @click="resetArchiveFilters">
                   重置
@@ -490,21 +455,9 @@ function today() {
         <div class="tab-content">
           <MrrSectionCard title="档案装箱条件导出">
             <MrrFilterBar embedded :focus-ring="false">
-              <el-input v-model="archiveBoxFilters.bah" class="mrr-filter-field--code" clearable aria-label="病案号">
-                <template #prefix>
-                  <span class="mrr-filter-prefix" aria-hidden="true">病案号</span>
-                </template>
-              </el-input>
-              <el-input v-model="archiveBoxFilters.sjh" class="mrr-filter-field--code" clearable aria-label="上架号">
-                <template #prefix>
-                  <span class="mrr-filter-prefix" aria-hidden="true">上架号</span>
-                </template>
-              </el-input>
-              <el-input v-model="archiveBoxFilters.boxNo" class="mrr-filter-field--code" clearable aria-label="箱号">
-                <template #prefix>
-                  <span class="mrr-filter-prefix" aria-hidden="true">箱号</span>
-                </template>
-              </el-input>
+              <ExchangeFilterInput v-model="archiveBoxFilters.bah" label="病案号" />
+              <ExchangeFilterInput v-model="archiveBoxFilters.sjh" label="上架号" />
+              <ExchangeFilterInput v-model="archiveBoxFilters.boxNo" label="箱号" />
               <!--
             标签说明这是什么条件，placeholder 只补充格式或示例（DESIGN.md §4.3）。
             下拉选中后占位文字会消失，必须有常驻标签；aria-label 也应是字段名而不是占位文案。
@@ -515,7 +468,7 @@ function today() {
                 </template>
                 <el-option v-for="item in statusOptions" :key="item.value" :label="item.label" :value="item.value" />
               </el-select>
-              <el-input v-model="archiveBoxFilters.keyword" class="mrr-filter-field--keyword" clearable aria-label="综合关键字" placeholder="编号、箱号、状态或备注" />
+              <ExchangeFilterInput v-model="archiveBoxFilters.keyword" label="综合关键字" search-placeholder="编号、箱号、状态或备注" />
               <template #actions>
                 <MrrFilterActionButton action="reset" @click="resetArchiveBoxFilters">
                   重置
@@ -554,30 +507,39 @@ function today() {
         <div class="tab-content">
           <MrrSectionCard title="扫描记录条件导出">
             <template #title-suffix>
-              <MrrInfoTip label="扫描记录导入说明">
-                按 ID 升序，每卷最多 100,000 行。每次查询独立；数据有变动时请重新核对。浏览器只处理小批量扫描记录。单次最多 100,000 行。三千万级全量迁移仍应使用分卷 CSV、后端流式 COPY、任务暂停恢复、失败重试和主键游标导出，不应通过浏览器上传。
-              </MrrInfoTip>
+              <MrrInfoTip label="扫描记录导出说明" content="按 ID 升序导出，每卷最多 100,000 行。各卷独立查询，数据有变动时请重新核对。" />
             </template>
             <MrrFilterBar embedded :focus-ring="false">
-              <el-input-number v-model="scanFilters.afterId" :min="0" controls-position="right" aria-label="起始 ID（不含）" placeholder="起始 ID（不含）" />
-              <el-input v-model="scanFilters.bah" class="mrr-filter-field--code" clearable aria-label="病案号">
+              <el-input-number
+                :id="afterIdInput"
+                v-model="scanFilters.afterId"
+                class="mrr-filter-field--option scan-start"
+                :min="0"
+                controls-position="right"
+                aria-label="起始 ID（不含）"
+              >
                 <template #prefix>
-                  <span class="mrr-filter-prefix" aria-hidden="true">病案号</span>
+                  <label :for="afterIdInput" class="mrr-filter-prefix">起始 ID（不含）</label>
                 </template>
-              </el-input>
-              <el-input v-model="scanFilters.sjh" class="mrr-filter-field--code" clearable aria-label="上架号">
+              </el-input-number>
+              <ExchangeFilterInput v-model="scanFilters.bah" label="病案号" />
+              <ExchangeFilterInput v-model="scanFilters.sjh" label="上架号" />
+              <ExchangeFilterInput v-model="scanFilters.brxh" label="病人序号" />
+              <ExchangeFilterInput v-model="scanFilters.folder" label="目录" />
+              <ExchangeFilterInput v-model="scanFilters.filename" label="文件名" />
+              <el-input-number
+                :id="imageTypeInput"
+                v-model="scanFilters.btype"
+                class="mrr-filter-field--option scan-type"
+                :min="0"
+                :max="15"
+                controls-position="right"
+                aria-label="图片类型"
+              >
                 <template #prefix>
-                  <span class="mrr-filter-prefix" aria-hidden="true">上架号</span>
+                  <label :for="imageTypeInput" class="mrr-filter-prefix">图片类型</label>
                 </template>
-              </el-input>
-              <el-input v-model="scanFilters.brxh" class="mrr-filter-field--code" clearable aria-label="病人序号">
-                <template #prefix>
-                  <span class="mrr-filter-prefix" aria-hidden="true">病人序号</span>
-                </template>
-              </el-input>
-              <el-input v-model="scanFilters.folder" clearable aria-label="目录" placeholder="目录" />
-              <el-input v-model="scanFilters.filename" clearable aria-label="文件名" placeholder="文件名" />
-              <el-input-number v-model="scanFilters.btype" :min="0" :max="15" controls-position="right" aria-label="图片类型" placeholder="图片类型" />
+              </el-input-number>
               <template #actions>
                 <MrrFilterActionButton action="reset" @click="resetScanFilters">
                   重置
@@ -604,7 +566,7 @@ function today() {
             dataset="scan"
             :active="activeTab === 'scan'"
             title="扫描记录小批量导入"
-            description="以 folder + filename 作为受控定位条件；完全重复跳过，已存在路径按模板字段更新，新路径创建扫描记录并关联病案主档。"
+            description="系统按 folder 和 filename 定位文件，跳过完全重复的记录，按模板更新已有路径的字段，为新路径创建扫描记录并关联病案主档。浏览器仅支持小批量导入。全量迁移请使用分卷 CSV 和后端批量处理流程。"
             :fields="scanFields"
             max-file-size="单文件不超过 50 MB"
           />
@@ -617,10 +579,33 @@ function today() {
 <style scoped>
 /* 页面级间距、宽度与页头由 MrrPageShell / MrrPageHeader 统一提供，这里只保留页内分组的 16px。 */
 .tab-content {
+  --exchange-code-width: 184px;
+
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--mrr-space-4);
   min-width: 0;
+}
+
+/* 常驻标签与八位编号同时可读。容器无法容纳两列时让字段占满一行。 */
+.tab-content :deep(.mrr-filter-bar--narrow:not(.mrr-filter-bar--grid) .mrr-filter-bar__fields) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--exchange-code-width)), 1fr));
+}
+
+.tab-content :deep(.mrr-filter-bar:not(.mrr-filter-bar--narrow) .mrr-filter-field--code) {
+  flex: 0 1 var(--exchange-code-width);
+  width: var(--exchange-code-width);
+}
+
+/* 数值字段同时留出标签、分卷游标与步进按钮的宽度。 */
+.tab-content :deep(.mrr-filter-bar:not(.mrr-filter-bar--narrow) .scan-start) {
+  flex: 0 1 268px;
+  width: 268px;
+}
+
+.tab-content :deep(.mrr-filter-bar:not(.mrr-filter-bar--narrow) .scan-type) {
+  flex: 0 1 160px;
+  width: 160px;
 }
 
 /* 轨道、滑块、悬停与圆角由公共分段页签负责；本页控制内容间距与窄屏密度。 */

@@ -29,7 +29,7 @@ public class SystemAvailabilityRepository {
                 FROM app.system_availability_period
                 WHERE ended_at IS NULL
                 ORDER BY started_at DESC
-                LIMIT 1
+                LIMIT 1 FOR UPDATE NOWAIT
                 """, PERIOD_ROW_MAPPER).stream().findFirst();
     }
 
@@ -44,27 +44,36 @@ public class SystemAvailabilityRepository {
     }
 
     public void insertOpen(String status, Instant startedAt, Instant heartbeatAt, String reason) {
-        jdbcTemplate.update("""
+        int inserted = jdbcTemplate.update("""
                 INSERT INTO app.system_availability_period
                     (status, started_at, ended_at, last_heartbeat_at, reason)
                 VALUES (?, ?, NULL, ?, ?)
                 """, status, toDatabaseTime(startedAt), toDatabaseTime(heartbeatAt), reason);
+        requireOnePeriod(inserted);
     }
 
     public void close(long id, Instant endedAt) {
-        jdbcTemplate.update("""
+        var end = toDatabaseTime(endedAt);
+        int closed = jdbcTemplate.update("""
                 UPDATE app.system_availability_period
                 SET ended_at = ?, updated_at = CURRENT_TIMESTAMP
-                WHERE id = ? AND ended_at IS NULL
-                """, toDatabaseTime(endedAt), id);
+                WHERE id = ? AND ended_at IS NULL AND last_heartbeat_at <= ?
+                """, end, id, end);
+        requireOnePeriod(closed);
     }
 
     public void updateHeartbeat(long id, Instant heartbeatAt, String reason) {
-        jdbcTemplate.update("""
+        var observed = toDatabaseTime(heartbeatAt);
+        int updated = jdbcTemplate.update("""
                 UPDATE app.system_availability_period
                 SET last_heartbeat_at = ?, reason = ?, updated_at = CURRENT_TIMESTAMP
-                WHERE id = ? AND ended_at IS NULL
-                """, toDatabaseTime(heartbeatAt), reason, id);
+                WHERE id = ? AND ended_at IS NULL AND last_heartbeat_at <= ?
+                """, observed, reason, id, observed);
+        requireOnePeriod(updated);
+    }
+
+    private static void requireOnePeriod(int updated) {
+        if (updated != 1) throw new IllegalStateException("可用性区间写入未确认");
     }
 
     /** One bounded batch of expired closed monitoring periods; never deletes an open period. */

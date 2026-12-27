@@ -161,6 +161,20 @@ class StatisticsServiceImplTest {
         }
 
         @Test
+        @DisplayName("满页明细和精确计数使用相同的条件及规范化编号")
+        void pageUsesTheSameNormalizedFiltersForCounting() {
+            when(statisticsMapper.findWithConditionAndPagination(
+                    0, 1, "007", "78", "9001", "CT", "2026-01-01", "2026-01-31", "pages", "asc"))
+                    .thenReturn(List.of(mockStat));
+            when(statisticsMapper.getTotalCountByCondition("007", "78", "9001", "CT", "2026-01-01", "2026-01-31"))
+                    .thenReturn(5L);
+            var result = statisticsService.getPageSnapshot(
+                    1, 1, "007", "0078", "009001", "CT", "2026-01-01", "2026-01-31", "pages", "asc");
+            assertThat(result.getList()).containsExactly(mockStat);
+            assertThat(result.getTotal()).isEqualTo(5L);
+        }
+
+        @Test
         @DisplayName("getTotalCountByCondition — 条件总数")
         void getTotalCountByCondition() {
             when(statisticsMapper.getTotalCountByCondition("007", null, null, "CT", null, null)).thenReturn(5L);

@@ -22,6 +22,8 @@ const props = withDefaults(defineProps<{
   /** Count of advanced fields in the last successfully returned list, not draft values. */
   appliedAdvancedCount?: number
   advancedDirty?: boolean
+  /** 查询前保留草稿，列表导航仍沿用上次提交的条件。 */
+  draftChanged?: boolean
 }>(), {
   compact: false,
   embedded: false,
@@ -164,7 +166,7 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
 </script>
 
 <template>
-  <div ref="root" class="mrr-filter-bar" :class="{ 'mrr-filter-bar--narrow': narrow, 'mrr-filter-bar--tiny': tiny, 'mrr-filter-bar--compact': props.compact, 'mrr-filter-bar--embedded': props.embedded, 'mrr-filter-bar--focus-ring': props.focusRing, 'mrr-filter-bar--labelled': props.labelled, 'mrr-filter-bar--grid': props.layout === 'grid', 'mrr-filter-bar--has-summary': showSummary }">
+  <div ref="root" class="mrr-filter-bar" :class="{ 'mrr-filter-bar--narrow': narrow, 'mrr-filter-bar--tiny': tiny, 'mrr-filter-bar--compact': props.compact, 'mrr-filter-bar--embedded': props.embedded, 'mrr-filter-bar--focus-ring': props.focusRing, 'mrr-filter-bar--labelled': props.labelled, 'mrr-filter-bar--grid': props.layout === 'grid', 'mrr-filter-bar--has-summary': showSummary || props.draftChanged }">
     <div class="mrr-filter-bar__row">
       <div ref="fields" class="mrr-filter-bar__fields" :data-grid-columns="columns">
         <slot />
@@ -187,8 +189,11 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
         <slot name="advanced" />
       </div>
     </div>
-    <p v-if="showSummary" class="mrr-filter-bar__summary" role="status">
-      列表已应用 {{ props.appliedAdvancedCount }} 项高级条件<slot name="summary" /><span v-if="props.advancedDirty"> · 当前高级条件与列表结果不同</span>
+    <p v-if="showSummary || props.draftChanged" class="mrr-filter-bar__summary" role="status">
+      <template v-if="showSummary">
+        列表已应用 {{ props.appliedAdvancedCount }} 项高级条件<slot name="summary" /><span v-if="props.advancedDirty"> · 当前高级条件与列表结果不同</span>
+      </template>
+      <span v-if="props.draftChanged">筛选条件已修改，点击“查询”后生效。</span>
     </p>
   </div>
 </template>
@@ -229,6 +234,13 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
 .mrr-filter-bar--compact {
   padding: var(--mrr-space-2) var(--mrr-card-inset-compact);
   border-radius: var(--mrr-radius-md);
+}
+
+/* 给常驻滚动条留出空间，避免访问时间的秒数被截断。内嵌模式仍由面板提供留白。 */
+@media (max-width: 360px) {
+  .mrr-filter-bar {
+    padding-inline: var(--mrr-space-2);
+  }
 }
 
 .mrr-filter-bar.mrr-filter-bar--embedded {
@@ -278,6 +290,11 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
   max-width: 360px;
 }
 
+/* 空框不为隐藏的清除按钮保留宽度。输入后交回 Element Plus，保留其他后缀。 */
+.mrr-filter-bar :deep(.el-input__inner:placeholder-shown + .el-input__suffix .el-input__clear) {
+  display: none;
+}
+
 .mrr-filter-bar :deep(.mrr-filter-field--range) {
   flex: 1 1 300px;
   width: 300px;
@@ -291,7 +308,7 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
 }
 
 /* Form-item labels have their own width; don't steal from usable input space. */
-.mrr-filter-bar :deep(.el-form-item:not(.mrr-filter-field--keyword):not(.mrr-filter-field--range):not(.mrr-filter-field--datetime)) {
+.mrr-filter-bar:not(.mrr-filter-bar--narrow) :deep(.el-form-item:not(.mrr-filter-field--keyword):not(.mrr-filter-field--range):not(.mrr-filter-field--datetime)) {
   flex-basis: 200px;
   width: 200px;
 }
@@ -299,6 +316,26 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
 .mrr-filter-bar :deep(.el-form-item.mrr-filter-field--datetime) {
   flex-basis: 420px;
   width: 420px;
+}
+
+/* 请求检索和用户筛选配合时间范围。1280px 起给请求格式多留 20px，
+ * 三个字段总基准仍为 656px，保留查询、重置和高级筛选在同一行。 */
+@media (min-width: 1280px) {
+  .mrr-filter-bar :deep(.el-form-item.mrr-filter-field--request) {
+    flex-basis: 168px;
+    width: 168px;
+  }
+
+  .mrr-filter-bar :deep(.el-form-item.mrr-filter-field--username) {
+    flex-basis: 128px;
+    width: 128px;
+  }
+
+  .mrr-filter-bar :deep(.el-form-item.mrr-filter-field--datetime) {
+    flex: 2 1 360px;
+    width: 360px;
+    max-width: 460px;
+  }
 }
 
 .mrr-filter-bar__summary {
@@ -343,6 +380,50 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
   white-space: nowrap;
 }
 
+/* 日期框使用文字前缀代替日历图标，保留完整日期及清除按钮。 */
+.mrr-filter-bar :deep(.mrr-filter-field--range .el-range__icon) {
+  display: none;
+}
+
+.mrr-filter-bar :deep(.mrr-filter-field--range .mrr-filter-prefix) {
+  order: -1;
+  margin-right: var(--mrr-space-1);
+}
+
+.mrr-filter-bar :deep(.el-range-editor .el-range-input) {
+  flex: 1 1 0;
+}
+
+.mrr-filter-bar :deep(.el-range-editor .el-range-separator) {
+  flex: none;
+  width: var(--mrr-space-4);
+  padding: 0;
+}
+
+.mrr-filter-bar--tiny :deep(.el-range-editor) {
+  padding-inline: var(--mrr-space-1);
+}
+
+/* 访问时间精确到秒。小容器已选中区间时分两行显示，空值沿用原有单行高度。 */
+.mrr-filter-bar--narrow :deep(.has-time-range.el-range-editor) {
+  display: grid;
+  grid-template-rows: repeat(2, var(--mrr-input-height));
+  grid-template-columns: var(--mrr-space-4) minmax(0, 1fr) var(--mrr-space-4);
+  grid-auto-flow: column;
+  height: auto;
+  padding: 0 var(--mrr-space-1);
+}
+
+.mrr-filter-bar--narrow :deep(.has-time-range .el-range-input) {
+  grid-column: 2;
+  width: 100%;
+}
+
+.mrr-filter-bar--narrow :deep(.has-time-range .el-range__close-icon) {
+  grid-row: 1 / -1;
+  grid-column: 3;
+}
+
 .mrr-filter-bar :deep(.el-form-item) {
   display: flex;
   flex-direction: row;
@@ -354,9 +435,12 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
   min-width: 0;
 }
 
+/* 表单的顶部标签在这里改为行内排列，不保留上下两行之间的空隙。 */
 .mrr-filter-bar :deep(.el-form-item__label) {
   flex: none;
-  padding-right: var(--mrr-space-2);
+  height: auto;
+  padding: 0 var(--mrr-space-2) 0 0;
+  margin-bottom: 0;
   font-size: var(--mrr-font-size-xs);
   font-weight: var(--mrr-font-weight-label);
   line-height: var(--mrr-line-height-label);
@@ -521,6 +605,12 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
 .mrr-filter-bar--narrow .mrr-filter-bar__advanced > :deep(*) {
   width: 100%;
   max-width: 100%;
+}
+
+/* 单列对齐主筛选和高级筛选，为「客户端 IP」等中英文标签保留相同的起始列宽。 */
+.mrr-filter-bar--narrow :deep(.el-form-item__label) {
+  justify-content: flex-start;
+  min-width: calc(4.5em + var(--mrr-space-2));
 }
 
 .mrr-filter-bar--narrow .mrr-filter-bar__advanced > :deep(.el-form-item),

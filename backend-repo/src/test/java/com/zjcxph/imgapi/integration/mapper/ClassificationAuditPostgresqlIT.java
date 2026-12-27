@@ -65,7 +65,7 @@ class ClassificationAuditPostgresqlIT extends PostgresqlIntegrationTestSupport {
         var engine=mock(OcrEngine.class);when(engine.fingerprint(anyString())).thenReturn("b".repeat(64));
         when(engine.recognize(anyString(),any(),anyInt(),anyInt(),any())).thenReturn(new OcrProtocol.Result("x",100,100,java.util.List.of(new OcrProtocol.Line("合成标题",.99,java.util.List.of(0.,0.,80.,20.))),"b".repeat(64)));
         var settings=mock(com.zjcxph.imgapi.service.SystemSettingService.class);when(settings.getSetting("ocrEnabled")).thenReturn("true");when(settings.getSetting("ocrProfile")).thenReturn("local");
-        var classification=mock(com.zjcxph.imgapi.service.ClassificationService.class);doThrow(new OcrFailure("CLASSIFICATION_FAILED")).when(classification).classify(any(),any(),any());
+        var classification=mock(com.zjcxph.imgapi.service.ClassificationService.class);doThrow(new OcrFailure("CLASSIFICATION_FAILED")).when(classification).classify(any(),any(),any(),anyBoolean());
         var scans=mock(com.zjcxph.imgapi.mapper.ScanMapper.class);var image=new com.zjcxph.imgapi.entity.Scan();image.setId(scan);image.setBtype(0);when(scans.findById(scan)).thenReturn(image);
         var jobs=new com.zjcxph.imgapi.service.OcrJobService(ocr,scans,access,engine,input,settings,new TransactionTemplate(transactionManager),classification,mock(OcrLoadGuard.class));
         var job=jobs.create(actor,archive,new OcrModels.Create(UUID.randomUUID().toString(),scan));jobs.runOne();
@@ -113,6 +113,63 @@ class ClassificationAuditPostgresqlIT extends PostgresqlIntegrationTestSupport {
         assertThat(mapper.scan(scan).getBtype()).isZero();
         assertThat(mapper.scan(scan).getTypeVersion()).isEqualTo(2);
     }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"stale", "hash", "archive", "missing-version", "job-archive"})
+    void reviewRequiresTheCurrentFactAndItsOriginalArchive(String change) {
+        Long id = suggestion();
+        switch (change) {
+            case "stale" -> jdbc.update("UPDATE app.mr_scan_ocr SET status='STALE' WHERE scan_id=?", scan);
+            case "hash" -> jdbc.update("UPDATE app.mr_scan_ocr SET content_hash=? WHERE scan_id=?", "d".repeat(64), scan);
+            case "archive" -> jdbc.update("UPDATE app.mr_scan_ocr SET archive_id=NULL WHERE scan_id=?", scan);
+            case "missing-version" -> {
+                jdbc.update("UPDATE app.mr_scan_ocr SET result_version=NULL WHERE scan_id=?", scan);
+                jdbc.update("UPDATE app.mr_image_classification_suggestion SET ocr_result_version=NULL WHERE id=?", id);
+            }
+            case "job-archive" -> {
+                String code = UUID.randomUUID().toString();
+                Long other = jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES(?,?) RETURNING id",
+                        Long.class, code, code);
+                try {
+                    jdbc.update("UPDATE app.mr_smart_classification_job SET archive_id=? WHERE id=?",
+                            other, mapper.lockSuggestion(id).getJobId());
+                    assertReviewRefused(id);
+                } finally {
+                    jdbc.update("UPDATE app.mr_smart_classification_job SET archive_id=? WHERE id=?",
+                            archive, mapper.lockSuggestion(id).getJobId());
+                    jdbc.update("DELETE FROM app.mr_archive WHERE id=? AND bah=?", other, code);
+                }
+                return;
+            }
+            default -> throw new AssertionError(change);
+        }
+        assertReviewRefused(id);
+    }
+
+    private void assertReviewRefused(Long id) {
+        for (String action : java.util.List.of("ACCEPT", "OVERRIDE")) {
+            assertThatThrownBy(() -> service.review(actor, id, action, 4))
+                    .isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class,
+                            failure -> assertThat(failure.getCode()).isEqualTo(409));
+        }
+        assertThat(mapper.scan(scan).getBtype()).isZero();
+        assertThat(mapper.scan(scan).getTypeVersion()).isZero();
+        assertThat(mapper.lockSuggestion(id).getReviewStatus()).isEqualTo("PENDING");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mr_image_type_audit WHERE scan_id=?", Integer.class, scan))
+                .isZero();
+        service.review(actor, id, "REJECT", null);
+        assertThat(mapper.lockSuggestion(id).getReviewStatus()).isEqualTo("REJECTED");
+    }
+
+    @Test void currentLowConfidenceFactCanStillBeReviewedByAHuman() {
+        Long id = suggestion();
+        jdbc.update("UPDATE app.mr_scan_ocr SET status='LOW_CONFIDENCE' WHERE scan_id=?", scan);
+        service.review(actor, id, "OVERRIDE", 4);
+        assertThat(mapper.scan(scan).getBtype()).isEqualTo(4);
+        assertThat(mapper.lockSuggestion(id).getReviewStatus()).isEqualTo("OVERRIDDEN");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mr_image_type_audit WHERE scan_id=?", Integer.class, scan))
+                .isOne();
+    }
+
     @Test void acceptingSuggestionAndAuditAreAtomicAndReplayIsRejected() {
         Long suggestion=suggestion();service.review(actor,suggestion,"ACCEPT",null);
         assertThat(mapper.scan(scan).getBtype()).isEqualTo(3);

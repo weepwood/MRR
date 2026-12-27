@@ -138,6 +138,27 @@ let mockRestartAt = 0
 const initialMockTarget = { endpoint: 'https://oss.hospital.example:9443', bucket: 'mrr-medical-records', region: 'us-east-1', pathStyleAccess: true }
 let mockTarget = { ...initialMockTarget }
 
+// 新旧路径分别注册，便于静态覆盖检查，校验与写入仍共用同一实现。
+const uploadArchive: Exclude<FakeRouteConfig, unknown[]>['response'] = ({ params, body }) => {
+  if (activeJob()) {
+    return demoError(409, '演示迁移任务运行期间不能手动上传')
+  }
+  const bah = String(params.bah).trim()
+  const shelf = toMedicalRecordCodeSearchTerm(body?.sjh)
+  if (requiresSjhForBah(bah) && !shelf) { return demoError(400, '请提供对应上架号') }
+  const matches = demoRecords.scans.filter(scan => scan.uploadFlag
+    && toMedicalRecordCodeSearchTerm(scan.bah) === toMedicalRecordCodeSearchTerm(bah)
+    && (!shelf || toMedicalRecordCodeSearchTerm(scan.sjh) === shelf))
+  const archive = matches[0]?.archiveId
+  if (!archive || matches.some(scan => scan.archiveId !== archive)
+    || demoRecords.scans.some(scan => scan.uploadFlag && scan.archiveId === archive && !matches.includes(scan))) {
+    return demoError(409, '未能唯一确认演示病案')
+  }
+  const ids = matches.map(scan => scan.id)
+  if (!ids.length) { return demoError(404, '未找到可上传的演示病案记录') }
+  return ok({ bah, ...demoMigrationJournal.upload(ids) }, '上传完成')
+}
+
 export default defineFakeRoute([
   {
     url: '/api/v1/system/oss-capabilities',
@@ -441,27 +462,6 @@ export default defineFakeRoute([
       return ok(demoMigrationJournal.upload(ids).results, '上传完成')
     },
   },
-  ...['/api/v1/oss/upload/archive/v2/bah/:bah', '/api/v1/oss/upload/bah/:bah'].map((url): Exclude<FakeRouteConfig, unknown[]> => ({
-    url,
-    method: 'post',
-    response: ({ params, body }) => {
-      if (activeJob()) {
-        return demoError(409, '演示迁移任务运行期间不能手动上传')
-      }
-      const bah = String(params.bah).trim()
-      const shelf = toMedicalRecordCodeSearchTerm(body?.sjh)
-      if (requiresSjhForBah(bah) && !shelf) { return demoError(400, '请提供对应上架号') }
-      const matches = demoRecords.scans.filter(scan => scan.uploadFlag
-        && toMedicalRecordCodeSearchTerm(scan.bah) === toMedicalRecordCodeSearchTerm(bah)
-        && (!shelf || toMedicalRecordCodeSearchTerm(scan.sjh) === shelf))
-      const archive = matches[0]?.archiveId
-      if (!archive || matches.some(scan => scan.archiveId !== archive)
-        || demoRecords.scans.some(scan => scan.uploadFlag && scan.archiveId === archive && !matches.includes(scan))) {
-        return demoError(409, '未能唯一确认演示病案')
-      }
-      const ids = matches.map(scan => scan.id)
-      if (!ids.length) { return demoError(404, '未找到可上传的演示病案记录') }
-      return ok({ bah, ...demoMigrationJournal.upload(ids) }, '上传完成')
-    },
-  })),
+  { url: '/api/v1/oss/upload/archive/v2/bah/:bah', method: 'post', response: uploadArchive },
+  { url: '/api/v1/oss/upload/bah/:bah', method: 'post', response: uploadArchive },
 ])

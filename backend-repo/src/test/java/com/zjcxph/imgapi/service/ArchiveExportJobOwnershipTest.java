@@ -118,6 +118,25 @@ class ArchiveExportJobOwnershipTest {
         assertThat(service.requireOwned(admin, "job-1")).isSameAs(job);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "整档影像数量超过导出上限，请选页分批导出或联系管理员",
+            "导出任务授权已失效，请重新发起",
+            "任务状态保存中断，请重新导出"
+    })
+    void knownFailureIsActionableOnlyWhenItMatchesExactly(String message) {
+        var repository = mock(ArchiveExportJobRepository.class);
+        var failed = job(7L, "owner");
+        failed.setStatus("FAILED");
+        when(repository.findById("job-1")).thenReturn(Optional.of(failed));
+        var service = service(repository);
+        var owner = session(7L, "owner");
+        failed.setErrorMessage(message);
+        assertThat(service.get(owner, "job-1").errorMessage()).isEqualTo(message);
+        failed.setErrorMessage(message + " synthetic private detail");
+        assertThat(service.get(owner, "job-1").errorMessage()).isEqualTo("病案导出失败，请使用任务编号联系管理员");
+    }
+
     @Test
     void historicalFailureResponseDoesNotExposeOriginalException() {
         var old=job(7L,"synthetic-user");

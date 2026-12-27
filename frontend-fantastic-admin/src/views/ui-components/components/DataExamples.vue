@@ -55,7 +55,11 @@ function search(reset = false) {
         <form @submit.prevent="search()">
           <MrrFilterBar embedded :focus-ring="false">
             <div class="mrr-filter-field mrr-filter-field--keyword">
-              <el-input :id="`${id}-query`" v-model="keyword" aria-label="筛选示例" placeholder="示例编号或名称" />
+              <el-input :id="`${id}-query`" v-model="keyword" aria-label="筛选示例" placeholder="示例编号或名称">
+                <template #prefix>
+                  <FaIcon name="i-lucide:search" aria-hidden="true" />
+                </template>
+              </el-input>
             </div>
             <template #actions>
               <MrrFilterActionButton action="search" feedback="request" :auto-insert-space="false" native-type="submit">

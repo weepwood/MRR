@@ -1,5 +1,6 @@
+import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
-import { effectScope, ref } from 'vue'
+import { defineComponent, effectScope, h, KeepAlive, nextTick, ref } from 'vue'
 import { useCrudList } from '../useCrudList'
 
 function deferred<T>() {
@@ -201,6 +202,31 @@ describe('已成功加载的序号偏移', () => {
 })
 
 describe('静默轮询与已提交筛选快照', () => {
+  it('前台重试复用上次条件，保留草稿和加载状态，清空后不能重放', async () => {
+    const pending = deferred<ReturnType<typeof result>>()
+    const fetchApi = vi.fn().mockResolvedValueOnce(result('first')).mockReturnValueOnce(pending.promise)
+    const scope = effectScope()
+    const state = scope.run(() => useCrudList({ fetchApi, defaultQuery: { keyword: 'applied' }, immediate: false }))!
+    try {
+      await state.handlePageChange(2)
+      state.query.keyword = 'draft'
+      const retry = state.loadData({ reuseSubmitted: true })
+      expect(state.loading.value).toBe(true)
+      expect(fetchApi.mock.lastCall?.[0]).toEqual({ keyword: 'applied', page: 2, size: 20 })
+      expect(fetchApi.mock.lastCall?.[1].silent).toBe(false)
+      pending.resolve({ ...result('updated'), page: 2 })
+      await retry
+      expect(state.list.value).toEqual(['updated'])
+      expect(state.loadedRowOffset.value).toBe(20)
+      expect(state.resultVersion.value).toBe(2)
+      expect(state.query.keyword).toBe('draft')
+      state.clearResults()
+      await state.loadData({ reuseSubmitted: true })
+      expect(fetchApi).toHaveBeenCalledTimes(2)
+    }
+    finally { scope.stop() }
+  })
+
   it('未提交的文字、日期数组和分页草稿不被轮询提交', async () => {
     const fetchApi = vi.fn().mockResolvedValue(result('rows'))
     const scope = effectScope()
@@ -302,4 +328,48 @@ describe('筛选重置', () => {
     }
     finally { scope.stop() }
   })
+})
+
+it('完成后的上下文不能再用于写回，即使尚未发起下一次查询', async () => {
+  const scope = effectScope()
+  const fetchApi = vi.fn().mockResolvedValueOnce(result('current')).mockRejectedValueOnce(new Error('retry'))
+  const state = scope.run(() => useCrudList({ fetchApi, defaultQuery: {}, immediate: false }))!
+  try {
+    await state.loadData()
+    expect(fetchApi.mock.calls[0][1].isCurrent()).toBe(false)
+    await expect(state.loadData()).rejects.toThrow('retry')
+    expect(fetchApi.mock.calls[1][1].isCurrent()).toBe(false)
+    expect(state.loading.value).toBe(false)
+  }
+  finally { scope.stop() }
+})
+
+it('keepAlive 停用时取消轮询且忽略排队刷新，恢复后仍只使用已提交快照', async () => {
+  const pending = deferred<ReturnType<typeof result>>()
+  const fetchApi = vi.fn().mockResolvedValueOnce(result('first')).mockReturnValueOnce(pending.promise).mockResolvedValue(result('next'))
+  const visible = ref(true)
+  const createList = () => useCrudList<string, { keyword: string }>({ fetchApi, defaultQuery: { keyword: 'saved' }, immediate: false })
+  let state!: ReturnType<typeof createList>
+  const child = defineComponent({ setup() { state = createList(); return () => h('div') } })
+  const host = mount({ setup: () => () => h(KeepAlive, null, { default: () => visible.value ? h(child) : null }) })
+  try {
+    await state.loadData()
+    state.query.keyword = 'draft'
+    const old = state.loadData({ silent: true })
+    visible.value = false
+    await nextTick()
+    expect(fetchApi.mock.calls[1][1].signal.aborted).toBe(true)
+    await state.loadData({ silent: true })
+    expect(fetchApi).toHaveBeenCalledTimes(2)
+    pending.resolve(result('late'))
+    await old
+    expect(state.list.value).toEqual(['first'])
+    visible.value = true
+    await nextTick()
+    await state.loadData({ silent: true })
+    expect(fetchApi.mock.lastCall?.[0].keyword).toBe('saved')
+    expect(state.list.value).toEqual(['next'])
+    expect(state.resultVersion.value).toBe(1)
+  }
+  finally { host.unmount() }
 })

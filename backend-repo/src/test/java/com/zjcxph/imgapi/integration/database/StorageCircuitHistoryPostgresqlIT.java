@@ -34,6 +34,21 @@ class StorageCircuitHistoryPostgresqlIT extends PostgresqlIntegrationTestSupport
         assertThat(repo.read(at,at.plusSeconds(20))).containsExactly(restarted,recovered);
     }
 
+    @Test void circuitEventsNeverRoundPastTheWindowBoundary() {
+        var repo = new StorageCircuitHistoryRepository(jdbc);
+        var at = Instant.parse("2026-01-01T00:05:00Z");
+        var id = UUID.randomUUID();
+        var first = new StorageCircuitHistoryRepository.Event(id,1,"HTTP",1,"OPENED",at.minusNanos(1),at);
+        var next = new StorageCircuitHistoryRepository.Event(id,2,"HTTP",1,"RECOVERED",at,at);
+        repo.record(List.of(first, next));
+        assertThat(repo.read(at, at)).containsExactly(next);
+        assertThat(repo.read(at.plusNanos(1), at.plusSeconds(2))).isEmpty();
+        assertThat(repo.read(at.minusSeconds(1), at.minusNanos(1)))
+                .extracting(StorageCircuitHistoryRepository.Event::sequence).containsExactly(1L);
+        assertThat(repo.prune(at)).isEqualTo(1);
+        assertThat(repo.read(at, at)).containsExactly(next);
+    }
+
     @Test void readAndPruneAreBounded() {
         var repo=new StorageCircuitHistoryRepository(jdbc);
         var at=Instant.parse("2026-01-01T00:00:00Z");

@@ -15,6 +15,8 @@ for (const [palette, theme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'lig
     await expect(preview.getByText('未查询到影像', { exact: true })).toBeVisible()
     await expect(preview.locator('svg.archive-empty-art')).toBeVisible()
     await expect(thumbs.locator('svg.archive-empty-art--thumb')).toBeVisible()
+    await expect(thumbs.locator('.empty-list')).toContainText('暂无缩略图')
+    await expect(page.locator('.query-failure')).toHaveAttribute('data-tone', 'info')
     await expect(page.getByRole('button', { name: '排查本次查询' })).toBeVisible()
     await expect(page.getByRole('textbox', { name: '本次请求追踪编号' })).toHaveValue('synthetic-empty')
     await expect(page.locator('.preview-panel img,.thumb-item,.archive-bottom-actions')).toHaveCount(0)
@@ -52,10 +54,56 @@ test('请求异常不显示无匹配插画，加载中不提前宣称无影像',
     await page.goto('/archive/embed?bah=94001', { waitUntil: 'domcontentloaded' })
     await expect(page.locator('.archive-preview-empty')).toHaveAttribute('aria-busy', 'true')
     await expect(page.locator('.archive-empty-art')).toHaveCount(0)
+    await expect(page.locator('.thumb-strip .empty-list')).toContainText('正在查询')
     release()
     await expect(page.locator('.archive-preview-empty').getByText('查询未完成', { exact: true })).toBeVisible()
     await expect(page.locator('.archive-empty-art')).toHaveCount(0)
     await expect(page.locator('.query-failure')).toHaveAttribute('data-tone', 'danger')
+    await expect(page.locator('.thumb-strip .empty-list')).toContainText('查询未完成')
+    await expect(page.locator('.archive-page')).not.toContainText('暂无影像')
   }
   finally { release() }
 })
+
+test('旧接口空结果使用中性说明，重试失败时不沿用无匹配提示', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  let calls = 0
+  await page.route('**/api/v1/img/search?**', async (route) => {
+    calls++
+    if (calls === 1) {
+      await route.fulfill({ json: { code: 200, data: [] } })
+      return
+    }
+    await route.fulfill({ status: 500, json: { code: 500, message: '合成查询异常', meta: { reasonCode: 'NO_MATCHING_IMAGES' } } })
+  })
+  await page.goto('/archive/embed?bah=94001')
+  const notice = page.locator('.query-failure')
+  await expect(notice).toHaveAttribute('data-tone', 'info')
+  await expect(page.locator('.archive-preview-empty')).toContainText('未查询到影像')
+  await notice.getByRole('button', { name: '重新查询', exact: true }).click()
+  await expect(notice).toHaveAttribute('data-tone', 'danger')
+  await expect(page.locator('.archive-preview-empty')).toContainText('查询未完成')
+  await expect(page.locator('.archive-empty-art')).toHaveCount(0)
+  await expect(page.locator('.archive-page')).not.toContainText('未找到匹配的扫描影像')
+  expect(calls).toBe(2)
+})
+
+for (const status of [200, 503]) {
+  test(`外调 ${status} 区分无影像和读取失败，不显示内部排查或导出入口`, async ({ page }) => {
+    await page.route('**/api/v1/external/archive/context**', route => route.fulfill({ json: {
+      code: 200,
+      data: { clientId: 'synthetic', externalUserId: 'test', allowDownload: false, expiresIn: 60, cases: [{ bah: '00009301' }] },
+    } }))
+    await page.route('**/api/v1/external/archive/images**', route => route.fulfill({
+      status,
+      json: status === 200 ? { code: 200, data: [] } : { code: status, message: '合成服务暂不可用' },
+    }))
+    await page.goto('/archive?external=ticket&bah=00009301')
+    const preview = page.locator('.archive-preview-empty')
+    await expect(preview).toContainText(status === 200 ? '未查询到影像' : '查询未完成')
+    await expect(page.locator('.archive-page .el-alert--error')).toHaveCount(status === 200 ? 0 : 1)
+    await expect(page.locator('.thumb-strip .empty-list')).toContainText(status === 200 ? '暂无缩略图' : '查询未完成')
+    await expect(page.locator('.archive-page .query-failure, .archive-bottom-actions, .thumb-item')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /排查本次查询|下载全部|导出 PDF/ })).toHaveCount(0)
+  })
+}

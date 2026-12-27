@@ -55,11 +55,8 @@ public class ArchiveBoxRecordController {
             @RequestParam(required = false) String sortOrder) {
         PaginationUtils.validatePageParams(page, size);
         size = Math.min(size, MAX_PAGE_SIZE);
-        List<ArchiveBoxRecord> list = service.findPage(
-                page, size, keyword, bah, sjh, boxNo, status, sortBy, sortOrder);
-        long total = page == 1 && list.size() < size ? list.size()
-                : service.countPage(keyword, bah, sjh, boxNo, status);
-        return Result.success(PageResult.of(list, total, page, size));
+        return Result.success(service.getRecordPage(
+                page, size, keyword, bah, sjh, boxNo, status, sortBy, sortOrder));
     }
 
     @Operation(summary = "根据 ID 查询装箱记录")
@@ -95,9 +92,7 @@ public class ArchiveBoxRecordController {
             @RequestParam(required = false) String keyword) {
         PaginationUtils.validatePageParams(page, size);
         size = Math.min(size, MAX_PAGE_SIZE);
-        List<ArchiveBoxGroupDTO> list = service.findBoxGroups(page, size, keyword);
-        long total = service.countBoxGroups(keyword);
-        return Result.success(PageResult.of(list, total, page, size));
+        return Result.success(service.getBoxGroupPage(page, size, keyword));
     }
 
     @Operation(summary = "新增装箱记录")

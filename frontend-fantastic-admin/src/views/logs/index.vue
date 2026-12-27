@@ -14,17 +14,18 @@ import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
 import TablePagination from '@/components/MrrDataTablePanel/TablePagination.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
+import MrrFilterDateRange from '@/components/MrrFilterBar/FilterDateRange.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
+import { useTableDetailFocus } from '@/components/MrrTableActions/useTableDetailFocus'
 import MrrUserSearchSelect from '@/components/MrrUserSearchSelect/index.vue'
 import { useCrudList } from '@/composables/useCrudList'
 import { useInitialTableLayout } from '@/composables/useInitialTableLayout'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { httpStatusTone } from '@/constants/http-status'
 import { useUserStore } from '@/store/modules/user'
-import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import useVisibleInterval from '@/utils/composables/useVisibleInterval'
 import { copyText } from '@/utils/copy-text'
 import { formatDateTime, isRedactedLogText } from '@/utils/display-format'
@@ -93,6 +94,7 @@ const detailLoading = ref(false)
 const detailError = ref('')
 const detailTarget = ref<LogRecord | null>(null)
 const canReadLogs = computed(() => userStore.isSessionVerified && checkSessionPermission(userStore.profile.roleCode, userStore.permissions, 'log:read'))
+const detailFocus = useTableDetailFocus(detailVisible, () => canReadLogs.value && route.path === '/logs')
 let detailGeneration = 0
 let detailController: AbortController | undefined
 const error = ref('')
@@ -259,6 +261,7 @@ function clearDetail() {
 }
 
 function closeDetail() {
+  detailFocus.clear()
   detailVisible.value = false
   clearDetail()
 }
@@ -342,33 +345,25 @@ function methodTagType(method: string) {
     <MrrDataTablePanel title="日志记录" :loading="loading" :result-key="resultVersion">
       <template #filters>
         <el-form label-position="top" @submit.prevent>
-          <MrrFilterBar class="log-filter-bar" embedded :focus-ring="false" :advanced-count="advancedCount" :applied-advanced-count="appliedAdvancedCount" :advanced-dirty="advancedDirty">
-            <el-form-item class="mrr-filter-field--keyword" label="关键字" for="logs-keyword">
+          <MrrFilterBar embedded :focus-ring="false" :advanced-count="advancedCount" :applied-advanced-count="appliedAdvancedCount" :advanced-dirty="advancedDirty">
+            <el-form-item class="mrr-filter-field--keyword mrr-filter-field--request" label="关键字" for="logs-keyword">
               <el-input
                 id="logs-keyword"
                 v-model="query.keyword"
                 clearable
-                placeholder="关键字或 request-id:请求号"
+                placeholder="request-id:编号"
+                title="输入关键字或 request-id:请求号"
                 @keydown.enter="handleFilterEnter"
               />
             </el-form-item>
             <el-form-item label="访问时间" class="mrr-filter-field--datetime">
-              <el-date-picker
-                v-model="query.timeRange"
-                aria-label="访问时间（未选择则不限时间）" type="datetimerange"
-                :popper-options="rangePickerPopperOptions"
-                range-separator="至"
-                start-placeholder="开始时间"
-                end-placeholder="结束时间"
-                value-format="YYYY-MM-DD HH:mm:ss"
-                format="YYYY-MM-DD HH:mm:ss"
-              />
+              <MrrFilterDateRange v-model="query.timeRange" label="访问时间" with-time hint="（未选择则不限时间）" />
             </el-form-item>
-            <el-form-item class="mrr-filter-field--keyword" label="用户" for="logs-username">
+            <el-form-item class="mrr-filter-field--keyword mrr-filter-field--username" label="用户" for="logs-username">
               <MrrUserSearchSelect
                 id="logs-username"
                 v-model="query.username"
-                placeholder="搜索已存在用户名"
+                placeholder="输入用户名"
                 @update:model-value="handleSearch"
               />
             </el-form-item>
@@ -456,6 +451,7 @@ function methodTagType(method: string) {
         >
           <template #default="{ row }">
             <MrrTableActions
+              :key="row.id"
               :actions="logActions"
               :max-inline="logMaxInlineActions"
               @select="handleLogAction($event, row)"
@@ -469,7 +465,7 @@ function methodTagType(method: string) {
       </template>
     </MrrDataTablePanel>
 
-    <MrrDialog v-model="detailVisible" align-center title="接口访问审计详情" sizing="detail" width="min(900px, 92vw)" class="log-detail" :destroy-on-close="false" :footer="false">
+    <MrrDialog v-model="detailVisible" align-center title="接口访问审计详情" sizing="detail" width="min(900px, 92vw)" class="log-detail" :destroy-on-close="false" :footer="false" @closed="detailFocus.restore">
       <AppLoading v-if="detailLoading" :cols="isNarrowScreen ? 1 : 2" :rows="isNarrowScreen ? 6 : 10" />
       <AppError v-else-if="detailError" :message="detailError" @retry="retryDetail" />
       <el-descriptions v-else-if="currentLog" direction="vertical" class="mrr-detail-descriptions" :column="isNarrowScreen ? 1 : 2" border>
@@ -532,19 +528,6 @@ function methodTagType(method: string) {
 </template>
 
 <style scoped>
-@media (min-width: 1280px) {
-  .log-filter-bar :deep(.el-form-item.mrr-filter-field--keyword) {
-    flex: 1 1 148px;
-    width: 148px;
-  }
-
-  .log-filter-bar :deep(.mrr-filter-bar__row .el-form-item.mrr-filter-field--datetime) {
-    flex: 2 1 360px;
-    width: 360px;
-    max-width: 460px;
-  }
-}
-
 .auto-refresh-note {
   font-variant-numeric: tabular-nums;
 }

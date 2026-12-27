@@ -1,5 +1,7 @@
 package com.zjcxph.imgapi.utils;
 
+import java.util.function.LongSupplier;
+
 /**
  * 分页工具类
  * 提供统一的分页参数计算功能
@@ -24,6 +26,18 @@ public final class PaginationUtils {
             throw new IllegalArgumentException("分页偏移量超过允许范围，请缩小页码");
         }
         return (int) offset;
+    }
+
+    /**
+     * 用于同一快照下的 LIMIT / OFFSET 查询。首页或非空尾页未填满时可直接推导总数，
+     * 满页和非首页空页仍须用相同筛选条件计数。
+     */
+    public static long resolveTotal(int page, int size, int rowCount, LongSupplier exactCount) {
+        long offset = calculateOffset(page, size);
+        if (rowCount < size && (page == 1 || rowCount > 0)) {
+            return offset + rowCount;
+        }
+        return exactCount.getAsLong();
     }
 
     /**

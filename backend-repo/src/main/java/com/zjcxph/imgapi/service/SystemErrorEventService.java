@@ -4,6 +4,7 @@ import com.zjcxph.imgapi.utils.PaginationUtils;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.IThrowableProxy;
+import com.zjcxph.imgapi.dto.resp.PageResult;
 import com.zjcxph.imgapi.dto.resp.SystemErrorOverviewDTO;
 import com.zjcxph.imgapi.entity.SystemErrorEvent;
 import com.zjcxph.imgapi.mapper.SystemErrorEventMapper;
@@ -13,6 +14,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.ArrayDeque;
@@ -148,6 +151,15 @@ public class SystemErrorEventService {
                 flushing = false;
             }
         }
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PageResult<SystemErrorEvent> searchPage(
+            String keyword, String level, String status, String module, LocalDateTime since, int page, int size) {
+        var rows = search(keyword, level, status, module, since, page, size);
+        long total = PaginationUtils.resolveTotal(page, size, rows.size(),
+                () -> count(keyword, level, status, module, since));
+        return PageResult.of(rows, total, page, size);
     }
 
     public List<SystemErrorEvent> search(

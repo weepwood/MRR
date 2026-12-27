@@ -1,0 +1,3 @@
+{
+  "views/index.vue": ["views/home/DashboardWorkspace.vue"]
+}

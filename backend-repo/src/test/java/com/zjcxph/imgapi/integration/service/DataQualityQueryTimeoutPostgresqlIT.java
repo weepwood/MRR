@@ -92,6 +92,59 @@ class DataQualityQueryTimeoutPostgresqlIT extends PostgresqlIntegrationTestSuppo
         }
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"issue,3", "check_result,3", "check_result,0"})
+    void ignoredQualityWriteRollsBackTheEntireRuleAndAllowsRetry(String target, long count) throws Exception {
+        String marker = "synthetic-ignored-" + target + "-" + count;
+        String table = "app.mrr_data_quality_" + target;
+        var metrics = new SimpleMeterRegistry();
+        try (var connection = jdbc.getDataSource().getConnection()) {
+            var isolated = new JdbcTemplate(new org.springframework.jdbc.datasource.SingleConnectionDataSource(connection, true));
+            var service = new DataQualityServiceImpl(isolated, metrics);
+            ReflectionTestUtils.setField(service, "sampleLimit", 2);
+            ReflectionTestUtils.setField(service, "retentionDays", 90);
+            ReflectionTestUtils.setField(service, "checks", List.of(check(
+                    "SYNTHETIC_DROP", "synthetic", "WARNING", "SELECT " + count + "::bigint",
+                    "SELECT 'mr_scan' AS entity_type, n::text AS entity_id, NULL::text AS bah, NULL::text AS sjh, "
+                            + "'synthetic' AS detail FROM generate_series(1,3) n ORDER BY n")));
+            isolated.execute("""
+                    CREATE OR REPLACE FUNCTION pg_temp.mrr_skip_quality_row() RETURNS trigger AS $$
+                    BEGIN
+                        IF NEW.check_code = 'SYNTHETIC_DROP' THEN
+                            IF TG_TABLE_NAME = 'mrr_data_quality_check_result' THEN RETURN NULL; END IF;
+                            IF NEW.entity_id = '2' THEN RETURN NULL; END IF;
+                        END IF;
+                        RETURN NEW;
+                    END
+                    $$ LANGUAGE plpgsql
+                    """);
+            isolated.execute("CREATE TRIGGER mrr_skip_quality_row BEFORE INSERT ON " + table
+                    + " FOR EACH ROW EXECUTE FUNCTION pg_temp.mrr_skip_quality_row()");
+            try {
+                assertThatThrownBy(() -> service.runChecks(marker)).isInstanceOf(IllegalStateException.class);
+                var row = isolated.queryForMap("SELECT id,status FROM app.mrr_data_quality_run WHERE triggered_by=?", marker);
+                assertThat(row.get("status")).isEqualTo("FAILED");
+                for (String suffix : List.of("issue", "check_result")) {
+                    assertThat(isolated.queryForObject("SELECT count(*) FROM app.mrr_data_quality_" + suffix
+                            + " WHERE run_id=?", Long.class, row.get("id"))).isZero();
+                }
+            } finally {
+                isolated.execute("DROP TRIGGER mrr_skip_quality_row ON " + table);
+                isolated.execute("DROP FUNCTION pg_temp.mrr_skip_quality_row()");
+            }
+            service.runChecks(marker);
+            assertThat(isolated.queryForMap("""
+                    SELECT r.status,c.issue_count,c.sampled_count FROM app.mrr_data_quality_run r
+                    JOIN app.mrr_data_quality_check_result c ON c.run_id=r.id WHERE r.triggered_by=?
+                    """, marker)).containsEntry("status","SUCCESS").containsEntry("issue_count",count)
+                    .containsEntry("sampled_count",count == 0 ? 0 : 2);
+            assertThat(connection.getAutoCommit()).isTrue();
+        } finally {
+            metrics.close();
+            jdbc.update("DELETE FROM app.mrr_data_quality_run WHERE triggered_by=?", marker);
+        }
+    }
+
     @Test
     void invalidSecondSampleDoesNotPublishHalfOfRuleAndNextRunRecovers() throws Exception {
         var metrics = new SimpleMeterRegistry();

@@ -19,6 +19,19 @@ CI_CONTROL_PATHS = {
 }
 
 E2E_PREFIXES = (
+    "frontend-fantastic-admin/src/views/idcard/",
+    "frontend-fantastic-admin/src/features/monitoring/",
+    "frontend-fantastic-admin/src/features/settings/",
+    "frontend-fantastic-admin/src/views/monitoring-dashboard/",
+    "frontend-fantastic-admin/src/views/home/",
+    "frontend-fantastic-admin/src/views/data-relations/",
+    "frontend-fantastic-admin/src/views/settings/",
+    "frontend-fantastic-admin/src/features/archive/",
+    "frontend-fantastic-admin/src/views/statistics/archive/",
+    "frontend-fantastic-admin/src/views/statistics/archive.vue",
+    "frontend-fantastic-admin/src/features/storage/",
+    "frontend-fantastic-admin/src/views/oss-browser/",
+    "frontend-fantastic-admin/src/views/oss-migration/",
     "frontend-fantastic-admin/e2e/",
     "frontend-fantastic-admin/e2e-live/",
     "frontend-fantastic-admin/src/api/index.ts",

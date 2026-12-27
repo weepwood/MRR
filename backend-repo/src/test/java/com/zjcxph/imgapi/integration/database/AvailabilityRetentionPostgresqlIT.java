@@ -10,6 +10,7 @@ import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionOperations;
 import java.time.Instant;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -23,7 +24,7 @@ class AvailabilityRetentionPostgresqlIT extends PostgresqlIntegrationTestSupport
     void historicalDayAndIncidentUseSameLocalMidnight() {
         jdbc.update("DELETE FROM app.system_availability_period");
         var service = new SystemAvailabilityService(new SystemAvailabilityRepository(jdbc), jdbc,
-                true, 120000, 3000, "", 365, "Asia/Shanghai");
+                TransactionOperations.withoutTransaction(), true, 120000, 3000, "", 365, "Asia/Shanghai");
         try {
             var day = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).minusDays(1);
             var start = day.atStartOfDay().atOffset(java.time.ZoneOffset.ofHours(8));

@@ -194,7 +194,7 @@ onBeforeUnmount(() => window.removeEventListener(ARCHIVE_DEPARTMENT_THEME_UPDATE
 }
 
 .case-item.active {
-  color: var(--color-primary);
+  color: var(--mrr-navigation-active-foreground);
   background: var(--mrr-navigation-active);
   border-color: var(--mrr-navigation-active-border);
 }

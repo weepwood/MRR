@@ -1,5 +1,36 @@
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { settleGeometry } from './helpers/settled-geometry'
+
+test('窄屏翻到页尾时回到顶部按钮不遮挡跳页输入', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/database-browse')
+  await page.getByRole('button', { name: '浏览影像记录（合成）' }).press('Enter')
+  const jump = page.getByRole('spinbutton', { name: '页', exact: true })
+  await expect(jump).toHaveValue('1')
+  const back = page.getByRole('button', { name: '回到顶部' })
+  for (const width of [390, 320, 760]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    await back.focus()
+    await expect(back).toBeInViewport({ ratio: 0.99 })
+    await settleGeometry(back)
+    for (const offset of [0, 32]) {
+      await page.evaluate(d => window.scrollTo(0, document.documentElement.scrollHeight - innerHeight - d), offset)
+      await expect.poll(() => jump.evaluate((input) => {
+        const box = input.getBoundingClientRect()
+        return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === input
+      }), { message: `${width}px 距页底 ${offset}px 时跳页输入可点击` }).toBe(true)
+      await expect(back).toBeFocused()
+    }
+    // 页尾未滚到底时，悬浮按钮还会经过每页条数选择器。
+    const controls = page.locator('.mrr-cursor-pagination .el-pagination__sizes, .mrr-cursor-pagination .el-pagination__jump')
+    await expect(controls).toHaveCount(2)
+    const right = await controls.evaluateAll(items => Math.max(...items.map(item => item.getBoundingClientRect().right)))
+    expect(right).toBeLessThanOrEqual(await back.evaluate(button => button.getBoundingClientRect().left))
+  }
+})
 
 test('真实可用宽度驱动筛选栏，保留表格布局及查询按钮', async ({ page }) => {
   await isolateLocalVisualSettings(page)

@@ -10,7 +10,7 @@ test('档案袋历史不落盘，切换账号或注销后不返回前一会话�
   await expect(page.locator('#app')).not.toBeEmpty()
   const result = await page.evaluate(async () => {
     const userPath = '/src/store/modules/user.ts'
-    const historyPath = '/src/views/statistics/archive/composables/useArchiveSearchHistory.ts'
+    const historyPath = '/src/features/archive/lookup/useArchiveSearchHistory.ts'
     const { useUserStore } = await import(userPath)
     const history = await import(historyPath)
     const user = useUserStore()

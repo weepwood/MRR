@@ -21,6 +21,8 @@ const loading = ref(false)
 const errorMessage = ref('')
 const featureDisabled = ref(false)
 const tables = ref<DbBrowseTableSummary[]>([])
+const controls = ref<InstanceType<typeof MrrSectionCard>>()
+const resultNavigation = ref<HTMLElement>()
 const directory = ref<HTMLElement>()
 const directoryPage = ref(1)
 const directorySize = 8
@@ -43,6 +45,13 @@ const activeFilter = ref<string>()
 const filterableColumns = computed<DbBrowseColumnView[]>(
   () => (schema.value?.columns ?? []).filter(column => column.filterable),
 )
+// 与浏览服务的 MAX_FILTERS 一致。超限时保留草稿，不能只发送前五项。
+const maxFilters = 5
+const draftParts = computed(buildFilterParts)
+const tooManyFilters = computed(() => draftParts.value.length > maxFilters)
+const missingFilter = computed(() => Boolean(schema.value?.requireFilter && !draftParts.value.length))
+const pageRequestFailed = ref(false)
+const retryAtFooter = computed(() => Boolean(pageRequestFailed.value && page.value && errorMessage.value))
 const rows = computed(() => page.value?.rows ?? [])
 const columns = computed(() => page.value?.columns ?? schema.value?.columns ?? [])
 
@@ -57,7 +66,6 @@ const pageSize = computed(() => pageSizeOverride.value ?? maxPageSize.value)
 const pageSizes = computed(() => [...new Set([10, 20, 50, 100, maxPageSize.value].filter(size => size <= maxPageSize.value))].sort((a, b) => a - b))
 
 const emptyText = computed(() => {
-  if (schema.value?.requireFilter && !activeFilter.value) { return '该表必须提供过滤条件后才会返回数据' }
   if (activeFilter.value) { return '没有符合条件的数据' }
   return '该表暂无数据'
 })
@@ -82,7 +90,7 @@ function tableOptionLabel(item: DbBrowseTableSummary): string {
  * <p>只有「原值返回」的文本列才用前缀匹配；掩码列一律等值——后端按库内原值过滤，
  * 前缀匹配会把掩码变成可逐字符还原的旁路。</p>
  */
-function buildFilter(): string | undefined {
+function buildFilterParts() {
   const parts: string[] = []
   for (const column of filterableColumns.value) {
     const raw = (filterValues[column.name] ?? '').trim()
@@ -92,9 +100,8 @@ function buildFilter(): string | undefined {
     if (!op) { continue }
     // 后端按逗号切分条件，值里的逗号必须编码，否则会被当成下一个条件。
     parts.push(`${column.name}:${op}:${raw.replace(/,/g, '%2C')}`)
-    if (parts.length >= 5) { break }
   }
-  return parts.length ? parts.join(',') : undefined
+  return parts
 }
 
 /**
@@ -165,6 +172,7 @@ function startRequest(retry: () => Promise<void>) {
   controller = request
   loading.value = true
   errorMessage.value = ''
+  pageRequestFailed.value = false
   featureDisabled.value = false
   retryAction.value = retry
   return { signal: request.signal, isCurrent: () => current === generation && canBrowse.value }
@@ -200,6 +208,7 @@ async function loadTables() {
 
 interface FetchTarget {
   page: number
+  fromPager?: boolean
   cursor?: string
   filter?: string
   stack: string[]
@@ -226,6 +235,8 @@ async function fetchRows(target: FetchTarget) {
     errorMessage.value = ''
     return
   }
+  const fromPager = target.fromPager === true
+  const focusedPager = fromPager && resultNavigation.value?.contains(document.activeElement)
   const requestedSize = target.size ?? pageSize.value
   const request = startRequest(() => fetchRows(target))
   try {
@@ -245,11 +256,49 @@ async function fetchRows(target: FetchTarget) {
     activeFilter.value = target.filter
   }
   catch (error) {
-    if (request.isCurrent()) { requestFailed(error) }
+    if (request.isCurrent()) {
+      requestFailed(error)
+      pageRequestFailed.value = fromPager
+    }
   }
   finally {
-    if (request.isCurrent()) { loading.value = false; controller = undefined }
+    if (request.isCurrent()) {
+      loading.value = false
+      controller = undefined
+      if (focusedPager) {
+        await nextTick()
+        if (request.isCurrent() && document.activeElement === document.body) {
+          const pager = resultNavigation.value
+          const destination = pager?.querySelector<HTMLButtonElement>('.retry-row button') ?? pager
+          destination?.focus({ preventScroll: true })
+          pager?.scrollIntoView({ block: 'nearest' })
+        }
+      }
+    }
   }
+}
+
+async function focusBrowseControls(key: string, event: MouseEvent) {
+  await nextTick()
+  if (!canBrowse.value || tableKey.value !== key || loading.value || document.activeElement !== document.body) { return }
+  const panel: HTMLElement | undefined = controls.value?.$el
+  const retry = panel?.querySelector<HTMLElement>('.retry-row button')
+  // 键盘选表可直接输入；触屏选表避免自动唤起软键盘。
+  const input = event.detail === 0 ? panel?.querySelector<HTMLElement>('.filters input:enabled') : undefined
+  const destination = retry ?? input ?? panel?.querySelector<HTMLElement>('.return-directory, .directory-item')
+  destination?.focus()
+}
+
+async function openDirectoryTable(key: string, event: MouseEvent) {
+  await selectTable(key)
+  await focusBrowseControls(key, event)
+}
+
+async function retryFromControls(event: MouseEvent) {
+  if (!retryAction.value || loading.value || !canBrowse.value) { return }
+  const key = tableKey.value
+  await retryAction.value()
+  await focusBrowseControls(key, event)
 }
 
 async function selectTable(key: string) {
@@ -273,17 +322,18 @@ async function selectTable(key: string) {
 }
 
 async function search() {
-  await fetchRows({ page: 1, stack: [], filter: buildFilter() })
+  if (loading.value || missingFilter.value || tooManyFilters.value) { return }
+  await fetchRows({ page: 1, stack: [], filter: draftParts.value.join(',') || undefined })
 }
 
 async function resetFilters() {
   Object.keys(filterValues).forEach(name => delete filterValues[name])
-  await search()
+  await fetchRows({ page: 1, stack: [], filter: undefined })
 }
 
 async function changePageSize(size: number) {
   if (loading.value || !page.value || !pageSizes.value.includes(size) || size === pageSize.value) { return }
-  await fetchRows({ page: 1, stack: [], filter: activeFilter.value, size })
+  await fetchRows({ page: 1, stack: [], filter: activeFilter.value, size, fromPager: true })
 }
 const maxReachablePage = computed(() => pageIndex.value + (page.value?.hasMore && page.value.nextCursor ? 1 : 0))
 async function jumpToPage(target: number) {
@@ -294,7 +344,7 @@ async function jumpToPage(target: number) {
   const offsets = target > pageIndex.value
     ? [...rowOffsets.value, loadedRowOffset.value + rows.value.length]
     : rowOffsets.value.slice(0, target)
-  await fetchRows({ page: target, cursor: stack[stack.length - 1], filter: activeFilter.value, stack, offsets })
+  await fetchRows({ page: target, cursor: stack[stack.length - 1], filter: activeFilter.value, stack, offsets, fromPager: true })
 }
 
 // 同一令牌刷新角色或附加权限时，目录与当前表的授权都可能改变。
@@ -321,9 +371,9 @@ onMounted(loadTables)
     />
 
     <!-- 两块原为无标题 el-card：补分区标题，与其他业务页的「条件卡 + 结果卡」结构一致（DESIGN.md §3.4）。 -->
-    <MrrSectionCard title="选择数据表" description="只列出当前账号已授权的表；部分大表必须带过滤条件才会返回数据。" icon="i-lucide:database">
+    <MrrSectionCard ref="controls" title="选择数据表" description="只列出当前账号已授权的表；部分大表必须带过滤条件才会返回数据。" icon="i-lucide:database">
       <template #actions>
-        <el-button v-if="tableKey" @click="returnToDirectory">
+        <el-button v-if="tableKey" class="return-directory" @click="returnToDirectory">
           <FaIcon name="i-lucide:arrow-left" />返回目录
         </el-button>
         <span v-else-if="tables.length" class="directory-caption">已授权 {{ tables.length }} 张数据表</span>
@@ -361,8 +411,9 @@ onMounted(loadTables)
         </span>
       </div>
 
+      <AppLoading v-if="loading && !schema" type="text" :rows="3" :aria-label="tableKey ? '正在加载表结构' : '正在加载数据表目录'" />
       <el-alert
-        v-if="featureDisabled"
+        v-else-if="featureDisabled"
         class="state-alert"
         type="info"
         :closable="false"
@@ -370,7 +421,7 @@ onMounted(loadTables)
         title="该功能未开启，请联系管理员"
       />
       <el-alert
-        v-else-if="errorMessage"
+        v-else-if="errorMessage && !retryAtFooter"
         class="state-alert"
         type="error"
         :closable="false"
@@ -383,7 +434,7 @@ onMounted(loadTables)
           <div class="directory-header" aria-hidden="true">
             <span>数据表</span><span>表标识 · 行数</span><span>说明</span>
           </div>
-          <button v-for="item in directoryItems" :key="item.tableKey" type="button" class="directory-item" :aria-label="`浏览${item.label}`" @click="selectTable(item.tableKey)">
+          <button v-for="item in directoryItems" :key="item.tableKey" type="button" class="directory-item" :aria-label="`浏览${item.label}`" @click="openDirectoryTable(item.tableKey, $event)">
             <span class="directory-name"><FaIcon name="i-lucide:table-2" aria-hidden="true" /> <strong>{{ item.label }}</strong></span>
             <span class="directory-meta">{{ item.tableKey }} · {{ formatRowCount(item.estimatedRows, item.estimated) }}</span>
             <span class="directory-description">{{ item.description }}<MrrStatusTag v-if="item.requireFilter" label="需要过滤条件" tone="warning" /></span>
@@ -402,8 +453,8 @@ onMounted(loadTables)
         </MrrCursorPagination>
       </section>
 
-      <div v-if="errorMessage && !loading && retryAction" class="retry-row">
-        <el-button @click="retryAction()">
+      <div v-if="errorMessage && !loading && retryAction && !retryAtFooter" class="retry-row">
+        <el-button @click="retryFromControls">
           重试请求
         </el-button>
       </div>
@@ -415,12 +466,12 @@ onMounted(loadTables)
       </div>
 
       <el-alert
-        v-if="schema?.requireFilter"
+        v-if="tooManyFilters || missingFilter"
         class="require-filter-alert"
-        type="warning"
+        :type="tooManyFilters ? 'error' : 'warning'"
         :closable="false"
         show-icon
-        title="该表必须提供至少一个过滤条件，后端才会返回数据"
+        :title="tooManyFilters ? `最多使用 ${maxFilters} 个过滤条件，已填写 ${draftParts.length} 个，请减少后再查询` : '请至少填写一个过滤条件后再查询'"
       />
 
       <MrrFilterBar v-if="schema" class="filters" embedded labelled layout="grid">
@@ -437,7 +488,7 @@ onMounted(loadTables)
           />
         </div>
         <template #actions>
-          <MrrFilterActionButton action="search" feedback="request" :pending="loading" :busy="loading" :disabled="loading" @click="search">
+          <MrrFilterActionButton action="search" feedback="request" :pending="loading" :busy="loading" :disabled="loading || tooManyFilters || missingFilter" @click="search">
             查询
           </MrrFilterActionButton>
           <MrrFilterActionButton action="reset" feedback="request" :busy="loading" :disabled="loading" @click="resetFilters">
@@ -447,7 +498,7 @@ onMounted(loadTables)
       </MrrFilterBar>
     </MrrSectionCard>
 
-    <MrrDataTablePanel v-if="schema" title="查询结果" :loading="loading && Boolean(page)" :result-key="page">
+    <MrrDataTablePanel v-if="schema && (loading || page)" title="查询结果" :loading="loading && Boolean(page)" :result-key="page">
       <AppLoading v-if="loading && !page" type="table" :rows="3" />
       <el-table v-else :data="rows" stripe border class="result-table">
         <el-table-column v-bind="tableSequenceColumn(loadedRowOffset, rows.length)" />
@@ -467,8 +518,7 @@ onMounted(loadTables)
           </template>
         </el-table-column>
         <template #empty>
-          <AppEmpty v-if="!errorMessage || page" size="compact" :description="emptyText" />
-          <span v-else class="empty-hint">查询未完成，请重试</span>
+          <AppEmpty size="compact" :description="emptyText" />
         </template>
       </el-table>
 
@@ -480,30 +530,37 @@ onMounted(loadTables)
         show-icon
         :title="`以下列内容过长已截断：${page.truncatedColumns.join('、')}`"
       />
-      <template #pagination>
-        <MrrCursorPagination
-          :page="pageIndex"
-          :max-reachable-page="page ? maxReachablePage : undefined"
-          :page-size="pageSize"
-          :page-sizes="page ? pageSizes : []"
-          :loading="loading"
-          :can-previous="pageIndex > 1"
-          :can-next="Boolean(page?.hasMore)"
-          @jump="jumpToPage"
-          @size-change="changePageSize"
-        >
-          <template #summary>
-            本页 {{ rows.length }} 行 · 总行数 {{ estimateText }}<template v-if="page">
-              · 耗时 {{ page.tookMs }} ms
+      <template v-if="page" #pagination>
+        <div ref="resultNavigation" class="result-navigation mrr-focus-surface" role="group" aria-label="查询结果分页" tabindex="-1">
+          <el-alert v-if="retryAtFooter && retryAction" class="retry-row" type="error" :closable="false" show-icon :title="errorMessage">
+            <el-button size="small" @click="retryAction()">
+              重试请求
+            </el-button>
+          </el-alert>
+          <MrrCursorPagination
+            :page="pageIndex"
+            :max-reachable-page="page ? maxReachablePage : undefined"
+            :page-size="pageSize"
+            :page-sizes="page ? pageSizes : []"
+            :loading="loading"
+            :can-previous="pageIndex > 1"
+            :can-next="Boolean(page?.hasMore)"
+            @jump="jumpToPage"
+            @size-change="changePageSize"
+          >
+            <template #summary>
+              本页 {{ rows.length }} 行 · 总行数 {{ estimateText }}<template v-if="page">
+                · 耗时 {{ page.tookMs }} ms
+              </template>
+              <template v-if="errorMessage && page">
+                · 保留上次成功结果
+              </template>
+              <template v-if="page?.omittedColumnCount">
+                · {{ page.omittedColumnCount }} 列未展示
+              </template>
             </template>
-            <template v-if="errorMessage && page">
-              · 保留上次成功结果
-            </template>
-            <template v-if="page?.omittedColumnCount">
-              · {{ page.omittedColumnCount }} 列未展示
-            </template>
-          </template>
-        </MrrCursorPagination>
+          </MrrCursorPagination>
+        </div>
       </template>
     </MrrDataTablePanel>
   </MrrPageShell>
@@ -696,6 +753,24 @@ onMounted(loadTables)
 
 .retry-row {
   margin-top: var(--mrr-space-3);
+}
+
+.result-navigation {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--mrr-space-2);
+  width: 100%;
+  min-width: 0;
+}
+
+.result-navigation .retry-row {
+  margin-top: 0;
+}
+
+@media (max-width: 760px) {
+  .result-navigation {
+    scroll-margin-bottom: calc(var(--mrr-space-8) + var(--mrr-space-6));
+  }
 }
 
 /* Cursor pagination must keep the actual server result rather than invent a total page count. */

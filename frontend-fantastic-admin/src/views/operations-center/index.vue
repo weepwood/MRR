@@ -120,13 +120,25 @@ const investigationLinks = computed(() => [
   const permissions = router.resolve(link.path).meta.auth
   return Array.isArray(permissions) && hasAnyPermission(permissions)
 }))
+let investigationFrame: number | undefined
 async function focusInvestigation(section: 'history' | 'storage' | 'nginx', source = '') {
   if (section === 'storage') { storageSource.value = source }
   if (narrowDashboard.value) { detailsExpanded.value = true }
   await nextTick()
   const target = { history: historySection, storage: storageSection, nginx: nginxSection }[section].value
-  target?.focus({ preventScroll: true })
-  target?.scrollIntoView({ block: 'start' })
+  if (!target?.isConnected) { return }
+  target.focus({ preventScroll: true })
+  // 窄屏展开后，表格与图表在首帧完成量宽。等布局稳定再定位，避免按旧高度滚过标题。
+  const top = window.scrollY
+  if (investigationFrame !== undefined) { cancelAnimationFrame(investigationFrame) }
+  investigationFrame = requestAnimationFrame(() => {
+    investigationFrame = requestAnimationFrame(() => {
+      investigationFrame = undefined
+      if (target.isConnected && document.activeElement === target && window.scrollY === top) {
+        target.scrollIntoView({ block: 'start' })
+      }
+    })
+  })
 }
 
 const quickLinks = computed(() => (overview.value?.quickLinks || []).filter((link) => {
@@ -182,6 +194,8 @@ const auditEntries = ref<OperationAuditEntry[]>([])
 const permissionMatrix = ref<PermissionMatrix>()
 // Discard old reads without releasing the separate guard on pending writes.
 function invalidateTabReads() {
+  if (investigationFrame !== undefined) { cancelAnimationFrame(investigationFrame) }
+  investigationFrame = undefined
   operationGeneration++
   overviewRequest = undefined
   loading.overview = false
@@ -733,30 +747,29 @@ onMounted(() => loadTab(activeTab.value))
 <template>
   <MrrPageShell compact class="operations-center">
     <MrrPageHeader
-      class="mrr-workspace-header"
       title="运维诊断中心"
       :description="isMaintenance ? '核对维护状态与权限变化，确认后再执行操作。' : '查看运行状态、排查异常并追踪操作记录。'"
     >
       <template #badge>
         <MrrStatusTag v-if="activeTab !== 'overview' && readiness && !operationPending && (activeTab !== 'maintenance' || maintenance)" :tone="modeType(readiness.mode)" :label="modeLabel(readiness.mode)" />
       </template>
-      <template v-if="canRead" #actions>
-        <template v-if="!isMaintenance && (canManage || activeTab === 'overview')">
-          <el-button v-if="canManage" :loading="loading.report" @click="downloadDiagnosticReport">
-            导出诊断报告
-          </el-button>
-          <el-button v-if="activeTab === 'overview'" :loading="loading.overview" :disabled="loading.diagnostics || loading.maintenance" @click="loadOverview">
-            刷新看板
-          </el-button>
-          <el-button v-if="canManage && activeTab !== 'diagnostics'" type="primary" :loading="loading.diagnostics" :disabled="loading.overview" @click="runFullDiagnostic">
-            一键全面体检
-          </el-button>
-        </template>
+      <template v-if="canRead" #workspace>
         <el-segmented
           data-workspace-switch="operations" aria-label="运维工作区"
           :model-value="isMaintenance ? 'maintenance' : 'diagnosis'" :options="workspaceOptions"
           @update:model-value="changeWorkspace"
         />
+      </template>
+      <template v-if="canRead && !isMaintenance && (canManage || activeTab === 'overview')" #actions>
+        <el-button v-if="canManage" :loading="loading.report" @click="downloadDiagnosticReport">
+          导出诊断报告
+        </el-button>
+        <el-button v-if="activeTab === 'overview'" :loading="loading.overview" :disabled="loading.diagnostics || loading.maintenance" @click="loadOverview">
+          刷新看板
+        </el-button>
+        <el-button v-if="canManage && activeTab !== 'diagnostics'" type="primary" :loading="loading.diagnostics" :disabled="loading.overview" @click="runFullDiagnostic">
+          一键全面体检
+        </el-button>
       </template>
     </MrrPageHeader>
     <el-alert v-if="!canRead" type="warning" title="当前会话无运维查看权限" :closable="false" />
@@ -1145,7 +1158,10 @@ onMounted(() => loadTab(activeTab.value))
       <el-tab-pane v-if="!isMaintenance && canViewTasks" label="后台任务" name="tasks">
         <div class="toolbar-row">
           <div class="toolbar-actions">
-            <el-select v-model="exportStatus" clearable placeholder="全部状态" class="export-status-filter">
+            <el-select id="operations-task-status" v-model="exportStatus" clearable placeholder="全部" class="export-status-filter mrr-single-select" aria-label="任务状态">
+              <template #prefix>
+                <label for="operations-task-status" class="mrr-filter-prefix">任务状态</label>
+              </template>
               <el-option v-for="(label, status) in taskLabels" :key="status" :label="label" :value="status" />
             </el-select>
             <el-button plain @click="navigate('/oss-migration')">
@@ -1170,7 +1186,11 @@ onMounted(() => loadTab(activeTab.value))
 
       <el-tab-pane v-if="isMaintenance && hasPermission('role:read')" label="权限矩阵" name="permissions">
         <div class="toolbar-row">
-          <el-input v-model="endpointKeyword" clearable placeholder="搜索接口、操作或权限" class="endpoint-filter" />
+          <el-input v-model="endpointKeyword" clearable aria-label="搜索接口、操作或权限" placeholder="接口、操作或权限" class="endpoint-filter">
+            <template #prefix>
+              <FaIcon name="i-lucide:search" aria-hidden="true" />
+            </template>
+          </el-input>
           <div class="toolbar-actions">
             <el-tag v-if="permissionMatrix?.previousVersion" type="info">
               上一版本：{{ permissionMatrix.previousVersion }}
@@ -1442,7 +1462,9 @@ onMounted(() => loadTab(activeTab.value))
 
 .investigation-region {
   min-width: 0;
-  scroll-margin-top: 12px;
+
+  /* 排查入口跳转时给吸顶的 36px 标签条、上下内边距和标题留空。 */
+  scroll-margin-top: calc(var(--g-page-sticky-start, 0px) + 36px + var(--mrr-space-2) + var(--mrr-space-3));
 }
 
 .investigation-region--stack {
@@ -1515,10 +1537,6 @@ onMounted(() => loadTab(activeTab.value))
   min-width: 0;
 }
 
-.overview-dashboard--compact .overview-metrics {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--mrr-metric-min-width)), 1fr));
-}
-
 .overview-dashboard--compact .two-column-layout {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -1573,7 +1591,7 @@ onMounted(() => loadTab(activeTab.value))
 }
 
 .export-status-filter {
-  width: 160px;
+  width: min(100%, 216px);
 }
 
 .endpoint-filter {
@@ -1721,10 +1739,15 @@ onMounted(() => loadTab(activeTab.value))
   flex-wrap: wrap;
 }
 
+/* 许可用量与节点入口均有最小阅读宽度，空间不足时各占一行。 */
+.network-runtime-row > div {
+  flex: 1 1 200px;
+}
+
 .network-node-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--mrr-space-2);
 }
 
 .storage-trend {

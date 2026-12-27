@@ -37,7 +37,6 @@ class PatientKeywordProtocolTest {
         mvc.perform(request).andExpect(status().isUnauthorized());
         mvc.perform(request.requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE,actor("search:read"))).andExpect(status().isForbidden());
         verifyNoInteractions(mapper);
-        when(mapper.countAll(KEYWORD)).thenReturn(1);
         Patient row = new Patient();
         row.setArchiveId(99L);
         row.setEditVersion("a".repeat(64));
@@ -50,8 +49,11 @@ class PatientKeywordProtocolTest {
                 .andExpect(jsonPath("$.data.list[0].archiveId").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.data.list[0].bah").value("000321"))
                 .andExpect(jsonPath("$.data.list[0].sjh").value("000654"))
-                .andExpect(jsonPath("$.data.total").value(1)).andExpect(jsonPath("$.data.list.length()").value(1));
+                .andExpect(jsonPath("$.data.page").value(2)).andExpect(jsonPath("$.data.size").value(10))
+                .andExpect(jsonPath("$.data.total").value(11)).andExpect(jsonPath("$.data.totalPages").value(2))
+                .andExpect(jsonPath("$.data.list.length()").value(1));
         verify(mapper).findPatientEditPage(10,10,KEYWORD);
+        verify(mapper, never()).countAll(any());
     }
     @Test
     void bodyOnlyExportPreservesWorkbookAndPermission() throws Exception {

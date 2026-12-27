@@ -5,7 +5,10 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { getMigrationArchiveHistory, getMigrationArchiveIssues, getMigrationArchiveSummary, getNextMigrationArchives } from '@/api/modules/oss'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
 import MrrDrawer from '@/components/MrrDrawer/index.vue'
+import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
+import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import { migrationStatusMeta, migrationStatusTag } from '@/constants/migration-status'
+import { vPageSizeLabel } from '@/ui/provider/control-labels'
 
 const props = defineProps<{ refreshKey: number, active: boolean }>()
 const rows = ref<MigrationArchiveRecord[]>([])
@@ -186,17 +189,27 @@ onBeforeUnmount(() => { generation++; controller?.abort(); issueController?.abor
         </section>
       </div>
       <el-alert v-if="error" title="历史读取失败，保留上次结果；请刷新重试。" type="warning" :closable="false" />
-      <form class="archive-history-filter" @submit.prevent="search">
-        <el-input v-model="code" maxlength="64" clearable aria-label="上架号或病案号" placeholder="输入上架号或病案号" />
-        <el-select v-model="status" clearable aria-label="病案迁移状态" placeholder="全部状态">
-          <el-option v-for="state in ['completed', 'partial', 'failed', 'running', 'paused', 'cancelled', 'interrupted']" :key="state" :label="migrationStatusMeta(state).label" :value="state" />
-        </el-select>
-        <el-button native-type="submit" type="primary" :loading="busy">
-          查询
-        </el-button>
-        <el-button @click="reset">
-          重置
-        </el-button>
+      <form @submit.prevent="search">
+        <MrrFilterBar embedded labelled :focus-ring="false">
+          <div class="mrr-filter-field mrr-filter-field--keyword">
+            <label for="migration-history-code">上架号或病案号</label>
+            <el-input id="migration-history-code" v-model="code" maxlength="64" clearable aria-label="上架号或病案号" />
+          </div>
+          <div class="mrr-filter-field mrr-filter-field--code">
+            <label for="migration-history-status">病案迁移状态</label>
+            <el-select id="migration-history-status" v-model="status" class="mrr-single-select" clearable aria-label="病案迁移状态" placeholder="全部状态">
+              <el-option v-for="state in ['completed', 'partial', 'failed', 'running', 'paused', 'cancelled', 'interrupted']" :key="state" :label="migrationStatusMeta(state).label" :value="state" />
+            </el-select>
+          </div>
+          <template #actions>
+            <MrrFilterActionButton action="search" feedback="request" native-type="submit" :pending="busy" :disabled="busy">
+              查询
+            </MrrFilterActionButton>
+            <MrrFilterActionButton action="reset" feedback="request" native-type="button" @click="reset">
+              重置
+            </MrrFilterActionButton>
+          </template>
+        </MrrFilterBar>
       </form>
     </template>
     <el-table v-loading="busy" :data="rows" stripe empty-text="暂无自动迁移记录">
@@ -250,7 +263,7 @@ onBeforeUnmount(() => { generation++; controller?.abort(); issueController?.abor
       </el-table-column>
     </el-table>
     <template #pagination>
-      <el-pagination v-model:current-page="page" v-model:page-size="size" :total="total" :page-sizes="[10, 20, 50]" :disabled="busy" layout="total, prev, pager, next, jumper, sizes" @current-change="load()" @size-change="load()" />
+      <el-pagination v-model:current-page="page" v-model:page-size="size" v-page-size-label="'病案迁移历史'" :total="total" :page-sizes="[10, 20, 50]" :disabled="busy" layout="total, prev, pager, next, jumper, sizes" @current-change="load()" @size-change="load()" />
     </template>
   </MrrDataTablePanel>
   <MrrDrawer v-model="detailVisible" :footer="false" :destroy-on-close="false" title="病案迁移详情" size="460px">
@@ -336,10 +349,6 @@ onBeforeUnmount(() => { generation++; controller?.abort(); issueController?.abor
 .archive-history-stats > div { display: flex; flex-direction: column; gap: var(--mrr-space-1, 4px); padding: var(--mrr-space-3, 12px); border: 1px solid var(--el-border-color-lighter); border-radius: var(--mrr-radius-md); }
 .archive-history-stats span { font-size: var(--mrr-font-size-xs, 12px); color: var(--el-text-color-secondary); }
 .archive-history-stats strong { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.archive-history-filter { display: flex; flex-wrap: wrap; gap: var(--mrr-space-2, 8px); align-items: center; }
-.archive-history-filter .el-input { width: min(240px, 100%); }
-.archive-history-filter .el-select { width: min(160px, 100%); }
-.archive-history-filter .el-button + .el-button { margin-left: 0; }
 .archive-overview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: var(--mrr-space-4, 16px); margin-bottom: var(--mrr-space-4, 16px); }
 .archive-overview-section { display: grid; gap: var(--mrr-space-2, 8px); align-content: start; padding: var(--mrr-space-3, 12px); border: 1px solid var(--el-border-color-lighter); border-radius: var(--mrr-radius-md); }
 

@@ -1,7 +1,37 @@
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { settleGeometry } from './helpers/settled-geometry'
 
 for (const path of ['/nginx-browser', '/oss-browser']) {
+  test(`${path} 从详情打开目录、清除筛选并关闭详情时键盘焦点跟随当前条目`, async ({ page }) => {
+    await isolateLocalVisualSettings(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(path)
+    const pane = page.getByRole('region', { name: '目录内容' })
+    const entries = pane.locator('button[data-file-entry]')
+    if (path === '/oss-browser') {
+      await page.getByRole('radio', { name: '详细列表' }).press('ArrowLeft')
+      await expect(page.getByRole('radio', { name: '图标' })).toBeChecked()
+    }
+    await entries.first().press('Space')
+    const open = page.getByRole('button', { name: '打开文件夹', exact: true })
+    await open.press('Enter')
+    await expect(open).toHaveCount(0)
+    await expect(entries.first()).toBeFocused()
+    const second = entries.nth(1)
+    await second.press('Space')
+    await expect(second).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('textbox', { name: '筛选当前页' }).fill('synthetic-no-match')
+    await expect(entries).toHaveCount(0)
+    await page.getByRole('button', { name: '清除筛选' }).press('Enter')
+    await expect(second).toBeFocused()
+    await expect(second).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: '关闭详情' }).press('Enter')
+    await expect(second).toBeFocused()
+    await expect(second).toHaveAttribute('aria-pressed', 'false')
+    await expect.poll(() => pane.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  })
+
   test(`${path} 宽屏列表表头受工作区圆角裁切`, async ({ page }) => {
     await page.setViewportSize({ width: 1920, height: 1080 })
     await page.goto(path)
@@ -20,6 +50,34 @@ for (const path of ['/nginx-browser', '/oss-browser']) {
     expect(clipping).toEqual({ overflow: 'hidden', outside: false, inside: true })
   })
 }
+
+test('窄屏 OSS 的短路径与编号目录在列表和图标模式下可读', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 320, height: 844 })
+  await page.goto('/oss-browser')
+  const explorer = page.getByRole('region', { name: '文件浏览工作区' })
+  const address = explorer.getByRole('textbox', { name: '目录路径' })
+  const modes = explorer.getByRole('radiogroup', { name: '显示方式' })
+  await explorer.getByRole('button', { name: '0012', exact: true }).press('Enter')
+  await expect(address).toHaveValue('medical-records/0012/')
+  const pane = explorer.getByRole('region', { name: '目录内容' })
+  const labels = pane.locator('.entry-name span, .file-tile-name')
+  for (const width of [320, 360, 361, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    for (const mode of ['详细列表', '图标']) {
+      await modes.getByText(mode, { exact: true }).click()
+      await expect(modes.getByRole('radio', { name: mode })).toBeChecked()
+      await expect(labels).toHaveText(['00123456-00789124', '00124567-00880211'])
+      await settleGeometry(explorer)
+      expect.soft(await address.evaluate(el => el.scrollWidth - el.clientWidth), `${width}px 路径框`).toBeLessThanOrEqual(1)
+      const clipped = await labels.evaluateAll(items => items.filter(el => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1).length)
+      expect.soft(clipped, `${width}px ${mode}目录名`).toBe(0)
+      expect.soft(await pane.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    }
+  }
+  await explorer.getByRole('button', { name: '上一级', exact: true }).press('Enter')
+  await expect(address).toHaveValue('medical-records/')
+})
 
 test('按名称排序后可用方向键选中并打开目录', async ({ page }) => {
   await page.goto('/oss-browser')

@@ -2,9 +2,12 @@ import { expect, test } from '@playwright/test'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
+test.beforeEach(async ({ page }) => {
+  await page.route('**/__dynamic-scan-overlays?*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="/e2e/fixtures/dynamic-scan-overlays.ts"></script></html>' }))
+})
+
 for (const [palette, scheme, width] of [['mrr', 'light', 1440], ['gr8r', 'dark', 390]] as const) {
   test(`${palette}/${scheme} 动态 OCR 抽屉关闭恢复焦点，迟到文本不可复现`, async ({ page }) => {
-    await page.route('**/__dynamic-scan-overlays?*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="/e2e/fixtures/dynamic-scan-overlays.ts"></script></html>' }))
     let release!: () => void
     let requests = 0
     await page.route('**/api/v1/scan/11/ocr?*', async (route) => {
@@ -46,7 +49,6 @@ for (const [palette, scheme, width] of [['mrr', 'light', 1440], ['gr8r', 'dark',
 
 for (const [palette, scheme, width] of [['mrr', 'dark', 390], ['gr8r', 'light', 1366]] as const) {
   test(`${palette}/${scheme} 动态原图弹窗会话切换取消请求并清除旧影像`, async ({ page }) => {
-    await page.route('**/__dynamic-scan-overlays?*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="/e2e/fixtures/dynamic-scan-overlays.ts"></script></html>' }))
     let release!: () => void
     let requests = 0
     await page.route('**/api/v1/img/content/11', async (route) => {
@@ -91,7 +93,6 @@ for (const [palette, scheme, width] of [['mrr', 'dark', 390], ['gr8r', 'light', 
 }
 
 test('同token重新登录关闭原图与OCR，释放原图资源并取消任务读取', async ({ page }) => {
-  await page.route('**/__dynamic-scan-overlays?*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="/e2e/fixtures/dynamic-scan-overlays.ts"></script></html>' }))
   await page.route('**/api/v1/img/content/11', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="595" height="842"><rect width="595" height="842" fill="white"/></svg>' }))
   await page.route('**/api/v1/scan/11/ocr?*', route => route.fulfill({ json: { code: 200, data: { scanId: 11, archiveId: 1, status: 'SUCCEEDED', text: '旧会话合成文本' } } }))
   let release!: () => void
@@ -132,7 +133,6 @@ test('同token重新登录关闭原图与OCR，释放原图资源并取消任务
 })
 
 test('分类审核写入失败必须先刷新，拒绝状态不显示为错误', async ({ page }) => {
-  await page.route('**/__dynamic-scan-overlays?*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="/e2e/fixtures/dynamic-scan-overlays.ts"></script></html>' }))
   let status = 'PENDING'
   let writes = 0
   let release!: () => void
@@ -174,4 +174,28 @@ test('分类审核写入失败必须先刷新，拒绝状态不显示为错误',
     expect(writes).toBe(2)
   }
   finally { release?.() }
+})
+
+test('分类审核从建议和未匹配行打开原图后回到各自按钮', async ({ page }) => {
+  await page.route('**/api/v1/classification/jobs/synthetic-job-a/suggestions?*', route => route.fulfill({ json: { code: 200, data: [{ id: 1, scanId: 11, suggestedType: 1, ruleScore: 90, reviewStatus: 'PENDING', autoStatus: 'NONE' }] } }))
+  await page.route('**/api/v1/ocr/jobs/synthetic-job-a/items?*', route => route.fulfill({ json: { code: 200, data: [{ scanId: 12, status: 'NO_MATCH' }] } }))
+  await page.route('**/api/v1/medical-record-types', route => route.fulfill({ json: { code: 200, data: [{ value: 1, label: '合成类型' }] } }))
+  await page.route(/\/api\/v1\/img\/content\/(11|12)$/, route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="200"/>' }))
+  await page.route('**/api/v1/response-metrics/frontend/batch', route => route.fulfill({ json: { code: 200, data: null } }))
+  await page.goto('/__dynamic-scan-overlays?palette=mrr&scheme=light&classification=1')
+  for (const id of [11, 12]) {
+    const row = page.locator('.el-table__row').filter({ has: page.getByText(String(id), { exact: true }) })
+    const trigger = row.getByRole('button', { name: '核对原图' })
+    await trigger.click()
+    const preview = page.getByRole('dialog', { name: `影像核对 #${id}`, exact: true })
+    await expect(preview.getByAltText('待核对影像')).toBeVisible()
+    if (id === 11) {
+      await page.keyboard.press('Escape')
+    }
+    else {
+      await preview.locator('.el-dialog__headerbtn').click()
+    }
+    await expect(preview).toHaveCount(0)
+    await expect(trigger).toBeFocused({ timeout: 3000 })
+  }
 })

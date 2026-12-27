@@ -14,16 +14,17 @@ import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
 import TablePagination from '@/components/MrrDataTablePanel/TablePagination.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
+import MrrFilterDateRange from '@/components/MrrFilterBar/FilterDateRange.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
+import { useTableDetailFocus } from '@/components/MrrTableActions/useTableDetailFocus'
 import MrrUserSearchSelect from '@/components/MrrUserSearchSelect/index.vue'
 import { useCrudList } from '@/composables/useCrudList'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { httpStatusTone } from '@/constants/http-status'
 import { useUserStore } from '@/store/modules/user'
-import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import { formatDateTime } from '@/utils/display-format'
 import { sameLogIdentity } from '@/utils/log-identity'
 import { checkSessionPermission } from '@/utils/permission'
@@ -37,6 +38,7 @@ defineOptions({ name: 'ImageAuditPage' })
 const userStore = useUserStore()
 const canReadAudit = computed(() => userStore.isSessionVerified && checkSessionPermission(userStore.profile.roleCode, userStore.permissions, 'log:read'))
 const detailVisible = ref(false)
+const detailFocus = useTableDetailFocus(detailVisible, () => canReadAudit.value)
 const detailLoading = ref(false)
 const detailError = ref('')
 const detailTarget = ref<LogRecord | null>(null)
@@ -222,6 +224,7 @@ function cancelExport() {
 onDeactivated(cancelExport)
 
 function resetAuditSession() {
+  detailFocus.clear()
   submittedFilters.value = {}
   appliedAdvanced.value = null
   analyticsGeneration++
@@ -404,10 +407,10 @@ onMounted(loadData)
     </MrrPageHeader>
 
     <el-form label-position="top" @submit.prevent>
-      <MrrFilterBar class="audit-filter-bar" :focus-ring="false" :advanced-count="advancedCount" :applied-advanced-count="appliedAdvancedCount" :advanced-dirty="advancedDirty">
-        <el-form-item class="mrr-filter-field--keyword" label="关键字" for="audit-keyword"><el-input id="audit-keyword" v-model="query.keyword" clearable placeholder="关键字或 request-id:请求号" @keydown.enter="handleFilterEnter" /></el-form-item>
-        <el-form-item label="访问时间" class="mrr-filter-field--datetime"><el-date-picker v-model="query.timeRange" aria-label="访问时间" type="datetimerange" :popper-options="rangePickerPopperOptions" range-separator="至" start-placeholder="开始时间" end-placeholder="结束时间" value-format="YYYY-MM-DD HH:mm:ss" format="YYYY-MM-DD HH:mm:ss" /></el-form-item>
-        <el-form-item class="mrr-filter-field--keyword" label="用户" for="audit-username"><MrrUserSearchSelect id="audit-username" v-model="query.username" placeholder="搜索已存在用户名" @update:model-value="handleSearch" /></el-form-item>
+      <MrrFilterBar :focus-ring="false" :advanced-count="advancedCount" :applied-advanced-count="appliedAdvancedCount" :advanced-dirty="advancedDirty">
+        <el-form-item class="mrr-filter-field--keyword mrr-filter-field--request" label="关键字" for="audit-keyword"><el-input id="audit-keyword" v-model="query.keyword" clearable placeholder="request-id:编号" title="输入关键字或 request-id:请求号" @keydown.enter="handleFilterEnter" /></el-form-item>
+        <el-form-item label="访问时间" class="mrr-filter-field--datetime"><MrrFilterDateRange v-model="query.timeRange" label="访问时间" with-time /></el-form-item>
+        <el-form-item class="mrr-filter-field--keyword mrr-filter-field--username" label="用户" for="audit-username"><MrrUserSearchSelect id="audit-username" v-model="query.username" placeholder="输入用户名" @update:model-value="handleSearch" /></el-form-item>
         <template #advanced>
           <el-form-item label="客户端 IP" for="audit-client-ip"><el-input id="audit-client-ip" v-model="query.clientIp" clearable placeholder="127.0.0.1" @keydown.enter="handleFilterEnter" /></el-form-item>
           <el-form-item label="访问类型" for="audit-action"><el-select id="audit-action" v-model="query.auditAction" class="mrr-single-select" clearable placeholder="全部访问类型"><el-option v-for="item in actionOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select></el-form-item>
@@ -451,6 +454,7 @@ onMounted(loadData)
         <el-table-column label="操作" :width="detailActionColumnWidth" fixed="right" align="center">
           <template #default="{ row }">
             <MrrTableActions
+              :key="row.id"
               :actions="detailActions"
               :max-inline="detailMaxInlineActions"
               @select="handleDetailAction($event, row)"
@@ -463,7 +467,7 @@ onMounted(loadData)
       </template>
     </MrrDataTablePanel>
 
-    <MrrDialog v-model="detailVisible" align-center title="审计详情" sizing="detail" width="min(820px, 92vw)" class="audit-detail" :destroy-on-close="false" :footer="false">
+    <MrrDialog v-model="detailVisible" align-center title="审计详情" sizing="detail" width="min(820px, 92vw)" class="audit-detail" :destroy-on-close="false" :footer="false" @closed="detailFocus.restore">
       <AppLoading v-if="detailLoading" :cols="isNarrowScreen ? 1 : 2" :rows="isNarrowScreen ? 6 : 8" />
       <AppError v-else-if="detailError" :message="detailError" @retry="retryDetail" />
       <el-descriptions v-else-if="currentLog" direction="vertical" class="mrr-detail-descriptions" :column="isNarrowScreen ? 1 : 2" border>
@@ -491,25 +495,6 @@ onMounted(loadData)
   margin: var(--mrr-space-2) 0 0;
   font-size: var(--mrr-font-size-sm);
   color: var(--mrr-tone-warning-ink);
-}
-
-/*
- * 三个主行条件（关键字、访问时间、用户）与查询/重置/高级筛选在桌面宽度下必须同排。
- * 默认基准 280+420+280 会占满整行并把命令组挤到第二行左对齐；在 1280px 及以上把
- * 两个关键字字段基准收到 148px、时间范围收到 360px 并允许它多占伸展空间（上限
- * 460px），1440px 下时间范围仍有约 400px。更窄的视口沿用默认换行与窄屏单列规则。
- */
-@media (min-width: 1280px) {
-  .audit-filter-bar :deep(.el-form-item.mrr-filter-field--keyword) {
-    flex: 1 1 148px;
-    width: 148px;
-  }
-
-  .audit-filter-bar :deep(.mrr-filter-bar__row .el-form-item.mrr-filter-field--datetime) {
-    flex: 1 2 360px;
-    width: 360px;
-    max-width: 460px;
-  }
 }
 
 :global(.audit-detail .el-descriptions__table) {

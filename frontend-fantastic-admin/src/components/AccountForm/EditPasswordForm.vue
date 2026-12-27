@@ -155,12 +155,11 @@ async function onSubmit(event: SubmitEvent) {
   min-width: 0;
 }
 
-/* Error text belongs to the existing label row, not a third grid row.
- * Keep one line of identical height before, during and after validation. */
+/* 标签和提示字号不同。系统字体回退时，按基线对齐会把每行撑高 1px。 */
 .password-settings__field-head {
   display: flex;
   gap: var(--mrr-space-2);
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   min-width: 0;
   line-height: 20px;

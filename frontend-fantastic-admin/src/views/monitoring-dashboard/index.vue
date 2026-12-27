@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import MonitoringPage from '@/features/monitoring/MonitoringPanel.vue'
+import ResponseAnalysis from '@/features/monitoring/ResponseAnalysis.vue'
 import { useUserStore } from '@/store/modules/user'
-import MonitoringPage from '@/views/monitoring/index.vue'
-import ResponseAnalysis from '@/views/response-analysis/index.vue'
 import ServiceAvailability from './ServiceAvailability.vue'
 
 defineOptions({ name: 'MonitoringDashboardPage' })

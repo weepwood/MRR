@@ -5,6 +5,16 @@ import { nextTick, ref } from 'vue'
 defineProps<{ example: ExampleId }>()
 
 const state = ref('loaded')
+const NavSearch = defineAsyncComponent(() => import('@/layouts/components/Topbar/Toolbar/NavSearch/search.vue'))
+const searchOpen = ref(false)
+const searchMounted = ref(false)
+const searchTrigger = ref<{ $el: HTMLButtonElement }>()
+
+function openSearchPreview() {
+  searchMounted.value = true
+  searchOpen.value = true
+}
+
 const modalOpen = ref(false)
 const drawerOpen = ref(false)
 const message = ref('选择一个浮层查看实际效果。')
@@ -21,10 +31,10 @@ const drawerTrigger = ref<{ $el: HTMLButtonElement }>()
 
 // Only restore focus after the actual close lifecycle. A newly opened overlay
 // owns focus; an earlier close must not pull focus out of it.
-async function restoreFocus(kind: 'modal' | 'drawer') {
+async function restoreFocus(kind: 'modal' | 'drawer' | 'search') {
   await nextTick()
-  if (modalOpen.value || drawerOpen.value) { return }
-  const trigger = kind === 'modal' ? modalTrigger.value : drawerTrigger.value
+  if (modalOpen.value || drawerOpen.value || searchOpen.value) { return }
+  const trigger = { modal: modalTrigger, drawer: drawerTrigger, search: searchTrigger }[kind].value
   if (trigger?.$el.isConnected) { trigger.$el.focus() }
 }
 
@@ -57,6 +67,10 @@ function confirm(kind: string) {
       <el-button ref="drawerTrigger" class="mrr-button-flow" :auto-insert-space="false" @click="drawerOpen = true">
         打开抽屉
       </el-button>
+      <el-button ref="searchTrigger" class="mrr-button-flow" :auto-insert-space="false" @click="openSearchPreview">
+        预览导航搜索
+      </el-button>
+      <NavSearch v-if="searchMounted" v-model="searchOpen" preview @closed="restoreFocus('search')" @preview-select="message = `已预览「${$event}」，未跳转页面。`" />
       <el-popover ref="popover" role="dialog" trigger="click" placement="bottom-start" :popper-options="popoverPosition" :offset="4" :show-arrow="false" width="max-content" popper-class="mrr-light-popover">
         <template #reference>
           <el-button class="mrr-button-flow" :auto-insert-space="false" @keydown.esc="popover?.hide()">

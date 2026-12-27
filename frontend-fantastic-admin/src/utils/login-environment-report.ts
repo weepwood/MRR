@@ -114,7 +114,8 @@ export function buildLoginEnvironmentView(
   clientEpochMillis: number,
 ): LoginEnvironmentView {
   const reachable = probe ? probe.reachable : false
-  const server = probe && probe.payload ? probe.payload : null
+  const demoUnavailable = probe?.demoUnavailable && !reachable
+  const server = reachable ? probe?.payload : undefined
   const offline = !network.online
 
   let statusLabel = '网络正常'
@@ -122,6 +123,10 @@ export function buildLoginEnvironmentView(
   if (offline) {
     statusLabel = '网络已断开'
     statusTone = 'danger'
+  }
+  else if (demoUnavailable) {
+    statusLabel = '演示环境'
+    statusTone = 'neutral'
   }
   else if (probe && !reachable) {
     statusLabel = '后端不可达'
@@ -132,13 +137,18 @@ export function buildLoginEnvironmentView(
     statusTone = 'neutral'
   }
 
-  const reachabilityValue = probe
-    ? (reachable ? `可达 · ${probe.latencyMs} 毫秒` : '不可达')
-    : '检测中'
+  const backend: EnvironmentItem = { label: '后端可达性', value: '检测中', tone: 'neutral' }
+  if (demoUnavailable) {
+    backend.value = '演示环境未接入'
+  }
+  else if (probe) {
+    backend.value = reachable ? `可达 · ${probe.latencyMs} 毫秒` : '不可达'
+    backend.tone = reachable ? 'ok' : 'danger'
+  }
 
   const networkItems: EnvironmentItem[] = [
     { label: '连接状态', value: offline ? '已断开' : '已连接', tone: offline ? 'danger' : 'ok' },
-    { label: '后端可达性', value: reachabilityValue, tone: probe ? (reachable ? 'ok' : 'danger') : 'neutral' },
+    backend,
   ]
   const quality = describeNetworkQuality(network)
   if (quality) {
@@ -158,7 +168,7 @@ export function buildLoginEnvironmentView(
   }
 
   const addressItems: EnvironmentItem[] = [
-    { label: '客户端 IP', value: server && server.clientIp ? server.clientIp : '未能获取' },
+    { label: '客户端 IP', value: server?.clientIp || (demoUnavailable ? '演示环境不采集' : '未能获取') },
   ]
   if (server) {
     const versionLabel = server.ipVersion === 'IPV4'

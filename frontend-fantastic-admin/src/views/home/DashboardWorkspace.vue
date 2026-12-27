@@ -1115,10 +1115,8 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   gap: var(--mrr-space-2);
 }
 
-/* Keep the header geometry stable; keyboard focus and explicit editing always reveal actions.
- * Coarse-pointer devices have no reliable hover, so retain visible controls there.
- */
-@media (hover: hover) and (pointer: fine) {
+/* 仅宽屏鼠标环境按需显示。窄屏操作独占一行，隐藏会留下空白。 */
+@media (min-width: 761px) and (hover: hover) and (pointer: fine) {
   .dashboard-workspace__actions,
   .dashboard-widget__arrow,
   .dashboard-widget .pin-badge {

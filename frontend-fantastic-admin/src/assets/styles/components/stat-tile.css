@@ -68,15 +68,15 @@
 
 /* 语义色只作用于数值本身，与指标卡 `__value--*` 同一规则。 */
 .mrr-stat-tile__value--danger {
-  color: var(--mrr-tone-danger);
+  color: var(--mrr-tone-danger-ink);
 }
 
 .mrr-stat-tile__value--warning {
-  color: var(--mrr-tone-warning);
+  color: var(--mrr-tone-warning-ink);
 }
 
 .mrr-stat-tile__value--success {
-  color: var(--mrr-tone-success);
+  color: var(--mrr-tone-success-ink);
 }
 
 @media (max-width: 1100px) {

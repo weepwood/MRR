@@ -73,44 +73,13 @@ public class StatisticsController {
             @Parameter(description = "排序方向：asc/desc", example = "desc")
             @RequestParam(required = false) String sortOrder) {
 
-        logger.info("获取统计数据：page={}, size={}, keyword={}, bah={}, sjh={}, type={}, startDate={}, endDate={}, sortBy={}, sortOrder={}",
-                page, size, keyword, bah, sjh, type, startDate, endDate, sortBy, sortOrder);
+        logger.info("获取统计数据：page={}, size={}", page, size);
 
         PaginationUtils.validatePageParams(page, size);
 
-        String normalizedKeyword = normalize(keyword);
-        String normalizedBah = normalize(bah);
-        String normalizedSjh = normalize(sjh);
-        String normalizedType = normalize(type);
-        String normalizedStartDate = normalize(startDate);
-        String normalizedEndDate = normalize(endDate);
-        String normalizedSortBy = normalizeSortBy(sortBy);
-        String normalizedSortOrder = normalizeSortOrder(sortOrder);
-
-        List<Statistics> statistics = statisticsService.findWithConditionAndPagination(
-                page,
-                size,
-                normalizedKeyword,
-                normalizedBah,
-                normalizedSjh,
-                normalizedType,
-                normalizedStartDate,
-                normalizedEndDate,
-                normalizedSortBy,
-                normalizedSortOrder
-        );
-        // 非首页空页可能越界，只有非空尾页或不足一页的首页能确定精确总数。
-        long totalCount;
-        if (statistics.size() < size && (page == 1 || !statistics.isEmpty())) {
-            totalCount = (page - 1L) * size + statistics.size();
-        } else {
-            totalCount = statisticsService.getTotalCountByCondition(
-                    normalizedKeyword, normalizedBah, normalizedSjh, normalizedType,
-                    normalizedStartDate, normalizedEndDate);
-        }
-
-        PageResult<Statistics> pageResult = PageResult.of(statistics, totalCount, page, size);
-        return Result.success(pageResult);
+        return Result.success(statisticsService.getPageSnapshot(page, size, normalize(keyword), normalize(bah),
+                normalize(sjh), normalize(type), normalize(startDate), normalize(endDate),
+                normalizeSortBy(sortBy), normalizeSortOrder(sortOrder)));
     }
 
     @Operation(summary = "根据病案号查询统计数据")
@@ -119,7 +88,7 @@ public class StatisticsController {
             @PathVariable
             @Parameter(description = "病案号", example = "00789508")
             String bah) {
-        logger.info("查询病案号 {} 的统计数据", bah);
+        logger.info("按病案号查询统计数据");
 
         if (bah == null || bah.isEmpty()) {
             return Result.fail("病案号不能为空");
@@ -135,7 +104,7 @@ public class StatisticsController {
             @PathVariable
             @Parameter(description = "日期，格式：YYYY-MM-DD 或 YYYY.MM.DD", example = "2024-01-15")
             String date) {
-        logger.info("查询日期 {} 的统计数据", date);
+        logger.info("按日期查询统计数据");
 
         if (date == null || date.isEmpty()) {
             return Result.fail("日期不能为空");
@@ -188,7 +157,7 @@ public class StatisticsController {
             @Parameter(description = "类型", example = "type1")
             @RequestParam(required = false) String type) {
 
-        logger.info("按条件统计：startDate={}, endDate={}, type={}", startDate, endDate, type);
+        logger.info("按条件统计每日数据");
 
         String startDateStr = (startDate != null) ? startDate.format(DateTimeFormatter.ofPattern("yyyy-MM-dd")) : null;
         String endDateStr = (endDate != null) ? endDate.format(DateTimeFormatter.ofPattern("yyyy-MM-dd")) : null;

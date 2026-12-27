@@ -7,6 +7,7 @@ import com.zjcxph.imgapi.entity.Log;
 import com.zjcxph.imgapi.service.LogService;
 import com.zjcxph.imgapi.utils.PaginationUtils;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -119,6 +120,7 @@ public class LogServiceImpl implements LogService {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ImageAuditAnalyticsDTO getImageAuditAnalytics(String keyword, String username, String clientIp,
                                                          String auditAction, String responseStatus,
                                                          String startTime, String endTime) {

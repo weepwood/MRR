@@ -124,42 +124,41 @@ public class OcrJobService {
         if (job==null) return;
         Item item=null;
         try {
-            if (job.isCancelRequested()) { finish(job,token,null,null,"CANCELLED"); return; }
+            if (job.isCancelRequested()) { finish(job,token,null,"CANCELLED"); return; }
             requireJobOwner(job);
             item=mapper.next(job.getId());
-            if (item==null) { finish(job,token,null,null,null); return; }
+            if (item==null) { finish(job,token,null,null); return; }
             if (mapper.processing(job.getId(),item.getScanId(),token)!=1) {
-                finish(job,token,null,null,null);
+                finish(job,token,null,null);
                 return;
             }
             var scan=scans.findById(item.getScanId());
             if (scan==null || !Integer.valueOf(0).equals(scan.getBtype()) || !mapper.belongs(item.getScanId(),job.getArchiveId())) {
-                finish(job,token,item,null,"SKIPPED"); return;
+                finish(job,token,item,"SKIPPED"); return;
             }
             Config config=OcrProtocol.JSON.readValue(job.getConfigSnapshot(),Config.class);
             if (!config.fingerprint().equals(engine.fingerprint(config.profile()))) throw new OcrFailure("MODEL_INVALID");
             final String jobId=job.getId();
             try (var prepared=input.prepare(item.getScanId(),()->!enabled()||!mapper.alive(jobId,token))) {
                 requireJobOwner(job);
-                Fact fact=mapper.factForCurrentArchive(item.getScanId(),job.getArchiveId());
-                if (fact==null || !prepared.hash().equals(fact.getContentHash()) || !config.fingerprint().equals(fact.getModelChecksum())
-                        || !"rgb-exif-v1".equals(fact.getPreprocessingVersion())
-                        || !java.util.Set.of("SUCCEEDED","LOW_CONFIDENCE").contains(fact.getStatus())) {
+                Fact observed = mapper.factForCurrentArchive(item.getScanId(), job.getArchiveId());
+                Fact fact = observed;
+                if (!reusable(observed, prepared.hash(), config)) {
                     var result=engine.recognize(config.profile(),prepared.path(),config.timeout(),config.maxOutput(),()->!enabled()||!mapper.alive(jobId,token));
                     fact=new Fact(); fact.setScanId(item.getScanId()); fact.setArchiveId(job.getArchiveId());
                     fact.setResultVersion(UUID.randomUUID().toString()); fact.setContentHash(prepared.hash());
                     fact.setModelChecksum(config.fingerprint()); fact.setEngineVersion(result.engineVersion());
                     fact.setPreprocessingVersion("rgb-exif-v1"); fact.setOcrText(result.text()); fact.setLinesJson(json(result.lines()));
                     fact.setConfidence(result.confidence()); fact.setImageWidth(result.width()); fact.setImageHeight(result.height());
-                    fact.setStatus(result.confidence()<config.lowConfidence()?"LOW_CONFIDENCE":"SUCCEEDED");
+                    fact.setStatus(config.meetsThreshold(fact.getConfidence()) ? "SUCCEEDED" : "LOW_CONFIDENCE");
                 }
-                finish(job,token,item,fact,null);
+                saveThenClassify(job, token, item, observed, fact, config);
             }
         } catch (MissedWrite | org.springframework.dao.DataAccessException | org.springframework.transaction.TransactionException persistence) {
             throw persistence;
         } catch (Exception failure) {
             String code=failure instanceof OcrFailure f?f.code():failure instanceof BusinessException?"AUTH_REVOKED":"OCR_FAILED";
-            finish(job,token,item,null,code);
+            finish(job,token,item,code);
         }
     }
     public Config configuration() {
@@ -168,13 +167,10 @@ public class OcrJobService {
         return new Config(profile,engine.fingerprint(profile),integer("ocrPageTimeoutSeconds",30,5,300),
                 integer("ocrMaxOutputBytes",4194304,65536,16777216),decimal("ocrLowConfidenceThreshold",0.7));
     }
-    private void finish(Job job,String token,Item item,Fact fact,String failure) {
-        if(fact!=null && item!=null && failure==null) { saveThenClassify(job,token,item,fact); return; }
+    private void finish(Job job,String token,Item item,String failure) {
         transactions.executeWithoutResult(tx -> {
-            Job current=mapper.lock(job.getId());
-            if (current==null || !token.equals(current.getLeaseToken()) || current.getLeaseUntil().isBefore(java.time.LocalDateTime.now())) return;
-            if (current.isCancelRequested()) { mapper.cancelItems(job.getId()); }
-            else if ("CANCELLED".equals(failure) && item!=null) {
+            if (!lockCurrentStage(job,token)) return;
+            if ("CANCELLED".equals(failure) && item!=null) {
                 requireWrite(mapper.requeueInterrupted(job.getId(),item.getScanId()));
             }
             else if (item!=null) {
@@ -185,12 +181,32 @@ public class OcrJobService {
             requireWrite(mapper.release(job.getId(),token));
         });
     }
-    private void saveThenClassify(Job job,String token,Item item,Fact fact) {
+    private static boolean reusable(Fact fact, String hash, Config config) {
+        return fact != null && hash.equals(fact.getContentHash()) && config.fingerprint().equals(fact.getModelChecksum())
+                && "rgb-exif-v1".equals(fact.getPreprocessingVersion())
+                && fact.getResultVersion() != null && !fact.getResultVersion().isBlank() && fact.getConfidence() != null
+                && ("SUCCEEDED".equals(fact.getStatus()) || "LOW_CONFIDENCE".equals(fact.getStatus()));
+    }
+
+    private static boolean sameRevision(Fact current, Fact observed) {
+        return current != null && Objects.equals(current.getArchiveId(), observed.getArchiveId())
+                && Objects.equals(current.getResultVersion(), observed.getResultVersion())
+                && Objects.equals(current.getContentHash(), observed.getContentHash())
+                && Objects.equals(current.getModelChecksum(), observed.getModelChecksum())
+                && Objects.equals(current.getStatus(), observed.getStatus());
+    }
+
+    private void saveThenClassify(Job job, String token, Item item, Fact observed, Fact fact, Config config) {
         boolean saved=Boolean.TRUE.equals(transactions.execute(tx->{
             requireJobOwnerWrite(job);
             if(!lockCurrentStage(job,token)) return false;
             if(!mapper.belongs(item.getScanId(),job.getArchiveId())) throw new OcrFailure("SOURCE_CHANGED");
             Fact old=mapper.lockFact(item.getScanId());
+            // 读源与推理在事务外。期间若已有新结果，当前任务不得覆盖或归档它。
+            if (observed == null ? old != null && Objects.equals(old.getArchiveId(), job.getArchiveId())
+                    : !sameRevision(old, observed)) {
+                throw new OcrFailure("SOURCE_CHANGED");
+            }
             if(old==null || !Objects.equals(old.getResultVersion(),fact.getResultVersion())) {
                 if (old != null && old.getOcrText() != null) {
                     requireWrite(mapper.archiveFact(item.getScanId(),UUID.randomUUID().toString()));
@@ -201,13 +217,16 @@ public class OcrJobService {
             return true;
         }));
         if(!saved) return;
+        boolean confident = config.confident(fact);
+        String ocrStatus = confident ? "SUCCEEDED" : "LOW_CONFIDENCE";
         try {
             transactions.executeWithoutResult(tx->{
                 boolean authorized=classificationAuthorization(job);
                 if(!lockCurrentStage(job,token)) return;
                 if(!validateClassificationInput(job,token,item,fact,authorized)) return;
-                requireWrite(mapper.complete(job.getId(),item.getScanId(),"LOW_CONFIDENCE".equals(fact.getStatus())?"LOW_CONFIDENCE":"NO_MATCH",fact.getStatus(),fact.getResultVersion(),null));
-                classification.classify(job,item,fact);
+                requireWrite(mapper.complete(job.getId(), item.getScanId(), confident ? "NO_MATCH" : "LOW_CONFIDENCE",
+                        ocrStatus, fact.getResultVersion(), null));
+                classification.classify(job, item, fact, confident);
                 requireWrite(mapper.release(job.getId(),token));
             });
         } catch (MissedWrite | org.springframework.dao.DataAccessException | org.springframework.transaction.TransactionException persistence) {
@@ -217,7 +236,8 @@ public class OcrJobService {
                 boolean authorized=classificationAuthorization(job);
                 if(!lockCurrentStage(job,token)) return;
                 if(!validateClassificationInput(job,token,item,fact,authorized)) return;
-                requireWrite(mapper.complete(job.getId(),item.getScanId(),"NO_MATCH",fact.getStatus(),fact.getResultVersion(),"CLASSIFICATION_FAILED"));
+                requireWrite(mapper.complete(job.getId(), item.getScanId(), "NO_MATCH", ocrStatus,
+                        fact.getResultVersion(), "CLASSIFICATION_FAILED"));
                 requireWrite(mapper.release(job.getId(),token));
             });
         }
@@ -245,9 +265,7 @@ public class OcrJobService {
         String failure=authorized?null:"AUTH_REVOKED";
         if (failure==null) {
             Fact current=mapper.factForCurrentArchive(item.getScanId(),job.getArchiveId());
-            if (current==null || !Objects.equals(current.getResultVersion(),fact.getResultVersion())
-                    || !Objects.equals(current.getContentHash(),fact.getContentHash())
-                    || !Objects.equals(current.getStatus(),fact.getStatus())) {
+            if (!sameRevision(current, fact)) {
                 failure="SOURCE_CHANGED";
             }
         }

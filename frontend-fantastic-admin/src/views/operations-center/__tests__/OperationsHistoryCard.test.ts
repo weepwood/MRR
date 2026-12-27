@@ -31,7 +31,7 @@ function card() {
     'MrrSectionCard': { template: '<section><slot /></section>' },
     'AppEmpty': { props: ['description'], template: '<p>{{ description }}</p>' },
     'AppError': { props: ['message'], template: '<p>{{ message }}</p>' },
-    'MrrChart': { name: 'MrrChart', props: ['option'], template: '<div class="chart-stub" />' },
+    'MrrChart': { name: 'MrrChart', props: ['option', 'empty', 'emptyDescription'], template: '<div class="chart-stub" />' },
     'el-segmented': { props: ['modelValue'], emits: ['update:modelValue'], template: '<div><slot /><button @click="$emit(\'update:modelValue\',168)">七天</button></div>' },
     'el-button': { template: '<button><slot /></button>' },
     'AppLoading': true,
@@ -63,9 +63,63 @@ describe('持久运维历史', () => {
     expect(resource.series[0].data.slice(0, 4)).toEqual([[start, 128], [start + 300000, 128], [start + 600000, null], [start + 900000, 128]])
     expect(resource.series[0].connectNulls).toBe(false)
     expect(risk.series[2].data[0][1]).toBeNull()
+    expect(risk.yAxis.minInterval).toBe(1)
+    expect(capacity.yAxis.minInterval).toBeUndefined()
     expect(capacity.series[0].data[0][1]).toBeNull()
     expect(capacity.series[0].data[1][1]).toBe(2)
     wrapper.unmount()
+  })
+  it('只标注两个缺口之间的单点，不把整段连续采样绘成密集圆点，容量缺测有说明', async () => {
+    const samples = [0, 7, 8, 12].map(i => ({ ...sample(i, 'READ_WRITE', null), scanTotalBytes: null }))
+    api.getOperationsHistory.mockResolvedValue(payload(samples))
+    const wrapper = card()
+    try {
+      await flushPromises()
+      const [resource, risk, capacity] = wrapper.findAllComponents({ name: 'MrrChart' })
+      const option = resource.props('option') as { series: { showSymbol: boolean, symbol: (value: unknown, context: { dataIndex: number }) => string }[] }
+      const first = option.series[0]
+      expect(first.showSymbol).toBe(true)
+      expect([0, 1, 7, 8, 12].map(dataIndex => first.symbol(null, { dataIndex }))).toEqual(['circle', 'none', 'none', 'none', 'circle'])
+      const riskOption = risk.props('option') as { series: { showSymbol: boolean }[] }
+      expect(riskOption.series[1].showSymbol).toBe(false)
+      expect(capacity.props('empty')).toBe(true)
+      expect(capacity.props('emptyDescription')).toBe('当前范围未采集到容量数据')
+      expect(wrapper.text()).toContain('已取得 4 / 289')
+    }
+    finally { wrapper.unmount() }
+  })
+  it('两端均可命中，只在相邻位置之间连线', async () => {
+    api.getOperationsHistory.mockResolvedValue(payload([sample(0, 'READ_WRITE', 0), sample(288, 'READ_WRITE', 0)]))
+    const wrapper = card()
+    try {
+      await flushPromises()
+      const option = wrapper.findComponent({ name: 'MrrChart' }).props('option') as { series: { data: [number, number | null][] }[] }
+      const values = option.series[0].data
+      expect(values).toHaveLength(289)
+      expect(values[0]).toEqual([start, 128])
+      expect(values[287][1]).toBeNull()
+      expect(values[288]).toEqual([start + 86400000, 128])
+    }
+    finally { wrapper.unmount() }
+  })
+  it('重复时间桶、范围外记录或非法采样时间进入失败态，不显示失真的覆盖计数', async () => {
+    const row = sample(1, 'READ_WRITE', 0)
+    for (const samples of [
+      [row, { ...row, sampledAt: '2026-11-01T00:05:01Z' }],
+      [row, sample(0, 'READ_WRITE', 0)],
+      [sample(289, 'READ_WRITE', 0)],
+      [{ ...row, sampledAt: 'not-a-time' }],
+    ]) {
+      api.getOperationsHistory.mockResolvedValueOnce(payload(samples))
+      const wrapper = card()
+      try {
+        await flushPromises()
+        expect(wrapper.text()).toContain('历史采样读取失败')
+        expect(wrapper.findAll('.chart-stub')).toHaveLength(0)
+        expect(wrapper.text()).not.toContain('已取得')
+      }
+      finally { wrapper.unmount() }
+    }
   })
   it('七天切换取消旧请求，迟到响应不能覆盖；权限撤销清理数据', async () => {
     let resolve!: (value: unknown) => void

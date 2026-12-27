@@ -27,7 +27,7 @@ test('局部主题、尺寸和示例状态独立于全站配置', async ({ page 
   await preview.getByLabel('局部预览输入').fill('保留示例')
   await preview.getByText('暖色暗', { exact: true }).click()
   await expect(surface).toHaveAttribute('data-preview-scheme', 'dark')
-  await expect(surface).toHaveCSS('background-color', 'rgb(34, 34, 32)')
+  await expect(surface).toHaveCSS('background-color', 'rgb(46, 45, 42)')
   const heights = await surface.locator('.local-theme-preview__sizes .el-button').evaluateAll(nodes => nodes.slice(0, 3).map(node => node.getBoundingClientRect().height))
   expect(heights).toEqual([26, 30, 36])
   await preview.getByText('暖色亮', { exact: true }).click()

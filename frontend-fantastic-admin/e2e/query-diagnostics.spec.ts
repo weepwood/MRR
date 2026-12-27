@@ -1,4 +1,7 @@
+import type { Route } from '@playwright/test'
 import { expect, test } from '@playwright/test'
+import { expectRequestAborted } from './helpers/request-abort'
+import { trackUiErrors } from './helpers/ui-page-review'
 
 /**
  * 病案查询失败态 + 诊断弹窗。
@@ -14,6 +17,37 @@ function emptyResult(reasonCode: string) {
     meta: { requestId: '0123456789abcdef', reasonCode, lookupStrategy: 'LEGACY_CODE' },
   }
 }
+
+test('追踪编号与复制按钮共用一个只读输入框，窄屏也可键盘操作', async ({ page }) => {
+  const errors = trackUiErrors(page)
+  await page.route('**/api/v1/img/search?**', route => route.fulfill({ json: emptyResult('NO_MATCHING_IMAGES') }))
+  await page.goto('/archive?bah=123')
+  const trace = page.getByRole('textbox', { name: '本次请求追踪编号' })
+  const copy = page.getByRole('button', { name: '复制追踪编号' })
+  await expect(trace).toHaveValue('0123456789abcdef')
+  await expect(trace).toHaveJSProperty('readOnly', true)
+  for (const width of [1440, 375]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(copy).toBeVisible()
+    const field = await trace.evaluate(el => el.closest('.el-input__wrapper')!.getBoundingClientRect().toJSON())
+    const button = await copy.evaluate(el => el.getBoundingClientRect().toJSON())
+    expect(button.right).toBeLessThanOrEqual(field.right)
+    expect(Math.abs(button.top + button.height / 2 - field.top - field.height / 2)).toBeLessThanOrEqual(1)
+  }
+  // 后缀按钮和输入框共用 Element Plus 焦点容器，直接聚焦按钮时也会发出 focus。
+  await copy.focus()
+  await expect(copy).toBeFocused()
+  expect.soft(errors).toEqual([])
+  await trace.focus()
+  expect(await trace.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd])).toEqual([0, 16])
+  await trace.evaluate((el: HTMLInputElement) => el.setSelectionRange(2, 4))
+  await trace.press('Tab')
+  await expect(copy).toBeFocused()
+  await copy.press('Shift+Tab')
+  await expect(trace).toBeFocused()
+  expect(await trace.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd])).toEqual([0, 16])
+  expect(errors).toEqual([])
+})
 
 test('空影像查询显示追踪编号，管理员显式触发深入诊断', async ({ page }) => {
   let diagnoses = 0
@@ -80,6 +114,7 @@ test('从病案诊断追踪访问日志和运行错误，重置后恢复普通�
 
 test('查询失败卡片给出下一步建议，追踪编号可一键复制', async ({ page, context, browserName }) => {
   test.skip(browserName !== 'chromium', '此用例验证真实系统剪贴板；其他浏览器执行独立追踪编号与诊断用例')
+  const errors = trackUiErrors(page)
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.route('**/api/v1/img/search?**', route => route.fulfill({
     status: 500,
@@ -99,6 +134,7 @@ test('查询失败卡片给出下一步建议，追踪编号可一键复制', as
 
   await card.getByRole('button', { name: '复制追踪编号' }).click()
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('0123456789abcdef')
+  expect(errors).toEqual([])
 })
 
 test('不同失败原因给出不同建议，而不是一律「查不到」', async ({ page }) => {
@@ -200,41 +236,40 @@ test('前端校验失败不继承上一笔请求的追踪编号和操作', async
   await expect(card.getByRole('button', { name: '重新查询' })).toHaveCount(0)
 })
 
-test('关闭诊断会取消未完成请求，重开后显示新报告', async ({ page }) => {
+test('关闭诊断会取消未完成请求，重开后显示新报告', async ({ page, browserName }) => {
   await page.route('**/api/v1/img/search?**', route => route.fulfill({ json: emptyResult('NO_MATCHING_IMAGES') }))
-  let releaseFirst!: () => void
-  const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve })
-  let firstRequest: import('@playwright/test').Request | undefined
-  const failedRequests: import('@playwright/test').Request[] = []
-  page.on('requestfailed', request => failedRequests.push(request))
+  const report = (message: string) => ({
+    json: { code: 200, data: { readOnly: true, steps: [{ code: 'DATABASE', status: 'OK', message, durationMs: 1, details: {} }] } },
+  })
+  const requests: Route[] = []
   await page.route('**/api/v1/operations/query-diagnostics', async (route) => {
-    const isFirst = !firstRequest
-    if (isFirst) {
-      firstRequest = route.request()
-      await firstGate
-    }
-    await route.fulfill({
-      json: { code: 200, data: { readOnly: true, steps: [{ code: 'DATABASE', status: 'OK', message: isFirst ? '上一轮样本' : '新一轮样本', durationMs: 1, details: {} }] } },
-    }).catch(() => {})
+    requests.push(route)
+    if (requests.length > 1) { await route.fulfill(report('新一轮样本')) }
   })
 
+  await page.goto('/archive?bah=123')
+  const open = page.getByRole('button', { name: '排查本次查询' })
+  const dialog = page.getByRole('dialog', { name: '病案查询诊断' })
   try {
-    await page.goto('/archive?bah=123')
-    const open = page.getByRole('button', { name: '排查本次查询' })
-    const dialog = page.getByRole('dialog', { name: '病案查询诊断' })
     await open.click()
-    await expect.poll(() => firstRequest?.method()).toBe('POST')
-    await dialog.locator('.el-dialog__headerbtn').click()
+    await expect.poll(() => requests[0]?.request().method()).toBe('POST')
+    const [cancelled] = await Promise.all([
+      page.waitForEvent('requestfailed', { predicate: request => request === requests[0].request(), timeout: 3000 }),
+      dialog.locator('.el-dialog__headerbtn').click(),
+    ])
+    expectRequestAborted(cancelled, browserName)
     await expect(dialog).toBeHidden()
-    await expect.poll(() => failedRequests.includes(firstRequest), { timeout: 3000 }).toBe(true)
     await open.click()
     await expect(dialog).toContainText('新一轮样本')
-    releaseFirst()
-    await expect(dialog).not.toContainText('上一轮样本')
   }
   finally {
-    releaseFirst()
+    // 确认迟到回包已实际释放后再检查新报告，不能吞掉路由处理错误。
+    await requests[0]?.fulfill(report('上一轮样本'))
   }
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  expect(requests).toHaveLength(2)
+  await expect(dialog).toContainText('新一轮样本')
+  await expect(dialog).not.toContainText('上一轮样本')
 })
 
 test('诊断权限拒绝时只显示安全提示与关闭入口', async ({ page }) => {

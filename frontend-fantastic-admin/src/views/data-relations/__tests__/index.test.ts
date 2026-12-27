@@ -334,6 +334,24 @@ describe('dataRelationWorkbenchPage', () => {
     wrapper.unmount()
   })
 
+  it('概览失败可单独重试，不重复拉取已成功的质量证据或执行检查', async () => {
+    apiMocks.getDataRelationOverview.mockRejectedValueOnce(new Error('unavailable'))
+    const wrapper = mountPage()
+    try {
+      await flushPromises()
+      const retry = wrapper.findAll('button').find(button => button.text() === '重试关联概览')
+      expect(retry).toBeDefined()
+      await retry!.trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain('98.75%')
+      expect(apiMocks.getDataRelationOverview).toHaveBeenCalledTimes(2)
+      expect(apiMocks.getDataQualitySummary).toHaveBeenCalledTimes(1)
+      expect(apiMocks.getDataQualityIssues).toHaveBeenCalledTimes(1)
+      expect(apiMocks.runDataQualityChecks).not.toHaveBeenCalled()
+    }
+    finally { wrapper.unmount() }
+  })
+
   it('loads overview and latest quality results without starting a new check', async () => {
     const wrapper = mountPage()
     await flushPromises()
@@ -411,6 +429,21 @@ describe('dataRelationWorkbenchPage', () => {
     wrapper.unmount()
   })
 
+  it('初次读取中与响应失败都保留时间行，失败不能推断为没有批次', async () => {
+    apiMocks.getDataRelationOverview.mockRejectedValueOnce(new Error('overview unavailable'))
+    apiMocks.getDataQualitySummary.mockRejectedValueOnce(new Error('summary unavailable'))
+    const wrapper = mountPage()
+    try {
+      await wrapper.vm.$nextTick()
+      expect(wrapper.get('.quality-snapshot-time').text()).toContain('规则检查 · 正在读取')
+      await flushPromises()
+      expect(wrapper.get('.quality-snapshot-time').text()).toContain('规则检查 · 时间未知')
+      expect(wrapper.text()).not.toContain('暂无批次')
+      expect(apiMocks.runDataQualityChecks).not.toHaveBeenCalled()
+    }
+    finally { wrapper.unmount() }
+  })
+
   it('明确无检查批次时不回退到旧概览计数', async () => {
     apiMocks.getDataQualitySummary.mockResolvedValue({ data: { running: false, enabled: true, latestRun: null, checks: [] } })
     const wrapper = mountPage()
@@ -418,6 +451,7 @@ describe('dataRelationWorkbenchPage', () => {
     const cards = wrapper.findAll('article')
     expect(cards.find(item => item.text().includes('严重规则计数'))?.find('strong').text()).toBe('未知')
     expect(wrapper.text()).toContain('尚未取得检查批次')
+    expect(wrapper.get('.quality-snapshot-time').text()).toContain('规则检查 · 暂无批次')
     expect(apiMocks.getDataQualityIssues).not.toHaveBeenCalled()
     wrapper.unmount()
   })

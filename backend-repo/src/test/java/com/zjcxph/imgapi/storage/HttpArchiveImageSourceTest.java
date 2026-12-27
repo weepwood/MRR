@@ -59,6 +59,58 @@ class HttpArchiveImageSourceTest {
         }
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {200, 204, 206})
+    void partialOrNoContentCannotSupplyAFullImageOrItsSize(int status) throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/part", exchange -> {
+            try (exchange) {
+                if (status != 204) {
+                    exchange.getResponseHeaders().set("Content-Range", "bytes 0-1/20");
+                    exchange.getResponseHeaders().set("Content-Length", "2");
+                }
+                boolean body = status != 204 && "GET".equals(exchange.getRequestMethod());
+                exchange.sendResponseHeaders(status, body ? 2 : -1);
+                if (body) exchange.getResponseBody().write(new byte[]{1, 2});
+            }
+        });
+        server.createContext("/full", exchange -> {
+            try (exchange) {
+                exchange.getResponseHeaders().set("Content-Length", "3");
+                boolean body = "GET".equals(exchange.getRequestMethod());
+                exchange.sendResponseHeaders(200, body ? 3 : -1);
+                if (body) exchange.getResponseBody().write(new byte[]{1, 2, 3});
+            }
+        });
+        server.start();
+        var properties = new ArchiveImageSourceProperties();
+        properties.setHttpMaxConcurrency(1);
+        properties.setAcquireTimeout(java.time.Duration.ofMillis(250));
+        var node = new ArchiveImageSourceProperties.HttpNode();
+        node.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+        properties.setHttpNodes(Map.of("synthetic", node));
+        var source = new HttpArchiveImageSource(properties);
+        var image = new PathDO();
+        image.setSourceNode("synthetic");
+        image.setSourceType("HTTP");
+        image.setSourceRef("part");
+        try {
+            org.junit.jupiter.api.Assertions.assertAll(
+                    () -> assertThat(source.size(image)).isEqualTo(-1L),
+                    () -> org.assertj.core.api.Assertions.assertThatThrownBy(() -> {
+                        try (var stream = source.open(image)) { stream.readAllBytes(); }
+                    }).isInstanceOf(java.io.IOException.class));
+            image.setSourceRef("full");
+            assertThat(source.size(image)).isEqualTo(3L);
+            try (var stream = source.open(image)) {
+                assertThat(stream.readAllBytes()).containsExactly(1, 2, 3);
+            }
+        } finally {
+            source.close();
+            server.stop(0);
+        }
+    }
+
     @Test
     void stalledBodyTimesOutAndNextRequestCanUseReleasedPermit() throws Exception {
         var release = new java.util.concurrent.CountDownLatch(1);

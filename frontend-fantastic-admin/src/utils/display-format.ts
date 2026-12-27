@@ -10,6 +10,15 @@ export function formatNumber(value: number | null | undefined, digits = 0): stri
   return Number(value ?? 0).toLocaleString('zh-CN', { maximumFractionDigits: digits })
 }
 
+/** 登记计数需要区分实测为零与缺测，用于统计页及明细。 */
+export function isObservedCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
+export function formatObservedCount(value: unknown) {
+  return isObservedCount(value) ? formatNumber(value) : '未知'
+}
+
 /**
  * 后端整体脱敏占位符。
  *

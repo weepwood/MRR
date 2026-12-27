@@ -3,17 +3,17 @@ import type { UploadFile, UploadFiles, UploadInstance, UploadRawFile, UploadUser
 import type { DataExchangeDataset, DataExchangeImportResult } from '@/api/modules/data-exchange'
 import { ElMessage, genFileId } from 'element-plus'
 import { Download, Upload as UploadFilled } from 'lucide-vue-next'
-import { computed, onActivated, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, ref, useTemplateRef, watch } from 'vue'
 import {
   downloadDataExchangeTemplate,
   importDataExchangeFile,
 } from '@/api/modules/data-exchange'
-import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import useAuth from '@/utils/composables/useAuth'
 import { createCsvBlob, downloadBlob, downloadResponseBlob } from '@/utils/file-download'
+import { getRequestErrorMessage } from '@/utils/request-error-message'
 
 interface FieldDefinition {
   name: string
@@ -37,6 +37,9 @@ const uploadRef = ref<UploadInstance>()
 const fileList = ref<UploadUserFile[]>([])
 const selectedFile = ref<File>()
 const result = ref<DataExchangeImportResult>()
+const fileIssue = ref('')
+const actions = useTemplateRef<HTMLElement>('actions')
+const feedback = useTemplateRef<HTMLElement>('feedback')
 const validating = ref(false)
 const importing = ref(false)
 const downloadingTemplate = ref(false)
@@ -75,6 +78,15 @@ const canCommit = computed(() => {
     && result.value.errorRows === 0
 })
 
+// 只在操作者仍停留在按钮附近时露出新回执，保留当前焦点和主动离开的滚动位置。
+watch([fileIssue, result], () => {
+  if (!available.value || !actions.value || !feedback.value) { return }
+  const bounds = actions.value.getBoundingClientRect()
+  if (bounds.bottom > 0 && bounds.top < window.innerHeight) {
+    feedback.value.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
+}, { flush: 'post' })
+
 const errorReportLabel = computed(() => {
   return result.value?.errorsTruncated ? '下载当前错误明细' : '下载错误报告'
 })
@@ -82,6 +94,14 @@ const errorReportLabel = computed(() => {
 function resetResult() {
   validatedFile.value = undefined
   result.value = undefined
+  fileIssue.value = ''
+}
+
+// 文件级拒绝没有可展示的行级回执。只接收当前文件的业务错误，其余异常沿用统一处理。
+function reportFileIssue(error: unknown, version: number) {
+  if (!(error instanceof Error) || !('code' in error) || error.code !== 400) { throw error }
+  if (version !== generation || !available.value) { return }
+  fileIssue.value = getRequestErrorMessage(error)
 }
 
 function handleFileChange(uploadFile: UploadFile, uploadFiles: UploadFiles) {
@@ -128,6 +148,7 @@ async function validateFile() {
       ElMessage.warning('文件存在错误，请修正后重新上传')
     }
   }
+  catch (error) { reportFileIssue(error, version) }
   finally {
     validating.value = false
   }
@@ -170,6 +191,7 @@ async function commitImport() {
     ElMessage.success(`导入完成：新增 ${response.data.insertedRows} 条${updates}，跳过重复 ${response.data.duplicateRows} 条`)
     emit('imported', response.data)
   }
+  catch (error) { reportFileIssue(error, version) }
   finally {
     importing.value = false
   }
@@ -210,17 +232,6 @@ function today() {
 
 <template>
   <MrrSectionCard class="dataset-card" :title="title" :description="description">
-    <template #title-suffix>
-      <MrrInfoTip
-        label="导入校验说明：先校验，后写入。表头必须与模板一致。存在格式或关联错误时，本次文件不会写入数据库。"
-        placement="top"
-      >
-        <div class="import-safety-tooltip">
-          <strong>先校验，后写入</strong>
-          <p>表头必须与模板一致。存在格式或关联错误时，本次文件不会写入数据库。</p>
-        </div>
-      </MrrInfoTip>
-    </template>
     <template #actions>
       <el-button :icon="Download" :loading="downloadingTemplate" @click="downloadTemplate">
         下载模板
@@ -257,11 +268,17 @@ function today() {
         <template #tip>
           <div class="el-upload__tip">
             支持 CSV / XLSX / XLS，{{ maxFileSize }}，最多 100,000 行。CSV 支持 UTF-8、UTF-16 和 GB18030。
+            <p class="import-safety">
+              <strong>先校验，后写入。</strong>表头必须与模板一致。存在格式或关联错误时，本次文件不会写入数据库。
+            </p>
+            <p class="import-safety">
+              Excel 中的编号请对照原始资料按文本录入，保留前导零和完整位数。
+            </p>
           </div>
         </template>
       </el-upload>
 
-      <div class="action-row">
+      <div ref="actions" class="action-row">
         <el-button
           type="primary"
           plain
@@ -279,6 +296,38 @@ function today() {
         >
           确认导入
         </el-button>
+      </div>
+
+      <div v-if="fileIssue || result" ref="feedback" class="import-feedback">
+        <el-alert v-if="fileIssue" :title="fileIssue" type="error" show-icon :closable="false" />
+        <el-alert
+          v-else-if="result && result.canImport && result.errorRows === 0"
+          :title="result.dryRun ? '校验通过' : '导入完成'"
+          type="success"
+          show-icon
+          :closable="false"
+        >
+          <template #default>
+            <template v-if="result.dryRun">
+              {{ dataset === 'patients' ? '患者导入只新增记录，重复数据会跳过。' : '按业务主键处理已有记录，实际写入以正式结果为准。' }}
+            </template>
+            <template v-else>
+              下方为本次写入结果。再次导入前请重新校验文件。
+            </template>
+          </template>
+        </el-alert>
+        <el-alert
+          v-else-if="result"
+          :title="result.errors.length ? `校验未通过 · 第 ${result.errors[0].rowNumber} 行` : '校验未通过'"
+          type="error"
+          show-icon
+          :closable="false"
+        >
+          <template #default>
+            <span v-if="result.errors.length" class="first-problem">{{ result.errors[0].message }}</span>
+            未写入数据，请修正后重新上传。
+          </template>
+        </el-alert>
       </div>
 
       <section v-if="result" class="result-section">
@@ -313,29 +362,6 @@ function today() {
           </div>
         </div>
 
-        <el-alert
-          v-if="result.canImport"
-          title="校验通过"
-          type="success"
-          show-icon
-          :closable="false"
-        >
-          <template #default>
-            {{ dataset === 'patients' ? '患者导入只新增记录，重复数据会跳过。' : '按业务主键处理已有记录，实际写入以正式结果为准。' }}
-          </template>
-        </el-alert>
-        <el-alert
-          v-else
-          title="校验未通过"
-          type="error"
-          show-icon
-          :closable="false"
-        >
-          <template #default>
-            请根据错误行号修正源文件后重新上传。当前文件不会写入数据库。
-          </template>
-        </el-alert>
-
         <div v-if="result.errors.length" class="result-actions">
           <el-button :icon="Download" @click="downloadErrorReport">
             {{ errorReportLabel }}
@@ -367,13 +393,25 @@ function today() {
   gap: var(--mrr-space-4);
 }
 
-.import-safety-tooltip {
-  max-width: 300px;
-  line-height: 1.5;
+.import-feedback {
+  scroll-margin-bottom: calc(2 * var(--mrr-space-8));
 }
 
-.import-safety-tooltip p {
+/* 文件级拒绝没有后续表格，在页面末尾同样为回到顶部按钮留出空位。 */
+.import-feedback:last-child {
+  margin-bottom: var(--mrr-space-8);
+}
+
+.first-problem {
+  display: block;
+  font-weight: 600;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.import-safety {
   margin: var(--mrr-space-1) 0 0;
+  color: var(--mrr-muted-foreground);
 }
 
 .action-row,
@@ -404,6 +442,10 @@ function today() {
 @media (max-width: 760px) {
   .result-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .result-summary > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
 }
 </style>

@@ -2,7 +2,6 @@ package com.zjcxph.imgapi.unit.controller;
 
 import com.zjcxph.imgapi.common.Result;
 import com.zjcxph.imgapi.common.AuthSession;
-import com.zjcxph.imgapi.dto.req.IdCardQueryRequest;
 import com.zjcxph.imgapi.utils.AuthContext;
 import com.zjcxph.imgapi.controller.SearchController;
 import com.zjcxph.imgapi.utils.AESUtil;
@@ -92,6 +91,7 @@ class SearchControllerTest {
 
             assertThat(r.getCode()).isEqualTo(400);
             assertThat(r.getMessage()).isEqualTo("加密身份证查询参数无效");
+            verifyNoInteractions(searchService);
         }
 
         @Test
@@ -101,6 +101,7 @@ class SearchControllerTest {
 
             assertThat(r.getCode()).isEqualTo(400);
             assertThat(r.getMessage()).isEqualTo("加密身份证查询参数无效");
+            verifyNoInteractions(searchService);
         }
 
         @Test
@@ -112,6 +113,7 @@ class SearchControllerTest {
 
             assertThat(r.getCode()).isEqualTo(400);
             assertThat(r.getMessage()).isEqualTo("加密身份证查询失败");
+            verifyNoInteractions(searchService);
         }
 
         @Test
@@ -123,6 +125,7 @@ class SearchControllerTest {
 
             assertThat(r.getCode()).isEqualTo(400);
             assertThat(r.getMessage()).isEqualTo("加密身份证查询失败");
+            verifyNoInteractions(searchService);
         }
     }
 
@@ -160,6 +163,17 @@ class SearchControllerTest {
 
             assertThat(r.getCode()).isEqualTo(400);
             assertThat(r.getMessage()).isEqualTo("加密身份证查询失败");
+            verifyNoInteractions(searchService);
+        }
+    }
+
+    @Test
+    void expiredAndDisabledLookupsDoNotInvokeDecryption() {
+        try (var aes = org.mockito.Mockito.mockStatic(AESUtil.class)) {
+            assertThat(controller.getBAHByEncryptID("synthetic", "caller", "iv", "0").getCode()).isEqualTo(400);
+            assertThat(controller.getBAHByEncryptIDLegacy("synthetic", "caller", "iv").getCode()).isEqualTo(410);
+            aes.verifyNoInteractions();
+            verifyNoInteractions(searchService);
         }
     }
 

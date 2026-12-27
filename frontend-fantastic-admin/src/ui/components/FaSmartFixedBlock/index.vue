@@ -26,9 +26,9 @@ defineProps<{
 
   /* 与侧栏收起/展开（layouts/index.vue，move 档）同节奏，否则顶栏宽度会比侧栏慢半拍。 */
   transition:
-    width var(--mrr-motion-move) var(--mrr-ease-out),
-    max-width var(--mrr-motion-move) var(--mrr-ease-out),
-    transform var(--mrr-motion-move) var(--mrr-ease-out),
+    width var(--mrr-motion-move) var(--mrr-ease-switch),
+    max-width var(--mrr-motion-move) var(--mrr-ease-switch),
+    transform var(--mrr-motion-move) var(--mrr-ease-switch),
     top var(--mrr-motion-move) var(--mrr-ease-out);
 
   &.top {

@@ -39,6 +39,7 @@ export const workspaces = {
 
 export function projectWorkspaceMenus(menus: Menu.recordMainRaw[], hasPermission: (permission: string) => boolean) {
   const workspaceEntry: Record<string, string> = {}
+  const workspaceAliases: Record<string, readonly string[]> = {}
   const workspacePaths: Record<string, string[]> = {}
 
   function project(items: Menu.recordRaw[]) {
@@ -52,12 +53,15 @@ export function projectWorkspaceMenus(menus: Menu.recordMainRaw[], hasPermission
         const item = items.find(item => item.path === view.value)
         if (item) { item.meta = { ...item.meta, menu: false } }
       }
-      const paths = workspace.views.map(view => view.value)
-        .filter(path => items.some(item => item.path === path && item.meta?.menu !== false))
+      const members = workspace.views.filter(view => items.some(item => item.path === view.value && item.meta?.menu !== false))
+      const paths = members.map(view => view.value)
       const entry = paths[0]
       if (!entry) { continue }
       workspacePaths[entry] = paths
-      for (const path of paths) { workspaceEntry[path] = entry }
+      for (const view of members) {
+        workspaceEntry[view.value] = entry
+        if ('searchAliases' in view) { workspaceAliases[view.value] = view.searchAliases }
+      }
       // 仅修改本次过滤生成的菜单副本，保留隐藏成员供旧深链定位主导航。
       for (const item of items) {
         if (!item.path || workspaceEntry[item.path] !== entry) { continue }
@@ -71,5 +75,5 @@ export function projectWorkspaceMenus(menus: Menu.recordMainRaw[], hasPermission
     }
   }
   for (const group of menus) { project(group.children) }
-  return { menus, workspaceEntry, workspacePaths }
+  return { menus, workspaceEntry, workspacePaths, workspaceAliases }
 }

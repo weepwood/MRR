@@ -18,7 +18,7 @@ const settings = defineModel<EffectiveSystemSettings>({ required: true })
         <strong data-settings-search-target="legacy-archive" tabindex="-1">兼容旧版影像档案袋调用</strong>
         <p>允许白名单中的旧系统无 Token 读取影像档案袋；不会开放其他后台接口。</p>
       </div>
-      <el-switch v-model="settings.developerModeEnabled" inline-prompt active-text="启用" inactive-text="关闭" />
+      <el-switch v-model="settings.developerModeEnabled" aria-label="兼容旧版影像档案袋调用" inline-prompt active-text="启用" inactive-text="关闭" />
     </div>
 
     <div class="setting-row danger-row">
@@ -28,6 +28,7 @@ const settings = defineModel<EffectiveSystemSettings>({ required: true })
       </div>
       <el-switch
         v-model="settings.developerModeApiAccessEnabled"
+        aria-label="登录后跳过 API 业务权限"
         :disabled="!settings.developerModeEnabled"
         inline-prompt
         active-text="启用"
@@ -136,7 +137,7 @@ const settings = defineModel<EffectiveSystemSettings>({ required: true })
 
 .source-examples span { min-width: 0; overflow-wrap: anywhere; }
 
-.source-examples code { padding: 2px 5px; margin-right: 4px; font-size: var(--mrr-font-size-xs); color: var(--el-color-primary); background: var(--mrr-muted); border-radius: max(0px, calc(var(--mrr-radius-sm) - 2px)); }
+.source-examples code { padding: 2px 5px; margin-right: 4px; font-size: var(--mrr-font-size-xs); color: var(--mrr-tone-primary-ink); background: var(--mrr-muted); border-radius: max(0px, calc(var(--mrr-radius-sm) - 2px)); }
 
 .developer-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--mrr-space-4); }
 

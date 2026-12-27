@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { SelectionIntent } from '../composables/useSelection'
+import type { ArchiveEmptyKind } from '../constants'
 import type { GalleryImage, ViewMode } from '../types'
 import { useVirtualList } from '@vueuse/core'
 import { useImageResourceWindow } from '../composables/useImageResourceWindow'
 import { useThumbLayout } from '../composables/useThumbLayout'
-import { getTypeLabel } from '../constants'
+import { ARCHIVE_EMPTY_COPY, getTypeLabel } from '../constants'
 import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
 import { handleSelectionControlKey } from '../utils/selection-shortcuts'
 import { isFocusSelectSuppressed } from '../utils/viewer-close-focus-guard'
@@ -19,9 +20,10 @@ const props = withDefaults(defineProps<{
   isSelected: (img: GalleryImage) => boolean
   thumbnailSize?: number
   preloadCount?: number
-  emptyKind?: 'loading' | 'filtered' | 'empty' | 'error' | 'idle'
+  emptyKind?: ArchiveEmptyKind
   showTypeCode?: boolean
 }>(), {
+  emptyKind: 'idle',
   showTypeCode: false,
   thumbnailSize: 200,
   preloadCount: 20,
@@ -289,7 +291,7 @@ defineExpose({ resetVisible, scrollToIndex })
       </div>
       <div v-if="!props.images.length" class="empty-list">
         <ArchiveEmptyIllustration v-if="props.emptyKind === 'empty' || props.emptyKind === 'filtered'" variant="thumb" />
-        <span>{{ props.emptyKind === 'loading' ? '正在查询…' : '暂无影像' }}</span>
+        <span>{{ ARCHIVE_EMPTY_COPY[props.emptyKind].thumbnails }}</span>
       </div>
       <div v-else-if="!isVirtual && visibleCount < props.images.length" class="load-hint">
         滚动加载更多（{{ visibleCount }}/{{ props.images.length }}）

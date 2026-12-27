@@ -423,7 +423,6 @@ onBeforeUnmount(cancelRequests)
 <template>
   <MrrPageShell compact>
     <MrrPageHeader
-      class="mrr-workspace-header"
       title="Nginx 文件浏览"
       description="浏览已配置图片节点中的目录与文件。"
     >
@@ -432,7 +431,7 @@ onBeforeUnmount(cancelRequests)
           只读
         </el-tag>
       </template>
-      <template v-if="menu.hasWorkspaceSwitch('/nginx-browser')" #actions>
+      <template v-if="menu.hasWorkspaceSwitch('/nginx-browser')" #workspace>
         <MrrWorkspaceSwitch workspace="storage" current="/nginx-browser" />
       </template>
     </MrrPageHeader>

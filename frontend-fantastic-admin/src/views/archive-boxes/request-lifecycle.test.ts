@@ -50,6 +50,12 @@ interface State {
   submitting: boolean
   loadRecords: () => Promise<void>
   handleViewChange: (v: string) => void
+  filters: { keyword: string, bah: string, sjh: string, status: string, boxNo: string }
+  boxKeyword: string
+  boxPage: number
+  sourceBox: string
+  openBox: (boxNo: string) => Promise<void>
+  returnToBoxes: () => Promise<void>
   openEdit: (row: ArchiveBoxRecord) => Promise<void>
   submitForm: () => Promise<void>
   removeRecord: (row: ArchiveBoxRecord) => Promise<void>
@@ -76,26 +82,85 @@ beforeEach(() => {
 afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()) })
 
 describe('装箱操作归属', () => {
+  it('按箱号查询只提交目标箱号，返回时沿用箱号视图的独立分页与条件', async () => {
+    const vm = await setup()
+    Object.assign(vm.filters, { keyword: 'prior', sjh: 'old', bah: 'demo', status: 'MISSING', boxNo: 'other' })
+    vm.page = 5
+    vm.boxKeyword = 'SYN'
+    vm.boxPage = 2
+    vm.handleViewChange('boxes')
+    await flushPromises()
+    vm.boxKeyword = 'unsubmitted'
+    await vm.openBox('BOX-SYNTHETIC')
+    expect(getArchiveBoxRecords).toHaveBeenCalledTimes(2)
+    expect(getArchiveBoxRecords).toHaveBeenLastCalledWith({
+      page: 1,
+      size: 20,
+      sortBy: 'updatedAt',
+      sortOrder: 'desc',
+      boxNo: 'BOX-SYNTHETIC',
+    }, expect.any(AbortSignal))
+    expect(vm.filters).toEqual({ keyword: '', sjh: '', bah: '', status: '', boxNo: 'BOX-SYNTHETIC' })
+    expect(vm.sourceBox).toBe('BOX-SYNTHETIC')
+    await vm.returnToBoxes()
+    expect(vm.boxKeyword).toBe('unsubmitted')
+    expect(getArchiveBoxGroups).toHaveBeenCalledTimes(2)
+    expect(getArchiveBoxGroups).toHaveBeenLastCalledWith({ page: 2, size: 100, keyword: 'SYN' }, expect.any(AbortSignal))
+    expect(vm.sourceBox).toBe('')
+  })
+  it('切换会话后清除箱号返回位置，已失去权限时不能重新查箱', async () => {
+    const vm = await setup()
+    vm.handleViewChange('boxes')
+    await flushPromises()
+    await vm.openBox('BOX-SYNTHETIC')
+    store.current.isSessionVerified = false
+    await flushPromises()
+    expect(vm.sourceBox).toBe('')
+    expect(vm.filters.boxNo).toBe('')
+    vi.mocked(getArchiveBoxRecords).mockClear()
+    vi.mocked(getArchiveBoxGroups).mockClear()
+    await vm.openBox('BOX-SYNTHETIC')
+    await vm.returnToBoxes()
+    expect(getArchiveBoxRecords).not.toHaveBeenCalled()
+    expect(getArchiveBoxGroups).not.toHaveBeenCalled()
+  })
   it('首屏按 20 条请求，切换到 100 条后重置页码', async () => {
     const vm = await setup()
-    expect(getArchiveBoxRecords).toHaveBeenCalledWith(expect.objectContaining({ page: 1, size: 20 }))
+    expect(getArchiveBoxRecords).toHaveBeenCalledWith(expect.objectContaining({ page: 1, size: 20 }), expect.any(AbortSignal))
     vm.page = 3
     vi.mocked(getArchiveBoxRecords).mockResolvedValueOnce(result(1, 1, 100))
     await vm.changeRecordSize(100)
-    expect(getArchiveBoxRecords).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, size: 100 }))
+    expect(getArchiveBoxRecords).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, size: 100 }), expect.any(AbortSignal))
   })
   it('旧页结果不得覆盖新页及序号', async () => {
     const vm = await setup()
     const old = deferred<ReturnType<typeof result>>()
     vi.mocked(getArchiveBoxRecords).mockReturnValueOnce(old.promise).mockResolvedValueOnce(result(3, 3))
     const a = vm.loadRecords()
+    const signal = vi.mocked(getArchiveBoxRecords).mock.lastCall?.[1]
     vm.page = 3
     await vm.loadRecords()
+    expect(signal?.aborted).toBe(true)
     old.resolve(result(2))
     await a
     expect(vm.records).toEqual([record(3)])
     expect(vm.recordRowOffset).toBe(40)
   })
+  it('箱号分组在卸载时中止，迟到异常不进入错误态', async () => {
+    const vm = await setup()
+    const task = deferred<typeof groups>()
+    vi.mocked(getArchiveBoxGroups).mockReturnValueOnce(task.promise)
+    vm.handleViewChange('boxes')
+    await flushPromises()
+    const signal = vi.mocked(getArchiveBoxGroups).mock.lastCall?.[1]
+    expect(signal?.aborted).toBe(false)
+    wrappers.pop()!.unmount()
+    expect(signal?.aborted).toBe(true)
+    task.reject(new Error('late'))
+    await flushPromises()
+    expect(vm.error).toBe('')
+  })
+
   it('旧明细错误不影响当前箱号视图', async () => {
     const vm = await setup()
     const old = deferred<ReturnType<typeof result>>()
@@ -273,6 +338,8 @@ describe('装箱操作归属', () => {
     expect(vm.summary).toBeUndefined()
     expect(vm.summaryError).toBe('synthetic summary failure')
     await vm.loadSummary()
+    expect(getArchiveBoxRecords).toHaveBeenCalledTimes(1)
+    expect(getArchiveBoxGroups).not.toHaveBeenCalled()
     expect(vm.summaryError).toBe('')
     expect(vm.summary?.totalRecords).toBe(1)
     const a = deferred<Awaited<ReturnType<typeof getArchiveBoxSummary>>>()
@@ -282,6 +349,7 @@ describe('装箱操作归属', () => {
     const tasks = [vm.loadSummary(), vm.loadRecords()]
     store.current.sessionEpoch++
     store.current.isSessionVerified = false
+    expect(vi.mocked(getArchiveBoxSummary).mock.lastCall?.[0]?.aborted).toBe(true)
     a.resolve({ data: { totalRecords: 9, totalBoxes: 9, missingCount: 9, abnormalCount: 9 } })
     b.resolve(result(9))
     await Promise.all(tasks)

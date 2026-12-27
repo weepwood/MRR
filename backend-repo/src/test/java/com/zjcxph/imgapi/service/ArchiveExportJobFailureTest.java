@@ -216,6 +216,26 @@ class ArchiveExportJobFailureTest {
     }
 
     @Test
+    void simultaneousSchedulesShareOneBatchAndReleaseItEvenOnFailure() {
+        var repository = mock(ArchiveExportJobRepository.class);
+        var service = new ArchiveExportJobService(mock(ArchiveExportService.class), repository,
+                mock(ArchiveExportTempFileManager.class), new ArchiveExportProperties(), Runnable::run,
+                com.zjcxph.imgapi.support.ArchiveExportAccessFixtures.allow());
+        var first = new AtomicBoolean(true);
+        when(repository.findExpired(any())).thenAnswer(call -> {
+            if (first.getAndSet(false)) {
+                service.cleanupExpiredFiles();
+                throw new org.springframework.dao.DataAccessResourceFailureException("synthetic outage");
+            }
+            return List.of();
+        });
+        org.assertj.core.api.Assertions.assertThatThrownBy(service::cleanupExpiredFiles)
+                .isInstanceOf(org.springframework.dao.DataAccessResourceFailureException.class);
+        service.cleanupExpiredFiles();
+        verify(repository, times(2)).findExpired(any());
+    }
+
+    @Test
     void failedDeletionKeepsTaskForRetryAndNextCleanupCanExpireIt() throws Exception {
         ArchiveExportProperties properties = new ArchiveExportProperties();
         properties.setTempDirectory(directory.toString());

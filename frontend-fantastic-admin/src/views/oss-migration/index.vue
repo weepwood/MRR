@@ -2,12 +2,10 @@
 import type {
   MigrationJob,
   MigrationJobPayload,
-  MigrationReadiness,
-  MigrationRecordQuery,
   MigrationScanRecord,
   OssUploadBatchResult,
 } from '@/api/modules/oss'
-import type { MigrationLogRecord, MigrationStatistics } from '@/api/types'
+import type { MigrationLogRecord } from '@/api/types'
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import { ElMessage } from 'element-plus'
 import {
@@ -23,20 +21,13 @@ import { getReviewImage } from '@/api/modules/classification'
 import {
   cancelMigrationJob,
   createMigrationJob,
-  getMigrationJob,
-  getMigrationJobs,
-  getMigrationLogs,
-  getMigrationReadiness,
-  getMigrationStatistics,
-  getPendingFolders,
-  getPendingManagementRecords,
-  getWaitingSjhRecords,
   pauseMigrationJob,
   resumeMigrationJob,
   retryMigrationScans,
   uploadByBah,
   uploadToOss,
 } from '@/api/modules/oss'
+import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
@@ -49,23 +40,25 @@ import MrrSegmentedTabs from '@/components/MrrSegmentedTabs/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { migrationStatusTag, migrationStatusMeta as statusMeta } from '@/constants/migration-status'
+import OssCapabilityDialog from '@/features/storage/OssCapabilityDialog.vue'
 import { actionDialog } from '@/ui/components/ActionDialog'
+import { vPageSizeLabel } from '@/ui/provider/control-labels'
 import { formatFileSize, formatNumber } from '@/utils/display-format'
 import { requiresSjhForBah } from '@/utils/medical-record-code'
 import { isAdminUser } from '@/utils/session'
-import { pageRowOffset, tableSequenceColumn } from '@/utils/table-sequence'
-import OssCapabilityDialog from '@/views/oss-browser/OssCapabilityDialog.vue'
+import { tableSequenceColumn } from '@/utils/table-sequence'
 import ArchiveMigrationHistory from './components/ArchiveMigrationHistory.vue'
 import MigrationEfficiency from './components/MigrationEfficiency.vue'
 import MigrationStageMetrics from './components/MigrationStageMetrics.vue'
 import UploadResultDialog from './components/UploadResultDialog.vue'
+import { useMigrationLists } from './composables/useMigrationLists'
+import { useMigrationOverview } from './composables/useMigrationOverview'
 import { useMigrationPolling } from './composables/useMigrationPolling'
-import { ACTIVE_STATUSES, validJob } from './job-status'
+import { validJob } from './job-status'
 
 defineOptions({ name: 'OssMigrationPage' })
 
 type MigrationMode = 'pilot' | 'batch' | 'full'
-type RecordTab = 'pending' | 'waiting'
 
 interface JobFormState {
   mode: MigrationMode
@@ -75,18 +68,6 @@ interface JobFormState {
   limit: number
   folder: string
   confirmation: string
-}
-
-interface FolderSummary {
-  folder: string
-  cnt: number
-}
-
-interface RecordFilterState {
-  folder: string
-  bah: string
-  sjh: string
-  limit: number
 }
 
 const jobActions: MrrTableAction[] = [{
@@ -120,23 +101,6 @@ const MODE_LABELS: Record<string, string> = {
   retry: '失败重试',
 }
 
-const stats = ref<MigrationStatistics>({})
-const readiness = ref<MigrationReadiness>()
-const folders = ref<FolderSummary[]>([])
-const records = ref<MigrationScanRecord[]>([])
-const recordTab = ref<RecordTab>('pending')
-function selectRecordTab(value: string | number) {
-  recordTab.value = value === 'waiting' ? 'waiting' : 'pending'
-}
-const recordReturned = ref(0)
-const recordHasMore = ref(false)
-const selectedRecords = ref<MigrationScanRecord[]>([])
-const jobs = ref<MigrationJob[]>([])
-const jobTotal = ref(0)
-const jobRowOffset = ref(0)
-const logRowOffset = ref(0)
-const jobPage = ref(1)
-const jobSize = ref(10)
 const capabilityDialog = ref<InstanceType<typeof OssCapabilityDialog>>()
 const currentJob = ref<MigrationJob>()
 const advancedVisible = ref(false)
@@ -163,30 +127,9 @@ const automaticStatus = computed(() => currentJob.value?.pauseRequested && curre
     ? '等待重试'
     : statusMeta(currentJob.value?.status).label)
 
-const jobHistoryError = ref(false)
-const jobHistoryPage = ref<number>()
-const jobDetail = ref<MigrationJob>()
-const jobDetailId = ref<number>()
-const jobDetailError = ref(false)
-let historyGeneration = 0
-let detailGeneration = 0
-let recordGeneration = 0
-let logGeneration = 0
 let pageGeneration = 0
-let readinessGeneration = 0
 let jobReadsSuspended = false
 let jobReadsDisposed = false
-let resumeHistory = false
-let resumeRecords = false
-let resumeLogs = false
-const jobDrawerVisible = ref(false)
-const logs = ref<MigrationLogRecord[]>([])
-const logTotal = ref(0)
-const logPage = ref(1)
-const logSize = ref(20)
-const logStatus = ref('')
-const logScanId = ref<number>()
-const selectedLogs = ref<MigrationLogRecord[]>([])
 const retryFeedback = ref<{ type: 'success' | 'warning' | 'error', message: string }>()
 let retryActive = true
 let retryAttempt: { submitted: boolean, cancelled: boolean } | undefined
@@ -225,6 +168,54 @@ const loading = reactive({
 
 /** 首次整页读取是否已结束。之后的整页刷新（操作完成后）保留内容，只叠加遮罩。 */
 const initialLoadDone = ref(false)
+const {
+  records,
+  recordTab,
+  selectRecordTab,
+  recordReturned,
+  recordHasMore,
+  selectedRecords,
+  recordFilters,
+  recordsFailed,
+  loadRecords,
+  resetRecordFilters,
+  jobs,
+  jobTotal,
+  jobRowOffset,
+  jobPage,
+  jobSize,
+  jobHistoryError,
+  jobHistoryPage,
+  jobDetail,
+  jobDetailId,
+  jobDetailError,
+  jobDrawerVisible,
+  loadJobs,
+  showJobDetail,
+  reloadJobDetail,
+  logs,
+  logTotal,
+  logPage,
+  logSize,
+  logStatus,
+  logScanId,
+  logRowOffset,
+  selectedLogs,
+  logsFailed,
+  loadLogs,
+  resetLogFilters,
+} = useMigrationLists(loading)
+const {
+  stats,
+  statsFailed,
+  folders,
+  foldersFailed,
+  readiness,
+  hasActiveJob,
+  loadReadiness,
+  loadStats,
+  loadFolders,
+} = useMigrationOverview(loading, currentJob, startPolling)
 
 const jobForm = reactive<JobFormState>({
   mode: 'batch',
@@ -234,13 +225,6 @@ const jobForm = reactive<JobFormState>({
   limit: 100,
   folder: '',
   confirmation: '',
-})
-
-const recordFilters = reactive<RecordFilterState>({
-  folder: '',
-  bah: '',
-  sjh: '',
-  limit: 100,
 })
 
 // The backend counts migrated and eligible records as disjoint subsets of
@@ -286,9 +270,6 @@ const summaryCards = computed(() => ([
 ] as const))
 
 const isMigrationStarted = computed(() => (stats.value.migratedCount ?? 0) > 0)
-const hasActiveJob = computed(() => Boolean(
-  currentJob.value && ACTIVE_STATUSES.has(currentJob.value.status ?? ''),
-))
 const canStartJob = computed(() => Boolean(!loading.readiness && readiness.value?.ready && !hasActiveJob.value))
 const autoCanStart = computed(() => Boolean(canStartJob.value))
 const startDisabledReason = computed(() => {
@@ -339,11 +320,6 @@ function jobScope(job?: MigrationJob) {
 function archiveImagePercent(job: MigrationJob) {
   return job.currentArchiveTotal ? Math.min(100, Math.round((job.currentArchiveMigrated ?? 0) * 100 / job.currentArchiveTotal)) : 0
 }
-
-watch(recordTab, () => {
-  selectedRecords.value = []
-  void loadRecords()
-})
 
 watch(autoRefresh, (enabled) => {
   if (enabled) {
@@ -400,191 +376,47 @@ function logSelectable(row: MigrationLogRecord) {
   return row.migrationStatus === 'failed' && row.scanId != null
 }
 
-async function loadStats() {
-  const response = await getMigrationStatistics()
-  stats.value = response.data ?? {}
-}
-
-async function loadReadiness(showMessage = false) {
-  if (jobReadsSuspended || jobReadsDisposed) { return }
-  const page = pageGeneration
-  const request = ++readinessGeneration
-  const observed = currentJob.value
-  const isCurrent = () => pageStillActive(page) && request === readinessGeneration && currentJob.value === observed
-  loading.readiness = true
-  try {
-    const response = await getMigrationReadiness(100)
-    if (!isCurrent()) { return }
-    const active = response.data?.activeJob
-    if (active && (active.id == null || !validJob(active, active.id) || !ACTIVE_STATUSES.has(active.status ?? ''))) {
-      throw new Error('活动任务状态无效，请重新刷新')
-    }
-    readiness.value = response.data
-    if (active) {
-      currentJob.value = active
-      if (currentJob.value.status !== 'paused') { startPolling() }
-    }
-    else if (hasActiveJob.value && observed?.id != null) {
-      // A missing active job alone cannot confirm how the last task ended.
-      const id = observed.id
-      const current = await getMigrationJob(id)
-      if (!isCurrent()) { return }
-      if (!validJob(current.data, id)) { throw new Error('未确认原任务状态，请重新刷新') }
-      currentJob.value = current.data
-      if (hasActiveJob.value && current.data.status !== 'paused') { startPolling() }
-    }
-    if (showMessage) {
-      ElMessage.success('迁移前检查已重新执行')
-    }
-  }
-  catch (error) {
-    if (!isCurrent()) { return }
-    readiness.value = undefined
-    if (!showMessage) { throw error }
-    ElMessage.error(errorMessage(error, '迁移前检查失败，请重试'))
-  }
-  finally {
-    if (request === readinessGeneration) { loading.readiness = false }
-  }
-}
-
-async function loadFolders() {
-  const response = await getPendingFolders()
-  folders.value = response.data ?? []
-}
-
-function recordQuery(): MigrationRecordQuery {
-  return {
-    limit: recordFilters.limit,
-    folder: recordFilters.folder || undefined,
-    bah: recordFilters.bah.trim() || undefined,
-    sjh: recordFilters.sjh.trim() || undefined,
-  }
-}
-
-async function loadRecords() {
-  if (jobReadsSuspended || jobReadsDisposed) { return }
-  const generation = ++recordGeneration
-  loading.records = true
-  try {
-    const response = recordTab.value === 'pending'
-      ? await getPendingManagementRecords(recordQuery())
-      : await getWaitingSjhRecords(recordQuery())
-    if (generation !== recordGeneration) { return }
-    records.value = response.data?.list ?? []
-    recordReturned.value = response.data?.returned ?? records.value.length
-    recordHasMore.value = Boolean(response.data?.hasMore)
-    selectedRecords.value = []
-  }
-  catch (error: unknown) {
-    if (generation === recordGeneration) { ElMessage.error(errorMessage(error, '加载迁移记录失败')) }
-  }
-  finally {
-    if (generation === recordGeneration) { loading.records = false }
-  }
-}
-
-function resetRecordFilters() {
-  recordFilters.folder = ''
-  recordFilters.bah = ''
-  recordFilters.sjh = ''
-  recordFilters.limit = 100
-  void loadRecords()
-}
-
-async function loadJobs() {
-  if (jobReadsSuspended || jobReadsDisposed) { return }
-  const generation = ++historyGeneration
-  const requestedPage = jobPage.value
-  const requestedSize = jobSize.value
-  loading.jobs = true
-  jobHistoryError.value = false
-  try {
-    const response = await getMigrationJobs({ page: requestedPage, size: requestedSize })
-    if (generation !== historyGeneration) { return }
-    if (!response.data || !Array.isArray(response.data.list)) {
-      throw new Error('任务列表响应为空')
-    }
-    jobs.value = response.data.list
-    jobRowOffset.value = pageRowOffset(response.data.page ?? requestedPage, response.data.size ?? requestedSize)
-    jobTotal.value = response.data.total ?? 0
-    jobHistoryPage.value = requestedPage
-    // A history page cannot establish whether a global active job exists.
-    // Readiness and the existing job polling own currentJob.
-  }
-  catch {
-    if (generation === historyGeneration) {
-      jobHistoryError.value = true
-    }
-  }
-  finally {
-    if (generation === historyGeneration) { loading.jobs = false }
-  }
-}
-
-async function loadLogs() {
-  if (jobReadsSuspended || jobReadsDisposed) { return }
-  const generation = ++logGeneration
-  loading.logs = true
-  try {
-    const params = {
-      status: logStatus.value || undefined,
-      scanId: logScanId.value,
-      page: logPage.value,
-      size: logSize.value,
-    }
-    const response = await getMigrationLogs(params)
-    if (generation !== logGeneration) { return }
-    logs.value = response.data?.list ?? []
-    logRowOffset.value = pageRowOffset(response.data?.page ?? params.page, response.data?.size ?? params.size)
-    logTotal.value = response.data?.total ?? 0
-    selectedLogs.value = []
-  }
-  catch (error: unknown) {
-    if (generation === logGeneration) { ElMessage.error(errorMessage(error, '加载迁移日志失败')) }
-  }
-  finally {
-    if (generation === logGeneration) { loading.logs = false }
-  }
-}
+let overviewRequest = 0
+let pageRequest = 0
 
 async function refreshOverview(silent = false) {
-  if (!silent) {
-    loading.overview = true
-  }
+  if (jobReadsSuspended || jobReadsDisposed || (silent && (loading.page || loading.overview || loading.readiness || loading.jobs))) { return }
+  const request = ++overviewRequest
+  const page = pageGeneration
+  loading.overview = true
   try {
-    await Promise.all([loadStats(), loadReadiness(), loadJobs()])
-    lastUpdatedAt.value = new Date()
-  }
-  catch (error: unknown) {
-    if (!silent) {
-      ElMessage.error(errorMessage(error, '刷新迁移概览失败'))
+    const results = await Promise.allSettled([loadStats(), loadReadiness(), loadJobs()])
+    if (request !== overviewRequest || !pageStillActive(page)) { return }
+    if (results.some(result => result.status === 'rejected')) {
+      if (!silent) { ElMessage.error('刷新迁移概览失败') }
     }
+    else if (!statsFailed.value && !jobHistoryError.value) { lastUpdatedAt.value = new Date() }
   }
   finally {
-    loading.overview = false
+    if (request === overviewRequest) { loading.overview = false }
   }
 }
 
 async function refreshAll() {
+  if (jobReadsSuspended || jobReadsDisposed) { return }
+  const request = ++pageRequest
+  const page = pageGeneration
   loading.page = true
   try {
-    await Promise.all([
-      loadStats(),
-      loadReadiness(),
-      loadFolders(),
-      loadRecords(),
-      loadJobs(),
-      loadLogs(),
-    ])
-    lastUpdatedAt.value = new Date()
-  }
-  catch (error: unknown) {
-    ElMessage.error(errorMessage(error, '加载 OSS 迁移管理数据失败'))
+    const results = await Promise.allSettled([loadStats(), loadReadiness(), loadFolders(), loadRecords(), loadJobs(), loadLogs()])
+    if (request !== pageRequest || !pageStillActive(page)) { return }
+    if (results.some(result => result.status === 'rejected')) {
+      ElMessage.error('加载 OSS 迁移管理数据失败')
+    }
+    else if (!statsFailed.value && !foldersFailed.value && !recordsFailed.value && !logsFailed.value && !jobHistoryError.value) {
+      lastUpdatedAt.value = new Date()
+    }
   }
   finally {
-    loading.page = false
-    initialLoadDone.value = true
+    if (request === pageRequest) {
+      loading.page = false
+      initialLoadDone.value = true
+    }
   }
 }
 
@@ -964,95 +796,22 @@ async function handleRetryFailed() {
   }
 }
 
-async function showJobDetail(job: MigrationJob) {
-  if (job.id == null || jobReadsSuspended || jobReadsDisposed) { return }
-  jobDetailId.value = job.id
-  jobDrawerVisible.value = true
-  await reloadJobDetail()
-}
-
-async function reloadJobDetail() {
-  const id = jobDetailId.value
-  if (id == null || !jobDrawerVisible.value || jobReadsSuspended || jobReadsDisposed) { return }
-  const generation = ++detailGeneration
-  jobDetail.value = undefined
-  jobDetailError.value = false
-  loading.detail = true
-  try {
-    const response = await getMigrationJob(id)
-    if (generation !== detailGeneration) { return }
-    if (!response.data || response.data.id !== id) {
-      throw new Error('任务详情不匹配')
-    }
-    jobDetail.value = response.data
-  }
-  catch {
-    if (generation === detailGeneration) {
-      jobDetailError.value = true
-    }
-  }
-  finally {
-    if (generation === detailGeneration) { loading.detail = false }
-  }
-}
-
-function clearJobDetail() {
-  detailGeneration++
-  jobDetailId.value = undefined
-  jobDetail.value = undefined
-  jobDetailError.value = false
-  loading.detail = false
-}
-
-watch(jobDrawerVisible, (visible) => {
-  if (!visible) { clearJobDetail() }
-}, { flush: 'sync' })
-
 onDeactivated(() => {
   jobReadsSuspended = true
   pageGeneration++
-  resumeHistory = loading.jobs
-  resumeRecords = loading.records
-  resumeLogs = loading.logs
-  historyGeneration++
-  recordGeneration++
-  logGeneration++
-  loading.jobs = false
-  loading.records = false
-  loading.logs = false
-  jobDrawerVisible.value = false
-  clearJobDetail()
+  pageRequest++
+  overviewRequest++
+  loading.page = false
+  loading.overview = false
+  initialLoadDone.value = true
 })
 onActivated(() => {
   jobReadsSuspended = false
   pollingActive.value = true
-  if (resumeHistory) {
-    resumeHistory = false
-    if (!loading.jobs) { void loadJobs() }
-  }
-  if (resumeRecords) {
-    resumeRecords = false
-    if (!loading.records) { void loadRecords() }
-  }
-  if (resumeLogs) {
-    resumeLogs = false
-    if (!loading.logs) { void loadLogs() }
-  }
 })
 onBeforeUnmount(() => {
   jobReadsDisposed = true
-  historyGeneration++
-  recordGeneration++
-  logGeneration++
-  clearJobDetail()
 })
-
-function resetLogFilters() {
-  logStatus.value = ''
-  logScanId.value = undefined
-  logPage.value = 1
-  void loadLogs()
-}
 
 const migrationPreviewVisible = ref(false)
 const migrationPreviewUrl = ref('')
@@ -1130,6 +889,7 @@ onMounted(() => {
           <span>最后刷新：{{ formatDate(lastUpdatedAt) }}</span>
           <el-switch
             v-model="autoRefresh"
+            aria-label="自动刷新迁移状态"
             inline-prompt
             active-text="自动"
             inactive-text="手动"
@@ -1137,7 +897,7 @@ onMounted(() => {
         </div>
         <el-button
           :icon="Refresh"
-          :loading="loading.overview"
+          :loading="loading.overview || loading.page"
           @click="refreshAll"
         >
           刷新全部
@@ -1150,7 +910,7 @@ onMounted(() => {
     <AppLoading v-if="!initialLoadDone" type="stats" :cols="4" />
     <template v-else>
       <el-alert
-        v-if="!isMigrationStarted"
+        v-if="!statsFailed && !isMigrationStarted"
         title="当前尚未开始正式 OSS 迁移"
         description="建议先使用 100～500 张真实图片试迁移，核对影像档案袋访问、ZIP/PDF 导出、日志与 OSS 费用后，再逐步扩大批次。"
         type="info"
@@ -1158,7 +918,8 @@ onMounted(() => {
         show-icon
       />
 
-      <section class="mrr-metric-grid mrr-metric-grid--four" aria-label="迁移核心指标">
+      <AppError v-if="statsFailed" size="compact" message="迁移统计读取失败" retry-text="重试统计" @retry="loadStats" />
+      <section v-else class="mrr-metric-grid mrr-metric-grid--four mrr-metric-grid--mobile-compact" aria-label="迁移核心指标">
         <MrrMetricCard
           v-for="item in summaryCards"
           :key="item.label"
@@ -1289,7 +1050,7 @@ onMounted(() => {
               <span>抽样缺失 {{ readiness?.sampleMissingCount ?? 0 }}</span>
               <span>路径异常 {{ readiness?.sampleInvalidCount ?? 0 }}</span>
               <span>当前可领取 {{ formatNumber(readiness?.pendingCount) }}</span>
-              <span>等待上架号 {{ formatNumber(stats.waitingSjhCount) }}</span>
+              <span>等待上架号 {{ statsFailed ? '—' : formatNumber(stats.waitingSjhCount) }}</span>
             </div>
 
             <el-alert
@@ -1403,18 +1164,19 @@ onMounted(() => {
         </MrrSectionCard>
       </div>
 
+      <AppError v-if="foldersFailed" size="compact" message="待迁移目录读取失败" retry-text="重试目录" @retry="loadFolders" />
       <ArchiveMigrationHistory :refresh-key="lastUpdatedAt?.getTime() ?? 0" :active="pollingActive" />
 
       <MrrSectionCard class="workspace-card">
         <MrrSegmentedTabs :model-value="recordTab" label="迁移记录视图" class="workspace-tabs" sticky @update:model-value="selectRecordTab">
           <el-tab-pane label="迁移记录" name="pending">
             <template #label>
-              <span>当前可领取（{{ formatNumber(stats.pendingCount) }}）</span>
+              <span>当前可领取（{{ statsFailed ? '—' : formatNumber(stats.pendingCount) }}）</span>
             </template>
           </el-tab-pane>
           <el-tab-pane name="waiting">
             <template #label>
-              <span>等待上架号（{{ formatNumber(stats.waitingSjhCount) }}）</span>
+              <span>等待上架号（{{ statsFailed ? '—' : formatNumber(stats.waitingSjhCount) }}）</span>
             </template>
           </el-tab-pane>
         </MrrSegmentedTabs>
@@ -1424,7 +1186,7 @@ onMounted(() => {
             <strong>{{ currentRecordTitle }}</strong>
             <p>{{ currentRecordDescription }}</p>
           </div>
-          <div class="result-meta">
+          <div v-if="!recordsFailed" class="result-meta">
             <el-tag type="info">
               当前返回 {{ recordReturned }} 条
             </el-tag>
@@ -1495,7 +1257,9 @@ onMounted(() => {
           show-icon
         />
 
+        <AppError v-if="recordsFailed" size="compact" message="迁移记录读取失败" retry-text="重试记录" @retry="loadRecords" />
         <el-table
+          v-else
           v-loading="loading.records"
           :data="records"
           stripe
@@ -1654,6 +1418,7 @@ onMounted(() => {
           <el-pagination
             v-model:current-page="jobPage"
             v-model:page-size="jobSize"
+            v-page-size-label="'迁移任务历史'"
             :disabled="loading.jobs"
             :page-sizes="[10, 20, 50]"
             :total="jobTotal"
@@ -1714,7 +1479,9 @@ onMounted(() => {
           </MrrFilterBar>
         </template>
 
+        <AppError v-if="logsFailed" size="compact" message="迁移日志读取失败" retry-text="重试日志" @retry="loadLogs" />
         <el-table
+          v-else
           v-loading="loading.logs"
           :data="logs"
           stripe
@@ -1766,6 +1533,7 @@ onMounted(() => {
           <el-pagination
             v-model:current-page="logPage"
             v-model:page-size="logSize"
+            v-page-size-label="'迁移日志'"
             :page-sizes="[10, 20, 50, 100]"
             :total="logTotal"
             layout="total, prev, pager, next, jumper, sizes"
@@ -2034,7 +1802,11 @@ onMounted(() => {
 }
 
 @media (max-width: 720px) {
-  .check-grid,
+  .check-item {
+    gap: var(--mrr-space-1);
+  }
+
+  .check-item,
   .section-header,
   .record-actions {
     flex-direction: column;

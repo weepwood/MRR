@@ -3,6 +3,7 @@ package com.zjcxph.imgapi.service.impl;
 import com.zjcxph.imgapi.dto.req.ArchiveBoxRecordRequest;
 import com.zjcxph.imgapi.dto.resp.ArchiveBoxGroupDTO;
 import com.zjcxph.imgapi.dto.resp.ArchiveBoxSummaryDTO;
+import com.zjcxph.imgapi.dto.resp.PageResult;
 import com.zjcxph.imgapi.entity.ArchiveBoxRecord;
 import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.mapper.ArchiveBoxRecordMapper;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.cache.CacheManager;
 import com.zjcxph.imgapi.config.ScanQueryCacheInvalidation;
 import com.zjcxph.imgapi.security.MedicalAccess;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -104,6 +106,17 @@ public class ArchiveBoxRecordServiceImpl implements ArchiveBoxRecordService {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PageResult<ArchiveBoxRecord> getRecordPage(
+            int page, int size, String keyword, String bah, String sjh, String boxNo,
+            String status, String sortBy, String sortOrder) {
+        var rows = findPage(page, size, keyword, bah, sjh, boxNo, status, sortBy, sortOrder);
+        long total = PaginationUtils.resolveTotal(page, size, rows.size(),
+                () -> countPage(keyword, bah, sjh, boxNo, status));
+        return PageResult.of(rows, total, page, size);
+    }
+
+    @Override
     public List<ArchiveBoxRecord> findPage(
             int page,
             int size,
@@ -166,6 +179,14 @@ public class ArchiveBoxRecordServiceImpl implements ArchiveBoxRecordService {
     @Override
     public ArchiveBoxSummaryDTO getSummary() {
         return mapper.getSummary();
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PageResult<ArchiveBoxGroupDTO> getBoxGroupPage(int page, int size, String keyword) {
+        var groups = findBoxGroups(page, size, keyword);
+        long total = PaginationUtils.resolveTotal(page, size, groups.size(), () -> countBoxGroups(keyword));
+        return PageResult.of(groups, total, page, size);
     }
 
     @Override

@@ -2,7 +2,7 @@
  * MRR 的可选完整调色板。
  *
  * Gr8r 色值来自 weepwood/gr8r-studio-ui/src/tokens.css (v0.2.0)，
- * 仅迁移颜色角色，不改变 MRR 的布局、圆角或组件行为。
+ * 沿用颜色角色，深色表面与表单描边按 MRR 调整，不改变 MRR 的布局、圆角或组件行为。
  * CSS 变量由运行时写入 <html>；退出调色板时必须全部移除，避免污染默认主题。
  */
 export type ThemePaletteId = 'mrr' | 'gr8r'
@@ -55,24 +55,24 @@ export const GR8R_COLORS: Record<ThemePaletteScheme, Readonly<Gr8rColors>> = {
     rose: '#A83A64',
   },
   dark: {
-    canvas: '#1B1B1A',
-    sidebar: '#171716',
-    surface: '#222220',
-    mutedSurface: '#282826',
-    raisedSurface: '#32312E',
-    line: '#32312E',
-    strongLine: '#45443F',
-    controlLine: '#716E66',
+    canvas: '#252421',
+    sidebar: '#21201E',
+    surface: '#2E2D2A',
+    mutedSurface: '#363531',
+    raisedSurface: '#403E39',
+    line: '#403E39',
+    strongLine: '#54514B',
+    controlLine: '#7E7A71',
     ink: '#EAE8E3',
     secondaryInk: '#B5B1A9',
-    mutedInk: '#A09C93',
+    mutedInk: '#B0ACA3',
     accent: '#9DA8F7',
     accentContrast: '#1D2449',
     success: '#76C3A0',
     warning: '#E6B65B',
-    danger: '#EC928C',
+    danger: '#F39B94',
     info: '#88BBDF',
-    violet: '#B99BDF',
+    violet: '#C2A9E8',
     teal: '#78D3C9',
     rose: '#EF9AB9',
   },
@@ -154,6 +154,8 @@ function hslTuple(hex: string): string {
 export function gr8rCssVariables(scheme: ThemePaletteScheme): Record<string, string> {
   const c = GR8R_COLORS[scheme]
   const dark = scheme === 'dark'
+  const hoverLine = dark ? '#938F85' : '#B4AC9F'
+  const fieldOutline = (line: string) => dark ? `0 0 0 1px ${line} inset` : `0 -1px 0 ${c.controlLine} inset, 0 0 0 1px ${line} inset`
   const onDanger = dark ? '#222220' : '#FFFFFF'
   /*
    * 导航选中项：白底药丸 + 发丝描边，不用主色浅填充。
@@ -165,13 +167,13 @@ export function gr8rCssVariables(scheme: ThemePaletteScheme): Record<string, str
   const focusRing = mixHex(c.accent, c.surface, dark ? 0.42 : 0.3)
   /*
    * 浮层表面：亮色与卡面同为白色，靠阴影 + 描边分层；暗色下阴影几乎不可见，
-   * 若浮层仍与卡面同色（#222220），下拉、日期面板、对话框会与身后的卡片糊成一片。
+   * 若浮层仍与卡面同色，下拉、日期面板、对话框会与身后的卡片糊成一片。
    * 暗色改用 mutedSurface，与 MRR 经典暗色「浮层比卡面亮一档」的层级规则一致。
    */
   const popover = dark ? c.mutedSurface : c.surface
   /*
    * 状态浅底与描边的混合强度：暗色表面吸收了大部分低饱和色，10% 的浅底
-   * 在 #222220 上与卡面几乎无差（标签读成「只有文字」），因此暗色加深一档。
+   * 在深色卡面上与卡面几乎无差（标签读成「只有文字」），因此暗色加深一档。
    */
   const softStrength = dark ? 0.16 : 0.1
   const toneBorderStrength = dark ? 0.34 : 0.22
@@ -262,16 +264,19 @@ export function gr8rCssVariables(scheme: ThemePaletteScheme): Record<string, str
     '--mrr-input': c.controlLine,
     // 控件底色改为表面白：暖色主题用「描边控件」而不是「填充控件」。
     '--mrr-section-heading-bg': c.mutedSurface,
-    '--mrr-switch-track': dark ? '#77736B' : '#928D84',
-    '--mrr-scroll-thumb': dark ? '#55524C' : '#C5C0B7',
-    '--mrr-scroll-thumb-hover': dark ? '#817D73' : '#928D84',
-    '--mrr-segmented-track': dark ? '#2C2B28' : c.raisedSurface,
-    '--mrr-segmented-selection': dark ? '#3C3A36' : c.surface,
+    '--mrr-switch-track': dark ? '#847F75' : '#928D84',
+    '--mrr-scroll-thumb': dark ? '#656158' : '#C5C0B7',
+    '--mrr-scroll-thumb-hover': dark ? '#948F84' : '#928D84',
+    '--mrr-segmented-track': dark ? '#383733' : c.raisedSurface,
+    '--mrr-segmented-selection': dark ? '#4B4943' : c.surface,
     '--mrr-control-bg': c.surface,
     '--mrr-control-bg-hover': c.mutedSurface,
     '--mrr-control-bg-disabled': c.mutedSurface,
     '--mrr-control-border': c.controlLine,
-    '--mrr-control-border-hover': dark ? '#858178' : '#918B83',
+    // 亮色输入框仅底边保留 3:1 定位线，另外三边用浅暖灰。焦点与报错沿用完整语义描边。
+    '--mrr-field-outline': fieldOutline(dark ? c.controlLine : '#CFC9BE'),
+    '--mrr-field-outline-hover': fieldOutline(hoverLine),
+    '--mrr-control-border-hover': hoverLine,
     // 按钮/指标卡 hover 的描边：比控件描边再柔和一档，避免在暖白卡面上读成「墨色框」。
     '--mrr-border-strong': c.strongLine,
     '--mrr-primary-foreground': c.accentContrast,
@@ -306,6 +311,8 @@ export function gr8rCssVariables(scheme: ThemePaletteScheme): Record<string, str
     '--mrr-tone-success': c.success,
     '--mrr-tone-warning': c.warning,
     '--mrr-tone-danger': c.danger,
+    // 保留原有危险色填充，文字同时覆盖常态和悬停态的淡底。
+    '--mrr-tone-danger-ink': mixHex(c.danger, c.ink, 0.9),
     '--mrr-tone-info': c.info,
     '--mrr-tone-neutral': c.secondaryInk,
     '--mrr-tone-violet': c.violet,

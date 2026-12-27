@@ -1,19 +1,23 @@
 <script setup lang="ts">
 import type { ArchiveLocalPreferences, ArchiveTypeDisplayMode } from './archive/composables/useArchiveLocalPreferences'
-import type { ArchiveSearchHistoryItem } from './archive/composables/useArchiveSearchHistory'
 import type { SelectionIntent } from './archive/composables/useSelection'
+import type { ArchiveEmptyKind } from './archive/constants'
 import type { GalleryImage, ViewMode } from './archive/types'
 import type { PrintPlan } from './archive/utils/print-document'
 import type { ReadingSettingsTab } from './archive/utils/reader-settings'
 import type { ViewportNavigation } from './archive/utils/reader-viewport'
 import type { IdCardArchiveCase } from '@/api/modules/search'
+import type { ArchiveSearchHistoryItem } from '@/features/archive/lookup/useArchiveSearchHistory'
 import type { ArchivePreviewMode, EffectiveSystemSettings } from '@/utils/system-settings'
 import { ElMessage } from 'element-plus'
 import { FileText as Document, Download, Printer, Settings } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, onUnmounted, provide, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getSelectedImagesPdfExportPlan } from '@/api/modules/archive-export'
+import { logoutExternalArchive } from '@/api/modules/external-archive'
 import AppEmpty from '@/components/AppEmpty/index.vue'
+import ArchiveRecentLookups from '@/features/archive/lookup/ArchiveRecentLookups.vue'
+import ArchiveSearchBar from '@/features/archive/lookup/ArchiveSearchBar.vue'
 import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { canSelectArchiveCase, chooseArchiveCase } from '@/utils/archive-case-selection'
@@ -30,19 +34,17 @@ import {
   loadEffectiveSystemSettings,
   SYSTEM_SETTINGS_UPDATED_EVENT,
 } from '@/utils/system-settings'
-import { archiveAccessMode } from './archive/access-mode'
 import ArchiveCaseList from './archive/components/ArchiveCaseList.vue'
 import ArchiveHeader from './archive/components/ArchiveHeader.vue'
 import ArchiveMoreSettings from './archive/components/ArchiveMoreSettings.vue'
 import ArchiveQueryFailure from './archive/components/ArchiveQueryFailure.vue'
-import ArchiveRecentLookups from './archive/components/ArchiveRecentLookups.vue'
-import ArchiveSearchBar from './archive/components/ArchiveSearchBar.vue'
 import ArchiveWall from './archive/components/ArchiveWall.vue'
 import PatientCard from './archive/components/PatientCard.vue'
 import PreviewPanel from './archive/components/PreviewPanel.vue'
 import PrintStudio from './archive/components/print/PrintStudio.vue'
 import ThumbStrip from './archive/components/ThumbStrip.vue'
 import TypeFilterBar from './archive/components/TypeFilterBar.vue'
+import { useArchiveAccessScope } from './archive/composables/useArchiveAccessScope'
 import { useArchiveImages } from './archive/composables/useArchiveImages'
 import {
   clearArchiveLocalPreferences,
@@ -194,22 +196,48 @@ const archiveWorkspaceStyle = computed(() => ({
 }))
 const archivePath = computed(() => route.name === 'archiveEmbedded' ? '/archive/embed' : '/archive')
 const showBackToStatisticsDetail = computed(() => route.query.from === 'statistics-detail')
-const isExternalTicketMode = computed(() => archiveAccessMode.value === 'external-ticket')
-const showSelectionStatus = computed(() => archiveAccessMode.value === 'internal')
-// Distinguish an empty successful response from transport/validation failures.
-const viewerEmptyKind = computed(() => {
-  if (loading.value || idCardLoading.value) { return 'loading' as const }
-  if (images.value.length) { return 'filtered' as const }
-  if (lookupReason.value === 'NO_MATCHING_IMAGES' || (!lookupReason.value && errorMsg.value === '该病案暂未查询到影像')) { return 'empty' as const }
-  return errorMsg.value ? 'error' as const : 'idle' as const
+const {
+  job: selectedZipJob,
+  creating: selectedZipCreating,
+  cancelling: selectedZipCancelling,
+  downloading: selectedZipDownloading,
+  start: startSelectedZip,
+  cancel: cancelSelectedZip,
+  download: downloadSelectedZip,
+  dismiss: dismissSelectedZip,
+} = useArchiveSelectedZip(selectedItems)
+
+const { isExternalTicketMode, showSelectionStatus } = useArchiveAccessScope(() => ({
+  epoch: userStore.sessionEpoch,
+  verified: userStore.isSessionVerified,
+  search: hasPermission('search:read'),
+  read: hasPermission('record:read'),
+  zip: auth('record:download'),
+  pdf: auth('record:pdf:export'),
+}), {
+  zip() { dismissDownloadJob(); dismissSelectedZip() },
+  pdf: dismissPdfJob,
+  clear() {
+    clearArchiveState()
+    clearIdCardSearch()
+    searchBah.value = ''
+    searchSjh.value = ''
+    searchIdCard.value = ''
+  },
 })
-const viewerEmptyDescription = computed(() => ({
-  loading: '正在查询影像',
-  filtered: '当前类型暂无影像',
-  empty: '未查询到影像',
-  error: '查询未完成',
-  idle: '暂无可预览影像',
-}[viewerEmptyKind.value]))
+function exitExternalArchive() {
+  if (!isExternalTicketMode.value) { return }
+  void logoutExternalArchive()
+  void router.replace({ name: 'externalArchive', query: { exit: '1' } })
+}
+
+// Distinguish an empty successful response from transport/validation failures.
+const viewerEmptyKind = computed<ArchiveEmptyKind>(() => {
+  if (loading.value || idCardLoading.value) { return 'loading' }
+  if (images.value.length) { return 'filtered' }
+  if (lookupReason.value === 'NO_MATCHING_IMAGES') { return 'empty' }
+  return errorMsg.value ? 'error' : 'idle'
+})
 
 const downloadButtonLoading = computed(() =>
   downloading.value || downloadJobDownloading.value || downloadJobCancelling.value,
@@ -223,16 +251,6 @@ const downloadButtonLabel = computed(() => archiveDownloadLabel(downloadJob.valu
 const pdfButtonLabel = computed(() => pdfExportLabel(pdfJob.value, selectedCount.value))
 const pdfShortLabel = computed(() => pdfCompactLabel(pdfJob.value))
 
-const {
-  job: selectedZipJob,
-  creating: selectedZipCreating,
-  cancelling: selectedZipCancelling,
-  downloading: selectedZipDownloading,
-  start: startSelectedZip,
-  cancel: cancelSelectedZip,
-  download: downloadSelectedZip,
-  dismiss: dismissSelectedZip,
-} = useArchiveSelectedZip(selectedItems)
 const selectedZipLabel = computed(() => {
   const job = selectedZipJob.value
   if (job && isJobRunning(job)) {
@@ -362,30 +380,6 @@ function clearArchiveState(message = '', reason = '') {
   selectedImageIndex.value = 0
   selectedIds.value = new Set()
 }
-
-watch([() => userStore.sessionEpoch, () => userStore.isSessionVerified, () => hasPermission('search:read'), () => hasPermission('record:read')], ([epoch, verified, search, read], [previousEpoch, wasVerified, couldSearch, couldRead]) => {
-  if (isExternalTicketMode.value) { return }
-  if (epoch !== previousEpoch || (wasVerified && !verified) || (couldSearch && !search) || (couldRead && !read)) {
-    dismissDownloadJob()
-    dismissSelectedZip()
-    dismissPdfJob()
-    clearArchiveState()
-    clearIdCardSearch()
-    searchBah.value = ''
-    searchSjh.value = ''
-    searchIdCard.value = ''
-  }
-}, { flush: 'sync' })
-
-watch(() => auth('record:download'), (allowed) => {
-  if (!allowed) {
-    dismissDownloadJob()
-    dismissSelectedZip()
-  }
-}, { flush: 'sync' })
-watch(() => auth('record:pdf:export'), (allowed) => {
-  if (!allowed) { dismissPdfJob() }
-}, { flush: 'sync' })
 
 async function loadSelectedArchiveCase(archiveCase: IdCardArchiveCase, forceRefresh = false) {
   searchBah.value = sanitizeParam(archiveCase.bah)
@@ -1085,7 +1079,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="archive-page" :class="`scrollbars-${archiveDisplaySettings.archiveScrollbarMode}`">
+  <div class="archive-page" :role="route.name === 'archiveEmbedded' ? undefined : 'main'" :class="`scrollbars-${archiveDisplaySettings.archiveScrollbarMode}`">
     <!-- 页面没有可见标题栏，这里提供主标题供读屏与路由定位；独立页与嵌入页共用。 -->
     <h1 class="sr-only">
       {{ isExternalTicketMode ? '外部影像档案袋' : '影像档案袋' }}
@@ -1191,7 +1185,10 @@ onUnmounted(() => {
               <span class="archive-wall-selected-count" aria-live="polite">已选 {{ selectedCount }} 张</span>
             </template>
 
-            <div v-if="!isExternalTicketMode" class="archive-wall-toolbar-actions">
+            <el-button v-if="isExternalTicketMode" size="small" @click="exitExternalArchive">
+              退出调阅
+            </el-button>
+            <div v-else class="archive-wall-toolbar-actions">
               <el-button
                 size="small"
                 :type="downloadButtonType || undefined"
@@ -1249,6 +1246,7 @@ onUnmounted(() => {
             :image-index="selectedImageIndex"
             :image-total="filteredImages.length"
             @jump="selectImage"
+            @logout="exitExternalArchive"
             @back="goBack"
             @refresh="handleRefresh"
             @search="handleSearch"
@@ -1284,7 +1282,10 @@ onUnmounted(() => {
             :query="submittedImageQuery"
             @retry="handleRefresh"
           />
-          <el-alert v-else-if="errorMsg" :title="errorMsg" type="error" show-icon />
+          <el-alert
+            v-else-if="errorMsg && (!showViewer || viewerEmptyKind !== 'empty')"
+            :title="errorMsg" :type="viewerEmptyKind === 'empty' ? 'info' : 'error'" show-icon
+          />
 
           <template v-if="images.length > 0">
             <TypeFilterBar
@@ -1423,7 +1424,6 @@ onUnmounted(() => {
           :fit-mode="archiveDisplaySettings.archiveFitMode"
           :show-type-code="archiveDisplaySettings.archiveShowTypeCode"
           :preview-scale="archiveDisplaySettings.archivePreviewScale"
-          :empty-description="viewerEmptyDescription"
           :empty-kind="viewerEmptyKind"
           @toggle="toggleCurrent"
           @save-type="handleSaveType"

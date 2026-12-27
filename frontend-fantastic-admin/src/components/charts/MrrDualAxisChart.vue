@@ -8,7 +8,7 @@ defineOptions({ name: 'MrrDualAxisChart' })
 
 const props = withDefaults(defineProps<{
   categories: string[]
-  bars: MrrBarSeries[]
+  bars: MrrBarSeries<number | '-'>[]
   lines: MrrLineSeries[]
   loading?: boolean
   height?: number | string
@@ -35,6 +35,11 @@ const empty = computed(() => !props.categories.length || ![
 ].some(item => item.data.length))
 
 const visibleCount = computed(() => Math.max(1, Math.floor(props.initialVisibleCount)))
+
+function formatValue(value: unknown, unit: string) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) { return '未知' }
+  return `${value.toLocaleString('zh-CN')}${unit ? ` ${unit}` : ''}`
+}
 
 const option = computed<ECOption>(() => ({
   tooltip: {
@@ -95,7 +100,7 @@ const option = computed<ECOption>(() => ({
       name: item.name,
       type: 'bar' as const,
       yAxisIndex: 0,
-      tooltip: { valueFormatter: (value: unknown) => `${Number(value).toLocaleString('zh-CN')}${props.leftUnit ? ` ${props.leftUnit}` : ''}` },
+      tooltip: { valueFormatter: (value: unknown) => formatValue(value, props.leftUnit) },
       data: item.data,
       stack: item.stack,
       // 90 根逐日柱子时，30px 上限几乎填满类目宽度，柱与柱粘成一整块；
@@ -113,7 +118,7 @@ const option = computed<ECOption>(() => ({
       name: item.name,
       type: 'line' as const,
       yAxisIndex: 1,
-      tooltip: { valueFormatter: (value: unknown) => `${Number(value).toLocaleString('zh-CN')}${props.rightUnit ? ` ${props.rightUnit}` : ''}` },
+      tooltip: { valueFormatter: (value: unknown) => formatValue(value, props.rightUnit) },
       data: item.data,
       smooth: item.smooth ?? true,
       showSymbol: item.symbol ?? props.categories.length <= 12,

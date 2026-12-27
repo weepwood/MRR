@@ -1,27 +1,17 @@
 <script setup lang="ts">
 import type { InputInstance } from 'element-plus'
 import type {
-  ArchiveRelationDetail,
   ArchiveSearchResult,
   ComparisonStatus,
   DataQualityIssue,
-  DataQualitySummary,
-  DataRelationOverview,
   QualityCheck,
-  RepairPreview,
 } from '@/api/modules/data-relations'
 /* eslint-disable antfu/if-newline, curly */
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import { ElMessage } from 'element-plus'
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import {
-  getArchiveRelationDetail,
-  getDataQualityIssues,
-  getDataQualityRepairPreview,
-  getDataQualitySummary,
-  getDataRelationOverview,
   runDataQualityChecks,
-  searchDataRelationArchives,
 } from '@/api/modules/data-relations'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
@@ -38,9 +28,7 @@ import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import MrrWorkspaceSwitch from '@/components/MrrWorkspaceSwitch/index.vue'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { formatDateTime } from '@/utils/display-format'
-import { readEncounterIdentity, sameReadEncounter } from '@/utils/encounter-read-identity'
 import { hasPermission } from '@/utils/session'
-import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 import ArchiveManifestCard from './ArchiveManifestCard.vue'
 import ArchiveReconciliationWorkbench from './components/ArchiveReconciliationWorkbench.vue'
@@ -52,6 +40,9 @@ import RelationCoverageCard from './components/RelationCoverageCard.vue'
 import { formatNumber, formatPercent } from './relation-format'
 import RepairOrderPanel from './RepairOrderPanel.vue'
 
+import { useRelationArchive } from './useRelationArchive'
+import { useRelationOverview } from './useRelationOverview'
+
 defineOptions({ name: 'DataRelationWorkbenchPage' })
 
 const props = withDefaults(defineProps<{ archiveOnly?: boolean }>(), { archiveOnly: false })
@@ -59,26 +50,63 @@ const props = withDefaults(defineProps<{ archiveOnly?: boolean }>(), { archiveOn
 const canReadQualitySamples = computed(() => hasPermission('record:read') && hasPermission('system:read'))
 const canRunChecks = computed(() => hasPermission('system:read') && hasPermission('system:manage'))
 const canRepair = computed(() => hasPermission('system:manage') && hasPermission('record:manage'))
-const overviewLoading = ref(false)
-const searchLoading = ref(false)
-const detailLoading = ref(false)
+let sessionVersion = 0
+const allowed = () => canReadQualitySamples.value
+const {
+  searchType,
+  searchValue,
+  searchResults,
+  searchLoading,
+  searchCompleted,
+  searchError,
+  selectedArchive,
+  detailLoading,
+  detailError,
+  relationDetail,
+  searchArchives,
+  openArchive,
+  retryArchive,
+  clearDeniedArchive,
+  invalidateArchiveDetail,
+  invalidateArchiveSearch,
+  getDetailVersion,
+} = useRelationArchive(allowed, () => sessionVersion, {
+  resetDetail: resetArchiveTask,
+  denied: resetPage,
+  open: showArchiveTab,
+  ready: focusArchiveDetail,
+})
+const {
+  overview,
+  overviewFailed,
+  overviewLoading,
+  loadOverview,
+  retryOverview,
+  qualitySummary,
+  qualityFailed,
+  qualityLoading,
+  qualityLoaded,
+  issues,
+  loadQualityData,
+  retryQualityData,
+  resetOverview,
+  invalidateSamples,
+  previewLoading,
+  repairPreview,
+  previewVisible,
+  previewError,
+  invalidatePreview,
+  showRepairPreview,
+  retryPreview,
+} = useRelationOverview(allowed, () => sessionVersion, resetIssueFilters)
 const checking = ref(false)
-const previewLoading = ref(false)
 const activeTab = ref(props.archiveOnly ? 'archive' : 'overview')
 const detailRecordTab = ref('statistics')
-const overview = ref<DataRelationOverview | null>(null)
-const qualitySummary = ref<DataQualitySummary | null>(null)
-const issues = ref<DataQualityIssue[]>([])
-const qualityLoading = ref(false)
-const qualityFailed = ref(false)
-const qualityLoaded = ref(false)
 const sampleRegion = ref<HTMLElement>()
 
 const railWidth = ref(260)
 const railDivider = ref<InstanceType<typeof MrrResizeHandle>>()
 
-const searchType = ref('BAH')
-const searchValue = ref('')
 const mockExamples = (import.meta.env.MODE === 'mock' || import.meta.env.MODE === 'pages') && String(import.meta.env.VITE_BUILD_MOCK) === 'true'
   ? [{ bah: '26070000', title: '常规核对' }, { bah: '26070001', title: '未分类影像' }, { bah: '26070006', title: '迁移失败' }]
   : []
@@ -95,25 +123,12 @@ function focusSearch() {
   archiveSearchInput.value?.focus()
 }
 
-const searchResults = ref<ArchiveSearchResult[]>([])
-const selectedArchive = ref<ArchiveSearchResult | null>(null)
-const searchError = ref(false)
-const searchCompleted = ref(false)
-const detailError = ref(false)
 const detailRegion = ref<HTMLElement>()
 const archiveHeading = ref<HTMLElement>()
 const archiveSectionBar = ref<HTMLElement>()
 const archiveSectionStage = ref<HTMLElement>()
 let stageHeightTimer: number | undefined
 let settleStageHeight: (() => void) | undefined
-let searchVersion = 0
-let detailVersion = 0
-let searchController: AbortController | undefined
-let detailController: AbortController | undefined
-let overviewVersion = 0
-let qualityVersion = 0
-let sessionVersion = 0
-const relationDetail = ref<ArchiveRelationDetail | null>(null)
 type ArchiveTask = 'images' | 'manifest' | 'repairs' | 'comparison' | 'records'
 const archiveTask = ref<ArchiveTask>('images')
 const showArchiveRecords = computed(() => !props.archiveOnly || archiveTask.value === 'records')
@@ -136,6 +151,21 @@ const archiveSearchRegion = ref<HTMLElement>()
 const archiveFocused = computed(() => props.archiveOnly && canReadQualitySamples.value
   && !detailLoading.value && !detailError.value && !!selectedArchive.value && !!relationDetail.value
   && Number(relationDetail.value.archive.id) === selectedArchive.value.id)
+function resetArchiveTask() {
+  archiveTask.value = 'images'
+  clearArchiveStageHeight()
+}
+
+function showArchiveTab() {
+  activeTab.value = 'archive'
+}
+
+function focusArchiveDetail() {
+  if (!archiveFocused.value) return
+  archiveHeading.value?.focus({ preventScroll: true })
+  revealArchiveDetail()
+}
+
 watch(canRepair, (allowed) => {
   if (!allowed && archiveTask.value === 'repairs') archiveTask.value = 'images'
 }, { flush: 'sync' })
@@ -197,73 +227,25 @@ function resetIssueFilters() {
   issueRule.value = ''
   issueKeyword.value = ''
 }
-const repairPreview = ref<RepairPreview | null>(null)
-const previewVisible = ref(false)
-const previewError = ref(false)
-const previewIssue = ref<DataQualityIssue>()
-let previewVersion = 0
-function invalidatePreview() {
-  previewVersion++
-  previewLoading.value = false
-  repairPreview.value = null
-  previewError.value = false
-  previewIssue.value = undefined
-}
-watch(previewVisible, (visible) => {
-  if (!visible) invalidatePreview()
-}, { flush: 'sync' })
-function invalidateArchiveDetail() {
-  ++detailVersion
-  detailController?.abort()
-  detailController = undefined
-  detailLoading.value = false
-  selectedArchive.value = null
-  relationDetail.value = null
-  detailError.value = false
-  archiveTask.value = 'images'
-  clearArchiveStageHeight()
-}
-
 async function changeArchive() {
   if (!props.archiveOnly || !canReadQualitySamples.value) return
   const previous = selectedArchive.value?.id
   invalidateArchiveDetail()
-  const current = detailVersion
+  const current = getDetailVersion()
   await nextTick()
-  if (current !== detailVersion) return
+  if (current !== getDetailVersion()) return
   const candidate = archiveSearchRegion.value?.querySelector<HTMLElement>(`[data-candidate-id="${previous}"]`)
   if (candidate) candidate.focus()
   else focusSearch()
 }
-
-function invalidateArchiveSearch() {
-  ++searchVersion
-  searchController?.abort()
-  searchController = undefined
-  searchLoading.value = false
-  searchResults.value = []
-  searchError.value = false
-  searchCompleted.value = false
-  invalidateArchiveDetail()
-}
-watch([searchType, () => searchValue.value.trim()], invalidateArchiveSearch, { flush: 'sync' })
 
 let deactivated = false
 function resetPage() {
   previewVisible.value = false
   invalidatePreview()
   invalidateArchiveSearch()
-  ++overviewVersion
-  ++qualityVersion
+  resetOverview()
   ++sessionVersion
-  overview.value = null
-  qualitySummary.value = null
-  issues.value = []
-  qualityLoading.value = false
-  qualityFailed.value = false
-  qualityLoaded.value = false
-  resetIssueFilters()
-  overviewLoading.value = false
   checking.value = false
   activeTab.value = props.archiveOnly ? 'archive' : 'overview'
   searchValue.value = ''
@@ -278,13 +260,7 @@ watch(canReadQualitySamples, (allowed) => {
     invalidateArchiveSearch()
     searchValue.value = ''
     if (!props.archiveOnly && activeTab.value === 'archive') activeTab.value = 'overview'
-    ++qualityVersion
-    qualityLoading.value = false
-    qualityLoaded.value = false
-    issues.value = []
-    resetIssueFilters()
-    invalidatePreview()
-    previewVisible.value = false
+    invalidateSamples()
   }
   if (!deactivated && !props.archiveOnly && hasPermission('system:read')) void loadQualityData().catch(() => {})
 }, { flush: 'sync' })
@@ -306,8 +282,7 @@ onBeforeUnmount(() => {
   invalidatePreview()
   invalidateArchiveSearch()
   clearArchiveStageHeight()
-  ++overviewVersion
-  ++qualityVersion
+  resetOverview()
   ++sessionVersion
 })
 
@@ -334,6 +309,14 @@ const {
 const relationRunChanged = computed(() => !!overview.value && !!qualitySummary.value
   && overview.value.latestQualityRun?.id !== qualitySummary.value.latestRun?.id)
 const latestRun = computed(() => qualitySummary.value ? qualitySummary.value.latestRun : overview.value?.latestQualityRun ?? null)
+const snapshotTime = computed(() => {
+  const run = latestRun.value
+  if (run) {
+    return formatDateTime(run.completedAt ?? run.completed_at ?? run.startedAt ?? run.started_at)
+  }
+  if (qualitySummary.value?.latestRun === null && !qualityFailed.value) { return '暂无批次' }
+  return qualityLoading.value || overviewLoading.value ? '正在读取' : '时间未知'
+})
 const checks = computed<QualityCheck[]>(() => qualitySummary.value?.checks ?? [])
 const issueRules = computed(() => [...new Map([...checks.value.map(check => [checkCode(check), checkName(check)] as const), ...issues.value.map(issue => [issueCode(issue), issueName(issue)] as const)])].filter(([code]) => !!code).map(([code, name]) => ({ code, name })))
 watch(issueRules, (rules) => {
@@ -416,91 +399,6 @@ function comparisonLabel(status: ComparisonStatus) {
   }[status]
 }
 
-async function loadOverview() {
-  const current = ++overviewVersion
-  overviewLoading.value = true
-  try {
-    const response = await getDataRelationOverview()
-    if (current === overviewVersion) overview.value = response.data ?? null
-  }
-  finally {
-    if (current === overviewVersion) overviewLoading.value = false
-  }
-}
-
-function clearQualityEvidence() {
-  ++qualityVersion
-  qualityLoading.value = false
-  qualityFailed.value = true
-  previewVisible.value = false
-  qualityLoaded.value = false
-  qualitySummary.value = null
-  issues.value = []
-  resetIssueFilters()
-}
-
-async function loadQualityData() {
-  const session = sessionVersion
-  const current = ++qualityVersion
-  qualityLoading.value = true
-  qualityFailed.value = false
-  try {
-    // Pin sample reads to the summary's run; on summary failure still check
-    // sample access so a transport failure cannot mask an authorization denial.
-    const summaryRequest = getDataQualitySummary()
-    const sampleRequest = canReadQualitySamples.value
-      ? summaryRequest.then(
-          (response) => {
-            if (current !== qualityVersion || !canReadQualitySamples.value) { return { data: [] as DataQualityIssue[] } }
-            const run = response.data?.latestRun
-            if (run === null) { return { data: [] as DataQualityIssue[] } }
-            if (!run || !Number.isSafeInteger(run.id) || run.id <= 0) { throw new Error('检查批次编号无效') }
-            return getDataQualityIssues(300, run.id)
-          },
-          error => current === qualityVersion && canReadQualitySamples.value && !isSessionAccessDenied(error)
-            ? getDataQualityIssues(300)
-            : { data: [] as DataQualityIssue[] },
-        )
-      : Promise.resolve({ data: [] as DataQualityIssue[] })
-    const [summaryResult, issueResult] = await Promise.allSettled([summaryRequest, sampleRequest])
-    if (session !== sessionVersion) return
-    const failures = [summaryResult, issueResult].filter(result => result.status === 'rejected')
-    const failure = failures.find(result => isSessionAccessDenied(result.reason)) ?? failures[0]
-    if (current !== qualityVersion) {
-      if (failure && isSessionAccessDenied(failure.reason)) clearQualityEvidence()
-      return
-    }
-    if (failure) throw failure.reason
-    if (summaryResult.status !== 'fulfilled' || issueResult.status !== 'fulfilled') throw new Error('Invalid quality response')
-    const summaryResponse = summaryResult.value
-    const issueResponse = issueResult.value
-    if (!summaryResponse.data || !Array.isArray(issueResponse.data)) throw new Error('Invalid quality response')
-    if (previewIssue.value && (qualitySummary.value?.latestRun?.id !== summaryResponse.data.latestRun?.id
-      || !issueResponse.data.some(issue => issue.id === previewIssue.value?.id))) {
-      previewVisible.value = false
-    }
-    qualitySummary.value = summaryResponse.data
-    issues.value = canReadQualitySamples.value ? issueResponse.data : []
-    qualityLoaded.value = canReadQualitySamples.value
-  }
-  catch (error) {
-    if (current === qualityVersion) {
-      qualityFailed.value = true
-      if (isSessionAccessDenied(error)) {
-        clearQualityEvidence()
-      }
-    }
-    throw error
-  }
-  finally {
-    if (current === qualityVersion) qualityLoading.value = false
-  }
-}
-
-function retryQualityData() {
-  void loadQualityData().catch(() => {})
-}
-
 async function loadDashboard() {
   const current = sessionVersion
   try {
@@ -531,53 +429,6 @@ function identityLabel(state: unknown) {
   }
 }
 
-function validArchive(row: ArchiveSearchResult) {
-  return Number.isSafeInteger(row?.id) && row.id > 0
-}
-
-function clearDeniedArchive() {
-  resetPage()
-  searchError.value = true
-}
-
-async function searchArchives(openSingle = true) {
-  const session = sessionVersion
-  if (!canReadQualitySamples.value) return
-  const value = searchValue.value.trim()
-  if (!value) {
-    ElMessage.warning('请输入查询值')
-    return
-  }
-
-  if (searchLoading.value) return
-  invalidateArchiveSearch()
-  const current = searchVersion
-  const controller = new AbortController()
-  searchController = controller
-  searchLoading.value = true
-  try {
-    const response = await searchDataRelationArchives(searchType.value, value, 20, controller.signal)
-    if (current !== searchVersion) return
-    if (!Array.isArray(response.data) || !response.data.every(validArchive)) throw new Error('Invalid archive search results')
-    searchResults.value = response.data
-    searchCompleted.value = true
-    if (openSingle && searchResults.value.length === 1) {
-      void openArchive(searchResults.value[0])
-    }
-  }
-  catch (error) {
-    if (session !== sessionVersion) return
-    if (isSessionAccessDenied(error)) clearDeniedArchive()
-    else if (current === searchVersion) searchError.value = true
-  }
-  finally {
-    if (current === searchVersion) {
-      searchLoading.value = false
-      searchController = undefined
-    }
-  }
-}
-
 // 选中病案后只在身份卡未完整进入视口时补一次最小滚动，避免把页头与检索区整屏推走。
 function revealArchiveDetail() {
   const region = detailRegion.value
@@ -589,97 +440,6 @@ function revealArchiveDetail() {
   if (bounds.top >= margin && bounds.bottom <= window.innerHeight) return
   if (bounds.top >= margin && bounds.top <= window.innerHeight - Math.min(bounds.height, 160)) return
   window.scrollTo({ top: Math.max(0, window.scrollY + bounds.top - margin), behavior: 'auto' })
-}
-
-function reviewedDetail(data: ArchiveRelationDetail | undefined, row: ArchiveSearchResult): ArchiveRelationDetail {
-  const sameId = (id: unknown) => id === row.id || id === String(row.id)
-  if (!data || !sameId(data.archive?.id)
-    || (row.bah !== undefined && row.bah !== data.archive.bah)
-    || (row.sjh !== undefined && row.sjh !== data.archive.sjh)) {
-    throw new Error('Archive detail identity mismatch')
-  }
-  const master = data.archive.resolutionState === 'UNIQUE_MATCH' ? readEncounterIdentity(data.archive) : null
-  const matches = (sample: Record<string, unknown>) => master && sameId(sample.archiveId)
-    && sameReadEncounter(master, readEncounterIdentity(sample))
-  for (const rows of [data.statistics, data.boxes, data.scanSamples, data.patients]) {
-    if (!Array.isArray(rows) || rows.length > 50 || rows.some(sample =>
-      !sample || typeof sample !== 'object' || Array.isArray(sample)
-      || (sample.archiveId != null && !sameId(sample.archiveId))
-      || (sample.identityState === 'MATCH' && !matches(sample)))) {
-      throw new Error('Invalid archive sample')
-    }
-  }
-  if (data.patients.some(patient => patient.archiveId != null)) { throw new Error('Invalid patient candidate') }
-  const patients = data.patients.map(({ id, bah, sjh, relationMode }) => ({ id, bah, sjh, relationMode }))
-  let patientRelation = data.patientRelation
-  if (patientRelation?.patient) {
-    const patient = patientRelation.patient
-    const linked = patientRelation.state === 'LINKED' && patient.relationMode === 'ARCHIVE_ID'
-      && patient.archiveId === String(row.id)
-    if (!linked || patientRelation.identityState !== 'MATCH' || !matches(patient)) {
-      patientRelation = { ...patientRelation, state: linked ? 'LINKED' : 'CONFLICT', identityState: 'REVIEW_REQUIRED', patient: null }
-    }
-  }
-  // 兼容旧服务。未核实样本只保留编号和业务状态，避免从首行对比再次显示个人字段。
-  const reviewedSamples = (rows: Record<string, unknown>[]) => rows.map((sample) => {
-    if (sample.identityState === 'MATCH') { return sample }
-    const { id, archiveId, bah, sjh, relationMode, identityState, pages, boxNo, expectedBoxNo, status, btype, uploadFlag, migrationStatus, hasOss } = sample
-    return { id, archiveId, bah, sjh, relationMode, identityState, pages, boxNo, expectedBoxNo, status, btype, uploadFlag, migrationStatus, hasOss }
-  })
-  const comparisons = data.comparisons.filter(item => item.source !== 'mr_patient'
-    && (item.source !== 'mr_statistics' || ['BAH', 'SJH'].includes(item.field) || data.statistics[0]?.identityState === 'MATCH'))
-  return {
-    ...data,
-    patients,
-    patientRelation,
-    comparisons,
-    statistics: reviewedSamples(data.statistics),
-    boxes: reviewedSamples(data.boxes),
-    scanSamples: reviewedSamples(data.scanSamples),
-  }
-}
-
-async function openArchive(row: ArchiveSearchResult) {
-  const session = sessionVersion
-  if (!canReadQualitySamples.value) return
-  if (selectedArchive.value?.id === row.id && selectedArchive.value.bah === row.bah
-    && selectedArchive.value.sjh === row.sjh && (detailLoading.value || relationDetail.value)) {
-    return
-  }
-  invalidateArchiveDetail()
-  if (!validArchive(row)) {
-    detailError.value = true
-    return
-  }
-  const current = detailVersion
-  const controller = new AbortController()
-  detailController = controller
-  selectedArchive.value = row
-  detailLoading.value = true
-  activeTab.value = 'archive'
-  try {
-    const response = await getArchiveRelationDetail(row.id, controller.signal)
-    if (current !== detailVersion) return
-    relationDetail.value = reviewedDetail(response.data, row)
-  }
-  catch (error) {
-    if (session !== sessionVersion) return
-    if (isSessionAccessDenied(error)) clearDeniedArchive()
-    else if (current === detailVersion) detailError.value = true
-  }
-  finally {
-    if (current === detailVersion) {
-      detailLoading.value = false
-      detailController = undefined
-    }
-  }
-  if (current === detailVersion && archiveFocused.value) {
-    await nextTick()
-    if (current === detailVersion && archiveFocused.value) {
-      archiveHeading.value?.focus({ preventScroll: true })
-      revealArchiveDetail()
-    }
-  }
 }
 
 function motionEnabled() {
@@ -763,17 +523,17 @@ async function focusArchiveSection(requested: ArchiveTask) {
   const section = props.archiveOnly && requested === 'comparison' ? 'records' : requested
   if (props.archiveOnly) {
     if (!archiveFocused.value || (section === 'repairs' && !canRepair.value)) return
-    const current = detailVersion
+    const current = getDetailVersion()
     const changed = archiveTask.value !== section
     const switching = switchArchiveTask(section)
     await nextTick()
-    if (current !== detailVersion || archiveTask.value !== section || !archiveFocused.value) return
+    if (current !== getDetailVersion() || archiveTask.value !== section || !archiveFocused.value) return
     const target = detailRegion.value?.querySelector<HTMLElement>(`[data-archive-section="${section}"]`)
     if (!target) return
     target.focus({ preventScroll: true })
     // 等高度过渡完成后再定位，避免页面高度尚在变化时滚动目标被截断。
     await switching
-    if (current !== detailVersion || archiveTask.value !== section || !archiveFocused.value) return
+    if (current !== getDetailVersion() || archiveTask.value !== section || !archiveFocused.value) return
     revealArchiveSection(!changed)
     return
   }
@@ -785,10 +545,6 @@ async function focusArchiveSection(requested: ArchiveTask) {
   requestAnimationFrame(() => {
     if (target.isConnected) target.scrollIntoView?.({ block: 'start', behavior: 'auto' })
   })
-}
-
-function retryArchive() {
-  if (selectedArchive.value) void openArchive(selectedArchive.value)
 }
 
 async function runChecks() {
@@ -808,35 +564,6 @@ async function runChecks() {
   finally {
     if (current === sessionVersion) checking.value = false
   }
-}
-
-async function showRepairPreview(issue: DataQualityIssue) {
-  const session = sessionVersion
-  if (!canReadQualitySamples.value) return
-  const current = ++previewVersion
-  previewIssue.value = issue
-  previewVisible.value = true
-  previewLoading.value = true
-  previewError.value = false
-  repairPreview.value = null
-  try {
-    const response = await getDataQualityRepairPreview(issue.id)
-    if (current !== previewVersion) return
-    if (!response.data || response.data.issue.id !== issue.id) throw new Error('Preview identity mismatch')
-    repairPreview.value = response.data
-  }
-  catch (error) {
-    if (session !== sessionVersion) return
-    if (isSessionAccessDenied(error)) clearQualityEvidence()
-    else if (current === previewVersion) previewError.value = true
-  }
-  finally {
-    if (current === previewVersion) previewLoading.value = false
-  }
-}
-
-function retryPreview() {
-  if (previewIssue.value) void showRepairPreview(previewIssue.value)
 }
 
 async function locateIssueArchive(issue: DataQualityIssue) {
@@ -879,11 +606,10 @@ onMounted(() => {
 <template>
   <MrrPageShell compact class="relation-workbench">
     <MrrPageHeader
-      class="mrr-workspace-header"
       title="病案工作台"
       :description="archiveOnly ? '按病案号、上架号或主档 ID 查找病案，核对影像与关联记录。' : '关联检查、影像完整性观察与修复预览集中查看。'"
     >
-      <template v-if="canReadQualitySamples" #actions>
+      <template v-if="canReadQualitySamples" #workspace>
         <MrrWorkspaceSwitch workspace="relations" :current="archiveOnly ? '/archive-workbench' : '/data-relations'" />
       </template>
     </MrrPageHeader>
@@ -925,13 +651,15 @@ onMounted(() => {
       />
     </section>
 
-    <p v-if="!archiveOnly && latestRun" class="quality-snapshot-time">
-      规则检查 · {{ formatDateTime(latestRun.completedAt ?? latestRun.completed_at ?? latestRun.startedAt ?? latestRun.started_at) }}
+    <!-- 先占好时间行，异步结果到达时保持下方页签的位置。 -->
+    <p v-if="!archiveOnly" class="quality-snapshot-time">
+      <span>规则检查 · {{ snapshotTime }}</span>
       <span>覆盖率不含未知项，规则计数可能重复。</span>
     </p>
     <MrrSegmentedTabs v-if="!archiveOnly || canReadQualitySamples" v-model="activeTab" label="病案工作台视图" class="workbench-tabs" sticky :class="{ 'workbench-tabs--archive-only': archiveOnly }">
       <el-tab-pane v-if="!archiveOnly" label="关联覆盖" name="overview">
         <AppLoading v-if="overviewLoading && !overview" type="card" :cols="3" />
+        <AppError v-else-if="overviewFailed" message="关联概览加载失败" retry-text="重试关联概览" @retry="retryOverview" />
         <div v-else v-loading="overviewLoading" class="overview-stack">
           <section class="relation-grid" aria-label="各数据表关联覆盖率">
             <RelationCoverageCard v-for="relation in overview?.relations ?? []" :key="relation.tableName" :relation="relation" />
@@ -1446,21 +1174,24 @@ onMounted(() => {
                   刷新样本
                 </el-button>
               </template>
-              <MrrFilterBar embedded :focus-ring="false">
+              <MrrFilterBar embedded labelled :focus-ring="false">
                 <div class="mrr-filter-field">
-                  <el-select v-model="issueSeverity" aria-label="异常级别筛选">
+                  <label for="issue-filter-severity">异常级别</label>
+                  <el-select id="issue-filter-severity" v-model="issueSeverity" class="mrr-single-select" aria-label="异常级别筛选">
                     <el-option label="全部级别" value="ALL" />
                     <el-option label="严重" value="CRITICAL" />
                     <el-option label="警告" value="WARNING" />
                   </el-select>
                 </div>
                 <div class="mrr-filter-field mrr-filter-field--code">
-                  <el-select v-model="issueRule" aria-label="异常规则筛选" class="issue-rule-select" clearable placeholder="全部规则">
+                  <label for="issue-filter-rule">异常规则</label>
+                  <el-select id="issue-filter-rule" v-model="issueRule" aria-label="异常规则筛选" class="issue-rule-select mrr-single-select" clearable placeholder="全部规则">
                     <el-option v-for="rule in issueRules" :key="rule.code" :label="rule.name || rule.code" :value="rule.code" />
                   </el-select>
                 </div>
                 <div class="mrr-filter-field mrr-filter-field--keyword">
-                  <el-input v-model="issueKeyword" aria-label="异常关键字筛选" clearable placeholder="筛选规则、表、BAH 或 SJH" />
+                  <label for="issue-filter-keyword">异常关键字</label>
+                  <el-input id="issue-filter-keyword" v-model="issueKeyword" aria-label="异常关键字筛选" clearable placeholder="规则、表、病案号或上架号" />
                 </div>
                 <template #actions>
                   <MrrFilterActionButton action="reset" feedback="request" :disabled="!issueFiltersActive" aria-label="重置异常样本筛选" @click="resetIssueFilters" />
@@ -1568,12 +1299,6 @@ onMounted(() => {
 </template>
 
 <style scoped>
-@media (max-width: 600px) {
-  .relation-workbench .mrr-metric-grid--mobile-compact :deep(.mrr-metric-card:first-child .mrr-metric-card__label) {
-    max-width: 5em;
-  }
-}
-
 .quality-snapshot-time {
   display: flex;
   flex-wrap: wrap;
@@ -1581,6 +1306,11 @@ onMounted(() => {
   margin: 0;
   font-size: var(--mrr-font-size-xs);
   color: var(--mrr-muted-foreground);
+}
+
+.quality-snapshot-time > span:first-child {
+  min-width: min(100%, 18em);
+  font-variant-numeric: tabular-nums;
 }
 
 .relation-workbench {
@@ -2138,11 +1868,11 @@ p {
 .archive-standalone .archive-section-stage {
   gap: var(--mrr-space-3);
   scroll-margin-top: calc(var(--g-page-sticky-start, 0px) + var(--archive-section-bar-height) + var(--mrr-space-3));
-  transition: height var(--mrr-motion-move) var(--mrr-ease-out);
+  transition: height var(--mrr-motion-move) var(--mrr-ease-switch);
 }
 
 .archive-standalone .archive-section-stage > * {
-  animation: archive-section-enter var(--mrr-motion-move) var(--mrr-ease-out) backwards;
+  animation: archive-section-enter var(--mrr-motion-move) var(--mrr-ease-switch) backwards;
 }
 
 @keyframes archive-section-enter {

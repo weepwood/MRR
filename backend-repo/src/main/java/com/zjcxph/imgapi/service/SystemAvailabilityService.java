@@ -14,7 +14,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import jakarta.annotation.PreDestroy;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -44,6 +44,7 @@ public class SystemAvailabilityService {
 
     private final SystemAvailabilityRepository repository;
     private final JdbcTemplate jdbcTemplate;
+    private final TransactionOperations transactions;
     private final boolean enabled;
     private final Duration heartbeatTimeout;
     private final Duration requestTimeout;
@@ -74,6 +75,7 @@ public class SystemAvailabilityService {
     public SystemAvailabilityService(
             SystemAvailabilityRepository repository,
             JdbcTemplate jdbcTemplate,
+            TransactionOperations transactions,
             @Value("${app.status.enabled:true}") boolean enabled,
             @Value("${app.status.heartbeat-timeout-ms:120000}") long heartbeatTimeoutMs,
             @Value("${app.status.request-timeout-ms:3000}") long requestTimeoutMs,
@@ -83,6 +85,7 @@ public class SystemAvailabilityService {
     ) {
         this.repository = repository;
         this.jdbcTemplate = jdbcTemplate;
+        this.transactions = transactions;
         this.enabled = enabled;
         this.heartbeatTimeout = Duration.ofMillis(Math.max(1_000L, heartbeatTimeoutMs));
         this.requestTimeout = Duration.ofMillis(Math.max(500L, requestTimeoutMs));
@@ -100,7 +103,6 @@ public class SystemAvailabilityService {
     }
 
     @EventListener(ApplicationReadyEvent.class)
-    @Transactional
     public synchronized void initialize() {
         if (!enabled) {
             logger.info("System availability history is disabled");
@@ -111,7 +113,7 @@ public class SystemAvailabilityService {
             runHeartbeatCycle();
             logger.info("System availability history initialized");
         } catch (Exception exception) {
-            logger.warn("Unable to initialize system availability history: {}", exception.getMessage());
+            logger.warn("Unable to initialize system availability history: {}", exception.getClass().getSimpleName());
         }
     }
 
@@ -119,7 +121,6 @@ public class SystemAvailabilityService {
             fixedDelayString = "${app.status.check-interval-ms:60000}",
             initialDelayString = "${app.status.initial-delay-ms:60000}"
     )
-    @Transactional
     public synchronized void heartbeat() {
         if (!enabled) {
             return;
@@ -129,7 +130,7 @@ public class SystemAvailabilityService {
             runHeartbeatCycle();
         } catch (Exception exception) {
             // 数据库不可用时无法即时写入 DOWN；恢复后会根据最后心跳缺口补录停机区间。
-            logger.warn("Unable to persist system availability heartbeat: {}", exception.getMessage());
+            logger.warn("Unable to persist system availability heartbeat: {}", exception.getClass().getSimpleName());
         }
     }
 
@@ -287,9 +288,13 @@ public class SystemAvailabilityService {
     }
 
     private void runHeartbeatCycle() {
+        // 探测期间不持有写事务。补录和本次状态任一步失败，整次回滚后再由调用方记录告警。
+        HealthResult health = checkCurrentStatus();
         Instant now = Instant.now();
-        reconcileHeartbeatGap(now);
-        recordCurrentStatus(now, checkCurrentStatus());
+        transactions.executeWithoutResult(ignored -> {
+            reconcileHeartbeatGap(now);
+            recordCurrentStatus(now, health);
+        });
     }
 
     private void reconcileHeartbeatGap(Instant now) {

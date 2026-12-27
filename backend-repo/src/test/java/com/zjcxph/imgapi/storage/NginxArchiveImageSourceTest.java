@@ -143,6 +143,52 @@ class NginxArchiveImageSourceTest {
     }
 
     @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void completeHeadPreservesLengthAndRejectedBodyCannotMaskItsStatus() throws Exception {
+        var image = image();
+        when(imageUrlService.buildImageUrl(image)).thenReturn(IMAGE_URL);
+        HttpResponse<Void> head = mock(HttpResponse.class);
+        when(head.statusCode()).thenReturn(200);
+        when(head.headers()).thenReturn(java.net.http.HttpHeaders.of(
+                java.util.Map.of("Content-Length", List.of("321")), (key, value) -> true));
+        HttpResponse<java.io.InputStream> partial = mock(HttpResponse.class);
+        when(partial.statusCode()).thenReturn(206);
+        var input = mock(java.io.InputStream.class);
+        var failure = new java.io.IOException("synthetic close");
+        org.mockito.Mockito.doThrow(failure).when(input).close();
+        when(partial.body()).thenReturn(input);
+        doReturn(head, partial, head).when(client).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+        var source = new NginxArchiveImageSource(imageUrlService, imageProperties(), new ArchiveImageSourceProperties(), client);
+        assertThat(source.size(image)).isEqualTo(321L);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> source.open(image))
+                .isInstanceOfSatisfying(SourceHttpStatusException.class, error -> {
+                    assertThat(error.statusCode()).isEqualTo(206);
+                    assertThat(error.getSuppressed()).containsExactly(failure);
+                });
+        verify(input).close();
+        assertThat(source.size(image)).isEqualTo(321L);
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void rangeHeadersOnAnApparentlySuccessfulResponseCannotSupplyAFullImage() throws Exception {
+        PathDO image = image();
+        when(imageUrlService.buildImageUrl(image)).thenReturn(IMAGE_URL);
+        HttpResponse<java.io.InputStream> response = mock(HttpResponse.class);
+        when(response.statusCode()).thenReturn(200);
+        when(response.headers()).thenReturn(java.net.http.HttpHeaders.of(java.util.Map.of(
+                "Content-Range", List.of("bytes 0-1/20"), "Content-Length", List.of("2")), (k, v) -> true));
+        var input = mock(java.io.InputStream.class);
+        when(response.body()).thenReturn(input);
+        doReturn(response).when(client).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+        var source = new NginxArchiveImageSource(imageUrlService, imageProperties(), new ArchiveImageSourceProperties(), client);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertThat(source.size(image)).isEqualTo(-1L),
+                () -> org.assertj.core.api.Assertions.assertThatThrownBy(() -> source.open(image)).isInstanceOf(java.io.IOException.class),
+                () -> verify(input).close());
+    }
+
+    @Test
     @SuppressWarnings({"unchecked","rawtypes"})
     void rejectsUnrequestedPartialResponse() throws Exception {
         PathDO image=image();

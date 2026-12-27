@@ -8,7 +8,7 @@ import type { MrrTableAction } from '@/components/MrrTableActions/types'
 /* eslint-disable vue/singleline-html-element-content-newline */
 import { useMediaQuery } from '@vueuse/core'
 import { RefreshCw as Refresh } from 'lucide-vue-next'
-import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onDeactivated, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   getSystemErrorDetail,
@@ -28,6 +28,7 @@ import MrrMetricCard from '@/components/MrrMetricCard/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
+import { useTableDetailFocus } from '@/components/MrrTableActions/useTableDetailFocus'
 import { useCrudList } from '@/composables/useCrudList'
 import { useInitialTableLayout } from '@/composables/useInitialTableLayout'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
@@ -66,28 +67,9 @@ const canReadErrors = computed(() => userStore.isSessionVerified && checkSession
   userStore.permissions,
   'system:error:read',
 ))
+const detailFocus = useTableDetailFocus(detailVisible, () => canReadErrors.value && route.path === '/runtime-errors')
 let detailGeneration = 0
 let detailController: AbortController | undefined
-let detailReturnId: string | undefined
-let detailReturnTrigger: Element | null = null
-
-async function restoreDetailFocus() {
-  const id = detailReturnId
-  const original = detailReturnTrigger
-  detailReturnId = undefined
-  detailReturnTrigger = null
-  await nextTick()
-  const revision = detailGeneration
-  // Run after Element Plus has released the native focus trap.
-  await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
-  // Only fall back when the original action was replaced by a responsive layout.
-  if (!id || original?.isConnected || revision !== detailGeneration || detailVisible.value || !canReadErrors.value || route.path !== '/runtime-errors') { return }
-  const active = document.activeElement
-  if (active && active !== document.body && active !== document.documentElement && !active.closest('.el-dialog')) { return }
-  const row = [...document.querySelectorAll<HTMLElement>('.runtime-errors-page [data-error-action-id]')].find(el => el.dataset.errorActionId === id)
-  row?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus()
-}
-
 const current = ref<SystemErrorEvent | null>(null)
 const lastRefreshedAt = ref<Date | null>(null)
 
@@ -302,8 +284,7 @@ function closeDetail() {
 
 watch(detailVisible, (visible) => { if (!visible) { clearDetail() } }, { flush: 'sync' })
 watch([() => userStore.token, canReadErrors, () => route.path], () => {
-  detailReturnId = undefined
-  detailReturnTrigger = null
+  detailFocus.clear()
   closeDetail()
 }, { flush: 'sync' })
 onDeactivated(() => {
@@ -318,10 +299,6 @@ onBeforeUnmount(() => {
 
 async function openDetail(row: SystemErrorEvent) {
   if (!canReadErrors.value || route.path !== '/runtime-errors') { return }
-  if (!detailVisible.value) {
-    detailReturnId = String(row.id)
-    detailReturnTrigger = document.activeElement
-  }
   clearDetail()
   const generation = detailGeneration
   const controller = new AbortController()
@@ -541,7 +518,7 @@ function levelTone(level: string) {
         </el-table-column>
         <el-table-column label="操作" :width="detailActionColumnWidth" fixed="right" align="center">
           <template #default="{ row }">
-            <MrrTableActions :data-error-action-id="String(row.id)" :actions="detailActions" :max-inline="detailMaxInlineActions" @select="openDetail(row as SystemErrorEvent)" />
+            <MrrTableActions :key="row.id" :actions="detailActions" :max-inline="detailMaxInlineActions" @select="openDetail(row as SystemErrorEvent)" />
           </template>
         </el-table-column>
       </el-table>
@@ -551,7 +528,7 @@ function levelTone(level: string) {
       </template>
     </MrrDataTablePanel>
 
-    <MrrDialog v-model="detailVisible" align-center title="运行错误详情" sizing="detail" width="880px" :destroy-on-close="false" :footer="false" @closed="restoreDetailFocus">
+    <MrrDialog v-model="detailVisible" align-center title="运行错误详情" sizing="detail" width="880px" :destroy-on-close="false" :footer="false" @closed="detailFocus.restore">
       <div v-if="current && canReadAccessLogs && current?.requestId" class="detail-links">
         <el-button size="small" @click="openAccessLog(current?.requestId)">
           查看访问记录

@@ -129,7 +129,7 @@ function toggleRecordNumber() {
 
 .field-label--switchable:hover,
 .field-label--switchable:focus-visible {
-  color: var(--el-color-primary);
+  color: var(--mrr-tone-primary-ink);
 }
 
 .field-label--switchable:focus-visible {
@@ -139,7 +139,7 @@ function toggleRecordNumber() {
 
 .field-switch-icon {
   transform-origin: center;
-  transition: transform var(--mrr-motion-move) var(--mrr-ease-out);
+  transition: transform var(--mrr-motion-move) var(--mrr-ease-switch);
 }
 
 .field-switch-icon.is-switched {
@@ -172,6 +172,7 @@ function toggleRecordNumber() {
 .patient-field--record-number .field-value {
   font-family: var(--mrr-font-mono);
   font-variant-numeric: tabular-nums;
+  animation-timing-function: var(--mrr-ease-switch);
 }
 
 .patient-field--admission-time .field-value {

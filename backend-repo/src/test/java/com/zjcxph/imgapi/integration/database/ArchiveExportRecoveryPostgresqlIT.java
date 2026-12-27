@@ -1,6 +1,9 @@
 package com.zjcxph.imgapi.integration.database;
 
+import com.zjcxph.imgapi.common.AuthSession;
 import com.zjcxph.imgapi.config.ArchiveExportProperties;
+import com.zjcxph.imgapi.dto.req.ArchiveExportJobRequest;
+import com.zjcxph.imgapi.dto.resp.ArchiveExportSummary;
 import com.zjcxph.imgapi.entity.ArchiveExportJob;
 import com.zjcxph.imgapi.entity.PathDO;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
@@ -347,6 +350,109 @@ class ArchiveExportRecoveryPostgresqlIT extends PostgresqlIntegrationTestSupport
             assertThat(output).doesNotExist();
         }
         clearDisposableJobs();
+    }
+
+    @Test
+    void skippedRegistrationCannotAcknowledgeOrSubmitANonexistentJob() throws Exception {
+        var executor = new OneSlotExecutor();
+        var exporter = exporter();
+        when(exporter.summarizeArchive("1234", "")).thenReturn(new ArchiveExportSummary(1, 1));
+        var service = service(repository, exporter, executor);
+        var actor = new AuthSession();
+        actor.setId(1L);
+        actor.setUsername("synthetic-export-owner");
+        actor.setPermissions(List.of("record:read", "record:download"));
+        var request = new ArchiveExportJobRequest();
+        request.setFormat("ZIP");
+        request.setBah("1234");
+        request.setIdempotencyKey("retry-registration");
+
+        skipExportWrite("INSERT", "true");
+        assertThatThrownBy(() -> service.create(actor, request))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        assertThat(executor.tasks).isEmpty();
+        assertThat(repository.findRecoveryUpperBound()).isEmpty();
+
+        jdbc.execute("DROP TRIGGER skip_export ON app.archive_export_job");
+        var accepted = service.create(actor, request);
+        assertThat(service.create(actor, request).id()).isEqualTo(accepted.id());
+        assertThat(executor.tasks).hasSize(1);
+        executor.tasks.removeFirst().run();
+        assertThat(service.get(actor, accepted.id()).status()).isEqualTo("SUCCESS");
+        verify(exporter, times(1)).writeBatchZip(any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"plan", "file", "publish"})
+    void missedWriteWithoutCancellationMustFailTheExport(String phase) throws Exception {
+        var executor = new OneSlotExecutor();
+        var exporter = exporter();
+        var service = service(repository, exporter, executor);
+        service.recoverJobsAfterRestart();
+        insert(1);
+        agePending();
+        String condition = switch (phase) {
+            case "plan" -> "OLD.status='PROCESSING' AND NEW.source_summary IS DISTINCT FROM OLD.source_summary";
+            case "file" -> "OLD.file_path IS NULL AND NEW.file_path IS NOT NULL";
+            case "publish" -> "NEW.status='SUCCESS'";
+            default -> throw new AssertionError(phase);
+        };
+        skipExportWrite("UPDATE", condition);
+
+        service.reconcilePendingJobs();
+        executor.tasks.removeFirst().run();
+        ArchiveExportJob row = repository.findById(id(1)).orElseThrow();
+        assertThat(row.getStatus()).isEqualTo("FAILED");
+        assertThat(row.getCancelRequested()).isFalse();
+        assertThat(row.getCompletedAt()).isNotNull();
+        assertThat(row.getOutputBytes()).isZero();
+        assertThat(directory).isEmptyDirectory();
+        verify(exporter, times("publish".equals(phase) ? 1 : 0)).writeBatchZip(any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"failure", "cancel", "failure-after-cancel"})
+    void missedTerminalWriteKeepsExitEvidenceUntilSettlementIsConfirmed(String phase) throws Exception {
+        boolean cancel = !"failure".equals(phase);
+        var executor = new OneSlotExecutor();
+        var exporter = exporter();
+        var observed = spy(repository);
+        var service = service(observed, exporter, executor);
+        service.recoverJobsAfterRestart();
+        insert(1);
+        agePending();
+        doAnswer(invocation -> {
+            invocation.<OutputStream>getArgument(1).write(1);
+            if (cancel) repository.requestCancel(id(1));
+            if ("cancel".equals(phase)) throw new com.zjcxph.imgapi.exception.ArchiveExportCancelledException();
+            throw new java.io.IOException("synthetic failure");
+        }).when(exporter).writeBatchZip(any(), any(), any());
+        skipExportWrite("UPDATE", "NEW.status IN ('FAILED','CANCELLED')");
+        service.reconcilePendingJobs();
+        executor.tasks.removeFirst().run();
+        Path partial = Path.of(repository.findById(id(1)).orElseThrow().getFilePath());
+
+        // 第一次补偿也未命中。每轮只尝试一次，未确认前不清文件，也不能重新输出。
+        service.reconcilePendingJobs();
+        verify(observed, times(1)).settleExitedClaim(eq(id(1)), any());
+        assertThat(repository.findById(id(1)).orElseThrow().getStatus()).isEqualTo("PROCESSING");
+        assertThat(partial).exists();
+        jdbc.execute("DROP TRIGGER skip_export ON app.archive_export_job");
+        service.reconcilePendingJobs();
+        var settled = repository.findById(id(1)).orElseThrow();
+        assertThat(settled.getStatus()).isEqualTo(cancel ? "CANCELLED" : "FAILED");
+        assertThat(settled.getCompletedAt()).isNotNull();
+        service.reconcilePendingJobs();
+        verify(observed, times(2)).settleExitedClaim(eq(id(1)), any());
+        assertThat(partial).doesNotExist();
+        assertThat(executor.tasks).isEmpty();
+        verify(exporter, times(1)).writeBatchZip(any(), any(), any());
+    }
+
+    private void skipExportWrite(String operation, String condition) {
+        jdbc.execute("CREATE FUNCTION pg_temp.skip_export() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$");
+        jdbc.execute("CREATE TRIGGER skip_export BEFORE " + operation + " ON app.archive_export_job"
+                + " FOR EACH ROW WHEN (" + condition + ") EXECUTE FUNCTION pg_temp.skip_export()");
     }
 
     private void agePending() {

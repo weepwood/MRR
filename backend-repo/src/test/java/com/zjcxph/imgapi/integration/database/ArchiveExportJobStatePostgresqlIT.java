@@ -83,6 +83,41 @@ class ArchiveExportJobStatePostgresqlIT extends PostgresqlIntegrationTestSupport
         verifyNoInteractions(exporter);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"ZIP", "PDF"})
+    void shortSourceCannotPublishProgressOrAFileEvenWhenItIsDecodable(String format) throws Exception {
+        var repository = new ArchiveExportJobRepository(jdbc);
+        String id = insert(repository);
+        jdbc.update("UPDATE app.archive_export_job SET format=? WHERE id=CAST(? AS UUID)", format, id);
+        var image = new java.io.ByteArrayOutputStream();
+        assertThat(javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(
+                2, 2, java.awt.image.BufferedImage.TYPE_INT_RGB), "png", image)).isTrue();
+        var scan = new com.zjcxph.imgapi.entity.Scan();
+        scan.setId(1);
+        scan.setArchiveId(1L);
+        scan.setBah("00789508");
+        scan.setSjh("");
+        scan.setUploadFlag(1);
+        scan.setFolder("synthetic");
+        scan.setFilename("sample.png");
+        scan.setFileSize(image.size() + 1L);
+        var scans = mock(com.zjcxph.imgapi.service.ScanService.class);
+        when(scans.findActiveByIds(List.of(1))).thenReturn(List.of(scan));
+        var storage = mock(com.zjcxph.imgapi.storage.ImageStorage.class);
+        when(storage.open(any(PathDO.class))).thenReturn(new java.io.ByteArrayInputStream(image.toByteArray()));
+        var exporter = new com.zjcxph.imgapi.service.impl.ArchiveExportServiceImpl(scans, storage);
+        ReflectionTestUtils.invokeMethod(service(repository, exporter), "runJob", id);
+
+        verify(storage).open(any(PathDO.class));
+        var failed = repository.findById(id).orElseThrow();
+        assertThat(failed.getStatus()).isEqualTo("FAILED");
+        assertThat(failed.getProcessedCount()).isZero();
+        assertThat(failed.getFailedCount()).isOne();
+        assertThat(failed.getOutputBytes()).isZero();
+        assertThat(failed.getSha256()).isNull();
+        assertThat(Path.of(failed.getFilePath())).doesNotExist();
+    }
+
     @Test
     void cancellationAtEndOfWritingCannotPublishASuccessfulFile() throws Exception {
         ArchiveExportJobRepository repository = new ArchiveExportJobRepository(jdbc);
@@ -243,6 +278,52 @@ class ArchiveExportJobStatePostgresqlIT extends PostgresqlIntegrationTestSupport
         ArchiveExportJob job = repository.findById(id).orElseThrow();
         assertThat(job.getStatus()).isEqualTo("FAILED");
         assertThat(job.getErrorMessage()).isEqualTo("病案导出失败，请使用任务编号联系管理员");
+    }
+
+    @Test
+    void dailyCleanupUsesRegisteredExpiryAndProtectsDownloads() throws Exception {
+        var repository = new ArchiveExportJobRepository(jdbc);
+        var properties = new ArchiveExportProperties();
+        properties.setTempDirectory(directory.toString());
+        var files = new ArchiveExportTempFileManager(properties);
+        files.initialize();
+        var exports = new ArchiveExportJobService(mock(ArchiveExportService.class), repository, files,
+                properties, Runnable::run, com.zjcxph.imgapi.support.ArchiveExportAccessFixtures.allow());
+        var cleaner = new com.zjcxph.imgapi.scheduler.TempZipCleaner(exports);
+        Path root = directory.toRealPath();
+        Path pending = Files.writeString(root.resolve("pending.zip"), "pending");
+        Path active = Files.writeString(root.resolve("active.zip"), "active");
+        Path expired = Files.writeString(root.resolve("expired.zip"), "expired");
+        Path unknown = Files.writeString(root.resolve("unknown.zip"), "unknown");
+        Path legacy = Files.writeString(root.resolve("legacy.temp"), "legacy");
+        for (Path file : List.of(unknown, legacy, pending)) {
+            Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.from(
+                    java.time.Instant.now().minus(2, java.time.temporal.ChronoUnit.DAYS)));
+        }
+        String pendingId = insert(repository);
+        String activeId = insert(repository);
+        String expiredId = insert(repository);
+        String prepare = """
+                UPDATE app.archive_export_job SET status='SUCCESS', file_path=?,
+                    expires_at=CURRENT_TIMESTAMP + ? * INTERVAL '1 hour' WHERE id=CAST(? AS UUID)
+                """;
+        jdbc.update(prepare, pending.toString(), 1, pendingId);
+        jdbc.update(prepare, active.toString(), -1, activeId);
+        jdbc.update(prepare, expired.toString(), -1, expiredId);
+        try (var lease = files.openDownload(active.toString(), 1L)) {
+            cleaner.cleanUpTempZips();
+            assertThat(expired).doesNotExist();
+            assertThat(repository.findById(expiredId).orElseThrow().getStatus()).isEqualTo("EXPIRED");
+            assertThat(repository.findById(expiredId).orElseThrow().getFilePath()).isNull();
+            assertThat(active).exists();
+            assertThat(repository.findById(activeId).orElseThrow().getStatus()).isEqualTo("SUCCESS");
+            assertThat(lease.read(new byte[6], 0, 6)).isEqualTo(6);
+        }
+        exports.cleanupExpiredFiles();
+        assertThat(active).doesNotExist();
+        assertThat(repository.findById(activeId).orElseThrow().getStatus()).isEqualTo("EXPIRED");
+        assertThat(repository.findById(pendingId).orElseThrow().getStatus()).isEqualTo("SUCCESS");
+        for (Path safe : List.of(pending, unknown, legacy)) assertThat(safe).exists();
     }
 
     @Test

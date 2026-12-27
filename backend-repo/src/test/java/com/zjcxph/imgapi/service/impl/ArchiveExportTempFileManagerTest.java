@@ -61,6 +61,18 @@ class ArchiveExportTempFileManagerTest {
     }
 
     @Test
+    void unsupportedOutputCannotConsumeAReservationAndCaseIsNormalized() throws Exception {
+        var manager = new ArchiveExportTempFileManager(properties(10, 10));
+        manager.initialize();
+        for (String invalid : new String[]{null, " ", "temp"}) {
+            assertThatThrownBy(() -> manager.reserve("job-0001", 5, invalid)).isInstanceOf(java.io.IOException.class);
+        }
+        try (var valid = manager.reserve("job-0001", 5, " ZIP ")) {
+            assertThat(valid.path().getFileName().toString()).isEqualTo("job-0001.zip");
+        }
+    }
+
+    @Test
     void cleanupCannotDeleteTheManagedRootOrAnOutsideFile() throws Exception {
         ArchiveExportProperties properties = properties(20, 10);
         properties.setTempDirectory(tempDir.resolve("managed").toString());
@@ -72,6 +84,23 @@ class ArchiveExportTempFileManagerTest {
         assertThat(manager.deleteManagedFile(properties.getTempDirectory())).isFalse();
         assertThat(outside).exists();
         assertThat(Path.of(properties.getTempDirectory())).isDirectory();
+    }
+
+    @Test
+    void cleanupIgnoresDirectoriesAndFilesThatAreNotExportArtifacts() throws Exception {
+        var manager = new ArchiveExportTempFileManager(properties(100, 10));
+        manager.initialize();
+        Path folder = Files.createDirectory(tempDir.toRealPath().resolve("synthetic.zip"));
+        Path unrelated = Files.writeString(tempDir.toRealPath().resolve("synthetic.temp"), "other");
+        Path pdf = Files.writeString(tempDir.toRealPath().resolve("synthetic.pdf"), "pdf");
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertThat(manager.deleteManagedFile(folder.toString())).isFalse(),
+                () -> assertThat(folder).isDirectory(),
+                () -> assertThat(manager.deleteManagedFile(unrelated.toString())).isFalse(),
+                () -> assertThat(unrelated).hasContent("other"),
+                () -> assertThat(manager.deleteManagedFile(pdf.toString())).isTrue(),
+                () -> assertThat(pdf).doesNotExist(),
+                () -> assertThat(manager.deleteManagedFile(pdf.toString())).isTrue());
     }
 
     @Test

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { settleGeometry } from './helpers/settled-geometry'
 
 const overviewUrl = '**/api/v1/operations/overview'
 const snapshotTime = '2026-11-02T01:00:00Z'
@@ -425,6 +426,61 @@ test('持久运行历史展示相邻采样变化、缺口及七天范围', async
   await page.screenshot({ path: test.info().outputPath('operations-history.png'), fullPage: true })
 })
 
+test('孤立历史采样保留实际值，容量缺测给出明确说明，刷新不丢焦点', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  let reads = 0
+  await page.route('**/api/v1/operations/history?*', (route) => {
+    reads++
+    expect(route.request().method()).toBe('GET')
+    return route.fulfill({ json: { code: 200, data: {
+      enabled: true,
+      hours: 24,
+      bucketSeconds: 300,
+      from: '2026-11-01T00:00:00Z',
+      to: '2026-11-02T00:00:00Z',
+      samples: [{
+        sampledAt: '2026-11-01T12:10:00Z',
+        readinessCheckedAt: '2026-11-01T12:09:55Z',
+        mode: 'READ_WRITE',
+        criticalFailures: 0,
+        heapUsedBytes: 134217728,
+        heapMaxBytes: 536870912,
+        scanTotalBytes: null,
+        storageOpenNodes: null,
+        storageWaiting: 0,
+      }],
+    } } })
+  })
+  await page.goto('/operations-center')
+  const panel = page.getByRole('region', { name: '运行历史排查区' })
+  const open = page.locator('.investigation-grid').getByRole('button', { name: /运行历史/ })
+  const checkTitle = async () => {
+    await open.press('Enter')
+    await expect(panel).toBeFocused()
+    await settleGeometry(panel)
+    const title = panel.getByRole('heading', { name: '运行历史与容量趋势' })
+    await expect(title).toBeInViewport()
+    await expect.poll(() => title.evaluate((el) => {
+      const tabs = document.querySelector('.diagnostics-tabs > .el-tabs__header')!
+      return el.getBoundingClientRect().top - tabs.getBoundingClientRect().bottom
+    })).toBeGreaterThanOrEqual(0)
+  }
+  await checkTitle()
+  await expect(panel.getByText(/已取得 1 \/ 289/)).toBeVisible()
+  await expect(panel.getByText('当前范围未采集到容量数据')).toBeVisible()
+  const refresh = panel.getByRole('button', { name: '刷新历史' })
+  await refresh.press('Enter')
+  await expect.poll(() => reads).toBe(2)
+  await expect(panel.getByText('当前范围未采集到容量数据')).toBeVisible()
+  await expect(refresh).toBeFocused()
+  await page.setViewportSize({ width: 350, height: 844 })
+  await checkTitle()
+  await expect(panel.getByText('当前范围未采集到容量数据')).toBeVisible()
+  expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  expect(reads).toBe(2)
+})
+
 test('历史未启用时不展示伪造的零值图表', async ({ page }) => {
   await page.route('**/api/v1/operations/history?*', route => route.fulfill({ json: { code: 200, data: {
     enabled: false,
@@ -595,7 +651,8 @@ test('运维文本骨架保留占位，失败重试与真实空态分离', async
   release()
   const error = panel.getByRole('alert').filter({ hasText: '历史采样读取失败' })
   await expect(error).toBeVisible()
-  await error.getByRole('button', { name: '重试' }).click()
+  await error.getByRole('button', { name: '重试' }).press('Enter')
+  await expect(panel.getByRole('button', { name: '刷新历史' })).toBeFocused()
   await expect(panel.getByRole('status').filter({ hasText: '持久历史采集尚未启用' })).toBeVisible()
   await expect(error).toHaveCount(0)
   expect(reads).toBe(2)
@@ -879,3 +936,33 @@ for (const [tab, endpoint] of [['tasks', 'exports'], ['audit', 'operation-audit'
     await expect(page.getByText(/读取失败，请重新核对权限并刷新/)).toHaveCount(0)
   })
 }
+
+test('窄屏网络节点的历史入口不被诊断卡片裁切', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.goto('/operations-center')
+  const history = page.locator('.network-node-tags').getByRole('button', { name: /历史事件/ })
+  await expect(history.first()).toBeVisible()
+  for (const width of [320, 350, 390, 760, 1100]) {
+    await page.setViewportSize({ width, height: 844 })
+    await expect.poll(() => history.evaluateAll(nodes => nodes.length > 0 && nodes.every((button) => {
+      const card = button.closest('.el-card__body')!
+      const row = button.closest('.issue-row')!.getBoundingClientRect()
+      const rect = button.getBoundingClientRect()
+      return card.scrollWidth <= card.clientWidth + 1 && rect.left >= row.left - 1 && rect.right <= row.right + 1
+    }))).toBe(true)
+  }
+})
+
+test('任务状态筛选保留可见名称与选中值', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/operations-center?tab=tasks')
+  const status = page.getByRole('combobox', { name: '任务状态', exact: true })
+  await expect(status).toHaveAccessibleName('任务状态')
+  const selector = page.locator('.export-status-filter')
+  await selector.click()
+  await page.getByRole('option', { name: '已完成', exact: true }).click()
+  await expect(selector.getByText('任务状态', { exact: true })).toBeVisible()
+  await expect(selector).toContainText('已完成')
+  await expect(status).toHaveAccessibleName('任务状态')
+})

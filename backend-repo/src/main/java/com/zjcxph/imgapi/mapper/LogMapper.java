@@ -71,13 +71,13 @@ public interface LogMapper {
     @Options(timeout=3, useCache=false, flushCache=Options.FlushCachePolicy.TRUE)
     List<java.util.Map<String,Object>> reconcileAuditBatch(@Param("rows") List<Log> rows);
 
-    @Select("SELECT " + BASE_COLUMNS + " FROM access_log ORDER BY access_time DESC LIMIT #{limit} OFFSET #{offset}")
+    @Select("SELECT " + BASE_COLUMNS + " FROM access_log ORDER BY access_time DESC, id DESC LIMIT #{limit} OFFSET #{offset}")
     List<Log> findAll(@Param("limit") int limit, @Param("offset") int offset);
 
-    @Select("SELECT " + BASE_COLUMNS + " FROM access_log WHERE client_ip = #{clientIp} ORDER BY access_time DESC LIMIT #{limit} OFFSET #{offset}")
+    @Select("SELECT " + BASE_COLUMNS + " FROM access_log WHERE client_ip = #{clientIp} ORDER BY access_time DESC, id DESC LIMIT #{limit} OFFSET #{offset}")
     List<Log> findByClientIp(@Param("clientIp") String clientIp, @Param("limit") int limit, @Param("offset") int offset);
 
-    @Select("SELECT " + BASE_COLUMNS + " FROM access_log WHERE request_uri = #{requestUri} ORDER BY access_time DESC LIMIT #{limit} OFFSET #{offset}")
+    @Select("SELECT " + BASE_COLUMNS + " FROM access_log WHERE request_uri = #{requestUri} ORDER BY access_time DESC, id DESC LIMIT #{limit} OFFSET #{offset}")
     List<Log> findByRequestUri(@Param("requestUri") String requestUri, @Param("limit") int limit, @Param("offset") int offset);
 
     // A legacy detail link carries only the ID. Never pick an arbitrary partition on collision.

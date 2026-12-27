@@ -1,28 +1,33 @@
 <script setup lang="ts">
+import type { TableInstance } from 'element-plus'
 import type { StatisticsRecord } from '@/api/types'
 import { ElMessage } from 'element-plus'
 import {
   Download,
 } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   exportStatisticsCsv,
   getStatisticsList,
   getTypeStatistics,
 } from '@/api/modules/statistics'
+import { requirePageResult } from '@/api/page-result'
 import AppEmpty from '@/components/AppEmpty/index.vue'
+import { focusRetryResult } from '@/components/AppError/focus'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
+import TablePagination from '@/components/MrrDataTablePanel/TablePagination.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
+import MrrFilterDateRange from '@/components/MrrFilterBar/FilterDateRange.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrWorkspaceSwitch from '@/components/MrrWorkspaceSwitch/index.vue'
+import { useLatestQuery } from '@/composables/useLatestQuery'
 import { useListFilterCache } from '@/composables/useListFilterCache'
 import { compareArchiveTypeLabels } from '@/constants/archive-types'
 import { useUserStore } from '@/store/modules/user'
-import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 import useAuth from '@/utils/composables/useAuth'
 import { downloadBlob } from '@/utils/file-download'
 import { pageRowOffset, tableSequenceColumn } from '@/utils/table-sequence'
@@ -34,7 +39,6 @@ const { auth } = useAuth()
 const pageSessionEpoch = userStore.sessionEpoch
 const canRead = computed(() => userStore.sessionEpoch === pageSessionEpoch && userStore.isSessionVerified && auth('statistics:read'))
 let disposed = false
-let typeRequest: AbortController | undefined
 let exportRequestId = 0
 function isCurrentPage() { return !disposed && canRead.value }
 
@@ -53,8 +57,14 @@ interface StatisticsFilterParams {
   endDate?: string
 }
 
-const listLoading = ref(false)
+const typesQuery = useLatestQuery(isCurrentPage)
+const listQuery = useLatestQuery(isCurrentPage)
+const listLoading = listQuery.loading
 const listError = ref('')
+const listPanel = ref<InstanceType<typeof MrrDataTablePanel>>()
+const listTable = ref<TableInstance>()
+const listFailure = ref<InstanceType<typeof AppError>>()
+const typeFailure = ref<InstanceType<typeof AppError>>()
 const exportLoading = ref(false)
 const typesFailed = ref(false)
 const archiveTypes = ref<string[]>([])
@@ -71,7 +81,8 @@ const pageSize = ref(100)
 const listSearchKeyword = ref('')
 const listSearchType = ref('')
 const listSearchDateRange = ref<string[] | null>([])
-const tableSort = ref({ prop: 'date', order: 'descending' })
+interface ListSort { prop: string, order: 'ascending' | 'descending' }
+const tableSort = ref<ListSort>({ prop: 'date', order: 'descending' })
 
 // KeepAlive 瘦身：本页不再缓存组件实例（routes meta.cache: false），只保存筛选状态。
 // setup 阶段读回上次的明细筛选（关键词/类型/日期范围/每页条数/排序），
@@ -81,7 +92,8 @@ interface StatisticsFilterSnapshot {
   type: string
   dateRange: string[] | null
   pageSize: number
-  sort: { prop: string, order: string }
+  sort: ListSort
+  submitted: StatisticsFilterParams
 }
 const filterCache = useListFilterCache<StatisticsFilterSnapshot>('statistics')
 const cachedFilters = canRead.value ? filterCache.restore() : undefined
@@ -96,7 +108,10 @@ if (cachedFilters) {
     tableSort.value = { ...cachedFilters.sort }
   }
 }
-watch([listSearchKeyword, listSearchType, listSearchDateRange, pageSize, tableSort], () => {
+// 同一个内存快照分别记住输入内容和查询条件，返回页面不能自动提交草稿。
+const submittedFilters = ref<StatisticsFilterParams>(cachedFilters?.submitted ?? {})
+const draftChanged = computed(() => JSON.stringify(buildStatisticsFilters()) !== JSON.stringify(submittedFilters.value))
+watch([listSearchKeyword, listSearchType, listSearchDateRange, pageSize, tableSort, submittedFilters], () => {
   if (!isCurrentPage()) { return }
   filterCache.save({
     keyword: listSearchKeyword.value,
@@ -104,9 +119,9 @@ watch([listSearchKeyword, listSearchType, listSearchDateRange, pageSize, tableSo
     dateRange: listSearchDateRange.value ? [...listSearchDateRange.value] : null,
     pageSize: pageSize.value,
     sort: { ...tableSort.value },
+    submitted: { ...submittedFilters.value },
   })
 }, { deep: true })
-let listRequest: AbortController | undefined
 const loadedFilters = ref<StatisticsFilterParams>()
 const canExportList = computed(() => {
   const loaded = loadedFilters.value
@@ -120,21 +135,21 @@ const canExportList = computed(() => {
 // 接口返回顺序不稳定，这里按名称排序并把「未扫描」压到最后。
 const typeOptions = computed(() => Array.from(new Set(archiveTypes.value)).sort(compareArchiveTypeLabels))
 
-async function loadTypes() {
-  if (!isCurrentPage()) { return }
-  typesFailed.value = false
-  typeRequest?.abort()
-  typeRequest = new AbortController()
-  const { signal } = typeRequest
-  try {
-    const { data } = await getTypeStatistics(signal)
-    if (isCurrentPage() && !signal.aborted) {
-      archiveTypes.value = (data ?? []).map(item => String(item.type || '').trim()).filter(Boolean)
-    }
-  }
-  catch {
-    if (isCurrentPage() && !signal.aborted) { typesFailed.value = true }
-  }
+function loadTypes() {
+  return typesQuery.run(({ signal }) => {
+    typesFailed.value = false
+    return getTypeStatistics(signal)
+  }, ({ data }) => {
+    if (!Array.isArray(data)) { throw new TypeError('未取得有效病案类型') }
+    archiveTypes.value = data.map(item => String(item.type || '').trim()).filter(Boolean)
+  }, { onError: () => { typesFailed.value = true } })
+}
+
+async function retryTypes() {
+  await loadTypes()
+  await nextTick()
+  if (!isCurrentPage() || typesQuery.loading.value) { return }
+  focusRetryResult(document.getElementById('statistics-list-type'), typeFailure.value)
 }
 
 const yearShortcuts = computed(() => {
@@ -167,53 +182,44 @@ function buildStatisticsFilters(): StatisticsFilterParams {
   return params
 }
 
-async function loadStatisticsList() {
-  if (!isCurrentPage()) { return }
-  listRequest?.abort()
-  listRequest = new AbortController()
-  const { signal } = listRequest
-  const current = () => isCurrentPage() && !signal.aborted
-  const filters = buildStatisticsFilters()
-  loadedFilters.value = undefined
-  listLoading.value = true
-  listError.value = ''
-  try {
+function loadStatisticsList(filters = buildStatisticsFilters()) {
+  return listQuery.run(({ signal }) => {
+    submittedFilters.value = filters
+    loadedFilters.value = undefined
+    listError.value = ''
     const { prop, order } = tableSort.value
-    const res = await getStatisticsList({
+    return getStatisticsList({
       page: currentPage.value,
       size: pageSize.value,
       sortBy: prop || 'date',
       sortOrder: getBackendSortOrder(order),
       ...filters,
     }, signal)
-    if (!current()) {
-      return
-    }
-    const raw = res.data ?? { list: [], total: 0, page: 1, size: 20 }
-    statisticsListData.value = {
-      ...raw,
-      totalPages: raw.totalPages ?? 0,
-      list: Array.isArray(raw.list)
-        ? raw.list.filter((item): item is StatisticsRecord => item != null)
-        : [],
-    }
+  }, (res) => {
+    const raw = requirePageResult(res.data, '病案列表')
+    statisticsListData.value = { ...raw, totalPages: raw.totalPages ?? 0 }
     loadedFilters.value = filters
-  }
-  catch (error: unknown) {
-    if (current()) {
+  }, {
+    onError(error) {
       const message = error instanceof Error ? error.message : '未知错误'
       listError.value = `加载病案列表失败：${message}`
-    }
-  }
-  finally {
-    if (current()) {
-      listLoading.value = false
-    }
-  }
+    },
+  })
+}
+
+function reloadList() {
+  return loadStatisticsList(submittedFilters.value)
+}
+
+async function retryList() {
+  await reloadList()
+  await nextTick()
+  if (!isCurrentPage() || listLoading.value) { return }
+  focusRetryResult(listPanel.value?.$el, listFailure.value)
 }
 
 async function refreshAll() {
-  await Promise.all([loadTypes(), loadStatisticsList()])
+  await Promise.all([loadTypes(), reloadList()])
 }
 
 function handleListSearch() {
@@ -233,14 +239,26 @@ function resetListSearch() {
   loadStatisticsList()
 }
 
-function handleListSizeChange() {
-  currentPage.value = 1
-  loadStatisticsList()
+function handleListPageChange(page: number) {
+  currentPage.value = page
+  void reloadList()
 }
 
-function handleSortChange({ prop, order }: { prop: string | null, order: string | null }) {
-  tableSort.value = { prop: prop || 'date', order: order || 'descending' }
-  loadStatisticsList()
+function handleListSizeChange(size: number) {
+  pageSize.value = size
+  currentPage.value = 1
+  void reloadList()
+}
+
+function handleSortChange({ prop, order }: { prop: string | null, order: ListSort['order'] | null }) {
+  // 服务器默认按日期倒序。取消列排序时也让表头显示该顺序，由 sort-change 发起一次请求。
+  if (!prop || !order) {
+    listTable.value?.sort('date', 'descending')
+    return
+  }
+  tableSort.value = { prop, order }
+  currentPage.value = 1
+  void reloadList()
 }
 
 async function handleExportTable() {
@@ -280,12 +298,11 @@ async function handleExportTable() {
 }
 
 function invalidateRequests() {
-  typeRequest?.abort()
+  typesQuery.cancel()
   archiveTypes.value = []
   typesFailed.value = false
-  listRequest?.abort()
+  listQuery.cancel()
   exportRequestId++
-  listLoading.value = false
   exportLoading.value = false
   loadedFilters.value = undefined
 }
@@ -294,6 +311,7 @@ watch(canRead, (allowed) => {
   if (allowed) { void refreshAll(); return }
   invalidateRequests()
   filterCache.clear()
+  submittedFilters.value = {}
   statisticsListData.value = { total: 0, size: 100, totalPages: 0, page: 1, list: [] }
   listError.value = ''
   currentPage.value = 1
@@ -310,17 +328,20 @@ onMounted(refreshAll)
 <template>
   <MrrPageShell class="statistics-archives-page">
     <MrrPageHeader
-      class="mrr-workspace-header"
       title="病案数据"
       description="按病案类型和归档日期筛选，导出已查询的病案明细。"
     >
-      <template #actions>
+      <template #workspace>
         <MrrWorkspaceSwitch workspace="scan" current="/statistics-archives" />
       </template>
     </MrrPageHeader>
 
     <MrrDataTablePanel
-      class="list-card"
+      ref="listPanel"
+      class="list-card mrr-focus-surface"
+      role="region"
+      aria-label="病案明细列表"
+      tabindex="-1"
       title="病案明细列表"
       icon="i-lucide:file-text"
       :loading="listLoading && statisticsListData.list.length > 0"
@@ -341,8 +362,8 @@ onMounted(refreshAll)
       </template>
 
       <template #filters>
-        <AppError v-if="typesFailed" size="compact" message="病案类型暂不可用，仍可按编号和日期查询。" retry-text="重试加载类型" @retry="loadTypes" />
-        <MrrFilterBar class="list-search-bar" embedded :focus-ring="false">
+        <AppError v-if="typesFailed" ref="typeFailure" size="compact" message="病案类型暂不可用，仍可按编号和日期查询。" retry-text="重试加载类型" @retry="retryTypes" />
+        <MrrFilterBar class="list-search-bar" embedded :draft-changed="draftChanged" :focus-ring="false">
           <el-input
             v-model="listSearchKeyword"
             placeholder="病案号 / 上架号 / 操作员"
@@ -376,18 +397,9 @@ onMounted(refreshAll)
               :value="item"
             />
           </el-select>
-          <el-date-picker
-            v-model="listSearchDateRange"
-            aria-label="归档日期范围"
-            type="daterange"
-            :popper-options="rangePickerPopperOptions"
-            :shortcuts="yearShortcuts"
-            range-separator="至"
-            start-placeholder="开始日期"
-            end-placeholder="结束日期"
-            value-format="YYYY-MM-DD"
-            class="search-date mrr-filter-field--range"
-            @change="handleDateRangeChange"
+          <MrrFilterDateRange
+            v-model="listSearchDateRange" label="归档日期" class="search-date"
+            :shortcuts="yearShortcuts" @change="handleDateRangeChange"
           />
           <template #actions>
             <MrrFilterActionButton action="search" :pending="listLoading" :busy="listLoading" @click="handleListSearch">
@@ -401,12 +413,15 @@ onMounted(refreshAll)
       </template>
 
       <AppLoading v-if="listLoading && !statisticsListData.list.length" type="table" :rows="8" />
-      <AppError v-else-if="listError" :message="listError" @retry="loadStatisticsList" />
-      <AppEmpty v-else-if="!statisticsListData.list.length" description="暂无病案明细数据" />
-      <!-- Keep the table mounted so sorting survives error/retry. -->
+      <AppError v-else-if="listError" ref="listFailure" :message="listError" @retry="retryList" />
+      <AppEmpty v-else-if="!statisticsListData.list.length" :description="Object.keys(submittedFilters).length ? '没有符合查询条件的病案明细' : '暂无病案明细数据'" />
+      <!-- 读取失败保留排序，失去读取权限时一并清空表格内部状态。 -->
       <el-table
+        v-if="canRead"
         v-show="!listError && statisticsListData.list.length > 0"
+        ref="listTable"
         :data="statisticsListData.list"
+        :default-sort="tableSort"
         stripe
         empty-text="暂无病案明细数据"
         @sort-change="handleSortChange"
@@ -421,14 +436,13 @@ onMounted(refreshAll)
         <el-table-column prop="cid" label="设备 ID（CID）" min-width="150" show-overflow-tooltip />
       </el-table>
 
-      <template v-if="!listError" #pagination>
-        <el-pagination
-          v-model:current-page="currentPage"
-          v-model:page-size="pageSize"
-          :total="statisticsListData.total ?? 0"
-          :page-sizes="[20, 50, 100, 200]"
-          layout="total, prev, pager, next, jumper, sizes"
-          @current-change="loadStatisticsList"
+      <template v-if="!listError && statisticsListData.total > 0" #pagination>
+        <TablePagination
+          :page="currentPage"
+          :size="pageSize"
+          :total="statisticsListData.total"
+          :sizes="[20, 50, 100, 200]"
+          @page-change="handleListPageChange"
           @size-change="handleListSizeChange"
         />
       </template>
@@ -445,5 +459,10 @@ onMounted(refreshAll)
 .list-search-bar :deep(.search-type) {
   flex: 0 1 172px;
   width: 172px;
+}
+
+.list-search-bar.mrr-filter-bar--narrow :deep(.search-type) {
+  grid-column: 1 / -1;
+  width: 100%;
 }
 </style>

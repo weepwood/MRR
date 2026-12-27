@@ -367,7 +367,11 @@ const onSubmit = form.handleSubmit(async (values) => {
   padding: 0 14px 0 42px;
   background: var(--mrr-control-bg);
   border-radius: var(--mrr-control-radius);
-  box-shadow: 0 0 0 1px var(--mrr-control-border) inset;
+  box-shadow: var(--mrr-field-outline, 0 0 0 1px var(--mrr-control-border) inset);
+}
+
+.input-shell :deep(.el-input__wrapper:hover) {
+  box-shadow: var(--mrr-field-outline-hover, 0 0 0 1px var(--mrr-control-border-hover) inset);
 }
 
 .input-shell :deep(.el-input__inner) {

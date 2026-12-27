@@ -103,12 +103,12 @@ export function getMrrChartThemeTokens(): MrrChartThemeTokens {
 
   return {
     dark,
-    background: resolvedCssColor('--el-bg-color', dark ? '#141414' : '#ffffff'),
+    background: resolvedCssColor('--el-bg-color', dark ? '#252c37' : '#ffffff'),
     textPrimary: resolvedCssColor('--el-text-color-primary', dark ? '#e5e7eb' : '#1f2937'),
     textSecondary: resolvedCssColor('--el-text-color-secondary', dark ? '#a3a6ad' : '#64748b'),
     border: resolvedCssColor('--el-border-color', dark ? '#4c4d4f' : '#dcdfe6'),
     splitLine: resolvedCssColor('--el-border-color-lighter', dark ? '#363637' : '#ebeef5'),
-    tooltipBackground: resolvedCssColor('--mrr-popover', dark ? '#1c2330' : '#ffffff'),
+    tooltipBackground: resolvedCssColor('--mrr-popover', dark ? '#2c3340' : '#ffffff'),
     tooltipBorder: resolvedCssColor('--mrr-border', dark ? '#343d4b' : '#e2e8f0'),
     palette: getMrrChartPalette(),
   }

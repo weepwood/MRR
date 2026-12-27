@@ -9,7 +9,7 @@ const replace = vi.fn()
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => state }))
 vi.mock('@/utils/session', () => ({ hasPermission: (key: string) => key === 'search:read' || state.read }))
 vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ replace }) }))
-vi.mock('../../scan-img/index.vue', () => ({ __esModule: true, default: { template: '<button @click="$emit(\'denied\')">拒绝</button>' } }))
+vi.mock('../ScanWorkspace.vue', () => ({ __esModule: true, default: { template: '<button @click="$emit(\'denied\')">拒绝</button>' } }))
 
 function mountPage() {
   return mount(Page, { global: { stubs: { ElInput: true, ElButton: true, MrrFilterActionButton: true } } })

@@ -39,12 +39,16 @@ for (const target of targets) {
         }
       })
       await page.goto(target.path)
-      if (width <= 760) {
-        await page.locator('.mrr-data-table-panel__content').getByRole('button', { name: '更多操作', exact: true }).first().click()
+      const trigger = page.locator('.mrr-data-table-panel__content').getByRole('button', {
+        name: width < 900 ? '更多操作' : target.action,
+        exact: true,
+      }).first()
+      if (width < 900) {
+        await trigger.click()
         await page.getByRole('menuitem', { name: target.action, exact: true }).click()
       }
       else {
-        await page.getByRole('button', { name: target.action, exact: true }).first().click()
+        await trigger.press('Enter')
       }
       const dialog = page.getByRole('dialog', { name: target.title, exact: true })
       const shell = dialog.locator('.el-dialog')
@@ -89,6 +93,7 @@ for (const target of targets) {
       await page.keyboard.press('Escape')
       await expect(dialog).toBeHidden()
       await expect(page.locator('body')).not.toHaveClass(/el-popup-parent--hidden/)
+      await expect(trigger).toBeFocused()
       expect(requests).toBe(2)
     })
   }
@@ -105,3 +110,40 @@ test('影像审计按请求号精确检索，详情与列表对应同一请求',
   await details.click()
   await expect(page.getByRole('dialog', { name: '审计详情' })).toContainText(requestId)
 })
+
+for (const target of [...targets, { path: '/records', title: '记录详情', action: '查看详情' }]) {
+  test(`${target.title} 跨断点关闭后回到第二行，行内按钮和更多操作均可继续使用`, async ({ page }) => {
+    await isolateLocalVisualSettings(page)
+    await page.setViewportSize({ width: 1440, height: 800 })
+    await page.goto(target.path)
+    // 第二行可识别误回到表格第一个按钮的情况。图片审计上方还有独立的分析表。
+    const actions = page.locator('.mrr-data-table-panel__content .el-table__row .mrr-table-actions').nth(1)
+    const direct = actions.getByRole('button', { name: target.action, exact: true })
+    const more = actions.getByRole('button', { name: '更多操作', exact: true })
+    const dialog = page.getByRole('dialog', { name: target.title, exact: true })
+
+    await direct.press('Enter')
+    await expect(dialog).toBeVisible()
+    await expect.poll(() => dialog.evaluate(el => el.contains(document.activeElement))).toBe(true)
+    await page.setViewportSize({ width: 768, height: 800 })
+    await expect(more).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(more).toBeFocused()
+    await expect(more).toBeInViewport({ ratio: 0.9 })
+
+    await page.keyboard.press('Enter')
+    const item = page.getByRole('menuitem', { name: target.action, exact: true })
+    await expect(item).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(dialog).toBeVisible()
+    await expect(item).toBeHidden()
+    await expect.poll(() => dialog.evaluate(el => el.contains(document.activeElement))).toBe(true)
+    await page.setViewportSize({ width: 1440, height: 800 })
+    await expect(direct).toBeVisible()
+    await dialog.locator('.el-dialog__headerbtn').click()
+    await expect(dialog).toBeHidden()
+    await expect(direct).toBeFocused()
+    await expect(direct).toBeInViewport({ ratio: 0.9 })
+  })
+}

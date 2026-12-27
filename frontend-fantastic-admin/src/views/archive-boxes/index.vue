@@ -9,7 +9,7 @@ import type {
 import type { MetricTone, MetricValueTone } from '@/components/MrrMetricCard/types'
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import { ElMessage } from 'element-plus'
-import { computed, onMounted, onScopeDispose, reactive, ref, toRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onScopeDispose, reactive, ref, toRef, watch } from 'vue'
 import {
   createArchiveBoxRecord,
   deleteArchiveBoxRecord,
@@ -31,9 +31,11 @@ import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useCrudList } from '@/composables/useCrudList'
+import { useLatestQuery } from '@/composables/useLatestQuery'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
+import { vPageSizeLabel } from '@/ui/provider/control-labels'
 import { statusOptions } from '@/utils/archive-box-status'
 import useAuth from '@/utils/composables/useAuth'
 
@@ -44,6 +46,9 @@ defineOptions({ name: 'ArchiveBoxesPage' })
 type ViewMode = 'records' | 'boxes'
 
 const activeView = ref<ViewMode>('records')
+const defaultRecordFilters = { keyword: '', bah: '', sjh: '', boxNo: '', status: '' as ArchiveBoxStatus | '' }
+const sourceBox = ref('')
+const resultsPanel = ref<InstanceType<typeof MrrDataTablePanel>>()
 const userStore = useUserStore()
 const { auth } = useAuth()
 const canRead = computed(() => userStore.isSessionVerified && auth('record:read'))
@@ -67,12 +72,12 @@ const {
   handlePageChange: changeRecordPage,
   handleSizeChange: changeRecordSize,
   resultVersion: recordVersion,
-} = useCrudList<ArchiveBoxRecord, { keyword: string, bah: string, sjh: string, boxNo: string, status: ArchiveBoxStatus | '' }>({
-  defaultQuery: { keyword: '', bah: '', sjh: '', boxNo: '', status: '' },
+} = useCrudList<ArchiveBoxRecord, typeof defaultRecordFilters>({
+  defaultQuery: defaultRecordFilters,
   defaultPageSize: 20,
   immediate: false,
   session: { ...session, onReset: () => { recordsError.value = '' } },
-  fetchApi: async (params, { isCurrent }) => {
+  fetchApi: async (params, { isCurrent, signal }) => {
     if (isCurrent()) { recordsError.value = '' }
     try {
       return await getArchiveBoxRecords({
@@ -85,7 +90,7 @@ const {
         ...(params.sjh.trim() && { sjh: params.sjh.trim() }),
         ...(params.boxNo.trim() && { boxNo: params.boxNo.trim() }),
         ...(params.status && { status: params.status }),
-      })
+      }, signal)
     }
     catch (cause: unknown) {
       if (isCurrent()) { recordsError.value = cause instanceof Error ? cause.message : '装箱明细加载失败' }
@@ -111,10 +116,10 @@ const {
   defaultPageSize: 100,
   immediate: false,
   session: { ...session, onReset: () => { boxesError.value = '' } },
-  fetchApi: async (params, { isCurrent }) => {
+  fetchApi: async (params, { isCurrent, signal }) => {
     if (isCurrent()) { boxesError.value = '' }
     try {
-      return await getArchiveBoxGroups({ page: params.page, size: params.size, ...(params.keyword.trim() && { keyword: params.keyword.trim() }) })
+      return await getArchiveBoxGroups({ page: params.page, size: params.size, ...(params.keyword.trim() && { keyword: params.keyword.trim() }) }, signal)
     }
     catch (cause: unknown) {
       if (isCurrent()) { boxesError.value = cause instanceof Error ? cause.message : '箱号汇总加载失败' }
@@ -128,7 +133,7 @@ const boxKeyword = toRef(boxQuery, 'keyword')
 // 低频条件，因此不再渲染「高级筛选」。
 const loading = computed(() => activeView.value === 'records' ? recordsLoading.value : boxesLoading.value)
 const error = computed(() => activeView.value === 'records' ? recordsError.value : boxesError.value)
-let summaryGeneration = 0
+const summaryQuery = useLatestQuery(session.allowed)
 let disposed = false
 let operationGeneration = 0
 let editRequest = 0
@@ -168,7 +173,7 @@ const availableRecordActions = computed(() => recordActions.map(action => ({ ...
 const boxActions: MrrTableAction[] = [
   {
     key: 'view',
-    label: '查看箱内病案',
+    label: '按此箱号查询',
     icon: 'i-lucide:folder-open',
     tone: 'primary',
     placement: 'inline',
@@ -250,21 +255,20 @@ function formatDateTime(value?: string) {
   return value.replace('T', ' ').slice(0, 19)
 }
 
-async function loadSummary() {
-  if (disposed || !canRead.value) { return }
-  const token = ++summaryGeneration
-  const current = () => !disposed && token === summaryGeneration && canRead.value
-  summaryError.value = ''
-  try {
-    const response = await getArchiveBoxSummary()
-    if (current()) { summary.value = response.data }
-  }
-  catch (cause: unknown) {
-    if (current()) {
-      summary.value = undefined
-      summaryError.value = cause instanceof Error ? cause.message : '装箱概况加载失败'
-    }
-  }
+function loadSummary() {
+  return summaryQuery.run(
+    ({ signal }) => {
+      summaryError.value = ''
+      return getArchiveBoxSummary(signal)
+    },
+    (response) => { summary.value = response.data },
+    {
+      onError(error) {
+        summary.value = undefined
+        summaryError.value = error instanceof Error ? error.message : '装箱概况加载失败'
+      },
+    },
+  )
 }
 
 async function refreshAll() {
@@ -274,11 +278,37 @@ async function refreshAll() {
   ])
 }
 
-function openBox(boxNo: string) {
-  if (!canRead.value) { return }
+async function openBox(boxNo: string) {
+  if (!canRead.value || loading.value) { return }
+  const fromList = activeView.value === 'boxes'
+  if (fromList) { sourceBox.value = boxNo }
   activeView.value = 'records'
-  filters.boxNo = boxNo
-  void handleSearch()
+  // 箱号是独立查询入口，不能把上一次明细的筛选草稿一起提交。
+  Object.assign(filters, defaultRecordFilters, { boxNo })
+  const pending = handleSearch()
+  if (fromList) {
+    await nextTick()
+    const panel: HTMLElement | undefined = resultsPanel.value?.$el
+    if (panel?.isConnected && document.activeElement === document.body) {
+      panel.querySelector<HTMLButtonElement>('.archive-box-return')?.focus()
+    }
+  }
+  await pending
+}
+
+async function returnToBoxes() {
+  const origin = sourceBox.value
+  if (!origin || !canRead.value) { return }
+  activeView.value = 'boxes'
+  const view = viewGeneration
+  const key = session.key()
+  await loadBoxes({ reuseSubmitted: true })
+  await nextTick()
+  const panel: HTMLElement | undefined = resultsPanel.value?.$el
+  if (!panel?.isConnected || view !== viewGeneration || key !== session.key() || !canRead.value || document.activeElement !== document.body) { return }
+  const link = Array.from(panel.querySelectorAll<HTMLButtonElement>('.box-link')).find(button => button.title === origin)
+  const target = link ?? panel.querySelector<HTMLElement>('.app-error button, #archive-box-keyword')
+  target?.focus()
 }
 
 function resetForm() {
@@ -429,7 +459,7 @@ function handleRecordAction(action: string, row: ArchiveBoxRecord) {
 
 function handleBoxAction(action: string, row: ArchiveBoxGroup) {
   if (action === 'view') {
-    openBox(row.boxNo)
+    void openBox(row.boxNo)
   }
 }
 
@@ -455,7 +485,10 @@ function handleBoxSizeChange() {
 function afterEditClosed() {
   if (!dialogVisible.value) { resetForm() }
 }
-watch(activeView, () => { viewGeneration++ }, { flush: 'sync' })
+watch(activeView, (view) => {
+  viewGeneration++
+  if (view === 'boxes') { sourceBox.value = '' }
+}, { flush: 'sync' })
 function invalidateWrites() {
   editRequest++
   operationGeneration++
@@ -465,7 +498,8 @@ function invalidateWrites() {
   resetForm()
 }
 watch([session.key, canRead], () => {
-  summaryGeneration++
+  summaryQuery.cancel()
+  sourceBox.value = ''
   summary.value = undefined
   summaryError.value = ''
   invalidateWrites()
@@ -476,7 +510,6 @@ watch([session.key, canRead], ([, allowed]) => {
 })
 onScopeDispose(() => {
   disposed = true
-  summaryGeneration++
   invalidateWrites()
 })
 
@@ -487,7 +520,7 @@ onMounted(refreshAll)
   <MrrPageShell compact>
     <MrrPageHeader
       title="档案装箱管理"
-      description="维护实体病案与箱号的对应关系，支持按病案反查位置和按箱号查看箱内病案。"
+      description="可按病案反查存放位置。选择箱号后，显示实际箱号包含该内容的装箱记录。"
     >
       <template #actions>
         <el-segmented
@@ -510,22 +543,29 @@ onMounted(refreshAll)
     </section>
 
     <MrrDataTablePanel
+      ref="resultsPanel"
       :title="activeView === 'records' ? '装箱明细' : '箱号列表'"
       :count="!loading && !error && !resultCount ? 0 : undefined"
       :loading="loading"
       :result-key="activeView === 'records' ? records : boxes"
     >
+      <template #actions>
+        <el-button v-if="sourceBox" class="archive-box-return" @click="returnToBoxes">
+          <FaIcon name="i-lucide:arrow-left" aria-hidden="true" />
+          返回箱号列表
+        </el-button>
+      </template>
       <template #filters>
         <MrrFilterBar embedded :focus-ring="false" class="archive-filter-bar">
           <template v-if="activeView === 'records'">
             <div class="mrr-filter-field archive-filter__keyword mrr-filter-field--keyword">
-              <el-input id="archive-keyword" v-model="filters.keyword" clearable aria-label="综合搜索" placeholder="编号、箱号、状态或备注" @keyup.enter="handleSearch">
+              <el-input id="archive-keyword" v-model="filters.keyword" clearable aria-label="综合搜索" placeholder="编号/箱号/状态/备注" @keyup.enter="handleSearch">
                 <template #prefix>
                   <FaIcon name="i-lucide:search" aria-hidden="true" />
                 </template>
               </el-input>
             </div>
-            <div class="mrr-filter-field archive-filter__field">
+            <div class="mrr-filter-field archive-filter__field archive-filter__status">
               <!-- 标签说明这是什么条件，placeholder 只补充格式或示例（DESIGN.md §4.3）。 -->
               <el-select id="archive-status" v-model="filters.status" class="mrr-single-select" clearable placeholder="" aria-label="装箱状态">
                 <template #prefix>
@@ -548,8 +588,8 @@ onMounted(refreshAll)
                 </template>
               </el-input>
             </div>
-            <div class="mrr-filter-field archive-filter__field mrr-filter-field--code">
-              <el-input id="archive-box-number" v-model="filters.boxNo" clearable aria-label="实际箱号" @keyup.enter="handleSearch">
+            <div class="mrr-filter-field archive-filter__field archive-filter__box mrr-filter-field--code">
+              <el-input id="archive-box-number" v-model="filters.boxNo" :title="filters.boxNo" clearable aria-label="实际箱号" @keyup.enter="handleSearch">
                 <template #prefix>
                   <label for="archive-box-number" class="mrr-filter-prefix">实际箱号</label>
                 </template>
@@ -557,7 +597,7 @@ onMounted(refreshAll)
             </div>
           </template>
           <div v-else class="mrr-filter-field archive-filter__keyword mrr-filter-field--keyword">
-            <el-input id="archive-box-keyword" v-model="boxKeyword" clearable aria-label="搜索箱号" placeholder="搜索箱号" @keyup.enter="searchBoxes">
+            <el-input id="archive-box-keyword" v-model="boxKeyword" clearable aria-label="搜索箱号" placeholder="箱号" @keyup.enter="searchBoxes">
               <template #prefix>
                 <FaIcon name="i-lucide:search" aria-hidden="true" />
               </template>
@@ -580,7 +620,11 @@ onMounted(refreshAll)
       </template>
 
       <AppLoading v-if="loading && !(activeView === 'records' ? records.length : boxes.length)" type="table" :rows="8" />
-      <AppError v-else-if="error" :message="error" @retry="activeView === 'records' ? loadRecords() : loadBoxes()" />
+      <AppError
+        v-else-if="error"
+        :message="error"
+        @retry="activeView === 'records' ? loadRecords({ reuseSubmitted: true }) : loadBoxes({ reuseSubmitted: true })"
+      />
       <template v-else-if="activeView === 'records'">
         <AppEmpty v-if="!records.length" description="暂无符合条件的装箱记录" />
         <el-table v-else :data="records" stripe>
@@ -695,6 +739,7 @@ onMounted(refreshAll)
           v-if="activeView === 'records'"
           v-model:current-page="page"
           v-model:page-size="size"
+          v-page-size-label
           :total="total"
           :page-sizes="[10, 20, 50, 100]"
           layout="total, prev, pager, next, jumper, sizes"
@@ -705,6 +750,7 @@ onMounted(refreshAll)
           v-else
           v-model:current-page="boxPage"
           v-model:page-size="boxSize"
+          v-page-size-label
           :total="boxTotal"
           :page-sizes="[10, 20, 50, 100]"
           layout="total, prev, pager, next, jumper, sizes"
@@ -782,17 +828,27 @@ onMounted(refreshAll)
 /*
  * 装箱明细主行有综合搜索、状态、病案号、上架号、实际箱号五个条件，它们都是
  * 反查存放位置的主路径，因此不收进高级筛选，而是收紧宽度预算：
- * 综合搜索基准 180px（宽屏仍可伸展到 360px），三个编号框 140px。
- * 这样 1280px 视口下五个条件与查询/重置仍能排在同一行，不再把命令组挤到第二行。
+ * 综合搜索基准 180px（宽屏仍可伸展到 360px），病案号和上架号各 140px。
+ * 实际箱号的前缀与编号都较长，窄屏时与状态各占一整行。
  */
 .archive-filter-bar :deep(.archive-filter__keyword) {
   flex: 1 1 180px;
   max-width: 360px;
 }
 
-.archive-filter-bar :deep(.mrr-filter-field--code) {
+.archive-filter-bar:not(.mrr-filter-bar--narrow) :deep(.mrr-filter-field--code) {
   flex: 0 1 140px;
   width: 140px;
+}
+
+.archive-filter-bar:not(.mrr-filter-bar--narrow) :deep(.archive-filter__box) {
+  flex-basis: 208px;
+  width: 208px;
+}
+
+.archive-filter-bar.mrr-filter-bar--narrow :deep(.archive-filter__status),
+.archive-filter-bar.mrr-filter-bar--narrow :deep(.archive-filter__box) {
+  grid-column: 1 / -1;
 }
 
 .record-code,
@@ -807,7 +863,7 @@ onMounted(refreshAll)
  */
 .empty-value {
   font-size: var(--mrr-font-size-sm);
-  color: var(--mrr-tone-warning);
+  color: var(--mrr-tone-warning-ink);
 }
 
 .box-link {
@@ -818,8 +874,10 @@ onMounted(refreshAll)
 }
 
 .box-link.el-button {
+  padding-inline: var(--mrr-space-1);
   color: var(--mrr-navigation-active-foreground);
   text-decoration: underline;
   text-underline-offset: 2px;
+  outline-offset: -2px;
 }
 </style>

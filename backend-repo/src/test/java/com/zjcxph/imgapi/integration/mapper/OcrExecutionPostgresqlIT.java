@@ -2,7 +2,12 @@ package com.zjcxph.imgapi.integration.mapper;
 
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import com.zjcxph.imgapi.mapper.OcrMapper;
+import com.zjcxph.imgapi.ocr.OcrEngine;
+import com.zjcxph.imgapi.ocr.OcrFailure;
+import com.zjcxph.imgapi.ocr.OcrInput;
 import com.zjcxph.imgapi.ocr.OcrModels.*;
+import com.zjcxph.imgapi.service.OcrJobService;
+import com.zjcxph.imgapi.service.SystemSettingService;
 import org.junit.jupiter.api.Test;
 import org.mybatis.spring.boot.test.autoconfigure.MybatisTest;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -79,19 +84,14 @@ class OcrExecutionPostgresqlIT extends PostgresqlIntegrationTestSupport {
         mapper.insert(current);
         mapper.insertItem(current.getId(),page);
         mapper.planned(current.getId(),1);
-        var engine=org.mockito.Mockito.mock(com.zjcxph.imgapi.ocr.OcrEngine.class);
-        var input=org.mockito.Mockito.mock(com.zjcxph.imgapi.ocr.OcrInput.class);
-        var settings=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.SystemSettingService.class);
-        org.mockito.Mockito.when(settings.getSetting("ocrEnabled")).thenReturn("true");
-        org.mockito.Mockito.when(engine.fingerprint("test")).thenReturn("synthetic");
-        org.mockito.Mockito.when(input.prepare(org.mockito.ArgumentMatchers.eq(page),org.mockito.ArgumentMatchers.any()))
-                .thenThrow(new com.zjcxph.imgapi.ocr.OcrFailure("CANCELLED"));
-        var service=new com.zjcxph.imgapi.service.OcrJobService(mapper,scans,
-                org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class),engine,input,settings,
-                new org.springframework.transaction.support.TransactionTemplate(transactionManager),
-                org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ClassificationService.class),
-                org.mockito.Mockito.mock(com.zjcxph.imgapi.ocr.OcrLoadGuard.class));
+        var input = org.mockito.Mockito.mock(OcrInput.class);
+        org.mockito.Mockito.when(input.prepare(org.mockito.ArgumentMatchers.eq(page), org.mockito.ArgumentMatchers.any()))
+                .thenThrow(new OcrFailure("CANCELLED"));
+        var service = workerWithInput(input);
+        var before = jdbc.queryForObject("SELECT clock_timestamp()::timestamp", java.time.LocalDateTime.class);
         service.runOne();
+        assertRetryDelay(current.getId(), page, before);
+        assertThat(mapper.items(current.getId(),0,10).getFirst().getAttempts()).isZero();
         assertThat(mapper.job(current.getId()).getStatus()).isEqualTo("RUNNING");
         assertThat(mapper.job(current.getId()).getLeaseToken()).isNull();
         assertThat(mapper.job(current.getId()).isCancelRequested()).isFalse();
@@ -100,6 +100,130 @@ class OcrExecutionPostgresqlIT extends PostgresqlIntegrationTestSupport {
         service.runOne();
         assertThat(mapper.job(current.getId()).getStatus()).isEqualTo("CANCELLED");
         assertThat(mapper.items(current.getId(),0,10).getFirst().getStatus()).isEqualTo("CANCELLED");
+    }
+
+    @Test void unconfirmedPageStartReleasesTheClaimAndRechecksEligibilityBeforeReading() {
+        Job current = job();
+        int page = scan(current.getArchiveId());
+        current.setConfigSnapshot("{\"profile\":\"test\",\"fingerprint\":\"synthetic\",\"timeout\":30,\"maxOutput\":65536,\"lowConfidence\":0.7}");
+        mapper.insert(current);
+        mapper.insertItem(current.getId(), page);
+        mapper.planned(current.getId(), 1);
+        var input = org.mockito.Mockito.mock(OcrInput.class);
+        var worker = workerWithInput(input);
+        jdbc.execute("CREATE FUNCTION pg_temp.skip_page_start() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$");
+        jdbc.execute("""
+                CREATE TRIGGER skip_page_start BEFORE UPDATE ON app.mr_smart_classification_job_item
+                FOR EACH ROW WHEN (NEW.status='PROCESSING') EXECUTE FUNCTION pg_temp.skip_page_start()
+                """);
+
+        worker.runOne();
+        var pending = mapper.items(current.getId(), 0, 1).getFirst();
+        assertThat(pending.getStatus()).isEqualTo("PENDING");
+        assertThat(pending.getAttempts()).isZero();
+        assertThat(mapper.job(current.getId()).getLeaseToken()).isNull();
+        assertThat(mapper.job(current.getId()).getProcessedCount()).isZero();
+
+        jdbc.execute("DROP TRIGGER skip_page_start ON app.mr_smart_classification_job_item");
+        assertThat(jdbc.update("UPDATE app.mr_scan SET btype=1 WHERE id=?", page)).isOne();
+        worker.runOne();
+        var skipped = mapper.items(current.getId(), 0, 1).getFirst();
+        assertThat(skipped.getStatus()).isEqualTo("SKIPPED");
+        assertThat(skipped.getAttempts()).isOne();
+        assertThat(skipped.getOcrResultVersion()).isNull();
+        assertThat(mapper.job(current.getId()).getProcessedCount()).isOne();
+        assertThat(mapper.job(current.getId()).getOcrSuccessCount()).isZero();
+        assertThat(mapper.job(current.getId()).getLeaseToken()).isNull();
+        assertThat(mapper.fact(page)).isNull();
+        org.mockito.Mockito.verifyNoInteractions(input);
+    }
+
+    @Test void expiredLeaseCannotStartAPageInsideAnOlderTransaction() {
+        Job current = job();
+        String id = current.getId();
+        int page = scan(current.getArchiveId());
+        mapper.insert(current);
+        mapper.insertItem(id, page);
+        mapper.planned(id, 1);
+        mapper.claim("first");
+        assertThat(mapper.alive(id, "first")).isTrue();
+
+        // 不用睡眠。让租约在事务开始后、当前时间之前到期，模拟锁等待跨过到期点。
+        jdbc.update("""
+                UPDATE app.mr_smart_classification_job
+                SET lease_until = now() + (clock_timestamp() - now()) / 2
+                WHERE id = ?
+                """, id);
+        assertThat(jdbc.queryForObject("""
+                SELECT lease_until > now() AND lease_until < clock_timestamp()
+                FROM app.mr_smart_classification_job WHERE id = ?
+                """, Boolean.class, id)).isTrue();
+
+        assertThat(mapper.alive(id, "first")).isFalse();
+        assertThat(mapper.processing(id, page, "first")).isZero();
+        assertThat(mapper.items(id, 0, 1).getFirst().getAttempts()).isZero();
+        assertThat(mapper.claim("replacement").getId()).isEqualTo(id);
+        assertThat(mapper.processing(id, page, "replacement")).isOne();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void retryUsesDatabaseLeaseRegardlessOfJvmTimeZone(boolean expired) {
+        jdbc.execute(expired ? "SET LOCAL TIME ZONE INTERVAL '+14:00' HOUR TO MINUTE"
+                : "SET LOCAL TIME ZONE INTERVAL '-14:00' HOUR TO MINUTE");
+        Job current = job();
+        String id = current.getId();
+        int page = scan(current.getArchiveId());
+        current.setConfigSnapshot("""
+                {"profile":"test","fingerprint":"synthetic","timeout":30,"maxOutput":65536,"lowConfidence":0.7}
+                """);
+        mapper.insert(current);
+        mapper.insertItem(id, page);
+        mapper.planned(id, 1);
+        var input = org.mockito.Mockito.mock(OcrInput.class);
+        org.mockito.Mockito.when(input.prepare(org.mockito.ArgumentMatchers.eq(page), org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(invocation -> {
+                    if (expired) {
+                        jdbc.update("UPDATE app.mr_smart_classification_job SET lease_until = now() - interval '1 second' WHERE id = ?", id);
+                    }
+                    throw new OcrFailure("SOURCE_UNAVAILABLE");
+                });
+        var before = jdbc.queryForObject("SELECT clock_timestamp()::timestamp", java.time.LocalDateTime.class);
+        workerWithInput(input).runOne();
+        Item item = mapper.items(id, 0, 1).getFirst();
+        assertThat(item.getAttempts()).isOne();
+        assertThat(mapper.job(id).getProcessedCount()).isZero();
+        assertThat(mapper.fact(page)).isNull();
+        if (expired) {
+            assertThat(item.getStatus()).isEqualTo("PROCESSING");
+            assertThat(item.getFailureCode()).isNull();
+            assertThat(mapper.claim("replacement").getId()).isEqualTo(id);
+        } else {
+            assertThat(item.getStatus()).isEqualTo("PENDING");
+            assertThat(item.getFailureCode()).isEqualTo("SOURCE_UNAVAILABLE");
+            assertThat(mapper.job(id).getLeaseToken()).isNull();
+            assertRetryDelay(id, page, before);
+            assertThat(mapper.claim("too-early")).isNull();
+        }
+    }
+
+    private void assertRetryDelay(String id, int page, java.time.LocalDateTime before) {
+        assertThat(jdbc.queryForObject("""
+                SELECT next_attempt_at FROM app.mr_smart_classification_job_item
+                WHERE job_id = ? AND scan_id = ?
+                """, java.time.LocalDateTime.class, id, page)).isAfterOrEqualTo(before.plusSeconds(10));
+    }
+
+    private OcrJobService workerWithInput(OcrInput input) {
+        var engine = org.mockito.Mockito.mock(OcrEngine.class);
+        var settings = org.mockito.Mockito.mock(SystemSettingService.class);
+        org.mockito.Mockito.when(settings.getSetting("ocrEnabled")).thenReturn("true");
+        org.mockito.Mockito.when(engine.fingerprint("test")).thenReturn("synthetic");
+        return new OcrJobService(mapper, scans,
+                org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class), engine, input, settings,
+                new org.springframework.transaction.support.TransactionTemplate(transactionManager),
+                org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ClassificationService.class),
+                org.mockito.Mockito.mock(com.zjcxph.imgapi.ocr.OcrLoadGuard.class));
     }
 
     @Test void deferredRetryYieldsToReadyJobAndCancellationStillWins() {
@@ -148,24 +272,38 @@ class OcrExecutionPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings={"reuse","replace","history","fact","complete","release","suggest","classified"})
+    @org.junit.jupiter.params.provider.ValueSource(strings={"reuse","replace","history","fact","complete","release",
+            "suggest","classified","stricter","at-threshold","previously-low","no-version","no-confidence"})
     void workerPreservesVersionsAndRecoversMissedWrites(String scenario,
             @org.junit.jupiter.api.io.TempDir java.nio.file.Path temp)throws Exception{
-        boolean sameArchive="reuse".equals(scenario);
+        boolean qualityCase = java.util.Set.of("stricter", "at-threshold", "previously-low").contains(scenario);
+        boolean sameArchive="reuse".equals(scenario) || qualityCase;
         Job current=job(), historical=job();
         int scan=scan(current.getArchiveId());
         String hash="a".repeat(64),fingerprint="b".repeat(64);
-        Fact old=fact(scan,sameArchive?current.getArchiveId():historical.getArchiveId());
+        boolean incomplete = scenario.equals("no-version") || scenario.equals("no-confidence");
+        Fact old=fact(scan,sameArchive || incomplete ? current.getArchiveId() : historical.getArchiveId());
+        if (scenario.equals("no-version")) old.setResultVersion(null);
+        if (scenario.equals("no-confidence")) old.setConfidence(null);
         old.setModelChecksum(fingerprint);old.setPreprocessingVersion("rgb-exif-v1");
+        if (qualityCase) {
+            old.setImageWidth(100);
+            old.setImageHeight(100);
+            old.setLinesJson("""
+                    [{"text":"合成标题","confidence":0.99,"box":[0,0,80,20]}]
+                    """);
+            if (scenario.equals("previously-low")) old.setStatus("LOW_CONFIDENCE");
+        }
         mapper.saveFact(old);
+        double threshold = scenario.equals("stricter") ? 1.0 : scenario.equals("at-threshold") ? 0.99 : 0.7;
         current.setConfigSnapshot(com.zjcxph.imgapi.ocr.OcrProtocol.JSON.writeValueAsString(
-                new Config("synthetic",fingerprint,30,65536,0.7)));
+                new Config("synthetic",fingerprint,30,65536,threshold)));
         mapper.insert(current);mapper.insertItem(current.getId(),scan);mapper.planned(current.getId(),1);
         var access=org.mockito.Mockito.mock(com.zjcxph.imgapi.security.MedicalAccess.class);
         var engine=org.mockito.Mockito.mock(com.zjcxph.imgapi.ocr.OcrEngine.class);
         var input=org.mockito.Mockito.mock(com.zjcxph.imgapi.ocr.OcrInput.class);
         var settings=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.SystemSettingService.class);
-        boolean matching = scenario.equals("suggest") || scenario.equals("classified");
+        boolean matching = qualityCase || scenario.equals("suggest") || scenario.equals("classified");
         var catalog = org.mockito.Mockito.mock(com.zjcxph.imgapi.mapper.ClassificationMapper.class,
                 org.mockito.AdditionalAnswers.delegatesTo(suggestions));
         org.mockito.Mockito.doReturn(java.util.List.of(new com.zjcxph.imgapi.ocr.ClassificationEngine.Rule(
@@ -225,8 +363,15 @@ class OcrExecutionPostgresqlIT extends PostgresqlIntegrationTestSupport {
                     org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.anyInt(),org.mockito.ArgumentMatchers.anyInt(),org.mockito.ArgumentMatchers.any());
         }else{
             assertThat(actual.getResultVersion()).isNotEqualTo(old.getResultVersion());
-            assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan_ocr_history WHERE result_version=?",Long.class,old.getResultVersion()))
-                    .isEqualTo(historical.getArchiveId());
+            if (incomplete) {
+                assertThat(jdbc.queryForObject("""
+                        SELECT count(*) FROM app.mr_scan_ocr_history
+                        WHERE scan_id=? AND archive_id=? AND result_version IS NOT NULL
+                        """, Integer.class, scan, current.getArchiveId())).isOne();
+            } else {
+                assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan_ocr_history WHERE result_version=?",Long.class,old.getResultVersion()))
+                        .isEqualTo(historical.getArchiveId());
+            }
             org.mockito.Mockito.verify(engine).recognize(org.mockito.ArgumentMatchers.eq("synthetic"),
                     org.mockito.ArgumentMatchers.eq(path),org.mockito.ArgumentMatchers.eq(30),org.mockito.ArgumentMatchers.eq(65536),org.mockito.ArgumentMatchers.any());
         }
@@ -236,14 +381,27 @@ class OcrExecutionPostgresqlIT extends PostgresqlIntegrationTestSupport {
             assertThat(suggestions.suggestions(current.getId(),0)).singleElement()
                     .satisfies(row -> assertThat(row.getOcrResultVersion()).isEqualTo(actual.getResultVersion()));
         }
+        if (qualityCase) {
+            boolean eligible = scenario.equals("at-threshold");
+            assertThat(actual.getStatus()).isEqualTo(old.getStatus());
+            assertThat(item.getStatus()).isEqualTo(eligible ? "SUGGESTED" : "LOW_CONFIDENCE");
+            assertThat(jdbc.queryForObject("""
+                    SELECT ocr_status FROM app.mr_smart_classification_job_item WHERE job_id=? AND scan_id=?
+                    """, String.class, current.getId(), scan)).isEqualTo(eligible ? "SUCCEEDED" : "LOW_CONFIDENCE");
+            var suggestion = suggestions.suggestions(current.getId(), 0).getFirst();
+            assertThat(suggestion.isAutoEligible()).isEqualTo(eligible);
+            assertThat(suggestion.getReasonCode()).isEqualTo(eligible ? "EXACT_TITLE" : "LOW_CONFIDENCE");
+        }
         assertThat(item.getOcrResultVersion()).isEqualTo(actual.getResultVersion());
         org.mockito.Mockito.verify(classification).classify(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.argThat(f->current.getArchiveId().equals(f.getArchiveId())));
+                org.mockito.ArgumentMatchers.argThat(f->current.getArchiveId().equals(f.getArchiveId())),
+                org.mockito.ArgumentMatchers.anyBoolean());
         assertThat(mapper.job(current.getId()).getStatus()).isEqualTo("SUCCESS");
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings={"revoke", "source", "version", "cancel", "fallback-revoke", "fallback-version", "fallback-cancel"})
+    @org.junit.jupiter.params.provider.ValueSource(strings={"revoke", "source", "version", "cancel", "fallback-revoke",
+            "fallback-version", "fallback-cancel", "reused-before-save", "new-before-save"})
     @org.springframework.transaction.annotation.Transactional(propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     void committedOcrFactDoesNotAuthorizeStaleClassification(String change,
             @org.junit.jupiter.api.io.TempDir java.nio.file.Path temp) throws Exception {
@@ -266,13 +424,30 @@ class OcrExecutionPostgresqlIT extends PostgresqlIntegrationTestSupport {
             org.mockito.Mockito.when(input.prepare(org.mockito.ArgumentMatchers.eq(scan),org.mockito.ArgumentMatchers.any())).thenReturn(new com.zjcxph.imgapi.ocr.OcrInput.Prepared(path,hash));
             org.mockito.Mockito.when(engine.recognize(org.mockito.ArgumentMatchers.eq("synthetic"),org.mockito.ArgumentMatchers.eq(path),org.mockito.ArgumentMatchers.eq(30),org.mockito.ArgumentMatchers.eq(65536),org.mockito.ArgumentMatchers.any()))
                     .thenReturn(new com.zjcxph.imgapi.ocr.OcrProtocol.Result("synthetic",1,1,java.util.List.of(),"synthetic"));
+            boolean beforeSave = change.endsWith("-before-save");
+            if ("reused-before-save".equals(change)) {
+                var previous = fact(scan, current.getArchiveId());
+                previous.setPreprocessingVersion("rgb-exif-v1");
+                previous.setModelChecksum(fingerprint);
+                mapper.saveFact(previous);
+            }
             boolean fallback=change.startsWith("fallback-");
             String mutation=fallback?change.substring("fallback-".length()):change;
             if(fallback) org.mockito.Mockito.doThrow(new com.zjcxph.imgapi.ocr.OcrFailure("CLASSIFICATION_FAILED"))
-                    .when(classification).classify(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any());
+                    .when(classification).classify(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any(),
+                    org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.anyBoolean());
             var tx=new org.springframework.transaction.support.TransactionTemplate(transactionManager) {
                 private boolean changed;
                 @Override public <T> T execute(org.springframework.transaction.support.TransactionCallback<T> callback) {
+                    if (beforeSave && !changed) {
+                        // 已读取当前结果或完成推理，保存事务尚未开始。另一个事务提交同图的新版本。
+                        changed = true;
+                        var newer = fact(scan, current.getArchiveId());
+                        newer.setResultVersion(replacement);
+                        newer.setModelChecksum(fingerprint);
+                        newer.setPreprocessingVersion("rgb-exif-v1");
+                        mapper.saveFact(newer);
+                    }
                     T result;
                     try { result=super.execute(callback); }
                     catch(com.zjcxph.imgapi.ocr.OcrFailure failure) {
@@ -297,7 +472,8 @@ class OcrExecutionPostgresqlIT extends PostgresqlIntegrationTestSupport {
             };
             var service=new com.zjcxph.imgapi.service.OcrJobService(mapper,scans,new com.zjcxph.imgapi.security.MedicalAccess(users,roles),engine,input,settings,tx,classification,guard);
             service.runOne();
-            if(fallback) org.mockito.Mockito.verify(classification).classify(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any());
+            if(fallback) org.mockito.Mockito.verify(classification).classify(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any(),
+                    org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.anyBoolean());
             else org.mockito.Mockito.verifyNoInteractions(classification);
             var item=mapper.items(current.getId(),0,50).getFirst();
             assertThat(item.getOcrResultVersion()).isNull();
@@ -311,7 +487,13 @@ class OcrExecutionPostgresqlIT extends PostgresqlIntegrationTestSupport {
             }
             assertThat(mapper.job(current.getId()).getLeaseToken()).isNull();
             assertThat(mapper.fact(scan)).isNotNull();
-            if ("version".equals(mutation)) assertThat(mapper.fact(scan).getResultVersion()).isEqualTo(replacement);
+            if ("version".equals(mutation) || beforeSave) {
+                assertThat(mapper.fact(scan).getResultVersion()).isEqualTo(replacement);
+            }
+            if (beforeSave) {
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mr_scan_ocr_history WHERE result_version=?",
+                        Integer.class, replacement)).isZero();
+            }
         } finally {
             com.zjcxph.imgapi.integration.OcrTestDataCleanup.purge(jdbc,transactionManager,current.getArchiveId(),null);
             jdbc.update("DELETE FROM app.mr_auth_user WHERE id=?",actor);

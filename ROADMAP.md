@@ -7,7 +7,7 @@
 | 风险 | 工作项 | 下一步与停止条件 |
 |---|---|---|
 | P0 | [精确患者与影像访问](docs/backend/archive-route05-decision-brief-20261211.md) | 隔离验证已有记录。实际 HIS 票据、在途撤权和现场身份规则仍须核验，不能据此扩大访问范围。 |
-| P1 | [CI 提速与超时治理](docs/engineering/ci-tiered-verification.md) | #939–#941 已合入。Codex 在 MRR 的 `codex/playwright-runtime` 分支验证浏览器回归提速、偶发失败与完整性。 |
+| P1 | [CI 提速与超时治理](docs/engineering/ci-tiered-verification.md) | #939–#941 已合入。`codex/playwright-runtime` 为历史验证分支。后续从统一开发入口按当前 SHA 核对浏览器耗时、偶发失败及用例完整性。 |
 | P1 | [病案身份治理 A/B/C](docs/backend/archive-governance-abc.md) | 本地实现与合成回归完成。现场核实异号、旧文件及客户端兼容性，正式身份切换冻结。 |
 | P1 | [病案归属与数据生命周期](docs/backend/relation-lifecycle-20261212.md) | 先确认权威来源、恢复、保留及维护窗口。正式关联写入、读取切换和历史批量修复保持冻结。各专项见[原 R1–R6 台账](docs/engineering/roadmap-history-20261214.md)。 |
 | P1 | [医院环境验收 #350](https://github.com/weepwood/MRR/issues/350) | 现场核对 Windows 安装与恢复、等量数据性能、医疗审计容量、真实存储、外部访问及 Chrome 86。CI 演练不能代替现场验收。 |
@@ -23,6 +23,70 @@
 [实验候选及发布阻塞](docs/backend/governance-stage-freeze-batch13.md) 是既有边界。自定义审计存储、双阶段分组、快照优化、条件OSS、外部严格候选保持默认关闭；不删除密文/账本/钥匙，不自动删除孤儿对象。无新生产证据不重复性能基准，不增加新框架、消息中间件或部署组件。
 
 ## 最近交付
+
+- **2026-12-27 · P1 · [1.2.16 累计审查](docs/engineering/release-review-1.2.16.md)**　[PR #955](https://github.com/weepwood/MRR/pull/955) 整合档案查询和导出、调阅退出、迁移与质控、前端工作区和运行状态。无新增迁移。合并及发布以 GitHub 记录为准，院内验收归 #350。
+
+- **2026-12-27 · P2 · [统计、患者与运行状态的七页交互复核](docs/design/frontend-statistics-and-status-20261227.md)**　修复筛选草稿混入翻页和重试、患者分组切换残留、统计缺测显示为零、状态页键盘失焦和运维历史单点缺失。129 项定向单测、43 项 Chrome 用例分批通过。未执行全量浏览器回归，现场验收仍归 #350。
+
+- **2026-12-27 · P1 · [后端第三轮深入复核与验收](docs/engineering/backend-third-review-20261227.md)**　补齐上轮剩余 10 个条件分支，修复运维诊断、迁移与图源、病案清单、临时文件清理、分类草稿、数据浏览、质控样本和日志分页。后端 `ff8c01b3` 本地通过 2,038 项单测、852 项集成测试，无跳过。现场存储、Windows 和容量验收待确认。
+
+- **2026-12-27 · P2 · [六个页面的设计与交互复核](docs/design/frontend-six-page-review-20261227.md)**　修复装箱查询混入草稿、历史识别末页丢失、数据表过滤超限和失败重试、OSS 与 Nginx 文件浏览失焦、帮助链接误导及窄屏分页遮挡。111 项定向单测通过，27 项 Chrome 用例分批复核通过。未运行全量浏览器矩阵，现场验收仍归 #350。
+
+- **2026-12-27 · P1 · [后端第二轮深入复核与验收](docs/engineering/backend-second-review-20261227.md)**　修复迁移进度与中断、装箱和患者分页、统计查询、部署就绪、诊断与监控、运行错误历史及文件时间。后端 `6a465284` 本地通过 1,915 项单测、723 项集成测试，无跳过。现场存储、Windows 和容量验收待确认。
+
+- **2026-12-27 · P2 · [前端窄屏、键盘与操作结果复核](docs/design/frontend-interactions-20261227.md)**　优化日志、影像审计、记录和运行错误的详情还焦，补齐人工决策历史键盘入口、导入错误提示、筛选与指标对齐和趋势图局部重试。低优先级串行验证，66 项定向单测、22 项 Chrome 用例分批通过。未跑全量矩阵和现场验收。
+
+- **2026-12-27 · P1 · [后端可靠性与验收记录](docs/engineering/backend-reliability-20261227.md)**　修复 Excel 编号失真、异步导出状态未确认、普查漏写和 OCR 过期结果写入。前后端已核对导入错误回执。后端 `317db2a2` 本地通过 1,896 项单测、663 项集成测试，无跳过。医院存储、Windows 恢复和 OCR 试点待现场确认，默认开关不变。
+
+- **2026-12-27 · P2 · [前端逐页设计复核与回归](docs/design/page-review-20261227.md)**　阶段 6 后本地完成 43 个页面场景与 22 个筛选场景检查，统一页头、导航、焦点、筛选布局与状态反馈。Vitest 2,111 项通过，生产和 Pages 构建通过。Chromium 完整运行 1,173 项通过、1 项点击超时，同一用例独立连续通过 5 次。按本机负载要求停止跨浏览器补测，保留 Firefox 未通过项。日常优先定向 Chromium，现场 Chrome 86 仍待 #350 验证。
+
+- **2026-12-27 · P2 · [前端架构阶段 6 与总交接](docs/engineering/frontend-acceptance-phase6.md)**　阶段 0 至 6 本地实施完成。身份证查询收回影像工作区，跨页例外从初始 15 项降至仅首页装配。全量 Vitest 2103 项、专项 Mock 浏览器 85 项含预热、后端 Mockito 36 项通过。列表暖刷新首轮 P95 超出复审线，单独复测未复现。生产及 Pages 构建通过，现场验收仍归 #350。
+
+- **2026-12-27 · P2 · [前端架构阶段 5](docs/engineering/frontend-workspaces-phase5.md)**　关系工作台与 OSS 迁移支持分区重试，监控和外观面板移出页面私有目录，首页隐藏暂停计时，设置读取异常禁止首次写回。全量 Vitest 2103 项通过，Mock 浏览器分轮 95、146 项通过，修复后复跑 OSS 32 项通过，均含预热。生产与 Pages 构建通过，阶段 6 未启动。
+
+- **2026-12-27 · P1 · [前端架构阶段 4](docs/engineering/frontend-archive-phase4.md)**　档案袋共用检索、阅读与访问范围、ZIP 和 PDF 任务隔离、OCR 与分类分批落地。Vitest 2092 项、后端专项 36 项通过。浏览器分轮 199、7 项，外调隔离修复后重跑 35 项，均含预热。生产与 Pages 构建通过，现场验收仍归 #350。阶段 5 未启动。
+
+- **2026-12-27 · P2 · [前端架构阶段 3](docs/engineering/frontend-query-phase3.md)**　普通分页与复合查询统一取消和结果归属，患者概况支持独立重试。全量 Vitest 2081 项、专项 Playwright 57 项含预热、生产构建与 Chrome 86 静态检查通过。阶段 4 未启动。
+
+- **2026-12-27 · P1 · [前端架构阶段 2](docs/engineering/frontend-navigation-phase2.md)**　完成档案访问模式归位、在途校验失效处理和授权菜单别名投影。全量 Vitest 2071 项、专项 Chromium 75 项含预热、生产和 Pages 构建通过。前期 Mock 缺口已修复。现场权限与外调验收仍归 #350，未启动阶段 3。
+
+- **2026-12-27 · P2 · Mock 覆盖修复**　外调注销按受限演示策略返回 503。OSS 新旧整案上传路由显式注册并复用相同处理，oss 与 oss-capabilities 加入严格检查。dev、pages 静态匹配各 265/265，扫描器单测 5 项、Mock Chromium 10 项和类型检查通过。未修改生产接口，回退本提交会恢复原覆盖缺口。
+
+- **2026-12-27 · P2 · [前端架构阶段 0、1](docs/engineering/frontend-storage-pilot.md)**　[ADR-0012](docs/adr/0012-frontend-feature-boundaries.md) 落地，OSS 两页互引清零。19 项治理、160 项 Vitest、63 项 Playwright 检查及生产构建通过。全局 Mock 严格检查仍有基线缺口。阶段 2 未启动。
+
+- **2026-12-27 · P1 · [外部调阅一键检查与离线分析](deploy/windows/external-access-check.md)**　#715、#350。中文风险分级、整改和退役清单已完成合成回归，Windows 实机与院内签认待办。[验证记录](docs/engineering/external-retirement-20261226.md)
+
+- **2026-12-27 · P1 · [外部调阅现场只读检查](deploy/windows/external-access-check.md)**　#715、#350。本地工具及合成回归完成，Windows 实机和院内证据待核。[验证记录](docs/engineering/external-retirement-20261226.md)
+
+- **2026-12-26 · P1 · [外部调用入口和退役计划](docs/engineering/external-retirement-20261226.md)**　#715、#350。本地已修复注销重试、联调清理和代理故障日志。院内调用清点、真实会话与代理验证待办，尚未停用接口。
+
+- **2026-12-26 · P1 · [外部查询、授权和审计复核](docs/engineering/external-access-review-20261226.md)**　关联 #715、#350。补测加密查询拒绝、审计顺序、兼容模式及外部签发前置条件。保持旧 V2 未接入，Legacy 默认关闭，未变更原权限和审计策略。现场调用方迁移仍待验收。
+
+- **2026-12-26 · P1 · 外部调阅注销回执（#350，ADR-0003）**　从 27b3afe7 修复外部会话撤销零行仍报成功。零行复查仅在会话已失效时接受；未确认返回业务码 503，已识别会话尝试记失败，保留 Cookie 供重试。审计故障不阻断撤销。临时 PostgreSQL 16 触发器下旧实现未拒绝，修复后 ld-consumer-regression 的 136 项单测、174 项集成通过。AI 自审核对重复注销、失败及重试，不变更表或授权。未验现场客户端；单独 revert 会恢复误报风险。
+
+- **2026-12-26 · P3 · [36 个备份差异文件复核](docs/engineering/archive-history-review-20261226.md)**　身份回归已纳入 f7c59e2a，旧 V2 外部查询协议留作独立评估，其余沿用当前实现。仅文档，可单独回退。
+
+- **2026-12-26 · P1 · 档案袋查询历史上架号（#469、#480）**　从 feb474ec 修复[历史写入](frontend-fantastic-admin/src/views/statistics/archive/composables/useArchiveImages.ts)。命中优先采用已核验的影像上架号，缺失、空结果和异常只回退到实际提交值。旧版三项单测和一项 Chromium 请求断言复现草稿误写。修复后相关 Vitest 107 项、Chromium Mock 16 项（含预热）、类型及改动文件 ESLint 通过。AI 自审核对权限拒绝、外部会话、前导零与高号补全；不改接口、存量记录或数据库，未验医院环境、真实持久化和 Chrome 86。可独立 revert 本次提交。
+
+- **2026-12-26 · P3 · 侧栏动效采样**　[PR #955](https://github.com/weepwood/MRR/pull/955) 第 7 组四项中间帧断言失败。[侧栏测试](frontend-fantastic-admin/e2e/sidebar-selection-motion.spec.ts)在选中后计时并采样原生过渡，保留逐帧互斥与单调断言。延迟释放 1.3 秒旧测试四项失败，新测试正常四项通过，延迟复核三项通过、刻意禁用变换的对照组按预期失败。ESLint 通过，AI 自审。未改生产样式，远端门禁待重跑，单独回退该测试提交即可。
+
+- **2026-12-26 · P3 · 导航搜索可见行数**　[共享面板](frontend-fantastic-admin/src/assets/styles/components/glass-surface.css)从固定 5 行调整为桌面 8、10 或 12 行，窄屏 6 行，短屏按高度收缩。保留 48px 行高。先复现翻页仍移动 5 行，再通过 Chromium Mock 18 项、样式单测 119 项、变更文件类型及 lint 检查。AI 自审，未实测 Chrome 86，可独立回退。
+
+- **2026-12-26 · P2 · 分层导航搜索与拼音匹配**　顶栏和展厅复用[导航搜索](frontend-fantastic-admin/src/layouts/components/Topbar/Toolbar/NavSearch/search.vue)。输入卡和选中底板均为 46px，去掉列表标题与快捷键栏。先复现 `da` 漏搜，再验证词中首字母、全拼、汉字拼音混输和「影视档案袋」别名。仍只搜索授权菜单和已准入的旧入口。展厅仅预览。[专项测试](frontend-fantastic-admin/e2e/nav-search.spec.ts)覆盖输入法、键盘、拒绝路径、空态和焦点恢复。Chromium Mock 44 项、样式单测 119 项、类型与变更文件 lint 通过。AI 自审，未实测 Chrome 86 或院内终端。可独立回退本次提交。
+
+- **2026-12-26 · P2 · 深色层级与暖色表单**　提亮经典和暖色深色表面，统一展厅浮层、导航与表格层次。暖色亮屏输入框三边改用浅暖灰，底边保留 3:1 定位线。按[设计规范](frontend-fantastic-admin/DESIGN.md)补测[文字对比度](frontend-fantastic-admin/e2e/text-token-contrast.spec.ts)，经典深色错误提示在三种表面上最低值由 2.48:1 提至 4.85:1。Chromium Mock 80 项、单测 166 项、类型与变更文件 lint 通过。AI 自审，未穷举所有页面或实测 Chrome 86 与现场终端。可独立回退本次提交。
+
+- **2026-12-26 · P2 · 前端双向切换动效**　扫描 232 个 Vue 文件及相关样式与脚本。展厅与业务页共用[切换曲线及分档时长](frontend-fantastic-admin/DESIGN.md)，修复分段底板约 7.6px 回弹及快速切换主题时的取消异常。[专项回归](frontend-fantastic-admin/e2e/switch-motion.spec.ts)覆盖导航、开关、档案袋、减少动态效果和浏览器降级。Chromium Mock 91 项、单测 122 项、类型及变更文件 lint 通过。未逐页穷举或实测 Chrome 86。可独立回退本次提交。
+
+- **2026-12-26 · P3 · 登录与注册切换**　[登录页](frontend-fantastic-admin/src/views/login.vue)在横移期间显示双侧 24px 柔边，表单与选中底板共用 220ms 双向切换曲线。未改认证与提交逻辑。[切换采样](frontend-fantastic-admin/e2e/login-switch-spacing.spec.ts)已复现旧版无柔边、前 20% 时间位移约 67% 的问题。修复后登录专项 Chromium Mock 33 项、动效与令牌单测 15 项、类型和变更文件 lint 通过，复核双主题、反向点击和减少动效。未实测 Chrome 86，可独立回退。
+
+- **2026-12-26 · P3 · 前端复合字段审查**　扫描 232 个 Vue 文件，抽查 33 个入口或状态的明暗主题与桌面、窄屏布局。[档案袋](frontend-fantastic-admin/e2e/query-diagnostics.spec.ts)追踪编号按钮原越出内框 28px，改用后缀并保留全选、复制和 Tab 顺序。[展厅主题示例](frontend-fantastic-admin/e2e/ui-v12-deep.spec.ts)补齐无 `:has()` 时的只读底色。两例先失败后通过。基线业务布局 35 项、修复后控件和交互 110 项 Chromium Mock 通过，另通过样式归属单测 25 项、类型和变更文件 lint。未实测 Chrome 86，未穷举所有弹层和权限组合。可独立回退本次提交。
+
+- **2026-12-26 · P3 · 组件展厅**　[复合字段](frontend-fantastic-admin/src/views/ui-components/components/SpecialExamples.vue)改用只读输入框后缀容纳操作按钮，移除双层边框。原按钮越出输入框 28px。[展厅回归](frontend-fantastic-admin/e2e/ui-components.spec.ts)在关闭演示会话的 Chromium Mock 下 14 项通过，覆盖双主题、五档宽度和键盘操作。ESLint、Stylelint 通过。未实测 Chrome 86，可独立回退。
+
+- **2026-12-26 · P3 · AI 接手说明**　已补[业务索引与验证示例](docs/README.md#按业务追踪代码)、[交接模板](docs/engineering/ai-handoff.md#交接模板)和归档指引。在 `c20c4a28` 基线上核对文档及架构检查，45 项治理测试、导出示例 38 项 Vitest、7 项 JUnit 和 1 项 Chromium Mock 下载用例（另含预热）通过。仅改说明，可独立回退。未验真实存储、现场环境和 Chrome 86。
+
+- **2026-12-26 · P3 · 本地分支维护**　已将发版合入后的自动归档、独立恢复验证和开发分支对齐写入 [AGENTS.md](AGENTS.md#发版合并后自动归档开发历史并对齐主线)。1.2.15 已从 bundle 恢复核对 68 个提交，原开发基线由本地标签 `archive/local-development-1.2.15` 保留。
 
 - **2026-12-26 · P1 · [1.2.15 累计审查](docs/engineering/release-review-1.2.15.md)**　整合写入一致性、权限刷新和中断恢复。合并和发布以 GitHub 记录为准，院内启用归 #350。
 

@@ -57,12 +57,11 @@ for (const palette of ['mrr', 'gr8r']) {
       await target.hover()
       await page.mouse.down()
       await expect.poll(() => target.evaluate(rail)).toMatchObject({ height: 0, opacity: '0' })
-      // Sample real animation frames from pointer release through route activation.
+      // 路由激活可能晚于松开鼠标，按实际选中状态采样，避免慢帧跨过整段过渡。
       await nav.evaluate((el) => {
         const links = [...el.querySelectorAll('a.menu-item-container')]
         const target = links.find(a => a.textContent?.trim() === '病案扫描统计')!
         const frames: { height: number, active: boolean, visible: number }[] = []
-        const start = performance.now()
         function sample() {
           const style = getComputedStyle(target, '::after')
           const scale = Math.abs(new DOMMatrixReadOnly(style.transform).d)
@@ -71,10 +70,38 @@ for (const palette of ['mrr', 'gr8r']) {
             active: target.getAttribute('aria-current') === 'page',
             visible: links.filter(a => !a.closest('[aria-hidden=true]') && Number.parseFloat(getComputedStyle(a, '::after').opacity) > 0.01).length,
           })
-          if (performance.now() - start < 1200) { requestAnimationFrame(sample) }
+        }
+        // 保留真实帧的互斥检查，包括选中之前及过渡结束后的稳定阶段。
+        let activatedAt: number | undefined
+        function track() {
+          sample()
+          if (activatedAt === undefined || performance.now() - activatedAt < 1200) { requestAnimationFrame(track) }
           else { el.setAttribute('data-rail-test-frames', JSON.stringify(frames)) }
         }
-        requestAnimationFrame(sample)
+        requestAnimationFrame(track)
+        const observer = new MutationObserver(() => {
+          if (target.getAttribute('aria-current') !== 'page') { return }
+          observer.disconnect()
+          activatedAt = performance.now()
+          const transition = target.getAnimations({ subtree: true }).find(animation =>
+            animation instanceof CSSTransition && animation.transitionProperty === 'transform'
+            && animation.effect instanceof KeyframeEffect && animation.effect.pseudoElement === '::after',
+          )
+          if (transition) {
+            transition.pause()
+            try {
+              const duration = Number(transition.effect!.getComputedTiming().duration)
+              for (const fraction of [0, 0.25, 0.5, 0.75, 0.9]) {
+                transition.currentTime = duration * fraction
+                sample()
+              }
+            }
+            finally {
+              transition.play()
+            }
+          }
+        })
+        observer.observe(target, { attributes: true, attributeFilter: ['aria-current'] })
       })
       await page.mouse.up()
       await expect(page).toHaveURL(/\/statistics$/)

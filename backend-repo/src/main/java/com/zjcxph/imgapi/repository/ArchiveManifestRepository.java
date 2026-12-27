@@ -18,6 +18,22 @@ public class ArchiveManifestRepository {
     private static final Set<String> RESULTS = Set.of("VERIFIED", "READABLE_NO_BASELINE",
             "SIZE_MISMATCH", "CHECKSUM_MISMATCH", "EMPTY", "READ_FAILED", "SOURCE_UNAVAILABLE",
             "TIMEOUT", "INTERRUPTED", "MISSING_OR_UNREADABLE", "BUDGET_EXCEEDED", "STALE_SCAN");
+    // 同一份快照供结束、恢复、报告、比较与保留判断使用。序号从 1 开始且有联合主键，
+    // 总数和最大序号一致即可排除缺号。状态集合只来自本类的固定枚举值。
+    private static final String CONSISTENT_FIXED = """
+            (m.snapshot_count IS NOT NULL AND (m.status<>'COMPLETED' OR m.processed=m.snapshot_count)
+             AND (SELECT count(*)=m.snapshot_count AND COALESCE(max(x.ordinal),0)=m.snapshot_count
+                  FROM app.mrr_archive_manifest_member x WHERE x.manifest_id=m.id)
+             AND (SELECT count(*)=m.anomalies AND count(x.scan_id)=m.anomalies
+                  FROM app.mrr_archive_manifest_anomaly a
+                  LEFT JOIN app.mrr_archive_manifest_member x
+                    ON x.manifest_id=a.manifest_id AND x.ordinal=a.ordinal AND x.scan_id=a.scan_id
+                   AND a.ordinal<=m.processed AND a.status IN ('%s')
+                  WHERE a.manifest_id=m.id)
+             AND (SELECT count(*)=m.recovery_count
+                         AND count(*) FILTER (WHERE r.attempt>m.recovery_count OR r.processed>m.processed)=0
+                  FROM app.mrr_archive_manifest_recovery r WHERE r.manifest_id=m.id))
+            """.formatted(String.join("','", RESULTS.stream().filter(status -> !"VERIFIED".equals(status)).sorted().toList()));
     private static final String SOURCE_FINGERPRINT =
             "encode(sha256(convert_to(ROW(archive_id, uploadflag, pages, folder, filename, brxh, bah, sjh,"
             + " source_type, source_node, source_ref, oss_url, file_size, checksum_md5, xmin::text)::text,'UTF8')),'hex')";
@@ -172,11 +188,11 @@ public class ArchiveManifestRepository {
     public boolean finish(Lease lease, String status) {
         if (!Set.of("COMPLETED","PARTIAL").contains(status)) throw new IllegalArgumentException("Invalid finish");
         return jdbc.update("""
-                UPDATE app.mrr_archive_manifest SET status=?, lease_token=NULL, lease_until=NULL,
+                UPDATE app.mrr_archive_manifest m SET status=?, lease_token=NULL, lease_until=NULL,
                     updated_at=clock_timestamp()
                 WHERE id=? AND status='RUNNING' AND lease_token=? AND lease_until>clock_timestamp()
-                    AND (snapshot_count IS NULL OR (?='COMPLETED' AND processed=snapshot_count))
-                """, status, lease.id(), lease.token(),status) == 1;
+                    AND (snapshot_count IS NULL OR (?='COMPLETED' AND processed=snapshot_count AND %s))
+                """.formatted(CONSISTENT_FIXED), status, lease.id(), lease.token(),status) == 1;
     }
 
     @Transactional(timeout = 5)
@@ -203,14 +219,7 @@ public class ArchiveManifestRepository {
                       AND m.snapshot_count IS NOT NULL AND m.processed<m.snapshot_count AND m.recovery_count<3
                       AND NOT EXISTS(SELECT 1 FROM app.mrr_archive_manifest newer WHERE newer.archive_id=m.archive_id AND newer.id>m.id)
                       AND NOT EXISTS(SELECT 1 FROM app.mrr_archive_manifest active WHERE active.status IN ('PENDING','RUNNING'))
-                      AND m.snapshot_count=(SELECT count(*) FROM app.mrr_archive_manifest_member WHERE manifest_id=m.id)
-                      AND m.snapshot_count=(SELECT max(ordinal) FROM app.mrr_archive_manifest_member WHERE manifest_id=m.id)
-                      AND m.anomalies=(SELECT count(*) FROM app.mrr_archive_manifest_anomaly WHERE manifest_id=m.id)
-                      AND NOT EXISTS(SELECT 1 FROM app.mrr_archive_manifest_anomaly a
-                          LEFT JOIN app.mrr_archive_manifest_member x
-                            ON x.manifest_id=a.manifest_id AND x.ordinal=a.ordinal AND x.scan_id=a.scan_id
-                          WHERE a.manifest_id=m.id AND (a.ordinal>m.processed OR x.scan_id IS NULL))
-                      AND m.recovery_count=(SELECT count(*) FROM app.mrr_archive_manifest_recovery WHERE manifest_id=m.id)
+                      AND %s
                     RETURNING id,recovery_count,processed
                 ), audited AS (
                     INSERT INTO app.mrr_archive_manifest_recovery(manifest_id,attempt,actor_id,processed)
@@ -219,7 +228,7 @@ public class ArchiveManifestRepository {
                 )
                 SELECT (SELECT count(*) FROM resumed) AS resumed_count,
                        (SELECT count(*) FROM audited) AS audited_count
-                """,version,archiveId,actorId);
+                """.formatted(CONSISTENT_FIXED),version,archiveId,actorId);
         // Reject a missing audit inside this transaction, before the caller sees the result.
         if (!counts.get("resumed_count").equals(counts.get("audited_count"))) {
             throw new BusinessException(409,"核验恢复记录未保存，任务未恢复");
@@ -273,15 +282,7 @@ public class ArchiveManifestRepository {
                              AND anomalies=0 AND length(digest_chain)=64) AS digest,
                            updated_at::text AS updated
                     FROM app.mrr_archive_manifest m
-                    WHERE id=? AND archive_id=? AND snapshot_count IS NOT NULL
-                      AND snapshot_count=(SELECT count(*) FROM app.mrr_archive_manifest_member WHERE manifest_id=m.id)
-                      AND (status<>'COMPLETED' OR processed=snapshot_count)
-                      AND NOT EXISTS(SELECT 1 FROM app.mrr_archive_manifest_member x
-                          WHERE x.manifest_id=m.id AND x.ordinal>m.snapshot_count)
-                      AND NOT EXISTS(SELECT 1 FROM app.mrr_archive_manifest_anomaly a
-                          LEFT JOIN app.mrr_archive_manifest_member x
-                            ON x.manifest_id=a.manifest_id AND x.ordinal=a.ordinal AND x.scan_id=a.scan_id
-                          WHERE a.manifest_id=m.id AND (a.ordinal>m.processed OR x.scan_id IS NULL))
+                    WHERE id=? AND archive_id=? AND %s
                 ), counts AS (
                     SELECT (a.ordinal-1)/5000+1 AS segment,a.status,count(*)::int AS count
                     FROM app.mrr_archive_manifest_anomaly a JOIN v ON v.id=a.manifest_id
@@ -291,7 +292,7 @@ public class ArchiveManifestRepository {
                        v.digest,v.updated,g.segment,c.status,COALESCE(c.count,0)
                 FROM v LEFT JOIN LATERAL generate_series(1,(v.snapshot_count+4999)/5000) g(segment) ON true
                 LEFT JOIN counts c ON c.segment=g.segment ORDER BY g.segment,c.status
-                """, (rs,n)->new ReportPart(rs.getLong(1),rs.getLong(2),rs.getString(3),rs.getInt(4),
+                """.formatted(CONSISTENT_FIXED), (rs,n)->new ReportPart(rs.getLong(1),rs.getLong(2),rs.getString(3),rs.getInt(4),
                 rs.getInt(5),rs.getInt(6),rs.getInt(7),rs.getBoolean(8),rs.getString(9),
                 rs.getObject(10,Integer.class),rs.getString(11),rs.getInt(12)),version,archiveId);
         if (parts.isEmpty()) return Optional.empty();
@@ -328,7 +329,10 @@ public class ArchiveManifestRepository {
     @Transactional(readOnly = true, timeout = 5)
     public Optional<Comparison> compare(long archiveId, long baseVersion, long targetVersion) {
         return jdbc.query("""
-                WITH versions AS MATERIALIZED (
+                WITH checked AS MATERIALIZED (
+                    SELECT id,archive_id,snapshot_count,status,processed,anomalies,digest_chain
+                    FROM app.mrr_archive_manifest m WHERE m.archive_id=? AND m.id IN (?,?) AND %s
+                ), versions AS MATERIALIZED (
                     SELECT a.id AS base_id,b.id AS target_id,a.archive_id,
                            a.snapshot_count AS base_count,b.snapshot_count AS target_count,
                            CASE WHEN a.status='COMPLETED' AND b.status='COMPLETED'
@@ -338,9 +342,8 @@ public class ArchiveManifestRepository {
                                       AND length(a.digest_chain)=64 AND length(b.digest_chain)=64
                                 THEN CASE WHEN a.digest_chain=b.digest_chain THEN 'SAME' ELSE 'DIFFERENT' END
                                 ELSE 'UNAVAILABLE' END AS digest_comparison
-                    FROM app.mrr_archive_manifest a JOIN app.mrr_archive_manifest b ON a.archive_id=b.archive_id
-                    WHERE a.archive_id=? AND a.id=? AND b.id=? AND a.id<>b.id
-                        AND a.snapshot_count IS NOT NULL AND b.snapshot_count IS NOT NULL
+                    FROM checked a JOIN checked b ON a.archive_id=b.archive_id
+                    WHERE a.id=? AND b.id=? AND a.id<>b.id
                 ), base_members AS MATERIALIZED (
                     SELECT m.scan_id,m.fingerprint FROM versions v
                     JOIN app.mrr_archive_manifest_member m ON m.manifest_id=v.base_id
@@ -361,35 +364,35 @@ public class ArchiveManifestRepository {
                 FROM versions v CROSS JOIN counts c
                 WHERE v.base_count=c.removed+c.changed+c.unchanged
                   AND v.target_count=c.added+c.changed+c.unchanged
-                """, (rs,n) -> new Comparison(rs.getLong(1),rs.getLong(2),rs.getLong(3),
+                """.formatted(CONSISTENT_FIXED), (rs,n) -> new Comparison(rs.getLong(1),rs.getLong(2),rs.getLong(3),
                 rs.getInt(4),rs.getInt(5),rs.getInt(6),rs.getInt(7),rs.getInt(8),rs.getInt(9),rs.getString(10)),
-                archiveId,baseVersion,targetVersion).stream().findFirst();
+                archiveId,baseVersion,targetVersion,baseVersion,targetVersion).stream().findFirst();
     }
 
     @Transactional(timeout = 5)
     public int pruneExpired(int days) {
         return jdbc.update("""
                 DELETE FROM app.mrr_archive_manifest WHERE id=(
-                    SELECT m.id FROM app.mrr_archive_manifest m
-                    WHERE m.status NOT IN ('PENDING','RUNNING')
-                      AND m.updated_at<clock_timestamp()-make_interval(days=>?)
-                      AND EXISTS(SELECT 1 FROM app.mrr_archive_manifest newer
-                                 WHERE newer.archive_id=m.archive_id AND newer.id>m.id
-                                   AND newer.status='COMPLETED')
-                    ORDER BY m.updated_at,m.id FOR UPDATE SKIP LOCKED LIMIT 1
+                    SELECT older.id FROM app.mrr_archive_manifest older
+                    WHERE older.status NOT IN ('PENDING','RUNNING')
+                      AND older.updated_at<clock_timestamp()-make_interval(days=>?)
+                      AND EXISTS(SELECT 1 FROM app.mrr_archive_manifest m
+                                 WHERE m.archive_id=older.archive_id AND m.id>older.id AND m.status='COMPLETED'
+                                   AND ((older.snapshot_count IS NULL AND m.snapshot_count IS NULL) OR %s))
+                    ORDER BY older.updated_at,older.id FOR UPDATE SKIP LOCKED LIMIT 1
                 )
-                """,Math.max(90,days));
+                """.formatted(CONSISTENT_FIXED),Math.max(90,days));
     }
 
     private List<Summary> summaries(String clause, Object... args) {
         return jdbc.query("""
                 SELECT id, archive_id, status, upper_scan_id, processed, verified, anomalies, failures,
                     CASE WHEN status='COMPLETED' AND processed>0 AND anomalies=0
-                              AND processed=COALESCE(snapshot_count,processed) AND length(digest_chain)=64
+                              AND length(digest_chain)=64 AND (snapshot_count IS NULL OR %s)
                          THEN digest_chain END,
                     created_at::text, updated_at::text, snapshot_count, recovery_count
-                FROM app.mrr_archive_manifest
-                """ + clause, (rs,n) -> new Summary(rs.getLong(1),rs.getLong(2),rs.getString(3),
+                FROM app.mrr_archive_manifest m
+                """.formatted(CONSISTENT_FIXED) + clause, (rs,n) -> new Summary(rs.getLong(1),rs.getLong(2),rs.getString(3),
                 rs.getInt(4),rs.getInt(5),rs.getInt(6),rs.getInt(7),rs.getInt(8),
                 rs.getString(9),rs.getString(10),rs.getString(11),(Integer)rs.getObject(12),rs.getInt(13)), args);
     }
@@ -406,8 +409,11 @@ public class ArchiveManifestRepository {
                 WHERE a.manifest_id=? AND a.ordinal>?
                 ORDER BY a.ordinal LIMIT 100
                 """, (rs,n) -> {
-                    if (!rs.getBoolean(7)) throw new BusinessException(409, "异常记录与校验成员不一致");
-                    return new Anomaly(rs.getInt(1),rs.getInt(2),rs.getString(3),
+                    String status = rs.getString(3);
+                    if (!rs.getBoolean(7) || "VERIFIED".equals(status) || !RESULTS.contains(status)) {
+                        throw new BusinessException(409, "异常记录与校验成员不一致");
+                    }
+                    return new Anomaly(rs.getInt(1),rs.getInt(2),status,
                             rs.getLong(4),rs.getString(5),rs.getString(6));
                 }, id, Math.max(0,afterOrdinal));
     }

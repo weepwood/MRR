@@ -1,7 +1,7 @@
 import type { GalleryImage } from '../../types'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, ref } from 'vue'
-import { setArchiveAccessMode } from '../../access-mode'
+import { setArchiveAccessMode } from '@/utils/archive-access-mode'
 import { useArchiveSelectedZip } from '../useArchiveSelectedZip'
 
 const mocks = vi.hoisted(() => ({ start: vi.fn(), discard: vi.fn(), auth: vi.fn(() => true), warning: vi.fn(), error: vi.fn() }))
@@ -61,4 +61,11 @@ describe('selected ZIP', () => {
     selection.value = []
     expect(mocks.discard).not.toHaveBeenCalled()
   })
+})
+
+it('同一影像编号切换上架号也要作废选页 ZIP', async () => {
+  const { selection, task } = setup([{ id: 1, bah: '10000201', sjh: '20000201' }])
+  await task.start()
+  selection.value = [{ id: 1, bah: '10000201', sjh: '20000202' }]
+  expect(mocks.discard).toHaveBeenCalledOnce()
 })

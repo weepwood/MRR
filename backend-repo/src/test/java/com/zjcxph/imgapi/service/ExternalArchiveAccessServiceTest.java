@@ -92,6 +92,37 @@ class ExternalArchiveAccessServiceTest {
     }
 
     @Test
+    void logoutRejectsAnUnexpectedUpdateCount() {
+        when(accessMapper.revokeSession(anyString())).thenReturn(2);
+        assertThatThrownBy(() -> service.revokeSession("synthetic"))
+                .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(error.getCode()).isEqualTo(503));
+        verify(accessMapper, org.mockito.Mockito.never()).findSession(anyString());
+    }
+
+    @Test
+    void logoutDoesNotClaimSuccessWhenConfirmationIsUnavailable() throws Exception {
+        var stored = storedGrant(List.of(new com.zjcxph.imgapi.dto.resp.ExternalArchiveCaseDTO("123", "", null, null, null)));
+        when(accessMapper.findSession(anyString())).thenReturn(stored).thenThrow(new IllegalStateException("synthetic-db"));
+        when(accessMapper.touchSession(anyString())).thenReturn(1);
+        when(accessMapper.revokeSession(anyString())).thenReturn(0);
+        var controller = new com.zjcxph.imgapi.controller.ExternalArchiveController(objectMapper, service,
+                org.mockito.Mockito.mock(ArchiveExportService.class), org.mockito.Mockito.mock(ImageContentService.class));
+        var request = new org.springframework.mock.web.MockHttpServletRequest("POST", "/api/v1/external/archive/logout");
+        request.setCookies(new jakarta.servlet.http.Cookie(ExternalArchiveAccessService.SESSION_COOKIE_NAME, "synthetic"));
+        request.setAttribute("requestId", "synthetic-external-audit");
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+        assertThatThrownBy(() -> controller.logout(request, response))
+                .isInstanceOfSatisfying(BusinessException.class, error -> {
+                    assertThat(error.getCode()).isEqualTo(503);
+                    assertThat(error.getMessage()).doesNotContain("synthetic-db");
+                });
+        assertThat(response.getHeader("Set-Cookie")).isNull();
+        verify(accessMapper).insertAccessLog(CLIENT_ID, stored.getExternalUserId(), null, null,
+                "SESSION_LOGOUT", null, request.getRemoteAddr(), null, "FAILED",
+                "synthetic-external-audit", "REVOCATION_UNCONFIRMED");
+    }
+
+    @Test
     void externalAuditRetainsTrustedContextWithoutRawBrowserHeader() {
         var grant = new com.zjcxph.imgapi.security.ExternalArchiveGrant(
                 CLIENT_ID, "synthetic", false, System.currentTimeMillis() + 60000, List.of());
@@ -304,6 +335,26 @@ class ExternalArchiveAccessServiceTest {
         assertThat(ticket.grant().allows("10000002","20000001")).isFalse();
         org.mockito.Mockito.verify(accessMapper).insertTicket(anyString(),anyString(),anyString(),anyBoolean(),
                 anyString(),any(LocalDateTime.class),anyString());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"disabled", "expired", "invalid-signature"})
+    void rejectedCallerCannotStartTicketWork(String scenario) throws Exception {
+        var request = new ExternalArchiveTicketRequest();
+        request.setExternalUserId("synthetic");
+        request.setBah("123");
+        String body = objectMapper.writeValueAsString(request);
+        String timestamp = Long.toString(Instant.now().minusSeconds("expired".equals(scenario) ? 3600 : 0).getEpochSecond());
+        String nonce = UUID.randomUUID().toString();
+        String signed = signature(timestamp, nonce, body);
+        if ("disabled".equals(scenario)) {
+            properties.getClients().getFirst().setEnabled(false);
+        }
+        String supplied = "invalid-signature".equals(scenario) ? "invalid" : signed;
+        assertThatThrownBy(() -> service.createTicket(
+                CLIENT_ID, timestamp, nonce, supplied, "POST", PATH, body, "127.0.0.1", request))
+                .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(error.getCode()).isEqualTo(401));
+        org.mockito.Mockito.verifyNoInteractions(accessMapper, scanService);
     }
 
     @Test

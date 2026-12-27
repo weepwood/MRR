@@ -94,6 +94,12 @@ textarea {
   font: inherit;
 }
 
+/* 主导航静止时透出顶栏或窄栏底色，避免原生按钮在深色模式下填充系统灰。 */
+.mrr-navigation-control[aria-pressed] {
+  appearance: none;
+  background: transparent;
+}
+
 .mrr-navigation-control:focus-visible {
   outline: 2px solid var(--mrr-navigation-active-foreground);
   outline-offset: -2px;
@@ -126,7 +132,9 @@ textarea {
   opacity: 0;
   transform: translateY(-50%) scaleY(0);
   transform-origin: center;
-  transition: transform var(--mrr-motion-move) var(--mrr-ease-out);
+
+  /* 选中归属即时更新，只有新指示线展开，避免同时标亮两项。 */
+  transition: transform var(--mrr-motion-move) var(--mrr-ease-switch);
 }
 
 .mrr-nav-leaf[aria-current="page"]::after,

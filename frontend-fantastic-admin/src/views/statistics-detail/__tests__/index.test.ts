@@ -3,6 +3,7 @@ import { ElMessage } from 'element-plus'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, KeepAlive, reactive, ref } from 'vue'
 
+import AppError from '@/components/AppError/index.vue'
 import { ARCHIVE_DEPARTMENT_THEME_LOCAL_KEY, ARCHIVE_DEPARTMENT_THEME_SETTING_KEY } from '@/utils/archive-department-theme'
 import { downloadBlob } from '@/utils/file-download'
 import ArchiveDetailContent from '../ArchiveDetailContent.vue'
@@ -263,6 +264,25 @@ describe('statistics detail responsive pagination', () => {
     wrapper.unmount()
   })
 
+  it('明细含无效行时提供重试，不把丢行后的结果当作完整一页', async () => {
+    const good = createArchiveResponse(2, 18)
+    api.getStatisticsList.mockResolvedValueOnce({ data: { ...good.data, list: [null, good.data.list[1]] } }).mockResolvedValueOnce(good)
+    const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
+    try {
+      await flushPromises()
+      expect(wrapper.findAll('.archive-folder-card')).toHaveLength(0)
+      expect(wrapper.find('.pagination-stub').exists()).toBe(false)
+      const retry = wrapper.getComponent(AppError)
+      expect(retry.props('message')).toContain('未取得有效登记列表')
+      retry.vm.$emit('retry')
+      await flushPromises()
+      expect(wrapper.findAll('.archive-folder-card')).toHaveLength(2)
+      expect(wrapper.find('.pagination-stub').exists()).toBe(true)
+      expect(api.getStatisticsList).toHaveBeenCalledTimes(2)
+    }
+    finally { wrapper.unmount() }
+  })
+
   it('shows zero for a successful empty registration page and unknown totals when absent', async () => {
     api.getStatisticsList.mockResolvedValueOnce({ data: { list: [], page: 1, size: 18, totalPages: 0 } })
     const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
@@ -270,6 +290,7 @@ describe('statistics detail responsive pagination', () => {
     const cards = wrapper.findAll('.mrr-metric-card').map(card => card.text())
     expect(cards[0]).toContain('|未知|')
     expect(cards[3]).toContain('当前页登记页数|0|')
+    expect(wrapper.find('.pagination-stub').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -305,6 +326,78 @@ describe('statistics detail responsive pagination', () => {
 
     expect(api.getStatisticsList).toHaveBeenCalledTimes(2)
     wrapper.unmount()
+  })
+
+  it('调整列数、刷新、翻页和失败重试沿用已提交条件，不把筛选草稿发给服务端', async () => {
+    const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
+    try {
+      await flushPromises()
+      const vm = wrapper.getComponent(ArchiveDetailContent).vm as unknown as {
+        filters: { keyword: string, bah: string }
+        currentPage: number
+        handleSearch: () => void
+        handleArchivePageChange: () => void
+        loadArchiveList: () => Promise<void>
+        refreshActivePage: () => Promise<void>
+        resetSearch: () => void
+        canExport: boolean
+      }
+      vm.filters.keyword = ' applied '
+      vm.handleSearch()
+      await flushPromises()
+      vm.filters.keyword = 'draft'
+      vm.filters.bah = 'unsubmitted'
+      triggerResize(1408)
+      await flushPromises()
+      const expected = { keyword: 'applied', page: 1, size: 20, sortBy: 'date', sortOrder: 'desc' }
+      expect(api.getStatisticsList).toHaveBeenLastCalledWith(expected, expect.any(AbortSignal))
+      expect(vm.canExport).toBe(false)
+      await vm.refreshActivePage()
+      expect(api.getStatisticsList).toHaveBeenLastCalledWith(expected, expect.any(AbortSignal))
+      vm.currentPage = 2
+      vm.handleArchivePageChange()
+      await flushPromises()
+      expect(api.getStatisticsList).toHaveBeenLastCalledWith({ ...expected, page: 2 }, expect.any(AbortSignal))
+      api.getStatisticsList.mockRejectedValueOnce(new Error('synthetic'))
+      vm.handleSearch()
+      await flushPromises()
+      vm.filters.keyword = 'newer'
+      await vm.loadArchiveList()
+      expect(api.getStatisticsList).toHaveBeenLastCalledWith({ ...expected, keyword: 'draft', bah: 'unsubmitted' }, expect.any(AbortSignal))
+      expect(vm.filters.keyword).toBe('newer')
+      expect(vm.canExport).toBe(false)
+      vm.resetSearch()
+      await flushPromises()
+      expect(api.getStatisticsList).toHaveBeenLastCalledWith({ page: 1, size: 20, sortBy: 'date', sortOrder: 'desc' }, expect.any(AbortSignal))
+      expect(vm.canExport).toBe(true)
+    }
+    finally { wrapper.unmount() }
+  })
+
+  it('概况失败与空回包可单独重试，保留明细，重试后区分观察到的零', async () => {
+    api.getStatisticsList.mockResolvedValue(createArchiveResponse(2, 18))
+    api.getStatisticsSummary.mockRejectedValueOnce(new Error('synthetic'))
+      .mockResolvedValueOnce({ data: null })
+      .mockResolvedValueOnce({ data: { byType: 'malformed', total: {} } })
+      .mockResolvedValueOnce({ data: { byType: [], total: { totalPages: 17 }, uniqueBAHCount: 0 } })
+    const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
+    try {
+      await flushPromises()
+      for (const count of [1, 2, 3]) {
+        expect(api.getStatisticsSummary).toHaveBeenCalledTimes(count)
+        const retry = wrapper.getComponent(AppError)
+        expect(retry.props('retryText')).toBe('重试加载统计概况')
+        expect(wrapper.findAll('.archive-folder-card')).toHaveLength(2)
+        expect(wrapper.text()).toContain('不同登记病案号数|未知|')
+        retry.vm.$emit('retry')
+        await flushPromises()
+      }
+      expect(wrapper.findComponent(AppError).exists()).toBe(false)
+      expect(wrapper.text()).toContain('不同登记病案号数|0|')
+      expect(wrapper.text()).toContain('登记页数合计（全库）|17|')
+      expect(api.getStatisticsList).toHaveBeenCalledOnce()
+    }
+    finally { wrapper.unmount() }
   })
 
   it('ignores an older resize response that finishes last', async () => {

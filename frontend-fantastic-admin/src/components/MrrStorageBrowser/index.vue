@@ -162,17 +162,26 @@ function selectRow(entry: Entry, event: MouseEvent) {
   row.querySelector('button')?.focus()
 }
 
-watch(() => props.entries, async () => {
-  const pane = filePane.value
-  if (!pane?.contains(document.activeElement)) {
-    return
-  }
+async function focusListingIfLost() {
   await nextTick()
-  if (document.activeElement === document.body) {
-    const target = pane.querySelector<HTMLElement>('button[data-file-entry]') ?? pane
-    target.focus()
+  const pane = filePane.value
+  if (!pane?.isConnected || document.activeElement !== document.body) { return }
+  const target = pane.querySelector<HTMLElement>('button[data-file-entry][tabindex="0"]') ?? pane
+  target.focus()
+}
+
+watch(() => props.entries, () => {
+  // 列表项和详情中的“打开文件夹”都会随目录更新卸载。
+  const origin = document.activeElement
+  if (filePane.value?.contains(origin) || detailsPane.value?.contains(origin)) {
+    void focusListingIfLost()
   }
 })
+
+function clearFilter() {
+  filter.value = ''
+  void focusListingIfLost()
+}
 
 // 在路径栏里粘贴文件相对路径时，上层会进入父目录并选中该项；把它带回可视区，
 // 否则选中行可能落在长列表的可视范围之外，看起来像「什么都没发生」。
@@ -440,7 +449,7 @@ onBeforeUnmount(() => {
               :icon="!available ? 'i-lucide:cloud-off' : keyword ? 'i-lucide:search-x' : 'i-lucide:folder-open'"
               :description="!available ? unavailableText : keyword ? '当前页没有匹配的条目' : '此目录为空'"
               :action-text="available && keyword ? '清除筛选' : undefined"
-              @action="filter = ''"
+              @action="clearFilter"
             >
               <template v-if="available" #illustration>
                 <MrrIllustration :variant="keyword ? 'search' : 'folder'" compact />
@@ -1250,7 +1259,72 @@ onBeforeUnmount(() => {
   }
 }
 
+@media (max-width: 480px) {
+  .location-bar {
+    gap: var(--mrr-space-1);
+  }
+
+  .location-bar :deep(.el-input__prefix) {
+    display: none;
+  }
+
+  .location-bar > .el-button-group :deep(.el-button) {
+    width: var(--mrr-control-height);
+    padding-inline: 0;
+  }
+
+  .location-bar > .el-button {
+    padding-inline: var(--mrr-space-2);
+  }
+
+  /* 带共同前缀的目录名要能读到后段，长文件名仍限制为两行。 */
+  .file-tile-name,
+  .entry-name span {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+  }
+}
+
 @media (max-width: 360px) {
+  /* 有常驻滚动条时也要读到短路径的末级目录，保留导航按钮尺寸。 */
+  .browser-body {
+    padding-inline: var(--mrr-space-2);
+  }
+
+  .location-bar > .el-button {
+    padding-inline: var(--mrr-space-1);
+  }
+
+  .location-bar :deep(.el-input__wrapper) {
+    padding-inline: var(--mrr-space-1);
+  }
+
+  .location-bar :deep(.el-input__inner) {
+    font-size: var(--mrr-font-size-xs);
+  }
+
+  .source-bar--extended .source-identity {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .source-bar--extended .source-identity :deep(.source-icon) {
+    display: none;
+  }
+
+  .source-bar--extended .source-identity :deep(.bucket-name) {
+    grid-column: 1;
+  }
+
+  .source-bar--extended .source-info {
+    grid-row: 1 / 3;
+    grid-column: 2;
+  }
+
   .source-bar--extended .source-tools {
     gap: var(--mrr-space-1);
   }

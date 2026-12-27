@@ -87,6 +87,8 @@ class MigrationServiceImplTest {
     @Mock
     private MigrationExecutionFence executionFence;
     @Mock
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+    @Mock
     private MigrationExecutionFence.Lease lease;
 
     @InjectMocks
@@ -254,6 +256,15 @@ class MigrationServiceImplTest {
         when(migrationJobMapper.isCancelRequested(7L)).thenReturn(false);
         when(migrationJobMapper.markRunning(eq(7L), any(Date.class))).thenAnswer(call->{persisted.get().setStatus("running");return 1;});
         when(migrationJobMapper.updateProgress(eq(7L),anyLong(),anyLong(),any(BigDecimal.class))).thenReturn(1);
+        when(migrationJobMapper.complete(eq(7L), eq("completed"), eq(1L), eq(1L), eq(0L),
+                any(BigDecimal.class), isNull(), any(Date.class))).thenAnswer(call -> {
+            var job = persisted.get();
+            job.setStatus(call.getArgument(1));
+            job.setProcessedCount(call.getArgument(3));
+            job.setFailedCount(call.getArgument(4));
+            job.setCompletedAt(call.getArgument(7));
+            return 1;
+        });
         when(scanMapper.findPendingMigrationAfterId(0, 10, null, 1)).thenReturn(List.of(pending));
         when(sourceResolver.resolve(pending)).thenReturn(resolved(file));
         when(ossService.calculateMd5(file.toString())).thenReturn("0123456789abcdef0123456789abcdef");
@@ -285,6 +296,7 @@ class MigrationServiceImplTest {
         verify(ossService, times(1)).generatePresignedUrl(anyString());
         // Check again between fetching the batch and uploading its first image.
         verify(migrationJobMapper, times(2)).findExecutionState(7L);
+        verify(migrationJobMapper, never()).failManualJob(anyLong());
         verify(migrationJobMapper,times(2)).isCancelRequested(7L);
     }
 
@@ -373,6 +385,34 @@ class MigrationServiceImplTest {
                 anyString(),
                 any(Date.class)
         );
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "0, retry_wait, SOURCE_EMPTY",
+            "4, failed, SOURCE_FORMAT_MISMATCH"
+    })
+    void actualNginxValidationKeepsItsDiagnosisAndNeverUploads(int length, String status, String code) throws Exception {
+        Scan scan = legacyScan(1, "00789508", "605746", null);
+        var nginx = org.mockito.Mockito.mock(com.zjcxph.imgapi.storage.NginxArchiveImageSource.class);
+        var resolver = new com.zjcxph.imgapi.service.impl.NginxOnlyMigrationSourceResolver(
+                org.mockito.Mockito.mock(com.zjcxph.imgapi.storage.ImageStorage.class),
+                new com.zjcxph.imgapi.config.ImageProperties(), nginx);
+        when(nginx.open(any())).thenReturn(new java.io.ByteArrayInputStream(new byte[length]));
+        when(scanMapper.findById(1)).thenReturn(scan);
+        when(sourceResolver.resolve(scan)).thenAnswer(call -> resolver.resolve(scan));
+        var outcome = migrationService.uploadSingleScan(1);
+
+        assertThat(outcome.getStatus()).isEqualTo(status);
+        assertThat(outcome.getErrorMessage()).contains(code);
+        verifyNoInteractions(ossService);
+        if ("failed".equals(status)) {
+            verify(scanMapper).markMigrationFailed(eq(scan), anyString(), eq(code));
+            verify(scanMapper, never()).markMigrationRetryWait(any(), anyString(), anyString(), any());
+        } else {
+            verify(scanMapper).markMigrationRetryWait(eq(scan), anyString(), eq(code), any());
+            verify(scanMapper, never()).markMigrationFailed(any(), anyString(), anyString());
+        }
     }
 
     @Test

@@ -2,12 +2,12 @@
 import { onBeforeUnmount, onDeactivated, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getArchiveCasesByIdCard } from '@/api/modules/search'
+import ArchiveSearchBar from '@/features/archive/lookup/ArchiveSearchBar.vue'
 import { useUserStore } from '@/store/modules/user'
 import { chooseArchiveCase } from '@/utils/archive-case-selection'
 import { describeIdCardInput, ID_CARD_PATTERN, isSafeArchiveLinkToken, normalizeIdCardInput } from '@/utils/identifier-input'
 import { getArchiveLookupValidationMessage, normalizeMedicalRecordCode } from '@/utils/medical-record-code'
 import { hasPermission } from '@/utils/session'
-import ArchiveSearchBar from '@/views/statistics/archive/components/ArchiveSearchBar.vue'
 
 defineOptions({ name: 'HomeArchiveLookup' })
 const props = withDefaults(defineProps<{ size?: 'small' | 'wide' | 'large', editing?: boolean }>(), { size: 'wide', editing: false })

@@ -64,3 +64,77 @@ test('600页全景：大跨度导航、离屏回收和批量选择状态独立',
   expect(Math.max(initial, end, returned)).toBeLessThan(100)
   await info.attach('mounted-image-counts', { body: JSON.stringify({ total: 600, initial, end, returned, shells: await cards.count() }), contentType: 'application/json' })
 })
+
+for (const layout of ['standard', 'wall']) {
+  test(`同号跨就诊切换保持资源窗口 · ${layout}`, async ({ page }, info) => {
+    test.setTimeout(90000)
+    await isolateLocalVisualSettings(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.addInitScript(mode => localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({
+      archiveLayoutMode: mode,
+      archivePreviewMode: 'scroll',
+      archiveWallArrangement: 'uniform',
+      archiveWallCardWidth: 160,
+    })), layout)
+    const requests: string[] = []
+    await page.route('**/synthetic-page/**', async (route) => {
+      requests.push(route.request().url())
+      await route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="40"/>' })
+    })
+    const sizes = [99, 100, 101, 500]
+    await page.route('**/api/v1/img/search?**', async (route) => {
+      const sjh = new URL(route.request().url()).searchParams.get('sjh')!
+      const length = sizes[Number(sjh) % sizes.length]
+      const data = Array.from({ length }, (_, index) => ({
+        id: index + 1,
+        bah: '10000201',
+        sjh,
+        pages: 1,
+        btype: 1,
+        uploadFlag: 1,
+        filename: `synthetic-${index}.png`,
+        img_url: `/synthetic-page/${sjh}/${index}`,
+      }))
+      await route.fulfill({ json: { code: 200, data } })
+    })
+    const selectors = layout === 'wall' ? ['.archive-wall-card'] : ['.thumb-item', '.continuous-page']
+    const samples = []
+    const client = await page.context().newCDPSession(page)
+    for (let i = 0; i <= 20; i++) {
+      const sjh = String(20000200 + i)
+      const url = `/archive?bah=10000201&sjh=${sjh}`
+      if (!i) { await page.goto(url) }
+      else {
+        await page.evaluate((path) => {
+          history.pushState(history.state, '', path)
+          window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
+        }, url)
+      }
+      const total = sizes[i % sizes.length]
+      const mounted = []
+      for (const selector of selectors) {
+        const shells = page.locator(selector)
+        // 连续阅读保留全部页壳，缩略图与全景墙只挂载首批容器。
+        const batch = selector === '.thumb-item' ? 20 : selector === '.archive-wall-card' ? 60 : total
+        await expect(shells).toHaveCount(batch)
+        const first = shells.first().locator('img')
+        await expect(first).toHaveAttribute('src', new RegExp(`/synthetic-page/${sjh}/0`))
+        await expect.poll(() => first.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+        const count = await shells.locator('img').count()
+        if (total < 100) { expect(count).toBe(batch) }
+        else { expect(count).toBeLessThan(batch) }
+        mounted.push(count)
+      }
+      const fetched = requests.filter(path => path.includes(`/${sjh}/`)).length
+      expect(fetched).toBeGreaterThan(0)
+      if (total >= 100) { expect(fetched).toBeLessThan(total) }
+      if (i % 4 === 0) { await client.send('HeapProfiler.collectGarbage') }
+      samples.push({ total, mounted, fetched, heap: (await client.send('Runtime.getHeapUsage')).usedSize })
+    }
+    // 固定静置采样间隔以区分切换期间峰值和保留量，不参与 UI 就绪判断。
+    await page.waitForTimeout(5000)
+    await client.send('HeapProfiler.collectGarbage')
+    await info.attach('idle-heap', { body: String((await client.send('Runtime.getHeapUsage')).usedSize), contentType: 'text/plain' })
+    await info.attach('resource-window', { body: JSON.stringify(samples), contentType: 'application/json' })
+  })
+}

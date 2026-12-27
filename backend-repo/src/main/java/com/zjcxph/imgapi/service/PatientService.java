@@ -9,6 +9,7 @@ import com.zjcxph.imgapi.entity.Patient;
 import com.zjcxph.imgapi.mapper.SearchMapper;
 import org.springframework.stereotype.Service;
 import com.zjcxph.imgapi.security.MedicalAccess;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -28,13 +29,14 @@ public class PatientService {
         this.medicalAccess = medicalAccess;
     }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResult<PatientResponse> listPatients(int page, int size, String keyword) {
         PaginationUtils.validatePageParams(page, size);
         String filter = normalizeText(keyword);
         int offset = PaginationUtils.calculateOffset(page, size);
         var rows = searchMapper.findPatientEditPage(offset, size, filter);
-        return PageResult.of(rows.stream().map(PatientResponse::from).toList(),
-                page == 1 && rows.size() < size ? rows.size() : searchMapper.countAll(filter), page, size);
+        long total = PaginationUtils.resolveTotal(page, size, rows.size(), () -> searchMapper.countAll(filter));
+        return PageResult.of(rows.stream().map(PatientResponse::from).toList(), total, page, size);
     }
 
     public List<PatientResponse> findByBah(String bah) {

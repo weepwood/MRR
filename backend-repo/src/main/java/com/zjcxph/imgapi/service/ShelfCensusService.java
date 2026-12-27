@@ -133,7 +133,7 @@ public class ShelfCensusService {
             long number=from+i;
             if(!Long.toString(number).equals(row.get("shelf_number")))
                 throw new IllegalStateException("普查批次编号不连续");
-            jdbc.update("""
+            int written = jdbc.update("""
                     INSERT INTO app.mrr_shelf_census_observation
                     (job_id,shelf_number,allocation_state,master_state,statistics_state,box_state,
                      box_exception_observed,patient_state,scan_state,observed_at)
@@ -141,6 +141,9 @@ public class ShelfCensusService {
                     """,id,number,row.get("allocation_state"),row.get("master_state"),row.get("statistics_state"),
                     row.get("box_state"),row.get("box_exception_observed"),row.get("patient_state"),row.get("scan_state"),
                     row.get("observed_at"));
+            if (written != 1) {
+                throw new IllegalStateException("上架号普查观测未完整写入");
+            }
         }
         requireAvailable();
         int processed=job.processed()+size;

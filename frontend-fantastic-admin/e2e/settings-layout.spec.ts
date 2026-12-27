@@ -321,3 +321,13 @@ test.describe('系统设置分类布局', () => {
     await expect(saveButton).toBeDisabled()
   })
 })
+
+test('开发选项分别说明旧版调阅和登录后权限范围，未开启时保持联动禁用', async ({ page }) => {
+  await openSettings(page, 'developer')
+  const legacy = page.getByRole('switch', { name: '兼容旧版影像档案袋调用', exact: true })
+  const api = page.getByRole('switch', { name: '登录后跳过 API 业务权限', exact: true })
+  await expect(legacy).not.toBeChecked()
+  await expect(legacy).toBeEnabled()
+  await expect(api).toBeDisabled()
+  await expect(api).not.toBeChecked()
+})

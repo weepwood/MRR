@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
  * 字号阶梯契约（DESIGN.md §2.4）：--mrr-font-size-xs（12px）是正文最小档。
  *
  * 只锁定已经收口的文件，避免一次性对全站做机械替换。仍有意保留小字的位置
- * （登录页环境浮层、导航窄栏、徽标计数、缩略图遮罩、公共状态页分钟刻度等）
+ * （登录页环境浮层、徽标计数、缩略图遮罩、公共状态页分钟刻度等）
  * 列在 DESIGN.md §2.4，不在此清单中；收口一处就把文件加进来。
  */
 const srcDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -17,7 +17,8 @@ const GUARDED_FILES = [
   'components/charts/MrrRequestHeatmap.vue',
   'views/statistics-detail/ArchiveDetailContent.vue',
   'assets/styles/pages/statistics-detail-typography.css',
-  'views/settings/components/AppConfigPanel.vue',
+  'features/settings/AppConfigPanel.vue',
+  'layouts/components/MainSidebar/index.vue',
 ]
 
 function styleOf(file: string) {

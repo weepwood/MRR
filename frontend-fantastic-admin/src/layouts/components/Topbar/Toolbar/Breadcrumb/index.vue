@@ -52,6 +52,11 @@ function pathCompile(path: string) {
   const toPath = compile(path)
   return toPath(route.params)
 }
+
+const currentTitle = computed(() => {
+  const title = breadcrumbList.value.at(-1)?.title
+  return typeof title === 'function' ? title() : title
+})
 </script>
 
 <template>
@@ -62,9 +67,26 @@ function pathCompile(path: string) {
       </BreadcrumbItem>
     </TransitionGroup>
   </Breadcrumb>
+  <span
+    v-else-if="settingsStore.mode === 'mobile' && settingsStore.settings.app.routeBaseOn !== 'filesystem' && currentTitle"
+    class="mobile-current-page" aria-current="page"
+  >
+    {{ currentTitle }}
+  </span>
 </template>
 
 <style scoped>
+.mobile-current-page {
+  min-width: 0;
+  margin-inline-start: var(--mrr-space-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--mrr-font-size-md);
+  font-weight: 600;
+  color: var(--mrr-foreground);
+  white-space: nowrap;
+}
+
 /*
  * 面包屑动画：只让「新出现的层级」轻量淡入。
  * key 不再带 index，跳转到同一模块下的兄弟页时，公共祖先节点保持不动，

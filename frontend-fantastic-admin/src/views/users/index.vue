@@ -20,6 +20,7 @@ import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { actionDialog, ActionDialogCancelled } from '@/ui/components/ActionDialog'
+import { vPageSizeLabel } from '@/ui/provider/control-labels'
 import { copyText } from '@/utils/copy-text'
 import { formatDateTime } from '@/utils/display-format'
 import { getRawRequestErrorMessage } from '@/utils/request-error-message'
@@ -768,7 +769,7 @@ onMounted(loadData)
       </el-table>
 
       <template #pagination>
-        <el-pagination v-model:current-page="page" v-model:page-size="size" class="users-pagination" :total="total" :page-sizes="pageSizes" :pager-count="compactPagination ? 5 : 7" :layout="paginationLayout" :disabled="loading" @size-change="handleSizeChange" @current-change="handlePageChange" />
+        <el-pagination v-model:current-page="page" v-model:page-size="size" v-page-size-label class="users-pagination" :total="total" :page-sizes="pageSizes" :pager-count="compactPagination ? 5 : 7" :layout="paginationLayout" :disabled="loading" @size-change="handleSizeChange" @current-change="handlePageChange" />
       </template>
     </MrrDataTablePanel>
 
@@ -910,7 +911,7 @@ onMounted(loadData)
 
 .users-state { display: grid; min-height: 280px; padding: var(--mrr-space-5); place-items: center; }
 .user-identity { display: flex; gap: var(--mrr-space-2); align-items: center; min-width: 0; }
-.user-avatar { display: grid; flex: 0 0 28px; width: 28px; height: 28px; font-size: var(--mrr-font-size-xs); font-weight: 600; color: var(--mrr-primary); background: var(--mrr-tone-primary-soft); border: 1px solid var(--mrr-border); border-radius: 50%; place-items: center; }
+.user-avatar { display: grid; flex: 0 0 28px; width: 28px; height: 28px; font-size: var(--mrr-font-size-xs); font-weight: 600; color: var(--mrr-tone-primary-ink); background: var(--mrr-tone-primary-soft); border: 1px solid var(--mrr-border); border-radius: 50%; place-items: center; }
 .user-identity__username { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .user-source { color: var(--mrr-muted-foreground); }
 
@@ -919,7 +920,7 @@ onMounted(loadData)
 .application-preview.el-button :deep(> span) { display: flex; gap: var(--mrr-space-2); align-items: center; justify-content: flex-start; width: 100%; min-width: 0; }
 .application-preview__text { min-width: 0; overflow: hidden; font-size: var(--mrr-font-size-sm); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .application-preview__icon { flex: none; font-size: 14px; }
-.application-preview.el-button:not(.is-disabled):hover { color: var(--mrr-primary); background: transparent; }
+.application-preview.el-button:not(.is-disabled):hover { color: var(--mrr-tone-primary-ink); background: transparent; }
 .application-preview.el-button:focus-visible { outline: 2px solid var(--mrr-primary); outline-offset: -2px; }
 
 /* Shared registration summary: review is the reference layout in every mode. */

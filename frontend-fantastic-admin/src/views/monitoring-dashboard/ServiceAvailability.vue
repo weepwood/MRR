@@ -5,8 +5,9 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { getSystemStatusIncidents, getSystemStatusSummary } from '@/api/modules/system-status'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
+import { isStatusSummary, observedAvailability, validIncidents } from '@/features/monitoring/availability'
+import { snapshotIncident, statusTime } from '@/features/monitoring/timeline'
 import { formatDurationSeconds as formatDuration } from '@/utils/display-format'
-import { snapshotIncident, statusTime } from '../status/timeline'
 
 const HISTORY_DAYS = 90
 const section = ref<HTMLElement>()
@@ -22,11 +23,9 @@ const stateLabels = { UP: '服务正常', DOWN: '服务异常', NO_DATA: '暂无
 const recentIncidents = computed(() => [...(incidents.value ?? [])].sort((a, b) =>
   Number(b.ongoing) - Number(a.ongoing) || b.startedAt.localeCompare(a.startedAt),
 ).slice(0, 3).map(item => incidentsFailed.value ? snapshotIncident(item) : item))
-const hasCoverage = computed(() => (summary.value?.monitoredSeconds ?? 0) > 0)
-const uptime = computed(() => {
-  const rate = summary.value?.uptimePercentage
-  return hasCoverage.value && typeof rate === 'number' && Number.isFinite(rate) ? `${rate.toFixed(3)}%` : '暂无数据'
-})
+const availability = computed(() => observedAvailability(summary.value))
+const limited = computed(() => summary.value?.frontendChecked === false
+  && summary.value.monitoringEnabled !== false && !summary.value.heartbeatExpired && !summaryFailed.value)
 
 function formatTime(value?: string | null) {
   try {
@@ -46,8 +45,8 @@ async function load() {
   ])
   if (disposed) { return }
 
-  summaryFailed.value = summaryResult.status === 'rejected' || !summaryResult.value.data
-  incidentsFailed.value = incidentsResult.status === 'rejected' || !Array.isArray(incidentsResult.value.data)
+  summaryFailed.value = summaryResult.status === 'rejected' || !isStatusSummary(summaryResult.value.data)
+  incidentsFailed.value = incidentsResult.status === 'rejected' || !validIncidents(incidentsResult.value.data)
   if (summaryResult.status === 'fulfilled' && !summaryFailed.value) {
     summary.value = summaryResult.value.data ?? undefined
   }
@@ -68,15 +67,17 @@ onBeforeUnmount(() => { disposed = true })
   <section ref="section" aria-label="服务可用性状态">
     <MrrSectionCard
       title="服务可用性状态"
-      description="最近 90 天，以实际监控时长为分母；与系统运行指标分开刷新。"
+      description="最近 90 天，按实际监测时长计算。此处与系统运行指标分开刷新。"
       icon="i-lucide:activity"
     >
       <template #title-suffix>
         <MrrStatusTag v-if="summaryFailed || summary?.heartbeatExpired" tone="warning" label="当前状态未知" />
-        <MrrStatusTag v-else-if="summary" :status="summary.currentStatus" :label="stateLabels[summary.currentStatus] || '暂无状态'" />
+        <MrrStatusTag v-else-if="summary?.monitoringEnabled === false" tone="neutral" label="监测已停用" />
+        <MrrStatusTag v-else-if="limited && summary?.currentStatus === 'UP'" tone="success" label="已监测服务正常" />
+        <MrrStatusTag v-else-if="summary" :status="summary.currentStatus" :label="stateLabels[summary.currentStatus]" />
       </template>
       <template #actions>
-        <el-button :loading="loading" @click="load">
+        <el-button :aria-disabled="loading" :aria-busy="loading" :class="{ 'is-disabled': loading }" @click="load">
           刷新可用性
         </el-button>
         <router-link class="el-button" :to="{ name: 'publicStatus' }" target="_blank" rel="noopener noreferrer">
@@ -92,14 +93,20 @@ onBeforeUnmount(() => { disposed = true })
           <p v-if="summaryFailed" class="status-note status-warning" role="status">
             {{ summary ? '可用性摘要刷新失败，保留上次结果。' : '暂时无法读取可用性摘要。' }}
           </p>
+          <p v-else-if="summary?.heartbeatExpired" class="status-note status-warning" role="status">
+            服务心跳已超时，等待下一次健康检查。
+          </p>
+          <p v-else-if="limited" class="status-note">
+            未配置前端健康检查。
+          </p>
           <div class="mrr-stat-strip mrr-stat-strip--3" aria-label="90 天服务可用性摘要">
             <div class="mrr-stat-tile">
               <span class="mrr-stat-tile__label">近 90 天可用率</span>
-              <strong class="mrr-stat-tile__value">{{ uptime }}</strong>
+              <strong class="mrr-stat-tile__value">{{ availability.uptime }}</strong>
             </div>
             <div class="mrr-stat-tile">
               <span class="mrr-stat-tile__label">累计中断时长</span>
-              <strong class="mrr-stat-tile__value mrr-stat-tile__value--text">{{ formatDuration(hasCoverage ? summary?.downtimeSeconds : undefined) }}</strong>
+              <strong class="mrr-stat-tile__value mrr-stat-tile__value--text">{{ formatDuration(availability.downtime) }}</strong>
             </div>
             <div class="mrr-stat-tile">
               <span class="mrr-stat-tile__label">最近检查</span>

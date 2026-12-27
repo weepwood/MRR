@@ -29,6 +29,10 @@
 
 ## 2. 项目结构
 
+遵循 [ADR-0012](../docs/adr/0012-frontend-feature-boundaries.md)。跨页业务组件按文件导入，由页面负责装配。不要从其他页面私有目录借用实现。公共控件保留在 components 或 ui，业务模块不得互相导入或反向依赖页面、路由实现和布局。
+
+在仓库根运行 `python3 scripts/check_architecture_boundaries.py`。检查覆盖相对路径、@/、字面量动态导入和转出。移除旧引用时同步缩减 [逐文件清单](../quality/frontend-page-imports.json)，不要用目录通配符放行。动态拼接和自动导入仍需代码审查。
+
 ```
 src/
 ├── api/                      # API 层
@@ -48,6 +52,7 @@ src/
 │   │   └── profile.vue
 │   ├── AccountForm/          # 登录/注册/密码表单
 │   └── shared/               # 共享业务组件
+├── features/                 # 跨页业务组件及其私有实现
 ├── layouts/                  # 布局组件
 │   ├── index.vue             # 主布局
 │   └── components/
@@ -569,6 +574,10 @@ UnoCSS 原子类 (首选) → scoped CSS → 全局 CSS
 
 ### 8.4 页面布局模式
 
+普通分页使用 [useCrudList](src/composables/useCrudList.ts)。将 `fetchApi` 第二个参数中的 `signal` 透传给现有 API，若回调内需要写入额外状态，先检查 `isCurrent()`。静默刷新只使用已提交的扁平条件快照（标量或标量数组），有请求在途或页面停用时跳过。轮询计时仍由 `useVisibleInterval` 管理。
+
+同页有多块可独立重试的只读数据时，参照[统计概览](src/views/statistics/index.vue)和[统计明细](src/views/statistics/ArchiveData.vue)，每块分别创建 [useLatestQuery](src/composables/useLatestQuery.ts) 实例。仅在必须同时成功时共用一次 `run` 和同一个信号。调用方提供权限判断，会话或权限变化时同步 `cancel()` 并清除数据和错误。组件销毁自动取消。此机制不处理保存、删除、导出或外部票据。
+
 真实总数列表可参考[接口日志](src/views/logs/index.vue)。把筛选、结果和分页放在同一个 [MrrDataTablePanel](src/components/MrrDataTablePanel/index.vue) 内。[TablePagination](src/components/MrrDataTablePanel/TablePagination.vue) 从面板读取加载状态，页码和每页条数交给 [useCrudList](src/composables/useCrudList.ts) 管理。以下模板片段省略页面特有的列和错误提示。
 
 ```vue
@@ -867,6 +876,46 @@ describe('useUserStore', () => {
 3. 使用合成数据和独立端口。按改动运行定向 Vitest、类型检查或 Playwright，浏览器用例通过 `MRR_E2E_PORT` 指定空闲测试端口，避开用户预览。
 4. 自审差异和测试后按任务中文提交，授权后再按[贡献指南](../CONTRIBUTING.md)推送和创建 PR。
 
+### 本地优先验证 Chrome
+
+日常使用以 Chrome 为主。先按改动挑选最相关的 Vitest 或 Chromium 用例，串行运行。主机繁忙时仅保留必要检查，复用同一版已有的测试结果。Firefox 和 WebKit 留给明确的兼容问题或候选验证，现有 CI 和发布检查不变。
+
+例如只检查导航分组的键盘操作，先确认 19612 空闲，再在前端目录运行以下命令。它只在独立 Mock 端口运行匹配标题的 Chromium 用例，使用一个工作进程。加上 `--list` 可先核对用例清单。
+
+```sh
+MRR_E2E_PORT=19612 MRR_E2E_REUSE_SERVER=false pnpm exec playwright test --project=chromium --workers=1 --no-deps e2e/navigation-keyboard.spec.ts -g "导航可以用 Tab 切换分组"
+```
+
+`--workers=1` 限制并行度。单独指定测试文件仍会执行 [warmup.setup.ts](e2e/warmup.setup.ts) 的多路由预热。当前 Mock 项目仅依赖这项预热，本地小范围检查可用 `--no-deps` 跳过它。若 Vite 冷启动触发“系统启动较慢”，保留首次失败记录，移除 `--no-deps` 后按相同范围复查。修改启动流程、路由预热、CI 或发布验收时保留完整依赖。
+
+Playwright 自带的 Chromium 不能证明医院 Chrome 86、Windows 字体或 HIS 嵌入的兼容性。复测超时需保留首轮结果和原断言，记录重现步骤与单独复测结果。
+
+### 本地逐页与筛选栏复核
+
+需要跨页检查共享样式时，在前端目录使用已安装的 Playwright Chromium 和仓库合成认证。此矩阵使用三个工作进程，按场景键限定范围。只有需要全站证据时才运行以下完整示例。两条命令各自启动本地 Mock，要求空闲端口，不复用现有进程，也禁止使用日常预览端口 9138。脚本默认选用 19621 和经典配色。为每轮和每种矩阵指定新的绝对目录。
+
+```sh
+evidence=$(mktemp -d)
+MRR_E2E_PORT=19621 MRR_UI_MATRIX_EVIDENCE="$evidence/pages" MRR_UI_MATRIX_PALETTES=mrr,gr8r node scripts/ui-page-matrix.mjs
+MRR_E2E_PORT=19622 MRR_UI_MATRIX_EVIDENCE="$evidence/filters" MRR_UI_MATRIX_PALETTES=mrr,gr8r node scripts/ui-filter-matrix.mjs
+```
+
+- [场景清单](e2e/helpers/ui-page-catalog.ts)对应注册路径，含兼容跳转、匿名页、空结果和受限状态。新增入口同步补齐标题和跳转目标，运行 `pnpm exec vitest run src/router/ui-page-catalog.test.ts`。
+- 逐页宽度为 1440、1100、760、390、375 和 320px，浅色使用卡片页头，深色使用简洁页头。还可设置 `MRR_UI_MATRIX_ROUTES=home,users` 选取指定场景。传场景键，禁止传 URL。空项、未知键和重复键会使命令失败。
+- [筛选场景](e2e/helpers/ui-matrix-scenarios.ts)另含业务子页与导出数据集。宽度为 1920、1440、375 和 320px。使用本矩阵自己的场景键，例如 `MRR_UI_MATRIX_ROUTES=users,data-exchange-scan`。
+- 查看退出码、测试摘要和 `matrix.json`，失败时保留已完成的测量供排查。逐条验证筛选栏截图和实测高度一致，允许上下边界取整差 2px。分段选项与输入提示对照实际文字与容器的宽度，识别不足 1px 引发的截断。截图用于人工核对，表格与页签可在内部滚动。禁止接入生产数据或上传现场截图。
+
+### 独立候选跨浏览器矩阵
+
+需要完整候选检查时，先确认端口空闲，再安装缺少的引擎并执行。
+
+```sh
+pnpm exec playwright install chromium firefox webkit
+MRR_E2E_PORT=19613 CI=true pnpm exec playwright test --config=playwright.cross-browser.config.ts
+```
+
+也可指定 `--project=chromium-matrix`、`--project=firefox`、`--project=webkit`，或手动触发 frontend-mock 工作流并设置 `cross_browser=true`。工作流只运行 Firefox、WebKit 与共享预热，JUnit 和失败诊断在 GitHub 保留一天。三个引擎共用 [工作区入口](e2e/helpers/ui-page-catalog.ts)，当前 30 项，明暗两种模式，宽度 1440 和 390px。Firefox 和 WebKit 另运行[配置中列出的业务与交互用例](playwright.cross-browser.config.ts)。只用合成认证和 Mock 数据。默认不重试，禁止 focused tests。报告目录 `test-results-cross-browser` 和 `playwright-cross-browser-report` 不纳入源码。医院现场、真实旧版浏览器及生产数据另行验收。
+
 ## 19. 参考资源
 
 | 文档 | 位置 |
@@ -879,13 +928,3 @@ describe('useUserStore', () => {
 | UnoCSS | `https://unocss.dev/` |
 | Vite | `https://vite.dev/` |
 | 开发与审查 | [项目治理](../docs/engineering/ai-assisted-development-governance.md) |
-
-
-### 独立候选跨浏览器矩阵
-
-常规 Chromium E2E 不变。候选阶段可执行：
-```sh
-pnpm exec playwright install chromium firefox webkit
-CI=true pnpm exec playwright test --config=playwright.cross-browser.config.ts
-```
-也可指定 `--project=chromium-matrix`、`--project=firefox`、`--project=webkit`，或手动触发 frontend-mock 工作流并设置 cross_browser=true（只运行 Firefox/WebKit 补充矩阵及共享预热）。测试覆盖 22 个明确业务入口、双主题、1440/390px 宽度，后两种引擎另复用十个现有业务与交互测试文件。使用合成认证/Mock 数据；不是医院现场、真实旧版浏览器或全数据状态视觉验收。可选报告目录 test-results-cross-browser 与 playwright-cross-browser-report；不纳入源码。默认不重试，不允许 focused tests；GitHub 保存 JUnit 与失败诊断，保留一天。

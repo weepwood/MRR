@@ -81,15 +81,18 @@ public class ResolvedImageStorage implements ImageStorage {
             try {
                 var md5 = java.security.MessageDigest.getInstance("MD5");
                 var sha = java.security.MessageDigest.getInstance("SHA-256");
+                long declaredLength;
                 try (InputStream stream = open(image, attempts::add)) {
+                    declaredLength = stream instanceof ImageReadStream actual ? actual.length() : -1L;
                     byte[] buffer = new byte[16384];
                     while (true) {
                         SourceOpenBudget.check();
                         int read = stream.read(buffer, 0, (int)Math.min(buffer.length, VERIFY_BYTES + 1 - bytes));
+                        // 中断与超时不会撤销这次读取已经交付的字节。
+                        if (read > 0) bytes += read;
                         SourceOpenBudget.check();
                         if (read < 0) break;
                         if (read == 0) return new ContentVerification("READ_FAILED", bytes, "");
-                        bytes += read;
                         if (bytes > VERIFY_BYTES) return new ContentVerification("BUDGET_EXCEEDED", bytes, "");
                         md5.update(buffer, 0, read);
                         sha.update(buffer, 0, read);
@@ -97,7 +100,8 @@ public class ResolvedImageStorage implements ImageStorage {
                 }
                 SourceOpenBudget.check();
                 String digest = java.util.HexFormat.of().formatHex(sha.digest());
-                if (image.getFileSize() != null && image.getFileSize() > 0 && image.getFileSize() != bytes)
+                if ((declaredLength >= 0 && declaredLength != bytes)
+                        || (image.getFileSize() != null && image.getFileSize() > 0 && image.getFileSize() != bytes))
                     return new ContentVerification("SIZE_MISMATCH", bytes, digest);
                 if (bytes == 0) return new ContentVerification("EMPTY", bytes, digest);
                 if (expectedMd5 == null || !expectedMd5.matches("(?i)[0-9a-f]{32}"))
@@ -109,9 +113,16 @@ public class ResolvedImageStorage implements ImageStorage {
                 boolean opened = attempts.stream().anyMatch(SourceAttempt::available);
                 String code = classify(failure);
                 String status = opened ? "READ_FAILED" : "SOURCE_UNAVAILABLE";
-                if ("TIMEOUT".equals(code) || "INTERRUPTED".equals(code)) status = code;
-                else if (!opened && !attempts.isEmpty() && attempts.stream().allMatch(a -> "NOT_FOUND".equals(a.error())))
-                    status = "MISSING_OR_UNREADABLE";
+                if ("INTERRUPTED".equals(code) || Thread.currentThread().isInterrupted()) {
+                    Thread.currentThread().interrupt();
+                    status = "INTERRUPTED";
+                } else if ("TIMEOUT".equals(code)) {
+                    status = "TIMEOUT";
+                } else if (!opened && !attempts.isEmpty()) {
+                    // 多来源打开失败由外层 IOException 汇总，保留所有来源一致的原因。
+                    if (attempts.stream().allMatch(a -> "NOT_FOUND".equals(a.error()))) status = "MISSING_OR_UNREADABLE";
+                    else if (attempts.stream().allMatch(a -> "TIMEOUT".equals(a.error()))) status = "TIMEOUT";
+                }
                 return new ContentVerification(status, bytes, "");
             } catch (java.security.NoSuchAlgorithmException impossible) {
                 throw new IllegalStateException("Required digest unavailable", impossible);
@@ -235,7 +246,8 @@ public class ResolvedImageStorage implements ImageStorage {
                     || current instanceof software.amazon.awssdk.core.exception.ApiCallAttemptTimeoutException) return "TIMEOUT";
             if (current instanceof SourceNodeCircuit.CircuitOpen) return "SOURCE_CIRCUIT_OPEN";
             if (current instanceof SourcePermitGuard.CapacityException) return "SOURCE_BUSY";
-            if (current instanceof InterruptedException) return "INTERRUPTED";
+            if (current instanceof InterruptedException || current instanceof java.nio.channels.ClosedByInterruptException)
+                return "INTERRUPTED";
             if (current instanceof InvalidImagePathException) return "INVALID_PATH";
             if (current instanceof FileNotFoundException || current instanceof NoSuchFileException) return "NOT_FOUND";
             if (current instanceof AccessDeniedException) return "ACCESS_DENIED";

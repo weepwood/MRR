@@ -38,8 +38,8 @@ const previewStyle = computed(() => {
       '--mrr-foreground': 'hsl(var(--foreground))',
       '--mrr-muted-foreground': 'hsl(var(--muted-foreground))',
       '--mrr-muted': 'hsl(var(--muted))',
-      '--mrr-segmented-track': dark ? '#252b34' : '#edf0f4',
-      '--mrr-segmented-selection': dark ? '#394352' : 'hsl(var(--card))',
+      '--mrr-segmented-track': dark ? '#303947' : '#edf0f4',
+      '--mrr-segmented-selection': dark ? '#455267' : 'hsl(var(--card))',
       '--mrr-accent': 'hsl(var(--accent))',
       '--mrr-accent-foreground': 'hsl(var(--accent-foreground))',
       '--mrr-border': 'hsl(var(--border))',
@@ -49,6 +49,8 @@ const previewStyle = computed(() => {
       '--mrr-control-bg': 'hsl(var(--background))',
       '--mrr-control-bg-hover': 'hsl(var(--muted))',
       '--mrr-control-bg-disabled': 'hsl(var(--muted))',
+      '--mrr-field-outline': 'initial',
+      '--mrr-field-outline-hover': 'initial',
       '--mrr-control-border': 'hsl(var(--input))',
       '--mrr-control-border-hover': 'hsl(var(--muted-foreground))',
       '--mrr-field-focus-bg': 'hsl(var(--card))',
@@ -59,7 +61,7 @@ const previewStyle = computed(() => {
       '--mrr-popover': 'hsl(var(--popover))',
       '--mrr-popover-foreground': 'hsl(var(--popover-foreground))',
       '--mrr-tone-primary-soft': color['--el-color-primary-light-9'],
-      '--mrr-tone-primary-ink': dark ? 'hsl(var(--foreground))' : color['--color-primary'],
+      '--mrr-tone-primary-ink': dark ? 'hsl(var(--foreground))' : color['--color-primary-hover'],
       '--el-fill-color-blank': 'hsl(var(--card))',
       '--el-text-color-primary': 'hsl(var(--foreground))',
       '--el-text-color-regular': 'hsl(var(--foreground))',
@@ -71,6 +73,7 @@ const previewStyle = computed(() => {
   }
   const c = GR8R_COLORS[scheme.value]
   const variables = gr8rCssVariables(scheme.value)
+  const popover = scheme.value === 'dark' ? c.mutedSurface : c.surface
   return {
     ...variables,
     ...toCssVariables(buildThemeColorScale(c.accent, scheme.value)),
@@ -84,11 +87,12 @@ const previewStyle = computed(() => {
     '--mrr-accent-foreground': c.ink,
     '--mrr-border': c.line,
     '--mrr-primary': c.accent,
+    '--mrr-destructive': c.danger,
     '--mrr-tone-primary': c.accent,
     '--mrr-tone-primary-ink': c.accent,
     '--el-bg-color': c.surface,
-    '--el-bg-color-overlay': c.surface,
-    '--mrr-popover': c.surface,
+    '--el-bg-color-overlay': popover,
+    '--mrr-popover': popover,
     '--mrr-popover-foreground': c.ink,
     '--el-fill-color-blank': c.surface,
     '--el-text-color-primary': c.ink,
@@ -132,7 +136,7 @@ const previewStyle = computed(() => {
         </div>
         <el-form label-position="top" class="mrr-edit-form mrr-edit-form--paired">
           <el-form-item label="只读示例">
-            <el-input model-value="不可修改" readonly />
+            <el-input model-value="不可修改" readonly class="mrr-readonly-field" />
           </el-form-item>
           <el-form-item label="校验示例" :error="validation.trim() ? '' : '请输入示例值'">
             <el-input v-model="validation" aria-label="局部校验输入" />

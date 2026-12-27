@@ -8,13 +8,13 @@ import { demoRecords } from '../mock-support/records'
 import { demoError, demoOk } from '../mock-support/response'
 
 /**
- * 影像查询页（/idcard/:idCard，views/scan-img）与影像档案袋（/archive，views/statistics/archive）的合成数据。
+ * 影像查询页（/idcard/:idCard，views/idcard）与影像档案袋（/archive，views/statistics/archive）的合成数据。
  *
  * - 身份证号与病案号都是明显的占位值，不对应任何真实患者；
  * - 图片是内联 SVG（data URI），不依赖后端、NAS 或 OSS，Pages 模式的 CSP 下也能显示；
  * - 覆盖：可访问区间内 / 区间外病案、多个类型、计数为 0 的类型、一张损坏的图片。
  *
- * 可访问区间由页面写死为 [00787327, 00855320]（views/scan-img/index.vue）。
+ * 可访问区间由页面写死为 [00787327, 00855320]（views/idcard/ScanWorkspace.vue）。
  *
  * 用法：pnpm dev:mock 后打开 /idcard，在表单输入合成号码 000000200001010001；
  * 输入合成号码 000000200001010002 可验证无病案空态；旧深链保留兼容。

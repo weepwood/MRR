@@ -104,3 +104,17 @@ it('清理时 localStorage 本身被禁用，恢复访问后仍隔离旧选择',
     clearArchiveCaseLocalState()
   }
 })
+
+it('同病案号切换上架号时同步解除旧选择，不能暂时选中复用的影像编号', async () => {
+  const state = setup()
+  try {
+    state.remember.value = false
+    state.loaded.value = { bah: '10000201', sjh: '20000201' }
+    state.images.value = [{ id: 1 }]
+    await nextTick()
+    state.selectedIds.value = new Set(['1'])
+    state.loaded.value = { bah: '10000201', sjh: '20000202' }
+    expect(state.selectedIds.value.size).toBe(0)
+  }
+  finally { state.scope.stop() }
+})

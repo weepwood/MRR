@@ -9,6 +9,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -197,7 +198,8 @@ class SystemAvailabilityServiceTest {
 
     @Test
     void disabledRetentionDoesNotRunOrReportSuccess() {
-        var service = new SystemAvailabilityService(repository, jdbcTemplate, false, 120000, 3000, "", 30, "UTC");
+        var service = new SystemAvailabilityService(repository, jdbcTemplate, TransactionOperations.withoutTransaction(),
+                false, 120000, 3000, "", 30, "UTC");
         var registry = new SimpleMeterRegistry();
         try {
             service.registerRetentionMetrics(registry);
@@ -275,6 +277,7 @@ class SystemAvailabilityServiceTest {
         return new SystemAvailabilityService(
                 repository,
                 jdbcTemplate,
+                TransactionOperations.withoutTransaction(),
                 true,
                 120_000,
                 3_000,

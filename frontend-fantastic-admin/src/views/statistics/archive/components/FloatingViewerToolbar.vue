@@ -2,7 +2,7 @@
 import type { ToolbarDirection, ToolbarGripSide, ToolbarPosition, ToolbarPreferences } from '../utils/floating-toolbar'
 import { Plus } from '@element-plus/icons-vue'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { isMotionEnabled } from '@/utils/motion-preference'
+import { switchTiming } from '@/utils/motion-preference'
 import { INLINE_TOOLBAR_POSITION_KEY, normalizeToolbarPreferences, TOOLBAR_POSITION_KEY, toolbarBounds, toolbarGripSide, toolbarPoint, toolbarPosition } from '../utils/floating-toolbar'
 import { focusReadingSurface } from '../utils/reader-focus'
 import { READER_PREFERENCES_CHANGED, readReaderPreferences, useToolbarAppearance } from '../utils/reader-settings'
@@ -88,10 +88,9 @@ async function changePresentation(change: () => void) {
   bar.classList.toggle('is-toolbar-collapsed', collapsed.value)
   layout()
   const after = { left: bar.offsetLeft, top: bar.offsetTop, width: bar.offsetWidth, height: bar.offsetHeight }
-  if (!isMotionEnabled() || typeof bar.animate !== 'function' || !inner || !after.width || !after.height) { return }
-  const token = getComputedStyle(bar).getPropertyValue('--mrr-motion-move').trim()
-  const duration = token.endsWith('ms') ? Number.parseFloat(token) : Number.parseFloat(token) * 1000
-  if (duration === 0) { return }
+  if (typeof bar.animate !== 'function' || !inner || !after.width || !after.height) { return }
+  const timing = switchTiming(bar, 'move')
+  if (!timing) { return }
 
   // Freeze the target interior's dimensions. Otherwise animating the shell
   // makes flex children wrap at every frame and ResizeObserver repositions
@@ -108,10 +107,7 @@ async function changePresentation(change: () => void) {
     width: `${geometry.width}px`,
     height: `${geometry.height}px`,
   })
-  const animation = bar.animate([frame(before), frame(after)], {
-    duration: Number.isFinite(duration) ? duration : 180,
-    easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
-  })
+  const animation = bar.animate([frame(before), frame(after)], timing)
   morph = animation
   animation.onfinish = () => {
     if (morph !== animation) { return }

@@ -27,8 +27,10 @@ const props = defineProps<{
 provide(mrrDataTablePanelLoadingKey, computed(() => Boolean(props.loading)))
 
 const slots = useSlots()
-const hasActions = computed(() => props.count !== undefined || Boolean(slots.actions))
-const headerless = computed(() => !props.title && !props.description && !props.icon && !hasActions.value)
+// 父页面可在异步查询后才提供动作插槽。插槽集合不是响应式依赖，随渲染读取。
+function hasActions() {
+  return props.count !== undefined || Boolean(slots.actions)
+}
 const countText = computed(() => Number(props.count ?? 0).toLocaleString('zh-CN'))
 
 function blockClickWhileLoading(event: Event) {
@@ -55,7 +57,11 @@ watch(() => props.resultKey, (next, previous) => {
 
 <template>
   <MrrSectionCard
-    :class="{ 'mrr-data-table-panel--quiet': props.appearance === 'quiet', 'mrr-data-table-panel--headerless': headerless }"
+    :class="{
+      'mrr-data-table-panel--quiet': props.appearance === 'quiet',
+      'mrr-data-table-panel--headerless': !props.title && !props.description && !props.icon && !hasActions(),
+      'mrr-data-table-panel--paginated': Boolean(slots.pagination),
+    }"
     :title="props.title"
     :description="props.description"
     :icon="props.icon"
@@ -65,7 +71,7 @@ watch(() => props.resultKey, (next, previous) => {
       <slot name="title-suffix" />
     </template>
 
-    <template v-if="hasActions" #actions>
+    <template v-if="hasActions()" #actions>
       <el-tag
         v-if="props.count !== undefined"
         size="small"
@@ -241,6 +247,11 @@ watch(() => props.resultKey, (next, previous) => {
   .mrr-data-table-panel__pagination {
     justify-content: flex-start;
     padding-inline: var(--mrr-card-inset-compact);
+  }
+
+  /* 滚到页尾前，悬浮的回到顶部按钮也会经过条数选择器和跳页输入。 */
+  .mrr-page-shell > .mrr-data-table-panel--paginated:last-child .mrr-data-table-panel__pagination {
+    padding-inline-end: calc(var(--mrr-card-inset-compact) + var(--mrr-space-6));
   }
 }
 

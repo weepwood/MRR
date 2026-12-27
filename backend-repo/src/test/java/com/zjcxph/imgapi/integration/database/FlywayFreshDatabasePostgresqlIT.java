@@ -20,6 +20,7 @@ import java.sql.Statement;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @DisplayName("Flyway PostgreSQL 16 空数据库生命周期测试")
 class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
@@ -236,6 +237,18 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_shelf_census_observation",Long.class)).isZero();
             assertThat(jdbc.queryForObject("SELECT processed FROM app.mrr_shelf_census_job WHERE id=?",Integer.class,id)).isZero();
             assertThat(jdbc.queryForObject("SELECT revision FROM app.mrr_shelf_census_job WHERE id=?",Long.class,id)).isZero();
+            jdbc.execute("""
+                    CREATE OR REPLACE FUNCTION app.synthetic_census_failure() RETURNS trigger LANGUAGE plpgsql AS $$
+                    BEGIN
+                        IF NEW.shelf_number=25 THEN RETURN NULL; END IF;
+                        RETURN NEW;
+                    END $$
+                    """);
+            assertThatThrownBy(() -> tx.execute(t -> service.advance(id, 0)))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("观测");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_shelf_census_observation", Long.class)).isZero();
+            assertThat(jdbc.queryForMap("SELECT processed,revision,status FROM app.mrr_shelf_census_job WHERE id=?", id))
+                    .containsEntry("processed", 0).containsEntry("revision", 0L).containsEntry("status", "READY");
             jdbc.execute("DROP TRIGGER synthetic_census_failure ON app.mrr_shelf_census_observation");
             var first=tx.execute(t->service.advance(id,0));
             assertThat(first.processed()).isEqualTo(50);
@@ -683,9 +696,10 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
         }
     }
 
-    @Test
-    @DisplayName("同一高位病案号分离归集，归集写入失败回滚全部投影")
-    void scanShelfProjectionSeparatesEncountersAndRollsBack() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"mrr_scan_census_category", "mrr_scan_census_shelf"})
+    @DisplayName("同一高位病案号分离归集，分类或归集漏写时回滚全部投影")
+    void scanShelfProjectionSeparatesEncountersAndRollsBack(String projection) throws Exception {
         String adminUrl=postgresqlJdbcUrl();
         String database="mrr_shelf_group_"+UUID.randomUUID().toString().replace("-","").substring(0,12);
         createDatabase(adminUrl,database);
@@ -716,9 +730,41 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             }
             assertThat(jdbc.queryForObject("SELECT processed FROM app.mrr_scan_census_job WHERE id=?",Long.class,id)).isZero();
             jdbc.execute("DROP TRIGGER synthetic_group_failure ON app.mrr_scan_census_shelf");
-            tx.execute(t->service.advance(id,0,2));
+
+            // 仅跳过一个分组，其余分组可以正常写入，整批仍须回滚。
+            jdbc.execute("CREATE FUNCTION app.skip_one_group() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$");
+            String condition = projection.equals("mrr_scan_census_category")
+                    ? "NEW.candidate_state='UNIQUE_CANDIDATE'" : "NEW.observed_shelf=7000400";
+            jdbc.execute("CREATE TRIGGER skip_group BEFORE INSERT ON app." + projection
+                    + " FOR EACH ROW WHEN (" + condition + ") EXECUTE FUNCTION app.skip_one_group()");
+            assertThatThrownBy(() -> tx.execute(t -> service.advance(id, 0, 5)))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("汇总");
+            assertThat(jdbc.queryForMap("SELECT processed,revision,status FROM app.mrr_scan_census_job WHERE id=?", id))
+                    .containsEntry("processed", 0L).containsEntry("revision", 0L).containsEntry("status", "READY");
+            for (String table : java.util.List.of("mrr_scan_census_issue", "mrr_scan_census_category", "mrr_scan_census_shelf")) {
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM app." + table, Long.class)).isZero();
+            }
+            jdbc.execute("DROP TRIGGER skip_group ON app." + projection);
+            var first = tx.execute(t -> service.advance(id, 0, 1));
+            assertThat(first.processed()).isOne();
+
+            // 第二批同时触发旧组累加与新组插入。冲突更新漏写时保留第一批的事实与游标。
+            jdbc.execute("CREATE TRIGGER skip_group BEFORE UPDATE ON app." + projection
+                    + " FOR EACH ROW EXECUTE FUNCTION app.skip_one_group()");
+            assertThatThrownBy(() -> tx.execute(t -> service.advance(id, 1, 2)))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("汇总");
+            assertThat(jdbc.queryForMap("SELECT processed,revision,after_id FROM app.mrr_scan_census_job WHERE id=?", id))
+                    .containsEntry("processed", 1L).containsEntry("revision", 1L).containsEntry("after_id", first.afterId());
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mrr_scan_census_issue", Long.class)).isOne();
+            for (String table : java.util.List.of("mrr_scan_census_category", "mrr_scan_census_shelf")) {
+                assertThat(jdbc.queryForList("SELECT observed_count FROM app." + table, Long.class)).containsExactly(1L);
+            }
+            jdbc.execute("DROP TRIGGER skip_group ON app." + projection);
             tx.execute(t->service.advance(id,1,2));
-            tx.execute(t->service.advance(id,2,2));
+            var finished = tx.execute(t->service.advance(id,2,2));
+            assertThat(finished.status()).isEqualTo("COMPLETED");
+            assertThat(jdbc.queryForObject("SELECT sum(observed_count) FROM app.mrr_scan_census_category WHERE job_id=?", Long.class, id))
+                    .isEqualTo(5L);
             var groups=jdbc.queryForList("SELECT observed_shelf,observed_count FROM app.mrr_scan_census_shelf WHERE job_id=? ORDER BY observed_shelf",id);
             assertThat(groups).hasSize(3);
             assertThat(groups.get(0)).containsEntry("observed_shelf",0L).containsEntry("observed_count",2L);

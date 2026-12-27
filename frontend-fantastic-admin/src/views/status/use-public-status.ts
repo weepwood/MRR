@@ -13,9 +13,10 @@ import {
   getSystemStatusIncidents,
   getSystemStatusSummary,
 } from '@/api/modules/system-status'
+import { isStatusSummary, observedAvailability, validDailyHistory, validIncidents, validMinuteSamples } from '@/features/monitoring/availability'
+import { buildEventRows, buildTimeline, snapshotIncident, statusTime } from '@/features/monitoring/timeline'
 import useVisibleInterval from '@/utils/composables/useVisibleInterval'
 import { formatDurationSeconds as formatDuration } from '@/utils/display-format'
-import { buildEventRows, buildTimeline, snapshotIncident, statusTime } from './timeline'
 
 /** 公共状态页的数据读取、刷新节奏与日期筛选。 */
 export function usePublicStatus() {
@@ -38,16 +39,18 @@ export function usePublicStatus() {
   const minuteLoading = ref(false)
   const minuteFailed = ref(false)
   const hoveredDay = ref<DailySystemAvailability>()
+  const focusedDay = ref<string>()
   const tabDate = computed(() => {
-    const preferred = selectedDate.value
+    const preferred = focusedDay.value ?? selectedDate.value
     return daily.value.some(item => item.date === preferred) ? preferred : daily.value.at(-1)?.date
   })
-  const hasCoverage = computed(() => (summary.value?.monitoredSeconds ?? 0) > 0)
+  const availability = computed(() => observedAvailability(summary.value))
   const hintX = ref(0)
   const hintY = ref(0)
   const dismissedDay = ref<string>()
 
   function previewDay(item: DailySystemAvailability, event: Event) {
+    if (event.type === 'focus') { focusedDay.value = item.date }
     const cell = event.currentTarget as HTMLElement
     const track = cell.parentElement
     if (!track || dismissedDay.value === item.date) { return }
@@ -61,6 +64,11 @@ export function usePublicStatus() {
   function hideDay() {
     hoveredDay.value = undefined
     dismissedDay.value = undefined
+  }
+
+  function leaveDay() {
+    focusedDay.value = undefined
+    hideDay()
   }
 
   function dismissDay(date: string) {
@@ -79,7 +87,11 @@ export function usePublicStatus() {
     return statusTime(zone.value && summary.value?.rangeEndedAt ? summary.value.rangeEndedAt : Date.now(), zone.value).format('YYYY-MM-DD')
   }
 
-  const currentState = computed(() => summary.value?.currentStatus ?? 'NO_DATA')
+  const currentState = computed(() => {
+    const status = summary.value
+    if (!status || status.monitoringEnabled === false || status.heartbeatExpired) { return 'NO_DATA' }
+    return status.currentStatus
+  })
   const filteredIncidents = computed(() => {
     const records = incidentsStale.value ? incidents.value.map(snapshotIncident) : incidents.value
     if (!selectedDate.value) {
@@ -115,11 +127,6 @@ export function usePublicStatus() {
     return Array.from(groups, ([date, rows]) => ({ date, rows, canOpen: !selectedDate.value && dates.has(date) }))
   })
 
-  function revealEventDay(date: string) {
-    historyOpen.value = false
-    void selectDay(date)
-  }
-
   const statusCopy = computed(() => {
     if (summaryStale.value) {
       return {
@@ -154,11 +161,6 @@ export function usePublicStatus() {
     }
   })
 
-  const uptimeText = computed(() => {
-    const percentage = summary.value?.uptimePercentage
-    return hasCoverage.value && typeof percentage === 'number' && Number.isFinite(percentage) ? `${percentage.toFixed(3)}%` : '暂无数据'
-  })
-
   const currentDurationText = computed(() => {
     const since = summary.value?.currentStatusSince
     if (!since || !dayjs(since).isValid()) {
@@ -172,14 +174,16 @@ export function usePublicStatus() {
       getDailySystemAvailability(HISTORY_DAYS),
       getSystemStatusIncidents(HISTORY_DAYS),
     ])
-    dailyStale.value = days.status !== 'fulfilled' || !Array.isArray(days.value.data)
-    incidentsStale.value = events.status !== 'fulfilled' || !Array.isArray(events.value.data)
-    if (days.status === 'fulfilled' && Array.isArray(days.value.data)) {
-      daily.value = days.value.data
+    const nextDays = days.status === 'fulfilled' ? days.value.data : undefined
+    const nextIncidents = events.status === 'fulfilled' ? events.value.data : undefined
+    dailyStale.value = !validDailyHistory(nextDays)
+    incidentsStale.value = !validIncidents(nextIncidents)
+    if (nextDays && !dailyStale.value) {
+      daily.value = nextDays
       if (hoveredDay.value) { hoveredDay.value = daily.value.find(day => day.date === hoveredDay.value?.date) }
     }
-    if (events.status === 'fulfilled' && Array.isArray(events.value.data)) {
-      incidents.value = events.value.data
+    if (nextIncidents && !incidentsStale.value) {
+      incidents.value = nextIncidents
     }
   }
 
@@ -197,8 +201,7 @@ export function usePublicStatus() {
   async function refreshSummary() {
     try {
       const { data } = await getSystemStatusSummary(HISTORY_DAYS)
-      if (!data || !Object.hasOwn(stateLabels, data.currentStatus)) { throw new TypeError('无效的服务状态') }
-      if (data.zoneId) { statusTime(Date.now(), data.zoneId) }
+      if (!data || !isStatusSummary(data)) { throw new TypeError('无效的服务状态') }
       summary.value = data
       summaryStale.value = false
     }
@@ -234,14 +237,10 @@ export function usePublicStatus() {
   }
 
   function dailyTitle(item: DailySystemAvailability) {
-    if (!item.monitoredSeconds || item.status === 'NO_DATA') { return `${item.date} · 暂无数据` }
-    const availability = Number.isFinite(item.uptimePercentage) && typeof item.uptimePercentage === 'number'
-      ? `${item.uptimePercentage.toFixed(3)}%`
-      : '暂无数据'
-    const downtimePercentage = item.monitoredSeconds
-      ? `${(item.downtimeSeconds * 100 / item.monitoredSeconds).toFixed(3)}%`
-      : '暂无数据'
-    return `${item.date} · 可用率 ${availability} · 异常 ${downtimePercentage} · ${formatDuration(item.downtimeSeconds)}`
+    const { monitored, downtime, uptime } = observedAvailability(item)
+    if (!monitored || item.status === 'NO_DATA') { return `${item.date} · 暂无数据` }
+    const outage = downtime == null ? '暂无数据' : `${(downtime * 100 / monitored).toFixed(3)}% · ${formatDuration(downtime)}`
+    return `${item.date} · 可用率 ${uptime}\n异常 ${outage}`
   }
 
   async function selectDay(date: string | null, mode: 'select' | 'refresh' = 'select') {
@@ -260,7 +259,7 @@ export function usePublicStatus() {
     try {
       const response = await getMinuteSystemAvailability(requested)
       if (requestVersion !== minuteRequestVersion) { return }
-      if (!Array.isArray(response.data)) { throw new TypeError('分时记录不可用') }
+      if (!response.data || !validMinuteSamples(response.data)) { throw new TypeError('分时记录不可用') }
       minuteStale.value = false
       minutes.value = response.data
     }
@@ -323,11 +322,12 @@ export function usePublicStatus() {
     minuteFailed,
     hoveredDay,
     tabDate,
-    hasCoverage,
+    availability,
     hintX,
     hintY,
     previewDay,
     hideDay,
+    leaveDay,
     dismissDay,
     detailDate,
     timeline,
@@ -336,9 +336,7 @@ export function usePublicStatus() {
     outages,
     lastSample,
     historyOpen,
-    revealEventDay,
     statusCopy,
-    uptimeText,
     currentDurationText,
     formatDateTime,
     dailyTitle,

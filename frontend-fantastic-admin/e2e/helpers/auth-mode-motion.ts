@@ -63,6 +63,13 @@ export async function sampleAuthModeSwitch(page: Page, reverseInFlight = false) 
         if (animations.length !== 3 || !incoming || !outgoing) {
           throw new Error(`Expected three transform transitions while switching to ${mode}; found ${animations.length}`)
         }
+        const edge = shell.querySelector<HTMLElement>('.auth-mode-edge')
+        const fade = edge?.getAnimations().find(animation => animation instanceof CSSAnimation)
+        if (fade) {
+          fade.pause()
+          paused.add(fade)
+          animations.push(fade)
+        }
         await Promise.all(animations.map(animation => animation.ready))
 
         const incomingAction = incoming.querySelector('button[type="submit"]')!
@@ -78,6 +85,7 @@ export async function sampleAuthModeSwitch(page: Page, reverseInFlight = false) 
           return {
             ...geometry(),
             actionTopDelta: incomingAction.getBoundingClientRect().top - outgoingAction.getBoundingClientRect().top,
+            edgeOpacity: edge ? Number(getComputedStyle(edge).opacity) : 0,
             indicatorX: translateX(indicator),
             enterX: translateX(enter),
             leaveX: translateX(leave),

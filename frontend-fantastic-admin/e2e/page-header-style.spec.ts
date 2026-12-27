@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { expectSegmentLabels } from './helpers/settled-geometry'
 import { visitVisualRoute } from './helpers/visual-route'
 
 test.beforeEach(async ({ page }) => { await isolateLocalVisualSettings(page) })
@@ -204,4 +205,86 @@ test('所有后台页头采用相同尺寸和左右边界', async ({ page }, tes
     }
     await testInfo.attach(`header-geometry-${path.replace(/\//g, '_')}`, { body: JSON.stringify(actual), contentType: 'application/json' })
   }
+})
+
+for (const style of ['plain', 'card']) {
+  test(`${style} 窄屏页头操作和标题左对齐，工作区切换优先`, async ({ page }) => {
+    await page.addInitScript(style => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
+      app: { pageTitleStyle: style, enableMotion: false },
+      menu: { mode: 'single' },
+      layout: { enableMobileAdaptation: true },
+    })), style)
+    await page.setViewportSize({ width: 390, height: 844 })
+    for (const [path, title, workspace] of [['/logs', '日志管理', false], ['/records', '扫描页数据', true]] as const) {
+      await page.goto(path)
+      const header = page.locator('.mrr-page-header')
+      await expect(header.getByRole('heading', { name: title, level: 1 })).toBeVisible()
+      const measure = () => header.evaluate((el) => {
+        const h1 = el.querySelector('h1')!.getBoundingClientRect()
+        const actions = el.querySelector('.mrr-page-header__aside')!
+        const first = Array.from(actions.children).find(node => node.getBoundingClientRect().width > 0)!
+        const rect = first.getBoundingClientRect()
+        return { aligned: Math.abs(rect.left - h1.left) <= 1, before: rect.bottom <= h1.top }
+      })
+      await expect.poll(measure).toEqual({ aligned: true, before: workspace })
+      await expect(page.locator('.toolbar-leading [aria-current=page]')).toHaveText(title)
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(page.getByRole('navigation', { name: '面包屑导航' })).toBeVisible()
+    await expect(page.locator('.toolbar-leading [aria-current=page]')).toHaveCount(1)
+  })
+}
+
+for (const style of ['plain', 'card']) {
+  test(`${style} 运维工作区切换在窄屏标题上方，任务操作留在说明下方`, async ({ page }) => {
+    await page.addInitScript(style => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
+      app: { pageTitleStyle: style, enableMotion: false },
+      layout: { enableMobileAdaptation: true },
+    })), style)
+    await page.goto('/operations-center')
+    const header = page.locator('.mrr-page-header')
+    const workspace = header.locator('[data-workspace-switch="operations"]')
+    await expect(header.getByRole('button', { name: '刷新看板' })).toBeEnabled()
+    const positions = () => header.evaluate((el) => {
+      const workspace = el.querySelector('[data-workspace-switch]')!.getBoundingClientRect()
+      const title = el.querySelector('h1')!.getBoundingClientRect()
+      const description = el.querySelector('.mrr-page-header__description')!.getBoundingClientRect()
+      const actions = Array.from(el.querySelectorAll('button'), node => node.getBoundingClientRect())
+      return {
+        count: actions.length,
+        before: workspace.bottom <= title.top && Math.abs(workspace.left - title.left) <= 1,
+        after: actions.every(rect => rect.top >= description.bottom),
+        aligned: [workspace, ...actions].every(rect => rect.top < description.bottom && rect.bottom > title.top),
+        overflow: el.scrollWidth > el.clientWidth + 1,
+      }
+    })
+    for (const width of [1440, 760, 390, 320, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect.poll(positions).toEqual({ count: 3, before: width <= 760, after: width <= 760, aligned: width > 760, overflow: false })
+    }
+    await page.setViewportSize({ width: 390, height: 844 })
+    await workspace.getByText('维护操作').click()
+    await expect(page.getByRole('tab', { name: '维护模式' })).toHaveAttribute('aria-selected', 'true')
+    await expect(header.getByRole('button')).toHaveCount(0)
+    await expect(workspace).toBeVisible()
+  })
+}
+
+test('最窄工作区切换仍能完整读出三个视图并用键盘切换', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
+      app: { enableMotion: false, pageTitleStyle: 'card' },
+      layout: { enableMobileAdaptation: true },
+    }))
+  })
+  await page.setViewportSize({ width: 320, height: 900 })
+  await page.goto('/statistics-archives')
+  const views = page.getByRole('radiogroup', { name: '病案扫描视图' })
+  for (const width of [320, 390, 760, 1440, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expectSegmentLabels(views, width, ['统计概览', '扫描页数据', '病案数据'])
+  }
+  await views.getByRole('radio', { name: '病案数据' }).press('ArrowLeft')
+  await expect(page).toHaveURL(/\/records$/)
+  await expect(views.getByRole('radio', { name: '扫描页数据' })).toBeChecked()
 })

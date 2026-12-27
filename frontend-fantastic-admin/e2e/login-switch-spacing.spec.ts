@@ -112,11 +112,21 @@ for (const width of [390, 637, 1440]) {
       return Number.parseFloat(style.width) + 4
     })
     const { forward, backward } = await sampleAuthModeSwitch(page, true)
+    for (const frames of [forward, backward]) {
+      expect(frames.map(frame => frame.edgeOpacity)).toEqual([0, 1, 1])
+    }
+    // 20% 时间时仍在缓起，35% 附近经过中点，避免第一段位移过猛。
+    const early = forward[1].indicatorX / travel
+    const middle = forward[2].indicatorX / travel
+    expect(early).toBeGreaterThan(0.15)
+    expect(early).toBeLessThan(0.25)
+    expect(middle).toBeGreaterThan(0.45)
+    expect(middle).toBeLessThan(0.6)
     expect(forward.some(frame => frame.indicatorX > 1 && frame.indicatorX < travel - 1)).toBe(true)
     expect(forward.some(frame => frame.enterX < -20 && frame.leaveX > 40)).toBe(true)
     for (const frame of forward) {
-      // 与 login.vue 的 --auth-switch-duration / --auth-switch-ease 对齐：overlay（220ms）+ --mrr-ease-out。
-      expect(frame.timings).toEqual(Array.from({ length: 3 }).fill('cubic-bezier(0.22, 1, 0.36, 1)'))
+      // 表单与底板共同使用切换曲线，保持 220ms。
+      expect(frame.timings).toEqual(Array.from({ length: 3 }).fill('cubic-bezier(0.32, 0, 0.24, 1)'))
       expect(frame.durations).toEqual(['0.22s', '0.22s', '0.22s'])
       expect(frame.pageOverflows).toBe(false)
       expect(Math.abs(frame.actionTopDelta), '进入注册时两个主按钮应沿同一水平线滑动').toBeLessThanOrEqual(1)
@@ -134,6 +144,10 @@ for (const width of [390, 637, 1440]) {
     await expect(page.locator('#login-account')).toBeVisible()
     const viewport = page.locator('.auth-mode-stage')
     await expect(viewport).toHaveCSS('overflow', 'hidden')
+    const edge = viewport.locator('.auth-mode-edge')
+    await expect(edge).toHaveCSS('opacity', '0')
+    await expect(edge).toHaveCSS('pointer-events', 'none')
+    await expect(edge).toHaveCSS('background-image', /linear-gradient.*24px.*24px/)
   })
 }
 
@@ -149,6 +163,7 @@ test('关闭动态效果时切换即时完成且支持键盘操作', async ({ pa
   await expect(page.locator('#register-account')).toBeVisible()
   const duration = await page.locator('.auth-mode-switch').evaluate(element => Number.parseFloat(getComputedStyle(element, '::before').transitionDuration))
   expect(duration).toBeLessThanOrEqual(0.001)
+  await expect(page.locator('.auth-mode-edge')).toHaveCSS('animation-name', 'none')
 })
 
 for (const width of [390, 637, 1440]) {

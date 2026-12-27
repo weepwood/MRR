@@ -135,6 +135,12 @@ public class ArchiveManifestService {
         return get(id);
     }
 
+    // retry 同样核对令牌和有效期，取消或已被新执行器领取的工作不会消耗重试次数。
+    private void advance(ArchiveManifestRepository.Lease lease, ArchiveManifestRepository.Candidate candidate,
+                         String status, long bytes, String digest) {
+        if (!repository.advance(lease, candidate, status, bytes, digest)) repository.retry(lease, true);
+    }
+
     @Scheduled(fixedDelay = 2000, initialDelay = 10000)
     public void tick() {
         if (!enabled || readiness.isReadOnly() || maintenance.isEnabled()) return;
@@ -147,21 +153,24 @@ public class ArchiveManifestService {
                     // Missing persisted ordinal is a consistency error, never a completed observation.
                     repository.retry(lease,true);
                 } else {
-                    repository.finish(lease, "COMPLETED");
+                    if (!repository.finish(lease, "COMPLETED")) repository.retry(lease, true);
                 }
                 return;
             }
             if (lease.processed() >= lease.limit()) {
-                repository.finish(lease, "PARTIAL");
+                // 仅旧版动态清单允许截断。固定清单中越界的成员属于快照错误。
+                if (lease.snapshotCount() != null || !repository.finish(lease, "PARTIAL")) {
+                    repository.retry(lease, true);
+                }
                 return;
             }
             if (lease.snapshotCount()!=null && !repository.matches(lease,candidate)) {
-                repository.advance(lease,candidate,"STALE_SCAN",0,"");
+                advance(lease, candidate, "STALE_SCAN", 0, "");
                 return;
             }
             var scan = mapper.findActiveById(candidate.id());
             if (!ArchiveImageReadGuard.matchesActiveId(scan, candidate.id()) || !Objects.equals(scan.getArchiveId(), lease.archiveId())) {
-                repository.advance(lease, candidate, "STALE_SCAN", 0, "");
+                advance(lease, candidate, "STALE_SCAN", 0, "");
                 return;
             }
             var verification = storage.verifyContent(PathDO.fromScan(scan), scan.getChecksumMd5());
@@ -169,7 +178,7 @@ public class ArchiveManifestService {
             if ("BUSY".equals(verification.status())) {
                 repository.retry(lease, false);
             } else {
-                repository.advance(lease, candidate, verification.status(), verification.bytesRead(), verification.sha256());
+                advance(lease, candidate, verification.status(), verification.bytesRead(), verification.sha256());
             }
         } catch (RuntimeException failure) {
             log.warn("Archive manifest observation failed: {}", failure.getClass().getSimpleName());

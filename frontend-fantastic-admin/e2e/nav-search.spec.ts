@@ -14,6 +14,16 @@ test('使用拼音首字母搜索导航并打开影像档案袋', async ({ page 
   await search.fill('yx')
   await expect(archive).toBeVisible()
 
+  for (const keyword of ['da', ' DA ', 'dang an', 'dangandai', '档an袋', '影视档案袋', 'ysdad']) {
+    await search.fill(keyword)
+    await expect(archive, keyword).toBeVisible()
+    await expect(archive).toHaveCount(1)
+  }
+  await search.fill('da')
+  await expect(archive.locator('mark')).toHaveText('档案')
+  await expect(dialog.locator('.mrr-nav-title').nth(1)).toHaveText('影像档案袋')
+  await search.fill('dad')
+  await expect(dialog.getByRole('option', { selected: true })).toContainText('影像档案袋')
   await search.fill(' YXDAD ')
   await expect(archive).toBeVisible()
 
@@ -46,8 +56,12 @@ test('拼音搜索仅显示当前账号有权访问的菜单', async ({ page }) 
 
   const dialog = page.getByRole('dialog')
   const search = dialog.getByRole('textbox', { name: '搜索页面' })
-  await search.fill('yx')
-  await expect(dialog.getByText('没有找到你想要的')).toBeVisible()
+  for (const keyword of ['yx', 'dangandai', '影视档案袋', 'ysdad']) {
+    await search.fill(keyword)
+    await expect(dialog.getByText('没有找到你想要的')).toBeVisible()
+  }
+  await search.fill('da')
+  await expect(dialog.getByText('影像档案袋', { exact: true })).toHaveCount(0)
 })
 
 test('合并后的菜单仍可通过旧标题或 URL 打开相应视图', async ({ page }) => {
@@ -103,7 +117,7 @@ test('只有统计权限时不会从导航搜索泄露旧扫描页入口', async
   await page.getByRole('button', { name: /^搜索/ }).click()
   const dialog = page.getByRole('dialog', { name: '导航搜索' })
   const search = dialog.getByRole('textbox', { name: '搜索页面' })
-  for (const keyword of ['记录管理', 'JLGL', '扫描页数据']) {
+  for (const keyword of ['记录管理', 'JLGL', 'jiluguanli', '扫描页数据']) {
     await search.fill(keyword)
     await expect(dialog.getByText('没有找到你想要的')).toBeVisible()
   }
@@ -188,4 +202,84 @@ test('导航搜索窄屏关闭按钮按 Enter 只关闭弹窗，不打开高亮�
   await close.press('Enter')
   await expect(dialog).toBeHidden()
   await expect(page).toHaveURL(originalUrl)
+})
+
+test('分层搜索保持列表高度，方向键接管指针并清理空态', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({ app: { enableMotion: true } })))
+  await page.goto('/users')
+  await page.getByRole('button', { name: /^搜索/ }).click()
+  const dialog = page.getByRole('dialog', { name: '导航搜索' })
+  const input = dialog.getByRole('textbox', { name: '搜索页面' })
+  await expect(input).toBeFocused()
+  const field = dialog.locator('.mrr-nav-search-field')
+  const results = dialog.locator('.mrr-nav-results')
+  await expect(field).toBeVisible()
+  const box = (await field.boundingBox())!
+  const card = (await results.boundingBox())!
+  const slider = dialog.locator('.mrr-nav-slider')
+  const highlight = await slider.evaluate(el => Number.parseFloat(getComputedStyle(el, '::before').height))
+  expect(box.height).toBe(46)
+  expect(box.height).toBe(highlight)
+  await expect(dialog.locator('kbd')).toHaveCount(0)
+  await expect(dialog.getByText('可访问页面', { exact: true })).toHaveCount(0)
+  const first = (await dialog.getByRole('option').first().boundingBox())!
+  expect(first.y - card.y).toBeLessThanOrEqual(10)
+  await expect(slider).toHaveCSS('transition-timing-function', 'cubic-bezier(0.32, 0, 0.24, 1)')
+  await expect(dialog.locator('.mrr-nav-count')).toHaveText(String(await dialog.getByRole('option').count()))
+  expect(card.y - box.y - box.height).toBeCloseTo(10, 0)
+  expect(card.width).toBeCloseTo(box.width, 0)
+  const options = dialog.getByRole('option')
+  const active = dialog.getByRole('option', { selected: true })
+  await options.nth(1).hover()
+  await expect(active).toHaveAttribute('data-index', '1')
+  await input.press('ArrowDown')
+  await expect(active).toHaveAttribute('data-index', '2')
+  await input.press('PageDown')
+  await expect(active).toHaveAttribute('data-index', '12')
+  await expect(active).toBeInViewport({ ratio: 0.98 })
+  await expect.poll(async () => Math.abs((await slider.boundingBox())!.y - (await active.boundingBox())!.y)).toBeLessThan(1)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(slider).toHaveCSS('transition-duration', '0s')
+  await input.press('PageUp')
+  await expect(active).toHaveAttribute('data-index', '2')
+  await input.fill('病案')
+  await expect(active.locator('mark')).toHaveText('病案')
+  await input.fill('zzzzzzz')
+  await expect(options).toHaveCount(0)
+  await expect(input).not.toHaveAttribute('aria-activedescendant')
+  expect((await results.boundingBox())!.height).toBeCloseTo(card.height, 0)
+  await dialog.getByRole('button', { name: '清空搜索' }).click()
+  await expect(input).toBeFocused()
+  await expect(active).toHaveAttribute('data-index', '0')
+
+  const list = dialog.locator('.mrr-nav-scroll')
+  for (const [width, height, rows] of [[1440, 900, 10], [1920, 1080, 12], [1280, 720, 8], [390, 844, 6]]) {
+    await page.setViewportSize({ width, height })
+    await expect(list).toHaveCSS('height', `${rows * 48}px`)
+    await expect(options.nth(rows - 1)).toBeInViewport({ ratio: 0.98 })
+    await expect(options.nth(rows)).not.toBeInViewport({ ratio: 0.1 })
+  }
+  await page.setViewportSize({ width: 844, height: 390 })
+  await expect(dialog).toBeInViewport({ ratio: 0.99 })
+  await expect(options.nth(4)).toBeInViewport({ ratio: 0.98 })
+})
+
+test('展厅复用导航搜索，选择仅反馈不跳转', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.goto('/ui-components')
+  await page.getByLabel('查找组件').fill('导航搜索')
+  await page.getByRole('button', { name: '预览导航搜索' }).click()
+  const dialog = page.getByRole('dialog', { name: '导航搜索' })
+  const input = dialog.getByRole('textbox', { name: '搜索页面' })
+  await input.fill('da')
+  await expect(dialog.getByText('影像档案袋', { exact: true })).toBeVisible()
+  await input.fill('dad')
+  await expect(dialog.getByRole('option', { selected: true })).toContainText('影像档案袋')
+  await input.press('Enter')
+  await expect(page.getByText('已预览「影像档案袋」，未跳转页面。')).toBeVisible()
+  await expect(page).toHaveURL(/\/ui-components/)
+  await expect(page.getByRole('button', { name: '预览导航搜索' })).toBeFocused()
 })

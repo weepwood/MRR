@@ -61,10 +61,21 @@ public class AutomaticClassificationService {
                             ||!Objects.equals(scan.getArchiveId(),target.getArchiveId())||!ocr.belongs(scan.getId(),target.getArchiveId())) {
                         markLockedSuggestion(id,"REVIEW_REQUIRED","TYPE_OR_ARCHIVE_CHANGED");return;
                     }
-                    if(fact==null||!Objects.equals(fact.getResultVersion(),suggestion.getOcrResultVersion())
-                            ||!Objects.equals(fact.getModelChecksum(),config.fingerprint())||!"SUCCEEDED".equals(fact.getStatus())
-                            ||!prepared.hash().equals(suggestion.getOcrContentHash())||!prepared.hash().equals(fact.getContentHash())) {
-                        ocr.stale(suggestion.getScanId(),suggestion.getOcrContentHash());markLockedSuggestion(id,"REVIEW_REQUIRED","SOURCE_CHANGED");return;
+                    if (fact == null || !Objects.equals(target.getScanId(), suggestion.getScanId())
+                            || !fact.matchesSource(target.getArchiveId(), suggestion.getOcrResultVersion(), suggestion.getOcrContentHash())
+                            || !Objects.equals(fact.getModelChecksum(), config.fingerprint())) {
+                        markLockedSuggestion(id, "REVIEW_REQUIRED", "SOURCE_CHANGED");
+                        return;
+                    }
+                    // 只有本次原图内容确实变化才能使对应版本失效。旧建议不能污染新事实。
+                    if (!prepared.hash().equals(fact.getContentHash())) {
+                        OcrWrite.requireWrite(ocr.stale(suggestion.getScanId(), fact.getContentHash(), fact.getResultVersion()));
+                        markLockedSuggestion(id, "REVIEW_REQUIRED", "SOURCE_CHANGED");
+                        return;
+                    }
+                    if (!config.confident(fact) || !config.meetsThreshold(suggestion.getOcrConfidence())) {
+                        markLockedSuggestion(id, "REVIEW_REQUIRED", "LOW_CONFIDENCE");
+                        return;
                     }
                     types.apply(scan,suggestion.getSuggestedType(),"AUTO_APPLY_UNCLASSIFIED",suggestion,actor,"BACKGROUND",batch.getId(),batch.getPolicyChecksum(),null);
                     markLockedSuggestion(id,"APPLIED","EXACT_TITLE");

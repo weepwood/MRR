@@ -1,8 +1,9 @@
 import type { PatientMultiRecordGroup, PatientRecord } from '@/api/modules/patients'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { nextTick, reactive } from 'vue'
+import { nextTick, reactive, watch } from 'vue'
 import { getMissingIdCardPatients, getPatientAnalyticsSummary, getPatientMultiRecordGroups } from '@/api/modules/patients'
+import AppError from '@/components/AppError/index.vue'
 import Panel from './PatientAnalyticsPanel.vue'
 
 const { store } = vi.hoisted(() => ({ store: { current: undefined as unknown as { sessionEpoch: number, isSessionVerified: boolean } } }))
@@ -21,12 +22,15 @@ const multi = (name: string) => ({ data: { list: [{ matchType: 'IDCARD' as const
 interface State {
   summary?: { totalRecords: number }
   summaryLoading: boolean
+  summaryError: string
+  multiError: string
   missingRecords: PatientRecord[]
   missingLoading: boolean
   missingError: string
   missingRowOffset: number
   multiGroups: PatientMultiRecordGroup[]
   includeSuspected: boolean
+  replacingGroups: boolean
   loadSummary: () => Promise<void>
   loadMissingRecords: () => Promise<void>
   loadMultiGroups: () => Promise<void>
@@ -48,6 +52,28 @@ beforeEach(() => {
 afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()) })
 
 describe('患者统计请求归属', () => {
+  it('分组和缺失列表分别持有请求，卸载时同时终止', async () => {
+    const vm = await setup()
+    const a = deferred<ReturnType<typeof missing>>()
+    const b = deferred<ReturnType<typeof multi>>()
+    vi.mocked(getMissingIdCardPatients).mockReturnValueOnce(a.promise)
+    vi.mocked(getPatientMultiRecordGroups).mockReturnValueOnce(b.promise)
+    const requests = [vm.loadMissingRecords(), vm.loadMultiGroups()]
+    const left = vi.mocked(getMissingIdCardPatients).mock.lastCall?.[1]
+    const right = vi.mocked(getPatientMultiRecordGroups).mock.lastCall?.[1]
+    expect(left?.aborted).toBe(false)
+    expect(right?.aborted).toBe(false)
+    expect(left).not.toBe(right)
+    wrappers.pop()!.unmount()
+    expect(left?.aborted).toBe(true)
+    expect(right?.aborted).toBe(true)
+    a.resolve(missing(9))
+    b.resolve(multi('late'))
+    await Promise.all(requests)
+    expect(vm.missingRecords).toEqual([])
+    expect(vm.multiGroups).toEqual([])
+  })
+
   it('默认只取摘要，切换和刷新仅查询可见明细', async () => {
     await setup()
     const panel = wrappers.at(-1)!
@@ -74,7 +100,8 @@ describe('患者统计请求归属', () => {
     expect(cards).toHaveLength(4)
     expect(cards[1]!.attributes('label')).toContain('不同病案号')
     expect(cards[1]!.attributes('note')).toContain('非住院份数')
-    expect(cards[3]!.attributes('label')).toBe('证件号多BAH分组')
+    expect(cards[3]!.attributes('label')).toBe('同证件多病案号组')
+    expect(cards[3]!.attributes('note')).toContain('同一身份证号对应多个病案号。另有仅姓名相同的疑似分组 0 组。')
   })
   it('只凭BAH的统计列表不能将高位或无效编号作为精确档案入口', async () => {
     const vm = await setup() as State & { canOpenArchiveByBah: (bah: unknown) => boolean }
@@ -85,12 +112,54 @@ describe('患者统计请求归属', () => {
       expect(vm.canOpenArchiveByBah(bah)).toBe(false)
     }
   })
+  it('摘要失败可单独重试，不重复加载可见明细', async () => {
+    const vm = await setup()
+    const panel = wrappers.at(-1)!
+    await panel.setProps({ activeTab: 'missing' })
+    await flushPromises()
+    expect(getMissingIdCardPatients).toHaveBeenCalledTimes(1)
+    vi.mocked(getPatientAnalyticsSummary).mockRejectedValueOnce(new Error('synthetic failure'))
+    await vm.loadSummary()
+    const retry = panel.getComponent(AppError)
+    expect(retry.props('message')).toBe('synthetic failure')
+    retry.vm.$emit('retry')
+    await flushPromises()
+    expect(vm.summary?.totalRecords).toBe(1)
+    expect(panel.findComponent(AppError).exists()).toBe(false)
+    expect(getMissingIdCardPatients).toHaveBeenCalledTimes(1)
+    expect(getPatientMultiRecordGroups).not.toHaveBeenCalled()
+  })
+  it('概况和两组结果都将空回包视为读取失败，独立重试后能识别有效零值', async () => {
+    vi.mocked(getPatientAnalyticsSummary).mockResolvedValueOnce({ data: null } as unknown as ReturnType<typeof summary>).mockResolvedValueOnce(summary(0))
+    vi.mocked(getMissingIdCardPatients).mockResolvedValueOnce({ data: null } as unknown as ReturnType<typeof missing>)
+    vi.mocked(getPatientMultiRecordGroups).mockResolvedValueOnce({ data: { ...multi('ignored').data, total: -1 } })
+    const vm = await setup()
+    const panel = wrappers.at(-1)!
+    expect(vm.summaryError).toContain('未取得有效患者概况')
+    expect(panel.findAll('.test-metric')).toHaveLength(0)
+    await panel.setProps({ activeTab: 'missing' })
+    await flushPromises()
+    expect(vm.missingError).toContain('未取得有效')
+    expect(panel.emitted('update:labels')?.at(-1)?.[0]).toMatchObject({ missing: '身份证为空记录（—）' })
+    await vm.loadSummary()
+    expect(vm.summary?.totalRecords).toBe(0)
+    expect(getMissingIdCardPatients).toHaveBeenCalledOnce()
+    await panel.setProps({ activeTab: 'multi' })
+    await flushPromises()
+    expect(vm.multiError).toContain('未取得有效')
+    expect(panel.emitted('update:labels')?.at(-1)?.[0]).toMatchObject({ multi: '多病案号分组（—）' })
+    await vm.loadMultiGroups()
+    expect(vm.multiGroups[0]?.patientName).toBe('current')
+    expect(vm.multiError).toBe('')
+    expect(getPatientAnalyticsSummary).toHaveBeenCalledTimes(2)
+  })
   it('摘要迟到结果不覆盖新刷新', async () => {
     const vm = await setup()
     const old = deferred<ReturnType<typeof summary>>()
     vi.mocked(getPatientAnalyticsSummary).mockReturnValueOnce(old.promise).mockResolvedValueOnce(summary(3))
     const a = vm.loadSummary()
     await vm.loadSummary()
+    expect(vi.mocked(getPatientAnalyticsSummary).mock.calls[1][1]?.aborted).toBe(true)
     old.resolve(summary(2))
     await a
     expect(vm.summary?.totalRecords).toBe(3)
@@ -106,6 +175,26 @@ describe('患者统计请求归属', () => {
     await a
     expect(vm.missingRecords).toEqual([{ id: 3 }])
     expect(vm.missingRowOffset).toBe(20)
+  })
+  it('切换疑似范围时直到新列表写入前都不能重新展示旧分组', async () => {
+    const vm = await setup()
+    await vm.loadMultiGroups()
+    const request = deferred<ReturnType<typeof multi>>()
+    vi.mocked(getPatientMultiRecordGroups).mockReturnValueOnce(request.promise)
+    vm.includeSuspected = false
+    await nextTick()
+    expect(vm.replacingGroups).toBe(true)
+    const revealed: string[] = []
+    const stop = watch(() => vm.replacingGroups, (hidden) => {
+      if (!hidden) { revealed.push(vm.multiGroups[0]?.patientName ?? '') }
+    }, { flush: 'sync' })
+    try {
+      request.resolve(multi('filtered'))
+      await flushPromises()
+      expect(revealed).toEqual(['filtered'])
+      expect(vm.replacingGroups).toBe(false)
+    }
+    finally { stop() }
   })
   it('切换疑似分组过滤后不接受旧结果', async () => {
     const vm = await setup()

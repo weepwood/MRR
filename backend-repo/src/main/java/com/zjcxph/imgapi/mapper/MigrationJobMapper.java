@@ -75,7 +75,9 @@ public interface MigrationJobMapper {
             "error_message = CASE WHEN cancel_requested " +
             "THEN COALESCE(NULLIF(#{errorMessage}, ''), '管理员已请求安全取消，任务已停止') " +
             "ELSE #{errorMessage} END, pause_requested=false,pause_reason=NULL,next_retry_at=CASE WHEN mode='auto' AND NOT cancel_requested AND #{status}='completed_with_errors' THEN next_retry_at ELSE NULL END,completed_at = #{completedAt}, updated_at = NOW() " +
-            "where id = #{id} and status in ('pending', 'running', 'cancelling')")
+            "where id = #{id} and status in ('pending', 'running', 'cancelling') " +
+            // 暂停请求与完成竞争同一行。已经接受的暂停交回执行器处理，取消仍优先。
+            "and not (mode='auto' and pause_requested and not cancel_requested)")
     int complete(@Param("id") Long id,
                  @Param("status") String status,
                  @Param("totalCount") long totalCount,
@@ -179,7 +181,12 @@ public interface MigrationJobMapper {
         """)
     int resumeBook(@Param("recordId") long recordId);
 
-    // Both the history observation and the session counters commit in one SQL statement.
+    record BookCheckpoint(long jobId, long recordId, long total, long migrated, long images, long failures,
+                          long bytes, String bookStatus, long jobImages, long jobFailures, long processed,
+                          long failed, long activeMillis, long jobBytes,
+                          com.zjcxph.imgapi.service.impl.MigrationStageMetrics metrics) {}
+
+    // 由执行器在检查点事务内校验外层更新行数。
     @Update("""
         WITH changed AS (
           UPDATE app.migration_archive_record h SET total_count=#{total},migrated_count=#{migrated},
@@ -205,12 +212,7 @@ public interface MigrationJobMapper {
           rate_wait_nanos=#{metrics.rateWaitNanos},updated_at=statement_timestamp()
         FROM changed WHERE j.id=#{jobId} AND j.status IN ('running','cancelling')
         """)
-    int updateAutoBook(@Param("jobId") long jobId,@Param("recordId") long recordId,
-        @Param("total") long total,@Param("migrated") long migrated,@Param("images") long images,
-        @Param("failures") long failures,@Param("bytes") long bytes,@Param("bookStatus") String bookStatus,
-        @Param("jobImages") long jobImages,@Param("jobFailures") long jobFailures,
-        @Param("processed") long processed,@Param("failed") long failed,@Param("activeMillis") long activeMillis,@Param("jobBytes") long jobBytes,
-        @Param("metrics") com.zjcxph.imgapi.service.impl.MigrationStageMetrics metrics);
+    int updateAutoBook(BookCheckpoint progress);
 
     @Update("""
         WITH stopped AS (
@@ -224,6 +226,16 @@ public interface MigrationJobMapper {
         FROM stopped WHERE h.job_id=stopped.id AND h.status IN ('running','paused')
         """)
     int pauseAuto(@Param("id") long id,@Param("reason") String reason);
+
+    // 取消和异常收口竞争同一行。保留数据库已经确认的计数、图片领取和逐本进度。
+    @Update("""
+        UPDATE app.migration_job SET status=CASE WHEN cancel_requested THEN 'cancelled' ELSE 'failed' END,
+            error_message='迁移已停止，进度未确认，请核对在途记录', completed_at=statement_timestamp(),
+            updated_at=statement_timestamp()
+        WHERE id=#{id} AND mode<>'auto' AND status IN ('running','cancelling')
+          AND started_at IS NOT NULL AND completed_at IS NULL
+        """)
+    int failManualJob(@Param("id") long id);
 
     // Preserve the last confirmed counters when a database acknowledgement is uncertain.
     @Update("""

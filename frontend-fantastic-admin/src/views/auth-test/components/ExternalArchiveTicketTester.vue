@@ -6,10 +6,14 @@ import { ElMessage } from 'element-plus'
 import { Copy as CopyDocument, WandSparkles as MagicStick, Send as Promotion, RefreshCw as Refresh, Settings as Setting } from 'lucide-vue-next'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { executeAuthTestRequest } from '@/api/modules/auth-test'
+import AppError from '@/components/AppError/index.vue'
+import AppLoading from '@/components/AppLoading/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
+import { useLatestQuery } from '@/composables/useLatestQuery'
 import { useUserStore } from '@/store/modules/user'
 import { copyText as copyToClipboard } from '@/utils/copy-text'
+import { isDemoUnavailable } from '@/utils/demo-availability'
 import {
   createExternalArchiveSignature,
   createRequestNonce,
@@ -39,9 +43,11 @@ interface TicketRequestSnapshot {
 }
 
 const userStore = useUserStore()
-const statusLoading = ref(false)
+const sessionEpoch = userStore.sessionEpoch
+const { loading: statusLoading, run: loadStatus } = useLatestQuery(() => userStore.sessionEpoch === sessionEpoch)
 const integrationStatus = ref<ExternalArchiveIntegrationStatus | null>(null)
 const integrationStatusError = ref('')
+const demoUnavailable = ref(false)
 const statusHttpCode = ref<number | null>(null)
 
 const loading = ref(false)
@@ -169,47 +175,41 @@ function responseTone(value: AuthTestResult | null) {
   return 'danger'
 }
 
-async function checkStatus(showMessage = true) {
-  statusLoading.value = true
+function checkStatus(showMessage = true) {
+  integrationStatus.value = null
   integrationStatusError.value = ''
-  try {
-    const response = await executeAuthTestRequest({
-      method: 'GET',
-      path: '/api/v1/integration/archive/status',
-      token: userStore.token,
-    })
-    statusHttpCode.value = response.status
-    record('集成配置检查', 'GET', '/api/v1/integration/archive/status', response)
+  demoUnavailable.value = false
+  statusHttpCode.value = null
+  const path = '/api/v1/integration/archive/status'
+  return loadStatus(
+    () => executeAuthTestRequest({ method: 'GET', path, token: userStore.token }),
+    (response) => {
+      statusHttpCode.value = response.status
+      record('集成配置检查', 'GET', path, response)
+      if (response.status < 200 || response.status >= 300) {
+        integrationStatusError.value = [401, 403].includes(response.status)
+          ? '配置检查失败，请确认登录状态和访问权限'
+          : '配置检查失败，请稍后重试'
+        return
+      }
 
-    if (response.status < 200 || response.status >= 300) {
-      integrationStatus.value = null
-      const payload = response.data as JsonRecord
-      throw new Error(String(payload?.message || `配置检查失败：HTTP ${response.status}`))
-    }
-
-    const status = unwrapResultData(response.data)
-    if (!isExternalArchiveStatus(status)) {
-      throw new Error('集成状态响应不完整，请检查接口后重试')
-    }
-    integrationStatus.value = status
-    const clients = status.clients
-    if (clients.length && !clients.some(client => client.clientId === form.clientId)) {
-      form.clientId = clients[0].clientId
-    }
-    if (showMessage) {
-      ElMessage.success('已读取后端集成状态；Secret 明文不会返回')
-    }
-  }
-  catch (error: unknown) {
-    integrationStatus.value = null
-    integrationStatusError.value = (error as Error).message || '无法读取后端集成状态'
-    if (showMessage) {
-      ElMessage.error(integrationStatusError.value)
-    }
-  }
-  finally {
-    statusLoading.value = false
-  }
+      const status = unwrapResultData(response.data)
+      if (!isExternalArchiveStatus(status)) {
+        integrationStatusError.value = '集成状态响应不完整，请检查接口后重试'
+        return
+      }
+      integrationStatus.value = status
+      demoUnavailable.value = !status.enabled && isDemoUnavailable(response.data)
+      const clients = status.clients
+      if (clients.length && !clients.some(client => client.clientId === form.clientId)) {
+        form.clientId = clients[0].clientId
+      }
+      if (showMessage) {
+        ElMessage.success('已读取后端集成状态；Secret 明文不会返回')
+      }
+    },
+    { onError: () => { integrationStatusError.value = '无法读取后端集成状态，请稍后重试' } },
+  )
 }
 
 function generateSecret() {
@@ -503,37 +503,37 @@ onMounted(() => {
   <div class="external-stack">
     <MrrSectionCard title="第一步：检查后端集成状态" description="诊断接口受 JWT 与 user:manage 权限保护，不返回 Secret 明文">
       <template #actions>
-        <el-button :icon="Setting" :loading="statusLoading" @click="checkStatus()">
+        <el-button :icon="Setting" :disabled="loading" :loading="statusLoading" @click="checkStatus()">
           检查后端配置
         </el-button>
       </template>
 
+      <AppLoading v-if="statusLoading" type="text" :rows="2" />
+      <AppError v-else-if="integrationStatusError" size="compact" :message="integrationStatusError" :retryable="false" />
       <el-alert
-        :type="alertType"
+        v-else-if="integrationStatus"
+        :type="demoUnavailable ? 'info' : alertType"
         :closable="false"
         show-icon
         :title="readiness.title"
-        :description="readiness.description"
+        :description="demoUnavailable ? '演示环境不连接外部系统，也不签发票据。下方仅展示配置示例。' : readiness.description"
       />
 
-      <div v-if="integrationStatusError" class="inline-error" role="alert">
-        {{ integrationStatusError }}
-      </div>
-
-      <div class="check-grid" aria-label="集成配置检查" role="group">
+      <div v-if="integrationStatus" class="check-grid" aria-label="集成配置检查" role="group">
         <div v-for="item in configChecks" :key="item.label" class="check-item">
           <div>
             <strong>{{ item.label }}</strong>
             <span>{{ item.detail }}</span>
           </div>
           <MrrStatusTag
+            v-if="!demoUnavailable"
             :status="item.ok ? 'success' : '待处理'"
             :label="item.ok ? '通过' : '待处理'"
           />
         </div>
       </div>
 
-      <div class="status-meta">
+      <div v-if="!statusLoading" class="status-meta">
         <span>状态接口 HTTP：{{ statusHttpCode ?? '—' }}</span>
         <span>Ticket：{{ integrationStatus ? `${integrationStatus.ticketTtlSeconds} 秒` : '—' }}</span>
         <span>Session：{{ integrationStatus ? `${integrationStatus.sessionTtlSeconds} 秒` : '—' }}</span>
@@ -644,7 +644,7 @@ onMounted(() => {
 
     <MrrSectionCard title="第三步：填写票据授权范围" description="仅支持明确病案编号；身份证候选授权暂停，精确病案使用 archives">
       <template #actions>
-        <el-switch v-model="form.allowDownload" active-text="允许下载" inactive-text="只读" />
+        <el-switch v-model="form.allowDownload" aria-label="允许下载" active-text="允许下载" inactive-text="只读" />
       </template>
 
       <el-form label-position="top">
@@ -692,7 +692,7 @@ onMounted(() => {
           <el-button type="danger" plain @click="prepareScenario('bad-signature')">
             错误签名
           </el-button>
-          <el-button type="warning" plain :disabled="!lastSuccessfulRequest" @click="replayLastRequest">
+          <el-button type="warning" plain :disabled="!lastSuccessfulRequest || statusLoading || loading" @click="replayLastRequest">
             重放上次成功请求
           </el-button>
         </div>
@@ -714,13 +714,13 @@ onMounted(() => {
             <el-input v-model="rawBody" type="textarea" :rows="9" placeholder="先填写业务参数并生成 JSON" />
           </el-form-item>
           <el-form-item>
-            <el-switch v-model="form.manualSignature" active-text="使用手工签名" inactive-text="发送前自动重新签名" />
+            <el-switch v-model="form.manualSignature" aria-label="使用手工签名" active-text="使用手工签名" inactive-text="发送前自动重新签名" />
           </el-form-item>
           <div class="button-row">
             <el-button :disabled="loading" :loading="signing" @click="signOnly">
               仅生成签名
             </el-button>
-            <el-button type="primary" :disabled="signing" :icon="Promotion" :loading="loading" @click="sendTicket()">
+            <el-button type="primary" :disabled="signing || statusLoading || demoUnavailable" :icon="Promotion" :loading="loading" @click="sendTicket()">
               发送票据请求
             </el-button>
           </div>
@@ -735,8 +735,8 @@ onMounted(() => {
         </div>
         <span class="code-label">Canonical Text</span>
         <pre class="code-panel compact">{{ canonicalText || '尚未计算' }}</pre>
-        <span class="code-label">X-MRR-Signature</span>
-        <el-input v-model="signature" type="textarea" :rows="4" />
+        <label for="archive-test-signature" class="code-label">X-MRR-Signature</label>
+        <el-input id="archive-test-signature" v-model="signature" type="textarea" :rows="4" />
       </MrrSectionCard>
     </div>
 
@@ -859,7 +859,7 @@ onMounted(() => {
 
 .setup-help summary {
   width: fit-content;
-  color: var(--mrr-primary);
+  color: var(--mrr-tone-primary-ink);
   cursor: pointer;
 }
 
@@ -894,11 +894,6 @@ onMounted(() => {
 
 .client-table {
   margin-top: var(--mrr-space-3);
-}
-
-.inline-error {
-  margin-top: 12px;
-  color: var(--el-color-danger);
 }
 
 .setup-steps {

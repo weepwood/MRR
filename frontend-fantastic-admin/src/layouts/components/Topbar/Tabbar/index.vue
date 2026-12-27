@@ -365,8 +365,8 @@ onUnmounted(() => {
           box-shadow: none;
           transform: translateX(var(--mrr-indicator-left, 0));
           transition:
-            transform var(--mrr-motion-move) var(--mrr-ease-out),
-            width var(--mrr-motion-move) var(--mrr-ease-out);
+            transform var(--mrr-motion-move) var(--mrr-ease-switch),
+            width var(--mrr-motion-move) var(--mrr-ease-switch);
         }
 
         &[data-indicator-still]::before {
@@ -515,8 +515,8 @@ onUnmounted(() => {
           &.tabbar-leave-active {
             overflow: hidden;
             transition:
-              width var(--mrr-motion-move) var(--mrr-ease-out),
-              margin-right var(--mrr-motion-move) var(--mrr-ease-out),
+              width var(--mrr-motion-move) var(--mrr-ease-switch),
+              margin-right var(--mrr-motion-move) var(--mrr-ease-switch),
               opacity var(--mrr-motion-feedback) var(--mrr-ease-out);
           }
 
@@ -570,7 +570,7 @@ onUnmounted(() => {
 .tabs {
   /* 拖拽/重排时其余标签平移到新位置。 */
   .tabbar-move {
-    transition: transform var(--mrr-motion-move) var(--mrr-ease-out);
+    transition: transform var(--mrr-motion-move) var(--mrr-ease-switch);
   }
 }
 </style>

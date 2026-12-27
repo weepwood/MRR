@@ -5,6 +5,35 @@ from scripts.frontend_test_scope import classify_paths
 
 class FrontendTestScopeTest(unittest.TestCase):
 
+    def test_archive_pages_and_shared_features_trigger_browser_tests(self):
+        for module in ("features/archive/lookup/ArchiveSearchBar.vue", "features/archive/ocr/OcrPanel.vue",
+                       "views/statistics/archive.vue", "views/statistics/archive/composables/useSelection.ts"):
+            with self.subTest(module=module):
+                scope = classify_paths(["frontend-fantastic-admin/src/" + module])
+                self.assertTrue(scope.frontend_changed)
+                self.assertTrue(scope.e2e_changed)
+
+    def test_idcard_workspace_triggers_browser_tests(self):
+        for module in ("index.vue", "ScanWorkspace.vue", "ThumbWindow.vue"):
+            with self.subTest(module=module):
+                self.assertTrue(classify_paths(["frontend-fantastic-admin/src/views/idcard/" + module]).e2e_changed)
+
+
+    def test_workspace_modules_trigger_browser_tests(self):
+        for module in ("features/monitoring/MonitoringPanel.vue", "features/settings/AppConfigPanel.vue",
+                       "views/monitoring-dashboard/index.vue", "views/home/useDashboardData.ts",
+                       "views/data-relations/useRelationOverview.ts", "views/settings/composables/useUnifiedSettings.ts"):
+            with self.subTest(module=module):
+                self.assertTrue(classify_paths(["frontend-fantastic-admin/src/" + module]).e2e_changed)
+
+    def test_storage_entry_and_shared_implementation_trigger_browser_tests(self):
+        for module in ("features/storage/OssCapabilityDialog.vue", "views/oss-browser/index.vue",
+                       "views/oss-migration/index.vue", "features/storage/OssFileExplorer.vue"):
+            with self.subTest(module=module):
+                scope = classify_paths(["frontend-fantastic-admin/src/" + module])
+                self.assertTrue(scope.frontend_changed)
+                self.assertTrue(scope.e2e_changed)
+
     def test_backend_only_skips_frontend(self):
         scope = classify_paths([
             "backend-repo/src/main/java/com/zjcxph/imgapi/controller/AuthController.java",

@@ -410,16 +410,19 @@ final class DataQualityCheckCatalog {
                         ) duplicate_rows
                         """.formatted(RECENT_SCAN_BOUNDARY),
                         """
-                        SELECT 'mr_scan' AS entity_type, MIN(id)::text AS entity_id,
-                               MIN(bah) AS bah, MIN(sjh) AS sjh,
-                               CONCAT('archive_id=', archive_id, '，相同文件名和页码重复 ', COUNT(*), ' 条') AS detail
-                        FROM app.mr_scan
-                        WHERE id > %s
-                          AND uploadflag <> 0
-                          AND archive_id IS NOT NULL
-                        GROUP BY archive_id, filename, pages
-                        HAVING COUNT(*) > 1
-                        ORDER BY COUNT(*) DESC, MIN(id) DESC
+                        SELECT 'mr_scan' AS entity_type, s.id::text AS entity_id, s.bah, s.sjh,
+                               CONCAT('archive_id=', s.archive_id, '，相同文件名和页码重复 ', d.n, ' 条') AS detail
+                        FROM (
+                            SELECT MIN(id) AS sample_id, COUNT(*) AS n
+                            FROM app.mr_scan
+                            WHERE id > %s
+                              AND uploadflag <> 0
+                              AND archive_id IS NOT NULL
+                            GROUP BY archive_id, filename, pages
+                            HAVING COUNT(*) > 1
+                        ) d
+                        JOIN app.mr_scan s ON s.id = d.sample_id
+                        ORDER BY d.n DESC, s.id DESC
                         """.formatted(RECENT_SCAN_BOUNDARY)
                 ),
                 new DataQualityCheckDefinition(

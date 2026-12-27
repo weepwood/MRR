@@ -9,3 +9,8 @@ export function selectedExportIds(images: readonly GalleryImage[]): number[] | n
   }
   return ids.size ? [...ids] : null
 }
+
+/** 即使两个就诊返回相同影像编号，也不能共用选页任务。 */
+export function exportSelectionKey(images: readonly GalleryImage[]) {
+  return JSON.stringify(images.map(image => [image.bah, image.sjh, image.id ?? image.filename]))
+}

@@ -2,6 +2,7 @@ package com.zjcxph.imgapi.service;
 
 import com.zjcxph.imgapi.dto.resp.BAHStatisticsDTO;
 import com.zjcxph.imgapi.dto.resp.DateStatisticsDTO;
+import com.zjcxph.imgapi.dto.resp.PageResult;
 import com.zjcxph.imgapi.entity.Statistics;
 
 import java.util.List;
@@ -10,6 +11,10 @@ import java.util.Map;
 public interface StatisticsService {
 
     int MAX_EXPORT_ROWS = 100_000;
+
+    /** 分页明细与精确总数来自同一个只读快照。 */
+    PageResult<Statistics> getPageSnapshot(int page, int size, String keyword, String bah, String sjh, String type,
+                                           String startDate, String endDate, String sortBy, String sortOrder);
 
     List<Statistics> findWithConditionAndPagination(
             int page,

@@ -50,21 +50,22 @@ public interface OcrMapper {
     int planned(@Param("id") String id, @Param("count") int count);
     // 退避中的任务让出队首。取消和没有待办页的任务仍可领取并结算。
     // 租约至少两分钟，长任务额外预留源读取（最多 30 秒）和结果提交时间。
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
     @Select(value = """
         WITH target AS (SELECT id FROM app.mr_smart_classification_job candidate
         WHERE status IN ('PENDING','RUNNING','CANCEL_REQUESTED')
-          AND (lease_until IS NULL OR lease_until < NOW())
+          AND (lease_until IS NULL OR lease_until <= statement_timestamp())
           AND (cancel_requested OR EXISTS (
               SELECT 1 FROM app.mr_smart_classification_job_item i
               WHERE i.job_id=candidate.id AND i.status IN ('PENDING','PROCESSING')
-                AND (i.next_attempt_at IS NULL OR i.next_attempt_at<=NOW()))
+                AND (i.next_attempt_at IS NULL OR i.next_attempt_at<=statement_timestamp()))
             OR NOT EXISTS (
               SELECT 1 FROM app.mr_smart_classification_job_item i
               WHERE i.job_id=candidate.id AND i.status IN ('PENDING','PROCESSING')))
           AND (cancel_requested OR batch_id IS NULL OR (#{allowBatch} AND EXISTS
             (SELECT 1 FROM app.mr_ocr_batch b WHERE b.id=batch_id AND b.status='RUNNING')))
         ORDER BY CASE WHEN batch_id IS NULL THEN 0 ELSE 1 END,created_at,id FOR UPDATE SKIP LOCKED LIMIT 1)
-        UPDATE app.mr_smart_classification_job j SET lease_token=#{token}, lease_until=NOW()+make_interval(secs =>
+        UPDATE app.mr_smart_classification_job j SET lease_token=#{token}, lease_until=clock_timestamp()+make_interval(secs =>
             CASE WHEN j.config_snapshot->>'timeout' ~ '^[0-9]{1,3}$'
                  THEN GREATEST(120, LEAST(300,(j.config_snapshot->>'timeout')::int)+60)
                  ELSE 120 END),
@@ -75,20 +76,26 @@ public interface OcrMapper {
     default Job claim(String token) {return claimEligible(token,true);}
     @Select("""
         SELECT * FROM app.mr_smart_classification_job_item WHERE job_id=#{id}
-        AND status IN ('PENDING','PROCESSING') AND (next_attempt_at IS NULL OR next_attempt_at<=NOW())
+        AND status IN ('PENDING','PROCESSING') AND (next_attempt_at IS NULL OR next_attempt_at<=statement_timestamp())
         ORDER BY scan_id LIMIT 1
         """) Item next(String id);
     @Update("""
-        WITH owned AS (SELECT id FROM app.mr_smart_classification_job
-          WHERE id=#{job} AND lease_token=#{token} AND lease_until>NOW()
+        WITH owned AS (SELECT id, lease_until FROM app.mr_smart_classification_job
+          WHERE id=#{job} AND lease_token=#{token}
             AND status='RUNNING' AND NOT cancel_requested FOR UPDATE)
         UPDATE app.mr_smart_classification_job_item i
         SET status='PROCESSING',attempts=i.attempts+1,updated_at=NOW()
-        FROM owned WHERE i.job_id=owned.id AND i.scan_id=#{scan}
+        FROM owned WHERE i.job_id=owned.id AND i.scan_id=#{scan} AND owned.lease_until > clock_timestamp()
           AND i.status IN ('PENDING','PROCESSING')
         """)
     int processing(@Param("job") String job, @Param("scan") Integer scan,@Param("token") String token);
-    @Select("SELECT EXISTS(SELECT 1 FROM app.mr_smart_classification_job WHERE id=#{id} AND lease_token=#{token} AND lease_until>NOW() AND NOT cancel_requested)")
+    // 等待行锁期间也会过期。每次按数据库当前时间判断，避免复用事务开始时间或会话缓存。
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    @Select("""
+        SELECT EXISTS(SELECT 1 FROM app.mr_smart_classification_job
+          WHERE id=#{id} AND lease_token=#{token} AND lease_until > clock_timestamp()
+            AND status='RUNNING' AND NOT cancel_requested)
+        """)
     boolean alive(@Param("id") String id, @Param("token") String token);
     @Update("UPDATE app.mr_smart_classification_job SET cancel_requested=true,status='CANCEL_REQUESTED',updated_at=NOW() WHERE id=#{id} AND status IN ('PENDING','RUNNING')")
     int cancel(String id);
@@ -100,13 +107,13 @@ public interface OcrMapper {
                             @Param("ocrStatus") String ocrStatus, @Param("version") String version, @Param("failure") String failure);
     @Update("""
         UPDATE app.mr_smart_classification_job_item SET status='PENDING',failure_code=#{failure},
-          next_attempt_at=NOW()+INTERVAL '10 seconds',updated_at=NOW()
+          next_attempt_at=clock_timestamp()+INTERVAL '10 seconds',updated_at=NOW()
         WHERE job_id=#{job} AND scan_id=#{scan}
         """) int retry(@Param("job") String job, @Param("scan") Integer scan, @Param("failure") String failure);
     // 进程中断或临时停用不消耗识别重试额度，持有任务行锁时才可重新排队。
     @Update("""
         UPDATE app.mr_smart_classification_job_item SET status='PENDING', attempts=GREATEST(0,attempts-1),
-          next_attempt_at=NOW()+INTERVAL '10 seconds',updated_at=NOW()
+          next_attempt_at=clock_timestamp()+INTERVAL '10 seconds',updated_at=NOW()
         WHERE job_id=#{job} AND scan_id=#{scan} AND status='PROCESSING'
         """)
     int requeueInterrupted(@Param("job") String job,@Param("scan") Integer scan);
@@ -141,8 +148,11 @@ public interface OcrMapper {
         """)
     Fact factForCurrentArchive(@Param("scan") Integer scan,@Param("archive") Long archive);
     @Select("SELECT * FROM app.mr_scan_ocr WHERE scan_id=#{scan} FOR UPDATE") Fact lockFact(Integer scan);
-    @Update("UPDATE app.mr_scan_ocr SET status='STALE',updated_at=NOW() WHERE scan_id=#{scan} AND content_hash=#{hash}")
-    void stale(@Param("scan") Integer scan,@Param("hash") String hash);
+    @Update("""
+        UPDATE app.mr_scan_ocr SET status='STALE',updated_at=NOW()
+        WHERE scan_id=#{scan} AND content_hash=#{hash} AND result_version=#{version}
+        """)
+    int stale(@Param("scan") Integer scan, @Param("hash") String hash, @Param("version") String version);
     @Insert("""
         INSERT INTO app.mr_scan_ocr_history(result_version,scan_id,archive_id,content_hash,engine_version,
           model_checksum,preprocessing_version,ocr_text,lines_json,confidence,image_width,image_height,processed_at)

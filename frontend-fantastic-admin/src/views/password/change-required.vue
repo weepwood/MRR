@@ -102,7 +102,7 @@ async function submit() {
             placeholder="输入当前使用的初始密码"
           >
             <template #suffix>
-              <button type="button" class="visibility-button" @click="showCurrentPassword = !showCurrentPassword">
+              <button type="button" class="visibility-button" :aria-label="showCurrentPassword ? '隐藏当前初始密码' : '显示当前初始密码'" @click="showCurrentPassword = !showCurrentPassword">
                 <FaIcon :name="showCurrentPassword ? 'i-lucide:eye-off' : 'i-lucide:eye'" />
               </button>
             </template>
@@ -117,7 +117,7 @@ async function submit() {
             placeholder="至少 6 位，建议使用更长的易记口令"
           >
             <template #suffix>
-              <button type="button" class="visibility-button" @click="showNewPassword = !showNewPassword">
+              <button type="button" class="visibility-button" :aria-label="showNewPassword ? '隐藏新密码' : '显示新密码'" @click="showNewPassword = !showNewPassword">
                 <FaIcon :name="showNewPassword ? 'i-lucide:eye-off' : 'i-lucide:eye'" />
               </button>
             </template>
@@ -188,11 +188,12 @@ async function submit() {
   }
 }
 .card-heading { margin: var(--mrr-space-5) 0; }
-.card-heading > span { font-size: var(--mrr-font-size-xs); font-weight: 750; color: var(--color-warning); text-transform: uppercase; letter-spacing: 0.1em; }
+.card-heading > span { font-size: var(--mrr-font-size-xs); font-weight: 750; color: var(--mrr-tone-warning-ink); text-transform: uppercase; letter-spacing: 0.1em; }
 .card-heading h1 { margin: var(--mrr-space-2) 0 0; font-size: clamp(25px, 4vw, 32px); letter-spacing: -0.03em; }
 .card-heading p { margin: var(--mrr-space-3) 0 0; font-size: 13px; line-height: 1.7; color: var(--mrr-muted-foreground); }
 .password-form { margin-top: var(--mrr-space-5); }
-.visibility-button { display: grid; padding: 4px; color: var(--mrr-muted-foreground); cursor: pointer; background: transparent; border: 0; place-items: center; }
+.visibility-button { display: grid; width: 28px; height: 28px; padding: var(--mrr-space-1); color: var(--mrr-muted-foreground); cursor: pointer; background: transparent; border: 0; place-items: center; }
+.visibility-button:focus { outline: 2px solid var(--mrr-ring); outline-offset: -2px; border-radius: var(--mrr-radius-sm); }
 .strength-row { display: grid; grid-template-columns: 1fr auto; gap: var(--mrr-space-3); align-items: center; width: 100%; margin-top: var(--mrr-space-2); font-size: var(--mrr-font-size-xs); color: var(--mrr-muted-foreground); }
 .password-rules { display: grid; gap: 4px; padding: var(--mrr-space-4); font-size: 12px; line-height: 1.6; color: var(--mrr-muted-foreground); background: var(--mrr-muted); border: 1px solid var(--mrr-border); border-radius: var(--mrr-radius-md); }
 .password-rules strong { color: var(--mrr-foreground); }
@@ -202,5 +203,10 @@ async function submit() {
   .password-card { padding: var(--mrr-space-5); }
   .card-actions { flex-direction: column-reverse; }
   .card-actions :deep(.el-button) { width: 100%; margin-left: 0; }
+}
+@media (max-width: 360px) {
+  .password-page { padding-inline: var(--mrr-space-2); }
+  .password-card { padding-inline: var(--mrr-space-2); }
+  .card-heading h1 { font-size: var(--mrr-font-size-title-compact); }
 }
 </style>

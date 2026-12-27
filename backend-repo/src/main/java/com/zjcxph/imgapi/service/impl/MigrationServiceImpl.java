@@ -22,6 +22,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.cache.CacheManager;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -69,7 +70,8 @@ public class MigrationServiceImpl implements MigrationService {
                                 MigrationSourceResolver sourceResolver,
                                 @Qualifier("migrationTaskExecutor") Executor migrationTaskExecutor,
                                 CacheManager cacheManager,
-                                MigrationExecutionFence executionFence) {
+                                MigrationExecutionFence executionFence,
+                                PlatformTransactionManager transactionManager) {
         this.ossService = ossService;
         this.scanMapper = scanMapper;
         this.migrationLogMapper = migrationLogMapper;
@@ -77,7 +79,7 @@ public class MigrationServiceImpl implements MigrationService {
         this.archiveHistory = new MigrationArchiveHistoryQuery(migrationJobMapper);
         this.sourceResolver = sourceResolver;
         this.uploader = new MigrationImageUploader(ossService, scanMapper, migrationLogMapper, sourceResolver, cacheManager);
-        this.batch = new MigrationBatchExecutor(scanMapper, migrationJobMapper, uploader, archiveHistory,
+        this.batch = new MigrationBatchExecutor(scanMapper, migrationJobMapper, uploader, archiveHistory, transactionManager,
                 this::effectiveImageConcurrency, this::hasParallelDiskHeadroom, this::invalidateSummaryCaches);
         var planner = new MigrationJobPlanner(scanMapper, sourceResolver, this::canCreatePresignedUrl);
         this.jobs = new MigrationJobCoordinator(migrationJobMapper, planner, this::canCreatePresignedUrl,

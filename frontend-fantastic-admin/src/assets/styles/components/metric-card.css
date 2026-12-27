@@ -27,16 +27,12 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--mrr-metric-wide-min-width)), 1fr));
 }
 
-/* 4 张指标组固定四列：用于设置、摘要这类需要与上方表格列宽对齐的页面，
- * auto-fit 在中等宽度下会掉成 3+1，破坏视觉对称。 */
+/* 四项指标每次增加一对等宽列，跟随工作区实际宽度，避免 3 + 1。
+ * 窄容器最多各占一半并预留半个列间距，手机布局继续使用下方断点。 */
 .mrr-metric-grid--four {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
+  --mrr-metric-track: minmax(min(var(--mrr-metric-min-width), 50% - var(--mrr-space-2)), 1fr);
 
-@media (max-width: 1280px) {
-  .mrr-metric-grid--four {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+  grid-template-columns: repeat(auto-fit, var(--mrr-metric-track) var(--mrr-metric-track));
 }
 
 .mrr-metric-card {
@@ -349,8 +345,16 @@
   .mrr-metric-grid--mobile-compact .mrr-metric-card .el-card__body {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--mrr-space-2);
-    align-content: start;
+
+    /* 同排标题有的折行。图标靠上，数字靠下，保留完整标题和数值。 */
+    align-content: space-between;
+    height: 100%;
     min-height: 0;
+  }
+
+  .mrr-metric-grid--mobile-compact .mrr-metric-card__label {
+    /* 优先在名称和括号之间换行，空间仍不足时由 overflow-wrap 兜底。 */
+    word-break: keep-all;
   }
 
   .mrr-metric-grid--mobile-compact .mrr-metric-card__icon {
@@ -359,7 +363,7 @@
     font-size: 20px;
   }
 
-  .mrr-metric-grid--mobile-compact .mrr-metric-card__value {
+  .mrr-metric-grid--mobile-compact .mrr-metric-card__value:not(.mrr-metric-card__value--compact) {
     font-size: var(--mrr-font-size-title-compact);
     letter-spacing: normal;
   }

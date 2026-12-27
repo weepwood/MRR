@@ -75,3 +75,5 @@ ADR-0007 已落地，初始默认关闭；2026-11-19 起修订为默认开启（
 - [ADR-0010：访问日志按月分区](0010-access-log-monthly-partitions.md)
 
 - [ADR-0011：病案身份核心与按需读取模型](0011-archive-identity-core.md)（Accepted；本地逐步实施，正式写入未切换）
+
+- [ADR-0012：前端跨页业务组件归属](0012-frontend-feature-boundaries.md)（Accepted，OSS 试点）

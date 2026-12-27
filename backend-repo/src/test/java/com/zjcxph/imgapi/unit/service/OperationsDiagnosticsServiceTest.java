@@ -72,10 +72,30 @@ class OperationsDiagnosticsServiceTest {
         );
     }
 
+    @Test
+    void unavailableHistoryKeepsLiveEndpointsAndNeverInventsAChange() throws Exception {
+        var handlers = mock(RequestMappingHandlerMapping.class);
+        when(handlers.getHandlerMethods()).thenReturn(Map.of(mapping("/api/example", RequestMethod.GET),
+                handler(new ClassPermissionController(), "loginOnly")));
+        var jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.anyString()))
+                .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("synthetic"))
+                .thenReturn(List.of(Map.of("version", "v1", "created_at", "synthetic-date", "matrix_json", "[]")));
+        var service = service(handlers, jdbc);
+        for (int i = 0; i < 2; i++) {
+            var matrix = service.permissionMatrix(true);
+            assertEquals("", matrix.get("previousVersion"));
+            assertEquals(Map.of("available", false, "changes", List.of()), matrix.get("diff"));
+            assertEquals("GET /api/example", endpoint(matrix, "GET /api/example").get("key"));
+        }
+    }
+
     private OperationsDiagnosticsService service(RequestMappingHandlerMapping handlerMapping) {
-        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        return service(handlerMapping, mock(JdbcTemplate.class));
+    }
+
+    private OperationsDiagnosticsService service(RequestMappingHandlerMapping handlerMapping, JdbcTemplate jdbcTemplate) {
         AuthRoleMapper authRoleMapper = mock(AuthRoleMapper.class);
-        when(jdbcTemplate.queryForList(org.mockito.ArgumentMatchers.anyString())).thenReturn(List.of());
         when(authRoleMapper.findAll()).thenReturn(List.of(role()));
         return new OperationsDiagnosticsService(
                 jdbcTemplate,

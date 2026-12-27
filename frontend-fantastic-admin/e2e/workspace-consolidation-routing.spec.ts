@@ -42,3 +42,31 @@ test('没有系统读取权限时，旧工作台和监控深链接均拒绝', as
     await expect(page.locator('[data-error-code="403"]')).toBeVisible()
   }
 })
+
+for (const authorized of [false, true]) {
+  test(authorized ? '双权限角色优先进入核对页并能搜索关系总览' : '无业务权限时旧工作台链接被拒绝', async ({ page }) => {
+    await page.route('**/api/v1/auth/me', route => route.fulfill({
+      json: { code: 200, data: {
+        id: 19,
+        username: 'synthetic-workspace',
+        roleCode: 'OPERATOR',
+        status: 'active',
+        permissions: authorized ? ['system:read', 'record:read'] : [],
+      } },
+    }))
+    await page.goto('/archive-workbench')
+    if (!authorized) {
+      await expect(page.locator('[data-error-code="403"]')).toBeVisible()
+      await expect(page.getByRole('textbox', { name: '病案查询值' })).toHaveCount(0)
+      return
+    }
+    const sidebar = page.locator('#mrr-sub-navigation')
+    await expect(sidebar.getByRole('link', { name: '病案工作台', exact: true })).toHaveAttribute('href', '/archive-workbench')
+    await expect(page.getByRole('textbox', { name: '病案查询值' })).toBeVisible()
+    await page.getByRole('button', { name: /^搜索/ }).click()
+    const search = page.getByRole('dialog', { name: '导航搜索' }).getByRole('textbox', { name: '搜索页面' })
+    await search.fill('数据关系工作台')
+    await search.press('Enter')
+    await expect(page).toHaveURL(/\/data-relations$/)
+  })
+}

@@ -1,8 +1,16 @@
 package com.zjcxph.imgapi.integration.database;
 
+import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
+import com.zjcxph.imgapi.mapper.ImageContentMapper;
+import com.zjcxph.imgapi.service.ArchiveManifestService;
+import com.zjcxph.imgapi.service.DeploymentReadinessService;
+import com.zjcxph.imgapi.service.MaintenanceModeService;
+import com.zjcxph.imgapi.storage.ResolvedImageStorage;
 import com.zjcxph.imgapi.repository.ArchiveManifestRepository;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mybatis.spring.boot.test.autoconfigure.MybatisTest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
@@ -13,6 +21,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 @MybatisTest
 @ImportAutoConfiguration(FlywayAutoConfiguration.class)
@@ -102,6 +112,157 @@ class ArchiveManifestPostgresqlIT extends PostgresqlIntegrationTestSupport {
         jdbc.update("UPDATE app.mrr_archive_manifest SET processed=1,verified=1,status='COMPLETED' WHERE id=?", job);
         assertThat(repo.get(job).orElseThrow().digestChain()).isNull();
         assertThat(repo.report(archive, job)).isEmpty();
+    }
+
+    private ArchiveManifestService service(ArchiveManifestRepository repo) {
+        return new ArchiveManifestService(repo, mock(ImageContentMapper.class), mock(ResolvedImageStorage.class),
+                mock(DeploymentReadinessService.class), mock(MaintenanceModeService.class), true);
+    }
+
+    private long completed(ArchiveManifestRepository repo, long archive) {
+        long version = repo.create(archive, 7L).orElseThrow();
+        var lease = repo.claim(UUID.randomUUID()).orElseThrow();
+        while (repo.next(lease).isPresent()) {
+            assertThat(repo.advance(lease, repo.next(lease).orElseThrow(), "VERIFIED", 42, "a".repeat(64))).isTrue();
+            lease = repo.claim(UUID.randomUUID()).orElseThrow();
+        }
+        assertThat(repo.finish(lease, "COMPLETED")).isTrue();
+        return version;
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ordinal", "missing", "extra-anomaly", "progress", "recovery"})
+    void damagedNewerSnapshotCannotCertifyADigestOrRetireTheLastUsableVersion(String damage) {
+        long archive = archive();
+        int page = scan(archive, 1, 1);
+        scan(archive, 2, 1);
+        var repo = new ArchiveManifestRepository(jdbc);
+        var service = service(repo);
+        long old = completed(repo, archive);
+        long newer = completed(repo, archive);
+        assertThat(service.compare(archive, old, newer).digestComparison()).isEqualTo("SAME");
+        assertThat(service.report(archive, newer).completeDigestAvailable()).isTrue();
+        jdbc.update("UPDATE app.mrr_archive_manifest SET updated_at=clock_timestamp()-interval '91 days' WHERE id=?", old);
+        switch (damage) {
+            case "ordinal" -> jdbc.update("UPDATE app.mrr_archive_manifest_member SET ordinal=4 WHERE manifest_id=? AND ordinal=2", newer);
+            case "missing" -> jdbc.update("DELETE FROM app.mrr_archive_manifest_member WHERE manifest_id=? AND ordinal=1", newer);
+            case "extra-anomaly" -> jdbc.update("""
+                    INSERT INTO app.mrr_archive_manifest_anomaly(manifest_id,ordinal,scan_id,status,bytes_read)
+                    VALUES (?,1,?,'READ_FAILED',0)
+                    """, newer, page);
+            case "progress" -> jdbc.update("UPDATE app.mrr_archive_manifest SET processed=1,verified=1 WHERE id=?", newer);
+            case "recovery" -> jdbc.update("UPDATE app.mrr_archive_manifest SET recovery_count=1 WHERE id=?", newer);
+        }
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertThat(service.get(newer).completeDigestAvailable()).isFalse(),
+                () -> assertThat(service.latest(archive).completeDigestAvailable()).isFalse(),
+                () -> assertThat(service.history(archive, null)).extracting(ArchiveManifestService.Observation::completeDigestAvailable)
+                        .containsExactly(false, true),
+                () -> assertThat(repo.report(archive, newer)).isEmpty(),
+                () -> assertThat(repo.compare(archive, old, newer)).isEmpty(),
+                () -> assertThat(repo.compare(archive, newer, old)).isEmpty(),
+                () -> assertThat(repo.pruneExpired(90)).isZero(),
+                () -> assertThat(repo.get(old)).isPresent());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "surplus", "skipped-finish", "skipped-advance"})
+    void rejectedCheckpointConsumesBoundedRetriesInsteadOfStrandingAnActiveScan(String damage) {
+        long archive = archive();
+        int page = scan(archive, 1, 1);
+        var repo = new ArchiveManifestRepository(jdbc);
+        var service = service(repo);
+        long id = service.start(archive, 7L).version();
+        if ("skipped-advance".equals(damage)) {
+            jdbc.update("UPDATE app.mr_scan SET uploadflag=0 WHERE id=?", page);
+        } else {
+            var lease = repo.claim(UUID.randomUUID()).orElseThrow();
+            assertThat(repo.advance(lease, repo.next(lease).orElseThrow(), "VERIFIED", 42, "b".repeat(64))).isTrue();
+        }
+        switch (damage) {
+            case "missing" -> jdbc.update("DELETE FROM app.mrr_archive_manifest_member WHERE manifest_id=?", id);
+            case "surplus" -> jdbc.update("UPDATE app.mrr_archive_manifest_member SET ordinal=2 WHERE manifest_id=?", id);
+            default -> {
+                jdbc.execute("""
+                        CREATE FUNCTION pg_temp.skip_manifest_change() RETURNS trigger LANGUAGE plpgsql AS $$
+                        BEGIN RETURN NULL; END $$
+                        """);
+                jdbc.execute("""
+                        CREATE TRIGGER skip_manifest_change BEFORE UPDATE ON app.mrr_archive_manifest FOR EACH ROW
+                        WHEN (NEW.processed>OLD.processed OR NEW.status='COMPLETED') EXECUTE FUNCTION pg_temp.skip_manifest_change()
+                        """);
+            }
+        }
+        for (int n = 1; n <= 3; n++) {
+            service.tick();
+            var current = repo.get(id).orElseThrow();
+            assertThat(current.failures()).isEqualTo(n);
+            assertThat(current.status()).isEqualTo(n == 3 ? "FAILED" : "PENDING");
+            assertThat(current.processed()).isEqualTo("skipped-advance".equals(damage) ? 0 : 1);
+            assertThat(current.digestChain()).isNull();
+        }
+        assertThat(repo.claim(UUID.randomUUID())).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"jump", "ahead", "invalid-anomaly", "unknown-anomaly"})
+    void recoveryNeedsContinuousAuditAndRecognizedAnomalies(String damage) {
+        long archive = archive();
+        scan(archive, 1, 1);
+        scan(archive, 2, 1);
+        var repo = new ArchiveManifestRepository(jdbc);
+        long id = repo.create(archive, 7L).orElseThrow();
+        var lease = repo.claim(UUID.randomUUID()).orElseThrow();
+        assertThat(repo.advance(lease, repo.next(lease).orElseThrow(), "READ_FAILED", 0, "")).isTrue();
+        for (int i = 0; i < 3; i++) repo.retry(repo.claim(UUID.randomUUID()).orElseThrow(), true);
+        assertThat(repo.resume(archive, id, 8)).isTrue();
+        for (int i = 0; i < 3; i++) repo.retry(repo.claim(UUID.randomUUID()).orElseThrow(), true);
+        switch (damage) {
+            case "jump" -> jdbc.update("UPDATE app.mrr_archive_manifest_recovery SET attempt=3 WHERE manifest_id=?", id);
+            case "ahead" -> jdbc.update("UPDATE app.mrr_archive_manifest_recovery SET processed=2 WHERE manifest_id=?", id);
+            case "invalid-anomaly" -> jdbc.update("UPDATE app.mrr_archive_manifest_anomaly SET status='VERIFIED' WHERE manifest_id=?", id);
+            case "unknown-anomaly" -> jdbc.update("UPDATE app.mrr_archive_manifest_anomaly SET status='UNDEFINED' WHERE manifest_id=?", id);
+        }
+        assertThat(repo.resume(archive, id, 9)).isFalse();
+        assertThat(repo.get(id).orElseThrow().recoveryCount()).isOne();
+        assertThat(repo.report(archive, id)).isEmpty();
+        if (damage.endsWith("-anomaly")) {
+            assertThatThrownBy(() -> service(repo).issues(id, 0)).isInstanceOf(BusinessException.class);
+        }
+    }
+
+    @Test
+    void maximumFixedMembershipSupportsBothVersionsWithinTheReadBudget() {
+        long archive = archive();
+        var repo = new ArchiveManifestRepository(jdbc);
+        long[] versions = new long[2];
+        for (int i = 0; i < versions.length; i++) {
+            versions[i] = repo.create(archive, 7L).orElseThrow();
+            // 只构造已登记成员及汇总，避免访问源文件或对五万张图片逐张执行验证。
+            jdbc.update("""
+                    INSERT INTO app.mrr_archive_manifest_member(manifest_id,ordinal,scan_id,pages,fingerprint)
+                    SELECT ?,n,n,n,repeat('a',64) FROM generate_series(1,50000) n
+                    """, versions[i]);
+            jdbc.update("""
+                    UPDATE app.mrr_archive_manifest SET snapshot_count=50000,upper_scan_id=50000,
+                        processed=50000,verified=50000,digest_chain=repeat('b',64),status='COMPLETED' WHERE id=?
+                    """, versions[i]);
+        }
+        jdbc.execute("SET LOCAL statement_timeout='5s'");
+        var service = service(repo);
+        var comparison = service.compare(archive, versions[0], versions[1]);
+        assertThat(comparison.unchanged()).isEqualTo(50000);
+        assertThat(comparison.digestComparison()).isEqualTo("SAME");
+        var report = service.report(archive, versions[1]);
+        assertThat(report.segments()).hasSize(10);
+        assertThat(report.segments().getLast().lastOrdinal()).isEqualTo(50000);
+        assertThat(service.history(archive, null)).hasSize(2)
+                .allMatch(ArchiveManifestService.Observation::completeDigestAvailable);
+        jdbc.update("DELETE FROM app.mrr_archive_manifest_member WHERE manifest_id=? AND ordinal=1", versions[0]);
+        assertThatThrownBy(() -> service.compare(archive, versions[0], versions[1]))
+                .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getCode()).isEqualTo(409));
+        assertThatThrownBy(() -> service.report(archive, versions[0]))
+                .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getCode()).isEqualTo(409));
     }
 
     @Test

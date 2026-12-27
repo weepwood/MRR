@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -44,7 +45,7 @@ class DiagnosticHttpLifecycleTest {
                     mock(OssService.class), mock(ImageContentMapper.class), mock(ResolvedImageStorage.class));
             var browser = new NginxBrowserService(new ImageProperties(), new ArchiveImageSourceProperties(), new ObjectMapper());
             var availability = new SystemAvailabilityService(mock(SystemAvailabilityRepository.class), mock(JdbcTemplate.class),
-                    false, 120000, 3000, "", 365, "UTC");
+                    TransactionOperations.withoutTransaction(), false, 120000, 3000, "", 365, "UTC");
             context.registerBean(DeploymentReadinessService.class, () -> readiness);
             context.registerBean(ImageSourceDiagnosticsService.class, () -> diagnostics);
             context.registerBean(NginxBrowserService.class, () -> browser);

@@ -300,7 +300,7 @@ async function command(action: CensusAction | 'ADVANCE') {
         </el-button>
       </template>
       <MrrFilterBar embedded>
-        <el-segmented v-model="kind" :disabled="commandBusy" aria-label="普查类型" :options="[{ label: '上架号普查', value: 'SHELF' }, { label: '影像普查', value: 'SCAN' }]" />
+        <el-segmented v-model="kind" class="mrr-filter-field--option" :disabled="commandBusy" aria-label="普查类型" :options="[{ label: '上架号普查', value: 'SHELF' }, { label: '影像普查', value: 'SCAN' }]" />
       </MrrFilterBar>
       <el-alert title="执行功能由服务端开关控制；自动执行需明确选择。影像普查不提供未经验证的总数或百分比。" type="info" :closable="false" />
       <section v-if="!denied && !listError && jobs.length" class="census-pending" aria-label="本页待处理任务">
@@ -406,19 +406,28 @@ async function command(action: CensusAction | 'ADVANCE') {
         <el-segmented v-if="kind === 'SCAN'" v-model="scanMode" :disabled="commandBusy || detailBusy" aria-label="影像异常视图" :options="[{ label: '逐条异常', value: 'ISSUES' }, { label: '按上架号归集', value: 'GROUPS' }]" />
         <CensusShelfGroups v-if="kind === 'SCAN' && scanMode === 'GROUPS' && current && !detailBusy" :key="`${selected.id}-${current.revision}`" :job-id="selected.id" :can-locate="canLocate && !commandBusy" @denied="deny" @locate="emit('locate', $event)" @review="openReview" />
         <template v-if="kind === 'SHELF' || scanMode === 'ISSUES'">
-          <MrrFilterBar embedded>
-            <el-select v-if="kind === 'SHELF'" v-model="filter" aria-label="矩阵状态筛选" :disabled="commandBusy">
-              <el-option v-for="(label, key) in shelfFilters" :key="key" :label="label" :value="key" />
-            </el-select>
+          <MrrFilterBar embedded labelled layout="grid">
+            <div v-if="kind === 'SHELF'" class="mrr-filter-field">
+              <label for="census-matrix">矩阵状态</label>
+              <el-select id="census-matrix" v-model="filter" class="mrr-single-select" aria-label="矩阵状态筛选" :disabled="commandBusy">
+                <el-option v-for="(label, key) in shelfFilters" :key="key" :label="label" :value="key" />
+              </el-select>
+            </div>
             <template v-else>
-              <el-select v-model="link" aria-label="影像关联状态" :disabled="commandBusy">
-                <el-option label="全部关联状态" value="" />
-                <el-option v-for="value in linkFilters" :key="value" :label="censusLabel(value)" :value="value" />
-              </el-select>
-              <el-select v-model="candidate" aria-label="影像候选状态" :disabled="commandBusy">
-                <el-option label="全部候选状态" value="" />
-                <el-option v-for="value in candidateFilters" :key="value" :label="censusLabel(value)" :value="value" />
-              </el-select>
+              <div class="mrr-filter-field">
+                <label for="census-link">影像关联状态</label>
+                <el-select id="census-link" v-model="link" class="mrr-single-select" aria-label="影像关联状态" placeholder="全部关联状态" :disabled="commandBusy">
+                  <el-option label="全部关联状态" value="" />
+                  <el-option v-for="value in linkFilters" :key="value" :label="censusLabel(value)" :value="value" />
+                </el-select>
+              </div>
+              <div class="mrr-filter-field">
+                <label for="census-candidate">影像候选状态</label>
+                <el-select id="census-candidate" v-model="candidate" class="mrr-single-select" aria-label="影像候选状态" placeholder="全部候选状态" :disabled="commandBusy">
+                  <el-option label="全部候选状态" value="" />
+                  <el-option v-for="value in candidateFilters" :key="value" :label="censusLabel(value)" :value="value" />
+                </el-select>
+              </div>
             </template>
           </MrrFilterBar>
           <el-table v-if="kind === 'SHELF'" :data="rows" row-key="shelf_number" empty-text="当前筛选暂无已观测记录">

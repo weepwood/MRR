@@ -55,9 +55,29 @@ body .el-dialog.mrr-dialog-shell.is-align-center {
 }
 
 body .el-dialog.mrr-dialog-shell.mrr-vscode-search {
-  width: min(640px, 100%);
-  background: var(--mrr-popover);
-  border-radius: var(--mrr-radius-dialog);
+  --nav-inset: 10px;
+  --nav-row: 48px;
+  --nav-radius: calc(var(--mrr-radius-dialog) + 2px);
+
+  width: min(520px, 100%);
+  min-height: 0;
+  max-height: 90vh;
+  padding: var(--nav-inset);
+  margin: min(9vh, 88px) auto 0;
+  background: var(--mrr-muted);
+  border-radius: calc(var(--nav-radius) + var(--nav-inset) - 2px);
+}
+
+:root.dark body .el-dialog.mrr-dialog-shell.mrr-vscode-search {
+  background: var(--mrr-background);
+}
+
+@media (max-width: 767px) {
+  body .el-dialog.mrr-dialog-shell.mrr-vscode-search {
+    --nav-inset: 8px;
+
+    margin-top: 4vh;
+  }
 }
 
 body .el-drawer.mrr-drawer-shell {
@@ -150,8 +170,10 @@ body .mrr-dialog-shell > .mrr-dialog-body {
 }
 
 body .mrr-dialog-shell.mrr-vscode-search > .mrr-dialog-body {
+  flex: 0 1 auto;
   min-height: 0;
   padding: 0;
+  margin-top: var(--nav-inset);
 }
 
 body .mrr-dialog-shell > .mrr-overlay-footer,

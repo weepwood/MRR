@@ -78,3 +78,26 @@ test('活动任务轮询拒绝错误任务身份，刷新后恢复原任务', as
   await expect(card).toContainText('已处理 5')
   await expect(card).toContainText('当前任务 #99')
 })
+
+test('统计失败不冒充未迁移，单独重试不重派任务', async ({ page }) => {
+  let fail = true
+  const writes: string[] = []
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.includes('/oss/migration/') && request.method() !== 'GET') {
+      writes.push(request.method())
+    }
+  })
+  await page.route('**/api/v1/oss/migration/statistics', route => route.fulfill(fail
+    ? { status: 503, json: { code: 503, message: '合成统计故障' } }
+    : { json: { code: 200, data: { totalCount: 60, migratedCount: 31, pendingCount: 18 } } }))
+  await page.goto('/oss-migration')
+  await expect(page.locator('.current-job-card')).toContainText('当前任务 #99')
+  await expect(page.getByText('当前尚未开始正式 OSS 迁移')).toHaveCount(0)
+  const grid = page.getByRole('region', { name: '迁移核心指标' })
+  await expect(grid).toHaveCount(0)
+  fail = false
+  await page.getByRole('button', { name: '重试统计' }).click()
+  await expect(grid.locator('.mrr-metric-card__value')).toHaveText(['60', '31', '18', '11'])
+  await expect(page.locator('.current-job-card')).toContainText('当前任务 #99')
+  expect(writes).toEqual([])
+})

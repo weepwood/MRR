@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { cancelActionDialogs } from '@/ui/components/ActionDialog'
 import ActionDialog from '@/ui/components/ActionDialog/index.vue'
+import { archiveAccessMode, canRenderArchiveRoute } from '@/utils/archive-access-mode'
 import { AUTH_STORAGE_KEYS } from '@/utils/auth-storage'
-import { archiveAccessMode, canRenderArchiveRoute } from '@/views/statistics/archive/access-mode'
 import Provider from './ui/provider/index.vue'
 
 const SystemInfo = defineAsyncComponent(() => import('@/ui/components/FaSystemInfo/index.vue'))

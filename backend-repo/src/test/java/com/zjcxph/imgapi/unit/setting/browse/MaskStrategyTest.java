@@ -41,6 +41,16 @@ class MaskStrategyTest {
     }
 
     @Test
+    void supplementaryCharactersAreNeverSplitWhenApplyingMasks() {
+        assertThat(MaskStrategy.NAME.apply("𠮷合成")).isEqualTo("𠮷**");
+        assertThat(MaskStrategy.NAME.apply("𠮷")).isEqualTo("*");
+        assertThat(MaskStrategy.CODE.apply("合成𠮷321")).isEqualTo("**𠮷321");
+        assertThat(MaskStrategy.CODE.apply("𠮷321")).isEqualTo("****");
+        assertThat(MaskStrategy.PHONE.apply("00𠮷0000𠮷123")).isEqualTo("00𠮷****𠮷123");
+        assertThat(MaskStrategy.ID_CARD.apply("12345𠮷ABCDEFGH𠮷321")).isEqualTo("12345𠮷********𠮷321");
+    }
+
+    @Test
     @DisplayName("CODE 保留后 4 位，4 位及以下全掩")
     void code() {
         assertThat(MaskStrategy.CODE.apply("12345678")).isEqualTo("****5678");

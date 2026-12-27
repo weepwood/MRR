@@ -52,21 +52,29 @@ export function useDashboardData(session: () => number, sources: () => Dashboard
     pending.set(source, { controller, request })
     return request
   }
+  function pauseClock() {
+    if (timer !== undefined) { clearInterval(timer) }
+    timer = undefined
+  }
   function sync() {
+    if (!active) { return }
     expire()
-    if (document.hidden) { keys.forEach(source => cancel(source)); return }
+    if (document.hidden) {
+      pauseClock()
+      keys.forEach(source => cancel(source))
+      return
+    }
+    if (timer === undefined) { timer = setInterval(expire, 15_000) }
     // One bounded health probe per active cache lifetime; no network polling.
     if (allowed('health') && states.health.status === 'idle') { void refresh('health') }
   }
   function start() {
     active = true
-    if (timer === undefined) { timer = setInterval(expire, 15_000) }
     sync()
   }
   function stop() {
     active = false
-    if (timer !== undefined) { clearInterval(timer) }
-    timer = undefined
+    pauseClock()
     keys.forEach(source => cancel(source))
   }
   watch(session, () => { keys.forEach(source => cancel(source, true)); void nextTick(sync) }, { flush: 'sync' })

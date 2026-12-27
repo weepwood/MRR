@@ -225,7 +225,8 @@ perf/<issue>-<topic>
 
 - PR 合并并确认 worktree 干净后，可移除专属 worktree 和本地分支；普通情况使用安全删除 `git branch -d`。
 - 本项目默认 squash merge。若分支提交因 squash/rebase 未成为目标分支祖先，只有在确认 PR 已合并、PR head SHA 与目标一致且变更已包含、worktree 干净且无人使用后，才可删除该本地分支；记录核验依据。不能仅因 PR 显示已关闭就跳过内容核对。
-- 远程分支优先由 GitHub 的合并后自动删除策略处理；除用户明确要求或仓库策略要求外，AI 不主动删除远程分支。
+- 已合并来源分支按 [AGENTS.md 第 6 节](../../AGENTS.md#分支与-worktree-生命周期)的既有授权预演和回收，保留受保护的集成与发布分支。不得将授权扩大至其他远程引用。
+- 发版 PR 合入后，另行执行[开发历史归档与对齐](../../AGENTS.md#发版合并后自动归档开发历史并对齐主线)。来源分支清理脚本不负责此步骤。记录原始 SHA、恢复验证和最终状态，不能用代码相同代替恢复演练。
 - `git fetch --prune` 只移除失效的远程跟踪引用，不删除远程分支。`git worktree prune` 只用于清理确认路径已不存在的孤立登记；执行前核实路径，不用于处理活跃 worktree。
 - 不批量删除陌生分支，不对 `main` 使用 reset/强制更新。同步 `main` 使用 `git fetch origin` 后的 fast-forward；若不能快进，停止并调查分歧。
 

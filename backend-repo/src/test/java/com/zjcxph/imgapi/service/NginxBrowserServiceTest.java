@@ -52,6 +52,7 @@ class NginxBrowserServiceTest {
 
     @AfterEach
     void tearDown() {
+        if (service != null) service.shutdown();
         if (server != null) {
             server.stop(0);
         }
@@ -75,6 +76,43 @@ class NginxBrowserServiceTest {
         assertTrue(page.entries().getFirst().directory());
         assertEquals("0013.jpg", page.entries().get(1).path());
         assertEquals(12, page.entries().get(1).size());
+        assertEquals(java.time.Instant.parse("2026-07-22T10:00:00Z"), page.entries().get(1).lastModified());
+    }
+
+    @Test
+    void jsonAutoindexUnderstandsHttpDatesOffsetsAndMissingModificationTimes() {
+        server.createContext("/images/real/", exchange -> send(exchange, 200, "application/json", """
+                [{"name":"folder","type":"directory","mtime":"Wed, 22 Jul 2026 10:00:00 GMT"},
+                 {"name":"图 1.jpg","type":"file","mtime":"Wed, 22 Jul 2026 10:00:00 GMT","size":9},
+                 {"name":"图 2.jpg","type":"file","mtime":"2026-07-22T18:00:00+08:00","size":12},
+                 {"name":"图 3.jpg","type":"file","mtime":"unavailable"},
+                 {"name":"图 4.jpg","type":"file"}]
+                """.getBytes(StandardCharsets.UTF_8)));
+        var page = service.browse("default", "real/", 0, 10);
+        assertEquals(5, page.totalEntries());
+        assertEquals(21L, page.loadedBytes());
+        assertEquals("real/图 1.jpg", page.entries().get(1).path());
+        var expected = java.time.Instant.parse("2026-07-22T10:00:00Z");
+        for (var entry : page.entries().subList(0, 3)) assertEquals(expected, entry.lastModified());
+        for (var entry : page.entries().subList(3, 5)) org.junit.jupiter.api.Assertions.assertNull(entry.lastModified());
+    }
+
+    @Test
+    void namesDifferingOnlyByCaseStayOnDistinctPagesWhenTheIndexChangesOrder() {
+        var reads = new java.util.concurrent.atomic.AtomicInteger();
+        server.createContext("/images/mixed/", exchange -> {
+            String a = "{\"name\":\"A.jpg\",\"type\":\"file\",\"size\":2}";
+            String b = "{\"name\":\"a.jpg\",\"type\":\"file\",\"size\":3}";
+            String files = reads.incrementAndGet() == 1 ? a + "," + b : b + "," + a;
+            send(exchange, 200, "application/json", ("[" + files + "]").getBytes(StandardCharsets.UTF_8));
+        });
+        var first = service.browse("default", "mixed/", 0, 1);
+        var second = service.browse("default", "mixed/", 1, 1);
+        assertTrue(first.truncated());
+        assertFalse(second.truncated());
+        assertEquals("mixed/A.jpg", first.entries().getFirst().path());
+        assertEquals("mixed/a.jpg", second.entries().getFirst().path());
+        assertEquals(5L, first.loadedBytes() + second.loadedBytes());
     }
 
     @Test

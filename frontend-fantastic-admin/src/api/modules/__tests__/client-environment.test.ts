@@ -71,6 +71,29 @@ describe('getPublicClientEnvironment', () => {
     )
   })
 
+  it('只在 Mock 构建且有明确停用标志时取消后端探测告警', async () => {
+    const disabled = { payload: { code: 503, meta: { reasonCode: 'DEMO_UNAVAILABLE' } } }
+    try {
+      vi.stubEnv('VITE_BUILD_MOCK', 'true')
+      vi.mocked(getRequest).mockRejectedValueOnce(disabled)
+      const demo = await getPublicClientEnvironment()
+      expect(demo).toMatchObject({ reachable: false, demoUnavailable: true })
+      expect(demo.payload).toBeUndefined()
+      for (const payload of [{ code: 503 }, { code: 403, meta: disabled.payload.meta }]) {
+        vi.mocked(getRequest).mockRejectedValueOnce({ payload })
+        const ordinary = await getPublicClientEnvironment()
+        expect(ordinary.reachable).toBe(false)
+        expect(ordinary.demoUnavailable).not.toBe(true)
+      }
+      vi.stubEnv('VITE_BUILD_MOCK', 'false')
+      vi.mocked(getRequest).mockRejectedValueOnce(disabled)
+      const production = await getPublicClientEnvironment()
+      expect(production.reachable).toBe(false)
+      expect(production.demoUnavailable).not.toBe(true)
+    }
+    finally { vi.unstubAllEnvs() }
+  })
+
   it('请求失败时标记后端不可达而不抛出，保证登录页仍可用', async () => {
     vi.mocked(getRequest).mockRejectedValue(new Error('network down'))
 

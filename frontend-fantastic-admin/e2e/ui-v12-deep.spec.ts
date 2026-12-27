@@ -12,6 +12,30 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
 })
 
+test('局部主题的只读示例在缺少 :has 时仍保留只读底色', async ({ page }) => {
+  await page.goto('/ui-components')
+  await page.getByLabel('查找组件').fill('按钮与操作')
+  const preview = page.getByRole('region', { name: '局部主题与尺寸对照' })
+  await preview.getByText('经典亮', { exact: true }).click()
+  const field = preview.locator('.el-input__wrapper').filter({ has: page.getByLabel('只读示例', { exact: true }) })
+  const editable = preview.locator('.el-input__wrapper').filter({ has: page.getByLabel('局部预览输入') })
+  const background = await field.evaluate(el => getComputedStyle(el).backgroundColor)
+  await expect(editable).not.toHaveCSS('background-color', background)
+  // 只关闭只读输入框的渐进增强规则，保留浏览器的其他能力。
+  const changed = await page.evaluate(() => {
+    let count = 0
+    for (const style of document.querySelectorAll('style')) {
+      const css = style.textContent || ''
+      if (!css.includes('.el-input__inner[readonly]')) { continue }
+      const next = css.replace(/@supports\s+selector\(:has\(\*\)\)/g, '@supports (display: mrr-unsupported)')
+      if (next !== css) { style.textContent = next; count++ }
+    }
+    return count
+  })
+  expect(changed).toBeGreaterThan(0)
+  await expect(field).toHaveCSS('background-color', background, { timeout: 2000 })
+})
+
 test('经典局部明暗配色与状态矩阵不污染全站', async ({ page }, testInfo) => {
   await page.goto('/ui-components')
   await page.getByLabel('查找组件').fill('按钮与操作')
